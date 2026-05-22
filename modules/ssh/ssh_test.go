@@ -62,6 +62,19 @@ func TestGenKeyPair(t *testing.T) {
 	})
 }
 
+func TestParseHostSignerRSARestrictedToSHA2(t *testing.T) {
+	keyPath := filepath.Join(t.TempDir(), "rsa")
+	require.NoError(t, GenKeyPair(keyPath, generate.SSHKeyRSA, consts.AsymKeyMinBitsRsa+1))
+	pemBytes, err := os.ReadFile(keyPath)
+	require.NoError(t, err)
+
+	signer, err := parseHostSigner(pemBytes)
+	require.NoError(t, err)
+	mas, ok := signer.(gossh.MultiAlgorithmSigner)
+	require.True(t, ok)
+	assert.ElementsMatch(t, []string{gossh.KeyAlgoRSASHA256, gossh.KeyAlgoRSASHA512}, mas.Algorithms())
+}
+
 func TestInitKeys(t *testing.T) {
 	tempDir := filepath.Join(t.TempDir(), "ssh")
 

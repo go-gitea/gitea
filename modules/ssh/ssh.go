@@ -279,7 +279,7 @@ func Listen(host string, port int, ciphers, keyExchanges, macs []string) {
 		pemBytes, err := os.ReadFile(keyFile)
 		if err == nil {
 			var signer gossh.Signer
-			if signer, err = gossh.ParsePrivateKey(pemBytes); err == nil {
+			if signer, err = parseHostSigner(pemBytes); err == nil {
 				log.Info("Adding SSH host key: %s", keyFile)
 				hostSigners = append(hostSigners, signer)
 				continue
@@ -326,6 +326,19 @@ func writeKeyPair(keyPath string, publicKey gossh.PublicKey, privateKeyPEM *pem.
 		return err
 	}
 	return os.WriteFile(keyPath+".pub", gossh.MarshalAuthorizedKey(publicKey), 0o644)
+}
+
+// parseHostSigner restricts RSA host keys to rsa-sha2-256/512 so the legacy ssh-rsa (SHA-1) algorithm is never offered
+func parseHostSigner(pemBytes []byte) (gossh.Signer, error) {
+	signer, err := gossh.ParsePrivateKey(pemBytes)
+	if err != nil || signer.PublicKey().Type() != gossh.KeyAlgoRSA {
+		return signer, err
+	}
+	algSigner, ok := signer.(gossh.AlgorithmSigner)
+	if !ok {
+		return nil, errors.New("RSA host key does not implement AlgorithmSigner")
+	}
+	return gossh.NewSignerWithAlgorithms(algSigner, []string{gossh.KeyAlgoRSASHA256, gossh.KeyAlgoRSASHA512})
 }
 
 var defaultHostKeyTypes = []generate.SSHKeyType{generate.SSHKeyRSA, generate.SSHKeyECDSA, generate.SSHKeyED25519, generate.SSHKeyMLDSA44Ed25519}
