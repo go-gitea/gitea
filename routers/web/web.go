@@ -747,6 +747,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 
 	// ***** START: Admin *****
 	m.Group("/-/admin", func() {
+		m.Combo("/quotas/{subject}/{id}").Get(admin.StorageQuota).Post(admin.StorageQuotaPost)
 		m.Get("", admin.Dashboard)
 		m.Get("/system_status", admin.SystemStatus)
 		m.Post("", web.Bind[*forms.AdminDashboardForm](), admin.DashboardPost)
@@ -1148,6 +1149,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	// end "/{username}/{reponame}/-": mentions
 
 	m.Group("/{username}/{reponame}/settings", func() {
+		m.Post("/quota/gc", repo_setting.QuotaGC)
 		m.Get("", repo_setting.Settings)
 		m.Post("", repo_setting.SettingsPost)
 		m.Post("/avatar", web.Bind[*forms.AvatarForm](), repo_setting.SettingsAvatar)
