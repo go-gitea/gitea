@@ -21,11 +21,13 @@ func GetStorageQuota(ctx *context.APIContext) {
 	// - application/json
 	// parameters:
 	// - name: subject_type
+	//   description: Type of the quota subject
 	//   in: path
 	//   type: string
 	//   enum: [repository, user, organization]
 	//   required: true
 	// - name: id
+	//   description: ID of the repository, user, or organization
 	//   in: path
 	//   type: integer
 	//   format: int64
@@ -33,11 +35,7 @@ func GetStorageQuota(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/StorageQuota"
-	//   "403":
-	//     "$ref": "#/responses/forbidden"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
-	//   "500":
+	//   default:
 	//     "$ref": "#/responses/error"
 	status, err := quota.Status(ctx, quota_model.Subject(ctx.PathParam("subject_type")), ctx.PathParamInt64("id"))
 	if err != nil {
@@ -57,11 +55,13 @@ func SetStorageQuota(ctx *context.APIContext) {
 	// - application/json
 	// parameters:
 	// - name: subject_type
+	//   description: Type of the quota subject
 	//   in: path
 	//   type: string
 	//   enum: [repository, user, organization]
 	//   required: true
 	// - name: id
+	//   description: ID of the repository, user, or organization
 	//   in: path
 	//   type: integer
 	//   format: int64
@@ -73,15 +73,7 @@ func SetStorageQuota(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/StorageQuota"
-	//   "400":
-	//     "$ref": "#/responses/error"
-	//   "403":
-	//     "$ref": "#/responses/forbidden"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
-	//   "409":
-	//     "$ref": "#/responses/conflict"
-	//   "500":
+	//   default:
 	//     "$ref": "#/responses/error"
 	subject, id := quota_model.Subject(ctx.PathParam("subject_type")), ctx.PathParamInt64("id")
 	if _, err := quota.Status(ctx, subject, id); err != nil {
