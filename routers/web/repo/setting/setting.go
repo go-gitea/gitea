@@ -15,7 +15,6 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	access_model "gitea.dev/models/perm/access"
-	quota_model "gitea.dev/models/quota"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
@@ -38,7 +37,6 @@ import (
 	"gitea.dev/services/forms"
 	"gitea.dev/services/migrations"
 	mirror_service "gitea.dev/services/mirror"
-	"gitea.dev/services/quota"
 	repo_service "gitea.dev/services/repository"
 	wiki_service "gitea.dev/services/wiki"
 
@@ -70,15 +68,6 @@ func canManageRepoDangerZone(ctx *context.Context) bool {
 
 // Settings shows a repository's settings page.
 func Settings(ctx *context.Context) {
-	storageQuota, limited, err := quota.StatusIfLimited(ctx, quota_model.Repository, ctx.Repo.Repository.ID)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	if limited {
-		ctx.Data["StorageQuota"] = storageQuota
-	}
-
 	ctx.Data["Title"] = ctx.Tr("repo.settings.options")
 	ctx.Data["PageIsSettingsOptions"] = true
 	ctx.Data["ForcePrivate"] = setting.Repository.ForcePrivate
