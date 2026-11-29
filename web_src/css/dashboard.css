@@ -38,112 +38,29 @@
   max-width: 100%;
 }
 
-.dashboard-navbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 16px;
-  min-height: 40px;
-  padding: 4px 3px;
-}
-
-.dashboard-navbar-links,
-.dashboard-navbar-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
 .dashboard-navbar-links {
-  color: var(--color-text-light-2);
-}
-
-.dashboard-navbar-links a,
-.dashboard-navbar-controls > .ui.dropdown {
-  padding: 6px 10px;
-  border-radius: var(--border-radius);
-}
-
-.dashboard-navbar-links a {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.dashboard-navbar-links a.active {
-  color: var(--color-text);
-}
-
-.ui.dropdown .menu.dashboard-context-menu > .header {
-  margin: 8px 0;
-}
-
-.ui.dropdown .menu.context-user-switch > .scrolling.menu + .item {
-  margin-top: 4px;
-}
-
-.dashboard-context {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-bottom: 8px;
-  margin-bottom: 8px;
-  border-bottom: 1px solid var(--color-secondary);
-}
-
-.dashboard-context > .ui.dropdown {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 13px;
-  border-radius: var(--border-radius);
-}
-
-.dashboard-context > .ui.dropdown > .text {
-  display: flex;
-  align-items: center;
-  gap: 4px;
   min-width: 0;
 }
 
+.dashboard-context.ui.secondary.menu {
+  width: auto;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-secondary);
+}
+
 @media (max-width: 767.98px) {
-  .dashboard-navbar {
-    flex-wrap: nowrap;
-    gap: 8px;
-    padding: 4px 0;
-  }
-  .dashboard-navbar-links,
-  .dashboard-navbar-controls {
-    flex-wrap: nowrap;
-    gap: 0;
-  }
   .dashboard-navbar-links {
-    min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
   }
-  .dashboard-navbar-controls {
-    flex-shrink: 0;
-  }
-  .dashboard-navbar-links a,
-  .dashboard-navbar-controls > .ui.dropdown {
-    padding: 4px 6px;
+  .dashboard-navbar.ui.secondary.menu .item {
+    padding: 0.5em;
   }
   .dashboard-navbar-links .svg,
-  .dashboard-navbar-controls .text > .org-visibility {
+  .dashboard-navbar .text .org-visibility {
     display: none;
   }
-  .dashboard-navbar-controls .ui.dropdown,
-  .dashboard-navbar-controls .ui.dropdown > .text {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    white-space: nowrap;
-  }
-  .dashboard-navbar-controls .text > .gt-ellipsis {
+  .dashboard-navbar .text .gt-ellipsis {
     max-width: 80px;
   }
 }
@@ -187,6 +104,10 @@
 .dashboard-overview-title {
   color: var(--color-text);
   font-weight: var(--font-weight-semibold);
+}
+
+.dashboard-overview-list.items-with-main > .item .dashboard-overview-title a:hover {
+  color: inherit !important; /* overrides the shared list link hover, the whole row is the link so the title stays as is */
 }
 
 .dashboard-overview-title a::after {

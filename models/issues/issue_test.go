@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
@@ -245,6 +246,21 @@ func TestIssueQueries(t *testing.T) {
 		assert.NoError(t, err)
 		assert.EqualValues(t, 22, count)
 	})
+}
+
+func TestReadableUnitRepoCond(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+	issue := testCreateIssue(t, 24, 15, "issue in a private org repo", "", false)
+	repoOpts := repo_model.SearchRepoOptions{OwnerID: 17, Private: true, Collaborate: optional.Some(false), UnitType: unit.TypeIssues}
+	readableIssueIDs := func(doerID int64) []int64 {
+		doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: doerID})
+		ids, _, err := issues_model.IssueIDs(t.Context(), &issues_model.IssuesOptions{RepoCond: issues_model.ReadableUnitRepoCond(doer, repoOpts)})
+		assert.NoError(t, err)
+		return ids
+	}
+	assert.Contains(t, readableIssueIDs(1), issue.ID)    // site admin
+	assert.Contains(t, readableIssueIDs(15), issue.ID)   // team with the issues unit
+	assert.NotContains(t, readableIssueIDs(4), issue.ID) // no access to the private repo
 }
 
 func TestIssue_ClearLabels(t *testing.T) {

@@ -55,7 +55,7 @@
   flex-wrap: wrap;
 }
 
-.items-with-main > .item a:not(.label, .button, .silenced):hover {
+.items-with-main > .item a:not(.label, .button):hover {
   color: var(--color-primary) !important;
 }
 

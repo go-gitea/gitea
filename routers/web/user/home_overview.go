@@ -18,8 +18,6 @@ import (
 	"gitea.dev/routers/web/shared/issue"
 	"gitea.dev/services/context"
 	pull_service "gitea.dev/services/pull"
-
-	"xorm.io/builder"
 )
 
 const dashboardOverviewListSize = 5
@@ -35,11 +33,14 @@ func dashboardTab(ctx *context.Context) (string, error) {
 	if (unit.TypeIssues.UnitGlobalDisabled() && unit.TypePullRequests.UnitGlobalDisabled()) || ctx.FormString("date") != "" || ctx.FormString("page") != "" { // Overview needs issues or pulls, feed filters and pagination only exist on Activity
 		return user_model.DashboardTabActivity, nil
 	}
+	if tab := ctx.FormString("tab"); tab == user_model.DashboardTabOverview || tab == user_model.DashboardTabActivity {
+		return tab, nil
+	}
 	tab, err := user_model.GetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardTab)
 	return util.Iif(tab == user_model.DashboardTabActivity, tab, user_model.DashboardTabOverview), err
 }
 
-func dashboardOverviewRepoCond(ctx *context.Context, ctxUser *user_model.User, unitType unit.Type) builder.Cond {
+func dashboardOverviewRepoOpts(ctx *context.Context, ctxUser *user_model.User, unitType unit.Type) repo_model.SearchRepoOptions {
 	repoOpts := repo_model.SearchRepoOptions{
 		OwnerID:   ctxUser.ID,
 		Private:   true,
@@ -53,13 +54,7 @@ func dashboardOverviewRepoCond(ctx *context.Context, ctxUser *user_model.User, u
 	if ctx.Org.Team != nil {
 		repoOpts.TeamID = ctx.Org.Team.ID
 	}
-	cond := repo_model.SearchRepositoryCondition(repoOpts).And(
-		builder.In("repository.id", builder.Select("repo_id").From("repo_unit").Where(builder.Eq{"type": unitType})),
-	)
-	if !user_model.DoerIsSiteAdminFullAccess(ctx.Doer) {
-		cond = cond.And(repo_model.AccessibleRepositoryCondition(ctx.Doer, unitType))
-	}
-	return builder.In("issue.repo_id", builder.Select("id").From("repository").Where(cond))
+	return repoOpts
 }
 
 func issueFilterMode(viewType string) (string, int) {
@@ -125,7 +120,7 @@ func prepareDashboardOverview(ctx *context.Context, ctxUser *user_model.User) {
 			IsPull:    optional.Some(isPull),
 			IsClosed:  optional.Some(false),
 			SortType:  "recentupdate",
-			RepoCond:  dashboardOverviewRepoCond(ctx, ctxUser, spec.unitType),
+			RepoCond:  issues_model.ReadableUnitRepoCond(ctx.Doer, dashboardOverviewRepoOpts(ctx, ctxUser, spec.unitType)),
 			Paginator: &db.ListOptions{Page: 1, PageSize: dashboardOverviewListSize},
 		}
 		_, filterMode := issueFilterMode(spec.viewType)
