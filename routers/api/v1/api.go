@@ -1459,7 +1459,7 @@ func Routes() *web.Router {
 								Delete(reqToken(), rejectPublicOnly(), mustNotBeArchived, repo.DeleteSecurityAdvisoryComment)
 						}, repo.MustSeeSecurityAdvisoryDiscussion)
 					}, repo.LoadSecurityAdvisory)
-				}, mustEnableUnit(unit.TypeSecurityAdvisories))
+				}, mustEnableUnit(unit.TypeSecurityAdvisories), repo.PrepareSecurityAdvisoryViewer)
 				m.Combo("/private-vulnerability-reporting", mustEnableUnit(unit.TypeSecurityAdvisories)).
 					Get(repo.GetPrivateVulnerabilityReporting).
 					Put(reqToken(), rejectPublicOnly(), reqAdmin(), mustNotBeArchived, repo.EnablePrivateVulnerabilityReporting).

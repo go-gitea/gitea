@@ -36,11 +36,17 @@ const (
 	tplSecurityAdvisoryForm templates.TplName = "repo/security_advisory/form"
 )
 
+// securityAdvisoryViewer returns the viewer that PrepareSecurityAdvisories loaded
 func securityAdvisoryViewer(ctx *context.Context) advisory_model.Viewer {
-	return advisory_service.RequestViewer(ctx, ctx.Doer, ctx.Repo.Repository, ctx.Repo.Permission, false)
+	viewer, _ := advisory_service.RequestViewer(ctx, ctx.Doer, ctx.Repo.Repository, ctx.Repo.Permission, false)
+	return viewer
 }
 
 func PrepareSecurityAdvisories(ctx *context.Context) {
+	if _, err := advisory_service.RequestViewer(ctx, ctx.Doer, ctx.Repo.Repository, ctx.Repo.Permission, false); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 	ctx.Data["PageIsSecurityAdvisories"] = true
 	ctx.Data["CanManageSecurityAdvisories"] = securityAdvisoryViewer(ctx).CanManage() && !ctx.Repo.Repository.IsArchived
 	ctx.Data["PrivateVulnerabilityReportingEnabled"] = ctx.IsSigned && advisory_service.IsPrivateReportingEnabledForUser(ctx, ctx.Repo.Repository, ctx.Doer)
@@ -574,6 +580,8 @@ func AddSecurityAdvisoryCollaborator(ctx *context.Context) {
 		ctx.JSONError(ctx.Tr("repo.security_advisories.collaborator.not_exist"))
 	case errors.Is(err, user_model.ErrBlockedUser):
 		ctx.JSONError(ctx.Tr("repo.security_advisories.collaborator.blocked"))
+	case errors.Is(err, advisory_service.ErrCollaboratorNotIndividual):
+		ctx.JSONError(ctx.Tr("repo.security_advisories.collaborator.not_individual"))
 	case errors.Is(err, util.ErrInvalidArgument):
 		ctx.JSONError(ctx.Tr("repo.security_advisories.collaborator.no_access"))
 	default:

@@ -23,8 +23,16 @@ import (
 	"gitea.dev/services/convert"
 )
 
+// advisoryViewer returns the viewer that PrepareSecurityAdvisoryViewer loaded
 func advisoryViewer(ctx *context.APIContext) advisory_model.Viewer {
-	return advisory_service.RequestViewer(ctx, ctx.Doer, ctx.Repo.Repository, ctx.Repo.Permission, user_model.IsPublicOnlyDoer(ctx.Doer))
+	viewer, _ := advisory_service.RequestViewer(ctx, ctx.Doer, ctx.Repo.Repository, ctx.Repo.Permission, user_model.IsPublicOnlyDoer(ctx.Doer))
+	return viewer
+}
+
+func PrepareSecurityAdvisoryViewer(ctx *context.APIContext) {
+	if _, err := advisory_service.RequestViewer(ctx, ctx.Doer, ctx.Repo.Repository, ctx.Repo.Permission, user_model.IsPublicOnlyDoer(ctx.Doer)); err != nil {
+		ctx.APIErrorInternal(err)
+	}
 }
 
 func LoadSecurityAdvisory(ctx *context.APIContext) {

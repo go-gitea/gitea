@@ -5,6 +5,7 @@ package advisory
 
 import (
 	"context"
+	"fmt"
 
 	advisory_model "gitea.dev/models/advisory"
 	audit_model "gitea.dev/models/audit"
@@ -13,7 +14,6 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
@@ -22,16 +22,16 @@ import (
 
 type requestViewerKey struct{}
 
-func RequestViewer(ctx reqctx.RequestContext, doer *user_model.User, repo *repo_model.Repository, perm access_model.Permission, publicOnly bool) advisory_model.Viewer {
+func RequestViewer(ctx reqctx.RequestContext, doer *user_model.User, repo *repo_model.Repository, perm access_model.Permission, publicOnly bool) (advisory_model.Viewer, error) {
 	if viewer, ok := ctx.GetContextValue(requestViewerKey{}).(advisory_model.Viewer); ok {
-		return viewer
+		return viewer, nil
 	}
 	viewer, err := advisory_model.NewViewer(ctx, doer, repo, perm, publicOnly)
 	if err != nil {
-		log.Error("NewViewer: %v", err)
+		return viewer, fmt.Errorf("RequestViewer: %w", err)
 	}
 	ctx.SetContextValue(requestViewerKey{}, viewer)
-	return viewer
+	return viewer, nil
 }
 
 type requestAdvisoryKey struct{}

@@ -480,7 +480,7 @@ func DeleteAdvisory(ctx context.Context, advisory *Advisory) error {
 		if err != nil {
 			return err
 		} else if deleted == 0 {
-			return util.NewInvalidArgumentErrorf("published advisories cannot be deleted, withdraw them instead")
+			return util.NewInvalidArgumentErrorf("published or withdrawn advisories cannot be deleted")
 		}
 		return nil
 	})
