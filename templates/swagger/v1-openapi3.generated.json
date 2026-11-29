@@ -6744,7 +6744,7 @@
                 "$ref": "#/components/schemas/RepositoryAdvisorySeverity"
               }
             ],
-            "description": "The severity, cannot be set together with cvss_vector_string"
+            "description": "The severity, replaces a stored CVSS vector, cannot be set together with cvss_vector_string"
           },
           "share_original": {
             "description": "Lets the reporter of a report closed as duplicate follow the original read-only, without its confidential comments",
@@ -17372,10 +17372,17 @@
             }
           },
           {
-            "description": "only advisories in this state (triage, draft, published, closed, withdrawn)",
+            "description": "only advisories in this state",
             "in": "query",
             "name": "state",
             "schema": {
+              "enum": [
+                "triage",
+                "draft",
+                "published",
+                "closed",
+                "withdrawn"
+              ],
               "type": "string"
             }
           },
@@ -17388,10 +17395,16 @@
             }
           },
           {
-            "description": "only advisories with this severity (low, medium, high, critical)",
+            "description": "only advisories with this severity",
             "in": "query",
             "name": "severity",
             "schema": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "critical"
+              ],
               "type": "string"
             }
           },
@@ -17412,26 +17425,41 @@
             }
           },
           {
-            "description": "only advisories closed for this reason (invalid, duplicate)",
+            "description": "only advisories closed for this reason",
             "in": "query",
             "name": "close_reason",
             "schema": {
+              "enum": [
+                "invalid",
+                "duplicate"
+              ],
               "type": "string"
             }
           },
           {
-            "description": "sort by created (default), updated or published",
+            "description": "the property to sort by",
             "in": "query",
             "name": "sort",
             "schema": {
+              "default": "created",
+              "enum": [
+                "created",
+                "updated",
+                "published"
+              ],
               "type": "string"
             }
           },
           {
-            "description": "sort direction, asc or desc (default)",
+            "description": "the sort direction",
             "in": "query",
             "name": "direction",
             "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
               "type": "string"
             }
           },
@@ -33173,10 +33201,17 @@
             }
           },
           {
-            "description": "only advisories in this state (triage, draft, published, closed, withdrawn)",
+            "description": "only advisories in this state",
             "in": "query",
             "name": "state",
             "schema": {
+              "enum": [
+                "triage",
+                "draft",
+                "published",
+                "closed",
+                "withdrawn"
+              ],
               "type": "string"
             }
           },
@@ -33189,10 +33224,16 @@
             }
           },
           {
-            "description": "only advisories with this severity (low, medium, high, critical)",
+            "description": "only advisories with this severity",
             "in": "query",
             "name": "severity",
             "schema": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "critical"
+              ],
               "type": "string"
             }
           },
@@ -33213,10 +33254,14 @@
             }
           },
           {
-            "description": "only advisories closed for this reason (invalid, duplicate)",
+            "description": "only advisories closed for this reason",
             "in": "query",
             "name": "close_reason",
             "schema": {
+              "enum": [
+                "invalid",
+                "duplicate"
+              ],
               "type": "string"
             }
           },
@@ -33229,18 +33274,29 @@
             }
           },
           {
-            "description": "sort by created (default), updated or published",
+            "description": "the property to sort by",
             "in": "query",
             "name": "sort",
             "schema": {
+              "default": "created",
+              "enum": [
+                "created",
+                "updated",
+                "published"
+              ],
               "type": "string"
             }
           },
           {
-            "description": "sort direction, asc or desc (default)",
+            "description": "the sort direction",
             "in": "query",
             "name": "direction",
             "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
               "type": "string"
             }
           },

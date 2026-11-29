@@ -193,7 +193,7 @@ type EditRepositoryAdvisoryOption struct {
 	Credits []*RepositoryAdvisoryCredit `json:"credits"`
 	// Replaces all labels with the repository or organization labels of these IDs, only repository admins can change them
 	Labels []int64 `json:"labels"`
-	// The severity, cannot be set together with cvss_vector_string
+	// The severity, replaces a stored CVSS vector, cannot be set together with cvss_vector_string
 	// enum: low,medium,high,critical
 	Severity *string `json:"severity"`
 	// A CVSS 3.1 or 4.0 vector, the severity is derived from it. An empty string removes the vector.

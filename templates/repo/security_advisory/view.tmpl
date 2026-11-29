@@ -182,7 +182,7 @@
 													{{if $perms.CanSeeConfidential}}
 														<div class="ui checkbox tw-mr-auto">
 															<input type="checkbox" name="is_confidential" id="advisory-comment-confidential">
-															<label for="advisory-comment-confidential">{{svg "octicon-lock" 14 "tw-mr-1"}}{{ctx.Locale.Tr "repo.security_advisories.confidential_comment_checkbox"}}</label>
+															<label for="advisory-comment-confidential"><span class="flex-text-inline">{{svg "octicon-lock" 14}}{{ctx.Locale.Tr "repo.security_advisories.confidential_comment_checkbox"}}</span></label>
 														</div>
 													{{end}}
 													{{if .CanCloseSecurityAdvisory}}

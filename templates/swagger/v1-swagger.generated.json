@@ -4626,8 +4626,15 @@
             "required": true
           },
           {
+            "enum": [
+              "triage",
+              "draft",
+              "published",
+              "closed",
+              "withdrawn"
+            ],
             "type": "string",
-            "description": "only advisories in this state (triage, draft, published, closed, withdrawn)",
+            "description": "only advisories in this state",
             "name": "state",
             "in": "query"
           },
@@ -4638,8 +4645,14 @@
             "in": "query"
           },
           {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
             "type": "string",
-            "description": "only advisories with this severity (low, medium, high, critical)",
+            "description": "only advisories with this severity",
             "name": "severity",
             "in": "query"
           },
@@ -4656,20 +4669,35 @@
             "in": "query"
           },
           {
+            "enum": [
+              "invalid",
+              "duplicate"
+            ],
             "type": "string",
-            "description": "only advisories closed for this reason (invalid, duplicate)",
+            "description": "only advisories closed for this reason",
             "name": "close_reason",
             "in": "query"
           },
           {
+            "enum": [
+              "created",
+              "updated",
+              "published"
+            ],
             "type": "string",
-            "description": "sort by created (default), updated or published",
+            "default": "created",
+            "description": "the property to sort by",
             "name": "sort",
             "in": "query"
           },
           {
+            "enum": [
+              "asc",
+              "desc"
+            ],
             "type": "string",
-            "description": "sort direction, asc or desc (default)",
+            "default": "desc",
+            "description": "the sort direction",
             "name": "direction",
             "in": "query"
           },
@@ -18995,8 +19023,15 @@
             "required": true
           },
           {
+            "enum": [
+              "triage",
+              "draft",
+              "published",
+              "closed",
+              "withdrawn"
+            ],
             "type": "string",
-            "description": "only advisories in this state (triage, draft, published, closed, withdrawn)",
+            "description": "only advisories in this state",
             "name": "state",
             "in": "query"
           },
@@ -19007,8 +19042,14 @@
             "in": "query"
           },
           {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
             "type": "string",
-            "description": "only advisories with this severity (low, medium, high, critical)",
+            "description": "only advisories with this severity",
             "name": "severity",
             "in": "query"
           },
@@ -19025,8 +19066,12 @@
             "in": "query"
           },
           {
+            "enum": [
+              "invalid",
+              "duplicate"
+            ],
             "type": "string",
-            "description": "only advisories closed for this reason (invalid, duplicate)",
+            "description": "only advisories closed for this reason",
             "name": "close_reason",
             "in": "query"
           },
@@ -19037,14 +19082,25 @@
             "in": "query"
           },
           {
+            "enum": [
+              "created",
+              "updated",
+              "published"
+            ],
             "type": "string",
-            "description": "sort by created (default), updated or published",
+            "default": "created",
+            "description": "the property to sort by",
             "name": "sort",
             "in": "query"
           },
           {
+            "enum": [
+              "asc",
+              "desc"
+            ],
             "type": "string",
-            "description": "sort direction, asc or desc (default)",
+            "default": "desc",
+            "description": "the sort direction",
             "name": "direction",
             "in": "query"
           },
@@ -30332,7 +30388,7 @@
           "x-go-name": "Labels"
         },
         "severity": {
-          "description": "The severity, cannot be set together with cvss_vector_string",
+          "description": "The severity, replaces a stored CVSS vector, cannot be set together with cvss_vector_string",
           "type": "string",
           "enum": [
             "low",

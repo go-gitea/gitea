@@ -147,16 +147,18 @@ func ListSecurityAdvisories(ctx *context.APIContext) {
 	//   required: true
 	// - name: state
 	//   in: query
-	//   description: only advisories in this state (triage, draft, published, closed, withdrawn)
+	//   description: only advisories in this state
 	//   type: string
+	//   enum: [triage, draft, published, closed, withdrawn]
 	// - name: q
 	//   in: query
 	//   description: search in the summary, description, identifier, CVE ID and package names
 	//   type: string
 	// - name: severity
 	//   in: query
-	//   description: only advisories with this severity (low, medium, high, critical)
+	//   description: only advisories with this severity
 	//   type: string
+	//   enum: [low, medium, high, critical]
 	// - name: ecosystem
 	//   in: query
 	//   description: only advisories affecting a package of this ecosystem
@@ -167,20 +169,25 @@ func ListSecurityAdvisories(ctx *context.APIContext) {
 	//   type: string
 	// - name: close_reason
 	//   in: query
-	//   description: only advisories closed for this reason (invalid, duplicate)
+	//   description: only advisories closed for this reason
 	//   type: string
+	//   enum: [invalid, duplicate]
 	// - name: labels
 	//   in: query
 	//   description: comma separated list of label names, only applied to advisories whose private details the user can see
 	//   type: string
 	// - name: sort
 	//   in: query
-	//   description: sort by created (default), updated or published
+	//   description: the property to sort by
 	//   type: string
+	//   enum: [created, updated, published]
+	//   default: created
 	// - name: direction
 	//   in: query
-	//   description: sort direction, asc or desc (default)
+	//   description: the sort direction
 	//   type: string
+	//   enum: [asc, desc]
+	//   default: desc
 	// - name: page
 	//   in: query
 	//   description: page number of results to return (1-based)
