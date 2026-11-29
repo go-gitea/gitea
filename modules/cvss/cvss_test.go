@@ -4,6 +4,8 @@
 package cvss
 
 import (
+	"encoding/json"
+	"os"
 	"testing"
 
 	"gitea.dev/modules/util"
@@ -29,5 +31,21 @@ func TestParse(t *testing.T) {
 	} {
 		_, err := Parse(vector)
 		assert.ErrorIs(t, err, util.ErrInvalidArgument, vector)
+	}
+}
+
+func TestBaseMetricsLocale(t *testing.T) {
+	data, err := os.ReadFile("../../options/locale/locale_en-US.json")
+	require.NoError(t, err)
+	var locale map[string]string
+	require.NoError(t, json.Unmarshal(data, &locale))
+	for _, version := range []Version{Version31, Version40} {
+		require.NotEmpty(t, BaseMetrics(version))
+		for _, metric := range BaseMetrics(version) {
+			assert.NotEmpty(t, locale[metric.NameKey], metric.NameKey)
+			for _, value := range metric.Values {
+				assert.NotEmpty(t, locale[value.NameKey], value.NameKey)
+			}
+		}
 	}
 }

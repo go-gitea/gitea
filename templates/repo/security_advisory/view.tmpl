@@ -241,7 +241,7 @@
 					<div class="ui segment tw-mt-2">
 						<strong>{{ctx.Locale.Tr "repo.security_advisories.cvss.base_metrics" $advisory.CvssVersion}}</strong>
 						{{range .CVSSMetrics}}
-							<div class="flex-text-block tw-justify-between tw-mt-1"><span class="tw-text-text-light">{{index . 0}}</span><span>{{index . 1}}</span></div>
+							<div class="flex-text-block tw-justify-between tw-mt-1"><span class="tw-text-text-light">{{ctx.Locale.Tr (index . 0)}}</span><span>{{ctx.Locale.Tr (index . 1)}}</span></div>
 						{{end}}
 					</div>
 					<div class="tw-mt-2 tw-text-12 tw-font-mono tw-text-text-light tw-break-anywhere">{{$advisory.CvssVector}}</div>

@@ -4,10 +4,10 @@
 		<div class="flex-relaxed-list">
 			{{range $metric := $calculator.Metrics}}
 				<div class="flex-text-block tw-flex-wrap">
-					<span class="tw-w-72 tw-shrink-0">{{$metric.Name}}</span>
-					<div class="ui small basic buttons" data-cvss-metric="{{$metric.Key}}" role="group" aria-label="{{$metric.Name}}">
+					<span class="tw-w-72 tw-shrink-0">{{ctx.Locale.Tr $metric.NameKey}}</span>
+					<div class="ui small basic buttons" data-cvss-metric="{{$metric.Key}}" role="group" aria-label="{{ctx.Locale.Tr $metric.NameKey}}">
 						{{range $metric.Values}}
-							<button type="button" class="ui button" data-value="{{.Key}}" aria-pressed="false">{{.Name}}</button>
+							<button type="button" class="ui button" data-value="{{.Key}}" aria-pressed="false">{{ctx.Locale.Tr .NameKey}}</button>
 						{{end}}
 					</div>
 				</div>

@@ -445,7 +445,7 @@ func ViewSecurityAdvisory(ctx *context.Context) {
 		for _, metric := range cvss.BaseMetrics(version) {
 			for _, value := range metric.Values {
 				if value.Key == values[metric.Key] {
-					metrics = append(metrics, [2]string{metric.Name, value.Name})
+					metrics = append(metrics, [2]string{metric.NameKey, value.NameKey})
 				}
 			}
 		}

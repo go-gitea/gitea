@@ -65,21 +65,29 @@ func Parse(vector string) (*Result, error) {
 }
 
 type Metric struct {
-	Key    string
-	Name   string
-	Values []MetricValue
+	Key     string
+	NameKey string // locale key
+	Values  []MetricValue
 }
 
 type MetricValue struct {
-	Key  string
-	Name string
+	Key     string
+	NameKey string // locale key
+}
+
+func metric(key string, values ...MetricValue) Metric {
+	return Metric{Key: key, NameKey: "repo.security_advisories.cvss.metric." + key, Values: values}
+}
+
+func value(key, name string) MetricValue {
+	return MetricValue{Key: key, NameKey: "repo.security_advisories.cvss.value." + name}
 }
 
 var (
-	noneLowHigh        = []MetricValue{{"N", "None"}, {"L", "Low"}, {"H", "High"}}
-	attackVector       = Metric{Key: "AV", Name: "Attack Vector", Values: []MetricValue{{"N", "Network"}, {"A", "Adjacent"}, {"L", "Local"}, {"P", "Physical"}}}
-	attackComplexity   = Metric{Key: "AC", Name: "Attack Complexity", Values: []MetricValue{{"L", "Low"}, {"H", "High"}}}
-	privilegesRequired = Metric{Key: "PR", Name: "Privileges Required", Values: noneLowHigh}
+	none, low, high    = value("N", "none"), value("L", "low"), value("H", "high")
+	attackVector       = metric("AV", value("N", "network"), value("A", "adjacent"), value("L", "local"), value("P", "physical"))
+	attackComplexity   = metric("AC", low, high)
+	privilegesRequired = metric("PR", none, low, high)
 )
 
 var baseMetrics = map[Version][]Metric{
@@ -87,24 +95,24 @@ var baseMetrics = map[Version][]Metric{
 		attackVector,
 		attackComplexity,
 		privilegesRequired,
-		{Key: "UI", Name: "User Interaction", Values: []MetricValue{{"N", "None"}, {"R", "Required"}}},
-		{Key: "S", Name: "Scope", Values: []MetricValue{{"U", "Unchanged"}, {"C", "Changed"}}},
-		{Key: "C", Name: "Confidentiality", Values: noneLowHigh},
-		{Key: "I", Name: "Integrity", Values: noneLowHigh},
-		{Key: "A", Name: "Availability", Values: noneLowHigh},
+		metric("UI", none, value("R", "required")),
+		metric("S", value("U", "unchanged"), value("C", "changed")),
+		metric("C", none, low, high),
+		metric("I", none, low, high),
+		metric("A", none, low, high),
 	},
 	Version40: {
 		attackVector,
 		attackComplexity,
-		{Key: "AT", Name: "Attack Requirements", Values: []MetricValue{{"N", "None"}, {"P", "Present"}}},
+		metric("AT", none, value("P", "present")),
 		privilegesRequired,
-		{Key: "UI", Name: "User Interaction", Values: []MetricValue{{"N", "None"}, {"P", "Passive"}, {"A", "Active"}}},
-		{Key: "VC", Name: "Vulnerable System Confidentiality", Values: noneLowHigh},
-		{Key: "VI", Name: "Vulnerable System Integrity", Values: noneLowHigh},
-		{Key: "VA", Name: "Vulnerable System Availability", Values: noneLowHigh},
-		{Key: "SC", Name: "Subsequent System Confidentiality", Values: noneLowHigh},
-		{Key: "SI", Name: "Subsequent System Integrity", Values: noneLowHigh},
-		{Key: "SA", Name: "Subsequent System Availability", Values: noneLowHigh},
+		metric("UI", none, value("P", "passive"), value("A", "active")),
+		metric("VC", none, low, high),
+		metric("VI", none, low, high),
+		metric("VA", none, low, high),
+		metric("SC", none, low, high),
+		metric("SI", none, low, high),
+		metric("SA", none, low, high),
 	},
 }
 
