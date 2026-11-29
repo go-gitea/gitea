@@ -519,15 +519,23 @@ func (list List) ids() []int64 {
 }
 
 func (list List) loadRepos(ctx context.Context) error {
+	missing := container.FilterSlice(list, func(advisory *Advisory) (int64, bool) { return advisory.RepoID, advisory.Repo == nil })
+	repos, err := repo_model.GetRepositoriesMapByIDs(ctx, missing)
+	if err != nil {
+		return err
+	}
+	withoutOwner := make(container.Set[*repo_model.Repository])
 	for _, advisory := range list {
-		if err := advisory.LoadRepo(ctx); err != nil {
-			return err
+		if advisory.Repo == nil {
+			if advisory.Repo = repos[advisory.RepoID]; advisory.Repo == nil {
+				return repo_model.ErrRepoNotExist{ID: advisory.RepoID}
+			}
 		}
-		if err := advisory.Repo.LoadOwner(ctx); err != nil {
-			return err
+		if advisory.Repo.Owner == nil {
+			withoutOwner.Add(advisory.Repo)
 		}
 	}
-	return nil
+	return repo_model.RepositoryList(withoutOwner.Values()).LoadOwners(ctx)
 }
 
 func (list List) LoadLabels(ctx context.Context) error {

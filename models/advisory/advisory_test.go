@@ -69,8 +69,15 @@ func TestAdvisoryPersistence(t *testing.T) {
 	})
 	assert.Regexp(t, `^GTSA(-[23456789cfghjmpqrvwx]{4}){3}$`, advisory.Identifier)
 	assert.EqualValues(t, 1, advisory.Index)
-	assert.EqualValues(t, 2, createAdvisory(t, &advisory_model.Advisory{RepoID: 1, Summary: "next", State: advisory_model.StateDraft, ReporterID: 2}).Index)
-	assert.EqualValues(t, 1, createAdvisory(t, &advisory_model.Advisory{RepoID: 2, Summary: "other repository", State: advisory_model.StateDraft, ReporterID: 2}).Index)
+	second := createAdvisory(t, &advisory_model.Advisory{RepoID: 1, Summary: "next", State: advisory_model.StateDraft, ReporterID: 2})
+	assert.EqualValues(t, 2, second.Index)
+	otherRepo := createAdvisory(t, &advisory_model.Advisory{RepoID: 2, Summary: "other repository", State: advisory_model.StateDraft, ReporterID: 2})
+	assert.EqualValues(t, 1, otherRepo.Index)
+
+	list := advisory_model.List{{ID: advisory.ID, RepoID: 1}, {ID: second.ID, RepoID: 1}, {ID: otherRepo.ID, RepoID: 2}}
+	require.NoError(t, list.LoadAttributes(t.Context()))
+	assert.Same(t, list[0].Repo, list[1].Repo, "advisories of one repository share it")
+	assert.Equal(t, "user2", list[2].Repo.Owner.Name)
 
 	got, err := advisory_model.GetAdvisoryByIdentifier(t.Context(), 1, strings.ToUpper(advisory.Identifier))
 	require.NoError(t, err)
