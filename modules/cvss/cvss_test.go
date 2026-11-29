@@ -4,10 +4,10 @@
 package cvss
 
 import (
-	"encoding/json"
 	"os"
 	"testing"
 
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
