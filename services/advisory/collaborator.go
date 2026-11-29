@@ -21,6 +21,8 @@ import (
 	notify_service "gitea.dev/services/notify"
 )
 
+var ErrCollaboratorNotIndividual = util.NewInvalidArgumentErrorf("only users can collaborate on advisories")
+
 type collaborator struct {
 	user *user_model.User
 	team *organization.Team
@@ -87,7 +89,7 @@ func validateCollaborator(ctx context.Context, advisory *advisory_model.Advisory
 
 	user := entry.user
 	if !user.IsIndividual() {
-		return util.NewInvalidArgumentErrorf("only users can collaborate on advisories")
+		return ErrCollaboratorNotIndividual
 	}
 	if isBlockedFromAdvisory(ctx, advisory, user) || user_model.IsUserBlockedBy(ctx, advisory.Repo.Owner, user.ID) {
 		return user_model.ErrBlockedUser

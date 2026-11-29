@@ -68,6 +68,9 @@ func TestSecurityAdvisoryWeb(t *testing.T) {
 	assert.Contains(t, page(admin, advisoriesURL+"?state=triage&q=uploads"), advisory.Identifier)
 	assert.NotContains(t, page(admin, advisoriesURL+"?state=triage&q=nomatch"), advisory.Identifier)
 
+	resp = admin.MakeRequest(t, NewRequestWithValues(t, "POST", advisoryURL+"/collaborators", map[string]string{"collaborator": "org3"}), http.StatusBadRequest)
+	assert.Contains(t, resp.Body.String(), "Organizations and bots cannot collaborate")
+
 	outsider.MakeRequest(t, NewRequest(t, "GET", advisoryURL), http.StatusNotFound)
 	MakeRequest(t, NewRequest(t, "GET", advisoryURL), http.StatusNotFound)
 	assert.NotContains(t, page(outsider, advisoriesURL+"?state=triage"), advisory.Identifier)

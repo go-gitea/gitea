@@ -1523,6 +1523,7 @@
   "repo.security_advisories.collaborator.not_exist": "The user or team does not exist.",
   "repo.security_advisories.collaborator.blocked": "The user cannot be added because of a block.",
   "repo.security_advisories.collaborator.no_access": "The user or team cannot access the security advisories of this repository.",
+  "repo.security_advisories.collaborator.not_individual": "Organizations and bots cannot collaborate on advisories, add a user or a team instead.",
   "repo.security_advisories.cvss.invalid": "Invalid CVSS vector",
   "repo.issues.desc": "Organize bug reports, tasks and milestones.",
   "repo.issues.filter_assignees": "Filter Assignee",
