@@ -343,6 +343,9 @@ func removeTeamMember(ctx context.Context, team *organization.Team, user *user_m
 		if err := repo_service.ReconsiderRepoIssuesAssignee(ctx, repo, user); err != nil && !errors.Is(err, util.ErrNotExist) {
 			return err
 		}
+		if err := repo_service.ReconsiderAdvisoryCollaborators(ctx, repo); err != nil {
+			return err
+		}
 	}
 
 	return removeInvalidOrgUser(ctx, team.OrgID, user)

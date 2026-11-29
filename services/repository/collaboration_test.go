@@ -6,6 +6,7 @@ package repository
 import (
 	"testing"
 
+	advisory_model "gitea.dev/models/advisory"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
@@ -16,6 +17,7 @@ import (
 	user_model "gitea.dev/models/user"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRepository_AddCollaborator(t *testing.T) {
@@ -125,4 +127,20 @@ func TestRepository_DeleteCollaborationPreservesWatchWithPublicAccess(t *testing
 	watch, err := repo_model.GetWatch(ctx, user.ID, repo.ID)
 	assert.NoError(t, err)
 	assert.True(t, repo_model.IsWatchModeWatching(watch.Mode))
+}
+
+func TestRepository_DeleteCollaborationRemovesAdvisoryCollaborator(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	ctx := t.Context()
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 15})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 22})
+	require.NoError(t, db.Insert(ctx, &repo_model.RepoUnit{RepoID: repo.ID, Type: unit.TypeSecurityAdvisories}))
+	advisory := &advisory_model.Advisory{RepoID: repo.ID, State: advisory_model.StateDraft, ReporterID: repo.OwnerID, Summary: "Draft"}
+	require.NoError(t, advisory_model.CreateAdvisory(ctx, advisory))
+	_, err := advisory_model.AddCollaborator(ctx, &advisory_model.Collaborator{AdvisoryID: advisory.ID, UserID: user.ID})
+	require.NoError(t, err)
+
+	require.NoError(t, DeleteCollaboration(ctx, repo, user))
+	unittest.AssertNotExistsBean(t, &advisory_model.Collaborator{AdvisoryID: advisory.ID, UserID: user.ID})
 }

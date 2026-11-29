@@ -151,6 +151,11 @@ func RemoveAllRepositoriesFromTeam(ctx context.Context, t *organization.Team) er
 		if _, err = sess.Where("team_id=?", t.ID).Delete(new(organization.TeamRepo)); err != nil {
 			return nil, err
 		}
+		for _, repo := range repos {
+			if err := ReconsiderAdvisoryCollaborators(ctx, repo); err != nil {
+				return nil, err
+			}
+		}
 
 		t.NumRepos = 0
 		if _, err = sess.ID(t.ID).Cols("num_repos").Update(t); err != nil {
@@ -217,6 +222,9 @@ func removeRepositoryFromTeam(ctx context.Context, t *organization.Team, repo *r
 	// Don't need to recalculate when delete a repository from organization.
 	if recalculate {
 		if err = access_model.RecalculateTeamAccesses(ctx, repo, t.ID); err != nil {
+			return err
+		}
+		if err = ReconsiderAdvisoryCollaborators(ctx, repo); err != nil {
 			return err
 		}
 	}

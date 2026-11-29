@@ -84,3 +84,17 @@ func DeleteUserCollaboratorsByOwnerID(ctx context.Context, userID, ownerID int64
 		Delete(new(Collaborator))
 	return err
 }
+
+func GetUserCollaboratorIDsByRepoID(ctx context.Context, repoID int64) ([]int64, error) {
+	var userIDs []int64
+	return userIDs, db.GetEngine(ctx).Table("security_advisory_collaborator").Distinct("user_id").Where(builder.Gt{"user_id": 0}).
+		And(builder.In("advisory_id", builder.Select("id").From("security_advisory").Where(builder.Eq{"repo_id": repoID}))).
+		Find(&userIDs)
+}
+
+func DeleteUserCollaboratorsByRepoID(ctx context.Context, userID, repoID int64) error {
+	_, err := db.GetEngine(ctx).Where(builder.Eq{"user_id": userID}).
+		And(builder.In("advisory_id", builder.Select("id").From("security_advisory").Where(builder.Eq{"repo_id": repoID}))).
+		Delete(new(Collaborator))
+	return err
+}

@@ -257,6 +257,9 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 		// Organization called this in addRepository method.
 		return fmt.Errorf("recalculateAccesses: %w", err)
 	}
+	if err := ReconsiderAdvisoryCollaborators(ctx, repo); err != nil {
+		return fmt.Errorf("ReconsiderAdvisoryCollaborators: %w", err)
+	}
 
 	// Remove repository from old owner's Actions AllowedCrossRepoIDs if present
 	if oldActionsCfg, err := actions_model.GetOwnerActionsConfig(ctx, oldOwner.ID); err == nil {
