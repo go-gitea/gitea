@@ -174,8 +174,8 @@ func hookPostReceiveRespondWithTrailer(ctx *gitea_context.PrivateContext, opts *
 		if !git.IsEmptyCommitID(newCommitID) && refFullName.IsBranch() {
 			branch := refFullName.BranchName()
 
-			if branch == baseRepo.DefaultBranch && !repo.IsFork {
-				// If our branch is the default branch of an unforked repo - there's no PR to create or refer to
+			if branch == baseRepo.DefaultBranch && baseRepo.ID == repo.ID {
+				// If our branch is the default branch of the target repo - there's no PR to create or refer to
 				results = append(results, private.HookPostReceiveBranchResult{})
 				continue
 			}

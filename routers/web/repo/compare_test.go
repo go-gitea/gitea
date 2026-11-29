@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -11,12 +12,18 @@ import (
 	git_model "gitea.dev/models/git"
 	"gitea.dev/models/gituser"
 	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
+	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
+	"gitea.dev/services/contexttest"
 	git_service "gitea.dev/services/git"
 	"gitea.dev/services/gitdiff"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAttachCommentsToLines(t *testing.T) {
@@ -127,4 +134,110 @@ func TestAutoTitleFromBranchName(t *testing.T) {
 	for _, c := range cases {
 		assert.Equal(t, c.want, autoTitleFromBranchName(c.branch), "branch: %q", c.branch)
 	}
+}
+
+func TestPullsNewRedirect(t *testing.T) {
+	defer test.MockVariableValue(&setting.Repository.AllowForkIntoSameOwner, false)()
+
+	run := func(t *testing.T, headRepo *repo_model.Repository, branch string) (int, string) {
+		t.Helper()
+		ctx, resp := contexttest.MockContext(t, "/"+headRepo.FullName()+"/pulls/new/"+branch)
+		ctx.Repo.Repository = headRepo
+		ctx.SetPathParam("*", branch)
+		PullsNewRedirect(ctx)
+		return resp.Code, resp.Header().Get("Location")
+	}
+
+	t.Run("fork with active base repo", func(t *testing.T) {
+		baseRepo := &repo_model.Repository{
+			ID:            10,
+			OwnerID:       100,
+			OwnerName:     "base-owner",
+			Name:          "base-repo",
+			DefaultBranch: "main",
+			Units:         []*repo_model.RepoUnit{{Type: unit.TypePullRequests}},
+		}
+		headRepo := &repo_model.Repository{
+			ID:            11,
+			OwnerID:       101,
+			OwnerName:     "fork-owner",
+			Name:          "fork-repo",
+			DefaultBranch: "main",
+			IsFork:        true,
+			ForkID:        baseRepo.ID,
+			BaseRepo:      baseRepo,
+			Units:         []*repo_model.RepoUnit{{Type: unit.TypePullRequests}},
+		}
+		code, loc := run(t, headRepo, "feature")
+		assert.Equal(t, http.StatusSeeOther, code)
+		assert.Equal(t, "/base-owner/base-repo/compare/main...fork-owner:feature?expand=1", loc)
+	})
+
+	t.Run("fork with archived base repo falls back to fork", func(t *testing.T) {
+		baseRepo := &repo_model.Repository{
+			ID:            10,
+			OwnerID:       100,
+			OwnerName:     "base-owner",
+			Name:          "base-repo",
+			DefaultBranch: "main",
+			IsArchived:    true,
+			Units:         []*repo_model.RepoUnit{{Type: unit.TypePullRequests}},
+		}
+		headRepo := &repo_model.Repository{
+			ID:            11,
+			OwnerID:       101,
+			OwnerName:     "fork-owner",
+			Name:          "fork-repo",
+			DefaultBranch: "main",
+			IsFork:        true,
+			ForkID:        baseRepo.ID,
+			BaseRepo:      baseRepo,
+			Units:         []*repo_model.RepoUnit{{Type: unit.TypePullRequests}},
+		}
+		code, loc := run(t, headRepo, "feature")
+		assert.Equal(t, http.StatusSeeOther, code)
+		assert.Equal(t, "/fork-owner/fork-repo/compare/main...feature?expand=1", loc)
+	})
+
+	t.Run("fork with pulls disabled on base repo falls back to fork", func(t *testing.T) {
+		baseRepo := &repo_model.Repository{
+			ID:            10,
+			OwnerID:       100,
+			OwnerName:     "base-owner",
+			Name:          "base-repo",
+			DefaultBranch: "main",
+			Units:         []*repo_model.RepoUnit{{Type: unit.TypeCode}},
+		}
+		headRepo := &repo_model.Repository{
+			ID:            11,
+			OwnerID:       101,
+			OwnerName:     "fork-owner",
+			Name:          "fork-repo",
+			DefaultBranch: "main",
+			IsFork:        true,
+			ForkID:        baseRepo.ID,
+			BaseRepo:      baseRepo,
+			Units:         []*repo_model.RepoUnit{{Type: unit.TypePullRequests}},
+		}
+		code, loc := run(t, headRepo, "feature")
+		assert.Equal(t, http.StatusSeeOther, code)
+		assert.Equal(t, "/fork-owner/fork-repo/compare/main...feature?expand=1", loc)
+	})
+
+	t.Run("fork with missing base repo falls back to fork", func(t *testing.T) {
+		require.NoError(t, unittest.PrepareTestDatabase())
+		headRepo := &repo_model.Repository{
+			ID:            11,
+			OwnerID:       101,
+			OwnerName:     "fork-owner",
+			Name:          "fork-repo",
+			DefaultBranch: "main",
+			IsFork:        true,
+			ForkID:        999999,
+			Units:         []*repo_model.RepoUnit{{Type: unit.TypePullRequests}},
+		}
+		code, loc := run(t, headRepo, "feature")
+		assert.Equal(t, http.StatusSeeOther, code)
+		assert.Equal(t, "/fork-owner/fork-repo/compare/main...feature?expand=1", loc)
+	})
 }

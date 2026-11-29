@@ -239,8 +239,8 @@ func PrepareCommitFormOptions(ctx *Context, doer *user_model.User, targetRepo *r
 		return nil, err
 	}
 
-	canCreateBasePullRequest := targetRepo.BaseRepo != nil && targetRepo.BaseRepo.UnitEnabled(ctx, unit_model.TypePullRequests)
-	canCreatePullRequest := targetRepo.UnitEnabled(ctx, unit_model.TypePullRequests) || canCreateBasePullRequest
+	canCreateBasePullRequest := targetRepo.BaseRepo != nil && targetRepo.BaseRepo.AllowsPulls(ctx)
+	canCreatePullRequest := targetRepo.AllowsPulls(ctx) || canCreateBasePullRequest
 
 	opts := &CommitFormOptions{
 		TargetRepo: targetRepo,

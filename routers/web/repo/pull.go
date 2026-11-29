@@ -1240,10 +1240,13 @@ func PullsNewRedirect(ctx *context.Context) {
 	baseRepo, headRepo := ctx.Repo.Repository, ctx.Repo.Repository
 	if headRepo.IsFork {
 		if err := headRepo.GetBaseRepo(ctx); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
+			if !repo_model.IsErrRepoNotExist(err) {
+				ctx.ServerErrorAuto(err)
+				return
+			}
+		} else if headRepo.BaseRepo != nil && headRepo.BaseRepo.AllowsPulls(ctx) {
+			baseRepo = headRepo.BaseRepo
 		}
-		baseRepo = headRepo.BaseRepo
 	}
 	ctx.Redirect(fmt.Sprintf("%s/compare/%s...%s?expand=1", baseRepo.Link(),
 		util.PathEscapeSegments(baseRepo.DefaultBranch),
