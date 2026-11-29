@@ -24,7 +24,7 @@ func prepareRecentlyPushedNewBranches(ctx *context.Context) {
 		Repo:     ctx.Repo.Repository,
 		BaseRepo: ctx.Repo.Repository,
 	}
-	if ctx.Repo.Repository.IsFork {
+	if ctx.Repo.Repository.IsFork && ctx.Repo.Repository.BaseRepo != nil && ctx.Repo.Repository.BaseRepo.AllowsPulls(ctx) {
 		opts.BaseRepo = ctx.Repo.Repository.BaseRepo
 	}
 
