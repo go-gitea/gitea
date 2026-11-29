@@ -82,7 +82,7 @@ stateDiagram-v2
     draft --> published: admin publishes
     draft --> closed: admin closes (invalid / duplicate / no reason)
     closed --> triage: admin reopens (report never accepted)
-    closed --> draft: admin reopens (UI default once accepted; API also allows it for never-accepted reports)
+    closed --> draft: admin reopens (report accepted before)
     published --> withdrawn: admin withdraws
     withdrawn --> [*]
     triage --> [*]: admin deletes
@@ -91,6 +91,7 @@ stateDiagram-v2
 ```
 
 - Only repository admins (and site admins) can change state, through the web or `PATCH` on the API.
+- The web UI reopens a report that was never accepted to `triage`. The API also allows `closed → draft` for it, which accepts it in one step.
 - `published` and `withdrawn` are the **public** states. Published advisories cannot be deleted, only withdrawn. Withdrawing is permanent.
 - An advisory cannot be deleted while another advisory points to it as a duplicate.
 - A duplicate must point to an advisory in the same repository. That advisory cannot itself be a duplicate, cannot already have duplicates, and cannot be the advisory being closed.
