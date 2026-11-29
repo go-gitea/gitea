@@ -199,6 +199,7 @@
   "aria.footer": "Pied de page",
   "aria.footer.software": "À propos du logiciel",
   "aria.footer.links": "Liens",
+  "aria.pagination": "Pagination",
   "heatmap.number_of_contributions_in_the_last_12_months": "%s contributions au cours des 12 derniers mois",
   "heatmap.no_contributions": "Aucune contribution",
   "heatmap.less": "Moins",
