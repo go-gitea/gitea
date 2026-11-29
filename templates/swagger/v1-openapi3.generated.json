@@ -1745,19 +1745,14 @@
         "description": "APIEmpty is an empty response"
       },
       "error": {
-        "description": "APIError is error format response",
-        "headers": {
-          "message": {
+        "content": {
+          "application/json": {
             "schema": {
-              "type": "string"
-            }
-          },
-          "url": {
-            "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/APIError"
             }
           }
-        }
+        },
+        "description": "APIError is error format response"
       },
       "string": {
         "content": {
@@ -1771,6 +1766,24 @@
       }
     },
     "schemas": {
+      "APIError": {
+        "description": "APIError is an api error with a message",
+        "properties": {
+          "message": {
+            "description": "Message contains the error description",
+            "type": "string",
+            "x-go-name": "Message"
+          },
+          "url": {
+            "description": "URL contains the documentation URL for this error",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "URL"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "AccessLevelName": {
         "enum": [
           "none",
@@ -6739,15 +6752,12 @@
             "x-go-name": "ShareOriginal"
           },
           "state": {
-            "description": "The new state, only repository admins can change it",
-            "enum": [
-              "draft",
-              "published",
-              "closed",
-              "withdrawn"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryAdvisoryState"
+              }
             ],
-            "type": "string",
-            "x-go-name": "State"
+            "description": "The new state, only repository admins can change it"
           },
           "summary": {
             "type": "string",
@@ -8484,6 +8494,7 @@
             "x-go-name": "MergeTitleField"
           },
           "merge_when_checks_succeed": {
+            "description": "Merge once branch protection requirements like required status checks and approvals are met. Other checks are not awaited.",
             "type": "boolean",
             "x-go-name": "MergeWhenChecksSucceed"
           }
@@ -10996,16 +11007,12 @@
             "description": "The severity of the advisory"
           },
           "state": {
-            "description": "The state of the advisory",
-            "enum": [
-              "triage",
-              "draft",
-              "published",
-              "closed",
-              "withdrawn"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RepositoryAdvisoryState"
+              }
             ],
-            "type": "string",
-            "x-go-name": "State"
+            "description": "The state of the advisory"
           },
           "submission": {
             "$ref": "#/components/schemas/RepositoryAdvisorySubmission"
@@ -11260,6 +11267,16 @@
           "medium",
           "high",
           "critical"
+        ],
+        "type": "string"
+      },
+      "RepositoryAdvisoryState": {
+        "enum": [
+          "triage",
+          "draft",
+          "published",
+          "closed",
+          "withdrawn"
         ],
         "type": "string"
       },
@@ -12529,7 +12546,7 @@
     },
     "securitySchemes": {
       "AccessToken": {
-        "description": "This authentication option is deprecated for removal in Gitea 1.23. Please use AuthorizationHeaderToken instead.",
+        "description": "This authentication option is deprecated and disabled by default. Set DISABLE_QUERY_AUTH_TOKEN=false temporarily to restore it. Please use AuthorizationHeaderToken instead.",
         "in": "query",
         "name": "access_token",
         "type": "apiKey"
@@ -12563,7 +12580,7 @@
         "type": "apiKey"
       },
       "Token": {
-        "description": "This authentication option is deprecated for removal in Gitea 1.23. Please use AuthorizationHeaderToken instead.",
+        "description": "This authentication option is deprecated and disabled by default. Set DISABLE_QUERY_AUTH_TOKEN=false temporarily to restore it. Please use AuthorizationHeaderToken instead.",
         "in": "query",
         "name": "token",
         "type": "apiKey"
@@ -20906,6 +20923,14 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
             "description": "success"
           },
           "default": {

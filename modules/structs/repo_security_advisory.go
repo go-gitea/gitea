@@ -282,3 +282,16 @@ const (
 	RepositoryAdvisoryCloseReasonInvalid   RepositoryAdvisoryCloseReason = "invalid"
 	RepositoryAdvisoryCloseReasonDuplicate RepositoryAdvisoryCloseReason = "duplicate"
 )
+
+// RepositoryAdvisoryState is the lifecycle state of an advisory
+//
+// swagger:enum RepositoryAdvisoryState
+type RepositoryAdvisoryState string
+
+const (
+	RepositoryAdvisoryStateTriage    RepositoryAdvisoryState = "triage"
+	RepositoryAdvisoryStateDraft     RepositoryAdvisoryState = "draft"
+	RepositoryAdvisoryStatePublished RepositoryAdvisoryState = "published"
+	RepositoryAdvisoryStateClosed    RepositoryAdvisoryState = "closed"
+	RepositoryAdvisoryStateWithdrawn RepositoryAdvisoryState = "withdrawn"
+)
