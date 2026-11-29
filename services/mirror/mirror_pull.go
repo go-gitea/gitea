@@ -283,11 +283,9 @@ func SyncPullMirror(ctx context.Context, repoID int64) bool {
 	log.Trace("SyncMirrors [repo_id: %v]", repoID)
 	defer func() {
 		err := recover()
-		if err == nil {
-			return
+		if err != nil {
+			setting.PanicInDevOrTesting("PANIC when SyncMirrors[repo_id: %d]: %v", repoID, err)
 		}
-		// There was a panic whilst syncMirrors...
-		log.Error("PANIC whilst SyncMirrors[repo_id: %d] Panic: %v\nStacktrace: %s", repoID, err, log.Stack(2))
 	}()
 
 	locked, releaser, err := globallock.TryLock(ctx, getRepoPullMirrorLockKey(repoID))
