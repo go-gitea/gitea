@@ -87,6 +87,10 @@ func TestMailSecurityAdvisory(t *testing.T) {
 	MailSecurityAdvisoryPublished(ctx, admin, advisory)
 	assert.Contains(t, popMail(reporter, collaborator, credited)[0].Subject, "XSS")
 
+	advisory.State = advisory_model.StateWithdrawn
+	MailSecurityAdvisoryStateChanged(ctx, admin, advisory, advisory_model.StatePublished)
+	assert.Contains(t, popMail(reporter, collaborator, credited)[0].Subject, "withdrawn")
+
 	_, err = db.GetEngine(ctx).ID(1).Cols("is_private").Update(&repo_model.Repository{IsPrivate: true})
 	require.NoError(t, err)
 	advisory.Repo = nil

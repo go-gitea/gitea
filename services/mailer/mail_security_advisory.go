@@ -80,21 +80,29 @@ func MailSecurityAdvisoryComment(ctx context.Context, doer *user_model.User, adv
 	sendAdvisoryMail(doer, advisory, recipients, "mail.security_advisory.comment", fmt.Sprintf("/comments/%d", c.ID))
 }
 
+// stateChangeRecipientIDs adds the credited users of public advisories to the participants, the advisory names them
+func stateChangeRecipientIDs(ctx context.Context, advisory *advisory_model.Advisory) (container.Set[int64], error) {
+	ids, err := advisory_model.ParticipantIDs(ctx, advisory)
+	if err != nil || !advisory.IsPublic() {
+		return ids, err
+	}
+	if err := advisory.LoadAttributes(ctx); err != nil {
+		return nil, err
+	}
+	for _, credit := range advisory.Credits {
+		ids.Add(credit.UserID)
+	}
+	return ids, nil
+}
+
 func MailSecurityAdvisoryPublished(ctx context.Context, doer *user_model.User, advisory *advisory_model.Advisory) {
 	if setting.MailService == nil {
 		return
 	}
-	if err := advisory.LoadAttributes(ctx); err != nil {
-		log.Error("LoadAttributes(%d): %v", advisory.ID, err)
-		return
-	}
-	ids, err := advisory_model.ParticipantIDs(ctx, advisory)
+	ids, err := stateChangeRecipientIDs(ctx, advisory)
 	if err != nil {
-		log.Error("ParticipantIDs(%d): %v", advisory.ID, err)
+		log.Error("stateChangeRecipientIDs(%d): %v", advisory.ID, err)
 		return
-	}
-	for _, credit := range advisory.Credits {
-		ids.Add(credit.UserID)
 	}
 	recipients := advisoryMailRecipients(ctx, doer, advisory, ids, false, func(perms advisory_model.Permissions) bool { return perms.CanView })
 	sendAdvisoryMail(doer, advisory, recipients, "mail.security_advisory.published", "/published")
@@ -112,9 +120,9 @@ func MailSecurityAdvisoryStateChanged(ctx context.Context, doer *user_model.User
 	case advisory.State == advisory_model.StateDraft:
 		change = "accepted"
 	}
-	ids, err := advisory_model.ParticipantIDs(ctx, advisory)
+	ids, err := stateChangeRecipientIDs(ctx, advisory)
 	if err != nil {
-		log.Error("ParticipantIDs(%d): %v", advisory.ID, err)
+		log.Error("stateChangeRecipientIDs(%d): %v", advisory.ID, err)
 		return
 	}
 	recipients := advisoryMailRecipients(ctx, doer, advisory, ids, false, func(perms advisory_model.Permissions) bool { return perms.CanView })
