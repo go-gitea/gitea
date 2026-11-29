@@ -116,6 +116,7 @@ func TestSecurityAdvisoryWeb(t *testing.T) {
 		"severity":        "medium",
 		"cvss_vector":     vector,
 		"ecosystem":       "go",
+		"package_name":    "gitea.dev",
 	}), http.StatusOK)
 	advisory = unittest.AssertExistsAndLoadBean(t, &advisory_model.Advisory{ID: advisory.ID})
 	assert.Equal(t, advisory_model.SeverityMedium, advisory.Severity)

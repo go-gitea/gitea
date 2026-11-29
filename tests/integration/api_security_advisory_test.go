@@ -235,7 +235,10 @@ func TestAPISecurityAdvisory(t *testing.T) {
 		assert.Equal(t, []string{reported.Identifier}, search("severity=critical&ecosystem=go"))
 
 		createdURL := baseURL + "/" + created.Identifier
-		assert.Len(t, advisoryJSON(t, "PATCH", createdURL, adminToken, map[string]any{"state": "published"}, http.StatusOK, &api.RepositoryAdvisory{}).Labels, 1)
+		incomplete := advisoryJSON(t, "PATCH", createdURL, adminToken, map[string]any{"state": "published", "severity": "high"}, http.StatusUnprocessableEntity, &api.APIError{})
+		assert.Equal(t, "add an affected package before publishing", incomplete.Message)
+		publish := map[string]any{"state": "published", "severity": "high", "vulnerabilities": []map[string]any{{"package": map[string]any{"ecosystem": "go", "name": "gitea.dev"}}}}
+		assert.Len(t, advisoryJSON(t, "PATCH", createdURL, adminToken, publish, http.StatusOK, &api.RepositoryAdvisory{}).Labels, 1)
 		assert.Empty(t, advisoryJSON(t, "GET", createdURL, "", nil, http.StatusOK, &api.RepositoryAdvisory{}).Labels, "labels stay private")
 		assert.Empty(t, advisoryJSON(t, "GET", baseURL+"?labels="+created.Labels[0].Name, "", nil, http.StatusOK, []*api.RepositoryAdvisory{}))
 	})

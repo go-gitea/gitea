@@ -6,6 +6,7 @@ package advisory
 import (
 	"context"
 	"errors"
+	"slices"
 
 	advisory_model "gitea.dev/models/advisory"
 	audit_model "gitea.dev/models/audit"
@@ -74,6 +75,22 @@ func validateStateOptions(advisory *advisory_model.Advisory, opts stateOptions) 
 	return nil
 }
 
+// validatePublishable runs after the edits of the same request, publishing cannot be undone
+func validatePublishable(ctx context.Context, advisory *advisory_model.Advisory) error {
+	if advisory.Vulnerabilities == nil {
+		if err := advisory.LoadAttributes(ctx); err != nil {
+			return err
+		}
+	}
+	if advisory.Severity == advisory_model.SeverityUnknown {
+		return util.NewInvalidArgumentErrorf("set a severity or a CVSS vector before publishing")
+	}
+	if !slices.ContainsFunc(advisory.Vulnerabilities, func(v *advisory_model.Vulnerability) bool { return v.PackageName != "" }) {
+		return util.NewInvalidArgumentErrorf("add an affected package before publishing")
+	}
+	return nil
+}
+
 // ChangeState requires the caller to check repository admin permission.
 func ChangeState(ctx context.Context, doer *user_model.User, advisory *advisory_model.Advisory, state, closeReason, duplicateOf string, shareOriginal bool) error {
 	opts, err := newStateOptions(ctx, advisory, advisory_model.ParseState(state), closeReason, duplicateOf, shareOriginal)
@@ -91,6 +108,11 @@ func ChangeState(ctx context.Context, doer *user_model.User, advisory *advisory_
 }
 
 func updateState(ctx context.Context, doer *user_model.User, advisory *advisory_model.Advisory, opts stateOptions) (originalAccess, error) {
+	if opts.State == advisory_model.StatePublished {
+		if err := validatePublishable(ctx, advisory); err != nil {
+			return originalAccess{}, err
+		}
+	}
 	previous := &advisory_model.Advisory{ID: advisory.ID, Repo: advisory.Repo, ReporterID: advisory.ReporterID, DuplicateOfID: advisory.DuplicateOfID, ShareOriginal: advisory.ShareOriginal}
 	oldState := advisory.State
 	advisory.State = opts.State
