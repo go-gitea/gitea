@@ -18,7 +18,5 @@ export function initGlobalEnterQuickSubmit() {
 }
 
 export function initGlobalComboMarkdownEditor() {
-  registerGlobalInitFunc('initComboMarkdownEditor', async (el) => {
-    await initComboMarkdownEditor(el);
-  });
+  registerGlobalInitFunc('initComboMarkdownEditor', (el) => initComboMarkdownEditor(el));
 }
