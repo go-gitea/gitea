@@ -19,8 +19,7 @@ import (
 	"gitea.dev/modules/storage"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/web"
-	route_web "gitea.dev/routers/web"
-	"gitea.dev/services/context"
+	"gitea.dev/modules/web/binding"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -66,11 +65,13 @@ func testCreateAttachment(t *testing.T, session *TestSession, repoURL, issueOrRe
 }
 
 func testDeleteIssueAttachment(t *testing.T, session *TestSession, repoURL, uuid string, expectedStatus int) {
+	t.Helper()
 	req := NewRequestWithValues(t, "POST", repoURL+"/issues/attachments/remove", map[string]string{"file": uuid})
 	session.MakeRequest(t, req, expectedStatus)
 }
 
 func testDeleteReleaseAttachment(t *testing.T, session *TestSession, repoURL, uuid string, expectedStatus int) {
+	t.Helper()
 	req := NewRequestWithValues(t, "POST", repoURL+"/releases/attachments/remove", map[string]string{"file": uuid})
 	session.MakeRequest(t, req, expectedStatus)
 }
@@ -169,14 +170,14 @@ func TestAttachments(t *testing.T) {
 func testUploadAttachmentDeleteTemp(t *testing.T) {
 	session := loginUser(t, "user2")
 	countTmpFile := func() int {
-		// TODO: GOLANG-HTTP-TMPDIR: Golang saves the uploaded file to os.TempDir() when it exceeds the max memory limit.
+		// HINT: GOLANG-HTTP-TMPDIR: Golang saves the uploaded file to os.TempDir() when it exceeds the max memory limit.
 		files, err := fs.Glob(os.DirFS(os.TempDir()), "multipart-*") //nolint:usetesting // Golang's "http" package's behavior
 		require.NoError(t, err)
 		return len(files)
 	}
 	var tmpFileCountDuringUpload int
-	defer test.MockVariableValue(&context.ParseMultipartFormMaxMemory, 1)()
-	defer web.RouteMock(route_web.RouterMockPointBeforeWebRoutes, func(resp http.ResponseWriter, req *http.Request) {
+	defer test.MockVariableValue(&binding.ParseMultipartFormMaxMemory, 1)()
+	defer web.RouteMock("mockpoint-attachment-uploaded", func(http.ResponseWriter, *http.Request) {
 		tmpFileCountDuringUpload = countTmpFile()
 	})()
 	_ = testCreateIssueAttachment(t, session, "/user2/repo1", "image.png", testGeneratePngBytes(), http.StatusOK)
@@ -294,17 +295,24 @@ func testDeleteAttachmentPermissions(t *testing.T) {
 	testDeleteIssueAttachment(t, readonlySession, repoURL, issueFromOwner, http.StatusForbidden)
 
 	issueFromReader := testCreateIssueAttachment(t, readonlySession, repoURL, "reader-issue.png", testGeneratePngBytes(), http.StatusOK)
-	testDeleteIssueAttachment(t, ownerSession, repoURL, issueFromReader, http.StatusOK)
+	testDeleteIssueAttachment(t, ownerSession, repoURL, issueFromReader, http.StatusForbidden)
+	testDeleteIssueAttachment(t, readonlySession, repoURL, issueFromReader, http.StatusOK)
 
 	testCreateReleaseAttachment(t, readonlySession, repoURL, "reader-release.png", testGeneratePngBytes(), http.StatusNotFound)
 
 	crossRepoUUID := testCreateIssueAttachment(t, ownerSession, repoURL, "cross-repo.png", testGeneratePngBytes(), http.StatusOK)
-	testDeleteIssueAttachment(t, ownerSession, "/user2/repo2", crossRepoUUID, http.StatusBadRequest)
+	testDeleteIssueAttachment(t, ownerSession, "/user2/repo2", crossRepoUUID, http.StatusForbidden)
+	testDeleteReleaseAttachment(t, ownerSession, "/user2/repo2", crossRepoUUID, http.StatusForbidden)
 	testDeleteIssueAttachment(t, ownerSession, repoURL, crossRepoUUID, http.StatusOK)
+	testDeleteIssueAttachment(t, ownerSession, repoURL, crossRepoUUID, http.StatusNotFound)
 
 	releaseUUID := testCreateReleaseAttachment(t, ownerSession, repoURL, "reader-release.png", testGeneratePngBytes(), http.StatusOK)
 	testDeleteReleaseAttachment(t, ownerSession, repoURL, releaseUUID, http.StatusOK)
 
-	// test deleting release attachment from another repo
-	testDeleteReleaseAttachment(t, ownerSession, "/user2/repo2", crossRepoUUID, http.StatusBadRequest)
+	linkedUUID := testCreateIssueAttachment(t, ownerSession, repoURL, "linked.png", testGeneratePngBytes(), http.StatusOK)
+	linked, err := repo_model.GetAttachmentByUUID(t.Context(), linkedUUID)
+	require.NoError(t, err)
+	linked.CommentID = 1
+	require.NoError(t, repo_model.UpdateAttachmentByUUID(t.Context(), linked, "comment_id"))
+	testDeleteIssueAttachment(t, ownerSession, repoURL, linkedUUID, http.StatusForbidden)
 }
