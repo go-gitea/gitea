@@ -101,22 +101,21 @@ func AddSecurityAdvisoryTables(_ctx context.Context, engine base.EngineMigration
 	if _, err := engine.SyncWithOptions(xorm.SyncOptions{IgnoreDropIndices: true, IgnoreConstrains: true}, new(Team)); err != nil {
 		return err
 	}
-	defaultUnits := setting.Repository.DefaultRepoUnits
-	if len(defaultUnits) > 0 && !slices.ContainsFunc(defaultUnits, func(key string) bool {
-		return strings.EqualFold(strings.TrimSpace(key), "repo.security_advisories")
-	}) {
-		return nil
-	}
 	const (
 		typeCode               = 1
 		typeSecurityAdvisories = 11
 		accessModeRead         = 1
 	)
-	if _, err := engine.Exec(`INSERT INTO repo_unit (repo_id, type, config, created_unix, anonymous_access_mode, everyone_access_mode)
+	defaultUnits := setting.Repository.DefaultRepoUnits
+	if len(defaultUnits) == 0 || slices.ContainsFunc(defaultUnits, func(key string) bool {
+		return strings.EqualFold(strings.TrimSpace(key), "repo.security_advisories")
+	}) {
+		if _, err := engine.Exec(`INSERT INTO repo_unit (repo_id, type, config, created_unix, anonymous_access_mode, everyone_access_mode)
 SELECT id, ?, '{}', ?, 0, 0 FROM repository
 WHERE is_fork = ? AND is_mirror = ? AND NOT EXISTS (SELECT 1 FROM repo_unit ru WHERE ru.repo_id = repository.id AND ru.type = ?)`,
-		typeSecurityAdvisories, timeutil.TimeStampNow(), false, false, typeSecurityAdvisories); err != nil {
-		return err
+			typeSecurityAdvisories, timeutil.TimeStampNow(), false, false, typeSecurityAdvisories); err != nil {
+			return err
+		}
 	}
 	// Teams with general permissions already cover new units.
 	_, err := engine.Exec(`INSERT INTO team_unit (org_id, team_id, type, access_mode)
