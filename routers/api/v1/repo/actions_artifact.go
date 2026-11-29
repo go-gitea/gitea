@@ -315,7 +315,7 @@ func DownloadArtifactRaw(ctx *context.APIContext) {
 		return
 	}
 	if time.Unix(expires, 0).Before(time.Now()) {
-		ctx.APIError(http.StatusUnauthorized, "Error link expired")
+		ctx.APIError(http.StatusForbidden, "Error link expired")
 		return
 	}
 
