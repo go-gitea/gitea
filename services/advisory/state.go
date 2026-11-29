@@ -179,7 +179,9 @@ func shareOriginal(ctx context.Context, duplicate, original *advisory_model.Advi
 		return originalAccess{}, err
 	}
 	reporter, err := user_model.GetUserByID(ctx, duplicate.ReporterID)
-	if err != nil {
+	if user_model.IsErrUserNotExist(err) {
+		return originalAccess{}, util.NewInvalidArgumentErrorf("the reporter of the duplicate no longer exists")
+	} else if err != nil {
 		return originalAccess{}, err
 	}
 	follower := collaborator{user: reporter}

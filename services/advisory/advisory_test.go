@@ -75,7 +75,11 @@ func TestAdvisorySeverityEdits(t *testing.T) {
 	assert.Zero(t, advisory.CvssScore())
 	assert.Equal(t, advisory_model.SeverityUnknown, advisory.Severity)
 
-	assert.ErrorIs(t, edit(EditOptions{Severity: optional.Some("low")}), util.ErrInvalidArgument)
+	require.NoError(t, edit(EditOptions{Severity: optional.Some("low")}), "a severity alone replaces the vector like on GitHub")
+	assert.Equal(t, advisory_model.SeverityLow, advisory.Severity)
+	assert.Empty(t, read().CvssVector)
+	require.NoError(t, EditAdvisory(ctx, &user_model.User{ID: 2}, advisory, advisory_model.Permissions{CanEdit: true},
+		EditOptions{Summary: optional.Some("Echoed state"), State: optional.Some("draft")}), "repeating the current state is no state change")
 	require.NoError(t, edit(EditOptions{CvssVector: optional.Some(vector31)}))
 	stored := read()
 	assert.Equal(t, vector31, stored.CvssVector)
@@ -126,6 +130,9 @@ func TestCollaboratorAndCreditRules(t *testing.T) {
 	perms, err := viewer.Permissions(ctx, report)
 	require.NoError(t, err)
 	assert.False(t, perms.CanView)
+	ghostReport := &advisory_model.Advisory{RepoID: 1, State: advisory_model.StateTriage, IsReport: true, ReporterID: 9999, Summary: "Report of a deleted user"}
+	require.NoError(t, advisory_model.CreateAdvisory(ctx, ghostReport))
+	assert.ErrorIs(t, ChangeState(ctx, admin, ghostReport, "closed", "duplicate", report.Identifier, true), util.ErrInvalidArgument)
 	shared := &advisory_model.Advisory{RepoID: 1, State: advisory_model.StateTriage, IsReport: true, ReporterID: 8, Summary: "Shared duplicate"}
 	require.NoError(t, advisory_model.CreateAdvisory(ctx, shared))
 	require.NoError(t, ChangeState(ctx, admin, shared, "closed", "duplicate", report.Identifier, true))

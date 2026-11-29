@@ -38,7 +38,7 @@ func EditAdvisory(ctx context.Context, doer *user_model.User, advisory *advisory
 	editsContent := opts.Summary.Has() || opts.Description.Has() || opts.Severity.Has() || opts.CvssVector.Has() || opts.CweIDs.Has() || opts.Vulnerabilities.Has()
 	managesContent := opts.CveID.Has() || opts.Credits.Has() || opts.LabelIDs.Has()
 	changesCollaborators := opts.CollaboratorUsers.Has() || opts.CollaboratorTeams.Has()
-	changesState := opts.State.Has() || opts.CloseReason.Has() || opts.DuplicateOf.Has() || opts.ShareOriginal.Has()
+	changesState := (opts.State.Has() && advisory_model.ParseState(opts.State.Value()) != advisory.State) || opts.CloseReason.Has() || opts.DuplicateOf.Has() || opts.ShareOriginal.Has()
 	if !perms.CanManage && (managesContent || changesCollaborators || changesState) {
 		return util.NewPermissionDeniedErrorf("only repository admins can change the CVE ID, credits, labels, state and collaborators")
 	}
@@ -117,6 +117,8 @@ func applyContentEdit(ctx context.Context, doer *user_model.User, advisory *advi
 	content := ContentFromAdvisory(advisory)
 	if strings.TrimSpace(opts.CvssVector.Value()) != "" {
 		content.Severity = ""
+	} else if strings.TrimSpace(opts.Severity.Value()) != "" && !opts.CvssVector.Has() {
+		content.CvssVector = ""
 	}
 	content.Summary = opts.Summary.ValueOrDefault(content.Summary)
 	content.Description = opts.Description.ValueOrDefault(content.Description)
