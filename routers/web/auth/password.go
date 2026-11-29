@@ -86,7 +86,8 @@ func ForgotPasswdPost(ctx *context.Context) {
 	}
 
 	if ctx.Cache.IsExist("MailResendLimit_" + u.LowerName) {
-		ctx.Data["ResendLimited"] = true
+		ctx.Data["ResetPwdCodeLives"] = timeutil.MinutesToFriendly(setting.Service.ResetPwdCodeLives, ctx.Locale)
+		ctx.Data["IsResetSent"] = true
 		ctx.HTML(http.StatusOK, tplForgotPassword)
 		return
 	}
