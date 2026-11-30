@@ -204,6 +204,11 @@ func (telegramConvertor) WorkflowJob(p *api.WorkflowJobPayload) (TelegramPayload
 	return createTelegramPayloadHTML(text), nil
 }
 
+func (telegramConvertor) SecurityReport(p *api.SecurityReportPayload) (TelegramPayload, error) {
+	text, _ := getSecurityReportPayloadInfo(p, htmlLinkFormatter, true)
+	return createTelegramPayloadHTML(text), nil
+}
+
 func createTelegramPayloadHTML(msgHTML string) TelegramPayload {
 	// https://core.telegram.org/bots/api#formatting-options
 	sanitized := strings.TrimSpace(string(markup.Sanitize(msgHTML)))

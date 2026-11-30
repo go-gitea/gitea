@@ -299,6 +299,11 @@ func (d discordConvertor) WorkflowJob(p *api.WorkflowJobPayload) (DiscordPayload
 	return d.createPayload(p.Sender, text, "", p.WorkflowJob.HTMLURL, color), nil
 }
 
+func (d discordConvertor) SecurityReport(p *api.SecurityReportPayload) (DiscordPayload, error) {
+	text, color := getSecurityReportPayloadInfo(p, noneLinkFormatter, false)
+	return d.createPayload(securityReportSender(p), text, "", p.Report.HTMLURL, color), nil
+}
+
 func newDiscordRequest(_ context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
 	meta := &DiscordMeta{}
 	if err := json.Unmarshal([]byte(w.Meta), meta); err != nil {

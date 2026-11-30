@@ -273,6 +273,11 @@ func (m matrixConvertor) WorkflowJob(p *api.WorkflowJobPayload) (MatrixPayload, 
 	return m.newPayload(text)
 }
 
+func (m matrixConvertor) SecurityReport(p *api.SecurityReportPayload) (MatrixPayload, error) {
+	text, _ := getSecurityReportPayloadInfo(p, htmlLinkFormatter, true)
+	return m.newPayload(text)
+}
+
 var urlRegex = sync.OnceValue(func() *regexp.Regexp {
 	return regexp.MustCompile(`<a [^>]*?href="([^">]*?)">(.*?)</a>`)
 })

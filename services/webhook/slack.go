@@ -209,6 +209,11 @@ func (s slackConvertor) WorkflowJob(p *api.WorkflowJobPayload) (SlackPayload, er
 	return s.createPayload(text, nil), nil
 }
 
+func (s slackConvertor) SecurityReport(p *api.SecurityReportPayload) (SlackPayload, error) {
+	text, _ := getSecurityReportPayloadInfo(p, SlackLinkFormatter, true)
+	return s.createPayload(text, nil), nil
+}
+
 // Push implements payloadConvertor Push method
 func (s slackConvertor) Push(p *api.PushPayload) (SlackPayload, error) {
 	// n new commits

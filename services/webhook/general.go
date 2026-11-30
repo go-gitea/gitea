@@ -460,6 +460,30 @@ func getWorkflowJobPayloadInfo(p *api.WorkflowJobPayload, linkFormatter linkForm
 	return text, color
 }
 
+func getSecurityReportPayloadInfo(p *api.SecurityReportPayload, linkFormatter linkFormatter, withSender bool) (text string, color int) {
+	description, color := string(p.Action), greyColor
+	switch p.Action {
+	case api.HookSecurityReportCreated:
+		color = orangeColor
+	case api.HookSecurityReportStateChanged:
+		description = fmt.Sprintf("state changed from %s to %s", p.FromState, p.Report.State)
+	}
+	repoLink := linkFormatter(p.Repository.HTMLURL, p.Repository.FullName)
+	text = fmt.Sprintf("[%s] %s: %s", repoLink, linkFormatter(p.Report.HTMLURL, fmt.Sprintf("Security report #%d", p.Report.Number)), description)
+	if withSender && p.Sender != nil {
+		text += " by " + linkFormatter(setting.AppURL+url.PathEscape(p.Sender.UserName), p.Sender.UserName)
+	}
+	return text, color
+}
+
+// securityReportSender is empty for anonymous reporter and guest actions, the chat payloads need a non-nil author
+func securityReportSender(p *api.SecurityReportPayload) *api.User {
+	if p.Sender == nil {
+		return &api.User{}
+	}
+	return p.Sender
+}
+
 // ToHook convert models.Webhook to api.Hook
 // This function is not part of the convert package to prevent an import cycle
 func ToHook(repoLink string, w *webhook_model.Webhook) (*api.Hook, error) {

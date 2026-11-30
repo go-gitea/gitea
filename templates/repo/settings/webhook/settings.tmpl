@@ -185,6 +185,16 @@
 				</div>
 			</div>
 		</div>
+		<!-- Security Report -->
+		<div class="seven wide column">
+			<div class="field">
+				<div class="ui checkbox">
+					<input name="security_report" type="checkbox" {{if .Webhook.HookEvents.Get "security_report"}}checked{{end}}>
+					<label>{{ctx.Locale.Tr "repo.settings.event_security_report"}}</label>
+					<span class="help">{{ctx.Locale.Tr "repo.settings.event_security_report_desc"}}</span>
+				</div>
+			</div>
+		</div>
 
 		<!-- Issue Events -->
 		<div class="fourteen wide column">
