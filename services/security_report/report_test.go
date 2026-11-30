@@ -109,8 +109,8 @@ func TestCommentsAndActivities(t *testing.T) {
 	assert.Equal(t, "Stored XSS", report.Title)
 	assert.Equal(t, "PoC", report.Content)
 
-	activityTypes := func(includeInternal bool) (types []string) {
-		activities, err := db.Find[security_report_model.Activity](ctx, security_report_model.FindActivitiesOptions{ReportID: report.ID, IncludeInternal: includeInternal})
+	activityTypes := func(isTriager bool) (types []string) {
+		activities, err := db.Find[security_report_model.Activity](ctx, security_report_model.FindActivitiesOptions{ReportID: report.ID, IsTriager: isTriager})
 		require.NoError(t, err)
 		for _, activity := range activities {
 			types = append(types, activity.Type.String()+":"+activity.NewValue)
