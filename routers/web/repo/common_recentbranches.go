@@ -20,12 +20,14 @@ func prepareRecentlyPushedNewBranches(ctx *context.Context) {
 		return
 	}
 
+	baseRepo, err := ctx.Repo.Repository.GetBasePullRequestRepoForFork(ctx)
+	if err != nil {
+		log.Error("GetBasePullRequestRepoForFork: %v", err)
+		return
+	}
 	opts := git_model.FindRecentlyPushedNewBranchesOptions{
 		Repo:     ctx.Repo.Repository,
-		BaseRepo: ctx.Repo.Repository,
-	}
-	if ctx.Repo.Repository.IsFork && ctx.Repo.Repository.BaseRepo != nil && ctx.Repo.Repository.BaseRepo.AllowsPulls(ctx) {
-		opts.BaseRepo = ctx.Repo.Repository.BaseRepo
+		BaseRepo: baseRepo,
 	}
 
 	baseRepoPerm, err := ctx.DoerRepoPermission(opts.BaseRepo)
