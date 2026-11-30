@@ -282,6 +282,8 @@ func (r *RepoUnit) BeforeSet(colName string, val xorm.Cell) {
 			r.Config = new(ActionsConfig)
 		case unit.TypeProjects:
 			r.Config = new(ProjectsConfig)
+		case unit.TypeSecurityReports:
+			r.Config = new(SecurityReportsConfig)
 		case unit.TypeCode, unit.TypeReleases, unit.TypeWiki, unit.TypePackages:
 			fallthrough
 		default:
@@ -345,6 +347,26 @@ func (r *RepoUnit) ExternalTrackerConfig() *ExternalTrackerConfig {
 // ActionsConfig returns config for unit.ActionsConfig
 func (r *RepoUnit) ActionsConfig() *ActionsConfig {
 	return unitConfig[*ActionsConfig](r)
+}
+
+// SecurityReportsConfig describes the private vulnerability reports config, a zero limit disables it
+type SecurityReportsConfig struct {
+	Policy             string
+	MinAccountAgeDays  int
+	MaxOpenPerReporter int
+}
+
+func (cfg *SecurityReportsConfig) FromDB(bs []byte) error {
+	db.UnmarshalFromDB(bs, cfg)
+	return nil
+}
+
+func (cfg *SecurityReportsConfig) ToDB() ([]byte, error) {
+	return json.Marshal(cfg)
+}
+
+func (r *RepoUnit) SecurityReportsConfig() *SecurityReportsConfig {
+	return unitConfig[*SecurityReportsConfig](r)
 }
 
 // ProjectsConfig returns config for unit.ProjectsConfig

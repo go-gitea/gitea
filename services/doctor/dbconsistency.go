@@ -221,6 +221,10 @@ func prepareDBConsistencyChecks() []consistencyCheck {
 		// find stopwatches without existing issue
 		genericOrphanCheck("Orphaned Stopwatches without existing Issue",
 			"stopwatch", "issue", "stopwatch.issue_id=`issue`.id"),
+		genericOrphanCheck("Security reports without existing repository",
+			"security_report", "repository", "security_report.repo_id=repository.id"),
+		genericOrphanCheck("Security report activities without existing report",
+			"security_report_activity", "security_report", "security_report_activity.report_id=security_report.id"),
 		// find redirects without existing user.
 		genericOrphanCheck("Orphaned Redirects without existing redirect user",
 			"user_redirect", "user", "user_redirect.redirect_user_id=`user`.id"),

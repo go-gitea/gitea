@@ -10,6 +10,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	org_model "gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
+	security_report_model "gitea.dev/models/security_report"
 	user_model "gitea.dev/models/user"
 	repo_service "gitea.dev/services/repository"
 )
@@ -113,6 +114,13 @@ func BlockUser(ctx context.Context, doer, blocker, blockee *user_model.User, not
 			return err
 		}
 		if err := removeCollaborations(ctx, blockee, blocker); err != nil {
+			return err
+		}
+
+		if err := security_report_model.DeleteGuestsOfBlocker(ctx, blocker.ID, blockee.ID); err != nil {
+			return err
+		}
+		if err := security_report_model.DeleteGuestsOfBlocker(ctx, blockee.ID, blocker.ID); err != nil {
 			return err
 		}
 

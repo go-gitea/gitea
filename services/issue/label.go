@@ -10,9 +10,30 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
+	security_report_model "gitea.dev/models/security_report"
 	user_model "gitea.dev/models/user"
 	notify_service "gitea.dev/services/notify"
 )
+
+// DeleteRepoLabel also removes the label from the security reports
+func DeleteRepoLabel(ctx context.Context, repoID, labelID int64) error {
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		if err := issues_model.DeleteRepoLabel(ctx, repoID, labelID); err != nil {
+			return err
+		}
+		return security_report_model.DeleteLabelLinks(ctx, labelID)
+	})
+}
+
+// DeleteOrgLabel also removes the label from the security reports
+func DeleteOrgLabel(ctx context.Context, orgID, labelID int64) error {
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		if err := issues_model.DeleteOrgLabel(ctx, orgID, labelID); err != nil {
+			return err
+		}
+		return security_report_model.DeleteLabelLinks(ctx, labelID)
+	})
+}
 
 // ClearLabels clears all of an issue's labels
 func ClearLabels(ctx context.Context, issue *issues_model.Issue, doer *user_model.User) error {

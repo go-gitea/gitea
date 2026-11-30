@@ -1339,6 +1339,8 @@
   "repo.ext_issues": "Access to External Issues",
   "repo.ext_issues.desc": "Link to an external issue tracker.",
   "repo.projects.desc": "Manage issues and pulls in projects.",
+  "repo.security_reports": "Security Reports",
+  "repo.security_reports.desc": "Receive and triage private vulnerability reports.",
   "repo.projects.description": "Description (optional)",
   "repo.projects.description_placeholder": "Description",
   "repo.projects.empty": "No projects yet.",

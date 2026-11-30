@@ -22,6 +22,7 @@ import (
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	secret_model "gitea.dev/models/secret"
+	security_report_model "gitea.dev/models/security_report"
 	system_model "gitea.dev/models/system"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/models/webhook"
@@ -222,6 +223,10 @@ func DeleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams 
 
 	// Delete issue index
 	if err := db.DeleteResourceIndex(ctx, "issue_index", repoID); err != nil {
+		return err
+	}
+
+	if err := security_report_model.DeleteReportsByRepoID(ctx, repoID); err != nil {
 		return err
 	}
 
