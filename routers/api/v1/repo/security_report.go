@@ -6,6 +6,7 @@ package repo
 import (
 	gocontext "context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -69,7 +70,7 @@ func ListSecurityReports(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/security/reports repository repoListSecurityReports
 	// ---
 	// summary: List the security reports of a repository the doer can see
-	// description: Triagers see every report, others see their own reports, the reports they are a guest on and disclosed reports.
+	// description: Triagers see every report, others see their own reports, the reports they are a guest on and disclosed reports. Labels and guests are only returned by the single report endpoint.
 	// produces:
 	// - application/json
 	// parameters:
@@ -85,9 +86,8 @@ func ListSecurityReports(ctx *context.APIContext) {
 	//   required: true
 	// - name: state
 	//   in: query
-	//   description: "`open`, `closed`, `all` or a single state"
+	//   description: "`open`, `closed`, `all` or a single state, the default is `all` with `disclosed=true` and `open` otherwise"
 	//   type: string
-	//   default: open
 	// - name: q
 	//   in: query
 	//   description: search the title, and for triagers also the content
@@ -121,7 +121,8 @@ func ListSecurityReports(ctx *context.APIContext) {
 		Disclosed:   ctx.FormOptionalBool("disclosed"),
 		Keyword:     strings.TrimSpace(ctx.FormString("q")),
 	}
-	switch state := ctx.FormString("state", "open"); state {
+	// disclosed reports are always closed
+	switch state := ctx.FormString("state", util.Iif(opts.Disclosed.ValueOrDefault(false), "all", "open")); state {
 	case "all":
 	case "open", "closed":
 		opts.IsClosed = optional.Some(state == "closed")
@@ -624,30 +625,31 @@ func labelIDs(labels []*issues_model.Label) []int64 {
 }
 
 // resolveSecurityReportLabels accepts label IDs or names like the issue label endpoints
-func resolveSecurityReportLabels(ctx *context.APIContext, form *api.IssueLabelsOption) ([]int64, bool) {
+func resolveSecurityReportLabels(ctx *context.APIContext, form *api.IssueLabelsOption) ([]*issues_model.Label, bool) {
 	available, err := security_report_service.RepoAndOrgLabels(ctx, ctx.Repo.Repository)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return nil, false
 	}
-	ids := make([]int64, 0, len(form.Labels))
+	labels := make([]*issues_model.Label, 0, len(form.Labels))
 	for _, label := range form.Labels {
+		var idx int
 		switch label := label.(type) {
 		case float64:
-			ids = append(ids, int64(label))
+			idx = slices.IndexFunc(available, func(l *issues_model.Label) bool { return l.ID == int64(label) })
 		case string:
-			idx := slices.IndexFunc(available, func(l *issues_model.Label) bool { return l.Name == label })
-			if idx < 0 {
-				ctx.APIError(http.StatusUnprocessableEntity, "unknown label "+label)
-				return nil, false
-			}
-			ids = append(ids, available[idx].ID)
+			idx = slices.IndexFunc(available, func(l *issues_model.Label) bool { return l.Name == label })
 		default:
 			ctx.APIError(http.StatusBadRequest, "a label must be an integer or a string")
 			return nil, false
 		}
+		if idx < 0 {
+			ctx.APIError(http.StatusUnprocessableEntity, fmt.Sprintf("unknown label %v", label))
+			return nil, false
+		}
+		labels = append(labels, available[idx])
 	}
-	return ids, true
+	return labels, true
 }
 
 func replaceSecurityReportLabels(ctx *context.APIContext, report *security_report_model.Report, perms security_report_model.Permissions, ids []int64, status int) {
@@ -745,11 +747,13 @@ func AddSecurityReportLabels(ctx *context.APIContext) {
 	if report == nil {
 		return
 	}
-	ids, ok := resolveSecurityReportLabels(ctx, form)
+	added, ok := resolveSecurityReportLabels(ctx, form)
 	if !ok {
 		return
 	}
-	replaceSecurityReportLabels(ctx, report, perms, append(labelIDs(labels), ids...), http.StatusOK)
+	// like on issues, an added label replaces the current label of its exclusive scope
+	labels = issues_model.RemoveDuplicateExclusiveLabels(append(labels, added...))
+	replaceSecurityReportLabels(ctx, report, perms, labelIDs(labels), http.StatusOK)
 }
 
 // ReplaceSecurityReportLabels replaces the labels of a security report
@@ -793,11 +797,11 @@ func ReplaceSecurityReportLabels(ctx *context.APIContext) {
 	if report == nil {
 		return
 	}
-	ids, ok := resolveSecurityReportLabels(ctx, form)
+	labels, ok := resolveSecurityReportLabels(ctx, form)
 	if !ok {
 		return
 	}
-	replaceSecurityReportLabels(ctx, report, perms, ids, http.StatusOK)
+	replaceSecurityReportLabels(ctx, report, perms, labelIDs(labels), http.StatusOK)
 }
 
 // ClearSecurityReportLabels removes all labels from a security report

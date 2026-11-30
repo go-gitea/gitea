@@ -64,9 +64,9 @@ type SecurityReport struct {
 	DuplicateOf      *SecurityReportDuplicateOf `json:"duplicate_of,omitempty"`
 	// link to the canonical advisory, wherever it is published
 	AdvisoryURL string `json:"advisory_url,omitempty"`
-	// only for triagers
+	// only for triagers and not in lists
 	Labels []*Label `json:"labels,omitempty"`
-	// only for triagers
+	// only for triagers and not in lists
 	Guests  []*User `json:"guests,omitempty"`
 	HTMLURL string  `json:"html_url"`
 	URL     string  `json:"url"`

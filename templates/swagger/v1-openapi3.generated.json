@@ -10820,7 +10820,7 @@
             "$ref": "#/components/schemas/SecurityReportDuplicateOf"
           },
           "guests": {
-            "description": "only for triagers",
+            "description": "only for triagers and not in lists",
             "items": {
               "$ref": "#/components/schemas/User"
             },
@@ -10833,7 +10833,7 @@
             "x-go-name": "HTMLURL"
           },
           "labels": {
-            "description": "only for triagers",
+            "description": "only for triagers and not in lists",
             "items": {
               "$ref": "#/components/schemas/Label"
             },
@@ -32495,7 +32495,7 @@
     },
     "/repos/{owner}/{repo}/security/reports": {
       "get": {
-        "description": "Triagers see every report, others see their own reports, the reports they are a guest on and disclosed reports.",
+        "description": "Triagers see every report, others see their own reports, the reports they are a guest on and disclosed reports. Labels and guests are only returned by the single report endpoint.",
         "operationId": "repoListSecurityReports",
         "parameters": [
           {
@@ -32517,11 +32517,10 @@
             }
           },
           {
-            "description": "`open`, `closed`, `all` or a single state",
+            "description": "`open`, `closed`, `all` or a single state, the default is `all` with `disclosed=true` and `open` otherwise",
             "in": "query",
             "name": "state",
             "schema": {
-              "default": "open",
               "type": "string"
             }
           },

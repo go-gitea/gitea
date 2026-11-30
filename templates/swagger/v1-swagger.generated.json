@@ -18783,7 +18783,7 @@
     },
     "/repos/{owner}/{repo}/security/reports": {
       "get": {
-        "description": "Triagers see every report, others see their own reports, the reports they are a guest on and disclosed reports.",
+        "description": "Triagers see every report, others see their own reports, the reports they are a guest on and disclosed reports. Labels and guests are only returned by the single report endpoint.",
         "produces": [
           "application/json"
         ],
@@ -18809,8 +18809,7 @@
           },
           {
             "type": "string",
-            "default": "open",
-            "description": "`open`, `closed`, `all` or a single state",
+            "description": "`open`, `closed`, `all` or a single state, the default is `all` with `disclosed=true` and `open` otherwise",
             "name": "state",
             "in": "query"
           },
@@ -34444,7 +34443,7 @@
           "$ref": "#/definitions/SecurityReportDuplicateOf"
         },
         "guests": {
-          "description": "only for triagers",
+          "description": "only for triagers and not in lists",
           "type": "array",
           "items": {
             "$ref": "#/definitions/User"
@@ -34456,7 +34455,7 @@
           "x-go-name": "HTMLURL"
         },
         "labels": {
-          "description": "only for triagers",
+          "description": "only for triagers and not in lists",
           "type": "array",
           "items": {
             "$ref": "#/definitions/Label"

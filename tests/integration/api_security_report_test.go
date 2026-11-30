@@ -13,6 +13,7 @@ import (
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
@@ -93,12 +94,41 @@ func TestAPISecurityReports(t *testing.T) {
 		assert.Equal(t, public, activities(reporter, report.Number))
 		assert.Contains(t, activities(triager, report.Number), "comment:secret")
 
+		securityReportRequest(t, "PUT", url+"/guests/user8", triager, nil, http.StatusNoContent)
+		guests := DecodeJSON(t, securityReportRequest(t, "GET", url+"/guests", reporter, nil, http.StatusOK), []*api.User{})
+		require.Len(t, guests, 1)
+		assert.Equal(t, "user8", guests[0].UserName)
+
+		labelNames := func(resp *httptest.ResponseRecorder) (names []string) {
+			for _, label := range DecodeJSON(t, resp, []*api.Label{}) {
+				names = append(names, label.Name)
+			}
+			return names
+		}
+		for _, name := range []string{"priority/low", "priority/high"} {
+			require.NoError(t, issues_model.NewLabel(t.Context(), &issues_model.Label{RepoID: 1, Name: name, Color: "#ff0000", Exclusive: true}))
+		}
+		securityReportRequest(t, "POST", url+"/labels", triager, &api.IssueLabelsOption{Labels: []any{"label1", "priority/low"}}, http.StatusOK)
+		resp := securityReportRequest(t, "POST", url+"/labels", triager, &api.IssueLabelsOption{Labels: []any{"priority/high"}}, http.StatusOK)
+		assert.Equal(t, []string{"label1", "priority/high"}, labelNames(resp), "an added label replaces the label of its exclusive scope")
+		securityReportRequest(t, "DELETE", url+"/labels/1", triager, nil, http.StatusNoContent)
+		securityReportRequest(t, "DELETE", url+"/labels/1", triager, nil, http.StatusNotFound)
+		securityReportRequest(t, "GET", url+"/labels", reporter, nil, http.StatusForbidden)
+
 		securityReportRequest(t, "PUT", url+"/disclosure", reader, nil, http.StatusNotFound)
 		securityReportRequest(t, "PUT", url+"/disclosure", reporter, nil, http.StatusForbidden)
 		securityReportRequest(t, "PUT", url+"/disclosure", triager, nil, http.StatusNoContent)
 		securityReportRequest(t, "GET", url, reader, nil, http.StatusOK)
-		assert.Equal(t, append(public, "disclosed:"), activities(reader, report.Number))
+		assert.Equal(t, append(public, "disclosed:"), activities(reader, report.Number), "readers see neither labels nor guests")
+		securityReportRequest(t, "GET", url+"/guests", reader, nil, http.StatusForbidden)
 		securityReportRequest(t, "POST", url+"/comments", reader, &api.CreateSecurityReportCommentOption{Body: "me too"}, http.StatusForbidden)
+		assert.Len(t, DecodeJSON(t, securityReportRequest(t, "GET", base+"?disclosed=true", reader, nil, http.StatusOK), []*api.SecurityReport{}), 1)
+
+		securityReportRequest(t, "DELETE", url+"/disclosure", triager, nil, http.StatusNoContent)
+		securityReportRequest(t, "GET", url, reader, nil, http.StatusNotFound)
+		securityReportRequest(t, "PATCH", url, triager, map[string]any{"state": "triaged"}, http.StatusOK)
+		securityReportRequest(t, "PATCH", url, triager, map[string]any{"state": "resolved"}, http.StatusOK)
+		securityReportRequest(t, "PUT", url+"/disclosure", triager, nil, http.StatusNoContent)
 	})
 
 	t.Run("Duplicates", func(t *testing.T) {
