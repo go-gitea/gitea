@@ -77,7 +77,8 @@ func TestSecurityReportsWeb(t *testing.T) {
 	post(triager, report1URL+"/state", map[string]string{"state": "needs_more_info"}, http.StatusOK)
 	post(triager, report1URL+"/state", map[string]string{"state": "triaged"}, http.StatusOK)
 	post(triager, report1URL+"/labels", map[string]string{"id": "1"}, http.StatusOK)
-	unittest.AssertExistsAndLoadBean(t, &security_report_model.LabelLink{ReportID: 1, LabelID: 1})
+	report1 := unittest.AssertExistsAndLoadBean(t, &security_report_model.Report{RepoID: 1, Index: 1})
+	unittest.AssertExistsAndLoadBean(t, &security_report_model.LabelLink{ReportID: report1.ID, LabelID: 1})
 
 	post(reader, reportsURL+"/new", map[string]string{"title": "XSS again", "content": "Same bug"}, http.StatusOK)
 	post(triager, report1URL+"/state", map[string]string{"state": "duplicate", "duplicate_of": "2"}, http.StatusBadRequest)
