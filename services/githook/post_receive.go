@@ -129,14 +129,9 @@ func PullRequestLinks(ctx context.Context, opts *ReceiveOptions, wasEmpty bool) 
 		return &private.HookPostReceiveResult{}, nil
 	}
 	results := make([]private.HookPostReceiveBranchResult, 0, len(opts.OldCommitIDs))
-	baseRepo := repo
-	if repo.IsFork {
-		if err := repo.GetBaseRepo(ctx); err != nil {
-			return nil, fmt.Errorf("failed to load base repo: %v", err)
-		}
-		if repo.BaseRepo.AllowsPulls(ctx) {
-			baseRepo = repo.BaseRepo
-		}
+	baseRepo, err := repo.GetBasePullRequestRepoForFork(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load base repo: %v", err)
 	}
 
 	if !baseRepo.AllowsPulls(ctx) {
