@@ -1,0 +1,39 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository security-report-new">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<h2 class="ui dividing header">{{ctx.Locale.Tr "repo.security_reports.new"}}</h2>
+		{{if .ReportBlockedMessage}}
+			<div class="ui warning message">{{.ReportBlockedMessage}}</div>
+		{{else}}
+			<p>{{ctx.Locale.Tr "repo.security_reports.new_desc" (print .RepoLink "/security")}}</p>
+			<form class="ui form form-fetch-action" action="{{.Link}}" method="post">
+				<div class="required field">
+					<label>{{ctx.Locale.Tr "repo.security_reports.title"}}</label>
+					<input name="title" required maxlength="255" autocomplete="off" data-global-init="autoFocusEnd">
+				</div>
+				<div class="required field">
+					<label>{{ctx.Locale.Tr "repo.security_reports.content"}}</label>
+					{{template "shared/combomarkdowneditor" (dict
+						"MarkdownEditorContext" .MarkdownEditorContext
+						"TextareaName" "content"
+						"TextareaPlaceholder" (ctx.Locale.Tr "repo.security_reports.content_placeholder")
+					)}}
+				</div>
+				<div class="field">
+					<label>{{ctx.Locale.Tr "repo.security_reports.severity_suggested"}}</label>
+					<select class="ui dropdown" name="severity">
+						<option value="">-</option>
+						{{range $severity := .Severities}}<option value="{{$severity}}">{{$severity}}</option>{{end}}
+					</select>
+				</div>
+				<div class="flex-text-block tw-justify-end">
+					<a class="ui button" href="{{.RepoLink}}/security/reports">{{ctx.Locale.Tr "cancel"}}</a>
+					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.security_reports.submit"}}</button>
+				</div>
+			</form>
+		{{end}}
+	</div>
+</div>
+{{template "base/footer" .}}

@@ -266,12 +266,36 @@ func (opts FindReportsOptions) ToConds() builder.Cond {
 			cond = cond.And(keyword)
 		}
 	}
-	if len(opts.LabelIDs) > 0 && opts.Viewer.IsTriager {
+	if opts.Viewer.IsTriager {
+		// same semantics as the issue label filter: a negative ID excludes the label, 0 selects reports without labels
 		for _, labelID := range opts.LabelIDs {
-			cond = cond.And(builder.In("id", builder.Select("report_id").From("security_report_label").Where(builder.Eq{"label_id": labelID})))
+			switch {
+			case labelID > 0:
+				cond = cond.And(builder.In("id", builder.Select("report_id").From("security_report_label").Where(builder.Eq{"label_id": labelID})))
+			case labelID < 0:
+				cond = cond.And(builder.NotIn("id", builder.Select("report_id").From("security_report_label").Where(builder.Eq{"label_id": -labelID})))
+			default:
+				cond = cond.And(builder.NotIn("id", builder.Select("report_id").From("security_report_label")))
+			}
 		}
 	}
 	return cond
+}
+
+// FindDuplicateCandidates returns the reports that can be the original of the report, which the service validates again
+func FindDuplicateCandidates(ctx context.Context, report *Report) ([]*Report, error) {
+	var reports []*Report
+	err := db.GetEngine(ctx).Where(builder.Eq{"repo_id": report.RepoID}.
+		And(builder.Lt{"`index`": report.Index}).
+		And(builder.Neq{"state": StateDuplicate}).
+		And(builder.Not{builder.In("state", closedStates).And(builder.Expr("closer_id = reporter_id"))})).
+		OrderBy("`index` DESC").Find(&reports)
+	return reports, err
+}
+
+func GetReportsByIDs(ctx context.Context, ids []int64) (map[int64]*Report, error) {
+	reports := make(map[int64]*Report, len(ids))
+	return reports, db.GetEngine(ctx).In("id", ids).Find(&reports)
 }
 
 func (opts FindReportsOptions) ToOrders() string {

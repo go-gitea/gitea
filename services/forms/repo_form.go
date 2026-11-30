@@ -120,6 +120,11 @@ type RepoSettingForm struct {
 
 	EnablePackages bool
 
+	EnableSecurityReports             bool
+	SecurityReportsPolicy             string
+	SecurityReportsMinAccountAgeDays  int
+	SecurityReportsMaxOpenPerReporter int
+
 	EnablePulls                      bool
 	PullsIgnoreWhitespace            bool
 	PullsAllowMerge                  bool

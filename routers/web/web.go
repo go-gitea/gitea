@@ -901,7 +901,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	reqRepoActionsWriter := context.RequireUnitWriter(unit.TypeActions)
 
 	// the legacy names "reqRepoXxx" should be renamed to the correct name "reqUnitXxx", these permissions are for units, not repos
-	reqUnitsWithMarkdown := context.RequireUnitReader(unit.TypeCode, unit.TypeIssues, unit.TypePullRequests, unit.TypeReleases, unit.TypeWiki)
+	reqUnitsWithMarkdown := context.RequireUnitReader(unit.TypeCode, unit.TypeIssues, unit.TypePullRequests, unit.TypeReleases, unit.TypeWiki, unit.TypeSecurityReports)
 	reqUnitsWithMentions := context.RequireUnitReader(unit.TypeIssues, unit.TypePullRequests, unit.TypeReleases, unit.TypeWiki, unit.TypeProjects)
 	reqUnitCodeReader := context.RequireUnitReader(unit.TypeCode)
 	reqUnitIssuesReader := context.RequireUnitReader(unit.TypeIssues)
@@ -1524,6 +1524,27 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		}, reqRepoProjectsWriter, context.RepoMustNotBeArchived())
 	}, optSignIn, context.RepoAssignment, reqRepoProjectsReader, repo.MustEnableRepoProjects)
 	// end "/{username}/{reponame}/projects"
+
+	m.Group("/{username}/{reponame}/security", func() {
+		m.Get("", repo.SecurityPolicy)
+		m.Group("/reports", func() {
+			m.Get("", repo.SecurityReports)
+			m.Combo("/new", reqSignIn, context.RepoMustNotBeArchived()).Get(repo.NewSecurityReport).Post(repo.NewSecurityReportPost)
+			m.Group("/{index}", func() {
+				m.Get("", repo.ViewSecurityReport)
+				m.Group("", func() {
+					m.Post("/comments", repo.SecurityReportComment)
+					m.Post("/state", repo.SecurityReportState)
+					m.Post("/edit", repo.SecurityReportEdit)
+					m.Post("/labels", repo.SecurityReportLabels)
+					m.Post("/guests", repo.SecurityReportAddGuest)
+					m.Post("/guests/remove", repo.SecurityReportRemoveGuest)
+					m.Post("/disclosure", repo.SecurityReportDisclosure)
+				}, reqSignIn, context.RepoMustNotBeArchived())
+			})
+		})
+	}, optSignIn, context.RepoAssignment, context.RequireUnitReader(unit.TypeSecurityReports), repo.PrepareSecurityReports)
+	// end "/{username}/{reponame}/security"
 
 	m.Group("/{username}/{reponame}/actions", func() {
 		m.Get("", actions.List)

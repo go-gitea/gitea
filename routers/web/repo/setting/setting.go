@@ -8,6 +8,7 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
+	"reflect"
 	"strings"
 	"time"
 
@@ -623,6 +624,23 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypePackages)
 	}
 
+	var oldSecurityReports, newSecurityReports *repo_model.SecurityReportsConfig
+	if ru, err := repo.GetUnit(ctx, unit_model.TypeSecurityReports); err == nil {
+		oldSecurityReports = ru.SecurityReportsConfig()
+	}
+	if form.EnableSecurityReports && !unit_model.TypeSecurityReports.UnitGlobalDisabled() {
+		newSecurityReports = &repo_model.SecurityReportsConfig{
+			Policy:             strings.TrimSpace(form.SecurityReportsPolicy),
+			MinAccountAgeDays:  max(form.SecurityReportsMinAccountAgeDays, 0),
+			MaxOpenPerReporter: max(form.SecurityReportsMaxOpenPerReporter, 0),
+		}
+		units = append(units, newRepoUnit(repo, unit_model.TypeSecurityReports, newSecurityReports))
+	} else if !unit_model.TypeSecurityReports.UnitGlobalDisabled() {
+		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeSecurityReports)
+	} else {
+		newSecurityReports = oldSecurityReports
+	}
+
 	if form.EnablePulls && !unit_model.TypePullRequests.UnitGlobalDisabled() {
 		defaultUpdateStyle := util.IfZero(repo_model.UpdateStyle(form.PullsDefaultUpdateStyle), repo_model.UpdateStyleMerge)
 		prConfig := &repo_model.PullRequestsConfig{
@@ -665,6 +683,11 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 	if err := repo_service.UpdateRepositoryUnits(ctx, repo, units, deleteUnitTypes); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
+	}
+	if !reflect.DeepEqual(oldSecurityReports, newSecurityReports) {
+		cfg := util.IfZero(newSecurityReports, &repo_model.SecurityReportsConfig{})
+		audit.Record(ctx, audit_model.SecurityReportSettings, repo, "enabled", newSecurityReports != nil,
+			"min_account_age_days", cfg.MinAccountAgeDays, "max_open_per_reporter", cfg.MaxOpenPerReporter)
 	}
 	if repoChanged {
 		if err := repo_service.UpdateRepository(ctx, repo, false); err != nil {

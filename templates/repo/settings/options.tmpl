@@ -521,6 +521,34 @@
 					</div>
 				</div>
 
+				{{$isSecurityReportsEnabled := .Repository.UnitEnabled ctx ctx.Consts.RepoUnitTypeSecurityReports}}
+				{{$isSecurityReportsGlobalDisabled := ctx.Consts.RepoUnitTypeSecurityReports.UnitGlobalDisabled}}
+				{{$securityReportsConfig := (.Repository.MustGetUnit ctx ctx.Consts.RepoUnitTypeSecurityReports).SecurityReportsConfig}}
+				<div class="inline field">
+					<label>{{ctx.Locale.Tr "repo.security_reports"}}</label>
+					<div class="ui checkbox{{if $isSecurityReportsGlobalDisabled}} disabled{{end}}"{{if $isSecurityReportsGlobalDisabled}} data-tooltip-content="{{ctx.Locale.Tr "repo.unit_disabled"}}"{{end}}>
+						<input class="enable-system" name="enable_security_reports" type="checkbox" data-target="#security_reports_box" {{if $isSecurityReportsEnabled}}checked{{end}}>
+						<label>{{ctx.Locale.Tr "repo.settings.security_reports_desc"}}</label>
+					</div>
+				</div>
+				<div class="field {{if not $isSecurityReportsEnabled}}disabled{{end}} tw-pl-4" id="security_reports_box">
+					<div class="field">
+						<label>{{ctx.Locale.Tr "repo.settings.security_reports_policy"}}</label>
+						<textarea name="security_reports_policy" rows="4" placeholder="{{ctx.Locale.Tr "repo.settings.security_reports_policy_placeholder"}}">{{$securityReportsConfig.Policy}}</textarea>
+					</div>
+					<div class="two fields">
+						<div class="field">
+							<label>{{ctx.Locale.Tr "repo.settings.security_reports_min_account_age"}}</label>
+							<input name="security_reports_min_account_age_days" type="number" min="0" value="{{$securityReportsConfig.MinAccountAgeDays}}">
+						</div>
+						<div class="field">
+							<label>{{ctx.Locale.Tr "repo.settings.security_reports_max_open"}}</label>
+							<input name="security_reports_max_open_per_reporter" type="number" min="0" value="{{$securityReportsConfig.MaxOpenPerReporter}}">
+						</div>
+					</div>
+					<p class="help">{{ctx.Locale.Tr "repo.settings.security_reports_limits_desc"}}</p>
+				</div>
+
 				{{if not .IsMirror}}
 					<div class="divider"></div>
 					{{$pullRequestEnabled := .Repository.UnitEnabled ctx ctx.Consts.RepoUnitTypePullRequests}}

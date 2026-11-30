@@ -69,18 +69,35 @@ type CreateOptions struct {
 	Severity security_report_model.Severity
 }
 
-// CreateReport requires the caller to check read permission on the unit
-func CreateReport(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, opts CreateOptions) (*security_report_model.Report, error) {
+// CheckCanReport checks everything about the doer that blocks a new report, the caller checks read permission on the unit
+func CheckCanReport(ctx context.Context, doer *user_model.User, repo *repo_model.Repository) error {
 	if !doer.IsIndividual() {
-		return nil, util.NewPermissionDeniedErrorf("only individual users can report vulnerabilities")
+		return util.NewPermissionDeniedErrorf("only individual users can report vulnerabilities")
 	}
 	ru, err := repo.GetUnit(ctx, unit.TypeSecurityReports)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if user_model.IsUserBlockedBy(ctx, doer, repo.OwnerID) {
-		return nil, user_model.ErrBlockedUser
+		return user_model.ErrBlockedUser
 	}
+	cfg := ru.SecurityReportsConfig()
+	if cfg.MinAccountAgeDays > 0 && time.Since(doer.CreatedUnix.AsTime()) < time.Duration(cfg.MinAccountAgeDays)*24*time.Hour {
+		return ErrAccountTooNew{MinDays: cfg.MinAccountAgeDays}
+	}
+	if cfg.MaxOpenPerReporter > 0 {
+		open, err := security_report_model.CountOpenReportsByReporter(ctx, repo.ID, doer.ID)
+		if err != nil {
+			return err
+		} else if open >= int64(cfg.MaxOpenPerReporter) {
+			return ErrTooManyOpenReports{Max: cfg.MaxOpenPerReporter}
+		}
+	}
+	return nil
+}
+
+// CreateReport requires the caller to check read permission on the unit
+func CreateReport(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, opts CreateOptions) (*security_report_model.Report, error) {
 	title, err := normalizeTitle(opts.Title)
 	if err != nil {
 		return nil, err
@@ -89,17 +106,8 @@ func CreateReport(ctx context.Context, doer *user_model.User, repo *repo_model.R
 	if strings.TrimSpace(content) == "" {
 		return nil, util.NewInvalidArgumentErrorf("the report must not be empty")
 	}
-	cfg := ru.SecurityReportsConfig()
-	if cfg.MinAccountAgeDays > 0 && time.Since(doer.CreatedUnix.AsTime()) < time.Duration(cfg.MinAccountAgeDays)*24*time.Hour {
-		return nil, ErrAccountTooNew{MinDays: cfg.MinAccountAgeDays}
-	}
-	if cfg.MaxOpenPerReporter > 0 {
-		open, err := security_report_model.CountOpenReportsByReporter(ctx, repo.ID, doer.ID)
-		if err != nil {
-			return nil, err
-		} else if open >= int64(cfg.MaxOpenPerReporter) {
-			return nil, ErrTooManyOpenReports{Max: cfg.MaxOpenPerReporter}
-		}
+	if err := CheckCanReport(ctx, doer, repo); err != nil {
+		return nil, err
 	}
 
 	report := &security_report_model.Report{

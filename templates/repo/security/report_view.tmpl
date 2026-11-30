@@ -1,0 +1,289 @@
+{{template "base/head" .}}
+{{$report := .SecurityReport}}
+{{$perms := .Perms}}
+{{$isTriagerAction := and .CanAct $perms.IsTriager}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository view issue security-report">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<div class="issue-title-header">
+			<div class="issue-title">
+				<h1>{{$report.Title}} <span class="index">#{{$report.Index}}</span></h1>
+				<div class="issue-title-buttons">
+					{{if $isTriagerAction}}
+						<button type="button" class="ui small basic button show-modal" data-modal="#security-report-edit-modal">{{ctx.Locale.Tr "edit"}}</button>
+					{{end}}
+				</div>
+			</div>
+			<div class="issue-title-meta flex-text-block tw-flex-wrap">
+				{{template "repo/security/state_label" dict "State" $report.State}}
+				{{if $report.IsDisclosed}}<span class="ui basic label">{{svg "octicon-eye"}} {{ctx.Locale.Tr "repo.security_reports.disclosed"}}</span>{{end}}
+				<span class="time-desc">{{ctx.Locale.Tr "repo.security_reports.reported_by" (DateUtils.TimeSince $report.CreatedUnix) $report.Reporter.HomeLink $report.Reporter.GetDisplayName}}</span>
+			</div>
+		</div>
+
+		<div class="issue-content">
+			<div class="issue-content-left">
+				<div class="comment-list">
+					<div class="timeline-item comment" id="report">
+						<a class="timeline-avatar" {{if gt $report.Reporter.ID 0}}href="{{$report.Reporter.HomeLink}}"{{end}}>{{ctx.AvatarUtils.Avatar $report.Reporter 40}}</a>
+						<div class="content comment-container">
+							<div class="comment-header avatar-content-left-arrow" role="heading" aria-level="3">
+								<div class="comment-header-left">
+									<span class="comment-text-line">
+										{{template "shared/user/authorlink" $report.Reporter}}
+										{{ctx.Locale.Tr "repo.issues.commented_at" "report" (DateUtils.TimeSince $report.CreatedUnix)}}
+									</span>
+								</div>
+							</div>
+							<div class="ui attached segment comment-body" role="article">
+								<div class="render-content markup">{{.RenderedContent}}</div>
+							</div>
+						</div>
+					</div>
+
+					{{range $item := .Timeline}}
+						{{$createdStr := DateUtils.TimeSince $item.CreatedUnix}}
+						{{$type := $item.Type.String}}
+						{{if eq $type "comment"}}
+							<div class="timeline-item comment" id="{{$item.HashTag}}">
+								<a class="timeline-avatar" {{if gt $item.Poster.ID 0}}href="{{$item.Poster.HomeLink}}"{{end}}>{{ctx.AvatarUtils.Avatar $item.Poster 40}}</a>
+								<div class="content comment-container">
+									<div class="comment-header avatar-content-left-arrow" role="heading" aria-level="3">
+										<div class="comment-header-left">
+											<span class="comment-text-line">
+												{{template "shared/user/authorlink" $item.Poster}}
+												{{ctx.Locale.Tr "repo.issues.commented_at" $item.HashTag $createdStr}}
+											</span>
+										</div>
+										{{if $item.IsInternal}}
+											<div class="comment-header-right">
+												<span class="ui basic label" data-tooltip-content="{{ctx.Locale.Tr "repo.security_reports.internal_desc"}}">{{svg "octicon-lock" 12}} {{ctx.Locale.Tr "repo.security_reports.internal"}}</span>
+											</div>
+										{{end}}
+									</div>
+									<div class="ui attached segment comment-body" role="article">
+										<div class="render-content markup">{{$item.RenderedContent}}</div>
+									</div>
+								</div>
+							</div>
+						{{else}}
+							<div class="timeline-item event" id="{{$item.HashTag}}">
+								<span class="badge">{{svg $item.Icon}}</span>
+								{{template "shared/user/avatarlink" dict "user" $item.Poster}}
+								<span class="comment-text-line">
+									{{template "shared/user/authorlink" $item.Poster}}
+									{{if eq $type "state_changed"}}
+										{{if $item.Original}}
+											{{$ref := print "#" $item.Original.Index}}
+											{{if $item.Original.Link}}{{$ref = HTMLFormat `<a href="%s">#%d</a>` $item.Original.Link $item.Original.Index}}{{end}}
+											{{ctx.Locale.Tr "repo.security_reports.timeline.duplicate" $ref $createdStr}}
+										{{else}}
+											{{ctx.Locale.Tr "repo.security_reports.timeline.state_changed" (ctx.Locale.Tr (print "repo.security_reports.state." $item.OldValue)) (ctx.Locale.Tr (print "repo.security_reports.state." $item.NewValue)) $createdStr}}
+										{{end}}
+									{{else if eq $type "title_changed"}}
+										{{ctx.Locale.Tr "repo.issues.change_title_at" $item.OldValue $item.NewValue $createdStr}}
+									{{else if eq $type "severity_changed"}}
+										{{ctx.Locale.Tr "repo.security_reports.timeline.severity_changed" (or $item.OldValue "-") (or $item.NewValue "-") $createdStr}}
+									{{else if eq $type "advisory_url_changed"}}
+										{{if $item.NewValue}}
+											{{ctx.Locale.Tr "repo.security_reports.timeline.advisory_url_changed" (HTMLFormat `<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>` $item.NewValue $item.NewValue) $createdStr}}
+										{{else}}
+											{{ctx.Locale.Tr "repo.security_reports.timeline.advisory_url_removed" $createdStr}}
+										{{end}}
+									{{else if eq $type "label_added"}}
+										{{ctx.Locale.Tr "repo.issues.add_label" (ctx.RenderUtils.RenderLabel $item.Label) $createdStr}}
+									{{else if eq $type "label_removed"}}
+										{{ctx.Locale.Tr "repo.issues.remove_label" (ctx.RenderUtils.RenderLabel $item.Label) $createdStr}}
+									{{else if eq $type "guest_added"}}
+										{{ctx.Locale.Tr "repo.security_reports.timeline.guest_added" $item.Guest.GetDisplayName $createdStr}}
+									{{else if eq $type "guest_removed"}}
+										{{ctx.Locale.Tr "repo.security_reports.timeline.guest_removed" $item.Guest.GetDisplayName $createdStr}}
+									{{else if eq $type "disclosed"}}
+										{{ctx.Locale.Tr "repo.security_reports.timeline.disclosed" $createdStr}}
+									{{else if eq $type "undisclosed"}}
+										{{ctx.Locale.Tr "repo.security_reports.timeline.undisclosed" $createdStr}}
+									{{end}}
+								</span>
+							</div>
+						{{end}}
+					{{end}}
+					<div class="timeline-item tw-hidden" id="timeline-comments-end"></div>
+
+					{{if and .CanAct $perms.CanComment}}
+						<div class="timeline-item comment">
+							<a class="timeline-avatar" {{if gt .SignedUser.ID 0}}href="{{.SignedUser.HomeLink}}"{{end}}>{{ctx.AvatarUtils.Avatar .SignedUser 40}}</a>
+							<div class="content">
+								<div class="ui segment avatar-content-left-arrow">
+									<form class="ui form form-fetch-action" action="{{$report.Link}}/comments" method="post">
+										<div class="field">
+											{{template "shared/combomarkdowneditor" (dict
+												"MarkdownEditorContext" .MarkdownEditorContext
+												"TextareaName" "content"
+												"TextareaPlaceholder" (ctx.Locale.Tr "repo.diff.comment.placeholder")
+											)}}
+										</div>
+										<div class="field footer">
+											<div class="flex-text-block tw-flex-wrap tw-justify-end">
+												{{if $perms.IsTriager}}
+													<div class="ui checkbox tw-mr-auto">
+														<input type="checkbox" name="internal">
+														<label>{{svg "octicon-lock" 14}} {{ctx.Locale.Tr "repo.security_reports.internal_checkbox"}}</label>
+													</div>
+												{{end}}
+												{{range $action := .StateActions}}
+													<button type="button" class="ui button link-action" data-url="{{$report.Link}}/state?state={{$action.State}}">{{ctx.Locale.Tr $action.TextKey}}</button>
+												{{end}}
+												{{if .Verdicts}}
+													<button type="button" class="ui button show-modal" data-modal="#security-report-close-modal">
+														<span class="tw-text-red">{{svg "octicon-shield-x"}}</span>{{ctx.Locale.Tr "repo.security_reports.action.close"}}
+													</button>
+												{{end}}
+												{{if .CanSelfClose}}
+													<button type="button" class="ui button link-action" data-url="{{$report.Link}}/state?state=not_applicable" data-modal-confirm="{{ctx.Locale.Tr "repo.security_reports.action.self_close_confirm"}}">
+														<span class="tw-text-red">{{svg "octicon-shield-x"}}</span>{{ctx.Locale.Tr "repo.security_reports.action.self_close"}}
+													</button>
+												{{end}}
+												<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.issues.create_comment"}}</button>
+											</div>
+										</div>
+									</form>
+								</div>
+							</div>
+						</div>
+					{{end}}
+				</div>
+			</div>
+
+			<div class="issue-content-right ui segment" data-global-init="initRepoIssueSidebar">
+				<strong>{{ctx.Locale.Tr "repo.security_reports.state"}}</strong>
+				<div class="flex-text-block tw-flex-wrap tw-mt-2">
+					{{template "repo/security/state_label" dict "State" $report.State}}
+					{{if $report.IsClosedByReporter}}<span class="tw-text-text-light">{{ctx.Locale.Tr "repo.security_reports.closed_by_reporter"}}</span>{{end}}
+				</div>
+
+				<div class="divider"></div>
+				<strong>{{ctx.Locale.Tr "repo.security_reports.severity"}}</strong>
+				<div class="tw-mt-2">
+					{{if $report.Severity}}<span class="ui basic label">{{$report.Severity}}</span>{{else}}<span class="empty-list">{{ctx.Locale.Tr "repo.security_reports.severity_none"}}</span>{{end}}
+				</div>
+
+				{{if $perms.IsTriager}}
+					<div class="divider"></div>
+					{{template "shared/label/sidebar_list" dict "LabelsData" .LabelsData "CanModify" $isTriagerAction "ListLink" (print .RepoLink "/security/reports") "UpdateURL" (print $report.Link "/labels") "UpdateAlgo" "all"}}
+				{{end}}
+
+				{{with .Original}}
+					<div class="divider"></div>
+					<strong>{{ctx.Locale.Tr "repo.security_reports.duplicate_of"}}</strong>
+					<div class="flex-text-block tw-flex-wrap tw-mt-2">
+						{{if .Link}}<a href="{{.Link}}">#{{.Index}}</a>{{else}}<span>#{{.Index}}</span>{{end}}
+						{{template "repo/security/state_label" dict "State" .State}}
+						{{if .Severity}}<span class="ui basic label">{{.Severity}}</span>{{end}}
+						<span class="tw-text-text-light">{{ctx.Locale.Tr "repo.security_reports.reported_at" (DateUtils.TimeSince .CreatedUnix)}}</span>
+					</div>
+				{{end}}
+
+				{{if $report.AdvisoryURL}}
+					<div class="divider"></div>
+					<strong>{{ctx.Locale.Tr "repo.security_reports.advisory_url"}}</strong>
+					<div class="tw-mt-2 tw-break-anywhere"><a href="{{$report.AdvisoryURL}}" target="_blank" rel="noopener noreferrer">{{$report.AdvisoryURL}}</a></div>
+				{{end}}
+
+				<div class="divider"></div>
+				<strong>{{ctx.Locale.Tr "repo.security_reports.reporter"}}</strong>
+				<div class="flex-text-block tw-mt-2">
+					{{ctx.AvatarUtils.Avatar $report.Reporter 20}}
+					{{template "shared/user/authorlink" $report.Reporter}}
+				</div>
+
+				{{if $perms.CanComment}}
+					<div class="divider"></div>
+					<strong>{{ctx.Locale.Tr "repo.security_reports.guests"}}</strong>
+					<div class="ui relaxed list">
+						{{range $guest := .Guests}}
+							<div class="item flex-text-block">
+								{{ctx.AvatarUtils.Avatar $guest 20}}
+								<span class="tw-flex-1">{{template "shared/user/authorlink" $guest}}</span>
+								{{if $isTriagerAction}}
+									<button type="button" class="btn interact-fg link-action" data-url="{{$report.Link}}/guests/remove?id={{$guest.ID}}" data-tooltip-content="{{ctx.Locale.Tr "remove"}}" aria-label="{{ctx.Locale.Tr "remove"}}">{{svg "octicon-trash"}}</button>
+								{{end}}
+							</div>
+						{{else}}
+							<span class="item empty-list">{{ctx.Locale.Tr "repo.security_reports.guests_none"}}</span>
+						{{end}}
+					</div>
+					{{if $isTriagerAction}}
+						<form class="ui form form-fetch-action ignore-dirty" action="{{$report.Link}}/guests" method="post">
+							<div class="ui fluid action input search" data-global-init="initSecurityReportGuestSearch">
+								<input class="prompt" name="guest" placeholder="{{ctx.Locale.Tr "search.user_kind"}}" aria-label="{{ctx.Locale.Tr "search.user_kind"}}" autocomplete="off" required>
+								<button type="submit" class="ui icon button" data-tooltip-content="{{ctx.Locale.Tr "repo.security_reports.guests_add"}}" aria-label="{{ctx.Locale.Tr "repo.security_reports.guests_add"}}">{{svg "octicon-person-add"}}</button>
+							</div>
+						</form>
+					{{end}}
+				{{end}}
+
+				{{if and $isTriagerAction $report.State.IsClosed}}
+					<div class="divider"></div>
+					{{if $report.IsDisclosed}}
+						<button type="button" class="fluid ui basic button link-action" data-url="{{$report.Link}}/disclosure?disclosed=false" data-modal-confirm="{{ctx.Locale.Tr "repo.security_reports.undisclose_confirm"}}">{{svg "octicon-eye-closed"}} {{ctx.Locale.Tr "repo.security_reports.undisclose"}}</button>
+					{{else}}
+						<button type="button" class="fluid ui basic button link-action" data-url="{{$report.Link}}/disclosure?disclosed=true" data-modal-confirm="{{ctx.Locale.Tr "repo.security_reports.disclose_confirm"}}">{{svg "octicon-eye"}} {{ctx.Locale.Tr "repo.security_reports.disclose"}}</button>
+					{{end}}
+				{{end}}
+			</div>
+		</div>
+	</div>
+
+	{{if $isTriagerAction}}
+		<dialog class="modal-dialog" id="security-report-edit-modal">
+			<div class="header">{{ctx.Locale.Tr "repo.security_reports.edit"}}</div>
+			<form class="ui form form-fetch-action" method="post" action="{{$report.Link}}/edit">
+				<div class="content">
+					<div class="required field">
+						<label>{{ctx.Locale.Tr "repo.security_reports.title"}}</label>
+						<input name="title" value="{{$report.Title}}" required maxlength="255">
+					</div>
+					<div class="field">
+						<label>{{ctx.Locale.Tr "repo.security_reports.severity"}}</label>
+						<select name="severity">
+							<option value="">-</option>
+							{{range $severity := .Severities}}<option value="{{$severity}}" {{if eq $severity $report.Severity}}selected{{end}}>{{$severity}}</option>{{end}}
+						</select>
+					</div>
+					<div class="field">
+						<label>{{ctx.Locale.Tr "repo.security_reports.advisory_url"}}</label>
+						<input name="advisory_url" type="url" value="{{$report.AdvisoryURL}}" maxlength="1024">
+						<p class="help">{{ctx.Locale.Tr "repo.security_reports.advisory_url_desc"}}</p>
+					</div>
+				</div>
+				{{template "base/modal_actions_confirm" (dict "ModalButtonTypes" "confirm" "ModalButtonOkText" (ctx.Locale.Tr "save"))}}
+			</form>
+		</dialog>
+	{{end}}
+	{{if .Verdicts}}
+		<dialog class="modal-dialog" id="security-report-close-modal">
+			<div class="header">{{ctx.Locale.Tr "repo.security_reports.action.close"}}</div>
+			<form class="ui form form-fetch-action" method="post" action="{{$report.Link}}/state" data-global-init="initSecurityReportCloseForm">
+				<div class="content">
+					<div class="field">
+						<label>{{ctx.Locale.Tr "repo.security_reports.verdict"}}</label>
+						<select name="state">
+							{{range $verdict := .Verdicts}}<option value="{{$verdict}}">{{ctx.Locale.Tr (print "repo.security_reports.state." $verdict)}}</option>{{end}}
+						</select>
+					</div>
+					{{if .DuplicateCandidates}}
+						<div class="field tw-hidden" data-duplicate-field>
+							<label>{{ctx.Locale.Tr "repo.security_reports.duplicate_of"}}</label>
+							<select name="duplicate_of">
+								{{range $candidate := .DuplicateCandidates}}<option value="{{$candidate.Index}}">#{{$candidate.Index}} {{$candidate.Title}}</option>{{end}}
+							</select>
+						</div>
+					{{end}}
+				</div>
+				{{template "base/modal_actions_confirm" (dict "ModalButtonTypes" "confirm" "ModalButtonOkText" (ctx.Locale.Tr "repo.security_reports.action.close"))}}
+			</form>
+		</dialog>
+	{{end}}
+</div>
+{{template "base/footer" .}}

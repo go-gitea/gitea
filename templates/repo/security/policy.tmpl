@@ -1,0 +1,20 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository security-policy">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		{{template "repo/security/navbar" .}}
+		<div class="ui segment">
+			{{if .RenderedPolicy}}
+				<div class="render-content markup">{{.RenderedPolicy}}</div>
+			{{else}}
+				<div class="empty-placeholder">
+					{{svg "octicon-shield" 48}}
+					<h2>{{ctx.Locale.Tr "repo.security_reports.policy_empty"}}</h2>
+					<p>{{ctx.Locale.Tr "repo.security_reports.policy_empty_desc"}}</p>
+				</div>
+			{{end}}
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

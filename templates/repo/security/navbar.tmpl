@@ -1,0 +1,20 @@
+<div class="list-header flex-text-block">
+	<div class="ui compact small menu small-menu-items">
+		<a class="{{if .PageIsSecurityPolicy}}active {{end}}item" href="{{.RepoLink}}/security">{{ctx.Locale.Tr "repo.security_reports.policy"}}</a>
+		<a class="{{if not .PageIsSecurityPolicy}}active {{end}}item" href="{{.RepoLink}}/security/reports">{{ctx.Locale.Tr "repo.security_reports"}}</a>
+	</div>
+	{{if not .PageIsSecurityPolicy}}
+		<form class="list-header-search ui form ignore-dirty">
+			<div class="ui small search fluid action input">
+				<input type="hidden" name="tab" value="{{$.Tab}}">
+				{{if $.SelectedState}}<input type="hidden" name="state" value="{{$.SelectedState}}">{{end}}
+				{{if $.SelectLabels}}<input type="hidden" name="labels" value="{{$.SelectLabels}}">{{end}}
+				{{template "shared/search/input" dict "Value" .Keyword}}
+				{{template "shared/search/button"}}
+			</div>
+		</form>
+	{{end}}
+	{{if .CanReportVulnerability}}
+		<a class="ui small primary button tw-ml-auto" href="{{.RepoLink}}/security/reports/new">{{ctx.Locale.Tr "repo.security_reports.new"}}</a>
+	{{end}}
+</div>
