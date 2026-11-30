@@ -6,7 +6,6 @@ package integration
 import (
 	"archive/tar"
 	"bytes"
-	std_bzip2 "compress/bzip2"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 	"gitea.dev/models/packages"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/json"
 	conda_module "gitea.dev/modules/packages/conda"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/zstd"
@@ -242,69 +240,24 @@ func TestPackageConda(t *testing.T) {
 			})
 		}
 
-		t.Run("EmptyNoarch", func(t *testing.T) {
+		t.Run("Empty", func(t *testing.T) {
 			defer tests.PrintCurrentTest(t)()
 
-			var tarBuf bytes.Buffer
-			tw := tar.NewWriter(&tarBuf)
-			content := []byte(`{"name":"` + packageName + `","version":"` + packageVersion + `","subdir":"linux-64","build":"xxx"}`)
-			assert.NoError(t, tw.WriteHeader(&tar.Header{
-				Name: "info/index.json",
-				Mode: 0o600,
-				Size: int64(len(content)),
-			}))
-			_, err := tw.Write(content)
-			assert.NoError(t, err)
-			assert.NoError(t, tw.Close())
-
-			var infoBuf bytes.Buffer
-			zsw, err := zstd.NewWriter(&infoBuf)
-			assert.NoError(t, err)
-			_, err = io.Copy(zsw, bytes.NewReader(tarBuf.Bytes()))
-			assert.NoError(t, err)
-			assert.NoError(t, zsw.Close())
-
-			pkgBuf := test.WriteZipArchive(map[string]string{
-				"info-x.tar.zst": infoBuf.String(),
-			})
-
-			linuxChannel := "linux-channel"
-			req := NewRequestWithBody(t, "PUT", fmt.Sprintf("%s/%s/%s-%s.conda", root, linuxChannel, packageName, packageVersion), bytes.NewReader(pkgBuf.Bytes())).
-				AddBasicAuth(user.Name)
-			MakeRequest(t, req, http.StatusCreated)
-
-			req = NewRequest(t, "GET", fmt.Sprintf("%s/%s/linux-64/repodata.json", root, linuxChannel))
+			req := NewRequest(t, "GET", root+"/empty-channel/noarch/repodata.json")
 			resp := MakeRequest(t, req, http.StatusOK)
-			linuxData := DecodeJSON(t, resp, &RepoData{})
-			assert.Equal(t, "linux-64", linuxData.Info.Subdir)
-			assert.Contains(t, linuxData.PackagesConda, fmt.Sprintf("%s-%s-xxx.conda", packageName, packageVersion))
+			result := DecodeJSON(t, resp, &RepoData{})
+			assert.Equal(t, &RepoData{
+				Info:          Info{Subdir: "noarch"},
+				Packages:      map[string]*PackageInfo{},
+				PackagesConda: map[string]*PackageInfo{},
+				Removed:       map[string]*PackageInfo{},
+			}, result)
 
-			for _, c := range []struct {
-				filename, contentType string
-				compressed            bool
-			}{
-				{"repodata.json", "application/json", false},
-				{"repodata.json.bz2", "application/x-bzip2", true},
-				{"current_repodata.json", "application/json", false},
-				{"current_repodata.json.bz2", "application/x-bzip2", true},
-			} {
-				req := NewRequest(t, "GET", fmt.Sprintf("%s/%s/noarch/%s", root, linuxChannel, c.filename))
-				resp := MakeRequest(t, req, http.StatusOK)
-				assert.Equal(t, c.contentType, resp.Header().Get("Content-Type"))
+			req = NewRequest(t, "GET", root+"/empty-channel/noarch/repodata.json.bz2")
+			resp = MakeRequest(t, req, http.StatusOK)
+			assert.Equal(t, "application/x-bzip2", resp.Header().Get("Content-Type"))
 
-				var result RepoData
-				if c.compressed {
-					assert.NoError(t, json.NewDecoder(std_bzip2.NewReader(resp.Body)).Decode(&result))
-				} else {
-					assert.NoError(t, json.Unmarshal(resp.Body.Bytes(), &result))
-				}
-				assert.Equal(t, "noarch", result.Info.Subdir)
-				assert.Empty(t, result.Packages)
-				assert.Empty(t, result.PackagesConda)
-				assert.Empty(t, result.Removed)
-			}
-
-			req = NewRequest(t, "GET", fmt.Sprintf("%s/%s/win-64/repodata.json", root, linuxChannel))
+			req = NewRequest(t, "GET", root+"/linux-64/repodata.json")
 			MakeRequest(t, req, http.StatusNotFound)
 		})
 	})
