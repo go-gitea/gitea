@@ -336,7 +336,7 @@ func ViewSecurityReport(ctx *context.Context) {
 }
 
 func prepareSecurityReportTimeline(ctx *context.Context, viewer security_report_model.Viewer, report *security_report_model.Report, perms security_report_model.Permissions) ([]*securityReportTimelineItem, *securityReportRef) {
-	activities, err := db.Find[security_report_model.Activity](ctx, security_report_model.FindActivitiesOptions{ReportID: report.ID, IncludeInternal: perms.IsTriager})
+	activities, err := db.Find[security_report_model.Activity](ctx, security_report_model.FindActivitiesOptions{ReportID: report.ID, IsTriager: perms.IsTriager})
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return nil, nil
