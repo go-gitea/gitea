@@ -6585,12 +6585,9 @@
             "x-go-name": "DuplicateOf"
           },
           "severity": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/SecurityReportSeverity"
-              }
-            ],
-            "description": "an empty string removes the severity"
+            "description": "`low`, `medium`, `high` or `critical`, an empty string removes the severity",
+            "type": "string",
+            "x-go-name": "Severity"
           },
           "state": {
             "$ref": "#/components/schemas/SecurityReportState"

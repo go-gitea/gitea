@@ -304,9 +304,9 @@ func EditSecurityReport(ctx *context.APIContext) {
 		opts.DuplicateOf = *form.DuplicateOf
 	}
 	if form.Severity != nil {
-		severity, ok := security_report_model.ParseSeverity(string(*form.Severity))
+		severity, ok := security_report_model.ParseSeverity(*form.Severity)
 		if !ok {
-			ctx.APIError(http.StatusUnprocessableEntity, "unknown severity "+string(*form.Severity))
+			ctx.APIError(http.StatusUnprocessableEntity, "unknown severity "+*form.Severity)
 			return
 		}
 		opts.Severity = optional.Some(severity)

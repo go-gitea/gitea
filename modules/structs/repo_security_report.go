@@ -121,9 +121,9 @@ type CreateSecurityReportOption struct {
 // EditSecurityReportOption options to triage a security report, the reporter may only set the state to not_applicable
 type EditSecurityReportOption struct {
 	Title *string `json:"title"`
-	// an empty string removes the severity
-	Severity *SecurityReportSeverity `json:"severity"`
-	State    *SecurityReportState    `json:"state"`
+	// `low`, `medium`, `high` or `critical`, an empty string removes the severity
+	Severity *string              `json:"severity"`
+	State    *SecurityReportState `json:"state"`
 	// number of the original report, required with the duplicate state
 	DuplicateOf *int64 `json:"duplicate_of"`
 	// an empty string removes the link

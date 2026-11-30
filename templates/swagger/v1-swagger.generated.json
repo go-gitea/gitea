@@ -30248,15 +30248,8 @@
           "x-go-name": "DuplicateOf"
         },
         "severity": {
-          "description": "an empty string removes the severity",
+          "description": "`low`, `medium`, `high` or `critical`, an empty string removes the severity",
           "type": "string",
-          "enum": [
-            "low",
-            "medium",
-            "high",
-            "critical"
-          ],
-          "x-go-enum-desc": "low SecurityReportSeverityLow\nmedium SecurityReportSeverityMedium\nhigh SecurityReportSeverityHigh\ncritical SecurityReportSeverityCritical",
           "x-go-name": "Severity"
         },
         "state": {
