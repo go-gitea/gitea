@@ -936,6 +936,18 @@ func updateRepoUnits(ctx *context.APIContext, opts api.EditRepoOption) error {
 		}
 	}
 
+	if opts.HasSecurityReports != nil && !unit_model.TypeSecurityReports.UnitGlobalDisabled() {
+		if *opts.HasSecurityReports {
+			units = append(units, repo_model.RepoUnit{
+				RepoID: repo.ID,
+				Type:   unit_model.TypeSecurityReports,
+				Config: repo.MustGetUnit(ctx, unit_model.TypeSecurityReports).SecurityReportsConfig(),
+			})
+		} else {
+			deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeSecurityReports)
+		}
+	}
+
 	if len(units)+len(deleteUnitTypes) > 0 {
 		if err := repo_service.UpdateRepositoryUnits(ctx, repo, units, deleteUnitTypes); err != nil {
 			return err

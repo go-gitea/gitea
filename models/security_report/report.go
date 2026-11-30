@@ -218,6 +218,32 @@ func GetReportByIndex(ctx context.Context, repoID, index int64) (*Report, error)
 	return report, nil
 }
 
+func GetReportByID(ctx context.Context, id int64) (*Report, error) {
+	report, has, err := db.GetByID[Report](ctx, id)
+	if err != nil {
+		return nil, err
+	} else if !has {
+		return nil, util.NewNotExistErrorf("security report %d does not exist", id)
+	}
+	return report, nil
+}
+
+// GetReportIndexes maps report IDs to their per-repository index
+func GetReportIndexes(ctx context.Context, ids []int64) (map[int64]int64, error) {
+	if len(ids) == 0 {
+		return map[int64]int64{}, nil
+	}
+	reports := make(map[int64]*Report, len(ids))
+	if err := db.GetEngine(ctx).In("id", ids).Cols("id", "`index`").Find(&reports); err != nil {
+		return nil, err
+	}
+	indexes := make(map[int64]int64, len(reports))
+	for id, report := range reports {
+		indexes[id] = report.Index
+	}
+	return indexes, nil
+}
+
 // UpdateReportCols fails if another request changed the state since the report was loaded
 func UpdateReportCols(ctx context.Context, report *Report, loadedState State, cols ...string) error {
 	affected, err := db.GetEngine(ctx).Where(builder.Eq{"id": report.ID, "state": loadedState}).Cols(cols...).Update(report)

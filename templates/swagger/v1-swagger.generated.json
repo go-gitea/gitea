@@ -18781,6 +18781,814 @@
         }
       }
     },
+    "/repos/{owner}/{repo}/security/reports": {
+      "get": {
+        "description": "Triagers see every report, others see their own reports, the reports they are a guest on and disclosed reports.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "List the security reports of a repository the doer can see",
+        "operationId": "repoListSecurityReports",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "default": "open",
+            "description": "`open`, `closed`, `all` or a single state",
+            "name": "state",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "search the title, and for triagers also the content",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "comma separated label names, only for triagers",
+            "name": "labels",
+            "in": "query"
+          },
+          {
+            "type": "boolean",
+            "description": "filter by disclosure",
+            "name": "disclosed",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/SecurityReportList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Report a vulnerability privately",
+        "operationId": "repoCreateSecurityReport",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/CreateSecurityReportOption"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/responses/SecurityReport"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/security/reports/{index}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Get a security report",
+        "operationId": "repoGetSecurityReport",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "number of the report",
+            "name": "index",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/SecurityReport"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "patch": {
+        "description": "The content never changes. The reporter can only close an untriaged report as `not_applicable`.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Triage a security report",
+        "operationId": "repoEditSecurityReport",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "number of the report",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/EditSecurityReportOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/SecurityReport"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/security/reports/{index}/activities": {
+      "get": {
+        "description": "Internal comments and label changes are only listed for triagers.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "List the timeline of a security report",
+        "operationId": "repoListSecurityReportActivities",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "number of the report",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "format": "date-time",
+            "description": "if provided, only entries created at or after this time are returned.",
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/SecurityReportActivityList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/security/reports/{index}/comments": {
+      "post": {
+        "description": "Comments cannot be edited or deleted.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Comment on a security report",
+        "operationId": "repoCreateSecurityReportComment",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "number of the report",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/CreateSecurityReportCommentOption"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/responses/SecurityReportActivity"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/security/reports/{index}/disclosure": {
+      "put": {
+        "description": "Everyone who can read the security reports of the repository then sees the report and its timeline without internal comments.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Disclose a closed security report",
+        "operationId": "repoDiscloseSecurityReport",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "number of the report",
+            "name": "index",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Make a disclosed security report private again",
+        "operationId": "repoUndiscloseSecurityReport",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "number of the report",
+            "name": "index",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/security/reports/{index}/guests": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "List the guests of a security report",
+        "operationId": "repoListSecurityReportGuests",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "number of the report",
+            "name": "index",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/UserList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/security/reports/{index}/guests/{user}": {
+      "put": {
+        "description": "The user must be able to read the security reports of the repository.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Invite a user to a security report",
+        "operationId": "repoAddSecurityReportGuest",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "number of the report",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "username of the guest",
+            "name": "user",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Remove a guest from a security report",
+        "operationId": "repoRemoveSecurityReportGuest",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "number of the report",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "username of the guest",
+            "name": "user",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/security/reports/{index}/labels": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "List the labels of a security report",
+        "operationId": "repoListSecurityReportLabels",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "number of the report",
+            "name": "index",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/LabelList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Replace the labels of a security report",
+        "operationId": "repoReplaceSecurityReportLabels",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "number of the report",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/IssueLabelsOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/LabelList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Add labels to a security report",
+        "operationId": "repoAddSecurityReportLabels",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "number of the report",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/IssueLabelsOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/LabelList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Remove all labels from a security report",
+        "operationId": "repoClearSecurityReportLabels",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "number of the report",
+            "name": "index",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/security/reports/{index}/labels/{id}": {
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Remove a label from a security report",
+        "operationId": "repoRemoveSecurityReportLabel",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "number of the report",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the label to remove",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/repos/{owner}/{repo}/signing-key.gpg": {
       "get": {
         "produces": [
@@ -27957,6 +28765,55 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "CreateSecurityReportCommentOption": {
+      "description": "CreateSecurityReportCommentOption options to comment on a security report",
+      "type": "object",
+      "required": [
+        "body"
+      ],
+      "properties": {
+        "body": {
+          "type": "string",
+          "x-go-name": "Body"
+        },
+        "internal": {
+          "description": "only triagers can write internal comments",
+          "type": "boolean",
+          "x-go-name": "Internal"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "CreateSecurityReportOption": {
+      "description": "CreateSecurityReportOption options to report a vulnerability",
+      "type": "object",
+      "required": [
+        "title",
+        "content"
+      ],
+      "properties": {
+        "content": {
+          "type": "string",
+          "x-go-name": "Content"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ],
+          "x-go-enum-desc": "low SecurityReportSeverityLow\nmedium SecurityReportSeverityMedium\nhigh SecurityReportSeverityHigh\ncritical SecurityReportSeverityCritical",
+          "x-go-name": "Severity"
+        },
+        "title": {
+          "type": "string",
+          "x-go-name": "Title"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "CreateStatusOption": {
       "description": "CreateStatusOption holds the information needed to create a new CommitStatus for a Commit",
       "type": "object",
@@ -29298,6 +30155,11 @@
           "type": "boolean",
           "x-go-name": "HasReleases"
         },
+        "has_security_reports": {
+          "description": "either `true` to enable private vulnerability reports, or `false` to disable them.",
+          "type": "boolean",
+          "x-go-name": "HasSecurityReports"
+        },
         "has_wiki": {
           "description": "either `true` to enable the wiki for this repository or `false` to disable it.",
           "type": "boolean",
@@ -29366,6 +30228,55 @@
           "description": "a URL with more information about the repository.",
           "type": "string",
           "x-go-name": "Website"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "EditSecurityReportOption": {
+      "description": "EditSecurityReportOption options to triage a security report, the reporter may only set the state to not_applicable",
+      "type": "object",
+      "properties": {
+        "advisory_url": {
+          "description": "an empty string removes the link",
+          "type": "string",
+          "x-go-name": "AdvisoryURL"
+        },
+        "duplicate_of": {
+          "description": "number of the original report, required with the duplicate state",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "DuplicateOf"
+        },
+        "severity": {
+          "description": "an empty string removes the severity",
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ],
+          "x-go-enum-desc": "low SecurityReportSeverityLow\nmedium SecurityReportSeverityMedium\nhigh SecurityReportSeverityHigh\ncritical SecurityReportSeverityCritical",
+          "x-go-name": "Severity"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "new",
+            "needs_more_info",
+            "triaged",
+            "resolved",
+            "informative",
+            "not_applicable",
+            "duplicate",
+            "spam"
+          ],
+          "x-go-enum-desc": "new SecurityReportStateNew\nneeds_more_info SecurityReportStateNeedsMoreInfo\ntriaged SecurityReportStateTriaged\nresolved SecurityReportStateResolved\ninformative SecurityReportStateInformative\nnot_applicable SecurityReportStateNotApplicable\nduplicate SecurityReportStateDuplicate\nspam SecurityReportStateSpam",
+          "x-go-name": "State"
+        },
+        "title": {
+          "type": "string",
+          "x-go-name": "Title"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -33229,6 +34140,10 @@
           "type": "boolean",
           "x-go-name": "HasReleases"
         },
+        "has_security_reports": {
+          "type": "boolean",
+          "x-go-name": "HasSecurityReports"
+        },
         "has_wiki": {
           "type": "boolean",
           "x-go-name": "HasWiki"
@@ -33485,6 +34400,217 @@
           "description": "the secret's name",
           "type": "string",
           "x-go-name": "Name"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "SecurityReport": {
+      "description": "SecurityReport is a private vulnerability report",
+      "type": "object",
+      "properties": {
+        "advisory_url": {
+          "description": "link to the canonical advisory, wherever it is published",
+          "type": "string",
+          "x-go-name": "AdvisoryURL"
+        },
+        "closed_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Closed"
+        },
+        "closed_by_reporter": {
+          "description": "the reporter closed the report as not applicable",
+          "type": "boolean",
+          "x-go-name": "ClosedByReporter"
+        },
+        "content": {
+          "description": "the report as submitted, it never changes",
+          "type": "string",
+          "x-go-name": "Content"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Created"
+        },
+        "disclosed_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Disclosed"
+        },
+        "duplicate_of": {
+          "$ref": "#/definitions/SecurityReportDuplicateOf"
+        },
+        "guests": {
+          "description": "only for triagers",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/User"
+          },
+          "x-go-name": "Guests"
+        },
+        "html_url": {
+          "type": "string",
+          "x-go-name": "HTMLURL"
+        },
+        "labels": {
+          "description": "only for triagers",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Label"
+          },
+          "x-go-name": "Labels"
+        },
+        "number": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Number"
+        },
+        "reporter": {
+          "$ref": "#/definitions/User"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ],
+          "x-go-enum-desc": "low SecurityReportSeverityLow\nmedium SecurityReportSeverityMedium\nhigh SecurityReportSeverityHigh\ncritical SecurityReportSeverityCritical",
+          "x-go-name": "Severity"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "new",
+            "needs_more_info",
+            "triaged",
+            "resolved",
+            "informative",
+            "not_applicable",
+            "duplicate",
+            "spam"
+          ],
+          "x-go-enum-desc": "new SecurityReportStateNew\nneeds_more_info SecurityReportStateNeedsMoreInfo\ntriaged SecurityReportStateTriaged\nresolved SecurityReportStateResolved\ninformative SecurityReportStateInformative\nnot_applicable SecurityReportStateNotApplicable\nduplicate SecurityReportStateDuplicate\nspam SecurityReportStateSpam",
+          "x-go-name": "State"
+        },
+        "title": {
+          "type": "string",
+          "x-go-name": "Title"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Updated"
+        },
+        "url": {
+          "type": "string",
+          "x-go-name": "URL"
+        },
+        "uuid": {
+          "type": "string",
+          "x-go-name": "UUID"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "SecurityReportActivity": {
+      "description": "SecurityReportActivity is an entry of the append-only timeline of a security report",
+      "type": "object",
+      "properties": {
+        "body": {
+          "description": "the comment, only for comments",
+          "type": "string",
+          "x-go-name": "Body"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Created"
+        },
+        "duplicate_of": {
+          "description": "the original report when the state changed to duplicate",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "DuplicateOf"
+        },
+        "guest": {
+          "$ref": "#/definitions/User"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "internal": {
+          "description": "internal comments are only visible to triagers",
+          "type": "boolean",
+          "x-go-name": "Internal"
+        },
+        "label": {
+          "$ref": "#/definitions/Label"
+        },
+        "new_value": {
+          "type": "string",
+          "x-go-name": "NewValue"
+        },
+        "old_value": {
+          "type": "string",
+          "x-go-name": "OldValue"
+        },
+        "poster": {
+          "$ref": "#/definitions/User"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "comment",
+            "state_changed",
+            "title_changed",
+            "severity_changed",
+            "label_added",
+            "label_removed",
+            "guest_added",
+            "guest_removed",
+            "disclosed",
+            "undisclosed",
+            "advisory_url_changed"
+          ],
+          "x-go-enum-desc": "comment SecurityReportActivityComment\nstate_changed SecurityReportActivityStateChanged\ntitle_changed SecurityReportActivityTitleChanged\nseverity_changed SecurityReportActivitySeverityChanged\nlabel_added SecurityReportActivityLabelAdded\nlabel_removed SecurityReportActivityLabelRemoved\nguest_added SecurityReportActivityGuestAdded\nguest_removed SecurityReportActivityGuestRemoved\ndisclosed SecurityReportActivityDisclosed\nundisclosed SecurityReportActivityUndisclosed\nadvisory_url_changed SecurityReportActivityAdvisoryURLChanged",
+          "x-go-name": "Type"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "SecurityReportDuplicateOf": {
+      "description": "SecurityReportDuplicateOf is the metadata of the original report, which the duplicate's reporter may not see otherwise",
+      "type": "object",
+      "properties": {
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Created"
+        },
+        "number": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Number"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "new",
+            "needs_more_info",
+            "triaged",
+            "resolved",
+            "informative",
+            "not_applicable",
+            "duplicate",
+            "spam"
+          ],
+          "x-go-enum-desc": "new SecurityReportStateNew\nneeds_more_info SecurityReportStateNeedsMoreInfo\ntriaged SecurityReportStateTriaged\nresolved SecurityReportStateResolved\ninformative SecurityReportStateInformative\nnot_applicable SecurityReportStateNotApplicable\nduplicate SecurityReportStateDuplicate\nspam SecurityReportStateSpam",
+          "x-go-name": "State"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -35482,6 +36608,36 @@
         "type": "array",
         "items": {
           "$ref": "#/definitions/Secret"
+        }
+      }
+    },
+    "SecurityReport": {
+      "description": "SecurityReport",
+      "schema": {
+        "$ref": "#/definitions/SecurityReport"
+      }
+    },
+    "SecurityReportActivity": {
+      "description": "SecurityReportActivity",
+      "schema": {
+        "$ref": "#/definitions/SecurityReportActivity"
+      }
+    },
+    "SecurityReportActivityList": {
+      "description": "SecurityReportActivityList",
+      "schema": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/SecurityReportActivity"
+        }
+      }
+    },
+    "SecurityReportList": {
+      "description": "SecurityReportList",
+      "schema": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/SecurityReport"
         }
       }
     },

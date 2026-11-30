@@ -21,6 +21,10 @@ type Viewer struct {
 }
 
 func NewViewer(doer *user_model.User, perm access_model.Permission) Viewer {
+	// public-only tokens and system doers like Actions get the public view even with write access
+	if doer != nil && (doer.ID <= 0 || user_model.IsPublicOnlyDoer(doer)) {
+		doer = nil
+	}
 	return Viewer{
 		Doer:      doer,
 		CanRead:   perm.CanRead(unit.TypeSecurityReports),

@@ -77,18 +77,19 @@ func InsertActivity(ctx context.Context, activity *Activity) error {
 
 type FindActivitiesOptions struct {
 	db.ListOptions
-	ReportID        int64
-	IncludeInternal bool
-	Since           timeutil.TimeStamp
+	ReportID  int64
+	IsTriager bool
+	Since     timeutil.TimeStamp
 }
 
+// ToConds hides internal comments and label changes from non-triagers, labels are triage metadata
 func (opts FindActivitiesOptions) ToConds() builder.Cond {
-	cond := builder.Eq{"report_id": opts.ReportID}
-	if !opts.IncludeInternal {
-		cond["is_internal"] = false
+	cond := builder.NewCond().And(builder.Eq{"report_id": opts.ReportID})
+	if !opts.IsTriager {
+		cond = cond.And(builder.Eq{"is_internal": false}, builder.NotIn("type", ActivityLabelAdded, ActivityLabelRemoved))
 	}
 	if opts.Since > 0 {
-		return cond.And(builder.Gte{"created_unix": opts.Since})
+		cond = cond.And(builder.Gte{"created_unix": opts.Since})
 	}
 	return cond
 }
