@@ -11,6 +11,7 @@ import (
 	activities_model "gitea.dev/models/activities"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
+	security_report_model "gitea.dev/models/security_report"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	issue_service "gitea.dev/services/issue"
@@ -211,4 +212,16 @@ func (m *mailNotifier) WorkflowRunStatusUpdate(ctx context.Context, repo *repo_m
 	if err := MailActionsTrigger(ctx, sender, repo, run); err != nil {
 		log.Error("MailActionsTrigger: %v", err)
 	}
+}
+
+func (m *mailNotifier) NewSecurityReport(ctx context.Context, doer *user_model.User, report *security_report_model.Report) {
+	MailNewSecurityReport(ctx, doer, report)
+}
+
+func (m *mailNotifier) SecurityReportStateChanged(ctx context.Context, doer *user_model.User, report *security_report_model.Report, _ security_report_model.State) {
+	MailSecurityReportStateChanged(ctx, doer, report)
+}
+
+func (m *mailNotifier) SecurityReportCommented(ctx context.Context, doer *user_model.User, report *security_report_model.Report, comment *security_report_model.Activity) {
+	MailSecurityReportCommented(ctx, doer, report, comment)
 }

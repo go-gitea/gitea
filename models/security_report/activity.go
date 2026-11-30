@@ -98,6 +98,21 @@ func (opts FindActivitiesOptions) ToOrders() string {
 	return "created_unix, id"
 }
 
+// GetParticipantIDs returns the reporter, the guests and everyone who acted on the report
+func GetParticipantIDs(ctx context.Context, report *Report) (container.Set[int64], error) {
+	var ids []int64
+	if err := db.GetEngine(ctx).Table("security_report_activity").Where(builder.Eq{"report_id": report.ID}).Distinct("poster_id").Find(&ids); err != nil {
+		return nil, err
+	}
+	var guestIDs []int64
+	if err := db.GetEngine(ctx).Table("security_report_guest").Where(builder.Eq{"report_id": report.ID}).Cols("user_id").Find(&guestIDs); err != nil {
+		return nil, err
+	}
+	participants := container.SetOf(append(ids, guestIDs...)...)
+	participants.Add(report.ReporterID)
+	return participants, nil
+}
+
 func LoadActivityPosters(ctx context.Context, activities []*Activity) error {
 	posterIDs := container.FilterSlice(activities, func(activity *Activity) (int64, bool) { return activity.PosterID, true })
 	posters, err := user_model.GetUsersMapByIDs(ctx, posterIDs)
