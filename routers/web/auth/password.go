@@ -64,7 +64,7 @@ func ForgotPasswdPost(ctx *context.Context) {
 	ctx.Data["Email"] = email
 	msg := ctx.Tr("auth.reset_password_mail_sent_prompt", email, timeutil.MinutesToFriendly(setting.Service.ResetPwdCodeLives, ctx.Locale))
 
-	u, err := user_model.GetUserByEmail(ctx, email)
+	u, err := user_model.GetIndividualUserByEmail(ctx, email)
 	if errors.Is(err, util.ErrNotExist) {
 		renderForgotPasswordMessage(ctx, msg)
 		return
