@@ -7,11 +7,13 @@ import (
 	"net/http"
 	"testing"
 
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	security_report_model "gitea.dev/models/security_report"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/tests"
 
@@ -21,6 +23,7 @@ import (
 
 func TestSecurityReportsWeb(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
+	defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
 
 	triager := loginUser(t, "user2")
 	reporter := loginUser(t, "user4")
@@ -36,19 +39,24 @@ func TestSecurityReportsWeb(t *testing.T) {
 	post := func(session *TestSession, url string, values map[string]string, status int) string {
 		return session.MakeRequest(t, NewRequestWithValues(t, "POST", url, values), status).Body.String()
 	}
-	saveSettings := func(minAccountAgeDays string) {
+	saveSettings := func(minAccountAgeDays, policy string) {
 		post(triager, "/user2/repo1/settings", map[string]string{
 			"action": "advanced", "enable_code": "on", "enable_security_reports": "on",
-			"security_reports_policy": "Report bugs in **supported** versions.", "security_reports_min_account_age_days": minAccountAgeDays,
+			"security_reports_policy": policy, "security_reports_min_account_age_days": minAccountAgeDays,
 		}, http.StatusOK)
 	}
+	const policy = "Report bugs in **supported** versions."
 
-	saveSettings("36500")
+	saveSettings("36500", policy)
 	assert.Contains(t, page(triager, "/user2/repo1/settings"), "Report bugs in **supported** versions.")
 	assert.Contains(t, page(reader, "/user2/repo1/security"), "<strong>supported</strong>")
 	assert.Contains(t, page(reporter, reportsURL+"/new"), "must be at least 36500 days old")
 	post(reporter, reportsURL+"/new", map[string]string{"title": "XSS", "content": "PoC"}, http.StatusBadRequest)
-	saveSettings("0")
+	saveSettings("0", policy)
+	saveSettings("0", policy+" Thanks!")
+	_, settingsEvents, err := audit_model.FindEvents(t.Context(), &audit_model.EventSearchOptions{Action: audit_model.SecurityReportSettings})
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, settingsEvents, "a policy edit does not change who can report")
 
 	resp := post(reporter, reportsURL+"/new", map[string]string{"title": "XSS in the wiki", "content": "Steps to reproduce", "severity": "high"}, http.StatusOK)
 	assert.Equal(t, report1URL, *test.ParseJSONRedirect([]byte(resp)).Redirect)
@@ -92,7 +100,7 @@ func TestSecurityReportsWeb(t *testing.T) {
 
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	repo.IsPrivate = true
-	_, err := db.GetEngine(t.Context()).ID(repo.ID).Cols("is_private").Update(repo)
+	_, err = db.GetEngine(t.Context()).ID(repo.ID).Cols("is_private").Update(repo)
 	require.NoError(t, err)
 	guest.MakeRequest(t, NewRequest(t, "GET", report1URL), http.StatusNotFound)
 

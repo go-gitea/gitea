@@ -8,7 +8,6 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
-	"reflect"
 	"strings"
 	"time"
 
@@ -520,6 +519,14 @@ func newRepoUnit(repo *repo_model.Repository, unitType unit_model.Type, config c
 	return repoUnit
 }
 
+// securityReportsGatingChanged leaves out policy edits, the audit entry records only who can report
+func securityReportsGatingChanged(old, cur *repo_model.SecurityReportsConfig) bool {
+	if old == nil || cur == nil {
+		return (old == nil) != (cur == nil)
+	}
+	return old.MinAccountAgeDays != cur.MinAccountAgeDays || old.MaxOpenPerReporter != cur.MaxOpenPerReporter
+}
+
 func handleSettingsPostAdvanced(ctx *context.Context) {
 	form := context.GetFetchActionForm[*forms.RepoSettingForm](ctx)
 	if ctx.Written() {
@@ -684,7 +691,7 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	if !reflect.DeepEqual(oldSecurityReports, newSecurityReports) {
+	if securityReportsGatingChanged(oldSecurityReports, newSecurityReports) {
 		cfg := util.IfZero(newSecurityReports, &repo_model.SecurityReportsConfig{})
 		audit.Record(ctx, audit_model.SecurityReportSettings, repo, "enabled", newSecurityReports != nil,
 			"min_account_age_days", cfg.MinAccountAgeDays, "max_open_per_reporter", cfg.MaxOpenPerReporter)
