@@ -23,7 +23,7 @@ The **Security reports** unit (`repo.security_reports`) adds:
 - Internal comments that only triagers see.
 - Invited guests per report.
 - Duplicates within the same repository.
-- Labels, reusing the repository's and organization's issue labels.
+- Labels, reusing the repository's and organization's issue labels. Tags such as "ai-slop" need no new code. The tradeoff is that reports depend on issue labels and label counts do not include reports.
 - Minimal disclosure of closed reports of any verdict, and undisclosure.
 - An optional `advisory_url` on each report.
 - Submission limits: minimum account age and maximum open reports per reporter, both off by default.
@@ -113,7 +113,8 @@ Rules:
 - A report the reporter closed is shown as closed by the reporter, so it is never mistaken for a triager's verdict.
 - Nothing changes state automatically. A reporter's reply does not move a report out of `needs_more_info`, a triager does.
 - Reports are never deleted. Spam stays a closed record.
-- A change fails if someone else changed the state in the meantime.
+- A change fails with a conflict if someone else changed the state or the disclosure in the meantime.
+- Setting the state a report already has changes nothing.
 
 ### Duplicates
 
@@ -124,13 +125,13 @@ A report can be closed as `duplicate` only together with its original. The origi
 - not be a duplicate itself,
 - not have been closed by its reporter.
 
-A report that already has duplicates cannot become a duplicate. Reopening a duplicate clears the link. The reporter of a duplicate sees only the original's number, state and report date, not its content.
+A report that already has duplicates cannot become a duplicate, and its reporter can no longer close it. Reopening a duplicate clears the link. The reporter of a duplicate sees only the original's number, state and report date, not its content.
 
 ### Disclosure
 
-Disclosure is separate from the state. A triager can disclose a closed report of any verdict. Everyone who can read the unit then sees its title, body, verdict and non-internal timeline. Internal comments are never disclosed.
+Disclosure is separate from the state. A triager can disclose a closed report of any verdict. Everyone who can read the unit then sees its title, body, verdict and public timeline. Internal comments, labels and guests are never disclosed.
 
-A triager can undisclose a report to recover from a mistake. A disclosed report must be undisclosed before it can be reopened. Both actions are on the timeline and in the audit log. A reporter who wants disclosure asks for it in a comment.
+A triager can undisclose a report to recover from a mistake, unlike HackerOne where disclosure is final. The content may already have been read. A disclosed report must be undisclosed before it can be reopened. Both actions are on the timeline and in the audit log. A reporter who wants disclosure asks for it in a comment.
 
 ### Happy path
 
@@ -164,7 +165,8 @@ Cleanup:
 - Deleting a repository deletes its reports with their timelines, guests and labels.
 - Deleting a label removes it from reports.
 - Transferring a repository removes the previous owner's organization labels from its reports.
-- Blocking a user removes them as a guest from the blocker's reports and from reports in the blocker's repositories, in both directions.
+- As on issues, the timeline no longer shows deleted labels or the previous owner's labels.
+- Blocking a user removes them as a guest from the blocker's reports and from reports in the blocker's repositories, in both directions. Each removal is on the timeline and in the audit log.
 - Deleting a user removes their guest entries.
 - Doctor checks for reports without a repository and timeline rows without a report.
 
@@ -176,7 +178,7 @@ Cleanup:
 - `/{owner}/{repo}/security/reports`: Open, Closed and Disclosed tabs, keyword search, state filter, and a label filter for triagers.
 - `/{owner}/{repo}/security/reports/new`: title, body and optional severity. A submission limit shows its error inline.
 - `/{owner}/{repo}/security/reports/{index}`: the body, the timeline, the comment form ("Internal" for triagers), and a sidebar with state, severity, labels, guests, duplicate, advisory link, disclosure and reporter. Close asks for the verdict and, for duplicates, the original.
-- Repository settings: the unit, its policy and its submission limits. Changes are audit logged.
+- Repository settings: the unit, its policy and its submission limits. Enabling, disabling and limit changes are audit logged.
 
 ### API
 
@@ -184,11 +186,11 @@ All routes are under `/api/v1/repos/{owner}/{repo}/security/reports` with the `r
 
 | Endpoint | Who | Notes |
 | --- | --- | --- |
-| `GET /` | read | Reports the caller can see. Filters: `state` (open, closed or one state), `q`, `labels` (triagers), `disclosed`, `page`, `limit`. `q` searches the title, and the body only for triagers. |
+| `GET /` | read | Reports the caller can see, without labels and guests. Filters: `state` (open, closed, all or one state, default open, or all with `disclosed=true`), `q`, `labels` (triagers), `disclosed`, `page`, `limit`. `q` searches the title, and the body only for triagers. |
 | `POST /` | read | `{title, content, severity?}` |
 | `GET /{index}` | participant, or anyone with read if disclosed | Labels and guests only for triagers. The original of a duplicate is reduced to number, state and report date. |
 | `PATCH /{index}` | triager, or the reporter for `{state: "not_applicable"}` | `{title?, severity?, state?, duplicate_of?, advisory_url?}`. There is no `content`. |
-| `GET /{index}/activities?since=` | participant, or anyone with read if disclosed | Internal rows only for triagers |
+| `GET /{index}/activities?since=` | participant, or anyone with read if disclosed | Internal and label rows only for triagers, guest rows only for participants |
 | `POST /{index}/comments` | participant | `{body, internal?}`, `internal` only for triagers |
 | `GET /{index}/guests`, `PUT` and `DELETE /{index}/guests/{username}` | read for participants, change for triagers | |
 | `GET`, `POST`, `PUT`, `DELETE /{index}/labels[/{id}]` | triager | Same shapes as the issue label endpoints |
@@ -202,7 +204,7 @@ A report the caller cannot see returns 404, the same as a report that does not e
 
 One event, `security_report`, part of "all events", with the actions `created`, `state_changed`, `commented`, `disclosed` and `undisclosed`.
 
-The payload is a notice: `{action, report{uuid, number, state, severity, html_url, url}, from_state?, activity_id?, repository, sender}`. It contains no title, body or comment text. Internal comments do not fire the event. For actions by the reporter or a guest, `sender` is left out so their identity does not reach chat channels. Chat integrations post a single line: "[owner/repo] Security report #N: action".
+The payload is a notice: `{action, report{uuid, number, state, severity, html_url, url}, from_state?, activity_id?, repository, sender}`. It contains no title, body or comment text. Internal comments do not fire the event. For actions by the reporter or a guest, `sender` is left out so their identity does not reach chat channels. This differs from other events, which always have `sender`. Chat integrations post a single line: "[owner/repo] Security report #N: action".
 
 There is no Actions workflow trigger for this event.
 
@@ -223,7 +225,8 @@ Mails are notices. The subject is `[owner/repo] Security report #N`, and the bod
 - Search does not leak content: only triagers search the body and filter by label.
 - Mail and webhooks carry no report text, and mail recipients are checked again at send time.
 - The report body cannot be edited. Comments cannot be edited or deleted. Every metadata change is on the timeline.
-- Inviting and removing guests, disclosure, undisclosure and unit setting changes are in the audit log.
+- Guests are shown to participants only, also on disclosed reports.
+- Inviting and removing guests, disclosure, undisclosure, enabling or disabling the unit and changing its limits are in the audit log.
 - Removing read on the unit removes access. Blocking removes guest entries between the two users. A user blocked by the repository owner cannot report, and a non-triager blocked by the owner or the reporter cannot comment or be invited.
 - Content is stored in plain database columns, like issues. There is no encryption at rest.
 
@@ -238,6 +241,3 @@ Advisories will be a separate object with their own unit and lifecycle, written 
 ## Open questions
 
 - Is intake the right first part to get right, before advisories and full disclosure?
-- Should undisclosing be allowed? It helps recover from mistakes, but the content may already have been read.
-- Should reports reuse issue labels, or get their own? Reuse covers tags such as "ai-slop" without new code, but couples reports to issue labels, and label counts do not include reports.
-- Should webhooks always include `sender`, for consistency with other events, instead of leaving it out for reporters and guests?
