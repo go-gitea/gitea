@@ -77,6 +77,7 @@ func TestSecurityReportsWeb(t *testing.T) {
 	body = page(reader, reportsURL+"/2")
 	assert.Contains(t, body, "#1")
 	assert.NotContains(t, body, `href="`+report1URL+`"`, "the original is shown as metadata only")
+	assert.NotContains(t, body, `<span class="ui basic label">high</span>`, "the original's severity is hidden too")
 
 	post(triager, report1URL+"/guests", map[string]string{"guest": "user5"}, http.StatusOK)
 	assert.Contains(t, page(guest, report1URL), "Steps to reproduce")

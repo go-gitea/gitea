@@ -179,7 +179,7 @@
 					<div class="flex-text-block tw-flex-wrap tw-mt-2">
 						{{if .Link}}<a href="{{.Link}}">#{{.Index}}</a>{{else}}<span>#{{.Index}}</span>{{end}}
 						{{template "repo/security/state_label" dict "State" .State}}
-						{{if .Severity}}<span class="ui basic label">{{.Severity}}</span>{{end}}
+						{{if and .Link .Severity}}<span class="ui basic label">{{.Severity}}</span>{{end}}
 						<span class="tw-text-text-light">{{ctx.Locale.Tr "repo.security_reports.reported_at" (DateUtils.TimeSince .CreatedUnix)}}</span>
 					</div>
 				{{end}}
