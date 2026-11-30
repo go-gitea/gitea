@@ -114,7 +114,7 @@ func buildStackRebase(ctx context.Context, op *issues_model.StackOperation, laye
 			parent = layer.NewHead
 			continue
 		}
-		push, force, err := isUserAllowedToPushOrForcePushInRepoBranch(ctx, doer, pr.HeadRepo, pr.HeadBranch)
+		push, force, err := stackBranchPushPermissions(ctx, doer, pr)
 		if err != nil {
 			return err
 		}
@@ -169,7 +169,7 @@ func publishStackLayer(ctx context.Context, op *issues_model.StackOperation, lay
 	if actual != layer.ExpectedHead {
 		return ErrSHADoesNotMatch{GivenSHA: layer.ExpectedHead, CurrentSHA: actual}
 	}
-	push, force, err := isUserAllowedToPushOrForcePushInRepoBranch(ctx, doer, pr.HeadRepo, pr.HeadBranch)
+	push, force, err := stackBranchPushPermissions(ctx, doer, pr)
 	if err != nil {
 		return err
 	}

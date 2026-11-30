@@ -111,7 +111,7 @@ func buildStackUpdate(ctx context.Context, op *issues_model.StackOperation, laye
 			return err
 		}
 		if !contained {
-			push, _, err := isUserAllowedToPushOrForcePushInRepoBranch(ctx, doer, pr.HeadRepo, pr.HeadBranch)
+			push, _, err := stackBranchPushPermissions(ctx, doer, pr)
 			if err != nil {
 				return err
 			}
