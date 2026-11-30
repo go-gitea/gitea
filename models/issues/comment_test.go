@@ -118,13 +118,14 @@ func TestCreateComment(t *testing.T) {
 
 		comment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: 1})
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: comment.IssueID})
+		doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 		attachment := repo_model.Attachment{
 			RepoID: issue.RepoID, // must match the comment's repo, else the cross-repo guard rejects it
 			Name:   "test.txt",
 		}
 		assert.NoError(t, db.Insert(t.Context(), &attachment))
 
-		err := issues_model.UpdateCommentAttachments(t.Context(), comment, []string{attachment.UUID})
+		err := issues_model.UpdateCommentAttachments(t.Context(), comment, doer.ID, []string{attachment.UUID})
 		assert.NoError(t, err)
 
 		attachment2 := unittest.AssertExistsAndLoadBean(t, &repo_model.Attachment{ID: attachment.ID})
