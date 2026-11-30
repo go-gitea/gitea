@@ -1392,27 +1392,38 @@ func parseLocalPartToNameID(localPart string) (string, int64) {
 	return name, id
 }
 
+func GetIndividualUserByID(ctx context.Context, id int64) (*User, error) {
+	u, err := GetUserByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !u.IsIndividual() {
+		return nil, ErrUserNotExist{}
+	}
+	return u, nil
+}
+
 // GetUserByEmail returns the user object by given e-mail if exists.
 func GetUserByEmail(ctx context.Context, email string) (*User, error) {
-	if len(email) == 0 {
-		return nil, ErrUserNotExist{Name: email}
+	if email == "" {
+		return nil, ErrUserNotExist{}
 	}
-
 	email = strings.ToLower(email)
-	// Otherwise, check in alternative list for activated email addresses
+
+	// check in activated email addresses
 	emailAddress, has, err := db.Get[EmailAddress](ctx, builder.Eq{"lower_email": email, "is_activated": true})
 	if err != nil {
 		return nil, err
 	}
 	if has {
-		return GetUserByID(ctx, emailAddress.UID)
+		return GetIndividualUserByID(ctx, emailAddress.UID)
 	}
 
-	// Finally, if email address is the protected email address:
+	// if email address is the protected email address:
 	if localPart, ok := strings.CutSuffix(email, strings.ToLower("@"+setting.Service.NoReplyAddress)); ok {
 		name, id := parseLocalPartToNameID(localPart)
 		if id != 0 {
-			return GetUserByID(ctx, id)
+			return GetIndividualUserByID(ctx, id)
 		}
 		return GetIndividualUserByName(ctx, name)
 	}
