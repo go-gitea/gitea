@@ -593,6 +593,21 @@ func (repo *Repository) AllowsPulls(ctx context.Context) bool {
 	return repo.CanEnablePulls() && repo.UnitEnabled(ctx, unit.TypePullRequests)
 }
 
+// GetBasePullRequestRepoForFork returns the base repository for pull requests from this repository.
+// For a fork whose base repository exists and allows pulls, it returns BaseRepo; otherwise it returns repo itself.
+func (repo *Repository) GetBasePullRequestRepoForFork(ctx context.Context) (*Repository, error) {
+	if repo.IsFork {
+		if err := repo.GetBaseRepo(ctx); err != nil {
+			if !IsErrRepoNotExist(err) {
+				return nil, err
+			}
+		} else if repo.BaseRepo != nil && repo.BaseRepo.AllowsPulls(ctx) {
+			return repo.BaseRepo, nil
+		}
+	}
+	return repo, nil
+}
+
 // DescriptionHTML does special handles to description and return HTML string.
 func (repo *Repository) DescriptionHTML(ctx context.Context) template.HTML {
 	return markup.PostProcessDescriptionHTML(markup.NewRenderContext(ctx), htmlutil.EscapeString(repo.Description))
