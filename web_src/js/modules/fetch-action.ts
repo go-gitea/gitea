@@ -448,7 +448,10 @@ export function initGlobalFetchAction() {
   addDelegatedEventListener<HTMLElement, MouseEvent>(document, 'click', '.link-action', async (el, e) => {
     // `<a class="link-action" data-url="...">` is a shorthand for
     // `<a data-fetch-trigger="click" data-fetch-method="post" data-fetch-url="..." data-fetch-indicator="$this">`
-    if (el.matches('a[href]:not([href=""], [href="#"])') && !isPlainClick(e)) return; // let the browser open a real link in a new tab or window
+    // A real "href" (not empty or "#") is optional: only a plain click performs the action, while modifier or middle clicks
+    // open the "href" in a new tab like a normal link. So the "href" must be a GET page that works without the action,
+    // e.g. the page the action leads to, never the action URL itself.
+    if (el.matches('a[href]:not([href=""], [href="#"])') && !isPlainClick(e)) return;
     e.preventDefault();
     await performLinkFetchAction(el);
   });

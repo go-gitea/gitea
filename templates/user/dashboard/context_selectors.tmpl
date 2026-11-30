@@ -3,14 +3,14 @@
 {{if .PageIsIssues}}{{$page = "issues"}}{{else if .PageIsPulls}}{{$page = "pulls"}}{{else if .PageIsMilestonesDashboard}}{{$page = "milestones"}}{{end}}
 {{with .ViewType}}{{$listQuery = QueryBuild "?" "type" .}}{{end}}
 <div class="ui floating dropdown jump item">
-	<span class="text"><span class="flex-text-inline">
-		{{ctx.AvatarUtils.Avatar .ContextUser 20}}
+	<span class="text">
+		{{ctx.AvatarUtils.Avatar .ContextUser 24}}
 		<span class="gt-ellipsis">{{.ContextUser.ShortName 40}}</span>
 		<span class="org-visibility">
 			{{if .ContextUser.Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
 			{{if .ContextUser.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
 		</span>
-	</span></span>
+	</span>
 	{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 	<div class="menu context-user-switch">
 		<div class="header">
@@ -50,14 +50,14 @@
 </div>
 {{if .ContextUser.IsOrganization}}
 <div class="ui floating dropdown jump item">
-	<span class="text"><span class="flex-text-inline">
+	<span class="text">
 		{{svg "octicon-people" 18}}
 		{{if .Team}}
 			<span class="gt-ellipsis">{{.Team.Name}}</span>
 		{{else}}
 			{{ctx.Locale.Tr "home.all_teams"}}
 		{{end}}
-	</span></span>
+	</span>
 	{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 	<div class="context user overflow menu">
 		<div class="header">
