@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	perm_model "gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -15,6 +16,25 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/util"
 )
+
+func stackBranchPushPermissions(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) (bool, bool, error) {
+	if doer == nil {
+		return false, false, nil
+	}
+	permission, err := access_model.GetDoerRepoPermission(ctx, pr.HeadRepo, doer)
+	if repo_model.IsErrUnitTypeNotExist(err) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.HeadRepoID, pr.HeadBranch)
+	if err != nil {
+		return false, false, err
+	}
+	push, force := isUserAllowedToPushOrForcePushInRepoBranch(ctx, doer, permission, rule)
+	return push, force, nil
+}
 
 func checkStackPullRead(ctx context.Context, doer *user_model.User, pullIDs []int64) error {
 	checked := map[int64]bool{}
@@ -97,7 +117,7 @@ func checkStackAuthority(ctx context.Context, doer *user_model.User, repo *repo_
 		if pr.HeadRepo == nil || !pr.HeadRepo.IsFork || pr.HeadRepo.ForkID != repo.ID || !pr.HeadRepo.CanContentChange() {
 			return util.NewPermissionDeniedErrorf("stack management requires writable source branches in a fork of the target repository")
 		}
-		push, _, err := isUserAllowedToPushOrForcePushInRepoBranch(ctx, doer, pr.HeadRepo, pr.HeadBranch)
+		push, _, err := stackBranchPushPermissions(ctx, doer, pr)
 		if err != nil {
 			return err
 		}
