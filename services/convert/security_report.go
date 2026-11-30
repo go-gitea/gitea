@@ -6,62 +6,28 @@ package convert
 import (
 	"context"
 	"fmt"
-	"time"
 
-	issues_model "gitea.dev/models/issues"
 	security_report_model "gitea.dev/models/security_report"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/timeutil"
 )
-
-func optionalTime(ts timeutil.TimeStamp) *time.Time {
-	if ts == 0 {
-		return nil
-	}
-	return new(ts.AsTime())
-}
 
 // ToSecurityReport adds labels and guests only for triagers
 func ToSecurityReport(ctx context.Context, report *security_report_model.Report, isTriager bool, doer *user_model.User) (*api.SecurityReport, error) {
-	if err := report.LoadRepo(ctx); err != nil {
-		return nil, err
-	}
 	if err := report.LoadReporter(ctx); err != nil {
 		return nil, err
 	}
-	path := fmt.Sprintf("/security/reports/%d", report.Index)
-	result := &api.SecurityReport{
-		UUID:             report.UUID,
-		Number:           report.Index,
-		Title:            report.Title,
-		Content:          report.Content,
-		State:            api.SecurityReportState(report.State.String()),
-		Severity:         api.SecurityReportSeverity(report.Severity.String()),
-		Reporter:         ToUser(ctx, report.Reporter, doer),
-		ClosedByReporter: report.IsClosedByReporter(),
-		AdvisoryURL:      report.AdvisoryURL,
-		HTMLURL:          report.Repo.HTMLURL(ctx) + path,
-		URL:              report.Repo.APIURL(ctx) + path,
-		Created:          report.CreatedUnix.AsTime(),
-		Updated:          report.UpdatedUnix.AsTime(),
-		Closed:           optionalTime(report.ClosedUnix),
-		Disclosed:        optionalTime(report.DisclosedUnix),
-	}
+	var original *security_report_model.Report
 	if report.DuplicateOfID != 0 {
-		original, err := security_report_model.GetReportByID(ctx, report.DuplicateOfID)
-		if err != nil {
+		var err error
+		if original, err = security_report_model.GetReportByID(ctx, report.DuplicateOfID); err != nil {
 			return nil, err
 		}
-		result.DuplicateOf = &api.SecurityReportDuplicateOf{
-			Number:  original.Index,
-			State:   api.SecurityReportState(original.State.String()),
-			Created: original.CreatedUnix.AsTime(),
-		}
 	}
-	if !isTriager {
-		return result, nil
+	result, err := toSecurityReport(ctx, report, original, doer)
+	if err != nil || !isTriager {
+		return result, err
 	}
 	labels, err := security_report_model.GetLabels(ctx, report.ID)
 	if err != nil {
@@ -79,44 +45,73 @@ func ToSecurityReport(ctx context.Context, report *security_report_model.Report,
 	return result, nil
 }
 
-// ToSecurityReportActivities expects the activities of one report
-func ToSecurityReportActivities(ctx context.Context, report *security_report_model.Report, activities []*security_report_model.Activity, doer *user_model.User) ([]*api.SecurityReportActivity, error) {
-	if err := security_report_model.LoadActivityPosters(ctx, activities); err != nil {
+// ToSecurityReportList leaves out labels and guests, like a report for a non-triager
+func ToSecurityReportList(ctx context.Context, reports []*security_report_model.Report, doer *user_model.User) ([]*api.SecurityReport, error) {
+	reporters, err := user_model.GetUsersMapByIDs(ctx, container.FilterSlice(reports, func(r *security_report_model.Report) (int64, bool) { return r.ReporterID, true }))
+	if err != nil {
 		return nil, err
 	}
+	originals, err := security_report_model.GetReportsByIDs(ctx, container.FilterSlice(reports, func(r *security_report_model.Report) (int64, bool) { return r.DuplicateOfID, r.DuplicateOfID != 0 }))
+	if err != nil {
+		return nil, err
+	}
+	result := make([]*api.SecurityReport, 0, len(reports))
+	for _, report := range reports {
+		report.Reporter = user_model.GetPossibleUserFromMap(report.ReporterID, reporters)
+		apiReport, err := toSecurityReport(ctx, report, originals[report.DuplicateOfID], doer)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, apiReport)
+	}
+	return result, nil
+}
+
+func toSecurityReport(ctx context.Context, report, original *security_report_model.Report, doer *user_model.User) (*api.SecurityReport, error) {
+	if err := report.LoadRepo(ctx); err != nil {
+		return nil, err
+	}
+	path := fmt.Sprintf("/security/reports/%d", report.Index)
+	result := &api.SecurityReport{
+		UUID:             report.UUID,
+		Number:           report.Index,
+		Title:            report.Title,
+		Content:          report.Content,
+		State:            api.SecurityReportState(report.State.String()),
+		Severity:         api.SecurityReportSeverity(report.Severity.String()),
+		Reporter:         ToUser(ctx, report.Reporter, doer),
+		ClosedByReporter: report.IsClosedByReporter(),
+		AdvisoryURL:      report.AdvisoryURL,
+		HTMLURL:          report.Repo.HTMLURL(ctx) + path,
+		URL:              report.Repo.APIURL(ctx) + path,
+		Created:          report.CreatedUnix.AsTime(),
+		Updated:          report.UpdatedUnix.AsTime(),
+		Closed:           timeStampPtr(report.ClosedUnix),
+		Disclosed:        timeStampPtr(report.DisclosedUnix),
+	}
+	if original != nil {
+		result.DuplicateOf = &api.SecurityReportDuplicateOf{
+			Number:  original.Index,
+			State:   api.SecurityReportState(original.State.String()),
+			Created: original.CreatedUnix.AsTime(),
+		}
+	}
+	return result, nil
+}
+
+// ToSecurityReportActivities expects the activities of one report and leaves out rows of deleted or foreign labels
+func ToSecurityReportActivities(ctx context.Context, report *security_report_model.Report, activities []*security_report_model.Activity, doer *user_model.User) ([]*api.SecurityReportActivity, error) {
 	if err := report.LoadRepo(ctx); err != nil {
 		return nil, err
 	}
 	if err := report.Repo.LoadOwner(ctx); err != nil {
 		return nil, err
 	}
-	labelIDs, userIDs, reportIDs := make(container.Set[int64]), make(container.Set[int64]), make(container.Set[int64])
-	for _, activity := range activities {
-		switch activity.Type {
-		case security_report_model.ActivityStateChanged:
-			if activity.RefID != 0 {
-				reportIDs.Add(activity.RefID)
-			}
-		case security_report_model.ActivityLabelAdded, security_report_model.ActivityLabelRemoved:
-			labelIDs.Add(activity.RefID)
-		case security_report_model.ActivityGuestAdded, security_report_model.ActivityGuestRemoved:
-			userIDs.Add(activity.RefID)
-		}
-	}
-	labels, err := issues_model.GetLabelsByIDs(ctx, labelIDs.Values())
+	activities, refs, err := security_report_model.LoadActivityRefs(ctx, report.Repo, activities)
 	if err != nil {
 		return nil, err
 	}
-	labelMap := make(map[int64]*issues_model.Label, len(labels))
-	for _, label := range labels {
-		labelMap[label.ID] = label
-	}
-	users, err := user_model.GetUsersMapByIDs(ctx, userIDs.Values())
-	if err != nil {
-		return nil, err
-	}
-	reportIndexes, err := security_report_model.GetReportIndexes(ctx, reportIDs.Values())
-	if err != nil {
+	if err := security_report_model.LoadActivityPosters(ctx, activities); err != nil {
 		return nil, err
 	}
 
@@ -134,13 +129,13 @@ func ToSecurityReportActivities(ctx context.Context, report *security_report_mod
 		}
 		switch activity.Type {
 		case security_report_model.ActivityLabelAdded, security_report_model.ActivityLabelRemoved:
-			if label := labelMap[activity.RefID]; label != nil {
-				apiActivity.Label = ToLabel(label, report.Repo, report.Repo.Owner)
-			}
+			apiActivity.Label = ToLabel(refs.Labels[activity.RefID], report.Repo, report.Repo.Owner)
 		case security_report_model.ActivityGuestAdded, security_report_model.ActivityGuestRemoved:
-			apiActivity.Guest = ToUser(ctx, user_model.GetPossibleUserFromMap(activity.RefID, users), doer)
+			apiActivity.Guest = ToUser(ctx, user_model.GetPossibleUserFromMap(activity.RefID, refs.Guests), doer)
 		case security_report_model.ActivityStateChanged:
-			apiActivity.DuplicateOf = reportIndexes[activity.RefID]
+			if original := refs.Reports[activity.RefID]; original != nil {
+				apiActivity.DuplicateOf = original.Index
+			}
 		}
 		result = append(result, apiActivity)
 	}

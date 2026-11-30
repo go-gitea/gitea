@@ -5,8 +5,11 @@ package security_report
 
 import (
 	"context"
+	"slices"
 
 	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/timeutil"
@@ -77,16 +80,19 @@ func InsertActivity(ctx context.Context, activity *Activity) error {
 
 type FindActivitiesOptions struct {
 	db.ListOptions
-	ReportID  int64
-	IsTriager bool
-	Since     timeutil.TimeStamp
+	ReportID int64
+	Perms    Permissions
+	Since    timeutil.TimeStamp
 }
 
-// ToConds hides internal comments and label changes from non-triagers, labels are triage metadata
+// ToConds hides internal comments and labels from non-triagers, and guests from readers of a disclosed report like the guest list does
 func (opts FindActivitiesOptions) ToConds() builder.Cond {
 	cond := builder.NewCond().And(builder.Eq{"report_id": opts.ReportID})
-	if !opts.IsTriager {
+	if !opts.Perms.IsTriager {
 		cond = cond.And(builder.Eq{"is_internal": false}, builder.NotIn("type", ActivityLabelAdded, ActivityLabelRemoved))
+	}
+	if !opts.Perms.CanComment {
+		cond = cond.And(builder.NotIn("type", ActivityGuestAdded, ActivityGuestRemoved))
 	}
 	if opts.Since > 0 {
 		cond = cond.And(builder.Gte{"created_unix": opts.Since})
@@ -123,4 +129,48 @@ func LoadActivityPosters(ctx context.Context, activities []*Activity) error {
 		activity.Poster = user_model.GetPossibleUserFromMap(activity.PosterID, posters)
 	}
 	return nil
+}
+
+// ActivityRefs are the labels, guests and reports that activities point to
+type ActivityRefs struct {
+	Labels  map[int64]*issues_model.Label
+	Guests  map[int64]*user_model.User
+	Reports map[int64]*Report
+}
+
+// LoadActivityRefs drops the label rows of deleted labels and of a previous owner's labels, like issues drop their label comments
+func LoadActivityRefs(ctx context.Context, repo *repo_model.Repository, activities []*Activity, reportIDs ...int64) ([]*Activity, *ActivityRefs, error) {
+	labelIDs, guestIDs := make(container.Set[int64]), make(container.Set[int64])
+	for _, activity := range activities {
+		switch activity.Type {
+		case ActivityLabelAdded, ActivityLabelRemoved:
+			labelIDs.Add(activity.RefID)
+		case ActivityGuestAdded, ActivityGuestRemoved:
+			guestIDs.Add(activity.RefID)
+		case ActivityStateChanged:
+			if activity.RefID != 0 {
+				reportIDs = append(reportIDs, activity.RefID)
+			}
+		}
+	}
+	labels, err := issues_model.GetLabelsByIDs(ctx, labelIDs.Values())
+	if err != nil {
+		return nil, nil, err
+	}
+	refs := &ActivityRefs{Labels: make(map[int64]*issues_model.Label, len(labels))}
+	for _, label := range labels {
+		if label.RepoID == repo.ID || label.OrgID == repo.OwnerID {
+			refs.Labels[label.ID] = label
+		}
+	}
+	if refs.Guests, err = user_model.GetUsersMapByIDs(ctx, guestIDs.Values()); err != nil {
+		return nil, nil, err
+	}
+	if refs.Reports, err = GetReportsByIDs(ctx, reportIDs); err != nil {
+		return nil, nil, err
+	}
+	activities = slices.DeleteFunc(activities, func(activity *Activity) bool {
+		return (activity.Type == ActivityLabelAdded || activity.Type == ActivityLabelRemoved) && refs.Labels[activity.RefID] == nil
+	})
+	return activities, refs, nil
 }

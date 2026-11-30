@@ -56,14 +56,19 @@ func ParseState(name string) State {
 	return 0
 }
 
-// IsClosed is true for the verdicts
-func (s State) IsClosed() bool {
-	return s >= StateResolved
-}
-
 var openStates = []State{StateNew, StateNeedsMoreInfo, StateTriaged}
 
 var closedStates = []State{StateResolved, StateInformative, StateNotApplicable, StateDuplicate, StateSpam}
+
+// AllStates returns the open states followed by the verdicts
+func AllStates() []State {
+	return slices.Concat(openStates, closedStates)
+}
+
+// IsClosed is true for the verdicts
+func (s State) IsClosed() bool {
+	return slices.Contains(closedStates, s)
+}
 
 var transitions = map[State][]State{
 	StateNew:           {StateNeedsMoreInfo, StateTriaged, StateInformative, StateNotApplicable, StateDuplicate, StateSpam},
@@ -175,8 +180,9 @@ func (r *Report) IsDisclosed() bool {
 	return r.DisclosedUnix > 0
 }
 
+// IsClosedByReporter is true after the only transition a reporter can make
 func (r *Report) IsClosedByReporter() bool {
-	return r.State.IsClosed() && r.CloserID == r.ReporterID
+	return r.State == StateNotApplicable && r.CloserID == r.ReporterID
 }
 
 func (r *Report) LoadRepo(ctx context.Context) (err error) {
@@ -228,29 +234,15 @@ func GetReportByID(ctx context.Context, id int64) (*Report, error) {
 	return report, nil
 }
 
-// GetReportIndexes maps report IDs to their per-repository index
-func GetReportIndexes(ctx context.Context, ids []int64) (map[int64]int64, error) {
-	if len(ids) == 0 {
-		return map[int64]int64{}, nil
-	}
-	reports := make(map[int64]*Report, len(ids))
-	if err := db.GetEngine(ctx).In("id", ids).Cols("id", "`index`").Find(&reports); err != nil {
-		return nil, err
-	}
-	indexes := make(map[int64]int64, len(reports))
-	for id, report := range reports {
-		indexes[id] = report.Index
-	}
-	return indexes, nil
-}
+var ErrReportChanged = util.NewAlreadyExistErrorf("the report was changed by someone else")
 
-// UpdateReportCols fails if another request changed the state since the report was loaded
-func UpdateReportCols(ctx context.Context, report *Report, loadedState State, cols ...string) error {
-	affected, err := db.GetEngine(ctx).Where(builder.Eq{"id": report.ID, "state": loadedState}).Cols(cols...).Update(report)
+// UpdateReportCols fails if another request changed the state or the disclosure since the report was loaded
+func UpdateReportCols(ctx context.Context, updated, loaded *Report, cols ...string) error {
+	affected, err := db.GetEngine(ctx).Where(builder.Eq{"id": loaded.ID, "state": loaded.State, "disclosed_unix": loaded.DisclosedUnix}).Cols(cols...).Update(updated)
 	if err != nil {
 		return err
 	} else if affected == 0 {
-		return util.NewInvalidArgumentErrorf("the report was changed by someone else")
+		return ErrReportChanged
 	}
 	return nil
 }
@@ -308,19 +300,22 @@ func (opts FindReportsOptions) ToConds() builder.Cond {
 	return cond
 }
 
-// FindDuplicateCandidates returns the reports that can be the original of the report, which the service validates again
+// FindDuplicateCandidates returns the index and title of the reports that can be the original of the report, which the service validates again
 func FindDuplicateCandidates(ctx context.Context, report *Report) ([]*Report, error) {
 	var reports []*Report
-	err := db.GetEngine(ctx).Where(builder.Eq{"repo_id": report.RepoID}.
+	err := db.GetEngine(ctx).Cols("id", "`index`", "title").Where(builder.Eq{"repo_id": report.RepoID}.
 		And(builder.Lt{"`index`": report.Index}).
 		And(builder.Neq{"state": StateDuplicate}).
-		And(builder.Not{builder.In("state", closedStates).And(builder.Expr("closer_id = reporter_id"))})).
+		And(builder.Not{builder.Eq{"state": StateNotApplicable}.And(builder.Expr("closer_id = reporter_id"))})).
 		OrderBy("`index` DESC").Find(&reports)
 	return reports, err
 }
 
 func GetReportsByIDs(ctx context.Context, ids []int64) (map[int64]*Report, error) {
 	reports := make(map[int64]*Report, len(ids))
+	if len(ids) == 0 {
+		return reports, nil
+	}
 	return reports, db.GetEngine(ctx).In("id", ids).Find(&reports)
 }
 

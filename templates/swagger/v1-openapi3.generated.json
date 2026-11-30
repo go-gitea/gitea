@@ -32718,6 +32718,9 @@
           "200": {
             "$ref": "#/components/responses/SecurityReport"
           },
+          "409": {
+            "$ref": "#/components/responses/error"
+          },
           "default": {
             "$ref": "#/components/responses/error"
           }
@@ -32730,7 +32733,7 @@
     },
     "/repos/{owner}/{repo}/security/reports/{index}/activities": {
       "get": {
-        "description": "Internal comments and label changes are only listed for triagers.",
+        "description": "Internal comments and label changes are only listed for triagers, guest changes only for participants.",
         "operationId": "repoListSecurityReportActivities",
         "parameters": [
           {
@@ -32896,6 +32899,9 @@
           "204": {
             "$ref": "#/components/responses/empty"
           },
+          "409": {
+            "$ref": "#/components/responses/error"
+          },
           "default": {
             "$ref": "#/components/responses/error"
           }
@@ -32941,6 +32947,9 @@
         "responses": {
           "204": {
             "$ref": "#/components/responses/empty"
+          },
+          "409": {
+            "$ref": "#/components/responses/error"
           },
           "default": {
             "$ref": "#/components/responses/error"

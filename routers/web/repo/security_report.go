@@ -147,7 +147,7 @@ func SecurityReports(ctx *context.Context) {
 	}
 
 	var states []security_report_model.State
-	for state := security_report_model.StateNew; state <= security_report_model.StateSpam; state++ {
+	for _, state := range security_report_model.AllStates() {
 		if state.IsClosed() == (tabName != "open") {
 			states = append(states, state)
 		}
@@ -296,7 +296,7 @@ func ViewSecurityReport(ctx *context.Context) {
 	if canAct && perms.IsTriager {
 		var actions []securityReportStateAction
 		var verdicts []string
-		for state := security_report_model.StateNew; state <= security_report_model.StateSpam; state++ {
+		for _, state := range security_report_model.AllStates() {
 			switch {
 			case !report.State.CanTransitionTo(state):
 			case state == security_report_model.StateDuplicate:
@@ -328,7 +328,16 @@ func ViewSecurityReport(ctx *context.Context) {
 	ctx.Data["SecurityReport"] = report
 	ctx.Data["Perms"] = perms
 	ctx.Data["CanAct"] = canAct
-	ctx.Data["CanSelfClose"] = canAct && !perms.IsTriager && perms.IsReporter && report.State.CanSelfClose()
+	canSelfClose := canAct && !perms.IsTriager && perms.IsReporter && report.State.CanSelfClose()
+	if canSelfClose {
+		hasDuplicates, err := security_report_model.HasDuplicates(ctx, report.ID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		canSelfClose = !hasDuplicates
+	}
+	ctx.Data["CanSelfClose"] = canSelfClose
 	ctx.Data["Timeline"] = timeline
 	ctx.Data["Original"] = original
 	ctx.Data["MarkdownEditorContext"] = securityReportEditorContext(ctx)
@@ -336,7 +345,12 @@ func ViewSecurityReport(ctx *context.Context) {
 }
 
 func prepareSecurityReportTimeline(ctx *context.Context, viewer security_report_model.Viewer, report *security_report_model.Report, perms security_report_model.Permissions) ([]*securityReportTimelineItem, *securityReportRef) {
-	activities, err := db.Find[security_report_model.Activity](ctx, security_report_model.FindActivitiesOptions{ReportID: report.ID, IsTriager: perms.IsTriager})
+	activities, err := db.Find[security_report_model.Activity](ctx, security_report_model.FindActivitiesOptions{ReportID: report.ID, Perms: perms})
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return nil, nil
+	}
+	activities, refs, err := security_report_model.LoadActivityRefs(ctx, report.Repo, activities, report.DuplicateOfID)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return nil, nil
@@ -345,36 +359,8 @@ func prepareSecurityReportTimeline(ctx *context.Context, viewer security_report_
 		ctx.ServerErrorAuto(err)
 		return nil, nil
 	}
-
-	var labelIDs, guestIDs []int64
-	reportIDs := []int64{report.DuplicateOfID}
-	for _, activity := range activities {
-		switch activity.Type {
-		case security_report_model.ActivityLabelAdded, security_report_model.ActivityLabelRemoved:
-			labelIDs = append(labelIDs, activity.RefID)
-		case security_report_model.ActivityGuestAdded, security_report_model.ActivityGuestRemoved:
-			guestIDs = append(guestIDs, activity.RefID)
-		case security_report_model.ActivityStateChanged:
-			reportIDs = append(reportIDs, activity.RefID)
-		}
-	}
-	labels, err := issues_model.GetLabelsByIDs(ctx, labelIDs)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return nil, nil
-	}
-	guests, err := user_model.GetUsersMapByIDs(ctx, guestIDs)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return nil, nil
-	}
-	refs, err := security_report_model.GetReportsByIDs(ctx, reportIDs)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return nil, nil
-	}
-	refLinks := make(map[int64]*securityReportRef, len(refs))
-	for id, ref := range refs {
+	refLinks := make(map[int64]*securityReportRef, len(refs.Reports))
+	for id, ref := range refs.Reports {
 		ref.Repo = report.Repo
 		refPerms, err := viewer.Permissions(ctx, ref)
 		if err != nil {
@@ -394,17 +380,10 @@ func prepareSecurityReportTimeline(ctx *context.Context, viewer security_report_
 				return nil, nil
 			}
 		case security_report_model.ActivityLabelAdded, security_report_model.ActivityLabelRemoved:
-			for _, label := range labels {
-				if label.ID == activity.RefID {
-					item.Label = label
-				}
-			}
-			if item.Label == nil {
-				continue // the label was deleted
-			}
+			item.Label = refs.Labels[activity.RefID]
 			item.Icon = "octicon-tag"
 		case security_report_model.ActivityGuestAdded, security_report_model.ActivityGuestRemoved:
-			item.Guest = user_model.GetPossibleUserFromMap(activity.RefID, guests)
+			item.Guest = user_model.GetPossibleUserFromMap(activity.RefID, refs.Guests)
 			item.Icon = "octicon-person"
 		case security_report_model.ActivityStateChanged:
 			item.Original = refLinks[activity.RefID]

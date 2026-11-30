@@ -18990,6 +18990,9 @@
           "200": {
             "$ref": "#/responses/SecurityReport"
           },
+          "409": {
+            "$ref": "#/responses/error"
+          },
           "default": {
             "$ref": "#/responses/error"
           }
@@ -18998,7 +19001,7 @@
     },
     "/repos/{owner}/{repo}/security/reports/{index}/activities": {
       "get": {
-        "description": "Internal comments and label changes are only listed for triagers.",
+        "description": "Internal comments and label changes are only listed for triagers, guest changes only for participants.",
         "produces": [
           "application/json"
         ],
@@ -19154,6 +19157,9 @@
           "204": {
             "$ref": "#/responses/empty"
           },
+          "409": {
+            "$ref": "#/responses/error"
+          },
           "default": {
             "$ref": "#/responses/error"
           }
@@ -19195,6 +19201,9 @@
         "responses": {
           "204": {
             "$ref": "#/responses/empty"
+          },
+          "409": {
+            "$ref": "#/responses/error"
           },
           "default": {
             "$ref": "#/responses/error"

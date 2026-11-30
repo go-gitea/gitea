@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
 	security_report_model "gitea.dev/models/security_report"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -78,4 +79,20 @@ func TestVisibility(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLoadActivityRefs(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	activities := []*security_report_model.Activity{
+		{Type: security_report_model.ActivityLabelAdded, RefID: 1},
+		{Type: security_report_model.ActivityLabelAdded, RefID: 3}, // label of another owner, as after a transfer
+		{Type: security_report_model.ActivityLabelRemoved, RefID: 999},
+		{Type: security_report_model.ActivityGuestAdded, RefID: 5},
+	}
+	activities, refs, err := security_report_model.LoadActivityRefs(t.Context(), repo, activities)
+	require.NoError(t, err)
+	require.Len(t, activities, 2)
+	assert.Equal(t, "label1", refs.Labels[activities[0].RefID].Name)
+	assert.Equal(t, "user5", refs.Guests[activities[1].RefID].Name)
 }

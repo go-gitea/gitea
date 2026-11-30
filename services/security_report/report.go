@@ -179,6 +179,14 @@ func UpdateReport(ctx context.Context, doer *user_model.User, report *security_r
 			record("advisory_url", security_report_model.ActivityAdvisoryURLChanged, report.AdvisoryURL, advisoryURL)
 		}
 	}
+	if opts.State.Has() && opts.State.Value() == report.State {
+		unchanged, err := isSameOriginal(ctx, report, opts.DuplicateOf)
+		if err != nil {
+			return err
+		} else if unchanged {
+			opts.State, opts.DuplicateOf = optional.None[security_report_model.State](), 0
+		}
+	}
 	var original *security_report_model.Report
 	if opts.State.Has() {
 		if err := validateStateChange(report, opts.State.Value(), opts.DuplicateOf); err != nil {
@@ -202,15 +210,17 @@ func UpdateReport(ctx context.Context, doer *user_model.User, report *security_r
 	}
 
 	err := db.WithTx(ctx, func(ctx context.Context) error {
-		if original != nil {
-			// a report with duplicates would make its duplicates point to a duplicate
+		// a duplicate must not point to a duplicate or to a report its reporter closed
+		if original != nil || !perms.IsTriager {
 			if has, err := security_report_model.HasDuplicates(ctx, report.ID); err != nil {
 				return err
-			} else if has {
+			} else if has && original != nil {
 				return util.NewInvalidArgumentErrorf("a report with duplicates cannot be a duplicate itself")
+			} else if has {
+				return util.NewInvalidArgumentErrorf("a report with duplicates can only be closed by a triager")
 			}
 		}
-		if err := security_report_model.UpdateReportCols(ctx, &updated, report.State, cols...); err != nil {
+		if err := security_report_model.UpdateReportCols(ctx, &updated, report, cols...); err != nil {
 			return err
 		}
 		for _, activity := range activities {
@@ -242,6 +252,20 @@ func validateStateChange(report *security_report_model.Report, target security_r
 		return util.NewInvalidArgumentErrorf("duplicates and only duplicates need the original report")
 	}
 	return nil
+}
+
+// isSameOriginal makes setting the current state a no-op, a duplicate only if the original is the same too
+func isSameOriginal(ctx context.Context, report *security_report_model.Report, duplicateOf int64) (bool, error) {
+	if report.State != security_report_model.StateDuplicate {
+		return duplicateOf == 0, nil
+	}
+	original, err := security_report_model.GetReportByIndex(ctx, report.RepoID, duplicateOf)
+	if errors.Is(err, util.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return original.ID == report.DuplicateOfID, nil
 }
 
 func getOriginal(ctx context.Context, report *security_report_model.Report, duplicateOf int64) (*security_report_model.Report, error) {
@@ -295,7 +319,7 @@ func SetDisclosed(ctx context.Context, doer *user_model.User, report *security_r
 		Type: util.Iif(disclosed, security_report_model.ActivityDisclosed, security_report_model.ActivityUndisclosed),
 	}
 	err := db.WithTx(ctx, func(ctx context.Context) error {
-		if err := security_report_model.UpdateReportCols(ctx, &updated, report.State, "disclosed_unix"); err != nil {
+		if err := security_report_model.UpdateReportCols(ctx, &updated, report, "disclosed_unix"); err != nil {
 			return err
 		}
 		return security_report_model.InsertActivity(ctx, activity)

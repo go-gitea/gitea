@@ -91,6 +91,24 @@ func RemoveGuest(ctx context.Context, doer *user_model.User, report *security_re
 	if !perms.IsTriager {
 		return util.NewPermissionDeniedErrorf("only triagers can remove guests")
 	}
+	return removeGuest(ctx, doer, report, guest)
+}
+
+// RemoveGuestsOnBlock removes the blockee from the reports of the blocker and of the blocker's repositories
+func RemoveGuestsOnBlock(ctx context.Context, doer, blocker, blockee *user_model.User) error {
+	reports, err := security_report_model.FindReportsWithGuestOfBlocker(ctx, blocker.ID, blockee.ID)
+	if err != nil {
+		return err
+	}
+	for _, report := range reports {
+		if err := removeGuest(ctx, doer, report, blockee); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func removeGuest(ctx context.Context, doer *user_model.User, report *security_report_model.Report, guest *user_model.User) error {
 	if err := report.LoadRepo(ctx); err != nil {
 		return err
 	}

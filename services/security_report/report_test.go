@@ -4,6 +4,7 @@
 package security_report
 
 import (
+	"slices"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -63,7 +64,7 @@ func TestDuplicateRules(t *testing.T) {
 	ctx := t.Context()
 	triager := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	reporter := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
-	withdrawn, first, second, third := createReport(t, repo, 4), createReport(t, repo, 5), createReport(t, repo, 8), createReport(t, repo, 10)
+	withdrawn, tracked, first, second, third := createReport(t, repo, 4), createReport(t, repo, 2), createReport(t, repo, 5), createReport(t, repo, 8), createReport(t, repo, 10)
 	toDuplicate := func(report, original *security_report_model.Report) error {
 		return ChangeState(ctx, triager, report, triagerPerms, security_report_model.StateDuplicate, original.Index)
 	}
@@ -77,6 +78,8 @@ func TestDuplicateRules(t *testing.T) {
 
 	require.NoError(t, toDuplicate(second, first))
 	assert.Equal(t, first.ID, second.DuplicateOfID)
+	firstReporter := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+	assert.ErrorIs(t, ChangeState(ctx, firstReporter, first, reporterPerms, security_report_model.StateNotApplicable, 0), util.ErrInvalidArgument, "only triagers close an original")
 	assert.ErrorIs(t, toDuplicate(third, second), util.ErrInvalidArgument, "the original must not be a duplicate")
 
 	require.NoError(t, ChangeState(ctx, triager, second, triagerPerms, security_report_model.StateNew, 0))
@@ -84,6 +87,16 @@ func TestDuplicateRules(t *testing.T) {
 	assert.Zero(t, second.CloserID)
 
 	assert.ErrorIs(t, ChangeState(ctx, reporter, first, reporterPerms, security_report_model.StateDuplicate, withdrawn.Index), util.ErrPermissionDenied, "reporters can only self-close")
+
+	// a triager's verdict on a report they filed is no self-close
+	require.NoError(t, ChangeState(ctx, triager, tracked, triagerPerms, security_report_model.StateTriaged, 0))
+	require.NoError(t, ChangeState(ctx, triager, tracked, triagerPerms, security_report_model.StateResolved, 0))
+	assert.False(t, tracked.IsClosedByReporter())
+	candidates, err := security_report_model.FindDuplicateCandidates(ctx, third)
+	require.NoError(t, err)
+	assert.True(t, slices.ContainsFunc(candidates, func(r *security_report_model.Report) bool { return r.ID == tracked.ID }))
+	assert.False(t, slices.ContainsFunc(candidates, func(r *security_report_model.Report) bool { return r.ID == withdrawn.ID }))
+	require.NoError(t, toDuplicate(third, tracked))
 }
 
 func TestCommentsAndActivities(t *testing.T) {
@@ -99,6 +112,7 @@ func TestCommentsAndActivities(t *testing.T) {
 	require.NoError(t, err)
 	_, err = CreateComment(ctx, triager, report, triagerPerms, "looks valid", true)
 	require.NoError(t, err)
+	require.NoError(t, AddGuest(ctx, triager, report, triagerPerms, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})))
 
 	require.NoError(t, UpdateReport(ctx, triager, report, triagerPerms, UpdateOptions{
 		Title:    optional.Some("Stored XSS"),
@@ -109,19 +123,41 @@ func TestCommentsAndActivities(t *testing.T) {
 	assert.Equal(t, "Stored XSS", report.Title)
 	assert.Equal(t, "PoC", report.Content)
 
-	activityTypes := func(isTriager bool) (types []string) {
-		activities, err := db.Find[security_report_model.Activity](ctx, security_report_model.FindActivitiesOptions{ReportID: report.ID, IsTriager: isTriager})
+	activityTypes := func(perms security_report_model.Permissions) (types []string) {
+		activities, err := db.Find[security_report_model.Activity](ctx, security_report_model.FindActivitiesOptions{ReportID: report.ID, Perms: perms})
 		require.NoError(t, err)
 		for _, activity := range activities {
 			types = append(types, activity.Type.String()+":"+activity.NewValue)
 		}
 		return types
 	}
-	assert.Equal(t, []string{"comment:", "comment:", "title_changed:Stored XSS", "severity_changed:high", "state_changed:triaged"}, activityTypes(true))
-	assert.Equal(t, []string{"comment:", "title_changed:Stored XSS", "severity_changed:high", "state_changed:triaged"}, activityTypes(false))
+	assert.Equal(t, []string{"comment:", "comment:", "guest_added:", "title_changed:Stored XSS", "severity_changed:high", "state_changed:triaged"}, activityTypes(triagerPerms))
+	assert.Equal(t, []string{"comment:", "guest_added:", "title_changed:Stored XSS", "severity_changed:high", "state_changed:triaged"}, activityTypes(reporterPerms))
+	assert.Equal(t, []string{"comment:", "title_changed:Stored XSS", "severity_changed:high", "state_changed:triaged"}, activityTypes(security_report_model.Permissions{CanView: true}), "readers of a disclosed report do not see guests")
+
+	require.NoError(t, UpdateReport(ctx, triager, report, triagerPerms, UpdateOptions{
+		State:    optional.Some(security_report_model.StateTriaged),
+		Severity: optional.Some(security_report_model.SeverityCritical),
+	}), "the current state is no change")
+	assert.Equal(t, security_report_model.SeverityCritical, report.Severity)
 
 	assert.ErrorIs(t, SetDisclosed(ctx, triager, report, triagerPerms, true), util.ErrInvalidArgument, "open reports cannot be disclosed")
 	require.NoError(t, ChangeState(ctx, triager, report, triagerPerms, security_report_model.StateResolved, 0))
+	stale := *report
 	require.NoError(t, SetDisclosed(ctx, triager, report, triagerPerms, true))
+	assert.ErrorIs(t, ChangeState(ctx, triager, &stale, triagerPerms, security_report_model.StateTriaged, 0), security_report_model.ErrReportChanged)
 	assert.ErrorIs(t, ChangeState(ctx, triager, report, triagerPerms, security_report_model.StateTriaged, 0), util.ErrInvalidArgument, "undisclose before reopening")
+}
+
+func TestRemoveGuestsOnBlock(t *testing.T) {
+	repo := prepareRepo(t, &repo_model.SecurityReportsConfig{})
+	ctx := t.Context()
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
+	guest := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+	report := createReport(t, repo, 4)
+	require.NoError(t, AddGuest(ctx, owner, report, triagerPerms, guest))
+
+	require.NoError(t, RemoveGuestsOnBlock(ctx, owner, owner, guest))
+	unittest.AssertNotExistsBean(t, &security_report_model.Guest{ReportID: report.ID, UserID: guest.ID})
+	unittest.AssertExistsAndLoadBean(t, &security_report_model.Activity{ReportID: report.ID, PosterID: owner.ID, Type: security_report_model.ActivityGuestRemoved, RefID: guest.ID})
 }

@@ -37,6 +37,8 @@ func securityReportError(ctx *context.APIContext, err error) {
 		ctx.APIError(http.StatusForbidden, err.Error())
 	case errors.Is(err, util.ErrInvalidArgument):
 		ctx.APIError(http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, util.ErrAlreadyExist):
+		ctx.APIError(http.StatusConflict, err.Error())
 	default:
 		ctx.APIErrorInternal(err)
 	}
@@ -151,15 +153,13 @@ func ListSecurityReports(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	apiReports := make([]*api.SecurityReport, 0, len(reports))
 	for _, report := range reports {
 		report.Repo = ctx.Repo.Repository
-		apiReport, err := convert.ToSecurityReport(ctx, report, false, ctx.Doer)
-		if err != nil {
-			ctx.APIErrorInternal(err)
-			return
-		}
-		apiReports = append(apiReports, apiReport)
+	}
+	apiReports, err := convert.ToSecurityReportList(ctx, reports, ctx.Doer)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
 	}
 	ctx.SetLinkHeader(total, opts.PageSize)
 	ctx.SetTotalCountHeader(total)
@@ -288,6 +288,8 @@ func EditSecurityReport(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/SecurityReport"
+	//   "409":
+	//     "$ref": "#/responses/error"
 	//   default:
 	//     "$ref": "#/responses/error"
 
@@ -331,7 +333,7 @@ func ListSecurityReportActivities(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/security/reports/{index}/activities repository repoListSecurityReportActivities
 	// ---
 	// summary: List the timeline of a security report
-	// description: Internal comments and label changes are only listed for triagers.
+	// description: Internal comments and label changes are only listed for triagers, guest changes only for participants.
 	// produces:
 	// - application/json
 	// parameters:
@@ -382,7 +384,7 @@ func ListSecurityReportActivities(ctx *context.APIContext) {
 	opts := security_report_model.FindActivitiesOptions{
 		ListOptions: utils.GetListOptions(ctx),
 		ReportID:    report.ID,
-		IsTriager:   perms.IsTriager,
+		Perms:       perms,
 		Since:       timeutil.TimeStamp(since),
 	}
 	activities, total, err := db.FindAndCount[security_report_model.Activity](ctx, opts)
@@ -924,6 +926,8 @@ func DiscloseSecurityReport(ctx *context.APIContext) {
 	// responses:
 	//   "204":
 	//     "$ref": "#/responses/empty"
+	//   "409":
+	//     "$ref": "#/responses/error"
 	//   default:
 	//     "$ref": "#/responses/error"
 
@@ -957,6 +961,8 @@ func UndiscloseSecurityReport(ctx *context.APIContext) {
 	// responses:
 	//   "204":
 	//     "$ref": "#/responses/empty"
+	//   "409":
+	//     "$ref": "#/responses/error"
 	//   default:
 	//     "$ref": "#/responses/error"
 

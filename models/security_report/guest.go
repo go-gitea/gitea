@@ -55,12 +55,12 @@ func RemoveGuest(ctx context.Context, reportID, userID int64) (bool, error) {
 	return affected > 0, err
 }
 
-// DeleteGuestsOfBlocker removes the blockee from the reports of the blocker and of the blocker's repositories
-func DeleteGuestsOfBlocker(ctx context.Context, blockerID, blockeeID int64) error {
-	reportIDs := builder.Select("id").From("security_report").Where(builder.Or(
+// FindReportsWithGuestOfBlocker returns the reports of the blocker and of the blocker's repositories that the blockee is a guest on
+func FindReportsWithGuestOfBlocker(ctx context.Context, blockerID, blockeeID int64) ([]*Report, error) {
+	var reports []*Report
+	err := db.GetEngine(ctx).Where(builder.Or(
 		builder.Eq{"reporter_id": blockerID},
 		builder.In("repo_id", builder.Select("id").From("repository").Where(builder.Eq{"owner_id": blockerID})),
-	))
-	_, err := db.GetEngine(ctx).Where(builder.Eq{"user_id": blockeeID}.And(builder.In("report_id", reportIDs))).Delete(new(Guest))
-	return err
+	).And(builder.In("id", builder.Select("report_id").From("security_report_guest").Where(builder.Eq{"user_id": blockeeID})))).Find(&reports)
+	return reports, err
 }
