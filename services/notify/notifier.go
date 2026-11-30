@@ -13,6 +13,7 @@ import (
 	project_model "gitea.dev/models/project"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	security_report_model "gitea.dev/models/security_report"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/repository"
@@ -92,4 +93,10 @@ type Notifier interface {
 	NotificationCountChange(ctx context.Context, userID int64)
 
 	StopwatchChanged(ctx context.Context, user *user_model.User)
+
+	NewSecurityReport(ctx context.Context, doer *user_model.User, report *security_report_model.Report)
+	SecurityReportStateChanged(ctx context.Context, doer *user_model.User, report *security_report_model.Report, oldState security_report_model.State)
+	SecurityReportCommented(ctx context.Context, doer *user_model.User, report *security_report_model.Report, comment *security_report_model.Activity)
+	SecurityReportDisclosed(ctx context.Context, doer *user_model.User, report *security_report_model.Report)
+	SecurityReportUndisclosed(ctx context.Context, doer *user_model.User, report *security_report_model.Report)
 }

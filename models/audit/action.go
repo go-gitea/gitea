@@ -220,6 +220,11 @@ var (
 	WikiPageUpdate = define("wiki:page:update", "Updated wiki page {page} in repository {scope}.")
 	WikiPageDelete = define("wiki:page:delete", "Deleted wiki page {page} from repository {scope}.")
 
+	SecurityReportGuestAdd    = define("security_report:guest:add", "Added {guest} as guest of security report {report} in repository {scope}.")
+	SecurityReportGuestRemove = define("security_report:guest:remove", "Removed {guest} as guest of security report {report} in repository {scope}.")
+	SecurityReportDisclose    = define("security_report:disclose", "Disclosed security report {report} in repository {scope}.")
+	SecurityReportUndisclose  = define("security_report:undisclose", "Undisclosed security report {report} in repository {scope}.")
+
 	ActionsWorkflowEnable   = define("actions:workflow:enable", "Enabled Actions workflow {workflow} in repository {scope}.")
 	ActionsWorkflowDisable  = define("actions:workflow:disable", "Disabled Actions workflow {workflow} in repository {scope}.")
 	ActionsWorkflowDispatch = define("actions:workflow:dispatch", "Dispatched Actions workflow {workflow} on {ref} in repository {scope}.")
