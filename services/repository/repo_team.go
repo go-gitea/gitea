@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 
-	advisory_model "gitea.dev/models/advisory"
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -121,11 +120,6 @@ func RemoveAllRepositoriesFromTeam(ctx context.Context, t *organization.Team) er
 			if err := access_model.RecalculateTeamAccesses(ctx, repo, t.ID); err != nil {
 				return nil, err
 			}
-			if repo.IsPrivate {
-				if err := advisory_model.DeleteTeamCollaboratorByRepoID(ctx, t.ID, repo.ID); err != nil {
-					return nil, err
-				}
-			}
 
 			// Remove watches from all users and now inaccessible repos
 			for _, user := range t.Members {
@@ -150,11 +144,6 @@ func RemoveAllRepositoriesFromTeam(ctx context.Context, t *organization.Team) er
 		// Delete team-repo
 		if _, err = sess.Where("team_id=?", t.ID).Delete(new(organization.TeamRepo)); err != nil {
 			return nil, err
-		}
-		for _, repo := range repos {
-			if err := ReconsiderAdvisoryCollaborators(ctx, repo); err != nil {
-				return nil, err
-			}
 		}
 
 		t.NumRepos = 0
@@ -212,19 +201,9 @@ func removeRepositoryFromTeam(ctx context.Context, t *organization.Team, repo *r
 		return err
 	}
 
-	// teams need the repository to collaborate on advisories of private repositories only
-	if repo.IsPrivate {
-		if err = advisory_model.DeleteTeamCollaboratorByRepoID(ctx, t.ID, repo.ID); err != nil {
-			return err
-		}
-	}
-
 	// Don't need to recalculate when delete a repository from organization.
 	if recalculate {
 		if err = access_model.RecalculateTeamAccesses(ctx, repo, t.ID); err != nil {
-			return err
-		}
-		if err = ReconsiderAdvisoryCollaborators(ctx, repo); err != nil {
 			return err
 		}
 	}

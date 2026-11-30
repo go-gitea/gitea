@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	actions_model "gitea.dev/models/actions"
-	advisory_model "gitea.dev/models/advisory"
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -218,14 +217,6 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 			return fmt.Errorf("removeOrgRepo: %w", err)
 		}
 
-		// teams and labels of the old organization must not stay on the advisories
-		if err := advisory_model.DeleteTeamCollaboratorsByRepoID(ctx, repo.ID); err != nil {
-			return err
-		}
-		if err := advisory_model.DeleteOrgLabelLinksByRepoID(ctx, repo.ID, oldOwner.ID); err != nil {
-			return err
-		}
-
 		// Remove project's issues that belong to old organization's projects, this intentionally doesn't trigger project workflows
 		projects, err := project_model.GetAllProjectsIDsByOwnerIDAndType(ctx, oldOwner.ID, project_model.TypeOrganization)
 		if err != nil {
@@ -256,9 +247,6 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 	} else if err := access_model.RecalculateAccesses(ctx, repo); err != nil {
 		// Organization called this in addRepository method.
 		return fmt.Errorf("recalculateAccesses: %w", err)
-	}
-	if err := ReconsiderAdvisoryCollaborators(ctx, repo); err != nil {
-		return fmt.Errorf("ReconsiderAdvisoryCollaborators: %w", err)
 	}
 
 	// Remove repository from old owner's Actions AllowedCrossRepoIDs if present

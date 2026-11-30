@@ -56,10 +56,8 @@ type TeamSearchResponse = {data: Array<{name: string; permission: string}>};
 
 function initRepoSettingsSearchTeamBox() {
   const box = document.querySelector<HTMLElement>('#search-team-box');
-  if (box) attachSearchTeamBox(box);
-}
+  if (!box) return;
 
-export function attachSearchTeamBox(box: HTMLElement) {
   const url = `${appSubUrl}/org/${box.getAttribute('data-org-name')}/teams/-/search?q={query}`;
   attachSearchBox(box, url, (response: TeamSearchResponse) => response.data.map((item) => ({
     title: item.name,
