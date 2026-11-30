@@ -936,12 +936,17 @@ func updateRepoUnits(ctx *context.APIContext, opts api.EditRepoOption) error {
 		}
 	}
 
+	var securityReportsAudit *repo_model.SecurityReportsConfig
 	if opts.HasSecurityReports != nil && !unit_model.TypeSecurityReports.UnitGlobalDisabled() {
+		securityReportsCfg := repo.MustGetUnit(ctx, unit_model.TypeSecurityReports).SecurityReportsConfig()
+		if *opts.HasSecurityReports != repo.UnitEnabled(ctx, unit_model.TypeSecurityReports) {
+			securityReportsAudit = securityReportsCfg
+		}
 		if *opts.HasSecurityReports {
 			units = append(units, repo_model.RepoUnit{
 				RepoID: repo.ID,
 				Type:   unit_model.TypeSecurityReports,
-				Config: repo.MustGetUnit(ctx, unit_model.TypeSecurityReports).SecurityReportsConfig(),
+				Config: securityReportsCfg,
 			})
 		} else {
 			deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeSecurityReports)
@@ -952,6 +957,10 @@ func updateRepoUnits(ctx *context.APIContext, opts api.EditRepoOption) error {
 		if err := repo_service.UpdateRepositoryUnits(ctx, repo, units, deleteUnitTypes); err != nil {
 			return err
 		}
+	}
+	if securityReportsAudit != nil {
+		audit.Record(ctx, audit_model.SecurityReportSettings, repo, "enabled", *opts.HasSecurityReports,
+			"min_account_age_days", securityReportsAudit.MinAccountAgeDays, "max_open_per_reporter", securityReportsAudit.MaxOpenPerReporter)
 	}
 	return nil
 }

@@ -10,13 +10,16 @@ import (
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
+	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
 	repo_service "gitea.dev/services/repository"
 	security_report_service "gitea.dev/services/security_report"
@@ -37,6 +40,7 @@ func securityReportRequest(t *testing.T, method, url, token string, body any, st
 
 func TestAPISecurityReports(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
+	defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
 
 	const base = "/api/v1/repos/user2/repo1/security/reports"
 	triagerSession := loginUser(t, "user2")
@@ -48,6 +52,9 @@ func TestAPISecurityReports(t *testing.T) {
 	securityReportRequest(t, "GET", base, triager, nil, http.StatusNotFound)
 	repo := DecodeJSON(t, securityReportRequest(t, "PATCH", "/api/v1/repos/user2/repo1", triager, &api.EditRepoOption{HasSecurityReports: new(true)}, http.StatusOK), &api.Repository{})
 	assert.True(t, repo.HasSecurityReports)
+	events, _, err := audit_model.FindEvents(t.Context(), &audit_model.EventSearchOptions{Action: audit_model.SecurityReportSettings})
+	require.NoError(t, err)
+	assert.Len(t, events, 1)
 
 	create := func(token, title string) *api.SecurityReport {
 		resp := securityReportRequest(t, "POST", base, token, &api.CreateSecurityReportOption{Title: title, Content: "PoC"}, http.StatusCreated)
