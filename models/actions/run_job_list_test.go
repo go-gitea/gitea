@@ -70,19 +70,20 @@ func TestFindJobQueueJobs(t *testing.T) {
 	ctx := t.Context()
 	const repoID int64 = 987654
 
-	insert := func(status Status, taskID int64, reusable bool, updated timeutil.TimeStamp) int64 {
-		job := &ActionRunJob{RepoID: repoID, Status: status, TaskID: taskID, IsReusableCaller: reusable, Updated: updated}
+	insert := func(status Status, taskID int64, reusable bool, runAttemptID int64, updated timeutil.TimeStamp) int64 {
+		job := &ActionRunJob{RepoID: repoID, Status: status, TaskID: taskID, IsReusableCaller: reusable, RunAttemptID: runAttemptID, Updated: updated}
 		_, err := db.GetEngine(ctx).NoAutoTime().Insert(job)
 		require.NoError(t, err)
 		return job.ID
 	}
-	queuedA := insert(StatusWaiting, 0, false, 200)
-	queuedB := insert(StatusWaiting, 0, false, 300)
-	queuedC := insert(StatusWaiting, 0, false, 100)
-	running := insert(StatusRunning, 998, false, 0)
-	cancelling := insert(StatusCancelling, 999, false, 0)
-	insert(StatusWaiting, 999, false, 0)
-	insert(StatusWaiting, 0, true, 0)
+	// id, updated and attempt order all differ, so only the attempt order passes
+	queuedA := insert(StatusWaiting, 0, false, 2, 100)
+	queuedB := insert(StatusWaiting, 0, false, 2, 300)
+	queuedC := insert(StatusWaiting, 0, false, 1, 200)
+	running := insert(StatusRunning, 998, false, 0, 0)
+	cancelling := insert(StatusCancelling, 999, false, 0, 0)
+	insert(StatusWaiting, 999, false, 0, 0)
+	insert(StatusWaiting, 0, true, 0, 0)
 
 	find := func(status Status, page, pageSize int) (ids []int64, total int64) {
 		jobs, total, err := FindJobQueueJobs(ctx, JobQueueOptions{RepoID: repoID, Status: status}, page, pageSize)
@@ -95,16 +96,16 @@ func TestFindJobQueueJobs(t *testing.T) {
 
 	ids, total := find(StatusUnknown, 1, 10)
 	assert.EqualValues(t, 5, total)
-	assert.Equal(t, []int64{running, cancelling, queuedA, queuedB, queuedC}, ids)
+	assert.Equal(t, []int64{running, cancelling, queuedC, queuedA, queuedB}, ids)
 
 	ids, _ = find(StatusWaiting, 1, 10)
-	assert.Equal(t, []int64{queuedA, queuedB, queuedC}, ids)
+	assert.Equal(t, []int64{queuedC, queuedA, queuedB}, ids)
 
 	ids, _ = find(StatusRunning, 1, 10)
 	assert.Equal(t, []int64{running, cancelling}, ids)
 
 	ids, _ = find(StatusUnknown, 99, 3)
-	assert.Equal(t, []int64{queuedB, queuedC}, ids)
+	assert.Equal(t, []int64{queuedA, queuedB}, ids)
 
 	repoIDs, err := JobQueueFilterRepoIDs(ctx, 1000)
 	require.NoError(t, err)

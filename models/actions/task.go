@@ -271,12 +271,16 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 	// TODO: a more efficient way to filter labels
 	log.Trace("runner labels: %v", runner.AgentLabels)
 
-	// Page through the waiting jobs in creation order, a job that turns waiting behind the cursor bumps the tasks version so the next poll finds it.
-	var cursorID int64
+	// Page through the waiting jobs in run attempt order, so jobs inserted once their parent got ready keep their run's place.
+	// A job that turns waiting behind the cursor bumps the tasks version so the next poll finds it.
+	var cursorAttemptID, cursorID int64
 	for {
 		sess := JobQueueOptions{RepoID: runner.RepoID, OwnerID: runner.OwnerID, Status: StatusWaiting}.session(ctx)
+		if cursorID > 0 {
+			sess.And(builder.Gte{"run_attempt_id": cursorAttemptID}, builder.Or(builder.Gt{"run_attempt_id": cursorAttemptID}, builder.Gt{"id": cursorID}))
+		}
 		var jobs []*ActionRunJob
-		if err := sess.And(builder.Gt{"id": cursorID}).Asc("id").Limit(pickTaskBatchSize).Find(&jobs); err != nil {
+		if err := sess.Asc("run_attempt_id", "id").Limit(pickTaskBatchSize).Find(&jobs); err != nil {
 			return nil, cancelledJobs, err
 		}
 
@@ -298,7 +302,8 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 		if len(jobs) < pickTaskBatchSize {
 			return nil, cancelledJobs, nil
 		}
-		cursorID = jobs[len(jobs)-1].ID
+		last := jobs[len(jobs)-1]
+		cursorAttemptID, cursorID = last.RunAttemptID, last.ID
 	}
 }
 

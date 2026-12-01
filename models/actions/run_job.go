@@ -139,7 +139,7 @@ type ActionRunJob struct {
 // TableIndices declares pickup for CreateTaskForRunner, struct tags would order its columns by field and put id first.
 func (*ActionRunJob) TableIndices() []*schemas.Index {
 	pickupIndex := schemas.NewIndex("pickup", schemas.IndexType)
-	pickupIndex.AddColumn("task_id", "status", "id")
+	pickupIndex.AddColumn("task_id", "status", "run_attempt_id", "id")
 	return []*schemas.Index{pickupIndex}
 }
 
