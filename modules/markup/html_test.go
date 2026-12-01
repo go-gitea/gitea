@@ -4,6 +4,7 @@
 package markup_test
 
 import (
+	"context"
 	"io"
 	"maps"
 	"strings"
@@ -498,4 +499,19 @@ func TestRender_TeamMention(t *testing.T) {
 	test("@Org1/Developers", `<p><a href="/org/Org1/teams/Developers" rel="nofollow">@Org1/Developers</a></p>`)
 	test("@org2/developers", `<p>@org2/developers</p>`)
 	test("@org1/testers", `<p>@org1/testers</p>`)
+	test("@developers", `<p><a href="/org/org1/teams/developers" rel="nofollow">@developers</a></p>`)
+	test("@Developers", `<p><a href="/org/org1/teams/Developers" rel="nofollow">@Developers</a></p>`)
+	test("@testers", `<p>@testers</p>`)
+
+	t.Run("UserTakesPrecedence", func(t *testing.T) {
+		defer testModule.MockVariableValue(&markup.DefaultRenderHelperFuncs, &markup.RenderHelperFuncs{
+			IsUsernameMentionable: func(ctx context.Context, username string) bool {
+				return username == "developers"
+			},
+		})()
+		rctx := markup.NewTestRenderContext(markup.TestAppURL, metas).WithRelativePath("a.md")
+		buffer, err := testRenderString(rctx, "@developers")
+		assert.NoError(t, err)
+		assert.Equal(t, `<p><a href="/developers" class="user-mention" rel="nofollow">@developers</a></p>`, strings.TrimSpace(buffer))
+	})
 }

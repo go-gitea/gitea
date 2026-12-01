@@ -44,10 +44,16 @@ func mentionProcessor(ctx *RenderContext, node *html.Node) {
 		}
 		mentionedUsername := mention[1:]
 
-		if DefaultRenderHelperFuncs != nil && DefaultRenderHelperFuncs.IsUsernameMentionable(ctx, mentionedUsername) {
+		if DefaultRenderHelperFuncs != nil && DefaultRenderHelperFuncs.IsUsernameMentionable != nil && DefaultRenderHelperFuncs.IsUsernameMentionable(ctx, mentionedUsername) {
 			link := "/:root/" + url.PathEscape(mentionedUsername)
 			isCurrentUser := DefaultRenderHelperFuncs.IsCurrentUsername != nil && DefaultRenderHelperFuncs.IsCurrentUsername(ctx, mentionedUsername)
 			replaceContent(node, loc.Start, loc.End, createLink(ctx, link, mention, "user-mention"+util.Iif(isCurrentUser, " current-user", "")))
+			node = node.NextSibling.NextSibling
+			start = 0
+		} else if checkOrgTeams && strings.Contains(orgLowerTeams, ","+strings.ToLower(mentionedUsername)+",") {
+			// Users take precedence; only fall back to a team when no mentionable user has the name.
+			link := fmt.Sprintf("/:root/org/%s/teams/%s", url.PathEscape(ctx.RenderOptions.Metas["org"]), url.PathEscape(mentionedUsername))
+			replaceContent(node, loc.Start, loc.End, createLink(ctx, link, mention, "" /*mention*/))
 			node = node.NextSibling.NextSibling
 			start = 0
 		} else {
