@@ -21,6 +21,7 @@ import (
 	webhook_module "gitea.dev/modules/webhook"
 
 	"xorm.io/builder"
+	"xorm.io/xorm/schemas"
 )
 
 // MaxJobNumPerRun is the maximum number of jobs in a single run.
@@ -51,12 +52,12 @@ type ActionRunJob struct {
 	Needs  []string `xorm:"JSON TEXT"`
 	RunsOn []string `xorm:"JSON TEXT"`
 
-	TaskID       int64 `xorm:"index(pickup)"`      // the task created by this job in its own attempt
+	TaskID       int64 // the task created by this job in its own attempt
 	SourceTaskID int64 `xorm:"NOT NULL DEFAULT 0"` // SourceTaskID points to a historical task when this job reuses an earlier attempt's result.
 
-	Status Status `xorm:"index index(pickup) index(repo_status)"`
+	Status Status `xorm:"index index(repo_status)"`
 
-	RawConcurrency string // raw concurrency from job YAML's "concurrency" section
+	RawConcurrency string `xorm:"TEXT"` // raw concurrency from job YAML's "concurrency" section
 
 	// IsConcurrencyEvaluated is only valid/needed when this job's RawConcurrency is not empty.
 	// If RawConcurrency can't be evaluated (e.g. depend on other job's outputs or have errors), this field will be false.
@@ -132,7 +133,14 @@ type ActionRunJob struct {
 	Started timeutil.TimeStamp
 	Stopped timeutil.TimeStamp
 	Created timeutil.TimeStamp `xorm:"created"`
-	Updated timeutil.TimeStamp `xorm:"updated index index(pickup)"`
+	Updated timeutil.TimeStamp `xorm:"updated index"`
+}
+
+// TableIndices declares pickup for CreateTaskForRunner, struct tags would order its columns by field and put id first.
+func (*ActionRunJob) TableIndices() []*schemas.Index {
+	pickupIndex := schemas.NewIndex("pickup", schemas.IndexType)
+	pickupIndex.AddColumn("task_id", "status", "run_attempt_id", "id")
+	return []*schemas.Index{pickupIndex}
 }
 
 // ActionRunAttemptJobIDIndex backs the run-wide AttemptJobID counter, keyed by ActionRun.ID.
@@ -710,16 +718,29 @@ func CancelPreviousJobs(ctx context.Context, repoID int64, ref, workflowID strin
 	return CancelJobs(ctx, jobs, false)
 }
 
-// GetAncestorCallerIDs returns the IDs of the reusable workflow callers the job is nested in.
-func GetAncestorCallerIDs(ctx context.Context, job *ActionRunJob) (container.Set[int64], error) {
-	ids := make(container.Set[int64])
+// GetAncestorCallers returns the reusable workflow callers the job is nested in, nearest first.
+func GetAncestorCallers(ctx context.Context, job *ActionRunJob) ([]*ActionRunJob, error) {
+	var callers []*ActionRunJob
 	for parentID := job.ParentJobID; parentID != 0; {
 		parent, err := GetRunJobByRunAndID(ctx, job.RunID, parentID)
 		if err != nil {
-			return nil, fmt.Errorf("load caller %d: %w", parentID, err)
+			return nil, fmt.Errorf("GetAncestorCallers: load caller %d: %w", parentID, err)
 		}
-		ids.Add(parent.ID)
+		callers = append(callers, parent)
 		parentID = parent.ParentJobID
+	}
+	return callers, nil
+}
+
+// GetAncestorCallerIDs returns the IDs of the reusable workflow callers the job is nested in.
+func GetAncestorCallerIDs(ctx context.Context, job *ActionRunJob) (container.Set[int64], error) {
+	callers, err := GetAncestorCallers(ctx, job)
+	if err != nil {
+		return nil, err
+	}
+	ids := make(container.Set[int64], len(callers))
+	for _, caller := range callers {
+		ids.Add(caller.ID)
 	}
 	return ids, nil
 }

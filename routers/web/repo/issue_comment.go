@@ -15,6 +15,7 @@ import (
 	"gitea.dev/models/perm"
 	"gitea.dev/models/renderhelper"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/setting"
@@ -57,7 +58,7 @@ func NewComment(ctx *context.Context) {
 			if errors.Is(err, user_model.ErrBlockedUser) {
 				ctx.JSONError(ctx.Tr("repo.issues.comment.blocked_user"))
 			} else {
-				ctx.ServerError("CreateIssueComment", err)
+				ctx.ServerErrorAuto(err)
 			}
 			return
 		}
@@ -92,7 +93,7 @@ func NewComment(ctx *context.Context) {
 			}
 
 			if branchOtherUnmergedPR != nil {
-				ctx.Flash.Error(ctx.Tr("repo.pulls.open_unmerged_pull_exists", branchOtherUnmergedPR.Index))
+				ctx.Flash.Error(ctx.Tr("repo.pulls.open_unmerged_pull_exists_link", htmlutil.HTMLFormat(`<a href="%s/pulls/%d">#%d</a>`, ctx.Repo.RepoLink, branchOtherUnmergedPR.Index, branchOtherUnmergedPR.Index)))
 			} else {
 				// sync ref of PR <refs/pulls/pr_index/head> in base repo for a reopened PR
 				if pull.Flow == issues_model.PullRequestFlowGithub {
@@ -101,7 +102,7 @@ func NewComment(ctx *context.Context) {
 						return
 					}
 					if err := pull_service.PushToBaseRepo(ctx, pull); err != nil {
-						ctx.ServerError("PushToBaseRepo", err)
+						ctx.ServerErrorAuto(err)
 						return
 					}
 				}
@@ -123,7 +124,7 @@ func NewComment(ctx *context.Context) {
 				}
 			} else {
 				if err := stopTimerIfAvailable(ctx, ctx.Doer, issue); err != nil {
-					ctx.ServerError("stopTimerIfAvailable", err)
+					ctx.ServerErrorAuto(err)
 					return
 				}
 				log.Trace("Issue [%d] status changed to closed: %v", issue.ID, issue.IsClosed)
@@ -142,11 +143,11 @@ func NewComment(ctx *context.Context) {
 func getRepoComment(ctx *context.Context) *issues_model.Comment {
 	comment, err := issues_model.GetRepoCommentByID(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("id"))
 	if err != nil {
-		ctx.ServerError("GetRepoCommentByID", err)
+		ctx.ServerErrorAuto(err)
 		return nil
 	}
 	if !ctx.Repo.Permission.CanRead(comment.UnitType()) {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return nil
 	}
 	return comment
@@ -193,21 +194,21 @@ func UpdateCommentContent(ctx *context.Context) {
 			} else if errors.Is(err, issues_model.ErrCommentAlreadyChanged) {
 				ctx.JSONError(ctx.Tr("repo.comments.edit.already_changed"))
 			} else {
-				ctx.ServerError("UpdateComment", err)
+				ctx.ServerErrorAuto(err)
 			}
 			return
 		}
 	}
 
 	if err := comment.LoadAttachments(ctx); err != nil {
-		ctx.ServerError("LoadAttachments", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	// when the update request doesn't intend to update attachments (eg: change checkbox state), ignore attachment updates
 	if !ctx.FormBool("ignore_attachments") {
 		if err := updateAttachments(ctx, comment, ctx.FormStrings("files[]")); err != nil {
-			ctx.ServerError("UpdateAttachments", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	}
@@ -220,7 +221,7 @@ func UpdateCommentContent(ctx *context.Context) {
 		var err error
 		renderedContent, err = markdown.RenderString(rctx, comment.Content)
 		if err != nil {
-			ctx.ServerError("RenderString", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	}
@@ -240,7 +241,7 @@ func DeleteComment(ctx *context.Context) {
 	}
 
 	if err := issue_service.DeleteComment(ctx, ctx.Doer, ctx.Repo.Repository, comment); err != nil {
-		ctx.ServerError("DeleteComment", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -260,7 +261,7 @@ func ChangeCommentReaction(ctx *context.Context) {
 		reaction, err := issue_service.CreateCommentReaction(ctx, ctx.Doer, ctx.Repo.Repository, comment, form.Content)
 		if err != nil {
 			if issues_model.IsErrForbiddenIssueReaction(err) || errors.Is(err, user_model.ErrBlockedUser) {
-				ctx.ServerError("ChangeIssueReaction", err)
+				ctx.ServerErrorAuto(err)
 				return
 			}
 			log.Info("CreateCommentReaction: %s", err)
@@ -276,7 +277,7 @@ func ChangeCommentReaction(ctx *context.Context) {
 		log.Trace("Reaction for comment created: %d/%d/%d/%d", ctx.Repo.Repository.ID, comment.IssueID, comment.ID, reaction.ID)
 	case "unreact":
 		if err := issues_model.DeleteCommentReaction(ctx, ctx.Doer.ID, comment.IssueID, comment.ID, form.Content); err != nil {
-			ctx.ServerError("DeleteCommentReaction", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 
@@ -289,7 +290,7 @@ func ChangeCommentReaction(ctx *context.Context) {
 
 		log.Trace("Reaction for comment removed: %d/%d/%d", ctx.Repo.Repository.ID, comment.IssueID, comment.ID)
 	default:
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
 
@@ -304,13 +305,13 @@ func GetCommentAttachments(ctx *context.Context) {
 	}
 
 	if !comment.Type.HasAttachmentSupport() {
-		ctx.ServerError("GetCommentAttachments", fmt.Errorf("comment type %v does not support attachments", comment.Type))
+		ctx.ServerErrorAuto(fmt.Errorf("comment type %v does not support attachments", comment.Type))
 		return
 	}
 
 	attachments := make([]*api.Attachment, 0)
 	if err := comment.LoadAttachments(ctx); err != nil {
-		ctx.ServerError("LoadAttachments", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	for i := 0; i < len(comment.Attachments); i++ {

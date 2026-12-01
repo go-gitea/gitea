@@ -39,9 +39,9 @@ func getContentHistoryScope(ctx *context.Context) *contentHistoryScope {
 	commit, err := ctx.Repo.GitRepo.GetCommit(ctx, ctx.PathParam("sha"))
 	if err != nil {
 		if git.IsErrNotExist(err) {
-			ctx.NotFound(err)
+			ctx.NotFound()
 		} else {
-			ctx.ServerError("GetCommit", err)
+			ctx.ServerErrorAuto(err)
 		}
 		return nil
 	}
@@ -93,7 +93,7 @@ func GetContentHistoryOverview(ctx *context.Context) {
 		editedHistoryCountMap, err = issues_model.QueryCommitContentHistoryEditedCountMap(ctx, ctx.Repo.Repository.ID, scope.commitSHA)
 	}
 	if err != nil {
-		ctx.ServerError("QueryContentHistoryEditedCountMap", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.JSON(http.StatusOK, map[string]any{
@@ -116,12 +116,12 @@ func GetContentHistoryList(ctx *context.Context) {
 
 	commentID := ctx.FormInt64("comment_id")
 	if err := scope.loadComment(ctx, commentID); err != nil {
-		ctx.NotFound(err)
+		ctx.NotFound()
 		return
 	}
 	items, err := issues_model.FetchIssueContentHistoryList(ctx, scope.issueID(), commentID)
 	if err != nil {
-		ctx.ServerError("FetchIssueContentHistoryList", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -235,7 +235,7 @@ func GetContentHistoryDetail(ctx *context.Context) {
 
 	// get the related comment if this history revision is for a comment, otherwise the history revision is for an issue.
 	if err := scope.loadComment(ctx, history.CommentID); err != nil {
-		ctx.NotFound(err)
+		ctx.NotFound()
 		return
 	}
 
@@ -262,7 +262,7 @@ func SoftDeleteContentHistory(ctx *context.Context) {
 		return
 	}
 	if ctx.Doer == nil {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
 
@@ -271,15 +271,15 @@ func SoftDeleteContentHistory(ctx *context.Context) {
 
 	history, err := issues_model.GetIssueContentHistoryByID(ctx, historyID)
 	if err != nil {
-		ctx.NotFound(err)
+		ctx.NotFound()
 		return
 	}
 	if history.IssueID != scope.issueID() || history.CommentID != commentID {
-		ctx.NotFound(issues_model.ErrCommentNotExist{})
+		ctx.NotFound()
 		return
 	}
 	if err := scope.loadComment(ctx, commentID); err != nil {
-		ctx.NotFound(err)
+		ctx.NotFound()
 		return
 	}
 

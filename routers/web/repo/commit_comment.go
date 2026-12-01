@@ -19,7 +19,7 @@ const tplCommitCommentThread templates.TplName = "repo/comment/commit_thread"
 
 func RenderNewCommitCommentForm(ctx *context.Context) {
 	if !canAddCommitComment(ctx) {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
 	prepareCommitCommentTemplateData(ctx, ctx.PathParam("sha"))
@@ -28,7 +28,7 @@ func RenderNewCommitCommentForm(ctx *context.Context) {
 
 func CreateCommitComment(ctx *context.Context) {
 	if !canAddCommitComment(ctx) {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
 	content := ctx.FormString("content")
@@ -47,20 +47,20 @@ func CreateCommitComment(ctx *context.Context) {
 
 	commit, err := ctx.Repo.GitRepo.GetCommit(ctx, ctx.PathParam("sha"))
 	if err != nil {
-		ctx.ServerError("GetCommit", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if _, err := issue_service.CreateCommitComment(ctx, ctx.Doer, ctx.Repo.Repository, commit, treePath, line, content, ctx.FormStrings("files")); errors.Is(err, user_model.ErrBlockedUser) {
 		ctx.JSONError(ctx.Tr("repo.issues.comment.blocked_user"))
 		return
 	} else if err != nil {
-		ctx.ServerError("CreateCommitComment", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	comments, err := issues_model.FetchCommitCodeCommentsByLine(ctx, ctx.Repo.Repository, commit.ID.String(), treePath, line)
 	if err != nil {
-		ctx.ServerError("FetchCommitCodeCommentsByLine", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	prepareCommitCommentTemplateData(ctx, commit.ID.String())
