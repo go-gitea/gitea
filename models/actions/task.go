@@ -240,29 +240,17 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 	// TODO: a more efficient way to filter labels
 	log.Trace("runner labels: %v", runner.AgentLabels)
 
-	// Page through the waiting jobs oldest-first instead of loading the whole backlog into memory on every poll.
-	// Keyset pagination on (updated, id) is safe under concurrent claims:
-	// updated only moves forward, so the advancing cursor never skips a still-waiting job even as claimed jobs drop out.
-	var cursorUpdated timeutil.TimeStamp
-	var cursorID int64
+	// Page through the waiting jobs in run attempt order, so jobs inserted once their parent got ready keep their run's place.
+	// A job that turns waiting behind the cursor bumps the tasks version so the next poll finds it.
+	var cursorAttemptID, cursorID int64
 	for {
 		sess := JobQueueOptions{RepoID: runner.RepoID, OwnerID: runner.OwnerID, Status: StatusWaiting}.session(ctx)
 		if cursorID > 0 {
-			sess.And(builder.Or(
-				builder.Gt{"updated": cursorUpdated},
-				builder.And(builder.Eq{"updated": cursorUpdated}, builder.Gt{"id": cursorID}),
-			))
+			sess.And(builder.Gte{"run_attempt_id": cursorAttemptID}, builder.Or(builder.Gt{"run_attempt_id": cursorAttemptID}, builder.Gt{"id": cursorID}))
 		}
-
 		var jobs []*ActionRunJob
-		if err := sess.Asc("updated", "id").Limit(pickTaskBatchSize).Find(&jobs); err != nil {
+		if err := sess.Asc("run_attempt_id", "id").Limit(pickTaskBatchSize).Find(&jobs); err != nil {
 			return nil, cancelledJobs, err
-		}
-		// A short page means no waiting jobs remain beyond it.
-		isLastPage := len(jobs) < pickTaskBatchSize
-		if !isLastPage {
-			last := jobs[len(jobs)-1] // read before a lost claim bumps Updated
-			cursorUpdated, cursorID = last.Updated, last.ID
 		}
 
 		for _, v := range jobs {
@@ -279,9 +267,12 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 			// Another runner claimed this job concurrently, or it was cancelled. Try the next one.
 		}
 
-		if isLastPage {
+		// A short page means no waiting jobs remain beyond it.
+		if len(jobs) < pickTaskBatchSize {
 			return nil, cancelledJobs, nil
 		}
+		last := jobs[len(jobs)-1]
+		cursorAttemptID, cursorID = last.RunAttemptID, last.ID
 	}
 }
 

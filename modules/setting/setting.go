@@ -260,5 +260,5 @@ func PanicInDevOrTesting(msg string, a ...any) {
 	if !IsProd || IsInTesting {
 		panic(fmt.Sprintf(msg, a...))
 	}
-	log.ErrorWithSkip(1, msg, a...)
+	log.ErrorWithSkip(1, msg+", stack:\n%s", append(a, log.Stack(2))...)
 }
