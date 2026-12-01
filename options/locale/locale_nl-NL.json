@@ -1032,7 +1032,6 @@
   "repo.pulls.switch_comparison_type": "Wissel vergelijking type",
   "repo.pulls.switch_head_and_base": "Verwissel hoofd en basis",
   "repo.pulls.nothing_to_compare_and_allow_empty_pr": "Deze branches zijn gelijk. Deze pull verzoek zal leeg zijn.",
-  "repo.pulls.has_pull_request": "Een pull-verzoek tussen deze branches bestaat al: <a href=\"%[1]s\">%[2]s#%[3]d</a>",
   "repo.pulls.create": "Pull verzoek aanmaken",
   "repo.pulls.title_desc": "wil %[1]d commits van <code>%[2]s</code> samenvoegen met <code id=\"branch_target\">%[3]s</code>",
   "repo.pulls.merged_title_desc": "heeft %[1]d commits samengevoegd van <code>%[2]s</code> naar <code>%[3]s</code> %[4]s",

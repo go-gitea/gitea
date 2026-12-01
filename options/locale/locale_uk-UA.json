@@ -1459,7 +1459,6 @@
   "repo.pulls.showing_specified_commit_range": "Відображаються лише зміни між %[1]s..%[2]s",
   "repo.pulls.filter_changes_by_commit": "Фільтр за комітом",
   "repo.pulls.nothing_to_compare_and_allow_empty_pr": "Одинакові гілки. Цей PR буде порожнім.",
-  "repo.pulls.has_pull_request": "Запит злиття для цих гілок вже існує: <a href=\"%[1]s\">%[2]s#%[3]d</a>",
   "repo.pulls.create": "Створити запит на злиття",
   "repo.pulls.title_desc": "хоче злити %[1]d комітів з <code>%[2]s</code> в <code id=\"branch_target\">%[3]s</code>",
   "repo.pulls.merged_title_desc": "злито %[1]d комітів з <code>%[2]s</code> до <code>%[3]s</code> %[4]s",

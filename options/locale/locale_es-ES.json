@@ -1299,7 +1299,6 @@
   "repo.pulls.showing_specified_commit_range": "Mostrando solo cambios entre %[1]s..%[2]s",
   "repo.pulls.filter_changes_by_commit": "Filtrar por commit",
   "repo.pulls.nothing_to_compare_and_allow_empty_pr": "Estas ramas son iguales. Este PR estará vacío.",
-  "repo.pulls.has_pull_request": "Ya existe un pull request entre estas ramas: <a href=\"%[1]s\">%[2]s#%[3]d</a>",
   "repo.pulls.create": "Crear Pull Request",
   "repo.pulls.title_desc": "desea fusionar %[1]d commits de <code>%[2]s</code> en <code id=\"branch_target\">%[3]s</code>",
   "repo.pulls.merged_title_desc": "fusionados %[1]d commits de <code>%[2]s</code> en <code>%[3]s</code> %[4]s",
