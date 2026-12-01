@@ -719,10 +719,6 @@ func CheckPullBranchProtections(ctx context.Context, pr *issues_model.PullReques
 		return util.ErrorWrap(ErrNotReadyToMerge, "The head branch is behind the base branch")
 	}
 
-	if issues_model.MergeBlockedByUnresolvedConversations(ctx, pb, pr) {
-		return util.ErrorWrap(ErrNotReadyToMerge, "There are unresolved conversations")
-	}
-
 	if !issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pr) {
 		return util.ErrorWrap(ErrNotReadyToMerge, "There are missing code owner reviews")
 	}
@@ -746,6 +742,8 @@ func checkPullReviews(ctx context.Context, pb *git_model.ProtectedBranch, pr *is
 		return util.ErrorWrap(ErrNotReadyToMerge, "There are requested changes")
 	case issues_model.MergeBlockedByOfficialReviewRequests(ctx, pb, pr):
 		return util.ErrorWrap(ErrNotReadyToMerge, "There are official review requests")
+	case issues_model.MergeBlockedByUnresolvedConversations(ctx, pb, pr):
+		return util.ErrorWrap(ErrNotReadyToMerge, "There are unresolved conversations")
 	}
 	return nil
 }

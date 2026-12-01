@@ -848,9 +848,9 @@ func MergeBlockedByUnresolvedConversations(ctx context.Context, protectBranch *g
 	}
 	unresolvedExist, err := db.GetEngine(ctx).Where("comment.issue_id = ?", pr.IssueID).
 		And("comment.type = ?", CommentTypeCode).
-		And("comment.resolve_doer_id = ?", 0).
-		And(builder.NotExists(builder.Select("1").From("review").
-			Where(builder.Expr("review.id = comment.review_id AND review.type = ?", ReviewTypePending)))).
+		And("COALESCE(comment.resolve_doer_id, 0) = 0"). // the column was added without a default
+		And(builder.Exists(builder.Select("1").From("review").
+			Where(builder.Expr("review.id = comment.review_id AND review.type <> ?", ReviewTypePending)))).
 		And(builder.NotExists(builder.Select("1").From("comment AS earlier").
 			Where(builder.Expr("earlier.issue_id = comment.issue_id AND earlier.review_id = comment.review_id AND earlier.id < comment.id")).
 			And(builder.Expr("earlier.type = comment.type AND earlier.tree_path = comment.tree_path AND earlier.line = comment.line")))).

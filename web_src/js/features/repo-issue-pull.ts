@@ -22,11 +22,14 @@ class PullMergeBox {
     addDelegatedEventListener(this.el, 'click', '[data-kind]', (toggle) => {
       toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
     });
-    this.el.addEventListener('ce-merge-box-reload', () => this.refresh());
     await this.initContent();
-    activePageTimerRefresh({
+    const timer = activePageTimerRefresh({
       interval: () => this.el.isConnected ? Number(this.el.getAttribute(reloadingIntervalAttr)) : 0,
       callback: () => this.refresh(),
+    });
+    this.el.addEventListener('ce-merge-box-reload', async () => {
+      await this.refresh();
+      timer.start(); // the refreshed box may need polling, e.g. for an imminent auto merge
     });
   }
 

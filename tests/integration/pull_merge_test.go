@@ -978,9 +978,19 @@ func TestPullAutoMergeAfterCommitStatusSucceedAndApproval(t *testing.T) {
 		sha, err := baseGitRepo.GetRefCommitID(t.Context(), pr.GetGitHeadRefName())
 		assert.NoError(t, err)
 		require.NoError(t, pr.LoadIssue(t.Context()))
-		comment, err := pull_service.CreateCodeComment(t.Context(), forkUser, baseGitRepo, pr.Issue, 1, "Please resolve", "README.md", false, 0, sha, nil)
+		firstComment, err := pull_service.CreateCodeComment(t.Context(), forkUser, baseGitRepo, pr.Issue, 1, "Please resolve", "README.md", false, 0, sha, nil)
+		require.NoError(t, err)
+		secondComment, err := pull_service.CreateCodeComment(t.Context(), baseUser, baseGitRepo, pr.Issue, 1, "Please resolve this too", "README.md", false, 0, sha, nil)
 		require.NoError(t, err)
 		baseGitRepo.Close()
+
+		for _, style := range []string{"split", "unified"} {
+			resp := baseSession.MakeRequest(t, NewRequestf(t, "GET", "/user2/repo1/pulls/%d/files?style=%s", pr.Index, style), http.StatusOK)
+			buttons := NewHTMLParser(t, resp.Body).Find(`.conversation-holder[data-path="README.md"][data-side="right"][data-idx="1"] .resolve-conversation`)
+			require.Equal(t, 2, buttons.Length(), "diff style %s", style)
+			assert.Equal(t, strconv.FormatInt(firstComment.ID, 10), buttons.First().AttrOr("data-comment-id", ""))
+			assert.Equal(t, strconv.FormatInt(secondComment.ID, 10), buttons.Last().AttrOr("data-comment-id", ""))
+		}
 
 		err = commitstatus_service.CreateCommitStatus(t.Context(), baseRepo, baseUser, sha, &git_model.CommitStatus{
 			State:     commitstatus.CommitStatusSuccess,
@@ -1003,12 +1013,22 @@ func TestPullAutoMergeAfterCommitStatusSucceedAndApproval(t *testing.T) {
 		pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
 		assert.False(t, pr.HasMerged)
 
-		req = NewRequestWithValues(t, "POST", "/user2/repo1/issues/resolve_conversation", map[string]string{
-			"comment_id": strconv.FormatInt(comment.ID, 10),
-			"action":     "Resolve",
-			"origin":     "timeline",
-		})
-		baseSession.MakeRequest(t, req, http.StatusOK)
+		for _, conversation := range []struct {
+			comment *issues_model.Comment
+			origin  string
+		}{{secondComment, "timeline"}, {firstComment, "diff"}} {
+			commentID := strconv.FormatInt(conversation.comment.ID, 10)
+			resp := baseSession.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/issues/resolve_conversation", map[string]string{
+				"comment_id": commentID,
+				"action":     "Resolve",
+				"origin":     conversation.origin,
+			}), http.StatusOK)
+			doc := NewHTMLParser(t, resp.Body)
+			assert.Equal(t, 1, doc.Find(".conversation-holder .comment").Length(), "origin %s", conversation.origin)
+			button := doc.Find(".resolve-conversation")
+			assert.Equal(t, commentID, button.AttrOr("data-comment-id", ""))
+			assert.Equal(t, "UnResolve", button.AttrOr("data-action", ""))
+		}
 
 		assert.Eventually(t, func() bool {
 			pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})

@@ -483,6 +483,14 @@ func TestDiffLine_GetCommentSide(t *testing.T) {
 	assert.Equal(t, "proposed", (&DiffLine{Comments: []*issues_model.Comment{{Line: 3}}}).GetCommentSide())
 }
 
+func TestDiffLine_Conversations(t *testing.T) {
+	first := &issues_model.Comment{ID: 1, ReviewID: 2, Line: 4}
+	second := &issues_model.Comment{ID: 2, ReviewID: 1, Line: 4}
+	previousSide := &issues_model.Comment{ID: 3, ReviewID: 2, Line: -4}
+	reply := &issues_model.Comment{ID: 4, ReviewID: 2, Line: 4}
+	assert.Equal(t, []issues_model.CommentList{{first, reply}, {second}, {previousSide}}, (&DiffLine{Comments: issues_model.CommentList{first, second, previousSide, reply}}).Conversations())
+}
+
 func TestDiffLine_GetLineTypeMarker(t *testing.T) {
 	assert.Equal(t, "", (&DiffLine{Content: ""}).GetLineTypeMarker())
 	assert.Equal(t, "+", (&DiffLine{Content: "+added line"}).GetLineTypeMarker())
