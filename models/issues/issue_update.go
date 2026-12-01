@@ -285,6 +285,33 @@ func validateAttachmentForIssue(ctx context.Context, issue *Issue, attachment *r
 	return nil
 }
 
+// validateAttachmentForRepo rejects a foreign or already-linked attachment before it is linked to
+// a comment that is not bound to an issue (e.g. a commit comment, IssueID == 0). Such comments
+// have no issue to validate against, so the owning repository is used instead. A known UUID could
+// otherwise re-link (and expose) another repo's private attachment. A legacy attachment predating
+// repo_id-on-upload is adopted into the comment's repo, mirroring validateAttachmentForIssue.
+func validateAttachmentForRepo(ctx context.Context, repoID int64, attachment *repo_model.Attachment) error {
+	if attachment.RepoID == 0 && attachment.CreatedUnix < repo_model.LegacyAttachmentMissingRepoIDCutoff {
+		attachment.RepoID = repoID
+		if err := repo_model.UpdateAttachmentByUUID(ctx, attachment, "repo_id"); err != nil {
+			return fmt.Errorf("update attachment repo_id [id: %d]: %w", attachment.ID, err)
+		}
+	}
+	if attachment.RepoID != repoID {
+		return util.NewPermissionDeniedErrorf("attachment belongs to a different repository")
+	}
+	if attachment.IssueID != 0 {
+		return util.NewPermissionDeniedErrorf("attachment is already linked to another issue")
+	}
+	if attachment.ReleaseID != 0 {
+		return util.NewPermissionDeniedErrorf("attachment is already linked to a release")
+	}
+	if attachment.CommentID != 0 {
+		return util.NewPermissionDeniedErrorf("attachment is already linked to another comment")
+	}
+	return nil
+}
+
 // UpdateIssueAttachments update attachments by UUIDs for the issue
 func UpdateIssueAttachments(ctx context.Context, issueID int64, uuids []string) (err error) {
 	if len(uuids) == 0 {

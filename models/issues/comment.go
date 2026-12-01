@@ -668,23 +668,38 @@ func (c *Comment) LoadAttachments(ctx context.Context) error {
 	return nil
 }
 
-// UpdateCommentAttachments update attachments by UUIDs for the comment
-func UpdateCommentAttachments(ctx context.Context, c *Comment, uuids []string) error {
+// UpdateCommentAttachments update attachments by UUIDs for the comment.
+// For comments bound to an issue the attachment is validated against that issue's
+// repository. Commit comments (IssueID == 0) have no issue, so the owning repository
+// (repoID) is used to validate the attachment instead — this is what makes attaching
+// files to commit comments (#4898) work without falling over on GetIssueByID(0).
+func UpdateCommentAttachments(ctx context.Context, c *Comment, repoID int64, uuids []string) error {
 	if len(uuids) == 0 {
 		return nil
 	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
-		issue, err := GetIssueByID(ctx, c.IssueID)
-		if err != nil {
-			return err
+		var issue *Issue
+		if c.IssueID != 0 {
+			var err error
+			issue, err = GetIssueByID(ctx, c.IssueID)
+			if err != nil {
+				return err
+			}
+			repoID = issue.RepoID
 		}
 		attachments, err := repo_model.GetAttachmentsByUUIDs(ctx, uuids)
 		if err != nil {
 			return fmt.Errorf("getAttachmentsByUUIDs [uuids: %v]: %w", uuids, err)
 		}
 		for i := range attachments {
-			if err := validateAttachmentForIssue(ctx, issue, attachments[i]); err != nil {
-				return err
+			if issue != nil {
+				if err := validateAttachmentForIssue(ctx, issue, attachments[i]); err != nil {
+					return err
+				}
+			} else {
+				if err := validateAttachmentForRepo(ctx, repoID, attachments[i]); err != nil {
+					return err
+				}
 			}
 			attachments[i].IssueID = c.IssueID
 			attachments[i].CommentID = c.ID
@@ -943,7 +958,7 @@ func updateCommentInfos(ctx context.Context, opts *CreateCommentOptions, comment
 	// Check comment type.
 	switch opts.Type {
 	case CommentTypeCode:
-		if err = UpdateCommentAttachments(ctx, comment, opts.Attachments); err != nil {
+		if err = UpdateCommentAttachments(ctx, comment, opts.Repo.ID, opts.Attachments); err != nil {
 			return err
 		}
 		if comment.ReviewID != 0 {
@@ -963,7 +978,7 @@ func updateCommentInfos(ctx context.Context, opts *CreateCommentOptions, comment
 		}
 		fallthrough
 	case CommentTypeReview:
-		if err = UpdateCommentAttachments(ctx, comment, opts.Attachments); err != nil {
+		if err = UpdateCommentAttachments(ctx, comment, opts.Repo.ID, opts.Attachments); err != nil {
 			return err
 		}
 		// comment type reopen and close event have their own logic to update numbers but not here
