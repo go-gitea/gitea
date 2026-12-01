@@ -744,13 +744,15 @@ func UpdatePullReview(ctx *context.APIContext) {
 	}
 	comment := comments[len(comments)-1] // older reviews created pending via the API also carry an earlier one
 
-	oldContent := comment.Content
-	comment.Content = opts.Body
-	if err := issue_service.UpdateComment(ctx, comment, comment.ContentVersion, ctx.Doer, oldContent); err != nil {
-		ctx.APIErrorAuto(err)
-		return
+	if opts.Body != comment.Content || opts.Body != review.Content {
+		oldContent := comment.Content
+		comment.Content = opts.Body
+		if err := issue_service.UpdateComment(ctx, comment, comment.ContentVersion, ctx.Doer, oldContent); err != nil {
+			ctx.APIErrorAuto(err)
+			return
+		}
+		review.Content = opts.Body
 	}
-	review.Content = opts.Body
 
 	apiReview, err := convert.ToPullReview(ctx, review, ctx.Doer)
 	if err != nil {

@@ -178,9 +178,14 @@ func testAPIPullReviewGeneral(t *testing.T) {
 	req = NewRequest(t, http.MethodGet, updateReviewURL).AddTokenAuth(token)
 	assert.Equal(t, "just one nit", DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.PullReview{}).Body)
 
-	req = NewRequestWithJSON(t, http.MethodPut, updateReviewURL, &api.UpdatePullReviewOptions{Body: "no nits"}).AddTokenAuth(token)
-	review = DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.PullReview{})
-	assert.Equal(t, "no nits", review.Body)
+	for range 2 { // repeating the same body must not count as another edit
+		req = NewRequestWithJSON(t, http.MethodPut, updateReviewURL, &api.UpdatePullReviewOptions{Body: "no nits"}).AddTokenAuth(token)
+		review = DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.PullReview{})
+		assert.Equal(t, "no nits", review.Body)
+	}
+	reviewComment = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: reviewComment.ID})
+	assert.Equal(t, "no nits", reviewComment.Content)
+	assert.Equal(t, 2, reviewComment.ContentVersion)
 
 	// test dismiss review
 	req = NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews/%d/dismissals", repo.OwnerName, repo.Name, pullIssue.Index, review.ID), &api.DismissPullReviewOptions{
