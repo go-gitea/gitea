@@ -14,7 +14,6 @@ import (
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
-	"gitea.dev/modules/web"
 	"gitea.dev/routers/common"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
@@ -51,20 +50,20 @@ func Milestones(ctx *context.Context) {
 		Name:     keyword,
 	})
 	if err != nil {
-		ctx.ServerError("GetMilestones", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	stats, err := issues_model.GetMilestonesStatsByRepoCondAndKw(ctx, builder.And(builder.Eq{"id": ctx.Repo.Repository.ID}), keyword)
 	if err != nil {
-		ctx.ServerError("GetMilestoneStats", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["OpenCount"] = stats.OpenCount
 	ctx.Data["ClosedCount"] = stats.ClosedCount
 	if ctx.Repo.Repository.IsTimetrackerEnabled(ctx) {
 		if err := issues_model.MilestoneList(miles).LoadTotalTrackedTimes(ctx); err != nil {
-			ctx.ServerError("LoadTotalTrackedTimes", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	}
@@ -72,7 +71,7 @@ func Milestones(ctx *context.Context) {
 		rctx := renderhelper.NewRenderContextRepoComment(ctx, ctx.Repo.Repository)
 		m.RenderedContent, err = markdown.RenderString(rctx, m.Content)
 		if err != nil {
-			ctx.ServerError("RenderString", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	}
@@ -104,20 +103,14 @@ func NewMilestone(ctx *context.Context) {
 
 // NewMilestonePost response for creating milestone
 func NewMilestonePost(ctx *context.Context) {
-	form := web.GetForm[*forms.CreateMilestoneForm](ctx)
-	ctx.Data["Title"] = ctx.Tr("repo.milestones.new")
-	ctx.Data["PageIsIssueList"] = true
-	ctx.Data["PageIsMilestones"] = true
-
-	if ctx.HasError() {
-		ctx.HTML(http.StatusOK, tplMilestoneNew)
+	form := context.GetFetchActionForm[*forms.CreateMilestoneForm](ctx)
+	if ctx.Written() {
 		return
 	}
 
 	deadlineUnix, err := common.ParseDeadlineDateToEndOfDay(form.Deadline)
 	if err != nil {
-		ctx.Data["Err_Deadline"] = true
-		ctx.RenderWithErrDeprecated(ctx.Tr("repo.milestones.invalid_due_date_format"), tplMilestoneNew, &form)
+		ctx.JSONErrorWithField(ctx.Tr("repo.milestones.invalid_due_date_format"), "Deadline")
 		return
 	}
 
@@ -127,12 +120,12 @@ func NewMilestonePost(ctx *context.Context) {
 		Content:      form.Content,
 		DeadlineUnix: deadlineUnix,
 	}); err != nil {
-		ctx.ServerError("NewMilestone", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	ctx.Flash.Success(ctx.Tr("repo.milestones.create_success", form.Title))
-	ctx.Redirect(ctx.Repo.RepoLink + "/milestones")
+	ctx.JSONRedirect(ctx.Repo.RepoLink + "/milestones")
 }
 
 // EditMilestone render editing milestone page
@@ -143,11 +136,7 @@ func EditMilestone(ctx *context.Context) {
 
 	m, err := issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("id"))
 	if err != nil {
-		if issues_model.IsErrMilestoneNotExist(err) {
-			ctx.NotFound(nil)
-		} else {
-			ctx.ServerError("GetMilestoneByRepoID", err)
-		}
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["title"] = m.Name
@@ -160,42 +149,32 @@ func EditMilestone(ctx *context.Context) {
 
 // EditMilestonePost response for editing milestone
 func EditMilestonePost(ctx *context.Context) {
-	form := web.GetForm[*forms.CreateMilestoneForm](ctx)
-	ctx.Data["Title"] = ctx.Tr("repo.milestones.edit")
-	ctx.Data["PageIsMilestones"] = true
-	ctx.Data["PageIsEditMilestone"] = true
-
-	if ctx.HasError() {
-		ctx.HTML(http.StatusOK, tplMilestoneNew)
+	form := context.GetFetchActionForm[*forms.CreateMilestoneForm](ctx)
+	if ctx.Written() {
 		return
 	}
 
 	deadlineUnix, err := common.ParseDeadlineDateToEndOfDay(form.Deadline)
 	if err != nil {
-		ctx.Data["Err_Deadline"] = true
-		ctx.RenderWithErrDeprecated(ctx.Tr("repo.milestones.invalid_due_date_format"), tplMilestoneNew, &form)
+		ctx.JSONErrorWithField(ctx.Tr("repo.milestones.invalid_due_date_format"), "Deadline")
 		return
 	}
 
 	m, err := issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("id"))
 	if err != nil {
-		if issues_model.IsErrMilestoneNotExist(err) {
-			ctx.NotFound(nil)
-		} else {
-			ctx.ServerError("GetMilestoneByRepoID", err)
-		}
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	m.Name = form.Title
 	m.Content = form.Content
 	m.DeadlineUnix = deadlineUnix
 	if err = issues_model.UpdateMilestone(ctx, m, m.IsClosed); err != nil {
-		ctx.ServerError("UpdateMilestone", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	ctx.Flash.Success(ctx.Tr("repo.milestones.edit_success", m.Name))
-	ctx.Redirect(ctx.Repo.RepoLink + "/milestones")
+	ctx.JSONRedirect(ctx.Repo.RepoLink + "/milestones")
 }
 
 // ChangeMilestoneStatus response for changing a milestone's status
@@ -213,11 +192,7 @@ func ChangeMilestoneStatus(ctx *context.Context) {
 	id := ctx.PathParamInt64("id")
 
 	if err := issues_model.ChangeMilestoneStatusByRepoIDAndID(ctx, ctx.Repo.Repository.ID, id, toClose); err != nil {
-		if issues_model.IsErrMilestoneNotExist(err) {
-			ctx.NotFound(err)
-		} else {
-			ctx.ServerError("ChangeMilestoneStatusByIDAndRepoID", err)
-		}
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.JSONRedirect(ctx.Repo.RepoLink + "/milestones?state=" + url.QueryEscape(ctx.PathParam("action")))
@@ -240,19 +215,14 @@ func MilestoneIssuesAndPulls(ctx *context.Context) {
 	projectIDs := parseProjectIDsFromQuery(ctx)
 	milestone, err := issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, milestoneID)
 	if err != nil {
-		if issues_model.IsErrMilestoneNotExist(err) {
-			ctx.NotFound(err)
-			return
-		}
-
-		ctx.ServerError("GetMilestoneByID", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	rctx := renderhelper.NewRenderContextRepoComment(ctx, ctx.Repo.Repository)
 	milestone.RenderedContent, err = markdown.RenderString(rctx, milestone.Content)
 	if err != nil {
-		ctx.ServerError("RenderString", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
