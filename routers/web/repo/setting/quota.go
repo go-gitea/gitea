@@ -22,7 +22,7 @@ func Storage(ctx *context.Context) {
 	ctx.Data["PageIsSettingsStorage"] = true
 	storageQuota, limited, err := quota.StatusIfLimited(ctx, quota_model.Repository, ctx.Repo.Repository.ID)
 	if err != nil {
-		ctx.ServerError("Storage", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if limited {
@@ -44,7 +44,7 @@ func QuotaGC(ctx *context.Context) {
 	}
 	allowed, err := quota_model.RequestGC(quotaCtx, ctx.Repo.Repository.ID)
 	if err != nil {
-		ctx.ServerError("RequestGC", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if !allowed {
@@ -53,15 +53,15 @@ func QuotaGC(ctx *context.Context) {
 	}
 	timeout := time.Duration(setting.Git.Timeout.GC) * time.Second
 	if err = repo_service.GitGcRepo(quotaCtx, ctx.Repo.Repository, timeout, nil); err != nil {
-		ctx.ServerError("GitGcRepo", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if exists, err := git.IsRepositoryExist(quotaCtx, ctx.Repo.Repository.WikiStorageRepo()); err != nil {
-		ctx.ServerError("IsRepositoryExist", err)
+		ctx.ServerErrorAuto(err)
 		return
 	} else if exists {
 		if err = gitcmd.NewCommand("gc").WithRepo(ctx.Repo.Repository.WikiStorageRepo()).WithTimeout(timeout).Run(quotaCtx); err != nil {
-			ctx.ServerError("WikiGC", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	}

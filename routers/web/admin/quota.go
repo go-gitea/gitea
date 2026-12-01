@@ -21,9 +21,9 @@ func StorageQuota(ctx *context.Context) {
 	status, err := quota.Status(ctx, quota_model.Subject(ctx.PathParam("subject")), ctx.PathParamInt64("id"))
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) {
-			ctx.NotFound(err)
+			ctx.NotFound()
 		} else {
-			ctx.ServerError("StorageQuota", err)
+			ctx.ServerErrorAuto(err)
 		}
 		return
 	}

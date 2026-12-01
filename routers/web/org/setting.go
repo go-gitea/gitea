@@ -46,7 +46,7 @@ const (
 func Settings(ctx *context.Context) {
 	storageQuota, limited, quotaErr := quota.StatusIfLimited(ctx, quota_model.Organization, ctx.Org.Organization.ID)
 	if quotaErr != nil {
-		ctx.ServerError("StorageQuota", quotaErr)
+		ctx.ServerErrorAuto(quotaErr)
 		return
 	}
 	if limited {

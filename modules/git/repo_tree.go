@@ -60,7 +60,7 @@ func CommitTree(ctx context.Context, repo RepositoryFacade, author, committer *S
 	}
 
 	var stdout string
-	err := GuardStorageMutation(ctx, repo, StorageFetch, func(ctx context.Context, target RepositoryFacade, _ []string) error {
+	err = GuardStorageMutation(ctx, repo, StorageFetch, func(ctx context.Context, target RepositoryFacade, _ []string) error {
 		var runErr error
 		stdout, _, runErr = cmd.WithEnv(env).WithRepo(target).WithStdinBytes(message).RunStdString(ctx)
 		return runErr

@@ -205,7 +205,7 @@ func Organization(ctx *context.Context) {
 func Repos(ctx *context.Context) {
 	storageQuota, limited, quotaErr := quota.StatusIfLimited(ctx, quota.Subject(ctx.Doer), ctx.Doer.ID)
 	if quotaErr != nil {
-		ctx.ServerError("StorageQuota", quotaErr)
+		ctx.ServerErrorAuto(quotaErr)
 		return
 	}
 	if limited {
