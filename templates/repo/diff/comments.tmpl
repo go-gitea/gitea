@@ -1,9 +1,7 @@
 {{$root := ctx.RootData -}}
 {{$repo := $root.Repository -}}
 {{$repoLink := $root.RepoLink -}}
-{{$issue := $root.Issue -}}
-{{$canWrite := or $root.Permission.IsAdmin $root.HasIssuesOrPullsWritePermission -}}
-{{$signedUserID := or $root.SignedUserID NIL -}}
+{{$commentContext := $root.CommentContext -}}
 {{range $comment := $.comments}}
 {{$createdStr:= DateUtils.TimeSince $comment.CreatedUnix}}
 <div class="comment" id="{{$comment.HashTag}}">
@@ -39,7 +37,7 @@
 			</div>
 			<div class="comment-header-right">
 				{{if $comment.Invalidated}}
-					{{$referenceUrl := printf "%s#%s" $issue.Link $comment.HashTag}}
+					{{$referenceUrl := printf "%s#%s" $commentContext.ConversationURL $comment.HashTag}}
 					<a href="{{$referenceUrl}}" class="ui label basic small" data-tooltip-content="{{ctx.Locale.Tr "repo.issues.review.outdated_description"}}">
 						{{ctx.Locale.Tr "repo.issues.review.outdated"}}
 					</a>
@@ -55,12 +53,11 @@
 						</div>
 					{{end}}
 				{{end}}
-				{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "issue_comment" "ConvContentPage" "pr-files" "ConvContentItem" $comment}}
+				{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "issue_comment" "ConvContentItem" $comment}}
 			</div>
 		</div>
 		<div class="ui attached segment comment-body">
-			{{$doerIsPoster := eq $signedUserID $comment.PosterID}}
-			<div class="render-content markup" {{if or $canWrite $doerIsPoster}}data-can-edit="true"{{end}}>
+			<div class="render-content markup" {{if $commentContext.CanEdit $comment.PosterID}}data-can-edit="true"{{end}}>
 			{{if $comment.RenderedContent}}
 				{{$comment.RenderedContent}}
 			{{else}}

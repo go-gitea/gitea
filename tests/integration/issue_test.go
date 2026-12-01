@@ -351,10 +351,10 @@ func TestIssueViews(t *testing.T) {
 		resp := session.MakeRequest(t, req, http.StatusOK)
 		htmlDoc := NewHTMLParser(t, resp.Body)
 
-		ref, _ := htmlDoc.Find(`.timeline-item.comment.issue-content-comment .reference-issue`).Attr("data-reference")
+		ref, _ := htmlDoc.Find(`.timeline-item.comment.issue-content-comment [data-reference]`).Attr("data-reference")
 		assert.Equal(t, setting.AppURL+"user2/repo1/issues/1#issue-1", ref)
 
-		ref, _ = htmlDoc.Find(`.timeline-item.comment:not(.issue-content-comment) .reference-issue`).Attr("data-reference")
+		ref, _ = htmlDoc.Find(`.timeline-item.comment:not(.issue-content-comment) [data-reference]`).Attr("data-reference")
 		assert.Equal(t, setting.AppURL+"user2/repo1/issues/1#issuecomment-2", ref)
 	})
 
