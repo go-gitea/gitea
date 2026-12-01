@@ -149,10 +149,10 @@ func TestAPIAdminAccessAndSSHKeys(t *testing.T) {
 				AddTokenAuth(token)
 			resp := MakeRequest(t, req, http.StatusOK)
 
-			assert.Equal(t, "31", resp.Header().Get("X-Total-Count"))
+			assert.Equal(t, "32", resp.Header().Get("X-Total-Count"))
 
 			crons := DecodeJSON(t, resp, []api.Cron{})
-			assert.Len(t, crons, 31)
+			assert.Len(t, crons, 32)
 			assert.True(t, slices.ContainsFunc(crons, func(task api.Cron) bool { return task.Name == "storage_quota_reconcile" }))
 		})
 
