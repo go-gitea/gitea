@@ -6,10 +6,13 @@ package actions
 import (
 	"context"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	act_model "gitea.dev/actionslib/pkg/model"
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/modules/actions/jobparser"
+	"gitea.dev/modules/base"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	webhook_module "gitea.dev/modules/webhook"
@@ -41,6 +44,7 @@ func EvaluateRunConcurrencyFillModel(ctx context.Context, run *actions_model.Act
 	if err != nil {
 		return fmt.Errorf("evaluate concurrency: %w", err)
 	}
+	attempt.ConcurrencyGroup = normalizeConcurrencyGroup(attempt.ConcurrencyGroup)
 	return nil
 }
 
@@ -83,6 +87,15 @@ func EvaluateJobConcurrencyFillModel(ctx context.Context, run *actions_model.Act
 	if err != nil {
 		return util.NewInvalidArgumentErrorf("%v", err)
 	}
+	actionRunJob.ConcurrencyGroup = normalizeConcurrencyGroup(actionRunJob.ConcurrencyGroup)
 	actionRunJob.IsConcurrencyEvaluated = true
 	return nil
+}
+
+func normalizeConcurrencyGroup(group string) string {
+	group = strings.ToLower(group)
+	if utf8.RuneCountInString(group) > 255 {
+		return base.EncodeSha256(group)
+	}
+	return group
 }

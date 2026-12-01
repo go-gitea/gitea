@@ -722,6 +722,7 @@ func createUser(ctx context.Context, u *User, meta *Meta, createdByAdmin bool, o
 
 	// set system defaults
 	u.KeepEmailPrivate = setting.Service.DefaultKeepEmailPrivate
+	u.KeepActivityPrivate = setting.Service.ForceUserActivityVisibility == "private"
 	u.Visibility = setting.Service.DefaultUserVisibilityMode
 	u.AllowCreateOrganization = setting.Service.DefaultAllowCreateOrganization && !setting.Admin.DisableRegularOrgCreation
 	u.EmailNotificationsPreference = setting.Admin.DefaultEmailNotification
@@ -1018,6 +1019,13 @@ func UpdateUserColsNoAutoTime(ctx context.Context, u *User, cols ...string) erro
 	}
 
 	_, err := db.GetEngine(ctx).ID(u.ID).Cols(cols...).NoAutoTime().Update(u)
+	return err
+}
+
+// UpdateAllUsersKeepActivityPrivate sets the activity visibility of all users, organizations excluded
+func UpdateAllUsersKeepActivityPrivate(ctx context.Context, keepActivityPrivate bool) error {
+	_, err := db.GetEngine(ctx).Where(builder.Neq{"keep_activity_private": keepActivityPrivate, "type": UserTypeOrganization}).
+		Cols("keep_activity_private").NoAutoTime().Update(&User{KeepActivityPrivate: keepActivityPrivate})
 	return err
 }
 
@@ -1478,16 +1486,16 @@ func isUserVisibleToViewerCond(viewer *User) builder.Cond {
 		// viewer's org user
 		builder.In("`user`.id",
 			builder.
-				Select("`team_user`.uid").
-				From("team_user").
-				Join("INNER", "`team_user` AS t2", "`team_user`.org_id = `t2`.org_id").
+				Select("`org_user`.uid").
+				From("org_user").
+				Join("INNER", "`org_user` AS t2", "`org_user`.org_id = `t2`.org_id").
 				Where(builder.Eq{"`t2`.uid": viewer.ID})),
 		// viewer's org
 		builder.In("`user`.id",
 			builder.
-				Select("`team_user`.org_id").
-				From("team_user").
-				Where(builder.Eq{"`team_user`.uid": viewer.ID})))
+				Select("`org_user`.org_id").
+				From("org_user").
+				Where(builder.Eq{"`org_user`.uid": viewer.ID})))
 }
 
 // IsUserVisibleToViewer check if viewer is able to see user profile
