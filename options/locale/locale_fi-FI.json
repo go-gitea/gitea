@@ -755,7 +755,6 @@
   "repo.pulls.compare_compare": "vedä kohteesta",
   "repo.pulls.filter_branch": "Suodata branch",
   "repo.pulls.nothing_to_compare_and_allow_empty_pr": "Nämä haarat vastaavat toisiaan. Vetopyyntö tulee olemaan tyhjä.",
-  "repo.pulls.has_pull_request": "Vetopyyntö haarojen välillä on jo olemassa: <a href=\"%[1]s\">%[2]s#%[3]d</a>",
   "repo.pulls.create": "Luo Pull-pyyntö",
   "repo.pulls.title_desc": "haluaa yhdistää %[1]d committia lähteestä <code>%[2]s</code> kohteeseen <code id=\"branch_target\">%[3]s</code>",
   "repo.pulls.merged_title_desc": "yhdistetty %[1]d committia lähteestä <code>%[2]s</code> kohteeseen <code>%[3]s</code> %[4]s",

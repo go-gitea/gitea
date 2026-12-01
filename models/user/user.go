@@ -1052,8 +1052,16 @@ func GetInactiveUsers(ctx context.Context, olderThan time.Duration) ([]*User, er
 // GetUserByID returns the user object by given ID if exists. TODO: for most cases, this function should be avoided.
 // Use correct GetXxxUser functions instead to handle user types & states correctly.
 func GetUserByID(ctx context.Context, id int64) (*User, error) {
-	u := new(User)
-	has, err := db.GetEngine(ctx).ID(id).Get(u)
+	return getUserByIDAndTypes(ctx, id)
+}
+
+func getUserByIDAndTypes(ctx context.Context, id int64, types ...UserType) (*User, error) {
+	u := &User{}
+	sess := db.GetEngine(ctx).ID(id)
+	if len(types) > 0 {
+		sess = sess.In("`type`", types)
+	}
+	has, err := sess.Get(u)
 	if err != nil {
 		return nil, err
 	} else if !has {
@@ -1392,32 +1400,39 @@ func parseLocalPartToNameID(localPart string) (string, int64) {
 	return name, id
 }
 
-// GetUserByEmail returns the user object by given e-mail if exists.
 func GetUserByEmail(ctx context.Context, email string) (*User, error) {
-	if len(email) == 0 {
-		return nil, ErrUserNotExist{Name: email}
-	}
+	return getUserByEmailAndTypes(ctx, email, UserTypeIndividual, UserTypeBot)
+}
 
+func getUserByEmailAndTypes(ctx context.Context, email string, types ...UserType) (*User, error) {
+	if email == "" {
+		return nil, ErrUserNotExist{}
+	}
 	email = strings.ToLower(email)
-	// Otherwise, check in alternative list for activated email addresses
+
+	// check in activated email addresses
 	emailAddress, has, err := db.Get[EmailAddress](ctx, builder.Eq{"lower_email": email, "is_activated": true})
 	if err != nil {
 		return nil, err
 	}
 	if has {
-		return GetUserByID(ctx, emailAddress.UID)
+		return getUserByIDAndTypes(ctx, emailAddress.UID, types...)
 	}
 
-	// Finally, if email address is the protected email address:
+	// if email address is the protected email address:
 	if localPart, ok := strings.CutSuffix(email, strings.ToLower("@"+setting.Service.NoReplyAddress)); ok {
 		name, id := parseLocalPartToNameID(localPart)
 		if id != 0 {
-			return GetUserByID(ctx, id)
+			return getUserByIDAndTypes(ctx, id, types...)
 		}
-		return GetIndividualUserByName(ctx, name)
+		return getUserByNameWithTypes(ctx, name, types...)
 	}
 
 	return nil, ErrUserNotExist{Name: email}
+}
+
+func GetIndividualUserByEmail(ctx context.Context, email string) (*User, error) {
+	return getUserByEmailAndTypes(ctx, email, UserTypeIndividual)
 }
 
 func GetIndividualUserByPrimaryEmail(ctx context.Context, email string) (*User, error) {

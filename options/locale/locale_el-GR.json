@@ -1317,7 +1317,6 @@
   "repo.pulls.showing_specified_commit_range": "Εμφάνιση μόνο των αλλαγών μεταξύ %[1]s..%[2]s",
   "repo.pulls.filter_changes_by_commit": "Φιλτράρισμα κατά υποβολή",
   "repo.pulls.nothing_to_compare_and_allow_empty_pr": "Αυτοί οι κλάδοι είναι ίσοι. Αυτό το PR θα είναι κενό.",
-  "repo.pulls.has_pull_request": "Υπάρχει ήδη pull request μεταξύ αυτών των κλάδων: <a href=\"%[1]s\">%[2]s#%[3]d</a>",
   "repo.pulls.create": "Δημιουργία Pull Request",
   "repo.pulls.title_desc": "θέλει να συγχωνεύσει %[1]d υποβολές από <code>%[2]s</code> σε <code id=\"branch_target\">%[3]s</code>",
   "repo.pulls.merged_title_desc": "συγχώνευσε %[1]d υποβολές από <code>%[2]s</code> σε <code>%[3]s</code> %[4]s",

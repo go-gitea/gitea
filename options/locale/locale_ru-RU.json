@@ -1317,7 +1317,6 @@
   "repo.pulls.showing_specified_commit_range": "Показаны только изменения между %[1]s..%[2]",
   "repo.pulls.filter_changes_by_commit": "Фильтр по коммиту",
   "repo.pulls.nothing_to_compare_and_allow_empty_pr": "Ветки идентичны. Этот PR будет пустым.",
-  "repo.pulls.has_pull_request": "Запрос на слияние этих веток уже существует: <a href=\"%[1]s\">%[2]s#%[3]d</a>",
   "repo.pulls.create": "Создать запрос на слияние",
   "repo.pulls.title_desc": "хочет влить %[1]d коммит(ов) из <code>%[2]s</code> в <code id=\"branch_target\">%[3]s</code>",
   "repo.pulls.merged_title_desc": "слито %[1]d коммит(ов) из <code>%[2]s</code> в <code>%[3]s</code> %[4]s",

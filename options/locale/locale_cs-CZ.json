@@ -1449,7 +1449,6 @@
   "repo.pulls.showing_specified_commit_range": "Zobrazují se pouze změny mezi %[1]s..%[2]s",
   "repo.pulls.filter_changes_by_commit": "Filtrovat podle commitu",
   "repo.pulls.nothing_to_compare_and_allow_empty_pr": "Tyto větve jsou stejné. Tento pull request bude prázdný.",
-  "repo.pulls.has_pull_request": "Pull request mezi těmito větvemi již existuje: <a href=\"%[1]s\">%[2]s#%[3]d</a>",
   "repo.pulls.create": "Vytvořit pull request",
   "repo.pulls.title_desc": "chce sloučit %[1]d commity z větve <code>%[2]s</code> do <code id=\"branch_target\">%[3]s</code>",
   "repo.pulls.merged_title_desc": "sloučil %[1]d commity z větve <code>%[2]s</code> do větve <code>%[3]s</code> před %[4]s",
