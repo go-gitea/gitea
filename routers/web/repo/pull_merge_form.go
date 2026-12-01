@@ -61,6 +61,10 @@ type pullMergeStyleProps struct {
 }
 
 func (prInfo *pullRequestViewInfo) prepareMergeBoxFormProps(ctx *context.Context, prConfig *repo_model.PullRequestsConfig, gitRepo *git.Repository) {
+	if prInfo.workInProgressPrefix != "" {
+		return
+	}
+
 	pull := prInfo.issue.PullRequest
 	data := prInfo.MergeBoxData
 	var mergeStyles []*pullMergeStyleProps
