@@ -1054,7 +1054,6 @@
   "repo.pulls.switch_head_and_base": "Testa e base di commutazione",
   "repo.pulls.filter_branch": "Filtra branch",
   "repo.pulls.nothing_to_compare_and_allow_empty_pr": "Questi rami sono uguali. Questa PR sarà vuota.",
-  "repo.pulls.has_pull_request": "Una pull request tra questi rami esiste già: <a href=\"%[1]s\">%[2]s#%[3]d</a>",
   "repo.pulls.create": "Crea Pull Request",
   "repo.pulls.title_desc": "vorrebbe unire %[1]d commit da <code>%[2]s</code> a <code id=\"branch_target\">%[3]s</code>",
   "repo.pulls.merged_title_desc": "ha unito %[1]d commit da <code>%[2]s</code> a <code>%[3]s</code> %[4]s",

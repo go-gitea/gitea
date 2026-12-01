@@ -1452,7 +1452,6 @@
   "repo.pulls.showing_specified_commit_range": "僅顯示介於 %[1]s 和 %[2]s 之間的變更",
   "repo.pulls.filter_changes_by_commit": "按提交篩選變更",
   "repo.pulls.nothing_to_compare_and_allow_empty_pr": "這些分支的內容相同，此合併請求將會是空白的。",
-  "repo.pulls.has_pull_request": "已有介於這些分支間的合併請求：<a href=\"%[1]s\">%[2]s#%[3]d</a>",
   "repo.pulls.create": "建立合併請求",
   "repo.pulls.title_desc": "請求將 %[1]d 次提交從 <code>%[2]s</code> 合併至 <code id=\"branch_target\">%[3]s</code>",
   "repo.pulls.merged_title_desc": "將 %[1]d 次提交從 <code>%[2]s</code> 合併至 <code>%[3]s</code> %[4]s",
