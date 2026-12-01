@@ -24,8 +24,8 @@
 			{{end}}
 		</div>
 		<div class="diff-detail-actions">
-			{{if and .IsShowingAllCommits $.SignedUserID (not .Issue.IsClosed)}}
-				<a class="ui tiny orange button flex-text-inline tw-hidden" href="{{.Issue.Link}}/files" data-global-init="initDiffRefresh" data-pull-id="{{.Issue.PullRequest.ID}}" data-head="{{.CompareInfo.HeadCommitID}}">
+			{{if .SupportRefreshButton}}
+				<a class="ui tiny orange button tw-hidden" href="{{.Issue.Link}}/files" data-global-init="initDiffRefresh" data-pull-id="{{.Issue.PullRequest.ID}}" data-head="{{.CompareInfo.HeadCommitID}}">
 					{{svg "octicon-sync"}}{{ctx.Locale.Tr "repo.pulls.refresh_diff"}}
 				</a>
 			{{end}}
