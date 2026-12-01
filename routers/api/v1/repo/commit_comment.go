@@ -133,7 +133,7 @@ func getCommentCommit(ctx *context.APIContext) *git.Commit {
 func CreateCommitComment(ctx *context.APIContext) {
 	// swagger:operation POST /repos/{owner}/{repo}/commits/{sha}/comments repository createCommitComment
 	// ---
-	// summary: Create a commit comment using a file line number rather than a diff position
+	// summary: Create a commit comment
 	// produces:
 	// - application/json
 	// consumes:
@@ -199,15 +199,19 @@ func getCommitComment(ctx *context.APIContext) *issues_model.Comment {
 		ctx.APIErrorNotFound()
 		return nil
 	}
+	return comment
+}
+
+func respondCommitComment(ctx *context.APIContext, comment *issues_model.Comment) {
 	if err := comment.LoadPoster(ctx); err != nil {
 		ctx.APIErrorInternal(err)
-		return nil
+		return
 	}
 	if err := comment.LoadAttachments(ctx); err != nil {
 		ctx.APIErrorInternal(err)
-		return nil
+		return
 	}
-	return comment
+	ctx.JSON(http.StatusOK, convert.ToCommitComment(ctx, ctx.Repo.Repository, comment))
 }
 
 func GetCommitComment(ctx *context.APIContext) {
@@ -240,7 +244,7 @@ func GetCommitComment(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 
 	if comment := getCommitComment(ctx); comment != nil {
-		ctx.JSON(http.StatusOK, convert.ToCommitComment(ctx, ctx.Repo.Repository, comment))
+		respondCommitComment(ctx, comment)
 	}
 }
 
@@ -300,7 +304,7 @@ func EditCommitComment(ctx *context.APIContext) {
 			return
 		}
 	}
-	ctx.JSON(http.StatusOK, convert.ToCommitComment(ctx, ctx.Repo.Repository, comment))
+	respondCommitComment(ctx, comment)
 }
 
 func DeleteCommitComment(ctx *context.APIContext) {

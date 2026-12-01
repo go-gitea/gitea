@@ -9,7 +9,8 @@ test('create a repository and comment on a commit and its diff lines', async ({p
   await page.getByRole('textbox', {name: 'Repository Name'}).fill(repoName);
   await page.getByRole('button', {name: 'Create Repository'}).click();
   await page.waitForURL(new RegExp(`/${env.GITEA_TEST_E2E_USER}/${repoName}$`));
-  const sha = await apiCreateFiles(request, env.GITEA_TEST_E2E_USER, repoName, [{path: 'added.txt', content: 'added line\n'}]);
+  const response = await apiCreateFiles(request, env.GITEA_TEST_E2E_USER, repoName, [{path: 'added.txt', content: 'added line\n'}]);
+  const sha = (await response.json()).commit.sha;
   await page.goto(`/${env.GITEA_TEST_E2E_USER}/${repoName}/commit/${sha}`);
   await page.getByRole('textbox', {name: 'Leave a comment', exact: true}).fill('whole commit comment');
   await page.getByRole('button', {name: 'Comment', exact: true}).click();

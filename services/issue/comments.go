@@ -133,7 +133,7 @@ func UpdateComment(ctx context.Context, doer *user_model.User, repo *repo_model.
 		}
 	}
 
-	if !c.IsCommitComment() { // the comment change notifiers all serve issues
+	if !c.IsCommitComment() { // UpdateComment notifiers require an issue
 		notify_service.UpdateComment(ctx, doer, c, oldContent)
 	}
 

@@ -201,11 +201,10 @@ func TestMailCommitComment(t *testing.T) {
 		unmatchedAuthor bool
 		want            []int64
 	}{
-		{name: "duplicate mentions", mention: true, want: []int64{1, 4, 5, 11}},
+		{name: "duplicate mentions with unmatched author", mention: true, unmatchedAuthor: true, want: []int64{1, 4, 5, 11}},
 		{name: "on mention participant and your own doer", preference: user_model.EmailNotificationsOnMention, doerPreference: user_model.EmailNotificationsAndYourOwn, want: []int64{1, 2, 4, 11}},
 		{name: "disabled mentioned", preference: user_model.EmailNotificationsDisabled, mention: true, want: []int64{1, 4, 11}},
 		{name: "code access required", private: true, mention: true, want: []int64{1}},
-		{name: "unmatched author", unmatchedAuthor: true, want: []int64{1, 4, 5, 11}},
 		{name: "muted sources", doerPreference: user_model.EmailNotificationsAndYourOwn, mention: true, muted: true, want: []int64{11}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {

@@ -104,14 +104,16 @@ func TestCommitInlineComment(t *testing.T) {
 	DecodeJSON(t, session.MakeRequest(t, NewRequest(t, "GET", historyLink+"/detail"+historyQuery), http.StatusOK), &historyDetail)
 	assert.Contains(t, historyDetail.DiffHTML, "edited")
 	assert.True(t, historyDetail.CanSoftDelete)
-	for _, link := range []string{"/user2/repo1/commit/" + changeSHA, "/user12/repo10/commit/" + rootSHA} {
+	wrongCommitHistoryLink := "/user2/repo1/commit/" + changeSHA + "/content-history"
+	wrongRepoHistoryLink := "/user12/repo10/commit/" + rootSHA + "/content-history"
+	for _, link := range []string{wrongCommitHistoryLink, wrongRepoHistoryLink} {
 		overview.EditedHistoryCountMap = nil
-		DecodeJSON(t, owner.MakeRequest(t, NewRequest(t, "GET", link+"/content-history/overview"), http.StatusOK), &overview)
+		DecodeJSON(t, owner.MakeRequest(t, NewRequest(t, "GET", link+"/overview"), http.StatusOK), &overview)
 		assert.Empty(t, overview.EditedHistoryCountMap)
-		owner.MakeRequest(t, NewRequest(t, "GET", link+"/content-history/list"+historyQuery), http.StatusNotFound)
-		owner.MakeRequest(t, NewRequest(t, "GET", link+"/content-history/detail"+historyQuery), http.StatusNotFound)
-		owner.MakeRequest(t, NewRequest(t, "POST", link+"/content-history/soft-delete"+historyQuery), http.StatusNotFound)
 	}
+	owner.MakeRequest(t, NewRequest(t, "GET", wrongCommitHistoryLink+"/list"+historyQuery), http.StatusNotFound)
+	owner.MakeRequest(t, NewRequest(t, "GET", wrongRepoHistoryLink+"/detail"+historyQuery), http.StatusNotFound)
+	owner.MakeRequest(t, NewRequest(t, "POST", wrongCommitHistoryLink+"/soft-delete"+historyQuery), http.StatusNotFound)
 	other.MakeRequest(t, NewRequest(t, "POST", historyLink+"/soft-delete"+historyQuery), http.StatusForbidden)
 	session.MakeRequest(t, NewRequest(t, "POST", historyLink+"/soft-delete"+historyQuery), http.StatusOK)
 	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.ContentHistory{ID: history.ID}).IsDeleted)
@@ -132,14 +134,19 @@ func TestCommitInlineComment(t *testing.T) {
 	require.NoError(t, git.ForceFastImport(t.Context(), repo, []git.FastImportCommit{
 		{Ref: "refs/heads/commit-comments", Files: []git.FastImportFile{{Path: "README.md", Content: strings.Repeat("a\n", 30)}}},
 		{Ref: "refs/heads/commit-comments", Parent: ":1", Author: &git.Signature{Name: "user4", Email: "user4@example.com"}, Files: []git.FastImportFile{{Path: "README.md", Content: strings.Repeat("a\n", 29) + "b\n"}}},
+		{Ref: "refs/heads/empty-commit", Parent: ":2"},
 	}))
+	emptySHA, err := git.GetBranchCommitID(t.Context(), repo, "empty-commit")
+	require.NoError(t, err)
+	assert.Equal(t, 3, getPage(session, "/"+repo.FullName()+"/commit/"+emptySHA).Find("#issue-comment-editor-template, #reference-issue-modal, #block-user-modal").Length())
+
 	sha, err := git.GetBranchCommitID(t.Context(), repo, "commit-comments")
 	require.NoError(t, err)
 	commitLink := "/" + repo.FullName() + "/commit/" + sha
 
 	excerptURL := getPage(owner, commitLink).Find("button.code-expander-button[data-fetch-url]").First().AttrOr("data-fetch-url", "")
 	require.Contains(t, excerptURL, "commit_diff=1")
-	getPage(owner, strings.Replace(excerptURL, "commit_diff=1", "pull_issue_index=2", 1))
+	owner.MakeRequest(t, NewRequest(t, "GET", strings.Replace(excerptURL, "commit_diff=1", "pull_issue_index=2", 1)), http.StatusOK)
 
 	line := getPage(owner, excerptURL).Find(`.add-code-comment[data-side="right"]`).Last().AttrOr("data-idx", "")
 	require.NotEmpty(t, line)
@@ -171,4 +178,5 @@ func TestCommitInlineComment(t *testing.T) {
 	disabledPage := getPage(session, rootCommitLink)
 	assert.Zero(t, disabledPage.Find(".add-code-comment, .comment-code-cloud form").Length())
 	assert.Positive(t, disabledPage.Find(".comment-code-cloud .comment").Length())
+	assert.Zero(t, disabledPage.Find(`[data-shortcut-handler="quoteSelectedReply"]`).Length())
 }

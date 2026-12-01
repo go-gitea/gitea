@@ -14,8 +14,12 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/references"
+	"gitea.dev/modules/util"
+	"gitea.dev/services/gitdiff"
 	notify_service "gitea.dev/services/notify"
 )
+
+var errInvalidCommitCommentLocation = util.ErrorWrap(util.ErrUnprocessableContent, "invalid inline commit comment location")
 
 func commitBlockerIDs(ctx context.Context, repo *repo_model.Repository, commit *git.Commit) []int64 {
 	blockerIDs := []int64{repo.OwnerID}
@@ -53,6 +57,11 @@ func CreateCommitComment(ctx context.Context, doer *user_model.User, repo *repo_
 	if user_model.IsUserBlockedBy(ctx, doer, commitBlockerIDs(ctx, repo, commit)...) && !access_model.IsUserRepoAdmin(ctx, repo, doer) {
 		return nil, user_model.ErrBlockedUser
 	}
+	if treePath != "" {
+		if err := validateCommitCommentLocation(ctx, repo, commit, treePath, line); err != nil {
+			return nil, err
+		}
+	}
 
 	comment := &issues_model.Comment{
 		PosterID: doer.ID,
@@ -73,4 +82,42 @@ func CreateCommitComment(ctx context.Context, doer *user_model.User, repo *repo_
 		return user_model.IsUserBlockedBy(ctx, doer, user.ID)
 	}))
 	return comment, nil
+}
+
+func validateCommitCommentLocation(ctx context.Context, repo *repo_model.Repository, commit *git.Commit, treePath string, line int64) error {
+	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+	if err != nil {
+		return err
+	}
+	defer closer.Close()
+	diffTree, err := gitdiff.GetDiffTree(ctx, gitRepo, false, "", commit.ID.String())
+	if err != nil {
+		return err
+	}
+	index := slices.IndexFunc(diffTree.Files, func(file *gitdiff.DiffTreeRecord) bool {
+		return file.HeadPath == treePath
+	})
+	if index < 0 || diffTree.Files[index].BaseBlobID == diffTree.Files[index].HeadBlobID { // mode-only changes and pure renames render no lines
+		return errInvalidCommitCommentLocation
+	}
+	file := diffTree.Files[index]
+	blobID, mode := file.HeadBlobID, file.HeadMode
+	if line < 0 {
+		blobID, mode, line = file.BaseBlobID, file.BaseMode, -line
+	}
+	if mode == git.EntryModeNoEntry || mode.IsSubModule() {
+		return errInvalidCommitCommentLocation
+	}
+	blob, err := gitRepo.GetBlob(blobID)
+	if err != nil {
+		return err
+	}
+	_, lineCount, err := blob.GetBlobLineCount(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if line > int64(lineCount) {
+		return errInvalidCommitCommentLocation
+	}
+	return nil
 }

@@ -8,6 +8,7 @@ import (
 	"net/url"
 
 	activities_model "gitea.dev/models/activities"
+	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	"gitea.dev/modules/log"
 	api "gitea.dev/modules/structs"
@@ -82,6 +83,9 @@ func ToNotificationThread(ctx context.Context, n *activities_model.Notification)
 			Title:   n.CommitID,
 			URL:     n.Repository.APIURL() + "/git/commits/" + url.PathEscape(n.CommitID),
 			HTMLURL: n.Repository.HTMLURL() + "/commit/" + url.PathEscape(n.CommitID),
+		}
+		if comment, found, err := issues_model.GetLatestCommitComment(ctx, n.Repository.ID, n.CommitID); err == nil && found {
+			result.Subject.LatestCommentURL, result.Subject.LatestCommentHTMLURL = commitCommentURLs(ctx, n.Repository, n.CommitID, comment)
 		}
 	case activities_model.NotificationSourceRepository:
 		result.Subject = &api.NotificationSubject{

@@ -11,7 +11,6 @@ import (
 	"gitea.dev/models/avatars"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
-	"gitea.dev/modules/git"
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/templates"
@@ -38,11 +37,7 @@ func getContentHistoryScope(ctx *context.Context) *contentHistoryScope {
 	}
 	commit, err := ctx.Repo.GitRepo.GetCommit(ctx, ctx.PathParam("sha"))
 	if err != nil {
-		if git.IsErrNotExist(err) {
-			ctx.NotFound()
-		} else {
-			ctx.ServerErrorAuto(err)
-		}
+		ctx.ServerErrorAuto(err)
 		return nil
 	}
 	return &contentHistoryScope{commitSHA: commit.ID.String()}
@@ -59,20 +54,12 @@ func (scope *contentHistoryScope) loadComment(ctx *context.Context, commentID in
 	if commentID == 0 && scope.issue != nil {
 		return nil
 	}
-	comment, err := issues_model.GetCommentByID(ctx, commentID)
+	comment, err := issues_model.GetRepoCommentByID(ctx, ctx.Repo.Repository.ID, commentID)
 	if err != nil {
 		return err
 	}
-	if comment.IssueID != scope.issueID() || scope.issue == nil && !comment.IsCommitComment() {
+	if comment.IssueID != scope.issueID() || scope.issue == nil && (!comment.IsCommitComment() || comment.CommitComment.CommitSHA != scope.commitSHA) {
 		return issues_model.ErrCommentNotExist{ID: commentID}
-	}
-	if scope.issue == nil {
-		if err := comment.LoadCommitComment(ctx); err != nil {
-			return err
-		}
-		if comment.CommitComment.RepoID != ctx.Repo.Repository.ID || comment.CommitComment.CommitSHA != scope.commitSHA {
-			return issues_model.ErrCommentNotExist{ID: commentID}
-		}
 	}
 	scope.comment = comment
 	return nil

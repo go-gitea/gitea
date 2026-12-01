@@ -9,6 +9,7 @@ import (
 
 	issues_model "gitea.dev/models/issues"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
@@ -50,8 +51,11 @@ func CreateCommitComment(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	if _, err := issue_service.CreateCommitComment(ctx, ctx.Doer, ctx.Repo.Repository, commit, treePath, line, content, ctx.FormStrings("files")); errors.Is(err, user_model.ErrBlockedUser) {
+	if _, err := issue_service.CreateCommitComment(ctx, ctx.Doer, ctx.Repo.Repository, commit, treePath, line, content, util.Iif(setting.Attachment.Enabled, ctx.FormStrings("files"), nil)); errors.Is(err, user_model.ErrBlockedUser) {
 		ctx.JSONError(ctx.Tr("repo.issues.comment.blocked_user"))
+		return
+	} else if errors.Is(err, util.ErrUnprocessableContent) {
+		ctx.HTTPError(http.StatusBadRequest, err.Error())
 		return
 	} else if err != nil {
 		ctx.ServerErrorAuto(err)

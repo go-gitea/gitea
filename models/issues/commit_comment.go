@@ -62,6 +62,15 @@ func FetchCommitCodeCommentsByLine(ctx context.Context, repo *repo_model.Reposit
 	return findCommitComments(ctx, repo, commitSHA, builder.Eq{"comment.tree_path": treePath, "comment.line": line})
 }
 
+func GetLatestCommitComment(ctx context.Context, repoID int64, commitSHA string) (*Comment, bool, error) {
+	var comment Comment
+	found, err := db.GetEngine(ctx).Select("comment.id, comment.type, comment.tree_path").
+		Join("INNER", "commit_comment", "commit_comment.comment_id = comment.id").
+		Where(builder.Eq{"commit_comment.repo_id": repoID, "commit_comment.commit_sha": commitSHA, "comment.type": CommentTypeCommitComment}).
+		Desc("comment.created_unix", "comment.id").Get(&comment)
+	return &comment, found, err
+}
+
 func GetCommitCommentPosterIDs(ctx context.Context, repoID int64, commitSHA string) ([]int64, error) {
 	var posterIDs []int64
 	err := db.GetEngine(ctx).Table("comment").
@@ -123,20 +132,20 @@ func (c *Comment) UnitType() unit.Type {
 }
 
 func CountCommitComments(ctx context.Context, repoID int64, commitSHAs []string) (map[string]int64, error) {
-	counts := make(map[string]int64, len(commitSHAs))
-	if len(commitSHAs) == 0 {
-		return counts, nil
-	}
-	var rows []struct {
+	type commitCommentCount struct {
 		CommitSHA string
 		Count     int64
 	}
-	err := db.GetEngine(ctx).Table("commit_comment").Select("commit_sha, COUNT(*) AS count").
-		Where(builder.Eq{"repo_id": repoID}.And(builder.In("commit_sha", commitSHAs))).
-		GroupBy("commit_sha").Find(&rows)
-	for _, row := range rows {
+	counts := make(map[string]int64, len(commitSHAs))
+	err := db.QueryAndProcessByChunk(commitSHAs, func(chunk []string) (rows []commitCommentCount, err error) {
+		err = db.GetEngine(ctx).Table("commit_comment").Select("commit_sha, COUNT(*) AS count").
+			Where(builder.Eq{"repo_id": repoID}.And(builder.In("commit_sha", chunk))).
+			GroupBy("commit_sha").Find(&rows)
+		return rows, err
+	}, func(row commitCommentCount) error {
 		counts[row.CommitSHA] = row.Count
-	}
+		return nil
+	})
 	return counts, err
 }
 
@@ -158,23 +167,21 @@ func FindCommitComments(ctx context.Context, repoID int64, commitSHA string, opt
 	if commitSHA != "" {
 		cond["commit_comment.commit_sha"] = commitSHA
 	}
-	sess := db.GetEngine(ctx).Join("INNER", "commit_comment", "commit_comment.comment_id = comment.id").Where(cond).Asc("comment.id")
+	var rows []struct {
+		Comment         `xorm:"extends"`
+		ScopedCommitSHA string
+	}
+	sess := db.GetEngine(ctx).Table("comment").Select("comment.*, commit_comment.commit_sha AS scoped_commit_sha").
+		Join("INNER", "commit_comment", "commit_comment.comment_id = comment.id").Where(cond).Asc("comment.id")
 	db.SetSessionPagination(sess, &opts)
-	comments := make(CommentList, 0, opts.PageSize)
-	count, err := sess.FindAndCount(&comments)
-	if err != nil || len(comments) == 0 {
-		return comments, count, err
-	}
-	commentIDs := make([]int64, len(comments))
-	for index, comment := range comments {
-		commentIDs[index] = comment.ID
-	}
-	commitComments := make(map[int64]*CommitComment, len(comments))
-	if err := db.GetEngine(ctx).In("comment_id", commentIDs).Find(&commitComments); err != nil {
+	count, err := sess.FindAndCount(&rows)
+	if err != nil {
 		return nil, 0, err
 	}
-	for _, comment := range comments {
-		comment.CommitComment = commitComments[comment.ID]
+	comments := make(CommentList, 0, len(rows))
+	for _, row := range rows {
+		row.CommitComment = &CommitComment{CommentID: row.ID, RepoID: repoID, CommitSHA: row.ScopedCommitSHA}
+		comments = append(comments, &row.Comment)
 	}
 	return comments, count, comments.LoadPosters(ctx)
 }

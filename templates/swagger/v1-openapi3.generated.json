@@ -22003,7 +22003,7 @@
             "$ref": "#/components/responses/error"
           }
         },
-        "summary": "Create a commit comment using a file line number rather than a diff position",
+        "summary": "Create a commit comment",
         "tags": [
           "repository"
         ]

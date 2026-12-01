@@ -77,7 +77,7 @@ func composeCommitCommentMessages(ctx context.Context, doer *user_model.User, re
 	locale := translation.NewLocale(lang)
 	shortSHA := base.ShortSha(commit.ID.String())
 	subject := sanitizeSubject(locale.TrString("mail.commit_comment.subject", repo.FullName(), shortSHA))
-	commitURL := repo.HTMLURL() + "/commit/" + commit.ID.String()
+	commitURL := repo.HTMLURL(ctx) + "/commit/" + commit.ID.String()
 	var mailBody bytes.Buffer
 	if err := LoadedTemplates().BodyTemplates.ExecuteTemplate(&mailBody, "mail/repo/commit_comment", map[string]any{
 		"locale":    locale,

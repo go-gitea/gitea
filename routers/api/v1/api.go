@@ -1513,7 +1513,7 @@ func Routes() *web.Router {
 					})
 				}, reqRepoReader(unit.TypeCode), mustNotBeArchived)
 				m.Group("/commits", func() {
-					m.Combo("/{sha}/comments", context.ReferencesGitRepo(), mustNotBeArchived).
+					m.Combo("/{sha}/comments", context.ReferencesGitRepo(true), mustNotBeArchived).
 						Get(repo.ListCommitComments).
 						Post(reqToken(), bind(api.CreateCommitCommentOption{}), repo.CreateCommitComment)
 					m.Group("", func() {

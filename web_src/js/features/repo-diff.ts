@@ -6,6 +6,7 @@ import {initExpandAndCollapseFilesButton, initDiffFileViewedForm} from './pull-v
 import {showErrorToast} from '../modules/toast.ts';
 import {
   queryElemSiblings, hideElem, showElem, toggleElem, animateOnce, addDelegatedEventListener, createElementFromHTML, queryElems,
+  toggleElemClass,
 } from '../utils/dom.ts';
 import {errorMessage} from '../modules/errors.ts';
 import {POST, GET} from '../modules/fetch.ts';
@@ -76,9 +77,9 @@ function initRepoDiffConversationForm() {
       if (trLineType) {
         // if there is a line-type for the "tr", it means the form is on the diff page
         // then hide the "add-code-comment" [+] button for current code line by adding "tw-invisible" because the conversation has been added
-        queryElems(document, trLineType === 'same' ?
+        toggleElemClass(trLineType === 'same' ?
           `[data-path="${path}"] .add-code-comment[data-idx="${idx}"]` :
-          `[data-path="${path}"] .add-code-comment[data-side="${side}"][data-idx="${idx}"]`, (el) => el.classList.add('tw-invisible'));
+          `[data-path="${path}"] .add-code-comment[data-side="${side}"][data-idx="${idx}"]`, 'tw-invisible', true);
       }
 
       // the default behavior is to add a pending review, so if no submitter, it also means "pending_review"

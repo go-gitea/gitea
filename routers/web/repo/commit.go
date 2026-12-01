@@ -306,9 +306,7 @@ func Diff(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	if len(commitID) != commit.ID.Type().FullLength() {
-		commitID = commit.ID.String()
-	}
+	commitID = commit.ID.String()
 
 	fileOnly := ctx.FormBool("file-only")
 	maxLines, maxFiles := setting.Git.MaxGitDiffLines, setting.Git.MaxGitDiffFiles
