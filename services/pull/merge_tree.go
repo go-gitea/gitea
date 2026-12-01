@@ -55,6 +55,25 @@ func checkConflictsMergeTree(ctx context.Context, pr *issues_model.PullRequest, 
 	return false, nil
 }
 
+// checkIfPRContentChangedByMergeTree reports whether the new head differs from a clean merge of the old head into the new merge base.
+// Rebasing onto the base branch or merging it into the head branch gives exactly that tree, so only other changes count.
+func checkIfPRContentChangedByMergeTree(ctx context.Context, repo git.RepositoryFacade, mergeBase, oldCommitID, newCommitID string) (bool, error) {
+	treeHash, conflict, _, err := git.MergeTree(ctx, repo, mergeBase, oldCommitID, "")
+	if err != nil {
+		return false, fmt.Errorf("checkIfPRContentChangedByMergeTree: %w", err)
+	}
+	if conflict {
+		return true, nil
+	}
+	gitErr := gitcmd.NewCommand("diff-tree", "--quiet").AddDynamicArguments(treeHash, newCommitID).WithRepo(repo).RunWithStderr(ctx)
+	if gitcmd.IsErrorExitCode(gitErr, 1) {
+		return true, nil
+	} else if gitErr != nil {
+		return false, fmt.Errorf("checkIfPRContentChangedByMergeTree: %w", gitErr)
+	}
+	return false, nil
+}
+
 func checkPullRequestMergeableByMergeTree(ctx context.Context, pr *issues_model.PullRequest) error {
 	// 1. Get head commit
 	if err := pr.LoadHeadRepo(ctx); err != nil {

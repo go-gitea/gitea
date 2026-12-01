@@ -491,6 +491,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 						changed, newMergeBase, err := checkIfPRContentChanged(ctx, pr, opts.OldCommitID, opts.NewCommitID)
 						if err != nil {
 							log.Error("checkIfPRContentChanged: %v", err)
+							changed = true // approvals must not outlive content that couldn't be compared
 						}
 						if newMergeBase != "" && pr.MergeBase != newMergeBase {
 							pr.MergeBase = newMergeBase
@@ -576,6 +577,12 @@ func checkIfPRContentChanged(ctx context.Context, pr *issues_model.PullRequest, 
 		return false, "", fmt.Errorf("GetMergeBase: %w", err)
 	}
 
+	if git.DefaultFeatures().SupportGitMergeTree {
+		hasChanged, err = checkIfPRContentChangedByMergeTree(ctx, prCtx.tmpRepo, mergeBase, oldCommitID, newCommitID)
+		return hasChanged, mergeBase, err
+	}
+
+	// only compares per file, so a base branch change to a file of the PR counts as a change
 	cmd := gitcmd.NewCommand("diff", "--name-only", "-z").AddDynamicArguments(newCommitID, oldCommitID, mergeBase).WithRepo(prCtx.tmpRepo)
 	err = gitcmd.RunWithScannerSplit(ctx, cmd, util.BufioScannerSplit(0), func(ctx gitcmd.Context, chunk []byte) error {
 		if len(chunk) > 0 {

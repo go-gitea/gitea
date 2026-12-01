@@ -5,17 +5,26 @@
 package pull
 
 import (
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/graceful"
+	"gitea.dev/modules/queue"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TODO TestPullRequest_PushToBaseRepo
@@ -115,5 +124,66 @@ func TestBuildSquashMergeCommitMessages(t *testing.T) {
 	for _, c := range cases {
 		msg := buildSquashMergeCommitMessages(c.msg, c.coAuthors)
 		assert.Equal(t, c.expected, msg, "msg: %s", c.msg)
+	}
+}
+
+func TestAddTestPullRequestTaskStaleReviews(t *testing.T) {
+	if !git.DefaultFeatures().SupportGitMergeTree {
+		t.Skip("git version 2.40 is required to support merge-tree")
+	}
+	require.NoError(t, unittest.PrepareTestDatabase())
+	prPatchCheckerQueue = queue.CreateUniqueQueue(graceful.GetManager().ShutdownContext(), "pr_patch_checker", func(items ...string) []string { return nil })
+	go prPatchCheckerQueue.Run()
+	defer func() {
+		prPatchCheckerQueue.ShutdownWait(time.Second)
+		prPatchCheckerQueue = nil
+	}()
+
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+
+	const refPrefix = "refs/heads/stale-reviews-"
+	var stdin strings.Builder
+	commit := func(branch, from, content string) {
+		fmt.Fprintf(&stdin, "commit %s%s\ncommitter Test <test@example.com> 0 +0000\ndata 0\n%sM 100644 inline file.txt\ndata %d\n%s\n",
+			refPrefix, branch, from, len(content), content)
+	}
+	commit("fork", "from refs/heads/master\n", "1\n2\n3\n4\n5\n")
+	commit("old", "from "+refPrefix+"fork\n", "1\n2\n3\n4\n5 head\n")
+	commit("base", "from "+refPrefix+"fork\n", "1 base\n2\n3\n4\n5\n")
+	commit("rebased", "from "+refPrefix+"base\n", "1 base\n2\n3\n4\n5 head\n")
+	commit("reverted", "from "+refPrefix+"base\n", "1\n2\n3\n4\n5 head\n")
+	commit("unrelated", "", "unrelated\n")
+	require.NoError(t, gitcmd.NewCommand("fast-import").WithRepo(repo).WithStdinBytes([]byte(stdin.String())).RunWithStderr(ctx))
+	commitID := func(branch string) string {
+		id, err := git.GetFullCommitID(ctx, repo, refPrefix+branch)
+		require.NoError(t, err)
+		return id
+	}
+
+	issue := &issues_model.Issue{RepoID: repo.ID, Index: 1000, PosterID: doer.ID, IsPull: true}
+	require.NoError(t, db.Insert(ctx, issue))
+	pr := &issues_model.PullRequest{IssueID: issue.ID, Index: issue.Index, HeadRepoID: repo.ID, BaseRepoID: repo.ID, HeadBranch: "stale-reviews-head", BaseBranch: "stale-reviews-base"}
+	require.NoError(t, db.Insert(ctx, pr))
+
+	for _, tc := range []struct {
+		head  string
+		stale bool
+	}{
+		{"rebased", false},
+		{"reverted", true},  // drops the base branch's change
+		{"unrelated", true}, // can't be compared
+	} {
+		t.Run(tc.head, func(t *testing.T) {
+			review := &issues_model.Review{IssueID: issue.ID, ReviewerID: 4, Type: issues_model.ReviewTypeApprove, CommitID: commitID("old")}
+			require.NoError(t, db.Insert(ctx, review))
+			require.NoError(t, git.UpdateRef(ctx, repo, git.BranchPrefix+pr.HeadBranch, commitID(tc.head)))
+			AddTestPullRequestTask(TestPullRequestOptions{
+				RepoID: repo.ID, Doer: doer, Branch: pr.HeadBranch, IsSync: true, IsForcePush: true,
+				OldCommitID: commitID("old"), NewCommitID: commitID(tc.head),
+			})
+			assert.Equal(t, tc.stale, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID}).Stale)
+		})
 	}
 }
