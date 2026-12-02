@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -208,4 +209,46 @@ func TestParsePackageMetaData(t *testing.T) {
 		assert.Equal(t, description, np.Metadata.Description)
 		assert.Empty(t, np.Metadata.Dependencies)
 	})
+}
+
+func TestParsePackageMetaDataUTF16(t *testing.T) {
+	createArchive := func(name string, content []byte) []byte {
+		var buf bytes.Buffer
+		archive := zip.NewWriter(&buf)
+		w, _ := archive.Create(name)
+		w.Write(content)
+		archive.Close()
+		return buf.Bytes()
+	}
+
+	utf16LE := func(s string) []byte {
+		encoded := utf16.Encode([]rune(s))
+		buf := []byte{0xFF, 0xFE}
+		for _, r := range encoded {
+			buf = append(buf, byte(r), byte(r>>8))
+		}
+		return buf
+	}
+
+	nuspec := `<?xml version="1.0" encoding="utf-16"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>` + id + `</id>
+    <version>` + versionStr + `</version>
+    <authors>` + authors + `</authors>
+    <description>` + description + `</description>
+  </metadata>
+</package>`
+
+	raw := utf16LE(nuspec)
+	data := createArchive("package.nuspec", raw)
+
+	np, err := ParsePackageMetaData(bytes.NewReader(data), int64(len(data)))
+	assert.NoError(t, err)
+	assert.NotNil(t, np)
+	assert.Equal(t, id, np.ID)
+	assert.Equal(t, versionStr, np.Version)
+	assert.Equal(t, description, np.Metadata.Description)
+	// the manifest is stored as uploaded, not as the transcoded copy that was parsed
+	assert.Equal(t, raw, np.NuspecContent.Bytes())
 }

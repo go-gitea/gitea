@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/validation"
 
 	"github.com/hashicorp/go-version"
+	"golang.org/x/net/html/charset"
 )
 
 var (
@@ -170,7 +171,19 @@ func ParsePackageMetaData(r io.ReaderAt, size int64) (*Package, error) {
 func ParseNuspecMetaData(archive *zip.Reader, r io.Reader) (*Package, error) {
 	var nuspecBuf bytes.Buffer
 	var p nuspecPackage
-	if err := xml.NewDecoder(io.TeeReader(r, &nuspecBuf)).Decode(&p); err != nil {
+	// Some nuspec files are UTF-16 with a BOM (dotnet's own packages are), and
+	// encoding/xml cannot read those on its own: the declaration itself is not
+	// valid UTF-8, so a CharsetReader never gets a chance to run. Convert the
+	// whole stream from its BOM or declaration first, then decode the UTF-8
+	// result. The declaration still names the original encoding, so the decoder
+	// accepts it as is.
+	reader, err := charset.NewReader(io.TeeReader(r, &nuspecBuf), "text/xml")
+	if err != nil {
+		return nil, err
+	}
+	decoder := xml.NewDecoder(reader)
+	decoder.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
+	if err := decoder.Decode(&p); err != nil {
 		return nil, err
 	}
 
