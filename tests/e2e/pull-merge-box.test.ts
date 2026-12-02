@@ -6,14 +6,14 @@ import {
 
 const owner = env.GITEA_TEST_E2E_USER;
 
-async function apiCreateMergeablePR(request: APIRequestContext, prepareRepo?: (repo: string) => Promise<unknown>, base = 'main') {
+async function apiCreateMergeablePR(request: APIRequestContext, prepareRepo?: (repo: string) => Promise<unknown>, base = 'main', title = 'merge box test') {
   const repo = `e2e-merge-box-${randomString(8)}`;
   await apiCreateRepo(request, {name: repo});
   await Promise.all([
     apiCreateFiles(request, owner, repo, [{path: 'feat.txt', content: 'feature\n'}], {branch: 'main', newBranch: 'feat'}),
     prepareRepo?.(repo),
   ]);
-  return `/${owner}/${repo}/pulls/${await apiCreatePR(request, owner, repo, 'feat', base, 'merge box test')}`;
+  return `/${owner}/${repo}/pulls/${await apiCreatePR(request, owner, repo, 'feat', base, title)}`;
 }
 
 test('auto-merge can be canceled before a squash bypass merge', async ({page, request}) => {
@@ -59,6 +59,19 @@ test('outdated branch can be rebased from the update style menu', async ({page, 
   ]);
   expect(new URL(updateRequest.url()).searchParams.get('style')).toBe('rebase');
   await expect(page.getByText('Branch update was successful')).toBeVisible();
+  await assertNoJsError(page);
+});
+
+test('work in progress merge controls are read-only', async ({page, request}) => {
+  const [prLink] = await Promise.all([
+    apiCreateMergeablePR(request, undefined, 'main', 'WIP: merge box test'),
+    login(page),
+  ]);
+  await page.goto(prLink);
+
+  await expect(page.getByRole('button', {name: 'Create merge commit'})).toBeDisabled();
+  await expect(page.getByRole('button', {name: 'Select merge style'})).toBeDisabled();
+  await expect(page.locator('.ui.buttons[data-tooltip-content="Merging is blocked"]')).toBeVisible();
   await assertNoJsError(page);
 });
 
