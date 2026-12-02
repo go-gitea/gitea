@@ -1488,7 +1488,8 @@ func Routes() *web.Router {
 									Get(repo.GetPullReview).
 									Patch(reqToken(), mustNotBeArchived, bind(api.EditPullReviewOption{}), repo.EditPullReview).
 									Delete(reqToken(), repo.DeletePullReview).
-									Post(reqToken(), bind(api.SubmitPullReviewOptions{}), repo.SubmitPullReview)
+									Post(reqToken(), bind(api.SubmitPullReviewOptions{}), repo.SubmitPullReview).
+									Put(mustNotBeArchived, reqToken(), bind(api.UpdatePullReviewOptions{}), repo.UpdatePullReview)
 								m.Combo("/comments").
 									Get(repo.GetPullReviewComments)
 								m.Combo("/reactions").
