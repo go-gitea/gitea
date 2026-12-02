@@ -4,12 +4,44 @@
 package repository
 
 import (
+	"strings"
 	"testing"
 
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestSyncReleasesWithTagsWithoutDate(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+
+	// like "v2.6.11-tree" in the Linux kernel: no tagger line and points to a tree
+	repoPath := t.TempDir()
+	require.NoError(t, gitcmd.NewCommand("init", "--bare").AddDynamicArguments(repoPath).RunWithStderr(ctx))
+	treeID, _, runErr := gitcmd.NewCommand("mktree").WithDir(repoPath).WithStdinBytes("").RunStdString(ctx)
+	require.NoError(t, runErr)
+	tagContent := "object " + strings.TrimSpace(treeID) + "\ntype tree\ntag v1.0-tree\n\ntag without tagger\n"
+	tagID, _, runErr := gitcmd.NewCommand("hash-object", "-t", "tag", "-w", "--stdin", "--literally").WithDir(repoPath).WithStdinBytes(tagContent).RunStdString(ctx)
+	require.NoError(t, runErr)
+	require.NoError(t, gitcmd.NewCommand("update-ref", "refs/tags/v1.0-tree").AddDynamicArguments(strings.TrimSpace(tagID)).WithDir(repoPath).RunWithStderr(ctx))
+
+	gitRepo, err := git.OpenRepositoryLocal(ctx, repoPath)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+
+	_, err = SyncReleasesWithTags(ctx, repo, gitRepo)
+	require.NoError(t, err)
+
+	release := unittest.AssertExistsAndLoadBean(t, &repo_model.Release{RepoID: repo.ID, TagName: "v1.0-tree"})
+	assert.Zero(t, release.CreatedUnix)
+	assert.Zero(t, release.PublishedUnix)
+}
 
 func Test_calcSync(t *testing.T) {
 	gitTags := []*git.Tag{
