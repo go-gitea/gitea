@@ -57,29 +57,23 @@ func immutableTagCond(repo *Repository) builder.Cond {
 }
 
 func CheckTagMutable(ctx context.Context, repo *Repository, tagName string) error {
-	names, err := GetImmutableTagNames(ctx, repo)
-	if err != nil || !names.Contains(strings.ToLower(tagName)) {
+	immutable, err := db.Exist[ImmutableTag](ctx, immutableTagCond(repo).And(builder.Eq{"tag_name": tagName}))
+	if err != nil || !immutable {
 		return err
 	}
 	return ErrImmutableTag
 }
 
-// IsImmutableReleaseTag matches case-insensitively like GetImmutableTagNames.
 func IsImmutableReleaseTag(ctx context.Context, repoID int64, tagName string) (bool, error) {
-	return db.Exist[Release](ctx, builder.Eq{"repo_id": repoID, "is_immutable": true, "is_tag": false}.And(db.BuildCaseInsensitiveIn("tag_name", []string{tagName})))
+	return db.Exist[Release](ctx, builder.Eq{"repo_id": repoID, "tag_name": tagName, "is_immutable": true, "is_tag": false})
 }
 
-// GetImmutableTagNames returns lowercased names, since case-insensitive filesystems resolve V1 and v1 to the same ref.
 func GetImmutableTagNames(ctx context.Context, repo *Repository) (container.Set[string], error) {
 	var names []string
 	if err := db.GetEngine(ctx).Table("immutable_tag").Where(immutableTagCond(repo)).Cols("tag_name").Find(&names); err != nil {
 		return nil, err
 	}
-	lowerNames := make(container.Set[string], len(names))
-	for _, name := range names {
-		lowerNames.Add(strings.ToLower(name))
-	}
-	return lowerNames, nil
+	return container.SetOf(names...), nil
 }
 
 // CheckImmutableTagConflicts rejects a repository arriving at a path where another repository claimed one of its tag names, or any name for a pull mirror.
@@ -89,7 +83,7 @@ func CheckImmutableTagConflicts(ctx context.Context, repo *Repository, ownerName
 		"lower_repo_name":  strings.ToLower(repoName),
 	}.And(builder.Neq{"repo_id": repo.ID})
 	if !repo.IsMirror {
-		cond = cond.And(builder.In("LOWER(tag_name)", builder.Select("LOWER(tag_name)").From("`release`").Where(builder.Eq{"repo_id": repo.ID})))
+		cond = cond.And(builder.In("tag_name", builder.Select("tag_name").From("`release`").Where(builder.Eq{"repo_id": repo.ID})))
 	}
 	conflict, err := db.Exist[ImmutableTag](ctx, cond)
 	if err != nil || !conflict {

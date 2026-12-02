@@ -55,8 +55,6 @@ func TestImmutableRelease(t *testing.T) {
 		require.NoError(t, err)
 		_, _, err = gitcmd.NewCommand("push", "--force", "origin", "refs/tags/imm-1").WithDir(dstPath).RunStdString(t.Context())
 		assert.ErrorContains(t, err, "Tag imm-1 is immutable")
-		_, _, err = gitcmd.NewCommand("push", "origin", "refs/tags/imm-1:refs/tags/IMM-1").WithDir(dstPath).RunStdString(t.Context())
-		assert.ErrorContains(t, err, "Tag IMM-1 is immutable")
 		_, _, err = gitcmd.NewCommand("push", "origin", ":refs/tags/imm-1").WithDir(dstPath).RunStdString(t.Context())
 		assert.ErrorContains(t, err, "Tag imm-1 is immutable")
 

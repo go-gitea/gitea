@@ -5,7 +5,7 @@ A published immutable release never changes its tag, target, draft state or asse
 ## Data
 
 - `release.is_immutable` is only set by `LockRelease`. On an `is_tag` row it marks the tag of a deleted immutable release.
-- `immutable_tag` permanently claims a tag name for a `repo_id` and a lowercased path. Names match case-insensitively, because case-insensitive filesystems resolve `V1` and `v1` to the same ref.
+- `immutable_tag` permanently claims an exact tag name for a `repo_id` and a lowercased path.
 - The Releases unit config `ImmutableReleases` enables it, `immutable_releases` in the API. Pull mirrors cannot enable it. Removing the Releases unit resets the setting.
 
 ## Locking
@@ -29,5 +29,5 @@ A published immutable release never changes its tag, target, draft state or asse
 - Checks are not serialized with publication, so a push, edit or asset change that passed its check can still change a release that locks meanwhile.
 - A migration rejected for a claimed name stays in its migrating state, and the API still serves its git content.
 - A branch named like a claimed tag wins in legacy short-name URLs (`/raw/<name>`, `/src/<name>`) and the API `raw` endpoint's `ref`. Tag URLs, archives and release downloads resolve the tag.
-- Tag names that differ only in Unicode normalization share one ref on macOS filesystems.
+- On case-insensitive filesystems, tag names that differ only in case, or in Unicode normalization on macOS, share one ref file, so pushing such a variant can change or delete an immutable tag.
 - No release attestations.
