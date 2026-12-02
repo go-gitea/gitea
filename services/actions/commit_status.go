@@ -143,7 +143,28 @@ func createCommitStatus(ctx context.Context, repo *repo_model.Repository, event,
 		ctxName = actions_module.ScopedWorkflowStatusContextName(scopedPrefix, displayName, job.Name, event)
 	}
 	targetURL := fmt.Sprintf("%s/jobs/%d", run.Link(), job.ID)
-	return createWorkflowCommitStatus(ctx, repo, commitID, ctxName, run.WorkflowID, toCommitStatus(job.Status), targetURL, toCommitStatusDescription(job), pendingFilter.onlyReplace(job, ctxName))
+	state, description := getCommitStatusForJob(ctx, job)
+	return createWorkflowCommitStatus(ctx, repo, commitID, ctxName, run.WorkflowID, state, targetURL, description, pendingFilter.onlyReplace(job, ctxName))
+}
+
+func getCommitStatusForJob(ctx context.Context, job *actions_model.ActionRunJob) (commitstatus.CommitStatusState, string) {
+	state := toCommitStatus(job.Status)
+	description := toCommitStatusDescription(job)
+	if job.Status != actions_model.StatusSuccess || job.TaskID == 0 {
+		return state, description
+	}
+
+	steps, err := actions_model.GetTaskStepsByTaskID(ctx, job.TaskID)
+	if err != nil {
+		log.Error("GetTaskStepsByTaskID for job %d: %v", job.ID, err)
+		return state, description
+	}
+	for _, step := range steps {
+		if step.Status == actions_model.StatusFailure || step.Status == actions_model.StatusCancelled {
+			return commitstatus.CommitStatusFailure, fmt.Sprintf("Step %q concluded %s", step.Name, step.Status)
+		}
+	}
+	return state, description
 }
 
 // pendingJobFilter keeps optional Pending jobs from posting new statuses

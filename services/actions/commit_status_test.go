@@ -4,6 +4,7 @@
 package actions
 
 import (
+	"context"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -99,6 +100,74 @@ func TestCreateCommitStatus_Dedupe(t *testing.T) {
 	statuses = findCommitStatusesForContext(t, repo.ID, commit.ID.String(), expectedContext)
 	require.Len(t, statuses, 3)
 	assert.Equal(t, commitstatus.CommitStatusSuccess, statuses[2].State)
+}
+
+func TestCreateCommitStatus_StepConclusions(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 4})
+	branch := unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: repo.ID, Name: repo.DefaultBranch})
+
+	cases := []struct {
+		name      string
+		taskID    int64
+		steps     []actions_model.ActionTaskStep
+		wantState commitstatus.CommitStatusState
+		wantDesc  string
+	}{
+		{name: "normal success", taskID: 99601, steps: []actions_model.ActionTaskStep{{Name: "build", Status: actions_model.StatusSuccess}}, wantState: commitstatus.CommitStatusSuccess},
+		{name: "success with failed step", taskID: 99602, steps: []actions_model.ActionTaskStep{{Name: "tests", Status: actions_model.StatusFailure}}, wantState: commitstatus.CommitStatusFailure, wantDesc: `Step "tests" concluded failure`},
+		{name: "success with cancelled step", taskID: 99603, steps: []actions_model.ActionTaskStep{{Name: "cleanup", Status: actions_model.StatusCancelled}}, wantState: commitstatus.CommitStatusFailure, wantDesc: `Step "cleanup" concluded cancelled`},
+		{name: "success with skipped step", taskID: 99604, steps: []actions_model.ActionTaskStep{{Name: "optional", Status: actions_model.StatusSkipped}}, wantState: commitstatus.CommitStatusSuccess},
+		{name: "continue-on-error success conclusion", taskID: 99605, steps: []actions_model.ActionTaskStep{{Name: "allowed failure", Status: actions_model.StatusSuccess}}, wantState: commitstatus.CommitStatusSuccess},
+		{name: "continue-on-error failure conclusion", taskID: 99606, steps: []actions_model.ActionTaskStep{{Name: "unexpected failure", Status: actions_model.StatusFailure}}, wantState: commitstatus.CommitStatusFailure, wantDesc: `Step "unexpected failure" concluded failure`},
+		{name: "no task", wantState: commitstatus.CommitStatusSuccess},
+		{name: "empty steps", taskID: 99607, wantState: commitstatus.CommitStatusSuccess},
+	}
+
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			run := &actions_model.ActionRun{
+				ID: 99610 + int64(i), Index: 99610 + int64(i), RepoID: repo.ID, Repo: repo, OwnerID: repo.OwnerID, TriggerUserID: repo.OwnerID,
+				WorkflowID: "step-conclusions.yaml", CommitSHA: branch.CommitID,
+			}
+			require.NoError(t, db.Insert(t.Context(), run))
+			job := &actions_model.ActionRunJob{
+				ID: 99710 + int64(i), RunID: run.ID, RepoID: repo.ID, OwnerID: repo.OwnerID,
+				Name: tc.name, Status: actions_model.StatusSuccess, TaskID: tc.taskID,
+			}
+			require.NoError(t, db.Insert(t.Context(), job))
+			for j := range tc.steps {
+				step := tc.steps[j]
+				step.TaskID = tc.taskID
+				step.RepoID = repo.ID
+				step.Index = int64(j)
+				require.NoError(t, db.Insert(t.Context(), &step))
+			}
+
+			require.NoError(t, createCommitStatus(t.Context(), repo, "push", branch.CommitID, "", run, job, nil))
+			statuses := findCommitStatusesForContext(t, repo.ID, branch.CommitID, "step-conclusions.yaml / "+tc.name+" (push)")
+			require.Len(t, statuses, 1)
+			assert.Equal(t, tc.wantState, statuses[0].State)
+			if tc.wantDesc != "" {
+				assert.Equal(t, tc.wantDesc, statuses[0].Description)
+			}
+		})
+	}
+}
+
+func TestGetCommitStatusForJob_StepLoadFailure(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	job := &actions_model.ActionRunJob{ID: 99620, Status: actions_model.StatusSuccess, TaskID: 99621}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := actions_model.GetTaskStepsByTaskID(ctx, job.TaskID)
+	require.Error(t, err)
+
+	state, description := getCommitStatusForJob(ctx, job)
+	assert.Equal(t, commitstatus.CommitStatusSuccess, state)
+	assert.Equal(t, "Successful in 0s", description)
 }
 
 func TestCreateCommitStatus_HidesOptionalPendingJobs(t *testing.T) {
