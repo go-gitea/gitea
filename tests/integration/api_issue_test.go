@@ -117,6 +117,20 @@ func testAPIListIssues(t *testing.T) {
 		assert.EqualValues(t, 1, apiIssues[1].Milestone.ID)
 	}
 
+	// test labels filter, it matches all labels: label1 is on issues 1 and 2, label2 on issues 1 and 5
+	issueLabel := &issues_model.IssueLabel{IssueID: 1, LabelID: 2}
+	assert.NoError(t, db.Insert(t.Context(), issueLabel))
+	defer func() {
+		_, err := db.DeleteByBean(t.Context(), issueLabel)
+		assert.NoError(t, err)
+	}()
+	link.RawQuery = url.Values{"state": {"all"}, "labels": {"label1,label2"}}.Encode()
+	resp = MakeRequest(t, NewRequest(t, "GET", link.String()).AddTokenAuth(token), http.StatusOK)
+	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
+	if assert.Len(t, apiIssues, 1) {
+		assert.EqualValues(t, 1, apiIssues[0].ID)
+	}
+
 	link.RawQuery = url.Values{"state": {"all"}, "created_by": {"user2"}}.Encode()
 	resp = MakeRequest(t, NewRequest(t, "GET", link.String()).AddTokenAuth(token), http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
@@ -470,13 +484,13 @@ func testAPISearchIssuesWithLabels(t *testing.T) {
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
 	assert.Len(t, apiIssues, 2)
 
-	// multiple labels (AND: issues must have ALL labels)
+	// multiple labels
 	query.Set("labels", "label1,label2")
 	link.RawQuery = query.Encode()
 	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
-	assert.Empty(t, apiIssues)
+	assert.Len(t, apiIssues, 2)
 
 	// an org label
 	query.Set("labels", "orglabel4")
@@ -486,22 +500,22 @@ func testAPISearchIssuesWithLabels(t *testing.T) {
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
 	assert.Len(t, apiIssues, 1)
 
-	// org and repo label (AND: no issue has both label2 and orglabel4)
+	// org and repo label
 	query.Set("labels", "label2,orglabel4")
 	query.Add("state", "all")
 	link.RawQuery = query.Encode()
 	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
-	assert.Empty(t, apiIssues)
+	assert.Len(t, apiIssues, 2)
 
-	// org and repo label which share the same issue (AND: only issue 2 has both)
+	// org and repo label which share the same issue
 	query.Set("labels", "label1,orglabel4")
 	link.RawQuery = query.Encode()
 	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
-	assert.Len(t, apiIssues, 1)
+	assert.Len(t, apiIssues, 2)
 }
 
 func testAPIIssueContentVersion(t *testing.T) {
