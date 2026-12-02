@@ -1903,7 +1903,7 @@
   "repo.pulls.merge_style_short.squash": "スカッシュ",
   "repo.pulls.merge_style_short.fast-forward-only": "ファストフォワード",
   "repo.pulls.auto_merge_enabled": "このプルリクエストで自動マージを有効にしました。",
-  "repo.pulls.auto_merge_enabled_desc": "自動マージ (%[2]s) が %[1]s により有効化されています。 このプルリクエストはすべての要件が満たされたとき自動的にマージされます。",
+  "repo.pulls.auto_merge_enabled_desc": "自動マージ (%[2]s) が %[1]s により有効化されています。 このプルリクエストはすべての要件が満たされると自動的にマージされます。",
   "repo.pulls.auto_merge_cancel_schedule": "自動マージを無効化",
   "repo.pulls.auto_merge_not_scheduled": "このプルリクエストでは自動マージが有効化されていません。",
   "repo.pulls.auto_merge_canceled_schedule": "このプルリクエストで自動マージを無効にしました。",
