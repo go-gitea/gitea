@@ -12,10 +12,8 @@
 			{{end}}
 		</h2>
 		{{template "base/alert" .}}
-		{{if .IsImmutable}}
-			<div class="ui info message">{{ctx.Locale.Tr "repo.release.immutable_locked"}}</div>
-		{{else if .Repository.IsImmutableReleasesEnabled ctx}}
-			<div class="ui info message">{{ctx.Locale.Tr "repo.release.immutable_notice"}}</div>
+		{{if or .IsImmutable (.Repository.IsImmutableReleasesEnabled ctx)}}
+			<div class="ui info message">{{ctx.Locale.Tr (Iif .IsImmutable "repo.release.immutable_locked" "repo.release.immutable_notice")}}</div>
 		{{end}}
 
 		<form class="ui form form-fetch-action" action="{{.Link}}" id="new-release" method="post" data-global-init="initReleaseEditForm"

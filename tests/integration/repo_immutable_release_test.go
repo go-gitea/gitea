@@ -41,7 +41,7 @@ func TestImmutableRelease(t *testing.T) {
 		req := NewRequest(t, "GET", fmt.Sprintf("/%s/%s/releases/edit/imm-1", owner.Name, repo.Name))
 		htmlDoc := NewHTMLParser(t, session.MakeRequest(t, req, http.StatusOK).Body)
 		assert.Contains(t, htmlDoc.doc.Find(".ui.info.message").Text(), "You cannot change the tag, target or assets")
-		assert.Equal(t, 0, htmlDoc.doc.Find(".dropzone").Length())
+		AssertHTMLElement(t, htmlDoc, ".dropzone", 0)
 
 		relURL := fmt.Sprintf("%s/releases/%d", base, rel.ID)
 		MakeRequest(t, NewRequest(t, "POST", relURL+"/assets?name=a.txt").AddTokenAuth(token), http.StatusUnprocessableEntity)
@@ -62,10 +62,9 @@ func TestImmutableRelease(t *testing.T) {
 		_, _, err = gitcmd.NewCommand("push", "origin", ":refs/tags/imm-1").WithDir(dstPath).RunStdString(t.Context())
 		assert.NoError(t, err)
 
-		var draft api.Release
-		DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", base+"/releases", &api.CreateReleaseOption{
+		draft := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", base+"/releases", &api.CreateReleaseOption{
 			TagName: "imm-draft", Target: "master", Title: "draft", IsDraft: true,
-		}).AddTokenAuth(token), http.StatusCreated), &draft)
+		}).AddTokenAuth(token), http.StatusCreated), &api.Release{})
 		_, _, err = gitcmd.NewCommand("tag", "imm-draft").WithDir(dstPath).RunStdString(t.Context())
 		require.NoError(t, err)
 		_, _, err = gitcmd.NewCommand("push", "origin", "refs/tags/imm-draft").WithDir(dstPath).RunStdString(t.Context())
@@ -74,9 +73,7 @@ func TestImmutableRelease(t *testing.T) {
 		assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Release{ID: draft.ID}).IsDraft)
 
 		patchRepo(&api.EditRepoOption{HasReleases: new(false)})
-		var apiRepo api.Repository
-		DecodeJSON(t, patchRepo(&api.EditRepoOption{ImmutableReleases: new(true)}), &apiRepo)
-		assert.False(t, apiRepo.HasReleases)
+		assert.False(t, DecodeJSON(t, patchRepo(&api.EditRepoOption{ImmutableReleases: new(true)}), &api.Repository{}).HasReleases)
 
 		patchRepo(&api.EditRepoOption{Name: new("repo1-moved")})
 		unittest.AssertExistsAndLoadBean(t, &repo_model.ImmutableTag{LowerOwnerName: owner.LowerName, LowerRepoName: "repo1-moved", TagName: "imm-1"})

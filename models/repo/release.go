@@ -84,7 +84,7 @@ type Release struct {
 	IsDraft          bool               `xorm:"NOT NULL DEFAULT false"`
 	IsPrerelease     bool               `xorm:"NOT NULL DEFAULT false"`
 	IsTag            bool               `xorm:"NOT NULL DEFAULT false"` // will be true only if the record is a tag and has no related releases
-	IsImmutable      bool               `xorm:"NOT NULL DEFAULT false"` // stays true after the release is deleted, the row is then a locked tag
+	IsImmutable      bool               `xorm:"NOT NULL DEFAULT false"` // stays set on the tag row after the release is deleted
 	Attachments      []*Attachment      `xorm:"-"`
 	CreatedUnix      timeutil.TimeStamp `xorm:"INDEX"`
 	PublishedUnix    timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`

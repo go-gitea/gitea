@@ -122,9 +122,6 @@ func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.Us
 					TagName: rel.TagName,
 				}
 			}
-			if err := repo_model.CheckImmutableTagPaths(ctx, rel.Repo, git.RefNameFromTag(rel.TagName)); err != nil {
-				return err
-			}
 
 			target := util.IfZero(rel.Target, rel.Repo.DefaultBranch)
 			commit, err := gitRepo.GetCommit(ctx, target)
@@ -241,7 +238,7 @@ func CreateRelease(ctx context.Context, gitRepo *git.Repository, rel *repo_model
 
 	rel.Title = util.EllipsisDisplayString(rel.Title, 255)
 	if err = db.WithTx(ctx, func(ctx context.Context) error {
-		if err := repo_model.LockRelease(ctx, rel.Repo, rel); err != nil {
+		if err := repo_model.LockRelease(ctx, rel); err != nil {
 			return err
 		}
 		if err := db.Insert(ctx, rel); err != nil {
@@ -363,7 +360,7 @@ func UpdateRelease(ctx context.Context, doer *user_model.User, gitRepo *git.Repo
 	}
 
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
-		if err = repo_model.LockRelease(ctx, rel.Repo, rel); err != nil {
+		if err = repo_model.LockRelease(ctx, rel); err != nil {
 			return err
 		}
 
@@ -460,9 +457,6 @@ func DeleteReleaseByID(ctx context.Context, repo *repo_model.Repository, rel *re
 			return ErrProtectedTagName{
 				TagName: rel.TagName,
 			}
-		}
-		if err := repo_model.CheckImmutableTagPaths(ctx, repo, git.RefNameFromTag(rel.TagName)); err != nil {
-			return err
 		}
 
 		stdout, _, err := gitcmd.NewCommand("tag", "-d").AddDashesAndList(rel.TagName).WithRepo(repo).RunStdString(ctx)

@@ -508,6 +508,6 @@ func TestRelease_Immutable(t *testing.T) {
 	tag.IsTag = true
 	assert.NoError(t, DeleteReleaseByID(t.Context(), repo, tag, user, true))
 	assert.ErrorIs(t, CreateRelease(t.Context(), gitRepo, &repo_model.Release{
-		RepoID: repo.ID, Repo: repo, PublisherID: user.ID, Publisher: user, TagName: rel.TagName, Target: "master",
+		RepoID: repo.ID, Repo: repo, TagName: rel.TagName,
 	}, nil, "", ""), repo_model.ErrImmutableTag)
 }

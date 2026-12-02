@@ -21,7 +21,6 @@ A published immutable release never changes its tag, target, draft state or asse
 - A claimed name cannot be created again by the claiming repository or at a claimed path.
 - Rename and transfer copy the claims of the repository and its old path to the new path, owner rename copies all claims under the old name.
 - A repository cannot arrive at a path claiming one of its tag names, a pull mirror not at a path with any claim.
-- Case- or normalization-insensitive filesystems can map other ref names onto a claimed tag's loose ref file. Pushes, tag writes and arrivals are checked by creating the smaller of the written and claimed ref path sets in a scratch directory under the repository root and looking up the other.
 
 ## Accepted bypasses
 
@@ -29,4 +28,5 @@ A published immutable release never changes its tag, target, draft state or asse
 - Checks are not serialized with publication, so a write that passed its check can still change a release that locks meanwhile.
 - A migration rejected for a claimed name stays in its migrating state, and the API still serves its git content.
 - A branch named like a claimed tag wins in legacy short-name URLs (`/raw/<name>`, `/src/<name>`) and the API `raw` endpoint's `ref`.
+- On case- or normalization-insensitive filesystems, refs like `refs/tags/V1` or `refs/TAGS/v1` share the loose ref file of `refs/tags/v1`, so pushing them can change or delete an immutable tag.
 - No release attestations.

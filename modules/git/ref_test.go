@@ -4,30 +4,10 @@
 package git
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
-
-func TestHasTagPathCollision(t *testing.T) {
-	dir := t.TempDir()
-	collides := func(written ...RefName) bool {
-		ok, err := HasTagPathCollision(dir, written, []string{"v1", "rel/v2"})
-		require.NoError(t, err)
-		return ok
-	}
-	assert.False(t, collides("refs/tags/v1", "refs/tags/v3", "refs/heads/v1", "refs/tags/rel", "refs/tags/"))
-
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "a"), nil, 0o600))
-	_, err := os.Stat(filepath.Join(dir, "A"))
-	foldsCase := err == nil
-	assert.Equal(t, foldsCase, collides("refs/tags/v1", "refs/TAGS/v1"))
-	assert.Equal(t, foldsCase, collides("refs/tags/REL"))
-	assert.Equal(t, foldsCase, collides("refs/tags/REL", "refs/tags/a", "refs/tags/b"))
-}
 
 func TestRefName(t *testing.T) {
 	// Test branch names (with and without slash).
