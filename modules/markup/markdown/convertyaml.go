@@ -6,12 +6,12 @@ package markdown
 import (
 	"strings"
 
-	"code.gitea.io/gitea/modules/htmlutil"
-	"code.gitea.io/gitea/modules/svg"
+	"gitea.dev/modules/htmlutil"
+	"gitea.dev/modules/svg"
 
 	"github.com/yuin/goldmark/ast"
 	east "github.com/yuin/goldmark/extension/ast"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 func nodeToTable(meta *yaml.Node) ast.Node {
@@ -88,7 +88,7 @@ func nodeToDetails(g *ASTTransformer, meta *yaml.Node) ast.Node {
 		}
 	}
 	details := NewDetails()
-	details.SetAttributeString(g.renderInternal.SafeAttr("class"), g.renderInternal.SafeValue("frontmatter-content"))
+	details.SetAttributeString(g.internalVar.Value.SafeAttr("class"), g.internalVar.Value.SafeValue("frontmatter-content"))
 	summary := NewSummary()
 	summaryInnerHTML := htmlutil.HTMLFormat("%s %s", svg.RenderHTML("octicon-table", 12), strings.Join(keys, ", "))
 	summary.AppendChild(summary, NewRawHTML(summaryInnerHTML))

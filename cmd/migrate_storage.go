@@ -10,122 +10,133 @@ import (
 	"io/fs"
 	"strings"
 
-	actions_model "code.gitea.io/gitea/models/actions"
-	"code.gitea.io/gitea/models/db"
-	git_model "code.gitea.io/gitea/models/git"
-	packages_model "code.gitea.io/gitea/models/packages"
-	repo_model "code.gitea.io/gitea/models/repo"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/log"
-	packages_module "code.gitea.io/gitea/modules/packages"
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/modules/storage"
-	"code.gitea.io/gitea/services/versioned_migration"
+	actions_model "gitea.dev/models/actions"
+	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
+	packages_model "gitea.dev/models/packages"
+	repo_model "gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/log"
+	packages_module "gitea.dev/modules/packages"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/storage"
+	"gitea.dev/services/versioned_migration"
 
 	"github.com/urfave/cli/v3"
 )
 
-// CmdMigrateStorage represents the available migrate storage sub-command.
-var CmdMigrateStorage = &cli.Command{
-	Name:        "migrate-storage",
-	Usage:       "Migrate the storage",
-	Description: "Copies stored files from storage configured in app.ini to parameter-configured storage",
-	Action:      runMigrateStorage,
-	Flags: []cli.Flag{
-		&cli.StringFlag{
-			Name:    "type",
-			Aliases: []string{"t"},
-			Value:   "",
-			Usage:   "Type of stored files to copy.  Allowed types: 'attachments', 'lfs', 'avatars', 'repo-avatars', 'repo-archivers', 'packages', 'actions-log', 'actions-artifacts'",
+func newMigrateStorageCommand() *cli.Command {
+	return &cli.Command{
+		Name:        "migrate-storage",
+		Usage:       "Migrate the storage",
+		Description: "Copies stored files from storage configured in app.ini to parameter-configured storage",
+		Action:      runMigrateStorage,
+		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:    "type",
+				Aliases: []string{"t"},
+				Value:   "",
+				Usage:   "Type of stored files to copy.  Allowed types: 'attachments', 'lfs', 'avatars', 'repo-avatars', 'repo-archivers', 'packages', 'actions-log', 'actions-artifacts'",
+			},
+			&cli.StringFlag{
+				Name:    "storage",
+				Aliases: []string{"s"},
+				Value:   "",
+				Usage:   "New storage type: local (default), s3 or azureblob",
+			},
+			&cli.StringFlag{
+				Name:    "path",
+				Aliases: []string{"p"},
+				Value:   "",
+				Usage:   "New storage placement if store is local (leave blank for default)",
+			},
+			// S3 storage special configurations, `minio-*` aliases are deprecated
+			&cli.StringFlag{
+				Name:    "s3-endpoint",
+				Aliases: []string{"minio-endpoint"},
+				Value:   "",
+				Usage:   "S3 storage endpoint",
+			},
+			&cli.StringFlag{
+				Name:    "s3-access-key-id",
+				Aliases: []string{"minio-access-key-id"},
+				Value:   "",
+				Usage:   "S3 storage accessKeyID",
+			},
+			&cli.StringFlag{
+				Name:    "s3-secret-access-key",
+				Aliases: []string{"minio-secret-access-key"},
+				Value:   "",
+				Usage:   "S3 storage secretAccessKey",
+			},
+			&cli.StringFlag{
+				Name:    "s3-bucket",
+				Aliases: []string{"minio-bucket"},
+				Value:   "",
+				Usage:   "S3 storage bucket",
+			},
+			&cli.StringFlag{
+				Name:    "s3-location",
+				Aliases: []string{"minio-location"},
+				Value:   "",
+				Usage:   "S3 storage location to create bucket",
+			},
+			&cli.StringFlag{
+				Name:    "s3-base-path",
+				Aliases: []string{"minio-base-path"},
+				Value:   "",
+				Usage:   "S3 storage base path on the bucket",
+			},
+			&cli.BoolFlag{
+				Name:    "s3-use-ssl",
+				Aliases: []string{"minio-use-ssl"},
+				Usage:   "Enable SSL for S3",
+			},
+			&cli.BoolFlag{
+				Name:    "s3-insecure-skip-verify",
+				Aliases: []string{"minio-insecure-skip-verify"},
+				Usage:   "Skip SSL verification",
+			},
+			&cli.StringFlag{
+				Name:    "s3-checksum-algorithm",
+				Aliases: []string{"minio-checksum-algorithm"},
+				Value:   "",
+				Usage:   "S3 checksum algorithm (default/md5)",
+			},
+			&cli.StringFlag{
+				Name:    "s3-bucket-lookup-type",
+				Aliases: []string{"minio-bucket-lookup-type"},
+				Value:   "",
+				Usage:   "S3 bucket lookup type",
+			},
+			// Azure Blob Storage special configurations
+			&cli.StringFlag{
+				Name:  "azureblob-endpoint",
+				Value: "",
+				Usage: "Azure Blob storage endpoint",
+			},
+			&cli.StringFlag{
+				Name:  "azureblob-account-name",
+				Value: "",
+				Usage: "Azure Blob storage account name",
+			},
+			&cli.StringFlag{
+				Name:  "azureblob-account-key",
+				Value: "",
+				Usage: "Azure Blob storage account key",
+			},
+			&cli.StringFlag{
+				Name:  "azureblob-container",
+				Value: "",
+				Usage: "Azure Blob storage container",
+			},
+			&cli.StringFlag{
+				Name:  "azureblob-base-path",
+				Value: "",
+				Usage: "Azure Blob storage base path",
+			},
 		},
-		&cli.StringFlag{
-			Name:    "storage",
-			Aliases: []string{"s"},
-			Value:   "",
-			Usage:   "New storage type: local (default), minio or azureblob",
-		},
-		&cli.StringFlag{
-			Name:    "path",
-			Aliases: []string{"p"},
-			Value:   "",
-			Usage:   "New storage placement if store is local (leave blank for default)",
-		},
-		// Minio Storage special configurations
-		&cli.StringFlag{
-			Name:  "minio-endpoint",
-			Value: "",
-			Usage: "Minio storage endpoint",
-		},
-		&cli.StringFlag{
-			Name:  "minio-access-key-id",
-			Value: "",
-			Usage: "Minio storage accessKeyID",
-		},
-		&cli.StringFlag{
-			Name:  "minio-secret-access-key",
-			Value: "",
-			Usage: "Minio storage secretAccessKey",
-		},
-		&cli.StringFlag{
-			Name:  "minio-bucket",
-			Value: "",
-			Usage: "Minio storage bucket",
-		},
-		&cli.StringFlag{
-			Name:  "minio-location",
-			Value: "",
-			Usage: "Minio storage location to create bucket",
-		},
-		&cli.StringFlag{
-			Name:  "minio-base-path",
-			Value: "",
-			Usage: "Minio storage base path on the bucket",
-		},
-		&cli.BoolFlag{
-			Name:  "minio-use-ssl",
-			Usage: "Enable SSL for minio",
-		},
-		&cli.BoolFlag{
-			Name:  "minio-insecure-skip-verify",
-			Usage: "Skip SSL verification",
-		},
-		&cli.StringFlag{
-			Name:  "minio-checksum-algorithm",
-			Value: "",
-			Usage: "Minio checksum algorithm (default/md5)",
-		},
-		&cli.StringFlag{
-			Name:  "minio-bucket-lookup-type",
-			Value: "",
-			Usage: "Minio bucket lookup type",
-		},
-		// Azure Blob Storage special configurations
-		&cli.StringFlag{
-			Name:  "azureblob-endpoint",
-			Value: "",
-			Usage: "Azure Blob storage endpoint",
-		},
-		&cli.StringFlag{
-			Name:  "azureblob-account-name",
-			Value: "",
-			Usage: "Azure Blob storage account name",
-		},
-		&cli.StringFlag{
-			Name:  "azureblob-account-key",
-			Value: "",
-			Usage: "Azure Blob storage account key",
-		},
-		&cli.StringFlag{
-			Name:  "azureblob-container",
-			Value: "",
-			Usage: "Azure Blob storage container",
-		},
-		&cli.StringFlag{
-			Name:  "azureblob-base-path",
-			Value: "",
-			Usage: "Azure Blob storage base path",
-		},
-	},
+	}
 }
 
 func migrateAttachments(ctx context.Context, dstStorage storage.ObjectStorage) error {
@@ -249,21 +260,24 @@ func runMigrateStorage(ctx context.Context, cmd *cli.Command) error {
 			&setting.Storage{
 				Path: p,
 			})
-	case string(setting.MinioStorageType):
-		dstStorage, err = storage.NewMinioStorage(
+	case "minio":
+		log.Warn("Deprecation: --storage=minio is deprecated, please use --storage=s3 instead")
+		fallthrough
+	case string(setting.S3StorageType):
+		dstStorage, err = storage.NewS3Storage(
 			ctx,
 			&setting.Storage{
-				MinioConfig: setting.MinioStorageConfig{
-					Endpoint:           cmd.String("minio-endpoint"),
-					AccessKeyID:        cmd.String("minio-access-key-id"),
-					SecretAccessKey:    cmd.String("minio-secret-access-key"),
-					Bucket:             cmd.String("minio-bucket"),
-					Location:           cmd.String("minio-location"),
-					BasePath:           cmd.String("minio-base-path"),
-					UseSSL:             cmd.Bool("minio-use-ssl"),
-					InsecureSkipVerify: cmd.Bool("minio-insecure-skip-verify"),
-					ChecksumAlgorithm:  cmd.String("minio-checksum-algorithm"),
-					BucketLookUpType:   cmd.String("minio-bucket-lookup-type"),
+				S3Config: setting.S3StorageConfig{
+					Endpoint:           cmd.String("s3-endpoint"),
+					AccessKeyID:        cmd.String("s3-access-key-id"),
+					SecretAccessKey:    cmd.String("s3-secret-access-key"),
+					Bucket:             cmd.String("s3-bucket"),
+					Location:           cmd.String("s3-location"),
+					BasePath:           cmd.String("s3-base-path"),
+					UseSSL:             cmd.Bool("s3-use-ssl"),
+					InsecureSkipVerify: cmd.Bool("s3-insecure-skip-verify"),
+					ChecksumAlgorithm:  cmd.String("s3-checksum-algorithm"),
+					BucketLookUpType:   cmd.String("s3-bucket-lookup-type"),
 				},
 			})
 	case string(setting.AzureBlobStorageType):

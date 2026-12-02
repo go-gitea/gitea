@@ -7,24 +7,27 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"unicode"
 
-	"code.gitea.io/gitea/modules/markup/common"
-	"code.gitea.io/gitea/modules/util"
+	"gitea.dev/modules/markup/common"
+	"gitea.dev/modules/util"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
 
 func shortLinkProcessor(ctx *RenderContext, node *html.Node) {
+	start := 0
 	next := node.NextSibling
 	for node != nil && node != next {
-		m := globalVars().shortLinkPattern.FindStringSubmatchIndex(node.Data)
+		data := node.Data[start:]
+		m := globalVars().shortLinkPattern.FindStringSubmatchIndex(data)
 		if m == nil {
 			return
 		}
 
-		content := node.Data[m[2]:m[3]]
-		tail := node.Data[m[4]:m[5]]
+		content := data[m[2]:m[3]]
+		tail := data[m[4]:m[5]]
 		props := make(map[string]string)
 
 		// MediaWiki uses [[link|text]], while GitHub uses [[text|link]]
@@ -33,10 +36,11 @@ func shortLinkProcessor(ctx *RenderContext, node *html.Node) {
 		// Of text and link contents
 		sl := strings.SplitSeq(content, "|")
 		for v := range sl {
-			if found := strings.Contains(v, "="); !found {
+			before, after, hasKeyValue := strings.Cut(v, "=")
+			if !hasKeyValue {
 				// There is no equal in this argument; this is a mandatory arg
 				if props["name"] == "" {
-					if IsFullURLString(v) {
+					if checkLink := common.CheckLinkURLScheme(v); checkLink.HasScheme {
 						// If we clearly see it is a link, we save it so
 
 						// But first we need to ensure, that if both mandatory args provided
@@ -53,9 +57,6 @@ func shortLinkProcessor(ctx *RenderContext, node *html.Node) {
 					props["link"] = strings.TrimSpace(v)
 				}
 			} else {
-				// There is an equal; optional argument.
-
-				before, after, _ := strings.Cut(v, "=")
 				key, val := before, html.UnescapeString(after)
 
 				// When parsing HTML, x/net/html will change all quotes which are
@@ -99,8 +100,14 @@ func shortLinkProcessor(ctx *RenderContext, node *html.Node) {
 		// fast path: empty string, ignore
 		case "":
 			// leave image as false
-		case ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".gif", ".bmp", ".ico", ".svg":
+		case ".avif", ".jpg", ".jpeg", ".jxl", ".png", ".tif", ".tiff", ".webp", ".gif", ".bmp", ".ico", ".svg":
 			image = true
+		}
+
+		checkLink := common.CheckLinkURLScheme(link)
+		if !checkLink.AllowToLinkify {
+			start += m[1]
+			continue
 		}
 
 		childNode := &html.Node{}
@@ -112,10 +119,9 @@ func shortLinkProcessor(ctx *RenderContext, node *html.Node) {
 			DataAtom:   atom.A,
 		}
 		childNode.Parent = linkNode
-		absoluteLink := IsFullURLString(link)
 		// FIXME: it should be fully refactored in the future, it uses various hacky approaches to guess how to encode a path for wiki
 		// When a link contains "/", then we assume that the user has provided a well-encoded link.
-		if !absoluteLink && !strings.Contains(link, "/") {
+		if !checkLink.HasScheme && !strings.Contains(link, "/") {
 			// So only guess for links without "/".
 			if image {
 				link = strings.ReplaceAll(link, " ", "+")
@@ -155,7 +161,8 @@ func shortLinkProcessor(ctx *RenderContext, node *html.Node) {
 			childNode.Data = name
 		}
 		linkNode.Attr = []html.Attribute{{Key: "href", Val: link}}
-		replaceContent(node, m[0], m[1], linkNode)
+		replaceContent(node, start+m[0], start+m[1], linkNode)
+		start = 0
 		node = node.NextSibling.NextSibling
 	}
 }
@@ -163,18 +170,18 @@ func shortLinkProcessor(ctx *RenderContext, node *html.Node) {
 // linkProcessor creates links for any HTTP or HTTPS URL not captured by
 // markdown.
 func linkProcessor(ctx *RenderContext, node *html.Node) {
+	truncatedWordLen := 0
+	if util.IsLikelyEllipsisLeftPart(node.Data) {
+		truncatedWordLen = len(node.Data) - 1 - strings.LastIndexFunc(node.Data, unicode.IsSpace)
+	}
 	next := node.NextSibling
 	for node != nil && node != next {
-		m := common.GlobalVars().LinkRegex.FindStringIndex(node.Data)
-		if m == nil {
+		m := common.GlobalVars().LinkifyRegex.FindStringIndex(node.Data)
+		if m == nil || len(node.Data)-m[0] <= truncatedWordLen {
 			return
 		}
 
 		uri := node.Data[m[0]:m[1]]
-		remaining := node.Data[m[1]:]
-		if util.IsLikelyEllipsisLeftPart(remaining) {
-			return
-		}
 		replaceContent(node, m[0], m[1], createLink(ctx, uri, uri, "" /*link*/))
 		node = node.NextSibling.NextSibling
 	}
@@ -184,7 +191,7 @@ func linkProcessor(ctx *RenderContext, node *html.Node) {
 func descriptionLinkProcessor(ctx *RenderContext, node *html.Node) {
 	next := node.NextSibling
 	for node != nil && node != next {
-		m := common.GlobalVars().LinkRegex.FindStringIndex(node.Data)
+		m := common.GlobalVars().LinkifyRegex.FindStringIndex(node.Data)
 		if m == nil {
 			return
 		}

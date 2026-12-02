@@ -13,14 +13,16 @@ import (
 	"strconv"
 	"strings"
 
-	"code.gitea.io/gitea/modules/util"
-	"code.gitea.io/gitea/modules/validation"
+	"gitea.dev/modules/packages"
+	"gitea.dev/modules/util"
+	"gitea.dev/modules/validation"
 )
 
 var (
-	ErrMissingPKGINFOFile = util.NewInvalidArgumentErrorf("PKGINFO file is missing")
-	ErrInvalidName        = util.NewInvalidArgumentErrorf("package name is invalid")
-	ErrInvalidVersion     = util.NewInvalidArgumentErrorf("package version is invalid")
+	ErrMissingPKGINFOFile  = util.NewInvalidArgumentErrorf("PKGINFO file is missing")
+	ErrInvalidName         = util.NewInvalidArgumentErrorf("package name is invalid")
+	ErrInvalidVersion      = util.NewInvalidArgumentErrorf("package version is invalid")
+	ErrPackageInfoTooLarge = util.NewInvalidArgumentErrorf("PKGINFO contains too many entries")
 )
 
 const (
@@ -36,6 +38,8 @@ const (
 	RepositoryVersion = "_repository"
 
 	NoArch = "noarch"
+
+	maxPackageInfoEntries = 1024
 )
 
 // https://wiki.alpinelinux.org/wiki/Apk_spec
@@ -71,7 +75,7 @@ type FileMetadata struct {
 }
 
 // ParsePackage parses the Alpine package file
-func ParsePackage(r io.Reader) (*Package, error) {
+func ParsePackage(r packages.SizedReader) (*Package, error) {
 	// Alpine packages are concated .tar.gz streams. Usually the first stream contains the package metadata.
 
 	br := bufio.NewReader(r) // needed for gzip Multistream
@@ -84,10 +88,11 @@ func ParsePackage(r io.Reader) (*Package, error) {
 	}
 	defer gzr.Close()
 
+	limited := packages.NewArchiveLimitedReader(gzr, r.Size())
 	for {
 		gzr.Multistream(false)
 
-		tr := tar.NewReader(gzr)
+		tr := tar.NewReader(limited)
 		for {
 			hd, err := tr.Next()
 			if err == io.EOF {
@@ -105,8 +110,12 @@ func ParsePackage(r io.Reader) (*Package, error) {
 
 				// drain the reader
 				for {
-					if _, err := tr.Next(); err != nil {
+					_, err := tr.Next()
+					if err == io.EOF {
 						break
+					}
+					if err != nil {
+						return nil, err
 					}
 				}
 
@@ -185,10 +194,16 @@ func ParsePackageInfo(r io.Reader) (*Package, error) {
 			p.FileMetadata.InstallIf = value
 		case "provides":
 			if value != "" {
+				if len(p.FileMetadata.Provides)+len(p.FileMetadata.Dependencies) >= maxPackageInfoEntries {
+					return nil, ErrPackageInfoTooLarge
+				}
 				p.FileMetadata.Provides = append(p.FileMetadata.Provides, value)
 			}
 		case "depend":
 			if value != "" {
+				if len(p.FileMetadata.Provides)+len(p.FileMetadata.Dependencies) >= maxPackageInfoEntries {
+					return nil, ErrPackageInfoTooLarge
+				}
 				p.FileMetadata.Dependencies = append(p.FileMetadata.Dependencies, value)
 			}
 		case "provider_priority":
