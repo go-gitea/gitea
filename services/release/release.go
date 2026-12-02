@@ -79,7 +79,7 @@ func assertReleaseMutable(old, rel *repo_model.Release, assetsChanged bool) erro
 		field = "tag_name"
 	case rel.Target != old.Target:
 		field = "target_commitish"
-	case rel.IsDraft || rel.IsTag: // demoting to a tag would free the tag for deletion
+	case rel.IsDraft:
 		field = "state"
 	case assetsChanged:
 		field = "assets"
@@ -348,8 +348,7 @@ func UpdateRelease(ctx context.Context, doer *user_model.User, gitRepo *git.Repo
 
 	rel.IsImmutable = oldRelease.IsImmutable
 	if oldRelease.IsImmutable && !oldRelease.IsTag {
-		assetsChanged := len(addAttachmentUUIDs) > 0 || len(delAttachmentUUIDs) > 0 || len(editAttachments) > 0
-		if err := assertReleaseMutable(oldRelease, rel, assetsChanged); err != nil {
+		if err := assertReleaseMutable(oldRelease, rel, len(addAttachmentUUIDs)+len(delAttachmentUUIDs)+len(editAttachments) > 0); err != nil {
 			return err
 		}
 	} else if err := repo_model.CheckTagMutable(ctx, rel.Repo, rel.TagName); err != nil {

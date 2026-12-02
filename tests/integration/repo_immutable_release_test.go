@@ -55,6 +55,8 @@ func TestImmutableRelease(t *testing.T) {
 		require.NoError(t, err)
 		_, _, err = gitcmd.NewCommand("push", "--force", "origin", "refs/tags/imm-1").WithDir(dstPath).RunStdString(t.Context())
 		assert.ErrorContains(t, err, "Tag imm-1 is immutable")
+		_, _, err = gitcmd.NewCommand("push", "origin", "refs/tags/imm-1:refs/tags/IMM-1").WithDir(dstPath).RunStdString(t.Context())
+		assert.ErrorContains(t, err, "Tag IMM-1 is immutable")
 		_, _, err = gitcmd.NewCommand("push", "origin", ":refs/tags/imm-1").WithDir(dstPath).RunStdString(t.Context())
 		assert.ErrorContains(t, err, "Tag imm-1 is immutable")
 
@@ -77,5 +79,8 @@ func TestImmutableRelease(t *testing.T) {
 		var apiRepo api.Repository
 		DecodeJSON(t, patchRepo(&api.EditRepoOption{ImmutableReleases: new(true)}), &apiRepo)
 		assert.False(t, apiRepo.HasReleases)
+
+		patchRepo(&api.EditRepoOption{Name: new("repo1-moved")})
+		unittest.AssertExistsAndLoadBean(t, &repo_model.ImmutableTag{LowerOwnerName: owner.LowerName, LowerRepoName: "repo1-moved", TagName: "imm-1"})
 	})
 }

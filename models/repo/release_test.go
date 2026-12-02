@@ -116,13 +116,21 @@ func TestImmutableTag(t *testing.T) {
 		RepoID: repo.ID, LowerOwnerName: strings.ToLower(repo.OwnerName), LowerRepoName: repo.LowerName, TagName: "V1.1",
 	}))
 	assert.ErrorIs(t, CheckTagMutable(t.Context(), repo, "V1.1"), ErrImmutableTag)
-	assert.NoError(t, CheckTagMutable(t.Context(), repo, "v1.1"))
+	assert.ErrorIs(t, CheckTagMutable(t.Context(), repo, "v1.1"), ErrImmutableTag)
+	assert.NoError(t, CheckTagMutable(t.Context(), repo, "v1.2"))
 
 	successor := &Repository{ID: unittest.NonexistentID, OwnerName: repo.OwnerName, LowerName: repo.LowerName}
 	assert.ErrorIs(t, CheckTagMutable(t.Context(), successor, "V1.1"), ErrImmutableTag)
 	assert.ErrorIs(t, CheckTagMutable(t.Context(), &Repository{ID: repo.ID, OwnerName: "new-owner", LowerName: "renamed"}, "V1.1"), ErrImmutableTag)
 
-	assert.NoError(t, db.Insert(t.Context(), &Release{RepoID: repo.ID, TagName: "V1.1", IsTag: true}, &Release{RepoID: successor.ID, TagName: "V1.1", IsTag: true}))
-	assert.NoError(t, CheckImmutableTagConflicts(t.Context(), repo.ID, repo.OwnerName, repo.LowerName))
-	assert.ErrorIs(t, CheckImmutableTagConflicts(t.Context(), successor.ID, repo.OwnerName, repo.LowerName), ErrImmutableTag)
+	assert.NoError(t, ReserveImmutableTagsAtPath(t.Context(), successor, "New-Owner", "Moved"))
+	assert.NoError(t, ReserveImmutableTagsAtPath(t.Context(), successor, "new-owner", "moved"))
+	unittest.AssertCount(t, &ImmutableTag{LowerOwnerName: "new-owner", LowerRepoName: "moved"}, 1)
+	assert.ErrorIs(t, CheckTagMutable(t.Context(), &Repository{ID: successor.ID, OwnerName: "new-owner", LowerName: "moved"}, "v1.1"), ErrImmutableTag)
+
+	assert.NoError(t, CheckImmutableTagConflicts(t.Context(), successor, repo.OwnerName, repo.LowerName))
+	assert.ErrorIs(t, CheckImmutableTagConflicts(t.Context(), &Repository{ID: successor.ID, IsMirror: true}, repo.OwnerName, repo.LowerName), ErrImmutableTag)
+	assert.NoError(t, db.Insert(t.Context(), &Release{RepoID: successor.ID, TagName: "v1.1", IsTag: true}))
+	assert.NoError(t, CheckImmutableTagConflicts(t.Context(), repo, repo.OwnerName, repo.LowerName))
+	assert.ErrorIs(t, CheckImmutableTagConflicts(t.Context(), successor, repo.OwnerName, repo.LowerName), ErrImmutableTag)
 }

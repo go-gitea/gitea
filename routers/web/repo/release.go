@@ -505,10 +505,8 @@ func NewReleasePost(ctx *context.Context) {
 			ctx.JSONError(ctx.Tr("repo.release.tag_name_invalid"))
 		case release_service.IsErrProtectedTagName(err):
 			ctx.JSONError(ctx.Tr("repo.release.tag_name_protected"))
-		case errors.Is(err, repo_model.ErrImmutableTag):
-			ctx.JSONError(ctx.Tr("repo.release.tag_name_immutable"))
 		default:
-			ctx.ServerErrorAuto(err)
+			ctx.JSONErrorAuto(err)
 		}
 	}
 
@@ -677,8 +675,6 @@ func EditReleasePost(ctx *context.Context) {
 		rel, addAttachmentUUIDs, delAttachmentUUIDs, editAttachments, makeLatest); err != nil {
 		if errors.Is(err, release_service.ErrImmutableRelease) {
 			ctx.JSONError(ctx.Tr("repo.release.immutable_locked"))
-		} else if errors.Is(err, repo_model.ErrImmutableTag) {
-			ctx.JSONError(ctx.Tr("repo.release.tag_name_immutable"))
 		} else {
 			ctx.JSONErrorAuto(err)
 		}

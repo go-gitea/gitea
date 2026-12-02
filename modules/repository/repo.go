@@ -281,7 +281,7 @@ func SyncReleasesWithTags(ctx context.Context, repo *repo_model.Repository, gitR
 			}
 		}
 		if !repo.IsMirror {
-			if err := repo_model.CheckImmutableTagConflicts(ctx, repo.ID, repo.OwnerName, repo.LowerName); err != nil {
+			if err := repo_model.CheckImmutableTagConflicts(ctx, repo, repo.OwnerName, repo.LowerName); err != nil {
 				return err
 			}
 		}

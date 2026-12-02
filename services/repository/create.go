@@ -330,6 +330,12 @@ func createRepositoryInDB(ctx context.Context, doer, u *user_model.User, repo *r
 		}
 	}
 
+	if repo.IsMirror {
+		if err = repo_model.CheckImmutableTagConflicts(ctx, repo, u.Name, repo.Name); err != nil {
+			return err
+		}
+	}
+
 	if err = db.Insert(ctx, repo); err != nil {
 		return err
 	}

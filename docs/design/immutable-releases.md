@@ -1,28 +1,33 @@
 # Immutable releases
 
-A published immutable release never changes its tag, target, draft state or assets, and its tag name is never reused by its repository or at the path it was published at. Behavior follows github.com as tested, not its docs.
+A published immutable release never changes its tag, target, draft state or assets. Its tag name stays reserved in its repository, at its path, and wherever that path redirects after renames and transfers. This holds against anyone with write or admin access to the repository or its owner. Behavior follows github.com where tested, except that GitHub does not carry reservations along renames and transfers.
 
 ## Data
 
 - `release.is_immutable` is only set by `LockRelease`. On an `is_tag` row it marks the tag of a deleted immutable release.
-- `immutable_tag` permanently claims an exact tag name for a `repo_id` and for the lowercased owner and repository name at lock time.
-- The Releases unit config `ImmutableReleases` enables it, `immutable_releases` in the API. Pull mirrors cannot enable it.
+- `immutable_tag` permanently claims a tag name for a `repo_id` and a lowercased path. Names match case-insensitively, because case-insensitive filesystems resolve `V1` and `v1` to the same ref.
+- The Releases unit config `ImmutableReleases` enables it, `immutable_releases` in the API. Pull mirrors cannot enable it. Removing the Releases unit resets the setting.
 
 ## Locking
 
-- A release locks when created published, when a draft or tag becomes a published release, and on any edit of an existing published release, like on GitHub.
+- A release locks when it is published, whether new, from a draft or from a tag, and on any edit of an already published release.
 - A tag push does not publish a draft while enabled.
 - Disabling keeps existing locks and claims.
-- Tag, target, draft state and assets are locked. Title, notes, prerelease and latest stay editable.
+- Title, notes, prerelease and latest stay editable.
 
 ## Tags
 
 - The tag of an existing immutable release cannot be moved or deleted.
 - Once the release is deleted, its tag can be deleted but never becomes a release again.
-- A claimed name cannot be created again by the claiming repository or at the claimed path.
-- A repository cannot arrive at a path with claims on its tag names. Fork and migration fail in `SyncReleasesWithTags`. Rename, transfer, owner rename and mirror conversion are rejected up front. A pull mirror itself is not covered.
+- A claimed name cannot be created again by the claiming repository or at a claimed path.
+- Rename and transfer copy the claims of the repository and its old path to the new path, owner rename copies all claims under the old owner name. Old paths redirect to the new ones.
+- A repository cannot arrive at a path that claims one of its tag names, and a pull mirror cannot arrive at a path with any claim.
 
-## Limits
+## Accepted bypasses
 
+- Site admins, direct database or disk access and `app.ini` are out of scope.
 - Checks are not serialized with publication, so a push, edit or asset change that passed its check can still change a release that locks meanwhile.
+- A migration rejected for a claimed name stays in its migrating state, and the API still serves its git content.
+- A branch named like a claimed tag wins in legacy short-name URLs (`/raw/<name>`, `/src/<name>`) and the API `raw` endpoint's `ref`. Tag URLs, archives and release downloads resolve the tag.
+- Tag names that differ only in Unicode normalization share one ref on macOS filesystems.
 - No release attestations.

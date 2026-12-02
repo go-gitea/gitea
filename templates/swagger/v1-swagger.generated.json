@@ -29309,7 +29309,7 @@
           "x-go-name": "IgnoreWhitespaceConflicts"
         },
         "immutable_releases": {
-          "description": "Whether published releases become immutable, existing releases lock when they are next edited",
+          "description": "Whether newly published releases are immutable, existing ones lock on their next edit",
           "type": "boolean",
           "x-go-name": "ImmutableReleases"
         },
@@ -32901,7 +32901,7 @@
           "x-go-name": "ID"
         },
         "immutable": {
-          "description": "Whether the release, its assets and its tag are locked against changes",
+          "description": "Whether the tag, target and assets are locked",
           "type": "boolean",
           "x-go-name": "IsImmutable"
         },

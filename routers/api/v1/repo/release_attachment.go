@@ -209,7 +209,6 @@ func CreateReleaseAttachment(ctx *context.APIContext) {
 		return
 	}
 
-	// Check if release exists an load release
 	releaseID := ctx.PathParamInt64("id")
 	if !checkReleaseMatchRepo(ctx, releaseID, "Cannot upload assets to an immutable release.") {
 		return
@@ -310,7 +309,6 @@ func EditReleaseAttachment(ctx *context.APIContext) {
 
 	form := web.GetForm[*api.EditAttachmentOptions](ctx)
 
-	// Check if release exists an load release
 	releaseID := ctx.PathParamInt64("id")
 	if !checkReleaseMatchRepo(ctx, releaseID, "name cannot be changed when release is immutable") {
 		return
@@ -383,7 +381,6 @@ func DeleteReleaseAttachment(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	// Check if release exists an load release
 	releaseID := ctx.PathParamInt64("id")
 	if !checkReleaseMatchRepo(ctx, releaseID, "Cannot delete asset from an immutable release") {
 		return

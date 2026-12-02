@@ -498,14 +498,14 @@ func TestRelease_Immutable(t *testing.T) {
 	assertLocked("tag_name", nil, func(rel *repo_model.Release) { rel.TagName = "v9.1" })
 	assertLocked("target_commitish", nil, func(rel *repo_model.Release) { rel.Target = "develop" })
 	assertLocked("state", nil, func(rel *repo_model.Release) { rel.IsDraft = true })
-	assertLocked("assets", []string{"uuid"}, func(*repo_model.Release) {})
+	assertLocked("assets", []string{"uuid"}, func(_rel *repo_model.Release) {})
 
 	assert.NoError(t, DeleteReleaseByID(t.Context(), repo, rel, user, false))
 	tag := unittest.AssertExistsAndLoadBean(t, &repo_model.Release{ID: rel.ID, IsTag: true, IsImmutable: true})
-	tag.IsTag, tag.IsDraft = false, true
+	tag.IsTag = false
 	assert.ErrorIs(t, updateRelease(tag, nil), repo_model.ErrImmutableTag)
 
-	tag.IsTag, tag.IsDraft = true, false
+	tag.IsTag = true
 	assert.NoError(t, DeleteReleaseByID(t.Context(), repo, tag, user, true))
 	assert.ErrorIs(t, CreateRelease(t.Context(), gitRepo, &repo_model.Release{
 		RepoID: repo.ID, Repo: repo, PublisherID: user.ID, Publisher: user, TagName: rel.TagName, Target: "master",

@@ -777,10 +777,6 @@ func handleSettingsPostConvert(ctx *context.Context) {
 		ctx.JSONErrorNotFound()
 		return
 	}
-	if err := repo_model.CheckImmutableTagConflicts(ctx, repo.ID, repo.OwnerName, repo.LowerName); err != nil {
-		ctx.JSONErrorAuto(err)
-		return
-	}
 	repo.IsMirror = false
 
 	if _, err := repo_service.CleanUpMigrateInfo(ctx, repo); err != nil {

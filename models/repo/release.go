@@ -291,7 +291,6 @@ func (opts FindReleasesOptions) ToConds() builder.Cond {
 		}
 	}
 
-	// searching stays case insensitive, only resolving a tag to a release is a git ref match
 	if opts.NamePattern.Has() && opts.NamePattern.Value() != "" {
 		cond = cond.And(db.BuildCaseInsensitiveLike("tag_name", opts.NamePattern.Value()))
 	}

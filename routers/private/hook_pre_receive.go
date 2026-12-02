@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -383,15 +384,13 @@ func preReceiveTag(ctx *preReceiveContext, newCommitID string, refFullName git.R
 			return
 		}
 	}
-	// a claimed name can never be created or moved again, and its tag is deletable once its release is gone
-	immutable := ctx.immutableTags.Contains(tagName)
+	// claimed names cannot be created or moved, deleting is allowed once the release is gone
+	immutable := ctx.immutableTags.Contains(strings.ToLower(tagName))
 	if immutable && git.IsEmptyCommitID(newCommitID) {
-		rel, err := repo_model.GetRelease(ctx, ctx.Repo.Repository.ID, tagName)
-		if err != nil && !repo_model.IsErrReleaseNotExist(err) {
+		if immutable, err = repo_model.IsImmutableReleaseTag(ctx, ctx.Repo.Repository.ID, tagName); err != nil {
 			ctx.PrivateInternalErrorf("Unable to check immutable release %s: %v", tagName, err)
 			return
 		}
-		immutable = rel != nil && rel.IsImmutable && !rel.IsTag
 	}
 	if immutable {
 		ctx.PrivateUserErrorf(http.StatusForbidden, "Tag %s is immutable", tagName)

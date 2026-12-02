@@ -9,6 +9,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	activities_model "gitea.dev/models/activities"
+	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -48,8 +49,10 @@ func TestTransferOwnership(t *testing.T) {
 	for _, ownerID := range []int64{0, sourceRepo.OwnerID, 1} {
 		require.NoError(t, actions_model.AddScopedWorkflowSource(t.Context(), ownerID, sourceRepo.ID))
 	}
+	require.NoError(t, db.Insert(t.Context(), &repo_model.ImmutableTag{RepoID: unittest.NonexistentID, LowerOwnerName: "org3", LowerRepoName: "repo3", TagName: "v1"}))
 	assert.NoError(t, AcceptTransferOwnership(t.Context(), sourceRepo, doer))
 
+	unittest.AssertExistsAndLoadBean(t, &repo_model.ImmutableTag{LowerOwnerName: "user1", LowerRepoName: "repo3", TagName: "v1"})
 	transferredRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
 	assert.EqualValues(t, 1, transferredRepo.OwnerID) // repo_transfer.yml id=1
 	unittest.AssertNotExistsBean(t, &repo_model.RepoTransfer{ID: 1})

@@ -199,8 +199,10 @@ func TestRenameUser(t *testing.T) {
 	t.Run("Normal", func(t *testing.T) {
 		oldUsername := user.Name
 		newUsername := "User_Rename"
+		require.NoError(t, db.Insert(t.Context(), &repo_model.ImmutableTag{RepoID: unittest.NonexistentID, LowerOwnerName: user.LowerName, LowerRepoName: "deleted", TagName: "v1"}))
 
 		assert.NoError(t, RenameUser(t.Context(), user, newUsername, user))
+		unittest.AssertExistsAndLoadBean(t, &repo_model.ImmutableTag{LowerOwnerName: "user_rename", LowerRepoName: "deleted", TagName: "v1"})
 		unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: user.ID, Name: newUsername, LowerName: strings.ToLower(newUsername)})
 
 		redirectUID, err := user_model.LookupUserRedirect(t.Context(), oldUsername)
