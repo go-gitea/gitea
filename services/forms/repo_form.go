@@ -79,7 +79,7 @@ type MigrateRepoForm struct {
 // RepoSettingForm form for changing repository settings
 type RepoSettingForm struct {
 	middleware.FormDefaultValidator
-	RepoName               string `binding:"TrimSpace;Required;AlphaDashDot;MaxSize(100)"`
+	RepoName               string `binding:"TrimSpace;AlphaDashDot;MaxSize(100)"`
 	Description            string `binding:"MaxSize(2048)"`
 	Website                string `binding:"ValidUrl;MaxSize(1024)"`
 	Interval               string
@@ -133,12 +133,15 @@ type RepoSettingForm struct {
 	PullsAllowMergeUpdate            bool
 	PullsAllowRebaseUpdate           bool
 	PullsDefaultUpdateStyle          string
+	PullsDefaultSquashMergeMessage   string
 	DefaultDeleteBranchAfterMerge    bool
 	DefaultAllowMaintainerEdit       bool
 	DefaultTargetBranch              string
+	PullsCreationRestriction         string `binding:"In(reader,member,writer)"`
 	EnableTimetracker                bool
 	AllowOnlyContributorsToTrackTime bool
 	EnableIssueDependencies          bool
+	IssuesCreationRestriction        string `binding:"In(reader,member,writer)"`
 
 	// Signing Settings
 	TrustModel string
@@ -159,6 +162,9 @@ type ProtectBranchForm struct {
 	EnableForcePush               string
 	ForcePushAllowlistUsers       string
 	ForcePushAllowlistTeams       string
+	EnableDeletion                string
+	DeletionAllowlistUsers        string
+	DeletionAllowlistTeams        string
 	EnableMergeWhitelist          bool
 	MergeWhitelistUsers           string
 	MergeWhitelistTeams           string
@@ -181,6 +187,15 @@ type ProtectBranchForm struct {
 	ProtectedFilePatterns         string
 	UnprotectedFilePatterns       string
 	BlockAdminMergeOverride       bool
+
+	RequireMergeQueue                      bool
+	MergeQueueMergeMethod                  string
+	MergeQueueMaxEntriesToBuild            int
+	MergeQueueMinEntriesToMerge            int
+	MergeQueueMaxEntriesToMerge            int
+	MergeQueueMinEntriesToMergeWaitMinutes int
+	MergeQueueGroupingStrategy             string
+	MergeQueueCheckResponseTimeoutMinutes  int
 }
 
 // WebhookForm form for changing web hook
@@ -205,6 +220,7 @@ type WebhookForm struct {
 	PullRequestReview        bool
 	PullRequestSync          bool
 	PullRequestReviewRequest bool
+	MergeGroup               bool
 	Wiki                     bool
 	Repository               bool
 	Release                  bool
@@ -413,28 +429,30 @@ type MergePullRequestForm struct {
 	middleware.FormDefaultValidator
 	// required: true
 	// enum: ["merge","rebase","rebase-merge","squash","fast-forward-only","manually-merged"]
-	Do                     string `json:"do" binding:"Required;In(merge,rebase,rebase-merge,squash,fast-forward-only,manually-merged)"`
-	MergeTitleField        string `json:"merge_title_field,omitempty"`
-	MergeMessageField      string `json:"merge_message_field,omitempty"`
-	MergeCommitID          string `json:"merge_commit_id,omitempty"` // only used for manually-merged
-	HeadCommitID           string `json:"head_commit_id,omitempty"`
-	ForceMerge             bool   `json:"force_merge,omitempty"`
-	MergeWhenChecksSucceed bool   `json:"merge_when_checks_succeed,omitempty"`
-	DeleteBranchAfterMerge *bool  `json:"delete_branch_after_merge,omitempty"`
+	Do                string `json:"do" binding:"Required;In(merge,rebase,rebase-merge,squash,fast-forward-only,manually-merged)"`
+	MergeTitleField   string `json:"merge_title_field,omitempty"`
+	MergeMessageField string `json:"merge_message_field,omitempty"`
+	MergeCommitID     string `json:"merge_commit_id,omitempty"` // only used for manually-merged
+	HeadCommitID      string `json:"head_commit_id,omitempty"`
+	ForceMerge        bool   `json:"force_merge,omitempty"`
+	// Merge once branch protection requirements like required status checks and approvals are met. Other checks are not awaited.
+	MergeWhenChecksSucceed bool  `json:"merge_when_checks_succeed,omitempty"`
+	DeleteBranchAfterMerge *bool `json:"delete_branch_after_merge,omitempty"`
+	HasMergeMessageField   bool  `form:"-" json:"-"`
 }
 
 func (f *MergePullRequestForm) UnmarshalJSON(b []byte) error {
 	// This is for backward compatibility, to support both field names like "do" and "Do",
 	// because old code doesn't have "json" tag for these fields
 	type aux struct {
-		Do1                string `json:"do"`
-		Do2                string `json:"Do"`
-		MergeTitleField1   string `json:"merge_title_field"`
-		MergeTitleField2   string `json:"MergeTitleField"`
-		MergeMessageField1 string `json:"merge_message_field"`
-		MergeMessageField2 string `json:"MergeMessageField"`
-		MergeCommitID1     string `json:"merge_commit_id"`
-		MergeCommitID2     string `json:"MergeCommitID"`
+		Do1                string  `json:"do"`
+		Do2                string  `json:"Do"`
+		MergeTitleField1   string  `json:"merge_title_field"`
+		MergeTitleField2   string  `json:"MergeTitleField"`
+		MergeMessageField1 *string `json:"merge_message_field"`
+		MergeMessageField2 *string `json:"MergeMessageField"`
+		MergeCommitID1     string  `json:"merge_commit_id"`
+		MergeCommitID2     string  `json:"MergeCommitID"`
 
 		HeadCommitID           string `json:"head_commit_id"`
 		ForceMerge             bool   `json:"force_merge"`
@@ -447,7 +465,10 @@ func (f *MergePullRequestForm) UnmarshalJSON(b []byte) error {
 	}
 	f.Do = util.IfZero(a.Do1, a.Do2)
 	f.MergeTitleField = util.IfZero(a.MergeTitleField1, a.MergeTitleField2)
-	f.MergeMessageField = util.IfZero(a.MergeMessageField1, a.MergeMessageField2)
+	f.MergeMessageField, f.HasMergeMessageField = "", false
+	if mergeMessageField := util.IfZero(a.MergeMessageField1, a.MergeMessageField2); mergeMessageField != nil {
+		f.MergeMessageField, f.HasMergeMessageField = *mergeMessageField, true
+	}
 	f.MergeCommitID = util.IfZero(a.MergeCommitID1, a.MergeCommitID2)
 	f.HeadCommitID = a.HeadCommitID
 	f.ForceMerge = a.ForceMerge
@@ -533,6 +554,7 @@ type NewReleaseForm struct {
 	Draft      bool
 	TagOnly    bool
 	Prerelease bool
+	MakeLatest bool
 	AddTagMsg  bool
 	Files      []string
 }
@@ -552,6 +574,7 @@ type EditReleaseForm struct {
 	Content    string `form:"content"`
 	Draft      string `form:"draft"`
 	Prerelease bool   `form:"prerelease"`
+	MakeLatest bool   `form:"make_latest"`
 	Files      []string
 }
 

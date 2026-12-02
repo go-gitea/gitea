@@ -57,6 +57,10 @@ type ProtectedBranchConfig struct {
 	EnableForcePushAllowlist      bool     `json:"enable_force_push_allowlist,omitzero"`
 	ForcePushAllowlistUserIDs     []int64  `json:"force_push_allowlist_user_ids,omitzero"`
 	ForcePushAllowlistTeamIDs     []int64  `json:"force_push_allowlist_team_ids,omitzero"`
+	CanDelete                     bool     `json:"can_delete,omitzero"`
+	EnableDeletionAllowlist       bool     `json:"enable_deletion_allowlist,omitzero"`
+	DeletionAllowlistUserIDs      []int64  `json:"deletion_allowlist_user_ids,omitzero"`
+	DeletionAllowlistTeamIDs      []int64  `json:"deletion_allowlist_team_ids,omitzero"`
 	EnableStatusCheck             bool     `json:"enable_status_check,omitzero"`
 	StatusCheckContexts           []string `json:"status_check_contexts,omitzero"`
 	EnableApprovalsWhitelist      bool     `json:"enable_approvals_whitelist,omitzero"`
@@ -73,6 +77,68 @@ type ProtectedBranchConfig struct {
 	ProtectedFilePatterns         string   `json:"protected_file_patterns,omitzero"`
 	UnprotectedFilePatterns       string   `json:"unprotected_file_patterns,omitzero"`
 	BlockAdminMergeOverride       bool     `json:"block_admin_merge_override,omitzero"`
+
+	RequireMergeQueue bool             `json:"require_merge_queue,omitzero"`
+	MergeQueue        MergeQueueConfig `json:"merge_queue,omitzero"`
+}
+
+type MergeQueueGroupingStrategy string
+
+const (
+	MergeQueueGroupingAllGreen  MergeQueueGroupingStrategy = "ALLGREEN"
+	MergeQueueGroupingHeadGreen MergeQueueGroupingStrategy = "HEADGREEN"
+)
+
+type MergeQueueConfig struct {
+	MergeMethod                  repo_model.MergeStyle      `json:"merge_method,omitzero"`
+	MaxEntriesToBuild            int                        `json:"max_entries_to_build,omitzero"`
+	MinEntriesToMerge            int                        `json:"min_entries_to_merge,omitzero"`
+	MaxEntriesToMerge            int                        `json:"max_entries_to_merge,omitzero"`
+	MinEntriesToMergeWaitMinutes int                        `json:"min_entries_to_merge_wait_minutes,omitzero"`
+	GroupingStrategy             MergeQueueGroupingStrategy `json:"grouping_strategy,omitzero"`
+	CheckResponseTimeoutMinutes  int                        `json:"check_response_timeout_minutes,omitzero"`
+}
+
+func DefaultMergeQueueConfig() MergeQueueConfig {
+	return MergeQueueConfig{
+		MergeMethod:                  repo_model.MergeStyleMerge,
+		MaxEntriesToBuild:            5,
+		MinEntriesToMerge:            1,
+		MaxEntriesToMerge:            5,
+		MinEntriesToMergeWaitMinutes: 5,
+		GroupingStrategy:             MergeQueueGroupingAllGreen,
+		CheckResponseTimeoutMinutes:  60,
+	}
+}
+
+func (c MergeQueueConfig) WithDefaults() MergeQueueConfig {
+	return util.IfZero(c, DefaultMergeQueueConfig())
+}
+
+var ErrMergeQueueMethodNotAllowed = util.NewInvalidArgumentErrorf("the merge queue merge method is not allowed in the pull request settings")
+
+func (protectBranch *ProtectedBranch) SetMergeQueue(require bool, cfg MergeQueueConfig, prConfig *repo_model.PullRequestsConfig) error {
+	outOfRange := func(value, low, high int) bool { return value < low || value > high }
+	switch {
+	case require && !prConfig.IsMergeStyleAllowed(cfg.MergeMethod):
+		return ErrMergeQueueMethodNotAllowed
+	case !slices.Contains([]repo_model.MergeStyle{repo_model.MergeStyleMerge, repo_model.MergeStyleRebase, repo_model.MergeStyleRebaseMerge, repo_model.MergeStyleSquash}, cfg.MergeMethod):
+		return util.NewInvalidArgumentErrorf("merge queue merge method %q is not supported", cfg.MergeMethod)
+	case outOfRange(cfg.MaxEntriesToBuild, 0, 100):
+		return util.NewInvalidArgumentErrorf("merge queue build concurrency must be between 0 and 100")
+	case outOfRange(cfg.MinEntriesToMerge, 1, 100), outOfRange(cfg.MaxEntriesToMerge, 1, 100):
+		return util.NewInvalidArgumentErrorf("merge queue group sizes must be between 1 and 100")
+	case cfg.MinEntriesToMerge > cfg.MaxEntriesToMerge:
+		return util.NewInvalidArgumentErrorf("merge queue minimum group size must not exceed the maximum")
+	case outOfRange(cfg.MinEntriesToMergeWaitMinutes, 0, 360):
+		return util.NewInvalidArgumentErrorf("merge queue wait time must be between 0 and 360 minutes")
+	case outOfRange(cfg.CheckResponseTimeoutMinutes, 1, 360):
+		return util.NewInvalidArgumentErrorf("merge queue check timeout must be between 1 and 360 minutes")
+	case cfg.GroupingStrategy != MergeQueueGroupingAllGreen && cfg.GroupingStrategy != MergeQueueGroupingHeadGreen:
+		return util.NewInvalidArgumentErrorf("merge queue grouping strategy %q is not supported", cfg.GroupingStrategy)
+	}
+	protectBranch.RequireMergeQueue, protectBranch.MergeQueue = require, cfg
+	return nil
 }
 
 func init() {
@@ -178,6 +244,36 @@ func (protectBranch *ProtectedBranch) CanUserForcePush(ctx context.Context, user
 		return false
 	}
 	return in && protectBranch.CanUserPush(ctx, user, permissionInRepo)
+}
+
+// CanUserDelete returns if some user could delete this protected branch.
+// Since deletion can be used to reset a branch, it also requires regular push access.
+func (protectBranch *ProtectedBranch) CanUserDelete(ctx context.Context, user *user_model.User, permissionInRepo access_model.Permission) bool {
+	if user == nil || !permissionInRepo.CanWrite(unit.TypeCode) {
+		return false
+	}
+	if !protectBranch.CanDelete || !protectBranch.CanUserPush(ctx, user, permissionInRepo) {
+		return false
+	}
+
+	if !protectBranch.EnableDeletionAllowlist {
+		return true
+	}
+
+	if slices.Contains(protectBranch.DeletionAllowlistUserIDs, user.ID) {
+		return true
+	}
+
+	if len(protectBranch.DeletionAllowlistTeamIDs) == 0 {
+		return false
+	}
+
+	in, err := organization.IsUserInTeams(ctx, user.ID, protectBranch.DeletionAllowlistTeamIDs)
+	if err != nil {
+		log.Error("IsUserInTeams: %v", err)
+		return false
+	}
+	return in
 }
 
 // IsUserMergeWhitelisted checks if some user is whitelisted to merge to this branch
@@ -364,6 +460,9 @@ type WhitelistOptions struct {
 	ForcePushUserIDs []int64
 	ForcePushTeamIDs []int64
 
+	DeletionUserIDs []int64
+	DeletionTeamIDs []int64
+
 	MergeUserIDs []int64
 	MergeTeamIDs []int64
 
@@ -400,6 +499,12 @@ func UpdateProtectBranch(ctx context.Context, repo *repo_model.Repository, prote
 	}
 	protectBranch.ForcePushAllowlistUserIDs = whitelist
 
+	whitelist, err = updateUserWhitelist(ctx, repo, protectBranch.DeletionAllowlistUserIDs, opts.DeletionUserIDs)
+	if err != nil {
+		return err
+	}
+	protectBranch.DeletionAllowlistUserIDs = whitelist
+
 	whitelist, err = updateUserWhitelist(ctx, repo, protectBranch.MergeWhitelistUserIDs, opts.MergeUserIDs)
 	if err != nil {
 		return err
@@ -430,6 +535,12 @@ func UpdateProtectBranch(ctx context.Context, repo *repo_model.Repository, prote
 		return err
 	}
 	protectBranch.ForcePushAllowlistTeamIDs = whitelist
+
+	whitelist, err = updateTeamWhitelist(ctx, repo, protectBranch.DeletionAllowlistTeamIDs, opts.DeletionTeamIDs)
+	if err != nil {
+		return err
+	}
+	protectBranch.DeletionAllowlistTeamIDs = whitelist
 
 	whitelist, err = updateTeamWhitelist(ctx, repo, protectBranch.MergeWhitelistTeamIDs, opts.MergeTeamIDs)
 	if err != nil {
@@ -597,12 +708,13 @@ func DeleteProtectedBranch(ctx context.Context, repo *repo_model.Repository, id 
 
 // removeIDsFromProtectedBranch is a helper function to remove IDs from protected branch options
 func removeIDsFromProtectedBranch(ctx context.Context, p *ProtectedBranch, userID, teamID int64) error {
-	lenUserIDs, lenForcePushIDs, lenApprovalIDs, lenMergeIDs := len(p.WhitelistUserIDs), len(p.ForcePushAllowlistUserIDs), len(p.ApprovalsWhitelistUserIDs), len(p.MergeWhitelistUserIDs)
-	lenTeamIDs, lenForcePushTeamIDs, lenApprovalTeamIDs, lenMergeTeamIDs := len(p.WhitelistTeamIDs), len(p.ForcePushAllowlistTeamIDs), len(p.ApprovalsWhitelistTeamIDs), len(p.MergeWhitelistTeamIDs)
+	lenUserIDs, lenForcePushIDs, lenDeletionIDs, lenApprovalIDs, lenMergeIDs := len(p.WhitelistUserIDs), len(p.ForcePushAllowlistUserIDs), len(p.DeletionAllowlistUserIDs), len(p.ApprovalsWhitelistUserIDs), len(p.MergeWhitelistUserIDs)
+	lenTeamIDs, lenForcePushTeamIDs, lenDeletionTeamIDs, lenApprovalTeamIDs, lenMergeTeamIDs := len(p.WhitelistTeamIDs), len(p.ForcePushAllowlistTeamIDs), len(p.DeletionAllowlistTeamIDs), len(p.ApprovalsWhitelistTeamIDs), len(p.MergeWhitelistTeamIDs)
 
 	if userID > 0 {
 		p.WhitelistUserIDs = util.SliceRemoveAll(p.WhitelistUserIDs, userID)
 		p.ForcePushAllowlistUserIDs = util.SliceRemoveAll(p.ForcePushAllowlistUserIDs, userID)
+		p.DeletionAllowlistUserIDs = util.SliceRemoveAll(p.DeletionAllowlistUserIDs, userID)
 		p.ApprovalsWhitelistUserIDs = util.SliceRemoveAll(p.ApprovalsWhitelistUserIDs, userID)
 		p.MergeWhitelistUserIDs = util.SliceRemoveAll(p.MergeWhitelistUserIDs, userID)
 	}
@@ -610,16 +722,19 @@ func removeIDsFromProtectedBranch(ctx context.Context, p *ProtectedBranch, userI
 	if teamID > 0 {
 		p.WhitelistTeamIDs = util.SliceRemoveAll(p.WhitelistTeamIDs, teamID)
 		p.ForcePushAllowlistTeamIDs = util.SliceRemoveAll(p.ForcePushAllowlistTeamIDs, teamID)
+		p.DeletionAllowlistTeamIDs = util.SliceRemoveAll(p.DeletionAllowlistTeamIDs, teamID)
 		p.ApprovalsWhitelistTeamIDs = util.SliceRemoveAll(p.ApprovalsWhitelistTeamIDs, teamID)
 		p.MergeWhitelistTeamIDs = util.SliceRemoveAll(p.MergeWhitelistTeamIDs, teamID)
 	}
 
 	if (lenUserIDs != len(p.WhitelistUserIDs) ||
 		lenForcePushIDs != len(p.ForcePushAllowlistUserIDs) ||
+		lenDeletionIDs != len(p.DeletionAllowlistUserIDs) ||
 		lenApprovalIDs != len(p.ApprovalsWhitelistUserIDs) ||
 		lenMergeIDs != len(p.MergeWhitelistUserIDs)) ||
 		(lenTeamIDs != len(p.WhitelistTeamIDs) ||
 			lenForcePushTeamIDs != len(p.ForcePushAllowlistTeamIDs) ||
+			lenDeletionTeamIDs != len(p.DeletionAllowlistTeamIDs) ||
 			lenApprovalTeamIDs != len(p.ApprovalsWhitelistTeamIDs) ||
 			lenMergeTeamIDs != len(p.MergeWhitelistTeamIDs)) {
 		if _, err := db.GetEngine(ctx).ID(p.ID).Cols("config").Update(p); err != nil {

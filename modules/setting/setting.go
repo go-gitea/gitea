@@ -117,6 +117,7 @@ func LoadCommonSettings() {
 func loadCommonSettingsFrom(cfg ConfigProvider) error {
 	// a lot of logic depends on InstallLock value, so it must be loaded before any other settings
 	InstallLock = HasInstallLock(cfg)
+	applyDeprecatedKeys(cfg)
 
 	// WARNING: don't change the sequence except you know what you are doing.
 	loadRunModeFrom(cfg)
@@ -259,5 +260,5 @@ func PanicInDevOrTesting(msg string, a ...any) {
 	if !IsProd || IsInTesting {
 		panic(fmt.Sprintf(msg, a...))
 	}
-	log.ErrorWithSkip(1, msg, a...)
+	log.ErrorWithSkip(1, msg+", stack:\n%s", append(a, log.Stack(2))...)
 }

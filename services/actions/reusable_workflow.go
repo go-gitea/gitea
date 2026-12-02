@@ -4,6 +4,8 @@
 package actions
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,10 +36,9 @@ import (
 	"xorm.io/builder"
 )
 
-// MaxReusableCallLevels allows nine calls across ten workflows, including the top-level workflow.
-const MaxReusableCallLevels = 8
+const maxReusableCallerAncestors = model.MaxWorkflowCallDepth - 2 // Reserve one level for the caller and one for its callee.
 
-// checkRunJobLimit rejects an expansion that would push the attempt over actions_model.MaxJobNumPerRun.
+// checkRunJobLimit rejects adding jobs that would push the attempt over actions_model.MaxJobNumPerRun.
 // checkCallerChain bounds nesting *depth*, but a reusable graph also fans out in *breadth*: without a
 // cumulative cap a tiny set of files can drive exponential job-row insertion and exhaust the database.
 func checkRunJobLimit(ctx context.Context, runID, attemptID int64, adding int) error {
@@ -46,16 +47,27 @@ func checkRunJobLimit(ctx context.Context, runID, attemptID int64, adding int) e
 		return fmt.Errorf("count existing jobs of run %d attempt %d: %w", runID, attemptID, err)
 	}
 	if existing+int64(adding) > actions_model.MaxJobNumPerRun {
-		return fmt.Errorf("workflow run exceeds the maximum of %d jobs", actions_model.MaxJobNumPerRun)
+		return runJobLimitError()
 	}
 	return nil
 }
 
-// loadReusableWorkflowSource resolves the workflow file referenced by a caller's `uses:` and returns its raw bytes,
-// along with the (repo_id, commit_sha) the file was loaded from.
-func loadReusableWorkflowSource(ctx context.Context, run *actions_model.ActionRun, caller *actions_model.ActionRunJob, ref *model.ReusableWorkflowUses) (content []byte, sourceRepoID int64, sourceCommitSHA string, err error) {
+func runJobLimitError() error {
+	err := util.NewInvalidArgumentErrorf("workflow run exceeds the maximum of %d jobs", actions_model.MaxJobNumPerRun)
+	return util.ErrorWrapTranslatable(err, "actions.runs.invalid_workflow_helper", err.Error())
+}
+
+type reusableWorkflowSource struct {
+	content   []byte
+	repoID    int64
+	commitSHA string
+	ref       string // fully qualified, or the commit when `uses:` named no exact branch or tag
+}
+
+// loadReusableWorkflowSource resolves the workflow file referenced by a caller's `uses:`.
+func loadReusableWorkflowSource(ctx context.Context, run *actions_model.ActionRun, caller *actions_model.ActionRunJob, ref *model.ReusableWorkflowUses) (*reusableWorkflowSource, error) {
 	if err := run.LoadAttributes(ctx); err != nil {
-		return nil, 0, "", err
+		return nil, err
 	}
 
 	switch {
@@ -63,72 +75,75 @@ func loadReusableWorkflowSource(ctx context.Context, run *actions_model.ActionRu
 		// `./` and `$/` are resolved against the workflow file containing the `uses:` - i.e. the caller's own source repo + commit.
 		callerRepo, err := repo_model.GetRepositoryByID(ctx, caller.WorkflowSourceRepoID)
 		if err != nil {
-			return nil, 0, "", fmt.Errorf("look up caller source repo %d: %w", caller.WorkflowSourceRepoID, err)
+			return nil, fmt.Errorf("look up caller source repo %d: %w", caller.WorkflowSourceRepoID, err)
 		}
 		sourceCommitSHA := resolveSameRepoWorkflowSourceCommit(run, caller)
 		if sourceCommitSHA != caller.WorkflowSourceCommitSHA {
 			log.Warn("run %d (pull_request_target) records workflow source commit %s, resolving %q at base commit %s instead", run.ID, caller.WorkflowSourceCommitSHA, ref.Path, sourceCommitSHA)
 		}
-		bytes, resolvedSHA, err := readWorkflowFromRepo(ctx, callerRepo, sourceCommitSHA, ref.Path)
-		if err != nil {
-			return nil, 0, "", err
-		}
-		return bytes, callerRepo.ID, resolvedSHA, nil
+		return readWorkflowFromRepo(ctx, callerRepo, sourceCommitSHA, ref.Path)
 
 	default:
 		unavailable := fmt.Errorf("reusable workflow repository %s/%s does not exist or is not readable", ref.Owner, ref.Repo) // the same for both, so a run cannot tell whether a private one exists
 		repo, err := repo_model.GetRepositoryByOwnerAndName(ctx, ref.Owner, ref.Repo)
 		if repo_model.IsErrRepoNotExist(err) {
-			return nil, 0, "", unavailable
+			return nil, unavailable
 		}
 		if err != nil {
-			return nil, 0, "", fmt.Errorf("look up cross-repo workflow source %q: %w", ref.Owner+"/"+ref.Repo, err)
+			return nil, fmt.Errorf("look up cross-repo workflow source %q: %w", ref.Owner+"/"+ref.Repo, err)
 		}
 		ok, err := access_model.CanReadWorkflowCrossRepo(ctx, repo, run)
 		if err != nil {
-			return nil, 0, "", err
+			return nil, err
 		}
 		if !ok {
-			return nil, 0, "", unavailable
+			return nil, unavailable
 		}
-		bytes, resolvedSHA, err := readWorkflowFromRepo(ctx, repo, ref.Ref, ref.Path)
-		if err != nil {
-			return nil, 0, "", err
-		}
-		return bytes, repo.ID, resolvedSHA, nil
+		return readWorkflowFromRepo(ctx, repo, ref.Ref, ref.Path)
 	}
 }
 
 // validateCalledWorkflows validates all workflows content calls, recursively.
-func validateCalledWorkflows(ctx context.Context, run *actions_model.ActionRun, content []byte) error {
+func validateCalledWorkflows(ctx context.Context, run *actions_model.ActionRun, rootContent []byte) error {
 	validated := make(container.Set[string])
-	var validate func(content []byte, source *actions_model.ActionRunJob, level int) error
-	validate = func(content []byte, source *actions_model.ActionRunJob, level int) error {
+	var validate func([]byte, *actions_model.ActionRunJob, int, string) error
+	validate = func(content []byte, source *actions_model.ActionRunJob, level int, callerCacheMode string) error {
 		workflow, err := jobparser.ReadWorkflow(content)
 		if err != nil {
 			return err
 		}
+		if err := checkSelfRepoStepExpressions(run, source, workflow); err != nil {
+			return err
+		}
 		for _, id := range slices.Sorted(maps.Keys(workflow.Jobs)) {
+			jobCacheMode, err := childCacheMode(callerCacheMode, workflow.CacheMode, id, workflow.Jobs[id].CacheMode)
+			if err != nil {
+				return err
+			}
 			uses := workflow.Jobs[id].Uses
 			if uses == "" {
 				continue
 			}
-			if level > MaxReusableCallLevels {
+			if level > maxReusableCallerAncestors {
 				return errCallLevelExceeded(uses)
 			}
-			if !validated.Add(fmt.Sprintf("%d@%s:%s", source.WorkflowSourceRepoID, source.WorkflowSourceCommitSHA, uses)) {
+			if !validated.Add(fmt.Sprintf("%d@%s:%s:%s", source.WorkflowSourceRepoID, source.WorkflowSourceCommitSHA, uses, jobCacheMode)) {
 				continue
 			}
 			ref, err := ResolveUses(ctx, uses)
 			if err != nil {
 				return fmt.Errorf("job %s: %w", id, err)
 			}
-			called, repoID, commitSHA, err := loadReusableWorkflowSource(ctx, run, source, ref)
+			called, err := loadReusableWorkflowSource(ctx, run, source, ref)
 			if err != nil {
 				return fmt.Errorf("job %s: %w", id, err)
 			}
-			if _, err = jobparser.ValidateWorkflowStatic(called); err == nil {
-				err = validate(called, &actions_model.ActionRunJob{WorkflowSourceRepoID: repoID, WorkflowSourceCommitSHA: commitSHA}, level+1)
+			// the root has no caller row for the runtime check, and a same-commit file with its content repeats its calls
+			if called.repoID == run.WorkflowRepoID && called.commitSHA == run.WorkflowCommitSHA && bytes.Equal(called.content, rootContent) {
+				return fmt.Errorf("job %s: reusable workflow call cycle detected: %q", id, uses)
+			}
+			if _, err = jobparser.ValidateWorkflowStatic(called.content); err == nil {
+				err = validate(called.content, &actions_model.ActionRunJob{WorkflowSourceRepoID: called.repoID, WorkflowSourceCommitSHA: called.commitSHA}, level+1, jobCacheMode)
 			}
 			if err != nil {
 				return fmt.Errorf("job %s: Error from called workflow %s: %w", id, uses, err)
@@ -136,80 +151,94 @@ func validateCalledWorkflows(ctx context.Context, run *actions_model.ActionRun, 
 		}
 		return nil
 	}
-	return validate(content, &actions_model.ActionRunJob{WorkflowSourceRepoID: run.WorkflowRepoID, WorkflowSourceCommitSHA: run.WorkflowCommitSHA}, 0)
+	return validate(rootContent, &actions_model.ActionRunJob{WorkflowSourceRepoID: run.WorkflowRepoID, WorkflowSourceCommitSHA: run.WorkflowCommitSHA}, 0, "")
 }
 
-func errCallLevelExceeded(uses string) error {
-	return fmt.Errorf("reusable workflow call exceeds the maximum nesting level of %d at %q", MaxReusableCallLevels, uses)
-}
-
-// resolveSameRepoWorkflowSourceCommit returns the commit to read a same-repo reusable workflow from.
-// pull_request_target runs must resolve local `uses:` at the PR base commit, not a stored head SHA.
-func resolveSameRepoWorkflowSourceCommit(run *actions_model.ActionRun, caller *actions_model.ActionRunJob) string {
-	// only a SHA copied from the run row can be the polluted head one; a SHA resolved from a `uses:` ref is right by construction
-	if run.IsScopedRun || caller.WorkflowSourceRepoID != run.RepoID || caller.WorkflowSourceCommitSHA != run.WorkflowCommitSHA {
-		return caller.WorkflowSourceCommitSHA
-	}
-	if baseSHA, ok := pullRequestTargetBaseSHA(run); ok && baseSHA != caller.WorkflowSourceCommitSHA {
-		return baseSHA
-	}
-	return caller.WorkflowSourceCommitSHA
-}
-
-// readWorkflowFromRepo loads a workflow file from `repo` at `refOrSHA` and returns its content plus the resolved commit SHA.
-func readWorkflowFromRepo(ctx context.Context, repo *repo_model.Repository, refOrSHA, path string) ([]byte, string, error) {
-	gitRepo, err := git.OpenRepository(ctx, repo)
-	if err != nil {
-		return nil, "", fmt.Errorf("open repo %s: %w", repo.FullName(), err)
-	}
-	defer gitRepo.Close()
-
-	commit, err := gitRepo.GetCommit(ctx, refOrSHA)
-	if err != nil {
-		return nil, "", fmt.Errorf("get commit %q in %s: %w", refOrSHA, repo.FullName(), err)
-	}
-	str, err := commit.GetFileContent(ctx, gitRepo, path, 1024*1024)
-	if err != nil {
-		return nil, "", fmt.Errorf("read %s@%s:%s: %w", repo.FullName(), refOrSHA, path, err)
-	}
-	return []byte(str), commit.ID.String(), nil
-}
-
-// checkCallerChain walks `caller`'s ancestor chain (via ParentJobID) and:
-//   - rejects cycles (caller.CallUses appearing in any ancestor's CallUses)
-//   - enforces MaxReusableCallLevels on the number of ancestors above `caller`
-func checkCallerChain(ctx context.Context, caller *actions_model.ActionRunJob) error {
-	if caller.ParentJobID == 0 {
-		return nil // top-level caller: depth 0, no ancestors to walk
-	}
-
-	visited := container.SetOf(canonicalCallUses(caller))
-
-	depth := 0
-	current := caller
-	for current.ParentJobID != 0 {
-		next, err := actions_model.GetRunJobByRunAndID(ctx, current.RunID, current.ParentJobID)
-		if err != nil {
-			return fmt.Errorf("walk caller chain: %w", err)
-		}
-		current = next
-		depth++
-		if depth > MaxReusableCallLevels {
-			return errCallLevelExceeded(caller.CallUses)
-		}
-		if current.IsReusableCaller && current.CallUses != "" && !visited.Add(canonicalCallUses(current)) {
-			return fmt.Errorf("reusable workflow call cycle detected: %q", current.CallUses)
+// checkSelfRepoStepExpressions rejects `$/` steps with expressions that runnerWorkflowPayload can't pin to the workflow's source.
+func checkSelfRepoStepExpressions(run *actions_model.ActionRun, source *actions_model.ActionRunJob, workflow *model.Workflow) error {
+	for _, id := range slices.Sorted(maps.Keys(workflow.Jobs)) {
+		for _, step := range workflow.Jobs[id].Steps {
+			if !strings.HasPrefix(step.Uses, "$/") || !strings.Contains(step.Uses, "${{") {
+				continue
+			}
+			if _, runnerResolves := selfRepoSourceCommit(run, source); runnerResolves {
+				return nil
+			}
+			return fmt.Errorf("job %s: `uses: %s` cannot use expressions in a workflow from another repository or commit", id, step.Uses)
 		}
 	}
 	return nil
 }
 
-func checkResolvedCallerCycle(ctx context.Context, caller *actions_model.ActionRunJob, sourceRepoID int64, sourceCommitSHA, path string) error {
-	for current := caller; current.ParentJobID != 0; {
-		parent, err := actions_model.GetRunJobByRunAndID(ctx, current.RunID, current.ParentJobID)
-		if err != nil {
-			return fmt.Errorf("walk caller chain: %w", err)
+func errCallLevelExceeded(uses string) error {
+	return fmt.Errorf("reusable workflow call at %q exceeds the maximum of %d workflow levels, including the top-level caller", uses, model.MaxWorkflowCallDepth)
+}
+
+// resolveSameRepoWorkflowSourceCommit returns the commit to read a same-repo reusable workflow from.
+func resolveSameRepoWorkflowSourceCommit(run *actions_model.ActionRun, caller *actions_model.ActionRunJob) string {
+	// only a SHA copied from the run row can be the polluted head one; a SHA resolved from a `uses:` ref is right by construction
+	if run.TriggerEvent != actions_module.GithubEventPullRequestTarget || run.IsScopedRun || caller.WorkflowSourceRepoID != run.RepoID || caller.WorkflowSourceCommitSHA != run.WorkflowCommitSHA {
+		return caller.WorkflowSourceCommitSHA
+	}
+	_, _, _, sha := runRefs(run)
+	return sha
+}
+
+// readWorkflowFromRepo loads a workflow file from `repo` at `refOrSHA`.
+func readWorkflowFromRepo(ctx context.Context, repo *repo_model.Repository, refOrSHA, path string) (*reusableWorkflowSource, error) {
+	gitRepo, err := git.OpenRepository(ctx, repo)
+	if err != nil {
+		return nil, fmt.Errorf("open repo %s: %w", repo.FullName(), err)
+	}
+	defer gitRepo.Close()
+
+	commit, err := gitRepo.GetCommit(ctx, refOrSHA)
+	if err != nil {
+		return nil, fmt.Errorf("get commit %q in %s: %w", refOrSHA, repo.FullName(), err)
+	}
+	str, err := commit.GetFileContent(ctx, gitRepo, path, 1024*1024)
+	if err != nil {
+		return nil, fmt.Errorf("read %s@%s:%s: %w", repo.FullName(), refOrSHA, path, err)
+	}
+	sha := commit.ID.String()
+	return &reusableWorkflowSource{content: []byte(str), repoID: repo.ID, commitSHA: sha, ref: qualifyRef(ctx, repo, gitRepo, refOrSHA, sha)}, nil
+}
+
+// qualifyRef names the exact ref `uses:` resolved to, tags first like Git, so a same-named tag can't pose as a branch
+func qualifyRef(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository, ref, sha string) string {
+	if ref == sha {
+		return sha
+	}
+	names := []string{git.TagPrefix + ref, git.BranchPrefix + ref}
+	if strings.HasPrefix(ref, "refs/") {
+		names = []string{ref}
+	}
+	for _, name := range names {
+		if git.IsReferenceExist(ctx, repo, name) { // GetCommit alone would also resolve a tag named like a missing branch
+			commit, err := gitRepo.GetCommit(ctx, name)
+			return util.Iif(err == nil && commit.ID.String() == sha, name, sha)
 		}
+	}
+	return sha
+}
+
+// checkCallerChain walks the nearest ancestors first, so a cycle within the depth limit is reported before the depth error.
+func checkCallerChain(caller *actions_model.ActionRunJob, ancestors []*actions_model.ActionRunJob) error {
+	visited := container.SetOf(canonicalCallUses(caller))
+	for i, ancestor := range ancestors {
+		if i == maxReusableCallerAncestors {
+			return errCallLevelExceeded(caller.CallUses)
+		}
+		if ancestor.IsReusableCaller && ancestor.CallUses != "" && !visited.Add(canonicalCallUses(ancestor)) {
+			return fmt.Errorf("reusable workflow call cycle detected: %q", ancestor.CallUses)
+		}
+	}
+	return nil
+}
+
+func checkResolvedCallerCycle(ctx context.Context, caller *actions_model.ActionRunJob, ancestors []*actions_model.ActionRunJob, sourceRepoID int64, sourceCommitSHA, path string) error {
+	current := caller
+	for _, parent := range ancestors {
 		ref, err := ResolveUses(ctx, parent.CallUses)
 		if err != nil {
 			return fmt.Errorf("resolve ancestor uses %q: %w", parent.CallUses, err)
@@ -249,12 +278,16 @@ func expandReusableWorkflowCaller(ctx context.Context, run *actions_model.Action
 	}
 
 	// 1. Cycle + depth check via the ParentJobID chain.
-	if err := checkCallerChain(ctx, caller); err != nil {
+	ancestors, err := actions_model.GetAncestorCallers(ctx, caller)
+	if err != nil {
+		return err
+	}
+	if err := checkCallerChain(caller, ancestors); err != nil {
 		return err
 	}
 
-	// 2. Parse the caller's own job (Uses, With, RawSecrets) from its WorkflowPayload.
-	parsedJob, err := caller.ParseJob()
+	// 2. Parse the caller's own job (Uses, With, RawSecrets) and its workflow's CacheMode fallback from its WorkflowPayload.
+	callerWorkflow, parsedJob, err := jobparser.ParseRawSingleWorkflow(caller.WorkflowPayload)
 	if err != nil {
 		return fmt.Errorf("parse caller job %d: %w", caller.ID, err)
 	}
@@ -264,19 +297,37 @@ func expandReusableWorkflowCaller(ctx context.Context, run *actions_model.Action
 	if err != nil {
 		return fmt.Errorf("resolve uses %q: %w", parsedJob.Uses, err)
 	}
-	content, contentSourceRepoID, contentSourceCommitSHA, err := loadReusableWorkflowSource(ctx, run, caller, ref)
+	priorChildren, err := actions_model.GetPriorAttemptChildrenByParent(ctx, run.ID, attempt.ID, caller.AttemptJobID)
+	if err != nil {
+		return fmt.Errorf("expandReusableWorkflowCaller: look up prior children of caller %d: %w", caller.ID, err)
+	}
+	var priorRef string
+	if !ref.IsLocal() && caller.ReusableWorkflowRef != "" {
+		if commitSHA := priorCalleeCommit(priorChildren); commitSHA != "" {
+			ref.Ref, priorRef = commitSHA, caller.ReusableWorkflowRef
+		}
+	}
+	source, err := loadReusableWorkflowSource(ctx, run, caller, ref)
 	if err != nil {
 		return err
 	}
-	if err := checkResolvedCallerCycle(ctx, caller, contentSourceRepoID, contentSourceCommitSHA, ref.Path); err != nil {
+	if err := checkResolvedCallerCycle(ctx, caller, ancestors, source.repoID, source.commitSHA, ref.Path); err != nil {
 		return err
 	}
-	if _, err := jobparser.ValidateWorkflowStatic(content); err != nil {
+	if _, err := jobparser.ValidateWorkflowStatic(source.content); err != nil {
+		return fmt.Errorf("invalid called workflow: %w", err)
+	}
+	// run creation checked it too, but a branch or tag may have moved since, and a rerun expands again
+	calledWorkflow, err := jobparser.ReadWorkflow(source.content)
+	if err == nil {
+		err = checkSelfRepoStepExpressions(run, &actions_model.ActionRunJob{WorkflowSourceRepoID: source.repoID, WorkflowSourceCommitSHA: source.commitSHA}, calledWorkflow)
+	}
+	if err != nil {
 		return fmt.Errorf("invalid called workflow: %w", err)
 	}
 
 	// 4. Parse the called workflow's spec (used by both secret validation and input evaluation).
-	wcSpec, err := jobparser.ParseWorkflowCallConfig(content)
+	wcSpec, err := jobparser.ParseWorkflowCallConfig(source.content)
 	if err != nil {
 		return fmt.Errorf("parse called workflow spec: %w", err)
 	}
@@ -304,7 +355,7 @@ func expandReusableWorkflowCaller(ctx context.Context, run *actions_model.Action
 		}
 		caller.CallSecrets = string(mapBytes)
 	}
-	caller.ReusableWorkflowContent = content
+	caller.ReusableWorkflowContent = source.content
 
 	// 6. Evaluate caller's `with:`, then match against the callee schema.
 	workflowCallInputs := map[string]any{}
@@ -313,7 +364,7 @@ func expandReusableWorkflowCaller(ctx context.Context, run *actions_model.Action
 		if err != nil {
 			return fmt.Errorf("find caller needs: %w", err)
 		}
-		parentInputs, err := getInputsForJob(ctx, run, caller)
+		parentInputs, err := getInputsForJobWithAncestors(ctx, run, caller, ancestors)
 		if err != nil {
 			return err
 		}
@@ -323,7 +374,7 @@ func expandReusableWorkflowCaller(ctx context.Context, run *actions_model.Action
 			return fmt.Errorf("caller %q inputs: %w", caller.JobID, err)
 		}
 	}
-	jobInputs, err := calledWorkflowInputs(ctx, run, caller, workflowCallInputs)
+	jobInputs, err := calledWorkflowInputs(ctx, run, caller, ancestors, workflowCallInputs)
 	if err != nil {
 		return err
 	}
@@ -358,21 +409,22 @@ func expandReusableWorkflowCaller(ctx context.Context, run *actions_model.Action
 	}
 
 	// 9. We own the expansion: insert the direct children.
-	if err := insertCallerChildren(ctx, run, attempt, caller, content, contentSourceRepoID, contentSourceCommitSHA, vars, jobInputs); err != nil {
+	if err := insertCallerChildren(ctx, run, attempt, caller, cmp.Or(parsedJob.CacheMode, callerWorkflow.CacheMode), source, vars, jobInputs, priorChildren); err != nil {
 		// On failure, undo the partial expansion so an error return always leaves the caller unexpanded and childless.
 		return errors.Join(err, undoExpansion(ctx, caller))
 	}
 
 	// 10. Persist the remaining caller metadata (the row is already ours via the claim above).
 	caller.CallPayload = string(callPayload)
-	if _, err := actions_model.UpdateRunJob(ctx, caller, nil, "call_secrets", "reusable_workflow_content", "call_payload"); err != nil {
+	caller.ReusableWorkflowRef = cmp.Or(priorRef, source.ref) // set after inserting children, they inherit a pin only from an already pinned caller
+	if _, err := actions_model.UpdateRunJob(ctx, caller, nil, "call_secrets", "reusable_workflow_content", "reusable_workflow_ref", "call_payload"); err != nil {
 		return errors.Join(fmt.Errorf("persist caller %d expansion metadata: %w", caller.ID, err), undoExpansion(ctx, caller))
 	}
 	return nil
 }
 
 // insertCallerChildren parses the called workflow with the caller's resolved inputs and inserts each parsed job.
-func insertCallerChildren(ctx context.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt, caller *actions_model.ActionRunJob, content []byte, sourceRepoID int64, sourceCommitSHA string, vars map[string]string, inputs map[string]any) error {
+func insertCallerChildren(ctx context.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt, caller *actions_model.ActionRunJob, callerCacheMode string, source *reusableWorkflowSource, vars map[string]string, inputs map[string]any, priorChildren map[string]map[string]*actions_model.ActionRunJob) error {
 	callerPermissions := caller.TokenPermissions
 	if callerPermissions == nil {
 		actionsUnit, err := run.Repo.GetUnit(ctx, unit.TypeActions)
@@ -391,7 +443,7 @@ func insertCallerChildren(ctx context.Context, run *actions_model.ActionRun, att
 	}
 
 	gitCtx := GenerateGiteaContext(ctx, run, attempt, nil)
-	childWorkflows, err := jobparser.Parse(content,
+	childWorkflows, err := jobparser.Parse(source.content,
 		jobparser.WithVars(vars),
 		jobparser.WithGitContext(gitCtx.ToGitHubContext()),
 		jobparser.WithInputs(inputs),
@@ -407,11 +459,6 @@ func insertCallerChildren(ctx context.Context, run *actions_model.ActionRun, att
 		return err
 	}
 
-	priorChildren, err := actions_model.GetPriorAttemptChildrenByParent(ctx, run.ID, attempt.ID, caller.AttemptJobID)
-	if err != nil {
-		return fmt.Errorf("lookup prior-attempt children of caller %d: %w", caller.ID, err)
-	}
-
 	for _, sw := range childWorkflows {
 		jobID, parsedChild := sw.Job()
 		if parsedChild == nil {
@@ -419,6 +466,9 @@ func insertCallerChildren(ctx context.Context, run *actions_model.ActionRun, att
 		}
 		needs := parsedChild.Needs()
 		isMatrixDeferred := jobparser.HasDeferredMatrix(parsedChild)
+		if parsedChild.CacheMode, err = childCacheMode(callerCacheMode, sw.CacheMode, jobID, parsedChild.CacheMode); err != nil {
+			return err
+		}
 		if err := sw.SetJob(jobID, parsedChild.EraseNeeds()); err != nil {
 			return err
 		}
@@ -431,8 +481,9 @@ func insertCallerChildren(ctx context.Context, run *actions_model.ActionRun, att
 
 		// AttemptJobID: prefer a prior-attempt match and fall back to a fresh allocator value for newly-appearing logical jobs.
 		var attemptJobID int64
-		if priorID, ok := priorAttemptJobID(priorChildren[jobID], parsedChild.Name, isMatrixDeferred); ok {
-			attemptJobID = priorID
+		prior := matchPriorChild(priorChildren[jobID], parsedChild.Name, isMatrixDeferred)
+		if prior != nil {
+			attemptJobID = prior.AttemptJobID
 		} else {
 			attemptJobID, err = actions_model.GetNextAttemptJobID(ctx, run.ID)
 			if err != nil {
@@ -457,8 +508,8 @@ func insertCallerChildren(ctx context.Context, run *actions_model.ActionRun, att
 			MaxParallel:             parseMaxParallel(jobID, parsedChild.Strategy.MaxParallelString),
 			Status:                  util.Iif(len(needs) > 0, actions_model.StatusPending, actions_model.StatusBlocked),
 			ParentJobID:             caller.ID,
-			WorkflowSourceRepoID:    sourceRepoID,
-			WorkflowSourceCommitSHA: sourceCommitSHA,
+			WorkflowSourceRepoID:    source.repoID,
+			WorkflowSourceCommitSHA: source.commitSHA,
 			IsMatrixDeferred:        isMatrixDeferred,
 		}
 		if isMatrixDeferred {
@@ -473,6 +524,9 @@ func insertCallerChildren(ctx context.Context, run *actions_model.ActionRun, att
 		if parsedChild.Uses != "" {
 			child.IsReusableCaller = true
 			child.CallUses = parsedChild.Uses
+			if caller.ReusableWorkflowRef != "" && prior != nil {
+				child.ReusableWorkflowRef = prior.ReusableWorkflowRef
+			}
 		}
 		if parsedChild.RawConcurrency != nil {
 			rawConcurrency, err := yaml.Marshal(parsedChild.RawConcurrency)
@@ -486,6 +540,20 @@ func insertCallerChildren(ctx context.Context, run *actions_model.ActionRun, att
 		}
 	}
 	return nil
+}
+
+// childCacheMode resolves a called job's cache-mode, rejecting a job or even overridden workflow one beyond its caller's like GitHub.
+func childCacheMode(caller, workflow, jobID, job string) (string, error) {
+	if caller != "" && caller != "write" {
+		allowed := []string{"", "none", caller}
+		if !slices.Contains(allowed, workflow) {
+			return "", fmt.Errorf("cache-mode: The workflow is requesting '%s', but is only allowed '%s'", workflow, caller)
+		}
+		if !slices.Contains(allowed, job) {
+			return "", fmt.Errorf("cache-mode: The nested job '%s' is requesting '%s', but is only allowed '%s'", jobID, job, caller)
+		}
+	}
+	return cmp.Or(job, workflow, caller), nil
 }
 
 // ResolveUses normalizes and parses a reusable workflow `uses:` value.
@@ -525,20 +593,24 @@ func undoExpansion(ctx context.Context, caller *actions_model.ActionRunJob) erro
 	return nil
 }
 
-// priorAttemptJobID returns the AttemptJobID a re-inserted child should reuse,
-// given the prior attempt's rows of the same JobID indexed by Name.
-func priorAttemptJobID(priorSameJobID map[string]*actions_model.ActionRunJob, name string, isMatrixDeferred bool) (int64, bool) {
+// priorCalleeCommit returns the callee commit of the previous expansion, all its direct children share it.
+func priorCalleeCommit(priorChildren map[string]map[string]*actions_model.ActionRunJob) string {
+	for _, jobs := range priorChildren {
+		for _, child := range jobs {
+			return child.WorkflowSourceCommitSHA
+		}
+	}
+	return ""
+}
+
+func matchPriorChild(priorSameJobID map[string]*actions_model.ActionRunJob, name string, isMatrixDeferred bool) *actions_model.ActionRunJob {
 	if isMatrixDeferred {
 		for _, prior := range priorSameJobID {
 			if len(prior.DeferredMatrixPayload) > 0 {
-				return prior.AttemptJobID, true
+				return prior
 			}
 		}
-		return 0, false
+		return nil
 	}
-	prior, ok := priorSameJobID[name]
-	if !ok {
-		return 0, false
-	}
-	return prior.AttemptJobID, true
+	return priorSameJobID[name]
 }
