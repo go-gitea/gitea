@@ -6,8 +6,12 @@ package actions
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
+	"gitea.dev/actionslib/pkg/protocol"
 	runnerv1 "gitea.dev/actionslib/runner/v1"
 	"gitea.dev/models/db"
 	"gitea.dev/modules/container"
@@ -27,10 +31,12 @@ type ActionTaskStep struct {
 	LogLength int64
 	Stage     int64 `xorm:"NOT NULL DEFAULT 0"` // a runnerv1.StepStage, unspecified for the steps parsed from the workflow file instead of reported by the runner
 	Number    int64 `xorm:"NOT NULL DEFAULT 0"` // the index in the workflow file of the step a PRE, MAIN or POST stage belongs to
-	Started   timeutil.TimeStamp
-	Stopped   timeutil.TimeStamp
-	Created   timeutil.TimeStamp `xorm:"created"`
-	Updated   timeutil.TimeStamp `xorm:"updated"`
+	// CompositePath is the reported composite_path joined by dots, the indexes of a step of a composite action in each enclosing composite action
+	CompositePath string `xorm:"VARCHAR(255) NOT NULL DEFAULT ''"`
+	Started       timeutil.TimeStamp
+	Stopped       timeutil.TimeStamp
+	Created       timeutil.TimeStamp `xorm:"created"`
+	Updated       timeutil.TimeStamp `xorm:"updated"`
 }
 
 func (step *ActionTaskStep) Duration() time.Duration {
@@ -53,9 +59,31 @@ func (step *ActionTaskStep) WorkflowStepIndex() int64 {
 	case runnerv1.StepStage_STEP_STAGE_UNSPECIFIED:
 		return step.Index
 	case runnerv1.StepStage_STEP_STAGE_MAIN:
-		return step.Number
+		if step.CompositePath == "" {
+			return step.Number
+		}
 	}
 	return -1
+}
+
+// CompositeDepth returns how many composite actions enclose the step, 0 for a step of the workflow file.
+func (step *ActionTaskStep) CompositeDepth() int {
+	if step.CompositePath == "" {
+		return 0
+	}
+	return strings.Count(step.CompositePath, ".") + 1
+}
+
+func (step *ActionTaskStep) reportedKey() reportedStepKey {
+	return reportedStepKey{step.StepStage(), step.Number, step.CompositePath}
+}
+
+func formatCompositePath(path []int64) string {
+	parts := make([]string, len(path))
+	for i, v := range path {
+		parts[i] = strconv.FormatInt(v, 10)
+	}
+	return strings.Join(parts, ".")
 }
 
 func init() {
@@ -96,12 +124,21 @@ func (step *ActionTaskStep) stop(status Status, now timeutil.TimeStamp) {
 	step.Stopped = now
 }
 
-// maxReportedSteps bounds the steps a runner can make Gitea store for one task.
-const maxReportedSteps = 1000
+const (
+	// maxReportedSteps bounds the steps a runner can make Gitea store for one task.
+	maxReportedSteps = protocol.MaxReportedSteps
+	// maxCompositeDepth bounds the nesting of composite actions shown as steps, keeping CompositePath short.
+	maxCompositeDepth = protocol.MaxCompositeDepth
+)
 
 type reportedStepKey struct {
 	stage  runnerv1.StepStage
 	number int64
+	path   string // the CompositePath
+}
+
+func reportedKeyOf(v *runnerv1.StepState) reportedStepKey {
+	return reportedStepKey{v.Stage, v.Number, formatCompositePath(v.CompositePath)}
 }
 
 func validateReportedSteps(steps []*runnerv1.StepState) error {
@@ -116,8 +153,15 @@ func validateReportedSteps(steps []*runnerv1.StepState) error {
 		if v.Id != int64(i) || v.Number < 0 || v.LogIndex < 0 || v.LogLength < 0 {
 			return fmt.Errorf("step %d has invalid id %d, number %d or log range %d+%d", i, v.Id, v.Number, v.LogIndex, v.LogLength)
 		}
-		if !seen.Add(reportedStepKey{v.Stage, v.Number}) {
-			return fmt.Errorf("step %d duplicates stage %s of number %d", i, v.Stage, v.Number)
+		if len(v.CompositePath) > maxCompositeDepth || slices.ContainsFunc(v.CompositePath, func(n int64) bool { return n < 0 }) {
+			return fmt.Errorf("step %d has invalid composite path %v", i, v.CompositePath)
+		}
+		key := reportedKeyOf(v)
+		if len(v.CompositePath) > 0 && !seen.Contains(reportedStepKey{v.Stage, v.Number, formatCompositePath(v.CompositePath[:len(v.CompositePath)-1])}) {
+			return fmt.Errorf("step %d of a composite action does not follow its enclosing step", i)
+		}
+		if !seen.Add(key) {
+			return fmt.Errorf("step %d duplicates stage %s of number %d at composite path %q", i, v.Stage, v.Number, key.path)
 		}
 	}
 	return nil
@@ -130,7 +174,7 @@ func updateReportedSteps(ctx context.Context, task *ActionTask, reported []*runn
 	sameLayout := len(task.Steps) == len(reported)
 	for i := 0; sameLayout && i < len(reported); i++ {
 		step := task.Steps[i]
-		sameLayout = step.IsReported() && reportedStepKey{step.StepStage(), step.Number} == reportedStepKey{reported[i].Stage, reported[i].Number}
+		sameLayout = step.IsReported() && step.reportedKey() == reportedKeyOf(reported[i])
 	}
 
 	if sameLayout {
@@ -150,20 +194,21 @@ func updateReportedSteps(ctx context.Context, task *ActionTask, reported []*runn
 	known := make(map[reportedStepKey]*ActionTaskStep, len(task.Steps))
 	for _, step := range task.Steps {
 		if step.IsReported() {
-			known[reportedStepKey{step.StepStage(), step.Number}] = step
+			known[step.reportedKey()] = step
 		}
 	}
 	steps := make([]*ActionTaskStep, len(reported))
 	for i, v := range reported {
-		key := reportedStepKey{v.Stage, v.Number}
+		key := reportedKeyOf(v)
 		step := &ActionTaskStep{
-			Name:   util.EllipsisDisplayString(v.Name, 255),
-			TaskID: task.ID,
-			Index:  int64(i),
-			RepoID: task.RepoID,
-			Stage:  int64(key.stage),
-			Number: key.number,
-			Status: StatusWaiting,
+			Name:          util.EllipsisDisplayString(v.Name, 255),
+			TaskID:        task.ID,
+			Index:         int64(i),
+			RepoID:        task.RepoID,
+			Stage:         int64(key.stage),
+			Number:        key.number,
+			CompositePath: key.path,
+			Status:        StatusWaiting,
 		}
 		if old, ok := known[key]; ok {
 			step.Status, step.Started, step.Stopped = old.Status, old.Started, old.Stopped

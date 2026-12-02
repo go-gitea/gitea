@@ -469,6 +469,26 @@ func TestUpdateTaskByStateReportedSteps(t *testing.T) {
 		assert.EqualValues(t, 2, got[2].Index)
 	})
 
+	t.Run("steps of a composite action", func(t *testing.T) {
+		doneSetup := &runnerv1.StepState{Id: 0, Name: "Set up job", Stage: runnerv1.StepStage_STEP_STAGE_SETUP, StartedAt: started, Result: runnerv1.Result_RESULT_SUCCESS, LogLength: 4}
+		composite := &runnerv1.StepState{Id: 1, Name: "Run ./build", Stage: runnerv1.StepStage_STEP_STAGE_MAIN, StartedAt: started, LogIndex: 4, LogLength: 5}
+		sub := &runnerv1.StepState{Id: 2, Name: "Compile", Stage: runnerv1.StepStage_STEP_STAGE_MAIN, CompositePath: []int64{0}, StartedAt: started, Result: runnerv1.Result_RESULT_FAILURE, LogIndex: 5, LogLength: 3}
+		got := report(t, legacy, doneSetup, composite, sub)
+		require.Len(t, got, 3)
+		assert.EqualValues(t, 0, got[1].WorkflowStepIndex())
+		assert.Equal(t, "0", got[2].CompositePath)
+		assert.Equal(t, 1, got[2].CompositeDepth())
+		assert.EqualValues(t, -1, got[2].WorkflowStepIndex()) // step summaries attach to the steps of the workflow file only
+		assert.Equal(t, StatusFailure, got[2].Status)
+
+		nested := &runnerv1.StepState{Id: 3, Name: "Link", Stage: runnerv1.StepStage_STEP_STAGE_MAIN, CompositePath: []int64{0, 0}, StartedAt: started, LogIndex: 6, LogLength: 1}
+		got = report(t, legacy, doneSetup, composite, sub, nested)
+		require.Len(t, got, 4)
+		assert.Equal(t, StatusFailure, got[2].Status)
+		assert.Equal(t, "0.0", got[3].CompositePath)
+		assert.Equal(t, 2, got[3].CompositeDepth())
+	})
+
 	t.Run("workflow steps no longer apply once reported", func(t *testing.T) {
 		before, err := GetTaskStepsByTaskID(t.Context(), task.ID)
 		require.NoError(t, err)
@@ -498,26 +518,36 @@ func TestUpdateTaskByStateReportedSteps(t *testing.T) {
 }
 
 func TestValidateReportedSteps(t *testing.T) {
-	step := func(id int64, stage runnerv1.StepStage, number int64) *runnerv1.StepState {
-		return &runnerv1.StepState{Id: id, Stage: stage, Number: number}
+	step := func(id int64, stage runnerv1.StepStage, number int64, path ...int64) *runnerv1.StepState {
+		return &runnerv1.StepState{Id: id, Stage: stage, Number: number, CompositePath: path}
 	}
 	assert.NoError(t, validateReportedSteps([]*runnerv1.StepState{
 		step(0, runnerv1.StepStage_STEP_STAGE_SETUP, 0),
 		step(1, runnerv1.StepStage_STEP_STAGE_PRE, 0),
 		step(2, runnerv1.StepStage_STEP_STAGE_MAIN, 0),
 		step(3, runnerv1.StepStage_STEP_STAGE_MAIN, 1),
-		step(4, runnerv1.StepStage_STEP_STAGE_CLEANUP, 0),
-		step(5, runnerv1.StepStage(100), 0), // a stage added later, with several steps told apart by number
-		step(6, runnerv1.StepStage(100), 1),
+		step(4, runnerv1.StepStage_STEP_STAGE_MAIN, 1, 0), // the steps of a composite action, nested
+		step(5, runnerv1.StepStage_STEP_STAGE_MAIN, 1, 1),
+		step(6, runnerv1.StepStage_STEP_STAGE_MAIN, 1, 1, 0),
+		step(7, runnerv1.StepStage_STEP_STAGE_POST, 1),
+		step(8, runnerv1.StepStage_STEP_STAGE_POST, 1, 1),
+		step(9, runnerv1.StepStage_STEP_STAGE_CLEANUP, 0),
+		step(10, runnerv1.StepStage(100), 0), // a stage added later, with several steps told apart by number
+		step(11, runnerv1.StepStage(100), 1),
 	}))
 	for name, steps := range map[string][]*runnerv1.StepState{
-		"unspecified stage": {step(0, runnerv1.StepStage_STEP_STAGE_UNSPECIFIED, 0)},
-		"negative stage":    {step(0, runnerv1.StepStage(-1), 0)},
-		"id not position":   {step(1, runnerv1.StepStage_STEP_STAGE_SETUP, 0)},
-		"negative number":   {step(0, runnerv1.StepStage_STEP_STAGE_MAIN, -1)},
-		"duplicate main":    {step(0, runnerv1.StepStage_STEP_STAGE_MAIN, 0), step(1, runnerv1.StepStage_STEP_STAGE_MAIN, 0)},
-		"duplicate setup":   {step(0, runnerv1.StepStage_STEP_STAGE_SETUP, 0), step(1, runnerv1.StepStage_STEP_STAGE_SETUP, 0)},
-		"too many":          make([]*runnerv1.StepState, maxReportedSteps+1),
+		"unspecified stage":       {step(0, runnerv1.StepStage_STEP_STAGE_UNSPECIFIED, 0)},
+		"negative stage":          {step(0, runnerv1.StepStage(-1), 0)},
+		"id not position":         {step(1, runnerv1.StepStage_STEP_STAGE_SETUP, 0)},
+		"negative number":         {step(0, runnerv1.StepStage_STEP_STAGE_MAIN, -1)},
+		"duplicate main":          {step(0, runnerv1.StepStage_STEP_STAGE_MAIN, 0), step(1, runnerv1.StepStage_STEP_STAGE_MAIN, 0)},
+		"duplicate setup":         {step(0, runnerv1.StepStage_STEP_STAGE_SETUP, 0), step(1, runnerv1.StepStage_STEP_STAGE_SETUP, 0)},
+		"duplicate sub-step":      {step(0, runnerv1.StepStage_STEP_STAGE_MAIN, 0), step(1, runnerv1.StepStage_STEP_STAGE_MAIN, 0, 0), step(2, runnerv1.StepStage_STEP_STAGE_MAIN, 0, 0)},
+		"sub-step first":          {step(0, runnerv1.StepStage_STEP_STAGE_MAIN, 0, 0), step(1, runnerv1.StepStage_STEP_STAGE_MAIN, 0)},
+		"sub-step of other stage": {step(0, runnerv1.StepStage_STEP_STAGE_MAIN, 0), step(1, runnerv1.StepStage_STEP_STAGE_POST, 0, 0)},
+		"negative path":           {step(0, runnerv1.StepStage_STEP_STAGE_MAIN, 0), step(1, runnerv1.StepStage_STEP_STAGE_MAIN, 0, -1)},
+		"too deep":                {step(0, runnerv1.StepStage_STEP_STAGE_MAIN, 0, make([]int64, maxCompositeDepth+1)...)},
+		"too many":                make([]*runnerv1.StepState, maxReportedSteps+1),
 	} {
 		assert.Error(t, validateReportedSteps(steps), name)
 	}

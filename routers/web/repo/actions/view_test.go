@@ -129,6 +129,32 @@ func TestConvertToViewModel(t *testing.T) {
 	}
 }
 
+func TestSubStepLogs(t *testing.T) {
+	steps := []*actions_model.ActionTaskStep{
+		{Name: "Set up job", LogLength: 1},
+		{Name: "Run ./build", LogIndex: 1, LogLength: 10},
+		{Name: "Run install", CompositePath: "0", LogIndex: 3, LogLength: 2},
+		{Name: "Run ./nested", CompositePath: "1", LogIndex: 5, LogLength: 4},
+		{Name: "Compile", CompositePath: "1.0", LogIndex: 6, LogLength: 2},
+		{Name: "Run deploy", CompositePath: "2"},
+		{Name: "Run echo", LogIndex: 11, LogLength: 1},
+	}
+	subSteps := subStepLogs(steps, 1)
+	assert.Equal(t, []subStepLog{{step: 2, start: 3, end: 5}, {step: 3, start: 5, end: 9}}, subSteps)
+	assert.Equal(t, []subStepLog{{step: 4, start: 6, end: 8}}, subStepLogs(steps, 3))
+	assert.Empty(t, subStepLogs(steps, 4))
+	assert.Empty(t, subStepLogs(steps, 6))
+
+	afterSteps := map[int64]int{}
+	for index := int64(1); index < 11; index++ {
+		line := &ViewStepLogLine{}
+		if placeAfterSubSteps(line, index, subSteps) {
+			afterSteps[index] = line.AfterStep
+		}
+	}
+	assert.Equal(t, map[int64]int{1: 0, 2: 0, 9: 3, 10: 3}, afterSteps) // the header before the sub-steps, the error after them
+}
+
 func TestPendingNeeds(t *testing.T) {
 	current := &actions_model.ActionRunJob{JobID: "deploy", Needs: []string{"build", "test"}}
 	jobs := []*actions_model.ActionRunJob{

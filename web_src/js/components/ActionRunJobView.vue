@@ -13,7 +13,7 @@ import {toggleFullScreen} from '../utils.ts';
 import {localUserSettings} from '../modules/user-settings.ts';
 import type {ActionsArtifact, ActionsJob, ActionsRun, ActionsStatus} from '../modules/gitea-actions.ts';
 import {AnsiLineRenderer} from '../render/ansi.ts';
-import {createLogLineMessage, parseLogLineCommand} from './ActionRunView.ts';
+import {createLogLineMessage, parseLogLineCommand, stepLogsAfter, stepParentIndexes, stepTreeKeys} from './ActionRunView.ts';
 import type {ActionRunViewStore, LogLine, LogLineCommand} from './ActionRunView.ts';
 import {registerAsyncHashChangeListener, removeAsyncHashChangeListener} from '../modules/hashchange.ts';
 import {showErrorToast} from '../modules/toast.ts';
@@ -39,6 +39,7 @@ type Step = {
   summary: string,
   duration: string,
   status: ActionsStatus,
+  depth: number, // how many composite actions enclose the step
 };
 
 type JobStepState = {
@@ -130,8 +131,13 @@ const currentJob = ref<CurrentJob>({
   detail: '',
   steps: [] as Array<Step>,
 });
+const stepParents = computed(() => stepParentIndexes(currentJob.value.steps));
+const stepLogsAfterSteps = computed(() => stepLogsAfter(stepParents.value));
 const stepsContainer = ref<HTMLElement | null>(null);
-const jobStepLogs = ref<Array<StepContainerElement | undefined>>([]);
+// the logs containers of each step by `${step}-${afterStep}`, a composite action's log continuing after each of its steps
+const jobStepLogs = new Map<string, StepContainerElement | null>();
+// the afterStep of the logs container that got the last lines of each step
+const stepLastLogsAfter = new Map<number, number>();
 const menuTriggerEl = useTemplateRef<HTMLButtonElement>('menuTriggerEl');
 const menuPanelEl = useTemplateRef<HTMLDivElement>('menuPanelEl');
 let menuTippy: Instance;
@@ -204,19 +210,19 @@ function saveLocaleStorageOptions() {
 }
 
 // get the job step logs container ('.job-step-logs')
-function getJobStepLogsContainer(stepIndex: number): StepContainerElement {
-  return jobStepLogs.value[stepIndex] as StepContainerElement;
+function getJobStepLogsContainer(stepIndex: number, afterStep = stepLastLogsAfter.get(stepIndex) ?? 0): StepContainerElement {
+  return jobStepLogs.get(`${stepIndex}-${afterStep}`)!;
 }
 
 // get the active logs container element, either the `job-step-logs` or the `job-log-list` in the `job-log-group`
-function getActiveLogsContainer(stepIndex: number): StepContainerElement {
-  const el = getJobStepLogsContainer(stepIndex);
+function getActiveLogsContainer(stepIndex: number, afterStep: number): StepContainerElement {
+  const el = getJobStepLogsContainer(stepIndex, afterStep);
   return el._stepLogsActiveContainer ?? el;
 }
 
 // begin a log group
-function beginLogGroup(stepIndex: number, startTime: number, line: LogLine, cmd: LogLineCommand) {
-  const el = getJobStepLogsContainer(stepIndex);
+function beginLogGroup(stepIndex: number, afterStep: number, startTime: number, line: LogLine, cmd: LogLineCommand) {
+  const el = getJobStepLogsContainer(stepIndex, afterStep);
   // Using "summary + details" is the best way to create a log group because it has built-in support for "toggle" and "accessibility".
   // And it makes users can use "Ctrl+F" to search the logs without opening all log groups.
   const elJobLogGroupSummary = createElementFromAttrs('summary', {class: 'job-log-group-summary'},
@@ -232,8 +238,8 @@ function beginLogGroup(stepIndex: number, startTime: number, line: LogLine, cmd:
 }
 
 // end a log group
-function endLogGroup(stepIndex: number) {
-  const el = getJobStepLogsContainer(stepIndex);
+function endLogGroup(stepIndex: number, afterStep: number) {
+  const el = getJobStepLogsContainer(stepIndex, afterStep);
   el._stepLogsActiveContainer = undefined;
 }
 
@@ -251,6 +257,18 @@ async function copyStepOutput(event: MouseEvent, stepIndex: number) {
     }
     return lines.join('\n');
   });
+}
+
+// the steps of a composite action show when it is expanded, like its log
+function isStepVisible(idx: number): boolean {
+  for (let parent = stepParents.value[idx]; parent >= 0; parent = stepParents.value[parent]) {
+    if (!currentJobStepsStates.value[parent].expanded) return false;
+  }
+  return true;
+}
+
+function logsIndent(depth: number) {
+  return depth ? {paddingInlineStart: `${depth * 24}px`} : undefined; // as the step summary
 }
 
 // show/hide the step logs for a step
@@ -294,13 +312,15 @@ function shouldAutoScroll(stepIndex: number): boolean {
 function appendLogs(stepIndex: number, startTime: number, logLines: LogLine[]) {
   for (const line of logLines) {
     const cmd = parseLogLineCommand(line);
+    const afterStep = line.afterStep ?? 0;
+    stepLastLogsAfter.set(stepIndex, afterStep);
     if (cmd?.name === 'group') {
-      beginLogGroup(stepIndex, startTime, line, cmd);
+      beginLogGroup(stepIndex, afterStep, startTime, line, cmd);
     } else if (cmd?.name === 'endgroup') {
-      endLogGroup(stepIndex);
+      endLogGroup(stepIndex, afterStep);
     } else if (cmd?.name !== 'hidden') {
       // the active logs container may change during the loop, for example: entering and leaving a group
-      getActiveLogsContainer(stepIndex).append(createLogLine(stepIndex, startTime, line, cmd));
+      getActiveLogsContainer(stepIndex, afterStep).append(createLogLine(stepIndex, startTime, line, cmd));
     }
   }
 }
@@ -388,14 +408,17 @@ async function loadJob(force = false) {
 }
 
 function isSameSteps(a: Array<Step>, b: Array<Step>) {
-  return a.length === b.length && a.every((step, idx) => step.summary === b[idx].summary);
+  return a.length === b.length && a.every((step, idx) => step.summary === b[idx].summary && step.depth === b[idx].depth);
 }
 
 function resetStepsLogs(previousSteps: Array<Step>) {
-  const expandedSummaries = new Set(previousSteps.filter((_, idx) => currentJobStepsStates.value[idx].expanded).map((step) => step.summary));
-  currentJobStepsStates.value = currentJob.value.steps.map((step) => ({cursor: null, expanded: expandedSummaries.has(step.summary), manuallyCollapsed: false}));
+  const previousKeys = stepTreeKeys(previousSteps, stepParentIndexes(previousSteps));
+  const expandedKeys = new Set(previousKeys.filter((_, idx) => currentJobStepsStates.value[idx].expanded));
+  const keys = stepTreeKeys(currentJob.value.steps, stepParents.value);
+  currentJobStepsStates.value = keys.map((key) => ({cursor: null, expanded: expandedKeys.has(key), manuallyCollapsed: false}));
   stepAnsiRenderers.length = 0;
-  for (const el of jobStepLogs.value) {
+  stepLastLogsAfter.clear();
+  for (const el of jobStepLogs.values()) {
     if (!el) continue;
     el.replaceChildren();
     el._stepLogsActiveContainer = undefined;
@@ -430,6 +453,9 @@ async function hashChangeListener() {
   const [_, step, _line] = selectedLogStep.split('-');
   const stepNum = Number(step);
   if (!currentJobStepsStates.value[stepNum]) return;
+  for (let parent = stepParents.value[stepNum]; parent >= 0; parent = stepParents.value[parent]) {
+    currentJobStepsStates.value[parent].expanded = true;
+  }
   if (!currentJobStepsStates.value[stepNum].expanded && currentJobStepsStates.value[stepNum].cursor === null) {
     currentJobStepsStates.value[stepNum].expanded = true;
     // need to await for load job if the step log is loaded for the first time
@@ -502,43 +528,59 @@ async function hashChangeListener() {
       'log-line-show-seconds': timeVisible['log-time-seconds']
     }"
   >
-    <div class="job-step-section" v-for="(jobStep, stepIdx) in currentJob.steps" :key="stepIdx">
-      <div
-        class="job-step-summary"
-        @click.stop="isExpandable(jobStep.status) && toggleStepLogs(stepIdx)"
-        :class="[currentJobStepsStates[stepIdx].expanded ? 'selected' : '', isExpandable(jobStep.status) && 'step-expandable']"
-      >
-        <!-- If the job is done and the job step log is loaded for the first time, show the loading icon
+    <template v-for="(jobStep, stepIdx) in currentJob.steps" :key="stepIdx">
+      <div class="job-step-section" v-show="isStepVisible(stepIdx)">
+        <div
+          class="job-step-summary"
+          :style="jobStep.depth ? {paddingInlineStart: `${10 + jobStep.depth * 24}px`} : undefined"
+          @click.stop="isExpandable(jobStep.status) && toggleStepLogs(stepIdx)"
+          :class="[currentJobStepsStates[stepIdx].expanded ? 'selected' : '', isExpandable(jobStep.status) && 'step-expandable']"
+        >
+          <!-- If the job is done and the job step log is loaded for the first time, show the loading icon
             currentJobStepsStates[i].cursor === null means the log is loaded for the first time
           -->
-        <SvgIcon
-          v-if="isDone(run.status) && currentJobStepsStates[stepIdx].expanded && currentJobStepsStates[stepIdx].cursor === null"
-          name="gitea-running"
-          class="rotate-clockwise"
-        />
-        <SvgIcon
-          v-else
-          name="octicon-chevron-right"
-          class="step-summary-chevron"
-          :class="{'tw-invisible': !isExpandable(jobStep.status)}"
-        />
-        <ActionStatusIcon :status="jobStep.status" icon-variant="circle-fill"/>
-        <span class="step-summary-msg gt-ellipsis">{{ jobStep.summary }}</span>
-        <button
-          v-if="isExpandable(jobStep.status)"
-          class="btn interact-fg step-copy-btn"
-          :aria-label="locale.copyOutput"
-          :data-tooltip-content="locale.copyOutput"
-          @click.stop="copyStepOutput($event, stepIdx)"
-        >
-          <SvgIcon name="octicon-copy" :size="14"/>
-        </button>
-        <span class="step-summary-duration">{{ jobStep.duration }}</span>
-      </div>
-      <!-- the log elements could be a lot, do not use v-if to destroy/reconstruct the DOM,
+          <SvgIcon
+            v-if="isDone(run.status) && currentJobStepsStates[stepIdx].expanded && currentJobStepsStates[stepIdx].cursor === null"
+            name="gitea-running"
+            class="rotate-clockwise"
+          />
+          <SvgIcon
+            v-else
+            name="octicon-chevron-right"
+            class="step-summary-chevron"
+            :class="{'tw-invisible': !isExpandable(jobStep.status)}"
+          />
+          <ActionStatusIcon :status="jobStep.status" icon-variant="circle-fill"/>
+          <span class="step-summary-msg gt-ellipsis">{{ jobStep.summary }}</span>
+          <button
+            v-if="isExpandable(jobStep.status)"
+            class="btn interact-fg step-copy-btn"
+            :aria-label="locale.copyOutput"
+            :data-tooltip-content="locale.copyOutput"
+            @click.stop="copyStepOutput($event, stepIdx)"
+          >
+            <SvgIcon name="octicon-copy" :size="14"/>
+          </button>
+          <span class="step-summary-duration">{{ jobStep.duration }}</span>
+        </div>
+        <!-- the log elements could be a lot, do not use v-if to destroy/reconstruct the DOM,
         use native DOM elements for "log line" to improve performance, Vue is not suitable for managing so many reactive elements. -->
-      <div class="job-step-logs" :ref="(el) => jobStepLogs[stepIdx] = el as StepContainerElement" v-show="currentJobStepsStates[stepIdx].expanded"/>
-    </div>
+        <div
+          class="job-step-logs"
+          :ref="(el) => jobStepLogs.set(`${stepIdx}-0`, el as StepContainerElement | null)"
+          :style="logsIndent(jobStep.depth)"
+          v-show="currentJobStepsStates[stepIdx].expanded"
+        />
+      </div>
+      <div
+        v-for="[parentIdx, afterIdx] in stepLogsAfterSteps[stepIdx]"
+        :key="`${parentIdx}-${afterIdx}`"
+        class="job-step-logs job-step-logs-after"
+        :ref="(el) => jobStepLogs.set(`${parentIdx}-${afterIdx}`, el as StepContainerElement | null)"
+        :style="logsIndent(currentJob.steps[parentIdx].depth)"
+        v-show="isStepVisible(afterIdx)"
+      />
+    </template>
   </div>
 </template>
 <style scoped>
@@ -654,13 +696,21 @@ async function hashChangeListener() {
   margin: 10px;
 }
 
-.job-step-section .job-step-logs {
+.job-step-container .job-step-logs {
   font-family: var(--fonts-monospace);
   margin: 8px 0;
   font-size: 12px;
 }
 
-.job-step-section .job-step-logs .job-log-line {
+.job-step-container .job-step-logs-after {
+  margin: 0 10px 8px;
+}
+
+.job-step-container .job-step-logs-after:empty {
+  display: none;
+}
+
+.job-step-container .job-step-logs .job-log-line {
   display: flex;
 }
 

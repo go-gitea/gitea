@@ -39,6 +39,7 @@ export type LogLine = {
   index: number;
   timestamp: number;
   message: string;
+  afterStep?: number; // the step of the composite action logged before the line, which shows after it
 };
 
 export type LogLineCommandName = 'group' | 'endgroup' | 'command' | 'error' | 'warning' | 'notice' | 'debug' | 'hidden';
@@ -113,6 +114,43 @@ export function buildJobsByParentJobID(jobs: ActionsJob[]): Map<number, ActionsJ
     }
   }
   return childrenByParent;
+}
+
+// stepParentIndexes returns for each step the index of the composite action step enclosing it, -1 for a step of the workflow file.
+// A step follows its enclosing step, so that is the nearest earlier step one level up.
+export function stepParentIndexes(steps: Array<{depth: number}>): number[] {
+  const enclosing: number[] = [];
+  return steps.map((step, idx) => {
+    enclosing.length = Math.min(enclosing.length, step.depth);
+    const parent = enclosing.at(-1) ?? -1;
+    enclosing.push(idx);
+    return parent;
+  });
+}
+
+// stepLogsAfter returns for each step the [enclosing step, step] pairs whose last nested step it is, innermost first,
+// as the log of a composite action continues after each of its steps and the steps nested in it
+export function stepLogsAfter(parents: number[]): Array<Array<[number, number]>> {
+  const lastNested = parents.map((_, idx) => idx);
+  for (const [idx, parent] of parents.entries()) {
+    for (let p = parent; p >= 0; p = parents[p]) lastNested[p] = idx;
+  }
+  return parents.map((_, idx) => {
+    const pairs: Array<[number, number]> = [];
+    for (let step = idx; parents[step] >= 0 && lastNested[step] === idx; step = parents[step]) {
+      pairs.push([parents[step], step]);
+    }
+    return pairs;
+  });
+}
+
+// stepTreeKeys identifies each step by its summary and those of its enclosing steps, which survive steps inserted before it
+export function stepTreeKeys(steps: Array<{summary: string}>, parents: number[]): string[] {
+  const keys: string[] = [];
+  for (const [idx, step] of steps.entries()) {
+    keys.push(parents[idx] < 0 ? step.summary : `${keys[parents[idx]]}\n${step.summary}`);
+  }
+  return keys;
 }
 
 export function createEmptyActionsRun(): ActionsRun {
