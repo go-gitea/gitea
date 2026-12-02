@@ -82,10 +82,17 @@ func HookPreReceive(ctx *gitea_context.PrivateContext) {
 		return
 	}
 
+	immutableTags, err := repo_model.GetImmutableTagNames(ctx, ctx.Repo.Repository)
+	if err != nil {
+		ctx.PrivateInternalErrorf("Unable to get immutable tags: %v", err)
+		return
+	}
+
 	ourCtx := &preReceiveContext{
 		PrivateContext: ctx,
 		env:            generateGitEnv(opts), // Generate git environment for checking commits
 		opts:           opts,
+		immutableTags:  immutableTags,
 	}
 
 	// Iterate across the provided old commit IDs
@@ -105,6 +112,16 @@ func HookPreReceive(ctx *gitea_context.PrivateContext) {
 			ourCtx.assertCanWriteRef(refFullName)
 		}
 		if ctx.Written() {
+			return
+		}
+	}
+
+	if !opts.IsWiki {
+		if err := repo_model.CheckTagPaths(opts.RefFullNames, immutableTags.Values()); errors.Is(err, repo_model.ErrImmutableTag) {
+			ctx.PrivateUserErrorf(http.StatusForbidden, "A pushed ref maps onto the file of an immutable tag on this filesystem")
+			return
+		} else if err != nil {
+			ctx.PrivateInternalErrorf("Unable to check immutable tag paths: %v", err)
 			return
 		}
 	}
@@ -377,12 +394,6 @@ func preReceiveTag(ctx *preReceiveContext, newCommitID string, refFullName git.R
 	tagName := refFullName.TagName()
 
 	var err error
-	if ctx.immutableTags == nil {
-		if ctx.immutableTags, err = repo_model.GetImmutableTagNames(ctx, ctx.Repo.Repository); err != nil {
-			ctx.PrivateInternalErrorf("Unable to get immutable tags: %v", err)
-			return
-		}
-	}
 	// claimed names cannot be created or moved, deleting is allowed once the release is gone
 	immutable := ctx.immutableTags.Contains(tagName)
 	if immutable && git.IsEmptyCommitID(newCommitID) {

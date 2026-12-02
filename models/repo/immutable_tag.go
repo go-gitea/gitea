@@ -10,6 +10,8 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/container"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 
 	"xorm.io/builder"
@@ -76,20 +78,53 @@ func GetImmutableTagNames(ctx context.Context, repo *Repository) (container.Set[
 	return container.SetOf(names...), nil
 }
 
+// CheckImmutableTagPaths rejects writing refs whose paths the repository's filesystem maps onto a reserved tag.
+func CheckImmutableTagPaths(ctx context.Context, repo *Repository, written ...git.RefName) error {
+	names, err := GetImmutableTagNames(ctx, repo)
+	if err != nil {
+		return err
+	}
+	return CheckTagPaths(written, names.Values())
+}
+
+func CheckTagPaths(written []git.RefName, reservedTags []string) error {
+	collides, err := git.HasTagPathCollision(setting.RepoRootPath, written, reservedTags)
+	if err != nil || !collides {
+		return err
+	}
+	return ErrImmutableTag
+}
+
 // CheckImmutableTagConflicts rejects a repository arriving at a path where another repository claimed one of its tag names, or any name for a pull mirror.
 func CheckImmutableTagConflicts(ctx context.Context, repo *Repository, ownerName, repoName string) error {
-	cond := builder.Eq{
+	pathCond := builder.Eq{
 		"lower_owner_name": strings.ToLower(ownerName),
 		"lower_repo_name":  strings.ToLower(repoName),
 	}.And(builder.Neq{"repo_id": repo.ID})
+	cond := pathCond
 	if !repo.IsMirror {
 		cond = cond.And(builder.In("tag_name", builder.Select("tag_name").From("`release`").Where(builder.Eq{"repo_id": repo.ID})))
 	}
 	conflict, err := db.Exist[ImmutableTag](ctx, cond)
-	if err != nil || !conflict {
+	if err != nil {
+		return err
+	} else if conflict {
+		return ErrImmutableTag
+	} else if repo.IsMirror {
+		return nil
+	}
+	var claimed, tags []string
+	if err := db.GetEngine(ctx).Table("immutable_tag").Where(pathCond).Cols("tag_name").Find(&claimed); err != nil || len(claimed) == 0 {
 		return err
 	}
-	return ErrImmutableTag
+	if err := db.GetEngine(ctx).Table(new(Release)).Where(builder.Eq{"repo_id": repo.ID}).Cols("tag_name").Find(&tags); err != nil {
+		return err
+	}
+	written := make([]git.RefName, 0, len(tags))
+	for _, tag := range tags {
+		written = append(written, git.RefNameFromTag(tag))
+	}
+	return CheckTagPaths(written, claimed)
 }
 
 // ReserveImmutableTagsAtPath copies the claims of a repository and its current path to its new path, which the old one redirects to.

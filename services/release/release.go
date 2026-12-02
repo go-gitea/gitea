@@ -122,6 +122,9 @@ func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.Us
 					TagName: rel.TagName,
 				}
 			}
+			if err := repo_model.CheckImmutableTagPaths(ctx, rel.Repo, git.RefNameFromTag(rel.TagName)); err != nil {
+				return err
+			}
 
 			target := util.IfZero(rel.Target, rel.Repo.DefaultBranch)
 			commit, err := gitRepo.GetCommit(ctx, target)
@@ -457,6 +460,9 @@ func DeleteReleaseByID(ctx context.Context, repo *repo_model.Repository, rel *re
 			return ErrProtectedTagName{
 				TagName: rel.TagName,
 			}
+		}
+		if err := repo_model.CheckImmutableTagPaths(ctx, repo, git.RefNameFromTag(rel.TagName)); err != nil {
+			return err
 		}
 
 		stdout, _, err := gitcmd.NewCommand("tag", "-d").AddDashesAndList(rel.TagName).WithRepo(repo).RunStdString(ctx)
