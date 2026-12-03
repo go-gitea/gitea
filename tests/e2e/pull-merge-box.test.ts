@@ -6,14 +6,14 @@ import {
 
 const owner = env.GITEA_TEST_E2E_USER;
 
-async function apiCreateMergeablePR(request: APIRequestContext, prepareRepo?: (repo: string) => Promise<unknown>, base = 'main', title = 'merge box test') {
+async function apiCreateMergeablePR(request: APIRequestContext, prepareRepo?: (repo: string) => Promise<unknown>, base = 'main') {
   const repo = `e2e-merge-box-${randomString(8)}`;
   await apiCreateRepo(request, {name: repo});
   await Promise.all([
     apiCreateFiles(request, owner, repo, [{path: 'feat.txt', content: 'feature\n'}], {branch: 'main', newBranch: 'feat'}),
     prepareRepo?.(repo),
   ]);
-  return `/${owner}/${repo}/pulls/${await apiCreatePR(request, owner, repo, 'feat', base, title)}`;
+  return `/${owner}/${repo}/pulls/${await apiCreatePR(request, owner, repo, 'feat', base, 'merge box test')}`;
 }
 
 test('auto-merge can be canceled before a squash bypass merge', async ({page, request}) => {
@@ -62,16 +62,12 @@ test('outdated branch can be rebased from the update style menu', async ({page, 
   await assertNoJsError(page);
 });
 
-test('work in progress merge controls are read-only', async ({page, request}) => {
-  const [prLink] = await Promise.all([
-    apiCreateMergeablePR(request, undefined, 'main', 'WIP: merge box test'),
-    login(page),
-  ]);
-  await page.goto(prLink);
-
-  await expect(page.getByRole('button', {name: 'Create merge commit'})).toBeDisabled();
-  await expect(page.getByRole('button', {name: 'Select merge style'})).toBeDisabled();
-  await expect(page.locator('.ui.buttons[data-tooltip-content="Merging is blocked"]')).toBeVisible();
+test('work in progress keeps the merge style menu', async ({page}) => {
+  await page.goto('/devtest/pull-merge-box', {waitUntil: 'commit'});
+  const mergeBox = page.locator('.pull-merge-box', {hasText: 'This pull request is still a work in progress'});
+  await mergeBox.getByRole('button', {name: 'Select merge style'}).click();
+  await page.getByRole('menuitemradio', {name: /^Create squash commit/}).click();
+  await expect(mergeBox.getByRole('button', {name: 'Create squash commit'})).toBeDisabled();
   await assertNoJsError(page);
 });
 
