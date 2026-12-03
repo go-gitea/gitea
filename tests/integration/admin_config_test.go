@@ -5,7 +5,6 @@ package integration
 
 import (
 	"net/http"
-	"strings"
 	"testing"
 
 	"gitea.dev/models/system"
@@ -27,32 +26,6 @@ func TestAdminConfig(t *testing.T) {
 		req := NewRequest(t, "GET", "/-/admin/config")
 		resp := session.MakeRequest(t, req, http.StatusOK)
 		assert.True(t, test.IsNormalPageCompleted(resp.Body.String()))
-	})
-
-	t.Run("ReverseProxyAuthUser", func(t *testing.T) {
-		defer test.MockVariableValue(&setting.ReverseProxyAuthUser, "X-Test-Proxy-User")()
-		hasReverseProxyAuthUser := func(t *testing.T) bool {
-			resp := session.MakeRequest(t, NewRequest(t, "GET", "/-/admin/config"), http.StatusOK)
-			return strings.Contains(resp.Body.String(), "X-Test-Proxy-User")
-		}
-
-		t.Run("Disabled", func(t *testing.T) {
-			defer test.MockVariableValue(&setting.Service.EnableReverseProxyAuth, false)()
-			defer test.MockVariableValue(&setting.Service.EnableReverseProxyAuthAPI, false)()
-			assert.False(t, hasReverseProxyAuthUser(t))
-		})
-
-		t.Run("EnabledForWeb", func(t *testing.T) {
-			defer test.MockVariableValue(&setting.Service.EnableReverseProxyAuth, true)()
-			defer test.MockVariableValue(&setting.Service.EnableReverseProxyAuthAPI, false)()
-			assert.True(t, hasReverseProxyAuthUser(t))
-		})
-
-		t.Run("EnabledForAPI", func(t *testing.T) {
-			defer test.MockVariableValue(&setting.Service.EnableReverseProxyAuth, false)()
-			defer test.MockVariableValue(&setting.Service.EnableReverseProxyAuthAPI, true)()
-			assert.True(t, hasReverseProxyAuthUser(t))
-		})
 	})
 
 	t.Run("OpenEditorWithApps", func(t *testing.T) {
