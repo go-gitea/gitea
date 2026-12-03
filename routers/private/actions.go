@@ -4,26 +4,22 @@
 package private
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
 	actions_model "gitea.dev/models/actions"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/json"
+	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/private"
-	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 )
 
 // GenerateActionsRunnerToken generates a new runner token for a given scope
 func GenerateActionsRunnerToken(ctx *context.PrivateContext) {
 	var genRequest private.GenerateTokenRequest
-	rd := ctx.Req.Body
-	defer rd.Close()
-
-	if err := json.NewDecoder(rd).Decode(&genRequest); err != nil {
+	if err := jsonlimit.DecodeWithLimit(ctx.Req.Body, 10*1024*1024, &genRequest); err != nil {
 		ctx.PrivateInternalErrorf("JSON Decode failed: %v", err)
 		return
 	}
@@ -34,17 +30,12 @@ func GenerateActionsRunnerToken(ctx *context.PrivateContext) {
 		return
 	}
 
-	token, err := actions_model.GetLatestRunnerToken(ctx, owner, repo)
-	if errors.Is(err, util.ErrNotExist) || (token != nil && !token.IsActive) {
-		token, err = actions_model.NewRunnerToken(ctx, owner, repo)
-		if err != nil {
-			ctx.PrivateInternalErrorf("error while creating runner token: %v", err)
-			return
-		}
-	} else if err != nil {
-		ctx.PrivateInternalErrorf("could not get unactivated runner token: %v", err)
+	token, err := actions_model.GetOrCreateActiveRunnerToken(ctx, owner, repo)
+	if err != nil {
+		ctx.PrivateInternalErrorf("GetOrCreateActiveRunnerToken failed: %v", err)
 		return
 	}
+	audit.RecordScopedByID(audit.WithCLIDoer(ctx), owner, repo, audit.RunnerToken)
 
 	ctx.PlainText(http.StatusOK, token.Token)
 }

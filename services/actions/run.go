@@ -5,6 +5,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	act_model "gitea.dev/actionslib/pkg/model"
@@ -61,6 +62,7 @@ func PrepareRunAndInsert(ctx context.Context, content []byte, run *actions_model
 func InsertRun(ctx context.Context, run *actions_model.ActionRun, content []byte, vars map[string]string, inputs map[string]any, wfRawConcurrency *act_model.RawConcurrency) error {
 	var cancelledConcurrencyJobs []*actions_model.ActionRunJob
 	var needPostCommitEmit bool
+	pending := *run
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		index, err := db.GetNextResourceIndex(ctx, "action_run_index", run.RepoID)
 		if err != nil {
@@ -120,6 +122,9 @@ func InsertRun(ctx context.Context, run *actions_model.ActionRun, content []byte
 		if err != nil {
 			return fmt.Errorf("parse workflow: %w", err)
 		}
+		if len(jobs) > actions_model.MaxJobNumPerRun {
+			return runJobLimitError()
+		}
 		titleChanged := len(jobs) > 0 && jobs[0].RunName != ""
 		if titleChanged {
 			run.Title = util.EllipsisDisplayString(jobs[0].RunName, 255)
@@ -149,6 +154,9 @@ func InsertRun(ctx context.Context, run *actions_model.ActionRun, content []byte
 			hasWaitingJobs = hasWaitingJobs || (runJob.Status == actions_model.StatusWaiting && !runJob.IsReusableCaller)
 			runJobs = append(runJobs, runJob)
 		}
+		if err := checkRunJobLimit(ctx, run.ID, runAttempt.ID, 0); err != nil { // inline reusable expansions only counted the jobs inserted before them
+			return err
+		}
 
 		runAttempt.Status = actions_model.AggregateJobStatus(runJobs)
 		if err := actions_model.UpdateRunAttempt(ctx, runAttempt, "status"); err != nil {
@@ -164,11 +172,11 @@ func InsertRun(ctx context.Context, run *actions_model.ActionRun, content []byte
 
 		return nil
 	}); err != nil {
+		*run = pending // drop the ID and index of the rolled back insert
 		return err
 	}
 
-	NotifyWorkflowJobsAndRunsStatusUpdate(ctx, cancelledConcurrencyJobs)
-	EmitJobsIfReadyByJobs(cancelledConcurrencyJobs)
+	notifyAndEmitFinishedJobs(ctx, cancelledConcurrencyJobs)
 
 	// Post-commit kick: let the job emitter resolve jobs if needed
 	if needPostCommitEmit {
@@ -185,10 +193,14 @@ func insertRunJob(ctx context.Context, run *actions_model.ActionRun, runAttempt 
 	id, job := workflowJob.Job()
 	needs := job.Needs()
 	isMatrixDeferred := jobparser.HasDeferredMatrix(job)
+	runsOnProblem := job.RunsOnProblem() // SetJob's encoding drops the node's null tag
 	if err := workflowJob.SetJob(id, job.EraseNeeds()); err != nil {
 		return nil, nil, false, err
 	}
-	payload, _ := workflowJob.Marshal()
+	payload, err := workflowJob.Marshal()
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("insertRunJob: marshal job %q: %w", id, err)
+	}
 
 	isReusableWorkflowCaller := job.Uses != ""
 	status := util.Iif(runAttempt.Status == actions_model.StatusBlocked || run.NeedApproval, actions_model.StatusBlocked, actions_model.StatusWaiting)
@@ -238,45 +250,51 @@ func insertRunJob(ctx context.Context, run *actions_model.ActionRun, runAttempt 
 	}
 
 	// a skipped job must neither cancel its group peers nor take a slot
-	invalidIf, err := decideJobIf(ctx, run, runAttempt, runJob, vars)
+	invalidErr, err := decideJobIf(ctx, run, runAttempt, runJob, vars)
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("evaluate job if: %w", err)
 	}
+	invalidKey := "if"
 
-	var cancelledConcurrencyJobs []*actions_model.ActionRunJob
-	// check job concurrency
 	if job.RawConcurrency != nil {
 		rawConcurrency, err := yaml.Marshal(job.RawConcurrency)
 		if err != nil {
 			return nil, nil, false, fmt.Errorf("marshal raw concurrency: %w", err)
 		}
 		runJob.RawConcurrency = string(rawConcurrency)
-
-		// a job enters its group at its gate, ApproveRuns gates an approval-blocked one with this evaluation
-		if runJob.Status == actions_model.StatusWaiting && slots.available(runJob) || len(needs) == 0 && run.NeedApproval {
-			if err := EvaluateJobConcurrencyFillModel(ctx, run, runAttempt, runJob, vars, inputs); err != nil {
-				return nil, nil, false, fmt.Errorf("evaluate job concurrency: %w", err)
-			}
-		}
-
-		// A slot-starved job skips the check: it will not start, so it must not cancel its group peers.
-		if runJob.Status == actions_model.StatusWaiting && slots.available(runJob) {
-			var jobsToCancel []*actions_model.ActionRunJob
-			runJob.Status, jobsToCancel, err = PrepareToStartJobWithConcurrency(ctx, runJob)
-			if err != nil {
-				return nil, nil, false, fmt.Errorf("prepare to start job with concurrency: %w", err)
-			}
-			cancelledConcurrencyJobs = append(cancelledConcurrencyJobs, jobsToCancel...)
-		}
+	}
+	evaluateConcurrency := func() error {
+		return EvaluateJobConcurrencyFillModel(ctx, run, runAttempt, runJob, vars, inputs)
 	}
 
-	applyMaxParallel(runJob, slots)
+	var cancelledConcurrencyJobs []*actions_model.ActionRunJob
+	if runJob.Status == actions_model.StatusWaiting {
+		checkRunsOn := func() error {
+			if runsOnProblem != "" {
+				return errors.New(runsOnProblem)
+			}
+			return nil
+		}
+		jobsToCancel, runsOnErr, err := admitJob(ctx, runJob, slots, checkRunsOn, evaluateConcurrency)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		if runsOnErr != nil {
+			invalidKey, invalidErr = "runs-on", runsOnErr
+		}
+		cancelledConcurrencyJobs = jobsToCancel
+	} else if runJob.RawConcurrency != "" && len(needs) == 0 && run.NeedApproval {
+		// a job enters its group at its gate, ApproveRuns gates an approval-blocked one with this evaluation
+		if err := evaluateConcurrency(); err != nil {
+			return nil, nil, false, fmt.Errorf("evaluate job concurrency: %w", err)
+		}
+	}
 
 	if err := db.Insert(ctx, runJob); err != nil {
 		return nil, nil, false, err
 	}
-	if invalidIf != nil {
-		if err := upsertJobErrorSummary(ctx, runJob, "if", invalidIf); err != nil {
+	if invalidErr != nil {
+		if err := upsertJobErrorSummary(ctx, runJob, invalidKey, invalidErr); err != nil {
 			return nil, nil, false, err
 		}
 	}
@@ -287,8 +305,8 @@ func insertRunJob(ctx context.Context, run *actions_model.ActionRun, runAttempt 
 		}
 	}
 
-	// the emitter resolves an expanded caller's children and a skipped job's dependents
-	return runJob, cancelledConcurrencyJobs, runJob.IsExpanded || runJob.Status == actions_model.StatusSkipped, nil
+	// the emitter resolves an expanded caller's children and a skipped or failed job's dependents
+	return runJob, cancelledConcurrencyJobs, runJob.IsExpanded || runJob.Status.In(actions_model.StatusSkipped, actions_model.StatusFailure), nil
 }
 
 func expandInlineReusableCaller(ctx context.Context, run *actions_model.ActionRun, runAttempt *actions_model.ActionRunAttempt, caller *actions_model.ActionRunJob, vars map[string]string) error {

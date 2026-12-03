@@ -23,7 +23,6 @@ import (
 	"gitea.dev/modules/svg"
 	"gitea.dev/modules/system"
 	"gitea.dev/modules/translation"
-	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/modules/web/routing"
 	actions_router "gitea.dev/routers/api/actions"
@@ -44,6 +43,7 @@ import (
 	"gitea.dev/services/mailer"
 	mailer_incoming "gitea.dev/services/mailer/incoming"
 	markup_service "gitea.dev/services/markup"
+	"gitea.dev/services/mergequeue"
 	mirror_service "gitea.dev/services/mirror"
 	"gitea.dev/services/oauth2_provider"
 	packages_spec "gitea.dev/services/packages/pkgspec"
@@ -53,6 +53,7 @@ import (
 	"gitea.dev/services/repository/archiver"
 	"gitea.dev/services/task"
 	"gitea.dev/services/uinotification"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/services/webhook"
 	websocket_service "gitea.dev/services/websocket"
 )
@@ -116,7 +117,7 @@ func InitWebInstalled(ctx context.Context) {
 	mustInit(git.InitFull)
 	log.Info("Git version: %s (home: %s)", git.DefaultFeatures().VersionInfo(), gitcmd.HomeDir())
 	if !git.DefaultFeatures().SupportHashSha256 {
-		log.Warn("sha256 hash support is disabled - requires Git >= 2.42." + util.Iif(git.DefaultFeatures().UsingGogit, " Gogit is currently unsupported.", ""))
+		log.Warn("sha256 hash support is disabled - requires Git >= 2.42.")
 	}
 
 	// Setup i18n
@@ -159,6 +160,7 @@ func InitWebInstalled(ctx context.Context) {
 	mustInitCtx(ctx, mailer_incoming.Init)
 
 	mustInitCtx(ctx, syncAppConfForGit)
+	mustInitCtx(ctx, user_service.SyncForcedActivityVisibility)
 
 	mustInit(ssh.Init)
 
@@ -166,6 +168,7 @@ func InitWebInstalled(ctx context.Context) {
 	mustInit(svg.Init)
 
 	mustInitCtx(ctx, actions_service.Init)
+	mustInit(mergequeue.Init)
 
 	mustInit(repo_service.InitLicenseClassifier)
 

@@ -95,17 +95,24 @@ func ApproveRuns(ctx context.Context, repo *repo_model.Repository, doer *user_mo
 					}
 					continue
 				}
-				// A slot-starved job cannot start, skip the following checks.
-				if !slots.available(job) {
-					continue
-				}
-				var jobsToCancel []*actions_model.ActionRunJob
-				job.Status, jobsToCancel, err = PrepareToStartJobWithConcurrency(ctx, job)
+				jobsToCancel, runsOnErr, err := admitJob(ctx, job, slots, func() error { return invalidRunsOn(job) }, nil)
 				if err != nil {
 					return err
 				}
+				if runsOnErr != nil {
+					n, err := actions_model.UpdateRunJob(ctx, job, nil, "status", "stopped")
+					if err != nil {
+						return err
+					}
+					if n > 0 {
+						updatedJobs = append(updatedJobs, job)
+					}
+					if err := upsertJobErrorSummary(ctx, job, "runs-on", runsOnErr); err != nil {
+						return err
+					}
+					continue
+				}
 				cancelledConcurrencyJobs = append(cancelledConcurrencyJobs, jobsToCancel...)
-				applyMaxParallel(job, slots)
 				if job.Status != actions_model.StatusWaiting {
 					continue
 				}

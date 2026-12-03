@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -44,6 +45,7 @@ func TestRepoView(t *testing.T) {
 	t.Run("ViewRepoDirectory", testViewRepoDirectory)
 	t.Run("ViewRepoDirectoryReadme", testViewRepoDirectoryReadme)
 	t.Run("ViewRepoSymlink", testViewRepoSymlink)
+	t.Run("ViewRepoCitationPicksCFFCaseInsensitivelyThroughSymlink", testViewRepoCitationPicksCFFCaseInsensitivelyThroughSymlink)
 	t.Run("MarkDownReadmeImage", testMarkDownReadmeImage)
 	t.Run("MarkDownReadmeImageSubfolder", testMarkDownReadmeImageSubfolder)
 	t.Run("GeneratedSourceLink", testGeneratedSourceLink)
@@ -68,8 +70,7 @@ func testViewRepoPublic(t *testing.T) {
 	req = NewRequest(t, "GET", "/org3/repo3")
 	MakeRequest(t, req, http.StatusNotFound)
 
-	session = loginUser(t, "user1")
-	session.MakeRequest(t, req, http.StatusNotFound)
+	loginUser(t, "user1").MakeRequest(t, NewRequest(t, "GET", "/org3/repo3"), http.StatusOK)
 }
 
 func testViewRepoWithCache(t *testing.T) {
@@ -186,9 +187,9 @@ func testViewRepo1CloneLinkAnonymous(t *testing.T) {
 	_, exists = htmlDoc.doc.Find(".repo-clone-ssh").Attr("data-link")
 	assert.False(t, exists)
 
-	link, exists = htmlDoc.doc.Find(".repo-clone-tea").Attr("data-link")
+	link, exists = htmlDoc.doc.Find(".repo-clone-cli").Attr("data-link")
 	assert.True(t, exists, "The template has changed")
-	assert.Equal(t, "tea clone user2/repo1", link)
+	assert.Equal(t, "gt repo clone user2/repo1", link)
 }
 
 func testViewRepo1CloneLinkAuthorized(t *testing.T) {
@@ -209,9 +210,9 @@ func testViewRepo1CloneLinkAuthorized(t *testing.T) {
 	sshURL := fmt.Sprintf("ssh://%s@%s:%d/user2/repo1.git", setting.SSH.User, setting.SSH.Domain, setting.SSH.Port)
 	assert.Equal(t, sshURL, link)
 
-	link, exists = htmlDoc.doc.Find(".repo-clone-tea").Attr("data-link")
+	link, exists = htmlDoc.doc.Find(".repo-clone-cli").Attr("data-link")
 	assert.True(t, exists, "The template has changed")
-	assert.Equal(t, "tea clone user2/repo1", link)
+	assert.Equal(t, "gt repo clone user2/repo1", link)
 }
 
 func testViewRepoWithSymlinks(t *testing.T) {
@@ -275,6 +276,9 @@ func testBlameFileInRepo(t *testing.T) {
 	assert.Equal(t, 0, description.Length())
 	assert.Equal(t, 0, repoTopics.Length())
 	assert.Equal(t, 0, repoSummary.Length())
+
+	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo20/blame/branch/master/a"), http.StatusSeeOther)
+	assert.Equal(t, "/user2/repo20/src/branch/master/a", test.RedirectURL(resp))
 }
 
 // TestViewRepoDirectory repo description, topics and summary should not be displayed when within a directory
@@ -329,13 +333,6 @@ func testViewRepoDirectoryReadme(t *testing.T) {
 		{Path: "docs/README", Content: "This is docs/README"},
 	}
 
-	combineFiles := func(slices ...[]git.FastImportFile) (res []git.FastImportFile) {
-		for _, s := range slices {
-			res = append(res, s...)
-		}
-		return res
-	}
-
 	err := git.ForceFastImport(t.Context(), repo56.CodeStorageRepo(), []git.FastImportCommit{
 		{Ref: "refs/heads/master", Message: "init master", Files: []git.FastImportFile{{Path: "README.md", Content: "The cake is a lie."}}},
 		{Ref: "refs/heads/txt", Message: "init txt", Files: []git.FastImportFile{{Path: "README.txt", Content: "My spoon is too big."}}},
@@ -364,18 +361,18 @@ func testViewRepoDirectoryReadme(t *testing.T) {
 			{Mode: symlink, Path: "trampoline", Content: "README.md"},
 		}},
 		{Ref: "refs/heads/sp-ace", Message: "init sp-ace", Files: []git.FastImportFile{{Path: "read me", Content: "The cake is a lie."}}},
-		{Ref: "refs/heads/fallbacks", Message: "init fallbacks", Files: combineFiles(allGitea, allGithub, allRoot, allDocs)},
-		{Ref: "refs/heads/fallbacks2", Message: "init fallbacks2", Files: combineFiles(allGitea[1:], allGithub, allRoot, allDocs)},
-		{Ref: "refs/heads/fallbacks3", Message: "init fallbacks3", Files: combineFiles(allGitea[2:], allGithub, allRoot, allDocs)},
-		{Ref: "refs/heads/fallbacks4", Message: "init fallbacks4", Files: combineFiles(allGithub, allRoot, allDocs)},
-		{Ref: "refs/heads/fallbacks5", Message: "init fallbacks5", Files: combineFiles(allGithub[1:], allRoot, allDocs)},
-		{Ref: "refs/heads/fallbacks6", Message: "init fallbacks6", Files: combineFiles(allGithub[2:], allRoot, allDocs)},
-		{Ref: "refs/heads/fallbacks7", Message: "init fallbacks7", Files: combineFiles(allRoot, allDocs)},
-		{Ref: "refs/heads/fallbacks8", Message: "init fallbacks8", Files: combineFiles(allRoot[1:], allDocs)},
-		{Ref: "refs/heads/fallbacks9", Message: "init fallbacks9", Files: combineFiles(allRoot[2:], allDocs)},
-		{Ref: "refs/heads/fallbacks10", Message: "init fallbacks10", Files: combineFiles(allDocs)},
-		{Ref: "refs/heads/fallbacks11", Message: "init fallbacks11", Files: combineFiles(allDocs[1:])},
-		{Ref: "refs/heads/fallbacks12", Message: "init fallbacks12", Files: combineFiles(allDocs[2:])},
+		{Ref: "refs/heads/fallbacks", Message: "init fallbacks", Files: slices.Concat(allGitea, allGithub, allRoot, allDocs)},
+		{Ref: "refs/heads/fallbacks2", Message: "init fallbacks2", Files: slices.Concat(allGitea[1:], allGithub, allRoot, allDocs)},
+		{Ref: "refs/heads/fallbacks3", Message: "init fallbacks3", Files: slices.Concat(allGitea[2:], allGithub, allRoot, allDocs)},
+		{Ref: "refs/heads/fallbacks4", Message: "init fallbacks4", Files: slices.Concat(allGithub, allRoot, allDocs)},
+		{Ref: "refs/heads/fallbacks5", Message: "init fallbacks5", Files: slices.Concat(allGithub[1:], allRoot, allDocs)},
+		{Ref: "refs/heads/fallbacks6", Message: "init fallbacks6", Files: slices.Concat(allGithub[2:], allRoot, allDocs)},
+		{Ref: "refs/heads/fallbacks7", Message: "init fallbacks7", Files: slices.Concat(allRoot, allDocs)},
+		{Ref: "refs/heads/fallbacks8", Message: "init fallbacks8", Files: slices.Concat(allRoot[1:], allDocs)},
+		{Ref: "refs/heads/fallbacks9", Message: "init fallbacks9", Files: slices.Concat(allRoot[2:], allDocs)},
+		{Ref: "refs/heads/fallbacks10", Message: "init fallbacks10", Files: slices.Concat(allDocs)},
+		{Ref: "refs/heads/fallbacks11", Message: "init fallbacks11", Files: slices.Concat(allDocs[1:])},
+		{Ref: "refs/heads/fallbacks12", Message: "init fallbacks12", Files: slices.Concat(allDocs[2:])},
 		{Ref: "refs/heads/fallbacks-broken-symlinks", Message: "init fallbacks-broken-symlinks", Files: []git.FastImportFile{
 			{Mode: symlink, Path: ".gitea/README.md", Content: "non-existent-file"},
 			{Mode: symlink, Path: ".github/README.md", Content: "non-existent-file"},
@@ -511,6 +508,24 @@ func testViewRepoSymlink(t *testing.T) {
 	req = NewRequest(t, "GET", followSymbolLinkHref)
 	resp = session.MakeRequest(t, req, http.StatusSeeOther)
 	assert.Equal(t, "/user2/repo1/src/branch/symlink/some/other/path/awefulcake.txt?follow_symlink=1", resp.Header().Get("Location"))
+}
+
+func testViewRepoCitationPicksCFFCaseInsensitivelyThroughSymlink(t *testing.T) {
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: 2, ID: 1})
+	require.NoError(t, git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommit{
+		{
+			Ref: "refs/heads/citation", Message: "test", Files: []git.FastImportFile{
+				{Path: "CITATION.CFF/README.md", Content: "not a citation"},
+				{Path: "CITATION.bib", Content: "@misc{key}"},
+				{Mode: git.EntryModeSymlink, Path: "citation.cff", Content: "meta/citation.yaml"},
+				{Path: "meta/citation.yaml", Content: "title: Tool\nauthors: [{name: Team}]\n"},
+			},
+		},
+	}))
+	resp := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src/branch/citation"), http.StatusOK)
+	htmlDoc := NewHTMLParser(t, resp.Body)
+	assert.Equal(t, "Team. Tool [Computer software]", htmlDoc.Find("#cite-repo-modal .citation-apa").AttrOr("data-text", ""))
+	assert.Equal(t, "/user2/repo1/src/branch/citation/citation.cff", htmlDoc.Find("#cite-repo-modal a.jump").AttrOr("href", ""))
 }
 
 func testMarkDownReadmeImage(t *testing.T) {
