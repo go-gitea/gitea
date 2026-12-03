@@ -276,6 +276,47 @@ func (renderer *treeSitterRenderer) highlightCompatibilityLocked(code []byte) ([
 	}
 
 	switch renderer.languageName {
+	case "markdown":
+		// Markdown's tree-sitter grammar requires a trailing newline to
+		// terminate single-line ATX headings (e.g. "# title" in diff previews).
+		if code[len(code)-1] == '\n' {
+			return nil, false
+		}
+		withNewline := make([]byte, len(code)+1)
+		copy(withNewline, code)
+		withNewline[len(code)] = '\n'
+
+		ranges, tree := renderer.highlighter.HighlightIncremental(withNewline, nil)
+		if tree == nil {
+			return nil, false
+		}
+		usable := renderer.highlightResultUsable(withNewline, tree, ranges)
+		tree.Release()
+		if !usable {
+			return nil, false
+		}
+
+		limit := uint32(len(code))
+		clamped := make([]gotreesitter.HighlightRange, 0, len(ranges))
+		for _, hr := range ranges {
+			if hr.StartByte >= limit {
+				continue
+			}
+			end := min(hr.EndByte, limit)
+			if end <= hr.StartByte {
+				continue
+			}
+			clamped = append(clamped, gotreesitter.HighlightRange{
+				StartByte:    hr.StartByte,
+				EndByte:      end,
+				Capture:      hr.Capture,
+				PatternIndex: hr.PatternIndex,
+			})
+		}
+		if len(clamped) == 0 {
+			return nil, false
+		}
+		return renderer.normalizeResolvedRanges(code, clamped), true
 	case "haskell":
 		// Haskell's grammar requires a module declaration to parse top-level
 		// expressions. Prepend one, highlight, then offset ranges back.

@@ -206,3 +206,8 @@ func TestCodeBlockAttributes(t *testing.T) {
 	test(t, "Visual Basic.NET", `class="code-block"`, `class="chroma language-visual_basic_net" data-code-language="Visual Basic.NET"`)
 	test(t, "c++-x", `class="code-block"`, `class="chroma language-c___x" data-code-language="c++-x"`)
 }
+
+func TestRenderCodeWithoutTrailingNewline(t *testing.T) {
+	got := RenderCode("README.md", "", "# repo1 (Edited)")
+	assert.Equal(t, template.HTML(`<span class="p">#</span> <span class="nx">repo1 (Edited)</span>`), got)
+}
