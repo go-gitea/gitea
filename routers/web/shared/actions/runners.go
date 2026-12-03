@@ -188,6 +188,7 @@ func RunnersEditPost(ctx *context.Context) {
 		ctx.Redirect(redirectTo)
 		return
 	}
+	audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerUpdate, "runner", runner.Name)
 
 	log.Debug("RunnerDetailsEditPost success: %s", ctx.Req.URL)
 
@@ -275,7 +276,7 @@ func RunnerUpdatePost(ctx *context.Context) {
 		ctx.JSONRedirect("")
 		return
 	}
-	audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerUpdate, "runner", runner.Name, "disabled", isDisabled.Value())
+	audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerToggle(isDisabled.Value()), "runner", runner.Name)
 
 	ctx.Flash.Success(ctx.Tr(successKey))
 	ctx.JSONRedirect("")
@@ -348,7 +349,7 @@ func RunnerBulkActionPost(ctx *context.Context) {
 		if deleting {
 			audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerRemove, "runner", runner.Name)
 		} else {
-			audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerUpdate, "runner", runner.Name, "disabled", disabled)
+			audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerToggle(disabled), "runner", runner.Name)
 		}
 	}
 
