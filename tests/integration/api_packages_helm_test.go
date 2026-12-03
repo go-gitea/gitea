@@ -234,4 +234,26 @@ qtgooNdohoyGSzR5oapd7fEvauRQswJxOA0m0V+u9/eyLR0+JcYB8Udi1prnWf8=
 
 		assert.Equal(t, url, result.ServerInfo.ContextPath)
 	})
+
+	t.Run("IndexUsesRequestHost", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		req := NewRequest(t, "GET", url+"/index.yaml").
+			AddBasicAuth(user.Name)
+		req.Request.Host = "gitea.internal:3000" // a CI pod using the in-cluster Service while ROOT_URL is the ingress hostname
+		resp := MakeRequest(t, req, http.StatusOK)
+
+		var result struct {
+			Entries map[string][]struct {
+				URLs []string `yaml:"urls"`
+			} `yaml:"entries"`
+		}
+		assert.NoError(t, yaml.NewDecoder(resp.Body).Decode(&result))
+		if assert.Contains(t, result.Entries, packageName) {
+			cvs := result.Entries[packageName]
+			if assert.NotEmpty(t, cvs) && assert.NotEmpty(t, cvs[0].URLs) {
+				assert.Equal(t, "http://gitea.internal:3000"+url+"/"+filename, cvs[0].URLs[0])
+			}
+		}
+	})
 }
