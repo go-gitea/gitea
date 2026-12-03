@@ -112,7 +112,7 @@ func TestTwoFactorAuthEnforcementOAuthSignInSkip(t *testing.T) {
 	defer test.MockVariableValue(&setting.TwoFactorAuthEnforced, true)()
 	defer tests.PrepareTestEnv(t)()
 
-	const sourceName = "test-2fa-enforcement-oauth-signin"
+	const sourceName = "test-2fa-oauth-signin"
 	srv := newFakeOIDCServer(t, FakeOIDCConfig{Sub: "oauth-enforcement-sub", Email: "user2@example.com"})
 	require.NoError(t, auth_model.CreateSource(t.Context(), &auth_model.Source{
 		Type:            auth_model.OAuth2,
