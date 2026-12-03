@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"gitea.dev/modules/graceful"
@@ -85,7 +86,19 @@ func applyTLSSettings(tlsConfig *tls.Config) *tls.Config {
 	if ciphers := lookupAll(setting.SSLCipherSuites, cipherStringMap, "cipher suite"); len(ciphers) > 0 {
 		tlsConfig.CipherSuites = ciphers
 	}
+	if !allowsPostQuantumKeyExchange(tlsConfig) {
+		log.Warn("SSL_CURVE_PREFERENCES or SSL_MAX_VERSION rule out post-quantum key exchange, so recorded HTTPS traffic could be decrypted by a future quantum computer")
+	}
 	return tlsConfig
+}
+
+func allowsPostQuantumKeyExchange(tlsConfig *tls.Config) bool {
+	if tlsConfig.MaxVersion != 0 && tlsConfig.MaxVersion < tls.VersionTLS13 {
+		return false // ML-KEM groups are TLS 1.3 only
+	}
+	return tlsConfig.CurvePreferences == nil || slices.ContainsFunc(tlsConfig.CurvePreferences, func(curve tls.CurveID) bool {
+		return strings.Contains(curve.String(), "MLKEM")
+	})
 }
 
 // runHTTPS listens on the provided network address and then calls
