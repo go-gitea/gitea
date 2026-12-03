@@ -146,7 +146,7 @@ func (s *Service) Declare(
 	// Capabilities are communicated via headers to avoid a hard dependency on a proto bump.
 	// Older runners ignore unknown headers; newer runners can use this for feature negotiation.
 	info, _ := connect.CallInfoForServerContext(ctx)
-	info.ResponseHeader().Set("X-Gitea-Actions-Capabilities", actions_model.RunnerCapabilities())
+	info.ResponseHeader().Set(protocol.CapabilitiesHeader, actions_model.RunnerCapabilities())
 	return &runnerv1.DeclareResponse{
 		Runner: &runnerv1.Runner{
 			Id:      runner.ID,

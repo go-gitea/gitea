@@ -1,4 +1,4 @@
-import {createLogLineMessage, parseLogLineCommand} from './ActionRunView.ts';
+import {createLogLineMessage, parseLogLineCommand, stepLogsAfter, stepParentIndexes, stepTreeKeys} from './ActionRunView.ts';
 import {AnsiLineRenderer} from '../render/ansi.ts';
 
 test('LogLineMessage', () => {
@@ -39,4 +39,21 @@ test('LogLineMessage', () => {
     const el = createLogLineMessage(ansi, line, cmd);
     expect(el.outerHTML).toBe(html);
   }
+});
+
+test('stepParentIndexes, stepTreeKeys and stepLogsAfter', () => {
+  const steps = [
+    {summary: 'Set up job', depth: 0},
+    {summary: 'Run ./build', depth: 0},
+    {summary: 'Install', depth: 1},
+    {summary: 'Run ./nested', depth: 1},
+    {summary: 'Compile', depth: 2},
+    {summary: 'Test', depth: 1},
+    {summary: 'Complete job', depth: 0},
+  ];
+  const parents = stepParentIndexes(steps);
+  expect(parents).toEqual([-1, -1, 1, 1, 3, 1, -1]);
+  expect(stepTreeKeys(steps, parents)[4]).toBe('Run ./build\nRun ./nested\nCompile');
+  // the log of ./nested continues after Compile, that of ./build after Install, ./nested and Test
+  expect(stepLogsAfter(parents)).toEqual([[], [], [[1, 2]], [], [[3, 4], [1, 3]], [[1, 5]], []]);
 });

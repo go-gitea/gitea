@@ -31,7 +31,7 @@ const (
 // RunnerCapabilities returns the value advertised in the X-Gitea-Actions-Capabilities header.
 // When more capabilities are added, return them comma-separated so runners can split on ", ".
 func RunnerCapabilities() string {
-	return JobSummaryCapability
+	return JobSummaryCapability + ", " + protocol.CapabilityCompositeSteps
 }
 
 type ActionRunJobSummary struct {

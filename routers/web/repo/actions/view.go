@@ -238,6 +238,7 @@ type ViewJobStep struct {
 	Summary  string `json:"summary"`
 	Duration string `json:"duration"`
 	Status   string `json:"status"`
+	Depth    int    `json:"depth"` // how many composite actions enclose the step, its enclosing step being the nearest earlier one with depth-1
 }
 
 type ViewStepLog struct {
@@ -250,6 +251,7 @@ type ViewStepLogLine struct {
 	Index     int64   `json:"index"`
 	Message   string  `json:"message"`
 	Timestamp float64 `json:"timestamp"`
+	AfterStep int     `json:"afterStep,omitempty"` // the step of the composite action logged before the line, which shows after it
 }
 
 func viewPullRequestFromRun(ctx context.Context, run *actions_model.ActionRun, prPayload *api.PullRequestPayload) *ViewPullRequest {
@@ -683,6 +685,7 @@ func convertToViewModel(ctx context.Context, locale translation.Locale, cursors 
 			Summary:  v.Name,
 			Duration: v.Duration().String(),
 			Status:   util.Iif(status.IsWaiting(), actions_model.StatusPending, status).String(),
+			Depth:    v.CompositeDepth(),
 		})
 	}
 
@@ -692,6 +695,7 @@ func convertToViewModel(ctx context.Context, locale translation.Locale, cursors 
 		}
 
 		step := steps[cursor.Step]
+		subSteps := subStepLogs(steps, cursor.Step)
 
 		// if task log is expired, return a consistent log line
 		if task.LogExpired {
@@ -714,6 +718,7 @@ func convertToViewModel(ctx context.Context, locale translation.Locale, cursors 
 		}
 
 		logLines := make([]*ViewStepLogLine, 0) // marshal to '[]' instead fo 'null' in json
+		var read int64
 
 		index := step.LogIndex + cursor.Cursor
 		validCursor := cursor.Cursor >= 0 &&
@@ -733,23 +738,59 @@ func convertToViewModel(ctx context.Context, locale translation.Locale, cursors 
 				return nil, nil, fmt.Errorf("actions.ReadLogs: %w", err)
 			}
 
+			read = int64(len(logRows))
 			for i, row := range logRows {
-				logLines = append(logLines, &ViewStepLogLine{
+				line := &ViewStepLogLine{
 					Index:     cursor.Cursor + int64(i) + 1, // start at 1
 					Message:   row.Content,
 					Timestamp: float64(row.Time.AsTime().UnixNano()) / float64(time.Second),
-				})
+				}
+				if !placeAfterSubSteps(line, index+int64(i), subSteps) {
+					continue // shown as the log of the sub-step, keeping the line numbers of the step
+				}
+				logLines = append(logLines, line)
 			}
 		}
 
 		logs = append(logs, &ViewStepLog{
 			Step:   cursor.Step,
-			Cursor: cursor.Cursor + int64(len(logLines)),
+			Cursor: cursor.Cursor + read,
 			Lines:  logLines,
 		})
 	}
 
 	return viewJobs, logs, nil
+}
+
+type subStepLog struct {
+	step       int
+	start, end int64
+}
+
+// subStepLogs returns in log order the logs of the steps of the composite action run by steps[idx], which follow it with a greater depth
+func subStepLogs(steps []*actions_model.ActionTaskStep, idx int) (logs []subStepLog) {
+	depth := steps[idx].CompositeDepth()
+	for i, v := range steps[idx+1:] {
+		if v.CompositeDepth() <= depth {
+			break
+		}
+		if v.CompositeDepth() == depth+1 && v.LogLength > 0 {
+			logs = append(logs, subStepLog{step: idx + 1 + i, start: v.LogIndex, end: v.LogIndex + v.LogLength})
+		}
+	}
+	return logs
+}
+
+// placeAfterSubSteps sets the sub-step a line of a composite action's log at index follows, false when the line belongs to one
+func placeAfterSubSteps(line *ViewStepLogLine, index int64, subSteps []subStepLog) bool {
+	for _, v := range subSteps {
+		if index >= v.end {
+			line.AfterStep = v.step
+		} else if index >= v.start {
+			return false
+		}
+	}
+	return true
 }
 
 func Logs(ctx *context_module.Context) {
