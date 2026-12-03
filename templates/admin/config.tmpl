@@ -38,10 +38,6 @@
 				<dd>{{.LogRootPath}}</dd>
 				<dt>{{ctx.Locale.Tr "admin.config.script_type"}}</dt>
 				<dd>{{.ScriptType}}</dd>
-				{{if or .Service.EnableReverseProxyAuth .Service.EnableReverseProxyAuthAPI}}
-				<dt>{{ctx.Locale.Tr "admin.config.reverse_auth_user"}}</dt>
-				<dd>{{.ReverseProxyAuthUser}}</dd>
-				{{end}}
 			</dl>
 		</div>
 
