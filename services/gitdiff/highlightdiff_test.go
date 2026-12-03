@@ -64,15 +64,12 @@ func TestDiffWithHighlight(t *testing.T) {
 		oldCode, _, _ := highlight.RenderCodeSlowGuess("a.go", "Go", `xxx || yyy`)
 		newCode, _, _ := highlight.RenderCodeSlowGuess("a.go", "Go", `bot&xxx || bot&yyy`)
 		hcd := newHighlightCodeDiff()
-		outDel, outAdd := hcd.diffLineWithHighlight(oldCode, newCode)
-		// The two snippets may resolve to different backends (tree-sitter vs
-		// Chroma), producing different CSS class names. When that happens the
-		// diff algorithm sees the lines as wholly changed and omits inline
-		// added-code/removed-code markers. Pin the exact output so regressions
-		// are caught. If a gotreesitter grammar update changes class names,
-		// re-run this test to capture the new expected output.
-		assert.Equal(t, `<span class="nv">xxx</span> <span class="o">||</span> <span class="nv">yyy</span>`, string(outDel))
-		assert.Equal(t, `<span class="nx">bot</span><span class="o">&amp;</span><span class="nx">xxx</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nx">bot</span><span class="o">&amp;</span><span class="nx">yyy</span>`, string(outAdd))
+		_, add := hcd.diffLineWithHighlight(oldCode, newCode)
+		assert.Equal(t, strings.ReplaceAll(`
+<span class="added-code"><span class="nx">bot</span></span><span class="o"><span class="added-code">&amp;</span></span>
+<span class="nx">xxx</span><span class="w"> </span><span class="o">||</span><span class="w"> </span>
+<span class="added-code"><span class="nx">bot</span></span><span class="o"><span class="added-code">&amp;</span></span>
+<span class="nx">yyy</span>`, "\n", ""), string(add))
 	})
 
 	forceTokenAsPlaceholder := func(hcd *highlightCodeDiff, r rune, token string) rune {

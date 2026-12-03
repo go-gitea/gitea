@@ -197,3 +197,98 @@ func BenchmarkRenderCode_TreeSitter_Cached(b *testing.B) {
 		b.Run(bl.name, func(b *testing.B) { benchmarkRenderCodeTreeSitterCached(b, bl) })
 	}
 }
+
+func makeLargeSQL(n int) string {
+	var sb strings.Builder
+	sb.WriteString("-- Large schema and query fixture for SQL syntax highlighting benchmarks\n")
+	sb.WriteString("CREATE TABLE IF NOT EXISTS users (\n")
+	sb.WriteString("    id BIGINT PRIMARY KEY,\n")
+	sb.WriteString("    username VARCHAR(255) NOT NULL UNIQUE,\n")
+	sb.WriteString("    email VARCHAR(255) NOT NULL,\n")
+	sb.WriteString("    is_active BOOLEAN DEFAULT TRUE,\n")
+	sb.WriteString("    created_unix BIGINT NOT NULL\n")
+	sb.WriteString(");\n\n")
+	for i := range n {
+		fmt.Fprintf(&sb, "-- Batch %d: insert, query, and update\n", i)
+		fmt.Fprintf(&sb, "INSERT INTO users (id, username, email, is_active, created_unix) VALUES (%d, 'user_%d', 'user_%d@example.com', TRUE, %d);\n",
+			i+1, i, i, 1700000000+i)
+		fmt.Fprintf(&sb, "SELECT u.id, u.username, COUNT(o.id) AS order_count, SUM(o.amount) AS total_amount\n"+
+			"FROM users AS u\n"+
+			"LEFT JOIN orders AS o ON o.user_id = u.id AND o.status = 'completed'\n"+
+			"WHERE u.is_active = TRUE AND u.id >= %d\n"+
+			"GROUP BY u.id, u.username\n"+
+			"HAVING COUNT(o.id) > 0\n"+
+			"ORDER BY total_amount DESC\n"+
+			"LIMIT 25;\n", i)
+		fmt.Fprintf(&sb, "UPDATE users SET is_active = FALSE WHERE id = %d AND created_unix < %d;\n\n", i+1, 1700000000+i)
+	}
+	return sb.String()
+}
+
+// largeSQLRepeatCount generates a ~256 KB multi-statement SQL file (~475 bytes/block * 550).
+const largeSQLRepeatCount = 550
+
+func BenchmarkRenderCodeTreeSitterSQL(b *testing.B) {
+	entry := resolveTreeSitterEntry("bench.sql", "SQL")
+	if entry == nil {
+		b.Skip("tree-sitter entry unavailable for SQL")
+	}
+	renderer := getTreeSitterRenderer(entry)
+	if renderer == nil {
+		b.Skip("tree-sitter renderer unavailable for SQL")
+	}
+
+	base := makeLargeSQL(largeSQLRepeatCount)
+	b.SetBytes(int64(len(base)))
+	b.ResetTimer()
+	i := 0
+	for b.Loop() {
+		code := []byte(base + fmt.Sprintf("-- %d\n", i))
+		result, ok := renderer.render(code, true)
+		if !ok || result == "" {
+			b.Fatal("tree-sitter render failed for SQL")
+		}
+		i++
+	}
+}
+
+func BenchmarkRenderCodeChromaSQL(b *testing.B) {
+	code := makeLargeSQL(largeSQLRepeatCount)
+	lexer := DetectChromaLexerByFileName("bench.sql", "SQL")
+	if lexer == nil {
+		b.Fatal("chroma lexer not found for SQL")
+	}
+
+	b.SetBytes(int64(len(code)))
+	b.ResetTimer()
+	for b.Loop() {
+		renderCodeByChromaLexer(lexer, code)
+	}
+}
+
+func BenchmarkRenderFullFileTreeSitterSQL(b *testing.B) {
+	base := makeLargeSQL(largeSQLRepeatCount)
+	b.SetBytes(int64(len(base)))
+	b.ResetTimer()
+	i := 0
+	for b.Loop() {
+		code := []byte(base + fmt.Sprintf("-- full-%d\n", i))
+		lines, _, err := renderFullFileByTreeSitter("bench.sql", "SQL", code)
+		if err != nil || len(lines) == 0 {
+			b.Fatalf("tree-sitter full-file render failed for SQL: %v", err)
+		}
+		i++
+	}
+}
+
+func BenchmarkRenderFullFileChromaSQL(b *testing.B) {
+	code := []byte(makeLargeSQL(largeSQLRepeatCount))
+	b.SetBytes(int64(len(code)))
+	b.ResetTimer()
+	for b.Loop() {
+		lines, _ := renderFullFileByChroma("bench.sql", "SQL", code)
+		if len(lines) == 0 {
+			b.Fatal("chroma full-file render returned empty lines for SQL")
+		}
+	}
+}
