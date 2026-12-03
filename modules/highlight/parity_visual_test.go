@@ -1,7 +1,7 @@
-//go:build highlight_visual_parity
-
 // Copyright 2026 The Gitea Authors. All rights reserved.
 // SPDX-License-Identifier: MIT
+
+//go:build highlight_visual_parity
 
 package highlight
 

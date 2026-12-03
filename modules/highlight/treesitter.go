@@ -243,7 +243,7 @@ func tryRenderCodeByTreeSitterDetailed(fileName, fileLang string, code []byte, a
 		return treeSitterRenderAttempt{fallbackReason: highlightFallbackRendererUnavailable}
 	}
 
-	rendered, ok := renderer.render(code, true)
+	rendered, ok := renderer.render(code, false)
 	if !ok {
 		return treeSitterRenderAttempt{fallbackReason: highlightFallbackRenderUnusable}
 	}
@@ -264,7 +264,7 @@ func tryRenderCodeByTreeSitterWithLexerDetailed(lexerName string, code []byte) t
 	if renderer == nil {
 		return treeSitterRenderAttempt{fallbackReason: highlightFallbackRendererUnavailable}
 	}
-	rendered, ok := renderer.render(code, true)
+	rendered, ok := renderer.render(code, false)
 	if !ok {
 		return treeSitterRenderAttempt{fallbackReason: highlightFallbackRenderUnusable}
 	}

@@ -612,7 +612,7 @@ func TestMarkdownCodeBlock(t *testing.T) {
 
 	testRender("```\ncode\n```", prefix+`<code class="chroma language-text">code`+nl+`</code>`+suffix)
 
-	const jsCommon = prefix + `<code class="chroma language-js"><span class="nx">code</span>` + nl + `</code>` + suffix
+	const jsCommon = prefix + `<code class="chroma language-js"><span class="nv">code</span>` + nl + `</code>` + suffix
 	testRender("```js\ncode\n```", jsCommon)
 	testRender("```js:app.ts\ncode\n```", jsCommon)
 	testRender("```js,ignore\ncode\n```", jsCommon)
