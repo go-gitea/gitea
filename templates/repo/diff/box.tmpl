@@ -45,7 +45,7 @@
 					</div>
 				</div>
 			{{end}}
-			{{if and .PageIsPullFiles $.SignedUserID}}
+			{{if and .PageIsPullFiles $.SignedUserID (not $.IsReadOnlyMirror)}}
 				{{template "repo/diff/new_review" .}}
 			{{end}}
 		</div>
@@ -239,7 +239,7 @@
 		{{end}}
 	</div>
 
-	{{if and (not $.Repository.IsArchived) (not .DiffNotAvailable)}}
+	{{if and (not $.Repository.IsArchived) (not .DiffNotAvailable) (not $.IsReadOnlyMirror)}}
 		<template id="issue-comment-editor-template">
 			<form class="ui form comment">
 				<div class="field">
