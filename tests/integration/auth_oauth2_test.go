@@ -438,6 +438,44 @@ func TestAuthOAuth2Flows(t *testing.T) {
 		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
 	})
 
+	// "Skip local 2FA" of an OAuth2 source only applies to its OAuth2 sign-in, its users' passwords are checked by the local db
+	t.Run("SkipLocalTwoFAOnlyForOAuth2SignIn", func(t *testing.T) {
+		const sourceName, sub, otpSecret = "oauth-skip-2fa", "skip-2fa-sub", "JBSWY3DPEHPK3PXP"
+		srv := newFakeOIDCServer(t, FakeOIDCConfig{Sub: sub})
+		cfg := newOIDCSource(srv, false, false)
+		authSource := &auth_model.Source{Type: auth_model.OAuth2, Name: sourceName, IsActive: true, TwoFactorPolicy: "skip", Cfg: &cfg}
+		require.NoError(t, auth_model.CreateSource(t.Context(), authSource))
+
+		u := &user_model.User{Name: "oauth-skip-2fa", Email: sub + "@example.com", Passwd: userPassword, LoginType: auth_model.OAuth2, LoginSource: authSource.ID, LoginName: sub}
+		require.NoError(t, user_model.CreateUser(t.Context(), u, &user_model.Meta{}))
+		require.NoError(t, user_model.LinkExternalToUser(t.Context(), u, &user_model.ExternalLoginUser{
+			ExternalID: sub, UserID: u.ID, LoginSourceID: authSource.ID, Provider: "openidConnect",
+		}))
+		tfa := &auth_model.TwoFactor{UID: u.ID}
+		require.NoError(t, tfa.SetSecret(otpSecret))
+		require.NoError(t, auth_model.NewTwoFactor(t.Context(), tfa))
+
+		session := emptyTestSession(t)
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
+		location, err := url.Parse(resp.Header().Get("Location"))
+		require.NoError(t, err)
+		callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(location.Query().Get("state")))
+		resp = session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
+		assert.NotContains(t, resp.Header().Get("Location"), "/user/two_factor")
+		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+
+		passwordSession := emptyTestSession(t)
+		req := NewRequestWithValues(t, "POST", "/user/login", map[string]string{"user_name": u.Name, "password": userPassword})
+		resp = passwordSession.MakeRequest(t, req, http.StatusSeeOther)
+		assert.Contains(t, resp.Header().Get("Location"), "/user/two_factor")
+		passwordSession.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusSeeOther)
+
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddBasicAuth(u.Name), http.StatusUnauthorized)
+		passcode, err := totp.GenerateCode(otpSecret, time.Now())
+		require.NoError(t, err)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddBasicAuth(u.Name).SetHeader("X-Gitea-OTP", passcode), http.StatusOK)
+	})
+
 	// a security key must be challenged on every path that issues a session, not just the password login
 	t.Run("WebAuthnSecondFactorRequired", func(t *testing.T) {
 		newWebAuthnUser := func(t *testing.T, name string) *user_model.User {
