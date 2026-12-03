@@ -260,9 +260,13 @@ func ParseRefSuffix(ref string) (refName, refSuffix string) {
 }
 
 func UpdateRef(ctx context.Context, repo RepositoryFacade, refName, newCommitID string) error {
-	return gitcmd.NewCommand("update-ref").AddDynamicArguments(refName, newCommitID).WithRepo(repo).RunWithStderr(ctx)
+	return GuardStorageMutation(ctx, repo, StorageFetch, func(ctx context.Context, target RepositoryFacade, env []string) error {
+		return gitcmd.NewCommand("update-ref").AddDynamicArguments(refName, newCommitID).WithRepo(target).WithEnv(env).RunWithStderr(ctx)
+	})
 }
 
 func RemoveRef(ctx context.Context, repo RepositoryFacade, refName string) error {
-	return gitcmd.NewCommand("update-ref", "--no-deref", "-d").AddDynamicArguments(refName).WithRepo(repo).RunWithStderr(ctx)
+	return GuardStorageMutation(ctx, repo, StorageFetch, func(ctx context.Context, target RepositoryFacade, env []string) error {
+		return gitcmd.NewCommand("update-ref", "--no-deref", "-d").AddDynamicArguments(refName).WithRepo(target).WithEnv(env).RunWithStderr(ctx)
+	})
 }

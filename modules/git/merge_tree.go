@@ -17,35 +17,38 @@ const maxConflictedDetectFiles = 10
 // It returns the resulting tree hash, a list of conflicted files (if any), and an error if the operation fails.
 // If there are no conflicts, the list of conflicted files will be nil.
 func MergeTree(ctx context.Context, repo RepositoryFacade, baseRef, headRef, mergeBase string) (treeID string, hasConflicts bool, conflictFiles []string, _ error) {
-	cmd := gitcmd.NewCommand("merge-tree", "--write-tree", "-z", "--name-only", "--no-messages").WithRepo(repo)
+	cmd := gitcmd.NewCommand("merge-tree", "--write-tree", "-z", "--name-only", "--no-messages")
 	if mergeBase != "" {
 		cmd.AddOptionFormat("--merge-base=%s", mergeBase)
 	}
 	cmd.AddDynamicArguments(baseRef, headRef)
 
-	err := gitcmd.RunWithScannerSplit(ctx, cmd, util.BufioScannerSplit(0), func(ctx gitcmd.Context, chunk []byte) error {
-		// https://git-scm.com/docs/git-merge-tree/2.38.0#OUTPUT
-		// For a conflicted merge, the output is:
-		// <OID of toplevel tree>NUL
-		// <Conflicted file name 1>NUL
-		// <Conflicted file name 2>NUL
-		// ...
-		line := string(chunk)
-		if treeID == "" { // first line is tree ID
-			treeID = line
-		} else if len(conflictFiles) < maxConflictedDetectFiles {
-			conflictFiles = append(conflictFiles, line)
-		} else {
-			return ctx.CancelPipeline(nil)
+	err := GuardStorageMutation(ctx, repo, StorageFetch, func(ctx context.Context, target RepositoryFacade, env []string) error {
+		runErr := gitcmd.RunWithScannerSplit(ctx, cmd.WithRepo(target).WithEnv(env), util.BufioScannerSplit(0), func(ctx gitcmd.Context, chunk []byte) error {
+			// https://git-scm.com/docs/git-merge-tree/2.38.0#OUTPUT
+			// For a conflicted merge, the output is:
+			// <OID of toplevel tree>NUL
+			// <Conflicted file name 1>NUL
+			// <Conflicted file name 2>NUL
+			// ...
+			line := string(chunk)
+			if treeID == "" { // first line is tree ID
+				treeID = line
+			} else if len(conflictFiles) < maxConflictedDetectFiles {
+				conflictFiles = append(conflictFiles, line)
+			} else {
+				return ctx.CancelPipeline(nil)
+			}
+			return nil
+		})
+		hasConflicts = len(conflictFiles) > 0 || gitcmd.IsErrorExitCode(runErr, 1)
+		if hasConflicts {
+			return nil
 		}
-		return nil
+		return runErr
 	})
 
-	// For a successful, non-conflicted merge, the exit status is 0. When the merge has conflicts, the exit status is 1.
-	// A merge can have conflicts without having individual files conflict
-	// https://git-scm.com/docs/git-merge-tree/2.38.0#_mistakes_to_avoid
-	hasConflicts = len(conflictFiles) > 0 || gitcmd.IsErrorExitCode(err, 1)
-	if err == nil || hasConflicts {
+	if err == nil {
 		return treeID, hasConflicts, conflictFiles, nil
 	}
 	return "", false, nil, fmt.Errorf("run merge-tree failed: %w", err)
