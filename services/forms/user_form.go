@@ -266,6 +266,7 @@ type EditOAuth2ApplicationForm struct {
 	RedirectURIs               string `binding:"Required" form:"redirect_uris"`
 	ConfidentialClient         bool   `form:"confidential_client"`
 	SkipSecondaryAuthorization bool   `form:"skip_secondary_authorization"`
+	EnableDeviceFlow           bool   `form:"enable_device_flow"`
 }
 
 func DetectInvalidOAuth2ApplicationRedirectURI(uris []string) (invalidURL string) {

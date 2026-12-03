@@ -9,11 +9,20 @@
 		{{range .Grants}}
 			<div class="item">
 				<div class="item-leading">
-					{{svg "octicon-key" 32}}
+					{{if .DeviceAuthorizationID}}{{svg "octicon-terminal" 32}}{{else}}{{svg "octicon-key" 32}}{{end}}
 				</div>
 				<div class="item-main">
 					<div class="item-title">{{.Application.Name}}</div>
 					<div class="item-body">
+						{{if .DeviceAuthorizationID}}
+							<div class="oauth2-device-grant">
+								{{if .DeviceAuthorization}}
+									{{ctx.Locale.Tr "settings.oauth2_device_grant_from" .DeviceAuthorization.RequesterIP}}
+								{{else}}
+									{{ctx.Locale.Tr "settings.oauth2_device_grant"}}
+								{{end}}
+							</div>
+						{{end}}
 						<i>{{ctx.Locale.Tr "settings.added_on" (DateUtils.AbsoluteShort .CreatedUnix)}}</i>
 					</div>
 				</div>

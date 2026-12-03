@@ -6,7 +6,6 @@
 				{{ctx.Locale.Tr "auth.authorize_title" .Application.Name}}
 			</h3>
 			<div class="ui attached segment">
-				{{template "base/alert" .}}
 				<p>
 					{{if not .AdditionalScopes}}
 						<b>{{ctx.Locale.Tr "auth.authorize_application_description"}}</b><br>
@@ -29,7 +28,6 @@
 		{{else}}
 			<h3 class="ui top attached header">{{ctx.Locale.Tr "auth.device_code_entry_title"}}</h3>
 			<div class="ui attached segment">
-				{{template "base/alert" .}}
 				<p>{{ctx.Locale.Tr "auth.device_code_entry_desc"}}</p>
 			</div>
 			<div class="ui attached segment">

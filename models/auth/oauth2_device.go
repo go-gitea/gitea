@@ -9,15 +9,16 @@ import (
 	"encoding/hex"
 	"errors"
 	"strings"
-	"time"
 
 	"gitea.dev/models/db"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+
+	"xorm.io/builder"
 )
 
 const (
-	oauth2DeviceAuthorizationValidity           = 10 * time.Minute
 	oauth2DeviceAuthorizationIntervalSeconds    = 5
 	oauth2DeviceAuthorizationSlowDownSeconds    = 5
 	oauth2DeviceAuthorizationMaxIntervalSeconds = 300
@@ -40,13 +41,21 @@ const (
 
 var ErrOAuth2DeviceAuthorizationLimitReached = errors.New("too many pending oauth2 device authorizations")
 
-// deleteExpiredDeviceAuthorizations removes device authorizations past their validity.
-// Denied and consumed rows are kept until they expire so a polling client still learns
-// why it was rejected instead of seeing the code vanish.
-func deleteExpiredDeviceAuthorizations(ctx context.Context) error {
-	_, err := db.GetEngine(ctx).Where("expires_at_unix < ?", timeutil.TimeStampNow()).
+// DeleteExpiredOAuth2DeviceAuthorizations removes device authorizations that can no longer be used.
+// Rows are kept until they expire, so a polling client still learns why it was rejected instead of
+// seeing the code vanish. A consumed row describes the device that holds a grant, so it is kept
+// for as long as that grant exists.
+func DeleteExpiredOAuth2DeviceAuthorizations(ctx context.Context) (int64, error) {
+	expired, err := db.GetEngine(ctx).
+		Where(builder.Lt{"expires_at_unix": timeutil.TimeStampNow()}.And(builder.Neq{"status": OAuth2DeviceAuthorizationConsumed})).
 		Delete(new(OAuth2DeviceAuthorization))
-	return err
+	if err != nil {
+		return 0, err
+	}
+	orphaned, err := db.GetEngine(ctx).
+		Where(builder.Eq{"status": OAuth2DeviceAuthorizationConsumed}.And(builder.NotIn("grant_id", builder.Select("id").From("oauth2_grant")))).
+		Delete(new(OAuth2DeviceAuthorization))
+	return expired + orphaned, err
 }
 
 // OAuth2DeviceAuthorization stores state for the OAuth device authorization flow.
@@ -110,13 +119,13 @@ func (d *OAuth2DeviceAuthorization) RegisterPoll(ctx context.Context) (bool, err
 	return false, err
 }
 
-// MarkApproved persists the approved device authorization.
-func (d *OAuth2DeviceAuthorization) MarkApproved(ctx context.Context, grantID, userID int64) (bool, error) {
-	d.GrantID = grantID
+// MarkApproved records that the user approved the device. The grant is created when the device
+// collects its token, so a device that never does leaves nothing behind.
+func (d *OAuth2DeviceAuthorization) MarkApproved(ctx context.Context, userID int64) (bool, error) {
 	d.UserID = userID
 	d.Status = OAuth2DeviceAuthorizationApproved
 	affected, err := db.GetEngine(ctx).Where("id = ? AND status = ?", d.ID, OAuth2DeviceAuthorizationPending).
-		Cols("grant_id", "user_id", "status").Update(d)
+		Cols("user_id", "status").Update(d)
 	return affected > 0, err
 }
 
@@ -129,20 +138,34 @@ func (d *OAuth2DeviceAuthorization) MarkDenied(ctx context.Context, userID int64
 	return affected > 0, err
 }
 
-// MarkConsumed persists the consumed device authorization.
-func (d *OAuth2DeviceAuthorization) MarkConsumed(ctx context.Context) (bool, error) {
-	d.Status = OAuth2DeviceAuthorizationConsumed
+// Consume moves an approved device authorization to consumed and creates the device's own grant.
+// It returns a nil grant when the authorization was not in the approved state.
+// The caller should run it in a transaction together with issuing the token.
+func (d *OAuth2DeviceAuthorization) Consume(ctx context.Context) (*OAuth2Grant, error) {
 	affected, err := db.GetEngine(ctx).Where("id = ? AND status = ?", d.ID, OAuth2DeviceAuthorizationApproved).
-		Cols("status").Update(d)
-	return affected > 0, err
+		Cols("status").Update(&OAuth2DeviceAuthorization{Status: OAuth2DeviceAuthorizationConsumed})
+	if err != nil || affected == 0 {
+		return nil, err
+	}
+	grant := &OAuth2Grant{
+		ApplicationID:         d.ApplicationID,
+		UserID:                d.UserID,
+		Scope:                 d.Scope,
+		DeviceAuthorizationID: d.ID,
+	}
+	if err := db.Insert(ctx, grant); err != nil {
+		return nil, err
+	}
+	d.Status = OAuth2DeviceAuthorizationConsumed
+	d.GrantID = grant.ID
+	if _, err := db.GetEngine(ctx).ID(d.ID).Cols("grant_id").Update(d); err != nil {
+		return nil, err
+	}
+	return grant, nil
 }
 
 // CreateOAuth2DeviceAuthorization creates a new device authorization and returns the plaintext device code.
 func CreateOAuth2DeviceAuthorization(ctx context.Context, app *OAuth2Application, scope, requesterIP string) (*OAuth2DeviceAuthorization, string, error) {
-	if err := deleteExpiredDeviceAuthorizations(ctx); err != nil {
-		return nil, "", err
-	}
-
 	pending, err := db.GetEngine(ctx).Where(
 		"application_id = ? AND requester_ip = ? AND status = ? AND expires_at_unix > ?",
 		app.ID, requesterIP, OAuth2DeviceAuthorizationPending, timeutil.TimeStampNow(),
@@ -177,10 +200,14 @@ func CreateOAuth2DeviceAuthorization(ctx context.Context, app *OAuth2Application
 			Scope:               strings.TrimSpace(scope),
 			Status:              OAuth2DeviceAuthorizationPending,
 			PollIntervalSeconds: oauth2DeviceAuthorizationIntervalSeconds,
-			ExpiresAtUnix:       timeutil.TimeStamp(time.Now().Add(oauth2DeviceAuthorizationValidity).Unix()),
+			ExpiresAtUnix:       timeutil.TimeStampNow().Add(setting.OAuth2.DeviceFlowExpirationTime),
 		}
 
 		if err := db.Insert(ctx, deviceAuthorization); err != nil {
+			// a concurrent request may have taken the user code between the check and the insert
+			if _, getErr := GetOAuth2DeviceAuthorizationByUserCode(ctx, userCode); getErr == nil {
+				continue
+			}
 			return nil, "", err
 		}
 

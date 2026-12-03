@@ -3,7 +3,9 @@ export function initOAuth2SettingsDisableCheckbox() {
     el.addEventListener('change', (e) => {
       const target = e.target as HTMLInputElement;
       const dataTarget = target.getAttribute('data-target')!;
-      document.querySelector(dataTarget)!.classList.toggle('disabled', target.checked);
+      for (const elTarget of document.querySelectorAll(dataTarget)) {
+        elTarget.classList.toggle('disabled', target.checked);
+      }
     });
   }
 }
