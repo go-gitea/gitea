@@ -12,6 +12,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/auth/source/ldap"
+	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -81,4 +82,25 @@ func TestTwoFactorAuthEnforcementWebLoginSourceSkip(t *testing.T) {
 	session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1"), http.StatusOK)
 	resp := session.MakeRequest(t, NewRequest(t, "GET", "/"), http.StatusOK)
 	assert.NotContains(t, resp.Body.String(), "You must set up two-factor authentication")
+}
+
+func TestTwoFactorAuthEnforcementOAuthPasswordSignIn(t *testing.T) {
+	defer test.MockVariableValue(&setting.TwoFactorAuthEnforced, true)()
+	defer tests.PrepareTestEnv(t)()
+
+	source := &auth_model.Source{
+		Type:            auth_model.OAuth2,
+		Name:            "test-2fa-enforcement-oauth-password",
+		IsActive:        true,
+		TwoFactorPolicy: "skip",
+		Cfg:             &oauth2.Source{Provider: "gitea"},
+	}
+	require.NoError(t, auth_model.CreateSource(t.Context(), source))
+	user2 := &user_model.User{ID: 2, LoginType: auth_model.OAuth2, LoginSource: source.ID}
+	require.NoError(t, user_model.UpdateUserCols(t.Context(), user2, "login_type", "login_source"))
+
+	session := loginUser(t, "user2")
+	session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1"), http.StatusNotFound)
+	resp := session.MakeRequest(t, NewRequest(t, "GET", "/"), http.StatusOK)
+	assert.Contains(t, resp.Body.String(), "You must set up two-factor authentication")
 }
