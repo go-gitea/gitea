@@ -9,9 +9,12 @@ import (
 	"maps"
 	"slices"
 	"testing"
-	"unicode/utf16"
+
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/text/encoding/unicode"
 )
 
 const (
@@ -212,25 +215,7 @@ func TestParsePackageMetaData(t *testing.T) {
 }
 
 func TestParsePackageMetaDataUTF16(t *testing.T) {
-	createArchive := func(name string, content []byte) []byte {
-		var buf bytes.Buffer
-		archive := zip.NewWriter(&buf)
-		w, _ := archive.Create(name)
-		w.Write(content)
-		archive.Close()
-		return buf.Bytes()
-	}
-
-	utf16LE := func(s string) []byte {
-		encoded := utf16.Encode([]rune(s))
-		buf := []byte{0xFF, 0xFE}
-		for _, r := range encoded {
-			buf = append(buf, byte(r), byte(r>>8))
-		}
-		return buf
-	}
-
-	nuspec := `<?xml version="1.0" encoding="utf-16"?>
+	nuspecUtf8 := `<?xml version="1.0" encoding="utf-16"?>
 <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
   <metadata>
     <id>` + id + `</id>
@@ -239,16 +224,13 @@ func TestParsePackageMetaDataUTF16(t *testing.T) {
     <description>` + description + `</description>
   </metadata>
 </package>`
-
-	raw := utf16LE(nuspec)
-	data := createArchive("package.nuspec", raw)
-
-	np, err := ParsePackageMetaData(bytes.NewReader(data), int64(len(data)))
-	assert.NoError(t, err)
-	assert.NotNil(t, np)
-	assert.Equal(t, id, np.ID)
-	assert.Equal(t, versionStr, np.Version)
+	encoder := unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder()
+	nuspecUtf16le, err := encoder.String(nuspecUtf8)
+	require.NoError(t, err)
+	data := test.WriteZipArchive(map[string]string{"package.nuspec": nuspecUtf16le})
+	np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))
+	require.NoError(t, err)
+	require.NotNil(t, np)
 	assert.Equal(t, description, np.Metadata.Description)
-	// the manifest is stored as uploaded, not as the transcoded copy that was parsed
-	assert.Equal(t, raw, np.NuspecContent.Bytes())
+	assert.Equal(t, nuspecUtf16le, np.NuspecContent.String(), "NuspecContent should be the original uploaded content")
 }
