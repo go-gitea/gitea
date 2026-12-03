@@ -604,6 +604,7 @@ func StackInsertCandidates(ctx context.Context, stack *issues_model.PullRequestS
 		return nil, err
 	}
 	anchors := map[string]*issues_model.PullRequest{}
+	layerBases := builder.NewCond()
 	var bottom *issues_model.PullRequest
 	for _, entry := range entries {
 		layer, err := issues_model.GetPullRequestByID(ctx, entry.PullRequestID)
@@ -612,8 +613,11 @@ func StackInsertCandidates(ctx context.Context, stack *issues_model.PullRequestS
 		}
 		if !layer.HasMerged {
 			anchors[issues_model.StackBranchKey(layer.HeadRepoID, layer.HeadBranch)] = layer
+			layerBases = layerBases.Or(builder.Eq{"pull_request.base_repo_id": layer.HeadRepoID, "pull_request.base_branch": layer.HeadBranch})
 			if layer.BaseRepoID == stack.RepoID && layer.HeadRepoID != stack.RepoID {
-				anchors[issues_model.StackBranchKey(stack.RepoID, stackChildBase(stack.RepoID, layer))] = layer
+				mirror := stackChildBase(stack.RepoID, layer)
+				anchors[issues_model.StackBranchKey(stack.RepoID, mirror)] = layer
+				layerBases = layerBases.Or(builder.Eq{"pull_request.base_repo_id": stack.RepoID, "pull_request.base_branch": mirror})
 			}
 			bottom = cmp.Or(bottom, layer)
 		}
@@ -621,13 +625,18 @@ func StackInsertCandidates(ctx context.Context, stack *issues_model.PullRequestS
 	if bottom == nil {
 		return nil, nil
 	}
-	branches := []string{stack.TrunkBranch}
-	for _, layer := range anchors {
-		branches = append(branches, layer.HeadBranch, stackChildBase(stack.RepoID, layer))
-	}
-	pulls, err := issues_model.FindStackInsertCandidatePulls(ctx, stack.RepoID, branches, limit)
-	if err != nil || len(pulls) == 0 {
+	// queried apart so pull requests on a busy trunk can't push the layer branch ones past the limit
+	pulls, err := issues_model.FindStackInsertCandidatePulls(ctx, stack.RepoID, bottom.HeadRepoID, layerBases, limit)
+	if err != nil {
 		return nil, err
+	}
+	trunkPulls, err := issues_model.FindStackInsertCandidatePulls(ctx, stack.RepoID, bottom.HeadRepoID, builder.Eq{"pull_request.base_repo_id": stack.RepoID, "pull_request.base_branch": stack.TrunkBranch}, limit)
+	if err != nil {
+		return nil, err
+	}
+	pulls = append(pulls, trunkPulls...)
+	if len(pulls) == 0 {
+		return nil, nil
 	}
 	trunkRepo, err := repo_model.GetRepositoryByID(ctx, stack.RepoID)
 	if err != nil {
@@ -641,9 +650,6 @@ func StackInsertCandidates(ctx context.Context, stack *issues_model.PullRequestS
 	for _, pr := range pulls {
 		if err := pr.LoadHeadRepo(ctx); err != nil {
 			return nil, err
-		}
-		if pr.HeadRepoID != bottom.HeadRepoID {
-			continue
 		}
 		if pr.BaseRepoID == stack.RepoID && pr.BaseBranch == stack.TrunkBranch {
 			if trunkSHA == "" {
@@ -669,9 +675,12 @@ func StackInsertCandidates(ctx context.Context, stack *issues_model.PullRequestS
 		}
 		anchor := anchors[issues_model.StackBranchKey(pr.BaseRepoID, pr.BaseBranch)]
 		if anchor == nil && (pr.BaseRepoID != stack.RepoID || pr.BaseBranch != stack.TrunkBranch) {
-			continue
+			continue // a case-insensitive collation matched a branch that differs in case
 		}
 		candidates = append(candidates, &StackInsertCandidate{Pull: pr, After: anchor})
+		if len(candidates) == limit {
+			break
+		}
 	}
 	return candidates, nil
 }

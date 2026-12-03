@@ -212,9 +212,9 @@ func FindStackCandidatePulls(ctx context.Context, repoID int64) (PullRequestList
 	return findStackCandidatePulls(ctx, repoID, builder.NewCond(), 0)
 }
 
-// FindStackInsertCandidatePulls lists up to limit stack candidates targeting one of baseBranches.
-func FindStackInsertCandidatePulls(ctx context.Context, repoID int64, baseBranches []string, limit int) (PullRequestList, error) {
-	return findStackCandidatePulls(ctx, repoID, builder.In("pull_request.base_branch", baseBranches), limit)
+// FindStackInsertCandidatePulls lists up to limit stack candidates from headRepoID whose base matches baseCond.
+func FindStackInsertCandidatePulls(ctx context.Context, repoID, headRepoID int64, baseCond builder.Cond, limit int) (PullRequestList, error) {
+	return findStackCandidatePulls(ctx, repoID, builder.Eq{"pull_request.head_repo_id": headRepoID}.And(baseCond), limit)
 }
 
 func findStackCandidatePulls(ctx context.Context, repoID int64, cond builder.Cond, limit int) (PullRequestList, error) {
@@ -222,7 +222,7 @@ func findStackCandidatePulls(ctx context.Context, repoID int64, cond builder.Con
 	sess := db.GetEngine(ctx).Table("pull_request").Join("INNER", "issue", "issue.id = pull_request.issue_id").
 		Where("((pull_request.base_repo_id = ? AND pull_request.head_repo_id = ?) OR (pull_request.base_repo_id = ? AND pull_request.head_repo_id IN (SELECT id FROM repository WHERE fork_id = ? AND is_fork = ?)) OR (pull_request.base_repo_id = pull_request.head_repo_id AND pull_request.base_repo_id IN (SELECT id FROM repository WHERE fork_id = ? AND is_fork = ?))) AND pull_request.flow = ? AND pull_request.has_merged = ? AND issue.is_closed = ?", repoID, repoID, repoID, repoID, true, repoID, true, PullRequestFlowGithub, false, false).
 		And(builder.NotIn("pull_request.id", builder.Select("pull_request_id").From("stack_branch_claim"))).And(cond).
-		Desc("pull_request.index")
+		Desc("pull_request.index", "pull_request.id")
 	if limit > 0 {
 		sess.Limit(limit)
 	}

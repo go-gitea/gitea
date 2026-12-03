@@ -237,6 +237,10 @@ func TestStackInsertLayer(t *testing.T) {
 		}
 	}
 	assert.Equal(t, map[int64]int64{under.ID: 0, inserted.ID: 5}, offered, "a trunk pull request unrelated to the bottom layer isn't offered")
+	candidates, err = StackInsertCandidates(ctx, stack, 1)
+	require.NoError(t, err)
+	require.Len(t, candidates, 1)
+	assert.Equal(t, inserted.ID, candidates[0].Pull.ID, "newer trunk pull requests don't push a layer's out of the limit")
 	_, err = InsertStackLayer(ctx, owner, stack.ID, 0, inserted.ID)
 	require.ErrorIs(t, err, issues_model.ErrStackRevision)
 	_, err = InsertStackLayer(ctx, owner, stack.ID, 1, upper.ID)
