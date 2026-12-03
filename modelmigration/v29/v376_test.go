@@ -14,43 +14,51 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestWidenExternalLoginUserTokens(t *testing.T) {
+func TestWidenLegacyColumnsOnMSSQL(t *testing.T) {
 	if !setting.Database.Type.IsMSSQL() {
-		t.Skip("Only MSSQL needs a migration to widen the external login token columns")
+		t.Skip("Only MSSQL needs a migration to widen its legacy columns")
 	}
 
 	type ExternalLoginUser struct {
-		ExternalID        string `xorm:"pk NOT NULL"`
-		LoginSourceID     int64  `xorm:"pk NOT NULL"`
-		AccessToken       string
-		AccessTokenSecret string
-		RefreshToken      string
+		AccessToken, AccessTokenSecret, RefreshToken string
+	}
+	type Repository struct {
+		Description, Website, OriginalURL string
+	}
+	type User struct {
+		Theme string `xorm:"VARCHAR(30) NOT NULL DEFAULT ''"`
 	}
 
-	x, deferrable := migrationtest.PrepareTestEnv(t, 0, new(ExternalLoginUser))
+	x, deferrable := migrationtest.PrepareTestEnv(t, 0)
 	defer deferrable()
 	if x == nil || t.Failed() {
 		return
 	}
 
-	require.NoError(t, WidenExternalLoginUserTokens(t.Context(), x))
+	for _, legacyVarchar := range []string{"varchar", "nvarchar"} {
+		t.Run(legacyVarchar, func(t *testing.T) {
+			x.Dialect().SetParams(map[string]string{"DEFAULT_VARCHAR": legacyVarchar})
+			got := []any{new(ExternalLoginUser), new(Repository), new(User)}
+			require.NoError(t, x.DropTables(got...))
+			require.NoError(t, x.Sync(got...))
 
-	long := strings.Repeat("界", 1000)
-	login := &ExternalLoginUser{
-		ExternalID:        "external-id",
-		LoginSourceID:     1,
-		AccessToken:       long,
-		AccessTokenSecret: long,
-		RefreshToken:      long,
+			for range 2 {
+				require.NoError(t, WidenLegacyColumnsOnMSSQL(t.Context(), x))
+			}
+
+			text, url := strings.Repeat("界", 4001), strings.Repeat("界", 2048)
+			want := []any{
+				&ExternalLoginUser{AccessToken: text, AccessTokenSecret: text, RefreshToken: text},
+				&Repository{Description: text, Website: url, OriginalURL: url},
+				&User{Theme: strings.Repeat("a", 255)},
+			}
+			_, err := x.Insert(want...)
+			require.NoError(t, err)
+			for _, bean := range got {
+				_, err = x.Get(bean)
+				require.NoError(t, err)
+			}
+			assert.Equal(t, want, got)
+		})
 	}
-	_, err := x.Insert(login)
-	require.NoError(t, err)
-
-	got := &ExternalLoginUser{ExternalID: login.ExternalID, LoginSourceID: login.LoginSourceID}
-	has, err := x.Get(got)
-	require.NoError(t, err)
-	require.True(t, has)
-	assert.Equal(t, long, got.AccessToken)
-	assert.Equal(t, long, got.AccessTokenSecret)
-	assert.Equal(t, long, got.RefreshToken)
 }
