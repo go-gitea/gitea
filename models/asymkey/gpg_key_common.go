@@ -5,6 +5,7 @@ package asymkey
 
 import (
 	"bytes"
+	"crypto"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -99,11 +100,8 @@ func getExpiryTime(e *openpgp.Entity) time.Time {
 	return expiry
 }
 
-func populateHash(sig *packet.Signature, msg []byte) (hash.Hash, error) {
-	h, err := sig.PrepareVerify() // v6 signatures hash a salt before the message
-	if err != nil {
-		return nil, err
-	}
+func populateHash(hashFunc crypto.Hash, msg []byte) (hash.Hash, error) {
+	h := hashFunc.New()
 	if _, err := h.Write(msg); err != nil {
 		return nil, err
 	}
