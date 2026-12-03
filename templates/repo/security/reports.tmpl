@@ -1,0 +1,64 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository security-reports">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		{{template "repo/security/navbar" .}}
+		{{$queryLink := QueryBuild "?" "tab" $.Tab "q" $.Keyword "state" $.SelectedState.String "labels" $.SelectLabels}}
+		<div class="issue-list-toolbar">
+			<div class="issue-list-toolbar-left">
+				<div class="small-menu-items ui compact tiny menu">
+					{{range $tab := .Tabs}}
+						<a class="{{if eq $.Tab $tab.Name}}active {{end}}item flex-text-inline" href="{{QueryBuild $queryLink "tab" $tab.Name "state" NIL "page" NIL}}">
+							{{svg $tab.Icon 16 "not-mobile"}}
+							{{ctx.Locale.PrettyNumber $tab.Count}} {{ctx.Locale.Tr (print "repo.security_reports.tab." $tab.Name)}}
+						</a>
+					{{end}}
+				</div>
+			</div>
+			<div class="issue-list-toolbar-right">
+				<div class="ui secondary filter menu labels">
+					{{if .IsTriager}}{{template "shared/label/filter_item" dict "Labels" .Labels "QueryLink" $queryLink}}{{end}}
+					<div class="item ui dropdown jump">
+						<span class="text">{{ctx.Locale.Tr "repo.security_reports.state"}}</span>
+						{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+						<div class="menu">
+							<a class="item" href="{{QueryBuild $queryLink "state" NIL}}">{{ctx.Locale.Tr "repo.security_reports.state.all"}}</a>
+							{{range $state := .States}}
+								<a class="{{if eq $.SelectedState $state}}active selected {{end}}item" href="{{QueryBuild $queryLink "state" $state.String}}">{{ctx.Locale.Tr (print "repo.security_reports.state." $state.String)}}</a>
+							{{end}}
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="flex-divided-list items-with-main">
+			{{range $report := .Reports}}
+				<div class="item">
+					<div class="item-main">
+						<div class="item-header">
+							<div class="flex-text-block tw-flex-wrap">
+								{{template "repo/security/state_label" dict "State" $report.State}}
+								<a class="list-item-large-title" href="{{$report.Link}}">{{$report.Title}}</a>
+								{{if $report.IsDisclosed}}<span class="ui basic label">{{ctx.Locale.Tr "repo.security_reports.disclosed"}}</span>{{end}}
+							</div>
+						</div>
+						<div class="item-body flex-text-block">
+							<a class="index" href="{{$report.Link}}">#{{$report.Index}}</a>
+							<span>{{ctx.Locale.Tr "repo.security_reports.reported_by" (DateUtils.TimeSince $report.CreatedUnix) $report.Reporter.HomeLink $report.Reporter.GetDisplayName}}</span>
+						</div>
+					</div>
+				</div>
+			{{else}}
+				<div class="empty-placeholder">
+					{{svg "octicon-shield-check" 48}}
+					<h2>{{ctx.Locale.Tr "repo.security_reports.empty"}}</h2>
+					<p>{{ctx.Locale.Tr "repo.security_reports.empty_desc"}}</p>
+				</div>
+			{{end}}
+		</div>
+		{{template "base/paginate" .}}
+	</div>
+</div>
+{{template "base/footer" .}}

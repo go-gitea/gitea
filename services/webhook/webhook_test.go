@@ -30,6 +30,7 @@ func TestWebhookService(t *testing.T) {
 	t.Run("GetSlackHook", testWebhookGetSlackHook)
 	t.Run("PrepareWebhooks", testWebhookPrepare)
 	t.Run("MergeGroup", testWebhookMergeGroup)
+	t.Run("SecurityReport", testWebhookSecurityReport)
 	t.Run("AssigneeChanges", testWebhookAssigneeChanges)
 	t.Run("PrepareBranchFilterMatch", testWebhookPrepareBranchFilterMatch)
 	t.Run("PrepareBranchFilterNoMatch", testWebhookPrepareBranchFilterNoMatch)

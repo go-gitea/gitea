@@ -771,3 +771,37 @@ type MergeGroupPayload struct {
 func (p *MergeGroupPayload) JSONPayload() ([]byte, error) {
 	return json.MarshalIndent(p, "", "  ")
 }
+
+type HookSecurityReportAction string
+
+const (
+	HookSecurityReportCreated      HookSecurityReportAction = "created"
+	HookSecurityReportStateChanged HookSecurityReportAction = "state_changed"
+	HookSecurityReportCommented    HookSecurityReportAction = "commented"
+	HookSecurityReportDisclosed    HookSecurityReportAction = "disclosed"
+	HookSecurityReportUndisclosed  HookSecurityReportAction = "undisclosed"
+)
+
+// SecurityReportRef identifies a report without its title or content, which webhooks never carry
+type SecurityReportRef struct {
+	UUID     string `json:"uuid"`
+	Number   int64  `json:"number"`
+	State    string `json:"state"`
+	Severity string `json:"severity,omitempty"`
+	HTMLURL  string `json:"html_url"`
+	URL      string `json:"url"`
+}
+
+type SecurityReportPayload struct {
+	Action     HookSecurityReportAction `json:"action"`
+	Report     *SecurityReportRef       `json:"report"`
+	FromState  string                   `json:"from_state,omitempty"`
+	ActivityID int64                    `json:"activity_id,omitempty"`
+	Repository *Repository              `json:"repository"`
+	// Sender is omitted when the reporter or a guest acted, so chat channels never learn who reported
+	Sender *User `json:"sender,omitempty"`
+}
+
+func (p *SecurityReportPayload) JSONPayload() ([]byte, error) {
+	return json.MarshalIndent(p, "", "  ")
+}

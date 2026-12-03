@@ -1,0 +1,7 @@
+Subject: "[user/repo] Security report #3"
+TextKey: mail.security_report.created
+DoerName: DoerName
+Title: "#3"
+Link: http://localhost/user/repo/security/reports/3
+RepoName: user/repo
+RepoLink: http://localhost/user/repo

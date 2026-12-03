@@ -17,6 +17,7 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	project_model "gitea.dev/models/project"
 	repo_model "gitea.dev/models/repo"
+	security_report_model "gitea.dev/models/security_report"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitrepo"
@@ -306,6 +307,10 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 						com.type = ? AND issue.repo_id = ? AND ((label.org_id = 0 AND issue.repo_id != label.repo_id) OR (label.repo_id = 0 AND label.org_id != ?))
 		) AS il_too)`, issues_model.CommentTypeLabel, repo.ID, newOwner.ID); err != nil {
 			return fmt.Errorf("Unable to remove old org label comments: %w", err)
+		}
+
+		if err := security_report_model.DeleteForeignLabelLinks(ctx, repo.ID, newOwner.ID); err != nil {
+			return fmt.Errorf("Unable to remove old org labels from security reports: %w", err)
 		}
 	}
 

@@ -1,0 +1,4 @@
+{{$state := .State}}
+<span class="ui {{if not $state.IsClosed}}green{{else if eq $state.String "resolved"}}purple{{else}}grey{{end}} label">
+	{{svg (Iif $state.IsClosed "octicon-shield-x" "octicon-shield")}} {{ctx.Locale.Tr (print "repo.security_reports.state." $state.String)}}
+</span>

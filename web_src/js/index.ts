@@ -32,6 +32,7 @@ import {initRepoDiffView} from './features/repo-diff.ts';
 import {initOrgTeam} from './features/org-team.ts';
 import {initUserAuthWebAuthn, initUserAuthWebAuthnRegister} from './features/user-auth-webauthn.ts';
 import {initRepoReleaseNew} from './features/repo-release.ts';
+import {initRepoSecurityReport} from './features/repo-security-report.ts';
 import {initRepoEditor} from './features/repo-editor.ts';
 import {initCompSearchUserBox} from './features/comp/SearchUserBox.ts';
 import {initInstall} from './features/install.ts';
@@ -140,6 +141,7 @@ const initPerformanceTracer = callInitFunctions([
   initRepoProjectsView,
   initRepoPullRequestReview,
   initRepoReleaseNew,
+  initRepoSecurityReport,
   initRepoTopicBar,
   initRepoViewFileTree,
   initRepoWiki,

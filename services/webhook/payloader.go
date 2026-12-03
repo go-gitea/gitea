@@ -32,6 +32,7 @@ type payloadConvertor[T any] interface {
 	WorkflowRun(*api.WorkflowRunPayload) (T, error)
 	WorkflowJob(*api.WorkflowJobPayload) (T, error)
 	MergeGroup(*api.MergeGroupPayload) (T, error)
+	SecurityReport(*api.SecurityReportPayload) (T, error)
 }
 
 func convertUnmarshalledJSON[T, P any](convert func(P) (T, error), data []byte) (t T, err error) {
@@ -89,6 +90,8 @@ func newPayload[T any](rc payloadConvertor[T], data []byte, event webhook_module
 		return convertUnmarshalledJSON(rc.WorkflowJob, data)
 	case webhook_module.HookEventMergeGroup:
 		return convertUnmarshalledJSON(rc.MergeGroup, data)
+	case webhook_module.HookEventSecurityReport:
+		return convertUnmarshalledJSON(rc.SecurityReport, data)
 	}
 	return t, fmt.Errorf("newPayload unsupported event: %s", event)
 }

@@ -1444,6 +1444,28 @@ func Routes() *web.Router {
 							Delete(reqToken(), reqRepoWriter(unit.TypeReleases), repo.DeleteReleaseByTag)
 					})
 				}, mustEnableUnit(unit.TypeReleases), mustNotBeArchived)
+				m.Group("/security/reports", func() {
+					m.Combo("").Get(repo.ListSecurityReports).
+						Post(reqToken(), rejectPublicOnly(), bind(api.CreateSecurityReportOption{}), repo.CreateSecurityReport)
+					m.Group("/{index}", func() {
+						m.Combo("").Get(repo.GetSecurityReport).
+							Patch(reqToken(), rejectPublicOnly(), bind(api.EditSecurityReportOption{}), repo.EditSecurityReport)
+						m.Get("/activities", repo.ListSecurityReportActivities)
+						m.Post("/comments", reqToken(), rejectPublicOnly(), bind(api.CreateSecurityReportCommentOption{}), repo.CreateSecurityReportComment)
+						m.Get("/guests", repo.ListSecurityReportGuests)
+						m.Combo("/guests/{user}", reqToken(), rejectPublicOnly()).
+							Put(repo.AddSecurityReportGuest).
+							Delete(repo.RemoveSecurityReportGuest)
+						m.Combo("/labels").Get(repo.ListSecurityReportLabels).
+							Post(reqToken(), rejectPublicOnly(), bind(api.IssueLabelsOption{}), repo.AddSecurityReportLabels).
+							Put(reqToken(), rejectPublicOnly(), bind(api.IssueLabelsOption{}), repo.ReplaceSecurityReportLabels).
+							Delete(reqToken(), rejectPublicOnly(), repo.ClearSecurityReportLabels)
+						m.Delete("/labels/{id}", reqToken(), rejectPublicOnly(), repo.RemoveSecurityReportLabel)
+						m.Combo("/disclosure", reqToken(), rejectPublicOnly()).
+							Put(repo.DiscloseSecurityReport).
+							Delete(repo.UndiscloseSecurityReport)
+					})
+				}, mustEnableUnit(unit.TypeSecurityReports), mustNotBeArchived)
 				m.Post("/mirror-sync", reqToken(), reqRepoWriter(unit.TypeCode), mustNotBeArchived, repo.MirrorSync)
 				m.Post("/push_mirrors-sync", reqAdmin(), reqToken(), mustNotBeArchived, repo.PushMirrorSync)
 				m.Group("/push_mirrors", func() {

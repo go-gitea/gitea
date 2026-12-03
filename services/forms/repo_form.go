@@ -120,6 +120,11 @@ type RepoSettingForm struct {
 
 	EnablePackages bool
 
+	EnableSecurityReports             bool
+	SecurityReportsPolicy             string
+	SecurityReportsMinAccountAgeDays  int
+	SecurityReportsMaxOpenPerReporter int
+
 	EnablePulls                      bool
 	PullsIgnoreWhitespace            bool
 	PullsAllowMerge                  bool
@@ -228,6 +233,7 @@ type WebhookForm struct {
 	Status                   bool
 	WorkflowRun              bool
 	WorkflowJob              bool
+	SecurityReport           bool
 	Active                   bool
 	BranchFilter             string `binding:"GlobPattern"`
 	AuthorizationHeader      string

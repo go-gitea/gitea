@@ -12,6 +12,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	repo_service "gitea.dev/services/repository"
+	security_report_service "gitea.dev/services/security_report"
 )
 
 func CanBlockUser(ctx context.Context, doer, blocker, blockee *user_model.User) bool {
@@ -113,6 +114,13 @@ func BlockUser(ctx context.Context, doer, blocker, blockee *user_model.User, not
 			return err
 		}
 		if err := removeCollaborations(ctx, blockee, blocker); err != nil {
+			return err
+		}
+
+		if err := security_report_service.RemoveGuestsOnBlock(ctx, doer, blocker, blockee); err != nil {
+			return err
+		}
+		if err := security_report_service.RemoveGuestsOnBlock(ctx, doer, blockee, blocker); err != nil {
 			return err
 		}
 

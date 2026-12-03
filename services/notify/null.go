@@ -13,6 +13,7 @@ import (
 	project_model "gitea.dev/models/project"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	security_report_model "gitea.dev/models/security_report"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/repository"
@@ -235,4 +236,19 @@ func (*NullNotifier) NotificationCountChange(_ context.Context, _ int64) {
 }
 
 func (*NullNotifier) StopwatchChanged(_ context.Context, _ *user_model.User) {
+}
+
+func (*NullNotifier) NewSecurityReport(ctx context.Context, doer *user_model.User, report *security_report_model.Report) {
+}
+
+func (*NullNotifier) SecurityReportStateChanged(ctx context.Context, doer *user_model.User, report *security_report_model.Report, oldState security_report_model.State) {
+}
+
+func (*NullNotifier) SecurityReportCommented(ctx context.Context, doer *user_model.User, report *security_report_model.Report, comment *security_report_model.Activity) {
+}
+
+func (*NullNotifier) SecurityReportDisclosed(ctx context.Context, doer *user_model.User, report *security_report_model.Report) {
+}
+
+func (*NullNotifier) SecurityReportUndisclosed(ctx context.Context, doer *user_model.User, report *security_report_model.Report) {
 }

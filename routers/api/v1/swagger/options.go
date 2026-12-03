@@ -95,6 +95,13 @@ type swaggerParameterBodies struct {
 	EditReleaseOption api.EditReleaseOption
 
 	// in:body
+	CreateSecurityReportOption api.CreateSecurityReportOption
+	// in:body
+	EditSecurityReportOption api.EditSecurityReportOption
+	// in:body
+	CreateSecurityReportCommentOption api.CreateSecurityReportCommentOption
+
+	// in:body
 	CreateRepoOption api.CreateRepoOption
 	// in:body
 	EditRepoOption api.EditRepoOption

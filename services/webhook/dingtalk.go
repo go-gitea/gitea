@@ -196,6 +196,11 @@ func (dingtalkConvertor) WorkflowJob(p *api.WorkflowJobPayload) (DingtalkPayload
 	return createDingtalkPayload(text, text, "Workflow Job", p.WorkflowJob.HTMLURL), nil
 }
 
+func (dingtalkConvertor) SecurityReport(p *api.SecurityReportPayload) (DingtalkPayload, error) {
+	text, _ := getSecurityReportPayloadInfo(p, noneLinkFormatter, true)
+	return createDingtalkPayload(text, text, "Security Report", p.Report.HTMLURL), nil
+}
+
 func createDingtalkPayload(title, text, singleTitle, singleURL string) DingtalkPayload {
 	return DingtalkPayload{
 		MsgType: "actionCard",

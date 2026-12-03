@@ -147,6 +147,34 @@ type swaggerResponseReleaseList struct {
 	Body []api.Release `json:"body"`
 }
 
+// SecurityReport
+// swagger:response SecurityReport
+type swaggerResponseSecurityReport struct {
+	// in:body
+	Body api.SecurityReport `json:"body"`
+}
+
+// SecurityReportList
+// swagger:response SecurityReportList
+type swaggerResponseSecurityReportList struct {
+	// in:body
+	Body []api.SecurityReport `json:"body"`
+}
+
+// SecurityReportActivity
+// swagger:response SecurityReportActivity
+type swaggerResponseSecurityReportActivity struct {
+	// in:body
+	Body api.SecurityReportActivity `json:"body"`
+}
+
+// SecurityReportActivityList
+// swagger:response SecurityReportActivityList
+type swaggerResponseSecurityReportActivityList struct {
+	// in:body
+	Body []api.SecurityReportActivity `json:"body"`
+}
+
 // PullRequest
 // swagger:response PullRequest
 type swaggerResponsePullRequest struct {

@@ -367,6 +367,11 @@ func (msteamsConvertor) WorkflowJob(p *api.WorkflowJobPayload) (MSTeamsPayload, 
 	), nil
 }
 
+func (msteamsConvertor) SecurityReport(p *api.SecurityReportPayload) (MSTeamsPayload, error) {
+	title, color := getSecurityReportPayloadInfo(p, noneLinkFormatter, false)
+	return createMSTeamsPayload(p.Repository, securityReportSender(p), title, "", p.Report.HTMLURL, color), nil
+}
+
 func createMSTeamsPayload(r *api.Repository, s *api.User, title, text, actionTarget string, color int, extraFacts ...*MSTeamsFact) MSTeamsPayload {
 	facts := make([]MSTeamsFact, 0, len(extraFacts)+1)
 	if r != nil {

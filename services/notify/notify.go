@@ -13,6 +13,7 @@ import (
 	project_model "gitea.dev/models/project"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	security_report_model "gitea.dev/models/security_report"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
@@ -562,5 +563,46 @@ func StopwatchChanged(ctx context.Context, user *user_model.User) {
 
 	for _, notifier := range notifiers {
 		notifier.StopwatchChanged(ctx, user)
+	}
+}
+
+func NewSecurityReport(ctx context.Context, doer *user_model.User, report *security_report_model.Report) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.NewSecurityReport(ctx, doer, report)
+	}
+}
+
+func SecurityReportStateChanged(ctx context.Context, doer *user_model.User, report *security_report_model.Report, oldState security_report_model.State) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.SecurityReportStateChanged(ctx, doer, report, oldState)
+	}
+}
+
+// SecurityReportCommented also runs for internal comments, which only triagers may learn about
+func SecurityReportCommented(ctx context.Context, doer *user_model.User, report *security_report_model.Report, comment *security_report_model.Activity) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.SecurityReportCommented(ctx, doer, report, comment)
+	}
+}
+
+func SecurityReportDisclosed(ctx context.Context, doer *user_model.User, report *security_report_model.Report) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.SecurityReportDisclosed(ctx, doer, report)
+	}
+}
+
+func SecurityReportUndisclosed(ctx context.Context, doer *user_model.User, report *security_report_model.Report) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.SecurityReportUndisclosed(ctx, doer, report)
 	}
 }
