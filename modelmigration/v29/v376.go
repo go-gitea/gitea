@@ -43,7 +43,7 @@ type oauth2DeviceFlowAuthorization struct {
 	ID                  int64 `xorm:"pk autoincr"`
 	ApplicationID       int64 `xorm:"INDEX"`
 	UserID              int64 `xorm:"INDEX"`
-	GrantID             int64
+	GrantID             int64 `xorm:"INDEX"`
 	RequesterIP         string
 	DeviceCodeHash      string `xorm:"unique"`
 	UserCode            string `xorm:"unique"`

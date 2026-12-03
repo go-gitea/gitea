@@ -7,13 +7,11 @@ import (
 	"context"
 	"time"
 
-	auth_model "gitea.dev/models/auth"
 	git_model "gitea.dev/models/git"
 	"gitea.dev/models/repostats"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/models/webhook"
 	"gitea.dev/modules/git/gitcmd"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/services/auth"
 	"gitea.dev/services/mergequeue"
@@ -152,21 +150,6 @@ func registerCleanupPackages() {
 	})
 }
 
-func registerCleanupOAuth2DeviceAuthorizations() {
-	RegisterTaskFatal("cleanup_oauth2_device_authorizations", &BaseConfig{
-		Enabled:    true,
-		RunAtStart: false,
-		Schedule:   "@every 1h",
-	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
-		deleted, err := auth_model.DeleteExpiredOAuth2DeviceAuthorizations(ctx)
-		if err != nil {
-			return err
-		}
-		log.Debug("Deleted %d expired or orphaned OAuth2 device authorizations", deleted)
-		return nil
-	})
-}
-
 func registerSyncRepoLicenses() {
 	RegisterTaskFatal("sync_repo_licenses", &BaseConfig{
 		Enabled:    false,
@@ -192,9 +175,6 @@ func initBasicTasks() {
 	registerCleanupHookTaskTable()
 	if setting.Packages.Enabled {
 		registerCleanupPackages()
-	}
-	if setting.OAuth2.Enabled {
-		registerCleanupOAuth2DeviceAuthorizations()
 	}
 	registerSyncRepoLicenses()
 	RegisterTaskFatal("check_merge_queues", &BaseConfig{

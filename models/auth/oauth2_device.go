@@ -41,21 +41,14 @@ const (
 
 var ErrOAuth2DeviceAuthorizationLimitReached = errors.New("too many pending oauth2 device authorizations")
 
-// DeleteExpiredOAuth2DeviceAuthorizations removes device authorizations that can no longer be used.
+// deleteExpiredOAuth2DeviceAuthorizations runs on every code generation, so each run only finds a few rows.
 // Rows are kept until they expire, so a polling client still learns why it was rejected instead of
-// seeing the code vanish. A consumed row describes the device that holds a grant, so it is kept
-// for as long as that grant exists.
-func DeleteExpiredOAuth2DeviceAuthorizations(ctx context.Context) (int64, error) {
-	expired, err := db.GetEngine(ctx).
+// seeing the code vanish. Consumed rows describe a device's grant and are deleted together with it.
+func deleteExpiredOAuth2DeviceAuthorizations(ctx context.Context) error {
+	_, err := db.GetEngine(ctx).
 		Where(builder.Lt{"expires_at_unix": timeutil.TimeStampNow()}.And(builder.Neq{"status": OAuth2DeviceAuthorizationConsumed})).
 		Delete(new(OAuth2DeviceAuthorization))
-	if err != nil {
-		return 0, err
-	}
-	orphaned, err := db.GetEngine(ctx).
-		Where(builder.Eq{"status": OAuth2DeviceAuthorizationConsumed}.And(builder.NotIn("grant_id", builder.Select("id").From("oauth2_grant")))).
-		Delete(new(OAuth2DeviceAuthorization))
-	return expired + orphaned, err
+	return err
 }
 
 // OAuth2DeviceAuthorization stores state for the OAuth device authorization flow.
@@ -63,7 +56,7 @@ type OAuth2DeviceAuthorization struct {
 	ID                  int64 `xorm:"pk autoincr"`
 	ApplicationID       int64 `xorm:"INDEX"`
 	UserID              int64 `xorm:"INDEX"`
-	GrantID             int64
+	GrantID             int64 `xorm:"INDEX"`
 	RequesterIP         string
 	DeviceCodeHash      string                          `xorm:"unique"`
 	UserCode            string                          `xorm:"unique"`
@@ -166,6 +159,10 @@ func (d *OAuth2DeviceAuthorization) Consume(ctx context.Context) (*OAuth2Grant, 
 
 // CreateOAuth2DeviceAuthorization creates a new device authorization and returns the plaintext device code.
 func CreateOAuth2DeviceAuthorization(ctx context.Context, app *OAuth2Application, scope, requesterIP string) (*OAuth2DeviceAuthorization, string, error) {
+	if err := deleteExpiredOAuth2DeviceAuthorizations(ctx); err != nil {
+		return nil, "", err
+	}
+
 	pending, err := db.GetEngine(ctx).Where(
 		"application_id = ? AND requester_ip = ? AND status = ? AND expires_at_unix > ?",
 		app.ID, requesterIP, OAuth2DeviceAuthorizationPending, timeutil.TimeStampNow(),
@@ -231,7 +228,7 @@ func GetOAuth2DeviceAuthorizationByID(ctx context.Context, id int64) (*OAuth2Dev
 // GetOAuth2DeviceAuthorizationByDeviceCode returns the device authorization matching the device code.
 func GetOAuth2DeviceAuthorizationByDeviceCode(ctx context.Context, deviceCode string) (*OAuth2DeviceAuthorization, error) {
 	deviceAuthorization := new(OAuth2DeviceAuthorization)
-	if has, err := db.GetEngine(ctx).Where("device_code_hash = ?", hashOAuth2DeviceCode(deviceCode)).Get(deviceAuthorization); err != nil {
+	if has, err := db.GetEngine(ctx).Where("device_code_hash = ?", hashOAuth2DeviceCode(strings.TrimSpace(deviceCode))).Get(deviceAuthorization); err != nil {
 		return nil, err
 	} else if !has {
 		return nil, util.NewNotExistErrorf("device authorization by device code not found")

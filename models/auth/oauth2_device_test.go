@@ -197,14 +197,14 @@ func TestOAuth2DeviceAuthorizationStateTransitions(t *testing.T) {
 	})
 }
 
-func TestDeleteExpiredOAuth2DeviceAuthorizations(t *testing.T) {
+func TestCreateOAuth2DeviceAuthorizationDeletesExpired(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 	app := unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Application{ID: 2})
 
-	create := func() *auth_model.OAuth2DeviceAuthorization {
-		deviceAuthorization, _, err := auth_model.CreateOAuth2DeviceAuthorization(t.Context(), app, "", "192.0.2.1")
+	create := func() (*auth_model.OAuth2DeviceAuthorization, string) {
+		deviceAuthorization, deviceCode, err := auth_model.CreateOAuth2DeviceAuthorization(t.Context(), app, "", "192.0.2.1")
 		require.NoError(t, err)
-		return deviceAuthorization
+		return deviceAuthorization, deviceCode
 	}
 	expire := func(d *auth_model.OAuth2DeviceAuthorization) {
 		d.ExpiresAtUnix = timeutil.TimeStampNow() - 1
@@ -212,36 +212,29 @@ func TestDeleteExpiredOAuth2DeviceAuthorizations(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	live := create()
-	expiredPending := create()
+	live, liveDeviceCode := create()
+	expiredPending, _ := create()
 	expire(expiredPending)
-	expiredDenied := create()
+	expiredDenied, _ := create()
 	_, err := expiredDenied.MarkDenied(t.Context(), 2)
 	require.NoError(t, err)
 	expire(expiredDenied)
+	consumed, _ := create()
+	_, err = consumed.MarkApproved(t.Context(), 2)
+	require.NoError(t, err)
+	_, err = consumed.Consume(t.Context())
+	require.NoError(t, err)
+	expire(consumed)
 
-	consumedWithGrant := create()
-	_, err = consumedWithGrant.MarkApproved(t.Context(), 2)
-	require.NoError(t, err)
-	_, err = consumedWithGrant.Consume(t.Context())
-	require.NoError(t, err)
-	expire(consumedWithGrant)
-
-	consumedOrphan := create()
-	_, err = consumedOrphan.MarkApproved(t.Context(), 2)
-	require.NoError(t, err)
-	orphanGrant, err := consumedOrphan.Consume(t.Context())
-	require.NoError(t, err)
-	_, err = db.GetEngine(t.Context()).ID(orphanGrant.ID).Delete(new(auth_model.OAuth2Grant))
-	require.NoError(t, err)
-
-	deleted, err := auth_model.DeleteExpiredOAuth2DeviceAuthorizations(t.Context())
-	require.NoError(t, err)
-	assert.EqualValues(t, 3, deleted)
+	create()
 
 	unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2DeviceAuthorization{ID: live.ID})
-	unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2DeviceAuthorization{ID: consumedWithGrant.ID})
+	unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2DeviceAuthorization{ID: consumed.ID})
 	unittest.AssertNotExistsBean(t, &auth_model.OAuth2DeviceAuthorization{ID: expiredPending.ID})
 	unittest.AssertNotExistsBean(t, &auth_model.OAuth2DeviceAuthorization{ID: expiredDenied.ID})
-	unittest.AssertNotExistsBean(t, &auth_model.OAuth2DeviceAuthorization{ID: consumedOrphan.ID})
+
+	// CLIs may pass the copied device code with a trailing newline
+	found, err := auth_model.GetOAuth2DeviceAuthorizationByDeviceCode(t.Context(), " "+liveDeviceCode+"\n")
+	require.NoError(t, err)
+	assert.Equal(t, live.ID, found.ID)
 }
