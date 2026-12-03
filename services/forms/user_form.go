@@ -161,8 +161,8 @@ type DeviceVerificationForm struct {
 // DeviceGrantApplicationForm posts the user's device-flow approve/deny decision.
 type DeviceGrantApplicationForm struct {
 	middleware.FormDefaultValidator
-	DeviceAuthorizationID int64 `form:"device_authorization_id" binding:"Required"`
-	Granted               bool  `form:"granted"`
+	UserCode string `form:"user_code" binding:"Required"`
+	Granted  bool   `form:"granted"`
 }
 
 // IntrospectTokenForm for introspecting tokens

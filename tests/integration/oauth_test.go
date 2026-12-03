@@ -545,40 +545,24 @@ func startDeviceAuthorization(t *testing.T, clientID, scope string) *deviceAutho
 	}
 
 	req := NewRequestWithValues(t, "POST", "/login/oauth/device_authorization", reqValues)
-	resp := MakeRequest(t, req, http.StatusOK)
-
-	parsed := new(deviceAuthorizationResponse)
-	DecodeJSON(t, resp, parsed)
-	return parsed
+	return DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &deviceAuthorizationResponse{})
 }
 
-// verifyDeviceUserCode submits the user code and follows the JSON redirect the
-// "form-fetch-action" entry form expects, returning the consent page response.
-func verifyDeviceUserCode(t *testing.T, session *TestSession, userCode string, expectedStatus int) *httptest.ResponseRecorder {
+// verifyDeviceUserCode submits the user code and returns the consent panel
+func verifyDeviceUserCode(t *testing.T, session *TestSession, userCode string) *HTMLDoc {
 	t.Helper()
 	req := NewRequestWithValues(t, "POST", "/login/oauth/device", map[string]string{"user_code": userCode})
-	redirect := struct {
-		Redirect string `json:"redirect"`
-	}{}
-	require.NoError(t, json.Unmarshal(session.MakeRequest(t, req, http.StatusOK).Body.Bytes(), &redirect))
-	require.Equal(t, "/login/oauth/device/authorize", redirect.Redirect)
-	return session.MakeRequest(t, NewRequest(t, "GET", redirect.Redirect), expectedStatus)
+	return NewHTMLParser(t, session.MakeRequest(t, req, http.StatusOK).Body)
 }
 
-// confirmDeviceAuthorization posts the consent decision and follows the JSON redirect the
-// "form-fetch-action" consent form expects, returning the result page response.
-func confirmDeviceAuthorization(t *testing.T, session *TestSession, deviceAuthorizationID int64, granted bool) *httptest.ResponseRecorder {
+// confirmDeviceAuthorization posts the consent decision and returns the result panel
+func confirmDeviceAuthorization(t *testing.T, session *TestSession, userCode string, granted bool) *HTMLDoc {
 	t.Helper()
 	req := NewRequestWithValues(t, "POST", "/login/oauth/device/confirm", map[string]string{
-		"device_authorization_id": strconv.FormatInt(deviceAuthorizationID, 10),
-		"granted":                 strconv.FormatBool(granted),
+		"user_code": userCode,
+		"granted":   strconv.FormatBool(granted),
 	})
-	redirect := struct {
-		Redirect string `json:"redirect"`
-	}{}
-	require.NoError(t, json.Unmarshal(session.MakeRequest(t, req, http.StatusOK).Body.Bytes(), &redirect))
-	require.Equal(t, "/login/oauth/device/authorize", redirect.Redirect)
-	return session.MakeRequest(t, NewRequest(t, "GET", redirect.Redirect), http.StatusOK)
+	return NewHTMLParser(t, session.MakeRequest(t, req, http.StatusOK).Body)
 }
 
 func newDeviceTokenPollRequest(t *testing.T, clientID, deviceCode string) *RequestWrapper {
@@ -675,8 +659,7 @@ func TestDeviceAuthorizationRejectsConfidentialClient(t *testing.T) {
 	})
 	resp := MakeRequest(t, req, http.StatusBadRequest)
 
-	parsedError := new(oauth2_provider.AccessTokenError)
-	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedError))
+	parsedError := DecodeJSON(t, resp, &oauth2_provider.AccessTokenError{})
 	assert.Equal(t, "unauthorized_client", string(parsedError.ErrorCode))
 	assert.Equal(t, "device authorization is only supported for public clients", parsedError.ErrorDescription)
 }
@@ -693,18 +676,15 @@ func TestDeviceAuthorizationFlow(t *testing.T) {
 	assert.Positive(t, deviceAuth.ExpiresIn)
 
 	resp := MakeRequest(t, newDeviceTokenPollRequest(t, "ce5a1322-42a7-11ed-b878-0242ac120002", deviceAuth.DeviceCode), http.StatusBadRequest)
-	parsedError := new(oauth2_provider.AccessTokenError)
-	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedError))
+	parsedError := DecodeJSON(t, resp, &oauth2_provider.AccessTokenError{})
 	assert.Equal(t, "authorization_pending", string(parsedError.ErrorCode))
 
 	resp = MakeRequest(t, newDeviceTokenPollRequest(t, "ce5a1322-42a7-11ed-b878-0242ac120002", deviceAuth.DeviceCode), http.StatusBadRequest)
-	parsedError = new(oauth2_provider.AccessTokenError)
-	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedError))
+	parsedError = DecodeJSON(t, resp, &oauth2_provider.AccessTokenError{})
 	assert.Equal(t, "slow_down", string(parsedError.ErrorCode))
 
 	session := loginUser(t, "user1")
-	htmlDoc := NewHTMLParser(t, verifyDeviceUserCode(t, session, deviceAuth.UserCode, http.StatusOK).Body)
-	AssertHTMLElement(t, htmlDoc, "#authorize-device-app", true)
+	AssertHTMLElement(t, verifyDeviceUserCode(t, session, deviceAuth.UserCode), "#authorize-device-app", true)
 
 	record, err := auth_model.GetOAuth2DeviceAuthorizationByDeviceCode(t.Context(), deviceAuth.DeviceCode)
 	require.NoError(t, err)
@@ -714,21 +694,15 @@ func TestDeviceAuthorizationFlow(t *testing.T) {
 	_, err = db.GetEngine(t.Context()).ID(record.ID).Cols("last_polled_unix").Update(record)
 	require.NoError(t, err)
 
-	confirmDeviceAuthorization(t, session, record.ID, true)
+	confirmDeviceAuthorization(t, session, deviceAuth.UserCode, true)
 
 	resp = MakeRequest(t, newDeviceTokenPollRequest(t, "ce5a1322-42a7-11ed-b878-0242ac120002", deviceAuth.DeviceCode), http.StatusOK)
-	type tokenResponse struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-	}
-	parsedToken := new(tokenResponse)
-	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedToken))
+	parsedToken := DecodeJSON(t, resp, &oauth2_provider.AccessTokenResponse{})
 	assert.NotEmpty(t, parsedToken.AccessToken)
 	assert.NotEmpty(t, parsedToken.RefreshToken)
 
 	resp = MakeRequest(t, newDeviceTokenPollRequest(t, "ce5a1322-42a7-11ed-b878-0242ac120002", deviceAuth.DeviceCode), http.StatusBadRequest)
-	parsedError = new(oauth2_provider.AccessTokenError)
-	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedError))
+	parsedError = DecodeJSON(t, resp, &oauth2_provider.AccessTokenError{})
 	assert.Equal(t, "invalid_grant", string(parsedError.ErrorCode))
 	assert.Equal(t, "device code already used", parsedError.ErrorDescription)
 }
@@ -737,35 +711,15 @@ func TestDeviceAuthorizationDenied(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	deviceAuth := startDeviceAuthorization(t, "ce5a1322-42a7-11ed-b878-0242ac120002", "")
-	record, err := auth_model.GetOAuth2DeviceAuthorizationByDeviceCode(t.Context(), deviceAuth.DeviceCode)
-	require.NoError(t, err)
-	require.NotNil(t, record)
 
 	session := loginUser(t, "user1")
-	verifyDeviceUserCode(t, session, deviceAuth.UserCode, http.StatusOK)
-	confirmDeviceAuthorization(t, session, record.ID, false)
+	verifyDeviceUserCode(t, session, deviceAuth.UserCode)
+	confirmDeviceAuthorization(t, session, deviceAuth.UserCode, false)
 
 	resp := MakeRequest(t, newDeviceTokenPollRequest(t, "ce5a1322-42a7-11ed-b878-0242ac120002", deviceAuth.DeviceCode), http.StatusBadRequest)
-	parsedError := new(oauth2_provider.AccessTokenError)
-	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedError))
+	parsedError := DecodeJSON(t, resp, &oauth2_provider.AccessTokenError{})
 	assert.Equal(t, "access_denied", string(parsedError.ErrorCode))
 	assert.Equal(t, "device authorization denied", parsedError.ErrorDescription)
-}
-
-func TestDeviceAuthorizationConfirmRequiresVerifiedSession(t *testing.T) {
-	defer tests.PrepareTestEnv(t)()
-
-	deviceAuth := startDeviceAuthorization(t, "ce5a1322-42a7-11ed-b878-0242ac120002", "")
-	record, err := auth_model.GetOAuth2DeviceAuthorizationByDeviceCode(t.Context(), deviceAuth.DeviceCode)
-	require.NoError(t, err)
-	require.NotNil(t, record)
-
-	session := loginUser(t, "user1")
-	approveReq := NewRequestWithValues(t, "POST", "/login/oauth/device/confirm", map[string]string{
-		"device_authorization_id": strconv.FormatInt(record.ID, 10),
-		"granted":                 "true",
-	})
-	session.MakeRequest(t, approveReq, http.StatusBadRequest)
 }
 
 func TestDeviceAuthorizationExpired(t *testing.T) {
@@ -781,8 +735,7 @@ func TestDeviceAuthorizationExpired(t *testing.T) {
 	require.NoError(t, err)
 
 	resp := MakeRequest(t, newDeviceTokenPollRequest(t, "ce5a1322-42a7-11ed-b878-0242ac120002", deviceAuth.DeviceCode), http.StatusBadRequest)
-	parsedError := new(oauth2_provider.AccessTokenError)
-	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedError))
+	parsedError := DecodeJSON(t, resp, &oauth2_provider.AccessTokenError{})
 	assert.Equal(t, "expired_token", string(parsedError.ErrorCode))
 	assert.Equal(t, "device code expired", parsedError.ErrorDescription)
 }
@@ -808,21 +761,15 @@ func TestDeviceAuthorizationSkipSecondaryAuthorization(t *testing.T) {
 
 	t.Run("ScopeMatchesGrant", func(t *testing.T) {
 		deviceAuth := startDeviceAuthorization(t, app.ClientID, "openid profile")
-		record, err := auth_model.GetOAuth2DeviceAuthorizationByDeviceCode(t.Context(), deviceAuth.DeviceCode)
-		require.NoError(t, err)
 
 		// the device may not be the user's, so consent is shown even for a skip-secondary-auth app
 		session := loginUser(t, "user1")
-		htmlDoc := NewHTMLParser(t, verifyDeviceUserCode(t, session, deviceAuth.UserCode, http.StatusOK).Body)
-		AssertHTMLElement(t, htmlDoc, "#authorize-device-app", true)
+		AssertHTMLElement(t, verifyDeviceUserCode(t, session, deviceAuth.UserCode), "#authorize-device-app", true)
 
-		confirmDeviceAuthorization(t, session, record.ID, true)
+		confirmDeviceAuthorization(t, session, deviceAuth.UserCode, true)
 
 		resp := MakeRequest(t, newDeviceTokenPollRequest(t, app.ClientID, deviceAuth.DeviceCode), http.StatusOK)
-		parsedToken := struct {
-			AccessToken string `json:"access_token"`
-		}{}
-		require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &parsedToken))
+		parsedToken := DecodeJSON(t, resp, &oauth2_provider.AccessTokenResponse{})
 		assert.NotEmpty(t, parsedToken.AccessToken)
 	})
 }
@@ -848,8 +795,7 @@ func TestDeviceAuthorizationRequiresEnabledApp(t *testing.T) {
 
 	req := NewRequestWithValues(t, "POST", "/login/oauth/device_authorization", map[string]string{"client_id": app.ClientID})
 	resp := MakeRequest(t, req, http.StatusBadRequest)
-	parsedError := new(oauth2_provider.AccessTokenError)
-	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedError))
+	parsedError := DecodeJSON(t, resp, &oauth2_provider.AccessTokenError{})
 	assert.Equal(t, "unauthorized_client", string(parsedError.ErrorCode))
 
 	enable := true
@@ -876,13 +822,13 @@ func TestDeviceAuthorizationUserCodeRateLimit(t *testing.T) {
 	defer test.MockVariableValue(&auth.DeviceUserCodeMaxFailures, 2)()
 
 	session := loginUser(t, "user2")
-	for range 2 {
-		req := NewRequestWithValues(t, "POST", "/login/oauth/device", map[string]string{"user_code": "ZZZZ-ZZZZ"})
-		session.MakeRequest(t, req, http.StatusBadRequest)
-	}
+	req := NewRequestWithValues(t, "POST", "/login/oauth/device", map[string]string{"user_code": "ZZZZ-ZZZZ"})
+	session.MakeRequest(t, req, http.StatusBadRequest)
+	req = NewRequestWithValues(t, "POST", "/login/oauth/device/confirm", map[string]string{"user_code": "ZZZZ-ZZZZ", "granted": "true"})
+	session.MakeRequest(t, req, http.StatusBadRequest)
 
 	deviceAuth := startDeviceAuthorization(t, "ce5a1322-42a7-11ed-b878-0242ac120002", "")
-	req := NewRequestWithValues(t, "POST", "/login/oauth/device", map[string]string{"user_code": deviceAuth.UserCode})
+	req = NewRequestWithValues(t, "POST", "/login/oauth/device", map[string]string{"user_code": deviceAuth.UserCode})
 	session.MakeRequest(t, req, http.StatusTooManyRequests)
 }
 
@@ -895,8 +841,8 @@ func TestDeviceAuthorizationGrantIsListedAndRevocable(t *testing.T) {
 	require.NoError(t, err)
 
 	session := loginUser(t, "user1")
-	verifyDeviceUserCode(t, session, deviceAuth.UserCode, http.StatusOK)
-	confirmDeviceAuthorization(t, session, record.ID, true)
+	verifyDeviceUserCode(t, session, deviceAuth.UserCode)
+	confirmDeviceAuthorization(t, session, deviceAuth.UserCode, true)
 	MakeRequest(t, newDeviceTokenPollRequest(t, clientID, deviceAuth.DeviceCode), http.StatusOK)
 
 	htmlDoc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", "/user/settings/applications"), http.StatusOK).Body)
