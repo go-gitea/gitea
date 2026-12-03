@@ -101,21 +101,72 @@ func RenderCodeSlowGuess(fileName, language, code string) (output template.HTML,
 	// diff view newline will be passed as empty, change to literal '\n' so it can be copied
 	// preserve literal newline in blame view
 	if code == "" || code == "\n" {
+		recordHighlightRender(highlightOpRenderCodeSlowGuess, highlightRendererPlaintext)
 		return "\n", nil, ""
 	}
 
 	if len(code) > sizeLimit {
+		recordHighlightRender(highlightOpRenderCodeSlowGuess, highlightRendererPlaintext)
 		return htmlEscape(code), nil, ""
 	}
 
+	attempt := tryRenderCodeByTreeSitterDetailed(fileName, language, util.UnsafeStringToBytes(code), true)
+	if attempt.ok {
+		recordHighlightRender(highlightOpRenderCodeSlowGuess, highlightRendererTreeSitter)
+		return attempt.rendered, nil, attempt.displayName
+	}
+	recordHighlightFallback(highlightOpRenderCodeSlowGuess, attempt.fallbackReason)
+
 	lexer = detectChromaLexerWithAnalyze(fileName, language, util.UnsafeStringToBytes(code)) // it is also slow
 	lexer = normalizeLexer(lexer)
-	return RenderCodeByLexer(lexer, code), lexer, formatLexerName(lexer.Config().Name)
+	recordHighlightRender(highlightOpRenderCodeSlowGuess, highlightRendererChroma)
+	return renderCodeByChromaLexer(lexer, code), lexer, formatLexerName(lexer.Config().Name)
+}
+
+// RenderCode returns highlighted HTML for a snippet, preferring gotreesitter and
+// falling back to Chroma.
+func RenderCode(fileName, language, code string) template.HTML {
+	if len(code) > sizeLimit {
+		recordHighlightRender(highlightOpRenderCode, highlightRendererPlaintext)
+		return htmlEscape(code)
+	}
+	attempt := tryRenderCodeByTreeSitterDetailed(fileName, language, util.UnsafeStringToBytes(code), false)
+	if attempt.ok {
+		recordHighlightRender(highlightOpRenderCode, highlightRendererTreeSitter)
+		return attempt.rendered
+	}
+	recordHighlightFallback(highlightOpRenderCode, attempt.fallbackReason)
+	lexer := DetectChromaLexerByFileName(fileName, language)
+	recordHighlightRender(highlightOpRenderCode, highlightRendererChroma)
+	return renderCodeByChromaLexer(lexer, code)
 }
 
 // RenderCodeByLexer returns an HTML version of code string with chroma syntax highlighting classes
 func RenderCodeByLexer(lexer chroma.Lexer, code string) template.HTML {
+	if len(code) > sizeLimit {
+		recordHighlightRender(highlightOpRenderCodeByLexer, highlightRendererPlaintext)
+		return htmlEscape(code)
+	}
 	if lexer == lexers.Fallback {
+		recordHighlightRender(highlightOpRenderCodeByLexer, highlightRendererPlaintext)
+		return htmlEscape(code) // chroma is 3x slower for plain text
+	}
+	if lexer != nil {
+		attempt := tryRenderCodeByTreeSitterWithLexerDetailed(lexer.Config().Name, util.UnsafeStringToBytes(code))
+		if attempt.ok {
+			recordHighlightRender(highlightOpRenderCodeByLexer, highlightRendererTreeSitter)
+			return attempt.rendered
+		}
+		recordHighlightFallback(highlightOpRenderCodeByLexer, attempt.fallbackReason)
+	} else {
+		recordHighlightFallback(highlightOpRenderCodeByLexer, highlightFallbackLexerUnavailable)
+	}
+	recordHighlightRender(highlightOpRenderCodeByLexer, highlightRendererChroma)
+	return renderCodeByChromaLexer(lexer, code)
+}
+
+func renderCodeByChromaLexer(lexer chroma.Lexer, code string) template.HTML {
+	if lexer == nil || lexer == lexers.Fallback {
 		return htmlEscape(code) // chroma is 3x slower for plain text
 	}
 	iterator, err := lexer.Tokenise(nil, code)
@@ -138,12 +189,25 @@ func RenderCodeByLexer(lexer chroma.Lexer, code string) template.HTML {
 // RenderFullFile returns a slice of chroma syntax highlighted HTML lines of code and the matched lexer name
 func RenderFullFile(fileName, language string, code []byte) ([]template.HTML, string) {
 	if language == LanguagePlaintext || len(code) > sizeLimit {
+		recordHighlightRender(highlightOpRenderFullFile, highlightRendererPlaintext)
 		return renderPlainText(code), formatLexerName(LanguagePlaintext)
 	}
+
+	attempt, err := renderFullFileByTreeSitterDetailed(fileName, language, code)
+	if err == nil {
+		recordHighlightRender(highlightOpRenderFullFile, highlightRendererTreeSitter)
+		return attempt.lines, attempt.displayName
+	}
+	recordHighlightFallback(highlightOpRenderFullFile, attempt.fallbackReason)
+	recordHighlightRender(highlightOpRenderFullFile, highlightRendererChroma)
+	return renderFullFileByChroma(fileName, language, code)
+}
+
+func renderFullFileByChroma(fileName, language string, code []byte) ([]template.HTML, string) {
 	lexer := detectChromaLexerWithAnalyze(fileName, language, code)
 	lexer = normalizeLexer(lexer)
 	lexerName := formatLexerName(lexer.Config().Name)
-	rendered := RenderCodeByLexer(lexer, util.UnsafeBytesToString(code))
+	rendered := renderCodeByChromaLexer(lexer, util.UnsafeBytesToString(code))
 	unsafeLines := UnsafeSplitHighlightedLines(rendered)
 	lines := make([]template.HTML, len(unsafeLines))
 	for idx, lineBytes := range unsafeLines {

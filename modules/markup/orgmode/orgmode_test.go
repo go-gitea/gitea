@@ -83,7 +83,7 @@ func TestRender_Source(t *testing.T) {
 int a;
 #+end_src
 `, `<div class="src src-c">
-<pre class="code-block"><code class="chroma language-c" data-code-language="c"><span class="kt">int</span> <span class="n">a</span><span class="p">;</span></code></pre>
+<pre class="code-block"><code class="chroma language-c" data-code-language="c"><span class="kt">int</span> <span class="nv">a</span><span class="p">;</span></code></pre>
 </div>`)
 }
 

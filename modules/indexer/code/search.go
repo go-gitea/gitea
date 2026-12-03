@@ -41,8 +41,7 @@ type SearchOptions = internal.SearchOptions
 
 func HighlightSearchResultCode(filename, language string, lineNums []int, code string, matches ...MatchRange) []*ResultLine {
 	// we should highlight the whole code block first, otherwise it doesn't work well with multiple line highlighting
-	lexer := highlight.DetectChromaLexerByFileName(filename, language)
-	hl := markMatches(code, string(highlight.RenderCodeByLexer(lexer, code)), matches)
+	hl := markMatches(code, string(highlight.RenderCode(filename, language, code)), matches)
 	highlightedLines := highlight.UnsafeSplitHighlightedLines(template.HTML(hl))
 
 	// The lineNums outputted by render might not match the original lineNums, because "highlight" removes the last `\n`
