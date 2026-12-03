@@ -376,7 +376,7 @@ func pullRequestCodeOwnersReview(ctx context.Context, pr *issues_model.PullReque
 		return false
 	}
 
-	// a request that was removed by hand stays removed until someone requests that reviewer again
+	// a manually removed request stays removed until requested again
 	requestComments, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{IssueID: pr.IssueID, Type: issues_model.CommentTypeReviewRequest})
 	if err != nil {
 		return nil, err
