@@ -6,23 +6,20 @@ package context
 
 import (
 	"context"
-	"fmt"
-	"html/template"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/cache"
 	"gitea.dev/modules/httpcache"
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/translation"
-	"gitea.dev/modules/util"
 	"gitea.dev/modules/validation"
 	"gitea.dev/modules/web"
 	"gitea.dev/modules/web/middleware"
@@ -44,8 +41,11 @@ type Context struct {
 
 	TemplateContext TemplateContext
 
-	Render   Render
-	PageData map[string]any // data used by JavaScript modules in one page, it's `window.config.pageData`
+	Render Render
+
+	// PageData is used by JavaScript modules, it is `window.config.pageData`.
+	// Deprecated: it was introduced for refactoring some legacy JS code, it should not be used in new code anymore.
+	PageData map[string]any
 
 	Cache   cache.StringCache
 	Flash   *middleware.Flash
@@ -117,8 +117,9 @@ func NewWebContext(base *Base, render Render, session session.Store) *Context {
 		Org:   &Organization{},
 	}
 	ctx.TemplateContext = NewTemplateContextForWeb(ctx, ctx.Base.Req, ctx.Base.Locale)
-	ctx.Flash = &middleware.Flash{DataStore: ctx, Values: url.Values{}}
+	ctx.Flash = &middleware.Flash{DataStore: ctx}
 	ctx.SetContextValue(WebContextKey, ctx)
+	httplib.MarkRequestSupportPublicURL(ctx)
 	return ctx
 }
 
@@ -157,28 +158,18 @@ func Contexter() func(next http.Handler) http.Handler {
 
 			// get the last flash message from cookie
 			lastFlashCookie, lastFlashMsg := middleware.GetSiteCookieFlashMessage(ctx, ctx.Req, CookieNameFlash)
-			if vals, _ := url.ParseQuery(lastFlashCookie); len(vals) > 0 {
+			if lastFlashMsg != nil {
 				ctx.Data["Flash"] = lastFlashMsg // store last Flash message into the template data, to render it
 			}
 
 			// if there are new messages in the ctx.Flash, write them into cookie
 			ctx.Resp.Before(func(resp ResponseWriter) {
-				if val := ctx.Flash.Encode(); val != "" {
+				if val := ctx.Flash.EncodeToString(); val != "" {
 					middleware.SetSiteCookie(ctx.Resp, CookieNameFlash, val, 0)
 				} else if lastFlashCookie != "" {
 					middleware.SetSiteCookie(ctx.Resp, CookieNameFlash, "", -1)
 				}
 			})
-
-			// FIXME: GLOBAL-PARSE-FORM: this ParseMultipartForm was used for parsing the csrf token from multipart/form-data
-			// We have dropped the csrf token, so ideally this global ParseMultipartForm should be removed.
-			// When removing this, we need to avoid regressions in the handler functions because Golang's http framework is quite fragile
-			// and developers sometimes need to manually parse the form before accessing some values.
-			if ctx.Req.Method == http.MethodPost && strings.Contains(ctx.Req.Header.Get("Content-Type"), "multipart/form-data") {
-				if !ctx.ParseMultipartForm() {
-					return
-				}
-			}
 
 			httpcache.SetCacheControlInHeader(ctx.Resp.Header(), &httpcache.CacheControlOptions{})
 
@@ -205,11 +196,6 @@ func (ctx *Context) DoerNeedTwoFactorAuth() bool {
 	return ctx.Session.Get(session.KeyUserHasTwoFactorAuth) == false
 }
 
-// DoerIsImpersonated returns true if the current session is an admin impersonating the doer
-func (ctx *Context) DoerIsImpersonated() bool {
-	return ctx.Session.Get(session.KeyImpersonatorData) != nil
-}
-
 // HasError returns true if error occurs in form validation.
 // Attention: this function changes ctx.Data and ctx.Flash
 // If HasError is called, then before Redirect, the error message should be stored by ctx.Flash.Error(ctx.GetErrMsg()) again.
@@ -233,42 +219,6 @@ func (ctx *Context) GetErrMsg() string {
 		msg = "invalid form data"
 	}
 	return msg
-}
-
-func (ctx *Context) JSONRedirect(redirect string) {
-	ctx.JSON(http.StatusOK, map[string]any{"redirect": redirect})
-}
-
-func (ctx *Context) JSONOK() {
-	ctx.JSON(http.StatusOK, map[string]any{"ok": true}) // this is only a dummy response, frontend seldom uses it
-}
-
-func buildJsonErrorMap(msg any) map[string]any {
-	switch v := msg.(type) {
-	case string:
-		return map[string]any{"errorMessage": v, "renderFormat": "text"}
-	case template.HTML:
-		return map[string]any{"errorMessage": v, "renderFormat": "html"}
-	}
-	panic(fmt.Sprintf("unsupported type: %T", msg))
-}
-
-func (ctx *Context) JSONError(msg any) {
-	ctx.JSON(http.StatusBadRequest, buildJsonErrorMap(msg))
-}
-
-func (ctx *Context) JSONErrorWithField(msg any, field string) {
-	m := buildJsonErrorMap(msg)
-	m["errorFields"] = []string{field}
-	ctx.JSON(http.StatusBadRequest, m)
-}
-
-func (ctx *Context) JSONErrorNotFound(optMsg ...string) {
-	msg := util.OptionalArg(optMsg)
-	if msg == "" {
-		msg = ctx.Locale.TrString("error.not_found")
-	}
-	ctx.JSON(http.StatusNotFound, buildJsonErrorMap(msg))
 }
 
 func GetFetchActionForm[T middleware.Form](ctx *Context) (ret T) {

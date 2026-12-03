@@ -48,6 +48,10 @@ Run a single integration test with the `#` selector:
 make test-integration#TestName
 ```
 
+Each run gets its own work directory under `tests/integration/` and random ports, so SQLite runs
+can execute in parallel. Runs against other databases still share the database and object storage.
+The work directory is removed after a passing run and kept after a failure.
+
 If you hit errors such as a mismatched database version or SSH push failures, try a
 clean rebuild first:
 
@@ -73,15 +77,15 @@ GITEA_TEST_DATABASE=mysql TEST_MYSQL_HOST=localhost:3306 TEST_MYSQL_DBNAME=test 
 
 #### PostgreSQL
 
-PostgreSQL tests also use a MinIO container for object storage:
+PostgreSQL tests also use a RustFS container for object storage:
 
 ```bash
 docker run -e "POSTGRES_DB=test" -e "POSTGRES_USER=postgres" -e "POSTGRES_PASSWORD=postgres" -p 5432:5432 --rm --name pgsql postgres:latest
-docker run --rm -p 9000:9000 -e MINIO_ROOT_USER=123456 -e MINIO_ROOT_PASSWORD=12345678 --name minio bitnamilegacy/minio:2023.8.31
+docker run --rm -p 9000:9000 -e RUSTFS_ACCESS_KEY=123456 -e RUSTFS_SECRET_KEY=12345678 --name rustfs rustfs/rustfs:1.0.6
 ```
 
 ```bash
-GITEA_TEST_DATABASE=pgsql TEST_MINIO_ENDPOINT=localhost:9000 TEST_PGSQL_HOST=localhost:5432 TEST_PGSQL_DBNAME=postgres TEST_PGSQL_USERNAME=postgres TEST_PGSQL_PASSWORD=postgres make test-integration
+GITEA_TEST_DATABASE=pgsql TEST_S3_ENDPOINT=localhost:9000 TEST_PGSQL_HOST=localhost:5432 TEST_PGSQL_DBNAME=postgres TEST_PGSQL_USERNAME=postgres TEST_PGSQL_PASSWORD=postgres make test-integration
 ```
 
 #### MSSQL
@@ -110,6 +114,13 @@ List the available job names, then run a single one:
 gitea-runner exec -W ./.github/workflows/pull-db-tests.yml --event=pull_request --default-actions-url="https://github.com" -i catthehacker/ubuntu:runner-latest -l
 gitea-runner exec -W ./.github/workflows/pull-db-tests.yml --event=pull_request --default-actions-url="https://github.com" -i catthehacker/ubuntu:runner-latest -j <job_name>
 ```
+
+## Recorded API responses
+
+Repository migration unit and integration tests replay API responses recorded under
+`_mock_data/`, so they run offline. Setting the environment variables a test reads, usually
+API credentials, makes it record from the live API instead. To re-record, delete the test's
+`_mock_data` directory, run the test with those variables set, and update its assertions.
 
 ## End-to-end tests
 

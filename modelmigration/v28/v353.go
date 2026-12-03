@@ -10,24 +10,28 @@ import (
 	"gitea.dev/modules/timeutil"
 )
 
-// AddOAuth2DeviceAuthorizationTable creates the device authorization table.
-func AddOAuth2DeviceAuthorizationTable(_ context.Context, x base.EngineMigration) error {
-	type oauth2DeviceAuthorization struct {
-		ID                  int64 `xorm:"pk autoincr"`
-		ApplicationID       int64 `xorm:"INDEX"`
-		UserID              int64 `xorm:"INDEX"`
-		GrantID             int64
-		RequesterIP         string
-		DeviceCodeHash      string `xorm:"unique"`
-		UserCode            string `xorm:"unique"`
-		Scope               string `xorm:"TEXT"`
-		Status              string `xorm:"NOT NULL"`
-		PollIntervalSeconds int64  `xorm:"NOT NULL DEFAULT 5"`
-		LastPolledUnix      timeutil.TimeStamp
-		ExpiresAtUnix       timeutil.TimeStamp `xorm:"INDEX"`
-		CreatedUnix         timeutil.TimeStamp `xorm:"created"`
-		UpdatedUnix         timeutil.TimeStamp `xorm:"updated"`
-	}
+type AuditEvent struct {
+	ID               int64  `xorm:"pk autoincr"`
+	Action           string `xorm:"INDEX NOT NULL"`
+	ActorID          int64  `xorm:"INDEX NOT NULL"`
+	ActorName        string
+	ActorCredential  string
+	ImpersonatorID   int64 `xorm:"INDEX"`
+	ImpersonatorName string
+	ScopeID          int64  `xorm:"INDEX(scope) NOT NULL"`
+	ScopeType        string `xorm:"INDEX INDEX(scope) NOT NULL"`
+	ScopeName        string
+	Origin           string `xorm:"INDEX NOT NULL"`
+	Message          string
+	Metadata         string `xorm:"LONGTEXT JSON"`
+	IPAddress        string
+	TimestampUnix    timeutil.TimeStamp `xorm:"INDEX NOT NULL"`
+}
 
-	return x.Sync(new(oauth2DeviceAuthorization))
+func (*AuditEvent) TableName() string {
+	return "audit_event"
+}
+
+func AddAuditEventTable(_ context.Context, x base.EngineMigration) error {
+	return x.Sync(new(AuditEvent))
 }

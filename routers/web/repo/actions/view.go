@@ -4,20 +4,15 @@
 package actions
 
 import (
-	"archive/zip"
-	"compress/gzip"
+	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"html/template"
-	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
-	"gitea.dev/actionslib/pkg/model"
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -29,11 +24,9 @@ import (
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/cache"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
-	"gitea.dev/modules/storage"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/translation"
@@ -41,166 +34,8 @@ import (
 	"gitea.dev/modules/web"
 	"gitea.dev/modules/web/middleware"
 	"gitea.dev/routers/common"
-	actions_service "gitea.dev/services/actions"
 	context_module "gitea.dev/services/context"
 )
-
-func findCurrentJobByPathParam(ctx *context_module.Context, jobs []*actions_model.ActionRunJob) (job *actions_model.ActionRunJob, hasPathParam bool) {
-	selectedJobID := ctx.PathParamInt64("job")
-	if selectedJobID <= 0 {
-		return nil, false
-	}
-	for _, job = range jobs {
-		if job.ID == selectedJobID {
-			return job, true
-		}
-	}
-	return nil, true
-}
-
-func getCurrentRunByPathParam(ctx *context_module.Context) (run *actions_model.ActionRun) {
-	var err error
-	// if run param is "latest", get the latest run id
-	if ctx.PathParam("run") == "latest" {
-		run, err = actions_model.GetLatestRun(ctx, ctx.Repo.Repository.ID)
-	} else {
-		run, err = actions_model.GetRunByRepoAndID(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("run"))
-	}
-	if errors.Is(err, util.ErrNotExist) {
-		ctx.NotFound(nil)
-	} else if err != nil {
-		ctx.ServerError("GetRun:"+ctx.PathParam("run"), err)
-	}
-	return run
-}
-
-// resolveCurrentRunForView resolves GET Actions page URLs and supports both ID-based and legacy index-based forms.
-//
-// By default, run summary pages (/actions/runs/{run}) use a best-effort ID-first fallback,
-// and job pages (/actions/runs/{run}/jobs/{job}) try to confirm an ID-based URL first and prefer the ID-based interpretation when both are valid.
-//
-// `by_id=1` param explicitly forces the ID-based path, and `by_index=1` explicitly forces the legacy index-based path.
-// If both are present, `by_id` takes precedence.
-func resolveCurrentRunForView(ctx *context_module.Context) *actions_model.ActionRun {
-	// `by_id` explicitly requests ID-based resolution, so the request skips the legacy index-based disambiguation logic and resolves the run by ID directly.
-	// It takes precedence over `by_index` when both query parameters are present.
-	if ctx.PathParam("run") == "latest" || ctx.FormBool("by_id") {
-		return getCurrentRunByPathParam(ctx)
-	}
-
-	runNum := ctx.PathParamInt64("run")
-	if runNum <= 0 {
-		ctx.NotFound(nil)
-		return nil
-	}
-
-	byIndex := ctx.FormBool("by_index")
-
-	if ctx.PathParam("job") == "" {
-		// The URL does not contain a {job} path parameter, so it cannot use the
-		// job-specific rules to disambiguate ID-based URLs from legacy index-based URLs.
-		// Because of that, this path is handled with a best-effort ID-first fallback by default.
-		//
-		// When the same repository contains:
-		//  - a run whose ID matches runNum, and
-		//  - a different run whose repo-scope index also matches runNum
-		// this path prefers the ID match and may show a different run than the old legacy URL originally intended,
-		// unless `by_index=1` explicitly forces the legacy index-based interpretation.
-
-		if !byIndex {
-			runByID, err := actions_model.GetRunByRepoAndID(ctx, ctx.Repo.Repository.ID, runNum)
-			if err == nil {
-				return runByID
-			}
-			if !errors.Is(err, util.ErrNotExist) {
-				ctx.ServerError("GetRun:"+ctx.PathParam("run"), err)
-				return nil
-			}
-		}
-
-		runByIndex, err := actions_model.GetRunByRepoAndIndex(ctx, ctx.Repo.Repository.ID, runNum)
-		if err == nil {
-			ctx.Redirect(fmt.Sprintf("%s/actions/runs/%d", ctx.Repo.RepoLink, runByIndex.ID), http.StatusFound)
-			return nil
-		}
-		if !errors.Is(err, util.ErrNotExist) {
-			ctx.ServerError("GetRunByRepoAndIndex", err)
-			return nil
-		}
-		ctx.NotFound(nil)
-		return nil
-	}
-
-	jobNum := ctx.PathParamInt64("job")
-	if jobNum < 0 {
-		ctx.NotFound(nil)
-		return nil
-	}
-
-	// A job index should not be larger than MaxJobNumPerRun, so larger values can skip the legacy index-based path and be treated as job IDs directly.
-	if !byIndex && jobNum >= actions_model.MaxJobNumPerRun {
-		return getCurrentRunByPathParam(ctx)
-	}
-
-	var runByID, runByIndex *actions_model.ActionRun
-	var targetJobByIndex *actions_model.ActionRunJob
-
-	if !byIndex {
-		// Probe the repo-scoped job ID first and only accept it when the job exists and belongs to the same runNum.
-		job, err := actions_model.GetRunJobByRepoAndID(ctx, ctx.Repo.Repository.ID, jobNum)
-		if err != nil && !errors.Is(err, util.ErrNotExist) {
-			ctx.ServerError("GetRunJobByRepoAndID", err)
-			return nil
-		}
-		if job != nil {
-			if err := job.LoadRun(ctx); err != nil {
-				ctx.ServerError("LoadRun", err)
-				return nil
-			}
-			if job.Run.ID == runNum {
-				runByID = job.Run
-			}
-		}
-	}
-
-	// Try to resolve the request as a legacy run-index/job-index URL.
-	{
-		run, err := actions_model.GetRunByRepoAndIndex(ctx, ctx.Repo.Repository.ID, runNum)
-		if err != nil && !errors.Is(err, util.ErrNotExist) {
-			ctx.ServerError("GetRunByRepoAndIndex", err)
-			return nil
-		}
-		if run != nil {
-			jobs, err := actions_model.GetLatestAttemptJobsByRepoAndRunID(ctx, run.RepoID, run.ID)
-			if err != nil {
-				ctx.ServerError("GetRunJobsByRunID", err)
-				return nil
-			}
-			if jobNum < int64(len(jobs)) {
-				runByIndex = run
-				targetJobByIndex = jobs[jobNum]
-			}
-		}
-	}
-
-	if runByID == nil && runByIndex == nil {
-		ctx.NotFound(nil)
-		return nil
-	}
-
-	if runByID != nil && runByIndex == nil {
-		return runByID
-	}
-
-	if runByID == nil && runByIndex != nil {
-		ctx.Redirect(fmt.Sprintf("%s/actions/runs/%d/jobs/%d", ctx.Repo.RepoLink, runByIndex.ID, targetJobByIndex.ID), http.StatusFound)
-		return nil
-	}
-
-	// Reaching this point means both ID-based and legacy index-based interpretations are valid. Prefer the ID-based interpretation by default.
-	// Use `by_index=1` query parameter to access the legacy index-based interpretation when necessary.
-	return runByID
-}
 
 func View(ctx *context_module.Context) {
 	ctx.Data["PageIsActions"] = true
@@ -250,25 +85,24 @@ func ViewWorkflowFile(ctx *context_module.Context) {
 		return
 	}
 
-	commit, err := ctx.Repo.GitRepo.GetCommit(ctx, run.CommitSHA)
+	workflowCommitSHA := cmp.Or(run.WorkflowCommitSHA, run.CommitSHA)
+	commit, err := ctx.Repo.GitRepo.GetCommit(ctx, workflowCommitSHA)
 	if err != nil {
-		ctx.NotFoundOrServerError("GetCommit", func(err error) bool {
-			return errors.Is(err, util.ErrNotExist)
-		}, err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	rpath, entries, err := actions.ListWorkflows(ctx, ctx.Repo.GitRepo, commit)
 	if err != nil {
-		ctx.ServerError("ListWorkflows", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	for _, entry := range entries {
 		if entry.Name() == run.WorkflowID {
-			ctx.Redirect(fmt.Sprintf("%s/src/commit/%s/%s/%s", ctx.Repo.RepoLink, url.PathEscape(run.CommitSHA), util.PathEscapeSegments(rpath), util.PathEscapeSegments(run.WorkflowID)))
+			ctx.Redirect(fmt.Sprintf("%s/src/commit/%s/%s/%s", ctx.Repo.RepoLink, url.PathEscape(workflowCommitSHA), util.PathEscapeSegments(rpath), util.PathEscapeSegments(run.WorkflowID)))
 			return
 		}
 	}
-	ctx.NotFound(nil)
+	ctx.NotFound()
 }
 
 type LogCursor struct {
@@ -287,6 +121,7 @@ type ArtifactsViewItem struct {
 	Size        int64  `json:"size"`
 	Status      string `json:"status"`
 	ExpiresUnix int64  `json:"expiresUnix"`
+	PreviewLink string `json:"previewLink,omitempty"`
 }
 
 type ViewResponse struct {
@@ -406,10 +241,9 @@ type ViewJobStep struct {
 }
 
 type ViewStepLog struct {
-	Step    int                `json:"step"`
-	Cursor  int64              `json:"cursor"`
-	Lines   []*ViewStepLogLine `json:"lines"`
-	Started int64              `json:"started"`
+	Step   int                `json:"step"`
+	Cursor int64              `json:"cursor"`
+	Lines  []*ViewStepLogLine `json:"lines"`
 }
 
 type ViewStepLogLine struct {
@@ -546,7 +380,7 @@ func ViewPost(ctx *context_module.Context) {
 		return
 	}
 	if err := run.LoadAttributes(ctx); err != nil {
-		ctx.ServerError("run.LoadAttributes", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -594,8 +428,8 @@ func fillViewRunResponseSummary(ctx *context_module.Context, resp *ViewResponse,
 
 	// Hide the Cancel button once a cancel is already in cancelling progress
 	resp.State.Run.CanCancel = isLatestAttempt && !resp.State.Run.Done && !effectiveStatus.IsCancelling() && ctx.Repo.Permission.CanWrite(unit.TypeActions)
-	resp.State.Run.CanApprove = isLatestAttempt && run.NeedApproval && ctx.Repo.Permission.CanWrite(unit.TypeActions)
-	resp.State.Run.CanRerun = isLatestAttempt && resp.State.Run.Done && ctx.Repo.Permission.CanWrite(unit.TypeActions)
+	resp.State.Run.CanApprove = isLatestAttempt && run.IsAwaitingApproval() && ctx.Repo.Permission.CanWrite(unit.TypeActions)
+	resp.State.Run.CanRerun = isLatestAttempt && resp.State.Run.Done && len(jobs) > 0 && ctx.Repo.Permission.CanWrite(unit.TypeActions)
 	resp.State.Run.CanDeleteArtifact = resp.State.Run.Done && ctx.Repo.Permission.CanWrite(unit.TypeActions)
 	if resp.State.Run.CanRerun {
 		for _, job := range jobs {
@@ -635,11 +469,11 @@ func fillViewRunResponseSummary(ctx *context_module.Context, resp *ViewResponse,
 
 	attempts, err := actions_model.ListRunAttemptsByRunID(ctx, run.ID)
 	if err != nil {
-		ctx.ServerError("ListRunAttemptsByRunID", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if err := attempts.LoadTriggerUser(ctx); err != nil {
-		ctx.ServerError("LoadTriggerUser", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	for _, runAttempt := range attempts {
@@ -679,11 +513,11 @@ func fillViewRunResponseSummary(ctx *context_module.Context, resp *ViewResponse,
 	// Scoping server-side avoids rendering every job's markdown on each 1s poll.
 	summaries, err := actions_model.ListActionRunJobSummaries(ctx, ctx.Repo.Repository.ID, run.ID, runAttemptID, ctx.PathParamInt64("job"))
 	if err != nil {
-		ctx.ServerError("ListActionRunJobSummaries", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if len(summaries) > 0 {
-		jobNameByID := make(map[int64]string, len(jobs))
+		jobNameByID := map[int64]string{0: run.WorkflowID} // a workflow-level summary, such as an invalid workflow file
 		for _, j := range jobs {
 			jobNameByID[j.ID] = j.Name
 		}
@@ -704,16 +538,19 @@ func fillViewRunResponseSummary(ctx *context_module.Context, resp *ViewResponse,
 
 	arts, err := actions_model.ListUploadedArtifactsMetaByRunAttempt(ctx, ctx.Repo.Repository.ID, run.ID, runAttemptID)
 	if err != nil {
-		ctx.ServerError("ListUploadedArtifactsMetaByRunAttempt", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	resp.Artifacts = make([]*ArtifactsViewItem, 0, len(arts))
 	for _, art := range arts {
+		allowPreview := ctx.IsSigned && isArtifactPreviewSizeAllowed(art.FileSize)
+		previewLink := fmt.Sprintf("%s/actions/artifacts/%d/preview", ctx.Repo.RepoLink, art.ID)
 		resp.Artifacts = append(resp.Artifacts, &ArtifactsViewItem{
 			Name:        art.ArtifactName,
 			Size:        art.FileSize,
 			Status:      util.Iif(art.Status == actions_model.ArtifactStatusExpired, "expired", "completed"),
 			ExpiresUnix: int64(art.ExpiredUnix),
+			PreviewLink: util.Iif(allowPreview, previewLink, ""),
 		})
 	}
 }
@@ -723,7 +560,7 @@ func fillViewRunResponseCurrentJob(ctx *context_module.Context, resp *ViewRespon
 	current, hasPathParam := findCurrentJobByPathParam(ctx, jobs)
 	if current == nil {
 		if hasPathParam {
-			ctx.NotFound(nil)
+			ctx.NotFound()
 		}
 		return
 	}
@@ -733,19 +570,19 @@ func fillViewRunResponseCurrentJob(ctx *context_module.Context, resp *ViewRespon
 		var err error
 		task, err = actions_model.GetTaskByID(ctx, effectiveTaskID)
 		if err != nil {
-			ctx.ServerError("actions_model.GetTaskByID", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		task.Job = current
 		if err := task.LoadAttributes(ctx); err != nil {
-			ctx.ServerError("task.LoadAttributes", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	}
 
 	resp.State.CurrentJob.Title = current.Name
 	resp.State.CurrentJob.Detail = current.Status.LocaleString(ctx.Locale)
-	if run.NeedApproval {
+	if run.IsAwaitingApproval() {
 		resp.State.CurrentJob.Detail = ctx.Locale.TrString("actions.need_approval_desc")
 	} else if detail := describePendingJobDetail(ctx, current, jobs); detail != "" {
 		resp.State.CurrentJob.Detail = detail
@@ -755,7 +592,7 @@ func fillViewRunResponseCurrentJob(ctx *context_module.Context, resp *ViewRespon
 	if task != nil {
 		steps, logs, err := convertToViewModel(ctx, ctx.Locale, req.LogCursors, task)
 		if err != nil {
-			ctx.ServerError("convertToViewModel", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		resp.State.CurrentJob.Steps = append(resp.State.CurrentJob.Steps, steps...)
@@ -763,18 +600,14 @@ func fillViewRunResponseCurrentJob(ctx *context_module.Context, resp *ViewRespon
 	}
 }
 
-// describePendingJobDetail explains why a blocked or waiting job has not started
-// yet, so the user can tell whether it is waiting on its dependencies or on an
-// available runner. It returns an empty string when the job is not pending or the
-// cause can't be determined (the caller keeps the generic status label then).
+// describePendingJobDetail explains why a pending or waiting job has not started, or returns an empty string when it can't tell
 func describePendingJobDetail(ctx *context_module.Context, current *actions_model.ActionRunJob, jobs []*actions_model.ActionRunJob) string {
 	switch {
-	case current.Status.IsBlocked():
-		// A blocked job is held back by the jobs listed in its `needs`.
+	case current.Status.IsPending():
 		if pending := pendingNeeds(current, jobs); len(pending) > 0 {
 			return ctx.Locale.TrString("actions.runs.waiting_for_dependent_jobs", strings.Join(pending, ", "))
 		}
-	case current.Status.IsWaiting():
+	case current.Status.IsWaiting() && !current.IsReusableCaller: // a caller waits on its called jobs, never on a runner
 		// A waiting job has no runner to pick it up yet. A busy runner is still
 		// "online", so distinguish three cases: no runner online at all, online
 		// runners but none match the labels, and a matching runner that is busy.
@@ -849,12 +682,12 @@ func convertToViewModel(ctx context.Context, locale translation.Locale, cursors 
 		viewJobs = append(viewJobs, &ViewJobStep{
 			Summary:  v.Name,
 			Duration: v.Duration().String(),
-			Status:   status.String(),
+			Status:   util.Iif(status.IsWaiting(), actions_model.StatusPending, status).String(),
 		})
 	}
 
 	for _, cursor := range cursors {
-		if !cursor.Expanded {
+		if !cursor.Expanded || cursor.Step < 0 || cursor.Step >= len(steps) {
 			continue
 		}
 
@@ -875,7 +708,6 @@ func convertToViewModel(ctx context.Context, locale translation.Locale, cursors 
 							Timestamp: float64(task.Updated.AsTime().UnixNano()) / float64(time.Second),
 						},
 					},
-					Started: int64(step.Started),
 				})
 			}
 			continue
@@ -911,121 +743,13 @@ func convertToViewModel(ctx context.Context, locale translation.Locale, cursors 
 		}
 
 		logs = append(logs, &ViewStepLog{
-			Step:    cursor.Step,
-			Cursor:  cursor.Cursor + int64(len(logLines)),
-			Lines:   logLines,
-			Started: int64(step.Started),
+			Step:   cursor.Step,
+			Cursor: cursor.Cursor + int64(len(logLines)),
+			Lines:  logLines,
 		})
 	}
 
 	return viewJobs, logs, nil
-}
-
-// checkRunRerunAllowed checks whether a rerun is permitted for the given run,
-// writing the appropriate JSON error to ctx and returning false when it is not.
-func checkRunRerunAllowed(ctx *context_module.Context, run *actions_model.ActionRun) bool {
-	if !run.Status.IsDone() {
-		ctx.JSONError(ctx.Locale.Tr("actions.runs.not_done"))
-		return false
-	}
-	cfgUnit := ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeActions)
-	cfg := cfgUnit.ActionsConfig()
-	disabled := cfg.IsWorkflowDisabled(run.WorkflowID)
-	if run.IsScopedRun {
-		optedOut, err := actions_model.IsScopedWorkflowOptedOut(ctx, cfg, ctx.Repo.Repository.OwnerID, run.WorkflowRepoID, run.WorkflowID)
-		if err != nil {
-			ctx.ServerError("IsScopedWorkflowOptedOut", err)
-			return false
-		}
-		disabled = optedOut
-	}
-	if disabled {
-		ctx.JSONError(ctx.Locale.Tr("actions.workflow.disabled"))
-		return false
-	}
-	return true
-}
-
-func checkLatestAttempt(ctx *context_module.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt) bool {
-	if attempt != nil && run.LatestAttemptID != attempt.ID {
-		ctx.NotFound(nil)
-		return false
-	}
-	return true
-}
-
-// Rerun will rerun jobs in the given run
-// If jobIDStr is a blank string, it means rerun all jobs
-func Rerun(ctx *context_module.Context) {
-	run, attempt, jobs := getCurrentRunJobsByPathParam(ctx)
-	if ctx.Written() {
-		return
-	}
-	if !checkLatestAttempt(ctx, run, attempt) {
-		return
-	}
-	if !checkRunRerunAllowed(ctx, run) {
-		return
-	}
-
-	currentJob, hasPathParam := findCurrentJobByPathParam(ctx, jobs)
-	if hasPathParam && currentJob == nil {
-		ctx.NotFound(nil)
-		return
-	}
-
-	var jobsToRerun []*actions_model.ActionRunJob
-	if currentJob != nil {
-		jobsToRerun = []*actions_model.ActionRunJob{currentJob}
-	}
-
-	if _, err := actions_service.RerunWorkflowRunJobs(ctx, ctx.Repo.Repository, run, ctx.Doer, jobsToRerun); err != nil {
-		handleWorkflowRerunError(ctx, err)
-		return
-	}
-
-	ctx.JSONRedirect(run.Link())
-}
-
-// RerunFailed reruns all failed jobs in the given run
-func RerunFailed(ctx *context_module.Context) {
-	run, attempt, jobs := getCurrentRunJobsByPathParam(ctx)
-	if ctx.Written() {
-		return
-	}
-	if !checkLatestAttempt(ctx, run, attempt) {
-		return
-	}
-	if !checkRunRerunAllowed(ctx, run) {
-		return
-	}
-
-	// An empty job list means "re-run the whole run" to RerunWorkflowRunJobs, which is right for the plain
-	// rerun button but wrong here, so a direct POST on a fully successful run cannot re-run everything.
-	failedJobs := actions_service.GetFailedJobsForRerun(jobs)
-	if len(failedJobs) == 0 {
-		ctx.JSONError(ctx.Locale.Tr("actions.runs.no_failed_jobs"))
-		return
-	}
-
-	if _, err := actions_service.RerunWorkflowRunJobs(ctx, ctx.Repo.Repository, run, ctx.Doer, failedJobs); err != nil {
-		handleWorkflowRerunError(ctx, err)
-		return
-	}
-
-	ctx.JSONRedirect(run.Link())
-}
-
-func handleWorkflowRerunError(ctx *context_module.Context, err error) {
-	if errors.Is(err, util.ErrAlreadyExist) {
-		ctx.JSON(http.StatusConflict, map[string]any{"message": err.Error()})
-		return
-	}
-	if errors.Is(err, util.ErrInvalidArgument) {
-		ctx.JSON(http.StatusBadRequest, map[string]any{"message": err.Error()})
-		return
-	}
-	ctx.ServerError("RerunWorkflowRunJobs", err)
 }
 
 func Logs(ctx *context_module.Context) {
@@ -1036,447 +760,43 @@ func Logs(ctx *context_module.Context) {
 	jobID := ctx.PathParamInt64("job")
 
 	if err := common.DownloadActionsRunJobLogsWithID(ctx.Base, ctx.Repo.Repository, run.ID, jobID); err != nil {
-		ctx.NotFoundOrServerError("DownloadActionsRunJobLogsWithID", func(err error) bool {
-			return errors.Is(err, util.ErrNotExist)
-		}, err)
+		ctx.ServerErrorAuto(err)
 	}
-}
-
-func Cancel(ctx *context_module.Context) {
-	run, attempt, jobs := getCurrentRunJobsByPathParam(ctx)
-	if ctx.Written() {
-		return
-	}
-	if !checkLatestAttempt(ctx, run, attempt) {
-		return
-	}
-
-	if _, err := actions_service.CancelRun(ctx, run, jobs); err != nil {
-		ctx.ServerError("CancelRun", err)
-		return
-	}
-	ctx.JSONOK()
-}
-
-func Approve(ctx *context_module.Context) {
-	run := getCurrentRunByPathParam(ctx)
-	if ctx.Written() {
-		return
-	}
-	if _, err := actions_service.ApproveRuns(ctx, ctx.Repo.Repository, ctx.Doer, []int64{run.ID}); err != nil {
-		ctx.NotFoundOrServerError("ApproveRuns", func(err error) bool {
-			return errors.Is(err, util.ErrNotExist)
-		}, err)
-		return
-	}
-
-	ctx.JSONOK()
-}
-
-func Delete(ctx *context_module.Context) {
-	run := getCurrentRunByPathParam(ctx)
-	if ctx.Written() {
-		return
-	}
-
-	if !run.Status.IsDone() {
-		ctx.JSONError(ctx.Tr("actions.runs.not_done"))
-		return
-	}
-
-	if err := actions_service.DeleteRun(ctx, run); err != nil {
-		ctx.ServerError("DeleteRun", err)
-		return
-	}
-
-	ctx.JSONOK()
-}
-
-func getRunViewLink(run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt) string {
-	if attempt == nil || run.LatestAttemptID == attempt.ID {
-		return run.Link()
-	}
-	return fmt.Sprintf("%s/attempts/%d", run.Link(), attempt.Attempt)
-}
-
-// getCurrentRunJobsByPathParam resolves the current run view context from path parameters, including the run, optional attempt, and jobs to render.
-// Any error will be written to the ctx, empty jobs will also result in 404 error, then the return values are all nil.
-func getCurrentRunJobsByPathParam(ctx *context_module.Context) (*actions_model.ActionRun, *actions_model.ActionRunAttempt, []*actions_model.ActionRunJob) {
-	run := getCurrentRunByPathParam(ctx)
-	if ctx.Written() {
-		return nil, nil, nil
-	}
-	run.Repo = ctx.Repo.Repository
-
-	var err error
-	var selectedJob *actions_model.ActionRunJob
-	if ctx.PathParam("job") != "" {
-		jobID := ctx.PathParamInt64("job")
-		selectedJob, err = actions_model.GetRunJobByRunAndID(ctx, run.ID, jobID)
-		if err != nil {
-			ctx.NotFoundOrServerError("GetRunJobByRepoAndID", func(err error) bool {
-				return errors.Is(err, util.ErrNotExist)
-			}, err)
-			return nil, nil, nil
-		}
-	}
-
-	// Resolve the attempt to display.
-	// Priority: explicit path param (/attempts/:num) > job's attempt (when navigating to a specific job) > latest attempt.
-	// attempt may be nil for legacy runs that pre-date ActionRunAttempt; callers must handle that case.
-	attemptNum := ctx.PathParamInt64("attempt")
-	var attempt *actions_model.ActionRunAttempt
-	switch {
-	case attemptNum > 0:
-		// Explicit attempt number in the URL — user is viewing a historical attempt.
-		attempt, err = actions_model.GetRunAttemptByRunIDAndAttemptNum(ctx, run.ID, attemptNum)
-		if err != nil {
-			ctx.NotFoundOrServerError("GetRunAttemptByRunIDAndAttempt", func(err error) bool {
-				return errors.Is(err, util.ErrNotExist)
-			}, err)
-			return nil, nil, nil
-		}
-	case selectedJob != nil && selectedJob.RunAttemptID > 0:
-		// No explicit attempt in the URL, but the requested job belongs to a known attempt — resolve via the job.
-		attempt, err = actions_model.GetRunAttemptByRepoAndID(ctx, selectedJob.RepoID, selectedJob.RunAttemptID)
-		if err != nil {
-			ctx.NotFoundOrServerError("GetRunAttemptByRepoAndID", func(err error) bool {
-				return errors.Is(err, util.ErrNotExist)
-			}, err)
-			return nil, nil, nil
-		}
-	default:
-		// No attempt context at all — show the latest attempt (nil for legacy runs).
-		attempt, _, err = run.GetLatestAttempt(ctx)
-		if err != nil {
-			ctx.NotFoundOrServerError("GetLatestAttempt", func(err error) bool {
-				return errors.Is(err, util.ErrNotExist)
-			}, err)
-			return nil, nil, nil
-		}
-	}
-
-	// Resolve the jobs for the resolved attempt.
-	// When attempt is nil (legacy run or legacy job), jobs are stored with run_attempt_id=0.
-	var resolvedAttemptID int64
-	if attempt != nil {
-		resolvedAttemptID = attempt.ID
-	}
-	jobs, err := actions_model.GetRunJobsByRunAndAttemptID(ctx, run.ID, resolvedAttemptID)
-	if err != nil {
-		ctx.ServerError("get current jobs", err)
-		return nil, nil, nil
-	}
-	if len(jobs) == 0 {
-		ctx.NotFound(nil)
-		return nil, nil, nil
-	}
-	jobs.SortMatrixGroupsByName()
-
-	for _, job := range jobs {
-		job.Run = run
-	}
-	return run, attempt, jobs
-}
-
-// resolveArtifactAttemptIDFromQuery resolves the run_attempt_id used to scope artifact lookups.
-// If the `attempt` query parameter is present and valid, it returns the matching attempt's ID.
-// Otherwise it falls back to run.LatestAttemptID, which is 0 only for legacy runs created before ActionRunAttempt existed.
-func resolveArtifactAttemptIDFromQuery(ctx *context_module.Context, run *actions_model.ActionRun) (int64, error) {
-	if ctx.FormString("attempt") == "" {
-		return run.LatestAttemptID, nil
-	}
-	attemptNum := ctx.FormInt64("attempt")
-	if attemptNum <= 0 {
-		return 0, util.ErrNotExist
-	}
-	attempt, err := actions_model.GetRunAttemptByRunIDAndAttemptNum(ctx, run.ID, attemptNum)
-	if err != nil {
-		return 0, err
-	}
-	return attempt.ID, nil
-}
-
-func ArtifactsDeleteView(ctx *context_module.Context) {
-	run := getCurrentRunByPathParam(ctx)
-	if ctx.Written() {
-		return
-	}
-	resolvedAttemptID, err := resolveArtifactAttemptIDFromQuery(ctx, run)
-	if err != nil {
-		ctx.NotFoundOrServerError("resolveArtifactAttemptIDFromQuery", func(err error) bool {
-			return errors.Is(err, util.ErrNotExist)
-		}, err)
-		return
-	}
-	artifactName := ctx.PathParam("artifact_name")
-	if err := actions_model.SetArtifactNeedDeleteByRunAttempt(ctx, run.ID, resolvedAttemptID, artifactName); err != nil {
-		ctx.ServerError("SetArtifactNeedDeleteByRunAttempt", err)
-		return
-	}
-	ctx.JSON(http.StatusOK, struct{}{})
-}
-
-func ArtifactsDownloadView(ctx *context_module.Context) {
-	run := getCurrentRunByPathParam(ctx)
-	if ctx.Written() {
-		return
-	}
-	resolvedAttemptID, err := resolveArtifactAttemptIDFromQuery(ctx, run)
-	if err != nil {
-		ctx.NotFoundOrServerError("resolveArtifactAttemptIDFromQuery", func(err error) bool {
-			return errors.Is(err, util.ErrNotExist)
-		}, err)
-		return
-	}
-	artifactName := ctx.PathParam("artifact_name")
-	artifacts, err := actions_model.GetArtifactsByRunAttemptAndName(ctx, run.ID, resolvedAttemptID, artifactName)
-	if err != nil {
-		ctx.ServerError("GetArtifactsByRunAttemptAndName", err)
-		return
-	}
-	if len(artifacts) == 0 {
-		ctx.HTTPError(http.StatusNotFound, "artifact not found")
-		return
-	}
-
-	// if artifacts status is not uploaded-confirmed, treat it as not found
-	for _, art := range artifacts {
-		if art.Status != actions_model.ArtifactStatusUploadConfirmed {
-			ctx.HTTPError(http.StatusNotFound, "artifact not found")
-			return
-		}
-	}
-
-	// A v4 Artifact may only contain a single file
-	// Multiple files are uploaded as a single file archive
-	// All other cases fall back to the legacy v1–v3 zip handling below
-	if len(artifacts) == 1 && actions_service.IsArtifactV4(artifacts[0]) {
-		err := actions_service.DownloadArtifactV4(ctx.Base, artifacts[0])
-		if err != nil {
-			ctx.ServerError("DownloadArtifactV4", err)
-			return
-		}
-		return
-	}
-
-	// Artifacts using the v1-v3 backend are stored as multiple individual files per artifact on the backend
-	// Those need to be zipped for download
-	ctx.Resp.Header().Set("Content-Disposition", httplib.EncodeContentDispositionAttachment(artifactName+".zip"))
-	zipWriter := zip.NewWriter(ctx.Resp)
-	defer zipWriter.Close()
-
-	writeArtifactToZip := func(art *actions_model.ActionArtifact) error {
-		f, err := storage.ActionsArtifacts.Open(art.StoragePath)
-		if err != nil {
-			return fmt.Errorf("ActionsArtifacts.Open: %w", err)
-		}
-		defer f.Close()
-
-		var r io.ReadCloser = f
-		if art.ContentEncodingOrType == actions_model.ContentEncodingV3Gzip {
-			r, err = gzip.NewReader(f)
-			if err != nil {
-				return fmt.Errorf("gzip.NewReader: %w", err)
-			}
-		}
-		defer r.Close()
-
-		w, err := zipWriter.Create(art.ArtifactPath)
-		if err != nil {
-			return fmt.Errorf("zipWriter.Create: %w", err)
-		}
-		_, err = io.Copy(w, r)
-		if err != nil {
-			return fmt.Errorf("io.Copy: %w", err)
-		}
-		return nil
-	}
-
-	for _, art := range artifacts {
-		err := writeArtifactToZip(art)
-		if err != nil {
-			ctx.ServerError("writeArtifactToZip", err)
-			return
-		}
-	}
-}
-
-func ApproveAllChecks(ctx *context_module.Context) {
-	repo := ctx.Repo.Repository
-	commitID := ctx.FormString("commit_id")
-
-	commitStatuses, err := git_model.GetLatestCommitStatus(ctx, repo.ID, commitID, db.ListOptionsAll)
-	if err != nil {
-		ctx.ServerError("GetLatestCommitStatus", err)
-		return
-	}
-	runs, err := actions_service.GetRunsFromCommitStatuses(ctx, commitStatuses)
-	if err != nil {
-		ctx.ServerError("GetRunsFromCommitStatuses", err)
-		return
-	}
-
-	runIDs := make([]int64, 0, len(runs))
-	for _, run := range runs {
-		if run.NeedApproval {
-			runIDs = append(runIDs, run.ID)
-		}
-	}
-
-	if len(runIDs) == 0 {
-		ctx.JSONOK()
-		return
-	}
-
-	if _, err := actions_service.ApproveRuns(ctx, repo, ctx.Doer, runIDs); err != nil {
-		ctx.NotFoundOrServerError("ApproveRuns", func(err error) bool {
-			return errors.Is(err, util.ErrNotExist)
-		}, err)
-		return
-	}
-
-	ctx.Flash.Success(ctx.Tr("actions.approve_all_success"))
-	ctx.JSONOK()
-}
-
-func DisableWorkflowFile(ctx *context_module.Context) {
-	disableOrEnableWorkflowFile(ctx, false)
-}
-
-func EnableWorkflowFile(ctx *context_module.Context) {
-	disableOrEnableWorkflowFile(ctx, true)
-}
-
-func disableOrEnableWorkflowFile(ctx *context_module.Context, isEnable bool) {
-	workflow := ctx.FormString("workflow")
-	if len(workflow) == 0 {
-		ctx.JSONError("workflow is required")
-		return
-	}
-
-	cfgUnit := ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeActions)
-	cfg := cfgUnit.ActionsConfig()
-
-	scopedRepoID := ctx.FormInt64("scoped_workflow_source_repo_id")
-	if scopedRepoID > 0 {
-		if !isEnable {
-			// a required scoped workflow can never be opted out
-			required, err := actions_model.IsScopedWorkflowRequired(ctx, ctx.Repo.Repository.OwnerID, scopedRepoID, workflow)
-			if err != nil {
-				ctx.ServerError("IsScopedWorkflowRequired", err)
-				return
-			}
-			if required {
-				ctx.JSONError(ctx.Locale.Tr("actions.workflow.scoped_required_cannot_disable"))
-				return
-			}
-			cfg.DisableScopedWorkflow(scopedRepoID, workflow)
-		} else {
-			cfg.EnableScopedWorkflow(scopedRepoID, workflow)
-		}
-	} else if isEnable {
-		cfg.EnableWorkflow(workflow)
-	} else {
-		cfg.DisableWorkflow(workflow)
-	}
-
-	if err := repo_model.UpdateRepoUnitConfig(ctx, cfgUnit); err != nil {
-		ctx.ServerError("UpdateRepoUnit", err)
-		return
-	}
-
-	if isEnable {
-		ctx.Flash.Success(ctx.Tr("actions.workflow.enable_success", workflow))
-	} else {
-		ctx.Flash.Success(ctx.Tr("actions.workflow.disable_success", workflow))
-	}
-
-	redirectURL := actionsListRedirectURL(ctx.Repo.RepoLink, workflow, ctx.FormString("scoped_workflow_source_repo_id"),
-		ctx.FormString("actor"), ctx.FormString("status"), ctx.FormString("branch"))
-	ctx.JSONRedirect(redirectURL)
-}
-
-func Run(ctx *context_module.Context) {
-	redirectURL := actionsListRedirectURL(ctx.Repo.RepoLink, ctx.FormString("workflow"), ctx.FormString("scoped_workflow_source_repo_id"),
-		ctx.FormString("actor"), ctx.FormString("status"), ctx.FormString("branch"))
-
-	workflowID := ctx.FormString("workflow")
-	if len(workflowID) == 0 {
-		ctx.ServerError("workflow", nil)
-		return
-	}
-
-	ref := ctx.FormString("ref")
-	if len(ref) == 0 {
-		ctx.ServerError("ref", nil)
-		return
-	}
-	sourceRepoID := ctx.FormInt64("scoped_workflow_source_repo_id")
-	_, err := actions_service.DispatchActionWorkflow(ctx, ctx.Doer, ctx.Repo.Repository, ctx.Repo.GitRepo, workflowID, ref, sourceRepoID, func(workflowDispatch *model.WorkflowDispatch, inputs map[string]any) error {
-		for name, config := range workflowDispatch.Inputs {
-			value := ctx.Req.PostFormValue(name)
-			if config.Type == "boolean" {
-				inputs[name] = strconv.FormatBool(ctx.FormBool(name))
-			} else if value != "" {
-				inputs[name] = value
-			} else {
-				inputs[name] = config.Default
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		if errTr := util.ErrorAsTranslatable(err); errTr != nil {
-			ctx.Flash.Error(errTr.Translate(ctx.Locale))
-			ctx.Redirect(redirectURL)
-		} else {
-			ctx.ServerError("DispatchActionWorkflow", err)
-		}
-		return
-	}
-
-	ctx.Flash.Success(ctx.Tr("actions.workflow.run_success", workflowID))
-	ctx.Redirect(redirectURL)
 }
 
 // viewScopedWorkflowFile redirects to the scoped workflow file in its SOURCE repo.
 func viewScopedWorkflowFile(ctx *context_module.Context, run *actions_model.ActionRun) {
 	sourceRepo, err := repo_model.GetRepositoryByID(ctx, run.WorkflowRepoID)
 	if err != nil {
-		ctx.NotFoundOrServerError("GetRepositoryByID", func(err error) bool {
-			return errors.Is(err, util.ErrNotExist)
-		}, err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	perm, err := access_model.GetDoerRepoPermission(ctx, sourceRepo, ctx.Doer)
 	if err != nil {
-		ctx.ServerError("GetUserRepoPermission", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if !perm.CanRead(unit.TypeCode) {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
 
 	sourceGitRepo, err := git.OpenRepository(ctx, sourceRepo)
 	if err != nil {
-		ctx.ServerError("OpenRepository", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	defer sourceGitRepo.Close()
 
 	commit, err := sourceGitRepo.GetCommit(ctx, run.WorkflowCommitSHA)
 	if err != nil {
-		ctx.NotFoundOrServerError("GetCommit", func(err error) bool {
-			return errors.Is(err, util.ErrNotExist)
-		}, err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	rpath, entries, err := actions.ListScopedWorkflows(ctx, sourceGitRepo, commit)
 	if err != nil {
-		ctx.ServerError("ListScopedWorkflows", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	for _, entry := range entries {
@@ -1485,7 +805,7 @@ func viewScopedWorkflowFile(ctx *context_module.Context, run *actions_model.Acti
 			return
 		}
 	}
-	ctx.NotFound(nil)
+	ctx.NotFound()
 }
 
 // canViewScopedWorkflowFile reports whether the viewer may follow the "Workflow file" link of a scoped run.

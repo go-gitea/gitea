@@ -6,9 +6,7 @@ package git
 
 import (
 	"context"
-	"errors"
 	"io"
-	"os/exec"
 	"strings"
 
 	"gitea.dev/modules/git/gitcmd"
@@ -114,10 +112,8 @@ func (c *Commit) HasPreviousCommit(ctx context.Context, gitRepo *Repository, obj
 	if err == nil {
 		return true, nil
 	}
-	if exitError, ok := errors.AsType[*exec.ExitError](err); ok {
-		if exitError.ProcessState.ExitCode() == 1 && len(exitError.Stderr) == 0 {
-			return false, nil
-		}
+	if gitcmd.IsErrorExitCode(err, 1) {
+		return false, nil
 	}
 	return false, err
 }
@@ -249,24 +245,43 @@ func GetFullCommitID(ctx context.Context, repo RepositoryFacade, shortID string)
 	return strings.TrimSpace(commitID), nil
 }
 
-func IsStringLikelyCommitID(objFmt ObjectFormat, s string, minLength ...int) bool {
-	maxLen := 64 // sha256
-	if objFmt != nil {
-		maxLen = objFmt.FullLength()
+// CleanupObjectMessage formats a message like "git stripspace", accepting any EOL style
+func CleanupObjectMessage(message string) string {
+	var sb strings.Builder
+	pendingBlank := false
+	for line := range strings.SplitSeq(util.NormalizeStringEOL(message), "\n") {
+		line = strings.TrimRight(line, " \t")
+		if line == "" {
+			pendingBlank = sb.Len() > 0
+			continue
+		}
+		if pendingBlank {
+			sb.WriteByte('\n')
+			pendingBlank = false
+		}
+		sb.WriteString(line)
+		sb.WriteByte('\n')
 	}
-	minLen := util.OptionalArg(minLength, maxLen)
-	if len(s) < minLen || len(s) > maxLen {
-		return false
-	}
-	return isStringLowerHex(s)
+	return sb.String()
 }
 
-func isStringLowerHex(s string) bool {
-	for _, c := range s {
-		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
-		if !isHex {
-			return false
-		}
+// PrepareObjectMessage cleans up a message and validates the result for storing in a git object
+func PrepareObjectMessage(typ ObjectType, message string) (string, error) {
+	message = CleanupObjectMessage(message)
+	if len(message) > 512*1024 {
+		// It doesn't make sense to store very large messages in git objects,
+		// and it never succeeded in the past due to the command line argument limit (e.g.: 128K on Linux).
+		// If any real world user would complain about the limit, let them explain why, then make the limit configurable.
+		return "", util.NewInvalidArgumentErrorf("git %s message is too long", typ)
 	}
-	return len(s) > 0 // it accepts odd length because "shorten commit id" can be 7-chars
+	return message, nil
+}
+
+func AddObjectMessageArgument(cmd *gitcmd.Command, typ ObjectType, message string) error {
+	message, err := PrepareObjectMessage(typ, message)
+	if err != nil {
+		return err
+	}
+	cmd.AddArguments("--cleanup=verbatim", "--file=-").WithStdinBytes(message)
+	return nil
 }

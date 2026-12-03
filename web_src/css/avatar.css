@@ -1,6 +1,4 @@
-img.ui.avatar,
-.ui.avatar img,
-.ui.avatar svg {
+img.ui.avatar {
   border-radius: var(--border-radius);
   object-fit: contain;
   aspect-ratio: 1;
@@ -23,9 +21,8 @@ img.ui.avatar,
   max-width: 240px;
 }
 
-/* use semibold for latest commit author */
-.latest-commit .avatar-stack-names > a,
-.latest-commit .avatar-stack-names > .avatar-stack-popup-trigger {
+.avatar-stack-names > a,
+.avatar-stack-names > .avatar-stack-popup-trigger {
   font-weight: var(--font-weight-semibold);
 }
 
@@ -123,4 +120,8 @@ img.ui.avatar,
   .avatar-stack-names {
     max-width: 80px;
   }
+}
+
+.cropper-panel image-crop {
+  max-width: 400px;
 }

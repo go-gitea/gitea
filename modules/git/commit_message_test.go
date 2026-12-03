@@ -87,36 +87,13 @@ func TestCommitMessageParticipants(t *testing.T) {
 				// if it is a problem, the caller should fix the problem (provide correct "author")
 				[]*CommitIdentity{idt("c", "c@m.com", roleCoAuthor)},
 			},
-		}
-		for _, c := range cases {
-			assert.Equal(t, c.identities, c.commit.AllAuthorIdentities(), "case: %s", c.name)
-		}
-	})
-	t.Run("CoAuthors", func(t *testing.T) {
-		cases := []testCase{
-			{
-				"GenuineCoAuthor",
-				&Commit{
-					Author: sig("a", "a@m.com"), Committer: sig("c", "c@m.com"),
-					CommitMessage: CommitMessage{MessageRaw: "Co-authored-by: x <x@m.com>"},
-				},
-				[]*CommitIdentity{idt("x", "x@m.com", roleCoAuthor)},
-			},
 			{
 				"CoAuthorIsCommitter",
 				&Commit{
 					Author: sig("a", "a@m.com"), Committer: sig("c", "c@m.com"),
 					CommitMessage: CommitMessage{MessageRaw: "Co-authored-by: c <c@m.com>"},
 				},
-				[]*CommitIdentity{idt("c", "c@m.com", roleCoAuthor)},
-			},
-			{
-				"CoAuthorIsAuthor",
-				&Commit{
-					Author: sig("a", "a@m.com"), Committer: sig("c", "c@m.com"),
-					CommitMessage: CommitMessage{MessageRaw: "Co-authored-by: a <a@m.com>"},
-				},
-				[]*CommitIdentity{},
+				[]*CommitIdentity{idt("a", "a@m.com", roleAuthor), idt("c", "c@m.com", roleCoAuthor)},
 			},
 			{
 				"CoAuthorNameOnlyAndDuplicate",
@@ -124,7 +101,7 @@ func TestCommitMessageParticipants(t *testing.T) {
 					Author: sig("a", "a@m.com"), Committer: sig("c", "c@m.com"),
 					CommitMessage: CommitMessage{MessageRaw: "Co-authored-by: b\nCo-authored-by: b\nCo-authored-by: c"},
 				},
-				[]*CommitIdentity{idt("b", "", roleCoAuthor), idt("c", "", roleCoAuthor)},
+				[]*CommitIdentity{idt("a", "a@m.com", roleAuthor), idt("b", "", roleCoAuthor), idt("c", "", roleCoAuthor)},
 			},
 			{
 				"CoAuthorNameNotAnEmailAddress", // names net/mail rejects, e.g. bots and names with a comma
@@ -133,13 +110,14 @@ func TestCommitMessageParticipants(t *testing.T) {
 					CommitMessage: CommitMessage{MessageRaw: "Co-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>\nCo-authored-by: Smith, John <j@m.com>"},
 				},
 				[]*CommitIdentity{
+					idt("a", "a@m.com", roleAuthor),
 					idt("dependabot[bot]", "49699333+dependabot[bot]@users.noreply.github.com", roleCoAuthor),
 					idt("Smith, John", "j@m.com", roleCoAuthor),
 				},
 			},
 		}
 		for _, c := range cases {
-			assert.Equal(t, c.identities, c.commit.CoAuthorIdentities(), "case: %s", c.name)
+			assert.Equal(t, c.identities, c.commit.AllAuthorIdentities(), "case: %s", c.name)
 		}
 	})
 }
@@ -169,5 +147,40 @@ func TestCommitMessageMerge(t *testing.T) {
 	for i, c := range cases {
 		out := CommitMessageMerge(c.m1, c.m2)
 		assert.Equal(t, c.out, out, "idx=%d, m1=%q m2=%q", i, c.m1, c.m2)
+	}
+}
+
+func TestCommitMessageAddTrailer(t *testing.T) {
+	cases := []struct{ message, out string }{
+		{"", "Key: v"},
+		{"title", "title\n\nKey: v"},
+		{"title\n", "title\n\nKey: v"},
+		{"title\n\n", "title\n\nKey: v"},
+		{"feat: subject", "feat: subject\n\nKey: v"},
+		{"title\n\nNot trailer: xxx", "title\n\nNot trailer: xxx\n\nKey: v"},
+		{"title\n\nOther: xxx", "title\n\nOther: xxx\nKey: v"},
+		{"title\n\nKey: v", "title\n\nKey: v"},
+		{"title\n\nKey: v\n", "title\n\nKey: v\n"},
+		{"title\n\nKey: v1", "title\n\nKey: v1\nKey: v"},
+		{"title\n\nKey: v\n\nbody", "title\n\nKey: v\n\nbody\n\nKey: v"},
+		{"fix-up\n\nbody\nOther: xxx", "fix-up\n\nbody\nOther: xxx\n\nKey: v"},
+		{"title\n\nSigned-off-by: a\n folded\nKey: v1", "title\n\nSigned-off-by: a\n folded\nKey: v1\nKey: v"},
+	}
+	for _, tc := range cases {
+		assert.Equal(t, tc.out, CommitMessageAddTrailer(tc.message, "Key", "v"), "message=%q", tc.message)
+	}
+}
+
+func TestCleanupObjectMessage(t *testing.T) {
+	cases := []struct{ message, out string }{
+		{"", ""},
+		{" \r\n\n", ""},
+		{"title", "title\n"},
+		{"\n\ntitle  \r\n\r\n\r\n# heading\r\nbody\t \n\n", "title\n\n# heading\nbody\n"},
+		{"title\rbody", "title\nbody\n"},
+		{"  indented\v\n", "  indented\v\n"},
+	}
+	for _, tc := range cases {
+		assert.Equal(t, tc.out, CleanupObjectMessage(tc.message), "message=%q", tc.message)
 	}
 }

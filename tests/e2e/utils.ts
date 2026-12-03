@@ -1,6 +1,6 @@
 import {env} from 'node:process';
 import {expect} from '@playwright/test';
-import type {APIRequestContext, Locator, Page} from '@playwright/test';
+import type {APIRequestContext, APIResponse, Locator, Page} from '@playwright/test';
 
 /** Generate a random alphanumeric string. */
 export function randomString(length: number): string {
@@ -24,11 +24,11 @@ export function apiHeaders() {
   return apiAuthHeader(env.GITEA_TEST_E2E_USER, env.GITEA_TEST_E2E_PASSWORD);
 }
 
-async function apiRetry(fn: () => Promise<{ok: () => boolean; status: () => number; text: () => Promise<string>}>, label: string) {
+async function apiRetry(fn: () => Promise<APIResponse>, label: string): Promise<APIResponse> {
   const maxAttempts = 5;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const response = await fn();
-    if (response.ok()) return;
+    if (response.ok()) return response;
     if ([500, 502, 503].includes(response.status()) && attempt < maxAttempts - 1) {
       const jitter = Math.random() * 500;
       await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1) + jitter));
@@ -36,6 +36,7 @@ async function apiRetry(fn: () => Promise<{ok: () => boolean; status: () => numb
     }
     throw new Error(`${label} failed: ${response.status()} ${await response.text()}`);
   }
+  throw new Error(`${label} failed after ${maxAttempts} attempts`);
 }
 
 export async function apiCreateRepo(requestContext: APIRequestContext, {name, autoInit = true, headers}: {name: string; autoInit?: boolean; headers?: Record<string, string>}) {
@@ -43,6 +44,13 @@ export async function apiCreateRepo(requestContext: APIRequestContext, {name, au
     headers: headers || apiHeaders(),
     data: {name, auto_init: autoInit},
   }), 'apiCreateRepo');
+}
+
+export async function apiAddCollaborator(requestContext: APIRequestContext, owner: string, repo: string, collaborator: string, {headers}: {headers?: Record<string, string>} = {}) {
+  await apiRetry(() => requestContext.put(`${baseUrl()}/api/v1/repos/${owner}/${repo}/collaborators/${collaborator}`, {
+    headers: headers || apiHeaders(),
+    data: {permission: 'write'},
+  }), 'apiAddCollaborator');
 }
 
 export async function apiCreateOrg(requestContext: APIRequestContext, name: string, {headers}: {headers?: Record<string, string>} = {}) {
@@ -76,12 +84,6 @@ export async function apiCreateFiles(requestContext: APIRequestContext, owner: s
   }), 'apiCreateFiles');
 }
 
-export async function apiCancelStopwatch(requestContext: APIRequestContext, owner: string, repo: string, issueIndex: number, {headers}: {headers?: Record<string, string>} = {}) {
-  await apiRetry(() => requestContext.delete(`${baseUrl()}/api/v1/repos/${owner}/${repo}/issues/${issueIndex}/stopwatch/delete`, {
-    headers: headers || apiHeaders(),
-  }), 'apiCancelStopwatch');
-}
-
 export async function apiCloseIssue(requestContext: APIRequestContext, owner: string, repo: string, issueIndex: number, {headers}: {headers?: Record<string, string>} = {}) {
   await apiRetry(() => requestContext.patch(`${baseUrl()}/api/v1/repos/${owner}/${repo}/issues/${issueIndex}`, {
     headers: headers || apiHeaders(),
@@ -89,26 +91,43 @@ export async function apiCloseIssue(requestContext: APIRequestContext, owner: st
   }), 'apiCloseIssue');
 }
 
+export async function apiEditIssue(requestContext: APIRequestContext, owner: string, repo: string, issueIndex: number, data: Record<string, unknown>) {
+  await apiRetry(() => requestContext.patch(`${baseUrl()}/api/v1/repos/${owner}/${repo}/issues/${issueIndex}`, {
+    headers: apiHeaders(),
+    data,
+  }), 'apiEditIssue');
+}
+
+export async function apiCreateBranch(requestContext: APIRequestContext, owner: string, repo: string, name: string) {
+  await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/branches`, {
+    headers: apiHeaders(),
+    data: {new_branch_name: name},
+  }), 'apiCreateBranch');
+}
+
+export async function apiCreateBranchProtection(requestContext: APIRequestContext, owner: string, repo: string, ruleName: string, options: Record<string, unknown> = {}) {
+  await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/branch_protections`, {
+    headers: apiHeaders(),
+    data: {rule_name: ruleName, ...options},
+  }), 'apiCreateBranchProtection');
+}
+
 /** Create a PR via API. Returns the PR index for subsequent operations. */
 export async function apiCreatePR(requestContext: APIRequestContext, owner: string, repo: string, head: string, base: string, title: string, {headers}: {headers?: Record<string, string>} = {}): Promise<number> {
-  let prIndex = 0;
-  await apiRetry(async () => {
-    const response = await requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/pulls`, {
-      headers: headers || apiHeaders(),
-      data: {head, base, title},
-    });
-    if (response.ok()) prIndex = (await response.json()).number;
-    return response;
-  }, 'apiCreatePR');
-  return prIndex;
+  const response = await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/pulls`, {
+    headers: headers || apiHeaders(),
+    data: {head, base, title},
+  }), 'apiCreatePR');
+  return (await response.json()).number;
 }
 
 /** Create a review on a PR. `event: "COMMENT"` submits immediately without a pending review. */
 export async function apiCreateReview(requestContext: APIRequestContext, owner: string, repo: string, index: number, {event = 'COMMENT', body, comments = [], headers}: {event?: string; body?: string; comments?: Array<{path: string; body: string; new_position?: number; old_position?: number}>; headers?: Record<string, string>} = {}) {
-  await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/pulls/${index}/reviews`, {
+  const response = await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/pulls/${index}/reviews`, {
     headers: headers || apiHeaders(),
     data: {event, body, comments},
   }), 'apiCreateReview');
+  return response.json();
 }
 
 export async function createProjectColumn(requestContext: APIRequestContext, owner: string, repo: string, projectID: string, title: string) {
@@ -116,6 +135,21 @@ export async function createProjectColumn(requestContext: APIRequestContext, own
     headers: apiHeaders(),
     form: {title},
   }), 'createProjectColumn');
+}
+
+export async function apiCreateProject(requestContext: APIRequestContext, owner: string, repo: string, title: string, {templateType}: {templateType?: string} = {}): Promise<number> {
+  const response = await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/projects`, {
+    headers: apiHeaders(),
+    data: {title, template_type: templateType},
+  }), 'apiCreateProject');
+  return (await response.json()).id;
+}
+
+export async function apiCreateLabel(requestContext: APIRequestContext, owner: string, repo: string, name: string, color: string) {
+  await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/labels`, {
+    headers: apiHeaders(),
+    data: {name, color},
+  }), 'apiCreateLabel');
 }
 
 export async function apiDeleteRepo(requestContext: APIRequestContext, owner: string, name: string) {
@@ -211,6 +245,14 @@ export async function loginUser(page: Page, username: string) {
   return login(page, username, testUserPassword);
 }
 
+export async function signInWithPassword(page: Page, username: string) {
+  await page.context().clearCookies();
+  await page.goto('/user/login');
+  await page.getByLabel('Username or Email Address').fill(username);
+  await page.getByLabel('Password').fill(testUserPassword);
+  await page.getByRole('button', {name: 'Sign In', exact: true}).click();
+}
+
 export async function login(page: Page, username = env.GITEA_TEST_E2E_USER, password = env.GITEA_TEST_E2E_PASSWORD) {
   const response = await page.request.post('/user/login', {
     form: {user_name: username, password},
@@ -218,6 +260,17 @@ export async function login(page: Page, username = env.GITEA_TEST_E2E_USER, pass
   });
   const status = response.status();
   if (status !== 302 && status !== 303) throw new Error(`login as ${username} failed: HTTP ${status}`);
+}
+
+export async function assertClipboardText(page: Page, text: string) {
+  // Firefox rejects a read that overlaps the page's still pending clipboard write
+  await expect.poll(() => page.evaluate(async () => {
+    try {
+      return await navigator.clipboard.readText();
+    } catch {
+      return null;
+    }
+  })).toBe(text);
 }
 
 export async function assertNoJsError(page: Page) {

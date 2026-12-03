@@ -5,6 +5,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"gitea.dev/models/db"
@@ -54,18 +55,6 @@ func GetRunnerToken(ctx context.Context, token string) (*ActionRunnerToken, erro
 		return nil, fmt.Errorf(`runner token "%s...": %w`, util.TruncateRunes(token, 3), util.ErrNotExist)
 	}
 	return &runnerToken, nil
-}
-
-// UpdateRunnerToken updates runner token information.
-func UpdateRunnerToken(ctx context.Context, r *ActionRunnerToken, cols ...string) (err error) {
-	e := db.GetEngine(ctx)
-
-	if len(cols) == 0 {
-		_, err = e.ID(r.ID).AllCols().Update(r)
-	} else {
-		_, err = e.ID(r.ID).Cols(cols...).Update(r)
-	}
-	return err
 }
 
 // NewRunnerTokenWithValue creates a new active runner token and invalidate all old tokens
@@ -118,4 +107,13 @@ func GetLatestRunnerToken(ctx context.Context, ownerID, repoID int64) (*ActionRu
 		return nil, fmt.Errorf("runner token: %w", util.ErrNotExist)
 	}
 	return &runnerToken, nil
+}
+
+// GetOrCreateActiveRunnerToken returns the latest runner token, or a new one if there is none or it is no longer active
+func GetOrCreateActiveRunnerToken(ctx context.Context, ownerID, repoID int64) (*ActionRunnerToken, error) {
+	token, err := GetLatestRunnerToken(ctx, ownerID, repoID)
+	if errors.Is(err, util.ErrNotExist) || (token != nil && !token.IsActive) {
+		return NewRunnerToken(ctx, ownerID, repoID)
+	}
+	return token, err
 }

@@ -21,7 +21,7 @@ export function extname(path: string): string {
 }
 
 /** test whether a variable is an object */
-export function isObject<T = Record<string, any>>(obj: any): obj is T {
+export function isObject(obj: unknown): obj is Record<string, unknown> {
   return Object.prototype.toString.call(obj) === '[object Object]';
 }
 
@@ -49,17 +49,27 @@ export function stripTags(text: string): string {
   return text;
 }
 
-export function parseIssueHref(href: string): IssuePathInfo {
-  // FIXME: it should use pathname and trim the appSubUrl ahead
-  const path = (href || '').replace(/[#?].*$/, '');
-  const [_, ownerName, repoName, pathType, indexString] = /([^/]+)\/([^/]+)\/(issues|pulls)\/([0-9]+)/.exec(path) || [];
+export function parseIssueHref(href: string): IssuePathInfo | null {
+  const {appSubUrl} = window.config;
+  let pathname: string;
+  try {
+    pathname = new URL(href || '', window.location.href).pathname;
+  } catch {
+    return null;
+  }
+  if (!pathname.startsWith(appSubUrl)) return null;
+  const match = /^\/([-.\w]+)\/([-.\w]+)\/(issues|pulls)\/([0-9]+)(?:\/|$)/.exec(pathname.slice(appSubUrl.length));
+  if (!match) return null;
+  const [, ownerName, repoName, pathType, indexString] = match;
   return {ownerName, repoName, pathType, indexString};
 }
 
-export function parseRepoOwnerPathInfo(pathname: string): RepoOwnerPathInfo {
+export function parseRepoOwnerPathInfo(pathname: string): RepoOwnerPathInfo | null {
   const appSubUrl = window.config.appSubUrl;
   if (appSubUrl && pathname.startsWith(appSubUrl)) pathname = pathname.substring(appSubUrl.length);
-  const [_, ownerName, repoName] = /([^/]+)\/([^/]+)/.exec(pathname) || [];
+  const match = /([^/]+)\/([^/]+)/.exec(pathname);
+  if (!match) return null;
+  const [, ownerName, repoName] = match;
   return {ownerName, repoName};
 }
 
@@ -169,12 +179,12 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function isImageFile({name, type}: {name?: string, type?: string}): boolean {
-  return Boolean(/\.(avif|jpe?g|png|gif|webp|svg|heic)$/i.test(name || '') || type?.startsWith('image/'));
+export function isImageFile({name, type}: {name: string | null, type: string | null}): boolean {
+  return Boolean(/\.(avif|jpeg|jpg|jxl|png|gif|webp|svg|heic)$/i.test(name || '') || type?.startsWith('image/'));
 }
 
-export function isVideoFile({name, type}: {name?: string, type?: string}): boolean {
-  return Boolean(/\.(mpe?g|mp4|mkv|webm)$/i.test(name || '') || type?.startsWith('video/'));
+export function isVideoFile({name, type}: {name: string | null, type: string | null}): boolean {
+  return Boolean(/\.(mpg|mpeg|mp4|m4v|mkv|mov|webm)$/i.test(name || '') || type?.startsWith('video/'));
 }
 
 const byteUnits = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'];
@@ -186,6 +196,14 @@ export function formatBytes(num: number, precision = 2): string {
   const value = num / (1024 ** exp);
   const digits = Math.max(0, precision - 1 - Math.floor(Math.log10(value)));
   return `${value.toFixed(digits)} ${byteUnits[exp]}`;
+}
+
+// mirrors Paginator.Pages in modules/paginator/paginator.go
+export function getPaginationPages(current: number, total: number): Array<number> {
+  if (total <= 7) return [1, 2, 3, 4, 5, 6, 7].slice(0, total);
+  if (current <= 4) return [1, 2, 3, 4, 5, -1, total];
+  if (current >= total - 3) return [1, -1, total - 4, total - 3, total - 2, total - 1, total];
+  return [1, -1, current - 1, current, current + 1, -1, total];
 }
 
 export function toggleFullScreen(fullScreenEl: HTMLElement, isFullScreen: boolean, sourceParentSelector?: string): void {

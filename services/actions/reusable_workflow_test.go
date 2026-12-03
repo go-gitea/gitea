@@ -7,14 +7,14 @@ import (
 	"fmt"
 	"testing"
 
+	"gitea.dev/actionslib/pkg/model"
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	actions_module "gitea.dev/modules/actions"
-	"gitea.dev/modules/actions/jobparser"
-	"gitea.dev/modules/json"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
-	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	webhook_module "gitea.dev/modules/webhook"
 
@@ -22,75 +22,51 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCheckCallerChain_Cycle(t *testing.T) {
-	t.Run("DirectCycle", func(t *testing.T) {
-		require.NoError(t, unittest.PrepareTestDatabase())
-		// A -> A: leaf's CallUses matches its direct parent's.
-		chain := buildCallerChain(t,
-			"./.gitea/workflows/a.yml",
-			"./.gitea/workflows/a.yml",
-		)
-		err := checkCallerChain(t.Context(), chain[len(chain)-1])
-		assert.ErrorContains(t, err, "cycle detected")
-	})
+func TestCheckCallerChain(t *testing.T) {
+	levels := func(count int) []*actions_model.ActionRunJob {
+		ancestors := make([]*actions_model.ActionRunJob, count)
+		for i := range ancestors {
+			ancestors[i] = &actions_model.ActionRunJob{IsReusableCaller: true, CallUses: fmt.Sprintf("./.gitea/workflows/level%d.yml", i+1)}
+		}
+		return ancestors
+	}
+	const called = "./.gitea/workflows/called.yml"
+	cycleWithinLimit := levels(9)
+	cycleWithinLimit[7].CallUses = called
+	libCall := &actions_model.ActionRunJob{IsReusableCaller: true, CallUses: "owner/lib/.gitea/workflows/b.yml@v1"}
 
-	t.Run("IndirectCycle", func(t *testing.T) {
-		require.NoError(t, unittest.PrepareTestDatabase())
-		// A -> B -> A: leaf's CallUses matches its grandparent's.
-		chain := buildCallerChain(t,
-			"./.gitea/workflows/a.yml",
-			"./.gitea/workflows/b.yml",
-			"./.gitea/workflows/a.yml",
-		)
-		err := checkCallerChain(t.Context(), chain[len(chain)-1])
-		assert.ErrorContains(t, err, "cycle detected")
-	})
-
-	t.Run("MixedPrefixCycle", func(t *testing.T) {
-		require.NoError(t, unittest.PrepareTestDatabase())
-		// A -> A written with both same-repo prefixes: they name the same file.
-		chain := buildCallerChain(t,
-			"./.gitea/workflows/a.yml",
-			"$/.gitea/workflows/a.yml",
-		)
-		err := checkCallerChain(t.Context(), chain[len(chain)-1])
-		assert.ErrorContains(t, err, "cycle detected")
-	})
-
-	t.Run("NoCycle", func(t *testing.T) {
-		require.NoError(t, unittest.PrepareTestDatabase())
-		// Sanity: linear chain with distinct CallUses must not trip cycle detection.
-		chain := buildCallerChain(t,
-			"./.gitea/workflows/a.yml",
-			"./.gitea/workflows/b.yml",
-			"./.gitea/workflows/c.yml",
-		)
-		require.NoError(t, checkCallerChain(t.Context(), chain[len(chain)-1]))
-	})
+	for _, testCase := range []struct {
+		name      string
+		caller    *actions_model.ActionRunJob
+		ancestors []*actions_model.ActionRunJob
+		err       string
+	}{
+		{"LocalAliasInOtherSourceRepo", &actions_model.ActionRunJob{CallUses: "$/.gitea/workflows/a.yml", WorkflowSourceRepoID: 1}, []*actions_model.ActionRunJob{libCall, {IsReusableCaller: true, CallUses: "./.gitea/workflows/a.yml", WorkflowSourceRepoID: 2}}, ""},
+		{"LocalAliasInSameSourceRepo", &actions_model.ActionRunJob{CallUses: "$/.gitea/workflows/a.yml", WorkflowSourceRepoID: 1}, []*actions_model.ActionRunJob{libCall, {IsReusableCaller: true, CallUses: "./.gitea/workflows/a.yml", WorkflowSourceRepoID: 1}}, "cycle detected"},
+		{"SelfAlias", &actions_model.ActionRunJob{CallUses: "self:" + libCall.CallUses}, []*actions_model.ActionRunJob{libCall}, "cycle detected"},
+		{"TenWorkflowLevels", &actions_model.ActionRunJob{CallUses: called}, levels(8), ""},
+		{"ElevenWorkflowLevels", &actions_model.ActionRunJob{CallUses: called}, levels(9), `reusable workflow call at "./.gitea/workflows/called.yml" exceeds the maximum of 10 workflow levels, including the top-level caller`},
+		{"CycleWithinLimitBeforeDepth", &actions_model.ActionRunJob{CallUses: called}, cycleWithinLimit, "cycle detected"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := checkCallerChain(testCase.caller, testCase.ancestors)
+			if testCase.err == "" {
+				require.NoError(t, err)
+			} else {
+				assert.ErrorContains(t, err, testCase.err)
+			}
+		})
+	}
 }
 
-func TestCheckCallerChain_DepthLimit(t *testing.T) {
-	// top + MaxReusableCallLevels nested callers is the longest accepted; one more exceeds the limit.
-	makeDistinctUses := func(n int) []string {
-		out := make([]string, n)
-		for i := range out {
-			out[i] = fmt.Sprintf("./.gitea/workflows/level%d.yml", i)
-		}
-		return out
+func TestCheckResolvedCallerCycle(t *testing.T) {
+	caller := &actions_model.ActionRunJob{CallUses: "owner/repo/.gitea/workflows/a.yml@v1", WorkflowSourceRepoID: 5, WorkflowSourceCommitSHA: "second-commit"}
+	ancestors := []*actions_model.ActionRunJob{
+		{IsReusableCaller: true, CallUses: "owner/repo/.gitea/workflows/b.yml@v1", WorkflowSourceRepoID: 4, WorkflowSourceCommitSHA: "first-commit"},
+		{IsReusableCaller: true, CallUses: "./.gitea/workflows/a.yml"},
 	}
-
-	t.Run("ExactlyAtLimit", func(t *testing.T) {
-		require.NoError(t, unittest.PrepareTestDatabase())
-		chain := buildCallerChain(t, makeDistinctUses(MaxReusableCallLevels+1)...)
-		require.NoError(t, checkCallerChain(t.Context(), chain[len(chain)-1]))
-	})
-
-	t.Run("OneOverLimit", func(t *testing.T) {
-		require.NoError(t, unittest.PrepareTestDatabase())
-		chain := buildCallerChain(t, makeDistinctUses(MaxReusableCallLevels+2)...)
-		err := checkCallerChain(t.Context(), chain[len(chain)-1])
-		assert.ErrorContains(t, err, "exceeds the maximum nesting level")
-	})
+	assert.ErrorContains(t, checkResolvedCallerCycle(t.Context(), caller, ancestors, 4, "first-commit", ".gitea/workflows/a.yml"), "cycle detected")
+	assert.NoError(t, checkResolvedCallerCycle(t.Context(), caller, ancestors, 4, "other-commit", ".gitea/workflows/a.yml"))
 }
 
 // buildCallerChain inserts a linear chain of reusable caller jobs in a single run+attempt.
@@ -162,27 +138,31 @@ func TestResolveUses(t *testing.T) {
 		// Same-repo and cross-repo forms are not URLs and are parsed as-is.
 		ref, err := ResolveUses(ctx, "./.gitea/workflows/build.yml")
 		require.NoError(t, err)
-		assert.Equal(t, jobparser.UsesRef{Kind: jobparser.UsesKindLocalSameRepo, Path: ".gitea/workflows/build.yml"}, *ref)
+		assert.Equal(t, model.ReusableWorkflowUses{Path: ".gitea/workflows/build.yml"}, *ref)
 
 		ref, err = ResolveUses(ctx, "owner/repo/.gitea/workflows/build.yml@v1")
 		require.NoError(t, err)
-		assert.Equal(t, jobparser.UsesRef{Kind: jobparser.UsesKindLocalCrossRepo, Owner: "owner", Repo: "repo", Path: ".gitea/workflows/build.yml", Ref: "v1"}, *ref)
+		assert.Equal(t, model.ReusableWorkflowUses{Owner: "owner", Repo: "repo", Path: ".gitea/workflows/build.yml", Ref: "v1"}, *ref)
 	})
 
 	t.Run("DirectoryAllowlist", func(t *testing.T) {
 		// SCOPED_WORKFLOW_DIRS is allowed (local and cross-repo).
-		ref, err := ResolveUses(ctx, "./.gitea/scoped_workflows/lib.yml")
-		require.NoError(t, err)
-		assert.Equal(t, ".gitea/scoped_workflows/lib.yml", ref.Path)
-
-		ref, err = ResolveUses(ctx, "owner/repo/.gitea/scoped_workflows/lib.yml@v1")
-		require.NoError(t, err)
-		assert.Equal(t, ".gitea/scoped_workflows/lib.yml", ref.Path)
+		for _, uses := range []string{
+			"./.gitea/scoped_workflows/lib.yml",
+			"owner/repo/.gitea/scoped_workflows/lib.yml@v1",
+			"self:owner/repo/.gitea/scoped_workflows/lib.yml@v1",
+		} {
+			ref, err := ResolveUses(ctx, uses)
+			require.NoError(t, err)
+			assert.Equal(t, ".gitea/scoped_workflows/lib.yml", ref.Path)
+		}
 
 		// A directory that is neither WORKFLOW_DIRS nor SCOPED_WORKFLOW_DIRS parses but is rejected by the allowlist.
-		_, err = ResolveUses(ctx, "./not-workflows/build.yml")
+		_, err := ResolveUses(ctx, "./not-workflows/build.yml")
 		require.Error(t, err)
 		_, err = ResolveUses(ctx, "owner/repo/lib/build.yml@v1")
+		require.Error(t, err)
+		_, err = ResolveUses(ctx, "self:owner/repo/lib/build.yml@v1")
 		require.Error(t, err)
 	})
 
@@ -201,7 +181,7 @@ func TestResolveUses(t *testing.T) {
 		// An absolute URL on this instance (incl. AppSubURL) resolves to the equivalent cross-repo ref.
 		ref, err := ResolveUses(ctx, "https://gitea.example.com/sub/owner/repo/.gitea/workflows/ci.yml@refs/heads/main")
 		require.NoError(t, err)
-		assert.Equal(t, jobparser.UsesRef{Kind: jobparser.UsesKindLocalCrossRepo, Owner: "owner", Repo: "repo", Path: ".gitea/workflows/ci.yml", Ref: "refs/heads/main"}, *ref)
+		assert.Equal(t, model.ReusableWorkflowUses{Owner: "owner", Repo: "repo", Path: ".gitea/workflows/ci.yml", Ref: "refs/heads/main"}, *ref)
 	})
 
 	t.Run("InvalidSyntax", func(t *testing.T) {
@@ -220,6 +200,28 @@ func TestResolveUses(t *testing.T) {
 		_, err := ResolveUses(ctx, "https://other.gitea-example.com/owner/repo/.gitea/workflows/ci.yaml@v1")
 		assert.ErrorContains(t, err, "must point to this Gitea instance")
 	})
+}
+
+func TestLoadReusableWorkflowSourceFailsAlikeForMissingAndPrivateRepo(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	run := &actions_model.ActionRun{RepoID: 4, TriggerUserID: 1}
+	for _, repoName := range []string{"missing", "repo3"} {
+		_, err := loadReusableWorkflowSource(t.Context(), run, nil, &model.ReusableWorkflowUses{Owner: "org3", Repo: repoName, Path: ".gitea/workflows/build.yml", Ref: "main"})
+		assert.EqualError(t, err, "reusable workflow repository org3/"+repoName+" does not exist or is not readable")
+	}
+}
+
+func TestValidateCalledWorkflowsRejectsCrossSourceSelfRepoExpressions(t *testing.T) {
+	content := []byte("on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: $/${{ vars.ACTION }}\n")
+	require.NoError(t, validateCalledWorkflows(t.Context(), &actions_model.ActionRun{RepoID: 1, WorkflowRepoID: 1, WorkflowCommitSHA: "abc", CommitSHA: "abc"}, content))
+	for _, run := range []*actions_model.ActionRun{
+		{RepoID: 1, WorkflowRepoID: 2, WorkflowCommitSHA: "abc", CommitSHA: "abc"},
+		{RepoID: 1, WorkflowRepoID: 1, WorkflowCommitSHA: "abc", CommitSHA: "def", IsScopedRun: true}, // a scoped source triggering itself off its default branch
+	} {
+		assert.EqualError(t, validateCalledWorkflows(t.Context(), run, content),
+			"job build: `uses: $/${{ vars.ACTION }}` cannot use expressions in a workflow from another repository or commit")
+	}
 }
 
 func TestCheckRunJobLimit(t *testing.T) {
@@ -295,72 +297,67 @@ func TestUndoExpansion(t *testing.T) {
 }
 
 func TestResolveSameRepoWorkflowSourceCommit(t *testing.T) {
-	prtRun := func(baseSHA string) *actions_model.ActionRun {
-		payload, err := json.Marshal(api.PullRequestPayload{
-			PullRequest: &api.PullRequest{
-				Base: &api.PRBranchInfo{Sha: baseSHA},
-			},
-		})
-		require.NoError(t, err)
-		// a run recorded before the fix points at the PR head commit
+	prtRun := func(workflowSHA string) *actions_model.ActionRun {
 		return &actions_model.ActionRun{
-			ID:                42,
 			RepoID:            1,
 			Event:             webhook_module.HookEventPullRequest,
 			TriggerEvent:      actions_module.GithubEventPullRequestTarget,
-			EventPayload:      string(payload),
-			WorkflowCommitSHA: "head-sha",
+			EventPayload:      `{"pull_request":{"base":{"sha":"base-sha"},"head":{"sha":"head-sha"}}}`,
+			CommitSHA:         "head-sha",
+			WorkflowCommitSHA: workflowSHA,
 		}
 	}
-	pushRun := &actions_model.ActionRun{
-		RepoID:            1,
-		TriggerEvent:      "push",
-		WorkflowCommitSHA: "head-sha",
+	scopedRun, payloadlessRun, defaultRun := prtRun("head-sha"), prtRun("default-sha"), prtRun("default-sha")
+	scopedRun.IsScopedRun, payloadlessRun.EventPayload, defaultRun.WorkflowRef = true, "{}", "refs/heads/main"
+	for _, tc := range []struct {
+		name               string
+		run                *actions_model.ActionRun
+		sourceRepoID       int64
+		sourceCommit, want string
+	}{
+		{"legacy pull_request_target recording the head resolves at the base", prtRun("head-sha"), 1, "head-sha", "base-sha"},
+		{"pull_request_target resolves at its default branch commit", defaultRun, 1, "default-sha", "default-sha"},
+		{"pull_request_target without a pull request payload resolves nowhere", payloadlessRun, 1, "default-sha", ""},
+		{"non pull_request_target keeps stored SHA", &actions_model.ActionRun{RepoID: 1, TriggerEvent: "push", WorkflowCommitSHA: "head-sha"}, 1, "head-sha", "head-sha"},
+		{"scoped run keeps stored SHA", scopedRun, 1, "head-sha", "head-sha"},
+		{"cross-repo caller keeps stored SHA", prtRun("head-sha"), 2, "head-sha", "head-sha"},
+		{"caller resolved from a uses: ref keeps its own SHA", prtRun("head-sha"), 1, "tag-v1-sha", "tag-v1-sha"},
+	} {
+		caller := &actions_model.ActionRunJob{WorkflowSourceRepoID: tc.sourceRepoID, WorkflowSourceCommitSHA: tc.sourceCommit}
+		assert.Equal(t, tc.want, resolveSameRepoWorkflowSourceCommit(tc.run, caller), tc.name)
 	}
-	caller := func(sourceRepoID int64, sourceCommitSHA string) *actions_model.ActionRunJob {
-		return &actions_model.ActionRunJob{WorkflowSourceRepoID: sourceRepoID, WorkflowSourceCommitSHA: sourceCommitSHA}
+}
+
+func TestQualifyRef(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+	masterSHA := "65f1bf27bc3bf70f64657658635e66094edbcb4d"
+	assert.Equal(t, "refs/heads/master", qualifyRef(t.Context(), repo, gitRepo, "master", masterSHA))
+	assert.Equal(t, "refs/heads/master", qualifyRef(t.Context(), repo, gitRepo, "refs/heads/master", masterSHA))
+	assert.Equal(t, "refs/tags/v1.1", qualifyRef(t.Context(), repo, gitRepo, "v1.1", masterSHA))
+	assert.Equal(t, masterSHA, qualifyRef(t.Context(), repo, gitRepo, masterSHA, masterSHA))
+	assert.Equal(t, masterSHA, qualifyRef(t.Context(), repo, gitRepo, "refs/heads/master~0", masterSHA))
+	assert.Equal(t, "other-sha", qualifyRef(t.Context(), repo, gitRepo, "master", "other-sha"))
+}
+
+func TestChildCacheMode(t *testing.T) {
+	for _, tc := range []struct {
+		caller, workflow, job, want string
+		denied                      bool
+	}{
+		{"", "read", "write", "write", false},
+		{"", "read", "", "read", false},
+		{"write", "read", "", "read", false},
+		{"read", "read", "none", "none", false},
+		{"none", "", "read", "", true},
+		{"read", "", "write", "", true},
+		{"write-only", "", "read", "", true},
+	} {
+		got, err := childCacheMode(tc.caller, tc.workflow, "build", tc.job)
+		assert.Equal(t, tc.want, got, tc)
+		assert.Equal(t, tc.denied, err != nil, tc)
 	}
-
-	t.Run("pull_request_target pins to base commit", func(t *testing.T) {
-		got := resolveSameRepoWorkflowSourceCommit(prtRun("base-sha"), caller(1, "head-sha"))
-		assert.Equal(t, "base-sha", got)
-	})
-
-	t.Run("legacy nested caller (with head-sha) pins to base commit", func(t *testing.T) {
-		nested := caller(1, "head-sha")
-		nested.ParentJobID = 99
-		got := resolveSameRepoWorkflowSourceCommit(prtRun("base-sha"), nested)
-		assert.Equal(t, "base-sha", got)
-	})
-
-	t.Run("pull_request_target keeps stored SHA when already base", func(t *testing.T) {
-		run := prtRun("base-sha")
-		run.WorkflowCommitSHA = "base-sha"
-		got := resolveSameRepoWorkflowSourceCommit(run, caller(1, "base-sha"))
-		assert.Equal(t, "base-sha", got)
-	})
-
-	t.Run("non pull_request_target keeps stored SHA", func(t *testing.T) {
-		got := resolveSameRepoWorkflowSourceCommit(pushRun, caller(1, "head-sha"))
-		assert.Equal(t, "head-sha", got)
-	})
-
-	t.Run("scoped run keeps stored SHA", func(t *testing.T) {
-		run := prtRun("base-sha")
-		run.IsScopedRun = true
-		got := resolveSameRepoWorkflowSourceCommit(run, caller(1, "head-sha"))
-		assert.Equal(t, "head-sha", got)
-	})
-
-	t.Run("cross-repo caller keeps stored SHA", func(t *testing.T) {
-		got := resolveSameRepoWorkflowSourceCommit(prtRun("base-sha"), caller(2, "head-sha"))
-		assert.Equal(t, "head-sha", got)
-	})
-
-	t.Run("caller resolved from a uses: ref keeps its own SHA", func(t *testing.T) {
-		nested := caller(1, "tag-v1-sha")
-		nested.ParentJobID = 99
-		got := resolveSameRepoWorkflowSourceCommit(prtRun("base-sha"), nested)
-		assert.Equal(t, "tag-v1-sha", got)
-	})
 }

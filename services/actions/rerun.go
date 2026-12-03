@@ -124,6 +124,7 @@ type rerunPlan struct {
 	templateAttempt *actions_model.ActionRunAttempt
 	templateJobs    actions_model.ActionJobList
 	triggerUser     *user_model.User
+	rerunAll        bool
 
 	// rerunAttemptJobIDs holds the AttemptJobIDs of jobs that will actually be re-run in the new attempt.
 	// If a job here is a reusable caller, the whole subtree under it will be re-run.
@@ -174,6 +175,7 @@ func buildRerunPlan(ctx context.Context, run *actions_model.ActionRun, triggerUs
 		templateAttempt: templateAttempt,
 		templateJobs:    templateJobs,
 		triggerUser:     triggerUser,
+		rerunAll:        len(jobsToRerun) == 0,
 	}
 
 	if err := plan.expandRerunJobIDs(jobsToRerun); err != nil {
@@ -185,12 +187,40 @@ func buildRerunPlan(ctx context.Context, run *actions_model.ActionRun, triggerUs
 	return plan, nil
 }
 
+// The emitter decides `if:` once all needs have results, and is the only place expanding a deferred matrix.
+func resetJobForRerun(job *actions_model.ActionRunJob, shouldBlock bool) {
+	job.Status = util.Iif(shouldBlock, actions_model.StatusBlocked, actions_model.StatusWaiting)
+	if job.Status.IsWaiting() && len(job.Needs) > 0 {
+		job.Status = actions_model.StatusPending
+	}
+	job.TaskID = 0
+	job.SourceTaskID = 0
+	job.Started = 0
+	job.Stopped = 0
+	job.ConcurrencyGroup = ""
+	job.ConcurrencyCancel = false
+	job.IsConcurrencyEvaluated = false
+
+	if job.IsReusableCaller {
+		job.IsExpanded = false
+		job.CallPayload = ""
+	}
+}
+
+// An ancestor caller of a rerun job runs again through its children, so its timing is cleared.
+func markJobPassThrough(job, templateJob *actions_model.ActionRunJob, isAncestor bool) {
+	job.TaskID = 0
+	job.SourceTaskID = templateJob.EffectiveTaskID()
+	job.Started = util.Iif(isAncestor, 0, templateJob.Started)
+	job.Stopped = util.Iif(isAncestor, 0, templateJob.Stopped)
+}
+
 // execRerunPlan executes the rerun plan built by buildRerunPlan.
 // It loads run variables, constructs the new ActionRunAttempt and evaluates run-level concurrency (all outside the transaction to keep the tx short).
 // Inside a single database transaction it then inserts the new attempt, clones all template jobs, evaluates job-level concurrency for rerun jobs,
 // and updates the run's latest_attempt_id.
 // Jobs not in the rerun set are cloned as pass-through: their status is preserved and SourceTaskID points to the original task so the UI can still display their results.
-// The attempt's final status is derived only from the rerun jobs, not the pass-through jobs.
+// The attempt's status aggregates all its jobs, pass-through ones included, as rerun jobs skipped by `if:` get no later update.
 // Notifications and commit statuses are sent after the transaction commits.
 func execRerunPlan(ctx context.Context, plan *rerunPlan) (*actions_model.ActionRunAttempt, error) {
 	vars, err := actions_model.GetVariablesOfRun(ctx, plan.run)
@@ -222,7 +252,6 @@ func execRerunPlan(ctx context.Context, plan *rerunPlan) (*actions_model.ActionR
 
 	var newJobs, newJobsToRerun actions_model.ActionJobList
 	var cancelledConcurrencyJobs []*actions_model.ActionRunJob
-	var hasWaitingCallerJobs bool
 
 	err = db.WithTx(ctx, func(ctx context.Context) error {
 		newAttemptStatus, jobsToCancel, err := PrepareToStartRunWithConcurrency(ctx, newAttempt)
@@ -241,7 +270,10 @@ func execRerunPlan(ctx context.Context, plan *rerunPlan) (*actions_model.ActionR
 		}
 
 		plan.run.LatestAttemptID = newAttempt.ID
-		if err := actions_model.UpdateRun(ctx, plan.run, "latest_attempt_id"); err != nil {
+		if plan.run.NeedApproval { // rerunning is an explicit approval
+			plan.run.NeedApproval, plan.run.ApprovedBy = false, plan.triggerUser.ID
+		}
+		if err := actions_model.UpdateRun(ctx, plan.run, "latest_attempt_id", "need_approval", "approved_by"); err != nil {
 			return err
 		}
 
@@ -281,68 +313,59 @@ func execRerunPlan(ctx context.Context, plan *rerunPlan) (*actions_model.ActionR
 				newJob.ParentJobID = newParentID
 			}
 
+			var invalidErr error
+			invalidKey := "if"
 			if plan.rerunAttemptJobIDs.Contains(templateJob.AttemptJobID) {
-				// A deferred-matrix placeholder must go through the emitter, which is the only place
-				// that expands it: dispatching it directly would hand the runner the raw payload.
-				shouldBlockJob := shouldBlock || plan.hasRerunDependency(templateJob) || newJob.IsMatrixDeferred
-
-				newJob.Status = util.Iif(shouldBlockJob, actions_model.StatusBlocked, actions_model.StatusWaiting)
-				newJob.TaskID = 0
-				newJob.SourceTaskID = 0
-				newJob.Started = 0
-				newJob.Stopped = 0
-				newJob.ConcurrencyGroup = ""
-				newJob.ConcurrencyCancel = false
-				newJob.IsConcurrencyEvaluated = false
-
-				if templateJob.IsReusableCaller {
-					newJob.IsExpanded = false
-					newJob.CallPayload = ""
+				resetJobForRerun(newJob, shouldBlock)
+				if plan.rerunAll {
+					newJob.ReusableWorkflowRef = ""
 				}
 
-				// A slot-starved job must not cancel its group peers.
-				if newJob.RawConcurrency != "" && !shouldBlockJob && slots.available(newJob) {
-					if err := EvaluateJobConcurrencyFillModel(ctx, plan.run, newAttempt, newJob, vars, nil); err != nil {
-						return fmt.Errorf("evaluate job concurrency: %w", err)
-					}
-					newJob.Status, jobsToCancel, err = PrepareToStartJobWithConcurrency(ctx, newJob)
+				invalidErr, err = decideJobIf(ctx, plan.run, newAttempt, newJob, vars)
+				if err != nil {
+					return fmt.Errorf("evaluate job if: %w", err)
+				}
+
+				if newJob.Status == actions_model.StatusWaiting {
+					jobsToCancel, runsOnErr, err := admitJob(ctx, newJob, slots, func() error { return invalidRunsOn(newJob) }, func() error {
+						return EvaluateJobConcurrencyFillModel(ctx, plan.run, newAttempt, newJob, vars, nil)
+					})
 					if err != nil {
-						return fmt.Errorf("prepare to start job with concurrency: %w", err)
+						return err
+					}
+					if runsOnErr != nil {
+						invalidKey, invalidErr = "runs-on", runsOnErr
 					}
 					cancelledConcurrencyJobs = append(cancelledConcurrencyJobs, jobsToCancel...)
 				}
-
-				applyMaxParallel(newJob, slots)
 				newJobsToRerun = append(newJobsToRerun, newJob)
 			} else {
-				newJob.TaskID = 0
-				newJob.SourceTaskID = templateJob.EffectiveTaskID()
-
-				isAncestor := plan.ancestorAttemptJobIDs.Contains(templateJob.AttemptJobID)
-				newJob.Started = util.Iif(isAncestor, 0, templateJob.Started)
-				newJob.Stopped = util.Iif(isAncestor, 0, templateJob.Stopped)
+				markJobPassThrough(newJob, templateJob, plan.ancestorAttemptJobIDs.Contains(templateJob.AttemptJobID))
 			}
 
 			if err := db.Insert(ctx, newJob); err != nil {
 				return err
 			}
 			templateIDToNewID[templateJob.ID] = newJob.ID
+			if invalidErr != nil {
+				if err := upsertJobErrorSummary(ctx, newJob, invalidKey, invalidErr); err != nil {
+					return err
+				}
+			}
 
 			// expand reusable caller
 			if newJob.IsReusableCaller && newJob.Status == actions_model.StatusWaiting && !newJob.IsExpanded {
-				if err := expandReusableWorkflowCaller(ctx, plan.run, newAttempt, newJob, vars); err != nil {
-					return fmt.Errorf("inline trigger caller %d ready: %w", newJob.ID, err)
+				if err := expandInlineReusableCaller(ctx, plan.run, newAttempt, newJob, vars); err != nil {
+					return err
 				}
-				// refresh the caller status
-				if err := actions_model.RefreshReusableCallerStatus(ctx, newJob); err != nil {
-					return fmt.Errorf("refresh caller %d status: %w", newJob.ID, err)
-				}
-				hasWaitingCallerJobs = true
 			}
 
 			// A reusable caller is never dispatched to a runner, so it must not drive the task-version bump.
 			hasWaitingJobs = hasWaitingJobs || (newJob.Status == actions_model.StatusWaiting && !newJob.IsReusableCaller)
 			newJobs = append(newJobs, newJob)
+		}
+		if err := checkRunJobLimit(ctx, plan.run.ID, newAttempt.ID, 0); err != nil { // inline reusable expansions only counted the jobs inserted before them
+			return err
 		}
 
 		// Refresh each ancestor's status from its now-fresh children.
@@ -356,7 +379,7 @@ func execRerunPlan(ctx context.Context, plan *rerunPlan) (*actions_model.ActionR
 			}
 		}
 
-		newAttempt.Status = actions_model.AggregateJobStatus(newJobsToRerun)
+		newAttempt.Status = actions_model.AggregateJobStatus(newJobs)
 		if err := actions_model.UpdateRunAttempt(ctx, newAttempt, "status"); err != nil {
 			return err
 		}
@@ -377,18 +400,14 @@ func execRerunPlan(ctx context.Context, plan *rerunPlan) (*actions_model.ActionR
 		return nil, err
 	}
 
-	NotifyWorkflowJobsAndRunsStatusUpdate(ctx, cancelledConcurrencyJobs)
-	EmitJobsIfReadyByJobs(cancelledConcurrencyJobs)
+	notifyAndEmitFinishedJobs(ctx, cancelledConcurrencyJobs)
 
 	CreateCommitStatusForRunJobs(ctx, plan.run, newJobs...)
 	NotifyWorkflowJobsAndRunsStatusUpdate(ctx, newJobsToRerun)
 
-	// Post-commit kick for expanded callers and restored matrix placeholders: let job_emitter
-	// resolve child jobs, and re-expand a placeholder whose needs may all be pass-through and done.
-	if hasWaitingCallerJobs || len(plan.matrixPlaceholderTemplateIDs) > 0 {
-		if err := EmitJobsIfReadyByRun(plan.run.ID); err != nil {
-			log.Error("emit run %d after rerun: %v", plan.run.ID, err)
-		}
+	// Post-commit kick: resolve rerun jobs with needs, children of expanded callers and dependents of skipped jobs.
+	if err := EmitJobsIfReadyByRun(plan.run.ID); err != nil {
+		log.Error("emit run %d after rerun: %v", plan.run.ID, err)
 	}
 
 	return newAttempt, nil
@@ -487,7 +506,7 @@ func (p *rerunPlan) expandRerunJobIDs(jobsToRerun []*actions_model.ActionRunJob)
 
 // hasRerunDependency reports whether `job` has a needs-reference that points to a job which is itself being rerun (in rerunAttemptJobIDs)
 // or is an ancestor caller whose subtree is being rerun (in ancestorAttemptJobIDs).
-// Either case means `job` should start in Blocked status.
+// Either case means the needs of `job` may produce different results or outputs in the new attempt.
 func (p *rerunPlan) hasRerunDependency(job *actions_model.ActionRunJob) bool {
 	if len(job.Needs) == 0 {
 		return false
@@ -557,6 +576,7 @@ func cloneRunJobForAttempt(templateJob *actions_model.ActionRunJob, attempt *act
 		IsReusableCaller:        templateJob.IsReusableCaller,
 		CallUses:                templateJob.CallUses,
 		ReusableWorkflowContent: slices.Clone(templateJob.ReusableWorkflowContent),
+		ReusableWorkflowRef:     templateJob.ReusableWorkflowRef,
 		CallSecrets:             templateJob.CallSecrets,
 		CallPayload:             templateJob.CallPayload,
 		IsExpanded:              templateJob.IsExpanded,
