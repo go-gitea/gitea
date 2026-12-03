@@ -180,7 +180,7 @@ func testPreReceiveSystemUserTag(t *testing.T) {
 
 			require.True(t, loadContextDoerPermission(ctx.PrivateContext, tc.doer.ID, tc.doer.ExtDoerData.EncodeToString()))
 
-			protectedTag := &git_model.ProtectedTag{RepoID: ctx.Repo.Repository.ID, NamePattern: "v*", AllowlistUserIDs: tc.allowlist}
+			protectedTag := &git_model.ProtectedTag{RepoID: ctx.Repo.Repository.ID, NamePattern: "v*", ProtectedTagConfig: git_model.ProtectedTagConfig{AllowlistUserIDs: tc.allowlist}}
 			require.NoError(t, git_model.InsertProtectedTag(t.Context(), protectedTag))
 			defer func() {
 				require.NoError(t, git_model.DeleteProtectedTag(t.Context(), protectedTag))
