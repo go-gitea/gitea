@@ -4,6 +4,9 @@
 package setting
 
 import (
+	"encoding/base64"
+	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"os"
@@ -11,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/util"
@@ -146,9 +150,24 @@ func loadServerDomainAndURL(sec ConfigSection, protocol string) {
 	AppDomain = appURL.Hostname()
 }
 
-func loadAcmeEABFrom(sec ConfigSection) {
+func loadAcmeEABFrom(sec ConfigSection) error {
 	AcmeEABKID = sec.Key("ACME_EAB_KID").MustString("")
-	AcmeEABHMAC = sec.Key("ACME_EAB_HMAC").MustString("")
+	AcmeEABHMAC = strings.TrimRight(loadSecret(sec, "ACME_EAB_HMAC_URI", "ACME_EAB_HMAC"), "=")
+	if (AcmeEABKID == "") != (AcmeEABHMAC == "") {
+		return errors.New("ACME_EAB_KID and ACME_EAB_HMAC (or ACME_EAB_HMAC_URI) must be set together")
+	}
+	if AcmeEABKID == "" {
+		return nil
+	}
+	for _, r := range AcmeEABKID {
+		if r > unicode.MaxASCII {
+			return errors.New("ACME_EAB_KID must only contain ASCII characters")
+		}
+	}
+	if _, err := base64.RawURLEncoding.DecodeString(AcmeEABHMAC); err != nil {
+		return fmt.Errorf("ACME_EAB_HMAC must be a base64url-encoded key: %w", err)
+	}
+	return nil
 }
 
 func loadServerFrom(rootCfg ConfigProvider) {
@@ -173,7 +192,9 @@ func loadServerFrom(rootCfg ConfigProvider) {
 		if EnableAcme {
 			AcmeURL = sec.Key("ACME_URL").MustString("")
 			AcmeProfile = sec.Key("ACME_PROFILE").MustString("")
-			loadAcmeEABFrom(sec)
+			if err := loadAcmeEABFrom(sec); err != nil {
+				log.Fatal("Invalid ACME external account binding: %v", err)
+			}
 			AcmeCARoot = sec.Key("ACME_CA_ROOT").MustString("")
 
 			AcmeTOS = sec.Key("ACME_ACCEPTTOS").MustBool(false)

@@ -24,16 +24,6 @@ import (
 	"github.com/mholt/acmez/v3/acme"
 )
 
-func acmeExternalAccountBinding() (acme.EAB, bool, error) {
-	if setting.AcmeEABKID == "" && setting.AcmeEABHMAC == "" {
-		return acme.EAB{}, false, nil
-	}
-	if setting.AcmeEABKID == "" || setting.AcmeEABHMAC == "" {
-		return acme.EAB{}, false, errors.New("both ACME_EAB_KID and ACME_EAB_HMAC must be set")
-	}
-	return acme.EAB{KeyID: setting.AcmeEABKID, MACKey: setting.AcmeEABHMAC}, true, nil
-}
-
 func getCARoot(path string) (*x509.CertPool, error) {
 	r, err := os.ReadFile(path)
 	if err != nil {
@@ -52,22 +42,9 @@ func getCARoot(path string) (*x509.CertPool, error) {
 	return certPool, nil
 }
 
-func runACME(listenAddr string, m http.Handler) error {
-	// If HTTP Challenge enabled, needs to be serving on port 80. For TLSALPN needs 443.
-	// Due to docker port mapping this can't be checked programmatically
-	// TODO: these are placeholders until we add options for each in settings with appropriate warning
-	enableHTTPChallenge := true
-	enableTLSALPNChallenge := true
-	altHTTPPort := 0
-	altTLSALPNPort := 0
-
-	if p, err := strconv.Atoi(setting.PortToRedirect); err == nil {
-		altHTTPPort = p
-	}
-	if p, err := strconv.Atoi(setting.HTTPPort); err == nil {
-		altTLSALPNPort = p
-	}
-
+// newACMEConfig builds the certmagic config and ACME issuer from the settings.
+// It also replaces certmagic's global defaults, see the FIXME below.
+func newACMEConfig(enableHTTPChallenge, enableTLSALPNChallenge bool, altHTTPPort, altTLSALPNPort int) (*certmagic.Config, *certmagic.ACMEIssuer) {
 	// Try to use private CA root if provided, otherwise defaults to system's trust
 	var certPool *x509.CertPool
 	if setting.AcmeCARoot != "" {
@@ -77,13 +54,9 @@ func runACME(listenAddr string, m http.Handler) error {
 			log.Warn("Failed to parse CA Root certificate, using default CA trust: %v", err)
 		}
 	}
-	externalAccountBinding, hasExternalAccount, err := acmeExternalAccountBinding()
-	if err != nil {
-		return err
-	}
 	var externalAccount *acme.EAB
-	if hasExternalAccount {
-		externalAccount = &externalAccountBinding
+	if setting.AcmeEABHMAC != "" {
+		externalAccount = &acme.EAB{KeyID: setting.AcmeEABKID, MACKey: setting.AcmeEABHMAC}
 	}
 	// FIXME: this path is not right, it uses "AppWorkPath" incorrectly, and writes the data into "AppWorkPath/https"
 	// Ideally it should migrate to AppDataPath write to "AppDataPath/https"
@@ -93,9 +66,10 @@ func runACME(listenAddr string, m http.Handler) error {
 	oldDefaultACME := certmagic.DefaultACME
 	certmagic.Default.Storage = &certmagic.FileStorage{Path: setting.AcmeLiveDirectory}
 	certmagic.DefaultACME = certmagic.ACMEIssuer{
-		// try to use the default values provided by DefaultACME
-		CA:        util.IfZero(setting.AcmeURL, oldDefaultACME.CA),
-		TestCA:    oldDefaultACME.TestCA,
+		// Try to use the default values provided by DefaultACME.
+		CA: util.IfZero(setting.AcmeURL, oldDefaultACME.CA),
+		// A custom CA must not retry against Let's Encrypt staging.
+		TestCA:    util.Iif(setting.AcmeURL == "", oldDefaultACME.TestCA, ""),
 		Logger:    oldDefaultACME.Logger,
 		HTTPProxy: oldDefaultACME.HTTPProxy,
 
@@ -114,13 +88,33 @@ func runACME(listenAddr string, m http.Handler) error {
 	magic := certmagic.NewDefault()
 	myACME := certmagic.NewACMEIssuer(magic, certmagic.DefaultACME)
 	magic.Issuers = []certmagic.Issuer{myACME}
+	return magic, myACME
+}
+
+func runACME(listenAddr string, m http.Handler) error {
+	// If HTTP Challenge enabled, needs to be serving on port 80. For TLSALPN needs 443.
+	// Due to docker port mapping this can't be checked programmatically
+	// TODO: these are placeholders until we add options for each in settings with appropriate warning
+	enableHTTPChallenge := true
+	enableTLSALPNChallenge := true
+	altHTTPPort := 0
+	altTLSALPNPort := 0
+
+	if p, err := strconv.Atoi(setting.PortToRedirect); err == nil {
+		altHTTPPort = p
+	}
+	if p, err := strconv.Atoi(setting.HTTPPort); err == nil {
+		altTLSALPNPort = p
+	}
+
+	magic, myACME := newACMEConfig(enableHTTPChallenge, enableTLSALPNChallenge, altHTTPPort, altTLSALPNPort)
 
 	// Obtain certificates or renew them if necessary. ManageSync fails closed on
 	// renewal errors even when a still-valid certificate is already on disk, which
 	// takes HTTPS down on restart (https://github.com/go-gitea/gitea/issues/38519).
 	// Prefer keeping the existing cert and retrying renewals asynchronously.
 	ctx := graceful.GetManager().ShutdownContext()
-	err = magic.ManageSync(ctx, []string{setting.AppDomain})
+	err := magic.ManageSync(ctx, []string{setting.AppDomain})
 	if err != nil {
 		cert, cacheErr := magic.CacheManagedCertificate(ctx, setting.AppDomain)
 		if cacheErr != nil || cert.Expired() {
