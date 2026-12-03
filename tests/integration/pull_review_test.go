@@ -51,6 +51,11 @@ func testPullReviewReviewerMissed(t *testing.T) {
 	resp = session.MakeRequest(t, req, http.StatusOK)
 	assert.True(t, test.IsNormalPageCompleted(resp.Body.String()))
 
+	req = NewRequest(t, "GET", "/org3/repo3/pulls/2")
+	resp = session.MakeRequest(t, req, http.StatusOK)
+	teamReviewer := NewHTMLParser(t, resp.Body).Find(`.issue-sidebar-combo .ui.list a[href="/org/org3/teams/test_team"]`)
+	assert.Equal(t, "org3/test_team", strings.TrimSpace(teamReviewer.Text()))
+
 	// if some reviews are missing, the page shouldn't fail
 	err := db.TruncateBeans(t.Context(), &issues_model.Review{})
 	assert.NoError(t, err)
