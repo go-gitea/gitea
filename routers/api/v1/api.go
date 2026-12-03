@@ -1500,7 +1500,23 @@ func Routes() *web.Router {
 				}, mustAllowPulls, reqRepoReader(unit.TypeCode), context.ReferencesGitRepo())
 				m.Combo("/merge-queue/*", mustAllowPulls, reqRepoReader(unit.TypeCode)).Get(repo.ListMergeQueue).
 					Delete(reqToken(), reqRepoAdmin(), mustNotBeArchived, repo.ClearMergeQueue)
+				m.Group("/comments", func() {
+					m.Get("", repo.ListRepoCommitComments)
+					m.Group("/{id}", func() {
+						m.Combo("").
+							Get(repo.GetCommitComment).
+							Patch(reqToken(), bind(api.EditCommitCommentOption{}), repo.EditCommitComment).
+							Delete(reqToken(), repo.DeleteCommitComment)
+						m.Combo("/reactions").
+							Get(repo.GetCommitCommentReactions).
+							Post(reqToken(), bind(api.EditReactionOption{}), repo.PostCommitCommentReaction).
+							Delete(reqToken(), bind(api.EditReactionOption{}), repo.DeleteCommitCommentReaction)
+					})
+				}, reqRepoReader(unit.TypeCode), mustNotBeArchived)
 				m.Group("/commits", func() {
+					m.Combo("/{sha}/comments", context.ReferencesGitRepo(true), mustNotBeArchived).
+						Get(repo.ListCommitComments).
+						Post(reqToken(), bind(api.CreateCommitCommentOption{}), repo.CreateCommitComment)
 					m.Group("", func() {
 						m.Get("", repo.GetAllCommits)
 						m.Get("/{sha}", repo.GetSingleCommit) // GitHub-compatible endpoint

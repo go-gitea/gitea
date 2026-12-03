@@ -57,6 +57,7 @@ var (
 		PrefixArchiveFiles                      bool
 		DisableMigrations                       bool
 		DisableStars                            bool `ini:"DISABLE_STARS"`
+		DisableCommitComments                   bool
 		DefaultBranch                           string
 		DefaultObjectFormat                     string
 		DisableDownloadSourceArchives           bool
@@ -152,6 +153,7 @@ var (
 		PrefixArchiveFiles:                      true,
 		DisableMigrations:                       false,
 		DisableStars:                            false,
+		DisableCommitComments:                   false,
 		DefaultBranch:                           "main",
 		DefaultObjectFormat:                     "sha1",
 		AllowForkWithoutMaximumLimit:            true,

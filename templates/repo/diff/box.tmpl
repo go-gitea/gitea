@@ -188,7 +188,7 @@
 										{{end}}
 									</div>
 								{{else if $file.Sections}}
-									<table class="chroma" data-paste-markdown-skip data-new-comment-url="{{$.Issue.Link}}/files/reviews/new_comment" data-path="{{$file.Name}}">
+									<table class="chroma" data-paste-markdown-skip data-new-comment-url="{{$.CommentContext.NewFormURL}}" data-path="{{$file.Name}}">
 										{{if $.IsSplitStyle}}
 											{{template "repo/diff/section_split" dict "file" $file}}
 										{{else}}
@@ -239,7 +239,7 @@
 		{{end}}
 	</div>
 
-	{{if and (not $.Repository.IsArchived) (not .DiffNotAvailable)}}
+	{{if not $.Repository.IsArchived}}
 		<template id="issue-comment-editor-template">
 			<form class="ui form comment">
 				<div class="field">
@@ -262,8 +262,6 @@
 			</form>
 		</template>
 	{{end}}
-	{{if (not .DiffNotAvailable)}}
-		{{template "repo/issue/view_content/reference_issue_dialog" .}}
-		{{template "shared/user/block_user_dialog" .}}
-	{{end}}
+	{{template "repo/issue/view_content/reference_issue_dialog" .}}
+	{{template "shared/user/block_user_dialog" .}}
 </div>

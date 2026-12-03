@@ -5,6 +5,7 @@ package activities
 
 import (
 	"context"
+	"slices"
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -25,6 +26,7 @@ type FindNotificationOptions struct {
 	UserID            int64
 	RepoID            int64
 	IssueID           int64
+	CommitID          string
 	Status            []NotificationStatus
 	Source            []NotificationSource
 	UpdatedAfterUnix  int64
@@ -42,6 +44,9 @@ func (opts FindNotificationOptions) ToConds() builder.Cond {
 	}
 	if opts.IssueID != 0 {
 		cond = cond.And(builder.Eq{"notification.issue_id": opts.IssueID})
+	}
+	if opts.CommitID != "" {
+		cond = cond.And(builder.Eq{"notification.commit_id": opts.CommitID})
 	}
 	if len(opts.Status) > 0 {
 		if len(opts.Status) == 1 {
@@ -73,13 +78,6 @@ func (opts FindNotificationOptions) ToOrders() string {
 func CreateOrUpdateIssueNotifications(ctx context.Context, issueID, commentID, notificationAuthorID, receiverID int64) ([]int64, error) {
 	// init
 	var toNotify container.Set[int64]
-	notifications, err := db.Find[Notification](ctx, FindNotificationOptions{
-		IssueID: issueID,
-	})
-	if err != nil {
-		return nil, err
-	}
-
 	issue, err := issues_model.GetIssueByID(ctx, issueID)
 	if err != nil {
 		return nil, err
@@ -133,8 +131,45 @@ func CreateOrUpdateIssueNotifications(ctx context.Context, issueID, commentID, n
 		}
 	}
 
+	return createOrUpdateNotifications(ctx, &Notification{
+		RepoID:    issue.RepoID,
+		IssueID:   issue.ID,
+		CommentID: commentID,
+		UpdatedBy: notificationAuthorID,
+		Source:    util.Iif(issue.IsPull, NotificationSourcePullRequest, NotificationSourceIssue),
+	}, util.Iif(issue.IsPull, unit.TypePullRequests, unit.TypeIssues), FindNotificationOptions{IssueID: issueID}, toNotify)
+}
+
+func CreateOrUpdateCommitNotifications(ctx context.Context, repoID int64, commitSHA string, commentID, notificationAuthorID, receiverID int64) ([]int64, error) {
+	toNotify := make(container.Set[int64])
+	if receiverID > 0 {
+		toNotify.Add(receiverID)
+	} else {
+		posterIDs, err := issues_model.GetCommitCommentPosterIDs(ctx, repoID, commitSHA)
+		if err != nil {
+			return nil, err
+		}
+		watcherIDs, err := repo_model.GetRepoAllActivityWatchersIDs(ctx, repoID)
+		if err != nil {
+			return nil, err
+		}
+		toNotify.AddMultiple(posterIDs...)
+		toNotify.AddMultiple(watcherIDs...)
+		toNotify.Remove(notificationAuthorID)
+	}
+
+	return createOrUpdateNotifications(ctx, &Notification{
+		RepoID:    repoID,
+		CommitID:  commitSHA,
+		CommentID: commentID,
+		UpdatedBy: notificationAuthorID,
+		Source:    NotificationSourceCommit,
+	}, unit.TypeCode, FindNotificationOptions{UserID: receiverID, RepoID: repoID, CommitID: commitSHA, Source: []NotificationSource{NotificationSourceCommit}}, toNotify)
+}
+
+func createOrUpdateNotifications(ctx context.Context, target *Notification, unitType unit.Type, findOpts FindNotificationOptions, toNotify container.Set[int64]) ([]int64, error) {
 	// muting the repository outranks every other source, including mentions
-	ignorers, err := repo_model.GetRepoIgnorersIDs(ctx, issue.RepoID)
+	ignorers, err := repo_model.GetRepoIgnorersIDs(ctx, target.RepoID)
 	if err != nil {
 		return nil, err
 	}
@@ -142,14 +177,17 @@ func CreateOrUpdateIssueNotifications(ctx context.Context, issueID, commentID, n
 		toNotify.Remove(id)
 	}
 
-	if err := issue.LoadRepo(ctx); err != nil {
+	if err := target.loadRepo(ctx); err != nil {
+		return nil, err
+	}
+	existing, err := db.Find[Notification](ctx, findOpts)
+	if err != nil {
 		return nil, err
 	}
 
-	// notify
 	notifiedIDs := make([]int64, 0, len(toNotify))
 	for userID := range toNotify {
-		issue.Repo.Units = nil
+		target.Repository.Units = nil
 		user, err := user_model.GetUserByID(ctx, userID)
 		if err != nil {
 			if user_model.IsErrUserNotExist(err) {
@@ -158,23 +196,42 @@ func CreateOrUpdateIssueNotifications(ctx context.Context, issueID, commentID, n
 
 			return nil, err
 		}
-		if issue.IsPull && !access_model.CheckRepoUnitUser(ctx, issue.Repo, user, unit.TypePullRequests) {
-			continue
-		}
-		if !issue.IsPull && !access_model.CheckRepoUnitUser(ctx, issue.Repo, user, unit.TypeIssues) {
+		if !access_model.CheckRepoUnitUser(ctx, target.Repository, user, unitType) {
 			continue
 		}
 
-		if notificationExists(notifications, issue.ID, userID) {
-			err = updateIssueNotification(ctx, userID, issue.ID, commentID, notificationAuthorID)
+		var notification *Notification
+		if idx := slices.IndexFunc(existing, func(notification *Notification) bool { return notification.UserID == userID }); idx >= 0 {
+			notification = existing[idx]
 		} else {
-			if err = createIssueNotification(ctx, userID, issue, commentID, notificationAuthorID); err != nil {
-				if errUpdate := updateIssueNotification(ctx, userID, issue.ID, commentID, notificationAuthorID); errUpdate == nil {
-					err = nil
-				}
+			inserted := *target
+			inserted.UserID = userID
+			inserted.Status = NotificationStatusUnread
+			insertErr := db.Insert(ctx, &inserted)
+			if insertErr == nil {
+				notifiedIDs = append(notifiedIDs, userID)
+				continue
 			}
+			userOpts := findOpts // a concurrent worker may have inserted it first
+			userOpts.UserID = userID
+			found, err := db.Find[Notification](ctx, userOpts)
+			if err != nil || len(found) == 0 {
+				return nil, insertErr
+			}
+			notification = found[0]
 		}
-		if err != nil {
+
+		// NOTICE: Only update comment id when the before notification on this issue is read, otherwise you may miss some old comments.
+		// Always update so that updated_unix moves the notification to the top of the list
+		// Actually, it's unclear what UpdatedBy is used for, or maybe not used at all, or maybe it should just be dropped.
+		notification.UpdatedBy = target.UpdatedBy
+		cols := []string{"updated_by"}
+		if notification.Status == NotificationStatusRead {
+			notification.Status = NotificationStatusUnread
+			notification.CommentID = target.CommentID
+			cols = append(cols, "status", "comment_id")
+		}
+		if _, err = db.GetEngine(ctx).ID(notification.ID).Cols(cols...).Update(notification); err != nil {
 			return nil, err
 		}
 		notifiedIDs = append(notifiedIDs, userID)

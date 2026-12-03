@@ -4,6 +4,7 @@
 package issues_test
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -189,6 +190,52 @@ func TestCreateComment(t *testing.T) {
 			ProjectWorkflowEvent: project_model.WorkflowEventItemClosed,
 			SpecialDoerName:      issues_model.SpecialDoerNameProjectWorkflow,
 		}, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: comment.ID}).CommentMetaData)
+	})
+
+	t.Run("CommitComment", func(t *testing.T) {
+		require.NoError(t, prepareErr)
+
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		const sha = "sha"
+
+		comment := &issues_model.Comment{PosterID: 2, TreePath: "README.md", Line: 1}
+		require.NoError(t, issues_model.CreateCommitComment(t.Context(), repo.ID, sha, comment, nil))
+		require.NoError(t, issues_model.CreateCommitComment(t.Context(), repo.ID, "other", &issues_model.Comment{}, nil))
+		require.NoError(t, issues_model.CreateCommitComment(t.Context(), 2, sha, &issues_model.Comment{}, nil))
+
+		commitSHAs := make([]string, db.DefaultMaxInSize+1)
+		for index := range commitSHAs {
+			commitSHAs[index] = strconv.Itoa(index)
+		}
+		commitSHAs[0], commitSHAs[len(commitSHAs)-1] = sha, "other"
+		counts, err := issues_model.CountCommitComments(t.Context(), repo.ID, commitSHAs)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]int64{sha: 1, "other": 1}, counts)
+
+		comments, err := issues_model.FetchCommitCodeComments(t.Context(), repo, sha)
+		require.NoError(t, err)
+		require.Len(t, comments, 1)
+		require.Len(t, comments["README.md"][1], 1)
+		assert.Equal(t, comment.ID, comments["README.md"][1][0].ID)
+		assert.Equal(t, issues_model.CommentTypeCommitComment, comments["README.md"][1][0].Type)
+		assert.Zero(t, comments["README.md"][1][0].IssueID)
+		posterIDs, err := issues_model.GetCommitCommentPosterIDs(t.Context(), repo.ID, sha)
+		require.NoError(t, err)
+		assert.Equal(t, []int64{2}, posterIDs)
+
+		_, err = issues_model.GetRepoCommentByID(t.Context(), 2, comment.ID)
+		assert.True(t, issues_model.IsErrCommentNotExist(err))
+
+		comment, err = issues_model.GetRepoCommentByID(t.Context(), repo.ID, comment.ID)
+		require.NoError(t, err)
+		require.NoError(t, issues_model.DeleteComment(t.Context(), comment))
+		unittest.AssertNotExistsBean(t, &issues_model.Comment{ID: comment.ID})
+		unittest.AssertCount(t, &issues_model.CommitComment{CommentID: comment.ID}, 0)
+
+		require.NoError(t, issues_model.DeleteCommitCommentsByRepoID(t.Context(), repo.ID))
+		unittest.AssertCount(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitComment}, 1)
+		unittest.AssertCount(t, &issues_model.CommitComment{RepoID: repo.ID}, 0)
+		unittest.AssertCount(t, &issues_model.CommitComment{RepoID: 2}, 1)
 	})
 }
 
