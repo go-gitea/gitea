@@ -42,8 +42,6 @@ func getCARoot(path string) (*x509.CertPool, error) {
 	return certPool, nil
 }
 
-// newACMEConfig builds the certmagic config and ACME issuer from the settings.
-// It also replaces certmagic's global defaults, see the FIXME below.
 func newACMEConfig(enableHTTPChallenge, enableTLSALPNChallenge bool, altHTTPPort, altTLSALPNPort int) (*certmagic.Config, *certmagic.ACMEIssuer) {
 	// Try to use private CA root if provided, otherwise defaults to system's trust
 	var certPool *x509.CertPool
@@ -64,12 +62,12 @@ func newACMEConfig(enableHTTPChallenge, enableTLSALPNChallenge bool, altHTTPPort
 	// But it seems that the current ACME code needs these global variables to make renew work.
 	// Otherwise, "renew" will use incorrect storage path
 	oldDefaultACME := certmagic.DefaultACME
+	ca := util.IfZero(setting.AcmeURL, oldDefaultACME.CA)
 	certmagic.Default.Storage = &certmagic.FileStorage{Path: setting.AcmeLiveDirectory}
 	certmagic.DefaultACME = certmagic.ACMEIssuer{
-		// Try to use the default values provided by DefaultACME.
-		CA: util.IfZero(setting.AcmeURL, oldDefaultACME.CA),
-		// A custom CA must not retry against Let's Encrypt staging.
-		TestCA:    util.Iif(setting.AcmeURL == "", oldDefaultACME.TestCA, ""),
+		// try to use the default values provided by DefaultACME
+		CA:        ca,
+		TestCA:    util.Iif(ca == oldDefaultACME.CA, oldDefaultACME.TestCA, ""), // a custom CA must not retry against Let's Encrypt staging
 		Logger:    oldDefaultACME.Logger,
 		HTTPProxy: oldDefaultACME.HTTPProxy,
 
