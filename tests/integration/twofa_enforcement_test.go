@@ -4,10 +4,13 @@
 package integration
 
 import (
+	"fmt"
 	"net/http"
+	"net/url"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
@@ -103,4 +106,38 @@ func TestTwoFactorAuthEnforcementOAuthPasswordSignIn(t *testing.T) {
 	session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1"), http.StatusNotFound)
 	resp := session.MakeRequest(t, NewRequest(t, "GET", "/"), http.StatusOK)
 	assert.Contains(t, resp.Body.String(), "You must set up two-factor authentication")
+}
+
+func TestTwoFactorAuthEnforcementOAuthSignInSkip(t *testing.T) {
+	defer test.MockVariableValue(&setting.TwoFactorAuthEnforced, true)()
+	defer tests.PrepareTestEnv(t)()
+
+	const sourceName = "test-2fa-enforcement-oauth-signin"
+	srv := newFakeOIDCServer(t, FakeOIDCConfig{Sub: "oauth-enforcement-sub", Email: "user2@example.com"})
+	require.NoError(t, auth_model.CreateSource(t.Context(), &auth_model.Source{
+		Type:            auth_model.OAuth2,
+		Name:            sourceName,
+		IsActive:        true,
+		TwoFactorPolicy: "skip",
+		Cfg: &oauth2.Source{
+			Provider:                      "openidConnect",
+			ClientID:                      "test-client-id",
+			ClientSecret:                  "test-client-secret",
+			OpenIDConnectAutoDiscoveryURL: srv.URL + "/.well-known/openid-configuration",
+		},
+	}))
+	source := unittest.AssertExistsAndLoadBean(t, &auth_model.Source{Name: sourceName})
+	user2 := &user_model.User{ID: 2, LoginType: auth_model.OAuth2, LoginSource: source.ID, LoginName: "oauth-enforcement-sub"}
+	require.NoError(t, user_model.UpdateUserCols(t.Context(), user2, "login_type", "login_source", "login_name"))
+
+	session := emptyTestSession(t)
+	resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
+	u, err := url.Parse(resp.Header().Get("Location"))
+	require.NoError(t, err)
+	callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(u.Query().Get("state")))
+	session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
+
+	session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1"), http.StatusOK)
+	resp = session.MakeRequest(t, NewRequest(t, "GET", "/"), http.StatusOK)
+	assert.NotContains(t, resp.Body.String(), "You must set up two-factor authentication")
 }

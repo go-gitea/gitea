@@ -326,7 +326,9 @@ func SignInPost(ctx *context.Context) {
 
 	// Now handle 2FA:
 	// First of all if the source can skip local two fa we're done
-	if source.TwoFactorShouldSkip() {
+	authSourceTwoFactorSkip := source.TwoFactorShouldSkipForPasswordAuth()
+	_ = ctx.Session.Set(session.KeyAuthSourceTwoFactorSkip, authSourceTwoFactorSkip)
+	if authSourceTwoFactorSkip {
 		handleSignIn(ctx, u, form.Remember)
 		return
 	}

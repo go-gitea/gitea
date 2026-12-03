@@ -22,7 +22,7 @@ func LoginSourceSkipsLocalTwoFactor(ctx context.Context, u *User) (bool, error) 
 		}
 		return false, fmt.Errorf("LoginSourceSkipsLocalTwoFactor: %w", err)
 	}
-	return source.TwoFactorShouldSkip(), nil
+	return source.TwoFactorShouldSkipForPasswordAuth(), nil
 }
 
 // NeedsLocalTwoFactorAuth returns whether an individual user must enroll in local 2FA.

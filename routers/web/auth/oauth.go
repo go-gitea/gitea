@@ -419,9 +419,10 @@ func handleOAuth2SignIn(ctx *context.Context, authSource *auth.Source, u *user_m
 		}
 
 		if err := regenerateSession(ctx, map[string]any{
-			session.KeyUID:                  u.ID,
-			session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
-			session.KeySignInMethod:         session.SignInMethodOAuth2,
+			session.KeyUID:                     u.ID,
+			session.KeyUserHasTwoFactorAuth:    userHasTwoFactorAuth,
+			session.KeySignInMethod:            session.SignInMethodOAuth2,
+			session.KeyAuthSourceTwoFactorSkip: authSource.TwoFactorShouldSkip(),
 		}); err != nil {
 			ctx.ServerErrorAuto(err)
 			return

@@ -194,6 +194,9 @@ func (ctx *Context) DoerNeedTwoFactorAuth() (bool, error) {
 	if ctx.Session.Get(session.KeyUserHasTwoFactorAuth) != false {
 		return false, nil
 	}
+	if ctx.Session.Get(session.KeyAuthSourceTwoFactorSkip) == true {
+		return false, nil
+	}
 	skip, err := user_model.LoginSourceSkipsLocalTwoFactor(ctx, ctx.Doer)
 	if err != nil {
 		return false, err
