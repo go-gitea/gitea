@@ -200,10 +200,15 @@ func TestAuditLogAdministrationEvents(t *testing.T) {
 		assert.NotEmpty(t, registered.IPAddress)
 		assert.Equal(t, "audit-runner", audit_model.DecodeMetadata(registered.Metadata)["runner"])
 
-		MakeRequest(t, NewRequestWithJSON(t, "PATCH", repoAPI+"/actions/runners/34348", &api.EditActionRunnerOption{Disabled: new(true)}).AddTokenAuth(token), http.StatusOK)
+		session := loginUser(t, "user2")
+		for range 2 { // unchanged state must not be recorded again
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", repoAPI+"/actions/runners/34348", &api.EditActionRunnerOption{Disabled: new(true)}).AddTokenAuth(token), http.StatusOK)
+			session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/settings/actions/runners/34348", map[string]string{"description": "audited"}), http.StatusSeeOther)
+		}
 		MakeRequest(t, NewRequestWithJSON(t, "PATCH", repoAPI+"/actions/runners/34348", &api.EditActionRunnerOption{Disabled: new(false)}).AddTokenAuth(token), http.StatusOK)
-		loginUser(t, "user2").MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/settings/actions/runners/34348", map[string]string{"description": "audited"}), http.StatusSeeOther)
 		MakeRequest(t, NewRequest(t, "DELETE", repoAPI+"/actions/runners/34348").AddTokenAuth(token), http.StatusNoContent)
+		removed := unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.RepositoryRunnerRemove, ScopeID: 1})
+		assert.EqualValues(t, 34348, audit_model.DecodeMetadata(removed.Metadata)["runner_id"])
 		for _, action := range []audit_model.Action{
 			audit_model.RepositoryRunnerToken,
 			audit_model.RepositoryRunnerDisable,
