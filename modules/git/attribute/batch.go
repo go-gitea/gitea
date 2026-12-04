@@ -37,16 +37,7 @@ func NewBatchChecker(ctx context.Context, repo *git.Repository, treeish string, 
 		}
 	}()
 
-	cmd, envs, cleanup, err := checkAttrCommand(ctx, repo, treeish, nil, attributes)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if returnedErr != nil {
-			cleanup()
-		}
-	}()
-
+	cmd, envs := checkAttrCommand(treeish, nil, attributes)
 	cmd.AddArguments("--stdin")
 
 	checker = &BatchChecker{
@@ -54,10 +45,7 @@ func NewBatchChecker(ctx context.Context, repo *git.Repository, treeish string, 
 		repo:          repo,
 		ctx:           ctx,
 		cmd:           cmd,
-		cancel: func() {
-			cancel()
-			cleanup()
-		},
+		cancel:        cancel,
 	}
 
 	stdinWriter, stdinWriterClose := cmd.MakeStdinPipe()

@@ -6,7 +6,6 @@ package pull
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -56,71 +55,7 @@ func checkPullRequestBranchMergeable(ctx context.Context, pr *issues_model.PullR
 	ctx, _, finished := process.GetManager().AddContext(ctx, fmt.Sprintf("checkPullRequestBranchMergeable: %s", pr))
 	defer finished()
 
-	if git.DefaultFeatures().SupportGitMergeTree {
-		return checkPullRequestMergeableByMergeTree(ctx, pr)
-	}
-
-	return checkPullRequestMergeableByTmpRepo(ctx, pr)
-}
-
-func checkPullRequestMergeableByTmpRepo(ctx context.Context, pr *issues_model.PullRequest) error {
-	prCtx, cancel, err := createTemporaryRepoForPR(ctx, pr)
-	if err != nil {
-		if !git_model.IsErrBranchNotExist(err) {
-			log.Error("CreateTemporaryRepoForPR %-v: %v", pr, err)
-		}
-		return err
-	}
-	defer cancel()
-
-	tmpGitRepo, err := git.OpenRepositoryLocal(ctx, prCtx.tmpBasePath)
-	if err != nil {
-		return fmt.Errorf("OpenRepository: %w", err)
-	}
-	defer tmpGitRepo.Close()
-
-	if pr.HeadCommitID, err = tmpGitRepo.GetRefCommitID(ctx, git.BranchPrefix+tmpRepoTrackingBranch); err != nil {
-		return fmt.Errorf("GetBranchCommitID: can't find commit ID for head: %w", err)
-	}
-
-	// 1. update merge base
-	pr.MergeBase, err = git.MergeBase(ctx, prCtx.tmpRepo, tmpRepoBaseBranch, tmpRepoTrackingBranch)
-	if errors.Is(err, util.ErrNotExist) {
-		pr.Status = issues_model.PullRequestStatusUnrelated
-		pr.ConflictedFiles, pr.ChangedProtectedFiles = nil, nil
-		return nil
-	} else if err != nil {
-		var err2 error
-		pr.MergeBase, err2 = tmpGitRepo.GetRefCommitID(ctx, git.BranchPrefix+tmpRepoBaseBranch)
-		if err2 != nil {
-			return fmt.Errorf("GetMergeBase: %v and can't find commit ID for base: %w", err, err2)
-		}
-	}
-
-	if pr.HeadCommitID == pr.MergeBase {
-		pr.Status = issues_model.PullRequestStatusAncestor
-		return nil
-	}
-
-	// 2. Check for conflicts
-	conflicts, err := checkConflictsByTmpRepo(ctx, pr, tmpGitRepo, prCtx.tmpBasePath)
-	if err != nil {
-		return err
-	}
-
-	pr.ChangedProtectedFiles = nil
-	if conflicts || pr.Status == issues_model.PullRequestStatusEmpty {
-		return nil
-	}
-
-	// 3. Check for protected files changes
-	if err = checkPullFilesProtection(ctx, pr, tmpGitRepo, tmpRepoTrackingBranch); err != nil {
-		return fmt.Errorf("pr.CheckPullFilesProtection(): %w", err)
-	}
-
-	pr.Status = issues_model.PullRequestStatusMergeable
-
-	return nil
+	return checkPullRequestMergeableByMergeTree(ctx, pr)
 }
 
 type errMergeConflict struct {
@@ -300,49 +235,6 @@ func AttemptThreeWayMerge(ctx context.Context, gitPath string, gitRepo *git.Repo
 	}
 
 	return conflict, conflictedFiles, nil
-}
-
-func checkConflictsByTmpRepo(ctx context.Context, pr *issues_model.PullRequest, tmpGitRepo *git.Repository, tmpBasePath string) (bool, error) {
-	// 1. checkConflictsByTmpRepo resets the conflict status - therefore - reset the conflict status
-	pr.ConflictedFiles = nil
-
-	// 2. AttemptThreeWayMerge first - this is much quicker than plain patch to base
-	description := fmt.Sprintf("PR[%d] %s/%s#%d", pr.ID, pr.BaseRepo.OwnerName, pr.BaseRepo.Name, pr.Index)
-	conflict, conflictFiles, err := AttemptThreeWayMerge(ctx,
-		tmpBasePath, tmpGitRepo, pr.MergeBase, tmpRepoBaseBranch, tmpRepoTrackingBranch, description)
-	if err != nil {
-		return false, err
-	}
-
-	if !conflict {
-		// No conflicts detected so we need to check if the patch is empty...
-		// a. Write the newly merged tree and check the new tree-hash
-		var treeHash string
-		treeHash, _, err = gitcmd.NewCommand("write-tree").WithRepo(tmpGitRepo).RunStdString(ctx)
-		if err != nil {
-			lsfiles, _, _ := gitcmd.NewCommand("ls-files", "-u").WithRepo(tmpGitRepo).RunStdString(ctx)
-			return false, fmt.Errorf("unable to write unconflicted tree: %w\n`git ls-files -u`:\n%s", err, lsfiles)
-		}
-		treeHash = strings.TrimSpace(treeHash)
-		baseTree, err := tmpGitRepo.GetTree(ctx, tmpRepoBaseBranch)
-		if err != nil {
-			return false, err
-		}
-
-		// b. compare the new tree-hash with the base tree hash
-		if treeHash == baseTree.ID.String() {
-			log.Debug("PullRequest[%d]: Patch is empty - ignoring", pr.ID)
-			pr.Status = issues_model.PullRequestStatusEmpty
-		}
-
-		return false, nil
-	}
-
-	// 3. OK the three-way merge method has detected conflicts
-	pr.Status = issues_model.PullRequestStatusConflict
-	pr.ConflictedFiles = conflictFiles
-	log.Trace("Found %d files conflicted: %v", len(pr.ConflictedFiles), pr.ConflictedFiles)
-	return true, nil
 }
 
 // ErrFilePathProtected represents a "FilePathProtected" kind of error.

@@ -7,11 +7,9 @@ import (
 	"bytes"
 	"context"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"gitea.dev/modules/git/gitcmd"
-	"gitea.dev/modules/setting"
 )
 
 // ReadTreeToIndex reads a treeish to the index
@@ -47,30 +45,6 @@ func (repo *Repository) readTreeToIndex(ctx context.Context, id ObjectID, indexF
 		return err
 	}
 	return nil
-}
-
-// ReadTreeToTemporaryIndex reads a treeish to a temporary index file
-func (repo *Repository) ReadTreeToTemporaryIndex(ctx context.Context, treeish string) (tmpIndexFilename, tmpDir string, cancel context.CancelFunc, err error) {
-	defer func() {
-		// if error happens and there is a cancel function, do clean up
-		if err != nil && cancel != nil {
-			cancel()
-			cancel = nil
-		}
-	}()
-
-	tmpDir, cancel, err = setting.AppDataTempDir("git-repo-content").MkdirTempRandom("index")
-	if err != nil {
-		return "", "", nil, err
-	}
-
-	tmpIndexFilename = filepath.Join(tmpDir, ".tmp-index")
-
-	err = repo.ReadTreeToIndex(ctx, treeish, tmpIndexFilename)
-	if err != nil {
-		return "", "", cancel, err
-	}
-	return tmpIndexFilename, tmpDir, cancel, nil
 }
 
 // LsFiles checks if the given filenames are in the index

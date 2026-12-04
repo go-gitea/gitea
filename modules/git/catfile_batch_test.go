@@ -10,25 +10,12 @@ import (
 	"testing"
 
 	"gitea.dev/modules/git/gitrepo"
-	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestCatFileBatch(t *testing.T) {
-	supportBatchCommand := DefaultFeatures().SupportCatFileBatchCommand
-	defer test.MockVariableValue(&DefaultFeatures().SupportCatFileBatchCommand)()
-	DefaultFeatures().SupportCatFileBatchCommand = false
-	t.Run("LegacyCheck", testCatFileBatch)
-	if !supportBatchCommand {
-		t.Skip("git version 2.36 is required to support cat-file --batch-command")
-	}
-	DefaultFeatures().SupportCatFileBatchCommand = true
-	t.Run("BatchCommand", testCatFileBatch)
-}
-
-func testCatFileBatch(t *testing.T) {
 	repo1Path, _ := filepath.Abs(filepath.Join(testReposDir, "repo1_bare"))
 	repo1 := gitrepo.RepositoryUnmanaged(repo1Path)
 	t.Run("CorruptedGitRepo", func(t *testing.T) {
@@ -60,17 +47,10 @@ func testCatFileBatch(t *testing.T) {
 		_, err = batch.QueryInfo("e2129701f1a4d54dc44f03c93bca0a2aec7c5449")
 		require.NoError(t, err)
 
-		var c *catFileBatchCommunicator
-		switch b := batch.(type) {
-		case *catFileBatchLegacy:
-			c = b.batchCheck
-			_, _ = c.reqWriter.Write([]byte("in-complete-line-"))
-		case *catFileBatchCommand:
-			c = b.batch
-			_, _ = c.reqWriter.Write([]byte("info"))
-		default:
-			t.FailNow()
-		}
+		b, ok := batch.(*catFileBatchCommand)
+		require.True(t, ok)
+		c := b.batch
+		_, _ = c.reqWriter.Write([]byte("info"))
 
 		require.NotEqual(t, errBeforePipeClose == nil, errAfterPipeClose == nil, "must set exactly one of the expected errors")
 
