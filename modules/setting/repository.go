@@ -4,6 +4,8 @@
 package setting
 
 import (
+	"crypto/x509"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -119,7 +121,9 @@ var (
 			Merges            []string
 			Wiki              []string
 			DefaultTrustModel string
-			TrustedSSHKeys    []string `ini:"TRUSTED_SSH_KEYS"`
+			TrustedSSHKeys    []string       `ini:"TRUSTED_SSH_KEYS"`
+			TrustedX509CA     string         `ini:"TRUSTED_X509_CA"`
+			TrustedX509CAPool *x509.CertPool `ini:"-"`
 		} `ini:"repository.signing"`
 	}{
 		DetectedCharsetsOrder:                   DefaultDetectedCharsetsOrder(),
@@ -241,7 +245,9 @@ var (
 			Merges            []string
 			Wiki              []string
 			DefaultTrustModel string
-			TrustedSSHKeys    []string `ini:"TRUSTED_SSH_KEYS"`
+			TrustedSSHKeys    []string       `ini:"TRUSTED_SSH_KEYS"`
+			TrustedX509CA     string         `ini:"TRUSTED_X509_CA"`
+			TrustedX509CAPool *x509.CertPool `ini:"-"`
 		}{
 			SigningKey:        "default",
 			SigningName:       "",
@@ -291,6 +297,34 @@ func DefaultDetectedCharsetsOrder() []string {
 		"ISO-2022-KR",
 		"ISO-2022-CN",
 	}
+}
+
+func loadTrustedX509CAPool() {
+	trustedCA := Repository.Signing.TrustedX509CA
+	switch trustedCA {
+	case "":
+		Repository.Signing.TrustedX509CAPool = nil
+		return
+	case "system":
+		pool, err := x509.SystemCertPool()
+		if err != nil {
+			log.Fatal("Failed to load the system certificate pool for [repository.signing].TRUSTED_X509_CA: %v", err)
+		}
+		Repository.Signing.TrustedX509CAPool = pool
+		return
+	}
+	if !filepath.IsAbs(trustedCA) {
+		trustedCA = filepath.Join(CustomPath, trustedCA)
+	}
+	content, err := os.ReadFile(trustedCA)
+	if err != nil {
+		log.Fatal("Failed to read [repository.signing].TRUSTED_X509_CA: %v", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(content) {
+		log.Fatal("No PEM certificate found in [repository.signing].TRUSTED_X509_CA %q", trustedCA)
+	}
+	Repository.Signing.TrustedX509CAPool = pool
 }
 
 func loadRepositoryFrom(rootCfg ConfigProvider) {

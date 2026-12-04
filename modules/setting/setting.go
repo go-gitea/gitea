@@ -237,6 +237,7 @@ func LoadSettings() {
 	loadProjectFrom(CfgProvider)
 	loadMimeTypeMapFrom(CfgProvider)
 	loadFederationFrom(CfgProvider)
+	loadTrustedX509CAPool()
 }
 
 // LoadSettingsForInstall initializes the settings for install
