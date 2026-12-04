@@ -23,7 +23,11 @@ func FetchRemoteTempCommit(ctx context.Context, repo, remoteRepo RepositoryFacad
 
 // FetchRemoteCommitUpdateRef fetches a commit from a remote repository and points refName at it
 func FetchRemoteCommitUpdateRef(ctx context.Context, repo, remoteRepo RepositoryFacade, commitish, refName string) error {
-	return fetchRemoteCommand(remoteRepo, "+"+commitish+":"+refName).WithRepo(repo).RunWithStderr(ctx)
+	// Persist objects and refs before reporting the new ref as complete.
+	return fetchRemoteCommand(remoteRepo, "+"+commitish+":"+refName).
+		AddConfig("core.fsync", "committed,reference").
+		WithRepo(repo).
+		RunWithStderr(ctx)
 }
 
 func fetchRemoteCommand(remoteRepo RepositoryFacade, refspec string) *gitcmd.Command {
