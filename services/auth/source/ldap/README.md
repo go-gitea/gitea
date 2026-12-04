@@ -44,8 +44,12 @@ share the following fields:
   * The port to use when connecting to hosts given without a URL.
   * Example: 636
 
-* Enable TLS Encryption (optional)
-  * Whether to use TLS when connecting to the LDAP server.
+* Security Protocol **(required)**
+  * Unencrypted, LDAPS or StartTLS.
+
+* Skip TLS Verify (optional)
+  * Skip verifying the server's TLS certificate. Only shown for LDAPS and
+      StartTLS.
 
 * Admin Filter (optional)
   * An LDAP filter specifying if a user should be given administrator
