@@ -118,7 +118,7 @@ func processNodeA(ctx *RenderContext, node *html.Node) {
 	for idx, attr := range node.Attr {
 		if attr.Key == "href" {
 			if anchorID, ok := strings.CutPrefix(attr.Val, "#"); ok {
-				if !isAnchorIDUserContent(attr.Val) {
+				if !isAnchorIDUserContent(anchorID) {
 					node.Attr[idx].Val = "#user-content-" + anchorID
 				}
 			} else {
