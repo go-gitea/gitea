@@ -120,9 +120,9 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 		return nil, false
 	}
 	// re-validate on every sync: the host may now resolve to an internal IP (rebinding) or the
-	// allow/block list may have changed. ssh/file are skipped (not an HTTP SSRF vector).
+	// allow/block list may have changed. ssh is skipped (not an HTTP SSRF vector), file remotes are rejected as local paths are no longer supported.
 	switch remoteURL.URL.Scheme {
-	case "http", "https", "git":
+	case "http", "https", "git", "file":
 		if allowErr := migrations.IsMigrateURLAllowed(remoteURL.String()); allowErr != nil {
 			log.Error("SyncMirrors [repo: %-v]: remote URL is not allowed: %v", m.Repo, allowErr)
 			return nil, false
