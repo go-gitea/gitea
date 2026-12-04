@@ -41,17 +41,12 @@ const (
 	AccessTokenErrorCodeUnsupportedGrantType = "unsupported_grant_type"
 	// AccessTokenErrorCodeInvalidScope represents an error code specified in RFC 6749
 	AccessTokenErrorCodeInvalidScope = "invalid_scope"
-	// AccessTokenErrorCodeAccessDenied represents an error code specified in RFC 8628
-	AccessTokenErrorCodeAccessDenied = "access_denied"
-	// AccessTokenErrorCodeAuthorizationPending represents an error code specified in RFC 8628
+	// the following four are specified in RFC 8628 section 3.5
+	AccessTokenErrorCodeAccessDenied         = "access_denied"
 	AccessTokenErrorCodeAuthorizationPending = "authorization_pending"
-	// AccessTokenErrorCodeSlowDown represents an error code specified in RFC 8628
-	AccessTokenErrorCodeSlowDown = "slow_down"
-	// AccessTokenErrorCodeExpiredToken represents an error code specified in RFC 8628
-	AccessTokenErrorCodeExpiredToken = "expired_token"
-	// AccessTokenErrorCodeServerError is not in the RFC 6749 §5.2 token-endpoint list, but is
-	// the conventional code for an internal failure and is what OpenID Connect clients expect
-	AccessTokenErrorCodeServerError = "server_error"
+	AccessTokenErrorCodeSlowDown             = "slow_down"
+	AccessTokenErrorCodeExpiredToken         = "expired_token"
+	AccessTokenErrorCodeServerError          = "server_error" // not in RFC 6749 section 5.2, but the conventional code for internal failures
 )
 
 // AccessTokenError represents an error response specified in RFC 6749
@@ -87,7 +82,6 @@ type AccessTokenResponse struct {
 	Scope        string    `json:"scope,omitempty"`
 }
 
-// DeviceAuthorizationResponse represents a successful device authorization response.
 type DeviceAuthorizationResponse struct {
 	DeviceCode              string `json:"device_code"`
 	UserCode                string `json:"user_code"`

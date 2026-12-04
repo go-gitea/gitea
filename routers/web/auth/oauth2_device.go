@@ -8,18 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/cache"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
-	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/audit"
@@ -33,117 +31,85 @@ const (
 	tplDeviceAuthorizationPanel templates.TplName = "user/auth/device_panel"
 )
 
-// User code guessing: a signed-in user may enter this many unknown or expired user codes
-// within the window, counted from the last failure. RFC 8628 section 5.1 asks for a limit.
 var (
-	DeviceUserCodeMaxFailures               = 10
-	DeviceUserCodeFailureWindowSecond int64 = 15 * 60
+	errDeviceCodeInvalid = tokenError(oauth2_provider.AccessTokenErrorCodeInvalidGrant, "device code is invalid")
+	errDeviceCodeExpired = tokenError(oauth2_provider.AccessTokenErrorCodeExpiredToken, "device code expired")
+	errDeviceCodePending = tokenError(oauth2_provider.AccessTokenErrorCodeAuthorizationPending, "device authorization pending")
+	errDeviceCodeDenied  = tokenError(oauth2_provider.AccessTokenErrorCodeAccessDenied, "device authorization denied")
 )
 
-func deviceUserCodeFailureCacheKey(userID int64) string {
-	return "oauth2_device_user_code_failures:" + strconv.FormatInt(userID, 10)
+func tokenError(code oauth2_provider.AccessTokenErrorCode, description string) oauth2_provider.AccessTokenError {
+	return oauth2_provider.AccessTokenError{ErrorCode: code, ErrorDescription: description}
 }
 
-func deviceUserCodeFailures(userID int64) int {
-	val, _ := cache.GetCache().Get(deviceUserCodeFailureCacheKey(userID))
-	failures, _ := strconv.Atoi(val)
-	return failures
-}
-
-// recordDeviceUserCodeFailure counts a failed attempt. A successful attempt does not reset the
-// count, because anyone can create valid user codes and could otherwise interleave them.
-func recordDeviceUserCodeFailure(userID int64) {
-	failures := deviceUserCodeFailures(userID) + 1
-	if err := cache.GetCache().Put(deviceUserCodeFailureCacheKey(userID), strconv.Itoa(failures), DeviceUserCodeFailureWindowSecond); err != nil {
-		log.Error("Unable to record a failed device user code attempt: %v", err)
-	}
-}
-
-// loadPublicOAuth2App loads the client and rejects it unless it is a public client that has the
-// device flow enabled. Public clients are the only client type RFC 8628 allows to run the device flow.
 func loadPublicOAuth2App(ctx *context.Context, clientID string) *auth_model.OAuth2Application {
 	app, err := auth_model.GetOAuth2ApplicationByClientID(ctx, clientID)
 	if err != nil {
-		handleAccessTokenError(ctx, oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeInvalidClient,
-			ErrorDescription: fmt.Sprintf("cannot load client with client id: %q", clientID),
-		})
+		handleAccessTokenError(ctx, tokenError(oauth2_provider.AccessTokenErrorCodeInvalidClient, fmt.Sprintf("cannot load client with client id: %q", clientID)))
 		return nil
 	}
 	if app.ConfidentialClient {
-		handleAccessTokenError(ctx, oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeUnauthorizedClient,
-			ErrorDescription: "device authorization is only supported for public clients",
-		})
+		handleAccessTokenError(ctx, tokenError(oauth2_provider.AccessTokenErrorCodeUnauthorizedClient, "device authorization is only supported for public clients"))
 		return nil
 	}
 	if !app.EnableDeviceFlow {
-		handleAccessTokenError(ctx, oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeUnauthorizedClient,
-			ErrorDescription: "device authorization is not enabled for this client",
-		})
+		handleAccessTokenError(ctx, tokenError(oauth2_provider.AccessTokenErrorCodeUnauthorizedClient, "device authorization is not enabled for this client"))
 		return nil
 	}
 	return app
 }
 
-// DeviceAuthorizationOAuth issues a device code to a public OAuth client.
 func DeviceAuthorizationOAuth(ctx *context.Context) {
+	if ctx.HasError() {
+		handleAccessTokenError(ctx, tokenError(oauth2_provider.AccessTokenErrorCodeInvalidRequest, "client_id is required and scope must be a string"))
+		return
+	}
 	form := web.GetForm[*forms.DeviceAuthorizationForm](ctx)
 	app := loadPublicOAuth2App(ctx, form.ClientID)
 	if app == nil {
 		return
 	}
 
-	// the cap on pending authorizations is per requester, so it must not include the client port
-	scope := oauth2_provider.NormalizeGrantScope(form.Scope)
-	deviceAuthorization, deviceCode, err := auth_model.CreateOAuth2DeviceAuthorization(ctx, app, scope, httplib.RemoteHost(ctx.Req))
+	deviceAuthorization, deviceCode, err := auth_model.CreateOAuth2DeviceAuthorization(ctx, app, oauth2_provider.NormalizeGrantScope(form.Scope), httplib.RemoteHost(ctx.Req))
 	if err != nil {
 		if errors.Is(err, auth_model.ErrOAuth2DeviceAuthorizationLimitReached) {
-			handleAccessTokenError(ctx, oauth2_provider.AccessTokenError{
-				ErrorCode:        oauth2_provider.AccessTokenErrorCodeInvalidRequest,
-				ErrorDescription: "too many pending device authorizations for this client",
-			})
-			return
+			handleAccessTokenError(ctx, tokenError(oauth2_provider.AccessTokenErrorCodeInvalidRequest, "too many pending device authorizations for this client"))
+		} else {
+			handleDeviceAccessTokenServerError(ctx, "CreateOAuth2DeviceAuthorization", err)
 		}
-		handleDeviceAccessTokenServerError(ctx, "CreateOAuth2DeviceAuthorization", err)
 		return
 	}
 
 	verificationURI := httplib.GuessCurrentAppURL(ctx) + "login/oauth/device"
-	formattedUserCode := deviceAuthorization.FormattedUserCode()
-
+	userCode := deviceAuthorization.FormattedUserCode()
 	ctx.JSON(http.StatusOK, oauth2_provider.DeviceAuthorizationResponse{
 		DeviceCode:              deviceCode,
-		UserCode:                formattedUserCode,
+		UserCode:                userCode,
 		VerificationURI:         verificationURI,
-		VerificationURIComplete: verificationURI + "?user_code=" + url.QueryEscape(formattedUserCode),
-		ExpiresIn:               max(int64(deviceAuthorization.ExpiresAtUnix-timeutil.TimeStampNow()), 0),
+		VerificationURIComplete: verificationURI + "?user_code=" + userCode,
+		ExpiresIn:               setting.OAuth2.DeviceFlowExpirationTime,
 		Interval:                deviceAuthorization.PollIntervalSeconds,
 	})
 }
 
-// DeviceVerifyShowOAuth renders the device code entry page, pre-filled by verification_uri_complete.
-// Codes are only looked up on POST, which is CSRF protected and counts failed attempts.
+// DeviceVerifyShowOAuth only prefills the code, it is looked up on POST, which counts failed attempts
 func DeviceVerifyShowOAuth(ctx *context.Context) {
-	form := web.GetForm[*forms.DeviceVerificationForm](ctx)
 	ctx.Data["Title"] = ctx.Tr("auth.device_code_entry_title")
-	ctx.Data["UserCode"] = form.UserCode
+	ctx.Data["UserCode"] = ctx.FormString("user_code")
 	ctx.HTML(http.StatusOK, tplDeviceAuthorization)
 }
 
-// loadDeviceAuthorizationByUserCode returns nil after answering with a JSON error for the "form-fetch-action" forms
 func loadDeviceAuthorizationByUserCode(ctx *context.Context, userCode string) (*auth_model.OAuth2DeviceAuthorization, *auth_model.OAuth2Application) {
 	if ctx.DoerNeedTwoFactorAuth() {
 		ctx.JSONError(ctx.Tr("auth.device_two_factor_required"))
 		return nil, nil
 	}
 
-	if deviceUserCodeFailures(ctx.Doer.ID) >= DeviceUserCodeMaxFailures {
-		ctx.JSON(http.StatusTooManyRequests, map[string]any{
-			"errorMessage": ctx.Locale.TrString("auth.device_code_too_many_attempts"),
-			"renderFormat": "text",
-		})
+	failuresKey := "oauth2_device_user_code_failures:" + strconv.FormatInt(ctx.Doer.ID, 10)
+	cachedFailures, _ := ctx.Cache.Get(failuresKey)
+	failures, _ := strconv.Atoi(cachedFailures)
+	if failures >= 10 { // RFC 8628 section 5.1 asks for a limit on user code guesses
+		ctx.JSONError(ctx.Tr("auth.device_code_too_many_attempts"))
 		return nil, nil
 	}
 
@@ -153,12 +119,15 @@ func loadDeviceAuthorizationByUserCode(ctx *context.Context, userCode string) (*
 		return nil, nil
 	}
 	if err != nil || deviceAuthorization.IsExpired() {
-		recordDeviceUserCodeFailure(ctx.Doer.ID)
+		// a successful entry does not reset the count, anyone can request valid codes to interleave
+		if err := ctx.Cache.Put(failuresKey, strconv.Itoa(failures+1), 15*60); err != nil {
+			log.Error("loadDeviceAuthorizationByUserCode: %v", err)
+		}
 		ctx.JSONError(ctx.Tr("auth.device_code_invalid"))
 		return nil, nil
 	}
-	if deviceAuthorization.Status == auth_model.OAuth2DeviceAuthorizationDenied {
-		ctx.JSONError(ctx.Tr("auth.device_code_denied"))
+	if deviceAuthorization.Status != auth_model.OAuth2DeviceAuthorizationPending {
+		ctx.JSONError(ctx.Tr("auth.device_code_decided"))
 		return nil, nil
 	}
 
@@ -167,7 +136,6 @@ func loadDeviceAuthorizationByUserCode(ctx *context.Context, userCode string) (*
 		ctx.JSONErrorAuto(err)
 		return nil, nil
 	}
-	// the owner may have turned the device flow off after the code was issued
 	if !app.EnableDeviceFlow || app.ConfidentialClient {
 		ctx.JSONError(ctx.Tr("auth.device_code_invalid"))
 		return nil, nil
@@ -175,43 +143,45 @@ func loadDeviceAuthorizationByUserCode(ctx *context.Context, userCode string) (*
 	return deviceAuthorization, app
 }
 
-// DeviceVerifyOAuth answers the entered device code with the consent panel, which replaces the entry form
+// DeviceVerifyOAuth ignores SkipSecondaryAuthorization, the requesting device may not be the user's (RFC 8628 section 5.4)
 func DeviceVerifyOAuth(ctx *context.Context) {
-	form := web.GetForm[*forms.DeviceVerificationForm](ctx)
+	form := context.GetFetchActionForm[*forms.DeviceVerificationForm](ctx)
+	if form == nil {
+		return
+	}
 	deviceAuthorization, app := loadDeviceAuthorizationByUserCode(ctx, form.UserCode)
 	if deviceAuthorization == nil {
 		return
 	}
-	if deviceAuthorization.Status != auth_model.OAuth2DeviceAuthorizationPending {
-		renderOAuthDeviceAuthorizationComplete(ctx, true)
-		return
-	}
 
-	// SkipSecondaryAuthorization is deliberately not honoured here: the device requesting
-	// the code may not be the user's, so RFC 8628 §5.4 wants the app and scopes on screen
-	if err := setOAuthDeviceAuthorizationData(ctx, app, deviceAuthorization); err != nil {
-		ctx.JSONErrorAuto(err)
-		return
+	var owner *user_model.User
+	if app.UID != 0 {
+		var err error
+		if owner, err = user_model.GetUserByID(ctx, app.UID); err != nil {
+			ctx.JSONErrorAuto(err)
+			return
+		}
 	}
+	ctx.Data["Application"] = app
+	ctx.Data["DeviceAuthorization"] = deviceAuthorization
+	ctx.Data["AdditionalScopes"] = oauth2_provider.GrantAdditionalScopes(deviceAuthorization.Scope) != auth_model.AccessTokenScopeAll
+	ctx.Data["ApplicationCreatorLinkHTML"] = oauthApplicationCreatorLinkHTML(owner)
 	ctx.HTML(http.StatusOK, tplDeviceAuthorizationPanel)
 }
 
-// DeviceGrantApplicationOAuth stores the consent decision and answers with the result panel
 func DeviceGrantApplicationOAuth(ctx *context.Context) {
-	form := web.GetForm[*forms.DeviceGrantApplicationForm](ctx)
-	deviceAuthorization, app := loadDeviceAuthorizationByUserCode(ctx, form.UserCode)
-	if deviceAuthorization == nil {
+	form := context.GetFetchActionForm[*forms.DeviceVerificationForm](ctx)
+	if form == nil {
 		return
 	}
-	if deviceAuthorization.Status != auth_model.OAuth2DeviceAuthorizationPending {
-		renderOAuthDeviceAuthorizationComplete(ctx, true)
+	deviceAuthorization, app := loadDeviceAuthorizationByUserCode(ctx, form.UserCode)
+	if deviceAuthorization == nil {
 		return
 	}
 
 	var changed bool
 	var err error
 	if form.Granted {
-		// the device gets a grant of its own when it collects its token, so other sign-ins of this app are not touched
 		changed, err = deviceAuthorization.MarkApproved(ctx, ctx.Doer.ID)
 	} else {
 		changed, err = deviceAuthorization.MarkDenied(ctx, ctx.Doer.ID)
@@ -221,13 +191,15 @@ func DeviceGrantApplicationOAuth(ctx *context.Context) {
 		return
 	}
 	if !changed { // decided concurrently in another tab
-		ctx.JSONError(ctx.Tr("auth.device_code_invalid"))
+		ctx.JSONError(ctx.Tr("auth.device_code_decided"))
 		return
 	}
 	if form.Granted {
 		audit.Record(ctx, audit_model.UserOAuth2ApplicationGrant, ctx.Doer, "oauth2_application", app.Name, "granted_scope", deviceAuthorization.Scope)
 	}
-	renderOAuthDeviceAuthorizationComplete(ctx, form.Granted)
+	ctx.Data["DeviceAuthorizationDone"] = true
+	ctx.Data["Granted"] = form.Granted
+	ctx.HTML(http.StatusOK, tplDeviceAuthorizationPanel)
 }
 
 func handleDeviceCode(ctx *context.Context, form forms.AccessTokenForm, serverKey, clientKey oauth2_provider.JWTSigningKey) {
@@ -237,28 +209,16 @@ func handleDeviceCode(ctx *context.Context, form forms.AccessTokenForm, serverKe
 	}
 
 	deviceAuthorization, err := auth_model.GetOAuth2DeviceAuthorizationByDeviceCode(ctx, form.DeviceCode)
-	if errors.Is(err, util.ErrNotExist) {
-		handleAccessTokenError(ctx, oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeInvalidGrant,
-			ErrorDescription: "device code is invalid",
-		})
-		return
-	} else if err != nil {
+	if err != nil && !errors.Is(err, util.ErrNotExist) {
 		handleDeviceAccessTokenServerError(ctx, "GetOAuth2DeviceAuthorizationByDeviceCode", err)
 		return
 	}
-	if deviceAuthorization.ApplicationID != app.ID {
-		handleAccessTokenError(ctx, oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeInvalidGrant,
-			ErrorDescription: "device code is invalid",
-		})
+	if err != nil || deviceAuthorization.ApplicationID != app.ID {
+		handleAccessTokenError(ctx, errDeviceCodeInvalid)
 		return
 	}
 	if deviceAuthorization.IsExpired() {
-		handleAccessTokenError(ctx, oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeExpiredToken,
-			ErrorDescription: "device code expired",
-		})
+		handleAccessTokenError(ctx, errDeviceCodeExpired)
 		return
 	}
 
@@ -270,28 +230,13 @@ func handleDeviceCode(ctx *context.Context, form forms.AccessTokenForm, serverKe
 			return
 		}
 		if slowDown {
-			handleAccessTokenError(ctx, oauth2_provider.AccessTokenError{
-				ErrorCode:        oauth2_provider.AccessTokenErrorCodeSlowDown,
-				ErrorDescription: "polling too quickly",
-			})
+			handleAccessTokenError(ctx, tokenError(oauth2_provider.AccessTokenErrorCodeSlowDown, "polling too quickly"))
 			return
 		}
-		handleAccessTokenError(ctx, oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeAuthorizationPending,
-			ErrorDescription: "device authorization pending",
-		})
+		handleAccessTokenError(ctx, errDeviceCodePending)
 		return
 	case auth_model.OAuth2DeviceAuthorizationDenied:
-		handleAccessTokenError(ctx, oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeAccessDenied,
-			ErrorDescription: "device authorization denied",
-		})
-		return
-	case auth_model.OAuth2DeviceAuthorizationConsumed:
-		handleAccessTokenError(ctx, oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeInvalidGrant,
-			ErrorDescription: "device code already used",
-		})
+		handleAccessTokenError(ctx, errDeviceCodeDenied)
 		return
 	}
 
@@ -316,26 +261,17 @@ func handleDeviceCode(ctx *context.Context, form forms.AccessTokenForm, serverKe
 		case errors.As(err, &accessTokenErr):
 			handleAccessTokenError(ctx, accessTokenErr)
 		default:
-			handleDeviceAccessTokenServerError(ctx, "consumeDeviceAuthorization", err)
+			handleDeviceAccessTokenServerError(ctx, "Consume", err)
 		}
 		return
 	}
 	ctx.JSON(http.StatusOK, resp)
 }
 
-// handleDeviceAccessTokenServerError keeps the token endpoint on JSON, since polling clients cannot parse an HTML error page.
+// handleDeviceAccessTokenServerError answers in JSON, polling clients cannot parse the HTML error page
 func handleDeviceAccessTokenServerError(ctx *context.Context, name string, err error) {
 	log.Error("%s: %v", name, err)
-	ctx.JSON(http.StatusInternalServerError, oauth2_provider.AccessTokenError{
-		ErrorCode:        oauth2_provider.AccessTokenErrorCodeServerError,
-		ErrorDescription: "an internal error occurred",
-	})
-}
-
-func renderOAuthDeviceAuthorizationComplete(ctx *context.Context, granted bool) {
-	ctx.Data["DeviceAuthorizationDone"] = true
-	ctx.Data["Granted"] = granted
-	ctx.HTML(http.StatusOK, tplDeviceAuthorizationPanel)
+	ctx.JSON(http.StatusInternalServerError, tokenError(oauth2_provider.AccessTokenErrorCodeServerError, "an internal error occurred"))
 }
 
 func determineOAuthDeviceAuthConsumeFailureError(ctx stdctx.Context, deviceAuthorizationID int64) error {
@@ -344,55 +280,18 @@ func determineOAuthDeviceAuthConsumeFailureError(ctx stdctx.Context, deviceAutho
 		return err
 	}
 	if err != nil {
-		return oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeInvalidGrant,
-			ErrorDescription: "device code is invalid",
-		}
+		return errDeviceCodeInvalid
 	}
 	if deviceAuthorization.IsExpired() {
-		return oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeExpiredToken,
-			ErrorDescription: "device code expired",
-		}
+		return errDeviceCodeExpired
 	}
 
 	switch deviceAuthorization.Status {
 	case auth_model.OAuth2DeviceAuthorizationPending:
-		return oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeAuthorizationPending,
-			ErrorDescription: "device authorization pending",
-		}
+		return errDeviceCodePending
 	case auth_model.OAuth2DeviceAuthorizationDenied:
-		return oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeAccessDenied,
-			ErrorDescription: "device authorization denied",
-		}
-	case auth_model.OAuth2DeviceAuthorizationConsumed:
-		return oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeInvalidGrant,
-			ErrorDescription: "device code already used",
-		}
+		return errDeviceCodeDenied
 	default:
-		return oauth2_provider.AccessTokenError{
-			ErrorCode:        oauth2_provider.AccessTokenErrorCodeInvalidGrant,
-			ErrorDescription: "device code is invalid",
-		}
+		return errDeviceCodeInvalid
 	}
-}
-
-func setOAuthDeviceAuthorizationData(ctx *context.Context, app *auth_model.OAuth2Application, deviceAuthorization *auth_model.OAuth2DeviceAuthorization) error {
-	ctx.Data["Application"] = app
-	ctx.Data["DeviceAuthorization"] = deviceAuthorization
-	ctx.Data["AdditionalScopes"] = oauth2_provider.GrantAdditionalScopes(deviceAuthorization.Scope) != auth_model.AccessTokenScopeAll
-	ctx.Data["Scope"] = deviceAuthorization.Scope
-	var user *user_model.User
-	if app.UID != 0 {
-		var err error
-		user, err = user_model.GetUserByID(ctx, app.UID)
-		if err != nil {
-			return err
-		}
-	}
-	ctx.Data["ApplicationCreatorLinkHTML"] = oauthApplicationCreatorLinkHTML(user)
-	return nil
 }

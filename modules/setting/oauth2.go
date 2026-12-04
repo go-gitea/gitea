@@ -93,6 +93,7 @@ var OAuth2 = struct {
 	Enabled                    bool
 	AccessTokenExpirationTime  int64
 	RefreshTokenExpirationTime int64
+	EnableDeviceFlow           bool
 	DeviceFlowExpirationTime   int64
 	InvalidateRefreshTokens    bool
 	JWTSigningAlgorithm        string `ini:"JWT_SIGNING_ALGORITHM"`
@@ -105,6 +106,7 @@ var OAuth2 = struct {
 	Enabled:                    true,
 	AccessTokenExpirationTime:  3600,
 	RefreshTokenExpirationTime: 730,
+	EnableDeviceFlow:           true,
 	DeviceFlowExpirationTime:   600,
 	InvalidateRefreshTokens:    false,
 	JWTSigningAlgorithm:        "RS256",
@@ -118,11 +120,6 @@ func loadOAuth2From(rootCfg ConfigProvider) {
 	if err := sec.MapTo(&OAuth2); err != nil {
 		log.Fatal("Failed to map OAuth2 settings: %v", err)
 		return
-	}
-
-	if OAuth2.DeviceFlowExpirationTime <= 0 {
-		log.Warn("[oauth2] DEVICE_FLOW_EXPIRATION_TIME must be positive, using the default of 600 seconds")
-		OAuth2.DeviceFlowExpirationTime = 600
 	}
 
 	if sec.HasKey("DEFAULT_APPLICATIONS") && sec.Key("DEFAULT_APPLICATIONS").String() == "" {

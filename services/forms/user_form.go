@@ -145,24 +145,16 @@ type AccessTokenForm struct {
 	CodeVerifier string `json:"code_verifier"`
 }
 
-// DeviceAuthorizationForm for issuing a device code to a public OAuth client
 type DeviceAuthorizationForm struct {
 	middleware.FormDefaultValidator
 	ClientID string `json:"client_id" binding:"Required"`
 	Scope    string `json:"scope"`
 }
 
-// DeviceVerificationForm collects the user-facing device code from the browser flow.
 type DeviceVerificationForm struct {
 	middleware.FormDefaultValidator
-	UserCode string `form:"user_code"`
-}
-
-// DeviceGrantApplicationForm posts the user's device-flow approve/deny decision.
-type DeviceGrantApplicationForm struct {
-	middleware.FormDefaultValidator
-	UserCode string `form:"user_code" binding:"Required"`
-	Granted  bool   `form:"granted"`
+	UserCode string `binding:"Required" locale:"auth.device_code"`
+	Granted  bool
 }
 
 // IntrospectTokenForm for introspecting tokens
