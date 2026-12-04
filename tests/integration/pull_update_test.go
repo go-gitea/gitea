@@ -4,6 +4,7 @@
 package integration
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	api "gitea.dev/modules/structs"
 	pull_service "gitea.dev/services/pull"
 	repo_service "gitea.dev/services/repository"
 	files_service "gitea.dev/services/repository/files"
@@ -75,6 +77,8 @@ func TestAPIPullUpdateCodespaceTokenAllowsForkHead(t *testing.T) {
 		require.NotEqual(t, pr.BaseRepoID, pr.HeadRepoID)
 
 		token, codespaceID := createRunningCodespaceTokenForRepo(t, pr.BaseRepo)
+		queueURL := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge-queue", pr.BaseRepo.OwnerName, pr.BaseRepo.Name, pr.Issue.Index)
+		MakeRequest(t, NewRequestWithJSON(t, "POST", queueURL, api.AddToMergeQueueOption{}).AddTokenAuth(token), http.StatusForbidden)
 		req := NewRequestf(t, "POST", "/api/v1/repos/%s/%s/pulls/%d/update", pr.BaseRepo.OwnerName, pr.BaseRepo.Name, pr.Issue.Index).
 			AddTokenAuth(token)
 		MakeRequest(t, req, http.StatusForbidden)
@@ -94,6 +98,8 @@ func TestAPIPullUpdateCodespaceTokenAllowsForkHead(t *testing.T) {
 		}))
 		_, err := db.GetEngine(t.Context()).ID(codespaceID).Cols("permission_authorization_id").Update(&codespace_model.Codespace{PermissionAuthorizationID: authorization.ID})
 		require.NoError(t, err)
+		resp := MakeRequest(t, NewRequestWithJSON(t, "POST", queueURL, api.AddToMergeQueueOption{}).AddTokenAuth(token), http.StatusUnprocessableEntity)
+		assert.Contains(t, resp.Body.String(), "the base branch does not require a merge queue")
 		originalForkID := pr.HeadRepo.ForkID
 		updated, err := db.GetEngine(t.Context()).ID(pr.HeadRepoID).Cols("is_fork", "fork_id").Update(&repo_model.Repository{})
 		require.NoError(t, err)

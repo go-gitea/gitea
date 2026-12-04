@@ -4,42 +4,49 @@
 package v29
 
 import (
+	"strings"
 	"testing"
 
 	"gitea.dev/modelmigration/migrationtest"
+	"gitea.dev/modules/setting"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestAddCodespaceTables(t *testing.T) {
-	x, cleanup := migrationtest.PrepareTestEnv(t, 0)
-	defer cleanup()
+func TestChangeActionsRawConcurrencyToText(t *testing.T) {
+	if !setting.Database.Type.IsMSSQL() {
+		t.Skip("Only MSSQL needs a migration to widen raw_concurrency")
+	}
+
+	type ActionRun struct {
+		ID             int64 `xorm:"pk autoincr"`
+		RawConcurrency string
+	}
+	type ActionRunJob struct {
+		ID             int64 `xorm:"pk autoincr"`
+		RawConcurrency string
+	}
+
+	x, deferrable := migrationtest.PrepareTestEnv(t, 0, new(ActionRun), new(ActionRunJob))
+	defer deferrable()
 	if x == nil || t.Failed() {
 		return
 	}
-	require.NoError(t, AddCodespaceTables(t.Context(), x))
-	instance := &codespace{UserID: 1, SecretsEncrypted: "instance-ciphertext"}
-	_, err := x.Insert(instance)
-	require.NoError(t, err)
-	var loaded codespace
-	found, err := x.ID(instance.ID).Get(&loaded)
-	require.NoError(t, err)
-	require.True(t, found)
-	assert.Equal(t, instance.SecretsEncrypted, loaded.SecretsEncrypted)
 
-	type CodespaceUserSecret struct {
-		ID            int64
-		UserID        int64
-		Name          string
-		DataEncrypted string
-	}
-	secret := &CodespaceUserSecret{UserID: 1, Name: "TOKEN", DataEncrypted: "personal-ciphertext"}
-	_, err = x.Insert(secret)
+	require.NoError(t, ChangeActionsRawConcurrencyToText(t.Context(), x))
+
+	long := strings.Repeat("界", 1000)
+	run := &ActionRun{RawConcurrency: long}
+	job := &ActionRunJob{RawConcurrency: long}
+	_, err := x.Insert(run, job)
 	require.NoError(t, err)
-	var saved CodespaceUserSecret
-	found, err = x.ID(secret.ID).Get(&saved)
+
+	gotRun, gotJob := &ActionRun{ID: run.ID}, &ActionRunJob{ID: job.ID}
+	_, err = x.Get(gotRun)
 	require.NoError(t, err)
-	require.True(t, found)
-	assert.Equal(t, *secret, saved)
+	_, err = x.Get(gotJob)
+	require.NoError(t, err)
+	assert.Equal(t, long, gotRun.RawConcurrency)
+	assert.Equal(t, long, gotJob.RawConcurrency)
 }

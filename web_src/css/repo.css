@@ -153,25 +153,8 @@
   font-size: 1em;
 }
 
-.non-diff-file-content .header .file-actions .btn-octicon {
-  line-height: var(--line-height-default);
+.non-diff-file-content .header .file-actions .btn {
   padding: 8px;
-  vertical-align: middle;
-  color: var(--color-text);
-}
-
-.non-diff-file-content .header .file-actions .btn-octicon:hover {
-  color: var(--color-primary);
-}
-
-.non-diff-file-content .header .file-actions .btn-octicon-danger:hover {
-  color: var(--color-red);
-}
-
-.non-diff-file-content .header .file-actions .btn-octicon.disabled {
-  color: inherit;
-  opacity: var(--opacity-disabled);
-  cursor: default;
 }
 
 .non-diff-file-content .plain-text {
@@ -924,13 +907,6 @@
   color: inherit;
 }
 
-.repository .activity-header {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 /* if the element is for a checkbox, then it should have a padding-left to align to the checkbox's text */
 .repository.settings.branches .branch-protection .ui.checkbox .help,
 .repository.settings.branches .branch-protection .checkbox-sub-item {
@@ -1000,34 +976,20 @@
   padding: 0 10px;
 }
 
-.user-cards .list {
+.user-cards > ul {
+  margin: 0;
   padding: 0;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
+  gap: var(--gap-block);
 }
 
-.user-cards .list .item {
+.user-cards > ul > li.ui.segment {
+  margin: 0;
   list-style: none;
-  width: 32%;
-  margin: 10px 10px 10px 0;
-  padding-bottom: 14px;
-  float: left;
-}
-
-.user-cards .list .item .avatar {
-  float: left;
-  display: block;
-  margin-right: 10px;
-}
-
-.user-cards .list .item .name {
-  margin-top: 0;
-  margin-bottom: 0;
-  font-weight: var(--font-weight-normal);
-}
-
-.user-cards .list .item .meta {
-  margin-top: 5px;
+  display: flex;
+  gap: var(--gap-block);
+  overflow-wrap: anywhere;
 }
 
 #search-user-box .results .result .image {
@@ -1652,14 +1614,13 @@ tbody.commit-list {
 }
 
 .commit-status-list {
-  max-height: 240px; /* fit exactly 6 items, commit-status-item.height * 6 */
+  max-height: 228px; /* fit exactly 6 items, commit-status-item.height * 6 */
   overflow-x: hidden;
-  transition: max-height .2s;
   width: 100%;
 }
 
-.commit-status-item { /* the item is used in the PR merge box and the commit status popup, both are commit-status-list */
-  height: 40px;
+.commit-status-item { /* the item is used in the PR merge box and the commit status popup */
+  height: 38px;
   padding-top: 0 !important; /* use "height" + "align items center", don't use padding-y (from the list container) to layout */
   padding-bottom: 0 !important;
   display: flex;
@@ -1710,8 +1671,21 @@ tbody.commit-list {
   margin-top: 4px;
 }
 
-.ui.dropdown.branch-selector-dropdown .scrolling.menu {
+.ui.dropdown.branch-selector-dropdown > .menu > .scrolling.menu {
   max-width: min(400px, 90vw);
+  border-top: none;
+  padding-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-inline);
+}
+
+.ui.dropdown.branch-selector-dropdown .menu .item {
+  min-height: 30px;
+  padding: 0 10px !important;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-inline);
 }
 
 .branch-selector-dropdown .ui.button.branch-dropdown-button {
@@ -1759,13 +1733,7 @@ tbody.commit-list {
   border-top: 1px solid var(--color-secondary);
 }
 
-.branch-selector-dropdown .scrolling.menu {
-  border-top: none !important;
-}
-
 .branch-selector-dropdown .menu .item .rss-icon {
-  position: absolute;
-  right: 4px;
   visibility: hidden; /* only show RSS icon on hover */
 }
 
