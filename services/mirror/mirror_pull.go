@@ -114,7 +114,7 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 	// allow/block list may have changed. ssh/file are skipped (not an HTTP SSRF vector).
 	switch remoteURL.URL.Scheme {
 	case "http", "https", "git":
-		if allowErr := migrations.IsMigrateURLAllowed(remoteURL.String(), m.Repo.MustOwner(ctx)); allowErr != nil {
+		if allowErr := migrations.IsMigrateURLAllowed(remoteURL.String()); allowErr != nil {
 			log.Error("SyncMirrors [repo: %-v]: remote URL is not allowed: %v", m.Repo, allowErr)
 			return nil, false
 		}

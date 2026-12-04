@@ -144,7 +144,6 @@ type User struct {
 	IsRestricted bool `xorm:"NOT NULL DEFAULT false"`
 
 	AllowGitHook            bool
-	AllowImportLocal        bool // Allow migrate repository by local path
 	AllowCreateOrganization bool `xorm:"DEFAULT true"`
 
 	// true: the user is not allowed to log in Web UI. Git/SSH access could still be allowed (please refer to Git/SSH access related code/documents)
@@ -319,14 +318,6 @@ func (u *User) CanForkRepoIn(owner *User) bool {
 		return true
 	}
 	return u.CanCreateRepoIn(owner)
-}
-
-// CanImportLocal returns true if user can migrate repository by local path.
-func (u *User) CanImportLocal() bool {
-	if !setting.ImportLocalPaths || u == nil {
-		return false
-	}
-	return u.IsAdmin || u.AllowImportLocal
 }
 
 // DashboardLink returns the user dashboard page link.

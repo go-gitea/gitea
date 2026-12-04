@@ -321,7 +321,7 @@ func handleSettingsPostMirror(ctx *context.Context) {
 
 	address, err := git.ParseRemoteAddr(form.MirrorAddress, form.MirrorUsername, form.MirrorPassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowed(address, ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(address)
 	}
 	if err != nil {
 		ctx.Data["Err_MirrorAddress"] = true
@@ -351,7 +351,7 @@ func handleSettingsPostMirror(ctx *context.Context) {
 			ctx.RenderWithErrDeprecated(ctx.Tr("repo.migrate.invalid_lfs_endpoint"), tplSettingsOptions, &form)
 			return
 		}
-		err = migrations.IsMigrateURLAllowed(ep.String(), ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(ep.String())
 		if err != nil {
 			ctx.Data["Err_LFSEndpoint"] = true
 			handleSettingRemoteAddrError(ctx, err, form)
@@ -492,7 +492,7 @@ func handleSettingsPostPushMirrorAdd(ctx *context.Context) {
 
 	address, err := git.ParseRemoteAddr(form.PushMirrorAddress, form.PushMirrorUsername, form.PushMirrorPassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowed(address, ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(address)
 	}
 	if err != nil {
 		ctx.Data["Err_PushMirrorAddress"] = true
@@ -1089,13 +1089,7 @@ func handleSettingRemoteAddrError(ctx *context.Context, err error, form *forms.R
 		case addrErr.IsURLError:
 			ctx.RenderWithErrDeprecated(ctx.Tr("form.url_error", addrErr.Host), tplSettingsOptions, form)
 		case addrErr.IsPermissionDenied:
-			if addrErr.LocalPath {
-				ctx.RenderWithErrDeprecated(ctx.Tr("repo.migrate.permission_denied"), tplSettingsOptions, form)
-			} else {
-				ctx.RenderWithErrDeprecated(ctx.Tr("repo.migrate.permission_denied_blocked"), tplSettingsOptions, form)
-			}
-		case addrErr.IsInvalidPath:
-			ctx.RenderWithErrDeprecated(ctx.Tr("repo.migrate.invalid_local_path"), tplSettingsOptions, form)
+			ctx.RenderWithErrDeprecated(ctx.Tr("repo.migrate.permission_denied_blocked"), tplSettingsOptions, form)
 		default:
 			ctx.ServerError("Unknown error", err)
 		}

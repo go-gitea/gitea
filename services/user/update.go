@@ -45,7 +45,6 @@ type UpdateOptions struct {
 	Location                     optional.Option[string]
 	Description                  optional.Option[string]
 	AllowGitHook                 optional.Option[bool]
-	AllowImportLocal             optional.Option[bool]
 	MaxRepoCreation              optional.Option[int]
 	IsRestricted                 optional.Option[bool]
 	Visibility                   optional.Option[structs.VisibleType]
@@ -113,11 +112,6 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		u.AllowGitHook = opts.AllowGitHook.Value()
 
 		cols = append(cols, "allow_git_hook")
-	}
-	if opts.AllowImportLocal.Has() {
-		u.AllowImportLocal = opts.AllowImportLocal.Value()
-
-		cols = append(cols, "allow_import_local")
 	}
 
 	if opts.MaxRepoCreation.Has() {

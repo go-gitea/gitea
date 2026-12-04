@@ -31,10 +31,8 @@ func GetRemoteAddress(ctx context.Context, repo RepositoryFacade, remoteName str
 type ErrInvalidCloneAddr struct {
 	Host               string
 	IsURLError         bool
-	IsInvalidPath      bool
 	IsProtocolInvalid  bool
 	IsPermissionDenied bool
-	LocalPath          bool
 }
 
 // IsErrInvalidCloneAddr checks if an error is a ErrInvalidCloneAddr.
@@ -44,9 +42,6 @@ func IsErrInvalidCloneAddr(err error) bool {
 }
 
 func (err *ErrInvalidCloneAddr) Error() string {
-	if err.IsInvalidPath {
-		return fmt.Sprintf("migration/cloning from '%s' is not allowed: the provided path is invalid", err.Host)
-	}
 	if err.IsProtocolInvalid {
 		return fmt.Sprintf("migration/cloning from '%s' is not allowed: the provided url protocol is not allowed", err.Host)
 	}

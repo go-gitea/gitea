@@ -28,28 +28,14 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
-	"gitea.dev/services/migrations"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestMigrateLocalPath(t *testing.T) {
+func TestMigrateUpdateCommentsMigrationsByType(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
-	t.Run("LocalPath", func(t *testing.T) {
-		defer test.MockVariableValue(&setting.ImportLocalPaths, true)()
-
-		adminUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user1"})
-
-		basePath := t.TempDir()
-
-		for _, name := range []string{"lowercase", "mIxeDCaSe"} {
-			localPath := filepath.Join(basePath, name)
-			assert.NoError(t, os.Mkdir(localPath, 0o700))
-			assert.NoError(t, migrations.IsMigrateURLAllowed(localPath, adminUser), "case "+strings.ToLower(name)+" path")
-		}
-	})
 	t.Run("UpdateCommentsMigrationsByType", func(t *testing.T) {
 		err := issues_model.UpdateCommentsMigrationsByType(t.Context(), structs.GithubService, "1", 1)
 		assert.NoError(t, err)

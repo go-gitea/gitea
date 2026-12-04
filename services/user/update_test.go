@@ -42,7 +42,6 @@ func TestUpdateUser(t *testing.T) {
 		Location:                     optional.Some("location"),
 		Description:                  optional.Some("description"),
 		AllowGitHook:                 optional.Some(true),
-		AllowImportLocal:             optional.Some(true),
 		MaxRepoCreation:              optional.Some(10),
 		IsRestricted:                 optional.Some(true),
 		IsActive:                     optional.Some(false),
@@ -65,7 +64,6 @@ func TestUpdateUser(t *testing.T) {
 		assert.Equal(t, opts.Location.Value(), user.Location)
 		assert.Equal(t, opts.Description.Value(), user.Description)
 		assert.Equal(t, opts.AllowGitHook.Value(), user.AllowGitHook)
-		assert.Equal(t, opts.AllowImportLocal.Value(), user.AllowImportLocal)
 		assert.Equal(t, opts.MaxRepoCreation.Value(), user.MaxRepoCreation)
 		assert.Equal(t, opts.IsRestricted.Value(), user.IsRestricted)
 		assert.Equal(t, opts.IsActive.Value(), user.IsActive)

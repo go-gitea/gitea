@@ -1061,7 +1061,7 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 
 		composedAddress, err := git.ParseRemoteAddr(repo.OriginalURL, authUsername, authPassword)
 		if err == nil {
-			err = migrations.IsMigrateURLAllowed(composedAddress, ctx.Doer)
+			err = migrations.IsMigrateURLAllowed(composedAddress)
 		}
 		if err != nil {
 			handleRemoteAddrError(ctx, err)
