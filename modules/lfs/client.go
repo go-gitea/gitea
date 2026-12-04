@@ -28,9 +28,6 @@ type Client interface {
 
 // newClient creates a LFS client
 func newClient(endpoint *url.URL, httpTransport http.RoundTripper) Client {
-	if endpoint.Scheme == "file" {
-		return newFilesystemClient(endpoint)
-	}
 	return newHTTPClient(endpoint, httpTransport)
 }
 

@@ -90,3 +90,10 @@ func TestDetermineEndpoint(t *testing.T) {
 		assert.Equal(t, c.expected, ep, "case %d: error should match", n)
 	}
 }
+
+func TestDetermineEndpointRejectsLocalPath(t *testing.T) {
+	for _, raw := range []string{"/tmp", "file:///tmp"} {
+		assert.Nil(t, DetermineEndpoint("", raw), raw)
+		assert.Nil(t, DetermineEndpoint(raw, ""), raw)
+	}
+}

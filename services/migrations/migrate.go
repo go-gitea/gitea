@@ -6,7 +6,6 @@ package migrations
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -153,17 +152,6 @@ func migrateRepository(ctx context.Context, downloader base.Downloader, uploader
 		// Now the clone URL can be rewritten by the downloader so we must recheck
 		if err := IsMigrateURLAllowed(repo.CloneURL); err != nil {
 			return err
-		}
-
-		// SECURITY: Ensure that we haven't been redirected from an external to a local filesystem
-		// Now we know all of these must parse
-		cloneAddrURL, _ := url.Parse(opts.CloneAddr)
-		cloneURL, _ := url.Parse(repo.CloneURL)
-
-		if cloneURL.Scheme == "file" || cloneURL.Scheme == "" {
-			if cloneAddrURL.Scheme != "file" && cloneAddrURL.Scheme != "" {
-				return errors.New("repo info has changed from external to local filesystem")
-			}
 		}
 
 		// We don't actually need to check the OriginalURL as it isn't used anywhere
