@@ -179,6 +179,7 @@ func RunnersEditPost(ctx *context.Context) {
 	}
 
 	form := web.GetForm[*forms.EditRunnerForm](ctx)
+	descriptionChanged := runner.Description != form.Description
 	runner.Description = form.Description
 
 	err = actions_model.UpdateRunner(ctx, runner, "description")
@@ -187,6 +188,9 @@ func RunnersEditPost(ctx *context.Context) {
 		ctx.Flash.Warning(ctx.Tr("actions.runners.update_runner_failed"))
 		ctx.Redirect(redirectTo)
 		return
+	}
+	if descriptionChanged {
+		audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerUpdate, "runner", runner.Name, "runner_id", runner.ID)
 	}
 
 	log.Debug("RunnerDetailsEditPost success: %s", ctx.Req.URL)
@@ -236,7 +240,7 @@ func RunnerDeletePost(ctx *context.Context) {
 		return
 	}
 
-	audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerRemove, "runner", runner.Name)
+	audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerRemove, "runner", runner.Name, "runner_id", runner.ID)
 	log.Info("DeleteRunnerPost success: %s", ctx.Req.URL)
 
 	ctx.Flash.Success(ctx.Tr("actions.runners.delete_runner_success"))
@@ -269,13 +273,16 @@ func RunnerUpdatePost(ctx *context.Context) {
 		failedKey = "actions.runners.disable_runner_failed"
 	}
 
-	if err := actions_model.SetRunnerDisabled(ctx, runner, isDisabled.Value()); err != nil {
+	changed, err := actions_model.SetRunnerDisabled(ctx, runner, isDisabled.Value())
+	if err != nil {
 		log.Warn("RunnerUpdatePost.SetRunnerDisabled failed: %v, url: %s", err, ctx.Req.URL)
 		ctx.Flash.Error(ctx.Tr(failedKey))
 		ctx.JSONRedirect("")
 		return
 	}
-	audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerUpdate, "runner", runner.Name, "disabled", isDisabled.Value())
+	if changed {
+		audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerToggle(isDisabled.Value()), "runner", runner.Name, "runner_id", runner.ID)
+	}
 
 	ctx.Flash.Success(ctx.Tr(successKey))
 	ctx.JSONRedirect("")
@@ -324,16 +331,21 @@ func RunnerBulkActionPost(ctx *context.Context) {
 	}
 
 	deleting, disabled := action == "delete", action == "disable"
+	var changedRunners []*actions_model.ActionRunner
 	if err := db.WithTx(ctx, func(txCtx stdctx.Context) error {
 		for _, runner := range runners {
+			changed := true
 			var err error
 			if deleting {
 				err = actions_model.DeleteRunner(txCtx, runner.ID)
 			} else {
-				err = actions_model.SetRunnerDisabled(txCtx, runner, disabled)
+				changed, err = actions_model.SetRunnerDisabled(txCtx, runner, disabled)
 			}
 			if err != nil {
 				return err
+			}
+			if changed {
+				changedRunners = append(changedRunners, runner)
 			}
 		}
 		return nil
@@ -344,11 +356,11 @@ func RunnerBulkActionPost(ctx *context.Context) {
 		return
 	}
 
-	for _, runner := range runners {
+	for _, runner := range changedRunners {
 		if deleting {
-			audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerRemove, "runner", runner.Name)
+			audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerRemove, "runner", runner.Name, "runner_id", runner.ID)
 		} else {
-			audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerUpdate, "runner", runner.Name, "disabled", disabled)
+			audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerToggle(disabled), "runner", runner.Name, "runner_id", runner.ID)
 		}
 	}
 

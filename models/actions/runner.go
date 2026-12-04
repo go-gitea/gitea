@@ -344,12 +344,12 @@ func UpdateRunner(ctx context.Context, r *ActionRunner, cols ...string) error {
 	return err
 }
 
-func SetRunnerDisabled(ctx context.Context, runner *ActionRunner, isDisabled bool) error {
+func SetRunnerDisabled(ctx context.Context, runner *ActionRunner, isDisabled bool) (changed bool, err error) {
 	if runner.IsDisabled == isDisabled {
-		return nil
+		return false, nil
 	}
 
-	return db.WithTx(ctx, func(ctx context.Context) error {
+	return true, db.WithTx(ctx, func(ctx context.Context) error {
 		runner.IsDisabled = isDisabled
 		if err := UpdateRunner(ctx, runner, "is_disabled"); err != nil {
 			return err
