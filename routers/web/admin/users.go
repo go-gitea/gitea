@@ -381,10 +381,23 @@ func editUserCommon(ctx *context.Context) {
 // EditUser show editing user page
 func EditUser(ctx *context.Context) {
 	editUserCommon(ctx)
-	prepareUserInfo(ctx)
+	u := prepareUserInfo(ctx)
 	if ctx.Written() {
 		return
 	}
+
+	emails, err := user_model.GetEmailAddresses(ctx, u.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	var otherEmails []string
+	for _, email := range emails {
+		if !email.IsPrimary {
+			otherEmails = append(otherEmails, email.Email)
+		}
+	}
+	ctx.Data["OtherEmails"] = otherEmails
 
 	ctx.HTML(http.StatusOK, tplUserEdit)
 }

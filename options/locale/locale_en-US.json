@@ -3196,6 +3196,8 @@
   "admin.users.local": "Local",
   "admin.users.auth_login_name": "Authentication Sign-In Name",
   "admin.users.password_helper": "Leave the password empty to keep it unchanged.",
+  "admin.users.email_helper": "Changing this replaces the primary email address.",
+  "admin.users.other_emails": "Other email addresses: %s",
   "admin.users.update_profile_success": "The user account has been updated.",
   "admin.users.edit_account": "Edit User Account",
   "admin.users.max_repo_creation": "Maximum Number of Repositories",
