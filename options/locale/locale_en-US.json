@@ -3195,6 +3195,7 @@
   "admin.users.auth_source": "Authentication Source",
   "admin.users.local": "Local",
   "admin.users.auth_login_name": "Authentication Sign-In Name",
+  "admin.users.email_helper": "Changing the email address replaces the current primary email address. The other email addresses of this user are kept.",
   "admin.users.password_helper": "Leave the password empty to keep it unchanged.",
   "admin.users.update_profile_success": "The user account has been updated.",
   "admin.users.edit_account": "Edit User Account",
