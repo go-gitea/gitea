@@ -15,7 +15,6 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
-	"gitea.dev/modules/web"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
@@ -36,7 +35,7 @@ func TwoFactor(ctx *context.Context) {
 
 	// Ensure user is in a 2FA session.
 	if ctx.Session.Get("twofaUid") == nil {
-		ctx.ServerError("UserSignIn", errors.New("not in 2FA session"))
+		ctx.ServerErrorAuto(errors.New("not in 2FA session"))
 		return
 	}
 
@@ -45,26 +44,28 @@ func TwoFactor(ctx *context.Context) {
 
 // TwoFactorPost validates a user's two-factor authentication token.
 func TwoFactorPost(ctx *context.Context) {
-	form := web.GetForm[*forms.TwoFactorAuthForm](ctx)
-	ctx.Data["Title"] = ctx.Tr("twofa")
+	form := context.GetFetchActionForm[*forms.TwoFactorAuthForm](ctx)
+	if ctx.Written() {
+		return
+	}
 
 	// Ensure user is in a 2FA session.
 	id, hasSession := ctx.Session.Get("twofaUid").(int64)
 	if !hasSession {
-		ctx.ServerError("UserSignIn", errors.New("not in 2FA session"))
+		ctx.ServerErrorAuto(errors.New("not in 2FA session"))
 		return
 	}
 
 	twofa, err := auth.GetTwoFactorByUID(ctx, id)
 	if err != nil {
-		ctx.ServerError("UserSignIn", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	// Validate the passcode and atomically consume it to prevent reuse/replay.
 	tfaResult, err := twofa.ValidateAndConsumeTOTP(ctx, form.Passcode)
 	if err != nil {
-		ctx.ServerError("UserSignIn", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -72,12 +73,12 @@ func TwoFactorPost(ctx *context.Context) {
 		remember := ctx.Session.Get("twofaRemember").(bool) //nolint:forcetypeassert // must exist
 		u, err := user_model.GetUserByID(ctx, id)
 		if err != nil {
-			ctx.ServerError("UserSignIn", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 
 		if err = completePendingLinks(ctx, u); err != nil {
-			ctx.ServerError("completePendingLinks", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 
@@ -91,7 +92,7 @@ func TwoFactorPost(ctx *context.Context) {
 		log.Warn("Failed authentication attempt for %s from %s: invalid two-factor passcode", u.Name, ctx.RemoteAddr())
 	}
 	errMsg := ctx.Tr(util.Iif(tfaResult == auth.TwoFactorResultTooManyAttempts, "auth.twofa_too_many_attempts", "auth.twofa_passcode_incorrect"))
-	ctx.RenderWithErrDeprecated(errMsg, tplTwofa, forms.TwoFactorAuthForm{})
+	ctx.JSONError(errMsg)
 }
 
 // TwoFactorScratch shows the scratch code form for two-factor authentication.
@@ -104,7 +105,7 @@ func TwoFactorScratch(ctx *context.Context) {
 
 	// Ensure user is in a 2FA session.
 	if ctx.Session.Get("twofaUid") == nil {
-		ctx.ServerError("UserSignIn", errors.New("not in 2FA session"))
+		ctx.ServerErrorAuto(errors.New("not in 2FA session"))
 		return
 	}
 
@@ -113,19 +114,21 @@ func TwoFactorScratch(ctx *context.Context) {
 
 // TwoFactorScratchPost validates and invalidates a user's two-factor scratch token.
 func TwoFactorScratchPost(ctx *context.Context) {
-	form := web.GetForm[*forms.TwoFactorScratchAuthForm](ctx)
-	ctx.Data["Title"] = ctx.Tr("twofa_scratch")
+	form := context.GetFetchActionForm[*forms.TwoFactorScratchAuthForm](ctx)
+	if ctx.Written() {
+		return
+	}
 
 	// Ensure user is in a 2FA session.
 	id, hasSession := ctx.Session.Get("twofaUid").(int64)
 	if !hasSession {
-		ctx.ServerError("UserSignIn", errors.New("not in 2FA session"))
+		ctx.ServerErrorAuto(errors.New("not in 2FA session"))
 		return
 	}
 
 	twofa, err := auth.GetTwoFactorByUID(ctx, id)
 	if err != nil {
-		ctx.ServerError("UserSignIn", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -134,23 +137,23 @@ func TwoFactorScratchPost(ctx *context.Context) {
 		// Invalidate the scratch token.
 		_, err = twofa.GenerateScratchToken()
 		if err != nil {
-			ctx.ServerError("UserSignIn", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		if err = auth.UpdateTwoFactor(ctx, twofa); err != nil {
-			ctx.ServerError("UserSignIn", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 
 		remember := ctx.Session.Get("twofaRemember").(bool) //nolint:forcetypeassert // must exist
 		u, err := user_model.GetUserByID(ctx, id)
 		if err != nil {
-			ctx.ServerError("UserSignIn", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 
 		if err = completePendingLinks(ctx, u); err != nil {
-			ctx.ServerError("completePendingLinks", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 
@@ -163,5 +166,8 @@ func TwoFactorScratchPost(ctx *context.Context) {
 		return
 	}
 
-	ctx.RenderWithErrDeprecated(ctx.Tr("auth.twofa_scratch_token_incorrect"), tplTwofaScratch, forms.TwoFactorScratchAuthForm{})
+	if u, err := user_model.GetUserByID(ctx, id); err == nil {
+		audit.RecordAs(ctx, u, audit_model.UserAuthenticationFailTwoFactor, u)
+	}
+	ctx.JSONError(ctx.Tr("auth.twofa_scratch_token_incorrect"))
 }

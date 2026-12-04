@@ -43,15 +43,16 @@ import (
 	"gitea.dev/services/mailer"
 	mailer_incoming "gitea.dev/services/mailer/incoming"
 	markup_service "gitea.dev/services/markup"
+	"gitea.dev/services/mergequeue"
 	mirror_service "gitea.dev/services/mirror"
 	"gitea.dev/services/oauth2_provider"
 	packages_spec "gitea.dev/services/packages/pkgspec"
 	pull_service "gitea.dev/services/pull"
 	release_service "gitea.dev/services/release"
 	repo_service "gitea.dev/services/repository"
-	"gitea.dev/services/repository/archiver"
 	"gitea.dev/services/task"
 	"gitea.dev/services/uinotification"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/services/webhook"
 	websocket_service "gitea.dev/services/websocket"
 )
@@ -128,7 +129,6 @@ func InitWebInstalled(ctx context.Context) {
 	mustInit(cache.Init)
 	mustInit(feed_service.Init)
 	mustInit(uinotification.Init)
-	mustInitCtx(ctx, archiver.Init)
 
 	external.RegisterRenderers()
 	markup.Init(markup_service.FormalRenderHelperFuncs())
@@ -158,6 +158,7 @@ func InitWebInstalled(ctx context.Context) {
 	mustInitCtx(ctx, mailer_incoming.Init)
 
 	mustInitCtx(ctx, syncAppConfForGit)
+	mustInitCtx(ctx, user_service.SyncForcedActivityVisibility)
 
 	mustInit(ssh.Init)
 
@@ -165,6 +166,7 @@ func InitWebInstalled(ctx context.Context) {
 	mustInit(svg.Init)
 
 	mustInitCtx(ctx, actions_service.Init)
+	mustInit(mergequeue.Init)
 
 	mustInit(repo_service.InitLicenseClassifier)
 
