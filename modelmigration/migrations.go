@@ -458,6 +458,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(380, "Repair Debian and RPM signing keys rejected by Sequoia", v29.RepairPackageSigningKeys),
 		newMigration(381, "Add pull_merge_queue_entry table", v29.AddPullMergeQueueEntryTable),
 		newMigration(382, "Update OwnerID as zero for repository level runner tokens", v29.UpdateOwnerIDOfRepoLevelRunnerTokens),
+		newMigration(383, "Drop repo_archiver table", v29.DropRepoArchiverTable),
 	}
 	return preparedMigrations
 }
