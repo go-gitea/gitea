@@ -29,7 +29,7 @@ func loadPagesAdminData(ctx *context.Context) bool {
 		ctx.ServerErrorAuto(err)
 		return false
 	}
-	ctx.Data["Title"] = ctx.Tr("admin.pages.title")
+	ctx.Data["Title"] = ctx.Tr("admin.pages")
 	ctx.Data["PageIsAdminPages"] = true
 	views := make([]*pagesInstanceView, 0, len(instances))
 	for _, instance := range instances {

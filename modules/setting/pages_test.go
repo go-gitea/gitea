@@ -16,8 +16,8 @@ func TestPagesStorageInheritsGlobalStorage(t *testing.T) {
 	cfg, err := NewConfigProviderFromData("[storage]\nSTORAGE_TYPE = minio\n")
 	assert.NoError(t, err)
 	assert.NoError(t, loadPagesFrom(cfg))
-	assert.Equal(t, MinioStorageType, Pages.Storage.Type)
-	assert.Equal(t, "pages/", Pages.Storage.MinioConfig.BasePath)
+	assert.Equal(t, S3StorageType, Pages.Storage.Type)
+	assert.Equal(t, "pages/", Pages.Storage.S3Config.BasePath)
 }
 
 func TestPagesDefaults(t *testing.T) {

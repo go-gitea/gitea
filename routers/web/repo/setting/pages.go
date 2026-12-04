@@ -62,7 +62,7 @@ func loadPagesSettingsData(ctx *context.Context) bool {
 		}
 	}
 
-	ctx.Data["Title"] = ctx.Tr("repo.settings.pages")
+	ctx.Data["Title"] = ctx.Tr("repo.settings.pages.menu.settings")
 	ctx.Data["PageIsSettingsPages"] = true
 	ctx.Data["PageIsSettingsPagesSettings"] = true
 	ctx.Data["PagesHasSite"] = hasSite
