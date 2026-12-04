@@ -104,8 +104,7 @@ func Test_BatchChecker(t *testing.T) {
 		assert.NoError(t, err)
 		defer tempRepo.Close()
 
-		checker, err := NewBatchChecker(t.Context(), tempRepo, "", LinguistAttributes)
-		assert.NoError(t, err)
+		checker := NewBatchChecker(t.Context(), tempRepo, "", LinguistAttributes)
 		defer checker.Close()
 		attributes, err := checker.CheckPath("i-am-a-python.p")
 		assert.NoError(t, err)
@@ -113,8 +112,7 @@ func Test_BatchChecker(t *testing.T) {
 	})
 
 	t.Run("Run git check-attr in bare repository", func(t *testing.T) {
-		checker, err := NewBatchChecker(ctx, gitRepo, commitID, LinguistAttributes)
-		assert.NoError(t, err)
+		checker := NewBatchChecker(ctx, gitRepo, commitID, LinguistAttributes)
 		defer checker.Close()
 
 		attributes, err := checker.CheckPath("i-am-a-python.p")

@@ -20,12 +20,6 @@ type catFileBatchCommand struct {
 	batch *catFileBatchCommunicator
 }
 
-var _ CatFileBatchCloser = (*catFileBatchCommand)(nil)
-
-func newCatFileBatchCommand(ctx context.Context, repo RepositoryFacade) *catFileBatchCommand {
-	return &catFileBatchCommand{ctx: ctx, repo: repo}
-}
-
 func (b *catFileBatchCommand) getBatch(callerInfo string) *catFileBatchCommunicator {
 	if b.batch != nil {
 		return b.batch

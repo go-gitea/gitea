@@ -149,9 +149,6 @@ func (repo *Repository) IsEmpty(ctx context.Context) (bool, error) {
 		WithRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
-		if gitcmd.IsErrorExitCode(err, 1) && err.Stderr() == "" {
-			return true, nil
-		}
 		return true, fmt.Errorf("check empty: %w", err)
 	}
 	return strings.TrimSpace(stdout) == "", nil
