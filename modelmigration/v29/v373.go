@@ -5,37 +5,64 @@ package v29
 
 import (
 	"context"
+	"math/big"
+	"strings"
 
 	"gitea.dev/modelmigration/base"
+	"gitea.dev/modules/log"
 
-	"xorm.io/xorm"
+	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
 )
 
-func AddRunnerGroups(_ context.Context, x base.EngineMigration) error {
-	type ActionRunner struct {
-		GroupID int64 `xorm:"INDEX NOT NULL DEFAULT 0"`
+// recertifyPublicKey re-signs the user ID self-signature if keybase/go-crypto (before 1.23.2) zero-padded its MPI, which Sequoia rejects
+func recertifyPublicKey(privateKey string) (string, error) {
+	entities, err := openpgp.ReadArmoredKeyRing(strings.NewReader(privateKey))
+	if err != nil {
+		return "", err
 	}
-	type ActionRunJob struct {
-		RunsOnGroup string `xorm:"VARCHAR(255) NOT NULL DEFAULT ''"`
+	entity := entities[0]
+	identity := entity.PrimaryIdentity()
+	signature := identity.SelfSignature.RSASignature
+	if int(signature.BitLength()) == new(big.Int).SetBytes(signature.Bytes()).BitLen() {
+		return "", nil
 	}
-	if _, err := x.SyncWithOptions(xorm.SyncOptions{
-		IgnoreConstrains:  true,
-		IgnoreDropIndices: true,
-	}, new(ActionRunner), new(ActionRunJob)); err != nil {
-		return err
+	if err := identity.SelfSignature.SignUserId(identity.Name, entity.PrimaryKey, entity.PrivateKey, nil); err != nil {
+		return "", err
 	}
 
-	type ActionRunnerGroup struct {
-		ID                      int64  `xorm:"pk autoincr"`
-		OwnerID                 int64  `xorm:"UNIQUE(owner_name) NOT NULL DEFAULT 0"`
-		Name                    string `xorm:"VARCHAR(255) NOT NULL"`
-		LowerName               string `xorm:"VARCHAR(255) UNIQUE(owner_name) NOT NULL"`
-		IncludesAllRepositories bool   `xorm:"NOT NULL DEFAULT false"`
+	var publicKey strings.Builder
+	armorWriter, _ := armor.Encode(&publicKey, openpgp.PublicKeyType, nil)
+	if err := entity.Serialize(armorWriter); err != nil {
+		return "", err
 	}
-	type ActionRunnerAccess struct {
-		ID      int64 `xorm:"pk autoincr"`
-		GroupID int64 `xorm:"UNIQUE(group_repo) NOT NULL"`
-		RepoID  int64 `xorm:"INDEX UNIQUE(group_repo) NOT NULL"`
+	armorWriter.Close()
+	return publicKey.String(), nil
+}
+
+func RepairPackageSigningKeys(_ctx context.Context, x base.EngineMigration) error {
+	type UserSetting struct {
+		UserID       int64
+		SettingKey   string
+		SettingValue string
 	}
-	return x.Sync(new(ActionRunnerGroup), new(ActionRunnerAccess)) // plain Sync, the ignore flags above would skip the unique indexes
+
+	var privateKeys []*UserSetting
+	if err := x.In("setting_key", "debian.key.private", "rpm.key.private").Find(&privateKeys); err != nil {
+		return err
+	}
+	for _, privateKey := range privateKeys {
+		publicKey, err := recertifyPublicKey(privateKey.SettingValue)
+		if err != nil {
+			log.Warn("Skipping unreadable %s of user %d: %v", privateKey.SettingKey, privateKey.UserID, err)
+			continue
+		}
+		if publicKey == "" {
+			continue
+		}
+		if _, err := x.Where("user_id = ? AND setting_key = ?", privateKey.UserID, strings.TrimSuffix(privateKey.SettingKey, "private")+"public").Update(&UserSetting{SettingValue: publicKey}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

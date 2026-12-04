@@ -28,7 +28,14 @@ func newRedisBackend(config string, maxLifetime int64) (*redisBackend, error) {
 		prefix:      uri.Query().Get("prefix"),
 		maxLifetime: time.Duration(maxLifetime) * time.Second,
 	}
-	return b, b.client.Ping(graceful.GetManager().ShutdownContext()).Err()
+	var err error
+	for range 10 {
+		if err = b.client.Ping(graceful.GetManager().ShutdownContext()).Err(); err == nil {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	return b, err
 }
 
 func (b *redisBackend) load(sid string) ([]byte, error) {

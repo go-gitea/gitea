@@ -41,7 +41,7 @@ func RunnerGroups(ctx *context.Context) {
 	ctx.Data["RunnerGroups"] = groups
 	ctx.Data["RunnerGroupRunnerCounts"] = runners
 	ctx.Data["RunnerGroupRepoCounts"] = repos
-	ctx.HTML(http.StatusOK, rCtx.RunnersTemplate)
+	ctx.HTML(http.StatusOK, rCtx.Template)
 }
 
 func RunnerGroupCreate(ctx *context.Context) {
@@ -52,7 +52,7 @@ func RunnerGroupCreate(ctx *context.Context) {
 	}
 	switch group, err := actions_model.CreateRunnerGroup(ctx, rCtx.OwnerID, ctx.FormTrim("name")); {
 	case err == nil:
-		ctx.JSONRedirect(fmt.Sprintf("%s/%d", rCtx.RunnerGroupsLink, group.ID))
+		ctx.JSONRedirect(fmt.Sprintf("%s/runner-groups/%d", rCtx.LinkPrefix, group.ID))
 	case errors.Is(err, util.ErrInvalidArgument):
 		ctx.JSONError(ctx.Tr("actions.runners.groups.name_invalid"))
 	case errors.Is(err, util.ErrAlreadyExist):
@@ -92,7 +92,7 @@ func RunnerGroupEdit(ctx *context.Context) {
 	ctx.Data["RunnerGroupMemberIDs"] = container.FilterSlice(candidates, func(runner *actions_model.ActionRunner) (int64, bool) {
 		return runner.ID, runner.GroupID == group.ID
 	})
-	ctx.HTML(http.StatusOK, rCtx.RunnersTemplate)
+	ctx.HTML(http.StatusOK, rCtx.Template)
 }
 
 func RunnerGroupEditPost(ctx *context.Context) {
@@ -125,7 +125,7 @@ func RunnerGroupDelete(ctx *context.Context) {
 	switch err := actions_model.DeleteRunnerGroup(ctx, group); {
 	case err == nil:
 		ctx.Flash.Success(ctx.Tr("actions.runners.groups.delete_success"))
-		ctx.JSONRedirect(rCtx.RunnerGroupsLink)
+		ctx.JSONRedirect(rCtx.LinkPrefix + "/runner-groups")
 	case errors.Is(err, util.ErrInvalidArgument):
 		ctx.JSONError(ctx.Tr("actions.runners.groups.delete_not_empty"))
 	default:
