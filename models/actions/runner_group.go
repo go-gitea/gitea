@@ -55,18 +55,15 @@ func groupGrantsCond(repoCond builder.Cond) builder.Cond {
 	return builder.Eq{"includes_all_repositories": true}.Or(builder.In("id", builder.Select("group_id").From("action_runner_access").Where(repoCond)))
 }
 
-// FindVisibleRunnerGroups returns the owner's groups and the global groups granting one of its repositories, narrowed to repoID and groupID when set
+// FindVisibleRunnerGroups lists the owner's groups and the global ones granting its repositories, repoID and groupID narrow them when set
 func FindVisibleRunnerGroups(ctx context.Context, ownerID, repoID, groupID int64) ([]*ActionRunnerGroup, error) {
 	grants := groupGrantsCond(builder.In("repo_id", builder.Select("id").From("repository").Where(builder.Eq{"owner_id": ownerID})))
 	cond := builder.Eq{"owner_id": ownerID}.Or(builder.Eq{"owner_id": 0}.And(grants))
 	if repoID != 0 {
 		cond = builder.In("owner_id", 0, ownerID).And(groupGrantsCond(builder.Eq{"repo_id": repoID}))
 	}
-	if groupID != 0 {
-		cond = cond.And(builder.Eq{"id": groupID})
-	}
 	var groups []*ActionRunnerGroup
-	err := db.GetEngine(ctx).Where(cond).Asc("name").Find(&groups)
+	err := db.GetEngine(ctx).Where(cond).Asc("name").Find(&groups, &ActionRunnerGroup{ID: groupID})
 	return groups, err
 }
 
@@ -102,18 +99,15 @@ func lockRunnerGroup(ctx context.Context, group *ActionRunnerGroup) error {
 		return err
 	}
 	exists, err := db.ExistByID[ActionRunnerGroup](ctx, group.ID)
-	if err != nil {
+	if err != nil || exists {
 		return err
 	}
-	if !exists {
-		return util.NewNotExistErrorf("the runner group no longer exists")
-	}
-	return nil
+	return util.NewNotExistErrorf("the runner group no longer exists")
 }
 
 func setRunnerGroupMembers(ctx context.Context, group *ActionRunnerGroup, runnerIDs []int64) error {
 	if len(runnerIDs) > 0 {
-		inScopeCount, err := db.GetEngine(ctx).Where(builder.Eq{"owner_id": group.OwnerID, "repo_id": 0}.And(builder.In("id", runnerIDs))).Count(new(ActionRunner))
+		inScopeCount, err := db.GetEngine(ctx).Where(builder.Eq{"id": runnerIDs, "owner_id": group.OwnerID, "repo_id": 0}).Count(new(ActionRunner))
 		if err != nil {
 			return err
 		}
@@ -121,11 +115,8 @@ func setRunnerGroupMembers(ctx context.Context, group *ActionRunnerGroup, runner
 			return util.NewPermissionDeniedErrorf("runner is outside the group's scope")
 		}
 	}
-	if _, err := db.GetEngine(ctx).Where(builder.Eq{"group_id": group.ID}.And(builder.NotIn("id", runnerIDs))).Cols("group_id").Update(&ActionRunner{GroupID: 0}); err != nil {
+	if _, err := db.GetEngine(ctx).Where(builder.Eq{"group_id": group.ID}.And(builder.NotIn("id", runnerIDs))).Cols("group_id").Update(&ActionRunner{GroupID: 0}); err != nil || len(runnerIDs) == 0 {
 		return err
-	}
-	if len(runnerIDs) == 0 {
-		return nil
 	}
 	_, err := db.GetEngine(ctx).In("id", runnerIDs).Cols("group_id").Update(&ActionRunner{GroupID: group.ID})
 	return err
@@ -133,11 +124,7 @@ func setRunnerGroupMembers(ctx context.Context, group *ActionRunnerGroup, runner
 
 func setRunnerAccess(ctx context.Context, group *ActionRunnerGroup, repoIDs []int64) error {
 	if len(repoIDs) > 0 {
-		inScope := builder.In("id", repoIDs)
-		if group.OwnerID != 0 {
-			inScope = inScope.And(builder.Eq{"owner_id": group.OwnerID})
-		}
-		inScopeCount, err := db.GetEngine(ctx).Where(inScope).Count(new(repo_model.Repository))
+		inScopeCount, err := db.GetEngine(ctx).In("id", repoIDs).Count(&repo_model.Repository{OwnerID: group.OwnerID}) // a global group's zero OwnerID matches any owner
 		if err != nil {
 			return err
 		}
@@ -195,7 +182,7 @@ func CreateRunnerGroup(ctx context.Context, ownerID int64, name string) (*Action
 		return nil, util.NewInvalidArgumentErrorf("invalid runner group name %q", name)
 	}
 	group := &ActionRunnerGroup{OwnerID: ownerID, Name: name, LowerName: strings.ToLower(name)}
-	exists, err := db.Exist[ActionRunnerGroup](ctx, builder.Eq{"lower_name": group.LowerName, "owner_id": []int64{ownerID, 0}}) // owners can't take a global name, but global names may shadow owner ones so users can't squat them
+	exists, err := db.Exist[ActionRunnerGroup](ctx, builder.Eq{"lower_name": group.LowerName, "owner_id": []int64{ownerID, 0}}) // a global group may reuse an owner's name, else owners could squat names
 	if err != nil {
 		return nil, err
 	}
@@ -223,14 +210,11 @@ func DeleteRunnerGroup(ctx context.Context, group *ActionRunnerGroup) error {
 
 func DeleteRunnerGroupsByOwner(ctx context.Context, ownerID int64) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
-		groupIDs, err := db.FindIDs(ctx, "action_runner_group", "id", builder.Eq{"owner_id": ownerID})
-		if err != nil || len(groupIDs) == 0 {
+		ownerGroups := builder.Select("id").From("action_runner_group").Where(builder.Eq{"owner_id": ownerID})
+		if _, err := db.GetEngine(ctx).Where(builder.In("group_id", ownerGroups)).Delete(new(ActionRunnerAccess)); err != nil {
 			return err
 		}
-		if err := db.DeleteByIDs[ActionRunnerGroup](ctx, groupIDs...); err != nil {
-			return err
-		}
-		_, err = db.GetEngine(ctx).In("group_id", groupIDs).Delete(new(ActionRunnerAccess))
+		_, err := db.GetEngine(ctx).Where(builder.Eq{"owner_id": ownerID}).Delete(new(ActionRunnerGroup))
 		return err
 	})
 }

@@ -973,6 +973,12 @@ func Routes() *web.Router {
 		SignInRequired: setting.Service.RequireSignInViewStrict,
 	}))
 
+	addRunnerGroupRoutes := func() {
+		m.Get("", shared.ListRunnerGroups)
+		m.Get("/{runner_group_id}", shared.GetRunnerGroup)
+		m.Get("/{runner_group_id}/runners", shared.ListRunnerGroupRunners)
+	}
+
 	addActionsRoutes := func(
 		m *web.Router,
 		reqReaderCheck func(ctx *context.APIContext),
@@ -1772,11 +1778,7 @@ func Routes() *web.Router {
 				reqOrgOwnership(),
 				org.NewAction(),
 			)
-			m.Group("/actions/runner-groups", func() {
-				m.Get("", org.ListRunnerGroups)
-				m.Get("/{runner_group_id}", org.GetRunnerGroup)
-				m.Get("/{runner_group_id}/runners", org.ListRunnerGroupRunners)
-			}, reqToken(), reqOrgOwnership())
+			m.Group("/actions/runner-groups", addRunnerGroupRoutes, reqToken(), reqOrgOwnership())
 			m.Group("/public_members", func() {
 				m.Get("", org.ListPublicMembers)
 				m.Combo("/{username}").Get(org.IsPublicMember).
@@ -1892,11 +1894,7 @@ func Routes() *web.Router {
 					m.Delete("/{runner_id}", admin.DeleteRunner)
 					m.Patch("/{runner_id}", bind(api.EditActionRunnerOption{}), admin.UpdateRunner)
 				})
-				m.Group("/runner-groups", func() {
-					m.Get("", admin.ListRunnerGroups)
-					m.Get("/{runner_group_id}", admin.GetRunnerGroup)
-					m.Get("/{runner_group_id}/runners", admin.ListRunnerGroupRunners)
-				})
+				m.Group("/runner-groups", addRunnerGroupRoutes)
 				m.Get("/runs", admin.ListWorkflowRuns)
 				m.Get("/jobs", admin.ListWorkflowJobs)
 				m.Group("/variables", func() {

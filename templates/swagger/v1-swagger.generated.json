@@ -83,6 +83,20 @@
         ],
         "summary": "List the global runner groups",
         "operationId": "getAdminRunnerGroups",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "$ref": "#/responses/RunnerGroupList"
@@ -2141,6 +2155,18 @@
             "type": "string",
             "description": "only return the groups that can run jobs of this repository of the organization",
             "name": "visible_to_repository",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
             "in": "query"
           }
         ],

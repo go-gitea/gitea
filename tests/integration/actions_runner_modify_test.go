@@ -11,11 +11,14 @@ import (
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -216,6 +219,7 @@ func TestActionsRunnerModify(t *testing.T) {
 	})
 
 	t.Run("RunnerGroups", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
 		adminGroupsURL := "/-/admin/actions/runner-groups"
 		orgGroupsURL := "/org/org3/settings/actions/runner-groups"
 
@@ -237,7 +241,7 @@ func TestActionsRunnerModify(t *testing.T) {
 		}
 		runner := &actions_model.ActionRunner{Name: "grouped-runner", TokenHash: "h", UUID: "h"}
 		require.NoError(t, actions_model.CreateRunner(ctx, runner))
-		resp = sessionAdmin.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/%d", adminGroupsURL, group.ID)), http.StatusOK)
+		resp = sessionAdmin.MakeRequest(t, NewRequestf(t, "GET", "%s/%d", adminGroupsURL, group.ID), http.StatusOK)
 		assert.Contains(t, resp.Body.String(), "grouped-runner")
 
 		updateGroup(t, orgGroupsURL, orgGroup.ID, "", http.StatusBadRequest)
@@ -253,5 +257,11 @@ func TestActionsRunnerModify(t *testing.T) {
 		doAction(t, sessionAdmin, adminGroupsURL, group.ID, "delete", http.StatusOK)
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerGroup{ID: group.ID})
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: group.ID})
+		for action, count := range map[audit_model.Action]int{
+			audit_model.SystemRunnerGroupAdd: 1, audit_model.SystemRunnerGroupUpdate: 2, audit_model.SystemRunnerGroupRemove: 1,
+			audit_model.OrganizationRunnerGroupAdd: 1, audit_model.OrganizationRunnerGroupUpdate: 0,
+		} {
+			unittest.AssertCount(t, &audit_model.Event{Action: action}, count)
+		}
 	})
 }

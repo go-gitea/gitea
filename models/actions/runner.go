@@ -200,8 +200,7 @@ func (r *ActionRunner) GenerateAndFillToken() {
 	r.Token, r.TokenHash, _ = auth_model.GenerateToken()
 }
 
-// CanRunJob requires Group to be loaded.
-// See https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idruns-on
+// CanRunJob requires Group to be loaded, see https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idruns-on
 func (r *ActionRunner) CanRunJob(runsOnGroup string, runsOnLabels []string) bool {
 	if runsOnGroup == "" && len(runsOnLabels) == 0 {
 		return false
@@ -223,9 +222,10 @@ func init() {
 // FindRunnerOptions
 // ownerID == 0 and repoID == 0 means any runner including global runners
 // repoID != 0 and WithAvailable == false means any runner for the given repo
-// repoID != 0 and WithAvailable == true means any runner for the given repo, parent user/org, and global runners, grouped ones only if their group grants the repo
+// repoID != 0 and WithAvailable == true means any runner for the given repo, parent user/org, and global runners
 // ownerID != 0 and repoID == 0 and WithAvailable == false means any runner for the given user/org
-// ownerID != 0 and repoID == 0 and WithAvailable == true means any runner for the given user/org and global runners, grouped global ones only if their group grants one of its repos
+// ownerID != 0 and repoID == 0 and WithAvailable == true means any runner for the given user/org and global runners
+// WithAvailable only includes a grouped runner if its group grants the repo, or for an owner all repos or one of its repos
 type FindRunnerOptions struct {
 	db.ListOptions
 	IDs           []int64
@@ -236,6 +236,7 @@ type FindRunnerOptions struct {
 	Filter        string
 	IsOnline      optional.Option[bool]
 	IsDisabled    optional.Option[bool]
+	GlobalOnly    bool // ignored if RepoID or OwnerID is set
 	WithAvailable bool // not only runners belong to, but also runners can be used
 }
 
@@ -268,6 +269,8 @@ func (opts FindRunnerOptions) ToConds() builder.Cond {
 			c = c.Or(builder.Eq{"repo_id": 0, "owner_id": 0}.And(runnerGroupGrantsCond(builder.In("repo_id", builder.Select("id").From("repository").Where(builder.Eq{"owner_id": opts.OwnerID})))))
 		}
 		cond = cond.And(c)
+	} else if opts.GlobalOnly {
+		cond = cond.And(builder.Eq{"repo_id": 0, "owner_id": 0})
 	}
 
 	if opts.Filter != "" {

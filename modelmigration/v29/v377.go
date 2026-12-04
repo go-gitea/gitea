@@ -11,7 +11,7 @@ import (
 	"xorm.io/xorm"
 )
 
-func AddRunnerGroups(_ context.Context, x base.EngineMigration) error {
+func AddRunnerGroups(_ctx context.Context, x base.EngineMigration) error {
 	type ActionRunner struct {
 		GroupID int64 `xorm:"INDEX NOT NULL DEFAULT 0"`
 	}
@@ -37,5 +37,5 @@ func AddRunnerGroups(_ context.Context, x base.EngineMigration) error {
 		GroupID int64 `xorm:"UNIQUE(group_repo) NOT NULL"`
 		RepoID  int64 `xorm:"INDEX UNIQUE(group_repo) NOT NULL"`
 	}
-	return x.Sync(new(ActionRunnerGroup), new(ActionRunnerAccess)) // plain Sync, the ignore flags above would skip the unique indexes
+	return x.Sync(new(ActionRunnerGroup), new(ActionRunnerAccess)) // IgnoreConstrains above would skip the unique indexes
 }

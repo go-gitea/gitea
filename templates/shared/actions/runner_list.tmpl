@@ -99,7 +99,7 @@
 						<td>
 							<span class="flex-text-inline tw-flex-wrap">{{range .AgentLabels}}<span class="ui label">{{.}}</span>{{end}}</span>
 						</td>
-						{{if not $.RunnerRepoID}}<td>{{if .Group}}<span class="gt-ellipsis tw-inline-block tw-max-w-[10em]" data-tooltip-content="{{.Group.Name}}">{{.Group.Name}}</span>{{end}}</td>{{end}}
+						{{if not $.RunnerRepoID}}<td>{{if .Group}}<span class="gt-ellipsis tw-block tw-max-w-[10em]" data-tooltip-content="{{.Group.Name}}">{{.Group.Name}}</span>{{end}}</td>{{end}}
 						<td>{{if .LastOnline}}{{DateUtils.TimeSince .LastOnline}}{{else}}{{ctx.Locale.Tr "never"}}{{end}}</td>
 						<td>
 							{{if .EditableInContext $.RunnerOwnerID $.RunnerRepoID}}

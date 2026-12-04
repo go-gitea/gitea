@@ -14,22 +14,23 @@ import (
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 )
 
 func RunnerGroups(ctx *context.Context) {
-	rCtx, err := getRunnersCtx(ctx)
+	scope, err := getSettingsScope(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	groups, err := actions_model.FindRunnerGroups(ctx, rCtx.OwnerID)
+	groups, err := actions_model.FindRunnerGroups(ctx, scope.OwnerID)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	runners, repos, err := actions_model.CountRunnerGroupUsage(ctx, rCtx.OwnerID)
+	runners, repos, err := actions_model.CountRunnerGroupUsage(ctx, scope.OwnerID)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -41,18 +42,19 @@ func RunnerGroups(ctx *context.Context) {
 	ctx.Data["RunnerGroups"] = groups
 	ctx.Data["RunnerGroupRunnerCounts"] = runners
 	ctx.Data["RunnerGroupRepoCounts"] = repos
-	ctx.HTML(http.StatusOK, rCtx.Template)
+	ctx.HTML(http.StatusOK, scope.Template)
 }
 
 func RunnerGroupCreate(ctx *context.Context) {
-	rCtx, err := getRunnersCtx(ctx)
+	scope, err := getSettingsScope(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	switch group, err := actions_model.CreateRunnerGroup(ctx, rCtx.OwnerID, ctx.FormTrim("name")); {
+	switch group, err := actions_model.CreateRunnerGroup(ctx, scope.OwnerID, ctx.FormTrim("name")); {
 	case err == nil:
-		ctx.JSONRedirect(fmt.Sprintf("%s/runner-groups/%d", rCtx.LinkPrefix, group.ID))
+		audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupAdd, "runner_group", group.Name)
+		ctx.JSONRedirect(fmt.Sprintf("%s/runner-groups/%d", scope.LinkPrefix, group.ID))
 	case errors.Is(err, util.ErrInvalidArgument):
 		ctx.JSONError(ctx.Tr("actions.runners.groups.name_invalid"))
 	case errors.Is(err, util.ErrAlreadyExist):
@@ -63,7 +65,7 @@ func RunnerGroupCreate(ctx *context.Context) {
 }
 
 func RunnerGroupEdit(ctx *context.Context) {
-	rCtx, group := runnerGroupInScope(ctx)
+	scope, group := runnerGroupInScope(ctx)
 	if group == nil {
 		return
 	}
@@ -92,7 +94,7 @@ func RunnerGroupEdit(ctx *context.Context) {
 	ctx.Data["RunnerGroupMemberIDs"] = container.FilterSlice(candidates, func(runner *actions_model.ActionRunner) (int64, bool) {
 		return runner.ID, runner.GroupID == group.ID
 	})
-	ctx.HTML(http.StatusOK, rCtx.Template)
+	ctx.HTML(http.StatusOK, scope.Template)
 }
 
 func RunnerGroupEditPost(ctx *context.Context) {
@@ -108,6 +110,7 @@ func RunnerGroupEditPost(ctx *context.Context) {
 	}
 	switch err := actions_model.UpdateRunnerGroup(ctx, group, ctx.FormString("repo_access") == "all", repoIDs, runnerIDs); {
 	case err == nil:
+		audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupUpdate, "runner_group", group.Name)
 		ctx.Flash.Success(ctx.Tr("actions.runners.groups.update_success"))
 		ctx.JSONRedirect("")
 	case errors.Is(err, util.ErrPermissionDenied):
@@ -118,14 +121,15 @@ func RunnerGroupEditPost(ctx *context.Context) {
 }
 
 func RunnerGroupDelete(ctx *context.Context) {
-	rCtx, group := runnerGroupInScope(ctx)
+	scope, group := runnerGroupInScope(ctx)
 	if group == nil {
 		return
 	}
 	switch err := actions_model.DeleteRunnerGroup(ctx, group); {
 	case err == nil:
+		audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupRemove, "runner_group", group.Name)
 		ctx.Flash.Success(ctx.Tr("actions.runners.groups.delete_success"))
-		ctx.JSONRedirect(rCtx.LinkPrefix + "/runner-groups")
+		ctx.JSONRedirect(scope.LinkPrefix + "/runner-groups")
 	case errors.Is(err, util.ErrInvalidArgument):
 		ctx.JSONError(ctx.Tr("actions.runners.groups.delete_not_empty"))
 	default:
@@ -133,8 +137,8 @@ func RunnerGroupDelete(ctx *context.Context) {
 	}
 }
 
-func runnerGroupInScope(ctx *context.Context) (*runnersCtx, *actions_model.ActionRunnerGroup) {
-	rCtx, err := getRunnersCtx(ctx)
+func runnerGroupInScope(ctx *context.Context) (*settingsScope, *actions_model.ActionRunnerGroup) {
+	scope, err := getSettingsScope(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return nil, nil
@@ -144,9 +148,9 @@ func runnerGroupInScope(ctx *context.Context) (*runnersCtx, *actions_model.Actio
 		ctx.ServerErrorAuto(err)
 		return nil, nil
 	}
-	if group == nil || group.OwnerID != rCtx.OwnerID {
+	if group == nil || group.OwnerID != scope.OwnerID {
 		ctx.NotFound()
 		return nil, nil
 	}
-	return rCtx, group
+	return scope, group
 }

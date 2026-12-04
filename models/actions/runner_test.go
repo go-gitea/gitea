@@ -50,9 +50,11 @@ func TestCanRunJob(t *testing.T) {
 	assert.False(t, runner.CanRunJob("", nil))
 	assert.False(t, runner.CanRunJob("cpu", []string{"linux"}))
 	assert.False(t, (&ActionRunner{AgentLabels: []string{"gpu"}}).CanRunJob("gpu", nil))
+	assert.True(t, runner.CanRunJob("ent/gpu", nil))
 	assert.True(t, runner.CanRunJob("enterprise/gpu", nil))
 	assert.False(t, runner.CanRunJob("org/gpu", nil))
 	ownerRunner := &ActionRunner{Group: &ActionRunnerGroup{OwnerID: 3, LowerName: "gpu"}}
+	assert.True(t, ownerRunner.CanRunJob("org/gpu", nil))
 	assert.True(t, ownerRunner.CanRunJob("organization/gpu", nil))
 	assert.False(t, ownerRunner.CanRunJob("ent/gpu", nil))
 	assert.False(t, (&ActionRunner{Group: &ActionRunnerGroup{LowerName: "s"}}).CanRunJob("ſ", nil))

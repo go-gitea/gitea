@@ -236,12 +236,6 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 	if db.InTransaction(ctx) {
 		return nil, nil, errors.New("CreateTaskForRunner must not be called within a database transaction")
 	}
-	jobCond := builder.NewCond()
-	if runner.RepoID != 0 {
-		jobCond = builder.Eq{"repo_id": runner.RepoID}
-	} else if runner.OwnerID != 0 {
-		jobCond = builder.In("repo_id", builder.Select("id").From("repository").Where(builder.Eq{"owner_id": runner.OwnerID}))
-	}
 	if err := (RunnerList{runner}).LoadGroups(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -257,8 +251,6 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 				Where(builder.Eq{"group_id": runner.GroupID})))
 	}
 	groupCond := builder.Eq{"`action_run_job`.runs_on_group": runsOnGroups}.And(accessCond)
-	claimCond := builder.And(jobCond, accessCond, builder.Exists(builder.Select("1").From("action_runner").
-		Where(builder.Eq{"id": runner.ID, "group_id": runner.GroupID, "is_disabled": false}.And(builder.Eq{"deleted": 0}.Or(builder.IsNull{"deleted"})))))
 
 	// TODO: a more efficient way to filter labels
 	log.Trace("runner labels: %v", runner.AgentLabels)
@@ -280,7 +272,7 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 			if !runner.CanRunJob(v.RunsOnGroup, v.RunsOn) {
 				continue
 			}
-			task, cancelled, err := claimJobForRunner(ctx, runner, v, claimCond)
+			task, cancelled, err := claimJobForRunner(ctx, runner, v)
 			if cancelled {
 				cancelledJobs = append(cancelledJobs, v)
 			}
@@ -302,8 +294,8 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 // claimJobForRunner attempts to atomically claim job for runner inside its own
 // transaction. Returns the task on success, cancelled when the job's repository
 // has Actions disabled, or neither when another runner wins the optimistic-lock
-// race or claimCond no longer holds (the caller should try the next candidate job).
-func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRunJob, claimCond builder.Cond) (*ActionTask, bool, error) {
+// race or the runner stopped serving the job (the caller should try the next candidate job).
+func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRunJob) (*ActionTask, bool, error) {
 	var resultTask *ActionTask
 	var cancelled bool
 
@@ -321,6 +313,11 @@ func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRun
 			affected, err := UpdateRunJob(ctx, job, builder.Eq{"task_id": 0, "status": StatusWaiting}, "status", "stopped")
 			cancelled = err == nil && affected == 1
 			return err
+		}
+		if serves, err := runnerStillServes(ctx, runner, job); err != nil {
+			return err
+		} else if !serves {
+			return errJobAlreadyClaimed
 		}
 
 		now := timeutil.TimeStampNow()
@@ -373,7 +370,7 @@ func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRun
 		}
 
 		job.TaskID = task.ID
-		n, err := UpdateRunJob(ctx, job, builder.And(builder.Eq{"task_id": 0}, builder.Eq{"status": StatusWaiting}, claimCond))
+		n, err := UpdateRunJob(ctx, job, builder.And(builder.Eq{"task_id": 0}, builder.Eq{"status": StatusWaiting}))
 		if err != nil {
 			return err
 		}
@@ -392,6 +389,18 @@ func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRun
 		return nil, false, err
 	}
 	return resultTask, cancelled, nil
+}
+
+// runnerStillServes is a plain read, the same conditions in the claim UPDATE would make MySQL lock the rows they read until commit
+func runnerStillServes(ctx context.Context, runner *ActionRunner, job *ActionRunJob) (bool, error) {
+	if runner.OwnerID != 0 && runner.OwnerID != job.Run.Repo.OwnerID {
+		return false, nil
+	}
+	cond := builder.And(builder.Eq{"id": runner.ID, "group_id": runner.GroupID, "is_disabled": false})
+	if runner.GroupID != 0 {
+		cond = cond.And(runnerGroupGrantsCond(builder.Eq{"repo_id": job.RepoID}))
+	}
+	return db.Exist[ActionRunner](ctx, cond)
 }
 
 // ReleaseTaskForRunner reverts a freshly-claimed but undelivered task: it deletes

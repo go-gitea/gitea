@@ -144,12 +144,12 @@ func (*ActionRunJob) TableIndices() []*schemas.Index {
 	return []*schemas.Index{pickupIndex}
 }
 
-// RunsOnLabelsWithGroup lists the lowercased group after the labels, the API showed the group as a label before runner groups
+// RunsOnLabelsWithGroup keeps the group as the last label, as the API returned it before runner groups
 func (job *ActionRunJob) RunsOnLabelsWithGroup(prefix string) []string {
 	if job.RunsOnGroup == "" {
 		return job.RunsOn
 	}
-	return append(slices.Clone(job.RunsOn), prefix+job.RunsOnGroup)
+	return slices.Concat(job.RunsOn, []string{prefix + job.RunsOnGroup})
 }
 
 func (job *ActionRunJob) RunsOnDisplay() []string {

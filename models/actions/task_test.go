@@ -381,28 +381,26 @@ func TestReleaseTaskForRunner(t *testing.T) {
 	}
 }
 
+func insertWaitingJob(t *testing.T, job *ActionRunJob) {
+	t.Helper()
+	run := &ActionRun{RepoID: job.RepoID}
+	require.NoError(t, db.Insert(t.Context(), run))
+	job.RunID, job.Status, job.WorkflowPayload = run.ID, StatusWaiting, []byte("jobs: {job: {}}")
+	require.NoError(t, db.Insert(t.Context(), job, &repo_model.RepoUnit{RepoID: job.RepoID, Type: unit.TypeActions}))
+}
+
 func TestCreateTaskForRunnerGroupAccess(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 
-	run := &ActionRun{RepoID: 1}
-	require.NoError(t, db.Insert(t.Context(), run))
-
-	job := &ActionRunJob{
-		RunID:           run.ID,
-		RepoID:          run.RepoID,
-		Status:          StatusWaiting,
-		RunsOnGroup:     "gpu",
-		WorkflowPayload: []byte("jobs: {job: {}}"),
-	}
-	require.NoError(t, db.Insert(t.Context(), job))
-	require.NoError(t, db.Insert(t.Context(), &repo_model.RepoUnit{RepoID: run.RepoID, Type: unit.TypeActions}))
+	job := &ActionRunJob{RepoID: 1, RunsOnGroup: "gpu"}
+	insertWaitingJob(t, job)
 
 	group, err := CreateRunnerGroup(t.Context(), 0, "gpu")
 	require.NoError(t, err)
 	runner := &ActionRunner{UUID: "grouped", GroupID: group.ID, TokenHash: "grouped"}
 	require.NoError(t, db.Insert(t.Context(), runner))
 
-	repoOwner := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: run.RepoID}).OwnerID
+	repoOwner := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: job.RepoID}).OwnerID
 	available := func(opts FindRunnerOptions) bool {
 		opts.IDs, opts.WithAvailable = []int64{runner.ID}, true
 		runners, err := db.Find[ActionRunner](t.Context(), opts)
@@ -414,12 +412,12 @@ func TestCreateTaskForRunnerGroupAccess(t *testing.T) {
 	task, _, err := CreateTaskForRunner(t.Context(), runner)
 	require.NoError(t, err)
 	require.Nil(t, task)
-	assert.False(t, available(FindRunnerOptions{RepoID: run.RepoID}))
+	assert.False(t, available(FindRunnerOptions{RepoID: job.RepoID}))
 	assert.True(t, available(FindRunnerOptions{OwnerID: repoOwner}))
 
 	beforeVersion, err := GetTasksVersionByScope(t.Context(), 0, 0)
 	require.NoError(t, err)
-	require.NoError(t, UpdateRunnerGroup(t.Context(), group, false, []int64{run.RepoID}, []int64{runner.ID}))
+	require.NoError(t, UpdateRunnerGroup(t.Context(), group, false, []int64{job.RepoID}, []int64{runner.ID}))
 	unittest.AssertNotExistsBean(t, &ActionRunnerAccess{GroupID: group.ID, RepoID: 2})
 	afterVersion, err := GetTasksVersionByScope(t.Context(), 0, 0)
 	require.NoError(t, err)
@@ -436,26 +434,18 @@ func TestCreateTaskForRunnerGroupAccess(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, task, "a group including all repositories serves unlisted ones")
 	assert.Equal(t, job.ID, task.JobID)
-	assert.True(t, available(FindRunnerOptions{RepoID: run.RepoID}))
+	assert.True(t, available(FindRunnerOptions{RepoID: job.RepoID}))
 }
 
 func TestCreateTaskForRunnerRechecksRunnerScopeAtClaim(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 
-	run := &ActionRun{RepoID: 1}
-	require.NoError(t, db.Insert(t.Context(), run))
-	require.NoError(t, db.Insert(t.Context(), &ActionRunJob{
-		RunID:           run.ID,
-		RepoID:          run.RepoID,
-		Status:          StatusWaiting,
-		RunsOn:          []string{"ubuntu-latest"},
-		WorkflowPayload: []byte("jobs: {job: {}}"),
-	}))
-	require.NoError(t, db.Insert(t.Context(), &repo_model.RepoUnit{RepoID: run.RepoID, Type: unit.TypeActions}))
-	repoOwner := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: run.RepoID}).OwnerID
+	job := &ActionRunJob{RepoID: 1, RunsOn: []string{"ubuntu-latest"}}
+	insertWaitingJob(t, job)
+	repoOwner := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: job.RepoID}).OwnerID
 	group, err := CreateRunnerGroup(t.Context(), repoOwner, "gpu")
 	require.NoError(t, err)
-	access := &ActionRunnerAccess{GroupID: group.ID, RepoID: run.RepoID}
+	access := &ActionRunnerAccess{GroupID: group.ID, RepoID: job.RepoID}
 	require.NoError(t, db.Insert(t.Context(), access))
 	runner := &ActionRunner{UUID: "owner-scoped", OwnerID: repoOwner, GroupID: group.ID, AgentLabels: []string{"ubuntu-latest"}, TokenHash: "owner-scoped"}
 	require.NoError(t, db.Insert(t.Context(), runner))
@@ -468,14 +458,14 @@ func TestCreateTaskForRunnerRechecksRunnerScopeAtClaim(t *testing.T) {
 		applied, reverted any
 		id                int64
 	}{
-		{"UPDATE repository SET owner_id = ? WHERE id = ?", repoOwner + 1, repoOwner, run.RepoID},
+		{"UPDATE repository SET owner_id = ? WHERE id = ?", repoOwner + 1, repoOwner, job.RepoID},
 		{"UPDATE action_runner SET is_disabled = ? WHERE id = ?", true, false, runner.ID},
 		{"UPDATE action_runner SET deleted = ? WHERE id = ?", timeutil.TimeStampNow(), nil, runner.ID},
-		{"UPDATE action_runner_access SET repo_id = ? WHERE id = ?", int64(2), run.RepoID, access.ID},
+		{"UPDATE action_runner_access SET repo_id = ? WHERE id = ?", int64(2), job.RepoID, access.ID},
 		{"UPDATE action_runner SET group_id = ? WHERE id = ?", int64(0), group.ID, runner.ID},
 	} {
 		set := func(value any) {
-			_, err := db.GetEngine(t.Context()).Exec(change.query, value, change.id)
+			_, err := db.Exec(t.Context(), change.query, value, change.id)
 			require.NoError(t, err)
 		}
 		hook.change = func() { set(change.applied) }
@@ -488,20 +478,28 @@ func TestCreateTaskForRunnerRechecksRunnerScopeAtClaim(t *testing.T) {
 
 	task, _, err := CreateTaskForRunner(t.Context(), runner)
 	require.NoError(t, err)
-	assert.NotNil(t, task)
+	require.NotNil(t, task)
+	require.NotEmpty(t, hook.claimSQL)
+	assert.NotContains(t, hook.claimSQL, "SELECT", "a subquery in the claim would make MySQL lock the rows it reads")
 }
 
-type beforeTaskClaim struct{ change func() }
+type beforeTaskClaim struct {
+	change   func()
+	claimSQL string
+}
 
 func (h *beforeTaskClaim) BeforeProcess(c *contexts.ContextHook) (context.Context, error) {
 	if change := h.change; change != nil && c.SQL == "BEGIN TRANSACTION" {
 		h.change = nil
 		change()
 	}
+	if strings.HasPrefix(c.SQL, "UPDATE `action_run_job`") {
+		h.claimSQL = c.SQL
+	}
 	return c.Ctx, nil
 }
 
-func (*beforeTaskClaim) AfterProcess(*contexts.ContextHook) error { return nil }
+func (*beforeTaskClaim) AfterProcess(_c *contexts.ContextHook) error { return nil }
 
 func TestRunnerGroupMembership(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())

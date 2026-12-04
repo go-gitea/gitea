@@ -30,11 +30,11 @@
 						<label>{{ctx.Locale.Tr "org.teams.specific_repositories"}}</label>
 					</div>
 				</div>
-				<div class="ui fluid multiple search selection dropdown custom {{if .RunnerGroup.IncludesAllRepositories}}tw-hidden{{end}}" aria-label="{{ctx.Locale.Tr "settings.repos"}}" data-uid="{{.RunnerGroup.OwnerID}}">
+				<div class="ui fluid multiple search selection dropdown custom {{if .RunnerGroup.IncludesAllRepositories}}tw-hidden{{end}}" aria-label="{{ctx.Locale.Tr "settings.repos"}}" data-query-url="{{AppSubUrl}}/repo/search?q={query}&uid={{.RunnerGroup.OwnerID}}{{if .RunnerGroup.OwnerID}}&exclusive=true{{end}}">
 					<input type="hidden" name="repos" value="{{SliceUtils.JoinInt64 .RunnerGroupRepos.IDs}}">
 					<div class="default text">{{ctx.Locale.Tr "search.repo_kind"}}</div>
 					<div class="menu">
-						{{range $repo := .RunnerGroupRepos}}<div class="item" data-value="{{$repo.ID}}">{{$repo.FullName}}</div>{{end}}
+						{{range $repo := .RunnerGroupRepos}}<div class="item" data-value="{{$repo.ID}}" data-item-dynamic>{{$repo.FullName}}</div>{{end}}
 					</div>
 				</div>
 			</div>

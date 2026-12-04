@@ -62,6 +62,7 @@ func listRunners(ctx *context.APIContext, opts *actions_model.FindRunnerOptions)
 
 	res := new(api.ActionRunnersResponse)
 	res.TotalCount = total
+	ctx.SetTotalCountHeader(total)
 
 	res.Entries = make([]*api.ActionRunner, len(runners))
 	for i, runner := range runners {

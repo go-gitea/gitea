@@ -150,7 +150,7 @@ jobs:
 		jobs[job.JobID] = job
 	}
 	assert.Equal(t, actions_model.StatusWaiting, jobs["start"].Status)
-	assert.Equal(t, "gpu", jobs["start"].RunsOnGroup)
+	assert.Equal(t, []string{"ubuntu-latest", "group: gpu"}, jobs["start"].RunsOnDisplay())
 	assert.Equal(t, actions_model.StatusSkipped, jobs["skip"].Status)
 	assert.False(t, jobs["skip"].IsConcurrencyEvaluated)
 	assert.Equal(t, actions_model.StatusSkipped, jobs["skip-caller"].Status)
