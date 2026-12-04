@@ -30,7 +30,12 @@ func TestAdminViewUsers(t *testing.T) {
 	t.Run("List", func(t *testing.T) {
 		session := loginUser(t, "user1")
 		req := NewRequest(t, "GET", "/-/admin/users")
-		session.MakeRequest(t, req, http.StatusOK)
+		resp := session.MakeRequest(t, req, http.StatusOK)
+		doc := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "(User One)", doc.Find(`a[href$="/user1"] + .username-fullname`).Text())
+		assert.Equal(t, "(< U<se>r Tw<o > ><)", doc.Find(`a[href$="/user2"] + .username-fullname`).Text())
+		assert.Equal(t, 1, doc.Find(`a[href$="/user4"]`).Length())
+		assert.Zero(t, doc.Find(`a[href$="/user4"] + .username-fullname`).Length())
 
 		session = loginUser(t, "user2")
 		req = NewRequest(t, "GET", "/-/admin/users")
