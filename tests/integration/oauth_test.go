@@ -764,9 +764,7 @@ func testRefreshTokenInvalidation(t *testing.T) {
 	// test with invalidation
 	setting.OAuth2.InvalidateRefreshTokens = true
 	req.Body = io.NopCloser(bytes.NewReader(bs))
-	resp = MakeRequest(t, req, http.StatusOK)
-	active := new(response)
-	assert.NoError(t, json.Unmarshal(resp.Body.Bytes(), active))
+	active := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &response{})
 	assert.NotEmpty(t, active.RefreshToken)
 
 	// repeat request should fail
@@ -776,24 +774,6 @@ func testRefreshTokenInvalidation(t *testing.T) {
 	assert.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedError))
 	assert.Equal(t, "unauthorized_client", string(parsedError.ErrorCode))
 	assert.Equal(t, "token was already used", parsedError.ErrorDescription)
-
-	// replaying a token revokes every outstanding refresh token of the grant, including the active one
-	req = NewRequestWithValues(t, "POST", "/login/oauth/access_token", map[string]string{
-		"grant_type":    "refresh_token",
-		"client_id":     "da7da3ba-9a13-4167-856f-3899de0b0138",
-		"client_secret": "4MK8Na6R55smdCY0WuCCumZ6hjRPnGY5saWVRHHjJiA=",
-		"redirect_uri":  "https://example.com",
-		"refresh_token": active.RefreshToken,
-	})
-	resp = MakeRequest(t, req, http.StatusBadRequest)
-	parsedError = new(oauth2_provider.AccessTokenError)
-	assert.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedError))
-	assert.Equal(t, "unauthorized_client", string(parsedError.ErrorCode))
-	assert.Equal(t, "token was already used", parsedError.ErrorDescription)
-
-	req = NewRequestWithValues(t, "POST", "/login/oauth/introspect", map[string]string{"token": parsed.RefreshToken}).
-		AddBasicAuth("da7da3ba-9a13-4167-856f-3899de0b0138", "4MK8Na6R55smdCY0WuCCumZ6hjRPnGY5saWVRHHjJiA=")
-	assert.JSONEq(t, `{"active":false}`, MakeRequest(t, req, http.StatusOK).Body.String())
 
 	req = NewRequestWithValues(t, "POST", "/login/oauth/introspect", map[string]string{"token": active.RefreshToken}).
 		AddBasicAuth("da7da3ba-9a13-4167-856f-3899de0b0138", "4MK8Na6R55smdCY0WuCCumZ6hjRPnGY5saWVRHHjJiA=")

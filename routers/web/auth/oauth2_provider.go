@@ -620,8 +620,7 @@ func handleRefreshToken(ctx *context.Context, form forms.AccessTokenForm, server
 
 	// check if token got already used
 	if isRefreshTokenUsed(grant, token) {
-		// Replayed token: revoke all refresh tokens of this grant (OAuth 2.0 Security BCP).
-		if err := grant.IncreaseCounter(ctx); err != nil {
+		if err := grant.RevokeRefreshTokens(ctx); err != nil {
 			log.Error("Failed to revoke refresh tokens for grant_id = %d: %v", grant.ID, err)
 		}
 		handleAccessTokenError(ctx, oauth2_provider.AccessTokenError{
