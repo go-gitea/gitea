@@ -72,14 +72,14 @@ func TestFile(t *testing.T) {
 		{
 			name:      "eol-no.py",
 			code:      "a=1",
-			want:      lines(`<span class="n">a</span><span class="o">=</span><span class="mi">1</span>`),
+			want:      lines(`<span class="nv">a</span><span class="o">=</span><span class="m">1</span>`),
 			plainWant: lines(`a=1`),
 			lexerName: "Python",
 		},
 		{
 			name:      "eol-newline1.py",
 			code:      "a=1\n",
-			want:      lines(`<span class="n">a</span><span class="o">=</span><span class="mi">1</span>\n`),
+			want:      lines(`<span class="nv">a</span><span class="o">=</span><span class="m">1</span>\n`),
 			plainWant: lines(`a=1\n`),
 			lexerName: "Python",
 		},
@@ -87,7 +87,7 @@ func TestFile(t *testing.T) {
 			name: "eol-newline2.py",
 			code: "a=1\n\n",
 			want: lines(`
-<span class="n">a</span><span class="o">=</span><span class="mi">1</span>\n
+<span class="nv">a</span><span class="o">=</span><span class="m">1</span>\n
 \n
 			`,
 			),
@@ -127,7 +127,7 @@ c=2`),
 		{
 			name:      "test.sql",
 			code:      "--\nSELECT",
-			want:      []template.HTML{"<span class=\"c1\">--\n</span>", `<span class="k">SELECT</span>`},
+			want:      []template.HTML{"<span class=\"c\">--</span>\n", `<span class="k">SELECT</span>`},
 			lexerName: "SQL",
 		},
 		{
@@ -162,6 +162,17 @@ Content-Type: text/html
 	}
 }
 
+func TestSizeLimitReturnsPlaintext(t *testing.T) {
+	big := strings.Repeat("x", sizeLimit+1)
+	escaped := template.HTML(template.HTMLEscapeString(big))
+
+	got := RenderCode("big.go", "Go", big)
+	assert.Equal(t, escaped, got, "RenderCode should return escaped plaintext for oversized input")
+
+	got = RenderCodeByLexer(nil, big)
+	assert.Equal(t, escaped, got, "RenderCodeByLexer should return escaped plaintext for oversized input")
+}
+
 func TestUnsafeSplitHighlightedLines(t *testing.T) {
 	ret := UnsafeSplitHighlightedLines("")
 	assert.Empty(t, ret)
@@ -194,4 +205,9 @@ func TestCodeBlockAttributes(t *testing.T) {
 	test(t, "mermaid", `class="code-block is-loading"`, `class="chroma language-mermaid" data-code-language="mermaid"`)
 	test(t, "Visual Basic.NET", `class="code-block"`, `class="chroma language-visual_basic_net" data-code-language="Visual Basic.NET"`)
 	test(t, "c++-x", `class="code-block"`, `class="chroma language-c___x" data-code-language="c++-x"`)
+}
+
+func TestRenderCodeWithoutTrailingNewline(t *testing.T) {
+	got := RenderCode("README.md", "", "# repo1 (Edited)")
+	assert.Equal(t, template.HTML(`<span class="p">#</span> <span class="nx">repo1 (Edited)</span>`), got)
 }

@@ -12,7 +12,6 @@ import (
 	"gitea.dev/modules/highlight"
 	"gitea.dev/modules/translation"
 
-	"github.com/alecthomas/chroma/v2"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -167,8 +166,7 @@ func BenchmarkHighlightDiff(b *testing.B) {
 
 func BenchmarkGetDiffLineForRender(b *testing.B) {
 	diffSection := &DiffSection{
-		FileName:       "test.go",
-		highlightLexer: &diffVarMutable[chroma.Lexer]{},
+		FileName: "test.go",
 	}
 	leftLine := &DiffLine{LeftIdx: 1, Content: `-x <span class="k">foo</span> y`}
 	rightLine := &DiffLine{RightIdx: 1, Content: `+x <span class="k">bar</span> y`}

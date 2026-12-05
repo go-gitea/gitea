@@ -998,7 +998,7 @@ func TestHighlightCodeLines(t *testing.T) {
 	}
 	t.Run("CharsetDetecting", func(t *testing.T) {
 		ret := highlightLines("a.c", []*DiffLine{{LeftIdx: 1}}, "// abc\xcc def\xcd") // ISO-8859-1 bytes
-		assert.Equal(t, "<span class=\"c1\">// abcÌ defÍ\n</span>", string(ret[0]))
+		assert.Equal(t, "<span class=\"c\">// abcÌ defÍ</span>", string(ret[0]))
 	})
 
 	t.Run("LeftLines", func(t *testing.T) {
