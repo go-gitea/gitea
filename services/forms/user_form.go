@@ -138,10 +138,23 @@ type AccessTokenForm struct {
 	ClientSecret string `json:"client_secret"`
 	RedirectURI  string `json:"redirect_uri"`
 	Code         string `json:"code"`
+	DeviceCode   string `json:"device_code"`
 	RefreshToken string `json:"refresh_token"`
 
 	// PKCE support
 	CodeVerifier string `json:"code_verifier"`
+}
+
+type DeviceAuthorizationForm struct {
+	middleware.FormDefaultValidator
+	ClientID string `json:"client_id" binding:"Required"`
+	Scope    string `json:"scope"`
+}
+
+type DeviceVerificationForm struct {
+	middleware.FormDefaultValidator
+	UserCode string `binding:"Required" locale:"auth.device_code"`
+	Granted  bool
 }
 
 // IntrospectTokenForm for introspecting tokens
@@ -245,6 +258,7 @@ type EditOAuth2ApplicationForm struct {
 	RedirectURIs               string `binding:"Required" form:"redirect_uris"`
 	ConfidentialClient         bool   `form:"confidential_client"`
 	SkipSecondaryAuthorization bool   `form:"skip_secondary_authorization"`
+	EnableDeviceFlow           bool   `form:"enable_device_flow"`
 }
 
 func DetectInvalidOAuth2ApplicationRedirectURI(uris []string) (invalidURL string) {
