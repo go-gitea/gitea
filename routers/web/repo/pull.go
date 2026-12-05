@@ -1236,13 +1236,11 @@ func stopTimerIfAvailable(ctx *context.Context, user *user_model.User, issue *is
 
 func PullsNewRedirect(ctx *context.Context) {
 	branchName := ctx.PathParam("*")
-	baseRepo, headRepo := ctx.Repo.Repository, ctx.Repo.Repository
-	if headRepo.IsFork {
-		if err := headRepo.GetBaseRepo(ctx); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		baseRepo = headRepo.BaseRepo
+	headRepo := ctx.Repo.Repository
+	baseRepo, err := headRepo.GetBasePullRequestRepoForFork(ctx)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
 	}
 	ctx.Redirect(fmt.Sprintf("%s/compare/%s...%s?expand=1", baseRepo.Link(),
 		util.PathEscapeSegments(baseRepo.DefaultBranch),
