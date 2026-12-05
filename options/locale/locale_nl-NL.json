@@ -1591,7 +1591,6 @@
   "admin.dashboard.update_mirrors": "Mirrors bijwerken",
   "admin.dashboard.repo_health_check": "Controleer alle repositories",
   "admin.dashboard.check_repo_stats": "Bekijk alle repository statistieken",
-  "admin.dashboard.archive_cleanup": "Verwijder oude repositories archieven",
   "admin.dashboard.update_migration_poster_id": "Werk migratie-poster IDs bij",
   "admin.dashboard.reinit_missing_repos": "Herinitialiseer alle ontbrekende Git repositories waarvoor records bestaan",
   "admin.dashboard.sync_external_users": "Externe gebruikersgegevens synchroniseren",

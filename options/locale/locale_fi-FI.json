@@ -1109,7 +1109,6 @@
   "admin.dashboard.operation_switch": "Vaihda",
   "admin.dashboard.operation_run": "Suorita",
   "admin.dashboard.delete_inactive_accounts": "Poista kaikki aktivoimattomat käyttäjät",
-  "admin.dashboard.delete_repo_archives": "Poista kaikki repojen arkistot (ZIP, TAR.GZ, jne..)",
   "admin.dashboard.server_uptime": "Palvelimen Uptime",
   "admin.dashboard.current_goroutine": "Nykyiset Goroutinet",
   "admin.dashboard.current_memory_usage": "Nykyinen muistinkäyttö",
