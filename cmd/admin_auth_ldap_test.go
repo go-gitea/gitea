@@ -523,6 +523,7 @@ func TestUpdateLdapBindDn(t *testing.T) {
 				"--surname-attribute", "sn-bind full",
 				"--email-attribute", "mail-bind full",
 				"--public-ssh-key-attribute", "publickey-bind full",
+				"--public-gpg-key-attribute", "  gpgPublicKey  ",
 				"--avatar-attribute", "avatar-bind full",
 				"--bind-dn", "cn=readonly,dc=full-domain-bind,dc=org",
 				"--bind-password", "secret-bind-full",
@@ -564,6 +565,7 @@ func TestUpdateLdapBindDn(t *testing.T) {
 					AttributeMail:         "mail-bind full",
 					AttributesInBind:      false,
 					AttributeSSHPublicKey: "publickey-bind full",
+					AttributeGPGPublicKey: "gpgPublicKey",
 					AttributeAvatar:       "avatar-bind full",
 					SearchPageSize:        99,
 					Filter:                "(memberOf=cn=user-group,ou=example,dc=full-domain-bind,dc=org)",
@@ -727,8 +729,6 @@ func TestUpdateLdapBindDn(t *testing.T) {
 				},
 			},
 		},
-		// case 25
-		withConfig(&ldap.Source{AttributeGPGPublicKey: "gpgPublicKey"}, "--public-gpg-key-attribute", "  gpgPublicKey  "),
 	}
 
 	for n, c := range cases {
@@ -971,8 +971,6 @@ func TestUpdateLdapSimpleAuth(t *testing.T) {
 				},
 			},
 		},
-		// case 21
-		withConfig(&ldap.Source{AttributeGPGPublicKey: "gpgPublicKey"}, "--public-gpg-key-attribute", "  gpgPublicKey  "),
 	}
 
 	for n, c := range cases {

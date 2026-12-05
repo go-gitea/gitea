@@ -56,36 +56,26 @@ func TestSynchronizeGPGKeys(t *testing.T) {
 	manualID, manual := manualEntity.PrimaryKey.KeyIdString(), armorKey(manualEntity)
 	managedEntity := newEntity("user2@example.com")
 	managedID, managed := managedEntity.PrimaryKey.KeyIdString(), armorKey(managedEntity)
-	otherEntity := newEntity("user2@example.com")
-	otherID, other := otherEntity.PrimaryKey.KeyIdString(), armorKey(otherEntity)
 	wrongEmailEntity := newEntity("user1@example.com")
-	wrongEmailID, wrongEmail := wrongEmailEntity.PrimaryKey.KeyIdString(), armorKey(wrongEmailEntity)
 	_, err := asymkey_model.AddGPGKey(ctx, ownerID, manual, "", "")
 	require.NoError(t, err)
-	require.NoError(t, asymkey.SynchronizeGPGKeys(ctx, user, otherSourceID, []string{other}))
+	const otherID = "0000000000000042"
+	require.NoError(t, db.Insert(ctx, &asymkey_model.GPGKey{OwnerID: ownerID, LoginSourceID: otherSourceID, KeyID: otherID}))
 
-	values := []string{managed, manual, managed}
-	require.NoError(t, asymkey.SynchronizeGPGKeys(ctx, user, sourceID, values))
-	keys, err := asymkey_model.FindGPGKeyWithSubKeys(ctx, managedID)
-	require.NoError(t, err)
-	require.Len(t, keys, 1)
-	require.NoError(t, keys[0].LoadSubKeys(ctx))
-	require.Len(t, keys[0].SubsKey, 1)
-	subkeyID := keys[0].SubsKey[0].KeyID
-	assert.Equal(t, sourceID, keys[0].LoginSourceID)
-	assert.False(t, keys[0].Verified)
-
-	require.NoError(t, asymkey.SynchronizeGPGKeys(ctx, user, sourceID, append(values, wrongEmail, "invalid armor")))
-	rejected, err := asymkey_model.FindGPGKeyWithSubKeys(ctx, wrongEmailID)
-	require.NoError(t, err)
-	assert.Empty(t, rejected)
+	require.NoError(t, asymkey.SynchronizeGPGKeys(ctx, user, sourceID, []string{managed, manual, managed, armorKey(wrongEmailEntity), "invalid armor"}))
+	unittest.AssertNotExistsBean(t, &asymkey_model.GPGKey{KeyID: wrongEmailEntity.PrimaryKey.KeyIdString()})
+	key := unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{KeyID: managedID, LoginSourceID: sourceID})
+	assert.False(t, key.Verified)
+	require.NoError(t, key.LoadSubKeys(ctx))
+	require.Len(t, key.SubsKey, 1)
+	subkeyID := key.SubsKey[0].KeyID
 
 	user.LoginSource = sourceID
-	for _, id := range []int64{keys[0].ID, keys[0].SubsKey[0].ID} {
+	for _, id := range []int64{key.ID, key.SubsKey[0].ID} {
 		require.ErrorIs(t, asymkey.DeleteGPGKey(ctx, user, id), asymkey.ErrGPGKeyExternallyManaged)
 	}
 
-	_, err = db.GetEngine(ctx).ID(keys[0].ID).Cols("verified").Update(&asymkey_model.GPGKey{Verified: true})
+	_, err = db.GetEngine(ctx).ID(key.ID).Cols("verified").Update(&asymkey_model.GPGKey{Verified: true})
 	require.NoError(t, err)
 	managedEntity.Subkeys = nil
 	require.NoError(t, managedEntity.AddSigningSubkey(config))
@@ -94,25 +84,19 @@ func TestSynchronizeGPGKeys(t *testing.T) {
 	require.NoError(t, asymkey.SynchronizeGPGKeys(ctx, user, sourceID, []string{updated}))
 	otherUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 	require.NoError(t, asymkey.SynchronizeGPGKeys(ctx, otherUser, sourceID, []string{managed}))
-	keys, err = asymkey_model.FindGPGKeyWithSubKeys(ctx, managedID)
-	require.NoError(t, err)
-	require.Len(t, keys, 1)
-	assert.Equal(t, ownerID, keys[0].OwnerID)
-	assert.True(t, keys[0].Verified)
-	require.NoError(t, keys[0].LoadSubKeys(ctx))
-	require.Len(t, keys[0].SubsKey, 1)
-	assert.Equal(t, newSubkeyID, keys[0].SubsKey[0].KeyID)
-	oldSubs, err := asymkey_model.FindGPGKeyWithSubKeys(ctx, subkeyID)
-	require.NoError(t, err)
-	assert.Empty(t, oldSubs)
-	exported, err := asymkey_model.GPGKeyToEntity(ctx, keys[0])
+	unittest.AssertCount(t, &asymkey_model.GPGKey{KeyID: managedID}, 1)
+	key = unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{KeyID: managedID, OwnerID: ownerID})
+	assert.True(t, key.Verified)
+	unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{KeyID: newSubkeyID, PrimaryKeyID: managedID})
+	unittest.AssertNotExistsBean(t, &asymkey_model.GPGKey{KeyID: subkeyID})
+	exported, err := asymkey_model.GPGKeyToEntity(ctx, key)
 	require.NoError(t, err)
 	assert.Len(t, exported.Identities, 2)
 	require.NoError(t, asymkey.SynchronizeGPGKeys(ctx, user, sourceID, []string{updated}))
 
 	require.NoError(t, asymkey.SynchronizeGPGKeys(ctx, user, sourceID, nil))
 	var events []audit_model.Event
-	require.NoError(t, db.GetEngine(ctx).Where("actor_id=? AND scope_id=?", user_model.NewAuthSourceUser().ID, ownerID).Asc("id").Find(&events))
+	require.NoError(t, db.GetEngine(ctx).Where("actor_id=? AND scope_id=?", user_model.AuthSourceUserID, ownerID).Asc("id").Find(&events))
 	var actions []audit_model.Action
 	for _, event := range events {
 		if audit_model.DecodeMetadata(event.Metadata)["gpg_key_id"] == managedID {
@@ -121,15 +105,11 @@ func TestSynchronizeGPGKeys(t *testing.T) {
 	}
 	assert.Equal(t, []audit_model.Action{audit_model.UserKeyGPGAdd, audit_model.UserKeyGPGRemove, audit_model.UserKeyGPGAdd, audit_model.UserKeyGPGRemove}, actions)
 	for _, keyID := range []string{managedID, newSubkeyID} {
-		keys, err := asymkey_model.FindGPGKeyWithSubKeys(ctx, keyID)
-		require.NoError(t, err)
-		assert.Empty(t, keys)
+		unittest.AssertNotExistsBean(t, &asymkey_model.GPGKey{KeyID: keyID})
 	}
 	_, err = asymkey_model.GetGPGImportByKeyID(ctx, managedID)
 	assert.True(t, asymkey_model.IsErrGPGKeyImportNotExist(err))
 	for _, keyID := range []string{manualID, otherID} {
-		keys, err := asymkey_model.FindGPGKeyWithSubKeys(ctx, keyID)
-		require.NoError(t, err)
-		assert.Len(t, keys, 1)
+		unittest.AssertCount(t, &asymkey_model.GPGKey{KeyID: keyID}, 1)
 	}
 }

@@ -25,7 +25,7 @@ type AuthenticationForm struct {
 	AttributeName         string
 	AttributeSurname      string
 	AttributeMail         string
-	AttributeGPGPublicKey string
+	AttributeGPGPublicKey string `binding:"TrimSpace"`
 	AttributeSSHPublicKey string
 	AttributeAvatar       string
 	SSHKeysAreVerified    bool

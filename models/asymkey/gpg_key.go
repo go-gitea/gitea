@@ -55,6 +55,10 @@ func (key *GPGKey) LoadSubKeys(ctx context.Context) error {
 	return nil
 }
 
+func (key *GPGKey) IsManagedBy(sourceID int64) bool {
+	return sourceID != 0 && key.LoginSourceID == sourceID
+}
+
 // PaddedKeyID show KeyID padded to 16 characters
 func (key *GPGKey) PaddedKeyID() string {
 	return PaddedKeyID(key.KeyID)
@@ -215,16 +219,16 @@ func parseGPGKey(ctx context.Context, ownerID int64, e *openpgp.Entity, verified
 }
 
 // deleteGPGKey does the actual key deletion
-func deleteGPGKey(ctx context.Context, keyID string) (int64, error) {
+func deleteGPGKey(ctx context.Context, keyID string) error {
 	if keyID == "" {
-		return 0, errors.New("empty KeyId forbidden") // Should never happen but just to be sure
+		return errors.New("empty KeyId forbidden") // Should never happen but just to be sure
 	}
 	// Delete imported key
-	n, err := db.GetEngine(ctx).Where("key_id=?", keyID).Delete(new(GPGKeyImport))
-	if err != nil {
-		return n, err
+	if _, err := db.GetEngine(ctx).Where("key_id=?", keyID).Delete(new(GPGKeyImport)); err != nil {
+		return err
 	}
-	return db.GetEngine(ctx).Where("key_id=?", keyID).Or("primary_key_id=?", keyID).Delete(new(GPGKey))
+	_, err := db.GetEngine(ctx).Where("key_id=?", keyID).Or("primary_key_id=?", keyID).Delete(new(GPGKey))
+	return err
 }
 
 // DeleteGPGKey deletes GPG key information in database.
@@ -238,8 +242,7 @@ func DeleteGPGKey(ctx context.Context, doer *user_model.User, id int64) (err err
 	}
 
 	return db.WithTx(ctx, func(ctx context.Context) error {
-		_, err = deleteGPGKey(ctx, key.KeyID)
-		return err
+		return deleteGPGKey(ctx, key.KeyID)
 	})
 }
 

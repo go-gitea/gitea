@@ -11,10 +11,10 @@ import (
 
 	asymkey_model "gitea.dev/models/asymkey"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
-	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/auth/source/ldap"
 	"gitea.dev/tests"
 
@@ -134,14 +134,12 @@ func TestGPGKeys(t *testing.T) {
 		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
 		user.LoginType, user.LoginSource = auth_model.LDAP, source.ID
 		require.NoError(t, user_model.UpdateUserCols(t.Context(), user, "login_type", "login_source"))
-		key := unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{KeyID: "38EA3BCED732982C"})
-		require.NoError(t, asymkey_model.DeleteGPGKey(t.Context(), user, key.ID))
-		require.NoError(t, asymkey_service.SynchronizeGPGKeys(t.Context(), user, source.ID, []string{user2GPGPublicKey}))
-		key = unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{KeyID: "38EA3BCED732982C", LoginSourceID: source.ID})
+		key := &asymkey_model.GPGKey{OwnerID: user.ID, LoginSourceID: source.ID, KeyID: "0000000000000042"}
+		require.NoError(t, db.Insert(t.Context(), key))
 		id := strconv.FormatInt(key.ID, 10)
 
 		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/settings/keys"), http.StatusOK)
-		assert.Equal(t, 1, NewHTMLParser(t, resp.Body).Find(`button[disabled][data-url$="type=gpg&id=`+id+`"]`).Length())
+		AssertHTMLElement(t, NewHTMLParser(t, resp.Body), `button[disabled][data-url$="type=gpg&id=`+id+`"]`, 1)
 		resp = session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/keys/delete", map[string]string{"type": "gpg", "id": id}), http.StatusBadRequest)
 		assert.Contains(t, resp.Body.String(), "externally managed")
 		MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/user/gpg_keys/"+id).AddTokenAuth(tokenWithGPGKeyScope), http.StatusForbidden)
@@ -204,7 +202,9 @@ INx/MmBfmtCq05FqNclvU+sj2R3N1JJOtBOjZrJHQbJhzoILou8AkxeX1A+q9OAz
 -----END PGP PUBLIC KEY BLOCK-----`)
 }
 
-const user2GPGPublicKey = `-----BEGIN PGP PUBLIC KEY BLOCK-----
+func testCreateValidGPGKey(t *testing.T, makeRequest makeRequestFunc, token string, expected int) {
+	// User2 <user2@example.com> //primary & activated
+	testCreateGPGKey(t, makeRequest, token, expected, `-----BEGIN PGP PUBLIC KEY BLOCK-----
 
 mQENBFmGVsMBCACuxgZ7W7rI9xN08Y4M7B8yx/6/I4Slm94+wXf8YNRvAyqj30dW
 VJhyBcnfNRDLKSQp5o/hhfDkCgdqBjLa1PnHlGS3PXJc0hP/FyYPD2BFvNMPpCYS
@@ -233,11 +233,7 @@ NKAE9N5EG3rbsZ33LzJj40rEKlzFSseAAPft8qA3IXjzFBx+PQXHMpNCagL79he6
 lqockTJ+oPmta4CF/J0U5LUr1tOZXheL3TP6m8d08gDrtn0YuGOPk87i9sJz+jR9
 uy6MA3VSB99SK9ducGmE1Jv8mcziREroz2TEGr0zPs6h
 =J59D
------END PGP PUBLIC KEY BLOCK-----`
-
-func testCreateValidGPGKey(t *testing.T, makeRequest makeRequestFunc, token string, expected int) {
-	// User2 <user2@example.com> //primary & activated
-	testCreateGPGKey(t, makeRequest, token, expected, user2GPGPublicKey)
+-----END PGP PUBLIC KEY BLOCK-----`)
 }
 
 func testCreateValidSecondaryEmailGPGKey(t *testing.T, makeRequest makeRequestFunc, token string, expected int) {

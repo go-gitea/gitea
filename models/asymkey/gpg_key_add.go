@@ -160,7 +160,6 @@ func AddGPGKey(ctx context.Context, ownerID int64, content, token, signature str
 	})
 }
 
-// StoreGPGKeyFromSource adds a key managed by a login source, replacing the existing version of it.
 func StoreGPGKeyFromSource(ctx context.Context, ownerID, sourceID int64, entity *openpgp.Entity, content string, existing *GPGKey) error {
 	key, err := parseGPGKey(ctx, ownerID, entity, existing != nil && existing.Verified)
 	if err != nil {
@@ -175,7 +174,7 @@ func StoreGPGKeyFromSource(ctx context.Context, ownerID, sourceID int64, entity 
 	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		if existing != nil {
-			if _, err := deleteGPGKey(ctx, existing.KeyID); err != nil {
+			if err := deleteGPGKey(ctx, existing.KeyID); err != nil {
 				return err
 			}
 		}
