@@ -114,7 +114,7 @@ func testWikiPages(t *testing.T) {
 	contexttest.LoadRepo(t, ctx, 1)
 	WikiPages(ctx)
 	assert.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())
-	assertPagesMetas(t, []string{"Home", "Page-With-Image", "Page-With-Spaced-Name", "Unescaped File"}, ctx.Data["Pages"])
+	assertPagesMetas(t, []string{"files", "images", "Home", "Page-With-Image", "Page-With-Spaced-Name", "Unescaped File"}, ctx.Data["Pages"])
 }
 
 func testNewWiki(t *testing.T) {

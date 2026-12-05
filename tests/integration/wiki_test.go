@@ -35,7 +35,7 @@ func TestRepoWikiPages(t *testing.T) {
 
 	doc := NewHTMLParser(t, resp.Body)
 	expectedPagePaths := []string{
-		"Home", "Page-With-Image", "Page-With-Spaced-Name", "Unescaped-File",
+		"files?action=_pages", "images?action=_pages", "Home", "Page-With-Image", "Page-With-Spaced-Name", "Unescaped-File",
 	}
 	doc.Find("tr").Each(func(i int, s *goquery.Selection) {
 		firstAnchor := s.Find("a").First()
@@ -130,6 +130,7 @@ func TestWikiPathResolution(t *testing.T) {
 			{Path: "a-b.md", Content: "# Hyphenated title"},
 			{Path: "a%2fb.md", Content: "# Encoded slash"},
 			{Path: "parent directory/a%2Fb.md", Content: "# Nested slash title"},
+			{Path: "parent directory/v1.0/guide.md", Content: "# Guide"},
 			{Path: "a/b.md", Content: "# Nested page\n\n[Next](next)"},
 			{Path: "同名 页面.md", Content: "# First match"},
 			{Path: "同名-页面.org", Content: "* Org heading"},
@@ -172,11 +173,33 @@ func TestWikiPathResolution(t *testing.T) {
 
 	resp := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/wiki/?action=_pages"), http.StatusOK)
 	doc := NewHTMLParser(t, resp.Body)
-	assert.Equal(t, 1, doc.Find(`a[href="/user2/repo1/wiki/a/b.md"]`).Length())
-	assert.Equal(t, 1, doc.Find(`a[href="/user2/repo1/wiki/a/b"]`).Length())
+	assert.Equal(t, 0, doc.Find(`a[href="/user2/repo1/wiki/a/b.md"]`).Length())
+	assert.Equal(t, 0, doc.Find(`a[href="/user2/repo1/wiki/a/b"]`).Length())
 	assert.Equal(t, 2, doc.Find(`.wiki-pages-list a[href="/user2/repo1/wiki/a-b"]`).Length())
 	assert.Equal(t, 1, doc.Find(`.wiki-git-entry[href="/user2/repo1/wiki/a%20b.md"]`).Length())
 	assert.Equal(t, 1, doc.Find(`.wiki-pages-list a[href="/user2/repo1/wiki/Legacy"]`).Length())
+
+	for _, tt := range []struct{ directory, page string }{
+		{"a", "a/b"},
+		{"parent-directory", "parent-directory/a%2Fb"},
+	} {
+		directoryURL := doc.Find(`a[href="/user2/repo1/wiki/`+tt.directory+`?action=_pages"]`).AttrOr("href", "")
+		require.NotEmpty(t, directoryURL)
+		listing := MakeRequest(t, NewRequest(t, "GET", directoryURL), http.StatusOK)
+		directoryDoc := NewHTMLParser(t, listing.Body)
+		assert.Equal(t, 1, directoryDoc.Find(`a[href="/user2/repo1/wiki/`+tt.page+`"]`).Length())
+		assert.Equal(t, "/user2/repo1/wiki/?action=_pages", directoryDoc.Find(".parent-link").AttrOr("href", ""))
+		assert.Equal(t, 0, directoryDoc.Find(`a[href="/user2/repo1/wiki/Home"]`).Length())
+		if tt.directory == "parent-directory" {
+			nestedURL := directoryDoc.Find(`a[href="/user2/repo1/wiki/parent-directory/v1.0?action=_pages"]`).AttrOr("href", "")
+			require.NotEmpty(t, nestedURL)
+			nested := MakeRequest(t, NewRequest(t, "GET", nestedURL), http.StatusOK)
+			nestedDoc := NewHTMLParser(t, nested.Body)
+			assert.Equal(t, 1, nestedDoc.Find(`a[href="/user2/repo1/wiki/parent-directory/v1.0/guide"]`).Length())
+			assert.Equal(t, directoryURL, nestedDoc.Find(".parent-link").AttrOr("href", ""))
+		}
+	}
+	MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/wiki/missing?action=_pages"), http.StatusNotFound)
 
 	t.Run("API", func(t *testing.T) {
 		const wikiAPI = "/api/v1/repos/user2/repo1/wiki"

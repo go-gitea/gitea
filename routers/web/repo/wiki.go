@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 
@@ -67,6 +68,7 @@ func MustEnableWiki(ctx *context.Context) {
 
 // PageMeta wiki page meta information
 type PageMeta struct {
+	IsDir        bool
 	Name         string
 	SubURL       string
 	GitEntryName string
@@ -511,28 +513,47 @@ func WikiPages(ctx *context.Context) {
 		return
 	}
 
-	entries, err := wiki_service.ListFiles(ctx, wikiGitRepo, commit)
+	entries, directory, err := wiki_service.ListDirectory(ctx, wikiGitRepo, commit, wiki_service.WebPathFromRequest(ctx.PathParamRaw("*")))
 	if err != nil {
-		ctx.ServerErrorAuto(err)
+		if git.IsErrNotExist(err) {
+			ctx.NotFound()
+		} else {
+			ctx.ServerErrorAuto(err)
+		}
 		return
+	}
+	ctx.Data["WikiDirectory"] = directory
+	if directory != "" {
+		parent := path.Dir(directory)
+		if parent == "." {
+			parent = ""
+		}
+		ctx.Data["WikiParentURL"] = ctx.Repo.RepoLink + "/wiki/" + wiki_service.GitDirectoryToURLPath(parent) + "?action=_pages"
 	}
 	entries.CustomSort(base.NaturalSortCompare)
 	pages := make([]PageMeta, 0, len(entries))
 	pageEntries := make(git.Entries, 0, len(entries))
 	for _, entry := range entries {
-		if markup.DetectRendererTypeByFilename(entry.Name()) == nil {
+		if !entry.IsDir() && (!entry.IsRegular() || markup.DetectRendererTypeByFilename(entry.Name()) == nil) {
 			continue
 		}
-		_, displayName := wiki_service.GitPathToUserTitle(entry.Name())
+		filename := path.Join(directory, entry.Name())
+		_, displayName := wiki_service.GitPathToUserTitle(filename)
+		subURL := wiki_service.GitPathToURLPath(filename)
+		if entry.IsDir() {
+			displayName = entry.Name()
+			subURL = wiki_service.GitDirectoryToURLPath(filename) + "?action=_pages"
+		}
 		pageEntries = append(pageEntries, entry)
 		pages = append(pages, PageMeta{
+			IsDir:        entry.IsDir(),
 			Name:         displayName,
-			SubURL:       wiki_service.GitPathToURLPath(entry.Name()),
-			GitEntryName: entry.Name(),
+			SubURL:       subURL,
+			GitEntryName: filename,
 		})
 	}
 	if len(pageEntries) > 0 {
-		commits, _, err := pageEntries.GetCommitsInfo(ctx, 0, ctx.Repo.RepoLink, wikiGitRepo, commit, "")
+		commits, _, err := pageEntries.GetCommitsInfo(ctx, 0, ctx.Repo.RepoLink, wikiGitRepo, commit, directory)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return

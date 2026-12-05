@@ -124,7 +124,10 @@ func GitPathToWebPath(s string) (WebPath, error) {
 
 // GitPathToPageName decodes storage escapes without turning an escaped slash into a directory.
 func GitPathToPageName(filename string) WebPath {
-	filename = strings.TrimSuffix(filename, path.Ext(filename))
+	return gitPathToName(strings.TrimSuffix(filename, path.Ext(filename)))
+}
+
+func gitPathToName(filename string) WebPath {
 	segments := strings.Split(filename, "/")
 	for i := range segments {
 		segments[i] = url.PathEscape(strings.TrimSuffix(unescapeSegment(segments[i]), ".-"))
@@ -149,6 +152,10 @@ func GitPathToURLPath(filename string) string {
 	return WebPathToURLPath(GitPathToPageName(filename))
 }
 
+func GitDirectoryToURLPath(directory string) string {
+	return WebPathToURLPath(gitPathToName(directory))
+}
+
 func WebPathFromRequest(s string) WebPath { return WebPath(s) }
 
 // UserTitleToWebPath appends one title segment to an escaped directory path.
@@ -170,6 +177,14 @@ func normalizedSegments(s string) []string {
 
 // MatchFiles prefers an exact filename, then ranks normalized matches by file type.
 func MatchFiles(files []string, name WebPath) []string {
+	matches := matchPaths(files, name, true)
+	slices.SortStableFunc(matches, func(a, b string) int {
+		return cmp.Compare(wikiFileRank(a), wikiFileRank(b))
+	})
+	return matches
+}
+
+func matchPaths(files []string, name WebPath, matchStem bool) []string {
 	requested := WebPathSegments(name)
 	for _, file := range files {
 		if slices.Equal(requested, strings.Split(file, "/")) {
@@ -179,14 +194,14 @@ func MatchFiles(files []string, name WebPath) []string {
 	normalized := normalizedSegments(string(name))
 	var matches []string
 	for _, file := range files {
-		stem := strings.TrimSuffix(file, path.Ext(file))
+		stem := file
+		if matchStem {
+			stem = strings.TrimSuffix(file, path.Ext(file))
+		}
 		if slices.Equal(normalized, normalizedSegments(stem)) || slices.Equal(normalized, normalizedSegments(file)) {
 			matches = append(matches, file)
 		}
 	}
-	slices.SortStableFunc(matches, func(a, b string) int {
-		return cmp.Compare(wikiFileRank(a), wikiFileRank(b))
-	})
 	return matches
 }
 
@@ -210,6 +225,38 @@ func ListFiles(ctx context.Context, repo *git.Repository, commit *git.Commit) (g
 		return nil, err
 	}
 	return slices.DeleteFunc(entries, func(entry *git.TreeEntry) bool { return !entry.IsRegular() }), nil
+}
+
+// ListDirectory resolves directory segments and lists their immediate children.
+func ListDirectory(ctx context.Context, repo *git.Repository, commit *git.Commit, name WebPath) (git.Entries, string, error) {
+	tree := commit.Tree()
+	directory := ""
+	for segment := range strings.SplitSeq(strings.Trim(string(name), "/"), "/") {
+		if segment == "" {
+			continue
+		}
+		entries, err := tree.ListEntries(ctx, repo)
+		if err != nil {
+			return nil, "", err
+		}
+		var directories []string
+		for _, entry := range entries {
+			if entry.IsDir() {
+				directories = append(directories, entry.Name())
+			}
+		}
+		matches := matchPaths(directories, WebPath(segment), false)
+		if len(matches) == 0 {
+			return nil, "", git.ErrNotExist{RelPath: string(name)}
+		}
+		directory = path.Join(directory, matches[0])
+		tree, err = tree.SubTree(ctx, repo, matches[0])
+		if err != nil {
+			return nil, "", err
+		}
+	}
+	entries, err := tree.ListEntries(ctx, repo)
+	return entries, directory, err
 }
 
 func FindEntries(entries git.Entries, name WebPath) git.Entries {
