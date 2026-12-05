@@ -194,6 +194,8 @@ func (a *authService) runUpdateSMTP(ctx context.Context, c *cli.Command) error {
 	}
 
 	source.Cfg = smtpConfig
-	source.TwoFactorPolicy = util.Iif(c.Bool("skip-local-2fa"), "skip", "")
+	if c.IsSet("skip-local-2fa") {
+		source.TwoFactorPolicy = util.Iif(c.Bool("skip-local-2fa"), "skip", "")
+	}
 	return a.updateAuthSource(ctx, source)
 }
