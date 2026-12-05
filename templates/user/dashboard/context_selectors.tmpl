@@ -28,26 +28,25 @@
 				</a>
 			{{end}}
 		</div>
-		{{if .ContextUser.IsOrganization}}
-		<a class="item flex-text-block" href="{{.ContextUser.HomeLink}}">
-			{{svg "octicon-organization"}}{{ctx.Locale.Tr "home.view_home" (.ContextUser.ShortName 20)}}
-		</a>
-		{{end}}
-		{{if .SignedUser.CanCreateOrganization}}
-		<a class="item flex-text-block" href="{{AppSubUrl}}/org/create">
-			{{svg "octicon-plus"}}{{ctx.Locale.Tr "new_org"}}
-		</a>
+		{{if or .ContextUser.IsOrganization .SignedUser.CanCreateOrganization}}
+			<div class="divider"></div>
+			{{if .ContextUser.IsOrganization}}
+				<a class="item flex-text-block" href="{{.ContextUser.HomeLink}}">
+					{{svg "octicon-organization"}}{{ctx.Locale.Tr "home.view_home" (.ContextUser.ShortName 20)}}
+				</a>
+			{{end}}
+			{{if .SignedUser.CanCreateOrganization}}
+				<a class="item flex-text-block" href="{{AppSubUrl}}/org/create">
+					{{svg "octicon-plus"}}{{ctx.Locale.Tr "new_org"}}
+				</a>
+			{{end}}
 		{{end}}
 	</div>
 </div>
 {{if .ContextUser.IsOrganization}}
 <div class="ui floating dropdown jump item flex-text-block">
 	{{svg "octicon-people" 18}}
-	{{if .Team}}
-		<span class="dashboard-context-name gt-ellipsis">{{.Team.Name}}</span>
-	{{else}}
-		{{ctx.Locale.Tr "home.all_teams"}}
-	{{end}}
+	<span class="dashboard-context-name gt-ellipsis">{{if .Team}}{{.Team.Name}}{{else}}{{ctx.Locale.Tr "home.all_teams"}}{{end}}</span>
 	{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 	<div class="context user overflow menu">
 		<div class="header">

@@ -30,21 +30,20 @@
   padding: 1px 12px; /* match .overflow-menu-items in height */
 }
 
-.dashboard-navbar.ui.menu {
-  flex-wrap: wrap;
-}
-
 .dashboard-navbar-links.ui.menu {
   flex: 1;
-  min-width: 200px; /* room for the first tabs, the selectors wrap below when they need more */
+  min-width: 0;
 }
 
-.dashboard-navbar-links .overflow-menu-items {
+.dashboard-navbar-links .overflow-menu-items,
+.dashboard-navbar > .right.menu {
   gap: 5px;
 }
 
-.dashboard-navbar.ui.secondary.menu .item {
-  padding: 6px 10px;
+.dashboard-navbar-links.ui.menu .overflow-menu-items > .item,
+.dashboard-navbar.ui.menu > .right.menu > .item {
+  min-height: 30px;
+  padding: 3px 10px;
 }
 
 .dashboard-context.ui.secondary.menu {
@@ -53,14 +52,10 @@
 }
 
 @media (max-width: 767.98px) {
-  .dashboard-navbar.ui.secondary.menu .item {
-    padding: 4px 6px;
-  }
-  .dashboard-navbar-links .overflow-menu-items .svg {
+  .dashboard-navbar-links .overflow-menu-items .svg,
+  .dashboard-navbar .dashboard-context-name,
+  .dashboard-navbar .dropdown > .label {
     display: none;
-  }
-  .dashboard-navbar .dashboard-context-name {
-    max-width: 80px;
   }
 }
 
@@ -85,7 +80,7 @@
   margin: 0;
   font-size: inherit;
   font-weight: var(--font-weight-normal);
-  color: var(--color-text-light-2);
+  color: var(--color-text-light-1);
 }
 
 .dashboard-overview-box {
