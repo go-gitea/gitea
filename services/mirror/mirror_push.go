@@ -160,11 +160,8 @@ func runPushSync(ctx context.Context, m *repo_model.PushMirror) error {
 			return fmt.Errorf("ParseRemoteAddressURL failed: %w", err)
 		}
 		// re-validate every sync, the allow/block lists may have changed since the mirror was added
-		switch remoteURL.URL.Scheme {
-		case "http", "https", "git":
-			if err := migrations.IsMigrateURLAllowed(remoteURL.String(), nil); err != nil {
-				return fmt.Errorf("remote address is not allowed: %w", err)
-			}
+		if err := migrations.IsMigrateURLAllowed(remoteURL.String()); err != nil {
+			return fmt.Errorf("remote address is not allowed: %w", err)
 		}
 
 		if setting.LFS.StartServer {

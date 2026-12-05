@@ -337,7 +337,7 @@ func CreatePushMirror(ctx *context.APIContext, mirrorOption *api.CreatePushMirro
 
 	address, err := git.ParseRemoteAddr(mirrorOption.RemoteAddress, mirrorOption.RemoteUsername, mirrorOption.RemotePassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowed(address, ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(address)
 	}
 	if err != nil {
 		HandleRemoteAddressError(ctx, err)

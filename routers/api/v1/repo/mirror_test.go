@@ -10,7 +10,6 @@ import (
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
-	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -19,15 +18,12 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestCreatePushMirrorUsesCallerPermission(t *testing.T) {
-	defer test.MockVariableValue(&setting.ImportLocalPaths, true)()
+func TestCreatePushMirrorRejectsLocalPath(t *testing.T) {
 	ctx, resp := contexttest.MockAPIContext(t, "user2/repo1")
-	ctx.Doer = &user_model.User{}
-	ctx.ContextUser = &user_model.User{AllowImportLocal: true}
 
 	CreatePushMirror(ctx, &api.CreatePushMirrorOption{RemoteAddress: "local-mirror", Interval: "0"})
 
-	assert.Equal(t, http.StatusUnauthorized, resp.Code)
+	assert.Equal(t, http.StatusBadRequest, resp.Code)
 }
 
 func TestAddPushMirrorDisabled(t *testing.T) {

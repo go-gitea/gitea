@@ -453,6 +453,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(374, "Add pull_merge_queue_entry table", v29.AddPullMergeQueueEntryTable),
 		newMigration(375, "Update OwnerID as zero for repository level runner tokens", v29.UpdateOwnerIDOfRepoLevelRunnerTokens),
 		newMigration(376, "Drop repo_archiver table", v29.DropRepoArchiverTable),
+		newMigration(377, "Drop allow_import_local column from user", v29.DropUserAllowImportLocal),
 	}
 	return preparedMigrations
 }

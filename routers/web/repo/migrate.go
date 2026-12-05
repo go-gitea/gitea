@@ -104,13 +104,7 @@ func handleMigrateRemoteAddrError(ctx *context.Context, err error, field string)
 		case addrErr.IsURLError:
 			ctx.JSONErrorWithField(ctx.Tr("form.url_error", addrErr.Host), field)
 		case addrErr.IsPermissionDenied:
-			if addrErr.LocalPath {
-				ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied"), field)
-			} else {
-				ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied_blocked"), field)
-			}
-		case addrErr.IsInvalidPath:
-			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.invalid_local_path"), field)
+			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied_blocked"), field)
 		default:
 			log.Error("Error whilst updating url: %v", err)
 			ctx.JSONErrorWithField(ctx.Tr("form.url_error", "unknown"), field)
@@ -144,7 +138,7 @@ func MigratePost(ctx *context.Context) {
 
 	remoteAddr, err := git.ParseRemoteAddr(form.CloneAddr, form.AuthUsername, form.AuthPassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowedForService(remoteAddr, form.Service, ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(remoteAddr)
 	}
 	if err != nil {
 		handleMigrateRemoteAddrError(ctx, err, "clone_addr")
@@ -159,7 +153,7 @@ func MigratePost(ctx *context.Context) {
 			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.invalid_lfs_endpoint"), "lfs_endpoint")
 			return
 		}
-		err = migrations.IsMigrateURLAllowed(ep.String(), ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(ep.String())
 		if err != nil {
 			handleMigrateRemoteAddrError(ctx, err, "lfs_endpoint")
 			return

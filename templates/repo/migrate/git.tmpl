@@ -8,7 +8,7 @@
 			{{template "base/alert" .}}
 			<form class="ui form left-right-form form-fetch-action" action="{{.Link}}" method="post">
 				{{template "repo/migrate/common-init" (dict "ServiceType" .service)}}
-				{{template "repo/migrate/common-clone-addr" (dict "AllowImportLocal" ctx.RootData.SignedUser.CanImportLocal)}}
+				{{template "repo/migrate/common-clone-addr"}}
 
 				<div class="inline field">
 					<label>{{ctx.Locale.Tr "username"}}</label>

@@ -98,7 +98,7 @@ func Migrate(ctx *context.APIContext) {
 
 	remoteAddr, err := git.ParseRemoteAddr(form.CloneAddr, form.AuthUsername, form.AuthPassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowedForService(remoteAddr, gitServiceType, ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(remoteAddr)
 	}
 	if err != nil {
 		handleRemoteAddrError(ctx, err)
@@ -123,7 +123,7 @@ func Migrate(ctx *context.APIContext) {
 			ctx.APIErrorInternal(errors.New("the LFS endpoint is not valid"))
 			return
 		}
-		err = migrations.IsMigrateURLAllowed(ep.String(), ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(ep.String())
 		if err != nil {
 			handleRemoteAddrError(ctx, err)
 			return
@@ -253,16 +253,12 @@ func handleMigrateError(ctx *context.APIContext, repoOwner *user_model.User, err
 func handleRemoteAddrError(ctx *context.APIContext, err error) {
 	if addrErr, ok := err.(*git.ErrInvalidCloneAddr); ok {
 		switch {
+		case addrErr.IsProtocolInvalid:
+			ctx.APIError(http.StatusUnprocessableEntity, "The provided URL protocol is not allowed, local paths are not supported.")
 		case addrErr.IsURLError:
 			ctx.APIError(http.StatusUnprocessableEntity, "The provided URL is invalid.")
 		case addrErr.IsPermissionDenied:
-			if addrErr.LocalPath {
-				ctx.APIError(http.StatusUnprocessableEntity, "You are not allowed to import local repositories.")
-			} else {
-				ctx.APIError(http.StatusUnprocessableEntity, "You can not import from disallowed hosts.")
-			}
-		case addrErr.IsInvalidPath:
-			ctx.APIError(http.StatusUnprocessableEntity, "Invalid local path, it does not exist or not a directory.")
+			ctx.APIError(http.StatusUnprocessableEntity, "You can not import from disallowed hosts.")
 		default:
 			ctx.APIErrorInternal(fmt.Errorf("unknown error type (ErrInvalidCloneAddr): %w", err))
 		}

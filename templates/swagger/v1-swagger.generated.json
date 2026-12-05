@@ -29573,11 +29573,6 @@
           "type": "boolean",
           "x-go-name": "AllowGitHook"
         },
-        "allow_import_local": {
-          "description": "Whether the user can import local repositories",
-          "type": "boolean",
-          "x-go-name": "AllowImportLocal"
-        },
         "description": {
           "description": "The user's personal description or bio",
           "type": "string",
@@ -29605,7 +29600,7 @@
           "x-go-name": "LoginName"
         },
         "max_repo_creation": {
-          "description": "Maximum number of repositories the user can create",
+          "description": "Whether the user can import local repositories\nMaximum number of repositories the user can create",
           "type": "integer",
           "format": "int64",
           "x-go-name": "MaxRepoCreation"
