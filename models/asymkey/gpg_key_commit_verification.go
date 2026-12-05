@@ -65,7 +65,7 @@ func verifySign(s *packet.Signature, h hash.Hash, k *GPGKey) error {
 
 func hashAndVerify(sig *packet.Signature, payload string, k *GPGKey) (*GPGKey, error) {
 	// Generating hash of commit
-	hash, err := populateHash(sig.Hash, []byte(payload))
+	hash, err := populateHash(sig, []byte(payload))
 	if err != nil { // Skipping as failed to generate hash
 		log.Error("PopulateHash: %v", err)
 		return nil, err
