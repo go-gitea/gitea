@@ -33,7 +33,7 @@ func TestRepoWikiPages(t *testing.T) {
 
 	doc := NewHTMLParser(t, resp.Body)
 	expectedPagePaths := []string{
-		"Home.md", "Page-With-Image.md", "Page-With-Spaced-Name.md", "Unescaped%20File.md",
+		"Home", "Page-With-Image", "Page-With-Spaced-Name", "Unescaped-File",
 	}
 	doc.Find("tr").Each(func(i int, s *goquery.Selection) {
 		firstAnchor := s.Find("a").First()
@@ -124,6 +124,8 @@ func TestWikiPathResolution(t *testing.T) {
 		Ref:    git.BranchPrefix + repo.DefaultWikiBranch,
 		Parent: parent.ID.String(),
 		Files: []git.FastImportFile{
+			{Path: "a b.md", Content: "# Spaced title"},
+			{Path: "a-b.md", Content: "# Hyphenated title"},
 			{Path: "a%2fb.md", Content: "# Encoded slash"},
 			{Path: "a/b.md", Content: "# Nested page\n\n[Next](next)"},
 			{Path: "同名 页面.md", Content: "# First match"},
@@ -136,6 +138,9 @@ func TestWikiPathResolution(t *testing.T) {
 	}}))
 
 	for _, tt := range []struct{ path, heading string }{
+		{"a-b", "Spaced title"},
+		{"a%20b.md", "Spaced title"},
+		{"a-b.md", "Hyphenated title"},
 		{"a%2fb", "Encoded slash"},
 		{"a/b", "Nested page"},
 		{util.PathEscapeSegments("同名-页面"), "First match"},
@@ -151,6 +156,10 @@ func TestWikiPathResolution(t *testing.T) {
 				assert.Contains(t, doc.Find(".warning.message").Text(), "同名-页面.org")
 				assert.Equal(t, "/user2/repo1/wiki/"+util.PathEscapeSegments("同名-页面.org"), doc.Find(".warning.message a").AttrOr("href", ""))
 			}
+			if tt.path == "a-b" {
+				assert.Equal(t, "/user2/repo1/wiki/a-b.md", doc.Find(".warning.message a").AttrOr("href", ""))
+				assert.Equal(t, "/user2/repo1/wiki/a-b?action=_revision", doc.Find(`a[title="Page Revision"]`).AttrOr("href", ""))
+			}
 			if tt.heading == "Nested page" {
 				assert.Equal(t, "/user2/repo1/wiki/a/next", doc.Find(".wiki-content-main a").AttrOr("href", ""))
 			}
@@ -159,7 +168,11 @@ func TestWikiPathResolution(t *testing.T) {
 
 	resp := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/wiki/?action=_pages"), http.StatusOK)
 	doc := NewHTMLParser(t, resp.Body)
-	assert.Equal(t, 2, doc.Find(`a[href="/user2/repo1/wiki/a/b.md"]`).Length())
+	assert.Equal(t, 1, doc.Find(`a[href="/user2/repo1/wiki/a/b.md"]`).Length())
+	assert.Equal(t, 1, doc.Find(`a[href="/user2/repo1/wiki/a/b"]`).Length())
+	assert.Equal(t, 2, doc.Find(`.wiki-pages-list a[href="/user2/repo1/wiki/a-b"]`).Length())
+	assert.Equal(t, 1, doc.Find(`.wiki-git-entry[href="/user2/repo1/wiki/a%20b.md"]`).Length())
+	assert.Equal(t, 1, doc.Find(`.wiki-pages-list a[href="/user2/repo1/wiki/Legacy"]`).Length())
 
 	session := loginUser(t, "user2")
 	for _, tt := range []struct{ oldFilename, title, newFilename string }{

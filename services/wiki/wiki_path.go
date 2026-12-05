@@ -32,7 +32,9 @@ import (
 // decode percent escapes once, remove legacy ".-" suffixes, and treat spaces and
 // hyphens equally, preserving case and segment boundaries. Return all matches in
 // Git order; the viewer renders the first and links to the remaining candidates.
-// Full filenames in page links let users select an ambiguous page explicitly.
+// Friendly page URLs omit the extension and legacy ".-" markers, and replace
+// spaces with hyphens. Exact filename links retain their encoding and extension
+// so users can select an ambiguous file, e.g. "a%20b.md" versus "a-b.md".
 //
 // New pages default to .md. Edit forms retain the exact original Git filename;
 // saving uses the current storage encoding and preserves the original extension,
@@ -137,7 +139,17 @@ func WebPathToUserTitle(s WebPath) (dir, display string) {
 	return path.Dir(string(s)), strings.Join(segments, "/")
 }
 
-func WebPathToURLPath(s WebPath) string { return string(s) }
+func WebPathToURLPath(s WebPath) string {
+	segments := WebPathSegments(s)
+	for i := range segments {
+		segments[i] = url.PathEscape(strings.ReplaceAll(strings.TrimSuffix(segments[i], ".-"), " ", "-"))
+	}
+	return strings.Join(segments, "/")
+}
+
+func GitPathToURLPath(filename string) string {
+	return WebPathToURLPath(GitPathToPageName(filename))
+}
 
 func WebPathFromRequest(s string) WebPath { return WebPath(s) }
 
@@ -200,7 +212,7 @@ func FindEntries(entries git.Entries, name WebPath) git.Entries {
 
 // ToWikiPageMetaData converts meta information to a WikiPageMetaData
 func ToWikiPageMetaData(wikiName WebPath, lastCommit *git.Commit, repo *repo_model.Repository) *api.WikiPageMetaData {
-	subURL := string(wikiName)
+	subURL := GitPathToURLPath(strings.Join(WebPathSegments(wikiName), "/"))
 	_, title := WebPathToUserTitle(wikiName)
 	return &api.WikiPageMetaData{
 		Title:      title,

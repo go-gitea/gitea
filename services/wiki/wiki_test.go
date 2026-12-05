@@ -48,6 +48,24 @@ func TestWikiPaths(t *testing.T) {
 	assert.Equal(t, WebPath("a%2Fb"), GitPathToPageName("a%2fb.-.md"))
 }
 
+func TestWikiURLs(t *testing.T) {
+	for _, title := range []string{"a b", "a-b"} {
+		assert.Equal(t, "a-b", WebPathToURLPath(UserTitleToWebPath("", title)))
+	}
+	for _, tt := range []struct{ filename, url string }{
+		{"a b.md", "a-b"},
+		{"a-b.md", "a-b"},
+		{"a b.-.md", "a-b"},
+		{"dir.-/a b.-.org", "dir/a-b"},
+		{"Caf%C3%A9.-.org", "Caf%C3%A9"},
+		{"a%2fb.md", "a%2Fb"},
+		{"a/b.md", "a/b"},
+		{"a+b.md", "a+b"},
+	} {
+		assert.Equal(t, tt.url, GitPathToURLPath(tt.filename), tt.filename)
+	}
+}
+
 func TestMatchWikiFiles(t *testing.T) {
 	files := []string{"A B.md", "A-B.org", "Legacy.-.md", "a%2fb.md", "a/b.md", "a+b.md", "café.md", "caf%C3%A9.md", "image.png", "percent%.md"}
 	for _, tt := range []struct {
@@ -166,6 +184,30 @@ func TestRepository_EditWikiPage(t *testing.T) {
 	}
 }
 
+func TestRepository_WikiPathConflicts(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	require.NoError(t, AddWikiPage(t.Context(), doer, repo, "Manual.md/Setup", "Setup", "Add setup page"))
+
+	gitRepo, err := git.OpenRepository(t.Context(), repo.WikiStorageRepo())
+	require.NoError(t, err)
+	defer gitRepo.Close()
+	before, err := gitRepo.GetBranchCommitID(t.Context(), repo.DefaultWikiBranch)
+	require.NoError(t, err)
+
+	for _, name := range []WebPath{"Home.md/Setup", "Manual"} {
+		err := AddWikiPage(t.Context(), doer, repo, name, "New content", "Create")
+		assert.True(t, repo_model.IsErrWikiAlreadyExist(err), "%s: %v", name, err)
+		err = EditWikiPage(t.Context(), doer, repo, "Page-With-Image.md", name, "Edited content", "Rename")
+		assert.True(t, repo_model.IsErrWikiAlreadyExist(err), "%s: %v", name, err)
+	}
+
+	after, err := gitRepo.GetBranchCommitID(t.Context(), repo.DefaultWikiBranch)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+}
+
 func TestRepository_DeleteWikiPage(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
@@ -191,6 +233,8 @@ func TestPrepareWikiFileName(t *testing.T) {
 	require.NoError(t, err)
 
 	defer gitRepo.Close()
+	head, err := gitRepo.GetBranchCommit(t.Context(), repo.DefaultWikiBranch)
+	require.NoError(t, err)
 
 	tests := []struct {
 		name      string
@@ -214,7 +258,7 @@ func TestPrepareWikiFileName(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			webPath := UserTitleToWebPath("", tt.arg)
-			existence, newWikiPath, err := prepareGitPath(t.Context(), gitRepo, repo.DefaultWikiBranch, webPath)
+			existence, newWikiPath, err := prepareGitPath(t.Context(), gitRepo, head, webPath)
 			if (err != nil) != tt.wantErr {
 				assert.NoError(t, err)
 				return
@@ -247,14 +291,16 @@ func TestPrepareWikiFileName_RawNonASCII(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Café-menu.md", WebPathToGitPath(GitPathToPageName(rawGitPath)))
 
-	existence, gitPath, err := prepareGitPath(t.Context(), gitRepo, "master", webPath)
+	head, err := gitRepo.GetBranchCommit(t.Context(), "master")
+	require.NoError(t, err)
+	existence, gitPath, err := prepareGitPath(t.Context(), gitRepo, head, webPath)
 	require.NoError(t, err)
 	assert.True(t, existence)
 	assert.Equal(t, rawGitPath, gitPath)
 }
 
 func TestPrepareWikiFileName_FirstPage(t *testing.T) {
-	existence, newWikiPath, err := prepareGitPath(t.Context(), nil, "", "Home")
+	existence, newWikiPath, err := prepareGitPath(t.Context(), nil, nil, "Home")
 	assert.False(t, existence)
 	assert.NoError(t, err)
 	assert.Equal(t, "Home.md", newWikiPath)

@@ -6,8 +6,10 @@ package repo
 
 import (
 	"bytes"
+	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 	"strings"
 
 	"gitea.dev/models/renderhelper"
@@ -165,7 +167,10 @@ func wikiContentsByName(ctx *context.Context, wikiRepo *git.Repository, commit *
 func setWikiPageData(ctx *context.Context, filename string) {
 	pageName := wiki_service.WebPath(util.PathEscapeSegments(filename))
 	_, title := wiki_service.WebPathToUserTitle(pageName)
-	ctx.Data["PageURL"] = string(pageName)
+	ctx.Data["PageURL"] = wiki_service.GitPathToURLPath(filename)
+	if slices.Equal(wiki_service.WebPathSegments(wiki_service.WebPathFromRequest(ctx.PathParamRaw("*"))), strings.Split(filename, "/")) {
+		ctx.Data["PageURL"] = string(pageName)
+	}
 	ctx.Data["old_title"] = title
 	ctx.Data["Title"] = title
 	ctx.Data["title"] = title
@@ -204,7 +209,7 @@ func renderViewPage(ctx *context.Context) (*git.Repository, *git.TreeEntry) {
 		_, displayName := wiki_service.WebPathToUserTitle(wikiName)
 		pages = append(pages, PageMeta{
 			Name:         displayName,
-			SubURL:       wiki_service.WebPathToURLPath(wikiName),
+			SubURL:       wiki_service.GitPathToURLPath(entry.Name()),
 			GitEntryName: entry.Name(),
 		})
 	}
@@ -520,6 +525,7 @@ func WikiPages(ctx *context.Context) {
 	}
 	entries.CustomSort(base.NaturalSortCompare)
 	pages := make([]PageMeta, 0, len(entries))
+	pageEntries := make(git.Entries, 0, len(entries))
 	for _, entry := range entries {
 		wikiName, err := wiki_service.GitPathToWebPath(entry.Name())
 		if err != nil {
@@ -529,18 +535,27 @@ func WikiPages(ctx *context.Context) {
 			ctx.ServerErrorAuto(err)
 			return
 		}
-		lastCommit, err := commit.GetCommitByPath(ctx, wikiGitRepo, entry.Name())
+		_, displayName := wiki_service.WebPathToUserTitle(wikiName)
+		pageEntries = append(pageEntries, entry)
+		pages = append(pages, PageMeta{
+			Name:         displayName,
+			SubURL:       wiki_service.GitPathToURLPath(entry.Name()),
+			GitEntryName: entry.Name(),
+		})
+	}
+	if len(pageEntries) > 0 {
+		commits, _, err := pageEntries.GetCommitsInfo(ctx, 0, ctx.Repo.RepoLink, wikiGitRepo, commit, "")
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}
-		_, displayName := wiki_service.WebPathToUserTitle(wikiName)
-		pages = append(pages, PageMeta{
-			Name:         displayName,
-			SubURL:       wiki_service.WebPathToURLPath(wikiName),
-			GitEntryName: entry.Name(),
-			UpdatedUnix:  timeutil.TimeStamp(lastCommit.Committer.When.Unix()),
-		})
+		for i, info := range commits {
+			if info.Commit == nil {
+				ctx.ServerErrorAuto(fmt.Errorf("missing last commit for wiki page %q", info.Entry.Name()))
+				return
+			}
+			pages[i].UpdatedUnix = timeutil.TimeStamp(info.Commit.Committer.When.Unix())
+		}
 	}
 	ctx.Data["Pages"] = pages
 
@@ -657,11 +672,12 @@ func EditWikiPost(ctx *context.Context) {
 		return
 	}
 
-	newWikiName = wiki_service.WebPath(util.PathEscapeSegments(wiki_service.PageGitPath(newWikiName, form.OldFileName)))
+	newFilename := wiki_service.PageGitPath(newWikiName, form.OldFileName)
+	newWikiName = wiki_service.WebPath(util.PathEscapeSegments(newFilename))
 
 	notify_service.EditWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, string(newWikiName), form.Message)
 
-	ctx.JSONRedirect(ctx.Repo.RepoLink + "/wiki/" + wiki_service.WebPathToURLPath(newWikiName))
+	ctx.JSONRedirect(ctx.Repo.RepoLink + "/wiki/" + wiki_service.GitPathToURLPath(newFilename))
 }
 
 // DeleteWikiPagePost delete wiki page
