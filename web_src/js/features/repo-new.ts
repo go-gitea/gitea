@@ -1,9 +1,7 @@
-import {createElementFromAttrs, hideElem, querySingleVisibleElem, showElem, toggleElem} from '../utils/dom.ts';
+import {hideElem, querySingleVisibleElem, showElem, toggleElem} from '../utils/dom.ts';
 import {initDropdown} from '../modules/dropdown.ts';
-import {GET} from '../modules/fetch.ts';
+import {loadRepoSearchItems} from './comp/SearchRepoBox.ts';
 import {sanitizeRepoName} from './repo-common.ts';
-
-const {appSubUrl} = window.config;
 
 function initRepoNewTemplateSearch(form: HTMLFormElement) {
   const elSubmitButton = querySingleVisibleElem<HTMLButtonElement>(form, '.ui.primary.button')!;
@@ -15,13 +13,7 @@ function initRepoNewTemplateSearch(form: HTMLFormElement) {
   const elNoTemplate = elTemplateSearch.querySelector('.dropdown-item[data-value=""]')!;
   const templateDropdown = initDropdown(elTemplateSearch, {
     async loadItems(query, signal) {
-      const params = new URLSearchParams({q: query, template: 'true', priority_owner_id: repoOwnerDropdown.value});
-      const response = await GET(`${appSubUrl}/repo/search?${params}`, {signal});
-      const {data} = await response.json() as {data: Array<{repository: {full_name: string, id: number}}>};
-      const items = data.map(({repository}) => createElementFromAttrs('div', {
-        class: 'dropdown-item',
-        'data-value': String(repository.id),
-      }, repository.full_name));
+      const items = await loadRepoSearchItems({q: query, template: 'true', priority_owner_id: repoOwnerDropdown.value}, signal, 'id');
       return query ? items : [elNoTemplate, ...items];
     },
   });

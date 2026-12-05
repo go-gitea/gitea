@@ -33,8 +33,7 @@ function choose(value: Value) {
 }
 
 function refreshPopup({el}: VNode) {
-  const dropdown = closestDropdown(el as HTMLElement);
-  if (dropdown?.container.hasAttribute('data-shown')) dropdown.updateState();
+  closestDropdown(el as HTMLElement)?.updateState();
 }
 </script>
 

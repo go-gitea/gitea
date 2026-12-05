@@ -632,9 +632,8 @@
 							<label>{{ctx.Locale.Tr "repo.settings.pulls.default_update_style"}}</label>
 							<div class="select-field">
 								<select name="pulls_default_update_style">
-									{{range .PullsDefaultUpdateStyleOptions}}
-										<option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Text}}</option>
-									{{end}}
+									<option value="merge" {{if eq $prUnit.PullRequestsConfig.DefaultUpdateStyle "merge"}}selected{{end}}>{{ctx.Locale.Tr "repo.pulls.update_branch"}}</option>
+									<option value="rebase" {{if eq $prUnit.PullRequestsConfig.DefaultUpdateStyle "rebase"}}selected{{end}}>{{ctx.Locale.Tr "repo.pulls.update_branch_rebase"}}</option>
 								</select>
 							</div>
 						</div>

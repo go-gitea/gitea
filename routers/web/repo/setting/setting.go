@@ -6,7 +6,6 @@ package setting
 
 import (
 	"errors"
-	"html/template"
 	"net/http"
 	"strings"
 	"time"
@@ -52,12 +51,6 @@ const (
 	tplDeployKeys      templates.TplName = "repo/settings/deploy_keys"
 )
 
-type selectOption struct {
-	Value    string
-	Text     template.HTML
-	Selected bool
-}
-
 func canManageRepoDangerZone(ctx *context.Context) bool {
 	if !access_model.CanDoerManageRepoDangerZone(ctx, ctx.Doer, ctx.Repo.Repository, &ctx.Repo.Permission) {
 		ctx.JSONErrorNotFound()
@@ -83,7 +76,6 @@ func Settings(ctx *context.Context) {
 	ctx.Data["SigningKeyAvailable"] = signing != nil
 	ctx.Data["SigningSettings"] = setting.Repository.Signing
 	ctx.Data["IsRepoIndexerEnabled"] = setting.Indexer.RepoIndexerEnabled
-	preparePullRequestSettings(ctx)
 
 	if ctx.Doer.IsAdmin {
 		if setting.Indexer.RepoIndexerEnabled {
@@ -113,29 +105,6 @@ func Settings(ctx *context.Context) {
 		return
 	}
 	ctx.HTML(http.StatusOK, tplSettingsOptions)
-}
-
-func preparePullRequestSettings(ctx *context.Context) {
-	defaultUpdateStyle := repo_model.UpdateStyleMerge
-	if ctx.Repo.Repository.UnitEnabled(ctx, unit_model.TypePullRequests) {
-		prUnit := ctx.Repo.Repository.MustGetUnit(ctx, unit_model.TypePullRequests)
-		defaultUpdateStyle = util.IfZero(prUnit.PullRequestsConfig().DefaultUpdateStyle, repo_model.UpdateStyleMerge)
-	}
-
-	updateBranchText := ctx.Tr("repo.pulls.update_branch")
-	rebaseUpdateText := ctx.Tr("repo.pulls.update_branch_rebase")
-	ctx.Data["PullsDefaultUpdateStyleOptions"] = []selectOption{
-		{
-			Value:    string(repo_model.UpdateStyleMerge),
-			Text:     updateBranchText,
-			Selected: defaultUpdateStyle == repo_model.UpdateStyleMerge,
-		},
-		{
-			Value:    string(repo_model.UpdateStyleRebase),
-			Text:     rebaseUpdateText,
-			Selected: defaultUpdateStyle == repo_model.UpdateStyleRebase,
-		},
-	}
 }
 
 // SettingsPost response for changes of a repository

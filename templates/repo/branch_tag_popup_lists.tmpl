@@ -1,0 +1,10 @@
+<div class="branch-tag-list branch-list">
+	{{range $branch := .Branches}}
+		<div class="dropdown-item" data-value="refs/heads/{{$branch}}" title="{{$branch}}">{{$branch}}</div>
+	{{end}}
+</div>
+<div class="branch-tag-list tag-list tw-hidden">
+	{{range $tag := .Tags}}
+		<div class="dropdown-item" data-value="refs/tags/{{$tag}}"{{if $.PrefixTagText}} data-text="tags/{{$tag}}"{{end}} title="{{$tag}}">{{$tag}}</div>
+	{{end}}
+</div>

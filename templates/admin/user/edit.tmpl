@@ -39,11 +39,7 @@
 
 				<div class="required field">
 					<label for="visibility">{{ctx.Locale.Tr "settings.visibility"}}</label>
-					<div class="select-field">
-						<select id="visibility" name="visibility">
-							{{template "shared/user_visibility_options" dict "Modes" .AllowedUserVisibilityModes "Value" .User.Visibility}}
-						</select>
-					</div>
+					{{template "shared/user_visibility_options" dict "Modes" .AllowedUserVisibilityModes "Value" .User.Visibility}}
 				</div>
 
 				<div class="required js-non-local js-non-bot field {{if eq .User.LoginSource 0}}tw-hidden{{end}}">

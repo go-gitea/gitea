@@ -105,8 +105,8 @@
 						{{svg "octicon-arrow-right"}}
 						<div class="dropdown-container">
 							<button type="button" class="dropdown-trigger ui basic small button">
-								<span id="pull-target-branch" class="gt-ellipsis" data-base-user-name="{{$baseUserName}}" data-old-target-branch="{{$baseBranch}}" data-branch="{{$baseBranch}}" data-text-compare-base="{{ctx.Locale.Tr "repo.pulls.compare_base"}}">
-									{{ctx.Locale.Tr "repo.pulls.compare_base"}}: {{$baseUserName}}:{{$baseBranch}}
+								<span id="pull-target-branch" class="gt-ellipsis" data-old-target-branch="{{$baseBranch}}" data-branch="{{$baseBranch}}">
+									{{ctx.Locale.Tr "repo.pulls.compare_base"}}: <span class="dropdown-text">{{$baseUserName}}:{{$baseBranch}}</span>
 								</span>
 								{{svg "octicon-triangle-down" 14}}
 							</button>

@@ -99,19 +99,13 @@ func NewAuthSource(ctx *context.Context) {
 	ctx.Data["AuthSources"] = authSources
 	ctx.Data["SecurityProtocols"] = securityProtocols
 	ctx.Data["SMTPAuths"] = smtp.Authenticators
-	oauth2providers := oauth2.GetSupportedOAuth2Providers(ctx)
-	ctx.Data["OAuth2Providers"] = oauth2providers
+	ctx.Data["OAuth2Providers"] = oauth2.GetSupportedOAuth2Providers(ctx)
 
 	ctx.Data["SSPIAutoCreateUsers"] = true
 	ctx.Data["SSPIAutoActivateUsers"] = true
 	ctx.Data["SSPIStripDomainNames"] = true
 	ctx.Data["SSPISeparatorReplacement"] = "_"
 	ctx.Data["SSPIDefaultLanguage"] = ""
-
-	// only the first as default
-	if len(oauth2providers) > 0 {
-		ctx.Data["oauth2_provider"] = oauth2providers[0].Name()
-	}
 
 	ctx.HTML(http.StatusOK, tplAuthNew)
 }

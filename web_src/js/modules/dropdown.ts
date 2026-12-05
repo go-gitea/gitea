@@ -337,12 +337,8 @@ export class Dropdown {
   applyFilter() {
     const query = this.filterInput!.value.trim().toLowerCase();
     this.filterItems(query);
-    if (!this.tippy) return;
-    this.tippy.popper.style.removeProperty('--tippy-max-height'); // flip by the uncapped height of the remaining items
-    const items = this.navigableItems();
-    const selected = this.kind === 'select' ? items.find((item) => item.getAttribute('aria-selected') === 'true') : undefined;
-    this.highlight(query ? selected ?? items[0] ?? null : null);
-    this.updateState();
+    this.tippy?.popper.style.removeProperty('--tippy-max-height'); // flip by the uncapped height of the remaining items
+    this.updateState('', query);
   }
 
   filterItems(query: string) {
@@ -359,7 +355,7 @@ export class Dropdown {
       }
       belowIsItem = isItem;
     }
-    for (const divider of this.popup.querySelectorAll<HTMLElement>('.dropdown-divider')) {
+    for (const divider of this.popup.querySelectorAll<HTMLElement>('.dropdown-divider:not([hidden])')) {
       let previous = divider.previousElementSibling as HTMLElement | null;
       while (previous && !isShown(previous)) previous = previous.previousElementSibling as HTMLElement | null;
       if (!previous) divider.hidden = true; // nothing above it to separate from
@@ -490,12 +486,18 @@ export class Dropdown {
     }
   }
 
-  updateState(message = '') {
+  updateState(message = '', query?: string) {
+    if (!this.tippy) return;
     const isBusy = this.popup.hasAttribute('aria-busy');
     const visibleItems = this.items().filter(isElemVisible);
     const items = visibleItems.filter(isItemEnabled);
     this.popup.querySelector(':scope > .dropdown-message')?.remove(); // after the visibility reads, to not force another layout
-    if (this.highlighted && !items.includes(this.highlighted)) this.highlight(null);
+    if (query !== undefined) {
+      const selected = this.kind === 'select' ? items.find((item) => item.getAttribute('aria-selected') === 'true') : undefined;
+      this.highlight(query && !isBusy ? selected ?? items[0] ?? null : null);
+    } else if (this.highlighted && !items.includes(this.highlighted)) {
+      this.highlight(null);
+    }
     if (!this.highlighted && !isBusy && (this.highlightDelta || this.loadItems)) {
       const active = items.find((item) => item.matches('.active, [aria-selected="true"]'));
       if (active) this.highlight(active);
@@ -503,7 +505,7 @@ export class Dropdown {
     }
     if (!message && !isBusy && !visibleItems.length) message = window.config.i18n.no_results_found;
     if (message) this.popup.append(createElementFromAttrs('div', {class: 'dropdown-message'}, message));
-    this.tippy!.popperInstance!.update();
+    this.tippy.popperInstance!.update();
   }
 }
 

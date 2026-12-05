@@ -414,7 +414,7 @@ async function reposFilterKeyControl(e: KeyboardEvent) {
               <svg-icon name="octicon-filter" :size="16"/>
             </button>
             <div class="dropdown-popup">
-              <div class="dropdown-item" @click="toggleArchivedFilter()" role="menuitemcheckbox" :aria-checked="archivedFilter === 'both' ? 'mixed' : archivedFilter === 'archived'" :title="checkboxArchivedFilterTitle">
+              <div class="dropdown-item" @click="toggleArchivedFilter()" role="menuitemcheckbox" :aria-checked="checkboxArchivedFilterProps.indeterminate ? 'mixed' : checkboxArchivedFilterProps.checked" :title="checkboxArchivedFilterTitle">
                 <span class="ui checkbox tw-pointer-events-none">
                   <input type="checkbox" tabindex="-1" aria-hidden="true" v-bind.prop="checkboxArchivedFilterProps">
                   <label>
@@ -423,7 +423,7 @@ async function reposFilterKeyControl(e: KeyboardEvent) {
                   </label>
                 </span>
               </div>
-              <div class="dropdown-item" @click="togglePrivateFilter()" role="menuitemcheckbox" :aria-checked="privateFilter === 'both' ? 'mixed' : privateFilter === 'private'" :title="checkboxPrivateFilterTitle">
+              <div class="dropdown-item" @click="togglePrivateFilter()" role="menuitemcheckbox" :aria-checked="checkboxPrivateFilterProps.indeterminate ? 'mixed' : checkboxPrivateFilterProps.checked" :title="checkboxPrivateFilterTitle">
                 <span class="ui checkbox tw-pointer-events-none">
                   <input type="checkbox" tabindex="-1" aria-hidden="true" v-bind.prop="checkboxPrivateFilterProps">
                   <label>

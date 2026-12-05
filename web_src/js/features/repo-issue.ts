@@ -3,7 +3,6 @@ import {html, htmlRaw} from '../utils/html.ts';
 import {createTippy} from '../modules/tippy.ts';
 import {
   addDelegatedEventListener,
-  createElementFromAttrs,
   createElementFromHTML,
   hideElem,
   queryElems,
@@ -20,6 +19,7 @@ import {ignoreAreYouSure} from '../modules/are-you-sure.ts';
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
 import {performFetchActionRequest} from '../modules/fetch-action.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
+import {loadRepoSearchItems} from './comp/SearchRepoBox.ts';
 
 const {appSubUrl} = window.config;
 
@@ -291,11 +291,7 @@ export function initRepoIssueReferenceIssue() {
   if (!elDropdown) return;
   const form = elDropdown.closest('form')!;
   const dropdown = initDropdown(elDropdown, {
-    async loadItems(query, signal) {
-      const response = await GET(`${appSubUrl}/repo/search?${new URLSearchParams({q: query, limit: '20'})}`, {signal});
-      const {data} = await response.json() as {data: Array<{repository: {full_name: string}}>};
-      return data.map(({repository}) => createElementFromAttrs('div', {class: 'dropdown-item', 'data-value': repository.full_name}, repository.full_name));
-    },
+    loadItems: (query, signal) => loadRepoSearchItems({q: query, limit: '20'}, signal, 'full_name'),
   });
   dropdown.valueInput!.addEventListener('change', () => {
     form.setAttribute('action', `${appSubUrl}/${dropdown.value}/issues/new`);
@@ -375,17 +371,12 @@ export function initRepoIssueTitleEdit() {
   const pullTargetBranch = document.querySelector('#pull-target-branch');
   const prTargetUpdateUrl = pullDescEditor?.getAttribute('data-target-update-url');
 
-  pullDescEditor?.querySelector('#branch-select')?.addEventListener('click', (e: Event) => {
-    const el = (e.target as HTMLElement).closest<HTMLElement>('.dropdown-item[data-branch]');
-    if (!el) return;
-    if (!pullTargetBranch) throw new Error('pullTargetBranch not found');
-    const textCompareBase = pullTargetBranch.getAttribute('data-text-compare-base')!;
-    const baseUserName = pullTargetBranch.getAttribute('data-base-user-name')!;
-    const branchNameNew = el.getAttribute('data-branch')!;
-    pullTargetBranch.textContent = `${textCompareBase}: ${baseUserName}:${branchNameNew}`;
-    pullTargetBranch.setAttribute('data-branch', branchNameNew);
-    closestDropdown(el)!.setActiveItem(el);
-  });
+  if (pullTargetBranch) {
+    addDelegatedEventListener(document.querySelector('#branch-select')!, 'click', '.dropdown-item[data-branch]', (el) => {
+      pullTargetBranch.setAttribute('data-branch', el.getAttribute('data-branch')!);
+      closestDropdown(el)!.setActiveItem(el);
+    });
+  }
 
   const editSaveButton = issueTitleEditor.querySelector('.ui.primary.button')!;
   issueTitleEditor.addEventListener('submit', async (e) => {
