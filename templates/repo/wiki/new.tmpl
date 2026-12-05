@@ -10,6 +10,7 @@
 			{{end}}
 		</div>
 		<form class="ui form form-fetch-action" action="?action={{Iif .PageIsWikiEdit "_edit" "_new"}}" method="post" data-global-init="initRepoWikiForm">
+			<input type="hidden" name="old_file_name" value="{{.OldFileName}}">
 			<div class="field">
 				<input name="title" value="{{.title}}" aria-label="{{ctx.Locale.Tr "repo.wiki.page_title"}}" placeholder="{{ctx.Locale.Tr "repo.wiki.page_title"}}" autofocus required>
 			</div>

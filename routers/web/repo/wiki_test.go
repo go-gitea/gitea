@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/contexttest"
 	repo_service "gitea.dev/services/repository"
 	wiki_service "gitea.dev/services/wiki"
@@ -34,13 +35,13 @@ func wikiEntry(t *testing.T, repo *repo_model.Repository, wikiName wiki_service.
 
 	commit, err := wikiRepo.GetBranchCommit(t.Context(), "master")
 	assert.NoError(t, err)
-	entries, err := commit.Tree().ListEntries(t.Context(), wikiRepo)
-	assert.NoError(t, err)
-	for _, entry := range entries {
-		if entry.Name() == wiki_service.WebPathToGitPath(wikiName) {
-			return wikiRepo, entry
-		}
+	entries, err := wiki_service.ListFiles(t.Context(), wikiRepo, commit)
+	require.NoError(t, err)
+	matches := wiki_service.FindEntries(entries, wikiName)
+	if len(matches) > 0 {
+		return wikiRepo, matches[0]
 	}
+
 	return wikiRepo, nil
 }
 
@@ -87,7 +88,7 @@ func TestWiki(t *testing.T) {
 		Wiki(ctx)
 		assert.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())
 		assert.EqualValues(t, "Home", ctx.Data["Title"])
-		assertPagesMetas(t, []string{"Home", "Page With Image", "Page With Spaced Name", "Unescaped File"}, ctx.Data["Pages"])
+		assertPagesMetas(t, []string{"Home", "Page-With-Image", "Page-With-Spaced-Name", "Unescaped File"}, ctx.Data["Pages"])
 	})
 	t.Run("Image", func(t *testing.T) {
 		ctx, _ := contexttest.MockContext(t, "user2/repo1/jpeg.jpg")
@@ -113,7 +114,7 @@ func testWikiPages(t *testing.T) {
 	contexttest.LoadRepo(t, ctx, 1)
 	WikiPages(ctx)
 	assert.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())
-	assertPagesMetas(t, []string{"Home", "Page With Image", "Page With Spaced Name", "Unescaped File"}, ctx.Data["Pages"])
+	assertPagesMetas(t, []string{"files", "images", "Home", "Page-With-Image", "Page-With-Spaced-Name", "Unescaped File"}, ctx.Data["Pages"])
 }
 
 func testNewWiki(t *testing.T) {
@@ -187,9 +188,10 @@ func testEditWikiPost(t *testing.T) {
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadRepo(t, ctx, 1)
 		contexttest.MockRequestPostForm(ctx.Req, url.Values{
-			"title":   []string{title},
-			"content": []string{testWikiContent},
-			"message": []string{testWikiMessage},
+			"title":         []string{title},
+			"content":       []string{testWikiContent},
+			"message":       []string{testWikiMessage},
+			"old_file_name": []string{"Page-With-Image.md"},
 		})
 		assertWikiExists(t, ctx.Repo.Repository, wiki_service.UserTitleToWebPath("", existingPageTitle))
 		EditWikiPost(ctx)
@@ -218,11 +220,11 @@ func testWikiRaw(t *testing.T) {
 		"files/Non-Renderable-File.zip": "application/octet-stream",
 		"Page With Spaced Name":         "text/plain; charset=utf-8",
 		"Page-With-Spaced-Name":         "text/plain; charset=utf-8",
-		"Page With Spaced Name.md":      "", // there is no "Page With Spaced Name.md" in repo
+		"Page With Spaced Name.md":      "text/plain; charset=utf-8",
 		"Page-With-Spaced-Name.md":      "text/plain; charset=utf-8",
 	} {
-		ctx, _ := contexttest.MockContext(t, "user2/repo1/wiki/raw/"+url.PathEscape(filepath))
-		ctx.SetPathParam("*", filepath)
+		ctx, _ := contexttest.MockContext(t, "user2/repo1/wiki/raw/"+util.PathEscapeSegments(filepath))
+		ctx.SetPathParamRaw("*", util.PathEscapeSegments(filepath))
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadRepo(t, ctx, 1)
 		WikiRaw(ctx)

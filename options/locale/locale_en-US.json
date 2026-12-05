@@ -2082,6 +2082,7 @@
   "repo.wiki.delete_page_notice_1": "Deleting the wiki page \"%s\" cannot be undone. Continue?",
   "repo.wiki.page_already_exists": "A wiki page with the same name already exists.",
   "repo.wiki.reserved_page": "The wiki page name \"%s\" is reserved.",
+  "repo.wiki.other_matching_pages": "Other files match this page name:",
   "repo.wiki.pages": "Pages",
   "repo.wiki.last_updated": "Last updated %s",
   "repo.wiki.page_name_desc": "Enter a name for this Wiki page. Some special names are: 'Home', '_Sidebar' and '_Footer'.",
