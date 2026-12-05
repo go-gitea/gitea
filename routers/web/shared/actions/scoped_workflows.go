@@ -94,10 +94,6 @@ func ScopedWorkflows(ctx *context.Context) {
 
 	ctx.Data["ScopedWorkflowSources"] = views
 	ctx.Data["RepoSearchUID"] = swCtx.OwnerID
-	// owner/user scopes the repo search to the owner (exclusive);
-	// instance-level (admin) searches all repos and so must submit owner/name to disambiguate the selection across owners.
-	ctx.Data["ScopedWorkflowsSearchExclusive"] = !swCtx.IsAdmin()
-	ctx.Data["ScopedWorkflowsSearchFullName"] = swCtx.IsAdmin()
 	ctx.Data["RedirectLink"] = swCtx.RedirectLink
 	ctx.Data["ScopedWorkflowDirs"] = strings.Join(setting.Actions.ScopedWorkflowDirs, ", ")
 	ctx.HTML(http.StatusOK, swCtx.Template)
