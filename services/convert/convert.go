@@ -489,6 +489,7 @@ func ToOAuth2Application(app *auth.OAuth2Application) *api.OAuth2Application {
 		ClientSecret:               app.ClientSecret,
 		ConfidentialClient:         app.ConfidentialClient,
 		SkipSecondaryAuthorization: app.SkipSecondaryAuthorization,
+		EnableDeviceFlow:           app.EnableDeviceFlow,
 		RedirectURIs:               app.RedirectURIs,
 		Created:                    app.CreatedUnix.AsTime(),
 	}

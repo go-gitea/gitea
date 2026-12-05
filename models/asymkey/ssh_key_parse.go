@@ -248,6 +248,8 @@ func SSHNativeParsePublicKey(keyLine string) (string, int, error) {
 		return "ecdsa-sk", 256, nil
 	case ssh.KeyAlgoSKED25519:
 		return "ed25519-sk", 256, nil
+	case ssh.KeyAlgoMLDSA44Ed25519:
+		return "mldsa44-ed25519", 512, nil
 	}
 	return "", 0, fmt.Errorf("unsupported key length detection for type: %s", pkey.Type())
 }
