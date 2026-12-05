@@ -318,10 +318,16 @@ func TestReleaseTaskForRunner(t *testing.T) {
 				}
 			}
 
+			attempt := &ActionRunAttempt{RepoID: run.RepoID, RunID: run.ID, Attempt: 1, TriggerUserID: 2, Status: StatusWaiting}
+			require.NoError(t, db.Insert(t.Context(), attempt))
+			newerAttemptCreatedEarlier := &ActionRunJob{RunID: run.ID, RepoID: run.RepoID, OwnerID: run.OwnerID, RunAttemptID: attempt.ID + 1, Status: StatusWaiting, RunsOn: []string{"ubuntu-latest"}}
+			require.NoError(t, db.Insert(t.Context(), newerAttemptCreatedEarlier))
+
 			job := &ActionRunJob{
 				RunID:           run.ID,
 				RepoID:          run.RepoID,
 				OwnerID:         run.OwnerID,
+				RunAttemptID:    attempt.ID,
 				CommitSHA:       run.CommitSHA,
 				Name:            tt.jobName,
 				Attempt:         1,
@@ -331,6 +337,9 @@ func TestReleaseTaskForRunner(t *testing.T) {
 				WorkflowPayload: []byte("on: push\njobs:\n  " + tt.jobName + ":\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n"),
 			}
 			require.NoError(t, db.Insert(t.Context(), job))
+			readyEarlierCreatedLater := &ActionRunJob{RunID: run.ID, RepoID: run.RepoID, OwnerID: run.OwnerID, RunAttemptID: job.RunAttemptID, Status: StatusWaiting, RunsOn: job.RunsOn, Updated: 1}
+			_, err := db.GetEngine(t.Context()).NoAutoTime().Insert(readyEarlierCreatedLater)
+			require.NoError(t, err)
 
 			runner := &ActionRunner{
 				UUID:        tt.name + "-runner-uuid",
