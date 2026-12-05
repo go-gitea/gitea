@@ -4610,6 +4610,11 @@
             "type": "boolean",
             "x-go-name": "ConfidentialClient"
           },
+          "enable_device_flow": {
+            "description": "Whether the client may use the device authorization flow (RFC 8628). Only public clients can.",
+            "type": "boolean",
+            "x-go-name": "EnableDeviceFlow"
+          },
           "name": {
             "description": "The name of the OAuth2 application",
             "type": "string",
@@ -8691,6 +8696,11 @@
             "format": "date-time",
             "type": "string",
             "x-go-name": "Created"
+          },
+          "enable_device_flow": {
+            "description": "Whether the client may use the device authorization flow (RFC 8628)",
+            "type": "boolean",
+            "x-go-name": "EnableDeviceFlow"
           },
           "id": {
             "description": "The unique identifier of the OAuth2 application",

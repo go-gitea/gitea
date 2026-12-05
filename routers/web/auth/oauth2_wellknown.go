@@ -60,10 +60,12 @@ func OIDCWellKnown(ctx *context.Context) {
 			"plain",
 			"S256",
 		},
-		"grant_types_supported": []string{
-			"authorization_code",
-			"refresh_token",
-		},
 	}
+	grantTypes := []string{"authorization_code", "refresh_token"}
+	if setting.OAuth2.EnableDeviceFlow {
+		m["device_authorization_endpoint"] = oidcBaseUrl + "/login/oauth/device_authorization"
+		grantTypes = append(grantTypes, "urn:ietf:params:oauth:grant-type:device_code")
+	}
+	m["grant_types_supported"] = grantTypes
 	ctx.JSON(http.StatusOK, m)
 }

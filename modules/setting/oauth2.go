@@ -93,6 +93,8 @@ var OAuth2 = struct {
 	Enabled                    bool
 	AccessTokenExpirationTime  int64
 	RefreshTokenExpirationTime int64
+	EnableDeviceFlow           bool
+	DeviceFlowExpirationTime   int64
 	InvalidateRefreshTokens    bool
 	JWTSigningAlgorithm        string `ini:"JWT_SIGNING_ALGORITHM"`
 	JWTSigningPrivateKeyFile   string `ini:"JWT_SIGNING_PRIVATE_KEY_FILE"`
@@ -104,6 +106,8 @@ var OAuth2 = struct {
 	Enabled:                    true,
 	AccessTokenExpirationTime:  3600,
 	RefreshTokenExpirationTime: 730,
+	EnableDeviceFlow:           true,
+	DeviceFlowExpirationTime:   600,
 	InvalidateRefreshTokens:    false,
 	JWTSigningAlgorithm:        "RS256",
 	JWTSigningPrivateKeyFile:   "jwt/private.pem",

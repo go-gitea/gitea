@@ -41,6 +41,12 @@ const (
 	AccessTokenErrorCodeUnsupportedGrantType = "unsupported_grant_type"
 	// AccessTokenErrorCodeInvalidScope represents an error code specified in RFC 6749
 	AccessTokenErrorCodeInvalidScope = "invalid_scope"
+	// the following four are specified in RFC 8628 section 3.5
+	AccessTokenErrorCodeAccessDenied         = "access_denied"
+	AccessTokenErrorCodeAuthorizationPending = "authorization_pending"
+	AccessTokenErrorCodeSlowDown             = "slow_down"
+	AccessTokenErrorCodeExpiredToken         = "expired_token"
+	AccessTokenErrorCodeServerError          = "server_error" // not in RFC 6749 section 5.2, but the conventional code for internal failures
 )
 
 // AccessTokenError represents an error response specified in RFC 6749
@@ -74,6 +80,15 @@ type AccessTokenResponse struct {
 	RefreshToken string    `json:"refresh_token"`
 	IDToken      string    `json:"id_token,omitempty"`
 	Scope        string    `json:"scope,omitempty"`
+}
+
+type DeviceAuthorizationResponse struct {
+	DeviceCode              string `json:"device_code"`
+	UserCode                string `json:"user_code"`
+	VerificationURI         string `json:"verification_uri"`
+	VerificationURIComplete string `json:"verification_uri_complete"`
+	ExpiresIn               int64  `json:"expires_in"`
+	Interval                int64  `json:"interval"`
 }
 
 func GeneralScopesSupported() []string {

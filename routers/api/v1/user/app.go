@@ -257,6 +257,7 @@ func CreateOauth2Application(ctx *context.APIContext) {
 		RedirectURIs:               data.RedirectURIs,
 		ConfidentialClient:         data.ConfidentialClient,
 		SkipSecondaryAuthorization: data.SkipSecondaryAuthorization,
+		EnableDeviceFlow:           data.EnableDeviceFlow,
 	})
 	if err != nil {
 		ctx.APIError(http.StatusBadRequest, "error creating oauth2 application")
@@ -433,6 +434,7 @@ func UpdateOauth2Application(ctx *context.APIContext) {
 		ID:                         appID,
 		RedirectURIs:               data.RedirectURIs,
 		ConfidentialClient:         data.ConfidentialClient,
+		EnableDeviceFlow:           data.EnableDeviceFlow,
 		SkipSecondaryAuthorization: data.SkipSecondaryAuthorization,
 	})
 	if err != nil {
