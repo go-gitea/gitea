@@ -70,7 +70,7 @@ func prepareGitPath(ctx context.Context, gitRepo *git.Repository, commit *git.Co
 	return false, gitPath, nil
 }
 
-func checkWikiPathConflict(ctx context.Context, gitRepo *git.Repository, tree *git.Tree, filename string) error {
+func checkWikiPathConflict(ctx context.Context, gitRepo *git.Repository, tree *git.Tree, filename string, isNew bool) error {
 	prefix := ""
 	for part := range strings.SplitSeq(filename, "/") {
 		prefix = path.Join(prefix, part)
@@ -82,7 +82,7 @@ func checkWikiPathConflict(ctx context.Context, gitRepo *git.Repository, tree *g
 			return err
 		}
 		isParent := prefix != filename
-		if entry.IsDir() != isParent {
+		if entry.IsDir() != isParent || (isNew && !isParent) {
 			return repo_model.ErrWikiAlreadyExist{Title: prefix}
 		}
 	}
@@ -139,13 +139,12 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 	defer gitRepo.Close()
 
 	newWikiPath := PageGitPath(newWikiName, oldFilename)
-	var head *git.Commit
 	if hasDefaultBranch {
-		head, err = gitRepo.GetBranchCommit(ctx, cloneOpts.Branch)
+		head, err := gitRepo.GetBranchCommit(ctx, cloneOpts.Branch)
 		if err != nil {
 			return err
 		}
-		if err := checkWikiPathConflict(ctx, gitRepo, head.Tree(), newWikiPath); err != nil {
+		if err := checkWikiPathConflict(ctx, gitRepo, head.Tree(), newWikiPath, isNew); err != nil {
 			return err
 		}
 		if err := gitRepo.ReadTreeToIndex(ctx, "HEAD"); err != nil {
@@ -154,15 +153,6 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 		}
 	}
 
-	if isNew {
-		found, filename, err := prepareGitPath(ctx, gitRepo, head, newWikiName)
-		if err != nil {
-			return err
-		}
-		if found {
-			return repo_model.ErrWikiAlreadyExist{Title: filename}
-		}
-	}
 	if !isNew {
 		if markup.DetectRendererTypeByFilename(oldFilename) == nil {
 			return repo_model.ErrWikiInvalidFileName{FileName: oldFilename}

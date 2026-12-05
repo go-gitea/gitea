@@ -138,6 +138,8 @@ func TestRepository_AddWikiPage(t *testing.T) {
 	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	for _, userTitle := range []string{
 		"Another page",
+		"Another-page",
+		"jpeg",
 		"Here's a <tag> and a/slash",
 	} {
 		t.Run("test wiki exist: "+userTitle, func(t *testing.T) {

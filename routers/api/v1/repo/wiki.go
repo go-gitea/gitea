@@ -78,7 +78,8 @@ func NewWikiPage(ctx *context.APIContext) {
 		return
 	}
 
-	wikiPage := getWikiPage(ctx, wikiName)
+	filename := wiki_service.WebPathToGitPath(wikiName)
+	wikiPage := getWikiPage(ctx, wiki_service.WebPath(util.PathEscapeSegments(filename)))
 
 	if !ctx.Written() {
 		notify_service.NewWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, wikiPage.SubURL, form.Message)

@@ -618,7 +618,8 @@ func NewWikiPost(ctx *context.Context) {
 
 	notify_service.NewWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, wiki_service.WebPathToURLPath(wikiName), form.Message)
 
-	ctx.JSONRedirect(ctx.Repo.RepoLink + "/wiki/" + wiki_service.WebPathToURLPath(wikiName))
+	filename := wiki_service.WebPathToGitPath(wikiName)
+	ctx.JSONRedirect(ctx.Repo.RepoLink + "/wiki/" + util.PathEscapeSegments(filename))
 }
 
 // EditWiki render wiki modify page
