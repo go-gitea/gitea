@@ -22,5 +22,10 @@ func ValidateWorkflowStatic(content []byte) ([]*Event, error) {
 	if err := model.ValidateWorkflow(doc); err != nil {
 		return nil, err
 	}
+	if workflow.IsWorkflowCall() {
+		if _, err := workflow.ParseWorkflowCallConfig(); err != nil {
+			return nil, err
+		}
+	}
 	return events, nil
 }
