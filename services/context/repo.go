@@ -198,7 +198,7 @@ func PrepareCommitFormOptions(ctx *Context, doer *user_model.User, targetRepo *r
 		// now, we get our own forked repo; it must be writable by us.
 	}
 
-	err := targetRepo.GetBaseRepo(ctx)
+	basePullRepo, err := targetRepo.GetBasePullRequestRepoForFork(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -239,8 +239,8 @@ func PrepareCommitFormOptions(ctx *Context, doer *user_model.User, targetRepo *r
 		return nil, err
 	}
 
-	canCreateBasePullRequest := targetRepo.BaseRepo != nil && targetRepo.BaseRepo.UnitEnabled(ctx, unit_model.TypePullRequests)
-	canCreatePullRequest := targetRepo.UnitEnabled(ctx, unit_model.TypePullRequests) || canCreateBasePullRequest
+	canCreateBasePullRequest := basePullRepo.ID != targetRepo.ID
+	canCreatePullRequest := basePullRepo.AllowsPulls(ctx)
 
 	opts := &CommitFormOptions{
 		TargetRepo: targetRepo,
@@ -789,15 +789,15 @@ func repoAssignmentPreparePullRequests(ctx *Context, data *repoAssignmentPrepare
 	if repo.IsEmpty {
 		return
 	}
-	// Pull request is allowed if this is a fork repository, and base repository accepts pull requests.
-	if repo.BaseRepo != nil && repo.BaseRepo.AllowsPulls(ctx) {
-		// TODO: this (and below) "BaseRepo" var is not clear and should be removed in the future
-		ctx.Data["BaseRepo"] = repo.BaseRepo
-		InitRepoPullRequestCtx(ctx, repo.BaseRepo, repo)
-	} else if repo.AllowsPulls(ctx) {
-		// Or, this is repository accepts pull requests between branches.
-		ctx.Data["BaseRepo"] = repo
-		InitRepoPullRequestCtx(ctx, repo, repo)
+	baseRepo, err := repo.GetBasePullRequestRepoForFork(ctx)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if baseRepo.AllowsPulls(ctx) {
+		// TODO: "BaseRepo" var is not clear and should be removed in the future
+		ctx.Data["BaseRepo"] = baseRepo
+		InitRepoPullRequestCtx(ctx, baseRepo, repo)
 	}
 }
 
