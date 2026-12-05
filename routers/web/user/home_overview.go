@@ -24,6 +24,7 @@ const dashboardOverviewListSize = 5
 
 type dashboardOverviewList struct {
 	Title  string
+	Empty  string
 	Link   string
 	Issues issues_model.IssueList
 	Total  int64
@@ -136,6 +137,7 @@ func prepareDashboardOverview(ctx *context.Context, ctxUser *user_model.User) {
 		all = append(all, issues...)
 		lists = append(lists, &dashboardOverviewList{
 			Title:  spec.title,
+			Empty:  util.Iif(isPull, "home.overview.no_pull_requests", "home.overview.no_issues"),
 			Link:   linkPrefix + util.Iif(isPull, "/pulls", "/issues") + linkSuffix + "?type=" + spec.viewType,
 			Issues: issues,
 			Total:  total,
