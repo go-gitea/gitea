@@ -15,7 +15,6 @@ import (
 	"math/big"
 	"strings"
 
-	"gitea.dev/modules/consts"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
@@ -250,7 +249,7 @@ func SSHNativeParsePublicKey(keyLine string) (string, int, error) {
 	case ssh.KeyAlgoSKED25519:
 		return "ed25519-sk", 256, nil
 	case ssh.KeyAlgoMLDSA44Ed25519:
-		return "mldsa44-ed25519", consts.AsymKeyBitsMLDSA44Ed25519, nil
+		return "mldsa44-ed25519", 512, nil
 	}
 	return "", 0, fmt.Errorf("unsupported key length detection for type: %s", pkey.Type())
 }
