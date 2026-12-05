@@ -28,12 +28,12 @@ func TestMain(m *testing.M) {
 
 func TestWikiPaths(t *testing.T) {
 	for _, tt := range []struct{ title, filename string }{
-		{"Café/中文", "Café/中文.md"},
+		{"Café/中文", "Café%2F中文.md"},
 		{"a+b & c", "a+b & c.md"},
 		{`a%:<b>?*"|\`, "a%25%3A%3Cb%3E%3F%2A%22%7C%5C.md"},
 		{"CON", "%43ON.md"},
-		{".git/page", "%2Egit/page.md"},
-		{"a./b", "a%2E/b.md"},
+		{".git/page", ".git%2Fpage.md"},
+		{"a./b", "a.%2Fb.md"},
 		{"..", "unnamed.md"},
 	} {
 		t.Run(tt.title, func(t *testing.T) {
@@ -49,8 +49,25 @@ func TestWikiPaths(t *testing.T) {
 }
 
 func TestWikiURLs(t *testing.T) {
-	for _, title := range []string{"a b", "a-b"} {
-		assert.Equal(t, "a-b", WebPathToURLPath(UserTitleToWebPath("", title)))
+	for _, tt := range []struct {
+		directory            WebPath
+		title, url, filename string
+	}{
+		{"", "a/b", "a%2Fb", "a%2Fb.md"},
+		{"", "a b", "a-b", "a b.md"},
+		{"", "a-b", "a-b", "a-b.md"},
+		{"parent%20directory", "a/b", "parent-directory/a%2Fb", "parent directory/a%2Fb.md"},
+	} {
+		name := UserTitleToWebPath(tt.directory, tt.title)
+		assert.Equal(t, tt.url, WebPathToURLPath(name))
+		assert.Equal(t, tt.filename, WebPathToGitPath(name))
+		directory, title := GitPathToUserTitle(tt.filename)
+		if tt.directory == "" {
+			assert.Equal(t, WebPath("."), directory)
+		} else {
+			assert.Equal(t, tt.directory, directory)
+		}
+		assert.Equal(t, tt.title, title)
 	}
 	for _, tt := range []struct{ filename, url string }{
 		{"a b.md", "a-b"},

@@ -127,6 +127,7 @@ func TestWikiPathResolution(t *testing.T) {
 			{Path: "a b.md", Content: "# Spaced title"},
 			{Path: "a-b.md", Content: "# Hyphenated title"},
 			{Path: "a%2fb.md", Content: "# Encoded slash"},
+			{Path: "parent directory/a%2Fb.md", Content: "# Nested slash title"},
 			{Path: "a/b.md", Content: "# Nested page\n\n[Next](next)"},
 			{Path: "同名 页面.md", Content: "# First match"},
 			{Path: "同名-页面.org", Content: "* Org heading"},
@@ -143,6 +144,7 @@ func TestWikiPathResolution(t *testing.T) {
 		{"a-b.md", "Hyphenated title"},
 		{"a%2fb", "Encoded slash"},
 		{"a/b", "Nested page"},
+		{"parent-directory/a%2Fb", "Nested slash title"},
 		{util.PathEscapeSegments("同名-页面"), "First match"},
 		{util.PathEscapeSegments("同名-页面.org"), "Org heading"},
 		{"Legacy.-", "Legacy heading"},
@@ -179,11 +181,15 @@ func TestWikiPathResolution(t *testing.T) {
 		{"Legacy.-.org", "Renamed", "Renamed.org"},
 		{"a%2fb.md", "a/b", "a%2Fb.md"},
 		{"Caf%C3%A9.-.org", "Café", "Café.org"},
+		{"parent directory/a%2Fb.md", "c/d", "parent directory/c%2Fd.md"},
 	} {
 		pageURL := "/user2/repo1/wiki/" + util.PathEscapeSegments(tt.oldFilename)
 		resp := session.MakeRequest(t, NewRequest(t, "GET", pageURL+"?action=_edit"), http.StatusOK)
 		doc := NewHTMLParser(t, resp.Body)
 		assert.Equal(t, tt.oldFilename, doc.Find("input[name=old_file_name]").AttrOr("value", ""))
+		if tt.oldFilename == "parent directory/a%2Fb.md" {
+			assert.Equal(t, "a/b", doc.GetInputValueByName("title"))
+		}
 		req := NewRequestWithValues(t, "POST", pageURL+"?action=_edit", map[string]string{
 			"_csrf": doc.GetInputValueByName("_csrf"), "old_file_name": tt.oldFilename, "title": tt.title, "content": "* Edited content",
 		}).SetHeader("X-Gitea-Fetch-Action", "1")

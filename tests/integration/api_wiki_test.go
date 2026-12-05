@@ -83,7 +83,7 @@ func TestAPIGetWikiPage(t *testing.T) {
 				},
 			},
 			{
-				Title:   "Page-With-Image",
+				Title:   "Page With Image",
 				HTMLURL: meta[1].HTMLURL,
 				SubURL:  "Page-With-Image",
 				LastCommit: &api.WikiCommit{
@@ -99,7 +99,7 @@ func TestAPIGetWikiPage(t *testing.T) {
 				},
 			},
 			{
-				Title:   "Page-With-Spaced-Name",
+				Title:   "Page With Spaced Name",
 				HTMLURL: meta[2].HTMLURL,
 				SubURL:  "Page-With-Spaced-Name",
 				LastCommit: &api.WikiCommit{

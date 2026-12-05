@@ -81,7 +81,7 @@ func NewWikiPage(ctx *context.APIContext) {
 	wikiPage := getWikiPage(ctx, wikiName)
 
 	if !ctx.Written() {
-		notify_service.NewWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, string(wikiName), form.Message)
+		notify_service.NewWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, wikiPage.SubURL, form.Message)
 		ctx.JSON(http.StatusCreated, wikiPage)
 	}
 }
@@ -133,7 +133,8 @@ func EditWikiPage(ctx *context.APIContext) {
 	}
 	newWikiName := wiki_service.GitPathToPageName(oldFilename)
 	if form.Title != "" {
-		newWikiName = wiki_service.UserTitleToWebPath("", form.Title)
+		directory, _ := wiki_service.GitPathToUserTitle(oldFilename)
+		newWikiName = wiki_service.UserTitleToWebPath(directory, form.Title)
 	}
 
 	if len(form.Message) == 0 {
@@ -156,7 +157,7 @@ func EditWikiPage(ctx *context.APIContext) {
 	wikiPage := getWikiPage(ctx, newWikiName)
 
 	if !ctx.Written() {
-		notify_service.EditWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, string(newWikiName), form.Message)
+		notify_service.EditWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, wikiPage.SubURL, form.Message)
 		ctx.JSON(http.StatusOK, wikiPage)
 	}
 }

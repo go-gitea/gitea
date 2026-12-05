@@ -22,6 +22,9 @@ import (
 //   - Git filenames keep Unicode and safe ASCII unchanged.
 //     Percent signs, unsafe ASCII characters, unsafe names (Windows device names and ".git")
 //     are percent-escaped as needed.
+//   - A title is always one segment: "a/b" becomes "a%2Fb.md". Directories
+//     are supplied separately: directory "parent directory" and title "a/b"
+//     become "parent directory/a%2Fb.md" and URL "parent-directory/a%2Fb".
 //   - WebPath contains URL-escaped segments separated by literal slashes.
 //     Use PathEscapeSegments for links to Git filenames so storage escapes survive URL decoding.
 //   - For example, "a%2fb" can resolve to "a%2fb.md", while "a/b" resolves to "b.md" inside directory "a"
@@ -39,8 +42,8 @@ import (
 // New pages default to .md. Edit forms retain the exact original Git filename;
 // saving uses the current storage encoding and preserves the original extension,
 // removes the original file if present, and overwrites the destination if needed.
-// Unchanged titles preserve escaped slashes within segments. The saved extension
-// selects the markup renderer, including Org mode for .org files.
+// Editing a title preserves its directory and treats slashes as title characters.
+// The file extension selects the markup renderer, including Org mode for .org files.
 
 type WebPath string
 
@@ -127,16 +130,9 @@ func GitPathToPageName(filename string) WebPath {
 	return WebPath(strings.Join(segments, "/"))
 }
 
-func WebPathToUserTitle(s WebPath) (dir, display string) {
-	segments := WebPathSegments(s)
-	last := len(segments) - 1
-	if markup.DetectRendererTypeByFilename(segments[last]) != nil {
-		segments[last] = strings.TrimSuffix(segments[last], path.Ext(segments[last]))
-	}
-	for i := range segments {
-		segments[i] = strings.TrimSuffix(unescapeSegment(segments[i]), ".-")
-	}
-	return path.Dir(string(s)), strings.Join(segments, "/")
+func GitPathToUserTitle(filename string) (directory WebPath, title string) {
+	name := GitPathToPageName(filename)
+	return WebPath(path.Dir(string(name))), unescapeSegment(path.Base(string(name)))
 }
 
 func WebPathToURLPath(s WebPath) string {
@@ -153,12 +149,13 @@ func GitPathToURLPath(filename string) string {
 
 func WebPathFromRequest(s string) WebPath { return WebPath(s) }
 
-func UserTitleToWebPath(base, title string) WebPath {
-	title = util.PathJoinRel(base, strings.TrimSpace(title))
-	if title == "" || title == "." {
+// UserTitleToWebPath appends one title segment to an escaped directory path.
+func UserTitleToWebPath(directory WebPath, title string) WebPath {
+	title = strings.TrimSpace(title)
+	if title == "" || title == "." || title == ".." {
 		title = "unnamed"
 	}
-	return WebPath(util.PathEscapeSegments(title))
+	return WebPath(util.PathJoinRel(string(directory), url.PathEscape(title)))
 }
 
 func normalizedSegments(s string) []string {
@@ -212,8 +209,14 @@ func FindEntries(entries git.Entries, name WebPath) git.Entries {
 
 // ToWikiPageMetaData converts meta information to a WikiPageMetaData
 func ToWikiPageMetaData(wikiName WebPath, lastCommit *git.Commit, repo *repo_model.Repository) *api.WikiPageMetaData {
-	subURL := GitPathToURLPath(strings.Join(WebPathSegments(wikiName), "/"))
-	_, title := WebPathToUserTitle(wikiName)
+	filename := strings.Join(WebPathSegments(wikiName), "/")
+	subURL := GitPathToURLPath(filename)
+	// Preserve legacy API display names without changing editable titles.
+	title := strings.TrimSuffix(path.Base(filename), path.Ext(filename))
+	if !strings.HasSuffix(title, ".-") {
+		title = strings.ReplaceAll(title, "-", " ")
+	}
+	title = unescapeSegment(strings.TrimSuffix(title, ".-"))
 	return &api.WikiPageMetaData{
 		Title:      title,
 		HTMLURL:    repo.HTMLURL() + "/wiki/" + subURL,

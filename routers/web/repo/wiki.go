@@ -166,7 +166,7 @@ func wikiContentsByName(ctx *context.Context, wikiRepo *git.Repository, commit *
 
 func setWikiPageData(ctx *context.Context, filename string) {
 	pageName := wiki_service.WebPath(util.PathEscapeSegments(filename))
-	_, title := wiki_service.WebPathToUserTitle(pageName)
+	_, title := wiki_service.GitPathToUserTitle(filename)
 	ctx.Data["PageURL"] = wiki_service.GitPathToURLPath(filename)
 	if slices.Equal(wiki_service.WebPathSegments(wiki_service.WebPathFromRequest(ctx.PathParamRaw("*"))), strings.Split(filename, "/")) {
 		ctx.Data["PageURL"] = string(pageName)
@@ -193,20 +193,13 @@ func renderViewPage(ctx *context.Context) (*git.Repository, *git.TreeEntry) {
 	}
 	pages := make([]PageMeta, 0, len(entries))
 	for _, entry := range entries {
-		if !entry.IsRegular() {
+		if markup.DetectRendererTypeByFilename(entry.Name()) == nil {
 			continue
 		}
-		wikiName, err := wiki_service.GitPathToWebPath(entry.Name())
-		if err != nil {
-			if repo_model.IsErrWikiInvalidFileName(err) {
-				continue
-			}
-			ctx.ServerErrorAuto(err)
-			return nil, nil
-		} else if pageName := wiki_service.GitPathToPageName(entry.Name()); pageName == "_Sidebar" || pageName == "_Footer" {
+		if pageName := wiki_service.GitPathToPageName(entry.Name()); pageName == "_Sidebar" || pageName == "_Footer" {
 			continue
 		}
-		_, displayName := wiki_service.WebPathToUserTitle(wikiName)
+		_, displayName := wiki_service.GitPathToUserTitle(entry.Name())
 		pages = append(pages, PageMeta{
 			Name:         displayName,
 			SubURL:       wiki_service.GitPathToURLPath(entry.Name()),
@@ -527,15 +520,10 @@ func WikiPages(ctx *context.Context) {
 	pages := make([]PageMeta, 0, len(entries))
 	pageEntries := make(git.Entries, 0, len(entries))
 	for _, entry := range entries {
-		wikiName, err := wiki_service.GitPathToWebPath(entry.Name())
-		if err != nil {
-			if repo_model.IsErrWikiInvalidFileName(err) {
-				continue
-			}
-			ctx.ServerErrorAuto(err)
-			return
+		if markup.DetectRendererTypeByFilename(entry.Name()) == nil {
+			continue
 		}
-		_, displayName := wiki_service.WebPathToUserTitle(wikiName)
+		_, displayName := wiki_service.GitPathToUserTitle(entry.Name())
 		pageEntries = append(pageEntries, entry)
 		pages = append(pages, PageMeta{
 			Name:         displayName,
@@ -628,7 +616,7 @@ func NewWikiPost(ctx *context.Context) {
 		return
 	}
 
-	notify_service.NewWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, string(wikiName), form.Message)
+	notify_service.NewWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, wiki_service.WebPathToURLPath(wikiName), form.Message)
 
 	ctx.JSONRedirect(ctx.Repo.RepoLink + "/wiki/" + wiki_service.WebPathToURLPath(wikiName))
 }
@@ -658,11 +646,8 @@ func EditWikiPost(ctx *context.Context) {
 	}
 
 	oldFilename := form.OldFileName
-	newWikiName := wiki_service.UserTitleToWebPath("", form.Title)
-	_, oldTitle := wiki_service.WebPathToUserTitle(wiki_service.WebPath(util.PathEscapeSegments(oldFilename)))
-	if form.Title == oldTitle {
-		newWikiName = wiki_service.GitPathToPageName(oldFilename)
-	}
+	directory, _ := wiki_service.GitPathToUserTitle(oldFilename)
+	newWikiName := wiki_service.UserTitleToWebPath(directory, form.Title)
 	if form.Message == "" {
 		form.Message = ctx.Locale.TrString("repo.editor.update", form.Title)
 	}
@@ -673,11 +658,9 @@ func EditWikiPost(ctx *context.Context) {
 	}
 
 	newFilename := wiki_service.PageGitPath(newWikiName, form.OldFileName)
-	newWikiName = wiki_service.WebPath(util.PathEscapeSegments(newFilename))
-
-	notify_service.EditWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, string(newWikiName), form.Message)
-
-	ctx.JSONRedirect(ctx.Repo.RepoLink + "/wiki/" + wiki_service.GitPathToURLPath(newFilename))
+	pageURL := wiki_service.GitPathToURLPath(newFilename)
+	notify_service.EditWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, pageURL, form.Message)
+	ctx.JSONRedirect(ctx.Repo.RepoLink + "/wiki/" + pageURL)
 }
 
 // DeleteWikiPagePost delete wiki page
