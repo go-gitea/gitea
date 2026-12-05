@@ -341,18 +341,11 @@ func loadKeysData(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	externalGPGSources := make(map[int64]bool)
-	for _, key := range gpgkeys {
-		if _, ok := externalGPGSources[key.LoginSourceID]; ok {
-			continue
-		}
-		externalGPGSources[key.LoginSourceID], err = asymkey_service.SourceManagesGPGKeys(ctx, key.LoginSourceID)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
+	ctx.Data["ManagedGPGSourceID"], err = asymkey_service.ManagedGPGSourceID(ctx, ctx.Doer)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
 	}
-	ctx.Data["ExternalGPGSources"] = externalGPGSources
 	ctx.Data["GPGKeys"] = gpgkeys
 	tokenToSign := asymkey_model.VerificationToken(ctx.Doer, 1)
 

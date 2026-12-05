@@ -5,7 +5,6 @@ package asymkey
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -17,6 +16,7 @@ import (
 	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/globallock"
+	"gitea.dev/modules/log"
 	"gitea.dev/services/audit"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
@@ -24,8 +24,7 @@ import (
 	"xorm.io/builder"
 )
 
-// OpenPGP stores identities in a map. Write them in a stable order so an unchanged
-// certificate always produces the same armor, including when it has multiple UIDs.
+// armorGPGPublicKey is Entity.Serialize with sorted identities, so an unchanged key always yields the same armor.
 func armorGPGPublicKey(entity *openpgp.Entity) (string, error) {
 	var content strings.Builder
 	writer, err := armor.Encode(&content, openpgp.PublicKeyType, nil)
@@ -53,8 +52,8 @@ func armorGPGPublicKey(entity *openpgp.Entity) (string, error) {
 		}
 		packets = append(packets, sub.Sig)
 	}
-	for _, p := range packets {
-		if err := p.Serialize(writer); err != nil {
+	for _, pkt := range packets {
+		if err := pkt.Serialize(writer); err != nil {
 			return "", err
 		}
 	}
@@ -66,19 +65,11 @@ func armorGPGPublicKey(entity *openpgp.Entity) (string, error) {
 
 // SynchronizeGPGKeys reconciles only the certificates managed by this login source.
 func SynchronizeGPGKeys(ctx context.Context, user *user_model.User, sourceID int64, values []string) error {
-	if user.ID <= 0 || sourceID <= 0 {
-		return errors.New("GPG key synchronization requires a user and a login source")
-	}
-
-	var invalidKeys error
 	entities := make(map[string]*openpgp.Entity)
 	for _, value := range values {
-		if strings.TrimSpace(value) == "" {
-			continue
-		}
 		keys, err := asymkey_model.CheckArmoredGPGKeyString(value)
 		if err != nil {
-			invalidKeys = errors.Join(invalidKeys, err)
+			log.Warn("SynchronizeGPGKeys: skipping invalid GPG key of user %s: %v", user.Name, err)
 			continue
 		}
 		for _, entity := range keys {
@@ -86,21 +77,22 @@ func SynchronizeGPGKeys(ctx context.Context, user *user_model.User, sourceID int
 		}
 	}
 
-	// A sign-in and scheduled sync can reconcile the same user at the same time.
-	release, err := globallock.Lock(ctx, fmt.Sprintf("gpg_key_sync_%d", user.ID))
+	release, err := globallock.Lock(ctx, fmt.Sprintf("gpg_key_sync_%d", user.ID)) // sign-in and scheduled sync can run concurrently
 	if err != nil {
 		return err
 	}
 	defer release()
 
-	err = db.WithTx(ctx, func(ctx context.Context) error {
+	return db.WithTx(ctx, func(ctx context.Context) error {
 		managed, err := db.Find[asymkey_model.GPGKey](ctx, asymkey_model.FindGPGKeyOptions{OwnerID: user.ID, LoginSourceID: sourceID})
 		if err != nil {
 			return err
 		}
 		actor := user_model.NewAuthSourceUser()
+		kept := make(map[string]*asymkey_model.GPGKey, len(managed))
 		for _, key := range managed {
 			if _, present := entities[key.KeyID]; present {
+				kept[key.KeyID] = key
 				continue
 			}
 			if err := asymkey_model.DeleteGPGKey(ctx, user, key.ID); err != nil {
@@ -110,22 +102,24 @@ func SynchronizeGPGKeys(ctx context.Context, user *user_model.User, sourceID int
 		}
 
 		for id, entity := range entities {
-			existing, found, err := db.Get[asymkey_model.GPGKey](ctx, builder.Eq{"key_id": id})
-			if err != nil {
-				return err
-			}
-			if found && existing.OwnerID != user.ID {
-				invalidKeys = errors.Join(invalidKeys, asymkey_model.ErrGPGKeyIDAlreadyUsed{KeyID: id})
-				continue
-			}
-			if found && (existing.LoginSourceID != sourceID || existing.PrimaryKeyID != "") {
-				continue
+			existing := kept[id]
+			if existing == nil {
+				other, found, err := db.Get[asymkey_model.GPGKey](ctx, builder.Eq{"key_id": id})
+				if err != nil {
+					return err
+				}
+				if found {
+					if other.OwnerID != user.ID {
+						log.Warn("SynchronizeGPGKeys: skipping GPG key %s of user %s, it is used by another user", id, user.Name)
+					}
+					continue
+				}
 			}
 			content, err := armorGPGPublicKey(entity)
 			if err != nil {
 				return err
 			}
-			if found {
+			if existing != nil {
 				imported, err := asymkey_model.GetGPGImportByKeyID(ctx, id)
 				if err != nil {
 					return err
@@ -136,18 +130,17 @@ func SynchronizeGPGKeys(ctx context.Context, user *user_model.User, sourceID int
 			}
 			err = asymkey_model.StoreGPGKeyFromSource(ctx, user.ID, sourceID, entity, content, existing)
 			if asymkey_model.IsErrGPGNoEmailFound(err) || asymkey_model.IsErrGPGKeyIDAlreadyUsed(err) {
-				invalidKeys = errors.Join(invalidKeys, err)
+				log.Warn("SynchronizeGPGKeys: skipping GPG key %s of user %s: %v", id, user.Name, err)
 				continue
 			}
 			if err != nil {
 				return err
 			}
-			if found {
+			if existing != nil {
 				audit.RecordAs(ctx, actor, audit_model.UserKeyGPGRemove, user, "gpg_key_id", id)
 			}
 			audit.RecordAs(ctx, actor, audit_model.UserKeyGPGAdd, user, "gpg_key_id", id)
 		}
 		return nil
 	})
-	return errors.Join(err, invalidKeys)
 }

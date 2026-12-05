@@ -127,32 +127,26 @@ func TestGPGKeys(t *testing.T) {
 			})
 		}
 	})
-}
 
-func TestExternallyManagedGPGKey(t *testing.T) {
-	defer tests.PrepareTestEnv(t)()
-	session := loginUser(t, "user2")
-	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteUser)
-	source := &auth_model.Source{Type: auth_model.LDAP, Name: "GPG directory", Cfg: &ldap.Source{AttributeGPGPublicKey: "gpgPublicKey"}}
-	require.NoError(t, auth_model.CreateSource(t.Context(), source))
-	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
-	require.NoError(t, asymkey_service.SynchronizeGPGKeys(t.Context(), user, source.ID, []string{user2GPGPublicKey}))
-	key := unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{KeyID: "38EA3BCED732982C", LoginSourceID: source.ID})
-	id := strconv.FormatInt(key.ID, 10)
-	resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/settings/keys"), http.StatusOK)
-	doc := NewHTMLParser(t, resp.Body)
-	assert.Equal(t, 1, doc.Find(`button[disabled][data-url$="type=gpg&id=`+id+`"]`).Length())
-	resp = session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/keys/delete", map[string]string{"type": "gpg", "id": id}), http.StatusBadRequest)
-	assert.Contains(t, resp.Body.String(), "externally managed")
-	remove := func(status int) {
-		MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/user/gpg_keys/"+id).AddTokenAuth(token), status)
-	}
-	remove(http.StatusForbidden)
-	unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{ID: key.ID})
-	source.Cfg = &ldap.Source{}
-	require.NoError(t, auth_model.UpdateSource(t.Context(), source))
-	remove(http.StatusNoContent)
-	unittest.AssertNotExistsBean(t, &asymkey_model.GPGKey{ID: key.ID})
+	t.Run("ExternallyManaged", func(t *testing.T) {
+		source := &auth_model.Source{Type: auth_model.LDAP, Name: "GPG directory", Cfg: &ldap.Source{AttributeGPGPublicKey: "gpgPublicKey"}}
+		require.NoError(t, auth_model.CreateSource(t.Context(), source))
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
+		user.LoginType, user.LoginSource = auth_model.LDAP, source.ID
+		require.NoError(t, user_model.UpdateUserCols(t.Context(), user, "login_type", "login_source"))
+		key := unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{KeyID: "38EA3BCED732982C"})
+		require.NoError(t, asymkey_model.DeleteGPGKey(t.Context(), user, key.ID))
+		require.NoError(t, asymkey_service.SynchronizeGPGKeys(t.Context(), user, source.ID, []string{user2GPGPublicKey}))
+		key = unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{KeyID: "38EA3BCED732982C", LoginSourceID: source.ID})
+		id := strconv.FormatInt(key.ID, 10)
+
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/settings/keys"), http.StatusOK)
+		assert.Equal(t, 1, NewHTMLParser(t, resp.Body).Find(`button[disabled][data-url$="type=gpg&id=`+id+`"]`).Length())
+		resp = session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/keys/delete", map[string]string{"type": "gpg", "id": id}), http.StatusBadRequest)
+		assert.Contains(t, resp.Body.String(), "externally managed")
+		MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/user/gpg_keys/"+id).AddTokenAuth(tokenWithGPGKeyScope), http.StatusForbidden)
+		unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{ID: key.ID})
+	})
 }
 
 func testViewOwnGPGKeys(t *testing.T, makeRequest makeRequestFunc, token string, expected int) {

@@ -13,28 +13,29 @@ import (
 	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/services/audit"
-
-	"xorm.io/builder"
 )
 
 var ErrGPGKeyExternallyManaged = errors.New("GPG key is externally managed for this user")
 
-func SourceManagesGPGKeys(ctx context.Context, sourceID int64) (bool, error) {
-	if sourceID == 0 {
-		return false, nil
+// ManagedGPGSourceID returns the user's login source ID if that source synchronizes GPG keys, else 0.
+func ManagedGPGSourceID(ctx context.Context, user *user_model.User) (int64, error) {
+	if user.LoginSource == 0 {
+		return 0, nil
 	}
-	source, err := auth_model.GetSourceByID(ctx, sourceID)
+	source, err := auth_model.GetSourceByID(ctx, user.LoginSource)
 	if auth_model.IsErrSourceNotExist(err) {
-		return false, nil
+		return 0, nil
 	}
 	if err != nil {
-		return false, err
+		return 0, err
 	}
-	provider, ok := source.Cfg.(auth_model.GPGKeyProvider)
-	return ok && provider.ProvidesGPGKeys(), nil
+	if provider, ok := source.Cfg.(auth_model.GPGKeyProvider); ok && provider.ProvidesGPGKeys() {
+		return source.ID, nil
+	}
+	return 0, nil
 }
 
-// DeleteGPGKey handles user-initiated deletion through the settings page and API.
+// DeleteGPGKey deletes a user's GPG key unless their login source manages it.
 func DeleteGPGKey(ctx context.Context, user *user_model.User, id int64) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		key, err := asymkey_model.GetGPGKeyForUserByID(ctx, user.ID, id)
@@ -44,21 +45,11 @@ func DeleteGPGKey(ctx context.Context, user *user_model.User, id int64) error {
 		if err != nil {
 			return err
 		}
-		sourceID := key.LoginSourceID
-		if key.PrimaryKeyID != "" {
-			parent, found, err := db.Get[asymkey_model.GPGKey](ctx, builder.Eq{"key_id": key.PrimaryKeyID, "primary_key_id": "", "owner_id": user.ID})
-			if err != nil {
-				return err
-			}
-			if found {
-				sourceID = parent.LoginSourceID
-			}
-		}
-		managed, err := SourceManagesGPGKeys(ctx, sourceID)
+		managedSourceID, err := ManagedGPGSourceID(ctx, user)
 		if err != nil {
 			return err
 		}
-		if managed {
+		if managedSourceID != 0 && key.LoginSourceID == managedSourceID {
 			return ErrGPGKeyExternallyManaged
 		}
 		if err := asymkey_model.DeleteGPGKey(ctx, user, id); err != nil {
