@@ -106,10 +106,11 @@ func prepareDashboardOverview(ctx *context.Context, ctxUser *user_model.User) {
 		unitType unit.Type
 		viewType string
 		title    string
+		empty    string
 	}{
-		{unit.TypePullRequests, "review_requested", "home.overview.review_requested"},
-		{unit.TypePullRequests, "created_by", "home.overview.your_pull_requests"},
-		{unit.TypeIssues, "assigned", "home.overview.assigned_issues"},
+		{unit.TypePullRequests, "review_requested", "home.overview.review_requested", "home.overview.no_review_requests"},
+		{unit.TypePullRequests, "created_by", "home.overview.your_pull_requests", "home.overview.no_pull_requests"},
+		{unit.TypeIssues, "assigned", "home.overview.assigned_issues", "home.overview.no_issues"},
 	} {
 		if spec.unitType.UnitGlobalDisabled() {
 			continue
@@ -137,7 +138,7 @@ func prepareDashboardOverview(ctx *context.Context, ctxUser *user_model.User) {
 		all = append(all, issues...)
 		lists = append(lists, &dashboardOverviewList{
 			Title:  spec.title,
-			Empty:  util.Iif(isPull, "home.overview.no_pull_requests", "home.overview.no_issues"),
+			Empty:  spec.empty,
 			Link:   linkPrefix + util.Iif(isPull, "/pulls", "/issues") + linkSuffix + "?type=" + spec.viewType,
 			Issues: issues,
 			Total:  total,

@@ -364,6 +364,7 @@
   "home.overview.your_pull_requests": "Your pull requests",
   "home.overview.assigned_issues": "Assigned to you",
   "home.overview.view_all": "View all",
+  "home.overview.no_review_requests": "No review requests found.",
   "home.overview.no_pull_requests": "No pull requests found.",
   "home.overview.no_issues": "No issues found.",
   "explore.repos": "Repositories",
