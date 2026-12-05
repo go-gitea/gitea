@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
@@ -244,6 +245,21 @@ func TestIssueQueries(t *testing.T) {
 		count, err := issues_model.CountIssues(t.Context(), &issues_model.IssuesOptions{})
 		assert.NoError(t, err)
 		assert.EqualValues(t, 22, count)
+	})
+
+	t.Run("ReadableUnitRepoCond", func(t *testing.T) {
+		repoOpts := repo_model.SearchRepoOptions{OwnerID: 3, Private: true, Collaborate: optional.Some(false), UnitType: unit.TypeIssues}
+		readableIssueIDs := func(doerID int64) []int64 {
+			doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: doerID})
+			ids, _, err := issues_model.IssueIDs(t.Context(), &issues_model.IssuesOptions{RepoCond: issues_model.ReadableUnitRepoCond(doer, repoOpts)})
+			assert.NoError(t, err)
+			return ids
+		}
+		const privateRepoIssue int64 = 6
+		const siteAdmin, teamMember, outsider = 1, 4, 5
+		assert.Contains(t, readableIssueIDs(siteAdmin), privateRepoIssue)
+		assert.Contains(t, readableIssueIDs(teamMember), privateRepoIssue)
+		assert.NotContains(t, readableIssueIDs(outsider), privateRepoIssue)
 	})
 }
 

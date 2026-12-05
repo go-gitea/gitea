@@ -488,9 +488,12 @@ a.label,
 }
 
 overflow-menu {
-  border-bottom: 1px solid var(--color-secondary) !important;
   display: flex;
   position: relative;
+}
+
+overflow-menu.pointing {
+  border-bottom: 1px solid var(--color-secondary) !important;
 }
 
 /* hide until JS has arranged the items, so the un-collapsed menu is never painted */
