@@ -29,15 +29,19 @@ type dashboardOverviewList struct {
 	Total  int64
 }
 
-func dashboardTab(ctx *context.Context) (string, error) {
+func dashboardTab(ctx *context.Context) string {
 	if (unit.TypeIssues.UnitGlobalDisabled() && unit.TypePullRequests.UnitGlobalDisabled()) || ctx.FormString("date") != "" || ctx.FormString("page") != "" { // Overview needs issues or pulls, feed filters and pagination only exist on Activity
-		return user_model.DashboardTabActivity, nil
+		return user_model.DashboardTabActivity
 	}
-	if tab := ctx.FormString("tab"); tab == user_model.DashboardTabOverview || tab == user_model.DashboardTabActivity {
-		return tab, nil
+	savedTab, _ := user_model.GetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardTab)
+	tab := ctx.FormString("tab")
+	if tab != user_model.DashboardTabOverview && tab != user_model.DashboardTabActivity {
+		return util.Iif(savedTab == user_model.DashboardTabActivity, savedTab, user_model.DashboardTabOverview)
 	}
-	tab, err := user_model.GetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardTab)
-	return util.Iif(tab == user_model.DashboardTabActivity, tab, user_model.DashboardTabOverview), err
+	if tab != savedTab {
+		_ = user_model.SetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardTab, tab)
+	}
+	return tab
 }
 
 func dashboardOverviewRepoOpts(ctx *context.Context, ctxUser *user_model.User, unitType unit.Type) repo_model.SearchRepoOptions {
@@ -89,15 +93,8 @@ func applyIssueFilterMode(opts *issues_model.IssuesOptions, filterMode int, doer
 }
 
 func prepareDashboardOverview(ctx *context.Context, ctxUser *user_model.User) {
-	type listSpec struct {
-		unitType unit.Type
-		viewType string
-		title    string
-	}
-	specs := []listSpec{
-		{unit.TypePullRequests, "review_requested", "home.overview.review_requested"},
-		{unit.TypePullRequests, "created_by", "home.overview.your_pull_requests"},
-		{unit.TypeIssues, "assigned", "home.overview.assigned_issues"},
+	if ctx.DoerNeedTwoFactorAuth() {
+		return
 	}
 
 	linkPrefix := setting.AppSubURL
@@ -111,7 +108,15 @@ func prepareDashboardOverview(ctx *context.Context, ctxUser *user_model.User) {
 
 	var lists []*dashboardOverviewList
 	var all issues_model.IssueList
-	for _, spec := range specs {
+	for _, spec := range []struct {
+		unitType unit.Type
+		viewType string
+		title    string
+	}{
+		{unit.TypePullRequests, "review_requested", "home.overview.review_requested"},
+		{unit.TypePullRequests, "created_by", "home.overview.your_pull_requests"},
+		{unit.TypeIssues, "assigned", "home.overview.assigned_issues"},
+	} {
 		if spec.unitType.UnitGlobalDisabled() {
 			continue
 		}

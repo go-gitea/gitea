@@ -34,12 +34,13 @@
   margin-left: 5px;
 }
 
-.dashboard .secondary-nav .ui.dropdown {
-  max-width: 100%;
+.dashboard-navbar.ui.menu {
+  flex-wrap: wrap;
 }
 
-.dashboard-navbar-links {
-  min-width: 0;
+.dashboard-navbar-links.ui.menu {
+  flex: 1;
+  min-width: 200px; /* room for the first tabs, the selectors wrap below when they need more */
 }
 
 .dashboard-context.ui.secondary.menu {
@@ -49,19 +50,17 @@
 }
 
 @media (max-width: 767.98px) {
-  .dashboard-navbar-links {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
   .dashboard-navbar.ui.secondary.menu .item {
     padding: 0.5em;
   }
-  .dashboard-navbar-links .svg,
+  .dashboard-navbar-links .overflow-menu-items .svg,
   .dashboard-navbar .text .org-visibility {
     display: none;
   }
-  .dashboard-navbar .text .gt-ellipsis {
+  .dashboard-navbar .dashboard-context-name {
+    display: inline-block;
     max-width: 80px;
+    vertical-align: middle;
   }
 }
 
@@ -102,16 +101,11 @@
 }
 
 .dashboard-overview-title {
-  color: var(--color-text);
   font-weight: var(--font-weight-semibold);
 }
 
-.dashboard-overview-list.items-with-main > .item .dashboard-overview-title a:hover {
-  color: inherit !important; /* overrides the shared list link hover, the whole row is the link so the title stays as is */
-}
-
 .dashboard-overview-title a::after {
-  content: ""; /* stretch the title link over the whole row, the other links stay clickable above it */
+  content: ""; /* stretch the title link over the whole row */
   position: absolute;
   inset: 0;
 }

@@ -1,6 +1,6 @@
 import {GET, request} from './fetch.ts';
 import {hideToastsAll, showErrorToast} from './toast.ts';
-import {activePageTimerRefresh, addDelegatedEventListener, createElementFromHTML, isPlainClick, queryElems} from '../utils/dom.ts';
+import {activePageTimerRefresh, addDelegatedEventListener, createElementFromHTML, queryElems} from '../utils/dom.ts';
 import {errorMessage, errorName} from './errors.ts';
 import {confirmModal, createConfirmModal} from '../features/comp/ConfirmModal.ts';
 import {ignoreAreYouSure} from './are-you-sure.ts';
@@ -445,13 +445,9 @@ export function initGlobalFetchAction() {
     await submitFormFetchAction(el, {formSubmitter: e.submitter});
   });
 
-  addDelegatedEventListener<HTMLElement, MouseEvent>(document, 'click', '.link-action', async (el, e) => {
+  addDelegatedEventListener(document, 'click', '.link-action', async (el, e) => {
     // `<a class="link-action" data-url="...">` is a shorthand for
     // `<a data-fetch-trigger="click" data-fetch-method="post" data-fetch-url="..." data-fetch-indicator="$this">`
-    // A real "href" (not empty or "#") is optional: only a plain click performs the action, while modifier or middle clicks
-    // open the "href" in a new tab like a normal link. So the "href" must be a GET page that works without the action,
-    // e.g. the page the action leads to, never the action URL itself.
-    if (el.matches('a[href]:not([href=""], [href="#"])') && !isPlainClick(e)) return;
     e.preventDefault();
     await performLinkFetchAction(el);
   });

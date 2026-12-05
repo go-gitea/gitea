@@ -225,13 +225,13 @@ func applyRepoConditions(sess db.Session, opts *IssuesOptions) {
 	}
 }
 
-// ReadableUnitRepoCond limits issues to the repositories matching repoOpts whose repoOpts.UnitType the doer can read
+// ReadableUnitRepoCond limits issues to the repositories matching repoOpts whose repoOpts.UnitType is enabled and readable by the doer
 func ReadableUnitRepoCond(doer *user_model.User, repoOpts repo_model.SearchRepoOptions) builder.Cond {
 	cond := repo_model.SearchRepositoryCondition(repoOpts)
 	if user_model.DoerIsSiteAdminFullAccess(doer) {
-		cond = cond.And(builder.In("`repository`.id", builder.Select("repo_id").From("repo_unit").Where(builder.Eq{"type": repoOpts.UnitType})))
+		cond = cond.And(repo_model.UnitEnabledCond(repoOpts.UnitType))
 	} else {
-		cond = cond.And(repo_model.AccessibleRepositoryCondition(doer, repoOpts.UnitType)) // also requires the unit to be enabled
+		cond = cond.And(repo_model.AccessibleRepositoryCondition(doer, repoOpts.UnitType))
 	}
 	return builder.In("issue.repo_id", builder.Select("id").From("repository").Where(cond))
 }

@@ -92,12 +92,7 @@ func Dashboard(ctx *context.Context) {
 		page = 1
 	}
 
-	tab, err := dashboardTab(ctx)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
+	tab := dashboardTab(ctx)
 	ctx.Data["Title"] = ctxUser.DisplayName() + " - " + ctx.Locale.TrString("dashboard")
 	ctx.Data["PageIsDashboard"] = true
 	ctx.Data["DashboardTab"] = tab

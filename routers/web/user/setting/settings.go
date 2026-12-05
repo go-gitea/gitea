@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/setting"
 	"gitea.dev/services/context"
@@ -31,21 +30,4 @@ func UpdatePreferences(ctx *context.Context) {
 	}
 	_ = user_model.SetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyCodeViewShowFileTree, strconv.FormatBool(form.CodeViewShowFileTree))
 	ctx.JSONOK()
-}
-
-func UpdateDashboardTab(ctx *context.Context) {
-	tab := ctx.FormString("tab")
-	if tab != user_model.DashboardTabOverview && tab != user_model.DashboardTabActivity {
-		ctx.JSONError("invalid dashboard tab")
-		return
-	}
-	if err := user_model.SetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardTab, tab); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	redirectTo := ctx.FormString("redirect_to")
-	if !httplib.IsCurrentGiteaSiteURL(ctx, redirectTo) {
-		redirectTo = setting.AppSubURL + "/"
-	}
-	ctx.JSONRedirect(redirectTo)
 }

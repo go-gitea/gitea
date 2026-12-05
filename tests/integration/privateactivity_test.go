@@ -98,8 +98,7 @@ func testPrivateActivityHelperHasVisibleProfileHeatmapFromSession(t *testing.T, 
 }
 
 func testPrivateActivityHelperHasVisibleDashboardHeatmapFromSession(t *testing.T, session *TestSession) bool {
-	session.MakeRequest(t, NewRequest(t, "POST", "/user/settings/dashboard_tab?tab=activity"), http.StatusOK)
-	req := NewRequest(t, "GET", "/")
+	req := NewRequest(t, "GET", "/?tab=activity")
 	resp := session.MakeRequest(t, req, http.StatusOK)
 
 	htmlDoc := NewHTMLParser(t, resp.Body)

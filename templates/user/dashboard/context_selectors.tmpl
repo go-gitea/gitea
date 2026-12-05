@@ -5,7 +5,7 @@
 <div class="ui floating dropdown jump item">
 	<span class="text">
 		{{ctx.AvatarUtils.Avatar .ContextUser 24}}
-		<span class="gt-ellipsis">{{.ContextUser.ShortName 40}}</span>
+		<span class="dashboard-context-name gt-ellipsis">{{.ContextUser.ShortName 40}}</span>
 		<span class="org-visibility">
 			{{if .ContextUser.Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
 			{{if .ContextUser.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
@@ -25,13 +25,13 @@
 					{{if .SignedUser.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
 				</span>
 			</a>
-			{{range .Orgs}}
-				<a class="{{if eq $.ContextUser.ID .ID}}active{{end}} item" title="{{.Name}}" href="{{.OrganisationLink}}/{{or $page "dashboard"}}{{$listQuery}}">
-					{{ctx.AvatarUtils.Avatar .}}
-					<span class="gt-ellipsis">{{.ShortName 40}}</span>
+			{{range $org := .Orgs}}
+				<a class="{{if eq $.ContextUser.ID $org.ID}}active{{end}} item" title="{{$org.Name}}" href="{{$org.OrganisationLink}}/{{or $page "dashboard"}}{{$listQuery}}">
+					{{ctx.AvatarUtils.Avatar $org}}
+					<span class="gt-ellipsis">{{$org.ShortName 40}}</span>
 					<span class="org-visibility">
-						{{if .Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
-						{{if .Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
+						{{if $org.Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
+						{{if $org.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
 					</span>
 				</a>
 			{{end}}
@@ -53,7 +53,7 @@
 	<span class="text">
 		{{svg "octicon-people" 18}}
 		{{if .Team}}
-			<span class="gt-ellipsis">{{.Team.Name}}</span>
+			<span class="dashboard-context-name gt-ellipsis">{{.Team.Name}}</span>
 		{{else}}
 			{{ctx.Locale.Tr "home.all_teams"}}
 		{{end}}
@@ -67,10 +67,10 @@
 			<a class="{{if not $.Team}}active{{end}} item" title="{{ctx.Locale.Tr "all"}}" href="{{$.Org.OrganisationLink}}/{{or $page "dashboard"}}{{$listQuery}}">
 				{{ctx.Locale.Tr "all"}}
 			</a>
-			{{range .Teams}}
-				{{if not .IncludesAllRepositories}}
-					<a class="{{if $.Team}}{{if eq $.Team.ID .ID}}active{{end}}{{end}} item" title="{{.Name}}" href="{{$.Org.OrganisationLink}}/{{or $page "dashboard"}}/{{PathEscape .Name}}{{$listQuery}}">
-						{{.Name}}
+			{{range $team := .Teams}}
+				{{if not $team.IncludesAllRepositories}}
+					<a class="{{if $.Team}}{{if eq $.Team.ID $team.ID}}active{{end}}{{end}} item" title="{{$team.Name}}" href="{{$.Org.OrganisationLink}}/{{or $page "dashboard"}}/{{PathEscape $team.Name}}{{$listQuery}}">
+						{{$team.Name}}
 					</a>
 				{{end}}
 			{{end}}

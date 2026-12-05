@@ -5,7 +5,6 @@ package issue
 
 import issues_model "gitea.dev/models/issues"
 
-// ApprovalCountsFunc returns the template func that counts an issue's official "approve", "reject" or "waiting" reviews
 func ApprovalCountsFunc(approvalCounts map[int64][]*issues_model.ReviewCount) func(issueID int64, typ string) int64 {
 	return func(issueID int64, typ string) int64 {
 		reviewTyp := issues_model.ReviewTypeApprove
