@@ -32,14 +32,14 @@ func (r *RepoWiki) IsCommitIDExisting(commitID string) bool {
 
 func (r *RepoWiki) ResolveLink(link, preferLinkType string) (finalLink string) {
 	linkType, link := markup.ParseRenderedLink(link, preferLinkType)
-	treePath := util.PathEscapeSegments(util.IfZero(r.opts.currentTreePath, path.Dir(r.ctx.RenderOptions.RelativePath)))
+	escapedTreePath := util.PathEscapeSegments(util.IfZero(r.opts.currentTreePath, path.Dir(r.ctx.RenderOptions.RelativePath)))
 	switch linkType {
 	case markup.LinkTypeRoot:
 		finalLink = r.ctx.ResolveLinkRoot(link)
 	case markup.LinkTypeMedia, markup.LinkTypeRaw:
-		finalLink = r.ctx.ResolveLinkRelative(path.Join(r.repoLink, "wiki/raw", r.opts.currentRefSubURL), treePath, link)
+		finalLink = r.ctx.ResolveLinkRelative(path.Join(r.repoLink, "wiki/raw", r.opts.currentRefSubURL), escapedTreePath, link)
 	default:
-		finalLink = r.ctx.ResolveLinkRelative(path.Join(r.repoLink, "wiki", r.opts.currentRefSubURL), treePath, link)
+		finalLink = r.ctx.ResolveLinkRelative(path.Join(r.repoLink, "wiki", r.opts.currentRefSubURL), escapedTreePath, link)
 	}
 	return finalLink
 }

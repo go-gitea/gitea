@@ -4,6 +4,7 @@
 package integration
 
 import (
+	"encoding/base64"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/tests"
 
@@ -175,6 +177,23 @@ func TestWikiPathResolution(t *testing.T) {
 	assert.Equal(t, 2, doc.Find(`.wiki-pages-list a[href="/user2/repo1/wiki/a-b"]`).Length())
 	assert.Equal(t, 1, doc.Find(`.wiki-git-entry[href="/user2/repo1/wiki/a%20b.md"]`).Length())
 	assert.Equal(t, 1, doc.Find(`.wiki-pages-list a[href="/user2/repo1/wiki/Legacy"]`).Length())
+
+	t.Run("API", func(t *testing.T) {
+		const wikiAPI = "/api/v1/repos/user2/repo1/wiki"
+		for _, tt := range []struct{ path, content string }{
+			{"a/b", "# Nested page\n\n[Next](next)"},
+			{"a%2Fb", "# Encoded slash"},
+			{"parent-directory/a%2Fb", "# Nested slash title"},
+		} {
+			resp := MakeRequest(t, NewRequest(t, "GET", wikiAPI+"/page/"+tt.path), http.StatusOK)
+			page := DecodeJSON(t, resp, &api.WikiPage{})
+			require.NotNil(t, page.WikiPageMetaData)
+			assert.Equal(t, tt.path, page.SubURL)
+			assert.Equal(t, base64.StdEncoding.EncodeToString([]byte(tt.content)), page.ContentBase64)
+		}
+		resp := MakeRequest(t, NewRequest(t, "GET", wikiAPI+"/revisions/a/b"), http.StatusOK)
+		assert.Equal(t, int64(1), DecodeJSON(t, resp, &api.WikiCommitList{}).Count)
+	})
 
 	session := loginUser(t, "user2")
 	for _, tt := range []struct{ oldFilename, title, newFilename string }{

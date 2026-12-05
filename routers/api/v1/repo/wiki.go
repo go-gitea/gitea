@@ -121,7 +121,7 @@ func EditWikiPage(ctx *context.APIContext) {
 
 	form := web.GetForm[*api.CreateWikiPageOptions](ctx)
 
-	oldWikiName := wiki_service.WebPathFromRequest(ctx.PathParamRaw("pageName"))
+	oldWikiName := wiki_service.WebPathFromRequest(ctx.PathParamRaw("*"))
 	wikiRepo, commit := findWikiRepoCommit(ctx)
 	if ctx.Written() {
 		return
@@ -234,7 +234,7 @@ func DeleteWikiPage(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	wikiName := wiki_service.WebPathFromRequest(ctx.PathParamRaw("pageName"))
+	wikiName := wiki_service.WebPathFromRequest(ctx.PathParamRaw("*"))
 
 	if err := wiki_service.DeleteWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, wikiName); err != nil {
 		ctx.APIErrorAuto(err)
@@ -356,7 +356,7 @@ func GetWikiPage(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 
 	// get requested pagename
-	pageName := wiki_service.WebPathFromRequest(ctx.PathParamRaw("pageName"))
+	pageName := wiki_service.WebPathFromRequest(ctx.PathParamRaw("*"))
 
 	wikiPage := getWikiPage(ctx, pageName)
 	if !ctx.Written() {
@@ -406,7 +406,7 @@ func ListPageRevisions(ctx *context.APIContext) {
 	}
 
 	// get requested pagename
-	pageName := wiki_service.WebPathFromRequest(ctx.PathParamRaw("pageName"))
+	pageName := wiki_service.WebPathFromRequest(ctx.PathParamRaw("*"))
 	if len(pageName) == 0 {
 		pageName = "Home"
 	}

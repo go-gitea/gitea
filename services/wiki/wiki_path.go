@@ -4,6 +4,7 @@
 package wiki
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"path"
@@ -13,6 +14,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/markup"
+	"gitea.dev/modules/public"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/convert"
@@ -33,8 +35,8 @@ import (
 // the decoded request segments and an unmodified Git filename takes precedence.
 // Otherwise, compare normalized segments against filenames and their stems:
 // decode percent escapes once, remove legacy ".-" suffixes, and treat spaces and
-// hyphens equally, preserving case and segment boundaries. Return all matches in
-// Git order; the viewer renders the first and links to the remaining candidates.
+// hyphens equally, preserving case and segment boundaries. Prefer renderable pages,
+// then text, other files, and images, with Git order breaking ties.
 // Friendly page URLs omit the extension and legacy ".-" markers, and replace
 // spaces with hyphens. Exact filename links retain their encoding and extension
 // so users can select an ambiguous file, e.g. "a%20b.md" versus "a-b.md".
@@ -166,7 +168,7 @@ func normalizedSegments(s string) []string {
 	return segments
 }
 
-// MatchFiles prefers an exact filename, then compares normalized page paths in Git order.
+// MatchFiles prefers an exact filename, then ranks normalized matches by file type.
 func MatchFiles(files []string, name WebPath) []string {
 	requested := WebPathSegments(name)
 	for _, file := range files {
@@ -182,7 +184,24 @@ func MatchFiles(files []string, name WebPath) []string {
 			matches = append(matches, file)
 		}
 	}
+	slices.SortStableFunc(matches, func(a, b string) int {
+		return cmp.Compare(wikiFileRank(a), wikiFileRank(b))
+	})
 	return matches
+}
+
+func wikiFileRank(filename string) int {
+	mimeType := public.DetectWellKnownMimeType(path.Ext(filename))
+	switch {
+	case markup.DetectRendererTypeByFilename(filename) != nil:
+		return 0
+	case strings.HasPrefix(mimeType, "text/"):
+		return 1
+	case strings.HasPrefix(mimeType, "image/"):
+		return 3
+	default:
+		return 2
+	}
 }
 
 func ListFiles(ctx context.Context, repo *git.Repository, commit *git.Commit) (git.Entries, error) {

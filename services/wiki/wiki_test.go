@@ -84,13 +84,18 @@ func TestWikiURLs(t *testing.T) {
 }
 
 func TestMatchWikiFiles(t *testing.T) {
-	files := []string{"A B.md", "A-B.org", "Legacy.-.md", "a%2fb.md", "a/b.md", "a+b.md", "café.md", "caf%C3%A9.md", "image.png", "percent%.md"}
+	files := []string{
+		"A B.html", "A B.jpg", "A B.md", "A-B.org", "Legacy.-.md",
+		"a%2fb.md", "a/b.md", "a+b.md", "café.md", "caf%C3%A9.md",
+		"image.png", "percent%.md", "reference.JPG", "reference.pdf", "reference.txt",
+	}
 	for _, tt := range []struct {
 		name    WebPath
 		matches []string
 	}{
 		{"A%20B.md", []string{"A B.md"}},
-		{"A-B", []string{"A B.md", "A-B.org"}},
+		{"A-B", []string{"A B.md", "A-B.org", "A B.html", "A B.jpg"}},
+		{"A%20B.jpg", []string{"A B.jpg"}},
 		{"Legacy.-", []string{"Legacy.-.md"}},
 		{"Legacy", []string{"Legacy.-.md"}},
 		{"a%2Fb", []string{"a%2fb.md"}},
@@ -100,7 +105,9 @@ func TestMatchWikiFiles(t *testing.T) {
 		{"caf%C3%A9", []string{"café.md", "caf%C3%A9.md"}},
 		{"caf%25C3%25A9.md", []string{"caf%C3%A9.md"}},
 		{"image.png", []string{"image.png"}},
+		{"image", []string{"image.png"}},
 		{"percent%", []string{"percent%.md"}},
+		{"reference", []string{"reference.txt", "reference.pdf", "reference.JPG"}},
 		{"legacy", nil},
 	} {
 		t.Run(string(tt.name), func(t *testing.T) { assert.Equal(t, tt.matches, MatchFiles(files, tt.name)) })
