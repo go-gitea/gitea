@@ -10,7 +10,7 @@
 		data-search-url="{{$.UserSearchUrl}}"
 		data-action-jump-url="{{QueryBuild $queryLink $.QueryParamKey NIL}}&{{$.QueryParamKey}}={username}"
 >
-	<button type="button" class="dropdown-trigger item btn" {{if $.UserSearchUrl}}data-tooltip-content="{{ctx.Locale.Tr "repo.user_search_tooltip"}}"{{end}}>{{$.TextFilterTitle}} {{svg "octicon-triangle-down" 14}}</button>
+	<button type="button" class="dropdown-trigger item btn" aria-label="{{$.TextFilterTitle}}" {{if $.UserSearchUrl}}data-tooltip-content="{{ctx.Locale.Tr "repo.user_search_tooltip"}}"{{end}}>{{$.TextFilterTitle}} {{svg "octicon-triangle-down" 14}}</button>
 	<div class="dropdown-popup issue-filter-popup">
 		<div class="ui icon input">
 			<i class="icon">{{svg "octicon-search" 16}}</i>

@@ -33,8 +33,8 @@ test('create and assign scoped labels', async ({page, request}) => {
   const bug = page.getByRole('menuitem').filter({hasText: 'bug'});
   await bug.click();
   await expect(bug).toContainClass('checked');
-  await page.getByRole('menuitem').filter({hasText: 'feature'}).click();
-  await expect(bug).not.toContainClass('checked');
+  await page.keyboard.insertText('ea');
+  await page.keyboard.press('Enter');
   await trigger.click();
   await expect(page.locator('.issue-sidebar-combo', {has: trigger}).locator('.labels-list').getByRole('link')).toHaveText([/feature/]);
 });

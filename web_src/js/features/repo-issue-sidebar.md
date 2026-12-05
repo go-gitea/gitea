@@ -11,7 +11,7 @@ A sidebar combo (dropdown+list) is like this:
         <input class="dropdown-filter" type="text" placeholder="Filter items">
       </div>
       <div class="dropdown-list">
-        <div class="dropdown-item clear-selection">clear</div>
+        <div class="dropdown-item clear-selection" data-text="">clear</div>
         <div class="dropdown-item item" data-value="..." data-scope="...">
           <span class="item-check-mark">...</span>
           ...

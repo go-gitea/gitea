@@ -68,7 +68,7 @@ function refreshPopup({el}: VNode) {
         </div>
         <button
           v-for="option in options" :key="option.value"
-          type="button" class="dropdown-item" :role="multiple ? 'menuitemcheckbox' : 'menuitemradio'"
+          type="button" class="dropdown-item" :data-text="option.text" :role="multiple ? 'menuitemcheckbox' : 'menuitemradio'"
           :aria-checked="isSelected(option)" @click="choose(option.value)"
         >
           <SvgIcon name="octicon-check" :class="{'tw-invisible': !isSelected(option)}"/>

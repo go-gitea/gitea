@@ -276,7 +276,7 @@ export class Dropdown {
       this.moveHighlight(e.key === 'ArrowDown' ? 1 : -1);
     } else if (onOwner && (e.key === 'Enter' || (e.key === ' ' && !this.filterInput))) {
       if (this.editable && !this.highlighted) return;
-      if (this.highlighted) {
+      if (this.highlighted && this.popup.contains(this.highlighted)) {
         this.highlighted.dispatchEvent(new MouseEvent('click', {
           bubbles: true, cancelable: true, view: window,
           altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey,
@@ -338,6 +338,7 @@ export class Dropdown {
     const query = this.filterInput!.value.trim().toLowerCase();
     this.filterItems(query);
     if (!this.tippy) return;
+    this.tippy.popper.style.removeProperty('--tippy-max-height'); // flip by the uncapped height of the remaining items
     const items = this.navigableItems();
     const selected = this.kind === 'select' ? items.find((item) => item.getAttribute('aria-selected') === 'true') : undefined;
     this.highlight(query ? selected ?? items[0] ?? null : null);
@@ -351,7 +352,7 @@ export class Dropdown {
     for (const el of Array.from(elements).reverse()) { // reversed, so each header and divider knows whether the items below it match
       const isItem = el.classList.contains('dropdown-item');
       if (isItem) {
-        el.hidden = Boolean(query) && !el.textContent.toLowerCase().includes(query);
+        el.hidden = Boolean(query) && !(el.getAttribute('data-text') ?? el.textContent).toLowerCase().includes(query);
         groupHasMatch = (belowIsItem && groupHasMatch) || isShown(el);
       } else {
         el.hidden = !groupHasMatch;

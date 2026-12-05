@@ -88,7 +88,7 @@ export function initGlobalSelectorObserver(perfTracer: InitPerformanceTracer | n
       const len = mutation.addedNodes.length;
       for (let i = 0; i < len; i++) {
         const addedNode = mutation.addedNodes[i] as ParentNode;
-        if (!isDocumentFragmentOrElementNode(addedNode)) continue;
+        if (!isDocumentFragmentOrElementNode(addedNode) || !addedNode.isConnected) continue; // already removed again, e.g. by a morph
 
         initAriaLabels(addedNode);
         for (const {selector, handler} of selectorHandlers) {

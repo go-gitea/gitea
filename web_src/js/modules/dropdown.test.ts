@@ -15,7 +15,7 @@ test('select', async () => {
     <div class="dropdown-popup">
       <input class="dropdown-filter">
       <div class="dropdown-list">
-        <div class="dropdown-item" data-value="">Clear</div>
+        <div class="dropdown-item" data-value="" data-text="">Clear</div>
         <div class="dropdown-divider"></div>
         <div class="dropdown-header">Fruits</div>
         <div class="dropdown-item" data-value="apple">Apple</div>
@@ -56,6 +56,8 @@ test('select', async () => {
   expect(dropdown.highlighted).toBe(dropdown.findItem('blueberry'));
   expect(dropdown.popup.querySelector<HTMLElement>('.dropdown-header')!.hidden).toBe(false);
   expect(Array.from(dropdown.popup.querySelectorAll<HTMLElement>('.dropdown-divider'), (el) => el.hidden)).toEqual([true, true]);
+  await userEvent.keyboard('{Backspace}c');
+  expect(dropdown.highlighted).toBe(dropdown.findItem('carrot'));
   await userEvent.keyboard('{Tab}');
   expect(changes).toEqual(['banana']);
   expect(dropdown.value).toBe('blueberry');

@@ -76,15 +76,29 @@ function initDropdownUserRemoteSearch(el: HTMLElement) {
   const searchUrl = el.getAttribute('data-search-url');
   const actionJumpUrl = el.getAttribute('data-action-jump-url')!;
   const getUserUrl = (username: string) => actionJumpUrl.replace('{username}', () => encodeURIComponent(username));
-  const selectedUsername = el.querySelector<HTMLInputElement>('.dropdown-filter')!.value;
+  const filterInput = el.querySelector<HTMLInputElement>('.dropdown-filter')!;
+  const selectedUsername = filterInput.value;
   const clearItem = el.querySelector<HTMLElement>('.dropdown-item[data-value=""]')!;
   clearItem.setAttribute('href', getUserUrl(''));
   clearItem.classList.toggle('active', !selectedUsername);
+  if (!searchUrl) {
+    const typedItem = createElementFromAttrs('a', {class: 'dropdown-item'});
+    clearItem.after(typedItem);
+    const syncTypedItem = () => {
+      const username = filterInput.value.trim();
+      typedItem.textContent = username;
+      typedItem.setAttribute('href', getUserUrl(username));
+      typedItem.classList.toggle('tw-hidden', !username);
+    };
+    syncTypedItem();
+    filterInput.addEventListener('input', syncTypedItem); // before the dropdown's own listener, which filters by the new text
+    el.addEventListener('ce-dropdown-show', syncTypedItem);
+    initDropdown(el);
+    return;
+  }
   initDropdown(el, {
     async loadItems(query, signal) {
-      const posters: IssuePoster[] = searchUrl ?
-        (await (await GET(`${searchUrl}${searchUrl.includes('?') ? '' : '?'}&q=${encodeURIComponent(query)}`, {signal})).json()).results :
-        [];
+      const posters: IssuePoster[] = (await (await GET(`${searchUrl}${searchUrl.includes('?') ? '' : '?'}&q=${encodeURIComponent(query)}`, {signal})).json()).results;
       const items = posters.map((poster) => {
         const item = createElementFromHTML(html`
           <a class="dropdown-item" href="${getUserUrl(poster.username)}">
