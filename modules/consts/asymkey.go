@@ -9,4 +9,6 @@ const (
 
 	AsymKeyDefaultBitsRsa   = 4096 // ssh-keygen command defaults to 3072
 	AsymKeyDefaultBitsEcdsa = 256
+
+	AsymKeyBitsMLDSA44Ed25519 = 512 // fixed size per "ssh-keygen -l"
 )
