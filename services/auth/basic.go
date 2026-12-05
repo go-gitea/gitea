@@ -143,7 +143,7 @@ func (b *Basic) Verify(req *http.Request, w http.ResponseWriter, store DataStore
 		return nil, err
 	}
 
-	if !source.TwoFactorShouldSkip() {
+	if !SkipTwoFactorForPasswordSignIn(source) {
 		// Check if the user has WebAuthn registration
 		hasWebAuthn, err := auth_model.HasWebAuthnRegistrationsByUID(req.Context(), u.ID)
 		if err != nil {
