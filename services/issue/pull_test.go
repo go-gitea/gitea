@@ -4,6 +4,7 @@
 package issue
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,22 +38,27 @@ func TestPullRequestCodeOwnersReview(t *testing.T) {
 		{Users: []*user_model.User{reviewer}, Teams: []*org_model.Team{team}, ReviewRequest: optional.Some(true)},
 	}
 
+	removed := []*issues_model.Comment{{AssigneeID: 4, RemovedAssignee: true}, {AssigneeTeamID: 2, RemovedAssignee: true}}
+	requestedAgain := slices.Concat(removed, []*issues_model.Comment{{AssigneeID: 4}, {AssigneeTeamID: 2}})
 	for _, tc := range []struct {
 		name      string
 		reviews   []*issues_model.Review
 		wantUsers int
 		wantTeams int
+		comments  []*issues_model.Comment
 	}{
-		{"new requests", nil, 1, 1},
-		{"member approved", []*issues_model.Review{{ReviewerID: 4, Type: issues_model.ReviewTypeApprove}}, 0, 0},
-		{"member rejected", []*issues_model.Review{{ReviewerID: 4, Type: issues_model.ReviewTypeReject}}, 0, 0},
-		{"member commented", []*issues_model.Review{{ReviewerID: 4, Type: issues_model.ReviewTypeComment}}, 0, 1},
-		{"member requested", []*issues_model.Review{{ReviewerID: 4, Type: issues_model.ReviewTypeRequest}}, 0, 1},
-		{"non-member approved", []*issues_model.Review{{ReviewerID: 5, Type: issues_model.ReviewTypeApprove}}, 1, 1},
-		{"other team reviewed", []*issues_model.Review{{ReviewerTeamID: 1, Type: issues_model.ReviewTypeApprove}}, 1, 1},
-		{"member approved then commented", []*issues_model.Review{{ReviewerID: 4, Type: issues_model.ReviewTypeApprove}, {ReviewerID: 4, Type: issues_model.ReviewTypeComment}}, 0, 0},
-		{"member approval dismissed", []*issues_model.Review{{ReviewerID: 4, Type: issues_model.ReviewTypeApprove, Dismissed: true}}, 1, 1},
-		{"team already requested", []*issues_model.Review{{ReviewerTeamID: 2, Type: issues_model.ReviewTypeRequest}}, 1, 0},
+		{"new requests", nil, 1, 1, nil},
+		{"member approved", []*issues_model.Review{{ReviewerID: 4, Type: issues_model.ReviewTypeApprove}}, 0, 0, nil},
+		{"member rejected", []*issues_model.Review{{ReviewerID: 4, Type: issues_model.ReviewTypeReject}}, 0, 0, nil},
+		{"member commented", []*issues_model.Review{{ReviewerID: 4, Type: issues_model.ReviewTypeComment}}, 0, 1, nil},
+		{"member requested", []*issues_model.Review{{ReviewerID: 4, Type: issues_model.ReviewTypeRequest}}, 0, 1, nil},
+		{"non-member approved", []*issues_model.Review{{ReviewerID: 5, Type: issues_model.ReviewTypeApprove}}, 1, 1, nil},
+		{"other team reviewed", []*issues_model.Review{{ReviewerTeamID: 1, Type: issues_model.ReviewTypeApprove}}, 1, 1, nil},
+		{"member approved then commented", []*issues_model.Review{{ReviewerID: 4, Type: issues_model.ReviewTypeApprove}, {ReviewerID: 4, Type: issues_model.ReviewTypeComment}}, 0, 0, nil},
+		{"member approval dismissed", []*issues_model.Review{{ReviewerID: 4, Type: issues_model.ReviewTypeApprove, Dismissed: true}}, 1, 1, nil},
+		{"team already requested", []*issues_model.Review{{ReviewerTeamID: 2, Type: issues_model.ReviewTypeRequest}}, 1, 0, nil},
+		{"requests removed", nil, 0, 0, removed},
+		{"removed requests added again", nil, 1, 1, requestedAgain},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, committer, err := db.TxContext(t.Context())
@@ -62,6 +68,12 @@ func TestPullRequestCodeOwnersReview(t *testing.T) {
 			for _, review := range tc.reviews {
 				review.IssueID = pr.IssueID
 				require.NoError(t, db.Insert(ctx, review))
+			}
+			for _, comment := range tc.comments {
+				require.NoError(t, db.Insert(ctx, &issues_model.Comment{
+					Type: issues_model.CommentTypeReviewRequest, IssueID: pr.IssueID,
+					AssigneeID: comment.AssigneeID, AssigneeTeamID: comment.AssigneeTeamID, RemovedAssignee: comment.RemovedAssignee,
+				}))
 			}
 			before, err := db.GetEngine(ctx).Count(&issues_model.Review{IssueID: pr.IssueID})
 			require.NoError(t, err)
