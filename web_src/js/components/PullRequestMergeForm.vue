@@ -120,13 +120,13 @@ async function toggleActionForm(show: boolean) {
     </form>
 
     <div v-show="!showActionForm" class="flex-text-block tw-flex-wrap">
-      <div class="flex-text-inline" :data-tooltip-content="actionDisabled ? mergeForm.textMergeBlocked : undefined">
+      <div class="flex-text-inline" :data-tooltip-content="actionDisabled ? mergeForm.textMergeBlocked : undefined" data-tooltip-placement="bottom-start">
         <div :key="String(showStyleMenu)" class="ui buttons" :class="[mergeButtonStyleClass, {'dropdown-container': showStyleMenu}]">
           <button ref="mergeButton" class="ui button" type="button" :disabled="actionDisabled" @click="toggleActionForm(true)">
             {{ buttonTexts.button }}
           </button>
           <template v-if="showStyleMenu">
-            <button class="dropdown-trigger ui icon button" type="button" :aria-label="mergeForm.textSelectMergeStyle">
+            <button class="dropdown-trigger ui icon button" :class="{'merge-box-blocked': actionDisabled}" type="button" :aria-label="mergeForm.textSelectMergeStyle">
               <svg-icon name="octicon-triangle-down" :size="14"/>
             </button>
             <div class="dropdown-popup dropdown-popup-flex merge-box-menu">

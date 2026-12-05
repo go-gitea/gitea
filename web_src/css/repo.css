@@ -881,13 +881,6 @@
   color: inherit;
 }
 
-.repository .activity-header {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 /* if the element is for a checkbox, then it should have a padding-left to align to the checkbox's text */
 .repository.settings.branches .branch-protection .ui.checkbox .help,
 .repository.settings.branches .branch-protection .checkbox-sub-item {
@@ -1681,9 +1674,13 @@ tbody.commit-list {
   white-space: nowrap;
 }
 
+.branch-tag-popup .branch-tag-ref {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-inline);
+}
+
 .branch-selector-dropdown .dropdown-item .rss-icon {
-  position: absolute;
-  right: 4px;
   visibility: hidden; /* only show RSS icon on hover */
 }
 

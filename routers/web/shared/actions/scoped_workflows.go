@@ -16,61 +16,25 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
-	shared_user "gitea.dev/routers/web/shared/user"
 	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/context"
 )
 
-const (
-	tplOrgScopedWorkflows   templates.TplName = "org/settings/actions"
-	tplUserScopedWorkflows  templates.TplName = "user/settings/actions"
-	tplAdminScopedWorkflows templates.TplName = "admin/actions"
-)
-
 type scopedWorkflowsCtx struct {
-	OwnerID      int64 // 0 = instance-level
-	IsOrg        bool
-	IsUser       bool
-	IsGlobal     bool
-	Template     templates.TplName
+	*settingsScope
 	RedirectLink string
 }
 
 func getScopedWorkflowsCtx(ctx *context.Context) (*scopedWorkflowsCtx, error) {
-	if ctx.Data["PageIsOrgSettings"] == true {
-		if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-			ctx.ServerErrorAuto(err)
-			return nil, nil //nolint:nilnil // error is already handled by ctx.ServerError
-		}
-		return &scopedWorkflowsCtx{
-			OwnerID:      ctx.Org.Organization.ID,
-			IsOrg:        true,
-			Template:     tplOrgScopedWorkflows,
-			RedirectLink: ctx.Org.OrgLink + "/settings/actions/scoped-workflows",
-		}, nil
+	scope, err := getSettingsScope(ctx)
+	if err != nil {
+		return nil, err
 	}
-
-	if ctx.Data["PageIsUserSettings"] == true {
-		return &scopedWorkflowsCtx{
-			OwnerID:      ctx.Doer.ID,
-			IsUser:       true,
-			Template:     tplUserScopedWorkflows,
-			RedirectLink: setting.AppSubURL + "/user/settings/actions/scoped-workflows",
-		}, nil
+	if scope.Kind == settingsScopeRepo {
+		return nil, errors.New("getScopedWorkflowsCtx: scoped workflows are not managed per repository")
 	}
-
-	if ctx.Data["PageIsAdmin"] == true {
-		return &scopedWorkflowsCtx{
-			OwnerID:      0,
-			IsGlobal:     true,
-			Template:     tplAdminScopedWorkflows,
-			RedirectLink: setting.AppSubURL + "/-/admin/actions/scoped-workflows",
-		}, nil
-	}
-
-	return nil, errors.New("unable to set scoped workflows context")
+	return &scopedWorkflowsCtx{settingsScope: scope, RedirectLink: scope.LinkPrefix + "/scoped-workflows"}, nil
 }
 
 // scopedWorkflowInfo is one scoped workflow shown on the settings page, merged with its stored merge-gate config.
@@ -99,14 +63,11 @@ func ScopedWorkflows(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	if ctx.Written() {
-		return
-	}
 
-	switch {
-	case swCtx.IsOrg:
+	switch swCtx.Kind {
+	case settingsScopeOrg:
 		ctx.Data["ScopedWorkflowsDesc"] = ctx.Tr("actions.scoped_workflows.desc_org")
-	case swCtx.IsUser:
+	case settingsScopeUser:
 		ctx.Data["ScopedWorkflowsDesc"] = ctx.Tr("actions.scoped_workflows.desc_user")
 	default: // instance-level
 		ctx.Data["ScopedWorkflowsDesc"] = ctx.Tr("actions.scoped_workflows.desc_global")
@@ -226,13 +187,10 @@ func ScopedWorkflowAdd(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	if ctx.Written() {
-		return
-	}
 
 	repoName := ctx.FormString("repo_name")
 	var repo *repo_model.Repository
-	if swCtx.IsGlobal {
+	if swCtx.IsAdmin() {
 		// instance-level: the source may be any repo on the instance, identified by owner/name
 		ownerName, name, ok := strings.Cut(repoName, "/")
 		if !ok {
@@ -261,9 +219,6 @@ func ScopedWorkflowSetRequired(ctx *context.Context) {
 	swCtx, err := getScopedWorkflowsCtx(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
-		return
-	}
-	if ctx.Written() {
 		return
 	}
 
@@ -330,9 +285,6 @@ func ScopedWorkflowRemove(ctx *context.Context) {
 	swCtx, err := getScopedWorkflowsCtx(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
-		return
-	}
-	if ctx.Written() {
 		return
 	}
 

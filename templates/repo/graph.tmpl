@@ -10,7 +10,7 @@
 						{{$label := ctx.Locale.Tr "repo.commit_graph.select"}}
 						{{template "shared/dropdown_search_field" dict "AriaLabel" $label "Placeholder" $label}}
 						<input type="hidden" class="dropdown-value" name="flow">
-						<div class="dropdown-popup">
+						<div class="dropdown-popup dropdown-popup-flex">
 							<div class="dropdown-item" data-value="...flow-hide-pr-refs">
 								{{svg "octicon-eye-closed"}}
 								<span class="gt-ellipsis" title="{{ctx.Locale.Tr "repo.commit_graph.hide_pr_refs"}}">{{ctx.Locale.Tr "repo.commit_graph.hide_pr_refs"}}</span>

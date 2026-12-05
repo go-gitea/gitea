@@ -4,7 +4,9 @@ import {initRepoIssueContentHistory} from './repo-issue-content.ts';
 import {validateTextareaNonEmpty} from './comp/ComboMarkdownEditor.ts';
 import {initExpandAndCollapseFilesButton, initDiffFileViewedForm} from './pull-view-file.ts';
 import {showErrorToast} from '../modules/toast.ts';
-import {queryElemSiblings, hideElem, showElem, animateOnce, addDelegatedEventListener, createElementFromHTML, queryElems} from '../utils/dom.ts';
+import {
+  queryElemSiblings, hideElem, showElem, toggleElem, animateOnce, addDelegatedEventListener, createElementFromHTML, queryElems,
+} from '../utils/dom.ts';
 import {errorMessage} from '../modules/errors.ts';
 import {POST, GET} from '../modules/fetch.ts';
 import {closestDropdown} from '../modules/dropdown.ts';
@@ -139,6 +141,18 @@ function initRepoDiffConversationNav() {
   });
 }
 
+function initDiffHeaderPopupMenu(container: HTMLElement) {
+  const fileBody = container.closest('.diff-file-box')!.querySelector('.diff-file-body')!;
+  const unescapeButton = container.querySelector('.unescape-button')!;
+  const escapeButton = container.querySelector('.escape-button')!;
+  container.addEventListener('ce-dropdown-show', () => { // escape status is only known once the lines are rendered
+    const hasEscaped = Boolean(fileBody.querySelector('.has-escaped'));
+    const isEscaped = fileBody.classList.contains('unicode-escaped');
+    toggleElem(unescapeButton, hasEscaped && isEscaped);
+    toggleElem(escapeButton, hasEscaped && !isEscaped);
+  });
+}
+
 function onDiffFileBodyChange() {
   initRepoIssueContentHistory(); // it scans the whole page via a fetch, so it doesn't fit the per-element observer pattern
 }
@@ -257,6 +271,7 @@ export function initRepoDiffView() {
     const dropdown = closestDropdown(el)!;
     if (dropdown.highlighted === el) dropdown.highlight(dropdown.popup.querySelector('[data-unicode-content-selector]:not(.tw-hidden)'));
   });
+  registerGlobalInitFunc('initDiffHeaderPopupMenu', initDiffHeaderPopupMenu);
   registerGlobalInitFunc('initDiffFileViewedForm', initDiffFileViewedForm);
   registerGlobalInitFunc('initDiffFileImageDiff', initImageDiff);
   registerGlobalInitFunc('initDiffFileViewToggle', initDiffFileViewToggle);

@@ -166,6 +166,7 @@ export class Dropdown {
 
   show(highlightDelta = 0) {
     if (this.tippy || this.trigger.disabled) return;
+    this.container.dispatchEvent(new CustomEvent('ce-dropdown-show'));
     for (const control of this.popup.querySelectorAll('input:not(.dropdown-filter), button, select, textarea')) {
       const form = control.closest('form');
       if (!form || control.hasAttribute('form')) continue;
