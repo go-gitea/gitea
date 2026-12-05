@@ -161,14 +161,19 @@ func (prInfo *pullRequestViewInfo) setTemplateDataMergeTarget(ctx *context.Conte
 	}
 	ctx.Data["HeadTarget"] = prInfo.headTarget
 	ctx.Data["BaseTarget"] = pull.BaseBranch
-	headBranchLink := ""
+	headBranchLink, headBranchCopyText := "", ""
 	if pull.Flow == issues_model.PullRequestFlowGithub {
+		headBranchCopyText = prInfo.headTarget
+		if pull.HeadRepo == nil {
+			headBranchCopyText = pull.HeadBranch // headTarget is the localized "(deleted):branch"
+		}
 		headBranchExists, _ := git_model.IsBranchExist(ctx, pull.HeadRepoID, pull.HeadBranch)
 		if headBranchExists {
 			headBranchLink = pull.GetHeadBranchLink(ctx)
 		}
 	}
 	ctx.Data["HeadBranchLink"] = headBranchLink
+	ctx.Data["HeadBranchCopyText"] = headBranchCopyText
 	ctx.Data["BaseBranchLink"] = pull.GetBaseBranchLink(ctx)
 }
 
