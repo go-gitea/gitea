@@ -2,7 +2,7 @@ import {attachSearchBox} from '../../modules/search.ts';
 
 const {appSubUrl} = window.config;
 
-type RepoSearchResponse = {data: Array<{repository: {full_name: string}}>};
+export type RepoSearchResponse = {data: Array<{repository: {id: number; full_name: string}}>};
 
 export function initCompSearchRepoBox(el: HTMLElement) {
   const uid = el.getAttribute('data-uid');
