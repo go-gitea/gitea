@@ -18,6 +18,10 @@ window.customElements.define('overflow-menu', class extends HTMLElement {
   handleItemClick = (e: MouseEvent) => {
     const item = (e.target as Element).closest('.item');
     if (!item || item.parentElement !== e.currentTarget || !this.dropdown) return;
+    if (item.matches('.active[data-tab]')) {
+      const otherItems = item.parentElement === this.dropdown.popup ? this.menuItemsEl : this.dropdown.popup;
+      for (const active of otherItems.querySelectorAll(':scope > .item.active[data-tab]')) active.classList.remove('active');
+    }
     queueMicrotask(() => { // Vue replaces the dashboard filters' classes when selection changes.
       for (const {item} of this.overflowItems) item.classList.add('dropdown-item');
       this.updateButtonActivationState();

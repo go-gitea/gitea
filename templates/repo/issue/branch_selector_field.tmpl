@@ -30,7 +30,16 @@ Still needs to figure out:
 		{{if or .Reference (not .Issue)}}
 			<div class="dropdown-item" data-value="">{{ctx.Locale.Tr "repo.clear_ref"}}</div>
 		{{end}}
-		{{template "repo/branch_tag_popup_lists" dict "Branches" .Branches "Tags" .Tags "PrefixTagText" true}}
+		<div class="branch-tag-list branch-list">
+			{{range .Branches}}
+				<div class="dropdown-item" data-value="refs/heads/{{.}}" title="{{.}}">{{.}}</div>
+			{{end}}
+		</div>
+		<div class="branch-tag-list tag-list tw-hidden">
+			{{range .Tags}}
+				<div class="dropdown-item" data-value="refs/tags/{{.}}" data-text="tags/{{.}}" title="{{.}}">{{.}}</div>
+			{{end}}
+		</div>
 	</div>
 </div>
 <div class="divider"></div>

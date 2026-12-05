@@ -24,7 +24,16 @@
 					>
 					<div class="dropdown-popup branch-tag-popup">
 						{{template "repo/branch_tag_popup_header"}}
-						{{template "repo/branch_tag_popup_lists" dict "Branches" .Branches "Tags" .Tags "PrefixTagText" false}}
+						<div class="branch-tag-list branch-list">
+							{{range .Branches}}
+								<div class="dropdown-item" data-value="refs/heads/{{.}}" title="{{.}}">{{.}}</div>
+							{{end}}
+						</div>
+						<div class="branch-tag-list tag-list tw-hidden">
+							{{range .Tags}}
+								<div class="dropdown-item" data-value="refs/tags/{{.}}" title="{{.}}">{{.}}</div>
+							{{end}}
+						</div>
 					</div>
 				</div>
 			</div>

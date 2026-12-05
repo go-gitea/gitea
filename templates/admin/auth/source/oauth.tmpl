@@ -4,7 +4,7 @@
 		<div class="select-field">
 			<select id="oauth2_provider" name="oauth2_provider">
 				{{range .OAuth2Providers}}
-					<option value="{{.Name}}">{{.DisplayName}}</option>
+					<option value="{{.Name}}" {{if eq $.oauth2_provider .Name}}selected{{end}}>{{.DisplayName}}</option>
 				{{end}}
 			</select>
 		</div>

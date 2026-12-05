@@ -98,7 +98,7 @@ function initDropdownUserRemoteSearch(el: HTMLElement) {
   }
   initDropdown(el, {
     async loadItems(query, signal) {
-      const posters: IssuePoster[] = (await (await GET(`${searchUrl}?q=${encodeURIComponent(query)}`, {signal})).json()).results;
+      const posters: IssuePoster[] = (await (await GET(`${searchUrl}${searchUrl.includes('?') ? '' : '?'}&q=${encodeURIComponent(query)}`, {signal})).json()).results;
       const items = posters.map((poster) => {
         const item = createElementFromHTML(html`
           <a class="dropdown-item" href="${getUserUrl(poster.username)}">

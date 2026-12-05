@@ -1,9 +1,0 @@
-<div class="select-field">
-	<select name="type" aria-label="{{ctx.Locale.Tr "packages.filter.type"}}">
-		<option value="" data-placeholder>{{ctx.Locale.Tr "packages.filter.type"}}</option>
-		<option value="all">{{ctx.Locale.Tr "packages.filter.type.all"}}</option>
-		{{range $type := .AvailableTypes}}
-			<option{{if eq $.PackageType $type}} selected="selected"{{end}} value="{{$type}}">{{$type.Name}}</option>
-		{{end}}
-	</select>
-</div>

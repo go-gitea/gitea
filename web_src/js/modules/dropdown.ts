@@ -276,7 +276,7 @@ export class Dropdown {
       this.moveHighlight(e.key === 'ArrowDown' ? 1 : -1);
     } else if (onOwner && (e.key === 'Enter' || (e.key === ' ' && !this.filterInput))) {
       if (this.editable && !this.highlighted) return;
-      if (this.highlighted && this.popup.contains(this.highlighted)) {
+      if (this.highlighted) {
         this.highlighted.dispatchEvent(new MouseEvent('click', {
           bubbles: true, cancelable: true, view: window,
           altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey,
@@ -337,8 +337,12 @@ export class Dropdown {
   applyFilter() {
     const query = this.filterInput!.value.trim().toLowerCase();
     this.filterItems(query);
-    this.tippy?.popper.style.removeProperty('--tippy-max-height'); // flip by the uncapped height of the remaining items
-    this.updateState('', query);
+    if (!this.tippy) return;
+    this.tippy.popper.style.removeProperty('--tippy-max-height'); // flip by the uncapped height of the remaining items
+    const items = this.navigableItems();
+    const selected = this.kind === 'select' ? items.find((item) => item.getAttribute('aria-selected') === 'true') : undefined;
+    this.highlight(query ? selected ?? items[0] ?? null : null);
+    this.updateState();
   }
 
   filterItems(query: string) {
@@ -355,7 +359,7 @@ export class Dropdown {
       }
       belowIsItem = isItem;
     }
-    for (const divider of this.popup.querySelectorAll<HTMLElement>('.dropdown-divider:not([hidden])')) {
+    for (const divider of this.popup.querySelectorAll<HTMLElement>('.dropdown-divider')) {
       let previous = divider.previousElementSibling as HTMLElement | null;
       while (previous && !isShown(previous)) previous = previous.previousElementSibling as HTMLElement | null;
       if (!previous) divider.hidden = true; // nothing above it to separate from
@@ -486,18 +490,13 @@ export class Dropdown {
     }
   }
 
-  updateState(message = '', query?: string) {
+  updateState(message = '') {
     if (!this.tippy) return;
     const isBusy = this.popup.hasAttribute('aria-busy');
     const visibleItems = this.items().filter(isElemVisible);
     const items = visibleItems.filter(isItemEnabled);
     this.popup.querySelector(':scope > .dropdown-message')?.remove(); // after the visibility reads, to not force another layout
-    if (query !== undefined) {
-      const selected = this.kind === 'select' ? items.find((item) => item.getAttribute('aria-selected') === 'true') : undefined;
-      this.highlight(query && !isBusy ? selected ?? items[0] ?? null : null);
-    } else if (this.highlighted && !items.includes(this.highlighted)) {
-      this.highlight(null);
-    }
+    if (this.highlighted && !items.includes(this.highlighted)) this.highlight(null);
     if (!this.highlighted && !isBusy && (this.highlightDelta || this.loadItems)) {
       const active = items.find((item) => item.matches('.active, [aria-selected="true"]'));
       if (active) this.highlight(active);

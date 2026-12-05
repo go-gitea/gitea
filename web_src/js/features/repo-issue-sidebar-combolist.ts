@@ -1,7 +1,7 @@
 import {initDropdown, type Dropdown} from '../modules/dropdown.ts';
 import {GET, POST} from '../modules/fetch.ts';
 import {showErrorToast} from '../modules/toast.ts';
-import {addDelegatedEventListener, queryElemChildren, queryElems, toggleElem, toggleElemClass} from '../utils/dom.ts';
+import {addDelegatedEventListener, queryElemChildren, queryElems, toggleElem} from '../utils/dom.ts';
 import {errorMessage} from '../modules/errors.ts';
 import {parseDom} from '../utils.ts';
 
@@ -153,7 +153,7 @@ export class IssueSidebarComboList {
     if (elItem.hasAttribute('data-can-change') && elItem.getAttribute('data-can-change') !== 'true') return;
 
     if (elItem.matches('.clear-selection')) {
-      toggleElemClass(this.dropdown.popup.querySelectorAll('.dropdown-item'), 'checked', false);
+      queryElems(this.dropdown.popup, '.dropdown-item', (el) => el.classList.remove('checked'));
       this.elComboValue.value = '';
       this.onChange();
       return;
@@ -166,14 +166,14 @@ export class IssueSidebarComboList {
       if (elSelected === elItem) {
         elItem.classList.toggle('checked');
       } else {
-        toggleElemClass(this.dropdown.popup.querySelectorAll(`.dropdown-item[data-scope="${CSS.escape(scope)}"]`), 'checked', false);
+        queryElems(this.dropdown.popup, `.dropdown-item[data-scope="${CSS.escape(scope)}"]`, (el) => el.classList.remove('checked'));
         elItem.classList.toggle('checked', true);
       }
     } else {
       if (this.multiple) {
         elItem.classList.toggle('checked');
       } else {
-        toggleElemClass(this.dropdown.popup.querySelectorAll('.dropdown-item.checked'), 'checked', false);
+        queryElems(this.dropdown.popup, `.dropdown-item.checked`, (el) => el.classList.remove('checked'));
         elItem.classList.toggle('checked', true);
       }
     }
