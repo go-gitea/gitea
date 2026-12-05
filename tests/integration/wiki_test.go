@@ -12,9 +12,14 @@ import (
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/util"
 	"gitea.dev/tests"
+
+	_ "gitea.dev/modules/markup/orgmode"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/assert"
@@ -28,7 +33,7 @@ func TestRepoWikiPages(t *testing.T) {
 
 	doc := NewHTMLParser(t, resp.Body)
 	expectedPagePaths := []string{
-		"Home", "Page-With-Image", "Page-With-Spaced-Name", "Unescaped-File",
+		"Home.md", "Page-With-Image.md", "Page-With-Spaced-Name.md", "Unescaped%20File.md",
 	}
 	doc.Find("tr").Each(func(i int, s *goquery.Selection) {
 		firstAnchor := s.Find("a").First()
@@ -105,4 +110,79 @@ func TestRepoWikiClonePush(t *testing.T) {
 		t.Run("SSH", func(t *testing.T) { testRepoWikiCloneSSH(t, u) })
 		t.Run("HTTP", func(t *testing.T) { testRepoWikiCloneHTTP(t, u) })
 	})
+}
+
+func TestWikiPathResolution(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	wikiRepo, err := git.OpenRepository(t.Context(), repo.WikiStorageRepo())
+	require.NoError(t, err)
+	defer wikiRepo.Close()
+	parent, err := wikiRepo.GetBranchCommit(t.Context(), repo.DefaultWikiBranch)
+	require.NoError(t, err)
+	require.NoError(t, git.ForceFastImport(t.Context(), wikiRepo, []git.FastImportCommit{{
+		Ref:    git.BranchPrefix + repo.DefaultWikiBranch,
+		Parent: parent.ID.String(),
+		Files: []git.FastImportFile{
+			{Path: "a%2fb.md", Content: "# Encoded slash"},
+			{Path: "a/b.md", Content: "# Nested page\n\n[Next](next)"},
+			{Path: "同名 页面.md", Content: "# First match"},
+			{Path: "同名-页面.org", Content: "* Org heading"},
+			{Path: "Legacy.-.org", Content: "* Legacy heading"},
+			{Path: "Renamed.org", Content: "* Overwrite me"},
+			{Path: "Caf%C3%A9.-.org", Content: "* Encoded title"},
+			{Path: "_Sidebar.org", Content: "* Sidebar heading"},
+		},
+	}}))
+
+	for _, tt := range []struct{ path, heading string }{
+		{"a%2fb", "Encoded slash"},
+		{"a/b", "Nested page"},
+		{util.PathEscapeSegments("同名-页面"), "First match"},
+		{util.PathEscapeSegments("同名-页面.org"), "Org heading"},
+		{"Legacy.-", "Legacy heading"},
+	} {
+		t.Run(tt.path, func(t *testing.T) {
+			resp := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/wiki/"+tt.path), http.StatusOK)
+			doc := NewHTMLParser(t, resp.Body)
+			assert.Equal(t, tt.heading, strings.TrimSpace(doc.Find(".wiki-content-main h1, .wiki-content-main h2").First().Text()))
+			assert.Equal(t, "Sidebar heading", strings.TrimSpace(doc.Find(".wiki-content-sidebar h2").First().Text()))
+			if tt.heading == "First match" {
+				assert.Contains(t, doc.Find(".warning.message").Text(), "同名-页面.org")
+				assert.Equal(t, "/user2/repo1/wiki/"+util.PathEscapeSegments("同名-页面.org"), doc.Find(".warning.message a").AttrOr("href", ""))
+			}
+			if tt.heading == "Nested page" {
+				assert.Equal(t, "/user2/repo1/wiki/a/next", doc.Find(".wiki-content-main a").AttrOr("href", ""))
+			}
+		})
+	}
+
+	resp := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/wiki/?action=_pages"), http.StatusOK)
+	doc := NewHTMLParser(t, resp.Body)
+	assert.Equal(t, 2, doc.Find(`a[href="/user2/repo1/wiki/a/b.md"]`).Length())
+
+	session := loginUser(t, "user2")
+	for _, tt := range []struct{ oldFilename, title, newFilename string }{
+		{"Legacy.-.org", "Renamed", "Renamed.org"},
+		{"a%2fb.md", "a/b", "a%2Fb.md"},
+		{"Caf%C3%A9.-.org", "Café", "Café.org"},
+	} {
+		pageURL := "/user2/repo1/wiki/" + util.PathEscapeSegments(tt.oldFilename)
+		resp := session.MakeRequest(t, NewRequest(t, "GET", pageURL+"?action=_edit"), http.StatusOK)
+		doc := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, tt.oldFilename, doc.Find("input[name=old_file_name]").AttrOr("value", ""))
+		req := NewRequestWithValues(t, "POST", pageURL+"?action=_edit", map[string]string{
+			"_csrf": doc.GetInputValueByName("_csrf"), "old_file_name": tt.oldFilename, "title": tt.title, "content": "* Edited content",
+		}).SetHeader("X-Gitea-Fetch-Action", "1")
+		session.MakeRequest(t, req, http.StatusOK)
+		updated, err := wikiRepo.GetBranchCommit(t.Context(), repo.DefaultWikiBranch)
+		require.NoError(t, err)
+		_, err = updated.GetTreeEntryByPath(t.Context(), wikiRepo, tt.oldFilename)
+		assert.True(t, git.IsErrNotExist(err))
+		entry, err := updated.GetTreeEntryByPath(t.Context(), wikiRepo, tt.newFilename)
+		require.NoError(t, err)
+		content, err := entry.Blob(wikiRepo).GetBlobContent(t.Context(), 1024)
+		require.NoError(t, err)
+		assert.Equal(t, "* Edited content", content)
+	}
 }

@@ -32,7 +32,7 @@ func TestAPIGetWikiPage(t *testing.T) {
 			WikiPageMetaData: &api.WikiPageMetaData{
 				Title:   "Home",
 				HTMLURL: page.HTMLURL,
-				SubURL:  "Home",
+				SubURL:  "Home.md",
 				LastCommit: &api.WikiCommit{
 					ID: "2c54faec6c45d31c1abfaecdab471eac6633738a",
 					Author: &api.CommitUser{
@@ -69,7 +69,7 @@ func TestAPIGetWikiPage(t *testing.T) {
 			{
 				Title:   "Home",
 				HTMLURL: meta[0].HTMLURL,
-				SubURL:  "Home",
+				SubURL:  "Home.md",
 				LastCommit: &api.WikiCommit{
 					ID: "2c54faec6c45d31c1abfaecdab471eac6633738a",
 					Author: &api.CommitUser{
@@ -83,9 +83,9 @@ func TestAPIGetWikiPage(t *testing.T) {
 				},
 			},
 			{
-				Title:   "Page With Image",
+				Title:   "Page-With-Image",
 				HTMLURL: meta[1].HTMLURL,
-				SubURL:  "Page-With-Image",
+				SubURL:  "Page-With-Image.md",
 				LastCommit: &api.WikiCommit{
 					ID: "0cf15c3f66ec8384480ed9c3cf87c9e97fbb0ec3",
 					Author: &api.CommitUser{
@@ -99,9 +99,9 @@ func TestAPIGetWikiPage(t *testing.T) {
 				},
 			},
 			{
-				Title:   "Page With Spaced Name",
+				Title:   "Page-With-Spaced-Name",
 				HTMLURL: meta[2].HTMLURL,
-				SubURL:  "Page-With-Spaced-Name",
+				SubURL:  "Page-With-Spaced-Name.md",
 				LastCommit: &api.WikiCommit{
 					ID: "c10d10b7e655b3dab1f53176db57c8219a5488d6",
 					Author: &api.CommitUser{
@@ -117,7 +117,7 @@ func TestAPIGetWikiPage(t *testing.T) {
 			{
 				Title:   "Unescaped File",
 				HTMLURL: meta[3].HTMLURL,
-				SubURL:  "Unescaped-File",
+				SubURL:  "Unescaped%20File.md",
 				LastCommit: &api.WikiCommit{
 					ID: "0dca5bd9b5d7ef937710e056f575e86c0184ba85",
 					Author: &api.CommitUser{

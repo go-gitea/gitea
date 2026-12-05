@@ -1,41 +1,44 @@
-// Copyright 2023 The Gitea Authors. All rights reserved.
+// Copyright 2026 The Gitea Authors. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package wiki
 
 import (
+	"context"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/markup"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/convert"
 )
 
-// To define the wiki related concepts:
-// * Display Segment: the text what user see for a wiki page (aka, the title):
-//   - "Home Page"
-//   - "100% Free"
-//   - "2000-01-02 meeting"
-// * Web Path:
-//   - "/wiki/Home-Page"
-//   - "/wiki/100%25+Free"
-//   - "/wiki/2000-01-02+meeting.-"
-//   - If a segment has a suffix "DashMarker(.-)", it means that there is no dash-space conversion for this segment.
-//   - If a WebPath is a "*.md" pattern, then use the unescaped value directly as GitPath, to make users can access the raw file.
-// * Git Path (only space doesn't need to be escaped):
-//   - "/.wiki.git/Home-Page.md"
-//   - "/.wiki.git/100%25 Free.md"
-//   - "/.wiki.git/2000-01-02 meeting.-.md"
-// TODO: support subdirectory in the future
+// Wiki paths use separate storage and URL encodings:
+//   - Git filenames keep Unicode and safe ASCII unchanged.
+//     Percent signs, unsafe ASCII characters, unsafe names (Windows device names and ".git")
+//     are percent-escaped as needed.
+//   - WebPath contains URL-escaped segments separated by literal slashes.
+//     Use PathEscapeSegments for links to Git filenames so storage escapes survive URL decoding.
+//   - For example, "a%2fb" can resolve to "a%2fb.md", while "a/b" resolves to "b.md" inside directory "a"
 //
-// Although this package now has the ability to support subdirectory, but the route package doesn't:
-// * Double-escaping problem: the URL "/wiki/abc%2Fdef" becomes "/wiki/abc/def" by ctx.PathParam, which is incorrect
-//   * This problem should have been 99% fixed, but it needs more tests.
-// * The old wiki code's behavior is always using %2F, instead of subdirectory, so there are a lot of legacy "%2F" files in user wikis.
+// Resolution first lists all regular files recursively. An exact match between
+// the decoded request segments and an unmodified Git filename takes precedence.
+// Otherwise, compare normalized segments against filenames and their stems:
+// decode percent escapes once, remove legacy ".-" suffixes, and treat spaces and
+// hyphens equally, preserving case and segment boundaries. Return all matches in
+// Git order; the viewer renders the first and links to the remaining candidates.
+// Full filenames in page links let users select an ambiguous page explicitly.
+//
+// New pages default to .md. Edit forms retain the exact original Git filename;
+// saving uses the current storage encoding and preserves the original extension,
+// removes the original file if present, and overwrites the destination if needed.
+// Unchanged titles preserve escaped slashes within segments. The saved extension
+// selects the markup renderer, including Org mode for .org files.
 
 type WebPath string
 
@@ -43,120 +46,156 @@ var reservedWikiNames = []string{"_pages", "_new", "_edit", "raw"}
 
 func validateWebPath(name WebPath) error {
 	for _, s := range WebPathSegments(name) {
-		if util.SliceContainsString(reservedWikiNames, s) {
+		if slices.Contains(reservedWikiNames, s) {
 			return repo_model.ErrWikiReservedName{Title: s}
 		}
 	}
 	return nil
 }
 
-func hasDashMarker(s string) bool {
-	return strings.HasSuffix(s, ".-")
-}
-
-func removeDashMarker(s string) string {
-	return strings.TrimSuffix(s, ".-")
-}
-
-func addDashMarker(s string) string {
-	return s + ".-"
-}
-
-func unescapeSegment(s string) (string, error) {
-	if hasDashMarker(s) {
-		s = removeDashMarker(s)
-	} else {
-		s = strings.ReplaceAll(s, "-", " ")
+func unescapeSegment(s string) string {
+	if decoded, err := url.PathUnescape(s); err == nil {
+		return decoded
 	}
-	unescaped, err := url.QueryUnescape(s)
-	if err != nil {
-		return s, err // un-escaping failed, but it's still safe to return the original string, because it is only a title for end users
-	}
-	return unescaped, nil
-}
-
-func escapeSegToWeb(s string, hadDashMarker bool) string {
-	if hadDashMarker || strings.Contains(s, "-") || strings.HasSuffix(s, ".md") {
-		s = addDashMarker(s)
-	} else {
-		s = strings.ReplaceAll(s, " ", "-")
-	}
-	s = url.QueryEscape(s)
 	return s
 }
 
 func WebPathSegments(s WebPath) []string {
-	a := strings.Split(string(s), "/")
-	for i := range a {
-		a[i], _ = unescapeSegment(a[i])
+	segments := strings.Split(string(s), "/")
+	for i := range segments {
+		segments[i] = unescapeSegment(segments[i])
 	}
-	return a
+	return segments
+}
+
+func escapeGitSegment(s string) string {
+	validator := util.PathNameValidator()
+	base, _, _ := strings.Cut(s, ".")
+	unsafeName := strings.EqualFold(s, ".git") || validator.InvalidNames.MatchString(base)
+	var b strings.Builder
+	safeEnd := len(strings.TrimRight(s, ". "))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '%' || c == 127 || validator.InvalidChars.MatchString(s[i:i+1]) ||
+			(i >= safeEnd && (c == '.' || c == ' ')) ||
+			(i == 0 && unsafeName) {
+			const hex = "0123456789ABCDEF"
+			b.WriteByte('%')
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&15])
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
 
 func WebPathToGitPath(s WebPath) string {
-	if strings.HasSuffix(string(s), ".md") {
-		ret, _ := url.PathUnescape(string(s))
-		return util.PathJoinRelX(ret)
-	}
-
-	a := strings.Split(string(s), "/")
-	for i := range a {
-		shouldAddDashMarker := hasDashMarker(a[i])
-		a[i], _ = unescapeSegment(a[i])
-		a[i] = escapeSegToWeb(a[i], shouldAddDashMarker)
-		a[i] = strings.ReplaceAll(a[i], "%20", " ") // space is safe to be kept in git path
-		a[i] = strings.ReplaceAll(a[i], "+", " ")
-	}
-	return strings.Join(a, "/") + ".md"
+	return PageGitPath(s, "")
 }
 
-func GitPathToWebPath(s string) (wp WebPath, err error) {
-	if !strings.HasSuffix(s, ".md") {
+// PageGitPath uses the original page's format when saving an edit.
+func PageGitPath(name WebPath, oldFilename string) string {
+	ext := path.Ext(oldFilename)
+	if ext == "" {
+		ext = ".md"
+	}
+	segments := WebPathSegments(name)
+	segments[len(segments)-1] += ext
+	for i := range segments {
+		segments[i] = escapeGitSegment(segments[i])
+	}
+	return strings.Join(segments, "/")
+}
+
+func GitPathToWebPath(s string) (WebPath, error) {
+	if markup.DetectRendererTypeByFilename(s) == nil {
 		return "", repo_model.ErrWikiInvalidFileName{FileName: s}
 	}
-	s = strings.TrimSuffix(s, ".md")
-	a := strings.Split(s, "/")
-	for i := range a {
-		shouldAddDashMarker := hasDashMarker(a[i])
-		if a[i], err = unescapeSegment(a[i]); err != nil {
-			return "", err
-		}
-		a[i] = escapeSegToWeb(a[i], shouldAddDashMarker)
+	return WebPath(util.PathEscapeSegments(s)), nil
+}
+
+// GitPathToPageName decodes storage escapes without turning an escaped slash into a directory.
+func GitPathToPageName(filename string) WebPath {
+	filename = strings.TrimSuffix(filename, path.Ext(filename))
+	segments := strings.Split(filename, "/")
+	for i := range segments {
+		segments[i] = url.PathEscape(strings.TrimSuffix(unescapeSegment(segments[i]), ".-"))
 	}
-	return WebPath(strings.Join(a, "/")), nil
+	return WebPath(strings.Join(segments, "/"))
 }
 
 func WebPathToUserTitle(s WebPath) (dir, display string) {
-	dir = path.Dir(string(s))
-	display = path.Base(string(s))
-	if before, ok := strings.CutSuffix(display, ".md"); ok {
-		display = before
-		display, _ = url.PathUnescape(display)
+	segments := WebPathSegments(s)
+	last := len(segments) - 1
+	if markup.DetectRendererTypeByFilename(segments[last]) != nil {
+		segments[last] = strings.TrimSuffix(segments[last], path.Ext(segments[last]))
 	}
-	display, _ = unescapeSegment(display)
-	return dir, display
+	for i := range segments {
+		segments[i] = strings.TrimSuffix(unescapeSegment(segments[i]), ".-")
+	}
+	return path.Dir(string(s)), strings.Join(segments, "/")
 }
 
-func WebPathToURLPath(s WebPath) string {
-	return string(s)
-}
+func WebPathToURLPath(s WebPath) string { return string(s) }
 
-func WebPathFromRequest(s string) WebPath {
-	s = util.PathJoinRelX(s)
-	// The old wiki code's behavior is always using %2F, instead of subdirectory.
-	s = strings.ReplaceAll(s, "/", "%2F")
-	return WebPath(s)
-}
+func WebPathFromRequest(s string) WebPath { return WebPath(s) }
 
 func UserTitleToWebPath(base, title string) WebPath {
-	// TODO: no support for subdirectory, because the old wiki code's behavior is always using %2F, instead of subdirectory.
-	// So we do not add the support for writing slashes in title at the moment.
-	title = strings.TrimSpace(title)
-	title = util.PathJoinRelX(base, escapeSegToWeb(title, false))
+	title = util.PathJoinRel(base, strings.TrimSpace(title))
 	if title == "" || title == "." {
 		title = "unnamed"
 	}
-	return WebPath(title)
+	return WebPath(util.PathEscapeSegments(title))
+}
+
+func normalizedSegments(s string) []string {
+	segments := strings.Split(s, "/")
+	for i := range segments {
+		segments[i] = strings.ReplaceAll(strings.TrimSuffix(unescapeSegment(segments[i]), ".-"), "-", " ")
+	}
+	return segments
+}
+
+// MatchFiles prefers an exact filename, then compares normalized page paths in Git order.
+func MatchFiles(files []string, name WebPath) []string {
+	requested := WebPathSegments(name)
+	for _, file := range files {
+		if slices.Equal(requested, strings.Split(file, "/")) {
+			return []string{file}
+		}
+	}
+	normalized := normalizedSegments(string(name))
+	var matches []string
+	for _, file := range files {
+		stem := strings.TrimSuffix(file, path.Ext(file))
+		if slices.Equal(normalized, normalizedSegments(stem)) || slices.Equal(normalized, normalizedSegments(file)) {
+			matches = append(matches, file)
+		}
+	}
+	return matches
+}
+
+func ListFiles(ctx context.Context, repo *git.Repository, commit *git.Commit) (git.Entries, error) {
+	entries, err := commit.Tree().ListEntriesRecursiveFast(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(entries, func(entry *git.TreeEntry) bool { return !entry.IsRegular() }), nil
+}
+
+func FindEntries(entries git.Entries, name WebPath) git.Entries {
+	files := make([]string, len(entries))
+	byName := make(map[string]*git.TreeEntry, len(entries))
+	for i, entry := range entries {
+		files[i] = entry.Name()
+		byName[entry.Name()] = entry
+	}
+	var matches git.Entries
+	for _, file := range MatchFiles(files, name) {
+		matches = append(matches, byName[file])
+	}
+	return matches
 }
 
 // ToWikiPageMetaData converts meta information to a WikiPageMetaData

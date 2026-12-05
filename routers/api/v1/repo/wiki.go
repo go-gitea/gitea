@@ -7,12 +7,12 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
-	"net/url"
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
@@ -122,7 +122,16 @@ func EditWikiPage(ctx *context.APIContext) {
 	form := web.GetForm[*api.CreateWikiPageOptions](ctx)
 
 	oldWikiName := wiki_service.WebPathFromRequest(ctx.PathParamRaw("pageName"))
-	newWikiName := oldWikiName
+	wikiRepo, commit := findWikiRepoCommit(ctx)
+	if ctx.Written() {
+		return
+	}
+	defer wikiRepo.Close()
+	_, oldFilename := wikiContentsByName(ctx, wikiRepo, commit, oldWikiName, false)
+	if ctx.Written() {
+		return
+	}
+	newWikiName := wiki_service.GitPathToPageName(oldFilename)
 	if form.Title != "" {
 		newWikiName = wiki_service.UserTitleToWebPath("", form.Title)
 	}
@@ -138,11 +147,12 @@ func EditWikiPage(ctx *context.APIContext) {
 	}
 	form.ContentBase64 = string(content)
 
-	if err := wiki_service.EditWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, oldWikiName, newWikiName, form.ContentBase64, form.Message); err != nil {
+	if err := wiki_service.EditWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, oldFilename, newWikiName, form.ContentBase64, form.Message); err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
 
+	newWikiName = wiki_service.WebPath(util.PathEscapeSegments(wiki_service.PageGitPath(newWikiName, oldFilename)))
 	wikiPage := getWikiPage(ctx, newWikiName)
 
 	if !ctx.Written() {
@@ -186,6 +196,7 @@ func getWikiPage(ctx *context.APIContext, wikiName wiki_service.WebPath) *api.Wi
 		return nil
 	}
 
+	wikiName = wiki_service.WebPath(util.PathEscapeSegments(pageFilename))
 	return &api.WikiPage{
 		WikiPageMetaData: wiki_service.ToWikiPageMetaData(wikiName, lastCommit, ctx.Repo.Repository),
 		ContentBase64:    content,
@@ -283,7 +294,7 @@ func ListWikiPages(ctx *context.APIContext) {
 	skip := (page - 1) * limit
 	maxNum := page * limit
 
-	entries, err := commit.Tree().ListEntries(ctx, wikiRepo)
+	entries, err := wiki_service.ListFiles(ctx, wikiRepo, commit)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -427,24 +438,6 @@ func ListPageRevisions(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, convert.ToWikiCommitList(commitsHistory, commitsCount))
 }
 
-// findEntryForFile finds the tree entry for a target filepath.
-func findEntryForFile(ctx *context.APIContext, wikiRepo *git.Repository, commit *git.Commit, target string) (*git.TreeEntry, error) {
-	entry, err := commit.GetTreeEntryByPath(ctx, wikiRepo, target)
-	if err != nil {
-		return nil, err
-	}
-	if entry != nil {
-		return entry, nil
-	}
-
-	// Then the unescaped, shortest alternative
-	var unescapedTarget string
-	if unescapedTarget, err = url.QueryUnescape(target); err != nil {
-		return nil, err
-	}
-	return commit.GetTreeEntryByPath(ctx, wikiRepo, unescapedTarget)
-}
-
 // findWikiRepoCommit opens the wiki repo and returns the latest commit, writing to context on error.
 // The caller is responsible for closing the returned repo again
 func findWikiRepoCommit(ctx *context.APIContext) (*git.Repository, *git.Commit) {
@@ -480,17 +473,17 @@ func wikiContentsByEntry(ctx *context.APIContext, wikiRepo *git.Repository, entr
 // wikiContentsByName returns the contents of a wiki page, along with a boolean
 // indicating whether the page exists. Writes to ctx if an error occurs.
 func wikiContentsByName(ctx *context.APIContext, wikiRepo *git.Repository, commit *git.Commit, wikiName wiki_service.WebPath, isSidebarOrFooter bool) (string, string) {
-	gitFilename := wiki_service.WebPathToGitPath(wikiName)
-	entry, err := findEntryForFile(ctx, wikiRepo, commit, gitFilename)
+	entries, err := wiki_service.ListFiles(ctx, wikiRepo, commit)
 	if err != nil {
-		if git.IsErrNotExist(err) {
-			if !isSidebarOrFooter {
-				ctx.APIErrorNotFound()
-			}
-		} else {
-			ctx.APIErrorInternal(err)
+		ctx.APIErrorInternal(err)
+		return "", ""
+	}
+	matches := wiki_service.FindEntries(entries, wikiName)
+	if len(matches) == 0 {
+		if !isSidebarOrFooter {
+			ctx.APIErrorNotFound()
 		}
 		return "", ""
 	}
-	return wikiContentsByEntry(ctx, wikiRepo, entry), gitFilename
+	return wikiContentsByEntry(ctx, wikiRepo, matches[0]), matches[0].Name()
 }

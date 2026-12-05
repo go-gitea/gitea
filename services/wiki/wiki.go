@@ -7,7 +7,6 @@ package wiki
 import (
 	"context"
 	"fmt"
-	"net/url"
 
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
@@ -19,6 +18,7 @@ import (
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/markup"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/util"
 	asymkey_service "gitea.dev/services/asymkey"
@@ -53,48 +53,27 @@ func InitWiki(ctx context.Context, repo *repo_model.Repository) error {
 // An empty defaultWikiBranch means the branch doesn't exist yet.
 // return: existence, prepared file path with name, error
 func prepareGitPath(ctx context.Context, gitRepo *git.Repository, defaultWikiBranch string, wikiPath WebPath) (bool, string, error) {
-	unescaped := string(wikiPath) + ".md"
 	gitPath := WebPathToGitPath(wikiPath)
 	if defaultWikiBranch == "" {
 		return false, gitPath, nil
 	}
-
-	// Files pushed directly with git may use a raw (not percent-encoded) name, e.g. "Café.md".
-	// The wiki viewer falls back to this name too (see findEntryForFile), so editing must find the same file.
-	rawPath, err := url.QueryUnescape(gitPath)
+	commit, err := gitRepo.GetBranchCommit(ctx, defaultWikiBranch)
 	if err != nil {
-		rawPath = gitPath
+		return false, "", err
 	}
-
-	filesInIndex, err := gitRepo.LsTree(ctx, defaultWikiBranch, unescaped, gitPath, rawPath)
+	entries, err := ListFiles(ctx, gitRepo, commit)
 	if err != nil {
-		log.Error("Wiki LsTree failed, err: %v", err)
-		return false, gitPath, err
+		return false, "", err
 	}
-
-	foundEscaped, foundRaw := false, false
-	for _, filename := range filesInIndex {
-		switch filename {
-		case unescaped:
-			// if we find the unescaped file return it
-			return true, unescaped, nil
-		case gitPath:
-			foundEscaped = true
-		case rawPath:
-			foundRaw = true
-		}
+	matches := FindEntries(entries, wikiPath)
+	if len(matches) > 0 {
+		return true, matches[0].Name(), nil
 	}
-
-	if !foundEscaped && foundRaw {
-		return true, rawPath, nil
-	}
-
-	// If not return whether the escaped file exists, and the escaped filename to keep backwards compatibility.
-	return foundEscaped, gitPath, nil
+	return false, gitPath, nil
 }
 
 // updateWikiPage adds a new page or edits an existing page in repository wiki.
-func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldWikiName, newWikiName WebPath, content, message string, isNew bool) (err error) {
+func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldFilename string, newWikiName WebPath, content, message string, isNew bool) (err error) {
 	err = repo.MustNotBeArchived()
 	if err != nil {
 		return err
@@ -149,36 +128,32 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 		}
 	}
 
-	isWikiExist, newWikiPath, err := prepareGitPath(ctx, gitRepo, cloneOpts.Branch, newWikiName)
-	if err != nil {
-		return err
-	}
-
 	if isNew {
-		if isWikiExist {
-			return repo_model.ErrWikiAlreadyExist{
-				Title: newWikiPath,
-			}
+		found, filename, err := prepareGitPath(ctx, gitRepo, cloneOpts.Branch, newWikiName)
+		if err != nil {
+			return err
 		}
-	} else {
-		// avoid check existence again if wiki name is not changed since gitRepo.LsFiles(...) is not free.
-		isOldWikiExist := true
-		oldWikiPath := newWikiPath
-		if oldWikiName != newWikiName {
-			isOldWikiExist, oldWikiPath, err = prepareGitPath(ctx, gitRepo, cloneOpts.Branch, oldWikiName)
-			if err != nil {
-				return err
-			}
+		if found {
+			return repo_model.ErrWikiAlreadyExist{Title: filename}
 		}
-
-		if isOldWikiExist {
-			err := gitRepo.RemoveFilesFromIndex(ctx, oldWikiPath)
-			if err != nil {
-				log.Error("RemoveFilesFromIndex failed: %v", err)
-				return err
+	}
+	if !isNew {
+		if markup.DetectRendererTypeByFilename(oldFilename) == nil {
+			return repo_model.ErrWikiInvalidFileName{FileName: oldFilename}
+		}
+		files, err := gitRepo.LsTree(ctx, cloneOpts.Branch, oldFilename)
+		if err != nil {
+			return err
+		}
+		for _, filename := range files {
+			if filename == oldFilename {
+				if err := gitRepo.RemoveFilesFromIndex(ctx, oldFilename); err != nil {
+					return err
+				}
 			}
 		}
 	}
+	newWikiPath := PageGitPath(newWikiName, oldFilename)
 
 	// FIXME: The wiki doesn't have lfs support at present - if this changes need to check attributes here
 
@@ -256,10 +231,9 @@ func AddWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Re
 	return updateWikiPage(ctx, doer, repo, "", wikiName, content, message, true)
 }
 
-// EditWikiPage updates a wiki page identified by its wikiPath,
-// optionally also changing wikiPath.
-func EditWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldWikiName, newWikiName WebPath, content, message string) error {
-	return updateWikiPage(ctx, doer, repo, oldWikiName, newWikiName, content, message, false)
+// EditWikiPage replaces the original file using the current filename rules.
+func EditWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldFilename string, newWikiName WebPath, content, message string) error {
+	return updateWikiPage(ctx, doer, repo, oldFilename, newWikiName, content, message, false)
 }
 
 // DeleteWikiPage deletes a wiki page identified by its path.
