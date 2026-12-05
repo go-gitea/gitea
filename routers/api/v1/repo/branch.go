@@ -502,6 +502,8 @@ func RenameBranch(ctx *context.APIContext) {
 			ctx.APIError(http.StatusForbidden, "User must be a repo or site admin to rename default or protected branches.")
 		case errors.Is(err, git_model.ErrBranchIsProtected):
 			ctx.APIError(http.StatusForbidden, "Failed to rename branch due to branch protection rules.")
+		case errors.Is(err, repo_model.ErrImmutableTag):
+			ctx.APIErrorAuto(err)
 		default:
 			ctx.APIErrorInternal(err)
 		}

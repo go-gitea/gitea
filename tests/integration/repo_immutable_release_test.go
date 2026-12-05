@@ -61,6 +61,9 @@ func TestImmutableRelease(t *testing.T) {
 		MakeRequest(t, NewRequest(t, "DELETE", relURL).AddTokenAuth(token), http.StatusNoContent)
 		_, _, err = gitcmd.NewCommand("push", "origin", ":refs/tags/imm-1").WithDir(dstPath).RunStdString(t.Context())
 		assert.NoError(t, err)
+		_, _, err = gitcmd.NewCommand("push", "origin", "origin/DefaultBranch:refs/heads/imm-1").WithDir(dstPath).RunStdString(t.Context())
+		assert.ErrorContains(t, err, "Branch name imm-1 is reserved")
+		MakeRequest(t, NewRequestWithJSON(t, "PATCH", base+"/branches/DefaultBranch", &api.RenameBranchRepoOption{Name: "imm-1"}).AddTokenAuth(token), http.StatusUnprocessableEntity)
 
 		draft := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", base+"/releases", &api.CreateReleaseOption{
 			TagName: "imm-draft", Target: "master", Title: "draft", IsDraft: true,

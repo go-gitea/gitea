@@ -50,6 +50,10 @@ func TestTransferOwnership(t *testing.T) {
 		require.NoError(t, actions_model.AddScopedWorkflowSource(t.Context(), ownerID, sourceRepo.ID))
 	}
 	require.NoError(t, db.Insert(t.Context(), &repo_model.ImmutableTag{RepoID: unittest.NonexistentID, LowerOwnerName: "org3", LowerRepoName: "repo3", TagName: "v1"}))
+	branchClaim := &repo_model.ImmutableTag{RepoID: unittest.NonexistentID, LowerOwnerName: "user1", LowerRepoName: "repo3", TagName: "test_branch"}
+	require.NoError(t, db.Insert(t.Context(), branchClaim))
+	assert.ErrorIs(t, AcceptTransferOwnership(t.Context(), sourceRepo, doer), repo_model.ErrImmutableTag)
+	require.NoError(t, db.DeleteBeans(t.Context(), branchClaim))
 	assert.NoError(t, AcceptTransferOwnership(t.Context(), sourceRepo, doer))
 
 	unittest.AssertExistsAndLoadBean(t, &repo_model.ImmutableTag{LowerOwnerName: "user1", LowerRepoName: "repo3", TagName: "v1"})

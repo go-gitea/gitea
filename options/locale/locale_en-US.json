@@ -2821,7 +2821,7 @@
   "repo.release.immutable": "Immutable",
   "repo.release.immutable_locked": "You cannot change the tag, target or assets of a published immutable release.",
   "repo.release.immutable_notice": "Immutable releases are enabled, so the tag, target and assets lock once this release is published or updated.",
-  "repo.release.tag_name_immutable": "The tag name was used by an immutable release and cannot be reused.",
+  "repo.release.tag_name_immutable": "This name was used by an immutable release and cannot be reused.",
   "repo.release.tag_already_exist": "This tag name already exists.",
   "repo.release.assets": "Assets",
   "repo.release.download_count": "Downloads: %s",

@@ -42,6 +42,17 @@ func (ctx *preReceiveContext) canWriteCodeUnit() bool {
 	return *ctx.canWriteCodeUnitCached
 }
 
+func (ctx *preReceiveContext) isImmutableTagName(name string) bool {
+	if ctx.immutableTags == nil {
+		var err error
+		if ctx.immutableTags, err = repo_model.GetImmutableTagNames(ctx, ctx.Repo.Repository); err != nil {
+			ctx.PrivateInternalErrorf("Unable to get immutable tags: %v", err)
+			return false
+		}
+	}
+	return ctx.immutableTags.Contains(name)
+}
+
 // canWriteCodeRef returns true if pusher can write to the code ref (branch/tag/commit)
 func (ctx *preReceiveContext) canWriteCodeRef(refFullName git.RefName) bool {
 	if ctx.canWriteCodeUnit() {
@@ -137,6 +148,13 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 				ctx.PrivateUserErrorAuto(err)
 				return
 			}
+		}
+		// short refs like "@v1" in archive URLs and Actions fall back to a branch once the tag is gone
+		if !isUpdate && !isDeletingBranch && ctx.isImmutableTagName(branchName) {
+			ctx.PrivateUserErrorf(http.StatusForbidden, "Branch name %s is reserved by an immutable release", branchName)
+		}
+		if ctx.Written() {
+			return
 		}
 	}
 
@@ -376,15 +394,12 @@ func preReceiveTag(ctx *preReceiveContext, newCommitID string, refFullName git.R
 
 	tagName := refFullName.TagName()
 
-	var err error
-	if ctx.immutableTags == nil {
-		if ctx.immutableTags, err = repo_model.GetImmutableTagNames(ctx, ctx.Repo.Repository); err != nil {
-			ctx.PrivateInternalErrorf("Unable to get immutable tags: %v", err)
-			return
-		}
-	}
 	// claimed names cannot be created or moved, deleting is allowed once the release is gone
-	immutable := ctx.immutableTags.Contains(tagName)
+	immutable := ctx.isImmutableTagName(tagName)
+	if ctx.Written() {
+		return
+	}
+	var err error
 	if immutable && git.IsEmptyCommitID(newCommitID) {
 		if immutable, err = repo_model.IsImmutableReleaseTag(ctx, ctx.Repo.Repository.ID, tagName); err != nil {
 			ctx.PrivateInternalErrorf("Unable to check immutable release %s: %v", tagName, err)

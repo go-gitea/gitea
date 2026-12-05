@@ -76,14 +76,17 @@ func GetImmutableTagNames(ctx context.Context, repo *Repository) (container.Set[
 	return container.SetOf(names...), nil
 }
 
-// CheckImmutableTagConflicts rejects a repository arriving at a path where another repository claimed one of its tag names, or any name for a pull mirror.
+// CheckImmutableTagConflicts rejects a repository arriving at a path where another repository claimed one of its tag or branch names, or any name for a pull mirror.
 func CheckImmutableTagConflicts(ctx context.Context, repo *Repository, ownerName, repoName string) error {
 	cond := builder.Eq{
 		"lower_owner_name": strings.ToLower(ownerName),
 		"lower_repo_name":  strings.ToLower(repoName),
 	}.And(builder.Neq{"repo_id": repo.ID})
 	if !repo.IsMirror {
-		cond = cond.And(builder.In("tag_name", builder.Select("tag_name").From("`release`").Where(builder.Eq{"repo_id": repo.ID})))
+		cond = cond.And(builder.Or(
+			builder.In("tag_name", builder.Select("tag_name").From("`release`").Where(builder.Eq{"repo_id": repo.ID})),
+			builder.In("tag_name", builder.Select("name").From("branch").Where(builder.Eq{"repo_id": repo.ID, "is_deleted": false})),
+		))
 	}
 	conflict, err := db.Exist[ImmutableTag](ctx, cond)
 	if err != nil || !conflict {
