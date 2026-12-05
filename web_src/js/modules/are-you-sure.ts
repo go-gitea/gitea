@@ -25,12 +25,13 @@ function setDirty(form: HTMLFormElement, dirty: boolean) {
   state.onDirtyChange?.(dirty);
 }
 
+const isFieldDirty = (field: FormField) => originalValues.has(field) && originalValues.get(field) !== fieldValue(field);
+const checkDirty = (form: HTMLFormElement) => setDirty(form, trackedFields(form).some(isFieldDirty));
+
 export function applyAreYouSure(form: HTMLFormElement, onDirtyChange?: (dirty: boolean) => void) {
   if (!areYouSureStates.has(form)) {
-    const isFieldDirty = (field: FormField) => originalValues.has(field) && originalValues.get(field) !== fieldValue(field);
-    const checkDirty = () => setDirty(form, trackedFields(form).some(isFieldDirty));
     // keyup: some keydown handlers set values without an input event
-    for (const eventType of ['input', 'change', 'keyup']) form.addEventListener(eventType, checkDirty);
+    for (const eventType of ['input', 'change', 'keyup']) form.addEventListener(eventType, () => checkDirty(form));
     for (const eventType of ['submit', 'reset']) form.addEventListener(eventType, () => setDirty(form, false));
   }
   areYouSureStates.set(form, {onDirtyChange, dirty: false});
@@ -52,6 +53,11 @@ export function initGlobalFormDirtyLeaveConfirm() {
   if (document.querySelector('.page-content.user.signin')) return;
   for (const form of document.querySelectorAll<HTMLFormElement>('form:not(.ignore-dirty)')) applyAreYouSure(form);
   window.addEventListener('beforeunload', (e) => {
-    if (shouldTriggerAreYouSure()) e.preventDefault();
+    if (!shouldTriggerAreYouSure()) return;
+    e.preventDefault();
+    // the user may cancel the leave, so a submitted form must not stay marked as clean
+    for (const form of document.querySelectorAll<HTMLFormElement>('form')) {
+      if (areYouSureStates.has(form)) checkDirty(form);
+    }
   });
 }
