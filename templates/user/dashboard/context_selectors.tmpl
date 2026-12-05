@@ -2,37 +2,29 @@
 {{$listQuery := ""}}
 {{if .PageIsIssues}}{{$page = "issues"}}{{else if .PageIsPulls}}{{$page = "pulls"}}{{else if .PageIsMilestonesDashboard}}{{$page = "milestones"}}{{end}}
 {{with .ViewType}}{{$listQuery = QueryBuild "?" "type" .}}{{end}}
-<div class="ui floating dropdown jump item">
-	<span class="text">
-		{{ctx.AvatarUtils.Avatar .ContextUser 24}}
-		<span class="dashboard-context-name gt-ellipsis">{{.ContextUser.ShortName 40}}</span>
-		<span class="org-visibility">
-			{{if .ContextUser.Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
-			{{if .ContextUser.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
-		</span>
-	</span>
+<div class="ui floating dropdown jump item flex-text-block">
+	{{ctx.AvatarUtils.Avatar .ContextUser 24}}
+	<span class="dashboard-context-name gt-ellipsis">{{.ContextUser.ShortName 40}}</span>
+	{{if .ContextUser.Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
+	{{if .ContextUser.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
 	{{svg "octicon-triangle-down" 14 "dropdown icon"}}
-	<div class="menu context-user-switch">
+	<div class="menu context-user-switch flex-items-menu">
 		<div class="header">
 			{{ctx.Locale.Tr "home.switch_dashboard_context"}}
 		</div>
-		<div class="scrolling menu">
+		<div class="scrolling menu flex-items-menu">
 			<a class="{{if eq .ContextUser.ID .SignedUser.ID}}active{{end}} item" href="{{AppSubUrl}}/{{$page}}{{$listQuery}}">
 				{{ctx.AvatarUtils.Avatar .SignedUser}}
 				<span class="gt-ellipsis">{{.SignedUser.ShortName 40}}</span>
-				<span class="org-visibility">
-					{{if .SignedUser.Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
-					{{if .SignedUser.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
-				</span>
+				{{if .SignedUser.Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
+				{{if .SignedUser.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
 			</a>
 			{{range $org := .Orgs}}
 				<a class="{{if eq $.ContextUser.ID $org.ID}}active{{end}} item" title="{{$org.Name}}" href="{{$org.OrganisationLink}}/{{or $page "dashboard"}}{{$listQuery}}">
 					{{ctx.AvatarUtils.Avatar $org}}
 					<span class="gt-ellipsis">{{$org.ShortName 40}}</span>
-					<span class="org-visibility">
-						{{if $org.Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
-						{{if $org.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
-					</span>
+					{{if $org.Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
+					{{if $org.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
 				</a>
 			{{end}}
 		</div>
@@ -49,15 +41,13 @@
 	</div>
 </div>
 {{if .ContextUser.IsOrganization}}
-<div class="ui floating dropdown jump item">
-	<span class="text">
-		{{svg "octicon-people" 18}}
-		{{if .Team}}
-			<span class="dashboard-context-name gt-ellipsis">{{.Team.Name}}</span>
-		{{else}}
-			{{ctx.Locale.Tr "home.all_teams"}}
-		{{end}}
-	</span>
+<div class="ui floating dropdown jump item flex-text-block">
+	{{svg "octicon-people" 18}}
+	{{if .Team}}
+		<span class="dashboard-context-name gt-ellipsis">{{.Team.Name}}</span>
+	{{else}}
+		{{ctx.Locale.Tr "home.all_teams"}}
+	{{end}}
 	{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 	<div class="context user overflow menu">
 		<div class="header">

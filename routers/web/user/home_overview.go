@@ -33,15 +33,8 @@ func dashboardTab(ctx *context.Context) string {
 	if (unit.TypeIssues.UnitGlobalDisabled() && unit.TypePullRequests.UnitGlobalDisabled()) || ctx.FormString("date") != "" || ctx.FormString("page") != "" { // Overview needs issues or pulls, feed filters and pagination only exist on Activity
 		return user_model.DashboardTabActivity
 	}
-	savedTab, _ := user_model.GetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardTab)
-	tab := ctx.FormString("tab")
-	if tab != user_model.DashboardTabOverview && tab != user_model.DashboardTabActivity {
-		return util.Iif(savedTab == user_model.DashboardTabActivity, savedTab, user_model.DashboardTabOverview)
-	}
-	if tab != savedTab {
-		_ = user_model.SetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardTab, tab)
-	}
-	return tab
+	tab, _ := user_model.GetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardTab)
+	return util.Iif(tab == user_model.DashboardTabActivity, tab, user_model.DashboardTabOverview)
 }
 
 func dashboardOverviewRepoOpts(ctx *context.Context, ctxUser *user_model.User, unitType unit.Type) repo_model.SearchRepoOptions {

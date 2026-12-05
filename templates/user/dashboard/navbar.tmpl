@@ -1,6 +1,6 @@
 {{$teamSuffix := ""}}
 {{if .Team}}{{$teamSuffix = print "/" (PathEscape .Team.Name)}}{{end}}
-{{$dashboardLink := print .ContextUser.DashboardLink $teamSuffix}}
+{{$tabActionLink := QueryBuild (print AppSubUrl "/user/settings/dashboard_tab") "redirect_to" (print .ContextUser.DashboardLink $teamSuffix)}}
 {{$isOverview := eq .DashboardTab "overview"}}
 {{$isActivity := eq .DashboardTab "activity"}}
 <div class="secondary-nav tw-border-b tw-border-b-secondary">
@@ -8,26 +8,26 @@
 		<overflow-menu class="ui secondary menu dashboard-navbar-links">
 			<div class="overflow-menu-items">
 				{{if not (and ctx.Consts.RepoUnitTypeIssues.UnitGlobalDisabled ctx.Consts.RepoUnitTypePullRequests.UnitGlobalDisabled)}}
-					<a class="{{if $isOverview}}active {{end}}item" {{if $isOverview}}aria-current="page"{{end}} href="{{QueryBuild $dashboardLink "tab" "overview"}}">
+					<a class="{{if $isOverview}}active {{end}}item flex-text-block link-action" {{if $isOverview}}aria-current="page"{{end}} href data-url="{{QueryBuild $tabActionLink "tab" "overview"}}">
 						{{svg "octicon-home"}}{{ctx.Locale.Tr "home.dashboard_tab_overview"}}
 					</a>
 				{{end}}
-				<a class="{{if $isActivity}}active {{end}}item" {{if $isActivity}}aria-current="page"{{end}} href="{{QueryBuild $dashboardLink "tab" "activity"}}">
+				<a class="{{if $isActivity}}active {{end}}item flex-text-block link-action" {{if $isActivity}}aria-current="page"{{end}} href data-url="{{QueryBuild $tabActionLink "tab" "activity"}}">
 					{{svg "octicon-rss"}}{{ctx.Locale.Tr "home.dashboard_tab_activity"}}
 				</a>
 				{{if .ContextUser.IsOrganization}}
 					{{if not ctx.Consts.RepoUnitTypeIssues.UnitGlobalDisabled}}
-						<a class="{{if .PageIsIssues}}active {{end}}item" {{if .PageIsIssues}}aria-current="page"{{end}} href="{{.ContextUser.OrganisationLink}}/issues{{$teamSuffix}}">
+						<a class="{{if .PageIsIssues}}active {{end}}item flex-text-block" {{if .PageIsIssues}}aria-current="page"{{end}} href="{{.ContextUser.OrganisationLink}}/issues{{$teamSuffix}}">
 							{{svg "octicon-issue-opened"}}{{ctx.Locale.Tr "issues"}}
 						</a>
 					{{end}}
 					{{if not ctx.Consts.RepoUnitTypePullRequests.UnitGlobalDisabled}}
-						<a class="{{if .PageIsPulls}}active {{end}}item" {{if .PageIsPulls}}aria-current="page"{{end}} href="{{.ContextUser.OrganisationLink}}/pulls{{$teamSuffix}}">
+						<a class="{{if .PageIsPulls}}active {{end}}item flex-text-block" {{if .PageIsPulls}}aria-current="page"{{end}} href="{{.ContextUser.OrganisationLink}}/pulls{{$teamSuffix}}">
 							{{svg "octicon-git-pull-request"}}{{ctx.Locale.Tr "pull_requests"}}
 						</a>
 					{{end}}
 					{{if and .ShowMilestonesDashboardPage (not (and ctx.Consts.RepoUnitTypeIssues.UnitGlobalDisabled ctx.Consts.RepoUnitTypePullRequests.UnitGlobalDisabled))}}
-						<a class="{{if .PageIsMilestonesDashboard}}active {{end}}item" {{if .PageIsMilestonesDashboard}}aria-current="page"{{end}} href="{{.ContextUser.OrganisationLink}}/milestones{{$teamSuffix}}">
+						<a class="{{if .PageIsMilestonesDashboard}}active {{end}}item flex-text-block" {{if .PageIsMilestonesDashboard}}aria-current="page"{{end}} href="{{.ContextUser.OrganisationLink}}/milestones{{$teamSuffix}}">
 							{{svg "octicon-milestone"}}{{ctx.Locale.Tr "milestones"}}
 						</a>
 					{{end}}

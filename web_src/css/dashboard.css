@@ -30,10 +30,6 @@
   padding: 1px 12px; /* match .overflow-menu-items in height */
 }
 
-.dashboard .secondary-nav .org-visibility .label {
-  margin-left: 5px;
-}
-
 .dashboard-navbar.ui.menu {
   flex-wrap: wrap;
 }
@@ -43,24 +39,28 @@
   min-width: 200px; /* room for the first tabs, the selectors wrap below when they need more */
 }
 
+.dashboard-navbar-links .overflow-menu-items {
+  gap: 5px;
+}
+
+.dashboard-navbar.ui.secondary.menu .item {
+  padding: 6px 10px;
+}
+
 .dashboard-context.ui.secondary.menu {
-  width: auto;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--color-secondary);
 }
 
 @media (max-width: 767.98px) {
   .dashboard-navbar.ui.secondary.menu .item {
-    padding: 0.5em;
+    padding: 4px 6px;
   }
-  .dashboard-navbar-links .overflow-menu-items .svg,
-  .dashboard-navbar .text .org-visibility {
+  .dashboard-navbar-links .overflow-menu-items .svg {
     display: none;
   }
   .dashboard-navbar .dashboard-context-name {
-    display: inline-block;
     max-width: 80px;
-    vertical-align: middle;
   }
 }
 
