@@ -240,6 +240,11 @@ func (source *Source) TwoFactorShouldSkip() bool {
 	return source.TwoFactorPolicy == "skip"
 }
 
+// TwoFactorShouldSkipForPasswordAuth returns whether password authentication through this source skips local 2FA.
+func (source *Source) TwoFactorShouldSkipForPasswordAuth() bool {
+	return source.TwoFactorShouldSkip() && source.Type != OAuth2 // OAuth2 password authentication falls back to the local database
+}
+
 // CreateSource inserts a AuthSource in the DB if not already
 // existing with the given name.
 func CreateSource(ctx context.Context, source *Source) error {
