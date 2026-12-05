@@ -4,11 +4,11 @@
 package pull
 
 import (
-	"context"
 	"fmt"
 	"testing"
 
 	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
@@ -19,7 +19,6 @@ import (
 )
 
 func testPullRequestMergeCheck(t *testing.T,
-	targetFunc func(ctx context.Context, pr *issues_model.PullRequest) error,
 	pr *issues_model.PullRequest,
 	expectedStatus issues_model.PullRequestStatus,
 	expectedConflictedFiles []string,
@@ -33,7 +32,7 @@ func testPullRequestMergeCheck(t *testing.T,
 	pr.ChangedProtectedFiles = []string{"unrelated-protected-file"}
 	pr.MergeBase = ""
 	pr.HeadCommitID = ""
-	err := targetFunc(t.Context(), pr)
+	err := checkPullRequestBranchMergeable(t.Context(), pr)
 	require.NoError(t, err)
 	assert.Equal(t, expectedStatus, pr.Status)
 	assert.Equal(t, expectedConflictedFiles, pr.ConflictedFiles)
@@ -45,11 +44,8 @@ func testPullRequestMergeCheck(t *testing.T,
 func TestPullRequestMergeable(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
-	t.Run("NoConflict-MergeTree", func(t *testing.T) {
-		if !git.DefaultFeatures().SupportGitMergeTree {
-			t.Skip("git version 2.40 is required to support merge-tree")
-		}
-		testPullRequestMergeCheck(t, checkPullRequestMergeableByMergeTree, pr, issues_model.PullRequestStatusMergeable, nil, nil)
+	t.Run("NoConflict", func(t *testing.T) {
+		testPullRequestMergeCheck(t, pr, issues_model.PullRequestStatusMergeable, nil, nil)
 		mergeRef := git.MergeRefNameFromPullIndex(pr.Index).String()
 		mergeCommitID, err := git.GetFullCommitID(t.Context(), pr.BaseRepo, mergeRef)
 		require.NoError(t, err)
@@ -62,36 +58,37 @@ func TestPullRequestMergeable(t *testing.T) {
 
 		require.NoError(t, git.RemoveRef(t.Context(), pr.BaseRepo, mergeRef))
 		pr.Issue.IsClosed = true
-		testPullRequestMergeCheck(t, checkPullRequestMergeableByMergeTree, pr, issues_model.PullRequestStatusMergeable, nil, nil)
+		testPullRequestMergeCheck(t, pr, issues_model.PullRequestStatusMergeable, nil, nil)
 		assert.False(t, git.IsReferenceExist(t.Context(), pr.BaseRepo, mergeRef))
 		pr.Issue.IsClosed = false
-	})
-	t.Run("NoConflict-TmpRepo", func(t *testing.T) {
-		testPullRequestMergeCheck(t, checkPullRequestMergeableByTmpRepo, pr, issues_model.PullRequestStatusMergeable, nil, nil)
 	})
 
 	pr.BaseBranch, pr.HeadBranch = "test-merge-tree-conflict-base", "test-merge-tree-conflict-head"
 	conflictFiles := createConflictBranches(t, pr.BaseRepo, pr.BaseBranch, pr.HeadBranch)
-	t.Run("Conflict-MergeTree", func(t *testing.T) {
-		if !git.DefaultFeatures().SupportGitMergeTree {
-			t.Skip("git version 2.40 is required to support merge-tree")
-		}
-		testPullRequestMergeCheck(t, checkPullRequestMergeableByMergeTree, pr, issues_model.PullRequestStatusConflict, conflictFiles, nil)
-	})
-	t.Run("Conflict-TmpRepo", func(t *testing.T) {
-		testPullRequestMergeCheck(t, checkPullRequestMergeableByTmpRepo, pr, issues_model.PullRequestStatusConflict, conflictFiles, nil)
+	t.Run("Conflict", func(t *testing.T) {
+		testPullRequestMergeCheck(t, pr, issues_model.PullRequestStatusConflict, conflictFiles, nil)
+
+		prCtx, cancel, err := createTemporaryRepoForPR(t.Context(), pr)
+		require.NoError(t, err)
+		defer cancel()
+		tmpGitRepo, err := git.OpenRepositoryLocal(t.Context(), prCtx.tmpBasePath)
+		require.NoError(t, err)
+		defer tmpGitRepo.Close()
+		conflict, err := AttemptThreeWayMerge(t.Context(), prCtx.tmpBasePath, tmpGitRepo, pr.MergeBase, tmpRepoBaseBranch, tmpRepoTrackingBranch, "")
+		require.NoError(t, err)
+		assert.True(t, conflict)
 	})
 
 	pr.BaseBranch, pr.HeadBranch = "test-merge-tree-empty-base", "test-merge-tree-empty-head"
 	createEmptyBranches(t, pr.BaseRepo, pr.BaseBranch, pr.HeadBranch)
-	t.Run("Empty-MergeTree", func(t *testing.T) {
-		if !git.DefaultFeatures().SupportGitMergeTree {
-			t.Skip("git version 2.40 is required to support merge-tree")
-		}
-		testPullRequestMergeCheck(t, checkPullRequestMergeableByMergeTree, pr, issues_model.PullRequestStatusEmpty, nil, nil)
+	t.Run("Empty", func(t *testing.T) {
+		testPullRequestMergeCheck(t, pr, issues_model.PullRequestStatusEmpty, nil, nil)
 	})
-	t.Run("Empty-TmpRepo", func(t *testing.T) {
-		testPullRequestMergeCheck(t, checkPullRequestMergeableByTmpRepo, pr, issues_model.PullRequestStatusEmpty, nil, nil)
+
+	t.Run("HeadRepoDeleted", func(t *testing.T) {
+		deletedHeadPR := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+		deletedHeadPR.HeadRepoID = unittest.NonexistentID
+		assert.True(t, repo_model.IsErrRepoNotExist(checkPullRequestBranchMergeable(t.Context(), deletedHeadPR)))
 	})
 }
 
