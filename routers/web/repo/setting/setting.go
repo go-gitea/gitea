@@ -224,8 +224,6 @@ func handleSettingsPostUpdate(ctx *context.Context) {
 				ctx.JSONErrorWithField(ctx.Tr("form.repository_files_already_exist"), "RepoName")
 			case errors.As(err, &errNamePatternNotAllowed):
 				ctx.JSONErrorWithField(ctx.Tr("repo.form.name_pattern_not_allowed", errNamePatternNotAllowed.Pattern), "RepoName")
-			case errors.Is(err, repo_model.ErrImmutableTag):
-				ctx.JSONErrorWithField(ctx.Tr("repo.release.tag_name_immutable"), "RepoName")
 			default:
 				ctx.ServerErrorAuto(err)
 			}
@@ -615,7 +613,7 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 
 	if form.EnableReleases && !unit_model.TypeReleases.UnitGlobalDisabled() {
 		units = append(units, newRepoUnit(repo, unit_model.TypeReleases, &repo_model.ReleasesConfig{
-			ImmutableReleases: form.EnableImmutableReleases,
+			ImmutableReleases: form.EnableImmutableReleases && !repo.IsMirror,
 		}))
 	} else if !unit_model.TypeReleases.UnitGlobalDisabled() {
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeReleases)
@@ -880,7 +878,7 @@ func handleSettingsPostTransfer(ctx *context.Context) {
 		} else if errors.Is(err, user_model.ErrBlockedUser) {
 			ctx.JSONError(ctx.Tr("repo.settings.transfer.blocked_user"))
 		} else {
-			ctx.JSONErrorAuto(err)
+			ctx.ServerErrorAuto(err)
 		}
 
 		return

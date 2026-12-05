@@ -5,7 +5,6 @@ package repo
 
 import (
 	"context"
-	"strings"
 
 	"gitea.dev/models/db"
 	"gitea.dev/models/unit"
@@ -22,13 +21,10 @@ func (repo *Repository) IsImmutableReleasesEnabled(ctx context.Context) bool {
 
 var ErrImmutableTag = util.ErrorWrapTranslatable(util.ErrorWrap(util.ErrUnprocessableContent, "tag_name was used by an immutable release"), "repo.release.tag_name_immutable")
 
-// ImmutableTag permanently claims a tag name for a repository and a path.
+// ImmutableTag reserves the tag name of an immutable release for the lifetime of its repository.
 type ImmutableTag struct {
-	ID             int64  `xorm:"pk autoincr"`
-	RepoID         int64  `xorm:"INDEX(r) NOT NULL"`
-	LowerOwnerName string `xorm:"UNIQUE(s) NOT NULL"`
-	LowerRepoName  string `xorm:"UNIQUE(s) NOT NULL"`
-	TagName        string `xorm:"UNIQUE(s) INDEX(r) NOT NULL"`
+	RepoID  int64  `xorm:"pk"`
+	TagName string `xorm:"pk"`
 }
 
 func init() {
@@ -41,23 +37,11 @@ func LockRelease(ctx context.Context, rel *Release) error {
 		return nil
 	}
 	rel.IsImmutable = true
-	return db.Insert(ctx, &ImmutableTag{
-		RepoID:         rel.Repo.ID,
-		LowerOwnerName: strings.ToLower(rel.Repo.OwnerName),
-		LowerRepoName:  rel.Repo.LowerName,
-		TagName:        rel.TagName,
-	})
+	return db.Insert(ctx, &ImmutableTag{RepoID: rel.RepoID, TagName: rel.TagName})
 }
 
-func immutableTagCond(repo *Repository) builder.Cond {
-	return builder.Or(
-		builder.Eq{"repo_id": repo.ID},
-		builder.Eq{"lower_owner_name": strings.ToLower(repo.OwnerName), "lower_repo_name": repo.LowerName},
-	)
-}
-
-func CheckTagMutable(ctx context.Context, repo *Repository, tagName string) error {
-	immutable, err := db.Exist[ImmutableTag](ctx, immutableTagCond(repo).And(builder.Eq{"tag_name": tagName}))
+func CheckTagMutable(ctx context.Context, repoID int64, tagName string) error {
+	immutable, err := db.Exist[ImmutableTag](ctx, builder.Eq{"repo_id": repoID, "tag_name": tagName})
 	if err != nil || !immutable {
 		return err
 	}
@@ -68,64 +52,10 @@ func IsImmutableReleaseTag(ctx context.Context, repoID int64, tagName string) (b
 	return db.Exist[Release](ctx, builder.Eq{"repo_id": repoID, "tag_name": tagName, "is_immutable": true, "is_tag": false})
 }
 
-func GetImmutableTagNames(ctx context.Context, repo *Repository) (container.Set[string], error) {
+func GetImmutableTagNames(ctx context.Context, repoID int64) (container.Set[string], error) {
 	var names []string
-	if err := db.GetEngine(ctx).Table("immutable_tag").Where(immutableTagCond(repo)).Cols("tag_name").Find(&names); err != nil {
+	if err := db.GetEngine(ctx).Table("immutable_tag").Where("repo_id = ?", repoID).Cols("tag_name").Find(&names); err != nil {
 		return nil, err
 	}
 	return container.SetOf(names...), nil
-}
-
-// CheckImmutableTagConflicts rejects a repository arriving at a path where another repository claimed one of its tag or branch names, or any name for a pull mirror.
-func CheckImmutableTagConflicts(ctx context.Context, repo *Repository, ownerName, repoName string) error {
-	cond := builder.Eq{
-		"lower_owner_name": strings.ToLower(ownerName),
-		"lower_repo_name":  strings.ToLower(repoName),
-	}.And(builder.Neq{"repo_id": repo.ID})
-	if !repo.IsMirror {
-		cond = cond.And(builder.Or(
-			builder.In("tag_name", builder.Select("tag_name").From("`release`").Where(builder.Eq{"repo_id": repo.ID})),
-			builder.In("tag_name", builder.Select("name").From("branch").Where(builder.Eq{"repo_id": repo.ID, "is_deleted": false})),
-		))
-	}
-	conflict, err := db.Exist[ImmutableTag](ctx, cond)
-	if err != nil || !conflict {
-		return err
-	}
-	return ErrImmutableTag
-}
-
-// ReserveImmutableTagsAtPath copies the claims of a repository and its current path to its new path, which the old one redirects to.
-func ReserveImmutableTagsAtPath(ctx context.Context, repo *Repository, ownerName, repoName string) error {
-	return copyImmutableTags(ctx, immutableTagCond(repo), func(tag *ImmutableTag) {
-		tag.LowerOwnerName, tag.LowerRepoName = strings.ToLower(ownerName), strings.ToLower(repoName)
-	})
-}
-
-// ReserveImmutableTagsForOwner copies all claims under an owner's old name to its new name, which the old name redirects to.
-func ReserveImmutableTagsForOwner(ctx context.Context, oldOwnerName, newOwnerName string) error {
-	return copyImmutableTags(ctx, builder.Eq{"lower_owner_name": strings.ToLower(oldOwnerName)}, func(tag *ImmutableTag) {
-		tag.LowerOwnerName = strings.ToLower(newOwnerName)
-	})
-}
-
-func copyImmutableTags(ctx context.Context, cond builder.Cond, move func(*ImmutableTag)) error {
-	var tags []*ImmutableTag
-	if err := db.GetEngine(ctx).Where(cond).Find(&tags); err != nil {
-		return err
-	}
-	for _, tag := range tags {
-		tag.ID = 0
-		move(tag)
-		exists, err := db.Exist[ImmutableTag](ctx, builder.Eq{"lower_owner_name": tag.LowerOwnerName, "lower_repo_name": tag.LowerRepoName, "tag_name": tag.TagName})
-		if err != nil {
-			return err
-		}
-		if !exists {
-			if err := db.Insert(ctx, tag); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }

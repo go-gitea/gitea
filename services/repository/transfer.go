@@ -165,13 +165,6 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 		}
 	}
 
-	if err := repo_model.CheckImmutableTagConflicts(ctx, repo, newOwner.Name, repo.Name); err != nil {
-		return err
-	}
-	if err := repo_model.ReserveImmutableTagsAtPath(ctx, repo, newOwner.Name, repo.Name); err != nil {
-		return err
-	}
-
 	oldOwner := repo.Owner
 	oldOwnerName = oldOwner.Name
 
@@ -398,10 +391,6 @@ func changeRepositoryName(ctx context.Context, repo *repo_model.Repository, newR
 		}
 	}
 
-	if err := repo_model.CheckImmutableTagConflicts(ctx, repo, repo.OwnerName, newRepoName); err != nil {
-		return err
-	}
-
 	newCodeRepo := gitrepo.CodeRepoByName(repo.OwnerName, newRepoName)
 	if err = git.RenameRepository(ctx, repo, newCodeRepo); err != nil {
 		return fmt.Errorf("rename repository directory: %w", err)
@@ -415,9 +404,6 @@ func changeRepositoryName(ctx context.Context, repo *repo_model.Repository, newR
 	}
 
 	return db.WithTx(ctx, func(ctx context.Context) error {
-		if err := repo_model.ReserveImmutableTagsAtPath(ctx, repo, repo.OwnerName, newRepoName); err != nil {
-			return err
-		}
 		return repo_model.NewRedirect(ctx, repo.Owner.ID, repo.ID, oldRepoName, newRepoName)
 	})
 }

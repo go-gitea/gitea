@@ -475,16 +475,16 @@ func TestRelease_Immutable(t *testing.T) {
 	assert.False(t, existing.IsImmutable)
 	assert.NoError(t, updateRelease(existing, nil))
 	assert.True(t, existing.IsImmutable)
-	assert.ErrorIs(t, repo_model.CheckTagMutable(t.Context(), repo, existing.TagName), repo_model.ErrImmutableTag)
+	assert.ErrorIs(t, repo_model.CheckTagMutable(t.Context(), repo.ID, existing.TagName), repo_model.ErrImmutableTag)
+	assert.NoError(t, repo_model.CheckTagMutable(t.Context(), repo.ID, "V9.6"))
+	assert.NoError(t, repo_model.CheckTagMutable(t.Context(), repo.ID+1, existing.TagName))
 
-	draft := newRelease("v9.5", true)
-	assert.False(t, draft.IsImmutable)
-	draft.IsDraft = false
-	assert.NoError(t, updateRelease(draft, nil))
-	assert.True(t, draft.IsImmutable)
-
-	rel := newRelease("v9.0", false)
+	rel := newRelease("v9.5", true)
+	assert.False(t, rel.IsImmutable)
+	rel.IsDraft = false
+	assert.NoError(t, updateRelease(rel, nil))
 	assert.True(t, rel.IsImmutable)
+
 	rel.Note = "changed note"
 	assert.NoError(t, updateRelease(rel, nil))
 
@@ -502,10 +502,8 @@ func TestRelease_Immutable(t *testing.T) {
 
 	assert.NoError(t, DeleteReleaseByID(t.Context(), repo, rel, user, false))
 	tag := unittest.AssertExistsAndLoadBean(t, &repo_model.Release{ID: rel.ID, IsTag: true, IsImmutable: true})
-	tag.IsTag = false
-	assert.ErrorIs(t, updateRelease(tag, nil), repo_model.ErrImmutableTag)
-
-	tag.IsTag = true
+	rel.IsTag = false
+	assert.ErrorIs(t, updateRelease(rel, nil), repo_model.ErrImmutableTag)
 	assert.NoError(t, DeleteReleaseByID(t.Context(), repo, tag, user, true))
 	assert.ErrorIs(t, CreateRelease(t.Context(), gitRepo, &repo_model.Release{
 		RepoID: repo.ID, Repo: repo, TagName: rel.TagName,

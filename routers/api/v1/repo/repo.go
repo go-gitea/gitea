@@ -909,7 +909,7 @@ func updateRepoUnits(ctx *context.APIContext, opts api.EditRepoOption) error {
 		} else if opts.HasReleases != nil || repo.UnitEnabled(ctx, unit_model.TypeReleases) {
 			unit := repo.MustGetUnit(ctx, unit_model.TypeReleases)
 			config := unit.ReleasesConfig()
-			config.ImmutableReleases = optional.FromPtr(opts.ImmutableReleases).ValueOrDefault(config.ImmutableReleases)
+			config.ImmutableReleases = optional.FromPtr(opts.ImmutableReleases).ValueOrDefault(config.ImmutableReleases) && !repo.IsMirror
 			units = append(units, repo_model.RepoUnit{ // the row is rewritten, so its public access settings have to survive
 				RepoID: repo.ID, Type: unit_model.TypeReleases, Config: config,
 				AnonymousAccessMode: unit.AnonymousAccessMode, EveryoneAccessMode: unit.EveryoneAccessMode,

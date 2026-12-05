@@ -221,8 +221,6 @@ func SettingsRenamePost(ctx *context.Context) {
 			ctx.JSONError(ctx.Tr("org.form.name_reserved", newOrgName))
 		} else if db.IsErrNamePatternNotAllowed(err) {
 			ctx.JSONError(ctx.Tr("org.form.name_pattern_not_allowed", newOrgName))
-		} else if errors.Is(err, repo_model.ErrImmutableTag) {
-			ctx.JSONError(ctx.Tr("repo.release.tag_name_immutable"))
 		} else {
 			log.Error("RenameOrganization: %v", err)
 			ctx.JSONError(util.Iif(ctx.Doer.IsAdmin, err.Error(), string(ctx.Tr("org.settings.rename_failed"))))

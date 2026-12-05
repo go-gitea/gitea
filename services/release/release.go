@@ -225,10 +225,7 @@ func CreateRelease(ctx context.Context, gitRepo *git.Repository, rel *repo_model
 		}
 	}
 
-	if err = rel.LoadRepo(ctx); err != nil {
-		return err
-	}
-	if err = repo_model.CheckTagMutable(ctx, rel.Repo, rel.TagName); err != nil {
+	if err = repo_model.CheckTagMutable(ctx, rel.RepoID, rel.TagName); err != nil {
 		return err
 	}
 
@@ -290,7 +287,7 @@ func CreateNewTag(ctx context.Context, doer *user_model.User, repo *repo_model.R
 		}
 	}
 
-	if err = repo_model.CheckTagMutable(ctx, repo, tagName); err != nil {
+	if err = repo_model.CheckTagMutable(ctx, repo.ID, tagName); err != nil {
 		return err
 	}
 
@@ -330,10 +327,6 @@ func UpdateRelease(ctx context.Context, doer *user_model.User, gitRepo *git.Repo
 		return errors.New("UpdateRelease only accepts an exist release")
 	}
 
-	if err := rel.LoadRepo(ctx); err != nil {
-		return err
-	}
-
 	oldRelease, err := repo_model.GetReleaseByID(ctx, rel.ID)
 	if err != nil {
 		return err
@@ -351,7 +344,7 @@ func UpdateRelease(ctx context.Context, doer *user_model.User, gitRepo *git.Repo
 		if err := assertReleaseMutable(oldRelease, rel, len(addAttachmentUUIDs)+len(delAttachmentUUIDs)+len(editAttachments) > 0); err != nil {
 			return err
 		}
-	} else if err := repo_model.CheckTagMutable(ctx, rel.Repo, rel.TagName); err != nil {
+	} else if err := repo_model.CheckTagMutable(ctx, rel.RepoID, rel.TagName); err != nil {
 		return err
 	}
 

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -52,13 +51,6 @@ func TestCreateRepositoryDirectly(t *testing.T) {
 
 		err = DeleteRepositoryDirectly(t.Context(), createdRepo.ID)
 		assert.NoError(t, err)
-	})
-
-	t.Run("PullMirrorAtReservedPath", func(t *testing.T) {
-		assert.NoError(t, db.Insert(t.Context(), &repo_model.ImmutableTag{RepoID: unittest.NonexistentID, LowerOwnerName: user2.LowerName, LowerRepoName: "reserved", TagName: "v1"}))
-		_, err := CreateRepositoryDirectly(t.Context(), user2, user2, CreateRepoOptions{Name: "reserved", IsMirror: true}, true)
-		assert.ErrorIs(t, err, repo_model.ErrImmutableTag)
-		unittest.AssertNotExistsBean(t, &repo_model.Repository{OwnerID: user2.ID, LowerName: "reserved"})
 	})
 
 	t.Run("Failure", func(t *testing.T) {

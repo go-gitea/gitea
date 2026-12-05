@@ -193,7 +193,7 @@ type EditRepoOption struct {
 	Private *bool `json:"private,omitempty"`
 	// either `true` to make this repository a template or `false` to make it a normal repository
 	Template *bool `json:"template,omitempty"`
-	// Whether newly published releases are immutable, existing ones lock on their next edit
+	// Whether newly published releases are immutable, existing ones lock when next saved as published
 	ImmutableReleases *bool `json:"immutable_releases,omitempty"`
 	// either `true` to enable code for this repository or `false` to disable it.
 	HasCode *bool `json:"has_code,omitempty"`

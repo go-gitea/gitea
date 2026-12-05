@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -45,7 +46,7 @@ func (ctx *preReceiveContext) canWriteCodeUnit() bool {
 func (ctx *preReceiveContext) isImmutableTagName(name string) bool {
 	if ctx.immutableTags == nil {
 		var err error
-		if ctx.immutableTags, err = repo_model.GetImmutableTagNames(ctx, ctx.Repo.Repository); err != nil {
+		if ctx.immutableTags, err = repo_model.GetImmutableTagNames(ctx, ctx.Repo.Repository.ID); err != nil {
 			ctx.PrivateInternalErrorf("Unable to get immutable tags: %v", err)
 			return false
 		}
@@ -113,7 +114,10 @@ func HookPreReceive(ctx *gitea_context.PrivateContext) {
 		case refFullName.IsFor():
 			preReceiveFor(ourCtx, refFullName)
 		default:
-			ourCtx.assertCanWriteRef(refFullName)
+			// git resolves short names to refs/<name> before refs/tags/<name>
+			if ourCtx.assertCanWriteRef(refFullName) && !git.IsEmptyCommitID(newCommitID) && ourCtx.isImmutableTagName(strings.TrimPrefix(string(refFullName), "refs/")) {
+				ourCtx.PrivateUserErrorf(http.StatusForbidden, "Ref %s is reserved by an immutable release", refFullName)
+			}
 		}
 		if ctx.Written() {
 			return

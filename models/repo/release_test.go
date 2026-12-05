@@ -4,7 +4,6 @@
 package repo
 
 import (
-	"strings"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -106,27 +105,4 @@ func Test_FindTagsByCommitIDs(t *testing.T) {
 		assert.EqualValues(t, 1, attach.RepoID)
 		assert.EqualValues(t, 1, attach.ReleaseID)
 	})
-}
-
-func TestImmutableTag(t *testing.T) {
-	assert.NoError(t, unittest.PrepareTestDatabase())
-
-	repo := unittest.AssertExistsAndLoadBean(t, &Repository{ID: 1})
-	assert.NoError(t, db.Insert(t.Context(), &ImmutableTag{
-		RepoID: repo.ID, LowerOwnerName: strings.ToLower(repo.OwnerName), LowerRepoName: repo.LowerName, TagName: "V1.1",
-	}))
-	assert.NoError(t, CheckTagMutable(t.Context(), repo, "v1.1"))
-
-	successor := &Repository{ID: unittest.NonexistentID, OwnerName: repo.OwnerName, LowerName: repo.LowerName}
-	assert.ErrorIs(t, CheckTagMutable(t.Context(), successor, "V1.1"), ErrImmutableTag)
-	assert.ErrorIs(t, CheckTagMutable(t.Context(), &Repository{ID: repo.ID, OwnerName: "new-owner", LowerName: "renamed"}, "V1.1"), ErrImmutableTag)
-
-	assert.NoError(t, ReserveImmutableTagsAtPath(t.Context(), successor, "New-Owner", "Moved"))
-	assert.NoError(t, ReserveImmutableTagsAtPath(t.Context(), successor, "new-owner", "moved"))
-	unittest.AssertExistsAndLoadBean(t, &ImmutableTag{LowerOwnerName: "new-owner", LowerRepoName: "moved", TagName: "V1.1"})
-
-	assert.NoError(t, CheckImmutableTagConflicts(t.Context(), successor, repo.OwnerName, repo.LowerName))
-	assert.NoError(t, db.Insert(t.Context(), &Release{RepoID: repo.ID, TagName: "V1.1", IsTag: true}, &Release{RepoID: successor.ID, TagName: "V1.1", IsTag: true}))
-	assert.NoError(t, CheckImmutableTagConflicts(t.Context(), repo, repo.OwnerName, repo.LowerName))
-	assert.ErrorIs(t, CheckImmutableTagConflicts(t.Context(), successor, repo.OwnerName, repo.LowerName), ErrImmutableTag)
 }

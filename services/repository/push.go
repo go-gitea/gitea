@@ -385,7 +385,9 @@ func pushUpdateAddTags(ctx context.Context, repo *repo_model.Repository, gitRepo
 					rel.PublishedUnix = timeutil.TimeStampNow()
 				}
 			}
-			rel.PublisherID = pusher.ID
+			if !rel.IsDraft {
+				rel.PublisherID = pusher.ID
+			}
 			if err = repo_model.UpdateRelease(ctx, rel); err != nil {
 				return fmt.Errorf("Update: %w", err)
 			}

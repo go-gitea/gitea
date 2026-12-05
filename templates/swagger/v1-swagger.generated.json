@@ -29375,7 +29375,7 @@
           "x-go-name": "IgnoreWhitespaceConflicts"
         },
         "immutable_releases": {
-          "description": "Whether newly published releases are immutable, existing ones lock on their next edit",
+          "description": "Whether newly published releases are immutable, existing ones lock when next saved as published",
           "type": "boolean",
           "x-go-name": "ImmutableReleases"
         },

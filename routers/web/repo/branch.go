@@ -187,7 +187,7 @@ func CreateBranch(ctx *context.Context) {
 	}
 	if err != nil {
 		if errors.Is(err, repo_model.ErrImmutableTag) {
-			ctx.Flash.Error(ctx.Tr("repo.release.tag_name_immutable"))
+			ctx.FlashErrorAuto(err)
 			ctx.Redirect(ctx.Repo.RepoLink + "/src/" + ctx.Repo.RefTypeNameSubURL())
 			return
 		}

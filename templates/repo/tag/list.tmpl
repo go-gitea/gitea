@@ -53,7 +53,7 @@
 								{{end}}
 							{{end}}
 
-							{{if $release.IsImmutable}}
+							{{if and $canReadReleases $release.IsImmutable}}
 								<span class="flex-text-inline" data-tooltip-content="{{ctx.Locale.Tr "repo.release.tag_name_immutable"}}">{{svg "octicon-lock"}}{{ctx.Locale.Tr "repo.release.immutable"}}</span>
 							{{end}}
 						</div>

@@ -14,7 +14,7 @@ import (
 
 func TestAddImmutableReleases(t *testing.T) {
 	type Release struct {
-		ID           int64 `xorm:"pk autoincr"`
+		ID           int64
 		LowerTagName string
 	}
 

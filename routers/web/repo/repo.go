@@ -269,7 +269,7 @@ func handleRepoActionError(ctx *context.Context, err error) {
 	case errors.Is(err, util.ErrPermissionDenied):
 		ctx.JSONError(ctx.Tr("error.permission_denied"))
 	default:
-		ctx.JSONErrorAuto(err)
+		ctx.ServerErrorAuto(err)
 	}
 }
 
