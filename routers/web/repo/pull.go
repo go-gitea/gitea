@@ -12,6 +12,7 @@ import (
 	"html/template"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -583,6 +584,9 @@ func ViewPullCommits(ctx *context.Context) {
 		ctx.NotFound()
 		return
 	}
+	if !issue.IsClosed && !prViewInfo.IsPullRequestBroken {
+		prepareCodespaceSourcePanel(ctx, "pull", strconv.FormatInt(issue.Index, 10), issue.PullRequest.GetGitHeadRefName(), fmt.Sprintf("#%d", issue.Index))
+	}
 
 	commits, err := processGitCommits(ctx, prCompareInfo.Commits)
 	if err != nil {
@@ -656,6 +660,9 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	if prCompareInfo.HeadCommitID == "" {
 		ctx.NotFound()
 		return
+	}
+	if !issue.IsClosed && !prViewInfo.IsPullRequestBroken {
+		prepareCodespaceSourcePanel(ctx, "pull", strconv.FormatInt(issue.Index, 10), issue.PullRequest.GetGitHeadRefName(), fmt.Sprintf("#%d", issue.Index))
 	}
 
 	headCommitID := prCompareInfo.HeadCommitID
