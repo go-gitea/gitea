@@ -376,7 +376,7 @@ func findValidReferenceIndex(pattern *regexp.Regexp, content []byte, pos int) []
 }
 
 // FindRenderizableReferenceNumeric returns the first unvalidated reference found in a string.
-func FindRenderizableReferenceNumeric(content string, prOnly, crossLinkOnly bool) *RenderizableReference {
+func FindRenderizableReferenceNumeric(content string, crossLinkOnly bool) *RenderizableReference {
 	contentBytes := util.UnsafeStringToBytes(content)
 	var match []int
 	if !crossLinkOnly {
@@ -387,7 +387,7 @@ func FindRenderizableReferenceNumeric(content string, prOnly, crossLinkOnly bool
 			return nil
 		}
 	}
-	r := getCrossReference(contentBytes, match[2], match[3], false, prOnly)
+	r := getCrossReference(contentBytes, match[2], match[3], false)
 	if r == nil {
 		return nil
 	}
@@ -480,7 +480,7 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 	// ...\s#ref1\s#ref2\s...	--> ...`\s#ref1\s`, (not) `#ref2,\s...`
 	for _, pattern := range []*regexp.Regexp{globalVars().issueNumericPattern, globalVars().crossReferenceIssueNumericPattern} {
 		for match := findValidReferenceIndex(pattern, content, 0); match != nil; match = findValidReferenceIndex(pattern, content, match[3]) {
-			if ref := getCrossReference(content, match[2], match[3], false, false); ref != nil {
+			if ref := getCrossReference(content, match[2], match[3], false); ref != nil {
 				ret = append(ret, ref)
 			}
 		}
@@ -509,7 +509,7 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 				continue
 			}
 			refBytes := []byte(parts[1] + "/" + parts[2] + sep + parts[4])
-			if ref := getCrossReference(refBytes, 0, len(refBytes), true, false); ref != nil {
+			if ref := getCrossReference(refBytes, 0, len(refBytes), true); ref != nil {
 				ref.refLocation = nil
 				// Detect closing/reopening keywords by finding the URL position in original content
 				if originalContent != nil {
@@ -569,15 +569,12 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 	return ret
 }
 
-func getCrossReference(content []byte, start, end int, fromLink, prOnly bool) *rawReference {
+func getCrossReference(content []byte, start, end int, fromLink bool) *rawReference {
 	sep := bytes.IndexAny(content[start:end], "#!")
 	if sep < 0 {
 		return nil
 	}
 	isPull := content[start+sep] == '!'
-	if prOnly && !isPull {
-		return nil
-	}
 	repo := string(content[start : start+sep])
 	issue := string(content[start+sep+1 : end])
 	index, err := strconv.ParseInt(issue, 10, 64)
