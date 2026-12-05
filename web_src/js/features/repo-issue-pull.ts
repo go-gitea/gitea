@@ -23,9 +23,13 @@ class PullMergeBox {
       toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
     });
     await this.initContent();
-    activePageTimerRefresh({
+    const timer = activePageTimerRefresh({
       interval: () => this.el.isConnected ? Number(this.el.getAttribute(reloadingIntervalAttr)) : 0,
       callback: () => this.refresh(),
+    });
+    this.el.addEventListener('ce-merge-box-reload', async () => {
+      await this.refresh();
+      timer.start(); // the refreshed box may need polling, e.g. for an imminent auto merge
     });
   }
 
@@ -111,4 +115,8 @@ class PullMergeBox {
 
 export function initRepoPullMergeBox(el: HTMLElement) {
   return new PullMergeBox(el).init();
+}
+
+export function reloadRepoPullMergeBox() {
+  document.querySelector('.pull-merge-box')?.dispatchEvent(new Event('ce-merge-box-reload'));
 }
