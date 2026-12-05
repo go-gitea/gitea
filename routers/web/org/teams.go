@@ -464,7 +464,7 @@ func SearchTeam(ctx *context.Context) {
 		return
 	}
 
-	apiTeams, err := convert.ToTeams(ctx, teams, false)
+	apiTeams, err := convert.ToTeams(ctx, teams)
 	if err != nil {
 		log.Error("convert ToTeams failed: %v", err)
 		ctx.JSON(http.StatusInternalServerError, map[string]any{
