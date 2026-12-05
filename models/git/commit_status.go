@@ -56,7 +56,7 @@ type CommitStatus struct {
 	CreatorID   int64
 
 	CreatedUnix timeutil.TimeStamp `xorm:"INDEX created"`
-	UpdatedUnix timeutil.TimeStamp `xorm:"INDEX INDEX(repo_updated) updated"`
+	UpdatedUnix timeutil.TimeStamp `xorm:"INDEX(repo_updated) updated"`
 }
 
 func init() {
