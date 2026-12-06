@@ -4,13 +4,11 @@
 package repo
 
 import (
-	"errors"
 	"net/http"
 
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	git_service "gitea.dev/services/git"
@@ -95,18 +93,9 @@ func CompareDiff(ctx *context.APIContext) {
 	apiCommits := make([]*api.Commit, 0, len(compareInfo.Commits))
 	userCache := make(map[string]*user_model.User)
 
-	mergeBase := compareInfo.CompareBase
-	if compareInfo.CompareSeparator == ".." {
-		var err error
-		mergeBase, err = git.MergeBase(ctx, compareInfo.HeadRepo, compareInfo.BaseCommitID, compareInfo.HeadCommitID)
-		if err != nil && !errors.Is(err, util.ErrNotExist) {
-			ctx.APIErrorInternal(err)
-			return
-		}
-	}
 	var mergeBaseCommit *api.Commit
-	if mergeBase != "" {
-		commit, err := compareInfo.HeadGitRepo.GetCommit(ctx, mergeBase)
+	if compareInfo.MergeBase != "" {
+		commit, err := compareInfo.HeadGitRepo.GetCommit(ctx, compareInfo.MergeBase)
 		if err != nil {
 			ctx.APIErrorInternal(err)
 			return
