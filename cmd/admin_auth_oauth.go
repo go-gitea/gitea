@@ -316,6 +316,8 @@ func (a *authService) runUpdateOauth(ctx context.Context, c *cli.Command) error 
 
 	oAuth2Config.CustomURLMapping = customURLMapping
 	source.Cfg = oAuth2Config
-	source.TwoFactorPolicy = util.Iif(c.Bool("skip-local-2fa"), "skip", "")
+	if c.IsSet("skip-local-2fa") {
+		source.TwoFactorPolicy = util.Iif(c.Bool("skip-local-2fa"), "skip", "")
+	}
 	return a.updateAuthSource(ctx, source)
 }
