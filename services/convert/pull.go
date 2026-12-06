@@ -153,7 +153,7 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 	}
 
 	for _, reviewerTeam := range pr.RequestedReviewersTeams {
-		convertedTeam, err := ToTeam(ctx, reviewerTeam, true)
+		convertedTeam, err := ToTeam(ctx, reviewerTeam)
 		if err != nil {
 			log.Error("LoadRequestedReviewersTeams[%d]: %v", pr.ID, err)
 			return nil
@@ -426,7 +426,7 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 		}
 
 		for _, reviewerTeam := range pr.RequestedReviewersTeams {
-			convertedTeam, err := ToTeam(ctx, reviewerTeam, true)
+			convertedTeam, err := ToTeam(ctx, reviewerTeam)
 			if err != nil {
 				log.Error("LoadRequestedReviewersTeams[%d]: %v", pr.ID, err)
 				return nil, err

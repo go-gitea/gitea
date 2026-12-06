@@ -49,7 +49,7 @@ func ListTeams(ctx *context.APIContext) {
 		return
 	}
 
-	apiTeams, err := convert.ToTeams(ctx, teams, false)
+	apiTeams, err := convert.ToTeams(ctx, teams)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
