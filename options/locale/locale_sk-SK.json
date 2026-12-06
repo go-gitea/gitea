@@ -477,7 +477,6 @@
   "settings.gpg_helper": "<strong>Potrebujete pomoc?</strong> Pozrite sa do príručky GitHub-u <a href=\"%s\">o GPG</a>.",
   "settings.add_new_key": "Pridať SSH kľúč",
   "settings.add_new_gpg_key": "Pridať GPG kľúč",
-  "settings.key_content_ssh_placeholder": "Začína sa s 'ssh-ed25519', 'ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521', 'sk-ecdsa-sha2-nistp256@openssh.com' alebo 'sk-ssh-ed25519@openssh.com'",
   "settings.key_content_gpg_placeholder": "Začína sa s '-----BEGIN PGP PUBLIC KEY BLOCK-----'",
   "settings.add_new_principal": "Pridať identitu",
   "settings.ssh_key_been_used": "Tento SSH kľúč bol na server už pridaný.",

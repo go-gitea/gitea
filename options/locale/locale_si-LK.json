@@ -386,7 +386,6 @@
   "settings.gpg_helper": "<strong>උදව් අවශ්යද?</strong> GPG</a>ගැන GitHub හි මාර්ගෝපදේශය <a href=\"%s\">දෙස බලන්න.",
   "settings.add_new_key": "SSH යතුර එක්කරන්න",
   "settings.add_new_gpg_key": "ජීපීජී යතුර එක්කරන්න",
-  "settings.key_content_ssh_placeholder": "ආරම්භ වන්නේ 'ssh-ed25519', 'ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521', 'sk-ecdsa-sha2-nistp256@openssh.com', හෝ 'sk-ssh-ed25519@openssh.com'",
   "settings.key_content_gpg_placeholder": "ආරම්භ වන්නේ '-ආරම්භ කරන්න PGP පොදු ප්රධාන බ්ලොක්—'",
   "settings.add_new_principal": "විදුහල්පති එකතු කරන්න",
   "settings.ssh_key_been_used": "මෙම SSH යතුර දැනටමත් සේවාදායකයට එකතු කර ඇත.",

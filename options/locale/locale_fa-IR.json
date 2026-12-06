@@ -393,7 +393,6 @@
   "settings.gpg_helper": "<strong>به کمک نیاز دارید؟</strong> نگاهی به در GitHub را راهنمای <a href=\"%s\">مورد GPG</a> است.",
   "settings.add_new_key": "اضافه کردن کلید SSH",
   "settings.add_new_gpg_key": "اضافه کردن کلید GPG",
-  "settings.key_content_ssh_placeholder": "معمولا با  'ssh-ed25519', 'ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521', 'sk-ecdsa-sha2-nistp256@openssh.com',  یا 'sk-ssh-ed25519@openssh.com' شروع می‌شود.",
   "settings.key_content_gpg_placeholder": "با عبارت -----BEGIN PGP PUBLIC KEY BLOCK----- شروع می‌شود",
   "settings.add_new_principal": "یک کلید اصلی اضافه کنید",
   "settings.ssh_key_been_used": "این کلید SSH پیش از این به سرور افزوده شده است.",
