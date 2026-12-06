@@ -506,7 +506,7 @@ func NewReleasePost(ctx *context.Context) {
 		case release_service.IsErrProtectedTagName(err):
 			ctx.JSONError(ctx.Tr("repo.release.tag_name_protected"))
 		default:
-			ctx.ServerErrorAuto(err)
+			ctx.JSONErrorAuto(err)
 		}
 	}
 
@@ -604,6 +604,7 @@ func EditRelease(ctx *context.Context) {
 	ctx.Data["prerelease"] = rel.IsPrerelease
 	ctx.Data["make_latest"] = ctx.Repo.Repository.LatestReleaseID == rel.ID && rel.CanBeLatest()
 	ctx.Data["IsDraft"] = rel.IsDraft
+	ctx.Data["IsImmutable"] = rel.IsImmutable
 
 	rel.Repo = ctx.Repo.Repository
 	if err := rel.LoadAttributes(ctx); err != nil {
@@ -672,7 +673,11 @@ func EditReleasePost(ctx *context.Context) {
 	}
 	if err = release_service.UpdateRelease(ctx, ctx.Doer, ctx.Repo.GitRepo,
 		rel, addAttachmentUUIDs, delAttachmentUUIDs, editAttachments, makeLatest); err != nil {
-		ctx.JSONErrorAuto(err)
+		if errors.Is(err, release_service.ErrImmutableRelease) {
+			ctx.JSONError(ctx.Tr("repo.release.immutable_locked"))
+		} else {
+			ctx.JSONErrorAuto(err)
+		}
 		return
 	}
 	ctx.JSONRedirect(ctx.Repo.RepoLink + "/releases")

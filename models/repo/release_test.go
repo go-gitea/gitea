@@ -27,6 +27,16 @@ func TestMigrate_InsertReleases(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+func TestReleaseTagNameIsCaseSensitive(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	exist, err := IsReleaseExist(t.Context(), 1, "V1.1")
+	assert.NoError(t, err)
+	assert.False(t, exist)
+	_, err = GetRelease(t.Context(), 1, "V1.1")
+	assert.True(t, IsErrReleaseNotExist(err))
+}
+
 func Test_FindTagsByCommitIDs(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 
