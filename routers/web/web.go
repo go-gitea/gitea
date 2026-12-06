@@ -366,6 +366,12 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		}
 	}
 
+	deviceFlowEnabled := func(ctx *context.Context) {
+		if !setting.OAuth2.EnableDeviceFlow {
+			ctx.HTTPError(http.StatusForbidden)
+		}
+	}
+
 	reqMilestonesDashboardPageEnabled := func(ctx *context.Context) {
 		if !setting.Service.ShowMilestonesDashboardPage {
 			ctx.HTTPError(http.StatusForbidden)
@@ -602,12 +608,17 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Group("", func() {
 			m.Get("/authorize", web.Bind[*forms.AuthorizationForm](), auth.AuthorizeOAuth)
 			m.Post("/grant", web.Bind[*forms.GrantApplicationForm](), auth.GrantApplicationOAuth)
+			m.Group("/device", func() {
+				m.Combo("").Get(auth.DeviceVerifyShowOAuth).Post(auth.DeviceVerifyOAuth)
+				m.Post("/confirm", auth.DeviceGrantApplicationOAuth)
+			}, deviceFlowEnabled)
 			// TODO manage redirection
 			m.Post("/authorize", web.Bind[*forms.AuthorizationForm](), auth.AuthorizeOAuth)
 		}, reqSignIn)
 
 		m.Group("", func() {
 			m.Methods("GET, POST, OPTIONS", "/userinfo", auth.InfoOAuth)
+			m.Methods("POST, OPTIONS", "/device_authorization", deviceFlowEnabled, web.Bind[*forms.DeviceAuthorizationForm](), auth.DeviceAuthorizationOAuth)
 			m.Methods("POST, OPTIONS", "/access_token", web.Bind[*forms.AccessTokenForm](), auth.AccessTokenOAuth)
 			m.Methods("GET, OPTIONS", "/keys", auth.OIDCKeys)
 			m.Methods("POST, OPTIONS", "/introspect", web.Bind[*forms.IntrospectTokenForm](), auth.IntrospectOAuth)
@@ -1654,7 +1665,6 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 
 		m.Group("/archive", func() {
 			m.Get("/*", repo.Download)
-			m.Post("/*", repo.InitiateDownload)
 		}, webAuth.AllowBasic, webAuth.AllowOAuth2, repo.MustBeNotEmpty, dlSourceEnabled)
 
 		m.Group("/branches", func() {

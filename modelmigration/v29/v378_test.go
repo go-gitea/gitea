@@ -13,33 +13,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type protectedTagBeforeV376 struct {
+type protectedTagBeforeV378 struct {
 	ID          int64 `xorm:"pk autoincr"`
 	RepoID      int64
 	NamePattern string
-	Config      protectedTagConfigV376 `xorm:"extends"`
+	Config      protectedTagConfigV378 `xorm:"extends"`
 	CreatedUnix timeutil.TimeStamp
 	UpdatedUnix timeutil.TimeStamp
 }
 
-func (protectedTagBeforeV376) TableName() string { return "protected_tag" }
+func (protectedTagBeforeV378) TableName() string { return "protected_tag" }
 
 func TestMoveTagProtectionConfigToJSON(t *testing.T) {
-	x, deferrable := migrationtest.PrepareTestEnv(t, 0, new(protectedTagBeforeV376))
+	x, deferrable := migrationtest.PrepareTestEnv(t, 0, new(protectedTagBeforeV378))
 	defer deferrable()
 	if x == nil || t.Failed() {
 		return
 	}
 
-	_, err := x.Insert([]*protectedTagBeforeV376{
-		{RepoID: 1, NamePattern: "v*", Config: protectedTagConfigV376{AllowlistUserIDs: []int64{2, -2}, AllowlistTeamIDs: []int64{1}}, CreatedUnix: 123, UpdatedUnix: 456},
+	_, err := x.Insert([]*protectedTagBeforeV378{
+		{RepoID: 1, NamePattern: "v*", Config: protectedTagConfigV378{AllowlistUserIDs: []int64{2, -2}, AllowlistTeamIDs: []int64{1}}, CreatedUnix: 123, UpdatedUnix: 456},
 		{RepoID: 1, NamePattern: "/rc.+/", CreatedUnix: 123, UpdatedUnix: 456},
 	})
 	require.NoError(t, err)
 	require.NoError(t, MoveTagProtectionConfigToJSON(t.Context(), x))
 	require.NoError(t, MoveTagProtectionConfigToJSON(t.Context(), x)) // a retry must keep the migrated config
 
-	var tags []protectedTagV376
+	var tags []protectedTagV378
 	require.NoError(t, x.Asc("id").Find(&tags))
 	require.Len(t, tags, 2)
 	assert.Equal(t, "v*", tags[0].NamePattern)

@@ -20,6 +20,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/util"
 	actions_service "gitea.dev/services/actions"
+	"gitea.dev/services/audit"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
@@ -92,6 +93,9 @@ func (s *Service) Register(
 	if err := actions_model.CreateRunner(ctx, runner); err != nil {
 		return nil, errors.New("can't create new runner")
 	}
+	// the registration token authenticates the runner, no user is involved
+	audit.RecordScopedByID(audit.WithDoer(ctx, user_model.NewActionsUser()), runner.OwnerID, runner.RepoID, audit.RunnerRegister,
+		"runner", runner.Name, "runner_id", runner.ID, "version", runner.Version, "ephemeral", runner.Ephemeral)
 
 	res := &runnerv1.RegisterResponse{
 		Runner: &runnerv1.Runner{

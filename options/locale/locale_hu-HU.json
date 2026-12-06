@@ -1143,7 +1143,6 @@
   "admin.config.lfs_root_path": "LFS Gyökérkönyvtár",
   "admin.config.log_file_root_path": "Naplófájl elérési útja",
   "admin.config.script_type": "Szkript Típus",
-  "admin.config.reverse_auth_user": "Visszafelé hitelesítés felhasználója",
   "admin.config.ssh_config": "SSH Konfiguráció",
   "admin.config.ssh_enabled": "Engedélyezett",
   "admin.config.ssh_start_builtin_server": "Beépített szerver használata",

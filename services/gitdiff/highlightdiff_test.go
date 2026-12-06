@@ -12,7 +12,7 @@ import (
 	"gitea.dev/modules/highlight"
 	"gitea.dev/modules/translation"
 
-	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v3"
 	"github.com/stretchr/testify/assert"
 )
 
