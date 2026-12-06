@@ -164,6 +164,8 @@ func TestUpdateSMTP(t *testing.T) {
 					Host: "localhost",
 					Port: 25,
 				},
+				// --skip-local-2fa is not given, so the existing policy is kept
+				TwoFactorPolicy: "skip",
 			},
 		},
 		{
@@ -217,6 +219,7 @@ func TestUpdateSMTP(t *testing.T) {
 						Cfg: &smtp.Source{
 							Auth: "PLAIN",
 						},
+						TwoFactorPolicy: "skip",
 					}, nil
 				},
 

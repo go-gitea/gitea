@@ -727,6 +727,26 @@ func TestUpdateLdapBindDn(t *testing.T) {
 				},
 			},
 		},
+		// case 25
+		{
+			args: []string{
+				"ldap-test",
+				"--id", "1",
+				"--not-active",
+			},
+			existingAuthSource: &auth.Source{
+				Type:            auth.LDAP,
+				IsActive:        true,
+				Cfg:             &ldap.Source{},
+				TwoFactorPolicy: "skip",
+			},
+			authSource: &auth.Source{
+				Type:            auth.LDAP,
+				IsActive:        false,
+				Cfg:             &ldap.Source{},
+				TwoFactorPolicy: "skip",
+			},
+		},
 	}
 
 	for n, c := range cases {
