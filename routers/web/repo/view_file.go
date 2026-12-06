@@ -193,7 +193,7 @@ func prepareFileCodeOwners(ctx *context.Context) {
 			if err != nil {
 				continue
 			}
-			add("@"+org.Name+"/"+team.Name, org.HomeLink()+"/teams/"+util.PathEscapeSegments(team.LowerName), false)
+			add("@"+org.Name+"/"+team.Name, org.OrganisationLink()+"/teams/"+util.PathEscapeSegments(team.LowerName), false)
 		}
 	}
 	ctx.Data["FileCodeOwners"] = owners
