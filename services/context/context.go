@@ -175,8 +175,6 @@ func Contexter() func(next http.Handler) http.Handler {
 
 			ctx.Data["SystemConfig"] = setting.Config()
 
-			ctx.Data["ShowTwoFactorRequiredMessage"] = ctx.DoerNeedTwoFactorAuth()
-
 			// FIXME: do we really always need these setting? There should be someway to have to avoid having to always set these
 			ctx.Data["DisableMigrations"] = setting.Repository.DisableMigrations
 			ctx.Data["DisableStars"] = setting.Repository.DisableStars
@@ -189,11 +187,21 @@ func Contexter() func(next http.Handler) http.Handler {
 	}
 }
 
-func (ctx *Context) DoerNeedTwoFactorAuth() bool {
+func (ctx *Context) DoerNeedTwoFactorAuth() (bool, error) {
 	if !setting.TwoFactorAuthEnforced {
-		return false
+		return false, nil
 	}
-	return ctx.Session.Get(session.KeyUserHasTwoFactorAuth) == false
+	if ctx.Session.Get(session.KeyUserHasTwoFactorAuth) != false {
+		return false, nil
+	}
+	if ctx.Session.Get(session.KeyAuthSourceTwoFactorSkip) == true {
+		return false, nil
+	}
+	skip, err := user_model.LoginSourceSkipsLocalTwoFactor(ctx, ctx.Doer)
+	if err != nil {
+		return false, err
+	}
+	return !skip, nil
 }
 
 // HasError returns true if error occurs in form validation.

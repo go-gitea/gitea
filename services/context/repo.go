@@ -467,7 +467,12 @@ func repoAssignmentLegacy(ctx *Context, data *repoAssignmentPrepareDataStruct) {
 		return
 	}
 
-	if ctx.DoerNeedTwoFactorAuth() {
+	needTwoFactorAuth, err := ctx.DoerNeedTwoFactorAuth()
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if needTwoFactorAuth {
 		ctx.Repo.Permission = access_model.PermissionNoAccess()
 	} else {
 		ctx.Repo.Permission, err = access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
