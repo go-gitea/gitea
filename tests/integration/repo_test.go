@@ -311,8 +311,6 @@ func testViewRepoDirectoryPagination(t *testing.T) {
 	session := loginUser(t, "user2")
 
 	// repo20 has 5 files (a, link_b, link_d, link_hi, link_link).
-	// With RepoFilesPagingNum = 2:
-	// Page 1 should contain 2 items and a pagination bar.
 	req := NewRequest(t, "GET", "/user2/repo20")
 	resp := session.MakeRequest(t, req, http.StatusOK)
 
@@ -323,7 +321,6 @@ func testViewRepoDirectoryPagination(t *testing.T) {
 	pagination := htmlDoc.doc.Find(".pagination.menu")
 	assert.NotEmpty(t, pagination.Nodes)
 
-	// Page 2 should contain the next 2 items.
 	req = NewRequest(t, "GET", "/user2/repo20?page=2")
 	resp = session.MakeRequest(t, req, http.StatusOK)
 
@@ -331,7 +328,6 @@ func testViewRepoDirectoryPagination(t *testing.T) {
 	files = htmlDoc.doc.Find("#repo-files-table .repo-file-cell.name")
 	assert.Equal(t, 2, files.Length())
 
-	// Page 3 should contain the remaining 1 item.
 	req = NewRequest(t, "GET", "/user2/repo20?page=3")
 	resp = session.MakeRequest(t, req, http.StatusOK)
 
