@@ -201,6 +201,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          persist-credentials: false
       - name: Build snap
         id: build
         env:
