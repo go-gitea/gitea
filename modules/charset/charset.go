@@ -72,8 +72,8 @@ func ToUTF8WithFallbackReader(rd io.Reader, opts ConvertOpts) io.Reader {
 		return io.MultiReader(bytes.NewReader(maybeRemoveBOM(buf[:n], opts)), rd)
 	}
 
-	encoding, _ := Lookup(charsetLabel)
-	if encoding == nil {
+	srcEncoding, _ := Lookup(charsetLabel)
+	if srcEncoding == nil {
 		// unknown charset, don't do any processing
 		return io.MultiReader(bytes.NewReader(buf[:n]), rd)
 	}
@@ -81,7 +81,7 @@ func ToUTF8WithFallbackReader(rd io.Reader, opts ConvertOpts) io.Reader {
 	// convert from charset to utf-8
 	return transform.NewReader(
 		io.MultiReader(bytes.NewReader(buf[:n]), rd),
-		encoding.NewDecoder(),
+		srcEncoding.NewDecoder(),
 	)
 }
 

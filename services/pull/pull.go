@@ -230,6 +230,8 @@ func (err ErrPullRequestHasMerged) Error() string {
 		err.ID, err.IssueID, err.HeadRepoID, err.BaseRepoID, err.HeadBranch, err.BaseBranch)
 }
 
+var ErrRetargetQueuedPull = util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "repo.pulls.merge_queue.cannot_change_base")
+
 // ChangeTargetBranch changes the target branch of this pull request, as the given user.
 func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, targetBranch string) (err error) {
 	releaser, err := globallock.Lock(ctx, getPullWorkingLockKey(pr.ID))
@@ -261,6 +263,19 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 			BaseRepoID: pr.BaseRepoID,
 			HeadBranch: pr.HeadBranch,
 			BaseBranch: pr.BaseBranch,
+		}
+	}
+
+	if entry, err := pull_model.GetMergeQueueEntryByPullID(ctx, pr.ID); err != nil {
+		return err
+	} else if entry != nil {
+		if err := pr.LoadBaseRepo(ctx); err != nil {
+			return err
+		}
+		if _, err := git.GetBranchCommitID(ctx, pr.BaseRepo, pr.BaseBranch); err == nil {
+			return ErrRetargetQueuedPull
+		} else if !git.IsErrNotExist(err) {
+			return err
 		}
 	}
 
@@ -390,7 +405,7 @@ func RemoveScheduledAutoMerge(ctx context.Context, doer *user_model.User, pull *
 		} else if n == 0 {
 			return nil
 		}
-		_, err := issues_model.CreateAutoMergeComment(ctx, issues_model.CommentTypePRUnScheduledToAutoMerge, pull, doer, reason)
+		_, err := issues_model.CreatePullRequestComment(ctx, issues_model.CommentTypePRUnScheduledToAutoMerge, pull, doer, reason)
 		return err
 	})
 }
@@ -476,6 +491,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 						changed, newMergeBase, err := checkIfPRContentChanged(ctx, pr, opts.OldCommitID, opts.NewCommitID)
 						if err != nil {
 							log.Error("checkIfPRContentChanged: %v", err)
+							changed = true // approvals must not outlive content that couldn't be compared
 						}
 						if newMergeBase != "" && pr.MergeBase != newMergeBase {
 							pr.MergeBase = newMergeBase
@@ -561,15 +577,59 @@ func checkIfPRContentChanged(ctx context.Context, pr *issues_model.PullRequest, 
 		return false, "", fmt.Errorf("GetMergeBase: %w", err)
 	}
 
-	cmd := gitcmd.NewCommand("diff", "--name-only", "-z").AddDynamicArguments(newCommitID, oldCommitID, mergeBase).WithRepo(prCtx.tmpRepo)
-	err = gitcmd.RunWithScannerSplit(ctx, cmd, util.BufioScannerSplit(0), func(ctx gitcmd.Context, chunk []byte) error {
-		if len(chunk) > 0 {
-			hasChanged = true
-			return ctx.CancelPipeline(nil)
-		}
-		return nil
-	})
+	hasChanged, err = checkIfHeadContentChanged(ctx, prCtx.tmpRepo, tmpRepoBaseBranch, oldCommitID, newCommitID)
 	return hasChanged, mergeBase, err
+}
+
+// checkIfHeadContentChanged reports whether a push changed what the head applies to the base branch, undecidable cases count as changed
+func checkIfHeadContentChanged(ctx context.Context, repo git.RepositoryFacade, baseRef, oldCommitID, newCommitID string) (bool, error) {
+	commitIDs := [2]string{oldCommitID, newCommitID}
+	var mergeBases [2]string
+	for i, commitID := range commitIDs {
+		stdout, _, err := gitcmd.NewCommand("merge-base", "--all").AddDashesAndList(baseRef, commitID).WithRepo(repo).RunStdString(ctx)
+		if err != nil {
+			return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
+		}
+		if mergeBases[i] = strings.TrimSpace(stdout); strings.Contains(mergeBases[i], "\n") {
+			return true, nil
+		}
+	}
+
+	treeHash := oldCommitID
+	if mergeBases[0] != mergeBases[1] {
+		if err := gitcmd.NewCommand("merge-base", "--is-ancestor").AddDynamicArguments(mergeBases[0], mergeBases[1]).WithRepo(repo).RunWithStderr(ctx); gitcmd.IsErrorExitCode(err, 1) {
+			return true, nil
+		} else if err != nil {
+			return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
+		}
+		if !git.DefaultFeatures().SupportGitMergeTree {
+			var diffs [2]string
+			for i, commitID := range commitIDs {
+				stdout, _, err := gitcmd.NewCommand("diff-tree", "-r").AddDynamicArguments(mergeBases[i], commitID).WithRepo(repo).RunStdString(ctx)
+				if err != nil {
+					return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
+				}
+				diffs[i] = stdout
+			}
+			return diffs[0] != diffs[1], nil
+		}
+		mergedTree, conflict, _, err := git.MergeTree(ctx, repo, mergeBases[1], oldCommitID, "")
+		if err != nil {
+			return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
+		} else if conflict {
+			return true, nil
+		}
+		treeHash = mergedTree
+	}
+	err := gitcmd.NewCommand("diff-tree", "--quiet").AddDynamicArguments(treeHash, newCommitID).WithRepo(repo).RunWithStderr(ctx)
+	switch {
+	case err == nil:
+		return false, nil
+	case gitcmd.IsErrorExitCode(err, 1):
+		return true, nil
+	default:
+		return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
+	}
 }
 
 // PushToBaseRepo fetches the head branch commit into the base repository and points the PR head ref at it.

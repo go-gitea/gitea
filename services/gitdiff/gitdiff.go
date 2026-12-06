@@ -15,7 +15,6 @@ import (
 	"path"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -35,6 +34,7 @@ import (
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/markup"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/svg"
@@ -42,7 +42,7 @@ import (
 	"gitea.dev/modules/typesniffer"
 	"gitea.dev/modules/util"
 
-	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v3"
 	"github.com/sergi/go-diff/diffmatchpatch"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/transform"
@@ -494,6 +494,7 @@ type DiffFile struct {
 
 	IsBlobTypeImage bool
 	IsBlobTypeCsv   bool
+	RichDiffLink    string
 }
 
 // GetType returns type of diff file.
@@ -502,7 +503,7 @@ func (diffFile *DiffFile) GetType() int {
 }
 
 func (diffFile *DiffFile) CanShowFileViewToggle() bool {
-	return diffFile.IsBlobTypeImage || (diffFile.IsBlobTypeCsv && !diffFile.IsIncomplete && !diffFile.HasTruncatedLines)
+	return diffFile.IsBlobTypeImage || (diffFile.IsBlobTypeCsv && !diffFile.IsIncomplete && !diffFile.HasTruncatedLines) || diffFile.RichDiffLink != ""
 }
 
 type DiffRenderDetail struct {
@@ -555,6 +556,29 @@ func (diffFile *DiffFile) prepareDiffRenderDetail(ctx context.Context, gitRepo *
 	}
 	ret.needTailSection = true
 	return ret
+}
+
+// richDiffLink needs a markup name on both sides of a rename
+func (diffFile *DiffFile) richDiffLink(repoLink string, leftCommit, rightCommit *git.Commit) string {
+	if diffFile.IsBin || diffFile.IsSubmodule || diffFile.IsBlobTypeImage || max(diffFile.LeftBlobSize, diffFile.RightBlobSize) >= setting.UI.MaxDisplayFileSize {
+		return ""
+	}
+	query := url.Values{}
+	if diffFile.Type != DiffFileAdd {
+		if !markup.IsInlineRenderedFile(diffFile.OldName) {
+			return ""
+		}
+		query.Set("before", leftCommit.ID.String())
+		query.Set("old_path", diffFile.OldName)
+	}
+	if diffFile.Type != DiffFileDel {
+		if !markup.IsInlineRenderedFile(diffFile.Name) {
+			return ""
+		}
+		query.Set("after", rightCommit.ID.String())
+		query.Set("path", diffFile.Name)
+	}
+	return repoLink + "/rich_diff?" + query.Encode()
 }
 
 func (diffFile *DiffFile) addTailSection(detail DiffRenderDetail) {
@@ -1281,6 +1305,7 @@ type DiffOptions struct {
 	MaxLines          int
 	MaxLineCharacters int
 	MaxFiles          int
+	EnableRichDiff    bool
 }
 
 // prepareDiffCommits prepares the before and after commits for a diff operation based on the provided options.
@@ -1410,6 +1435,9 @@ func GetDiffForRender(ctx context.Context, repoLink string, gitRepo *git.Reposit
 		if renderDetail.needTailSection {
 			diffFile.addTailSection(renderDetail)
 		}
+		if opts.EnableRichDiff {
+			diffFile.RichDiffLink = diffFile.richDiffLink(repoLink, beforeCommit, afterCommit)
+		}
 
 		// only do highlight for text files which have no custom diff command
 		shouldFullFileHighlight := !diffFile.IsBin && !diffFile.IsLFSFile && attrDiff.Value() == ""
@@ -1468,42 +1496,14 @@ func highlightCodeLines(name, lang string, sections []*DiffSection, isLeft bool,
 	return lines
 }
 
-type DiffShortStat struct {
-	NumFiles, TotalAddition, TotalDeletion int // these fields are used in templates directly
-}
+type DiffShortStat = git.DiffShortStat
 
 func GetDiffShortStat(ctx context.Context, gitRepo *git.Repository, opts *DiffCommonOptions) (*DiffShortStat, error) {
 	_, actualBeforeCommitID, afterCommit, err := prepareDiffCommits(ctx, gitRepo, opts)
 	if err != nil {
 		return nil, err
 	}
-
-	stat := &DiffShortStat{}
-	cmd := gitcmd.NewCommand("diff", "--shortstat").
-		AddArguments(opts.WhitespaceBehavior...).
-		AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold).
-		AddDynamicArguments(actualBeforeCommitID.String(), afterCommit.ID.String())
-	// output: "  9902 files changed, 2034198 insertions(+), 298800 deletions(-)\n"
-	stdout, _, err := cmd.WithRepo(gitRepo).RunStdString(ctx)
-	if err != nil {
-		return nil, err
-	}
-	stdout = strings.TrimSpace(stdout)
-	for field := range strings.SplitSeq(stdout, ",") {
-		field = strings.TrimSpace(field)
-		num, suffix, ok := strings.Cut(field, " ")
-		switch {
-		case strings.Contains(suffix, "file") && strings.Contains(suffix, "change"):
-			stat.NumFiles, _ = strconv.Atoi(num)
-		case strings.Contains(suffix, "insertion"):
-			stat.TotalAddition, _ = strconv.Atoi(num)
-		case strings.Contains(suffix, "deletion"):
-			stat.TotalDeletion, _ = strconv.Atoi(num)
-		case ok:
-			setting.PanicInDevOrTesting("unexpected diff shortstat output: %s", stdout)
-		}
-	}
-	return stat, nil
+	return git.GetDiffShortStat(ctx, gitRepo, actualBeforeCommitID.String(), afterCommit.ID.String(), opts.WhitespaceBehavior)
 }
 
 // SyncUserSpecificDiff inserts user-specific data such as which files the user has already viewed on the given diff

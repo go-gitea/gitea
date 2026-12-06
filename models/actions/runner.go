@@ -12,6 +12,7 @@ import (
 	"time"
 
 	runnerv1 "gitea.dev/actionslib/runner/v1"
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/shared/types"
@@ -52,7 +53,7 @@ type ActionRunner struct {
 
 	Token     string `xorm:"-"`
 	TokenHash string `xorm:"UNIQUE"` // sha256 of token
-	TokenSalt string
+	TokenSalt string // only set for legacy pbkdf2 hashes
 	// TokenLastEight string `xorm:"token_last_eight"` // it's unnecessary because we don't find runners by token
 
 	LastOnline timeutil.TimeStamp `xorm:"index"`
@@ -194,7 +195,7 @@ func (r *ActionRunner) LoadAttributes(ctx context.Context) error {
 }
 
 func (r *ActionRunner) GenerateAndFillToken() {
-	r.Token, r.TokenSalt, r.TokenHash, _ = generateSaltedToken()
+	r.Token, r.TokenHash, _ = auth_model.GenerateToken()
 }
 
 // CanMatchLabels checks whether the runner's labels can match a job's "runs-on"
@@ -343,12 +344,12 @@ func UpdateRunner(ctx context.Context, r *ActionRunner, cols ...string) error {
 	return err
 }
 
-func SetRunnerDisabled(ctx context.Context, runner *ActionRunner, isDisabled bool) error {
+func SetRunnerDisabled(ctx context.Context, runner *ActionRunner, isDisabled bool) (changed bool, err error) {
 	if runner.IsDisabled == isDisabled {
-		return nil
+		return false, nil
 	}
 
-	return db.WithTx(ctx, func(ctx context.Context) error {
+	return true, db.WithTx(ctx, func(ctx context.Context) error {
 		runner.IsDisabled = isDisabled
 		if err := UpdateRunner(ctx, runner, "is_disabled"); err != nil {
 			return err

@@ -67,11 +67,14 @@ func testPullMerge(t *testing.T, session *TestSession, user, repo, pullNum strin
 		"merge_message_field":       mergeOptions.Message,
 	}
 	var resp *httptest.ResponseRecorder
-	require.Eventually(t, func() bool {
+	retryDeadline := time.Now().Add(5 * time.Second)
+	for tick := time.Tick(50 * time.Millisecond); ; <-tick {
 		req := NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s/pulls/%s/merge", user, repo, pullNum), options)
-		resp = session.MakeRequest(t, req, NoExpectedStatus)
-		return resp.Code == http.StatusOK
-	}, 5*time.Second, 50*time.Millisecond, "Timed out waiting for pull merge to succeed")
+		if resp = session.MakeRequest(t, req, NoExpectedStatus); resp.Code == http.StatusOK {
+			break
+		}
+		require.True(t, time.Now().Before(retryDeadline), "Timed out waiting for pull merge to succeed")
+	}
 
 	redirect := test.RedirectURL(resp)
 	assert.Equal(t, fmt.Sprintf("/%s/%s/pulls/%s", user, repo, pullNum), redirect)
@@ -90,7 +93,7 @@ func testPullMerge(t *testing.T, session *TestSession, user, repo, pullNum strin
 		defer gitRepo.Close()
 		commit, err := gitRepo.GetCommit(t.Context(), pull.MergedCommitID)
 		require.NoError(t, err)
-		assert.Contains(t, commit.CommitMessage.MessageRaw, mergeOptions.Message)
+		assert.Contains(t, commit.CommitMessage.MessageRaw, util.NormalizeStringEOL(mergeOptions.Message))
 	}
 
 	return resp
@@ -149,9 +152,16 @@ func TestPullMerge(t *testing.T) {
 
 		elem := strings.Split(test.RedirectURL(resp), "/")
 		assert.Equal(t, "pulls", elem[3])
+		pullIndex, err := strconv.ParseInt(elem[4], 10, 64)
+		require.NoError(t, err)
+		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, Index: pullIndex})
+		user1 := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user1"})
+		err = pull_service.Merge(t.Context(), pr.ID, user1, repo_model.MergeStyleMerge, "", strings.Repeat("x", 512*1024+1), false)
+		assert.ErrorIs(t, err, util.ErrInvalidArgument)
+
 		testPullMerge(t, session, elem[1], elem[2], elem[4], MergeOptions{
 			Style:   repo_model.MergeStyleMerge,
-			Message: strings.Repeat("x", 200*1024),
+			Message: "body line 1\r\nbody line 2\r\n" + strings.Repeat("x", 200*1024),
 		})
 
 		repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})

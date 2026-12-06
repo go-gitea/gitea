@@ -62,6 +62,15 @@ test('outdated branch can be rebased from the update style menu', async ({page, 
   await assertNoJsError(page);
 });
 
+test('work in progress keeps the merge style menu', async ({page}) => {
+  await page.goto('/devtest/pull-merge-box', {waitUntil: 'commit'});
+  const mergeBox = page.locator('.pull-merge-box', {hasText: 'This pull request is still a work in progress'});
+  await mergeBox.getByRole('button', {name: 'Select merge style'}).click();
+  await page.getByRole('menuitemradio', {name: /^Create squash commit/}).click();
+  await expect(mergeBox.getByRole('button', {name: 'Create squash commit'})).toBeDisabled();
+  await assertNoJsError(page);
+});
+
 test('branch deleted by a merge can be restored from the timeline', async ({page, request}) => {
   const [prLink] = await Promise.all([
     apiCreateMergeablePR(request),

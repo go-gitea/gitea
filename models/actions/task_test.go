@@ -11,12 +11,15 @@ import (
 	"testing"
 
 	runnerv1 "gitea.dev/actionslib/runner/v1"
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/actions/jobparser"
+	"gitea.dev/modules/base"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,6 +52,24 @@ func TestGetTaskRunnerNames(t *testing.T) {
 	names, err := GetTaskRunnerNames(ctx, []int64{task.ID, 987654321})
 	require.NoError(t, err)
 	assert.Equal(t, map[int64]string{task.ID: runner.Name}, names)
+}
+
+func TestGetRunningTaskByToken(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	task := &ActionTask{Status: StatusRunning, TokenSalt: "salt"}
+	task.GenerateAndFillToken()
+	task.TokenHash = auth_model.HashToken(task.Token, task.TokenSalt)
+	require.NoError(t, db.Insert(ctx, task))
+	_, err := GetRunningTaskByToken(ctx, task.Token)
+	require.NoError(t, err)
+	assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &ActionTask{ID: task.ID, TokenHash: base.EncodeSha256(task.Token)}).TokenSalt)
+	_, err = GetRunningTaskByToken(ctx, task.Token)
+	require.NoError(t, err)
+	_, err = db.GetEngine(ctx).ID(task.ID).Cols("status").Update(&ActionTask{Status: StatusSuccess})
+	require.NoError(t, err)
+	_, err = GetRunningTaskByToken(ctx, task.Token)
+	assert.ErrorIs(t, err, util.ErrNotExist)
 }
 
 func TestMakeTaskStepDisplayName(t *testing.T) {
@@ -297,10 +318,16 @@ func TestReleaseTaskForRunner(t *testing.T) {
 				}
 			}
 
+			attempt := &ActionRunAttempt{RepoID: run.RepoID, RunID: run.ID, Attempt: 1, TriggerUserID: 2, Status: StatusWaiting}
+			require.NoError(t, db.Insert(t.Context(), attempt))
+			newerAttemptCreatedEarlier := &ActionRunJob{RunID: run.ID, RepoID: run.RepoID, OwnerID: run.OwnerID, RunAttemptID: attempt.ID + 1, Status: StatusWaiting, RunsOn: []string{"ubuntu-latest"}}
+			require.NoError(t, db.Insert(t.Context(), newerAttemptCreatedEarlier))
+
 			job := &ActionRunJob{
 				RunID:           run.ID,
 				RepoID:          run.RepoID,
 				OwnerID:         run.OwnerID,
+				RunAttemptID:    attempt.ID,
 				CommitSHA:       run.CommitSHA,
 				Name:            tt.jobName,
 				Attempt:         1,
@@ -310,6 +337,9 @@ func TestReleaseTaskForRunner(t *testing.T) {
 				WorkflowPayload: []byte("on: push\njobs:\n  " + tt.jobName + ":\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n"),
 			}
 			require.NoError(t, db.Insert(t.Context(), job))
+			readyEarlierCreatedLater := &ActionRunJob{RunID: run.ID, RepoID: run.RepoID, OwnerID: run.OwnerID, RunAttemptID: job.RunAttemptID, Status: StatusWaiting, RunsOn: job.RunsOn, Updated: 1}
+			_, err := db.GetEngine(t.Context()).NoAutoTime().Insert(readyEarlierCreatedLater)
+			require.NoError(t, err)
 
 			runner := &ActionRunner{
 				UUID:        tt.name + "-runner-uuid",
