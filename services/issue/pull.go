@@ -314,8 +314,22 @@ func PullRequestCodeOwnersReview(ctx context.Context, pr *issues_model.PullReque
 		return false
 	}
 
+	// a manually removed request stays removed until requested again
+	requestComments, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{IssueID: pr.IssueID, Type: issues_model.CommentTypeReviewRequest})
+	if err != nil {
+		return nil, err
+	}
+	removedUsers, removedTeams := make(map[int64]bool), make(map[int64]bool)
+	for _, comment := range requestComments {
+		if comment.AssigneeTeamID != 0 {
+			removedTeams[comment.AssigneeTeamID] = comment.RemovedAssignee
+		} else {
+			removedUsers[comment.AssigneeID] = comment.RemovedAssignee
+		}
+	}
+
 	for _, u := range uniqUsers {
-		if u.ID != issue.Poster.ID && !contain(latestReviews, u) {
+		if u.ID != issue.Poster.ID && !contain(latestReviews, u) && !removedUsers[u.ID] {
 			comment, err := issues_model.AddReviewRequest(ctx, issue, u, issue.Poster, true)
 			if err != nil {
 				log.Warn("Failed add review user: %s to PR review: %s#%d, error: %s", u.Name, pr.BaseRepo.Name, pr.ID, err)
@@ -333,6 +347,9 @@ func PullRequestCodeOwnersReview(ctx context.Context, pr *issues_model.PullReque
 	}
 
 	for _, t := range uniqTeams {
+		if removedTeams[t.ID] {
+			continue
+		}
 		comment, err := issues_model.AddTeamReviewRequest(ctx, issue, t, issue.Poster, true)
 		if err != nil {
 			log.Warn("Failed add reviewer team: %s to PR review: %s#%d, error: %s", t.Name, pr.BaseRepo.Name, pr.ID, err)

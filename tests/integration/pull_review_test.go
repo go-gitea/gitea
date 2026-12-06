@@ -159,6 +159,14 @@ func TestPullView_CodeOwner(t *testing.T) {
 			}, 10*time.Second, 20*time.Millisecond, "code owner user8 was never requested for review")
 			unittest.AssertCount(t, &issues_model.Review{IssueID: pr.IssueID, Type: issues_model.ReviewTypeRequest}, 2) // only user5 and user8
 
+			// a code owner whose request was removed by hand is not requested again
+			require.NoError(t, pr.Issue.LoadRepo(t.Context()))
+			_, err = issue_service.ReviewRequest(t.Context(), pr.Issue, user2, nil, user5, false)
+			require.NoError(t, err)
+			_, err = issue_service.PullRequestCodeOwnersReview(t.Context(), pr)
+			require.NoError(t, err)
+			unittest.AssertNotExistsBean(t, &issues_model.Review{IssueID: pr.IssueID, Type: issues_model.ReviewTypeRequest, ReviewerID: 5})
+
 			err = issue_service.ChangeTitle(t.Context(), pr.Issue, user2, "[WIP] Test Pull Request")
 			assert.NoError(t, err)
 			prUpdated1 := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
