@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
@@ -51,6 +52,7 @@ func TestPullRequest(t *testing.T) {
 	t.Run("Migrate_InsertPullRequests", testMigrateInsertPullRequests)
 	t.Run("PullRequestsClosedRecentSortType", testPullRequestsClosedRecentSortType)
 	t.Run("LoadRequestedReviewers", testLoadRequestedReviewers)
+	t.Run("MergeBlockedByUnresolvedConversations", testMergeBlockedByUnresolvedConversations)
 }
 
 func testPullRequestLoadAttributes(t *testing.T) {
@@ -500,4 +502,47 @@ func testCodeOwnerSectionsAndAnnotations(t *testing.T) {
 	require.Len(t, rules, 1)
 	assert.True(t, match(rules[0], "file#name"))
 	assert.False(t, rules[0].ReviewRequest.Value())
+}
+
+func testMergeBlockedByUnresolvedConversations(t *testing.T) {
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 1})
+	protectBranch := &git_model.ProtectedBranch{}
+	protectBranch.BlockOnUnresolvedConversations = true
+	isBlocked := func() bool {
+		return issues_model.MergeBlockedByUnresolvedConversations(t.Context(), protectBranch, pr)
+	}
+	addCodeComment := func(reviewID int64) *issues_model.Comment {
+		comment := &issues_model.Comment{Type: issues_model.CommentTypeCode, IssueID: pr.IssueID, ReviewID: reviewID}
+		require.NoError(t, db.Insert(t.Context(), comment))
+		return comment
+	}
+
+	review := &issues_model.Review{IssueID: pr.IssueID, Type: issues_model.ReviewTypePending}
+	require.NoError(t, db.Insert(t.Context(), review))
+	head := addCodeComment(review.ID)
+	assert.False(t, isBlocked())
+
+	review.Type = issues_model.ReviewTypeComment
+	_, err := db.GetEngine(t.Context()).ID(review.ID).Cols("type").Update(review)
+	require.NoError(t, err)
+	assert.True(t, isBlocked())
+	assert.False(t, issues_model.MergeBlockedByUnresolvedConversations(t.Context(), &git_model.ProtectedBranch{}, pr))
+	_, err = db.Exec(t.Context(), "UPDATE `comment` SET resolve_doer_id = NULL WHERE id = ?", head.ID)
+	require.NoError(t, err)
+	assert.True(t, isBlocked())
+
+	head.Invalidated = true
+	require.NoError(t, issues_model.UpdateCommentInvalidate(t.Context(), head))
+	addCodeComment(review.ID)
+	assert.True(t, isBlocked())
+
+	require.NoError(t, issues_model.MarkConversation(t.Context(), head, &user_model.User{ID: 1}, true))
+	assert.False(t, isBlocked())
+	addCodeComment(0)
+	assert.False(t, isBlocked())
+
+	otherReview := &issues_model.Review{IssueID: pr.IssueID, Type: issues_model.ReviewTypeComment}
+	require.NoError(t, db.Insert(t.Context(), otherReview))
+	addCodeComment(otherReview.ID)
+	assert.True(t, isBlocked())
 }

@@ -1013,6 +1013,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 	if issues_model.MergeBlockedByOutdatedBranch(pb, pull) {
 		data.addOverridableBlocker(ctx.Locale.Tr("repo.pulls.blocked_by_outdated_branch"))
 	}
+	if issues_model.MergeBlockedByUnresolvedConversations(ctx, pb, pull) {
+		data.addOverridableBlocker(ctx.Locale.Tr("repo.pulls.blocked_by_unresolved_conversations"))
+	}
 	if len(pull.ChangedProtectedFiles) != 0 {
 		data.addOverridableBlocker(ctx.Locale.TrN(len(pull.ChangedProtectedFiles), "repo.pulls.blocked_by_changed_protected_files_1", "repo.pulls.blocked_by_changed_protected_files_n"))
 	}

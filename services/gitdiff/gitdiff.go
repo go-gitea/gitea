@@ -175,6 +175,23 @@ func (d *DiffLine) GetCommentSide() string {
 	return d.Comments[0].DiffSide()
 }
 
+// Conversations groups the comments per review and side, like resolving and merge blocking do
+func (d *DiffLine) Conversations() []issues_model.CommentList {
+	type conversationKey struct{ reviewID, line int64 }
+	positions := make(map[conversationKey]int)
+	var conversations []issues_model.CommentList
+	for _, comment := range d.Comments {
+		key := conversationKey{comment.ReviewID, comment.Line}
+		if position, ok := positions[key]; ok {
+			conversations[position] = append(conversations[position], comment)
+		} else {
+			positions[key] = len(conversations)
+			conversations = append(conversations, issues_model.CommentList{comment})
+		}
+	}
+	return conversations
+}
+
 // GetLineTypeMarker returns the line type marker
 func (d *DiffLine) GetLineTypeMarker() string {
 	if d.Content == "" {

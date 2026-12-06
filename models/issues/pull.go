@@ -841,6 +841,28 @@ func MergeBlockedByOutdatedBranch(protectBranch *git_model.ProtectedBranch, pr *
 	return protectBranch.BlockOnOutdatedBranch && !protectBranch.RequireMergeQueue && pr.CommitsBehind > 0 // the queue tests against the latest base
 }
 
+// MergeBlockedByUnresolvedConversations checks the first comment of each submitted conversation, which holds its resolve state
+func MergeBlockedByUnresolvedConversations(ctx context.Context, protectBranch *git_model.ProtectedBranch, pr *PullRequest) bool {
+	if !protectBranch.BlockOnUnresolvedConversations {
+		return false
+	}
+	unresolvedExist, err := db.GetEngine(ctx).Where("comment.issue_id = ?", pr.IssueID).
+		And("comment.type = ?", CommentTypeCode).
+		And("COALESCE(comment.resolve_doer_id, 0) = 0"). // the column was added without a default
+		And(builder.Exists(builder.Select("1").From("review").
+			Where(builder.Expr("review.id = comment.review_id AND review.type <> ?", ReviewTypePending)))).
+		And(builder.NotExists(builder.Select("1").From("comment AS earlier").
+			Where(builder.Expr("earlier.issue_id = comment.issue_id AND earlier.review_id = comment.review_id AND earlier.id < comment.id")).
+			And(builder.Expr("earlier.type = comment.type AND earlier.tree_path = comment.tree_path AND earlier.line = comment.line")))).
+		Exist(new(Comment))
+	if err != nil {
+		log.Error("MergeBlockedByUnresolvedConversations: %v", err)
+		return true
+	}
+
+	return unresolvedExist
+}
+
 // InsertPullRequests inserted pull requests
 func InsertPullRequests(ctx context.Context, prs ...*PullRequest) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
