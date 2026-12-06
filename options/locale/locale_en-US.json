@@ -2973,6 +2973,7 @@
   "org.repo_updated": "Updated",
   "org.members": "Members",
   "org.teams": "Teams",
+  "org.teams.in_organization": "%d teams in the %s organization",
   "org.code": "Code",
   "org.repos.empty": "No repositories yet.",
   "org.repos.empty_description": "Create a repository to share code with the organization.",
