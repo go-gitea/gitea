@@ -656,12 +656,16 @@ func userAllPublicRepoCond(cond builder.Cond, ownerVisibilityLimit []structs.Vis
 		))))
 }
 
+func UnitEnabledCond(unitType unit.Type) builder.Cond {
+	return builder.Exists(builder.Select("id").From("repo_unit").Where(builder.Expr("repo_unit.repo_id = `repository`.id").
+		And(builder.Eq{"repo_unit.type": unitType}, builder.NotIn("repo_unit.type", unit.DisabledRepoUnitsGet()))))
+}
+
 // AccessibleRepositoryCondition takes a user a returns a condition for checking if a repository is accessible
 func AccessibleRepositoryCondition(user *user_model.User, unitType unit.Type) builder.Cond {
 	unitCond := builder.NewCond()
 	if unitType != unit.TypeInvalid {
-		unitCond = builder.Exists(builder.Select("id").From("repo_unit").Where(builder.Expr("repo_unit.repo_id = `repository`.id").
-			And(builder.Eq{"repo_unit.type": unitType}, builder.NotIn("repo_unit.type", unit.DisabledRepoUnitsGet()))))
+		unitCond = UnitEnabledCond(unitType)
 	}
 	if user_model.IsPublicOnlyDoer(user) && !user.IsRestricted {
 		return PublicRepoUnderPublicOwnerCond().And(unitCond)

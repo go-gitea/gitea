@@ -85,15 +85,13 @@
 }
 
 .ui.dropdown .menu > .header {
-  margin: 1rem 0 0.75rem;
-  padding: 0 1.14285714rem;
+  padding: 0.78571429rem 1.14285714rem; /* same row height as the items */
   font-weight: var(--font-weight-medium);
   text-transform: none;
 }
 
 .ui.dropdown .menu > .header:not(.ui) {
   color: var(--color-text);
-  font-size: 0.95em;
 }
 
 .ui.dropdown .menu > .divider {
@@ -625,6 +623,18 @@ select.ui.dropdown {
   border-radius: 0 0 var(--border-radius) var(--border-radius) !important;
 }
 
+.ui.dropdown .menu > .header + .scrolling.menu {
+  margin-top: 4px !important; /* same spacing as a divider, overrides the reset above */
+}
+
+.ui.dropdown .menu > .scrolling.menu:last-child {
+  padding-bottom: 0; /* the outer menu padding already ends the list */
+}
+
+.ui.dropdown .menu > .scrolling.menu + .divider {
+  margin-top: 0; /* the list padding already spaces it */
+}
+
 .ui.scrolling.dropdown .menu .item.item.item,
 .ui.dropdown .scrolling.menu > .item.item.item {
   border-top: none;
@@ -829,9 +839,6 @@ select.ui.dropdown {
 }
 
 .ui.dropdown .menu.context-user-switch .scrolling.menu {
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  border-bottom: 1px solid var(--color-secondary);
   max-width: 80vw;
 }
 

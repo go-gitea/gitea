@@ -60,6 +60,7 @@ Prefer Tailwind utility classes with the `tw-` prefix, and the `flex-*` layout
 helpers over per-child margins. Gitea also ships a small set of custom helpers:
 `gt-` for general helpers and `g-` for framework-level helpers (see
 `web_src/css/helpers.css`); use these only when a Tailwind utility does not exist.
+Never target helper classes in CSS selectors, add a component class instead.
 
 Write class attributes as a single readable unit in templates:
 
