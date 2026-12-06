@@ -54,8 +54,5 @@ func NewBatch(ctx context.Context, repo RepositoryFacade) (CatFileBatchCloser, e
 	if _, err := os.Stat(repoPath); err != nil {
 		return nil, util.NewNotExistErrorf("repo %q doesn't exist", repo.LogString())
 	}
-	if DefaultFeatures().SupportCatFileBatchCommand {
-		return newCatFileBatchCommand(ctx, repo), nil
-	}
-	return newCatFileBatchLegacy(ctx, repo), nil
+	return &catFileBatchCommand{ctx: ctx, repo: repo}, nil
 }

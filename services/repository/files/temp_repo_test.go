@@ -37,9 +37,6 @@ func TestTemporaryUploadRepository(t *testing.T) {
 	})
 
 	t.Run("sha256", func(t *testing.T) {
-		if !git.DefaultFeatures().SupportHashSha256 {
-			t.Skip("sha256 is not supported")
-		}
 		doTest(t, git.Sha256ObjectFormat.Name())
 	})
 }

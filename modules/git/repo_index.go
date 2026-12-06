@@ -6,71 +6,14 @@ package git
 import (
 	"bytes"
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"gitea.dev/modules/git/gitcmd"
-	"gitea.dev/modules/setting"
 )
 
 // ReadTreeToIndex reads a treeish to the index
-func (repo *Repository) ReadTreeToIndex(ctx context.Context, treeish string, indexFilename ...string) error {
-	objectFormat, err := repo.GetObjectFormat(ctx)
-	if err != nil {
-		return err
-	}
-
-	if len(treeish) != objectFormat.FullLength() {
-		res, _, err := gitcmd.NewCommand("rev-parse", "--verify").AddDynamicArguments(treeish).WithRepo(repo).RunStdString(ctx)
-		if err != nil {
-			return err
-		}
-		if len(res) > 0 {
-			treeish = res[:len(res)-1]
-		}
-	}
-	id, err := NewIDFromString(treeish)
-	if err != nil {
-		return err
-	}
-	return repo.readTreeToIndex(ctx, id, indexFilename...)
-}
-
-func (repo *Repository) readTreeToIndex(ctx context.Context, id ObjectID, indexFilename ...string) error {
-	var env []string
-	if len(indexFilename) > 0 {
-		env = append(os.Environ(), "GIT_INDEX_FILE="+indexFilename[0])
-	}
-	_, _, err := gitcmd.NewCommand("read-tree").AddDynamicArguments(id.String()).WithRepo(repo).WithEnv(env).RunStdString(ctx)
-	if err != nil {
-		return err
-	}
-	return nil
-}
-
-// ReadTreeToTemporaryIndex reads a treeish to a temporary index file
-func (repo *Repository) ReadTreeToTemporaryIndex(ctx context.Context, treeish string) (tmpIndexFilename, tmpDir string, cancel context.CancelFunc, err error) {
-	defer func() {
-		// if error happens and there is a cancel function, do clean up
-		if err != nil && cancel != nil {
-			cancel()
-			cancel = nil
-		}
-	}()
-
-	tmpDir, cancel, err = setting.AppDataTempDir("git-repo-content").MkdirTempRandom("index")
-	if err != nil {
-		return "", "", nil, err
-	}
-
-	tmpIndexFilename = filepath.Join(tmpDir, ".tmp-index")
-
-	err = repo.ReadTreeToIndex(ctx, treeish, tmpIndexFilename)
-	if err != nil {
-		return "", "", cancel, err
-	}
-	return tmpIndexFilename, tmpDir, cancel, nil
+func (repo *Repository) ReadTreeToIndex(ctx context.Context, treeish string) error {
+	return gitcmd.NewCommand("read-tree").AddDynamicArguments(treeish).WithRepo(repo).RunWithStderr(ctx)
 }
 
 // LsFiles checks if the given filenames are in the index
