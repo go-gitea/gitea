@@ -120,6 +120,22 @@ var (
 		System: audit_model.SystemRunnerRemove,
 	}
 
+	RunnerGroupAdd = ScopedActions{
+		Org:    audit_model.OrganizationRunnerGroupAdd,
+		User:   audit_model.UserRunnerGroupAdd,
+		System: audit_model.SystemRunnerGroupAdd,
+	}
+	RunnerGroupUpdate = ScopedActions{
+		Org:    audit_model.OrganizationRunnerGroupUpdate,
+		User:   audit_model.UserRunnerGroupUpdate,
+		System: audit_model.SystemRunnerGroupUpdate,
+	}
+	RunnerGroupRemove = ScopedActions{
+		Org:    audit_model.OrganizationRunnerGroupRemove,
+		User:   audit_model.UserRunnerGroupRemove,
+		System: audit_model.SystemRunnerGroupRemove,
+	}
+
 	VariableAdd = ScopedActions{
 		Repo:   audit_model.RepositoryVariableAdd,
 		Org:    audit_model.OrganizationVariableAdd,
