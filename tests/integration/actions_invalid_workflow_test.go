@@ -35,6 +35,7 @@ func TestActionsInvalidWorkflowPush(t *testing.T) {
 		}{
 			{"expression", "on: push\nrun-name: '${{ github.ref'\njobs: {check: {runs-on: ubuntu-latest, if: unknown.x}}\n", []string{"Unrecognized named-value: &#39;unknown&#39;", "unclosed expression"}},
 			{"trigger", "on:\njobs: {check: {runs-on: ubuntu-latest, steps: [{run: echo hello}]}}\n", []string{"invalid event"}},
+			{"workflow-call-outputs", "on:\n  workflow_call:\n    outputs:\n      commit: ${{ jobs.build.outputs.commit }}\njobs: {build: {runs-on: ubuntu-latest, steps: [{run: echo hello}]}}\n", []string{"on.workflow_call", "WorkflowCallOutput"}},
 		} {
 			t.Run(testCase.name, func(t *testing.T) {
 				repo := createActionsTestRepo(t, token, "invalid-workflow-"+testCase.name, false)
