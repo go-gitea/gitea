@@ -62,5 +62,6 @@ explaining why.
 List branches of the repository whose pull requests carry changes already reviewed elsewhere, such as `backmerge/**`
 for merges from a release branch, under **Back-merge branch patterns**. Their pull requests land through the queue with
 a merge commit whatever the queue's merge method, so the branch keeps the ancestry the next back-merge needs, and
-need no reviews. The queue tests them like any other pull request. Protect these branches so only trusted users can
-push to them or merge pull requests into them.
+need no reviews. A stack whose bottom pull request comes from such a branch lands with the queue's merge method. The
+queue tests them like any other pull request. Protect these branches so only trusted users can push to them or merge
+pull requests into them.

@@ -142,7 +142,7 @@ func (entry *MergeQueueEntry) IsBlocked(ctx context.Context, gitRepo *git.Reposi
 		if pr.IsWorkInProgress(ctx) {
 			return true, nil
 		}
-		if entry.StackOperationID == 0 && IsBackMerge(rule, pr) {
+		if IsBackMerge(rule, pr) {
 			continue
 		}
 		if checkPullReviews(ctx, rule, pr) != nil || !issue_service.HasAllRequiredCodeownerReviews(ctx, rule, pr) {
