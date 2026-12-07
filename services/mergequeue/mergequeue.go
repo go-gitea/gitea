@@ -197,7 +197,7 @@ func (s *queueState) dropStaleEntries(ctx context.Context) error {
 		case disabled:
 			reason = issues_model.MergeQueueRemovedNotMergeable
 		case entry.StackOperationID != 0:
-			stale, err := entry.StackStaleReason(ctx, s.gitRepo)
+			stale, err := entry.StackStaleReason(ctx)
 			if err != nil {
 				return err
 			} else if reason = stale; reason == "" {

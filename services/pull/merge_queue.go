@@ -15,6 +15,7 @@ import (
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/globallock"
@@ -330,7 +331,10 @@ func MergeQueuePullRequests(ctx context.Context, entries []*MergeQueueEntry, reb
 		if landing.entry.StackOperationID == 0 && pr.BaseBranch != baseBranch { // stack layers target the layer below
 			return fmt.Errorf("MergeQueuePullRequests: %-v no longer targets %s", pr, baseBranch)
 		}
-		headSHA, err := git.GetFullCommitID(ctx, repo, pr.GetGitHeadRefName())
+		if err := pr.LoadBaseRepo(ctx); err != nil {
+			return err
+		}
+		headSHA, err := git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName()) // an upper stack layer may target a branch in a fork
 		if err != nil {
 			return err
 		} else if headSHA != landing.headSHA {
@@ -369,11 +373,18 @@ func MergeQueuePullRequests(ctx context.Context, entries []*MergeQueueEntry, reb
 		return fmt.Errorf("MergeQueuePullRequests: push to %s: %w", baseBranch, err)
 	}
 
+	unrecorded := container.Set[int64]{}
 	for _, landing := range landings {
 		pr := landing.pr
-		pr.HasMerged, err = MarkAsMerged(ctx, pr, pr.MergedCommitID, pr.MergedUnix, landing.entry.Enqueuer, pr.Status)
-		if err != nil {
-			log.Error("MarkAsMerged %-v: %v", pr, err)
+		var markErr error
+		if pr.HasMerged, markErr = MarkAsMerged(ctx, pr, pr.MergedCommitID, pr.MergedUnix, landing.entry.Enqueuer, pr.Status); markErr != nil {
+			log.Error("MarkAsMerged %-v: %v", pr, markErr)
+			unrecorded.Add(landing.entry.ID)
+		}
+	}
+	for _, landing := range landings {
+		if unrecorded.Contains(landing.entry.ID) {
+			landing.entry.PullRequest.HasMerged = false // keeps the entry, so RestoreInterruptedMerge records the rest
 		}
 	}
 	addTestPullRequestTaskAfterWebOperation(last.PullRequest, last.Enqueuer)

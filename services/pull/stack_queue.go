@@ -118,6 +118,7 @@ func enqueueStackLanding(ctx context.Context, op *issues_model.StackOperation, j
 		layer.Phase = "queued"
 	}
 	journal.Stage, op.State = "queued", "waiting"
+	version := op.Version
 	added := false
 	err = globallock.LockAndDo(ctx, pull_model.MergeQueueLockKey(repo.ID, stack.TrunkBranch), func(ctx context.Context) error {
 		return db.WithTx(ctx, func(ctx context.Context) error {
@@ -147,7 +148,7 @@ func enqueueStackLanding(ctx context.Context, op *issues_model.StackOperation, j
 		for _, layer := range batch {
 			layer.Phase = "ready"
 		}
-		journal.Stage, op.JournalJSON = "land", landingJournal
+		journal.Stage, op.JournalJSON, op.Version = "land", landingJournal, version // the transaction rolled the saved journal back
 		return err
 	}
 	if added {
@@ -183,6 +184,13 @@ func awaitStackQueue(ctx context.Context, op *issues_model.StackOperation, journ
 		}
 		landed++
 	}
+	var reason string
+	if landed == 0 { // before the layers leave the queued phase, so a failed lookup is retried
+		var err error
+		if reason, err = stackQueueRemovalReason(ctx, queued[len(queued)-1].PullID); err != nil {
+			return false, err
+		}
+	}
 	for _, layer := range queued[landed:] {
 		layer.Phase, layer.LandingBaseSHA, layer.MergeCandidateSHA = "ready", "", ""
 	}
@@ -192,10 +200,6 @@ func awaitStackQueue(ctx context.Context, op *issues_model.StackOperation, journ
 		}
 		journal.Stage = "confirm"
 		return false, nil
-	}
-	reason, err := stackQueueRemovalReason(ctx, queued[len(queued)-1].PullID)
-	if err != nil {
-		return false, err
 	}
 	journal.Stage = "land"
 	if reason == string(issues_model.MergeQueueRemovedConflict) {
@@ -269,10 +273,11 @@ func cancelStackQueue(ctx context.Context, op *issues_model.StackOperation, doer
 	if entry == nil {
 		return cancelQueued(ctx)
 	}
-	if err := globallock.LockAndDo(ctx, pull_model.MergeQueueLockKey(entry.RepoID, entry.BaseBranch), cancelQueued); err != nil {
+	repoID, branch := entry.RepoID, entry.BaseBranch // cancelQueued clears entry when the queue removed it meanwhile
+	if err := globallock.LockAndDo(ctx, pull_model.MergeQueueLockKey(repoID, branch), cancelQueued); err != nil {
 		return err
 	}
-	ScheduleMergeQueue(entry.RepoID, entry.BaseBranch)
+	ScheduleMergeQueue(repoID, branch)
 	return nil
 }
 
@@ -312,7 +317,7 @@ func WakeStackOperation(id int64) {
 }
 
 // StackStaleReason returns why a stack landing can no longer merge, or empty while it still can.
-func (entry *MergeQueueEntry) StackStaleReason(ctx context.Context, gitRepo *git.Repository) (issues_model.MergeQueueRemovalReason, error) {
+func (entry *MergeQueueEntry) StackStaleReason(ctx context.Context) (issues_model.MergeQueueRemovalReason, error) {
 	op, err := issues_model.GetStackOperation(ctx, entry.StackOperationID)
 	if errors.Is(err, util.ErrNotExist) {
 		return issues_model.MergeQueueRemovedByUser, nil
@@ -341,7 +346,10 @@ func (entry *MergeQueueEntry) StackStaleReason(ctx context.Context, gitRepo *git
 		case pr.Issue.IsClosed:
 			return issues_model.MergeQueueRemovedClosed, nil
 		}
-		head, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
+		if err := pr.LoadBaseRepo(ctx); err != nil {
+			return "", err
+		}
+		head, err := git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName()) // an upper layer may target a branch in a fork
 		if err != nil && !git.IsErrNotExist(err) {
 			return "", err
 		} else if err != nil || head != member.HeadSHA {
