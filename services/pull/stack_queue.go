@@ -346,10 +346,13 @@ func (entry *MergeQueueEntry) StackStaleReason(ctx context.Context) (issues_mode
 		case pr.Issue.IsClosed:
 			return issues_model.MergeQueueRemovedClosed, nil
 		}
-		if err := pr.LoadBaseRepo(ctx); err != nil {
-			return "", err
+		baseRepo := pr.BaseRepo
+		if baseRepo == nil || baseRepo.ID != pr.BaseRepoID { // the queue loads the top layer with the trunk's repository
+			if baseRepo, err = repo_model.GetRepositoryByID(ctx, pr.BaseRepoID); err != nil {
+				return "", err
+			}
 		}
-		head, err := git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName()) // an upper layer may target a branch in a fork
+		head, err := git.GetFullCommitID(ctx, baseRepo, pr.GetGitHeadRefName()) // an upper layer may target a branch in a fork
 		if err != nil && !git.IsErrNotExist(err) {
 			return "", err
 		} else if err != nil || head != member.HeadSHA {

@@ -11,6 +11,7 @@ import (
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -152,4 +153,45 @@ func TestForkStackMergedReceipt(t *testing.T) {
 	assert.Equal(t, "after", merged.MergedCommitID)
 	assert.Equal(t, "before", merged.MergedBaseCommitID)
 	assert.Equal(t, "parent", merged.MergeBase)
+}
+
+func TestForkStackStaleReason(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&setting.RepoRootPath, t.TempDir())()
+	ctx := t.Context()
+	main := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	fork := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, pr.LoadIssue(ctx))
+	work := t.TempDir()
+	run := stackTestGit(t, work)
+	run("init", "--initial-branch=release")
+	run("commit", "--allow-empty", "-m", "upper")
+	head := run("rev-parse", "HEAD")
+	for _, repo := range []*repo_model.Repository{main, fork} {
+		require.NoError(t, os.MkdirAll(filepath.Dir(gitrepo.RepoLocalPath(repo)), 0o755))
+		run("clone", "--bare", work, gitrepo.RepoLocalPath(repo))
+	}
+	forkRun := stackTestGit(t, gitrepo.RepoLocalPath(fork))
+	forkRun("update-ref", pr.GetGitHeadRefName(), head)
+	pr.BaseRepoID, pr.BaseRepo = fork.ID, main // the queue loads the top layer with the trunk's repository
+	stack := &issues_model.PullRequestStack{RepoID: main.ID, TrunkBranch: "release", State: issues_model.StackStateOpen, Revision: 1}
+	require.NoError(t, db.Insert(ctx, stack))
+	op := &issues_model.StackOperation{StackID: stack.ID, Kind: "land", State: "waiting"}
+	require.NoError(t, db.Insert(ctx, op))
+	stack.ActiveOperationID = op.ID
+	_, err := db.GetEngine(ctx).ID(stack.ID).Cols("active_operation_id").Update(stack)
+	require.NoError(t, err)
+	entry := &MergeQueueEntry{
+		MergeQueueEntry: &pull_model.MergeQueueEntry{RepoID: main.ID, BaseBranch: "release", PullID: pr.ID, StackOperationID: op.ID},
+		PullRequest:     pr,
+		Members:         []*MergeQueueMember{{MergeQueueMember: &pull_model.MergeQueueMember{PullID: pr.ID, HeadSHA: head}, PullRequest: pr}},
+	}
+	reason, err := entry.StackStaleReason(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, reason, "the fork holds the head ref of a pull request targeting it")
+	forkRun("update-ref", pr.GetGitHeadRefName(), forkRun("commit-tree", head+"^{tree}", "-p", head, "-m", "later"))
+	reason, err = entry.StackStaleReason(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, issues_model.MergeQueueRemovedHeadChanged, reason)
 }
