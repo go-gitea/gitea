@@ -5,6 +5,7 @@ package wiki
 
 import (
 	"path"
+	"strings"
 	"testing"
 
 	repo_model "gitea.dev/models/repo"
@@ -132,7 +133,7 @@ func TestRepository_InitWiki(t *testing.T) {
 
 func TestRepository_AddWikiPage(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
-	const wikiContent = "This is the wiki content"
+	const wikiContent = "This is the wiki content\r\nSecond line\n"
 	const commitMsg = "Commit message"
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
@@ -156,6 +157,9 @@ func TestRepository_AddWikiPage(t *testing.T) {
 			entry, err := masterTree.GetTreeEntryByPath(t.Context(), gitRepo, gitPath)
 			assert.NoError(t, err)
 			assert.Equal(t, path.Base(gitPath), entry.Name(), "%s not added correctly", userTitle)
+			content, err := entry.Blob(gitRepo).GetBlobContent(t.Context(), 1024)
+			require.NoError(t, err)
+			assert.Equal(t, "This is the wiki content\nSecond line\n", content)
 		})
 	}
 
@@ -179,34 +183,56 @@ func TestRepository_AddWikiPage(t *testing.T) {
 func TestRepository_EditWikiPage(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 
-	const newWikiContent = "This is the new content"
+	const newWikiContent = "This is the new content\nSecond line\r\n"
 	const commitMsg = "Commit message"
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	for _, newWikiName := range []string{
-		"Home", // same name as before
-		"New home",
-		"New/name/with/slashes",
+	for _, test := range []struct {
+		name, oldContent, wantContent string
+	}{
+		{"Home", "First line\n", "This is the new content\nSecond line\n"},
+		{"New home", strings.Repeat("x", 4094) + "\r\n", "This is the new content\r\nSecond line\r\n"},
+		{"New/name/with/slashes", strings.Repeat("x", 4095) + "\r\n", "This is the new content\nSecond line\n"},
 	} {
-		webPath := UserTitleToWebPath("", newWikiName)
 		unittest.PrepareTestEnv(t)
-		assert.NoError(t, EditWikiPage(t.Context(), doer, repo, "Home.md", webPath, newWikiContent, commitMsg))
+		t.Run(test.name, func(t *testing.T) {
+			ctx := t.Context()
+			gitRepo, err := git.OpenRepository(ctx, repo.WikiStorageRepo())
+			require.NoError(t, err)
+			defer gitRepo.Close()
 
-		// Now need to show that the page has been added:
-		gitRepo, err := git.OpenRepository(t.Context(), repo.WikiStorageRepo())
-		assert.NoError(t, err)
-		masterTree, err := gitRepo.GetTree(t.Context(), repo.DefaultWikiBranch)
-		assert.NoError(t, err)
-		gitPath := WebPathToGitPath(webPath)
-		entry, err := masterTree.GetTreeEntryByPath(t.Context(), gitRepo, gitPath)
-		assert.NoError(t, err)
-		assert.Equal(t, path.Base(gitPath), entry.Name(), "%s not edited correctly", newWikiName)
+			branch := git.BranchPrefix + repo.DefaultWikiBranch
+			require.NoError(t, gitRepo.ReadTreeToIndex(ctx, branch))
+			blobID, err := gitRepo.HashObjectBytes(ctx, []byte(test.oldContent))
+			require.NoError(t, err)
+			require.NoError(t, gitRepo.AddObjectToIndex(ctx, "100644", blobID, "Home.md"))
+			tree, err := gitRepo.WriteTree(ctx)
+			require.NoError(t, err)
+			sig := doer.NewGitSig()
+			commitID, err := git.CommitTree(ctx, gitRepo, sig, sig, tree.ID.String(), git.CommitTreeOpts{
+				Message:   "Set original wiki content",
+				Parents:   []string{branch},
+				NoGPGSign: true,
+			})
+			require.NoError(t, err)
+			require.NoError(t, git.UpdateRef(ctx, gitRepo, branch, commitID.String()))
 
-		if newWikiName != "Home" {
-			_, err := masterTree.GetTreeEntryByPath(t.Context(), gitRepo, "Home.md")
-			assert.Error(t, err)
-		}
-		gitRepo.Close()
+			webPath := UserTitleToWebPath("", test.name)
+			require.NoError(t, EditWikiPage(ctx, doer, repo, "Home.md", webPath, newWikiContent, commitMsg))
+
+			updatedTree, err := gitRepo.GetTree(ctx, branch)
+			require.NoError(t, err)
+			blob, err := updatedTree.GetBlobByPath(ctx, gitRepo, WebPathToGitPath(webPath))
+			require.NoError(t, err)
+			content, err := blob.GetBlobContent(ctx, 1024)
+			require.NoError(t, err)
+			assert.Equal(t, test.wantContent, content)
+
+			if webPath != "Home" {
+				_, err := updatedTree.GetTreeEntryByPath(ctx, gitRepo, "Home.md")
+				assert.Error(t, err)
+			}
+		})
 	}
 }
 

@@ -139,12 +139,14 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 	defer gitRepo.Close()
 
 	newWikiPath := PageGitPath(newWikiName, oldFilename)
+	var headTree *git.Tree
 	if hasDefaultBranch {
 		head, err := gitRepo.GetBranchCommit(ctx, cloneOpts.Branch)
 		if err != nil {
 			return err
 		}
-		if err := checkWikiPathConflict(ctx, gitRepo, head.Tree(), newWikiPath, isNew); err != nil {
+		headTree = head.Tree()
+		if err := checkWikiPathConflict(ctx, gitRepo, headTree, newWikiPath, isNew); err != nil {
 			return err
 		}
 		if err := gitRepo.ReadTreeToIndex(ctx, "HEAD"); err != nil {
@@ -153,6 +155,7 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 		}
 	}
 
+	useCRLF := false
 	if !isNew {
 		if markup.DetectRendererTypeByFilename(oldFilename) == nil {
 			return repo_model.ErrWikiInvalidFileName{FileName: oldFilename}
@@ -163,6 +166,16 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 		}
 		for _, filename := range files {
 			if filename == oldFilename {
+				blob, err := headTree.GetBlobByPath(ctx, gitRepo, oldFilename)
+				if err != nil {
+					return err
+				}
+				sample, err := blob.GetBlobContent(ctx, 4096)
+				if err != nil {
+					return err
+				}
+				useCRLF = strings.Contains(sample, "\r\n")
+
 				if err := gitRepo.RemoveFilesFromIndex(ctx, oldFilename); err != nil {
 					return err
 				}
@@ -171,6 +184,10 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 	}
 	// FIXME: The wiki doesn't have lfs support at present - if this changes need to check attributes here
 
+	content = util.NormalizeStringEOL(content)
+	if useCRLF {
+		content = strings.ReplaceAll(content, "\n", "\r\n")
+	}
 	objectHash, err := gitRepo.HashObjectBytes(ctx, []byte(content))
 	if err != nil {
 		log.Error("HashObject failed: %v", err)
