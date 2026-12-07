@@ -192,11 +192,12 @@ func TestHandleSettingsPostMirrorReusesCredentialsOnlyForSameAddress(t *testing.
 	mirrorRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 5})
 	mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
 
-	require.NoError(t, mirror_service.UpdateAddress(t.Context(), mirror, "https://existing-user:existing-password@example.com/user2/repo1.git"))
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	require.NoError(t, mirror_service.UpdateAddress(t.Context(), user, mirror, "https://existing-user:existing-password@example.com/user2/repo1.git"))
 
 	postMirrorSettings := func(form *forms.RepoSettingForm) string {
 		ctx, resp := contexttest.MockContext(t, mirrorRepo.Link()+"/settings")
-		contexttest.LoadUser(t, ctx, 2)
+		contexttest.LoadUser(t, ctx, user.ID)
 		contexttest.LoadRepo(t, ctx, mirrorRepo.ID)
 		ctx.Req.Form = url.Values{
 			"interval":        {"8h"},
@@ -222,4 +223,37 @@ func TestHandleSettingsPostMirrorReusesCredentialsOnlyForSameAddress(t *testing.
 		MirrorAddress:  "https://example.com/user2/private.git",
 		MirrorUsername: "existing-user",
 	}))
+}
+
+func TestHandleSettingsPostMirrorKeepsSSHAddress(t *testing.T) {
+	defer test.MockVariableValue(&setting.Mirror.Enabled, true)()
+
+	unittest.PrepareTestEnv(t)
+
+	mirrorRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 5})
+	mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	const sshAddr = "git@example.com:user2/repo1.git"
+	_, err := user_model.CreateSSHKeypair(t.Context(), 3)
+	require.NoError(t, err)
+	require.NoError(t, mirror_service.UpdateAddress(t.Context(), user, mirror, sshAddr))
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5}).UseOwnerSSHKey)
+	require.NoError(t, repo_model.UnbindOwnerSSHKey(t.Context(), 5)) // as after a transfer, saving binds it again
+
+	ctx, resp := contexttest.MockContext(t, mirrorRepo.Link()+"/settings")
+	contexttest.LoadUser(t, ctx, user.ID)
+	contexttest.LoadRepo(t, ctx, mirrorRepo.ID)
+	ctx.Req.Form = url.Values{
+		"interval":       {"8h"},
+		"mirror_address": {sshAddr},
+	}
+	handleSettingsPostMirror(ctx)
+	require.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus(), resp.Body.String())
+
+	updatedMirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID})
+	assert.Equal(t, sshAddr, updatedMirror.RemoteAddress)
+	assert.True(t, updatedMirror.UseOwnerSSHKey)
+	remoteAddr, err := git.GetRemoteAddress(t.Context(), mirrorRepo, updatedMirror.GetRemoteName())
+	require.NoError(t, err)
+	assert.Equal(t, sshAddr, remoteAddr)
 }

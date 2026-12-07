@@ -19,6 +19,7 @@ import (
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	giturl "gitea.dev/modules/git/url"
 	"gitea.dev/modules/indexer/code"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/indexer/stats"
@@ -288,7 +289,7 @@ func handleSettingsPostMirror(ctx *context.Context) {
 	storedAddr := *u.URL
 	storedAddr.User = nil
 	// the stored credentials are write-only, never let a changed address receive them
-	if u.User != nil && strings.TrimSpace(form.MirrorAddress) == storedAddr.String() {
+	if u.User != nil && u.Scheme != "ssh" && !giturl.IsSSH(form.MirrorAddress) && strings.TrimSpace(form.MirrorAddress) == storedAddr.String() {
 		if form.MirrorUsername == "" {
 			form.MirrorUsername = u.User.Username()
 		}
@@ -306,12 +307,16 @@ func handleSettingsPostMirror(ctx *context.Context) {
 		return
 	}
 
-	if err := mirror_service.UpdateAddress(ctx, pullMirror, address); err != nil {
+	if err := mirror_service.UpdateAddress(ctx, ctx.Doer, pullMirror, address); err != nil {
+		if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+			ctx.JSONErrorWithField(msg, "MirrorAddress")
+			return
+		}
 		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	remoteAddress, err := util.SanitizeURL(form.MirrorAddress)
+	remoteAddress, err := util.SanitizeURL(address)
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "MirrorAddress")
 		return
@@ -478,19 +483,30 @@ func handleSettingsPostPushMirrorAdd(ctx *context.Context) {
 
 	remoteSuffix := util.CryptoRandomString(10)
 
-	remoteAddress, err := util.SanitizeURL(form.PushMirrorAddress)
+	remoteAddress, err := util.SanitizeURL(address)
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "PushMirrorAddress")
 		return
 	}
 
+	useOwnerSSHKey, err := repo_service.UseOwnerSSHKey(ctx, ctx.Doer, ctx.Repo.Owner, address)
+	if err != nil {
+		if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+			ctx.JSONErrorWithField(msg, "PushMirrorAddress")
+			return
+		}
+		ctx.ServerErrorAuto(err)
+		return
+	}
+
 	m := &repo_model.PushMirror{
-		RepoID:        repo.ID,
-		Repo:          repo,
-		RemoteName:    "remote_mirror_" + remoteSuffix,
-		SyncOnCommit:  form.PushMirrorSyncOnCommit,
-		Interval:      interval,
-		RemoteAddress: remoteAddress,
+		RepoID:         repo.ID,
+		Repo:           repo,
+		RemoteName:     "remote_mirror_" + remoteSuffix,
+		SyncOnCommit:   form.PushMirrorSyncOnCommit,
+		Interval:       interval,
+		RemoteAddress:  remoteAddress,
+		UseOwnerSSHKey: useOwnerSSHKey,
 	}
 	if err := db.Insert(ctx, m); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -1068,6 +1084,8 @@ func handleSettingRemoteAddrError(ctx *context.Context, err error, field string)
 		switch {
 		case addrErr.IsProtocolInvalid:
 			ctx.JSONErrorWithField(ctx.Tr("repo.mirror_address_protocol_invalid"), field)
+		case addrErr.IsAuthNotSupported:
+			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.ssh_auth_not_supported"), field)
 		case addrErr.IsURLError:
 			ctx.JSONErrorWithField(ctx.Tr("form.url_error", addrErr.Host), field)
 		case addrErr.IsPermissionDenied:
