@@ -3165,6 +3165,11 @@
       "BranchProtectionMergeQueue": {
         "description": "BranchProtectionMergeQueue holds the merge queue settings of a branch protection",
         "properties": {
+          "back_merge_branch_patterns": {
+            "description": "Semicolon separated globs of branches in the repository whose pull requests land as back-merges: without reviews\nand, unless stacked, with a merge commit",
+            "type": "string",
+            "x-go-name": "BackMergeBranchPatterns"
+          },
           "check_response_timeout_minutes": {
             "description": "Minutes after which required checks that did not report count as failed",
             "format": "int64",
@@ -3239,6 +3244,11 @@
       "BranchProtectionMergeQueueOption": {
         "description": "BranchProtectionMergeQueueOption sets merge queue settings of a branch protection, unset fields are kept",
         "properties": {
+          "back_merge_branch_patterns": {
+            "description": "Semicolon separated globs of branches in the repository whose pull requests land as back-merges: without reviews\nand, unless stacked, with a merge commit",
+            "type": "string",
+            "x-go-name": "BackMergeBranchPatterns"
+          },
           "check_response_timeout_minutes": {
             "description": "Minutes after which required checks that did not report count as failed",
             "format": "int64",

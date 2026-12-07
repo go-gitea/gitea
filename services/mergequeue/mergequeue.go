@@ -20,6 +20,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
@@ -237,6 +238,12 @@ func (s *queueState) dropStaleEntries(ctx context.Context) error {
 func (s *queueState) validateChain(ctx context.Context, base string) ([]*QueueEntry, error) {
 	for i, entry := range s.entries {
 		valid := entry.IsBuilt() && entry.GroupRef == pull_model.MergeQueueGroupRef(s.branch, entry.PullRequest.Index, entry.BaseSHA)
+		if valid && entry.StackOperationID == 0 {
+			var err error
+			if valid, err = s.builtWithMethod(ctx, entry); err != nil {
+				return nil, err
+			}
+		}
 		if valid && entry.BaseSHA != base {
 			valid = false
 			if i == 0 { // later entries must chain onto the tested group ahead of them
@@ -252,6 +259,38 @@ func (s *queueState) validateChain(ctx context.Context, base string) ([]*QueueEn
 		base = entry.GroupHeadSHA
 	}
 	return s.entries, nil
+}
+
+// builtWithMethod reports whether the entry was built the way it lands now, since its pull request may have become or
+// stopped being a back-merge after it was built. A back-merge build merges the unchanged head into the base.
+func (s *queueState) builtWithMethod(ctx context.Context, entry *QueueEntry) (bool, error) {
+	backMerge, method := pull_service.IsBackMerge(s.rule, entry.PullRequest), s.rule.MergeQueue.MergeMethod
+	if !backMerge && !slices.Contains([]repo_model.MergeStyle{repo_model.MergeStyleSquash, repo_model.MergeStyleRebase, repo_model.MergeStyleRebaseMerge}, method) {
+		return true, nil
+	}
+	commit, err := s.gitRepo.GetCommit(ctx, entry.GroupHeadSHA)
+	if err != nil {
+		return false, err
+	}
+	if commit.ParentCount() != 2 {
+		return !backMerge, nil
+	}
+	if second, err := commit.ParentID(1); err != nil || second.String() != entry.HeadSHA {
+		return !backMerge, err
+	}
+	if backMerge || method != repo_model.MergeStyleRebaseMerge {
+		return backMerge, nil
+	}
+	// rebase-merge keeps only a head that already contains the base in a linear history
+	head, err := s.gitRepo.GetCommit(ctx, entry.HeadSHA)
+	if err != nil {
+		return false, err
+	}
+	if contains, err := head.HasPreviousCommit(ctx, s.gitRepo, git.MustIDFromString(entry.BaseSHA)); err != nil || !contains {
+		return false, err
+	}
+	merges, _, err := gitcmd.NewCommand("rev-list", "--merges", "-n", "1").AddDynamicArguments(entry.BaseSHA + ".." + entry.HeadSHA).WithRepo(s.repo).RunStdString(ctx)
+	return err == nil && strings.TrimSpace(merges) == "", err
 }
 
 func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry, error) {

@@ -835,8 +835,11 @@ func CheckPullBranchProtections(ctx context.Context, pr *issues_model.PullReques
 		return util.ErrorWrap(ErrNotReadyToMerge, "Not all required status checks successful")
 	}
 
-	if err := checkPullReviews(ctx, pb, pr); err != nil {
-		return err
+	backMerge := IsBackMerge(pb, pr)
+	if !backMerge {
+		if err := checkPullReviews(ctx, pb, pr); err != nil {
+			return err
+		}
 	}
 
 	outdated, err := isPullBranchOutdated(ctx, pb, pr)
@@ -847,7 +850,7 @@ func CheckPullBranchProtections(ctx context.Context, pr *issues_model.PullReques
 		return util.ErrorWrap(ErrNotReadyToMerge, "The head branch is behind the base branch")
 	}
 
-	if !issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pr) {
+	if !backMerge && !issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pr) {
 		return util.ErrorWrap(ErrNotReadyToMerge, "There are missing code owner reviews")
 	}
 

@@ -125,7 +125,7 @@ func AddPullRequestToMergeQueue(ctx *context.APIContext) {
 		ctx.APIError(http.StatusUnprocessableEntity, "the base branch does not require a merge queue")
 		return
 	}
-	if !checkPullMergeable(ctx, pr, pull_service.MergeCheckTypeGeneral, pb.MergeQueue.MergeMethod, false) {
+	if !checkPullMergeable(ctx, pr, pull_service.MergeCheckTypeGeneral, pull_service.MergeQueueMethod(pb, pr), false) {
 		return
 	}
 	entry, added, err := mergequeue.Enqueue(ctx, ctx.Doer, pr, form.Jump, form.HeadCommitID)

@@ -1043,6 +1043,16 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 	pull := prInfo.issue.PullRequest
 	data := prInfo.MergeBoxData
 
+	if issues_model.MergeBlockedByOutdatedBranch(pb, pull) {
+		data.addOverridableBlocker(ctx.Locale.Tr("repo.pulls.blocked_by_outdated_branch"))
+	}
+	if len(pull.ChangedProtectedFiles) != 0 {
+		data.addOverridableBlocker(ctx.Locale.TrN(len(pull.ChangedProtectedFiles), "repo.pulls.blocked_by_changed_protected_files_1", "repo.pulls.blocked_by_changed_protected_files_n"))
+	}
+	if pull_service.IsBackMerge(pb, pull) {
+		return
+	}
+
 	var reviewBlockers []template.HTML
 
 	isBlockedByRejection := issues_model.MergeBlockedByRejectedReview(ctx, pb, pull)
@@ -1054,12 +1064,6 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 	}
 	if !issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pull) {
 		reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.blocked_by_codeowners"))
-	}
-	if issues_model.MergeBlockedByOutdatedBranch(pb, pull) {
-		data.addOverridableBlocker(ctx.Locale.Tr("repo.pulls.blocked_by_outdated_branch"))
-	}
-	if len(pull.ChangedProtectedFiles) != 0 {
-		data.addOverridableBlocker(ctx.Locale.TrN(len(pull.ChangedProtectedFiles), "repo.pulls.blocked_by_changed_protected_files_1", "repo.pulls.blocked_by_changed_protected_files_n"))
 	}
 
 	if len(reviewBlockers) == 0 && pb.RequiredApprovals == 0 {

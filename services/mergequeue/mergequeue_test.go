@@ -368,6 +368,13 @@ func TestProcessQueueLandsCarriedGroup(t *testing.T) {
 	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueLanding{ID: landing.ID})
 	landing = unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{RepoID: repo.ID, BaseBranch: branch, MergeMethod: string(repo_model.MergeStyleRebaseMerge)})
 
+	rule.MergeQueue.BackMergeBranchPatterns = first.HeadBranch
+	updateRule()
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // so is one whose pull request now lands as a back-merge
+	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueLanding{ID: landing.ID})
+	landing = unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{RepoID: repo.ID, BaseBranch: branch})
+	assert.Equal(t, []string{string(repo_model.MergeStyleMerge), string(repo_model.MergeStyleRebaseMerge)}, []string{landing.Builds[0].Method, landing.Builds[1].Method})
+
 	events := &mergeQueueEvents{branch: branch}
 	notify_service.RegisterNotifier(events)
 	defer func() { events.branch = "" }()
@@ -388,6 +395,85 @@ func TestProcessQueueLandsCarriedGroup(t *testing.T) {
 	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueEntry{BaseBranch: branch})
 	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueLanding{ID: landing.ID})
 	assert.Empty(t, run(gitcmd.NewCommand("for-each-ref").AddDynamicArguments(landing.RefPrefix())))
+}
+
+func TestProcessQueueBackMerge(t *testing.T) {
+	defer test.MockVariableValue(&setting.Repository.PullRequest.DefaultDeleteBranchAfterMerge, false)()
+	ctx := t.Context()
+	const branch = "queue-back-merge"
+	rule, backMerge, ordinary := prepareQueuePulls(t, branch, 1)
+	repo := rule.Repo
+	updateRule := func() {
+		t.Helper()
+		_, err := db.GetEngine(ctx).ID(rule.ID).Cols("config").Update(rule)
+		require.NoError(t, err)
+	}
+	parents := func() []string {
+		t.Helper()
+		entry := unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{PullID: backMerge.ID})
+		require.True(t, entry.IsBuilt())
+		stdout, _, err := gitcmd.NewCommand("rev-list", "--parents", "-n", "1").AddDynamicArguments(entry.GroupHeadSHA).WithRepo(repo).RunStdString(ctx)
+		require.NoError(t, err)
+		return strings.Fields(stdout)[1:]
+	}
+	rule.MergeQueue.MergeMethod, rule.EnableStatusCheck, rule.StatusCheckContexts = repo_model.MergeStyleSquash, true, []string{"ci"} // keeps the builds queued
+	updateRule()
+	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommit{{ // a base the head doesn't contain
+		Ref: git.BranchPrefix + branch, Parent: git.BranchPrefix + repo.DefaultBranch,
+		Files: []git.FastImportFile{{Path: "back-merge-base.txt", Content: "base"}},
+	}}))
+	defer func() { require.NoError(t, git.RemoveRef(ctx, repo, git.BranchPrefix+branch)) }()
+	enqueuePull(t, backMerge, false)
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	require.Len(t, parents(), 1)
+
+	rule.MergeQueue.BackMergeBranchPatterns, rule.RequiredApprovals = backMerge.HeadBranch, 1
+	updateRule()
+	enqueuePull(t, ordinary, false)
+	require.NoError(t, processQueue(ctx, repo.ID, branch))                 // rebuilds the squash built before the pull request became a back-merge
+	assertRemoved(t, ordinary, issues_model.MergeQueueRemovedNotMergeable) // lacks the required approval
+	entry := unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{PullID: backMerge.ID})
+	assert.Equal(t, []string{entry.BaseSHA, entry.HeadSHA}, parents())
+
+	rule.MergeQueue.BackMergeBranchPatterns, rule.RequiredApprovals = "", 0
+	updateRule()
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // and squashes it again once it no longer is one
+	require.Len(t, parents(), 1)
+
+	rule.MergeQueue.MergeMethod, rule.MergeQueue.BackMergeBranchPatterns = repo_model.MergeStyleRebaseMerge, backMerge.HeadBranch
+	updateRule()
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	require.Equal(t, entry.HeadSHA, parents()[1])
+	rule.MergeQueue.BackMergeBranchPatterns = ""
+	updateRule()
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // a rebase-merge rebases the head, which a back-merge kept
+	assert.NotEqual(t, entry.HeadSHA, parents()[1])
+
+	// as it does a head that contains the base through a merge, like a back-merge branch
+	run := func(cmd *gitcmd.Command) string {
+		t.Helper()
+		env := append(os.Environ(), "GIT_AUTHOR_NAME=Queue Test", "GIT_AUTHOR_EMAIL=queue@example.com", "GIT_COMMITTER_NAME=Queue Test", "GIT_COMMITTER_EMAIL=queue@example.com")
+		stdout, _, err := cmd.WithRepo(repo).WithEnv(env).RunStdString(ctx)
+		require.NoError(t, err)
+		return strings.TrimSpace(stdout)
+	}
+	tree := run(gitcmd.NewCommand("rev-parse").AddDynamicArguments(entry.GroupHeadSHA + "^{tree}")) // the back-merge build merged the head into the base
+	head := run(gitcmd.NewCommand("commit-tree").AddDynamicArguments(tree).AddArguments("-p").AddDynamicArguments(entry.HeadSHA).
+		AddArguments("-p").AddDynamicArguments(entry.BaseSHA).AddArguments("-m", "merge the base"))
+	for _, ref := range []string{backMerge.GetGitHeadRefName(), git.BranchPrefix + backMerge.HeadBranch} {
+		require.NoError(t, git.UpdateRef(ctx, repo, ref, head))
+		defer func() { require.NoError(t, git.UpdateRef(ctx, repo, ref, entry.HeadSHA)) }()
+	}
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // drops the entry for its changed head
+	rule.MergeQueue.BackMergeBranchPatterns = backMerge.HeadBranch
+	updateRule()
+	enqueuePull(t, backMerge, false)
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	require.Equal(t, head, parents()[1])
+	rule.MergeQueue.BackMergeBranchPatterns = ""
+	updateRule()
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	assert.NotEqual(t, head, parents()[1])
 }
 
 // prepareLandingWorkflowQueue queues a pull request on a branch whose rule asks the landing workflow, with hooks off.

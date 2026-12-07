@@ -147,7 +147,7 @@ func loadTrackingStatuses(ctx context.Context, prs issues_model.PullRequestList,
 }
 
 func pullRequestReviewDecision(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest, reviews issues_model.ReviewList) *api.PullRequestReviewDecision {
-	if pb == nil || !pullRequestReviewPolicyEnabled(pb) {
+	if pb == nil || !pullRequestReviewPolicyEnabled(pb) || IsBackMerge(pb, pr) {
 		return nil
 	}
 

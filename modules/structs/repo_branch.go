@@ -231,6 +231,9 @@ type BranchProtectionMergeQueue struct {
 	LandingTagPatterns string `json:"landing_tag_patterns"`
 	// Minutes to wait for the landing workflow's result
 	LandingTimeoutMinutes int `json:"landing_timeout_minutes"`
+	// Semicolon separated globs of branches in the repository whose pull requests land as back-merges: without reviews
+	// and, unless stacked, with a merge commit
+	BackMergeBranchPatterns string `json:"back_merge_branch_patterns"`
 }
 
 // BranchProtectionMergeQueueOption sets merge queue settings of a branch protection, unset fields are kept
@@ -258,4 +261,7 @@ type BranchProtectionMergeQueueOption struct {
 	LandingTagPatterns *string `json:"landing_tag_patterns"`
 	// Minutes to wait for the landing workflow's result
 	LandingTimeoutMinutes *int `json:"landing_timeout_minutes"`
+	// Semicolon separated globs of branches in the repository whose pull requests land as back-merges: without reviews
+	// and, unless stacked, with a merge commit
+	BackMergeBranchPatterns *string `json:"back_merge_branch_patterns"`
 }

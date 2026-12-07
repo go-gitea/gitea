@@ -103,6 +103,7 @@ type MergeQueueConfig struct {
 	LandingWorkflow              string                     `json:"landing_workflow,omitzero"`
 	LandingTagPatterns           string                     `json:"landing_tag_patterns,omitzero"`
 	LandingTimeoutMinutes        int                        `json:"landing_timeout_minutes,omitzero"`
+	BackMergeBranchPatterns      string                     `json:"back_merge_branch_patterns,omitzero"`
 }
 
 const DefaultMergeQueueLandingTimeoutMinutes = 15
@@ -148,6 +149,28 @@ func (c MergeQueueConfig) TestNeutralFileGlobs() ([]glob.Glob, error) {
 	return globs, nil
 }
 
+// BackMergeBranchGlobs parses the semicolon separated patterns of head branches whose pull requests land as back-merges.
+func (c MergeQueueConfig) BackMergeBranchGlobs() ([]glob.Glob, error) {
+	var globs []glob.Glob
+	for expr := range strings.SplitSeq(c.BackMergeBranchPatterns, ";") {
+		if expr = strings.TrimSpace(expr); expr == "" {
+			continue
+		}
+		g, err := glob.Compile(expr, '/')
+		if err != nil {
+			return nil, util.NewInvalidArgumentErrorf("invalid back-merge branch pattern %q: %v", expr, err)
+		}
+		globs = append(globs, g)
+	}
+	return globs, nil
+}
+
+// IsBackMergeBranch reports whether pull requests from the branch, in the base repository, land as back-merges.
+func (c MergeQueueConfig) IsBackMergeBranch(branch string) bool {
+	globs, _ := c.BackMergeBranchGlobs() // validated when saved
+	return slices.ContainsFunc(globs, func(g glob.Glob) bool { return g.Match(branch) })
+}
+
 func DefaultMergeQueueConfig() MergeQueueConfig {
 	return MergeQueueConfig{
 		MergeMethod:                  repo_model.MergeStyleMerge,
@@ -164,7 +187,10 @@ func (c MergeQueueConfig) WithDefaults() MergeQueueConfig {
 	return util.IfZero(c, DefaultMergeQueueConfig())
 }
 
-var ErrMergeQueueMethodNotAllowed = util.NewInvalidArgumentErrorf("the merge queue merge method is not allowed in the pull request settings")
+var (
+	ErrMergeQueueMethodNotAllowed    = util.NewInvalidArgumentErrorf("the merge queue merge method is not allowed in the pull request settings")
+	ErrMergeQueueBackMergeNotAllowed = util.NewInvalidArgumentErrorf("back-merges land with merge commits, which the pull request settings do not allow")
+)
 
 func (protectBranch *ProtectedBranch) SetMergeQueue(require bool, cfg MergeQueueConfig, prConfig *repo_model.PullRequestsConfig) error {
 	outOfRange := func(value, low, high int) bool { return value < low || value > high }
@@ -192,6 +218,11 @@ func (protectBranch *ProtectedBranch) SetMergeQueue(require bool, cfg MergeQueue
 	}
 	if _, err := cfg.LandingTagGlobs(); err != nil {
 		return err
+	}
+	if backMerge, err := cfg.BackMergeBranchGlobs(); err != nil {
+		return err
+	} else if require && len(backMerge) > 0 && !prConfig.IsMergeStyleAllowed(repo_model.MergeStyleMerge) {
+		return ErrMergeQueueBackMergeNotAllowed
 	}
 	switch {
 	case cfg.LandingWorkflow != "" && len(neutral) == 0:
