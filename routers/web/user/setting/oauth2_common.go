@@ -69,6 +69,7 @@ func (oa *OAuth2CommonHandlers) AddApp(ctx *context.Context) {
 		UserID:                     oa.ownerID(),
 		ConfidentialClient:         form.ConfidentialClient,
 		SkipSecondaryAuthorization: form.SkipSecondaryAuthorization,
+		EnableDeviceFlow:           form.EnableDeviceFlow,
 	})
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -127,6 +128,7 @@ func (oa *OAuth2CommonHandlers) EditSave(ctx *context.Context) {
 		UserID:                     oa.ownerID(),
 		ConfidentialClient:         form.ConfidentialClient,
 		SkipSecondaryAuthorization: form.SkipSecondaryAuthorization,
+		EnableDeviceFlow:           form.EnableDeviceFlow,
 	})
 	if err != nil {
 		ctx.ServerErrorAuto(err)

@@ -3929,6 +3929,9 @@
             "type": "array",
             "x-go-name": "Commits"
           },
+          "merge_base_commit": {
+            "$ref": "#/components/schemas/Commit"
+          },
           "total_commits": {
             "format": "int64",
             "type": "integer",
@@ -4744,6 +4747,11 @@
             "description": "Whether the client is confidential",
             "type": "boolean",
             "x-go-name": "ConfidentialClient"
+          },
+          "enable_device_flow": {
+            "description": "Whether the client may use the device authorization flow (RFC 8628). Only public clients can.",
+            "type": "boolean",
+            "x-go-name": "EnableDeviceFlow"
           },
           "name": {
             "description": "The name of the OAuth2 application",
@@ -8981,6 +8989,11 @@
             "format": "date-time",
             "type": "string",
             "x-go-name": "Created"
+          },
+          "enable_device_flow": {
+            "description": "Whether the client may use the device authorization flow (RFC 8628)",
+            "type": "boolean",
+            "x-go-name": "EnableDeviceFlow"
           },
           "id": {
             "description": "The unique identifier of the OAuth2 application",
@@ -22301,7 +22314,7 @@
             }
           },
           {
-            "description": "include a list of affected files for every commit (disable for speedup, default 'true')",
+            "description": "include a list of affected files for every commit in `commits` (disable for speedup, default 'true')",
             "in": "query",
             "name": "files",
             "schema": {
