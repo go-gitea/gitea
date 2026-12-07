@@ -454,6 +454,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(375, "Update OwnerID as zero for repository level runner tokens", v29.UpdateOwnerIDOfRepoLevelRunnerTokens),
 		newMigration(376, "Drop repo_archiver table", v29.DropRepoArchiverTable),
 		newMigration(377, "Add OAuth2 device flow support", v29.AddOAuth2DeviceFlowSupport),
+		newMigration(378, "Rename the misspelled CRAN package property cran.rvserion", v29.RenameCranRVersionProperty),
 	}
 	return preparedMigrations
 }
