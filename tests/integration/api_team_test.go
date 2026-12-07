@@ -72,6 +72,23 @@ func TestAPITeam(t *testing.T) {
 		req = NewRequestf(t, "GET", "/api/v1/teams/%d/repos/%s/", team.ID, teamRepo.FullName()).
 			AddTokenAuth(token5)
 		MakeRequest(t, req, http.StatusNotFound)
+
+		// user28 is an org3 member on team 12 only, without access to the private repo3 and repo5:
+		// a repo they cannot access must answer exactly like a missing one
+		limitedTeam := &organization.Team{OrgID: 3, LowerName: "limited-repos", Name: "limited-repos", AccessMode: perm.AccessModeRead, Visibility: structs.VisibleTypeLimited}
+		assert.NoError(t, db.Insert(t.Context(), limitedTeam))
+		assert.NoError(t, db.Insert(t.Context(), &organization.TeamRepo{OrgID: 3, TeamID: limitedTeam.ID, RepoID: 3}))
+		token28 := getUserToken(t, "user28", auth_model.AccessTokenScopeWriteOrganization)
+		notFoundBody := func(method string, teamID int64, repoName string) string {
+			req := NewRequestf(t, method, "/api/v1/teams/%d/repos/org3/%s", teamID, repoName).AddTokenAuth(token28)
+			return MakeRequest(t, req, http.StatusNotFound).Body.String()
+		}
+		missing := notFoundBody("GET", limitedTeam.ID, "no-such-repo")
+		assert.Equal(t, missing, notFoundBody("GET", limitedTeam.ID, "repo3"))
+		assert.Equal(t, missing, notFoundBody("GET", limitedTeam.ID, "repo5"))
+		assert.Equal(t, missing, notFoundBody("PUT", 12, "no-such-repo"))
+		assert.Equal(t, missing, notFoundBody("PUT", 12, "repo3"))
+		assert.Equal(t, missing, notFoundBody("DELETE", 12, "repo3"))
 	})
 
 	t.Run("CRUD", func(t *testing.T) {
