@@ -23,13 +23,13 @@ func SSHKeys(ctx *context.Context) {
 	ctx.Data["PageIsOrgSettingsSSHKeys"] = true
 
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	keypair, err := user_model.GetSSHKeypairByOwner(ctx, ctx.Org.Organization.ID)
 	if err != nil && !errors.Is(err, util.ErrNotExist) {
-		ctx.ServerError("GetSSHKeypairByOwner", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["ManagedSSHKey"] = keypair
@@ -39,7 +39,7 @@ func SSHKeys(ctx *context.Context) {
 func RegenerateSSHKey(ctx *context.Context) {
 	keypair, err := user_model.CreateSSHKeypair(ctx, ctx.Org.Organization.ID)
 	if err != nil {
-		ctx.ServerError("CreateSSHKeypair", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	audit.RecordScoped(ctx, ctx.Org.Organization.AsUser(), nil, audit.ManagedSSHKeyGenerate, "fingerprint", keypair.Fingerprint)

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	actions_model "gitea.dev/models/actions"
 	activities_model "gitea.dev/models/activities"
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/builder"
 )
 
 var notifySync sync.Once
@@ -46,6 +48,9 @@ func TestTransferOwnership(t *testing.T) {
 	assert.NoError(t, repoTransfer.LoadAttributes(t.Context()))
 	require.NoError(t, repo_model.InsertMirror(t.Context(), &repo_model.Mirror{RepoID: 3, UseOwnerSSHKey: true}))
 	require.NoError(t, db.Insert(t.Context(), &repo_model.PushMirror{RepoID: 3, RemoteName: "ssh", UseOwnerSSHKey: true}))
+	for _, ownerID := range []int64{0, sourceRepo.OwnerID, 1} {
+		require.NoError(t, actions_model.AddScopedWorkflowSource(t.Context(), ownerID, sourceRepo.ID))
+	}
 	assert.NoError(t, AcceptTransferOwnership(t.Context(), sourceRepo, doer))
 
 	transferredRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
@@ -53,6 +58,8 @@ func TestTransferOwnership(t *testing.T) {
 	assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 3}).UseOwnerSSHKey)
 	assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.PushMirror{RepoID: 3, RemoteName: "ssh"}).UseOwnerSSHKey)
 	unittest.AssertNotExistsBean(t, &repo_model.RepoTransfer{ID: 1})
+	unittest.AssertCount(t, &actions_model.ActionScopedWorkflowSource{SourceRepoID: 3}, 1)
+	unittest.AssertCountByCond(t, "action_scoped_workflow_source", builder.Eq{"owner_id": 0, "source_repo_id": 3}, 1)
 
 	exist, err := git.IsRepositoryExist(t.Context(), sourceRepoBak)
 	assert.NoError(t, err)

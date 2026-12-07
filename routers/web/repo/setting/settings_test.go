@@ -6,9 +6,12 @@ package setting
 import (
 	"net/http"
 	"net/url"
+	"strconv"
 	"testing"
 
+	"gitea.dev/models/db"
 	deploykey_model "gitea.dev/models/deploykey"
+	git_model "gitea.dev/models/git"
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -18,7 +21,6 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
-	"gitea.dev/modules/web"
 	"gitea.dev/services/context"
 	"gitea.dev/services/contexttest"
 	"gitea.dev/services/forms"
@@ -28,6 +30,26 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestDisableMergeQueueKeepsSettings(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx, _ := contexttest.MockContext(t, "POST /user2/repo1/settings/branches/edit")
+	contexttest.LoadRepo(t, ctx, 1)
+	rule := &git_model.ProtectedBranch{RepoID: 1, RuleName: "release"}
+	rule.RequireMergeQueue = true
+	rule.MergeQueue = git_model.DefaultMergeQueueConfig()
+	rule.MergeQueue.MinEntriesToMerge = 2
+	require.NoError(t, db.Insert(ctx, rule))
+	contexttest.MockRequestPostForm(ctx.Req, url.Values{
+		"rule_id":                          {strconv.FormatInt(rule.ID, 10)},
+		"rule_name":                        {rule.RuleName},
+		"merge_queue_min_entries_to_merge": {"6"},
+	})
+	SettingsProtectedBranchPost(ctx)
+	saved := unittest.AssertExistsAndLoadBean(t, &git_model.ProtectedBranch{ID: rule.ID})
+	assert.False(t, saved.RequireMergeQueue)
+	assert.Equal(t, rule.MergeQueue, saved.MergeQueue)
+}
 
 func TestAddDeployKey(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
@@ -161,7 +183,7 @@ func TestDeleteTeam(t *testing.T) {
 	assert.False(t, repo_service.HasRepository(t.Context(), team, repo.ID))
 }
 
-func TestHandleSettingsPostMirrorPreservesExistingUsername(t *testing.T) {
+func TestHandleSettingsPostMirrorReusesCredentialsOnlyForSameAddress(t *testing.T) {
 	defer test.MockVariableValue(&setting.Mirror.Enabled, true)()
 
 	unittest.PrepareTestEnv(t)
@@ -173,33 +195,34 @@ func TestHandleSettingsPostMirrorPreservesExistingUsername(t *testing.T) {
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	require.NoError(t, mirror_service.UpdateAddress(t.Context(), user, mirror, "https://existing-user:existing-password@example.com/user2/repo1.git"))
 
-	ctx, _ := contexttest.MockContext(t, mirrorRepo.Link()+"/settings")
-	contexttest.LoadUser(t, ctx, user.ID)
-	contexttest.LoadRepo(t, ctx, mirrorRepo.ID)
+	postMirrorSettings := func(form *forms.RepoSettingForm) string {
+		ctx, resp := contexttest.MockContext(t, mirrorRepo.Link()+"/settings")
+		contexttest.LoadUser(t, ctx, user.ID)
+		contexttest.LoadRepo(t, ctx, mirrorRepo.ID)
+		ctx.Req.Form = url.Values{
+			"interval":        {"8h"},
+			"mirror_address":  {form.MirrorAddress},
+			"mirror_username": {form.MirrorUsername},
+			"mirror_password": {form.MirrorPassword},
+		}
+		handleSettingsPostMirror(ctx)
+		require.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus(), resp.Body.String())
+		remoteURL, err := git.ParseRemoteAddressURL(t.Context(), mirrorRepo, mirror.GetRemoteName())
+		require.NoError(t, err)
+		return remoteURL.User.String()
+	}
 
-	web.SetForm(ctx, &forms.RepoSettingForm{
-		Interval:       "8h",
+	assert.Equal(t, "existing-user:updated-password", postMirrorSettings(&forms.RepoSettingForm{
 		MirrorAddress:  "https://example.com/user2/repo1.git",
 		MirrorPassword: "updated-password",
-	})
+	}))
+	assert.Equal(t, "https://example.com/user2/repo1.git", unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).RemoteAddress)
+	assert.Equal(t, "https://example.com/user2/repo1.git", unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID}).OriginalURL)
 
-	handleSettingsPostMirror(ctx)
-
-	assert.Equal(t, http.StatusSeeOther, ctx.Resp.WrittenStatus())
-
-	updatedMirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID})
-	assert.Equal(t, "https://example.com/user2/repo1.git", updatedMirror.RemoteAddress)
-
-	updatedRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID})
-	assert.Equal(t, "https://example.com/user2/repo1.git", updatedRepo.OriginalURL)
-
-	remoteURL, err := git.ParseRemoteAddressURL(t.Context(), updatedRepo, updatedMirror.GetRemoteName())
-	require.NoError(t, err)
-	require.NotNil(t, remoteURL.User)
-	assert.Equal(t, "existing-user", remoteURL.User.Username())
-	password, ok := remoteURL.User.Password()
-	require.True(t, ok)
-	assert.Equal(t, "updated-password", password)
+	assert.Equal(t, "existing-user:", postMirrorSettings(&forms.RepoSettingForm{
+		MirrorAddress:  "https://example.com/user2/private.git",
+		MirrorUsername: "existing-user",
+	}))
 }
 
 func TestHandleSettingsPostMirrorKeepsSSHAddress(t *testing.T) {
@@ -217,15 +240,15 @@ func TestHandleSettingsPostMirrorKeepsSSHAddress(t *testing.T) {
 	assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5}).UseOwnerSSHKey)
 	require.NoError(t, repo_model.UnbindOwnerSSHKey(t.Context(), 5)) // as after a transfer, saving binds it again
 
-	ctx, _ := contexttest.MockContext(t, mirrorRepo.Link()+"/settings")
+	ctx, resp := contexttest.MockContext(t, mirrorRepo.Link()+"/settings")
 	contexttest.LoadUser(t, ctx, user.ID)
 	contexttest.LoadRepo(t, ctx, mirrorRepo.ID)
-	web.SetForm(ctx, &forms.RepoSettingForm{
-		Interval:      "8h",
-		MirrorAddress: sshAddr,
-	})
+	ctx.Req.Form = url.Values{
+		"interval":       {"8h"},
+		"mirror_address": {sshAddr},
+	}
 	handleSettingsPostMirror(ctx)
-	assert.Equal(t, http.StatusSeeOther, ctx.Resp.WrittenStatus())
+	require.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus(), resp.Body.String())
 
 	updatedMirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID})
 	assert.Equal(t, sshAddr, updatedMirror.RemoteAddress)

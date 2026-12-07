@@ -236,6 +236,22 @@ func TestCompare(t *testing.T) {
 			assert.Contains(t, resp.Body.String(), "diff --git ")
 		})
 
+		t.Run("BranchNamesConflictingWithOutputSuffix", func(t *testing.T) {
+			defer tests.PrintCurrentTest(t)()
+
+			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 31})
+			for _, branch := range []string{"diff", "patch", "feature.diff", "feature.patch"} {
+				_, _, err := gitcmd.NewCommand("branch").AddDynamicArguments(branch, "add-csv").WithRepo(repo).RunStdString(t.Context())
+				require.NoError(t, err)
+			}
+
+			for _, branch := range []string{"diff", "patch", "feature.diff", "feature.patch"} {
+				req := NewRequest(t, "GET", "/user2/repo20/compare/master..."+branch)
+				resp := session.MakeRequest(t, req, http.StatusOK)
+				assert.True(t, test.IsNormalPageCompleted(resp.Body.String()), "branch %q should render the compare page", branch)
+			}
+		})
+
 		t.Run("InvalidBaseRef", func(t *testing.T) {
 			defer tests.PrintCurrentTest(t)()
 
@@ -279,6 +295,11 @@ Hello from 2
 		assert.Equal(t, 1, htmlDoc.doc.Find(`a.item[href="/user2/repo1/compare/master...unrelated-history"]`).Length())
 		assert.Equal(t, 1, htmlDoc.doc.Find(`a.item[href="/user2/repo1/compare/master...master"]`).Length())
 		assert.Equal(t, 0, htmlDoc.doc.Find(".pullrequest-form").Length())
+
+		for _, separator := range []string{"...", ".."} {
+			req = NewRequest(t, "GET", "/api/v1/repos/user2/repo1/compare/master"+separator+"unrelated-history")
+			assert.Contains(t, MakeRequest(t, req, http.StatusOK).Body.String(), `"merge_base_commit":null`)
+		}
 	})
 }
 
@@ -313,5 +334,11 @@ func TestCompareCodeExpand(t *testing.T) {
 			link := els.Eq(i).AttrOr("data-fetch-url", "")
 			assert.True(t, strings.HasPrefix(link, "/user2/test_blob_excerpt-fork/blob_excerpt/"))
 		}
+
+		richDiffLink := htmlDoc.Find("[data-rich-diff-link]").AttrOr("data-rich-diff-link", "")
+		assert.True(t, strings.HasPrefix(richDiffLink, "/user2/test_blob_excerpt-fork/rich_diff?"))
+		resp = session.MakeRequest(t, NewRequest(t, "GET", richDiffLink), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), `<ins class="rich-diff-added">CHANGED`)
+		session.MakeRequest(t, NewRequest(t, "GET", "/user2/test_blob_excerpt-fork/rich_diff?path=README.txt"), http.StatusNotFound)
 	})
 }

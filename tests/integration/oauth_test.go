@@ -23,6 +23,8 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/base"
+	"gitea.dev/modules/cache"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -285,6 +287,7 @@ func TestOAuth2(t *testing.T) {
 		t.Run("OAuthGrantScopesClaimPublicOnlyGroups", testOAuthGrantScopesClaimPublicOnlyGroups)
 		t.Run("OAuthGrantScopesClaimAllGroups", testOAuthGrantScopesClaimAllGroups)
 		t.Run("OAuth2WellKnown", testOAuth2WellKnown)
+		t.Run("DeviceAuthorization", testDeviceAuthorization)
 	})
 	t.Run("Client", func(t *testing.T) {
 		t.Run("OAuthSourceSpecialChars", testOAuthSourceSpecialChars)
@@ -604,7 +607,149 @@ func testAccessTokenExchangeWithInvalidCredentials(t *testing.T) {
 	parsedError = new(oauth2_provider.AccessTokenError)
 	assert.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedError))
 	assert.Equal(t, "unsupported_grant_type", string(parsedError.ErrorCode))
-	assert.Equal(t, "Only refresh_token or authorization_code grant type is supported", parsedError.ErrorDescription)
+	assert.Equal(t, "unsupported grant type", parsedError.ErrorDescription)
+}
+
+func testDeviceAuthorization(t *testing.T) {
+	const publicClientID = "ce5a1322-42a7-11ed-b878-0242ac120002"
+	session := loginUser(t, "user1")
+
+	authorize := func(t *testing.T, clientID, scope string) *RequestWrapper {
+		t.Helper()
+		return NewRequestWithValues(t, "POST", "/login/oauth/device_authorization", map[string]string{"client_id": clientID, "scope": scope})
+	}
+	start := func(t *testing.T, clientID, scope string) oauth2_provider.DeviceAuthorizationResponse {
+		t.Helper()
+		return DecodeJSON(t, MakeRequest(t, authorize(t, clientID, scope), http.StatusOK), oauth2_provider.DeviceAuthorizationResponse{})
+	}
+	poll := func(t *testing.T, clientID, deviceCode string) *RequestWrapper {
+		t.Helper()
+		return NewRequestWithValues(t, "POST", "/login/oauth/access_token", map[string]string{
+			"grant_type":  "urn:ietf:params:oauth:grant-type:device_code",
+			"client_id":   clientID,
+			"device_code": deviceCode,
+		})
+	}
+	oauthError := func(t *testing.T, req *RequestWrapper) oauth2_provider.AccessTokenError {
+		t.Helper()
+		return DecodeJSON(t, MakeRequest(t, req, http.StatusBadRequest), oauth2_provider.AccessTokenError{})
+	}
+	confirm := func(t *testing.T, userCode, granted string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		return session.MakeRequest(t, NewRequestWithValues(t, "POST", "/login/oauth/device/confirm", map[string]string{"user_code": userCode, "granted": granted}), status)
+	}
+
+	assertOAuthError := func(t *testing.T, req *RequestWrapper, code oauth2_provider.AccessTokenErrorCode, description string) {
+		t.Helper()
+		assert.Equal(t, oauth2_provider.AccessTokenError{ErrorCode: code, ErrorDescription: description}, oauthError(t, req))
+	}
+
+	t.Run("Flow", func(t *testing.T) {
+		const lifetime int64 = 120
+		const scope = "openid profile"
+		defer test.MockVariableValue(&setting.OAuth2.DeviceFlowExpirationTime, lifetime)()
+		req := NewRequestWithJSON(t, "POST", "/api/v1/user/applications/oauth2", &api.CreateOAuth2ApplicationOptions{
+			Name:                       "device-consent",
+			RedirectURIs:               []string{"http://127.0.0.1"},
+			SkipSecondaryAuthorization: true,
+			EnableDeviceFlow:           true,
+		}).AddBasicAuth("user1")
+		app := DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), api.OAuth2Application{})
+		require.True(t, app.SkipSecondaryAuthorization)
+		require.NoError(t, db.Insert(t.Context(), &auth_model.OAuth2Grant{ApplicationID: app.ID, UserID: 1, Scope: scope}))
+
+		device := start(t, app.ClientID, scope)
+		require.NotEmpty(t, device.DeviceCode)
+		assert.Equal(t, lifetime, device.ExpiresIn)
+		assert.EqualValues(t, 5, device.Interval)
+		assert.Equal(t, setting.AppURL+"login/oauth/device", device.VerificationURI)
+		assert.Equal(t, device.VerificationURI+"?user_code="+device.UserCode, device.VerificationURIComplete)
+
+		invalidGrant := oauth2_provider.AccessTokenError{ErrorCode: "invalid_grant", ErrorDescription: "device code is invalid"}
+		assert.Equal(t, invalidGrant, oauthError(t, poll(t, publicClientID, device.DeviceCode)))
+		assert.EqualValues(t, "authorization_pending", oauthError(t, poll(t, app.ClientID, device.DeviceCode)).ErrorCode)
+		assert.EqualValues(t, "slow_down", oauthError(t, poll(t, app.ClientID, device.DeviceCode)).ErrorCode)
+
+		resp := session.MakeRequest(t, NewRequest(t, "GET", device.VerificationURIComplete), http.StatusOK)
+		assert.Equal(t, device.UserCode, NewHTMLParser(t, resp.Body).GetInputValueByName("user_code"))
+		req = NewRequestWithValues(t, "POST", "/login/oauth/device", map[string]string{"user_code": device.UserCode})
+		resp = session.MakeRequest(t, req, http.StatusOK)
+		AssertHTMLElement(t, NewHTMLParser(t, resp.Body), "#authorize-device-app", true)
+		resp = confirm(t, device.UserCode, "invalid", http.StatusBadRequest)
+		assert.Equal(t, "Granted is invalid: Value could not be parsed as boolean", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+		confirm(t, device.UserCode, "true", http.StatusOK)
+
+		token := DecodeJSON(t, MakeRequest(t, poll(t, app.ClientID, device.DeviceCode), http.StatusOK), oauth2_provider.AccessTokenResponse{})
+		assert.NotEmpty(t, token.AccessToken)
+		assert.NotEmpty(t, token.RefreshToken)
+		assert.Equal(t, scope, token.Scope)
+		assert.Equal(t, invalidGrant, oauthError(t, poll(t, app.ClientID, device.DeviceCode)))
+
+		grant := unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{DeviceCodeHash: base.EncodeSha256(device.DeviceCode), ApplicationID: app.ID, UserID: 1})
+		resp = session.MakeRequest(t, NewRequest(t, "GET", "/user/settings/applications"), http.StatusOK)
+		revokeURL := fmt.Sprintf("/user/settings/applications/oauth2/%d/revoke/%d", app.ID, grant.ID)
+		AssertHTMLElement(t, NewHTMLParser(t, resp.Body), fmt.Sprintf(".item:has(.oauth2-device-grant) button[data-url=%q]", revokeURL), 1)
+		session.MakeRequest(t, NewRequest(t, "POST", revokeURL), http.StatusOK)
+		unittest.AssertNotExistsBean(t, &auth_model.OAuth2Grant{ID: grant.ID})
+	})
+
+	t.Run("Denied", func(t *testing.T) {
+		device := start(t, publicClientID, "")
+		confirm(t, device.UserCode, "false", http.StatusOK)
+		resp := confirm(t, device.UserCode, "true", http.StatusBadRequest)
+		assert.Equal(t, "This device code has already been approved or denied.", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+		assertOAuthError(t, poll(t, publicClientID, device.DeviceCode), "access_denied", "device authorization denied")
+	})
+
+	t.Run("Expired", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.OAuth2.DeviceFlowExpirationTime, 0)()
+		assertOAuthError(t, poll(t, publicClientID, start(t, publicClientID, "").DeviceCode), "expired_token", "device code expired")
+	})
+
+	t.Run("ClientRestrictions", func(t *testing.T) {
+		assert.EqualValues(t, "invalid_request", oauthError(t, authorize(t, "", "")).ErrorCode)
+		assertOAuthError(t, authorize(t, "da7da3ba-9a13-4167-856f-3899de0b0138", ""), "unauthorized_client", "device authorization is only supported for public clients")
+
+		opts := api.CreateOAuth2ApplicationOptions{Name: "device-opt-in", RedirectURIs: []string{"http://127.0.0.1"}}
+		req := NewRequestWithJSON(t, "POST", "/api/v1/user/applications/oauth2", &opts).AddBasicAuth("user1")
+		app := DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), api.OAuth2Application{})
+		assert.False(t, app.EnableDeviceFlow)
+		assertOAuthError(t, authorize(t, app.ClientID, ""), "unauthorized_client", "device authorization is not enabled for this client")
+
+		opts.EnableDeviceFlow = true
+		req = NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/user/applications/oauth2/%d", app.ID), &opts).AddBasicAuth("user1")
+		assert.True(t, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), api.OAuth2Application{}).EnableDeviceFlow)
+		device := start(t, app.ClientID, "")
+		confirm(t, device.UserCode, "true", http.StatusOK)
+
+		t.Run("InstanceDisabled", func(t *testing.T) {
+			defer test.MockVariableValue(&setting.OAuth2.EnableDeviceFlow, false)()
+			MakeRequest(t, authorize(t, app.ClientID, ""), http.StatusForbidden)
+			assert.EqualValues(t, "unsupported_grant_type", oauthError(t, poll(t, app.ClientID, device.DeviceCode)).ErrorCode)
+			session.MakeRequest(t, NewRequest(t, "GET", "/login/oauth/device"), http.StatusForbidden)
+			discovery := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/.well-known/openid-configuration"), http.StatusOK), map[string]any{})
+			assert.NotContains(t, discovery, "device_authorization_endpoint")
+			assert.ElementsMatch(t, []string{"authorization_code", "refresh_token"}, discovery["grant_types_supported"])
+		})
+
+		resp := MakeRequest(t, poll(t, app.ClientID, device.DeviceCode), http.StatusOK)
+		assert.NotEmpty(t, DecodeJSON(t, resp, oauth2_provider.AccessTokenResponse{}).AccessToken)
+	})
+
+	t.Run("UserCodeRateLimit", func(t *testing.T) {
+		const failuresKey = "oauth2_device_user_code_failures:1"
+		require.NoError(t, cache.GetCache().Put(failuresKey, "8", 0))
+		defer func() { assert.NoError(t, cache.GetCache().Delete(failuresKey)) }()
+		device := start(t, publicClientID, "")
+		for _, path := range []string{"/login/oauth/device", "/login/oauth/device/confirm"} {
+			req := NewRequestWithValues(t, "POST", path, map[string]string{"user_code": "INVALID"})
+			resp := session.MakeRequest(t, req, http.StatusBadRequest)
+			assert.Equal(t, "The device code is invalid or has expired.", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+		}
+		req := NewRequestWithValues(t, "POST", "/login/oauth/device", map[string]string{"user_code": device.UserCode})
+		resp := session.MakeRequest(t, req, http.StatusBadRequest)
+		assert.Equal(t, "Too many invalid device codes were entered. Please wait a few minutes and try again.", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+	})
 }
 
 func testAccessTokenExchangeWithBasicAuth(t *testing.T) {
@@ -773,6 +918,10 @@ func testRefreshTokenInvalidation(t *testing.T) {
 	assert.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedError))
 	assert.Equal(t, "unauthorized_client", string(parsedError.ErrorCode))
 	assert.Equal(t, "token was already used", parsedError.ErrorDescription)
+
+	req = NewRequestWithValues(t, "POST", "/login/oauth/introspect", map[string]string{"token": parsed.RefreshToken}).
+		AddBasicAuth("da7da3ba-9a13-4167-856f-3899de0b0138", "4MK8Na6R55smdCY0WuCCumZ6hjRPnGY5saWVRHHjJiA=")
+	assert.JSONEq(t, `{"active":false}`, MakeRequest(t, req, http.StatusOK).Body.String())
 }
 
 func testRefreshTokenCrossClientUsage(t *testing.T) {
@@ -879,6 +1028,16 @@ func testOAuthIntrospection(t *testing.T) {
 	req.Header.Add("Authorization", "Basic ZGE3ZGEzYmEtOWExMy00MTY3LTg1NmYtMzg5OWRlMGIwMTM4OjRNSzhOYTZSNTVzbWRDWTBXdUNDdW1aNmhqUlBuR1k1c2FXVlJISGpK")
 	resp = MakeRequest(t, req, http.StatusUnauthorized)
 	assert.Contains(t, resp.Body.String(), "no valid authorization")
+
+	require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 1, ProhibitLogin: true}, "prohibit_login"))
+	defer func() {
+		require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 1}, "prohibit_login"))
+	}()
+	for _, token := range []string{parsed.AccessToken, parsed.RefreshToken} {
+		req = NewRequestWithValues(t, "POST", "/login/oauth/introspect", map[string]string{"token": token}).
+			AddBasicAuth("da7da3ba-9a13-4167-856f-3899de0b0138", "4MK8Na6R55smdCY0WuCCumZ6hjRPnGY5saWVRHHjJiA=")
+		assert.JSONEq(t, `{"active":false}`, MakeRequest(t, req, http.StatusOK).Body.String())
+	}
 }
 
 func testOAuthIntrospectionCrossClientIsolation(t *testing.T) {
@@ -1395,10 +1554,12 @@ func testOAuth2WellKnown(t *testing.T) {
 		assert.Equal(t, "https://try.gitea.io", respMap["issuer"])
 		assert.Equal(t, "https://try.gitea.io/login/oauth/authorize", respMap["authorization_endpoint"])
 		assert.Equal(t, "https://try.gitea.io/login/oauth/access_token", respMap["token_endpoint"])
+		assert.Equal(t, "https://try.gitea.io/login/oauth/device_authorization", respMap["device_authorization_endpoint"])
 		assert.Equal(t, "https://try.gitea.io/login/oauth/keys", respMap["jwks_uri"])
 		assert.Equal(t, "https://try.gitea.io/login/oauth/userinfo", respMap["userinfo_endpoint"])
 		assert.Equal(t, "https://try.gitea.io/login/oauth/introspect", respMap["introspection_endpoint"])
 		assert.Equal(t, []any{"RS256"}, respMap["id_token_signing_alg_values_supported"])
+		assert.Contains(t, respMap["grant_types_supported"], "urn:ietf:params:oauth:grant-type:device_code")
 	})
 
 	t.Run("WellKnownWithIssuer", func(t *testing.T) {
