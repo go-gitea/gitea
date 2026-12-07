@@ -15,6 +15,7 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/ulikunitz/xz"
 )
 
@@ -81,6 +82,43 @@ func TestParsePackage(t *testing.T) {
 
 		return &buf
 	}
+
+	t.Run("FileTypes", func(t *testing.T) {
+		var buf bytes.Buffer
+		gw := gzip.NewWriter(&buf)
+		tw := tar.NewWriter(gw)
+		metadata := createPKGINFOContent(packageName, packageVersion)
+		require.NoError(t, tw.WriteHeader(&tar.Header{Name: ".PKGINFO", Typeflag: tar.TypeReg, Size: int64(len(metadata))}))
+		_, err := tw.Write(metadata)
+		require.NoError(t, err)
+
+		for _, header := range []tar.Header{
+			{Name: "usr/lib/", Typeflag: tar.TypeDir},
+			{Name: "usr/lib/libexample.so.1", Typeflag: tar.TypeReg},
+			{Name: "usr/lib/libexample.so", Typeflag: tar.TypeSymlink, Linkname: "libexample.so.1"},
+			{Name: "usr/lib/libexample-hardlink.so", Typeflag: tar.TypeLink, Linkname: "usr/lib/libexample.so.1"},
+			{Name: "usr/lib/link\nname", Typeflag: tar.TypeSymlink, Linkname: "libexample.so.1"},
+			{Name: "usr/lib/link\rname", Typeflag: tar.TypeLink, Linkname: "libexample.so.1"},
+			{Name: ".BUILDINFO", Typeflag: tar.TypeReg},
+			{Name: ".PKGINFO", Typeflag: tar.TypeSymlink, Linkname: "usr/lib/libexample.so.1"},
+			{Name: "pax_global_header", Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{"comment": "metadata"}},
+		} {
+			require.NoError(t, tw.WriteHeader(&header))
+		}
+		require.NoError(t, tw.Close())
+		require.NoError(t, gw.Close())
+
+		p, err := ParsePackage(bytes.NewReader(buf.Bytes()))
+		require.NoError(t, err)
+		assert.Equal(t, packageName, p.Name)
+		assert.Equal(t, packageVersion, p.Version)
+		assert.Equal(t, []string{
+			"usr/lib/",
+			"usr/lib/libexample.so.1",
+			"usr/lib/libexample.so",
+			"usr/lib/libexample-hardlink.so",
+		}, p.FileMetadata.Files)
+	})
 
 	for _, c := range []string{"gz", "xz", "zst"} {
 		t.Run(c, func(t *testing.T) {
