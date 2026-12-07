@@ -165,9 +165,7 @@ func TestPackageCran(t *testing.T) {
 			// the files API tells the source package from the binary and where the binary belongs
 			req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/packages/%s/cran/%s/%s/files", user.Name, packageName, packageVersion)).
 				AddBasicAuth(user.Name)
-			resp := MakeRequest(t, req, http.StatusOK)
-			var apiFiles []*api.PackageFile
-			DecodeJSON(t, resp, &apiFiles)
+			apiFiles := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []*api.PackageFile{})
 			assert.Len(t, apiFiles, 2)
 			for _, f := range apiFiles {
 				switch f.Name {
