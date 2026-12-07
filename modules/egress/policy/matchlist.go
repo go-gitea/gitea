@@ -22,33 +22,33 @@ type matchList struct {
 	rejected           []string
 }
 
-type portRange struct {
+type PortRange struct {
 	start uint16
 	end   uint16
 }
 
-func (p *portRange) Contains(port uint16) bool {
+func (p *PortRange) Contains(port uint16) bool {
 	return port >= p.start && port <= p.end
 }
 
 type prefixRule struct {
 	prefix     netip.Prefix
-	portRanges []portRange
+	portRanges []PortRange
 }
 
 func (p *prefixRule) Contains(port netip.AddrPort) bool {
-	return p.prefix.Contains(port.Addr()) && slices.ContainsFunc(p.portRanges, func(r portRange) bool {
+	return p.prefix.Contains(port.Addr()) && slices.ContainsFunc(p.portRanges, func(r PortRange) bool {
 		return r.Contains(port.Port())
 	})
 }
 
 type domainRule struct {
 	pattern    string
-	portRanges []portRange
+	portRanges []PortRange
 }
 
 func (p *domainRule) Contains(hostname string, port uint16) bool {
-	return matchDomain(p.pattern, hostname) && slices.ContainsFunc(p.portRanges, func(r portRange) bool {
+	return matchDomainLegacy(p.pattern, hostname) && slices.ContainsFunc(p.portRanges, func(r PortRange) bool {
 		return r.Contains(port)
 	})
 }
@@ -170,7 +170,7 @@ func parseRule(entry string, mode Mode, isBlocklist bool) (listEntry, error) {
 	return classifyTarget(target, portRanges)
 }
 
-func classifyTarget(target string, ranges []portRange) (listEntry, error) {
+func classifyTarget(target string, ranges []PortRange) (listEntry, error) {
 	target = strings.ToLower(strings.TrimSpace(target))
 	target = strings.TrimSuffix(target, ".")
 
@@ -185,7 +185,7 @@ func classifyTarget(target string, ranges []portRange) (listEntry, error) {
 
 var errNotIP = errors.New("not an IP address")
 
-func newPrefixRule(target string, ranges []portRange) (prefixRule, error) {
+func newPrefixRule(target string, ranges []PortRange) (prefixRule, error) {
 	if strings.ContainsRune(target, '/') {
 		prefix, err := netip.ParsePrefix(target)
 		if err != nil {
@@ -229,7 +229,7 @@ func ipShaped(target string) bool {
 
 // newNamedRanges expands a named range alias into one prefixRule per CIDR. ok
 // is false when target is not an alias.
-func newNamedRanges(target string, ranges []portRange) (aliasExpansion, bool) {
+func newNamedRanges(target string, ranges []PortRange) (aliasExpansion, bool) {
 	prefixes, ok := namedRanges()[target]
 	if !ok {
 		return nil, false
@@ -242,7 +242,7 @@ func newNamedRanges(target string, ranges []portRange) (aliasExpansion, bool) {
 }
 
 // newDomainRule classifies a hostname pattern.
-func newDomainRule(target string, ranges []portRange) (domainRule, error) {
+func newDomainRule(target string, ranges []PortRange) (domainRule, error) {
 	if target == "*" {
 		return domainRule{}, fmt.Errorf("catch-all host pattern %q matches every host and is not allowed", target)
 	}
@@ -257,19 +257,19 @@ func newDomainRule(target string, ranges []portRange) (domainRule, error) {
 
 // parsePortSpec parses a port spec: "" means the context default per defaultPorts, "*"
 // all ports, otherwise a port, a "lo-hi" range, or a bracketed "[p|p-p|...]" set.
-func parsePortSpec(spec string, mode Mode, isBlocklist bool) ([]portRange, error) {
+func parsePortSpec(spec string, mode Mode, isBlocklist bool) ([]PortRange, error) {
 	if spec == "" {
 		return defaultPorts(mode, isBlocklist), nil
 	}
 	if spec == "*" {
-		return []portRange{{start: 0, end: 65535}}, nil
+		return []PortRange{{start: 0, end: 65535}}, nil
 	}
 	if strings.HasPrefix(spec, "[") && strings.HasSuffix(spec, "]") {
 		inner := spec[1 : len(spec)-1]
 		if inner == "" {
 			return nil, fmt.Errorf("empty port set %q", spec)
 		}
-		var ranges []portRange
+		var ranges []PortRange
 		for item := range strings.SplitSeq(inner, "|") {
 			r, err := parsePortItem(item)
 			if err != nil {
@@ -283,28 +283,28 @@ func parsePortSpec(spec string, mode Mode, isBlocklist bool) ([]portRange, error
 	if err != nil {
 		return nil, err
 	}
-	return []portRange{r}, nil
+	return []PortRange{r}, nil
 }
 
 // parsePortItem parses "p" or "lo-hi" with 1 <= lo <= hi <= 65535. The parts
 // are trimmed, so a bracketed set may be spaced ("[80 | 443]").
-func parsePortItem(item string) (portRange, error) {
+func parsePortItem(item string) (PortRange, error) {
 	lo, hi, isRange := strings.Cut(item, "-")
 	start, err := parsePort(strings.TrimSpace(lo))
 	if err != nil {
-		return portRange{}, err
+		return PortRange{}, err
 	}
 	end := start
 	if isRange {
 		end, err = parsePort(strings.TrimSpace(hi))
 		if err != nil {
-			return portRange{}, err
+			return PortRange{}, err
 		}
 	}
 	if start > end {
-		return portRange{}, fmt.Errorf("reversed port range %q", item)
+		return PortRange{}, fmt.Errorf("reversed port range %q", item)
 	}
-	return portRange{start: start, end: end}, nil
+	return PortRange{start: start, end: end}, nil
 }
 
 func parsePort(s string) (uint16, error) {
@@ -316,11 +316,11 @@ func parsePort(s string) (uint16, error) {
 }
 
 // defaultPorts: a portless block entry covers every port, a portless allow entry covers every port in Lax mode and only the web ports in Strict.
-func defaultPorts(mode Mode, isBlocklist bool) []portRange {
+func defaultPorts(mode Mode, isBlocklist bool) []PortRange {
 	if isBlocklist || mode == Lax {
-		return []portRange{{start: 0, end: 65535}}
+		return []PortRange{{start: 0, end: 65535}}
 	}
-	return []portRange{{start: 80, end: 80}, {start: 443, end: 443}}
+	return []PortRange{{start: 80, end: 80}, {start: 443, end: 443}}
 }
 
 func NewAllowList(hostList string, mode Mode) *AllowList {
@@ -346,13 +346,13 @@ func (m *matchList) MatchHostname(host string, port uint16) bool {
 	return false
 }
 
-// matchDomain implements the domain-matching model of x/net/http/httpproxy
+// matchDomainLegacy implements the domain-matching model of x/net/http/httpproxy
 // (dot-anchored suffix), like curl's and Go's NO_PROXY:
 //   - "example.com" matches that host and any subdomain, dot-anchored so
 //     "notexample.com" never matches
 //   - "*.example.com" and ".example.com" match only subdomains, apex
 //     excluded — the two spellings are equivalent, mirroring httpproxy's normalization
-func matchDomain(pattern, host string) bool {
+func matchDomainLegacy(pattern, host string) bool {
 	if strings.HasPrefix(pattern, "*.") || strings.HasPrefix(pattern, ".") {
 		suffix := strings.TrimPrefix(pattern, "*")
 		return strings.HasSuffix(host, suffix) && len(host) > len(suffix)
