@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/gob"
-	"slices"
 
 	"gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
@@ -15,7 +14,6 @@ import (
 	"gitea.dev/modules/util"
 
 	"github.com/go-webauthn/webauthn/protocol"
-	"github.com/go-webauthn/webauthn/protocol/webauthncose"
 	"github.com/go-webauthn/webauthn/webauthn"
 )
 
@@ -44,15 +42,6 @@ func Init() {
 			ExtensionsUnsolicitedOutputPolicy: protocol.UnsolicitedOutputPolicyIgnore,
 		},
 	}
-}
-
-// CredentialParameters lists the algorithms offered for new credentials, ML-DSA first
-func CredentialParameters() []protocol.CredentialParameter {
-	return slices.Concat([]protocol.CredentialParameter{
-		{Type: protocol.PublicKeyCredentialType, Algorithm: webauthncose.AlgMLDSA44},
-		{Type: protocol.PublicKeyCredentialType, Algorithm: webauthncose.AlgMLDSA65},
-		{Type: protocol.PublicKeyCredentialType, Algorithm: webauthncose.AlgMLDSA87},
-	}, webauthn.CredentialParametersDefault())
 }
 
 // user represents an implementation of webauthn.User based on User model

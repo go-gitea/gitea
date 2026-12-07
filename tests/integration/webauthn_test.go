@@ -16,7 +16,6 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/go-webauthn/webauthn/protocol"
-	"github.com/go-webauthn/webauthn/protocol/webauthncose"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,12 +29,7 @@ func TestWebAuthnUserVerification(t *testing.T) {
 	req := NewRequestWithValues(t, "POST", "/user/settings/security/webauthn/request_register", map[string]string{"name": "test-key"})
 	creation := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &protocol.CredentialCreation{})
 	assert.Equal(t, protocol.VerificationRequired, creation.Response.AuthenticatorSelection.UserVerification)
-	params := creation.Response.Parameters
-	require.Len(t, params, 3+len(webauthn.CredentialParametersDefault()))
-	assert.Equal(t, webauthncose.AlgMLDSA44, params[0].Algorithm)
-	assert.Equal(t, webauthncose.AlgMLDSA65, params[1].Algorithm)
-	assert.Equal(t, webauthncose.AlgMLDSA87, params[2].Algorithm)
-	assert.Equal(t, webauthn.CredentialParametersDefault(), params[3:])
+	assert.Equal(t, webauthn.CredentialParametersPQCRecommendedL3(), creation.Response.Parameters)
 
 	session = loginUserWithPassword(t, "user32", "notpassword") // user32 has a webauthn credential
 	req = NewRequest(t, "GET", "/user/webauthn/assertion")
