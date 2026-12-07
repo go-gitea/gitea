@@ -33,7 +33,7 @@ func getPullPolicyRepository(ctx context.Context, pr *issues_model.PullRequest) 
 }
 
 func isPullBranchOutdated(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest) (bool, error) {
-	if !pb.BlockOnOutdatedBranch {
+	if !pb.BlockOnOutdatedBranch || pb.RequireMergeQueue { // the queue tests against the latest base
 		return false, nil
 	}
 	stack, err := issues_model.GetPullRequestStack(ctx, pr.ID)

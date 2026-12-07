@@ -43,6 +43,14 @@ func Init() error {
 		return fmt.Errorf("invalid [repository.pull-request] MERGE_QUEUE_BRANCH_PREFIX, %q is not a valid ref", ref)
 	}
 	notify_service.RegisterNotifier(&notifier{})
+	pull_service.ScheduleMergeQueue = addToQueue
+	pull_service.RemoveStackMergeQueueEntry = func(ctx context.Context, entry *pull_model.MergeQueueEntry, doer *user_model.User) error {
+		repo, err := repo_model.GetRepositoryByID(ctx, entry.RepoID)
+		if err != nil {
+			return err
+		}
+		return removeEntry(ctx, repo, entry, nil, doer, issues_model.MergeQueueRemovedByUser)
+	}
 	worker := queue.CreateUniqueQueue(graceful.GetManager().ShutdownContext(), "merge_queue", handleBranches)
 	if worker == nil {
 		return errors.New("unable to create merge_queue queue")
@@ -53,6 +61,13 @@ func Init() error {
 }
 
 func CheckAllQueues(ctx context.Context) error {
+	landings, err := pull_model.GetMergeQueueLandingBranches(ctx) // an interrupted pass can leave one on an emptied queue
+	if err != nil {
+		return err
+	}
+	for _, branch := range landings {
+		addToQueue(branch.RepoID, branch.Branch)
+	}
 	return scheduleQueues(ctx, builder.NewCond())
 }
 
@@ -101,11 +116,16 @@ type queueState struct {
 	rule    *git_model.ProtectedBranch
 	branch  string
 	entries []*QueueEntry
+	landing *pull_model.MergeQueueLanding // left by an interrupted pass
 }
 
 func processQueue(ctx context.Context, repoID int64, branch string) error {
 	rows, err := pull_model.GetMergeQueueEntries(ctx, repoID, branch)
-	if err != nil || len(rows) == 0 {
+	if err != nil {
+		return err
+	}
+	landing, err := pull_model.GetMergeQueueLanding(ctx, repoID, branch)
+	if err != nil || (len(rows) == 0 && landing == nil) {
 		return err
 	}
 	repo, err := repo_model.GetRepositoryByID(ctx, repoID)
@@ -128,9 +148,18 @@ func processQueue(ctx context.Context, repoID int64, branch string) error {
 	if err := repo.LoadUnits(ctx); err != nil {
 		return err
 	}
-	state := &queueState{repo: repo, gitRepo: gitRepo, rule: rule, branch: branch, entries: entries}
-	if err := state.dropStaleEntries(ctx); err != nil || len(state.entries) == 0 {
+	state := &queueState{repo: repo, gitRepo: gitRepo, rule: rule, branch: branch, entries: entries, landing: landing}
+	if err := state.dropStaleEntries(ctx); err != nil { // completes a landing that reached the base
 		return err
+	}
+	if landing != nil && !slices.ContainsFunc(state.entries, func(entry *QueueEntry) bool { return landing.Contains(entry.ID) }) {
+		if !state.retireLanding(ctx, landing) {
+			return nil // CheckAllQueues retries, as a new landing needs the row gone
+		}
+		state.landing = nil
+	}
+	if len(state.entries) == 0 {
+		return nil
 	}
 	base, err := gitRepo.GetBranchCommitID(ctx, branch)
 	if git.IsErrNotExist(err) {
@@ -157,9 +186,24 @@ func (s *queueState) dropStaleEntries(ctx context.Context) error {
 		case pr == nil:
 			reason = issues_model.MergeQueueRemovedClosed
 		case pr.HasMerged:
-			reason = util.Iif(pr.MergedCommitID == entry.GroupHeadSHA, issues_model.MergeQueueRemovedMerged, issues_model.MergeQueueRemovedAlreadyMerged)
+			landed := pr.MergedCommitID == entry.GroupHeadSHA
+			if s.landing != nil && s.landing.Landed(entry.ID, pr.MergedCommitID) {
+				landed = true
+				if err := s.noteLandedWithoutCommit(ctx, entry); err != nil {
+					return err // only database errors, which stall every queue pass anyway
+				}
+			}
+			reason = util.Iif(landed, issues_model.MergeQueueRemovedMerged, issues_model.MergeQueueRemovedAlreadyMerged)
 		case disabled:
 			reason = issues_model.MergeQueueRemovedNotMergeable
+		case entry.StackOperationID != 0:
+			stale, err := entry.StackStaleReason(ctx, s.gitRepo)
+			if err != nil {
+				return err
+			} else if reason = stale; reason == "" {
+				live = append(live, entry)
+				continue
+			}
 		case pr.BaseBranch != s.branch:
 			reason = issues_model.MergeQueueRemovedBaseChanged
 		case pr.Issue.IsClosed:
@@ -188,9 +232,21 @@ func (s *queueState) dropStaleEntries(ctx context.Context) error {
 	return nil
 }
 
+// validateChain returns the built entries that still chain onto base. The first entry may also sit on an earlier base
+// that differs only in test-neutral files, as its tests still hold; it is rebuilt on base when it lands.
 func (s *queueState) validateChain(ctx context.Context, base string) ([]*QueueEntry, error) {
 	for i, entry := range s.entries {
-		if entry.BaseSHA != base || entry.GroupRef != pull_model.MergeQueueGroupRef(s.branch, entry.PullRequest.Index, base) {
+		valid := entry.IsBuilt() && entry.GroupRef == pull_model.MergeQueueGroupRef(s.branch, entry.PullRequest.Index, entry.BaseSHA)
+		if valid && entry.BaseSHA != base {
+			valid = false
+			if i == 0 { // later entries must chain onto the tested group ahead of them
+				var err error
+				if valid, err = s.testNeutral(ctx, entry.BaseSHA, base); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if !valid {
 			return s.entries[:i], s.invalidateFrom(ctx, i)
 		}
 		base = entry.GroupHeadSHA
@@ -290,11 +346,18 @@ func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, 
 	if err != nil || len(group) == 0 {
 		return false, err
 	}
-	cfg := s.rule.MergeQueue
-	cutoff := timeutil.TimeStampNow().AddDuration(-time.Duration(cfg.MinEntriesToMergeWaitMinutes) * time.Minute)
-	if len(group) < cfg.MinEntriesToMerge && !slices.ContainsFunc(group, func(entry *QueueEntry) bool {
-		return entry.CreatedUnix <= cutoff
-	}) {
+	landingWorkflow := s.rule.MergeQueue.LandingWorkflow != ""
+	prepared := group[0].BaseSHA != base || landingWorkflow // lands through a landing
+	if prepared {
+		frozen, err := s.landingGroup(ctx, group, base)
+		if err != nil {
+			return false, err
+		}
+		if prepared = frozen != nil && s.largeEnough(frozen); prepared {
+			group = frozen
+		}
+	}
+	if !s.largeEnough(group) {
 		return false, nil
 	}
 	for i, entry := range group {
@@ -304,8 +367,29 @@ func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, 
 			return false, s.dropEntry(ctx, i, issues_model.MergeQueueRemovedNotMergeable)
 		}
 	}
-	if err := pull_service.MergeQueuePullRequests(ctx, group); err != nil {
+	if !prepared && (group[0].BaseSHA != base || landingWorkflow) {
+		return false, s.prepareLanding(ctx, group, base) // a later pass lands it, with everything the preparation may have outlasted reloaded
+	}
+	var push *pull_service.MergeQueueLandingPush
+	if prepared {
+		if landingWorkflow {
+			if decided, err := s.awaitLandingWorkflow(ctx, group); err != nil || !decided {
+				return false, err
+			}
+		}
+		var allowed bool
+		if push, allowed, err = s.landingPush(ctx, group, base); err != nil {
+			return false, err
+		} else if !allowed {
+			return false, s.failLandingAttempt(ctx, "the branch rule no longer allows the landing commit or its tags")
+		}
+	}
+	if err := pull_service.MergeQueuePullRequests(ctx, group, push); err != nil {
 		if rejected, ok := errors.AsType[*git.ErrPushRejected](err); ok && !strings.Contains(rejected.Message, private.InternalServerConnectionError) {
+			if push != nil && s.landing.Outcome == pull_model.MergeQueueLandingCommit {
+				log.Warn("Merge queue landing %d rejected: %v", s.landing.ID, err) // pull requests see no hook output
+				return false, s.failLandingAttempt(ctx, "the branch rejected the landing commit or its tags")
+			}
 			last := len(group) - 1
 			log.Warn("Merge queue push of %-v rejected: %v", group[last].PullRequest, err)
 			return false, s.dropEntry(ctx, last, issues_model.MergeQueueRemovedNotMergeable)
@@ -316,11 +400,25 @@ func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, 
 		if !entry.PullRequest.HasMerged {
 			continue
 		}
+		if push != nil {
+			if err := s.noteLandedWithoutCommit(ctx, entry); err != nil {
+				return true, err // the next pass recovers the landed entry and comments again
+			}
+		}
 		if err := s.removeEntries(ctx, issues_model.MergeQueueRemovedMerged, entry); err != nil {
 			return true, err
 		}
 	}
 	return true, nil
+}
+
+// largeEnough reports whether a group meets the minimum size, or waited long enough for it.
+func (s *queueState) largeEnough(group []*QueueEntry) bool {
+	cfg := s.rule.MergeQueue
+	cutoff := timeutil.TimeStampNow().AddDuration(-time.Duration(cfg.MinEntriesToMergeWaitMinutes) * time.Minute)
+	return len(group) >= cfg.MinEntriesToMerge || slices.ContainsFunc(group, func(entry *QueueEntry) bool {
+		return entry.CreatedUnix <= cutoff
+	})
 }
 
 func (s *queueState) buildEntries(ctx context.Context, base string) error {
@@ -375,13 +473,21 @@ func (s *queueState) removeEntries(ctx context.Context, reason issues_model.Merg
 }
 
 func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, pr *issues_model.PullRequest, doer *user_model.User, reason issues_model.MergeQueueRemovalReason) error {
+	pulls, err := entryPulls(ctx, entry, pr)
+	if err != nil {
+		return err
+	}
 	deleted, err := db.WithTx2(ctx, func(ctx context.Context) (bool, error) {
-		deleted, err := pull_model.DeleteMergeQueueEntry(ctx, entry.PullID)
-		if err != nil || !deleted || pr == nil || reason == issues_model.MergeQueueRemovedMerged || reason == issues_model.MergeQueueRemovedAlreadyMerged {
+		deleted, err := pull_model.DeleteMergeQueueEntry(ctx, entry)
+		if err != nil || !deleted || reason == issues_model.MergeQueueRemovedMerged || reason == issues_model.MergeQueueRemovedAlreadyMerged {
 			return deleted, err
 		}
-		_, err = issues_model.CreatePullRequestComment(ctx, issues_model.CommentTypePRRemovedFromMergeQueue, pr, doer, string(reason))
-		return true, err
+		for _, pr := range pulls {
+			if _, err := issues_model.CreatePullRequestComment(ctx, issues_model.CommentTypePRRemovedFromMergeQueue, pr, doer, string(reason)); err != nil {
+				return false, err
+			}
+		}
+		return true, nil
 	})
 	if err != nil || !deleted {
 		return err
@@ -389,11 +495,41 @@ func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_m
 	if entry.IsBuilt() {
 		destroyGroup(ctx, repo, doer, entry, util.Iif(reason == issues_model.MergeQueueRemovedMerged, "merged", "dequeued"))
 	}
-	if pr != nil {
+	for _, pr := range pulls {
 		notify_service.PullRequestMergeQueueChanged(ctx, doer, pr, api.HookIssueDequeued, reason)
 	}
-	if reason == issues_model.MergeQueueRemovedMerged {
+	if entry.StackOperationID != 0 {
+		pull_service.WakeStackOperation(entry.StackOperationID) // the stack operation confirms or reports the result and owns the layer branches
+	} else if reason == issues_model.MergeQueueRemovedMerged {
 		repo_service.DeleteBranchAfterMergeIfNeeded(ctx, doer, repo, pr, nil)
 	}
 	return nil
+}
+
+// entryPulls returns the pull requests an entry lands: the layers of a stack landing, or its own pull request.
+func entryPulls(ctx context.Context, entry *pull_model.MergeQueueEntry, pr *issues_model.PullRequest) ([]*issues_model.PullRequest, error) {
+	if entry.StackOperationID == 0 {
+		if pr == nil {
+			return nil, nil
+		}
+		return []*issues_model.PullRequest{pr}, nil
+	}
+	members, err := pull_model.GetMergeQueueMembers(ctx, entry.ID)
+	if err != nil {
+		return nil, err
+	}
+	pulls := make([]*issues_model.PullRequest, 0, len(members))
+	for _, member := range members {
+		pr, err := issues_model.GetPullRequestByID(ctx, member.PullID)
+		if issues_model.IsErrPullRequestNotExist(err) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		if err := pr.LoadIssue(ctx); err != nil {
+			return nil, err
+		}
+		pulls = append(pulls, pr)
+	}
+	return pulls, nil
 }

@@ -34,9 +34,62 @@ type MergeQueueEntry struct {
 	Position    int
 	PullRequest *issues_model.PullRequest
 	Enqueuer    *user_model.User
+	Members     []*MergeQueueMember // the layers of a stack landing, bottom first, ending with PullRequest
+}
+
+type MergeQueueMember struct {
+	*pull_model.MergeQueueMember
+	PullRequest *issues_model.PullRequest
+}
+
+// LoadMembers loads the layers of a stack landing; an ordinary entry has none.
+func (entry *MergeQueueEntry) LoadMembers(ctx context.Context) error {
+	if entry.StackOperationID == 0 || entry.Members != nil {
+		return nil
+	}
+	rows, err := pull_model.GetMergeQueueMembers(ctx, entry.ID)
+	if err != nil {
+		return err
+	}
+	members := make([]*MergeQueueMember, len(rows))
+	for i, row := range rows {
+		pr := entry.PullRequest
+		if pr == nil || pr.ID != row.PullID {
+			if pr, err = issues_model.GetPullRequestByID(ctx, row.PullID); issues_model.IsErrPullRequestNotExist(err) {
+				members[i] = &MergeQueueMember{MergeQueueMember: row} // the queue drops the entry
+				continue
+			} else if err != nil {
+				return err
+			}
+			if err := pr.LoadIssue(ctx); err != nil {
+				return err
+			}
+			if err := pr.LoadBaseRepo(ctx); err != nil {
+				return err
+			}
+		}
+		members[i] = &MergeQueueMember{MergeQueueMember: row, PullRequest: pr}
+	}
+	entry.Members = members
+	return nil
+}
+
+// Pulls returns the pull requests that land with the entry, bottom first.
+func (entry *MergeQueueEntry) Pulls() []*issues_model.PullRequest {
+	if entry.StackOperationID == 0 {
+		return []*issues_model.PullRequest{entry.PullRequest}
+	}
+	pulls := make([]*issues_model.PullRequest, len(entry.Members))
+	for i, member := range entry.Members {
+		pulls[i] = member.PullRequest
+	}
+	return pulls
 }
 
 func (entry *MergeQueueEntry) RestoreInterruptedMerge(ctx context.Context) error {
+	if entry.StackOperationID != 0 {
+		return entry.restoreInterruptedStackMerge(ctx)
+	}
 	pr := entry.PullRequest
 	if pr == nil || pr.HasMerged || pr.Issue.IsClosed || pr.MergedCommitID == "" {
 		return nil
@@ -68,21 +121,42 @@ func (entry *MergeQueueEntry) IsBlocked(ctx context.Context, gitRepo *git.Reposi
 	if !git_model.IsUserMergeWhitelisted(ctx, rule, entry.Enqueuer.ID, perm) {
 		return true, nil
 	}
-	if noDeps, err := issues_model.IssueNoDependenciesLeft(ctx, pr.Issue); err != nil || !noDeps {
-		return !noDeps, err
-	}
-	if pr.IsWorkInProgress(ctx) || checkPullReviews(ctx, rule, pr) != nil || !issue_service.HasAllRequiredCodeownerReviews(ctx, rule, pr) {
-		return true, nil
+	for _, pr := range entry.Pulls() {
+		if noDeps, err := issues_model.IssueNoDependenciesLeft(ctx, pr.Issue); err != nil || !noDeps {
+			return !noDeps, err
+		}
+		if pr.IsWorkInProgress(ctx) || checkPullReviews(ctx, rule, pr) != nil || !issue_service.HasAllRequiredCodeownerReviews(ctx, rule, pr) {
+			return true, nil
+		}
 	}
 	if !entry.IsBuilt() {
 		return false, nil
 	}
-	_, err = CheckFileProtection(ctx, gitRepo, pr.BaseBranch, entry.BaseSHA, entry.GroupHeadSHA, rule.GetProtectedFilePatterns(), 1, nil) // the final push skips this check when the last enqueuer can bypass protection
+	_, err = CheckFileProtection(ctx, gitRepo, entry.BaseBranch, entry.BaseSHA, entry.GroupHeadSHA, rule.GetProtectedFilePatterns(), 1, nil) // the final push skips this check when the last enqueuer can bypass protection
 	if IsErrFilePathProtected(err) {
 		return true, nil
 	}
 	return false, err
 }
+
+// mergeQueueBuildFailure returns why a failed merge removes the pull request from the queue, or empty for other errors.
+func mergeQueueBuildFailure(pr *issues_model.PullRequest, err error) issues_model.MergeQueueRemovalReason {
+	switch {
+	case err == nil:
+		return ""
+	case IsErrMergeConflicts(err) || IsErrRebaseConflicts(err) || IsErrMergeUnrelatedHistories(err):
+		return issues_model.MergeQueueRemovedConflict
+	case gitcmd.IsErrorExitCode(err, 1) || errors.Is(err, util.ErrInvalidArgument):
+		log.Error("Merge queue build of %-v failed: %v", pr, err)
+		return issues_model.MergeQueueRemovedNotMergeable
+	}
+	return ""
+}
+
+type (
+	MergeQueueBuild       = pull_model.MergeQueueBuild
+	MergeQueueMemberBuild = pull_model.MergeQueueMemberBuild
+)
 
 func (entry *MergeQueueEntry) CreateMergeQueueCommit(ctx context.Context, gitRepo *git.Repository, rule *git_model.ProtectedBranch, base string) (issues_model.MergeQueueRemovalReason, error) {
 	if blocked, err := entry.IsBlocked(ctx, gitRepo, rule); err != nil {
@@ -90,15 +164,50 @@ func (entry *MergeQueueEntry) CreateMergeQueueCommit(ctx context.Context, gitRep
 	} else if blocked {
 		return issues_model.MergeQueueRemovedNotMergeable, nil
 	}
-	pr, mergeStyle := entry.PullRequest, rule.MergeQueue.MergeMethod
+	ref := pull_model.MergeQueueGroupRef(entry.BaseBranch, entry.PullRequest.Index, base)
+	build, reason, err := entry.buildMergeQueueCommit(ctx, gitRepo, rule.MergeQueue.MergeMethod, base, ref, fmt.Sprintf("refs/stack-operations/%d/queue-", entry.StackOperationID))
+	if err != nil || reason != "" {
+		return reason, err
+	}
+	for i, member := range entry.Members {
+		member.BaseSHA, member.CandidateSHA = build.Members[i].BaseSHA, build.Members[i].CandidateSHA
+		if err := pull_model.UpdateMergeQueueMember(ctx, member.MergeQueueMember); err != nil {
+			return "", err
+		}
+	}
+	entry.BaseSHA, entry.GroupHeadSHA, entry.GroupRef = base, build.HeadSHA, ref
+	return "", nil
+}
+
+// RebuildMergeQueueGroup rebuilds tested entries on a base that moved since they were built, keeping the commits under
+// refPrefix. When an entry no longer builds, it returns that entry's index and why, and no builds.
+func RebuildMergeQueueGroup(ctx context.Context, gitRepo *git.Repository, style repo_model.MergeStyle, entries []*MergeQueueEntry, base, refPrefix string) ([]*MergeQueueBuild, int, issues_model.MergeQueueRemovalReason, error) {
+	builds := make([]*MergeQueueBuild, len(entries))
+	for i, entry := range entries {
+		build, reason, err := entry.buildMergeQueueCommit(ctx, gitRepo, style, base, fmt.Sprintf("%sgroup-%d", refPrefix, entry.ID), refPrefix+"pr-")
+		if err != nil || reason != "" {
+			return nil, i, reason, err
+		}
+		builds[i], base = build, build.HeadSHA
+	}
+	return builds, -1, "", nil
+}
+
+// buildMergeQueueCommit builds the entry on base into ref; stack layers keep their commits in refs named by
+// memberRefPrefix and the pull request ID.
+func (entry *MergeQueueEntry) buildMergeQueueCommit(ctx context.Context, gitRepo *git.Repository, mergeStyle repo_model.MergeStyle, base, ref, memberRefPrefix string) (*MergeQueueBuild, issues_model.MergeQueueRemovalReason, error) {
+	if entry.StackOperationID != 0 {
+		return entry.buildStackMergeQueueCommit(ctx, mergeStyle, base, ref, memberRefPrefix)
+	}
+	pr := entry.PullRequest
 	message, body, err := GetDefaultMergeMessage(ctx, gitRepo, pr, mergeStyle)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	if mergeStyle == repo_model.MergeStyleSquash {
 		squashCommitMessages, err := GetSquashMergeCommitMessages(ctx, pr)
 		if err != nil {
-			return "", err
+			return nil, "", err
 		}
 		body = git.CommitMessageMerge(squashCommitMessages, body)
 	}
@@ -108,36 +217,30 @@ func (entry *MergeQueueEntry) CreateMergeQueueCommit(ctx context.Context, gitRep
 
 	mergeCtx, cancel, err := createTemporaryRepoForMerge(ctx, pr, entry.Enqueuer, entry.HeadSHA, &Target{Repo: pr.BaseRepo, Branch: pr.BaseBranch, baseCommit: base})
 	if IsErrSHADoesNotMatch(err) {
-		return issues_model.MergeQueueRemovedHeadChanged, nil
+		return nil, issues_model.MergeQueueRemovedHeadChanged, nil
 	} else if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	defer cancel()
 	if err := doMergeStyle(mergeCtx, mergeStyle, message); err != nil {
-		switch {
-		case IsErrMergeConflicts(err) || IsErrRebaseConflicts(err) || IsErrMergeUnrelatedHistories(err):
-			return issues_model.MergeQueueRemovedConflict, nil
-		case gitcmd.IsErrorExitCode(err, 1) || errors.Is(err, util.ErrInvalidArgument):
-			log.Error("CreateMergeQueueCommit %-v: %v", pr, err)
-			return issues_model.MergeQueueRemovedNotMergeable, nil
+		if reason := mergeQueueBuildFailure(pr, err); reason != "" {
+			return nil, reason, nil
 		}
-		return "", err
+		return nil, "", err
 	}
 	commitID, err := git.GetFullCommitID(ctx, mergeCtx.tmpRepo, tmpRepoBaseBranch)
 	if err != nil {
-		return "", fmt.Errorf("CreateMergeQueueCommit: %w", err)
+		return nil, "", fmt.Errorf("buildMergeQueueCommit: %w", err)
 	}
 	if setting.LFS.StartServer {
 		if err := LFSPush(ctx, mergeCtx.tmpRepo, commitID, base, pr); err != nil {
-			return "", err
+			return nil, "", err
 		}
 	}
-	ref := pull_model.MergeQueueGroupRef(pr.BaseBranch, pr.Index, base)
 	if err := git.FetchRemoteCommitUpdateRef(ctx, pr.BaseRepo, mergeCtx.tmpRepo, git.BranchPrefix+tmpRepoBaseBranch, ref); err != nil {
-		return "", fmt.Errorf("CreateMergeQueueCommit: fetch into %s: %w", ref, err)
+		return nil, "", fmt.Errorf("buildMergeQueueCommit: fetch into %s: %w", ref, err)
 	}
-	entry.BaseSHA, entry.GroupHeadSHA, entry.GroupRef = base, commitID, ref
-	return "", nil
+	return &MergeQueueBuild{BaseSHA: base, HeadSHA: commitID, Ref: ref}, "", nil
 }
 
 func MergeQueueRequiredContexts(required []string) []string {
@@ -151,18 +254,70 @@ func MergeQueueRequiredContexts(required []string) []string {
 	return adapted
 }
 
-func MergeQueuePullRequests(ctx context.Context, entries []*MergeQueueEntry) (err error) {
+// queuedLanding is one pull request that an entry lands, with the commit it lands as.
+type queuedLanding struct {
+	entry                                     *MergeQueueEntry
+	pr                                        *issues_model.PullRequest
+	headSHA, baseSHA, candidateSHA, mergeBase string
+}
+
+// landings returns the pull requests the entry lands, as the tested build or as build when it was rebuilt.
+func (entry *MergeQueueEntry) landings(build *MergeQueueBuild) []queuedLanding {
+	if entry.StackOperationID == 0 {
+		baseSHA, candidateSHA := entry.BaseSHA, entry.GroupHeadSHA
+		if build != nil {
+			baseSHA, candidateSHA = build.BaseSHA, build.HeadSHA
+		}
+		return []queuedLanding{{entry: entry, pr: entry.PullRequest, headSHA: entry.HeadSHA, baseSHA: baseSHA, candidateSHA: candidateSHA}}
+	}
+	landings := make([]queuedLanding, len(entry.Members))
+	for i, member := range entry.Members {
+		baseSHA, candidateSHA := member.BaseSHA, member.CandidateSHA
+		if build != nil {
+			baseSHA, candidateSHA = build.Members[i].BaseSHA, build.Members[i].CandidateSHA
+		}
+		landings[i] = queuedLanding{entry: entry, pr: member.PullRequest, headSHA: member.HeadSHA, baseSHA: baseSHA, candidateSHA: candidateSHA, mergeBase: member.ParentSHA}
+	}
+	return landings
+}
+
+// MergeQueueLandingPush lands a group as a merge queue landing prepared it: rebuilt on a base that moved in
+// test-neutral files since the group was tested, or topped with a landing commit and tags.
+type MergeQueueLandingPush struct {
+	BaseSHA       string             // the base the landing was prepared on
+	Ref           string             // holds the commit the base moves to
+	Builds        []*MergeQueueBuild // what each entry's pull requests land as
+	ExtraRefspecs []string           // tags, pushed atomically with the base
+}
+
+// MergeQueuePullRequests pushes the group to the base branch, as tested or as the landing prepared it when it is set.
+func MergeQueuePullRequests(ctx context.Context, entries []*MergeQueueEntry, rebuild *MergeQueueLandingPush) (err error) {
 	last := entries[len(entries)-1]
 	repo, baseBranch := last.PullRequest.BaseRepo, last.PullRequest.BaseBranch
-	for _, entry := range entries {
-		release, err := globallock.Lock(ctx, getPullWorkingLockKey(entry.PullID))
+	if last.StackOperationID != 0 {
+		baseBranch = last.BaseBranch // the top layer targets the layer below
+	}
+	source, lease, extra := last.GroupRef, entries[0].BaseSHA, []string(nil)
+	if rebuild != nil {
+		source, lease, extra = rebuild.Ref, rebuild.BaseSHA, rebuild.ExtraRefspecs
+	}
+	var landings []queuedLanding
+	for i, entry := range entries {
+		var build *MergeQueueBuild
+		if rebuild != nil {
+			build = rebuild.Builds[i]
+		}
+		landings = append(landings, entry.landings(build)...)
+	}
+	for _, landing := range landings {
+		release, err := globallock.Lock(ctx, getPullWorkingLockKey(landing.pr.ID))
 		if err != nil {
 			return err
 		}
 		defer release()
 	}
-	for _, entry := range entries {
-		pr, err := issues_model.GetPullRequestByID(ctx, entry.PullID)
+	for _, landing := range landings {
+		pr, err := issues_model.GetPullRequestByID(ctx, landing.pr.ID)
 		if err != nil {
 			return err
 		}
@@ -172,34 +327,40 @@ func MergeQueuePullRequests(ctx context.Context, entries []*MergeQueueEntry) (er
 		if pr.HasMerged || pr.Issue.IsClosed {
 			return fmt.Errorf("MergeQueuePullRequests: %-v was merged or closed", pr)
 		}
-		if pr.BaseBranch != baseBranch {
+		if landing.entry.StackOperationID == 0 && pr.BaseBranch != baseBranch { // stack layers target the layer below
 			return fmt.Errorf("MergeQueuePullRequests: %-v no longer targets %s", pr, baseBranch)
 		}
 		headSHA, err := git.GetFullCommitID(ctx, repo, pr.GetGitHeadRefName())
 		if err != nil {
 			return err
-		} else if headSHA != entry.HeadSHA {
-			return ErrSHADoesNotMatch{GivenSHA: entry.HeadSHA, CurrentSHA: headSHA}
+		} else if headSHA != landing.headSHA {
+			return ErrSHADoesNotMatch{GivenSHA: landing.headSHA, CurrentSHA: headSHA}
 		}
 	}
 	defer func() {
 		if err == nil {
 			return
 		}
-		for _, entry := range entries {
-			clearUnmergedIntent(ctx, entry.PullRequest)
+		for _, landing := range landings {
+			clearUnmergedIntent(ctx, landing.pr)
 		}
 	}()
-	for _, entry := range entries {
-		entry.PullRequest.MergedBaseCommitID = entry.BaseSHA
-		if err := recordMergeIntent(ctx, entry.PullRequest, entry.Enqueuer, entry.GroupHeadSHA, false); err != nil {
+	for _, landing := range landings {
+		pr := landing.pr
+		pr.MergedBaseCommitID = landing.baseSHA
+		if landing.entry.StackOperationID != 0 {
+			pr.MergedRepoID, pr.MergedBranch, pr.MergeBase = repo.ID, baseBranch, landing.mergeBase
+		}
+		if err := recordMergeIntent(ctx, pr, landing.entry.Enqueuer, landing.candidateSHA, false); err != nil {
 			return fmt.Errorf("MergeQueuePullRequests: %w", err)
 		}
 	}
 	baseRef := git.BranchPrefix + baseBranch
 	if err := git.PushManaged(ctx, repo, repo, git.PushOptions{
-		Branch:         last.GroupRef + ":" + baseRef, // git resolves a bare SHA to a same-named branch first, the lease rejects a base rewound since the build
-		ForceWithLease: baseRef + ":" + entries[0].BaseSHA,
+		Branch:         source + ":" + baseRef, // git resolves a bare SHA to a same-named branch first, the lease rejects a base rewound since the build
+		ForceWithLease: baseRef + ":" + lease,
+		ExtraRefspecs:  extra,
+		Atomic:         len(extra) > 0,
 		Env:            repo_module.FullPushingEnvironment(last.Enqueuer, last.Enqueuer, repo, repo.Name, last.PullID, last.PullRequest.Index),
 	}); err != nil {
 		if rejected, ok := errors.AsType[*git.ErrPushRejected](err); ok && (strings.Contains(rejected.StdErr, "(stale info)") || strings.Contains(rejected.StdErr, "incorrect old value provided")) {
@@ -208,9 +369,9 @@ func MergeQueuePullRequests(ctx context.Context, entries []*MergeQueueEntry) (er
 		return fmt.Errorf("MergeQueuePullRequests: push to %s: %w", baseBranch, err)
 	}
 
-	for _, entry := range entries {
-		pr := entry.PullRequest
-		pr.HasMerged, err = MarkAsMerged(ctx, pr, pr.MergedCommitID, pr.MergedUnix, entry.Enqueuer, pr.Status)
+	for _, landing := range landings {
+		pr := landing.pr
+		pr.HasMerged, err = MarkAsMerged(ctx, pr, pr.MergedCommitID, pr.MergedUnix, landing.entry.Enqueuer, pr.Status)
 		if err != nil {
 			log.Error("MarkAsMerged %-v: %v", pr, err)
 		}

@@ -1530,6 +1530,8 @@ func Routes() *web.Router {
 						})
 					})
 				}, mustAllowPulls, reqRepoReader(unit.TypeCode), context.ReferencesGitRepo())
+				m.Post("/merge-queue-landings/{id}", reqToken(), reqRepoWriter(unit.TypeCode), mustNotBeArchived,
+					bind(api.SubmitMergeQueueLandingOption{}), repo.SubmitMergeQueueLanding)
 				m.Combo("/merge-queue/*", mustAllowPulls, reqRepoReader(unit.TypeCode)).Get(repo.ListMergeQueue).
 					Delete(reqToken(), reqRepoAdmin(), mustNotBeArchived, repo.ClearMergeQueue)
 				m.Group("/commits", func() {

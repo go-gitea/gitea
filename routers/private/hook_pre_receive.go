@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"slices"
 
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -14,6 +15,7 @@ import (
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/glob"
 	"gitea.dev/modules/private"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/util"
@@ -96,9 +98,11 @@ func HookPreReceive(ctx *gitea_context.PrivateContext) {
 		case refFullName.IsBranch():
 			preReceiveBranch(ourCtx, oldCommitID, newCommitID, refFullName)
 		case refFullName.IsTag():
-			preReceiveTag(ourCtx, refFullName)
+			preReceiveTag(ourCtx, newCommitID, refFullName)
 		case refFullName.IsFor():
 			preReceiveFor(ourCtx, refFullName)
+		case pull_model.IsMergeQueueLandingRef(refFullName.String()):
+			ourCtx.PrivateUserErrorf(http.StatusForbidden, "Ref %s is reserved for the merge queue", refFullName)
 		default:
 			ourCtx.assertCanWriteRef(refFullName)
 		}
@@ -310,7 +314,26 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 				ctx.PrivateInternalErrorf("Unable to get merge queue entry of pull request %d: %v", pr.ID, err)
 				return
 			}
-			if entry == nil || entry.BaseBranch != branchName || entry.GroupHeadSHA != newCommitID || entry.State != pull_model.MergeQueueStateMergeable {
+			if entry == nil || entry.BaseBranch != branchName || entry.State != pull_model.MergeQueueStateMergeable {
+				ctx.PrivateUserErrorf(http.StatusForbidden, "Branch %s requires pull requests to be merged through the merge queue", branchName)
+				return
+			}
+			if entry.GroupHeadSHA == newCommitID && protectBranch.MergeQueue.LandingWorkflow == "" { // with a landing workflow, every group lands through a landing
+				return
+			}
+			// or the group rebuilt on a base that moved in test-neutral files since it was tested
+			landing, err := pull_model.GetMergeQueueLanding(ctx, repo.ID, branchName)
+			if err != nil {
+				ctx.PrivateInternalErrorf("Unable to get merge queue landing of branch %s: %v", branchName, err)
+				return
+			}
+			if landing == nil || !landing.Lands(entry.ID, oldCommitID, newCommitID) || pr.MergedCommitID != landing.CandidateSHA { // the queue records the intent once it approved the landing
+				ctx.PrivateUserErrorf(http.StatusForbidden, "Branch %s requires pull requests to be merged through the merge queue", branchName)
+				return
+			}
+			if allowed, err := landingAllowedByRule(ctx, gitRepo, protectBranch, landing, entry.GroupHeadSHA); err != nil {
+				ctx.PrivateInternalErrorf("Unable to check merge queue landing %d: %v", landing.ID, err)
+			} else if !allowed {
 				ctx.PrivateUserErrorf(http.StatusForbidden, "Branch %s requires pull requests to be merged through the merge queue", branchName)
 			}
 			return
@@ -399,7 +422,7 @@ func checkSignedCommits(ctx *preReceiveContext, protectBranch *git_model.Protect
 	return true
 }
 
-func preReceiveTag(ctx *preReceiveContext, refFullName git.RefName) {
+func preReceiveTag(ctx *preReceiveContext, newCommitID string, refFullName git.RefName) {
 	if !ctx.assertCanWriteRef(refFullName) {
 		return
 	}
@@ -416,6 +439,13 @@ func preReceiveTag(ctx *preReceiveContext, refFullName git.RefName) {
 		ctx.protectedTags = util.SliceNilAsEmpty(ctx.protectedTags)
 	}
 
+	if landed, err := isMergeQueueLandingTag(ctx, tagName, newCommitID); err != nil {
+		ctx.PrivateInternalErrorf("unable to check merge queue landing tags: %v", err)
+		return
+	} else if landed {
+		return // the branch's landing tag patterns allowed it, and the atomic push lands it only with the queue's landing
+	}
+
 	isAllowed, err := git_model.IsUserAllowedToControlTag(ctx, ctx.protectedTags, tagName, ctx.opts.UserID)
 	if err != nil {
 		ctx.PrivateInternalErrorf("unable to check allowed tags: %v", err)
@@ -425,6 +455,77 @@ func preReceiveTag(ctx *preReceiveContext, refFullName git.RefName) {
 		ctx.PrivateUserErrorf(http.StatusForbidden, "Tag %s is protected", tagName)
 		return
 	}
+}
+
+// isMergeQueueLandingTag reports whether the push is the merge queue publishing a landing with the tag it staged.
+func isMergeQueueLandingTag(ctx *preReceiveContext, tagName, newObjectID string) (bool, error) {
+	if ctx.opts.PullRequestID == 0 || ctx.opts.IsWiki {
+		return false, nil
+	}
+	pr, err := issues_model.GetPullRequestByID(ctx, ctx.opts.PullRequestID)
+	if err != nil {
+		return false, err
+	}
+	entry, err := pull_model.GetMergeQueueEntryByPullID(ctx, pr.ID)
+	if err != nil || entry == nil {
+		return false, err
+	}
+	landing, err := pull_model.GetMergeQueueLanding(ctx, ctx.Repo.Repository.ID, entry.BaseBranch)
+	if err != nil || landing == nil || landing.Outcome != pull_model.MergeQueueLandingCommit || !slices.Contains(landing.Tags, tagName) ||
+		!landing.Lands(entry.ID, landing.TargetBaseSHA, landing.LandingSHA) || pr.MergedCommitID != landing.CandidateSHA {
+		return false, err
+	}
+	rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, ctx.Repo.Repository.ID, entry.BaseBranch)
+	if err != nil || rule == nil || !rule.RequireMergeQueue || !landingWorkflowCurrent(rule, landing) {
+		return false, err
+	}
+	if globs, err := rule.MergeQueue.LandingTagGlobs(); err != nil || !matchesAllGlobs(globs, []string{tagName}) {
+		return false, err
+	}
+	staged, err := git.GetFullCommitID(ctx, ctx.Repo.Repository, landing.RefPrefix()+"tags/"+tagName)
+	if err != nil {
+		return false, err
+	}
+	return staged == newObjectID, nil
+}
+
+// landingWorkflowCurrent reports whether the rule still asks the workflow that decided the landing.
+func landingWorkflowCurrent(rule *git_model.ProtectedBranch, landing *pull_model.MergeQueueLanding) bool {
+	return rule.MergeQueue.LandingWorkflow != "" && rule.MergeQueue.LandingWorkflow == landing.Workflow
+}
+
+// landingAllowedByRule reports whether the rule, which may have changed since the queue approved the landing, still
+// allows it: the rule's landing workflow decided it, its tags match the landing tag patterns, and it differs from the
+// tested group only in test-neutral files.
+func landingAllowedByRule(ctx *preReceiveContext, gitRepo *git.Repository, rule *git_model.ProtectedBranch, landing *pull_model.MergeQueueLanding, tested string) (bool, error) {
+	decided := landing.Outcome == pull_model.MergeQueueLandingSkip || landing.Outcome == pull_model.MergeQueueLandingCommit || landing.Outcome == pull_model.MergeQueueLandingFailed
+	if (rule.MergeQueue.LandingWorkflow != "" || landing.Outcome == pull_model.MergeQueueLandingCommit) && (!decided || !landingWorkflowCurrent(rule, landing)) {
+		return false, nil
+	}
+	tagGlobs, err := rule.MergeQueue.LandingTagGlobs()
+	if err != nil {
+		return false, err
+	} else if !matchesAllGlobs(tagGlobs, landing.Tags) {
+		return false, nil
+	}
+	if landing.TerminalSHA() == tested {
+		return true, nil
+	}
+	neutral, err := rule.MergeQueue.TestNeutralFileGlobs()
+	if err != nil {
+		return false, err
+	}
+	files, err := git.GetAffectedFiles(ctx, gitRepo, landing.BaseBranch, tested, landing.TerminalSHA(), ctx.env)
+	if err != nil {
+		return false, err
+	}
+	return matchesAllGlobs(neutral, files), nil
+}
+
+func matchesAllGlobs(globs []glob.Glob, names []string) bool {
+	return !slices.ContainsFunc(names, func(name string) bool {
+		return !slices.ContainsFunc(globs, func(g glob.Glob) bool { return g.Match(name) })
+	})
 }
 
 func preReceiveFor(ctx *preReceiveContext, refFullName git.RefName) {

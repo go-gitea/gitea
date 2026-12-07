@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -120,12 +121,17 @@ func StartStackOperation(ctx context.Context, actor *user_model.User, opts Stack
 	if err != nil {
 		return nil, err
 	}
+	var queueRule *git_model.ProtectedBranch
 	if opts.Kind == "land" {
 		if !prUnit.PullRequestsConfig().IsMergeStyleAllowed(opts.MergeStyle) {
 			return nil, ErrInvalidMergeStyle{ID: repo.ID, Style: opts.MergeStyle}
 		}
-		if err := checkStackLandingQueue(ctx, repo.ID, stack.TrunkBranch); err != nil {
+		if queueRule, err = stackQueueRule(ctx, repo.ID, stack.TrunkBranch); err != nil {
 			return nil, err
+		} else if queueRule != nil {
+			if err := checkStackQueueStyle(queueRule, opts.MergeStyle); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if opts.Kind == "rebase" && !prUnit.PullRequestsConfig().AllowRebaseUpdate {
@@ -136,6 +142,9 @@ func StartStackOperation(ctx context.Context, actor *user_model.User, opts Stack
 		return nil, err
 	}
 	journal := &stackJournal{Stage: "restack"}
+	if queueRule != nil {
+		journal.Stage = "land" // the queue tests the layers merged onto the trunk, so they need no update first
+	}
 	for _, entry := range entries {
 		pr, err := issues_model.GetPullRequestByID(ctx, entry.PullRequestID)
 		if err != nil {
@@ -316,7 +325,7 @@ func executeStackOperation(ctx context.Context, op *issues_model.StackOperation)
 			return err
 		}
 		layers := remainingStackLayers(journal)
-		if journal.Stage != "confirm" && journal.Stage != "finish" {
+		if journal.Stage != "confirm" && journal.Stage != "finish" && journal.Stage != "queued" { // the merge queue drops a landing whose heads moved
 			if err := checkStackLayerHeads(ctx, journal); err != nil {
 				return err
 			}
@@ -432,6 +441,19 @@ func executeStackOperation(ctx context.Context, op *issues_model.StackOperation)
 				journal.Stage = "finish"
 				break
 			}
+			if queueRule, err := stackQueueRule(ctx, repo.ID, stack.TrunkBranch); err != nil {
+				return err
+			} else if queueRule != nil {
+				chained, err := stackLayersChained(ctx, repo, stack.Mode, batch)
+				if err != nil {
+					return err
+				}
+				if !chained {
+					journal.Stage = "restack"
+					break
+				}
+				return enqueueStackLanding(ctx, op, journal, stack, repo, queueRule, batch, actor)
+			}
 			ready, err := stackLayersReady(ctx, repo, stack.Mode, trunk, batch)
 			if err != nil {
 				return err
@@ -459,6 +481,18 @@ func executeStackOperation(ctx context.Context, op *issues_model.StackOperation)
 				return fmt.Errorf("landing result requires reconciliation; no merge will be repeated automatically: %v", mergeErr)
 			}
 			continue
+		case "queued":
+			waiting, err := awaitStackQueue(ctx, op, journal, repo, stack.TrunkBranch)
+			if _, removed := errors.AsType[errStackQueueRemoved](err); removed {
+				return err
+			} else if err != nil {
+				log.Error("stack operation %d: check the merge queue: %v", op.ID, err)
+				waiting = true // stay parked: the queue wakes the operation once, when the landing leaves it
+			}
+			if waiting {
+				op.State = "waiting"
+				return saveStackJournal(ctx, op, journal)
+			}
 		case "confirm":
 			if len(layers) == 0 {
 				return issues_model.ErrInvalidStack
@@ -599,7 +633,9 @@ func runStackOperation(ctx context.Context, id int64) {
 			if err != nil {
 				return err
 			}
-			if err := reconcileStackCancellation(ctx, op, actor); err != nil {
+			if err := cancelStackQueue(ctx, op, actor, func(ctx context.Context) error {
+				return reconcileStackCancellation(ctx, op, actor)
+			}); err != nil {
 				return err
 			}
 			cleanupStackCandidates(ctx, repo, op.ID)
@@ -729,7 +765,9 @@ func cancelStackOperation(ctx context.Context, actor *user_model.User, id int64)
 	if err != nil {
 		return err
 	}
-	if err := reconcileStackCancellation(ctx, op, actor); err != nil {
+	if err := cancelStackQueue(ctx, op, actor, func(ctx context.Context) error {
+		return reconcileStackCancellation(ctx, op, actor)
+	}); err != nil {
 		return err
 	}
 	cleanupStackCandidates(ctx, repo, op.ID)

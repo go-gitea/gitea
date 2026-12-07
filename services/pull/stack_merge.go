@@ -5,6 +5,7 @@ package pull
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -108,7 +109,11 @@ func landStackLayers(ctx context.Context, op *issues_model.StackOperation, journ
 			return err
 		}
 		defer cancel()
-		if layer.LandingBaseSHA, layer.MergeCandidateSHA, err = mergeStackLayerOnto(mergeCtx, op, layer, style, i > 0); err != nil {
+		lowerHead := ""
+		if i > 0 {
+			lowerHead = batch[i-1].ExpectedHead
+		}
+		if layer.LandingBaseSHA, layer.MergeCandidateSHA, err = mergeStackLayerOnto(mergeCtx, op, layer, style, lowerHead); err != nil {
 			return err
 		}
 		base, top = layer.MergeCandidateSHA, mergeCtx
@@ -143,10 +148,44 @@ func landStackLayers(ctx context.Context, op *issues_model.StackOperation, journ
 
 // mergeStackLayerOnto merges a layer in its temporary repository and stores the candidate in the target repository,
 // where the next layer's temporary repository and the final push find it.
-func mergeStackLayerOnto(mergeCtx *mergeContext, op *issues_model.StackOperation, layer *stackLayerJournal, style repo_model.MergeStyle, onLanding bool) (base, candidate string, err error) {
-	if onLanding && style == repo_model.MergeStyleSquash {
+func mergeStackLayerOnto(mergeCtx *mergeContext, op *issues_model.StackOperation, layer *stackLayerJournal, style repo_model.MergeStyle, lowerHead string) (base, candidate string, err error) {
+	if base, candidate, err = mergeStackLayerCandidate(mergeCtx, layer.ExpectedHead, lowerHead, style); err != nil {
+		return "", "", err
+	}
+	trees, _, err := gitcmd.NewCommand("rev-parse").AddDynamicArguments(candidate+"^{tree}", layer.ExpectedHead+"^{tree}").WithRepo(mergeCtx.tmpRepo).RunStdString(mergeCtx)
+	if err != nil {
+		return "", "", err
+	}
+	if pair := strings.Fields(trees); len(pair) != 2 || pair[0] != pair[1] {
+		return "", "", fmt.Errorf("landing layer %d would publish content its checks did not run on; update the stack and retry", layer.Position)
+	}
+	if err := storeStackLayerCandidate(mergeCtx, candidate, fmt.Sprintf("refs/stack-operations/%d/merge-%d", op.ID, layer.EntryID)); err != nil {
+		return "", "", err
+	}
+	return base, candidate, nil
+}
+
+func storeStackLayerCandidate(mergeCtx *mergeContext, candidate, ref string) error {
+	return gitcmd.NewCommand("fetch", "--no-tags", "--no-write-fetch-head").AddDashesAndList(mergeCtx.tmpBasePath, "+"+candidate+":"+ref).WithRepo(mergeCtx.target.Repo).Run(mergeCtx)
+}
+
+// mergeStackLayerCandidate merges head onto the base of mergeCtx. lowerHead is the head of the layer below, which the
+// base already carries as its own landed merge, or empty for the bottom layer.
+func mergeStackLayerCandidate(mergeCtx *mergeContext, head, lowerHead string, style repo_model.MergeStyle) (base, candidate string, err error) {
+	if lowerHead != "" && style == repo_model.MergeStyleSquash {
 		// the layer below landed as a squash its head lacks; recording it keeps that content out of this squash
-		recorded, _, err := gitcmd.NewCommand("commit-tree").AddDynamicArguments(layer.ExpectedHead+"^{tree}").
+		tree := head + "^{tree}"
+		if git.DefaultFeatures().SupportGitMergeTree { // older Git relies on the caller's same-tree check
+			// merging from the layer below keeps base content the head lacks, such as entries ahead in a merge queue
+			var conflicted bool
+			var files []string
+			if tree, conflicted, files, err = git.MergeTree(mergeCtx, mergeCtx.tmpRepo, git.BranchPrefix+tmpRepoBaseBranch, head, lowerHead); err != nil {
+				return "", "", err
+			} else if conflicted {
+				return "", "", ErrMergeConflicts{Style: style, StdOut: strings.Join(files, "\n"), Err: errors.New("stack layer conflicts with its base")}
+			}
+		}
+		recorded, _, err := gitcmd.NewCommand("commit-tree").AddDynamicArguments(tree).
 			AddOptionValues("-p", git.BranchPrefix+tmpRepoTrackingBranch).AddOptionValues("-p", git.BranchPrefix+tmpRepoBaseBranch).
 			AddOptionValues("-m", "Record landed stack layer").WithEnv(mergeCtx.env).WithRepo(mergeCtx.tmpRepo).RunStdString(mergeCtx)
 		if err != nil {
@@ -171,21 +210,7 @@ func mergeStackLayerOnto(mergeCtx *mergeContext, op *issues_model.StackOperation
 	if err := doMergeStyle(mergeCtx, style, message); err != nil {
 		return "", "", err
 	}
-	if base, candidate, err = publishMergeObjects(mergeCtx); err != nil {
-		return "", "", err
-	}
-	trees, _, err := gitcmd.NewCommand("rev-parse").AddDynamicArguments(candidate+"^{tree}", layer.ExpectedHead+"^{tree}").WithRepo(mergeCtx.tmpRepo).RunStdString(mergeCtx)
-	if err != nil {
-		return "", "", err
-	}
-	if pair := strings.Fields(trees); len(pair) != 2 || pair[0] != pair[1] {
-		return "", "", fmt.Errorf("landing layer %d would publish content its checks did not run on; update the stack and retry", layer.Position)
-	}
-	ref := fmt.Sprintf("refs/stack-operations/%d/merge-%d", op.ID, layer.EntryID)
-	if err := gitcmd.NewCommand("fetch", "--no-tags", "--no-write-fetch-head").AddDashesAndList(mergeCtx.tmpBasePath, "+"+candidate+":"+ref).WithRepo(mergeCtx.target.Repo).Run(mergeCtx); err != nil {
-		return "", "", err
-	}
-	return base, candidate, nil
+	return publishMergeObjects(mergeCtx)
 }
 
 // CheckStackMergePublication fences the final Git publication against the durable intent.

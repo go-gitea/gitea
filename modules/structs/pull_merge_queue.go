@@ -46,3 +46,31 @@ type AddToMergeQueueOption struct {
 	// Only add the pull request if its head is still this commit
 	HeadCommitID string `json:"head_commit_id"`
 }
+
+// MergeQueueLandingFile is a file the landing commit changes
+type MergeQueueLandingFile struct {
+	// path of an existing regular file matching the test-neutral file patterns
+	// required: true
+	Path string `json:"path" binding:"Required"`
+	// new content of the file
+	Content string `json:"content"`
+}
+
+// MergeQueueLandingTag is a tag created on the landed commit
+type MergeQueueLandingTag struct {
+	// name matching the landing tag patterns
+	// required: true
+	Name string `json:"name" binding:"Required"`
+	// message of an annotated tag, a lightweight tag when empty
+	Message string `json:"message"`
+}
+
+// SubmitMergeQueueLandingOption is the result of a merge queue landing workflow
+type SubmitMergeQueueLandingOption struct {
+	// land the group without a landing commit
+	Skip bool `json:"skip"`
+	// message of the landing commit
+	Message string                   `json:"message"`
+	Files   []*MergeQueueLandingFile `json:"files"`
+	Tags    []*MergeQueueLandingTag  `json:"tags"`
+}

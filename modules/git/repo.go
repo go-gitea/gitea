@@ -227,6 +227,8 @@ func Clone(ctx context.Context, from, to string, opts CloneRepoOptions) error {
 type PushOptions struct {
 	Remote         string
 	Branch         string
+	ExtraRefspecs  []string // pushed along with Branch
+	Atomic         bool     // all refs or none
 	Force          bool
 	ForceWithLease string
 	Mirror         bool
@@ -243,6 +245,9 @@ func Push(ctx context.Context, repo RepositoryFacade, opts PushOptions) error {
 	} else if opts.Force {
 		cmd.AddArguments("-f")
 	}
+	if opts.Atomic {
+		cmd.AddArguments("--atomic")
+	}
 	if opts.Mirror {
 		cmd.AddArguments("--mirror")
 		for _, ref := range opts.MirrorExclude {
@@ -253,6 +258,7 @@ func Push(ctx context.Context, repo RepositoryFacade, opts PushOptions) error {
 	if len(opts.Branch) > 0 {
 		remoteBranchArgs = append(remoteBranchArgs, opts.Branch)
 	}
+	remoteBranchArgs = append(remoteBranchArgs, opts.ExtraRefspecs...)
 	cmd.AddDashesAndList(remoteBranchArgs...)
 
 	stdout, stderr, err := cmd.WithEnv(opts.Env).WithTimeout(opts.Timeout).WithRepo(repo).RunStdString(ctx)

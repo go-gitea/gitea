@@ -440,3 +440,25 @@ func TestProtectedBranchCanUserDelete(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeQueueTestNeutralFileGlobs(t *testing.T) {
+	globs, err := MergeQueueConfig{TestNeutralFilePatterns: "package.json; **/package.json"}.TestNeutralFileGlobs()
+	require.NoError(t, err)
+	matches := func(path string) bool {
+		for _, g := range globs {
+			if g.Match(path) {
+				return true
+			}
+		}
+		return false
+	}
+	assert.True(t, matches("package.json"))
+	assert.True(t, matches("web/app/package.json"))
+	assert.False(t, matches("Package.json"))
+	assert.False(t, matches("package.json.bak"))
+
+	for _, patterns := range []string{"version[!0-9]*.json", "{a,"} {
+		_, err := MergeQueueConfig{TestNeutralFilePatterns: patterns}.TestNeutralFileGlobs()
+		assert.Error(t, err, patterns)
+	}
+}

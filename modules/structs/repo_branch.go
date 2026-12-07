@@ -222,6 +222,15 @@ type BranchProtectionMergeQueue struct {
 	GroupingStrategy MergeQueueGroupingStrategy `json:"grouping_strategy"`
 	// Minutes after which required checks that did not report count as failed
 	CheckResponseTimeoutMinutes int `json:"check_response_timeout_minutes"`
+	// Semicolon separated, case-sensitive globs of files whose changes need no testing, such as version bumps.
+	// Pushes to the branch that only change these files keep the queue's tested groups.
+	TestNeutralFilePatterns string `json:"test_neutral_file_patterns"`
+	// Workflow file on the branch that runs on merge_group landing_requested and submits the commit a group lands with
+	LandingWorkflow string `json:"landing_workflow"`
+	// Semicolon separated globs of tag names a landing may create
+	LandingTagPatterns string `json:"landing_tag_patterns"`
+	// Minutes to wait for the landing workflow's result
+	LandingTimeoutMinutes int `json:"landing_timeout_minutes"`
 }
 
 // BranchProtectionMergeQueueOption sets merge queue settings of a branch protection, unset fields are kept
@@ -240,4 +249,13 @@ type BranchProtectionMergeQueueOption struct {
 	GroupingStrategy *MergeQueueGroupingStrategy `json:"grouping_strategy"`
 	// Minutes after which required checks that did not report count as failed
 	CheckResponseTimeoutMinutes *int `json:"check_response_timeout_minutes"`
+	// Semicolon separated, case-sensitive globs of files whose changes need no testing, such as version bumps.
+	// Pushes to the branch that only change these files keep the queue's tested groups.
+	TestNeutralFilePatterns *string `json:"test_neutral_file_patterns"`
+	// Workflow file on the branch that runs on merge_group landing_requested and submits the commit a group lands with
+	LandingWorkflow *string `json:"landing_workflow"`
+	// Semicolon separated globs of tag names a landing may create
+	LandingTagPatterns *string `json:"landing_tag_patterns"`
+	// Minutes to wait for the landing workflow's result
+	LandingTimeoutMinutes *int `json:"landing_timeout_minutes"`
 }

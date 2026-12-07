@@ -66,6 +66,33 @@ func ToMergeGroupPayload(ctx context.Context, doer *user_model.User, repo *repo_
 	}, commit, nil
 }
 
+// ToMergeGroupLandingPayload asks a branch's landing workflow for the commit a merge queue landing lands with.
+func ToMergeGroupLandingPayload(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, landing *pull_model.MergeQueueLanding) (*api.MergeGroupPayload, error) {
+	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	defer closer.Close()
+	commit, err := gitRepo.GetCommit(ctx, landing.CandidateSHA)
+	if err != nil {
+		return nil, err
+	}
+	return &api.MergeGroupPayload{
+		Action: api.HookMergeGroupLandingRequested,
+		MergeGroup: &api.MergeGroup{
+			HeadSHA:        landing.CandidateSHA,
+			HeadRef:        landing.Builds[len(landing.Builds)-1].Ref,
+			BaseSHA:        landing.TargetBaseSHA,
+			BaseRef:        git.RefNameFromBranch(landing.BaseBranch).String(),
+			HeadCommit:     ToPayloadCommit(ctx, repo, commit),
+			LandingID:      landing.ID,
+			LandingAttempt: landing.Attempt,
+		},
+		Repo:   ToRepo(ctx, repo, access_model.Permission{AccessMode: perm.AccessModeOwner}),
+		Sender: ToUser(ctx, doer, nil),
+	}, nil
+}
+
 func ToMergeGroupPush(repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, commit *git.Commit) (*repo_module.PushUpdateOptions, *repo_module.PushCommits) {
 	commits := repo_module.GitToPushCommits([]*git.Commit{commit})
 	commits.HeadCommit = commits.Commits[0]

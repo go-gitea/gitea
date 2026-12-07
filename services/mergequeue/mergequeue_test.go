@@ -26,11 +26,15 @@ import (
 	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/private"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
+	webhook_module "gitea.dev/modules/webhook"
+	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/agit"
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
@@ -314,4 +318,243 @@ func TestProcessQueueMissingHeads(t *testing.T) {
 	require.NoError(t, processQueue(ctx, repo.ID, missingRepo.BaseBranch))
 	assertRemoved(t, missingRepo, issues_model.MergeQueueRemovedHeadChanged)
 	assertRemoved(t, missingRef, issues_model.MergeQueueRemovedHeadChanged)
+}
+
+func TestProcessQueueLandsCarriedGroup(t *testing.T) {
+	defer test.MockVariableValue(&setting.Repository.PullRequest.DefaultDeleteBranchAfterMerge, false)()
+	ctx := t.Context()
+	const branch = "queue-carry"
+	rule, first, next := prepareQueuePulls(t, branch, 1)
+	repo := rule.Repo
+	rule.MergeQueue.TestNeutralFilePatterns = "package.json"
+	updateRule := func() {
+		t.Helper()
+		_, err := db.GetEngine(ctx).ID(rule.ID).Cols("config").Update(rule)
+		require.NoError(t, err)
+	}
+	updateRule()
+	require.NoError(t, git.CreateBranch(ctx, repo, branch, repo.DefaultBranch))
+	defer func() { require.NoError(t, git.RemoveRef(ctx, repo, git.BranchPrefix+branch)) }()
+	enqueuePull(t, first, false)
+	enqueuePull(t, next, false)
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // builds both
+
+	run := func(cmd *gitcmd.Command) string {
+		t.Helper()
+		env := append(os.Environ(), "GIT_AUTHOR_NAME=Queue Test", "GIT_AUTHOR_EMAIL=queue@example.com", "GIT_COMMITTER_NAME=Queue Test", "GIT_COMMITTER_EMAIL=queue@example.com")
+		stdout, _, err := cmd.WithRepo(repo).WithEnv(env).RunStdString(ctx)
+		require.NoError(t, err)
+		return strings.TrimSpace(stdout)
+	}
+	blob := run(gitcmd.NewCommand("hash-object", "-w", "--stdin").WithStdinBytes(`{"version":"1.0.1"}`))
+	listing := run(gitcmd.NewCommand("ls-tree").AddDynamicArguments(branch)) + "\n100644 blob " + blob + "\tpackage.json\n"
+	tree := run(gitcmd.NewCommand("mktree").WithStdinBytes(listing))
+	bump := run(gitcmd.NewCommand("commit-tree").AddDynamicArguments(tree).AddArguments("-p").AddDynamicArguments(branch).AddArguments("-m", "version commit"))
+	require.NoError(t, git.UpdateRef(ctx, repo, git.BranchPrefix+branch, bump))
+	entries, err := pull_model.GetMergeQueueEntries(ctx, repo.ID, branch)
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // rebuilds without publishing
+	landing := unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{RepoID: repo.ID, BaseBranch: branch, TargetBaseSHA: bump})
+	require.Len(t, landing.Builds, 2)
+	for _, entry := range entries {
+		unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: entry.ID, GroupHeadSHA: entry.GroupHeadSHA}) // the tested groups are kept
+	}
+
+	rule.MergeQueue.MergeMethod = repo_model.MergeStyleRebaseMerge
+	updateRule()
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // a landing rebuilt with another method is replaced
+	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueLanding{ID: landing.ID})
+	landing = unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{RepoID: repo.ID, BaseBranch: branch, MergeMethod: string(repo_model.MergeStyleRebaseMerge)})
+
+	events := &mergeQueueEvents{branch: branch}
+	notify_service.RegisterNotifier(events)
+	defer func() { events.branch = "" }()
+	restoreHooks := failPushesWithConnectionError(t, repo)
+	require.ErrorContains(t, processQueue(ctx, repo.ID, branch), private.InternalServerConnectionError)
+	restoreHooks()
+	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{ID: landing.ID, CandidateSHA: landing.CandidateSHA}) // kept for a retry
+
+	// the push landed, but the pass stopped before its bookkeeping
+	for i, entry := range entries {
+		pr := &issues_model.PullRequest{ID: entry.PullID, MergedCommitID: landing.Builds[i].HeadSHA, MergerID: repo.OwnerID, MergedUnix: timeutil.TimeStampNow()}
+		require.NoError(t, pr.UpdateCols(ctx, "merged_commit_id", "merger_id", "merged_unix"))
+	}
+	require.NoError(t, git.UpdateRef(ctx, repo, git.BranchPrefix+branch, landing.CandidateSHA))
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	assert.Contains(t, events.log, fmt.Sprintf("%d merged merged=true closed=true", first.ID))
+	assert.Contains(t, events.log, fmt.Sprintf("%d merged merged=true closed=true", next.ID))
+	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueEntry{BaseBranch: branch})
+	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueLanding{ID: landing.ID})
+	assert.Empty(t, run(gitcmd.NewCommand("for-each-ref").AddDynamicArguments(landing.RefPrefix())))
+}
+
+// prepareLandingWorkflowQueue queues a pull request on a branch whose rule asks the landing workflow, with hooks off.
+func prepareLandingWorkflowQueue(t *testing.T, branch string) (*git_model.ProtectedBranch, *issues_model.PullRequest, *pull_model.MergeQueueEntry) {
+	t.Helper()
+	ctx := t.Context()
+	t.Cleanup(test.MockVariableValue(&setting.Repository.PullRequest.DefaultDeleteBranchAfterMerge, false))
+	t.Cleanup(test.MockVariableValue(&actions_service.EmitJobsIfReadyByRun, func(int64) error { return nil })) // cancelling a landing run emits nothing here
+	rule, pr, _ := prepareQueuePulls(t, branch, 1)
+	repo := rule.Repo
+	rule.MergeQueue.TestNeutralFilePatterns = "package.json"
+	rule.MergeQueue.LandingWorkflow = "version.yml"
+	rule.MergeQueue.LandingTagPatterns = "v*"
+	_, err := db.GetEngine(ctx).ID(rule.ID).Cols("config").Update(rule)
+	require.NoError(t, err)
+	run := func(cmd *gitcmd.Command) string {
+		t.Helper()
+		env := append(os.Environ(), "GIT_AUTHOR_NAME=Queue Test", "GIT_AUTHOR_EMAIL=queue@example.com", "GIT_COMMITTER_NAME=Queue Test", "GIT_COMMITTER_EMAIL=queue@example.com")
+		stdout, _, err := cmd.WithRepo(repo).WithEnv(env).RunStdString(ctx)
+		require.NoError(t, err)
+		return strings.TrimSpace(stdout)
+	}
+	blob := run(gitcmd.NewCommand("hash-object", "-w", "--stdin").WithStdinBytes(`{"version":"1.0.0"}`))
+	listing := run(gitcmd.NewCommand("ls-tree").AddDynamicArguments(repo.DefaultBranch)) + "\n100755 blob " + blob + "\tpackage.json\n"
+	tree := run(gitcmd.NewCommand("mktree").WithStdinBytes(listing))
+	base := run(gitcmd.NewCommand("commit-tree").AddDynamicArguments(tree).AddArguments("-p").AddDynamicArguments(repo.DefaultBranch).AddArguments("-m", "add an executable package.json"))
+	require.NoError(t, git.UpdateRef(ctx, repo, git.BranchPrefix+branch, base))
+	t.Cleanup(func() { require.NoError(t, git.RemoveRef(context.Background(), repo, git.BranchPrefix+branch)) })
+	require.NoError(t, git.ManagedConfigSet(ctx, repo, "core.hooksPath", t.TempDir()))
+	t.Cleanup(func() {
+		require.NoError(t, gitcmd.NewCommand("config", "--unset", "core.hooksPath").WithRepo(repo).RunWithStderr(context.Background()))
+	})
+	enqueuePull(t, pr, false)
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // builds
+	entry := unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{PullID: pr.ID})
+	require.True(t, entry.IsBuilt())
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // prepares the landing on the tested group
+	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{BaseBranch: branch, CandidateSHA: entry.GroupHeadSHA})
+	return rule, pr, entry
+}
+
+func TestProcessQueueLandingWorkflowCommit(t *testing.T) {
+	ctx := t.Context()
+	const branch = "queue-landing-commit"
+	rule, pr, entry := prepareLandingWorkflowQueue(t, branch)
+	repo := rule.Repo
+	landing := unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{BaseBranch: branch})
+	run := &actions_model.ActionRun{Index: 9001, RepoID: repo.ID, OwnerID: repo.OwnerID, WorkflowID: "version.yml", Event: webhook_module.HookEventMergeGroup, Status: actions_model.StatusRunning}
+	require.NoError(t, db.Insert(ctx, run))
+	attempt := &actions_model.ActionRunAttempt{RepoID: repo.ID, RunID: run.ID, Attempt: 1, Status: actions_model.StatusRunning}
+	require.NoError(t, db.Insert(ctx, attempt))
+	job := &actions_model.ActionRunJob{RunID: run.ID, RunAttemptID: attempt.ID, RepoID: repo.ID, Name: "version", Status: actions_model.StatusRunning}
+	require.NoError(t, db.Insert(ctx, job))
+	task := &actions_model.ActionTask{JobID: job.ID, RepoID: repo.ID, Status: actions_model.StatusRunning}
+	require.NoError(t, db.Insert(ctx, task))
+	landing.Outcome, landing.RunID, landing.Workflow, landing.Attempt = pull_model.MergeQueueLandingPending, job.RunID, "version.yml", 1
+	landing.DeadlineUnix = timeutil.TimeStampNow().AddDuration(-time.Minute)
+	require.NoError(t, pull_model.UpdateMergeQueueLandingCols(ctx, landing, "outcome", "run_id", "workflow", "attempt", "deadline_unix"))
+
+	bump := &api.SubmitMergeQueueLandingOption{
+		Message: "ci: version commit",
+		Files:   []*api.MergeQueueLandingFile{{Path: "package.json", Content: `{"version":"1.0.1"}`}},
+		Tags:    []*api.MergeQueueLandingTag{{Name: "v1.0.1", Message: "release"}},
+	}
+	reader := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	require.ErrorIs(t, SubmitLanding(ctx, reader, repo, landing.ID, bump), util.ErrPermissionDenied)
+	require.ErrorIs(t, SubmitLanding(ctx, user_model.NewActionsUserWithTaskID(47), repo, landing.ID, bump), util.ErrPermissionDenied) // another run's task
+	runner := user_model.NewActionsUserWithTaskID(task.ID)
+	require.ErrorIs(t, SubmitLanding(ctx, runner, repo, landing.ID, bump), util.ErrInvalidArgument) // too late
+	landing.DeadlineUnix = timeutil.TimeStampNow().AddDuration(time.Hour)
+	require.NoError(t, pull_model.UpdateMergeQueueLandingCols(ctx, landing, "deadline_unix"))
+	for _, invalid := range []*api.SubmitMergeQueueLandingOption{
+		{Message: "readme", Files: []*api.MergeQueueLandingFile{{Path: "README.md", Content: "1.0.1"}}}, // not test-neutral
+		{Message: "null", Files: []*api.MergeQueueLandingFile{nil}},
+		{Message: "unchanged", Files: []*api.MergeQueueLandingFile{{Path: "package.json", Content: `{"version":"1.0.0"}`}}, Tags: bump.Tags},
+		{Message: "nested", Files: bump.Files, Tags: []*api.MergeQueueLandingTag{{Name: "v1"}, {Name: "v1/a"}}},
+	} {
+		require.ErrorIs(t, SubmitLanding(ctx, runner, repo, landing.ID, invalid), util.ErrInvalidArgument, invalid.Message)
+	}
+	require.NoError(t, SubmitLanding(ctx, runner, repo, landing.ID, bump))
+	require.NoError(t, SubmitLanding(ctx, runner, repo, landing.ID, bump)) // a retry after a lost response
+	require.ErrorIs(t, SubmitLanding(ctx, runner, repo, landing.ID, &api.SubmitMergeQueueLandingOption{Skip: true}), util.ErrAlreadyExist)
+	require.ErrorIs(t, SubmitLanding(ctx, runner, repo, landing.ID, &api.SubmitMergeQueueLandingOption{Skip: true, Tags: bump.Tags}), util.ErrInvalidArgument)
+	landing = unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{ID: landing.ID, Outcome: pull_model.MergeQueueLandingCommit})
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // waits for the run to succeed
+	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: entry.ID})
+	attempt.Status = actions_model.StatusSuccess
+	require.NoError(t, actions_model.UpdateRunAttempt(ctx, attempt, "status"))
+	rerun := &actions_model.ActionRunAttempt{RepoID: repo.ID, RunID: run.ID, Attempt: 2, Status: actions_model.StatusRunning}
+	require.NoError(t, db.Insert(ctx, rerun))
+	run.LatestAttemptID = rerun.ID // a rerun after the result changes nothing
+	_, err := db.GetEngine(ctx).ID(run.ID).Cols("latest_attempt_id").Update(run)
+	require.NoError(t, err)
+	mode, _, runErr := gitcmd.NewCommand("ls-tree").AddDynamicArguments(landing.LandingSHA, "package.json").WithRepo(repo).RunStdString(ctx)
+	require.NoError(t, runErr)
+	assert.True(t, strings.HasPrefix(mode, "100755 "), mode) // keeps the file executable
+
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	head, err := git.GetBranchCommitID(ctx, repo, branch)
+	require.NoError(t, err)
+	assert.Equal(t, landing.LandingSHA, head)
+	parent, err := git.GetFullCommitID(ctx, repo, head+"^")
+	require.NoError(t, err)
+	assert.Equal(t, entry.GroupHeadSHA, parent)
+	tagged, err := git.GetFullCommitID(ctx, repo, "v1.0.1^{commit}")
+	require.NoError(t, err)
+	assert.Equal(t, head, tagged)
+	unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID, HasMerged: true, MergedCommitID: entry.GroupHeadSHA})
+	require.NoError(t, git.RemoveRef(ctx, repo, git.TagPrefix+"v1.0.1"))
+
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // retires the finished landing
+	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueLanding{ID: landing.ID})
+}
+
+func TestProcessQueueLandingWorkflowFails(t *testing.T) {
+	ctx := t.Context()
+	const branch = "queue-landing-fails"
+	rule, pr, entry := prepareLandingWorkflowQueue(t, branch)
+	repo := rule.Repo
+	landing := unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{BaseBranch: branch})
+	setLanding := func(cols ...string) {
+		t.Helper()
+		require.NoError(t, pull_model.UpdateMergeQueueLandingCols(ctx, landing, cols...))
+	}
+	run := &actions_model.ActionRun{Index: 9001, RepoID: repo.ID, OwnerID: repo.OwnerID, WorkflowID: "version.yml", Event: webhook_module.HookEventMergeGroup, Status: actions_model.StatusSuccess}
+	require.NoError(t, db.Insert(ctx, run))
+	attempt := &actions_model.ActionRunAttempt{RepoID: repo.ID, RunID: run.ID, Attempt: 1, Status: actions_model.StatusSuccess, Stopped: timeutil.TimeStampNow()}
+	require.NoError(t, db.Insert(ctx, attempt))
+	landing.Outcome, landing.RunID, landing.RunAttemptID, landing.Workflow, landing.Attempt = pull_model.MergeQueueLandingSkip, run.ID, attempt.ID, "version.yml", 1
+	landing.DeadlineUnix = attempt.Stopped - 1
+	setLanding("outcome", "run_id", "run_attempt_id", "workflow", "attempt", "deadline_unix")
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // the run submitted in time, but finished late
+	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{ID: landing.ID, Outcome: pull_model.MergeQueueLandingPrepared, FailureReason: "the landing workflow timed out"})
+
+	// a dispatch interrupted before recording its run leaves the run for the next pass to adopt
+	landing.Outcome, landing.Attempt = pull_model.MergeQueueLandingDispatching, 2
+	setLanding("outcome", "attempt")
+	payload, err := json.Marshal(&api.MergeGroupPayload{Action: api.HookMergeGroupLandingRequested, MergeGroup: &api.MergeGroup{LandingID: landing.ID, LandingAttempt: 2}})
+	require.NoError(t, err)
+	orphan := &actions_model.ActionRun{
+		Index: 9002, RepoID: repo.ID, OwnerID: repo.OwnerID, WorkflowID: "version.yml", Event: webhook_module.HookEventMergeGroup, EventPayload: string(payload),
+		Ref: landing.Builds[0].Ref, CommitSHA: landing.CandidateSHA, Status: actions_model.StatusRunning,
+	}
+	require.NoError(t, db.Insert(ctx, orphan))
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	landing = unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{ID: landing.ID, Outcome: pull_model.MergeQueueLandingPending, RunID: orphan.ID, Attempt: 2})
+	landing.DeadlineUnix = timeutil.TimeStampNow().AddDuration(-time.Minute)
+	setLanding("deadline_unix")
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // times out; the still running run is never adopted again
+	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{ID: landing.ID, Outcome: pull_model.MergeQueueLandingPrepared, Attempt: 2})
+
+	rule.MergeQueue.LandingWorkflow = "replacement.yml"
+	_, err = db.GetEngine(ctx).ID(rule.ID).Cols("config").Update(rule)
+	require.NoError(t, err)
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // the new workflow gets every attempt
+	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{ID: landing.ID, Outcome: pull_model.MergeQueueLandingPrepared, Attempt: 0})
+	for range maxLandingAttempts { // the branch has no replacement.yml, so every attempt fails to start
+		require.NoError(t, processQueue(ctx, repo.ID, branch))
+	}
+	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueLanding{BaseBranch: branch, Outcome: pull_model.MergeQueueLandingFailed, Attempt: maxLandingAttempts})
+	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: entry.ID}) // never dequeued for it
+
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	head, err := git.GetBranchCommitID(ctx, repo, branch)
+	require.NoError(t, err)
+	assert.Equal(t, entry.GroupHeadSHA, head)
+	unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID, HasMerged: true})
+	comment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypeComment, PosterID: user_model.ActionsUserID})
+	assert.Contains(t, comment.Content, "without a landing commit")
 }

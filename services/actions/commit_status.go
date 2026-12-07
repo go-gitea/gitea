@@ -29,8 +29,8 @@ import (
 // CreateCommitStatusForRunJobs creates a commit status for the given job if it has a supported event and related commit.
 // It won't return an error failed, but will log it, because it's not critical.
 func CreateCommitStatusForRunJobs(ctx context.Context, run *actions_model.ActionRun, jobs ...*actions_model.ActionRunJob) {
-	// don't create commit status for cron job
-	if run.ScheduleID != 0 {
+	// don't create commit status for cron job, nor for a merge queue landing, whose failure must not dequeue the group
+	if run.ScheduleID != 0 || MergeQueueLandingPayload(run) != nil {
 		return
 	}
 

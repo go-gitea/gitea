@@ -59,6 +59,18 @@ func GetPullRequestMergeQueueEntry(ctx *context.APIContext) {
 		ctx.APIErrorNotFound()
 		return
 	}
+	if entry.PullID != pr.ID { // a lower layer of a queued stack
+		members, err := pull_model.GetMergeQueueMembers(ctx, entry.ID)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		for _, member := range members {
+			if member.PullID == pr.ID {
+				entry.HeadSHA = member.HeadSHA
+			}
+		}
+	}
 	writeMergeQueueEntry(ctx, http.StatusOK, entry, pr.Index)
 }
 
@@ -266,6 +278,50 @@ func ClearMergeQueue(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 	if err := mergequeue.Clear(ctx, ctx.Doer, ctx.Repo.Repository, ctx.PathParam("*")); err != nil {
 		ctx.APIErrorInternal(err)
+		return
+	}
+	ctx.Status(http.StatusNoContent)
+}
+
+func SubmitMergeQueueLanding(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/merge-queue-landings/{id} repository repoSubmitMergeQueueLanding
+	// ---
+	// summary: Submit the result of a merge queue landing workflow
+	// description: The branch's landing workflow, started by a merge_group landing_requested event, submits the landing
+	//   commit the group lands with, or skips it. Only that workflow run or a repository administrator can submit.
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: id
+	//   in: path
+	//   description: landing_id of the merge_group event
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: body
+	//   in: body
+	//   schema:
+	//     "$ref": "#/definitions/SubmitMergeQueueLandingOption"
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+	opts := web.GetForm[*api.SubmitMergeQueueLandingOption](ctx)
+	if err := mergequeue.SubmitLanding(ctx, ctx.Doer, ctx.Repo.Repository, ctx.PathParamInt64("id"), opts); err != nil {
+		ctx.APIErrorAuto(err)
 		return
 	}
 	ctx.Status(http.StatusNoContent)

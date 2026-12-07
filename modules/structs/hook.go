@@ -750,6 +750,8 @@ type HookMergeGroupAction string
 const (
 	HookMergeGroupChecksRequested HookMergeGroupAction = "checks_requested"
 	HookMergeGroupDestroyed       HookMergeGroupAction = "destroyed"
+	// HookMergeGroupLandingRequested asks the branch's landing workflow for the commit the group lands with
+	HookMergeGroupLandingRequested HookMergeGroupAction = "landing_requested"
 )
 
 type MergeGroup struct {
@@ -758,6 +760,10 @@ type MergeGroup struct {
 	BaseSHA    string         `json:"base_sha"`
 	BaseRef    string         `json:"base_ref"`
 	HeadCommit *PayloadCommit `json:"head_commit"`
+	// LandingID identifies the landing a landing_requested event asks a result for
+	LandingID int64 `json:"landing_id,omitempty"`
+	// LandingAttempt counts the times the landing asked for a result
+	LandingAttempt int `json:"landing_attempt,omitempty"`
 }
 
 type MergeGroupPayload struct {

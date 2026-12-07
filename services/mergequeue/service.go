@@ -155,17 +155,24 @@ func Dequeue(ctx context.Context, doer *user_model.User, perm access_model.Permi
 }
 
 func updateQueuedEntry(ctx context.Context, pr *issues_model.PullRequest, update func(context.Context, *pull_model.MergeQueueEntry) error) error {
-	err := globallock.LockAndDo(ctx, pull_model.MergeQueueLockKey(pr.BaseRepoID, pr.BaseBranch), func(ctx context.Context) error {
+	queued, err := pull_model.GetMergeQueueEntryByPullID(ctx, pr.ID)
+	if err != nil {
+		return err
+	} else if queued == nil {
+		return ErrNotQueued
+	}
+	// a stack layer queues on the stack's trunk, not on its own base branch
+	err = globallock.LockAndDo(ctx, pull_model.MergeQueueLockKey(queued.RepoID, queued.BaseBranch), func(ctx context.Context) error {
 		entry, err := pull_model.GetMergeQueueEntryByPullID(ctx, pr.ID)
 		if err != nil {
 			return err
-		} else if entry == nil {
+		} else if entry == nil || entry.ID != queued.ID {
 			return ErrNotQueued
 		}
 		return update(ctx, entry)
 	})
 	if err == nil {
-		addToQueue(pr.BaseRepoID, pr.BaseBranch)
+		addToQueue(queued.RepoID, queued.BaseBranch)
 	}
 	return err
 }
@@ -200,6 +207,11 @@ func loadEntries(ctx context.Context, rows []*pull_model.MergeQueueEntry, baseRe
 		entries[i] = &QueueEntry{
 			MergeQueueEntry: row, Position: i + 1,
 			PullRequest: pulls[row.PullID], Enqueuer: user_model.GetPossibleUserFromMap(row.EnqueuerID, users),
+		}
+		if entries[i].PullRequest != nil {
+			if err := entries[i].LoadMembers(ctx); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return entries, nil

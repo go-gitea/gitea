@@ -196,6 +196,10 @@ type ProtectBranchForm struct {
 	MergeQueueMinEntriesToMergeWaitMinutes int
 	MergeQueueGroupingStrategy             string
 	MergeQueueCheckResponseTimeoutMinutes  int
+	MergeQueueTestNeutralFilePatterns      string
+	MergeQueueLandingWorkflow              string
+	MergeQueueLandingTagPatterns           string
+	MergeQueueLandingTimeoutMinutes        int
 }
 
 // WebhookForm form for changing web hook
