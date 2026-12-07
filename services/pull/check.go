@@ -264,7 +264,7 @@ func checkSigningRequirements(ctx context.Context, pr *issues_model.PullRequest,
 		return err
 	}
 	if allowMergeQueue && MergesThroughQueue(ctx, pb, policyRepo, doer, forceMerge) {
-		mergeStyle = pb.MergeQueue.MergeMethod
+		mergeStyle = MergeQueueMethod(pb, pr)
 	}
 
 	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, policyRepo)

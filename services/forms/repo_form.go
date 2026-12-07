@@ -200,6 +200,7 @@ type ProtectBranchForm struct {
 	MergeQueueLandingWorkflow              string
 	MergeQueueLandingTagPatterns           string
 	MergeQueueLandingTimeoutMinutes        int
+	MergeQueueBackMergeBranchPatterns      string
 }
 
 // WebhookForm form for changing web hook

@@ -56,3 +56,11 @@ If the workflow run does not submit a result and finish successfully within **La
 workflow timeout**, or its commit or tags are rejected, the queue asks again. After three attempts the
 group lands without a landing commit, and each landed pull request gets a comment
 explaining why.
+
+## Back-merges
+
+List branches of the repository whose pull requests carry changes already reviewed elsewhere, such as `backmerge/**`
+for merges from a release branch, under **Back-merge branch patterns**. Their pull requests land through the queue with
+a merge commit whatever the queue's merge method, so the branch keeps the ancestry the next back-merge needs, and
+need no reviews. The queue tests them like any other pull request. Protect these branches so only trusted users can
+push to them or merge pull requests into them.

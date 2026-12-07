@@ -225,6 +225,7 @@ func ToBranchProtection(ctx context.Context, bp *git_model.ProtectedBranch, repo
 			LandingWorkflow:              queueConfig.LandingWorkflow,
 			LandingTagPatterns:           queueConfig.LandingTagPatterns,
 			LandingTimeoutMinutes:        queueConfig.LandingTimeoutMinutes,
+			BackMergeBranchPatterns:      queueConfig.BackMergeBranchPatterns,
 		},
 	}
 }

@@ -186,7 +186,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxFormProps(ctx *context.Context
 	}
 	if data.MergeQueueLink != "" {
 		data.MergeFormProps["queue"] = map[string]any{
-			"style":    prInfo.ProtectedBranchRule.MergeQueue.MergeMethod,
+			"style":    pull_service.MergeQueueMethod(prInfo.ProtectedBranchRule, pull),
 			"button":   ctx.Tr("repo.pulls.merge_queue.merge_when_ready"),
 			"confirm":  ctx.Tr("repo.pulls.merge_queue.confirm_merge_when_ready"),
 			"help":     ctx.Locale.TrString("repo.pulls.merge_queue.help"),

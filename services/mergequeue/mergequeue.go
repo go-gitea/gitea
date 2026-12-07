@@ -237,6 +237,12 @@ func (s *queueState) dropStaleEntries(ctx context.Context) error {
 func (s *queueState) validateChain(ctx context.Context, base string) ([]*QueueEntry, error) {
 	for i, entry := range s.entries {
 		valid := entry.IsBuilt() && entry.GroupRef == pull_model.MergeQueueGroupRef(s.branch, entry.PullRequest.Index, entry.BaseSHA)
+		if valid && entry.StackOperationID == 0 {
+			var err error
+			if valid, err = s.builtWithMethod(ctx, entry); err != nil {
+				return nil, err
+			}
+		}
 		if valid && entry.BaseSHA != base {
 			valid = false
 			if i == 0 { // later entries must chain onto the tested group ahead of them
@@ -252,6 +258,28 @@ func (s *queueState) validateChain(ctx context.Context, base string) ([]*QueueEn
 		base = entry.GroupHeadSHA
 	}
 	return s.entries, nil
+}
+
+// builtWithMethod reports whether a back-merge entry was built as a merge commit, and another entry in a squash or rebase
+// queue was not, since its pull request may have become or stopped being a back-merge after it was built.
+func (s *queueState) builtWithMethod(ctx context.Context, entry *QueueEntry) (bool, error) {
+	backMerge := pull_service.IsBackMerge(s.rule, entry.PullRequest)
+	if method := s.rule.MergeQueue.MergeMethod; !backMerge && method != repo_model.MergeStyleSquash && method != repo_model.MergeStyleRebase {
+		return true, nil // a merge or rebase-merge build can have the same parents as a back-merge
+	}
+	commit, err := s.gitRepo.GetCommit(ctx, entry.GroupHeadSHA)
+	if err != nil {
+		return false, err
+	}
+	merged := commit.ParentCount() == 2
+	if merged {
+		head, err := commit.ParentID(1)
+		if err != nil {
+			return false, err
+		}
+		merged = head.String() == entry.HeadSHA
+	}
+	return merged == backMerge, nil
 }
 
 func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry, error) {

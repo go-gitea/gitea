@@ -68,6 +68,7 @@ func (l *MergeQueueLanding) TerminalSHA() string {
 type MergeQueueBuild struct {
 	BaseSHA, HeadSHA string
 	Ref              string                  // holds HeadSHA
+	Method           string                  `json:",omitempty"` // merge style, empty in landings recorded before it was
 	Members          []MergeQueueMemberBuild // bottom first
 }
 

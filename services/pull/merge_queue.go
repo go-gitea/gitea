@@ -30,6 +30,19 @@ func MergesThroughQueue(ctx context.Context, pb *git_model.ProtectedBranch, repo
 	return pb != nil && pb.RequireMergeQueue && !(force && git_model.CanBypassBranchProtection(ctx, pb, doer, access_model.IsUserRepoAdmin(ctx, repo, doer)))
 }
 
+// IsBackMerge reports whether the pull request lands through its base branch's merge queue as a back-merge: with a
+// merge commit, which keeps the ancestry the next back-merge needs, and without reviews, since its changes were
+// reviewed on the branch they come from.
+func IsBackMerge(pb *git_model.ProtectedBranch, pr *issues_model.PullRequest) bool {
+	return pb != nil && pb.RequireMergeQueue && pb.RepoID == pr.BaseRepoID && pb.Match(pr.BaseBranch) &&
+		pr.HeadRepoID == pr.BaseRepoID && pr.Flow == issues_model.PullRequestFlowGithub && pb.MergeQueue.IsBackMergeBranch(pr.HeadBranch)
+}
+
+// MergeQueueMethod returns the merge style the base branch's merge queue lands the pull request with.
+func MergeQueueMethod(pb *git_model.ProtectedBranch, pr *issues_model.PullRequest) repo_model.MergeStyle {
+	return util.Iif(IsBackMerge(pb, pr), repo_model.MergeStyleMerge, pb.MergeQueue.MergeMethod)
+}
+
 type MergeQueueEntry struct {
 	*pull_model.MergeQueueEntry
 	Position    int
@@ -126,7 +139,13 @@ func (entry *MergeQueueEntry) IsBlocked(ctx context.Context, gitRepo *git.Reposi
 		if noDeps, err := issues_model.IssueNoDependenciesLeft(ctx, pr.Issue); err != nil || !noDeps {
 			return !noDeps, err
 		}
-		if pr.IsWorkInProgress(ctx) || checkPullReviews(ctx, rule, pr) != nil || !issue_service.HasAllRequiredCodeownerReviews(ctx, rule, pr) {
+		if pr.IsWorkInProgress(ctx) {
+			return true, nil
+		}
+		if entry.StackOperationID == 0 && IsBackMerge(rule, pr) {
+			continue
+		}
+		if checkPullReviews(ctx, rule, pr) != nil || !issue_service.HasAllRequiredCodeownerReviews(ctx, rule, pr) {
 			return true, nil
 		}
 	}
@@ -166,7 +185,7 @@ func (entry *MergeQueueEntry) CreateMergeQueueCommit(ctx context.Context, gitRep
 		return issues_model.MergeQueueRemovedNotMergeable, nil
 	}
 	ref := pull_model.MergeQueueGroupRef(entry.BaseBranch, entry.PullRequest.Index, base)
-	build, reason, err := entry.buildMergeQueueCommit(ctx, gitRepo, rule.MergeQueue.MergeMethod, base, ref, fmt.Sprintf("refs/stack-operations/%d/queue-", entry.StackOperationID))
+	build, reason, err := entry.buildMergeQueueCommit(ctx, gitRepo, entry.Method(rule), base, ref, fmt.Sprintf("refs/stack-operations/%d/queue-", entry.StackOperationID))
 	if err != nil || reason != "" {
 		return reason, err
 	}
@@ -180,15 +199,25 @@ func (entry *MergeQueueEntry) CreateMergeQueueCommit(ctx context.Context, gitRep
 	return "", nil
 }
 
+// Method returns the merge style the entry lands with; a stack lands with its trunk's.
+func (entry *MergeQueueEntry) Method(rule *git_model.ProtectedBranch) repo_model.MergeStyle {
+	if entry.StackOperationID != 0 {
+		return rule.MergeQueue.MergeMethod
+	}
+	return MergeQueueMethod(rule, entry.PullRequest)
+}
+
 // RebuildMergeQueueGroup rebuilds tested entries on a base that moved since they were built, keeping the commits under
 // refPrefix. When an entry no longer builds, it returns that entry's index and why, and no builds.
-func RebuildMergeQueueGroup(ctx context.Context, gitRepo *git.Repository, style repo_model.MergeStyle, entries []*MergeQueueEntry, base, refPrefix string) ([]*MergeQueueBuild, int, issues_model.MergeQueueRemovalReason, error) {
+func RebuildMergeQueueGroup(ctx context.Context, gitRepo *git.Repository, rule *git_model.ProtectedBranch, entries []*MergeQueueEntry, base, refPrefix string) ([]*MergeQueueBuild, int, issues_model.MergeQueueRemovalReason, error) {
 	builds := make([]*MergeQueueBuild, len(entries))
 	for i, entry := range entries {
-		build, reason, err := entry.buildMergeQueueCommit(ctx, gitRepo, style, base, fmt.Sprintf("%sgroup-%d", refPrefix, entry.ID), refPrefix+"pr-")
+		method := entry.Method(rule)
+		build, reason, err := entry.buildMergeQueueCommit(ctx, gitRepo, method, base, fmt.Sprintf("%sgroup-%d", refPrefix, entry.ID), refPrefix+"pr-")
 		if err != nil || reason != "" {
 			return nil, i, reason, err
 		}
+		build.Method = string(method)
 		builds[i], base = build, build.HeadSHA
 	}
 	return builds, -1, "", nil

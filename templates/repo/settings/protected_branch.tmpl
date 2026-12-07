@@ -350,6 +350,11 @@
 							<p class="help">{{ctx.Locale.Tr "repo.settings.merge_queue.landing_tag_patterns_desc"}}</p>
 						</div>
 						{{template "repo/settings/merge_queue_number" dict "field" "landing_timeout_minutes" "min" 0 "max" 360 "value" $queue.LandingTimeoutMinutes}}
+						<div class="field">
+							<label>{{ctx.Locale.Tr "repo.settings.merge_queue.back_merge_branch_patterns"}}</label>
+							<input name="merge_queue_back_merge_branch_patterns" type="text" value="{{$queue.BackMergeBranchPatterns}}">
+							<p class="help">{{ctx.Locale.Tr "repo.settings.merge_queue.back_merge_branch_patterns_desc" (HTMLFormat "<code>%s</code>" "backmerge/**")}}</p>
+						</div>
 					</fieldset>
 				</div>
 				<div class="divider"></div>

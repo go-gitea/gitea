@@ -4,6 +4,7 @@
 package mergequeue
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -60,7 +61,7 @@ func (s *queueState) prepareLanding(ctx context.Context, group []*QueueEntry, ba
 	}
 	if group[0].BaseSHA == base {
 		last := group[len(group)-1]
-		landing.CandidateSHA, landing.MergeMethod, landing.Builds = last.GroupHeadSHA, string(s.rule.MergeQueue.MergeMethod), testedBuilds(group)
+		landing.CandidateSHA, landing.MergeMethod, landing.Builds = last.GroupHeadSHA, string(s.rule.MergeQueue.MergeMethod), s.testedBuilds(group)
 		if err := pull_model.UpdateMergeQueueLandingCandidate(ctx, landing); err != nil {
 			return err
 		}
@@ -88,10 +89,10 @@ func (s *queueState) prepareLanding(ctx context.Context, group []*QueueEntry, ba
 }
 
 // testedBuilds returns the group's builds as tested.
-func testedBuilds(group []*QueueEntry) []*pull_model.MergeQueueBuild {
+func (s *queueState) testedBuilds(group []*QueueEntry) []*pull_model.MergeQueueBuild {
 	builds := make([]*pull_model.MergeQueueBuild, len(group))
 	for i, entry := range group {
-		builds[i] = &pull_model.MergeQueueBuild{BaseSHA: entry.BaseSHA, HeadSHA: entry.GroupHeadSHA, Ref: entry.GroupRef}
+		builds[i] = &pull_model.MergeQueueBuild{BaseSHA: entry.BaseSHA, HeadSHA: entry.GroupHeadSHA, Ref: entry.GroupRef, Method: string(entry.Method(s.rule))}
 		for _, member := range entry.Members {
 			builds[i].Members = append(builds[i].Members, pull_model.MergeQueueMemberBuild{BaseSHA: member.BaseSHA, CandidateSHA: member.CandidateSHA})
 		}
@@ -103,7 +104,7 @@ func testedBuilds(group []*QueueEntry) []*pull_model.MergeQueueBuild {
 // neither when the rebuilt group must be tested again.
 func (s *queueState) rebuildLanding(ctx context.Context, landing *pull_model.MergeQueueLanding, group []*QueueEntry) (bool, int, issues_model.MergeQueueRemovalReason, error) {
 	base, last := landing.TargetBaseSHA, group[len(group)-1]
-	builds, failedAt, reason, err := pull_service.RebuildMergeQueueGroup(ctx, s.gitRepo, s.rule.MergeQueue.MergeMethod, group, base, landing.RefPrefix())
+	builds, failedAt, reason, err := pull_service.RebuildMergeQueueGroup(ctx, s.gitRepo, s.rule, group, base, landing.RefPrefix())
 	if err != nil || reason != "" {
 		return false, failedAt, reason, err
 	}
@@ -146,7 +147,7 @@ func (s *queueState) landingGroup(ctx context.Context, group []*QueueEntry, base
 		return nil, nil
 	}
 	for i, id := range landing.EntryIDs {
-		if group[i].ID != id {
+		if group[i].ID != id || cmp.Or(landing.Builds[i].Method, landing.MergeMethod) != string(group[i].Method(s.rule)) {
 			return nil, nil
 		}
 	}

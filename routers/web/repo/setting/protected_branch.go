@@ -331,8 +331,15 @@ func SettingsProtectedBranchPost(ctx *context.Context) {
 		LandingWorkflow:              strings.TrimSpace(f.MergeQueueLandingWorkflow),
 		LandingTagPatterns:           f.MergeQueueLandingTagPatterns,
 		LandingTimeoutMinutes:        f.MergeQueueLandingTimeoutMinutes,
+		BackMergeBranchPatterns:      f.MergeQueueBackMergeBranchPatterns,
 	}, ctx.Repo.Repository.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig()); err != nil {
-		errKey := util.Iif(errors.Is(err, git_model.ErrMergeQueueMethodNotAllowed), "repo.settings.merge_queue.merge_method_not_allowed", "repo.settings.merge_queue.invalid_settings")
+		errKey := "repo.settings.merge_queue.invalid_settings"
+		switch {
+		case errors.Is(err, git_model.ErrMergeQueueMethodNotAllowed):
+			errKey = "repo.settings.merge_queue.merge_method_not_allowed"
+		case errors.Is(err, git_model.ErrMergeQueueBackMergeNotAllowed):
+			errKey = "repo.settings.merge_queue.back_merge_not_allowed"
+		}
 		ctx.JSONErrorWithField(ctx.Tr(errKey), "require_merge_queue")
 		return
 	}
