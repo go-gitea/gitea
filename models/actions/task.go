@@ -239,18 +239,18 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 	if err := (RunnerList{runner}).LoadGroups(ctx); err != nil {
 		return nil, nil, err
 	}
-	runsOnGroups := []string{""}
+	var runsOnGroupCond builder.Cond = builder.Eq{"`action_run_job`.runs_on_group": ""}
 	accessCond := builder.NewCond()
 	if runner.GroupID != 0 {
 		if runner.Group != nil {
-			runsOnGroups = append(runsOnGroups, runner.Group.runsOnSelectors()...)
+			runsOnGroupCond = runsOnGroupCond.Or(runner.Group.runsOnGroupCond())
 		}
 		accessCond = builder.Exists(builder.Select("1").From("action_runner_group").
 			Where(builder.Eq{"id": runner.GroupID, "includes_all_repositories": true})).
 			Or(builder.In("repo_id", builder.Select("repo_id").From("action_runner_access").
 				Where(builder.Eq{"group_id": runner.GroupID})))
 	}
-	groupCond := builder.Eq{"`action_run_job`.runs_on_group": runsOnGroups}.And(accessCond)
+	groupCond := runsOnGroupCond.And(accessCond)
 
 	// TODO: a more efficient way to filter labels
 	log.Trace("runner labels: %v", runner.AgentLabels)
@@ -269,7 +269,7 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 		}
 
 		for _, v := range jobs {
-			if !runner.CanRunJob(v.RunsOnGroup, v.RunsOn) {
+			if !runner.matchesRunsOnLabels(v.RunsOnGroup, v.RunsOn) { // groupCond already matched the group
 				continue
 			}
 			task, cancelled, err := claimJobForRunner(ctx, runner, v)

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/timeutil"
 
 	"github.com/stretchr/testify/assert"
@@ -44,18 +45,24 @@ func TestShouldPersistRunnerTimestamps(t *testing.T) {
 
 func TestCanRunJob(t *testing.T) {
 	runner := &ActionRunner{AgentLabels: []string{"self-hosted", "Linux", "X64"}, Group: &ActionRunnerGroup{LowerName: "gpu"}}
-	assert.True(t, runner.CanRunJob("gpu", []string{"SELF-HOSTED", "linux"}))
-	assert.False(t, runner.CanRunJob("gpu", []string{"linux", "arm64"}))
-	assert.True(t, runner.CanRunJob("gpu", nil))
-	assert.False(t, runner.CanRunJob("", nil))
-	assert.False(t, runner.CanRunJob("cpu", []string{"linux"}))
-	assert.False(t, (&ActionRunner{AgentLabels: []string{"gpu"}}).CanRunJob("gpu", nil))
-	assert.True(t, runner.CanRunJob("ent/gpu", nil))
-	assert.True(t, runner.CanRunJob("enterprise/gpu", nil))
-	assert.False(t, runner.CanRunJob("org/gpu", nil))
+	assert.True(t, runner.CanRunJob("gpu", []string{"SELF-HOSTED", "linux"}, nil))
+	assert.False(t, runner.CanRunJob("gpu", []string{"linux", "arm64"}, nil))
+	assert.True(t, runner.CanRunJob("gpu", nil, nil))
+	assert.False(t, runner.CanRunJob("", nil, nil))
+	assert.False(t, runner.CanRunJob("cpu", []string{"linux"}, nil))
+	assert.False(t, (&ActionRunner{AgentLabels: []string{"gpu"}}).CanRunJob("gpu", nil, nil))
+	assert.True(t, runner.CanRunJob("ent/gpu", nil, nil))
+	assert.True(t, runner.CanRunJob("enterprise/gpu", nil, nil))
+	assert.False(t, runner.CanRunJob("org/gpu", nil, nil))
 	ownerRunner := &ActionRunner{Group: &ActionRunnerGroup{OwnerID: 3, LowerName: "gpu"}}
-	assert.True(t, ownerRunner.CanRunJob("org/gpu", nil))
-	assert.True(t, ownerRunner.CanRunJob("organization/gpu", nil))
-	assert.False(t, ownerRunner.CanRunJob("ent/gpu", nil))
-	assert.False(t, (&ActionRunner{Group: &ActionRunnerGroup{LowerName: "s"}}).CanRunJob("ſ", nil))
+	assert.True(t, ownerRunner.CanRunJob("org/gpu", nil, nil))
+	assert.True(t, ownerRunner.CanRunJob("organization/gpu", nil, nil))
+	assert.False(t, ownerRunner.CanRunJob("ent/gpu", nil, nil))
+	assert.False(t, (&ActionRunner{Group: &ActionRunnerGroup{LowerName: "s"}}).CanRunJob("ſ", nil, nil))
+
+	ownerGroupNames := container.SetOf("gpu")
+	assert.False(t, runner.CanRunJob("gpu", nil, ownerGroupNames), "the owner's group takes precedence for a bare name")
+	assert.True(t, runner.CanRunJob("ent/gpu", nil, ownerGroupNames))
+	assert.True(t, ownerRunner.CanRunJob("gpu", nil, ownerGroupNames))
+	assert.False(t, ownerRunner.CanRunJob("gpu", nil, nil))
 }

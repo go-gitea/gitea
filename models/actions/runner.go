@@ -17,6 +17,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/shared/types"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
@@ -200,12 +201,17 @@ func (r *ActionRunner) GenerateAndFillToken() {
 	r.Token, r.TokenHash, _ = auth_model.GenerateToken()
 }
 
-// CanRunJob requires Group to be loaded, see https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idruns-on
-func (r *ActionRunner) CanRunJob(runsOnGroup string, runsOnLabels []string) bool {
-	if runsOnGroup == "" && len(runsOnLabels) == 0 {
+// CanRunJob requires Group to be loaded and ownerGroupNames from FindRunnerGroupNames for the job's repository owner, see https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idruns-on
+func (r *ActionRunner) CanRunJob(runsOnGroup string, runsOnLabels []string, ownerGroupNames container.Set[string]) bool {
+	if runsOnGroup != "" && (r.Group == nil || !slices.Contains(r.Group.runsOnSelectors(), qualifyRunsOnGroup(runsOnGroup, ownerGroupNames))) {
 		return false
 	}
-	if runsOnGroup != "" && (r.Group == nil || !slices.Contains(r.Group.runsOnSelectors(), runsOnGroup)) {
+	return r.matchesRunsOnLabels(runsOnGroup, runsOnLabels)
+}
+
+// matchesRunsOnLabels is CanRunJob without the group check, a job with neither a group nor labels matches no runner
+func (r *ActionRunner) matchesRunsOnLabels(runsOnGroup string, runsOnLabels []string) bool {
+	if runsOnGroup == "" && len(runsOnLabels) == 0 {
 		return false
 	}
 	return !slices.ContainsFunc(runsOnLabels, func(label string) bool { return !util.SliceContainsString(r.AgentLabels, label, true) })

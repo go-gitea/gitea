@@ -5,12 +5,14 @@ package actions
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/util"
 
@@ -38,11 +40,87 @@ func init() {
 	db.RegisterModel(new(ActionRunnerAccess))
 }
 
+// runsOnSelectors are the qualified runs-on groups selecting the group, see qualifyRunsOnGroup
 func (group *ActionRunnerGroup) runsOnSelectors() []string {
 	if group.OwnerID != 0 {
-		return []string{group.LowerName, "org/" + group.LowerName, "organization/" + group.LowerName}
+		return []string{"org/" + group.LowerName, "organization/" + group.LowerName}
 	}
-	return []string{group.LowerName, "ent/" + group.LowerName, "enterprise/" + group.LowerName}
+	return []string{"ent/" + group.LowerName, "enterprise/" + group.LowerName}
+}
+
+// runsOnGroupCond matches waiting jobs whose runs-on group selects the group, see qualifyRunsOnGroup
+func (group *ActionRunnerGroup) runsOnGroupCond() builder.Cond {
+	var bareCond builder.Cond = builder.Eq{"`action_run_job`.runs_on_group": group.LowerName}
+	if group.OwnerID == 0 {
+		// NOT EXISTS rather than NOT IN, PostgreSQL rescans a NOT IN list for every job once it outgrows work_mem
+		sameNameOwnerGroup := builder.Select("1").From("repository").
+			InnerJoin("action_runner_group", "action_runner_group.owner_id = repository.owner_id").
+			Where(builder.Expr("repository.id = `action_run_job`.repo_id").And(builder.Eq{"action_runner_group.lower_name": group.LowerName}))
+		bareCond = bareCond.And(builder.NotExists(sameNameOwnerGroup))
+	}
+	return builder.Eq{"`action_run_job`.runs_on_group": group.runsOnSelectors()}.Or(bareCond)
+}
+
+// qualifyRunsOnGroup prefixes a bare runs-on group with the scope it selects, the repository owner's group of that name takes precedence over a global one
+func qualifyRunsOnGroup(runsOnGroup string, ownerGroupNames container.Set[string]) string {
+	switch {
+	case runsOnGroup == "" || strings.Contains(runsOnGroup, "/"):
+		return runsOnGroup
+	case ownerGroupNames.Contains(runsOnGroup):
+		return "org/" + runsOnGroup
+	default:
+		return "ent/" + runsOnGroup
+	}
+}
+
+func FindRunnerGroupNames(ctx context.Context, ownerID int64) (container.Set[string], error) {
+	var names []string
+	err := db.GetEngine(ctx).Table("action_runner_group").Where(builder.Eq{"owner_id": ownerID}).Cols("lower_name").Find(&names)
+	return container.SetOf(names...), err
+}
+
+// CountSameNameOwnerGroups counts the owner groups with the same name as each global group, keyed by the global group's ID
+func CountSameNameOwnerGroups(ctx context.Context, globalGroups []*ActionRunnerGroup) (map[int64]int64, error) {
+	groupIDs := make(map[string]int64, len(globalGroups))
+	for _, group := range globalGroups {
+		groupIDs[group.LowerName] = group.ID
+	}
+	var rows []struct {
+		LowerName string
+		Count     int64
+	}
+	if err := db.GetEngine(ctx).Table("action_runner_group").Select("lower_name, COUNT(*) AS count").
+		Where(builder.Neq{"owner_id": 0}.And(builder.In("lower_name", slices.Collect(maps.Keys(groupIDs))))).
+		GroupBy("lower_name").Find(&rows); err != nil {
+		return nil, err
+	}
+	counts := make(map[int64]int64, len(rows))
+	for _, row := range rows {
+		counts[groupIDs[row.LowerName]] = row.Count
+	}
+	return counts, nil
+}
+
+type RunnerGroupWithOwner struct {
+	Group *ActionRunnerGroup `xorm:"extends"`
+	Owner *user_model.User   `xorm:"extends"`
+}
+
+// FindSameNameOwnerGroups lists the owner groups with the same name as a global group, ordered by owner name
+func FindSameNameOwnerGroups(ctx context.Context, globalGroup *ActionRunnerGroup, opts db.ListOptions) ([]*RunnerGroupWithOwner, int64, error) {
+	cond := builder.Eq{"action_runner_group.lower_name": globalGroup.LowerName}.And(builder.Neq{"action_runner_group.owner_id": 0})
+	total, err := db.GetEngine(ctx).Where(cond).Count(new(ActionRunnerGroup))
+	if err != nil {
+		return nil, 0, err
+	}
+	sess := db.GetEngine(ctx).Table("action_runner_group").
+		Join("INNER", "`user`", "`user`.id = action_runner_group.owner_id").Where(cond).Asc("`user`.lower_name")
+	db.SetSessionPagination(sess, &opts)
+	var groups []*RunnerGroupWithOwner
+	if err := sess.Find(&groups); err != nil {
+		return nil, 0, err
+	}
+	return groups, total, nil
 }
 
 func FindRunnerGroups(ctx context.Context, ownerID int64) ([]*ActionRunnerGroup, error) {
@@ -204,7 +282,11 @@ func DeleteRunnerGroup(ctx context.Context, group *ActionRunnerGroup) error {
 		if hasRunners {
 			return util.NewInvalidArgumentErrorf("the runner group still has runners")
 		}
-		return db.DeleteBeans(ctx, &ActionRunnerGroup{ID: group.ID}, &ActionRunnerAccess{GroupID: group.ID})
+		if err := db.DeleteBeans(ctx, &ActionRunnerGroup{ID: group.ID}, &ActionRunnerAccess{GroupID: group.ID}); err != nil {
+			return err
+		}
+		// waiting jobs that selected an owner group by its bare name now select the global group of that name
+		return IncreaseTaskVersion(ctx, group.OwnerID, 0)
 	})
 }
 

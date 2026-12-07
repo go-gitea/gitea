@@ -624,13 +624,18 @@ func describePendingJobDetail(ctx *context_module.Context, current *actions_mode
 			log.Error("LoadGroups for job %d: %v", current.ID, err)
 			return ""
 		}
+		ownerGroupNames, err := actions_model.FindRunnerGroupNames(ctx, ctx.Repo.Repository.OwnerID)
+		if err != nil {
+			log.Error("FindRunnerGroupNames for job %d: %v", current.ID, err)
+			return ""
+		}
 		hasOnlineRunner, hasMatchingRunner := false, false
 		for _, runner := range runners {
 			if runner.IsDisabled {
 				continue
 			}
 			hasOnlineRunner = true
-			if runner.CanRunJob(current.RunsOnGroup, current.RunsOn) {
+			if runner.CanRunJob(current.RunsOnGroup, current.RunsOn, ownerGroupNames) {
 				hasMatchingRunner = true
 				break
 			}

@@ -553,6 +553,11 @@ func (data *actionRunListData) processActionRuns(ctx *context.Context) bool {
 		ctx.ServerErrorAuto(err)
 		return false
 	}
+	ownerGroupNames, err := actions_model.FindRunnerGroupNames(ctx, ctx.Repo.Repository.OwnerID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return false
+	}
 
 	activeRuns := slices.DeleteFunc(slices.Clone(data.ActionRuns), func(run *actions_model.ActionRun) bool {
 		return !run.Status.In(actions_model.StatusWaiting, actions_model.StatusRunning, actions_model.StatusBlocked)
@@ -584,7 +589,7 @@ func (data *actionRunListData) processActionRuns(ctx *context.Context) bool {
 			if job.Status.IsWaiting() && !job.IsReusableCaller {
 				hasOnlineRunner := false
 				for _, runner := range runners {
-					if !runner.IsDisabled && runner.CanRunJob(job.RunsOnGroup, job.RunsOn) {
+					if !runner.IsDisabled && runner.CanRunJob(job.RunsOnGroup, job.RunsOn, ownerGroupNames) {
 						hasOnlineRunner = true
 						break
 					}

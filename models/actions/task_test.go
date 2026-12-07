@@ -437,6 +437,38 @@ func TestCreateTaskForRunnerGroupAccess(t *testing.T) {
 	assert.True(t, available(FindRunnerOptions{RepoID: job.RepoID}))
 }
 
+func TestCreateTaskForRunnerOwnerGroupPrecedence(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	job := &ActionRunJob{RepoID: 1, RunsOnGroup: "gpu"}
+	insertWaitingJob(t, job)
+	repoOwner := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: job.RepoID}).OwnerID
+	ownerGroup, err := CreateRunnerGroup(t.Context(), repoOwner, "gpu")
+	require.NoError(t, err)
+	globalGroup, err := CreateRunnerGroup(t.Context(), 0, "gpu")
+	require.NoError(t, err)
+	ownerRunner := &ActionRunner{UUID: "owner", OwnerID: repoOwner, GroupID: ownerGroup.ID, TokenHash: "owner"}
+	globalRunner := &ActionRunner{UUID: "global", GroupID: globalGroup.ID, TokenHash: "global"}
+	require.NoError(t, db.Insert(t.Context(), ownerRunner, globalRunner))
+	require.NoError(t, UpdateRunnerGroup(t.Context(), ownerGroup, true, nil, []int64{ownerRunner.ID}))
+	require.NoError(t, UpdateRunnerGroup(t.Context(), globalGroup, true, nil, []int64{globalRunner.ID}))
+
+	claim := func(runner *ActionRunner) *ActionTask {
+		task, _, err := CreateTaskForRunner(t.Context(), runner)
+		require.NoError(t, err)
+		return task
+	}
+	assert.Nil(t, claim(globalRunner), "the owner's group takes precedence for a bare name")
+	task := claim(ownerRunner)
+	require.NotNil(t, task)
+	require.NoError(t, ReleaseTaskForRunner(t.Context(), task))
+
+	_, err = db.Exec(t.Context(), "UPDATE action_run_job SET runs_on_group = ? WHERE id = ?", "ent/gpu", job.ID)
+	require.NoError(t, err)
+	assert.Nil(t, claim(ownerRunner))
+	assert.NotNil(t, claim(globalRunner), "a prefix selects the global group")
+}
+
 func TestCreateTaskForRunnerRechecksRunnerScopeAtClaim(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 
@@ -516,6 +548,24 @@ func TestRunnerGroupMembership(t *testing.T) {
 	repos, err := FindRunnerGroupRepos(t.Context(), orgGroup)
 	require.NoError(t, err)
 	assert.Empty(t, repos, "a grant for a repository of another owner is not listed")
+
+	userGroup := &ActionRunnerGroup{OwnerID: 2, Name: "Gpu", LowerName: "gpu"} // as if created before the global group
+	require.NoError(t, db.Insert(t.Context(), userGroup))
+	sameNameCounts, err := CountSameNameOwnerGroups(t.Context(), []*ActionRunnerGroup{group})
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]int64{group.ID: 2}, sameNameCounts)
+	ownerGroups, total, err := FindSameNameOwnerGroups(t.Context(), group, db.ListOptions{Page: 2, PageSize: 1})
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, total)
+	require.Len(t, ownerGroups, 1)
+	assert.Equal(t, userGroup.ID, ownerGroups[0].Group.ID, "ordered by owner name, org3 before user2")
+	assert.Equal(t, "user2", ownerGroups[0].Owner.Name)
+	globalVersion, err := GetTasksVersionByScope(t.Context(), 0, 0)
+	require.NoError(t, err)
+	require.NoError(t, DeleteRunnerGroup(t.Context(), userGroup))
+	newGlobalVersion, err := GetTasksVersionByScope(t.Context(), 0, 0)
+	require.NoError(t, err)
+	assert.Greater(t, newGlobalVersion, globalVersion, "global runners pick up the jobs the owner group no longer selects")
 
 	member := &ActionRunner{UUID: "member", Name: "member", TokenHash: "m"}
 	require.NoError(t, db.Insert(t.Context(), member))

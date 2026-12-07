@@ -13,6 +13,7 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
@@ -35,6 +36,13 @@ func RunnerGroups(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	var sameNameCounts map[int64]int64
+	if scope.OwnerID == 0 {
+		if sameNameCounts, err = actions_model.CountSameNameOwnerGroups(ctx, groups); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+	}
 
 	ctx.Data["Title"] = ctx.Tr("actions.runners.groups")
 	ctx.Data["PageType"] = "runner-groups"
@@ -42,6 +50,7 @@ func RunnerGroups(ctx *context.Context) {
 	ctx.Data["RunnerGroups"] = groups
 	ctx.Data["RunnerGroupRunnerCounts"] = runners
 	ctx.Data["RunnerGroupRepoCounts"] = repos
+	ctx.Data["SameNameOwnerGroupCounts"] = sameNameCounts
 	ctx.HTML(http.StatusOK, scope.Template)
 }
 
@@ -84,6 +93,9 @@ func RunnerGroupEdit(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	if group.OwnerID == 0 && !loadSameNameOwnerGroups(ctx, group) {
+		return
+	}
 
 	ctx.Data["Title"] = ctx.Tr("actions.runners.groups")
 	ctx.Data["PageType"] = "runner-group-edit"
@@ -95,6 +107,20 @@ func RunnerGroupEdit(ctx *context.Context) {
 		return runner.ID, runner.GroupID == group.ID
 	})
 	ctx.HTML(http.StatusOK, scope.Template)
+}
+
+// loadSameNameOwnerGroups lists the owner groups that take precedence over a global group for their owner's repositories
+func loadSameNameOwnerGroups(ctx *context.Context, group *actions_model.ActionRunnerGroup) bool {
+	opts := db.ListOptions{Page: max(ctx.FormInt("page"), 1), PageSize: setting.UI.Admin.UserPagingNum}
+	ownerGroups, total, err := actions_model.FindSameNameOwnerGroups(ctx, group, opts)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return false
+	}
+	ctx.Data["SameNameOwnerGroups"] = ownerGroups
+	ctx.Data["SameNameOwnerGroupTotal"] = total
+	ctx.Data["Page"] = context.NewPagerBuilder(ctx).TotalCount(total).PerPageLimit(opts.PageSize).CurPage(opts.Page).Build()
+	return true
 }
 
 func RunnerGroupEditPost(ctx *context.Context) {

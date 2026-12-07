@@ -5,6 +5,9 @@
 			<button type="button" class="ui primary tiny button show-modal" data-modal="#create-runner-group-modal">{{ctx.Locale.Tr "actions.runners.groups.create"}}</button>
 		</div>
 	</h4>
+	{{if .PageIsAdmin}}
+	<div class="ui attached segment">{{ctx.Locale.Tr "actions.runners.groups.global_help"}}</div>
+	{{end}}
 	{{if .RunnerGroups}}
 	<div class="ui attached table segment">
 		<table class="ui very basic striped table unstackable">
@@ -18,7 +21,14 @@
 			<tbody>
 				{{range $group := .RunnerGroups}}
 					<tr>
-						<td><a href="{{$.Link}}/{{$group.ID}}">{{$group.Name}}</a></td>
+						<td>
+							<div class="flex-text-block">
+								<a href="{{$.Link}}/{{$group.ID}}">{{$group.Name}}</a>
+								{{with index $.SameNameOwnerGroupCounts $group.ID}}
+									<a class="flex-text-inline" href="{{$.Link}}/{{$group.ID}}#same-name-owner-groups" data-tooltip-content="{{ctx.Locale.TrN . "actions.runners.groups.same_name_count_1" "actions.runners.groups.same_name_count_n" .}}">{{svg "octicon-alert" 16 "tw-text-red"}}</a>
+								{{end}}
+							</div>
+						</td>
 						<td>{{index $.RunnerGroupRunnerCounts $group.ID}}</td>
 						<td>{{if $group.IncludesAllRepositories}}{{ctx.Locale.Tr "org.teams.all_repositories"}}{{else}}{{index $.RunnerGroupRepoCounts $group.ID}}{{end}}</td>
 					</tr>
