@@ -7,11 +7,14 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	pull_model "gitea.dev/models/pull"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/private"
@@ -30,6 +33,7 @@ type preReceiveContext struct {
 	// this context should only contain shared variables, mutable variables like "current branch name" shouldn't be put here
 	canWriteCodeUnitCached *bool
 	protectedTags          []*git_model.ProtectedTag
+	immutableTags          container.Set[string]
 }
 
 func (ctx *preReceiveContext) canWriteCodeUnit() bool {
@@ -37,6 +41,17 @@ func (ctx *preReceiveContext) canWriteCodeUnit() bool {
 		ctx.canWriteCodeUnitCached = new(ctx.Repo.Permission.CanWrite(unit.TypeCode))
 	}
 	return *ctx.canWriteCodeUnitCached
+}
+
+func (ctx *preReceiveContext) isImmutableTagName(name string) bool {
+	if ctx.immutableTags == nil {
+		var err error
+		if ctx.immutableTags, err = repo_model.GetImmutableTagNames(ctx, ctx.Repo.Repository.ID); err != nil {
+			ctx.PrivateInternalErrorf("Unable to get immutable tags: %v", err)
+			return false
+		}
+	}
+	return ctx.immutableTags.Contains(name)
 }
 
 // canWriteCodeRef returns true if pusher can write to the code ref (branch/tag/commit)
@@ -95,11 +110,14 @@ func HookPreReceive(ctx *gitea_context.PrivateContext) {
 		case refFullName.IsBranch():
 			preReceiveBranch(ourCtx, oldCommitID, newCommitID, refFullName)
 		case refFullName.IsTag():
-			preReceiveTag(ourCtx, refFullName)
+			preReceiveTag(ourCtx, newCommitID, refFullName)
 		case refFullName.IsFor():
 			preReceiveFor(ourCtx, refFullName)
 		default:
-			ourCtx.assertCanWriteRef(refFullName)
+			// git resolves short names to refs/<name> before refs/tags/<name>
+			if ourCtx.assertCanWriteRef(refFullName) && !git.IsEmptyCommitID(newCommitID) && ourCtx.isImmutableTagName(strings.TrimPrefix(string(refFullName), "refs/")) {
+				ourCtx.PrivateUserErrorf(http.StatusForbidden, "Ref %s is reserved by an immutable release", refFullName)
+			}
 		}
 		if ctx.Written() {
 			return
@@ -134,6 +152,13 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 				ctx.PrivateUserErrorAuto(err)
 				return
 			}
+		}
+		// short refs like "@v1" in archive URLs and Actions fall back to a branch once the tag is gone
+		if !isUpdate && !isDeletingBranch && ctx.isImmutableTagName(branchName) {
+			ctx.PrivateUserErrorf(http.StatusForbidden, "Branch name %s is reserved by an immutable release", branchName)
+		}
+		if ctx.Written() {
+			return
 		}
 	}
 
@@ -366,15 +391,31 @@ func checkSignedCommits(ctx *preReceiveContext, protectBranch *git_model.Protect
 	return true
 }
 
-func preReceiveTag(ctx *preReceiveContext, refFullName git.RefName) {
+func preReceiveTag(ctx *preReceiveContext, newCommitID string, refFullName git.RefName) {
 	if !ctx.assertCanWriteRef(refFullName) {
 		return
 	}
 
 	tagName := refFullName.TagName()
 
+	// claimed names cannot be created or moved, deleting is allowed once the release is gone
+	immutable := ctx.isImmutableTagName(tagName)
+	if ctx.Written() {
+		return
+	}
+	var err error
+	if immutable && git.IsEmptyCommitID(newCommitID) {
+		if immutable, err = repo_model.IsImmutableReleaseTag(ctx, ctx.Repo.Repository.ID, tagName); err != nil {
+			ctx.PrivateInternalErrorf("Unable to check immutable release %s: %v", tagName, err)
+			return
+		}
+	}
+	if immutable {
+		ctx.PrivateUserErrorf(http.StatusForbidden, "Tag %s is immutable", tagName)
+		return
+	}
+
 	if ctx.protectedTags == nil {
-		var err error
 		ctx.protectedTags, err = git_model.GetProtectedTags(ctx, ctx.Repo.Repository.ID)
 		if err != nil {
 			ctx.PrivateInternalErrorf("Unable to get protected tags: %v", err)

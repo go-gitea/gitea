@@ -497,6 +497,9 @@ func RenameBranch(ctx context.Context, repo *repo_model.Repository, doer *user_m
 	if exist, _ := git_model.IsBranchExist(ctx, repo.ID, to); exist {
 		return "target_exist", nil
 	}
+	if err := repo_model.CheckTagMutable(ctx, repo.ID, to); err != nil {
+		return "", err
+	}
 
 	fromBranch, err := git_model.GetBranchExisting(ctx, repo.ID, from)
 	if err != nil {
