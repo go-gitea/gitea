@@ -383,14 +383,17 @@ func FinalizeWorkflowRun(ctx *context.APIContext) {
 	// parameters:
 	// - name: owner
 	//   in: path
+	//   description: owner of the repository
 	//   type: string
 	//   required: true
 	// - name: repo
 	//   in: path
+	//   description: name of the repository
 	//   type: string
 	//   required: true
 	// - name: run
 	//   in: path
+	//   description: ID of the workflow run
 	//   type: integer
 	//   required: true
 	// - name: expected_attempt_id

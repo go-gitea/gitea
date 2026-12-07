@@ -46,7 +46,10 @@ func TestAPIFinalizeWorkflowRun(t *testing.T) {
 	got := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", base).AddTokenAuth(readToken), http.StatusOK), &api.ActionWorkflowRun{})
 	assert.True(t, got.Finalized)
 	assert.Equal(t, run.LatestAttemptID, got.LatestAttemptID)
-	MakeRequest(t, NewRequest(t, "POST", base+"/rerun").AddTokenAuth(writeToken), http.StatusBadRequest)
+	for _, path := range []string{"/rerun", "/rerun-failed-jobs", "/jobs/198/rerun"} {
+		resp := MakeRequest(t, NewRequest(t, "POST", base+path).AddTokenAuth(writeToken), http.StatusBadRequest)
+		assert.Contains(t, resp.Body.String(), "finalized", "rerun endpoint %s must explain why it cannot run", path)
+	}
 	logsAfter := MakeRequest(t, NewRequest(t, "GET", base+"/logs").AddTokenAuth(writeToken), http.StatusOK)
 	assert.Contains(t, finalizationLogContents(t, logsAfter.Body.Bytes()), "retained after finalization")
 }

@@ -18809,6 +18809,7 @@
         "operationId": "finalizeWorkflowRun",
         "parameters": [
           {
+            "description": "owner of the repository",
             "in": "path",
             "name": "owner",
             "required": true,
@@ -18817,6 +18818,7 @@
             }
           },
           {
+            "description": "name of the repository",
             "in": "path",
             "name": "repo",
             "required": true,
@@ -18825,6 +18827,7 @@
             }
           },
           {
+            "description": "ID of the workflow run",
             "in": "path",
             "name": "run",
             "required": true,
