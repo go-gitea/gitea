@@ -94,7 +94,7 @@ func (r *mockRunner) doRegister(t *testing.T, name, token string, labels []strin
 		Labels:    labels,
 		Ephemeral: ephemeral,
 	})
-	assert.NoError(t, err)
+	require.NoError(t, err)
 	r.client = newMockRunnerClient(resp.Runner.Uuid, resp.Runner.Token)
 }
 
