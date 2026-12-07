@@ -183,10 +183,11 @@ type Repository struct {
 	NumClosedActionRuns int `xorm:"NOT NULL DEFAULT 0"`
 	NumOpenActionRuns   int `xorm:"-"`
 
-	IsPrivate  bool `xorm:"INDEX"`
-	IsEmpty    bool `xorm:"INDEX"`
-	IsArchived bool `xorm:"INDEX"`
-	IsMirror   bool `xorm:"INDEX"`
+	IsPrivate              bool `xorm:"INDEX"`
+	IsEmpty                bool `xorm:"INDEX"`
+	IsArchived             bool `xorm:"INDEX"`
+	IsMirror               bool `xorm:"INDEX"`
+	DisableActionArtifacts bool `xorm:"NOT NULL DEFAULT false"`
 
 	Status RepositoryStatus `xorm:"NOT NULL DEFAULT 0"`
 
@@ -223,6 +224,11 @@ type Repository struct {
 
 func init() {
 	db.RegisterModel(new(Repository))
+}
+
+// ActionsArtifactsEnabled reports whether this repository permits artifact uploads.
+func (repo *Repository) ActionsArtifactsEnabled() bool {
+	return !setting.Actions.ArtifactUploadDisabled && !repo.DisableActionArtifacts
 }
 
 // SanitizedOriginalURL returns a sanitized OriginalURL

@@ -164,6 +164,11 @@ func GetVariablesOfRun(ctx context.Context, run *ActionRun) (map[string]string, 
 	for _, v := range append(globalVariables, append(ownerVariables, repoVariables...)...) {
 		variables[v.Name] = v.Data
 	}
+	if !run.Repo.ActionsArtifactsEnabled() {
+		variables["GITEA_ARTIFACTS_ENABLED"] = "false"
+	} else {
+		variables["GITEA_ARTIFACTS_ENABLED"] = "true"
+	}
 
 	return variables, nil
 }

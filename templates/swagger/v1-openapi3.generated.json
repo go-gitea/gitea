@@ -2297,6 +2297,10 @@
             "type": "string",
             "x-go-name": "Event"
           },
+          "finalized": {
+            "type": "boolean",
+            "x-go-name": "Finalized"
+          },
           "head_branch": {
             "type": "string",
             "x-go-name": "HeadBranch"
@@ -2322,6 +2326,11 @@
             "format": "uri",
             "type": "string",
             "x-go-name": "JobsURL"
+          },
+          "latest_attempt_id": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "LatestAttemptID"
           },
           "logs_url": {
             "format": "uri",
@@ -18790,6 +18799,58 @@
           }
         },
         "summary": "Cancel a workflow run and its jobs",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/actions/runs/{run}/finalize": {
+      "post": {
+        "operationId": "finalizeWorkflowRun",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Latest attempt ID from the run response (zero for legacy runs)",
+            "in": "query",
+            "name": "expected_attempt_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Run finalized"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Finalize a completed workflow run without deleting logs or artifacts",
         "tags": [
           "repository"
         ]

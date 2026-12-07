@@ -11,6 +11,8 @@ import {buildJobsByParentJobID, createActionRunViewStore} from './ActionRunView.
 import {buildArtifactTooltipHtml} from './ActionRunArtifacts.ts';
 import {trString} from '../modules/i18n.ts';
 import {confirmModal} from '../features/comp/ConfirmModal.ts';
+import {showErrorToast} from '../modules/toast.ts';
+import {errorMessage} from '../modules/errors.ts';
 
 defineOptions({
   name: 'RepoActionView',
@@ -22,6 +24,9 @@ type RepoActionViewLocale = ActionRunSummaryViewLocale & ActionRunJobViewLocale 
   rerun: string,
   rerun_all: string,
   rerun_failed: string,
+  finalize: string,
+  finalized: string,
+  confirmFinalize: string,
   latest: string,
   latestAttempt: string,
   attempt: string,
@@ -150,6 +155,27 @@ async function deleteArtifact(name: string) {
   await store.forceReloadCurrentRun();
 }
 
+async function finalizeRun() {
+  if (!await confirmModal({content: locale.confirmFinalize})) return;
+  try {
+    const response = await POST(`${run.value.link}/finalize?expected_attempt_id=${run.value.latestAttemptId}`);
+    if (!response.ok) {
+      let message = `${response.status} ${response.statusText}`;
+      try {
+        const body = await response.json();
+        message = body.errorMessage || body.message || message;
+      } catch {
+        // Non-JSON errors retain the HTTP status.
+      }
+      showErrorToast(message);
+      return;
+    }
+    await store.forceReloadCurrentRun();
+  } catch (err) {
+    showErrorToast(errorMessage(err));
+  }
+}
+
 watch(() => run.value.status, (status) => {
   syncActionRunFavicon(status);
 });
@@ -174,6 +200,8 @@ onBeforeUnmount(() => {
           <span class="action-info-summary-title-index">#{{ run.index }}</span>
         </div>
         <div class="flex-text-block tw-shrink-0 tw-flex-wrap">
+          <span v-if="run.isFinalized">{{ locale.finalized }}</span>
+          <button v-if="run.canFinalize" class="ui basic small compact button" @click="finalizeRun()">{{ locale.finalize }}</button>
           <button class="ui basic small compact button primary" @click="approveRun()" v-if="run.canApprove">
             {{ locale.approve }}
           </button>

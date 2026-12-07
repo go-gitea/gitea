@@ -14,6 +14,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestArtifactUploadDisabledConfig(t *testing.T) {
+	oldActions := Actions
+	t.Cleanup(func() { Actions = oldActions })
+	cfg, err := NewConfigProviderFromData("[actions]\nARTIFACT_UPLOAD_DISABLED = true")
+	require.NoError(t, err)
+	require.NoError(t, loadActionsFrom(cfg))
+	assert.True(t, Actions.ArtifactUploadDisabled)
+}
+
 func Test_getStorageInheritNameSectionTypeForActions(t *testing.T) {
 	for _, tc := range []struct {
 		iniStr, logType, artifactType string

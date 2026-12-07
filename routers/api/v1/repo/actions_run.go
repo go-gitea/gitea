@@ -6,10 +6,12 @@ package repo
 import (
 	"net/http"
 	"slices"
+	"strconv"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/util"
 	"gitea.dev/routers/api/v1/shared"
 	"gitea.dev/routers/common"
 	actions_service "gitea.dev/services/actions"
@@ -371,6 +373,50 @@ func GetWorkflowRunAttempt(ctx *context.APIContext) {
 		return
 	}
 	ctx.JSON(http.StatusOK, convertedRun)
+}
+
+// FinalizeWorkflowRun prevents further reruns of the observed completed run.
+func FinalizeWorkflowRun(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/actions/runs/{run}/finalize repository finalizeWorkflowRun
+	// ---
+	// summary: Finalize a completed workflow run without deleting logs or artifacts
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   type: string
+	//   required: true
+	// - name: run
+	//   in: path
+	//   type: integer
+	//   required: true
+	// - name: expected_attempt_id
+	//   in: query
+	//   description: Latest attempt ID from the run response (zero for legacy runs)
+	//   type: integer
+	//   required: true
+	// responses:
+	//   "204":
+	//     description: Run finalized
+	//   default:
+	//     "$ref": "#/responses/error"
+	run := getCurrentRepoActionRunByID(ctx)
+	if ctx.Written() {
+		return
+	}
+	expected, err := strconv.ParseInt(ctx.FormString("expected_attempt_id"), 10, 64)
+	if err != nil || expected < 0 {
+		ctx.APIErrorAuto(util.NewInvalidArgumentErrorf("expected_attempt_id is required"))
+		return
+	}
+	if err := actions_service.FinalizeRun(ctx, run, expected); err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	ctx.Status(http.StatusNoContent)
 }
 
 // RerunWorkflowRun Reruns an entire workflow run.

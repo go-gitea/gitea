@@ -11,6 +11,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	app_setting "gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
 	shared_actions "gitea.dev/routers/web/shared/actions"
@@ -36,6 +37,8 @@ func ActionsGeneralSettings(ctx *context.Context) {
 	}
 
 	actionsCfg := actionsUnit.ActionsConfig()
+	ctx.Data["DisableArtifacts"] = ctx.Repo.Repository.DisableActionArtifacts
+	ctx.Data["ArtifactUploadDisabledGlobally"] = app_setting.Actions.ArtifactUploadDisabled
 
 	// Token permission settings
 	ctx.Data["TokenPermissionModePermissive"] = repo_model.ActionsTokenPermissionModePermissive
@@ -69,6 +72,17 @@ func ActionsGeneralSettings(ctx *context.Context) {
 	}
 
 	ctx.HTML(http.StatusOK, tplRepoActionsGeneralSettings)
+}
+
+func UpdateArtifactPolicy(ctx *context.Context) {
+	repo := ctx.Repo.Repository
+	repo.DisableActionArtifacts = ctx.FormBool("disable_artifacts")
+	if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "disable_action_artifacts"); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
+	ctx.Redirect(ctx.Repo.RepoLink + "/settings/actions/general")
 }
 
 func ActionsUnitPost(ctx *context.Context) {

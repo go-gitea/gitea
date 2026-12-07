@@ -48,6 +48,57 @@ func toProtoJSON(m protoreflect.ProtoMessage) io.Reader {
 	return &buf
 }
 
+func TestActionsArtifactStorageDisabled(t *testing.T) {
+	defer prepareTestEnvActionsArtifacts(t)()
+	defer test.MockVariableValue(&setting.Actions.ArtifactUploadDisabled, true)()
+
+	token, err := actions_service.CreateAuthorizationToken(48, 792, 193)
+	require.NoError(t, err)
+	req := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/CreateArtifact", toProtoJSON(&actions.CreateArtifactRequest{
+		Version: 4, Name: "disabled-test", WorkflowRunBackendId: "792", WorkflowJobRunBackendId: "193",
+	})).AddTokenAuth(token)
+	resp := MakeRequest(t, req, http.StatusForbidden)
+	assert.Contains(t, resp.Body.String(), "artifact uploads are disabled")
+
+	v3 := NewRequestWithJSON(t, "POST", "/api/actions_pipeline/_apis/pipelines/workflows/792/artifacts", getUploadArtifactRequest{
+		Name: "disabled-test",
+	}).AddTokenAuth(token)
+	resp = MakeRequest(t, v3, http.StatusForbidden)
+	assert.Contains(t, resp.Body.String(), "artifact uploads are disabled")
+}
+
+func TestActionsArtifactV4PolicyChangeDuringUpload(t *testing.T) {
+	defer prepareTestEnvActionsArtifacts(t)()
+	token, err := actions_service.CreateAuthorizationToken(48, 792, 193)
+	require.NoError(t, err)
+	const name, content = "policy-in-flight", "existing content"
+	signed := createTestArtifactV4(t, 792, 193, token, name)
+	MakeRequest(t, NewRequestWithBody(t, "PUT", signed+"&comp=appendBlock", strings.NewReader(content)), http.StatusCreated)
+	defer test.MockVariableValue(&setting.Actions.ArtifactUploadDisabled, true)()
+	MakeRequest(t, NewRequestWithBody(t, "PUT", signed+"&comp=appendBlock", strings.NewReader("later")), http.StatusForbidden)
+	sum := sha256.Sum256([]byte(content))
+	req := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/FinalizeArtifact", toProtoJSON(&actions.FinalizeArtifactRequest{
+		Name: name, Size: int64(len(content)), Hash: wrapperspb.String("sha256:" + hex.EncodeToString(sum[:])),
+		WorkflowRunBackendId: "792", WorkflowJobRunBackendId: "193",
+	})).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusOK)
+	assert.Equal(t, content, downloadArtifactContentV4ByTask(t, 792, 193, token, name))
+}
+
+func TestActionsArtifactV4OverwriteIdenticalContent(t *testing.T) {
+	defer prepareTestEnvActionsArtifacts(t)()
+	token, err := actions_service.CreateAuthorizationToken(48, 792, 193)
+	require.NoError(t, err)
+	const name, content = "identical-overwrite", "same content"
+	uploadTestArtifactFileV4(t, 792, 193, token, name, content)
+	req := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/DeleteArtifact", toProtoJSON(&actions.DeleteArtifactRequest{
+		Name: name, WorkflowRunBackendId: "792", WorkflowJobRunBackendId: "193",
+	})).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusOK)
+	uploadTestArtifactFileV4(t, 792, 193, token, name, content)
+	assert.Equal(t, content, downloadArtifactContentV4ByTask(t, 792, 193, token, name))
+}
+
 func TestActionsArtifactV4UploadSingleFile(t *testing.T) {
 	defer prepareTestEnvActionsArtifacts(t)()
 

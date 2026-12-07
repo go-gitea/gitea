@@ -6566,6 +6566,50 @@
         }
       }
     },
+    "/repos/{owner}/{repo}/actions/runs/{run}/finalize": {
+      "post": {
+        "tags": [
+          "repository"
+        ],
+        "summary": "Finalize a completed workflow run without deleting logs or artifacts",
+        "operationId": "finalizeWorkflowRun",
+        "parameters": [
+          {
+            "type": "string",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "name": "run",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "Latest attempt ID from the run response (zero for legacy runs)",
+            "name": "expected_attempt_id",
+            "in": "query",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Run finalized"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/repos/{owner}/{repo}/actions/runs/{run}/force-cancel": {
       "post": {
         "description": "Cancels a workflow run without waiting for its runners to acknowledge the cancellation.\nThe jobs are marked cancelled at once and anything a runner reports for them afterwards is discarded.\nOnly use this endpoint when the workflow run does not respond to `POST /repos/{owner}/{repo}/actions/runs/{run}/cancel`.\n",
@@ -25224,6 +25268,10 @@
           "type": "string",
           "x-go-name": "Event"
         },
+        "finalized": {
+          "type": "boolean",
+          "x-go-name": "Finalized"
+        },
         "head_branch": {
           "type": "string",
           "x-go-name": "HeadBranch"
@@ -25247,6 +25295,11 @@
         "jobs_url": {
           "type": "string",
           "x-go-name": "JobsURL"
+        },
+        "latest_attempt_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "LatestAttemptID"
         },
         "logs_url": {
           "type": "string",

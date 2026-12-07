@@ -20,9 +20,21 @@ const (
 	artifactXActionsResultsMD5Header = "x-actions-results-md5"
 )
 
-// The rules are from https://github.com/actions/toolkit/blob/main/packages/artifact/src/internal/upload/path-and-artifact-name-validation.ts
 const invalidArtifactNameChars = "\\/\":<>|*?\r\n"
 
+func artifactUploadAllowed(ctx *ArtifactContext) bool {
+	if err := ctx.ActionTask.Job.LoadRepo(ctx); err != nil {
+		ctx.HTTPError(http.StatusInternalServerError, "cannot load repository")
+		return false
+	}
+	if !ctx.ActionTask.Job.Repo.ActionsArtifactsEnabled() {
+		ctx.HTTPError(http.StatusForbidden, "artifact uploads are disabled")
+		return false
+	}
+	return true
+}
+
+// The rules are from https://github.com/actions/toolkit/blob/main/packages/artifact/src/internal/upload/path-and-artifact-name-validation.ts
 func validateArtifactName(ctx *ArtifactContext, artifactName string) bool {
 	if strings.ContainsAny(artifactName, invalidArtifactNameChars) {
 		log.Error("Error checking artifact name contains invalid character")
