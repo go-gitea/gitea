@@ -3,7 +3,10 @@
 
 package math
 
-import "github.com/yuin/goldmark/ast"
+import (
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/text"
+)
 
 // Block represents a display math block e.g. $$...$$ or \[...\]
 type Block struct {
@@ -12,6 +15,7 @@ type Block struct {
 	Indent  int
 	Closed  bool
 	Inline  bool
+	Value   text.Lines
 }
 
 // KindBlock is the node kind for math blocks
@@ -19,24 +23,17 @@ var KindBlock = ast.NewNodeKind("MathBlock")
 
 // NewBlock creates a new math Block
 func NewBlock(dollars bool, indent int) *Block {
-	return &Block{
-		Dollars: dollars,
-		Indent:  indent,
-	}
+	n := &Block{Dollars: dollars, Indent: indent}
+	n.Init(n)
+	return n
 }
 
 // Dump dumps the block to a string
-func (n *Block) Dump(source []byte, level int) {
-	m := map[string]string{}
-	ast.DumpHelper(n, source, level, m, nil)
+func (n *Block) Dump(_source []byte) *ast.NodeDump {
+	return ast.NewNodeDump(n, map[string]any{"Value": n.Value})
 }
 
 // Kind returns KindBlock for math Blocks
 func (n *Block) Kind() ast.NodeKind {
 	return KindBlock
-}
-
-// IsRaw returns true as this block should not be processed further
-func (n *Block) IsRaw() bool {
-	return true
 }

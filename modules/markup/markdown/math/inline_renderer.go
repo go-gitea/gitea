@@ -4,50 +4,27 @@
 package math
 
 import (
-	"bytes"
+	"fmt"
+	"io"
 
-	"gitea.dev/modules/markup/internal"
-
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/renderer"
-	"github.com/yuin/goldmark/util"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/renderer"
+	"github.com/yuin/goldmark/v2/renderer/html"
 )
 
 // Inline render output:
 // <code class="language-math">...</code>
 
-// InlineRenderer is an inline renderer
-type InlineRenderer struct {
-	internalVar *internal.RenderVarMutable[internal.RenderInternal]
-}
-
-// NewInlineRenderer returns a new renderer for inline math
-func NewInlineRenderer(internalVar *internal.RenderVarMutable[internal.RenderInternal]) renderer.NodeRenderer {
-	return &InlineRenderer{internalVar: internalVar}
-}
-
-func (r *InlineRenderer) renderInline(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
-	if entering {
-		_, _ = w.WriteString(string(r.internalVar.Value.ProtectSafeAttrs(`<code class="language-math">`)))
-		for c := n.FirstChild(); c != nil; c = c.NextSibling() {
-			segment := c.(*ast.Text).Segment //nolint:forcetypeassert // an inline math node only holds text children
-			value := util.EscapeHTML(segment.Value(source))
-			if bytes.HasSuffix(value, []byte("\n")) {
-				_, _ = w.Write(value[:len(value)-1])
-				if c != n.LastChild() {
-					_, _ = w.Write([]byte(" "))
-				}
-			} else {
-				_, _ = w.Write(value)
-			}
-		}
-		return ast.WalkSkipChildren, nil
+func (e *Extension) renderInline(w io.Writer, source []byte, node ast.Node, entering bool, rc renderer.Context) (ast.WalkStatus, error) {
+	if !entering {
+		_, _ = io.WriteString(w, `</code>`)
+		return ast.WalkContinue, nil
 	}
-	_, _ = w.WriteString(`</code>`)
-	return ast.WalkContinue, nil
-}
-
-// RegisterFuncs registers the renderer for inline math nodes
-func (r *InlineRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
-	reg.Register(KindInline, r.renderInline)
+	n, ok := node.(*Inline)
+	if !ok {
+		return ast.WalkStop, fmt.Errorf("renderInline: unexpected node %T", node)
+	}
+	_, _ = io.WriteString(w, string(e.internalVar.Value.ProtectSafeAttrs(`<code class="language-math">`)))
+	_, _ = n.Value.WriteTo(html.ContextTextWriter(rc), source)
+	return ast.WalkSkipChildren, nil
 }

@@ -6,9 +6,10 @@ package math
 import (
 	"bytes"
 
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/parser"
+	"github.com/yuin/goldmark/v2/text"
+	"github.com/yuin/goldmark/v2/util"
 )
 
 type inlineParser struct {
@@ -55,7 +56,7 @@ func isAlphanumeric(b byte) bool {
 }
 
 func isInMarkdownLinkText(block text.Reader, lineAfter []byte) bool {
-	return block.PrecendingCharacter() == '[' && bytes.HasPrefix(lineAfter, []byte("]("))
+	return block.PrecedingCharacter() == '[' && bytes.HasPrefix(lineAfter, []byte("]("))
 }
 
 // Parse parses the current line and returns a result of parsing.
@@ -99,7 +100,7 @@ func (parser *inlineParser) Parse(parent ast.Node, block text.Reader, pc parser.
 	}
 
 	if checkSurrounding {
-		precedingCharacter := block.PrecendingCharacter()
+		precedingCharacter := block.PrecedingCharacter()
 		if precedingCharacter < 256 && (isAlphanumeric(byte(precedingCharacter)) || isPunctuation(byte(precedingCharacter))) {
 			// need to exclude things like `a$` from being considered a start
 			return nil
@@ -146,31 +147,10 @@ func (parser *inlineParser) Parse(parent ast.Node, block text.Reader, pc parser.
 
 	block.Advance(opener)
 	_, pos := block.Position()
-	node := NewInline()
-
 	segment := pos.WithStop(pos.Start + ender - opener)
-	node.AppendChild(node, ast.NewRawTextSegment(segment))
+	if value := block.Source()[segment.Start:segment.Stop]; !util.IsBlank(value) && value[0] == ' ' && value[len(value)-1] == ' ' {
+		segment = text.NewSegment(segment.Start+1, segment.Stop-1)
+	}
 	block.Advance(ender - opener + len(stopMark))
-	trimBlock(node, block)
-	return node
-}
-
-func trimBlock(node *Inline, block text.Reader) {
-	if node.IsBlank(block.Source()) {
-		return
-	}
-
-	// trim first space and last space
-	first := node.FirstChild().(*ast.Text) //nolint:forcetypeassert // an inline math node only holds text children
-	if !(!first.Segment.IsEmpty() && block.Source()[first.Segment.Start] == ' ') {
-		return
-	}
-
-	last := node.LastChild().(*ast.Text) //nolint:forcetypeassert // an inline math node only holds text children
-	if !(!last.Segment.IsEmpty() && block.Source()[last.Segment.Stop-1] == ' ') {
-		return
-	}
-
-	first.Segment = first.Segment.WithStart(first.Segment.Start + 1)
-	last.Segment = last.Segment.WithStop(last.Segment.Stop - 1)
+	return NewInline(text.NewSingleLineValueFromSegment(segment, text.IdentityDecoder))
 }

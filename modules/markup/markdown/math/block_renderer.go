@@ -5,13 +5,13 @@ package math
 
 import (
 	"html/template"
+	"io"
 
-	"gitea.dev/modules/markup/internal"
 	giteaUtil "gitea.dev/modules/util"
 
-	gast "github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/renderer"
-	"github.com/yuin/goldmark/util"
+	gast "github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/renderer"
+	"github.com/yuin/goldmark/v2/renderer/html"
 )
 
 // Block render output:
@@ -25,37 +25,14 @@ import (
 // * "is-loading": show a loading indicator
 // * "display": used by JS to decide to render as a block, otherwise render as inline
 
-// BlockRenderer represents a renderer for math Blocks
-type BlockRenderer struct {
-	internalVar *internal.RenderVarMutable[internal.RenderInternal]
-}
-
-// NewBlockRenderer creates a new renderer for math Blocks
-func NewBlockRenderer(internalVar *internal.RenderVarMutable[internal.RenderInternal]) renderer.NodeRenderer {
-	return &BlockRenderer{internalVar: internalVar}
-}
-
-// RegisterFuncs registers the renderer for math Blocks
-func (r *BlockRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
-	reg.Register(KindBlock, r.renderBlock)
-}
-
-func (r *BlockRenderer) writeLines(w util.BufWriter, source []byte, n gast.Node) {
-	l := n.Lines().Len()
-	for i := range l {
-		line := n.Lines().At(i)
-		_, _ = w.Write(util.EscapeHTML(line.Value(source)))
-	}
-}
-
-func (r *BlockRenderer) renderBlock(w util.BufWriter, source []byte, node gast.Node, entering bool) (gast.WalkStatus, error) {
+func (e *Extension) renderBlock(w io.Writer, source []byte, node gast.Node, entering bool, rc renderer.Context) (gast.WalkStatus, error) {
 	n := node.(*Block) //nolint:forcetypeassert // registered for KindBlock only
 	if entering {
 		codeHTML := giteaUtil.Iif[template.HTML](n.Inline, "", `<pre class="code-block is-loading">`) + `<code class="language-math">`
-		_, _ = w.WriteString(string(r.internalVar.Value.ProtectSafeAttrs(codeHTML)))
-		r.writeLines(w, source, n)
+		_, _ = io.WriteString(w, string(e.internalVar.Value.ProtectSafeAttrs(codeHTML)))
+		_, _ = n.Value.WriteTo(html.ContextTextWriter(rc), source)
 	} else {
-		_, _ = w.WriteString(`</code>` + giteaUtil.Iif(n.Inline, "", `</pre>`) + "\n")
+		_, _ = io.WriteString(w, `</code>`+giteaUtil.Iif(n.Inline, "", `</pre>`)+"\n")
 	}
 	return gast.WalkContinue, nil
 }

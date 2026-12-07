@@ -14,13 +14,9 @@ import (
 	"gitea.dev/modules/markup/common"
 	"gitea.dev/modules/setting"
 
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/renderer"
-	"github.com/yuin/goldmark/renderer/html"
-	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/extension"
+	"github.com/yuin/goldmark/v2/parser"
 )
 
 var (
@@ -41,24 +37,22 @@ func (r *stripRenderer) Render(w io.Writer, source []byte, doc ast.Node) error {
 		}
 		switch v := n.(type) {
 		case *ast.Text:
-			if !v.IsRaw() {
-				_, prevSibIsText := n.PreviousSibling().(*ast.Text)
-				coalesce := prevSibIsText
-				r.processString(
-					w,
-					v.Value(source),
-					coalesce)
-				if v.SoftLineBreak() {
-					r.doubleSpace(w)
-				}
+			_, prevSibIsText := n.PreviousSibling().(*ast.Text)
+			r.processString(w, v.Value.Bytes(source), prevSibIsText)
+			if v.SoftLineBreak() {
+				r.doubleSpace(w)
 			}
 			return ast.WalkContinue, nil
 		case *ast.Link:
-			r.processLink(v.Destination)
+			r.processLink(v.Destination.Bytes(source))
 			return ast.WalkSkipChildren, nil
 		case *ast.AutoLink:
 			// This could be a reference to an issue or pull - if so convert it
-			r.processAutoLink(w, v.URL(source))
+			destination := v.Destination.Bytes(source)
+			if bytes.HasPrefix(destination, []byte("mailto:")) {
+				destination = v.Label.Bytes(source)
+			}
+			r.processAutoLink(w, destination)
 			return ast.WalkSkipChildren, nil
 		}
 		return ast.WalkContinue, nil
@@ -134,11 +128,6 @@ func (r *stripRenderer) GetLinks() []string {
 	return r.links
 }
 
-// AddOptions adds given option to this renderer.
-func (r *stripRenderer) AddOptions(...renderer.Option) {
-	// no-op
-}
-
 // StripMarkdown parses markdown content by removing all markup and code blocks
 // in order to extract links and other references
 func StripMarkdown(rawBytes []byte) (string, []string) {
@@ -155,30 +144,24 @@ var (
 // in order to extract links and other references
 func StripMarkdownBytes(rawBytes []byte) ([]byte, []string) {
 	once.Do(func() {
-		gdMarkdown := goldmark.New(
-			goldmark.WithExtensions(extension.Table,
-				extension.Strikethrough,
-				extension.TaskList,
-				extension.DefinitionList,
+		stripParser = parser.New(
+			common.WithHeadingAttributes(),
+			parser.WithExtensions(
+				extension.NewTableParser(),
+				extension.NewStrikethroughParser(),
+				extension.NewTaskListItemParser(),
+				extension.NewDefinitionListParser(),
 				common.FootnoteExtension,
-				common.Linkify,
-			),
-			goldmark.WithParserOptions(
-				parser.WithAttribute(),
-			),
-			goldmark.WithRendererOptions(
-				html.WithUnsafe(),
+				common.NewLinkifyParser(),
 			),
 		)
-		stripParser = gdMarkdown.Parser()
 	})
 	stripper := &stripRenderer{
 		localhost: getGiteaHost(),
 		links:     make([]string, 0, 10),
 		empty:     true,
 	}
-	reader := text.NewReader(rawBytes)
-	doc := stripParser.Parse(reader)
+	doc := stripParser.Parse(rawBytes)
 	var buf bytes.Buffer
 	if err := stripper.Render(&buf, rawBytes, doc); err != nil {
 		log.Error("Unable to strip: %v", err)

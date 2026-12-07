@@ -9,7 +9,7 @@ import (
 
 	"gitea.dev/modules/markup"
 
-	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/v2/ast"
 	"go.yaml.in/yaml/v4"
 )
 

@@ -4,48 +4,30 @@
 package markdown
 
 import (
-	"strconv"
+	"html/template"
 
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/markup"
+	"gitea.dev/modules/util"
 
-	"github.com/yuin/goldmark/ast"
-	east "github.com/yuin/goldmark/extension/ast"
-	"github.com/yuin/goldmark/renderer/html"
-	"github.com/yuin/goldmark/util"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/extension"
 )
 
-func (r *HTMLRenderer) renderTaskCheckBox(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
-	checkBox, ok := node.(*east.TaskCheckBox)
-	if !entering || !ok {
-		return ast.WalkContinue, nil
-	}
-	_, _ = w.WriteString(`<input type="checkbox" disabled=""`)
-	html.RenderAttributes(w, checkBox, nil)
-	if checkBox.IsChecked {
-		_, _ = w.WriteString(` checked=""`)
-	}
-	if r.XHTML {
-		_, _ = w.WriteString(` />`)
-	} else {
-		_ = w.WriteByte('>')
-	}
-	return ast.WalkContinue, nil
-}
-
-func (g *ASTTransformer) transformList(_ *markup.RenderContext, v *ast.List, rc *RenderConfig) {
-	for listItem := v.FirstChild(); listItem != nil; listItem = listItem.NextSibling() {
-		block := listItem.FirstChild()
-		if block == nil {
+func (g *ASTTransformer) transformList(ctx *markup.RenderContext, v *ast.List, rc *RenderConfig) {
+	for listItem := range v.Children() {
+		status, isTask := extension.TaskStatusOf(listItem)
+		if !isTask || ctx.RenderOptions.FeedExcerpt {
 			continue
 		}
-		checkBox, ok := block.FirstChild().(*east.TaskCheckBox)
+		paragraph, ok := listItem.FirstChild().(*ast.Paragraph)
 		if !ok {
 			continue
 		}
-		listItem.SetAttributeString(g.internalVar.Value.SafeAttr("class"), []byte(g.internalVar.Value.SafeValue("task-list-item")))
-		if lines := block.Lines(); lines.Len() > 0 {
-			checkBox.SetAttributeString("data-source-position", []byte(strconv.Itoa(rc.metaLength+lines.At(0).Start)))
-		}
+		listItem.SetAttribute(g.internalVar.Value.SafeAttr("class"), attrValue(g.internalVar.Value.SafeValue("task-list-item")))
+		checked := util.Iif[template.HTML](status == extension.TaskStatusCompleted, ` checked=""`, "")
+		checkbox := htmlutil.HTMLFormat(`<input type="checkbox" disabled="" data-source-position="%d"%s>`, rc.metaLength+paragraph.Pos(), checked)
+		paragraph.InsertBefore(paragraph.FirstChild(), NewRawHTML(checkbox))
 	}
 
 	nestedList := false

@@ -67,6 +67,11 @@ A HIDDEN ` + "`" + `GHOST` + "`" + ` IN THIS LINE.
 			},
 			[]string{},
 		},
+		{
+			"<user@example.com> <mailto:user@example.com>",
+			[]string{},
+			[]string{"user@example.com", "mailto:user@example.com"},
+		},
 	}
 
 	for _, test := range list {

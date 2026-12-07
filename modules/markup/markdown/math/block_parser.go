@@ -8,10 +8,10 @@ import (
 
 	giteaUtil "gitea.dev/modules/util"
 
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/text"
-	"github.com/yuin/goldmark/util"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/parser"
+	"github.com/yuin/goldmark/v2/text"
+	"github.com/yuin/goldmark/v2/util"
 )
 
 type blockParser struct {
@@ -66,7 +66,7 @@ func (b *blockParser) Open(parent ast.Node, reader text.Reader, pc parser.Contex
 		}
 		segment.Start += pos + 2
 		segment.Stop = segment.Start + idx
-		node.Lines().Append(segment)
+		node.Value.AppendSegment(segment)
 		node.Closed = true
 		node.Inline = true
 		return node, parser.Close | parser.NoChildren
@@ -80,7 +80,7 @@ func (b *blockParser) Open(parent ast.Node, reader text.Reader, pc parser.Contex
 	}
 
 	segment.Start += pos + 2
-	node.Lines().Append(segment)
+	node.Value.AppendSegment(segment)
 	return node, parser.NoChildren
 }
 
@@ -105,7 +105,7 @@ func (b *blockParser) Continue(node ast.Node, reader text.Reader, pc parser.Cont
 	}
 	start := segment.Start + giteaUtil.Iif(pos > block.Indent, block.Indent, pos)
 	seg := text.NewSegmentPadding(start, segment.Stop, segment.Padding)
-	node.Lines().Append(seg)
+	block.Value.AppendSegment(seg)
 	return parser.Continue | parser.NoChildren
 }
 
