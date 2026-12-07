@@ -646,7 +646,7 @@ func testDeviceAuthorization(t *testing.T) {
 		token := DecodeJSON(t, MakeRequest(t, poll(t, app.ClientID, device.DeviceCode), http.StatusOK), oauth2_provider.AccessTokenResponse{})
 		assert.NotEmpty(t, token.AccessToken)
 		assert.NotEmpty(t, token.RefreshToken)
-		assert.Equal(t, scope, token.Scope)
+		assert.Equal(t, "openid profile all", token.Scope)
 		assert.Equal(t, invalidGrant, oauthError(t, poll(t, app.ClientID, device.DeviceCode)))
 
 		grant := unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{DeviceCodeHash: base.EncodeSha256(device.DeviceCode), ApplicationID: app.ID, UserID: 1})

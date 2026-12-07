@@ -605,12 +605,14 @@ func checkIfPRContentChanged(ctx context.Context, pr *issues_model.PullRequest, 
 	}
 	defer cancel()
 
+	baseRef := tmpRepoBaseBranch
 	stack, stackErr := issues_model.GetPullRequestStack(ctx, pr.ID)
 	if stackErr != nil {
 		return false, "", stackErr
 	}
 	if stack != nil && stack.State == issues_model.StackStateOpen {
 		mergeBase, err = issues_model.StackComparisonBase(ctx, pr)
+		baseRef = mergeBase // the live parent can hide changes still in the layer diff
 	} else {
 		mergeBase, err = git.MergeBase(ctx, pr.BaseRepo, pr.BaseBranch, pr.GetGitHeadRefName())
 	}
@@ -618,7 +620,7 @@ func checkIfPRContentChanged(ctx context.Context, pr *issues_model.PullRequest, 
 		return false, "", fmt.Errorf("GetMergeBase: %w", err)
 	}
 
-	hasChanged, err = checkIfHeadContentChanged(ctx, prCtx.tmpRepo, tmpRepoBaseBranch, oldCommitID, newCommitID)
+	hasChanged, err = checkIfHeadContentChanged(ctx, prCtx.tmpRepo, baseRef, oldCommitID, newCommitID)
 	return hasChanged, mergeBase, err
 }
 
