@@ -260,26 +260,31 @@ func (s *queueState) validateChain(ctx context.Context, base string) ([]*QueueEn
 	return s.entries, nil
 }
 
-// builtWithMethod reports whether a back-merge entry was built as a merge commit, and another entry in a squash or rebase
-// queue was not, since its pull request may have become or stopped being a back-merge after it was built.
+// builtWithMethod reports whether the entry was built the way it lands now, since its pull request may have become or
+// stopped being a back-merge after it was built. A back-merge build merges the unchanged head into the base.
 func (s *queueState) builtWithMethod(ctx context.Context, entry *QueueEntry) (bool, error) {
-	backMerge := pull_service.IsBackMerge(s.rule, entry.PullRequest)
-	if method := s.rule.MergeQueue.MergeMethod; !backMerge && method != repo_model.MergeStyleSquash && method != repo_model.MergeStyleRebase {
-		return true, nil // a merge or rebase-merge build can have the same parents as a back-merge
+	backMerge, method := pull_service.IsBackMerge(s.rule, entry.PullRequest), s.rule.MergeQueue.MergeMethod
+	if !backMerge && !slices.Contains([]repo_model.MergeStyle{repo_model.MergeStyleSquash, repo_model.MergeStyleRebase, repo_model.MergeStyleRebaseMerge}, method) {
+		return true, nil
 	}
 	commit, err := s.gitRepo.GetCommit(ctx, entry.GroupHeadSHA)
 	if err != nil {
 		return false, err
 	}
-	merged := commit.ParentCount() == 2
-	if merged {
-		head, err := commit.ParentID(1)
-		if err != nil {
-			return false, err
-		}
-		merged = head.String() == entry.HeadSHA
+	if commit.ParentCount() != 2 {
+		return !backMerge, nil
 	}
-	return merged == backMerge, nil
+	if second, err := commit.ParentID(1); err != nil || second.String() != entry.HeadSHA {
+		return !backMerge, err
+	}
+	if backMerge || method != repo_model.MergeStyleRebaseMerge {
+		return backMerge, nil
+	}
+	head, err := s.gitRepo.GetCommit(ctx, entry.HeadSHA) // rebase-merge keeps a head that already contains the base
+	if err != nil {
+		return false, err
+	}
+	return head.HasPreviousCommit(ctx, s.gitRepo, git.MustIDFromString(entry.BaseSHA))
 }
 
 func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry, error) {

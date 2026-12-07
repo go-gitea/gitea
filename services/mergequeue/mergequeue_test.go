@@ -416,9 +416,12 @@ func TestProcessQueueBackMerge(t *testing.T) {
 		require.NoError(t, err)
 		return strings.Fields(stdout)[1:]
 	}
-	rule.MergeQueue.MergeMethod = repo_model.MergeStyleSquash
+	rule.MergeQueue.MergeMethod, rule.EnableStatusCheck, rule.StatusCheckContexts = repo_model.MergeStyleSquash, true, []string{"ci"} // keeps the builds queued
 	updateRule()
-	require.NoError(t, git.CreateBranch(ctx, repo, branch, repo.DefaultBranch))
+	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommit{{ // a base the head doesn't contain
+		Ref: git.BranchPrefix + branch, Parent: git.BranchPrefix + repo.DefaultBranch,
+		Files: []git.FastImportFile{{Path: "back-merge-base.txt", Content: "base"}},
+	}}))
 	defer func() { require.NoError(t, git.RemoveRef(ctx, repo, git.BranchPrefix+branch)) }()
 	enqueuePull(t, backMerge, false)
 	require.NoError(t, processQueue(ctx, repo.ID, branch))
@@ -436,6 +439,15 @@ func TestProcessQueueBackMerge(t *testing.T) {
 	updateRule()
 	require.NoError(t, processQueue(ctx, repo.ID, branch)) // and squashes it again once it no longer is one
 	require.Len(t, parents(), 1)
+
+	rule.MergeQueue.MergeMethod, rule.MergeQueue.BackMergeBranchPatterns = repo_model.MergeStyleRebaseMerge, backMerge.HeadBranch
+	updateRule()
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	require.Equal(t, entry.HeadSHA, parents()[1])
+	rule.MergeQueue.BackMergeBranchPatterns = ""
+	updateRule()
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // a rebase-merge rebases the head, which a back-merge kept
+	assert.NotEqual(t, entry.HeadSHA, parents()[1])
 }
 
 // prepareLandingWorkflowQueue queues a pull request on a branch whose rule asks the landing workflow, with hooks off.
