@@ -29,7 +29,7 @@ func ToCommitStatus(ctx context.Context, status *git_model.CommitStatus) *api.Co
 	if status.CreatorID != 0 {
 		creator := status.Creator
 		if creator == nil {
-			creator, _ = user_model.GetUserByID(ctx, status.CreatorID)
+			_, creator, _ = user_model.GetPossibleUserByID(ctx, status.CreatorID)
 		}
 		apiStatus.Creator = ToUser(ctx, creator, nil)
 	}
@@ -41,13 +41,13 @@ func ToCommitStatuses(ctx context.Context, statuses []*git_model.CommitStatus) [
 	// load all creators with one query instead of one per status
 	creatorIDs := make([]int64, 0, len(statuses))
 	for _, status := range statuses {
-		if status.Creator == nil && status.CreatorID > 0 {
+		if status.Creator == nil && status.CreatorID > 0 { // system users (< 0) are not in the database
 			creatorIDs = append(creatorIDs, status.CreatorID)
 		}
 	}
 	if creators, err := user_model.GetUsersMapByIDs(ctx, creatorIDs); err == nil {
 		for _, status := range statuses {
-			if status.Creator == nil && status.CreatorID > 0 {
+			if status.Creator == nil {
 				status.Creator = user_model.GetPossibleUserFromMap(status.CreatorID, creators)
 			}
 		}
