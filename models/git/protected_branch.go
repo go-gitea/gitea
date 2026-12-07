@@ -4,10 +4,12 @@
 package git
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
@@ -97,6 +99,53 @@ type MergeQueueConfig struct {
 	MinEntriesToMergeWaitMinutes int                        `json:"min_entries_to_merge_wait_minutes,omitzero"`
 	GroupingStrategy             MergeQueueGroupingStrategy `json:"grouping_strategy,omitzero"`
 	CheckResponseTimeoutMinutes  int                        `json:"check_response_timeout_minutes,omitzero"`
+	TestNeutralFilePatterns      string                     `json:"test_neutral_file_patterns,omitzero"`
+	LandingWorkflow              string                     `json:"landing_workflow,omitzero"`
+	LandingTagPatterns           string                     `json:"landing_tag_patterns,omitzero"`
+	LandingTimeoutMinutes        int                        `json:"landing_timeout_minutes,omitzero"`
+}
+
+const DefaultMergeQueueLandingTimeoutMinutes = 15
+
+// LandingTimeout returns how long the queue waits for the landing workflow's result.
+func (c MergeQueueConfig) LandingTimeout() time.Duration {
+	return time.Duration(cmp.Or(c.LandingTimeoutMinutes, DefaultMergeQueueLandingTimeoutMinutes)) * time.Minute
+}
+
+// LandingTagGlobs parses the semicolon separated patterns of tag names a landing may create.
+func (c MergeQueueConfig) LandingTagGlobs() ([]glob.Glob, error) {
+	var globs []glob.Glob
+	for expr := range strings.SplitSeq(c.LandingTagPatterns, ";") {
+		if expr = strings.TrimSpace(expr); expr == "" {
+			continue
+		}
+		g, err := glob.Compile(expr)
+		if err != nil {
+			return nil, util.NewInvalidArgumentErrorf("invalid landing tag pattern %q: %v", expr, err)
+		}
+		globs = append(globs, g)
+	}
+	return globs, nil
+}
+
+// TestNeutralFileGlobs parses the semicolon separated patterns of files whose changes need no testing, such as version
+// bumps. Unlike protected file patterns they match case-sensitively, since a match skips the merge queue's checks.
+func (c MergeQueueConfig) TestNeutralFileGlobs() ([]glob.Glob, error) {
+	var globs []glob.Glob
+	for expr := range strings.SplitSeq(c.TestNeutralFilePatterns, ";") {
+		if expr = strings.TrimSpace(expr); expr == "" {
+			continue
+		}
+		if strings.Contains(expr, "[") { // a class like [!0-9] would also match "/"
+			return nil, util.NewInvalidArgumentErrorf("test-neutral file pattern %q: character classes are not supported", expr)
+		}
+		g, err := glob.Compile(expr, '/')
+		if err != nil {
+			return nil, util.NewInvalidArgumentErrorf("invalid test-neutral file pattern %q: %v", expr, err)
+		}
+		globs = append(globs, g)
+	}
+	return globs, nil
 }
 
 func DefaultMergeQueueConfig() MergeQueueConfig {
@@ -136,6 +185,21 @@ func (protectBranch *ProtectedBranch) SetMergeQueue(require bool, cfg MergeQueue
 		return util.NewInvalidArgumentErrorf("merge queue check timeout must be between 1 and 360 minutes")
 	case cfg.GroupingStrategy != MergeQueueGroupingAllGreen && cfg.GroupingStrategy != MergeQueueGroupingHeadGreen:
 		return util.NewInvalidArgumentErrorf("merge queue grouping strategy %q is not supported", cfg.GroupingStrategy)
+	}
+	neutral, err := cfg.TestNeutralFileGlobs()
+	if err != nil {
+		return err
+	}
+	if _, err := cfg.LandingTagGlobs(); err != nil {
+		return err
+	}
+	switch {
+	case cfg.LandingWorkflow != "" && len(neutral) == 0:
+		return util.NewInvalidArgumentErrorf("a landing workflow requires test-neutral file patterns, the only files a landing commit may change")
+	case cfg.LandingWorkflow != "" && (strings.ContainsAny(cfg.LandingWorkflow, "/\\") || !(strings.HasSuffix(cfg.LandingWorkflow, ".yml") || strings.HasSuffix(cfg.LandingWorkflow, ".yaml"))):
+		return util.NewInvalidArgumentErrorf("the landing workflow must be a workflow file name like version.yml")
+	case outOfRange(cfg.LandingTimeoutMinutes, 0, 360):
+		return util.NewInvalidArgumentErrorf("merge queue landing timeout must be between 0 and 360 minutes, where 0 uses the default")
 	}
 	protectBranch.RequireMergeQueue, protectBranch.MergeQueue = require, cfg
 	return nil

@@ -17,6 +17,8 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	access_model "gitea.dev/models/perm/access"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -26,7 +28,10 @@ import (
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/queue"
 	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
+	"gitea.dev/services/mergequeue"
 	pull_service "gitea.dev/services/pull"
 	repo_service "gitea.dev/services/repository"
 	commitstatus_service "gitea.dev/services/repository/commitstatus"
@@ -85,11 +90,11 @@ func TestNativeStackOrderedLanding(t *testing.T) {
 				if style == repo_model.MergeStyleMerge {
 					rule := &git_model.ProtectedBranch{
 						RepoID: repo.ID, RuleName: "release",
-						ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequireMergeQueue: true},
+						ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequireMergeQueue: true, MergeQueue: git_model.MergeQueueConfig{MergeMethod: repo_model.MergeStyleRebase}},
 					}
 					require.NoError(t, db.Insert(t.Context(), rule))
 					_, err := pull_service.StartStackOperation(t.Context(), actor, pull_service.StackOperationOptions{StackID: stack.ID, ExpectedRevision: stack.Revision, Kind: "land", MergeStyle: style})
-					require.ErrorContains(t, err, "trunk requires a merge queue")
+					require.ErrorContains(t, err, util.Iif(git.DefaultFeatures().SupportGitMergeTree, "cannot land stacks", "requires Git 2.40"))
 					operations, err := issues_model.GetStackOperations(t.Context(), stack.ID)
 					require.NoError(t, err)
 					assert.Empty(t, operations)
@@ -190,4 +195,108 @@ func TestNativeStackOrderedLanding(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestNativeStackLandingThroughMergeQueue(t *testing.T) {
+	if !git.DefaultFeatures().SupportGitMergeTree {
+		t.Skip("landing a stack through the merge queue requires Git 2.40")
+	}
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		defer test.MockVariableValue(&setting.Repository.PullRequest.EnableStacks, true)()
+		ctx := t.Context()
+		session := loginUser(t, "user2")
+		actor := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		repo, err := repo_service.CreateRepository(ctx, actor, actor, repo_service.CreateRepoOptions{
+			Name: "queued-stack", DefaultBranch: "master", AutoInit: true, Readme: "Default",
+		})
+		require.NoError(t, err)
+		testEditFileToNewBranch(t, session, "user2", repo.Name, "master", "stack-1", "README.md", "one\n")
+		testEditFileToNewBranch(t, session, "user2", repo.Name, "stack-1", "stack-2", "README.md", "one\ntwo\n")
+		testEditFileToNewBranch(t, session, "user2", repo.Name, "stack-2", "stack-3", "README.md", "one\ntwo revised\n")
+		testCreateFile(t, session, "user2", repo.Name, "master", "ahead", "ahead.txt", "ahead\n")
+		testPullCreate(t, session, "user2", repo.Name, true, "master", "stack-1", "stack one")
+		testPullCreate(t, session, "user2", repo.Name, true, "stack-1", "stack-2", "stack two")
+		testPullCreate(t, session, "user2", repo.Name, true, "stack-2", "stack-3", "stack three")
+		testPullCreate(t, session, "user2", repo.Name, true, "master", "ahead", "ahead")
+		require.NoError(t, queue.GetManager().FlushAll(ctx, 10*time.Second))
+		pulls := make([]*issues_model.PullRequest, 3)
+		for i := range pulls {
+			pulls[i] = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, HeadBranch: fmt.Sprintf("stack-%d", i+1)})
+		}
+		ahead := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, HeadBranch: "ahead"})
+		stack, err := pull_service.CreateStack(ctx, actor, repo, pull_service.CreateStackOptions{TrunkBranch: "master", Mode: issues_model.StackModeMerge, PullRequestIDs: []int64{pulls[0].ID, pulls[1].ID, pulls[2].ID}})
+		require.NoError(t, err)
+		require.NoError(t, db.Insert(ctx, &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: "master", ProtectedBranchConfig: git_model.ProtectedBranchConfig{
+			EnableStatusCheck: true, StatusCheckContexts: []string{"ci"}, RequireMergeQueue: true,
+			MergeQueue: git_model.MergeQueueConfig{
+				MergeMethod: repo_model.MergeStyleSquash, MaxEntriesToBuild: 5, MinEntriesToMerge: 1, MaxEntriesToMerge: 5,
+				GroupingStrategy: git_model.MergeQueueGroupingAllGreen, CheckResponseTimeoutMinutes: 60,
+			},
+		}}))
+		setCI := func(ref string) {
+			sha, err := git.GetFullCommitID(ctx, repo, ref)
+			require.NoError(t, err)
+			require.NoError(t, commitstatus_service.CreateCommitStatus(ctx, repo, actor, sha, &git_model.CommitStatus{Context: "ci", State: commitstatus.CommitStatusSuccess}))
+		}
+		for _, pr := range pulls {
+			setCI(pr.GetGitHeadRefName())
+		}
+
+		// another pull request ahead in the queue, whose file the stack's squashes must keep
+		_, _, err = mergequeue.Enqueue(ctx, actor, ahead, false, "")
+		require.NoError(t, err)
+		op, err := pull_service.StartStackOperation(ctx, actor, pull_service.StackOperationOptions{StackID: stack.ID, ExpectedRevision: stack.Revision, ThroughPosition: 2, Kind: "land", MergeStyle: repo_model.MergeStyleSquash})
+		require.NoError(t, err)
+		op = waitForStackOperation(t, op.ID, "waiting", "blocked")
+		require.Equal(t, "waiting", op.State, op.LastError)
+
+		// removing any layer removes the whole landing; retry queues it again
+		require.NoError(t, mergequeue.Dequeue(ctx, actor, access_model.Permission{}, pulls[0]))
+		op = waitForStackOperation(t, op.ID, "blocked")
+		assert.Contains(t, op.LastError, string(issues_model.MergeQueueRemovedByUser))
+		unittest.AssertNotExistsBean(t, &pull_model.MergeQueueMember{PullID: pulls[1].ID})
+		require.NoError(t, pull_service.ResumeStackOperation(ctx, actor, op.ID))
+		op = waitForStackOperation(t, op.ID, "waiting", "blocked")
+		require.Equal(t, "waiting", op.State, op.LastError)
+
+		flushMergeQueue(t)
+		entry, err := pull_model.GetMergeQueueEntryByStackOperation(ctx, op.ID)
+		require.NoError(t, err)
+		require.NotNil(t, entry)
+		require.NotEmpty(t, entry.GroupHeadSHA)
+		aheadEntry, err := pull_model.GetMergeQueueEntryByPullID(ctx, ahead.ID)
+		require.NoError(t, err)
+		assert.Equal(t, aheadEntry.GroupHeadSHA, entry.BaseSHA)
+		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadRepository)
+		lower := DecodeJSON(t, MakeRequest(t, NewRequestf(t, "GET", "/api/v1/repos/user2/%s/pulls/%d/merge-queue", repo.Name, pulls[0].Index).AddTokenAuth(token), http.StatusOK), &api.MergeQueueEntry{})
+		lowerHead, err := git.GetFullCommitID(ctx, repo, pulls[0].GetGitHeadRefName())
+		require.NoError(t, err)
+		assert.Equal(t, lowerHead, lower.HeadSHA)
+		assert.Equal(t, entry.GroupHeadSHA, lower.MergeGroupHeadSHA)
+		for _, ref := range []string{aheadEntry.GroupRef, entry.GroupRef} {
+			setCI(ref)
+		}
+		op = waitForStackOperation(t, op.ID, "completed", "blocked")
+		require.Equal(t, "completed", op.State, op.LastError)
+
+		for _, pr := range pulls[:2] {
+			unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID, HasMerged: true})
+		}
+		unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: ahead.ID, HasMerged: true})
+		gitRepo, err := git.OpenRepository(ctx, repo)
+		require.NoError(t, err)
+		defer gitRepo.Close()
+		readFile := func(ref, path string) string {
+			commit, err := gitRepo.GetCommit(ctx, ref)
+			require.NoError(t, err)
+			content, err := commit.GetFileContent(ctx, gitRepo, path, 1024)
+			require.NoError(t, err)
+			return content
+		}
+		assert.Equal(t, "ahead\n", readFile("master", "ahead.txt"))
+		assert.Equal(t, "one\ntwo\n", readFile("master", "README.md"))
+		// the layer above was updated from the landed layer's head, keeping its edit of that layer's line
+		assert.Equal(t, "one\ntwo revised\n", readFile("stack-3", "README.md"))
+		assert.Equal(t, "ahead\n", readFile("stack-3", "ahead.txt"))
+	})
 }

@@ -167,6 +167,23 @@ behind the trunk or the layer below. Layers above the selection are then updated
 the new trunk. To land the layers below one that cannot pass, cancel the operation and
 land **Through** the last layer that can.
 
+### Land through a merge queue
+
+When the trunk's branch rule requires a merge queue, landing adds the selected layers
+to the queue as one entry instead of pushing them. Landing uses the queue's merge
+method, which must be merge or squash. Each selected layer must contain the layer below
+it, but the bottom layer may lag the trunk. The queue merges each layer onto the
+entries ahead of it and runs the trunk's checks once, on the top layer's result.
+If they pass, every selected layer lands in one push. If they fail, or a layer's
+branch changes, the whole entry leaves the queue and the operation stops with the
+reason; retry adds it again. Only the combined result is tested; the trunk commits
+of the lower layers are not checked on their own. With the `HEADGREEN` grouping
+strategy, a passing entry behind the stack also lands the stack, as it does for any
+other entry. Removing any of the layers from the
+queue, or canceling the operation, removes them all. Layers above the selection are
+updated onto the new trunk afterwards, as with a direct landing. This requires Git
+2.40 or later.
+
 Canceling an operation does not undo published commits or merged pull requests. The
 operation status and journal show which work completed and where execution stopped.
 
@@ -251,6 +268,5 @@ requiring changes to the external Gitea SDK.
 
 This implementation supports linear stacks within a repository or from one direct
 fork. It does not combine source branches from several forks, change repository
-visibility, provide a GraphQL server, speculative merge-group queues, or GitHub CLI/API
-compatibility. Stack landing follows
+visibility, provide a GraphQL server, or GitHub CLI/API compatibility. Stack landing follows
 Gitea's existing per-pull-request merge semantics.

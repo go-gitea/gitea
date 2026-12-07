@@ -32,10 +32,10 @@ func TestQueuedPullHeadAndBaseChanges(t *testing.T) {
 	require.NoError(t, pr.LoadBaseRepo(ctx))
 	entry := &MergeQueueEntry{MergeQueueEntry: &pull_model.MergeQueueEntry{PullID: pr.ID, HeadSHA: pr.MergeBase}, PullRequest: pr, Enqueuer: pr.BaseRepo.MustOwner(ctx)}
 	entries := []*MergeQueueEntry{entry}
-	require.ErrorAs(t, MergeQueuePullRequests(ctx, entries), new(ErrSHADoesNotMatch))
+	require.ErrorAs(t, MergeQueuePullRequests(ctx, entries, nil), new(ErrSHADoesNotMatch))
 
 	pr.BaseBranch = "MASTER"
-	require.ErrorContains(t, MergeQueuePullRequests(ctx, entries), "no longer targets MASTER")
+	require.ErrorContains(t, MergeQueuePullRequests(ctx, entries, nil), "no longer targets MASTER")
 
 	pr.BaseBranch, entry.GroupRef = "queue-lease", pr.GetGitHeadRefName()
 	require.NoError(t, pr.UpdateCols(ctx, "base_branch"))
@@ -47,14 +47,14 @@ func TestQueuedPullHeadAndBaseChanges(t *testing.T) {
 	require.NoError(t, git.CreateBranch(ctx, pr.BaseRepo, pr.BaseBranch, parent+"^"))
 	rewound, err := git.GetBranchCommitID(ctx, pr.BaseRepo, pr.BaseBranch)
 	require.NoError(t, err)
-	require.ErrorAs(t, MergeQueuePullRequests(ctx, entries), new(*git.ErrPushOutOfDate))
+	require.ErrorAs(t, MergeQueuePullRequests(ctx, entries, nil), new(*git.ErrPushOutOfDate))
 	current, err := git.GetBranchCommitID(ctx, pr.BaseRepo, pr.BaseBranch)
 	require.NoError(t, err)
 	assert.Equal(t, rewound, current)
 	assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).MergedCommitID)
 
 	require.NoError(t, git.RemoveRef(ctx, pr.BaseRepo, git.BranchPrefix+pr.BaseBranch))
-	require.ErrorAs(t, MergeQueuePullRequests(ctx, entries), new(*git.ErrPushOutOfDate))
+	require.ErrorAs(t, MergeQueuePullRequests(ctx, entries, nil), new(*git.ErrPushOutOfDate))
 	assert.False(t, git.IsBranchExist(ctx, pr.BaseRepo, pr.BaseBranch))
 
 	require.NoError(t, db.Insert(ctx, &pull_model.MergeQueueEntry{RepoID: pr.BaseRepoID, BaseBranch: pr.BaseBranch, PullID: pr.ID}))

@@ -53,7 +53,7 @@
 							<select id="stack-style" name="merge_style">{{range $data.LandingStyles}}<option value="{{.}}">{{template "repo/stack/merge_style" .}}</option>{{end}}</select>
 						{{end}}
 					</div>
-					<p class="help">{{ctx.Locale.Tr "repo.pulls.stack_land_desc"}}</p><button type="submit" class="ui primary button" {{if $busy}}disabled{{end}}>{{ctx.Locale.Tr "repo.pulls.stack_land"}}</button></form>{{else}}
+					<p class="help">{{if $data.LandsInQueue}}{{ctx.Locale.Tr "repo.pulls.stack_land_queue_desc"}}{{else}}{{ctx.Locale.Tr "repo.pulls.stack_land_desc"}}{{end}}</p><button type="submit" class="ui primary button" {{if $busy}}disabled{{end}}>{{ctx.Locale.Tr "repo.pulls.stack_land"}}</button></form>{{else}}
 				<div class="ui segment">
 					<h3>{{ctx.Locale.Tr "repo.pulls.stack_land"}}</h3>
 					<p>{{ctx.Locale.Tr "repo.pulls.stack_land_no_styles"}}</p>

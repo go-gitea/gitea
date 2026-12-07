@@ -4,9 +4,12 @@
 package integration
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,6 +113,7 @@ func TestPullMergeQueue(t *testing.T) {
 	const pullURL = "/pulls/3"
 	mergeQueueAPI(t, "POST", pullURL+"/merge", forms.MergePullRequestForm{Do: "merge", HeadCommitID: pr.MergeBase}, http.StatusConflict)
 	mergeQueueAPI(t, "POST", pullURL+"/merge-queue", api.AddToMergeQueueOption{}, http.StatusCreated)
+	mergeQueueAPI(t, "POST", "/merge-queue-landings/999", api.SubmitMergeQueueLandingOption{Skip: true}, http.StatusNotFound)
 	jumped := DecodeJSON(t, mergeQueueAPI(t, "POST", pullURL+"/merge-queue", api.AddToMergeQueueOption{Jump: true}, http.StatusOK), &api.MergeQueueEntry{})
 	assert.True(t, jumped.Jump)
 	assert.Equal(t, jumped, DecodeJSON(t, mergeQueueAPI(t, "GET", pullURL+"/merge-queue", nil, http.StatusOK), &api.MergeQueueEntry{}))
@@ -169,6 +173,71 @@ func TestPullMergeQueueInvalidationAndBranchProtection(t *testing.T) {
 	first.State = pull_model.MergeQueueStateMergeable
 	require.NoError(t, pull_model.UpdateMergeQueueEntry(ctx, first))
 	preReceive(git.RefNameFromBranch(first.BaseBranch), baseSHA, first.GroupHeadSHA, predecessor.ID, http.StatusOK)
+	rebuilt := next.HeadSHA // stands in for the group rebuilt on a test-neutral base move
+	preReceive(git.RefNameFromBranch(first.BaseBranch), baseSHA, rebuilt, predecessor.ID, http.StatusForbidden)
+	landing := &pull_model.MergeQueueLanding{RepoID: repo.ID, BaseBranch: "master", EntryIDs: []int64{first.ID}, TargetBaseSHA: baseSHA, CandidateSHA: rebuilt}
+	require.NoError(t, pull_model.InsertMergeQueueLanding(ctx, landing))
+	preReceive(git.RefNameFromBranch(first.BaseBranch), baseSHA, rebuilt, predecessor.ID, http.StatusForbidden) // prepared, but not yet approved
+	predecessor.MergedCommitID = rebuilt
+	require.NoError(t, predecessor.UpdateCols(ctx, "merged_commit_id"))
+	preReceive(git.RefNameFromBranch(first.BaseBranch), baseSHA, rebuilt, predecessor.ID, http.StatusForbidden) // the rebuild differs in files that are not test-neutral
+	mergeQueueAPI(t, "PATCH", "/branch_protections/master", api.EditBranchProtectionOption{
+		MergeQueue: &api.BranchProtectionMergeQueueOption{TestNeutralFilePatterns: new("**")},
+	}, http.StatusOK)
+	preReceive(git.RefNameFromBranch(first.BaseBranch), baseSHA, rebuilt, predecessor.ID, http.StatusOK)
+	otherBase, err := git.GetFullCommitID(ctx, repo, rebuilt+"^") // an ancestor, so only the landing check rejects it
+	require.NoError(t, err)
+	assert.Contains(t, preReceive(git.RefNameFromBranch(first.BaseBranch), otherBase, rebuilt, predecessor.ID, http.StatusForbidden).Body.String(), "requires pull requests to be merged through the merge queue")
+	assert.Contains(t, preReceive("refs/merge-queue-landing", git.ObjectFormatFromName(repo.ObjectFormatName).EmptyObjectID().String(), rebuilt, 0, http.StatusForbidden).Body.String(), "reserved for the merge queue")
+	assert.Contains(t, preReceive(git.RefName(landing.RefPrefix()+"group-1"), git.ObjectFormatFromName(repo.ObjectFormatName).EmptyObjectID().String(), rebuilt, 0, http.StatusForbidden).Body.String(), "reserved for the merge queue")
+	landing.CandidateSHA, landing.Outcome, landing.LandingSHA, landing.Workflow = otherBase, pull_model.MergeQueueLandingCommit, rebuilt, "version.yml" // a landing commit on the candidate
+	require.NoError(t, pull_model.UpdateMergeQueueLandingCols(ctx, landing, "candidate_sha", "outcome", "landing_sha", "workflow"))
+	predecessor.MergedCommitID = otherBase
+	require.NoError(t, predecessor.UpdateCols(ctx, "merged_commit_id"))
+	preReceive(git.RefNameFromBranch(first.BaseBranch), baseSHA, otherBase, predecessor.ID, http.StatusForbidden) // not without its landing commit
+	preReceive(git.RefNameFromBranch(first.BaseBranch), baseSHA, rebuilt, predecessor.ID, http.StatusForbidden)   // nor after the rule dropped its workflow
+	mergeQueueAPI(t, "PATCH", "/branch_protections/master", api.EditBranchProtectionOption{
+		MergeQueue: &api.BranchProtectionMergeQueueOption{TestNeutralFilePatterns: new("package.json"), LandingWorkflow: new("version.yml")},
+	}, http.StatusOK)
+	preReceive(git.RefNameFromBranch(first.BaseBranch), baseSHA, rebuilt, predecessor.ID, http.StatusForbidden) // nor once its files are no longer test-neutral
+	mergeQueueAPI(t, "PATCH", "/branch_protections/master", api.EditBranchProtectionOption{
+		MergeQueue: &api.BranchProtectionMergeQueueOption{TestNeutralFilePatterns: new("**")},
+	}, http.StatusOK)
+	preReceive(git.RefNameFromBranch(first.BaseBranch), baseSHA, rebuilt, predecessor.ID, http.StatusOK)
+
+	// the landing's tags pass tag protection, which the enqueuer could not
+	mergeQueueAPI(t, "POST", "/tag_protections", api.CreateTagProtectionOption{NamePattern: "v*", WhitelistUsernames: []string{"user4"}}, http.StatusCreated)
+	emptySHA := git.ObjectFormatFromName(repo.ObjectFormatName).EmptyObjectID().String()
+	tag := git.RefNameFromTag("v9.9.9")
+	preReceive(tag, emptySHA, rebuilt, predecessor.ID, http.StatusForbidden)
+	landing.Tags = []string{"v9.9.9"}
+	require.NoError(t, pull_model.UpdateMergeQueueLandingCols(ctx, landing, "tags"))
+	require.NoError(t, git.UpdateRef(ctx, repo, landing.RefPrefix()+"tags/v9.9.9", rebuilt))
+	preReceive(tag, emptySHA, rebuilt, predecessor.ID, http.StatusForbidden) // the rule allows no landing tags
+	mergeQueueAPI(t, "PATCH", "/branch_protections/master", api.EditBranchProtectionOption{
+		MergeQueue: &api.BranchProtectionMergeQueueOption{LandingTagPatterns: new("v*")},
+	}, http.StatusOK)
+	preReceive(tag, emptySHA, otherBase, predecessor.ID, http.StatusForbidden) // not the staged tag
+	preReceive(tag, emptySHA, rebuilt, predecessor.ID, http.StatusOK)
+	rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, repo.ID, "master")
+	require.NoError(t, err)
+	setRequireMergeQueue := func(require bool) {
+		t.Helper()
+		rule.RequireMergeQueue = require
+		_, err := db.GetEngine(ctx).ID(rule.ID).Cols("config").Update(rule)
+		assert.NoError(t, err)
+	}
+	setRequireMergeQueue(false)
+	preReceive(tag, emptySHA, rebuilt, predecessor.ID, http.StatusForbidden) // nor once the branch no longer requires the queue
+	setRequireMergeQueue(true)
+	mergeQueueAPI(t, "PATCH", "/branch_protections/master", api.EditBranchProtectionOption{
+		MergeQueue: &api.BranchProtectionMergeQueueOption{TestNeutralFilePatterns: new(""), LandingWorkflow: new("")},
+	}, http.StatusOK)
+	preReceive(tag, emptySHA, rebuilt, predecessor.ID, http.StatusForbidden) // nor after the rule dropped its workflow
+	require.NoError(t, git.RemoveRef(ctx, repo, landing.RefPrefix()+"tags/v9.9.9"))
+	require.NoError(t, pull_model.DeleteMergeQueueLanding(ctx, landing.ID))
+	predecessor.MergedCommitID = ""
+	require.NoError(t, predecessor.UpdateCols(ctx, "merged_commit_id"))
 	setMergeQueueStatus(t, first.GroupHeadSHA, commitstatus.CommitStatusFailure)
 	flushMergeQueue(t)
 	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueEntry{ID: first.ID})
@@ -189,4 +258,103 @@ func TestPullMergeQueueInvalidationAndBranchProtection(t *testing.T) {
 	require.NoError(t, mergequeue.CheckAllQueues(ctx))
 	flushMergeQueue(t)
 	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueEntry{ID: next.ID})
+}
+
+func TestPullMergeQueueTestNeutralBaseMove(t *testing.T) {
+	defer tests.PrintCurrentTest(t)()
+	ctx := t.Context()
+	repo := prepareMergeQueueRepo(t)
+	require.NoError(t, git.ManagedConfigSet(ctx, repo, "core.hooksPath", t.TempDir())) // TestPullMergeQueueInvalidationAndBranchProtection covers the hook
+	defer func() {
+		require.NoError(t, gitcmd.NewCommand("config", "--unset", "core.hooksPath").WithRepo(repo).RunWithStderr(ctx))
+	}()
+	mergeQueueAPI(t, "POST", "/branch_protections", api.CreateBranchProtectionOption{
+		RuleName: "master", RequireMergeQueue: true, EnableStatusCheck: true, StatusCheckContexts: []string{"ci"},
+		MergeQueue: &api.BranchProtectionMergeQueueOption{TestNeutralFilePatterns: new("**/package.json;package.json"), MaxEntriesToMerge: new(1)},
+	}, http.StatusCreated)
+	second := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, Index: 5})
+	second.BaseBranch = "master"
+	require.NoError(t, second.UpdateCols(ctx, "base_branch"))
+	_, err := repo_module.SyncRepoBranches(ctx, repo.ID, repo.OwnerID)
+	require.NoError(t, err)
+	var pulls []*issues_model.PullRequest
+	for _, index := range []int64{3, 5} {
+		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, Index: index})
+		headSHA, err := git.GetFullCommitID(ctx, repo, pr.GetGitHeadRefName())
+		require.NoError(t, err)
+		setMergeQueueStatus(t, headSHA, commitstatus.CommitStatusSuccess)
+		mergeQueueAPI(t, "POST", fmt.Sprintf("/pulls/%d/merge-queue", index), api.AddToMergeQueueOption{}, http.StatusCreated)
+		pulls = append(pulls, pr)
+	}
+	flushMergeQueue(t)
+	entries := func() []*pull_model.MergeQueueEntry {
+		t.Helper()
+		var entries []*pull_model.MergeQueueEntry
+		for _, pr := range pulls {
+			entries = append(entries, unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{PullID: pr.ID}))
+		}
+		return entries
+	}
+
+	run := func(cmd *gitcmd.Command) string {
+		t.Helper()
+		env := append(os.Environ(), "GIT_AUTHOR_NAME=Queue Test", "GIT_AUTHOR_EMAIL=queue@example.com", "GIT_COMMITTER_NAME=Queue Test", "GIT_COMMITTER_EMAIL=queue@example.com")
+		stdout, _, err := cmd.WithRepo(repo).WithEnv(env).RunStdString(ctx)
+		require.NoError(t, err)
+		return strings.TrimSpace(stdout)
+	}
+	pushBase := func(path, content string) string { // a direct push by a user who bypasses the queue
+		t.Helper()
+		blob := run(gitcmd.NewCommand("hash-object", "-w", "--stdin").WithStdinBytes(content))
+		var listing strings.Builder
+		for line := range strings.Lines(run(gitcmd.NewCommand("ls-tree", "master"))) {
+			if !strings.HasSuffix(strings.TrimSpace(line), "\t"+path) {
+				listing.WriteString(strings.TrimSpace(line) + "\n")
+			}
+		}
+		listing.WriteString("100644 blob " + blob + "\t" + path + "\n")
+		tree := run(gitcmd.NewCommand("mktree").WithStdinBytes(listing.String()))
+		commit := run(gitcmd.NewCommand("commit-tree").AddDynamicArguments(tree).AddArguments("-p").AddDynamicArguments("master").AddArguments("-m", "direct push"))
+		require.NoError(t, git.UpdateRef(ctx, repo, "refs/heads/master", commit))
+		require.NoError(t, mergequeue.CheckAllQueues(ctx))
+		flushMergeQueue(t)
+		return commit
+	}
+
+	built := entries()
+	moved := pushBase("other.txt", "not test-neutral")
+	tested := entries()
+	assert.Equal(t, moved, tested[0].BaseSHA)
+	assert.NotEqual(t, built[0].GroupHeadSHA, tested[0].GroupHeadSHA)
+	assert.Equal(t, tested[0].GroupHeadSHA, tested[1].BaseSHA)
+
+	pushBase("package.json", `{"version":"1.0.1"}`)
+	bump := pushBase("package.json", `{"version":"1.0.2"}`)
+	assert.Equal(t, tested, entries()) // the tested groups are kept
+
+	for _, entry := range tested {
+		setMergeQueueStatus(t, entry.GroupHeadSHA, commitstatus.CommitStatusSuccess)
+	}
+	flushMergeQueue(t)
+	require.NoError(t, mergequeue.CheckAllQueues(ctx)) // the queue's own push schedules the next pass through the disabled hook
+	flushMergeQueue(t)
+	landed, err := git.GetBranchCommitID(ctx, repo, "master")
+	require.NoError(t, err)
+	first := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pulls[0].ID, HasMerged: true})
+	last := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pulls[1].ID, HasMerged: true})
+	assert.Equal(t, bump, first.MergedBaseCommitID)
+	assert.Equal(t, first.MergedCommitID, last.MergedBaseCommitID) // carried across the first landing, which it does not descend from
+	assert.Equal(t, landed, last.MergedCommitID)
+	assert.Equal(t, "package.json", run(gitcmd.NewCommand("diff-tree", "-r", "--name-only").AddDynamicArguments(tested[1].GroupHeadSHA, landed)))
+	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueEntry{RepoID: repo.ID})
+	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueLanding{RepoID: repo.ID})
+	assert.Empty(t, run(gitcmd.NewCommand("for-each-ref").AddDynamicArguments("refs/merge-queue-landing/")))
+
+	leftover := &pull_model.MergeQueueLanding{RepoID: repo.ID, BaseBranch: "master", EntryIDs: []int64{tested[0].ID}, TargetBaseSHA: landed}
+	require.NoError(t, pull_model.InsertMergeQueueLanding(ctx, leftover))
+	require.NoError(t, git.UpdateRef(ctx, repo, leftover.RefPrefix()+"group-1", landed))
+	require.NoError(t, mergequeue.CheckAllQueues(ctx))
+	flushMergeQueue(t)
+	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueLanding{ID: leftover.ID})
+	assert.Empty(t, run(gitcmd.NewCommand("for-each-ref").AddDynamicArguments("refs/merge-queue-landing/")))
 }

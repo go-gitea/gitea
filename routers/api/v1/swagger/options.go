@@ -105,6 +105,9 @@ type swaggerParameterBodies struct {
 	AddToMergeQueueOption api.AddToMergeQueueOption
 
 	// in:body
+	SubmitMergeQueueLandingOption api.SubmitMergeQueueLandingOption
+
+	// in:body
 	CreateReleaseOption api.CreateReleaseOption
 	// in:body
 	EditReleaseOption api.EditReleaseOption

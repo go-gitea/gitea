@@ -6,6 +6,7 @@ package mergequeue
 import (
 	"context"
 
+	actions_model "gitea.dev/models/actions"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	pull_model "gitea.dev/models/pull"
@@ -14,6 +15,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/repository"
+	actions_service "gitea.dev/services/actions"
 	notify_service "gitea.dev/services/notify"
 
 	"xorm.io/builder"
@@ -22,8 +24,10 @@ import (
 type notifier struct{ notify_service.NullNotifier }
 
 func checkQueueOfPull(ctx context.Context, pullID int64) {
-	if err := scheduleQueues(ctx, builder.Eq{"pull_id": pullID}); err != nil {
+	if entry, err := pull_model.GetMergeQueueEntryByPullID(ctx, pullID); err != nil {
 		log.Error("checkQueueOfPull: %v", err)
+	} else if entry != nil {
+		addToQueue(entry.RepoID, entry.BaseBranch)
 	}
 }
 
@@ -73,5 +77,14 @@ func checkQueueOfBranch(ctx context.Context, repo *repo_model.Repository, refFul
 		log.Error("HasMergeQueueEntries: %v", err)
 	} else if has {
 		addToQueue(repo.ID, branch)
+	}
+}
+
+func (*notifier) WorkflowRunStatusUpdate(ctx context.Context, repo *repo_model.Repository, _sender *user_model.User, run *actions_model.ActionRun) {
+	if !run.Status.IsDone() {
+		return
+	}
+	if payload := actions_service.MergeQueueLandingPayload(run); payload != nil {
+		addToQueue(repo.ID, git.RefName(payload.MergeGroup.BaseRef).BranchName()) // a run that ended without a result fails the attempt
 	}
 }

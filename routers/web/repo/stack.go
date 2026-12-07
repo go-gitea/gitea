@@ -73,6 +73,7 @@ type pullStackData struct {
 	Operation     *issues_model.StackOperation
 	Operations    []*issues_model.StackOperation
 	LandingStyles []repo_model.MergeStyle
+	LandsInQueue  bool
 }
 
 func (data *pullStackHeaderData) TopDownEntries() iter.Seq2[int, *pullStackEntryData] {
@@ -316,8 +317,13 @@ func completePullStackData(ctx *context.Context, stack *issues_model.PullRequest
 		entry.Readiness = stackEntryReadiness(ctx, entry.Pull)
 	}
 	prConfig := repo.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig()
+	queueStyle, err := pull_service.StackQueueLandingStyle(ctx, stack)
+	if err != nil {
+		return nil, err
+	}
+	data.LandsInQueue = queueStyle != ""
 	for _, style := range pull_service.StackLandingStyles(stack.Mode) {
-		if prConfig.IsMergeStyleAllowed(style) {
+		if prConfig.IsMergeStyleAllowed(style) && (queueStyle == "" || style == queueStyle) {
 			data.LandingStyles = append(data.LandingStyles, style)
 		}
 	}

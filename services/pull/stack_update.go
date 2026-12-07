@@ -54,6 +54,36 @@ func mergeStackLayer(ctx context.Context, repo git.RepositoryFacade, env []strin
 	return git.GetFullCommitID(ctx, repo, "HEAD")
 }
 
+// stackBuiltOnUnmergedLanding reports whether head contains a landed layer's head but not yet the commit it landed as.
+func stackBuiltOnUnmergedLanding(ctx context.Context, repo git.RepositoryFacade, landed *issues_model.StackEntry, head string) (bool, error) {
+	if landed.LandedCommitSHA == "" || landed.HeadSHA == "" {
+		return false, nil
+	}
+	if merged, err := stackAncestor(ctx, repo, landed.LandedCommitSHA, head); err != nil || merged {
+		return false, err
+	}
+	return stackAncestor(ctx, repo, landed.HeadSHA, head)
+}
+
+// mergeStackLayerFrom merges parent into head with an explicit merge base.
+func mergeStackLayerFrom(ctx context.Context, repo git.RepositoryFacade, env []string, key *git.SigningKey, head, parent, mergeBase, parentBranch, branch string, position int) (string, error) {
+	tree, conflicted, files, err := git.MergeTree(ctx, repo, head, parent, mergeBase)
+	if err != nil {
+		return "", err
+	}
+	if conflicted {
+		return "", StackMergeConflict{Position: position, Files: files, Merges: []string{stackMergeStep(parentBranch, branch)}}
+	}
+	cmd := gitcmd.NewCommand("commit-tree").AddDynamicArguments(tree).AddOptionValues("-p", head).AddOptionValues("-p", parent).
+		AddOptionValues("-m", stackUpdateMessage(parentBranch, branch))
+	addCommitSigningOptions(cmd, key)
+	commit, _, err := cmd.WithRepo(repo).WithEnv(env).RunStdString(ctx)
+	if err != nil {
+		return "", fmt.Errorf("merge into layer %d: %w", position, err)
+	}
+	return strings.TrimSpace(commit), nil
+}
+
 // landedStackLayerEquivalent reports whether a landed commit carries exactly the content of a layer head
 // already inside head, as a squash of a layer that contained the trunk does.
 func landedStackLayerEquivalent(ctx context.Context, repo git.RepositoryFacade, landed *issues_model.StackEntry, head string) (bool, error) {
@@ -128,6 +158,7 @@ func buildStackUpdate(ctx context.Context, op *issues_model.StackOperation, laye
 			merges = append(merges, stackMergeStep(parentBranch, pr.HeadBranch))
 		}
 		// Only the lowest open layer sits on the trunk, where squashed layers landed.
+		var below *issues_model.StackEntry // the newest landed layer this one builds on, when its landed commit differs
 		for _, entry := range landed {
 			if i > 0 || contained {
 				break
@@ -137,14 +168,32 @@ func buildStackUpdate(ctx context.Context, op *issues_model.StackOperation, laye
 				return err
 			}
 			if !equivalent {
+				if builtOn, err := stackBuiltOnUnmergedLanding(ctx, tmp.tmpRepo, entry, head); err != nil {
+					return err
+				} else if builtOn {
+					below = entry
+				}
 				continue
 			}
+			below = nil
 			if head, err = mergeStackLayer(ctx, tmp.tmpRepo, tmp.env, tmp.signKey, head, entry.LandedCommitSHA, parentBranch, pr.HeadBranch, layer.Position, true); err != nil {
 				return err
 			}
 			if contained, err = stackAncestor(ctx, tmp.tmpRepo, parent, head); err != nil {
 				return err
 			}
+		}
+		if !contained && below != nil && git.DefaultFeatures().SupportGitMergeTree {
+			// the merge queue landed the layer below together with other content, so its landed commit is
+			// not the layer's head; merging from that head keeps this layer's changes to it
+			if head, err = mergeStackLayerFrom(ctx, tmp.tmpRepo, tmp.env, tmp.signKey, head, parent, below.HeadSHA, parentBranch, pr.HeadBranch, layer.Position); err != nil {
+				if conflict, ok := errors.AsType[StackMergeConflict](err); ok {
+					conflict.Merges = merges
+					return conflict
+				}
+				return err
+			}
+			contained = true
 		}
 		if !contained {
 			if head, err = mergeStackLayer(ctx, tmp.tmpRepo, tmp.env, tmp.signKey, head, parent, parentBranch, pr.HeadBranch, layer.Position, false); err != nil {

@@ -14589,6 +14589,61 @@
         }
       }
     },
+    "/repos/{owner}/{repo}/merge-queue-landings/{id}": {
+      "post": {
+        "description": "The branch's landing workflow, started by a merge_group landing_requested event, submits the landing commit the group lands with, or skips it. Only that workflow run or a repository administrator can submit.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Submit the result of a merge queue landing workflow",
+        "operationId": "repoSubmitMergeQueueLanding",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "landing_id of the merge_group event",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/SubmitMergeQueueLandingOption"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/repos/{owner}/{repo}/merge-queue/{branch}": {
       "get": {
         "produces": [
@@ -27183,6 +27238,22 @@
           "x-go-enum-desc": "ALLGREEN MergeQueueGroupingAllGreen\nHEADGREEN MergeQueueGroupingHeadGreen",
           "x-go-name": "GroupingStrategy"
         },
+        "landing_tag_patterns": {
+          "description": "Semicolon separated globs of tag names a landing may create",
+          "type": "string",
+          "x-go-name": "LandingTagPatterns"
+        },
+        "landing_timeout_minutes": {
+          "description": "Minutes to wait for the landing workflow's result",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "LandingTimeoutMinutes"
+        },
+        "landing_workflow": {
+          "description": "Workflow file on the branch that runs on merge_group landing_requested and submits the commit a group lands with",
+          "type": "string",
+          "x-go-name": "LandingWorkflow"
+        },
         "max_entries_to_build": {
           "description": "Maximum number of queue entries built and tested at the same time, 0 pauses new builds",
           "type": "integer",
@@ -27218,6 +27289,11 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "MinEntriesToMergeWaitMinutes"
+        },
+        "test_neutral_file_patterns": {
+          "description": "Semicolon separated, case-sensitive globs of files whose changes need no testing, such as version bumps.\nPushes to the branch that only change these files keep the queue's tested groups.",
+          "type": "string",
+          "x-go-name": "TestNeutralFilePatterns"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -27242,6 +27318,22 @@
           "x-go-enum-desc": "ALLGREEN MergeQueueGroupingAllGreen\nHEADGREEN MergeQueueGroupingHeadGreen",
           "x-go-name": "GroupingStrategy"
         },
+        "landing_tag_patterns": {
+          "description": "Semicolon separated globs of tag names a landing may create",
+          "type": "string",
+          "x-go-name": "LandingTagPatterns"
+        },
+        "landing_timeout_minutes": {
+          "description": "Minutes to wait for the landing workflow's result",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "LandingTimeoutMinutes"
+        },
+        "landing_workflow": {
+          "description": "Workflow file on the branch that runs on merge_group landing_requested and submits the commit a group lands with",
+          "type": "string",
+          "x-go-name": "LandingWorkflow"
+        },
         "max_entries_to_build": {
           "description": "Maximum number of queue entries built and tested at the same time, 0 pauses new builds",
           "type": "integer",
@@ -27277,6 +27369,11 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "MinEntriesToMergeWaitMinutes"
+        },
+        "test_neutral_file_patterns": {
+          "description": "Semicolon separated, case-sensitive globs of files whose changes need no testing, such as version bumps.\nPushes to the branch that only change these files keep the queue's tested groups.",
+          "type": "string",
+          "x-go-name": "TestNeutralFilePatterns"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -32505,6 +32602,46 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "MergeQueueLandingFile": {
+      "description": "MergeQueueLandingFile is a file the landing commit changes",
+      "type": "object",
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "content": {
+          "description": "new content of the file",
+          "type": "string",
+          "x-go-name": "Content"
+        },
+        "path": {
+          "description": "path of an existing regular file matching the test-neutral file patterns",
+          "type": "string",
+          "x-go-name": "Path"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "MergeQueueLandingTag": {
+      "description": "MergeQueueLandingTag is a tag created on the landed commit",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "message": {
+          "description": "message of an annotated tag, a lightweight tag when empty",
+          "type": "string",
+          "x-go-name": "Message"
+        },
+        "name": {
+          "description": "name matching the landing tag patterns",
+          "type": "string",
+          "x-go-name": "Name"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "MergeUpstreamRequest": {
       "type": "object",
       "properties": {
@@ -35337,6 +35474,37 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "Seconds"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "SubmitMergeQueueLandingOption": {
+      "description": "SubmitMergeQueueLandingOption is the result of a merge queue landing workflow",
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MergeQueueLandingFile"
+          },
+          "x-go-name": "Files"
+        },
+        "message": {
+          "description": "message of the landing commit",
+          "type": "string",
+          "x-go-name": "Message"
+        },
+        "skip": {
+          "description": "land the group without a landing commit",
+          "type": "boolean",
+          "x-go-name": "Skip"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MergeQueueLandingTag"
+          },
+          "x-go-name": "Tags"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
