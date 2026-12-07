@@ -74,7 +74,7 @@ func TestAPITeam(t *testing.T) {
 		MakeRequest(t, req, http.StatusNotFound)
 
 		// user28 is an org3 member on team 12 only, without access to the private repo3 and repo5:
-		// a repo they cannot access must answer exactly like a missing one
+		// a repo they cannot access or that is not on the team must answer exactly like a missing one
 		limitedTeam := &organization.Team{OrgID: 3, LowerName: "limited-repos", Name: "limited-repos", AccessMode: perm.AccessModeRead, Visibility: structs.VisibleTypeLimited}
 		assert.NoError(t, db.Insert(t.Context(), limitedTeam))
 		assert.NoError(t, db.Insert(t.Context(), &organization.TeamRepo{OrgID: 3, TeamID: limitedTeam.ID, RepoID: 3}))
@@ -86,6 +86,7 @@ func TestAPITeam(t *testing.T) {
 		missing := notFoundBody("GET", limitedTeam.ID, "no-such-repo")
 		assert.Equal(t, missing, notFoundBody("GET", limitedTeam.ID, "repo3"))
 		assert.Equal(t, missing, notFoundBody("GET", limitedTeam.ID, "repo5"))
+		assert.Equal(t, missing, notFoundBody("GET", limitedTeam.ID, "repo21"))
 		assert.Equal(t, missing, notFoundBody("PUT", 12, "no-such-repo"))
 		assert.Equal(t, missing, notFoundBody("PUT", 12, "repo3"))
 		assert.Equal(t, missing, notFoundBody("DELETE", 12, "repo3"))
