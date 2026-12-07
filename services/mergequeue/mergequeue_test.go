@@ -457,7 +457,7 @@ func TestProcessQueueBackMerge(t *testing.T) {
 		require.NoError(t, err)
 		return strings.TrimSpace(stdout)
 	}
-	tree := run(gitcmd.NewCommand("merge-tree", "--write-tree").AddDynamicArguments(entry.HeadSHA, entry.BaseSHA))
+	tree := run(gitcmd.NewCommand("rev-parse").AddDynamicArguments(entry.GroupHeadSHA + "^{tree}")) // the back-merge build merged the head into the base
 	head := run(gitcmd.NewCommand("commit-tree").AddDynamicArguments(tree).AddArguments("-p").AddDynamicArguments(entry.HeadSHA).
 		AddArguments("-p").AddDynamicArguments(entry.BaseSHA).AddArguments("-m", "merge the base"))
 	for _, ref := range []string{backMerge.GetGitHeadRefName(), git.BranchPrefix + backMerge.HeadBranch} {
