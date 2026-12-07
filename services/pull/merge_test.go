@@ -8,9 +8,11 @@ import (
 	"testing"
 
 	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -99,4 +101,42 @@ func TestMergeIntentWithMissingCommit(t *testing.T) {
 	pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
 	assert.Empty(t, pr.MergedCommitID)
 	assert.Zero(t, pr.MergedUnix)
+}
+
+func TestMergePushesMergeCommit(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, pr.LoadIssue(ctx))
+	require.NoError(t, pr.LoadBaseRepo(ctx))
+	require.NoError(t, pr.LoadHeadRepo(ctx))
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	headCommitID, err := git.GetBranchCommitID(ctx, pr.HeadRepo, pr.HeadBranch)
+	require.NoError(t, err)
+
+	require.NoError(t, git.ManagedConfigSet(ctx, pr.BaseRepo, "core.hooksPath", t.TempDir())) // the fixture hooks need a running server
+	defer func() {
+		require.NoError(t, gitcmd.NewCommand("config", "--unset", "core.hooksPath").WithRepo(pr.BaseRepo).RunWithStderr(ctx))
+	}()
+
+	for _, mergeStyle := range []repo_model.MergeStyle{repo_model.MergeStyleMerge, repo_model.MergeStyleSquash} {
+		t.Run(string(mergeStyle), func(t *testing.T) {
+			baseBranch := "merge-push-" + string(mergeStyle)
+			require.NoError(t, git.CreateBranch(ctx, pr.BaseRepo, baseBranch, "master"))
+			defer func() { require.NoError(t, git.RemoveRef(ctx, pr.BaseRepo, git.BranchPrefix+baseBranch)) }()
+			pr.BaseBranch = baseBranch
+			var mergeCommitID string
+			_, err := doMergeAndPush(ctx, pr, doer, mergeStyle, "merge", mergeAndPushOptions{
+				onMergeCommitCreated: func(commitID string) error {
+					mergeCommitID = commitID
+					t.Cleanup(func() { require.NoError(t, git.RemoveRef(ctx, pr.BaseRepo, git.BranchPrefix+commitID)) })
+					return git.UpdateRef(ctx, pr.BaseRepo, git.BranchPrefix+commitID, headCommitID)
+				},
+			})
+			require.NoError(t, err)
+			baseCommitID, err := git.GetBranchCommitID(ctx, pr.BaseRepo, baseBranch)
+			require.NoError(t, err)
+			assert.Equal(t, mergeCommitID, baseCommitID)
+		})
+	}
 }
