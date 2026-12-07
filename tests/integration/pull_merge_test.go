@@ -67,11 +67,14 @@ func testPullMerge(t *testing.T, session *TestSession, user, repo, pullNum strin
 		"merge_message_field":       mergeOptions.Message,
 	}
 	var resp *httptest.ResponseRecorder
-	require.Eventually(t, func() bool {
+	retryDeadline := time.Now().Add(5 * time.Second)
+	for tick := time.Tick(50 * time.Millisecond); ; <-tick {
 		req := NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s/pulls/%s/merge", user, repo, pullNum), options)
-		resp = session.MakeRequest(t, req, NoExpectedStatus)
-		return resp.Code == http.StatusOK
-	}, 5*time.Second, 50*time.Millisecond, "Timed out waiting for pull merge to succeed")
+		if resp = session.MakeRequest(t, req, NoExpectedStatus); resp.Code == http.StatusOK {
+			break
+		}
+		require.True(t, time.Now().Before(retryDeadline), "Timed out waiting for pull merge to succeed")
+	}
 
 	redirect := test.RedirectURL(resp)
 	assert.Equal(t, fmt.Sprintf("/%s/%s/pulls/%s", user, repo, pullNum), redirect)

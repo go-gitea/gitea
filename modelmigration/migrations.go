@@ -461,6 +461,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(383, "Drop repo_archiver table", v29.DropRepoArchiverTable),
 		newMigration(384, "Add stack landing to the merge queue", v29.AddMergeQueueStackLanding),
 		newMigration(385, "Add pull_merge_queue_landing table", v29.AddMergeQueueLandingTable),
+		newMigration(386, "Add OAuth2 device flow support", v29.AddOAuth2DeviceFlowSupport),
 	}
 	return preparedMigrations
 }

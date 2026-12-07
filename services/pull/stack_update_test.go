@@ -229,6 +229,7 @@ func TestStackBoundaryFollowsMergedParent(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	defer test.MockVariableValue(&setting.Repository.PullRequest.EnableStacks, true)()
 	defer test.MockVariableValue(&setting.RepoRootPath, t.TempDir())()
+	defer test.MockVariableValue(&AddPullRequestToCheckQueue, func(int64) {})()
 	ctx := t.Context()
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
@@ -283,12 +284,21 @@ func TestStackBoundaryFollowsMergedParent(t *testing.T) {
 	require.ErrorIs(t, issues_model.CreateStackOperationFromBoundaries(ctx, stale, map[int64]string{entries[0].ID: oldTrunk}), issues_model.ErrStackRevision, "an operation built from the old boundary must not start")
 
 	run("checkout", "pr-to-update")
+	oldUpper := run("rev-parse", "HEAD")
 	run("merge", "--no-ff", "-m", "parent merge", "branch2")
 	op := &issues_model.StackOperation{StackID: stack.ID, ActorID: owner.ID, ExpectedRevision: stack.Revision, Kind: "update", State: "queued"}
 	require.NoError(t, issues_model.CreateStackOperation(ctx, op))
-	push(5, "pr-to-update")
+	upperPR := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 5})
+	review := &issues_model.Review{IssueID: upperPR.IssueID, ReviewerID: 4, Type: issues_model.ReviewTypeApprove, CommitID: oldUpper}
+	require.NoError(t, db.Insert(ctx, review))
+	run("push", bare, upperPR.HeadBranch)
+	AddTestPullRequestTask(TestPullRequestOptions{
+		RepoID: repo.ID, Doer: owner, Branch: upperPR.HeadBranch, IsSync: true,
+		OldCommitID: oldUpper, NewCommitID: run("rev-parse", "HEAD"),
+	})
 	_, upper = boundaries()
 	assert.Equal(t, oldLower, upper, "a running operation owns the boundaries")
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID}).Stale)
 	op.State = "cancelled"
 	require.NoError(t, issues_model.FinishStackOperation(ctx, op))
 	push(5, "pr-to-update")

@@ -5,13 +5,19 @@
 package pull
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
@@ -144,4 +150,78 @@ func TestDefaultMergeMessageLandingTarget(t *testing.T) {
 	message, _, err = GetDefaultMergeMessage(ctx, gitRepo, pr, repo_model.MergeStyleSquash, target)
 	require.NoError(t, err)
 	assert.Equal(t, "org3/repo3:release "+pullURL, message)
+}
+
+func TestStaleReviews(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&AddPullRequestToCheckQueue, func(_prID int64) {})()
+
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+
+	const refPrefix = "refs/heads/stale-reviews-"
+	var stdin strings.Builder
+	commit := func(branch, parents, content string) {
+		fmt.Fprintf(&stdin, "commit %s%s\ncommitter Test <test@example.com> 0 +0000\ndata %d\n%s\n%sM 100644 inline file.txt\ndata %d\n%s\n",
+			refPrefix, branch, len(branch), branch, parents, len(content), content)
+	}
+	twoParents := "from " + refPrefix + "left\nmerge " + refPrefix + "right\n"
+	commit("fork", "from refs/heads/master\n", "1\n2\n3\n4\n5\n")
+	commit("old", "from "+refPrefix+"fork\n", "1\n2\n3\n4\n5 head\n")
+	commit("left", "from "+refPrefix+"fork\n", "1 base\n2\n3\n4\n5\n")
+	commit("right", "from "+refPrefix+"fork\n", "1 base\n2\n3\n4\n5\n")
+	commit("base", twoParents, "1 base\n2\n3\n4\n5\n")
+	commit("reworded", "from "+refPrefix+"fork\n", "1\n2\n3\n4\n5 head\n")
+	commit("rebased", "from "+refPrefix+"base\n", "1 base\n2\n3\n4\n5 head\n")
+	commit("base-change-dropped", "from "+refPrefix+"base\n", "1\n2\n3\n4\n5 head\n")
+	commit("merge-base-moved-back", "from refs/heads/master\n", "1\n2\n3\n4\n5 head\n")
+	commit("two-merge-bases", twoParents, "1 base\n2\n3\n4\n5 head\n")
+	commit("unrelated", "", "unrelated\n")
+	require.NoError(t, gitcmd.NewCommand("fast-import").WithRepo(repo).WithStdinBytes(stdin.String()).RunWithStderr(ctx))
+	commitID := func(branch string) string {
+		id, err := git.GetFullCommitID(ctx, repo, refPrefix+branch)
+		require.NoError(t, err)
+		return id
+	}
+	oldCommitID := commitID("old")
+
+	for _, mergeTree := range slices.Compact([]bool{git.DefaultFeatures().SupportGitMergeTree, false}) {
+		t.Run(fmt.Sprintf("mergeTree=%v", mergeTree), func(t *testing.T) {
+			defer test.MockVariableValue(&git.DefaultFeatures().SupportGitMergeTree, mergeTree)()
+			for _, tc := range []struct {
+				head    string
+				changed bool
+			}{
+				{"reworded", false},
+				{"rebased", !mergeTree},
+				{"base-change-dropped", true},
+				{"merge-base-moved-back", true},
+				{"two-merge-bases", true},
+			} {
+				changed, err := checkIfHeadContentChanged(ctx, repo, refPrefix+"base", oldCommitID, refPrefix+tc.head)
+				require.NoError(t, err)
+				assert.Equal(t, tc.changed, changed, tc.head)
+			}
+		})
+	}
+
+	issue := &issues_model.Issue{RepoID: repo.ID, Index: 1000, PosterID: doer.ID, IsPull: true}
+	require.NoError(t, db.Insert(ctx, issue))
+	pr := &issues_model.PullRequest{IssueID: issue.ID, Index: issue.Index, HeadRepoID: repo.ID, BaseRepoID: repo.ID, HeadBranch: "stale-reviews-head", BaseBranch: "stale-reviews-base"}
+	require.NoError(t, db.Insert(ctx, pr))
+	for _, tc := range []struct {
+		head  string
+		stale bool
+	}{{"reworded", false}, {"base-change-dropped", true}, {"unrelated", true}} {
+		review := &issues_model.Review{IssueID: issue.ID, ReviewerID: 4, Type: issues_model.ReviewTypeApprove, CommitID: oldCommitID}
+		require.NoError(t, db.Insert(ctx, review))
+		newCommitID := commitID(tc.head)
+		require.NoError(t, git.UpdateRef(ctx, repo, git.BranchPrefix+pr.HeadBranch, newCommitID))
+		AddTestPullRequestTask(TestPullRequestOptions{
+			RepoID: repo.ID, Doer: doer, Branch: pr.HeadBranch, IsSync: true, IsForcePush: true,
+			OldCommitID: oldCommitID, NewCommitID: newCommitID,
+		})
+		assert.Equal(t, tc.stale, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID}).Stale, tc.head)
+	}
 }
