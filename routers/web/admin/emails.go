@@ -121,10 +121,10 @@ func ActivateEmail(ctx *context.Context) {
 		return
 	}
 
-	log.Info("Changing activation for User ID: %d, email: %s, primary: %v to %v", uid, email, primary, activate)
+	log.Info("Changing activation for User ID: %d, primary: %v to %v", uid, primary, activate)
 
 	if err := user_model.ActivateUserEmail(ctx, uid, email, activate); err != nil {
-		log.Error("ActivateUserEmail(%v,%v,%v): %v", uid, email, activate, err)
+		log.Error("ActivateUserEmail(%v,%v): %v", uid, activate, err)
 		if user_model.IsErrEmailAlreadyUsed(err) {
 			ctx.Flash.Error(ctx.Tr("admin.emails.duplicate_active"))
 		} else {
@@ -138,7 +138,7 @@ func ActivateEmail(ctx *context.Context) {
 			audit.Record(ctx, audit_model.UserEmailActivate, u, "email", email, "activated", activate)
 		}
 
-		log.Info("Activation for User ID: %d, email: %s, primary: %v changed to %v", uid, email, primary, activate)
+		log.Info("Activation for User ID: %d, primary: %v changed to %v", uid, primary, activate)
 		ctx.Flash.Info(ctx.Tr("admin.emails.updated"))
 	}
 
