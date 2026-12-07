@@ -20,6 +20,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
@@ -280,11 +281,16 @@ func (s *queueState) builtWithMethod(ctx context.Context, entry *QueueEntry) (bo
 	if backMerge || method != repo_model.MergeStyleRebaseMerge {
 		return backMerge, nil
 	}
-	head, err := s.gitRepo.GetCommit(ctx, entry.HeadSHA) // rebase-merge keeps a head that already contains the base
+	// rebase-merge keeps only a head that already contains the base in a linear history
+	head, err := s.gitRepo.GetCommit(ctx, entry.HeadSHA)
 	if err != nil {
 		return false, err
 	}
-	return head.HasPreviousCommit(ctx, s.gitRepo, git.MustIDFromString(entry.BaseSHA))
+	if contains, err := head.HasPreviousCommit(ctx, s.gitRepo, git.MustIDFromString(entry.BaseSHA)); err != nil || !contains {
+		return false, err
+	}
+	merges, _, err := gitcmd.NewCommand("rev-list", "--merges", "-n", "1").AddDynamicArguments(entry.BaseSHA + ".." + entry.HeadSHA).WithRepo(s.repo).RunStdString(ctx)
+	return err == nil && strings.TrimSpace(merges) == "", err
 }
 
 func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry, error) {

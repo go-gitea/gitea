@@ -448,6 +448,32 @@ func TestProcessQueueBackMerge(t *testing.T) {
 	updateRule()
 	require.NoError(t, processQueue(ctx, repo.ID, branch)) // a rebase-merge rebases the head, which a back-merge kept
 	assert.NotEqual(t, entry.HeadSHA, parents()[1])
+
+	// as it does a head that contains the base through a merge, like a back-merge branch
+	run := func(cmd *gitcmd.Command) string {
+		t.Helper()
+		env := append(os.Environ(), "GIT_AUTHOR_NAME=Queue Test", "GIT_AUTHOR_EMAIL=queue@example.com", "GIT_COMMITTER_NAME=Queue Test", "GIT_COMMITTER_EMAIL=queue@example.com")
+		stdout, _, err := cmd.WithRepo(repo).WithEnv(env).RunStdString(ctx)
+		require.NoError(t, err)
+		return strings.TrimSpace(stdout)
+	}
+	tree := run(gitcmd.NewCommand("merge-tree", "--write-tree").AddDynamicArguments(entry.HeadSHA, entry.BaseSHA))
+	head := run(gitcmd.NewCommand("commit-tree").AddDynamicArguments(tree).AddArguments("-p").AddDynamicArguments(entry.HeadSHA).
+		AddArguments("-p").AddDynamicArguments(entry.BaseSHA).AddArguments("-m", "merge the base"))
+	for _, ref := range []string{backMerge.GetGitHeadRefName(), git.BranchPrefix + backMerge.HeadBranch} {
+		require.NoError(t, git.UpdateRef(ctx, repo, ref, head))
+		defer func() { require.NoError(t, git.UpdateRef(ctx, repo, ref, entry.HeadSHA)) }()
+	}
+	require.NoError(t, processQueue(ctx, repo.ID, branch)) // drops the entry for its changed head
+	rule.MergeQueue.BackMergeBranchPatterns = backMerge.HeadBranch
+	updateRule()
+	enqueuePull(t, backMerge, false)
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	require.Equal(t, head, parents()[1])
+	rule.MergeQueue.BackMergeBranchPatterns = ""
+	updateRule()
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	assert.NotEqual(t, head, parents()[1])
 }
 
 // prepareLandingWorkflowQueue queues a pull request on a branch whose rule asks the landing workflow, with hooks off.
