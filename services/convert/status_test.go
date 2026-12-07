@@ -30,5 +30,5 @@ func TestToCommitStatuses(t *testing.T) {
 	assert.Equal(t, "user2", apiStatuses[1].Creator.UserName)
 	assert.Nil(t, apiStatuses[2].Creator)
 	assert.Equal(t, user_model.NewActionsUser().Name, apiStatuses[3].Creator.UserName)
-	assert.Equal(t, user_model.GhostUserName, apiStatuses[4].Creator.UserName)
+	assert.Nil(t, apiStatuses[4].Creator)
 }
