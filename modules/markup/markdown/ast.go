@@ -6,7 +6,8 @@ package markdown
 import (
 	"html/template"
 
-	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/text"
 )
 
 // Details is a block that contains Summary and details
@@ -15,8 +16,8 @@ type Details struct {
 }
 
 // Dump implements Node.Dump .
-func (n *Details) Dump(source []byte, level int) {
-	ast.DumpHelper(n, source, level, nil, nil)
+func (n *Details) Dump(_source []byte) *ast.NodeDump {
+	return ast.NewNodeDump(n, nil)
 }
 
 // KindDetails is the NodeKind for Details
@@ -29,7 +30,9 @@ func (n *Details) Kind() ast.NodeKind {
 
 // NewDetails returns a new Paragraph node.
 func NewDetails() *Details {
-	return &Details{}
+	n := &Details{}
+	n.Init(n)
+	return n
 }
 
 // Summary is a block that contains the summary of details block
@@ -38,8 +41,8 @@ type Summary struct {
 }
 
 // Dump implements Node.Dump .
-func (n *Summary) Dump(source []byte, level int) {
-	ast.DumpHelper(n, source, level, nil, nil)
+func (n *Summary) Dump(_source []byte) *ast.NodeDump {
+	return ast.NewNodeDump(n, nil)
 }
 
 // KindSummary is the NodeKind for Summary
@@ -52,42 +55,15 @@ func (n *Summary) Kind() ast.NodeKind {
 
 // NewSummary returns a new Summary node.
 func NewSummary() *Summary {
-	return &Summary{}
+	n := &Summary{}
+	n.Init(n)
+	return n
 }
 
 // Icon is an inline for a Fomantic UI icon
 type Icon struct {
 	ast.BaseInline
 	Name []byte
-}
-
-// ColorPreview is an inline for a color preview
-type ColorPreview struct {
-	ast.BaseInline
-	Color string
-}
-
-// Dump implements Node.Dump.
-func (n *ColorPreview) Dump(source []byte, level int) {
-	m := map[string]string{}
-	m["Color"] = n.Color
-	ast.DumpHelper(n, source, level, m, nil)
-}
-
-// KindColorPreview is the NodeKind for ColorPreview
-var KindColorPreview = ast.NewNodeKind("ColorPreview")
-
-// Kind implements Node.Kind.
-func (n *ColorPreview) Kind() ast.NodeKind {
-	return KindColorPreview
-}
-
-// NewColorPreview returns a new Span node.
-func NewColorPreview(color string) *ColorPreview {
-	return &ColorPreview{
-		BaseInline: ast.BaseInline{},
-		Color:      color,
-	}
 }
 
 // Attention is an inline for an attention
@@ -97,10 +73,8 @@ type Attention struct {
 }
 
 // Dump implements Node.Dump.
-func (n *Attention) Dump(source []byte, level int) {
-	m := map[string]string{}
-	m["AttentionType"] = n.AttentionType
-	ast.DumpHelper(n, source, level, m, nil)
+func (n *Attention) Dump(_source []byte) *ast.NodeDump {
+	return ast.NewNodeDump(n, map[string]any{"AttentionType": n.AttentionType})
 }
 
 // KindAttention is the NodeKind for Attention
@@ -113,10 +87,9 @@ func (n *Attention) Kind() ast.NodeKind {
 
 // NewAttention returns a new Attention node.
 func NewAttention(attentionType string) *Attention {
-	return &Attention{
-		BaseInline:    ast.BaseInline{},
-		AttentionType: attentionType,
-	}
+	n := &Attention{AttentionType: attentionType}
+	n.Init(n)
+	return n
 }
 
 var KindRawHTML = ast.NewNodeKind("RawHTML")
@@ -126,10 +99,8 @@ type RawHTML struct {
 	rawHTML template.HTML
 }
 
-func (n *RawHTML) Dump(source []byte, level int) {
-	m := map[string]string{}
-	m["RawHTML"] = string(n.rawHTML)
-	ast.DumpHelper(n, source, level, m, nil)
+func (n *RawHTML) Dump(_source []byte) *ast.NodeDump {
+	return ast.NewNodeDump(n, map[string]any{"RawHTML": string(n.rawHTML)})
 }
 
 func (n *RawHTML) Kind() ast.NodeKind {
@@ -137,7 +108,13 @@ func (n *RawHTML) Kind() ast.NodeKind {
 }
 
 func NewRawHTML(rawHTML template.HTML) *RawHTML {
-	return &RawHTML{rawHTML: rawHTML}
+	n := &RawHTML{rawHTML: rawHTML}
+	n.Init(n)
+	return n
+}
+
+func attrValue(value string) text.MultiLineValue {
+	return text.NewMultiLineValueFromString(value, text.IdentityDecoder)
 }
 
 func childSingleText(node ast.Node, source []byte) (string, bool) {
@@ -148,5 +125,5 @@ func childSingleText(node ast.Node, source []byte) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return string(c.Segment.Value(source)), true
+	return c.Value.Str(source), true
 }

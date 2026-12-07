@@ -4,32 +4,19 @@
 package math
 
 import (
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/util"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/text"
 )
 
 // Inline struct represents inline math e.g. $...$ or \(...\)
 type Inline struct {
 	ast.BaseInline
-}
-
-// Inline implements Inline.Inline.
-func (n *Inline) Inline() {}
-
-// IsBlank returns if this inline node is empty
-func (n *Inline) IsBlank(source []byte) bool {
-	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
-		text := c.(*ast.Text) //nolint:forcetypeassert // an inline math node only holds text children
-		if !util.IsBlank(text.Segment.Value(source)) {
-			return false
-		}
-	}
-	return true
+	Value text.SingleLineValue
 }
 
 // Dump renders this inline math as debug
-func (n *Inline) Dump(source []byte, level int) {
-	ast.DumpHelper(n, source, level, nil, nil)
+func (n *Inline) Dump(_source []byte) *ast.NodeDump {
+	return ast.NewNodeDump(n, map[string]any{"Value": n.Value})
 }
 
 // KindInline is the kind for math inline
@@ -41,8 +28,8 @@ func (n *Inline) Kind() ast.NodeKind {
 }
 
 // NewInline creates a new ast math inline node
-func NewInline() *Inline {
-	return &Inline{
-		BaseInline: ast.BaseInline{},
-	}
+func NewInline(value text.SingleLineValue) *Inline {
+	n := &Inline{Value: value}
+	n.Init(n)
+	return n
 }

@@ -7,10 +7,10 @@ import (
 	"gitea.dev/modules/markup/internal"
 	giteaUtil "gitea.dev/modules/util"
 
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/renderer"
-	"github.com/yuin/goldmark/util"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/parser"
+	"github.com/yuin/goldmark/v2/renderer/html"
+	"github.com/yuin/goldmark/v2/util"
 )
 
 type Options struct {
@@ -37,24 +37,33 @@ func NewExtension(internalVar *internal.RenderVarMutable[internal.RenderInternal
 	return r
 }
 
-// Extend extends goldmark with our parsers and renderers
-func (e *Extension) Extend(m goldmark.Markdown) {
+func (e *Extension) ParserOptions(_config *parser.Config) []parser.Option {
 	if !e.options.Enabled {
-		return
+		return nil
 	}
 
-	var inlines []util.PrioritizedValue
+	var inlines []util.PrioritizedValue[parser.InlineParser]
 	if e.options.ParseInlineParentheses {
 		inlines = append(inlines, util.Prioritized(NewInlineParenthesesParser(), 501))
 	}
 	inlines = append(inlines, util.Prioritized(NewInlineDollarParser(e.options.ParseInlineDollar), 502))
 
-	m.Parser().AddOptions(parser.WithInlineParsers(inlines...))
-	m.Parser().AddOptions(parser.WithBlockParsers(
-		util.Prioritized(NewBlockParser(e.options.ParseBlockDollar, e.options.ParseBlockSquareBrackets), 701),
-	))
-	m.Renderer().AddOptions(renderer.WithNodeRenderers(
-		util.Prioritized(NewBlockRenderer(e.internalVar), 501),
-		util.Prioritized(NewInlineRenderer(e.internalVar), 502),
-	))
+	return []parser.Option{
+		parser.WithInlineParsers(inlines...),
+		parser.WithBlockParsers(
+			util.Prioritized(NewBlockParser(e.options.ParseBlockDollar, e.options.ParseBlockSquareBrackets), 701),
+		),
+	}
+}
+
+func (e *Extension) RendererOptions(_config *html.Config) []html.Option {
+	if !e.options.Enabled {
+		return nil
+	}
+	return []html.Option{
+		html.WithNodeRenderers(map[ast.NodeKind]html.NodeRenderer{
+			KindBlock:  html.NodeRendererFunc(e.renderBlock),
+			KindInline: html.NodeRendererFunc(e.renderInline),
+		}),
+	}
 }

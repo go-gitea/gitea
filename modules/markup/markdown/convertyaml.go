@@ -9,10 +9,13 @@ import (
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/svg"
 
-	"github.com/yuin/goldmark/ast"
-	east "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/v2/ast"
+	east "github.com/yuin/goldmark/v2/extension/ast"
+	"github.com/yuin/goldmark/v2/text"
 	"go.yaml.in/yaml/v4"
 )
+
+var yamlValueDecoder = text.NewDecoder()
 
 func nodeToTable(meta *yaml.Node) ast.Node {
 	for meta != nil && meta.Kind == yaml.DocumentNode {
@@ -27,46 +30,26 @@ func nodeToTable(meta *yaml.Node) ast.Node {
 	case yaml.SequenceNode:
 		return sequenceNodeToTable(meta)
 	default:
-		return ast.NewString([]byte(meta.Value))
+		return ast.NewText(text.NewSingleLineValueFromString(meta.Value, yamlValueDecoder))
 	}
 }
 
 func mappingNodeToTable(meta *yaml.Node) ast.Node {
-	table := east.NewTable()
-	alignments := make([]east.Alignment, 0, len(meta.Content)/2)
+	header := east.NewTableHeader()
+	valueRow := east.NewTableRow()
 	for i := 0; i < len(meta.Content); i += 2 {
-		alignments = append(alignments, east.AlignNone)
-	}
-
-	headerRow := east.NewTableRow(alignments)
-	valueRow := east.NewTableRow(alignments)
-	for i := 0; i < len(meta.Content); i += 2 {
-		cell := east.NewTableCell()
-
-		cell.AppendChild(cell, nodeToTable(meta.Content[i]))
-		headerRow.AppendChild(headerRow, cell)
-
+		header.AppendChild(ast.N(east.NewTableCell(east.AlignNone), nodeToTable(meta.Content[i])))
 		if i+1 < len(meta.Content) {
-			cell = east.NewTableCell()
-			cell.AppendChild(cell, nodeToTable(meta.Content[i+1]))
-			valueRow.AppendChild(valueRow, cell)
+			valueRow.AppendChild(ast.N(east.NewTableCell(east.AlignNone), nodeToTable(meta.Content[i+1])))
 		}
 	}
-
-	table.AppendChild(table, east.NewTableHeader(headerRow))
-	table.AppendChild(table, valueRow)
-	return table
+	return ast.N(east.NewTable(), header, ast.N(east.NewTableBody(), valueRow))
 }
 
 func sequenceNodeToTable(meta *yaml.Node) ast.Node {
 	table := east.NewTable()
-	alignments := []east.Alignment{east.AlignNone}
 	for _, item := range meta.Content {
-		row := east.NewTableRow(alignments)
-		cell := east.NewTableCell()
-		cell.AppendChild(cell, nodeToTable(item))
-		row.AppendChild(row, cell)
-		table.AppendChild(table, row)
+		table.AppendChild(ast.N(east.NewTableRow(), ast.N(east.NewTableCell(east.AlignNone), nodeToTable(item))))
 	}
 	return table
 }
@@ -88,11 +71,7 @@ func nodeToDetails(g *ASTTransformer, meta *yaml.Node) ast.Node {
 		}
 	}
 	details := NewDetails()
-	details.SetAttributeString(g.internalVar.Value.SafeAttr("class"), g.internalVar.Value.SafeValue("frontmatter-content"))
-	summary := NewSummary()
+	details.SetAttribute(g.internalVar.Value.SafeAttr("class"), attrValue(g.internalVar.Value.SafeValue("frontmatter-content")))
 	summaryInnerHTML := htmlutil.HTMLFormat("%s %s", svg.RenderHTML("octicon-table", 12), strings.Join(keys, ", "))
-	summary.AppendChild(summary, NewRawHTML(summaryInnerHTML))
-	details.AppendChild(details, summary)
-	details.AppendChild(details, nodeToTable(meta))
-	return details
+	return ast.N(details, ast.N(NewSummary(), NewRawHTML(summaryInnerHTML)), nodeToTable(meta))
 }

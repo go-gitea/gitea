@@ -5,20 +5,21 @@ package markdown
 
 import (
 	"fmt"
+	"io"
 
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/highlight"
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/markup/markdown/math"
 
-	"github.com/yuin/goldmark/ast"
-	east "github.com/yuin/goldmark/extension/ast"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/renderer"
-	"github.com/yuin/goldmark/renderer/html"
-	"github.com/yuin/goldmark/text"
-	"github.com/yuin/goldmark/util"
+	"github.com/yuin/goldmark/v2/ast"
+	east "github.com/yuin/goldmark/v2/extension/ast"
+	"github.com/yuin/goldmark/v2/parser"
+	"github.com/yuin/goldmark/v2/renderer"
+	"github.com/yuin/goldmark/v2/renderer/html"
+	"github.com/yuin/goldmark/v2/text"
 )
 
 // ASTTransformer is a default transformer of the goldmark tree.
@@ -36,7 +37,7 @@ func NewASTTransformer(internalVar *internal.RenderVarMutable[internal.RenderInt
 
 func (g *ASTTransformer) applyElementDir(n ast.Node) {
 	if !markup.RenderBehaviorForTesting.DisableAdditionalAttributes {
-		n.SetAttributeString("dir", "auto")
+		n.SetAttribute("dir", attrValue("auto"))
 	}
 }
 
@@ -50,7 +51,7 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 	if rc.yamlNode != nil {
 		metaNode := rc.toMetaNode(g)
 		if metaNode != nil {
-			node.InsertBefore(node, firstChild, metaNode)
+			node.InsertBefore(firstChild, metaNode)
 		}
 		tocMode = rc.TOC
 	}
@@ -73,9 +74,10 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 				newLineHardBreak := ctx.RenderOptions.Metas["markdownNewLineHardBreak"] == "true"
 				v.SetHardLineBreak(newLineHardBreak)
 			}
-		case *ast.CodeSpan:
-			g.transformCodeSpan(ctx, v, reader)
-		case *ast.FencedCodeBlock:
+		case *ast.Image:
+			transformImageDescription(v, reader.Source())
+			return ast.WalkSkipChildren, nil
+		case *ast.CodeBlock:
 			g.transformFencedCodeblock(v, reader)
 		case *ast.Blockquote:
 			return g.transformBlockquote(v, reader)
@@ -95,7 +97,22 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 	}
 
 	if rc.Lang != "" {
-		node.SetAttributeString("lang", []byte(rc.Lang))
+		node.SetAttribute("lang", attrValue(rc.Lang))
+	}
+}
+
+func transformImageDescription(parent ast.Node, source []byte) {
+	for node := parent.FirstChild(); node != nil; {
+		next := node.NextSibling()
+		switch v := node.(type) {
+		case *ast.CodeSpan:
+			parent.ReplaceChild(node, ast.NewText(text.NewSingleLineValueFromString(v.Value.Value(source), text.IdentityDecoder)))
+		case *math.Inline:
+			parent.ReplaceChild(node, ast.NewText(v.Value))
+		default:
+			transformImageDescription(node, source)
+		}
+		node = next
 	}
 }
 
@@ -103,112 +120,99 @@ func filterFeedExcerpt(parent ast.Node) {
 	for node := parent.FirstChild(); node != nil; {
 		next := node.NextSibling()
 		switch node.Kind() {
-		case ast.KindText, ast.KindAutoLink, math.KindInline:
-		case ast.KindParagraph, ast.KindHeading, ast.KindTextBlock, ast.KindBlockquote, ast.KindList, ast.KindListItem,
-			ast.KindEmphasis, ast.KindCodeSpan, ast.KindLink,
+		case ast.KindText:
+			if t, ok := node.(*ast.Text); ok && parent.Kind() == ast.KindLink && t.Value.IsEmpty() {
+				parent.RemoveChild(node)
+			}
+		case ast.KindAutoLink, ast.KindCodeSpan, math.KindInline:
+		case ast.KindParagraph, ast.KindHeading, ast.KindBlockquote, ast.KindList, ast.KindListItem,
+			ast.KindEmphasis, ast.KindStrong, ast.KindLink,
 			east.KindStrikethrough, east.KindDefinitionList, east.KindDefinitionTerm, east.KindDefinitionDescription:
 			filterFeedExcerpt(node)
 			if !node.HasChildren() {
-				parent.RemoveChild(parent, node)
+				parent.RemoveChild(node)
 			}
 		default:
-			parent.RemoveChild(parent, node)
+			parent.RemoveChild(node)
 		}
 		node = next
 	}
 }
 
-// NewHTMLRenderer creates a HTMLRenderer to render in the gitea form.
-func NewHTMLRenderer(internalVar *internal.RenderVarMutable[internal.RenderInternal], opts ...html.Option) renderer.NodeRenderer {
-	r := &HTMLRenderer{
-		internalVar: internalVar,
-		Config:      html.NewConfig(),
-	}
-	for _, opt := range opts {
-		opt.SetHTMLOption(&r.Config)
-	}
-	return r
-}
-
-// HTMLRenderer is a renderer.NodeRenderer implementation that
-// renders gitea specific features.
+// HTMLRenderer is an html.Extension that renders gitea specific features.
 type HTMLRenderer struct {
-	html.Config
 	internalVar *internal.RenderVarMutable[internal.RenderInternal]
 }
 
-// RegisterFuncs implements renderer.NodeRenderer.RegisterFuncs.
-func (r *HTMLRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
-	reg.Register(ast.KindDocument, r.renderDocument)
-	reg.Register(KindDetails, r.renderDetails)
-	reg.Register(KindSummary, r.renderSummary)
-	reg.Register(ast.KindCodeSpan, r.renderCodeSpan)
-	reg.Register(ast.KindCodeBlock, r.renderCodeBlock)
-	reg.Register(ast.KindFencedCodeBlock, r.renderCodeBlock)
-	reg.Register(KindAttention, r.renderAttention)
-	reg.Register(east.KindTaskCheckBox, r.renderTaskCheckBox)
-	reg.Register(KindRawHTML, r.renderRawHTML)
+// NewHTMLRenderer creates a HTMLRenderer to render in the gitea form.
+func NewHTMLRenderer(internalVar *internal.RenderVarMutable[internal.RenderInternal]) *HTMLRenderer {
+	return &HTMLRenderer{internalVar: internalVar}
 }
 
-func (r *HTMLRenderer) renderCodeBlock(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
-	if entering {
-		var language string
-		if fenced, ok := n.(*ast.FencedCodeBlock); ok {
-			language = string(fenced.Language(source))
-		}
-		preAttrs, codeAttrs := highlight.CodeBlockAttributes(language)
-		err := r.internalVar.Value.FormatWithSafeAttrsf(w, `<div class="code-block-container code-overflow-scroll"><pre %s><code %s>`, preAttrs, codeAttrs)
-		if err != nil {
-			return ast.WalkStop, err
-		}
+func (r *HTMLRenderer) RendererOptions(_config *html.Config) []html.Option {
+	return []html.Option{
+		html.WithNodeRendererDecorator(ast.KindCodeSpan, r.renderCodeSpan),
+		html.WithNodeRenderers(map[ast.NodeKind]html.NodeRenderer{
+			ast.KindDocument:  html.NodeRendererFunc(r.renderDocument),
+			KindDetails:       html.NodeRendererFunc(r.renderDetails),
+			KindSummary:       html.NodeRendererFunc(r.renderSummary),
+			ast.KindCodeBlock: html.NodeRendererFunc(r.renderCodeBlock),
+			KindAttention:     html.NodeRendererFunc(r.renderAttention),
+			KindRawHTML:       html.NodeRendererFunc(r.renderRawHTML),
+		}),
+	}
+}
 
-		code := n.Lines().Value(source)
-		lexer := highlight.DetectChromaLexerByFileName("", language)
-		renderedHTML := highlight.RenderCodeByLexer(lexer, string(code))
-		if _, err = w.WriteString(string(renderedHTML)); err != nil {
+func (r *HTMLRenderer) renderCodeBlock(w io.Writer, source []byte, node ast.Node, entering bool, _rc renderer.Context) (ast.WalkStatus, error) {
+	if !entering {
+		if _, err := io.WriteString(w, "</code></pre></div>"); err != nil {
 			return ast.WalkStop, err
 		}
-	} else {
-		if _, err := w.WriteString("</code></pre></div>"); err != nil {
-			return ast.WalkStop, err
-		}
+		return ast.WalkContinue, nil
+	}
+	n, ok := node.(*ast.CodeBlock)
+	if !ok {
+		return ast.WalkStop, fmt.Errorf("renderCodeBlock: unexpected node %T", node)
+	}
+	language, _ := n.Language(source)
+	preAttrs, codeAttrs := highlight.CodeBlockAttributes(language)
+	if err := r.internalVar.Value.FormatWithSafeAttrsf(w, `<div class="code-block-container code-overflow-scroll"><pre %s><code %s>`, preAttrs, codeAttrs); err != nil {
+		return ast.WalkStop, err
+	}
+	lexer := highlight.DetectChromaLexerByFileName("", language)
+	if _, err := io.WriteString(w, string(highlight.RenderCodeByLexer(lexer, n.Value.Str(source)))); err != nil {
+		return ast.WalkStop, err
 	}
 	return ast.WalkContinue, nil
 }
 
-func (r *HTMLRenderer) renderDocument(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
-	if val, has := node.AttributeString("lang"); has {
-		var err error
-		if entering {
-			_, err = w.WriteString("<div")
-			if err == nil {
-				_, err = fmt.Fprintf(w, ` lang=%q`, val)
-			}
-			if err == nil {
-				_, err = w.WriteRune('>')
-			}
-		} else {
-			_, err = w.WriteString("</div>")
-		}
-
-		if err != nil {
-			return ast.WalkStop, err
-		}
+func (r *HTMLRenderer) renderDocument(w io.Writer, source []byte, node ast.Node, entering bool, _rc renderer.Context) (ast.WalkStatus, error) {
+	val, has := node.Attribute("lang")
+	if !has {
+		return ast.WalkContinue, nil
 	}
-
-	return ast.WalkContinue, nil
-}
-
-func (r *HTMLRenderer) renderDetails(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
 	var err error
 	if entering {
-		if _, err = w.WriteString("<details"); err != nil {
+		_, err = io.WriteString(w, string(htmlutil.HTMLFormat(`<div lang="%s">`, val.Value(source))))
+	} else {
+		_, err = io.WriteString(w, "</div>")
+	}
+	if err != nil {
+		return ast.WalkStop, err
+	}
+	return ast.WalkContinue, nil
+}
+
+func (r *HTMLRenderer) renderDetails(w io.Writer, source []byte, node ast.Node, entering bool, rc renderer.Context) (ast.WalkStatus, error) {
+	var err error
+	if entering {
+		if _, err = io.WriteString(w, "<details"); err != nil {
 			return ast.WalkStop, err
 		}
-		html.RenderAttributes(w, node, nil)
-		_, err = w.WriteString(">")
+		html.RenderAttributes(w, source, node, nil, rc)
+		_, err = io.WriteString(w, ">")
 	} else {
-		_, err = w.WriteString("</details>")
+		_, err = io.WriteString(w, "</details>")
 	}
 
 	if err != nil {
@@ -218,12 +222,12 @@ func (r *HTMLRenderer) renderDetails(w util.BufWriter, source []byte, node ast.N
 	return ast.WalkContinue, nil
 }
 
-func (r *HTMLRenderer) renderSummary(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+func (r *HTMLRenderer) renderSummary(w io.Writer, _source []byte, _node ast.Node, entering bool, _rc renderer.Context) (ast.WalkStatus, error) {
 	var err error
 	if entering {
-		_, err = w.WriteString("<summary>")
+		_, err = io.WriteString(w, "<summary>")
 	} else {
-		_, err = w.WriteString("</summary>")
+		_, err = io.WriteString(w, "</summary>")
 	}
 
 	if err != nil {
@@ -233,12 +237,12 @@ func (r *HTMLRenderer) renderSummary(w util.BufWriter, source []byte, node ast.N
 	return ast.WalkContinue, nil
 }
 
-func (r *HTMLRenderer) renderRawHTML(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+func (r *HTMLRenderer) renderRawHTML(w io.Writer, _source []byte, node ast.Node, entering bool, _rc renderer.Context) (ast.WalkStatus, error) {
 	if !entering {
 		return ast.WalkContinue, nil
 	}
 	n := node.(*RawHTML) //nolint:forcetypeassert // registered for KindRawHTML only
-	_, err := w.WriteString(string(r.internalVar.Value.ProtectSafeAttrs(n.rawHTML)))
+	_, err := io.WriteString(w, string(r.internalVar.Value.ProtectSafeAttrs(n.rawHTML)))
 	if err != nil {
 		return ast.WalkStop, err
 	}

@@ -9,16 +9,16 @@ package common
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"strconv"
 	"unicode"
 
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/renderer"
-	"github.com/yuin/goldmark/renderer/html"
-	"github.com/yuin/goldmark/text"
-	"github.com/yuin/goldmark/util"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/parser"
+	"github.com/yuin/goldmark/v2/renderer"
+	"github.com/yuin/goldmark/v2/renderer/html"
+	"github.com/yuin/goldmark/v2/text"
+	"github.com/yuin/goldmark/v2/util"
 )
 
 func canKeepRune(r rune) bool {
@@ -52,11 +52,8 @@ type FootnoteLink struct {
 }
 
 // Dump implements Node.Dump.
-func (n *FootnoteLink) Dump(source []byte, level int) {
-	m := map[string]string{}
-	m["Index"] = strconv.Itoa(n.Index)
-	m["Name"] = fmt.Sprintf("%v", n.Name)
-	ast.DumpHelper(n, source, level, m, nil)
+func (n *FootnoteLink) Dump(_source []byte) *ast.NodeDump {
+	return ast.NewNodeDump(n, map[string]any{"Index": n.Index, "Name": string(n.Name)})
 }
 
 // KindFootnoteLink is a NodeKind of the FootnoteLink node.
@@ -69,10 +66,9 @@ func (n *FootnoteLink) Kind() ast.NodeKind {
 
 // NewFootnoteLink returns a new FootnoteLink node.
 func NewFootnoteLink(index int, name []byte) *FootnoteLink {
-	return &FootnoteLink{
-		Index: index,
-		Name:  name,
-	}
+	n := &FootnoteLink{Index: index, Name: name}
+	n.Init(n)
+	return n
 }
 
 // A FootnoteBackLink struct represents a link to a footnote of Markdown
@@ -84,11 +80,8 @@ type FootnoteBackLink struct {
 }
 
 // Dump implements Node.Dump.
-func (n *FootnoteBackLink) Dump(source []byte, level int) {
-	m := map[string]string{}
-	m["Index"] = strconv.Itoa(n.Index)
-	m["Name"] = fmt.Sprintf("%v", n.Name)
-	ast.DumpHelper(n, source, level, m, nil)
+func (n *FootnoteBackLink) Dump(_source []byte) *ast.NodeDump {
+	return ast.NewNodeDump(n, map[string]any{"Index": n.Index, "Name": string(n.Name)})
 }
 
 // KindFootnoteBackLink is a NodeKind of the FootnoteBackLink node.
@@ -101,10 +94,9 @@ func (n *FootnoteBackLink) Kind() ast.NodeKind {
 
 // NewFootnoteBackLink returns a new FootnoteBackLink node.
 func NewFootnoteBackLink(index int, name []byte) *FootnoteBackLink {
-	return &FootnoteBackLink{
-		Index: index,
-		Name:  name,
-	}
+	n := &FootnoteBackLink{Index: index, Name: name}
+	n.Init(n)
+	return n
 }
 
 // A Footnote struct represents a footnote of Markdown
@@ -117,12 +109,8 @@ type Footnote struct {
 }
 
 // Dump implements Node.Dump.
-func (n *Footnote) Dump(source []byte, level int) {
-	m := map[string]string{}
-	m["Index"] = strconv.Itoa(n.Index)
-	m["Ref"] = string(n.Ref)
-	m["Name"] = string(n.Name)
-	ast.DumpHelper(n, source, level, m, nil)
+func (n *Footnote) Dump(_source []byte) *ast.NodeDump {
+	return ast.NewNodeDump(n, map[string]any{"Index": n.Index, "Ref": string(n.Ref), "Name": string(n.Name)})
 }
 
 // KindFootnote is a NodeKind of the Footnote node.
@@ -135,11 +123,9 @@ func (n *Footnote) Kind() ast.NodeKind {
 
 // NewFootnote returns a new Footnote node.
 func NewFootnote(ref []byte) *Footnote {
-	return &Footnote{
-		Ref:   ref,
-		Index: -1,
-		Name:  ref,
-	}
+	n := &Footnote{Ref: ref, Index: -1, Name: ref}
+	n.Init(n)
+	return n
 }
 
 // A FootnoteList struct represents footnotes of Markdown
@@ -150,10 +136,8 @@ type FootnoteList struct {
 }
 
 // Dump implements Node.Dump.
-func (n *FootnoteList) Dump(source []byte, level int) {
-	m := map[string]string{}
-	m["Count"] = strconv.Itoa(n.Count)
-	ast.DumpHelper(n, source, level, m, nil)
+func (n *FootnoteList) Dump(_source []byte) *ast.NodeDump {
+	return ast.NewNodeDump(n, map[string]any{"Count": n.Count})
 }
 
 // KindFootnoteList is a NodeKind of the FootnoteList node.
@@ -166,12 +150,26 @@ func (n *FootnoteList) Kind() ast.NodeKind {
 
 // NewFootnoteList returns a new FootnoteList node.
 func NewFootnoteList() *FootnoteList {
-	return &FootnoteList{
-		Count: 0,
-	}
+	n := &FootnoteList{}
+	n.Init(n)
+	return n
 }
 
 var footnoteListKey = parser.NewContextKey()
+
+func findLabelClosure(line []byte) int {
+	for i := 0; i < len(line); i++ {
+		switch {
+		case line[i] == '\\' && i+1 < len(line) && util.IsPunct(line[i+1]):
+			i++
+		case line[i] == '[':
+			return -1
+		case line[i] == ']':
+			return i
+		}
+	}
+	return -1
+}
 
 type footnoteBlockParser struct{}
 
@@ -198,7 +196,7 @@ func (b *footnoteBlockParser) Open(parent ast.Node, reader text.Reader, pc parse
 		return nil, parser.NoChildren
 	}
 	open := pos + 1
-	closure := util.FindClosure(line[pos+1:], '[', ']', false, false) //nolint:staticcheck // deprecated function
+	closure := findLabelClosure(line[pos+1:])
 	closes := pos + 1 + closure
 	next := closes + 1
 	if closure > -1 {
@@ -209,7 +207,7 @@ func (b *footnoteBlockParser) Open(parent ast.Node, reader text.Reader, pc parse
 		return nil, parser.NoChildren
 	}
 	padding := segment.Padding
-	label := reader.Value(text.NewSegment(segment.Start+open-padding, segment.Start+closes-padding))
+	label := reader.Source()[segment.Start+open-padding : segment.Start+closes-padding]
 	if util.IsBlank(label) {
 		return nil, parser.NoChildren
 	}
@@ -242,10 +240,10 @@ func (b *footnoteBlockParser) Close(node ast.Node, reader text.Reader, pc parser
 	if list == nil {
 		list = NewFootnoteList()
 		pc.Set(footnoteListKey, list)
-		node.Parent().InsertBefore(node.Parent(), node, list)
+		node.Parent().InsertBefore(node, list)
 	}
-	node.Parent().RemoveChild(node.Parent(), node)
-	list.AppendChild(list, node)
+	node.Parent().RemoveChild(node)
+	list.AppendChild(node)
 }
 
 func (b *footnoteBlockParser) CanInterruptParagraph() bool {
@@ -286,12 +284,12 @@ func (s *footnoteParser) Parse(parent ast.Node, block text.Reader, pc parser.Con
 		return nil
 	}
 	open := pos
-	closure := util.FindClosure(line[pos:], '[', ']', false, false) //nolint:staticcheck // deprecated function
+	closure := findLabelClosure(line[pos:])
 	if closure < 0 {
 		return nil
 	}
 	closes := pos + closure
-	value := block.Value(text.NewSegment(segment.Start+open, segment.Start+closes))
+	value := block.Source()[segment.Start+open : segment.Start+closes]
 	block.Advance(closes + 1)
 
 	list, _ := pc.Get(footnoteListKey).(*FootnoteList)
@@ -340,126 +338,73 @@ func (a *footnoteASTTransformer) Transform(node *ast.Document, reader text.Reade
 		return
 	}
 	pc.Set(footnoteListKey, nil)
-	for footnote := list.FirstChild(); footnote != nil; {
-		container := footnote
-		next := footnote.NextSibling()
-		if fc := container.LastChild(); fc != nil && ast.IsParagraph(fc) {
-			container = fc
-		}
-		footnoteNode := footnote.(*Footnote) //nolint:forcetypeassert // a FootnoteList only holds *Footnote children
-		if footnoteNode.Index < 0 {
-			list.RemoveChild(list, footnote)
-		} else {
-			container.AppendChild(container, NewFootnoteBackLink(footnoteNode.Index, footnoteNode.Name))
-		}
-		footnote = next
-	}
-	list.SortChildren(func(n1, n2 ast.Node) int {
-		if n1.(*Footnote).Index < n2.(*Footnote).Index { //nolint:forcetypeassert // a FootnoteList only holds *Footnote children
-			return -1
-		}
-		return 1
-	})
-	if list.Count <= 0 {
-		list.Parent().RemoveChild(list.Parent(), list)
+	if list.Count == 0 {
+		list.Parent().RemoveChild(list)
 		return
 	}
-
-	node.AppendChild(node, list)
-}
-
-// FootnoteHTMLRenderer is a renderer.NodeRenderer implementation that
-// renders FootnoteLink nodes.
-type FootnoteHTMLRenderer struct {
-	html.Config
-}
-
-// NewFootnoteHTMLRenderer returns a new FootnoteHTMLRenderer.
-func NewFootnoteHTMLRenderer(opts ...html.Option) renderer.NodeRenderer {
-	r := &FootnoteHTMLRenderer{
-		Config: html.NewConfig(),
+	ordered := make([]*Footnote, list.Count)
+	for child := range list.Children() {
+		footnote, ok := child.(*Footnote)
+		if !ok || footnote.Index < 1 {
+			continue
+		}
+		var container ast.Node = footnote
+		if last := footnote.LastChild(); ast.IsParagraph(last) {
+			container = last
+		}
+		container.AppendChild(NewFootnoteBackLink(footnote.Index, footnote.Name))
+		ordered[footnote.Index-1] = footnote
 	}
-	for _, opt := range opts {
-		opt.SetHTMLOption(&r.Config)
+	list.RemoveChildren()
+	for _, footnote := range ordered {
+		list.AppendChild(footnote)
 	}
-	return r
+
+	node.AppendChild(list)
 }
 
-// RegisterFuncs implements renderer.NodeRenderer.RegisterFuncs.
-func (r *FootnoteHTMLRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
-	reg.Register(KindFootnoteLink, r.renderFootnoteLink)
-	reg.Register(KindFootnoteBackLink, r.renderFootnoteBackLink)
-	reg.Register(KindFootnote, r.renderFootnote)
-	reg.Register(KindFootnoteList, r.renderFootnoteList)
-}
-
-func (r *FootnoteHTMLRenderer) renderFootnoteLink(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+func renderFootnoteLink(w io.Writer, _source []byte, node ast.Node, entering bool, _rc renderer.Context) (ast.WalkStatus, error) {
 	if entering {
 		n := node.(*FootnoteLink) //nolint:forcetypeassert // registered for KindFootnoteLink only
-		is := strconv.Itoa(n.Index)
-		_, _ = w.WriteString(`<sup id="fnref:user-content-`)
-		_, _ = w.Write(n.Name)
-		_, _ = w.WriteString(`"><a href="#fn:user-content-`)
-		_, _ = w.Write(n.Name)
-		_, _ = w.WriteString(`" class="footnote-ref" role="doc-noteref">`) // FIXME: here and below, need to keep the classes
+		// FIXME: here and below, need to keep the classes
 		// literal brackets separate adjacent refs, also where no CSS applies like in mails
-		_, _ = w.WriteString("[")
-		_, _ = w.WriteString(is)
-		_, _ = w.WriteString("]</a></sup>")
+		_, _ = fmt.Fprintf(w, `<sup id="fnref:user-content-%s"><a href="#fn:user-content-%s" class="footnote-ref" role="doc-noteref">[%d]</a></sup>`, n.Name, n.Name, n.Index)
 	}
 	return ast.WalkContinue, nil
 }
 
-func (r *FootnoteHTMLRenderer) renderFootnoteBackLink(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+func renderFootnoteBackLink(w io.Writer, _source []byte, node ast.Node, entering bool, _rc renderer.Context) (ast.WalkStatus, error) {
 	if entering {
 		n := node.(*FootnoteBackLink) //nolint:forcetypeassert // registered for KindFootnoteBackLink only
-		_, _ = w.WriteString(` <a href="#fnref:user-content-`)
-		_, _ = w.Write(n.Name)
-		_, _ = w.WriteString(`" class="footnote-backref" role="doc-backlink">`)
-		_, _ = w.WriteString("&#x21a9;&#xfe0e;")
-		_, _ = w.WriteString(`</a>`)
+		_, _ = fmt.Fprintf(w, ` <a href="#fnref:user-content-%s" class="footnote-backref" role="doc-backlink">&#x21a9;&#xfe0e;</a>`, n.Name)
 	}
 	return ast.WalkContinue, nil
 }
 
-func (r *FootnoteHTMLRenderer) renderFootnote(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+func renderFootnote(w io.Writer, source []byte, node ast.Node, entering bool, rc renderer.Context) (ast.WalkStatus, error) {
+	if !entering {
+		_, _ = io.WriteString(w, "</li>\n")
+		return ast.WalkContinue, nil
+	}
 	n := node.(*Footnote) //nolint:forcetypeassert // registered for KindFootnote only
-	if entering {
-		_, _ = w.WriteString(`<li id="fn:user-content-`)
-		_, _ = w.Write(n.Name)
-		_, _ = w.WriteString(`" role="doc-endnote"`)
-		if node.Attributes() != nil {
-			html.RenderAttributes(w, node, html.ListItemAttributeFilter)
-		}
-		_, _ = w.WriteString(">\n")
-	} else {
-		_, _ = w.WriteString("</li>\n")
+	_, _ = fmt.Fprintf(w, `<li id="fn:user-content-%s" role="doc-endnote"`, n.Name)
+	if node.Attributes() != nil {
+		html.RenderAttributes(w, source, node, html.ListItemAttributeFilter, rc)
 	}
+	_, _ = io.WriteString(w, ">\n")
 	return ast.WalkContinue, nil
 }
 
-func (r *FootnoteHTMLRenderer) renderFootnoteList(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
-	tag := "div"
-	if entering {
-		_, _ = w.WriteString("<")
-		_, _ = w.WriteString(tag)
-		_, _ = w.WriteString(` class="footnotes" role="doc-endnotes"`)
-		if node.Attributes() != nil {
-			html.RenderAttributes(w, node, html.GlobalAttributeFilter)
-		}
-		_ = w.WriteByte('>')
-		if r.Config.XHTML {
-			_, _ = w.WriteString("\n<hr />\n")
-		} else {
-			_, _ = w.WriteString("\n<hr>\n")
-		}
-		_, _ = w.WriteString("<ol>\n")
-	} else {
-		_, _ = w.WriteString("</ol>\n")
-		_, _ = w.WriteString("</")
-		_, _ = w.WriteString(tag)
-		_, _ = w.WriteString(">\n")
+func renderFootnoteList(w io.Writer, source []byte, node ast.Node, entering bool, rc renderer.Context) (ast.WalkStatus, error) {
+	if !entering {
+		_, _ = io.WriteString(w, "</ol>\n</div>\n")
+		return ast.WalkContinue, nil
 	}
+	_, _ = io.WriteString(w, `<div class="footnotes" role="doc-endnotes"`)
+	if node.Attributes() != nil {
+		html.RenderAttributes(w, source, node, html.GlobalAttributeFilter, rc)
+	}
+	_, _ = io.WriteString(w, ">\n<hr>\n<ol>\n")
 	return ast.WalkContinue, nil
 }
 
@@ -468,9 +413,8 @@ type footnoteExtension struct{}
 // FootnoteExtension represents the Gitea Footnote
 var FootnoteExtension = &footnoteExtension{}
 
-// Extend extends the markdown converter with the Gitea Footnote parser
-func (e *footnoteExtension) Extend(m goldmark.Markdown) {
-	m.Parser().AddOptions(
+func (e *footnoteExtension) ParserOptions(_config *parser.Config) []parser.Option {
+	return []parser.Option{
 		parser.WithBlockParsers(
 			util.Prioritized(NewFootnoteBlockParser(), 999),
 		),
@@ -480,8 +424,16 @@ func (e *footnoteExtension) Extend(m goldmark.Markdown) {
 		parser.WithASTTransformers(
 			util.Prioritized(NewFootnoteASTTransformer(), 999),
 		),
-	)
-	m.Renderer().AddOptions(renderer.WithNodeRenderers(
-		util.Prioritized(NewFootnoteHTMLRenderer(), 500),
-	))
+	}
+}
+
+func (e *footnoteExtension) RendererOptions(_config *html.Config) []html.Option {
+	return []html.Option{
+		html.WithNodeRenderers(map[ast.NodeKind]html.NodeRenderer{
+			KindFootnoteLink:     html.NodeRendererFunc(renderFootnoteLink),
+			KindFootnoteBackLink: html.NodeRendererFunc(renderFootnoteBackLink),
+			KindFootnote:         html.NodeRendererFunc(renderFootnote),
+			KindFootnoteList:     html.NodeRendererFunc(renderFootnoteList),
+		}),
+	}
 }

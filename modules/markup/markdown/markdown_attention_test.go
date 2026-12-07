@@ -65,6 +65,7 @@ func TestAttention(t *testing.T) {
 	}
 
 	// legacy GitHub style
+	test(`> *warning*`, renderAttention("warning", "octicon-alert")+"\n</blockquote>")
 	test(`> **warning**`, renderAttention("warning", "octicon-alert")+"\n</blockquote>")
 
 	// edge case (it used to cause panic)

@@ -42,6 +42,17 @@ func TestRender_StandardLinks(t *testing.T) {
 	test("[Link](Link)", `<p><a href="/Link" rel="nofollow">Link</a></p>`)
 }
 
+func TestHeadingAttributes(t *testing.T) {
+	result, err := markdown.RenderString(markup.NewTestRenderContext().WithEnableHeadingIDGeneration(true),
+		"# Fn foo() {return 1}\n\nTitle {id=custom lang=en}\n=====\n\n## Size {width=100%}\n\n# # {.x}")
+	assert.NoError(t, err)
+	assert.EqualValues(t, `<h1 id="user-content-fn-foo-return-1">Fn foo() {return 1}</h1>
+<h1 id="user-content-custom" lang="en">Title</h1>
+<h2 id="user-content-size-width100">Size {width=100%}</h2>
+<h1></h1>
+`, result)
+}
+
 func TestRender_Images(t *testing.T) {
 	setting.AppURL = AppURL
 
@@ -59,7 +70,7 @@ func TestRender_Images(t *testing.T) {
 	// hint: With Markdown v2.5.2, there is a new syntax: [link](URL){:target="_blank"} , but we do not support it now
 
 	render(
-		"!["+title+"]("+url+")",
+		"![`"+title+"`]("+url+")",
 		`<p><a href="`+result+`" target="_blank" rel="nofollow noopener"><img src="`+result+`" alt="`+title+`"/></a></p>`)
 
 	render(
@@ -369,6 +380,7 @@ func TestColorPreview(t *testing.T) {
 	}
 
 	negativeTests := []string{
+		"`rgb(100,\n0, 0)`",
 		// not a color code
 		"`FF0000`",
 		// inside a code block
@@ -576,10 +588,10 @@ func TestMarkdownLink(t *testing.T) {
 <a href="#user-content-foo" rel="nofollow">link3</a></p>
 `, string(result))
 
-	input = "https://example.com/__init__.py"
+	input = "https://example.com/__init__.py __my_mod__.py _a_ [b](c)_.py"
 	result, err = markdown.RenderString(markup.NewTestRenderContext("/base", localMetas), input)
 	assert.NoError(t, err)
-	assert.Equal(t, `<p><a href="https://example.com/__init__.py" rel="nofollow">https://example.com/__init__.py</a></p>
+	assert.Equal(t, `<p><a href="https://example.com/__init__.py" rel="nofollow">https://example.com/__init__.py</a> __my_mod__.py <em>a</em> <a href="/base/c" rel="nofollow">b</a>_.py</p>
 `, string(result))
 }
 

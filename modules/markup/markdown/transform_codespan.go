@@ -4,48 +4,26 @@
 package markdown
 
 import (
-	"bytes"
+	"io"
 	"strings"
 
-	"gitea.dev/modules/markup"
-
 	"github.com/microcosm-cc/bluemonday/css"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/renderer/html"
-	"github.com/yuin/goldmark/text"
-	"github.com/yuin/goldmark/util"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/renderer"
+	"github.com/yuin/goldmark/v2/renderer/html"
 )
 
-// renderCodeSpan renders CodeSpan elements (like goldmark upstream does) but also renders ColorPreview elements.
-// See #21474 for reference
-func (r *HTMLRenderer) renderCodeSpan(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
-	if entering {
-		if n.Attributes() != nil {
-			_, _ = w.WriteString("<code")
-			html.RenderAttributes(w, n, html.CodeAttributeFilter)
-			_ = w.WriteByte('>')
-		} else {
-			_, _ = w.WriteString("<code>")
-		}
-		for c := n.FirstChild(); c != nil; c = c.NextSibling() {
-			switch v := c.(type) {
-			case *ast.Text:
-				segment := v.Segment
-				value := segment.Value(source)
-				if bytes.HasSuffix(value, []byte("\n")) {
-					r.Writer.RawWrite(w, value[:len(value)-1])
-					r.Writer.RawWrite(w, []byte(" "))
-				} else {
-					r.Writer.RawWrite(w, value)
+func (r *HTMLRenderer) renderCodeSpan(next html.NodeRenderer) html.NodeRenderer {
+	return html.NodeRendererFunc(func(w io.Writer, source []byte, node ast.Node, entering bool, rc renderer.Context) (ast.WalkStatus, error) {
+		if span, ok := node.(*ast.CodeSpan); !entering && ok {
+			if color := span.Value.Value(source); cssColorHandler(color) && len(span.Value.Indices()) == 1 {
+				if err := r.internalVar.Value.FormatWithSafeAttrsf(w, `<span class="color-preview" style="background-color: %s"></span>`, color); err != nil {
+					return ast.WalkStop, err
 				}
-			case *ColorPreview:
-				_ = r.internalVar.Value.FormatWithSafeAttrsf(w, `<span class="color-preview" style="background-color: %s"></span>`, v.Color)
 			}
 		}
-		return ast.WalkSkipChildren, nil
-	}
-	_, _ = w.WriteString("</code>")
-	return ast.WalkContinue, nil
+		return next.Render(w, source, node, entering, rc)
+	})
 }
 
 // cssColorHandler checks if a string is a render-able CSS color value.
@@ -65,14 +43,4 @@ func cssColorHandler(value string) bool {
 		return true
 	}
 	return css.HSLA.MatchString(value)
-}
-
-func (g *ASTTransformer) transformCodeSpan(_ *markup.RenderContext, v *ast.CodeSpan, reader text.Reader) {
-	colorContent, ok := childSingleText(v, reader.Source())
-	if !ok {
-		return
-	}
-	if cssColorHandler(colorContent) {
-		v.AppendChild(v, NewColorPreview(colorContent))
-	}
 }

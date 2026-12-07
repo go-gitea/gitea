@@ -5,11 +5,12 @@
 package markdown
 
 import (
-	"bytes"
+	"bufio"
 	"context"
 	"errors"
 	"html/template"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -23,14 +24,12 @@ import (
 	"gitea.dev/modules/setting"
 	giteautil "gitea.dev/modules/util"
 
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/renderer"
-	"github.com/yuin/goldmark/renderer/html"
-	"github.com/yuin/goldmark/text"
-	gmutil "github.com/yuin/goldmark/util"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/extension"
+	"github.com/yuin/goldmark/v2/parser"
+	"github.com/yuin/goldmark/v2/renderer/html"
+	"github.com/yuin/goldmark/v2/text"
+	"github.com/yuin/goldmark/v2/util"
 )
 
 var (
@@ -67,81 +66,65 @@ func newParserContext(ctx *markup.RenderContext) parser.Context {
 	return pc
 }
 
-type goldmarkEmphasisParser struct {
-	parser.InlineParser
-}
+var pythonFileName = regexp.MustCompile(`^_+[A-Za-z0-9][\w.-]*?_+\.py`)
 
-func goldmarkNewEmphasisParser() parser.InlineParser {
-	return &goldmarkEmphasisParser{parser.NewEmphasisParser()}
-}
-
-func (s *goldmarkEmphasisParser) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node {
-	line, _ := block.PeekLine()
-	if len(line) > 1 && line[0] == '_' {
-		// a special trick to avoid parsing emphasis in filenames like "module/__init__.py"
-		end := bytes.IndexByte(line[1:], '_')
-		mark := bytes.Index(line, []byte("_.py"))
-		// check whether the "end" matches "_.py" or "__.py"
-		if mark != -1 && (end == mark || end == mark-1) {
-			return nil
-		}
+func parseEmphasisDelimiter(block text.Reader, minimum int, processor parser.DelimiterProcessor, pc parser.Context) ast.Node {
+	line, segment := block.PeekLine()
+	if length := len(pythonFileName.Find(line)); length > 0 { // keep filenames like "__init__.py" literal
+		block.Advance(length)
+		return ast.NewText(text.NewSingleLineValueFromSegment(segment.WithStop(segment.Start+length), block.Decoder()))
 	}
-	return s.InlineParser.Parse(parent, block, pc)
-}
-
-func goldmarkDefaultParser() parser.Parser {
-	return parser.NewParser(parser.WithBlockParsers(parser.DefaultBlockParsers()...),
-		parser.WithInlineParsers([]gmutil.PrioritizedValue{
-			gmutil.Prioritized(parser.NewCodeSpanParser(), 100),
-			gmutil.Prioritized(parser.NewLinkParser(), 200),
-			gmutil.Prioritized(parser.NewAutoLinkParser(), 300),
-			gmutil.Prioritized(parser.NewRawHTMLParser(), 400),
-			gmutil.Prioritized(goldmarkNewEmphasisParser(), 500),
-		}...),
-		parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...),
-	)
-}
-
-func specializedMarkdown() (goldmark.Markdown, *internal.RenderVarMutable[internal.RenderInternal]) {
-	internalVar := &internal.RenderVarMutable[internal.RenderInternal]{}
-	return goldmark.New(
-		goldmark.WithParser(goldmarkDefaultParser()),
-		goldmark.WithExtensions(
-			extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)),
-			extension.Strikethrough,
-			extension.TaskList,
-			extension.DefinitionList,
-			common.FootnoteExtension,
-			math.NewExtension(internalVar, math.Options{
-				Enabled:                  setting.Markdown.EnableMath,
-				ParseInlineDollar:        setting.Markdown.MathCodeBlockOptions.ParseInlineDollar,
-				ParseInlineParentheses:   setting.Markdown.MathCodeBlockOptions.ParseInlineParentheses, // this is a bad syntax "\( ... \)", it conflicts with normal markdown escaping
-				ParseBlockDollar:         setting.Markdown.MathCodeBlockOptions.ParseBlockDollar,
-				ParseBlockSquareBrackets: setting.Markdown.MathCodeBlockOptions.ParseBlockSquareBrackets, //  this is a bad syntax "\[ ... \]", it conflicts with normal markdown escaping
-			}),
-		),
-		goldmark.WithParserOptions(
-			parser.WithAttribute(),
-			parser.WithASTTransformers(gmutil.Prioritized(NewASTTransformer(internalVar), 10000)),
-		),
-		goldmark.WithRendererOptions(
-			html.WithUnsafe(),
-			renderer.WithNodeRenderers(gmutil.Prioritized(NewHTMLRenderer(internalVar), 10)),
-		),
-	), internalVar
+	return parser.ParseDelimiter(block, minimum, processor, pc)
 }
 
 type sharedMarkdownRender struct {
-	converter   goldmark.Markdown
-	internalVar *internal.RenderVarMutable[internal.RenderInternal]
+	parser      parser.Parser
+	renderer    html.Renderer
+	internalVar internal.RenderVarMutable[internal.RenderInternal]
+	output      *bufio.Writer // reused because Render allocates a buffer of up to 64 KiB for other writers
+}
+
+func specializedMarkdown() *sharedMarkdownRender {
+	r := &sharedMarkdownRender{output: bufio.NewWriter(nil)}
+	mathExtension := math.NewExtension(&r.internalVar, math.Options{
+		Enabled:                  setting.Markdown.EnableMath,
+		ParseInlineDollar:        setting.Markdown.MathCodeBlockOptions.ParseInlineDollar,
+		ParseInlineParentheses:   setting.Markdown.MathCodeBlockOptions.ParseInlineParentheses, // this is a bad syntax "\( ... \)", it conflicts with normal markdown escaping
+		ParseBlockDollar:         setting.Markdown.MathCodeBlockOptions.ParseBlockDollar,
+		ParseBlockSquareBrackets: setting.Markdown.MathCodeBlockOptions.ParseBlockSquareBrackets, //  this is a bad syntax "\[ ... \]", it conflicts with normal markdown escaping
+	})
+	r.parser = parser.New(
+		parser.WithParseDelimiterFunc(parseEmphasisDelimiter),
+		common.WithHeadingAttributes(),
+		parser.WithExtensions(
+			extension.NewTableParser(),
+			extension.NewStrikethroughParser(),
+			extension.NewTaskListItemParser(),
+			extension.NewDefinitionListParser(),
+			common.FootnoteExtension,
+			mathExtension,
+		),
+		parser.WithASTTransformers(util.Prioritized[parser.ASTTransformer](NewASTTransformer(&r.internalVar), 10000)),
+	)
+	r.renderer = html.New(
+		html.WithUnsafe(),
+		html.WithExtensions(
+			extension.NewTableHTMLRenderer(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)),
+			extension.NewStrikethroughHTMLRenderer(),
+			extension.NewDefinitionListHTMLRenderer(),
+			common.FootnoteExtension,
+			mathExtension,
+			NewHTMLRenderer(&r.internalVar),
+		),
+	)
+	return r
 }
 
 var SharedMarkdownRenderPool = giteautil.OnceValue[*sync.Pool]{
 	Func: func() *sync.Pool {
 		return &sync.Pool{
 			New: func() any {
-				r, v := specializedMarkdown()
-				return &sharedMarkdownRender{converter: r, internalVar: v}
+				return specializedMarkdown()
 			},
 		}
 	},
@@ -152,6 +135,7 @@ func acquireMarkdownRender(ctx *markup.RenderContext) (*sharedMarkdownRender, fu
 	r.internalVar.Value = &ctx.RenderInternal
 	return r, func() {
 		r.internalVar.Value = nil
+		r.output.Reset(nil)
 		SharedMarkdownRenderPool.Value().Put(r)
 	}
 }
@@ -162,7 +146,6 @@ func render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error 
 	sharedRender, release := acquireMarkdownRender(ctx)
 	defer release()
 
-	converter := sharedRender.converter
 	lw := &limitWriter{
 		w:     output,
 		limit: setting.UI.MaxDisplayFileSize * 3,
@@ -200,7 +183,8 @@ func render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error 
 
 	pc.Set(renderConfigKey, rc)
 
-	if err := converter.Convert(buf, lw, parser.WithContext(pc)); err != nil {
+	sharedRender.output.Reset(lw)
+	if err := sharedRender.renderer.Render(sharedRender.output, buf, sharedRender.parser.Parse(buf, parser.WithContext(pc))); err != nil {
 		log.Error("Unable to render: %v", err)
 		return err
 	}
@@ -260,23 +244,22 @@ func FeedExcerpt(ctx context.Context, content string) string {
 	rctx.RenderOptions.FeedExcerpt = true
 	pc := newParserContext(rctx)
 	pc.Set(renderConfigKey, &RenderConfig{})
-	start, texts := len(content), []text.Segment(nil)
+	start, texts := len(content), []text.Index(nil)
 
 	sharedRender, release := acquireMarkdownRender(rctx)
 	defer release()
-	converter := sharedRender.converter
 
-	mdParser := converter.Parser()
-	mdReader := text.NewReader([]byte(content))
 	mdWalker := func(node ast.Node, entering bool) (ast.WalkStatus, error) {
-		if entering && node.Type() == ast.TypeBlock && node.Lines().Len() > 0 {
-			start = min(start, strings.LastIndexByte(content[:node.Lines().At(0).Start], '\n')+1)
-		} else if textNode, ok := node.(*ast.Text); ok && entering && node.Parent().Type() == ast.TypeBlock {
-			texts = append(texts, textNode.Segment)
+		if block, ok := node.(ast.BlockNode); entering && ok && len(block.Source()) > 0 {
+			start = min(start, strings.LastIndexByte(content[:block.Source()[0].Start], '\n')+1)
+		} else if textNode, ok := node.(*ast.Text); ok && entering && !textNode.Value.IsOwned() {
+			if _, ok := node.Parent().(ast.BlockNode); ok {
+				texts = append(texts, textNode.Value.Index())
+			}
 		}
 		return ast.WalkContinue, nil
 	}
-	_ = ast.Walk(mdParser.Parse(mdReader, parser.WithContext(pc)), mdWalker)
+	_ = ast.Walk(sharedRender.parser.ParseStringSource(content, parser.WithContext(pc)), mdWalker)
 
 	excerpt := giteautil.EllipsisDisplayString(content[start:], 200)
 	kept, ok := strings.CutSuffix(excerpt, "…")
