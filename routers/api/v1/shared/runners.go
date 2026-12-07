@@ -12,6 +12,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
+	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 )
@@ -28,6 +29,7 @@ func GetRegistrationToken(ctx *context.APIContext, ownerID, repoID int64) {
 		ctx.APIErrorInternal(err)
 		return
 	}
+	audit.RecordScopedByID(ctx, ownerID, repoID, audit.RunnerToken)
 
 	ctx.JSON(http.StatusOK, RegistrationToken{Token: token.Token})
 }
@@ -112,11 +114,11 @@ func DeleteRunner(ctx *context.APIContext, ownerID, repoID, runnerID int64) {
 		return
 	}
 
-	err := actions_model.DeleteRunner(ctx, runner.ID)
-	if err != nil {
+	if err := actions_model.DeleteRunner(ctx, runner.ID); err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
+	audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerRemove, "runner", runner.Name, "runner_id", runner.ID)
 	ctx.Status(http.StatusNoContent)
 }
 
@@ -132,9 +134,13 @@ func UpdateRunner(ctx *context.APIContext, ownerID, repoID, runnerID int64) {
 		return
 	}
 
-	if err := actions_model.SetRunnerDisabled(ctx, runner, *form.Disabled); err != nil {
+	changed, err := actions_model.SetRunnerDisabled(ctx, runner, *form.Disabled)
+	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
+	}
+	if changed {
+		audit.RecordScopedByID(ctx, runner.OwnerID, runner.RepoID, audit.RunnerToggle(*form.Disabled), "runner", runner.Name, "runner_id", runner.ID)
 	}
 
 	GetRunner(ctx, ownerID, repoID, runnerID)
