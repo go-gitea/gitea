@@ -108,7 +108,7 @@
 							<td>
 								<span class="username-display">
 									<a href="{{.HomeLink}}">{{.Name}}</a>
-									{{with StringUtils.TrimSpace .FullName}}<span class="username-fullname">({{.}})</span>{{end}}
+									{{if .FullName}}<span class="username-fullname">({{.FullName}})</span>{{end}}
 								</span>
 								{{if .IsAdmin}}
 									<span class="ui basic label tw-py-0 tw-align-baseline">{{ctx.Locale.Tr "admin.users.admin"}}</span>
