@@ -208,7 +208,7 @@ func IsEmailActive(ctx context.Context, email string, excludeEmailID int64) (boo
 	var em EmailAddress
 	if has, err := db.GetEngine(ctx).Where(cond).Get(&em); has || err != nil {
 		if has {
-			log.Info("isEmailActive(%q, %d) found duplicate in email ID %d", email, excludeEmailID, em.ID)
+			log.Info("isEmailActive(%d) found duplicate in email ID %d", excludeEmailID, em.ID)
 		}
 		return has, err
 	}

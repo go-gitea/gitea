@@ -887,7 +887,7 @@ func handleAccountActivation(ctx *context.Context, user *user_model.User) {
 	}
 
 	if err := user_model.ActivateUserEmail(ctx, user.ID, user.Email, true); err != nil {
-		log.Error("Unable to activate email for user: %-v with email: %s: %v", user, user.Email, err)
+		log.Error("Unable to activate email for user: %-v: %v", user, err)
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -896,7 +896,7 @@ func handleAccountActivation(ctx *context.Context, user *user_model.User) {
 	log.Trace("User activated: %s", user.Name)
 
 	if err := regenerateSession(ctx, map[string]any{session.KeyUID: user.ID}); err != nil {
-		log.Error("Unable to regenerate session for user: %-v with email: %s: %v", user, user.Email, err)
+		log.Error("Unable to regenerate session for user: %-v: %v", user, err)
 		ctx.ServerErrorAuto(err)
 		return
 	}
