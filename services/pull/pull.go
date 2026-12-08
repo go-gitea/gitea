@@ -452,6 +452,8 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 			return
 		}
 
+		releasePRLocks := make([]globallock.ReleaseFunc, 0, len(headBranchPRs))
+		checkingPRIDs := make([]int64, 0, len(headBranchPRs))
 		for _, pr := range headBranchPRs {
 			log.Trace("Updating PR[%d]: composing new test task", pr.ID)
 			pr.HeadRepo = repo // avoid loading again
@@ -472,9 +474,18 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 			} else if commentCreated {
 				notify_service.PullRequestPushCommits(ctx, opts.Doer, pr, comment)
 			}
-			// The caller can be in a goroutine or a "push queue", "conflict check" can be time-consuming,
-			// and the concurrency should be limited, so the conflict check will be done in another queue
-			StartPullRequestCheckImmediately(ctx, pr)
+
+			// held until the pull request is synchronized: the conflict check takes this lock, so the pull request
+			// can't become mergeable before stale approvals are dismissed and the status checks of the new head are created
+			release, err := globallock.Lock(ctx, getPullWorkingLockKey(pr.ID))
+			if err != nil {
+				log.Error("Lock %-v: %v", pr, err) // still checked after the sync, or its conflict status would stay stale
+			} else {
+				releasePRLocks = append(releasePRLocks, release)
+			}
+			if markPullRequestStatusAsChecking(ctx, pr) {
+				checkingPRIDs = append(checkingPRIDs, pr.ID)
+			}
 		}
 
 		if opts.IsSync {
@@ -537,6 +548,15 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 					notify_service.PullRequestSynchronized(ctx, opts.Doer, pr, opts.OldCommitID, opts.NewCommitID)
 				}
 			}
+		}
+
+		for _, release := range releasePRLocks {
+			release()
+		}
+		// The caller can be in a goroutine or a "push queue", "conflict check" can be time-consuming,
+		// and the concurrency should be limited, so the conflict check will be done in another queue
+		for _, prID := range checkingPRIDs {
+			AddPullRequestToCheckQueue(prID)
 		}
 
 		log.Trace("AddTestPullRequestTask [base_repo_id: %d, base_branch: %s]: finding pull requests", opts.RepoID, opts.Branch)
