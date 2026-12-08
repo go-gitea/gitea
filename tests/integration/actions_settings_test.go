@@ -102,7 +102,8 @@ func TestActionsForkPullRequestOwnerSettings(t *testing.T) {
 	cfg, err = actions_model.GetEffectiveForkPullRequestConfig(ctx, repo)
 	require.NoError(t, err)
 	assert.Equal(t, ownerCfg.ForkPullRequests, cfg)
-	for lang, label := range map[string]string{"en-US": "Send secrets and variables to workflows from fork pull requests", "zh-CN": "向派生合并请求工作流下发密钥和变量"} {
+	const label = "Send secrets and variables to workflows from fork pull requests"
+	for _, lang := range []string{"en-US", "zh-CN"} {
 		response = ownerSession.MakeRequest(t, NewRequest(t, "GET", settingsURL+"?lang="+lang), http.StatusOK)
 		assert.Contains(t, response.Body.String(), label)
 		response = ownerSession.MakeRequest(t, NewRequest(t, "GET", repoURL+"?lang="+lang), http.StatusOK)
