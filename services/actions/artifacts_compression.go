@@ -111,6 +111,56 @@ func CompressArtifactIfBeneficial(ctx context.Context, st storage.ObjectStorage,
 	return CompressArtifactFromReader(ctx, st, art, policy, func() (io.ReadCloser, error) { return st.Open(art.StoragePath) }, "")
 }
 
+// artifactContextReader observes cancellation between bounded reads. The storage
+// interface does not expose request contexts, so a blocked backend read may still
+// need to complete before cancellation can be observed.
+type artifactContextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r artifactContextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := r.reader.Read(p)
+	if ctxErr := r.ctx.Err(); ctxErr != nil {
+		return n, ctxErr
+	}
+	return n, err
+}
+
+// VerifyArtifactUpload checks the original storage object when compression was skipped.
+func VerifyArtifactUpload(ctx context.Context, st storage.ObjectStorage, art *actions_model.ActionArtifact, checksum string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if checksum == "" {
+		info, err := st.Stat(art.StoragePath)
+		if err != nil {
+			return err
+		}
+		if info.Size() != art.FileSize {
+			return errors.New("artifact upload size mismatch")
+		}
+		return ctx.Err()
+	}
+	obj, err := st.Open(art.StoragePath)
+	if err != nil {
+		return err
+	}
+	defer obj.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, artifactContextReader{ctx, io.LimitReader(obj, art.FileSize+1)})
+	if err != nil {
+		return err
+	}
+	if n != art.FileSize || checksum != "sha256:"+hex.EncodeToString(h.Sum(nil)) {
+		return errors.New("artifact upload size or checksum mismatch")
+	}
+	return ctx.Err()
+}
+
 // CompressArtifactFromReader builds a candidate directly from an immutable upload stream.
 // open must return a fresh reader; the caller retains the source until publication.
 func CompressArtifactFromReader(ctx context.Context, st storage.ObjectStorage, art *actions_model.ActionArtifact, policy setting.ArtifactCompressionPolicy, open func() (io.ReadCloser, error), checksum string) (*CompressArtifactResult, error) {
@@ -167,8 +217,11 @@ func CompressArtifactFromReader(ctx context.Context, st storage.ObjectStorage, a
 	}
 
 	origHasher := sha256.New()
-	copiedLen, copyErr := io.Copy(zw, io.TeeReader(io.LimitReader(src, art.FileSize+1), origHasher))
+	copiedLen, copyErr := io.Copy(zw, io.TeeReader(artifactContextReader{ctx, io.LimitReader(src, art.FileSize+1)}, origHasher))
 	closeErr := zw.Close()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if copyErr != nil || closeErr != nil {
 		combined := errors.Join(copyErr, closeErr)
 		if errors.Is(combined, errCompressedNotSmaller) {
@@ -192,7 +245,7 @@ func CompressArtifactFromReader(ctx context.Context, st storage.ObjectStorage, a
 	}
 
 	newPath := strings.TrimSuffix(art.StoragePath, ".zst") + "." + uuid.New().String() + ".zst"
-	written, err := st.Save(newPath, io.NewSectionReader(tmpFile, 0, compressedSize), compressedSize)
+	written, err := st.Save(newPath, artifactContextReader{ctx, io.NewSectionReader(tmpFile, 0, compressedSize)}, compressedSize)
 	if err != nil {
 		_ = st.Delete(newPath)
 		return nil, fmt.Errorf("save compressed artifact %q: %w", newPath, err)
@@ -202,11 +255,15 @@ func CompressArtifactFromReader(ctx context.Context, st storage.ObjectStorage, a
 		return nil, fmt.Errorf("compressed artifact size mismatch: wrote %d, expected %d", written, compressedSize)
 	}
 
-	if err := verifyStoredArtifact(st, newPath, copiedLen, origHasher.Sum(nil)); err != nil {
+	if err := verifyStoredArtifact(ctx, st, newPath, copiedLen, origHasher.Sum(nil)); err != nil {
 		_ = st.Delete(newPath)
 		return nil, fmt.Errorf("verify stored compressed artifact %q: %w", newPath, err)
 	}
 
+	if err := ctx.Err(); err != nil {
+		_ = st.Delete(newPath)
+		return nil, err
+	}
 	log.Debug("Compressed artifact %d (%s): %d -> %d bytes", art.ID, policy, copiedLen, compressedSize)
 	return &CompressArtifactResult{
 		Compressed: true,
@@ -217,14 +274,17 @@ func CompressArtifactFromReader(ctx context.Context, st storage.ObjectStorage, a
 	}, nil
 }
 
-func verifyStoredArtifact(st storage.ObjectStorage, path string, size int64, expectedHash []byte) error {
+func verifyStoredArtifact(ctx context.Context, st storage.ObjectStorage, path string, size int64, expectedHash []byte) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	reader, err := OpenArtifactReader(st, &actions_model.ActionArtifact{StoragePath: path, StorageEncoding: actions_model.StorageEncodingZstdSeekable})
 	if err != nil {
 		return err
 	}
 	defer reader.Close()
 	digest := sha256.New()
-	n, err := io.Copy(digest, io.LimitReader(reader, size+1))
+	n, err := io.Copy(digest, artifactContextReader{ctx, io.LimitReader(reader, size+1)})
 	if err != nil {
 		return err
 	}

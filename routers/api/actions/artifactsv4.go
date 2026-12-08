@@ -86,6 +86,7 @@ package actions
 // GET: http://localhost:3000/twirp/github.actions.results.api.v1.ArtifactService/DownloadArtifact?sig=wHzFOwpF-6220-5CA0CIRmAX9VbiTC2Mji89UOqo1E8=&expires=2024-01-23+21%3A51%3A56.872846295+%2B0100+CET&artifactName=test&taskID=76
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -589,83 +590,75 @@ func (r *artifactV4Routes) finalizeDefaultArtifact(ctx *ArtifactContext, req *Fi
 }
 
 func (r *artifactV4Routes) finalizeAzureServeDirect(ctx *ArtifactContext, req *FinalizeArtifactRequest, artifact *actions_model.ActionArtifact) {
-	checksumValue, hasSha256Checksum := strings.CutPrefix(req.GetHash().GetValue(), "sha256:")
-	var actualLength int64
-	if hasSha256Checksum {
-		hashSha256 := sha256.New()
-		obj, err := storage.ActionsArtifacts.Open(artifact.StoragePath)
-		if err != nil {
-			log.Error("Error read block: %v", err)
-			ctx.HTTPError(http.StatusInternalServerError, "Error read block")
-			return
-		}
-		defer obj.Close()
-		actualLength, err = io.Copy(hashSha256, obj)
-		if err != nil {
-			log.Error("Error read block: %v", err)
-			ctx.HTTPError(http.StatusInternalServerError, "Error read block")
-			return
-		}
-		rawChecksum := hashSha256.Sum(nil)
-		actualChecksum := hex.EncodeToString(rawChecksum)
-		if checksumValue != actualChecksum {
-			log.Error("Error merge chunks: checksum mismatch")
-			ctx.HTTPError(http.StatusInternalServerError, "Error merge chunks: checksum mismatch")
-			return
-		}
-	} else {
-		fi, err := storage.ActionsArtifacts.Stat(artifact.StoragePath)
-		if err != nil {
-			log.Error("Error stat block: %v", err)
-			ctx.HTTPError(http.StatusInternalServerError, "Error stat block")
-			return
-		}
-		actualLength = fi.Size()
+	st := storage.ActionsArtifacts
+	old := *artifact
+	candidate := old
+	candidate.FileSize = req.Size
+	candidate.FileCompressedSize = req.Size
+	candidate.StorageEncoding = actions_model.StorageEncodingNone
+	checksum := req.GetHash().GetValue()
+	if !strings.HasPrefix(checksum, "sha256:") {
+		checksum = ""
 	}
-
-	if req.Size != actualLength {
-		log.Error("Error merge chunks: length mismatch")
-		ctx.HTTPError(http.StatusInternalServerError, "Error merge chunks: length mismatch")
+	compRes, err := prepareAzureArtifactCandidate(ctx, st, &candidate, checksum)
+	if err != nil {
+		log.Error("Error preparing uploaded artifact: %v", err)
+		ctx.HTTPError(http.StatusInternalServerError, "Error preparing uploaded artifact")
 		return
 	}
-
-	// Update artifact metadata and status now that the upload is confirmed.
-	artifact.FileSize = actualLength
-	artifact.FileCompressedSize = actualLength
-	artifact.StorageEncoding = actions_model.StorageEncodingNone
-	artifact.Status = actions_model.ArtifactStatusUploadConfirmed
-
-	if err := finalizeCompressedArtifactAndUpdate(ctx, storage.ActionsArtifacts, artifact,
+	candidate.Status = actions_model.ArtifactStatusUploadConfirmed
+	if err := ctx.Err(); err != nil {
+		if compRes.Compressed {
+			_ = st.Delete(compRes.NewPath)
+		}
+		ctx.HTTPError(http.StatusInternalServerError, "Artifact finalization cancelled")
+		return
+	}
+	if err := actions_model.PublishArtifact(ctx, &candidate, actions_model.ArtifactStatusUploadPending, old.StoragePath,
 		"storage_path", "file_size", "file_compressed_size", "storage_encoding", "status"); err != nil {
+		if compRes.Compressed && errors.Is(err, actions_model.ErrArtifactPublicationConflict) {
+			_ = st.Delete(compRes.NewPath)
+		}
 		log.Error("Error UpdateArtifactByID: %v", err)
 		ctx.HTTPError(http.StatusInternalServerError, "Error UpdateArtifactByID")
 		return
 	}
-}
-
-func finalizeCompressedArtifactAndUpdate(ctx *ArtifactContext, st storage.ObjectStorage, artifact *actions_model.ActionArtifact, cols ...string) error {
-	oldPath := artifact.StoragePath
-	compRes, compErr := actions.CompressArtifactIfBeneficial(ctx, st, artifact, setting.Actions.ArtifactStorageCompression)
-	if compErr != nil {
-		log.Warn("Error compressing artifact %d (%s), keeping original: %v", artifact.ID, artifact.ArtifactName, compErr)
-	} else if compRes.Compressed {
-		artifact.StoragePath = compRes.NewPath
-		artifact.FileCompressedSize = compRes.StoredSize
-		artifact.StorageEncoding = compRes.Encoding
-	}
-
-	if err := actions_model.PublishArtifact(ctx, artifact, actions_model.ArtifactStatusUploadPending, oldPath, cols...); err != nil {
-		if compRes != nil && compRes.Compressed && errors.Is(err, actions_model.ErrArtifactPublicationConflict) {
-			_ = st.Delete(compRes.NewPath)
-		}
-		return err
-	}
-	if compRes != nil && compRes.Compressed {
+	*artifact = candidate
+	if compRes.Compressed {
 		if err := st.Delete(compRes.OldPath); err != nil {
 			log.Warn("Error deleting uncompressed artifact %s: %v", compRes.OldPath, err)
 		}
 	}
-	return nil
+}
+
+// prepareAzureArtifactCandidate hashes the original as it is compressed. A successful
+// compressed candidate therefore requires no separate full read of the uploaded blob.
+// On skip or failure the original is still verified before publication.
+func prepareAzureArtifactCandidate(ctx context.Context, st storage.ObjectStorage, art *actions_model.ActionArtifact, checksum string) (*actions.CompressArtifactResult, error) {
+	if art.FileSize < 0 {
+		return nil, errors.New("negative artifact size")
+	}
+	info, err := st.Stat(art.StoragePath)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() != art.FileSize {
+		return nil, errors.New("artifact upload size mismatch")
+	}
+	res, err := actions.CompressArtifactFromReader(ctx, st, art, setting.Actions.ArtifactStorageCompression, func() (io.ReadCloser, error) { return st.Open(art.StoragePath) }, checksum)
+	if err != nil {
+		log.Warn("Artifact compression failed, verifying original representation: %v", err)
+	}
+	if res != nil && res.Compressed {
+		art.StoragePath = res.NewPath
+		art.FileCompressedSize = res.StoredSize
+		art.StorageEncoding = res.Encoding
+		return res, nil
+	}
+	if err := actions.VerifyArtifactUpload(ctx, st, art, checksum); err != nil {
+		return nil, err
+	}
+	return &actions.CompressArtifactResult{}, nil
 }
 
 func (r *artifactV4Routes) listArtifacts(ctx *ArtifactContext) {

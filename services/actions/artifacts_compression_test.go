@@ -6,6 +6,7 @@ package actions
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"io"
@@ -254,4 +255,55 @@ func TestArtifactCompressionResourceLimitsAndVerification(t *testing.T) {
 	require.True(t, res.Compressed)
 	_, err = st.Stat(path)
 	require.NoError(t, err)
+}
+
+type cancelAfterRead struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (r cancelAfterRead) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	r.cancel()
+	return n, err
+}
+
+type cancelAfterSaveStorage struct {
+	storage.ObjectStorage
+	cancel    context.CancelFunc
+	candidate string
+}
+
+func (s *cancelAfterSaveStorage) Save(path string, r io.Reader, size int64) (int64, error) {
+	n, err := s.ObjectStorage.Save(path, r, size)
+	s.candidate = path
+	s.cancel()
+	return n, err
+}
+
+func TestArtifactCompressionCancellation(t *testing.T) {
+	st := newTestLocalStorage(t)
+	data := bytes.Repeat([]byte("compress cancellation data\n"), 70000)
+	const path = "original"
+	_, err := st.Save(path, bytes.NewReader(data), int64(len(data)))
+	require.NoError(t, err)
+	art := &actions_model.ActionArtifact{StoragePath: path, FileSize: int64(len(data)), FileCompressedSize: int64(len(data))}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	_, err = CompressArtifactFromReader(ctx, st, art, setting.ArtifactCompressionMaximum, func() (io.ReadCloser, error) {
+		return cancelAfterRead{io.NopCloser(bytes.NewReader(data)), cancel}, nil
+	}, "")
+	require.ErrorIs(t, err, context.Canceled)
+	require.Empty(t, artifactCompressionSemaphore)
+	ctx2, cancel2 := context.WithCancel(t.Context())
+	defer cancel2()
+	wrapped := &cancelAfterSaveStorage{ObjectStorage: st, cancel: cancel2}
+	_, err = CompressArtifactIfBeneficial(ctx2, wrapped, art, setting.ArtifactCompressionMaximum)
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotEmpty(t, wrapped.candidate)
+	_, err = st.Stat(wrapped.candidate)
+	require.Error(t, err)
+	_, err = st.Stat(path)
+	require.NoError(t, err)
+	require.Empty(t, artifactCompressionSemaphore)
 }

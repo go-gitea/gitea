@@ -13,10 +13,12 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	runnerv1 "gitea.dev/actionslib/runner/v1"
 	actions_model "gitea.dev/models/actions"
@@ -1088,4 +1090,68 @@ func TestActionsArtifactV4StorageCompression(t *testing.T) {
 	setting.Actions.ArtifactStorageCompression = setting.ArtifactCompressionNone
 	dlAfterDisable := MakeRequest(t, NewRequest(t, "GET", signResp.SignedUrl), http.StatusOK)
 	assert.Equal(t, compressiblePayload, dlAfterDisable.Body.String())
+}
+
+type countedAzureArtifactStorage struct {
+	storage.ObjectStorage
+	opens []string
+}
+
+func (s *countedAzureArtifactStorage) Open(path string) (storage.Object, error) {
+	s.opens = append(s.opens, path)
+	return s.ObjectStorage.Open(path)
+}
+
+func TestActionsArtifactV4AzureSinglePass(t *testing.T) {
+	endpoint := os.Getenv("TEST_AZURESTORAGE_ENDPOINT")
+	if endpoint == "" {
+		t.Skip("isolated Azure emulator endpoint not configured")
+	}
+	defer prepareTestEnvActionsArtifacts(t)()
+	cfg := &setting.Storage{Type: setting.AzureBlobStorageType, AzureBlobConfig: setting.AzureBlobStorageConfig{Endpoint: endpoint, AccountName: "devstoreaccount1", AccountKey: "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==", Container: "artifact-test-" + uuid.New().String(), ServeDirect: true}}
+	st, err := storage.NewStorage(setting.AzureBlobStorageType, cfg)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, storage.Clean(st)) }()
+	counter := &countedAzureArtifactStorage{ObjectStorage: st}
+	defer test.MockVariableValue(&storage.ActionsArtifacts, storage.ObjectStorage(counter))()
+	defer test.MockVariableValue(&setting.Actions.ArtifactStorage, cfg)()
+	defer test.MockVariableValue(&setting.Actions.ArtifactStorageCompression, setting.ArtifactCompressionBalanced)()
+	const runID, jobID, taskID int64 = 792, 193, 48
+	token, err := actions_service.CreateAuthorizationToken(taskID, runID, jobID)
+	require.NoError(t, err)
+	const name = "azure-single-pass"
+	signed := createTestArtifactV4(t, runID, jobID, token, name)
+	data := strings.Repeat("azure single pass payload\n", 40000)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, signed, strings.NewReader(data))
+	require.NoError(t, err)
+	req.Header.Set("x-ms-blob-type", "BlockBlob")
+	response, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+	require.Equal(t, http.StatusCreated, response.StatusCode)
+	hash := sha256.Sum256([]byte(data))
+	finalize := func(checksum string, expected int) {
+		request := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/FinalizeArtifact", toProtoJSON(&actions.FinalizeArtifactRequest{Name: name, Size: int64(len(data)), Hash: wrapperspb.String(checksum), WorkflowRunBackendId: strconv.FormatInt(runID, 10), WorkflowJobRunBackendId: strconv.FormatInt(jobID, 10)})).AddTokenAuth(token)
+		MakeRequest(t, request, expected)
+	}
+	checksum := "sha256:" + hex.EncodeToString(hash[:])
+	finalize(checksum, http.StatusOK)
+	artID := listArtifactIDForRunV4(t, runID, jobID, token, name)
+	art := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: artID})
+	require.True(t, art.IsZstdSeekable())
+	require.Len(t, counter.opens, 2)
+	require.Equal(t, art.StoragePath, counter.opens[1])
+	require.NotEqual(t, counter.opens[0], counter.opens[1])
+	_, err = st.Stat(counter.opens[0])
+	require.Error(t, err)
+	finalize(checksum, http.StatusOK)
+	finalize("sha256:"+strings.Repeat("0", 64), http.StatusConflict)
+	current := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: artID})
+	require.Equal(t, art.StoragePath, current.StoragePath)
+	reader, err := actions_service.OpenArtifactReader(st, current)
+	require.NoError(t, err)
+	decoded, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.NoError(t, reader.Close())
+	require.Equal(t, data, string(decoded))
 }

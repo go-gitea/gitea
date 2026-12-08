@@ -124,3 +124,60 @@ func TestStreamingArtifactPublication(t *testing.T) {
 		})
 	}
 }
+
+func TestAzureArtifactCandidateSinglePass(t *testing.T) {
+	defer test.MockVariableValue(&setting.Actions.ArtifactStorageCompression, setting.ArtifactCompressionBalanced)()
+	for _, scenario := range []string{"compressed", "disabled", "corruption", "wrong checksum", "wrong length"} {
+		t.Run(scenario, func(t *testing.T) {
+			st, err := storage.NewStorage(setting.LocalStorageType, &setting.Storage{Path: t.TempDir()})
+			require.NoError(t, err)
+			data := bytes.Repeat([]byte("azure artifact content\n"), 70000)
+			const path = "azure-upload"
+			_, err = st.Save(path, bytes.NewReader(data), int64(len(data)))
+			require.NoError(t, err)
+			art := &actions_model.ActionArtifact{StoragePath: path, FileSize: int64(len(data)), FileCompressedSize: int64(len(data))}
+			digest := sha256.Sum256(data)
+			checksum := "sha256:" + hex.EncodeToString(digest[:])
+			if scenario == "wrong checksum" {
+				checksum = "sha256:" + strings.Repeat("0", 64)
+			}
+			if scenario == "wrong length" {
+				art.FileSize++
+			}
+			if scenario == "disabled" {
+				defer test.MockVariableValue(&setting.Actions.ArtifactStorageCompression, setting.ArtifactCompressionNone)()
+			}
+			wrapper := &countedArtifactStorage{ObjectStorage: st, corrupt: scenario == "corruption"}
+			res, err := prepareAzureArtifactCandidate(t.Context(), wrapper, art, checksum)
+			if scenario == "wrong checksum" || scenario == "wrong length" {
+				require.Error(t, err)
+				require.Empty(t, wrapper.saves)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, scenario == "compressed", res.Compressed)
+			rawOpens := 0
+			for _, p := range wrapper.opens {
+				if p == path {
+					rawOpens++
+				}
+			}
+			if scenario == "corruption" {
+				require.Equal(t, 2, rawOpens)
+				require.Len(t, wrapper.saves, 1)
+				_, err = st.Stat(wrapper.saves[0])
+				require.Error(t, err)
+			} else {
+				require.Equal(t, 1, rawOpens)
+			}
+			_, err = st.Stat(path)
+			require.NoError(t, err)
+			obj, err := actions_service.OpenArtifactReader(st, art)
+			require.NoError(t, err)
+			defer obj.Close()
+			actual, err := io.ReadAll(obj)
+			require.NoError(t, err)
+			require.Equal(t, data, actual)
+		})
+	}
+}
