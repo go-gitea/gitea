@@ -106,6 +106,7 @@ import (
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	actions_module "gitea.dev/modules/actions"
+	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
@@ -422,6 +423,13 @@ func (r *artifactV4Routes) createArtifact(ctx *ArtifactContext) {
 	r.sendProtobufBody(ctx, &respData)
 }
 
+// Append uploads use the current file size as the next offset, so they must
+// serialize with other appends and finalization. The configured global locker
+// coordinates instances when a shared Redis locker is configured.
+func lockArtifactAppend(ctx context.Context, id int64) (globallock.ReleaseFunc, error) {
+	return globallock.Lock(ctx, "actions-artifact-append-"+strconv.FormatInt(id, 10))
+}
+
 func (r *artifactV4Routes) uploadArtifact(ctx *ArtifactContext) {
 	task, artifactName, ok := r.verifySignature(ctx, "UploadArtifact")
 	if !ok {
@@ -442,6 +450,22 @@ func (r *artifactV4Routes) uploadArtifact(ctx *ArtifactContext) {
 	case "block", "appendBlock":
 		blockID := ctx.Req.URL.Query().Get("blockid")
 		if blockID == "" {
+			release, err := lockArtifactAppend(ctx, artifact.ID)
+			if err != nil {
+				ctx.HTTPError(http.StatusInternalServerError, "Error locking artifact upload")
+				return
+			}
+			defer release()
+			// Another append may have advanced the offset while this request waited.
+			artifact, err = r.getOwnAttemptArtifactByName(ctx, task.Job.RunID, task.Job.RunAttemptID, artifactName)
+			if err != nil {
+				ctx.HTTPError(http.StatusNotFound, "Error artifact not found")
+				return
+			}
+			if artifact.Status != actions_model.ArtifactStatusUploadPending || strconv.FormatInt(artifact.ID, 10) != ctx.Req.URL.Query().Get("artifactID") || v4UploadGeneration(artifact) != ctx.Req.URL.Query().Get("generation") {
+				ctx.HTTPError(http.StatusConflict, "Upload generation is no longer active")
+				return
+			}
 			uploadedLength, err := appendUploadChunkV3(r.fs, ctx, artifact, artifact.RunID, artifact.FileSize)
 			if err != nil {
 				log.Error("Error appending chunk %v", err)
@@ -522,6 +546,22 @@ func (r *artifactV4Routes) finalizeArtifact(ctx *ArtifactContext) {
 		return
 	}
 
+	observedID, observedPath := artifact.ID, artifact.StoragePath
+	release, err := lockArtifactAppend(ctx, observedID)
+	if err != nil {
+		ctx.HTTPError(http.StatusInternalServerError, "Error locking artifact finalization")
+		return
+	}
+	defer release()
+	artifact, err = r.getOwnAttemptArtifactByName(ctx, runID, ctx.ActionTask.Job.RunAttemptID, req.Name)
+	if err != nil {
+		ctx.HTTPError(http.StatusNotFound, "Error artifact not found")
+		return
+	}
+	if artifact.ID != observedID || (artifact.Status == actions_model.ArtifactStatusUploadPending && artifact.StoragePath != observedPath) {
+		ctx.HTTPError(http.StatusConflict, "Upload generation is no longer active")
+		return
+	}
 	if artifact.Status == actions_model.ArtifactStatusUploadConfirmed {
 		// A lost response must not recompress or reopen deleted upload chunks.
 		if err := verifyFinalizedArtifact(ctx, artifact, &req); err != nil {

@@ -18,6 +18,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -1259,4 +1260,57 @@ func TestActionsArtifactV4UploadGenerationIsolation(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, r.Close())
 	require.Equal(t, newData, string(actual))
+}
+
+type gatedArtifactAppendReader struct {
+	io.Reader
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (r *gatedArtifactAppendReader) Read(p []byte) (int, error) {
+	r.once.Do(func() { close(r.entered); <-r.release })
+	return r.Reader.Read(p)
+}
+
+func TestActionsArtifactV4ConcurrentAppend(t *testing.T) {
+	defer prepareTestEnvActionsArtifacts(t)()
+	const runID, jobID, taskID int64 = 792, 193, 48
+	token, err := actions_service.CreateAuthorizationToken(taskID, runID, jobID)
+	require.NoError(t, err)
+	const name = "concurrent-append"
+	signed := createTestArtifactV4(t, runID, jobID, token, name)
+	first, second := strings.Repeat("first chunk\n", 1000), strings.Repeat("second chunk\n", 1000)
+	gate := &gatedArtifactAppendReader{Reader: strings.NewReader(first), entered: make(chan struct{}), release: make(chan struct{})}
+	firstReq := NewRequestWithBody(t, "PUT", signed+"&comp=appendBlock", gate)
+	secondReq := NewRequestWithBody(t, "PUT", signed+"&comp=appendBlock", strings.NewReader(second))
+	var wg sync.WaitGroup
+	wg.Go(func() { MakeRequest(t, firstReq, http.StatusCreated) })
+	select {
+	case <-gate.entered:
+	case <-time.After(5 * time.Second):
+		close(gate.release)
+		wg.Wait()
+		t.Fatal("first append did not start")
+	}
+	started := make(chan struct{})
+	wg.Go(func() { close(started); MakeRequest(t, secondReq, http.StatusCreated) })
+	<-started
+	// Keep the first upload in progress while the second request enters the handler.
+	time.Sleep(100 * time.Millisecond)
+	close(gate.release)
+	wg.Wait()
+	data := first + second
+	sum := sha256.Sum256([]byte(data))
+	req := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/FinalizeArtifact", toProtoJSON(&actions.FinalizeArtifactRequest{Name: name, Size: int64(len(data)), Hash: wrapperspb.String("sha256:" + hex.EncodeToString(sum[:])), WorkflowRunBackendId: strconv.FormatInt(runID, 10), WorkflowJobRunBackendId: strconv.FormatInt(jobID, 10)})).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusOK)
+	id := listArtifactIDForRunV4(t, runID, jobID, token, name)
+	art := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: id})
+	reader, err := actions_service.OpenArtifactReader(storage.ActionsArtifacts, art)
+	require.NoError(t, err)
+	actual, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.NoError(t, reader.Close())
+	require.Equal(t, data, string(actual))
 }
