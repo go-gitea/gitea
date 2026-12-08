@@ -446,6 +446,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 						changed, newMergeBase, err := checkIfPRContentChanged(ctx, pr, opts.OldCommitID, opts.NewCommitID)
 						if err != nil {
 							log.Error("checkIfPRContentChanged: %v", err)
+							changed = true // approvals must not outlive content that couldn't be compared
 						}
 						if newMergeBase != "" && pr.MergeBase != newMergeBase {
 							pr.MergeBase = newMergeBase
@@ -531,28 +532,59 @@ func checkIfPRContentChanged(ctx context.Context, pr *issues_model.PullRequest, 
 		return false, "", fmt.Errorf("GetMergeBase: %w", err)
 	}
 
-	cmd := gitcmd.NewCommand("diff", "--name-only", "-z").AddDynamicArguments(newCommitID, oldCommitID, mergeBase)
+	hasChanged, err = checkIfHeadContentChanged(ctx, prCtx.tmpRepo, tmpRepoBaseBranch, oldCommitID, newCommitID)
+	return hasChanged, mergeBase, err
+}
 
-	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
-	defer stdoutReaderClose()
-	if err := cmd.WithRepo(prCtx.tmpRepo).
-		WithPipelineFunc(func(ctx gitcmd.Context) error {
-			return util.IsEmptyReader(stdoutReader)
-		}).
-		RunWithStderr(ctx); err != nil {
-		if errors.Is(err, util.ErrNotEmpty) {
-			return true, mergeBase, nil
+// checkIfHeadContentChanged reports whether a push changed what the head applies to the base branch, undecidable cases count as changed
+func checkIfHeadContentChanged(ctx context.Context, repo git.RepositoryFacade, baseRef, oldCommitID, newCommitID string) (bool, error) {
+	commitIDs := [2]string{oldCommitID, newCommitID}
+	var mergeBases [2]string
+	for i, commitID := range commitIDs {
+		stdout, _, err := gitcmd.NewCommand("merge-base", "--all").AddDashesAndList(baseRef, commitID).WithRepo(repo).RunStdString(ctx)
+		if err != nil {
+			return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
 		}
-
-		log.Error("Unable to run diff on %s %s %s in tempRepo for PR[%d]%s/%s...%s/%s: Error: %v",
-			newCommitID, oldCommitID, mergeBase,
-			pr.ID, pr.BaseRepo.FullName(), pr.BaseBranch, pr.HeadRepo.FullName(), pr.HeadBranch,
-			err)
-
-		return false, mergeBase, fmt.Errorf("Unable to run git diff --name-only -z %s %s %s: %w", newCommitID, oldCommitID, mergeBase, err)
+		if mergeBases[i] = strings.TrimSpace(stdout); strings.Contains(mergeBases[i], "\n") {
+			return true, nil
+		}
 	}
 
-	return false, mergeBase, nil
+	treeHash := oldCommitID
+	if mergeBases[0] != mergeBases[1] {
+		if err := gitcmd.NewCommand("merge-base", "--is-ancestor").AddDynamicArguments(mergeBases[0], mergeBases[1]).WithRepo(repo).RunWithStderr(ctx); gitcmd.IsErrorExitCode(err, 1) {
+			return true, nil
+		} else if err != nil {
+			return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
+		}
+		if !git.DefaultFeatures().SupportGitMergeTree {
+			var diffs [2]string
+			for i, commitID := range commitIDs {
+				stdout, _, err := gitcmd.NewCommand("diff-tree", "-r").AddDynamicArguments(mergeBases[i], commitID).WithRepo(repo).RunStdString(ctx)
+				if err != nil {
+					return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
+				}
+				diffs[i] = stdout
+			}
+			return diffs[0] != diffs[1], nil
+		}
+		mergedTree, conflict, _, err := git.MergeTree(ctx, repo, mergeBases[1], oldCommitID, mergeBases[0])
+		if err != nil {
+			return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
+		} else if conflict {
+			return true, nil
+		}
+		treeHash = mergedTree
+	}
+	err := gitcmd.NewCommand("diff-tree", "--quiet").AddDynamicArguments(treeHash, newCommitID).WithRepo(repo).RunWithStderr(ctx)
+	switch {
+	case err == nil:
+		return false, nil
+	case gitcmd.IsErrorExitCode(err, 1):
+		return true, nil
+	default:
+		return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
+	}
 }
 
 // PushToBaseRepo fetches the head branch commit into the base repository and points the PR head ref at it.
