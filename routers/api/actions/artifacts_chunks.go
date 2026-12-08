@@ -367,6 +367,11 @@ func mergeChunksForRun(ctx *ArtifactContext, st storage.ObjectStorage, runID, ru
 			continue
 		}
 		if err := mergeAndPublishArtifact(ctx, chunks, st, art, "", "storage_path", "status", "file_compressed_size", "storage_encoding"); err != nil {
+			// Legacy clients may confirm before all files have finished uploading.
+			// Leave incomplete files pending; V4 finalization still rejects them.
+			if errors.Is(err, errIncompleteArtifactChunks) {
+				continue
+			}
 			return err
 		}
 	}
@@ -392,6 +397,8 @@ func mergeAndPublishArtifact(ctx context.Context, chunks []*chunkFileItem, st st
 	})
 }
 
+var errIncompleteArtifactChunks = errors.New("artifact chunks are incomplete")
+
 func mergeAndPublishArtifactWithUpdate(ctx context.Context, chunks []*chunkFileItem, st storage.ObjectStorage, artifact *actions.ActionArtifact, checksum string, update func() error) error {
 	sort.Slice(chunks, func(i, j int) bool { return chunks[i].Start < chunks[j].Start })
 	allChunks := make([]*chunkFileItem, 0, len(chunks))
@@ -403,7 +410,7 @@ func mergeAndPublishArtifactWithUpdate(ctx context.Context, chunks []*chunkFileI
 		}
 	}
 	if startAt+1 != artifact.FileCompressedSize {
-		return errors.New("artifact chunks are incomplete")
+		return errIncompleteArtifactChunks
 	}
 	if checksum != "" && !strings.HasPrefix(checksum, "sha256:") {
 		setting.PanicInDevOrTesting("unsupported checksum format: %s, will skip the checksum verification", checksum)
