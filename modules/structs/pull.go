@@ -224,7 +224,7 @@ type PullRequestConflictBlob struct {
 type PullRequestConflictFile struct {
 	// Path is the path of the file. For directory/file conflicts git reports a synthetic path (such as "name~<sha>") that exists on neither side.
 	Path string `json:"path"`
-	// Kind tells how the file conflicts: "us" is the base branch of the pull request and "them" is its head.
+	// Kind tells how the file conflicts: "both_modified", "both_added", "deleted_by_us", "deleted_by_them", or "other" ("us" is the base branch of the pull request and "them" is its head).
 	// enum: ["both_modified","both_added","deleted_by_us","deleted_by_them","other"]
 	Kind string `json:"kind"`
 	// Base is the version in the merge base, it is null if the file didn't exist there

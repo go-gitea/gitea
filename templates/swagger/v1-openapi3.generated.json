@@ -9689,7 +9689,7 @@
             "x-go-name": "Content"
           },
           "kind": {
-            "description": "Kind tells how the file conflicts: \"us\" is the base branch of the pull request and \"them\" is its head.",
+            "description": "Kind tells how the file conflicts: \"both_modified\", \"both_added\", \"deleted_by_us\", \"deleted_by_them\", or \"other\" (\"us\" is the base branch of the pull request and \"them\" is its head).",
             "enum": [
               "both_modified",
               "both_added",

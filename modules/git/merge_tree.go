@@ -111,8 +111,9 @@ func MergeTreeConflicts(ctx context.Context, repo RepositoryFacade, baseRef, hea
 		return nil
 	})
 	// a conflicted merge can have no conflicted file entries, then only the exit code tells
-	hasConflicts = len(conflicts) > 0 || gitcmd.IsErrorExitCode(err, 1)
-	if err == nil || truncated || hasConflicts {
+	isExitConflict := gitcmd.IsErrorExitCode(err, 1)
+	if err == nil || isExitConflict {
+		hasConflicts = len(conflicts) > 0 || isExitConflict
 		return treeID, hasConflicts, conflicts, truncated, nil
 	}
 	return "", false, nil, false, fmt.Errorf("run merge-tree failed: %w", err)
