@@ -17,6 +17,11 @@ func TestOption(t *testing.T) {
 	assert.Equal(t, int(0), uninitialized.Value())
 	assert.Equal(t, int(1), uninitialized.ValueOrDefault(1))
 
+	empty := optional.Option[int]{}
+	assert.False(t, empty.Has())
+	assert.Equal(t, int(0), empty.Value())
+	assert.Equal(t, int(1), empty.ValueOrDefault(1))
+
 	none := optional.None[int]()
 	assert.False(t, none.Has())
 	assert.Equal(t, int(0), none.Value())
