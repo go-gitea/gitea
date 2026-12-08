@@ -462,6 +462,9 @@ func prepareMigrationTasks() []*migration {
 		newMigration(384, "Add stack landing to the merge queue", v29.AddMergeQueueStackLanding),
 		newMigration(385, "Add pull_merge_queue_landing table", v29.AddMergeQueueLandingTable),
 		newMigration(386, "Add OAuth2 device flow support", v29.AddOAuth2DeviceFlowSupport),
+		newMigration(387, "Add runner groups", v29.AddRunnerGroups),
+		newMigration(388, "Move protected tag fields into one json column", v29.MoveTagProtectionConfigToJSON),
+		newMigration(389, "Rename the misspelled CRAN package property cran.rvserion", v29.RenameCranRVersionProperty),
 	}
 	return preparedMigrations
 }
