@@ -92,7 +92,8 @@ func (l *redisLocker) lock(ctx context.Context, key string, tries int) (ReleaseF
 	releaseOnce := sync.Once{}
 	return func() {
 		releaseOnce.Do(func() {
-			l.mutexM.Delete(key)
+			// A delayed release of an expired lease must not stop renewal of its replacement.
+			l.mutexM.CompareAndDelete(key, mutex)
 
 			// It's safe to ignore the error here,
 			// if it failed to unlock, it will be released automatically after the lock expires.
