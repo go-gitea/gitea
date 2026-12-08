@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -191,7 +193,7 @@ func TestArtifactCleanupBatches(t *testing.T) {
 	// A renewed artifact must not be marked or deleted using an earlier selection.
 	renewed := first[0]
 	require.NoError(t, actions_model.UpdateArtifact(t.Context(), &actions_model.ActionArtifact{ID: renewed.ID, ExpiredUnix: cutoff + 3600}, "expired_unix"))
-	changed, err := actions_model.SetArtifactExpired(t.Context(), first[0], cutoff)
+	changed, err := actions_model.ClaimArtifactExpiry(t.Context(), first[0], cutoff)
 	require.NoError(t, err)
 	require.False(t, changed)
 	// Simulate a whole batch of failing rows; the next batch must still be handled.
@@ -204,8 +206,8 @@ func TestArtifactCleanupBatches(t *testing.T) {
 		if art.ID <= failBefore {
 			return false, errors.New("injected mark failure")
 		}
-		return actions_model.SetArtifactExpired(ctx, art, cutoff)
-	}))
+		return actions_model.ClaimArtifactExpiry(ctx, art, cutoff)
+	}, actions_model.SetArtifactExpired))
 	require.Len(t, st.deleted, 105)
 	require.NotContains(t, st.deleted, renewed.StoragePath)
 	remaining, err := actions_model.ListNeedExpiredArtifacts(t.Context(), 0, cutoff, 100)
@@ -215,4 +217,66 @@ func TestArtifactCleanupBatches(t *testing.T) {
 	require.NoError(t, cleanExpiredArtifacts(t.Context()))
 	require.Len(t, st.deleted, 99)
 	require.NotContains(t, st.deleted, renewed.StoragePath)
+}
+
+type retryArtifactStorage struct {
+	storage.ObjectStorage
+	fail string
+}
+
+func (s *retryArtifactStorage) Delete(path string) error {
+	if path == s.fail {
+		return errors.New("injected storage failure")
+	}
+	return s.ObjectStorage.Delete(path)
+}
+
+func TestArtifactCleanupRetriesFailedDeletion(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	_, err := db.GetEngine(ctx).Exec("DELETE FROM action_artifact")
+	require.NoError(t, err)
+	st, err := storage.NewStorage(setting.LocalStorageType, &setting.Storage{Path: t.TempDir()})
+	require.NoError(t, err)
+	wrapped := &retryArtifactStorage{ObjectStorage: st}
+	defer test.MockVariableValue(&storage.ActionsArtifacts, storage.ObjectStorage(wrapped))()
+	for _, initial := range []actions_model.ArtifactStatus{actions_model.ArtifactStatusUploadConfirmed, actions_model.ArtifactStatusPendingDeletion} {
+		t.Run(initial.ToString(), func(t *testing.T) {
+			name := fmt.Sprintf("artifact-%d", initial)
+			wrapped.fail = name
+			_, err := st.Save(name, strings.NewReader("data"), 4)
+			require.NoError(t, err)
+			art := &actions_model.ActionArtifact{RunID: 1234567, ArtifactName: name, ArtifactPath: name, StoragePath: name, Status: initial, ExpiredUnix: timeutil.TimeStampNow() - 1000}
+			require.NoError(t, db.Insert(ctx, art))
+			require.NoError(t, CleanupArtifacts(ctx))
+			current := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: art.ID})
+			want := actions_model.ArtifactStatusExpiryPending
+			if initial == actions_model.ArtifactStatusPendingDeletion {
+				want = initial
+			}
+			require.Equal(t, want, current.Status)
+			_, err = st.Stat(name)
+			require.NoError(t, err)
+			if initial == actions_model.ArtifactStatusUploadConfirmed {
+				require.True(t, current.Status.IsExpired())
+				require.Equal(t, "expired", current.Status.ToString())
+			}
+			wrapped.fail = ""
+			require.NoError(t, CleanupArtifacts(ctx))
+			current = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: art.ID})
+			want = actions_model.ArtifactStatusExpired
+			if initial == actions_model.ArtifactStatusPendingDeletion {
+				want = actions_model.ArtifactStatusDeleted
+			}
+			require.Equal(t, want, current.Status)
+			_, err = st.Stat(name)
+			require.ErrorIs(t, err, os.ErrNotExist)
+		})
+	}
+	// Missing object means an earlier removal succeeded even if the DB update was lost.
+	art := &actions_model.ActionArtifact{RunID: 1234567, ArtifactName: "missing", ArtifactPath: "missing", StoragePath: "missing", Status: actions_model.ArtifactStatusExpiryPending}
+	require.NoError(t, db.Insert(ctx, art))
+	require.NoError(t, CleanupArtifacts(ctx))
+	current := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: art.ID})
+	require.Equal(t, actions_model.ArtifactStatusExpired, current.Status)
 }

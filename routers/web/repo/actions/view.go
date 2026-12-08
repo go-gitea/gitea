@@ -548,7 +548,7 @@ func fillViewRunResponseSummary(ctx *context_module.Context, resp *ViewResponse,
 		resp.Artifacts = append(resp.Artifacts, &ArtifactsViewItem{
 			Name:        art.ArtifactName,
 			Size:        art.FileSize,
-			Status:      util.Iif(art.Status == actions_model.ArtifactStatusExpired, "expired", "completed"),
+			Status:      util.Iif(art.Status.IsExpired(), "expired", "completed"),
 			ExpiresUnix: int64(art.ExpiredUnix),
 			PreviewLink: util.Iif(allowPreview, previewLink, ""),
 		})

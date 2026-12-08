@@ -5,7 +5,9 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"time"
 
 	actions_model "gitea.dev/models/actions"
@@ -60,18 +62,20 @@ func cleanExpiredArtifacts(taskCtx context.Context) error {
 			return actions_model.ListNeedExpiredArtifacts(ctx, afterID, cutoff, deleteArtifactBatchSize)
 		},
 		func(ctx context.Context, art *actions_model.ActionArtifact) (bool, error) {
-			return actions_model.SetArtifactExpired(ctx, art, cutoff)
-		})
+			return actions_model.ClaimArtifactExpiry(ctx, art, cutoff)
+		}, actions_model.SetArtifactExpired)
 }
 
 func cleanNeedDeleteArtifacts(taskCtx context.Context) error {
 	return processArtifactCleanupBatches(taskCtx,
 		func(ctx context.Context, afterID int64) ([]*actions_model.ActionArtifact, error) {
 			return actions_model.ListPendingDeleteArtifacts(ctx, afterID, deleteArtifactBatchSize)
+		}, func(ctx context.Context, art *actions_model.ActionArtifact) (bool, error) {
+			return actions_model.ArtifactCleanupStillPending(ctx, art, actions_model.ArtifactStatusPendingDeletion)
 		}, actions_model.SetArtifactDeleted)
 }
 
-func processArtifactCleanupBatches(ctx context.Context, list func(context.Context, int64) ([]*actions_model.ActionArtifact, error), mark func(context.Context, *actions_model.ActionArtifact) (bool, error)) error {
+func processArtifactCleanupBatches(ctx context.Context, list func(context.Context, int64) ([]*actions_model.ActionArtifact, error), claim, complete func(context.Context, *actions_model.ActionArtifact) (bool, error)) error {
 	var afterID int64
 	for {
 		if err := ctx.Err(); err != nil {
@@ -86,7 +90,7 @@ func processArtifactCleanupBatches(ctx context.Context, list func(context.Contex
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			changed, err := mark(ctx, artifact)
+			changed, err := claim(ctx, artifact)
 			if err != nil {
 				log.Error("Cannot mark artifact %d for cleanup: %v", artifact.ID, err)
 				continue
@@ -94,11 +98,20 @@ func processArtifactCleanupBatches(ctx context.Context, list func(context.Contex
 			if !changed {
 				continue
 			}
-			if err := storage.ActionsArtifacts.Delete(artifact.StoragePath); err != nil {
-				log.Error("Cannot delete artifact %d: %v", artifact.ID, err)
+			if artifact.StoragePath != "" {
+				if err := storage.ActionsArtifacts.Delete(artifact.StoragePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					log.Error("Cannot delete artifact %d: %v", artifact.ID, err)
+					continue
+				}
+			}
+			changed, err = complete(ctx, artifact)
+			if err != nil {
+				log.Error("Cannot complete cleanup of artifact %d: %v", artifact.ID, err)
 				continue
 			}
-			log.Info("Actions artifact %d is deleted", artifact.ID)
+			if changed {
+				log.Info("Actions artifact %d is deleted", artifact.ID)
+			}
 		}
 		if len(artifacts) < deleteArtifactBatchSize {
 			return nil
