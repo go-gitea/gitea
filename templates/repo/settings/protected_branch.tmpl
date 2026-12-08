@@ -334,7 +334,7 @@
 							</div>
 						</div>
 						{{template "repo/settings/merge_queue_number" dict "field" "check_response_timeout_minutes" "min" 1 "max" 360 "value" $queue.CheckResponseTimeoutMinutes}}
-						{{template "repo/settings/merge_queue_number" dict "field" "retry_failed_checks" "min" 0 "max" 5 "value" $queue.RetryFailedChecks}}
+						{{template "repo/settings/merge_queue_number" dict "field" "failed_check_retries" "min" 0 "max" 5 "value" $queue.FailedCheckRetries}}
 						<div class="field">
 							<label>{{ctx.Locale.Tr "repo.settings.merge_queue.test_neutral_file_patterns"}}</label>
 							<input name="merge_queue_test_neutral_file_patterns" type="text" value="{{$queue.TestNeutralFilePatterns}}">

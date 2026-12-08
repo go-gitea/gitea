@@ -222,8 +222,8 @@ type BranchProtectionMergeQueue struct {
 	GroupingStrategy MergeQueueGroupingStrategy `json:"grouping_strategy"`
 	// Minutes after which required checks that did not report count as failed
 	CheckResponseTimeoutMinutes int `json:"check_response_timeout_minutes"`
-	// Times the failed jobs of a queue candidate's merge_group workflow runs are rerun before the entry is removed
-	RetryFailedChecks int `json:"retry_failed_checks"`
+	// Times the failed jobs of each merge_group workflow run behind a candidate's failed required check are rerun before the entry is removed
+	FailedCheckRetries int `json:"failed_check_retries"`
 	// Semicolon separated, case-sensitive globs of files whose changes need no testing, such as version bumps.
 	// Pushes to the branch that only change these files keep the queue's tested groups.
 	TestNeutralFilePatterns string `json:"test_neutral_file_patterns"`
@@ -254,8 +254,8 @@ type BranchProtectionMergeQueueOption struct {
 	GroupingStrategy *MergeQueueGroupingStrategy `json:"grouping_strategy"`
 	// Minutes after which required checks that did not report count as failed
 	CheckResponseTimeoutMinutes *int `json:"check_response_timeout_minutes"`
-	// Times the failed jobs of a queue candidate's merge_group workflow runs are rerun before the entry is removed
-	RetryFailedChecks *int `json:"retry_failed_checks"`
+	// Times the failed jobs of each merge_group workflow run behind a candidate's failed required check are rerun before the entry is removed
+	FailedCheckRetries *int `json:"failed_check_retries"`
 	// Semicolon separated, case-sensitive globs of files whose changes need no testing, such as version bumps.
 	// Pushes to the branch that only change these files keep the queue's tested groups.
 	TestNeutralFilePatterns *string `json:"test_neutral_file_patterns"`

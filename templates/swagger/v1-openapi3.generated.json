@@ -3260,6 +3260,12 @@
             "type": "integer",
             "x-go-name": "CheckResponseTimeoutMinutes"
           },
+          "failed_check_retries": {
+            "description": "Times the failed jobs of each merge_group workflow run behind a candidate's failed required check are rerun before the entry is removed",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "FailedCheckRetries"
+          },
           "grouping_strategy": {
             "allOf": [
               {
@@ -3315,12 +3321,6 @@
             "format": "int64",
             "type": "integer",
             "x-go-name": "MinEntriesToMergeWaitMinutes"
-          },
-          "retry_failed_checks": {
-            "description": "Times the failed jobs of a queue candidate's merge_group workflow runs are rerun before the entry is removed",
-            "format": "int64",
-            "type": "integer",
-            "x-go-name": "RetryFailedChecks"
           },
           "test_neutral_file_patterns": {
             "description": "Semicolon separated, case-sensitive globs of files whose changes need no testing, such as version bumps.\nPushes to the branch that only change these files keep the queue's tested groups.",
@@ -3345,6 +3345,12 @@
             "type": "integer",
             "x-go-name": "CheckResponseTimeoutMinutes"
           },
+          "failed_check_retries": {
+            "description": "Times the failed jobs of each merge_group workflow run behind a candidate's failed required check are rerun before the entry is removed",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "FailedCheckRetries"
+          },
           "grouping_strategy": {
             "allOf": [
               {
@@ -3400,12 +3406,6 @@
             "format": "int64",
             "type": "integer",
             "x-go-name": "MinEntriesToMergeWaitMinutes"
-          },
-          "retry_failed_checks": {
-            "description": "Times the failed jobs of a queue candidate's merge_group workflow runs are rerun before the entry is removed",
-            "format": "int64",
-            "type": "integer",
-            "x-go-name": "RetryFailedChecks"
           },
           "test_neutral_file_patterns": {
             "description": "Semicolon separated, case-sensitive globs of files whose changes need no testing, such as version bumps.\nPushes to the branch that only change these files keep the queue's tested groups.",
