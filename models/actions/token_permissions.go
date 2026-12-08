@@ -48,10 +48,20 @@ func ComputeTaskTokenPermissions(ctx context.Context, task *ActionTask, targetRe
 		effectivePerms = ownerActionsCfg.ClampPermissions(jobDeclaredPerms)
 	}
 
-	// Cross-repository access and fork pull requests are strictly read-only for security.
-	// This ensures a "task repo" cannot gain write access to other repositories via CrossRepoAccess settings.
+	// Fork opt-in only grants writes to the run's own private repository.
 	isSameRepo := task.Job.RepoID == targetRepo.ID
-	restrictCrossRepoAccess := task.IsForkPullRequest || !isSameRepo
+	allowForkWrites := false
+	forkCfg := ownerActionsCfg.ForkPullRequests
+	if repoActionsCfg.OverrideForkPullRequestConfig {
+		forkCfg = repoActionsCfg.ForkPullRequestConfig
+	}
+	if isSameRepo && task.IsForkPullRequest && runRepo.IsPrivate && forkCfg.SendWriteTokensToForkPullRequests {
+		if err := task.Job.LoadRun(ctx); err != nil {
+			return ret, err
+		}
+		allowForkWrites = task.Job.Run.IsForkPullRequestWorkflow()
+	}
+	restrictCrossRepoAccess := !isSameRepo || task.IsForkPullRequest && !allowForkWrites
 	if restrictCrossRepoAccess {
 		effectivePerms = repo_model.ClampActionsTokenPermissions(effectivePerms, repo_model.MakeRestrictedPermissions())
 	}

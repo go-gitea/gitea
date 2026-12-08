@@ -9,6 +9,7 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/util"
 
@@ -17,6 +18,7 @@ import (
 
 // OwnerActionsConfig defines the Actions configuration for a user or organization
 type OwnerActionsConfig struct {
+	ForkPullRequests repo_model.ForkPullRequestConfig `json:"fork_pull_requests"`
 	// TokenPermissionMode defines the default permission mode (permissive, restricted)
 	TokenPermissionMode repo_model.ActionsTokenPermissionMode `json:"token_permission_mode,omitempty"`
 
@@ -44,6 +46,19 @@ func GetOwnerActionsConfig(ctx context.Context, userID int64) (ret OwnerActionsC
 // SetOwnerActionsConfig saves the OwnerActionsConfig for a user or organization to user settings
 func SetOwnerActionsConfig(ctx context.Context, userID int64, cfg OwnerActionsConfig) error {
 	return user_model.SetUserSettingJSON(ctx, userID, user_model.SettingsKeyActionsConfig, cfg)
+}
+
+func GetEffectiveForkPullRequestConfig(ctx context.Context, repo *repo_model.Repository) (repo_model.ForkPullRequestConfig, error) {
+	actionsUnit, err := repo.GetUnit(ctx, unit.TypeActions)
+	if err != nil {
+		return repo_model.ForkPullRequestConfig{}, err
+	}
+	repoCfg := actionsUnit.ActionsConfig()
+	if repoCfg.OverrideForkPullRequestConfig {
+		return repoCfg.ForkPullRequestConfig, nil
+	}
+	ownerCfg, err := GetOwnerActionsConfig(ctx, repo.OwnerID)
+	return ownerCfg.ForkPullRequests, err
 }
 
 // GetDefaultTokenPermissions returns the default token permissions by its TokenPermissionMode.

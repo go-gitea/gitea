@@ -8,6 +8,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
@@ -144,6 +145,15 @@ func TestMarkJobPassThrough(t *testing.T) {
 
 func TestRerunValidation(t *testing.T) {
 	runningRun := &actions_model.ActionRun{Status: actions_model.StatusRunning}
+	t.Run("disabled fork workflows cannot rerun", func(t *testing.T) {
+		cfg := &repo_model.ActionsConfig{OverrideForkPullRequestConfig: true, ForkPullRequestConfig: repo_model.ForkPullRequestConfig{DisableForkPullRequestWorkflows: true}}
+		repo := &repo_model.Repository{ID: 1, IsPrivate: true, Units: []*repo_model.RepoUnit{{Type: unit.TypeActions, Config: cfg}}}
+		run := &actions_model.ActionRun{RepoID: repo.ID, Repo: repo, Status: actions_model.StatusFailure, IsForkPullRequest: true, TriggerEvent: "pull_request"}
+		err := validateRerun(t.Context(), run, repo, &user_model.User{ID: 1}, nil)
+		require.ErrorIs(t, err, util.ErrInvalidArgument)
+		cfg.DisableForkPullRequestWorkflows = false
+		require.NoError(t, validateRerun(t.Context(), run, repo, &user_model.User{ID: 1}, nil))
+	})
 
 	t.Run("RerunWorkflowRunJobs rejects a non-done run", func(t *testing.T) {
 		jobs := []*actions_model.ActionRunJob{

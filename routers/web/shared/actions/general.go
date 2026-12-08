@@ -73,6 +73,7 @@ func GeneralSettings(ctx *context.Context) {
 	}
 
 	ctx.Data["TokenPermissionMode"] = actionsCfg.TokenPermissionMode
+	ctx.Data["ForkPullRequestConfig"] = actionsCfg.ForkPullRequests
 	ctx.Data["TokenPermissionModePermissive"] = repo_model.ActionsTokenPermissionModePermissive
 	ctx.Data["TokenPermissionModeRestricted"] = repo_model.ActionsTokenPermissionModeRestricted
 	ctx.Data["MaxTokenPermissions"] = actionsCfg.MaxTokenPermissions
@@ -139,6 +140,10 @@ func UpdateGeneralSettings(ctx *context.Context) {
 		actionsCfg.AllowedCrossRepoIDs = util.SliceRemoveAll(actionsCfg.AllowedCrossRepoIDs, crossRepoRemoveTargetID)
 	}
 
+	if ctx.FormBool("update_fork_pull_requests") {
+		actionsCfg.ForkPullRequests = ParseForkPullRequestConfig(ctx)
+	}
+
 	// Update Token Permission Mode
 	tokenPermissionMode, tokenPermissionModeValid := util.EnumValue(repo_model.ActionsTokenPermissionMode(ctx.FormString("token_permission_mode")))
 	if tokenPermissionModeValid {
@@ -159,4 +164,13 @@ func UpdateGeneralSettings(ctx *context.Context) {
 
 	ctx.Flash.Success(ctx.Tr("settings.saved_successfully"))
 	ctx.JSONRedirect("") // use JSONRedirect because frontend uses form-fetch-action
+}
+
+func ParseForkPullRequestConfig(ctx *context.Context) repo_model.ForkPullRequestConfig {
+	return repo_model.ForkPullRequestConfig{
+		DisableForkPullRequestWorkflows:   !ctx.FormBool("run_fork_pull_request_workflows"),
+		SendWriteTokensToForkPullRequests: ctx.FormBool("send_write_tokens_to_fork_pull_requests"),
+		SendSecretsToForkPullRequests:     ctx.FormBool("send_secrets_to_fork_pull_requests"),
+		SkipForkPullRequestApproval:       !ctx.FormBool("require_fork_pull_request_approval"),
+	}
 }

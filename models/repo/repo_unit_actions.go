@@ -77,8 +77,17 @@ func MakeRestrictedPermissions() ActionsTokenPermissions {
 	return ret
 }
 
+type ForkPullRequestConfig struct {
+	DisableForkPullRequestWorkflows   bool
+	SendWriteTokensToForkPullRequests bool
+	SendSecretsToForkPullRequests     bool
+	SkipForkPullRequestApproval       bool
+}
+
 type ActionsConfig struct {
-	DisabledWorkflows []string
+	ForkPullRequestConfig
+	OverrideForkPullRequestConfig bool
+	DisabledWorkflows             []string
 	// DisabledScopedWorkflows maps a scoped workflow's source repository ID to the entry names opted out of in this repository.
 	DisabledScopedWorkflows map[int64][]string
 	// CollaborativeOwnerIDs is a list of owner IDs used to share actions from private repos.

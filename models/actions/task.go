@@ -293,7 +293,11 @@ func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRun
 		if err := job.Run.Repo.LoadUnits(ctx); err != nil {
 			return err
 		}
-		if !job.Run.Repo.UnitEnabled(ctx, unit.TypeActions) {
+		forkWorkflowsDisabled, err := job.Run.IsForkPullRequestWorkflowDisabled(ctx)
+		if err != nil {
+			return err
+		}
+		if !job.Run.Repo.UnitEnabled(ctx, unit.TypeActions) || forkWorkflowsDisabled {
 			job.Status, job.Stopped = StatusCancelled, timeutil.TimeStampNow()
 			affected, err := UpdateRunJob(ctx, job, builder.Eq{"task_id": 0, "status": StatusWaiting}, "status", "stopped")
 			cancelled = err == nil && affected == 1

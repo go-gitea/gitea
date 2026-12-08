@@ -14,6 +14,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	actions_module "gitea.dev/modules/actions"
@@ -94,6 +95,20 @@ func TestIfNeedApproval(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, need)
 		assert.False(t, called, "permission check must not run for restricted user")
+	})
+	t.Run("private repository approval policy", func(t *testing.T) {
+		cfg := &repo_model.ActionsConfig{OverrideForkPullRequestConfig: true}
+		privateRepo := &repo_model.Repository{IsPrivate: true, Units: []*repo_model.RepoUnit{{Type: unit.TypeActions, Config: cfg}}}
+		need, err := ifNeedApprovalWith(t.Context(), forkRun, privateRepo, normalUser, neverWrite, hasMerged)
+		require.NoError(t, err)
+		assert.True(t, need)
+		cfg.SkipForkPullRequestApproval = true
+		need, err = ifNeedApprovalWith(t.Context(), forkRun, privateRepo, normalUser, neverWrite, noMerged)
+		require.NoError(t, err)
+		assert.False(t, need)
+		need, err = ifNeedApprovalWith(t.Context(), forkRun, privateRepo, restrictedUser, neverWrite, noMerged)
+		require.NoError(t, err)
+		assert.True(t, need)
 	})
 }
 

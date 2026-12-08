@@ -138,6 +138,13 @@ func GetVariablesOfRun(ctx context.Context, run *ActionRun) (map[string]string, 
 		log.Error("LoadRepo: %v", err)
 		return nil, err
 	}
+	if run.Repo.IsPrivate {
+		if allowed, err := run.CanAccessSecrets(ctx); err != nil {
+			return nil, err
+		} else if !allowed {
+			return variables, nil
+		}
+	}
 
 	// Global
 	globalVariables, err := db.Find[ActionVariable](ctx, FindVariablesOpts{})

@@ -88,6 +88,11 @@ func validateRerun(ctx context.Context, run *actions_model.ActionRun, repo *repo
 	}
 	cfgUnit := repo.MustGetUnit(ctx, unit.TypeActions)
 	cfg := cfgUnit.ActionsConfig()
+	if disabled, err := run.IsForkPullRequestWorkflowDisabled(ctx); err != nil {
+		return err
+	} else if disabled {
+		return util.NewInvalidArgumentErrorf("fork pull request workflows are disabled")
+	}
 	if run.IsScopedRun {
 		// a required scoped workflow can never be opted out, so a stale disabled flag must not block rerun
 		optedOut, err := actions_model.IsScopedWorkflowOptedOut(ctx, cfg, repo.OwnerID, run.WorkflowRepoID, run.WorkflowID)

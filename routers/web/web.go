@@ -1251,6 +1251,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 					m.Post("/delete", repo_setting.DeleteCollaborativeOwner)
 				})
 				m.Post("/token_permissions", repo_setting.UpdateTokenPermissions)
+				m.Post("/fork_pull_requests", repo_setting.UpdateForkPullRequestSettings)
 			})
 		}, actions.MustEnableActions)
 		m.Get("/audit_logs", repo_setting.ViewAuditLogs)
