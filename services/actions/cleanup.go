@@ -5,7 +5,9 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"time"
 
 	actions_model "gitea.dev/models/actions"
@@ -101,11 +103,15 @@ func cleanNeedDeleteArtifacts(taskCtx context.Context) error {
 
 const deleteLogBatchSize = 100
 
-func removeTaskLog(ctx context.Context, task *actions_model.ActionTask) {
-	if err := actions_module.RemoveLogs(ctx, task.LogInStorage, task.LogFilename); err != nil {
-		log.Error("Failed to remove log %s (in storage %v) of task %v: %v", task.LogFilename, task.LogInStorage, task.ID, err)
-		// do not return error here, go on
+func removeTaskLog(ctx context.Context, task *actions_model.ActionTask) error {
+	if task.LogFilename == "" {
+		return nil
 	}
+	err := actions_module.RemoveLogs(ctx, task.LogInStorage, task.LogFilename)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // CleanupExpiredLogs removes logs which are older than the configured retention time
@@ -117,7 +123,11 @@ func CleanupExpiredLogs(ctx context.Context) error {
 	olderThan := timeutil.TimeStampNow().AddDuration(-time.Duration(setting.Actions.LogRetentionDays) * 24 * time.Hour)
 
 	return cleanupExpiredLogs(ctx, olderThan, deleteLogBatchSize, func(ctx context.Context, task *actions_model.ActionTask) error {
-		removeTaskLog(ctx, task)
+		// Only mark the log expired after the object is gone. A failed delete
+		// stays eligible for a later maintenance pass.
+		if err := removeTaskLog(ctx, task); err != nil {
+			return err
+		}
 		task.LogIndexes = nil
 		task.LogExpired = true
 		return actions_model.UpdateTask(ctx, task, "log_indexes", "log_expired")
@@ -284,7 +294,9 @@ func DeleteRun(ctx context.Context, run *actions_model.ActionRun) error {
 
 	// Delete files on storage
 	for _, tas := range tasks {
-		removeTaskLog(ctx, tas)
+		if err := removeTaskLog(ctx, tas); err != nil {
+			log.Error("Failed to remove log %s (in storage %v) of task %v: %v", tas.LogFilename, tas.LogInStorage, tas.ID, err)
+		}
 	}
 	for _, art := range artifacts {
 		if err := storage.ActionsArtifacts.Delete(art.StoragePath); err != nil {
