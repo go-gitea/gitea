@@ -156,9 +156,10 @@ async function deleteArtifact(name: string) {
 }
 
 async function finalizeRun() {
+  const {link, latestAttemptId} = run.value;
   if (!await confirmModal({content: locale.confirmFinalize})) return;
   try {
-    const response = await POST(`${run.value.link}/finalize?expected_attempt_id=${run.value.latestAttemptId}`);
+    const response = await POST(`${link}/finalize?expected_attempt_id=${latestAttemptId}`);
     if (!response.ok) {
       let message = `${response.status} ${response.statusText}`;
       try {
