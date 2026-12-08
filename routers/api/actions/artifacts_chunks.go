@@ -22,6 +22,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
+	actions_service "gitea.dev/services/actions"
 )
 
 type saveUploadChunkOptions struct {
@@ -287,9 +288,28 @@ func mergeChunksForRun(ctx *ArtifactContext, st storage.ObjectStorage, runID, ru
 			continue
 		}
 		art.StoragePath = storagePath
+		art.StorageEncoding = actions.StorageEncodingNone
 		art.Status = actions.ArtifactStatusUploadConfirmed
-		if err := actions.UpdateArtifact(ctx, art, "storage_path", "status"); err != nil {
+
+		compRes, compErr := actions_service.CompressArtifactIfBeneficial(ctx, st, art, setting.Actions.ArtifactStorageCompression)
+		if compErr != nil {
+			log.Warn("Error compressing artifact %d (%s), keeping original: %v", art.ID, art.ArtifactName, compErr)
+		} else if compRes.Compressed {
+			art.StoragePath = compRes.NewPath
+			art.FileCompressedSize = compRes.StoredSize
+			art.StorageEncoding = compRes.Encoding
+		}
+
+		if err := actions.UpdateArtifact(ctx, art, "storage_path", "status", "file_compressed_size", "storage_encoding"); err != nil {
+			if compRes != nil && compRes.Compressed {
+				_ = st.Delete(compRes.NewPath)
+			}
 			return fmt.Errorf("update artifact error: %w", err)
+		}
+		if compRes != nil && compRes.Compressed {
+			if err := st.Delete(compRes.OldPath); err != nil {
+				log.Warn("Error deleting uncompressed artifact %s: %v", compRes.OldPath, err)
+			}
 		}
 	}
 	return nil

@@ -90,6 +90,7 @@ type ActionArtifact struct {
 	ID                 int64              `json:"id"`
 	Name               string             `json:"name"`
 	SizeInBytes        int64              `json:"size_in_bytes"`
+	StoredSizeInBytes  int64              `json:"stored_size_in_bytes,omitempty"`
 	URL                string             `json:"url"`
 	ArchiveDownloadURL string             `json:"archive_download_url"`
 	Expired            bool               `json:"expired"`

@@ -277,3 +277,56 @@ func Test_ScopedWorkflowDirs(t *testing.T) {
 		})
 	}
 }
+
+func Test_ArtifactStorageCompression(t *testing.T) {
+	oldActions := Actions
+	defer func() {
+		Actions = oldActions
+	}()
+
+	for _, tc := range []struct {
+		name    string
+		iniStr  string
+		want    ArtifactCompressionPolicy
+		wantErr bool
+	}{
+		{
+			name:   "default none",
+			iniStr: `[actions]`,
+			want:   ArtifactCompressionNone,
+		},
+		{
+			name:   "explicit none",
+			iniStr: "[actions]\nARTIFACT_STORAGE_COMPRESSION = none",
+			want:   ArtifactCompressionNone,
+		},
+		{
+			name:   "balanced",
+			iniStr: "[actions]\nARTIFACT_STORAGE_COMPRESSION = balanced",
+			want:   ArtifactCompressionBalanced,
+		},
+		{
+			name:   "maximum",
+			iniStr: "[actions]\nARTIFACT_STORAGE_COMPRESSION = maximum",
+			want:   ArtifactCompressionMaximum,
+		},
+		{
+			name:    "invalid",
+			iniStr:  "[actions]\nARTIFACT_STORAGE_COMPRESSION = gzip",
+			wantErr: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			Actions.ArtifactStorageCompression = ""
+			cfg, err := NewConfigProviderFromData(tc.iniStr)
+			require.NoError(t, err)
+			err = loadActionsFrom(cfg)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, Actions.ArtifactStorageCompression)
+		})
+	}
+}

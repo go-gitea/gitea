@@ -1,0 +1,205 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package actions
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	actions_model "gitea.dev/models/actions"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/storage"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func newTestLocalStorage(t testing.TB) storage.ObjectStorage {
+	t.Helper()
+	st, err := storage.NewStorage(setting.LocalStorageType, &setting.Storage{
+		Type: setting.LocalStorageType,
+		Path: t.TempDir(),
+	})
+	require.NoError(t, err)
+	return st
+}
+
+func TestCompressArtifactIfBeneficial(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("disabled policy leaves object untouched", func(t *testing.T) {
+		st := newTestLocalStorage(t)
+		payload := []byte(strings.Repeat("compressible-artifact-line\n", 500))
+		_, err := st.Save("1/1/orig.chunk", bytes.NewReader(payload), int64(len(payload)))
+		require.NoError(t, err)
+
+		art := &actions_model.ActionArtifact{
+			ID:                 1,
+			StoragePath:        "1/1/orig.chunk",
+			FileSize:           int64(len(payload)),
+			FileCompressedSize: int64(len(payload)),
+		}
+		res, err := CompressArtifactIfBeneficial(ctx, st, art, setting.ArtifactCompressionNone)
+		require.NoError(t, err)
+		assert.False(t, res.Compressed)
+	})
+
+	t.Run("compressible payload compressed with balanced and maximum and seekable", func(t *testing.T) {
+		for _, policy := range []setting.ArtifactCompressionPolicy{
+			setting.ArtifactCompressionBalanced,
+			setting.ArtifactCompressionMaximum,
+		} {
+			t.Run(string(policy), func(t *testing.T) {
+				st := newTestLocalStorage(t)
+				payload := []byte(strings.Repeat("0123456789abcdef-log-artifact-data\n", 8000))
+				origHash := sha256.Sum256(payload)
+				origPath := "1/2/test.chunk"
+				_, err := st.Save(origPath, bytes.NewReader(payload), int64(len(payload)))
+				require.NoError(t, err)
+
+				art := &actions_model.ActionArtifact{
+					ID:                    2,
+					StoragePath:           origPath,
+					FileSize:              int64(len(payload)),
+					FileCompressedSize:    int64(len(payload)),
+					ContentEncodingOrType: actions_model.ContentTypeZip,
+				}
+				res, err := CompressArtifactIfBeneficial(ctx, st, art, policy)
+				require.NoError(t, err)
+				require.True(t, res.Compressed)
+				assert.Equal(t, origPath, res.OldPath)
+				assert.Equal(t, origPath+".zst", res.NewPath)
+				assert.Equal(t, actions_model.StorageEncodingZstdSeekable, res.Encoding)
+				assert.Less(t, res.StoredSize, art.FileSize)
+
+				art.StoragePath = res.NewPath
+				art.FileCompressedSize = res.StoredSize
+				art.StorageEncoding = res.Encoding
+
+				// Compressed objects must never be served via direct URLs.
+				_, err = GetArtifactV4ServeDirectURL(art, http.MethodGet)
+				assert.ErrorIs(t, err, storage.ErrURLNotSupported)
+
+				// Transparent reader must decode exact bytes and support random Seek().
+				r, err := OpenArtifactReader(st, art)
+				require.NoError(t, err)
+				defer r.Close()
+
+				decoded, err := io.ReadAll(r)
+				require.NoError(t, err)
+				assert.Equal(t, origHash, sha256.Sum256(decoded))
+
+				// Seek to middle and read slice.
+				off := int64(len(payload) / 2)
+				pos, err := r.Seek(off, io.SeekStart)
+				require.NoError(t, err)
+				assert.Equal(t, off, pos)
+				sliceBuf := make([]byte, 128)
+				_, err = io.ReadFull(r, sliceBuf)
+				require.NoError(t, err)
+				assert.Equal(t, payload[off:off+128], sliceBuf)
+			})
+		}
+	})
+
+	t.Run("incompressible payload keeps original", func(t *testing.T) {
+		st := newTestLocalStorage(t)
+		payload := make([]byte, 64*1024)
+		_, err := rand.Read(payload)
+		require.NoError(t, err)
+
+		origPath := "1/3/random.chunk"
+		_, err = st.Save(origPath, bytes.NewReader(payload), int64(len(payload)))
+		require.NoError(t, err)
+
+		art := &actions_model.ActionArtifact{
+			ID:                    3,
+			StoragePath:           origPath,
+			FileSize:              int64(len(payload)),
+			FileCompressedSize:    int64(len(payload)),
+			ContentEncodingOrType: actions_model.ContentTypeZip,
+		}
+		res, err := CompressArtifactIfBeneficial(ctx, st, art, setting.ArtifactCompressionBalanced)
+		require.NoError(t, err)
+		assert.False(t, res.Compressed)
+	})
+
+	t.Run("legacy v3 gzip is skipped", func(t *testing.T) {
+		st := newTestLocalStorage(t)
+		payload := []byte(strings.Repeat("a", 4096))
+		_, err := st.Save("1/4/legacy.chunk.gz", bytes.NewReader(payload), int64(len(payload)))
+		require.NoError(t, err)
+
+		art := &actions_model.ActionArtifact{
+			ID:                    4,
+			StoragePath:           "1/4/legacy.chunk.gz",
+			FileSize:              int64(len(payload)),
+			FileCompressedSize:    int64(len(payload)),
+			ContentEncodingOrType: actions_model.ContentEncodingV3Gzip,
+		}
+		res, err := CompressArtifactIfBeneficial(ctx, st, art, setting.ArtifactCompressionMaximum)
+		require.NoError(t, err)
+		assert.False(t, res.Compressed)
+	})
+}
+
+func BenchmarkArtifactCompression(b *testing.B) {
+	ctx := b.Context()
+	textData := []byte(strings.Repeat("INFO 2026-12-08 worker=4 status=ok duration=12ms\n", 10000))
+	binaryLike := bytes.Repeat([]byte{0x00, 0x01, 0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, 32768)
+	var zipBuf bytes.Buffer
+	zw := zip.NewWriter(&zipBuf)
+	fw, err := zw.Create("random.bin")
+	require.NoError(b, err)
+	rnd := make([]byte, 256*1024)
+	_, err = rand.Read(rnd)
+	require.NoError(b, err)
+	_, err = fw.Write(rnd)
+	require.NoError(b, err)
+	require.NoError(b, zw.Close())
+	incompressibleZip := zipBuf.Bytes()
+
+	cases := []struct {
+		name    string
+		payload []byte
+		policy  setting.ArtifactCompressionPolicy
+	}{
+		{"text_balanced", textData, setting.ArtifactCompressionBalanced},
+		{"text_maximum", textData, setting.ArtifactCompressionMaximum},
+		{"binary_balanced", binaryLike, setting.ArtifactCompressionBalanced},
+		{"existing_zip_balanced", incompressibleZip, setting.ArtifactCompressionBalanced},
+	}
+
+	for _, tc := range cases {
+		b.Run(tc.name, func(b *testing.B) {
+			st := newTestLocalStorage(b)
+			origPath := "bench/orig.chunk"
+			_, err := st.Save(origPath, bytes.NewReader(tc.payload), int64(len(tc.payload)))
+			require.NoError(b, err)
+			b.SetBytes(int64(len(tc.payload)))
+			for b.Loop() {
+				art := &actions_model.ActionArtifact{
+					ID:                    100,
+					StoragePath:           origPath,
+					FileSize:              int64(len(tc.payload)),
+					FileCompressedSize:    int64(len(tc.payload)),
+					ContentEncodingOrType: actions_model.ContentTypeZip,
+				}
+				res, err := CompressArtifactIfBeneficial(ctx, st, art, tc.policy)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if res.Compressed {
+					_ = st.Delete(res.NewPath)
+				}
+			}
+		})
+	}
+}

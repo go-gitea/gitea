@@ -56,6 +56,9 @@ func init() {
 const (
 	ContentEncodingV3Gzip = "gzip"
 	ContentTypeZip        = "application/zip"
+
+	StorageEncodingNone         = ""
+	StorageEncodingZstdSeekable = "zstd-seekable"
 )
 
 // ActionArtifact is a file that is stored in the artifact storage.
@@ -80,6 +83,7 @@ type ActionArtifact struct {
 	//   * "application/zip" (ContentTypeZip), seems to be an abuse, fortunately there is no conflict, and it won't cause problems?
 	//   * "application/pdf", "text/html", etc.: real content type of the artifact
 	ContentEncodingOrType string `xorm:"content_encoding"`
+	StorageEncoding       string `xorm:"storage_encoding VARCHAR(32) NOT NULL DEFAULT ''"`
 
 	ArtifactPath string             `xorm:"index unique(runid_attempt_name_path)"` // The path to the artifact when runner uploads it
 	ArtifactName string             `xorm:"index unique(runid_attempt_name_path)"` // The name of the artifact when runner uploads it
@@ -87,6 +91,11 @@ type ActionArtifact struct {
 	CreatedUnix  timeutil.TimeStamp `xorm:"created"`
 	UpdatedUnix  timeutil.TimeStamp `xorm:"updated index"`
 	ExpiredUnix  timeutil.TimeStamp `xorm:"index"` // 0 means the artifact is kept forever
+}
+
+// IsZstdSeekable reports whether the stored object uses seekable Zstandard compression at rest.
+func (art *ActionArtifact) IsZstdSeekable() bool {
+	return art != nil && art.StorageEncoding == StorageEncodingZstdSeekable
 }
 
 const artifactKeepForever timeutil.TimeStamp = 0
@@ -219,11 +228,12 @@ func keepLatestAttemptArtifacts(arts []*ActionArtifact) []*ActionArtifact {
 type ActionArtifactMeta struct {
 	// The ID identifies the artifact group. The preview handler loads all files with the same run, attempt, and artifact name, then selects the requested file by path.
 	// It is the lowest row ID in the group query, legacy artifacts have one row per file.
-	ID           int64
-	ArtifactName string
-	FileSize     int64
-	Status       ArtifactStatus
-	ExpiredUnix  timeutil.TimeStamp
+	ID                 int64
+	ArtifactName       string
+	FileSize           int64
+	FileCompressedSize int64
+	Status             ArtifactStatus
+	ExpiredUnix        timeutil.TimeStamp
 }
 
 // ListUploadedArtifactsMetaByRunAttempt returns uploaded artifacts meta scoped to a specific run and attempt.
@@ -233,7 +243,7 @@ func ListUploadedArtifactsMetaByRunAttempt(ctx context.Context, repoID, runID, r
 	return arts, db.GetEngine(ctx).Table("action_artifact").
 		Where("repo_id=? AND run_id=? AND run_attempt_id=? AND (status=? OR status=?)", repoID, runID, runAttemptID, ArtifactStatusUploadConfirmed, ArtifactStatusExpired).
 		GroupBy("artifact_name").
-		Select("min(id) as id, artifact_name, sum(file_size) as file_size, max(status) as status, max(expired_unix) as expired_unix").
+		Select("min(id) as id, artifact_name, sum(file_size) as file_size, sum(file_compressed_size) as file_compressed_size, max(status) as status, max(expired_unix) as expired_unix").
 		Find(&arts)
 }
 

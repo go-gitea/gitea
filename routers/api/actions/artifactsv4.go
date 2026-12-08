@@ -362,6 +362,7 @@ func (r *artifactV4Routes) createArtifact(ctx *ArtifactContext) {
 		return
 	}
 	artifact.ContentEncodingOrType = encoding
+	artifact.StorageEncoding = actions_model.StorageEncodingNone
 	artifact.FileSize = 0
 	artifact.FileCompressedSize = 0
 
@@ -392,7 +393,7 @@ func (r *artifactV4Routes) createArtifact(ctx *ArtifactContext) {
 	}
 
 	if err := actions_model.UpdateArtifact(ctx, artifact,
-		"content_encoding", "file_size", "file_compressed_size", "storage_path", "status"); err != nil {
+		"content_encoding", "storage_encoding", "file_size", "file_compressed_size", "storage_path", "status"); err != nil {
 		log.Error("Error UpdateArtifactByID: %v", err)
 		ctx.HTTPError(http.StatusInternalServerError, "Error UpdateArtifactByID")
 		return
@@ -547,9 +548,11 @@ func (r *artifactV4Routes) finalizeDefaultArtifact(ctx *ArtifactContext, req *Fi
 	}
 
 	artifact.StoragePath = storagePath
+	artifact.StorageEncoding = actions_model.StorageEncodingNone
 	artifact.Status = actions_model.ArtifactStatusUploadConfirmed
-	if err := actions_model.UpdateArtifact(ctx, artifact,
-		"storage_path", "status", "file_size", "file_compressed_size"); err != nil {
+
+	if err := finalizeCompressedArtifactAndUpdate(ctx, r.fs, artifact,
+		"storage_path", "status", "file_size", "file_compressed_size", "storage_encoding"); err != nil {
 		log.Error("Error UpdateArtifact: %v", err)
 		ctx.HTTPError(http.StatusInternalServerError, "Error UpdateArtifact")
 		return
@@ -600,12 +603,39 @@ func (r *artifactV4Routes) finalizeAzureServeDirect(ctx *ArtifactContext, req *F
 	// Update artifact metadata and status now that the upload is confirmed.
 	artifact.FileSize = actualLength
 	artifact.FileCompressedSize = actualLength
+	artifact.StorageEncoding = actions_model.StorageEncodingNone
 	artifact.Status = actions_model.ArtifactStatusUploadConfirmed
-	if err := actions_model.UpdateArtifact(ctx, artifact, "file_size", "file_compressed_size", "status"); err != nil {
+
+	if err := finalizeCompressedArtifactAndUpdate(ctx, storage.ActionsArtifacts, artifact,
+		"storage_path", "file_size", "file_compressed_size", "storage_encoding", "status"); err != nil {
 		log.Error("Error UpdateArtifactByID: %v", err)
 		ctx.HTTPError(http.StatusInternalServerError, "Error UpdateArtifactByID")
 		return
 	}
+}
+
+func finalizeCompressedArtifactAndUpdate(ctx *ArtifactContext, st storage.ObjectStorage, artifact *actions_model.ActionArtifact, cols ...string) error {
+	compRes, compErr := actions.CompressArtifactIfBeneficial(ctx, st, artifact, setting.Actions.ArtifactStorageCompression)
+	if compErr != nil {
+		log.Warn("Error compressing artifact %d (%s), keeping original: %v", artifact.ID, artifact.ArtifactName, compErr)
+	} else if compRes.Compressed {
+		artifact.StoragePath = compRes.NewPath
+		artifact.FileCompressedSize = compRes.StoredSize
+		artifact.StorageEncoding = compRes.Encoding
+	}
+
+	if err := actions_model.UpdateArtifact(ctx, artifact, cols...); err != nil {
+		if compRes != nil && compRes.Compressed {
+			_ = st.Delete(compRes.NewPath)
+		}
+		return err
+	}
+	if compRes != nil && compRes.Compressed {
+		if err := st.Delete(compRes.OldPath); err != nil {
+			log.Warn("Error deleting uncompressed artifact %s: %v", compRes.OldPath, err)
+		}
+	}
+	return nil
 }
 
 func (r *artifactV4Routes) listArtifacts(ctx *ArtifactContext) {

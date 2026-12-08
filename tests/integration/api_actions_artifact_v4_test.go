@@ -1029,3 +1029,51 @@ func downloadRepoArtifactV4Content(t *testing.T, session *TestSession, archiveDo
 	resp = MakeRequest(t, req, http.StatusOK)
 	return resp.Body.String()
 }
+
+func TestActionsArtifactV4StorageCompression(t *testing.T) {
+	defer prepareTestEnvActionsArtifacts(t)()
+	defer test.MockVariableValue(&setting.Actions.ArtifactStorageCompression, setting.ArtifactCompressionBalanced)()
+
+	const (
+		runID  int64 = 792
+		jobID  int64 = 193
+		taskID int64 = 48
+	)
+	token, err := actions_service.CreateAuthorizationToken(taskID, runID, jobID)
+	require.NoError(t, err)
+
+	compressiblePayload := strings.Repeat("actions-artifact-compression-test-line-0123456789\n", 1000)
+	uploadTestArtifactFileV4(t, runID, jobID, token, "compressed-artifact", compressiblePayload)
+
+	artID := listArtifactIDForRunV4(t, runID, jobID, token, "compressed-artifact")
+	art := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: artID})
+	assert.Equal(t, actions_model.StorageEncodingZstdSeekable, art.StorageEncoding)
+	assert.Equal(t, int64(len(compressiblePayload)), art.FileSize)
+	assert.Less(t, art.FileCompressedSize, art.FileSize)
+
+	// GetSignedArtifactURL must return Gitea's decoding URL and serve exact original bytes.
+	req := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/GetSignedArtifactURL", toProtoJSON(&actions.GetSignedArtifactURLRequest{
+		Name:                    "compressed-artifact",
+		WorkflowRunBackendId:    strconv.FormatInt(runID, 10),
+		WorkflowJobRunBackendId: strconv.FormatInt(jobID, 10),
+	})).AddTokenAuth(token)
+	resp := MakeRequest(t, req, http.StatusOK)
+	var signResp actions.GetSignedArtifactURLResponse
+	require.NoError(t, protojson.Unmarshal(resp.Body.Bytes(), &signResp))
+	assert.Contains(t, signResp.SignedUrl, "DownloadArtifact")
+
+	// Full download matches byte-for-byte.
+	dlResp := MakeRequest(t, NewRequest(t, "GET", signResp.SignedUrl), http.StatusOK)
+	assert.Equal(t, compressiblePayload, dlResp.Body.String())
+
+	// Range request works transparently on seekable zstd.
+	rangeReq := NewRequest(t, "GET", signResp.SignedUrl)
+	rangeReq.Header.Set("Range", "bytes=100-199")
+	rangeResp := MakeRequest(t, rangeReq, http.StatusPartialContent)
+	assert.Equal(t, compressiblePayload[100:200], rangeResp.Body.String())
+
+	// Changing policy to none still allows reading previously compressed artifacts.
+	setting.Actions.ArtifactStorageCompression = setting.ArtifactCompressionNone
+	dlAfterDisable := MakeRequest(t, NewRequest(t, "GET", signResp.SignedUrl), http.StatusOK)
+	assert.Equal(t, compressiblePayload, dlAfterDisable.Body.String())
+}

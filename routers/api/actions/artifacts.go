@@ -436,7 +436,7 @@ func (ar artifactRoutes) getDownloadArtifactURL(ctx *ArtifactContext) {
 	var items []downloadArtifactResponseItem
 	for _, artifact := range artifacts {
 		var downloadURL string
-		if setting.Actions.ArtifactStorage.ServeDirect() {
+		if !artifact.IsZstdSeekable() && setting.Actions.ArtifactStorage.ServeDirect() {
 			u, err := ar.fs.ServeDirectURL(artifact.StoragePath, artifact.ArtifactName, ctx.Req.Method, nil)
 			if err != nil && !errors.Is(err, storage.ErrURLNotSupported) {
 				log.Error("Error getting serve direct url: %v", err)
@@ -504,7 +504,7 @@ func (ar artifactRoutes) downloadArtifact(ctx *ArtifactContext) {
 		return
 	}
 
-	fd, err := ar.fs.Open(artifact.StoragePath)
+	fd, err := actions_service.OpenArtifactReader(ar.fs, artifact)
 	if err != nil {
 		log.Error("Error opening file: %v", err)
 		ctx.HTTPError(http.StatusInternalServerError, err.Error())
@@ -517,6 +517,13 @@ func (ar artifactRoutes) downloadArtifact(ctx *ArtifactContext) {
 		ctx.Resp.Header().Set("Content-Encoding", "gzip")
 	}
 	log.Debug("[artifact] downloadArtifact, name: %s, path: %s, storage: %s, size: %d", artifact.ArtifactName, artifact.ArtifactPath, artifact.StoragePath, artifact.FileSize)
+	if artifact.IsZstdSeekable() {
+		httplib.ServeUserContentByReader(ctx.Req, ctx.Resp, artifact.FileSize, fd, httplib.ServeHeaderOptions{
+			Filename:     artifact.ArtifactName,
+			LastModified: artifact.CreatedUnix.AsLocalTime(),
+		})
+		return
+	}
 	ctx.ServeContent(fd, context.ServeHeaderOptions{
 		Filename:     artifact.ArtifactName,
 		LastModified: artifact.CreatedUnix.AsLocalTime(),

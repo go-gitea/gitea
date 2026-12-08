@@ -1842,6 +1842,11 @@
             "type": "integer",
             "x-go-name": "SizeInBytes"
           },
+          "stored_size_in_bytes": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "StoredSizeInBytes"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string",
