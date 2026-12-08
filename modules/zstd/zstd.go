@@ -60,9 +60,12 @@ func (r *Reader) Close() error {
 }
 
 type SeekableWriter struct {
-	buf []byte
-	n   int
-	w   *seekable.Writer
+	buf      []byte
+	n        int
+	w        *seekable.Writer
+	encoder  *zstd.Encoder
+	writeErr error
+	closeErr error
 }
 
 var _ io.WriteCloser = (*SeekableWriter)(nil)
@@ -72,6 +75,9 @@ var _ io.WriteCloser = (*SeekableWriter)(nil)
 // If it's too small, the compression ratio could be very bad, even no compression at all.
 // If it's too large, it could cost more traffic when reading the data partially from underlying storage.
 func NewSeekableWriter(w io.Writer, blockSize int, opts ...WriterOption) (*SeekableWriter, error) {
+	if blockSize <= 0 {
+		return nil, errors.New("seekable zstd block size must be positive")
+	}
 	zstdW, err := zstd.NewWriter(nil, opts...)
 	if err != nil {
 		return nil, err
@@ -79,16 +85,24 @@ func NewSeekableWriter(w io.Writer, blockSize int, opts ...WriterOption) (*Seeka
 
 	seekableW, err := seekable.NewWriter(w, zstdW)
 	if err != nil {
+		_ = zstdW.Close()
 		return nil, err
 	}
 
 	return &SeekableWriter{
-		buf: make([]byte, blockSize),
-		w:   seekableW,
+		buf:     make([]byte, blockSize),
+		w:       seekableW,
+		encoder: zstdW,
 	}, nil
 }
 
 func (w *SeekableWriter) Write(p []byte) (int, error) {
+	if w.w == nil {
+		return 0, io.ErrClosedPipe
+	}
+	if w.writeErr != nil {
+		return 0, w.writeErr
+	}
 	written := 0
 	for len(p) > 0 {
 		n := copy(w.buf[w.n:], p)
@@ -98,6 +112,7 @@ func (w *SeekableWriter) Write(p []byte) (int, error) {
 
 		if w.n == len(w.buf) {
 			if _, err := w.w.Write(w.buf); err != nil {
+				w.writeErr = err
 				return written, err
 			}
 			w.n = 0
@@ -107,17 +122,25 @@ func (w *SeekableWriter) Write(p []byte) (int, error) {
 }
 
 func (w *SeekableWriter) Close() error {
-	if w.n > 0 {
-		if _, err := w.w.Write(w.buf[:w.n]); err != nil {
-			return err
-		}
+	if w.w == nil {
+		return w.closeErr
 	}
-	return w.w.Close()
+	if w.writeErr == nil && w.n > 0 {
+		_, w.writeErr = w.w.Write(w.buf[:w.n])
+	}
+	w.closeErr = errors.Join(w.writeErr, w.w.Close(), w.encoder.Close())
+	w.w = nil
+	w.encoder = nil
+	w.buf = nil
+	w.n = 0
+	return w.closeErr
 }
 
 type SeekableReader struct {
-	r *seekable.Reader
-	c func() error
+	r        *seekable.Reader
+	decoder  *zstd.Decoder
+	c        func() error
+	closeErr error
 }
 
 var _ io.ReadSeekCloser = (*SeekableReader)(nil)
@@ -131,11 +154,13 @@ func NewSeekableReader(r io.ReadSeeker, opts ...ReaderOption) (*SeekableReader, 
 
 	seekableR, err := seekable.NewReader(r, zstdR)
 	if err != nil {
+		zstdR.Close()
 		return nil, err
 	}
 
 	ret := &SeekableReader{
-		r: seekableR,
+		r:       seekableR,
+		decoder: zstdR,
 	}
 	if closer, ok := r.(io.Closer); ok {
 		ret.c = closer.Close
@@ -145,21 +170,30 @@ func NewSeekableReader(r io.ReadSeeker, opts ...ReaderOption) (*SeekableReader, 
 }
 
 func (r *SeekableReader) Read(p []byte) (int, error) {
+	if r.r == nil {
+		return 0, io.ErrClosedPipe
+	}
 	return r.r.Read(p)
 }
 
 func (r *SeekableReader) Seek(offset int64, whence int) (int64, error) {
+	if r.r == nil {
+		return 0, io.ErrClosedPipe
+	}
 	return r.r.Seek(offset, whence)
 }
 
 func (r *SeekableReader) Close() error {
-	return errors.Join(
-		func() error {
-			if r.c != nil {
-				return r.c()
-			}
-			return nil
-		}(),
-		r.r.Close(),
-	)
+	if r.r == nil {
+		return r.closeErr
+	}
+	r.closeErr = r.r.Close()
+	r.decoder.Close()
+	if r.c != nil {
+		r.closeErr = errors.Join(r.closeErr, r.c())
+	}
+	r.r = nil
+	r.decoder = nil
+	r.c = nil
+	return r.closeErr
 }
