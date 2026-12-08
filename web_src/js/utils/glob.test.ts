@@ -1,5 +1,5 @@
 import globTestData from './glob.test.txt';
-import {globCompile} from './glob.ts';
+import {globCompile, globMatch} from './glob.ts';
 
 function loadGlobTestData(): {caseNames: string[], caseDataMap: Record<string, string>} {
   const fileLines = globTestData.split('\n');
@@ -123,4 +123,29 @@ test('GlobCompiler', () => {
   expect(globCompile('*/**/x', '/').regexpPattern).toBe('^[^/]*/.*/x$');
   expect(globCompile('[a-b][^-\\]]', '/').regexpPattern).toBe('^[a-b][^-\\]]$');
   expect(globCompile('.+^$()|', '/').regexpPattern).toBe('^\\.\\+\\^\\$\\(\\)\\|$');
+});
+
+test('GlobCompiler character class escapes', () => {
+  for (const {pattern, matches, misses} of [
+    {pattern: 'ci[\\-_]linux', matches: ['ci-linux', 'ci_linux'], misses: ['cixlinux']},
+    {pattern: 'ci[!\\-_]linux', matches: ['cixlinux'], misses: ['ci-linux', 'ci_linux']},
+    {pattern: '[a\\-c]', matches: ['a', '-', 'c'], misses: ['b']},
+    {pattern: '[a\\-]', matches: ['a', '-'], misses: [']']},
+    {pattern: '[\\\\x]', matches: ['\\', 'x'], misses: ['/']},
+    {pattern: '[\\]x]', matches: [']', 'x'], misses: ['[']},
+  ]) {
+    const compiled = globCompile(pattern, '/');
+    for (const input of matches) {
+      expect(compiled.regexp.test(input), `${pattern}: ${input}`).toBe(true);
+      expect(globMatch(input, pattern, '/'), `${pattern}: ${input}`).toBe(true);
+    }
+    for (const input of misses) {
+      expect(compiled.regexp.test(input), `${pattern}: ${input}`).toBe(false);
+      expect(globMatch(input, pattern, '/'), `${pattern}: ${input}`).toBe(false);
+    }
+  }
+  for (const pattern of ['[\\', '[a\\', '[\\]']) {
+    expect(() => globCompile(pattern)).toThrow();
+    expect(globMatch('a', pattern)).toBe(false);
+  }
 });
