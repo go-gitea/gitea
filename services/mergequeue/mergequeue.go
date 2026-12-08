@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -311,7 +310,7 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 	var failureReason issues_model.MergeQueueRemovalReason
 	type plannedRerun struct {
 		index int
-		runs  []*actions_model.ActionRun
+		runs  []runRerun
 	}
 	var reruns []plannedRerun
 	awaiting := make([]bool, len(built))
@@ -372,10 +371,8 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 		case i < len(group), failureReason != "" && i > failedAt: // it lands, or the removal rebuilds it
 		case headGreen && slices.Contains(awaiting[i+1:max(i+1, min(len(built), cfg.MaxEntriesToMerge))], true): // a later candidate may cover it
 		default:
-			if started, err := s.rerunFailedChecks(ctx, built[i], rerun.runs); err != nil {
+			if err := s.rerunFailedChecks(ctx, built[i], rerun.runs); err != nil {
 				return nil, err
-			} else if !started && (failureReason == "" || i < failedAt) {
-				failedAt, failureReason = i, issues_model.MergeQueueRemovedChecksFailed
 			}
 		}
 	}

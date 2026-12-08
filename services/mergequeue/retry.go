@@ -5,6 +5,7 @@ package mergequeue
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	actions_model "gitea.dev/models/actions"
@@ -15,14 +16,20 @@ import (
 	"gitea.dev/modules/glob"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 	webhook_module "gitea.dev/modules/webhook"
 	actions_service "gitea.dev/services/actions"
 )
 
 type checkRetry struct {
 	wait   bool                                 // a retry is possible or already running
-	reruns []*actions_model.ActionRun           // finished runs whose failed jobs to rerun
+	reruns []runRerun                           // finished runs to rerun
 	reason issues_model.MergeQueueRemovalReason // when not waiting
+}
+
+type runRerun struct {
+	run  *actions_model.ActionRun
+	jobs []*actions_model.ActionRunJob
 }
 
 // planCheckRetry traces each failed required status to the merge_group job that posted it. Anything else, such as an
@@ -33,8 +40,12 @@ func (s *queueState) planCheckRetry(ctx context.Context, entry *QueueEntry, stat
 	if retries == 0 {
 		return noRetry, nil
 	}
+	// a retry runs as the enqueuer, who may no longer merge
+	if !entry.Enqueuer.IsActive || entry.Enqueuer.ProhibitLogin {
+		return checkRetry{reason: issues_model.MergeQueueRemovedNotMergeable}, nil
+	}
 	if blocked, err := entry.IsBlocked(ctx, s.gitRepo, s.rule); err != nil || blocked {
-		return checkRetry{reason: issues_model.MergeQueueRemovedNotMergeable}, err // a retry runs as the enqueuer, who may no longer merge
+		return checkRetry{reason: issues_model.MergeQueueRemovedNotMergeable}, err
 	}
 	requiredGlobs := make([]glob.Glob, 0, len(required))
 	for _, context := range required {
@@ -43,31 +54,46 @@ func (s *queueState) planCheckRetry(ctx context.Context, entry *QueueEntry, stat
 		}
 	}
 	plan := checkRetry{wait: true}
-	runs := map[int64]*actions_model.ActionRun{}
+	type tracedRun struct {
+		run     *actions_model.ActionRun
+		attempt int64
+	}
+	runs := map[int64]tracedRun{}
 	for _, status := range statuses {
-		if !status.State.IsFailure() && !status.State.IsError() {
+		if !status.State.IsFailure() && !status.State.IsError() && !status.State.IsWarning() {
 			continue
 		}
 		if len(requiredGlobs) > 0 && !slices.ContainsFunc(requiredGlobs, func(g glob.Glob) bool { return g.Match(status.Context) }) {
 			continue
 		}
 		runID, jobID, ok := status.ParseGiteaActionsTargetURL(ctx)
-		if status.CreatorID != user_model.ActionsUserID || !ok {
+		if status.State.IsWarning() || status.CreatorID != user_model.ActionsUserID || !ok {
 			return noRetry, nil
 		}
-		run, has := runs[runID]
+		traced, has := runs[runID]
 		if !has {
-			var err error
-			if run, err = actions_model.GetRunByRepoAndID(ctx, s.repo.ID, runID); err != nil {
+			run, err := actions_model.GetRunByRepoAndID(ctx, s.repo.ID, runID)
+			if errors.Is(err, util.ErrNotExist) { // deleted, while its statuses stay
+				return noRetry, nil
+			} else if err != nil {
 				return noRetry, err
 			}
 			if run.Event != webhook_module.HookEventMergeGroup || run.CommitSHA != entry.GroupHeadSHA || actions_service.MergeQueueLandingPayload(run) != nil {
 				return noRetry, nil
 			}
-			runs[runID] = run
+			traced = tracedRun{run: run, attempt: 1} // a legacy run has no attempt records
+			if latest, has, err := run.GetLatestAttempt(ctx); err != nil {
+				return noRetry, err
+			} else if has {
+				traced.attempt = latest.Attempt
+			}
+			runs[runID] = traced
 		}
+		run := traced.run
 		job, err := actions_model.GetRunJobByRepoAndID(ctx, s.repo.ID, jobID)
-		if err != nil {
+		if errors.Is(err, util.ErrNotExist) {
+			return noRetry, nil
+		} else if err != nil {
 			return noRetry, err
 		}
 		if job.RunID != run.ID {
@@ -76,43 +102,41 @@ func (s *queueState) planCheckRetry(ctx context.Context, entry *QueueEntry, stat
 		if job.RunAttemptID != run.LatestAttemptID || !job.Status.IsDone() {
 			continue // a newer attempt reran it, or its status hasn't caught up; that status follows
 		}
-		attempt := int64(1) // a legacy run has no attempt records
-		if latest, has, err := run.GetLatestAttempt(ctx); err != nil {
-			return noRetry, err
-		} else if has {
-			attempt = latest.Attempt
-		}
-		if attempt > retries {
+		if traced.attempt > retries {
 			return noRetry, nil
 		}
-		if run.Status.IsDone() && !slices.Contains(plan.reruns, run) {
-			plan.reruns = append(plan.reruns, run) // a run still going is rerun once it finishes, which schedules the queue
+		if !run.Status.IsDone() || slices.ContainsFunc(plan.reruns, func(r runRerun) bool { return r.run == run }) {
+			continue // a run still going is rerun once it finishes, which schedules the queue
 		}
+		jobs, err := actions_model.GetLatestAttemptJobsByRun(ctx, run)
+		if err != nil {
+			return noRetry, err
+		}
+		failed := actions_service.GetFailedJobsForRerun(jobs)
+		if err := actions_service.ValidateRerun(ctx, run, s.repo, entry.Enqueuer, failed); errors.Is(err, util.ErrInvalidArgument) {
+			return noRetry, nil // such as a disabled workflow or the instance's rerun limit
+		} else if err != nil {
+			return noRetry, err
+		}
+		plan.reruns = append(plan.reruns, runRerun{run, failed})
 	}
 	return plan, nil
 }
 
-// rerunFailedChecks reports whether any run was rerun, so a candidate whose runs can't be is removed rather than stall.
-func (s *queueState) rerunFailedChecks(ctx context.Context, entry *QueueEntry, runs []*actions_model.ActionRun) (bool, error) {
+// rerunFailedChecks restarts the candidate's check timeout once a rerun starts. One that fails anyway, such as when a
+// person reran the run first, is left to the next pass or the timeout.
+func (s *queueState) rerunFailedChecks(ctx context.Context, entry *QueueEntry, reruns []runRerun) error {
 	rerun := false
-	for _, run := range runs {
-		jobs, err := actions_model.GetLatestAttemptJobsByRun(ctx, run)
-		if err != nil {
-			return false, err
-		}
-		failed := actions_service.GetFailedJobsForRerun(jobs)
-		if len(failed) == 0 {
-			continue // an empty list would rerun the whole run
-		}
-		if _, err := actions_service.RerunWorkflowRunJobs(ctx, s.repo, run, entry.Enqueuer, failed); err != nil {
-			log.Warn("Merge queue retry of run %d for pull request %d: %v", run.ID, entry.PullID, err)
+	for _, r := range reruns {
+		if _, err := actions_service.RerunWorkflowRunJobs(ctx, s.repo, r.run, entry.Enqueuer, r.jobs); err != nil {
+			log.Warn("Merge queue retry of run %d for pull request %d: %v", r.run.ID, entry.PullID, err)
 			continue
 		}
 		rerun = true
 	}
 	if !rerun {
-		return false, nil
+		return nil
 	}
 	entry.ChecksStartedUnix = timeutil.TimeStampNow()
-	return true, pull_model.UpdateMergeQueueEntry(ctx, entry.MergeQueueEntry)
+	return pull_model.UpdateMergeQueueEntry(ctx, entry.MergeQueueEntry)
 }

@@ -219,6 +219,26 @@ func TestMergeQueueDoesNotRetryOtherFailures(t *testing.T) {
 		unittest.AssertCount(t, &actions_model.ActionRunAttempt{RunID: run.ID}, 1)
 	})
 
+	t.Run("deleted run", func(t *testing.T) {
+		state, first, run := queueWithRetries(t)
+		setRunJob(t, first, run, "a", actions_model.StatusFailure, commitstatus.CommitStatusFailure)
+		setRunJob(t, first, run, "b", actions_model.StatusSuccess, commitstatus.CommitStatusSuccess)
+		_, err := db.DeleteByID[actions_model.ActionRun](t.Context(), run.ID)
+		require.NoError(t, err)
+		readyGroup(t, state)
+		assertRemoved(t, first.PullRequest, issues_model.MergeQueueRemovedChecksFailed)
+	})
+
+	t.Run("inactive enqueuer", func(t *testing.T) {
+		state, first, run := queueWithRetries(t)
+		setRunJob(t, first, run, "a", actions_model.StatusFailure, commitstatus.CommitStatusFailure)
+		setRunJob(t, first, run, "b", actions_model.StatusSuccess, commitstatus.CommitStatusSuccess)
+		first.Enqueuer.IsActive = false
+		readyGroup(t, state)
+		assertRemoved(t, first.PullRequest, issues_model.MergeQueueRemovedNotMergeable)
+		unittest.AssertCount(t, &actions_model.ActionRunAttempt{RunID: run.ID}, 1)
+	})
+
 	t.Run("rerun refused", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.Actions.MaxRerunAttempts, 1)()
 		state, first, run := queueWithRetries(t)
