@@ -15,6 +15,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/private"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/contexttest"
 
@@ -25,13 +26,15 @@ import (
 func TestPreReceiveActionsProtectedBranch(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	for _, tc := range []struct {
-		name       string
-		protection git_model.ProtectedBranch
-		forcePush  bool
-		allowed    bool
+		name         string
+		protection   git_model.ProtectedBranch
+		forcePush    bool
+		allowed      bool
+		errorMessage string
 	}{
 		{name: "push", protection: git_model.ProtectedBranch{CanPush: true}, allowed: true},
 		{name: "push allowlist", protection: git_model.ProtectedBranch{CanPush: true, EnableWhitelist: true}},
+		{name: "unsigned commit", protection: git_model.ProtectedBranch{CanPush: true, RequireSignedCommits: true}, errorMessage: "Branch probe is protected from unverified commit 1032bbf17fbc0d9c95bb5418dabe8f8c99278700"},
 		{name: "force push", protection: git_model.ProtectedBranch{CanPush: true, CanForcePush: true}, forcePush: true, allowed: true},
 		{name: "force push allowlist", protection: git_model.ProtectedBranch{CanPush: true, CanForcePush: true, EnableForcePushAllowlist: true}, forcePush: true},
 	} {
@@ -63,7 +66,7 @@ func TestPreReceiveActionsProtectedBranch(t *testing.T) {
 			if tc.allowed {
 				assert.False(t, ctx.Written(), resp.Body.String())
 			} else {
-				assert.Contains(t, resp.Body.String(), "Not allowed to")
+				assert.Contains(t, resp.Body.String(), util.IfZero(tc.errorMessage, "Not allowed to"))
 			}
 		})
 	}
