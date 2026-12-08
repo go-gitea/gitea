@@ -50,53 +50,60 @@ func CleanupArtifacts(taskCtx context.Context) error {
 	return cleanNeedDeleteArtifacts(taskCtx)
 }
 
-func cleanExpiredArtifacts(taskCtx context.Context) error {
-	artifacts, err := actions_model.ListNeedExpiredArtifacts(taskCtx)
-	if err != nil {
-		return err
-	}
-	log.Info("Found %d expired Actions artifacts", len(artifacts))
-	for _, artifact := range artifacts {
-		if err := actions_model.SetArtifactExpired(taskCtx, artifact.ID); err != nil {
-			log.Error("Cannot set artifact %d expired: %v", artifact.ID, err)
-			continue
-		}
-		if err := storage.ActionsArtifacts.Delete(artifact.StoragePath); err != nil {
-			log.Error("Cannot delete artifact %d: %v", artifact.ID, err)
-			// go on
-		}
-		log.Info("Actions artifact %d is deleted (due to expiration)", artifact.ID)
-	}
-	return nil
-}
-
-// deleteArtifactBatchSize is the batch size of deleting artifacts
+// deleteArtifactBatchSize bounds the rows retained by each cleanup pass.
 const deleteArtifactBatchSize = 100
 
+func cleanExpiredArtifacts(taskCtx context.Context) error {
+	cutoff := timeutil.TimeStampNow()
+	return processArtifactCleanupBatches(taskCtx,
+		func(ctx context.Context, afterID int64) ([]*actions_model.ActionArtifact, error) {
+			return actions_model.ListNeedExpiredArtifacts(ctx, afterID, cutoff, deleteArtifactBatchSize)
+		},
+		func(ctx context.Context, art *actions_model.ActionArtifact) (bool, error) {
+			return actions_model.SetArtifactExpired(ctx, art, cutoff)
+		})
+}
+
 func cleanNeedDeleteArtifacts(taskCtx context.Context) error {
+	return processArtifactCleanupBatches(taskCtx,
+		func(ctx context.Context, afterID int64) ([]*actions_model.ActionArtifact, error) {
+			return actions_model.ListPendingDeleteArtifacts(ctx, afterID, deleteArtifactBatchSize)
+		}, actions_model.SetArtifactDeleted)
+}
+
+func processArtifactCleanupBatches(ctx context.Context, list func(context.Context, int64) ([]*actions_model.ActionArtifact, error), mark func(context.Context, *actions_model.ActionArtifact) (bool, error)) error {
+	var afterID int64
 	for {
-		artifacts, err := actions_model.ListPendingDeleteArtifacts(taskCtx, deleteArtifactBatchSize)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		artifacts, err := list(ctx, afterID)
 		if err != nil {
 			return err
 		}
-		log.Info("Found %d Actions artifacts pending deletion", len(artifacts))
 		for _, artifact := range artifacts {
-			if err := actions_model.SetArtifactDeleted(taskCtx, artifact.ID); err != nil {
-				log.Error("Cannot set artifact %d deleted: %v", artifact.ID, err)
+			afterID = artifact.ID // a failed row cannot starve later rows in this pass
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			changed, err := mark(ctx, artifact)
+			if err != nil {
+				log.Error("Cannot mark artifact %d for cleanup: %v", artifact.ID, err)
+				continue
+			}
+			if !changed {
 				continue
 			}
 			if err := storage.ActionsArtifacts.Delete(artifact.StoragePath); err != nil {
 				log.Error("Cannot delete artifact %d: %v", artifact.ID, err)
-				// go on
+				continue
 			}
-			log.Info("Actions artifact %d is deleted (due to pending deletion)", artifact.ID)
+			log.Info("Actions artifact %d is deleted", artifact.ID)
 		}
 		if len(artifacts) < deleteArtifactBatchSize {
-			log.Debug("No more Actions artifacts pending deletion")
-			break
+			return nil
 		}
 	}
-	return nil
 }
 
 const deleteLogBatchSize = 100

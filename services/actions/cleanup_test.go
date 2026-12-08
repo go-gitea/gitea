@@ -6,6 +6,7 @@ package actions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/storage"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
 
@@ -147,10 +149,70 @@ func TestCleanupRetentionZeroKeepsForever(t *testing.T) {
 			Update(&actions_model.ActionArtifact{Status: actions_model.ArtifactStatusUploadConfirmed})
 		require.NoError(t, err)
 		require.NoError(t, actions_model.UpdateArtifact(t.Context(), &actions_model.ActionArtifact{ID: past.ID, ExpiredUnix: 1}, "expired_unix"))
-		expiring, err := actions_model.ListNeedExpiredArtifacts(t.Context())
+		expiring, err := actions_model.ListNeedExpiredArtifacts(t.Context(), 0, timeutil.TimeStampNow(), 100)
 		require.NoError(t, err)
 		ids := container.FilterSlice(expiring, func(a *actions_model.ActionArtifact) (int64, bool) { return a.ID, true })
 		assert.NotContains(t, ids, art.ID)
 		assert.Contains(t, ids, past.ID)
 	})
+}
+
+type recordingArtifactCleanupStorage struct {
+	storage.ObjectStorage
+	deleted []string
+}
+
+func (s *recordingArtifactCleanupStorage) Delete(path string) error {
+	s.deleted = append(s.deleted, path)
+	return nil
+}
+
+func TestArtifactCleanupBatches(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	_, err := db.GetEngine(t.Context()).Exec("DELETE FROM action_artifact")
+	require.NoError(t, err)
+	cutoff := timeutil.TimeStampNow()
+	const count = 205
+	rows := make([]*actions_model.ActionArtifact, 0, count)
+	for i := range count {
+		rows = append(rows, &actions_model.ActionArtifact{RunID: 1234567, ArtifactName: fmt.Sprintf("batch-%d", i), ArtifactPath: "artifact", StoragePath: fmt.Sprintf("stored-%d", i), Status: actions_model.ArtifactStatusUploadConfirmed, ExpiredUnix: cutoff - 1})
+	}
+	for i := 0; i < len(rows); i += 50 {
+		_, err = db.GetEngine(t.Context()).Insert(rows[i:min(i+50, len(rows))])
+		require.NoError(t, err)
+	}
+	first, err := actions_model.ListNeedExpiredArtifacts(t.Context(), 0, cutoff, 100)
+	require.NoError(t, err)
+	require.Len(t, first, 100)
+	second, err := actions_model.ListNeedExpiredArtifacts(t.Context(), first[99].ID, cutoff, 100)
+	require.NoError(t, err)
+	require.Len(t, second, 100)
+	require.Greater(t, second[0].ID, first[99].ID)
+	// A renewed artifact must not be marked or deleted using an earlier selection.
+	renewed := first[0]
+	require.NoError(t, actions_model.UpdateArtifact(t.Context(), &actions_model.ActionArtifact{ID: renewed.ID, ExpiredUnix: cutoff + 3600}, "expired_unix"))
+	changed, err := actions_model.SetArtifactExpired(t.Context(), first[0], cutoff)
+	require.NoError(t, err)
+	require.False(t, changed)
+	// Simulate a whole batch of failing rows; the next batch must still be handled.
+	st := &recordingArtifactCleanupStorage{ObjectStorage: storage.ActionsArtifacts}
+	defer test.MockVariableValue(&storage.ActionsArtifacts, storage.ObjectStorage(st))()
+	failBefore := first[99].ID
+	require.NoError(t, processArtifactCleanupBatches(t.Context(), func(ctx context.Context, afterID int64) ([]*actions_model.ActionArtifact, error) {
+		return actions_model.ListNeedExpiredArtifacts(ctx, afterID, cutoff, deleteArtifactBatchSize)
+	}, func(ctx context.Context, art *actions_model.ActionArtifact) (bool, error) {
+		if art.ID <= failBefore {
+			return false, errors.New("injected mark failure")
+		}
+		return actions_model.SetArtifactExpired(ctx, art, cutoff)
+	}))
+	require.Len(t, st.deleted, 105)
+	require.NotContains(t, st.deleted, renewed.StoragePath)
+	remaining, err := actions_model.ListNeedExpiredArtifacts(t.Context(), 0, cutoff, 100)
+	require.NoError(t, err)
+	require.Len(t, remaining, 99)
+	st.deleted = nil
+	require.NoError(t, cleanExpiredArtifacts(t.Context()))
+	require.Len(t, st.deleted, 99)
+	require.NotContains(t, st.deleted, renewed.StoragePath)
 }
