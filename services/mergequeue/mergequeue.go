@@ -327,7 +327,15 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 				ready = i + 1
 			}
 		case state.IsFailure() || state.IsError():
-			reason = issues_model.MergeQueueRemovedChecksFailed
+			retrying, err := s.retryFailedChecks(ctx, entry)
+			if err != nil {
+				return nil, err
+			}
+			if !retrying {
+				reason = issues_model.MergeQueueRemovedChecksFailed
+			} else if entry.ChecksStartedUnix.AddDuration(timeout) <= timeutil.TimeStampNow() {
+				reason = issues_model.MergeQueueRemovedChecksTimeout
+			}
 		case entry.ChecksStartedUnix.AddDuration(timeout) <= timeutil.TimeStampNow():
 			reason = issues_model.MergeQueueRemovedChecksTimeout
 		}

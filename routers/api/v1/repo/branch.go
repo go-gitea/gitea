@@ -1323,6 +1323,7 @@ func applyMergeQueueOption(ctx *context.APIContext, pb *git_model.ProtectedBranc
 		cfg.MinEntriesToMergeWaitMinutes = optional.FromPtr(opt.MinEntriesToMergeWaitMinutes).ValueOrDefault(cfg.MinEntriesToMergeWaitMinutes)
 		cfg.GroupingStrategy = git_model.MergeQueueGroupingStrategy(string(optional.FromPtr(opt.GroupingStrategy).ValueOrDefault(api.MergeQueueGroupingStrategy(cfg.GroupingStrategy))))
 		cfg.CheckResponseTimeoutMinutes = optional.FromPtr(opt.CheckResponseTimeoutMinutes).ValueOrDefault(cfg.CheckResponseTimeoutMinutes)
+		cfg.RetryFailedChecks = optional.FromPtr(opt.RetryFailedChecks).ValueOrDefault(cfg.RetryFailedChecks)
 		cfg.TestNeutralFilePatterns = optional.FromPtr(opt.TestNeutralFilePatterns).ValueOrDefault(cfg.TestNeutralFilePatterns)
 		cfg.LandingWorkflow = optional.FromPtr(opt.LandingWorkflow).ValueOrDefault(cfg.LandingWorkflow)
 		cfg.LandingTagPatterns = optional.FromPtr(opt.LandingTagPatterns).ValueOrDefault(cfg.LandingTagPatterns)

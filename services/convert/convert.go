@@ -221,6 +221,7 @@ func ToBranchProtection(ctx context.Context, bp *git_model.ProtectedBranch, repo
 			MinEntriesToMergeWaitMinutes: queueConfig.MinEntriesToMergeWaitMinutes,
 			GroupingStrategy:             api.MergeQueueGroupingStrategy(queueConfig.GroupingStrategy),
 			CheckResponseTimeoutMinutes:  queueConfig.CheckResponseTimeoutMinutes,
+			RetryFailedChecks:            queueConfig.RetryFailedChecks,
 			TestNeutralFilePatterns:      queueConfig.TestNeutralFilePatterns,
 			LandingWorkflow:              queueConfig.LandingWorkflow,
 			LandingTagPatterns:           queueConfig.LandingTagPatterns,

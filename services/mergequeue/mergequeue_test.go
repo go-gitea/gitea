@@ -131,6 +131,50 @@ func TestMergeQueueAllGreen(t *testing.T) {
 	assertRemoved(t, next.PullRequest, issues_model.MergeQueueRemovedChecksFailed)
 }
 
+func TestMergeQueueRetriesFailedChecks(t *testing.T) {
+	defer test.MockVariableValue(&actions_service.EmitJobsIfReadyByRun, func(int64) error { return nil })()
+	state := queueWithPendingChecks(t)
+	ctx, first := t.Context(), state.entries[0]
+	state.rule.EnableStatusCheck = true
+	state.rule.MergeQueue = git_model.DefaultMergeQueueConfig()
+	state.rule.MergeQueue.CheckResponseTimeoutMinutes, state.rule.MergeQueue.RetryFailedChecks = 180, 1
+
+	run := &actions_model.ActionRun{
+		Title: "ci", RepoID: state.repo.ID, OwnerID: state.repo.OwnerID, WorkflowID: "ci.yml", TriggerUserID: first.EnqueuerID,
+		Ref: first.GroupRef, CommitSHA: first.GroupHeadSHA, Event: webhook_module.HookEventMergeGroup, TriggerEvent: string(webhook_module.HookEventMergeGroup),
+		EventPayload: `{"action":"checks_requested"}`, WorkflowRepoID: state.repo.ID, WorkflowCommitSHA: first.GroupHeadSHA,
+	}
+	require.NoError(t, actions_service.PrepareRunAndInsert(ctx, []byte("on: merge_group\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n"), run, nil))
+	finish := func(attemptID int64, job string, status actions_model.Status) {
+		t.Helper()
+		runJob := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{RunAttemptID: attemptID, JobID: job})
+		runJob.Status = status
+		_, err := actions_model.UpdateRunJob(ctx, runJob, nil, "status")
+		require.NoError(t, err)
+	}
+
+	// a failed job in a run still going waits for the run, since only a finished run can be rerun
+	finish(run.LatestAttemptID, "a", actions_model.StatusFailure)
+	finish(run.LatestAttemptID, "b", actions_model.StatusRunning)
+	checkQueueStatus(t, state, first, commitstatus.CommitStatusFailure, pull_model.MergeQueueStateAwaitingChecks)
+	unittest.AssertCount(t, &actions_model.ActionRunAttempt{RunID: run.ID}, 1)
+
+	finish(run.LatestAttemptID, "b", actions_model.StatusSuccess)
+	readyGroup(t, state)
+	retried := unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: first.ID, State: pull_model.MergeQueueStateAwaitingChecks})
+	assert.Greater(t, retried.ChecksStartedUnix, timeutil.TimeStampNow().AddDuration(-time.Minute))
+	run = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: run.ID})
+	attempt := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunAttempt{ID: run.LatestAttemptID})
+	assert.EqualValues(t, 2, attempt.Attempt)
+	assert.NotEqual(t, actions_model.StatusFailure, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{RunAttemptID: attempt.ID, JobID: "a"}).Status)
+
+	// out of retries
+	finish(attempt.ID, "a", actions_model.StatusFailure)
+	setQueueCheck(t, first, commitstatus.CommitStatusFailure)
+	readyGroup(t, state)
+	assertRemoved(t, first.PullRequest, issues_model.MergeQueueRemovedChecksFailed)
+}
+
 func prepareQueuePulls(t *testing.T, branch string, minEntries int) (*git_model.ProtectedBranch, *issues_model.PullRequest, *issues_model.PullRequest) {
 	t.Helper()
 	require.NoError(t, unittest.PrepareTestDatabase())

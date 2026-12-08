@@ -15,6 +15,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/repository"
+	webhook_module "gitea.dev/modules/webhook"
 	actions_service "gitea.dev/services/actions"
 	notify_service "gitea.dev/services/notify"
 
@@ -86,5 +87,10 @@ func (*notifier) WorkflowRunStatusUpdate(ctx context.Context, repo *repo_model.R
 	}
 	if payload := actions_service.MergeQueueLandingPayload(run); payload != nil {
 		addToQueue(repo.ID, git.RefName(payload.MergeGroup.BaseRef).BranchName()) // a run that ended without a result fails the attempt
+	} else if run.Event == webhook_module.HookEventMergeGroup {
+		// a failed check waits for its run to finish before the queue can rerun it
+		if err := scheduleQueues(ctx, builder.Eq{"repo_id": repo.ID, "group_head_sha": run.CommitSHA}); err != nil {
+			log.Error("WorkflowRunStatusUpdate: %v", err)
+		}
 	}
 }
