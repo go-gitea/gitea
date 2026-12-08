@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	mathrand "math/rand/v2"
 	"net/http"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/zstd"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -368,5 +370,42 @@ func TestArtifactCompressionConcurrency(t *testing.T) {
 			}
 			require.Zero(t, artifactCompressionActive.Load())
 		})
+	}
+}
+
+func TestArtifactMaximumLowerMemoryCompatibility(t *testing.T) {
+	randomBlock := make([]byte, artifactMaximumBlockSize/2)
+	rng := mathrand.New(mathrand.NewPCG(123, 456))
+	for i := range randomBlock {
+		randomBlock[i] = byte(rng.Uint32())
+	}
+	// Uniform byte frequencies do not imply incompressibility: long-distance
+	// repeats must still benefit from maximum-effort encoding.
+	payloads := [][]byte{bytes.Repeat(randomBlock, 4), bytes.Repeat([]byte("source file and workflow log line\n"), 40000), append(append([]byte{}, randomBlock...), bytes.Repeat([]byte("compressible"), 100000)...)}
+	opts, err := artifactCompressionWriterOptions(setting.ArtifactCompressionMaximum)
+	require.NoError(t, err)
+	for _, payload := range payloads {
+		encode := func(opts []zstd.WriterOption) []byte {
+			var buf bytes.Buffer
+			w, err := zstd.NewSeekableWriter(&buf, artifactMaximumBlockSize, opts...)
+			require.NoError(t, err)
+			_, err = w.Write(payload)
+			require.NoError(t, err)
+			require.NoError(t, w.Close())
+			return buf.Bytes()
+		}
+		old := encode([]zstd.WriterOption{zstd.WithEncoderLevel(zstd.SpeedBestCompression), zstd.WithEncoderConcurrency(1), zstd.WithWindowSize(4 * 1024 * 1024)})
+		actual := encode(opts)
+		require.Equal(t, old, actual)
+		r, err := zstd.NewSeekableReader(bytes.NewReader(actual), zstd.WithDecoderConcurrency(1))
+		require.NoError(t, err)
+		offset := int64(artifactMaximumBlockSize - 128)
+		_, err = r.Seek(offset, io.SeekStart)
+		require.NoError(t, err)
+		got := make([]byte, 256)
+		_, err = io.ReadFull(r, got)
+		require.NoError(t, err)
+		require.Equal(t, payload[offset:offset+256], got)
+		require.NoError(t, r.Close())
 	}
 }

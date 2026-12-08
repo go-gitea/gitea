@@ -83,6 +83,7 @@ func artifactCompressionWriterOptions(policy setting.ArtifactCompressionPolicy) 
 		return []zstd.WriterOption{
 			zstd.WithEncoderLevel(zstd.SpeedBestCompression),
 			zstd.WithEncoderConcurrency(1),
+			zstd.WithLowerEncoderMem(true),
 			zstd.WithWindowSize(4 * 1024 * 1024), // 4 MiB
 		}, nil
 	default:
