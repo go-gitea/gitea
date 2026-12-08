@@ -20,6 +20,7 @@ import (
 
 	activities_model "gitea.dev/models/activities"
 	"gitea.dev/models/asymkey"
+	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	"gitea.dev/models/gituser"
 	issues_model "gitea.dev/models/issues"
@@ -214,24 +215,35 @@ func TestMailsSkipBots(t *testing.T) {
 
 func TestMailMergeQueueRemoval(t *testing.T) {
 	prepareMailerTest(t)
-	var recipients, bodies []string
-	defer test.MockVariableValue(&SendAsync, func(msgs ...*sender_service.Message) {
-		for _, msg := range msgs {
-			recipients, bodies = append(recipients, msg.To), append(bodies, msg.Body)
-		}
-	})()
+	var msgs []*sender_service.Message
+	defer test.MockVariableValue(&SendAsync, func(sent ...*sender_service.Message) { msgs = append(msgs, sent...) })()
 	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
 	require.NoError(t, pr.LoadIssue(t.Context()))
 	require.NoError(t, pr.Issue.LoadPoster(t.Context()))
 	enqueuer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
 	notifier := NewNotifier()
+	remove := func(reason issues_model.MergeQueueRemovalReason) {
+		t.Helper()
+		_, err := issues_model.CreatePullRequestComment(t.Context(), issues_model.CommentTypePRRemovedFromMergeQueue, pr, enqueuer, string(reason))
+		require.NoError(t, err)
+		notifier.PullRequestMergeQueueChanged(t.Context(), enqueuer, pr, api.HookIssueDequeued, reason)
+	}
 
-	notifier.PullRequestMergeQueueChanged(t.Context(), enqueuer, pr, api.HookIssueDequeued, issues_model.MergeQueueRemovedByUser)
-	assert.Empty(t, recipients)
+	remove(issues_model.MergeQueueRemovedByUser)
+	assert.Empty(t, msgs)
 
-	notifier.PullRequestMergeQueueChanged(t.Context(), enqueuer, pr, api.HookIssueDequeued, issues_model.MergeQueueRemovedChecksFailed)
-	assert.ElementsMatch(t, []string{pr.Issue.Poster.Email, enqueuer.Email}, recipients)
-	assert.Contains(t, bodies[0], "Removed from the merge queue because its required checks failed.")
+	remove(issues_model.MergeQueueRemovedChecksFailed)
+	require.Len(t, msgs, 2)
+	assert.ElementsMatch(t, []string{pr.Issue.Poster.Email, enqueuer.Email}, []string{msgs[0].To, msgs[1].To})
+	assert.Contains(t, msgs[0].Body, "Removed from the merge queue because required checks failed on its merge group.")
+
+	// a muted repository, and a later removal threaded as its own message
+	_, err := db.GetEngine(t.Context()).Where("user_id = ? AND repo_id = ?", enqueuer.ID, pr.Issue.RepoID).Cols("mode").Update(&repo_model.Watch{Mode: repo_model.WatchModeDont})
+	require.NoError(t, err)
+	remove(issues_model.MergeQueueRemovedConflict)
+	require.Len(t, msgs, 3)
+	assert.Equal(t, pr.Issue.Poster.Email, msgs[2].To)
+	assert.NotEqual(t, msgs[0].Headers["Message-ID"], msgs[2].Headers["Message-ID"])
 }
 
 func TestComposeIssueMessage(t *testing.T) {

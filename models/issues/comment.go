@@ -1313,8 +1313,18 @@ const (
 	MergeQueueRemovedCleared       MergeQueueRemovalReason = "queue_cleared"
 )
 
-// NeedsAuthor reports whether the queue removed the pull request on its own for something its author has to fix.
-func (r MergeQueueRemovalReason) NeedsAuthor() bool {
+// GetLatestIssueCommentByType returns the issue's newest comment of the type, nil if there is none.
+func GetLatestIssueCommentByType(ctx context.Context, issueID int64, tp CommentType) (*Comment, error) {
+	comment := &Comment{}
+	has, err := db.GetEngine(ctx).Where("issue_id = ? AND type = ?", issueID, tp).Desc("id").Get(comment)
+	if err != nil || !has {
+		return nil, err
+	}
+	return comment, nil
+}
+
+// NotifiesAuthor reports whether the queue removed the pull request on its own, so its author and enqueuer hear why.
+func (r MergeQueueRemovalReason) NotifiesAuthor() bool {
 	return slices.Contains([]MergeQueueRemovalReason{MergeQueueRemovedChecksFailed, MergeQueueRemovedChecksTimeout, MergeQueueRemovedConflict, MergeQueueRemovedNotMergeable}, r)
 }
 
