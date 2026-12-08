@@ -189,7 +189,7 @@ func artifactsTotalSize(artifacts []*actions_model.ActionArtifact) (size int64) 
 }
 
 func openArtifactV4ZipReader(artifact *actions_model.ActionArtifact) (storage.Object, *zip.Reader, error) {
-	obj, err := storage.ActionsArtifacts.Open(artifact.StoragePath)
+	obj, err := storage.OpenArtifact(storage.ActionsArtifacts, artifact.StoragePath)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -465,7 +465,7 @@ func serveArtifactPreviewRaw(ctx *context_module.Base, artifactID int64, filePat
 		return util.ErrNotExist
 	}
 	artifact := artifacts[idx]
-	obj, err := storage.ActionsArtifacts.Open(artifact.StoragePath)
+	obj, err := storage.OpenArtifact(storage.ActionsArtifacts, artifact.StoragePath)
 	if err != nil {
 		return err
 	}
@@ -567,7 +567,7 @@ func ArtifactsDownloadView(ctx *context_module.Context) {
 	defer zipWriter.Close()
 
 	writeArtifactToZip := func(art *actions_model.ActionArtifact) error {
-		f, err := storage.ActionsArtifacts.Open(art.StoragePath)
+		f, err := storage.OpenArtifact(storage.ActionsArtifacts, art.StoragePath)
 		if err != nil {
 			return fmt.Errorf("ActionsArtifacts.Open: %w", err)
 		}

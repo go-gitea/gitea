@@ -23,6 +23,9 @@ func IsArtifactV4(art *actions_model.ActionArtifact) bool {
 }
 
 func GetArtifactV4ServeDirectURL(art *actions_model.ActionArtifact, method string) (string, error) {
+	if storage.IsCompressedArtifact(art.StoragePath) {
+		return "", storage.ErrURLNotSupported
+	}
 	contentType := art.ContentEncodingOrType
 	u, err := storage.ActionsArtifacts.ServeDirectURL(art.StoragePath, art.ArtifactPath, method, &storage.ServeDirectOptions{ContentType: contentType})
 	if err != nil {
@@ -32,7 +35,7 @@ func GetArtifactV4ServeDirectURL(art *actions_model.ActionArtifact, method strin
 }
 
 func DownloadArtifactV4ServeDirect(ctx *context.Base, art *actions_model.ActionArtifact) bool {
-	if !setting.Actions.ArtifactStorage.ServeDirect() {
+	if !setting.Actions.ArtifactStorage.ServeDirect() || storage.IsCompressedArtifact(art.StoragePath) {
 		return false
 	}
 	u, err := GetArtifactV4ServeDirectURL(art, ctx.Req.Method)
@@ -45,7 +48,7 @@ func DownloadArtifactV4ServeDirect(ctx *context.Base, art *actions_model.ActionA
 }
 
 func DownloadArtifactV4ReadStorage(ctx *context.Base, art *actions_model.ActionArtifact) error {
-	f, err := storage.ActionsArtifacts.Open(art.StoragePath)
+	f, err := storage.OpenArtifact(storage.ActionsArtifacts, art.StoragePath)
 	if err != nil {
 		return err
 	}

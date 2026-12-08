@@ -4,6 +4,7 @@
 package integration
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
@@ -1028,4 +1029,66 @@ func downloadRepoArtifactV4Content(t *testing.T, session *TestSession, archiveDo
 	req = NewRequest(t, "GET", resp.Header().Get("Location"))
 	resp = MakeRequest(t, req, http.StatusOK)
 	return resp.Body.String()
+}
+
+func TestActionsArtifactV4StorageCompression(t *testing.T) {
+	defer prepareTestEnvActionsArtifacts(t)()
+	defer test.MockVariableValue(&setting.Actions.ArtifactStorageCompression, "maximum")()
+	if setting.Actions.ArtifactStorage.Type == setting.AzureBlobStorageType {
+		defer test.MockVariableValue(&setting.Actions.ArtifactStorage.AzureBlobConfig.ServeDirect, false)()
+	}
+	token, err := actions_service.CreateAuthorizationToken(48, 792, 193)
+	require.NoError(t, err)
+	const name = "compressed-storage-report"
+	const service = "/twirp/github.actions.results.api.v1.ArtifactService/"
+	text := strings.Repeat("report line for compressed storage\n", 10000)
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	f, err := w.CreateHeader(&zip.FileHeader{Name: "report.txt", Method: zip.Store})
+	require.NoError(t, err)
+	_, err = io.WriteString(f, text)
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	original := b.Bytes()
+	resp := MakeRequest(t, NewRequestWithBody(t, "POST", service+"CreateArtifact", toProtoJSON(&actions.CreateArtifactRequest{Version: 4, Name: name, WorkflowRunBackendId: "792", WorkflowJobRunBackendId: "193"})).AddTokenAuth(token), http.StatusOK)
+	var create actions.CreateArtifactResponse
+	require.NoError(t, protojson.Unmarshal(resp.Body.Bytes(), &create))
+	require.True(t, create.Ok)
+	MakeRequest(t, NewRequestWithBody(t, "PUT", create.SignedUploadUrl+"&comp=appendBlock", bytes.NewReader(original)), http.StatusCreated)
+	digest := sha256.Sum256(original)
+	resp = MakeRequest(t, NewRequestWithBody(t, "POST", service+"FinalizeArtifact", toProtoJSON(&actions.FinalizeArtifactRequest{Name: name, Size: int64(len(original)), Hash: wrapperspb.String("sha256:" + hex.EncodeToString(digest[:])), WorkflowRunBackendId: "792", WorkflowJobRunBackendId: "193"})).AddTokenAuth(token), http.StatusOK)
+	var finalized actions.FinalizeArtifactResponse
+	require.NoError(t, protojson.Unmarshal(resp.Body.Bytes(), &finalized))
+	require.True(t, finalized.Ok)
+	art := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: finalized.ArtifactId})
+	require.True(t, storage.IsCompressedArtifact(art.StoragePath))
+	require.Equal(t, int64(len(original)), art.FileSize)
+	require.Equal(t, int64(len(original)), art.FileCompressedSize)
+	physical, err := storage.ActionsArtifacts.Stat(art.StoragePath)
+	require.NoError(t, err)
+	require.Less(t, physical.Size(), art.FileSize*99/100)
+	// Previously stored artifacts must stay readable when the write policy changes.
+	setting.Actions.ArtifactStorageCompression = "none"
+	if setting.Actions.ArtifactStorage.Type == setting.AzureBlobStorageType {
+		setting.Actions.ArtifactStorage.AzureBlobConfig.ServeDirect = true
+	}
+	if setting.Actions.ArtifactStorage.Type == setting.S3StorageType {
+		defer test.MockVariableValue(&setting.Actions.ArtifactStorage.S3Config.ServeDirect, true)()
+	}
+	resp = MakeRequest(t, NewRequestWithBody(t, "POST", service+"GetSignedArtifactURL", toProtoJSON(&actions.GetSignedArtifactURLRequest{Name: name, WorkflowRunBackendId: "792", WorkflowJobRunBackendId: "193"})).AddTokenAuth(token), http.StatusOK)
+	var signed actions.GetSignedArtifactURLResponse
+	require.NoError(t, protojson.Unmarshal(resp.Body.Bytes(), &signed))
+	require.Contains(t, signed.SignedUrl, service+"DownloadArtifact")
+	resp = MakeRequest(t, NewRequest(t, "GET", signed.SignedUrl), http.StatusOK)
+	require.Equal(t, original, resp.Body.Bytes())
+	require.Equal(t, digest, sha256.Sum256(resp.Body.Bytes()))
+	resp = MakeRequest(t, NewRequest(t, "GET", signed.SignedUrl).SetHeader("Range", "bytes=17-80"), http.StatusPartialContent)
+	require.Equal(t, original[17:81], resp.Body.Bytes())
+	require.Equal(t, fmt.Sprintf("bytes 17-80/%d", len(original)), resp.Header().Get("Content-Range"))
+	session := loginUser(t, "user2")
+	resp = session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user5/repo4/actions/artifacts/%d/preview/report.txt", art.ID)), http.StatusOK)
+	link := NewHTMLParser(t, resp.Body).Find("iframe").AttrOr("data-src", "")
+	require.NotEmpty(t, link)
+	resp = MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK)
+	require.Equal(t, text, resp.Body.String())
 }

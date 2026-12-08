@@ -277,3 +277,30 @@ func Test_ScopedWorkflowDirs(t *testing.T) {
 		})
 	}
 }
+
+func TestArtifactStorageCompressionSettings(t *testing.T) {
+	old := Actions
+	defer func() { Actions = old }()
+	for _, tc := range []struct {
+		mode  string
+		valid bool
+	}{
+		{"none", true}, {"balanced", true}, {"maximum", true}, {"unsupported", false},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			Actions = old
+			cfg, err := NewConfigProviderFromData("[actions]\nARTIFACT_STORAGE_COMPRESSION = " + tc.mode)
+			require.NoError(t, err)
+			if tc.valid {
+				require.NoError(t, loadActionsFrom(cfg))
+				assert.Equal(t, tc.mode, Actions.ArtifactStorageCompression)
+			} else {
+				require.Error(t, loadActionsFrom(cfg))
+			}
+		})
+	}
+	Actions = old
+	cfg, err := NewConfigProviderFromData("[actions]\nARTIFACT_STORAGE_COMPRESSION_MAX_SIZE = 0")
+	require.NoError(t, err)
+	require.Error(t, loadActionsFrom(cfg))
+}

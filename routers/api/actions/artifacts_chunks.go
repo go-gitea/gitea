@@ -386,6 +386,8 @@ func mergeChunksForArtifact(chunks []*chunkFileItem, st storage.ObjectStorage, a
 		}
 	}
 
+	storagePath = storage.CompressArtifact(st, storagePath, artifact.FileCompressedSize)
+
 	// save storage path to artifact
 	log.Debug("[artifact] merge chunks to artifact: %d, %s, old:%s", artifact.ID, storagePath, artifact.StoragePath)
 	// if artifact is already uploaded, delete the old file

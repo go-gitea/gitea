@@ -6,6 +6,7 @@ package integration
 import (
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"crypto/md5"
 	"encoding/base64"
 	"fmt"
@@ -23,6 +24,9 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/storage"
+	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 	"gitea.dev/tests"
 
@@ -753,4 +757,67 @@ func downloadArtifactFileContentByAttempt(t *testing.T, session *TestSession, ow
 
 	require.FailNowf(t, "artifact file not found", "artifact %q attempt %d does not contain file %q", artifactName, attempt, fileName)
 	return ""
+}
+
+func TestActionsArtifactV3StorageCompression(t *testing.T) {
+	defer prepareTestEnvActionsArtifacts(t)()
+	defer test.MockVariableValue(&setting.Actions.ArtifactStorageCompression, "balanced")()
+	const token = "8061e833a55f6fc0157c98b883e91fcfeeb1a71a"
+	const prefix = "/api/actions_pipeline/_apis/pipelines/workflows/791/artifacts"
+	const name = "compressed-v3"
+	plain := strings.Repeat("test line\n", 20000)
+	var buf bytes.Buffer
+	gz, err := gzip.NewWriterLevel(&buf, gzip.NoCompression)
+	require.NoError(t, err)
+	_, err = io.WriteString(gz, plain)
+	require.NoError(t, err)
+	require.NoError(t, gz.Close())
+	wire := buf.Bytes()
+	resp := MakeRequest(t, NewRequestWithJSON(t, "POST", prefix, getUploadArtifactRequest{Type: "actions_storage", Name: name}).AddTokenAuth(token), http.StatusOK)
+	upload := DecodeJSON(t, resp, &uploadArtifactResponse{})
+	u, err := url.Parse(upload.FileContainerResourceURL)
+	require.NoError(t, err)
+	query := u.Query()
+	query.Set("itemPath", name+"/report.txt")
+	u.RawQuery = query.Encode()
+	digest := md5.Sum(wire)
+	MakeRequest(t, NewRequestWithBody(t, "PUT", u.RequestURI(), bytes.NewReader(wire)).AddTokenAuth(token).SetHeader("Content-Range", fmt.Sprintf("bytes 0-%d/%d", len(wire)-1, len(wire))).SetHeader("Content-Encoding", "gzip").SetHeader("x-tfs-filelength", strconv.Itoa(len(plain))).SetHeader("x-actions-results-md5", base64.StdEncoding.EncodeToString(digest[:])), http.StatusOK)
+	MakeRequest(t, NewRequest(t, "PATCH", prefix+"?artifactName="+name).AddTokenAuth(token), http.StatusOK)
+	art := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{RunID: 791, ArtifactName: name, ArtifactPath: "report.txt"})
+	require.Equal(t, actions_model.ArtifactStatusUploadConfirmed, art.Status)
+	require.Equal(t, actions_model.ContentEncodingV3Gzip, art.ContentEncodingOrType)
+	require.True(t, storage.IsCompressedArtifact(art.StoragePath))
+	require.Equal(t, int64(len(wire)), art.FileCompressedSize)
+	require.Equal(t, int64(len(plain)), art.FileSize)
+	setting.Actions.ArtifactStorageCompression = "none"
+	if setting.Actions.ArtifactStorage.Type == setting.AzureBlobStorageType {
+		defer test.MockVariableValue(&setting.Actions.ArtifactStorage.AzureBlobConfig.ServeDirect, true)()
+	}
+	if setting.Actions.ArtifactStorage.Type == setting.S3StorageType {
+		defer test.MockVariableValue(&setting.Actions.ArtifactStorage.S3Config.ServeDirect, true)()
+	}
+	resp = MakeRequest(t, NewRequest(t, "GET", prefix).AddTokenAuth(token), http.StatusOK)
+	artifacts := DecodeJSON(t, resp, &listArtifactsResponse{})
+	var download string
+	for _, a := range artifacts.Value {
+		if a.Name == name {
+			download = a.FileContainerResourceURL
+			break
+		}
+	}
+	require.NotEmpty(t, download)
+	u, err = url.Parse(download)
+	require.NoError(t, err)
+	query = u.Query()
+	query.Set("itemPath", name)
+	u.RawQuery = query.Encode()
+	resp = MakeRequest(t, NewRequest(t, "GET", u.RequestURI()).AddTokenAuth(token), http.StatusOK)
+	items := DecodeJSON(t, resp, &downloadArtifactResponse{})
+	require.Len(t, items.Value, 1)
+	u, err = url.Parse(items.Value[0].ContentLocation)
+	require.NoError(t, err)
+	require.Contains(t, u.Path, prefix)
+	resp = MakeRequest(t, NewRequest(t, "GET", u.RequestURI()).AddTokenAuth(token), http.StatusOK)
+	require.Equal(t, "gzip", resp.Header().Get("Content-Encoding"))
+	require.Equal(t, wire, resp.Body.Bytes())
 }

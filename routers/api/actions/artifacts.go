@@ -436,7 +436,7 @@ func (ar artifactRoutes) getDownloadArtifactURL(ctx *ArtifactContext) {
 	var items []downloadArtifactResponseItem
 	for _, artifact := range artifacts {
 		var downloadURL string
-		if setting.Actions.ArtifactStorage.ServeDirect() {
+		if setting.Actions.ArtifactStorage.ServeDirect() && !storage.IsCompressedArtifact(artifact.StoragePath) {
 			u, err := ar.fs.ServeDirectURL(artifact.StoragePath, artifact.ArtifactName, ctx.Req.Method, nil)
 			if err != nil && !errors.Is(err, storage.ErrURLNotSupported) {
 				log.Error("Error getting serve direct url: %v", err)
@@ -504,7 +504,7 @@ func (ar artifactRoutes) downloadArtifact(ctx *ArtifactContext) {
 		return
 	}
 
-	fd, err := ar.fs.Open(artifact.StoragePath)
+	fd, err := storage.OpenArtifact(ar.fs, artifact.StoragePath)
 	if err != nil {
 		log.Error("Error opening file: %v", err)
 		ctx.HTTPError(http.StatusInternalServerError, err.Error())
