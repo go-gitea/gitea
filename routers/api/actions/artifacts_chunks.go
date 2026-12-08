@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"math"
 	"path"
 	"sort"
 	"strings"
@@ -27,10 +28,11 @@ import (
 )
 
 type saveUploadChunkOptions struct {
-	start      int64
-	end        *int64
-	checkMd5   bool
-	storageDir string
+	start          int64
+	end            *int64
+	checkMd5       bool
+	storageDir     string
+	filenamePrefix string
 }
 
 func makeTmpPathNameV3(runID int64) string {
@@ -73,6 +75,14 @@ func makeChunkFilenameV3(runID, artifactID, start int64, endPtr *int64) string {
 
 func parseChunkFileItemV3(st storage.ObjectStorage, fpath string) (*chunkFileItem, error) {
 	baseName := path.Base(fpath)
+	if strings.HasPrefix(fpath, v4GenerationPrefix) && strings.HasPrefix(baseName, "append-") {
+		id, rest, ok := strings.Cut(strings.TrimPrefix(baseName, "append-"), "--")
+		parsed, err := uuid.Parse(id)
+		if !ok || err != nil || parsed.String() != id {
+			return nil, errors.New("invalid append candidate name")
+		}
+		baseName = rest
+	}
 	if !strings.HasSuffix(baseName, ".chunk") {
 		return nil, errSkipChunkFile
 	}
@@ -97,15 +107,18 @@ func parseChunkFileItemV3(st storage.ObjectStorage, fpath string) (*chunkFileIte
 	return &item, nil
 }
 
-func saveUploadChunkV3(st storage.ObjectStorage, ctx *ArtifactContext, artifact *actions.ActionArtifact,
-	runID int64, opts saveUploadChunkOptions,
-) (writtenSize int64, retErr error) {
-	// build chunk store path
+func uploadChunkPath(runID, artifactID int64, opts saveUploadChunkOptions) string {
 	storageDir := opts.storageDir
 	if storageDir == "" {
 		storageDir = makeTmpPathNameV3(runID)
 	}
-	storagePath := fmt.Sprintf("%s/%s", storageDir, makeChunkFilenameV3(runID, artifact.ID, opts.start, opts.end))
+	return fmt.Sprintf("%s/%s%s", storageDir, opts.filenamePrefix, makeChunkFilenameV3(runID, artifactID, opts.start, opts.end))
+}
+
+func saveUploadChunkV3(st storage.ObjectStorage, ctx *ArtifactContext, artifact *actions.ActionArtifact,
+	runID int64, opts saveUploadChunkOptions,
+) (writtenSize int64, retErr error) {
+	storagePath := uploadChunkPath(runID, artifact.ID, opts)
 
 	// "end" is optional, so "contentSize=-1" means read until EOF
 	contentSize := int64(-1)
@@ -167,14 +180,18 @@ func saveUploadChunkV3GetTotalSize(st storage.ObjectStorage, ctx *ArtifactContex
 	return totalSize, nil
 }
 
-// Returns uploaded length
-func appendUploadChunkV3(st storage.ObjectStorage, ctx *ArtifactContext, artifact *actions.ActionArtifact, runID, start int64) (int64, error) {
+// Returns uploaded length and the exact candidate path.
+func appendUploadChunkV3(st storage.ObjectStorage, ctx *ArtifactContext, artifact *actions.ActionArtifact, runID, start int64) (int64, string, error) {
 	opts := saveUploadChunkOptions{start: start, storageDir: v4UploadGeneration(artifact)}
+	if opts.storageDir != "" {
+		opts.filenamePrefix = "append-" + uuid.New().String() + "--"
+	}
 	if ctx.Req.ContentLength > 0 {
 		end := start + ctx.Req.ContentLength - 1
 		opts.end = &end
 	}
-	return saveUploadChunkV3(st, ctx, artifact, runID, opts)
+	n, err := saveUploadChunkV3(st, ctx, artifact, runID, opts)
+	return n, uploadChunkPath(runID, artifact.ID, opts), err
 }
 
 type chunkFileItem struct {
@@ -210,6 +227,25 @@ func listV3UnorderedChunksMapByRunID(st storage.ObjectStorage, runID int64) (map
 		chunksMap[c.ArtifactID] = append(chunksMap[c.ArtifactID], c)
 	}
 	return chunksMap, nil
+}
+
+// Fail closed on ambiguous or uncommitted offset candidates. Never choose an
+// arbitrary overlapping chunk, even when the client omits a checksum.
+func validateAppendChunks(chunks []*chunkFileItem, logicalSize, storedSize int64) error {
+	var next int64
+	for _, chunk := range chunks {
+		if chunk.Start != next || chunk.Size < 0 || chunk.End < chunk.Start-1 || chunk.End-chunk.Start+1 != chunk.Size || chunk.End == math.MaxInt64 {
+			return errors.New("ambiguous append chunk ranges")
+		}
+		if chunk.Size == 0 && len(chunks) != 1 {
+			return errors.New("ambiguous empty append chunk")
+		}
+		next = chunk.End + 1
+	}
+	if next != logicalSize || next != storedSize {
+		return errors.New("append chunks do not match committed size")
+	}
+	return nil
 }
 
 func listOrderedChunksForArtifact(st storage.ObjectStorage, artifact *actions.ActionArtifact, blist *BlockList) ([]*chunkFileItem, error) {
@@ -279,9 +315,12 @@ func listOrderedChunksForArtifact(st storage.ObjectStorage, artifact *actions.Ac
 			}
 			chunks = chunkUnorderedItemsMapV3[artifactID]
 		}
-		sort.Slice(chunks, func(i, j int) bool {
-			return chunks[i].Start < chunks[j].Start
-		})
+		sort.Slice(chunks, func(i, j int) bool { return chunks[i].Start < chunks[j].Start })
+		if v4UploadGeneration(artifact) != "" {
+			if err := validateAppendChunks(chunks, artifact.FileSize, artifact.FileCompressedSize); err != nil {
+				return nil, err
+			}
+		}
 		return emptyListAsError(chunks)
 	}
 

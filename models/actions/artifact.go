@@ -183,7 +183,17 @@ var ErrArtifactPublicationConflict = errors.New("artifact changed before publica
 
 // PublishArtifact conditionally replaces the observed database pointer. A losing writer must not remove the winning object.
 func PublishArtifact(ctx context.Context, art *ActionArtifact, oldStatus ArtifactStatus, oldPath string, cols ...string) error {
-	n, err := db.GetEngine(ctx).ID(art.ID).Where(builder.Eq{"status": oldStatus, "storage_path": oldPath}).Cols(cols...).Update(art)
+	return publishArtifactMatching(ctx, art, builder.Eq{"status": oldStatus, "storage_path": oldPath}, cols...)
+}
+
+// PublishArtifactIfUnchanged fences offset-based writers against a stale size
+// observation, even when the distributed lock has expired.
+func PublishArtifactIfUnchanged(ctx context.Context, art, observed *ActionArtifact, cols ...string) error {
+	return publishArtifactMatching(ctx, art, builder.Eq{"status": observed.Status, "storage_path": observed.StoragePath, "file_size": observed.FileSize, "file_compressed_size": observed.FileCompressedSize}, cols...)
+}
+
+func publishArtifactMatching(ctx context.Context, art *ActionArtifact, condition builder.Cond, cols ...string) error {
+	n, err := db.GetEngine(ctx).ID(art.ID).Where(condition).Cols(cols...).Update(art)
 	if err != nil {
 		return err
 	}
@@ -200,6 +210,12 @@ func PublishFinalizedArtifact(ctx context.Context, art *ActionArtifact, oldStatu
 	return reconcileArtifactPublication(art, func() error {
 		return PublishArtifact(ctx, art, oldStatus, oldPath, cols...)
 	})
+}
+
+// PublishFinalizedArtifactIfUnchanged additionally fences against changes to the
+// observed append offset while building the final object.
+func PublishFinalizedArtifactIfUnchanged(ctx context.Context, art, observed *ActionArtifact, cols ...string) error {
+	return reconcileArtifactPublication(art, func() error { return PublishArtifactIfUnchanged(ctx, art, observed, cols...) })
 }
 
 func reconcileArtifactPublication(candidate *ActionArtifact, update func() error) error {

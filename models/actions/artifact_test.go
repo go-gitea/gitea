@@ -164,3 +164,29 @@ func TestReconcileArtifactPublication(t *testing.T) {
 		})
 	}
 }
+
+func TestPublishArtifactRejectsStaleAppendOffset(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	observed := &ActionArtifact{RunID: 9876543, ArtifactName: "offset-fence", ArtifactPath: "archive.zip", Status: ArtifactStatusUploadPending, StoragePath: "generation", FileSize: 10, FileCompressedSize: 10}
+	require.NoError(t, db.Insert(ctx, observed))
+	winner, loser, final := *observed, *observed, *observed
+	winner.FileSize = 20
+	winner.FileCompressedSize = 20
+	loser.FileSize = 30
+	loser.FileCompressedSize = 30
+	final.Status = ArtifactStatusUploadConfirmed
+	final.StoragePath = "final"
+	require.NoError(t, PublishArtifactIfUnchanged(ctx, &winner, observed, "file_size", "file_compressed_size"))
+	require.ErrorIs(t, PublishArtifactIfUnchanged(ctx, &loser, observed, "file_size", "file_compressed_size"), ErrArtifactPublicationConflict)
+	require.ErrorIs(t, PublishFinalizedArtifactIfUnchanged(ctx, &final, observed, "storage_path", "status", "file_size", "file_compressed_size"), ErrArtifactPublicationConflict)
+	actual, exists, err := db.GetByID[ActionArtifact](ctx, observed.ID)
+	require.NoError(t, err)
+	require.True(t, exists)
+	require.Equal(t, winner.FileSize, actual.FileSize)
+	require.Equal(t, winner.StoragePath, actual.StoragePath)
+	final = *actual
+	final.StoragePath = "final"
+	final.Status = ArtifactStatusUploadConfirmed
+	require.NoError(t, PublishFinalizedArtifactIfUnchanged(ctx, &final, actual, "storage_path", "status"))
+}

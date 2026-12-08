@@ -1369,3 +1369,44 @@ func TestActionsArtifactV4S3DirectDownloads(t *testing.T) {
 		})
 	}
 }
+
+func TestActionsArtifactV4AmbiguousAppendWithoutHash(t *testing.T) {
+	defer prepareTestEnvActionsArtifacts(t)()
+	const runID, jobID, taskID int64 = 792, 193, 48
+	token, err := actions_service.CreateAuthorizationToken(taskID, runID, jobID)
+	require.NoError(t, err)
+	const name = "ambiguous-append"
+	const data = "accepted data"
+	signed := createTestArtifactV4(t, runID, jobID, token, name)
+	parsed, err := url.Parse(signed)
+	require.NoError(t, err)
+	generation := parsed.Query().Get("generation")
+	id, err := strconv.ParseInt(parsed.Query().Get("artifactID"), 10, 64)
+	require.NoError(t, err)
+	require.NotEmpty(t, generation)
+	MakeRequest(t, NewRequestWithBody(t, "PUT", signed+"&comp=appendBlock", strings.NewReader(data)), http.StatusCreated)
+	var paths []string
+	require.NoError(t, storage.ActionsArtifacts.IterateObjects(generation, func(p string, _ storage.Object) error { paths = append(paths, p); return nil }))
+	require.Len(t, paths, 1)
+	require.Contains(t, paths[0], "/append-")
+	// Simulate a second writer that lost its lease and left a distinct candidate
+	// at the same offset. Its bytes must never be selected merely by list order.
+	duplicate := fmt.Sprintf("%s/append-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa--%d-%d-0-%d.chunk", generation, runID, id, len(data)-1)
+	_, err = storage.ActionsArtifacts.Save(duplicate, strings.NewReader(strings.Repeat("x", len(data))), int64(len(data)))
+	require.NoError(t, err)
+	finalize := func(status int) {
+		MakeRequest(t, NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/FinalizeArtifact", toProtoJSON(&actions.FinalizeArtifactRequest{Name: name, Size: int64(len(data)), WorkflowRunBackendId: strconv.FormatInt(runID, 10), WorkflowJobRunBackendId: strconv.FormatInt(jobID, 10)})).AddTokenAuth(token), status)
+	}
+	finalize(http.StatusInternalServerError)
+	art := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: id})
+	require.Equal(t, actions_model.ArtifactStatusUploadPending, art.Status)
+	require.NoError(t, storage.ActionsArtifacts.Delete(duplicate))
+	finalize(http.StatusOK)
+	art = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: id})
+	reader, err := actions_service.OpenArtifactReader(storage.ActionsArtifacts, art)
+	require.NoError(t, err)
+	actual, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.NoError(t, reader.Close())
+	require.Equal(t, data, string(actual))
+}

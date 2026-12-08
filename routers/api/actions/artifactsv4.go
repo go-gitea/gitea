@@ -466,7 +466,8 @@ func (r *artifactV4Routes) uploadArtifact(ctx *ArtifactContext) {
 				ctx.HTTPError(http.StatusConflict, "Upload generation is no longer active")
 				return
 			}
-			uploadedLength, err := appendUploadChunkV3(r.fs, ctx, artifact, artifact.RunID, artifact.FileSize)
+			observed := *artifact
+			uploadedLength, candidatePath, err := appendUploadChunkV3(r.fs, ctx, artifact, artifact.RunID, artifact.FileSize)
 			if err != nil {
 				log.Error("Error appending chunk %v", err)
 				ctx.HTTPError(http.StatusInternalServerError, "Error appending Chunk")
@@ -474,7 +475,15 @@ func (r *artifactV4Routes) uploadArtifact(ctx *ArtifactContext) {
 			}
 			artifact.FileCompressedSize += uploadedLength
 			artifact.FileSize += uploadedLength
-			if err := actions_model.PublishArtifact(ctx, artifact, actions_model.ArtifactStatusUploadPending, artifact.StoragePath, "file_size", "file_compressed_size"); err != nil {
+			if err := actions_model.PublishArtifactIfUnchanged(ctx, artifact, &observed, "file_size", "file_compressed_size"); err != nil {
+				if errors.Is(err, actions_model.ErrArtifactPublicationConflict) && v4UploadGeneration(&observed) != "" {
+					// Only this request's immutable candidate is safe to delete.
+					if err := r.fs.Delete(candidatePath); err != nil {
+						log.Warn("Failed to delete rejected append candidate: %v", err)
+					}
+					ctx.HTTPError(http.StatusConflict, "Append offset changed")
+					return
+				}
 				log.Error("Error UpdateArtifactByID: %v", err)
 				ctx.HTTPError(http.StatusInternalServerError, "Error UpdateArtifactByID")
 				return
@@ -622,6 +631,7 @@ func verifyFinalizedArtifact(ctx *ArtifactContext, art *actions_model.ActionArti
 }
 
 func (r *artifactV4Routes) finalizeDefaultArtifact(ctx *ArtifactContext, req *FinalizeArtifactRequest, artifact *actions_model.ActionArtifact) {
+	observed := *artifact
 	blockListName := v4BlockListPath(artifact)
 	blockList, blockListErr := r.readBlockList(artifact)
 	chunks, err := listOrderedChunksForArtifact(r.fs, artifact, blockList)
@@ -639,8 +649,9 @@ func (r *artifactV4Routes) finalizeDefaultArtifact(ctx *ArtifactContext, req *Fi
 		return
 	}
 
-	if err := mergeAndPublishArtifact(ctx, chunks, r.fs, artifact, req.GetHash().GetValue(),
-		"storage_path", "status", "file_size", "file_compressed_size", "storage_encoding"); err != nil {
+	if err := mergeAndPublishArtifactWithUpdate(ctx, chunks, r.fs, artifact, req.GetHash().GetValue(), func() error {
+		return actions_model.PublishFinalizedArtifactIfUnchanged(ctx, artifact, &observed, "storage_path", "status", "file_size", "file_compressed_size", "storage_encoding")
+	}); err != nil {
 		log.Error("Error merging and publishing artifact: %v", err)
 		ctx.HTTPError(http.StatusInternalServerError, "Error merge chunks")
 		return

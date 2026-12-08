@@ -208,3 +208,46 @@ func TestStreamingArtifactPublicationRecordsOwnership(t *testing.T) {
 	_, err = st.Stat(actions_model.ArtifactPublicationMarkerPrefix + attempt)
 	require.NoError(t, err)
 }
+
+func TestV4AppendCandidatesFailClosed(t *testing.T) {
+	st, err := storage.NewStorage(setting.LocalStorageType, &setting.Storage{Path: t.TempDir()})
+	require.NoError(t, err)
+	art := &actions_model.ActionArtifact{ID: 2, RunID: 1, StoragePath: actions_model.ArtifactUploadGenerationPrefix + "1/2/11111111-1111-1111-1111-111111111111", FileSize: 6, FileCompressedSize: 6}
+	save := func(prefix string, start, end int64, data string) string {
+		t.Helper()
+		p := uploadChunkPath(art.RunID, art.ID, saveUploadChunkOptions{storageDir: art.StoragePath, filenamePrefix: prefix, start: start, end: &end})
+		_, err := st.Save(p, strings.NewReader(data), int64(len(data)))
+		require.NoError(t, err)
+		return p
+	}
+	a := save("append-22222222-2222-2222-2222-222222222222--", 0, 2, "abc")
+	b := save("append-33333333-3333-3333-3333-333333333333--", 3, 5, "def")
+	chunks, err := listOrderedChunksForArtifact(st, art, nil)
+	require.NoError(t, err)
+	require.Len(t, chunks, 2)
+	require.Equal(t, a, chunks[0].Path)
+	require.Equal(t, b, chunks[1].Path)
+	duplicate := save("append-44444444-4444-4444-4444-444444444444--", 0, 2, "XYZ")
+	require.NotEqual(t, a, duplicate)
+	_, err = listOrderedChunksForArtifact(st, art, nil)
+	require.ErrorContains(t, err, "ambiguous append")
+	obj, err := st.Open(a)
+	require.NoError(t, err)
+	data, err := io.ReadAll(obj)
+	require.NoError(t, err)
+	require.NoError(t, obj.Close())
+	require.Equal(t, "abc", string(data))
+	require.NoError(t, st.Delete(duplicate))
+	extra := save("append-55555555-5555-5555-5555-555555555555--", 6, 8, "ghi")
+	_, err = listOrderedChunksForArtifact(st, art, nil)
+	require.ErrorContains(t, err, "committed size")
+	require.NoError(t, st.Delete(extra))
+	require.NoError(t, st.Delete(b))
+	_, err = listOrderedChunksForArtifact(st, art, nil)
+	require.ErrorContains(t, err, "committed size")
+	// Previously uploaded generation chunks remain readable after upgrade.
+	save("", 3, 5, "def")
+	chunks, err = listOrderedChunksForArtifact(st, art, nil)
+	require.NoError(t, err)
+	require.Len(t, chunks, 2)
+}
