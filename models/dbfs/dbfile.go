@@ -105,16 +105,19 @@ func (f *file) Write(p []byte) (n int, err error) {
 		blobOffset := f.offset - int64(blobPos)
 		blobRemaining := int(f.blockSize) - blobPos
 		needWrite := min(len(p), blobRemaining)
-		buf := make([]byte, f.blockSize)
-		readBytes, err := f.readAt(fileMeta, blobOffset, buf)
-		if err != nil && !errors.Is(err, io.EOF) {
-			return written, err
-		}
-		copy(buf[blobPos:blobPos+needWrite], p[:needWrite])
-		if blobPos+needWrite > readBytes {
-			buf = buf[:blobPos+needWrite]
+		var buf []byte
+		// If this write replaces all existing bytes in the block, no read/merge
+		// is needed. In particular, aligned appends can use the caller's buffer.
+		if blobPos == 0 && (needWrite == int(f.blockSize) || f.offset+int64(needWrite) >= fileMeta.FileSize) {
+			buf = p[:needWrite]
 		} else {
-			buf = buf[:readBytes]
+			buf = make([]byte, f.blockSize)
+			readBytes, err := f.readAt(fileMeta, blobOffset, buf)
+			if err != nil && !errors.Is(err, io.EOF) {
+				return written, err
+			}
+			copy(buf[blobPos:blobPos+needWrite], p[:needWrite])
+			buf = buf[:max(blobPos+needWrite, readBytes)]
 		}
 
 		fileData := dbfsData{
