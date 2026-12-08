@@ -7,14 +7,9 @@ import (
 	"context"
 
 	"gitea.dev/modelmigration/base"
-
-	"xorm.io/xorm"
 )
 
-func AddFinalizedToActionRun(_ context.Context, x base.EngineMigration) error {
-	type ActionRun struct {
-		IsFinalized bool `xorm:"NOT NULL DEFAULT false"`
-	}
-	_, err := x.SyncWithOptions(xorm.SyncOptions{IgnoreDropIndices: true, IgnoreConstrains: true}, new(ActionRun))
+func RenameCranRVersionProperty(_ context.Context, x base.EngineMigration) error {
+	_, err := x.Exec("UPDATE package_property SET name = ? WHERE name = ?", "cran.rversion", "cran.rvserion")
 	return err
 }

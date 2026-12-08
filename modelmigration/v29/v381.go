@@ -11,10 +11,10 @@ import (
 	"xorm.io/xorm"
 )
 
-func AddRepositoryArtifactPolicy(_ context.Context, x base.EngineMigration) error {
-	type Repository struct {
-		DisableActionArtifacts bool `xorm:"NOT NULL DEFAULT false"`
+func AddFinalizedToActionRun(_ context.Context, x base.EngineMigration) error {
+	type ActionRun struct {
+		IsFinalized bool `xorm:"NOT NULL DEFAULT false"`
 	}
-	_, err := x.SyncWithOptions(xorm.SyncOptions{IgnoreDropIndices: true, IgnoreConstrains: true}, new(Repository))
+	_, err := x.SyncWithOptions(xorm.SyncOptions{IgnoreDropIndices: true, IgnoreConstrains: true}, new(ActionRun))
 	return err
 }
