@@ -178,7 +178,7 @@ func (m *mailNotifier) PullRequestMergeQueueChanged(ctx context.Context, doer *u
 		recipients = append(recipients, doer)
 	}
 	recipients = slices.DeleteFunc(recipients, func(u *user_model.User) bool {
-		return u.ID <= 0 || u.EmailNotificationsPreference == user_model.EmailNotificationsDisabled || slices.Contains(ignorers, u.ID) ||
+		return u.ID <= 0 || u.ProhibitLogin || u.EmailNotificationsPreference == user_model.EmailNotificationsDisabled || slices.Contains(ignorers, u.ID) ||
 			!access_model.CheckRepoUnitUser(ctx, pr.Issue.Repo, u, unit.TypePullRequests)
 	})
 	content := fmt.Sprintf("Removed from the merge queue because %s.", mergeQueueRemovalMailText[reason])

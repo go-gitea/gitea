@@ -215,6 +215,7 @@ func TestMailsSkipBots(t *testing.T) {
 
 func TestMailMergeQueueRemoval(t *testing.T) {
 	prepareMailerTest(t)
+	defer test.MockVariableValue(&setting.IncomingEmail.Enabled, true)()
 	var msgs []*sender_service.Message
 	defer test.MockVariableValue(&SendAsync, func(sent ...*sender_service.Message) { msgs = append(msgs, sent...) })()
 	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
@@ -236,6 +237,7 @@ func TestMailMergeQueueRemoval(t *testing.T) {
 	require.Len(t, msgs, 2)
 	assert.ElementsMatch(t, []string{pr.Issue.Poster.Email, enqueuer.Email}, []string{msgs[0].To, msgs[1].To})
 	assert.Contains(t, msgs[0].Body, "Removed from the merge queue because required checks failed on its merge group.")
+	assert.Regexp(t, `\Aincoming\+.+@localhost\z`, msgs[0].ToMessage().GetGenHeader("Reply-To")[0])
 
 	// a muted repository, and a later removal threaded as its own message
 	_, err := db.GetEngine(t.Context()).Where("user_id = ? AND repo_id = ?", enqueuer.ID, pr.Issue.RepoID).Cols("mode").Update(&repo_model.Watch{Mode: repo_model.WatchModeDont})
@@ -244,6 +246,14 @@ func TestMailMergeQueueRemoval(t *testing.T) {
 	require.Len(t, msgs, 3)
 	assert.Equal(t, pr.Issue.Poster.Email, msgs[2].To)
 	assert.NotEqual(t, msgs[0].Headers["Message-ID"], msgs[2].Headers["Message-ID"])
+
+	// a recipient who can't sign in isn't mailed
+	_, err = db.GetEngine(t.Context()).Where("user_id = ? AND repo_id = ?", enqueuer.ID, pr.Issue.RepoID).Cols("mode").Update(&repo_model.Watch{Mode: repo_model.WatchModeNone})
+	require.NoError(t, err)
+	enqueuer.ProhibitLogin = true
+	remove(issues_model.MergeQueueRemovedChecksTimeout)
+	require.Len(t, msgs, 4)
+	assert.Equal(t, pr.Issue.Poster.Email, msgs[3].To)
 }
 
 func TestComposeIssueMessage(t *testing.T) {
