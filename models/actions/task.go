@@ -634,13 +634,14 @@ func StopTask(ctx context.Context, taskID int64, status Status) error {
 	return nil
 }
 
-func FindOldTasksToExpire(ctx context.Context, olderThan timeutil.TimeStamp, limit int) ([]*ActionTask, error) {
+func FindOldTasksToExpire(ctx context.Context, olderThan timeutil.TimeStamp, afterID int64, limit int) ([]*ActionTask, error) {
 	e := db.GetEngine(ctx)
 
 	tasks := make([]*ActionTask, 0, limit)
 	// Check "stopped > 0" to avoid deleting tasks that are still running
-	return tasks, e.Where("stopped > 0 AND stopped < ? AND log_expired = ?", olderThan, false).
-		Limit(limit).
+	return tasks, e.Where("stopped > 0 AND stopped < ? AND log_expired = ? AND id > ?", olderThan, false, afterID).
+		Cols("id", "log_filename", "log_in_storage").
+		OrderBy("id ASC").Limit(limit).
 		Find(&tasks)
 }
 

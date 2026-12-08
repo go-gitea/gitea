@@ -6,6 +6,7 @@ package actions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -102,9 +103,9 @@ func TestCleanupOldRuns(t *testing.T) {
 		}
 		total, err := cleanupOldRuns(t.Context(), now, []actions_model.Status{actions_model.StatusSuccess}, deleteRun)
 		require.NoError(t, err)
-		// 3000/3002/3004 keep failing and fill up the batch, so the loop stops after 3001 and 3003
-		assert.Equal(t, 2, total)
-		assert.Equal(t, []int64{3001, 3003}, deletedIndices)
+		// Failing rows must not starve later successful deletions.
+		assert.Equal(t, 3, total)
+		assert.Equal(t, []int64{3001, 3003, 3005}, deletedIndices)
 	})
 }
 
@@ -153,4 +154,37 @@ func TestCleanupRetentionZeroKeepsForever(t *testing.T) {
 		assert.NotContains(t, ids, art.ID)
 		assert.Contains(t, ids, past.ID)
 	})
+}
+
+func TestCleanupExpiredLogsPagination(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	_, err := db.GetEngine(ctx).Where("1=1").Cols("stopped").Update(&actions_model.ActionTask{})
+	require.NoError(t, err)
+	now := timeutil.TimeStampNow()
+	var ids []int64
+	for i := range 6 {
+		task := &actions_model.ActionTask{Stopped: now.AddDuration(-48 * time.Hour), LogFilename: fmt.Sprintf("test-%d.log", i), TokenHash: fmt.Sprintf("maintenance-%d", i), LogIndexes: make(actions_model.LogIndexes, 16384)}
+		require.NoError(t, db.Insert(ctx, task))
+		ids = append(ids, task.ID)
+	}
+	var attempted []int64
+	expire := func(ctx context.Context, task *actions_model.ActionTask) error {
+		attempted = append(attempted, task.ID)
+		require.Nil(t, task.LogIndexes, "unused log index must not be loaded")
+		require.NotEmpty(t, task.LogFilename)
+		if task.ID == ids[0] || task.ID == ids[1] || task.ID == ids[2] {
+			return errors.New("injected failure")
+		}
+		task.LogExpired = true
+		return actions_model.UpdateTask(ctx, task, "log_expired", "log_indexes")
+	}
+	require.NoError(t, cleanupExpiredLogs(ctx, now, 3, expire))
+	require.Equal(t, ids, attempted)
+	pending, err := actions_model.FindOldTasksToExpire(ctx, now, 0, 10)
+	require.NoError(t, err)
+	require.Equal(t, ids[:3], container.FilterSlice(pending, func(task *actions_model.ActionTask) (int64, bool) { return task.ID, true }))
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	require.ErrorIs(t, cleanupExpiredLogs(cancelled, now, 3, expire), context.Canceled)
 }
