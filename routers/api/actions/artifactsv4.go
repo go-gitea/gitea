@@ -682,7 +682,7 @@ func (r *artifactV4Routes) finalizeAzureServeDirect(ctx *ArtifactContext, req *F
 	}
 	candidate.Status = actions_model.ArtifactStatusUploadConfirmed
 	if err := ctx.Err(); err != nil {
-		if compRes.Compressed {
+		if compRes.NewPath != "" {
 			_ = st.Delete(compRes.NewPath)
 		}
 		ctx.HTTPError(http.StatusInternalServerError, "Artifact finalization cancelled")
@@ -690,7 +690,7 @@ func (r *artifactV4Routes) finalizeAzureServeDirect(ctx *ArtifactContext, req *F
 	}
 	if err := actions_model.PublishFinalizedArtifact(ctx, &candidate, actions_model.ArtifactStatusUploadPending, old.StoragePath,
 		"storage_path", "file_size", "file_compressed_size", "storage_encoding", "status"); err != nil {
-		if compRes.Compressed && errors.Is(err, actions_model.ErrArtifactPublicationConflict) {
+		if compRes.NewPath != "" && errors.Is(err, actions_model.ErrArtifactPublicationConflict) {
 			_ = st.Delete(compRes.NewPath)
 		}
 		log.Error("Error UpdateArtifactByID: %v", err)
@@ -698,7 +698,7 @@ func (r *artifactV4Routes) finalizeAzureServeDirect(ctx *ArtifactContext, req *F
 		return
 	}
 	*artifact = candidate
-	if compRes.Compressed {
+	if compRes.NewPath != "" {
 		if err := st.Delete(compRes.OldPath); err != nil {
 			log.Warn("Error deleting uncompressed artifact %s: %v", compRes.OldPath, err)
 		}
@@ -707,7 +707,7 @@ func (r *artifactV4Routes) finalizeAzureServeDirect(ctx *ArtifactContext, req *F
 
 // prepareAzureArtifactCandidate hashes the original as it is compressed. A successful
 // compressed candidate therefore requires no separate full read of the uploaded blob.
-// On skip or failure the original is still verified before publication.
+// On skip or failure snapshot the writable source to a private object before publication.
 func prepareAzureArtifactCandidate(ctx context.Context, st storage.ObjectStorage, art *actions_model.ActionArtifact, checksum string) (*actions.CompressArtifactResult, error) {
 	if art.FileSize < 0 {
 		return nil, errors.New("negative artifact size")
@@ -729,10 +729,15 @@ func prepareAzureArtifactCandidate(ctx context.Context, st storage.ObjectStorage
 		art.StorageEncoding = res.Encoding
 		return res, nil
 	}
-	if err := actions.VerifyArtifactUpload(ctx, st, art, checksum); err != nil {
+	// The signed PUT URL can remain valid after finalization. Never publish its
+	// writable object, even when compression is disabled or not beneficial.
+	source := art.StoragePath
+	destination := generateArtifactStoragePath(art)
+	if err := actions.CopyVerifiedArtifact(ctx, st, art, destination, checksum); err != nil {
 		return nil, err
 	}
-	return &actions.CompressArtifactResult{}, nil
+	art.StoragePath = destination
+	return &actions.CompressArtifactResult{OldPath: source, NewPath: destination, StoredSize: art.FileSize, Encoding: actions_model.StorageEncodingNone}, nil
 }
 
 func (r *artifactV4Routes) listArtifacts(ctx *ArtifactContext) {

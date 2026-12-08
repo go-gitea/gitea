@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -175,6 +176,40 @@ func VerifyArtifactUpload(ctx context.Context, st storage.ObjectStorage, art *ac
 		return errors.New("artifact upload size or checksum mismatch")
 	}
 	return ctx.Err()
+}
+
+// CopyVerifiedArtifact snapshots an uploaded object to a private destination.
+// The source remains available until the caller publishes the new pointer.
+func CopyVerifiedArtifact(ctx context.Context, st storage.ObjectStorage, art *actions_model.ActionArtifact, destination, checksum string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if destination == art.StoragePath || destination == "" || art.FileSize < 0 || art.FileSize == math.MaxInt64 {
+		return errors.New("invalid artifact snapshot destination or size")
+	}
+	src, err := st.Open(art.StoragePath)
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	written, err := st.Save(destination, artifactContextReader{ctx, io.TeeReader(io.LimitReader(src, art.FileSize+1), h)}, art.FileSize)
+	err = errors.Join(err, src.Close())
+	if err == nil && written != art.FileSize {
+		err = errors.New("artifact snapshot size mismatch")
+	}
+	actualChecksum := "sha256:" + hex.EncodeToString(h.Sum(nil))
+	if err == nil && checksum != "" && checksum != actualChecksum {
+		err = errors.New("artifact upload checksum mismatch")
+	}
+	if err == nil {
+		candidate := *art
+		candidate.StoragePath = destination
+		err = VerifyArtifactUpload(ctx, st, &candidate, actualChecksum)
+	}
+	if err != nil {
+		_ = st.Delete(destination)
+	}
+	return err
 }
 
 // CompressArtifactFromReader builds a candidate directly from an immutable upload stream.

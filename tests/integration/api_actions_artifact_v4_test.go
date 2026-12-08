@@ -1410,3 +1410,49 @@ func TestActionsArtifactV4AmbiguousAppendWithoutHash(t *testing.T) {
 	require.NoError(t, reader.Close())
 	require.Equal(t, data, string(actual))
 }
+
+func TestActionsArtifactV4AzureRawPublicationImmutable(t *testing.T) {
+	endpoint := os.Getenv("TEST_AZURESTORAGE_ENDPOINT")
+	if endpoint == "" {
+		t.Skip("isolated Azure emulator endpoint not configured")
+	}
+	defer prepareTestEnvActionsArtifacts(t)()
+	cfg := &setting.Storage{Type: setting.AzureBlobStorageType, AzureBlobConfig: setting.AzureBlobStorageConfig{Endpoint: endpoint, AccountName: "devstoreaccount1", AccountKey: "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==", Container: "artifact-test-" + uuid.New().String(), ServeDirect: true}}
+	st, err := storage.NewStorage(setting.AzureBlobStorageType, cfg)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, storage.Clean(st)) }()
+	defer test.MockVariableValue(&storage.ActionsArtifacts, st)()
+	defer test.MockVariableValue(&setting.Actions.ArtifactStorage, cfg)()
+	defer test.MockVariableValue(&setting.Actions.ArtifactStorageCompression, setting.ArtifactCompressionBalanced)()
+	const runID, jobID, taskID int64 = 792, 193, 48
+	token, err := actions_service.CreateAuthorizationToken(taskID, runID, jobID)
+	require.NoError(t, err)
+	const name = "azure-raw-immutable"
+	const original = "accepted artifact"
+	const changed = "changed artifact!"
+	signed := createTestArtifactV4(t, runID, jobID, token, name)
+	put := func(data string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, signed, strings.NewReader(data))
+		require.NoError(t, err)
+		req.Header.Set("x-ms-blob-type", "BlockBlob")
+		response, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, response.Body.Close())
+		require.Equal(t, http.StatusCreated, response.StatusCode)
+	}
+	put(original)
+	sum := sha256.Sum256([]byte(original))
+	req := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/FinalizeArtifact", toProtoJSON(&actions.FinalizeArtifactRequest{Name: name, Size: int64(len(original)), Hash: wrapperspb.String("sha256:" + hex.EncodeToString(sum[:])), WorkflowRunBackendId: strconv.FormatInt(runID, 10), WorkflowJobRunBackendId: strconv.FormatInt(jobID, 10)})).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusOK)
+	id := listArtifactIDForRunV4(t, runID, jobID, token, name)
+	art := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: id})
+	require.False(t, art.IsZstdSeekable())
+	put(changed)
+	reader, err := actions_service.OpenArtifactReader(st, art)
+	require.NoError(t, err)
+	actual, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.NoError(t, reader.Close())
+	require.Equal(t, original, string(actual), "signed upload URL must not mutate published bytes")
+}

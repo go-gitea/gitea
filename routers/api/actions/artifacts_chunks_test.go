@@ -151,7 +151,15 @@ func TestAzureArtifactCandidateSinglePass(t *testing.T) {
 			res, err := prepareAzureArtifactCandidate(t.Context(), wrapper, art, checksum)
 			if scenario == "wrong checksum" || scenario == "wrong length" {
 				require.Error(t, err)
-				require.Empty(t, wrapper.saves)
+				if scenario == "wrong length" {
+					require.Empty(t, wrapper.saves)
+				} else {
+					require.Len(t, wrapper.saves, 1)
+					_, err = st.Stat(wrapper.saves[0])
+					require.Error(t, err)
+				}
+				_, err = st.Stat(path)
+				require.NoError(t, err)
 				return
 			}
 			require.NoError(t, err)
@@ -164,12 +172,15 @@ func TestAzureArtifactCandidateSinglePass(t *testing.T) {
 			}
 			if scenario == "corruption" {
 				require.Equal(t, 2, rawOpens)
-				require.Len(t, wrapper.saves, 1)
+				require.Len(t, wrapper.saves, 2)
 				_, err = st.Stat(wrapper.saves[0])
 				require.Error(t, err)
 			} else {
 				require.Equal(t, 1, rawOpens)
 			}
+			require.NotEqual(t, path, art.StoragePath)
+			require.Equal(t, res.NewPath, art.StoragePath)
+			require.Equal(t, path, res.OldPath)
 			_, err = st.Stat(path)
 			require.NoError(t, err)
 			obj, err := actions_service.OpenArtifactReader(st, art)
