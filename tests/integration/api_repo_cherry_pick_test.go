@@ -100,5 +100,39 @@ func TestAPICherryPickAndRevert(t *testing.T) {
 			_, code := fileContent("cp-source", "cp-file.txt")
 			assert.Equal(t, http.StatusNotFound, code)
 		})
+
+		t.Run("ForcePush", func(t *testing.T) {
+			createBranch("cp-force-base")
+			post("cherry-pick", sha, api.CherryPickOptions{
+				FileOptions: api.FileOptions{BranchName: "cp-force-base", NewBranchName: "cp-picked", ForcePush: true},
+			}, token, http.StatusCreated)
+			content, code := fileContent("cp-picked", "cp-file.txt")
+			assert.Equal(t, http.StatusOK, code)
+			assert.Equal(t, "from source\n", content)
+		})
+
+		t.Run("DryRunProtectedBranch", func(t *testing.T) {
+			createBranch("cp-protected")
+			req := NewRequestWithJSON(t, "POST", repoURL+"/branch_protections", &api.CreateBranchProtectionOption{
+				RuleName:   "cp-protected",
+				EnablePush: false,
+			}).AddTokenAuth(token)
+			MakeRequest(t, req, http.StatusCreated)
+
+			post("cherry-pick", sha, api.CherryPickOptions{FileOptions: api.FileOptions{BranchName: "cp-protected"}}, token, http.StatusForbidden)
+			post("cherry-pick", sha, api.CherryPickOptions{FileOptions: api.FileOptions{BranchName: "cp-protected"}, DryRun: true}, token, http.StatusNoContent)
+		})
+
+		t.Run("EmptyRepo", func(t *testing.T) {
+			userToken := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteUser, auth_model.AccessTokenScopeWriteRepository)
+			req := NewRequestWithJSON(t, "POST", "/api/v1/user/repos", &api.CreateRepoOption{
+				Name:     "cp-empty",
+				AutoInit: false,
+			}).AddTokenAuth(userToken)
+			MakeRequest(t, req, http.StatusCreated)
+
+			req = NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/cp-empty/commits/0123456789abcdef0123456789abcdef01234567/cherry-pick", &api.CherryPickOptions{}).AddTokenAuth(token)
+			MakeRequest(t, req, http.StatusNotFound)
+		})
 	})
 }

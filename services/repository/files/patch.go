@@ -50,6 +50,7 @@ type ApplyDiffPatchOptions struct {
 	Committer    *IdentityOptions
 	Dates        *CommitDateOptions
 	Signoff      bool
+	ForcePush    bool
 	DryRun       bool // only check that the change applies without conflicts, nothing is committed or pushed
 	FailOnEmpty  bool // fail with ErrCherryPickNoChanges instead of creating a commit that changes nothing
 }
@@ -79,12 +80,12 @@ func (opts *ApplyDiffPatchOptions) Validate(ctx context.Context, repo *repo_mode
 		exist, err := git_model.IsBranchExist(ctx, repo.ID, opts.NewBranch)
 		if err != nil {
 			return err
-		} else if exist {
+		} else if exist && !opts.ForcePush {
 			return git_model.ErrBranchAlreadyExists{
 				BranchName: opts.NewBranch,
 			}
 		}
-	} else {
+	} else if !opts.DryRun {
 		protectedBranch, err := git_model.GetFirstMatchProtectedBranchRule(ctx, repo.ID, opts.OldBranch)
 		if err != nil {
 			return err
@@ -216,7 +217,7 @@ func gitPatchCommitPush(ctx context.Context, t *TemporaryUploadRepository, repo 
 	}
 
 	// Then push this tree to NewBranch
-	if err := t.Push(ctx, doer, commitHash, opts.NewBranch, false); err != nil {
+	if err := t.Push(ctx, doer, commitHash, opts.NewBranch, opts.ForcePush); err != nil {
 		return nil, err
 	}
 

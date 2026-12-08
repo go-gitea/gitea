@@ -1521,7 +1521,7 @@ func Routes() *web.Router {
 				m.Group("/commits/{sha}", func() {
 					m.Post("/cherry-pick", repo.CherryPick)
 					m.Post("/revert", repo.RevertCommit)
-				}, mustEnableEditor, reqToken(), bind(api.CherryPickOptions{}), repo.ReqChangeRepoFileOptionsAndCheck, context.ReferencesGitRepo())
+				}, mustEnableEditor, reqToken(), bind(api.CherryPickOptions{}), repo.ReqChangeRepoFileOptionsAndCheck, context.ReferencesGitRepo(true))
 				m.Post("/diffpatch", mustEnableEditor, reqToken(), bind(api.ApplyDiffPatchFileOptions{}), repo.ReqChangeRepoFileOptionsAndCheck, repo.ApplyDiffPatch)
 				m.Group("/contents", func() {
 					m.Get("", repo.GetContentsList)

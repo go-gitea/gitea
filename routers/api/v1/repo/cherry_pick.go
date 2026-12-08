@@ -125,6 +125,7 @@ func cherryPickOrRevert(ctx *context.APIContext, revert bool) {
 
 		OldBranch: changeRepoFileOpts.OldBranch,
 		NewBranch: changeRepoFileOpts.NewBranch,
+		ForcePush: changeRepoFileOpts.ForcePush,
 		Committer: changeRepoFileOpts.Committer,
 		Author:    changeRepoFileOpts.Author,
 		Dates:     changeRepoFileOpts.Dates,
