@@ -72,3 +72,40 @@ func TestPublishArtifactRejectsStaleWriter(t *testing.T) {
 	require.NoError(t, SetArtifactNeedDeleteByID(t.Context(), art.ID))
 	require.ErrorIs(t, PublishArtifact(t.Context(), &loser, ArtifactStatusUploadConfirmed, "winner", "storage_path", "status"), ErrArtifactPublicationConflict)
 }
+
+func TestPublishArtifactConcurrentWriters(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	for i := range 10 {
+		art := &ActionArtifact{RunID: int64(9876500 + i), ArtifactName: "concurrent", ArtifactPath: "test", Status: ArtifactStatusUploadPending, StoragePath: "upload"}
+		_, err := db.GetEngine(t.Context()).Insert(art)
+		require.NoError(t, err)
+		type result struct {
+			path string
+			err  error
+		}
+		results := make(chan result, 2)
+		start := make(chan struct{})
+		for _, path := range []string{"candidate-a", "candidate-b"} {
+			go func() {
+				candidate := *art
+				candidate.StoragePath = path
+				candidate.Status = ArtifactStatusUploadConfirmed
+				<-start
+				err := PublishArtifact(t.Context(), &candidate, art.Status, art.StoragePath, "storage_path", "status")
+				results <- result{path, err}
+			}()
+		}
+		close(start)
+		first, second := <-results, <-results
+		if first.err != nil {
+			first, second = second, first
+		}
+		require.NoError(t, first.err)
+		require.Error(t, second.err)
+		actual, exists, err := db.GetByID[ActionArtifact](t.Context(), art.ID)
+		require.NoError(t, err)
+		require.True(t, exists)
+		require.Equal(t, first.path, actual.StoragePath)
+		require.Equal(t, ArtifactStatusUploadConfirmed, actual.Status)
+	}
+}

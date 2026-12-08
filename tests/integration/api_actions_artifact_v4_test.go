@@ -9,10 +9,12 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -1154,4 +1156,64 @@ func TestActionsArtifactV4AzureSinglePass(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, reader.Close())
 	require.Equal(t, data, string(decoded))
+}
+
+type failSignedArtifactURLStorage struct{ storage.ObjectStorage }
+
+func (s failSignedArtifactURLStorage) ServeDirectURL(path, name, method string, opts *storage.ServeDirectOptions) (*url.URL, error) {
+	return nil, errors.New("injected signed URL failure")
+}
+
+func TestActionsArtifactV4AzureReplacementPreservesObjectOnError(t *testing.T) {
+	endpoint := os.Getenv("TEST_AZURESTORAGE_ENDPOINT")
+	if endpoint == "" {
+		t.Skip("isolated Azure emulator endpoint not configured")
+	}
+	defer prepareTestEnvActionsArtifacts(t)()
+	cfg := &setting.Storage{Type: setting.AzureBlobStorageType, AzureBlobConfig: setting.AzureBlobStorageConfig{Endpoint: endpoint, AccountName: "devstoreaccount1", AccountKey: "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==", Container: "artifact-test-" + uuid.New().String(), ServeDirect: true}}
+	st, err := storage.NewStorage(setting.AzureBlobStorageType, cfg)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, storage.Clean(st)) }()
+	defer test.MockVariableValue(&storage.ActionsArtifacts, st)()
+	defer test.MockVariableValue(&setting.Actions.ArtifactStorage, cfg)()
+	defer test.MockVariableValue(&setting.Actions.ArtifactStorageCompression, setting.ArtifactCompressionBalanced)()
+	const runID, jobID, taskID int64 = 792, 193, 48
+	token, err := actions_service.CreateAuthorizationToken(taskID, runID, jobID)
+	require.NoError(t, err)
+	const name = "azure-replacement"
+	signed := createTestArtifactV4(t, runID, jobID, token, name)
+	data := strings.Repeat("verified upload data\n", 1000)
+	put, err := http.NewRequestWithContext(t.Context(), http.MethodPut, signed, strings.NewReader(data))
+	require.NoError(t, err)
+	put.Header.Set("x-ms-blob-type", "BlockBlob")
+	resp, err := http.DefaultClient.Do(put)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	hash := sha256.Sum256([]byte(data))
+	req := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/FinalizeArtifact", toProtoJSON(&actions.FinalizeArtifactRequest{Name: name, Size: int64(len(data)), Hash: wrapperspb.String("sha256:" + hex.EncodeToString(hash[:])), WorkflowRunBackendId: strconv.FormatInt(runID, 10), WorkflowJobRunBackendId: strconv.FormatInt(jobID, 10)})).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusOK)
+	id := listArtifactIDForRunV4(t, runID, jobID, token, name)
+	old := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: id})
+	require.NotEmpty(t, old.StoragePath)
+	reset := test.MockVariableValue(&storage.ActionsArtifacts, storage.ObjectStorage(failSignedArtifactURLStorage{st}))
+	request := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/CreateArtifact", toProtoJSON(&actions.CreateArtifactRequest{Version: 4, Name: name, WorkflowRunBackendId: strconv.FormatInt(runID, 10), WorkflowJobRunBackendId: strconv.FormatInt(jobID, 10), MimeType: wrapperspb.String("application/zip")})).AddTokenAuth(token)
+	MakeRequest(t, request, http.StatusInternalServerError)
+	reset()
+	current := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: id})
+	require.Equal(t, old.StoragePath, current.StoragePath)
+	require.Equal(t, old.Status, current.Status)
+	reader, err := actions_service.OpenArtifactReader(st, current)
+	require.NoError(t, err)
+	actual, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.NoError(t, reader.Close())
+	require.Equal(t, data, string(actual))
+	newURL := createTestArtifactV4(t, runID, jobID, token, name)
+	require.NotEqual(t, signed, newURL)
+	current = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: id})
+	require.NotEqual(t, old.StoragePath, current.StoragePath)
+	require.Equal(t, actions_model.ArtifactStatusUploadPending, current.Status)
+	_, err = st.Stat(old.StoragePath)
+	require.Error(t, err)
 }

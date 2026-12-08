@@ -362,6 +362,7 @@ func (r *artifactV4Routes) createArtifact(ctx *ArtifactContext) {
 		ctx.HTTPError(http.StatusInternalServerError, "Error create or get artifact")
 		return
 	}
+	oldStatus, oldPath := artifact.Status, artifact.StoragePath
 	artifact.ContentEncodingOrType = encoding
 	artifact.StorageEncoding = actions_model.StorageEncodingNone
 	artifact.FileSize = 0
@@ -371,9 +372,6 @@ func (r *artifactV4Routes) createArtifact(ctx *ArtifactContext) {
 
 	if setting.Actions.ArtifactStorage.ServeDirect() && setting.Actions.ArtifactStorage.Type == setting.AzureBlobStorageType {
 		storagePath := generateArtifactStoragePath(artifact)
-		if artifact.StoragePath != "" {
-			_ = storage.ActionsArtifacts.Delete(artifact.StoragePath)
-		}
 		artifact.StoragePath = storagePath
 		artifact.Status = actions_model.ArtifactStatusUploadPending
 		u, err := storage.ActionsArtifacts.ServeDirectURL(artifact.StoragePath, artifact.ArtifactPath, http.MethodPut, nil)
@@ -393,13 +391,25 @@ func (r *artifactV4Routes) createArtifact(ctx *ArtifactContext) {
 		}
 	}
 
-	if err := actions_model.UpdateArtifact(ctx, artifact,
-		"content_encoding", "storage_encoding", "file_size", "file_compressed_size", "storage_path", "status"); err != nil {
+	cols := []string{"content_encoding", "storage_encoding", "file_size", "file_compressed_size", "storage_path", "status"}
+	if artifact.StoragePath != oldPath {
+		err = actions_model.PublishArtifact(ctx, artifact, oldStatus, oldPath, cols...)
+	} else {
+		err = actions_model.UpdateArtifact(ctx, artifact, cols...)
+	}
+	if err != nil {
 		log.Error("Error UpdateArtifactByID: %v", err)
 		ctx.HTTPError(http.StatusInternalServerError, "Error UpdateArtifactByID")
 		return
 	}
 
+	// A replacement must first acquire the database pointer. Deleting the old
+	// object earlier can destroy a competing successful finalization.
+	if oldPath != "" && oldPath != artifact.StoragePath {
+		if err := storage.ActionsArtifacts.Delete(oldPath); err != nil {
+			log.Warn("Error deleting superseded upload %s: %v", oldPath, err)
+		}
+	}
 	r.sendProtobufBody(ctx, &respData)
 }
 
