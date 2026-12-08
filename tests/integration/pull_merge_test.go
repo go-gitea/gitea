@@ -1166,6 +1166,26 @@ func TestPullAutoMergeAfterPushWaitsForActionsRun(t *testing.T) {
 	})
 }
 
+func TestPullAutoMergeAfterUpdateWaitsForActionsRun(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		user2, repo, runner := createAutoMergeActionsRepo(t, "auto-merge-after-update")
+		testCreateFileInBranch(t, user2, repo, createFileInBranchOptions{OldBranch: "main", NewBranch: "feature"}, map[string]string{"first.txt": "1"}) // before the workflow, so the pull request is behind main
+		testCreateFileInBranch(t, user2, repo, createFileInBranchOptions{OldBranch: "main"}, map[string]string{".gitea/workflows/ci.yml": autoMergeFilteredPushWorkflow})
+		runner.fetchTask(t) // the push run of main
+		pr := createAutoMergePull(t, user2, repo, runner)
+
+		runCheck, resetQueues := mockPullCheckAndAutoMergeQueues(t)
+		require.NoError(t, pull_service.Update(pr, user2, "", true))
+		runCheck()
+		require.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).HasMerged, "merged before the pull_request run of the updated head succeeded")
+		resetQueues()
+
+		updatedHead, err := git.GetBranchCommitID(t.Context(), repo, "feature")
+		require.NoError(t, err)
+		assertAutoMergedAfterRunSucceeds(t, runner, pr, updatedHead)
+	})
+}
+
 func TestPullAutoMergeAfterCommitStatusSucceedAndApprovalForAgitFlow(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, u *url.URL) {
 		// create a pull request
