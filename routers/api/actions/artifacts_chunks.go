@@ -27,9 +27,10 @@ import (
 )
 
 type saveUploadChunkOptions struct {
-	start    int64
-	end      *int64
-	checkMd5 bool
+	start      int64
+	end        *int64
+	checkMd5   bool
+	storageDir string
 }
 
 func makeTmpPathNameV3(runID int64) string {
@@ -38,6 +39,28 @@ func makeTmpPathNameV3(runID int64) string {
 
 func makeTmpPathNameV4(runID int64) string {
 	return fmt.Sprintf("tmp-upload/run-%d-v4", runID)
+}
+
+// Pending server-mediated V4 uploads use a unique storage prefix. Older pending
+// uploads without this prefix retain their original layout during upgrades.
+const v4GenerationPrefix = actions.ArtifactUploadGenerationPrefix
+
+func newV4UploadGeneration(artifact *actions.ActionArtifact) string {
+	return fmt.Sprintf("%s%d/%d/%s", v4GenerationPrefix, artifact.RunID, artifact.ID, uuid.New().String())
+}
+
+func v4UploadGeneration(artifact *actions.ActionArtifact) string {
+	if strings.HasPrefix(artifact.StoragePath, v4GenerationPrefix) {
+		return artifact.StoragePath
+	}
+	return ""
+}
+
+func v4ChunkDir(artifact *actions.ActionArtifact) string {
+	if generation := v4UploadGeneration(artifact); generation != "" {
+		return generation
+	}
+	return makeTmpPathNameV4(artifact.RunID)
 }
 
 func makeChunkFilenameV3(runID, artifactID, start int64, endPtr *int64) string {
@@ -78,7 +101,11 @@ func saveUploadChunkV3(st storage.ObjectStorage, ctx *ArtifactContext, artifact 
 	runID int64, opts saveUploadChunkOptions,
 ) (writtenSize int64, retErr error) {
 	// build chunk store path
-	storagePath := fmt.Sprintf("%s/%s", makeTmpPathNameV3(runID), makeChunkFilenameV3(runID, artifact.ID, opts.start, opts.end))
+	storageDir := opts.storageDir
+	if storageDir == "" {
+		storageDir = makeTmpPathNameV3(runID)
+	}
+	storagePath := fmt.Sprintf("%s/%s", storageDir, makeChunkFilenameV3(runID, artifact.ID, opts.start, opts.end))
 
 	// "end" is optional, so "contentSize=-1" means read until EOF
 	contentSize := int64(-1)
@@ -142,7 +169,7 @@ func saveUploadChunkV3GetTotalSize(st storage.ObjectStorage, ctx *ArtifactContex
 
 // Returns uploaded length
 func appendUploadChunkV3(st storage.ObjectStorage, ctx *ArtifactContext, artifact *actions.ActionArtifact, runID, start int64) (int64, error) {
-	opts := saveUploadChunkOptions{start: start}
+	opts := saveUploadChunkOptions{start: start, storageDir: v4UploadGeneration(artifact)}
 	if ctx.Req.ContentLength > 0 {
 		end := start + ctx.Req.ContentLength - 1
 		opts.end = &end
@@ -185,7 +212,8 @@ func listV3UnorderedChunksMapByRunID(st storage.ObjectStorage, runID int64) (map
 	return chunksMap, nil
 }
 
-func listOrderedChunksForArtifact(st storage.ObjectStorage, runID, artifactID int64, blist *BlockList) ([]*chunkFileItem, error) {
+func listOrderedChunksForArtifact(st storage.ObjectStorage, artifact *actions.ActionArtifact, blist *BlockList) ([]*chunkFileItem, error) {
+	runID, artifactID := artifact.RunID, artifact.ID
 	emptyListAsError := func(chunks []*chunkFileItem) ([]*chunkFileItem, error) {
 		if len(chunks) == 0 {
 			return nil, fmt.Errorf("no chunk found for artifact id: %d", artifactID)
@@ -193,7 +221,7 @@ func listOrderedChunksForArtifact(st storage.ObjectStorage, runID, artifactID in
 		return chunks, nil
 	}
 
-	storageDir := makeTmpPathNameV4(runID)
+	storageDir := v4ChunkDir(artifact)
 	var chunks []*chunkFileItem
 	var chunkMapV4 map[string]*chunkFileItem
 
@@ -228,11 +256,29 @@ func listOrderedChunksForArtifact(st storage.ObjectStorage, runID, artifactID in
 	}
 
 	if blist == nil && chunks == nil {
-		chunkUnorderedItemsMapV3, err := listV3UnorderedChunksMapByRunID(st, runID)
-		if err != nil {
-			return nil, err
+		if generation := v4UploadGeneration(artifact); generation != "" {
+			if err := st.IterateObjects(generation, func(fpath string, _ storage.Object) error {
+				item, err := parseChunkFileItemV3(st, fpath)
+				if errors.Is(err, errSkipChunkFile) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				if item.ArtifactID == artifactID {
+					chunks = append(chunks, item)
+				}
+				return nil
+			}); err != nil {
+				return nil, err
+			}
+		} else {
+			chunkUnorderedItemsMapV3, err := listV3UnorderedChunksMapByRunID(st, runID)
+			if err != nil {
+				return nil, err
+			}
+			chunks = chunkUnorderedItemsMapV3[artifactID]
 		}
-		chunks = chunkUnorderedItemsMapV3[artifactID]
 		sort.Slice(chunks, func(i, j int) bool {
 			return chunks[i].Start < chunks[j].Start
 		})
@@ -383,7 +429,7 @@ func mergeAndPublishArtifactWithUpdate(ctx context.Context, chunks []*chunkFileI
 			log.Warn("Error deleting chunk: %s, %v", c.Path, err)
 		}
 	}
-	if old.StoragePath != "" && old.StoragePath != candidate.StoragePath {
+	if old.StoragePath != "" && old.StoragePath != candidate.StoragePath && v4UploadGeneration(&old) == "" {
 		if err := st.Delete(old.StoragePath); err != nil {
 			log.Warn("Error deleting old artifact: %s, %v", old.StoragePath, err)
 		}

@@ -1217,3 +1217,46 @@ func TestActionsArtifactV4AzureReplacementPreservesObjectOnError(t *testing.T) {
 	_, err = st.Stat(old.StoragePath)
 	require.Error(t, err)
 }
+
+func TestActionsArtifactV4UploadGenerationIsolation(t *testing.T) {
+	defer prepareTestEnvActionsArtifacts(t)()
+	defer test.MockVariableValue(&setting.Actions.ArtifactStorageCompression, setting.ArtifactCompressionBalanced)()
+	const runID, jobID, taskID int64 = 792, 193, 48
+	token, err := actions_service.CreateAuthorizationToken(taskID, runID, jobID)
+	require.NoError(t, err)
+	const name = "generation-isolation"
+	oldURL := createTestArtifactV4(t, runID, jobID, token, name)
+	oldData := strings.Repeat("old content\n", 1000)
+	MakeRequest(t, NewRequestWithBody(t, "PUT", oldURL+"&comp=appendBlock", strings.NewReader(oldData)), http.StatusCreated)
+	newURL := createTestArtifactV4(t, runID, jobID, token, name)
+	require.NotEqual(t, oldURL, newURL)
+	MakeRequest(t, NewRequestWithBody(t, "PUT", oldURL+"&comp=appendBlock", strings.NewReader(oldData)), http.StatusConflict)
+	MakeRequest(t, NewRequestWithBody(t, "PUT", oldURL+"&comp=blocklist", strings.NewReader("<BlockList/>")), http.StatusConflict)
+	oldParsed, err := url.Parse(oldURL)
+	require.NoError(t, err)
+	newParsed, err := url.Parse(newURL)
+	require.NoError(t, err)
+	q := oldParsed.Query()
+	q.Set("generation", newParsed.Query().Get("generation"))
+	oldParsed.RawQuery = q.Encode()
+	MakeRequest(t, NewRequestWithBody(t, "PUT", oldParsed.String()+"&comp=appendBlock", strings.NewReader(oldData)), http.StatusUnauthorized)
+	newData := strings.Repeat("new content\n", 1000)
+	MakeRequest(t, NewRequestWithBody(t, "PUT", newURL+"&comp=appendBlock", strings.NewReader(newData)), http.StatusCreated)
+	finalize := func(data string, status int) {
+		sum := sha256.Sum256([]byte(data))
+		request := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/FinalizeArtifact", toProtoJSON(&actions.FinalizeArtifactRequest{Name: name, Size: int64(len(data)), Hash: wrapperspb.String("sha256:" + hex.EncodeToString(sum[:])), WorkflowRunBackendId: strconv.FormatInt(runID, 10), WorkflowJobRunBackendId: strconv.FormatInt(jobID, 10)})).AddTokenAuth(token)
+		MakeRequest(t, request, status)
+	}
+	finalize(oldData, http.StatusInternalServerError)
+	finalize(newData, http.StatusOK)
+	finalize(newData, http.StatusOK)
+	MakeRequest(t, NewRequestWithBody(t, "PUT", newURL+"&comp=appendBlock", strings.NewReader(newData)), http.StatusConflict)
+	id := listArtifactIDForRunV4(t, runID, jobID, token, name)
+	art := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: id})
+	r, err := actions_service.OpenArtifactReader(storage.ActionsArtifacts, art)
+	require.NoError(t, err)
+	actual, err := io.ReadAll(r)
+	require.NoError(t, err)
+	require.NoError(t, r.Close())
+	require.Equal(t, newData, string(actual))
+}

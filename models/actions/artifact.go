@@ -99,6 +99,9 @@ func (art *ActionArtifact) IsZstdSeekable() bool {
 	return art != nil && art.StorageEncoding == StorageEncodingZstdSeekable
 }
 
+// ArtifactUploadGenerationPrefix reserves an object namespace for temporary V4 uploads.
+const ArtifactUploadGenerationPrefix = "tmp-upload/v4-generation/"
+
 const artifactKeepForever timeutil.TimeStamp = 0
 
 func artifactExpiry(requested optional.Option[timeutil.TimeStamp]) timeutil.TimeStamp {

@@ -6,6 +6,8 @@ package actions
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	actions_model "gitea.dev/models/actions"
@@ -47,7 +49,62 @@ func CleanupArtifacts(taskCtx context.Context) error {
 	if err := cleanExpiredArtifacts(taskCtx); err != nil {
 		return err
 	}
-	return cleanNeedDeleteArtifacts(taskCtx)
+	if err := cleanNeedDeleteArtifacts(taskCtx); err != nil {
+		return err
+	}
+	return cleanObsoleteArtifactUploadGenerations(taskCtx, storage.ActionsArtifacts, time.Now().Add(-2*time.Hour))
+}
+
+// A generation path is never reused. Once its database pointer changes, the
+// old generation can no longer be published. Wait longer than the signed URL
+// lifetime before collecting its chunks; late writes can be collected next pass.
+// Stream the listing and retain at most one generation decision.
+func cleanObsoleteArtifactUploadGenerations(ctx context.Context, st storage.ObjectStorage, cutoff time.Time) error {
+	var previous string
+	var obsolete bool
+	return st.IterateObjects(actions_model.ArtifactUploadGenerationPrefix, func(p string, obj storage.Object) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		tail, ok := strings.CutPrefix(p, actions_model.ArtifactUploadGenerationPrefix)
+		if !ok {
+			return nil
+		}
+		parts := strings.Split(tail, "/")
+		if len(parts) != 4 || len(parts[2]) != 36 || parts[3] == "" {
+			return nil
+		}
+		runID, err := strconv.ParseInt(parts[0], 10, 64)
+		if err != nil || runID <= 0 {
+			return nil
+		}
+		artifactID, err := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil || artifactID <= 0 {
+			return nil
+		}
+		info, err := obj.Stat()
+		if err != nil {
+			return err
+		}
+		if !info.ModTime().Before(cutoff) {
+			return nil
+		}
+		generation := actions_model.ArtifactUploadGenerationPrefix + strings.Join(parts[:3], "/")
+		if generation != previous {
+			art, exists, err := db.GetByID[actions_model.ActionArtifact](ctx, artifactID)
+			if err != nil {
+				return err
+			}
+			obsolete = !exists || art.StoragePath != generation
+			previous = generation
+		}
+		if obsolete {
+			if err := st.Delete(p); err != nil {
+				log.Warn("Cannot delete obsolete artifact upload chunk %q: %v", p, err)
+			}
+		}
+		return nil
+	})
 }
 
 func cleanExpiredArtifacts(taskCtx context.Context) error {

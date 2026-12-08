@@ -6,6 +6,10 @@ package actions
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +21,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/storage"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
 
@@ -153,4 +158,45 @@ func TestCleanupRetentionZeroKeepsForever(t *testing.T) {
 		assert.NotContains(t, ids, art.ID)
 		assert.Contains(t, ids, past.ID)
 	})
+}
+
+func TestCleanupObsoleteArtifactUploadGenerations(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	dir := t.TempDir()
+	st, err := storage.NewStorage(setting.LocalStorageType, &setting.Storage{Path: dir})
+	require.NoError(t, err)
+	art := &actions_model.ActionArtifact{RunID: 1234567, ArtifactName: "generation-cleanup", ArtifactPath: "test", Status: actions_model.ArtifactStatusUploadPending}
+	require.NoError(t, db.Insert(t.Context(), art))
+	prefix := fmt.Sprintf("%s%d/%d/", actions_model.ArtifactUploadGenerationPrefix, art.RunID, art.ID)
+	active := prefix + "11111111-1111-1111-1111-111111111111"
+	obsolete := prefix + "22222222-2222-2222-2222-222222222222"
+	art.StoragePath = active
+	require.NoError(t, actions_model.UpdateArtifact(t.Context(), art, "storage_path"))
+	old := time.Now().Add(-3 * time.Hour)
+	cutoff := time.Now().Add(-2 * time.Hour)
+	activeChunk := active + "/active.chunk"
+	obsoleteChunk := obsolete + "/obsolete.chunk"
+	fresh := obsolete + "/fresh.chunk"
+	other := "tmp-upload/unrelated.chunk"
+	for _, p := range []string{activeChunk, obsoleteChunk, fresh, other} {
+		_, err = st.Save(p, strings.NewReader("chunk"), 5)
+		require.NoError(t, err)
+		if p != fresh {
+			require.NoError(t, os.Chtimes(filepath.Join(dir, p), old, old))
+		}
+	}
+	require.NoError(t, cleanObsoleteArtifactUploadGenerations(t.Context(), st, cutoff))
+	_, err = st.Stat(obsoleteChunk)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	for _, p := range []string{activeChunk, fresh, other} {
+		_, err = st.Stat(p)
+		require.NoError(t, err)
+	}
+	// A process interruption after publication leaves unreferenced upload chunks.
+	art.StoragePath = "published"
+	art.Status = actions_model.ArtifactStatusUploadConfirmed
+	require.NoError(t, actions_model.UpdateArtifact(t.Context(), art, "storage_path", "status"))
+	require.NoError(t, cleanObsoleteArtifactUploadGenerations(t.Context(), st, cutoff))
+	_, err = st.Stat(activeChunk)
+	require.ErrorIs(t, err, os.ErrNotExist)
 }
