@@ -102,6 +102,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"uuid"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
@@ -379,7 +380,7 @@ func (r *artifactV4Routes) createArtifact(ctx *ArtifactContext) {
 	var respData CreateArtifactResponse
 
 	if setting.Actions.ArtifactStorage.ServeDirect() && setting.Actions.ArtifactStorage.Type == setting.AzureBlobStorageType {
-		storagePath := generateArtifactStoragePath(artifact)
+		storagePath := actions_model.ArtifactDirectUploadPrefix + strings.TrimPrefix(newV4UploadGeneration(artifact), v4GenerationPrefix) + "/artifact.chunk"
 		artifact.StoragePath = storagePath
 		artifact.Status = actions_model.ArtifactStatusUploadPending
 		u, err := storage.ActionsArtifacts.ServeDirectURL(artifact.StoragePath, artifact.ArtifactPath, http.MethodPut, nil)
@@ -719,11 +720,28 @@ func prepareAzureArtifactCandidate(ctx context.Context, st storage.ObjectStorage
 	if info.Size() != art.FileSize {
 		return nil, errors.New("artifact upload size mismatch")
 	}
-	res, err := actions.CompressArtifactFromReader(ctx, st, art, setting.Actions.ArtifactStorageCompression, func() (io.ReadCloser, error) { return st.Open(art.StoragePath) }, checksum)
+	source := art.StoragePath
+	target := *art
+	destination := generateArtifactStoragePath(art)
+	if tail, ok := strings.CutPrefix(source, actions_model.ArtifactDirectUploadPrefix); ok {
+		generation, ok := strings.CutSuffix(tail, "/artifact.chunk")
+		if !ok {
+			return nil, errors.New("invalid direct upload path")
+		}
+		attempt := generation + "/" + uuid.New().String()
+		marker := actions_model.ArtifactDirectPublicationMarkerPrefix + attempt
+		if _, err := st.Save(marker, strings.NewReader("1"), 1); err != nil {
+			return nil, fmt.Errorf("record direct artifact publication: %w", err)
+		}
+		destination = actions_model.ArtifactDirectPublicationObjectPrefix + attempt + "/artifact.chunk"
+	}
+	target.StoragePath = destination
+	res, err := actions.CompressArtifactFromReader(ctx, st, &target, setting.Actions.ArtifactStorageCompression, func() (io.ReadCloser, error) { return st.Open(source) }, checksum)
 	if err != nil {
 		log.Warn("Artifact compression failed, verifying original representation: %v", err)
 	}
 	if res != nil && res.Compressed {
+		res.OldPath = source
 		art.StoragePath = res.NewPath
 		art.FileCompressedSize = res.StoredSize
 		art.StorageEncoding = res.Encoding
@@ -731,8 +749,6 @@ func prepareAzureArtifactCandidate(ctx context.Context, st storage.ObjectStorage
 	}
 	// The signed PUT URL can remain valid after finalization. Never publish its
 	// writable object, even when compression is disabled or not beneficial.
-	source := art.StoragePath
-	destination := generateArtifactStoragePath(art)
 	if err := actions.CopyVerifiedArtifact(ctx, st, art, destination, checksum); err != nil {
 		return nil, err
 	}

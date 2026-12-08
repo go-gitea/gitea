@@ -289,36 +289,57 @@ func TestCleanupArtifactPublicationMarkersRemote(t *testing.T) {
 			require.NoError(t, unittest.PrepareTestDatabase())
 			art := &actions_model.ActionArtifact{RunID: 1234568, ArtifactName: "remote-publication", ArtifactPath: "archive.zip", Status: actions_model.ArtifactStatusUploadPending}
 			require.NoError(t, db.Insert(t.Context(), art))
-			generation := fmt.Sprintf("%d/%d/%s", art.RunID, art.ID, uuid.New().String())
-			attempt := generation + "/" + uuid.New().String()
-			marker := actions_model.ArtifactPublicationMarkerPrefix + attempt
-			winner := actions_model.ArtifactPublicationObjectPrefix + attempt + "/artifact.chunk"
-			loser := winner + "." + uuid.New().String() + ".zst"
-			art.StoragePath = actions_model.ArtifactUploadGenerationPrefix + generation
-			require.NoError(t, actions_model.UpdateArtifact(t.Context(), art, "storage_path"))
-			for _, p := range []string{marker, winner, loser} {
-				_, err := st.Save(p, strings.NewReader("x"), 1)
+			for _, direct := range []bool{false, true} {
+				generation := fmt.Sprintf("%d/%d/%s", art.RunID, art.ID, uuid.New().String())
+				attempt := generation + "/" + uuid.New().String()
+				marker := actions_model.ArtifactPublicationMarkerPrefix + attempt
+				winner := actions_model.ArtifactPublicationObjectPrefix + attempt + "/artifact.chunk"
+				loser := winner + "." + uuid.New().String() + ".zst"
+				art.Status = actions_model.ArtifactStatusUploadPending
+				art.StoragePath = actions_model.ArtifactUploadGenerationPrefix + generation
+				stage := art.StoragePath + "/chunk"
+				if direct {
+					art.StoragePath = actions_model.ArtifactDirectUploadPrefix + generation + "/artifact.chunk"
+					stage = art.StoragePath
+					marker = actions_model.ArtifactDirectPublicationMarkerPrefix + attempt
+					winner = actions_model.ArtifactDirectPublicationObjectPrefix + attempt + "/artifact.chunk"
+					loser = winner + "." + uuid.New().String() + ".zst"
+				}
+				require.NoError(t, actions_model.UpdateArtifact(t.Context(), art, "storage_path", "status"))
+				for _, p := range []string{stage, marker, winner, loser} {
+					_, err := st.Save(p, strings.NewReader("x"), 1)
+					require.NoError(t, err)
+				}
+				cutoff := time.Now().Add(time.Hour)
+				require.NoError(t, cleanObsoleteArtifactUploadGenerations(t.Context(), st, cutoff))
+				require.NoError(t, cleanArtifactPublicationMarkers(t.Context(), st, cutoff))
+				for _, p := range []string{stage, marker, winner, loser} {
+					_, err := st.Stat(p)
+					require.NoError(t, err)
+				}
+				art.Status = actions_model.ArtifactStatusUploadConfirmed
+				art.StoragePath = winner
+				require.NoError(t, actions_model.UpdateArtifact(t.Context(), art, "status", "storage_path"))
+				require.NoError(t, cleanObsoleteArtifactUploadGenerations(t.Context(), st, cutoff))
+				require.NoError(t, cleanArtifactPublicationMarkers(t.Context(), st, cutoff))
+				_, err = st.Stat(winner)
 				require.NoError(t, err)
-			}
-			cutoff := time.Now().Add(time.Hour)
-			require.NoError(t, cleanArtifactPublicationMarkers(t.Context(), st, cutoff))
-			for _, p := range []string{marker, winner, loser} {
-				_, err := st.Stat(p)
+				for _, p := range []string{stage, marker, loser} {
+					_, err = st.Stat(p)
+					require.ErrorIs(t, err, os.ErrNotExist)
+				}
+				require.NoError(t, cleanArtifactPublicationMarkers(t.Context(), st, cutoff))
+				_, err = st.Save(stage, strings.NewReader("late"), 4)
 				require.NoError(t, err)
-			}
-			art.Status = actions_model.ArtifactStatusUploadConfirmed
-			art.StoragePath = winner
-			require.NoError(t, actions_model.UpdateArtifact(t.Context(), art, "status", "storage_path"))
-			require.NoError(t, cleanArtifactPublicationMarkers(t.Context(), st, cutoff))
-			_, err = st.Stat(winner)
-			require.NoError(t, err)
-			for _, p := range []string{marker, loser} {
-				_, err = st.Stat(p)
+				require.NoError(t, cleanObsoleteArtifactUploadGenerations(t.Context(), st, time.Now().Add(-time.Hour)))
+				_, err = st.Stat(stage)
+				require.NoError(t, err)
+				require.NoError(t, cleanObsoleteArtifactUploadGenerations(t.Context(), st, cutoff))
+				_, err = st.Stat(stage)
 				require.ErrorIs(t, err, os.ErrNotExist)
+				_, err = st.Stat(winner)
+				require.NoError(t, err)
 			}
-			require.NoError(t, cleanArtifactPublicationMarkers(t.Context(), st, cutoff))
-			_, err = st.Stat(winner)
-			require.NoError(t, err)
 		})
 	}
 }

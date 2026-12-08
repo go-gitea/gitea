@@ -262,3 +262,32 @@ func TestV4AppendCandidatesFailClosed(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, chunks, 2)
 }
+
+func TestAzureDirectPublicationRecordsOwnership(t *testing.T) {
+	for _, policy := range []setting.ArtifactCompressionPolicy{setting.ArtifactCompressionNone, setting.ArtifactCompressionBalanced} {
+		t.Run(string(policy), func(t *testing.T) {
+			defer test.MockVariableValue(&setting.Actions.ArtifactStorageCompression, policy)()
+			st, err := storage.NewStorage(setting.LocalStorageType, &setting.Storage{Path: t.TempDir()})
+			require.NoError(t, err)
+			generation := "1/2/11111111-1111-1111-1111-111111111111"
+			source := actions_model.ArtifactDirectUploadPrefix + generation + "/artifact.chunk"
+			data := bytes.Repeat([]byte("direct candidate bytes\n"), 10000)
+			_, err = st.Save(source, bytes.NewReader(data), int64(len(data)))
+			require.NoError(t, err)
+			art := &actions_model.ActionArtifact{RunID: 1, ID: 2, StoragePath: source, FileSize: int64(len(data)), FileCompressedSize: int64(len(data))}
+			result, err := prepareAzureArtifactCandidate(t.Context(), st, art, "")
+			require.NoError(t, err)
+			require.Equal(t, source, result.OldPath)
+			require.Equal(t, art.StoragePath, result.NewPath)
+			require.Equal(t, policy.IsEnabled(), result.Compressed)
+			tail, ok := strings.CutPrefix(art.StoragePath, actions_model.ArtifactDirectPublicationObjectPrefix+generation+"/")
+			require.True(t, ok)
+			attempt, _, ok := strings.Cut(tail, "/artifact.chunk")
+			require.True(t, ok)
+			_, err = st.Stat(actions_model.ArtifactDirectPublicationMarkerPrefix + generation + "/" + attempt)
+			require.NoError(t, err)
+			_, err = st.Stat(source)
+			require.NoError(t, err)
+		})
+	}
+}

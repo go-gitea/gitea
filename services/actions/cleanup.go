@@ -65,11 +65,18 @@ func CleanupArtifacts(taskCtx context.Context) error {
 // A live generation is never collected merely because its marker is old.
 // Shared storage deployments must use the shared global locker.
 func cleanArtifactPublicationMarkers(ctx context.Context, st storage.ObjectStorage, cutoff time.Time) error {
-	return st.IterateObjects(actions_model.ArtifactPublicationMarkerPrefix, func(marker string, obj storage.Object) error {
+	if err := cleanArtifactPublicationMarkersForSource(ctx, st, cutoff, actions_model.ArtifactPublicationMarkerPrefix, actions_model.ArtifactPublicationObjectPrefix, actions_model.ArtifactUploadGenerationPrefix, ""); err != nil {
+		return err
+	}
+	return cleanArtifactPublicationMarkersForSource(ctx, st, cutoff, actions_model.ArtifactDirectPublicationMarkerPrefix, actions_model.ArtifactDirectPublicationObjectPrefix, actions_model.ArtifactDirectUploadPrefix, "/artifact.chunk")
+}
+
+func cleanArtifactPublicationMarkersForSource(ctx context.Context, st storage.ObjectStorage, cutoff time.Time, markerPrefix, objectPrefix, sourcePrefix, sourceSuffix string) error {
+	return st.IterateObjects(markerPrefix, func(marker string, obj storage.Object) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		tail, ok := strings.CutPrefix(marker, actions_model.ArtifactPublicationMarkerPrefix)
+		tail, ok := strings.CutPrefix(marker, markerPrefix)
 		if !ok {
 			return nil
 		}
@@ -98,8 +105,8 @@ func cleanArtifactPublicationMarkers(ctx context.Context, st storage.ObjectStora
 		if !info.ModTime().Before(cutoff) {
 			return nil
 		}
-		generation := actions_model.ArtifactUploadGenerationPrefix + strings.Join(parts[:3], "/")
-		candidateDir := actions_model.ArtifactPublicationObjectPrefix + tail
+		generation := sourcePrefix + strings.Join(parts[:3], "/") + sourceSuffix
+		candidateDir := objectPrefix + tail
 		_, err = globallock.TryLockAndDo(ctx, actions_model.ArtifactAppendLockKey(artifactID), func(ctx context.Context) error {
 			art, exists, err := db.GetByID[actions_model.ActionArtifact](ctx, artifactID)
 			if err != nil {
@@ -146,18 +153,25 @@ func cleanArtifactPublicationMarkers(ctx context.Context, st storage.ObjectStora
 // lifetime before collecting its chunks; late writes can be collected next pass.
 // Stream the listing and retain at most one generation decision.
 func cleanObsoleteArtifactUploadGenerations(ctx context.Context, st storage.ObjectStorage, cutoff time.Time) error {
+	if err := cleanObsoleteArtifactUploadObjects(ctx, st, cutoff, actions_model.ArtifactUploadGenerationPrefix, ""); err != nil {
+		return err
+	}
+	return cleanObsoleteArtifactUploadObjects(ctx, st, cutoff, actions_model.ArtifactDirectUploadPrefix, "/artifact.chunk")
+}
+
+func cleanObsoleteArtifactUploadObjects(ctx context.Context, st storage.ObjectStorage, cutoff time.Time, sourcePrefix, sourceSuffix string) error {
 	var previous string
 	var obsolete bool
-	return st.IterateObjects(actions_model.ArtifactUploadGenerationPrefix, func(p string, obj storage.Object) error {
+	return st.IterateObjects(sourcePrefix, func(p string, obj storage.Object) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		tail, ok := strings.CutPrefix(p, actions_model.ArtifactUploadGenerationPrefix)
+		tail, ok := strings.CutPrefix(p, sourcePrefix)
 		if !ok {
 			return nil
 		}
 		parts := strings.Split(tail, "/")
-		if len(parts) != 4 || len(parts[2]) != 36 || parts[3] == "" {
+		if len(parts) != 4 || len(parts[2]) != 36 || parts[3] == "" || (sourceSuffix != "" && "/"+parts[3] != sourceSuffix) {
 			return nil
 		}
 		runID, err := strconv.ParseInt(parts[0], 10, 64)
@@ -175,7 +189,7 @@ func cleanObsoleteArtifactUploadGenerations(ctx context.Context, st storage.Obje
 		if !info.ModTime().Before(cutoff) {
 			return nil
 		}
-		generation := actions_model.ArtifactUploadGenerationPrefix + strings.Join(parts[:3], "/")
+		generation := sourcePrefix + strings.Join(parts[:3], "/") + sourceSuffix
 		if generation != previous {
 			art, exists, err := db.GetByID[actions_model.ActionArtifact](ctx, artifactID)
 			if err != nil {

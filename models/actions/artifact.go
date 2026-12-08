@@ -104,11 +104,16 @@ func (art *ActionArtifact) IsZstdSeekable() bool {
 // ArtifactUploadGenerationPrefix reserves an object namespace for temporary V4 uploads.
 const ArtifactUploadGenerationPrefix = "tmp-upload/v4-generation/"
 
+// Direct uploads use a separate staging namespace for signed writable objects.
+const ArtifactDirectUploadPrefix = "tmp-upload/v4-direct/"
+
 // Publication markers identify a generation and a unique publication attempt.
 // They are separate from stored objects so cleanup never scans all finalized artifacts.
 const (
-	ArtifactPublicationMarkerPrefix = "tmp-upload/v4-publication/"
-	ArtifactPublicationObjectPrefix = "artifact-publication/v4/"
+	ArtifactPublicationMarkerPrefix       = "tmp-upload/v4-publication/"
+	ArtifactPublicationObjectPrefix       = "artifact-publication/v4/"
+	ArtifactDirectPublicationMarkerPrefix = "tmp-upload/v4-direct-publication/"
+	ArtifactDirectPublicationObjectPrefix = "artifact-publication/v4-direct/"
 )
 
 func ArtifactAppendLockKey(id int64) string {
