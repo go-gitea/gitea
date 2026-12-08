@@ -17,6 +17,7 @@ import (
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
@@ -153,7 +154,8 @@ func TestMirrorPull(t *testing.T) {
 		assert.False(t, mirror_service.SyncPullMirror(ctx, mirror.RepoID))
 		assert.EqualValues(t, 1, requests.Load(), "the git proxy must deny the redirect to a reserved address")
 
-		defer test.MockVariableValue(&setting.Migrations.AllowedHostList, "")()
+		defer test.MockVariableValue(&setting.Egress, setting.Egress)()
+		setting.Egress.Migrations = setting.EgressPolicy{Mode: policy.Lax}
 		assert.False(t, mirror_service.SyncPullMirror(ctx, mirror.RepoID))
 		assert.EqualValues(t, 1, requests.Load(), "the disallowed internal remote must not be reached")
 	})

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	base "gitea.dev/modules/migration"
@@ -52,8 +53,8 @@ func TestMigrateWhiteBlocklist(t *testing.T) {
 	adminUser := &user_model.User{IsAdmin: true}
 	nonAdminUser := &user_model.User{}
 
-	defer test.MockVariableValue(&setting.Migrations.AllowedHostList, "")()
-	defer test.MockVariableValue(&setting.Migrations.BlockedHostList, "8.8.4.4")()
+	defer test.MockVariableValue(&setting.Egress)()
+	setting.Egress.Migrations.Deny = []policy.Rule{mustEgressRule(policy.RuleSpec{CIDRs: []string{"8.8.4.4/32"}})}
 	assert.NoError(t, IsMigrateURLAllowed("https://8.8.8.8/go-gitea/gitea.git", nonAdminUser))
 	assert.Error(t, IsMigrateURLAllowed("https://8.8.4.4/go-gitea/gitea.git", nonAdminUser))
 	assert.Error(t, IsMigrateURLAllowed("https://[64:ff9b::a9fe:a9fe]/go-gitea/gitea.git", nonAdminUser))

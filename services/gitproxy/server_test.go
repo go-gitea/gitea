@@ -431,7 +431,8 @@ func TestRun(t *testing.T) {
 	require.NoError(t, err)
 	defer test.MockVariableValue(&setting.Git.HomePath, base)()
 	defer test.MockVariableValue(&setting.AppPath, exe)()
-	defer test.MockVariableValue(&setting.Migrations.AllowedHostList, "127.0.0.1/32")()
+	defer test.MockVariableValue(&setting.Egress)()
+	setting.Egress.Migrations.Allow = []policy.Rule{mustEgressRule(policy.RuleSpec{CIDRs: []string{"127.0.0.1/32"}})}
 	t.Cleanup(func() { gitcmd.SetExtraEnvs(nil) })
 	require.NoError(t, Run(t.Context()))
 
@@ -449,4 +450,12 @@ func TestRun(t *testing.T) {
 	_, stderr, runErr := gitcmd.NewCommand("clone", "-q", "--bare").AddDynamicArguments("git://127.0.0.2:"+port+"/repo1_bare", filepath.Join(base, "denied")).RunStdString(t.Context())
 	require.Error(t, runErr)
 	assert.Contains(t, stderr, "target denied by policy")
+}
+
+func mustEgressRule(spec policy.RuleSpec) policy.Rule {
+	rule, err := policy.NewRule(spec)
+	if err != nil {
+		panic(err)
+	}
+	return rule
 }

@@ -76,9 +76,10 @@ func normalizeGitProxy(rawURL string) (string, error) {
 }
 
 func newMigrationPolicy(selectProxy func(*http.Request) (*url.URL, error)) *policy.Policy {
-	return policy.NewPolicy("migrations", policyMode(setting.Migrations.EgressMode),
-		policy.WithAllow(setting.Migrations.AllowedHostList, "migrations.ALLOWED_HOST_LIST"),
-		policy.WithBlock(setting.Migrations.BlockedHostList, "migrations.BLOCKED_HOST_LIST"),
+	mig := setting.Egress.Migrations
+	return policy.NewPolicy("migrations", mig.Mode,
+		policy.WithAllowRules(mig.Allow, "egress.scopes.migrations"),
+		policy.WithBlockRules(mig.Deny, "egress.scopes.migrations"),
 		policy.WithLocalNeedsIPAllow(),
 		policy.WithProxy(selectProxy))
 }
@@ -96,8 +97,10 @@ func NewWebhookPolicy() *policy.Policy {
 			return u, err
 		}
 	}
-	p = policy.NewPolicy("webhook", policyMode(setting.Security.EgressMode),
-		policy.WithAllow(setting.Webhook.AllowedHostList, "security.ALLOWED_HOST_LIST"),
+	hook := setting.Egress.Webhook
+	p = policy.NewPolicy("webhook", hook.Mode,
+		policy.WithAllowRules(hook.Allow, "egress.scopes.webhook"),
+		policy.WithBlockRules(hook.Deny, "egress.scopes.webhook"),
 		policy.WithLocalNeedsIPAllow(),
 		policy.WithProxy(selectProxy))
 
@@ -105,15 +108,10 @@ func NewWebhookPolicy() *policy.Policy {
 }
 
 func NewSecurityPolicy(usage string) *policy.Policy {
-	return policy.NewPolicy(usage, policyMode(setting.Security.EgressMode),
-		policy.WithAllow(setting.Security.AllowedHostList, "security.ALLOWED_HOST_LIST"),
+	def := setting.Egress.Default
+	return policy.NewPolicy(usage, def.Mode,
+		policy.WithAllowRules(def.Allow, "egress.allow"),
+		policy.WithBlockRules(def.Deny, "egress.deny"),
 		policy.WithLocalNeedsIPAllow(),
 		policy.WithProxy(proxy.Proxy()))
-}
-
-func policyMode(mode string) policy.Mode {
-	if mode == "strict" {
-		return policy.Strict
-	}
-	return policy.Lax
 }

@@ -1,0 +1,216 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package setting
+
+import (
+	"fmt"
+	"net/netip"
+	"strings"
+
+	"gitea.dev/modules/egress/policy"
+	"gitea.dev/modules/log"
+)
+
+// egressSectionDefined reports whether the config has a real [egress] section:
+// its own MODE key or any allow/deny/scopes child sections
+func egressSectionDefined(rootCfg ConfigProvider) bool {
+	sec, err := rootCfg.GetSection("egress")
+	if err != nil {
+		return false
+	}
+	return ConfigSectionKey(sec, "MODE") != nil || len(sec.ChildSections()) > 0
+}
+
+// legacyEgressKeys are the pre-[egress] keys the legacy mapping reads, with the
+// [egress] replacement each one moves to
+var legacyEgressKeys = []struct{ section, key, replacement string }{
+	{"security", "EGRESS_MODE", "[egress] MODE"},
+	{"security", "ALLOWED_HOST_LIST", "[egress.allow.<name>] DOMAINS"},
+	{"webhook", "ALLOWED_HOST_LIST", "[egress.scopes.webhook.allow.<name>] DOMAINS"},
+	{"migrations", "EGRESS_MODE", "[egress.scopes.migrations] MODE"},
+	{"migrations", "ALLOWED_HOST_LIST", "[egress.scopes.migrations.allow.<name>] DOMAINS"},
+	{"migrations", "BLOCKED_HOST_LIST", "[egress.scopes.migrations.deny.<name>] DOMAINS"},
+}
+
+// deadLegacyEgressKeys were removed entirely: they never map into rules, so warn
+// whenever they are set, whatever [egress] is defined
+var deadLegacyEgressKeys = []struct{ section, key, replacement string }{
+	{"migrations", "ALLOWED_DOMAINS", "[egress.scopes.migrations.allow.<name>] DOMAINS"},
+	{"migrations", "BLOCKED_DOMAINS", "[egress.scopes.migrations.deny.<name>] DOMAINS"},
+	{"migrations", "ALLOW_LOCALNETWORKS", "[egress.scopes.migrations.allow.<name>] CIDRS = private, loopback"},
+}
+
+// loadEgressLegacyFrom maps the pre-[egress] host lists into rules, only when no
+// [egress] section is defined — explicit new config wins wholesale, and every set
+// legacy key then gets a warning that it will not work. One list entry becomes one
+// rule, so embedded ports survive the mapping.
+func loadEgressLegacyFrom(rootCfg ConfigProvider) {
+	for _, k := range deadLegacyEgressKeys {
+		if ConfigSectionKeyString(rootCfg.Section(k.section), k.key) != "" || (k.key == "ALLOW_LOCALNETWORKS" && ConfigSectionKeyBool(rootCfg.Section(k.section), k.key)) {
+			LogStartupProblem(1, log.ERROR, "[%s] %s is deprecated and ignored, use %s instead", k.section, k.key, k.replacement)
+		}
+	}
+	if egressSectionDefined(rootCfg) {
+		for _, k := range legacyEgressKeys {
+			if ConfigSectionKeyString(rootCfg.Section(k.section), k.key) != "" {
+				LogStartupProblem(1, log.ERROR, "[%s] %s is set but will not work because [egress] is defined, use %s instead", k.section, k.key, k.replacement)
+			}
+		}
+		return
+	}
+
+	secMode := ConfigSectionKeyString(rootCfg.Section("security"), "EGRESS_MODE")
+	secAllow := ConfigSectionKeyString(rootCfg.Section("security"), "ALLOWED_HOST_LIST")
+	hookAllow := ConfigSectionKeyString(rootCfg.Section("webhook"), "ALLOWED_HOST_LIST")
+	migMode := ConfigSectionKeyString(rootCfg.Section("migrations"), "EGRESS_MODE")
+	migAllow := ConfigSectionKeyString(rootCfg.Section("migrations"), "ALLOWED_HOST_LIST")
+	migBlock := ConfigSectionKeyString(rootCfg.Section("migrations"), "BLOCKED_HOST_LIST")
+
+	def := Egress.Default
+	if secMode != "" {
+		def.Mode = parseEgressMode(secMode)
+	}
+	if rules := legacyEgressRules("security.ALLOWED_HOST_LIST", secAllow, def.Mode, false); len(rules) > 0 {
+		def.Allow = append(def.Allow, rules...)
+	}
+	Egress.Default = def
+
+	if hookAllow != "" {
+		Egress.Webhook = EgressPolicy{Mode: def.Mode, Allow: legacyEgressRules("webhook.ALLOWED_HOST_LIST", hookAllow, def.Mode, false)}
+	} else {
+		Egress.Webhook = def.Clone() // an unset [webhook] list already fell back to [security]
+	}
+
+	if migAllow != "" || migBlock != "" || migMode != "" {
+		mode := def.Mode
+		if migMode != "" {
+			mode = parseEgressMode(migMode)
+		}
+		Egress.Migrations = EgressPolicy{
+			Mode:  mode,
+			Allow: legacyEgressRules("migrations.ALLOWED_HOST_LIST", migAllow, mode, false),
+			Deny:  legacyEgressRules("migrations.BLOCKED_HOST_LIST", migBlock, mode, true),
+		}
+	} else {
+		Egress.Migrations = def.Clone()
+	}
+}
+
+// legacyEgressRules converts one legacy comma separated host list into rules, one
+// entry per rule; origin names the list in denial messages. The mapping is loose on
+// the target grammar (entries map to rules as-is), but an entry that fails to parse
+// stops the startup on deny lists — a dropped block entry would allow a blocked host.
+func legacyEgressRules(origin, hostList string, mode policy.Mode, isDeny bool) []policy.Rule {
+	var rules []policy.Rule
+	for entry := range strings.SplitSeq(hostList, ",") {
+		if entry = strings.TrimSpace(entry); entry == "" {
+			continue
+		}
+		rule, err := legacyEntryRule(entry, mode, isDeny)
+		if err != nil {
+			if isDeny {
+				log.Fatal("%s has an invalid entry %q, fix it so no blocked host is allowed: %v", origin, entry, err)
+			}
+			LogStartupProblem(1, log.ERROR, "%s ignores an invalid entry %q: %v", origin, entry, err)
+			continue
+		}
+		rule.Name = origin
+		rules = append(rules, rule)
+	}
+	return rules
+}
+
+// legacyEntryRule parses one legacy host-list entry into exactly one rule: embedded
+// port syntax survives, a portless entry gets the mode's default ports, named range
+// aliases are unwrapped by the rule itself. The target is not re-validated here.
+func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, error) {
+	target, portSpec, err := splitLegacyEntry(entry)
+	if err != nil {
+		return policy.Rule{}, err
+	}
+	portItems, err := legacyPortItems(portSpec)
+	if err != nil {
+		return policy.Rule{}, fmt.Errorf("invalid port syntax on entry %q: %w", entry, err)
+	}
+
+	target = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(target), "."))
+	if target == policy.AliasPrivate || target == policy.AliasLoopback {
+		rule, err := policy.NewRule(policy.RuleSpec{CIDRs: []string{target}, Ports: portItems})
+		if err != nil {
+			return policy.Rule{}, err
+		}
+		if rule.Ports == nil {
+			rule.Ports = policy.DefaultPorts(mode, isDeny)
+		}
+		return rule, nil
+	}
+
+	var rule policy.Rule
+	if len(portItems) == 0 {
+		rule.Ports = policy.DefaultPorts(mode, isDeny)
+	} else {
+		for _, item := range portItems {
+			pr, err := policy.ParsePortRange(item)
+			if err != nil {
+				return policy.Rule{}, err
+			}
+			rule.Ports = append(rule.Ports, pr)
+		}
+	}
+	if prefix, err := netip.ParsePrefix(target); err == nil {
+		rule.CIDRs = []netip.Prefix{prefix}
+	} else if addr, err := netip.ParseAddr(target); err == nil {
+		addr = addr.WithZone("") // a zone is not dialable, drop it
+		rule.CIDRs = []netip.Prefix{netip.PrefixFrom(addr, addr.BitLen())}
+	} else {
+		rule.Domains = []string{target}
+	}
+	return rule, nil
+}
+
+// legacyPortItems converts a legacy port spec into new-syntax port items: ""
+// (portless) stays nil, "[a|b|...]" expands to its items, anything else passes
+// through for ParsePortRange to validate
+func legacyPortItems(spec string) ([]string, error) {
+	spec = strings.TrimSpace(spec)
+	if spec == "" {
+		return nil, nil
+	}
+	if strings.HasPrefix(spec, "[") && strings.HasSuffix(spec, "]") {
+		inner := spec[1 : len(spec)-1]
+		if inner == "" {
+			return nil, fmt.Errorf("empty port set %q", spec)
+		}
+		return strings.Split(inner, "|"), nil
+	}
+	return []string{spec}, nil
+}
+
+// splitLegacyEntry splits one legacy entry into target and port spec: "host:port",
+// "[v6]:port", "[v6]", or a portless target
+func splitLegacyEntry(entry string) (target, portSpec string, err error) {
+	if strings.HasPrefix(entry, "[") {
+		end := strings.IndexByte(entry, ']')
+		if end < 0 {
+			return "", "", fmt.Errorf("missing closing bracket in %q", entry)
+		}
+		target = entry[1:end]
+		rest := entry[end+1:]
+		if rest == "" {
+			return target, "", nil
+		}
+		if !strings.HasPrefix(rest, ":") || rest == ":" {
+			return "", "", fmt.Errorf("invalid port in %q", entry)
+		}
+		return target, rest[1:], nil
+	}
+	if strings.Count(entry, ":") == 1 {
+		target, portSpec, _ = strings.Cut(entry, ":")
+		if target == "" || portSpec == "" {
+			return "", "", fmt.Errorf("invalid host:port %q", entry)
+		}
+		return target, portSpec, nil
+	}
+	return entry, "", nil
+}

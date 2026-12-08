@@ -1,0 +1,520 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package setting
+
+import (
+	"net/netip"
+	"strings"
+	"testing"
+
+	"gitea.dev/modules/egress/policy"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/test"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func portsContain(ports []policy.PortRange, port uint16) bool {
+	for i := range ports {
+		if ports[i].Contains(port) {
+			return true
+		}
+	}
+	return false
+}
+
+// ruleSections collects the named sections from cfg, in the given order
+func ruleSections(t *testing.T, cfg ConfigProvider, names ...string) []ConfigSection {
+	t.Helper()
+	secs := make([]ConfigSection, 0, len(names))
+	for _, name := range names {
+		sec, err := cfg.GetSection(name)
+		require.NoError(t, err, "section %s", name)
+		secs = append(secs, sec)
+	}
+	return secs
+}
+
+func TestLoadRulesEmpty(t *testing.T) {
+	rules := loadRules(nil)
+	assert.NotNil(t, rules)
+	assert.Empty(t, rules)
+}
+
+func TestLoadRulesDomains(t *testing.T) {
+	cfg, err := NewConfigProviderFromData(`
+[egress.allow.partners]
+DOMAINS = *.partner.com, oauth.provider.com
+`)
+	require.NoError(t, err)
+
+	rules := loadRules(ruleSections(t, cfg, "egress.allow.partners"))
+	require.Len(t, rules, 1)
+	assert.Equal(t, "partners", rules[0].Name, "the rule name is the <name> part of [egress.allow.partners]")
+	assert.Equal(t, []string{"*.partner.com", "oauth.provider.com"}, rules[0].Domains)
+	assert.Empty(t, rules[0].CIDRs)
+	assert.Empty(t, rules[0].ResolveCIDRs)
+}
+
+func TestLoadRulesAllKeys(t *testing.T) {
+	cfg, err := NewConfigProviderFromData(`
+[egress.deny.metadata]
+DOMAINS = metadata.google.internal
+CIDRS = 169.254.169.254/32, 10.0.0.0/8
+RESOLVE_CIDRS = 10.50.0.0/16
+PORTS = 80, 443
+`)
+	require.NoError(t, err)
+
+	rules := loadRules(ruleSections(t, cfg, "egress.deny.metadata"))
+	require.Len(t, rules, 1)
+	rule := rules[0]
+	assert.Equal(t, "metadata", rule.Name, "the rule name is the <name> part of [egress.deny.metadata]")
+	assert.Equal(t, []string{"metadata.google.internal"}, rule.Domains)
+	assert.Equal(t, []netip.Prefix{
+		netip.MustParsePrefix("169.254.169.254/32"),
+		netip.MustParsePrefix("10.0.0.0/8"),
+	}, rule.CIDRs)
+	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("10.50.0.0/16")}, rule.ResolveCIDRs)
+	require.Len(t, rule.Ports, 2, "PORTS = 80, 443 parses to two port ranges")
+	assert.True(t, rule.Ports[0].Contains(80))
+	assert.False(t, rule.Ports[0].Contains(443))
+	assert.True(t, rule.Ports[1].Contains(443))
+}
+
+func TestLoadRulesPorts(t *testing.T) {
+	for _, tc := range []struct {
+		ports               string
+		covered, notCovered []uint16
+	}{
+		{ports: "80, 443", covered: []uint16{80, 443}, notCovered: []uint16{8080, 0}},
+		{ports: "8080-8090", covered: []uint16{8080, 8085, 8090}, notCovered: []uint16{8079, 8091}},
+		{ports: "*", covered: []uint16{0, 80, 65535}, notCovered: nil},
+		{ports: "22", covered: []uint16{22}, notCovered: []uint16{80}},
+	} {
+		cfg, err := NewConfigProviderFromData("[egress.allow.a]\nDOMAINS = a.example.com\nPORTS = " + tc.ports + "\n")
+		require.NoError(t, err)
+		rules := loadRules(ruleSections(t, cfg, "egress.allow.a"))
+		require.Len(t, rules, 1, "PORTS = %q", tc.ports)
+		for _, p := range tc.covered {
+			assert.Truef(t, portsContain(rules[0].Ports, p), "PORTS = %q should cover %d", tc.ports, p)
+		}
+		for _, p := range tc.notCovered {
+			assert.Falsef(t, portsContain(rules[0].Ports, p), "PORTS = %q should not cover %d", tc.ports, p)
+		}
+	}
+}
+
+func TestLoadRulesKeepsSectionOrder(t *testing.T) {
+	cfg, err := NewConfigProviderFromData(`
+[egress.allow.b]
+DOMAINS = b.example.com
+[egress.deny.a]
+DOMAINS = denied.example.com
+[egress.allow.c]
+CIDRS = 192.168.0.0/16
+`)
+	require.NoError(t, err)
+
+	rules := loadRules(ruleSections(t, cfg, "egress.allow.b", "egress.deny.a", "egress.allow.c"))
+	require.Len(t, rules, 3)
+	assert.Equal(t, "b", rules[0].Name)
+	assert.Equal(t, "a", rules[1].Name)
+	assert.Equal(t, "c", rules[2].Name)
+	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("192.168.0.0/16")}, rules[2].CIDRs)
+}
+
+func TestLoadRulesDoesNotInheritParentKeys(t *testing.T) {
+	cfg, err := NewConfigProviderFromData(`
+[egress]
+DOMAINS = parent.example.com
+PORTS = 9999
+
+[egress.allow.child]
+CIDRS = 10.0.0.0/8
+`)
+	require.NoError(t, err)
+	// section.Key() walks up to the parent sections by design, loadRules must
+	// use ConfigSectionKey (own keys only) so they do not leak into the rule
+	rules := loadRules(ruleSections(t, cfg, "egress.allow.child"))
+	require.Len(t, rules, 1)
+	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, rules[0].CIDRs)
+	assert.Empty(t, rules[0].Domains, "DOMAINS of the parent [egress] section must not leak into the rule")
+	assert.Empty(t, rules[0].Ports, "PORTS of the parent [egress] section must not leak into the rule")
+}
+
+func TestLoadRulesInvalidRuleIsFatal(t *testing.T) {
+	defer test.MockVariableValue(&log.OsExiter, func(int) { panic("log.Fatal") })()
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	// the [egress] section is new config, so any invalid rule — allow or deny —
+	// stops the startup instead of being silently dropped; all bad rules are
+	// reported before the fatal, so one startup shows every broken rule
+	cfg, err := NewConfigProviderFromData(`
+[egress.allow.bad1]
+CIDRS = 0.0.0.0/0
+[egress.deny.bad2]
+DOMAINS = *
+[egress.allow.good]
+DOMAINS = good.example.com
+`)
+	require.NoError(t, err)
+	assert.PanicsWithValue(t, "log.Fatal", func() {
+		loadRules(ruleSections(t, cfg, "egress.allow.bad1", "egress.deny.bad2", "egress.allow.good"))
+	})
+	assert.Len(t, StartupProblems, 2, "each invalid rule is reported before the fatal")
+}
+
+func TestLoadRulesPassesKeysToNewRuleInOrder(t *testing.T) {
+	// distinct values per key: a swapped argument order in loadRules shows up here
+	cfg, err := NewConfigProviderFromData(`
+[egress.allow.mixed]
+DOMAINS = domains.example.com
+CIDRS = 10.9.0.0/16
+RESOLVE_CIDRS = 10.10.0.0/16
+PORTS = 8080
+`)
+	require.NoError(t, err)
+
+	rules := loadRules(ruleSections(t, cfg, "egress.allow.mixed"))
+	require.Len(t, rules, 1)
+	rule := rules[0]
+	assert.Equal(t, []string{"domains.example.com"}, rule.Domains)
+	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("10.9.0.0/16")}, rule.CIDRs)
+	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("10.10.0.0/16")}, rule.ResolveCIDRs)
+	require.Len(t, rule.Ports, 1)
+	assert.True(t, rule.Ports[0].Contains(8080))
+	assert.False(t, rule.Ports[0].Contains(80))
+}
+
+func TestLoadEgressFromEmpty(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	cfg, err := NewConfigProviderFromData("")
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+	assert.Equal(t, policy.Lax, Egress.Default.Mode)
+	assert.Empty(t, Egress.Default.Allow)
+	assert.Empty(t, Egress.Default.Deny)
+	assert.Equal(t, Egress.Default, Egress.Webhook, "consumers without a scope fall back to the default policy")
+	assert.Equal(t, Egress.Default, Egress.Migrations)
+}
+
+func TestLoadEgressFromRules(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	cfg, err := NewConfigProviderFromData(`
+[egress]
+MODE = strict
+
+[egress.deny.metadata]
+DOMAINS = metadata.google.internal
+
+[egress.allow.partners]
+DOMAINS = *.partner.com
+
+[egress.allow.wireserver]
+CIDRS = 169.254.170.2/32
+PORTS = 80
+`)
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+
+	def := Egress.Default
+	assert.Equal(t, policy.Strict, def.Mode)
+	require.Len(t, def.Deny, 1)
+	assert.Equal(t, "metadata", def.Deny[0].Name)
+	assert.True(t, portsContain(def.Deny[0].Ports, 0), "a portless deny rule covers all ports")
+	assert.True(t, portsContain(def.Deny[0].Ports, 65535))
+	require.Len(t, def.Allow, 2, "allow rules load sorted by name")
+	assert.Equal(t, "partners", def.Allow[0].Name)
+	assert.True(t, portsContain(def.Allow[0].Ports, 80) && portsContain(def.Allow[0].Ports, 443), "a portless allow rule in strict mode covers the web ports")
+	assert.False(t, portsContain(def.Allow[0].Ports, 8080))
+	assert.Equal(t, "wireserver", def.Allow[1].Name)
+	assert.True(t, portsContain(def.Allow[1].Ports, 80) && !portsContain(def.Allow[1].Ports, 443), "an explicit PORTS is kept")
+	assert.Equal(t, def, Egress.Webhook)
+	assert.Equal(t, def, Egress.Migrations)
+}
+
+func TestLoadEgressFromLaxAllowCoversAllPorts(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	cfg, err := NewConfigProviderFromData(`
+[egress]
+[egress.allow.partners]
+DOMAINS = *.partner.com
+`)
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+	require.Len(t, Egress.Default.Allow, 1)
+	assert.True(t, portsContain(Egress.Default.Allow[0].Ports, 8080), "a portless allow rule in lax mode covers every port")
+}
+
+func TestLoadEgressFromScopes(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	cfg, err := NewConfigProviderFromData(`
+[egress]
+MODE = strict
+
+[egress.deny.metadata]
+DOMAINS = metadata.google.internal
+
+[egress.allow.partners]
+DOMAINS = *.partner.com
+
+[egress.scopes.webhook]
+MODE = lax
+
+[egress.scopes.webhook.allow.hooks]
+DOMAINS = hooks.example.com
+
+[egress.scopes.webhook.deny.evil]
+DOMAINS = evil.example.com
+
+[egress.scopes.unknown]
+MODE = strict
+
+[egress.bogus]
+FOO = bar
+`)
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+
+	def := Egress.Default
+	hook := Egress.Webhook
+	assert.Equal(t, policy.Lax, hook.Mode, "the scope's own MODE replaces the global strict")
+	require.Len(t, hook.Allow, 2, "the global allow base is inherited, the scope's own rule is added")
+	assert.Equal(t, def.Allow[0].Name, hook.Allow[0].Name, "the global allow base is inherited")
+	assert.Equal(t, def.Allow[0].Domains, hook.Allow[0].Domains)
+	assert.Equal(t, "hooks", hook.Allow[1].Name)
+	assert.True(t, portsContain(hook.Allow[1].Ports, 8080), "the scope's portless rule resolves with the scope's lax mode")
+	assert.True(t, portsContain(hook.Allow[0].Ports, 8080), "the inherited portless rule resolves with the scope's lax mode, not the global strict one")
+	assert.False(t, portsContain(def.Allow[0].Ports, 8080), "the default policy resolves the same rule with the global strict mode")
+	require.Len(t, hook.Deny, 2)
+	assert.Equal(t, "metadata", hook.Deny[0].Name, "the global deny floor is inherited")
+	assert.Equal(t, "evil", hook.Deny[1].Name)
+
+	assert.Equal(t, def, Egress.Migrations, "migrations has no scope: the default policy")
+	problems := strings.Join(StartupProblems, "\n")
+	assert.Contains(t, problems, "unknown section")
+	assert.Contains(t, problems, "not a known egress consumer")
+}
+
+func TestLoadEgressFromScopeRulesWithoutScopeSection(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	cfg, err := NewConfigProviderFromData(`
+[egress]
+MODE = strict
+
+[egress.deny.metadata]
+DOMAINS = metadata.google.internal
+
+[egress.scopes.webhook.allow.hooks]
+DOMAINS = hooks.example.com
+`)
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+	hook := Egress.Webhook
+	assert.Equal(t, policy.Strict, hook.Mode, "no own MODE: the global one is inherited")
+	require.Len(t, hook.Allow, 1)
+	assert.Equal(t, "hooks", hook.Allow[0].Name, "rule sections without their own scope section still configure it")
+	require.Len(t, hook.Deny, 1)
+	assert.Equal(t, "metadata", hook.Deny[0].Name)
+	assert.Equal(t, Egress.Default, Egress.Migrations)
+}
+
+func TestLoadEgressFromInvalidModeIsFatal(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&log.OsExiter, func(int) { panic("log.Fatal") })()
+	cfg, err := NewConfigProviderFromData("[egress]\nMODE = banana\n")
+	require.NoError(t, err)
+	assert.PanicsWithValue(t, "log.Fatal", func() { loadEgressFrom(cfg) })
+}
+
+func TestLoadEgressLegacyFrom(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	cfg, err := NewConfigProviderFromData(`
+[security]
+EGRESS_MODE = strict
+ALLOWED_HOST_LIST = example.com:8080, 10.0.0.0/8
+
+[webhook]
+ALLOWED_HOST_LIST = hooks.example.com
+
+[migrations]
+EGRESS_MODE = lax
+ALLOWED_HOST_LIST = github.com
+BLOCKED_HOST_LIST = evil.com:25
+`)
+	require.NoError(t, err)
+
+	loadEgressFrom(cfg) // wires the legacy mapping in
+
+	def := Egress.Default
+	assert.Equal(t, policy.Strict, def.Mode)
+	require.Len(t, def.Allow, 2, "one legacy entry becomes one rule")
+	assert.Equal(t, "security.ALLOWED_HOST_LIST", def.Allow[0].Name)
+	assert.Equal(t, []string{"example.com"}, def.Allow[0].Domains)
+	assert.True(t, portsContain(def.Allow[0].Ports, 8080) && !portsContain(def.Allow[0].Ports, 80), "the embedded port survives the mapping")
+	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, def.Allow[1].CIDRs)
+	assert.True(t, portsContain(def.Allow[1].Ports, 80) && portsContain(def.Allow[1].Ports, 443), "a portless entry gets the mode default ports")
+
+	hook := Egress.Webhook
+	assert.Equal(t, policy.Strict, hook.Mode)
+	require.Len(t, hook.Allow, 1)
+	assert.Equal(t, []string{"hooks.example.com"}, hook.Allow[0].Domains)
+
+	mig := Egress.Migrations
+	assert.Equal(t, policy.Lax, mig.Mode, "an explicit [migrations] EGRESS_MODE wins for its scope")
+	require.Len(t, mig.Allow, 1)
+	assert.Equal(t, []string{"github.com"}, mig.Allow[0].Domains)
+	require.Len(t, mig.Deny, 1)
+	assert.Equal(t, []string{"evil.com"}, mig.Deny[0].Domains)
+	assert.True(t, portsContain(mig.Deny[0].Ports, 25) && !portsContain(mig.Deny[0].Ports, 80))
+}
+
+func TestLoadEgressLegacyFromSkippedWhenEgressDefined(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	cfg, err := NewConfigProviderFromData(`
+[egress]
+MODE = strict
+[egress.allow.new]
+DOMAINS = new.example.com
+
+[security]
+EGRESS_MODE = lax
+ALLOWED_HOST_LIST = old.example.com
+`)
+	require.NoError(t, err)
+
+	loadEgressFrom(cfg)
+
+	assert.Equal(t, policy.Strict, Egress.Default.Mode, "the [egress] section wins wholesale")
+	require.Len(t, Egress.Default.Allow, 1)
+	assert.Equal(t, "new", Egress.Default.Allow[0].Name, "the legacy list is not loaded")
+	assert.Equal(t, Egress.Default, Egress.Webhook)
+	assert.Equal(t, Egress.Default, Egress.Migrations)
+	assert.Equal(t, 2, strings.Count(strings.Join(StartupProblems, "\n"), "will not work"), "each set legacy key warns that it will not work")
+}
+
+// The legacy mapping keeps the old entry grammar but skips the target
+// validation the old checkHostList applied: entries that used to be dropped
+// from allow lists (and fatal on deny lists) now map to rules as-is. That
+// looseness is deliberate, these tests lock it in so it stays a decision.
+func TestLegacyEntryRuleIsLooserThanTheLegacyLoader(t *testing.T) {
+	for _, tc := range []struct {
+		entry   string
+		domains []string
+		cidrs   []string
+	}{
+		{entry: "*", domains: []string{"*"}},
+		{entry: "external", domains: []string{"external"}},
+		{entry: "0.0.0.0/0", cidrs: []string{"0.0.0.0/0"}},
+		{entry: "10.0.0.1/8", cidrs: []string{"10.0.0.1/8"}},
+		{entry: "fe80::1%eth0", cidrs: []string{"fe80::1/128"}},
+		{entry: "192.168.1", domains: []string{"192.168.1"}},
+		{entry: "[]", domains: []string{""}},
+		{entry: "[]:8080", domains: []string{""}},
+	} {
+		t.Run(tc.entry, func(t *testing.T) {
+			rule, err := legacyEntryRule(tc.entry, policy.Lax, false)
+			require.NoError(t, err, "the legacy mapping accepts %q without target validation", tc.entry)
+			if tc.domains != nil {
+				assert.Equal(t, tc.domains, rule.Domains, tc.entry)
+			}
+			if tc.cidrs != nil {
+				require.Len(t, rule.CIDRs, 1, tc.entry)
+				assert.Equal(t, tc.cidrs[0], rule.CIDRs[0].String(), tc.entry)
+			}
+		})
+	}
+	// the zone is silently dropped, so the rule covers fe80::1 on any
+	// interface; the legacy loader rejected zoned addresses as "not dialable"
+	rule, err := legacyEntryRule("fe80::1%eth0", policy.Lax, false)
+	require.NoError(t, err)
+	assert.Equal(t, "", rule.CIDRs[0].Addr().Zone())
+}
+
+func TestLoadEgressLegacyDenyListAcceptsOldInvalidEntries(t *testing.T) {
+	// entries that the old checkHostList dropped now map to rules as-is (loose
+	// target grammar), but an entry that fails to parse still stops the startup
+	defer test.MockVariableValue(&Egress)()
+	cfg, err := NewConfigProviderFromData("[migrations]\nBLOCKED_HOST_LIST = *, external, 0.0.0.0/0, 192.168.1\n")
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+	require.Len(t, Egress.Migrations.Deny, 4, "every entry maps to a rule without a fatal")
+}
+
+func TestLoadEgressLegacyDenyListUnparseableIsFatal(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&log.OsExiter, func(int) { panic("log.Fatal") })()
+	cfg, err := NewConfigProviderFromData("[migrations]\nBLOCKED_HOST_LIST = evil.com:\n")
+	require.NoError(t, err)
+	assert.PanicsWithValue(t, "log.Fatal", func() { loadEgressFrom(cfg) }, "a deny entry that fails to parse stops the startup")
+}
+
+func TestLoadEgressLegacyFromEmpty(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	cfg, err := NewConfigProviderFromData("")
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+	assert.Equal(t, policy.Lax, Egress.Default.Mode)
+	assert.Empty(t, Egress.Default.Allow)
+	assert.Equal(t, Egress.Default.Mode, Egress.Webhook.Mode)
+	assert.Empty(t, Egress.Webhook.Allow)
+	assert.Equal(t, Egress.Default.Mode, Egress.Migrations.Mode)
+	assert.Empty(t, Egress.Migrations.Allow)
+}
+
+func TestLoadEgressLegacyWarnsOnDeadKeys(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	cfg, err := NewConfigProviderFromData(`
+[migrations]
+ALLOWED_DOMAINS = github.com
+BLOCKED_DOMAINS = gitlab.com
+ALLOW_LOCALNETWORKS = true
+`)
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+	assert.Equal(t, 3, strings.Count(strings.Join(StartupProblems, "\n"), "deprecated and ignored"), "each removed legacy key warns that it is ignored")
+	assert.Empty(t, Egress.Migrations.Allow, "the dead keys map to nothing")
+}
+
+func TestLoadEgressWarnsOnDeadAllowRules(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	cfg, err := NewConfigProviderFromData(`
+[egress]
+MODE = lax
+
+[egress.allow.hostname-only]
+DOMAINS = internal.corp
+
+[egress.allow.reserved]
+CIDRS = 224.0.0.0/4
+
+[egress.allow.fine]
+DOMAINS = example.com
+RESOLVE_CIDRS = 10.0.0.0/8
+`)
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+	problems := strings.Join(StartupProblems, "\n")
+	assert.Contains(t, problems, "never matches in lax mode", "the hostname-only lax rule warns")
+	assert.Contains(t, problems, "reserved-floor", "the reserved-floor rule warns")
+}
+
+func TestLoadEgressStrictHostnameOnlyAllowDoesNotWarn(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	cfg, err := NewConfigProviderFromData(`
+[egress]
+MODE = strict
+[egress.allow.hosts]
+DOMAINS = example.com
+`)
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+	assert.Empty(t, StartupProblems, "in strict mode a DOMAINS-only allow rule can match, no warning")
+}

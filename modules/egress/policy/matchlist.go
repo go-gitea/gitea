@@ -315,6 +315,10 @@ func parsePort(s string) (uint16, error) {
 	return uint16(p), nil
 }
 
+// DefaultPorts returns the ports a portless rule covers: every port for deny
+// rules and lax-mode allow rules, the web ports 80/443 for strict-mode allow rules
+func DefaultPorts(mode Mode, isDeny bool) []PortRange { return defaultPorts(mode, isDeny) }
+
 // defaultPorts: a portless block entry covers every port, a portless allow entry covers every port in Lax mode and only the web ports in Strict.
 func defaultPorts(mode Mode, isBlocklist bool) []PortRange {
 	if isBlocklist || mode == Lax {

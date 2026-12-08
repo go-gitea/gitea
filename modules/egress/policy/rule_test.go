@@ -99,33 +99,31 @@ func TestNewRule(t *testing.T) {
 }
 
 func TestRuleCheck(t *testing.T) {
-	addrPort := func(s string) netip.AddrPort { return netip.MustParseAddrPort(s) }
-
 	t.Run("domain match", func(t *testing.T) {
 		rule, err := NewRule(RuleSpec{Domains: []string{"example.com", "*.partner.com"}, Ports: []string{"80", "443"}})
 		require.NoError(t, err)
-		assert.NoError(t, rule.check("example.com", addrPort("93.184.216.34:80")))
-		assert.NoError(t, rule.check("sub.partner.com", addrPort("93.184.216.34:443")))
-		assert.Error(t, rule.check("example.com", addrPort("93.184.216.34:8080")), "port not covered")
-		assert.Error(t, rule.check("other.com", addrPort("93.184.216.34:80")))
-		assert.Error(t, rule.check("partner.com", addrPort("93.184.216.34:80")), "wildcard never matches the apex")
+		assert.NoError(t, rule.check("example.com", netip.MustParseAddrPort("93.184.216.34:80")))
+		assert.NoError(t, rule.check("sub.partner.com", netip.MustParseAddrPort("93.184.216.34:443")))
+		assert.Error(t, rule.check("example.com", netip.MustParseAddrPort("93.184.216.34:8080")), "port not covered")
+		assert.Error(t, rule.check("other.com", netip.MustParseAddrPort("93.184.216.34:80")))
+		assert.Error(t, rule.check("partner.com", netip.MustParseAddrPort("93.184.216.34:80")), "wildcard never matches the apex")
 	})
 
 	t.Run("cidr match", func(t *testing.T) {
 		rule, err := NewRule(RuleSpec{CIDRs: []string{"10.0.0.0/8", "169.254.169.254/32"}, Ports: []string{"*"}})
 		require.NoError(t, err)
-		assert.NoError(t, rule.check("", addrPort("10.1.2.3:8080")))
-		assert.NoError(t, rule.check("any.host.name", addrPort("169.254.169.254:12345")))
-		assert.Error(t, rule.check("", addrPort("11.0.0.1:80")))
+		assert.NoError(t, rule.check("", netip.MustParseAddrPort("10.1.2.3:8080")))
+		assert.NoError(t, rule.check("any.host.name", netip.MustParseAddrPort("169.254.169.254:12345")))
+		assert.Error(t, rule.check("", netip.MustParseAddrPort("11.0.0.1:80")))
 	})
 
 	t.Run("domains and cidrs are OR-ed", func(t *testing.T) {
 		// a domain hit covers the target even when the resolved IP is outside every CIDRS
 		rule, err := NewRule(RuleSpec{Domains: []string{"example.com"}, CIDRs: []string{"10.0.0.0/8"}, Ports: []string{"*"}})
 		require.NoError(t, err)
-		assert.NoError(t, rule.check("example.com", addrPort("8.8.8.8:80")))
-		assert.NoError(t, rule.check("", addrPort("10.1.2.3:80")))
-		assert.Error(t, rule.check("other.com", addrPort("8.8.8.8:80")))
+		assert.NoError(t, rule.check("example.com", netip.MustParseAddrPort("8.8.8.8:80")))
+		assert.NoError(t, rule.check("", netip.MustParseAddrPort("10.1.2.3:80")))
+		assert.Error(t, rule.check("other.com", netip.MustParseAddrPort("8.8.8.8:80")))
 	})
 
 	t.Run("empty rule matches nothing", func(t *testing.T) {
@@ -136,35 +134,33 @@ func TestRuleCheck(t *testing.T) {
 	t.Run("resolve pin on domains only", func(t *testing.T) {
 		rule, err := NewRule(RuleSpec{Domains: []string{"example.com"}, CIDRs: []string{"10.0.0.0/8"}, ResolveCIDRs: []string{"10.50.0.0/16"}, Ports: []string{"*"}})
 		require.NoError(t, err)
-		assert.NoError(t, rule.check("example.com", addrPort("10.50.1.2:8080")), "resolved inside the pin")
-		assert.Error(t, rule.check("example.com", addrPort("8.8.8.8:80")), "resolved outside the pin")
+		assert.NoError(t, rule.check("example.com", netip.MustParseAddrPort("10.50.1.2:8080")), "resolved inside the pin")
+		assert.Error(t, rule.check("example.com", netip.MustParseAddrPort("8.8.8.8:80")), "resolved outside the pin")
 		assert.Error(t, rule.check("example.com", netip.AddrPort{}), "unresolved name fails closed")
-		assert.NoError(t, rule.check("", addrPort("10.9.9.9:80")), "a CIDRS match is not pinned")
+		assert.NoError(t, rule.check("", netip.MustParseAddrPort("10.9.9.9:80")), "a CIDRS match is not pinned")
 	})
 }
 
 func TestMissSentinels(t *testing.T) {
-	addrPort := func(s string) netip.AddrPort { return netip.MustParseAddrPort(s) }
-
 	portRule, err := NewRule(RuleSpec{CIDRs: []string{"10.0.0.0/8"}, Ports: []string{"80"}})
 	require.NoError(t, err)
 	pinRule, err := NewRule(RuleSpec{Domains: []string{"example.com"}, ResolveCIDRs: []string{"10.50.0.0/16"}, Ports: []string{"*"}})
 	require.NoError(t, err)
 
-	portMiss := portRule.check("", addrPort("10.1.2.3:8080"))
+	portMiss := portRule.check("", netip.MustParseAddrPort("10.1.2.3:8080"))
 	assert.ErrorIs(t, portMiss, errMissPort)
 	assert.ErrorIs(t, portMiss, errMiss, "every leaf sentinel wraps the general miss")
 	assert.NotErrorIs(t, portMiss, errMissPin)
 
-	pinMiss := pinRule.check("example.com", addrPort("8.8.8.8:80"))
+	pinMiss := pinRule.check("example.com", netip.MustParseAddrPort("8.8.8.8:80"))
 	assert.ErrorIs(t, pinMiss, errMissPin)
 	assert.ErrorIs(t, pinMiss, errMiss)
 
-	noneMiss := portRule.check("", addrPort("11.0.0.1:80"))
+	noneMiss := portRule.check("", netip.MustParseAddrPort("11.0.0.1:80"))
 	assert.ErrorIs(t, noneMiss, errMissNone)
 	assert.NotErrorIs(t, noneMiss, errMissPort)
 
-	assert.NoError(t, portRule.check("", addrPort("10.1.2.3:80")), "hit is nil, not an error")
+	assert.NoError(t, portRule.check("", netip.MustParseAddrPort("10.1.2.3:80")), "hit is nil, not an error")
 
 	// mostSpecificMiss picks by missPriority order, not by wrap order
 	joined := errors.Join(noneMiss, portMiss)

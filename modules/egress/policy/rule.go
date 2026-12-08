@@ -39,7 +39,7 @@ func NewRule(spec RuleSpec) (Rule, error) {
 	for _, domain := range spec.Domains {
 		domain = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
 		if domain == "*" {
-			return Rule{}, fmt.Errorf("catch all domain is not allowed")
+			return Rule{}, errors.New("catch all domain is not allowed")
 		}
 		if domain == "" {
 			continue
@@ -221,6 +221,27 @@ func parseCIDROrAlias(cidrOrAlias string) ([]netip.Prefix, error) {
 		return nil, fmt.Errorf("invalid CIDR %q: host bits must be zero, use %q", cidrOrAlias, masked)
 	}
 	return []netip.Prefix{p}, nil
+}
+
+// ParsePortRange parses one port item: "*", a port, or a "lo-hi" range
+func ParsePortRange(port string) (PortRange, error) { return parsePortRange(port) }
+
+// AllReserved reports whether every prefix lies inside the reserved floor, which
+// the policy denies before the allow gate — an allow rule made only of such
+// prefixes can never match
+func AllReserved(prefixes []netip.Prefix) bool {
+	if len(prefixes) == 0 {
+		return false
+	}
+	for _, p := range prefixes {
+		contained := slices.ContainsFunc(reservedRanges, func(r netip.Prefix) bool {
+			return r.Bits() <= p.Bits() && r.Contains(p.Addr())
+		})
+		if !contained {
+			return false
+		}
+	}
+	return true
 }
 
 func parsePortRange(port string) (PortRange, error) {

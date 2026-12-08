@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
@@ -27,6 +28,14 @@ const (
 	Strict
 )
 
+// ParseMode converts a MODE setting string to a Mode, anything but "strict" is lax
+func ParseMode(mode string) Mode {
+	if mode == "strict" {
+		return Strict
+	}
+	return Lax
+}
+
 // ErrDenied wraps a policy rejection, so callers can tell it from a network failure.
 var ErrDenied = errors.New("denied by egress policy")
 
@@ -35,6 +44,8 @@ type Policy struct {
 	mode               Mode
 	allow              AllowList
 	block              BlockList
+	allowRules         []Rule // rule-based lists, checked before the flat ones
+	blockRules         []Rule
 	allowKey, blockKey string // the settings the lists were read from, named in rejections
 	localNeedsIPAllow  bool
 	proxyFunc          func(*http.Request) (*url.URL, error)
@@ -54,6 +65,33 @@ func WithBlock(hostList, key string) Option {
 	return func(p *Policy) {
 		p.block, p.blockKey = *NewBlockList(hostList), key
 	}
+}
+
+// WithAllowRules sets the allow list from rules, key names the config in rejections
+func WithAllowRules(rules []Rule, key string) Option {
+	return func(p *Policy) {
+		p.allowRules, p.allowKey = normalizeRules(rules, p.mode, false), key
+	}
+}
+
+// WithBlockRules sets the block list from rules, key names the config in rejections
+func WithBlockRules(rules []Rule, key string) Option {
+	return func(p *Policy) {
+		p.blockRules, p.blockKey = normalizeRules(rules, p.mode, true), key
+	}
+}
+
+// normalizeRules clones the rules and fills the ports of portless ones with the mode
+// default; rules from the setting layer are already resolved by fillEgressPorts, this
+// is the fallback for programmatically built rules
+func normalizeRules(rules []Rule, mode Mode, isDeny bool) []Rule {
+	rules = slices.Clone(rules)
+	for i := range rules {
+		if rules[i].Ports == nil {
+			rules[i].Ports = DefaultPorts(mode, isDeny)
+		}
+	}
+	return rules
 }
 
 // WithLocalNeedsIPAllow requires non-public targets (private, loopback, link-local, CGNAT and special-use ranges) to match an IP allow entry (CIDR or named range), a host name match is not enough.
@@ -128,6 +166,15 @@ func (p *Policy) gate(host string, ip netip.AddrPort, class addrClass) error {
 
 // allowCheck returns nil when the allow list names the target, else an error naming the allow entry it needs
 func (p *Policy) allowCheck(host string, ip netip.AddrPort, class addrClass) error {
+	for _, rule := range p.allowRules {
+		if rule.check(host, ip) == nil {
+			// with localNeedsIPAllow a hostname-only match does not cover a non-public address
+			if p.localNeedsIPAllow && class == classRestricted && rule.checkIP(ip) != nil {
+				continue
+			}
+			return nil
+		}
+	}
 	if p.allow.MatchIPAddr(ip) {
 		return nil
 	}
@@ -146,6 +193,11 @@ func (p *Policy) allowCheck(host string, ip netip.AddrPort, class addrClass) err
 }
 
 func (p *Policy) blockReason(host string, ip netip.AddrPort) error {
+	for _, rule := range p.blockRules {
+		if rule.check(host, ip) == nil {
+			return p.blockedError(denyTarget(host, ip))
+		}
+	}
 	if p.block.MatchHostname(host, ip.Port()) || p.block.MatchIPAddr(ip) {
 		return p.blockedError(denyTarget(host, ip))
 	}
