@@ -4,14 +4,13 @@
 package actions
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 	"strings"
 
 	actions_model "gitea.dev/models/actions"
@@ -27,7 +26,7 @@ const (
 )
 
 var (
-	artifactCompressionSemaphore = make(chan struct{}, min(4, max(1, runtime.GOMAXPROCS(0))))
+	artifactCompressionSemaphore = make(chan struct{}, 1)
 	errCompressedNotSmaller      = errors.New("compressed artifact does not achieve meaningful size reduction")
 )
 
@@ -46,15 +45,6 @@ func (l *limitedWriteCounter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func acquireArtifactCompressionSlot(ctx context.Context) (func(), error) {
-	select {
-	case artifactCompressionSemaphore <- struct{}{}:
-		return func() { <-artifactCompressionSemaphore }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
 func meaningfulCompressionSavings(originalSize, compressedSize int64) bool {
 	if originalSize < minArtifactCompressSize || compressedSize <= 0 || compressedSize >= originalSize {
 		return false
@@ -69,13 +59,13 @@ func artifactCompressionWriterOptions(policy setting.ArtifactCompressionPolicy) 
 		return []zstd.WriterOption{
 			zstd.WithEncoderLevel(zstd.SpeedDefault),
 			zstd.WithEncoderConcurrency(1),
-			zstd.WithWindowSize(1 << 20), // 1 MiB
+			zstd.WithWindowSize(1024 * 1024), // 1 MiB
 		}, nil
 	case setting.ArtifactCompressionMaximum:
 		return []zstd.WriterOption{
 			zstd.WithEncoderLevel(zstd.SpeedBestCompression),
 			zstd.WithEncoderConcurrency(1),
-			zstd.WithWindowSize(4 << 20), // 4 MiB
+			zstd.WithWindowSize(4 * 1024 * 1024), // 4 MiB
 		}, nil
 	default:
 		return nil, fmt.Errorf("unsupported artifact compression policy: %q", policy)
@@ -91,7 +81,7 @@ func OpenArtifactReader(st storage.ObjectStorage, art *actions_model.ActionArtif
 	if !art.IsZstdSeekable() {
 		return obj, nil
 	}
-	zr, err := zstd.NewSeekableReader(obj)
+	zr, err := zstd.NewSeekableReader(obj, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxWindow(4*1024*1024))
 	if err != nil {
 		_ = obj.Close()
 		return nil, fmt.Errorf("zstd.NewSeekableReader %q: %w", art.StoragePath, err)
@@ -109,7 +99,7 @@ type CompressArtifactResult struct {
 }
 
 // CompressArtifactIfBeneficial attempts to compress a finalized artifact using seekable Zstandard.
-// It verifies the compressed stream before saving it to a new storage path and never mutates the original object in place.
+// It verifies the stored compressed stream before publication and never mutates the original object in place.
 // The caller is responsible for updating the database row and then deleting OldPath (or deleting NewPath if DB update fails).
 func CompressArtifactIfBeneficial(ctx context.Context, st storage.ObjectStorage, art *actions_model.ActionArtifact, policy setting.ArtifactCompressionPolicy) (*CompressArtifactResult, error) {
 	if !policy.IsEnabled() || art == nil || art.StoragePath == "" || art.IsZstdSeekable() {
@@ -118,15 +108,19 @@ func CompressArtifactIfBeneficial(ctx context.Context, st storage.ObjectStorage,
 	if art.ContentEncodingOrType == actions_model.ContentEncodingV3Gzip {
 		return &CompressArtifactResult{}, nil
 	}
-	if art.FileSize < minArtifactCompressSize {
+	if art.FileSize < minArtifactCompressSize || art.FileSize > setting.Actions.ArtifactStorageCompressionMaxSize {
 		return &CompressArtifactResult{}, nil
 	}
 
-	release, err := acquireArtifactCompressionSlot(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	defer release()
+	select {
+	case artifactCompressionSemaphore <- struct{}{}:
+		defer func() { <-artifactCompressionSemaphore }()
+	default:
+		return &CompressArtifactResult{}, nil
+	}
 
 	opts, err := artifactCompressionWriterOptions(policy)
 	if err != nil {
@@ -157,7 +151,7 @@ func CompressArtifactIfBeneficial(ctx context.Context, st storage.ObjectStorage,
 	}
 
 	origHasher := sha256.New()
-	copiedLen, copyErr := io.Copy(zw, io.TeeReader(src, origHasher))
+	copiedLen, copyErr := io.Copy(zw, io.TeeReader(io.LimitReader(src, art.FileSize+1), origHasher))
 	closeErr := zw.Close()
 	if copyErr != nil || closeErr != nil {
 		combined := errors.Join(copyErr, closeErr)
@@ -167,42 +161,22 @@ func CompressArtifactIfBeneficial(ctx context.Context, st storage.ObjectStorage,
 		return nil, fmt.Errorf("compress artifact %d: %w", art.ID, combined)
 	}
 
+	if copiedLen != art.FileSize {
+		return nil, fmt.Errorf("artifact size changed: read %d, expected %d", copiedLen, art.FileSize)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	compressedSize := counter.written
 	if !meaningfulCompressionSavings(copiedLen, compressedSize) {
 		return &CompressArtifactResult{}, nil
 	}
 
-	// Verify the seekable Zstandard stream and its seek table before publishing.
-	if _, err := tmpFile.Seek(0, io.SeekStart); err != nil {
-		return nil, fmt.Errorf("seek temp file for verify: %w", err)
-	}
-	zr, err := zstd.NewSeekableReader(tmpFile)
-	if err != nil {
-		return nil, fmt.Errorf("verify seekable zstd header: %w", err)
-	}
-	verifyHasher := sha256.New()
-	decodedLen, verifyErr := io.Copy(verifyHasher, zr)
-	_ = zr.Close()
-	if verifyErr != nil {
-		return nil, fmt.Errorf("verify seekable zstd stream: %w", verifyErr)
-	}
-	if decodedLen != copiedLen || hex.EncodeToString(verifyHasher.Sum(nil)) != hex.EncodeToString(origHasher.Sum(nil)) {
-		return nil, fmt.Errorf("verify seekable zstd mismatch: decoded %d vs %d", decodedLen, copiedLen)
-	}
-
-	// Re-open or seek temp file for upload (zr.Close does not close tmpFile because SeekableReader only closes if Closer, wait: *os.File IS io.Closer!)
-	// Note: zstd.NewSeekableReader(tmpFile) sets r.c = tmpFile.Close, so zr.Close() closed tmpFile. Re-open tmpName for upload.
-	uploadFile, err := os.Open(tmpName)
-	if err != nil {
-		return nil, fmt.Errorf("reopen verified temp file: %w", err)
-	}
-	defer uploadFile.Close()
-
 	newPath := strings.TrimSuffix(art.StoragePath, ".zst") + ".zst"
 	if newPath == art.StoragePath {
 		newPath = art.StoragePath + ".zst"
 	}
-	written, err := st.Save(newPath, uploadFile, compressedSize)
+	written, err := st.Save(newPath, io.NewSectionReader(tmpFile, 0, compressedSize), compressedSize)
 	if err != nil {
 		_ = st.Delete(newPath)
 		return nil, fmt.Errorf("save compressed artifact %q: %w", newPath, err)
@@ -210,6 +184,11 @@ func CompressArtifactIfBeneficial(ctx context.Context, st storage.ObjectStorage,
 	if written != compressedSize {
 		_ = st.Delete(newPath)
 		return nil, fmt.Errorf("compressed artifact size mismatch: wrote %d, expected %d", written, compressedSize)
+	}
+
+	if err := verifyStoredArtifact(st, newPath, copiedLen, origHasher.Sum(nil)); err != nil {
+		_ = st.Delete(newPath)
+		return nil, fmt.Errorf("verify stored compressed artifact %q: %w", newPath, err)
 	}
 
 	log.Debug("Compressed artifact %d (%s): %d -> %d bytes", art.ID, policy, copiedLen, compressedSize)
@@ -220,4 +199,21 @@ func CompressArtifactIfBeneficial(ctx context.Context, st storage.ObjectStorage,
 		StoredSize: compressedSize,
 		Encoding:   actions_model.StorageEncodingZstdSeekable,
 	}, nil
+}
+
+func verifyStoredArtifact(st storage.ObjectStorage, path string, size int64, expectedHash []byte) error {
+	reader, err := OpenArtifactReader(st, &actions_model.ActionArtifact{StoragePath: path, StorageEncoding: actions_model.StorageEncodingZstdSeekable})
+	if err != nil {
+		return err
+	}
+	defer reader.Close()
+	digest := sha256.New()
+	n, err := io.Copy(digest, io.LimitReader(reader, size+1))
+	if err != nil {
+		return err
+	}
+	if n != size || !bytes.Equal(expectedHash, digest.Sum(nil)) {
+		return errors.New("compressed artifact round-trip mismatch")
+	}
+	return nil
 }

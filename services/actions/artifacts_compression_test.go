@@ -203,3 +203,48 @@ func BenchmarkArtifactCompression(b *testing.B) {
 		})
 	}
 }
+
+type corruptArtifactStorage struct{ storage.ObjectStorage }
+
+func (s corruptArtifactStorage) Save(path string, r io.Reader, size int64) (int64, error) {
+	if strings.HasSuffix(path, ".zst") {
+		return s.ObjectStorage.Save(path, bytes.NewReader(make([]byte, size)), size)
+	}
+	return s.ObjectStorage.Save(path, r, size)
+}
+
+func TestArtifactCompressionResourceLimitsAndVerification(t *testing.T) {
+	st := newTestLocalStorage(t)
+	payload := bytes.Repeat([]byte("test artifact line\n"), 10000)
+	path := "test/original.chunk"
+	_, err := st.Save(path, bytes.NewReader(payload), int64(len(payload)))
+	require.NoError(t, err)
+	art := &actions_model.ActionArtifact{StoragePath: path, FileSize: int64(len(payload)), FileCompressedSize: int64(len(payload))}
+	old := setting.Actions.ArtifactStorageCompressionMaxSize
+	defer func() { setting.Actions.ArtifactStorageCompressionMaxSize = old }()
+	setting.Actions.ArtifactStorageCompressionMaxSize = int64(len(payload) - 1)
+	res, err := CompressArtifactIfBeneficial(t.Context(), st, art, setting.ArtifactCompressionMaximum)
+	require.NoError(t, err)
+	require.False(t, res.Compressed)
+	setting.Actions.ArtifactStorageCompressionMaxSize = int64(len(payload) + 1)
+	artifactCompressionSemaphore <- struct{}{}
+	res, err = CompressArtifactIfBeneficial(t.Context(), st, art, setting.ArtifactCompressionMaximum)
+	<-artifactCompressionSemaphore
+	require.NoError(t, err)
+	require.False(t, res.Compressed)
+	_, err = CompressArtifactIfBeneficial(t.Context(), corruptArtifactStorage{st}, art, setting.ArtifactCompressionMaximum)
+	require.Error(t, err)
+	_, err = st.Stat(path + ".zst")
+	require.Error(t, err)
+	original, err := st.Open(path)
+	require.NoError(t, err)
+	defer original.Close()
+	data, err := io.ReadAll(original)
+	require.NoError(t, err)
+	require.Equal(t, payload, data)
+	res, err = CompressArtifactIfBeneficial(t.Context(), st, art, setting.ArtifactCompressionMaximum)
+	require.NoError(t, err)
+	require.True(t, res.Compressed)
+	_, err = st.Stat(path)
+	require.NoError(t, err)
+}
