@@ -43,7 +43,7 @@ func (s *countedArtifactStorage) Open(path string) (storage.Object, error) {
 
 func TestStreamingArtifactPublication(t *testing.T) {
 	defer test.MockVariableValue(&setting.Actions.ArtifactStorageCompression, setting.ArtifactCompressionMaximum)()
-	for _, scenario := range []string{"success", "database failure", "checksum failure", "corrupt candidate", "disabled"} {
+	for _, scenario := range []string{"success", "database failure", "publication conflict", "checksum failure", "corrupt candidate", "disabled"} {
 		t.Run(scenario, func(t *testing.T) {
 			st, err := storage.NewStorage(setting.LocalStorageType, &setting.Storage{Path: t.TempDir()})
 			require.NoError(t, err)
@@ -76,19 +76,26 @@ func TestStreamingArtifactPublication(t *testing.T) {
 				if scenario == "database failure" {
 					return errors.New("injected DB error")
 				}
+				if scenario == "publication conflict" {
+					return actions_model.ErrArtifactPublicationConflict
+				}
 				return nil
 			})
-			if scenario == "database failure" || scenario == "checksum failure" {
+			if scenario == "database failure" || scenario == "publication conflict" || scenario == "checksum failure" {
 				require.Error(t, err)
 				require.Equal(t, "previous", artifact.StoragePath)
-				require.Equal(t, scenario == "database failure", called)
+				require.Equal(t, scenario != "checksum failure", called)
 				for _, p := range []string{"chunk-1", "chunk-2", "previous"} {
 					_, e := st.Stat(p)
 					require.NoError(t, e)
 				}
 				for _, p := range wrapper.saves {
 					_, e := st.Stat(p)
-					require.Error(t, e)
+					if scenario == "database failure" {
+						require.NoError(t, e)
+					} else {
+						require.Error(t, e)
+					}
 				}
 				return
 			}

@@ -7,12 +7,15 @@ import (
 	"testing"
 	"time"
 
+	"gitea.dev/models/db"
+	"gitea.dev/models/unittest"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestKeepLatestAttemptArtifacts(t *testing.T) {
@@ -48,4 +51,24 @@ func TestArtifactExpiry(t *testing.T) {
 	assert.Equal(t, artifactKeepForever, artifactExpiry(optional.None[timeutil.TimeStamp]()))
 	assert.Equal(t, days(1000), artifactExpiry(requested(days(1000))))
 	assert.Equal(t, days(1), artifactExpiry(requested(now)))
+}
+
+func TestPublishArtifactRejectsStaleWriter(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	art := &ActionArtifact{RunID: 1234567, ArtifactName: "publication", ArtifactPath: "test", Status: ArtifactStatusUploadPending, StoragePath: "old"}
+	_, err := db.GetEngine(t.Context()).Insert(art)
+	require.NoError(t, err)
+	winner, loser := *art, *art
+	winner.StoragePath = "winner"
+	winner.Status = ArtifactStatusUploadConfirmed
+	loser.StoragePath = "loser"
+	loser.Status = ArtifactStatusUploadConfirmed
+	require.NoError(t, PublishArtifact(t.Context(), &winner, art.Status, art.StoragePath, "storage_path", "status"))
+	require.ErrorIs(t, PublishArtifact(t.Context(), &loser, art.Status, art.StoragePath, "storage_path", "status"), ErrArtifactPublicationConflict)
+	actual, exists, err := db.GetByID[ActionArtifact](t.Context(), art.ID)
+	require.NoError(t, err)
+	require.True(t, exists)
+	require.Equal(t, "winner", actual.StoragePath)
+	require.NoError(t, SetArtifactNeedDeleteByID(t.Context(), art.ID))
+	require.ErrorIs(t, PublishArtifact(t.Context(), &loser, ArtifactStatusUploadConfirmed, "winner", "storage_path", "status"), ErrArtifactPublicationConflict)
 }

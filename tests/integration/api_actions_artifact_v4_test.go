@@ -1051,6 +1051,18 @@ func TestActionsArtifactV4StorageCompression(t *testing.T) {
 	assert.Equal(t, int64(len(compressiblePayload)), art.FileSize)
 	assert.Less(t, art.FileCompressedSize, art.FileSize)
 
+	// Retry after losing the first response must preserve the original storage pointer.
+	digest := sha256.Sum256([]byte(compressiblePayload))
+	for _, tc := range []struct {
+		checksum string
+		status   int
+	}{{"sha256:" + hex.EncodeToString(digest[:]), http.StatusOK}, {"sha256:" + strings.Repeat("0", 64), http.StatusConflict}} {
+		request := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/FinalizeArtifact", toProtoJSON(&actions.FinalizeArtifactRequest{Name: "compressed-artifact", Size: int64(len(compressiblePayload)), Hash: wrapperspb.String(tc.checksum), WorkflowRunBackendId: strconv.FormatInt(runID, 10), WorkflowJobRunBackendId: strconv.FormatInt(jobID, 10)})).AddTokenAuth(token)
+		MakeRequest(t, request, tc.status)
+		current := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: artID})
+		assert.Equal(t, art.StoragePath, current.StoragePath)
+	}
+
 	// GetSignedArtifactURL must return Gitea's decoding URL and serve exact original bytes.
 	req := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/GetSignedArtifactURL", toProtoJSON(&actions.GetSignedArtifactURLRequest{
 		Name:                    "compressed-artifact",

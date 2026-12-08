@@ -75,7 +75,8 @@ func TestCompressArtifactIfBeneficial(t *testing.T) {
 				require.NoError(t, err)
 				require.True(t, res.Compressed)
 				assert.Equal(t, origPath, res.OldPath)
-				assert.Equal(t, origPath+".zst", res.NewPath)
+				assert.True(t, strings.HasPrefix(res.NewPath, origPath+"."))
+				assert.True(t, strings.HasSuffix(res.NewPath, ".zst"))
 				assert.Equal(t, actions_model.StorageEncodingZstdSeekable, res.Encoding)
 				assert.Less(t, res.StoredSize, art.FileSize)
 
@@ -204,10 +205,14 @@ func BenchmarkArtifactCompression(b *testing.B) {
 	}
 }
 
-type corruptArtifactStorage struct{ storage.ObjectStorage }
+type corruptArtifactStorage struct {
+	storage.ObjectStorage
+	candidate string
+}
 
-func (s corruptArtifactStorage) Save(path string, r io.Reader, size int64) (int64, error) {
+func (s *corruptArtifactStorage) Save(path string, r io.Reader, size int64) (int64, error) {
 	if strings.HasSuffix(path, ".zst") {
+		s.candidate = path
 		return s.ObjectStorage.Save(path, bytes.NewReader(make([]byte, size)), size)
 	}
 	return s.ObjectStorage.Save(path, r, size)
@@ -232,9 +237,11 @@ func TestArtifactCompressionResourceLimitsAndVerification(t *testing.T) {
 	<-artifactCompressionSemaphore
 	require.NoError(t, err)
 	require.False(t, res.Compressed)
-	_, err = CompressArtifactIfBeneficial(t.Context(), corruptArtifactStorage{st}, art, setting.ArtifactCompressionMaximum)
+	corrupt := &corruptArtifactStorage{ObjectStorage: st}
+	_, err = CompressArtifactIfBeneficial(t.Context(), corrupt, art, setting.ArtifactCompressionMaximum)
 	require.Error(t, err)
-	_, err = st.Stat(path + ".zst")
+	require.NotEmpty(t, corrupt.candidate)
+	_, err = st.Stat(corrupt.candidate)
 	require.Error(t, err)
 	original, err := st.Open(path)
 	require.NoError(t, err)

@@ -8,6 +8,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"gitea.dev/models/db"
@@ -159,6 +160,21 @@ func CreateArtifact(ctx context.Context, t *ActionTask, artifactName, artifactPa
 func UpdateArtifact(ctx context.Context, art *ActionArtifact, cols ...string) error {
 	_, err := db.GetEngine(ctx).ID(art.ID).Cols(cols...).Update(art)
 	return err
+}
+
+// ErrArtifactPublicationConflict indicates that another request changed the artifact before publication.
+var ErrArtifactPublicationConflict = errors.New("artifact changed before publication")
+
+// PublishArtifact conditionally replaces the observed database pointer. A losing writer must not remove the winning object.
+func PublishArtifact(ctx context.Context, art *ActionArtifact, oldStatus ArtifactStatus, oldPath string, cols ...string) error {
+	n, err := db.GetEngine(ctx).ID(art.ID).Where(builder.Eq{"status": oldStatus, "storage_path": oldPath}).Cols(cols...).Update(art)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrArtifactPublicationConflict
+	}
+	return nil
 }
 
 type FindArtifactsOptions struct {

@@ -16,7 +16,7 @@ import (
 	"path"
 	"sort"
 	"strings"
-	"time"
+	"uuid"
 
 	"gitea.dev/models/actions"
 	"gitea.dev/models/db"
@@ -296,13 +296,14 @@ func generateArtifactStoragePath(artifact *actions.ActionArtifact) string {
 		extension = "chunk.gz"
 	}
 
-	return fmt.Sprintf("%d/%d/%d.%s", artifact.RunID%255, artifact.ID%255, time.Now().UnixNano(), extension)
+	return fmt.Sprintf("%d/%d/%s.%s", artifact.RunID%255, artifact.ID%255, uuid.New().String(), extension)
 }
 
 // mergeAndPublishArtifact retains upload chunks and the previous object until the new database pointer is published.
 func mergeAndPublishArtifact(ctx context.Context, chunks []*chunkFileItem, st storage.ObjectStorage, artifact *actions.ActionArtifact, checksum string, cols ...string) error {
+	oldStatus, oldPath := artifact.Status, artifact.StoragePath
 	return mergeAndPublishArtifactWithUpdate(ctx, chunks, st, artifact, checksum, func() error {
-		return actions.UpdateArtifact(ctx, artifact, cols...)
+		return actions.PublishArtifact(ctx, artifact, oldStatus, oldPath, cols...)
 	})
 }
 
@@ -370,7 +371,11 @@ func mergeAndPublishArtifactWithUpdate(ctx context.Context, chunks []*chunkFileI
 	*artifact = candidate
 	if err := update(); err != nil {
 		*artifact = old
-		_ = st.Delete(candidate.StoragePath)
+		// A database transport failure may have occurred after commit. Retain the candidate
+		// unless the database explicitly rejected the conditional update.
+		if errors.Is(err, actions.ErrArtifactPublicationConflict) {
+			_ = st.Delete(candidate.StoragePath)
+		}
 		return fmt.Errorf("update artifact: %w", err)
 	}
 	for _, c := range chunks {

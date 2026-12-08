@@ -498,6 +498,19 @@ func (r *artifactV4Routes) finalizeArtifact(ctx *ArtifactContext) {
 		return
 	}
 
+	if artifact.Status == actions_model.ArtifactStatusUploadConfirmed {
+		// A lost response must not recompress or reopen deleted upload chunks.
+		if err := verifyFinalizedArtifact(ctx, artifact, &req); err != nil {
+			ctx.HTTPError(http.StatusConflict, "Artifact already finalized with different content")
+			return
+		}
+		r.sendProtobufBody(ctx, &FinalizeArtifactResponse{Ok: true, ArtifactId: artifact.ID})
+		return
+	}
+	if artifact.Status != actions_model.ArtifactStatusUploadPending {
+		ctx.HTTPError(http.StatusConflict, "Artifact is not pending upload")
+		return
+	}
 	if setting.Actions.ArtifactStorage.ServeDirect() && setting.Actions.ArtifactStorage.Type == setting.AzureBlobStorageType {
 		r.finalizeAzureServeDirect(ctx, &req, artifact)
 	} else {
@@ -514,6 +527,34 @@ func (r *artifactV4Routes) finalizeArtifact(ctx *ArtifactContext) {
 		ArtifactId: artifact.ID,
 	}
 	r.sendProtobufBody(ctx, &respData)
+}
+
+// verifyFinalizedArtifact validates a retry against the published representation, without re-encoding it.
+func verifyFinalizedArtifact(ctx *ArtifactContext, art *actions_model.ActionArtifact, req *FinalizeArtifactRequest) error {
+	if req.Size != art.FileSize {
+		return errors.New("size mismatch")
+	}
+	checksum := req.GetHash().GetValue()
+	if checksum == "" {
+		return nil
+	}
+	obj, err := actions.OpenArtifactReader(storage.ActionsArtifacts, art)
+	if err != nil {
+		return err
+	}
+	defer obj.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, obj)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if n != art.FileSize || checksum != "sha256:"+hex.EncodeToString(h.Sum(nil)) {
+		return errors.New("checksum mismatch")
+	}
+	return nil
 }
 
 func (r *artifactV4Routes) finalizeDefaultArtifact(ctx *ArtifactContext, req *FinalizeArtifactRequest, artifact *actions_model.ActionArtifact, runID int64) {
@@ -603,6 +644,7 @@ func (r *artifactV4Routes) finalizeAzureServeDirect(ctx *ArtifactContext, req *F
 }
 
 func finalizeCompressedArtifactAndUpdate(ctx *ArtifactContext, st storage.ObjectStorage, artifact *actions_model.ActionArtifact, cols ...string) error {
+	oldPath := artifact.StoragePath
 	compRes, compErr := actions.CompressArtifactIfBeneficial(ctx, st, artifact, setting.Actions.ArtifactStorageCompression)
 	if compErr != nil {
 		log.Warn("Error compressing artifact %d (%s), keeping original: %v", artifact.ID, artifact.ArtifactName, compErr)
@@ -612,8 +654,8 @@ func finalizeCompressedArtifactAndUpdate(ctx *ArtifactContext, st storage.Object
 		artifact.StorageEncoding = compRes.Encoding
 	}
 
-	if err := actions_model.UpdateArtifact(ctx, artifact, cols...); err != nil {
-		if compRes != nil && compRes.Compressed {
+	if err := actions_model.PublishArtifact(ctx, artifact, actions_model.ArtifactStatusUploadPending, oldPath, cols...); err != nil {
+		if compRes != nil && compRes.Compressed && errors.Is(err, actions_model.ErrArtifactPublicationConflict) {
 			_ = st.Delete(compRes.NewPath)
 		}
 		return err

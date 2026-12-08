@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"uuid"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/modules/log"
@@ -190,10 +191,7 @@ func CompressArtifactFromReader(ctx context.Context, st storage.ObjectStorage, a
 		return &CompressArtifactResult{}, nil
 	}
 
-	newPath := strings.TrimSuffix(art.StoragePath, ".zst") + ".zst"
-	if newPath == art.StoragePath {
-		newPath = art.StoragePath + ".zst"
-	}
+	newPath := strings.TrimSuffix(art.StoragePath, ".zst") + "." + uuid.New().String() + ".zst"
 	written, err := st.Save(newPath, io.NewSectionReader(tmpFile, 0, compressedSize), compressedSize)
 	if err != nil {
 		_ = st.Delete(newPath)
