@@ -98,8 +98,10 @@ func Update(pr *issues_model.PullRequest, doer *user_model.User, message string,
 	}
 
 	// the push hook already moved the head ref, so the page doesn't offer the update again before the push is synchronized
-	if err := syncCommitDivergence(ctx, pr); err != nil {
-		log.Error("syncCommitDivergence %-v: %v", pr, err)
+	if pr.ID > 0 { // a fake PR from MergeUpstream has no head ref
+		if err := syncCommitDivergence(ctx, pr); err != nil {
+			log.Error("syncCommitDivergence %-v: %v", pr, err)
+		}
 	}
 	return nil
 }
