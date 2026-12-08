@@ -374,6 +374,17 @@ func mergeAndPublishArtifactWithUpdate(ctx context.Context, chunks []*chunkFileI
 	old := *artifact
 	candidate := old
 	candidate.StoragePath = generateArtifactStoragePath(artifact)
+	if generation := v4UploadGeneration(&old); generation != "" {
+		// Record ownership before any candidate write. A process death leaves a
+		// marker that can be recovered without scanning the artifact store.
+		attempt := strings.TrimPrefix(generation, v4GenerationPrefix) + "/" + uuid.New().String()
+		marker := actions.ArtifactPublicationMarkerPrefix + attempt
+		if _, err := st.Save(marker, strings.NewReader("1"), 1); err != nil {
+			return fmt.Errorf("record artifact publication: %w", err)
+		}
+		candidate.StoragePath = actions.ArtifactPublicationObjectPrefix + attempt + "/artifact.chunk"
+	}
+
 	candidate.StorageEncoding = actions.StorageEncodingNone
 	comp, err := actions_service.CompressArtifactFromReader(ctx, st, &candidate, setting.Actions.ArtifactStorageCompression, open, checksum)
 	if err != nil {

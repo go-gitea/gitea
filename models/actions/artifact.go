@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"time"
 
 	"gitea.dev/models/db"
@@ -102,6 +103,17 @@ func (art *ActionArtifact) IsZstdSeekable() bool {
 
 // ArtifactUploadGenerationPrefix reserves an object namespace for temporary V4 uploads.
 const ArtifactUploadGenerationPrefix = "tmp-upload/v4-generation/"
+
+// Publication markers identify a generation and a unique publication attempt.
+// They are separate from stored objects so cleanup never scans all finalized artifacts.
+const (
+	ArtifactPublicationMarkerPrefix = "tmp-upload/v4-publication/"
+	ArtifactPublicationObjectPrefix = "artifact-publication/v4/"
+)
+
+func ArtifactAppendLockKey(id int64) string {
+	return "actions-artifact-append-" + strconv.FormatInt(id, 10)
+}
 
 const artifactKeepForever timeutil.TimeStamp = 0
 

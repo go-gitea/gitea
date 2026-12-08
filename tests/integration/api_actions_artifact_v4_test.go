@@ -1314,3 +1314,58 @@ func TestActionsArtifactV4ConcurrentAppend(t *testing.T) {
 	require.NoError(t, reader.Close())
 	require.Equal(t, data, string(actual))
 }
+
+func TestActionsArtifactV4S3DirectDownloads(t *testing.T) {
+	if setting.Actions.ArtifactStorage.Type != setting.S3StorageType {
+		t.Skip("requires isolated S3 artifact integration configuration")
+	}
+	defer prepareTestEnvActionsArtifacts(t)()
+	defer test.MockVariableValue(&setting.Actions.ArtifactStorage.S3Config.ServeDirect, true)()
+	defer test.MockVariableValue(&setting.Actions.ArtifactStorageCompression, setting.ArtifactCompressionBalanced)()
+	const runID, jobID, taskID int64 = 792, 193, 48
+	token, err := actions_service.CreateAuthorizationToken(taskID, runID, jobID)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name, payload string
+		compressed    bool
+	}{{"direct-raw", "a short artifact", false}, {"direct-compressed", strings.Repeat("compressible archive bytes\n", 1000), true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			uploadTestArtifactFileV4(t, runID, jobID, token, tc.name, tc.payload)
+			id := listArtifactIDForRunV4(t, runID, jobID, token, tc.name)
+			art := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: id})
+			require.Equal(t, tc.compressed, art.IsZstdSeekable())
+			req := NewRequestWithBody(t, "POST", "/twirp/github.actions.results.api.v1.ArtifactService/GetSignedArtifactURL", toProtoJSON(&actions.GetSignedArtifactURLRequest{Name: tc.name, WorkflowRunBackendId: strconv.FormatInt(runID, 10), WorkflowJobRunBackendId: strconv.FormatInt(jobID, 10)})).AddTokenAuth(token)
+			resp := MakeRequest(t, req, http.StatusOK)
+			var signed actions.GetSignedArtifactURLResponse
+			require.NoError(t, protojson.Unmarshal(resp.Body.Bytes(), &signed))
+			require.NotEmpty(t, signed.SignedUrl)
+			if tc.compressed {
+				require.Contains(t, signed.SignedUrl, "DownloadArtifact")
+				require.Equal(t, tc.payload, MakeRequest(t, NewRequest(t, "GET", signed.SignedUrl), http.StatusOK).Body.String())
+				return
+			}
+			u, err := url.Parse(signed.SignedUrl)
+			require.NoError(t, err)
+			require.Equal(t, setting.Actions.ArtifactStorage.S3Config.Endpoint, u.Host)
+			require.NotEmpty(t, u.Query().Get("X-Amz-Signature"))
+			client := &http.Client{Timeout: 5 * time.Second}
+			get, err := http.NewRequestWithContext(t.Context(), http.MethodGet, signed.SignedUrl, nil)
+			require.NoError(t, err)
+			download, err := client.Do(get)
+			require.NoError(t, err)
+			body, err := io.ReadAll(download.Body)
+			require.NoError(t, err)
+			require.NoError(t, download.Body.Close())
+			require.Equal(t, http.StatusOK, download.StatusCode)
+			require.Equal(t, tc.payload, string(body))
+			get.Header.Set("Range", "bytes=2-6")
+			download, err = client.Do(get)
+			require.NoError(t, err)
+			body, err = io.ReadAll(download.Body)
+			require.NoError(t, err)
+			require.NoError(t, download.Body.Close())
+			require.Equal(t, http.StatusPartialContent, download.StatusCode)
+			require.Equal(t, tc.payload[2:7], string(body))
+		})
+	}
+}

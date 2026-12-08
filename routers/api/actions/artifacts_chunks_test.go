@@ -181,3 +181,30 @@ func TestAzureArtifactCandidateSinglePass(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamingArtifactPublicationRecordsOwnership(t *testing.T) {
+	defer test.MockVariableValue(&setting.Actions.ArtifactStorageCompression, setting.ArtifactCompressionBalanced)()
+	st, err := storage.NewStorage(setting.LocalStorageType, &setting.Storage{Path: t.TempDir()})
+	require.NoError(t, err)
+	data := bytes.Repeat([]byte("artifact publication\n"), 10000)
+	_, err = st.Save("input", bytes.NewReader(data), int64(len(data)))
+	require.NoError(t, err)
+	generation := "1/2/11111111-1111-1111-1111-111111111111"
+	artifact := &actions_model.ActionArtifact{ID: 2, RunID: 1, StoragePath: actions_model.ArtifactUploadGenerationPrefix + generation, FileSize: int64(len(data)), FileCompressedSize: int64(len(data)), Status: actions_model.ArtifactStatusUploadPending}
+	chunks := []*chunkFileItem{{Path: "input", Start: 0, End: int64(len(data) - 1)}}
+	injected := errors.New("lost database connection")
+	var candidate string
+	err = mergeAndPublishArtifactWithUpdate(t.Context(), chunks, st, artifact, "", func() error { candidate = artifact.StoragePath; return injected })
+	require.ErrorIs(t, err, injected)
+	require.Equal(t, actions_model.ArtifactUploadGenerationPrefix+generation, artifact.StoragePath)
+	require.True(t, strings.HasPrefix(candidate, actions_model.ArtifactPublicationObjectPrefix+generation+"/"))
+	_, err = st.Stat(candidate)
+	require.NoError(t, err)
+	_, err = st.Stat("input")
+	require.NoError(t, err)
+	tail := strings.TrimPrefix(candidate, actions_model.ArtifactPublicationObjectPrefix)
+	attempt, _, ok := strings.Cut(tail, "/artifact.chunk")
+	require.True(t, ok)
+	_, err = st.Stat(actions_model.ArtifactPublicationMarkerPrefix + attempt)
+	require.NoError(t, err)
+}

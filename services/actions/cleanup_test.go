@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
@@ -19,6 +20,7 @@ import (
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
@@ -199,4 +201,124 @@ func TestCleanupObsoleteArtifactUploadGenerations(t *testing.T) {
 	require.NoError(t, cleanObsoleteArtifactUploadGenerations(t.Context(), st, cutoff))
 	_, err = st.Stat(activeChunk)
 	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestCleanupArtifactPublicationMarkers(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	dir := t.TempDir()
+	st, err := storage.NewStorage(setting.LocalStorageType, &setting.Storage{Path: dir})
+	require.NoError(t, err)
+	art := &actions_model.ActionArtifact{RunID: 1234567, ArtifactName: "publication-cleanup", ArtifactPath: "archive.zip", Status: actions_model.ArtifactStatusUploadPending}
+	require.NoError(t, db.Insert(t.Context(), art))
+	generation := fmt.Sprintf("%d/%d/11111111-1111-1111-1111-111111111111", art.RunID, art.ID)
+	art.StoragePath = actions_model.ArtifactUploadGenerationPrefix + generation
+	require.NoError(t, actions_model.UpdateArtifact(t.Context(), art, "storage_path"))
+	old := time.Now().Add(-3 * time.Hour)
+	cutoff := time.Now().Add(-2 * time.Hour)
+	save := func(p string, aged bool) {
+		t.Helper()
+		_, err := st.Save(p, strings.NewReader("x"), 1)
+		require.NoError(t, err)
+		if aged {
+			require.NoError(t, os.Chtimes(filepath.Join(dir, p), old, old))
+		}
+	}
+	paths := func(attempt string) (string, string, string) {
+		tail := generation + "/" + attempt
+		return actions_model.ArtifactPublicationMarkerPrefix + tail, actions_model.ArtifactPublicationObjectPrefix + tail + "/artifact.chunk", actions_model.ArtifactPublicationObjectPrefix + tail + "/artifact.chunk.aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.zst"
+	}
+	winnerMarker, winnerRaw, winner := paths("22222222-2222-2222-2222-222222222222")
+	loserMarker, loserRaw, loser := paths("33333333-3333-3333-3333-333333333333")
+	freshMarker, freshRaw, _ := paths("44444444-4444-4444-4444-444444444444")
+	emptyMarker, _, _ := paths("55555555-5555-5555-5555-555555555555")
+	for _, p := range []string{winnerMarker, winnerRaw, winner, loserMarker, loserRaw, loser, emptyMarker} {
+		save(p, true)
+	}
+	save(freshMarker, false)
+	save(freshRaw, false)
+	present := func(p string) { t.Helper(); _, err := st.Stat(p); require.NoError(t, err) }
+	absent := func(p string) { t.Helper(); _, err := st.Stat(p); require.ErrorIs(t, err, os.ErrNotExist) }
+	require.NoError(t, cleanArtifactPublicationMarkers(t.Context(), st, cutoff))
+	for _, p := range []string{winnerMarker, winnerRaw, winner, loserMarker, loserRaw, loser, emptyMarker} {
+		present(p)
+	}
+	// A winning candidate has committed; only its exact storage pointer is protected.
+	art.StoragePath = winner
+	art.Status = actions_model.ArtifactStatusUploadConfirmed
+	require.NoError(t, actions_model.UpdateArtifact(t.Context(), art, "storage_path", "status"))
+	release, err := globallock.Lock(t.Context(), actions_model.ArtifactAppendLockKey(art.ID))
+	require.NoError(t, err)
+	err = cleanArtifactPublicationMarkers(t.Context(), st, cutoff)
+	release()
+	require.NoError(t, err)
+	present(loserMarker)
+	present(loser)
+	require.NoError(t, cleanArtifactPublicationMarkers(t.Context(), st, cutoff))
+	present(winner)
+	present(freshMarker)
+	present(freshRaw)
+	for _, p := range []string{winnerMarker, winnerRaw, loserMarker, loserRaw, loser, emptyMarker} {
+		absent(p)
+	}
+	require.NoError(t, cleanArtifactPublicationMarkers(t.Context(), st, cutoff))
+	present(winner)
+}
+
+func TestCleanupArtifactPublicationMarkersRemote(t *testing.T) {
+	for _, kind := range []setting.StorageType{setting.S3StorageType, setting.AzureBlobStorageType} {
+		t.Run(string(kind), func(t *testing.T) {
+			var cfg setting.Storage
+			base := "publication-marker-test-" + uuid.New().String()
+			switch kind {
+			case setting.S3StorageType:
+				endpoint := os.Getenv("TEST_S3_ENDPOINT")
+				if endpoint == "" {
+					t.Skip("isolated S3 endpoint required")
+				}
+				cfg.S3Config = setting.S3StorageConfig{Endpoint: endpoint, AccessKeyID: "123456", SecretAccessKey: "12345678", Bucket: "gitea", Location: "us-east-1", BasePath: base}
+			case setting.AzureBlobStorageType:
+				endpoint := os.Getenv("TEST_AZURESTORAGE_ENDPOINT")
+				if endpoint == "" {
+					t.Skip("isolated Azure endpoint required")
+				}
+				cfg.AzureBlobConfig = setting.AzureBlobStorageConfig{Endpoint: endpoint, AccountName: "devstoreaccount1", AccountKey: "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==", Container: "test-container", BasePath: base}
+			}
+			st, err := storage.NewStorage(kind, &cfg)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, storage.Clean(st)) }()
+			require.NoError(t, unittest.PrepareTestDatabase())
+			art := &actions_model.ActionArtifact{RunID: 1234568, ArtifactName: "remote-publication", ArtifactPath: "archive.zip", Status: actions_model.ArtifactStatusUploadPending}
+			require.NoError(t, db.Insert(t.Context(), art))
+			generation := fmt.Sprintf("%d/%d/%s", art.RunID, art.ID, uuid.New().String())
+			attempt := generation + "/" + uuid.New().String()
+			marker := actions_model.ArtifactPublicationMarkerPrefix + attempt
+			winner := actions_model.ArtifactPublicationObjectPrefix + attempt + "/artifact.chunk"
+			loser := winner + "." + uuid.New().String() + ".zst"
+			art.StoragePath = actions_model.ArtifactUploadGenerationPrefix + generation
+			require.NoError(t, actions_model.UpdateArtifact(t.Context(), art, "storage_path"))
+			for _, p := range []string{marker, winner, loser} {
+				_, err := st.Save(p, strings.NewReader("x"), 1)
+				require.NoError(t, err)
+			}
+			cutoff := time.Now().Add(time.Hour)
+			require.NoError(t, cleanArtifactPublicationMarkers(t.Context(), st, cutoff))
+			for _, p := range []string{marker, winner, loser} {
+				_, err := st.Stat(p)
+				require.NoError(t, err)
+			}
+			art.Status = actions_model.ArtifactStatusUploadConfirmed
+			art.StoragePath = winner
+			require.NoError(t, actions_model.UpdateArtifact(t.Context(), art, "status", "storage_path"))
+			require.NoError(t, cleanArtifactPublicationMarkers(t.Context(), st, cutoff))
+			_, err = st.Stat(winner)
+			require.NoError(t, err)
+			for _, p := range []string{marker, loser} {
+				_, err = st.Stat(p)
+				require.ErrorIs(t, err, os.ErrNotExist)
+			}
+			require.NoError(t, cleanArtifactPublicationMarkers(t.Context(), st, cutoff))
+			_, err = st.Stat(winner)
+			require.NoError(t, err)
+		})
+	}
 }

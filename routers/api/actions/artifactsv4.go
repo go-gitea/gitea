@@ -427,7 +427,7 @@ func (r *artifactV4Routes) createArtifact(ctx *ArtifactContext) {
 // serialize with other appends and finalization. The configured global locker
 // coordinates instances when a shared Redis locker is configured.
 func lockArtifactAppend(ctx context.Context, id int64) (globallock.ReleaseFunc, error) {
-	return globallock.Lock(ctx, "actions-artifact-append-"+strconv.FormatInt(id, 10))
+	return globallock.Lock(ctx, actions_model.ArtifactAppendLockKey(id))
 }
 
 func (r *artifactV4Routes) uploadArtifact(ctx *ArtifactContext) {
