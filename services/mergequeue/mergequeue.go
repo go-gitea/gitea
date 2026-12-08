@@ -309,8 +309,9 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 	var ready, failedAt int
 	var failureReason issues_model.MergeQueueRemovalReason
 	type plannedRerun struct {
-		index int
-		runs  []runRerun
+		index      int
+		runs       []runRerun
+		canAdvance bool
 	}
 	var reruns []plannedRerun
 	awaiting := make([]bool, len(built))
@@ -343,7 +344,7 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 			case entry.ChecksStartedUnix.AddDuration(timeout) <= timeutil.TimeStampNow():
 				reason = issues_model.MergeQueueRemovedChecksTimeout
 			case len(retry.reruns) > 0:
-				reruns = append(reruns, plannedRerun{i, retry.reruns})
+				reruns = append(reruns, plannedRerun{i, retry.reruns, canAdvance})
 			}
 		case entry.ChecksStartedUnix.AddDuration(timeout) <= timeutil.TimeStampNow():
 			reason = issues_model.MergeQueueRemovedChecksTimeout
@@ -371,8 +372,12 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 		case i < len(group), failureReason != "" && i > failedAt: // it lands, or the removal rebuilds it
 		case headGreen && slices.Contains(awaiting[i+1:max(i+1, min(len(built), cfg.MaxEntriesToMerge))], true): // a later candidate may cover it
 		default:
-			if err := s.rerunFailedChecks(ctx, built[i], rerun.runs); err != nil {
+			failed, err := s.rerunFailedChecks(ctx, built[i], rerun.runs)
+			if err != nil {
 				return nil, err
+			}
+			if failed && rerun.canAdvance && (failureReason == "" || i < failedAt) {
+				failedAt, failureReason = i, issues_model.MergeQueueRemovedChecksFailed
 			}
 		}
 	}

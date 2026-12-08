@@ -23,6 +23,8 @@ import (
 	actions_service "gitea.dev/services/actions"
 )
 
+var rerunWorkflowRunJobs = actions_service.RerunWorkflowRunJobs
+
 type checkRetry struct {
 	wait   bool                                 // a retry is possible or already running
 	reruns []runRerun                           // finished runs to rerun
@@ -129,20 +131,25 @@ func (s *queueState) planCheckRetry(ctx context.Context, entry *QueueEntry, stat
 	return plan, nil
 }
 
-// rerunFailedChecks restarts the candidate's check timeout once a rerun starts. One that fails anyway, such as when a
-// person reran the run first, is left to the next pass or the timeout.
-func (s *queueState) rerunFailedChecks(ctx context.Context, entry *QueueEntry, reruns []runRerun) error {
+// rerunFailedChecks restarts the candidate's check timeout once a rerun starts. It reports a run that couldn't be
+// rerun, unless someone else started a new attempt of it, since the next pass would plan the same rerun again.
+func (s *queueState) rerunFailedChecks(ctx context.Context, entry *QueueEntry, reruns []runRerun) (failed bool, _ error) {
 	rerun := false
 	for _, r := range reruns {
-		if _, err := actions_service.RerunWorkflowRunJobs(ctx, s.repo, r.run, entry.Enqueuer, r.jobs); err != nil {
+		if _, err := rerunWorkflowRunJobs(ctx, s.repo, r.run, entry.Enqueuer, r.jobs); err != nil {
 			log.Warn("Merge queue retry of run %d for pull request %d: %v", r.run.ID, entry.PullID, err)
+			run, err := actions_model.GetRunByRepoAndID(ctx, s.repo.ID, r.run.ID)
+			if err != nil && !errors.Is(err, util.ErrNotExist) {
+				return false, err
+			}
+			failed = failed || run == nil || run.LatestAttemptID == r.run.LatestAttemptID
 			continue
 		}
 		rerun = true
 	}
 	if !rerun {
-		return nil
+		return failed, nil
 	}
 	entry.ChecksStartedUnix = timeutil.TimeStampNow()
-	return pull_model.UpdateMergeQueueEntry(ctx, entry.MergeQueueEntry)
+	return failed, pull_model.UpdateMergeQueueEntry(ctx, entry.MergeQueueEntry)
 }

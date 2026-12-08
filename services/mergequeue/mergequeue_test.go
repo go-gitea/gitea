@@ -5,6 +5,7 @@ package mergequeue
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -246,6 +247,17 @@ func TestMergeQueueDoesNotRetryOtherFailures(t *testing.T) {
 		_, err := db.DeleteByBean(t.Context(), &repo_model.RepoUnit{RepoID: state.repo.ID, Type: unit.TypeActions})
 		require.NoError(t, err)
 		state.repo.Units = nil
+		readyGroup(t, state)
+		assertRemoved(t, first.PullRequest, issues_model.MergeQueueRemovedChecksFailed)
+	})
+
+	t.Run("rerun fails to start", func(t *testing.T) {
+		defer test.MockVariableValue(&rerunWorkflowRunJobs, func(context.Context, *repo_model.Repository, *actions_model.ActionRun, *user_model.User, []*actions_model.ActionRunJob) (*actions_model.ActionRunAttempt, error) {
+			return nil, errors.New("reusable workflow source is gone")
+		})()
+		state, first, run := queueWithRetries(t)
+		setRunJob(t, first, run, "a", actions_model.StatusFailure, commitstatus.CommitStatusFailure)
+		setRunJob(t, first, run, "b", actions_model.StatusSuccess, commitstatus.CommitStatusSuccess)
 		readyGroup(t, state)
 		assertRemoved(t, first.PullRequest, issues_model.MergeQueueRemovedChecksFailed)
 	})
