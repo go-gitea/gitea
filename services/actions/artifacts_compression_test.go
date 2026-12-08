@@ -9,14 +9,19 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -233,9 +238,9 @@ func TestArtifactCompressionResourceLimitsAndVerification(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, res.Compressed)
 	setting.Actions.ArtifactStorageCompressionMaxSize = int64(len(payload) + 1)
-	artifactCompressionSemaphore <- struct{}{}
+	require.True(t, tryAcquireArtifactCompressionSlot())
 	res, err = CompressArtifactIfBeneficial(t.Context(), st, art, setting.ArtifactCompressionMaximum)
-	<-artifactCompressionSemaphore
+	artifactCompressionActive.Add(-1)
 	require.NoError(t, err)
 	require.False(t, res.Compressed)
 	corrupt := &corruptArtifactStorage{ObjectStorage: st}
@@ -294,7 +299,7 @@ func TestArtifactCompressionCancellation(t *testing.T) {
 		return cancelAfterRead{io.NopCloser(bytes.NewReader(data)), cancel}, nil
 	}, "")
 	require.ErrorIs(t, err, context.Canceled)
-	require.Empty(t, artifactCompressionSemaphore)
+	require.Zero(t, artifactCompressionActive.Load())
 	ctx2, cancel2 := context.WithCancel(t.Context())
 	defer cancel2()
 	wrapped := &cancelAfterSaveStorage{ObjectStorage: st, cancel: cancel2}
@@ -305,5 +310,63 @@ func TestArtifactCompressionCancellation(t *testing.T) {
 	require.Error(t, err)
 	_, err = st.Stat(path)
 	require.NoError(t, err)
-	require.Empty(t, artifactCompressionSemaphore)
+	require.Zero(t, artifactCompressionActive.Load())
+}
+
+func TestArtifactCompressionConcurrency(t *testing.T) {
+	for _, limit := range []int{1, 2, 4} {
+		t.Run(strconv.Itoa(limit), func(t *testing.T) {
+			defer test.MockVariableValue(&setting.Actions.ArtifactStorageCompressionConcurrency, limit)()
+			st := newTestLocalStorage(t)
+			data := bytes.Repeat([]byte("parallel compression data\n"), 20000)
+			started := make(chan struct{}, limit)
+			release := make(chan struct{})
+			var wg sync.WaitGroup
+			type outcome struct {
+				result *CompressArtifactResult
+				err    error
+			}
+			results := make(chan outcome, limit)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			for i := range limit {
+				wg.Go(func() {
+					art := &actions_model.ActionArtifact{StoragePath: fmt.Sprintf("source-%d", i), FileSize: int64(len(data))}
+					res, err := CompressArtifactFromReader(ctx, st, art, setting.ArtifactCompressionBalanced, func() (io.ReadCloser, error) {
+						started <- struct{}{}
+						select {
+						case <-release:
+							return io.NopCloser(bytes.NewReader(data)), nil
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						}
+					}, "")
+					results <- outcome{res, err}
+				})
+			}
+			defer func() { cancel(); wg.Wait() }()
+			for range limit {
+				select {
+				case <-started:
+				case <-ctx.Done():
+					t.Fatal("compression slots not acquired")
+				}
+			}
+			require.Equal(t, int32(limit), artifactCompressionActive.Load())
+			res, err := CompressArtifactFromReader(ctx, st, &actions_model.ActionArtifact{StoragePath: "overflow", FileSize: int64(len(data))}, setting.ArtifactCompressionBalanced, func() (io.ReadCloser, error) {
+				t.Error("saturated job must not open source")
+				return nil, io.ErrUnexpectedEOF
+			}, "")
+			require.NoError(t, err)
+			require.False(t, res.Compressed)
+			close(release)
+			wg.Wait()
+			for range limit {
+				out := <-results
+				require.NoError(t, out.err)
+				require.True(t, out.result.Compressed)
+			}
+			require.Zero(t, artifactCompressionActive.Load())
+		})
+	}
 }

@@ -330,3 +330,28 @@ func Test_ArtifactStorageCompression(t *testing.T) {
 		})
 	}
 }
+
+func TestArtifactStorageCompressionConcurrency(t *testing.T) {
+	old := Actions
+	defer func() { Actions = old }()
+	for _, tc := range []struct {
+		config  string
+		want    int
+		invalid bool
+	}{{"", 1, false}, {"1", 1, false}, {"4", 4, false}, {"16", 16, false}, {"0", 0, true}, {"-1", 0, true}, {"17", 0, true}, {"not-an-integer", 0, true}} {
+		Actions = old
+		config := "[actions]\n"
+		if tc.config != "" {
+			config += "ARTIFACT_STORAGE_COMPRESSION_CONCURRENCY = " + tc.config
+		}
+		cfg, err := NewConfigProviderFromData(config)
+		require.NoError(t, err)
+		err = loadActionsFrom(cfg)
+		if tc.invalid {
+			require.Error(t, err)
+		} else {
+			require.NoError(t, err)
+			require.Equal(t, tc.want, Actions.ArtifactStorageCompressionConcurrency)
+		}
+	}
+}

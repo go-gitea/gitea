@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync/atomic"
 	"uuid"
 
 	actions_model "gitea.dev/models/actions"
@@ -29,9 +30,23 @@ const (
 )
 
 var (
-	artifactCompressionSemaphore = make(chan struct{}, 1)
-	errCompressedNotSmaller      = errors.New("compressed artifact does not achieve meaningful size reduction")
+	artifactCompressionActive atomic.Int32
+	errCompressedNotSmaller   = errors.New("compressed artifact does not achieve meaningful size reduction")
 )
+
+// Never wait for a compression slot: overloaded uploads retain their original representation.
+func tryAcquireArtifactCompressionSlot() bool {
+	limit := int32(setting.Actions.ArtifactStorageCompressionConcurrency)
+	for {
+		active := artifactCompressionActive.Load()
+		if active >= limit {
+			return false
+		}
+		if artifactCompressionActive.CompareAndSwap(active, active+1) {
+			return true
+		}
+	}
+}
 
 type limitedWriteCounter struct {
 	w       io.Writer
@@ -177,12 +192,10 @@ func CompressArtifactFromReader(ctx context.Context, st storage.ObjectStorage, a
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	select {
-	case artifactCompressionSemaphore <- struct{}{}:
-		defer func() { <-artifactCompressionSemaphore }()
-	default:
+	if !tryAcquireArtifactCompressionSlot() {
 		return &CompressArtifactResult{}, nil
 	}
+	defer artifactCompressionActive.Add(-1)
 
 	opts, err := artifactCompressionWriterOptions(policy)
 	if err != nil {
