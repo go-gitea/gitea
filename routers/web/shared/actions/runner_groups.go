@@ -136,11 +136,16 @@ func RunnerGroupEditPost(ctx *context.Context) {
 	}
 	repoIDs, repoErr := base.StringsToInt64s(strings.Split(ctx.FormString("repos"), ","))
 	runnerIDs, runnerErr := base.StringsToInt64s(strings.Split(ctx.FormString("runners"), ","))
-	if err := errors.Join(repoErr, runnerErr); err != nil {
+	oldRunnerIDs, oldRunnerErr := base.StringsToInt64s(strings.Split(ctx.FormString("old_runners"), ","))
+	if err := errors.Join(repoErr, runnerErr, oldRunnerErr); err != nil {
 		ctx.HTTPError(http.StatusBadRequest, err.Error())
 		return
 	}
-	switch err := actions_model.UpdateRunnerGroup(ctx, group, ctx.FormString("repo_access") == "all", repoIDs, runnerIDs); {
+	// only apply the changes made on the page, runners may join or leave the group while it is open
+	addRunnerIDs, removeRunnerIDs := container.SetOf(runnerIDs...), container.SetOf(oldRunnerIDs...)
+	addRunnerIDs.RemoveFromSlice(oldRunnerIDs)
+	removeRunnerIDs.RemoveFromSlice(runnerIDs)
+	switch err := actions_model.UpdateRunnerGroup(ctx, group, ctx.FormString("repo_access") == "all", repoIDs, addRunnerIDs.Values(), removeRunnerIDs.Values()); {
 	case err == nil:
 		audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupUpdate, "runner_group", group.Name)
 		ctx.Flash.Success(ctx.Tr("actions.runners.groups.update_success"))

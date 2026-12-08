@@ -53,7 +53,7 @@ func testActionsRunnerGroups(t *testing.T) {
 
 	global, err := actions_model.CreateRunnerGroup(t.Context(), 0, "global-gpu")
 	require.NoError(t, err)
-	require.NoError(t, actions_model.UpdateRunnerGroup(t.Context(), global, false, []int64{3}, []int64{34349}))
+	require.NoError(t, actions_model.UpdateRunnerGroup(t.Context(), global, false, []int64{3}, []int64{34349}, nil))
 	unused, err := actions_model.CreateRunnerGroup(t.Context(), 0, "unused")
 	require.NoError(t, err)
 	orgGroup, err := actions_model.CreateRunnerGroup(t.Context(), 3, "org-gpu")
