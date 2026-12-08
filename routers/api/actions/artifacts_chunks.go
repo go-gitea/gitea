@@ -349,7 +349,7 @@ func generateArtifactStoragePath(artifact *actions.ActionArtifact) string {
 func mergeAndPublishArtifact(ctx context.Context, chunks []*chunkFileItem, st storage.ObjectStorage, artifact *actions.ActionArtifact, checksum string, cols ...string) error {
 	oldStatus, oldPath := artifact.Status, artifact.StoragePath
 	return mergeAndPublishArtifactWithUpdate(ctx, chunks, st, artifact, checksum, func() error {
-		return actions.PublishArtifact(ctx, artifact, oldStatus, oldPath, cols...)
+		return actions.PublishFinalizedArtifact(ctx, artifact, oldStatus, oldPath, cols...)
 	})
 }
 

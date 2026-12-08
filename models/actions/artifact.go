@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/optional"
@@ -178,6 +179,36 @@ func PublishArtifact(ctx context.Context, art *ActionArtifact, oldStatus Artifac
 		return ErrArtifactPublicationConflict
 	}
 	return nil
+}
+
+// PublishFinalizedArtifact publishes a completed representation from an autocommit
+// request. If the DB response is lost after commit, confirm the exact candidate
+// using a fresh, bounded read. Never infer failure from an unavailable read.
+func PublishFinalizedArtifact(ctx context.Context, art *ActionArtifact, oldStatus ArtifactStatus, oldPath string, cols ...string) error {
+	return reconcileArtifactPublication(art, func() error {
+		return PublishArtifact(ctx, art, oldStatus, oldPath, cols...)
+	})
+}
+
+func reconcileArtifactPublication(candidate *ActionArtifact, update func() error) error {
+	err := update()
+	if err == nil || errors.Is(err, ErrArtifactPublicationConflict) {
+		return err
+	}
+	// A cancelled request can still have committed its autocommit statement.
+	// Do not reuse its session or cancellation state for the recovery read.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	current, exists, readErr := db.GetByID[ActionArtifact](ctx, candidate.ID)
+	if readErr != nil {
+		return errors.Join(err, readErr)
+	}
+	if exists && current.Status == ArtifactStatusUploadConfirmed && candidate.Status == ArtifactStatusUploadConfirmed &&
+		current.StoragePath == candidate.StoragePath && current.FileSize == candidate.FileSize &&
+		current.FileCompressedSize == candidate.FileCompressedSize && current.StorageEncoding == candidate.StorageEncoding {
+		return nil
+	}
+	return err
 }
 
 type FindArtifactsOptions struct {

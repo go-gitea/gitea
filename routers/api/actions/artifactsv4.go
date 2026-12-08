@@ -677,7 +677,7 @@ func (r *artifactV4Routes) finalizeAzureServeDirect(ctx *ArtifactContext, req *F
 		ctx.HTTPError(http.StatusInternalServerError, "Artifact finalization cancelled")
 		return
 	}
-	if err := actions_model.PublishArtifact(ctx, &candidate, actions_model.ArtifactStatusUploadPending, old.StoragePath,
+	if err := actions_model.PublishFinalizedArtifact(ctx, &candidate, actions_model.ArtifactStatusUploadPending, old.StoragePath,
 		"storage_path", "file_size", "file_compressed_size", "storage_encoding", "status"); err != nil {
 		if compRes.Compressed && errors.Is(err, actions_model.ErrArtifactPublicationConflict) {
 			_ = st.Delete(compRes.NewPath)

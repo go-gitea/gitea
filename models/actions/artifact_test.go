@@ -4,6 +4,8 @@
 package actions
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -107,5 +109,58 @@ func TestPublishArtifactConcurrentWriters(t *testing.T) {
 		require.True(t, exists)
 		require.Equal(t, first.path, actual.StoragePath)
 		require.Equal(t, ArtifactStatusUploadConfirmed, actual.Status)
+	}
+}
+
+func TestReconcileArtifactPublication(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	lostResponse := errors.New("injected database response lost")
+	for _, scenario := range []string{"committed", "cancelled after commit", "not committed", "different winner", "different size", "pending same path", "explicit conflict", "normal success"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := t.Context()
+			original := &ActionArtifact{RunID: 7654321, ArtifactName: scenario, ArtifactPath: "test", Status: ArtifactStatusUploadPending, StoragePath: "old", FileSize: 1000, FileCompressedSize: 1000}
+			require.NoError(t, db.Insert(ctx, original))
+			candidate := *original
+			candidate.StoragePath = "candidate"
+			candidate.Status = ArtifactStatusUploadConfirmed
+			candidate.FileCompressedSize = 100
+			candidate.StorageEncoding = StorageEncodingZstdSeekable
+			if scenario == "pending same path" {
+				candidate.StoragePath = original.StoragePath
+			}
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			err := reconcileArtifactPublication(&candidate, func() error {
+				switch scenario {
+				case "explicit conflict":
+					return ErrArtifactPublicationConflict
+				case "not committed", "pending same path":
+					return lostResponse
+				}
+				winner := candidate
+				if scenario == "different winner" {
+					winner.StoragePath = "another"
+				}
+				if scenario == "different size" {
+					winner.FileCompressedSize++
+				}
+				require.NoError(t, PublishArtifact(ctx, &winner, original.Status, original.StoragePath, "storage_path", "status", "file_size", "file_compressed_size", "storage_encoding"))
+				if scenario == "normal success" {
+					return nil
+				}
+				if scenario == "cancelled after commit" {
+					cancel()
+				}
+				return lostResponse
+			})
+			switch scenario {
+			case "committed", "cancelled after commit", "normal success":
+				require.NoError(t, err)
+			case "explicit conflict":
+				require.ErrorIs(t, err, ErrArtifactPublicationConflict)
+			default:
+				require.ErrorIs(t, err, lostResponse)
+			}
+		})
 	}
 }
