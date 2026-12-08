@@ -4,6 +4,7 @@
 package actions
 
 import (
+	"context"
 	"crypto/md5"
 	"crypto/sha256"
 	"encoding/base64"
@@ -280,36 +281,8 @@ func mergeChunksForRun(ctx *ArtifactContext, st storage.ObjectStorage, runID, ru
 			log.Debug("artifact %d chunks not found", art.ID)
 			continue
 		}
-		storagePath, err := mergeChunksForArtifact(chunks, st, art, "")
-		if err != nil {
+		if err := mergeAndPublishArtifact(ctx, chunks, st, art, "", "storage_path", "status", "file_compressed_size", "storage_encoding"); err != nil {
 			return err
-		}
-		if storagePath == "" {
-			continue
-		}
-		art.StoragePath = storagePath
-		art.StorageEncoding = actions.StorageEncodingNone
-		art.Status = actions.ArtifactStatusUploadConfirmed
-
-		compRes, compErr := actions_service.CompressArtifactIfBeneficial(ctx, st, art, setting.Actions.ArtifactStorageCompression)
-		if compErr != nil {
-			log.Warn("Error compressing artifact %d (%s), keeping original: %v", art.ID, art.ArtifactName, compErr)
-		} else if compRes.Compressed {
-			art.StoragePath = compRes.NewPath
-			art.FileCompressedSize = compRes.StoredSize
-			art.StorageEncoding = compRes.Encoding
-		}
-
-		if err := actions.UpdateArtifact(ctx, art, "storage_path", "status", "file_compressed_size", "storage_encoding"); err != nil {
-			if compRes != nil && compRes.Compressed {
-				_ = st.Delete(compRes.NewPath)
-			}
-			return fmt.Errorf("update artifact error: %w", err)
-		}
-		if compRes != nil && compRes.Compressed {
-			if err := st.Delete(compRes.OldPath); err != nil {
-				log.Warn("Error deleting uncompressed artifact %s: %v", compRes.OldPath, err)
-			}
 		}
 	}
 	return nil
@@ -326,94 +299,133 @@ func generateArtifactStoragePath(artifact *actions.ActionArtifact) string {
 	return fmt.Sprintf("%d/%d/%d.%s", artifact.RunID%255, artifact.ID%255, time.Now().UnixNano(), extension)
 }
 
-// mergeChunksForArtifact merges the uploaded chunks into one stored object and returns its path.
-// An empty path means the chunks are not complete yet and nothing was merged.
-func mergeChunksForArtifact(chunks []*chunkFileItem, st storage.ObjectStorage, artifact *actions.ActionArtifact, checksum string) (string, error) {
-	sort.Slice(chunks, func(i, j int) bool {
-		return chunks[i].Start < chunks[j].Start
+// mergeAndPublishArtifact retains upload chunks and the previous object until the new database pointer is published.
+func mergeAndPublishArtifact(ctx context.Context, chunks []*chunkFileItem, st storage.ObjectStorage, artifact *actions.ActionArtifact, checksum string, cols ...string) error {
+	return mergeAndPublishArtifactWithUpdate(ctx, chunks, st, artifact, checksum, func() error {
+		return actions.UpdateArtifact(ctx, artifact, cols...)
 	})
-	allChunks := make([]*chunkFileItem, 0)
+}
+
+func mergeAndPublishArtifactWithUpdate(ctx context.Context, chunks []*chunkFileItem, st storage.ObjectStorage, artifact *actions.ActionArtifact, checksum string, update func() error) error {
+	sort.Slice(chunks, func(i, j int) bool { return chunks[i].Start < chunks[j].Start })
+	allChunks := make([]*chunkFileItem, 0, len(chunks))
 	startAt := int64(-1)
-	// check if all chunks are uploaded and in order and clean repeated chunks
 	for _, c := range chunks {
-		// startAt is -1 means this is the first chunk
-		// previous c.ChunkEnd + 1 == c.ChunkStart means this chunk is in order
-		// StartAt is not -1 and c.ChunkStart is not startAt + 1 means there is a chunk missing
-		if c.Start == (startAt + 1) {
+		if c.Start == startAt+1 {
 			allChunks = append(allChunks, c)
 			startAt = c.End
 		}
 	}
-	// if the last chunk.End + 1 is not equal to chunk.ChunkLength, means chunks are not uploaded completely
 	if startAt+1 != artifact.FileCompressedSize {
-		log.Debug("[artifact] chunks are not uploaded completely, artifact_id: %d", artifact.ID)
-		return "", nil
+		return errors.New("artifact chunks are incomplete")
 	}
-	// use multiReader
-	readers := make([]io.Reader, 0, len(allChunks))
-	closeReaders := func() {
-		for _, r := range readers {
-			_ = r.(io.Closer).Close() //nolint:forcetypeassert // it guarantees to be io.Closer by the following loop's Open function
-		}
-		readers = nil
-	}
-	defer closeReaders()
-	for _, c := range allChunks {
-		var readCloser io.ReadCloser
-		var err error
-		if readCloser, err = st.Open(c.Path); err != nil {
-			return "", fmt.Errorf("open chunk error: %w, %s", err, c.Path)
-		}
-		readers = append(readers, readCloser)
-	}
-	mergedReader := io.MultiReader(readers...)
-	shaPrefix := "sha256:"
-	var hashSha256 hash.Hash
-	if strings.HasPrefix(checksum, shaPrefix) {
-		hashSha256 = sha256.New()
-	} else if checksum != "" {
+	if checksum != "" && !strings.HasPrefix(checksum, "sha256:") {
 		setting.PanicInDevOrTesting("unsupported checksum format: %s, will skip the checksum verification", checksum)
+		checksum = ""
 	}
-	if hashSha256 != nil {
-		mergedReader = io.TeeReader(mergedReader, hashSha256)
-	}
-
-	// save merged file
-	storagePath := generateArtifactStoragePath(artifact)
-	written, err := st.Save(storagePath, mergedReader, artifact.FileCompressedSize)
+	open := func() (io.ReadCloser, error) { return &artifactChunkReader{st: st, chunks: allChunks}, nil }
+	old := *artifact
+	candidate := old
+	candidate.StoragePath = generateArtifactStoragePath(artifact)
+	candidate.StorageEncoding = actions.StorageEncodingNone
+	comp, err := actions_service.CompressArtifactFromReader(ctx, st, &candidate, setting.Actions.ArtifactStorageCompression, open, checksum)
 	if err != nil {
-		return "", fmt.Errorf("save merged file error: %w", err)
+		log.Warn("Artifact compression failed, keeping original representation: %v", err)
 	}
-	if written != artifact.FileCompressedSize {
-		return "", errors.New("merged file size is not equal to chunk length")
+	if comp != nil && comp.Compressed {
+		candidate.StoragePath = comp.NewPath
+		candidate.FileCompressedSize = comp.StoredSize
+		candidate.StorageEncoding = comp.Encoding
+	} else {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		reader, err := open()
+		if err != nil {
+			return err
+		}
+		var src io.Reader = reader
+		h := sha256.New()
+		if checksum != "" {
+			src = io.TeeReader(src, h)
+		}
+		written, err := st.Save(candidate.StoragePath, src, candidate.FileCompressedSize)
+		err = errors.Join(err, reader.Close())
+		if err == nil && written != candidate.FileCompressedSize {
+			err = errors.New("merged file size is not equal to chunk length")
+		}
+		if err == nil && checksum != "" && checksum != "sha256:"+hex.EncodeToString(h.Sum(nil)) {
+			err = errors.New("artifact upload checksum mismatch")
+		}
+		if err != nil {
+			_ = st.Delete(candidate.StoragePath)
+			return err
+		}
 	}
+	if err := ctx.Err(); err != nil {
+		_ = st.Delete(candidate.StoragePath)
+		return err
+	}
+	candidate.Status = actions.ArtifactStatusUploadConfirmed
+	*artifact = candidate
+	if err := update(); err != nil {
+		*artifact = old
+		_ = st.Delete(candidate.StoragePath)
+		return fmt.Errorf("update artifact: %w", err)
+	}
+	for _, c := range chunks {
+		if err := st.Delete(c.Path); err != nil {
+			log.Warn("Error deleting chunk: %s, %v", c.Path, err)
+		}
+	}
+	if old.StoragePath != "" && old.StoragePath != candidate.StoragePath {
+		if err := st.Delete(old.StoragePath); err != nil {
+			log.Warn("Error deleting old artifact: %s, %v", old.StoragePath, err)
+		}
+	}
+	return nil
+}
 
-	defer func() {
-		closeReaders() // close before delete
-		// drop chunks
-		for _, c := range chunks {
-			if err := st.Delete(c.Path); err != nil {
-				log.Warn("Error deleting chunk: %s, %v", c.Path, err)
+// Only one upload chunk is open at a time, including for remote storage.
+type artifactChunkReader struct {
+	st      storage.ObjectStorage
+	chunks  []*chunkFileItem
+	current io.ReadCloser
+}
+
+func (r *artifactChunkReader) Read(p []byte) (int, error) {
+	for {
+		if r.current == nil {
+			if len(r.chunks) == 0 {
+				return 0, io.EOF
 			}
+			obj, err := r.st.Open(r.chunks[0].Path)
+			if err != nil {
+				return 0, err
+			}
+			r.current = obj
+			r.chunks = r.chunks[1:]
 		}
-	}()
-
-	if hashSha256 != nil {
-		rawChecksum := hashSha256.Sum(nil)
-		actualChecksum := hex.EncodeToString(rawChecksum)
-		if !strings.HasSuffix(checksum, actualChecksum) {
-			return "", fmt.Errorf("update artifact error checksum is invalid %v vs %v", checksum, actualChecksum)
+		n, err := r.current.Read(p)
+		if err != io.EOF {
+			return n, err
+		}
+		closeErr := r.current.Close()
+		r.current = nil
+		if closeErr != nil {
+			return n, closeErr
+		}
+		if n > 0 {
+			return n, nil
 		}
 	}
+}
 
-	// save storage path to artifact
-	log.Debug("[artifact] merge chunks to artifact: %d, %s, old:%s", artifact.ID, storagePath, artifact.StoragePath)
-	// if artifact is already uploaded, delete the old file
-	if artifact.StoragePath != "" {
-		if err := st.Delete(artifact.StoragePath); err != nil {
-			log.Warn("Error deleting old artifact: %s, %v", artifact.StoragePath, err)
-		}
+func (r *artifactChunkReader) Close() error {
+	if r.current == nil {
+		return nil
 	}
-
-	return storagePath, nil
+	err := r.current.Close()
+	r.current = nil
+	return err
 }

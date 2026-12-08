@@ -473,10 +473,6 @@ func (r *artifactV4Routes) readBlockList(runID, artifactID int64) (*BlockList, e
 
 	_ = s.Close()
 
-	delerr := r.fs.Delete(blockListName)
-	if delerr != nil {
-		log.Warn("Failed to delete blockList %s: %v", blockListName, delerr)
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -537,25 +533,17 @@ func (r *artifactV4Routes) finalizeDefaultArtifact(ctx *ArtifactContext, req *Fi
 		return
 	}
 
-	storagePath, err := mergeChunksForArtifact(chunks, r.fs, artifact, req.GetHash().GetValue())
-	if err != nil {
-		log.Error("Error merge chunks: %v", err)
+	if err := mergeAndPublishArtifact(ctx, chunks, r.fs, artifact, req.GetHash().GetValue(),
+		"storage_path", "status", "file_size", "file_compressed_size", "storage_encoding"); err != nil {
+		log.Error("Error merging and publishing artifact: %v", err)
 		ctx.HTTPError(http.StatusInternalServerError, "Error merge chunks")
 		return
 	}
-	if storagePath == "" {
-		return
-	}
-
-	artifact.StoragePath = storagePath
-	artifact.StorageEncoding = actions_model.StorageEncodingNone
-	artifact.Status = actions_model.ArtifactStatusUploadConfirmed
-
-	if err := finalizeCompressedArtifactAndUpdate(ctx, r.fs, artifact,
-		"storage_path", "status", "file_size", "file_compressed_size", "storage_encoding"); err != nil {
-		log.Error("Error UpdateArtifact: %v", err)
-		ctx.HTTPError(http.StatusInternalServerError, "Error UpdateArtifact")
-		return
+	if blockList != nil {
+		blockListName := fmt.Sprintf("%s/%d-%d-blocklist", makeTmpPathNameV4(runID), runID, artifact.ID)
+		if err := r.fs.Delete(blockListName); err != nil {
+			log.Warn("Failed to delete blockList %s: %v", blockListName, err)
+		}
 	}
 }
 

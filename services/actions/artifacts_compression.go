@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -21,8 +22,9 @@ import (
 )
 
 const (
-	artifactZstdBlockSize   = 128 * 1024 // 128 KiB seekable frames
-	minArtifactCompressSize = 512        // skip tiny objects where seekable frame overhead exceeds savings
+	artifactBalancedBlockSize = 512 * 1024
+	artifactMaximumBlockSize  = 1024 * 1024
+	minArtifactCompressSize   = 512 // skip tiny objects where seekable frame overhead exceeds savings
 )
 
 var (
@@ -102,6 +104,15 @@ type CompressArtifactResult struct {
 // It verifies the stored compressed stream before publication and never mutates the original object in place.
 // The caller is responsible for updating the database row and then deleting OldPath (or deleting NewPath if DB update fails).
 func CompressArtifactIfBeneficial(ctx context.Context, st storage.ObjectStorage, art *actions_model.ActionArtifact, policy setting.ArtifactCompressionPolicy) (*CompressArtifactResult, error) {
+	if art == nil {
+		return &CompressArtifactResult{}, nil
+	}
+	return CompressArtifactFromReader(ctx, st, art, policy, func() (io.ReadCloser, error) { return st.Open(art.StoragePath) }, "")
+}
+
+// CompressArtifactFromReader builds a candidate directly from an immutable upload stream.
+// open must return a fresh reader; the caller retains the source until publication.
+func CompressArtifactFromReader(ctx context.Context, st storage.ObjectStorage, art *actions_model.ActionArtifact, policy setting.ArtifactCompressionPolicy, open func() (io.ReadCloser, error), checksum string) (*CompressArtifactResult, error) {
 	if !policy.IsEnabled() || art == nil || art.StoragePath == "" || art.IsZstdSeekable() {
 		return &CompressArtifactResult{}, nil
 	}
@@ -127,7 +138,7 @@ func CompressArtifactIfBeneficial(ctx context.Context, st storage.ObjectStorage,
 		return nil, err
 	}
 
-	src, err := st.Open(art.StoragePath)
+	src, err := open()
 	if err != nil {
 		return nil, fmt.Errorf("open artifact %q: %w", art.StoragePath, err)
 	}
@@ -145,7 +156,11 @@ func CompressArtifactIfBeneficial(ctx context.Context, st storage.ObjectStorage,
 
 	maxAllowedSize := art.FileSize - max(int64(64), art.FileSize/20)
 	counter := &limitedWriteCounter{w: tmpFile, limit: maxAllowedSize}
-	zw, err := zstd.NewSeekableWriter(counter, artifactZstdBlockSize, opts...)
+	blockSize := artifactBalancedBlockSize
+	if policy == setting.ArtifactCompressionMaximum {
+		blockSize = artifactMaximumBlockSize
+	}
+	zw, err := zstd.NewSeekableWriter(counter, blockSize, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("zstd.NewSeekableWriter: %w", err)
 	}
@@ -166,6 +181,9 @@ func CompressArtifactIfBeneficial(ctx context.Context, st storage.ObjectStorage,
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if checksum != "" && checksum != "sha256:"+hex.EncodeToString(origHasher.Sum(nil)) {
+		return nil, errors.New("artifact upload checksum mismatch")
 	}
 	compressedSize := counter.written
 	if !meaningfulCompressionSavings(copiedLen, compressedSize) {
