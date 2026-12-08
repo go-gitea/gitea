@@ -1313,6 +1313,11 @@ const (
 	MergeQueueRemovedCleared       MergeQueueRemovalReason = "queue_cleared"
 )
 
+// NeedsAuthor reports whether the queue removed the pull request on its own for something its author has to fix.
+func (r MergeQueueRemovalReason) NeedsAuthor() bool {
+	return slices.Contains([]MergeQueueRemovalReason{MergeQueueRemovedChecksFailed, MergeQueueRemovedChecksTimeout, MergeQueueRemovedConflict, MergeQueueRemovedNotMergeable}, r)
+}
+
 // RemapExternalUser ExternalUserRemappable interface
 func (c *Comment) RemapExternalUser(externalName string, externalID, userID int64) error {
 	c.OriginalAuthor = externalName

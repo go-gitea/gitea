@@ -30,6 +30,7 @@ import (
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/attachment"
@@ -209,6 +210,28 @@ func TestMailsSkipBots(t *testing.T) {
 	SendRegisterNotifyMail(bot)
 	assert.Contains(t, recipients, user.Email)
 	assert.NotContains(t, strings.Join(recipients, " "), bot.Email)
+}
+
+func TestMailMergeQueueRemoval(t *testing.T) {
+	prepareMailerTest(t)
+	var recipients, bodies []string
+	defer test.MockVariableValue(&SendAsync, func(msgs ...*sender_service.Message) {
+		for _, msg := range msgs {
+			recipients, bodies = append(recipients, msg.To), append(bodies, msg.Body)
+		}
+	})()
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, pr.LoadIssue(t.Context()))
+	require.NoError(t, pr.Issue.LoadPoster(t.Context()))
+	enqueuer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	notifier := NewNotifier()
+
+	notifier.PullRequestMergeQueueChanged(t.Context(), enqueuer, pr, api.HookIssueDequeued, issues_model.MergeQueueRemovedByUser)
+	assert.Empty(t, recipients)
+
+	notifier.PullRequestMergeQueueChanged(t.Context(), enqueuer, pr, api.HookIssueDequeued, issues_model.MergeQueueRemovedChecksFailed)
+	assert.ElementsMatch(t, []string{pr.Issue.Poster.Email, enqueuer.Email}, recipients)
+	assert.Contains(t, bodies[0], "Removed from the merge queue because its required checks failed.")
 }
 
 func TestComposeIssueMessage(t *testing.T) {

@@ -6,6 +6,7 @@ package mailer
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	actions_model "gitea.dev/models/actions"
 	activities_model "gitea.dev/models/activities"
@@ -13,6 +14,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
+	api "gitea.dev/modules/structs"
 	issue_service "gitea.dev/services/issue"
 	notify_service "gitea.dev/services/notify"
 )
@@ -132,6 +134,38 @@ func (m *mailNotifier) PullRequestReviewRequest(ctx context.Context, doer *user_
 		if err := SendIssueAssignedMail(ctx, issue, doer, ct, comment, []*user_model.User{reviewer}); err != nil {
 			log.Error("Error in SendIssueAssignedMail for issue[%d] to reviewer[%d]: %v", issue.ID, reviewer.ID, err)
 		}
+	}
+}
+
+var mergeQueueRemovalMailText = map[issues_model.MergeQueueRemovalReason]string{
+	issues_model.MergeQueueRemovedChecksFailed:  "its required checks failed",
+	issues_model.MergeQueueRemovedChecksTimeout: "its required checks didn't report in time",
+	issues_model.MergeQueueRemovedConflict:      "it conflicts with the base branch",
+	issues_model.MergeQueueRemovedNotMergeable:  "it no longer meets the branch protection rules",
+}
+
+func (m *mailNotifier) PullRequestMergeQueueChanged(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, action api.HookIssueAction, reason issues_model.MergeQueueRemovalReason) {
+	if action != api.HookIssueDequeued || !reason.NeedsAuthor() {
+		return
+	}
+	if err := pr.LoadIssue(ctx); err != nil {
+		log.Error("LoadIssue: %v", err)
+		return
+	}
+	if err := pr.Issue.LoadPoster(ctx); err != nil {
+		log.Error("LoadPoster: %v", err)
+		return
+	}
+	recipients := []*user_model.User{pr.Issue.Poster}
+	if doer.ID != pr.Issue.PosterID {
+		recipients = append(recipients, doer)
+	}
+	recipients = slices.DeleteFunc(recipients, func(u *user_model.User) bool {
+		return u.ID <= 0 || u.EmailNotificationsPreference == user_model.EmailNotificationsDisabled
+	})
+	content := fmt.Sprintf("Removed from the merge queue because %s.", mergeQueueRemovalMailText[reason])
+	if err := SendIssueAssignedMail(ctx, pr.Issue, doer, content, nil, recipients); err != nil {
+		log.Error("SendIssueAssignedMail for pull request %d removed from the merge queue: %v", pr.ID, err)
 	}
 }
 
