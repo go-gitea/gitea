@@ -96,6 +96,11 @@ func RunnerGroupEdit(ctx *context.Context) {
 	if group.OwnerID == 0 && !loadSameNameOwnerGroups(ctx, group) {
 		return
 	}
+	token, err := actions_model.GetOrCreateActiveRunnerGroupToken(ctx, group)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 
 	ctx.Data["Title"] = ctx.Tr("actions.runners.groups")
 	ctx.Data["PageType"] = "runner-group-edit"
@@ -103,6 +108,7 @@ func RunnerGroupEdit(ctx *context.Context) {
 	ctx.Data["RunnerGroup"] = group
 	ctx.Data["RunnerGroupRepos"] = repos
 	ctx.Data["RunnerGroupCandidates"] = candidates
+	ctx.Data["RegistrationToken"] = token.Token
 	ctx.Data["RunnerGroupMemberIDs"] = container.FilterSlice(candidates, func(runner *actions_model.ActionRunner) (int64, bool) {
 		return runner.ID, runner.GroupID == group.ID
 	})
@@ -161,6 +167,20 @@ func RunnerGroupDelete(ctx *context.Context) {
 	default:
 		ctx.ServerErrorAuto(err)
 	}
+}
+
+func RunnerGroupResetRegistrationToken(ctx *context.Context) {
+	_, group := runnerGroupInScope(ctx)
+	if group == nil {
+		return
+	}
+	if _, err := actions_model.NewRunnerGroupToken(ctx, group); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerToken, "runner_group", group.Name)
+	ctx.Flash.Success(ctx.Tr("actions.runners.reset_registration_token_success"))
+	ctx.JSONRedirect("")
 }
 
 func runnerGroupInScope(ctx *context.Context) (*settingsScope, *actions_model.ActionRunnerGroup) {

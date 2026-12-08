@@ -243,6 +243,10 @@ func TestActionsRunnerModify(t *testing.T) {
 		require.NoError(t, actions_model.CreateRunner(ctx, runner))
 		resp = sessionAdmin.MakeRequest(t, NewRequestf(t, "GET", "%s/%d", adminGroupsURL, group.ID), http.StatusOK)
 		assert.Contains(t, resp.Body.String(), "grouped-runner")
+		groupToken := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerToken{GroupID: group.ID})
+		assert.Contains(t, resp.Body.String(), groupToken.Token)
+		doAction(t, sessionAdmin, adminGroupsURL, group.ID, "reset_registration_token", http.StatusOK)
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerToken{ID: groupToken.ID}).IsActive)
 
 		updateGroup(t, orgGroupsURL, orgGroup.ID, "", http.StatusBadRequest)
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: orgGroup.ID})
@@ -258,7 +262,7 @@ func TestActionsRunnerModify(t *testing.T) {
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerGroup{ID: group.ID})
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: group.ID})
 		for action, count := range map[audit_model.Action]int{
-			audit_model.SystemRunnerGroupAdd: 1, audit_model.SystemRunnerGroupUpdate: 2, audit_model.SystemRunnerGroupRemove: 1,
+			audit_model.SystemRunnerGroupAdd: 1, audit_model.SystemRunnerGroupUpdate: 2, audit_model.SystemRunnerGroupRemove: 1, audit_model.SystemRunnerToken: 1,
 			audit_model.OrganizationRunnerGroupAdd: 1, audit_model.OrganizationRunnerGroupUpdate: 0,
 		} {
 			unittest.AssertCount(t, &audit_model.Event{Action: action}, count)

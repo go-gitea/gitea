@@ -282,7 +282,7 @@ func DeleteRunnerGroup(ctx context.Context, group *ActionRunnerGroup) error {
 		if hasRunners {
 			return util.NewInvalidArgumentErrorf("the runner group still has runners")
 		}
-		if err := db.DeleteBeans(ctx, &ActionRunnerGroup{ID: group.ID}, &ActionRunnerAccess{GroupID: group.ID}); err != nil {
+		if err := db.DeleteBeans(ctx, &ActionRunnerGroup{ID: group.ID}, &ActionRunnerAccess{GroupID: group.ID}, &ActionRunnerToken{GroupID: group.ID}); err != nil {
 			return err
 		}
 		// waiting jobs that selected an owner group by its bare name now select the global group of that name
@@ -293,8 +293,10 @@ func DeleteRunnerGroup(ctx context.Context, group *ActionRunnerGroup) error {
 func DeleteRunnerGroupsByOwner(ctx context.Context, ownerID int64) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		ownerGroups := builder.Select("id").From("action_runner_group").Where(builder.Eq{"owner_id": ownerID})
-		if _, err := db.GetEngine(ctx).Where(builder.In("group_id", ownerGroups)).Delete(new(ActionRunnerAccess)); err != nil {
-			return err
+		for _, bean := range []any{new(ActionRunnerAccess), new(ActionRunnerToken)} {
+			if _, err := db.GetEngine(ctx).Where(builder.In("group_id", ownerGroups)).Delete(bean); err != nil {
+				return err
+			}
 		}
 		_, err := db.GetEngine(ctx).Where(builder.Eq{"owner_id": ownerID}).Delete(new(ActionRunnerGroup))
 		return err
