@@ -50,7 +50,7 @@ func ClearEnvConfigKeys() {
 // decodeEnvSectionKey will decode a portable string encoded Section__Key pair
 // Portable strings are considered to be of the form [A-Z0-9_]*
 // We will encode a disallowed value as the UTF8 byte string preceded by _0X and
-// followed by _. E.g. _0X2C_ for a '-' and _0X2E_ for '.'
+// followed by _. E.g. _0X2D_ for a '-' and _0X2E_ for '.'
 // Section and Key are separated by a plain '__'.
 // The entire section can be encoded as a UTF8 byte string
 func decodeEnvSectionKey(encoded string) (ok bool, section, key string) {

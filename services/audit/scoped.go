@@ -95,11 +95,45 @@ var (
 		User:   audit_model.UserRunnerUpdate,
 		System: audit_model.SystemRunnerUpdate,
 	}
+	RunnerRegister = ScopedActions{
+		Repo:   audit_model.RepositoryRunnerRegister,
+		Org:    audit_model.OrganizationRunnerRegister,
+		User:   audit_model.UserRunnerRegister,
+		System: audit_model.SystemRunnerRegister,
+	}
+	RunnerEnable = ScopedActions{
+		Repo:   audit_model.RepositoryRunnerEnable,
+		Org:    audit_model.OrganizationRunnerEnable,
+		User:   audit_model.UserRunnerEnable,
+		System: audit_model.SystemRunnerEnable,
+	}
+	RunnerDisable = ScopedActions{
+		Repo:   audit_model.RepositoryRunnerDisable,
+		Org:    audit_model.OrganizationRunnerDisable,
+		User:   audit_model.UserRunnerDisable,
+		System: audit_model.SystemRunnerDisable,
+	}
 	RunnerRemove = ScopedActions{
 		Repo:   audit_model.RepositoryRunnerRemove,
 		Org:    audit_model.OrganizationRunnerRemove,
 		User:   audit_model.UserRunnerRemove,
 		System: audit_model.SystemRunnerRemove,
+	}
+
+	RunnerGroupAdd = ScopedActions{
+		Org:    audit_model.OrganizationRunnerGroupAdd,
+		User:   audit_model.UserRunnerGroupAdd,
+		System: audit_model.SystemRunnerGroupAdd,
+	}
+	RunnerGroupUpdate = ScopedActions{
+		Org:    audit_model.OrganizationRunnerGroupUpdate,
+		User:   audit_model.UserRunnerGroupUpdate,
+		System: audit_model.SystemRunnerGroupUpdate,
+	}
+	RunnerGroupRemove = ScopedActions{
+		Org:    audit_model.OrganizationRunnerGroupRemove,
+		User:   audit_model.UserRunnerGroupRemove,
+		System: audit_model.SystemRunnerGroupRemove,
 	}
 
 	VariableAdd = ScopedActions{
@@ -126,6 +160,14 @@ var (
 		User: audit_model.UserPackageRemove,
 	}
 )
+
+// RunnerToggle returns the actions for enabling or disabling a runner.
+func RunnerToggle(disabled bool) ScopedActions {
+	if disabled {
+		return RunnerDisable
+	}
+	return RunnerEnable
+}
 
 // resolveScope maps an (owner, repo) pair to the scoped action and audit scope.
 // The rules cover every multi-scope resource (secrets, OAuth2 apps, webhooks):

@@ -7,13 +7,16 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"testing"
 
+	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
@@ -27,6 +30,57 @@ func TestAPIActionsRunner(t *testing.T) {
 	t.Run("UserRunner", testActionsRunnerUser)
 	t.Run("OwnerRunner", testActionsRunnerOwner)
 	t.Run("RepoRunner", testActionsRunnerRepo)
+	t.Run("RunnerGroups", testActionsRunnerGroups)
+}
+
+func testActionsRunnerGroups(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	const orgGroupsURL, adminGroupsURL = "/api/v1/orgs/org3/actions/runner-groups", "/api/v1/admin/actions/runner-groups"
+	token := getUserToken(t, "user2", auth_model.AccessTokenScopeReadOrganization)
+	adminToken := getUserToken(t, "user1", auth_model.AccessTokenScopeReadAdmin)
+	groupRunners := func(groupsURL, token string, groupID int64) map[int64]int64 {
+		req := NewRequestf(t, "GET", "%s/%d/runners", groupsURL, groupID).AddTokenAuth(token)
+		runners := map[int64]int64{}
+		for _, runner := range DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.ActionRunnersResponse{}).Entries {
+			runners[runner.ID] = runner.RunnerGroupID
+		}
+		return runners
+	}
+	assert.Equal(t, map[int64]int64{34347: 0, 34349: 0, 34350: 0}, groupRunners(orgGroupsURL, token, 0))
+	assert.Equal(t, map[int64]int64{34349: 0}, groupRunners(adminGroupsURL, adminToken, 0))
+
+	global, err := actions_model.CreateRunnerGroup(t.Context(), 0, "global-gpu")
+	require.NoError(t, err)
+	require.NoError(t, actions_model.UpdateRunnerGroup(t.Context(), global, false, []int64{3}, []int64{34349}))
+	unused, err := actions_model.CreateRunnerGroup(t.Context(), 0, "unused")
+	require.NoError(t, err)
+	_, err = actions_model.CreateRunnerGroup(t.Context(), 3, "org-gpu")
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]int64{34349: global.ID}, groupRunners(orgGroupsURL, token, global.ID))
+
+	listGroups := func(url, token string, total int64) map[string]bool {
+		resp := MakeRequest(t, NewRequest(t, "GET", url).AddTokenAuth(token), http.StatusOK)
+		res := DecodeJSON(t, resp, &api.ActionRunnerGroupsResponse{})
+		assert.Equal(t, total, res.TotalCount)
+		assert.Equal(t, strconv.FormatInt(total, 10), resp.Header().Get("X-Total-Count"))
+		inherited := map[string]bool{}
+		for _, group := range res.Entries {
+			inherited[group.Name] = group.Inherited
+		}
+		return inherited
+	}
+	assert.Equal(t, map[string]bool{"Default": false, "global-gpu": true, "org-gpu": false}, listGroups(orgGroupsURL, token, 3))
+	assert.Equal(t, map[string]bool{"global-gpu": true}, listGroups(orgGroupsURL+"?page=2&limit=1", token, 3))
+	assert.Equal(t, map[string]bool{"Default": false, "global-gpu": true}, listGroups(orgGroupsURL+"?visible_to_repository=repo3", token, 2))
+	assert.Equal(t, map[string]bool{"Default": false, "global-gpu": false, "unused": false}, listGroups(adminGroupsURL, adminToken, 3))
+
+	req := NewRequestf(t, "GET", "%s/%d", orgGroupsURL, global.ID).AddTokenAuth(token)
+	assert.Equal(t, &api.ActionRunnerGroup{
+		ID: global.ID, Name: "global-gpu", Visibility: "selected", Inherited: true, AllowsPublicRepositories: true,
+		RunnersURL: fmt.Sprintf("%s%s/%d/runners", setting.AppURL, orgGroupsURL[1:], global.ID),
+	}, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.ActionRunnerGroup{}))
+	MakeRequest(t, NewRequestf(t, "GET", "%s/%d", orgGroupsURL, unused.ID).AddTokenAuth(token), http.StatusNotFound)
+	MakeRequest(t, NewRequest(t, "GET", orgGroupsURL+"/global-gpu").AddTokenAuth(token), http.StatusNotFound)
 }
 
 func loginRepoAdmin(t *testing.T, repo *repo_model.Repository) *TestSession {
