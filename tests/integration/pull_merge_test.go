@@ -522,9 +522,10 @@ func TestCantMergeUnrelated(t *testing.T) {
 		}).AddTokenAuth(token), http.StatusUnprocessableEntity)
 		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user1/repo1/compare/master..unrelated", map[string]string{"title": "create an unrelated pr"}), http.StatusBadRequest)
 
-		pull_service.AddTestPullRequestTask(pull_service.TestPullRequestOptions{RepoID: repo1.ID, Doer: user1, Branch: "unrelated"})
-
 		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{HeadRepoID: repo1.ID, BaseRepoID: repo1.ID, HeadBranch: "unrelated", BaseBranch: "base"})
+		pull_service.UpdatePullsRefs(t.Context(), user1, repo1, "unrelated", 0)
+		pull_service.StartPullRequestCheckImmediately(t.Context(), pr)
+		pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
 		assert.True(t, pr.IsUnrelated())
 		resp := session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user1/repo1/pulls/%d", pr.Index)), http.StatusOK)
 		htmlDoc := NewHTMLParser(t, resp.Body)

@@ -427,7 +427,7 @@ type TestPullRequestOptions struct {
 	RepoID      int64
 	Doer        *user_model.User
 	Branch      string
-	IsSync      bool // True means it's a pull request synchronization, false means it's triggered for pull request merging or updating
+	IsSync      bool // true: synchronize the pull requests from the pushed branch; false: only re-check the ones targeting the branch
 	IsForcePush bool
 	OldCommitID string
 	NewCommitID string
@@ -445,11 +445,15 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 			log.Error("GetRepositoryByID: %v", err)
 			return
 		}
-		// GetUnmergedPullRequestsByHeadInfo() only return open and unmerged PR.
-		headBranchPRs, err := issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, opts.RepoID, opts.Branch)
-		if err != nil {
-			log.Error("Find pull requests [head_repo_id: %d, head_branch: %s]: %v", opts.RepoID, opts.Branch, err)
-			return
+		// left to the sync task of the push: a conflict check without the sync could make them mergeable too early
+		var headBranchPRs issues_model.PullRequestList
+		if opts.IsSync {
+			// GetUnmergedPullRequestsByHeadInfo() only return open and unmerged PR.
+			headBranchPRs, err = issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, opts.RepoID, opts.Branch)
+			if err != nil {
+				log.Error("Find pull requests [head_repo_id: %d, head_branch: %s]: %v", opts.RepoID, opts.Branch, err)
+				return
+			}
 		}
 
 		releasePRLocks := make([]globallock.ReleaseFunc, 0, len(headBranchPRs))
