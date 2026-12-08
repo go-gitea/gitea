@@ -560,3 +560,21 @@ jobs:
 	require.NoError(t, err)
 	assert.Contains(t, summary.Content, "Error when evaluating `runs-on` for job `deploy`.")
 }
+
+func TestRerunRollbackKeepsRun(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 4})
+	run := insertMaxParallelRun(t, "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n", false)
+	job := runJobs(t, run.ID, run.LatestAttemptID)[0]
+	job.Status, job.ParentJobID = actions_model.StatusFailure, -1 // fails cloning inside the transaction
+	_, err := actions_model.UpdateRunJob(ctx, job, nil, "status", "parent_job_id")
+	require.NoError(t, err)
+	run = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: run.ID})
+	latestAttemptID := run.LatestAttemptID
+
+	_, err = RerunWorkflowRunJobs(ctx, repo, run, &user_model.User{ID: 1}, []*actions_model.ActionRunJob{job})
+	require.ErrorContains(t, err, "clone order violation")
+	assert.Equal(t, latestAttemptID, run.LatestAttemptID)
+	assert.Equal(t, latestAttemptID, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: run.ID}).LatestAttemptID)
+}

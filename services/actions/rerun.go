@@ -254,6 +254,7 @@ func execRerunPlan(ctx context.Context, plan *rerunPlan) (*actions_model.ActionR
 	var newJobs, newJobsToRerun actions_model.ActionJobList
 	var cancelledConcurrencyJobs []*actions_model.ActionRunJob
 
+	latestAttemptID, needApproval, approvedBy := plan.run.LatestAttemptID, plan.run.NeedApproval, plan.run.ApprovedBy
 	err = db.WithTx(ctx, func(ctx context.Context) error {
 		newAttemptStatus, jobsToCancel, err := PrepareToStartRunWithConcurrency(ctx, newAttempt)
 		if err != nil {
@@ -394,6 +395,7 @@ func execRerunPlan(ctx context.Context, plan *rerunPlan) (*actions_model.ActionR
 		return nil
 	})
 	if err != nil {
+		plan.run.LatestAttemptID, plan.run.NeedApproval, plan.run.ApprovedBy = latestAttemptID, needApproval, approvedBy // the caller's run must match the rolled back row
 		return nil, err
 	}
 
