@@ -157,7 +157,8 @@ func TransferLogs(ctx context.Context, filename string) (func(), error) {
 // Closing the read side also unblocks a producer when storage stops consuming data.
 func transferCompressedLog(src io.Reader, save func(io.Reader) error) error {
 	r, w := io.Pipe()
-	zw, err := zstd.NewSeekableWriter(w, logZstdBlockSize)
+	// Each seekable frame is encoded serially; do not allocate a pool of encoders.
+	zw, err := zstd.NewSeekableWriter(w, logZstdBlockSize, zstd.WithEncoderConcurrency(1))
 	if err != nil {
 		_ = r.Close()
 		_ = w.Close()
@@ -210,7 +211,7 @@ func OpenLogs(ctx context.Context, inStorage bool, filename string) (io.ReadSeek
 	}
 
 	if strings.HasSuffix(filename, ".zst") {
-		reader, err := zstd.NewSeekableReader(f) // reads the seek table, so a lazily opened object already fails here
+		reader, err := zstd.NewSeekableReader(f, zstd.WithDecoderConcurrency(1)) // reads the seek table, so a lazily opened object already fails here
 		if err != nil {
 			f.Close()
 			return nil, fmt.Errorf("zstd NewSeekableReader %q: %w", filename, err)
