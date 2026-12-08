@@ -49,7 +49,7 @@ func GetFailedJobsForRerun(allJobs []*actions_model.ActionRunJob) []*actions_mod
 //     or stuck state results from partial progress.
 //
 // Fast validations that can catch failures early (workflow disabled, run not done, etc.) are therefore
-// pushed into validateRerun so we rarely enter createOriginalAttemptForLegacyRun only to fail afterwards.
+// pushed into ValidateRerun so we rarely enter createOriginalAttemptForLegacyRun only to fail afterwards.
 func RerunWorkflowRunJobs(ctx context.Context, repo *repo_model.Repository, run *actions_model.ActionRun, triggerUser *user_model.User, jobsToRerun []*actions_model.ActionRunJob) (*actions_model.ActionRunAttempt, error) {
 	if err := ValidateRerun(ctx, run, repo, triggerUser, jobsToRerun); err != nil {
 		return nil, err

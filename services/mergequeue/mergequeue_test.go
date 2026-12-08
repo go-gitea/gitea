@@ -239,6 +239,17 @@ func TestMergeQueueDoesNotRetryOtherFailures(t *testing.T) {
 		unittest.AssertCount(t, &actions_model.ActionRunAttempt{RunID: run.ID}, 1)
 	})
 
+	t.Run("actions disabled", func(t *testing.T) {
+		state, first, run := queueWithRetries(t)
+		setRunJob(t, first, run, "a", actions_model.StatusFailure, commitstatus.CommitStatusFailure)
+		setRunJob(t, first, run, "b", actions_model.StatusSuccess, commitstatus.CommitStatusSuccess)
+		_, err := db.DeleteByBean(t.Context(), &repo_model.RepoUnit{RepoID: state.repo.ID, Type: unit.TypeActions})
+		require.NoError(t, err)
+		state.repo.Units = nil
+		readyGroup(t, state)
+		assertRemoved(t, first.PullRequest, issues_model.MergeQueueRemovedChecksFailed)
+	})
+
 	t.Run("rerun refused", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.Actions.MaxRerunAttempts, 1)()
 		state, first, run := queueWithRetries(t)

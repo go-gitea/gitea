@@ -12,6 +12,8 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	pull_model "gitea.dev/models/pull"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/glob"
 	"gitea.dev/modules/log"
@@ -40,11 +42,12 @@ func (s *queueState) planCheckRetry(ctx context.Context, entry *QueueEntry, stat
 	if retries == 0 {
 		return noRetry, nil
 	}
-	// a retry runs as the enqueuer, who may no longer merge
-	if !entry.Enqueuer.IsActive || entry.Enqueuer.ProhibitLogin {
-		return checkRetry{reason: issues_model.MergeQueueRemovedNotMergeable}, nil
+	if _, err := s.repo.GetUnit(ctx, unit.TypeActions); repo_model.IsErrUnitTypeNotExist(err) {
+		return noRetry, nil
+	} else if err != nil {
+		return noRetry, err
 	}
-	if blocked, err := entry.IsBlocked(ctx, s.gitRepo, s.rule); err != nil || blocked {
+	if blocked, err := entry.IsBlocked(ctx, s.gitRepo, s.rule); err != nil || blocked { // a retry runs as the enqueuer
 		return checkRetry{reason: issues_model.MergeQueueRemovedNotMergeable}, err
 	}
 	requiredGlobs := make([]glob.Glob, 0, len(required))
@@ -113,6 +116,9 @@ func (s *queueState) planCheckRetry(ctx context.Context, entry *QueueEntry, stat
 			return noRetry, err
 		}
 		failed := actions_service.GetFailedJobsForRerun(jobs)
+		if len(failed) == 0 { // an empty list would rerun the whole run
+			return noRetry, nil
+		}
 		if err := actions_service.ValidateRerun(ctx, run, s.repo, entry.Enqueuer, failed); errors.Is(err, util.ErrInvalidArgument) {
 			return noRetry, nil // such as a disabled workflow or the instance's rerun limit
 		} else if err != nil {
