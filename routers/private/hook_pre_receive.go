@@ -411,7 +411,7 @@ func checkSignedCommits(ctx *preReceiveContext, protectBranch *git_model.Protect
 	}
 	err := verifyCommits(ctx, oldCommitID, newCommitID, ctx.Repo.GitRepo, ctx.env)
 	if err != nil {
-		errUnverified, ok := err.(*errUnverifiedCommit)
+		errUnverified, ok := errors.AsType[*errUnverifiedCommit](err)
 		if !ok {
 			ctx.PrivateInternalErrorf("Unable to check commits from %s to %s: %v", oldCommitID, newCommitID, err)
 			return false
