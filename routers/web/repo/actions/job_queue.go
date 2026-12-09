@@ -52,4 +52,8 @@ func prepareActionsSidebar(ctx *context.Context) {
 		return
 	}
 	prepareOtherWorkflows(ctx, workflows, scopedNames, "")
+	if ctx.Written() {
+		return
+	}
+	prepareWorkflowSchedules(ctx)
 }

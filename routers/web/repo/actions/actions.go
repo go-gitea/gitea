@@ -125,6 +125,10 @@ func List(ctx *context.Context) {
 	if ctx.Written() {
 		return
 	}
+	prepareWorkflowSchedules(ctx)
+	if ctx.Written() {
+		return
+	}
 	prepareWorkflowDispatchTemplate(ctx, workflows, curWorkflowID, data.scopedWorkflowSourceRepoID)
 	if ctx.Written() {
 		return
@@ -142,6 +146,16 @@ func List(ctx *context.Context) {
 
 	ctx.Data["HasWorkflowsOrRuns"] = len(workflows) > 0 || len(otherWorkflows) > 0 || len(data.ActionRuns) > 0 || len(scopedNames) > 0
 	ctx.HTML(http.StatusOK, tplListActions)
+}
+
+// prepareWorkflowSchedules loads the cron specs and the next run of the scheduled workflows for the sidebar.
+func prepareWorkflowSchedules(ctx *context.Context) {
+	schedules, err := actions_model.GetWorkflowSchedules(ctx, ctx.Repo.Repository.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["WorkflowSchedules"] = schedules
 }
 
 // prepareOtherWorkflows surfaces historical runs whose workflow file no longer
