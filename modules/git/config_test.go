@@ -72,6 +72,7 @@ func TestSyncGitConfig(t *testing.T) {
 	assert.NoError(t, syncGitConfig(t.Context()))
 	assert.True(t, gitConfigContains("commitGraph = true")) // builtin default config
 	assert.False(t, gitConfigContains("reflogExpire"))
+	assert.True(t, gitConfigContains("[uploadpackfilter \"sparse:oid\"]\n\tallow = false"))
 
 	setting.GitConfig.Options["sync-test.cfg-key-a"] = "CfgValA"
 	setting.GitConfig.Options["core.commitgraph"] = "false"

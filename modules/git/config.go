@@ -108,6 +108,10 @@ func syncGitConfig(ctx context.Context) (err error) {
 		if err = configSet(ctx, "uploadpack.allowfilter", "true"); err != nil {
 			return err
 		}
+		// "sparse:oid" matches the patterns of a client-chosen blob against every path, crafted patterns take exponential time
+		if err = configSet(ctx, "uploadpackfilter.sparse:oid.allow", "false"); err != nil {
+			return err
+		}
 		err = configSet(ctx, "uploadpack.allowAnySHA1InWant", "true")
 	} else {
 		if err = configUnsetAll(ctx, "uploadpack.allowfilter", "true"); err != nil {

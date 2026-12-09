@@ -31,6 +31,6 @@ type GitTreeResponse struct {
 	Truncated bool `json:"truncated"`
 	// Page is the current page number for pagination
 	Page int `json:"page"`
-	// TotalCount is the total number of entries in the tree
+	// TotalCount is the number of entries listed, capped for recursive listings
 	TotalCount int `json:"total_count"`
 }

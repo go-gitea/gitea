@@ -6,7 +6,6 @@ package git
 
 import (
 	"context"
-	"io"
 	"os"
 	"strings"
 	"time"
@@ -81,33 +80,31 @@ func (repo *Repository) getTree(ctx context.Context, id ObjectID) (*Tree, error)
 		return nil, err
 	}
 
-	switch info.Type {
-	case "tag":
-		data, err := io.ReadAll(io.LimitReader(rd, info.Size))
+	// only the header of a tag or commit is needed, its message can be huge
+	for info.Type == "tag" {
+		objectID, err := ReadTagObjectID(rd, info.Size)
 		if err != nil {
 			return nil, err
 		}
-		tag, err := parseTagData(id.Type(), data)
-		if err != nil {
+		if id, err = NewIDFromString(objectID); err != nil {
 			return nil, err
 		}
+		if info, rd, err = batch.QueryContent(id.String()); err != nil {
+			return nil, err
+		}
+	}
 
-		commit, err := repo.getCommitWithBatch(batch, tag.Object)
-		if err != nil {
-			return nil, err
-		}
-		tree := commit.Tree()
-		return tree, nil
+	switch info.Type {
 	case "commit":
-		commit, err := CommitFromReader(id, io.LimitReader(rd, info.Size))
+		treeID, err := ReadTreeID(rd, info.Size)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := rd.Discard(1); err != nil {
+		id, err := NewIDFromString(treeID)
+		if err != nil {
 			return nil, err
 		}
-		tree := commit.Tree()
-		return tree, nil
+		return newTree(id), nil
 	case "tree":
 		tree := newTree(id)
 		objectFormat, err := repo.GetObjectFormat(ctx)

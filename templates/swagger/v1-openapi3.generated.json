@@ -7455,7 +7455,7 @@
             "x-go-name": "SHA"
           },
           "total_count": {
-            "description": "TotalCount is the total number of entries in the tree",
+            "description": "TotalCount is the number of entries listed, capped for recursive listings",
             "format": "int64",
             "type": "integer",
             "x-go-name": "TotalCount"
@@ -22956,7 +22956,7 @@
             }
           },
           {
-            "description": "show all directories and files",
+            "description": "show all directories and files, at most 100000 entries or 7 MiB, 'truncated' is true when cut",
             "in": "query",
             "name": "recursive",
             "schema": {
@@ -22964,7 +22964,7 @@
             }
           },
           {
-            "description": "page number; the 'truncated' field in the response will be true if there are still more items after this page, false if the last page",
+            "description": "page number; the 'truncated' field in the response will be true if there are still more items after this page or the recursive listing was cut",
             "in": "query",
             "name": "page",
             "schema": {

@@ -9,12 +9,8 @@ import (
 )
 
 // ParseTreeEntries parses the output of a `git ls-tree -l` command.
+// FIXME this function's design is not right, it should not make the caller read all data into memory
 func ParseTreeEntries(data []byte) ([]*TreeEntry, error) {
-	return parseTreeEntries(data, nil)
-}
-
-// parseTreeEntries FIXME this function's design is not right, it should not make the caller read all data into memory
-func parseTreeEntries(data []byte, ptree *Tree) ([]*TreeEntry, error) {
 	entries := make([]*TreeEntry, 0, bytes.Count(data, []byte{'\n'})+1)
 	for pos := 0; pos < len(data); {
 		posEnd := bytes.IndexByte(data[pos:], '\n')
@@ -24,23 +20,29 @@ func parseTreeEntries(data []byte, ptree *Tree) ([]*TreeEntry, error) {
 			posEnd += pos
 		}
 
-		line := data[pos:posEnd]
-		lsTreeLine, err := parseLsTreeLine(line)
+		entry, err := parseTreeEntryLine(data[pos:posEnd], nil)
 		if err != nil {
 			return nil, err
-		}
-		entry := &TreeEntry{
-			ptree:     ptree,
-			ID:        lsTreeLine.ID,
-			entryMode: lsTreeLine.EntryMode,
-			name:      lsTreeLine.Name,
-			size:      lsTreeLine.Size.Value(),
-			sized:     lsTreeLine.Size.Has(),
 		}
 		pos = posEnd + 1
 		entries = append(entries, entry)
 	}
 	return entries, nil
+}
+
+func parseTreeEntryLine(line []byte, ptree *Tree) (*TreeEntry, error) {
+	lsTreeLine, err := parseLsTreeLine(line)
+	if err != nil {
+		return nil, err
+	}
+	return &TreeEntry{
+		ptree:     ptree,
+		ID:        lsTreeLine.ID,
+		entryMode: lsTreeLine.EntryMode,
+		name:      lsTreeLine.Name,
+		size:      lsTreeLine.Size.Value(),
+		sized:     lsTreeLine.Size.Has(),
+	}, nil
 }
 
 func catBatchParseTreeEntries(objectFormat ObjectFormat, ptree *Tree, rd BufferedReader, sz int64) ([]*TreeEntry, error) {

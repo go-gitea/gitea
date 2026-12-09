@@ -28,7 +28,7 @@ func TreeList(ctx *context.Context) {
 		return
 	}
 
-	entries, err := tree.ListEntriesRecursiveFast(ctx, ctx.Repo.GitRepo)
+	entries, _, err := tree.ListEntriesRecursiveFast(ctx, ctx.Repo.GitRepo)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
