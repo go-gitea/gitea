@@ -37,6 +37,7 @@ import (
 	"gitea.dev/routers/api/packages/terraform"
 	tfmodule "gitea.dev/routers/api/packages/terraform_module"
 	"gitea.dev/routers/api/packages/vagrant"
+	"gitea.dev/routers/common"
 	"gitea.dev/services/auth"
 	"gitea.dev/services/context"
 )
@@ -77,6 +78,10 @@ func verifyAuth(r *web.Router, authMethods []auth.Method, opts verifyAuthOptions
 	r.AfterRouting(func(ctx *context.Context) {
 		var err error
 		ctx.Doer, err = authGroup.Verify(ctx.Req, ctx.Resp, ctx, ctx.Session)
+		if ctx.Doer != nil && !ctx.Doer.IsGhost() && common.CheckSignedInUser(ctx.Doer, nil).LoginIsProhibited {
+			err = user_model.ErrUserProhibitLogin{UID: ctx.Doer.ID, Name: ctx.Doer.Name}
+			ctx.Doer = nil
+		}
 		ctx.IsSigned = ctx.Doer != nil
 		if opts.afterAuthCallback != nil {
 			opts.afterAuthCallback(ctx, err)

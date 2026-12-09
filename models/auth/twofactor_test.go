@@ -30,6 +30,7 @@ func TestTwoFactorLifecycle(t *testing.T) {
 		tfa := &auth_model.TwoFactor{UID: 1}
 		require.NoError(t, tfa.SetSecret(key.Secret()))
 		require.NoError(t, auth_model.NewTwoFactor(t.Context(), tfa))
+		stale := *tfa
 
 		passcode, err := totp.GenerateCode(key.Secret(), time.Now())
 		require.NoError(t, err)
@@ -42,7 +43,7 @@ func TestTwoFactorLifecycle(t *testing.T) {
 		// replaying the same passcode is refused, even when still inside the TOTP validity window
 		reloaded, err := auth_model.GetTwoFactorByUID(t.Context(), tfa.UID)
 		require.NoError(t, err)
-		result, err = reloaded.ValidateAndConsumeTOTP(t.Context(), passcode)
+		result, err = reloaded.ValidateAndConsumeTOTP(t.Context(), " "+passcode+"\n")
 		require.NoError(t, err)
 		assert.Equal(t, auth_model.TwoFactorResultInvalid, result)
 
@@ -71,6 +72,12 @@ func TestTwoFactorLifecycle(t *testing.T) {
 		result, err = reloaded.ValidateAndConsumeTOTP(t.Context(), nextPasscode)
 		require.NoError(t, err)
 		assert.Equal(t, auth_model.TwoFactorResultValid, result)
+
+		for _, twoFactor := range []*auth_model.TwoFactor{reloaded, &stale} {
+			result, err = twoFactor.ValidateAndConsumeTOTP(t.Context(), passcode)
+			require.NoError(t, err)
+			assert.Equal(t, auth_model.TwoFactorResultInvalid, result)
+		}
 	})
 
 	t.Run("DisableTwoFactor", func(t *testing.T) {

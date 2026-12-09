@@ -46,11 +46,14 @@ test('totp sign-in and attempt limit', async ({page, request}) => {
   await loginUser(page, username);
   await page.goto('/user/settings/security/two_factor/enroll');
   const secret = (await page.locator('.user-setting-content img').getAttribute('alt'))!;
-  await submitPasscode(page, totpCode(secret, 0));
+  const enrollPasscode = totpCode(secret, 0);
+  await submitPasscode(page, enrollPasscode);
   await expect(page.getByText('successfully enrolled')).toBeVisible();
 
   await signInWithPassword(page, username);
   await page.waitForURL('**/user/two_factor');
+  await submitPasscode(page, enrollPasscode);
+  await expect(page.getByText('Your passcode is incorrect')).toBeVisible();
   await submitPasscode(page, totpCode(secret, 1));
   await expect(page).not.toHaveURL(/\/user\/(login|two_factor)/);
 

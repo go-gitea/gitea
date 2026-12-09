@@ -240,7 +240,8 @@ func EnrollTwoFactorPost(ctx *context.Context) {
 	}
 
 	t = &auth.TwoFactor{
-		UID: ctx.Doer.ID,
+		UID:              ctx.Doer.ID,
+		LastUsedPasscode: strings.TrimSpace(form.Passcode),
 	}
 	err = t.SetSecret(secret)
 	if err != nil {

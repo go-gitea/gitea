@@ -478,6 +478,23 @@ func TestPackageAccess(t *testing.T) {
 			MakeRequest(t, req, target.ExpectedStatus)
 		}
 	})
+
+	t.Run("DisabledAdmin", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		token := getUserToken(t, admin.Name, auth_model.AccessTokenScopeAll)
+		setAdminState := func(isActive, prohibitLogin bool) {
+			admin.IsActive, admin.ProhibitLogin = isActive, prohibitLogin
+			assert.NoError(t, user_model.UpdateUserCols(t.Context(), admin, "is_active", "prohibit_login"))
+		}
+		defer setAdminState(true, false)
+
+		setAdminState(true, true)
+		MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/packages/%s/generic/test-package/1.0/admin.bin", privateOrgNoMember.Name)).AddTokenAuth(token), http.StatusUnauthorized)
+
+		setAdminState(false, false)
+		MakeRequest(t, NewRequest(t, "GET", setting.AppURL+"v2/_catalog").AddBasicAuth(admin.Name), http.StatusUnauthorized)
+	})
 }
 
 func TestPackageQuota(t *testing.T) {
