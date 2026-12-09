@@ -274,6 +274,10 @@ func TestMergeQueueDoesNotRetryOtherFailures(t *testing.T) {
 		readyGroup(t, state)
 		entry := unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: first.ID, State: pull_model.MergeQueueStateAwaitingChecks})
 		assert.Greater(t, entry.ChecksStartedUnix, timeutil.TimeStampNow().AddDuration(-time.Minute))
+
+		state.rule.MergeQueue.CheckResponseTimeoutMinutes = 30 // the checks started an hour before the retry
+		readyGroup(t, state)
+		unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: first.ID, State: pull_model.MergeQueueStateAwaitingChecks})
 	})
 
 	t.Run("rerun refused", func(t *testing.T) {
