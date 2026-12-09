@@ -20,7 +20,7 @@ func TestCamoHandleLink(t *testing.T) {
 	setting.Camo.Always = false
 	setting.Camo.ServerURL = "https://image.proxy"
 	setting.Camo.HMACKey = "geheim"
-	dataURL := "data:image/png;base64,i//V"
+	dataURL := "data:image/png;base64,i/\n/V"
 	test := func(expectedHTTPS string) {
 		assert.Equal(t, dataURL, camoHandleLink(dataURL))
 		assert.Equal(t,
@@ -35,4 +35,10 @@ func TestCamoHandleLink(t *testing.T) {
 	test("https://testimages.org/img.jpg")
 	setting.Camo.Always = true
 	test("https://image.proxy/tkdlvmqpbIr7SjONfHNgEU622y0/aHR0cHM6Ly90ZXN0aW1hZ2VzLm9yZy9pbWcuanBn")
+	assert.Equal(t, camoHandleLink("https://testimages.org/img.jpg"), camoHandleLink("\n//testimages.org/img.jpg"))
+	assert.Equal(t, CamoEncode("https://testimages.org/img%zz.jpg"), camoHandleLink("https://testimages.org/img%zz.jpg"))
+	assert.Equal(t, "https://image.proxy/mac/url", camoHandleLink("https://image.proxy/mac/url"))
+	assert.Equal(t,
+		"https://image.proxy/-TSgC1PuTYIopvAzbPsd36D74jE/aHR0cHM6Ly9pbWFnZS5wcm94eS50ZXN0aW1hZ2VzLm9yZy9pbWcuanBn",
+		camoHandleLink("https://image.proxy.testimages.org/img.jpg"))
 }

@@ -17,7 +17,8 @@ import (
 // 1. Allow accessing "http://" images on a HTTPS site by using the "https://" URLs provided by camo-proxy.
 // 2. Hide the visitor's real IP (protect privacy) when accessing external images.
 func CamoEncode(link string) string {
-	if strings.HasPrefix(link, setting.Camo.ServerURL) {
+	serverURL := strings.TrimSuffix(setting.Camo.ServerURL, "/") + "/" // without the slash, look-alike hosts like "https://camo.example.com.evil" would match
+	if strings.HasPrefix(link, serverURL) {
 		return link
 	}
 
@@ -26,15 +27,22 @@ func CamoEncode(link string) string {
 	macSum := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	encodedURL := base64.RawURLEncoding.EncodeToString([]byte(link))
 
-	return strings.TrimSuffix(setting.Camo.ServerURL, "/") + "/" + macSum + "/" + encodedURL
+	return serverURL + macSum + "/" + encodedURL
 }
 
 func camoHandleLink(link string) string {
 	if setting.Camo.Enabled {
-		lnkURL, err := url.Parse(link)
-		if err == nil && (lnkURL.Scheme == "http" || lnkURL.Scheme == "https") && !strings.HasPrefix(link, setting.AppURL) &&
-			(setting.Camo.Always || lnkURL.Scheme != "https") {
-			return CamoEncode(link)
+		link = strings.TrimSpace(link) // the sanitizer trims it too, so the browser loads the trimmed link
+		absLink := link
+		if strings.HasPrefix(link, "//") {
+			appScheme, _, _ := strings.Cut(setting.AppURL, "//")
+			absLink = appScheme + link
+		}
+		lnkURL, err := url.Parse(absLink)
+		if err != nil && !strings.HasPrefix(absLink, "data:") || // browsers still load some unparsable links, and the sanitizer doesn't check "srcset"
+			err == nil && (lnkURL.Scheme == "http" || lnkURL.Scheme == "https") && !strings.HasPrefix(absLink, setting.AppURL) &&
+				(setting.Camo.Always || lnkURL.Scheme != "https") {
+			return CamoEncode(absLink)
 		}
 	}
 	return link

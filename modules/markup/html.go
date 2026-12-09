@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -109,6 +110,11 @@ func PostProcessDefault(ctx *RenderContext, input io.Reader, output io.Writer) e
 		emojiShortCodeProcessor,
 	}
 	return postProcess(ctx, procs, input, output)
+}
+
+// PostProcessHTMLNodes only processes the HTML nodes (resolve links, use camo proxy for media links, etc.), not the text contents.
+func PostProcessHTMLNodes(ctx *RenderContext, input io.Reader, output io.Writer) error {
+	return postProcess(ctx, nil, input, output)
 }
 
 // PostProcessCommitMessage will use the same logic as PostProcess, but will disable the shortLinkProcessor.
@@ -316,15 +322,8 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	return nil
 }
 
-func isEmojiNode(node *html.Node) bool {
-	if node.Type == html.ElementNode && node.Data == atom.Span.String() {
-		for _, attr := range node.Attr {
-			if (attr.Key == "class" || attr.Key == "data-attr-class") && strings.Contains(attr.Val, "emoji") {
-				return true
-			}
-		}
-	}
-	return false
+func isEmojiNode(ctx *RenderContext, node *html.Node) bool {
+	return node.Data == atom.Span.String() && slices.Contains(node.Attr, ctx.RenderInternal.NodeSafeAttr("class", "emoji"))
 }
 
 func approxNodeSize(node *html.Node) int64 {
@@ -356,25 +355,29 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Nod
 
 	var next *html.Node
 	visitChildren := false
-	if isEmojiNode(node) {
+	if isEmojiNode(ctx, node) {
 		// TextNode emoji will be converted to `<span class="emoji">`, then the next iteration will visit the "span"
 		// if we don't stop it, it will go into the TextNode again and create an infinite recursion
 		next = node.NextSibling
 	} else if node.Data == "code" || node.Data == "pre" || node.Data == "math" {
-		next = node.NextSibling // ignore code, pre and math nodes
+		procs = nil // keep their text as is, but still visit the elements to proxy their media links
+		next, visitChildren = node.NextSibling, true
 	} else if node.Data == "img" {
 		next = visitNodeImg(ctx, node)
 	} else if node.Data == "video" {
-		next = visitNodeVideo(ctx, node)
+		visitNodeVideo(ctx, node) // keep visiting the children, browsers also load the media in its fallback content
+		next, visitChildren = node.NextSibling, true
 	} else if node.Data == "source" {
 		next = visitNodePictureSource(ctx, node)
 	} else {
 		if node.Data == "a" {
-			shortenCommitLink(ctx, node)
+			if procs != nil { // nil in code, pre and math, keep their text as is
+				shortenCommitLink(ctx, node)
+				// only use emoji processors for the content in the "A" tag,
+				// because the content there is not processable, for example: the content is a commit id or a full URL.
+				procs = emojiProcessors
+			}
 			processNodeA(ctx, node)
-			// only use emoji processors for the content in the "A" tag,
-			// because the content there is not processable, for example: the content is a commit id or a full URL.
-			procs = emojiProcessors
 		}
 		next, visitChildren = node.NextSibling, true
 	}

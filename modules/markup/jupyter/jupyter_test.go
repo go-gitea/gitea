@@ -150,7 +150,7 @@ func TestRender(t *testing.T) {
 
 		result := render(t, markup.NewRenderContext(t.Context()), input)
 		assert.NotContains(t, result, `<style scoped>`)
-		assert.Contains(t, result, `<table><tr><td>1</td></tr></table>`)
+		assert.Contains(t, result, `<table><tbody><tr><td>1</td></tr></tbody></table>`)
 		assert.Contains(t, result, `<td>1</td>`)
 	})
 
@@ -189,6 +189,20 @@ func TestRender(t *testing.T) {
 
 		result := render(t, markup.NewRenderContext(t.Context()), input)
 		assert.Regexp(t, `<div class="file-not-rendered-prompt">This notebook uses an older format.*</div>`, result)
+	})
+
+	t.Run("HTML output media links", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.AppURL, "https://gitea.com/")()
+		defer test.MockVariableValue(&setting.Camo)()
+		setting.Camo.Enabled = true
+		setting.Camo.Always = true
+		setting.Camo.ServerURL = "https://image.proxy/"
+
+		input := `{"nbformat": 4, "cells": [{"cell_type": "code", "outputs": [{"data": {"text/html": "<img src=\"https://external.example/a.png\"><video src=\"https://external.example/b.mp4\"><img src=\"https://external.example/e.png\"></video><pre><img src=\"https://external.example/c.png\"></pre><span data-attr-class=\"emoji\"><img src=\"https://external.example/d.png\"></span>"}}]}]}`
+		result := render(t, markup.NewRenderContext(t.Context()), input)
+		assert.NotContains(t, result, `src="https://external.example/`)
+		assert.Contains(t, result, `<img src="https://image.proxy/`)
+		assert.Contains(t, result, `<video src="https://image.proxy/`)
 	})
 }
 
@@ -277,7 +291,7 @@ func TestIntegrationAndSanitization(t *testing.T) {
 			<div class="cell-left cell-prompt">Out [1]:</div>
 			<div class="cell-right cell-output">
 				<div class="cell-output-html">
-					<div><table><tr><td>[[name=no-post-process|link=/link]]</td></tr></table></div>
+					<div><table><tbody><tr><td>[[name=no-post-process|link=/link]]</td></tr></tbody></table></div>
 				</div>
 			</div>
 		</div>

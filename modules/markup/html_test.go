@@ -333,7 +333,7 @@ func TestRender_emoji(t *testing.T) {
 	test("std::thread::something", `<p>std::thread::something</p>`)
 	test(":not exist:", `<p>:not exist:</p>`)
 	test("foo `:smile:", "<p>foo `:smile:</p>")
-	test("foo `:smile:`", `<p>foo <code>:smile:</code></p>`)
+	test("foo `:smile:` :smile:", `<p>foo <code>:smile:</code> <span class="emoji" data-alias="smile">😄</span></p>`)
 	test("foo ` :smile:", "<p>foo ` <span class=\"emoji\" data-alias=\"smile\">😄</span></p>")
 }
 
@@ -423,6 +423,7 @@ func TestPostProcess(t *testing.T) {
 		{"http://localhost:3000/person/repo/issues/4#issuecomment-1234", `<a href="http://localhost:3000/person/repo/issues/4#issuecomment-1234" class="ref-issue">person/repo#4 (comment)</a>`},
 		{"<math><mtext>:gitea: go-gitea/gitea#12345</mtext></math>", "<math><mtext>:gitea: go-gitea/gitea#12345</mtext></math>"},
 		{"<p><code>a</code> go-gitea/gitea#12345</p>", `<p><code>a</code> <a href="/go-gitea/gitea/issues/12345" class="ref-issue">go-gitea/gitea#12345</a></p>`},
+		{`<pre><a href="#user-content-x">:gitea:</a><a href="http://localhost:3000/a/b/commit/0123456">http://localhost:3000/a/b/commit/0123456</a></pre>`, `<pre><a href="#user-content-x">:gitea:</a><a href="http://localhost:3000/a/b/commit/0123456">http://localhost:3000/a/b/commit/0123456</a></pre>`},
 
 		// special tags, GitHub's behavior, and for unclosed tags, output as text content as much as possible
 		{"<script>a", `&lt;script&gt;a`},
