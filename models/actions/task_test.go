@@ -408,7 +408,7 @@ func TestCreateTaskForRunnerGroupAccess(t *testing.T) {
 		return len(runners) > 0
 	}
 	assert.False(t, available(FindRunnerOptions{OwnerID: repoOwner}))
-	require.NoError(t, UpdateRunnerGroup(t.Context(), group, false, []int64{2, 2}, []int64{runner.ID}))
+	require.NoError(t, UpdateRunnerGroup(t.Context(), group, false, []int64{2, 2}, []int64{runner.ID}, nil))
 	task, _, err := CreateTaskForRunner(t.Context(), runner)
 	require.NoError(t, err)
 	require.Nil(t, task)
@@ -417,7 +417,7 @@ func TestCreateTaskForRunnerGroupAccess(t *testing.T) {
 
 	beforeVersion, err := GetTasksVersionByScope(t.Context(), 0, 0)
 	require.NoError(t, err)
-	require.NoError(t, UpdateRunnerGroup(t.Context(), group, false, []int64{job.RepoID}, []int64{runner.ID}))
+	require.NoError(t, UpdateRunnerGroup(t.Context(), group, false, []int64{job.RepoID}, []int64{runner.ID}, nil))
 	unittest.AssertNotExistsBean(t, &ActionRunnerAccess{GroupID: group.ID, RepoID: 2})
 	afterVersion, err := GetTasksVersionByScope(t.Context(), 0, 0)
 	require.NoError(t, err)
@@ -429,7 +429,7 @@ func TestCreateTaskForRunnerGroupAccess(t *testing.T) {
 	assert.Equal(t, job.ID, task.JobID)
 
 	require.NoError(t, ReleaseTaskForRunner(t.Context(), task))
-	require.NoError(t, UpdateRunnerGroup(t.Context(), group, true, []int64{-1}, []int64{runner.ID}), "a stale selection is ignored with all repositories")
+	require.NoError(t, UpdateRunnerGroup(t.Context(), group, true, []int64{-1}, []int64{runner.ID}, nil), "a stale selection is ignored with all repositories")
 	task, _, err = CreateTaskForRunner(t.Context(), runner)
 	require.NoError(t, err)
 	require.NotNil(t, task, "a group including all repositories serves unlisted ones")
@@ -450,8 +450,8 @@ func TestCreateTaskForRunnerOwnerGroupPrecedence(t *testing.T) {
 	ownerRunner := &ActionRunner{UUID: "owner", OwnerID: repoOwner, GroupID: ownerGroup.ID, TokenHash: "owner"}
 	globalRunner := &ActionRunner{UUID: "global", GroupID: globalGroup.ID, TokenHash: "global"}
 	require.NoError(t, db.Insert(t.Context(), ownerRunner, globalRunner))
-	require.NoError(t, UpdateRunnerGroup(t.Context(), ownerGroup, true, nil, []int64{ownerRunner.ID}))
-	require.NoError(t, UpdateRunnerGroup(t.Context(), globalGroup, true, nil, []int64{globalRunner.ID}))
+	require.NoError(t, UpdateRunnerGroup(t.Context(), ownerGroup, true, nil, []int64{ownerRunner.ID}, nil))
+	require.NoError(t, UpdateRunnerGroup(t.Context(), globalGroup, true, nil, []int64{globalRunner.ID}, nil))
 
 	claim := func(runner *ActionRunner) *ActionTask {
 		task, _, err := CreateTaskForRunner(t.Context(), runner)
@@ -572,16 +572,24 @@ func TestRunnerGroupMembership(t *testing.T) {
 	orgRunner := &ActionRunner{UUID: "org", Name: "org", OwnerID: 3, TokenHash: "o"}
 	require.NoError(t, db.Insert(t.Context(), orgRunner))
 
-	require.Error(t, UpdateRunnerGroup(t.Context(), group, false, nil, []int64{orgRunner.ID}))
+	require.Error(t, UpdateRunnerGroup(t.Context(), group, false, nil, []int64{orgRunner.ID}, nil))
 
-	require.NoError(t, UpdateRunnerGroup(t.Context(), group, false, nil, []int64{member.ID}))
-	require.NoError(t, UpdateRunnerGroup(t.Context(), group, false, nil, []int64{member.ID}), "saving unchanged members succeeds")
+	require.NoError(t, UpdateRunnerGroup(t.Context(), group, false, nil, []int64{member.ID}, nil))
 	assert.Equal(t, group.ID, unittest.AssertExistsAndLoadBean(t, &ActionRunner{ID: member.ID}).GroupID)
 	require.Error(t, DeleteRunnerGroup(t.Context(), group))
 
-	require.NoError(t, DeleteRunner(t.Context(), member.ID))
+	newcomer := &ActionRunner{UUID: "newcomer", Name: "newcomer", TokenHash: "n", GroupID: group.ID} // registered with the group's token
+	require.NoError(t, db.Insert(t.Context(), newcomer))
+	gone := &ActionRunner{UUID: "gone", Name: "gone", TokenHash: "g"}
+	require.NoError(t, db.Insert(t.Context(), gone))
+	require.NoError(t, DeleteRunner(t.Context(), gone.ID))
+	require.NoError(t, UpdateRunnerGroup(t.Context(), group, false, nil, []int64{gone.ID}, []int64{member.ID}), "a deleted runner is skipped")
+	assert.Zero(t, unittest.AssertExistsAndLoadBean(t, &ActionRunner{ID: member.ID}).GroupID)
+	assert.Equal(t, group.ID, unittest.AssertExistsAndLoadBean(t, &ActionRunner{ID: newcomer.ID}).GroupID, "only the removed runners leave the group")
+
+	require.NoError(t, DeleteRunner(t.Context(), newcomer.ID))
 	require.NoError(t, DeleteRunnerGroup(t.Context(), group))
-	require.ErrorIs(t, UpdateRunnerGroup(t.Context(), group, false, nil, nil), util.ErrNotExist)
+	require.ErrorIs(t, UpdateRunnerGroup(t.Context(), group, false, nil, nil, nil), util.ErrNotExist)
 }
 
 type failFirstStepWrite struct{ fired atomic.Bool }

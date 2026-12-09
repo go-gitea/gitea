@@ -135,6 +135,11 @@ var (
 		User:   audit_model.UserRunnerGroupRemove,
 		System: audit_model.SystemRunnerGroupRemove,
 	}
+	RunnerGroupToken = ScopedActions{
+		Org:    audit_model.OrganizationRunnerGroupToken,
+		User:   audit_model.UserRunnerGroupToken,
+		System: audit_model.SystemRunnerGroupToken,
+	}
 
 	VariableAdd = ScopedActions{
 		Repo:   audit_model.RepositoryVariableAdd,
