@@ -38,9 +38,9 @@ func TestAPIReposGitCommits(t *testing.T) {
 	MakeRequest(t, req, http.StatusNotFound)
 
 	req = NewRequestf(t, "GET", "/api/v1/repos/%s/repo1/commits?not=master^{/.}", user2.Name).AddTokenAuth(token)
-	MakeRequest(t, req, http.StatusUnprocessableEntity)
+	MakeRequest(t, req, http.StatusNotFound)
 	req = NewRequestf(t, "GET", "/api/v1/repos/%s/repo1/commits?path=README.md&sha=master^{/.}", user2.Name).AddTokenAuth(token)
-	MakeRequest(t, req, http.StatusUnprocessableEntity)
+	MakeRequest(t, req, http.StatusNotFound)
 
 	for _, ref := range [...]string{
 		"master", // Branch

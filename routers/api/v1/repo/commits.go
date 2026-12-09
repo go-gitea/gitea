@@ -193,7 +193,7 @@ func GetAllCommits(ctx *context.APIContext) {
 	path := ctx.FormString("path")
 	not := ctx.FormString("not")
 	if !git.IsValidRevision(sha) || !git.IsValidRevision(not) {
-		ctx.APIError(http.StatusUnprocessableEntity, "no valid ref or sha")
+		ctx.APIErrorNotFound()
 		return
 	}
 
