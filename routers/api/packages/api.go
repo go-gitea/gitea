@@ -493,17 +493,13 @@ func CommonRoutes() *web.Router {
 		// For endpoint and permission reference
 		r.Group("/terraform/state/{name}", func() {
 			r.Get("", terraform.GetTerraformState)
+			r.Post("", reqPackageAccess(perm.AccessModeWrite), terraform.UploadState)
+			r.Delete("", reqPackageAccess(perm.AccessModeWrite), terraform.DeleteState)
 			r.Get("/versions/{serial}", terraform.GetTerraformStateBySerial)
-			r.Group("", func() {
-				r.Post("", terraform.UploadState)
-				r.Delete("", terraform.DeleteState)
-				r.Delete("/versions/{serial}", terraform.DeleteStateBySerial)
-			}, reqPackageAccess(perm.AccessModeWrite))
-			r.Group("/lock", func() {
-				r.Post("", terraform.LockState)
-				r.Delete("", terraform.UnlockState)
-			}, reqPackageAccess(perm.AccessModeWrite))
-		}, reqPackageAccess(perm.AccessModeRead))
+			r.Delete("/versions/{serial}", reqPackageAccess(perm.AccessModeWrite), terraform.DeleteStateBySerial)
+			r.Post("/lock", reqPackageAccess(perm.AccessModeWrite), terraform.LockState)
+			r.Delete("/lock", reqPackageAccess(perm.AccessModeWrite), terraform.UnlockState)
+		}, func(ctx *context.Context) { ctx.Package.RestrictTerraformState() }, reqPackageAccess(perm.AccessModeRead))
 		r.Group("/vagrant", func() {
 			r.Group("/authenticate", func() {
 				r.Get("", vagrant.CheckAuthenticate)

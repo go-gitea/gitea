@@ -87,8 +87,18 @@ func packageAssignment(ctx *packageAssignmentCtx, errCb func(error)) *Package {
 			Owner:   pkg.Owner,
 		}
 	}
+	if pkg.Descriptor.Package.Type == packages_model.TypeTerraformState {
+		pkg.RestrictTerraformState()
+	}
 
 	return pkg
+}
+
+// RestrictTerraformState revokes access below write because terraform state holds secrets
+func (p *Package) RestrictTerraformState() {
+	if p.AccessMode < perm.AccessModeWrite {
+		p.AccessMode = perm.AccessModeNone
+	}
 }
 
 func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (perm.AccessMode, error) {

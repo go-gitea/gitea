@@ -344,4 +344,16 @@ func TestPackageTerraform(t *testing.T) {
 		_, err = packages.GetPackageByName(t.Context(), user.ID, packages.TypeTerraformState, packageName)
 		assert.ErrorIs(t, err, packages.ErrPackageNotExist)
 	})
+
+	t.Run("StateAccess", func(t *testing.T) {
+		orgURL := "/api/packages/org3/terraform/state/org_state"
+		MakeRequest(t, NewRequestWithBody(t, "POST", orgURL, strings.NewReader(genState(1))).AddBasicAuth("user4"), http.StatusCreated)
+		readToken := getUserToken(t, "user4", auth_model.AccessTokenScopeReadPackage)
+		MakeRequest(t, NewRequest(t, "GET", orgURL).AddTokenAuth(readToken), http.StatusOK)
+		MakeRequest(t, NewRequest(t, "POST", orgURL).AddTokenAuth(readToken), http.StatusUnauthorized)
+		MakeRequest(t, NewRequest(t, "POST", orgURL+"/lock").AddTokenAuth(readToken), http.StatusUnauthorized)
+		MakeRequest(t, NewRequest(t, "GET", orgURL).AddTokenAuth(getUserToken(t, "user5", auth_model.AccessTokenScopeWritePackage)), http.StatusUnauthorized)
+		MakeRequest(t, NewRequest(t, "GET", orgURL), http.StatusUnauthorized)
+		MakeRequest(t, NewRequest(t, "GET", "/org3/-/packages/all/org_state/1"), http.StatusNotFound)
+	})
 }
