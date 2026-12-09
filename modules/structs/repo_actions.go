@@ -262,6 +262,17 @@ type ActionRunnerGroupsResponse struct {
 	TotalCount int64                `json:"total_count"`
 }
 
+// ActionScopedWorkflowSource represents a repository registered as a scoped workflow source
+type ActionScopedWorkflowSource struct {
+	Repository *Repository `json:"repository"`
+}
+
+// ActionScopedWorkflowSourcesResponse returns scoped workflow sources
+type ActionScopedWorkflowSourcesResponse struct {
+	Entries    []*ActionScopedWorkflowSource `json:"sources"`
+	TotalCount int64                         `json:"total_count"`
+}
+
 // EditActionRunnerOption represents the editable fields for a runner.
 // swagger:model
 type EditActionRunnerOption struct {
