@@ -197,3 +197,13 @@ func TestStaleReviews(t *testing.T) {
 		assert.Equal(t, tc.stale, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID}).Stale, tc.head)
 	}
 }
+
+func TestAddTestPullRequestTaskWithoutSync(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	var checkedPRIDs []int64
+	defer test.MockVariableValue(&AddPullRequestToCheckQueue, func(prID int64) { checkedPRIDs = append(checkedPRIDs, prID) })()
+
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	AddTestPullRequestTask(TestPullRequestOptions{RepoID: pr.HeadRepoID, Branch: pr.HeadBranch})
+	assert.NotContains(t, checkedPRIDs, pr.ID)
+}
