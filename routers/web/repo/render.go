@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
+	"gitea.dev/modules/setting"
 	"gitea.dev/services/context"
 )
 
@@ -28,6 +29,11 @@ func RenderFile(ctx *context.Context) {
 	}
 	if err != nil {
 		ctx.ServerErrorAuto(err)
+		return
+	}
+	// external command renderers don't limit their input, same limit as the file view which embeds this page
+	if blob.Size(ctx) >= setting.UI.MaxDisplayFileSize {
+		http.Error(ctx.Resp, "File is too large to be rendered", http.StatusRequestEntityTooLarge)
 		return
 	}
 

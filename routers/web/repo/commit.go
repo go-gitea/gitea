@@ -68,7 +68,7 @@ func Commits(ctx *context.Context) {
 	page := max(ctx.FormInt("page"), 1)
 
 	pageSize := ctx.FormInt("limit")
-	if pageSize <= 0 {
+	if pageSize <= 0 || pageSize > setting.Git.CommitsRangeSize {
 		pageSize = setting.Git.CommitsRangeSize
 	}
 
@@ -417,7 +417,7 @@ func Diff(ctx *context.Context) {
 		ctx.Data["NoteCommit"] = noteLastCommit
 		ctx.Data["NoteAuthor"] = user_model.GetUserByGitAuthor(ctx, noteLastCommit)
 		rctx := renderhelper.NewRenderContextRepoComment(ctx, ctx.Repo.Repository, renderhelper.RepoCommentOptions{CurrentRefSubURL: "commit/" + util.PathEscapeSegments(commitID)})
-		htmlMessage := htmlutil.EscapeString(note.BlobMessage.MessageUTF8())
+		htmlMessage := htmlutil.EscapeString(util.EllipsisDisplayString(note.BlobMessage.MessageUTF8(), templates.CommitMessageBodyDisplayLimit))
 		ctx.Data["NoteRendered"] = markup.PostProcessCommitMessage(rctx, htmlMessage)
 	} else if !git.IsErrNotExist(err) {
 		log.Error("GetNote: %v", err)

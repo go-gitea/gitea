@@ -23,6 +23,15 @@ import (
 	gitea_context "gitea.dev/services/context"
 )
 
+var (
+	// every preview costs git and highlighting work, and one request can render many documents (e.g. all comments of an issue)
+	maxCodePreviewsPerRequest = 20
+	// the line count limit doesn't bound files with very long lines
+	maxCodePreviewSize = 64 * 1024
+)
+
+type codePreviewCountKey struct{}
+
 func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePreviewOptions) (template.HTML, error) {
 	opts.LineStop = max(opts.LineStop, opts.LineStart)
 	lineCount := opts.LineStop - opts.LineStart + 1
@@ -31,16 +40,22 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 		opts.LineStop = opts.LineStart + lineCount
 	}
 
-	dbRepo, err := repo.GetRepositoryByOwnerAndName(ctx, opts.OwnerName, opts.RepoName)
-	if err != nil {
-		return "", err
-	}
-
 	webCtx := gitea_context.GetWebContext(ctx)
 	if webCtx == nil {
 		return "", errors.New("context is not a web context")
 	}
+	// count every attempt, failed lookups aren't free either, links over the budget stay plain links
+	previewCount, _ := webCtx.GetContextValue(codePreviewCountKey{}).(int)
+	if previewCount >= maxCodePreviewsPerRequest {
+		return "", nil
+	}
+	webCtx.SetContextValue(codePreviewCountKey{}, previewCount+1)
 	doer := webCtx.Doer
+
+	dbRepo, err := repo.GetRepositoryByOwnerAndName(ctx, opts.OwnerName, opts.RepoName)
+	if err != nil {
+		return "", err
+	}
 
 	perms, err := access.GetDoerRepoPermission(ctx, dbRepo, doer)
 	if err != nil {
@@ -86,10 +101,14 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 
 	lineNums := make([]int, 0, lineCount)
 	lineCodes := make([]string, 0, lineCount)
+	previewSize := 0
 	for i := opts.LineStart; i <= opts.LineStop; i++ {
 		line, err := reader.ReadString('\n')
 		if err != nil && line == "" {
 			break
+		}
+		if previewSize += len(line); previewSize > maxCodePreviewSize {
+			return "", errors.New("code preview is too large")
 		}
 
 		lineNums = append(lineNums, i)
@@ -100,9 +119,14 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 
 	escapeStatus := &charset.EscapeStatus{}
 	lineEscapeStatus := make([]*charset.EscapeStatus, len(highlightLines))
+	renderedSize := 0
 	for i, hl := range highlightLines {
 		lineEscapeStatus[i], hl.FormattedContent = charset.EscapeControlHTML(hl.FormattedContent, webCtx.Base.Locale, charset.EscapeOptionsForView())
 		escapeStatus.Combine(lineEscapeStatus[i])
+		// escaping control characters makes the output many times larger than the source
+		if renderedSize += len(hl.FormattedContent); renderedSize > 8*maxCodePreviewSize {
+			return "", errors.New("code preview is too large")
+		}
 	}
 
 	return webCtx.RenderToHTML("base/markup_codepreview", map[string]any{

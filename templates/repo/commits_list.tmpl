@@ -33,7 +33,7 @@
 						<span class="message-wrapper">
 						{{if $.PageIsWiki}}
 							<span class="commit-summary {{if gt $gitCommit.ParentCount 1}} grey text{{end}}" title="{{$gitCommit.MessageTitle}}">
-								{{$gitCommit.MessageTitle | ctx.RenderUtils.RenderEmoji}}
+								{{ctx.RenderUtils.RenderCommitTitleEmoji $gitCommit.MessageTitle}}
 							</span>
 						{{else}}
 							{{$commitLink:= printf "%s/commit/%s" $commitRepoLink (PathEscape $commitID)}}
@@ -47,7 +47,7 @@
 						{{end}}
 						{{template "repo/commit_statuses" dict "Status" .Status "Statuses" .Statuses}}
 						{{if $gitCommit.MessageBody}}
-						<pre class="commit-body tw-hidden">{{ctx.RenderUtils.RenderCommitBody $gitCommit.MessageUTF8 $.Repository}}</pre>
+						<pre class="commit-body tw-hidden">{{ctx.RenderUtils.RenderCommitFoldedBody $gitCommit.MessageUTF8 $.Repository}}</pre>
 						{{end}}
 						{{if $.CommitsTagsMap}}
 							{{range (index $.CommitsTagsMap $commitID)}}

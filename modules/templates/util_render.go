@@ -45,30 +45,57 @@ func (ut *RenderUtils) locale() translation.Locale {
 	return ut.ctx.Value(translation.ContextKey).(translation.Locale) //nolint:forcetypeassert // the render context always carries a locale
 }
 
+// Git doesn't limit the size of a commit message, while rendering costs many times its size and lists render it once per row
+const (
+	commitMessageTitleDisplayLimit  = 500
+	CommitMessageBodyDisplayLimit   = 64 * 1024
+	commitMessageFoldedDisplayLimit = 4 * 1024
+)
+
+func commitMessageDisplayTitle(msg string, displayLimit int) string {
+	msgLine, _, _ := strings.Cut(strings.TrimSpace(msg), "\n")
+	return util.EllipsisDisplayString(strings.TrimSpace(msgLine), displayLimit)
+}
+
 // RenderCommitMessage renders commit message title (only title)
 func (ut *RenderUtils) RenderCommitMessage(msg string, repo *repo.Repository) template.HTML {
-	msgLine := strings.TrimSpace(msg)
-	msgLine, _, _ = strings.Cut(msgLine, "\n")
-	msgLine = strings.TrimSpace(msgLine)
-	rendered := markup.PostProcessCommitMessage(renderhelper.NewRenderContextRepoComment(ut.ctx, repo), htmlutil.EscapeString(msgLine))
+	return ut.renderCommitTitle(msg, repo, commitMessageTitleDisplayLimit)
+}
+
+// RenderCommitPageTitle renders the commit page title, which gets the body's limit since the page shows one commit
+func (ut *RenderUtils) RenderCommitPageTitle(msg string, repo *repo.Repository) template.HTML {
+	return ut.renderCommitTitle(msg, repo, CommitMessageBodyDisplayLimit)
+}
+
+func (ut *RenderUtils) renderCommitTitle(msg string, repo *repo.Repository, displayLimit int) template.HTML {
+	rendered := markup.PostProcessCommitMessage(renderhelper.NewRenderContextRepoComment(ut.ctx, repo), htmlutil.EscapeString(commitMessageDisplayTitle(msg, displayLimit)))
 	return renderCodeBlock(rendered)
 }
 
 // RenderCommitMessageLinkSubject renders commit message as a XSS-safe link to
 // the provided default url, handling for special links without email to links.
 func (ut *RenderUtils) RenderCommitMessageLinkSubject(msg, urlDefault string, repo *repo.Repository) template.HTML {
-	msgLine := strings.TrimSpace(msg)
-	msgLine, _, _ = strings.Cut(msgLine, "\n")
-	msgLine = strings.TrimSpace(msgLine)
 	rctx := renderhelper.NewRenderContextRepoComment(ut.ctx, repo)
-	rendered := markup.PostProcessCommitMessageSubject(rctx, urlDefault, msgLine)
+	rendered := markup.PostProcessCommitMessageSubject(rctx, urlDefault, commitMessageDisplayTitle(msg, commitMessageTitleDisplayLimit))
 	return renderCodeBlock(rendered)
+}
+
+func (ut *RenderUtils) RenderCommitTitleEmoji(msg string) template.HTML {
+	return ut.RenderEmoji(commitMessageDisplayTitle(msg, commitMessageTitleDisplayLimit))
 }
 
 // RenderCommitBody extracts the body of a commit message without its title.
 func (ut *RenderUtils) RenderCommitBody(msg string, repo *repo.Repository) template.HTML {
+	return ut.renderCommitBody(msg, repo, CommitMessageBodyDisplayLimit)
+}
+
+func (ut *RenderUtils) RenderCommitFoldedBody(msg string, repo *repo.Repository) template.HTML {
+	return ut.renderCommitBody(msg, repo, commitMessageFoldedDisplayLimit)
+}
+
+func (ut *RenderUtils) renderCommitBody(msg string, repo *repo.Repository, displayLimit int) template.HTML {
 	_, body, _ := strings.Cut(strings.TrimSpace(msg), "\n")
-	body = strings.TrimSpace(body)
+	body = util.EllipsisDisplayString(strings.TrimSpace(body), displayLimit)
 	if body == "" {
 		return ""
 	}

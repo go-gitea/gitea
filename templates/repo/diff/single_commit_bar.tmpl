@@ -8,7 +8,7 @@
 		<div class="flex-text-block tw-flex-wrap">
 			{{svg "octicon-git-commit"}}
 			<a class="tw-font-mono muted" href="{{$repoLink}}/commit/{{PathEscape $commitID}}">{{ShortSha $commitID}}</a>
-			<strong class="gt-ellipsis">{{$commit.MessageTitle | ctx.RenderUtils.RenderEmoji}}</strong>
+			<strong class="gt-ellipsis">{{ctx.RenderUtils.RenderCommitTitleEmoji $commit.MessageTitle}}</strong>
 		</div>
 		<div class="flex-text-block tw-flex-wrap tw-text-text-light-2">
 			<div class="flex-text-block">

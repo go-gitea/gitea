@@ -156,6 +156,23 @@ com 88fc37a3c0a4dda553bdcfc80c178a58247f42fb mit
 		}
 	})
 
+	t.Run("RenderCommitMessageDisplayLimit", func(t *testing.T) {
+		ut := newTestRenderUtils(t)
+		msg := strings.Repeat("👍", 100_000) + "\n" + strings.Repeat("👍", 100_000)
+		assertLimited := func(rendered template.HTML, limit int) {
+			t.Helper()
+			emojiCount := strings.Count(string(rendered), `class="emoji"`)
+			assert.Greater(t, emojiCount, limit/4)
+			assert.LessOrEqual(t, emojiCount, limit)
+		}
+		assertLimited(ut.RenderCommitMessage(msg, mockRepo), commitMessageTitleDisplayLimit)
+		assertLimited(ut.RenderCommitPageTitle(msg, mockRepo), CommitMessageBodyDisplayLimit)
+		assertLimited(ut.RenderCommitMessageLinkSubject(msg, "https://example.com/link", mockRepo), commitMessageTitleDisplayLimit)
+		assertLimited(ut.RenderCommitTitleEmoji(msg), commitMessageTitleDisplayLimit)
+		assertLimited(ut.RenderCommitBody(msg, mockRepo), CommitMessageBodyDisplayLimit)
+		assertLimited(ut.RenderCommitFoldedBody(msg, mockRepo), commitMessageFoldedDisplayLimit)
+	})
+
 	t.Run("RenderIssueTitle", func(t *testing.T) {
 		defer test.MockVariableValue(&markup.RenderBehaviorForTesting.DisableAdditionalAttributes, true)()
 		expected := `  space @mention-user<SPACE><SPACE>
