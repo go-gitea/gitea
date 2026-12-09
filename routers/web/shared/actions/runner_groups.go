@@ -7,11 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
-	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
@@ -134,13 +132,7 @@ func RunnerGroupEditPost(ctx *context.Context) {
 	if group == nil {
 		return
 	}
-	repoIDs, repoErr := base.StringsToInt64s(strings.Split(ctx.FormString("repos"), ","))
-	runnerIDs, runnerErr := base.StringsToInt64s(strings.Split(ctx.FormString("runners"), ","))
-	oldRunnerIDs, oldRunnerErr := base.StringsToInt64s(strings.Split(ctx.FormString("old_runners"), ","))
-	if err := errors.Join(repoErr, runnerErr, oldRunnerErr); err != nil {
-		ctx.HTTPError(http.StatusBadRequest, err.Error())
-		return
-	}
+	repoIDs, runnerIDs, oldRunnerIDs := ctx.FormStringInt64s("repos"), ctx.FormStringInt64s("runners"), ctx.FormStringInt64s("old_runners")
 	// only apply the changes made on the page, runners may join or leave the group while it is open
 	addRunnerIDs, removeRunnerIDs := container.SetOf(runnerIDs...), container.SetOf(oldRunnerIDs...)
 	addRunnerIDs.RemoveFromSlice(oldRunnerIDs)

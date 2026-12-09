@@ -257,9 +257,8 @@ func CreateRunnerGroupRegistrationToken(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 	ownerID := runnerGroupsOwnerID(ctx)
-	groupID, err := strconv.ParseInt(ctx.PathParam("runner_group_id"), 10, 64)
-	if err != nil {
-		ctx.APIErrorNotFound()
+	groupID, ok := runnerGroupIDParam(ctx)
+	if !ok {
 		return
 	}
 	if groupID == 0 {
@@ -297,10 +296,18 @@ func defaultRunnerGroup(ownerID int64) *actions_model.ActionRunnerGroup {
 	return &actions_model.ActionRunnerGroup{OwnerID: ownerID, Name: "Default", IncludesAllRepositories: true}
 }
 
-func getVisibleRunnerGroup(ctx *context.APIContext, ownerID int64) *actions_model.ActionRunnerGroup {
+// runnerGroupIDParam responds 404 to an invalid ID, which PathParamInt64 would turn into 0, the default group
+func runnerGroupIDParam(ctx *context.APIContext) (int64, bool) {
 	groupID, err := strconv.ParseInt(ctx.PathParam("runner_group_id"), 10, 64)
 	if err != nil {
 		ctx.APIErrorNotFound()
+	}
+	return groupID, err == nil
+}
+
+func getVisibleRunnerGroup(ctx *context.APIContext, ownerID int64) *actions_model.ActionRunnerGroup {
+	groupID, ok := runnerGroupIDParam(ctx)
+	if !ok {
 		return nil
 	}
 	if groupID == 0 {

@@ -99,6 +99,7 @@ func testActionsRunnerGroups(t *testing.T) {
 	unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: registered.Runner.Id, OwnerID: 3, GroupID: orgGroup.ID})
 	assert.Equal(t, registrationToken("/api/v1/orgs/org3/actions/runners/registration-token", writeToken), registrationToken(orgGroupsURL+"/0/registration-token", writeToken))
 	MakeRequest(t, NewRequestf(t, "POST", "%s/%d/registration-token", orgGroupsURL, global.ID).AddTokenAuth(writeToken), http.StatusNotFound)
+	MakeRequest(t, NewRequest(t, "POST", orgGroupsURL+"/org-gpu/registration-token").AddTokenAuth(writeToken), http.StatusNotFound) // not the regular token of ID 0
 	assert.NotEmpty(t, registrationToken(fmt.Sprintf("%s/%d/registration-token", adminGroupsURL, global.ID), getUserToken(t, "user1", auth_model.AccessTokenScopeWriteAdmin)))
 }
 
