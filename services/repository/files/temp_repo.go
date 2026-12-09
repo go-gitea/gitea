@@ -109,7 +109,7 @@ func (t *TemporaryUploadRepository) SetDefaultIndex(ctx context.Context) error {
 // LsFiles checks if the given filename arguments are in the index
 func (t *TemporaryUploadRepository) LsFiles(ctx context.Context, filenames ...string) ([]string, error) {
 	stdOut := new(bytes.Buffer)
-	if err := gitcmd.NewCommand("ls-files", "-z").AddDashesAndList(filenames...).
+	if err := gitcmd.NewCommand("ls-files", "-z").AddDashesAndLiteralPaths(filenames...).
 		WithRepo(t.gitRepo).
 		WithStdoutBuffer(stdOut).
 		RunWithStderr(ctx); err != nil {
@@ -126,7 +126,7 @@ func (t *TemporaryUploadRepository) LsFiles(ctx context.Context, filenames ...st
 
 func (t *TemporaryUploadRepository) RemoveRecursivelyFromIndex(ctx context.Context, path string) error {
 	_, _, err := gitcmd.NewCommand("rm", "--cached", "-r").
-		AddDynamicArguments(path).
+		AddDashesAndLiteralPaths(path).
 		WithRepo(t.gitRepo).
 		RunStdBytes(ctx)
 	return err

@@ -209,6 +209,15 @@ func (c *Command) AddDashesAndList(list ...string) *Command {
 	return c
 }
 
+// AddDashesAndLiteralPaths adds "--" and the paths as ":(literal)" pathspecs, so git interprets no wildcards or magic in user paths
+func (c *Command) AddDashesAndLiteralPaths(paths ...string) *Command {
+	c.args = append(c.args, "--")
+	for _, path := range paths {
+		c.args = append(c.args, util.Iif(path == "", path, ":(literal)"+path)) // git rejects the empty path, while the bare ":(literal)" matches everything
+	}
+	return c
+}
+
 func (c *Command) AddConfig(key, value string) *Command {
 	kv := key + "=" + value
 	if !isSafeArgumentValue(kv) {

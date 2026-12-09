@@ -107,8 +107,10 @@ func getCodeEditorConfigByEditorconfig(ctx *context_service.Context, treePath st
 func getParentTreeFields(treePath string) (treeNames, treePaths []string) {
 	treeNames = strings.Split(treePath, "/")
 	treePaths = make([]string, len(treeNames))
-	for i := range treeNames {
-		treePaths[i] = strings.Join(treeNames[:i+1], "/")
+	pathLen := -1
+	for i, name := range treeNames {
+		pathLen += len(name) + 1
+		treePaths[i] = treePath[:pathLen] // substrings, joined copies would grow with the square of the path length
 	}
 	return treeNames, treePaths
 }

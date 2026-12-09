@@ -105,7 +105,7 @@ func (repo *Repository) getCommitByPathWithID(ctx context.Context, id ObjectID, 
 // GetCommitByPath returns the last commit of relative path.
 func (repo *Repository) GetCommitByPath(ctx context.Context, relpath string) (*Commit, error) {
 	stdout, _, runErr := gitcmd.NewCommand("log", "-1", prettyLogFormat).
-		AddDashesAndList(relpath).
+		AddDashesAndLiteralPaths(relpath).
 		WithRepo(repo).
 		RunStdBytes(ctx)
 	if runErr != nil {
@@ -148,20 +148,22 @@ func (repo *Repository) commitsByRangeWithTime(ctx context.Context, id ObjectID,
 	return repo.parsePrettyFormatLogToList(ctx, stdout)
 }
 
+// quotes the BRE metacharacters, since PCRE builds of git turn "--fixed-strings" into \Q...\E, which a "\E" in the value ends
+var searchLiteralQuoter = strings.NewReplacer(`\`, `\\`, `.`, `\.`, `[`, `\[`, `*`, `\*`, `^`, `\^`, `$`, `\$`)
+
 func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts SearchCommitsOptions) ([]*Commit, error) {
 	// add common arguments to git command
 	addCommonSearchArgs := func(c *gitcmd.Command) {
-		// ignore case
-		c.AddArguments("-i")
+		c.AddArguments("-i", "--basic-regexp")
 
 		// add authors if present in search query
 		for _, v := range opts.Authors {
-			c.AddOptionFormat("--author=%s", v)
+			c.AddOptionFormat("--author=%s", searchLiteralQuoter.Replace(v))
 		}
 
 		// add committers if present in search query
 		for _, v := range opts.Committers {
-			c.AddOptionFormat("--committer=%s", v)
+			c.AddOptionFormat("--committer=%s", searchLiteralQuoter.Replace(v))
 		}
 
 		// add time constraints if present in search query
@@ -183,13 +185,10 @@ func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts Sea
 		cmd.AddArguments("--all")
 	}
 
-	// interpret search string keywords as string instead of regex
-	cmd.AddArguments("--fixed-strings")
-
 	// add remaining keywords from search string
 	// note this is done only for command created above
 	for _, v := range opts.Keywords {
-		cmd.AddOptionFormat("--grep=%s", v)
+		cmd.AddOptionFormat("--grep=%s", searchLiteralQuoter.Replace(v))
 	}
 
 	// search for commits matching given constraints and keywords in commit msg
@@ -207,8 +206,7 @@ func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts Sea
 	for _, v := range opts.Keywords {
 		// ignore anything not matching a valid sha pattern (TODO: the legacy min-length is pretty small, is it right or fine?)
 		if IsStringValidObjectID(id.Type(), v, 4) {
-			// create new git log command with 1 commit limit
-			hashCmd := gitcmd.NewCommand("log", "-1", prettyLogFormat)
+			hashCmd := gitcmd.NewCommand("log", "-1", "--no-walk", prettyLogFormat) // without "--no-walk", git walks the ancestors until one matches
 			// add previous arguments except for --grep and --all
 			addCommonSearchArgs(hashCmd)
 			// add keyword as <commit>
@@ -232,7 +230,7 @@ func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts Sea
 func (repo *Repository) FileChangedBetweenCommits(ctx context.Context, filename, id1, id2 string) (bool, error) {
 	stdout, _, err := gitcmd.NewCommand("diff", "--name-only", "-z").
 		AddDynamicArguments(id1, id2).
-		AddDashesAndList(filename).
+		AddDashesAndLiteralPaths(filename).
 		WithRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
@@ -273,7 +271,7 @@ func (repo *Repository) CommitsByFileAndRange(ctx context.Context, opts CommitsB
 	if opts.Not != "" {
 		gitCmd.AddOptionValues("--not", opts.Not)
 	}
-	gitCmd.AddDashesAndList(opts.File)
+	gitCmd.AddDashesAndLiteralPaths(opts.File)
 
 	stdoutReader, stdoutReaderClose := gitCmd.MakeStdoutPipe()
 	defer stdoutReaderClose()

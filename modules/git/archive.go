@@ -32,7 +32,7 @@ func CreateArchive(ctx context.Context, repo RepositoryFacade, repoName, format 
 
 	for i := range paths {
 		// although "git archive" already ensures the paths won't go outside the repo, we still clean them here for safety
-		cmd.AddDynamicArguments(path.Clean(paths[i]))
+		cmd.AddDynamicArguments(":(literal)" + path.Clean(paths[i]))
 	}
 	return cmd.WithStdoutCopy(target).WithRepo(repo).RunWithStderr(ctx)
 }

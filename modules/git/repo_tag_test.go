@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"gitea.dev/modules/test"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -35,6 +37,21 @@ func TestRepository_GetTagInfos(t *testing.T) {
 	assert.Equal(t, "3ad28a9149a2864384548f3d17ed7f38014c9e8a", tags[1].ID.String())
 	assert.Equal(t, "tag", tags[1].Type)
 	assert.False(t, tags[0].CommitDate.IsZero(), "for-each-ref resolves the tagged commit's date")
+	assert.Empty(t, tags[0].MessageRaw)
+
+	defer test.MockVariableValue(&tagInfosMaxContentsSize, 1000)()
+	pageTags, total, err := bareRepo1.GetTagInfos(t.Context(), 2, 1)
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	require.Len(t, pageTags, 1)
+	assert.Equal(t, "tag", pageTags[0].MessageRaw)
+	assert.NotNil(t, pageTags[0].Signature)
+
+	pageTags, _, err = bareRepo1.GetTagInfos(t.Context(), 1, 10)
+	require.NoError(t, err)
+	require.Len(t, pageTags, 2)
+	assert.Equal(t, "signed-tag-message", pageTags[0].MessageRaw)
+	assert.Empty(t, pageTags[1].MessageRaw)
 }
 
 func TestRepository_GetTag(t *testing.T) {

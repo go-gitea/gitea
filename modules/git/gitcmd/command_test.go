@@ -119,6 +119,8 @@ func TestGitArgument(t *testing.T) {
 	assert.True(t, isSafeArgumentValue(""))
 	assert.True(t, isSafeArgumentValue("x"))
 	assert.False(t, isSafeArgumentValue("-x"))
+
+	assert.Equal(t, []string{"log", "--", ":(literal)a.txt", ""}, NewCommand("log").AddDashesAndLiteralPaths("a.txt", "").args)
 }
 
 func TestCommandString(t *testing.T) {

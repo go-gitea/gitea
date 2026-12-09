@@ -24,7 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestGetDiffSkipTo(t *testing.T) {
+func TestGetDiffForAPI(t *testing.T) {
 	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{{Ref: "refs/heads/main", Files: []git.FastImportFile{
 		{Path: "a.txt", Content: "a\n"}, {Path: "b.txt", Content: "b\n"}, {Path: "c.txt", Content: "c\n"},
 	}}})
@@ -33,15 +33,22 @@ func TestGetDiffSkipTo(t *testing.T) {
 	require.NoError(t, err)
 	defer gitRepo.Close()
 
-	diff, err := GetDiffForAPI(t.Context(), gitRepo, &DiffOptions{
+	opts := &DiffOptions{
 		AfterCommitID:     "main",
 		SkipTo:            "b.txt",
 		MaxLines:          setting.Git.MaxGitDiffLines,
 		MaxLineCharacters: setting.Git.MaxGitDiffLineCharacters,
 		MaxFiles:          setting.Git.MaxGitDiffFiles,
-	})
+	}
+	diff, err := GetDiffForAPI(t.Context(), gitRepo, opts)
 	require.NoError(t, err)
 	require.Len(t, diff.Files, 2)
+	assert.Equal(t, "b.txt", diff.Files[0].Name)
+
+	opts.SkipTo = ""
+	diff, err = GetDiffForAPI(t.Context(), gitRepo, opts, "b.txt", "*.txt")
+	require.NoError(t, err)
+	require.Len(t, diff.Files, 1)
 	assert.Equal(t, "b.txt", diff.Files[0].Name)
 }
 

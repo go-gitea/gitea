@@ -62,7 +62,7 @@ func (repo *Repository) LsTree(ctx context.Context, ref string, filenames ...str
 // GetTreePathLatestCommit returns the latest commit of a tree path
 func (repo *Repository) GetTreePathLatestCommit(ctx context.Context, refName, treePath string) (*Commit, error) {
 	stdout, _, err := gitcmd.NewCommand("rev-list", "-1").
-		AddDynamicArguments(refName).AddDashesAndList(treePath).
+		AddDynamicArguments(refName).AddDashesAndLiteralPaths(treePath).
 		WithRepo(repo).
 		RunStdString(ctx)
 	if err != nil {

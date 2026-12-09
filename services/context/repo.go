@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"unicode/utf8"
 
 	asymkey_model "gitea.dev/models/asymkey"
 	"gitea.dev/models/db"
@@ -846,11 +847,17 @@ func RepoAssignment(ctx *Context) {
 
 const headRefName = "HEAD"
 
+const maxRefNameLengthInPath = 255 // bounds the ref name lookups per request path, branch and tag name columns are VARCHAR(255)
+
 func getRefNameFromPath(repo *Repository, path string, isExist func(string) bool) string {
 	refName := ""
-	parts := strings.Split(path, "/")
+	// leading slashes never become a part of the ref name, trim them so that every part makes the ref name longer
+	parts := strings.Split(strings.TrimLeft(path, "/"), "/")
 	for i, part := range parts {
 		refName = strings.TrimPrefix(refName+"/"+part, "/")
+		if utf8.RuneCountInString(refName) > maxRefNameLengthInPath {
+			break
+		}
 		if isExist(refName) {
 			repo.TreePath = strings.Join(parts[i+1:], "/")
 			return refName
@@ -1132,6 +1139,9 @@ func GitHookService() func(ctx *Context) {
 
 // canWriteAsMaintainer check if the doer can write to a branch as a maintainer
 func canWriteAsMaintainer(ctx *Context) bool {
+	if ctx.Doer == nil {
+		return false // never passes, and it would cost queries per path segment
+	}
 	branchName := getRefNameFromPath(ctx.Repo, ctx.PathParam("*"), func(branchName string) bool {
 		return issues_model.CanMaintainerWriteToBranch(ctx, ctx.Repo.Permission, branchName, ctx.Doer)
 	})

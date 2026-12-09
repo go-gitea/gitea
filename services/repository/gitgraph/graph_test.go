@@ -13,6 +13,7 @@ import (
 	"gitea.dev/modules/git"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func BenchmarkGetCommitGraph(b *testing.B) {
@@ -32,6 +33,24 @@ func BenchmarkGetCommitGraph(b *testing.B) {
 			b.Error("Should get 100 log lines.")
 		}
 	}
+}
+
+func TestGetCommitGraphFilesAreLiteral(t *testing.T) {
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+		{Ref: "refs/heads/main", Files: []git.FastImportFile{{Path: "a.txt", Content: "a\n"}}},
+	})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+
+	graphCommits := func(file string) int {
+		graph, err := GetCommitGraph(t.Context(), gitRepo, 1, 0, false, nil, []string{file})
+		require.NoError(t, err)
+		return len(graph.Commits)
+	}
+	assert.Equal(t, 1, graphCommits("a.txt"))
+	assert.Zero(t, graphCommits("*.txt"))
 }
 
 func BenchmarkParseCommitString(b *testing.B) {
