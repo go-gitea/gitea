@@ -233,6 +233,41 @@ func TestHasPreviousCommit(t *testing.T) {
 	assert.False(t, selfNot)
 }
 
+func TestIsForcePush(t *testing.T) {
+	bareRepo1Path := filepath.Join(testReposDir, "repo1_bare")
+
+	repo, err := OpenRepositoryLocal(t.Context(), bareRepo1Path)
+	require.NoError(t, err)
+	defer repo.Close()
+
+	commit, err := repo.GetCommit(t.Context(), "8006ff9adbf0cb94da7dad9e537e53817f9fa5c0")
+	require.NoError(t, err)
+
+	t.Run("NewRef", func(t *testing.T) {
+		isForcePush, err := commit.IsForcePush(t.Context(), repo, Sha1ObjectFormat.EmptyObjectID().String())
+		require.NoError(t, err)
+		assert.False(t, isForcePush)
+	})
+
+	t.Run("FastForward", func(t *testing.T) {
+		isForcePush, err := commit.IsForcePush(t.Context(), repo, "8d92fc957a4d7cfd98bc375f0b7bb189a0d6c9f2")
+		require.NoError(t, err)
+		assert.False(t, isForcePush)
+	})
+
+	t.Run("NotFastForward", func(t *testing.T) {
+		isForcePush, err := commit.IsForcePush(t.Context(), repo, "2839944139e0de9737a044f78b0e4b40d989a9e3")
+		require.NoError(t, err)
+		assert.True(t, isForcePush)
+	})
+
+	t.Run("Unchanged", func(t *testing.T) {
+		isForcePush, err := commit.IsForcePush(t.Context(), repo, commit.ID.String())
+		require.NoError(t, err)
+		assert.False(t, isForcePush)
+	})
+}
+
 func Test_GetCommitBranchStart(t *testing.T) {
 	bareRepo1Path := filepath.Join(testReposDir, "repo1_bare")
 	repo, err := OpenRepositoryLocal(t.Context(), bareRepo1Path)
