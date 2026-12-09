@@ -78,7 +78,7 @@ func verifyAuth(r *web.Router, authMethods []auth.Method, opts verifyAuthOptions
 	r.AfterRouting(func(ctx *context.Context) {
 		var err error
 		ctx.Doer, err = authGroup.Verify(ctx.Req, ctx.Resp, ctx, ctx.Session)
-		if ctx.Doer != nil && !ctx.Doer.IsGhost() && common.CheckSignedInUser(ctx.Doer, nil).LoginIsProhibited {
+		if ctx.Doer != nil && !ctx.Doer.IsGhost() && common.CheckSignedInUser(ctx.Base, ctx.Doer, nil).LoginIsProhibited {
 			err = user_model.ErrUserProhibitLogin{UID: ctx.Doer.ID, Name: ctx.Doer.Name}
 			ctx.Doer = nil
 		}

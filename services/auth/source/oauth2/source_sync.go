@@ -73,19 +73,20 @@ func (source *Source) refresh(ctx context.Context, provider goth.Provider, u *us
 	// recognizes them as a valid user, they will be able to login
 	// via their provider and reactivate their account.
 	if shouldDisable {
+		u.RefreshToken = ""
+		if !hasUser || !user.IsActive {
+			return user_model.UpdateExternalUserByExternalID(ctx, u) // keep the access token, so an account this sync didn't disable isn't reactivated by an OAuth2 sign-in
+		}
 		return db.WithTx(ctx, func(ctx context.Context) error {
-			if hasUser {
-				log.Info("SyncExternalUsers[%s] disabling user %d", source.AuthSource.Name, user.ID)
-				opts := &user_service.UpdateOptions{IsActive: optional.Some(false)}
-				if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), user, opts); err != nil {
-					return err
-				}
+			log.Info("SyncExternalUsers[%s] disabling user %d", source.AuthSource.Name, user.ID)
+			opts := &user_service.UpdateOptions{IsActive: optional.Some(false)}
+			if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), user, opts); err != nil {
+				return err
 			}
 
 			// HINT: OAUTH-AUTO-SYNC-USER-ACTIVATION
 			// Delete stored tokens, since they are invalid. This also prevents us from checking this in subsequent runs.
 			u.AccessToken = ""
-			u.RefreshToken = ""
 			u.ExpiresAt = time.Time{}
 
 			return user_model.UpdateExternalUserByExternalID(ctx, u)

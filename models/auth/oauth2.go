@@ -692,9 +692,10 @@ func GetActiveOAuth2SourceByAuthName(ctx context.Context, name string) (*Source,
 }
 
 func DeleteOAuth2RelictsByUserID(ctx context.Context, userID int64) error {
-	deleteCond := builder.Select("id").From("oauth2_grant").Where(builder.Eq{"oauth2_grant.user_id": userID})
+	// access tokens are only validated against their grant, so no grant may outlive its application
+	grantCond := builder.Eq{"user_id": userID}.Or(builder.In("application_id", builder.Select("id").From("oauth2_application").Where(builder.Eq{"uid": userID})))
 
-	if _, err := db.GetEngine(ctx).In("grant_id", deleteCond).
+	if _, err := db.GetEngine(ctx).In("grant_id", builder.Select("id").From("oauth2_grant").Where(grantCond)).
 		Delete(&OAuth2AuthorizationCode{}); err != nil {
 		return err
 	}
@@ -705,12 +706,9 @@ func DeleteOAuth2RelictsByUserID(ctx context.Context, userID int64) error {
 		return err
 	}
 
-	if err := db.DeleteBeans(ctx,
-		&OAuth2Application{UID: userID},
-		&OAuth2Grant{UserID: userID},
-	); err != nil {
-		return fmt.Errorf("DeleteBeans: %w", err)
+	if _, err := db.GetEngine(ctx).Where(grantCond).Delete(&OAuth2Grant{}); err != nil {
+		return err
 	}
 
-	return nil
+	return db.DeleteBeans(ctx, &OAuth2Application{UID: userID})
 }

@@ -78,6 +78,7 @@ func TestSource(t *testing.T) {
 					ExternalID:    "external",
 					UserID:        user.ID,
 					LoginSourceID: user.LoginSource,
+					AccessToken:   "token",
 					RefreshToken:  "expired",
 				}))
 			}
@@ -87,11 +88,16 @@ func TestSource(t *testing.T) {
 			assert.NoError(t, err)
 			assert.True(t, ok)
 			assert.Empty(t, e.RefreshToken)
-			assert.Empty(t, e.AccessToken)
+			assert.Equal(t, "token", e.AccessToken)
 
 			u, err := user_model.GetUserByID(t.Context(), user.ID)
 			assert.NoError(t, err)
 			assert.False(t, u.IsActive)
+
+			linked := &user_model.ExternalLoginUser{ExternalID: "linked", UserID: 2, LoginSourceID: user.LoginSource, AccessToken: "token", RefreshToken: "expired"}
+			assert.NoError(t, user_model.LinkExternalToUser(t.Context(), &user_model.User{ID: 2}, linked))
+			assert.NoError(t, source.refresh(t.Context(), provider, linked))
+			assert.Equal(t, "token", linked.AccessToken)
 		})
 	})
 }

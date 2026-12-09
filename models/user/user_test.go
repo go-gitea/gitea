@@ -313,6 +313,10 @@ func TestCreateUserEmailAlreadyUsed(t *testing.T) {
 	err := user_model.CreateUser(t.Context(), user, &user_model.Meta{})
 	assert.Error(t, err)
 	assert.True(t, user_model.IsErrEmailAlreadyUsed(err))
+
+	defer test.MockVariableValue(&setting.Service.NoReplyAddress, "noreply.gitea.internal")()
+	user.Email = "user2@noreply.gitea.internal"
+	assert.True(t, user_model.IsErrEmailAlreadyUsed(user_model.CreateUser(t.Context(), user, &user_model.Meta{})))
 }
 
 func TestCreateUserCustomTimestamps(t *testing.T) {

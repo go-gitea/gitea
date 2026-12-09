@@ -277,7 +277,7 @@ func MustChangePasswordPost(ctx *context.Context) {
 		return
 	}
 
-	if !common.CheckSignedInUser(ctx.Doer, ctx.Session).NeedChangePassword {
+	if !common.CheckSignedInUser(ctx.Base, ctx.Doer, ctx.Session).NeedChangePassword {
 		log.Debug("User %s attempted to access the must change password page, but they are not required to change their password", ctx.Doer.Name)
 		ctx.NotFound()
 		return

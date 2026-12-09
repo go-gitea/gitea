@@ -14,13 +14,16 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/cache"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
 	"gitea.dev/routers"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSignup(t *testing.T) {
@@ -190,4 +193,26 @@ func TestSignupEmailActive(t *testing.T) {
 	user = unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "Test-User-1"})
 	assert.True(t, user.IsActive)
 	unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.UserActive, ScopeID: user.ID, ActorID: user.ID})
+}
+
+func TestActivateDeactivatedAccount(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	defer test.MockVariableValue(&setting.Service.RegisterEmailConfirm, true)()
+
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user9"})
+	require.NoError(t, user_service.UpdateUser(t.Context(), user, &user_service.UpdateOptions{IsActive: optional.Some(true)}))
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.EmailAddress{UID: user.ID, IsPrimary: true}).IsActivated)
+	require.NoError(t, user_service.UpdateUser(t.Context(), user, &user_service.UpdateOptions{IsActive: optional.Some(false)}))
+	session := loginUser(t, user.Name)
+	user = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: user.ID})
+	activationCode := user_model.GenerateUserTimeLimitCode(&user_model.TimeLimitCodeOptions{Purpose: user_model.TimeLimitCodeActivateAccount}, user)
+
+	for _, req := range []*RequestWrapper{
+		NewRequest(t, "GET", "/user/settings"),
+		NewRequest(t, "GET", "/user/activate"),
+		NewRequestWithValues(t, "POST", "/user/activate", map[string]string{"change_email": "user9-changed@example.com"}),
+		NewRequestWithValues(t, "POST", "/user/activate", map[string]string{"code": activationCode, "password": userPassword}),
+	} {
+		assert.Contains(t, session.MakeRequest(t, req, http.StatusOK).Body.String(), "Sign-In Prohibited")
+	}
 }

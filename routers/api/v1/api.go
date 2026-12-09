@@ -907,7 +907,7 @@ func verifyAuthWithOptionsAPI(options *common.VerifyOptions) func(ctx *context.A
 	return func(ctx *context.APIContext) {
 		// Check prohibit login users.
 		if ctx.IsSigned {
-			check := common.CheckSignedInUser(ctx.Doer, nil)
+			check := common.CheckSignedInUser(ctx.Base, ctx.Doer, nil)
 			if check.NeedActivateAccount {
 				ctx.JSON(http.StatusForbidden, map[string]string{"message": "This account is not activated."})
 				return

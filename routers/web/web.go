@@ -181,7 +181,7 @@ func verifyAuthWithOptionsWeb(options *common.VerifyOptions) func(ctx *context.C
 	return func(ctx *context.Context) {
 		// Check prohibit login users.
 		if ctx.IsSigned {
-			check := common.CheckSignedInUser(ctx.Doer, ctx.Session)
+			check := common.CheckSignedInUser(ctx.Base, ctx.Doer, ctx.Session)
 			if check.NeedActivateAccount {
 				ctx.Data["Title"] = ctx.Tr("auth.active_your_account")
 				ctx.HTML(http.StatusOK, "user/auth/activate")

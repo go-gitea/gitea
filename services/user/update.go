@@ -207,6 +207,11 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		return err
 	}
 
+	if !u.IsActive && oldIsActive { // an unconfirmed primary email would make the account look pending activation, so it could re-activate itself
+		if err := user_model.ActivatePrimaryEmailOfUser(ctx, u.ID); err != nil {
+			return err
+		}
+	}
 	if u.IsActive != oldIsActive {
 		audit.Record(ctx, audit_model.UserActive, u, "active", u.IsActive)
 	}
