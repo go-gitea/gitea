@@ -575,6 +575,6 @@ func TestRerunRollbackKeepsRun(t *testing.T) {
 
 	_, err = RerunWorkflowRunJobs(ctx, repo, run, &user_model.User{ID: 1}, []*actions_model.ActionRunJob{job})
 	require.ErrorContains(t, err, "clone order violation")
-	assert.Equal(t, latestAttemptID, run.LatestAttemptID)
+	require.NoError(t, actions_model.UpdateRun(ctx, run, "latest_attempt_id")) // fails if the lock version moved
 	assert.Equal(t, latestAttemptID, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: run.ID}).LatestAttemptID)
 }
