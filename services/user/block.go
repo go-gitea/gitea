@@ -133,63 +133,45 @@ func BlockUser(ctx context.Context, doer, blocker, blockee *user_model.User, not
 }
 
 func unstarRepos(ctx context.Context, starrer, repoOwner *user_model.User) error {
-	opts := &repo_model.StarredReposOptions{
-		ListOptions: db.ListOptions{
-			Page:     1,
-			PageSize: 25,
-		},
-		StarrerID:   starrer.ID,
-		RepoOwnerID: repoOwner.ID,
+	repos, err := repo_model.GetStarredRepos(ctx, &repo_model.StarredReposOptions{
+		ListOptions:    db.ListOptionsAll,
+		StarrerID:      starrer.ID,
+		RepoOwnerID:    repoOwner.ID,
+		IncludePrivate: true,
+		Actor:          repoOwner,
+	})
+	if err != nil {
+		return err
 	}
 
-	for {
-		repos, err := repo_model.GetStarredRepos(ctx, opts)
-		if err != nil {
+	for _, repo := range repos {
+		if err := repo_model.StarRepo(ctx, starrer, repo, false); err != nil {
 			return err
 		}
-
-		if len(repos) == 0 {
-			return nil
-		}
-
-		for _, repo := range repos {
-			if err := repo_model.StarRepo(ctx, starrer, repo, false); err != nil {
-				return err
-			}
-		}
-
-		opts.Page++
 	}
+
+	return nil
 }
 
 func unwatchRepos(ctx context.Context, watcher, repoOwner *user_model.User) error {
-	opts := &repo_model.WatchedReposOptions{
-		ListOptions: db.ListOptions{
-			Page:     1,
-			PageSize: 25,
-		},
-		WatcherID:   watcher.ID,
-		RepoOwnerID: repoOwner.ID,
+	repos, _, err := repo_model.GetWatchedRepos(ctx, &repo_model.WatchedReposOptions{
+		ListOptions:    db.ListOptionsAll,
+		WatcherID:      watcher.ID,
+		RepoOwnerID:    repoOwner.ID,
+		IncludePrivate: true,
+		Actor:          repoOwner,
+	})
+	if err != nil {
+		return err
 	}
 
-	for {
-		repos, _, err := repo_model.GetWatchedRepos(ctx, opts)
-		if err != nil {
+	for _, repo := range repos {
+		if err := repo_model.WatchRepoAuto(ctx, watcher, repo, false); err != nil {
 			return err
 		}
-
-		if len(repos) == 0 {
-			return nil
-		}
-
-		for _, repo := range repos {
-			if err := repo_model.WatchRepoAuto(ctx, watcher, repo, false); err != nil {
-				return err
-			}
-		}
-
-		opts.Page++
 	}
+
+	return nil
 }
 
 func cancelRepositoryTransfers(ctx context.Context, doer, sender, recipient *user_model.User) error {
@@ -211,72 +193,50 @@ func cancelRepositoryTransfers(ctx context.Context, doer, sender, recipient *use
 }
 
 func unassignIssues(ctx context.Context, assignee, repoOwner *user_model.User) error {
-	opts := &issues_model.AssignedIssuesOptions{
-		ListOptions: db.ListOptions{
-			Page:     1,
-			PageSize: 25,
-		},
+	issues, _, err := issues_model.GetAssignedIssues(ctx, &issues_model.AssignedIssuesOptions{
+		ListOptions: db.ListOptionsAll,
 		AssigneeID:  assignee.ID,
 		RepoOwnerID: repoOwner.ID,
+	})
+	if err != nil {
+		return err
 	}
 
-	for {
-		issues, _, err := issues_model.GetAssignedIssues(ctx, opts)
-		if err != nil {
+	for _, issue := range issues {
+		if err := issue.LoadAssignees(ctx); err != nil {
 			return err
 		}
 
-		if len(issues) == 0 {
-			return nil
+		if _, _, err := issues_model.ToggleIssueAssignee(ctx, issue, assignee, assignee.ID); err != nil {
+			return err
 		}
-
-		for _, issue := range issues {
-			if err := issue.LoadAssignees(ctx); err != nil {
-				return err
-			}
-
-			if _, _, err := issues_model.ToggleIssueAssignee(ctx, issue, assignee, assignee.ID); err != nil {
-				return err
-			}
-		}
-
-		opts.Page++
 	}
+
+	return nil
 }
 
 func removeCollaborations(ctx context.Context, repoOwner, collaborator *user_model.User) error {
-	opts := &repo_model.FindCollaborationOptions{
-		ListOptions: db.ListOptions{
-			Page:     1,
-			PageSize: 25,
-		},
+	collaborations, err := db.Find[repo_model.Collaboration](ctx, &repo_model.FindCollaborationOptions{
+		ListOptions:    db.ListOptionsAll,
 		CollaboratorID: collaborator.ID,
 		RepoOwnerID:    repoOwner.ID,
+	})
+	if err != nil {
+		return err
 	}
 
-	for {
-		collaborations, _, err := repo_model.GetCollaborators(ctx, opts)
+	for _, collaboration := range collaborations {
+		repo, err := repo_model.GetRepositoryByID(ctx, collaboration.RepoID)
 		if err != nil {
 			return err
 		}
 
-		if len(collaborations) == 0 {
-			return nil
+		if err := repo_service.DeleteCollaboration(ctx, repo, collaborator); err != nil {
+			return err
 		}
-
-		for _, collaboration := range collaborations {
-			repo, err := repo_model.GetRepositoryByID(ctx, collaboration.Collaboration.RepoID)
-			if err != nil {
-				return err
-			}
-
-			if err := repo_service.DeleteCollaboration(ctx, repo, collaborator); err != nil {
-				return err
-			}
-		}
-
-		opts.Page++
 	}
+
+	return nil
 }
 
 func UnblockUser(ctx context.Context, doer, blocker, blockee *user_model.User) error {

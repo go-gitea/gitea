@@ -4,12 +4,17 @@
 package user
 
 import (
+	"strconv"
 	"testing"
 
+	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCanBlockAndUnblockUser(t *testing.T) {
@@ -59,4 +64,32 @@ func TestCanBlockAndUnblockUser(t *testing.T) {
 	user29.IsAdmin = true
 	assert.False(t, user_model.IsUserBlockedBy(t.Context(), user29, user2.ID))
 	assert.True(t, CanUnblockUser(t.Context(), user2, user2, user29))
+}
+
+func TestBlockUserRemovesAllRelations(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	blocker := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 33})
+	blockee := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+	issueRepo := &repo_model.Repository{OwnerID: blocker.ID, LowerName: "issues"}
+	require.NoError(t, db.Insert(t.Context(), issueRepo))
+
+	for i := range 60 {
+		repo := &repo_model.Repository{OwnerID: blocker.ID, LowerName: strconv.Itoa(i)}
+		require.NoError(t, db.Insert(t.Context(), repo))
+		require.NoError(t, db.Insert(t.Context(), &repo_model.Collaboration{RepoID: repo.ID, UserID: blockee.ID}))
+		require.NoError(t, db.Insert(t.Context(), &repo_model.Star{UID: blockee.ID, RepoID: repo.ID}))
+		require.NoError(t, db.Insert(t.Context(), &repo_model.Watch{UserID: blockee.ID, RepoID: repo.ID, Mode: repo_model.WatchModeNormal}))
+
+		issue := &issues_model.Issue{RepoID: issueRepo.ID, Index: int64(i)}
+		require.NoError(t, db.Insert(t.Context(), issue))
+		require.NoError(t, db.Insert(t.Context(), &issues_model.IssueAssignees{IssueID: issue.ID, AssigneeID: blockee.ID}))
+	}
+
+	require.NoError(t, BlockUser(t.Context(), blocker, blocker, blockee, ""))
+
+	unittest.AssertNotExistsBean(t, &repo_model.Collaboration{UserID: blockee.ID})
+	unittest.AssertNotExistsBean(t, &repo_model.Star{UID: blockee.ID})
+	unittest.AssertNotExistsBean(t, &repo_model.Watch{UserID: blockee.ID})
+	unittest.AssertNotExistsBean(t, &issues_model.IssueAssignees{AssigneeID: blockee.ID})
 }
