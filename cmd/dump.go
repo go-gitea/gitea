@@ -124,7 +124,8 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 		if exist, _ := util.IsExist(outFileName); exist {
 			fatal("Dump file %q exists", outFileName)
 		}
-		if outFile, err = os.Create(outFileName); err != nil {
+		// the archive holds app.ini and the database, other users must not be able to read it
+		if outFile, err = os.OpenFile(outFileName, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600); err != nil {
 			fatal("Unable to create dump file %q: %v", outFileName, err)
 		}
 		defer outFile.Close()

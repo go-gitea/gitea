@@ -102,6 +102,13 @@ func TestNewConfigProviderFromFile(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "[foo]\nk1 = a\nk2 = b\n", string(bs))
 
+	// a config file Gitea creates holds secrets, it must not be readable by other users
+	for _, name := range []string{testFile, testFile1} {
+		fi, err := os.Stat(name)
+		assert.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm(), "%s", name)
+	}
+
 	// load existing file and save
 	cfg, err = NewConfigProviderFromFile(testFile)
 	assert.NoError(t, err)
