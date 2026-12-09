@@ -6,7 +6,10 @@ package actions
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
+	"uuid"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
@@ -14,6 +17,7 @@ import (
 	actions_module "gitea.dev/modules/actions"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
@@ -47,7 +51,163 @@ func CleanupArtifacts(taskCtx context.Context) error {
 	if err := cleanExpiredArtifacts(taskCtx); err != nil {
 		return err
 	}
-	return cleanNeedDeleteArtifacts(taskCtx)
+	if err := cleanNeedDeleteArtifacts(taskCtx); err != nil {
+		return err
+	}
+	cutoff := time.Now().Add(-2 * time.Hour)
+	if err := cleanObsoleteArtifactUploadGenerations(taskCtx, storage.ActionsArtifacts, cutoff); err != nil {
+		return err
+	}
+	return cleanArtifactPublicationMarkers(taskCtx, storage.ActionsArtifacts, cutoff)
+}
+
+// Recover only candidates whose source generation can no longer publish.
+// A live generation is never collected merely because its marker is old.
+// Shared storage deployments must use the shared global locker.
+func cleanArtifactPublicationMarkers(ctx context.Context, st storage.ObjectStorage, cutoff time.Time) error {
+	if err := cleanArtifactPublicationMarkersForSource(ctx, st, cutoff, actions_model.ArtifactPublicationMarkerPrefix, actions_model.ArtifactPublicationObjectPrefix, actions_model.ArtifactUploadGenerationPrefix, ""); err != nil {
+		return err
+	}
+	return cleanArtifactPublicationMarkersForSource(ctx, st, cutoff, actions_model.ArtifactDirectPublicationMarkerPrefix, actions_model.ArtifactDirectPublicationObjectPrefix, actions_model.ArtifactDirectUploadPrefix, "/artifact.chunk")
+}
+
+func cleanArtifactPublicationMarkersForSource(ctx context.Context, st storage.ObjectStorage, cutoff time.Time, markerPrefix, objectPrefix, sourcePrefix, sourceSuffix string) error {
+	return st.IterateObjects(markerPrefix, func(marker string, obj storage.Object) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		tail, ok := strings.CutPrefix(marker, markerPrefix)
+		if !ok {
+			return nil
+		}
+		parts := strings.Split(tail, "/")
+		if len(parts) != 4 {
+			return nil
+		}
+		runID, err := strconv.ParseInt(parts[0], 10, 64)
+		if err != nil || runID <= 0 || strconv.FormatInt(runID, 10) != parts[0] {
+			return nil
+		}
+		artifactID, err := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil || artifactID <= 0 || strconv.FormatInt(artifactID, 10) != parts[1] {
+			return nil
+		}
+		for _, part := range parts[2:] {
+			id, err := uuid.Parse(part)
+			if err != nil || id.String() != part {
+				return nil
+			}
+		}
+		info, err := obj.Stat()
+		_ = obj.Close()
+		if err != nil {
+			return err
+		}
+		if !info.ModTime().Before(cutoff) {
+			return nil
+		}
+		generation := sourcePrefix + strings.Join(parts[:3], "/") + sourceSuffix
+		candidateDir := objectPrefix + tail
+		_, err = globallock.TryLockAndDo(ctx, actions_model.ArtifactAppendLockKey(artifactID), func(ctx context.Context) error {
+			art, exists, err := db.GetByID[actions_model.ActionArtifact](ctx, artifactID)
+			if err != nil {
+				return err
+			}
+			// Never remove a candidate while the old pointer is still publishable.
+			if exists && art.StoragePath == generation {
+				return nil
+			}
+			if err := st.IterateObjects(candidateDir, func(p string, obj storage.Object) error {
+				_ = obj.Close()
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				name, ok := strings.CutPrefix(p, candidateDir+"/")
+				if !ok || strings.Contains(name, "/") {
+					return fmt.Errorf("unexpected publication object %q", p)
+				}
+				if name != "artifact.chunk" {
+					suffix, ok := strings.CutPrefix(name, "artifact.chunk.")
+					if !ok || !strings.HasSuffix(suffix, ".zst") {
+						return fmt.Errorf("unexpected publication object %q", p)
+					}
+					id, err := uuid.Parse(strings.TrimSuffix(suffix, ".zst"))
+					if err != nil || id.String()+".zst" != suffix {
+						return fmt.Errorf("unexpected publication object %q", p)
+					}
+				}
+				if exists && art.StoragePath == p {
+					return nil
+				}
+				return st.Delete(p)
+			}); err != nil {
+				return err
+			}
+			// A marker remains if cleanup is interrupted or any deletion fails.
+			return st.Delete(marker)
+		})
+		return err
+	})
+}
+
+// A generation path is never reused. Once its database pointer changes, the
+// old generation can no longer be published. Wait longer than the signed URL
+// lifetime before collecting its chunks; late writes can be collected next pass.
+// Stream the listing and retain at most one generation decision.
+func cleanObsoleteArtifactUploadGenerations(ctx context.Context, st storage.ObjectStorage, cutoff time.Time) error {
+	if err := cleanObsoleteArtifactUploadObjects(ctx, st, cutoff, actions_model.ArtifactUploadGenerationPrefix, ""); err != nil {
+		return err
+	}
+	return cleanObsoleteArtifactUploadObjects(ctx, st, cutoff, actions_model.ArtifactDirectUploadPrefix, "/artifact.chunk")
+}
+
+func cleanObsoleteArtifactUploadObjects(ctx context.Context, st storage.ObjectStorage, cutoff time.Time, sourcePrefix, sourceSuffix string) error {
+	var previous string
+	var obsolete bool
+	return st.IterateObjects(sourcePrefix, func(p string, obj storage.Object) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		tail, ok := strings.CutPrefix(p, sourcePrefix)
+		if !ok {
+			return nil
+		}
+		parts := strings.Split(tail, "/")
+		if len(parts) != 4 || len(parts[2]) != 36 || parts[3] == "" || (sourceSuffix != "" && "/"+parts[3] != sourceSuffix) {
+			return nil
+		}
+		runID, err := strconv.ParseInt(parts[0], 10, 64)
+		if err != nil || runID <= 0 {
+			return nil
+		}
+		artifactID, err := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil || artifactID <= 0 {
+			return nil
+		}
+		info, err := obj.Stat()
+		_ = obj.Close()
+		if err != nil {
+			return err
+		}
+		if !info.ModTime().Before(cutoff) {
+			return nil
+		}
+		generation := sourcePrefix + strings.Join(parts[:3], "/") + sourceSuffix
+		if generation != previous {
+			art, exists, err := db.GetByID[actions_model.ActionArtifact](ctx, artifactID)
+			if err != nil {
+				return err
+			}
+			obsolete = !exists || art.StoragePath != generation
+			previous = generation
+		}
+		if obsolete {
+			if err := st.Delete(p); err != nil {
+				log.Warn("Cannot delete obsolete artifact upload chunk %q: %v", p, err)
+			}
+		}
+		return nil
+	})
 }
 
 func cleanExpiredArtifacts(taskCtx context.Context) error {

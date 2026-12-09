@@ -23,7 +23,9 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/storage"
 	"gitea.dev/modules/util"
+	actions_service "gitea.dev/services/actions"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -753,4 +755,40 @@ func downloadArtifactFileContentByAttempt(t *testing.T, session *TestSession, ow
 
 	require.FailNowf(t, "artifact file not found", "artifact %q attempt %d does not contain file %q", artifactName, attempt, fileName)
 	return ""
+}
+
+func TestActionsArtifactV3IncompleteConfirmRetry(t *testing.T) {
+	defer prepareTestEnvActionsArtifacts(t)()
+	const token = "8061e833a55f6fc0157c98b883e91fcfeeb1a71a"
+	const endpoint = "/api/actions_pipeline/_apis/pipelines/workflows/791/artifacts"
+	const name = "legacy-partial-confirm"
+	upload := func(start, end int, data string) {
+		t.Helper()
+		sum := md5.Sum([]byte(data))
+		req := NewRequestWithBody(t, http.MethodPut, endpoint+"/"+fmt.Sprintf("%x", md5.Sum([]byte(name)))+"/upload?itemPath="+name+"/file.txt", strings.NewReader(data)).AddTokenAuth(token).SetHeader("Content-Range", fmt.Sprintf("bytes %d-%d/6", start, end)).SetHeader("x-tfs-filelength", "6").SetHeader("x-actions-results-md5", base64.StdEncoding.EncodeToString(sum[:]))
+		MakeRequest(t, req, http.StatusOK)
+	}
+	confirm := func() {
+		t.Helper()
+		MakeRequest(t, NewRequest(t, http.MethodPatch, endpoint+"?artifactName="+name).AddTokenAuth(token), http.StatusOK)
+	}
+	upload(0, 2, "abc")
+	confirm()
+	art := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{RunID: 791, ArtifactName: name, ArtifactPath: "file.txt"})
+	require.Equal(t, actions_model.ArtifactStatusUploadPending, art.Status)
+	upload(3, 5, "def")
+	confirm()
+	art = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: art.ID})
+	require.Equal(t, actions_model.ArtifactStatusUploadConfirmed, art.Status)
+	published := art.StoragePath
+	require.NotEmpty(t, published)
+	confirm()
+	art = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: art.ID})
+	require.Equal(t, published, art.StoragePath)
+	reader, err := actions_service.OpenArtifactReader(storage.ActionsArtifacts, art)
+	require.NoError(t, err)
+	data, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.NoError(t, reader.Close())
+	require.Equal(t, "abcdef", string(data))
 }

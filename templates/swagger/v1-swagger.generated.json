@@ -24998,6 +24998,11 @@
           "format": "int64",
           "x-go-name": "SizeInBytes"
         },
+        "stored_size_in_bytes": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "StoredSizeInBytes"
+        },
         "updated_at": {
           "type": "string",
           "format": "date-time",

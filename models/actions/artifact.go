@@ -8,7 +8,10 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strconv"
+	"time"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/optional"
@@ -56,6 +59,9 @@ func init() {
 const (
 	ContentEncodingV3Gzip = "gzip"
 	ContentTypeZip        = "application/zip"
+
+	StorageEncodingNone         = ""
+	StorageEncodingZstdSeekable = "zstd-seekable"
 )
 
 // ActionArtifact is a file that is stored in the artifact storage.
@@ -80,6 +86,7 @@ type ActionArtifact struct {
 	//   * "application/zip" (ContentTypeZip), seems to be an abuse, fortunately there is no conflict, and it won't cause problems?
 	//   * "application/pdf", "text/html", etc.: real content type of the artifact
 	ContentEncodingOrType string `xorm:"content_encoding"`
+	StorageEncoding       string `xorm:"storage_encoding VARCHAR(32) NOT NULL DEFAULT ''"`
 
 	ArtifactPath string             `xorm:"index unique(runid_attempt_name_path)"` // The path to the artifact when runner uploads it
 	ArtifactName string             `xorm:"index unique(runid_attempt_name_path)"` // The name of the artifact when runner uploads it
@@ -87,6 +94,30 @@ type ActionArtifact struct {
 	CreatedUnix  timeutil.TimeStamp `xorm:"created"`
 	UpdatedUnix  timeutil.TimeStamp `xorm:"updated index"`
 	ExpiredUnix  timeutil.TimeStamp `xorm:"index"` // 0 means the artifact is kept forever
+}
+
+// IsZstdSeekable reports whether the stored object uses seekable Zstandard compression at rest.
+func (art *ActionArtifact) IsZstdSeekable() bool {
+	return art != nil && art.StorageEncoding == StorageEncodingZstdSeekable
+}
+
+// ArtifactUploadGenerationPrefix reserves an object namespace for temporary V4 uploads.
+const ArtifactUploadGenerationPrefix = "tmp-upload/v4-generation/"
+
+// Direct uploads use a separate staging namespace for signed writable objects.
+const ArtifactDirectUploadPrefix = "tmp-upload/v4-direct/"
+
+// Publication markers identify a generation and a unique publication attempt.
+// They are separate from stored objects so cleanup never scans all finalized artifacts.
+const (
+	ArtifactPublicationMarkerPrefix       = "tmp-upload/v4-publication/"
+	ArtifactPublicationObjectPrefix       = "artifact-publication/v4/"
+	ArtifactDirectPublicationMarkerPrefix = "tmp-upload/v4-direct-publication/"
+	ArtifactDirectPublicationObjectPrefix = "artifact-publication/v4-direct/"
+)
+
+func ArtifactAppendLockKey(id int64) string {
+	return "actions-artifact-append-" + strconv.FormatInt(id, 10)
 }
 
 const artifactKeepForever timeutil.TimeStamp = 0
@@ -149,6 +180,67 @@ func CreateArtifact(ctx context.Context, t *ActionTask, artifactName, artifactPa
 
 func UpdateArtifact(ctx context.Context, art *ActionArtifact, cols ...string) error {
 	_, err := db.GetEngine(ctx).ID(art.ID).Cols(cols...).Update(art)
+	return err
+}
+
+// ErrArtifactPublicationConflict indicates that another request changed the artifact before publication.
+var ErrArtifactPublicationConflict = errors.New("artifact changed before publication")
+
+// PublishArtifact conditionally replaces the observed database pointer. A losing writer must not remove the winning object.
+func PublishArtifact(ctx context.Context, art *ActionArtifact, oldStatus ArtifactStatus, oldPath string, cols ...string) error {
+	return publishArtifactMatching(ctx, art, builder.Eq{"status": oldStatus, "storage_path": oldPath}, cols...)
+}
+
+// PublishArtifactIfUnchanged fences offset-based writers against a stale size
+// observation, even when the distributed lock has expired.
+func PublishArtifactIfUnchanged(ctx context.Context, art, observed *ActionArtifact, cols ...string) error {
+	return publishArtifactMatching(ctx, art, builder.Eq{"status": observed.Status, "storage_path": observed.StoragePath, "file_size": observed.FileSize, "file_compressed_size": observed.FileCompressedSize}, cols...)
+}
+
+func publishArtifactMatching(ctx context.Context, art *ActionArtifact, condition builder.Cond, cols ...string) error {
+	n, err := db.GetEngine(ctx).ID(art.ID).Where(condition).Cols(cols...).Update(art)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrArtifactPublicationConflict
+	}
+	return nil
+}
+
+// PublishFinalizedArtifact publishes a completed representation from an autocommit
+// request. If the DB response is lost after commit, confirm the exact candidate
+// using a fresh, bounded read. Never infer failure from an unavailable read.
+func PublishFinalizedArtifact(ctx context.Context, art *ActionArtifact, oldStatus ArtifactStatus, oldPath string, cols ...string) error {
+	return reconcileArtifactPublication(art, func() error {
+		return PublishArtifact(ctx, art, oldStatus, oldPath, cols...)
+	})
+}
+
+// PublishFinalizedArtifactIfUnchanged additionally fences against changes to the
+// observed append offset while building the final object.
+func PublishFinalizedArtifactIfUnchanged(ctx context.Context, art, observed *ActionArtifact, cols ...string) error {
+	return reconcileArtifactPublication(art, func() error { return PublishArtifactIfUnchanged(ctx, art, observed, cols...) })
+}
+
+func reconcileArtifactPublication(candidate *ActionArtifact, update func() error) error {
+	err := update()
+	if err == nil || errors.Is(err, ErrArtifactPublicationConflict) {
+		return err
+	}
+	// A cancelled request can still have committed its autocommit statement.
+	// Do not reuse its session or cancellation state for the recovery read.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	current, exists, readErr := db.GetByID[ActionArtifact](ctx, candidate.ID)
+	if readErr != nil {
+		return errors.Join(err, readErr)
+	}
+	if exists && current.Status == ArtifactStatusUploadConfirmed && candidate.Status == ArtifactStatusUploadConfirmed &&
+		current.StoragePath == candidate.StoragePath && current.FileSize == candidate.FileSize &&
+		current.FileCompressedSize == candidate.FileCompressedSize && current.StorageEncoding == candidate.StorageEncoding {
+		return nil
+	}
 	return err
 }
 
@@ -219,11 +311,12 @@ func keepLatestAttemptArtifacts(arts []*ActionArtifact) []*ActionArtifact {
 type ActionArtifactMeta struct {
 	// The ID identifies the artifact group. The preview handler loads all files with the same run, attempt, and artifact name, then selects the requested file by path.
 	// It is the lowest row ID in the group query, legacy artifacts have one row per file.
-	ID           int64
-	ArtifactName string
-	FileSize     int64
-	Status       ArtifactStatus
-	ExpiredUnix  timeutil.TimeStamp
+	ID                 int64
+	ArtifactName       string
+	FileSize           int64
+	FileCompressedSize int64
+	Status             ArtifactStatus
+	ExpiredUnix        timeutil.TimeStamp
 }
 
 // ListUploadedArtifactsMetaByRunAttempt returns uploaded artifacts meta scoped to a specific run and attempt.
@@ -233,7 +326,7 @@ func ListUploadedArtifactsMetaByRunAttempt(ctx context.Context, repoID, runID, r
 	return arts, db.GetEngine(ctx).Table("action_artifact").
 		Where("repo_id=? AND run_id=? AND run_attempt_id=? AND (status=? OR status=?)", repoID, runID, runAttemptID, ArtifactStatusUploadConfirmed, ArtifactStatusExpired).
 		GroupBy("artifact_name").
-		Select("min(id) as id, artifact_name, sum(file_size) as file_size, max(status) as status, max(expired_unix) as expired_unix").
+		Select("min(id) as id, artifact_name, sum(file_size) as file_size, sum(file_compressed_size) as file_compressed_size, max(status) as status, max(expired_unix) as expired_unix").
 		Find(&arts)
 }
 
