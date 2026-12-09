@@ -20,6 +20,8 @@ type Package struct {
 	Owner      *user_model.User
 	AccessMode perm.AccessMode
 	Descriptor *packages_model.PackageDescriptor
+
+	accessByVisibility bool
 }
 
 type packageAssignmentCtx struct {
@@ -46,15 +48,16 @@ func PackageAssignmentAPI() func(ctx *APIContext) {
 
 func packageAssignment(ctx *packageAssignmentCtx, errCb func(error)) *Package {
 	pkgOwner := ctx.ContextUser
-	accessMode, err := determineAccessMode(ctx.Base, pkgOwner, ctx.Doer)
+	accessMode, accessByVisibility, err := determineAccessMode(ctx.Base, pkgOwner, ctx.Doer)
 	if err != nil {
 		errCb(err)
 		return nil
 	}
 
 	pkg := &Package{
-		Owner:      pkgOwner,
-		AccessMode: accessMode,
+		Owner:              pkgOwner,
+		AccessMode:         accessMode,
+		accessByVisibility: accessByVisibility,
 	}
 	packageType := ctx.PathParam("type")
 	name := ctx.PathParam("name")
@@ -94,47 +97,45 @@ func packageAssignment(ctx *packageAssignmentCtx, errCb func(error)) *Package {
 	return pkg
 }
 
-// RestrictTerraformState revokes access below write because terraform state holds secrets
+// RestrictTerraformState denies visibility-only access because terraform state holds secrets
 func (p *Package) RestrictTerraformState() {
-	if p.AccessMode < perm.AccessModeWrite {
+	if p.accessByVisibility {
 		p.AccessMode = perm.AccessModeNone
 	}
 }
 
-func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (perm.AccessMode, error) {
+func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (accessMode perm.AccessMode, accessByVisibility bool, err error) {
 	if pkgOwner.ID <= 0 || !user_model.DoerTokenAllowsOwner(doer, pkgOwner) { // fake users own no packages, userAssignment resolves the Actions user to a job token's doer
-		return perm.AccessModeNone, nil
+		return perm.AccessModeNone, false, nil
 	}
 	if user_model.DoerIsSiteAdminFullAccess(doer) {
-		return perm.AccessModeOwner, nil
+		return perm.AccessModeOwner, false, nil
 	}
 
 	if setting.Service.RequireSignInViewStrict && (doer == nil || doer.IsGhost()) {
-		return perm.AccessModeNone, nil
+		return perm.AccessModeNone, false, nil
 	}
 
 	if doer != nil && !doer.IsGhost() && (!doer.IsActive || doer.ProhibitLogin) {
-		return perm.AccessModeNone, nil
+		return perm.AccessModeNone, false, nil
 	}
 
 	// TODO: ActionUser permission check
-	accessMode := perm.AccessModeNone
 	if pkgOwner.IsOrganization() {
 		org := organization.OrgFromUser(pkgOwner)
 
 		if doer != nil && !doer.IsGhost() {
 			// 1. If user is logged in, check all team packages permissions
-			var err error
 			accessMode, err = org.GetOrgUserMaxAuthorizeLevel(ctx, doer.ID)
 			if err != nil {
-				return accessMode, err
+				return accessMode, false, err
 			}
 			// If access mode is less than write check every team for more permissions
 			// The minimum possible access mode is read for org members
 			if accessMode < perm.AccessModeWrite {
 				teams, err := organization.GetUserOrgTeams(ctx, org.ID, doer.ID)
 				if err != nil {
-					return accessMode, err
+					return accessMode, false, err
 				}
 				for _, t := range teams {
 					perm := t.UnitAccessMode(ctx, unit.TypePackages)
@@ -146,7 +147,7 @@ func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (perm.Acces
 		}
 		if accessMode == perm.AccessModeNone && organization.HasOrgOrUserVisible(ctx, pkgOwner, doer) {
 			// 2. If user is unauthorized or no org member, check if org is visible
-			accessMode = perm.AccessModeRead
+			return perm.AccessModeRead, true, nil
 		}
 	} else {
 		if doer != nil && !doer.IsGhost() {
@@ -154,14 +155,14 @@ func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (perm.Acces
 			if doer.ID == pkgOwner.ID {
 				accessMode = perm.AccessModeOwner
 			} else if pkgOwner.Visibility.IsPublic() || (pkgOwner.Visibility.IsLimited() && !doer.IsRestricted) { // 2. Check if package owner is visible to the doer
-				accessMode = perm.AccessModeRead
+				return perm.AccessModeRead, true, nil
 			}
 		} else if pkgOwner.Visibility.IsPublic() { // 3. Check if package owner is public
-			accessMode = perm.AccessModeRead
+			return perm.AccessModeRead, true, nil
 		}
 	}
 
-	return accessMode, nil
+	return accessMode, user_model.IsPublicOnlyDoer(doer), nil // public-only tokens only reach public owners
 }
 
 // PackageContexter initializes a package context for a request.
