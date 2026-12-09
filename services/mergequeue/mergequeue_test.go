@@ -283,6 +283,28 @@ func TestMergeQueueDoesNotRetryOtherFailures(t *testing.T) {
 		unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: next.ID, State: pull_model.MergeQueueStateQueued})
 	})
 
+	t.Run("earlier rerun fails to start", func(t *testing.T) {
+		state, first, firstRun := queueWithRetries(t)
+		defer test.MockVariableValue(&rerunWorkflowRunJobs, func(ctx context.Context, repo *repo_model.Repository, run *actions_model.ActionRun, doer *user_model.User, jobs []*actions_model.ActionRunJob) (*actions_model.ActionRunAttempt, error) {
+			if run.ID == firstRun.ID {
+				return nil, errors.New("reusable workflow source is gone")
+			}
+			return actions_service.RerunWorkflowRunJobs(ctx, repo, run, doer, jobs)
+		})()
+		next := state.entries[1]
+		nextRun := insertQueueRun(t, state, next)
+		for _, c := range []struct {
+			entry *QueueEntry
+			run   *actions_model.ActionRun
+		}{{first, firstRun}, {next, nextRun}} {
+			setRunJob(t, c.entry, c.run, "a", actions_model.StatusFailure, commitstatus.CommitStatusFailure)
+			setRunJob(t, c.entry, c.run, "b", actions_model.StatusSuccess, commitstatus.CommitStatusSuccess)
+		}
+		readyGroup(t, state)
+		assertRemoved(t, first.PullRequest, issues_model.MergeQueueRemovedChecksFailed)
+		unittest.AssertCount(t, &actions_model.ActionRunAttempt{RunID: nextRun.ID}, 1) // the removal rebuilds it instead
+	})
+
 	t.Run("rerun fails after it started", func(t *testing.T) {
 		defer test.MockVariableValue(&rerunWorkflowRunJobs, func(ctx context.Context, repo *repo_model.Repository, run *actions_model.ActionRun, doer *user_model.User, jobs []*actions_model.ActionRunJob) (*actions_model.ActionRunAttempt, error) {
 			attempt, err := actions_service.RerunWorkflowRunJobs(ctx, repo, run, doer, jobs)

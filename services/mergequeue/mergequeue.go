@@ -373,7 +373,6 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 	}
 	failedAt, failureReason := firstFailure()
 	group := built[:min(ready, cfg.MaxEntriesToMerge)]
-	rerunFailed := false
 	for _, rerun := range reruns {
 		i := rerun.index
 		switch {
@@ -385,12 +384,10 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 				return nil, err
 			}
 			if failed {
-				reasons[i], rerunFailed = issues_model.MergeQueueRemovedChecksFailed, true
+				reasons[i] = issues_model.MergeQueueRemovedChecksFailed
+				failedAt, failureReason = firstFailure() // it no longer covers an earlier failure, and the reruns after it are rebuilt
 			}
 		}
-	}
-	if rerunFailed {
-		failedAt, failureReason = firstFailure() // a candidate whose retry can't start no longer covers an earlier failure
 	}
 	if failureReason != "" {
 		return group, s.dropEntry(ctx, failedAt, failureReason)
