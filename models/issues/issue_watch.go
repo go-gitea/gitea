@@ -100,13 +100,14 @@ func GetIssueWatchersIDs(ctx context.Context, issueID int64, watching bool) ([]i
 		Find(&ids)
 }
 
-// GetIssueWatchers returns watchers/unwatchers of a given issue
-func GetIssueWatchers(ctx context.Context, issueID int64, listOptions db.ListOptions) (IssueWatchList, error) {
+// GetIssueWatchers returns watchers of a given issue that are visible to the viewer
+func GetIssueWatchers(ctx context.Context, issueID int64, viewer *user_model.User, listOptions db.ListOptions) (IssueWatchList, error) {
 	sess := db.GetEngine(ctx).
 		Where("`issue_watch`.issue_id = ?", issueID).
 		And("`issue_watch`.is_watching = ?", true).
 		And("`user`.is_active = ?", true).
 		And("`user`.prohibit_login = ?", false).
+		And(user_model.IsUserVisibleToViewerCond(viewer)).
 		Join("INNER", "`user`", "`user`.id = `issue_watch`.user_id")
 
 	if listOptions.Page > 0 {

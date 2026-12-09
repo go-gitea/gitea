@@ -367,7 +367,7 @@ func GetUserFollowers(ctx context.Context, u, viewer *User, listOptions db.ListO
 		Join("LEFT", "follow", "`user`.id=follow.user_id").
 		Where("follow.follow_id=?", u.ID).
 		And("`user`.type=?", UserTypeIndividual).
-		And(isUserVisibleToViewerCond(viewer))
+		And(IsUserVisibleToViewerCond(viewer))
 
 	if listOptions.Page > 0 {
 		db.SetSessionPagination(sess, &listOptions)
@@ -389,7 +389,7 @@ func GetUserFollowing(ctx context.Context, u, viewer *User, listOptions db.ListO
 		Join("LEFT", "follow", "`user`.id=follow.follow_id").
 		Where("follow.user_id=?", u.ID).
 		And("`user`.type IN (?, ?)", UserTypeIndividual, UserTypeOrganization).
-		And(isUserVisibleToViewerCond(viewer))
+		And(IsUserVisibleToViewerCond(viewer))
 
 	if listOptions.Page > 0 {
 		db.SetSessionPagination(sess, &listOptions)
@@ -1473,7 +1473,8 @@ func GetAdminUser(ctx context.Context) (*User, error) {
 	return &admin, nil
 }
 
-func isUserVisibleToViewerCond(viewer *User) builder.Cond {
+// IsUserVisibleToViewerCond is the SQL form of IsUserVisibleToViewer
+func IsUserVisibleToViewerCond(viewer *User) builder.Cond {
 	if DoerIsSiteAdminFullAccess(viewer) {
 		return builder.NewCond()
 	}

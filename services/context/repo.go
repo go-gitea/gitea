@@ -434,17 +434,30 @@ func EarlyResponseForGoGetMeta(ctx *Context) {
 	ctx.PlainText(http.StatusOK, htmlMeta)
 }
 
-// RedirectToRepo redirect to a differently-named repository
-func RedirectToRepo(ctx *Base, redirectRepoID int64) {
-	ownerName := ctx.PathParam("username")
-	previousRepoName := ctx.PathParam("reponame")
-
+// LookupRedirectRepo returns the repository an old name redirects to, or ErrRedirectNotExist if the doer cannot see it or its former owner
+func LookupRedirectRepo(ctx context.Context, doer, owner *user_model.User, repoName string) (*repo_model.Repository, error) {
+	redirectRepoID, err := repo_model.LookupRedirect(ctx, owner.ID, repoName)
+	if err != nil {
+		return nil, err
+	}
 	repo, err := repo_model.GetRepositoryByID(ctx, redirectRepoID)
 	if err != nil {
-		log.Error("GetRepositoryByID: %v", err)
-		ctx.HTTPError(http.StatusInternalServerError, "GetRepositoryByID")
-		return
+		return nil, err
 	}
+	perm, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
+	if err != nil {
+		return nil, err
+	}
+	if !perm.HasAnyUnitAccessOrPublicAccess() || repo.OwnerID != owner.ID && !isOwnerVisibleToDoer(ctx, owner, doer) {
+		return nil, repo_model.ErrRedirectNotExist{OwnerID: owner.ID, RepoName: repoName}
+	}
+	return repo, nil
+}
+
+// RedirectToRepo redirect to a differently-named repository
+func RedirectToRepo(ctx *Base, repo *repo_model.Repository) {
+	ownerName := ctx.PathParam("username")
+	previousRepoName := ctx.PathParam("reponame")
 
 	redirectPath := strings.Replace(
 		ctx.Req.URL.EscapedPath(),
@@ -455,8 +468,6 @@ func RedirectToRepo(ctx *Base, redirectRepoID int64) {
 	if ctx.Req.URL.RawQuery != "" {
 		redirectPath += "?" + ctx.Req.URL.RawQuery
 	}
-	// Git client needs a 301 redirect by default to follow the new location
-	// It's not documentated in git documentation, but it's the behavior of git client
 	ctx.Redirect(path.Join(setting.AppSubURL, redirectPath), http.StatusMovedPermanently)
 }
 
@@ -561,8 +572,8 @@ func repoAssignmentPrepareOwner(ctx *Context, data *repoAssignmentPrepareDataStr
 					return
 				}
 
-				if redirectUserID, err := user_model.LookupUserRedirect(ctx, userName); err == nil {
-					RedirectToUser(ctx.Base, ctx.Doer, userName, redirectUserID)
+				if redirectUser, err := LookupRedirectUser(ctx, ctx.Doer, userName); err == nil {
+					RedirectToUser(ctx.Base, userName, redirectUser)
 				} else {
 					ctx.ServerErrorAuto(err)
 				}
@@ -605,9 +616,9 @@ func repoAssignmentPrepareRepo(ctx *Context, data *repoAssignmentPrepareDataStru
 	repo, err := repo_model.GetRepositoryByName(ctx, ctx.Repo.Owner.ID, repoName)
 	if err != nil {
 		if repo_model.IsErrRepoNotExist(err) {
-			redirectRepoID, err := repo_model.LookupRedirect(ctx, ctx.Repo.Owner.ID, repoName)
+			redirectRepo, err := LookupRedirectRepo(ctx, ctx.Doer, ctx.Repo.Owner, repoName)
 			if err == nil {
-				RedirectToRepo(ctx.Base, redirectRepoID)
+				RedirectToRepo(ctx.Base, redirectRepo)
 			} else if repo_model.IsErrRedirectNotExist(err) {
 				if ctx.FormString("go-get") == "1" {
 					EarlyResponseForGoGetMeta(ctx)

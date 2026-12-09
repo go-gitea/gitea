@@ -28,19 +28,26 @@ func ReqContextUserVisibleToDoer() func(ctx *Context) {
 // UserAssignmentWeb returns a middleware to handle context-user assignment for web routes
 func UserAssignmentWeb() func(ctx *Context) {
 	return func(ctx *Context) {
-		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, ctx.ServerErrorAuto)
+		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, ctx.ServerErrorAuto, false)
 		ctx.Data["ContextUser"] = ctx.ContextUser
+	}
+}
+
+// UserAssignmentGitHTTP is UserAssignmentWeb serving renamed users in place, like git HTTP serves renamed repositories
+func UserAssignmentGitHTTP() func(ctx *Context) {
+	return func(ctx *Context) {
+		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, ctx.ServerErrorAuto, true)
 	}
 }
 
 // UserAssignmentAPI returns a middleware to handle context-user assignment for api routes
 func UserAssignmentAPI() func(ctx *APIContext) {
 	return func(ctx *APIContext) {
-		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, ctx.APIErrorAuto)
+		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, ctx.APIErrorAuto, false)
 	}
 }
 
-func userAssignment(ctx *Base, doer *user_model.User, errCb func(error)) (contextUser *user_model.User) {
+func userAssignment(ctx *Base, doer *user_model.User, errCb func(error), servesRenamedInPlace bool) (contextUser *user_model.User) {
 	username := ctx.PathParam("username")
 
 	if doer != nil && strings.EqualFold(doer.LowerName, username) {
@@ -48,18 +55,18 @@ func userAssignment(ctx *Base, doer *user_model.User, errCb func(error)) (contex
 	} else {
 		var err error
 		contextUser, err = user_model.GetUserByName(ctx, username)
-		if err != nil {
-			if errors.Is(err, util.ErrNotExist) {
-				if redirectUserID, err := user_model.LookupUserRedirect(ctx, username); err == nil {
-					RedirectToUser(ctx, doer, username, redirectUserID)
-				} else if errors.Is(err, util.ErrNotExist) {
-					errCb(util.NewNotExistErrorf("user not found"))
-				} else {
-					errCb(fmt.Errorf("LookupUserRedirect: %w", err))
-				}
-			} else {
-				errCb(fmt.Errorf("GetUserByName: %w", err))
+		if errors.Is(err, util.ErrNotExist) {
+			contextUser, err = LookupRedirectUser(ctx, doer, username)
+			if err == nil && !servesRenamedInPlace {
+				RedirectToUser(ctx, username, contextUser)
+				return nil
 			}
+		}
+		if errors.Is(err, util.ErrNotExist) {
+			errCb(util.NewNotExistErrorf("user not found"))
+			return nil
+		} else if err != nil {
+			errCb(fmt.Errorf("userAssignment: %w", err))
 			return nil
 		}
 	}

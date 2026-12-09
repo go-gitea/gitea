@@ -23,6 +23,25 @@ import (
 	repo_service "gitea.dev/services/repository"
 )
 
+// getCollaboratorUser reports users the doer cannot see as not existing, unless they own or already collaborate on the repository
+func getCollaboratorUser(ctx *context.APIContext, name string) (*user_model.User, error) {
+	u, err := user_model.GetUserByName(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if u.ID == ctx.Repo.Repository.OwnerID || user_model.IsUserVisibleToViewer(ctx, u, ctx.Doer) {
+		return u, nil
+	}
+	isCollaborator, err := repo_model.IsCollaborator(ctx, ctx.Repo.Repository.ID, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !isCollaborator {
+		return nil, user_model.ErrUserNotExist{Name: name}
+	}
+	return u, nil
+}
+
 // ListCollaborators list a repository's collaborators
 func ListCollaborators(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/collaborators repository repoListCollaborators
@@ -105,7 +124,7 @@ func IsCollaborator(ctx *context.APIContext) {
 	user, err := user_model.GetUserByName(ctx, ctx.PathParam("collaborator"))
 	if err != nil {
 		if user_model.IsErrUserNotExist(err) {
-			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
+			ctx.APIErrorNotFound()
 		} else {
 			ctx.APIErrorInternal(err)
 		}
@@ -158,7 +177,7 @@ func AddOrUpdateCollaborator(ctx *context.APIContext) {
 
 	form := web.GetForm[*api.AddCollaboratorOption](ctx)
 
-	collaborator, err := user_model.GetUserByName(ctx, ctx.PathParam("collaborator"))
+	collaborator, err := getCollaboratorUser(ctx, ctx.PathParam("collaborator"))
 	if err != nil {
 		if user_model.IsErrUserNotExist(err) {
 			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
@@ -219,7 +238,7 @@ func DeleteCollaborator(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	collaborator, err := user_model.GetUserByName(ctx, ctx.PathParam("collaborator"))
+	collaborator, err := getCollaboratorUser(ctx, ctx.PathParam("collaborator"))
 	if err != nil {
 		if user_model.IsErrUserNotExist(err) {
 			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
@@ -271,7 +290,7 @@ func GetRepoPermissions(ctx *context.APIContext) {
 		return
 	}
 
-	collaborator, err := user_model.GetUserByName(ctx, collaboratorUsername)
+	collaborator, err := getCollaboratorUser(ctx, collaboratorUsername)
 	if err != nil {
 		if user_model.IsErrUserNotExist(err) {
 			ctx.APIError(http.StatusNotFound, err.Error())
@@ -287,7 +306,7 @@ func GetRepoPermissions(ctx *context.APIContext) {
 		return
 	}
 
-	ctx.JSON(http.StatusOK, convert.ToUserAndPermission(ctx, collaborator, ctx.ContextUser, permission.AccessMode))
+	ctx.JSON(http.StatusOK, convert.ToUserAndPermission(ctx, collaborator, ctx.Doer, permission.AccessMode))
 }
 
 // GetReviewers return all users that can be requested to review in this repo

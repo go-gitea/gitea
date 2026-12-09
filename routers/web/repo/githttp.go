@@ -101,11 +101,6 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 	}
 
 	owner := ctx.ContextUser
-	if !owner.IsOrganization() && !owner.IsActive {
-		ctx.PlainText(http.StatusForbidden, "Repository cannot be accessed. You cannot push or open issues/pull-requests.")
-		return nil
-	}
-
 	repoExist := true
 	repo, err := repo_model.GetRepositoryByName(ctx, owner.ID, repoName)
 	if err != nil {
@@ -114,11 +109,20 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 			return nil
 		}
 
-		if redirectRepoID, err := repo_model.LookupRedirect(ctx, owner.ID, repoName); err == nil {
-			context.RedirectToRepo(ctx.Base, redirectRepoID)
-			return nil
+		repo, err = context.LookupRedirectRepo(ctx, ctx.Doer, owner, repoName)
+		repoExist = err == nil
+		if repoExist { // served in place, git follows a redirect only on its first request
+			if err = repo.LoadOwner(ctx); err != nil {
+				ctx.ServerErrorAuto(err)
+				return nil
+			}
+			owner = repo.Owner
 		}
-		repoExist = false
+	}
+
+	if !owner.IsOrganization() && !owner.IsActive {
+		ctx.PlainText(http.StatusForbidden, "Repository cannot be accessed. You cannot push or open issues/pull-requests.")
+		return nil
 	}
 
 	// Don't allow pushing if the repo is archived

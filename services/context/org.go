@@ -47,9 +47,9 @@ func GetOrganizationByParams(ctx *Context) {
 	ctx.Org.Organization, err = organization.GetOrgByName(ctx, orgName)
 	if err != nil {
 		if organization.IsErrOrgNotExist(err) {
-			redirectUserID, err := user_model.LookupUserRedirect(ctx, orgName)
+			redirectUser, err := LookupRedirectUser(ctx, ctx.Doer, orgName)
 			if err == nil {
-				RedirectToUser(ctx.Base, ctx.Doer, orgName, redirectUserID)
+				RedirectToUser(ctx.Base, orgName, redirectUser)
 			} else {
 				ctx.ServerErrorAuto(err)
 			}

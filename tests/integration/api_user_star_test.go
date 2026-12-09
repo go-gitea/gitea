@@ -84,9 +84,11 @@ func TestAPIStar(t *testing.T) {
 
 			for _, listCase := range []struct {
 				name, url, token string
+				isAdmin          bool
 			}{
-				{"GetStarredRepos", fmt.Sprintf("/api/v1/users/%s/starred", user), token},
-				{"GetMyStarredRepos", "/api/v1/user/starred", tokenWithUserScope},
+				{"GetStarredRepos", fmt.Sprintf("/api/v1/users/%s/starred", user), token, true},
+				{"GetMyStarredRepos", "/api/v1/user/starred", tokenWithUserScope, true},
+				{"GetOthersStarredRepos", fmt.Sprintf("/api/v1/users/%s/starred", user), getUserToken(t, "user4", auth_model.AccessTokenScopeReadUser), false},
 			} {
 				t.Run(listCase.name, func(t *testing.T) {
 					defer tests.PrintCurrentTest(t)()
@@ -101,6 +103,7 @@ func TestAPIStar(t *testing.T) {
 						repos := DecodeJSON(t, resp, []api.Repository{})
 						assert.Len(t, repos, 1)
 						assert.Equal(t, repo, repos[0].FullName)
+						assert.Equal(t, listCase.isAdmin, repos[0].Permissions.Admin)
 					}
 				})
 			}

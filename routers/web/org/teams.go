@@ -170,6 +170,9 @@ func TeamsAction(ctx *context.Context) {
 		uname := strings.ToLower(ctx.FormString("uname"))
 		var u *user_model.User
 		u, err = user_model.GetUserByName(ctx, uname)
+		if err == nil && !user_model.IsUserVisibleToViewer(ctx, u, ctx.Doer) && !ctx.Org.Organization.HasMemberWithUserID(ctx, u.ID) {
+			err = user_model.ErrUserNotExist{Name: uname}
+		}
 		if err != nil {
 			if user_model.IsErrUserNotExist(err) {
 				if setting.MailService != nil && user_model.ValidateEmail(uname) == nil {

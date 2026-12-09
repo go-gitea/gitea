@@ -124,6 +124,21 @@ func TestAPIRepoCollaboratorPermission(t *testing.T) {
 
 		assert.Equal(t, api.AccessLevelNameRead, repoPermission.Permission)
 	})
+
+	t.Run("HiddenUser", func(t *testing.T) {
+		hiddenURL := "/api/v1/repos/user2/repo2/collaborators/user31"
+		MakeRequest(t, NewRequest(t, "GET", hiddenURL+"/permission").AddTokenAuth(testCtx.Token), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "DELETE", hiddenURL).AddTokenAuth(testCtx.Token), http.StatusUnprocessableEntity)
+		MakeRequest(t, NewRequestWithJSON(t, "PUT", hiddenURL, &api.AddCollaboratorOption{}).AddTokenAuth(testCtx.Token), http.StatusUnprocessableEntity)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo2/collaborators/no-such-user").AddTokenAuth(testCtx.Token), http.StatusNotFound)
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo2, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 31}), perm.AccessModeRead))
+		MakeRequest(t, NewRequest(t, "GET", hiddenURL+"/permission").AddTokenAuth(testCtx.Token), http.StatusOK)
+
+		orgRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 40})
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), orgRepo, user4, perm.AccessModeAdmin))
+		req := NewRequest(t, "GET", "/api/v1/repos/privated_org/"+orgRepo.Name+"/collaborators/privated_org/permission").AddTokenAuth(getUserToken(t, user4.Name, auth_model.AccessTokenScopeReadRepository))
+		assert.True(t, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.RepoCollaboratorPermission{}).User.LastLogin.IsZero())
+	})
 }
 
 func TestAPIRepositoryDelete(t *testing.T) {

@@ -8,12 +8,14 @@ import (
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPIUserInfo(t *testing.T) {
@@ -39,6 +41,8 @@ func TestAPIUserInfo(t *testing.T) {
 
 		req = NewRequest(t, "GET", "/api/v1/users/"+user2)
 		MakeRequest(t, req, http.StatusNotFound)
+		require.NoError(t, db.Insert(t.Context(), &user_model.Redirect{LowerName: "old-user31", RedirectUserID: 31}))
+		assert.Equal(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/unused-name"), http.StatusNotFound).Body.String(), MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/old-user31"), http.StatusNotFound).Body.String())
 
 		// test if the placaholder Mail is returned if a User is not logged in
 		req = NewRequest(t, "GET", "/api/v1/users/"+org3.Name)

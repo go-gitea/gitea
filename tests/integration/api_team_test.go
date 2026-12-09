@@ -22,6 +22,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/convert"
+	org_service "gitea.dev/services/org"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
@@ -324,6 +325,19 @@ func TestAPITeam(t *testing.T) {
 		// The single-repo lookup must not confirm an inaccessible repo's existence.
 		req = NewRequestf(t, "GET", "/api/v1/teams/%d/repos/org3/repo3", limitedTeam.ID).AddTokenAuth(token28)
 		MakeRequest(t, req, http.StatusNotFound)
+
+		token2 := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteOrganization)
+		MakeRequest(t, NewRequest(t, "PUT", "/api/v1/teams/1/members/user31").AddTokenAuth(token2), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "PUT", "/api/v1/teams/1/members/org6").AddTokenAuth(token2), http.StatusUnprocessableEntity)
+		loginUser(t, "user2").MakeRequest(t, NewRequestWithValues(t, "POST", "/org/org3/teams/owners/action/add", map[string]string{"uname": "user31"}), http.StatusSeeOther)
+		unittest.AssertNotExistsBean(t, &organization.TeamUser{TeamID: 1, UID: 31})
+
+		restrictedOwner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 29, IsRestricted: true})
+		assert.NoError(t, org_service.AddTeamMember(t.Context(), unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 1}), restrictedOwner))
+		assert.NoError(t, org_service.AddTeamMember(t.Context(), unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 7}), unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 31})))
+		MakeRequest(t, NewRequest(t, "PUT", "/api/v1/teams/12/members/user31").AddTokenAuth(getUserToken(t, restrictedOwner.Name, auth_model.AccessTokenScopeWriteOrganization)), http.StatusNoContent)
+		loginUser(t, restrictedOwner.Name).MakeRequest(t, NewRequestWithValues(t, "POST", "/org/org3/teams/owners/action/add", map[string]string{"uname": "user31"}), http.StatusSeeOther)
+		unittest.AssertExistsAndLoadBean(t, &organization.TeamUser{TeamID: 1, UID: 31})
 	})
 
 	t.Run("RepositoryAccess", func(t *testing.T) {

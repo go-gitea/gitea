@@ -37,12 +37,12 @@ func TestIssueWatch(t *testing.T) {
 			2, // Watcher is explicit not watching
 			5, // Issue has no Watchers
 		} {
-			iws, err := issues_model.GetIssueWatchers(t.Context(), issueID, db.ListOptions{})
+			iws, err := issues_model.GetIssueWatchers(t.Context(), issueID, nil, db.ListOptions{})
 			assert.NoError(t, err)
 			assert.Empty(t, iws)
 		}
 
-		iws, err := issues_model.GetIssueWatchers(t.Context(), 7, db.ListOptions{})
+		iws, err := issues_model.GetIssueWatchers(t.Context(), 7, nil, db.ListOptions{})
 		assert.NoError(t, err)
 		// Issue has one watcher
 		assert.Len(t, iws, 1)

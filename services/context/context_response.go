@@ -4,6 +4,7 @@
 package context
 
 import (
+	"context"
 	"fmt"
 	"html"
 	"html/template"
@@ -14,35 +15,46 @@ import (
 	"strings"
 	"time"
 
+	actions_model "gitea.dev/models/actions"
+	"gitea.dev/models/db"
+	deploykey_model "gitea.dev/models/deploykey"
+	"gitea.dev/models/organization"
+	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web/middleware"
 )
 
-// RedirectToUser redirect to a differently-named user
-func RedirectToUser(ctx *Base, doer *user_model.User, userName string, redirectUserID int64) {
-	user, err := user_model.GetUserByID(ctx, redirectUserID)
+// LookupRedirectUser returns the user an old name redirects to, or ErrUserRedirectNotExist if the doer cannot see it
+func LookupRedirectUser(ctx context.Context, doer *user_model.User, userName string) (*user_model.User, error) {
+	redirectUserID, err := user_model.LookupUserRedirect(ctx, userName)
 	if err != nil {
-		if user_model.IsErrUserNotExist(err) {
-			ctx.HTTPError(http.StatusNotFound, "user does not exist")
-		} else {
-			ctx.HTTPError(http.StatusInternalServerError, "unable to get user")
-		}
-		return
+		return nil, err
 	}
-
-	// Handle Visibility
-	if user.Visibility != structs.VisibleTypePublic && !user_model.DoerCanViewPrivate(doer) {
-		// We must be signed in to see limited or private organizations
-		ctx.HTTPError(http.StatusNotFound, "user does not exist")
-		return
+	user, err := user_model.GetUserByID(ctx, redirectUserID)
+	if err != nil && !user_model.IsErrUserNotExist(err) {
+		return nil, err
 	}
+	if user == nil || !isOwnerVisibleToDoer(ctx, user, doer) {
+		return nil, user_model.ErrUserRedirectNotExist{Name: strings.ToLower(userName)}
+	}
+	return user, nil
+}
 
+// isOwnerVisibleToDoer reports whether the doer may learn about the owner through a redirect
+func isOwnerVisibleToDoer(ctx context.Context, owner, doer *user_model.User) bool {
+	if doer.IsGhost() { // the container registry's token for anonymous clients
+		doer = nil
+	}
+	return user_model.IsUserVisibleToViewer(ctx, owner, doer) || organization.HasOrgOrUserVisible(ctx, owner, doer) || isSystemDoerOfOwner(ctx, doer, owner.ID)
+}
+
+// RedirectToUser redirect to a differently-named user
+func RedirectToUser(ctx *Base, userName string, user *user_model.User) {
 	redirectPath := strings.Replace(
 		ctx.Req.URL.EscapedPath(),
 		url.PathEscape(userName),
@@ -53,6 +65,25 @@ func RedirectToUser(ctx *Base, doer *user_model.User, userName string, redirectU
 		redirectPath += "?" + ctx.Req.URL.RawQuery
 	}
 	ctx.Redirect(path.Join(setting.AppSubURL, redirectPath), http.StatusTemporaryRedirect)
+}
+
+// isSystemDoerOfOwner reports whether an Actions or deploy key doer is bound to a repository of ownerID, whose name it already knows
+func isSystemDoerOfOwner(ctx context.Context, doer *user_model.User, ownerID int64) bool {
+	var repoID int64
+	if taskID, ok := user_model.GetActionsUserTaskID(doer); ok {
+		if task, err := actions_model.GetTaskByID(ctx, taskID); err == nil {
+			repoID = task.RepoID
+		}
+	} else if keyID, ok := user_model.GetDeployKeyUserDeployKeyID(doer); ok {
+		if key, exist, err := db.GetByID[deploykey_model.DeployKey](ctx, keyID); err == nil && exist {
+			repoID = key.RepoID
+		}
+	}
+	if repoID == 0 {
+		return false
+	}
+	repo, err := repo_model.GetRepositoryByID(ctx, repoID)
+	return err == nil && repo.OwnerID == ownerID
 }
 
 // RedirectToCurrentSite redirects to first not empty URL which belongs to current site

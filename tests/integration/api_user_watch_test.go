@@ -43,9 +43,11 @@ func TestAPIWatch(t *testing.T) {
 
 	for _, tc := range []struct {
 		name, url, token string
+		isAdmin          bool
 	}{
-		{"GetWatchedRepos", fmt.Sprintf("/api/v1/users/%s/subscriptions", user), token},
-		{"GetMyWatchedRepos", "/api/v1/user/subscriptions", tokenWithRepoScope},
+		{"GetWatchedRepos", fmt.Sprintf("/api/v1/users/%s/subscriptions", user), token, true},
+		{"GetMyWatchedRepos", "/api/v1/user/subscriptions", tokenWithRepoScope, true},
+		{"GetOthersWatchedRepos", fmt.Sprintf("/api/v1/users/%s/subscriptions", user), getUserToken(t, "user4", auth_model.AccessTokenScopeReadUser), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			defer tests.PrintCurrentTest(t)()
@@ -58,6 +60,7 @@ func TestAPIWatch(t *testing.T) {
 			repos := DecodeJSON(t, resp, []api.Repository{})
 			assert.Len(t, repos, 1)
 			assert.Equal(t, repo, repos[0].FullName)
+			assert.Equal(t, tc.isAdmin, repos[0].Permissions.Admin)
 		})
 	}
 

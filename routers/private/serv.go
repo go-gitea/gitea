@@ -133,7 +133,7 @@ func ServCommand(ctx *context.PrivateContext) {
 				owner = repo.Owner
 				results.RepoName = redirectedRepo.Name
 				results.OwnerName = redirectedRepo.OwnerName
-				repoLogName = results.OwnerName + "/" + results.RepoName + util.Iif(results.IsWiki, ".wiki", "")
+				// keep repoLogName as requested: user-facing errors must not reveal the new location before the permission check
 			} else {
 				log.Warn("Repo %s has a redirect to repo with ID %d, but no repo with this ID could be found. Trying without redirect...", repoLogName, redirectedRepoID)
 			}

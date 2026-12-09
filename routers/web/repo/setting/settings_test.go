@@ -81,6 +81,7 @@ func TestCollaborationPost(t *testing.T) {
 		{"AddCollaboratorTwice", "user4", 4},
 		{"InactiveUser", "user9", 9},
 		{"NonExistentUser", "user34", 0},
+		{"HiddenUser", "user31", 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			assert.NoError(t, unittest.PrepareTestDatabase())

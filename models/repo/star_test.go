@@ -4,6 +4,7 @@
 package repo_test
 
 import (
+	"slices"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -12,7 +13,31 @@ import (
 	user_model "gitea.dev/models/user"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestStargazersAndWatchersHideInvisibleUsers(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	hidden := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 31})
+	stranger := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	require.NoError(t, repo_model.StarRepo(t.Context(), hidden, repo, true))
+	require.NoError(t, repo_model.WatchRepoAuto(t.Context(), hidden, repo, true))
+
+	hasHidden := func(users []*user_model.User) bool {
+		return slices.ContainsFunc(users, func(u *user_model.User) bool { return u.ID == hidden.ID })
+	}
+	for _, viewer := range []*user_model.User{nil, stranger, admin, hidden} {
+		visible := viewer != nil && (viewer.IsAdmin || viewer.ID == hidden.ID)
+		gazers, err := repo_model.GetStargazers(t.Context(), repo, viewer, db.ListOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, visible, hasHidden(gazers))
+		watchers, err := repo_model.GetRepoWatchers(t.Context(), repo.ID, viewer, db.ListOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, visible, hasHidden(watchers))
+	}
+}
 
 func TestStarRepo(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
@@ -25,7 +50,7 @@ func TestStarRepo(t *testing.T) {
 	t.Run("Repository_GetStargazers", func(t *testing.T) {
 		// repo with stargazers
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 4})
-		gazers, err := repo_model.GetStargazers(t.Context(), repo, db.ListOptions{Page: 0})
+		gazers, err := repo_model.GetStargazers(t.Context(), repo, nil, db.ListOptions{Page: 0})
 		assert.NoError(t, err)
 		if assert.Len(t, gazers, 1) {
 			assert.Equal(t, int64(2), gazers[0].ID)
@@ -35,7 +60,7 @@ func TestStarRepo(t *testing.T) {
 	t.Run("Repository_GetStargazers2", func(t *testing.T) {
 		// repo with stargazers
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
-		gazers, err := repo_model.GetStargazers(t.Context(), repo, db.ListOptions{Page: 0})
+		gazers, err := repo_model.GetStargazers(t.Context(), repo, nil, db.ListOptions{Page: 0})
 		assert.NoError(t, err)
 		assert.Empty(t, gazers)
 	})
@@ -63,7 +88,7 @@ func TestStarRepo(t *testing.T) {
 		assert.NoError(t, repo_model.ClearRepoStars(t.Context(), repo.ID))
 		unittest.AssertNotExistsBean(t, &repo_model.Star{UID: user.ID, RepoID: repo.ID})
 
-		gazers, err := repo_model.GetStargazers(t.Context(), repo, db.ListOptions{Page: 0})
+		gazers, err := repo_model.GetStargazers(t.Context(), repo, nil, db.ListOptions{Page: 0})
 		assert.NoError(t, err)
 		assert.Empty(t, gazers)
 	})

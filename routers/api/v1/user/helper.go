@@ -15,8 +15,8 @@ func GetUserByPathParam(ctx *context.APIContext, name string) *user_model.User {
 	user, err := user_model.GetUserByName(ctx, username)
 	if err != nil {
 		if user_model.IsErrUserNotExist(err) {
-			if redirectUserID, err2 := user_model.LookupUserRedirect(ctx, username); err2 == nil {
-				context.RedirectToUser(ctx.Base, ctx.Doer, username, redirectUserID)
+			if redirectUser, err2 := context.LookupRedirectUser(ctx, ctx.Doer, username); err2 == nil {
+				context.RedirectToUser(ctx.Base, username, redirectUser)
 			} else {
 				ctx.APIErrorNotFound()
 			}

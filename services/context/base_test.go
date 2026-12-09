@@ -6,18 +6,16 @@ package context
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
-	"gitea.dev/modules/setting"
+	"gitea.dev/models/unittest"
 
 	"github.com/stretchr/testify/assert"
 )
 
 func TestMain(m *testing.M) {
-	setting.IsInTesting = true
-	os.Exit(m.Run())
+	unittest.MainTest(m)
 }
 
 func TestRedirect(t *testing.T) {

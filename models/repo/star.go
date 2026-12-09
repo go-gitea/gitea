@@ -74,10 +74,11 @@ func IsStaring(ctx context.Context, userID, repoID int64) bool {
 	return has
 }
 
-// GetStargazers returns the users that starred the repo.
-func GetStargazers(ctx context.Context, repo *Repository, opts db.ListOptions) ([]*user_model.User, error) {
+// GetStargazers returns the users that starred the repo and are visible to the viewer.
+func GetStargazers(ctx context.Context, repo *Repository, viewer *user_model.User, opts db.ListOptions) ([]*user_model.User, error) {
 	sess := db.GetEngine(ctx).Where("star.repo_id = ?", repo.ID).
-		Join("LEFT", "star", "`user`.id = star.uid")
+		Join("LEFT", "star", "`user`.id = star.uid").
+		And(user_model.IsUserVisibleToViewerCond(viewer))
 	if opts.Page > 0 {
 		db.SetSessionPagination(sess, &opts)
 

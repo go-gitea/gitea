@@ -71,4 +71,9 @@ func TestAPIIssueSubscriptions(t *testing.T) {
 		MakeRequest(t, req, expectedCode)
 		testSubscription(issue5, true)
 	}
+
+	assert.NoError(t, issues_model.CreateOrUpdateIssueWatch(t.Context(), 31, issue1.ID, true))
+	urlStr = fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/subscriptions", issue1Repo.OwnerName, issue1Repo.Name, issue1.Index)
+	assert.NotContains(t, MakeRequest(t, NewRequest(t, "GET", urlStr), http.StatusOK).Body.String(), "user31")
+	assert.Contains(t, MakeRequest(t, NewRequest(t, "GET", urlStr).AddBasicAuth(owner.Name), http.StatusOK).Body.String(), "user31")
 }
