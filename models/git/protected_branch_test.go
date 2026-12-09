@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"gitea.dev/models/db"
+	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -95,6 +96,10 @@ func TestProtectedFilePatterns(t *testing.T) {
 
 func TestProtectedBranchPermissionsAndPriorities(t *testing.T) {
 	setupErr := unittest.PrepareTestDatabase()
+	writePermission := access_model.Permission{}
+	writePermission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypeCode}}, perm.AccessModeWrite)
+	readPermission := access_model.Permission{}
+	readPermission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypeCode}}, perm.AccessModeRead)
 
 	t.Run("CanBypassBranchProtection", func(t *testing.T) {
 		assert.NoError(t, setupErr)
@@ -144,13 +149,18 @@ func TestProtectedBranchPermissionsAndPriorities(t *testing.T) {
 		testBypass(t, false, pb, user, false)
 	})
 
+	t.Run("IsUserMergeWhitelisted", func(t *testing.T) {
+		require.NoError(t, setupErr)
+		pb := &ProtectedBranch{EnableMergeWhitelist: true, MergeWhitelistUserIDs: []int64{4, user_model.ActionsUserID}, MergeWhitelistTeamIDs: []int64{1}}
+		assert.True(t, IsUserMergeWhitelisted(t.Context(), pb, 4, writePermission))
+		assert.False(t, IsUserMergeWhitelisted(t.Context(), pb, 4, readPermission))
+		assert.True(t, IsUserMergeWhitelisted(t.Context(), pb, 2, writePermission))
+		assert.False(t, IsUserMergeWhitelisted(t.Context(), pb, 2, readPermission))
+		assert.True(t, IsUserMergeWhitelisted(t.Context(), pb, user_model.ActionsUserID, readPermission))
+	})
+
 	t.Run("ProtectedBranchCanUserDelete", func(t *testing.T) {
 		require.NoError(t, setupErr)
-		writePermission := access_model.Permission{}
-		writePermission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypeCode}}, perm.AccessModeWrite)
-		readPermission := access_model.Permission{}
-		readPermission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypeCode}}, perm.AccessModeRead)
-
 		for _, user := range []*user_model.User{{ID: 2, Name: "user2"}, user_model.NewActionsUser(), user_model.NewDeployKeyUser()} {
 			t.Run(user.GetDisplayName(), func(t *testing.T) {
 				for _, tt := range []struct {
@@ -291,4 +301,16 @@ func TestNewProtectBranchPriority(t *testing.T) {
 		loaded = unittest.AssertExistsAndLoadBean(t, &ProtectedBranch{ID: pb.ID})
 		assert.Equal(t, ProtectedBranchConfig{}, loaded.ProtectedBranchConfig)
 	})
+}
+
+func TestIsUserOfficialReviewerRevokedAccess(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	isOfficial := func() bool {
+		official, err := IsUserOfficialReviewer(t.Context(), &ProtectedBranch{RepoID: 3, EnableApprovalsWhitelist: true, ApprovalsWhitelistTeamIDs: []int64{2}}, &user_model.User{ID: 4})
+		require.NoError(t, err)
+		return official
+	}
+	assert.True(t, isOfficial())
+	require.NoError(t, organization.RemoveTeamRepo(t.Context(), 2, 3))
+	assert.False(t, isOfficial())
 }

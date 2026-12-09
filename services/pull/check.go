@@ -153,7 +153,7 @@ func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *acc
 		if allowedMerge, err := IsUserAllowedToMerge(ctx, pr, *perm, doer); err != nil {
 			log.Error("Error whilst checking if %-v is allowed to merge %-v: %v", doer, pr, err)
 			return err
-		} else if !allowedMerge {
+		} else if !allowedMerge || mergeCheckType == MergeCheckTypeManually && !perm.CanWrite(unit.TypeCode) { // allowlisted system users pass without write, and no push re-checks it here
 			return ErrNoPermissionToMerge
 		}
 

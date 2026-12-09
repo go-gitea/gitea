@@ -332,6 +332,12 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 		return err
 	}
 
+	oldBase := git.BranchPrefix + oldBranch
+	if !git.IsBranchExist(ctx, pr.BaseRepo, oldBranch) {
+		oldBase = oldSHAs[pr.BaseRepoID] // children of a merged pull request are retargeted after its branch is deleted
+	}
+	diffChanged := isPRDiffChangedFromBase(ctx, pr, oldBase)
+
 	// Update target branch, PR diff and status
 	// This is the same as markPullRequestAsMergeable in check service, but also updates base_branch
 	if pr.Status == issues_model.PullRequestStatusChecking {
@@ -386,8 +392,10 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 			return err
 		}
 
-		_, _, err = CreatePushPullComment(ctx, doer, pr, git.BranchPrefix+pr.BaseBranch, pr.GetGitHeadRefName(), false)
-		return err
+		if _, _, err = CreatePushPullComment(ctx, doer, pr, git.BranchPrefix+pr.BaseBranch, pr.GetGitHeadRefName(), false); err != nil || !diffChanged {
+			return err
+		}
+		return MarkReviewsAsStale(ctx, doer, pr)
 	})
 	if err != nil {
 		return err
@@ -503,7 +511,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 				for _, pr := range headBranchPRs {
 					objectFormat := git.ObjectFormatFromName(pr.BaseRepo.ObjectFormatName)
 					if opts.NewCommitID != "" && opts.NewCommitID != objectFormat.EmptyObjectID().String() {
-						changed, newMergeBase, err := checkIfPRContentChanged(ctx, pr, opts.OldCommitID, opts.NewCommitID)
+						changed, newMergeBase, err := checkIfPRContentChanged(ctx, pr, git.BranchPrefix+pr.BaseBranch, opts.OldCommitID, opts.NewCommitID)
 						if err != nil {
 							log.Error("checkIfPRContentChanged: %v", err)
 							changed = true // approvals must not outlive content that couldn't be compared
@@ -515,20 +523,8 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 							}
 						}
 						if changed {
-							// Mark old reviews as stale if diff to mergebase has changed
-							if err := issues_model.MarkReviewsAsStale(ctx, pr.IssueID); err != nil {
+							if err := MarkReviewsAsStale(ctx, opts.Doer, pr); err != nil {
 								log.Error("MarkReviewsAsStale: %v", err)
-							}
-
-							// dismiss all approval reviews if protected branch rule item enabled.
-							pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
-							if err != nil {
-								log.Error("GetFirstMatchProtectedBranchRule: %v", err)
-							}
-							if pb != nil && pb.DismissStaleApprovals {
-								if err := DismissApprovalReviews(ctx, opts.Doer, pr); err != nil {
-									log.Error("DismissApprovalReviews: %v", err)
-								}
 							}
 						}
 						if err := issues_model.MarkReviewsAsNotStale(ctx, pr.IssueID, opts.NewCommitID); err != nil {
@@ -581,27 +577,51 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 				}
 				continue
 			}
+			if opts.IsSync && isPRDiffChangedFromBase(ctx, pr, opts.OldCommitID) {
+				if err := MarkReviewsAsStale(ctx, opts.Doer, pr); err != nil {
+					log.Error("MarkReviewsAsStale: %v", err)
+				}
+			}
 			StartPullRequestCheckDelayable(ctx, pr)
 		}
 	})
 }
 
-// checkIfPRContentChanged checks if diff to target branch has changed by push
+// checkIfPRContentChanged checks if the diff of newCommitID to the target branch differs from the diff of oldCommitID to oldBase
 // A commit can be considered to leave the PR untouched if the patch/diff with its merge base is unchanged
-func checkIfPRContentChanged(ctx context.Context, pr *issues_model.PullRequest, oldCommitID, newCommitID string) (hasChanged bool, mergeBase string, err error) {
+func checkIfPRContentChanged(ctx context.Context, pr *issues_model.PullRequest, oldBase, oldCommitID, newCommitID string) (hasChanged bool, mergeBase string, err error) {
+	mergeBase, err = git.MergeBase(ctx, pr.BaseRepo, git.BranchPrefix+pr.BaseBranch, pr.GetGitHeadRefName())
+	if errors.Is(err, util.ErrNotExist) {
+		return true, "", nil // the new head shares no history with the base branch, so nothing of the old head is kept
+	} else if err != nil {
+		return false, "", fmt.Errorf("checkIfPRContentChanged: %w", err)
+	}
+	mergeBases, _, err := gitcmd.NewCommand("merge-base", "--all").AddDashesAndList(git.BranchPrefix+pr.BaseBranch, pr.GetGitHeadRefName()).WithRepo(pr.BaseRepo).RunStdString(ctx)
+	if err != nil {
+		return false, mergeBase, fmt.Errorf("checkIfPRContentChanged: %w", err)
+	} else if strings.Count(mergeBases, "\n") > 1 {
+		return true, mergeBase, nil // merging criss-cross history uses a virtual base, so the diff against one merge base can hide changes
+	}
+	oldMergeBase, err := git.MergeBase(ctx, pr.BaseRepo, oldBase, oldCommitID)
+	if errors.Is(err, util.ErrNotExist) {
+		return true, mergeBase, nil
+	} else if err != nil {
+		return false, mergeBase, fmt.Errorf("checkIfPRContentChanged: %w", err)
+	} else if oldMergeBase == mergeBase && oldCommitID == newCommitID {
+		return false, mergeBase, nil
+	}
+
 	prCtx, cancel, err := createTemporaryRepoForPR(ctx, pr) // FIXME: why it still needs to create a temp repo, since the alongside calls like GetDiverging doesn't do so anymore
 	if err != nil {
 		log.Error("CreateTemporaryRepoForPR %-v: %v", pr, err)
-		return false, "", err
+		return false, mergeBase, err
 	}
 	defer cancel()
-
-	mergeBase, err = git.MergeBase(ctx, pr.BaseRepo, pr.BaseBranch, pr.GetGitHeadRefName())
-	if err != nil {
-		return false, "", fmt.Errorf("GetMergeBase: %w", err)
+	if oldCommitID == newCommitID { // only the target moved, merging it in would hide a target commit the head reverted
+		hasChanged, err = isPatchChanged(ctx, prCtx.tmpRepo, oldMergeBase, oldCommitID, mergeBase, newCommitID)
+	} else {
+		hasChanged, err = checkIfHeadContentChanged(ctx, prCtx.tmpRepo, tmpRepoBaseBranch, oldCommitID, newCommitID)
 	}
-
-	hasChanged, err = checkIfHeadContentChanged(ctx, prCtx.tmpRepo, tmpRepoBaseBranch, oldCommitID, newCommitID)
 	return hasChanged, mergeBase, err
 }
 
@@ -629,7 +649,7 @@ func checkIfHeadContentChanged(ctx context.Context, repo git.RepositoryFacade, b
 		if !git.DefaultFeatures().SupportGitMergeTree {
 			var diffs [2]string
 			for i, commitID := range commitIDs {
-				stdout, _, err := gitcmd.NewCommand("diff-tree", "-r").AddDynamicArguments(mergeBases[i], commitID).WithRepo(repo).RunStdString(ctx)
+				stdout, _, err := gitcmd.NewCommand("diff-tree", "-r", "--ignore-submodules=none").AddDynamicArguments(mergeBases[i], commitID).WithRepo(repo).RunStdString(ctx)
 				if err != nil {
 					return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
 				}
@@ -645,7 +665,8 @@ func checkIfHeadContentChanged(ctx context.Context, repo git.RepositoryFacade, b
 		}
 		treeHash = mergedTree
 	}
-	err := gitcmd.NewCommand("diff-tree", "--quiet").AddDynamicArguments(treeHash, newCommitID).WithRepo(repo).RunWithStderr(ctx)
+	// the temporary clone applies the base branch's .gitmodules, whose "ignore" setting must not hide a moved submodule
+	err := gitcmd.NewCommand("diff-tree", "--quiet", "--ignore-submodules=none").AddDynamicArguments(treeHash, newCommitID).WithRepo(repo).RunWithStderr(ctx)
 	switch {
 	case err == nil:
 		return false, nil
@@ -654,6 +675,32 @@ func checkIfHeadContentChanged(ctx context.Context, repo git.RepositoryFacade, b
 	default:
 		return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
 	}
+}
+
+func isPatchChanged(ctx context.Context, repo git.RepositoryFacade, oldMergeBase, oldHead, newMergeBase, newHead string) (bool, error) {
+	oldDiff, _, err := gitcmd.NewCommand("diff-tree", "-r", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none").AddDynamicArguments(oldMergeBase, oldHead).WithRepo(repo).RunStdBytes(ctx)
+	if err != nil {
+		return false, fmt.Errorf("isPatchChanged: %w", err)
+	}
+	newDiff, _, err := gitcmd.NewCommand("diff-tree", "-r", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none").AddDynamicArguments(newMergeBase, newHead).WithRepo(repo).RunStdBytes(ctx)
+	if err != nil {
+		return false, fmt.Errorf("isPatchChanged: %w", err)
+	}
+	return !bytes.Equal(oldDiff, newDiff), nil
+}
+
+func isPRDiffChangedFromBase(ctx context.Context, pr *issues_model.PullRequest, oldBase string) bool {
+	headCommitID, err := git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName())
+	if err != nil {
+		log.Error("isPRDiffChangedFromBase: %v", err)
+		return true
+	}
+	changed, mergeBase, err := checkIfPRContentChanged(ctx, pr, oldBase, headCommitID, headCommitID)
+	if err != nil {
+		log.Error("isPRDiffChangedFromBase: %v", err)
+		return true
+	}
+	return changed && mergeBase != headCommitID // a target branch containing the head has merged the pull request
 }
 
 // PushToBaseRepo fetches the head branch commit into the base repository and points the PR head ref at it.

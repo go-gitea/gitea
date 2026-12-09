@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -333,7 +334,7 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 		if headCommitID == commitID {
 			stale = false
 		} else {
-			stale, _, err = checkIfPRContentChanged(ctx, pr, commitID, headCommitID)
+			stale, _, err = checkIfPRContentChanged(ctx, pr, git.BranchPrefix+pr.BaseBranch, commitID, headCommitID)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -370,7 +371,19 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	return review, comm, nil
 }
 
-// DismissApprovalReviews dismiss all approval reviews because of new commits
+// MarkReviewsAsStale marks the reviews of a changed pull request as stale and dismisses its approvals if the base branch's rule asks for it
+func MarkReviewsAsStale(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) error {
+	if err := issues_model.MarkReviewsAsStale(ctx, pr.IssueID); err != nil {
+		return err
+	}
+	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
+	if err != nil || pb == nil || !pb.DismissStaleApprovals {
+		return err
+	}
+	return DismissApprovalReviews(ctx, doer, pr)
+}
+
+// DismissApprovalReviews dismisses all approval reviews because the pull request changed
 func DismissApprovalReviews(ctx context.Context, doer *user_model.User, pull *issues_model.PullRequest) error {
 	reviews, err := issues_model.FindReviews(ctx, issues_model.FindReviewOptions{
 		ListOptions: db.ListOptionsAll,
@@ -394,7 +407,7 @@ func DismissApprovalReviews(ctx context.Context, doer *user_model.User, pull *is
 
 			comment, err := issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
 				Doer:     doer,
-				Content:  "New commits pushed, approval review dismissed automatically according to repository settings",
+				Content:  "Pull request changed, approval review dismissed automatically according to repository settings",
 				Type:     issues_model.CommentTypeDismissReview,
 				ReviewID: review.ID,
 				Issue:    review.Issue,

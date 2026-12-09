@@ -10,6 +10,7 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -403,7 +404,7 @@ func TestRecalculateReviewsOfficial(t *testing.T) {
 	// PR #2 targets repo1's "master" branch. Simulate an approval that became
 	// official while the PR targeted an unprotected branch.
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 3})
-	reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 40})
 	review, err := issues_model.CreateReview(t.Context(), issues_model.CreateReviewOptions{
 		Type:     issues_model.ReviewTypeApprove,
 		Issue:    issue,
@@ -437,6 +438,12 @@ func TestRecalculateReviewsOfficial(t *testing.T) {
 	assert.NoError(t, issues_model.RecalculateReviewsOfficial(t.Context(), issue))
 	review = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID})
 	assert.True(t, review.Official)
+
+	assert.NoError(t, issue.LoadPullRequest(t.Context()))
+	assert.EqualValues(t, 1, issues_model.GetGrantedApprovalsCount(t.Context(), rule, issue.PullRequest))
+	_, err = db.GetEngine(t.Context()).Delete(&access_model.Access{UserID: reviewer.ID, RepoID: issue.RepoID})
+	assert.NoError(t, err)
+	assert.EqualValues(t, 0, issues_model.GetGrantedApprovalsCount(t.Context(), rule, issue.PullRequest))
 }
 
 func TestTeamReviewRequestOfficial(t *testing.T) {
@@ -451,4 +458,30 @@ func TestTeamReviewRequestOfficial(t *testing.T) {
 	assert.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: issue.RepoID, RuleName: "master", EnableApprovalsWhitelist: true}))
 	assert.NoError(t, issues_model.RecalculateReviewsOfficial(t.Context(), issue))
 	assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: comment.ReviewID}).Official)
+}
+
+func TestAddReviewRequestKeepsRejectionOfficial(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 8})
+	assert.NoError(t, issue.LoadRepo(t.Context()))
+	assert.NoError(t, issue.LoadPullRequest(t.Context()))
+	reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 12})
+	rule := &git_model.ProtectedBranch{BlockOnRejectedReviews: true}
+
+	reject, _, err := issues_model.SubmitReview(t.Context(), reviewer, issue, issues_model.ReviewTypeReject, "no", "", false, nil)
+	assert.NoError(t, err)
+	_, err = issues_model.AddReviewRequest(t.Context(), issue, reviewer, reviewer, false)
+	assert.NoError(t, err)
+	assert.True(t, issues_model.MergeBlockedByRejectedReview(t.Context(), rule, issue.PullRequest))
+	_, _, err = issues_model.SubmitReview(t.Context(), reviewer, issue, issues_model.ReviewTypeComment, "still no", "", false, nil)
+	assert.NoError(t, err)
+	assert.True(t, issues_model.MergeBlockedByRejectedReview(t.Context(), rule, issue.PullRequest))
+
+	approve, _, err := issues_model.SubmitReview(t.Context(), reviewer, issue, issues_model.ReviewTypeApprove, "", "", false, nil)
+	assert.NoError(t, err)
+	_, err = issues_model.AddReviewRequest(t.Context(), issue, reviewer, reviewer, false)
+	assert.NoError(t, err)
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: approve.ID}).Official)
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: reject.ID}).Official)
 }

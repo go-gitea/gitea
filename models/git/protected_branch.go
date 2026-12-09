@@ -278,16 +278,16 @@ func (protectBranch *ProtectedBranch) CanUserDelete(ctx context.Context, user *u
 
 // IsUserMergeWhitelisted checks if some user is whitelisted to merge to this branch
 func IsUserMergeWhitelisted(ctx context.Context, protectBranch *ProtectedBranch, userID int64, permissionInRepo access_model.Permission) bool {
+	canWrite := permissionInRepo.CanWrite(unit.TypeCode)
 	if !protectBranch.EnableMergeWhitelist {
-		// Then we need to fall back on whether the user has write permission
-		return permissionInRepo.CanWrite(unit.TypeCode)
+		return canWrite
 	}
 
 	if slices.Contains(protectBranch.MergeWhitelistUserIDs, userID) {
-		return true
+		return canWrite || userID == user_model.ActionsUserID || userID == user_model.DeployKeyUserID // system users are exempt as on save, not every caller resolves their permission
 	}
 
-	if len(protectBranch.MergeWhitelistTeamIDs) == 0 {
+	if !canWrite || len(protectBranch.MergeWhitelistTeamIDs) == 0 {
 		return false
 	}
 
@@ -324,10 +324,10 @@ func CanBypassBranchProtection(ctx context.Context, protectBranch *ProtectedBran
 
 // IsUserOfficialReviewer check if user is official reviewer for the branch (counts towards required approvals)
 func IsUserOfficialReviewer(ctx context.Context, protectBranch *ProtectedBranch, user *user_model.User) (bool, error) {
-	repo, err := repo_model.GetRepositoryByID(ctx, protectBranch.RepoID)
-	if err != nil {
+	if err := protectBranch.LoadRepo(ctx); err != nil {
 		return false, err
 	}
+	repo := protectBranch.Repo
 
 	if !protectBranch.EnableApprovalsWhitelist {
 		// Anyone with write access is considered official reviewer
@@ -338,16 +338,22 @@ func IsUserOfficialReviewer(ctx context.Context, protectBranch *ProtectedBranch,
 		return writeAccess, nil
 	}
 
+	// the allowlist is only checked against repository access when the rule is saved, so check it again
 	if slices.Contains(protectBranch.ApprovalsWhitelistUserIDs, user.ID) {
-		return true, nil
+		prUserIDs, err := access_model.GetUserIDsWithAnyUnitAccess(ctx, repo, perm.AccessModeRead, unit.TypePullRequests)
+		if err != nil {
+			return false, err
+		}
+		if prUserIDs.Contains(user.ID) {
+			return true, nil
+		}
 	}
 
-	inTeam, err := organization.IsUserInTeams(ctx, user.ID, protectBranch.ApprovalsWhitelistTeamIDs)
+	teamIDs, err := updateTeamWhitelist(ctx, repo, nil, protectBranch.ApprovalsWhitelistTeamIDs)
 	if err != nil {
 		return false, err
 	}
-
-	return inTeam, nil
+	return organization.IsUserInTeams(ctx, user.ID, teamIDs)
 }
 
 type protectedFilePattern struct{ glob.Glob }

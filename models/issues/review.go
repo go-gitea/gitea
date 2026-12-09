@@ -327,7 +327,20 @@ func updateReviewerOfficial(ctx context.Context, issueID, reviewerID int64, offi
 	} else if err != nil {
 		return err
 	}
-	_, err = db.GetEngine(ctx).ID(latest.ID).NoAutoTime().Cols("official").Update(&Review{Official: true})
+	ids := []int64{latest.ID}
+	if latest.Type == ReviewTypeRequest {
+		// a review request suspends an approval, but a rejection keeps blocking until the reviewer answers or it is dismissed
+		verdict := new(Review)
+		has, err := db.GetEngine(ctx).Where(builder.Eq{"issue_id": issueID, "reviewer_id": reviewerID, "original_author_id": 0}).
+			And(builder.In("type", ReviewTypeApprove, ReviewTypeReject)).Desc("id").Get(verdict)
+		if err != nil {
+			return err
+		}
+		if has && verdict.Type == ReviewTypeReject {
+			ids = append(ids, verdict.ID)
+		}
+	}
+	_, err = db.GetEngine(ctx).In("id", ids).NoAutoTime().Cols("official").Update(&Review{Official: true})
 	return err
 }
 

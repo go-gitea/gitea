@@ -791,13 +791,36 @@ func GetGrantedApprovalsCount(ctx context.Context, protectBranch *git_model.Prot
 	if protectBranch.IgnoreStaleApprovals {
 		sess = sess.And("stale = ?", false)
 	}
-	approvals, err := sess.Count(new(Review))
-	if err != nil {
+	var approvals []*Review
+	if err := sess.Find(&approvals); err != nil {
 		log.Error("GetGrantedApprovalsCount: %v", err)
 		return 0
 	}
 
-	return approvals
+	// the official flag is set when the review is submitted, so check that the reviewer may still approve
+	var count int64
+	for _, approval := range approvals {
+		if approval.OriginalAuthorID != 0 {
+			count++ // migrated, there is no local reviewer to check
+			continue
+		}
+		reviewer, err := user_model.GetUserByID(ctx, approval.ReviewerID)
+		if user_model.IsErrUserNotExist(err) {
+			continue
+		} else if err != nil {
+			log.Error("GetGrantedApprovalsCount: %v", err)
+			return 0
+		}
+		official, err := git_model.IsUserOfficialReviewer(ctx, protectBranch, reviewer)
+		if err != nil {
+			log.Error("GetGrantedApprovalsCount: %v", err)
+			return 0
+		}
+		if official {
+			count++
+		}
+	}
+	return count
 }
 
 // MergeBlockedByRejectedReview returns true if merge is blocked by rejected reviews
