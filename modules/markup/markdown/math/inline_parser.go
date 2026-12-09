@@ -11,6 +11,8 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
+var inlineScanCostKey = parser.NewContextKey()
+
 type inlineParser struct {
 	trigger              []byte
 	endBytesSingleDollar []byte
@@ -110,9 +112,12 @@ func (parser *inlineParser) Parse(parent ast.Node, block text.Reader, pc parser.
 	opener := startMarkLen
 
 	// Now look for an ending line
+	scanCost, _ := pc.Get(inlineScanCostKey).(int)
+	scanEnd := min(len(line), opener+(1024*1024-scanCost)/len(stopMark)) // per-document budget of bytes compared by failed stop mark searches, which are quadratic on lines of unclosed start marks
 	depth := 0
 	ender := -1
-	for i := opener; i < len(line); i++ {
+	i := opener
+	for ; i < scanEnd; i++ {
 		if depth == 0 && bytes.HasPrefix(line[i:], stopMark) {
 			succeedingCharacter := byte(0)
 			if i+len(stopMark) < len(line) {
@@ -141,6 +146,7 @@ func (parser *inlineParser) Parse(parent ast.Node, block text.Reader, pc parser.
 		}
 	}
 	if ender == -1 {
+		pc.Set(inlineScanCostKey, scanCost+(i-opener)*len(stopMark))
 		return nil
 	}
 

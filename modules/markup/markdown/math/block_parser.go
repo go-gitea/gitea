@@ -53,6 +53,7 @@ func (b *blockParser) Open(parent ast.Node, reader text.Reader, pc parser.Contex
 	}
 
 	node := NewBlock(dollars, pos)
+	contentStart := segment.Start - segment.Padding + pos + 2 // "line" starts with "segment.Padding" virtual spaces that are not in the source
 
 	// Now we need to check if the ending block is on the segment...
 	endBytes := giteaUtil.Iif(dollars, b.endBytesDollars, b.endBytesSquare)
@@ -64,9 +65,7 @@ func (b *blockParser) Open(parent ast.Node, reader text.Reader, pc parser.Contex
 				return nil, parser.NoChildren
 			}
 		}
-		segment.Start += pos + 2
-		segment.Stop = segment.Start + idx
-		node.Lines().Append(segment)
+		node.Lines().Append(text.NewSegment(contentStart, contentStart+idx))
 		node.Closed = true
 		node.Inline = true
 		return node, parser.Close | parser.NoChildren
@@ -79,8 +78,7 @@ func (b *blockParser) Open(parent ast.Node, reader text.Reader, pc parser.Contex
 		}
 	}
 
-	segment.Start += pos + 2
-	node.Lines().Append(segment)
+	node.Lines().Append(text.NewSegment(contentStart, segment.Stop))
 	return node, parser.NoChildren
 }
 
@@ -103,9 +101,8 @@ func (b *blockParser) Continue(node ast.Node, reader text.Reader, pc parser.Cont
 			}
 		}
 	}
-	start := segment.Start + giteaUtil.Iif(pos > block.Indent, block.Indent, pos)
-	seg := text.NewSegmentPadding(start, segment.Stop, segment.Padding)
-	node.Lines().Append(seg)
+	indent := min(pos, block.Indent) // the line's virtual padding spaces come first, only the rest is in the source
+	node.Lines().Append(text.NewSegmentPadding(segment.Start+max(indent-segment.Padding, 0), segment.Stop, max(segment.Padding-indent, 0)))
 	return parser.Continue | parser.NoChildren
 }
 

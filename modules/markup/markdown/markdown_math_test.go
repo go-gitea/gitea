@@ -125,6 +125,18 @@ func TestMathRender(t *testing.T) {
 			assert.Equal(t, test.expected, string(res))
 		})
 	}
+
+	render := func(input string) string {
+		res, err := RenderString(markup.NewTestRenderContext(), input)
+		assert.NoError(t, err)
+		return string(res)
+	}
+	for _, unclosed := range []string{"}$", "${", "$${", "$` ", `\(`} {
+		assert.Contains(t, render(strings.Repeat(unclosed, 100)+"\n\n$a$"), "language-math", "input: %s", unclosed)
+		assert.NotContains(t, render(strings.Repeat(unclosed, 4096)+"\n\n$a$"), "language-math", "input: %s", unclosed)
+	}
+	assert.Contains(t, render("$"+strings.Repeat("`", 20)+" "+strings.Repeat("`", 10)+" "+strings.Repeat("`", 20)+"$"), "language-math")
+	assert.NotContains(t, render("$"+strings.Repeat("`", 2000)+" "+strings.Repeat("`", 1000)+" "+strings.Repeat("`", 2000)+"$"), "language-math")
 }
 
 func TestMathRenderBlockIndent(t *testing.T) {
@@ -246,6 +258,20 @@ x
 </li>
 <li>b</li>
 </ol>
+`,
+		},
+		{
+			"quote-tab",
+			">\t$$ x $$\n>\t$$\n>\t\n>\t$$\n> $$\n>\tb\n> $$\n",
+			`<blockquote>
+<code class="language-math"> x </code>
+<pre class="code-block is-loading"><code class="language-math">
+
+</code></pre>
+<pre class="code-block is-loading"><code class="language-math">
+  b
+</code></pre>
+</blockquote>
 `,
 		},
 		{

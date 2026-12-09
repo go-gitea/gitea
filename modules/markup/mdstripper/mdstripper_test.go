@@ -67,6 +67,11 @@ A HIDDEN ` + "`" + `GHOST` + "`" + ` IN THIS LINE.
 			},
 			[]string{},
 		},
+		{
+			"http: see https://example.com",
+			[]string{"http: see"},
+			[]string{"https://example.com"},
+		},
 	}
 
 	for _, test := range list {
