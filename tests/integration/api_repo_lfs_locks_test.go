@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	auth_model "gitea.dev/models/auth"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -50,7 +51,7 @@ func TestAPILFSLocks(t *testing.T) {
 		req.Header.Set("Accept", lfs.MediaType)
 		resp := MakeRequest(t, req, http.StatusUnauthorized)
 		lfsLockError := DecodeJSON(t, resp, &api.LFSLockError{})
-		assert.Equal(t, "You must have pull access to list locks", lfsLockError.Message)
+		assert.Equal(t, "Unauthorized", lfsLockError.Message)
 	})
 
 	t.Run("Logged", func(t *testing.T) {
@@ -59,6 +60,7 @@ func TestAPILFSLocks(t *testing.T) {
 		user4 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}) // in org 3
 
 		repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		repo2 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
 		repo3 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3}) // own by org 3
 
 		tests := []struct {
@@ -73,8 +75,10 @@ func TestAPILFSLocks(t *testing.T) {
 			{user: user2, repo: repo1, path: "path/test", httpResult: http.StatusConflict},
 			{user: user2, repo: repo1, path: "Foo/BaR.zip", httpResult: http.StatusConflict},
 			{user: user2, repo: repo1, path: "Foo/Test/../subFOlder/../Relative/../BaR.zip", httpResult: http.StatusConflict},
-			{user: user4, repo: repo1, path: "FoO/BaR.zip", httpResult: http.StatusUnauthorized},
-			{user: user4, repo: repo1, path: "path/test-user4", httpResult: http.StatusUnauthorized},
+			{user: user4, repo: repo1, path: "FoO/BaR.zip", httpResult: http.StatusForbidden},
+			{user: user4, repo: repo1, path: "path/test-user4", httpResult: http.StatusForbidden},
+			{user: user4, repo: repo2, path: "foo", httpResult: http.StatusNotFound},
+			{user: user4, repo: &repo_model.Repository{OwnerName: "user2", Name: "no-such-repo"}, path: "foo", httpResult: http.StatusNotFound},
 			{user: user2, repo: repo1, path: "patH/Test-user4", httpResult: http.StatusCreated, addTime: []int{0}},
 			{user: user2, repo: repo1, path: "some/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/path", httpResult: http.StatusCreated, addTime: []int{0}},
 
@@ -124,6 +128,10 @@ func TestAPILFSLocks(t *testing.T) {
 				}
 			}
 		}
+
+		token := getTokenForLoggedInUser(t, sessions[user4.Name], auth_model.AccessTokenScopeReadUser)
+		req := NewRequestf(t, "GET", "/%s.git/info/lfs/locks", repo2.FullName()).AddBasicAuth(user4.Name, token).SetHeader("Accept", lfs.MediaType)
+		MakeRequest(t, req, http.StatusNotFound)
 
 		// check creation
 		for _, test := range resultsTests {

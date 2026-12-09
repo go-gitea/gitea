@@ -121,6 +121,20 @@ func TestAuthenticate(t *testing.T) {
 		_, err = handleLFSToken(ctx, getUserToken("upload", doer.ID, repo1, doer.ExtDoerData.EncodeToString()), repo1, perm_model.AccessModeWrite)
 		assert.ErrorContains(t, err, "no permission to access the repository")
 	})
+
+	t.Run("getAuthenticatedRepository hides existence", func(t *testing.T) {
+		for repoName, signedInStatus := range map[string]int{"repo1": http.StatusForbidden, "repo2": http.StatusNotFound, "no-such-repo": http.StatusNotFound} {
+			ctx, resp := contexttest.MockContext(t, "/")
+			assert.Nil(t, getAuthenticatedRepository(ctx, &requestContext{User: "user2", Repo: repoName}, false, true))
+			assert.Equal(t, http.StatusUnauthorized, resp.Code, repoName)
+			assert.Equal(t, `Basic realm="gitea-lfs"`, resp.Header().Get("WWW-Authenticate"), repoName)
+
+			ctx, resp = contexttest.MockContext(t, "/")
+			contexttest.LoadUser(t, ctx, 5)
+			assert.Nil(t, getAuthenticatedRepository(ctx, &requestContext{User: "user2", Repo: repoName}, false, true))
+			assert.Equal(t, signedInStatus, resp.Code, repoName)
+		}
+	})
 }
 
 func TestBatchHandlerBodyLimit(t *testing.T) {

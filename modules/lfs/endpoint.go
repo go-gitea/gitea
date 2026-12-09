@@ -75,15 +75,12 @@ func endpointFromURL(rawurl string) *url.URL {
 	case "file":
 		return u
 	default:
-		if _, err := os.Stat(rawurl); err == nil {
-			return endpointFromLocalPath(rawurl)
-		}
-
 		log.Error("lfs.endpointFromUrl: unknown url")
 		return nil
 	}
 }
 
+// must not fail for a missing path, callers resolve it before checking whether local paths are allowed
 func endpointFromLocalPath(path string) *url.URL {
 	var slash string
 	if abs, err := filepath.Abs(path); err == nil {
@@ -103,8 +100,6 @@ func endpointFromLocalPath(path string) *url.URL {
 
 	if _, err := os.Stat(gitpath); err == nil {
 		path = gitpath
-	} else if _, err := os.Stat(path); err != nil {
-		return nil
 	}
 
 	path = "file://" + slash + util.PathEscapeSegments(filepath.ToSlash(path))

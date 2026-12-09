@@ -91,7 +91,7 @@ func TestDetermineLocalEndpoint(t *testing.T) {
 		{
 			cloneurl: "",
 			lfsurl:   "/does/not/exist",
-			expected: nil,
+			expected: str2url("file:///does/not/exist"),
 		},
 		// case 10
 		{

@@ -1256,7 +1256,10 @@ func CompareAndPullRequestPost(ctx *context.Context) {
 	repo := ctx.Repo.Repository
 	comparePageInfo := newComparePageInfo()
 	err := comparePageInfo.parseCompareInfo(ctx, ctx.PathParam("*"))
-	if err != nil {
+	if errors.Is(err, util.ErrNotExist) {
+		ctx.JSONErrorNotFound() // the same response for a missing and an inaccessible head repo, to not leak its existence
+		return
+	} else if err != nil {
 		ctx.JSONErrorAuto(err)
 		return
 	}

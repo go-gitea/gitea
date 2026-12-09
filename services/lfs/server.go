@@ -215,7 +215,7 @@ func BatchHandler(ctx *context.Context) {
 
 	rc := getRequestContext(ctx)
 
-	repository := getAuthenticatedRepository(ctx, rc, isUpload)
+	repository := getAuthenticatedRepository(ctx, rc, false, isUpload)
 	if repository == nil {
 		return
 	}
@@ -322,7 +322,7 @@ func UploadHandler(ctx *context.Context) {
 		return
 	}
 
-	repository := getAuthenticatedRepository(ctx, rc, true)
+	repository := getAuthenticatedRepository(ctx, rc, false, true)
 	if repository == nil {
 		return
 	}
@@ -447,7 +447,7 @@ func getAuthenticatedMeta(ctx *context.Context, rc *requestContext, p lfs_module
 		return nil
 	}
 
-	repository := getAuthenticatedRepository(ctx, rc, requireWrite)
+	repository := getAuthenticatedRepository(ctx, rc, false, requireWrite)
 	if repository == nil {
 		return nil
 	}
@@ -462,16 +462,23 @@ func getAuthenticatedMeta(ctx *context.Context, rc *requestContext, p lfs_module
 	return meta
 }
 
-func getAuthenticatedRepository(ctx *context.Context, rc *requestContext, requireWrite bool) *repo_model.Repository {
+func getAuthenticatedRepository(ctx *context.Context, rc *requestContext, requireSigned, requireWrite bool) *repo_model.Repository {
 	repository, err := repo_model.GetRepositoryByOwnerAndName(ctx, rc.User, rc.Repo)
-	if err != nil {
+	if err != nil && !repo_model.IsErrRepoNotExist(err) {
 		log.Error("Unable to get repository: %s/%s Error: %v", rc.User, rc.Repo, err)
-		writeStatus(ctx, http.StatusNotFound)
+		writeStatus(ctx, http.StatusInternalServerError)
 		return nil
 	}
 
-	if !authenticate(ctx, repository, rc.Authorization, false, requireWrite) {
-		requireAuth(ctx)
+	// missing and inaccessible repos must look alike, signed-in clients get 404 since git-lfs erases credentials on 401
+	if err != nil || !authenticate(ctx, repository, rc.Authorization, requireSigned, requireWrite) {
+		if !ctx.IsSigned {
+			requireAuth(ctx)
+		} else if requireWrite && repository != nil && authenticate(ctx, repository, rc.Authorization, false, false) {
+			writeStatus(ctx, http.StatusForbidden) // readers already know the repo exists
+		} else {
+			writeStatus(ctx, http.StatusNotFound)
+		}
 		return nil
 	}
 

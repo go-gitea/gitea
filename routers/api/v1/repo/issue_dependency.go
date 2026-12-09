@@ -175,12 +175,7 @@ func CreateIssueDependency(ctx *context.APIContext) {
 
 	// and <Form> represents the dependency
 	form := web.GetForm[*api.IssueMeta](ctx)
-	dependency := getFormIssue(ctx, form)
-	if ctx.Written() {
-		return
-	}
-
-	dependencyPerm := getPermissionForRepo(ctx, dependency.Repo)
+	dependency, dependencyPerm := getFormIssue(ctx, form)
 	if ctx.Written() {
 		return
 	}
@@ -234,12 +229,7 @@ func RemoveIssueDependency(ctx *context.APIContext) {
 
 	// and <Form> represents the dependency
 	form := web.GetForm[*api.IssueMeta](ctx)
-	dependency := getFormIssue(ctx, form)
-	if ctx.Written() {
-		return
-	}
-
-	dependencyPerm := getPermissionForRepo(ctx, dependency.Repo)
+	dependency, dependencyPerm := getFormIssue(ctx, form)
 	if ctx.Written() {
 		return
 	}
@@ -386,12 +376,7 @@ func CreateIssueBlocking(ctx *context.APIContext) {
 	}
 
 	form := web.GetForm[*api.IssueMeta](ctx)
-	target := getFormIssue(ctx, form)
-	if ctx.Written() {
-		return
-	}
-
-	targetPerm := getPermissionForRepo(ctx, target.Repo)
+	target, targetPerm := getFormIssue(ctx, form)
 	if ctx.Written() {
 		return
 	}
@@ -443,12 +428,7 @@ func RemoveIssueBlocking(ctx *context.APIContext) {
 	}
 
 	form := web.GetForm[*api.IssueMeta](ctx)
-	target := getFormIssue(ctx, form)
-	if ctx.Written() {
-		return
-	}
-
-	targetPerm := getPermissionForRepo(ctx, target.Repo)
+	target, targetPerm := getFormIssue(ctx, form)
 	if ctx.Written() {
 		return
 	}
@@ -461,44 +441,43 @@ func RemoveIssueBlocking(ctx *context.APIContext) {
 	ctx.JSON(http.StatusCreated, convert.ToAPIIssue(ctx, ctx.Doer, dependency))
 }
 
-func getFormIssue(ctx *context.APIContext, form *api.IssueMeta) *issues_model.Issue {
-	var repo *repo_model.Repository
+func getFormIssue(ctx *context.APIContext, form *api.IssueMeta) (*issues_model.Issue, *access_model.Permission) {
+	repo, perm := ctx.Repo.Repository, &ctx.Repo.Permission
 	if form.Owner != ctx.Repo.Repository.OwnerName || form.Name != ctx.Repo.Repository.Name {
 		if !setting.Service.AllowCrossRepositoryDependencies {
 			ctx.JSON(http.StatusBadRequest, "CrossRepositoryDependencies not enabled")
-			return nil
+			return nil, nil
 		}
 		var err error
 		repo, err = repo_model.GetRepositoryByOwnerAndName(ctx, form.Owner, form.Name)
-		if err != nil {
-			ctx.APIErrorAuto(err)
-			return nil
+		if err != nil && !repo_model.IsErrRepoNotExist(err) {
+			ctx.APIErrorInternal(err)
+			return nil, nil
 		}
-	} else {
-		repo = ctx.Repo.Repository
+		if repo != nil && repo.ID != ctx.Repo.Repository.ID {
+			repoPerm, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
+			if err != nil {
+				ctx.APIErrorInternal(err)
+				return nil, nil
+			}
+			perm = &repoPerm
+		}
+		if repo == nil || !perm.HasAnyUnitAccessOrPublicAccess() { // check access before the issue lookup, so an inaccessible repo looks missing
+			ctx.APIErrorNotFound()
+			return nil, nil
+		}
 	}
 
 	issue, err := issues_model.GetIssueByIndex(ctx, repo.ID, form.Index)
-	if err != nil {
-		ctx.APIErrorAuto(err)
-		return nil
+	if issues_model.IsErrIssueNotExist(err) {
+		ctx.APIErrorNotFound()
+		return nil, nil
+	} else if err != nil {
+		ctx.APIErrorInternal(err)
+		return nil, nil
 	}
 	issue.Repo = repo
-	return issue
-}
-
-func getPermissionForRepo(ctx *context.APIContext, repo *repo_model.Repository) *access_model.Permission {
-	if repo.ID == ctx.Repo.Repository.ID {
-		return &ctx.Repo.Permission
-	}
-
-	perm, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return nil
-	}
-
-	return &perm
+	return issue, perm
 }
 
 func createIssueDependency(ctx *context.APIContext, target, dependency *issues_model.Issue, targetPerm, dependencyPerm access_model.Permission) {

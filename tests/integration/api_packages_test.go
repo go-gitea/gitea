@@ -465,18 +465,25 @@ func TestPackageAccess(t *testing.T) {
 			{inactive, http.StatusOK},
 			{user, http.StatusOK},
 			{limitedUser, http.StatusOK},
-			{privateUser, http.StatusForbidden},
+			{privateUser, http.StatusNotFound},
 			{privateOrgMember, http.StatusOK},
 			{limitedOrgMember, http.StatusOK},
 			{publicOrgMember, http.StatusOK},
-			{privateOrgNoMember, http.StatusForbidden},
+			{privateOrgNoMember, http.StatusNotFound},
 			{limitedOrgNoMember, http.StatusOK},
 			{publicOrgNoMember, http.StatusOK},
 		} {
 			req := NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name).
 				AddTokenAuth(tokenReadPackage)
 			MakeRequest(t, req, target.ExpectedStatus)
+			if target.ExpectedStatus == http.StatusNotFound {
+				req = NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name+"/generic/missing").AddTokenAuth(tokenReadPackage)
+				assert.Equal(t, "user not found", DecodeJSON(t, MakeRequest(t, req, http.StatusNotFound), &api.APIError{}).Message)
+			}
 		}
+
+		adminTokenReadPackage := getTokenForLoggedInUser(t, loginUser(t, admin.Name), auth_model.AccessTokenScopeReadPackage)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/"+privateUser.Name).AddTokenAuth(adminTokenReadPackage), http.StatusForbidden)
 	})
 
 	t.Run("DisabledAdmin", func(t *testing.T) {

@@ -103,6 +103,19 @@ func TestAPICompareBranches(t *testing.T) {
 			require.NotNil(t, apiResp.MergeBaseCommit)
 			assert.Equal(t, setting.AppURL+"user12/repo10/commit/65f1bf27bc3bf70f64657658635e66094edbcb4d", apiResp.MergeBaseCommit.HTMLURL)
 		})
+
+		t.Run("HiddenHeadRepo", func(t *testing.T) {
+			defer tests.PrintCurrentTest(t)()
+
+			respHidden := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/compare/master...user2/repo2:master"), http.StatusNotFound)
+			respMissing := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/compare/master...user2/no-such-repo:master"), http.StatusNotFound)
+			assert.Equal(t, respMissing.Body.String(), respHidden.Body.String())
+
+			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), &repo_model.Repository{ID: 11, IsPrivate: true}, "is_private"))
+			respHidden = MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user12/repo10/compare/master...user13:master"), http.StatusNotFound)
+			respNoFork := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user12/repo10/compare/master...user2:master"), http.StatusNotFound)
+			assert.Equal(t, respHidden.Body.String(), respNoFork.Body.String())
+		})
 	})
 }
 

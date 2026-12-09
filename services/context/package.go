@@ -58,7 +58,7 @@ func packageAssignment(ctx *packageAssignmentCtx, errCb func(error)) *Package {
 	}
 	packageType := ctx.PathParam("type")
 	name := ctx.PathParam("name")
-	if packageType == "" || name == "" {
+	if packageType == "" || name == "" || accessMode < perm.AccessModeRead { // without read access a lookup would reveal whether the package exists
 		return pkg
 	}
 

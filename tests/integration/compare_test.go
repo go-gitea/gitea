@@ -301,6 +301,13 @@ Hello from 2
 			assert.Contains(t, MakeRequest(t, req, http.StatusOK).Body.String(), `"merge_base_commit":null`)
 		}
 	})
+
+	t.Run("HiddenHeadRepo", func(t *testing.T) {
+		session := loginUser(t, "user4")
+		respHidden := session.MakeRequest(t, NewRequest(t, "POST", "/user2/repo1/compare/master...user2/repo2:master"), http.StatusNotFound)
+		respMissing := session.MakeRequest(t, NewRequest(t, "POST", "/user2/repo1/compare/master...user2/no-such-repo:master"), http.StatusNotFound)
+		assert.JSONEq(t, respMissing.Body.String(), respHidden.Body.String())
+	})
 }
 
 func TestCompareCodeExpand(t *testing.T) {

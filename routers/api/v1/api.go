@@ -243,6 +243,10 @@ func doerNeedTwoFactorAuth(ctx gocontext.Context, doer *user_model.User) (bool, 
 
 func reqPackageAccess(accessMode perm.AccessMode) func(ctx *context.APIContext) {
 	return func(ctx *context.APIContext) {
+		if ctx.Package.AccessMode < perm.AccessModeRead && !user_model.IsUserVisibleToViewer(ctx, ctx.Package.Owner, ctx.Doer) {
+			ctx.APIErrorNotFound("user not found") // same as a missing owner
+			return
+		}
 		if ctx.Package.AccessMode < accessMode {
 			ctx.APIError(http.StatusForbidden, "user should have specific permission or be a site admin")
 			return
