@@ -7,6 +7,8 @@ package migrations
 import (
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,6 +21,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/graceful"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/optional"
@@ -355,16 +358,19 @@ func TestGiteaUploadForkPullRequestHeadInRepository(t *testing.T) {
 	head, err := uploader.updateGitForPullRequest(ctx, pr)
 	require.NoError(t, err)
 	assert.Equal(t, "fork-owner/feature", head)
-	assert.True(t, uploader.gitRepo.IsBranchExist(ctx, "fork-owner/feature"))
-	branchCommitID, err := uploader.gitRepo.GetBranchCommitID(ctx, "fork-owner/feature")
-	require.NoError(t, err)
-	assert.Equal(t, headCommitID, branchCommitID)
+	assert.False(t, uploader.gitRepo.IsBranchExist(ctx, "fork-owner/feature"))
 	refCommitID, err := uploader.gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 	require.NoError(t, err)
 	assert.Equal(t, headCommitID, refCommitID)
 	remotes, _, err := gitcmd.NewCommand("remote").WithRepo(repo).RunStdString(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, strings.TrimSpace(remotes), "no remote is added for a local head")
+
+	dumpedPR := &base.PullRequest{Number: 98, State: "open", EnsuredSafe: true, Base: pr.Base}
+	dumpedPR.Head = base.PullRequestBranch{OwnerName: "fork-owner", RepoName: "repo", Ref: repo.DefaultBranch, CloneURL: gitrepo.RepoLocalPath(repo)}
+	require.NoError(t, (&RepositoryDumper{gitRepo: uploader.gitRepo, prHeadCache: map[string]string{}}).handlePullRequest(ctx, dumpedPR))
+	assert.False(t, uploader.gitRepo.IsBranchExist(ctx, "fork-owner/"+repo.DefaultBranch))
+	assert.Equal(t, headCommitID, dumpedPR.Head.SHA)
 }
 
 func TestGiteaUploadReviewCommentsWithoutHead(t *testing.T) {
@@ -405,4 +411,48 @@ func TestGiteaUploadReviewCommentsWithoutHead(t *testing.T) {
 	reviewsAfter, err := issues_model.CountReviews(ctx, opts)
 	require.NoError(t, err)
 	assert.Equal(t, reviewsBefore, reviewsAfter) // no empty review is left behind
+}
+
+func TestGiteaUploadPullRequestFlowUntrustedHead(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	uploader := NewGiteaLocalUploader(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1}), repo.OwnerName, repo.Name)
+	uploader.repo = repo
+
+	newPR := func(headOwner, headRef string) *base.PullRequest {
+		return &base.PullRequest{
+			Head:        base.PullRequestBranch{OwnerName: headOwner, Ref: headRef},
+			Base:        base.PullRequestBranch{OwnerName: repo.OwnerName},
+			EnsuredSafe: true,
+		}
+	}
+	flowOf := func(pr *base.PullRequest) issues_model.PullRequestFlow {
+		gpr, err := uploader.newPullRequest(ctx, pr)
+		require.NoError(t, err)
+		return gpr.Flow
+	}
+	dumpedFork := newPR("fork-owner", "feature")
+	require.NoError(t, (&RepositoryDumper{}).handlePullRequest(ctx, dumpedFork))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/version":
+			_, _ = w.Write([]byte(`{"version":"1.27.0"}`))
+		case "/api/v1/repos/user2/repo1/pulls":
+			_, _ = w.Write([]byte(`[{"user":{},"head":{"label":"","ref":"feature","repo":{"name":"repo1","owner":{"login":"user2"}}},"base":{}}]`))
+		default:
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer server.Close()
+	downloader, err := NewGiteaDownloader(ctx, server.URL, repo.FullName(), "", "", "")
+	require.NoError(t, err)
+	listedAgit, _, err := downloader.GetPullRequests(ctx, 1, 1)
+	require.NoError(t, err)
+
+	assert.Equal(t, issues_model.PullRequestFlowGithub, flowOf(newPR(repo.OwnerName, "feature")))
+	assert.Equal(t, issues_model.PullRequestFlowAGit, flowOf(newPR("fork-owner", "feature")))
+	assert.Equal(t, issues_model.PullRequestFlowAGit, flowOf(newPR(repo.OwnerName, "refs/pull/1/head")))
+	assert.Equal(t, issues_model.PullRequestFlowAGit, flowOf(dumpedFork))
+	assert.Equal(t, issues_model.PullRequestFlowAGit, flowOf(listedAgit[0]))
 }

@@ -193,7 +193,7 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 
 	if pr.Flow == issues_model.PullRequestFlowAGit {
 		apiPullRequest.Head.Sha, err = gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
-		if err != nil {
+		if err != nil && !git.IsErrNotExist(err) { // a migrated pull request may have no head
 			log.Error("GetRefCommitID[%s]: %v", pr.GetGitHeadRefName(), err)
 			return nil
 		}
@@ -468,7 +468,7 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 				log.Error("IsBranchExist[%d]: %v", pr.HeadRepo.ID, err)
 				return nil, err
 			}
-			if exist {
+			if exist && !pr.IsAgitFlow() { // an agit head lives in its pull ref, a same-named branch is unrelated
 				apiPullRequest.Head.Ref = pr.HeadBranch
 			}
 		}

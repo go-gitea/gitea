@@ -329,13 +329,16 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 
 	branches, _, err := gitRepo.GetBranchNames(t.Context(), 0, 0)
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"6543-patch-1", "master", "6543-forks/add-xkcd-2199"}, branches) // last branch comes from the pull request
+	assert.ElementsMatch(t, []string{"6543-patch-1", "master"}, branches)
+	pr13HeadCommitID, err := gitRepo.GetRefCommitID(t.Context(), pr13.GetGitHeadRefName())
+	require.NoError(t, err)
+	assert.Equal(t, "842be96d1ece0731163ee38d48fa576022c963a4", pr13HeadCommitID)
 
 	branchNames, err := git_model.FindBranchNames(t.Context(), git_model.FindBranchOptions{
 		RepoID: migratedRepo.ID,
 	})
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"6543-patch-1", "master", "6543-forks/add-xkcd-2199"}, branchNames)
+	assert.ElementsMatch(t, []string{"6543-patch-1", "master"}, branchNames)
 
 	tags, _, err := gitRepo.GetTagInfos(t.Context(), 0, 0)
 	require.NoError(t, err)

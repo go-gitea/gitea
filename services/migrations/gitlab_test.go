@@ -290,6 +290,7 @@ func TestGitlabDownloadRepo(t *testing.T) {
 			MergeCommitSHA: "",
 			ForeignIndex:   4,
 			Context:        gitlabIssueContext{IsMergeRequest: true},
+			HeadUntrusted:  true,
 		},
 		{
 			Number:     5,
@@ -326,6 +327,7 @@ func TestGitlabDownloadRepo(t *testing.T) {
 			MergeCommitSHA: "",
 			ForeignIndex:   3,
 			Context:        gitlabIssueContext{IsMergeRequest: true},
+			HeadUntrusted:  true,
 		},
 	}, prs)
 

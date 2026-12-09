@@ -230,6 +230,18 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 		if err := pr.LoadBaseRepo(ctx); err != nil {
 			return nil, fmt.Errorf("unable to load base repository for PR[%d] Error: %w", pr.ID, err)
 		}
+		if err := pr.LoadIssue(ctx); err != nil {
+			return nil, fmt.Errorf("failed to load pull issue. Error: %w", err)
+		}
+		if pr.Issue.PosterID != pusher.ID || pr.Issue.OriginalAuthorID != 0 { // a migrated pull request's head branch is named after its fork owner
+			results = append(results, private.HookProcReceiveRefResult{
+				OriginalRef: opts.RefFullNames[i],
+				OldOID:      opts.OldCommitIDs[i],
+				NewOID:      opts.NewCommitIDs[i],
+				Err:         "topic-branch is used by a pull request of another user",
+			})
+			continue
+		}
 
 		oldCommitID, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 		if err != nil {
@@ -297,10 +309,6 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 		}
 
 		pull_service.StartPullRequestCheckImmediately(ctx, pr)
-		err = pr.LoadIssue(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to load pull issue. Error: %w", err)
-		}
 
 		isForcePush := forcePush.Value()
 		comment, commentCreated, err := pull_service.CreatePushPullComment(ctx, pusher, pr, oldCommitID, opts.NewCommitIDs[i], isForcePush)
@@ -336,8 +344,11 @@ func UserNameChanged(ctx context.Context, user *user_model.User, newName string)
 	newName = strings.ToLower(newName)
 
 	for _, pull := range pulls {
-		pull.HeadBranch = strings.TrimPrefix(pull.HeadBranch, user.LowerName+"/")
-		pull.HeadBranch = newName + "/" + pull.HeadBranch
+		topic, ok := strings.CutPrefix(pull.HeadBranch, user.LowerName+"/")
+		if !ok { // a migrated pull request's head branch is named after its fork owner
+			continue
+		}
+		pull.HeadBranch = newName + "/" + topic
 		if err = pull.UpdateCols(ctx, "head_branch"); err != nil {
 			return err
 		}

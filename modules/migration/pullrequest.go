@@ -38,6 +38,7 @@ type PullRequest struct {
 	Context        DownloaderContext `yaml:"-"`
 	EnsuredSafe    bool              `yaml:"ensured_safe"`
 	IsDraft        bool              `yaml:"is_draft"`
+	HeadUntrusted  bool              `yaml:"head_untrusted"` // for sources whose Head cannot tell a fork or agit head
 }
 
 func (p *PullRequest) GetLocalIndex() int64          { return p.Number }

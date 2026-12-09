@@ -347,11 +347,6 @@ func (g *RepositoryDumper) SyncTags(ctx context.Context) error {
 	return nil
 }
 
-// SyncBranches syncs branches in the database
-func (g *RepositoryDumper) SyncBranches(ctx context.Context) error {
-	return nil
-}
-
 // CreateIssues creates issues
 func (g *RepositoryDumper) CreateIssues(_ context.Context, issues ...*base.Issue) error {
 	var err error
@@ -470,6 +465,7 @@ func (g *RepositoryDumper) handlePullRequest(ctx context.Context, pr *base.PullR
 	}
 
 	isFork := pr.IsForkPullRequest()
+	pr.HeadUntrusted = pr.HeadUntrusted || isFork || strings.HasPrefix(pr.Head.Ref, git.PullPrefix)
 
 	// Even if it's a forked repo PR, we have to change head info as the same as the base info
 	oldHeadOwnerName := pr.Head.OwnerName
@@ -479,101 +475,48 @@ func (g *RepositoryDumper) handlePullRequest(ctx context.Context, pr *base.PullR
 		return nil
 	}
 
-	// OK we want to fetch the current head as a branch from its CloneURL
+	// OK we want to fetch the current head from its CloneURL into the pull ref, never into a branch that Actions would trust
 
 	// 1. Is there a head clone URL available?
 	// 2. Is there a head ref available?
-	if pr.Head.CloneURL == "" || pr.Head.Ref == "" {
-		// Set head information if pr.Head.SHA is available
-		if pr.Head.SHA != "" {
-			_, _, err = gitcmd.NewCommand("update-ref", "--no-deref").AddDynamicArguments(pr.GetGitHeadRefName(), pr.Head.SHA).WithRepo(g.gitRepo).RunStdString(ctx)
+	if pr.Head.CloneURL != "" && pr.Head.Ref != "" {
+		// 3. We need to create a remote for this clone url
+		// ... maybe we already have a name for this remote
+		remote, ok := g.prHeadCache[pr.Head.CloneURL]
+		if !ok {
+			// ... let's try ownername as a reasonable name
+			remote = oldHeadOwnerName
+			if !git.IsValidRefPattern(remote) {
+				// ... let's try something less nice
+				remote = "head-pr-" + strconv.FormatInt(pr.Number, 10)
+			}
+			// ... now add the remote
+			err := g.gitRepo.AddRemote(ctx, remote, pr.Head.CloneURL, true)
 			if err != nil {
-				log.Error("PR #%d in %s/%s unable to update-ref for pr HEAD: %v", pr.Number, g.repoOwner, g.repoName, err)
+				log.Error("PR #%d in %s/%s AddRemote[%s] failed: %v", pr.Number, g.repoOwner, g.repoName, remote, err)
+			} else {
+				g.prHeadCache[pr.Head.CloneURL] = remote
+				ok = true
 			}
 		}
-		return nil
-	}
+		if ok {
+			if _, _, err = gitcmd.NewCommand("fetch", "--no-tags").AddDashesAndList(remote, "+"+pr.Head.Ref+":"+pr.GetGitHeadRefName()).WithRepo(g.gitRepo).RunStdString(ctx); err != nil { // the mirror clone may hold a diverged pull ref
+				log.Error("Fetch branch from %s failed: %v", pr.Head.CloneURL, err)
+			}
+		}
+		pr.Head.Ref = git.SanitizeRefPattern(oldHeadOwnerName + "/" + pr.Head.Ref)
 
-	// 3. We need to create a remote for this clone url
-	// ... maybe we already have a name for this remote
-	remote, ok := g.prHeadCache[pr.Head.CloneURL+":"]
-	if !ok {
-		// ... let's try ownername as a reasonable name
-		remote = oldHeadOwnerName
-		if !git.IsValidRefPattern(remote) {
-			// ... let's try something less nice
-			remote = "head-pr-" + strconv.FormatInt(pr.Number, 10)
-		}
-		// ... now add the remote
-		err := g.gitRepo.AddRemote(ctx, remote, pr.Head.CloneURL, true)
-		if err != nil {
-			log.Error("PR #%d in %s/%s AddRemote[%s] failed: %v", pr.Number, g.repoOwner, g.repoName, remote, err)
-		} else {
-			g.prHeadCache[pr.Head.CloneURL+":"] = remote
-			ok = true
-		}
-	}
-	if !ok {
-		// Set head information if pr.Head.SHA is available
-		if pr.Head.SHA != "" {
-			_, _, err = gitcmd.NewCommand("update-ref", "--no-deref").AddDynamicArguments(pr.GetGitHeadRefName(), pr.Head.SHA).WithRepo(g.gitRepo).RunStdString(ctx)
+		// 4. Now if pr.Head.SHA == "" we should recover this to the fetched head
+		if pr.Head.SHA == "" {
+			headSha, err := g.gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 			if err != nil {
-				log.Error("PR #%d in %s/%s unable to update-ref for pr HEAD: %v", pr.Number, g.repoOwner, g.repoName, err)
+				log.Error("unable to get head SHA of local head for PR #%d from %s in %s/%s. Error: %v", pr.Number, pr.Head.Ref, g.repoOwner, g.repoName, err)
+				return nil
 			}
-		}
-
-		return nil
-	}
-
-	// 4. Check if we already have this ref?
-	localRef, ok := g.prHeadCache[pr.Head.CloneURL+":"+pr.Head.Ref]
-	if !ok {
-		// ... We would normally name this migrated branch as <OwnerName>/<HeadRef> but we need to ensure that is safe
-		localRef = git.SanitizeRefPattern(oldHeadOwnerName + "/" + pr.Head.Ref)
-
-		// ... Now we must assert that this does not exist
-		if g.gitRepo.IsBranchExist(ctx, localRef) {
-			localRef = "head-pr-" + strconv.FormatInt(pr.Number, 10) + "/" + localRef
-			i := 0
-			for g.gitRepo.IsBranchExist(ctx, localRef) {
-				if i > 5 {
-					// ... We tried, we really tried but this is just a seriously unfriendly repo
-					return fmt.Errorf("unable to create unique local reference from %s", pr.Head.Ref)
-				}
-				// OK just try some uuids!
-				localRef = git.SanitizeRefPattern("head-pr-" + strconv.FormatInt(pr.Number, 10) + uuid.New().String())
-				i++
-			}
-		}
-
-		fetchArg := pr.Head.Ref + ":" + git.BranchPrefix + localRef
-		if strings.HasPrefix(fetchArg, "-") {
-			fetchArg = git.BranchPrefix + fetchArg
-		}
-
-		_, _, err = gitcmd.NewCommand("fetch", "--no-tags").AddDashesAndList(remote, fetchArg).WithRepo(g.gitRepo).RunStdString(ctx)
-		if err != nil {
-			log.Error("Fetch branch from %s failed: %v", pr.Head.CloneURL, err)
-			// We need to continue here so that the Head.Ref is reset and we attempt to set the gitref for the PR
-			// (This last step will likely fail but we should try to do as much as we can.)
-		} else {
-			// Cache the localRef as the Head.Ref - if we've failed we can always try again.
-			g.prHeadCache[pr.Head.CloneURL+":"+pr.Head.Ref] = localRef
+			pr.Head.SHA = headSha
 		}
 	}
 
-	// Set the pr.Head.Ref to the localRef
-	pr.Head.Ref = localRef
-
-	// 5. Now if pr.Head.SHA == "" we should recover this to the head of this branch
-	if pr.Head.SHA == "" {
-		headSha, err := g.gitRepo.GetBranchCommitID(ctx, localRef)
-		if err != nil {
-			log.Error("unable to get head SHA of local head for PR #%d from %s in %s/%s. Error: %v", pr.Number, pr.Head.Ref, g.repoOwner, g.repoName, err)
-			return nil
-		}
-		pr.Head.SHA = headSha
-	}
 	if pr.Head.SHA != "" {
 		_, _, err = gitcmd.NewCommand("update-ref", "--no-deref").AddDynamicArguments(pr.GetGitHeadRefName(), pr.Head.SHA).WithRepo(g.gitRepo).RunStdString(ctx)
 		if err != nil {

@@ -656,8 +656,9 @@ func (g *GiteaDownloader) GetPullRequests(ctx context.Context, page, perPage int
 				RepoName:  g.repoName,
 				OwnerName: g.repoOwner,
 			},
-			ForeignIndex: pr.Index,
-			Context:      pr.Comments,
+			ForeignIndex:  pr.Index,
+			Context:       pr.Comments,
+			HeadUntrusted: pr.Head != nil && pr.Head.Name == "", // both pull APIs empty the label of an agit head
 		})
 		// SECURITY: Ensure that the PR is safe
 		_ = CheckAndEnsureSafePR(allPRs[len(allPRs)-1], g.baseURL, g)
