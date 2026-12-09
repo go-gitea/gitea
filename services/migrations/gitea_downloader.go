@@ -152,6 +152,10 @@ func (g *GiteaDownloader) unitDisabled(resp *gitea_sdk.Response, hasUnit func(*g
 	return err == nil && !hasUnit(repo)
 }
 
+func hasIssuesOrPulls(repo *gitea_sdk.Repository) bool { // labels and milestones are served while either unit is enabled
+	return (repo.HasIssues && repo.ExternalTracker == nil) || repo.HasPullRequests
+}
+
 // String implements Stringer
 func (g *GiteaDownloader) String() string {
 	return fmt.Sprintf("migration from gitea server %s %s/%s", g.baseURL, g.repoOwner, g.repoName)
@@ -205,13 +209,16 @@ func (g *GiteaDownloader) GetMilestones(ctx context.Context) ([]*base.Milestone,
 		default:
 		}
 
-		ms, _, err := g.client.Repositories.ListMilestones(g.ctx, g.repoOwner, g.repoName, gitea_sdk.ListMilestoneOption{
+		ms, resp, err := g.client.Repositories.ListMilestones(g.ctx, g.repoOwner, g.repoName, gitea_sdk.ListMilestoneOption{
 			ListOptions: gitea_sdk.ListOptions{
 				PageSize: g.maxPerPage,
 				Page:     i,
 			},
 			State: gitea_sdk.StateAll,
 		})
+		if g.unitDisabled(resp, hasIssuesOrPulls) {
+			return nil, nil
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -272,10 +279,13 @@ func (g *GiteaDownloader) GetLabels(ctx context.Context) ([]*base.Label, error) 
 		default:
 		}
 
-		ls, _, err := g.client.Repositories.ListRepoLabels(g.ctx, g.repoOwner, g.repoName, gitea_sdk.ListLabelsOptions{ListOptions: gitea_sdk.ListOptions{
+		ls, resp, err := g.client.Repositories.ListRepoLabels(g.ctx, g.repoOwner, g.repoName, gitea_sdk.ListLabelsOptions{ListOptions: gitea_sdk.ListOptions{
 			PageSize: g.maxPerPage,
 			Page:     i,
 		}})
+		if g.unitDisabled(resp, hasIssuesOrPulls) {
+			return nil, nil
+		}
 		if err != nil {
 			return nil, err
 		}

@@ -11,13 +11,19 @@ import (
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPIModifyLabels(t *testing.T) {
@@ -286,5 +292,26 @@ func TestAPIReplaceIssueLabelsWithLabelNames(t *testing.T) {
 	apiLabels := DecodeJSON(t, resp, []*api.Label{})
 	if assert.Len(t, apiLabels, 1) {
 		assert.Equal(t, label.Name, apiLabels[0].Name)
+	}
+}
+
+func TestAPIRepoLabelsMilestonesNeedIssuesOrPullsRead(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	_, err := db.Exec(t.Context(), "UPDATE team SET authorize = ? WHERE id = ?", perm.AccessModeNone, 2)
+	require.NoError(t, err)
+	_, err = db.DeleteByBean(t.Context(), &organization.TeamUnit{TeamID: 2, Type: unit.TypePullRequests})
+	require.NoError(t, err)
+	_, err = db.DeleteByBean(t.Context(), &repo_model.RepoUnit{RepoID: 3, Type: unit.TypeIssues})
+	require.NoError(t, err)
+	_, err = db.Exec(t.Context(), "UPDATE repository SET is_archived = ? WHERE id = ?", true, 3)
+	require.NoError(t, err)
+
+	token := getUserToken(t, "user4", auth_model.AccessTokenScopeReadIssue, auth_model.AccessTokenScopeReadRepository)
+	ownerToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadIssue)
+	MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3").AddTokenAuth(token), http.StatusOK)
+	for _, path := range []string{"labels", "milestones"} {
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/"+path).AddTokenAuth(token), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/"+path).AddTokenAuth(ownerToken), http.StatusOK)
 	}
 }

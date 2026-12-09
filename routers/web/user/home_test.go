@@ -7,7 +7,12 @@ import (
 	"net/http"
 	"testing"
 
+	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
@@ -15,6 +20,7 @@ import (
 	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestArchivedIssues(t *testing.T) {
@@ -103,6 +109,20 @@ func TestMilestones(t *testing.T) {
 			assert.Len(t, ctx.Data["Repos"], 2) // both repo 42 and 1 have milestones and both are owned by user 2
 		})
 	}
+
+	t.Run("NoIssuesOrPullsRead", func(t *testing.T) {
+		_, err := db.Exec(t.Context(), "UPDATE team SET authorize = ? WHERE id = ?", perm.AccessModeNone, 2)
+		require.NoError(t, err)
+		_, err = db.GetEngine(t.Context()).In("type", unit.TypeIssues, unit.TypePullRequests).Delete(&organization.TeamUnit{TeamID: 2})
+		require.NoError(t, err)
+		require.NoError(t, issues_model.NewMilestone(t.Context(), &issues_model.Milestone{RepoID: 3, Name: "repo3"}))
+
+		ctx, _ := contexttest.MockContext(t, "milestones")
+		contexttest.LoadUser(t, ctx, 4)
+		Milestones(ctx)
+		assert.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())
+		assert.Empty(t, ctx.Data["Milestones"])
+	})
 }
 
 func TestDashboardPagination(t *testing.T) {

@@ -79,16 +79,17 @@ func Transfer(ctx *context.APIContext) {
 			return
 		}
 
-		org := convert.ToOrganization(ctx, organization.OrgFromUser(newOwner))
 		for _, tID := range *opts.TeamIDs {
 			team, err := organization.GetTeamByID(ctx, tID)
-			if err != nil {
-				ctx.APIError(http.StatusUnprocessableEntity, fmt.Sprintf("team %d not found", tID))
-				return
+			canAdd := err == nil && team.OrgID == newOwner.ID
+			if canAdd {
+				if canAdd, err = team.CanUserChangeRepos(ctx, ctx.Doer); err != nil {
+					ctx.APIErrorInternal(err)
+					return
+				}
 			}
-
-			if team.OrgID != org.ID {
-				ctx.APIError(http.StatusForbidden, fmt.Sprintf("team %d belongs not to org %d", tID, org.ID))
+			if !canAdd { // unknown, foreign and non-member teams answer alike so team ids cannot be probed
+				ctx.APIError(http.StatusUnprocessableEntity, fmt.Sprintf("team %d not found", tID))
 				return
 			}
 

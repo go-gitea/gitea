@@ -5,6 +5,7 @@ package issue
 
 import (
 	"context"
+	"slices"
 
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
@@ -14,6 +15,7 @@ import (
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/automergequeue"
 	notify_service "gitea.dev/services/notify"
 )
@@ -140,41 +142,38 @@ func isValidTeamReviewRequest(ctx context.Context, reviewer *organization.Team, 
 		}
 	}
 
-	canDoerChangeReviewRequests := CanDoerChangeReviewRequests(ctx, doer, issue.Repo, issue.PosterID)
-
-	if isAdd {
-		if issue.Repo.IsPrivate {
-			hasTeam := organization.HasTeamRepo(ctx, reviewer.OrgID, reviewer.ID, issue.RepoID)
-
-			if !hasTeam {
-				return issues_model.ErrNotValidReviewRequest{
-					Reason: "Reviewing team can't read repo",
-					UserID: doer.ID,
-					RepoID: issue.Repo.ID,
-				}
-			}
-		}
-
-		if canDoerChangeReviewRequests {
-			return nil
-		}
-
+	if !CanDoerChangeReviewRequests(ctx, doer, issue.Repo, issue.PosterID) {
 		return issues_model.ErrNotValidReviewRequest{
-			Reason: "Doer can't choose reviewer",
+			Reason: util.Iif(isAdd, "Doer can't choose reviewer", "Doer can't remove reviewer"),
 			UserID: doer.ID,
 			RepoID: issue.Repo.ID,
 		}
 	}
 
-	if canDoerChangeReviewRequests {
+	if !isAdd {
 		return nil
 	}
-
-	return issues_model.ErrNotValidReviewRequest{
-		Reason: "Doer can't remove reviewer",
-		UserID: doer.ID,
-		RepoID: issue.Repo.ID,
+	isReviewer, err := isReviewerTeam(ctx, issue.Repo, reviewer)
+	if err != nil {
+		return err
 	}
+	if !isReviewer {
+		return issues_model.ErrNotValidReviewRequest{
+			Reason: "Reviewing team can't read pull requests",
+			UserID: doer.ID,
+			RepoID: issue.Repo.ID,
+		}
+	}
+	return nil
+}
+
+// isReviewerTeam matches GetReviewerTeams, a requested team shows on the PR and its members get mailed
+func isReviewerTeam(ctx context.Context, repo *repo_model.Repository, team *organization.Team) (bool, error) {
+	teams, err := organization.GetTeamsWithAccessToAnyRepoUnit(ctx, repo.OwnerID, repo.ID, perm.AccessModeRead, unit.TypePullRequests)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(teams, func(t *organization.Team) bool { return t.ID == team.ID }), nil
 }
 
 // TeamReviewRequest add or remove a review request from a team for this PR, and make comment for it.

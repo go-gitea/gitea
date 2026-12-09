@@ -192,12 +192,13 @@ func GetPublicKey(ctx *context.APIContext) {
 		}
 		return
 	}
+	if !ctx.Doer.IsAdmin && ctx.Doer.ID != key.OwnerID {
+		ctx.APIErrorNotFound()
+		return
+	}
 
 	apiLink := composePublicKeysAPILink()
-	apiKey := convert.ToPublicKey(apiLink, key)
-	if ctx.Doer.IsAdmin || ctx.Doer.ID == key.OwnerID {
-		apiKey, _ = appendPrivateInformation(ctx, apiKey, key, ctx.Doer)
-	}
+	apiKey, _ := appendPrivateInformation(ctx, convert.ToPublicKey(apiLink, key), key, ctx.Doer)
 	ctx.JSON(http.StatusOK, apiKey)
 }
 
@@ -278,6 +279,10 @@ func DeletePublicKey(ctx *context.APIContext) {
 	}
 
 	id := ctx.PathParamInt64("id")
+	if key, err := asymkey_model.GetPublicKeyByID(ctx, id); err == nil && !ctx.Doer.IsAdmin && key.OwnerID != ctx.Doer.ID {
+		ctx.APIErrorNotFound()
+		return
+	}
 	externallyManaged, err := asymkey_model.PublicKeyIsExternallyManaged(ctx, id)
 	if err != nil {
 		if asymkey_model.IsErrKeyNotExist(err) {

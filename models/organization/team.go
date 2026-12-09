@@ -123,6 +123,25 @@ func (t *Team) CanNonMemberReadMeta(ctx context.Context, org, doer *user_model.U
 	}
 }
 
+// CanUserReadMeta mirrors reqTeamReadAccess for callers outside the team API routes
+func (t *Team) CanUserReadMeta(ctx context.Context, org, doer *user_model.User) (bool, error) {
+	if canChange, err := t.CanUserChangeRepos(ctx, doer); err != nil || canChange {
+		return canChange, err
+	}
+	return t.CanNonMemberReadMeta(ctx, org, doer)
+}
+
+// CanUserChangeRepos mirrors reqTeamMembership for callers outside the team API routes
+func (t *Team) CanUserChangeRepos(ctx context.Context, doer *user_model.User) (bool, error) {
+	if doer.IsAdmin {
+		return true, nil
+	}
+	if isOwner, err := IsOrganizationOwner(ctx, t.OrgID, doer.ID); err != nil || isOwner {
+		return isOwner, err
+	}
+	return IsTeamMember(ctx, t.OrgID, t.ID, doer.ID)
+}
+
 func NormalizeTeamVisibility[T ~string](v T) structs.VisibleType {
 	if vt, ok := structs.VisibilityModes[structs.VisibilityString(v)]; ok {
 		return vt

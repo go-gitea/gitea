@@ -186,6 +186,15 @@ func TestCreateUserKey(t *testing.T) {
 
 	fingerprintPublicKeys = DecodeJSON(t, resp, []api.PublicKey{})
 	assert.Empty(t, fingerprintPublicKeys)
+
+	for _, method := range []string{"GET", "DELETE"} {
+		MakeRequest(t, NewRequest(t, method, fmt.Sprintf("/api/v1/user/keys/%d", newPublicKey.ID)).AddTokenAuth(token2), http.StatusNotFound)
+	}
+	for _, ownerOrAdminToken := range []string{token2, token} {
+		req = NewRequest(t, "GET", "/api/v1/user/keys/1").AddTokenAuth(ownerOrAdminToken)
+		assert.Equal(t, "user", DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.PublicKey{}).KeyType)
+	}
+	MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/user/keys/1").AddTokenAuth(token), http.StatusNoContent)
 }
 
 func TestCreateDeployToken(t *testing.T) {

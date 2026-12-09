@@ -428,11 +428,11 @@ func pullRequestCodeOwnersReview(ctx context.Context, pr *issues_model.PullReque
 		if removedTeams[t.ID] {
 			continue
 		}
-		// only teams of the repository owner can be requested, as for a manual review request
-		if t.OrgID != pr.BaseRepo.OwnerID {
-			continue
+		isReviewer, err := isReviewerTeam(ctx, issue.Repo, t)
+		if err != nil {
+			return nil, err
 		}
-		if pr.BaseRepo.IsPrivate && !org_model.HasTeamRepo(ctx, t.OrgID, t.ID, pr.BaseRepo.ID) {
+		if !isReviewer {
 			continue
 		}
 		reviewed, err := teamMemberHasReviewed(ctx, pr.IssueID, t)

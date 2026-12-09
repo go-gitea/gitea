@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -18,6 +19,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPIRepoTeams(t *testing.T) {
@@ -30,9 +32,11 @@ func TestAPIRepoTeams(t *testing.T) {
 	session := loginUser(t, user.Name)
 	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
 
+	ownerToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository)
+
 	// ListTeams
 	req := NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams", publicOrgRepo.FullName())).
-		AddTokenAuth(token)
+		AddTokenAuth(ownerToken)
 	res := MakeRequest(t, req, http.StatusOK)
 	teams := DecodeJSON(t, res, []*api.Team{})
 	if assert.Len(t, teams, 2) {
@@ -49,14 +53,14 @@ func TestAPIRepoTeams(t *testing.T) {
 
 	// IsTeam
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "Test_Team")).
-		AddTokenAuth(token)
+		AddTokenAuth(ownerToken)
 	res = MakeRequest(t, req, http.StatusOK)
 	team := DecodeJSON(t, res, &api.Team{})
 	assert.Equal(t, teams[1], team)
 
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "NonExistingTeam")).
 		AddTokenAuth(token)
-	MakeRequest(t, req, http.StatusNotFound)
+	notFound := MakeRequest(t, req, http.StatusNotFound).Body.String()
 
 	// AddTeam with user4
 	req = NewRequest(t, "PUT", fmt.Sprintf("/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "team1")).
@@ -90,4 +94,26 @@ func TestAPIRepoTeams(t *testing.T) {
 		AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusNoContent)
 	MakeRequest(t, req, http.StatusUnprocessableEntity) // test duplicate request
+
+	listURL := fmt.Sprintf("/api/v1/repos/%s/teams", publicOrgRepo.FullName())
+	listTeamNames := func(token string) (names []string) {
+		res := MakeRequest(t, NewRequest(t, "GET", listURL).AddTokenAuth(token), http.StatusOK)
+		for _, team := range DecodeJSON(t, res, []*api.Team{}) {
+			names = append(names, team.Name)
+		}
+		return names
+	}
+
+	orgMemberToken := getUserToken(t, "user4", auth_model.AccessTokenScopeReadRepository)
+	teamMemberToken := getUserToken(t, "user15", auth_model.AccessTokenScopeReadRepository)
+
+	assert.Empty(t, listTeamNames(orgMemberToken))
+	assert.Equal(t, []string{existingTeam.Name}, listTeamNames(teamMemberToken))
+
+	res = MakeRequest(t, NewRequest(t, "GET", listURL+"/"+existingTeam.Name).AddTokenAuth(orgMemberToken), http.StatusNotFound)
+	assert.Equal(t, notFound, res.Body.String())
+
+	_, err := db.Exec(t.Context(), "UPDATE team SET visibility = ? WHERE id = ?", api.VisibleTypeLimited, existingTeam.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{existingTeam.Name}, listTeamNames(orgMemberToken))
 }
