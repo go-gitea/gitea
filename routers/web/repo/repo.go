@@ -26,7 +26,6 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
-	"gitea.dev/modules/web"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	"gitea.dev/services/forms"
@@ -43,14 +42,14 @@ const (
 // MustBeNotEmpty render when a repo is a empty git dir
 func MustBeNotEmpty(ctx *context.Context) {
 	if ctx.Repo.Repository.IsEmpty {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 	}
 }
 
 // MustBeEditable check that repo can be edited
 func MustBeEditable(ctx *context.Context) {
 	if !ctx.Repo.Repository.CanContentChange() {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
 }
@@ -58,14 +57,14 @@ func MustBeEditable(ctx *context.Context) {
 // MustBeAbleToUpload check that repo can be uploaded to
 func MustBeAbleToUpload(ctx *context.Context) {
 	if !setting.Repository.Upload.Enabled {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 	}
 }
 
 func checkContextUser(ctx *context.Context, uid int64) *user_model.User {
 	orgs, err := organization.GetOrgsCanCreateRepoByUserID(ctx, ctx.Doer.ID)
 	if err != nil {
-		ctx.ServerError("GetOrgsCanCreateRepoByUserID", err)
+		ctx.ServerErrorAuto(err)
 		return nil
 	}
 
@@ -88,7 +87,7 @@ func checkContextUser(ctx *context.Context, uid int64) *user_model.User {
 	}
 
 	if err != nil {
-		ctx.ServerError("GetUserByID", fmt.Errorf("[%d]: %w", uid, err))
+		ctx.ServerErrorAuto(fmt.Errorf("[%d]: %w", uid, err))
 		return nil
 	}
 
@@ -100,7 +99,7 @@ func checkContextUser(ctx *context.Context, uid int64) *user_model.User {
 	if !ctx.Doer.IsAdmin {
 		canCreate, err := organization.OrgFromUser(org).CanCreateOrgRepo(ctx, ctx.Doer.ID)
 		if err != nil {
-			ctx.ServerError("CanCreateOrgRepo", err)
+			ctx.ServerErrorAuto(err)
 			return nil
 		} else if !canCreate {
 			ctx.HTTPError(http.StatusForbidden)
@@ -164,61 +163,36 @@ func Create(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplCreate)
 }
 
-func handleCreateError(ctx *context.Context, owner *user_model.User, err error, name string, tpl templates.TplName, form any) {
+func handleCreateError(ctx *context.Context, owner *user_model.User, err error) {
 	var errNameReserved db.ErrNameReserved
 	var errNamePatternNotAllowed db.ErrNamePatternNotAllowed
 	switch {
 	case repo_model.IsErrReachLimitOfRepo(err):
 		maxCreationLimit := owner.MaxCreationLimit()
 		msg := ctx.TrN(maxCreationLimit, "repo.form.reach_limit_of_creation_1", "repo.form.reach_limit_of_creation_n", maxCreationLimit)
-		ctx.RenderWithErrDeprecated(msg, tpl, form)
+		ctx.JSONError(msg)
 	case repo_model.IsErrRepoAlreadyExist(err):
-		ctx.Data["Err_RepoName"] = true
-		ctx.RenderWithErrDeprecated(ctx.Tr("form.repo_name_been_taken"), tpl, form)
+		ctx.JSONErrorWithField(ctx.Tr("form.repo_name_been_taken"), "RepoName")
 	case repo_model.IsErrRepoFilesAlreadyExist(err):
-		ctx.Data["Err_RepoName"] = true
-		switch {
-		case ctx.IsUserSiteAdmin() || (setting.Repository.AllowAdoptionOfUnadoptedRepositories && setting.Repository.AllowDeleteOfUnadoptedRepositories):
-			ctx.RenderWithErrDeprecated(ctx.Tr("form.repository_files_already_exist.adopt_or_delete"), tpl, form)
-		case setting.Repository.AllowAdoptionOfUnadoptedRepositories:
-			ctx.RenderWithErrDeprecated(ctx.Tr("form.repository_files_already_exist.adopt"), tpl, form)
-		case setting.Repository.AllowDeleteOfUnadoptedRepositories:
-			ctx.RenderWithErrDeprecated(ctx.Tr("form.repository_files_already_exist.delete"), tpl, form)
-		default:
-			ctx.RenderWithErrDeprecated(ctx.Tr("form.repository_files_already_exist"), tpl, form)
-		}
+		ctx.JSONErrorWithField(ctx.Tr("form.repository_files_already_exist"), "RepoName")
 	case errors.As(err, &errNameReserved):
-		ctx.Data["Err_RepoName"] = true
-		ctx.RenderWithErrDeprecated(ctx.Tr("repo.form.name_reserved", errNameReserved.Name), tpl, form)
+		ctx.JSONErrorWithField(ctx.Tr("repo.form.name_reserved", errNameReserved.Name), "RepoName")
 	case errors.As(err, &errNamePatternNotAllowed):
-		ctx.Data["Err_RepoName"] = true
-		ctx.RenderWithErrDeprecated(ctx.Tr("repo.form.name_pattern_not_allowed", errNamePatternNotAllowed.Pattern), tpl, form)
+		ctx.JSONErrorWithField(ctx.Tr("repo.form.name_pattern_not_allowed", errNamePatternNotAllowed.Pattern), "RepoName")
 	default:
-		ctx.ServerError(name, err)
+		ctx.ServerErrorAuto(err)
 	}
 }
 
 // CreatePost response for creating repository
 func CreatePost(ctx *context.Context) {
-	createCommon(ctx)
-	form := web.GetForm[*forms.CreateRepoForm](ctx)
-
-	ctxUser := checkContextUser(ctx, form.UID)
+	form := context.GetFetchActionForm[*forms.CreateRepoForm](ctx)
 	if ctx.Written() {
 		return
 	}
-	ctx.Data["ContextUser"] = ctxUser
 
-	if form.RepoTemplate > 0 {
-		templateRepo, err := repo_model.GetRepositoryByID(ctx, form.RepoTemplate)
-		if err == nil && access_model.CheckRepoUnitUser(ctx, templateRepo, ctxUser, unit.TypeCode) {
-			ctx.Data["repo_template"] = form.RepoTemplate
-			ctx.Data["repo_template_name"] = templateRepo.Name
-		}
-	}
-
-	if ctx.HasError() {
-		ctx.HTML(http.StatusOK, tplCreate)
+	ctxUser := checkContextUser(ctx, form.UID)
+	if ctx.Written() {
 		return
 	}
 
@@ -239,7 +213,7 @@ func CreatePost(ctx *context.Context) {
 		}
 
 		if !opts.IsValid() {
-			ctx.RenderWithErrDeprecated(ctx.Tr("repo.template.one_item"), tplCreate, form)
+			ctx.JSONError(ctx.Tr("repo.template.one_item"))
 			return
 		}
 
@@ -249,14 +223,14 @@ func CreatePost(ctx *context.Context) {
 		}
 
 		if !templateRepo.IsTemplate {
-			ctx.RenderWithErrDeprecated(ctx.Tr("repo.template.invalid"), tplCreate, form)
+			ctx.JSONError(ctx.Tr("repo.template.invalid"))
 			return
 		}
 
 		repo, err = repo_service.GenerateRepository(ctx, ctx.Doer, ctxUser, templateRepo, opts)
 		if err == nil {
 			log.Trace("Repository generated [%d]: %s/%s", repo.ID, ctxUser.Name, repo.Name)
-			ctx.Redirect(repo.Link())
+			ctx.JSONRedirect(repo.Link())
 			return
 		}
 	} else {
@@ -276,12 +250,12 @@ func CreatePost(ctx *context.Context) {
 		})
 		if err == nil {
 			log.Trace("Repository created [%d]: %s/%s", repo.ID, ctxUser.Name, repo.Name)
-			ctx.Redirect(repo.Link())
+			ctx.JSONRedirect(repo.Link())
 			return
 		}
 	}
 
-	handleCreateError(ctx, ctxUser, err, "CreatePost", tplCreate, &form)
+	handleCreateError(ctx, ctxUser, err)
 }
 
 func handleRepoActionError(ctx *context.Context, err error) {
@@ -295,7 +269,7 @@ func handleRepoActionError(ctx *context.Context, err error) {
 	case errors.Is(err, util.ErrPermissionDenied):
 		ctx.JSONError(ctx.Tr("error.permission_denied"))
 	default:
-		ctx.ServerError("RepoAction:"+ctx.PathParam("action"), err)
+		ctx.ServerErrorAuto(err)
 	}
 }
 
@@ -313,7 +287,7 @@ func RedirectDownload(ctx *context.Context) {
 		TagNames:      tagNames,
 	})
 	if err != nil {
-		ctx.ServerError("RedirectDownload", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if len(releases) == 1 {
@@ -361,7 +335,7 @@ func Download(ctx *context.Context) {
 		} else if errors.Is(err, util.ErrNotExist) {
 			ctx.HTTPError(http.StatusNotFound, err.Error())
 		} else {
-			ctx.ServerError("archiver_service.NewRequest", err)
+			ctx.ServerErrorAuto(err)
 		}
 		return
 	}
@@ -370,56 +344,9 @@ func Download(ctx *context.Context) {
 		if errors.Is(err, util.ErrInvalidArgument) {
 			ctx.HTTPError(http.StatusBadRequest, err.Error())
 		} else {
-			ctx.ServerError("archiver_service.ServeRepoArchive", err)
+			ctx.ServerErrorAuto(err)
 		}
 	}
-}
-
-// InitiateDownload will enqueue an archival request, as needed.  It may submit
-// a request that's already in-progress, but the archiver service will just
-// kind of drop it on the floor if this is the case.
-func InitiateDownload(ctx *context.Context) {
-	if !checkDownloadTokenScope(ctx) {
-		return
-	}
-
-	paths := ctx.FormStrings("path")
-	if setting.Repository.StreamArchives || len(paths) > 0 {
-		ctx.JSON(http.StatusOK, map[string]any{
-			"complete": true,
-		})
-		return
-	}
-	aReq, err := archiver_service.NewRequest(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, ctx.PathParam("*"), paths)
-	if err != nil {
-		ctx.HTTPError(http.StatusBadRequest, "invalid archive request")
-		return
-	}
-	if aReq == nil {
-		ctx.HTTPError(http.StatusNotFound)
-		return
-	}
-
-	archiver, err := repo_model.GetRepoArchiver(ctx, aReq.Repo.ID, aReq.Type, aReq.CommitID)
-	if err != nil {
-		ctx.ServerError("archiver_service.StartArchive", err)
-		return
-	}
-	if archiver == nil || archiver.Status != repo_model.ArchiverReady {
-		if err := archiver_service.StartArchive(aReq); err != nil {
-			ctx.ServerError("archiver_service.StartArchive", err)
-			return
-		}
-	}
-
-	var completed bool
-	if archiver != nil && archiver.Status == repo_model.ArchiverReady {
-		completed = true
-	}
-
-	ctx.JSON(http.StatusOK, map[string]any{
-		"complete": completed,
-	})
 }
 
 // SearchRepo repositories via options
@@ -546,7 +473,10 @@ func SearchRepo(ctx *context.Context) {
 		}
 
 		if latestCommitStatuses[i] != nil {
-			results[i].LatestCommitStatus = latestCommitStatuses[i]
+			results[i].LatestCommitStatus = &repo_service.WebSearchCommitStatus{
+				State:     latestCommitStatuses[i].State,
+				TargetURL: latestCommitStatuses[i].TargetURL,
+			}
 			results[i].LocaleLatestCommitStatus = latestCommitStatuses[i].LocaleString(ctx.Locale)
 		}
 	}
@@ -603,7 +533,7 @@ func PrepareBranchList(ctx *context.Context) {
 	}
 	brs, err := git_model.FindBranchNames(ctx, branchOpts)
 	if err != nil {
-		ctx.ServerError("GetBranches", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	// always put default branch on the top if it exists

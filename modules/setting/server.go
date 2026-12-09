@@ -102,6 +102,8 @@ var (
 	AcmeEmail                  string
 	AcmeURL                    string
 	AcmeProfile                string
+	AcmeEABKID                 string
+	AcmeEABHMAC                string
 	AcmeCARoot                 string
 	SSLMinimumVersion          string
 	SSLMaximumVersion          string
@@ -166,6 +168,11 @@ func loadServerFrom(rootCfg ConfigProvider) {
 		if EnableAcme {
 			AcmeURL = sec.Key("ACME_URL").MustString("")
 			AcmeProfile = sec.Key("ACME_PROFILE").MustString("")
+			AcmeEABKID = sec.Key("ACME_EAB_KID").String()
+			AcmeEABHMAC = strings.TrimRight(loadSecret(sec, "ACME_EAB_HMAC_URI", "ACME_EAB_HMAC"), "=")
+			if (AcmeEABKID == "") != (AcmeEABHMAC == "") {
+				log.Fatal("ACME_EAB_KID and ACME_EAB_HMAC (or ACME_EAB_HMAC_URI) must be set together")
+			}
 			AcmeCARoot = sec.Key("ACME_CA_ROOT").MustString("")
 
 			AcmeTOS = sec.Key("ACME_ACCEPTTOS").MustBool(false)
@@ -265,12 +272,16 @@ func loadServerFrom(rootCfg ConfigProvider) {
 
 	appTempPathInternal = sec.Key("APP_TEMP_PATH").String()
 	if appTempPathInternal != "" {
+		if !filepath.IsAbs(appTempPathInternal) {
+			appTempPathInternal = filepath.Join(AppDataPath, appTempPathInternal)
+		}
 		if _, err := os.Stat(appTempPathInternal); err != nil {
 			log.Fatal("APP_TEMP_PATH %q is not accessible: %v", appTempPathInternal, err)
 		}
+		appTempPathInternal, _ = filepath.Abs(appTempPathInternal)
 	}
 
-	// TODO: GOLANG-HTTP-TMPDIR: Some Golang packages (like "http") use os.TempDir() to create temporary files when uploading files.
+	// HINT: GOLANG-HTTP-TMPDIR: Some Golang packages (like "http") use os.TempDir() to create temporary files when uploading files.
 	// So ideally we should set the TMPDIR environment variable to make them use our managed temp directory.
 	// But there is no clear place to set it currently, for example: when running "install" page, the AppDataPath is not ready yet, then AppDataTempDir won't work
 

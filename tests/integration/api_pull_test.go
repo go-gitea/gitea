@@ -16,6 +16,7 @@ import (
 	auth_model "gitea.dev/models/auth"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
@@ -143,6 +144,16 @@ func TestAPIViewPulls(t *testing.T) {
 				assert.Len(t, files, 1)
 			}))
 	}
+
+	t.Run("APIGetPullFilesPagination", func(t *testing.T) {
+		req := NewRequest(t, "GET", "/api/v1/repos/user2/commitsonpr/pulls/1/files?limit=2&page=2&skip-to=test10.txt")
+		resp := MakeRequest(t, req, http.StatusOK)
+		assert.Equal(t, "true", resp.Header().Get("X-HasMore"))
+		files := DecodeJSON(t, resp, []*api.ChangedFile{})
+		require.Len(t, files, 2)
+		assert.Equal(t, "test3.txt", files[0].Filename)
+		assert.Equal(t, "test4.txt", files[1].Filename)
+	})
 
 	t.Run("DefaultState", func(t *testing.T) {
 		writeToken := getTokenForLoggedInUser(t, ctx.Session, auth_model.AccessTokenScopeWriteRepository)
@@ -361,21 +372,30 @@ func TestAPICreatePullBasePermission(t *testing.T) {
 
 		AllowMaintainerEdit: new(false),
 	}
-	req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls", owner10.Name, repo10.Name), &opts).AddTokenAuth(token)
-	MakeRequest(t, req, http.StatusForbidden)
-
-	// add user4 to be a collaborator to base repo
 	ctx := NewAPITestContext(t, repo10.OwnerName, repo10.Name, auth_model.AccessTokenScopeWriteRepository)
-	t.Run("AddUser4AsCollaborator", doAPIAddCollaborator(ctx, user4.Name, perm.AccessModeRead))
+	t.Run("Base non-collaborator without head write access is forbidden", func(t *testing.T) {
+		req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls", owner10.Name, repo10.Name), &opts).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusForbidden)
+	})
 
-	// create again
-	req = NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls", owner10.Name, repo10.Name), &opts).AddTokenAuth(token)
-	MakeRequest(t, req, http.StatusCreated)
+	t.Run("Base read collaborator without head write access is forbidden", func(t *testing.T) {
+		doAPIAddCollaborator(ctx, user4.Name, perm.AccessModeRead)(t)
+		req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls", owner10.Name, repo10.Name), &opts).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusForbidden)
+	})
 
-	// Also test that AllowMaintainerEdit is set to false, the default "true" case is covered by TestAPICreatePullSuccess
-	prIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{Title: prTitle})
-	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{IssueID: prIssue.ID})
-	assert.False(t, pr.AllowMaintainerEdit)
+	t.Run("Base read collaborator with head write access can create pull request", func(t *testing.T) {
+		doAPIAddCollaborator(ctx, user4.Name, perm.AccessModeRead)(t)
+		headCtx := NewAPITestContext(t, repo11.OwnerName, repo11.Name, auth_model.AccessTokenScopeWriteRepository)
+		doAPIAddCollaborator(headCtx, user4.Name, perm.AccessModeWrite)(t)
+		req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls", owner10.Name, repo10.Name), &opts).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusCreated)
+
+		// Also test that AllowMaintainerEdit is set to false, the default "true" case is covered by TestAPICreatePullSuccess
+		prIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{Title: prTitle})
+		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{IssueID: prIssue.ID})
+		assert.False(t, pr.AllowMaintainerEdit)
+	})
 }
 
 func TestAPICreatePullHeadPermission(t *testing.T) {
@@ -686,7 +706,9 @@ func TestAPIViewPullFilesWithHeadRepoDeleted(t *testing.T) {
 		}
 
 		prOpts := &pull_service.NewPullRequestOptions{Repo: baseRepo, Issue: pullIssue, PullRequest: pullRequest}
-		err = pull_service.NewPullRequest(t.Context(), prOpts)
+		basePerm, err := access_model.GetDoerRepoPermission(t.Context(), prOpts.Repo, prOpts.Issue.Poster)
+		require.NoError(t, err)
+		err = pull_service.NewPullRequest(t.Context(), basePerm, prOpts)
 		assert.NoError(t, err)
 		pr := convert.ToAPIPullRequest(t.Context(), pullRequest, user1)
 

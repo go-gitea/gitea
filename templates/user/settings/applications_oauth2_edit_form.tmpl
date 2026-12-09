@@ -41,13 +41,19 @@
 		<div class="field {{if .Err_ConfidentialClient}}error{{end}}">
 			<div class="ui checkbox">
 				<label>{{ctx.Locale.Tr "settings.oauth2_confidential_client"}}</label>
-				<input class="disable-setting" type="checkbox" name="confidential_client" data-target="#skip-secondary-authorization" {{if .App.ConfidentialClient}}checked{{end}}>
+				<input class="disable-setting" type="checkbox" name="confidential_client" data-target="#skip-secondary-authorization, #enable-device-flow" {{if .App.ConfidentialClient}}checked{{end}}>
 			</div>
 		</div>
 		<div class="field {{if .Err_SkipSecondaryAuthorization}}error{{end}} {{if .App.ConfidentialClient}}disabled{{end}}" id="skip-secondary-authorization">
 			<div class="ui checkbox">
 				<label>{{ctx.Locale.Tr "settings.oauth2_skip_secondary_authorization"}}</label>
 				<input type="checkbox" name="skip_secondary_authorization" {{if .App.SkipSecondaryAuthorization}}checked{{end}}>
+			</div>
+		</div>
+		<div class="field {{if .App.ConfidentialClient}}disabled{{end}}" id="enable-device-flow">
+			<div class="ui checkbox">
+				<label>{{ctx.Locale.Tr "settings.oauth2_enable_device_flow"}}</label>
+				<input type="checkbox" name="enable_device_flow" {{if .App.EnableDeviceFlow}}checked{{end}}>
 			</div>
 		</div>
 		<button type="submit" class="ui primary button">

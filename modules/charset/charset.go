@@ -22,15 +22,14 @@ import (
 	"golang.org/x/text/transform"
 )
 
-var globalVars = sync.OnceValue(func() (ret struct {
-	utf8Bom []byte
+const utf8Bom = "\xef\xbb\xbf"
 
+var globalVars = sync.OnceValue(func() (ret struct {
 	defaultWordRegexp   *regexp.Regexp
 	ambiguousTableMap   map[string]*AmbiguousTable
 	invisibleRangeTable *unicode.RangeTable
 },
 ) {
-	ret.utf8Bom = []byte("\xef\xbb\xbf")
 	ret.ambiguousTableMap = newAmbiguousTableMap()
 	ret.invisibleRangeTable = newInvisibleRangeTable()
 	return ret
@@ -73,8 +72,8 @@ func ToUTF8WithFallbackReader(rd io.Reader, opts ConvertOpts) io.Reader {
 		return io.MultiReader(bytes.NewReader(maybeRemoveBOM(buf[:n], opts)), rd)
 	}
 
-	encoding, _ := Lookup(charsetLabel)
-	if encoding == nil {
+	srcEncoding, _ := Lookup(charsetLabel)
+	if srcEncoding == nil {
 		// unknown charset, don't do any processing
 		return io.MultiReader(bytes.NewReader(buf[:n]), rd)
 	}
@@ -82,7 +81,7 @@ func ToUTF8WithFallbackReader(rd io.Reader, opts ConvertOpts) io.Reader {
 	// convert from charset to utf-8
 	return transform.NewReader(
 		io.MultiReader(bytes.NewReader(buf[:n]), rd),
-		encoding.NewDecoder(),
+		srcEncoding.NewDecoder(),
 	)
 }
 
@@ -139,7 +138,7 @@ func maybeRemoveBOM(content []byte, opts ConvertOpts) []byte {
 	if opts.KeepBOM {
 		return content
 	}
-	return bytes.TrimPrefix(content, globalVars().utf8Bom)
+	return bytes.TrimPrefix(content, []byte(utf8Bom))
 }
 
 // DetectEncoding detect the encoding of content

@@ -4,13 +4,14 @@
 package nuget
 
 import (
-	"archive/zip"
 	"bytes"
-	"maps"
-	"slices"
 	"testing"
 
+	"gitea.dev/modules/test"
+
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/text/encoding/unicode"
 )
 
 const (
@@ -81,17 +82,6 @@ const symbolsNuspecContent = `<?xml version="1.0" encoding="utf-8"?>
 </package>`
 
 func TestParsePackageMetaData(t *testing.T) {
-	createArchive := func(files map[string]string) []byte {
-		var buf bytes.Buffer
-		archive := zip.NewWriter(&buf)
-		for _, name := range slices.Sorted(maps.Keys(files)) {
-			w, _ := archive.Create(name)
-			w.Write([]byte(files[name]))
-		}
-		archive.Close()
-		return buf.Bytes()
-	}
-
 	for _, testCase := range []struct {
 		name          string
 		files         map[string]string
@@ -112,9 +102,8 @@ func TestParsePackageMetaData(t *testing.T) {
 		</package>`}, ErrNuspecInvalidVersion},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
-			data := createArchive(testCase.files)
-
-			np, err := ParsePackageMetaData(bytes.NewReader(data), int64(len(data)))
+			data := test.WriteZipArchive(testCase.files)
+			np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))
 			assert.Nil(t, np)
 			if testCase.expectedError == nil {
 				assert.Error(t, err)
@@ -125,29 +114,23 @@ func TestParsePackageMetaData(t *testing.T) {
 	}
 
 	t.Run("MissingReadme", func(t *testing.T) {
-		data := createArchive(map[string]string{"package.nuspec": nuspecContent})
-
-		np, err := ParsePackageMetaData(bytes.NewReader(data), int64(len(data)))
+		data := test.WriteZipArchive(map[string]string{"package.nuspec": nuspecContent})
+		np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))
 		assert.NoError(t, err)
 		assert.NotNil(t, np)
 		assert.Empty(t, np.Metadata.Readme)
 	})
 
 	t.Run("IgnoresNuspecShadowingRootNuspec", func(t *testing.T) {
-		data := createArchive(map[string]string{"/package.nuspec": "", "package.nuspec": nuspecContent})
-
-		np, err := ParsePackageMetaData(bytes.NewReader(data), int64(len(data)))
+		data := test.WriteZipArchive(map[string]string{"/package.nuspec": "", "package.nuspec": nuspecContent})
+		np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))
 		assert.NoError(t, err)
 		assert.Equal(t, id, np.ID)
 	})
 
 	t.Run("Dependency Package", func(t *testing.T) {
-		data := createArchive(map[string]string{
-			"package.nuspec": nuspecContent,
-			"README.md":      readme,
-		})
-
-		np, err := ParsePackageMetaData(bytes.NewReader(data), int64(len(data)))
+		data := test.WriteZipArchive(map[string]string{"package.nuspec": nuspecContent, "README.md": readme})
+		np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))
 		assert.NoError(t, err)
 		assert.NotNil(t, np)
 		assert.Equal(t, DependencyPackage, np.PackageType)
@@ -180,15 +163,16 @@ func TestParsePackageMetaData(t *testing.T) {
 		assert.Equal(t, dependencyVersion, deps[0].Version)
 
 		t.Run("NormalizedVersion", func(t *testing.T) {
-			data := createArchive(map[string]string{"package.nuspec": `<?xml version="1.0" encoding="utf-8"?>
+			data := test.WriteZipArchive(map[string]string{
+				"package.nuspec": `<?xml version="1.0" encoding="utf-8"?>
 				<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
 				  <metadata>
 					<id>test</id>
 					<version>1.04.5.2.5-rc.1+metadata</version>
 				  </metadata>
-				</package>`})
-
-			np, err := ParsePackageMetaData(bytes.NewReader(data), int64(len(data)))
+				</package>`,
+			})
+			np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))
 			assert.NoError(t, err)
 			assert.NotNil(t, np)
 			assert.Equal(t, "1.4.5.2-rc.1", np.Version)
@@ -196,9 +180,8 @@ func TestParsePackageMetaData(t *testing.T) {
 	})
 
 	t.Run("Symbols Package", func(t *testing.T) {
-		data := createArchive(map[string]string{"package.nuspec": symbolsNuspecContent})
-
-		np, err := ParsePackageMetaData(bytes.NewReader(data), int64(len(data)))
+		data := test.WriteZipArchive(map[string]string{"package.nuspec": symbolsNuspecContent})
+		np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))
 		assert.NoError(t, err)
 		assert.NotNil(t, np)
 		assert.Equal(t, SymbolsPackage, np.PackageType)
@@ -207,5 +190,26 @@ func TestParsePackageMetaData(t *testing.T) {
 		assert.Equal(t, versionStr, np.Version)
 		assert.Equal(t, description, np.Metadata.Description)
 		assert.Empty(t, np.Metadata.Dependencies)
+	})
+
+	t.Run("NuspecContentUTF16", func(t *testing.T) {
+		nuspecUtf8 := `<?xml version="1.0" encoding="utf-16"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>` + id + `</id>
+    <version>` + versionStr + `</version>
+    <authors>` + authors + `</authors>
+    <description>` + description + `</description>
+  </metadata>
+</package>`
+		encoder := unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder()
+		nuspecUtf16le, err := encoder.String(nuspecUtf8)
+		require.NoError(t, err)
+		data := test.WriteZipArchive(map[string]string{"package.nuspec": nuspecUtf16le})
+		np, err := ParsePackageMetaData(bytes.NewReader(data.Bytes()), int64(data.Len()))
+		require.NoError(t, err)
+		require.NotNil(t, np)
+		assert.Equal(t, description, np.Metadata.Description)
+		assert.Equal(t, nuspecUtf16le, np.NuspecContent.String(), "NuspecContent should be the original uploaded content")
 	})
 }

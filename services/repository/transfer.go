@@ -179,6 +179,10 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 		return fmt.Errorf("update owner: %w", err)
 	}
 
+	if err := actions_model.PruneRunnerAccessOutsideOwner(ctx, repo.ID); err != nil {
+		return fmt.Errorf("prune runner access: %w", err)
+	}
+
 	// Remove redundant collaborators.
 	collaborators, _, err := repo_model.GetCollaborators(ctx, &repo_model.FindCollaborationOptions{RepoID: repo.ID})
 	if err != nil {
@@ -260,6 +264,10 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 		}
 	} else {
 		return fmt.Errorf("GetOwnerActionsConfig: %w", err)
+	}
+
+	if err := actions_model.RemoveOwnerScopedWorkflowSources(ctx, repo.ID); err != nil {
+		return fmt.Errorf("transferOwnership: %w", err)
 	}
 
 	// Update repository count.

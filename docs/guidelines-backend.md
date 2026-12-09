@@ -43,6 +43,9 @@ cmd → routers → services → models → modules
 
 A package on the left may import a package on its right, but never the reverse.
 
+Handlers in `routers` parse the request, call `services` and render the result.
+Keep all other logic in `services`, so web and API handlers behave the same.
+
 ### Naming conventions
 
 - Top-level packages use the plural form: `services`, `models`, `routers`.
@@ -92,6 +95,8 @@ conditional `UPDATE` or a lock.
 
 - Pass already opened repositories down or use `git.RepositoryFromContextOrOpen`
   rather than reopening them or spawning extra `git` processes.
+- If git command stderr output is not handled by the caller, then it needs to use RunWithStderr
+  to make sure the git error message is included in the returned error and displayed in the logs.
 
 ## Dependencies
 
@@ -103,7 +108,7 @@ be touched by pull requests whose sole purpose is updating dependencies. Run
 `make tidy` after any change to `go.mod`.
 
 Any `go.mod` / `go.sum` update must be justified in the PR description and must be
-verified by reviewers and the merger to reference an existing upstream commit.
+verified by reviewers and the maintainer who merges it to reference an existing upstream commit.
 
 ## Golang HTML template
 
@@ -112,6 +117,7 @@ To make template code maintainable:
 
 - Go code should take over complex logic and prepare template data as much as possible, templates only render the data.
 - Prefer struct types provided by Go code instead of map types for template data.
+- Never reassign `ctx.Data["Link"]`, it always holds the current page's URL (`ctx.Link`). Use a separate key when a template needs another link.
 - Avoid using single word names for non-local variables.
 - Avoid passing `"root" $` or `"." .` to sub-templates, instead pass the specific data needed by the sub-template.
 - Use explicit variable names instead of `.` to access data: ``{{range $item := $.TargetItems}}{{ $item.Name }}{{end}}``
@@ -166,6 +172,11 @@ In general, choose HTTP methods as follows:
 
 ### Requirements for API routes
 
+- API routes may not be more powerful than the web UI.
+  If an action is not possible from the UI, it cannot be an API route
+  Such PRs will be rejected until the functionality exists in the UI
+  This rule does not apply to features which are meant to be used via automated means only such as:
+  packages which have their own tooling to upload, endpoints that are used by external tools only
 - All parameters of endpoints that edit an object must be optional, except those
   needed to identify the object, which are required.
 - Endpoints returning lists must support pagination (`page` and `limit` query
