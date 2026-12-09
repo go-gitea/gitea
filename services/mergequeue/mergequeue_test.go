@@ -262,6 +262,19 @@ func TestMergeQueueDoesNotRetryOtherFailures(t *testing.T) {
 		assertRemoved(t, first.PullRequest, issues_model.MergeQueueRemovedChecksFailed)
 	})
 
+	t.Run("rerun fails after it started", func(t *testing.T) {
+		defer test.MockVariableValue(&rerunWorkflowRunJobs, func(ctx context.Context, repo *repo_model.Repository, run *actions_model.ActionRun, doer *user_model.User, jobs []*actions_model.ActionRunJob) (*actions_model.ActionRunAttempt, error) {
+			attempt, err := actions_service.RerunWorkflowRunJobs(ctx, repo, run, doer, jobs)
+			require.NoError(t, err)
+			return attempt, errors.New("failed after the commit")
+		})()
+		state, first, run := queueWithRetries(t)
+		setRunJob(t, first, run, "a", actions_model.StatusFailure, commitstatus.CommitStatusFailure)
+		setRunJob(t, first, run, "b", actions_model.StatusSuccess, commitstatus.CommitStatusSuccess)
+		readyGroup(t, state)
+		unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: first.ID, State: pull_model.MergeQueueStateAwaitingChecks})
+	})
+
 	t.Run("rerun refused", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.Actions.MaxRerunAttempts, 1)()
 		state, first, run := queueWithRetries(t)

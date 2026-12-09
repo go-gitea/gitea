@@ -136,13 +136,14 @@ func (s *queueState) planCheckRetry(ctx context.Context, entry *QueueEntry, stat
 func (s *queueState) rerunFailedChecks(ctx context.Context, entry *QueueEntry, reruns []runRerun) (failed bool, _ error) {
 	rerun := false
 	for _, r := range reruns {
+		attemptID := r.run.LatestAttemptID // an error after the rerun committed leaves the new attempt on r.run
 		if _, err := rerunWorkflowRunJobs(ctx, s.repo, r.run, entry.Enqueuer, r.jobs); err != nil {
 			log.Warn("Merge queue retry of run %d for pull request %d: %v", r.run.ID, entry.PullID, err)
 			run, err := actions_model.GetRunByRepoAndID(ctx, s.repo.ID, r.run.ID)
 			if err != nil && !errors.Is(err, util.ErrNotExist) {
 				return false, err
 			}
-			failed = failed || run == nil || run.LatestAttemptID == r.run.LatestAttemptID
+			failed = failed || run == nil || run.LatestAttemptID == attemptID
 			continue
 		}
 		rerun = true
