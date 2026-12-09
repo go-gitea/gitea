@@ -89,3 +89,18 @@ func ParseRemoteAddr(remoteAddr, authUsername, authPassword string) (string, err
 
 	return remoteAddr, nil
 }
+
+func SanitizeRemoteAddr(remoteAddr string) string {
+	u, err := url.Parse(remoteAddr)
+	if err != nil || u.User == nil {
+		return remoteAddr // keep local paths and SCP-like addresses unchanged
+	}
+	u.User = nil
+	return u.String()
+}
+
+// IsRemoteUsernameToken reports whether the user name is an access token, by the Basic auth rule of an empty or "x-oauth-basic" password
+func IsRemoteUsernameToken(user *url.Userinfo) bool {
+	password, _ := user.Password()
+	return user.Username() != "" && (password == "" || password == "x-oauth-basic")
+}

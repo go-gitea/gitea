@@ -81,7 +81,7 @@ The variables in "ctx.Data" are different in each case, making this template fra
 												{{$comment.OriginalAuthor}}
 											</span>
 											{{if $repo.OriginalURL}}
-											<span class="migrate">({{ctx.Locale.Tr "repo.migrated_from" $repo.OriginalURL $repo.GetOriginalURLHostname}})</span>
+											<span class="migrate">({{ctx.Locale.Tr "repo.migrated_from" $repo.SanitizedOriginalURL $repo.GetOriginalURLHostname}})</span>
 											{{end}}
 										{{else}}
 											{{template "shared/user/authorlink" $comment.Poster}}

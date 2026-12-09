@@ -11,12 +11,15 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/contexttest"
+	mirror_service "gitea.dev/services/mirror"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCreatePushMirrorUsesCallerPermission(t *testing.T) {
@@ -28,6 +31,25 @@ func TestCreatePushMirrorUsesCallerPermission(t *testing.T) {
 	CreatePushMirror(ctx, &api.CreatePushMirrorOption{RemoteAddress: "local-mirror", Interval: "0"})
 
 	assert.Equal(t, http.StatusUnauthorized, resp.Code)
+}
+
+func TestUpdateMirrorCredentials(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+
+	mirrorRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 5})
+	mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
+	require.NoError(t, mirror_service.UpdateAddress(t.Context(), mirror, "https://secret-token:@example.com/user2/repo1.git"))
+	mirrorRepo.OriginalURL = "https://other.example.com/user2/repo1.git"
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), mirrorRepo, "original_url"))
+
+	ctx, _ := contexttest.MockAPIContext(t, mirrorRepo.Link())
+	contexttest.LoadUser(t, ctx, 2)
+	contexttest.LoadRepo(t, ctx, mirrorRepo.ID)
+	require.NoError(t, updateMirror(ctx, api.EditRepoOption{MirrorPassword: new("new-password")}))
+	remoteURL, err := git.ParseRemoteAddressURL(t.Context(), mirrorRepo, mirror.GetRemoteName())
+	require.NoError(t, err)
+	assert.Equal(t, "https://new-password:@example.com/user2/repo1.git", remoteURL.String())
+	assert.Equal(t, "https://example.com/user2/repo1.git", unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).RemoteAddress)
 }
 
 func TestAddPushMirrorDisabled(t *testing.T) {

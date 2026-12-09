@@ -131,7 +131,7 @@ func Migrate(ctx *context.APIContext) {
 	}
 
 	opts := migrations.MigrateOptions{
-		OriginalURL:    form.CloneAddr,
+		OriginalURL:    git.SanitizeRemoteAddr(remoteAddr), // shown to everyone who can read the repository
 		CloneAddr:      remoteAddr,
 		RepoName:       form.RepoName,
 		Description:    form.Description,
@@ -168,7 +168,7 @@ func Migrate(ctx *context.APIContext) {
 	createdRepo, err := repo_service.CreateRepositoryDirectly(ctx, ctx.Doer, repoOwner, repo_service.CreateRepoOptions{
 		Name:           opts.RepoName,
 		Description:    opts.Description,
-		OriginalURL:    form.CloneAddr,
+		OriginalURL:    opts.OriginalURL,
 		GitServiceType: gitServiceType,
 		IsPrivate:      opts.Private || setting.Repository.ForcePrivate,
 		IsMirror:       opts.Mirror,

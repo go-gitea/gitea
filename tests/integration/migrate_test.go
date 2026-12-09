@@ -225,9 +225,10 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 
 	repoName := "migrated-from-mock-gitea"
 	cloneAddr := mockServer.URL + "/gitea/test_repo.git"
+	paddedCredentialAddr := " " + strings.Replace(cloneAddr, "://", "://clone-user:clone-password@", 1)
 
 	req := NewRequestWithJSON(t, "POST", "/api/v1/repos/migrate", &structs.MigrateRepoOptions{
-		CloneAddr:    cloneAddr,
+		CloneAddr:    paddedCredentialAddr,
 		RepoOwnerID:  owner.ID,
 		RepoName:     repoName,
 		Service:      structs.GiteaService.Name(),
@@ -244,6 +245,12 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 	assert.Equal(t, owner.ID, migratedRepo.OwnerID)
 	assert.Equal(t, structs.GiteaService, migratedRepo.OriginalServiceType)
 	assert.Equal(t, cloneAddr, migratedRepo.OriginalURL)
+
+	migratedRepo.OriginalURL = paddedCredentialAddr
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), migratedRepo, "original_url"))
+	resp := MakeRequest(t, NewRequestf(t, "GET", "/%s/%s/issues/4", owner.Name, repoName), http.StatusOK)
+	assert.Contains(t, resp.Body.String(), cloneAddr)
+	assert.NotContains(t, resp.Body.String(), "clone-password")
 
 	issueCount := unittest.GetCount(t,
 		&issues_model.Issue{RepoID: migratedRepo.ID},

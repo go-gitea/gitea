@@ -152,6 +152,9 @@ func mirrorRemoteAddress(ctx context.Context, m *repo_model.Repository, remoteNa
 		if u.User != nil {
 			ret.Username = u.User.Username()
 			ret.Password, _ = u.User.Password()
+			if git.IsRemoteUsernameToken(u.User) {
+				ret.Username, ret.Password = "", ret.Username
+			}
 		}
 	}
 

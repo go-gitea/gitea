@@ -1071,8 +1071,17 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 		if authToken != "" {
 			authPassword = authToken
 		}
+		if opts.MirrorUsername == nil && git.IsRemoteUsernameToken(remoteURL.User) {
+			authUsername, authPassword = authPassword, "" // keep a token stored as user name in its slot, Gogs before 0.13 reads it only there
+		}
 
-		composedAddress, err := git.ParseRemoteAddr(repo.OriginalURL, authUsername, authPassword)
+		// the stored credentials may only be sent to the git remote they were stored for, OriginalURL may name another address
+		remoteAddr := repo.OriginalURL
+		if remoteURL.User != nil {
+			remoteAddr = git.SanitizeRemoteAddr(remoteURL.URL.String())
+		}
+
+		composedAddress, err := git.ParseRemoteAddr(remoteAddr, authUsername, authPassword)
 		if err == nil {
 			err = migrations.IsMigrateURLAllowed(composedAddress, ctx.Doer)
 		}
@@ -1086,7 +1095,7 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 			return err
 		}
 
-		if sanitized, err := util.SanitizeURL(repo.OriginalURL); err == nil {
+		if sanitized, err := util.SanitizeURL(remoteAddr); err == nil {
 			mirror.RemoteAddress = sanitized
 		}
 	}

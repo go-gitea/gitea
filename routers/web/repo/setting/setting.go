@@ -291,7 +291,9 @@ func handleSettingsPostMirror(ctx *context.Context) {
 	storedAddr.User = nil
 	// the stored credentials are write-only, never let a changed address receive them
 	if u.User != nil && strings.TrimSpace(form.MirrorAddress) == storedAddr.String() {
-		if form.MirrorUsername == "" {
+		if form.MirrorUsername == "" && form.MirrorPassword != "" && git.IsRemoteUsernameToken(u.User) {
+			form.MirrorUsername, form.MirrorPassword = form.MirrorPassword, "" // the token shown as password stays the user name, Gogs before 0.13 reads it only there
+		} else if form.MirrorUsername == "" {
 			form.MirrorUsername = u.User.Username()
 		}
 		if form.MirrorPassword == "" && form.MirrorUsername == u.User.Username() {
@@ -322,6 +324,10 @@ func handleSettingsPostMirror(ctx *context.Context) {
 
 	form.LFS = form.LFS && setting.LFS.StartServer
 
+	// the form shows the endpoint without its credentials, keep them only for the unchanged endpoint
+	if form.LFSEndpoint == pullMirror.SanitizedLFSEndpoint() {
+		form.LFSEndpoint = pullMirror.LFSEndpoint
+	}
 	if len(form.LFSEndpoint) > 0 {
 		ep := lfs.DetermineEndpoint("", form.LFSEndpoint)
 		if ep == nil {
@@ -355,7 +361,7 @@ func handleSettingsPostMirrorSync(ctx *context.Context) {
 
 	mirror_service.AddPullMirrorToQueue(repo.ID)
 
-	ctx.Flash.Info(ctx.Tr("repo.settings.pull_mirror_sync_in_progress", repo.OriginalURL))
+	ctx.Flash.Info(ctx.Tr("repo.settings.pull_mirror_sync_in_progress", repo.SanitizedOriginalURL()))
 	ctx.JSONRedirect(repo.Link() + "/settings")
 }
 
