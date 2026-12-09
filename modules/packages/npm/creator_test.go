@@ -207,6 +207,37 @@ func TestParsePackage(t *testing.T) {
 		assert.Equal(t, repository.Directory, p.Metadata.Repository.Directory)
 	})
 
+	t.Run("Limits", func(t *testing.T) {
+		upload := &packageUpload{
+			PackageMetadata: PackageMetadata{
+				DistTags: map[string]string{},
+				Versions: map[string]*PackageMetadataVersion{
+					packageVersion: {
+						Name:       packageFullName,
+						Version:    packageVersion,
+						Readme:     strings.Repeat("a", maxReadmeSize+1),
+						Repository: Repository{URL: repository.URL, Directory: strings.Repeat("a", maxRepositoryDirectoryLength+1)},
+						Dist:       PackageDistribution{Integrity: integrity},
+					},
+				},
+			},
+			Attachments: map[string]*PackageAttachment{"foo": {Data: data}},
+		}
+		for i := range maxUploadDistTags {
+			upload.DistTags[fmt.Sprintf("tag%d", i)] = packageVersion
+		}
+
+		p, err := parseUploadPackage(upload)
+		require.NoError(t, err)
+		assert.Len(t, p.Metadata.Readme, maxReadmeSize)
+		assert.Equal(t, repository.URL, p.Metadata.Repository.URL)
+		assert.Empty(t, p.Metadata.Repository.Directory)
+
+		upload.DistTags["latest"] = packageVersion
+		_, err = parseUploadPackage(upload)
+		assert.EqualError(t, err, "too many dist-tags")
+	})
+
 	t.Run("ValidLicenseMap", func(t *testing.T) {
 		packageJSON := `{
   "versions": {

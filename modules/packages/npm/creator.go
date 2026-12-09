@@ -39,6 +39,12 @@ var (
 	ErrInvalidIntegrity = util.NewInvalidArgumentErrorf("failed to validate integrity")
 )
 
+const (
+	maxUploadDistTags            = 16          // npm clients publish with a single dist-tag, and each one costs a database transaction
+	maxReadmeSize                = 1024 * 1024 // the latest README is part of every packument response
+	maxRepositoryDirectoryLength = 255         // prepended to every relative README link on the package page
+)
+
 const RegexpNamePart = `[a-z0-9-][a-z0-9-._]*`
 
 var nameMatch = sync.OnceValue(func() *regexp.Regexp {
@@ -282,6 +288,10 @@ func ParseUpload(r io.Reader) (*Package, *PackageDeprecation, error) {
 
 // parseUploadPackage builds a Package from a decoded publish body.
 func parseUploadPackage(upload *packageUpload) (*Package, error) {
+	if len(upload.DistTags) > maxUploadDistTags {
+		return nil, util.NewInvalidArgumentErrorf("too many dist-tags")
+	}
+
 	for _, meta := range upload.Versions {
 		if !validateName(meta.Name) {
 			return nil, ErrInvalidPackageName
@@ -302,6 +312,11 @@ func parseUploadPackage(upload *packageUpload) (*Package, error) {
 
 		if !validation.IsValidURL(meta.Homepage) {
 			meta.Homepage = ""
+		}
+
+		meta.Readme = util.TruncateStringBytes(meta.Readme, maxReadmeSize)
+		if len(meta.Repository.Directory) > maxRepositoryDirectoryLength {
+			meta.Repository.Directory = ""
 		}
 
 		// A string "bin" means a single executable named after the package.

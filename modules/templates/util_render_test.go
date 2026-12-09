@@ -290,6 +290,10 @@ func TestRenderPackageMarkdown(t *testing.T) {
 </div>`
 		assert.Equal(t, expected, strings.TrimSpace(string(rendered)))
 	})
+
+	t.Run("Truncated", func(t *testing.T) {
+		assert.NotContains(t, string(ut.RenderPackageMarkdown(strings.Repeat("a", 1024*1024)+"tail", nil)), "tail")
+	})
 }
 
 func TestRenderLabels(t *testing.T) {

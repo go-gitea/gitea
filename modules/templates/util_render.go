@@ -209,6 +209,7 @@ func (ut *RenderUtils) FeedExcerptToHtml(input string) template.HTML {
 // when there is no linked repository. pkgTreePath optionally roots links in a subdirectory
 // (e.g. npm's repository.directory for monorepo packages).
 func (ut *RenderUtils) RenderPackageMarkdown(input string, linkedRepo *repo.Repository, pkgTreePath ...string) template.HTML {
+	input = util.TruncateStringBytes(input, 1024*1024) // parser memory grows with the input, which not every package type or stored package bounds
 	if linkedRepo == nil {
 		return `<div class="markup markdown">` + ut.MarkdownToHtml(input) + `</div>`
 	}

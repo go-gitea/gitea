@@ -400,6 +400,9 @@ func buildDependencyString(metadata *nuget_module.Metadata) string {
 	first := true
 	for group, deps := range metadata.Dependencies {
 		for _, dep := range deps {
+			if b.Len() > 2*nuget_module.MaxNuspecFileSize { // ParseNuspecMetaData keeps new versions below this, older stored ones can repeat a huge framework
+				return b.String()
+			}
 			if !first {
 				b.WriteByte('|')
 			}

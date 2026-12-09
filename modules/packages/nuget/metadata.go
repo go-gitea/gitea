@@ -30,6 +30,8 @@ var (
 	ErrNuspecInvalidID = util.NewInvalidArgumentErrorf("Nuspec file contains an invalid id")
 	// ErrNuspecInvalidVersion indicates an invalid version in the Nuspec file
 	ErrNuspecInvalidVersion = util.NewInvalidArgumentErrorf("Nuspec file contains an invalid version")
+	// ErrNuspecTooManyDependencies indicates a Nuspec file whose dependencies are too large
+	ErrNuspecTooManyDependencies = util.NewInvalidArgumentErrorf("Nuspec file contains too many dependencies")
 )
 
 // PackageType specifies the package type the metadata describes
@@ -48,7 +50,10 @@ var idmatch = sync.OnceValue(func() *regexp.Regexp {
 	return regexp.MustCompile(`\A\w+(?:[.-]\w+)*\z`)
 })
 
-const maxNuspecFileSize = 3 * 1024 * 1024
+const (
+	MaxNuspecFileSize     = 3 * 1024 * 1024
+	maxNuspecDependencies = 5000 // each one is a row on the package page, real packages have at most a few hundred
+)
 
 // Package represents a Nuget package
 type Package struct {
@@ -152,7 +157,7 @@ func ParsePackageMetaData(r io.ReaderAt, size int64) (*Package, error) {
 			continue
 		}
 		if strings.HasSuffix(strings.ToLower(file.Name), ".nuspec") {
-			if file.UncompressedSize64 > maxNuspecFileSize {
+			if file.UncompressedSize64 > MaxNuspecFileSize {
 				return nil, ErrNuspecFileTooLarge
 			}
 			f, err := file.Open()
@@ -227,6 +232,16 @@ func ParseNuspecMetaData(archive *zip.Reader, r io.Reader) (*Package, error) {
 			m.Readme = string(buf)
 			_ = f.Close()
 		}
+	}
+
+	dependencyCount := len(p.Metadata.Dependencies.Dependency)
+	var frameworkOutputSize int64 // the v2 feed repeats the target framework for every dependency of its group
+	for _, group := range p.Metadata.Dependencies.Group {
+		dependencyCount += len(group.Dependency)
+		frameworkOutputSize += int64(len(group.TargetFramework)) * int64(len(group.Dependency))
+	}
+	if dependencyCount > maxNuspecDependencies || frameworkOutputSize > MaxNuspecFileSize {
+		return nil, ErrNuspecTooManyDependencies
 	}
 
 	if len(p.Metadata.Dependencies.Dependency) > 0 {

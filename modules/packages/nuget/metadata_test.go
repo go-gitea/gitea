@@ -5,6 +5,7 @@ package nuget
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"gitea.dev/modules/test"
@@ -82,6 +83,11 @@ const symbolsNuspecContent = `<?xml version="1.0" encoding="utf-8"?>
 </package>`
 
 func TestParsePackageMetaData(t *testing.T) {
+	dependency := `<dependency id="a" version="1" />`
+	nuspecWithDependencies := func(dependencies string) map[string]string {
+		return map[string]string{"package.nuspec": `<package><metadata><id>` + id + `</id><version>` + versionStr + `</version><dependencies>` + dependencies + `</dependencies></metadata></package>`}
+	}
+
 	for _, testCase := range []struct {
 		name          string
 		files         map[string]string
@@ -100,6 +106,8 @@ func TestParsePackageMetaData(t *testing.T) {
 			<id>` + id + `</id>
 		  </metadata>
 		</package>`}, ErrNuspecInvalidVersion},
+		{"TooManyFrameworkDependencies", nuspecWithDependencies(`<group targetFramework="` + strings.Repeat("a", 64*1024) + `">` + strings.Repeat(dependency, 64) + `</group>`), ErrNuspecTooManyDependencies},
+		{"TooManyDependencies", nuspecWithDependencies(strings.Repeat(dependency, maxNuspecDependencies+1)), ErrNuspecTooManyDependencies},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			data := test.WriteZipArchive(testCase.files)

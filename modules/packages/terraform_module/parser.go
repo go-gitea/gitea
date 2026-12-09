@@ -30,7 +30,10 @@ var (
 	ErrNoRootModule     = errors.New("no terraform module at the archive root: package the module directory's contents, not the directory itself (e.g. `tar -czf module.tar.gz -C path/to/module .`)")
 )
 
-const maxReadmeSize = 1024 * 1024 // larger READMEs are not stored, they would be rendered on every page view
+const (
+	maxReadmeSize          = 1024 * 1024 // larger READMEs are not stored, they would be rendered on every page view
+	maxSubmoduleNameLength = 255         // prepended to every relative link in the submodule README
+)
 
 var globalVars = sync.OnceValue(func() (ret struct {
 	nameRe   *regexp.Regexp
@@ -96,7 +99,7 @@ func parseTar(tr *tar.Reader) (*Metadata, error) {
 		isSource := strings.HasSuffix(base, ".tf") || strings.HasSuffix(base, ".tf.json")
 		isReadme := strings.EqualFold(base, "readme.md") || strings.EqualFold(base, "readme")
 		name, isSubmodule := strings.CutPrefix(dir, "modules/")
-		isSubmodule = isSubmodule && !strings.Contains(name, "/") // standard module structure, one level deep
+		isSubmodule = isSubmodule && !strings.Contains(name, "/") && len(name) <= maxSubmoduleNameLength // standard module structure, one level deep
 		if !isSource && !isReadme || dir != "" && !isSubmodule || isReadme && hdr.Size > maxReadmeSize {
 			continue
 		}
