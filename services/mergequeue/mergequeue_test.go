@@ -272,7 +272,8 @@ func TestMergeQueueDoesNotRetryOtherFailures(t *testing.T) {
 		setRunJob(t, first, run, "a", actions_model.StatusFailure, commitstatus.CommitStatusFailure)
 		setRunJob(t, first, run, "b", actions_model.StatusSuccess, commitstatus.CommitStatusSuccess)
 		readyGroup(t, state)
-		unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: first.ID, State: pull_model.MergeQueueStateAwaitingChecks})
+		entry := unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: first.ID, State: pull_model.MergeQueueStateAwaitingChecks})
+		assert.Greater(t, entry.ChecksStartedUnix, timeutil.TimeStampNow().AddDuration(-time.Minute))
 	})
 
 	t.Run("rerun refused", func(t *testing.T) {

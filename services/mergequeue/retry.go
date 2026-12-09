@@ -131,8 +131,8 @@ func (s *queueState) planCheckRetry(ctx context.Context, entry *QueueEntry, stat
 	return plan, nil
 }
 
-// rerunFailedChecks restarts the candidate's check timeout once a rerun starts. It reports a run that couldn't be
-// rerun, unless someone else started a new attempt of it, since the next pass would plan the same rerun again.
+// rerunFailedChecks restarts the candidate's check timeout once a new attempt starts. It reports a run left without
+// one, since the next pass would plan the same rerun again.
 func (s *queueState) rerunFailedChecks(ctx context.Context, entry *QueueEntry, reruns []runRerun) (failed bool, _ error) {
 	rerun := false
 	for _, r := range reruns {
@@ -143,8 +143,10 @@ func (s *queueState) rerunFailedChecks(ctx context.Context, entry *QueueEntry, r
 			if err != nil && !errors.Is(err, util.ErrNotExist) {
 				return false, err
 			}
-			failed = failed || run == nil || run.LatestAttemptID == attemptID
-			continue
+			if run == nil || run.LatestAttemptID == attemptID {
+				failed = true
+				continue
+			}
 		}
 		rerun = true
 	}
