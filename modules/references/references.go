@@ -419,8 +419,7 @@ func FindRenderizableCommitCrossReference(content string) (bool, *RenderizableRe
 // FindRegexp returns the first regexp unvalidated references found in a string.
 func (f *RenderizableReferenceFinder) FindRegexp(content string, pattern *regexp.Regexp) *RenderizableReference {
 	match := f.userRegexp.find(content, pattern.FindStringSubmatchIndex)
-	if len(match) < 4 || match[0] == match[1] {
-		// an empty match can't be rendered as a link, and the caller would never advance past it
+	if len(match) < 4 || match[0] == match[1] { // the caller would never advance past an empty match
 		return nil
 	}
 

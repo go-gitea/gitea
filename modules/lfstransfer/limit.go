@@ -11,8 +11,7 @@ import (
 	"github.com/charmbracelet/git-lfs-transfer/transfer"
 )
 
-// maxCommandSize bounds the in-memory input of one command, a git-lfs batch of 100 objects takes about 10 KiB
-const maxCommandSize = 1024 * 1024
+const maxCommandSize = 1024 * 1024 // a git-lfs batch of 100 objects takes about 10 KiB
 
 // commandLimiter renews the input budget on every response, its fields are atomic as the HTTP transport reads put-object data
 type commandLimiter struct {
@@ -31,8 +30,7 @@ func (l *commandLimiter) Read(p []byte) (int, error) {
 	}
 	remaining := maxCommandSize - l.used.Load()
 	if remaining <= 0 {
-		// the rest of the input can't be parsed anymore, so all following reads fail too and end the session
-		l.exceeded.Store(true)
+		l.exceeded.Store(true) // the rest of the input can't be parsed anymore, so all following reads fail too
 		return 0, errors.New("command is too large")
 	}
 	n, err := l.r.Read(p[:min(int64(len(p)), remaining)])
@@ -47,7 +45,6 @@ func (l *commandLimiter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-// Upload exempts the streamed object data of put-object from the command size limit
 func (l *commandLimiter) Upload(oid string, size int64, r io.Reader, args transfer.Args) error {
 	l.streaming.Store(true)
 	defer l.streaming.Store(false)

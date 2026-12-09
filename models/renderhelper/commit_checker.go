@@ -83,7 +83,7 @@ func (c *commitChecker) IsCommitIDExisting(commitID string) bool {
 		return exist
 	}
 	if c.checkCount >= maxCommitIDChecks || len(c.checks.results) >= maxCommitIDChecksPerRequest || c.checks.duration >= maxCommitIDCheckDuration {
-		return false // too many hash-like words, leave the remaining ones as plain text
+		return false
 	}
 	c.checkCount++
 

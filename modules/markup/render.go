@@ -97,8 +97,7 @@ type RenderContext struct {
 	// the context might be used by the "render" function, but it might also be used by "postProcess" function
 	usedByRender bool
 
-	mentionLookups *mentionLookups
-
+	mentionLookups  *mentionLookups
 	postProcessSize int64 // approximate, link resolving can make it much larger than the input
 	insideHeading   bool  // like GitHub, headings nested in another heading get no ID, the outer one's ID includes their text
 
@@ -299,8 +298,7 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 
 	eg.Go(func() (err error) {
 		defer func() {
-			// a panic in this goroutine would not be caught by the HTTP handler's recovery and would crash the process
-			if r := recover(); r != nil {
+			if r := recover(); r != nil { // the HTTP handler's recovery doesn't cover this goroutine, a panic would crash the process
 				err = fmt.Errorf("RenderWithRenderer: panic in post-processing: %v\n%s", r, log.Stack(2))
 			}
 			_, _ = pr1.CloseWithError(err), pw2.Close() // let the renderer know why its output is no longer accepted

@@ -1076,10 +1076,7 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 		}
 
 		// the stored credentials may only be sent to the git remote they were stored for, OriginalURL may name another address
-		remoteAddr := repo.OriginalURL
-		if remoteURL.User != nil {
-			remoteAddr = git.SanitizeRemoteAddr(remoteURL.URL.String())
-		}
+		remoteAddr := util.Iif(remoteURL.User != nil, git.SanitizeRemoteAddr(remoteURL.URL.String()), repo.OriginalURL)
 
 		composedAddress, err := git.ParseRemoteAddr(remoteAddr, authUsername, authPassword)
 		if err == nil {

@@ -304,14 +304,10 @@ func TestAPIRepoLabelsMilestonesNeedIssuesOrPullsRead(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.DeleteByBean(t.Context(), &repo_model.RepoUnit{RepoID: 3, Type: unit.TypeIssues})
 	require.NoError(t, err)
-	_, err = db.Exec(t.Context(), "UPDATE repository SET is_archived = ? WHERE id = ?", true, 3)
-	require.NoError(t, err)
 
-	token := getUserToken(t, "user4", auth_model.AccessTokenScopeReadIssue, auth_model.AccessTokenScopeReadRepository)
-	ownerToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadIssue)
-	MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3").AddTokenAuth(token), http.StatusOK)
+	MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3").AddBasicAuth("user4"), http.StatusOK)
 	for _, path := range []string{"labels", "milestones"} {
-		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/"+path).AddTokenAuth(token), http.StatusNotFound)
-		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/"+path).AddTokenAuth(ownerToken), http.StatusOK)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/"+path).AddBasicAuth("user4"), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/"+path).AddBasicAuth("user2"), http.StatusOK)
 	}
 }

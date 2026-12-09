@@ -290,8 +290,7 @@ func testBlameFileInRepo(t *testing.T) {
 	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo20/blame/branch/master/a"), http.StatusSeeOther)
 	assert.Equal(t, "/user2/repo20/src/branch/master/a", test.RedirectURL(resp))
 
-	repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	require.NoError(t, git.ForceFastImport(t.Context(), repo1, []git.FastImportCommit{
+	require.NoError(t, git.ForceFastImport(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}), []git.FastImportCommit{
 		{Ref: "refs/heads/blame-ignore-revs", Files: []git.FastImportFile{{Path: ".git-blame-ignore-revs"}, {Path: "a", Content: "a"}}},
 	}))
 	defer test.MockVariableValue(&git.BlameTimeout, time.Nanosecond)()

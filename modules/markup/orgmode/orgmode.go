@@ -47,15 +47,11 @@ func (renderer) SanitizerRules() []setting.MarkupSanitizerRule {
 	return []setting.MarkupSanitizerRule{}
 }
 
-// go-org parses nested blocks and chained "#+NAME:" or "#+RESULTS:" lines recursively without a limit,
-// a stack overflow is fatal for the whole process, so too deeply nested content is not parsed at all
-const maxNestingDepth = 100
+const maxNestingDepth = 100 // go-org recurses on nested blocks and "#+NAME:"/"#+RESULTS:" chains without a limit, a stack overflow kills the process
 
 var (
-	nestingRegexp = regexp.MustCompile(`(?i)#\+(begin|end)_(\w+)|#\+(name|results):`)
-	// headlines, footnote definitions, drawers and affiliated keywords keep parsing the following lines as their children,
-	// so a "#+RESULTS:" line among them still nests deeper and they must not end a chain
-	nestingContainerRegexp = regexp.MustCompile(`(?i)^(\*+\s|\[fn:[\w-]+\]|\s*:\S+:\s*$|\s*#\+(caption|attr_html):)`)
+	nestingRegexp          = regexp.MustCompile(`(?i)#\+(begin|end)_(\w+)|#\+(name|results):`)
+	nestingContainerRegexp = regexp.MustCompile(`(?i)^(\*+\s|\[fn:[\w-]+\]|\s*:\S+:\s*$|\s*#\+(caption|attr_html):)`) // these parse the following lines as children, so a "#+RESULTS:" among them doesn't end a chain
 )
 
 // exceedsNestingDepth over-approximates the parser's recursion depth, it also matches inside raw blocks and "#+TITLE:" values which go-org parses again

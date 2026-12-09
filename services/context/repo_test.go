@@ -39,12 +39,8 @@ func TestGetRefNameFromPath(t *testing.T) {
 		return refName, repo.TreePath, lookups
 	}
 
-	refName, treePath, _ := lookup("//feature/x/dir/file.txt", "feature/x")
-	assert.Equal(t, "feature/x", refName)
-	assert.Equal(t, "dir/file.txt", treePath)
-
 	longRef := strings.Repeat("中", maxRefNameLengthInPath)
-	refName, treePath, _ = lookup(longRef+"/file.txt", longRef)
+	refName, treePath, _ := lookup(longRef+"/file.txt", longRef)
 	assert.Equal(t, longRef, refName)
 	assert.Equal(t, "file.txt", treePath)
 

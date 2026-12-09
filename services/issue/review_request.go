@@ -153,18 +153,14 @@ func isValidTeamReviewRequest(ctx context.Context, reviewer *organization.Team, 
 	if !isAdd {
 		return nil
 	}
-	isReviewer, err := isReviewerTeam(ctx, issue.Repo, reviewer)
-	if err != nil {
+	if isReviewer, err := isReviewerTeam(ctx, issue.Repo, reviewer); err != nil || isReviewer {
 		return err
 	}
-	if !isReviewer {
-		return issues_model.ErrNotValidReviewRequest{
-			Reason: "Reviewing team can't read pull requests",
-			UserID: doer.ID,
-			RepoID: issue.Repo.ID,
-		}
+	return issues_model.ErrNotValidReviewRequest{
+		Reason: "Reviewing team can't read pull requests",
+		UserID: doer.ID,
+		RepoID: issue.Repo.ID,
 	}
-	return nil
 }
 
 // isReviewerTeam matches GetReviewerTeams, a requested team shows on the PR and its members get mailed

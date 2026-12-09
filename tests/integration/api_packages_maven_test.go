@@ -324,8 +324,7 @@ func TestPackageMavenConcurrent(t *testing.T) {
 		body, bodyWriter := io.Pipe()
 		var wg sync.WaitGroup
 		wg.Go(func() {
-			req := NewRequestWithBody(t, "PUT", root+"/1.0.0/stalled.jar", body).AddBasicAuth(user.Name)
-			MakeRequest(t, req, http.StatusCreated)
+			MakeRequest(t, NewRequestWithBody(t, "PUT", root+"/1.0.0/stalled.jar", body).AddBasicAuth(user.Name), http.StatusCreated)
 		})
 		_, err := bodyWriter.Write([]byte("test"))
 		require.NoError(t, err)

@@ -158,9 +158,7 @@ func TestMirrorPull(t *testing.T) {
 	})
 
 	t.Run("SettingsHideCredentials", func(t *testing.T) {
-		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 5})
-		repo.OriginalURL = "https://clone-user:clone-password@example.com/org3/repo5.git"
-		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), repo, "original_url"))
+		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), &repo_model.Repository{ID: 5, OriginalURL: "https://clone-user:clone-password@example.com/org3/repo5.git"}, "original_url"))
 		mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
 		mirror.LFSEndpoint = "https://lfs-user:lfs-password@lfs.example.com/store"
 		require.NoError(t, repo_model.UpdateMirror(t.Context(), mirror))

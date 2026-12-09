@@ -90,22 +90,19 @@ func TestLFSLockPath(t *testing.T) {
 	defer test.MockVariableValue(&setting.LFS.StartServer, true)()
 
 	repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	repo3 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
-	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 
-	_, err := CreateLFSLock(t.Context(), repo1, &LFSLock{OwnerID: user2.ID, Path: strings.Repeat("a", 4097)})
+	_, err := CreateLFSLock(t.Context(), repo1, &LFSLock{OwnerID: 2, Path: strings.Repeat("a", 4097)})
 	assert.ErrorIs(t, err, util.ErrInvalidArgument)
 
-	_, err = CreateLFSLock(t.Context(), repo1, &LFSLock{OwnerID: user2.ID, Path: strings.Repeat("a", 4096)})
+	created, err := CreateLFSLock(t.Context(), repo1, &LFSLock{OwnerID: 2, Path: strings.Repeat("a", 4096)})
 	require.NoError(t, err)
-	lockRepo1 := createTestLock(t, repo1, user2)
 
-	lock, err := GetTreePathLock(t.Context(), repo1.ID, lockRepo1.Path)
+	lock, err := GetTreePathLock(t.Context(), repo1.ID, created.Path)
 	require.NoError(t, err)
 	require.NotNil(t, lock)
-	assert.Equal(t, lockRepo1.ID, lock.ID)
+	assert.Equal(t, created.ID, lock.ID)
 
-	lock, err = GetTreePathLock(t.Context(), repo3.ID, lockRepo1.Path)
+	lock, err = GetTreePathLock(t.Context(), 3, created.Path)
 	require.NoError(t, err)
 	assert.Nil(t, lock)
 }

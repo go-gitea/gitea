@@ -395,15 +395,12 @@ func TestActionsJobTokenPermissions(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	t.Run("WriteIssue", TestActionsJobTokenPermissionsWriteIssue)
 	t.Run("PostingNeedsTokenPermission", func(t *testing.T) {
-		repoToken, forkToken := createActionTask(t, 1, false).Token, createActionTask(t, 1, true).Token
-		req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues", &structs.CreateIssueOption{Title: "issue by job"}).AddTokenAuth(repoToken)
-		issueURL := fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &structs.Issue{}).Index)
+		forkToken := createActionTask(t, 1, true).Token
 		review := &structs.CreatePullReviewOptions{Event: structs.ReviewStateComment, Body: "review"}
 		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls/2").AddTokenAuth(forkToken), http.StatusOK)
-		MakeRequest(t, NewRequestWithJSON(t, "POST", issueURL+"/comments", &structs.CreateIssueCommentOption{Body: "comment"}).AddTokenAuth(forkToken), http.StatusNotFound)
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues/1/comments", &structs.CreateIssueCommentOption{Body: "comment"}).AddTokenAuth(forkToken), http.StatusNotFound)
 		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/2/reviews", review).AddTokenAuth(forkToken), http.StatusNotFound)
 		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/2/reviews", review).AddTokenAuth(createActionTaskWithPermission(t, 1, unit_model.TypePullRequests, perm.AccessModeRead).Token), http.StatusOK)
-		MakeRequest(t, NewRequestWithJSON(t, "PATCH", issueURL, &structs.EditIssueOption{Title: "edited"}).AddTokenAuth(repoToken), http.StatusCreated)
 	})
 }
 

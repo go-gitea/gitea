@@ -1473,7 +1473,6 @@ func GetAdminUser(ctx context.Context) (*User, error) {
 	return &admin, nil
 }
 
-// IsUserVisibleToViewerCond is the SQL form of IsUserVisibleToViewer
 func IsUserVisibleToViewerCond(viewer *User) builder.Cond {
 	if DoerIsSiteAdminFullAccess(viewer) {
 		return builder.NewCond()

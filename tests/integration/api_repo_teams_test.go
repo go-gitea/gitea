@@ -96,24 +96,18 @@ func TestAPIRepoTeams(t *testing.T) {
 	MakeRequest(t, req, http.StatusUnprocessableEntity) // test duplicate request
 
 	listURL := fmt.Sprintf("/api/v1/repos/%s/teams", publicOrgRepo.FullName())
-	listTeamNames := func(token string) (names []string) {
-		res := MakeRequest(t, NewRequest(t, "GET", listURL).AddTokenAuth(token), http.StatusOK)
-		for _, team := range DecodeJSON(t, res, []*api.Team{}) {
+	listTeamNames := func(userName string) (names []string) {
+		for _, team := range DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", listURL).AddBasicAuth(userName), http.StatusOK), []*api.Team{}) {
 			names = append(names, team.Name)
 		}
 		return names
 	}
-
-	orgMemberToken := getUserToken(t, "user4", auth_model.AccessTokenScopeReadRepository)
-	teamMemberToken := getUserToken(t, "user15", auth_model.AccessTokenScopeReadRepository)
-
-	assert.Empty(t, listTeamNames(orgMemberToken))
-	assert.Equal(t, []string{existingTeam.Name}, listTeamNames(teamMemberToken))
-
-	res = MakeRequest(t, NewRequest(t, "GET", listURL+"/"+existingTeam.Name).AddTokenAuth(orgMemberToken), http.StatusNotFound)
+	assert.Empty(t, listTeamNames("user4"))
+	assert.Equal(t, []string{existingTeam.Name}, listTeamNames("user15"))
+	res = MakeRequest(t, NewRequest(t, "GET", listURL+"/"+existingTeam.Name).AddBasicAuth("user4"), http.StatusNotFound)
 	assert.Equal(t, notFound, res.Body.String())
 
 	_, err := db.Exec(t.Context(), "UPDATE team SET visibility = ? WHERE id = ?", api.VisibleTypeLimited, existingTeam.ID)
 	require.NoError(t, err)
-	assert.Equal(t, []string{existingTeam.Name}, listTeamNames(orgMemberToken))
+	assert.Equal(t, []string{existingTeam.Name}, listTeamNames("user4"))
 }

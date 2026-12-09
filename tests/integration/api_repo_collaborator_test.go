@@ -136,7 +136,7 @@ func TestAPIRepoCollaboratorPermission(t *testing.T) {
 
 		orgRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 40})
 		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), orgRepo, user4, perm.AccessModeAdmin))
-		req := NewRequest(t, "GET", "/api/v1/repos/privated_org/"+orgRepo.Name+"/collaborators/privated_org/permission").AddTokenAuth(getUserToken(t, user4.Name, auth_model.AccessTokenScopeReadRepository))
+		req := NewRequest(t, "GET", "/api/v1/repos/privated_org/"+orgRepo.Name+"/collaborators/privated_org/permission").AddBasicAuth(user4.Name)
 		assert.True(t, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.RepoCollaboratorPermission{}).User.LastLogin.IsZero())
 	})
 }

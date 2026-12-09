@@ -88,12 +88,9 @@ func IsMediaTypeImageIndex(mt string) bool {
 
 const maxImageConfigSize = 8 * 1024 * 1024
 
-// MaxManifestSize is the maximum size of a container manifest
-// https://github.com/opencontainers/distribution-spec/blob/main/spec.md#pushing-manifests
-const MaxManifestSize = 10 * 1024 * 1024
+const MaxManifestSize = 10 * 1024 * 1024 // https://github.com/opencontainers/distribution-spec/blob/main/spec.md#pushing-manifests
 
-// every decoded JSON value costs far more memory than its few bytes of JSON
-const maxJSONElements = 10000
+const maxJSONElements = 10000 // every decoded JSON value costs far more memory than its few bytes of JSON
 
 var ErrJSONTooManyElements = util.NewInvalidArgumentErrorf("JSON document exceeds %d elements", maxJSONElements)
 

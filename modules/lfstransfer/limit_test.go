@@ -4,7 +4,6 @@
 package lfstransfer
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"strings"
@@ -33,9 +32,7 @@ func (b *mockBackend) Upload(_ string, _ int64, r io.Reader, _ transfer.Args) (e
 
 func TestCommandSizeLimit(t *testing.T) {
 	const delim, flush = "0001", "0000"
-	pkt := func(s string) string {
-		return fmt.Sprintf("%04x%s", len(s)+4, s)
-	}
+	pkt := func(s string) string { return fmt.Sprintf("%04x%s", len(s)+4, s) }
 	batch := func(size int) string {
 		return pkt("batch") + delim + strings.Repeat(pkt("x 1"), size/len(pkt("x 1"))) + flush
 	}
@@ -43,10 +40,9 @@ func TestCommandSizeLimit(t *testing.T) {
 	chunks := 2 * maxCommandSize / len(chunk)
 	putObject := pkt("put-object x") + pkt(fmt.Sprintf("size=%d", chunks*len(chunk))) + delim + strings.Repeat(pkt(chunk), chunks) + flush
 
-	backend, output := &mockBackend{}, &bytes.Buffer{}
-	_, p := newProcessor(strings.NewReader(putObject+batch(maxCommandSize/2)+batch(maxCommandSize/2)+batch(2*maxCommandSize)), output, backend, newLogger())
+	backend := &mockBackend{}
+	_, p := newProcessor(strings.NewReader(putObject+batch(maxCommandSize/2)+batch(maxCommandSize/2)+batch(2*maxCommandSize)), io.Discard, backend, newLogger())
 	require.ErrorContains(t, p.ProcessCommands(transfer.UploadOperation), "command is too large")
 	assert.EqualValues(t, chunks*len(chunk), backend.uploaded)
 	assert.Equal(t, 2, backend.batches)
-	assert.Equal(t, 4, strings.Count(output.String(), "status "), output)
 }

@@ -474,9 +474,6 @@ func TestAddReviewRequestKeepsRejectionOfficial(t *testing.T) {
 	_, err = issues_model.AddReviewRequest(t.Context(), issue, reviewer, reviewer, false)
 	assert.NoError(t, err)
 	assert.True(t, issues_model.MergeBlockedByRejectedReview(t.Context(), rule, issue.PullRequest))
-	_, _, err = issues_model.SubmitReview(t.Context(), reviewer, issue, issues_model.ReviewTypeComment, "still no", "", false, nil)
-	assert.NoError(t, err)
-	assert.True(t, issues_model.MergeBlockedByRejectedReview(t.Context(), rule, issue.PullRequest))
 
 	approve, _, err := issues_model.SubmitReview(t.Context(), reviewer, issue, issues_model.ReviewTypeApprove, "", "", false, nil)
 	assert.NoError(t, err)

@@ -82,9 +82,9 @@ func TestMigrateGiteaForm(t *testing.T) {
 		serviceInput, exists := form.Find(`input[name="service"]`).Attr("value")
 		assert.True(t, exists)
 		assert.Equal(t, fmt.Sprintf("%d", structs.GiteaService), serviceInput)
-		// Step 4: migrate issues, milestones and labels of a repo with issues and pulls disabled
 		_, err := db.GetEngine(t.Context()).In("type", unit.TypeIssues, unit.TypePullRequests).Delete(&repo_model.RepoUnit{RepoID: 1})
 		require.NoError(t, err)
+		// Step 4: submit the migration to only migrate issues
 		migratedRepoName := "otherrepo"
 		req = NewRequestWithValues(t, "POST", link, map[string]string{
 			"service":     fmt.Sprintf("%d", structs.GiteaService),

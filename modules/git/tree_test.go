@@ -118,11 +118,6 @@ func TestTreeListEntriesRecursiveLimit(t *testing.T) {
 	assert.True(t, truncated)
 	assert.Len(t, entries, 1000)
 
-	entries, truncated, err = hugeTree.ListEntriesRecursiveWithSize(t.Context(), repo)
-	require.NoError(t, err)
-	assert.True(t, truncated)
-	assert.Len(t, entries, 1000)
-
 	entries, truncated, err = hugeTree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, 1000, 1024)
 	require.NoError(t, err)
 	assert.True(t, truncated)

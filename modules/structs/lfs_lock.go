@@ -53,10 +53,8 @@ type LFSLockList struct {
 // LFSLockVerifyRequest contains params of a lock verification request
 // https://github.com/git-lfs/git-lfs/blob/master/docs/api/locking.md#list-locks-for-verification
 type LFSLockVerifyRequest struct {
-	// The cursor returned by the previous request
 	Cursor string `json:"cursor"`
-	// The maximum number of locks to return
-	Limit int `json:"limit"`
+	Limit  int    `json:"limit"`
 }
 
 // LFSLockListVerify represent a list of lock verification requested

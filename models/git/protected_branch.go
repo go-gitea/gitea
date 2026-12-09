@@ -340,11 +340,9 @@ func IsUserOfficialReviewer(ctx context.Context, protectBranch *ProtectedBranch,
 
 	// the allowlist is only checked against repository access when the rule is saved, so check it again
 	if slices.Contains(protectBranch.ApprovalsWhitelistUserIDs, user.ID) {
-		prUserIDs, err := access_model.GetUserIDsWithAnyUnitAccess(ctx, repo, perm.AccessModeRead, unit.TypePullRequests)
-		if err != nil {
+		if prUserIDs, err := access_model.GetUserIDsWithAnyUnitAccess(ctx, repo, perm.AccessModeRead, unit.TypePullRequests); err != nil {
 			return false, err
-		}
-		if prUserIDs.Contains(user.ID) {
+		} else if prUserIDs.Contains(user.ID) {
 			return true, nil
 		}
 	}

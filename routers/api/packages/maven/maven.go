@@ -273,7 +273,7 @@ func UploadPackageFile(ctx *context.Context) {
 		return
 	}
 
-	// for the same package, only one upload at a time; taken after receiving the body so a slow client can't hold it
+	// for the same package, only one upload at a time, taken after receiving the body so a slow client can't hold it
 	releaser, err := globallock.Lock(ctx, mavenPkgNameKey(ctx.Package.Owner.ID, packageName))
 	if err != nil {
 		apiError(ctx, http.StatusInternalServerError, err)

@@ -468,6 +468,8 @@ func RedirectToRepo(ctx *Base, repo *repo_model.Repository) {
 	if ctx.Req.URL.RawQuery != "" {
 		redirectPath += "?" + ctx.Req.URL.RawQuery
 	}
+	// Git client needs a 301 redirect by default to follow the new location
+	// It's not documentated in git documentation, but it's the behavior of git client
 	ctx.Redirect(path.Join(setting.AppSubURL, redirectPath), http.StatusMovedPermanently)
 }
 
@@ -862,8 +864,7 @@ const maxRefNameLengthInPath = 255 // bounds the ref name lookups per request pa
 
 func getRefNameFromPath(repo *Repository, path string, isExist func(string) bool) string {
 	refName := ""
-	// leading slashes never become a part of the ref name, trim them so that every part makes the ref name longer
-	parts := strings.Split(strings.TrimLeft(path, "/"), "/")
+	parts := strings.Split(strings.TrimLeft(path, "/"), "/") // leading empty parts would not lengthen refName, so the length cap would not bound them
 	for i, part := range parts {
 		refName = strings.TrimPrefix(refName+"/"+part, "/")
 		if utf8.RuneCountInString(refName) > maxRefNameLengthInPath {

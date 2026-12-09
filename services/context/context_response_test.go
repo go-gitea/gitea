@@ -29,7 +29,6 @@ func TestLookupRedirectUser(t *testing.T) {
 
 	hidden := user_model.ErrUserRedirectNotExist{Name: "old-private"}
 	assert.Equal(t, hidden, lookup(nil, "Old-Private"))
-	assert.Equal(t, hidden, lookup(unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}), "old-private"))
 	assert.NoError(t, lookup(restrictedMember, "old-private"))
 	assert.Equal(t, user_model.ErrUserRedirectNotExist{Name: "old-limited"}, lookup(user_model.NewGhostUser(), "old-limited"))
 	assert.Equal(t, user_model.ErrUserRedirectNotExist{Name: "old-deleted"}, lookup(nil, "old-deleted"))

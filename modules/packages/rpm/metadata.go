@@ -304,7 +304,6 @@ type UpdatePackage struct {
 	Filename string `xml:"filename" json:"filename"`
 }
 
-// UpdateMerger merges package lists into an update without adding duplicate collections or packages
 type UpdateMerger struct {
 	Update      *Update
 	collections map[string]*Collection // by Collection.Short, the first one wins

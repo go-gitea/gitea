@@ -20,7 +20,6 @@ import (
 // ErrDuplicatePackageVersion indicates a duplicated package version error
 var ErrDuplicatePackageVersion = util.NewAlreadyExistErrorf("package version already exists")
 
-// ErrPackageVersionTooLong indicates a package version which does not fit into the database column
 var ErrPackageVersionTooLong = util.NewInvalidArgumentErrorf("package version is too long")
 
 func init() {

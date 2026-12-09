@@ -587,7 +587,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 	})
 }
 
-// checkIfPRContentChanged checks if the diff of newCommitID to the target branch differs from the diff of oldCommitID to oldBase
+// checkIfPRContentChanged checks if diff to target branch has changed by push
 // A commit can be considered to leave the PR untouched if the patch/diff with its merge base is unchanged
 func checkIfPRContentChanged(ctx context.Context, pr *issues_model.PullRequest, oldBase, oldCommitID, newCommitID string) (hasChanged bool, mergeBase string, err error) {
 	mergeBase, err = git.MergeBase(ctx, pr.BaseRepo, git.BranchPrefix+pr.BaseBranch, pr.GetGitHeadRefName())

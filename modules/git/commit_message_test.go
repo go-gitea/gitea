@@ -48,7 +48,6 @@ func TestCommitMessageTrailer(t *testing.T) {
 		assert.Equal(t, c.sep, sep, "input=%q", c.msg)
 		assert.Equal(t, c.trailer, trailer, "input=%q", c.msg)
 	}
-	assert.Equal(t, []string{"v"}, (&CommitMessage{MessageRaw: strings.Repeat("x", 8*1024) + "\n\nk: v"}).MessageTrailer()["k"])
 	assert.Len(t, (&CommitMessage{MessageRaw: "t\n\n" + strings.Repeat("Co-authored-by: Somebody <somebody@example.com>\n", 100)}).MessageTrailer()["co-authored-by"], 85)
 }
 

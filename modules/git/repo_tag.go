@@ -149,7 +149,7 @@ func (repo *Repository) GetTagInfos(ctx context.Context, page, pageSize int) ([]
 
 var tagInfosMaxContentsSize = 16 * 1024 * 1024 // bounds the memory of one tag list page
 
-// getTagInfosByRefPatterns returns the tags matching the 'git for-each-ref' patterns, withContents adds their messages and signatures and drops the tags beyond tagInfosMaxContentsSize.
+// withContents adds messages and signatures and drops the tags beyond tagInfosMaxContentsSize
 func (repo *Repository) getTagInfosByRefPatterns(ctx context.Context, withContents bool, refPatterns ...string) ([]*Tag, error) {
 	// Generally, refname:short should be equal to refname:lstrip=2 except core.warnAmbiguousRefs is used to select the strict abbreviation mode.
 	// https://git-scm.com/docs/git-for-each-ref#Documentation/git-for-each-ref.txt-refname

@@ -24,10 +24,8 @@ import (
 )
 
 var (
-	// every preview costs git and highlighting work, and one request can render many documents (e.g. all comments of an issue)
-	maxCodePreviewsPerRequest = 20
-	// the line count limit doesn't bound files with very long lines
-	maxCodePreviewSize = 64 * 1024
+	maxCodePreviewsPerRequest = 20        // one request can render many documents, e.g. all comments of an issue
+	maxCodePreviewSize        = 64 * 1024 // the line count limit doesn't bound files with very long lines
 )
 
 type codePreviewCountKey struct{}
@@ -44,12 +42,11 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 	if webCtx == nil {
 		return "", errors.New("context is not a web context")
 	}
-	// count every attempt, failed lookups aren't free either, links over the budget stay plain links
 	previewCount, _ := webCtx.GetContextValue(codePreviewCountKey{}).(int)
 	if previewCount >= maxCodePreviewsPerRequest {
 		return "", nil
 	}
-	webCtx.SetContextValue(codePreviewCountKey{}, previewCount+1)
+	webCtx.SetContextValue(codePreviewCountKey{}, previewCount+1) // before the lookup, failed ones aren't free either
 	doer := webCtx.Doer
 
 	dbRepo, err := repo.GetRepositoryByOwnerAndName(ctx, opts.OwnerName, opts.RepoName)
@@ -123,8 +120,7 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 	for i, hl := range highlightLines {
 		lineEscapeStatus[i], hl.FormattedContent = charset.EscapeControlHTML(hl.FormattedContent, webCtx.Base.Locale, charset.EscapeOptionsForView())
 		escapeStatus.Combine(lineEscapeStatus[i])
-		// escaping control characters makes the output many times larger than the source
-		if renderedSize += len(hl.FormattedContent); renderedSize > 8*maxCodePreviewSize {
+		if renderedSize += len(hl.FormattedContent); renderedSize > 8*maxCodePreviewSize { // escaping control characters inflates the source many times
 			return "", errors.New("code preview is too large")
 		}
 	}

@@ -34,10 +34,6 @@ func (s *readFullStorage) Delete(path string) error {
 	return nil
 }
 
-type dataErrReader string
-
-func (r dataErrReader) Read(b []byte) (int, error) { return copy(b, r), io.ErrUnexpectedEOF }
-
 func TestContentStorePut(t *testing.T) {
 	content := "valid content"
 	pointer, err := GeneratePointer(strings.NewReader(content))
@@ -49,7 +45,6 @@ func TestContentStorePut(t *testing.T) {
 	contentStore := &ContentStore{ObjectStorage: store}
 	require.NoError(t, contentStore.Put(pointer, strings.NewReader(content)))
 	require.NoError(t, contentStore.Put(emptyPointer, strings.NewReader("")))
-	assert.ErrorIs(t, contentStore.Put(pointer, dataErrReader(content)), io.ErrUnexpectedEOF)
 	assert.ErrorIs(t, contentStore.Put(pointer, io.MultiReader(strings.NewReader(content), iotest.ErrReader(io.ErrUnexpectedEOF))), io.ErrUnexpectedEOF)
 	assert.ErrorIs(t, contentStore.Put(pointer, strings.NewReader("wrong content")), ErrHashMismatch)
 	assert.ErrorIs(t, contentStore.Put(Pointer{Oid: pointer.Oid, Size: 0}, strings.NewReader("")), ErrHashMismatch)

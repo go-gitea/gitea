@@ -167,8 +167,7 @@ func GetHeadOwnerAndRepo(ctx context.Context, baseRepo *repo_model.Repository, c
 				return nil, nil, err
 			}
 			if headRepo == nil {
-				// use the same kind of error as for a fork which exists but is not accessible, to not leak its existence
-				return nil, nil, util.ErrorWrap(util.ErrNotExist, "the user %s does not have a fork of the base repository", headOwner.Name)
+				return nil, nil, util.ErrorWrap(util.ErrNotExist, "the user %s does not have a fork of the base repository", headOwner.Name) // same kind as an inaccessible fork, to not leak existence
 			}
 		}
 	} else {

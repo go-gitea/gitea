@@ -341,45 +341,39 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Nod
 	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
 		return nil // stop visiting, "postProcess" reports the error
 	}
-	if node.Type != html.ElementNode {
-		if node.Type == html.TextNode {
-			for _, proc := range procs {
-				proc(ctx, node) // it might add siblings
-			}
+	if node.Type == html.TextNode {
+		for _, proc := range procs {
+			proc(ctx, node) // it might add siblings
 		}
+	}
+	if node.Type != html.ElementNode {
 		ctx.postProcessSize += approxNodeSize(node)
 		return node.NextSibling
 	}
 	processNodeHeadingAndID(ctx, node)
 	processFootnoteNode(ctx, node) // FIXME: the footnote processing should be done in the "footnote.go" renderer directly
 
-	var next *html.Node
-	visitChildren := false
+	next, visitChildren := node.NextSibling, true
 	if isEmojiNode(ctx, node) {
 		// TextNode emoji will be converted to `<span class="emoji">`, then the next iteration will visit the "span"
 		// if we don't stop it, it will go into the TextNode again and create an infinite recursion
-		next = node.NextSibling
+		visitChildren = false
 	} else if node.Data == "code" || node.Data == "pre" || node.Data == "math" {
 		procs = nil // keep their text as is, but still visit the elements to proxy their media links
-		next, visitChildren = node.NextSibling, true
 	} else if node.Data == "img" {
-		next = visitNodeImg(ctx, node)
+		next, visitChildren = visitNodeImg(ctx, node), false
 	} else if node.Data == "video" {
 		visitNodeVideo(ctx, node) // keep visiting the children, browsers also load the media in its fallback content
-		next, visitChildren = node.NextSibling, true
 	} else if node.Data == "source" {
-		next = visitNodePictureSource(ctx, node)
-	} else {
-		if node.Data == "a" {
-			if procs != nil { // nil in code, pre and math, keep their text as is
-				shortenCommitLink(ctx, node)
-				// only use emoji processors for the content in the "A" tag,
-				// because the content there is not processable, for example: the content is a commit id or a full URL.
-				procs = emojiProcessors
-			}
-			processNodeA(ctx, node)
+		next, visitChildren = visitNodePictureSource(ctx, node), false
+	} else if node.Data == "a" {
+		if procs != nil { // nil in code, pre and math
+			shortenCommitLink(ctx, node)
+			// only use emoji processors for the content in the "A" tag,
+			// because the content there is not processable, for example: the content is a commit id or a full URL.
+			procs = emojiProcessors
 		}
-		next, visitChildren = node.NextSibling, true
+		processNodeA(ctx, node)
 	}
 
 	ctx.postProcessSize += approxNodeSize(node) // before the children, so nested links can't all be resolved before the limit check

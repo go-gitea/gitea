@@ -26,17 +26,12 @@ import (
 // getCollaboratorUser reports users the doer cannot see as not existing, unless they own or already collaborate on the repository
 func getCollaboratorUser(ctx *context.APIContext, name string) (*user_model.User, error) {
 	u, err := user_model.GetUserByName(ctx, name)
-	if err != nil {
+	if err != nil || u.ID == ctx.Repo.Repository.OwnerID || user_model.IsUserVisibleToViewer(ctx, u, ctx.Doer) {
+		return u, err
+	}
+	if isCollaborator, err := repo_model.IsCollaborator(ctx, ctx.Repo.Repository.ID, u.ID); err != nil {
 		return nil, err
-	}
-	if u.ID == ctx.Repo.Repository.OwnerID || user_model.IsUserVisibleToViewer(ctx, u, ctx.Doer) {
-		return u, nil
-	}
-	isCollaborator, err := repo_model.IsCollaborator(ctx, ctx.Repo.Repository.ID, u.ID)
-	if err != nil {
-		return nil, err
-	}
-	if !isCollaborator {
+	} else if !isCollaborator {
 		return nil, user_model.ErrUserNotExist{Name: name}
 	}
 	return u, nil

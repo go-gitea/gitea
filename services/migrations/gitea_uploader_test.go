@@ -421,11 +421,7 @@ func TestGiteaUploadPullRequestFlowUntrustedHead(t *testing.T) {
 	uploader.repo = repo
 
 	newPR := func(headOwner, headRef string) *base.PullRequest {
-		return &base.PullRequest{
-			Head:        base.PullRequestBranch{OwnerName: headOwner, Ref: headRef},
-			Base:        base.PullRequestBranch{OwnerName: repo.OwnerName},
-			EnsuredSafe: true,
-		}
+		return &base.PullRequest{Head: base.PullRequestBranch{OwnerName: headOwner, Ref: headRef}, Base: base.PullRequestBranch{OwnerName: repo.OwnerName}, EnsuredSafe: true}
 	}
 	flowOf := func(pr *base.PullRequest) issues_model.PullRequestFlow {
 		gpr, err := uploader.newPullRequest(ctx, pr)

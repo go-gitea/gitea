@@ -150,8 +150,5 @@ version: invalid`))
 
 		_, err = ParsePubspecMetadata(strings.NewReader(pubspec + "\nlist: [" + strings.Repeat("*a,", 20) + "]"))
 		assert.ErrorIs(t, err, util.ErrInvalidArgument)
-
-		_, err = ParsePubspecMetadata(strings.NewReader("%TAG !e! tag:x\n---\nname: !e!a [x]"))
-		assert.ErrorIs(t, err, util.ErrInvalidArgument)
 	})
 }

@@ -101,18 +101,13 @@ func Commits(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplCommits)
 }
 
-// graphBranchRefs turns branch names into refs, dropping values that git would evaluate as revision expressions
+// graphBranchRefs drops values that git would evaluate as revision expressions
 func graphBranchRefs(branches []string) []string {
 	branchRefs := make([]string, 0, len(branches))
 	for _, branchName := range branches {
-		if !git.IsValidRefPattern(branchName) {
-			continue
+		if git.IsValidRefPattern(branchName) {
+			branchRefs = append(branchRefs, util.Iif(strings.HasPrefix(branchName, "refs/"), branchName, git.BranchPrefix+branchName))
 		}
-		branchRef := branchName
-		if !strings.HasPrefix(branchRef, "refs/") {
-			branchRef = git.BranchPrefix + branchRef
-		}
-		branchRefs = append(branchRefs, branchRef)
 	}
 	return branchRefs
 }

@@ -74,18 +74,16 @@ func TestUpdateIssuesCommit(t *testing.T) {
 	for i := range maxPushReferenceLookups - 3 {
 		fmt.Fprintf(&manyRefs, "#%d ", 10000+i)
 	}
-	pushCommits = make([]*repository.PushCommit, maxPushReferenceLookups+3)
-	for i := range pushCommits {
-		pushCommits[i] = &repository.PushCommit{Sha1: fmt.Sprintf("bcdef%d", i)}
+	pushCommits = []*repository.PushCommit{
+		{Sha1: "bcdef0", Message: "#1 #1"},
+		{Sha1: "bcdef1", Message: manyRefs.String() + "#1"},
+		{Sha1: "bcdef2", Message: "#1"},
 	}
-	pushCommits[maxPushReferenceLookups].Message = "#1 #1"
-	pushCommits[maxPushReferenceLookups+1].Message = manyRefs.String() + "#1"
-	pushCommits[maxPushReferenceLookups+2].Message = "#1"
 	pushLookups := 1
 	assert.NoError(t, UpdateIssuesCommit(t.Context(), user, repo, pushCommits, repo.DefaultBranch, &pushLookups))
 	assert.Equal(t, maxPushReferenceLookups, pushLookups)
 	for i, count := range []int{1, 1, 0} {
-		unittest.AssertCount(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, CommitSHA: pushCommits[maxPushReferenceLookups+i].Sha1, IssueID: 1}, count)
+		unittest.AssertCount(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, CommitSHA: pushCommits[i].Sha1, IssueID: 1}, count)
 	}
 
 	// Test that push to a non-default branch closes no issue.

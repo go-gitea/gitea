@@ -45,7 +45,6 @@ func LookupRedirectUser(ctx context.Context, doer *user_model.User, userName str
 	return user, nil
 }
 
-// isOwnerVisibleToDoer reports whether the doer may learn about the owner through a redirect
 func isOwnerVisibleToDoer(ctx context.Context, owner, doer *user_model.User) bool {
 	if doer.IsGhost() { // the container registry's token for anonymous clients
 		doer = nil

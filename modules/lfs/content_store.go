@@ -74,7 +74,7 @@ func (s *ContentStore) Put(pointer Pointer, r io.Reader) error {
 		err = ErrSizeMismatch
 	}
 
-	// if the upload failed, try to delete the file, unless it holds exactly the verified content
+	// if the upload failed, try to delete the file
 	if err != nil && !(wrappedRd.verified && written == pointer.Size) {
 		if errDel := s.ObjectStorage.Delete(p); errDel != nil {
 			log.Error("Cleaning the LFS OID[%s] failed: %v", pointer.Oid, errDel)
