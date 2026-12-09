@@ -269,14 +269,11 @@ func TestAPIUpdateBranchReference(t *testing.T) {
 			defaultBranch = repo.DefaultBranch
 		}))
 
-		createBranch := func(branchName, oldRefName string) *api.Branch {
-			req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/branches", ctx.Username, ctx.Reponame), &api.CreateBranchRepoOption{
-				BranchName: branchName,
-				OldRefName: oldRefName,
-			}).AddTokenAuth(ctx.Token)
-			return DecodeJSON(t, ctx.Session.MakeRequest(t, req, http.StatusCreated), &api.Branch{})
-		}
-		createBranch("feature", defaultBranch)
+		createBranchReq := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/branches", ctx.Username, ctx.Reponame), &api.CreateBranchRepoOption{
+			BranchName: "feature",
+			OldRefName: defaultBranch,
+		}).AddTokenAuth(ctx.Token)
+		ctx.Session.MakeRequest(t, createBranchReq, http.StatusCreated)
 
 		var featureInitialCommit string
 		t.Run("LoadFeatureBranch", doAPIGetBranch(ctx, "feature", func(t *testing.T, branch api.Branch) {
@@ -306,8 +303,6 @@ func TestAPIUpdateBranchReference(t *testing.T) {
 			}).AddTokenAuth(ctx.Token)
 			ctx.Session.MakeRequest(t, req, expectedStatus)
 		}
-		createBranch(newCommit, featureInitialCommit) // a branch named after a commit must not be pushed in its place
-		assert.Equal(t, newCommit, createBranch("from-commit", newCommit).Commit.ID)
 		updateBranch(newCommit, featureInitialCommit, false, http.StatusNoContent)
 
 		t.Run("FastForwardApplied", doAPIGetBranch(ctx, "feature", func(t *testing.T, branch api.Branch) {

@@ -20,8 +20,3 @@ func PushFromLocal(ctx context.Context, fromLocalPath string, toRepo RepositoryF
 	opts.Remote = gitrepo.RepoLocalPath(toRepo)
 	return Push(ctx, gitrepo.RepositoryUnmanaged(fromLocalPath), opts)
 }
-
-// PushRefSpecFromCommit returns the refspec that pushes a commit to dstRef, a bare commit ID would push a same-named branch or tag instead.
-func PushRefSpecFromCommit(commitID, dstRef string) string {
-	return commitID + "^{commit}:" + dstRef
-}

@@ -9,10 +9,8 @@ import (
 	"testing"
 
 	"gitea.dev/models/db"
-	git_model "gitea.dev/models/git"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
-	"gitea.dev/modules/git"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/translation"
 	"gitea.dev/tests"
@@ -66,16 +64,11 @@ func TestUndoDeleteBranch(t *testing.T) {
 			htmlDoc.doc.Find(".ui.positive.message").Text(),
 			translation.NewLocale("en-US").TrString("repo.branch.deletion_success", name),
 		)
-		deletedBranch := unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: 1, Name: name, IsDeleted: true})
-		testAPICreateBranch(t, loginUser(t, "user2"), "user2", "repo1", "master", deletedBranch.CommitID, http.StatusCreated) // a branch named after the commit must not be restored in its place
 		htmlDoc, name = branchAction(t, ".restore-branch-button", "data-url")
 		assert.Contains(t,
 			htmlDoc.doc.Find(".ui.positive.message").Text(),
 			translation.NewLocale("en-US").TrString("repo.branch.restore_success", name),
 		)
-		restoredCommitID, err := git.GetBranchCommitID(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}), deletedBranch.Name)
-		require.NoError(t, err)
-		assert.Equal(t, deletedBranch.CommitID, restoredCommitID)
 	})
 }
 

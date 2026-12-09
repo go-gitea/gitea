@@ -218,7 +218,8 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 	}
 
 	if err := git.PushFromLocal(ctx, basePath, repo.WikiStorageRepo(), git.PushOptions{
-		Branch: git.PushRefSpecFromCommit(commitHash.String(), git.BranchPrefix+repo.DefaultWikiBranch),
+		FromCommit: commitHash.String(),
+		ToRefName:  git.BranchPrefix + repo.DefaultWikiBranch,
 		Env: repo_module.FullPushingEnvironment(
 			doer,
 			doer,
@@ -342,7 +343,8 @@ func DeleteWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 	}
 
 	if err := git.PushFromLocal(ctx, basePath, repo.WikiStorageRepo(), git.PushOptions{
-		Branch: git.PushRefSpecFromCommit(commitHash.String(), git.BranchPrefix+repo.DefaultWikiBranch),
+		FromCommit: commitHash.String(),
+		ToRefName:  git.BranchPrefix + repo.DefaultWikiBranch,
 		Env: repo_module.FullPushingEnvironment(
 			doer,
 			doer,
