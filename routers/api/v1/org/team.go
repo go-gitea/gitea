@@ -629,7 +629,7 @@ func GetTeamRepo(ctx *context.APIContext) {
 func getRepositoryByParams(ctx *context.APIContext) (*repo_model.Repository, *access_model.Permission) {
 	repo, err := repo_model.GetRepositoryByName(ctx, ctx.Org.Team.OrgID, ctx.PathParam("reponame"))
 	if repo_model.IsErrRepoNotExist(err) {
-		ctx.APIErrorNotFound()
+		ctx.APIErrorNotFound() // not APIErrorAuto, its message would tell a missing repo apart from an inaccessible one
 		return nil, nil
 	} else if err != nil {
 		ctx.APIErrorInternal(err)

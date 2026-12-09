@@ -35,15 +35,6 @@ import (
 	user_service "gitea.dev/services/user"
 )
 
-func toOrganization(ctx *context.APIContext, org *organization.Organization) *api.Organization {
-	apiOrg := convert.ToOrganization(ctx, org)
-	// Don't show Mail, when User is not logged in
-	if ctx.Doer == nil {
-		apiOrg.Email = ""
-	}
-	return apiOrg
-}
-
 func listUserOrgs(ctx *context.APIContext, u *user_model.User) {
 	listOptions := utils.GetListOptions(ctx)
 	opts := organization.FindOrgOptions{
@@ -249,7 +240,10 @@ func GetAll(ctx *context.APIContext) {
 	}
 	orgs := make([]*api.Organization, len(publicOrgs))
 	for i := range publicOrgs {
-		orgs[i] = toOrganization(ctx, organization.OrgFromUser(publicOrgs[i]))
+		orgs[i] = convert.ToOrganization(ctx, organization.OrgFromUser(publicOrgs[i]))
+		if ctx.Doer == nil {
+			orgs[i].Email = "" // hidden from anonymous callers, same as Get
+		}
 	}
 
 	ctx.SetLinkHeader(maxResults, listOptions.PageSize)
@@ -340,7 +334,14 @@ func Get(ctx *context.APIContext) {
 		return
 	}
 
-	ctx.JSON(http.StatusOK, toOrganization(ctx, ctx.Org.Organization))
+	org := convert.ToOrganization(ctx, ctx.Org.Organization)
+
+	// Don't show Mail, when User is not logged in
+	if ctx.Doer == nil {
+		org.Email = ""
+	}
+
+	ctx.JSON(http.StatusOK, org)
 }
 
 func Rename(ctx *context.APIContext) {
