@@ -15,6 +15,7 @@ import (
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/common"
+	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
 
@@ -252,9 +253,12 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	if !ctx.usedByRender && ctx.RenderHelper != nil {
 		defer ctx.RenderHelper.CleanUp()
 	}
-	rawHTML, err := io.ReadAll(input) // no streaming by design, the TOC before the content needs all headings
+	rawHTML, err := io.ReadAll(io.LimitReader(input, internal.MaxRenderedContentSize()+1)) // no streaming by design, the TOC before the content needs all headings
 	if err != nil {
 		return err
+	}
+	if int64(len(rawHTML)) > internal.MaxRenderedContentSize() {
+		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
 	}
 
 	// parse the HTML
@@ -274,7 +278,11 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 		node = node.FirstChild
 	}
 
+	ctx.postProcessSize = 0
 	visitNode(ctx, procs, node)
+	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
+		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
+	}
 
 	newNodes := make([]*html.Node, 0, 5)
 
@@ -319,44 +327,66 @@ func isEmojiNode(node *html.Node) bool {
 	return false
 }
 
+func approxNodeSize(node *html.Node) int64 {
+	size := len(node.Data)
+	if node.Type == html.ElementNode {
+		size = 2*len(node.Data) + len("<></>")
+	}
+	for _, attr := range node.Attr {
+		size += len(attr.Key) + len(attr.Val) + len(` =""`)
+	}
+	return int64(size)
+}
+
 func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Node {
-	if node.Type == html.TextNode {
-		for _, proc := range procs {
-			proc(ctx, node) // it might add siblings
-		}
-		return node.NextSibling
+	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
+		return nil // stop visiting, "postProcess" reports the error
 	}
 	if node.Type != html.ElementNode {
+		if node.Type == html.TextNode {
+			for _, proc := range procs {
+				proc(ctx, node) // it might add siblings
+			}
+		}
+		ctx.postProcessSize += approxNodeSize(node)
 		return node.NextSibling
 	}
-
 	processNodeHeadingAndID(ctx, node)
 	processFootnoteNode(ctx, node) // FIXME: the footnote processing should be done in the "footnote.go" renderer directly
 
+	var next *html.Node
+	visitChildren := false
 	if isEmojiNode(node) {
 		// TextNode emoji will be converted to `<span class="emoji">`, then the next iteration will visit the "span"
 		// if we don't stop it, it will go into the TextNode again and create an infinite recursion
-		return node.NextSibling
+		next = node.NextSibling
 	} else if node.Data == "code" || node.Data == "pre" || node.Data == "math" {
-		return node.NextSibling // ignore code, pre and math nodes
+		next = node.NextSibling // ignore code, pre and math nodes
 	} else if node.Data == "img" {
-		return visitNodeImg(ctx, node)
+		next = visitNodeImg(ctx, node)
 	} else if node.Data == "video" {
-		return visitNodeVideo(ctx, node)
+		next = visitNodeVideo(ctx, node)
 	} else if node.Data == "source" {
-		return visitNodePictureSource(ctx, node)
+		next = visitNodePictureSource(ctx, node)
+	} else {
+		if node.Data == "a" {
+			shortenCommitLink(ctx, node)
+			processNodeA(ctx, node)
+			// only use emoji processors for the content in the "A" tag,
+			// because the content there is not processable, for example: the content is a commit id or a full URL.
+			procs = emojiProcessors
+		}
+		next, visitChildren = node.NextSibling, true
 	}
 
-	if node.Data == "a" {
-		shortenCommitLink(ctx, node)
-		processNodeA(ctx, node)
-		// only use emoji processors for the content in the "A" tag,
-		// because the content there is not processable, for example: the content is a commit id or a full URL.
-		procs = emojiProcessors
-	}
-	next := node.NextSibling
-	for n := node.FirstChild; n != nil; {
-		n = visitNode(ctx, procs, n)
+	ctx.postProcessSize += approxNodeSize(node) // before the children, so nested links can't all be resolved before the limit check
+	if visitChildren {
+		insideHeading := ctx.insideHeading
+		ctx.insideHeading = insideHeading || isHeadingTag(node)
+		for n := node.FirstChild; n != nil; {
+			n = visitNode(ctx, procs, n)
+		}
+		ctx.insideHeading = insideHeading
 	}
 	return next
 }

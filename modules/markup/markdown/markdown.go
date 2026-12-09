@@ -53,7 +53,7 @@ func (l *limitWriter) Write(data []byte) (int, error) {
 		if err != nil {
 			return n, err
 		}
-		return n, errors.New("rendered content too large - truncating render")
+		return n, internal.ErrRenderedContentTooLarge
 	}
 	n, err := l.w.Write(data)
 	l.sum += int64(n)
@@ -163,7 +163,7 @@ func render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error 
 	converter := sharedRender.converter
 	lw := &limitWriter{
 		w:     output,
-		limit: setting.UI.MaxDisplayFileSize * 3,
+		limit: internal.MaxRenderedContentSize(),
 	}
 
 	buf, err := io.ReadAll(input) // no streaming by design, link reference definitions may follow their use
@@ -199,7 +199,9 @@ func render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error 
 	pc.Set(renderConfigKey, rc)
 
 	if err := converter.Convert(buf, lw, parser.WithContext(pc)); err != nil {
-		log.Error("Unable to render: %v", err)
+		if !errors.Is(err, internal.ErrRenderedContentTooLarge) {
+			log.Error("Unable to render: %v", err)
+		}
 		return err
 	}
 

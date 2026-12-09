@@ -8,6 +8,7 @@ import (
 
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/markup/common"
+	"gitea.dev/modules/markup/internal"
 
 	"golang.org/x/net/html"
 )
@@ -70,7 +71,7 @@ func processNodeHeadingAndID(ctx *RenderContext, node *html.Node) {
 		}
 	}
 
-	if !isHeadingTag(node) || !ctx.RenderOptions.EnableHeadingIDGeneration {
+	if !isHeadingTag(node) || !ctx.RenderOptions.EnableHeadingIDGeneration || ctx.insideHeading {
 		return
 	}
 
@@ -170,6 +171,7 @@ func visitNodeImg(ctx *RenderContext, img *html.Node) (next *html.Node) {
 			parent.RemoveChild(linkNode)
 			parent.InsertBefore(wrapper, linkNext)
 			wrapper.AppendChild(linkNode)
+			ctx.postProcessSize += approxNodeSize(wrapper) // the wrapper isn't visited
 		}
 		imgAttr.Val = resolveMediaLinkWithCamo(ctx, imgSrcOrigin)
 		img.Attr[i] = imgAttr
@@ -201,6 +203,9 @@ func visitNodePictureSource(ctx *RenderContext, node *html.Node) (next *html.Nod
 		srcsetCandidates := htmlutil.ParseSrcset(attr.Val)
 		for i, candidate := range srcsetCandidates {
 			srcsetCandidates[i].SrcLink = resolveMediaLinkWithCamo(ctx, candidate.SrcLink)
+			if ctx.postProcessSize += int64(len(srcsetCandidates[i].SrcLink)); ctx.postProcessSize > internal.MaxRenderedContentSize() {
+				return next // one attribute can hold any number of links
+			}
 		}
 		attr.Val = htmlutil.EncodeSrcset(srcsetCandidates)
 		node.Attr[attrIdx] = attr

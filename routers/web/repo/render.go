@@ -5,6 +5,7 @@ package repo
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"path"
@@ -67,10 +68,16 @@ func RenderFile(ctx *context.Context) {
 		ctx.SetHeaderContentSecurityPolicyGeneral()
 	}
 
-	err = markup.RenderWithRenderer(rctx, renderer, rendererInput, ctx.Resp)
+	var out bytes.Buffer // a failed render may still write to its output, which would commit the 200 status
+	err = markup.RenderWithRenderer(rctx, renderer, rendererInput, &out)
+	if errors.Is(err, markup.ErrRenderedContentTooLarge) {
+		http.Error(ctx.Resp, "File is too large to be rendered", http.StatusRequestEntityTooLarge)
+		return
+	}
 	if err != nil {
 		log.Error("Failed to render file %q: %v", ctx.Repo.TreePath, err)
 		http.Error(ctx.Resp, "Failed to render file", http.StatusInternalServerError)
 		return
 	}
+	_, _ = out.WriteTo(ctx.Resp)
 }

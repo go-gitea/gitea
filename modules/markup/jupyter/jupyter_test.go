@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gitea.dev/modules/markup"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
@@ -283,4 +284,25 @@ func TestIntegrationAndSanitization(t *testing.T) {
 	</div>
 </div>`
 	assert.Equal(t, test.NormalizeHTMLSpaces(expected), test.NormalizeHTMLSpaces(output.String()))
+}
+
+type countingRenderHelper struct {
+	markup.RenderHelper
+	resolved int
+}
+
+func (h *countingRenderHelper) ResolveLink(link, preferLinkType string) string {
+	h.resolved++
+	return h.RenderHelper.ResolveLink(link, preferLinkType)
+}
+
+func TestRenderOutputLimit(t *testing.T) {
+	defer test.MockVariableValue(&setting.IsInTesting, true)()
+	defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 20000)()
+	ctx := markup.NewTestRenderContext("/" + strings.Repeat("d", 1000)).WithMarkupType("jupyter-render")
+	helper := &countingRenderHelper{RenderHelper: ctx.RenderHelper}
+	ctx.RenderHelper = helper
+	cells := strings.Repeat(`,{"cell_type": "markdown", "source": "`+strings.Repeat("[](a)", 40)+`"}`, 5)
+	assert.ErrorIs(t, markup.Render(ctx, strings.NewReader(`{"nbformat": 4, "cells": [`+cells[1:]+`]}`), &strings.Builder{}), markup.ErrRenderedContentTooLarge)
+	assert.Equal(t, 80, helper.resolved)
 }

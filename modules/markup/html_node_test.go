@@ -53,6 +53,11 @@ func TestProcessNodeAttrID_HTMLHeadingWithoutID(t *testing.T) {
 			`<h2><strong>Bold</strong> and <em>Italic</em></h2>`,
 			`<h2 id="user-content-bold-and-italic"><strong>Bold</strong> and <em>Italic</em></h2>`,
 		},
+		{
+			"heading with nested headings", true,
+			`<h1>Outer <div><h2>Inner</h2></div>Text</h1>`,
+			`<h1 id="user-content-outer-innertext">Outer <div><h2>Inner</h2></div>Text</h1>`,
+		},
 		// Test that HTML headings in comment-like contexts (issue comments)
 		// do NOT get auto-generated IDs to avoid duplicate IDs on pages with multiple documents.
 		// This is controlled by EnableHeadingIDGeneration which defaults to false.

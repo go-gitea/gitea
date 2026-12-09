@@ -11,11 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/setting"
 	testModule "gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
+	"golang.org/x/net/html"
 )
 
 const (
@@ -396,4 +398,31 @@ func TestRegExp_shortLinkPattern(t *testing.T) {
 	for _, testCase := range falseTestCases {
 		assert.False(t, globalVars().shortLinkPattern.MatchString(testCase))
 	}
+}
+
+func TestPostProcess_ResolvedLinksSizeLimit(t *testing.T) {
+	defer testModule.MockVariableValue(&setting.UI.MaxDisplayFileSize, 10000)()
+	longBase := "/" + strings.Repeat("d", 1000)
+	var out strings.Builder
+	assert.NoError(t, postProcess(NewTestRenderContext(longBase), nil, strings.NewReader(strings.Repeat(`<a href="a"></a>`, 20)), &out))
+	assert.Contains(t, out.String(), `<a href="`+longBase+`/a"></a>`)
+
+	out.Reset()
+	for _, input := range []string{strings.Repeat(`<a href="a"><object>`, 200), `<source srcset="` + strings.Repeat("a, ", 200) + `">`} {
+		ctx := NewTestRenderContext(longBase)
+		assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(input), &out), ErrRenderedContentTooLarge)
+		assert.Less(t, ctx.postProcessSize, internal.MaxRenderedContentSize()+int64(len(longBase))*2)
+	}
+	input := strings.NewReader(strings.Repeat("&amp;", 20000))
+	assert.ErrorIs(t, postProcess(NewTestRenderContext(), nil, input, &out), ErrRenderedContentTooLarge)
+	assert.Positive(t, input.Len())
+	assert.ErrorIs(t, postProcess(NewTestRenderContext(), []processor{func(_ctx *RenderContext, node *html.Node) {
+		node.Parent.InsertBefore(&html.Node{Type: html.RawNode, Data: longBase}, node.NextSibling)
+	}}, strings.NewReader(strings.Repeat("<p>a</p>", 100)), &out), ErrRenderedContentTooLarge)
+	assert.Empty(t, out.String())
+
+	text := &html.Node{Type: html.TextNode, Data: strings.Repeat("#1 ", 1000)}
+	(&html.Node{Type: html.ElementNode, Data: "p"}).AppendChild(text)
+	issueIndexPatternProcessor(NewTestRenderContext(map[string]string{"user": "o", "repo": "r", "markupAllowShortIssuePattern": "true", "externalTrackerLinkFormat": "https://example.com/" + strings.Repeat("d", 200) + "/{index}"}), text)
+	assert.Contains(t, text.Parent.LastChild.Data, "#1")
 }

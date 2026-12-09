@@ -35,6 +35,8 @@ const (
 	RenderMetaAsTable   RenderMetaMode = "table"
 )
 
+var ErrRenderedContentTooLarge = internal.ErrRenderedContentTooLarge
+
 var RenderBehaviorForTesting struct {
 	// Gitea will emit some additional attributes for various purposes, these attributes don't affect rendering.
 	// But there are too many hard-coded test cases, to avoid changing all of them again and again, we can disable emitting these internal attributes.
@@ -96,6 +98,9 @@ type RenderContext struct {
 	usedByRender bool
 
 	mentionLookups *mentionLookups
+
+	postProcessSize int64 // approximate, link resolving can make it much larger than the input
+	insideHeading   bool  // like GitHub, headings nested in another heading get no ID, the outer one's ID includes their text
 
 	TocShowInSection TocShowInSectionType
 	TocHeadingItems  []*TocHeadingItem
@@ -224,7 +229,7 @@ func RenderIFrame(ctx *RenderContext, opts *ExternalRendererOptions, output io.W
 	return err
 }
 
-func pipes() (io.ReadCloser, io.WriteCloser, func()) {
+func pipes() (*io.PipeReader, *io.PipeWriter, func()) {
 	pr, pw := io.Pipe()
 	return pr, pw, func() {
 		_ = pr.Close()
@@ -239,7 +244,7 @@ func GetExternalRendererOptions(renderer Renderer) (ret ExternalRendererOptions,
 	return ret, false
 }
 
-func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, output io.Writer) error {
+func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, output io.Writer) (err error) {
 	var extraHeadHTML template.HTML
 	if extOpts, ok := GetExternalRendererOptions(renderer); ok && extOpts.DisplayInIframe {
 		if ctx.RenderOptions.StandalonePageOptions == nil {
@@ -266,7 +271,11 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 	}
 
 	finalProcessor := ctx.RenderInternal.Init(output, extraHeadHTML)
-	defer finalProcessor.Close()
+	defer func() {
+		if errClose := finalProcessor.Close(); err == nil {
+			err = errClose
+		}
+	}()
 
 	// input -> (pw1=pr1) -> renderer -> (pw2=pr2) -> SanitizeReader -> finalProcessor -> output
 	// no sanitizer: input -> (pw1=pr1) -> renderer -> pw2(finalProcessor) -> output
@@ -277,13 +286,14 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 	var pw2 io.WriteCloser = util.NopCloser{Writer: finalProcessor}
 
 	if r, ok := renderer.(ExternalRenderer); !ok || !r.GetExternalRendererOptions().SanitizerDisabled {
-		var pr2 io.ReadCloser
+		var pr2 *io.PipeReader
 		var close2 func()
 		pr2, pw2, close2 = pipes()
 		defer close2()
 		eg.Go(func() error {
-			defer pr2.Close()
-			return SanitizeReader(pr2, renderer.Name(), finalProcessor)
+			err := SanitizeReader(pr2, renderer.Name(), finalProcessor)
+			_ = pr2.CloseWithError(err)
+			return err
 		})
 	}
 
@@ -293,7 +303,7 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 			if r := recover(); r != nil {
 				err = fmt.Errorf("RenderWithRenderer: panic in post-processing: %v\n%s", r, log.Stack(2))
 			}
-			_, _ = pr1.Close(), pw2.Close()
+			_, _ = pr1.CloseWithError(err), pw2.Close() // let the renderer know why its output is no longer accepted
 		}()
 		if RendererNeedPostProcess(renderer) {
 			err = PostProcessDefault(ctx, pr1, pw2)
@@ -303,7 +313,11 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 		return err
 	})
 
-	if err := renderer.Render(ctx, input, pw1); err != nil {
+	if err = renderer.Render(ctx, input, pw1); err != nil {
+		_ = pw1.CloseWithError(err)
+		if errWait := eg.Wait(); errors.Is(errWait, internal.ErrRenderedContentTooLarge) {
+			return errWait // the renderer only sees a broken pipe, e.g.: an external command killed by SIGPIPE
+		}
 		return err
 	}
 	_ = pw1.Close()
