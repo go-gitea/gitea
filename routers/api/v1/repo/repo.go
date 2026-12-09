@@ -26,6 +26,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/regexplru"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -733,8 +734,14 @@ func updateRepoUnits(ctx *context.APIContext, opts api.EditRepoOption) error {
 			if opts.InternalTracker != nil && (opts.ExternalTracker.ExternalTrackerStyle == "" || opts.ExternalTracker.ExternalTrackerStyle == markup.IssueNameStyleNumeric) {
 				return util.ErrorWrap(util.ErrUnprocessableContent, "external tracker style Numeric is only used for internal tracker")
 			}
+			if len(opts.ExternalTracker.ExternalTrackerFormat) > markup.MaxExternalTrackerURLFormatLength {
+				return util.ErrorWrap(util.ErrUnprocessableContent, "external tracker URL format exceeds %d characters", markup.MaxExternalTrackerURLFormatLength)
+			}
 			if opts.ExternalTracker.ExternalTrackerFormat != "" && !validation.IsValidExternalTrackerURLFormat(opts.ExternalTracker.ExternalTrackerFormat) {
 				return util.ErrorWrap(util.ErrUnprocessableContent, "External tracker URL format not valid")
+			}
+			if opts.ExternalTracker.ExternalTrackerStyle == markup.IssueNameStyleRegexp && regexplru.IsTooComplex(opts.ExternalTracker.ExternalTrackerRegexpPattern) {
+				return util.ErrorWrap(util.ErrUnprocessableContent, "external tracker regexp pattern is too complex")
 			}
 
 			units = append(units, repo_model.RepoUnit{

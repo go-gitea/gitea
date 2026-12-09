@@ -31,7 +31,6 @@ import (
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/templates/vars"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web/middleware"
 	asymkey_service "gitea.dev/services/asymkey"
@@ -275,11 +274,10 @@ func handleViewIssueRedirectExternal(ctx *context.Context) {
 		extIssueUnit, err := ctx.Repo.Repository.GetUnit(ctx, unit.TypeExternalTracker)
 		if err == nil && extIssueUnit != nil {
 			if extIssueUnit.ExternalTrackerConfig().ExternalTrackerStyle == markup.IssueNameStyleNumeric || extIssueUnit.ExternalTrackerConfig().ExternalTrackerStyle == "" {
-				metas := ctx.Repo.Repository.ComposeCommentMetas(ctx)
-				metas["index"] = ctx.PathParam("index")
-				res, err := vars.ExpandCurlyBrace(extIssueUnit.ExternalTrackerConfig().ExternalTrackerFormat, metas)
+				index := ctx.PathParam("index")
+				res, err := markup.ExpandExternalTrackerLinkFormat(extIssueUnit.ExternalTrackerConfig().ExternalTrackerFormat, ctx.Repo.Repository.OwnerName, ctx.Repo.Repository.Name, index)
 				if err != nil {
-					log.Error("unable to expand template vars for issue url. issue: %s, err: %v", metas["index"], err)
+					log.Error("unable to expand template vars for issue url. issue: %s, err: %v", index, err)
 					ctx.ServerErrorAuto(err)
 					return
 				}

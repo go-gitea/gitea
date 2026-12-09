@@ -21,6 +21,16 @@ import (
 	"golang.org/x/net/html/atom"
 )
 
+// MaxExternalTrackerURLFormatLength bounds the format, which is expanded for every issue reference in a document
+const MaxExternalTrackerURLFormatLength = 255
+
+func ExpandExternalTrackerLinkFormat(format, ownerName, repoName, index string) (string, error) {
+	if len(format) > MaxExternalTrackerURLFormatLength {
+		return "", util.NewInvalidArgumentErrorf("external tracker URL format is too long")
+	}
+	return vars.ExpandCurlyBrace(format, map[string]string{"user": ownerName, "repo": repoName, "index": index})
+}
+
 type RenderIssueIconTitleOptions struct {
 	OwnerName  string
 	RepoName   string
@@ -160,9 +170,8 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 		var link *html.Node
 		refText := node.Data[ref.RefLocation.Start:ref.RefLocation.End]
 		if useExtTrackerLink && !ref.IsPull {
-			ctx.RenderOptions.Metas["index"] = ref.Issue
-
-			res, err := vars.ExpandCurlyBrace(ctx.RenderOptions.Metas["externalTrackerLinkFormat"], ctx.RenderOptions.Metas)
+			metas := ctx.RenderOptions.Metas
+			res, err := ExpandExternalTrackerLinkFormat(metas["externalTrackerLinkFormat"], metas["user"], metas["repo"], ref.Issue)
 			if err != nil {
 				// here we could just log the error and continue the rendering
 				log.Error("unable to expand template vars for ref %s, err: %v", ref.Issue, err)

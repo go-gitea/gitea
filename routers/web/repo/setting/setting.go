@@ -8,6 +8,7 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
+	"gitea.dev/modules/regexplru"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
@@ -574,8 +576,16 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 			ctx.JSONError(ctx.Tr("repo.settings.external_tracker_url_error"))
 			return
 		}
+		if len(form.TrackerURLFormat) > markup.MaxExternalTrackerURLFormatLength {
+			ctx.JSONError(ctx.Tr("form.max_size_error", ctx.Tr("repo.settings.tracker_url_format"), strconv.Itoa(markup.MaxExternalTrackerURLFormatLength)))
+			return
+		}
 		if form.TrackerURLFormat != "" && !validation.IsValidExternalTrackerURLFormat(form.TrackerURLFormat) {
 			ctx.JSONError(ctx.Tr("repo.settings.tracker_url_format_error"))
+			return
+		}
+		if form.TrackerIssueStyle == markup.IssueNameStyleRegexp && regexplru.IsTooComplex(form.ExternalTrackerRegexpPattern) {
+			ctx.JSONError(ctx.Tr("repo.settings.tracker_issue_style.regexp_pattern_too_complex"))
 			return
 		}
 		if form.EnableInternalTracker && (form.TrackerIssueStyle == "" || form.TrackerIssueStyle == markup.IssueNameStyleNumeric) {

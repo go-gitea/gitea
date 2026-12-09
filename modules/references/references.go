@@ -419,7 +419,8 @@ func FindRenderizableCommitCrossReference(content string) (bool, *RenderizableRe
 // FindRegexp returns the first regexp unvalidated references found in a string.
 func (f *RenderizableReferenceFinder) FindRegexp(content string, pattern *regexp.Regexp) *RenderizableReference {
 	match := f.userRegexp.find(content, pattern.FindStringSubmatchIndex)
-	if len(match) < 4 {
+	if len(match) < 4 || match[0] == match[1] {
+		// an empty match can't be rendered as a link, and the caller would never advance past it
 		return nil
 	}
 
@@ -437,7 +438,7 @@ func (f *RenderizableReferenceFinder) FindRegexp(content string, pattern *regexp
 		return nil
 	}
 
-	action, location := findActionKeywords(util.UnsafeStringToBytes(content), issueStart)
+	action, location := findActionKeywords(util.UnsafeStringToBytes(content), match[0])
 	return &RenderizableReference{
 		Issue:          content[issueStart:issueEnd],
 		RefLocation:    &RefSpan{Start: match[0], End: match[1]},

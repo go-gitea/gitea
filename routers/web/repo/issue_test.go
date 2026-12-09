@@ -222,6 +222,16 @@ func TestIssueActionsRequireItemUnitWrite(t *testing.T) {
 	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 12}).IsLocked)
 }
 
+func TestViewIssueRedirectExternalOnlyExpandsDocumentedVars(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+	ctx, resp := contexttest.MockContext(t, "/")
+	contexttest.LoadRepo(t, ctx, 47)
+	ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeExternalTracker).ExternalTrackerConfig().ExternalTrackerFormat = "https://tracker.com/{user}/{repo}/{index}/{externalTrackerLinkFormat}"
+	ctx.SetPathParam("type", "issues")
+	handleViewIssueRedirectExternal(ctx)
+	assert.Equal(t, http.StatusInternalServerError, resp.Code)
+}
+
 func TestIssueListsRespectUnitReadPermission(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 

@@ -626,6 +626,14 @@ func TestRegExp_issueAlphanumericPattern(t *testing.T) {
 	}
 }
 
+func TestFindRenderizableReferenceRegexp(t *testing.T) {
+	assert.Equal(t, &RenderizableReference{Issue: "123", RefLocation: &RefSpan{Start: 5, End: 15}},
+		new(RenderizableReferenceFinder).FindRegexp("This closes 123 for sure", regexp.MustCompile(`closes (\d+)`)))
+	assert.Equal(t, &RenderizableReference{Issue: "123", RefLocation: &RefSpan{Start: 7, End: 16}, Action: XRefActionCloses, ActionLocation: &RefSpan{Start: 0, End: 6}},
+		new(RenderizableReferenceFinder).FindRegexp("closes ISSUE-123", regexp.MustCompile(`ISSUE-(\d+)`)))
+	assert.Nil(t, new(RenderizableReferenceFinder).FindRegexp("abc 123", regexp.MustCompile(`(\d*)`)))
+}
+
 func TestCustomizeCloseKeywords(t *testing.T) {
 	fixtures := []testFixture{
 		{
