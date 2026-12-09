@@ -279,7 +279,7 @@ func CreateRunnerGroupRegistrationToken(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	audit.RecordScopedByID(ctx, ownerID, 0, audit.RunnerToken, "runner_group", group.Name)
+	audit.RecordScopedByID(ctx, ownerID, 0, audit.RunnerGroupToken, "runner_group", group.Name)
 	ctx.JSON(http.StatusOK, RegistrationToken{Token: token.Token})
 }
 

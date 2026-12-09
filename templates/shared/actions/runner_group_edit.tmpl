@@ -17,7 +17,7 @@
 						{{range $runner := .RunnerGroupCandidates}}<div class="item" data-value="{{$runner.ID}}" data-text="{{$runner.Name}}">{{$runner.Name}}{{if and $runner.Group (ne $runner.GroupID $.RunnerGroup.ID)}} <span class="text grey">({{$runner.Group.Name}})</span>{{end}}</div>{{end}}
 					</div>
 				</div>
-				<p class="help">{{ctx.Locale.Tr "actions.runners.groups.runners_help"}} {{ctx.Locale.Tr "actions.runners.groups.registration_token_help"}}</p>
+				<p class="help">{{ctx.Locale.Tr "actions.runners.groups.runners_help"}}</p>
 			</div>
 
 			<div class="grouped fields">

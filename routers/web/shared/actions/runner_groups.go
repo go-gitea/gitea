@@ -175,7 +175,7 @@ func RunnerGroupResetRegistrationToken(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerToken, "runner_group", group.Name)
+	audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupToken, "runner_group", group.Name)
 	ctx.Flash.Success(ctx.Tr("actions.runners.reset_registration_token_success"))
 	ctx.JSONRedirect("")
 }
