@@ -219,6 +219,9 @@ func (ar artifactRoutes) getUploadArtifactURL(ctx *ArtifactContext) {
 	if !ok {
 		return
 	}
+	if !artifactUploadAllowed(ctx) {
+		return
+	}
 
 	var req getUploadArtifactRequest
 	if err := jsonlimit.DecodeFromRequest(ctx.Resp, ctx.Req, 10*1024*1024, &req); err != nil {
@@ -244,6 +247,9 @@ func (ar artifactRoutes) getUploadArtifactURL(ctx *ArtifactContext) {
 func (ar artifactRoutes) uploadArtifact(ctx *ArtifactContext) {
 	task, runID, ok := validateRunID(ctx)
 	if !ok {
+		return
+	}
+	if !artifactUploadAllowed(ctx) {
 		return
 	}
 	artifactName, artifactPath, ok := parseArtifactItemPath(ctx)

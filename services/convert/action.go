@@ -110,6 +110,8 @@ func ToActionWorkflowRun(ctx context.Context, run *actions_model.ActionRun, atte
 	runURL := run.APIURL(ctx)
 	return &api.ActionWorkflowRun{
 		ID:                 run.ID,
+		LatestAttemptID:    run.LatestAttemptID,
+		Finalized:          run.IsFinalized,
 		URL:                runURL,
 		PreviousAttemptURL: previousAttemptURL,
 		HTMLURL:            run.HTMLURL(ctx),

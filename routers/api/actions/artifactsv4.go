@@ -337,6 +337,9 @@ func (r *artifactV4Routes) createArtifact(ctx *ArtifactContext) {
 	if !ok {
 		return
 	}
+	if !artifactUploadAllowed(ctx) {
+		return
+	}
 
 	artifactName := req.Name
 
@@ -404,6 +407,10 @@ func (r *artifactV4Routes) createArtifact(ctx *ArtifactContext) {
 func (r *artifactV4Routes) uploadArtifact(ctx *ArtifactContext) {
 	task, artifactName, ok := r.verifySignature(ctx, "UploadArtifact")
 	if !ok {
+		return
+	}
+	ctx.ActionTask = task
+	if !artifactUploadAllowed(ctx) {
 		return
 	}
 

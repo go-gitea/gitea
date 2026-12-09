@@ -6,6 +6,7 @@ package actions
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/unit"
@@ -17,6 +18,10 @@ import (
 // checkRunRerunAllowed checks whether a rerun is permitted for the given run,
 // writing the appropriate JSON error to ctx and returning false when it is not.
 func checkRunRerunAllowed(ctx *context_module.Context, run *actions_model.ActionRun) bool {
+	if run.IsFinalized {
+		ctx.JSONError(ctx.Locale.Tr("actions.runs.finalized"))
+		return false
+	}
 	if !run.Status.IsDone() {
 		ctx.JSONError(ctx.Locale.Tr("actions.runs.not_done"))
 		return false
@@ -37,6 +42,24 @@ func checkRunRerunAllowed(ctx *context_module.Context, run *actions_model.Action
 		return false
 	}
 	return true
+}
+
+// Finalize prevents later reruns of the observed attempt.
+func Finalize(ctx *context_module.Context) {
+	run := getCurrentRunByPathParam(ctx)
+	if ctx.Written() {
+		return
+	}
+	expected, err := strconv.ParseInt(ctx.FormString("expected_attempt_id"), 10, 64)
+	if err != nil || expected < 0 {
+		ctx.JSONError("expected_attempt_id is required")
+		return
+	}
+	if err := actions_service.FinalizeRun(ctx, run, expected); err != nil {
+		handleWorkflowRerunError(ctx, err)
+		return
+	}
+	ctx.JSONOK()
 }
 
 func checkLatestAttempt(ctx *context_module.Context, run *actions_model.ActionRun, attempt *actions_model.ActionRunAttempt) bool {

@@ -69,6 +69,9 @@ func RerunWorkflowRunJobs(ctx context.Context, repo *repo_model.Repository, run 
 }
 
 func validateRerun(ctx context.Context, run *actions_model.ActionRun, repo *repo_model.Repository, triggerUser *user_model.User, jobsToRerun []*actions_model.ActionRunJob) error {
+	if run.IsFinalized {
+		return util.NewInvalidArgumentErrorf("workflow run is finalized and cannot be rerun")
+	}
 	if !run.Status.IsDone() {
 		return util.NewInvalidArgumentErrorf("this workflow run is not done")
 	}
@@ -254,6 +257,9 @@ func execRerunPlan(ctx context.Context, plan *rerunPlan) (*actions_model.ActionR
 	var cancelledConcurrencyJobs []*actions_model.ActionRunJob
 
 	err = db.WithTx(ctx, func(ctx context.Context) error {
+		if err := actions_model.ClaimCompletedRun(ctx, plan.run); err != nil {
+			return err
+		}
 		newAttemptStatus, jobsToCancel, err := PrepareToStartRunWithConcurrency(ctx, newAttempt)
 		if err != nil {
 			return err
@@ -592,6 +598,9 @@ func cloneRunJobForAttempt(templateJob *actions_model.ActionRunJob, attempt *act
 // Tasks are not modified: they reference jobs by JobID, so updating jobs implicitly carries the new attempt linkage.
 func createOriginalAttemptForLegacyRun(ctx context.Context, run *actions_model.ActionRun) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
+		if err := actions_model.ClaimCompletedRun(ctx, run); err != nil {
+			return err
+		}
 		jobs, err := actions_model.GetRunJobsByRunAndAttemptID(ctx, run.ID, 0)
 		if err != nil {
 			return fmt.Errorf("load legacy run jobs: %w", err)

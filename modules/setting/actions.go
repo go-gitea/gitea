@@ -24,21 +24,22 @@ const (
 // Actions settings
 var (
 	Actions = struct {
-		Enabled               bool
-		LogStorage            *Storage          // how the created logs should be stored
-		LogRetentionDays      int64             `ini:"LOG_RETENTION_DAYS"`
-		LogCompression        logCompression    `ini:"LOG_COMPRESSION"`
-		ArtifactStorage       *Storage          // how the created artifacts should be stored
-		ArtifactRetentionDays int64             `ini:"ARTIFACT_RETENTION_DAYS"`
-		RunRetentionDays      int64             `ini:"RUN_RETENTION_DAYS"`
-		DefaultActionsURL     defaultActionsURL `ini:"DEFAULT_ACTIONS_URL"`
-		ZombieTaskTimeout     time.Duration     `ini:"ZOMBIE_TASK_TIMEOUT"`
-		EndlessTaskTimeout    time.Duration     `ini:"ENDLESS_TASK_TIMEOUT"`
-		AbandonedJobTimeout   time.Duration     `ini:"ABANDONED_JOB_TIMEOUT"`
-		SkipWorkflowStrings   []string          `ini:"SKIP_WORKFLOW_STRINGS"`
-		WorkflowDirs          []string          `ini:"WORKFLOW_DIRS"`
-		ScopedWorkflowDirs    []string          `ini:"SCOPED_WORKFLOW_DIRS"`
-		MaxRerunAttempts      int64             `ini:"MAX_RERUN_ATTEMPTS"`
+		Enabled                bool
+		LogStorage             *Storage          // how the created logs should be stored
+		LogRetentionDays       int64             `ini:"LOG_RETENTION_DAYS"`
+		LogCompression         logCompression    `ini:"LOG_COMPRESSION"`
+		ArtifactStorage        *Storage          // how the created artifacts should be stored
+		ArtifactUploadDisabled bool              `ini:"ARTIFACT_UPLOAD_DISABLED"`
+		ArtifactRetentionDays  int64             `ini:"ARTIFACT_RETENTION_DAYS"`
+		RunRetentionDays       int64             `ini:"RUN_RETENTION_DAYS"`
+		DefaultActionsURL      defaultActionsURL `ini:"DEFAULT_ACTIONS_URL"`
+		ZombieTaskTimeout      time.Duration     `ini:"ZOMBIE_TASK_TIMEOUT"`
+		EndlessTaskTimeout     time.Duration     `ini:"ENDLESS_TASK_TIMEOUT"`
+		AbandonedJobTimeout    time.Duration     `ini:"ABANDONED_JOB_TIMEOUT"`
+		SkipWorkflowStrings    []string          `ini:"SKIP_WORKFLOW_STRINGS"`
+		WorkflowDirs           []string          `ini:"WORKFLOW_DIRS"`
+		ScopedWorkflowDirs     []string          `ini:"SCOPED_WORKFLOW_DIRS"`
+		MaxRerunAttempts       int64             `ini:"MAX_RERUN_ATTEMPTS"`
 		// MaxConcurrentTaskPicks bounds how many runners may run the task-assignment
 		// transaction at once per Gitea instance, to avoid a thundering herd when many
 		// runners poll together. It is a per-process limit, not a cluster-wide one.

@@ -24,6 +24,18 @@
 	</div>
 
 {{if $isActionsEnabled}}
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "actions.general.artifacts"}}</h4>
+	<div class="ui attached segment">
+		<form class="ui form" action="{{.RepoLink}}/settings/actions/general/artifact_policy" method="post">
+			<div class="field"><div class="ui checkbox">
+				<input type="checkbox" name="disable_artifacts" {{if .DisableArtifacts}}checked{{end}}>
+				<label>{{ctx.Locale.Tr "actions.general.disable_artifacts"}}</label>
+			</div><div class="help">{{ctx.Locale.Tr "actions.general.disable_artifacts_desc"}}</div></div>
+			{{if .ArtifactUploadDisabledGlobally}}<div class="help">{{ctx.Locale.Tr "actions.general.artifacts_disabled_globally"}}</div>{{end}}
+			<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
+		</form>
+	</div>
+
 	<!-- Token Permissions Section -->
 	<h4 class="ui top attached header">
 		{{ctx.Locale.Tr "actions.general.permissions"}}

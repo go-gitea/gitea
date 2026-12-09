@@ -71,9 +71,40 @@ type ActionRun struct {
 	PreviousDuration time.Duration
 
 	LatestAttemptID int64 `xorm:"index NOT NULL DEFAULT 0"`
+	IsFinalized     bool  `xorm:"NOT NULL DEFAULT false"`
 
 	Created timeutil.TimeStamp `xorm:"created"`
 	Updated timeutil.TimeStamp `xorm:"updated"`
+}
+
+// ClaimCompletedRun serializes a transition against rerun admission and finalization.
+// The caller must hold a transaction until its transition is committed.
+func ClaimCompletedRun(ctx context.Context, run *ActionRun) error {
+	if !run.Status.IsDone() || run.IsFinalized {
+		return util.NewInvalidArgumentErrorf("workflow run is active or finalized and cannot be rerun or finalized")
+	}
+	res, err := db.GetEngine(ctx).Exec("UPDATE `action_run` SET `version` = `version` + 1 WHERE `id` = ? AND `repo_id` = ? AND `version` = ? AND `latest_attempt_id` = ? AND `is_finalized` = ? AND `status` IN (?, ?, ?, ?)", run.ID, run.RepoID, run.Version, run.LatestAttemptID, false, StatusSuccess, StatusFailure, StatusCancelled, StatusSkipped)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return util.NewAlreadyExistErrorf("workflow run changed or was finalized; reload and try again")
+	}
+	run.Version++
+	if run.LatestAttemptID != 0 {
+		attempt, has, err := run.GetLatestAttempt(ctx)
+		if err != nil {
+			return err
+		}
+		if !has || !attempt.Status.IsDone() {
+			return util.NewInvalidArgumentErrorf("workflow run has an active or missing latest attempt")
+		}
+	}
+	return nil
 }
 
 func init() {
