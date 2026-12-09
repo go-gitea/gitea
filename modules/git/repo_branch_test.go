@@ -123,6 +123,7 @@ func TestRepository_Existence(t *testing.T) {
 				{"short commit hash", "ce06481", true},
 				{"blob hash", "153f451b9ee7fa1da317ab17a127e9fd9d384310", true},
 				{"short blob hash", "153f451", true},
+				{"revision expression", "refs/heads/master^{/.}", false},
 			} {
 				t.Run(testCase.name, func(t *testing.T) {
 					assert.Equal(t, testCase.want, method.exists(repo, ctx, testCase.arg))

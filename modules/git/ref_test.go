@@ -40,6 +40,12 @@ func TestRefWebLinkPath(t *testing.T) {
 	assert.Equal(t, "commit/c0ffee", RefName("c0ffee").RefWebLinkPath())
 }
 
+func TestIsValidRevision(t *testing.T) {
+	assert.True(t, IsValidRevision("main~2^"))
+	assert.False(t, IsValidRevision("main^{/a{1,255}}"))
+	assert.False(t, IsValidRevision(":/a"))
+}
+
 func TestParseRefSuffix(t *testing.T) {
 	cases := []struct {
 		ref, name, suffix string

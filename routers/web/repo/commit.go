@@ -101,6 +101,22 @@ func Commits(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplCommits)
 }
 
+// graphBranchRefs turns branch names into refs, dropping values that git would evaluate as revision expressions
+func graphBranchRefs(branches []string) []string {
+	branchRefs := make([]string, 0, len(branches))
+	for _, branchName := range branches {
+		if !git.IsValidRefPattern(branchName) {
+			continue
+		}
+		branchRef := branchName
+		if !strings.HasPrefix(branchRef, "refs/") {
+			branchRef = git.BranchPrefix + branchRef
+		}
+		branchRefs = append(branchRefs, branchRef)
+	}
+	return branchRefs
+}
+
 // Graph render commit graph - show commits from all branches.
 func Graph(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("repo.commit_graph")
@@ -116,14 +132,7 @@ func Graph(ctx *context.Context) {
 	branches := ctx.FormStrings("branch")
 	ctx.Data["SelectedBranches"] = branches
 
-	branchRefs := make([]string, 0, len(branches))
-	for _, branchName := range branches {
-		branchRef := branchName
-		if !strings.HasPrefix(branchRef, "refs/") {
-			branchRef = git.BranchPrefix + branchRef
-		}
-		branchRefs = append(branchRefs, branchRef)
-	}
+	branchRefs := graphBranchRefs(branches)
 
 	files := ctx.FormStrings("file")
 	graphCommitsCount, err := ctx.Repo.GetCommitGraphsCount(ctx, hidePRRefs, branchRefs, files)

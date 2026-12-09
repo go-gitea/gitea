@@ -96,6 +96,9 @@ func InvalidateCodeComments(ctx context.Context, prs issues_model.PullRequestLis
 // * replyReviewID is set: add the comment to the existing submitted review
 // When pendingReview=true: get current pending review or create a new one, and add the comment to it
 func CreateCodeComment(ctx context.Context, doer *user_model.User, gitRepo *git.Repository, issue *issues_model.Issue, line int64, content, treePath string, pendingReview bool, replyReviewID int64, latestCommitID string, attachments []string) (_ *issues_model.Comment, err error) {
+	if latestCommitID != "" && !git.IsStringValidObjectID(nil, latestCommitID) {
+		return nil, util.ErrorWrap(util.ErrUnprocessableContent, "invalid commit ID")
+	}
 	if err := checkReviewerNotBlocked(ctx, doer, issue); err != nil {
 		return nil, err
 	}
@@ -249,7 +252,7 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 				if err != nil && !errors.Is(err, util.ErrNotExist) {
 					return nil, fmt.Errorf("createCodeComment: get review %d: %w", reviewID, err)
 				}
-				if review != nil && review.CommitID != "" {
+				if review != nil && git.IsStringValidObjectID(nil, review.CommitID) { // reviews stored before the commit ID check can hold revision expressions
 					headRef = review.CommitID
 				}
 			}
@@ -302,6 +305,9 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 
 // SubmitReview creates a review out of the existing pending review or creates a new one if no pending review exist
 func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repository, issue *issues_model.Issue, reviewType issues_model.ReviewType, content, commitID string, attachmentUUIDs []string) (*issues_model.Review, *issues_model.Comment, error) {
+	if commitID != "" && !git.IsStringValidObjectID(nil, commitID) {
+		return nil, nil, util.ErrorWrap(util.ErrUnprocessableContent, "invalid commit ID")
+	}
 	if err := checkReviewerNotBlocked(ctx, doer, issue); err != nil {
 		return nil, nil, err
 	}

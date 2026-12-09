@@ -20,6 +20,8 @@ import (
 	git_model "gitea.dev/models/git"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/glob"
 	"gitea.dev/modules/log"
 	repo_module "gitea.dev/modules/repository"
@@ -57,7 +59,7 @@ var globalVars = sync.OnceValue(func() (ret struct {
 	return ret
 })
 
-func generateExpansion(ctx context.Context, src string, templateRepo, generateRepo *repo_model.Repository) string {
+func generateExpansionMap(ctx context.Context, templateRepo, generateRepo *repo_model.Repository) map[string]string {
 	transformers := globalVars().defaultTransformers
 	year, month, day := time.Now().Date()
 	expansions := []expansion{
@@ -87,7 +89,7 @@ func generateExpansion(ctx context.Context, src string, templateRepo, generateRe
 		}
 	}
 
-	return vars.ExpandShellLike(src, expansionMap)
+	return expansionMap
 }
 
 type giteaTemplateFileMatcher struct {
@@ -151,7 +153,7 @@ func readGiteaTemplateFile(tmpDir string) (*giteaTemplateFileMatcher, error) {
 	return newGiteaTemplateFileMatcher(templateRelPath, content), nil
 }
 
-func substGiteaTemplateFile(ctx context.Context, tmpDir, tmpDirSubPath string, templateRepo, generateRepo *repo_model.Repository) error {
+func substGiteaTemplateFile(tmpDir, tmpDirSubPath string, expansionMap map[string]string, budget *int64) error {
 	content, err := util.ReadRegularPathFile(tmpDir, tmpDirSubPath, 1024*1024)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -159,12 +161,21 @@ func substGiteaTemplateFile(ctx context.Context, tmpDir, tmpDirSubPath string, t
 		}
 		return err
 	}
+	var maxValueLen int64
+	for _, value := range expansionMap {
+		maxValueLen = max(maxValueLen, int64(len(value)))
+	}
+	// every variable starts with "$", one file may use 1/16 of the budget to bound the heap of a single expansion
+	if int64(len(content))+int64(bytes.Count(content, []byte("$")))*maxValueLen > min(*budget, git.TemplateMaxSize/16) {
+		return git.ErrTemplateTooLarge
+	}
 	if err := os.Remove(util.FilePathJoinAbs(tmpDir, tmpDirSubPath)); err != nil {
 		return err
 	}
 
-	generatedContent := generateExpansion(ctx, string(content), templateRepo, generateRepo)
-	substSubPath := filePathSanitize(generateExpansion(ctx, tmpDirSubPath, templateRepo, generateRepo))
+	generatedContent := vars.ExpandShellLike(string(content), expansionMap)
+	*budget -= int64(len(generatedContent))
+	substSubPath := filePathSanitize(vars.ExpandShellLike(tmpDirSubPath, expansionMap))
 	return util.WriteRegularPathFile(tmpDir, substSubPath, []byte(generatedContent), 0o755, 0o644)
 }
 
@@ -180,6 +191,8 @@ func processGiteaTemplateFile(ctx context.Context, tmpDir string, templateRepo, 
 		return skippedFiles, nil // Avoid walking tree if there are no globs
 	}
 
+	expansionMap := sync.OnceValue(func() map[string]string { return generateExpansionMap(ctx, templateRepo, generateRepo) })
+	budget := git.TemplateMaxSize
 	err := filepath.WalkDir(tmpDir, func(fullPath string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -210,7 +223,7 @@ func processGiteaTemplateFile(ctx context.Context, tmpDir string, templateRepo, 
 		}
 		// try to expand variables for regular files
 		if fileMatcher.matchRules(fileMatcher.globsExpand, treePath) {
-			err := substGiteaTemplateFile(ctx, tmpDir, relPath, templateRepo, generateRepo)
+			err := substGiteaTemplateFile(tmpDir, relPath, expansionMap(), &budget)
 			if errors.Is(err, util.ErrNotRegularPathFile) {
 				skippedFiles = append(skippedFiles, relPath)
 			} else if err != nil {
@@ -228,22 +241,34 @@ func processGiteaTemplateFile(ctx context.Context, tmpDir string, templateRepo, 
 	return skippedFiles, nil
 }
 
+// files stay byte-identical to their blobs, so in-tree attributes like ident can't grow the checkout past the template bound
+func disableAttributeConversions(repoPath string) error {
+	return util.WriteRegularPathFile(repoPath, ".git/info/attributes", []byte("* -text -ident -filter -working-tree-encoding\n"), 0o755, 0o644)
+}
+
 func generateRepoCommit(ctx context.Context, repo, templateRepo, generateRepo *repo_model.Repository, tmpDir string) error {
 	// set default branch based on whether it's specified in the newly generated repo or not
 	repo.DefaultBranch = util.IfZero(repo.DefaultBranch, util.IfZero(templateRepo.DefaultBranch, setting.Repository.DefaultBranch))
 
 	// Clone to temporary path and do the init commit.
 	if err := git.CloneRepoToLocal(ctx, templateRepo, tmpDir, git.CloneRepoOptions{
-		Depth:  1,
-		Branch: templateRepo.DefaultBranch,
+		Depth:      1,
+		Branch:     templateRepo.DefaultBranch,
+		NoCheckout: true,
 	}); err != nil {
 		return fmt.Errorf("git clone: %w", err)
 	}
 
-	// Get active submodules from the template
-	submodules, err := git.GetTemplateSubmoduleCommits(ctx, templateRepo)
+	// check the cloned commit, not the branch, which can move before the checkout
+	submodules, err := git.GetTemplateSubmoduleCommits(ctx, gitrepo.RepositoryUnmanaged(tmpDir))
 	if err != nil {
 		return fmt.Errorf("GetTemplateSubmoduleCommits: %w", err)
+	}
+	if err = disableAttributeConversions(tmpDir); err != nil {
+		return err
+	}
+	if err = gitcmd.NewCommand("checkout").WithDir(tmpDir).RunWithStderr(ctx); err != nil {
+		return fmt.Errorf("git checkout: %w", err)
 	}
 
 	if err = util.RemoveAllWithRetry(filepath.Join(tmpDir, ".git")); err != nil {
@@ -264,6 +289,9 @@ func generateRepoCommit(ctx context.Context, repo, templateRepo, generateRepo *r
 	}
 
 	if err = git.InitRepositoryLocal(ctx, tmpDir, false, templateRepo.ObjectFormatName, ""); err != nil {
+		return err
+	}
+	if err = disableAttributeConversions(tmpDir); err != nil {
 		return err
 	}
 
