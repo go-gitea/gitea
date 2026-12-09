@@ -18,6 +18,7 @@ import (
 	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func Test_loadIsRefDeleted(t *testing.T) {
@@ -84,8 +85,11 @@ func TestActionRunListData(t *testing.T) {
 		d := &actionRunListData{refreshRunIDs: []int64{791, 792}}
 		d.preparePartialRefreshRuns(ctx)
 		assert.Equal(t, []int64{791, 792}, []int64{d.ActionRuns[0].ID, d.ActionRuns[1].ID})
-		d = &actionRunListData{refreshRunIDs: []int64{792, 791}}
+		defer test.MockVariableValue(&setting.API.MaxResponseItems, 2)()
+		defer test.MockVariableValue(&setting.API.DefaultPagingNum, 3)()
+		d = &actionRunListData{refreshRunIDs: []int64{792, 792, 791, 793}}
 		d.preparePartialRefreshRuns(ctx)
+		require.Len(t, d.ActionRuns, 2)
 		assert.Equal(t, []int64{792, 791}, []int64{d.ActionRuns[0].ID, d.ActionRuns[1].ID})
 	})
 }

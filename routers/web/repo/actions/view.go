@@ -23,6 +23,7 @@ import (
 	"gitea.dev/modules/actions"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/cache"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
@@ -695,8 +696,9 @@ func convertToViewModel(ctx context.Context, locale translation.Locale, cursors 
 		})
 	}
 
+	servedSteps := make(container.Set[int]) // the frontend sends one cursor per step, a repeat would only copy its log again
 	for _, cursor := range cursors {
-		if !cursor.Expanded || cursor.Step < 0 || cursor.Step >= len(steps) {
+		if !cursor.Expanded || cursor.Step < 0 || cursor.Step >= len(steps) || !servedSteps.Add(cursor.Step) {
 			continue
 		}
 
