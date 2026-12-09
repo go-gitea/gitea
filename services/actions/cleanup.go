@@ -99,6 +99,7 @@ func cleanArtifactPublicationMarkersForSource(ctx context.Context, st storage.Ob
 			}
 		}
 		info, err := obj.Stat()
+		_ = obj.Close()
 		if err != nil {
 			return err
 		}
@@ -116,7 +117,8 @@ func cleanArtifactPublicationMarkersForSource(ctx context.Context, st storage.Ob
 			if exists && art.StoragePath == generation {
 				return nil
 			}
-			if err := st.IterateObjects(candidateDir, func(p string, _ storage.Object) error {
+			if err := st.IterateObjects(candidateDir, func(p string, obj storage.Object) error {
+				_ = obj.Close()
 				if err := ctx.Err(); err != nil {
 					return err
 				}
@@ -183,6 +185,7 @@ func cleanObsoleteArtifactUploadObjects(ctx context.Context, st storage.ObjectSt
 			return nil
 		}
 		info, err := obj.Stat()
+		_ = obj.Close()
 		if err != nil {
 			return err
 		}
