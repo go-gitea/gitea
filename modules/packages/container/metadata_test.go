@@ -4,6 +4,7 @@
 package container
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -69,4 +70,17 @@ func TestParseImageConfig(t *testing.T) {
 
 	_, err = ParseImageConfig(oci.MediaTypeImageConfig, strings.NewReader(`{"history": [{"created_by": "`+strings.Repeat("a", maxImageConfigSize)+`"}]}`))
 	assert.ErrorIs(t, err, packages.ErrContentTooLarge)
+
+	_, err = ParseImageConfig(helm.ConfigMediaType, strings.NewReader(`{"keywords":[`+strings.Repeat(`"a",`, maxJSONElements)+`"a"]}`))
+	assert.ErrorIs(t, err, ErrJSONTooManyElements)
+
+	members := make([]string, maxJSONElements+1)
+	for i := range members {
+		members[i] = fmt.Sprintf(`"%d/tcp":{}`, i)
+	}
+	exposedPorts := "{" + strings.Join(members, ",") + "}"
+	_, err = ParseImageConfig(oci.MediaTypeImageManifest, strings.NewReader(`{"config":{"ExposedPorts":`+exposedPorts+`}}`))
+	assert.NoError(t, err)
+	_, err = ParseImageConfig(oci.MediaTypeImageConfig, strings.NewReader(`{"config":{"Labels":`+strings.ReplaceAll(exposedPorts, "{}", `""`)+`}}`))
+	assert.ErrorIs(t, err, ErrJSONTooManyElements)
 }

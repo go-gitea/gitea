@@ -298,10 +298,7 @@ func GetIssueBlocks(ctx *context.APIContext) {
 	}
 
 	page := max(ctx.FormInt("page"), 1)
-	limit := ctx.FormInt("limit")
-	if limit <= 1 {
-		limit = setting.API.DefaultPagingNum
-	}
+	limit := convert.ToCorrectPageSize(ctx.FormInt("limit"))
 
 	skip := (page - 1) * limit
 	maxNum := page * limit

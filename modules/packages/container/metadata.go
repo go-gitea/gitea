@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"gitea.dev/modules/json"
-	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/packages/container/helm"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/validation"
 
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
@@ -88,6 +88,31 @@ func IsMediaTypeImageIndex(mt string) bool {
 
 const maxImageConfigSize = 8 * 1024 * 1024
 
+// MaxManifestSize is the maximum size of a container manifest
+// https://github.com/opencontainers/distribution-spec/blob/main/spec.md#pushing-manifests
+const MaxManifestSize = 10 * 1024 * 1024
+
+// every decoded JSON value costs far more memory than its few bytes of JSON
+const maxJSONElements = 10000
+
+var ErrJSONTooManyElements = util.NewInvalidArgumentErrorf("JSON document exceeds %d elements", maxJSONElements)
+
+func DecodeManifest(r io.Reader, v any) error {
+	err := decodeJSON(packages.NewLimitedReader(r, MaxManifestSize), false, v)
+	if json.IsDecodeError(err) {
+		return util.NewInvalidArgumentErrorf("manifest is invalid: %v", err)
+	}
+	return err
+}
+
+func decodeJSON(r io.Reader, caseInsensitive bool, v any) error {
+	err := json.NewLimitedDecoder(r, caseInsensitive, maxJSONElements).Decode(v)
+	if errors.Is(err, json.ErrTooManyElements) {
+		return ErrJSONTooManyElements
+	}
+	return err
+}
+
 // ParseImageConfig parses the metadata of an image config
 func ParseImageConfig(mediaType string, r io.Reader) (*Metadata, error) {
 	r = packages.NewLimitedReader(r, maxImageConfigSize)
@@ -99,7 +124,7 @@ func ParseImageConfig(mediaType string, r io.Reader) (*Metadata, error) {
 	// FIXME: this fallback is not right, we should strictly check the media type in the future
 	metadata, err := parseOCIImageConfig(r)
 	if err != nil {
-		if !IsMediaTypeImageManifest(mediaType) && !errors.Is(err, packages.ErrContentTooLarge) {
+		if !IsMediaTypeImageManifest(mediaType) && !errors.Is(err, packages.ErrContentTooLarge) && !errors.Is(err, ErrJSONTooManyElements) {
 			return &Metadata{Platform: "unknown/unknown"}, nil
 		}
 		return nil, err
@@ -108,10 +133,20 @@ func ParseImageConfig(mediaType string, r io.Reader) (*Metadata, error) {
 }
 
 func parseOCIImageConfig(r io.Reader) (*Metadata, error) {
-	var image oci.Image
+	var image struct { // not oci.Image: its unread ExposedPorts has a key per port, 65535 for "EXPOSE 1-65535"
+		OS           string `json:"os"`
+		Architecture string `json:"architecture"`
+		Variant      string `json:"variant"`
+		Config       struct {
+			Labels map[string]string `json:"Labels"`
+		} `json:"config"`
+		History []struct {
+			CreatedBy string `json:"created_by"`
+		} `json:"history"`
+	}
 	// FIXME: JSON-KEY-CASE: here seems a abuse of the case-insensitive decoding feature, spec is case-sensitive
 	// https://github.com/opencontainers/image-spec/blob/main/schema/config-schema.json
-	if err := json.NewDecoderCaseInsensitive(r).Decode(&image); err != nil {
+	if err := decodeJSON(r, true, &image); err != nil {
 		return nil, err
 	}
 
@@ -165,7 +200,7 @@ func parseOCIImageConfig(r io.Reader) (*Metadata, error) {
 
 func parseHelmConfig(r io.Reader) (*Metadata, error) {
 	var config helm.Metadata
-	if err := jsonlimit.DecodeWithLimit(r, 100*1024*1024, &config); err != nil {
+	if err := decodeJSON(r, false, &config); err != nil {
 		return nil, err
 	}
 

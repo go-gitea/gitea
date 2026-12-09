@@ -164,12 +164,16 @@ func RedirectToLastVersion(ctx *context.Context) {
 
 func viewPackageContainerImage(ctx gocontext.Context, pd *packages_model.PackageDescriptor, digest string) (*container_module.Metadata, error) {
 	manifestBlob, err := container_model.GetContainerBlob(ctx, &container_model.BlobSearchOptions{
-		OwnerID: pd.Owner.ID,
-		Image:   pd.Package.LowerName,
-		Digest:  digest,
+		OwnerID:    pd.Owner.ID,
+		Image:      pd.Package.LowerName,
+		Digest:     digest,
+		IsManifest: true,
 	})
 	if err != nil {
 		return nil, err
+	}
+	if !container_module.IsMediaTypeImageManifest(manifestBlob.Properties.GetByName(container_module.PropertyMediaType)) {
+		return nil, container_model.ErrContainerBlobNotExist
 	}
 	manifestReader, err := packages_service.OpenBlobStream(manifestBlob.Blob)
 	if err != nil {

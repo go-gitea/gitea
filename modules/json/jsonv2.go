@@ -8,6 +8,7 @@ import (
 	jsonv1 "encoding/json"    //nolint:depguard // this package wraps it
 	"encoding/json/jsontext"  //nolint:depguard // this package wraps it
 	jsonv2 "encoding/json/v2" //nolint:depguard // this package wraps it
+	"errors"
 	"io"
 )
 
@@ -97,6 +98,30 @@ func (d *jsonV2Decoder) Decode(v any) error {
 
 func NewDecoderCaseInsensitive(reader io.Reader) Decoder {
 	return &jsonV2Decoder{reader: reader, opts: jsonV2.unmarshalCaseInsensitiveOptions}
+}
+
+var ErrTooManyElements = errors.New("json: document has too many elements")
+
+// NewLimitedDecoder counts the values of the whole document and rejects the one past maxElements before allocating it
+func NewLimitedDecoder(reader io.Reader, caseInsensitive bool, maxElements int64) Decoder {
+	options := jsonV2.unmarshalOptions
+	if caseInsensitive {
+		options = jsonV2.unmarshalCaseInsensitiveOptions
+	}
+	var decoded int64
+	return &jsonV2Decoder{reader: reader, opts: jsonv2.JoinOptions(options, jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(func(*jsontext.Decoder, any) error {
+		if decoded++; decoded > maxElements {
+			return ErrTooManyElements
+		}
+		return errors.ErrUnsupported
+	})))}
+}
+
+// IsDecodeError reports whether err comes from malformed JSON or a type mismatch rather than from reading the input
+func IsDecodeError(err error) bool {
+	_, isSyntactic := errors.AsType[*jsontext.SyntacticError](err)
+	_, isSemantic := errors.AsType[*jsonv2.SemanticError](err)
+	return isSyntactic || isSemantic
 }
 
 type Value = jsontext.Value

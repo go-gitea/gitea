@@ -10,6 +10,9 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
+	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,4 +37,14 @@ func TestFilterNotificationsByRepoAccess(t *testing.T) {
 	assert.Equal(t, []int{0}, failures)
 	require.Len(t, filtered, 1)
 	assert.EqualValues(t, 2, filtered[0].ID)
+}
+
+func TestNotificationsPerPageLimit(t *testing.T) {
+	require.NoError(t, unittest.LoadFixtures())
+	defer test.MockVariableValue(&setting.API.MaxResponseItems, 1)()
+
+	ctx, _ := contexttest.MockContext(t, "notifications?perPage=100")
+	contexttest.LoadUser(t, ctx, 2)
+	prepareUserNotificationsData(ctx)
+	assert.Len(t, ctx.Data["Notifications"], 1)
 }

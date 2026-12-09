@@ -384,6 +384,24 @@ func TestPackageContainer(t *testing.T) {
 				assert.Equal(t, blobDigest, resp.Header().Get("Docker-Content-Digest"))
 			})
 
+			t.Run("UploadManifest/Invalid", func(t *testing.T) {
+				defer tests.PrintCurrentTest(t)()
+
+				config := `"config":{"mediaType":"application/vnd.docker.container.image.v1+json","digest":"` + configDigest + `","size":1069}`
+				layer := `{"mediaType":"application/vnd.docker.image.rootfs.diff.tar.gzip","digest":"` + blobDigest + `","size":32}`
+				for _, body := range []string{
+					`{"schemaVersion":2,` + config + `,"layers":[` + strings.Repeat(layer+",", 10000) + layer + `]}`,
+					`{"schemaVersion":2,` + config + `,"layers":[` + layer + `],"manifests":[` + strings.Repeat("{},", 10000) + `{}]}`,
+					`{`,
+					`{"schemaVersion":"2"}`,
+				} {
+					req := NewRequestWithBody(t, "PUT", url+"/manifests/invalid", strings.NewReader(body)).
+						AddTokenAuth(userToken).
+						SetHeader("Content-Type", container_module.ContentTypeDockerDistributionManifestV2)
+					MakeRequest(t, req, http.StatusBadRequest)
+				}
+			})
+
 			for _, tag := range tags {
 				t.Run(fmt.Sprintf("[Tag:%s]", tag), func(t *testing.T) {
 					t.Run("UploadManifest", func(t *testing.T) {
@@ -584,6 +602,11 @@ func TestPackageContainer(t *testing.T) {
 				assert.Equal(t, oci.MediaTypeImageIndex, pd.Files[0].Properties.GetByName(container_module.PropertyMediaType))
 				assert.Equal(t, indexManifestDigest, pd.Files[0].Properties.GetByName(container_module.PropertyDigest))
 
+				MakeRequest(t, NewRequest(t, "GET", pd.VersionWebLink()+"/"+manifestDigest), http.StatusOK)
+				for _, digest := range []string{blobDigest, indexManifestDigest} {
+					MakeRequest(t, NewRequest(t, "GET", pd.VersionWebLink()+"/"+digest), http.StatusNotFound)
+				}
+
 				lastPackageVersionID := pv.ID
 				t.Run("UploadAgain", func(t *testing.T) {
 					req := NewRequestWithBody(t, "PUT", fmt.Sprintf("%s/manifests/%s", url, multiTag), strings.NewReader(indexManifestContent)).
@@ -653,7 +676,7 @@ func TestPackageContainer(t *testing.T) {
 					{
 						URL:          url + "/tags/list",
 						ExpectedTags: []string{"latest", "main", "multi"},
-						ExpectedLink: fmt.Sprintf(`</v2/%s/%s/tags/list?last=multi>; rel="next"`, user.Name, image),
+						ExpectedLink: "",
 					},
 					{
 						URL:          url + "/tags/list?n=0",
@@ -668,7 +691,12 @@ func TestPackageContainer(t *testing.T) {
 					{
 						URL:          url + "/tags/list?last=main",
 						ExpectedTags: []string{"multi"},
-						ExpectedLink: fmt.Sprintf(`</v2/%s/%s/tags/list?last=multi>; rel="next"`, user.Name, image),
+						ExpectedLink: "",
+					},
+					{
+						URL:          url + "/tags/list?n=10000000000000",
+						ExpectedTags: []string{"latest", "main", "multi"},
+						ExpectedLink: "",
 					},
 					{
 						URL:          url + "/tags/list?n=1&last=latest",
