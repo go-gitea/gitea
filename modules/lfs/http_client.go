@@ -69,6 +69,8 @@ func (c *HTTPClient) transferNames() []string {
 	return keys
 }
 
+const maxBatchResponseSizePerObject = 64 * 1024 // an object only carries a few links and headers
+
 func (c *HTTPClient) batch(ctx context.Context, operation, ref string, objects []Pointer) (*BatchResponse, error) {
 	log.Trace("BATCH operation with objects: %v", objects)
 
@@ -101,10 +103,13 @@ func (c *HTTPClient) batch(ctx context.Context, operation, ref string, objects [
 	defer res.Body.Close()
 
 	var response BatchResponse
-	err = jsonlimit.DecodeWithLimit(res.Body, 100*1024*1024, &response)
+	err = jsonlimit.DecodeWithLimit(res.Body, int64(len(objects)+1)*maxBatchResponseSizePerObject, &response)
 	if err != nil {
 		log.Error("Error decoding json: %v", err)
 		return nil, err
+	}
+	if len(response.Objects) > len(objects) {
+		return nil, fmt.Errorf("invalid batch response: got %d objects but only %d were requested", len(response.Objects), len(objects))
 	}
 
 	if len(response.Transfer) == 0 {
@@ -283,7 +288,7 @@ func handleErrorResponse(resp *http.Response) error {
 	}
 
 	var er ErrorResponse
-	if err := json.Unmarshal(body, &er); err == nil && er.Message != "" {
+	if err := json.NewDecoderCaseInsensitive(bytes.NewReader(body)).Decode(&er); err == nil && er.Message != "" {
 		return fmt.Errorf("LFS server error: %s", util.TruncateRunes(er.Message, 1000))
 	}
 	return fmt.Errorf("LFS server returned error, status: %d, body: %q", resp.StatusCode, util.TruncateRunes(string(body), 1000))

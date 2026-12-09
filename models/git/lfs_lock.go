@@ -67,6 +67,9 @@ func (l *LFSLock) LoadOwner(ctx context.Context) error {
 
 // CreateLFSLock creates a new lock.
 func CreateLFSLock(ctx context.Context, repo *repo_model.Repository, lock *LFSLock) (*LFSLock, error) {
+	if len(lock.Path) > 4096 { // PATH_MAX on Linux
+		return nil, util.NewInvalidArgumentErrorf("lock path is longer than 4096 bytes")
+	}
 	return db.WithTx2(ctx, func(ctx context.Context) (*LFSLock, error) {
 		lock.Path = util.PathJoinRel(lock.Path)
 		lock.RepoID = repo.ID
@@ -123,7 +126,7 @@ func GetLFSLockByRepoID(ctx context.Context, repoID int64, page, pageSize int) (
 		}
 		e.Limit(pageSize, start)
 	}
-	lfsLocks := make(LFSLockList, 0, pageSize)
+	var lfsLocks LFSLockList
 	return lfsLocks, e.OrderBy("id").Find(&lfsLocks, &LFSLock{RepoID: repoID})
 }
 
@@ -133,8 +136,8 @@ func GetTreePathLock(ctx context.Context, repoID int64, treePath string) (*LFSLo
 		return nil, nil //nolint:nilnil // return nil when LFS is not started
 	}
 
-	locks, err := GetLFSLockByRepoID(ctx, repoID, 0, 0)
-	if err != nil {
+	var locks LFSLockList
+	if err := db.GetEngine(ctx).Where("path = ?", treePath).Find(&locks, &LFSLock{RepoID: repoID}); err != nil {
 		return nil, err
 	}
 	for _, lock := range locks {

@@ -4,6 +4,8 @@
 package lfs
 
 import (
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -119,4 +121,11 @@ func TestAuthenticate(t *testing.T) {
 		_, err = handleLFSToken(ctx, getUserToken("upload", doer.ID, repo1, doer.ExtDoerData.EncodeToString()), repo1, perm_model.AccessModeWrite)
 		assert.ErrorContains(t, err, "no permission to access the repository")
 	})
+}
+
+func TestBatchHandlerBodyLimit(t *testing.T) {
+	ctx, resp := contexttest.MockContext(t, "POST /")
+	ctx.Req.Body = io.NopCloser(strings.NewReader(strings.Repeat(" ", 2*1024*1024)))
+	BatchHandler(ctx)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, resp.Code)
 }

@@ -14,7 +14,6 @@ import (
 	"gitea.dev/models/auth"
 	git_model "gitea.dev/models/git"
 	repo_model "gitea.dev/models/repo"
-	"gitea.dev/modules/json"
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
@@ -193,10 +192,7 @@ func testGetLFSRange(t *testing.T) {
 			if tt.status == http.StatusPartialContent || tt.status == http.StatusOK {
 				assert.Equal(t, tt.out, resp.Body.String())
 			} else {
-				var er lfs.ErrorResponse
-				err := json.Unmarshal(resp.Body.Bytes(), &er)
-				assert.NoError(t, err)
-				assert.Equal(t, tt.out, er.Message)
+				assert.JSONEq(t, `{"message":"`+tt.out+`"}`, resp.Body.String())
 			}
 		})
 	}

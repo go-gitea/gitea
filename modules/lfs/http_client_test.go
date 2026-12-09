@@ -87,6 +87,10 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 		}
 	} else if strings.Contains(url, "response-no-objects") {
 		batchResponse = &BatchResponse{Transfer: "dummy"}
+	} else if strings.Contains(url, "too-many-objects") {
+		batchResponse = &BatchResponse{Transfer: "dummy", Objects: []*ObjectResponse{{}, {}}}
+	} else if strings.Contains(url, "oversized-response") {
+		batchResponse = &BatchResponse{Transfer: "dummy", Objects: []*ObjectResponse{{Actions: map[string]*Link{"download": {Href: strings.Repeat("a", 2*maxBatchResponseSizePerObject)}}}}}
 	} else if strings.Contains(url, "unknown-transfer-adapter") {
 		batchResponse = &BatchResponse{Transfer: "unknown_adapter"}
 	} else if strings.Contains(url, "error-in-response-objects") {
@@ -181,6 +185,8 @@ func TestHTTPClientTransfers(t *testing.T) {
 				{"https://invalid-json-response.io", "/(invalid json|invalid character)/"},
 				{"https://valid-batch-request-download.io", ""},
 				{"https://response-no-objects.io", ""},
+				{"https://too-many-objects.io", "got 2 objects but only 1 were requested"},
+				{"https://oversized-response.io", "exceeds the size limit"},
 				{"https://unknown-transfer-adapter.io", "TransferAdapter not found: "},
 				{"https://error-in-response-objects.io", "Object not found"},
 				{"https://empty-actions-map.io", "missing action 'download'"},

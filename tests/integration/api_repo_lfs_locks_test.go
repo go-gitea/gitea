@@ -5,6 +5,7 @@ package integration
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPILFSLocks(t *testing.T) {
@@ -178,5 +180,58 @@ func TestAPILFSLocks(t *testing.T) {
 			lfsLocks := DecodeJSON(t, resp, &api.LFSLockList{})
 			assert.Empty(t, lfsLocks.Locks)
 		}
+	})
+
+	t.Run("Paging", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.LFS.StartServer, true)()
+		defer test.MockVariableValue(&setting.LFS.LocksPagingNum, 2)()
+		repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		session := loginUser(t, "user2")
+
+		paths := []string{"paging-a", "paging-b", "paging-c"}
+		for _, path := range paths {
+			req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/%s.git/info/lfs/locks", repo1.FullName()), map[string]string{"path": path})
+			req.Header.Set("Accept", lfs.AcceptHeader)
+			session.MakeRequest(t, req, http.StatusCreated)
+		}
+
+		for _, limit := range []string{"", "-1", "100"} {
+			var listed []string
+			for cursor, pages := "", 0; pages == 0 || cursor != ""; pages++ {
+				require.Less(t, pages, 4)
+				req := NewRequestf(t, "GET", "/%s.git/info/lfs/locks?cursor=%s&limit=%s", repo1.FullName(), cursor, limit)
+				req.Header.Set("Accept", lfs.AcceptHeader)
+				lfsLocks := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockList{})
+				assert.LessOrEqual(t, len(lfsLocks.Locks), 2)
+				for _, lock := range lfsLocks.Locks {
+					listed = append(listed, lock.Path)
+				}
+				cursor = lfsLocks.Next
+			}
+			assert.Equal(t, paths, listed)
+		}
+
+		var verified []string
+		for cursor, pages := "", 0; pages == 0 || cursor != ""; pages++ {
+			require.Less(t, pages, 4)
+			req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/%s.git/info/lfs/locks/verify", repo1.FullName()), api.LFSLockVerifyRequest{Cursor: cursor, Limit: 1})
+			req.Header.Set("Accept", lfs.AcceptHeader)
+			lfsLocks := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockListVerify{})
+			assert.LessOrEqual(t, len(lfsLocks.Ours), 1)
+			for _, lock := range lfsLocks.Ours {
+				verified = append(verified, lock.Path)
+			}
+			cursor = lfsLocks.Next
+		}
+		assert.Equal(t, paths, verified)
+
+		req := NewRequestWithBody(t, "POST", fmt.Sprintf("/%s.git/info/lfs/locks/verify", repo1.FullName()), http.NoBody)
+		req.Header.Set("Accept", lfs.AcceptHeader)
+		assert.Len(t, DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockListVerify{}).Ours, 2)
+
+		defer test.MockVariableValue(&setting.LFS.LocksPagingNum, -1)()
+		req = NewRequestf(t, "GET", "/%s.git/info/lfs/locks?limit=%d", repo1.FullName(), math.MaxInt)
+		req.Header.Set("Accept", lfs.AcceptHeader)
+		session.MakeRequest(t, req, http.StatusOK)
 	})
 }
