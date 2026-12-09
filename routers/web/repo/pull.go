@@ -596,7 +596,9 @@ func ViewPullCommits(ctx *context.Context) {
 	ctx.Data["IsIssuePoster"] = ctx.IsSigned && issue.IsPoster(ctx.Doer.ID)
 
 	// For PR commits page
-	PrepareBranchList(ctx)
+	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		PrepareBranchList(ctx)
+	}
 	if ctx.Written() {
 		return
 	}
@@ -884,7 +886,9 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
 
 	// For files changed page
-	PrepareBranchList(ctx)
+	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		PrepareBranchList(ctx)
+	}
 	if ctx.Written() {
 		return
 	}
@@ -1420,7 +1424,7 @@ func UpdatePullRequestTarget(ctx *context.Context) {
 		return
 	}
 
-	if !ctx.IsSigned || (!issue.IsPoster(ctx.Doer.ID) && !ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)) {
+	if !ctx.IsSigned || !ctx.Repo.Permission.CanRead(unit.TypeCode) || (!issue.IsPoster(ctx.Doer.ID) && !ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)) {
 		ctx.HTTPError(http.StatusForbidden)
 		return
 	}

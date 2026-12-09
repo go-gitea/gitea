@@ -287,3 +287,53 @@ func TestIssueListsRespectUnitReadPermission(t *testing.T) {
 		assert.Empty(t, view(true))
 	})
 }
+
+func TestIssuePagesRequireCodeAccess(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+
+	mockIssueContext := func(canReadCode bool, link string) *context.Context {
+		ctx, _ := contexttest.MockContext(t, link)
+		contexttest.LoadUser(t, ctx, 5)
+		contexttest.LoadRepo(t, ctx, 1)
+		contexttest.LoadGitRepo(t, ctx)
+		t.Cleanup(func() { ctx.Repo.GitRepo.Close() })
+		if !canReadCode {
+			ctx.Repo.Permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypeIssues}, {Type: unit.TypePullRequests}}, perm.AccessModeRead)
+		}
+		return ctx
+	}
+
+	for _, tc := range []struct {
+		link, index string
+		handler     func(*context.Context)
+		codeKeys    []string
+	}{
+		{"user2/repo1/issues/new?template=README.md", "", NewIssue, []string{"Branches", "Tags", issueTemplateKey}},
+		{"user2/repo1/issues/1", "1", ViewIssue, []string{"Branches", "Tags"}},
+		{"user2/repo1/pulls/2/commits", "2", ViewPullCommits, []string{"Branches"}},
+		{"user2/repo1/pulls/2/files", "2", ViewPullFilesForAllCommitsOfPr, []string{"Branches"}},
+	} {
+		for _, canReadCode := range []bool{true, false} {
+			ctx := mockIssueContext(canReadCode, tc.link)
+			ctx.SetPathParam("index", tc.index)
+			SetWhitespaceBehavior(ctx)
+			SetShowOutdatedComments(ctx)
+			tc.handler(ctx)
+			assert.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus(), tc.link)
+			for _, key := range tc.codeKeys {
+				assert.Equal(t, canReadCode, ctx.Data[key] != nil, tc.link)
+			}
+		}
+	}
+
+	ctx := mockIssueContext(false, "POST user2/repo1/issues/new?template-file=README.md")
+	web.SetForm(ctx, &forms.CreateIssueForm{Title: "template-file", Content: "content"})
+	NewIssuePost(ctx)
+	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: 1, Title: "template-file", Content: "content"})
+
+	ctx = mockIssueContext(false, "POST user2/repo1/pull/3/target_branch")
+	ctx.Repo.Permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypePullRequests}}, perm.AccessModeWrite)
+	ctx.SetPathParam("index", "3")
+	UpdatePullRequestTarget(ctx)
+	assert.Equal(t, http.StatusForbidden, ctx.Resp.WrittenStatus())
+}

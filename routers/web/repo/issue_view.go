@@ -400,12 +400,14 @@ func ViewIssue(ctx *context.Context) {
 	ctx.Data["LockReasons"] = setting.Repository.Issue.LockReasons
 	ctx.Data["RefEndName"] = git.RefName(issue.Ref).ShortName()
 
-	tags, err := repo_model.GetTagNamesByRepoID(ctx, ctx.Repo.Repository.ID)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		tags, err := repo_model.GetTagNamesByRepoID(ctx, ctx.Repo.Repository.ID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["Tags"] = tags
 	}
-	ctx.Data["Tags"] = tags
 
 	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
 		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)

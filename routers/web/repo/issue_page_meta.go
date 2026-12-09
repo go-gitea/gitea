@@ -16,6 +16,7 @@ import (
 	"gitea.dev/models/organization"
 	project_model "gitea.dev/models/project"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
@@ -93,7 +94,9 @@ func retrieveRepoIssueMetaData(ctx *context.Context, repo *repo_model.Repository
 
 	// it sets "Branches" template data,
 	// it is used to render the "edit PR target branches" dropdown, and the "branch selector" in the issue's sidebar.
-	PrepareBranchList(ctx)
+	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		PrepareBranchList(ctx)
+	}
 	if ctx.Written() {
 		return data
 	}

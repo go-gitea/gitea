@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 
 	"gitea.dev/models/repo"
@@ -30,6 +31,11 @@ var templateDirCandidates = []string{
 	".github/issue_template",
 	".gitlab/ISSUE_TEMPLATE",
 	".gitlab/issue_template",
+}
+
+// IsTemplateFile returns whether the path names a possible issue template file inside one of the issue template directories
+func IsTemplateFile(filename string) bool {
+	return template.CouldBe(filename) && slices.Contains(templateDirCandidates, path.Dir(filename))
 }
 
 var templateConfigCandidates = []string{

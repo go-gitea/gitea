@@ -14,6 +14,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
@@ -27,6 +28,8 @@ import (
 	issue_service "gitea.dev/services/issue"
 	"gitea.dev/services/notifications"
 	pull_service "gitea.dev/services/pull"
+
+	"xorm.io/builder"
 )
 
 const (
@@ -263,7 +266,17 @@ func NotificationSubscriptions(ctx *context.Context) {
 		}
 	}
 
+	// authoring or commenting subscribes to an issue and outlives the access to its repository
+	var repoCond builder.Cond
+	if !ctx.Doer.IsAdmin {
+		repoCond = builder.Or(
+			builder.Eq{"issue.is_pull": false}.And(repo_model.UnitReadableRepositoryCondition(ctx.Doer, unit.TypeIssues)),
+			builder.Eq{"issue.is_pull": true}.And(repo_model.UnitReadableRepositoryCondition(ctx.Doer, unit.TypePullRequests)),
+		)
+	}
+
 	count, err := issues_model.CountIssues(ctx, &issues_model.IssuesOptions{
+		RepoCond:     repoCond,
 		SubscriberID: ctx.Doer.ID,
 		IsClosed:     showClosed,
 		IsPull:       issueTypeBool,
@@ -278,6 +291,7 @@ func NotificationSubscriptions(ctx *context.Context) {
 			PageSize: setting.UI.IssuePagingNum,
 			Page:     page,
 		},
+		RepoCond:     repoCond,
 		SubscriberID: ctx.Doer.ID,
 		SortType:     sortType,
 		IsClosed:     showClosed,
