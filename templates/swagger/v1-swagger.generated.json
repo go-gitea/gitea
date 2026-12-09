@@ -137,6 +137,36 @@
         }
       }
     },
+    "/admin/actions/runner-groups/{runner_group_id}/registration-token": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get the token registering runners into a global runner group",
+        "operationId": "adminCreateRunnerGroupRegistrationToken",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RegistrationToken"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/admin/actions/runner-groups/{runner_group_id}/runners": {
       "get": {
         "produces": [
@@ -2315,6 +2345,43 @@
         "responses": {
           "200": {
             "$ref": "#/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}/registration-token": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Get the token registering runners into a runner group of an organization",
+        "operationId": "orgCreateRunnerGroupRegistrationToken",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RegistrationToken"
           },
           "default": {
             "$ref": "#/responses/error"

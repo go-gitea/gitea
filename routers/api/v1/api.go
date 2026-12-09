@@ -977,6 +977,7 @@ func Routes() *web.Router {
 		m.Get("", shared.ListRunnerGroups)
 		m.Get("/{runner_group_id}", shared.GetRunnerGroup)
 		m.Get("/{runner_group_id}/runners", shared.ListRunnerGroupRunners)
+		m.Post("/{runner_group_id}/registration-token", shared.CreateRunnerGroupRegistrationToken)
 	}
 
 	addActionsRoutes := func(
