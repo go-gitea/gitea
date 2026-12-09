@@ -8,10 +8,16 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"crypto"
+	"crypto/rsa"
+	"crypto/sha512"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"gitea.dev/models/packages"
@@ -22,6 +28,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPackageAlpine(t *testing.T) {
@@ -231,6 +238,38 @@ AACAX/AKARNTyAAoAAA=`
 					assert.Contains(t, content, "o:gitea-test\n")
 					assert.Contains(t, content, "m:KN4CK3R <kn4ck3r@gitea.io>\n")
 					assert.Contains(t, content, "t:1679498030\n")
+				})
+
+				t.Run("IndexSignature", func(t *testing.T) {
+					defer tests.PrintCurrentTest(t)()
+
+					resp := MakeRequest(t, NewRequest(t, "GET", rootURL+"/key"), http.StatusOK)
+					block, _ := pem.Decode(resp.Body.Bytes())
+					require.NotNil(t, block)
+					parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+					require.NoError(t, err)
+					pub, ok := parsed.(*rsa.PublicKey)
+					require.True(t, ok)
+
+					resp = MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/%s/%s/x86_64/APKINDEX.tar.gz", rootURL, branch, repository)), http.StatusOK)
+					index := resp.Body.Bytes()
+
+					// the first gzip member holds the signature of the remaining members
+					br := bytes.NewReader(index)
+					gzr, err := gzip.NewReader(br)
+					require.NoError(t, err)
+					gzr.Multistream(false)
+					hd, err := tar.NewReader(gzr).Next()
+					require.NoError(t, err)
+					assert.True(t, strings.HasPrefix(hd.Name, ".SIGN.RSA512."+user.LowerName+"@"), hd.Name)
+					sig := make([]byte, hd.Size)
+					_, err = io.ReadFull(gzr, sig)
+					require.NoError(t, err)
+					_, err = io.Copy(io.Discard, gzr)
+					require.NoError(t, err)
+
+					digest := sha512.Sum512(index[len(index)-br.Len():])
+					assert.NoError(t, rsa.VerifyPKCS1v15(pub, crypto.SHA512, digest[:], sig))
 				})
 
 				t.Run("Download", func(t *testing.T) {

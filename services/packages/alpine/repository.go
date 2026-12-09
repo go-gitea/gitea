@@ -11,7 +11,7 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha1"
+	"crypto/sha512"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
@@ -254,7 +254,7 @@ func buildPackagesIndex(ctx context.Context, ownerID int64, repoVersion *package
 	unsignedIndexContent, _ := packages_module.NewHashedBuffer()
 	defer unsignedIndexContent.Close()
 
-	h := sha1.New()
+	h := sha512.New()
 
 	if err := writeGzipStream(io.MultiWriter(unsignedIndexContent, h), IndexFilename, buf.Bytes(), true); err != nil {
 		return err
@@ -275,7 +275,7 @@ func buildPackagesIndex(ctx context.Context, ownerID int64, repoVersion *package
 		return err
 	}
 
-	sign, err := rsa.SignPKCS1v15(rand.Reader, privKey, crypto.SHA1, h.Sum(nil))
+	sign, err := rsa.SignPKCS1v15(rand.Reader, privKey, crypto.SHA512, h.Sum(nil))
 	if err != nil {
 		return err
 	}
@@ -295,7 +295,7 @@ func buildPackagesIndex(ctx context.Context, ownerID int64, repoVersion *package
 
 	if err := writeGzipStream(
 		signedIndexContent,
-		fmt.Sprintf(".SIGN.RSA.%s@%s.rsa.pub", owner.LowerName, hex.EncodeToString(fingerprint)),
+		fmt.Sprintf(".SIGN.RSA512.%s@%s.rsa.pub", owner.LowerName, hex.EncodeToString(fingerprint)),
 		sign,
 		false,
 	); err != nil {
