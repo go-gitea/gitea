@@ -66,7 +66,7 @@ func GetUnmergedPullRequestsByHeadInfo(ctx context.Context, repoID int64, branch
 	sess := db.GetEngine(ctx).
 		Join("INNER", "issue", "issue.id = pull_request.issue_id").
 		Where("head_repo_id = ? AND head_branch = ? AND has_merged = ? AND issue.is_closed = ? AND flow = ?", repoID, branch, false, false, PullRequestFlowGithub)
-	return prs, sess.Find(&prs)
+	return prs, sess.OrderBy("pull_request.id").Find(&prs) // a stable order, AddTestPullRequestTask locks them in it
 }
 
 // CanMaintainerWriteToBranch check whether user is a maintainer and could write to the branch
