@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	activities_model "gitea.dev/models/activities"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -57,15 +58,20 @@ func setMergeQueueStatus(t *testing.T, sha string, state commitstatus.CommitStat
 	mergeQueueAPI(t, "POST", "/statuses/"+sha, api.CreateStatusOption{State: state, Context: "ci"}, http.StatusCreated)
 }
 
-func flushMergeQueue(t *testing.T) {
+func flushQueue(t *testing.T, name string) {
 	t.Helper()
 	for _, worker := range queue.GetManager().ManagedQueues() {
-		if worker.GetName() == "merge_queue" {
+		if worker.GetName() == name {
 			require.NoError(t, worker.FlushWithContext(t.Context(), 5*time.Second))
 			return
 		}
 	}
-	t.Fatal("merge queue worker not found")
+	t.Fatalf("queue %s not found", name)
+}
+
+func flushMergeQueue(t *testing.T) {
+	t.Helper()
+	flushQueue(t, "merge_queue")
 }
 
 func seedMergeQueueGroup(t *testing.T, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, index int64, baseSHA string) {
@@ -255,9 +261,16 @@ func TestPullMergeQueueInvalidationAndBranchProtection(t *testing.T) {
 	require.NoError(t, pull_model.DeleteMergeQueueLanding(ctx, landing.ID))
 	predecessor.MergedCommitID = ""
 	require.NoError(t, predecessor.UpdateCols(ctx, "merged_commit_id"))
+	_, err = db.GetEngine(ctx).Where("issue_id = ?", predecessor.IssueID).Delete(new(activities_model.Notification))
+	require.NoError(t, err)
 	setMergeQueueStatus(t, first.GroupHeadSHA, commitstatus.CommitStatusFailure)
 	flushMergeQueue(t)
 	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueEntry{ID: first.ID})
+	flushQueue(t, "notification-service")
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: predecessor.IssueID})
+	for _, userID := range []int64{issue.PosterID, first.EnqueuerID} { // author and enqueuer hear about the failure
+		unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{UserID: userID, IssueID: issue.ID, Status: activities_model.NotificationStatusUnread})
+	}
 	assert.False(t, git.IsReferenceExist(ctx, repo, next.GroupRef))
 	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: next.ID, State: pull_model.MergeQueueStateQueued})
 
