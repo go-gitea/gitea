@@ -4,6 +4,7 @@
 package git
 
 import (
+	"strings"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -83,6 +84,13 @@ func TestBranchRuleMatch(t *testing.T) {
 			"%s should%s match %s but it is%s", kase.BranchName, should, kase.Rule, infact,
 		)
 	}
+}
+
+func TestProtectedFilePatterns(t *testing.T) {
+	pb := &ProtectedBranch{ProtectedFilePatterns: "docs/*", UnprotectedFilePatterns: "**"}
+	long := "docs/" + strings.Repeat("x", 1024)
+	assert.True(t, pb.IsProtectedFile(nil, long))
+	assert.False(t, pb.IsUnprotectedFile(nil, long))
 }
 
 func TestProtectedBranchPermissionsAndPriorities(t *testing.T) {

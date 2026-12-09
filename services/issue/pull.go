@@ -69,7 +69,7 @@ func getCodeOwnerRules(ctx context.Context, repo *git.Repository, pr *issues_mod
 	return GetCodeOwnerRules(ctx, repo, commit)
 }
 
-const maxCodeOwnersFileSize = 3 * 1024 * 1024 // 3M as GitHub
+const MaxCodeOwnersFileSize = 3 * 1024 * 1024 // 3M as GitHub
 
 type repoCommitCodeOwnersItem struct {
 	content  string
@@ -91,12 +91,12 @@ func getCodeOwnerRulesContent(ctx context.Context, repo *git.Repository, commit 
 		}
 		// A truncated CODEOWNERS would silently drop rules, so fail closed rather
 		// than evaluate an incomplete file (the gate must not under-enforce).
-		if blob.Size(ctx) > maxCodeOwnersFileSize {
+		if blob.Size(ctx) > MaxCodeOwnersFileSize {
 			return "", util.ErrorWrap(util.ErrUnprocessableContent, "CODEOWNERS file exceeds the maximum readable size")
 		}
 		// The file exists but is unreadable: propagate instead of swallowing, so
 		// callers can fail closed instead of treating it as "no code owners".
-		data, err := blob.GetBlobContent(ctx, maxCodeOwnersFileSize)
+		data, err := blob.GetBlobContent(ctx, MaxCodeOwnersFileSize)
 		if err != nil {
 			log.Error("GetCodeOwnerRules: failed to read CODEOWNERS file %q at commit %s: %v", file, commit.ID, err)
 			return "", util.ErrorWrap(util.ErrUnprocessableContent, "failed to read CODEOWNERS file")
@@ -121,8 +121,7 @@ func GetCodeOwnerRules(ctx context.Context, repo *git.Repository, commit *git.Co
 	if len(it.warnings) != 0 {
 		return nil, it.warnings, nil
 	}
-	rules, warnings = issues_model.GetCodeOwnersFromContent(ctx, it.content) // it loads database for users and teams, so we can't cache the rules
-	return rules, warnings, nil
+	return issues_model.GetCodeOwnersFromContent(ctx, it.content) // it loads database for users and teams, so we can't cache the rules
 }
 
 // Get the matching code owner rules for a given pr + repo combination. The returned

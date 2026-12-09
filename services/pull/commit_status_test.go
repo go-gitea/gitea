@@ -5,6 +5,7 @@
 package pull
 
 import (
+	"strings"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -89,6 +90,13 @@ func TestMergeRequiredContextsCommitStatus(t *testing.T) {
 			},
 			requiredContexts: []string{"Build*", "Build *", "Build 2t*", "Build 1*"},
 			expected:         commitstatus.CommitStatusSuccess,
+		},
+		{
+			commitStatuses: []*git_model.CommitStatus{
+				{Context: "Build " + strings.Repeat("x", 1024), State: commitstatus.CommitStatusSuccess},
+			},
+			requiredContexts: []string{"Build*"},
+			expected:         commitstatus.CommitStatusPending,
 		},
 	}
 	for i, c := range cases {

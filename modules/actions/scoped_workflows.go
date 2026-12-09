@@ -68,6 +68,7 @@ func MatchScopedWorkflows(
 	inputEvent webhook_module.HookEventType,
 	payload api.Payloader,
 ) (matched, filtered []*DetectedWorkflow) {
+	matchers := &filterMatchers{}
 	for _, p := range parsed {
 		for _, evt := range p.Events {
 			if evt.IsSchedule() {
@@ -80,7 +81,7 @@ func MatchScopedWorkflows(
 				Content:         p.Content,
 				SourceCommitSHA: sourceCommitSHA,
 			}
-			switch detectWorkflowMatch(ctx, consumerGitRepo, consumerCommit, inputEvent, payload, evt) {
+			switch detectWorkflowMatch(ctx, matchers, consumerGitRepo, consumerCommit, inputEvent, payload, evt) {
 			case detectMatched:
 				matched = append(matched, dwf)
 			case detectFilteredOut:
@@ -89,5 +90,6 @@ func MatchScopedWorkflows(
 			}
 		}
 	}
+	matchers.warnExceeded(consumerGitRepo, consumerCommit)
 	return matched, filtered
 }

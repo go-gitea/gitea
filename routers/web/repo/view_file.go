@@ -241,10 +241,11 @@ func prepareFileView(ctx *context.Context, entry *git.TreeEntry) {
 		if _, workFlowErr := actions.GetEventsFromContent(content); workFlowErr != nil {
 			ctx.Data["FileError"] = ctx.Locale.Tr("actions.runs.invalid_workflow_helper", workFlowErr.Error())
 		}
-	} else if issue_service.IsCodeOwnerFile(ctx.Repo.TreePath) {
+	} else if issue_service.IsCodeOwnerFile(ctx.Repo.TreePath) && blob.Size(ctx) <= issue_service.MaxCodeOwnersFileSize {
 		if data, err := blob.GetBlobContent(ctx, setting.UI.MaxDisplayFileSize); err == nil {
-			_, warnings := issue_model.GetCodeOwnersFromContent(ctx, data)
-			if len(warnings) > 0 {
+			if _, warnings, err := issue_model.GetCodeOwnersFromContent(ctx, data); err != nil {
+				ctx.Data["FileWarning"] = err.Error()
+			} else if len(warnings) > 0 {
 				ctx.Data["FileWarning"] = strings.Join(warnings, "\n")
 			}
 		}

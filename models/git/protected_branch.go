@@ -350,9 +350,19 @@ func IsUserOfficialReviewer(ctx context.Context, protectBranch *ProtectedBranch,
 	return inTeam, nil
 }
 
+type protectedFilePattern struct{ glob.Glob }
+
+func (p protectedFilePattern) Match(path string) bool {
+	return len(path) > glob.MaxBoundedLength || p.Glob.Match(path) // too long to match, so it fails closed
+}
+
 // GetProtectedFilePatterns parses a semicolon separated list of protected file patterns and returns a glob.Glob slice
 func (protectBranch *ProtectedBranch) GetProtectedFilePatterns() []glob.Glob {
-	return getFilePatterns(protectBranch.ProtectedFilePatterns)
+	patterns := getFilePatterns(protectBranch.ProtectedFilePatterns)
+	for i := range patterns {
+		patterns[i] = protectedFilePattern{patterns[i]}
+	}
+	return patterns
 }
 
 // GetUnprotectedFilePatterns parses a semicolon separated list of unprotected file patterns and returns a glob.Glob slice
@@ -365,7 +375,7 @@ func getFilePatterns(filePatterns string) []glob.Glob {
 	for expr := range strings.SplitSeq(strings.ToLower(filePatterns), ";") {
 		expr = strings.TrimSpace(expr)
 		if expr != "" {
-			if g, err := glob.Compile(expr, '.', '/'); err != nil {
+			if g, err := glob.CompileBounded(expr, '.', '/'); err != nil {
 				log.Info("Invalid glob expression '%s' (skipped): %v", expr, err)
 			} else {
 				extarr = append(extarr, g)

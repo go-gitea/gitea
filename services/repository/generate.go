@@ -92,16 +92,28 @@ func generateExpansionMap(ctx context.Context, templateRepo, generateRepo *repo_
 	return expansionMap
 }
 
+// the template author controls globs and paths, one match costs up to "glob length * path length"
+const (
+	giteaTemplateMaxGlobCount  = 100
+	giteaTemplateMaxGlobLength = 255
+	giteaTemplateMatchBudget   = 5 * time.Second
+)
+
 type giteaTemplateFileMatcher struct {
 	relPath      string
 	globsExpand  []glob.Glob
 	globsExclude []glob.Glob
+	matchSpent   time.Duration
 }
 
 func newGiteaTemplateFileMatcher(relPath string, content []byte) *giteaTemplateFileMatcher {
 	gt := &giteaTemplateFileMatcher{relPath: relPath}
 	scanner := bufio.NewScanner(bytes.NewReader(content))
 	addGlob := func(globs *[]glob.Glob, pattern string) {
+		if len(pattern) > giteaTemplateMaxGlobLength || len(gt.globsExpand)+len(gt.globsExclude) >= giteaTemplateMaxGlobCount {
+			log.Debug("Too long or too many gitea template glob expressions (skipped): %d bytes", len(pattern))
+			return
+		}
 		g, err := glob.Compile(pattern, '/')
 		if err != nil {
 			log.Debug("Invalid gitea template glob expression %q (skipped): %v", pattern, err)
@@ -136,6 +148,8 @@ func (gt *giteaTemplateFileMatcher) hasAnyRules() bool {
 }
 
 func (gt *giteaTemplateFileMatcher) matchRules(globs []glob.Glob, s string) bool {
+	start := time.Now()
+	defer func() { gt.matchSpent += time.Since(start) }()
 	for _, g := range globs {
 		if g.Match(s) {
 			return true
@@ -196,6 +210,12 @@ func processGiteaTemplateFile(ctx context.Context, tmpDir string, templateRepo, 
 	err := filepath.WalkDir(tmpDir, func(fullPath string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if fileMatcher.matchSpent > giteaTemplateMatchBudget {
+			return errors.New("matching the paths against the template globs takes too long")
 		}
 		relPath, err := filepath.Rel(tmpDir, fullPath)
 		if err != nil {

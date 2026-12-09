@@ -154,7 +154,7 @@ type RepoSettingForm struct {
 // ProtectBranchForm form for changing protected branch settings
 type ProtectBranchForm struct {
 	middleware.FormDefaultValidator
-	RuleName                      string `binding:"Required"`
+	RuleName                      string `binding:"Required;MaxSize(255)"`
 	RuleID                        int64
 	EnablePush                    string
 	WhitelistUsers                string
@@ -229,7 +229,7 @@ type WebhookForm struct {
 	WorkflowRun              bool
 	WorkflowJob              bool
 	Active                   bool
-	BranchFilter             string `binding:"GlobPattern"`
+	BranchFilter             string `binding:"MaxSize(1024);GlobPattern"`
 	AuthorizationHeader      string
 	Secret                   string
 }

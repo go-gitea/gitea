@@ -179,6 +179,17 @@ func IsPullRequestCheckEvent(event string) bool {
 	return false
 }
 
+// filterMatchers budgets ref and path filters separately, so a large push doesn't stop the branch and tag filters
+type filterMatchers struct {
+	refs, paths workflowpattern.Matcher
+}
+
+func (m *filterMatchers) warnExceeded(gitRepo *git.Repository, commit *git.Commit) {
+	if m.refs.Exceeded() || m.paths.Exceeded() {
+		log.Warn("Matching the workflow filters of %s at %s exceeded the time budget, the remaining filters skipped nothing", gitRepo.LogString(), commit.ID)
+	}
+}
+
 func DetectWorkflows(
 	ctx context.Context,
 	gitRepo *git.Repository,
@@ -193,6 +204,7 @@ func DetectWorkflows(
 	}
 
 	invalid = map[string]error{}
+	matchers := &filterMatchers{}
 	for _, entry := range entries {
 		content, err := GetContentFromEntry(ctx, gitRepo, entry)
 		if err != nil {
@@ -227,7 +239,7 @@ func DetectWorkflows(
 					Content:         content,
 					SourceCommitSHA: commit.ID.String(),
 				}
-				switch detectWorkflowMatch(ctx, gitRepo, commit, triggedEvent, payload, evt) {
+				switch detectWorkflowMatch(ctx, matchers, gitRepo, commit, triggedEvent, payload, evt) {
 				case detectMatched:
 					workflows = append(workflows, dwf)
 				case detectFilteredOut:
@@ -237,6 +249,7 @@ func DetectWorkflows(
 			}
 		}
 	}
+	matchers.warnExceeded(gitRepo, commit)
 
 	return workflows, schedules, filtered, invalid, nil
 }
@@ -287,7 +300,7 @@ func payloadAs[T api.Payloader](payload api.Payloader, inputEvent webhook_module
 	return typedPayload
 }
 
-func detectWorkflowMatch(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, inputEvent webhook_module.HookEventType, payload api.Payloader, evt *jobparser.Event) detectResult {
+func detectWorkflowMatch(ctx context.Context, matchers *filterMatchers, gitRepo *git.Repository, commit *git.Commit, inputEvent webhook_module.HookEventType, payload api.Payloader, evt *jobparser.Event) detectResult {
 	if !canGithubEventMatch(evt.Name, inputEvent) {
 		return detectNotApplicable
 	}
@@ -308,7 +321,7 @@ func detectWorkflowMatch(ctx context.Context, gitRepo *git.Repository, commit *g
 	case // push
 		webhook_module.HookEventPush:
 		pushPayload := payloadAs[*api.PushPayload](payload, inputEvent)
-		return matchPushEvent(ctx, gitRepo, commit, pushPayload, evt)
+		return matchPushEvent(ctx, matchers, gitRepo, commit, pushPayload, evt)
 
 	case // issues
 		webhook_module.HookEventIssues,
@@ -340,7 +353,7 @@ func detectWorkflowMatch(ctx context.Context, gitRepo *git.Repository, commit *g
 		webhook_module.HookEventPullRequestReviewRequest,
 		webhook_module.HookEventPullRequestMilestone:
 		pullRequestPayload := payloadAs[*api.PullRequestPayload](payload, inputEvent)
-		return matchPullRequestEvent(ctx, gitRepo, commit, pullRequestPayload, evt)
+		return matchPullRequestEvent(ctx, matchers, gitRepo, commit, pullRequestPayload, evt)
 
 	case // pull_request_review
 		webhook_module.HookEventPullRequestReviewApproved,
@@ -378,13 +391,13 @@ func detectWorkflowMatch(ctx context.Context, gitRepo *git.Repository, commit *g
 	case // workflow_run
 		webhook_module.HookEventWorkflowRun:
 		workflowRunPayload := payloadAs[*api.WorkflowRunPayload](payload, inputEvent)
-		if matchWorkflowRunEvent(workflowRunPayload, evt) {
+		if matchWorkflowRunEvent(matchers, workflowRunPayload, evt) {
 			return detectMatched
 		}
 		return detectNotApplicable
 
 	case webhook_module.HookEventMergeGroup:
-		return matchMergeGroupEvent(payloadAs[*api.MergeGroupPayload](payload, inputEvent), evt)
+		return matchMergeGroupEvent(matchers, payloadAs[*api.MergeGroupPayload](payload, inputEvent), evt)
 
 	default:
 		log.Warn("unsupported event %q", inputEvent)
@@ -392,7 +405,7 @@ func detectWorkflowMatch(ctx context.Context, gitRepo *git.Repository, commit *g
 	}
 }
 
-func matchMergeGroupEvent(payload *api.MergeGroupPayload, evt *jobparser.Event) detectResult {
+func matchMergeGroupEvent(matchers *filterMatchers, payload *api.MergeGroupPayload, evt *jobparser.Event) detectResult {
 	acts := evt.Acts()
 	types := optional.FromMapLookup(acts, "types").ValueOrDefault([]string{string(api.HookMergeGroupChecksRequested)})
 	if !slices.ContainsFunc(types, func(val string) bool { return matchActivityType(val, string(payload.Action)) }) {
@@ -404,7 +417,7 @@ func matchMergeGroupEvent(payload *api.MergeGroupPayload, evt *jobparser.Event) 
 		switch cond {
 		case "types":
 		case "branches", "branches-ignore":
-			skip := util.Iif(cond == "branches", workflowpattern.Skip, workflowpattern.Filter)
+			skip := util.Iif(cond == "branches", matchers.refs.Skip, matchers.refs.Filter)
 			if patterns, err := workflowpattern.CompilePatterns(values...); err != nil || skip(patterns, branches) {
 				return detectFilteredOut
 			}
@@ -415,7 +428,7 @@ func matchMergeGroupEvent(payload *api.MergeGroupPayload, evt *jobparser.Event) 
 	return detectMatched
 }
 
-func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, pushPayload *api.PushPayload, evt *jobparser.Event) detectResult {
+func matchPushEvent(ctx context.Context, matchers *filterMatchers, gitRepo *git.Repository, commit *git.Commit, pushPayload *api.PushPayload, evt *jobparser.Event) detectResult {
 	// with no special filter parameters
 	if len(evt.Acts()) == 0 {
 		return detectMatched
@@ -437,7 +450,7 @@ func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Co
 			if err != nil {
 				break
 			}
-			if !workflowpattern.Skip(patterns, []string{refName.BranchName()}) {
+			if !matchers.refs.Skip(patterns, []string{refName.BranchName()}) {
 				matchTimes++
 			}
 		case "branches-ignore":
@@ -449,7 +462,7 @@ func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Co
 			if err != nil {
 				break
 			}
-			if !workflowpattern.Filter(patterns, []string{refName.BranchName()}) {
+			if !matchers.refs.Filter(patterns, []string{refName.BranchName()}) {
 				matchTimes++
 			}
 		case "tags":
@@ -461,7 +474,7 @@ func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Co
 			if err != nil {
 				break
 			}
-			if !workflowpattern.Skip(patterns, []string{refName.TagName()}) {
+			if !matchers.refs.Skip(patterns, []string{refName.TagName()}) {
 				matchTimes++
 			}
 		case "tags-ignore":
@@ -473,7 +486,7 @@ func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Co
 			if err != nil {
 				break
 			}
-			if !workflowpattern.Filter(patterns, []string{refName.TagName()}) {
+			if !matchers.refs.Filter(patterns, []string{refName.TagName()}) {
 				matchTimes++
 			}
 		case "paths":
@@ -490,7 +503,7 @@ func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Co
 			if err != nil {
 				break
 			}
-			if !workflowpattern.Skip(patterns, filesChanged) {
+			if !matchers.paths.Skip(patterns, filesChanged) {
 				matchTimes++
 			}
 		case "paths-ignore":
@@ -507,7 +520,7 @@ func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Co
 			if err != nil {
 				break
 			}
-			if !workflowpattern.Filter(patterns, filesChanged) {
+			if !matchers.paths.Filter(patterns, filesChanged) {
 				matchTimes++
 			}
 		default:
@@ -556,7 +569,7 @@ func matchIssuesEvent(issuePayload *api.IssuePayload, evt *jobparser.Event) bool
 	return matchTimes == len(evt.Acts())
 }
 
-func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, prPayload *api.PullRequestPayload, evt *jobparser.Event) detectResult {
+func matchPullRequestEvent(ctx context.Context, matchers *filterMatchers, gitRepo *git.Repository, commit *git.Commit, prPayload *api.PullRequestPayload, evt *jobparser.Event) detectResult {
 	acts := evt.Acts()
 	activityTypeMatched := false
 	matchTimes := 0
@@ -608,7 +621,7 @@ func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit 
 			if err != nil {
 				break
 			}
-			if !workflowpattern.Skip(patterns, []string{refName.ShortName()}) {
+			if !matchers.refs.Skip(patterns, []string{refName.ShortName()}) {
 				matchTimes++
 			}
 		case "branches-ignore":
@@ -617,7 +630,7 @@ func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit 
 			if err != nil {
 				break
 			}
-			if !workflowpattern.Filter(patterns, []string{refName.ShortName()}) {
+			if !matchers.refs.Filter(patterns, []string{refName.ShortName()}) {
 				matchTimes++
 			}
 		case "paths":
@@ -630,7 +643,7 @@ func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit 
 			if err != nil {
 				break
 			}
-			if !workflowpattern.Skip(patterns, filesChanged) {
+			if !matchers.paths.Skip(patterns, filesChanged) {
 				matchTimes++
 			}
 		case "paths-ignore":
@@ -643,7 +656,7 @@ func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit 
 			if err != nil {
 				break
 			}
-			if !workflowpattern.Filter(patterns, filesChanged) {
+			if !matchers.paths.Filter(patterns, filesChanged) {
 				matchTimes++
 			}
 		default:
@@ -845,7 +858,7 @@ func matchPackageEvent(payload *api.PackagePayload, evt *jobparser.Event) bool {
 	return matchTimes == len(evt.Acts())
 }
 
-func matchWorkflowRunEvent(payload *api.WorkflowRunPayload, evt *jobparser.Event) bool {
+func matchWorkflowRunEvent(matchers *filterMatchers, payload *api.WorkflowRunPayload, evt *jobparser.Event) bool {
 	// with no special filter parameters
 	if len(evt.Acts()) == 0 {
 		return true
@@ -869,7 +882,7 @@ func matchWorkflowRunEvent(payload *api.WorkflowRunPayload, evt *jobparser.Event
 			if err != nil {
 				break
 			}
-			if !workflowpattern.Skip(patterns, []string{workflow.Name}) {
+			if !matchers.paths.Skip(patterns, []string{workflow.Name}) {
 				matchTimes++
 			}
 		case "branches":
@@ -877,7 +890,7 @@ func matchWorkflowRunEvent(payload *api.WorkflowRunPayload, evt *jobparser.Event
 			if err != nil {
 				break
 			}
-			if !workflowpattern.Skip(patterns, []string{payload.WorkflowRun.HeadBranch}) {
+			if !matchers.refs.Skip(patterns, []string{payload.WorkflowRun.HeadBranch}) {
 				matchTimes++
 			}
 		case "branches-ignore":
@@ -885,7 +898,7 @@ func matchWorkflowRunEvent(payload *api.WorkflowRunPayload, evt *jobparser.Event
 			if err != nil {
 				break
 			}
-			if !workflowpattern.Filter(patterns, []string{payload.WorkflowRun.HeadBranch}) {
+			if !matchers.refs.Filter(patterns, []string{payload.WorkflowRun.HeadBranch}) {
 				matchTimes++
 			}
 		default:
@@ -916,8 +929,13 @@ func toActivityTypes(action api.HookIssueAction, changes *api.ChangesPayload) []
 	}
 }
 
+const maxActivityTypePatternLength = 255 // activity types are short names, long patterns take seconds to compile and match
+
 // matchActivityType treats an invalid user-provided pattern as no match instead of panicking
 func matchActivityType(pattern string, actions ...string) bool {
+	if len(pattern) > maxActivityTypePatternLength {
+		return false
+	}
 	g, err := glob.Compile(pattern, '/')
 	if err != nil {
 		log.Debug("invalid activity type pattern %q: %v", pattern, err)

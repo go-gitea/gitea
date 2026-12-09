@@ -6,6 +6,7 @@
 package glob
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -133,6 +134,7 @@ func TestGlob(t *testing.T) {
 		glob(true, "{a,ab}{bc,f}", "abc"),
 		glob(true, "{*,**}{a,b}", "ab"),
 		glob(false, "{*,**}{a,b}", "ac"),
+		glob(true, "{a,{b,c}}", "c"),
 
 		glob(true, "/{rate,[a-z][a-z][a-z]}*", "/rate"),
 		glob(true, "/{rate,[0-9][0-9][0-9]}*", "/rate"),
@@ -188,6 +190,15 @@ func TestGlob(t *testing.T) {
 		result := g.Match(test.match)
 		assert.Equal(t, test.should, result, "pattern %q matching %q should be %v but got %v, compiled=%s", test.pattern, test.match, test.should, result, compiler.regexpPattern)
 	}
+
+	_, err := Compile(strings.Repeat("{", maxGroupDepth+1))
+	require.ErrorContains(t, err, "nests too deeply")
+
+	long := "[a]" + strings.Repeat("x", MaxBoundedLength-2)
+	g, err := CompileBounded(long)
+	require.NoError(t, err)
+	assert.True(t, g.Match(long))
+	assert.False(t, g.Match("a"+strings.Repeat("x", MaxBoundedLength-2)))
 }
 
 func TestQuoteMeta(t *testing.T) {

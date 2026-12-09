@@ -4,6 +4,7 @@
 package actions
 
 import (
+	"strings"
 	"testing"
 
 	"gitea.dev/modules/git"
@@ -225,6 +226,13 @@ func TestDetectMatched(t *testing.T) {
 			expected:     detectNotApplicable,
 		},
 		{
+			desc:         "HookEventRelease(release) doesn't match an activity type pattern over 255 bytes",
+			triggedEvent: webhook_module.HookEventRelease,
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished},
+			yamlOn:       "on:\n  release:\n    types: [\"" + strings.Repeat("*", maxActivityTypePatternLength+1-len("published")) + "published\"]",
+			expected:     detectNotApplicable,
+		},
+		{
 			desc:         "HookEventPackage(package) `created` action doesn't match GithubEventRegistryPackage(registry_package) with `updated` activity type",
 			triggedEvent: webhook_module.HookEventPackage,
 			payload:      &api.PackagePayload{Action: api.HookPackageCreated},
@@ -296,7 +304,7 @@ func TestDetectMatched(t *testing.T) {
 			evts, err := GetEventsFromContent(fullWorkflowContent(tc.yamlOn))
 			assert.NoError(t, err)
 			assert.Len(t, evts, 1)
-			assert.Equal(t, tc.expected, detectWorkflowMatch(t.Context(), nil, tc.commit, tc.triggedEvent, tc.payload, evts[0]))
+			assert.Equal(t, tc.expected, detectWorkflowMatch(t.Context(), &filterMatchers{}, nil, tc.commit, tc.triggedEvent, tc.payload, evts[0]))
 		})
 	}
 }

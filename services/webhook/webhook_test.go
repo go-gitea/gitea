@@ -4,6 +4,7 @@
 package webhook
 
 import (
+	"strings"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -211,6 +212,7 @@ func testWebhookCheckBranchFilter(t *testing.T) {
 		{"{refs/heads/feature/*,refs/tags/release/*}", git.RefNameFromBranch("main"), false},
 		{"{refs/heads/feature/*,refs/tags/release/*}", git.RefNameFromTag("release/bar"), true},
 		{"{refs/heads/feature/*,refs/tags/release/*}", git.RefNameFromTag("dev"), false},
+		{strings.Repeat("*", 1021) + "main", git.RefNameFromBranch("main"), false},
 	}
 	for _, v := range cases {
 		assert.Equal(t, v.match, checkBranchFilter(v.filter, v.ref), "filter: %q ref: %q", v.filter, v.ref)

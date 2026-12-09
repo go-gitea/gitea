@@ -79,8 +79,11 @@ func (g *globCompiler) compileChars() error {
 	return errors.New("unterminated character class")
 }
 
+const maxGroupDepth = 1000 // bounds the recursion of compile, regexp.Compile rejects deeper nesting anyway
+
 // compile compiles the glob pattern into a regular expression
-func (g *globCompiler) compile(subPattern bool) error {
+func (g *globCompiler) compile(depth int) error {
+	subPattern := depth > 0
 	for g.pos < len(g.globPattern) {
 		c := g.globPattern[g.pos]
 		g.pos++
@@ -133,8 +136,11 @@ func (g *globCompiler) compile(subPattern bool) error {
 				return err
 			}
 		case '{':
+			if depth >= maxGroupDepth {
+				return errors.New("glob pattern nests too deeply")
+			}
 			g.builder.WriteByte('(')
-			if err := g.compile(true); err != nil {
+			if err := g.compile(depth + 1); err != nil {
 				return err
 			}
 		case ',':
@@ -179,7 +185,7 @@ func initGlobCompiler(g *globCompiler, pattern string, separators []rune) (Glob,
 	}
 
 	g.builder.WriteByte('^')
-	if err := g.compile(false); err != nil {
+	if err := g.compile(0); err != nil {
 		return nil, err
 	}
 	g.builder.WriteByte('$')
@@ -205,6 +211,29 @@ func (g *globCompiler) Match(s string) bool {
 
 func Compile(pattern string, separators ...rune) (Glob, error) {
 	return initGlobCompiler(&globCompiler{}, pattern, separators)
+}
+
+// MaxBoundedLength bounds CompileBounded, as a match costs about pattern length × input length
+const MaxBoundedLength = 1024
+
+type literal string
+
+func (l literal) Match(s string) bool { return string(l) == s }
+
+type bounded struct{ Glob }
+
+func (b bounded) Match(s string) bool { return len(s) <= MaxBoundedLength && b.Glob.Match(s) }
+
+// CompileBounded is Compile for user-provided patterns and inputs, which only match an identical string past MaxBoundedLength
+func CompileBounded(pattern string, separators ...rune) (Glob, error) {
+	if len(pattern) > MaxBoundedLength {
+		return literal(pattern), nil
+	}
+	g, err := Compile(pattern, separators...)
+	if err != nil {
+		return nil, err
+	}
+	return bounded{g}, nil
 }
 
 func CompileToRegexp(pattern string, separators ...rune) (*regexp.Regexp, error) {

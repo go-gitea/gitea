@@ -4,10 +4,13 @@
 package repository
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -63,6 +66,11 @@ text/*.txt
 		assert.Equal(t, tc.Expand, gt.matchRules(gt.globsExpand, tc.Path), "should expand: %s", tc.Path)
 		assert.Equal(t, tc.Exclude, gt.matchRules(gt.globsExclude, tc.Path), "should exclude: %s", tc.Path)
 	}
+
+	longGlob := strings.Repeat("a", giteaTemplateMaxGlobLength)
+	gt = newGiteaTemplateFileMatcher("", []byte(longGlob+"\n"+longGlob+"a\n"+strings.Repeat("a\n", giteaTemplateMaxGlobCount-2)+"[exclude]\nb\nc\n"))
+	assert.Len(t, gt.globsExpand, giteaTemplateMaxGlobCount-1)
+	assert.Len(t, gt.globsExclude, 1)
 }
 
 func TestFilePathSanitize(t *testing.T) {
@@ -276,6 +284,21 @@ func TestProcessGiteaTemplateFileExclusion(t *testing.T) {
 	fh.WriteFile(t, ".gitea/template", "")
 	_, err = processGiteaTemplateFile(t.Context(), tmpDir, templateRepo, generatedRepo, newGiteaTemplateFileMatcher(".gitea/template", []byte("*.md")))
 	require.ErrorIs(t, err, git.ErrTemplateTooLarge)
+}
+
+func TestProcessGiteaTemplateFileWorkBounded(t *testing.T) {
+	process := func(ctx context.Context, matchSpent time.Duration) error {
+		tmpDir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "template"), nil, 0o644))
+		fm := newGiteaTemplateFileMatcher("template", []byte("*"))
+		fm.matchSpent = matchSpent
+		_, err := processGiteaTemplateFile(ctx, tmpDir, nil, nil, fm)
+		return err
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, process(ctx, 0), context.Canceled)
+	require.ErrorContains(t, process(t.Context(), giteaTemplateMatchBudget+time.Nanosecond), "takes too long")
 }
 
 func TestTransformers(t *testing.T) {
