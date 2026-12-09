@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"gitea.dev/modules/git/gitcmd"
-	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -112,8 +111,7 @@ func TestTreeListEntriesRecursiveLimit(t *testing.T) {
 	require.NoError(t, err)
 	defer repo.Close()
 
-	defer test.MockVariableValue(&maxRecursiveEntriesCount, 1000)()
-	entries, truncated, err := hugeTree.ListEntriesRecursiveFast(t.Context(), repo)
+	entries, truncated, err := hugeTree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, 1000, maxRecursiveEntriesSize)
 	require.NoError(t, err)
 	assert.True(t, truncated)
 	assert.Len(t, entries, 1000)

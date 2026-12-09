@@ -91,14 +91,12 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 	pusher := opts.Doer
 	userName := strings.ToLower(pusher.Name)
 
+	reject := func(i int, reason string) {
+		results = append(results, private.HookProcReceiveRefResult{OriginalRef: opts.RefFullNames[i], OldOID: opts.OldCommitIDs[i], NewOID: opts.NewCommitIDs[i], Err: reason})
+	}
 	for i := range opts.OldCommitIDs {
 		if opts.NewCommitIDs[i] == objectFormat.EmptyObjectID().String() {
-			results = append(results, private.HookProcReceiveRefResult{
-				OriginalRef: opts.RefFullNames[i],
-				OldOID:      opts.OldCommitIDs[i],
-				NewOID:      opts.NewCommitIDs[i],
-				Err:         "Can't delete not exist branch",
-			})
+			reject(i, "Can't delete not exist branch")
 			continue
 		}
 
@@ -116,22 +114,12 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 				return nil, fmt.Errorf("failed to get branch information. Error: %w", err)
 			}
 			// If branch does not exist, we can continue
-			results = append(results, private.HookProcReceiveRefResult{
-				OriginalRef: opts.RefFullNames[i],
-				OldOID:      opts.OldCommitIDs[i],
-				NewOID:      opts.NewCommitIDs[i],
-				Err:         "base-branch does not exist",
-			})
+			reject(i, "base-branch does not exist")
 			continue
 		}
 
 		if len(topicBranch) == 0 && len(currentTopicBranch) == 0 {
-			results = append(results, private.HookProcReceiveRefResult{
-				OriginalRef: opts.RefFullNames[i],
-				OldOID:      opts.OldCommitIDs[i],
-				NewOID:      opts.NewCommitIDs[i],
-				Err:         "topic-branch is not set",
-			})
+			reject(i, "topic-branch is not set")
 			continue
 		}
 
@@ -216,24 +204,14 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 		}
 
 		if pusher.ID <= 0 && !perm.CanWrite(unit.TypeCode) && !perm.CanWrite(unit.TypePullRequests) { // every job token pushes as the Actions user, so its head branch proves no authorship
-			results = append(results, private.HookProcReceiveRefResult{
-				OriginalRef: opts.RefFullNames[i],
-				OldOID:      opts.OldCommitIDs[i],
-				NewOID:      opts.NewCommitIDs[i],
-				Err:         "User permission denied for updating pull-request.",
-			})
+			reject(i, "User permission denied for updating pull-request.")
 			continue
 		}
 
 		if entry, err := pull_model.GetMergeQueueEntryByPullID(ctx, pr.ID); err != nil {
 			return nil, err
 		} else if entry != nil {
-			results = append(results, private.HookProcReceiveRefResult{
-				OriginalRef: opts.RefFullNames[i],
-				OldOID:      opts.OldCommitIDs[i],
-				NewOID:      opts.NewCommitIDs[i],
-				Err:         "the pull request is in a merge queue, remove it from the queue to update it",
-			})
+			reject(i, "the pull request is in a merge queue, remove it from the queue to update it")
 			continue
 		}
 
@@ -244,13 +222,8 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 		if err := pr.LoadIssue(ctx); err != nil {
 			return nil, fmt.Errorf("failed to load pull issue. Error: %w", err)
 		}
-		if pr.Issue.PosterID != pusher.ID || pr.Issue.OriginalAuthorID != 0 { // a migrated pull request's head branch is named after its fork owner
-			results = append(results, private.HookProcReceiveRefResult{
-				OriginalRef: opts.RefFullNames[i],
-				OldOID:      opts.OldCommitIDs[i],
-				NewOID:      opts.NewCommitIDs[i],
-				Err:         "topic-branch is used by a pull request of another user",
-			})
+		if !pr.Issue.IsPosterID(pusher.ID) {
+			reject(i, "topic-branch is used by a pull request of another user")
 			continue
 		}
 
@@ -260,12 +233,7 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 		}
 
 		if oldCommitID == opts.NewCommitIDs[i] {
-			results = append(results, private.HookProcReceiveRefResult{
-				OriginalRef: opts.RefFullNames[i],
-				OldOID:      opts.OldCommitIDs[i],
-				NewOID:      opts.NewCommitIDs[i],
-				Err:         "new commit is same with old commit",
-			})
+			reject(i, "new commit is same with old commit")
 			continue
 		}
 
@@ -275,12 +243,7 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 			if err != nil {
 				return nil, fmt.Errorf("failed to detect force push: %w", err)
 			} else if len(output) > 0 {
-				results = append(results, private.HookProcReceiveRefResult{
-					OriginalRef: opts.RefFullNames[i],
-					OldOID:      opts.OldCommitIDs[i],
-					NewOID:      opts.NewCommitIDs[i],
-					Err:         "request `force-push` push option",
-				})
+				reject(i, "request `force-push` push option")
 				continue
 			}
 		}

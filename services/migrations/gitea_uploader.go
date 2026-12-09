@@ -831,8 +831,7 @@ func (g *GiteaLocalUploader) newPullRequest(ctx context.Context, pr *base.PullRe
 		MergeBase:  pr.Base.SHA,
 		Index:      pr.Number,
 		HasMerged:  pr.Merged,
-		// a head outside this repository (fork or agit ref) must stay untrusted for Actions, which only tells by the flow here
-		Flow: util.Iif(pr.HeadUntrusted || pr.IsForkPullRequest() || strings.HasPrefix(pr.Head.Ref, git.PullPrefix), issues_model.PullRequestFlowAGit, issues_model.PullRequestFlowGithub),
+		Flow:       util.Iif(pr.HasUntrustedHead(), issues_model.PullRequestFlowAGit, issues_model.PullRequestFlowGithub), // Actions tells an untrusted fork or agit head only by the flow
 
 		Issue: &issue,
 	}

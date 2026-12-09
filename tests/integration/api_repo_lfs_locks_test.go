@@ -129,8 +129,7 @@ func TestAPILFSLocks(t *testing.T) {
 			}
 		}
 
-		token := getTokenForLoggedInUser(t, sessions[user4.Name], auth_model.AccessTokenScopeReadUser)
-		req := NewRequestf(t, "GET", "/%s.git/info/lfs/locks", repo2.FullName()).AddBasicAuth(user4.Name, token).SetHeader("Accept", lfs.MediaType)
+		req := NewRequest(t, "GET", "/user2/repo2.git/info/lfs/locks").AddBasicAuth(user4.Name, getUserToken(t, user4.Name, auth_model.AccessTokenScopeReadUser)).SetHeader("Accept", lfs.MediaType)
 		MakeRequest(t, req, http.StatusNotFound)
 
 		// check creation
@@ -201,31 +200,29 @@ func TestAPILFSLocks(t *testing.T) {
 			session.MakeRequest(t, NewRequestWithJSON(t, "POST", locksURL, map[string]string{"path": path}).SetHeader("Accept", lfs.AcceptHeader), http.StatusCreated)
 		}
 
-		var listed []string
-		for cursor, pages := "", 0; pages == 0 || cursor != ""; pages++ {
-			require.Less(t, pages, 4)
+		collectPaths := func(pageSize int, fetchPage func(cursor string) ([]*api.LFSLock, string)) []string {
+			var collected []string
+			for cursor, pages := "", 0; pages == 0 || cursor != ""; pages++ {
+				require.Less(t, pages, 4)
+				locks, next := fetchPage(cursor)
+				assert.LessOrEqual(t, len(locks), pageSize)
+				for _, lock := range locks {
+					collected = append(collected, lock.Path)
+				}
+				cursor = next
+			}
+			return collected
+		}
+		assert.Equal(t, paths, collectPaths(2, func(cursor string) ([]*api.LFSLock, string) {
 			req := NewRequest(t, "GET", locksURL+"?cursor="+cursor).SetHeader("Accept", lfs.AcceptHeader)
 			lfsLocks := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockList{})
-			assert.LessOrEqual(t, len(lfsLocks.Locks), 2)
-			for _, lock := range lfsLocks.Locks {
-				listed = append(listed, lock.Path)
-			}
-			cursor = lfsLocks.Next
-		}
-		assert.Equal(t, paths, listed)
-
-		var verified []string
-		for cursor, pages := "", 0; pages == 0 || cursor != ""; pages++ {
-			require.Less(t, pages, 4)
+			return lfsLocks.Locks, lfsLocks.Next
+		}))
+		assert.Equal(t, paths, collectPaths(1, func(cursor string) ([]*api.LFSLock, string) {
 			req := NewRequestWithJSON(t, "POST", locksURL+"/verify", api.LFSLockVerifyRequest{Cursor: cursor, Limit: 1}).SetHeader("Accept", lfs.AcceptHeader)
 			lfsLocks := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockListVerify{})
-			assert.LessOrEqual(t, len(lfsLocks.Ours), 1)
-			for _, lock := range lfsLocks.Ours {
-				verified = append(verified, lock.Path)
-			}
-			cursor = lfsLocks.Next
-		}
-		assert.Equal(t, paths, verified)
+			return lfsLocks.Ours, lfsLocks.Next
+		}))
 
 		req := NewRequestWithBody(t, "POST", locksURL+"/verify", http.NoBody).SetHeader("Accept", lfs.AcceptHeader)
 		assert.Len(t, DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockListVerify{}).Ours, 2)

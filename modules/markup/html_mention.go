@@ -28,14 +28,9 @@ func isUsernameMentionable(ctx *RenderContext, username string) bool {
 		return false
 	}
 	if ctx.mentionLookups == nil {
-		ctx.mentionLookups = &mentionLookups{results: map[string]bool{}}
-		if store := reqctx.GetRequestDataStore(ctx); store != nil {
-			if shared, ok := store.GetContextValue(mentionLookupsKey{}).(*mentionLookups); ok {
-				ctx.mentionLookups = shared
-			} else {
-				store.SetContextValue(mentionLookupsKey{}, ctx.mentionLookups)
-			}
-		}
+		ctx.mentionLookups = reqctx.GetOrSetContextValue(ctx, mentionLookupsKey{}, func() *mentionLookups {
+			return &mentionLookups{results: map[string]bool{}}
+		})
 	}
 	lookups := ctx.mentionLookups
 	lookups.mu.Lock()

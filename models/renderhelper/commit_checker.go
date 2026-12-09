@@ -47,14 +47,9 @@ type commitChecker struct {
 }
 
 func newCommitChecker(ctx context.Context, repo *repo_model.Repository) *commitChecker {
-	checks := &commitIDChecks{results: map[repoCommitID]bool{}}
-	if store := reqctx.GetRequestDataStore(ctx); store != nil {
-		if shared, ok := store.GetContextValue(commitIDChecksKey{}).(*commitIDChecks); ok {
-			checks = shared
-		} else {
-			store.SetContextValue(commitIDChecksKey{}, checks)
-		}
-	}
+	checks := reqctx.GetOrSetContextValue(ctx, commitIDChecksKey{}, func() *commitIDChecks {
+		return &commitIDChecks{results: map[repoCommitID]bool{}}
+	})
 	return &commitChecker{ctx: ctx, checks: checks, repoOptional: repo}
 }
 

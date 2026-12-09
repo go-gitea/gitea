@@ -465,7 +465,7 @@ func (g *RepositoryDumper) handlePullRequest(ctx context.Context, pr *base.PullR
 	}
 
 	isFork := pr.IsForkPullRequest()
-	pr.HeadUntrusted = pr.HeadUntrusted || isFork || strings.HasPrefix(pr.Head.Ref, git.PullPrefix)
+	pr.HeadUntrusted = pr.HasUntrustedHead()
 
 	// Even if it's a forked repo PR, we have to change head info as the same as the base info
 	oldHeadOwnerName := pr.Head.OwnerName

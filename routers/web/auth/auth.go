@@ -900,11 +900,11 @@ func handleAccountActivation(ctx *context.Context, user *user_model.User) {
 	if !checkAccountPendingActivation(ctx, user) {
 		return
 	}
-	if err := user_model.ActivateUserWithPrimaryEmail(ctx, user); err != nil {
-		if user_model.IsErrUserNotExist(err) { // changed since the code was verified
-			renderActivationPromptMessage(ctx, ctx.Locale.Tr("auth.invalid_code"))
-			return
-		}
+	err := user_model.ActivateUserWithPrimaryEmail(ctx, user)
+	if user_model.IsErrUserNotExist(err) { // changed since the code was verified
+		renderActivationPromptMessage(ctx, ctx.Locale.Tr("auth.invalid_code"))
+		return
+	} else if err != nil {
 		log.Error("Unable to activate user: %-v with email: %s: %v", user, user.Email, err)
 		ctx.ServerErrorAuto(err)
 		return

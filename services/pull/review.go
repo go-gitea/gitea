@@ -22,6 +22,8 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/services/gitdiff"
 	notify_service "gitea.dev/services/notify"
+
+	"xorm.io/builder"
 )
 
 func isErrBlameInvalidated(err error) bool {
@@ -381,6 +383,12 @@ func MarkReviewsAsStale(ctx context.Context, doer *user_model.User, pr *issues_m
 		return err
 	}
 	return DismissApprovalReviews(ctx, doer, pr)
+}
+
+// reviewsCanBecomeStale reports whether MarkReviewsAsStale would change any review, keep it in sync with that
+func reviewsCanBecomeStale(ctx context.Context, issueID int64) bool {
+	has, err := db.Exist[issues_model.Review](ctx, builder.Eq{"issue_id": issueID}.And(builder.Eq{"stale": false}.Or(builder.Eq{"type": issues_model.ReviewTypeApprove, "dismissed": false})))
+	return err != nil || has
 }
 
 // DismissApprovalReviews dismisses all approval reviews because the pull request changed

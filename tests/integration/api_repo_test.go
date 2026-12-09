@@ -13,6 +13,7 @@ import (
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	"gitea.dev/models/organization"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
@@ -606,7 +607,7 @@ func TestAPIRepoTransfer(t *testing.T) {
 	}
 
 	defer tests.PrepareTestEnv(t)()
-	_, err := db.Exec(t.Context(), "UPDATE team SET visibility = ? WHERE id = ?", api.VisibleTypePublic, 13)
+	_, err := db.GetEngine(t.Context()).ID(13).Cols("visibility").Update(&organization.Team{Visibility: api.VisibleTypePublic})
 	require.NoError(t, err)
 
 	// create repo to move

@@ -97,6 +97,6 @@ func TestRenderHelperCodePreview(t *testing.T) {
 		defer test.MockVariableValue(&maxCodePreviewSize, len("# repo1\n"))()
 		ctx, _ := contexttest.MockContext(t, "/")
 		_, err := renderRepoFileCodePreview(ctx, opts)
-		assert.ErrorContains(t, err, "too large")
+		assert.ErrorIs(t, err, util.ErrContentTooLarge)
 	})
 }

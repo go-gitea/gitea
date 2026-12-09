@@ -30,7 +30,7 @@ var (
 	ErrNuspecInvalidID = util.NewInvalidArgumentErrorf("Nuspec file contains an invalid id")
 	// ErrNuspecInvalidVersion indicates an invalid version in the Nuspec file
 	ErrNuspecInvalidVersion = util.NewInvalidArgumentErrorf("Nuspec file contains an invalid version")
-	// ErrNuspecTooManyDependencies indicates a Nuspec file whose dependencies are too large
+
 	ErrNuspecTooManyDependencies = util.NewInvalidArgumentErrorf("Nuspec file contains too many dependencies")
 )
 

@@ -482,8 +482,7 @@ func TestPackageAccess(t *testing.T) {
 			}
 		}
 
-		adminTokenReadPackage := getTokenForLoggedInUser(t, loginUser(t, admin.Name), auth_model.AccessTokenScopeReadPackage)
-		MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/"+privateUser.Name).AddTokenAuth(adminTokenReadPackage), http.StatusForbidden)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/"+privateUser.Name).AddTokenAuth(getUserToken(t, admin.Name, auth_model.AccessTokenScopeReadPackage)), http.StatusForbidden)
 	})
 
 	t.Run("DisabledAdmin", func(t *testing.T) {

@@ -107,7 +107,7 @@ func TestAPIRepoTeams(t *testing.T) {
 	res = MakeRequest(t, NewRequest(t, "GET", listURL+"/"+existingTeam.Name).AddBasicAuth("user4"), http.StatusNotFound)
 	assert.Equal(t, notFound, res.Body.String())
 
-	_, err := db.Exec(t.Context(), "UPDATE team SET visibility = ? WHERE id = ?", api.VisibleTypeLimited, existingTeam.ID)
+	_, err := db.GetEngine(t.Context()).ID(existingTeam.ID).Cols("visibility").Update(&organization.Team{Visibility: api.VisibleTypeLimited})
 	require.NoError(t, err)
 	assert.Equal(t, []string{existingTeam.Name}, listTeamNames("user4"))
 }

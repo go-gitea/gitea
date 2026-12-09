@@ -23,6 +23,7 @@ func TestRenderFileTooLarge(t *testing.T) {
 	contexttest.LoadRepo(t, ctx, 1)
 	contexttest.LoadRepoCommit(t, ctx)
 	contexttest.LoadGitRepo(t, ctx)
+	defer ctx.Repo.GitRepo.Close()
 	ctx.Repo.TreePath = "README.md"
 	RenderFile(ctx)
 	assert.Equal(t, http.StatusRequestEntityTooLarge, resp.Code)

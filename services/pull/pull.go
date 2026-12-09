@@ -336,7 +336,7 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 	if !git.IsBranchExist(ctx, pr.BaseRepo, oldBranch) {
 		oldBase = oldSHAs[pr.BaseRepoID] // children of a merged pull request are retargeted after its branch is deleted
 	}
-	diffChanged := isPRDiffChangedFromBase(ctx, pr, oldBase)
+	diffChanged := reviewsCanBecomeStale(ctx, pr.IssueID) && isPRDiffChangedFromBase(ctx, pr, oldBase)
 
 	// Update target branch, PR diff and status
 	// This is the same as markPullRequestAsMergeable in check service, but also updates base_branch
@@ -577,7 +577,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 				}
 				continue
 			}
-			if opts.IsSync && isPRDiffChangedFromBase(ctx, pr, opts.OldCommitID) {
+			if opts.IsSync && reviewsCanBecomeStale(ctx, pr.IssueID) && isPRDiffChangedFromBase(ctx, pr, opts.OldCommitID) {
 				if err := MarkReviewsAsStale(ctx, opts.Doer, pr); err != nil {
 					log.Error("MarkReviewsAsStale: %v", err)
 				}

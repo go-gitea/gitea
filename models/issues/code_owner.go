@@ -215,10 +215,11 @@ func loadCodeOwner(ctx context.Context, name string) *codeOwner {
 		return &codeOwner{warning: "incorrect codeowner organization: " + name}
 	}
 	team, err := org.GetTeam(ctx, teamName)
-	if err != nil && !org_model.IsErrTeamNotExist(err) {
+	if org_model.IsErrTeamNotExist(err) {
+		return &codeOwner{}
+	} else if err != nil {
 		return &codeOwner{warning: "incorrect codeowner team: " + name}
-	}
-	if err != nil || team.Name != teamName { // team names match case-sensitively, the lookup doesn't
+	} else if team.Name != teamName { // team names match case-sensitively, the lookup doesn't
 		return &codeOwner{}
 	}
 	return &codeOwner{team: team}

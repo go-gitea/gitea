@@ -139,7 +139,7 @@ func TestAuthenticate(t *testing.T) {
 
 func TestBatchHandlerBodyLimit(t *testing.T) {
 	ctx, resp := contexttest.MockContext(t, "POST /")
-	ctx.Req.Body = io.NopCloser(strings.NewReader(strings.Repeat(" ", 2*1024*1024)))
+	ctx.Req.Body = io.NopCloser(strings.NewReader(strings.Repeat(" ", 2*maxJSONBodySize)))
 	BatchHandler(ctx)
 	assert.Equal(t, http.StatusRequestEntityTooLarge, resp.Code)
 }

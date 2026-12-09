@@ -310,32 +310,33 @@ type UpdateMerger struct {
 	packages    container.Set[[5]string]
 }
 
+// NewUpdateMerger clones u's collections, so merging never appends into ones shared with the caller
 func NewUpdateMerger(u *Update) *UpdateMerger {
 	m := &UpdateMerger{Update: u, collections: map[string]*Collection{}, packages: container.Set[[5]string]{}}
-	for _, coll := range u.PkgList {
-		m.addCollection(coll)
+	u.PkgList = slices.Clone(u.PkgList)
+	for i, coll := range u.PkgList {
+		u.PkgList[i] = m.cloneCollection(coll)
 	}
 	return m
 }
 
-func (m *UpdateMerger) addCollection(coll *Collection) {
-	if _, ok := m.collections[coll.Short]; ok {
-		return
+func (m *UpdateMerger) cloneCollection(coll *Collection) *Collection {
+	collCopy := *coll
+	collCopy.Packages = slices.Clone(coll.Packages)
+	if _, ok := m.collections[coll.Short]; !ok {
+		m.collections[coll.Short] = &collCopy
+		for _, pkg := range coll.Packages {
+			m.packages.Add([5]string{coll.Short, pkg.Name, pkg.Version, pkg.Release, pkg.Arch})
+		}
 	}
-	m.collections[coll.Short] = coll
-	for _, pkg := range coll.Packages {
-		m.packages.Add([5]string{coll.Short, pkg.Name, pkg.Version, pkg.Release, pkg.Arch})
-	}
+	return &collCopy
 }
 
 func (m *UpdateMerger) MergePkgList(pkgList []*Collection) {
 	for _, newColl := range pkgList {
 		existing, ok := m.collections[newColl.Short]
 		if !ok {
-			collCopy := *newColl
-			collCopy.Packages = slices.Clone(newColl.Packages)
-			m.Update.PkgList = append(m.Update.PkgList, &collCopy)
-			m.addCollection(&collCopy)
+			m.Update.PkgList = append(m.Update.PkgList, m.cloneCollection(newColl))
 			continue
 		}
 		for _, newPkg := range newColl.Packages {

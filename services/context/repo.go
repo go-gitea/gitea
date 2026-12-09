@@ -448,7 +448,7 @@ func LookupRedirectRepo(ctx context.Context, doer, owner *user_model.User, repoN
 	if err != nil {
 		return nil, err
 	}
-	if !perm.HasAnyUnitAccessOrPublicAccess() || repo.OwnerID != owner.ID && !isOwnerVisibleToDoer(ctx, owner, doer) {
+	if !perm.HasAnyUnitAccessOrPublicAccess() || (repo.OwnerID != owner.ID && !isOwnerVisibleToDoer(ctx, owner, doer)) {
 		return nil, repo_model.ErrRedirectNotExist{OwnerID: owner.ID, RepoName: repoName}
 	}
 	return repo, nil

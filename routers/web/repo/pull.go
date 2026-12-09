@@ -29,10 +29,8 @@ import (
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/glob"
 	"gitea.dev/modules/htmlutil"
-	issue_template "gitea.dev/modules/issue/template"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
-	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
@@ -1301,13 +1299,6 @@ func CompareAndPullRequestPost(ctx *context.Context) {
 		return
 	}
 
-	content := form.Content
-	if filename := ctx.Req.Form.Get("template-file"); filename != "" {
-		if template, err := issue_template.UnmarshalFromRepo(ctx, ctx.Repo.GitRepo, ctx.Repo.Repository.DefaultBranch, filename); err == nil && template.Type() == api.IssueTemplateTypeYaml {
-			content = issue_template.RenderToMarkdown(template, ctx.Req.Form)
-		}
-	}
-
 	pullIssue := &issues_model.Issue{
 		RepoID:      repo.ID,
 		Repo:        repo,
@@ -1316,7 +1307,7 @@ func CompareAndPullRequestPost(ctx *context.Context) {
 		Poster:      ctx.Doer,
 		MilestoneID: milestoneID,
 		IsPull:      true,
-		Content:     content,
+		Content:     renderTemplateFileContent(ctx, form.Content),
 	}
 	pullRequest := &issues_model.PullRequest{
 		HeadRepoID:          ci.HeadRepo.ID,

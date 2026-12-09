@@ -123,7 +123,6 @@ func (t *Team) CanNonMemberReadMeta(ctx context.Context, org, doer *user_model.U
 	}
 }
 
-// CanUserChangeRepos mirrors reqTeamMembership for callers outside the team API routes
 func (t *Team) CanUserChangeRepos(ctx context.Context, doer *user_model.User) (bool, error) {
 	if doer.IsAdmin {
 		return true, nil

@@ -4,10 +4,11 @@
 package regexplru
 
 import (
-	"errors"
 	"regexp"
 	"regexp/syntax"
 	"sync"
+
+	"gitea.dev/modules/util"
 
 	lru "github.com/hashicorp/golang-lru/v2"
 )
@@ -46,7 +47,7 @@ func (regexpCache *RegexpCache) GetCompiled(expr string) (r *regexp.Regexp, err 
 	v, ok := regexpCache.lruCache.Get(expr)
 	if !ok {
 		if IsTooComplex(expr) {
-			err = errors.New("regexp is too complex")
+			err = util.ErrorWrap(util.ErrUnprocessableContent, "regexp is too complex")
 		} else {
 			r, err = regexp.Compile(expr)
 		}

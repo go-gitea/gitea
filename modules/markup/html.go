@@ -337,6 +337,11 @@ func approxNodeSize(node *html.Node) int64 {
 	return int64(size)
 }
 
+func (ctx *RenderContext) growPostProcessSize(size int64) bool {
+	ctx.postProcessSize += size
+	return ctx.postProcessSize > internal.MaxRenderedContentSize()
+}
+
 func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Node {
 	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
 		return nil // stop visiting, "postProcess" reports the error
@@ -367,7 +372,7 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Nod
 	} else if node.Data == "source" {
 		next, visitChildren = visitNodePictureSource(ctx, node), false
 	} else if node.Data == "a" {
-		if procs != nil { // nil in code, pre and math
+		if procs != nil {
 			shortenCommitLink(ctx, node)
 			// only use emoji processors for the content in the "A" tag,
 			// because the content there is not processable, for example: the content is a commit id or a full URL.

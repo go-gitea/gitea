@@ -325,7 +325,9 @@ func TestAPITeam(t *testing.T) {
 		// The single-repo lookup must not confirm an inaccessible repo's existence.
 		req = NewRequestf(t, "GET", "/api/v1/teams/%d/repos/org3/repo3", limitedTeam.ID).AddTokenAuth(token28)
 		MakeRequest(t, req, http.StatusNotFound)
+	})
 
+	t.Run("AddPrivateMember", func(t *testing.T) {
 		MakeRequest(t, NewRequest(t, "PUT", "/api/v1/teams/1/members/user31").AddBasicAuth("user2"), http.StatusNotFound)
 		MakeRequest(t, NewRequest(t, "PUT", "/api/v1/teams/1/members/org6").AddBasicAuth("user2"), http.StatusUnprocessableEntity)
 		loginUser(t, "user2").MakeRequest(t, NewRequestWithValues(t, "POST", "/org/org3/teams/owners/action/add", map[string]string{"uname": "user31"}), http.StatusSeeOther)

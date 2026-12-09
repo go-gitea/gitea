@@ -170,7 +170,12 @@ func (p *Permission) CanWriteIssuesOrPulls(isPull bool) bool {
 	return p.CanWrite(unit.TypeIssues)
 }
 
-// WithoutPublicIssuesAndPulls drops the issues and pulls read an Actions job only has because the repo is public, since read lets it post there
+// CanActAsOwner reports whether owning content proves authorship, system users share their ID so they also need write
+func (p *Permission) CanActAsOwner(doerID int64) bool {
+	return doerID > 0 || p.CanWriteIssuesOrPulls(true)
+}
+
+// WithoutPublicIssuesAndPulls drops the issues and pulls read an Actions job only has from a public repo, read lets it post there
 func (p *Permission) WithoutPublicIssuesAndPulls() Permission {
 	ret := *p
 	ret.unitsMode = maps.Clone(p.unitsMode)
@@ -349,11 +354,12 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 		// Public repo allows read access, increase permissions to at least read
 		// Otherwise you cannot access your own repository if your permissions are set to none but the repository is public
 		for _, u := range repo.Units {
-			if task.RepoID != repo.ID && (u.Type == unit.TypeIssues || u.Type == unit.TypePullRequests) {
+			isIssuesOrPulls := u.Type == unit.TypeIssues || u.Type == unit.TypePullRequests
+			if isIssuesOrPulls && task.RepoID != repo.ID {
 				continue // every job token is the same user, reading other repos' issues or pulls lets it post as that user
 			}
 			if botPerm.CanRead(u.Type) {
-				if (u.Type == unit.TypeIssues || u.Type == unit.TypePullRequests) && maxPerm.unitsMode[u.Type] < perm_model.AccessModeRead {
+				if isIssuesOrPulls && maxPerm.unitsMode[u.Type] < perm_model.AccessModeRead {
 					maxPerm.publicIssuesAndPulls = append(maxPerm.publicIssuesAndPulls, u.Type)
 				}
 				maxPerm.unitsMode[u.Type] = max(maxPerm.unitsMode[u.Type], perm_model.AccessModeRead)

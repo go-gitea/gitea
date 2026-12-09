@@ -4,7 +4,6 @@
 package conda
 
 import (
-	"archive/tar"
 	"bytes"
 	"io"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/zstd"
 
 	"github.com/dsnet/compress/bzip2"
@@ -63,20 +63,10 @@ func TestParsePackage(t *testing.T) {
 	})
 
 	t.Run("DuplicateFiles", func(t *testing.T) {
-		content := `{"name":"name","version":"1.0"}`
-		for _, names := range [][]string{
-			{"info/index.json", "info/index.json"},
-			{"info/about.json", "info/about.json", "info/index.json"},
-		} {
-			var buf bytes.Buffer
-			tw := tar.NewWriter(&buf)
-			for _, name := range names {
-				_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(content))})
-				_, _ = tw.Write([]byte(content))
-			}
-			_ = tw.Close()
-
-			_, err := parsePackageTar(&buf)
+		index := [2]string{"info/index.json", `{"name":"name","version":"1.0"}`}
+		about := [2]string{"info/about.json", index[1]}
+		for _, entries := range [][][2]string{{index, index}, {about, about, index}} {
+			_, err := parsePackageTar(test.WriteTarEntries(func(w io.Writer) io.WriteCloser { return util.NopCloser{Writer: w} }, entries...))
 			assert.ErrorIs(t, err, ErrInvalidStructure)
 		}
 	})

@@ -495,30 +495,17 @@ func reqOrgVisible() func(ctx *context.APIContext) {
 }
 
 func teamAccessPrivileged(ctx *context.APIContext) (orgID int64, privileged, ok bool) {
-	if ctx.IsUserSiteAdmin() {
-		return 0, true, true
-	}
 	if ctx.Org.Team == nil {
 		setting.PanicInDevOrTesting("teamAccess: unprepared context")
 		ctx.APIErrorInternal(errors.New("teamAccess: unprepared context"))
 		return 0, false, false
 	}
-
-	orgID = ctx.Org.Team.OrgID
-	isOwner, err := organization.IsOrganizationOwner(ctx, orgID, ctx.Doer.ID)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return 0, false, false
-	} else if isOwner {
-		return orgID, true, true
-	}
-
-	isTeamMember, err := organization.IsTeamMember(ctx, orgID, ctx.Org.Team.ID, ctx.Doer.ID)
+	privileged, err := ctx.Org.Team.CanUserChangeRepos(ctx, ctx.Doer)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return 0, false, false
 	}
-	return orgID, isTeamMember, true
+	return ctx.Org.Team.OrgID, privileged, true
 }
 
 func denyNonTeamMember(ctx *context.APIContext, orgID int64) {

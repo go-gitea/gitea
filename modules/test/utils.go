@@ -119,18 +119,27 @@ func WriteTarArchive(files map[string]string) *bytes.Buffer {
 }
 
 func WriteTarCompression[WC io.WriteCloser, F func(io.Writer) WC](compression F, files map[string]string) *bytes.Buffer {
+	entries := make([][2]string, 0, len(files))
+	for name, content := range files {
+		entries = append(entries, [2]string{name, content})
+	}
+	return WriteTarEntries(compression, entries...)
+}
+
+// WriteTarEntries writes [name, content] entries in order, unlike WriteTarCompression it allows duplicate names
+func WriteTarEntries[WC io.WriteCloser, F func(io.Writer) WC](compression F, entries ...[2]string) *bytes.Buffer {
 	// TODO: to support xz.NewWriter which returns (*Writer, error), it needs a separate function due to the limit of Golang generic
 	buf := &bytes.Buffer{}
 	cw := compression(buf)
 	tw := tar.NewWriter(cw)
-	for name, content := range files {
+	for _, entry := range entries {
 		hdr := &tar.Header{
-			Name: name,
+			Name: entry[0],
 			Mode: 0o600,
-			Size: int64(len(content)),
+			Size: int64(len(entry[1])),
 		}
 		_ = tw.WriteHeader(hdr)
-		_, _ = tw.Write([]byte(content))
+		_, _ = tw.Write([]byte(entry[1]))
 	}
 	_ = tw.Close()
 	_ = cw.Close()

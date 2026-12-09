@@ -26,7 +26,7 @@ var (
 	ErrDuplicatePackageFile = util.NewAlreadyExistErrorf("package file already exists")
 	// ErrPackageFileNotExist indicates a package file not exist error
 	ErrPackageFileNotExist = util.NewNotExistErrorf("package file does not exist")
-	// ErrPackageFileNameTooLong indicates a package file name which does not fit into the database column
+
 	ErrPackageFileNameTooLong = util.NewInvalidArgumentErrorf("package file name is too long")
 )
 

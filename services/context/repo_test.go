@@ -32,9 +32,9 @@ func TestCompareHeadRef(t *testing.T) {
 func TestGetRefNameFromPath(t *testing.T) {
 	lookup := func(path string, refs ...string) (refName, treePath string, lookups int) {
 		repo := &Repository{}
-		refName = getRefNameFromPath(repo, path, func(s string) bool {
+		refName = getRefNameFromPath(repo, path, func(name string) bool {
 			lookups++
-			return slices.Contains(refs, s)
+			return slices.Contains(refs, name)
 		})
 		return refName, repo.TreePath, lookups
 	}

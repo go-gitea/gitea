@@ -127,7 +127,7 @@ func (t *Tree) ListEntries(_ctx context.Context, gitRepo *Repository) (Entries, 
 }
 
 // A tree object can be listed under many names, so a few small objects can expand to billions of paths.
-var (
+const (
 	maxRecursiveEntriesCount = 1000 * 1000       // about twice the firefox tree, "Go to file" and language stats need all entries
 	maxRecursiveEntriesSize  = 128 * 1024 * 1024 // "ls-tree" output, a single path can be long
 )

@@ -157,7 +157,6 @@ func ParsePackage(r packages.SizedReader) (*Package, error) {
 			continue
 		}
 
-		filename := hd.FileInfo().Name()
 		if hd.Name == ".PKGINFO" && hd.Typeflag == tar.TypeReg {
 			if p != nil {
 				return nil, ErrMultiplePKGINFOFiles
@@ -166,7 +165,7 @@ func ParsePackage(r packages.SizedReader) (*Package, error) {
 			if err != nil {
 				return nil, err
 			}
-		} else if !strings.HasPrefix(filename, ".") {
+		} else if !strings.HasPrefix(hd.FileInfo().Name(), ".") {
 			if strings.ContainsAny(hd.Name, "\n\r") {
 				continue // a newline would forge extra lines in the pacman index
 			}

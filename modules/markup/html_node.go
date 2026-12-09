@@ -8,7 +8,6 @@ import (
 
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/markup/common"
-	"gitea.dev/modules/markup/internal"
 
 	"golang.org/x/net/html"
 )
@@ -201,7 +200,7 @@ func visitNodePictureSource(ctx *RenderContext, node *html.Node) (next *html.Nod
 		srcsetCandidates := htmlutil.ParseSrcset(attr.Val)
 		for i, candidate := range srcsetCandidates {
 			srcsetCandidates[i].SrcLink = resolveMediaLinkWithCamo(ctx, candidate.SrcLink)
-			if ctx.postProcessSize += int64(len(srcsetCandidates[i].SrcLink)); ctx.postProcessSize > internal.MaxRenderedContentSize() {
+			if ctx.growPostProcessSize(int64(len(srcsetCandidates[i].SrcLink))) {
 				return next // one attribute can hold any number of links
 			}
 		}

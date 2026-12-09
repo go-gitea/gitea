@@ -676,7 +676,6 @@ func TestPackageContainer(t *testing.T) {
 					{
 						URL:          url + "/tags/list",
 						ExpectedTags: []string{"latest", "main", "multi"},
-						ExpectedLink: "",
 					},
 					{
 						URL:          url + "/tags/list?n=0",
@@ -691,12 +690,10 @@ func TestPackageContainer(t *testing.T) {
 					{
 						URL:          url + "/tags/list?last=main",
 						ExpectedTags: []string{"multi"},
-						ExpectedLink: "",
 					},
 					{
 						URL:          url + "/tags/list?n=10000000000000",
 						ExpectedTags: []string{"latest", "main", "multi"},
-						ExpectedLink: "",
 					},
 					{
 						URL:          url + "/tags/list?n=1&last=latest",

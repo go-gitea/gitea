@@ -443,18 +443,21 @@ func RemoveIssueBlocking(ctx *context.APIContext) {
 
 func getFormIssue(ctx *context.APIContext, form *api.IssueMeta) (*issues_model.Issue, *access_model.Permission) {
 	repo, perm := ctx.Repo.Repository, &ctx.Repo.Permission
-	if form.Owner != ctx.Repo.Repository.OwnerName || form.Name != ctx.Repo.Repository.Name {
+	if form.Owner != repo.OwnerName || form.Name != repo.Name {
 		if !setting.Service.AllowCrossRepositoryDependencies {
 			ctx.JSON(http.StatusBadRequest, "CrossRepositoryDependencies not enabled")
 			return nil, nil
 		}
 		var err error
 		repo, err = repo_model.GetRepositoryByOwnerAndName(ctx, form.Owner, form.Name)
-		if err != nil && !repo_model.IsErrRepoNotExist(err) {
+		if repo_model.IsErrRepoNotExist(err) {
+			ctx.APIErrorNotFound()
+			return nil, nil
+		} else if err != nil {
 			ctx.APIErrorInternal(err)
 			return nil, nil
 		}
-		if repo != nil && repo.ID != ctx.Repo.Repository.ID {
+		if repo.ID != ctx.Repo.Repository.ID {
 			repoPerm, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
 			if err != nil {
 				ctx.APIErrorInternal(err)
@@ -462,7 +465,7 @@ func getFormIssue(ctx *context.APIContext, form *api.IssueMeta) (*issues_model.I
 			}
 			perm = &repoPerm
 		}
-		if repo == nil || !perm.HasAnyUnitAccessOrPublicAccess() { // check access before the issue lookup, so an inaccessible repo looks missing
+		if !perm.HasAnyUnitAccessOrPublicAccess() { // check access before the issue lookup, so an inaccessible repo looks missing
 			ctx.APIErrorNotFound()
 			return nil, nil
 		}

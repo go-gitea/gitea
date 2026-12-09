@@ -20,12 +20,6 @@ func renderFootnoteTest(t *testing.T, input string) string {
 	return buf.String()
 }
 
-func TestFootnoteLink(t *testing.T) {
-	const fnRef = `<sup id="fnref:user-content-1">`
-	assert.Contains(t, renderFootnoteTest(t, "a![^1]\n\n[^1]: note"), "a!"+fnRef)
-	assert.NotContains(t, renderFootnoteTest(t, "a!b^1]\n\n[^1]: note"), fnRef)
-}
-
 func TestCleanValue(t *testing.T) {
 	tests := []struct {
 		param  string
@@ -80,7 +74,11 @@ func TestCleanValue(t *testing.T) {
 	}
 }
 
-func TestFootnoteList(t *testing.T) {
+func TestFootnote(t *testing.T) {
+	const fnRef = `<sup id="fnref:user-content-1">`
+	assert.Contains(t, renderFootnoteTest(t, "a![^1]\n\n[^1]: note"), "a!"+fnRef)
+	assert.NotContains(t, renderFootnoteTest(t, "a!b^1]\n\n[^1]: note"), fnRef)
+
 	result := renderFootnoteTest(t, "x[^b] y[^a]\n\n[^a]: first a\n[^b]: b\n[^a]: second a")
 	assert.Regexp(t, `(?s)<li id="fn:user-content-b".*<li id="fn:user-content-a".*first a`, result)
 	assert.NotContains(t, result, "second a")

@@ -43,6 +43,15 @@ func canLoadTemplateFile(ctx *context.Context, filename string) bool {
 		issue_service.IsTemplateFile(filename)
 }
 
+func renderTemplateFileContent(ctx *context.Context, content string) string {
+	if filename := ctx.Req.Form.Get("template-file"); filename != "" && canLoadTemplateFile(ctx, filename) {
+		if issueTemplate, err := issue_template.UnmarshalFromRepo(ctx, ctx.Repo.GitRepo, ctx.Repo.Repository.DefaultBranch, filename); err == nil && issueTemplate.Type() == api.IssueTemplateTypeYaml {
+			return issue_template.RenderToMarkdown(issueTemplate, ctx.Req.Form)
+		}
+	}
+	return content
+}
+
 // Tries to load and set an issue template. The first return value indicates if a template was loaded.
 func setTemplateIfExists(ctx *context.Context, ctxDataKey string, possibleFiles []string, metaData *IssuePageMetaData) (bool, map[string]error) {
 	commit, err := ctx.Repo.GitRepo.GetBranchCommit(ctx, ctx.Repo.Repository.DefaultBranch)
@@ -367,13 +376,6 @@ func NewIssuePost(ctx *context.Context) {
 		return
 	}
 
-	content := form.Content
-	if filename := ctx.Req.Form.Get("template-file"); filename != "" && canLoadTemplateFile(ctx, filename) {
-		if issueTemplate, err := issue_template.UnmarshalFromRepo(ctx, ctx.Repo.GitRepo, ctx.Repo.Repository.DefaultBranch, filename); err == nil && issueTemplate.Type() == api.IssueTemplateTypeYaml {
-			content = issue_template.RenderToMarkdown(issueTemplate, ctx.Req.Form)
-		}
-	}
-
 	issue := &issues_model.Issue{
 		RepoID:      repo.ID,
 		Repo:        repo,
@@ -381,7 +383,7 @@ func NewIssuePost(ctx *context.Context) {
 		PosterID:    ctx.Doer.ID,
 		Poster:      ctx.Doer,
 		MilestoneID: milestoneID,
-		Content:     content,
+		Content:     renderTemplateFileContent(ctx, form.Content),
 		Ref:         form.Ref,
 	}
 

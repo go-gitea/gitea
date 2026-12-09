@@ -237,7 +237,7 @@ func TestUpdateMerger(t *testing.T) {
 	})
 
 	t.Run("ManyPackages", func(t *testing.T) {
-		packages := make([]*UpdatePackage, 50_000)
+		packages := make([]*UpdatePackage, 50000)
 		for i := range packages {
 			packages[i] = pkg("package", strconv.Itoa(i))
 		}

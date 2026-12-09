@@ -10,6 +10,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"sync"
 
 	"gitea.dev/modules/highlight"
 	"gitea.dev/modules/htmlutil"
@@ -49,10 +50,15 @@ func (renderer) SanitizerRules() []setting.MarkupSanitizerRule {
 
 const maxNestingDepth = 100 // go-org recurses on nested blocks and "#+NAME:"/"#+RESULTS:" chains without a limit, a stack overflow kills the process
 
-var (
-	nestingRegexp          = regexp.MustCompile(`(?i)#\+(begin|end)_(\w+)|#\+(name|results):`)
-	nestingContainerRegexp = regexp.MustCompile(`(?i)^(\*+\s|\[fn:[\w-]+\]|\s*:\S+:\s*$|\s*#\+(caption|attr_html):)`) // these parse the following lines as children, so a "#+RESULTS:" among them doesn't end a chain
-)
+var globalVars = sync.OnceValue(func() (ret struct {
+	nestingRegexp          *regexp.Regexp
+	nestingContainerRegexp *regexp.Regexp
+},
+) {
+	ret.nestingRegexp = regexp.MustCompile(`(?i)#\+(begin|end)_(\w+)|#\+(name|results):`)
+	ret.nestingContainerRegexp = regexp.MustCompile(`(?i)^(\*+\s|\[fn:[\w-]+\]|\s*:\S+:\s*$|\s*#\+(caption|attr_html):)`) // these parse the following lines as children, so a "#+RESULTS:" among them doesn't end a chain
+	return ret
+})
 
 // exceedsNestingDepth over-approximates the parser's recursion depth, it also matches inside raw blocks and "#+TITLE:" values which go-org parses again
 func exceedsNestingDepth(content []byte) bool {
@@ -60,13 +66,14 @@ func exceedsNestingDepth(content []byte) bool {
 		name   string
 		weight int
 	}
+	vars := globalVars()
 	var stack []level
 	depth, chain := 0, 0
 	for line := range bytes.Lines(content) {
-		m := nestingRegexp.FindSubmatch(line)
+		m := vars.nestingRegexp.FindSubmatch(line)
 		switch {
 		case m == nil:
-			if !nestingContainerRegexp.Match(line) {
+			if !vars.nestingContainerRegexp.Match(line) {
 				chain = 0
 			}
 		case len(m[3]) > 0:

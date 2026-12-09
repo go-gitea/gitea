@@ -447,8 +447,7 @@ func inspectTarball(data []byte) (hasShrinkwrap, hasInstallScript bool) {
 		case strings.HasSuffix(name, ".gyp"):
 			hasGypFile = true
 		case strings.HasSuffix(name, "/package.json"):
-			// a tarball can repeat an entry and extracting keeps the last one, so only that one is decoded
-			packageJSON.Reset()
+			packageJSON.Reset() // a tarball can repeat an entry, extracting keeps the last one
 			_, _ = packageJSON.ReadFrom(io.LimitReader(tr, maxNpmPackageJSONBytes+1))
 		}
 	}

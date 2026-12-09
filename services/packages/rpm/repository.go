@@ -571,14 +571,6 @@ func buildUpdateInfo(ctx context.Context, pv *packages_model.PackageVersion, upd
 		} else {
 			// Create a shallow copy so we don't mutate the original cached pointer
 			uCopy := *u
-			// Deep copy PkgList and Collections to avoid mutating cache
-			// Note: References is shallow-copied, but safe as long as it remains immutable
-			uCopy.PkgList = make([]*rpm_module.Collection, len(u.PkgList))
-			for i, coll := range u.PkgList {
-				collCopy := *coll
-				collCopy.Packages = append([]*rpm_module.UpdatePackage(nil), coll.Packages...)
-				uCopy.PkgList[i] = &collCopy
-			}
 			updateMap[u.ID] = rpm_module.NewUpdateMerger(&uCopy)
 			mergedUpdates = append(mergedUpdates, &uCopy)
 		}

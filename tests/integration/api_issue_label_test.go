@@ -298,7 +298,7 @@ func TestAPIReplaceIssueLabelsWithLabelNames(t *testing.T) {
 func TestAPIRepoLabelsMilestonesNeedIssuesOrPullsRead(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
-	_, err := db.Exec(t.Context(), "UPDATE team SET authorize = ? WHERE id = ?", perm.AccessModeNone, 2)
+	_, err := db.GetEngine(t.Context()).ID(2).Cols("authorize").Update(&organization.Team{AccessMode: perm.AccessModeNone})
 	require.NoError(t, err)
 	_, err = db.DeleteByBean(t.Context(), &organization.TeamUnit{TeamID: 2, Type: unit.TypePullRequests})
 	require.NoError(t, err)

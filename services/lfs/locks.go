@@ -61,6 +61,7 @@ func GetListLockHandler(ctx *context.Context) {
 		return
 	}
 	repository.MustOwner(ctx)
+
 	ctx.Resp.Header().Set("Content-Type", lfs_module.MediaType)
 
 	cursor, limit := lockListPaging(ctx.FormInt("cursor"), ctx.FormInt("limit"))

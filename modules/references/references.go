@@ -370,13 +370,13 @@ func (f *RenderizableReferenceFinder) FindNumeric(content string, prOnly, crossL
 	contentBytes := util.UnsafeStringToBytes(content)
 	var match []int
 	if !crossLinkOnly {
-		match = f.numeric.find(content, func(content string) []int {
-			return findValidReferenceIndex(globalVars().issueNumericPattern, util.UnsafeStringToBytes(content), 0)
+		match = f.numeric.find(content, func(_content string) []int {
+			return findValidReferenceIndex(globalVars().issueNumericPattern, contentBytes, 0)
 		})
 	}
 	if match == nil {
-		match = f.crossNumeric.find(content, func(content string) []int {
-			return findValidReferenceIndex(globalVars().crossReferenceIssueNumericPattern, util.UnsafeStringToBytes(content), 0)
+		match = f.crossNumeric.find(content, func(_content string) []int {
+			return findValidReferenceIndex(globalVars().crossReferenceIssueNumericPattern, contentBytes, 0)
 		})
 		if match == nil {
 			return nil

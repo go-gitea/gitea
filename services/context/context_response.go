@@ -52,20 +52,6 @@ func isOwnerVisibleToDoer(ctx context.Context, owner, doer *user_model.User) boo
 	return user_model.IsUserVisibleToViewer(ctx, owner, doer) || organization.HasOrgOrUserVisible(ctx, owner, doer) || isSystemDoerOfOwner(ctx, doer, owner.ID)
 }
 
-// RedirectToUser redirect to a differently-named user
-func RedirectToUser(ctx *Base, userName string, user *user_model.User) {
-	redirectPath := strings.Replace(
-		ctx.Req.URL.EscapedPath(),
-		url.PathEscape(userName),
-		url.PathEscape(user.Name),
-		1,
-	)
-	if ctx.Req.URL.RawQuery != "" {
-		redirectPath += "?" + ctx.Req.URL.RawQuery
-	}
-	ctx.Redirect(path.Join(setting.AppSubURL, redirectPath), http.StatusTemporaryRedirect)
-}
-
 // isSystemDoerOfOwner reports whether an Actions or deploy key doer is bound to a repository of ownerID, whose name it already knows
 func isSystemDoerOfOwner(ctx context.Context, doer *user_model.User, ownerID int64) bool {
 	var repoID int64
@@ -83,6 +69,20 @@ func isSystemDoerOfOwner(ctx context.Context, doer *user_model.User, ownerID int
 	}
 	repo, err := repo_model.GetRepositoryByID(ctx, repoID)
 	return err == nil && repo.OwnerID == ownerID
+}
+
+// RedirectToUser redirect to a differently-named user
+func RedirectToUser(ctx *Base, userName string, user *user_model.User) {
+	redirectPath := strings.Replace(
+		ctx.Req.URL.EscapedPath(),
+		url.PathEscape(userName),
+		url.PathEscape(user.Name),
+		1,
+	)
+	if ctx.Req.URL.RawQuery != "" {
+		redirectPath += "?" + ctx.Req.URL.RawQuery
+	}
+	ctx.Redirect(path.Join(setting.AppSubURL, redirectPath), http.StatusTemporaryRedirect)
 }
 
 // RedirectToCurrentSite redirects to first not empty URL which belongs to current site

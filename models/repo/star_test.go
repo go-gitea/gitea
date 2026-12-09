@@ -26,7 +26,7 @@ func TestStargazersAndWatchersHideInvisibleUsers(t *testing.T) {
 	require.NoError(t, repo_model.WatchRepoAuto(t.Context(), hidden, repo, true))
 
 	hasHidden := func(users []*user_model.User) bool {
-		return slices.ContainsFunc(users, func(u *user_model.User) bool { return u.ID == hidden.ID })
+		return slices.ContainsFunc(users, func(user *user_model.User) bool { return user.ID == hidden.ID })
 	}
 	for _, viewer := range []*user_model.User{nil, stranger, admin, hidden} {
 		visible := viewer != nil && (viewer.IsAdmin || viewer.ID == hidden.ID)

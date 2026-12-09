@@ -124,6 +124,19 @@ func GetRequestDataStore(ctx context.Context) RequestDataStore {
 	return nil
 }
 
+func GetOrSetContextValue[T any](ctx context.Context, key any, newValue func() T) T {
+	store := GetRequestDataStore(ctx)
+	if store == nil {
+		return newValue()
+	}
+	if value, ok := store.GetContextValue(key).(T); ok {
+		return value
+	}
+	value := newValue()
+	store.SetContextValue(key, value)
+	return value
+}
+
 type requestContext struct {
 	context.Context
 	RequestDataStore

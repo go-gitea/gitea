@@ -158,7 +158,7 @@ com 88fc37a3c0a4dda553bdcfc80c178a58247f42fb mit
 
 	t.Run("RenderCommitMessageDisplayLimit", func(t *testing.T) {
 		ut := newTestRenderUtils(t)
-		msg := strings.Repeat("👍", 100_000) + "\n" + strings.Repeat("👍", 100_000)
+		msg := strings.Repeat("👍", 100000) + "\n" + strings.Repeat("👍", 100000)
 		assertLimited := func(rendered template.HTML, limit int) {
 			t.Helper()
 			emojiCount := strings.Count(string(rendered), `class="emoji"`)

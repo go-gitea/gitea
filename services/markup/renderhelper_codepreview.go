@@ -105,7 +105,7 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 			break
 		}
 		if previewSize += len(line); previewSize > maxCodePreviewSize {
-			return "", errors.New("code preview is too large")
+			return "", util.ErrorWrap(util.ErrContentTooLarge, "code preview is too large")
 		}
 
 		lineNums = append(lineNums, i)
@@ -121,7 +121,7 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 		lineEscapeStatus[i], hl.FormattedContent = charset.EscapeControlHTML(hl.FormattedContent, webCtx.Base.Locale, charset.EscapeOptionsForView())
 		escapeStatus.Combine(lineEscapeStatus[i])
 		if renderedSize += len(hl.FormattedContent); renderedSize > 8*maxCodePreviewSize { // escaping control characters inflates the source many times
-			return "", errors.New("code preview is too large")
+			return "", util.ErrorWrap(util.ErrContentTooLarge, "code preview is too large")
 		}
 	}
 

@@ -371,6 +371,7 @@ func TestGiteaUploadForkPullRequestHeadInRepository(t *testing.T) {
 	require.NoError(t, (&RepositoryDumper{gitRepo: uploader.gitRepo, prHeadCache: map[string]string{}}).handlePullRequest(ctx, dumpedPR))
 	assert.False(t, uploader.gitRepo.IsBranchExist(ctx, "fork-owner/"+repo.DefaultBranch))
 	assert.Equal(t, headCommitID, dumpedPR.Head.SHA)
+	assert.True(t, dumpedPR.HeadUntrusted)
 }
 
 func TestGiteaUploadReviewCommentsWithoutHead(t *testing.T) {
@@ -428,8 +429,6 @@ func TestGiteaUploadPullRequestFlowUntrustedHead(t *testing.T) {
 		require.NoError(t, err)
 		return gpr.Flow
 	}
-	dumpedFork := newPR("fork-owner", "feature")
-	require.NoError(t, (&RepositoryDumper{}).handlePullRequest(ctx, dumpedFork))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/version":
@@ -449,6 +448,5 @@ func TestGiteaUploadPullRequestFlowUntrustedHead(t *testing.T) {
 	assert.Equal(t, issues_model.PullRequestFlowGithub, flowOf(newPR(repo.OwnerName, "feature")))
 	assert.Equal(t, issues_model.PullRequestFlowAGit, flowOf(newPR("fork-owner", "feature")))
 	assert.Equal(t, issues_model.PullRequestFlowAGit, flowOf(newPR(repo.OwnerName, "refs/pull/1/head")))
-	assert.Equal(t, issues_model.PullRequestFlowAGit, flowOf(dumpedFork))
 	assert.Equal(t, issues_model.PullRequestFlowAGit, flowOf(listedAgit[0]))
 }

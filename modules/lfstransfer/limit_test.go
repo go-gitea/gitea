@@ -20,12 +20,12 @@ type mockBackend struct {
 	uploaded int64
 }
 
-func (b *mockBackend) Batch(_ string, pointers []transfer.BatchItem, _ transfer.Args) ([]transfer.BatchItem, error) {
+func (b *mockBackend) Batch(_op string, pointers []transfer.BatchItem, _args transfer.Args) ([]transfer.BatchItem, error) {
 	b.batches++
 	return pointers, nil
 }
 
-func (b *mockBackend) Upload(_ string, _ int64, r io.Reader, _ transfer.Args) (err error) {
+func (b *mockBackend) Upload(_oid string, _size int64, r io.Reader, _args transfer.Args) (err error) {
 	b.uploaded, err = io.Copy(io.Discard, r)
 	return err
 }

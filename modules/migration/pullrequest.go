@@ -6,6 +6,7 @@ package migration
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"gitea.dev/modules/git"
@@ -48,6 +49,10 @@ func (p *PullRequest) GetContext() DownloaderContext { return p.Context }
 // IsForkPullRequest returns true if the pull request from a forked repository but not the same repository
 func (p *PullRequest) IsForkPullRequest() bool {
 	return p.Head.RepoFullName() != p.Base.RepoFullName()
+}
+
+func (p *PullRequest) HasUntrustedHead() bool {
+	return p.HeadUntrusted || p.IsForkPullRequest() || strings.HasPrefix(p.Head.Ref, git.PullPrefix)
 }
 
 // GetGitHeadRefName returns pull request relative path to head

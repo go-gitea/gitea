@@ -23,18 +23,19 @@ import (
 	repo_service "gitea.dev/services/repository"
 )
 
-// getCollaboratorUser reports users the doer cannot see as not existing, unless they own or already collaborate on the repository
+// getCollaboratorUser hides users the doer cannot see, unless they own or already collaborate on the repository
 func getCollaboratorUser(ctx *context.APIContext, name string) (*user_model.User, error) {
-	u, err := user_model.GetUserByName(ctx, name)
-	if err != nil || u.ID == ctx.Repo.Repository.OwnerID || user_model.IsUserVisibleToViewer(ctx, u, ctx.Doer) {
-		return u, err
+	user, err := user_model.GetUserByName(ctx, name)
+	if err != nil || user.ID == ctx.Repo.Repository.OwnerID || user_model.IsUserVisibleToViewer(ctx, user, ctx.Doer) {
+		return user, err
 	}
-	if isCollaborator, err := repo_model.IsCollaborator(ctx, ctx.Repo.Repository.ID, u.ID); err != nil {
+	isCollaborator, err := repo_model.IsCollaborator(ctx, ctx.Repo.Repository.ID, user.ID)
+	if err != nil {
 		return nil, err
 	} else if !isCollaborator {
 		return nil, user_model.ErrUserNotExist{Name: name}
 	}
-	return u, nil
+	return user, nil
 }
 
 // ListCollaborators list a repository's collaborators
