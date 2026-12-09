@@ -210,6 +210,16 @@ func getRunWorkflowIDs(ctx context.Context, repoID int64, extraCond builder.Cond
 		Find(&ids)
 }
 
+// GetLatestWorkflowRuns returns the latest run on the ref of each workflow per workflow source repo, oldest first
+func GetLatestWorkflowRuns(ctx context.Context, repoID int64, ref string) ([]*ActionRun, error) {
+	runs := make([]*ActionRun, 0, 10)
+	return runs, db.GetEngine(ctx).Where(builder.In("id", builder.Select("MAX(id)").From("action_run").
+		Where(builder.Eq{"repo_id": repoID, "ref": ref}).
+		GroupBy("workflow_id, workflow_repo_id"))).
+		Asc("id").
+		Find(&runs)
+}
+
 // GetActors returns a slice of Actors
 func GetActors(ctx context.Context, repoID int64) ([]*user_model.User, error) {
 	actors := make([]*user_model.User, 0, 10)

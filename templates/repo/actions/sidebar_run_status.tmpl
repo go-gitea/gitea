@@ -1,0 +1,5 @@
+{{if .}}
+	<span class="flex-text-inline tw-shrink-0" data-tooltip-content="{{printf "%s · %s" (ctx.Locale.Tr (printf "actions.status.%s" .Status.String)) (DateUtils.TimeSince .Updated)}}" data-tooltip-render="html">
+		{{template "repo/icons/action_status" (dict "Status" .Status.String "IconVariant" "circle-fill")}}
+	</span>
+{{end}}
