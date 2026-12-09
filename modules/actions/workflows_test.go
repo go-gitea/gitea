@@ -4,6 +4,7 @@
 package actions
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -51,6 +52,39 @@ func TestReadWorkflowEventsStaticErrors(t *testing.T) {
 		_, _, err := readWorkflowEvents([]byte(content))
 		assert.NoError(t, err, content)
 	}
+}
+
+func TestListWorkflowsInDirsLimits(t *testing.T) {
+	workflows := func(ref, content string, count int) git.FastImportCommit {
+		files := make([]git.FastImportFile, count)
+		for i := range files {
+			files[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%04d.yml", i), Content: content}
+		}
+		return git.FastImportCommit{Ref: ref, Files: files}
+	}
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+		workflows("refs/heads/many", "on: push\n", maxWorkflowFiles+10),
+		workflows("refs/heads/large", strings.Repeat("#", 1024*1024), 20),
+		{Ref: "refs/heads/non-blobs", Files: []git.FastImportFile{
+			{Path: ".gitea/workflows/dir.yml/README.md"},
+			{Path: ".gitea/workflows/submodule.yml", Mode: git.EntryModeCommit, Content: strings.Repeat("1", 40)},
+		}},
+	})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+	list := func(branch string) git.Entries {
+		commit, err := gitRepo.GetBranchCommit(t.Context(), branch)
+		require.NoError(t, err)
+		_, entries, err := listWorkflowsInDirs(t.Context(), gitRepo, commit, []string{".gitea/workflows"})
+		require.NoError(t, err)
+		return entries
+	}
+
+	assert.Len(t, list("many"), maxWorkflowFiles)
+	assert.Len(t, list("large"), 16)
+	assert.Empty(t, list("non-blobs"))
 }
 
 func TestIsWorkflow(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -140,5 +141,17 @@ version: invalid`))
 		assert.Equal(t, repositoryURL, pp.Metadata.RepositoryURL)
 		assert.Equal(t, documentationURL, pp.Metadata.DocumentationURL)
 		assert.NotNil(t, pp.Metadata.Pubspec)
+	})
+
+	t.Run("Aliases", func(t *testing.T) {
+		pubspec := "name: dummy\nversion: 1.0.0\nlong: &a " + strings.Repeat("a", 16000)
+		_, err := ParsePubspecMetadata(strings.NewReader(pubspec + "\nlist: [*a, *a]"))
+		assert.NoError(t, err)
+
+		_, err = ParsePubspecMetadata(strings.NewReader(pubspec + "\nlist: [" + strings.Repeat("*a,", 20) + "]"))
+		assert.ErrorIs(t, err, util.ErrInvalidArgument)
+
+		_, err = ParsePubspecMetadata(strings.NewReader("%TAG !e! tag:x\n---\nname: !e!a [x]"))
+		assert.ErrorIs(t, err, util.ErrInvalidArgument)
 	})
 }

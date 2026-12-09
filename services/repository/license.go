@@ -28,6 +28,9 @@ const (
 	// LicenseReuseDir is for REUSE license spec - see https://reuse.software/spec-3.3/
 	// TODO: Surface this version in repo creation
 	LicenseReuseDir = "LICENSES"
+
+	// the classifier keeps several objects per word in memory, the largest known license text is about 43 KiB
+	maxLicenseFilesTotalSize = 1024 * 1024
 )
 
 var (
@@ -174,18 +177,24 @@ func resolveLicenses(ctx context.Context, gitRepo *git.Repository, commit *git.C
 		return nil, fmt.Errorf("ListEntries: %w", err)
 	}
 	licenses := make([]repo_model.DetectedLicense, 0)
+	names := make(container.Set[string])
+	budget := &io.LimitedReader{N: maxLicenseFilesTotalSize}
 	for _, entry := range entries {
+		if budget.N == 0 {
+			break
+		}
 		if !entry.IsRegular() {
 			continue
 		}
-		if !isLicenseFile(entry.Name()) {
+		if !isLicenseFile(entry.Name()) || !names.Add(strings.ToLower(entry.Name())) { // a tree can list every case variant of a name
 			continue
 		}
 		r, err := entry.Blob(gitRepo).DataAsync(ctx)
 		if err != nil {
 			continue
 		}
-		found, err := detectLicense(r)
+		budget.R = r
+		found, err := detectLicense(budget)
 		_ = r.Close()
 		if err != nil {
 			continue

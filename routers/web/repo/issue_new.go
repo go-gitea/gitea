@@ -369,7 +369,7 @@ func NewIssuePost(ctx *context.Context) {
 
 	content := form.Content
 	if filename := ctx.Req.Form.Get("template-file"); filename != "" && canLoadTemplateFile(ctx, filename) {
-		if issueTemplate, err := issue_template.UnmarshalFromRepo(ctx, ctx.Repo.GitRepo, ctx.Repo.Repository.DefaultBranch, filename); err == nil {
+		if issueTemplate, err := issue_template.UnmarshalFromRepo(ctx, ctx.Repo.GitRepo, ctx.Repo.Repository.DefaultBranch, filename); err == nil && issueTemplate.Type() == api.IssueTemplateTypeYaml {
 			content = issue_template.RenderToMarkdown(issueTemplate, ctx.Req.Form)
 		}
 	}

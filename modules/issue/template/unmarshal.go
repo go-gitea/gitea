@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
+	"gitea.dev/modules/yamllimit"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -119,7 +120,7 @@ func unmarshal(filename string, content []byte) (*api.IssueTemplate, error) {
 			}
 		}
 	} else if typ == api.IssueTemplateTypeYaml {
-		if err := yaml.Unmarshal(content, it); err != nil {
+		if err := yamllimit.Unmarshal(content, yamllimit.MaxAliasExpansion, it); err != nil {
 			return nil, fmt.Errorf("yaml unmarshal: %w", err)
 		}
 		if it.About == "" {

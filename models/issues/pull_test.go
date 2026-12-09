@@ -52,6 +52,7 @@ func TestPullRequest(t *testing.T) {
 	t.Run("Migrate_InsertPullRequests", testMigrateInsertPullRequests)
 	t.Run("PullRequestsClosedRecentSortType", testPullRequestsClosedRecentSortType)
 	t.Run("LoadRequestedReviewers", testLoadRequestedReviewers)
+	t.Run("LoadRequestedReviewersTeams", testLoadRequestedReviewersTeams)
 }
 
 func testPullRequestLoadAttributes(t *testing.T) {
@@ -173,6 +174,16 @@ func testLoadRequestedReviewers(t *testing.T) {
 	pull.RequestedReviewers = nil
 	assert.NoError(t, pull.LoadRequestedReviewers(t.Context()))
 	assert.Empty(t, pull.RequestedReviewers)
+}
+
+func testLoadRequestedReviewersTeams(t *testing.T) {
+	pull := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 8})
+	require.NoError(t, pull.LoadIssue(t.Context()))
+	require.NoError(t, db.Insert(t.Context(), &issues_model.Review{Type: issues_model.ReviewTypeRequest, IssueID: pull.IssueID, ReviewerTeamID: unittest.NonexistentID}))
+
+	require.NoError(t, pull.LoadRequestedReviewersTeams(t.Context()))
+	require.Len(t, pull.RequestedReviewersTeams, 1)
+	assert.EqualValues(t, 5, pull.RequestedReviewersTeams[0].ID)
 }
 
 func testPullRequestsOldest(t *testing.T) {

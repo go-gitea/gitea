@@ -77,6 +77,12 @@ func ListWorkflows(ctx context.Context, gitRepo *git.Repository, commit *git.Com
 	return listWorkflowsInDirs(ctx, gitRepo, commit, setting.Actions.WorkflowDirs)
 }
 
+// callers read and parse every listed file, and a small push can list one blob under any number of names
+const (
+	maxWorkflowFiles          = 512
+	maxWorkflowFilesTotalSize = 16 * 1024 * 1024 // repositories with generated workflows reach 11 MiB
+)
+
 func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, dirs []string) (string, git.Entries, error) {
 	var tree *git.Tree
 	var err error
@@ -94,14 +100,20 @@ func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *g
 		return "", nil, nil
 	}
 
-	entries, _, err := tree.ListEntriesRecursiveFast(ctx, gitRepo)
+	entries, _, err := tree.ListEntriesRecursiveWithSizeLimit(ctx, gitRepo, 100*1000, 16*1024*1024) // far below the internal bound, nested trees would otherwise cost seconds per listing
 	if err != nil {
 		return "", nil, err
 	}
 
-	ret := make(git.Entries, 0, len(entries))
+	var totalSize int64
+	ret := make(git.Entries, 0, min(len(entries), maxWorkflowFiles))
 	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), ".yml") || strings.HasSuffix(entry.Name(), ".yaml") {
+		if !entry.IsDir() && !entry.IsSubModule() && (strings.HasSuffix(entry.Name(), ".yml") || strings.HasSuffix(entry.Name(), ".yaml")) {
+			totalSize += entry.GetSize(ctx, gitRepo)
+			if len(ret) >= maxWorkflowFiles || totalSize > maxWorkflowFilesTotalSize {
+				log.Warn("Ignoring workflow %q and the following ones in %q of commit %s: too many or too large workflow files", entry.Name(), workflowDir, commit.ID)
+				break
+			}
 			ret = append(ret, entry)
 		}
 	}

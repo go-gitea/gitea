@@ -13,10 +13,10 @@ import (
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/validation"
+	"gitea.dev/modules/yamllimit"
 
 	"github.com/ProtonMail/go-crypto/openpgp/clearsign"
 	"github.com/hashicorp/go-version"
-	"go.yaml.in/yaml/v4"
 )
 
 var (
@@ -108,12 +108,16 @@ func ParseChartArchive(r io.Reader) (*Metadata, error) {
 
 // ParseChartFile parses a Chart.yaml file to retrieve the metadata of a Helm chart
 func ParseChartFile(r io.Reader) (*Metadata, error) {
+	content, err := io.ReadAll(packages.NewLimitedReader(r, packages.MaxMetadataSize))
+	if err != nil {
+		return nil, err
+	}
 	var metadata *Metadata
-	if err := yaml.NewDecoder(packages.NewLimitedReader(r, packages.MaxMetadataSize)).Decode(&metadata); err != nil {
+	if err := yamllimit.Unmarshal(content, yamllimit.MaxAliasExpansion, &metadata); err != nil {
 		return nil, err
 	}
 
-	if metadata.APIVersion == "" {
+	if metadata == nil || metadata.APIVersion == "" {
 		return nil, ErrInvalidChart
 	}
 
