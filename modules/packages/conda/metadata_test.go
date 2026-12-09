@@ -4,6 +4,7 @@
 package conda
 
 import (
+	"archive/tar"
 	"bytes"
 	"io"
 	"strings"
@@ -59,6 +60,25 @@ func TestParsePackage(t *testing.T) {
 		assert.Equal(t, "name", p.Name)
 		assert.Equal(t, "1.0", p.Version)
 		assert.Empty(t, p.VersionMetadata.ProjectURL)
+	})
+
+	t.Run("DuplicateFiles", func(t *testing.T) {
+		content := `{"name":"name","version":"1.0"}`
+		for _, names := range [][]string{
+			{"info/index.json", "info/index.json"},
+			{"info/about.json", "info/about.json", "info/index.json"},
+		} {
+			var buf bytes.Buffer
+			tw := tar.NewWriter(&buf)
+			for _, name := range names {
+				_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(content))})
+				_, _ = tw.Write([]byte(content))
+			}
+			_ = tw.Close()
+
+			_, err := parsePackageTar(&buf)
+			assert.ErrorIs(t, err, ErrInvalidStructure)
+		}
 	})
 
 	t.Run("InvalidName", func(t *testing.T) {

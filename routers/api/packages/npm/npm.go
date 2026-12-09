@@ -295,13 +295,15 @@ func deprecatePackage(ctx *context.Context, dep *npm_module.PackageDeprecation) 
 	// Run per-version updates in one transaction so a partial failure does
 	// not leave the package in a half-applied state.
 	err := db.WithTx(ctx, func(txCtx std_ctx.Context) error {
-		for version, message := range dep.Versions {
-			pv, err := packages_model.GetVersionByNameAndVersion(txCtx, ctx.Package.Owner.ID, packages_model.TypeNpm, dep.PackageName, version)
-			if err != nil {
-				if errors.Is(err, packages_model.ErrPackageNotExist) {
-					continue
-				}
-				return err
+		// iterate the stored versions, the client can name any number of versions which do not exist
+		pvs, err := packages_model.GetVersionsByPackageName(txCtx, ctx.Package.Owner.ID, packages_model.TypeNpm, dep.PackageName)
+		if err != nil {
+			return err
+		}
+		for _, pv := range pvs {
+			message, ok := dep.Versions[pv.Version]
+			if !ok {
+				continue
 			}
 
 			metadata := &npm_module.Metadata{}

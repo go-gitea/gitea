@@ -4,6 +4,7 @@
 package pub
 
 import (
+	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"strings"
@@ -67,6 +68,21 @@ func TestParsePackage(t *testing.T) {
 		pp, err := ParsePackage(data)
 		assert.Nil(t, pp)
 		assert.ErrorIs(t, err, ErrPubspecFileTooLarge)
+	})
+
+	t.Run("MultiplePubspecFiles", func(t *testing.T) {
+		var buf bytes.Buffer
+		gw := gzip.NewWriter(&buf)
+		tw := tar.NewWriter(gw)
+		for range 2 {
+			_ = tw.WriteHeader(&tar.Header{Name: "pubspec.yaml", Mode: 0o600, Size: int64(len(pubspecContent))})
+			_, _ = tw.Write([]byte(pubspecContent))
+		}
+		_ = tw.Close()
+		_ = gw.Close()
+
+		_, err := ParsePackage(bytes.NewReader(buf.Bytes()))
+		assert.ErrorIs(t, err, ErrMultiplePubspecFiles)
 	})
 
 	t.Run("InvalidPubspecFile", func(t *testing.T) {

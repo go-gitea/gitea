@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	neturl "net/url"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -98,6 +99,13 @@ func TestPackageGeneric(t *testing.T) {
 			req = NewRequestWithBody(t, "PUT", fmt.Sprintf("/api/packages/%s/generic/%s/%s/%s", user.Name, packageName, packageVersion, "inva|id.name"), bytes.NewReader(content)).
 				AddBasicAuth(user.Name)
 			MakeRequest(t, req, http.StatusBadRequest)
+
+			tooLong := strings.Repeat("a", 256)
+			for _, params := range [][3]string{{tooLong, packageVersion, filename}, {packageName, tooLong, filename}, {packageName, packageVersion, tooLong}} {
+				req = NewRequestWithBody(t, "PUT", fmt.Sprintf("/api/packages/%s/generic/%s/%s/%s", user.Name, params[0], params[1], params[2]), bytes.NewReader(content)).
+					AddBasicAuth(user.Name)
+				MakeRequest(t, req, http.StatusBadRequest)
+			}
 		})
 	})
 

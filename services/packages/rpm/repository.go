@@ -562,43 +562,12 @@ func collectUpdateInfoUpdates(pfs []*packages_model.PackageFile, c packageCache)
 // buildUpdateInfo builds the updateinfo.xml file
 func buildUpdateInfo(ctx context.Context, pv *packages_model.PackageVersion, updates []*rpm_module.Update, group string) (*repoData, error) {
 	// Group updates by ID to merge package lists
-	type updateKey struct {
-		ID string
-	}
-	updateMap := make(map[updateKey]*rpm_module.Update)
+	updateMap := make(map[string]*rpm_module.UpdateMerger)
+	var mergedUpdates []*rpm_module.Update
 
 	for _, u := range updates {
-		key := updateKey{ID: u.ID}
-		if existing, ok := updateMap[key]; ok {
-			for _, newColl := range u.PkgList {
-				collFound := false
-				for j, existingColl := range existing.PkgList {
-					if existingColl.Short == newColl.Short {
-						for _, newPkg := range newColl.Packages {
-							pkgFound := false
-							for _, existingPkg := range existingColl.Packages {
-								if existingPkg.Name == newPkg.Name &&
-									existingPkg.Version == newPkg.Version &&
-									existingPkg.Release == newPkg.Release &&
-									existingPkg.Arch == newPkg.Arch {
-									pkgFound = true
-									break
-								}
-							}
-							if !pkgFound {
-								existing.PkgList[j].Packages = append(existing.PkgList[j].Packages, newPkg)
-							}
-						}
-						collFound = true
-						break
-					}
-				}
-				if !collFound {
-					collCopy := *newColl
-					collCopy.Packages = append([]*rpm_module.UpdatePackage(nil), newColl.Packages...)
-					existing.PkgList = append(existing.PkgList, &collCopy)
-				}
-			}
+		if existing, ok := updateMap[u.ID]; ok {
+			existing.MergePkgList(u.PkgList)
 		} else {
 			// Create a shallow copy so we don't mutate the original cached pointer
 			uCopy := *u
@@ -610,14 +579,11 @@ func buildUpdateInfo(ctx context.Context, pv *packages_model.PackageVersion, upd
 				collCopy.Packages = append([]*rpm_module.UpdatePackage(nil), coll.Packages...)
 				uCopy.PkgList[i] = &collCopy
 			}
-			updateMap[key] = &uCopy
+			updateMap[u.ID] = rpm_module.NewUpdateMerger(&uCopy)
+			mergedUpdates = append(mergedUpdates, &uCopy)
 		}
 	}
 
-	var mergedUpdates []*rpm_module.Update
-	for _, u := range updateMap {
-		mergedUpdates = append(mergedUpdates, u)
-	}
 	slices.SortFunc(mergedUpdates, func(a, b *rpm_module.Update) int {
 		return strings.Compare(a.ID, b.ID)
 	})

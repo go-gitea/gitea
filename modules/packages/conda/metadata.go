@@ -146,6 +146,9 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 		}
 
 		if hdr.Name == "info/index.json" {
+			if i != nil {
+				return nil, ErrInvalidStructure
+			}
 			if err := jsonlimit.DecodeWithLimit(tr, packages.MaxMetadataSize, &i); err != nil {
 				return nil, err
 			}
@@ -162,6 +165,9 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 				break // stop loop if both files were found
 			}
 		} else if hdr.Name == "info/about.json" {
+			if a != nil {
+				return nil, ErrInvalidStructure
+			}
 			if err := jsonlimit.DecodeWithLimit(tr, packages.MaxMetadataSize, &a); err != nil {
 				return nil, err
 			}

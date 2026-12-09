@@ -22,6 +22,7 @@ var (
 	ErrInvalidFiles          = util.NewInvalidArgumentErrorf("package contains invalid files")
 	ErrInvalidPdbMagicNumber = util.NewInvalidArgumentErrorf("invalid Portable PDB magic number")
 	ErrMissingPdbStream      = util.NewInvalidArgumentErrorf("missing PDB stream")
+	ErrInvalidPdbStreamName  = util.NewInvalidArgumentErrorf("invalid PDB stream name")
 )
 
 const maxPdbTotalSize = 256 * 1024 * 1024
@@ -142,7 +143,7 @@ func ParseDebugHeaderID(r io.ReadSeeker) (string, error) {
 	read4ByteAlignedString := func(r io.Reader) (string, error) {
 		b := make([]byte, 4)
 		var buf bytes.Buffer
-		for {
+		for buf.Len() < 32 { // ECMA-335 II.24.2.2 limits the stream name to 32 bytes, NUL included
 			if _, err := r.Read(b); err != nil {
 				return "", err
 			}
@@ -152,6 +153,7 @@ func ParseDebugHeaderID(r io.ReadSeeker) (string, error) {
 			}
 			buf.Write(b)
 		}
+		return "", ErrInvalidPdbStreamName
 	}
 
 	for i := 0; i < int(streamCount); i++ {

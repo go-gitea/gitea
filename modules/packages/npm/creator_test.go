@@ -4,11 +4,13 @@
 package npm
 
 import (
+	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"crypto/sha512"
 	"encoding/base64"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -378,6 +380,37 @@ func TestInspectTarball(t *testing.T) {
 		hasShrinkwrap, hasInstaller := inspectTarball([]byte("not a gzip"))
 		assert.False(t, hasShrinkwrap)
 		assert.False(t, hasInstaller)
+	})
+
+	t.Run("repeated package.json", func(t *testing.T) {
+		build := func(manifests ...string) []byte {
+			var buf bytes.Buffer
+			gw := gzip.NewWriter(&buf)
+			tw := tar.NewWriter(gw)
+			for _, manifest := range manifests {
+				hdr := &tar.Header{Name: "package/package.json", Mode: 0o600, Size: int64(len(manifest))}
+				if manifest == "" {
+					hdr.Typeflag, hdr.Linkname = tar.TypeSymlink, "other.json"
+				}
+				_ = tw.WriteHeader(hdr)
+				_, _ = tw.Write([]byte(manifest))
+			}
+			_ = tw.Close()
+			_ = gw.Close()
+			return buf.Bytes()
+		}
+
+		_, hasInstaller := inspectTarball(build(`{"scripts":{"install":"noop"}}`, `{"scripts":{"test":"noop"}}`))
+		assert.False(t, hasInstaller)
+		_, hasInstaller = inspectTarball(build(`{"scripts":{"install":"noop"}}`, ""))
+		assert.True(t, hasInstaller)
+
+		manifest := `{"gypfile":[` + strings.Repeat(`{"":0},`, 1000) + `0]}`
+		single := build(manifest)
+		repeated := build(slices.Repeat([]string{manifest}, 50)...)
+		allocsSingle := testing.AllocsPerRun(1, func() { inspectTarball(single) })
+		allocsRepeated := testing.AllocsPerRun(1, func() { inspectTarball(repeated) })
+		assert.Less(t, allocsRepeated, 2*allocsSingle)
 	})
 
 	t.Run("malformed package.json falls through", func(t *testing.T) {

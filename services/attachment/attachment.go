@@ -16,6 +16,7 @@ import (
 
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
 	"gitea.dev/modules/util"
@@ -28,19 +29,23 @@ func NewAttachment(ctx context.Context, attach *repo_model.Attachment, file io.R
 		return nil, fmt.Errorf("attachment %s should belong to a repository", attach.Name)
 	}
 
-	err := db.WithTx(ctx, func(ctx context.Context) error {
-		attach.UUID = uuid.New().String()
-		hasher := sha256.New()
-		size, err := storage.Attachments.Save(attach.RelativePath(), io.TeeReader(file, hasher), size)
-		if err != nil {
-			return fmt.Errorf("Attachments.Save: %w", err)
-		}
-		attach.Size = size
-		attach.HashSHA256 = hex.EncodeToString(hasher.Sum(nil))
-		return db.Insert(ctx, attach)
-	})
+	// file can be a live request body, so receive it before touching the database to not hold a transaction open
+	attach.UUID = uuid.New().String()
+	hasher := sha256.New()
+	size, err := storage.Attachments.Save(attach.RelativePath(), io.TeeReader(file, hasher), size)
+	if err != nil {
+		return nil, fmt.Errorf("Attachments.Save: %w", err)
+	}
+	attach.Size = size
+	attach.HashSHA256 = hex.EncodeToString(hasher.Sum(nil))
 
-	return attach, err
+	if err := db.Insert(ctx, attach); err != nil {
+		if errDelete := storage.Attachments.Delete(attach.RelativePath()); errDelete != nil {
+			log.Error("Unable to delete attachment file %s: %v", attach.RelativePath(), errDelete)
+		}
+		return nil, err
+	}
+	return attach, nil
 }
 
 type UploaderFile struct {

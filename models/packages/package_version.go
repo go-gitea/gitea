@@ -7,6 +7,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/optional"
@@ -18,6 +19,9 @@ import (
 
 // ErrDuplicatePackageVersion indicates a duplicated package version error
 var ErrDuplicatePackageVersion = util.NewAlreadyExistErrorf("package version already exists")
+
+// ErrPackageVersionTooLong indicates a package version which does not fit into the database column
+var ErrPackageVersionTooLong = util.NewInvalidArgumentErrorf("package version is too long")
 
 func init() {
 	db.RegisterModel(new(PackageVersion))
@@ -46,6 +50,10 @@ func (pv *PackageVersion) IsPrerelease() bool {
 
 // GetOrInsertVersion inserts a version. If the same version exist already ErrDuplicatePackageVersion is returned
 func GetOrInsertVersion(ctx context.Context, pv *PackageVersion) (*PackageVersion, error) {
+	if utf8.RuneCountInString(pv.Version) > maxNameLength {
+		return nil, ErrPackageVersionTooLong
+	}
+
 	e := db.GetEngine(ctx)
 
 	existing := &PackageVersion{}

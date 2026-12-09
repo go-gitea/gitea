@@ -6,9 +6,11 @@ package rpm
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/validation"
 )
@@ -300,4 +302,47 @@ type UpdatePackage struct {
 	Src      string `xml:"src,attr" json:"src"`
 	Version  string `xml:"version,attr" json:"version"`
 	Filename string `xml:"filename" json:"filename"`
+}
+
+// UpdateMerger merges package lists into an update without adding duplicate collections or packages
+type UpdateMerger struct {
+	Update      *Update
+	collections map[string]*Collection // by Collection.Short, the first one wins
+	packages    container.Set[[5]string]
+}
+
+func NewUpdateMerger(u *Update) *UpdateMerger {
+	m := &UpdateMerger{Update: u, collections: map[string]*Collection{}, packages: container.Set[[5]string]{}}
+	for _, coll := range u.PkgList {
+		m.addCollection(coll)
+	}
+	return m
+}
+
+func (m *UpdateMerger) addCollection(coll *Collection) {
+	if _, ok := m.collections[coll.Short]; ok {
+		return
+	}
+	m.collections[coll.Short] = coll
+	for _, pkg := range coll.Packages {
+		m.packages.Add([5]string{coll.Short, pkg.Name, pkg.Version, pkg.Release, pkg.Arch})
+	}
+}
+
+func (m *UpdateMerger) MergePkgList(pkgList []*Collection) {
+	for _, newColl := range pkgList {
+		existing, ok := m.collections[newColl.Short]
+		if !ok {
+			collCopy := *newColl
+			collCopy.Packages = slices.Clone(newColl.Packages)
+			m.Update.PkgList = append(m.Update.PkgList, &collCopy)
+			m.addCollection(&collCopy)
+			continue
+		}
+		for _, newPkg := range newColl.Packages {
+			if m.packages.Add([5]string{newColl.Short, newPkg.Name, newPkg.Version, newPkg.Release, newPkg.Arch}) {
+				existing.Packages = append(existing.Packages, newPkg)
+			}
+		}
+	}
 }

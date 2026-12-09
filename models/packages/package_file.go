@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/timeutil"
@@ -25,6 +26,8 @@ var (
 	ErrDuplicatePackageFile = util.NewAlreadyExistErrorf("package file already exists")
 	// ErrPackageFileNotExist indicates a package file not exist error
 	ErrPackageFileNotExist = util.NewNotExistErrorf("package file does not exist")
+	// ErrPackageFileNameTooLong indicates a package file name which does not fit into the database column
+	ErrPackageFileNameTooLong = util.NewInvalidArgumentErrorf("package file name is too long")
 )
 
 // EmptyFileKey is a named constant for an empty file key
@@ -44,6 +47,10 @@ type PackageFile struct {
 
 // TryInsertFile inserts a file. If the file exists already ErrDuplicatePackageFile is returned
 func TryInsertFile(ctx context.Context, pf *PackageFile) (*PackageFile, error) {
+	if utf8.RuneCountInString(pf.Name) > maxNameLength {
+		return nil, ErrPackageFileNameTooLong
+	}
+
 	e := db.GetEngine(ctx)
 
 	existing := &PackageFile{}
