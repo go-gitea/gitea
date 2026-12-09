@@ -119,6 +119,14 @@ func TestPullMergeQueue(t *testing.T) {
 	backMerge("backmerge/[", http.StatusUnprocessableEntity)
 	assert.Equal(t, "backmerge/**", DecodeJSON(t, backMerge("backmerge/**", http.StatusOK), &api.BranchProtection{}).MergeQueue.BackMergeBranchPatterns)
 	backMerge("", http.StatusOK)
+	retries := func(n, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		return mergeQueueAPI(t, "PATCH", "/branch_protections/master", api.EditBranchProtectionOption{
+			MergeQueue: &api.BranchProtectionMergeQueueOption{FailedCheckRetries: &n},
+		}, status)
+	}
+	retries(6, http.StatusUnprocessableEntity)
+	assert.Equal(t, 1, DecodeJSON(t, retries(1, http.StatusOK), &api.BranchProtection{}).MergeQueue.FailedCheckRetries)
 	headSHA, err := git.GetFullCommitID(ctx, repo, pr.GetGitHeadRefName())
 	require.NoError(t, err)
 	baseSHA, err := git.GetBranchCommitID(ctx, repo, pr.BaseBranch)

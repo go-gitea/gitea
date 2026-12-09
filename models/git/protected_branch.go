@@ -99,6 +99,7 @@ type MergeQueueConfig struct {
 	MinEntriesToMergeWaitMinutes int                        `json:"min_entries_to_merge_wait_minutes,omitzero"`
 	GroupingStrategy             MergeQueueGroupingStrategy `json:"grouping_strategy,omitzero"`
 	CheckResponseTimeoutMinutes  int                        `json:"check_response_timeout_minutes,omitzero"`
+	FailedCheckRetries           int                        `json:"failed_check_retries,omitzero"`
 	TestNeutralFilePatterns      string                     `json:"test_neutral_file_patterns,omitzero"`
 	LandingWorkflow              string                     `json:"landing_workflow,omitzero"`
 	LandingTagPatterns           string                     `json:"landing_tag_patterns,omitzero"`
@@ -209,6 +210,8 @@ func (protectBranch *ProtectedBranch) SetMergeQueue(require bool, cfg MergeQueue
 		return util.NewInvalidArgumentErrorf("merge queue wait time must be between 0 and 360 minutes")
 	case outOfRange(cfg.CheckResponseTimeoutMinutes, 1, 360):
 		return util.NewInvalidArgumentErrorf("merge queue check timeout must be between 1 and 360 minutes")
+	case outOfRange(cfg.FailedCheckRetries, 0, 5):
+		return util.NewInvalidArgumentErrorf("merge queue retries of failed checks must be between 0 and 5")
 	case cfg.GroupingStrategy != MergeQueueGroupingAllGreen && cfg.GroupingStrategy != MergeQueueGroupingHeadGreen:
 		return util.NewInvalidArgumentErrorf("merge queue grouping strategy %q is not supported", cfg.GroupingStrategy)
 	}

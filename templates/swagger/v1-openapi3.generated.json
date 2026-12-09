@@ -3260,6 +3260,12 @@
             "type": "integer",
             "x-go-name": "CheckResponseTimeoutMinutes"
           },
+          "failed_check_retries": {
+            "description": "Times the failed jobs of each merge_group workflow run behind a candidate's failed required check are rerun before the entry is removed",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "FailedCheckRetries"
+          },
           "grouping_strategy": {
             "allOf": [
               {
@@ -3338,6 +3344,12 @@
             "format": "int64",
             "type": "integer",
             "x-go-name": "CheckResponseTimeoutMinutes"
+          },
+          "failed_check_retries": {
+            "description": "Times the failed jobs of each merge_group workflow run behind a candidate's failed required check are rerun before the entry is removed",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "FailedCheckRetries"
           },
           "grouping_strategy": {
             "allOf": [

@@ -27535,6 +27535,12 @@
           "format": "int64",
           "x-go-name": "CheckResponseTimeoutMinutes"
         },
+        "failed_check_retries": {
+          "description": "Times the failed jobs of each merge_group workflow run behind a candidate's failed required check are rerun before the entry is removed",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "FailedCheckRetries"
+        },
         "grouping_strategy": {
           "description": "ALLGREEN requires every entry to pass, HEADGREEN only the last entry of a group",
           "type": "string",
@@ -27619,6 +27625,12 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "CheckResponseTimeoutMinutes"
+        },
+        "failed_check_retries": {
+          "description": "Times the failed jobs of each merge_group workflow run behind a candidate's failed required check are rerun before the entry is removed",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "FailedCheckRetries"
         },
         "grouping_strategy": {
           "description": "ALLGREEN requires every entry to pass, HEADGREEN only the last entry of a group",

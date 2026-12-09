@@ -331,6 +331,7 @@ func SettingsProtectedBranchPost(ctx *context.Context) {
 		MinEntriesToMergeWaitMinutes: f.MergeQueueMinEntriesToMergeWaitMinutes,
 		GroupingStrategy:             util.Iif(f.MergeQueueGroupingStrategy == string(git_model.MergeQueueGroupingAllGreen), git_model.MergeQueueGroupingAllGreen, git_model.MergeQueueGroupingHeadGreen),
 		CheckResponseTimeoutMinutes:  f.MergeQueueCheckResponseTimeoutMinutes,
+		FailedCheckRetries:           f.MergeQueueFailedCheckRetries,
 		TestNeutralFilePatterns:      f.MergeQueueTestNeutralFilePatterns,
 		LandingWorkflow:              strings.TrimSpace(f.MergeQueueLandingWorkflow),
 		LandingTagPatterns:           f.MergeQueueLandingTagPatterns,

@@ -49,9 +49,9 @@ func GetFailedJobsForRerun(allJobs []*actions_model.ActionRunJob) []*actions_mod
 //     or stuck state results from partial progress.
 //
 // Fast validations that can catch failures early (workflow disabled, run not done, etc.) are therefore
-// pushed into validateRerun so we rarely enter createOriginalAttemptForLegacyRun only to fail afterwards.
+// pushed into ValidateRerun so we rarely enter createOriginalAttemptForLegacyRun only to fail afterwards.
 func RerunWorkflowRunJobs(ctx context.Context, repo *repo_model.Repository, run *actions_model.ActionRun, triggerUser *user_model.User, jobsToRerun []*actions_model.ActionRunJob) (*actions_model.ActionRunAttempt, error) {
-	if err := validateRerun(ctx, run, repo, triggerUser, jobsToRerun); err != nil {
+	if err := ValidateRerun(ctx, run, repo, triggerUser, jobsToRerun); err != nil {
 		return nil, err
 	}
 
@@ -68,7 +68,8 @@ func RerunWorkflowRunJobs(ctx context.Context, repo *repo_model.Repository, run 
 	return execRerunPlan(ctx, plan)
 }
 
-func validateRerun(ctx context.Context, run *actions_model.ActionRun, repo *repo_model.Repository, triggerUser *user_model.User, jobsToRerun []*actions_model.ActionRunJob) error {
+// ValidateRerun reports, as an invalid argument, why the jobs of the run can't be rerun.
+func ValidateRerun(ctx context.Context, run *actions_model.ActionRun, repo *repo_model.Repository, triggerUser *user_model.User, jobsToRerun []*actions_model.ActionRunJob) error {
 	if !run.Status.IsDone() {
 		return util.NewInvalidArgumentErrorf("this workflow run is not done")
 	}
@@ -253,6 +254,7 @@ func execRerunPlan(ctx context.Context, plan *rerunPlan) (*actions_model.ActionR
 	var newJobs, newJobsToRerun actions_model.ActionJobList
 	var cancelledConcurrencyJobs []*actions_model.ActionRunJob
 
+	runBefore := *plan.run
 	err = db.WithTx(ctx, func(ctx context.Context) error {
 		newAttemptStatus, jobsToCancel, err := PrepareToStartRunWithConcurrency(ctx, newAttempt)
 		if err != nil {
@@ -393,6 +395,7 @@ func execRerunPlan(ctx context.Context, plan *rerunPlan) (*actions_model.ActionR
 		return nil
 	})
 	if err != nil {
+		*plan.run = runBefore // the caller's run, including its lock version, must match the rolled back row
 		return nil, err
 	}
 

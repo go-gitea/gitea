@@ -196,6 +196,7 @@ type ProtectBranchForm struct {
 	MergeQueueMinEntriesToMergeWaitMinutes int
 	MergeQueueGroupingStrategy             string
 	MergeQueueCheckResponseTimeoutMinutes  int
+	MergeQueueFailedCheckRetries           int
 	MergeQueueTestNeutralFilePatterns      string
 	MergeQueueLandingWorkflow              string
 	MergeQueueLandingTagPatterns           string

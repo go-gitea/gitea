@@ -124,7 +124,7 @@ func (entry *MergeQueueEntry) RestoreInterruptedMerge(ctx context.Context) error
 }
 
 func (entry *MergeQueueEntry) IsBlocked(ctx context.Context, gitRepo *git.Repository, rule *git_model.ProtectedBranch) (bool, error) {
-	if entry.Enqueuer.IsGhost() {
+	if entry.Enqueuer.IsGhost() || !entry.Enqueuer.IsActive || entry.Enqueuer.ProhibitLogin {
 		return true, nil
 	}
 	pr := entry.PullRequest
