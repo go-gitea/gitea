@@ -50,6 +50,15 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 		assert.True(t, perm.CanRead(unit.TypeCode))
 	})
 
+	t.Run("CrossRepo_Public_NoIssuesOrPulls", func(t *testing.T) {
+		perm, err := GetActionsUserRepoPermission(ctx, repo4, actionsUser, 53)
+		require.NoError(t, err)
+		assert.True(t, perm.CanRead(unit.TypeWiki))
+		assert.True(t, perm.CanRead(unit.TypeActions))
+		assert.False(t, perm.CanRead(unit.TypeIssues))
+		assert.False(t, perm.CanRead(unit.TypePullRequests))
+	})
+
 	t.Run("SameRepo_Private", func(t *testing.T) {
 		// Use Task 53 which is already in Repo 2 (Private)
 		task53 := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionTask{ID: 53})
@@ -74,6 +83,12 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 		require.NoError(t, err)
 
 		// Should NOT have access to the private repo.
+		assert.False(t, perm.CanRead(unit.TypeCode))
+
+		forkedIntoActions := *repo15
+		forkedIntoActions.OwnerID, forkedIntoActions.Owner = actionsUser.ID, actionsUser
+		perm, err = GetActionsUserRepoPermission(ctx, &forkedIntoActions, actionsUser, task53.ID)
+		require.NoError(t, err)
 		assert.False(t, perm.CanRead(unit.TypeCode))
 	})
 

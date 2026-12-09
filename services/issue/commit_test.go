@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	activities_model "gitea.dev/models/activities"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -307,6 +308,18 @@ func TestUpdateIssuesCommit_AnotherRepoNoPermission(t *testing.T) {
 	unittest.AssertNotExistsBean(t, commentBean2)
 	unittest.AssertNotExistsBean(t, issueBean, "is_closed=1")
 	unittest.CheckConsistencyFor(t, &activities_model.Action{})
+}
+
+func TestUpdateIssuesCommit_ActionsUserInPushedRepoOnly(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+	_, err := db.GetEngine(t.Context()).In("id", 1, 7).Cols("poster_id").Update(&issues_model.Issue{PosterID: user_model.ActionsUserID})
+	require.NoError(t, err)
+
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
+	pushCommits := []*repository.PushCommit{{Sha1: "abcdef5", Message: "close user2/repo1#1, close #2"}}
+	assert.NoError(t, UpdateIssuesCommit(t.Context(), user_model.NewActionsUser(), repo, pushCommits, repo.DefaultBranch, new(int)))
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, IssueID: 1})
+	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 7}, "is_closed=1")
 }
 
 func TestUpdateIssuesCommit_SelfReference(t *testing.T) {

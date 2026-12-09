@@ -441,7 +441,7 @@ func DeletePullReview(ctx *context.APIContext) {
 		ctx.APIErrorNotFound()
 		return
 	}
-	if !ctx.Doer.IsAdmin && ctx.Doer.ID != review.ReviewerID {
+	if !ctx.Doer.IsAdmin && (ctx.Doer.ID != review.ReviewerID || (ctx.Doer.ID <= 0 && !ctx.Repo.Permission.CanWriteIssuesOrPulls(true))) { // a system user's ID is shared, so it also needs write
 		ctx.APIError(http.StatusForbidden, "no permission to delete comment")
 		return
 	}
@@ -776,10 +776,11 @@ func preparePullReviewType(ctx *context.APIContext, pr *issues_model.PullRequest
 		return issues_model.ReviewTypeUnknown
 	}
 
+	isOwnPull := pr.Issue.OriginalAuthorID == 0 && pr.Issue.PosterID == ctx.Doer.ID // not IsPoster, which never matches system users
 	switch event {
 	case api.ReviewStateApproved:
 		// can not approve your own PR
-		if pr.Issue.IsPoster(ctx.Doer.ID) {
+		if isOwnPull {
 			ctx.APIError(http.StatusUnprocessableEntity, "approve your own pull is not allowed")
 			return issues_model.ReviewTypeUnknown
 		}
@@ -787,7 +788,7 @@ func preparePullReviewType(ctx *context.APIContext, pr *issues_model.PullRequest
 
 	case api.ReviewStateRequestChanges:
 		// can not reject your own PR
-		if pr.Issue.IsPoster(ctx.Doer.ID) {
+		if isOwnPull {
 			ctx.APIError(http.StatusUnprocessableEntity, "reject your own pull is not allowed")
 			return issues_model.ReviewTypeUnknown
 		}

@@ -214,6 +214,9 @@ func repoAssignment() func(ctx *context.APIContext) {
 					ctx.APIErrorInternal(err)
 					return
 				}
+				if ctx.Req.Method != http.MethodGet && ctx.Req.Method != http.MethodHead {
+					ctx.Repo.Permission = ctx.Repo.Permission.WithoutPublicIssuesAndPulls() // every job token is the same user, so the public repo read must not let jobs post as it
+				}
 			}
 			if contextCache := cache.GetContextCache(ctx); contextCache != nil {
 				contextCache.Put(cachegroup.RepoUserPermission, access_model.RepoUserPermissionCacheKey(repo.ID, ctx.Doer), ctx.Repo.Permission)

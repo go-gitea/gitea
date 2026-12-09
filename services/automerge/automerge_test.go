@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/test"
@@ -79,4 +81,15 @@ func TestAutoMergeDisabledOrCanceled(t *testing.T) {
 	poster := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: pr.Issue.PosterID})
 	require.NoError(t, CancelScheduledAutoMerge(t.Context(), poster, pr, access_model.Permission{}))
 	unittest.AssertNotExistsBean(t, &pull_model.AutoMerge{PullID: pr.ID})
+
+	require.NoError(t, ScheduleAutoMerge(t.Context(), writer, pr, repo_model.MergeStyleMerge, "title", false))
+	pr.Issue.PosterID = user_model.ActionsUserID
+	require.Error(t, CancelScheduledAutoMerge(t.Context(), user_model.NewActionsUser(), pr, access_model.Permission{}))
+	var pullsWriter access_model.Permission
+	pullsWriter.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypePullRequests}}, perm.AccessModeWrite)
+	require.NoError(t, CancelScheduledAutoMerge(t.Context(), user_model.NewActionsUser(), pr, pullsWriter))
+	unittest.AssertNotExistsBean(t, &pull_model.AutoMerge{PullID: pr.ID})
+
+	require.NoError(t, ScheduleAutoMerge(t.Context(), user_model.NewActionsUser(), pr, repo_model.MergeStyleMerge, "title", false))
+	require.Error(t, CancelScheduledAutoMerge(t.Context(), user_model.NewActionsUser(), pr, access_model.Permission{}))
 }

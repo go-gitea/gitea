@@ -17,6 +17,7 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
@@ -314,4 +315,14 @@ func TestProcessQueueMissingHeads(t *testing.T) {
 	require.NoError(t, processQueue(ctx, repo.ID, missingRepo.BaseBranch))
 	assertRemoved(t, missingRepo, issues_model.MergeQueueRemovedHeadChanged)
 	assertRemoved(t, missingRef, issues_model.MergeQueueRemovedHeadChanged)
+}
+
+func TestDequeueByActionsUser(t *testing.T) {
+	entry := queueWithPendingChecks(t).entries[0]
+	_, err := db.GetEngine(t.Context()).ID(entry.ID).Cols("enqueuer_id").Update(&pull_model.MergeQueueEntry{EnqueuerID: user_model.ActionsUserID})
+	require.NoError(t, err)
+	require.Error(t, Dequeue(t.Context(), user_model.NewActionsUser(), access_model.Permission{}, entry.PullRequest))
+	var pullsWriter access_model.Permission
+	pullsWriter.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypePullRequests}}, perm.AccessModeWrite)
+	require.NoError(t, Dequeue(t.Context(), user_model.NewActionsUser(), pullsWriter, entry.PullRequest))
 }

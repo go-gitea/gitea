@@ -112,6 +112,9 @@ func TestGetCurrentReview(t *testing.T) {
 	assert.Error(t, err)
 	assert.True(t, issues_model.IsErrReviewNotExist(err))
 	assert.Nil(t, review2)
+
+	_, err = issues_model.GetCurrentReview(t.Context(), user_model.NewActionsUser(), issue)
+	assert.True(t, issues_model.IsErrReviewNotExist(err))
 }
 
 func TestCreateReview(t *testing.T) {

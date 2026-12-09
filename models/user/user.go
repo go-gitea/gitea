@@ -314,10 +314,10 @@ func (u *User) CanEditGitHook() bool {
 	return !setting.DisableGitHooks && (u.IsAdmin || u.AllowGitHook)
 }
 
-// CanForkRepoIn ONLY checks repository count limit
+// CanForkRepoIn ONLY checks repository count limit or whether doer and owner are real users
 func (u *User) CanForkRepoIn(owner *User) bool {
 	if setting.Repository.AllowForkWithoutMaximumLimit {
-		return true
+		return u.ID > 0 && owner.ID > 0
 	}
 	return u.CanCreateRepoIn(owner)
 }

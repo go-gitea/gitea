@@ -12,7 +12,9 @@ import (
 
 	auth_model "gitea.dev/models/auth"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
@@ -231,5 +233,25 @@ func TestAgitPullPush(t *testing.T) {
 				}
 			})
 		}
+
+		t.Run("ActionsJobToken", func(t *testing.T) {
+			repoToken := createActionTaskWithPermission(t, 1, unit.TypeCode, perm.AccessModeWrite).Token
+			readToken := createActionTaskWithPermission(t, 1, unit.TypePullRequests, perm.AccessModeRead).Token
+			gitURL := url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/user2/repo1.git"}
+			dstPath := t.TempDir()
+			doGitClone(dstPath, &gitURL)(t)
+			pushNewCommit := func(token, topic string) error {
+				_, err := generateCommitWithNewData(t.Context(), testFileSizeSmall, dstPath, "user2@example.com", "User Two", "deps-")
+				assert.NoError(t, err)
+				gitURL.User = url.UserPassword("gitea-actions", token)
+				return gitcmd.NewCommand("push").AddDynamicArguments(gitURL.String(), "HEAD:refs/for/master/"+topic).WithDir(dstPath).RunWithStderr(t.Context())
+			}
+
+			assert.NoError(t, pushNewCommit(repoToken, "deps"))
+			assert.ErrorContains(t, pushNewCommit(createActionTask(t, 1, true).Token, "deps"), "User permission denied for creating pull-request.")
+			assert.ErrorContains(t, pushNewCommit(readToken, "deps"), "User permission denied for updating pull-request.")
+			assert.NoError(t, pushNewCommit(readToken, "read"))
+			assert.NoError(t, pushNewCommit(repoToken, "deps"))
+		})
 	})
 }

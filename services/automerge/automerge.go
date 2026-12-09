@@ -97,7 +97,7 @@ func CancelScheduledAutoMerge(ctx context.Context, doer *user_model.User, pull *
 	if err := pull.LoadIssue(ctx); err != nil {
 		return err
 	}
-	if doer.ID != autoMerge.DoerID && !pull.Issue.IsPoster(doer.ID) {
+	if !(doer.ID == autoMerge.DoerID || pull.Issue.IsPoster(doer.ID) || (doer.ID <= 0 && pull.Issue.PosterID == doer.ID)) || (doer.ID <= 0 && !perm.CanWriteIssuesOrPulls(true)) { // a system user's ID is shared, so it also needs write
 		if allowed, err := pull_service.IsUserAllowedToMerge(ctx, pull, perm, doer); err != nil {
 			return err
 		} else if !allowed {

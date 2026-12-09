@@ -37,6 +37,8 @@ type Permission struct {
 
 	isCollaborator bool
 	orgRepoTeams   []*organization.Team
+
+	publicIssuesAndPulls []unit.Type // issues and pulls an Actions job reads only because the repo is public
 }
 
 // IsOwner returns true if current user is the owner of repository.
@@ -168,6 +170,16 @@ func (p *Permission) CanWriteIssuesOrPulls(isPull bool) bool {
 	return p.CanWrite(unit.TypeIssues)
 }
 
+// WithoutPublicIssuesAndPulls drops the issues and pulls read an Actions job only has because the repo is public, since read lets it post there
+func (p *Permission) WithoutPublicIssuesAndPulls() Permission {
+	ret := *p
+	ret.unitsMode = maps.Clone(p.unitsMode)
+	for _, unitType := range p.publicIssuesAndPulls {
+		ret.unitsMode[unitType] = perm_model.AccessModeNone
+	}
+	return ret
+}
+
 func (p *Permission) ReadableUnitTypes() []unit.Type {
 	types := make([]unit.Type, 0, len(p.units))
 	for _, u := range p.units {
@@ -276,6 +288,9 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 	if actionsUser.ID != user_model.ActionsUserID {
 		return perm, errors.New("api GetActionsUserRepoPermission can only be called by the actions user")
 	}
+	if repo.OwnerID <= 0 {
+		return perm, nil // every job token would own repos forked into the Actions user
+	}
 	task, err := actions_model.GetTaskByID(ctx, taskID)
 	if err != nil {
 		return perm, err
@@ -334,7 +349,13 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 		// Public repo allows read access, increase permissions to at least read
 		// Otherwise you cannot access your own repository if your permissions are set to none but the repository is public
 		for _, u := range repo.Units {
+			if task.RepoID != repo.ID && (u.Type == unit.TypeIssues || u.Type == unit.TypePullRequests) {
+				continue // every job token is the same user, reading other repos' issues or pulls lets it post as that user
+			}
 			if botPerm.CanRead(u.Type) {
+				if (u.Type == unit.TypeIssues || u.Type == unit.TypePullRequests) && maxPerm.unitsMode[u.Type] < perm_model.AccessModeRead {
+					maxPerm.publicIssuesAndPulls = append(maxPerm.publicIssuesAndPulls, u.Type)
+				}
 				maxPerm.unitsMode[u.Type] = max(maxPerm.unitsMode[u.Type], perm_model.AccessModeRead)
 			}
 		}

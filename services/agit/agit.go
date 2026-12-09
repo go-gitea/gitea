@@ -15,6 +15,7 @@ import (
 	"gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
@@ -210,6 +211,16 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 				URL:               fmt.Sprintf("%s/pulls/%d", repo.HTMLURL(), pr.Index),
 				ShouldShowMessage: setting.Git.PullRequestPushMessage && repo.AllowsPulls(ctx),
 				HeadBranch:        headBranch,
+			})
+			continue
+		}
+
+		if pusher.ID <= 0 && !perm.CanWrite(unit.TypeCode) && !perm.CanWrite(unit.TypePullRequests) { // every job token pushes as the Actions user, so its head branch proves no authorship
+			results = append(results, private.HookProcReceiveRefResult{
+				OriginalRef: opts.RefFullNames[i],
+				OldOID:      opts.OldCommitIDs[i],
+				NewOID:      opts.NewCommitIDs[i],
+				Err:         "User permission denied for updating pull-request.",
 			})
 			continue
 		}

@@ -92,7 +92,7 @@ func packageAssignment(ctx *packageAssignmentCtx, errCb func(error)) *Package {
 }
 
 func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (perm.AccessMode, error) {
-	if !user_model.DoerTokenAllowsOwner(doer, pkgOwner) {
+	if pkgOwner.ID <= 0 || !user_model.DoerTokenAllowsOwner(doer, pkgOwner) { // fake users own no packages, userAssignment resolves the Actions user to a job token's doer
 		return perm.AccessModeNone, nil
 	}
 	if user_model.DoerIsSiteAdminFullAccess(doer) {

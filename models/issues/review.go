@@ -924,7 +924,7 @@ func CanMarkConversation(ctx context.Context, issue *Issue, doer *user_model.Use
 	if issue.Repo.IsArchived {
 		return false, nil
 	}
-	if doer.ID == issue.PosterID || doerPerm.CanWrite(unit.TypePullRequests) {
+	if issue.IsPoster(doer.ID) || doerPerm.CanWrite(unit.TypePullRequests) {
 		return true, nil
 	}
 	return IsOfficialReviewer(ctx, issue, doer)

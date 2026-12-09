@@ -135,7 +135,7 @@ func Dequeue(ctx context.Context, doer *user_model.User, perm access_model.Permi
 		return err
 	}
 	return updateQueuedEntry(ctx, pr, func(ctx context.Context, entry *pull_model.MergeQueueEntry) error {
-		if doer.ID != entry.EnqueuerID && !pr.Issue.IsPoster(doer.ID) {
+		if !(doer.ID == entry.EnqueuerID || pr.Issue.IsPoster(doer.ID) || (doer.ID <= 0 && pr.Issue.PosterID == doer.ID)) || (doer.ID <= 0 && !perm.CanWriteIssuesOrPulls(true)) { // a system user's ID is shared, so it also needs write
 			if allowed, err := pull_service.IsUserAllowedToMerge(ctx, pr, perm, doer); err != nil {
 				return err
 			} else if !allowed {

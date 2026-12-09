@@ -64,9 +64,12 @@ func (ctx *preReceiveContext) assertCanWriteRef(refFullName git.RefName) bool {
 }
 
 func assertCanCreatePullRequest(ctx *gitea_context.PrivateContext, opts *private.HookOptions) bool {
-	canReadPullRequests := ctx.Repo.Permission.CanRead(unit.TypePullRequests)
-	if !canReadPullRequests || opts.IsWiki {
-		ctx.PrivateUserErrorf(http.StatusForbidden, "%s", util.Iif(canReadPullRequests, "Pull requests are not supported on the wiki.", "User permission denied for creating pull-request."))
+	perm := ctx.Repo.Permission
+	tokenPerm := perm.WithoutPublicIssuesAndPulls()
+	canCreatePullRequests := tokenPerm.CanRead(unit.TypePullRequests) ||
+		(perm.CanRead(unit.TypePullRequests) && perm.CanWrite(unit.TypeCode)) // every job token pushes as the same user, so pulls read that only comes from a public repo needs code write
+	if !canCreatePullRequests || opts.IsWiki {
+		ctx.PrivateUserErrorf(http.StatusForbidden, "%s", util.Iif(canCreatePullRequests, "Pull requests are not supported on the wiki.", "User permission denied for creating pull-request."))
 		return false
 	}
 	return true
