@@ -5,6 +5,7 @@ package lfs
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -145,6 +146,22 @@ func (c *HTTPClient) performOperation(ctx context.Context, ref string, objects [
 		return err
 	}
 
+	// the callbacks store and send content by pointer, so only the requested pointers are passed on
+	requested := make(map[string]Pointer, len(objects))
+	for _, p := range objects {
+		requested[p.Oid] = p
+	}
+	for _, object := range result.Objects {
+		if object == nil {
+			return errors.New("invalid object in batch response")
+		}
+		p, ok := requested[object.Oid]
+		if !ok {
+			return errors.New("unrequested object in batch response")
+		}
+		object.Pointer = p
+	}
+
 	transferAdapter, ok := c.transfers[result.Transfer]
 	if !ok {
 		return fmt.Errorf("TransferAdapter not found: %s", result.Transfer)
@@ -193,8 +210,8 @@ func performSingleOperation(ctx context.Context, object *ObjectResponse, dc Down
 			return nil
 		}
 
-		link, ok := object.Actions["upload"]
-		if !ok {
+		link := object.Actions["upload"]
+		if link == nil {
 			return errors.New("missing action 'upload'")
 		}
 
@@ -208,19 +225,14 @@ func performSingleOperation(ctx context.Context, object *ObjectResponse, dc Down
 			return err
 		}
 
-		link, ok = object.Actions["verify"]
-		if ok {
+		if link := object.Actions["verify"]; link != nil {
 			if err := transferAdapter.Verify(ctx, link, object.Pointer); err != nil {
 				return err
 			}
 		}
 	} else {
-		link, ok := object.Actions["download"]
-		if !ok {
-			// no actions block in response, try legacy response schema
-			link, ok = object.Links["download"]
-		}
-		if !ok {
+		link := cmp.Or(object.Actions["download"], object.Links["download"]) // fall back to the legacy response schema
+		if link == nil {
 			log.Debug("%+v", object)
 			return errors.New("missing action 'download'")
 		}

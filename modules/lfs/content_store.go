@@ -51,6 +51,13 @@ func (s *ContentStore) Put(pointer Pointer, r io.Reader) error {
 	// Wrap the provided reader with an inline hashing and size checker
 	wrappedRd := newHashingReader(pointer.Size, pointer.Oid, r)
 
+	// some storages (e.g. MinIO) don't read anything for an empty object, so verify it before saving
+	if pointer.Size == 0 {
+		if _, err := io.Copy(io.Discard, wrappedRd); err != nil {
+			return err
+		}
+	}
+
 	// now pass the wrapped reader to Save - if there is a size mismatch or hash mismatch then
 	// the errors returned by the newHashingReader should percolate up to here
 	written, err := s.ObjectStorage.Save(p, wrappedRd, pointer.Size)
@@ -67,8 +74,8 @@ func (s *ContentStore) Put(pointer Pointer, r io.Reader) error {
 		err = ErrSizeMismatch
 	}
 
-	// if the upload failed, try to delete the file
-	if err != nil {
+	// if the upload failed, try to delete the file, unless it holds exactly the verified content
+	if err != nil && !(wrappedRd.verified && written == pointer.Size) {
 		if errDel := s.ObjectStorage.Delete(p); errDel != nil {
 			log.Error("Cleaning the LFS OID[%s] failed: %v", pointer.Oid, errDel)
 		}
@@ -118,6 +125,7 @@ type hashingReader struct {
 	hash         hash.Hash
 	expectedHash string
 	lastError    error
+	verified     bool
 }
 
 // recordError records the last error during the Save operation
@@ -142,14 +150,16 @@ func (r *hashingReader) Read(b []byte) (int, error) {
 	}
 
 	if errors.Is(err, io.EOF) || r.currentSize >= r.expectedSize {
+		// withhold the final bytes, MinIO ignores an error returned with them and would overwrite the shared OID object
 		if r.currentSize != r.expectedSize {
-			return n, r.recordError(ErrSizeMismatch)
+			return 0, r.recordError(ErrSizeMismatch)
 		}
 
 		shaStr := hex.EncodeToString(r.hash.Sum(nil))
 		if shaStr != r.expectedHash {
-			return n, r.recordError(ErrHashMismatch)
+			return 0, r.recordError(ErrHashMismatch)
 		}
+		r.verified = true
 	}
 
 	return n, r.recordError(err)

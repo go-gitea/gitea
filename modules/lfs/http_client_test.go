@@ -42,7 +42,7 @@ func (a *DummyTransferAdapter) Verify(ctx context.Context, l *Link, p Pointer) e
 	return nil
 }
 
-func lfsTestRoundtripHandler(req *http.Request) *http.Response {
+func lfsTestRoundtripHandler(req *http.Request, p Pointer) *http.Response {
 	var batchResponse *BatchResponse
 	url := req.URL.String()
 
@@ -162,6 +162,9 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 		return nil
 	}
 
+	for _, object := range batchResponse.Objects {
+		object.Pointer = p
+	}
 	payload := new(bytes.Buffer)
 	json.NewEncoder(payload).Encode(batchResponse)
 
@@ -237,7 +240,7 @@ func TestHTTPClientTransfers(t *testing.T) {
 				assert.Equal(t, p.Oid, batchRequest.Objects[0].Oid)
 				assert.Equal(t, p.Size, batchRequest.Objects[0].Size)
 
-				return lfsTestRoundtripHandler(req)
+				return lfsTestRoundtripHandler(req, p)
 			})}
 			dummy := &DummyTransferAdapter{}
 
@@ -278,6 +281,56 @@ func TestHTTPClientTransfers(t *testing.T) {
 						assert.NoError(t, err)
 					}
 				})
+			}
+		})
+	}
+}
+
+func TestHTTPClientInvalidBatchResponse(t *testing.T) {
+	defer test.MockVariableValue(&setting.LFSClient.BatchOperationConcurrency, 8)()
+	p := Pointer{Oid: "fb8f7d8435968c4f82a726a92395be4d16f2f63116caf36c8ad35c60831ab041", Size: 6}
+	object := `{"oid":"` + p.Oid + `","size":6,`
+
+	for _, testCase := range []struct {
+		operation     string
+		response      string
+		expectedError string
+	}{
+		{"download", `{"objects":[null]}`, "invalid object in batch response"},
+		{"download", `{"objects":[{"oid":"a","actions":{"download":{"href":"https://lfs.io/download"}}}]}`, "unrequested object in batch response"},
+		{"download", `{"objects":[` + object + `"actions":{"download":null}}]}`, "missing action 'download'"},
+		{"download", `{"objects":[{"oid":"` + p.Oid + `","size":999,"actions":{"download":{"href":"https://lfs.io/download"}}}]}`, ""},
+		{"upload", `{"objects":[` + object + `"actions":{"upload":null}}]}`, "missing action 'upload'"},
+		{"upload", `{"objects":[` + object + `"actions":{"upload":{"href":"https://lfs.io/upload"},"verify":null}}]}`, ""},
+	} {
+		t.Run(testCase.operation+testCase.response, func(t *testing.T) {
+			hc := &http.Client{Transport: RoundTripFunc(func(req *http.Request) *http.Response {
+				if req.Method == http.MethodPost {
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(testCase.response))}
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}
+			})}
+			client := &HTTPClient{
+				client:    hc,
+				endpoint:  "https://lfs.io",
+				transfers: map[string]TransferAdapter{"basic": &BasicTransferAdapter{hc}},
+			}
+
+			var err error
+			if testCase.operation == "download" {
+				err = client.Download(t.Context(), "", []Pointer{p}, func(downloaded Pointer, content io.ReadCloser, objectError error) error {
+					assert.Equal(t, p, downloaded)
+					return objectError
+				})
+			} else {
+				err = client.Upload(t.Context(), []Pointer{p}, func(p Pointer, objectError error) (io.ReadCloser, error) {
+					return io.NopCloser(strings.NewReader("dummy\n")), objectError
+				})
+			}
+			if testCase.expectedError == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.ErrorContains(t, err, testCase.expectedError)
 			}
 		})
 	}

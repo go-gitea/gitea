@@ -314,6 +314,7 @@ func UploadHandler(ctx *context.Context) {
 	var err error
 	if p.Size, err = strconv.ParseInt(ctx.PathParam("size"), 10, 64); err != nil {
 		writeStatusMessage(ctx, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
 
 	if !p.IsValid() {
@@ -324,6 +325,12 @@ func UploadHandler(ctx *context.Context) {
 
 	repository := getAuthenticatedRepository(ctx, rc, false, true)
 	if repository == nil {
+		return
+	}
+
+	// the batch API only withholds the upload link, a client can still send the upload directly
+	if setting.LFS.MaxFileSize > 0 && p.Size > setting.LFS.MaxFileSize {
+		writeStatusMessage(ctx, http.StatusUnprocessableEntity, fmt.Sprintf("Size must be less than or equal to %d", setting.LFS.MaxFileSize))
 		return
 	}
 

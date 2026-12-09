@@ -129,6 +129,10 @@ func (g *GiteaBackend) Batch(_ string, pointers []transfer.BatchItem, args trans
 				item.Present = false
 			}
 		case opUpload:
+			// the SSH protocol has no per-object errors, and a noop would make the client skip the rejected object
+			if obj.Error != nil {
+				return nil, fmt.Errorf("%w: %s", transfer.ErrForbidden, obj.Error.Message)
+			}
 			if action, ok := obj.Actions[actionUpload]; ok {
 				item.Present = false
 				idMap := obj.Actions

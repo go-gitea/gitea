@@ -20,6 +20,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
@@ -78,6 +79,13 @@ func testEditorCreateFile(t *testing.T) {
 		"commit_choice":   "commit-to-new-branch",
 		"new_branch_name": "master",
 	}, `Branch "master" already exists in this repository.`)
+
+	defer test.MockVariableValue(&setting.LFS.MaxFileSize, 2)()
+	testEditorActionPostRequestError(t, session, "/user2/lfs/_new/master/", map[string]string{
+		"tree_path":     "too-big.bin",
+		"content":       "Content",
+		"commit_choice": "direct",
+	}, `LFS file "too-big.bin" exceeds limit 2`)
 }
 
 func testCreateFile(t *testing.T, session *TestSession, user, repo, baseBranchName, newBranchName, filePath, content string) {

@@ -510,6 +510,10 @@ func modifyFile(ctx context.Context, t *TemporaryUploadRepository, file *ChangeR
 	}
 	defer writeObjectRet.LfsContent.Close()
 
+	if setting.LFS.MaxFileSize > 0 && writeObjectRet.LfsPointer.Size > setting.LFS.MaxFileSize {
+		return nil, util.ErrorWrap(util.ErrContentTooLarge, "LFS file %q exceeds limit %d", file.Options.treePath, setting.LFS.MaxFileSize)
+	}
+
 	// Now we must store the content into an LFS object
 	lfsMetaObject, err := git_model.NewLFSMetaObject(ctx, repoID, writeObjectRet.LfsPointer)
 	if err != nil {
