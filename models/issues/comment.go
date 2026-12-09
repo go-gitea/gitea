@@ -201,7 +201,7 @@ func (t CommentType) HasAttachmentSupport() bool {
 
 func (t CommentType) HasMailReplySupport() bool {
 	switch t {
-	case CommentTypeComment, CommentTypeCode, CommentTypeReview, CommentTypeDismissReview, CommentTypeReopen, CommentTypeClose, CommentTypeMergePull, CommentTypeAssignees:
+	case CommentTypeComment, CommentTypeCode, CommentTypeReview, CommentTypeDismissReview, CommentTypeReopen, CommentTypeClose, CommentTypeMergePull, CommentTypeAssignees, CommentTypePRRemovedFromMergeQueue:
 		return true
 	}
 	return false
@@ -1312,6 +1312,21 @@ const (
 	MergeQueueRemovedBaseDeleted   MergeQueueRemovalReason = "base_deleted"
 	MergeQueueRemovedCleared       MergeQueueRemovalReason = "queue_cleared"
 )
+
+// GetLatestIssueCommentByType returns the issue's newest comment of the type, nil if there is none.
+func GetLatestIssueCommentByType(ctx context.Context, issueID int64, tp CommentType) (*Comment, error) {
+	comment := &Comment{}
+	has, err := db.GetEngine(ctx).Where("issue_id = ? AND type = ?", issueID, tp).Desc("id").Get(comment)
+	if err != nil || !has {
+		return nil, err
+	}
+	return comment, nil
+}
+
+// NotifiesAuthor reports whether the queue removed the pull request on its own, so its author and enqueuer hear why.
+func (r MergeQueueRemovalReason) NotifiesAuthor() bool {
+	return slices.Contains([]MergeQueueRemovalReason{MergeQueueRemovedChecksFailed, MergeQueueRemovedChecksTimeout, MergeQueueRemovedConflict, MergeQueueRemovedNotMergeable}, r)
+}
 
 // RemapExternalUser ExternalUserRemappable interface
 func (c *Comment) RemapExternalUser(externalName string, externalID, userID int64) error {

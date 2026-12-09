@@ -15,6 +15,7 @@ import (
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/queue"
+	api "gitea.dev/modules/structs"
 	notify_service "gitea.dev/services/notify"
 )
 
@@ -241,6 +242,32 @@ func (ns *notificationService) IssueChangeAssignee(ctx context.Context, doer *us
 		}
 
 		_ = ns.issueQueue.Push(opts)
+	}
+}
+
+// The queue removes an entry as whoever queued it, who needs to hear about it as much as the author.
+func (ns *notificationService) PullRequestMergeQueueChanged(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, action api.HookIssueAction, reason issues_model.MergeQueueRemovalReason) {
+	if action != api.HookIssueDequeued || !reason.NotifiesAuthor() {
+		return
+	}
+	if err := pr.LoadIssue(ctx); err != nil {
+		log.Error("LoadIssue: %v", err)
+		return
+	}
+	comment, err := issues_model.GetLatestIssueCommentByType(ctx, pr.Issue.ID, issues_model.CommentTypePRRemovedFromMergeQueue)
+	if err != nil {
+		log.Error("GetLatestIssueCommentByType: %v", err)
+		return
+	}
+	opts := issueNotificationOpts{IssueID: pr.Issue.ID, NotificationAuthorID: doer.ID}
+	if comment != nil {
+		opts.CommentID = comment.ID
+	}
+	for _, receiverID := range container.SetOf(pr.Issue.PosterID, doer.ID).Values() {
+		if receiverID > 0 {
+			opts.ReceiverID = receiverID
+			_ = ns.issueQueue.Push(opts)
+		}
 	}
 }
 
