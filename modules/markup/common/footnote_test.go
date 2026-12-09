@@ -3,10 +3,28 @@
 package common
 
 import (
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/parser"
 )
+
+func renderFootnoteTest(t *testing.T, input string) string {
+	var buf strings.Builder
+	assert.NoError(t, goldmark.New(goldmark.WithExtensions(FootnoteExtension)).Convert([]byte(input), &buf))
+	return buf.String()
+}
+
+func TestFootnoteLink(t *testing.T) {
+	const fnRef = `<sup id="fnref:user-content-1">`
+	assert.Contains(t, renderFootnoteTest(t, "a![^1]\n\n[^1]: note"), "a!"+fnRef)
+	assert.NotContains(t, renderFootnoteTest(t, "a!b^1]\n\n[^1]: note"), fnRef)
+}
 
 func TestCleanValue(t *testing.T) {
 	tests := []struct {
@@ -60,4 +78,32 @@ func TestCleanValue(t *testing.T) {
 	for _, test := range tests {
 		assert.Equal(t, []byte(test.expect), CleanValue([]byte(test.param)), test.param)
 	}
+}
+
+func TestFootnoteList(t *testing.T) {
+	result := renderFootnoteTest(t, "x[^b] y[^a]\n\n[^a]: first a\n[^b]: b\n[^a]: second a")
+	assert.Regexp(t, `(?s)<li id="fn:user-content-b".*<li id="fn:user-content-a".*first a`, result)
+	assert.NotContains(t, result, "second a")
+
+	list := NewFootnoteList()
+	for list.Count < 100000 {
+		list.Count++
+		list.used = append(list.used, &Footnote{Index: list.Count})
+		list.AppendChild(list, list.used[list.Count-1])
+	}
+	pc := parser.NewContext()
+	pc.Set(footnoteListKey, list)
+	start := time.Now()
+	defaultFootnoteASTTransformer.Transform(ast.NewDocument(), nil, pc)
+	assert.Less(t, time.Since(start), 2*time.Second)
+
+	var refs, defs strings.Builder
+	for i := range 20000 {
+		fmt.Fprintf(&refs, "[^%c]", '一'+i)
+		fmt.Fprintf(&defs, "\n[^%c]:", '一'+i)
+	}
+	start = time.Now()
+	result = renderFootnoteTest(t, refs.String()+"\n"+defs.String())
+	assert.Less(t, time.Since(start), 4*time.Second)
+	assert.Contains(t, result, `<li id="fn:user-content-id-19999"`)
 }
