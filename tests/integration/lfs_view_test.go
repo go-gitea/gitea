@@ -15,7 +15,9 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/lfs"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -108,6 +110,9 @@ func TestLFSRender(t *testing.T) {
 		resp := session.MakeRequest(t, req, http.StatusOK)
 		content := NewHTMLParser(t, resp.Body).Find("#frontend-render-data").Text()
 		assert.Contains(t, content, "Testing documents in LFS")
+
+		defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 1000)()
+		session.MakeRequest(t, NewRequest(t, "GET", "/user2/lfs/render/branch/master/crypt.bin"), http.StatusRequestEntityTooLarge)
 	})
 
 	// check that an invalid lfs entry defaults to plaintext

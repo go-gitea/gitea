@@ -31,18 +31,17 @@ func RenderFile(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	// external command renderers don't limit their input, same limit as the file view which embeds this page
-	if blob.Size(ctx) >= setting.UI.MaxDisplayFileSize {
-		http.Error(ctx.Resp, "File is too large to be rendered", http.StatusRequestEntityTooLarge)
-		return
-	}
-
-	buf, dataRc, _, err := getFileReader(ctx, ctx.Repo.Repository.ID, blob)
+	buf, dataRc, fi, err := getFileReader(ctx, ctx.Repo.Repository.ID, blob)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 	defer dataRc.Close()
+	// external command renderers don't limit their input, same limit as the file view which embeds this page
+	if fi.blobOrLfsSize >= setting.UI.MaxDisplayFileSize {
+		http.Error(ctx.Resp, "File is too large to be rendered", http.StatusRequestEntityTooLarge)
+		return
+	}
 
 	rctx := renderhelper.NewRenderContextRepoFile(ctx, ctx.Repo.Repository, renderhelper.RepoFileOptions{
 		CurrentRefSubURL: ctx.Repo.RefTypeNameSubURL(),
