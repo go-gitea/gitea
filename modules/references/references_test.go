@@ -5,6 +5,7 @@ package references
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 
 	"gitea.dev/modules/setting"
@@ -321,7 +322,7 @@ func TestFindAllIssueReferences(t *testing.T) {
 	}
 
 	for _, fixture := range alnumFixtures {
-		ref := FindRenderizableReferenceAlphanumeric(fixture.input)
+		ref := new(RenderizableReferenceFinder).FindAlphanumeric(fixture.input)
 		if fixture.issue == "" {
 			assert.Nil(t, ref, "Failed to parse: {%s}", fixture.input)
 		} else {
@@ -329,6 +330,62 @@ func TestFindAllIssueReferences(t *testing.T) {
 			assert.Equal(t, fixture.refLocation, ref.RefLocation, "Failed to parse: {%s}", fixture.input)
 			assert.Equal(t, fixture.action, ref.Action, "Failed to parse: {%s}", fixture.input)
 			assert.Equal(t, fixture.actionLocation, ref.ActionLocation, "Failed to parse: {%s}", fixture.input)
+		}
+	}
+}
+
+func TestFirstMatchCache(t *testing.T) {
+	content := "a/b#1 a/b#2 #3 #4, a/b#5"
+	searches := 0
+	search := func(content string) []int {
+		searches++
+		return findValidReferenceIndex(globalVars().issueNumericPattern, []byte(content), 0)
+	}
+	var cache firstMatchCache
+	assert.Equal(t, []int{11, 15, 12, 14}, cache.find(content, search))
+	assert.Equal(t, []int{6, 10, 7, 9}, cache.find(content[5:], search))
+	assert.Equal(t, []int{0, 4, 1, 3}, cache.find(content[11:], search))
+	assert.Equal(t, 1, searches, "the match is not consumed, the pattern should not run again")
+	assert.Equal(t, []int{0, 5, 1, 3}, cache.find(content[14:], search))
+	assert.Equal(t, 2, searches, "the match is consumed, the pattern should run again")
+	assert.Nil(t, cache.find(content[17:], search))
+	assert.Nil(t, cache.find(content[24:], search))
+	assert.Equal(t, 3, searches, "no match stays no match for the rest of the content")
+}
+
+func TestRenderizableReferenceFinder(t *testing.T) {
+	pattern := regexp.MustCompile(`(\d+):|TEST-(\d+)`)
+	for _, content := range []string{
+		"a/b#1 a/b#2 closes a/b#3",
+		"a/b#1 #2 a/b#3, (#4) a/b!5",
+		"ABC-1 closes ABC-2 #3 ABC-4 !5 ABC-6 a/b#7 ABC-8 a/b!9 !10 ABC-11",
+		"!1 !2 ABC-3 a/b!4 a/b!5 fixes ABC-6",
+		"TEST-1 2: #3 TEST-4 !5 6: a/b#7 reopens TEST-8 a/b!9 !10 11:",
+		"修复#1。见（a/b#2）「#3」と“a/b#4”",
+	} {
+		for _, prOnly := range []bool{false, true} {
+			for _, crossLinkOnly := range []bool{false, true} {
+				var finder RenderizableReferenceFinder
+				for remaining := content; remaining != ""; {
+					refs := []*RenderizableReference{
+						finder.FindNumeric(remaining, prOnly, crossLinkOnly),
+						finder.FindAlphanumeric(remaining),
+						finder.FindRegexp(remaining, pattern),
+					}
+					assert.Equal(t, []*RenderizableReference{
+						new(RenderizableReferenceFinder).FindNumeric(remaining, prOnly, crossLinkOnly),
+						new(RenderizableReferenceFinder).FindAlphanumeric(remaining),
+						new(RenderizableReferenceFinder).FindRegexp(remaining, pattern),
+					}, refs, "content=%q, remaining=%q", content, remaining)
+					end := len(remaining)
+					for _, ref := range refs {
+						if ref != nil {
+							end = min(end, ref.RefLocation.End)
+						}
+					}
+					remaining = remaining[end:]
+				}
+			}
 		}
 	}
 }
@@ -362,6 +419,16 @@ func testFixtures(t *testing.T, fixtures []testFixture, context string) {
 
 	// Restore for other tests that may rely on the original value
 	setting.AppURL = prevURL
+}
+
+func TestFindAllIssueReferencesLimit(t *testing.T) {
+	refs := FindAllIssueReferences(strings.Repeat("#1 ", maxIssueReferences-1) + "a/b#2 #3 #4 a/b#5")
+	assert.Len(t, refs, maxIssueReferences)
+	assert.Equal(t, IssueReference{Index: 3}, refs[maxIssueReferences-1])
+
+	refs = FindAllIssueReferencesMarkdown(strings.Repeat("#1 ", maxIssueReferences-1) + strings.Repeat("[link](/a/b/issues/2) ", 2))
+	assert.Len(t, refs, maxIssueReferences)
+	assert.Equal(t, IssueReference{Index: 2, Owner: "a", Name: "b"}, refs[maxIssueReferences-1])
 }
 
 func TestFindAllMentions(t *testing.T) {

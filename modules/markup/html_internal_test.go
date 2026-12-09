@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gitea.dev/modules/setting"
 	testModule "gitea.dev/modules/test"
@@ -264,6 +265,19 @@ func TestRender_IssueIndexPattern_NoShortPattern(t *testing.T) {
 
 	actual := PostProcessIssueTitle(NewTestRenderContext(metas), "#1")
 	assert.Equal(t, template.HTML("#1"), actual)
+}
+
+func TestRender_IssueIndexPattern_ManyReferences(t *testing.T) {
+	setting.AppURL = TestAppURL
+	const count = 64 * 1024 / 6
+	test := func(ref, expected string, metas map[string]string) {
+		start := time.Now()
+		testRenderIssueIndexPattern(t, strings.Repeat(ref+" ", count), strings.Repeat(expected+" ", count), NewTestRenderContext(TestAppURL, metas))
+		assert.Less(t, time.Since(start), 5*time.Second, "ref=%q", ref)
+	}
+	test("a/b#1", link("/a/b/issues/1", "ref-issue", "a/b#1"), localMetas)
+	test("A-1", externalIssueLink("https://someurl.com/someUser/someRepo/", "ref-issue ref-external-issue", "A-1"), alphanumericMetas)
+	test("!1", numericIssueLink("/someUser/someRepo/pulls/", "ref-issue", 1, "!"), alphanumericMetas)
 }
 
 func testRenderIssueIndexPattern(t *testing.T, input, expected string, ctx *RenderContext) {

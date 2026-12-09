@@ -125,10 +125,24 @@ func getIssueFromRef(ctx context.Context, repo *repo_model.Repository, index int
 	return issue, nil
 }
 
-// UpdateIssuesCommit checks if issues are manipulated by commit message.
-func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, commits []*repository.PushCommit, branchName string) error {
+const maxPushReferenceLookups = 1000 // a rewound branch can be pushed forward again without uploading anything
+
+// UpdateIssuesCommit checks if issues are manipulated by commit message, lookups is shared by all branches of a push.
+func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, commits []*repository.PushCommit, branchName string, lookups *int) error {
 	// Commits are appended in the reverse order.
-	for _, c := range slices.Backward(commits) {
+	commitRefs := make([][]references.IssueReference, 0, len(commits))
+	for _, c := range commits {
+		refs := container.FilterSlice(references.FindAllIssueReferences(c.Message), func(ref references.IssueReference) (references.IssueReference, bool) {
+			return ref, true
+		})
+		if *lookups+len(refs) > maxPushReferenceLookups {
+			log.Warn("Push to repository %s has more than %d issue references, the rest are ignored", repo.FullName(), maxPushReferenceLookups)
+			break
+		}
+		*lookups += len(refs)
+		commitRefs = append(commitRefs, refs)
+	}
+	for i, c := range slices.Backward(commits[:len(commitRefs)]) {
 		type markKey struct {
 			ID     int64
 			Action references.XRefAction
@@ -138,7 +152,7 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 		var refRepo *repo_model.Repository
 		var refIssue *issues_model.Issue
 		var err error
-		for _, ref := range references.FindAllIssueReferences(c.Message) {
+		for _, ref := range commitRefs[i] {
 			// issue is from another repo
 			if len(ref.Owner) > 0 && len(ref.Name) > 0 {
 				refRepo, err = repo_model.GetRepositoryByOwnerAndName(ctx, ref.Owner, ref.Name)

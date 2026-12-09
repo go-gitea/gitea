@@ -111,6 +111,7 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 	crossLinkOnly := ctx.RenderOptions.Metas["markupAllowShortIssuePattern"] != "true"
 
 	var ref *references.RenderizableReference
+	var refFinder references.RenderizableReferenceFinder
 
 	next := node.NextSibling
 	for node != nil && node != next {
@@ -123,7 +124,7 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 		// We need to concern with the first one that shows up in the text, whichever it is
 		isNumericStyle := ctx.RenderOptions.Metas["style"] == "" || ctx.RenderOptions.Metas["style"] == IssueNameStyleNumeric
 		prOnly := hasExternalTracker && !isNumericStyle
-		refNumeric := references.FindRenderizableReferenceNumeric(node.Data, prOnly, crossLinkOnly)
+		refNumeric := refFinder.FindNumeric(node.Data, prOnly, crossLinkOnly)
 
 		useExtTrackerLink := true
 		switch ctx.RenderOptions.Metas["style"] {
@@ -132,13 +133,13 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 			// when internal tracker is enabled, Numeric (#123) style should only be use for internal tracker
 			useExtTrackerLink = !hasInternalTracker
 		case IssueNameStyleAlphanumeric:
-			ref = references.FindRenderizableReferenceAlphanumeric(node.Data)
+			ref = refFinder.FindAlphanumeric(node.Data)
 		case IssueNameStyleRegexp:
 			pattern, err := regexplru.UserCache().GetCompiled(ctx.RenderOptions.Metas["regexp"])
 			if err != nil {
 				return
 			}
-			ref = references.FindRenderizableReferenceRegexp(node.Data, pattern)
+			ref = refFinder.FindRegexp(node.Data, pattern)
 		}
 
 		// Repos with external issue trackers might still need to reference local PRs

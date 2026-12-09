@@ -5,6 +5,7 @@ package issues_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -54,6 +55,13 @@ func TestXRef_AddCrossReferences(t *testing.T) {
 	assert.Equal(t, pr.RepoID, ref.RefRepoID)
 	assert.False(t, ref.RefIsPull)
 	assert.Equal(t, references.XRefActionNone, ref.RefAction)
+
+	var manyRefs strings.Builder
+	for n := range 150 {
+		fmt.Fprintf(&manyRefs, "#%d ", 100000+n)
+	}
+	c = testCreateComment(t, 2, 1, manyRefs.String()+fmt.Sprintf("#%d", itarget.Index))
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: itarget.ID, RefCommentID: c.ID})
 
 	// Issue #4 to test against
 	itarget = testCreateIssue(t, 3, 3, "title4", "content4", false)

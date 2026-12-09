@@ -18,11 +18,20 @@ import (
 	gitea_context "gitea.dev/services/context"
 )
 
+var maxIssueIconTitlesPerRequest = 100 // every title queries the database, one request can render many documents
+
+type issueIconTitleCountKey struct{}
+
 func renderRepoIssueIconTitle(ctx context.Context, opts markup.RenderIssueIconTitleOptions) (_ template.HTML, err error) {
 	webCtx := gitea_context.GetWebContext(ctx)
 	if webCtx == nil {
 		return "", errors.New("context is not a web context")
 	}
+	titleCount, _ := webCtx.GetContextValue(issueIconTitleCountKey{}).(int)
+	if titleCount >= maxIssueIconTitlesPerRequest {
+		return "", nil
+	}
+	webCtx.SetContextValue(issueIconTitleCountKey{}, titleCount+1)
 
 	textIssueIndex := fmt.Sprintf("(#%d)", opts.IssueIndex)
 	dbRepo := webCtx.Repo.Repository

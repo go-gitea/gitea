@@ -4,8 +4,10 @@
 package markup_test
 
 import (
+	"context"
 	"io"
 	"maps"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,6 +17,7 @@ import (
 	"gitea.dev/modules/markup/common"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/public"
+	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
 	testModule "gitea.dev/modules/test"
 	"gitea.dev/modules/util"
@@ -498,4 +501,40 @@ func TestRender_TeamMention(t *testing.T) {
 	test("@Org1/Developers", `<p><a href="/org/Org1/teams/Developers" rel="nofollow">@Org1/Developers</a></p>`)
 	test("@org2/developers", `<p>@org2/developers</p>`)
 	test("@org1/testers", `<p>@org1/testers</p>`)
+}
+
+func TestRender_UserMentionLookups(t *testing.T) {
+	var lookups []string
+	defer testModule.MockVariableValue(&markup.DefaultRenderHelperFuncs, &markup.RenderHelperFuncs{
+		IsUsernameMentionable: func(ctx context.Context, username string) bool {
+			lookups = append(lookups, username)
+			return strings.EqualFold(username, "user1")
+		},
+	})()
+	render := func(ctx context.Context, input string) string {
+		lookups = nil
+		buffer, err := testRenderString(markup.NewRenderContext(ctx).WithRelativePath("a.md"), input)
+		assert.NoError(t, err)
+		return buffer
+	}
+	manyMentions := func(prefix string) string {
+		var sb strings.Builder
+		for i := range 1000 {
+			sb.WriteString(prefix + strconv.Itoa(i) + " ")
+		}
+		return sb.String()
+	}
+
+	assert.NotContains(t, render(t.Context(), manyMentions("@a")+"@user1"), "<a")
+	assert.Len(t, lookups, 500)
+
+	reqCtx := reqctx.NewRequestContextForTest(t)
+	res := render(reqCtx, "@user1 @user2 @User1 @user2")
+	assert.Contains(t, res, `href="/user1"`)
+	assert.Contains(t, res, `href="/User1"`)
+	assert.Equal(t, []string{"user1", "user2"}, lookups)
+	assert.Contains(t, render(reqCtx, "@user1 @user2 "+manyMentions("@a")), `href="/user1"`)
+	assert.Len(t, lookups, 498)
+	assert.Contains(t, render(reqCtx, "@user1 "+manyMentions("@b")), `href="/user1"`)
+	assert.Empty(t, lookups)
 }
