@@ -279,6 +279,16 @@ func testBlameFileInRepo(t *testing.T) {
 
 	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo20/blame/branch/master/a"), http.StatusSeeOther)
 	assert.Equal(t, "/user2/repo20/src/branch/master/a", test.RedirectURL(resp))
+
+	repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	require.NoError(t, git.ForceFastImport(t.Context(), repo1, []git.FastImportCommit{
+		{Ref: "refs/heads/blame-ignore-revs", Files: []git.FastImportFile{{Path: ".git-blame-ignore-revs"}, {Path: "a", Content: "a"}}},
+	}))
+	defer test.MockVariableValue(&git.BlameTimeout, time.Nanosecond)()
+	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/blame/branch/blame-ignore-revs/a"), http.StatusOK)
+	htmlDoc = NewHTMLParser(t, resp.Body)
+	assert.Equal(t, "The blame took too long to compute.", htmlDoc.Find(".file-not-rendered-prompt").Text())
+	AssertHTMLElement(t, htmlDoc, `a[href="?bypass-blame-ignore=true"]`, true)
 }
 
 // TestViewRepoDirectory repo description, topics and summary should not be displayed when within a directory

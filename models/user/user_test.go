@@ -87,6 +87,17 @@ func TestUserEmails(t *testing.T) {
 			})
 		}
 
+		t.Run("ManyEmails", func(t *testing.T) {
+			emails := []string{"user4@example.com", "user2@" + setting.Service.NoReplyAddress}
+			for i := range 32767 {
+				emails = append(emails, fmt.Sprintf("u%d@%s", i, setting.Service.NoReplyAddress))
+			}
+			m, err := user_model.GetUsersByEmails(t.Context(), emails)
+			require.NoError(t, err)
+			assert.EqualValues(t, 4, m.GetByEmail(emails[0]).ID)
+			assert.EqualValues(t, 2, m.GetByEmail(emails[1]).ID)
+		})
+
 		t.Run("NoReplyConflict", func(t *testing.T) {
 			setting.Service.NoReplyAddress = "example.com"
 			testGetUserByEmail(t, "user1-2@example.COM", 1)

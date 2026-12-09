@@ -4,11 +4,16 @@
 package git
 
 import (
+	"context"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestLineBlameCommitID(t *testing.T) {
@@ -21,6 +26,10 @@ func TestLineBlameCommitID(t *testing.T) {
 	commitID, err = LineBlameCommitID(t.Context(), storage, revision, "missing.txt", 1)
 	assert.Error(t, err)
 	assert.Empty(t, commitID)
+
+	defer test.MockVariableValue(&BlameTimeout, time.Nanosecond)()
+	_, err = LineBlameCommitID(t.Context(), storage, revision, "README.md", 1)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
 func TestReadingBlameOutput(t *testing.T) {
@@ -190,6 +199,18 @@ func TestReadingBlameOutput(t *testing.T) {
 					assert.Nil(t, actualPart)
 					assert.NoError(t, err)
 				}
+
+				defer test.MockVariableValue(&setting.AppDataPath, filepath.Join(t.TempDir(), "missing"))()
+				commit, err := repo.GetCommit(t.Context(), scenario.blameCommit)
+				require.NoError(t, err)
+				_, err = CreateBlameReader(ctx, objectFormat, storage, repo, commit, "blame.txt", false)
+				assert.Error(t, err)
+
+				defer test.MockVariableValue(&maxBlameIgnoreRevsFileSize, 1)()
+				blameReader, err := CreateBlameReader(ctx, objectFormat, storage, repo, commit, "blame.txt", false)
+				require.NoError(t, err)
+				defer blameReader.Close()
+				assert.False(t, blameReader.UsesIgnoreRevs())
 			})
 		})
 	}

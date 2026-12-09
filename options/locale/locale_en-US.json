@@ -1031,6 +1031,7 @@
   "repo.blame_prior": "View blame prior to this change",
   "repo.blame.ignore_revs": "Ignoring revisions in <a href=\"%s\">.git-blame-ignore-revs</a>. Click <a href=\"%s\">here to bypass</a> and see the normal blame view.",
   "repo.blame.ignore_revs.failed": "Failed to ignore revisions in <a href=\"%s\">.git-blame-ignore-revs</a>.",
+  "repo.blame.timeout": "The blame took too long to compute.",
   "repo.user_search_tooltip": "Shows a maximum of 30 users",
   "repo.tree_path_not_found": "Path %[1]s doesn't exist in %[2]s",
   "repo.transfer.accept": "Accept Transfer",
