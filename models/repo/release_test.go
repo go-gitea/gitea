@@ -4,6 +4,9 @@
 package repo
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -95,4 +98,25 @@ func Test_FindTagsByCommitIDs(t *testing.T) {
 		assert.EqualValues(t, 1, attach.RepoID)
 		assert.EqualValues(t, 1, attach.ReleaseID)
 	})
+}
+
+func TestPushUpdateDeleteTagsMany(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	// more tags than a single query may carry as parameters (MSSQL allows 2100)
+	const total = 3000
+	tags := make([]string, 0, total)
+	rels := make([]*Release, 0, total)
+	for i := range total {
+		tag := fmt.Sprintf("Bulk-Tag-%d", i)
+		tags = append(tags, tag)
+		rels = append(rels, &Release{RepoID: 1, TagName: tag, LowerTagName: strings.ToLower(tag), IsTag: true})
+	}
+	for chunk := range slices.Chunk(rels, db.MaxBatchInsertSize(new(Release))) {
+		assert.NoError(t, db.Insert(t.Context(), chunk))
+	}
+	assert.Equal(t, total, unittest.GetCount(t, &Release{}, "repo_id = 1 AND lower_tag_name LIKE 'bulk-tag-%'"))
+
+	assert.NoError(t, PushUpdateDeleteTags(t.Context(), &Repository{ID: 1}, tags))
+	unittest.AssertNotExistsBean(t, &Release{}, "repo_id = 1 AND lower_tag_name LIKE 'bulk-tag-%'")
 }
