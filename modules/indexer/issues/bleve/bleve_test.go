@@ -54,8 +54,10 @@ func TestBleveIndexerSearch(t *testing.T) {
 			data: []*internal.IndexerData{
 				{ID: 1, Title: "fix(packages): SomeThing needs a rewrite (#12345)"},
 				{ID: 2, Title: "add support for mDNS discovery abc1234"},
+				{ID: 3, Title: "Flaky: example-page.spec.ts › an edited entry sheet › a saved entry's sheet, opened again"},
 			},
 			searches: []searchCase{
+				{"long phrase", &internal.SearchOptions{Keyword: "example-page.spec.ts › an edited entry sheet › a saved entry's sheet"}, []int64{3}},
 				{"exact original case", &internal.SearchOptions{Keyword: "SomeThing"}, []int64{1}},
 				{"case matching original transitions", &internal.SearchOptions{Keyword: "someThing"}, []int64{1}},
 				{"all lower case", &internal.SearchOptions{Keyword: "something"}, []int64{1}},
@@ -97,4 +99,18 @@ func searchResultIDs(result *internal.SearchResult) []int64 {
 		ids = append(ids, hit.ID)
 	}
 	return ids
+}
+
+func TestPhraseQueryAnalyzer(t *testing.T) {
+	indexMapping, err := generateIssueIndexMapping()
+	require.NoError(t, err)
+	input := []byte("a saved entry's SomeThing abc1234 cafe\u0301")
+	phrase := indexMapping.AnalyzerNamed(issuePhraseQueryAnalyzer).Analyze(input)
+	full := indexMapping.AnalyzerNamed(issueIndexerAnalyzer).Analyze(input)
+	assert.Equal(t, full[:len(phrase)], phrase) // the same tokens, without the whole-word copies appended to them
+	positions := map[int]bool{}
+	for _, token := range phrase {
+		assert.False(t, positions[token.Position], "two terms at position %d", token.Position)
+		positions[token.Position] = true
+	}
 }
