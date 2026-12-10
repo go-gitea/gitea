@@ -346,12 +346,12 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Nod
 	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
 		return nil // stop visiting, "postProcess" reports the error
 	}
-	if node.Type == html.TextNode {
-		for _, proc := range procs {
-			proc(ctx, node) // it might add siblings
-		}
-	}
 	if node.Type != html.ElementNode {
+		if node.Type == html.TextNode {
+			for _, proc := range procs {
+				proc(ctx, node) // it might add siblings, or turn the node into an element with already resolved links
+			}
+		}
 		ctx.postProcessSize += approxNodeSize(node)
 		return node.NextSibling
 	}

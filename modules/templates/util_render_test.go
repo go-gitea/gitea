@@ -125,6 +125,7 @@ com 88fc37a3c0a4dda553bdcfc80c178a58247f42fb mit
 	t.Run("RenderCommitMessageLinkSubject", func(t *testing.T) {
 		expected := `<span class="title-full-link-hover"><a href="https://example.com/link" class="muted title-full-link">space </a><a href="/mention-user" data-markdown-generated-content="" class="user-mention">@mention-user</a></span>`
 		assert.EqualValues(t, expected, newTestRenderUtils(t).RenderCommitMessageLinkSubject(testInput(), "https://example.com/link", mockRepo))
+		assert.Contains(t, newTestRenderUtils(t).RenderCommitMessageLinkSubject("run", mockRepo.Link()+"/actions/runs/1", mockRepo), `href="`+mockRepo.Link()+`/actions/runs/1"`)
 	})
 
 	t.Run("RenderCommitMessageLinkSubjectURLOnly", func(t *testing.T) {
