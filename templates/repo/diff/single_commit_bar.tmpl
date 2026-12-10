@@ -4,19 +4,10 @@
 {{$repoLink := $.RepoLink}}
 {{$prLink := $.Issue.Link}}
 <div class="ui info message flex-left-right" data-commit-single-index="{{$.SingleCommitIndex}}" data-commit-total-count="{{$.SingleCommitCount}}">
-	<div class="flex-relaxed-list">
-		<div class="flex-text-block tw-flex-wrap">
-			{{svg "octicon-git-commit"}}
-			<a class="tw-font-mono muted" href="{{$repoLink}}/commit/{{PathEscape $commitID}}">{{ShortSha $commitID}}</a>
-			<strong class="gt-ellipsis">{{ctx.RenderUtils.RenderCommitTitleEmoji $commit.MessageTitle}}</strong>
-		</div>
-		<div class="flex-text-block tw-flex-wrap tw-text-text-light-2">
-			<div class="flex-text-block">
-				{{ctx.AvatarUtils.AvatarByEmail $commit.Author.Email $commit.Author.Name 16}}
-				<span class="gt-ellipsis">{{$commit.Author.Name}}</span>
-			</div>
-			{{DateUtils.TimeSince $commit.Author.When}}
-		</div>
+	<div class="flex-text-block single-commit-title">
+		{{svg "octicon-git-commit"}}
+		<a class="tw-font-mono muted" href="{{$repoLink}}/commit/{{PathEscape $commitID}}">{{ShortSha $commitID}}</a>
+		<strong class="gt-ellipsis" title="{{$commit.MessageTitle}}">{{ctx.RenderUtils.RenderCommitTitleEmoji $commit.MessageTitle}}</strong>
 	</div>
 	<div class="flex-text-block tw-flex-wrap">
 		<span>{{ctx.Locale.Tr "repo.pulls.commit_position" $.SingleCommitIndex $.SingleCommitCount}}</span>
@@ -29,5 +20,15 @@
 			>{{svg "octicon-chevron-right"}}</a>
 		</div>
 		<a class="ui tiny basic button hover-opaque" href="{{$prLink}}/files{{$queryParams}}">{{ctx.Locale.Tr "repo.pulls.show_all_commits"}}</a>
+	</div>
+	{{with $commitBody := ctx.RenderUtils.RenderCommitBody $commit.MessageUTF8 $.Repository}}
+		<pre class="commit-body tw-w-full">{{$commitBody}}</pre>
+	{{end}}
+	<div class="flex-text-block tw-flex-wrap tw-text-text-light-2 tw-w-full">
+		<div class="flex-text-block">
+			{{ctx.AvatarUtils.AvatarByEmail $commit.Author.Email $commit.Author.Name 16}}
+			<span class="gt-ellipsis">{{$commit.Author.Name}}</span>
+		</div>
+		{{DateUtils.TimeSince $commit.Author.When}}
 	</div>
 </div>
