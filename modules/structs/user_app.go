@@ -9,7 +9,6 @@ import (
 )
 
 // AccessToken represents an API access token.
-// swagger:response AccessToken
 type AccessToken struct {
 	// The unique identifier of the access token
 	ID int64 `json:"id"`
@@ -36,7 +35,7 @@ type AccessTokenList []*AccessToken
 type CreateAccessTokenOption struct {
 	// required: true
 	Name string `json:"name" binding:"Required"`
-	// example: ["all", "read:activitypub","read:issue", "write:misc", "read:notification", "read:organization", "read:package", "read:repository", "read:user"]
+	// example: ["all", "read:activitypub", "write:commitstatus", "read:issue", "write:misc", "read:notification", "read:organization", "read:package", "read:repository", "read:user"]
 	Scopes []string `json:"scopes"`
 }
 
@@ -48,12 +47,13 @@ type CreateOAuth2ApplicationOptions struct {
 	ConfidentialClient bool `json:"confidential_client"`
 	// Whether to skip secondary authorization
 	SkipSecondaryAuthorization bool `json:"skip_secondary_authorization"`
+	// Whether the client may use the device authorization flow (RFC 8628). Only public clients can.
+	EnableDeviceFlow bool `json:"enable_device_flow"`
 	// The list of allowed redirect URIs
 	RedirectURIs []string `json:"redirect_uris" binding:"Required"`
 }
 
 // OAuth2Application represents an OAuth2 application.
-// swagger:response OAuth2Application
 type OAuth2Application struct {
 	// The unique identifier of the OAuth2 application
 	ID int64 `json:"id"`
@@ -67,6 +67,8 @@ type OAuth2Application struct {
 	ConfidentialClient bool `json:"confidential_client"`
 	// Whether to skip secondary authorization
 	SkipSecondaryAuthorization bool `json:"skip_secondary_authorization"`
+	// Whether the client may use the device authorization flow (RFC 8628)
+	EnableDeviceFlow bool `json:"enable_device_flow"`
 	// The list of allowed redirect URIs
 	RedirectURIs []string `json:"redirect_uris"`
 	// The timestamp when the application was created

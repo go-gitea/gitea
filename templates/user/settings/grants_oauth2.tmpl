@@ -9,16 +9,19 @@
 		{{range .Grants}}
 			<div class="item">
 				<div class="item-leading">
-					{{svg "octicon-key" 32}}
+					{{if .DeviceCodeHash}}{{svg "octicon-terminal" 32}}{{else}}{{svg "octicon-key" 32}}{{end}}
 				</div>
 				<div class="item-main">
 					<div class="item-title">{{.Application.Name}}</div>
 					<div class="item-body">
+						{{if .DeviceCodeHash}}
+							<div class="oauth2-device-grant">{{ctx.Locale.Tr "settings.oauth2_device_grant"}}</div>
+						{{end}}
 						<i>{{ctx.Locale.Tr "settings.added_on" (DateUtils.AbsoluteShort .CreatedUnix)}}</i>
 					</div>
 				</div>
 				<div class="item-trailing">
-					<button class="ui red tiny button delete-button" data-modal-id="revoke-gitea-oauth2-grant"
+					<button type="button" class="ui red tiny button link-action" data-modal-confirm="#revoke-gitea-oauth2-grant"
 							data-url="{{AppSubUrl}}/user/settings/applications/oauth2/{{.ApplicationID}}/revoke/{{.ID}}">
 						{{ctx.Locale.Tr "settings.revoke_key"}}
 					</button>
@@ -27,7 +30,7 @@
 		{{end}}
 	</div>
 
-	<div class="ui g-modal-confirm delete modal" id="revoke-gitea-oauth2-grant">
+	<dialog class="modal-dialog" id="revoke-gitea-oauth2-grant">
 		<div class="header">
 			{{svg "octicon-shield" 16 "tw-mr-1"}}
 			{{ctx.Locale.Tr "settings.revoke_oauth2_grant"}}
@@ -36,5 +39,5 @@
 			<p>{{ctx.Locale.Tr "settings.revoke_oauth2_grant_description"}}</p>
 		</div>
 		{{template "base/modal_actions_confirm" .}}
-	</div>
+	</dialog>
 </div>

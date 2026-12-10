@@ -9,17 +9,17 @@ import (
 	"strings"
 	"testing"
 
-	auth_model "code.gitea.io/gitea/models/auth"
-	"code.gitea.io/gitea/models/db"
-	"code.gitea.io/gitea/models/organization"
-	"code.gitea.io/gitea/models/perm"
-	"code.gitea.io/gitea/models/unit"
-	"code.gitea.io/gitea/models/unittest"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/setting"
-	api "code.gitea.io/gitea/modules/structs"
-	"code.gitea.io/gitea/modules/test"
-	"code.gitea.io/gitea/tests"
+	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
+	"gitea.dev/models/unit"
+	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
+	"gitea.dev/tests"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/assert"
@@ -184,10 +184,9 @@ func testOrgRestrictedUser(t *testing.T) {
 
 	resp := adminSession.MakeRequest(t, req, http.StatusCreated)
 	apiTeam := DecodeJSON(t, resp, &api.Team{})
-	checkTeamResponse(t, "CreateTeam_codereader", apiTeam, teamToCreate.Name, teamToCreate.Description, teamToCreate.IncludesAllRepositories,
-		"none", teamToCreate.Units, nil)
-	checkTeamBean(t, apiTeam.ID, teamToCreate.Name, teamToCreate.Description, teamToCreate.IncludesAllRepositories,
-		"none", teamToCreate.Units, nil)
+	expectedUnitsMap := map[string]string{"repo.code": "read"}
+	checkTeamResponse(t, "CreateTeam_codereader", apiTeam, teamToCreate.Name, teamToCreate.Description, teamToCreate.IncludesAllRepositories, "none", expectedUnitsMap)
+	checkTeamBean(t, apiTeam.ID, teamToCreate.Name, teamToCreate.Description, teamToCreate.IncludesAllRepositories, "none", expectedUnitsMap)
 	// teamID := apiTeam.ID
 
 	// Now we need to add the restricted user to the team
@@ -297,13 +296,21 @@ func testTeamsPage(t *testing.T) {
 		"unit_9":      "1",
 		"unit_10":     "1",
 	})
-	ownerSession.MakeRequest(t, req, http.StatusSeeOther)
+	ownerSession.MakeRequest(t, req, http.StatusOK)
 	assert.Equal(t, []string{"Owners", "review_team", "test_team"}, listTeams(t, memberSession, ""))
 
 	// Non-member is denied
 	nonMemberSession := loginUser(t, "user5")
 	req = NewRequestf(t, "GET", "/org/%s/teams", org.Name)
 	nonMemberSession.MakeRequest(t, req, http.StatusNotFound)
+
+	t.Run("NewTeamDefaultVisibility", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Service.DefaultTeamVisibilityMode, api.VisibleTypeLimited)()
+		req := NewRequestf(t, "GET", "/org/%s/teams/new", org.Name)
+		checked := NewHTMLParser(t, ownerSession.MakeRequest(t, req, http.StatusOK).Body).Find(`input[name="visibility"][checked]`)
+		assert.Equal(t, 1, checked.Length())
+		assert.Equal(t, "limited", checked.AttrOr("value", ""))
+	})
 
 	t.Run("Pagination", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.UI.MembersPagingNum, 2)()
@@ -319,7 +326,7 @@ func testOrgSettings(t *testing.T) {
 		"full_name": "org3 new full name",
 		"email":     "org3-new-email@example.com",
 	})
-	session.MakeRequest(t, req, http.StatusSeeOther)
+	session.MakeRequest(t, req, http.StatusOK)
 	org := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 3})
 	assert.Equal(t, "org3 new full name", org.FullName)
 	assert.Equal(t, "org3-new-email@example.com", org.Email)
@@ -327,7 +334,7 @@ func testOrgSettings(t *testing.T) {
 	req = NewRequestWithValues(t, "POST", "/org/org3/settings", map[string]string{
 		"email": "", // empty email means "clear email"
 	})
-	session.MakeRequest(t, req, http.StatusSeeOther)
+	session.MakeRequest(t, req, http.StatusOK)
 	org = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 3})
 	assert.Equal(t, "org3 new full name", org.FullName)
 	assert.Empty(t, org.Email)

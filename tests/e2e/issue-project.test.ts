@@ -1,11 +1,30 @@
 import {env} from 'node:process';
 import {test, expect} from '@playwright/test';
-import {login, apiCreateRepo, apiCreateIssue, apiDeleteRepo, createProject, createProjectColumn, randomString} from './utils.ts';
+import {
+  login, apiCreateRepo, apiCreateIssue, apiCreateProject, apiDeleteRepo, createProject, createProjectColumn, randomString,
+} from './utils.ts';
+import type {Page} from '@playwright/test';
+
+const projectCards = (page: Page, column: string) => page.locator('.project-column', {hasText: column}).locator('.cards');
+
+async function dragProjectCardToTop(page: Page, title: string, column: string) {
+  const card = page.locator('.issue-card', {hasText: title});
+  const cards = projectCards(page, column);
+  const moved = page.waitForResponse((resp) => resp.url().endsWith('/move'));
+  await card.hover();
+  await page.mouse.down();
+  await card.hover({position: {x: 10, y: 10}});
+  await expect(card).toHaveClass(/card-ghost/); // sortable ignores dragover until its deferred drag start ran
+  await cards.hover({position: {x: 10, y: 10}});
+  await expect(cards.locator('.issue-card').first()).toContainText(title);
+  await page.mouse.up();
+  await moved;
+}
 
 test('assign issue to project and change column', async ({page}) => {
   const repoName = `e2e-issue-project-${randomString(8)}`;
   const user = env.GITEA_TEST_E2E_USER;
-  await Promise.all([login(page), apiCreateRepo(page.request, {name: repoName})]);
+  await Promise.all([login(page), apiCreateRepo(page.request, {name: repoName, autoInit: false})]);
   await page.goto(`/${user}/${repoName}/projects/new`);
   await page.locator('input[name="title"]').fill('Kanban Board');
   await page.getByRole('button', {name: 'Create Project'}).click();
@@ -33,7 +52,7 @@ test('create a project', async ({page}) => {
   const projectTitle = 'Test Project';
 
   await login(page);
-  await apiCreateRepo(page.request, {name: repoName});
+  await apiCreateRepo(page.request, {name: repoName, autoInit: false});
 
   try {
     // Navigate to new project page
@@ -62,7 +81,7 @@ test('assign issue to multiple projects via sidebar', async ({page}) => {
   const issueTitle = 'Test issue for multiple projects';
 
   await login(page);
-  await apiCreateRepo(page.request, {name: repoName});
+  await apiCreateRepo(page.request, {name: repoName, autoInit: false});
 
   try {
     // Create two projects via UI
@@ -112,7 +131,7 @@ test('create issue with multiple projects pre-selected', async ({page}) => {
   const issueTitle = 'Issue with multiple projects';
 
   await login(page);
-  await apiCreateRepo(page.request, {name: repoName});
+  await apiCreateRepo(page.request, {name: repoName, autoInit: false});
 
   try {
     // Create two projects via UI
@@ -163,7 +182,7 @@ test('filter issues by multiple projects in issue list', async ({page}) => {
   const project2Title = 'Filter Project B';
 
   await login(page);
-  await apiCreateRepo(page.request, {name: repoName});
+  await apiCreateRepo(page.request, {name: repoName, autoInit: false});
 
   try {
     // Create two projects via UI
@@ -229,7 +248,7 @@ test('remove issue from one project keeping others', async ({page}) => {
   const issueTitle = 'Issue to modify projects';
 
   await login(page);
-  await apiCreateRepo(page.request, {name: repoName});
+  await apiCreateRepo(page.request, {name: repoName, autoInit: false});
 
   try {
     // Create two projects via UI
@@ -288,7 +307,7 @@ test('filter issues with no project using project=-1', async ({page}) => {
   const projectTitle = 'Some Project';
 
   await login(page);
-  await apiCreateRepo(page.request, {name: repoName});
+  await apiCreateRepo(page.request, {name: repoName, autoInit: false});
 
   try {
     // Create a project via UI
@@ -349,7 +368,7 @@ test('close project and view in closed projects list', async ({page}) => {
   const closedProjectTitle = 'Project To Close';
 
   await login(page);
-  await apiCreateRepo(page.request, {name: repoName});
+  await apiCreateRepo(page.request, {name: repoName, autoInit: false});
 
   try {
     // Create two projects via UI
@@ -372,7 +391,7 @@ test('close project and view in closed projects list', async ({page}) => {
     await expect(page.locator('.milestone-list')).toContainText(closedProjectTitle);
 
     // Close the second project by clicking the close link
-    const projectCard = page.locator('.milestone-card').filter({hasText: closedProjectTitle});
+    const projectCard = page.locator('.milestone-list > .item').filter({hasText: closedProjectTitle});
     await projectCard.locator('a.link-action[data-url$="/close"]').click();
 
     // Wait for redirect back to project view page
@@ -404,7 +423,7 @@ test('select projects on new issue page shows in sidebar', async ({page}) => {
   const project2Title = 'Project Two';
 
   await login(page);
-  await apiCreateRepo(page.request, {name: repoName});
+  await apiCreateRepo(page.request, {name: repoName, autoInit: false});
 
   try {
     // Create two projects
@@ -439,5 +458,27 @@ test('select projects on new issue page shows in sidebar', async ({page}) => {
     await expect(projectList.locator(`.item:has-text("${project2Title}")`).first()).toBeVisible();
   } finally {
     await apiDeleteRepo(page.request, env.GITEA_TEST_E2E_USER, repoName);
+  }
+});
+
+test('project board drag keeps a card moved in another tab', async ({page}) => {
+  const owner = env.GITEA_TEST_E2E_USER;
+  const repo = `e2e-project-board-${randomString(8)}`;
+  const [otherPage] = await Promise.all([
+    page.context().newPage(), login(page), apiCreateRepo(page.request, {name: repo, autoInit: false}),
+  ]);
+  try {
+    const projectID = await apiCreateProject(page.request, owner, repo, 'Board', {templateType: 'basic_kanban'});
+    for (const title of ['first', 'second']) await apiCreateIssue(page.request, {owner, repo, title, projects: [projectID]});
+    await Promise.all([page, otherPage].map((board) => board.goto(`/${owner}/${repo}/projects/${projectID}`)));
+
+    await dragProjectCardToTop(otherPage, 'first', 'To Do');
+    await dragProjectCardToTop(page, 'second', 'Backlog');
+
+    await page.reload();
+    await expect(projectCards(page, 'Backlog').locator('.issue-card')).toHaveText([/second/]);
+    await expect(projectCards(page, 'To Do').locator('.issue-card')).toHaveText([/first/]);
+  } finally {
+    await apiDeleteRepo(page.request, owner, repo);
   }
 });

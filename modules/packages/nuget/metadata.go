@@ -12,9 +12,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
-	"code.gitea.io/gitea/modules/util"
-	"code.gitea.io/gitea/modules/validation"
+	"gitea.dev/modules/charset"
+	"gitea.dev/modules/util"
+	"gitea.dev/modules/validation"
 
 	"github.com/hashicorp/go-version"
 )
@@ -42,7 +44,9 @@ const (
 	PropertySymbolID = "nuget.symbol.id"
 )
 
-var idmatch = regexp.MustCompile(`\A\w+(?:[.-]\w+)*\z`)
+var idmatch = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`\A\w+(?:[.-]\w+)*\z`)
+})
 
 const maxNuspecFileSize = 3 * 1024 * 1024
 
@@ -151,7 +155,7 @@ func ParsePackageMetaData(r io.ReaderAt, size int64) (*Package, error) {
 			if file.UncompressedSize64 > maxNuspecFileSize {
 				return nil, ErrNuspecFileTooLarge
 			}
-			f, err := archive.Open(file.Name)
+			f, err := file.Open()
 			if err != nil {
 				return nil, err
 			}
@@ -167,11 +171,14 @@ func ParsePackageMetaData(r io.ReaderAt, size int64) (*Package, error) {
 func ParseNuspecMetaData(archive *zip.Reader, r io.Reader) (*Package, error) {
 	var nuspecBuf bytes.Buffer
 	var p nuspecPackage
-	if err := xml.NewDecoder(io.TeeReader(r, &nuspecBuf)).Decode(&p); err != nil {
+	xmlReader := charset.ToUTF8WithFallbackReader(io.TeeReader(r, &nuspecBuf), charset.ConvertOpts{ErrorReturnOrigin: true})
+	xmlDecoder := xml.NewDecoder(xmlReader)
+	xmlDecoder.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
+	if err := xmlDecoder.Decode(&p); err != nil {
 		return nil, err
 	}
 
-	if !idmatch.MatchString(p.Metadata.ID) {
+	if !idmatch().MatchString(p.Metadata.ID) {
 		return nil, ErrNuspecInvalidID
 	}
 

@@ -86,6 +86,7 @@ type CreatePullReviewOptions struct {
 // CreatePullReviewComment represent a review comment for creation api
 type CreatePullReviewComment struct {
 	// the tree path
+	// required: true
 	Path string `json:"path"`
 	Body string `json:"body"`
 	// if comment to old file line or 0
@@ -103,6 +104,12 @@ type CreatePullReviewCommentReplyOptions struct {
 type SubmitPullReviewOptions struct {
 	Event ReviewStateType `json:"event"`
 	Body  string          `json:"body"`
+}
+
+// UpdatePullReviewOptions are options to update the body of a submitted pull request review
+type UpdatePullReviewOptions struct {
+	// required: true
+	Body string `json:"body" binding:"Required"`
 }
 
 // DismissPullReviewOptions are options to dismiss a pull request review

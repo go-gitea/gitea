@@ -6,14 +6,20 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 
-	actions_model "code.gitea.io/gitea/models/actions"
-	"code.gitea.io/gitea/models/db"
-	repo_model "code.gitea.io/gitea/models/repo"
-	"code.gitea.io/gitea/models/unittest"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/tests"
+	actions_model "gitea.dev/models/actions"
+	audit_model "gitea.dev/models/audit"
+	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/base"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
+	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -55,26 +61,16 @@ func TestActionsRunnerModify(t *testing.T) {
 		sess.MakeRequest(t, req, expectedStatus)
 	}
 
-	doDelete := func(t *testing.T, sess *TestSession, baseURL string, id int64, expectedStatus int) {
-		req := NewRequest(t, "POST", fmt.Sprintf("%s/%d/delete", baseURL, id))
-		sess.MakeRequest(t, req, expectedStatus)
-	}
-
-	doDisable := func(t *testing.T, sess *TestSession, baseURL string, id int64, expectedStatus int) {
-		req := NewRequest(t, "POST", fmt.Sprintf("%s/%d/update-runner?disabled=true", baseURL, id))
-		sess.MakeRequest(t, req, expectedStatus)
-	}
-
-	doEnable := func(t *testing.T, sess *TestSession, baseURL string, id int64, expectedStatus int) {
-		req := NewRequest(t, "POST", fmt.Sprintf("%s/%d/update-runner?disabled=false", baseURL, id))
+	doAction := func(t *testing.T, sess *TestSession, baseURL string, id int64, action string, expectedStatus int) {
+		req := NewRequest(t, "POST", fmt.Sprintf("%s/%d/%s", baseURL, id, action))
 		sess.MakeRequest(t, req, expectedStatus)
 	}
 
 	assertDenied := func(t *testing.T, sess *TestSession, baseURL string, id int64) {
 		doUpdate(t, sess, baseURL, id, "ChangedDescription", http.StatusNotFound)
-		doDisable(t, sess, baseURL, id, http.StatusNotFound)
-		doEnable(t, sess, baseURL, id, http.StatusNotFound)
-		doDelete(t, sess, baseURL, id, http.StatusNotFound)
+		doAction(t, sess, baseURL, id, "update-runner?disabled=true", http.StatusNotFound)
+		doAction(t, sess, baseURL, id, "update-runner?disabled=false", http.StatusNotFound)
+		doAction(t, sess, baseURL, id, "delete", http.StatusNotFound)
 		v := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: id})
 		assert.Empty(t, v.Description)
 		assert.False(t, v.IsDisabled)
@@ -84,13 +80,13 @@ func TestActionsRunnerModify(t *testing.T) {
 		doUpdate(t, sess, baseURL, id, "ChangedDescription", http.StatusSeeOther)
 		v := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: id})
 		assert.Equal(t, "ChangedDescription", v.Description)
-		doDisable(t, sess, baseURL, id, http.StatusOK)
+		doAction(t, sess, baseURL, id, "update-runner?disabled=true", http.StatusOK)
 		v = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: id})
 		assert.True(t, v.IsDisabled)
-		doEnable(t, sess, baseURL, id, http.StatusOK)
+		doAction(t, sess, baseURL, id, "update-runner?disabled=false", http.StatusOK)
 		v = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: id})
 		assert.False(t, v.IsDisabled)
-		doDelete(t, sess, baseURL, id, http.StatusOK)
+		doAction(t, sess, baseURL, id, "delete", http.StatusOK)
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunner{ID: id})
 	}
 
@@ -162,5 +158,114 @@ func TestActionsRunnerModify(t *testing.T) {
 		t.Run("Admin", func(t *testing.T) {
 			assertSuccess(t, sessionAdmin, adminWebURL, globalRunner.ID)
 		})
+	})
+
+	t.Run("BulkAction", func(t *testing.T) {
+		// Previous subtests deleted all runners; create a fresh set scoped to this subtest.
+		require.NoError(t, actions_model.CreateRunner(ctx, &actions_model.ActionRunner{Name: "bulk-runner-1", TokenHash: "e", UUID: "e"}))
+		require.NoError(t, actions_model.CreateRunner(ctx, &actions_model.ActionRunner{Name: "bulk-runner-2", TokenHash: "f", UUID: "f"}))
+		require.NoError(t, actions_model.CreateRunner(ctx, &actions_model.ActionRunner{Name: "bulk-runner-3", TokenHash: "g", UUID: "g"}))
+		r1 := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{Name: "bulk-runner-1"})
+		r2 := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{Name: "bulk-runner-2"})
+		r3 := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{Name: "bulk-runner-3"})
+		allIDs := []int64{r1.ID, r2.ID, r3.ID}
+		bulkURL := adminWebURL + "/bulk"
+		doBulk := func(t *testing.T, sess *TestSession, action string, ids []int64, expectedStatus int) {
+			req := NewRequestWithValues(t, "POST", bulkURL, map[string]string{
+				"action": action,
+				"ids":    strings.Join(base.Int64sToStrings(ids), ","),
+			})
+			sess.MakeRequest(t, req, expectedStatus)
+		}
+
+		t.Run("NonAdminForbidden", func(t *testing.T) {
+			doBulk(t, sessionUser2, "disable", allIDs, http.StatusForbidden)
+			for _, id := range allIDs {
+				v := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: id})
+				assert.False(t, v.IsDisabled, "runner %d should not have been disabled", id)
+			}
+		})
+
+		t.Run("InvalidAction", func(t *testing.T) {
+			doBulk(t, sessionAdmin, "evict", allIDs, http.StatusBadRequest)
+		})
+
+		t.Run("EmptyIDs", func(t *testing.T) {
+			doBulk(t, sessionAdmin, "delete", nil, http.StatusBadRequest)
+			for _, id := range allIDs {
+				unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: id})
+			}
+		})
+
+		t.Run("DisableEnable", func(t *testing.T) {
+			doBulk(t, sessionAdmin, "disable", allIDs, http.StatusOK)
+			for _, id := range allIDs {
+				v := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: id})
+				assert.True(t, v.IsDisabled, "runner %d should be disabled", id)
+			}
+			doBulk(t, sessionAdmin, "enable", allIDs, http.StatusOK)
+			for _, id := range allIDs {
+				v := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: id})
+				assert.False(t, v.IsDisabled, "runner %d should be enabled", id)
+			}
+		})
+
+		t.Run("Delete", func(t *testing.T) {
+			doBulk(t, sessionAdmin, "delete", allIDs, http.StatusOK)
+			for _, id := range allIDs {
+				unittest.AssertNotExistsBean(t, &actions_model.ActionRunner{ID: id})
+			}
+		})
+	})
+
+	t.Run("RunnerGroups", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
+		adminGroupsURL := "/-/admin/actions/runner-groups"
+		orgGroupsURL := "/org/org3/settings/actions/runner-groups"
+
+		sessionAdmin.MakeRequest(t, NewRequestWithValues(t, "POST", adminGroupsURL, map[string]string{"name": "gpu"}), http.StatusOK)
+		sessionAdmin.MakeRequest(t, NewRequestWithValues(t, "POST", adminGroupsURL, map[string]string{"name": "org/gpu"}), http.StatusBadRequest)
+		sessionAdmin.MakeRequest(t, NewRequestWithValues(t, "POST", orgGroupsURL, map[string]string{"name": "cpu"}), http.StatusOK)
+		group := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerGroup{Name: "gpu"})
+		orgGroup := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerGroup{Name: "cpu", OwnerID: org3.ID})
+
+		resp := sessionAdmin.MakeRequest(t, NewRequest(t, "GET", adminGroupsURL), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), fmt.Sprintf(`href="%s/%d"`, adminGroupsURL, group.ID))
+		assert.NotContains(t, resp.Body.String(), fmt.Sprintf(`href="%s/%d"`, adminGroupsURL, orgGroup.ID))
+
+		updateGroup := func(t *testing.T, baseURL string, groupID int64, oldRunners, runners string, expected int) {
+			req := NewRequestWithValues(t, "POST", fmt.Sprintf("%s/%d", baseURL, groupID), map[string]string{
+				"repos": strconv.FormatInt(repo1.ID, 10), "old_runners": oldRunners, "runners": runners,
+			})
+			sessionAdmin.MakeRequest(t, req, expected)
+		}
+		runner := &actions_model.ActionRunner{Name: "grouped-runner", TokenHash: "h", UUID: "h"}
+		require.NoError(t, actions_model.CreateRunner(ctx, runner))
+		resp = sessionAdmin.MakeRequest(t, NewRequestf(t, "GET", "%s/%d", adminGroupsURL, group.ID), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), "grouped-runner")
+		groupToken := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerToken{GroupID: group.ID})
+		assert.Contains(t, resp.Body.String(), groupToken.Token)
+		doAction(t, sessionAdmin, adminGroupsURL, group.ID, "reset_registration_token", http.StatusOK)
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerToken{ID: groupToken.ID}).IsActive)
+
+		updateGroup(t, orgGroupsURL, orgGroup.ID, "", "", http.StatusBadRequest)
+		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: orgGroup.ID})
+		updateGroup(t, orgGroupsURL, group.ID, "", "", http.StatusNotFound)
+
+		updateGroup(t, adminGroupsURL, group.ID, "", strconv.FormatInt(runner.ID, 10), http.StatusOK)
+		assert.Equal(t, group.ID, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: runner.ID}).GroupID)
+		unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerAccess{GroupID: group.ID, RepoID: repo1.ID})
+
+		updateGroup(t, adminGroupsURL, group.ID, strconv.FormatInt(runner.ID, 10), "", http.StatusOK)
+		assert.Zero(t, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: runner.ID}).GroupID)
+		doAction(t, sessionAdmin, adminGroupsURL, group.ID, "delete", http.StatusOK)
+		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerGroup{ID: group.ID})
+		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: group.ID})
+		for action, count := range map[audit_model.Action]int{
+			audit_model.SystemRunnerGroupAdd: 1, audit_model.SystemRunnerGroupUpdate: 2, audit_model.SystemRunnerGroupRemove: 1, audit_model.SystemRunnerGroupToken: 1,
+			audit_model.OrganizationRunnerGroupAdd: 1, audit_model.OrganizationRunnerGroupUpdate: 0,
+		} {
+			unittest.AssertCount(t, &audit_model.Event{Action: action}, count)
+		}
 	})
 }

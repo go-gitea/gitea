@@ -11,8 +11,8 @@ const selectorHandlers: SelectorHandler<Element>[] = [];
 type GlobalEventFunc<T extends HTMLElement, E extends Event> = (el: T, e: E) => Promisable<void>;
 const globalEventFuncs: Record<string, GlobalEventFunc<HTMLElement, Event>> = {};
 
-type GlobalInitFunc<T extends Element> = (el: T) => Promisable<void>;
-const globalInitFuncs: Record<string, GlobalInitFunc<Element>> = {};
+type GlobalInitFunc<T extends Element, R> = (el: T) => Promisable<R>;
+const globalInitFuncs: Record<string, GlobalInitFunc<Element, unknown>> = {};
 
 // It handles the global events for all `<div data-global-click="onSomeElemClick"></div>` elements.
 export function registerGlobalEventFunc<T extends HTMLElement, E extends Event>(event: string, name: string, func: GlobalEventFunc<T, E>) {
@@ -34,9 +34,9 @@ export function registerGlobalSelectorFunc<T extends Element>(selector: string, 
   }
 }
 
-// It handles the global init functions for all `<div data-global-int="initSomeElem"></div>` elements.
-export function registerGlobalInitFunc<T extends HTMLElement>(name: string, handler: GlobalInitFunc<T>) {
-  globalInitFuncs[name] = handler as GlobalInitFunc<Element>;
+// It handles the global init functions for all `<div data-global-init="initSomeElem"></div>` elements.
+export function registerGlobalInitFunc<T extends HTMLElement, R>(name: string, handler: GlobalInitFunc<T, R>) {
+  globalInitFuncs[name] = handler as GlobalInitFunc<Element, unknown>;
   // The "global init" functions are managed internally and called by callGlobalInitFunc
   // They must be ready before initGlobalSelectorObserver is called.
   if (globalSelectorObserverInited) throw new Error('registerGlobalInitFunc() must be called before initGlobalSelectorObserver()');

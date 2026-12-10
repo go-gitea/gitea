@@ -1,96 +1,73 @@
-#conflict-editor-root {
-  height: calc(100vh - 130px);
-  min-height: 400px;
+.conflict-editor {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.conflict-editor .ui.segment {
+  margin: 0;
 }
 
 .conflict-sidebar {
-  background-color: var(--color-body);
+  flex: 0 0 18rem;
+  min-width: 0;
 }
 
-.conflict-file-list {
+.conflict-main {
   flex: 1;
-  overflow-y: auto;
-  min-height: 0;
-}
-
-.conflict-file-item {
-  border-left: 3px solid transparent;
-  user-select: none;
-  transition: background-color 0.1s;
-}
-
-.conflict-file-item:hover {
-  background-color: var(--color-hover);
-}
-
-.conflict-file-item.active {
-  background-color: var(--color-primary-alpha-10);
-  border-left-color: var(--color-primary);
-  font-weight: var(--font-weight-semibold);
-}
-
-.conflict-file-item .conflict-file-status-icon {
-  color: var(--color-orange);
-  font-weight: var(--font-weight-bold);
-}
-
-.conflict-file-item.resolved .conflict-file-status-icon {
-  color: var(--color-green);
-}
-
-.conflict-editor-area {
-  background-color: var(--color-code-bg);
+  min-width: 0;
   overflow: hidden;
 }
 
-.conflict-editor-area .conflict-editor-hint {
+.conflict-file-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.conflict-file-item:hover {
+  background: var(--color-hover);
+}
+
+.conflict-file-item.active {
+  background: var(--color-active);
+  border-left-color: var(--color-primary);
+}
+
+.conflict-file-item .conflict-status-resolved,
+.conflict-file-item.resolved .conflict-status-unresolved {
   display: none;
 }
 
-.conflict-editor-hint.has-markers {
-  display: block;
-  background-color: var(--color-yellow-badge-bg);
-  color: var(--color-text);
+.conflict-file-item.resolved .conflict-status-resolved {
+  display: inline-flex;
 }
 
-.conflict-editor-hint.has-markers::before {
-  content: attr(data-hint);
+.conflict-hint {
+  padding: 0.5rem 1rem;
 }
 
-.conflict-editor-hint.clean {
-  display: block;
-  background-color: var(--color-green-badge-bg);
-  color: var(--color-green);
+.conflict-hint[data-hint="markers"] {
+  background: var(--color-yellow-badge-bg);
 }
 
-.conflict-editor-hint.clean::before {
-  content: attr(data-hint);
+.conflict-hint[data-hint="clean"],
+.conflict-hint[data-hint="resolved"] {
+  background: var(--color-green-badge-bg);
 }
 
-.conflict-editor-hint.resolved {
-  display: block;
-  background-color: var(--color-green-badge-bg);
-  color: var(--color-green);
-}
-
-.conflict-editor-hint.resolved::before {
-  content: attr(data-hint);
-}
-
-/* Make CodeMirror fill the editor area in the conflict resolution page */
-.pull-conflict-resolution .code-editor-container .cm-editor {
-  max-height: none;
-  height: 100%;
-}
-
-.pull-conflict-resolution .code-editor-container {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-/* editor loading placeholder in conflict editor */
-.conflict-editor-area .editor-loading.is-loading {
-  height: 100%;
-  min-height: 200px;
+@media (max-width: 767.98px) {
+  .conflict-editor {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }

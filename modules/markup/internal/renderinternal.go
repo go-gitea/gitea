@@ -4,15 +4,14 @@
 package internal
 
 import (
-	"crypto/rand"
-	"encoding/base64"
 	"html/template"
 	"io"
 	"regexp"
 	"strings"
 	"sync"
 
-	"code.gitea.io/gitea/modules/htmlutil"
+	"gitea.dev/modules/htmlutil"
+	"gitea.dev/modules/util"
 
 	"golang.org/x/net/html"
 )
@@ -22,6 +21,10 @@ var reAttrClass = sync.OnceValue(func() *regexp.Regexp {
 	return regexp.MustCompile(`(<[^>]+)\s+class="([^"]+)"([^>]*>)`)
 })
 
+type RenderVarMutable[T any] struct {
+	Value *T
+}
+
 // RenderInternal also works without initialization
 // If no initialization (no secureID), it will not protect any attributes and return the original name&value
 type RenderInternal struct {
@@ -30,12 +33,7 @@ type RenderInternal struct {
 }
 
 func (r *RenderInternal) Init(output io.Writer, extraHeadHTML template.HTML) io.WriteCloser {
-	buf := make([]byte, 12)
-	_, err := rand.Read(buf)
-	if err != nil {
-		panic("unable to generate secure id")
-	}
-	return r.init(base64.URLEncoding.EncodeToString(buf), output, extraHeadHTML)
+	return r.init(util.FastCryptoRandomHex(16), output, extraHeadHTML)
 }
 
 func (r *RenderInternal) init(secID string, output io.Writer, extraHeadHTML template.HTML) io.WriteCloser {
@@ -76,7 +74,7 @@ func (r *RenderInternal) ProtectSafeAttrs(content template.HTML) template.HTML {
 	return template.HTML(reAttrClass().ReplaceAllString(string(content), `$1 data-attr-class="`+r.secureIDPrefix+`$2"$3`))
 }
 
-func (r *RenderInternal) FormatWithSafeAttrs(w io.Writer, fmt template.HTML, a ...any) error {
+func (r *RenderInternal) FormatWithSafeAttrsf(w io.Writer, fmt template.HTML, a ...any) error {
 	htmlStr := r.ProtectSafeAttrs(htmlutil.HTMLFormat(fmt, a...))
 	_, err := io.WriteString(w, string(htmlStr))
 	return err

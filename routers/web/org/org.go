@@ -8,15 +8,16 @@ import (
 	"errors"
 	"net/http"
 
-	"code.gitea.io/gitea/models/db"
-	"code.gitea.io/gitea/models/organization"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/log"
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/modules/templates"
-	"code.gitea.io/gitea/modules/web"
-	"code.gitea.io/gitea/services/context"
-	"code.gitea.io/gitea/services/forms"
+	audit_model "gitea.dev/models/audit"
+	"gitea.dev/models/db"
+	"gitea.dev/models/organization"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/templates"
+	"gitea.dev/services/audit"
+	"gitea.dev/services/context"
+	"gitea.dev/services/forms"
 )
 
 const (
@@ -28,7 +29,7 @@ const (
 func Create(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("new_org")
 	if !ctx.Doer.CanCreateOrganization() {
-		ctx.ServerError("Not allowed", errors.New(ctx.Locale.TrString("org.form.create_org_not_allowed")))
+		ctx.ServerErrorAuto(errors.New(ctx.Locale.TrString("org.form.create_org_not_allowed")))
 		return
 	}
 
@@ -40,16 +41,13 @@ func Create(ctx *context.Context) {
 
 // CreatePost response for create organization
 func CreatePost(ctx *context.Context) {
-	form := *web.GetForm(ctx).(*forms.CreateOrgForm)
-	ctx.Data["Title"] = ctx.Tr("new_org")
-
-	if !ctx.Doer.CanCreateOrganization() {
-		ctx.ServerError("Not allowed", errors.New(ctx.Locale.TrString("org.form.create_org_not_allowed")))
+	form := context.GetFetchActionForm[*forms.CreateOrgForm](ctx)
+	if ctx.Written() {
 		return
 	}
 
-	if ctx.HasError() {
-		ctx.HTML(http.StatusOK, tplCreateOrg)
+	if !ctx.Doer.CanCreateOrganization() {
+		ctx.ServerErrorAuto(errors.New(ctx.Locale.TrString("org.form.create_org_not_allowed")))
 		return
 	}
 
@@ -62,22 +60,25 @@ func CreatePost(ctx *context.Context) {
 	}
 
 	if err := organization.CreateOrganization(ctx, org, ctx.Doer); err != nil {
-		ctx.Data["Err_OrgName"] = true
+		var errNameReserved db.ErrNameReserved
+		var errNamePatternNotAllowed db.ErrNamePatternNotAllowed
 		switch {
 		case user_model.IsErrUserAlreadyExist(err):
-			ctx.RenderWithErrDeprecated(ctx.Tr("form.org_name_been_taken"), tplCreateOrg, &form)
-		case db.IsErrNameReserved(err):
-			ctx.RenderWithErrDeprecated(ctx.Tr("org.form.name_reserved", err.(db.ErrNameReserved).Name), tplCreateOrg, &form)
-		case db.IsErrNamePatternNotAllowed(err):
-			ctx.RenderWithErrDeprecated(ctx.Tr("org.form.name_pattern_not_allowed", err.(db.ErrNamePatternNotAllowed).Pattern), tplCreateOrg, &form)
+			ctx.JSONErrorWithField(ctx.Tr("form.org_name_been_taken"), "OrgName")
+		case errors.As(err, &errNameReserved):
+			ctx.JSONErrorWithField(ctx.Tr("org.form.name_reserved", errNameReserved.Name), "OrgName")
+		case errors.As(err, &errNamePatternNotAllowed):
+			ctx.JSONErrorWithField(ctx.Tr("org.form.name_pattern_not_allowed", errNamePatternNotAllowed.Pattern), "OrgName")
 		case organization.IsErrUserNotAllowedCreateOrg(err):
-			ctx.RenderWithErrDeprecated(ctx.Tr("org.form.create_org_not_allowed"), tplCreateOrg, &form)
+			ctx.JSONError(ctx.Tr("org.form.create_org_not_allowed"))
 		default:
-			ctx.ServerError("CreateOrganization", err)
+			ctx.ServerErrorAuto(err)
 		}
 		return
 	}
+	audit.Record(ctx, audit_model.OrganizationCreate, org.AsUser())
+
 	log.Trace("Organization created: %s", org.Name)
 
-	ctx.Redirect(org.AsUser().DashboardLink())
+	ctx.JSONRedirect(org.AsUser().DashboardLink())
 }

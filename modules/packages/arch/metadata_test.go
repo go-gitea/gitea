@@ -8,10 +8,16 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"strings"
 	"testing"
+
+	"gitea.dev/modules/packages"
+	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/ulikunitz/xz"
 )
 
@@ -50,47 +56,76 @@ backup = usr/bin/paket1`)
 }
 
 func TestParsePackage(t *testing.T) {
-	createPackage := func(compression string, files map[string][]byte) io.Reader {
-		var buf bytes.Buffer
-		var cw io.WriteCloser
-		switch compression {
-		case "zst":
-			cw, _ = zstd.NewWriter(&buf)
-		case "xz":
-			cw, _ = xz.NewWriter(&buf)
-		case "gz":
-			cw = gzip.NewWriter(&buf)
-		}
-		tw := tar.NewWriter(cw)
-
-		for name, content := range files {
-			hdr := &tar.Header{
-				Name: name,
-				Mode: 0o600,
-				Size: int64(len(content)),
+	createPackage := func(compression string, files map[string]string) *bytes.Reader {
+		return bytes.NewReader(test.WriteTarCompression(func(w io.Writer) (cw io.WriteCloser) {
+			switch compression {
+			case "zst":
+				cw, _ = zstd.NewWriter(w)
+			case "xz":
+				cw, _ = xz.NewWriter(w)
+			case "gz":
+				cw = gzip.NewWriter(w)
 			}
-			tw.WriteHeader(hdr)
-			tw.Write(content)
-		}
-
-		tw.Close()
-		cw.Close()
-
-		return &buf
+			return cw
+		}, files).Bytes())
 	}
+
+	t.Run("FileTypes", func(t *testing.T) {
+		var buf bytes.Buffer
+		gw := gzip.NewWriter(&buf)
+		tw := tar.NewWriter(gw)
+		metadata := createPKGINFOContent(packageName, packageVersion)
+		require.NoError(t, tw.WriteHeader(&tar.Header{Name: ".PKGINFO", Typeflag: tar.TypeReg, Size: int64(len(metadata))}))
+		_, err := tw.Write(metadata)
+		require.NoError(t, err)
+
+		for _, header := range []tar.Header{
+			{Name: "usr/lib/", Typeflag: tar.TypeDir},
+			{Name: "usr/lib/libexample.so.1", Typeflag: tar.TypeReg},
+			{Name: "usr/lib/libexample.so", Typeflag: tar.TypeSymlink, Linkname: "libexample.so.1"},
+			{Name: "usr/lib/libexample-hardlink.so", Typeflag: tar.TypeLink, Linkname: "usr/lib/libexample.so.1"},
+			{Name: "usr/lib/link\nname", Typeflag: tar.TypeSymlink, Linkname: "libexample.so.1"},
+			{Name: "usr/lib/link\rname", Typeflag: tar.TypeLink, Linkname: "libexample.so.1"},
+			{Name: ".BUILDINFO", Typeflag: tar.TypeReg},
+			{Name: ".PKGINFO", Typeflag: tar.TypeSymlink, Linkname: "usr/lib/libexample.so.1"},
+			{Name: "pax_global_header", Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{"comment": "metadata"}},
+		} {
+			require.NoError(t, tw.WriteHeader(&header))
+		}
+		require.NoError(t, tw.Close())
+		require.NoError(t, gw.Close())
+
+		p, err := ParsePackage(bytes.NewReader(buf.Bytes()))
+		require.NoError(t, err)
+		assert.Equal(t, packageName, p.Name)
+		assert.Equal(t, packageVersion, p.Version)
+		assert.Equal(t, []string{
+			"usr/lib/",
+			"usr/lib/libexample.so.1",
+			"usr/lib/libexample.so",
+			"usr/lib/libexample-hardlink.so",
+		}, p.FileMetadata.Files)
+	})
 
 	for _, c := range []string{"gz", "xz", "zst"} {
 		t.Run(c, func(t *testing.T) {
 			t.Run("MissingPKGINFOFile", func(t *testing.T) {
-				data := createPackage(c, map[string][]byte{"dummy.txt": {}})
+				data := createPackage(c, map[string]string{"dummy.txt": ""})
 
 				pp, err := ParsePackage(data)
 				assert.Nil(t, pp)
 				assert.ErrorIs(t, err, ErrMissingPKGINFOFile)
 			})
 
+			t.Run("DecompressionLimit", func(t *testing.T) {
+				defer test.MockVariableValue(&packages.ArchiveDecompressionFloor, 0)()
+				pp, err := ParsePackage(createPackage(c, map[string]string{"dummy.txt": strings.Repeat("\x00", 1024*1024)}))
+				assert.Nil(t, pp)
+				assert.ErrorIs(t, err, packages.ErrContentTooLarge)
+			})
+
 			t.Run("InvalidPKGINFOFile", func(t *testing.T) {
-				data := createPackage(c, map[string][]byte{".PKGINFO": {}})
+				data := createPackage(c, map[string]string{".PKGINFO": ""})
 
 				pp, err := ParsePackage(data)
 				assert.Nil(t, pp)
@@ -98,9 +133,10 @@ func TestParsePackage(t *testing.T) {
 			})
 
 			t.Run("Valid", func(t *testing.T) {
-				data := createPackage(c, map[string][]byte{
-					".PKGINFO":        createPKGINFOContent(packageName, packageVersion),
-					"/test/dummy.txt": {},
+				data := createPackage(c, map[string]string{
+					".PKGINFO":        string(createPKGINFOContent(packageName, packageVersion)),
+					"/test/dummy.txt": "",
+					"usr/lib/legit\n\n%FILES%\n/etc/cron.d/x": "", // must not reach the file list
 				})
 
 				p, err := ParsePackage(data)
@@ -123,11 +159,11 @@ func TestParsePackageInfo(t *testing.T) {
 	})
 
 	t.Run("Regexp", func(t *testing.T) {
-		assert.Regexp(t, versionPattern, "1.2_3~4+5")
-		assert.Regexp(t, versionPattern, "1:2_3~4+5")
-		assert.NotRegexp(t, versionPattern, "a:1.0.0-1")
-		assert.NotRegexp(t, versionPattern, "0.0.1/1-1")
-		assert.NotRegexp(t, versionPattern, "1.0.0 -1")
+		assert.Regexp(t, globalVars().versionPattern, "1.2_3~4+5")
+		assert.Regexp(t, globalVars().versionPattern, "1:2_3~4+5")
+		assert.NotRegexp(t, globalVars().versionPattern, "a:1.0.0-1")
+		assert.NotRegexp(t, globalVars().versionPattern, "0.0.1/1-1")
+		assert.NotRegexp(t, globalVars().versionPattern, "1.0.0 -1")
 	})
 
 	t.Run("InvalidVersion", func(t *testing.T) {
@@ -166,4 +202,26 @@ func TestParsePackageInfo(t *testing.T) {
 		assert.ElementsMatch(t, []string{"cmake"}, p.FileMetadata.MakeDepends)
 		assert.ElementsMatch(t, []string{"usr/bin/paket1"}, p.FileMetadata.Backup)
 	})
+}
+
+// TestParsePackageTooManyFiles ensures the accumulated file list is bounded to prevent
+// metadata amplification from a package with a huge number of (tiny) file entries.
+func TestParsePackageTooManyFiles(t *testing.T) {
+	defer test.MockVariableValue(&maxFileEntries, 3)()
+	buf := test.WriteTarCompression(gzip.NewWriter, map[string]string{
+		"file1":    "content1",
+		".PKGINFO": string(createPKGINFOContent(packageName, packageVersion)),
+	})
+	_, err := ParsePackage(bytes.NewReader(buf.Bytes()))
+	assert.NoError(t, err)
+
+	buf = test.WriteTarCompression(gzip.NewWriter, map[string]string{
+		"file1":    "content1",
+		"file2":    "content2",
+		"file3":    "content3",
+		"file4":    "content4",
+		".PKGINFO": string(createPKGINFOContent(packageName, packageVersion)),
+	})
+	_, err = ParsePackage(bytes.NewReader(buf.Bytes()))
+	assert.ErrorIs(t, err, util.ErrInvalidArgument)
 }

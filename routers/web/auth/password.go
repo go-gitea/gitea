@@ -5,94 +5,96 @@ package auth
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 
-	"code.gitea.io/gitea/models/auth"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/auth/password"
-	"code.gitea.io/gitea/modules/log"
-	"code.gitea.io/gitea/modules/optional"
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/modules/templates"
-	"code.gitea.io/gitea/modules/timeutil"
-	"code.gitea.io/gitea/modules/web"
-	"code.gitea.io/gitea/services/context"
-	"code.gitea.io/gitea/services/forms"
-	"code.gitea.io/gitea/services/mailer"
-	user_service "code.gitea.io/gitea/services/user"
+	audit_model "gitea.dev/models/audit"
+	"gitea.dev/models/auth"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/auth/password"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/templates"
+	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
+	"gitea.dev/routers/common"
+	"gitea.dev/services/audit"
+	"gitea.dev/services/context"
+	"gitea.dev/services/forms"
+	"gitea.dev/services/mailer"
+	user_service "gitea.dev/services/user"
 )
 
 var (
 	// tplMustChangePassword template for updating a user's password
 	tplMustChangePassword templates.TplName = "user/auth/change_passwd"
 	tplForgotPassword     templates.TplName = "user/auth/forgot_passwd"
+	tplForgotPasswordMsg  templates.TplName = "user/auth/forgot_passwd_msg"
 	tplResetPassword      templates.TplName = "user/auth/reset_passwd"
 )
 
-// ForgotPasswd render the forget password page
+func renderForgotPasswordMessage(ctx *context.Context, msg template.HTML) {
+	ctx.Data["ForgotPasswordMessage"] = msg
+	ctx.HTML(http.StatusOK, tplForgotPasswordMsg)
+}
+
 func ForgotPasswd(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("auth.forgot_password_title")
 
 	if setting.MailService == nil {
-		log.Warn("no mail service configured")
-		ctx.Data["IsResetDisable"] = true
-		ctx.HTML(http.StatusOK, tplForgotPassword)
+		msg := ctx.Tr("auth.disable_forgot_password_mail")
+		renderForgotPasswordMessage(ctx, msg)
 		return
 	}
 
 	ctx.Data["Email"] = ctx.FormString("email")
-
-	ctx.Data["IsResetRequest"] = true
 	ctx.HTML(http.StatusOK, tplForgotPassword)
 }
 
-// ForgotPasswdPost response for forget password request
 func ForgotPasswdPost(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("auth.forgot_password_title")
-
 	if setting.MailService == nil {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
-	ctx.Data["IsResetRequest"] = true
 
 	email := ctx.FormString("email")
+
+	ctx.Data["Title"] = ctx.Tr("auth.forgot_password_title")
 	ctx.Data["Email"] = email
+	msg := ctx.Tr("auth.reset_password_mail_sent_prompt", email, timeutil.MinutesToFriendly(setting.Service.ResetPwdCodeLives, ctx.Locale))
 
-	u, err := user_model.GetUserByEmail(ctx, email)
-	if err != nil {
-		if user_model.IsErrUserNotExist(err) {
-			ctx.Data["ResetPwdCodeLives"] = timeutil.MinutesToFriendly(setting.Service.ResetPwdCodeLives, ctx.Locale)
-			ctx.Data["IsResetSent"] = true
-			ctx.HTML(http.StatusOK, tplForgotPassword)
-			return
-		}
-
-		ctx.ServerError("user.ResetPasswd(check existence)", err)
+	u, err := user_model.GetIndividualUserByEmail(ctx, email)
+	if errors.Is(err, util.ErrNotExist) {
+		renderForgotPasswordMessage(ctx, msg)
+		return
+	} else if err != nil {
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	if !u.IsLocal() && !u.IsOAuth2() {
-		ctx.Data["Err_Email"] = true
-		ctx.RenderWithErrDeprecated(ctx.Tr("auth.non_local_account"), tplForgotPassword, nil)
+		ctx.Flash.Error(ctx.Tr("auth.non_local_account"), true)
+		ctx.HTML(http.StatusOK, tplForgotPassword)
 		return
 	}
 
 	if ctx.Cache.IsExist("MailResendLimit_" + u.LowerName) {
-		ctx.Data["ResendLimited"] = true
-		ctx.HTML(http.StatusOK, tplForgotPassword)
+		renderForgotPasswordMessage(ctx, msg)
 		return
 	}
 
 	mailer.SendResetPasswordMail(u)
 
+	// the request is unauthenticated, so the affected account is the only actor
+	// we can name; the recorded IP address carries the forensic signal
+	audit.RecordAs(ctx, u, audit_model.UserPasswordResetRequest, u)
+
 	if err = ctx.Cache.Put("MailResendLimit_"+u.LowerName, u.LowerName, 180); err != nil {
 		log.Error("Set cache(MailResendLimit) fail: %v", err)
 	}
 
-	ctx.Data["ResetPwdCodeLives"] = timeutil.MinutesToFriendly(setting.Service.ResetPwdCodeLives, ctx.Locale)
-	ctx.Data["IsResetSent"] = true
-	ctx.HTML(http.StatusOK, tplForgotPassword)
+	renderForgotPasswordMessage(ctx, msg)
 }
 
 func commonResetPassword(ctx *context.Context) (*user_model.User, *auth.TwoFactor) {
@@ -153,6 +155,7 @@ func ResetPasswd(ctx *context.Context) {
 
 // ResetPasswdPost response from account recovery request
 func ResetPasswdPost(ctx *context.Context) {
+	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action needs JSON errors from commonResetPassword, which currently sets template flash errors.
 	u, twofa := commonResetPassword(ctx)
 	if ctx.Written() {
 		return
@@ -169,6 +172,7 @@ func ResetPasswdPost(ctx *context.Context) {
 	if twofa != nil {
 		if ctx.FormBool("scratch_code") {
 			if !twofa.VerifyScratchToken(ctx.FormString("token")) {
+				audit.RecordAs(ctx, u, audit_model.UserAuthenticationFailTwoFactor, u)
 				ctx.Data["IsResetForm"] = true
 				ctx.Data["Err_Token"] = true
 				ctx.RenderWithErrDeprecated(ctx.Tr("auth.twofa_scratch_token_incorrect"), tplResetPassword, nil)
@@ -177,21 +181,18 @@ func ResetPasswdPost(ctx *context.Context) {
 			regenerateScratchToken = true
 		} else {
 			passcode := ctx.FormString("passcode")
-			ok, err := twofa.ValidateTOTP(passcode)
+			tfaResult, err := twofa.ValidateAndConsumeTOTP(ctx, passcode)
 			if err != nil {
-				ctx.HTTPError(http.StatusInternalServerError, "ValidateTOTP", err.Error())
+				ctx.HTTPError(http.StatusInternalServerError, "ValidateAndConsumeTOTP", err.Error())
 				return
 			}
-			if !ok || twofa.LastUsedPasscode == passcode {
+			if tfaResult != auth.TwoFactorResultValid {
+				log.Warn("Failed authentication attempt for %s from %s: invalid two-factor passcode", u.Name, ctx.RemoteAddr())
+				audit.RecordAs(ctx, u, audit_model.UserAuthenticationFailTwoFactor, u)
 				ctx.Data["IsResetForm"] = true
 				ctx.Data["Err_Passcode"] = true
-				ctx.RenderWithErrDeprecated(ctx.Tr("auth.twofa_passcode_incorrect"), tplResetPassword, nil)
-				return
-			}
-
-			twofa.LastUsedPasscode = passcode
-			if err = auth.UpdateTwoFactor(ctx, twofa); err != nil {
-				ctx.ServerError("ResetPasswdPost: UpdateTwoFactor", err)
+				errMsg := ctx.Tr(util.Iif(tfaResult == auth.TwoFactorResultTooManyAttempts, "auth.twofa_too_many_attempts", "auth.twofa_passcode_incorrect"))
+				ctx.RenderWithErrDeprecated(errMsg, tplResetPassword, nil)
 				return
 			}
 		}
@@ -201,7 +202,7 @@ func ResetPasswdPost(ctx *context.Context) {
 		Password:           optional.Some(ctx.FormString("password")),
 		MustChangePassword: optional.Some(false),
 	}
-	if err := user_service.UpdateAuth(ctx, u, opts); err != nil {
+	if err := user_service.UpdateAuth(audit.WithDoer(ctx, u), u, opts); err != nil {
 		ctx.Data["IsResetForm"] = true
 		ctx.Data["Err_Password"] = true
 		switch {
@@ -214,7 +215,7 @@ func ResetPasswdPost(ctx *context.Context) {
 		case password.IsErrIsPwnedRequest(err):
 			ctx.RenderWithErrDeprecated(ctx.Tr("auth.password_pwned_err"), tplResetPassword, nil)
 		default:
-			ctx.ServerError("UpdateAuth", err)
+			ctx.ServerErrorAuto(err)
 		}
 		return
 	}
@@ -227,11 +228,11 @@ func ResetPasswdPost(ctx *context.Context) {
 		// Invalidate the scratch token.
 		_, err := twofa.GenerateScratchToken()
 		if err != nil {
-			ctx.ServerError("UserSignIn", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		if err = auth.UpdateTwoFactor(ctx, twofa); err != nil {
-			ctx.ServerError("UserSignIn", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 
@@ -242,6 +243,19 @@ func ResetPasswdPost(ctx *context.Context) {
 		ctx.Flash.Info(ctx.Tr("auth.twofa_scratch_used"))
 		ctx.Redirect(setting.AppSubURL + "/user/settings/security")
 		return
+	}
+
+	// the reset form only carries a TOTP field, so a WebAuthn-only user finishes on its own page
+	if twofa == nil {
+		hasWebAuthn, err := auth.HasWebAuthnRegistrationsByUID(ctx, u.ID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		if hasWebAuthn {
+			handleTwoFactorRequired(ctx, u, remember, nil)
+			return
+		}
 	}
 
 	handleSignIn(ctx, u, remember)
@@ -258,24 +272,19 @@ func MustChangePassword(ctx *context.Context) {
 // MustChangePasswordPost response for updating a user's password after their
 // account was created by an admin
 func MustChangePasswordPost(ctx *context.Context) {
-	form := web.GetForm(ctx).(*forms.MustChangePasswordForm)
-	ctx.Data["Title"] = ctx.Tr("auth.must_change_password")
-	ctx.Data["ChangePasscodeLink"] = setting.AppSubURL + "/user/settings/change_password"
-	if ctx.HasError() {
-		ctx.HTML(http.StatusOK, tplMustChangePassword)
+	form := context.GetFetchActionForm[*forms.MustChangePasswordForm](ctx)
+	if ctx.Written() {
 		return
 	}
 
-	// Make sure only requests for users who are eligible to change their password via
-	// this method passes through
-	if !ctx.Doer.MustChangePassword {
-		ctx.ServerError("MustUpdatePassword", errors.New("cannot update password. Please visit the settings page"))
+	if !common.CheckSignedInUser(ctx.Doer, ctx.Session).NeedChangePassword {
+		log.Debug("User %s attempted to access the must change password page, but they are not required to change their password", ctx.Doer.Name)
+		ctx.NotFound()
 		return
 	}
 
 	if form.Password != form.Retype {
-		ctx.Data["Err_Password"] = true
-		ctx.RenderWithErrDeprecated(ctx.Tr("form.password_not_match"), tplMustChangePassword, &form)
+		ctx.JSONErrorWithField(ctx.Tr("form.password_not_match"), "Password")
 		return
 	}
 
@@ -286,19 +295,15 @@ func MustChangePasswordPost(ctx *context.Context) {
 	if err := user_service.UpdateAuth(ctx, ctx.Doer, opts); err != nil {
 		switch {
 		case errors.Is(err, password.ErrMinLength):
-			ctx.Data["Err_Password"] = true
-			ctx.RenderWithErrDeprecated(ctx.Tr("auth.password_too_short", setting.MinPasswordLength), tplMustChangePassword, &form)
+			ctx.JSONErrorWithField(ctx.Tr("auth.password_too_short", setting.MinPasswordLength), "Password")
 		case errors.Is(err, password.ErrComplexity):
-			ctx.Data["Err_Password"] = true
-			ctx.RenderWithErrDeprecated(password.BuildComplexityError(ctx.Locale), tplMustChangePassword, &form)
+			ctx.JSONErrorWithField(password.BuildComplexityError(ctx.Locale), "Password")
 		case errors.Is(err, password.ErrIsPwned):
-			ctx.Data["Err_Password"] = true
-			ctx.RenderWithErrDeprecated(ctx.Tr("auth.password_pwned", "https://haveibeenpwned.com/Passwords"), tplMustChangePassword, &form)
+			ctx.JSONErrorWithField(ctx.Tr("auth.password_pwned", "https://haveibeenpwned.com/Passwords"), "Password")
 		case password.IsErrIsPwnedRequest(err):
-			ctx.Data["Err_Password"] = true
-			ctx.RenderWithErrDeprecated(ctx.Tr("auth.password_pwned_err"), tplMustChangePassword, &form)
+			ctx.JSONErrorWithField(ctx.Tr("auth.password_pwned_err"), "Password")
 		default:
-			ctx.ServerError("UpdateAuth", err)
+			ctx.ServerErrorAuto(err)
 		}
 		return
 	}

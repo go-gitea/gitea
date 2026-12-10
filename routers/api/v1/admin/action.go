@@ -4,8 +4,9 @@
 package admin
 
 import (
-	"code.gitea.io/gitea/routers/api/v1/shared"
-	"code.gitea.io/gitea/services/context"
+	actions_model "gitea.dev/models/actions"
+	"gitea.dev/routers/api/v1/shared"
+	"gitea.dev/services/context"
 )
 
 // ListWorkflowJobs Lists all jobs
@@ -18,7 +19,7 @@ func ListWorkflowJobs(ctx *context.APIContext) {
 	// parameters:
 	// - name: status
 	//   in: query
-	//   description: workflow status (pending, queued, in_progress, failure, success, skipped)
+	//   description: workflow status (requested, pending, queued, in_progress, failure, success, skipped)
 	//   type: string
 	//   required: false
 	// - name: page
@@ -40,12 +41,8 @@ func ListWorkflowJobs(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/WorkflowJobsList"
-	//   "400":
+	//   default:
 	//     "$ref": "#/responses/error"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
-	//   "422":
-	//     "$ref": "#/responses/validationError"
 
 	shared.ListJobs(ctx, 0, 0, 0, nil)
 }
@@ -70,7 +67,7 @@ func ListWorkflowRuns(ctx *context.APIContext) {
 	//   required: false
 	// - name: status
 	//   in: query
-	//   description: workflow status (pending, queued, in_progress, failure, success, skipped)
+	//   description: workflow status (requested, pending, queued, in_progress, failure, success, skipped)
 	//   type: string
 	//   required: false
 	// - name: actor
@@ -94,10 +91,123 @@ func ListWorkflowRuns(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/WorkflowRunsList"
-	//   "400":
+	//   default:
 	//     "$ref": "#/responses/error"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
 
-	shared.ListRuns(ctx, 0, 0)
+	shared.ListRuns(ctx, 0, 0, "")
+}
+
+func ListVariables(ctx *context.APIContext) {
+	// swagger:operation GET /admin/actions/variables admin getAdminVariablesList
+	// ---
+	// summary: Get the instance-level variables list
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: page
+	//   in: query
+	//   description: page number of results to return (1-based)
+	//   type: integer
+	// - name: limit
+	//   in: query
+	//   description: page size of results
+	//   type: integer
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/VariableList"
+	//   default:
+	//     "$ref": "#/responses/error"
+	shared.ListVariables(ctx, actions_model.BelongingScopeGlobal())
+}
+
+func GetVariable(ctx *context.APIContext) {
+	// swagger:operation GET /admin/actions/variables/{variablename} admin getAdminVariable
+	// ---
+	// summary: Get an instance-level variable
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: variablename
+	//   in: path
+	//   description: name of the variable
+	//   type: string
+	//   required: true
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/ActionVariable"
+	//   default:
+	//     "$ref": "#/responses/error"
+	shared.GetVariable(ctx, actions_model.BelongingScopeGlobal())
+}
+
+func CreateVariable(ctx *context.APIContext) {
+	// swagger:operation POST /admin/actions/variables/{variablename} admin createAdminVariable
+	// ---
+	// summary: Create an instance-level variable
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: variablename
+	//   in: path
+	//   description: name of the variable
+	//   type: string
+	//   required: true
+	// - name: body
+	//   in: body
+	//   schema:
+	//     "$ref": "#/definitions/CreateVariableOption"
+	// responses:
+	//   "201":
+	//     description: successfully created the instance-level variable
+	//   default:
+	//     "$ref": "#/responses/error"
+	shared.CreateVariable(ctx, actions_model.BelongingScopeGlobal())
+}
+
+func UpdateVariable(ctx *context.APIContext) {
+	// swagger:operation PUT /admin/actions/variables/{variablename} admin updateAdminVariable
+	// ---
+	// summary: Update an instance-level variable
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: variablename
+	//   in: path
+	//   description: name of the variable
+	//   type: string
+	//   required: true
+	// - name: body
+	//   in: body
+	//   schema:
+	//     "$ref": "#/definitions/UpdateVariableOption"
+	// responses:
+	//   "204":
+	//     description: response when updating an instance-level variable
+	//   default:
+	//     "$ref": "#/responses/error"
+	shared.UpdateVariable(ctx, actions_model.BelongingScopeGlobal())
+}
+
+func DeleteVariable(ctx *context.APIContext) {
+	// swagger:operation DELETE /admin/actions/variables/{variablename} admin deleteAdminVariable
+	// ---
+	// summary: Delete an instance-level variable
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: variablename
+	//   in: path
+	//   description: name of the variable
+	//   type: string
+	//   required: true
+	// responses:
+	//   "204":
+	//     description: response when deleting an instance-level variable
+	//   default:
+	//     "$ref": "#/responses/error"
+	shared.DeleteVariable(ctx, actions_model.BelongingScopeGlobal())
 }

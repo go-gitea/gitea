@@ -6,7 +6,7 @@ package optional_test
 import (
 	"testing"
 
-	"code.gitea.io/gitea/modules/optional"
+	"gitea.dev/modules/optional"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -16,6 +16,11 @@ func TestOption(t *testing.T) {
 	assert.False(t, uninitialized.Has())
 	assert.Equal(t, int(0), uninitialized.Value())
 	assert.Equal(t, int(1), uninitialized.ValueOrDefault(1))
+
+	empty := optional.Option[int]{}
+	assert.False(t, empty.Has())
+	assert.Equal(t, int(0), empty.Value())
+	assert.Equal(t, int(1), empty.ValueOrDefault(1))
 
 	none := optional.None[int]()
 	assert.False(t, none.Has())

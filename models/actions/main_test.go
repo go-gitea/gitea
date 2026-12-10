@@ -6,7 +6,7 @@ package actions
 import (
 	"testing"
 
-	"code.gitea.io/gitea/models/unittest"
+	"gitea.dev/models/unittest"
 )
 
 func TestMain(m *testing.M) {
@@ -17,5 +17,6 @@ func TestMain(m *testing.M) {
 			"repository.yml",
 			"user.yml",
 		},
+		SkipRepoFixtures: true,
 	})
 }

@@ -9,8 +9,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
-	"code.gitea.io/gitea/modules/util"
+	"gitea.dev/modules/util"
 )
 
 // Reference: https://github.com/gobwas/glob/blob/master/glob.go
@@ -35,12 +36,24 @@ type globCompiler struct {
 	negativeFlip      bool
 }
 
+// writeLiteral escapes only ASCII punctuation, an escaped letter like \d is a regexp class
+func (g *globCompiler) writeLiteral(r rune) {
+	if r <= unicode.MaxASCII && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+		g.builder.WriteByte('\\')
+	}
+	g.builder.WriteRune(r)
+}
+
 // compileChars compiles character class patterns like [abc] or [!abc]
 func (g *globCompiler) compileChars() error {
 	g.builder.WriteByte('[')
 	if g.pos < len(g.globPattern) && g.globPattern[g.pos] == '!' {
 		g.pos++
 		g.builder.WriteByte('^')
+	}
+	if g.pos < len(g.globPattern) && g.globPattern[g.pos] == '^' {
+		g.pos++
+		g.builder.WriteString(`\^`) // a leading ^ is a literal in glob, not regexp negation
 	}
 
 	for g.pos < len(g.globPattern) {
@@ -56,8 +69,7 @@ func (g *globCompiler) compileChars() error {
 			if g.pos >= len(g.globPattern) {
 				return errors.New("unterminated character class escape")
 			}
-			g.builder.WriteByte('\\')
-			g.builder.WriteRune(g.globPattern[g.pos])
+			g.writeLiteral(g.globPattern[g.pos])
 			g.pos++
 		} else {
 			g.builder.WriteRune(c)
@@ -135,8 +147,7 @@ func (g *globCompiler) compile(subPattern bool) error {
 			if g.pos >= len(g.globPattern) {
 				return errors.New("no character to escape")
 			}
-			g.builder.WriteByte('\\')
-			g.builder.WriteRune(g.globPattern[g.pos])
+			g.writeLiteral(g.globPattern[g.pos])
 			g.pos++
 		case '.', '^', '$', '(', ')', '|':
 			g.builder.WriteByte('\\')
@@ -177,7 +188,7 @@ func initGlobCompiler(g *globCompiler, pattern string, separators []rune) (Glob,
 
 	regex, err := regexp.Compile(g.regexpPattern)
 	if err != nil {
-		return nil, fmt.Errorf("failed to compile regexp: %w", err)
+		return nil, fmt.Errorf("failed to compile glob regexp: %w", err)
 	}
 
 	g.regexp = regex
@@ -194,6 +205,14 @@ func (g *globCompiler) Match(s string) bool {
 
 func Compile(pattern string, separators ...rune) (Glob, error) {
 	return initGlobCompiler(&globCompiler{}, pattern, separators)
+}
+
+func CompileToRegexp(pattern string, separators ...rune) (*regexp.Regexp, error) {
+	compiler := &globCompiler{}
+	if _, err := initGlobCompiler(compiler, pattern, separators); err != nil {
+		return nil, err
+	}
+	return compiler.regexp, nil
 }
 
 func CompileWorkflow(pattern string) (Glob, error) {

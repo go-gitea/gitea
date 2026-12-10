@@ -4,37 +4,31 @@
 package pull
 
 import (
+	"context"
 	"fmt"
 
-	repo_model "code.gitea.io/gitea/models/repo"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/container"
-	"code.gitea.io/gitea/modules/git"
-	"code.gitea.io/gitea/modules/git/gitcmd"
-	"code.gitea.io/gitea/modules/log"
-	"code.gitea.io/gitea/modules/setting"
+	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/setting"
 )
 
-// doMergeStyleSquash gets a commit author signature for squash commits
-func getAuthorSignatureSquash(ctx *mergeContext) (*git.Signature, error) {
-	if err := ctx.pr.Issue.LoadPoster(ctx); err != nil {
-		log.Error("%-v Issue[%d].LoadPoster: %v", ctx.pr, ctx.pr.Issue.ID, err)
+func getAuthorSignatureSquash(ctx context.Context, pr *issues_model.PullRequest, gitRepo *git.Repository, baseRef, headRef git.RefName) (*git.Signature, error) {
+	if err := pr.Issue.LoadPoster(ctx); err != nil {
+		log.Error("%-v Issue[%d].LoadPoster: %v", pr, pr.Issue.ID, err)
 		return nil, err
 	}
 
-	// Try to get an signature from the same user in one of the commits, as the
+	// Try to get a signature from the same user in one of the commits, as the
 	// poster email might be private or commits might have a different signature
 	// than the primary email address of the poster.
-	gitRepo, err := git.OpenRepository(ctx, ctx.tmpBasePath)
+	commits, err := gitRepo.CommitsBetween(ctx, headRef, baseRef, -1)
 	if err != nil {
-		log.Error("%-v Unable to open base repository: %v", ctx.pr, err)
-		return nil, err
-	}
-	defer gitRepo.Close()
-
-	commits, err := gitRepo.CommitsBetweenIDs(tmpRepoTrackingBranch, "HEAD")
-	if err != nil {
-		log.Error("%-v Unable to get commits between: %s %s: %v", ctx.pr, "HEAD", tmpRepoTrackingBranch, err)
+		log.Error("%-v Unable to get commits between: head and tracking branch: %v", pr, err)
 		return nil, err
 	}
 
@@ -42,18 +36,30 @@ func getAuthorSignatureSquash(ctx *mergeContext) (*git.Signature, error) {
 	for _, commit := range commits {
 		if commit.Author != nil && uniqueEmails.Add(commit.Author.Email) {
 			commitUser, _ := user_model.GetUserByEmail(ctx, commit.Author.Email)
-			if commitUser != nil && commitUser.ID == ctx.pr.Issue.Poster.ID {
+			if commitUser != nil && commitUser.ID == pr.Issue.Poster.ID {
 				return commit.Author, nil
 			}
 		}
 	}
 
-	return ctx.pr.Issue.Poster.NewGitSig(), nil
+	return pr.Issue.Poster.NewGitSig(), nil
+}
+
+func squashCommitMessage(message string, author, committer *git.Signature) string {
+	if setting.Repository.PullRequest.AddCoCommitterTrailers && committer.String() != author.String() {
+		return git.CommitMessageAddTrailer(message, git.CoAuthoredByTrailer, author.String())
+	}
+	return message
 }
 
 // doMergeStyleSquash squashes the tracking branch on the current HEAD (=base)
 func doMergeStyleSquash(ctx *mergeContext, message string) error {
-	sig, err := getAuthorSignatureSquash(ctx)
+	gitRepo, err := git.OpenRepositoryLocal(ctx, ctx.tmpBasePath)
+	if err != nil {
+		return err
+	}
+	defer gitRepo.Close()
+	sig, err := getAuthorSignatureSquash(ctx, ctx.pr, gitRepo, git.RefNameHead, git.RefNameFromBranch(tmpRepoTrackingBranch))
 	if err != nil {
 		return fmt.Errorf("getAuthorSignatureSquash: %w", err)
 	}
@@ -64,15 +70,12 @@ func doMergeStyleSquash(ctx *mergeContext, message string) error {
 		return err
 	}
 
-	if setting.Repository.PullRequest.AddCoCommitterTrailers && ctx.committer.String() != sig.String() {
-		// add trailer
-		message = AddCommitMessageTailer(message, "Co-authored-by", sig.String())
-		message = AddCommitMessageTailer(message, "Co-committed-by", sig.String()) // FIXME: this one should be removed, it is not really used or widely used
+	message = squashCommitMessage(message, sig, ctx.committer)
+	cmdCommit := gitcmd.NewCommand("commit", "--allow-empty").
+		AddOptionFormat("--author='%s <%s>'", sig.Name, sig.Email)
+	if err = git.AddObjectMessageArgument(cmdCommit, git.ObjectCommit, message); err != nil {
+		return err
 	}
-	cmdCommit := gitcmd.NewCommand("commit").
-		AddOptionFormat("--author='%s <%s>'", sig.Name, sig.Email).
-		AddOptionFormat("--message=%s", message).
-		AddArguments("--allow-empty")
 	addCommitSigningOptions(cmdCommit, ctx.signKey)
 	if err := ctx.PrepareGitCmd(cmdCommit).RunWithStderr(ctx); err != nil {
 		log.Error("git commit %-v: %v\n%s\n%s", ctx.pr, err, ctx.outbuf.String(), err.Stderr())

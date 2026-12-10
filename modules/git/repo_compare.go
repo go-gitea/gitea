@@ -6,125 +6,128 @@ package git
 
 import (
 	"bufio"
-	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
-	"regexp"
+	"strconv"
 	"strings"
 
-	"code.gitea.io/gitea/modules/git/gitcmd"
+	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/git/gitrepo"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 )
-
-type lineCountWriter struct {
-	numLines int
-}
-
-// Write counts the number of newlines in the provided bytestream
-func (l *lineCountWriter) Write(p []byte) (n int, err error) {
-	n = len(p)
-	l.numLines += bytes.Count(p, []byte{'\000'})
-	return n, err
-}
 
 // GetDiffNumChangedFiles counts the number of changed files
 // This is substantially quicker than shortstat but...
-func (repo *Repository) GetDiffNumChangedFiles(base, head string, directComparison bool) (int, error) {
+func (repo *Repository) GetDiffNumChangedFiles(ctx context.Context, base, head string, directComparison bool) (int, error) {
 	// Now there is git diff --shortstat but this appears to be slower than simply iterating with --nameonly
-	w := &lineCountWriter{}
 
 	separator := "..."
 	if directComparison {
 		separator = ".."
 	}
 
-	// avoid: ambiguous argument 'refs/a...refs/b': unknown revision or path not in the working tree. Use '--': 'git <command> [<revision>...] -- [<file>...]'
-	if err := gitcmd.NewCommand("diff", "-z", "--name-only").
+	cmd := gitcmd.NewCommand("diff", "-z", "--name-only").
 		AddDynamicArguments(base + separator + head).
 		AddArguments("--").
-		WithDir(repo.Path).
-		WithStdoutCopy(w).
-		RunWithStderr(repo.Ctx); err != nil {
-		if strings.Contains(err.Stderr(), "no merge base") {
-			// git >= 2.28 now returns an error if base and head have become unrelated.
-			// previously it would return the results of git diff -z --name-only base head so let's try that...
-			w = &lineCountWriter{}
-			if err = gitcmd.NewCommand("diff", "-z", "--name-only").
-				AddDynamicArguments(base, head).
-				AddArguments("--").
-				WithDir(repo.Path).
-				WithStdoutCopy(w).
-				RunWithStderr(repo.Ctx); err == nil {
-				return w.numLines, nil
-			}
+		WithRepo(repo)
+
+	count := 0
+	err := gitcmd.RunWithScannerSplit(ctx, cmd, util.BufioScannerSplit(0), func(ctx gitcmd.Context, chunk []byte) error {
+		if len(chunk) > 0 {
+			count++
 		}
-		return 0, err
-	}
-	return w.numLines, nil
+		return nil
+	})
+	return count, err
 }
 
-var patchCommits = regexp.MustCompile(`^From\s(\w+)\s`)
-
-// GetDiff generates and returns patch data between given revisions, optimized for human readability
-func (repo *Repository) GetDiff(compareArg string, w io.Writer) error {
-	return gitcmd.NewCommand("diff", "-p").AddDynamicArguments(compareArg).
-		WithDir(repo.Path).
-		WithStdoutCopy(w).
-		Run(repo.Ctx)
+type DiffShortStat struct {
+	NumFiles, TotalAddition, TotalDeletion int // these fields are used in templates directly
 }
 
-// GetDiffBinary generates and returns patch data between given revisions, including binary diffs.
-func (repo *Repository) GetDiffBinary(compareArg string, w io.Writer) error {
-	return gitcmd.NewCommand("diff", "-p", "--binary", "--histogram").
-		AddDynamicArguments(compareArg).
-		WithDir(repo.Path).
-		WithStdoutCopy(w).
-		Run(repo.Ctx)
-}
-
-// GetPatch generates and returns format-patch data between given revisions, able to be used with `git apply`
-func (repo *Repository) GetPatch(compareArg string, w io.Writer) error {
-	return gitcmd.NewCommand("format-patch", "--binary", "--stdout").AddDynamicArguments(compareArg).
-		WithDir(repo.Path).
-		WithStdoutCopy(w).
-		Run(repo.Ctx)
-}
-
-// GetFilesChangedBetween returns a list of all files that have been changed between the given commits
-// If base is undefined empty SHA (zeros), it only returns the files changed in the head commit
-// If base is the SHA of an empty tree (EmptyTreeSHA), it returns the files changes from the initial commit to the head commit
-func (repo *Repository) GetFilesChangedBetween(base, head string) ([]string, error) {
-	objectFormat, err := repo.GetObjectFormat()
+func GetDiffShortStat(ctx context.Context, repo RepositoryFacade, base, head string, whitespaceBehavior gitcmd.TrustedCmdArgs) (*DiffShortStat, error) {
+	stat := &DiffShortStat{}
+	// output: "  9902 files changed, 2034198 insertions(+), 298800 deletions(-)\n"
+	stdout, _, err := gitcmd.NewCommand("diff", "--shortstat").
+		AddArguments(whitespaceBehavior...).
+		AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold).
+		AddDynamicArguments(base, head).WithRepo(repo).RunStdString(ctx)
 	if err != nil {
 		return nil, err
 	}
-	cmd := gitcmd.NewCommand("diff-tree", "--name-only", "--root", "--no-commit-id", "-r", "-z")
-	if base == objectFormat.EmptyObjectID().String() {
+	for field := range strings.SplitSeq(stdout, ",") {
+		switch num, suffix, ok := strings.Cut(strings.TrimSpace(field), " "); {
+		case strings.Contains(suffix, "file") && strings.Contains(suffix, "change"):
+			stat.NumFiles, _ = strconv.Atoi(num)
+		case strings.Contains(suffix, "insertion"):
+			stat.TotalAddition, _ = strconv.Atoi(num)
+		case strings.Contains(suffix, "deletion"):
+			stat.TotalDeletion, _ = strconv.Atoi(num)
+		case ok:
+			setting.PanicInDevOrTesting("unexpected diff shortstat output: %s", stdout)
+		}
+	}
+	return stat, nil
+}
+
+// GetDiff generates and returns patch data between given revisions, optimized for human readability
+func (repo *Repository) GetDiff(ctx context.Context, compareArg string, w io.Writer) error {
+	return gitcmd.NewCommand("diff", "-p").AddDynamicArguments(compareArg).
+		WithRepo(repo).
+		WithStdoutCopy(w).
+		RunWithStderr(ctx)
+}
+
+// GetDiffBinary generates and returns patch data between given revisions, including binary diffs.
+func (repo *Repository) GetDiffBinary(ctx context.Context, compareArg string, w io.Writer) error {
+	return gitcmd.NewCommand("diff", "-p", "--binary", "--histogram").
+		AddDynamicArguments(compareArg).
+		WithRepo(repo).
+		WithStdoutCopy(w).
+		RunWithStderr(ctx)
+}
+
+// GetPatch generates and returns format-patch data between given revisions, able to be used with `git apply`
+func (repo *Repository) GetPatch(ctx context.Context, compareArg string, w io.Writer) error {
+	return gitcmd.NewCommand("format-patch", "--binary", "--stdout").AddDynamicArguments(compareArg).
+		WithRepo(repo).
+		WithStdoutCopy(w).
+		RunWithStderr(ctx)
+}
+
+// GetFilesChangedBetween returns a list of all files that have been changed between the given commits.
+// If base is undefined empty SHA (zeros), it only returns the files changed in the head commit.
+// If base is the SHA of an empty tree (EmptyTreeSHA), it returns the files changes from the initial commit to the head commit.
+func (repo *Repository) GetFilesChangedBetween(ctx context.Context, base, head string) ([]string, error) {
+	return getFilesChangedBetweenWithEnv(ctx, repo, base, head, nil)
+}
+
+func getFilesChangedBetweenWithEnv(ctx context.Context, repo RepositoryFacade, base, head string, env []string) (ret []string, _ error) {
+	// don't use rename detection: when there are branch-protection or code-owner rules, old name and new name both should be checked
+	cmd := gitcmd.NewCommand("diff-tree", "--name-only", "--root", "--no-commit-id", "-r", "-z").WithRepo(repo).WithEnv(env)
+	if IsEmptyObjectID(base) {
 		cmd.AddDynamicArguments(head)
 	} else {
 		cmd.AddDynamicArguments(base, head)
 	}
-	stdout, _, err := cmd.WithDir(repo.Path).RunStdString(repo.Ctx)
-	if err != nil {
-		return nil, err
-	}
-	split := strings.Split(stdout, "\000")
-
-	// Because Git will always emit filenames with a terminal NUL ignore the last entry in the split - which will always be empty.
-	if len(split) > 0 {
-		split = split[:len(split)-1]
-	}
-
-	return split, err
+	err := gitcmd.RunWithScannerSplit(ctx, cmd, util.BufioScannerSplit(0), func(ctx gitcmd.Context, chunk []byte) error {
+		// Because Git will always emit filenames with a terminal NUL ignore the last entry in the split - which will always be empty.
+		if len(chunk) > 0 {
+			ret = append(ret, string(chunk))
+		}
+		return nil
+	})
+	return ret, err
 }
 
 // ReadPatchCommit will check if a diff patch exists and return stats
 func (repo *Repository) ReadPatchCommit(prID int64) (commitSHA string, err error) {
 	// Migrated repositories download patches to "pulls" location
-	patchFile := fmt.Sprintf("pulls/%d.patch", prID)
-	loadPatch, err := os.Open(filepath.Join(repo.Path, patchFile))
+	repoFS := gitrepo.RepoLocalFS(repo)
+	loadPatch, err := repoFS.Open(fmt.Sprintf("pulls/%d.patch", prID))
 	if err != nil {
 		return "", err
 	}
@@ -133,7 +136,7 @@ func (repo *Repository) ReadPatchCommit(prID int64) (commitSHA string, err error
 	scanner := bufio.NewScanner(loadPatch)
 	scanner.Scan()
 	// Parse the Patch stats, sometimes Migration returns a 404 for the patch file
-	commitSHAGroups := patchCommits.FindStringSubmatch(scanner.Text())
+	commitSHAGroups := globalVars().patchCommits.FindStringSubmatch(scanner.Text())
 	if len(commitSHAGroups) != 0 {
 		commitSHA = commitSHAGroups[1]
 	} else {

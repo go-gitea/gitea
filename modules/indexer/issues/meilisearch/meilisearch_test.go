@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"code.gitea.io/gitea/modules/indexer/issues/internal"
-	"code.gitea.io/gitea/modules/indexer/issues/internal/tests"
-	"code.gitea.io/gitea/modules/json"
-	"code.gitea.io/gitea/modules/test"
+	"gitea.dev/modules/indexer/issues/internal"
+	"gitea.dev/modules/indexer/issues/internal/tests"
+	"gitea.dev/modules/json"
+	"gitea.dev/modules/test"
 
 	"github.com/meilisearch/meilisearch-go"
 	"github.com/stretchr/testify/assert"
@@ -88,7 +88,6 @@ func TestConvertHits(t *testing.T) {
 func TestDoubleQuoteKeyword(t *testing.T) {
 	assert.Empty(t, doubleQuoteKeyword(""))
 	assert.Equal(t, `"a" "b" "c"`, doubleQuoteKeyword("a b c"))
-	assert.Equal(t, `"a" "d" "g"`, doubleQuoteKeyword("a  d g"))
 	assert.Equal(t, `"a" "d" "g"`, doubleQuoteKeyword("a  d g"))
 	assert.Equal(t, `"a" "d" "g"`, doubleQuoteKeyword(`a  "" "d" """g`))
 }

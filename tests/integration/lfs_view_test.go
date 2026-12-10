@@ -9,14 +9,14 @@ import (
 	"strings"
 	"testing"
 
-	"code.gitea.io/gitea/models/db"
-	"code.gitea.io/gitea/models/git"
-	repo_model "code.gitea.io/gitea/models/repo"
-	"code.gitea.io/gitea/models/unittest"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/lfs"
-	api "code.gitea.io/gitea/modules/structs"
-	"code.gitea.io/gitea/tests"
+	"gitea.dev/models/db"
+	"gitea.dev/models/git"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/lfs"
+	api "gitea.dev/modules/structs"
+	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -92,6 +92,22 @@ func TestLFSRender(t *testing.T) {
 
 		content := doc.Find("div.file-view").Text()
 		assert.Contains(t, content, "Testing READMEs in LFS")
+	})
+
+	// check that a frontend renderer (3D viewer) gets the LFS content, not the pointer
+	t.Run("FrontendRender", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user2", Name: "lfs"})
+		pointer := lfs.Pointer{Oid: "7b6b2c88dba9f760a1a58469b67fee2b698ef7e9399c4ca4f34a14ccbe39f623", Size: 27}
+		_, err := createFileInBranch(user2, repo, createFileInBranchOptions{}, map[string]string{"model.stl": pointer.StringContent()})
+		require.NoError(t, err)
+
+		req := NewRequest(t, "GET", "/user2/lfs/render/branch/master/model.stl")
+		resp := session.MakeRequest(t, req, http.StatusOK)
+		content := NewHTMLParser(t, resp.Body).Find("#frontend-render-data").Text()
+		assert.Contains(t, content, "Testing documents in LFS")
 	})
 
 	// check that an invalid lfs entry defaults to plaintext

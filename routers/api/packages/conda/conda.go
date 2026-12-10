@@ -10,18 +10,20 @@ import (
 	"net/http"
 	"strings"
 
-	packages_model "code.gitea.io/gitea/models/packages"
-	conda_model "code.gitea.io/gitea/models/packages/conda"
-	"code.gitea.io/gitea/modules/json"
-	packages_module "code.gitea.io/gitea/modules/packages"
-	conda_module "code.gitea.io/gitea/modules/packages/conda"
-	"code.gitea.io/gitea/modules/util"
-	"code.gitea.io/gitea/routers/api/packages/helper"
-	"code.gitea.io/gitea/services/context"
-	packages_service "code.gitea.io/gitea/services/packages"
+	packages_model "gitea.dev/models/packages"
+	conda_model "gitea.dev/models/packages/conda"
+	"gitea.dev/modules/json"
+	packages_module "gitea.dev/modules/packages"
+	conda_module "gitea.dev/modules/packages/conda"
+	"gitea.dev/modules/util"
+	"gitea.dev/routers/api/packages/helper"
+	"gitea.dev/services/context"
+	packages_service "gitea.dev/services/packages"
 
 	"github.com/dsnet/compress/bzip2"
 )
+
+const noarchSubdir = "noarch"
 
 func apiError(ctx *context.Context, status int, obj any) {
 	message := helper.ProcessErrorForUser(ctx, status, obj)
@@ -99,7 +101,7 @@ func EnumeratePackages(ctx *context.Context) {
 		return
 	}
 
-	if len(pfs) == 0 {
+	if len(pfs) == 0 && repoData.Info.Subdir != noarchSubdir { // Conda requires noarch/repodata.json to exist even when empty
 		apiError(ctx, http.StatusNotFound, nil)
 		return
 	}
@@ -138,7 +140,7 @@ func EnumeratePackages(ctx *context.Context) {
 			return
 		}
 
-		versionMetadata := pd.Metadata.(*conda_module.VersionMetadata)
+		versionMetadata := packages_model.DescriptorMetadata[*conda_module.VersionMetadata](pd)
 
 		pi := &PackageInfo{
 			Name:          pd.PackageProperties.GetByName(conda_module.PropertyName),

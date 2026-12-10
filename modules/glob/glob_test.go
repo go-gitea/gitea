@@ -90,6 +90,15 @@ func TestGlob(t *testing.T) {
 		glob(true, "?at", "fat"),
 		glob(true, "*", "abc"),
 		glob(true, `\*`, "*"),
+		glob(true, `a\d`, "ad"),
+		glob(true, `[\d]`, "d"),
+		glob(false, `[a\-z]`, "m"),
+		glob(true, `[^a]`, "^"),
+		glob(true, `[^a]`, "a"),
+		glob(false, `[^a]`, "b"),
+		glob(true, `[!^a]`, "b"),
+		glob(false, `[!^a]`, "^"),
+		glob(false, `[!^a]`, "a"),
 		glob(true, "**", "a.b.c", '.'),
 
 		glob(false, "?at", "at"),
@@ -174,8 +183,10 @@ func TestGlob(t *testing.T) {
 	} {
 		g, err := Compile(test.pattern, test.delimiters...)
 		require.NoError(t, err)
+		compiler, ok := g.(*globCompiler)
+		require.True(t, ok)
 		result := g.Match(test.match)
-		assert.Equal(t, test.should, result, "pattern %q matching %q should be %v but got %v, compiled=%s", test.pattern, test.match, test.should, result, g.(*globCompiler).regexpPattern)
+		assert.Equal(t, test.should, result, "pattern %q matching %q should be %v but got %v, compiled=%s", test.pattern, test.match, test.should, result, compiler.regexpPattern)
 	}
 }
 

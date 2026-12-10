@@ -14,18 +14,17 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"uuid"
 
-	"code.gitea.io/gitea/models/db"
-	"code.gitea.io/gitea/modules/container"
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/modules/timeutil"
-	"code.gitea.io/gitea/modules/util"
+	"gitea.dev/models/db"
+	"gitea.dev/modules/container"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 
-	uuid "github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/oauth2"
 	"xorm.io/builder"
-	"xorm.io/xorm"
 )
 
 // Authorization codes should expire within 10 minutes per https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.2
@@ -49,6 +48,7 @@ type OAuth2Application struct {
 	// https://datatracker.ietf.org/doc/html/rfc8252#section-8.4
 	ConfidentialClient         bool               `xorm:"NOT NULL DEFAULT TRUE"`
 	SkipSecondaryAuthorization bool               `xorm:"NOT NULL DEFAULT FALSE"`
+	EnableDeviceFlow           bool               `xorm:"NOT NULL DEFAULT FALSE"`
 	RedirectURIs               []string           `xorm:"redirect_uris JSON TEXT"`
 	CreatedUnix                timeutil.TimeStamp `xorm:"INDEX created"`
 	UpdatedUnix                timeutil.TimeStamp `xorm:"INDEX updated"`
@@ -64,6 +64,7 @@ type BuiltinOAuth2Application struct {
 	ConfigName   string
 	DisplayName  string
 	RedirectURIs []string
+	deviceFlow   bool
 }
 
 func BuiltinApplications() map[string]*BuiltinOAuth2Application {
@@ -72,16 +73,34 @@ func BuiltinApplications() map[string]*BuiltinOAuth2Application {
 		ConfigName:   "git-credential-oauth",
 		DisplayName:  "git-credential-oauth",
 		RedirectURIs: []string{"http://127.0.0.1", "https://127.0.0.1"},
+		deviceFlow:   true,
 	}
 	m["e90ee53c-94e2-48ac-9358-a874fb9e0662"] = &BuiltinOAuth2Application{
 		ConfigName:   "git-credential-manager",
 		DisplayName:  "Git Credential Manager",
 		RedirectURIs: []string{"http://127.0.0.1", "https://127.0.0.1"},
+		deviceFlow:   true,
 	}
 	m["d57cb8c4-630c-4168-8324-ec79935e18d4"] = &BuiltinOAuth2Application{
-		ConfigName:   "tea",
-		DisplayName:  "tea",
+		ConfigName:   "gitea-cli",
+		DisplayName:  "gitea-cli",
 		RedirectURIs: []string{"http://127.0.0.1", "https://127.0.0.1"},
+		deviceFlow:   true,
+	}
+	m["b757811a-05c8-4c76-8d74-a5ee3d2073f2"] = &BuiltinOAuth2Application{
+		ConfigName:   "gitea-app",
+		DisplayName:  "Gitea App",
+		RedirectURIs: []string{"com.gitea.app://oauth/callback"},
+	}
+	m["75a9ec3e-42b5-40cb-9144-9ea96ecd56a6"] = &BuiltinOAuth2Application{
+		ConfigName:  "gitea-vscode",
+		DisplayName: "gitea-vscode",
+		RedirectURIs: []string{
+			"http://127.0.0.1",
+			"https://127.0.0.1",
+			"vscode://gitea.gitea-for-vscode/auth/callback",
+			"vscode-insiders://gitea.gitea-for-vscode/auth/callback",
+		},
 	}
 	return m
 }
@@ -126,14 +145,20 @@ func Init(ctx context.Context) error {
 			if err := deleteOAuth2Application(ctx, app.ID, 0); err != nil {
 				return err
 			}
+		} else if enable := builtinApps[app.ClientID].deviceFlow; app.EnableDeviceFlow != enable { // built-in apps are locked, their settings follow the code
+			app.EnableDeviceFlow = enable
+			if _, err := db.GetEngine(ctx).ID(app.ID).Cols("enable_device_flow").Update(app); err != nil {
+				return err
+			}
 		}
 	}
 	for clientID := range clientIDsToAdd {
 		builtinApp := builtinApps[clientID]
 		if err := db.Insert(ctx, &OAuth2Application{
-			Name:         builtinApp.DisplayName,
-			ClientID:     clientID,
-			RedirectURIs: builtinApp.RedirectURIs,
+			Name:             builtinApp.DisplayName,
+			ClientID:         clientID,
+			RedirectURIs:     builtinApp.RedirectURIs,
+			EnableDeviceFlow: builtinApp.deviceFlow,
 		}); err != nil {
 			return err
 		}
@@ -203,7 +228,7 @@ func (app *OAuth2Application) GenerateClientSecret(ctx context.Context) (string,
 	// for code scanners to grab sensitive tokens.
 	clientSecret := "gto_" + base32Lower.EncodeToString(rBytes)
 
-	hashedSecret, err := bcrypt.GenerateFromPassword([]byte(clientSecret), bcrypt.DefaultCost)
+	hashedSecret, err := bcrypt.GenerateFromPassword([]byte(clientSecret), util.Iif(setting.IsInTesting, bcrypt.MinCost, bcrypt.DefaultCost))
 	if err != nil {
 		return "", err
 	}
@@ -219,10 +244,10 @@ func (app *OAuth2Application) ValidateClientSecret(secret []byte) bool {
 	return bcrypt.CompareHashAndPassword([]byte(app.ClientSecret), secret) == nil
 }
 
-// GetGrantByUserID returns a OAuth2Grant by its user and application ID
+// GetGrantByUserID returns the user's browser flow grant for the application, device flow grants are separate
 func (app *OAuth2Application) GetGrantByUserID(ctx context.Context, userID int64) (grant *OAuth2Grant, err error) {
 	grant = new(OAuth2Grant)
-	if has, err := db.GetEngine(ctx).Where("user_id = ? AND application_id = ?", userID, app.ID).Get(grant); err != nil {
+	if has, err := db.GetEngine(ctx).Where("user_id = ? AND application_id = ? AND device_code_hash = ''", userID, app.ID).Get(grant); err != nil {
 		return nil, err
 	} else if !has {
 		return nil, nil //nolint:nilnil // return nil to indicate that the object does not exist
@@ -273,6 +298,7 @@ type CreateOAuth2ApplicationOptions struct {
 	UserID                     int64
 	ConfidentialClient         bool
 	SkipSecondaryAuthorization bool
+	EnableDeviceFlow           bool
 	RedirectURIs               []string
 }
 
@@ -286,6 +312,7 @@ func CreateOAuth2Application(ctx context.Context, opts CreateOAuth2ApplicationOp
 		RedirectURIs:               opts.RedirectURIs,
 		ConfidentialClient:         opts.ConfidentialClient,
 		SkipSecondaryAuthorization: opts.SkipSecondaryAuthorization,
+		EnableDeviceFlow:           opts.EnableDeviceFlow && !opts.ConfidentialClient,
 	}
 	if err := db.Insert(ctx, app); err != nil {
 		return nil, err
@@ -300,6 +327,7 @@ type UpdateOAuth2ApplicationOptions struct {
 	UserID                     int64
 	ConfidentialClient         bool
 	SkipSecondaryAuthorization bool
+	EnableDeviceFlow           bool
 	RedirectURIs               []string
 }
 
@@ -322,6 +350,7 @@ func UpdateOAuth2Application(ctx context.Context, opts UpdateOAuth2ApplicationOp
 		app.RedirectURIs = opts.RedirectURIs
 		app.ConfidentialClient = opts.ConfidentialClient
 		app.SkipSecondaryAuthorization = opts.SkipSecondaryAuthorization
+		app.EnableDeviceFlow = opts.EnableDeviceFlow && !opts.ConfidentialClient
 
 		if err = updateOAuth2Application(ctx, app); err != nil {
 			return nil, err
@@ -333,7 +362,7 @@ func UpdateOAuth2Application(ctx context.Context, opts UpdateOAuth2ApplicationOp
 }
 
 func updateOAuth2Application(ctx context.Context, app *OAuth2Application) error {
-	if _, err := db.GetEngine(ctx).ID(app.ID).UseBool("confidential_client", "skip_secondary_authorization").Update(app); err != nil {
+	if _, err := db.GetEngine(ctx).ID(app.ID).UseBool("confidential_client", "skip_secondary_authorization", "enable_device_flow").Update(app); err != nil {
 		return err
 	}
 	return nil
@@ -362,10 +391,7 @@ func deleteOAuth2Application(ctx context.Context, id, userid int64) error {
 		return err
 	}
 
-	if _, err := sess.Where("application_id = ?", id).Delete(new(OAuth2Grant)); err != nil {
-		return err
-	}
-	return nil
+	return db.DeleteBeans(ctx, &OAuth2DeviceAuthorization{ApplicationID: id}, &OAuth2Grant{ApplicationID: id})
 }
 
 // DeleteOAuth2Application deletes the application with the given id and the grants and auth codes related to it. It checks if the userid was the creator of the app.
@@ -489,14 +515,16 @@ func GetOAuth2AuthorizationByCode(ctx context.Context, code string) (auth *OAuth
 // OAuth2Grant represents the permission of a user for a specific application to access resources
 type OAuth2Grant struct {
 	ID            int64              `xorm:"pk autoincr"`
-	UserID        int64              `xorm:"INDEX unique(user_application)"`
+	UserID        int64              `xorm:"INDEX unique(user_application_device)"`
 	Application   *OAuth2Application `xorm:"-"`
-	ApplicationID int64              `xorm:"INDEX unique(user_application)"`
+	ApplicationID int64              `xorm:"INDEX unique(user_application_device)"`
 	Counter       int64              `xorm:"NOT NULL DEFAULT 1"`
 	Scope         string             `xorm:"TEXT"`
 	Nonce         string             `xorm:"TEXT"`
 	CreatedUnix   timeutil.TimeStamp `xorm:"created"`
 	UpdatedUnix   timeutil.TimeStamp `xorm:"updated"`
+	// DeviceCodeHash is empty for the browser flow's grant, each device sign-in gets a grant of its own
+	DeviceCodeHash string `xorm:"unique(user_application_device) NOT NULL DEFAULT ''"`
 }
 
 // TableName sets the table name to `oauth2_grant`
@@ -559,6 +587,12 @@ func (grant *OAuth2Grant) SetNonce(ctx context.Context, nonce string) error {
 	return nil
 }
 
+func UpdateGrantScope(ctx context.Context, grant *OAuth2Grant, newScope string) error {
+	grant.Scope = newScope
+	_, err := db.GetEngine(ctx).ID(grant.ID).Cols("scope").Update(grant)
+	return err
+}
+
 // GetOAuth2GrantByID returns the grant with the given ID
 func GetOAuth2GrantByID(ctx context.Context, id int64) (grant *OAuth2Grant, err error) {
 	grant = new(OAuth2Grant)
@@ -576,22 +610,18 @@ func GetOAuth2GrantsByUserID(ctx context.Context, uid int64) ([]*OAuth2Grant, er
 		Grant       *OAuth2Grant       `xorm:"extends"`
 		Application *OAuth2Application `xorm:"extends"`
 	}
-	var results *xorm.Rows
-	var err error
-	if results, err = db.GetEngine(ctx).
+	var joinedOAuth2Grants []*joinedOAuth2Grant
+	err := db.GetEngine(ctx).
 		Table("oauth2_grant").
 		Where("user_id = ?", uid).
 		Join("INNER", "oauth2_application", "application_id = oauth2_application.id").
-		Rows(new(joinedOAuth2Grant)); err != nil {
+		OrderBy("oauth2_grant.application_id, oauth2_grant.id").
+		Find(&joinedOAuth2Grants)
+	if err != nil {
 		return nil, err
 	}
-	defer results.Close()
 	grants := make([]*OAuth2Grant, 0)
-	for results.Next() {
-		joinedGrant := new(joinedOAuth2Grant)
-		if err := results.Scan(joinedGrant); err != nil {
-			return nil, err
-		}
+	for _, joinedGrant := range joinedOAuth2Grants {
 		joinedGrant.Grant.Application = joinedGrant.Application
 		grants = append(grants, joinedGrant.Grant)
 	}
@@ -666,6 +696,12 @@ func DeleteOAuth2RelictsByUserID(ctx context.Context, userID int64) error {
 
 	if _, err := db.GetEngine(ctx).In("grant_id", deleteCond).
 		Delete(&OAuth2AuthorizationCode{}); err != nil {
+		return err
+	}
+
+	if _, err := db.GetEngine(ctx).Where(builder.Eq{"user_id": userID}).
+		Or(builder.In("application_id", builder.Select("id").From("oauth2_application").Where(builder.Eq{"uid": userID}))).
+		Delete(&OAuth2DeviceAuthorization{}); err != nil {
 		return err
 	}
 

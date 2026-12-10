@@ -11,11 +11,14 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strings"
+	"time"
 
-	"code.gitea.io/gitea/modules/httplib"
-	"code.gitea.io/gitea/modules/log"
-	"code.gitea.io/gitea/modules/public"
-	"code.gitea.io/gitea/modules/setting"
+	"gitea.dev/modules/httplib"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/public"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 )
 
 // ErrURLNotSupported represents url is not supported
@@ -39,6 +42,19 @@ type Object interface {
 	io.Seeker
 	Stat() (os.FileInfo, error)
 }
+
+type objectFileInfo struct {
+	name    string
+	size    int64
+	modTime time.Time
+}
+
+func (o *objectFileInfo) Name() string       { return o.name } // base name, no dir path
+func (o *objectFileInfo) Size() int64        { return o.size }
+func (o *objectFileInfo) ModTime() time.Time { return o.modTime }
+func (o *objectFileInfo) IsDir() bool        { return false } // object storage doesn't support dir
+func (o *objectFileInfo) Mode() os.FileMode  { return os.ModePerm }
+func (o *objectFileInfo) Sys() any           { return nil }
 
 // ServeDirectOptions customizes HTTP headers for a generated signed URL.
 type ServeDirectOptions struct {
@@ -87,7 +103,7 @@ type ObjectStorage interface {
 	// end user (browser) will use this URL to access the file directly from the object storage, bypassing Gitea server.
 	// Usually the link is time-limited (a few minutes) and contains a signature to ensure security.
 	// The generated URL must NOT use the same origin as Gitea server, otherwise it will cause security issues.
-	// * method defines which HTTP method is permitted for certain storage providers (e.g., MinIO).
+	// * method defines which HTTP method is permitted for certain storage providers (e.g., S3).
 	// * opt allows customizing the Content-Type and Content-Disposition headers.
 	// TODO: need to merge "ServeDirect()" check into this function, avoid duplicate code and potential inconsistency.
 	ServeDirectURL(path, name, method string, opt *ServeDirectOptions) (*url.URL, error)
@@ -139,6 +155,23 @@ func SaveFrom(objStorage ObjectStorage, path string, callback func(w io.Writer) 
 	return err
 }
 
+func buildObjectStorePath(base, p string) string {
+	p = strings.TrimPrefix(util.PathJoinRelX(base, p), "/") // object store doesn't use slash for root path
+	if p == "." {
+		p = "" // object store doesn't use dot as relative path
+	}
+	return p
+}
+
+func buildObjectStorePathPrefix(base, p string) string {
+	// ending slash is required for avoiding matching like "foo/" and "foobar/" with prefix "foo"
+	p = buildObjectStorePath(base, p) + "/"
+	if p == "/" {
+		p = "" // object store doesn't use slash for root path
+	}
+	return p
+}
+
 var (
 	// Attachments represents attachments storage
 	Attachments ObjectStorage = uninitializedStorage
@@ -150,9 +183,6 @@ var (
 	Avatars ObjectStorage = uninitializedStorage
 	// RepoAvatars represents repository avatars storage
 	RepoAvatars ObjectStorage = uninitializedStorage
-
-	// RepoArchives represents repository archives storage
-	RepoArchives ObjectStorage = uninitializedStorage
 
 	// Packages represents packages storage
 	Packages ObjectStorage = uninitializedStorage
@@ -170,7 +200,6 @@ func Init() error {
 		initAvatars,
 		initRepoAvatars,
 		initLFS,
-		initRepoArchives,
 		initPackages,
 		initActions,
 	} {
@@ -223,12 +252,6 @@ func initLFS() (err error) {
 func initRepoAvatars() (err error) {
 	log.Info("Initialising Repository Avatar storage with type: %s", setting.RepoAvatar.Storage.Type)
 	RepoAvatars, err = NewStorage(setting.RepoAvatar.Storage.Type, setting.RepoAvatar.Storage)
-	return err
-}
-
-func initRepoArchives() (err error) {
-	log.Info("Initialising Repository Archive storage with type: %s", setting.RepoArchive.Storage.Type)
-	RepoArchives, err = NewStorage(setting.RepoArchive.Storage.Type, setting.RepoArchive.Storage)
 	return err
 }
 

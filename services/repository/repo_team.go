@@ -8,25 +8,33 @@ import (
 	"errors"
 	"fmt"
 
-	"code.gitea.io/gitea/models/db"
-	issues_model "code.gitea.io/gitea/models/issues"
-	"code.gitea.io/gitea/models/organization"
-	access_model "code.gitea.io/gitea/models/perm/access"
-	repo_model "code.gitea.io/gitea/models/repo"
-	"code.gitea.io/gitea/modules/setting"
+	audit_model "gitea.dev/models/audit"
+	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/organization"
+	access_model "gitea.dev/models/perm/access"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/modules/setting"
+	"gitea.dev/services/audit"
 )
 
 // TeamAddRepository adds new repository to team of organization.
-func TeamAddRepository(ctx context.Context, t *organization.Team, repo *repo_model.Repository) (err error) {
+func TeamAddRepository(ctx context.Context, t *organization.Team, repo *repo_model.Repository) error {
 	if repo.OwnerID != t.OrgID {
 		return errors.New("repository does not belong to organization")
 	} else if organization.HasTeamRepo(ctx, t.OrgID, t.ID, repo.ID) {
 		return nil
 	}
 
-	return db.WithTx(ctx, func(ctx context.Context) error {
+	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		return addRepositoryToTeam(ctx, t, repo)
-	})
+	}); err != nil {
+		return err
+	}
+
+	audit.Record(ctx, audit_model.RepositoryCollaboratorTeamAdd, repo, "team", t.Name)
+
+	return nil
 }
 
 func addRepositoryToTeam(ctx context.Context, t *organization.Team, repo *repo_model.Repository) (err error) {
@@ -50,7 +58,7 @@ func addRepositoryToTeam(ctx context.Context, t *organization.Team, repo *repo_m
 			return fmt.Errorf("getMembers: %w", err)
 		}
 		for _, u := range t.Members {
-			if err = repo_model.WatchRepo(ctx, u, repo, true); err != nil {
+			if err = repo_model.WatchRepoAuto(ctx, u, repo, true); err != nil {
 				return fmt.Errorf("watchRepo: %w", err)
 			}
 		}
@@ -62,7 +70,8 @@ func addRepositoryToTeam(ctx context.Context, t *organization.Team, repo *repo_m
 // AddAllRepositoriesToTeam adds all repositories to the team.
 // If the team already has some repositories they will be left unchanged.
 func AddAllRepositoriesToTeam(ctx context.Context, t *organization.Team) error {
-	return db.WithTx(ctx, func(ctx context.Context) error {
+	added := make([]*repo_model.Repository, 0, 5)
+	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		orgRepos, err := repo_model.GetOrgRepositories(ctx, t.OrgID)
 		if err != nil {
 			return fmt.Errorf("get org repos: %w", err)
@@ -73,73 +82,82 @@ func AddAllRepositoriesToTeam(ctx context.Context, t *organization.Team) error {
 				if err := addRepositoryToTeam(ctx, t, repo); err != nil {
 					return fmt.Errorf("AddRepository: %w", err)
 				}
+				added = append(added, repo)
 			}
 		}
 
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+
+	for _, repo := range added {
+		audit.Record(ctx, audit_model.RepositoryCollaboratorTeamAdd, repo, "team", t.Name)
+	}
+
+	return nil
 }
 
-// RemoveAllRepositoriesFromTeam removes all repositories from team and recalculates access
-func RemoveAllRepositoriesFromTeam(ctx context.Context, t *organization.Team) (err error) {
+// RemoveSpecifiedRepositoriesFromTeam removes all specified repositories from team and recalculates access, ignored if the team includes all repositories
+func RemoveSpecifiedRepositoriesFromTeam(ctx context.Context, t *organization.Team) error {
 	if t.IncludesAllRepositories {
 		return nil
 	}
-
-	return db.WithTx(ctx, func(ctx context.Context) error {
-		return removeAllRepositoriesFromTeam(ctx, t)
-	})
+	return RemoveAllRepositoriesFromTeam(ctx, t)
 }
 
-// removeAllRepositoriesFromTeam removes all repositories from team and recalculates access
-// Note: Shall not be called if team includes all repositories
-func removeAllRepositoriesFromTeam(ctx context.Context, t *organization.Team) (err error) {
-	e := db.GetEngine(ctx)
-	repos, err := repo_model.GetTeamRepositories(ctx, &repo_model.SearchTeamRepoOptions{
-		TeamID: t.ID,
+// RemoveAllRepositoriesFromTeam removes all repositories from team and recalculates access, regardless of IncludesAllRepositories
+func RemoveAllRepositoriesFromTeam(ctx context.Context, t *organization.Team) error {
+	removed, err := db.WithTx2(ctx, func(ctx context.Context) (repo_model.RepositoryList, error) {
+		sess := db.GetEngine(ctx)
+		repos, err := repo_model.GetTeamRepositories(ctx, &repo_model.SearchTeamRepoOptions{TeamID: t.ID})
+		if err != nil {
+			return nil, fmt.Errorf("GetTeamRepositories: %w", err)
+		}
+
+		// Delete all accesses.
+		for _, repo := range repos {
+			if err := access_model.RecalculateTeamAccesses(ctx, repo, t.ID); err != nil {
+				return nil, err
+			}
+
+			// Remove watches from all users and now inaccessible repos
+			for _, user := range t.Members {
+				has, err := access_model.HasAnyUnitAccess(ctx, user.ID, repo)
+				if err != nil {
+					return nil, err
+				} else if has {
+					continue
+				}
+
+				if err = repo_model.WatchRepoAuto(ctx, user, repo, false); err != nil {
+					return nil, err
+				}
+
+				// Remove all IssueWatches a user has subscribed to in the repositories
+				if err = issues_model.RemoveIssueWatchersByRepoID(ctx, user.ID, repo.ID); err != nil {
+					return nil, err
+				}
+			}
+		}
+
+		// Delete team-repo
+		if _, err = sess.Where("team_id=?", t.ID).Delete(new(organization.TeamRepo)); err != nil {
+			return nil, err
+		}
+
+		t.NumRepos = 0
+		if _, err = sess.ID(t.ID).Cols("num_repos").Update(t); err != nil {
+			return nil, err
+		}
+		return repos, nil
 	})
 	if err != nil {
-		return fmt.Errorf("GetTeamRepositories: %w", err)
-	}
-
-	// Delete all accesses.
-	for _, repo := range repos {
-		if err := access_model.RecalculateTeamAccesses(ctx, repo, t.ID); err != nil {
-			return err
-		}
-
-		// Remove watches from all users and now inaccessible repos
-		for _, user := range t.Members {
-			has, err := access_model.HasAnyUnitAccess(ctx, user.ID, repo)
-			if err != nil {
-				return err
-			} else if has {
-				continue
-			}
-
-			if err = repo_model.WatchRepo(ctx, user, repo, false); err != nil {
-				return err
-			}
-
-			// Remove all IssueWatches a user has subscribed to in the repositories
-			if err = issues_model.RemoveIssueWatchersByRepoID(ctx, user.ID, repo.ID); err != nil {
-				return err
-			}
-		}
-	}
-
-	// Delete team-repo
-	if _, err := e.
-		Where("team_id=?", t.ID).
-		Delete(new(organization.TeamRepo)); err != nil {
 		return err
 	}
-
-	t.NumRepos = 0
-	if _, err = e.ID(t.ID).Cols("num_repos").Update(t); err != nil {
-		return err
+	for _, repo := range removed {
+		audit.Record(ctx, audit_model.RepositoryCollaboratorTeamRemove, repo, "team", t.Name)
 	}
-
 	return nil
 }
 
@@ -159,9 +177,15 @@ func RemoveRepositoryFromTeam(ctx context.Context, t *organization.Team, repoID 
 		return err
 	}
 
-	return db.WithTx(ctx, func(ctx context.Context) error {
+	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		return removeRepositoryFromTeam(ctx, t, repo, true)
-	})
+	}); err != nil {
+		return err
+	}
+
+	audit.Record(ctx, audit_model.RepositoryCollaboratorTeamRemove, repo, "team", t.Name)
+
+	return nil
 }
 
 // removeRepositoryFromTeam removes a repository from a team and recalculates access
@@ -198,7 +222,7 @@ func removeRepositoryFromTeam(ctx context.Context, t *organization.Team, repo *r
 			continue
 		}
 
-		if err = repo_model.WatchRepo(ctx, member, repo, false); err != nil {
+		if err = repo_model.WatchRepoAuto(ctx, member, repo, false); err != nil {
 			return err
 		}
 

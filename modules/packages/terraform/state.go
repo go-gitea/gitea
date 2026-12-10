@@ -6,8 +6,8 @@ package terraform
 import (
 	"io"
 
-	"code.gitea.io/gitea/modules/json"
-	"code.gitea.io/gitea/modules/util"
+	"gitea.dev/modules/jsonlimit"
+	"gitea.dev/modules/util"
 )
 
 // Note: this is a subset of the Terraform state file format as the full one has two forms.
@@ -21,7 +21,7 @@ type State struct {
 // ParseState parses the required parts of Terraform state file
 func ParseState(r io.Reader) (*State, error) {
 	var state State
-	err := json.NewDecoder(r).Decode(&state)
+	err := jsonlimit.DecodeWithLimit(r, 100*1024*1024, &state)
 	if err != nil {
 		return nil, err
 	}

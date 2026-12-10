@@ -4,10 +4,11 @@
 package paginator
 
 import (
+	"math"
 	"testing"
 
-	"code.gitea.io/gitea/models/db"
-	"code.gitea.io/gitea/modules/setting"
+	"gitea.dev/models/db"
+	"gitea.dev/modules/setting"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -33,6 +34,11 @@ func TestPaginator(t *testing.T) {
 			Take:      10,
 			Start:     10,
 			End:       20,
+		},
+		{
+			Paginator: &db.ListOptions{Page: math.MaxInt, PageSize: 10},
+			Skip:      (math.MaxInt/10 - 1) * 10,
+			Take:      10,
 		},
 		{
 			Paginator: db.NewAbsoluteListOptions(-1, -1),
