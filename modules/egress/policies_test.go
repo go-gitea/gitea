@@ -82,6 +82,13 @@ func TestWebhookPolicyProxy(t *testing.T) {
 			assert.Equal(t, want, u.String(), target)
 		}
 	}
+
+	// the fixed webhook proxy resolves the target itself, so proxied targets are still name-checked
+	setting.Egress.Webhook.Deny = []policy.Rule{mustRule(t, policy.RuleSpec{Domains: []string{"blocked.discordapp.com"}})}
+	req, err := http.NewRequest(http.MethodPost, "https://blocked.discordapp.com/hook", nil)
+	require.NoError(t, err)
+	_, err = NewWebhookPolicy().NewHTTPTransport().Proxy(req)
+	assert.ErrorIs(t, err, policy.ErrDenied)
 }
 
 func TestWebhookPolicyNeedsIPAllow(t *testing.T) {

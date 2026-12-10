@@ -44,40 +44,24 @@ type Policy struct {
 	mode               Mode
 	allow              AllowList
 	block              BlockList
-	allowRules         []Rule // rule-based lists, checked before the flat ones
-	blockRules         []Rule
 	allowKey, blockKey string // the settings the lists were read from, named in rejections
-	localNeedsIPAllow  bool
 	proxyFunc          func(*http.Request) (*url.URL, error)
 	proxyAddrs         sync.Map // dial addresses proxyFunc returned, the operator's proxies are exempt from the lists
 }
 
 type Option func(*Policy)
 
-// WithAllow sets the allow list from the setting named by key
-func WithAllow(hostList, key string) Option {
-	return func(p *Policy) {
-		p.allow, p.allowKey = *NewAllowList(hostList, p.mode), key
-	}
-}
-
-func WithBlock(hostList, key string) Option {
-	return func(p *Policy) {
-		p.block, p.blockKey = *NewBlockList(hostList), key
-	}
-}
-
 // WithAllowRules sets the allow list from rules, key names the config in rejections
 func WithAllowRules(rules []Rule, key string) Option {
 	return func(p *Policy) {
-		p.allowRules, p.allowKey = normalizeRules(rules, p.mode, false), key
+		p.allow, p.allowKey = AllowList{rules: normalizeRules(rules, p.mode, false)}, key
 	}
 }
 
 // WithBlockRules sets the block list from rules, key names the config in rejections
 func WithBlockRules(rules []Rule, key string) Option {
 	return func(p *Policy) {
-		p.blockRules, p.blockKey = normalizeRules(rules, p.mode, true), key
+		p.block, p.blockKey = BlockList{rules: normalizeRules(rules, p.mode, true)}, key
 	}
 }
 
@@ -87,23 +71,35 @@ func WithBlockRules(rules []Rule, key string) Option {
 func normalizeRules(rules []Rule, mode Mode, isDeny bool) []Rule {
 	rules = slices.Clone(rules)
 	for i := range rules {
-		if rules[i].Ports == nil {
+		if len(rules[i].Ports) == 0 { // portless: nil or empty both mean "no PORTS given"
 			rules[i].Ports = DefaultPorts(mode, isDeny)
 		}
 	}
 	return rules
 }
 
-// WithLocalNeedsIPAllow requires non-public targets (private, loopback, link-local, CGNAT and special-use ranges) to match an IP allow entry (CIDR or named range), a host name match is not enough.
-func WithLocalNeedsIPAllow() Option {
-	return func(p *Policy) {
-		p.localNeedsIPAllow = true
-	}
-}
-
 func WithProxy(proxyFunc func(*http.Request) (*url.URL, error)) Option {
 	return func(p *Policy) {
 		p.proxyFunc = proxyFunc
+	}
+}
+
+// WithProxyTargetCheck wraps the proxy selector so that selecting fixedProxy also
+// pre-screens the request target by name — for a proxy that resolves the target
+// itself, where the dial-time check only ever sees the proxy. Apply after WithProxy.
+func WithProxyTargetCheck(fixedProxy *url.URL) Option {
+	return func(p *Policy) {
+		next := p.proxyFunc
+		if next == nil {
+			next = func(*http.Request) (*url.URL, error) { return nil, nil }
+		}
+		p.proxyFunc = func(req *http.Request) (*url.URL, error) {
+			u, err := next(req)
+			if err == nil && u == fixedProxy {
+				err = p.CheckHost(req.URL)
+			}
+			return u, err
+		}
 	}
 }
 
@@ -136,83 +132,55 @@ func ProxyDialAddr(u *url.URL) string {
 	return net.JoinHostPort(u.Hostname(), cmp.Or(u.Port(), proxyPorts[u.Scheme]))
 }
 
-func (p *Policy) blockedError(target string) error {
-	return fmt.Errorf("%s can not call blocked HTTP servers (check your %s setting), deny '%s'", p.usage, p.blockKey, target)
-}
-
-func (p *Policy) notAllowedError(target string) error {
-	return fmt.Errorf("%s can only call allowed HTTP servers (check your %s setting), deny '%s'", p.usage, p.allowKey, target)
-}
-
 func (p *Policy) checkAddr(host string, ip netip.AddrPort) error {
-	ip = netip.AddrPortFrom(ip.Addr().Unmap(), ip.Port())
+	host = normalizeHost(host) // one canonical form for the lists and every denial message
+	ip = netip.AddrPortFrom(unmap(ip.Addr()), ip.Port())
 	class := classifyAddr(ip.Addr())
 	if class == classReserved {
-		return fmt.Errorf("%s can not call reserved addresses, deny '%s'", p.usage, denyTarget(host, ip))
+		return fmt.Errorf("%w: %s can not call reserved addresses, deny '%s'", ErrDenied, p.usage, renderTarget(host, ip))
 	}
-	return p.gate(host, ip, class)
-}
-
-// gate enforces the deny list, then the allow list, lax mode exempts public and unresolved targets, the dial-time check classifies the resolved address
-func (p *Policy) gate(host string, ip netip.AddrPort, class addrClass) error {
-	if err := p.blockReason(host, ip); err != nil {
-		return err
-	}
-	if p.mode == Lax && (class == classPublic) {
-		return nil
-	}
-	return p.allowCheck(host, ip, class)
-}
-
-// allowCheck returns nil when the allow list names the target, else an error naming the allow entry it needs
-func (p *Policy) allowCheck(host string, ip netip.AddrPort, class addrClass) error {
-	for _, rule := range p.allowRules {
-		if rule.check(host, ip) == nil {
-			// with localNeedsIPAllow a hostname-only match does not cover a non-public address
-			if p.localNeedsIPAllow && class == classRestricted && rule.checkIP(ip) != nil {
-				continue
-			}
-			return nil
-		}
-	}
-	if p.allow.MatchIPAddr(ip) {
-		return nil
-	}
-	// with localNeedsIPAllow a restricted target needs an IP entry, a hostname match is not enough
-	hostnameOk := !p.localNeedsIPAllow || class != classRestricted
-	if hostnameOk && p.allow.MatchHostname(host, ip.Port()) {
-		return nil
-	}
-	if p.mode == Strict {
-		return p.notAllowedError(denyTarget(host, ip))
-	}
-	if !hostnameOk {
-		return fmt.Errorf("%s needs an explicit IP allow entry (non-public address)", denyTarget(host, ip))
-	}
-	return fmt.Errorf("%s needs an explicit allow entry (non-public address)", denyTarget(host, ip))
-}
-
-func (p *Policy) blockReason(host string, ip netip.AddrPort) error {
-	for _, rule := range p.blockRules {
-		if rule.check(host, ip) == nil {
-			return p.blockedError(denyTarget(host, ip))
-		}
-	}
-	if p.block.MatchHostname(host, ip.Port()) || p.block.MatchIPAddr(ip) {
-		return p.blockedError(denyTarget(host, ip))
+	if err := p.gate(host, ip, class); err != nil {
+		return fmt.Errorf("%w: %w", ErrDenied, err) // the only wrap point, every refusal flows through checkAddr
 	}
 	return nil
 }
 
-// denyTarget renders the checked address for denial messages, host is empty for an IP literal, ip is invalid for an unresolved host name
-func denyTarget(host string, ip netip.AddrPort) string {
+// gate enforces the deny list, then the allow list, lax mode exempts public and unresolved targets, the dial-time check classifies the resolved address
+func (p *Policy) gate(host string, ip netip.AddrPort, class addrClass) error {
+	if r := p.block.match(host, ip); r != nil {
+		return fmt.Errorf("%s can not call blocked HTTP servers%s, deny '%s', matched by rule %q", p.usage, settingHint(p.blockKey), renderTarget(host, ip), r.Name)
+	}
+	if p.mode == Lax && class == classPublic {
+		return nil
+	}
+	if err := p.allow.check(host, ip, class); err != nil {
+		if p.mode == Strict {
+			return fmt.Errorf("%s can only call allowed HTTP servers%s, deny '%s': %w", p.usage, settingHint(p.allowKey), renderTarget(host, ip), err)
+		}
+		// lax reaches the allow gate only for non-public targets, which need an IP-level entry
+		return fmt.Errorf("%s needs an explicit IP allow entry (%s), deny '%s': %w", p.usage, restrictedHint(ip.Addr()), renderTarget(host, ip), err)
+	}
+	return nil
+}
+
+// renderTarget renders the checked target for denial messages: "host(ip:port)",
+// a bare "ip:port" for an IP literal (empty host), a bare host for an unresolved name
+func renderTarget(host string, ip netip.AddrPort) string {
 	if !ip.Addr().IsValid() {
 		return host
 	}
 	if host == "" {
-		return ip.Addr().String()
+		return ip.String()
 	}
-	return fmt.Sprintf("%s(%s)", host, ip.Addr())
+	return fmt.Sprintf("%s(%s)", host, ip)
+}
+
+// settingHint renders the "(check your X setting)" pointer for denial messages, empty when no key was given
+func settingHint(key string) string {
+	if key == "" {
+		return ""
+	}
+	return fmt.Sprintf(" (check your %s setting)", key)
 }
 
 // CheckHost pre-screens a target URL whose host name may be unresolved or an IP literal.
@@ -268,7 +236,7 @@ func (p *Policy) dialContext(allowProxies bool) func(ctx context.Context, networ
 					return fmt.Errorf("%s can only call HTTP servers via TCP, deny '%s(%s)': %w", p.usage, host, ipAddr, err)
 				}
 				if err := p.checkAddr(host, addrPort); err != nil {
-					return fmt.Errorf("%w: %w", ErrDenied, err)
+					return err // checkAddr already wraps the refusal with ErrDenied
 				}
 				return nil
 			}

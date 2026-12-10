@@ -36,8 +36,8 @@ import (
 const testAuth = "Basic dGVzdDp0ZXN0"
 
 var (
-	allowLoopback = policy.NewPolicy("test", policy.Lax, policy.WithAllow("loopback", ""))
-	blockLoopback = policy.NewPolicy("test", policy.Lax, policy.WithBlock("loopback", ""))
+	allowLoopback = policy.NewPolicy("test", policy.Lax, policy.WithAllowRules(mustRules(policy.RuleSpec{CIDRs: []string{"loopback"}}), ""))
+	blockLoopback = policy.NewPolicy("test", policy.Lax, policy.WithBlockRules(mustRules(policy.RuleSpec{CIDRs: []string{"loopback"}}), ""))
 )
 
 func listen(t *testing.T) net.Listener {
@@ -75,7 +75,7 @@ func startProxy(t *testing.T, srv *server) string {
 }
 
 func viaProxy(u *url.URL) *policy.Policy {
-	return policy.NewPolicy("test", policy.Lax, policy.WithAllow("loopback", ""), policy.WithProxy(http.ProxyURL(u)))
+	return policy.NewPolicy("test", policy.Lax, policy.WithAllowRules(mustRules(policy.RuleSpec{CIDRs: []string{"loopback"}}), ""), policy.WithProxy(http.ProxyURL(u)))
 }
 
 func serve(srv *server, method, target, auth string) *httptest.ResponseRecorder {
@@ -458,4 +458,12 @@ func mustEgressRule(spec policy.RuleSpec) policy.Rule {
 		panic(err)
 	}
 	return rule
+}
+
+func mustRules(specs ...policy.RuleSpec) []policy.Rule {
+	rules := make([]policy.Rule, 0, len(specs))
+	for _, spec := range specs {
+		rules = append(rules, mustEgressRule(spec))
+	}
+	return rules
 }

@@ -4,6 +4,7 @@
 package setting
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"strings"
@@ -99,8 +100,9 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 
 // legacyEgressRules converts one legacy comma separated host list into rules, one
 // entry per rule; origin names the list in denial messages. The mapping is loose on
-// the target grammar (entries map to rules as-is), but an entry that fails to parse
-// stops the startup on deny lists — a dropped block entry would allow a blocked host.
+// the target grammar (host bits and zones are accepted), but an entry that fails to
+// parse — or that could only map to a catch-all or never-matching rule — stops the
+// startup on deny lists, as a dropped block entry would allow a blocked host.
 func legacyEgressRules(origin, hostList string, mode policy.Mode, isDeny bool) []policy.Rule {
 	var rules []policy.Rule
 	for entry := range strings.SplitSeq(hostList, ",") {
@@ -123,7 +125,8 @@ func legacyEgressRules(origin, hostList string, mode policy.Mode, isDeny bool) [
 
 // legacyEntryRule parses one legacy host-list entry into exactly one rule: embedded
 // port syntax survives, a portless entry gets the mode's default ports, named range
-// aliases are unwrapped by the rule itself. The target is not re-validated here.
+// aliases are unwrapped by the rule itself. Catch-alls and targets that could never
+// match a dialed host are rejected, like the new rule syntax does.
 func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, error) {
 	target, portSpec, err := splitLegacyEntry(entry)
 	if err != nil {
@@ -135,6 +138,9 @@ func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, 
 	}
 
 	target = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(target), "."))
+	if strings.HasPrefix(target, ".") { // legacy NO_PROXY-style leading dot: subdomains at any depth, apex excluded
+		target = "**" + target
+	}
 	if target == policy.AliasPrivate || target == policy.AliasLoopback {
 		rule, err := policy.NewRule(policy.RuleSpec{CIDRs: []string{target}, Ports: portItems})
 		if err != nil {
@@ -159,11 +165,25 @@ func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, 
 		}
 	}
 	if prefix, err := netip.ParsePrefix(target); err == nil {
+		if prefix.Bits() == 0 {
+			return policy.Rule{}, fmt.Errorf("catch-all CIDR %q covers every address and is not allowed", target)
+		}
 		rule.CIDRs = []netip.Prefix{prefix}
 	} else if addr, err := netip.ParseAddr(target); err == nil {
 		addr = addr.WithZone("") // a zone is not dialable, drop it
 		rule.CIDRs = []netip.Prefix{netip.PrefixFrom(addr, addr.BitLen())}
 	} else {
+		switch target {
+		case "":
+			return policy.Rule{}, errors.New("empty host")
+		case "*":
+			return policy.Rule{}, errors.New("catch-all host pattern is not allowed")
+		case "external":
+			return policy.Rule{}, errors.New(`the "external" builtin was replaced by egress MODE = lax`)
+		}
+		if strings.ContainsRune(target, ':') { // single-colon entries were split off, the rest can never be a host name
+			return policy.Rule{}, fmt.Errorf("invalid host name %q", target)
+		}
 		rule.Domains = []string{target}
 	}
 	return rule, nil

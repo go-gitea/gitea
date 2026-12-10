@@ -34,8 +34,6 @@ func NewRule(spec RuleSpec) (Rule, error) {
 	rule := Rule{
 		Name: spec.Name,
 	}
-	// Domains are not checked for validity right now
-	// This might change in the future
 	for _, domain := range spec.Domains {
 		domain = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
 		if domain == "*" {
@@ -44,7 +42,16 @@ func NewRule(spec RuleSpec) (Rule, error) {
 		if domain == "" {
 			continue
 		}
-
+		// a host name never contains these: they mark an address or a port spec in the wrong key, or a dead pattern
+		if strings.ContainsAny(domain, ":/") {
+			return Rule{}, fmt.Errorf("domain %q contains '/' or ':', addresses and ports belong in CIDRS/PORTS", domain)
+		}
+		if strings.HasPrefix(domain, ".") {
+			return Rule{}, fmt.Errorf("domain %q: a leading dot is legacy list syntax and would never match, use a \"*.\" or \"**.\" prefix", domain)
+		}
+		if strings.Contains(domain, "*") && !strings.HasPrefix(domain, "*.") && !strings.HasPrefix(domain, "**.") {
+			return Rule{}, fmt.Errorf("domain %q: a wildcard is only allowed as a \"*.\" or \"**.\" prefix", domain)
+		}
 		rule.Domains = append(rule.Domains, domain)
 	}
 	for _, cidr := range spec.CIDRs {
@@ -89,99 +96,92 @@ func NewRule(spec RuleSpec) (Rule, error) {
 }
 
 // Miss sentinels: each leaf wraps errMiss, so errors.Is answers both "is it a
-// miss" (errMiss) and "which miss" (errMissNone/errMissPin/errMissPort) directly
+// miss" (errMiss) and "which miss" directly. The context (which entries were
+// involved) is added where the miss is produced, so denials quote it back.
+// errNoEntries is not a miss: the branch has no entries and does not apply.
 var (
-	errMiss     = errors.New("rule does not cover target")
-	errMissNone = fmt.Errorf("%w: no DOMAINS or CIDRS entry matches", errMiss)
-	errMissPin  = fmt.Errorf("%w: resolved address outside RESOLVE_CIDRS or unresolved", errMiss)
-	errMissPort = fmt.Errorf("%w: port not in PORTS", errMiss)
+	errMiss      = errors.New("not covered")
+	errNoEntries = errors.New("branch has no entries")
+	errNameOnly  = fmt.Errorf("%w: matched by name only, a non-public address needs a CIDRS or RESOLVE_CIDRS entry", errMiss)
+	errMissNone  = fmt.Errorf("%w: no DOMAINS or CIDRS entry matches", errMiss)
+	errMissPin   = fmt.Errorf("%w: wrong resolve pin", errMiss)
+	errMissPort  = fmt.Errorf("%w: wrong port", errMiss)
 )
 
-// missPriority orders misses by specificity, most specific first, so a denial
-// message can report the most informative miss across rules
-var missPriority = []error{errMissPort, errMissPin, errMissNone}
-
-func mostSpecificMiss(err error) error {
-	for _, m := range missPriority {
-		if errors.Is(err, m) {
-			return m
-		}
+// CheckIP reports whether the CIDRS branch covers the address: nil when it
+// does, errNoEntries when the rule has no CIDRS, else the miss
+func (r Rule) CheckIP(ip netip.AddrPort) error {
+	if len(r.CIDRs) == 0 {
+		return errNoEntries
 	}
-	return err
-}
-
-// missTarget renders a rejected target: `"host" (ip:port)`, a bare `"host"`
-// when the name did not resolve, a bare `ip:port` for an IP literal
-func missTarget(host string, ip netip.AddrPort) string {
-	switch {
-	case !ip.Addr().IsValid():
-		return fmt.Sprintf("%q", host)
-	case host == "":
-		return ip.String()
-	default:
-		return fmt.Sprintf("%q (%s)", host, ip)
-	}
-}
-
-// check reports nil when the rule covers the target (CIDR or domain branch),
-// else the rule name, the target and the joined misses of both branches
-func (r Rule) check(hostname string, ip netip.AddrPort) error {
-	errIP := r.checkIP(ip)
-	if errIP == nil {
-		return nil
-	}
-	errDomain := r.checkDomain(hostname, ip)
-	if errDomain == nil {
-		return nil
-	}
-	return fmt.Errorf("rule %s on %s: %w", r.Name, missTarget(hostname, ip), errors.Join(errIP, errDomain))
-}
-
-func (r Rule) checkIP(ip netip.AddrPort) error {
-	idx := slices.IndexFunc(r.CIDRs, func(prefix netip.Prefix) bool {
+	if !slices.ContainsFunc(r.CIDRs, func(prefix netip.Prefix) bool {
 		return prefix.Contains(ip.Addr())
-	})
-	if idx < 0 {
+	}) {
 		return errMissNone
 	}
-	match := slices.ContainsFunc(r.Ports, func(portRange PortRange) bool {
+	if !slices.ContainsFunc(r.Ports, func(portRange PortRange) bool {
 		return portRange.Contains(ip.Port())
-	})
-	if !match {
-		return errMissPort
+	}) {
+		return fmt.Errorf("%w: %d is not in PORTS %s", errMissPort, ip.Port(), renderList(r.Ports))
 	}
 	return nil
 }
 
-func (r Rule) checkDomain(hostname string, ip netip.AddrPort) error {
-	idx := slices.IndexFunc(r.Domains, func(domain string) bool {
+// CheckDomain reports whether the DOMAINS branch covers the target: nil when
+// the name matched and a RESOLVE_CIDRS pin covers the resolved address,
+// errNameOnly when the name matched but no pin vouches for the address,
+// errNoEntries when the rule has no DOMAINS, else the miss
+func (r Rule) CheckDomain(hostname string, ip netip.AddrPort) error {
+	if len(r.Domains) == 0 {
+		return errNoEntries
+	}
+	if !slices.ContainsFunc(r.Domains, func(domain string) bool {
 		return matchDomain(hostname, domain)
-	})
-	if idx < 0 {
+	}) {
 		return errMissNone
 	}
-
-	matchPort := slices.ContainsFunc(r.Ports, func(portRange PortRange) bool {
+	if !slices.ContainsFunc(r.Ports, func(portRange PortRange) bool {
 		return portRange.Contains(ip.Port())
-	})
-	if !matchPort {
-		return errMissPort
+	}) {
+		return fmt.Errorf("%w: %d is not in PORTS %s", errMissPort, ip.Port(), renderList(r.Ports))
+	}
+	if len(r.ResolveCIDRs) == 0 {
+		return errNameOnly
+	}
+	if !slices.ContainsFunc(r.ResolveCIDRs, func(p netip.Prefix) bool {
+		return p.Contains(ip.Addr())
+	}) {
+		if !ip.Addr().IsValid() { // a pin is only checkable with a resolved address, an unresolved name fails closed
+			return fmt.Errorf("%w: %q did not resolve, RESOLVE_CIDRS %s can not be checked", errMissPin, hostname, renderList(r.ResolveCIDRs))
+		}
+		return fmt.Errorf("%w: resolved %s is outside RESOLVE_CIDRS %s", errMissPin, ip.Addr(), renderList(r.ResolveCIDRs))
+	}
+	return nil
+}
+
+// String renders the rule in config syntax, so warnings and denial messages can
+// quote it back: "DOMAINS=a.com CIDRS=10.0.0.0/8 PORTS=80-90"
+func (r Rule) String() string {
+	var parts []string
+	if len(r.Domains) > 0 {
+		parts = append(parts, "DOMAINS="+strings.Join(r.Domains, ","))
+	}
+	if len(r.CIDRs) > 0 {
+		parts = append(parts, "CIDRS="+renderList(r.CIDRs))
 	}
 	if len(r.ResolveCIDRs) > 0 {
-		hasIP := slices.ContainsFunc(r.ResolveCIDRs, func(p netip.Prefix) bool {
-			return p.Contains(ip.Addr())
-		})
-		if !hasIP {
-			return errMissPin
-		}
+		parts = append(parts, "RESOLVE_CIDRS="+renderList(r.ResolveCIDRs))
 	}
-	return nil
+	if len(r.Ports) > 0 {
+		parts = append(parts, "PORTS="+renderList(r.Ports))
+	}
+	return strings.Join(parts, " ")
 }
 
 // matchDomain is the rule matcher (RFC 9525 style): a bare "example.com"
 // matches that host exactly, "*.example.com" covers exactly one subdomain
 // label, "**.example.com" subdomains at any depth; a wildcard never matches
-// the apex. The legacy host lists use the NO_PROXY-style matchDomainLegacy.
+// the apex.
 func matchDomain(hostname, pattern string) bool {
 	switch {
 	case pattern == hostname:

@@ -4,6 +4,7 @@
 package setting
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -129,6 +130,8 @@ func loadEgressFrom(rootCfg ConfigProvider) {
 		Allow: loadRules(sortSectionsByName(children.allow)),
 		Deny:  loadRules(sortSectionsByName(children.deny)),
 	}
+	// slices.Clone gives the copy a fresh backing array, so resolving the copy's
+	// ports leaves def's rules portless for the scopes to resolve with their own MODE
 	Egress.Default = def.Clone()
 	fillEgressPorts(&Egress.Default)
 
@@ -148,33 +151,41 @@ func loadEgressFrom(rootCfg ConfigProvider) {
 			*field = Egress.Default
 		}
 	}
+	loadEgressLegacyFrom(rootCfg)
+
+	// after the legacy mapping, so legacy rules get the same warnings
 	warned := map[string]bool{}
 	warnDeadAllowRules("egress", Egress.Default, warned)
 	for name, field := range fields {
 		warnDeadAllowRules("egress.scopes."+name, *field, warned)
 	}
-
-	loadEgressLegacyFrom(rootCfg)
 }
 
 // warnDeadAllowRules reports allow rules that can never match: in lax mode a
 // DOMAINS-only rule never covers anything (public targets pass anyway,
 // non-public ones need CIDRS or RESOLVE_CIDRS), and CIDRS inside the reserved
-// floor are denied before the allow gate. warned dedupes inherited rules
-// shared between the default policy and its scopes
+// floor are denied before the allow gate. warned dedupes by rule content, so an
+// inherited rule shared between the default policy and its scopes warns once,
+// while distinct entries of one legacy list (which share a name) each warn
 func warnDeadAllowRules(section string, p EgressPolicy, warned map[string]bool) {
 	for _, rule := range p.Allow {
-		if warned[rule.Name] {
+		var dead string
+		switch {
+		case p.Mode == policy.Lax && len(rule.Domains) > 0 && len(rule.CIDRs) == 0 && len(rule.ResolveCIDRs) == 0:
+			dead = "has only DOMAINS and never matches in lax mode, use CIDRS or RESOLVE_CIDRS"
+		case policy.AllReserved(rule.CIDRs):
+			dead = "has only reserved-floor CIDRS and never matches"
+		}
+		if dead == "" {
 			continue
 		}
-		if p.Mode == policy.Lax && len(rule.Domains) > 0 && len(rule.CIDRs) == 0 && len(rule.ResolveCIDRs) == 0 {
-			warned[rule.Name] = true
-			LogStartupProblem(1, log.WARN, "[%s] allow rule %q has only DOMAINS and never matches in lax mode, use CIDRS or RESOLVE_CIDRS", section, rule.Name)
+		key := rule.Name + "|" + fmt.Sprint(rule.Domains, rule.CIDRs, rule.ResolveCIDRs, rule.Ports)
+		if warned[key] {
+			continue
 		}
-		if policy.AllReserved(rule.CIDRs) {
-			warned[rule.Name] = true
-			LogStartupProblem(1, log.WARN, "[%s] allow rule %q has only reserved-floor CIDRS and never matches", section, rule.Name)
-		}
+		warned[key] = true
+		// legacy entries all share the list's name, so name the entries themselves
+		LogStartupProblem(1, log.WARN, "[%s] allow rule %q %s: %s", section, rule.Name, dead, rule)
 	}
 }
 
@@ -182,12 +193,12 @@ func warnDeadAllowRules(section string, p EgressPolicy, warned map[string]bool) 
 // port for deny rules, the mode default for allow rules
 func fillEgressPorts(p *EgressPolicy) {
 	for i := range p.Allow {
-		if p.Allow[i].Ports == nil {
+		if len(p.Allow[i].Ports) == 0 {
 			p.Allow[i].Ports = policy.DefaultPorts(p.Mode, false)
 		}
 	}
 	for i := range p.Deny {
-		if p.Deny[i].Ports == nil {
+		if len(p.Deny[i].Ports) == 0 {
 			p.Deny[i].Ports = policy.DefaultPorts(p.Mode, true)
 		}
 	}

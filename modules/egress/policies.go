@@ -80,31 +80,21 @@ func newMigrationPolicy(selectProxy func(*http.Request) (*url.URL, error)) *poli
 	return policy.NewPolicy("migrations", mig.Mode,
 		policy.WithAllowRules(mig.Allow, "egress.scopes.migrations"),
 		policy.WithBlockRules(mig.Deny, "egress.scopes.migrations"),
-		policy.WithLocalNeedsIPAllow(),
 		policy.WithProxy(selectProxy))
 }
 
 func NewWebhookPolicy() *policy.Policy {
-	var p *policy.Policy
-	selectProxy := proxy.WebHookProxy()
-	if webhookProxy := setting.Webhook.ProxyURLFixed; webhookProxy != nil {
-		next := selectProxy
-		selectProxy = func(req *http.Request) (*url.URL, error) {
-			u, err := next(req)
-			if err == nil && u == webhookProxy {
-				err = p.CheckHost(req.URL) // the webhook proxy resolves the target, so only its name can be checked
-			}
-			return u, err
-		}
-	}
 	hook := setting.Egress.Webhook
-	p = policy.NewPolicy("webhook", hook.Mode,
+	opts := []policy.Option{
 		policy.WithAllowRules(hook.Allow, "egress.scopes.webhook"),
 		policy.WithBlockRules(hook.Deny, "egress.scopes.webhook"),
-		policy.WithLocalNeedsIPAllow(),
-		policy.WithProxy(selectProxy))
-
-	return p
+		policy.WithProxy(proxy.WebHookProxy()),
+	}
+	if webhookProxy := setting.Webhook.ProxyURLFixed; webhookProxy != nil {
+		// the webhook proxy resolves the target itself, so only its name can be checked
+		opts = append(opts, policy.WithProxyTargetCheck(webhookProxy))
+	}
+	return policy.NewPolicy("webhook", hook.Mode, opts...)
 }
 
 func NewSecurityPolicy(usage string) *policy.Policy {
@@ -112,6 +102,5 @@ func NewSecurityPolicy(usage string) *policy.Policy {
 	return policy.NewPolicy(usage, def.Mode,
 		policy.WithAllowRules(def.Allow, "egress.allow"),
 		policy.WithBlockRules(def.Deny, "egress.deny"),
-		policy.WithLocalNeedsIPAllow(),
 		policy.WithProxy(proxy.Proxy()))
 }

@@ -407,18 +407,14 @@ func TestLegacyEntryRuleIsLooserThanTheLegacyLoader(t *testing.T) {
 		domains []string
 		cidrs   []string
 	}{
-		{entry: "*", domains: []string{"*"}},
-		{entry: "external", domains: []string{"external"}},
-		{entry: "0.0.0.0/0", cidrs: []string{"0.0.0.0/0"}},
-		{entry: "10.0.0.1/8", cidrs: []string{"10.0.0.1/8"}},
+		{entry: "10.0.0.1/8", cidrs: []string{"10.0.0.1/8"}}, // host bits are accepted, Contains masks them
 		{entry: "fe80::1%eth0", cidrs: []string{"fe80::1/128"}},
 		{entry: "192.168.1", domains: []string{"192.168.1"}},
-		{entry: "[]", domains: []string{""}},
-		{entry: "[]:8080", domains: []string{""}},
+		{entry: ".example.com", domains: []string{"**.example.com"}}, // legacy leading dot: subdomains at any depth, apex excluded
 	} {
 		t.Run(tc.entry, func(t *testing.T) {
 			rule, err := legacyEntryRule(tc.entry, policy.Lax, false)
-			require.NoError(t, err, "the legacy mapping accepts %q without target validation", tc.entry)
+			require.NoError(t, err, "the legacy mapping accepts %q without full target validation", tc.entry)
 			if tc.domains != nil {
 				assert.Equal(t, tc.domains, rule.Domains, tc.entry)
 			}
@@ -435,14 +431,52 @@ func TestLegacyEntryRuleIsLooserThanTheLegacyLoader(t *testing.T) {
 	assert.Equal(t, "", rule.CIDRs[0].Addr().Zone())
 }
 
+// entries that would map to a catch-all or to a rule that can never match a
+// dialed host are rejected: on a deny list a dead entry would let a blocked
+// host through, on an allow list a catch-all would allow everything
+func TestLegacyEntryRuleRejectsDeadEntries(t *testing.T) {
+	for _, entry := range []string{"*", "0.0.0.0/0", "::/0", "external", "[]", "[]:8080", "example.com:80:90"} {
+		t.Run(entry, func(t *testing.T) {
+			_, err := legacyEntryRule(entry, policy.Lax, false)
+			assert.Error(t, err)
+			_, err = legacyEntryRule(entry, policy.Lax, true)
+			assert.Error(t, err)
+		})
+	}
+}
+
 func TestLoadEgressLegacyDenyListAcceptsOldInvalidEntries(t *testing.T) {
-	// entries that the old checkHostList dropped now map to rules as-is (loose
-	// target grammar), but an entry that fails to parse still stops the startup
+	// entries the old checkHostList dropped but that still parse map to rules
+	// as-is (loose target grammar), without a fatal
 	defer test.MockVariableValue(&Egress)()
-	cfg, err := NewConfigProviderFromData("[migrations]\nBLOCKED_HOST_LIST = *, external, 0.0.0.0/0, 192.168.1\n")
+	cfg, err := NewConfigProviderFromData("[migrations]\nBLOCKED_HOST_LIST = 192.168.1, 10.0.0.1/8, fe80::1%eth0\n")
 	require.NoError(t, err)
 	loadEgressFrom(cfg)
-	require.Len(t, Egress.Migrations.Deny, 4, "every entry maps to a rule without a fatal")
+	require.Len(t, Egress.Migrations.Deny, 3, "every entry maps to a rule without a fatal")
+}
+
+func TestLoadEgressLegacyDenyListDeadEntryIsFatal(t *testing.T) {
+	for _, entry := range []string{"0.0.0.0/0", "*", "example.com:80:90"} {
+		t.Run(entry, func(t *testing.T) {
+			defer test.MockVariableValue(&Egress)()
+			defer test.MockVariableValue(&log.OsExiter, func(int) { panic("log.Fatal") })()
+			cfg, err := NewConfigProviderFromData("[migrations]\nBLOCKED_HOST_LIST = " + entry + "\n")
+			require.NoError(t, err)
+			assert.PanicsWithValue(t, "log.Fatal", func() { loadEgressFrom(cfg) }, "a deny entry that can never match stops the startup")
+		})
+	}
+}
+
+func TestLoadEgressLegacyAllowListSkipsCatchAll(t *testing.T) {
+	// an erroring allow entry is dropped with a startup problem, never applied
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	cfg, err := NewConfigProviderFromData("[security]\nALLOWED_HOST_LIST = 0.0.0.0/0, example.com\n")
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+	require.Len(t, Egress.Default.Allow, 1, "the catch-all entry is dropped, not applied")
+	assert.Equal(t, []string{"example.com"}, Egress.Default.Allow[0].Domains)
+	assert.Contains(t, strings.Join(StartupProblems, "\n"), "0.0.0.0/0")
 }
 
 func TestLoadEgressLegacyDenyListUnparseableIsFatal(t *testing.T) {
@@ -503,6 +537,19 @@ RESOLVE_CIDRS = 10.0.0.0/8
 	problems := strings.Join(StartupProblems, "\n")
 	assert.Contains(t, problems, "never matches in lax mode", "the hostname-only lax rule warns")
 	assert.Contains(t, problems, "reserved-floor", "the reserved-floor rule warns")
+}
+
+func TestLoadEgressLegacyWarnsOnDeadAllowRules(t *testing.T) {
+	// legacy-mapped rules get the dead-rule warning too, and each entry of one
+	// list warns even though they all share the list's name
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	cfg, err := NewConfigProviderFromData("[security]\nALLOWED_HOST_LIST = internal.corp, 224.0.0.0/4\n")
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+	problems := strings.Join(StartupProblems, "\n")
+	assert.Contains(t, problems, "internal.corp", "the lax hostname-only legacy entry warns")
+	assert.Contains(t, problems, "224.0.0.0/4", "the reserved-floor legacy entry warns")
 }
 
 func TestLoadEgressStrictHostnameOnlyAllowDoesNotWarn(t *testing.T) {

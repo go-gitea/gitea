@@ -8,16 +8,40 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
+// ruleList builds one rule per comma separated entry: named ranges and CIDRs go
+// to CIDRS, everything else is a DOMAINS pattern
+func ruleList(t *testing.T, list string) []Rule {
+	t.Helper()
+	var out []Rule
+	for entry := range strings.SplitSeq(list, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		spec := RuleSpec{Name: "test", Ports: []string{"*"}}
+		if _, err := parseCIDROrAlias(entry); err == nil {
+			spec.CIDRs = []string{entry}
+		} else {
+			spec.Domains = []string{entry}
+		}
+		r, err := NewRule(spec)
+		require.NoError(t, err)
+		out = append(out, r)
+	}
+	return out
+}
+
 func TestCheckAddr(t *testing.T) {
 	for _, tc := range []struct {
-		name, allow, block, host, ip    string
-		localNeedsIPAllow, strict, want bool
+		name, allow, block, host, ip string
+		strict, want                 bool
 	}{
 		// lax mode exempts public and unresolved targets, restricted ones need an allow entry
 		{name: "empty lists allow public", host: "github.com", ip: "8.8.8.8", want: true},
@@ -43,9 +67,9 @@ func TestCheckAddr(t *testing.T) {
 		{name: "nat64 reserved denied despite allow", allow: "64:ff9b::/96", ip: "64:ff9b::a9fe:a9fe"},
 		{name: "teredo reserved denied despite allow", allow: "2001::/23", ip: "2001::1"},
 		{name: "protocol assignment allowed by cidr", allow: "2001::/23", ip: "2001:3::1", want: true},
-		{name: "local gate ignores host", allow: "example.com", host: "example.com", ip: "10.0.0.5", localNeedsIPAllow: true},
-		{name: "local gate accepts builtin", allow: "private", ip: "100.64.0.1", localNeedsIPAllow: true, want: true},
-		{name: "local gate accepts cidr", allow: "10.0.0.0/24", ip: "10.0.0.5", localNeedsIPAllow: true, want: true},
+		{name: "local gate ignores host", allow: "example.com", host: "example.com", ip: "10.0.0.5"},
+		{name: "local gate accepts builtin", allow: "private", ip: "100.64.0.1", want: true},
+		{name: "local gate accepts cidr", allow: "10.0.0.0/24", ip: "10.0.0.5", want: true},
 		// strict mode requires every target to match the allow list, an empty list denies all
 		{name: "strict denies public with empty list", ip: "8.8.8.8", strict: true},
 		{name: "strict denies unresolved with empty list", host: "example.com", strict: true},
@@ -56,13 +80,10 @@ func TestCheckAddr(t *testing.T) {
 		{name: "strict block overrides allow", allow: "10.0.0.0/8", block: "10.0.0.5/32", ip: "10.0.0.5", strict: true},
 		{name: "strict reserved denied despite allow", allow: "168.63.129.16/32", ip: "168.63.129.16", strict: true},
 		{name: "strict link-local allowed by cidr", allow: "169.254.0.0/16", ip: "169.254.169.254", strict: true, want: true},
-		{name: "strict local gate ignores host", allow: "example.com", host: "example.com", ip: "10.0.0.5", localNeedsIPAllow: true, strict: true},
-		{name: "strict local gate accepts builtin", allow: "private", ip: "100.64.0.1", localNeedsIPAllow: true, strict: true, want: true},
+		{name: "strict local gate ignores host", allow: "example.com", host: "example.com", ip: "10.0.0.5", strict: true},
+		{name: "strict local gate accepts builtin", allow: "private", ip: "100.64.0.1", strict: true, want: true},
 	} {
-		opts := []Option{WithAllow(tc.allow, "test.ALLOWED"), WithBlock(tc.block, "test.BLOCKED")}
-		if tc.localNeedsIPAllow {
-			opts = append(opts, WithLocalNeedsIPAllow())
-		}
+		opts := []Option{WithAllowRules(ruleList(t, tc.allow), "test.ALLOWED"), WithBlockRules(ruleList(t, tc.block), "test.BLOCKED")}
 		var addr netip.Addr
 		if tc.ip != "" {
 			addr = netip.MustParseAddr(tc.ip)
@@ -76,6 +97,101 @@ func TestCheckAddr(t *testing.T) {
 	}
 }
 
+// denial messages are a maintained feature: the snapshot pins the exact wording,
+// so a refactor can not silently degrade the "why" an operator gets
+func TestDenialMessages(t *testing.T) {
+	portRule, err := NewRule(RuleSpec{Name: "gitlab", CIDRs: []string{"10.0.0.0/8"}, Ports: []string{"443"}})
+	require.NoError(t, err)
+	pinRule, err := NewRule(RuleSpec{Name: "hosts", Domains: []string{"example.com"}, ResolveCIDRs: []string{"10.50.0.0/16"}})
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name   string
+		policy *Policy
+		host   string
+		ip     string
+		want   string
+	}{
+		{
+			name:   "blocked by name",
+			policy: NewPolicy("webhook", Lax, WithBlockRules(ruleList(t, "evil.com"), "migrations.BLOCKED_HOST_LIST")),
+			host:   "evil.com",
+			want:   `denied by egress policy: webhook can not call blocked HTTP servers (check your migrations.BLOCKED_HOST_LIST setting), deny 'evil.com', matched by rule "test"`,
+		},
+		{
+			name:   "reserved address",
+			policy: NewPolicy("migrations", Lax),
+			ip:     "192.88.99.1",
+			want:   "denied by egress policy: migrations can not call reserved addresses, deny '192.88.99.1:80'",
+		},
+		{
+			name:   "name-only match on a private address",
+			policy: NewPolicy("webhook", Lax, WithAllowRules(ruleList(t, "example.com"), "")),
+			host:   "example.com",
+			ip:     "10.0.0.5",
+			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = private), deny 'example.com(10.0.0.5:80)': rule test on example.com(10.0.0.5:80): not covered: matched by name only, a non-public address needs a CIDRS or RESOLVE_CIDRS entry",
+		},
+		{
+			name:   "private address no rule comes close",
+			policy: NewPolicy("webhook", Lax, WithAllowRules(ruleList(t, "other.com"), "")),
+			ip:     "10.0.0.5",
+			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = private), deny '10.0.0.5:80': rule test on 10.0.0.5:80: not covered: no DOMAINS or CIDRS entry matches",
+		},
+		{
+			name:   "empty allow list",
+			policy: NewPolicy("webhook", Lax),
+			ip:     "10.0.0.5",
+			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = private), deny '10.0.0.5:80': not covered: no DOMAINS or CIDRS entry matches 10.0.0.5:80",
+		},
+		{
+			name:   "strict rejects an unlisted public target",
+			policy: NewPolicy("webhook", Strict, WithAllowRules(ruleList(t, "example.com"), "security.ALLOWED_HOST_LIST")),
+			host:   "other.com",
+			ip:     "8.8.8.8",
+			want:   "denied by egress policy: webhook can only call allowed HTTP servers (check your security.ALLOWED_HOST_LIST setting), deny 'other.com(8.8.8.8:80)': rule test on other.com(8.8.8.8:80): not covered: no DOMAINS or CIDRS entry matches",
+		},
+		{
+			name:   "port outside PORTS",
+			policy: NewPolicy("webhook", Lax, WithAllowRules([]Rule{portRule}, "")),
+			ip:     "10.0.0.5",
+			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = private), deny '10.0.0.5:80': rule gitlab on 10.0.0.5:80: not covered: wrong port: 80 is not in PORTS 443",
+		},
+		{
+			name:   "resolved address outside RESOLVE_CIDRS",
+			policy: NewPolicy("webhook", Lax, WithAllowRules([]Rule{pinRule}, "")),
+			host:   "example.com",
+			ip:     "10.0.0.5",
+			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = private), deny 'example.com(10.0.0.5:80)': rule hosts on example.com(10.0.0.5:80): not covered: wrong resolve pin: resolved 10.0.0.5 is outside RESOLVE_CIDRS 10.50.0.0/16",
+		},
+		{
+			name:   "unresolved name fails closed with a pin",
+			policy: NewPolicy("webhook", Strict, WithAllowRules([]Rule{pinRule}, "")),
+			host:   "example.com",
+			want:   `denied by egress policy: webhook can only call allowed HTTP servers, deny 'example.com': rule hosts on example.com: not covered: wrong resolve pin: "example.com" did not resolve, RESOLVE_CIDRS 10.50.0.0/16 can not be checked`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var addr netip.Addr
+			if tc.ip != "" {
+				addr = netip.MustParseAddr(tc.ip)
+			}
+			err := tc.policy.checkAddr(tc.host, netip.AddrPortFrom(addr, 80))
+			assert.EqualError(t, err, tc.want)
+		})
+	}
+}
+
+// the SSRF-critical invariant: a hostname-only allow entry never covers a
+// non-public address, the resolved address needs IP-level coverage
+func TestAllowNameOnlyNeverCoversRestricted(t *testing.T) {
+	allow := NewPolicy("test", Lax, WithAllowRules(ruleList(t, "example.com"), "k"))
+	assert.NoError(t, allow.checkAddr("example.com", netip.MustParseAddrPort("8.8.8.8:80")), "a public target is covered by name")
+	err := allow.checkAddr("example.com", netip.MustParseAddrPort("10.0.0.5:80"))
+	assert.ErrorIs(t, err, errNameOnly)
+	assert.ErrorContains(t, err, "matched by name only")
+	covered := NewPolicy("test", Lax, WithAllowRules(ruleList(t, "example.com, 10.0.0.0/8"), "k"))
+	assert.NoError(t, covered.checkAddr("example.com", netip.MustParseAddrPort("10.0.0.5:80")), "a CIDRS entry covers the restricted address")
+}
+
 // a policy without list options behaves like one with empty lists
 func TestPolicyWithoutLists(t *testing.T) {
 	lax := NewPolicy("test", Lax)
@@ -84,14 +200,33 @@ func TestPolicyWithoutLists(t *testing.T) {
 	strict := NewPolicy("test", Strict)
 	err := strict.checkAddr("", netip.AddrPortFrom(netip.MustParseAddr("8.8.8.8"), 80)) // strict denies without an entry
 	assert.ErrorContains(t, err, "can only call allowed HTTP servers")
+	assert.NotContains(t, err.Error(), "check your", "no key given, no setting hint rendered")
+}
+
+// a rule built programmatically with an empty (non-nil) Ports slice is
+// portless and gets the mode default, it must not silently match no port
+func TestEmptyPortsSliceIsPortless(t *testing.T) {
+	allow := NewPolicy("t", Strict, WithAllowRules([]Rule{{Name: "r", Domains: []string{"example.com"}, Ports: []PortRange{}}}, "k"))
+	assert.NoError(t, allow.checkAddr("example.com", netip.MustParseAddrPort("8.8.8.8:80"))) // strict default covers 80
+	assert.Error(t, allow.checkAddr("example.com", netip.MustParseAddrPort("8.8.8.8:8080")))
+	deny := NewPolicy("t", Lax, WithBlockRules([]Rule{{Name: "r", CIDRs: []netip.Prefix{netip.MustParsePrefix("8.8.0.0/16")}, Ports: []PortRange{}}}, "k"))
+	assert.ErrorIs(t, deny.checkAddr("", netip.MustParseAddrPort("8.8.8.8:8080")), ErrDenied) // deny default covers every port
+}
+
+// an unresolved host name (invalid address) classifies as public: lax lets it
+// through and the dial-time check re-classifies the resolved address
+func TestClassifyAddrUnresolved(t *testing.T) {
+	assert.Equal(t, classPublic, classifyAddr(netip.Addr{}))
 }
 
 func TestDenialNamesSetting(t *testing.T) {
-	err := NewPolicy("webhook", Strict, WithAllow("example.com", "security.ALLOWED_HOST_LIST")).checkAddr("other.com", netip.AddrPortFrom(netip.MustParseAddr("8.8.8.8"), 80))
-	assert.EqualError(t, err, "webhook can only call allowed HTTP servers (check your security.ALLOWED_HOST_LIST setting), deny 'other.com(8.8.8.8)'")
+	err := NewPolicy("webhook", Strict, WithAllowRules(ruleList(t, "example.com"), "security.ALLOWED_HOST_LIST")).checkAddr("other.com", netip.AddrPortFrom(netip.MustParseAddr("8.8.8.8"), 80))
+	assert.ErrorIs(t, err, ErrDenied)
+	assert.ErrorContains(t, err, "webhook can only call allowed HTTP servers (check your security.ALLOWED_HOST_LIST setting), deny 'other.com(8.8.8.8:80)'")
 
-	err = NewPolicy("webhook", Lax, WithBlock("evil.com", "migrations.BLOCKED_HOST_LIST")).CheckHost(hostURL(t, "http://evil.com"))
-	assert.EqualError(t, err, "webhook can not call blocked HTTP servers (check your migrations.BLOCKED_HOST_LIST setting), deny 'evil.com'")
+	err = NewPolicy("webhook", Lax, WithBlockRules(ruleList(t, "evil.com"), "migrations.BLOCKED_HOST_LIST")).CheckHost(hostURL(t, "http://evil.com"))
+	assert.ErrorIs(t, err, ErrDenied)
+	assert.ErrorContains(t, err, "webhook can not call blocked HTTP servers (check your migrations.BLOCKED_HOST_LIST setting), deny 'evil.com', matched by rule \"test\"")
 }
 
 func hostURL(t *testing.T, raw string) *url.URL {
@@ -109,25 +244,30 @@ func TestCheckHostIPs(t *testing.T) {
 		return ret
 	}
 
-	blocked := NewPolicy("test", Lax, WithAllow("private", ""), WithBlock("blocked.example.com", ""))
+	blocked := NewPolicy("test", Lax, WithAllowRules(ruleList(t, "private"), ""), WithBlockRules(ruleList(t, "blocked.example.com"), ""))
 	assert.NoError(t, blocked.checkHostIPs(hostURL(t, "http://example.com"), ips("8.8.8.8", "10.0.0.5")))
 	assert.NoError(t, blocked.checkHostIPs(hostURL(t, "http://example.com"), nil)) // unresolved name, the dialer re-checks the resolved address
 	assert.Error(t, blocked.checkHostIPs(hostURL(t, "http://blocked.example.com"), ips("8.8.8.8")))
 	assert.Error(t, blocked.checkHostIPs(hostURL(t, "http://blocked.example.com"), nil))
 
-	allowed := NewPolicy("test", Strict, WithAllow("10.0.0.0/8, *.example.com", ""))
+	// a hostname-only allow entry never covers a non-public address, the host
+	// rule pins the resolved range with RESOLVE_CIDRS
+	hostRule, err := NewRule(RuleSpec{Name: "hosts", Domains: []string{"*.example.com"}, ResolveCIDRs: []string{"192.168.0.0/16"}, Ports: []string{"*"}})
+	require.NoError(t, err)
+	allowed := NewPolicy("test", Strict, WithAllowRules(append(ruleList(t, "10.0.0.0/8"), hostRule), ""))
 	assert.NoError(t, allowed.checkHostIPs(hostURL(t, "http://"), ips("10.0.0.5")))
 	assert.NoError(t, allowed.checkHostIPs(hostURL(t, "http://git.example.com"), ips("192.168.0.1")))
-	assert.NoError(t, allowed.checkHostIPs(hostURL(t, "http://git.example.com"), nil))
+	assert.Error(t, allowed.checkHostIPs(hostURL(t, "http://git.example.com"), nil)) // unresolved name fails closed with a RESOLVE_CIDRS pin
 	assert.Error(t, allowed.checkHostIPs(hostURL(t, "http://other.com"), ips("10.0.0.5", "192.168.0.1")))
 	assert.Error(t, allowed.checkHostIPs(hostURL(t, "http://other.com"), nil))
 
-	builtins := NewPolicy("test", Lax, WithAllow("private, loopback", ""))
+	builtins := NewPolicy("test", Lax, WithAllowRules(ruleList(t, "private, loopback"), ""))
 	assert.NoError(t, builtins.checkHostIPs(hostURL(t, "http://example.com"), ips("8.8.8.8", "100.64.0.1", "::1")))
-	assert.NoError(t, builtins.checkHostIPs(hostURL(t, "http://example.com"), ips("100.100.100.200"))) // cloud metadata is opt-in with its containing range
+	assert.NoError(t, builtins.checkHostIPs(hostURL(t, "http://example.com"), ips("100.100.100.200")))  // cloud metadata is opt-in with its containing range
+	assert.NoError(t, builtins.checkHostIPs(hostURL(t, "http://example.com"), ips("64:ff9b::808:808"))) // NAT64 WKP decodes to the embedded public 8.8.8.8
 	for _, ip := range []string{
 		"0.1.2.3", "168.63.129.16", "169.254.169.254", "192.0.2.1", "192.88.99.1", "198.18.0.1",
-		"198.51.100.1", "203.0.113.1", "::7f00:1", "::ffff:0:a00:5", "64:ff9b::a9fe:a9fe", "64:ff9b::808:808", "2001::1", "2001:db8::1",
+		"198.51.100.1", "203.0.113.1", "::7f00:1", "::ffff:0:a00:5", "64:ff9b::a9fe:a9fe", "2001::1", "2001:db8::1",
 		"2002::1", "fe80::1",
 	} {
 		assert.Error(t, builtins.checkHostIPs(hostURL(t, "http://example.com"), ips(ip)), ip)
@@ -141,7 +281,7 @@ func TestNewDialContext(t *testing.T) {
 	addr := ln.Addr().String()
 
 	dial := func(proxy string, allowProxies bool) error {
-		policy := NewPolicy("test", Lax, WithBlock("loopback", ""), WithProxy(http.ProxyURL(&url.URL{Scheme: "http", Host: proxy})))
+		policy := NewPolicy("test", Lax, WithBlockRules(ruleList(t, "loopback"), ""), WithProxy(http.ProxyURL(&url.URL{Scheme: "http", Host: proxy})))
 		_, _ = policy.Proxy(&http.Request{})
 		conn, err := policy.dialContext(allowProxies)(t.Context(), "tcp", addr)
 		if err == nil {
@@ -167,4 +307,26 @@ func TestProxy(t *testing.T) {
 
 	_, err := NewPolicy("test", Lax, WithProxy(http.ProxyURL(&url.URL{Scheme: "socks4", Host: "proxy.corp:1080"}))).Proxy(&http.Request{})
 	assert.ErrorContains(t, err, "unsupported proxy scheme")
+}
+
+func TestWithProxyTargetCheck(t *testing.T) {
+	fixed := &url.URL{Scheme: "http", Host: "proxy.corp:8080"}
+	blocked := NewPolicy("test", Lax,
+		WithBlockRules(ruleList(t, "evil.com"), "k"),
+		WithProxy(http.ProxyURL(fixed)),
+		WithProxyTargetCheck(fixed))
+	_, err := blocked.Proxy(&http.Request{URL: hostURL(t, "http://evil.com/")})
+	assert.ErrorIs(t, err, ErrDenied, "the fixed proxy resolves the target itself, so the name is pre-screened")
+	u, err := blocked.Proxy(&http.Request{URL: hostURL(t, "http://example.com/")})
+	assert.NoError(t, err)
+	assert.Equal(t, fixed, u)
+
+	other := &url.URL{Scheme: "http", Host: "other.corp:8080"}
+	unfixed := NewPolicy("test", Lax,
+		WithBlockRules(ruleList(t, "evil.com"), "k"),
+		WithProxy(http.ProxyURL(other)),
+		WithProxyTargetCheck(fixed))
+	u, err = unfixed.Proxy(&http.Request{URL: hostURL(t, "http://evil.com/")})
+	assert.NoError(t, err, "only the fixed proxy's targets are pre-screened")
+	assert.Equal(t, other, u)
 }
