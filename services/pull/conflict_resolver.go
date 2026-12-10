@@ -139,13 +139,23 @@ type ConflictResolution struct {
 // ResolveConflicts merges the base branch into the head branch with the resolved files, like the "update branch by merge" action.
 func ResolveConflicts(pr *issues_model.PullRequest, doer *user_model.User, resolution *ConflictResolution) error {
 	ctx := graceful.GetManager().HammerContext() // don't abort the git operation even if the user's request is canceled
+	if err := resolveConflictsLocked(ctx, pr, doer, resolution); err != nil {
+		return err
+	}
+	// the hook checks it asynchronously, the page after redirecting must not show the outdated conflicts
+	// (it needs the pull request lock, so it must run after the lock is released)
+	StartPullRequestCheckImmediately(ctx, pr)
+	return nil
+}
+
+func resolveConflictsLocked(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, resolution *ConflictResolution) error {
 	if err := issues_model.CheckBranchNotQueuedForMerge(ctx, pr.HeadRepoID, pr.HeadBranch); err != nil {
 		return err
 	}
 
 	releaser, err := globallock.Lock(ctx, getPullWorkingLockKey(pr.ID))
 	if err != nil {
-		return fmt.Errorf("ResolveConflicts: lock: %w", err)
+		return fmt.Errorf("resolveConflictsLocked: lock: %w", err)
 	}
 	defer releaser()
 
@@ -176,7 +186,6 @@ func ResolveConflicts(pr *issues_model.PullRequest, doer *user_model.User, resol
 	} else if err != nil {
 		return err
 	}
-	StartPullRequestCheckImmediately(ctx, pr) // the hook checks it asynchronously, the page after redirecting must not show the outdated conflicts
 	// the push hook already moved the head ref, so the page doesn't offer the update again before the push is synchronized
 	if err = syncCommitDivergence(ctx, pr); err != nil {
 		log.Error("syncCommitDivergence %-v: %v", pr, err)
