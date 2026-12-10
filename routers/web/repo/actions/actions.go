@@ -98,22 +98,31 @@ func List(ctx *context.Context) {
 		return
 	}
 
-	workflows, curWorkflowID := prepareWorkflowTemplate(ctx, commit)
-	if ctx.Written() {
-		return
-	}
-
-	data := prepareWorkflowList(ctx, curWorkflowID)
+	data := prepareWorkflowList(ctx, ctx.FormString("workflow"))
 	if data.partialRefresh {
 		// TODO: at the moment, the "partial refresh" depends on some heavy git&db operations (especially finding & parsing the workflow files)
 		// If it becomes a real problem in the future, maybe some "caches" can be used to optimize.
 		if !data.preparePartialRefreshRuns(ctx) {
 			return
 		}
+		// a refresh only needs the selected workflow and its runs' workflows, so skip parsing the others
+		neededWorkflowIDs := container.SetOf(data.workflowID)
+		for _, run := range data.ActionRuns {
+			neededWorkflowIDs.Add(run.WorkflowID)
+		}
+		workflows, _ := prepareWorkflowTemplate(ctx, commit, neededWorkflowIDs)
+		if ctx.Written() {
+			return
+		}
 		if !data.prepareCommon(ctx, workflows) {
 			return
 		}
 		ctx.HTML(http.StatusOK, "repo/actions/runs_list")
+		return
+	}
+
+	workflows, curWorkflowID := prepareWorkflowTemplate(ctx, commit, nil)
+	if ctx.Written() {
 		return
 	}
 
@@ -193,7 +202,7 @@ func WorkflowDispatchInputs(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	workflows, curWorkflowID := prepareWorkflowTemplate(ctx, commit)
+	workflows, curWorkflowID := prepareWorkflowTemplate(ctx, commit, nil)
 	if ctx.Written() {
 		return
 	}
@@ -204,7 +213,8 @@ func WorkflowDispatchInputs(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplDispatchInputsActions)
 }
 
-func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflows []WorkflowInfo, curWorkflowID string) {
+// prepareWorkflowTemplate parses only the workflows in onlyWorkflowIDs, or all of them if it is nil.
+func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit, onlyWorkflowIDs container.Set[string]) (workflows []WorkflowInfo, curWorkflowID string) {
 	curWorkflowID = ctx.FormString("workflow")
 
 	_, entries, err := actions.ListWorkflows(ctx, ctx.Repo.GitRepo, commit)
@@ -215,6 +225,9 @@ func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflow
 
 	workflows = make([]WorkflowInfo, 0, len(entries))
 	for _, entry := range entries {
+		if onlyWorkflowIDs != nil && !onlyWorkflowIDs.Contains(entry.Name()) {
+			continue
+		}
 		workflow := WorkflowInfo{EntryName: entry.Name()}
 		content, err := actions.GetContentFromEntry(ctx, ctx.Repo.GitRepo, entry)
 		if err != nil {
