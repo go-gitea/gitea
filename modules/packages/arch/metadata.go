@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -52,12 +53,11 @@ var globalVars = sync.OnceValue(func() (ret struct {
 })
 
 var (
-	ErrMissingPKGINFOFile   = util.NewInvalidArgumentErrorf(".PKGINFO file is missing")
-	ErrMultiplePKGINFOFiles = util.NewInvalidArgumentErrorf("package contains multiple .PKGINFO files")
-	ErrUnsupportedFormat    = util.NewInvalidArgumentErrorf("unsupported package container format")
-	ErrInvalidName          = util.NewInvalidArgumentErrorf("package name is invalid")
-	ErrInvalidVersion       = util.NewInvalidArgumentErrorf("package version is invalid")
-	ErrInvalidArchitecture  = util.NewInvalidArgumentErrorf("package architecture is invalid")
+	ErrMissingPKGINFOFile  = util.NewInvalidArgumentErrorf(".PKGINFO file is missing")
+	ErrUnsupportedFormat   = util.NewInvalidArgumentErrorf("unsupported package container format")
+	ErrInvalidName         = util.NewInvalidArgumentErrorf("package name is invalid")
+	ErrInvalidVersion      = util.NewInvalidArgumentErrorf("package version is invalid")
+	ErrInvalidArchitecture = util.NewInvalidArgumentErrorf("package architecture is invalid")
 
 	// caps on the accumulated package file list (vars so tests can lower them); far above
 	// any legitimate package, but low enough to stop metadata amplification
@@ -157,10 +157,7 @@ func ParsePackage(r packages.SizedReader) (*Package, error) {
 			continue
 		}
 
-		if hd.Name == ".PKGINFO" && hd.Typeflag == tar.TypeReg {
-			if p != nil {
-				return nil, ErrMultiplePKGINFOFiles
-			}
+		if p == nil && path.Clean(hd.Name) == ".PKGINFO" && hd.Typeflag == tar.TypeReg {
 			p, err = ParsePackageInfo(tr)
 			if err != nil {
 				return nil, err

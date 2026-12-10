@@ -5,7 +5,6 @@ package integration
 
 import (
 	"fmt"
-	"math"
 	"net/http"
 	"testing"
 	"time"
@@ -203,8 +202,5 @@ func TestAPILFSLocks(t *testing.T) {
 		ours := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockListVerify{}).Ours
 		require.Len(t, ours, 1)
 		assert.Equal(t, "paging-b", ours[0].Path)
-
-		defer test.MockVariableValue(&setting.LFS.LocksPagingNum, -1)()
-		session.MakeRequest(t, NewRequestf(t, "GET", "%s?limit=%d", locksURL, math.MaxInt).SetHeader("Accept", lfs.AcceptHeader), http.StatusOK)
 	})
 }

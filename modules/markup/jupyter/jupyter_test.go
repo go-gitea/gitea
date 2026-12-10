@@ -319,4 +319,8 @@ func TestRenderOutputLimit(t *testing.T) {
 	cells := strings.Repeat(`,{"cell_type": "markdown", "source": "`+strings.Repeat("[](a)", 40)+`"}`, 5)
 	assert.ErrorIs(t, markup.Render(ctx, strings.NewReader(`{"nbformat": 4, "cells": [`+cells[1:]+`]}`), &strings.Builder{}), markup.ErrRenderedContentTooLarge)
 	assert.Equal(t, 80, helper.resolved)
+
+	ctx = markup.NewTestRenderContext("/" + strings.Repeat("d", 1000)).WithMarkupType("jupyter-render")
+	cell := `{"cell_type": "markdown", "source": "` + strings.Repeat("[](a)", 100) + `"}`
+	assert.ErrorIs(t, markup.Render(ctx, strings.NewReader(`{"nbformat": 4, "cells": [`+cell+`]}`), &strings.Builder{}), markup.ErrRenderedContentTooLarge)
 }

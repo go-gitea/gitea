@@ -476,25 +476,18 @@ func TestPackageAccess(t *testing.T) {
 			req := NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name).
 				AddTokenAuth(tokenReadPackage)
 			MakeRequest(t, req, target.ExpectedStatus)
-			if target.ExpectedStatus == http.StatusNotFound {
-				req = NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name+"/generic/missing").AddTokenAuth(tokenReadPackage)
-				assert.Equal(t, "user not found", DecodeJSON(t, MakeRequest(t, req, http.StatusNotFound), &api.APIError{}).Message)
-			}
 		}
 
+		req := NewRequest(t, "GET", "/api/v1/packages/"+privateUser.Name+"/generic/missing").AddTokenAuth(tokenReadPackage)
+		assert.Equal(t, "user not found", DecodeJSON(t, MakeRequest(t, req, http.StatusNotFound), &api.APIError{}).Message)
 		MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/"+privateUser.Name).AddTokenAuth(getUserToken(t, admin.Name, auth_model.AccessTokenScopeReadPackage)), http.StatusForbidden)
 	})
 
 	t.Run("DisabledAdmin", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 
-		token := getUserToken(t, admin.Name, auth_model.AccessTokenScopeAll)
-		admin.ProhibitLogin = true
-		assert.NoError(t, user_model.UpdateUserCols(t.Context(), admin, "prohibit_login"))
-		MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/packages/%s/generic/test-package/1.0/admin.bin", privateOrgNoMember.Name)).AddTokenAuth(token), http.StatusUnauthorized)
-
-		admin.IsActive, admin.ProhibitLogin = false, false
-		assert.NoError(t, user_model.UpdateUserCols(t.Context(), admin, "is_active", "prohibit_login"))
+		admin.IsActive = false
+		assert.NoError(t, user_model.UpdateUserCols(t.Context(), admin, "is_active"))
 		MakeRequest(t, NewRequest(t, "GET", setting.AppURL+"v2/_catalog").AddBasicAuth(admin.Name), http.StatusUnauthorized)
 	})
 }

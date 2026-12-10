@@ -172,10 +172,19 @@ func TestCreateCodeCommentUnknownCommitID(t *testing.T) {
 		}
 	})
 
-	t.Run("RevisionExpression", func(t *testing.T) {
+	t.Run("RequestedCommitID", func(t *testing.T) {
 		_, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 1, "test", treePath, true, 0, ":/.", nil)
-		assert.ErrorIs(t, err, util.ErrUnprocessableContent)
+		assert.ErrorIs(t, err, util.ErrNotExist)
 		_, _, err = pull_service.SubmitReview(ctx, doer, gitRepo, issue, issues_model.ReviewTypeComment, "", ":/.", nil)
-		assert.ErrorIs(t, err, util.ErrUnprocessableContent)
+		assert.ErrorIs(t, err, util.ErrNotExist)
+
+		headCommitID, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
+		require.NoError(t, err)
+		review, _, err := pull_service.SubmitReview(ctx, doer, gitRepo, issue, issues_model.ReviewTypeComment, "", headCommitID[:7], nil)
+		require.NoError(t, err)
+		assert.Equal(t, headCommitID, review.CommitID)
+		comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 1, "test", treePath, true, 0, headCommitID[:7], nil)
+		require.NoError(t, err)
+		assert.Equal(t, headCommitID, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: comment.ReviewID}).CommitID)
 	})
 }

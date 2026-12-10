@@ -14,6 +14,7 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
@@ -135,10 +136,10 @@ func Dequeue(ctx context.Context, doer *user_model.User, perm access_model.Permi
 		return err
 	}
 	return updateQueuedEntry(ctx, pr, func(ctx context.Context, entry *pull_model.MergeQueueEntry) error {
-		if !(doer.ID == entry.EnqueuerID || pr.Issue.IsPoster(doer.ID) || (doer.ID <= 0 && pr.Issue.PosterID == doer.ID)) || !perm.CanActAsOwner(doer.ID) {
+		if !perm.CanActAsOwner(doer.ID) || (doer.ID != entry.EnqueuerID && !pr.Issue.IsPosterID(doer.ID)) {
 			if allowed, err := pull_service.IsUserAllowedToMerge(ctx, pr, perm, doer); err != nil {
 				return err
-			} else if !allowed {
+			} else if !allowed || !perm.CanWrite(unit.TypeCode) { // allowlisted system users pass without write, and no push re-checks it here
 				return util.NewPermissionDeniedErrorf("user is not allowed to remove the pull request from the merge queue")
 			}
 		}

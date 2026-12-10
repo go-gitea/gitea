@@ -54,8 +54,7 @@ func Notifications(ctx *context.Context) {
 func prepareUserNotificationsData(ctx *context.Context) {
 	pageType := ctx.FormString("type", ctx.FormString("q")) // "q" is the legacy query parameter for "page type"
 	page := max(1, ctx.FormInt("page"))
-	perPage := ctx.FormInt("perPage") // this value is never used or exposed ....
-	perPage = util.Iif(perPage > 0, min(perPage, setting.API.MaxResponseItems), 20)
+	const perPage = 20
 	queryStatus := util.Iif(pageType == "read", activities_model.NotificationStatusRead, activities_model.NotificationStatusUnread)
 
 	total, err := db.Count[activities_model.Notification](ctx, activities_model.FindNotificationOptions{
@@ -275,18 +274,7 @@ func NotificationSubscriptions(ctx *context.Context) {
 		)
 	}
 
-	count, err := issues_model.CountIssues(ctx, &issues_model.IssuesOptions{
-		RepoCond:     repoCond,
-		SubscriberID: ctx.Doer.ID,
-		IsClosed:     showClosed,
-		IsPull:       issueTypeBool,
-		LabelIDs:     labelIDs,
-	})
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	issues, err := issues_model.Issues(ctx, &issues_model.IssuesOptions{
+	opts := &issues_model.IssuesOptions{
 		Paginator: &db.ListOptions{
 			PageSize: setting.UI.IssuePagingNum,
 			Page:     page,
@@ -297,7 +285,13 @@ func NotificationSubscriptions(ctx *context.Context) {
 		IsClosed:     showClosed,
 		IsPull:       issueTypeBool,
 		LabelIDs:     labelIDs,
-	})
+	}
+	count, err := issues_model.CountIssues(ctx, opts)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	issues, err := issues_model.Issues(ctx, opts)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return

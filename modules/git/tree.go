@@ -8,7 +8,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"io"
 	"strings"
 
 	"gitea.dev/modules/git/gitcmd"
@@ -93,29 +92,9 @@ func (t *Tree) ListEntries(_ctx context.Context, gitRepo *Repository) (Entries, 
 	}
 	defer cancel()
 
-	info, rd, err := batch.QueryContent(t.ID.String())
+	info, rd, err := batch.QueryContent(t.ID.String() + "^{tree}")
 	if err != nil {
 		return nil, err
-	}
-
-	if info.Type == "commit" {
-		treeID, err := ReadTreeID(rd, info.Size)
-		if err != nil && err != io.EOF {
-			return nil, err
-		}
-		info, rd, err = batch.QueryContent(treeID)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if info.Type != "tree" { // resolve annotated tags to their tree, a blob yields ErrNotExist
-		if err := DiscardFull(rd, info.Size+1); err != nil {
-			return nil, err
-		}
-		info, rd, err = batch.QueryContent(t.ID.String() + "^{tree}")
-		if err != nil {
-			return nil, err
-		}
 	}
 
 	t.entries, err = catBatchParseTreeEntries(t.ID.Type(), t, rd, info.Size)

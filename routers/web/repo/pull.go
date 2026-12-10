@@ -516,7 +516,7 @@ func (prInfo *pullRequestViewInfo) prepareViewOpenPullInfo(ctx *context.Context)
 }
 
 func createRequiredContextMatcher(requiredContext string) func(string) bool {
-	if gp, err := glob.CompileBounded(requiredContext); err == nil {
+	if gp, err := glob.Compile(requiredContext); err == nil {
 		return func(contextToCheck string) bool {
 			return gp.Match(contextToCheck)
 		}

@@ -4,7 +4,7 @@
 package nuget
 
 import (
-	"strings"
+	"slices"
 	"testing"
 
 	nuget_module "gitea.dev/modules/packages/nuget"
@@ -13,6 +13,11 @@ import (
 )
 
 func TestBuildDependencyString(t *testing.T) {
-	framework := strings.Repeat("a", 2*nuget_module.MaxNuspecFileSize)
-	assert.Less(t, len(buildDependencyString(&nuget_module.Metadata{Dependencies: map[string][]nuget_module.Dependency{framework: {{}, {}}}})), 2*len(framework))
+	const framework = ".NETPortable,Version=v0.0,Profile=net45+win8+wp8+wpa81+monotouch+monoandroid"
+	const outputLimit = 2 * nuget_module.MaxNuspecFileSize
+	const entrySize = len(framework) + len("Lib.00000:1.0.0:|")
+	dependencies := slices.Repeat([]nuget_module.Dependency{{ID: "Lib.00000", Version: "1.0.0"}}, outputLimit/entrySize+3)
+	output := buildDependencyString(&nuget_module.Metadata{Dependencies: map[string][]nuget_module.Dependency{framework: dependencies}})
+	assert.Greater(t, len(output), outputLimit)
+	assert.LessOrEqual(t, len(output), outputLimit+entrySize)
 }

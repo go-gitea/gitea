@@ -16,12 +16,9 @@ const MaxAliasExpansion = 1024 * 1024
 
 // RefuseTagDirectives returns an error if the first document declares %TAG directives, whose prefix the parser copies into every tagged node
 func RefuseTagDirectives(content []byte) error {
-	loader, err := yaml.NewLoader(bytes.NewReader(content), yaml.WithV3Defaults(), yaml.WithStreamNodes())
-	if err != nil {
-		return err
-	}
+	loader, _ := yaml.NewLoader(bytes.NewReader(content), yaml.WithV3Defaults(), yaml.WithStreamNodes())
 	var stream yaml.Node
-	if err = loader.Load(&stream); err != nil || len(stream.Stream.TagDirectives) == 0 {
+	if err := loader.Load(&stream); err != nil || len(stream.Stream.TagDirectives) == 0 {
 		return err
 	}
 	return util.NewInvalidArgumentErrorf("yaml: %s directives are not supported", "%TAG")

@@ -48,6 +48,12 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 		// Public repo, bot should have Read access even if not collaborator
 		assert.Equal(t, perm_model.AccessModeNone, perm.AccessMode)
 		assert.True(t, perm.CanRead(unit.TypeCode))
+
+		task47.IsForkPullRequest = true
+		require.NoError(t, actions_model.UpdateTask(ctx, task47, "is_fork_pull_request"))
+		perm, err = GetActionsUserRepoPermission(ctx, repo4, actionsUser, task47.ID)
+		require.NoError(t, err)
+		assert.True(t, perm.CanRead(unit.TypePullRequests))
 	})
 
 	t.Run("CrossRepo_Public_NoIssuesOrPulls", func(t *testing.T) {

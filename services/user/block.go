@@ -193,7 +193,7 @@ func cancelRepositoryTransfers(ctx context.Context, doer, sender, recipient *use
 }
 
 func unassignIssues(ctx context.Context, assignee, repoOwner *user_model.User) error {
-	issues, _, err := issues_model.GetAssignedIssues(ctx, &issues_model.AssignedIssuesOptions{
+	issues, err := db.Find[issues_model.Issue](ctx, &issues_model.AssignedIssuesOptions{
 		ListOptions: db.ListOptionsAll,
 		AssigneeID:  assignee.ID,
 		RepoOwnerID: repoOwner.ID,
@@ -201,12 +201,11 @@ func unassignIssues(ctx context.Context, assignee, repoOwner *user_model.User) e
 	if err != nil {
 		return err
 	}
+	if err := issues_model.IssueList(issues).LoadAssignees(ctx); err != nil {
+		return err
+	}
 
 	for _, issue := range issues {
-		if err := issue.LoadAssignees(ctx); err != nil {
-			return err
-		}
-
 		if _, _, err := issues_model.ToggleIssueAssignee(ctx, issue, assignee, assignee.ID); err != nil {
 			return err
 		}
@@ -216,21 +215,15 @@ func unassignIssues(ctx context.Context, assignee, repoOwner *user_model.User) e
 }
 
 func removeCollaborations(ctx context.Context, repoOwner, collaborator *user_model.User) error {
-	collaborations, err := db.Find[repo_model.Collaboration](ctx, &repo_model.FindCollaborationOptions{
-		ListOptions:    db.ListOptionsAll,
-		CollaboratorID: collaborator.ID,
-		RepoOwnerID:    repoOwner.ID,
-	})
-	if err != nil {
+	opts := &repo_model.FindCollaborationOptions{CollaboratorID: collaborator.ID, RepoOwnerID: repoOwner.ID}
+	var repos []*repo_model.Repository
+	if err := db.GetEngine(ctx).Table("collaboration").Select("repository.*").
+		Join("INNER", "repository", "repository.id = collaboration.repo_id").
+		Where(opts.ToConds()).OrderBy(opts.ToOrders()).Find(&repos); err != nil {
 		return err
 	}
 
-	for _, collaboration := range collaborations {
-		repo, err := repo_model.GetRepositoryByID(ctx, collaboration.RepoID)
-		if err != nil {
-			return err
-		}
-
+	for _, repo := range repos {
 		if err := repo_service.DeleteCollaboration(ctx, repo, collaborator); err != nil {
 			return err
 		}

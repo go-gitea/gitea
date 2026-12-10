@@ -12,6 +12,7 @@ import (
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 	webhook_module "gitea.dev/modules/webhook"
 
 	"github.com/stretchr/testify/assert"
@@ -74,17 +75,20 @@ func TestListWorkflowsInDirsLimits(t *testing.T) {
 	gitRepo, err := git.OpenRepository(t.Context(), repo)
 	require.NoError(t, err)
 	defer gitRepo.Close()
-	list := func(branch string) git.Entries {
+	list := func(branch string) (git.Entries, error) {
 		commit, err := gitRepo.GetBranchCommit(t.Context(), branch)
 		require.NoError(t, err)
 		_, entries, err := listWorkflowsInDirs(t.Context(), gitRepo, commit, []string{".gitea/workflows"})
-		require.NoError(t, err)
-		return entries
+		return entries, err
 	}
 
-	assert.Len(t, list("many"), maxWorkflowFiles)
-	assert.Len(t, list("large"), 16)
-	assert.Empty(t, list("non-blobs"))
+	for _, branch := range []string{"many", "large"} {
+		_, err := list(branch)
+		assert.ErrorIs(t, err, util.ErrUnprocessableContent, branch)
+	}
+	entries, err := list("non-blobs")
+	assert.NoError(t, err)
+	assert.Empty(t, entries)
 }
 
 func TestIsWorkflow(t *testing.T) {
@@ -260,11 +264,11 @@ func TestDetectMatched(t *testing.T) {
 			expected:     detectNotApplicable,
 		},
 		{
-			desc:         "HookEventRelease(release) doesn't match an activity type pattern over 255 bytes",
+			desc:         "HookEventRelease(release) matches an activity type pattern over 255 bytes",
 			triggedEvent: webhook_module.HookEventRelease,
 			payload:      &api.ReleasePayload{Action: api.HookReleasePublished},
-			yamlOn:       "on:\n  release:\n    types: [\"" + strings.Repeat("*", maxActivityTypePatternLength+1-len("published")) + "published\"]",
-			expected:     detectNotApplicable,
+			yamlOn:       "on:\n  release:\n    types: [\"" + strings.Repeat("*", 256) + "published\"]",
+			expected:     detectMatched,
 		},
 		{
 			desc:         "HookEventPackage(package) `created` action doesn't match GithubEventRegistryPackage(registry_package) with `updated` activity type",

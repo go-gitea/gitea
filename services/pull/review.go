@@ -22,8 +22,6 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/services/gitdiff"
 	notify_service "gitea.dev/services/notify"
-
-	"xorm.io/builder"
 )
 
 func isErrBlameInvalidated(err error) bool {
@@ -99,8 +97,12 @@ func InvalidateCodeComments(ctx context.Context, prs issues_model.PullRequestLis
 // * replyReviewID is set: add the comment to the existing submitted review
 // When pendingReview=true: get current pending review or create a new one, and add the comment to it
 func CreateCodeComment(ctx context.Context, doer *user_model.User, gitRepo *git.Repository, issue *issues_model.Issue, line int64, content, treePath string, pendingReview bool, replyReviewID int64, latestCommitID string, attachments []string) (_ *issues_model.Comment, err error) {
-	if latestCommitID != "" && !git.IsStringValidObjectID(nil, latestCommitID) {
-		return nil, util.ErrorWrap(util.ErrUnprocessableContent, "invalid commit ID")
+	if latestCommitID != "" {
+		fullCommitID, err := gitRepo.ConvertToGitID(ctx, latestCommitID)
+		if err != nil {
+			return nil, err
+		}
+		latestCommitID = fullCommitID.String()
 	}
 	if err := checkReviewerNotBlocked(ctx, doer, issue); err != nil {
 		return nil, err
@@ -308,8 +310,12 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 
 // SubmitReview creates a review out of the existing pending review or creates a new one if no pending review exist
 func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repository, issue *issues_model.Issue, reviewType issues_model.ReviewType, content, commitID string, attachmentUUIDs []string) (*issues_model.Review, *issues_model.Comment, error) {
-	if commitID != "" && !git.IsStringValidObjectID(nil, commitID) {
-		return nil, nil, util.ErrorWrap(util.ErrUnprocessableContent, "invalid commit ID")
+	if commitID != "" {
+		fullCommitID, err := gitRepo.ConvertToGitID(ctx, commitID)
+		if err != nil {
+			return nil, nil, err
+		}
+		commitID = fullCommitID.String()
 	}
 	if err := checkReviewerNotBlocked(ctx, doer, issue); err != nil {
 		return nil, nil, err
@@ -336,7 +342,7 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 		if headCommitID == commitID {
 			stale = false
 		} else {
-			stale, _, err = checkIfPRContentChanged(ctx, pr, git.BranchPrefix+pr.BaseBranch, commitID, headCommitID)
+			stale, _, err = checkIfPRContentChanged(ctx, pr, commitID, headCommitID)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -383,12 +389,6 @@ func MarkReviewsAsStale(ctx context.Context, doer *user_model.User, pr *issues_m
 		return err
 	}
 	return DismissApprovalReviews(ctx, doer, pr)
-}
-
-// reviewsCanBecomeStale reports whether MarkReviewsAsStale would change any review, keep it in sync with that
-func reviewsCanBecomeStale(ctx context.Context, issueID int64) bool {
-	has, err := db.Exist[issues_model.Review](ctx, builder.Eq{"issue_id": issueID}.And(builder.Eq{"stale": false}.Or(builder.Eq{"type": issues_model.ReviewTypeApprove, "dismissed": false})))
-	return err != nil || has
 }
 
 // DismissApprovalReviews dismisses all approval reviews because the pull request changed

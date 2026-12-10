@@ -150,9 +150,10 @@ func TestParsePackage(t *testing.T) {
 	}
 
 	t.Run("MultiplePKGINFOFiles", func(t *testing.T) {
-		pkginfo := [2]string{".PKGINFO", string(createPKGINFOContent(packageName, packageVersion))}
-		_, err := ParsePackage(bytes.NewReader(test.WriteTarEntries(gzip.NewWriter, pkginfo, pkginfo).Bytes()))
-		assert.ErrorIs(t, err, ErrMultiplePKGINFOFiles)
+		pkginfo := [2]string{"./.PKGINFO", string(createPKGINFOContent(packageName, packageVersion))}
+		p, err := ParsePackage(bytes.NewReader(test.WriteTarEntries(gzip.NewWriter, pkginfo, [2]string{".PKGINFO", ""}).Bytes()))
+		require.NoError(t, err)
+		assert.Equal(t, packageName, p.Name)
 	})
 }
 

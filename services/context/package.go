@@ -90,14 +90,14 @@ func packageAssignment(ctx *packageAssignmentCtx, errCb func(error)) *Package {
 			Owner:   pkg.Owner,
 		}
 	}
-	if pkg.Descriptor.Package.Type == packages_model.TypeTerraformState {
+	if pkg.Descriptor.Package.Type == packages_model.TypeTerraformState { // the generic package routes serve state files too
 		pkg.RestrictTerraformState()
 	}
 
 	return pkg
 }
 
-// RestrictTerraformState denies visibility-only access because terraform state holds secrets
+// RestrictTerraformState revokes access granted by owner visibility or to a public-only token, because state can contain credentials
 func (p *Package) RestrictTerraformState() {
 	if p.accessByVisibility {
 		p.AccessMode = perm.AccessModeNone
@@ -112,54 +112,43 @@ func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (accessMode
 		return perm.AccessModeOwner, false, nil
 	}
 
-	if setting.Service.RequireSignInViewStrict && (doer == nil || doer.IsGhost()) {
+	signedIn := doer != nil && !doer.IsGhost()
+	if setting.Service.RequireSignInViewStrict && !signedIn {
 		return perm.AccessModeNone, false, nil
 	}
 
-	if doer != nil && !doer.IsGhost() && (!doer.IsActive || doer.ProhibitLogin) {
+	if signedIn && (!doer.IsActive || doer.ProhibitLogin) {
 		return perm.AccessModeNone, false, nil
 	}
 
 	// TODO: ActionUser permission check
-	if pkgOwner.IsOrganization() {
-		org := organization.OrgFromUser(pkgOwner)
+	if !pkgOwner.IsOrganization() {
+		if signedIn && doer.ID == pkgOwner.ID {
+			return perm.AccessModeOwner, user_model.IsPublicOnlyDoer(doer), nil
+		}
+		if pkgOwner.Visibility.IsPublic() || (signedIn && pkgOwner.Visibility.IsLimited() && !doer.IsRestricted) {
+			return perm.AccessModeRead, true, nil
+		}
+		return perm.AccessModeNone, user_model.IsPublicOnlyDoer(doer), nil
+	}
 
-		if doer != nil && !doer.IsGhost() {
-			// 1. If user is logged in, check all team packages permissions
-			accessMode, err = org.GetOrgUserMaxAuthorizeLevel(ctx, doer.ID)
+	if signedIn {
+		accessMode, err = organization.OrgFromUser(pkgOwner).GetOrgUserMaxAuthorizeLevel(ctx, doer.ID)
+		if err != nil {
+			return accessMode, false, err
+		}
+		if accessMode < perm.AccessModeWrite {
+			teams, err := organization.GetUserOrgTeams(ctx, pkgOwner.ID, doer.ID)
 			if err != nil {
 				return accessMode, false, err
 			}
-			// If access mode is less than write check every team for more permissions
-			// The minimum possible access mode is read for org members
-			if accessMode < perm.AccessModeWrite {
-				teams, err := organization.GetUserOrgTeams(ctx, org.ID, doer.ID)
-				if err != nil {
-					return accessMode, false, err
-				}
-				for _, t := range teams {
-					perm := t.UnitAccessMode(ctx, unit.TypePackages)
-					if accessMode < perm {
-						accessMode = perm
-					}
-				}
+			for _, team := range teams {
+				accessMode = max(accessMode, team.UnitAccessMode(ctx, unit.TypePackages))
 			}
 		}
-		if accessMode == perm.AccessModeNone && organization.HasOrgOrUserVisible(ctx, pkgOwner, doer) {
-			// 2. If user is unauthorized or no org member, check if org is visible
-			return perm.AccessModeRead, true, nil
-		}
-	} else {
-		if doer != nil && !doer.IsGhost() {
-			// 1. Check if user is package owner
-			if doer.ID == pkgOwner.ID {
-				accessMode = perm.AccessModeOwner
-			} else if pkgOwner.Visibility.IsPublic() || (pkgOwner.Visibility.IsLimited() && !doer.IsRestricted) { // 2. Check if package owner is visible to the doer
-				return perm.AccessModeRead, true, nil
-			}
-		} else if pkgOwner.Visibility.IsPublic() { // 3. Check if package owner is public
-			return perm.AccessModeRead, true, nil
-		}
+	}
+	if accessMode == perm.AccessModeNone && organization.HasOrgOrUserVisible(ctx, pkgOwner, doer) {
+		return perm.AccessModeRead, true, nil
 	}
 
 	return accessMode, user_model.IsPublicOnlyDoer(doer), nil // public-only tokens only reach public owners

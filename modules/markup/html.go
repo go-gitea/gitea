@@ -169,7 +169,7 @@ func PostProcessCommitMessageSubject(ctx *RenderContext, defaultLink, content st
 		node.Attr = []html.Attribute{{Key: "href", Val: defaultLink}, {Key: "class", Val: "muted title-full-link"}}
 		node.FirstChild, node.LastChild = ch, ch
 		for n := node.FirstChild; n != nil; {
-			n = visitNode(ctx, emojiProcessors, n)
+			n = visitNode(ctx, emojiProcessors, n, false)
 		}
 	})
 	rendered := postProcessHTML(ctx, procs, htmlutil.EscapeString(content))
@@ -285,7 +285,7 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	}
 
 	ctx.postProcessSize = 0
-	visitNode(ctx, procs, node)
+	visitNode(ctx, procs, node, false)
 	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
 		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
 	}
@@ -322,10 +322,6 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	return nil
 }
 
-func isEmojiNode(ctx *RenderContext, node *html.Node) bool {
-	return node.Data == atom.Span.String() && slices.Contains(node.Attr, ctx.RenderInternal.NodeSafeAttr("class", "emoji"))
-}
-
 func approxNodeSize(node *html.Node) int64 {
 	size := len(node.Data)
 	if node.Type == html.ElementNode {
@@ -342,7 +338,7 @@ func (ctx *RenderContext) growPostProcessSize(size int64) bool {
 	return ctx.postProcessSize > internal.MaxRenderedContentSize()
 }
 
-func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Node {
+func visitNode(ctx *RenderContext, procs []processor, node *html.Node, insideHeading bool) *html.Node {
 	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
 		return nil // stop visiting, "postProcess" reports the error
 	}
@@ -355,14 +351,12 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Nod
 		ctx.postProcessSize += approxNodeSize(node)
 		return node.NextSibling
 	}
-	processNodeHeadingAndID(ctx, node)
+	processNodeHeadingAndID(ctx, node, insideHeading)
 	processFootnoteNode(ctx, node) // FIXME: the footnote processing should be done in the "footnote.go" renderer directly
 
 	next, visitChildren := node.NextSibling, true
-	if isEmojiNode(ctx, node) {
-		// TextNode emoji will be converted to `<span class="emoji">`, then the next iteration will visit the "span"
-		// if we don't stop it, it will go into the TextNode again and create an infinite recursion
-		visitChildren = false
+	if node.Data == atom.Span.String() && slices.Contains(node.Attr, ctx.RenderInternal.NodeSafeAttr("class", "emoji")) {
+		visitChildren = false // Reprocessing the emoji text would wrap it again indefinitely.
 	} else if node.Data == "code" || node.Data == "pre" || node.Data == "math" {
 		procs = nil // keep their text as is, but still visit the elements to proxy their media links
 	} else if node.Data == "img" {
@@ -383,12 +377,10 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Nod
 
 	ctx.postProcessSize += approxNodeSize(node) // before the children, so nested links can't all be resolved before the limit check
 	if visitChildren {
-		insideHeading := ctx.insideHeading
-		ctx.insideHeading = insideHeading || isHeadingTag(node)
-		for n := node.FirstChild; n != nil; {
-			n = visitNode(ctx, procs, n)
+		insideHeading = insideHeading || isHeadingTag(node)
+		for child := node.FirstChild; child != nil; {
+			child = visitNode(ctx, procs, child, insideHeading)
 		}
-		ctx.insideHeading = insideHeading
 	}
 	return next
 }

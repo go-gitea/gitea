@@ -6,6 +6,8 @@ package automerge
 import (
 	"testing"
 
+	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -91,5 +93,7 @@ func TestAutoMergeDisabledOrCanceled(t *testing.T) {
 	unittest.AssertNotExistsBean(t, &pull_model.AutoMerge{PullID: pr.ID})
 
 	require.NoError(t, ScheduleAutoMerge(t.Context(), user_model.NewActionsUser(), pr, repo_model.MergeStyleMerge, "title", false))
+	require.Error(t, CancelScheduledAutoMerge(t.Context(), user_model.NewActionsUser(), pr, access_model.Permission{}))
+	require.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch, ProtectedBranchConfig: git_model.ProtectedBranchConfig{EnableMergeWhitelist: true, MergeWhitelistUserIDs: []int64{user_model.ActionsUserID}}}))
 	require.Error(t, CancelScheduledAutoMerge(t.Context(), user_model.NewActionsUser(), pr, access_model.Permission{}))
 }

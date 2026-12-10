@@ -37,7 +37,6 @@ import (
 	"gitea.dev/routers/api/packages/terraform"
 	tfmodule "gitea.dev/routers/api/packages/terraform_module"
 	"gitea.dev/routers/api/packages/vagrant"
-	"gitea.dev/routers/common"
 	"gitea.dev/services/auth"
 	"gitea.dev/services/context"
 )
@@ -78,7 +77,7 @@ func verifyAuth(r *web.Router, authMethods []auth.Method, opts verifyAuthOptions
 	r.AfterRouting(func(ctx *context.Context) {
 		var err error
 		ctx.Doer, err = authGroup.Verify(ctx.Req, ctx.Resp, ctx, ctx.Session)
-		if ctx.Doer != nil && !ctx.Doer.IsGhost() && common.CheckSignedInUser(ctx.Base, ctx.Doer, nil).LoginIsProhibited {
+		if ctx.Doer != nil && !ctx.Doer.IsGhost() && (!ctx.Doer.IsActive || ctx.Doer.ProhibitLogin) {
 			err = user_model.ErrUserProhibitLogin{UID: ctx.Doer.ID, Name: ctx.Doer.Name}
 			ctx.Doer = nil
 		}
@@ -503,7 +502,7 @@ func CommonRoutes() *web.Router {
 				r.Post("", terraform.LockState)
 				r.Delete("", terraform.UnlockState)
 			}, reqPackageAccess(perm.AccessModeWrite))
-		}, func(ctx *context.Context) { ctx.Package.RestrictTerraformState() }, reqPackageAccess(perm.AccessModeRead))
+		}, func(ctx *context.Context) { ctx.Package.RestrictTerraformState() }, reqPackageAccess(perm.AccessModeRead)) // state can contain credentials, so only an explicit package grant reads it, never owner visibility
 		r.Group("/vagrant", func() {
 			r.Group("/authenticate", func() {
 				r.Get("", vagrant.CheckAuthenticate)

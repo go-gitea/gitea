@@ -69,11 +69,7 @@ func (c *CommitMessage) MessageBody() string {
 
 func (c *CommitMessage) MessageTrailer() CommitMessageTrailerValues {
 	if c.trailerValues == nil {
-		msg := c.MessageUTF8()
-		if len(msg) > 4*1024 {
-			_, msg, _ = strings.Cut(msg[len(msg)-4*1024:], "\n") // trailers end the message, and git doesn't limit its size
-		}
-		_, _, trailer := CommitMessageSplitTrailer(msg)
+		_, _, trailer := CommitMessageSplitTrailer(c.MessageUTF8())
 		c.trailerValues = CommitMessageParseTrailer(trailer)
 	}
 	return c.trailerValues

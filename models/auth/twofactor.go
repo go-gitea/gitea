@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/cache"
@@ -24,7 +23,7 @@ import (
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
-	"github.com/pquerna/otp/hotp"
+	"github.com/pquerna/otp/totp"
 	"golang.org/x/crypto/pbkdf2"
 	"xorm.io/builder"
 )
@@ -115,8 +114,8 @@ func (t *TwoFactor) SetSecret(secretString string) error {
 	return nil
 }
 
-// validateTOTP accepts only passcodes of a later time step than the last used one. It does not consume the
-// passcode; all login surfaces must go through ValidateAndConsumeTOTP so that a passcode cannot be redeemed twice.
+// validateTOTP validates the provided passcode. It does not consume the passcode; all login
+// surfaces must go through ValidateAndConsumeTOTP so that a passcode cannot be redeemed twice.
 func (t *TwoFactor) validateTOTP(passcode string) (bool, error) {
 	decodedStoredSecret, err := base64.StdEncoding.DecodeString(t.Secret)
 	if err != nil {
@@ -127,20 +126,7 @@ func (t *TwoFactor) validateTOTP(passcode string) (bool, error) {
 		return false, fmt.Errorf("validateTOTP unable to decrypt (maybe SECRET_KEY is wrong): %w", err)
 	}
 	secretStr := string(secretBytes)
-	counter := uint64(time.Now().Unix()) / 30
-	for step := counter + 1; step >= counter-1; step-- {
-		code, err := hotp.GenerateCode(secretStr, step)
-		if err != nil {
-			return false, fmt.Errorf("validateTOTP unable to generate code: %w", err)
-		}
-		if code == t.LastUsedPasscode {
-			return false, nil
-		}
-		if subtle.ConstantTimeCompare([]byte(code), []byte(passcode)) == 1 {
-			return true, nil
-		}
-	}
-	return false, nil
+	return totp.Validate(passcode, secretStr), nil
 }
 
 type TwoFactorResult int
@@ -151,12 +137,12 @@ const (
 	TwoFactorResultTooManyAttempts
 )
 
-// ValidateAndConsumeTOTP validates the passcode and atomically records it as used so that neither
-// it nor an earlier passcode can be redeemed afterwards (RFC 6238 §5.2). Invalid passcodes and replays
+// ValidateAndConsumeTOTP validates the passcode and atomically records it as used so that the
+// same passcode cannot be redeemed more than once (RFC 6238 §5.2). Invalid passcodes and replays
 // return TwoFactorResultInvalid; exhausted attempts return TwoFactorResultTooManyAttempts.
 // All TOTP login surfaces must go through this helper.
 func (t *TwoFactor) ValidateAndConsumeTOTP(ctx context.Context, passcode string) (result TwoFactorResult, err error) {
-	passcode = strings.TrimSpace(passcode)
+	passcode = strings.TrimSpace(passcode) // the replay check compares strings, which padding would defeat
 	if passcode == "" {
 		// password-only Basic auth clients must not use up the attempts
 		return TwoFactorResultInvalid, nil
@@ -176,10 +162,13 @@ func (t *TwoFactor) ValidateAndConsumeTOTP(ctx context.Context, passcode string)
 			return err
 		}
 		if valid {
-			// compare-and-swap on the value validated against, so a concurrent consume leaves this one matching zero rows
-			cond := builder.Or(builder.IsNull{"last_used_passcode"}, builder.Eq{"last_used_passcode": t.LastUsedPasscode})
+			// Conditional update: only a row whose stored passcode differs from this one is updated, so a
+			// replay (or a concurrent duplicate) matches zero rows and is rejected. The row lock taken by
+			// the UPDATE serializes racing requests, closing the read-validate-write TOCTOU window.
 			t.LastUsedPasscode = passcode
-			n, err := db.GetEngine(ctx).ID(t.ID).Where(cond).Cols("last_used_passcode").Update(t)
+			n, err := db.GetEngine(ctx).ID(t.ID).
+				Where(builder.Or(builder.IsNull{"last_used_passcode"}, builder.Neq{"last_used_passcode": passcode})).
+				Cols("last_used_passcode").Update(t)
 			if err != nil {
 				return err
 			}

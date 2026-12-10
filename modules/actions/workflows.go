@@ -100,22 +100,21 @@ func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *g
 		return "", nil, nil
 	}
 
-	entries, _, err := tree.ListEntriesRecursiveWithSizeLimit(ctx, gitRepo, 100*1000, 16*1024*1024) // far below the internal bound, nested trees would otherwise cost seconds per listing
+	entries, truncated, err := tree.ListEntriesRecursiveWithSizeLimit(ctx, gitRepo, maxWorkflowFiles, maxWorkflowFilesTotalSize)
 	if err != nil {
 		return "", nil, err
 	}
 
 	var totalSize int64
-	ret := make(git.Entries, 0, min(len(entries), maxWorkflowFiles))
+	ret := make(git.Entries, 0, len(entries))
 	for _, entry := range entries {
 		if !entry.IsDir() && !entry.IsSubModule() && (strings.HasSuffix(entry.Name(), ".yml") || strings.HasSuffix(entry.Name(), ".yaml")) {
 			totalSize += entry.GetSize(ctx, gitRepo)
-			if len(ret) >= maxWorkflowFiles || totalSize > maxWorkflowFilesTotalSize {
-				log.Warn("Ignoring workflow %q and the following ones in %q of commit %s: too many or too large workflow files", entry.Name(), workflowDir, commit.ID)
-				break
-			}
 			ret = append(ret, entry)
 		}
+	}
+	if truncated || totalSize > maxWorkflowFilesTotalSize {
+		return "", nil, util.ErrorWrap(util.ErrUnprocessableContent, "too many or too large workflow files in %q", workflowDir)
 	}
 	return workflowDir, ret, nil
 }
@@ -417,6 +416,18 @@ func detectWorkflowMatch(ctx context.Context, matchers *filterMatchers, gitRepo 
 	}
 }
 
+func matchesWorkflowFilter(matcher *workflowpattern.Matcher, condition string, values, inputs []string) bool {
+	patterns, err := workflowpattern.CompilePatterns(values...)
+	if err != nil {
+		return false
+	}
+	if strings.HasSuffix(condition, "-ignore") {
+		return !matcher.Filter(patterns, inputs)
+	} else {
+		return !matcher.Skip(patterns, inputs)
+	}
+}
+
 func matchMergeGroupEvent(matchers *filterMatchers, payload *api.MergeGroupPayload, evt *jobparser.Event) detectResult {
 	acts := evt.Acts()
 	types := optional.FromMapLookup(acts, "types").ValueOrDefault([]string{string(api.HookMergeGroupChecksRequested)})
@@ -429,8 +440,7 @@ func matchMergeGroupEvent(matchers *filterMatchers, payload *api.MergeGroupPaylo
 		switch cond {
 		case "types":
 		case "branches", "branches-ignore":
-			skip := util.Iif(cond == "branches", matchers.refs.Skip, matchers.refs.Filter)
-			if patterns, err := workflowpattern.CompilePatterns(values...); err != nil || skip(patterns, branches) {
+			if !matchesWorkflowFilter(&matchers.refs, cond, values, branches) {
 				return detectFilteredOut
 			}
 		default:
@@ -453,55 +463,17 @@ func matchPushEvent(ctx context.Context, matchers *filterMatchers, gitRepo *git.
 	// all acts conditions should be satisfied
 	for cond, vals := range evt.Acts() {
 		switch cond {
-		case "branches":
+		case "branches", "branches-ignore":
 			hasBranchFilter = true
-			if !refName.IsBranch() {
-				break
-			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !matchers.refs.Skip(patterns, []string{refName.BranchName()}) {
+			if refName.IsBranch() && matchesWorkflowFilter(&matchers.refs, cond, vals, []string{refName.BranchName()}) {
 				matchTimes++
 			}
-		case "branches-ignore":
-			hasBranchFilter = true
-			if !refName.IsBranch() {
-				break
-			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !matchers.refs.Filter(patterns, []string{refName.BranchName()}) {
-				matchTimes++
-			}
-		case "tags":
+		case "tags", "tags-ignore":
 			hasTagFilter = true
-			if !refName.IsTag() {
-				break
-			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !matchers.refs.Skip(patterns, []string{refName.TagName()}) {
+			if refName.IsTag() && matchesWorkflowFilter(&matchers.refs, cond, vals, []string{refName.TagName()}) {
 				matchTimes++
 			}
-		case "tags-ignore":
-			hasTagFilter = true
-			if !refName.IsTag() {
-				break
-			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !matchers.refs.Filter(patterns, []string{refName.TagName()}) {
-				matchTimes++
-			}
-		case "paths":
+		case "paths", "paths-ignore":
 			if refName.IsTag() {
 				matchTimes++
 				break
@@ -511,28 +483,7 @@ func matchPushEvent(ctx context.Context, matchers *filterMatchers, gitRepo *git.
 				log.Error("GetFilesChangedSinceCommit [commit_sha1: %s]: %v", commit.ID.String(), err)
 				return detectNotApplicable
 			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !matchers.paths.Skip(patterns, filesChanged) {
-				matchTimes++
-			}
-		case "paths-ignore":
-			if refName.IsTag() {
-				matchTimes++
-				break
-			}
-			filesChanged, err := commit.GetFilesChangedSinceCommit(ctx, gitRepo, pushPayload.Before)
-			if err != nil {
-				log.Error("GetFilesChangedSinceCommit [commit_sha1: %s]: %v", commit.ID.String(), err)
-				return detectNotApplicable
-			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !matchers.paths.Filter(patterns, filesChanged) {
+			if matchesWorkflowFilter(&matchers.paths, cond, vals, filesChanged) {
 				matchTimes++
 			}
 		default:
@@ -627,48 +578,18 @@ func matchPullRequestEvent(ctx context.Context, matchers *filterMatchers, gitRep
 		case "types":
 			// types have been checked
 			continue
-		case "branches":
+		case "branches", "branches-ignore":
 			refName := git.RefName(prPayload.PullRequest.Base.Ref)
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !matchers.refs.Skip(patterns, []string{refName.ShortName()}) {
+			if matchesWorkflowFilter(&matchers.refs, cond, vals, []string{refName.ShortName()}) {
 				matchTimes++
 			}
-		case "branches-ignore":
-			refName := git.RefName(prPayload.PullRequest.Base.Ref)
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !matchers.refs.Filter(patterns, []string{refName.ShortName()}) {
-				matchTimes++
-			}
-		case "paths":
+		case "paths", "paths-ignore":
 			filesChanged, err := headCommit.GetFilesChangedSinceCommit(ctx, gitRepo, prPayload.PullRequest.MergeBase)
 			if err != nil {
 				log.Error("GetFilesChangedSinceCommit [commit_sha1: %s]: %v", headCommit.ID.String(), err)
 				return detectNotApplicable
 			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !matchers.paths.Skip(patterns, filesChanged) {
-				matchTimes++
-			}
-		case "paths-ignore":
-			filesChanged, err := headCommit.GetFilesChangedSinceCommit(ctx, gitRepo, prPayload.PullRequest.MergeBase)
-			if err != nil {
-				log.Error("GetFilesChangedSinceCommit [commit_sha1: %s]: %v", headCommit.ID.String(), err)
-				return detectNotApplicable
-			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !matchers.paths.Filter(patterns, filesChanged) {
+			if matchesWorkflowFilter(&matchers.paths, cond, vals, filesChanged) {
 				matchTimes++
 			}
 		default:
@@ -889,28 +810,11 @@ func matchWorkflowRunEvent(matchers *filterMatchers, payload *api.WorkflowRunPay
 				}
 			}
 		case "workflows":
-			workflow := payload.Workflow
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !matchers.paths.Skip(patterns, []string{workflow.Name}) {
+			if matchesWorkflowFilter(&matchers.paths, cond, vals, []string{payload.Workflow.Name}) {
 				matchTimes++
 			}
-		case "branches":
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !matchers.refs.Skip(patterns, []string{payload.WorkflowRun.HeadBranch}) {
-				matchTimes++
-			}
-		case "branches-ignore":
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !matchers.refs.Filter(patterns, []string{payload.WorkflowRun.HeadBranch}) {
+		case "branches", "branches-ignore":
+			if matchesWorkflowFilter(&matchers.refs, cond, vals, []string{payload.WorkflowRun.HeadBranch}) {
 				matchTimes++
 			}
 		default:
@@ -941,13 +845,8 @@ func toActivityTypes(action api.HookIssueAction, changes *api.ChangesPayload) []
 	}
 }
 
-const maxActivityTypePatternLength = 255 // activity types are short names, long patterns take seconds to compile and match
-
 // matchActivityType treats an invalid user-provided pattern as no match instead of panicking
 func matchActivityType(pattern string, actions ...string) bool {
-	if len(pattern) > maxActivityTypePatternLength {
-		return false
-	}
 	g, err := glob.Compile(pattern, '/')
 	if err != nil {
 		log.Debug("invalid activity type pattern %q: %v", pattern, err)

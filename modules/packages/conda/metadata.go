@@ -132,7 +132,7 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 	var a *about
 
 	tr := tar.NewReader(r)
-	for {
+	for i == nil || a == nil {
 		hdr, err := tr.Next()
 		if err == io.EOF {
 			break
@@ -145,10 +145,7 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 			continue
 		}
 
-		if hdr.Name == "info/index.json" {
-			if i != nil {
-				return nil, ErrInvalidStructure
-			}
+		if i == nil && hdr.Name == "info/index.json" {
 			if err := jsonlimit.DecodeWithLimit(tr, packages.MaxMetadataSize, &i); err != nil {
 				return nil, err
 			}
@@ -160,14 +157,7 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 			if !checkVersion(i.Version) {
 				return nil, ErrInvalidVersion
 			}
-
-			if a != nil {
-				break // stop loop if both files were found
-			}
-		} else if hdr.Name == "info/about.json" {
-			if a != nil {
-				return nil, ErrInvalidStructure
-			}
+		} else if a == nil && hdr.Name == "info/about.json" {
 			if err := jsonlimit.DecodeWithLimit(tr, packages.MaxMetadataSize, &a); err != nil {
 				return nil, err
 			}
@@ -180,10 +170,6 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 			}
 			if !validation.IsValidURL(a.DocumentationURL) {
 				a.DocumentationURL = ""
-			}
-
-			if i != nil {
-				break // stop loop if both files were found
 			}
 		}
 	}

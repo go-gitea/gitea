@@ -124,9 +124,6 @@ func (t *Team) CanNonMemberReadMeta(ctx context.Context, org, doer *user_model.U
 }
 
 func (t *Team) IsMemberOrOrgOwner(ctx context.Context, doer *user_model.User) (bool, error) {
-	if doer.IsAdmin {
-		return true, nil
-	}
 	if isOwner, err := IsOrganizationOwner(ctx, t.OrgID, doer.ID); err != nil || isOwner {
 		return isOwner, err
 	}

@@ -6,13 +6,13 @@ package lfs
 import (
 	"cmp"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 
+	auth_model "gitea.dev/models/auth"
 	git_model "gitea.dev/models/git"
+	perm_model "gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
-	"gitea.dev/modules/json"
 	lfs_module "gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -22,12 +22,22 @@ import (
 	"gitea.dev/services/convert"
 )
 
-// lockListPaging also pages a missing or invalid limit, otherwise every lock of the repository would be loaded
-func lockListPaging(cursor, limit int) (page, pageSize int) {
+// listLocks caps even a missing or invalid limit so a request cannot load every lock.
+func listLocks(ctx *context.Context, repoID int64, cursor, limit int) (locks git_model.LFSLockList, next string, ok bool) {
 	if setting.LFS.LocksPagingNum > 0 && (limit <= 0 || limit > setting.LFS.LocksPagingNum) {
 		limit = setting.LFS.LocksPagingNum
 	}
-	return max(cursor, 1), limit
+	cursor = max(cursor, 1)
+	locks, err := git_model.GetLFSLockByRepoID(ctx, repoID, cursor, limit)
+	if err != nil {
+		log.Error("Unable to list locks for repository ID[%d]: Error: %v", repoID, err)
+		ctx.JSON(http.StatusInternalServerError, api.LFSLockError{Message: "unable to list locks : Internal Server Error"})
+		return nil, "", false
+	}
+	if limit > 0 && len(locks) == limit {
+		next = strconv.Itoa(cursor + 1)
+	}
+	return locks, next, true
 }
 
 func handleLockListOut(ctx *context.Context, repo *repo_model.Repository, lock *git_model.LFSLock, err error) {
@@ -56,7 +66,7 @@ func handleLockListOut(ctx *context.Context, repo *repo_model.Repository, lock *
 
 // GetListLockHandler list locks
 func GetListLockHandler(ctx *context.Context) {
-	repository := getAuthenticatedRepository(ctx, getRequestContext(ctx), true, false)
+	repository := getAuthenticatedRepository(ctx, getRequestContext(ctx), true, perm_model.AccessModeRead, auth_model.Read)
 	if repository == nil {
 		return
 	}
@@ -64,7 +74,6 @@ func GetListLockHandler(ctx *context.Context) {
 
 	ctx.Resp.Header().Set("Content-Type", lfs_module.MediaType)
 
-	cursor, limit := lockListPaging(ctx.FormInt("cursor"), ctx.FormInt("limit"))
 	id := ctx.FormString("id")
 	if id != "" { // Case where we request a specific id
 		v, err := strconv.ParseInt(id, 10, 64)
@@ -92,22 +101,13 @@ func GetListLockHandler(ctx *context.Context) {
 		return
 	}
 
-	// If no query params path or id
-	lockList, err := git_model.GetLFSLockByRepoID(ctx, repository.ID, cursor, limit)
-	if err != nil {
-		log.Error("Unable to list locks for repository ID[%d]: Error: %v", repository.ID, err)
-		ctx.JSON(http.StatusInternalServerError, api.LFSLockError{
-			Message: "unable to list locks : Internal Server Error",
-		})
+	lockList, next, ok := listLocks(ctx, repository.ID, ctx.FormInt("cursor"), ctx.FormInt("limit"))
+	if !ok {
 		return
 	}
 	lockListAPI := make([]*api.LFSLock, len(lockList))
-	next := ""
-	for i, l := range lockList {
-		lockListAPI[i] = convert.ToLFSLock(ctx, l)
-	}
-	if limit > 0 && len(lockList) == limit {
-		next = strconv.Itoa(cursor + 1)
+	for i, lock := range lockList {
+		lockListAPI[i] = convert.ToLFSLock(ctx, lock)
 	}
 	ctx.JSON(http.StatusOK, api.LFSLockList{
 		Locks: lockListAPI,
@@ -117,7 +117,7 @@ func GetListLockHandler(ctx *context.Context) {
 
 // PostLockHandler create lock
 func PostLockHandler(ctx *context.Context) {
-	repository := getAuthenticatedRepository(ctx, getRequestContext(ctx), true, true)
+	repository := getAuthenticatedRepository(ctx, getRequestContext(ctx), true, perm_model.AccessModeWrite, auth_model.Write)
 	if repository == nil {
 		return
 	}
@@ -159,7 +159,7 @@ func PostLockHandler(ctx *context.Context) {
 
 // VerifyLockHandler list locks for verification
 func VerifyLockHandler(ctx *context.Context) {
-	repository := getAuthenticatedRepository(ctx, getRequestContext(ctx), true, true)
+	repository := getAuthenticatedRepository(ctx, getRequestContext(ctx), true, perm_model.AccessModeWrite, auth_model.Read)
 	if repository == nil {
 		return
 	}
@@ -168,31 +168,16 @@ func VerifyLockHandler(ctx *context.Context) {
 	ctx.Resp.Header().Set("Content-Type", lfs_module.MediaType)
 
 	// git-lfs sends the cursor and the limit in the body, the query parameters are kept for compatibility
-	queryCursor, queryLimit := ctx.FormString("cursor"), ctx.FormInt("limit")
 	var req api.LFSLockVerifyRequest
-	body, err := io.ReadAll(io.LimitReader(ctx.Req.Body, maxJSONBodySize))
-	if err == nil && len(body) > 0 {
-		err = json.Unmarshal(body, &req)
-	}
-	if err != nil {
+	if err := decodeJSON(ctx.Req, &req); err != nil && ctx.Req.ContentLength > 0 {
 		log.Warn("Failed to decode lock verify request as json. Error: %v", err)
 		writeStatus(ctx, http.StatusBadRequest)
 		return
 	}
-	cursor, _ := strconv.Atoi(cmp.Or(req.Cursor, queryCursor))
-	cursor, limit := lockListPaging(cursor, cmp.Or(req.Limit, queryLimit))
-
-	lockList, err := git_model.GetLFSLockByRepoID(ctx, repository.ID, cursor, limit)
-	if err != nil {
-		log.Error("Unable to list locks for repository ID[%d]: Error: %v", repository.ID, err)
-		ctx.JSON(http.StatusInternalServerError, api.LFSLockError{
-			Message: "unable to list locks : Internal Server Error",
-		})
+	cursor, _ := strconv.Atoi(cmp.Or(req.Cursor, ctx.FormString("cursor")))
+	lockList, next, ok := listLocks(ctx, repository.ID, cursor, cmp.Or(req.Limit, ctx.FormInt("limit")))
+	if !ok {
 		return
-	}
-	next := ""
-	if limit > 0 && len(lockList) == limit {
-		next = strconv.Itoa(cursor + 1)
 	}
 	lockOursListAPI := make([]*api.LFSLock, 0, len(lockList))
 	lockTheirsListAPI := make([]*api.LFSLock, 0, len(lockList))
@@ -212,7 +197,7 @@ func VerifyLockHandler(ctx *context.Context) {
 
 // UnLockHandler delete locks
 func UnLockHandler(ctx *context.Context) {
-	repository := getAuthenticatedRepository(ctx, getRequestContext(ctx), true, true)
+	repository := getAuthenticatedRepository(ctx, getRequestContext(ctx), true, perm_model.AccessModeWrite, auth_model.Write)
 	if repository == nil {
 		return
 	}

@@ -212,6 +212,12 @@ func TestMatchPattern(t *testing.T) {
 			skipResult:   false,
 			filterResult: true,
 		},
+		{
+			patterns:     []string{strings.Repeat("a", 1025)},
+			inputs:       [][]string{{strings.Repeat("a", 1025)}},
+			skipResult:   false,
+			filterResult: true,
+		},
 	}
 
 	for _, kase := range kases {
@@ -223,9 +229,6 @@ func TestMatchPattern(t *testing.T) {
 			assert.Equal(t, kase.filterResult, new(Matcher).Filter(patterns, inputs), "unexpected filter result: %s", msg)
 		}
 	}
-
-	_, err := CompilePatterns(strings.Repeat("a", maxPatternLength+1))
-	assert.ErrorContains(t, err, "longer than")
 
 	patterns, err := CompilePatterns("src/**")
 	assert.NoError(t, err)

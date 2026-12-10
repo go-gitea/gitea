@@ -397,16 +397,14 @@ func createEntry(l *linkBuilder, pd *packages_model.PackageDescriptor, withNames
 
 func buildDependencyString(metadata *nuget_module.Metadata) string {
 	var b strings.Builder
-	first := true
 	for group, deps := range metadata.Dependencies {
 		for _, dep := range deps {
 			if b.Len() > 2*nuget_module.MaxNuspecFileSize { // ParseNuspecMetaData keeps new versions below this, older stored ones can repeat a huge framework
 				return b.String()
 			}
-			if !first {
+			if b.Len() > 0 {
 				b.WriteByte('|')
 			}
-			first = false
 
 			b.WriteString(dep.ID)
 			b.WriteByte(':')

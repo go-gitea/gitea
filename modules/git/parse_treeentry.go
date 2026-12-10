@@ -12,19 +12,11 @@ import (
 // FIXME this function's design is not right, it should not make the caller read all data into memory
 func ParseTreeEntries(data []byte) ([]*TreeEntry, error) {
 	entries := make([]*TreeEntry, 0, bytes.Count(data, []byte{'\n'})+1)
-	for pos := 0; pos < len(data); {
-		posEnd := bytes.IndexByte(data[pos:], '\n')
-		if posEnd == -1 {
-			posEnd = len(data)
-		} else {
-			posEnd += pos
-		}
-
-		entry, err := parseTreeEntryLine(data[pos:posEnd], nil)
+	for line := range bytes.Lines(data) {
+		entry, err := parseTreeEntryLine(bytes.TrimSuffix(line, []byte{'\n'}), nil)
 		if err != nil {
 			return nil, err
 		}
-		pos = posEnd + 1
 		entries = append(entries, entry)
 	}
 	return entries, nil

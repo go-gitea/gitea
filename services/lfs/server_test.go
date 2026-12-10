@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	deploykey_model "gitea.dev/models/deploykey"
 	perm_model "gitea.dev/models/perm"
@@ -54,13 +55,13 @@ func TestAuthenticate(t *testing.T) {
 	t.Run("authenticate", func(t *testing.T) {
 		const prefixBearer = "Bearer "
 		token := getUserToken("download", 2, repo1, "")
-		assert.False(t, authenticate(ctx, repo1, "", true, false))
-		assert.True(t, authenticate(ctx, repo1, "", false, false))
+		assert.False(t, authenticate(ctx, repo1, "", true, perm_model.AccessModeRead))
+		assert.True(t, authenticate(ctx, repo1, "", false, perm_model.AccessModeRead))
 		restoreStrict := test.MockVariableValue(&setting.Service.RequireSignInViewStrict, true)
-		assert.False(t, authenticate(ctx, repo1, "", false, false))
+		assert.False(t, authenticate(ctx, repo1, "", false, perm_model.AccessModeRead))
 		restoreStrict()
-		assert.False(t, authenticate(ctx, repo1, prefixBearer+"invalid", true, false))
-		assert.True(t, authenticate(ctx, repo1, prefixBearer+token, true, false))
+		assert.False(t, authenticate(ctx, repo1, prefixBearer+"invalid", true, perm_model.AccessModeRead))
+		assert.True(t, authenticate(ctx, repo1, prefixBearer+token, true, perm_model.AccessModeRead))
 	})
 
 	handleLFSTokenTestPerm := func(op string, userID int64, repo *repo_model.Repository, accessMode perm_model.AccessMode) error {
@@ -125,13 +126,13 @@ func TestAuthenticate(t *testing.T) {
 	t.Run("getAuthenticatedRepository hides existence", func(t *testing.T) {
 		for repoName, signedInStatus := range map[string]int{"repo1": http.StatusForbidden, "repo2": http.StatusNotFound, "no-such-repo": http.StatusNotFound} {
 			ctx, resp := contexttest.MockContext(t, "/")
-			assert.Nil(t, getAuthenticatedRepository(ctx, &requestContext{User: "user2", Repo: repoName}, false, true))
+			assert.Nil(t, getAuthenticatedRepository(ctx, &requestContext{User: "user2", Repo: repoName}, false, perm_model.AccessModeWrite, auth_model.Write))
 			assert.Equal(t, http.StatusUnauthorized, resp.Code, repoName)
 			assert.Equal(t, `Basic realm="gitea-lfs"`, resp.Header().Get("WWW-Authenticate"), repoName)
 
 			ctx, resp = contexttest.MockContext(t, "/")
 			contexttest.LoadUser(t, ctx, 5)
-			assert.Nil(t, getAuthenticatedRepository(ctx, &requestContext{User: "user2", Repo: repoName}, false, true))
+			assert.Nil(t, getAuthenticatedRepository(ctx, &requestContext{User: "user2", Repo: repoName}, false, perm_model.AccessModeWrite, auth_model.Write))
 			assert.Equal(t, signedInStatus, resp.Code, repoName)
 		}
 	})
@@ -142,4 +143,18 @@ func TestBatchHandlerBodyLimit(t *testing.T) {
 	ctx.Req.Body = io.NopCloser(strings.NewReader(strings.Repeat(" ", 2*maxJSONBodySize)))
 	BatchHandler(ctx)
 	assert.Equal(t, http.StatusRequestEntityTooLarge, resp.Code)
+}
+
+func TestVerifyLockHandler(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	for body, status := range map[string]int{"": http.StatusOK, `{"cursor":"1"}` + strings.Repeat(" ", maxJSONBodySize): http.StatusBadRequest} {
+		ctx, resp := contexttest.MockContext(t, "POST /")
+		ctx.SetPathParam("username", "user2")
+		ctx.SetPathParam("reponame", "repo1")
+		contexttest.LoadUser(t, ctx, 2)
+		ctx.Doer.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, auth_model.AccessTokenScopeReadRepository)
+		ctx.Req.Body, ctx.Req.ContentLength = io.NopCloser(strings.NewReader(body)), int64(len(body))
+		VerifyLockHandler(ctx)
+		assert.Equal(t, status, resp.Code)
+	}
 }

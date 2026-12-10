@@ -327,7 +327,7 @@ func parseUploadPackage(upload *packageUpload) (*Package, error) {
 		p := &Package{
 			Name:     meta.Name,
 			Version:  v.String(),
-			DistTags: make([]string, 0, 1),
+			DistTags: util.KeysOfMap(upload.DistTags),
 			Metadata: Metadata{
 				Scope:                   scope,
 				Name:                    name,
@@ -354,10 +354,6 @@ func parseUploadPackage(upload *packageUpload) (*Package, error) {
 				AcceptDependencies:      meta.AcceptDependencies,
 				Deprecated:              meta.Deprecated,
 			},
-		}
-
-		for tag := range upload.DistTags {
-			p.DistTags = append(p.DistTags, tag)
 		}
 
 		filename := fmt.Sprintf("%s-%s.tgz", name, p.Version)
@@ -467,8 +463,7 @@ func validateName(name string) bool {
 }
 
 // PackageDeprecation is the result of parsing an npm deprecate request body.
-// Versions maps a version string to its deprecation message; an empty message
-// means "undeprecate".
+// Versions maps lowercase version strings to messages, with an empty message meaning "undeprecate".
 type PackageDeprecation struct {
 	PackageName string
 	Versions    map[string]string
@@ -492,14 +487,10 @@ func parseUploadDeprecation(upload *packageUpload, body []byte) (*PackageDepreca
 		PackageName: upload.Name,
 		Versions:    make(map[string]string, len(raw.Versions)),
 	}
-	for v, meta := range upload.Versions {
-		if meta == nil {
-			continue
+	for version, meta := range raw.Versions {
+		if _, ok := meta["deprecated"]; ok {
+			d.Versions[strings.ToLower(version)] = upload.Versions[version].Deprecated
 		}
-		if _, ok := raw.Versions[v]["deprecated"]; !ok {
-			continue
-		}
-		d.Versions[v] = meta.Deprecated
 	}
 	return d, nil
 }

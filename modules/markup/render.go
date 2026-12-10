@@ -99,7 +99,6 @@ type RenderContext struct {
 
 	mentionLookups  *mentionLookups
 	postProcessSize int64 // approximate, link resolving can make it much larger than the input
-	insideHeading   bool  // like GitHub, headings nested in another heading get no ID, the outer one's ID includes their text
 
 	TocShowInSection TocShowInSectionType
 	TocHeadingItems  []*TocHeadingItem
@@ -228,14 +227,6 @@ func RenderIFrame(ctx *RenderContext, opts *ExternalRendererOptions, output io.W
 	return err
 }
 
-func pipes() (*io.PipeReader, *io.PipeWriter, func()) {
-	pr, pw := io.Pipe()
-	return pr, pw, func() {
-		_ = pr.Close()
-		_ = pw.Close()
-	}
-}
-
 func GetExternalRendererOptions(renderer Renderer) (ret ExternalRendererOptions, _ bool) {
 	if externalRender, ok := renderer.(ExternalRenderer); ok {
 		return externalRender.GetExternalRendererOptions(), true
@@ -245,7 +236,8 @@ func GetExternalRendererOptions(renderer Renderer) (ret ExternalRendererOptions,
 
 func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, output io.Writer) (err error) {
 	var extraHeadHTML template.HTML
-	if extOpts, ok := GetExternalRendererOptions(renderer); ok && extOpts.DisplayInIframe {
+	extOpts, _ := GetExternalRendererOptions(renderer)
+	if extOpts.DisplayInIframe {
 		if ctx.RenderOptions.StandalonePageOptions == nil {
 			// for an external "DisplayInIFrame" render, it could only output its content in a standalone page
 			// otherwise, a <iframe> should be outputted to embed the external rendered page
@@ -270,57 +262,48 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 	}
 
 	finalProcessor := ctx.RenderInternal.Init(output, extraHeadHTML)
-	defer func() {
-		if errClose := finalProcessor.Close(); err == nil {
-			err = errClose
-		}
-	}()
-
-	// input -> (pw1=pr1) -> renderer -> (pw2=pr2) -> SanitizeReader -> finalProcessor -> output
-	// no sanitizer: input -> (pw1=pr1) -> renderer -> pw2(finalProcessor) -> output
-	pr1, pw1, close1 := pipes()
-	defer close1()
-
-	eg, _ := errgroup.WithContext(ctx)
-	var pw2 io.WriteCloser = util.NopCloser{Writer: finalProcessor}
-
-	if r, ok := renderer.(ExternalRenderer); !ok || !r.GetExternalRendererOptions().SanitizerDisabled {
-		var pr2 *io.PipeReader
-		var close2 func()
-		pr2, pw2, close2 = pipes()
-		defer close2()
-		eg.Go(func() error {
-			err := SanitizeReader(pr2, renderer.Name(), finalProcessor)
-			_ = pr2.CloseWithError(err)
-			return err
+	postProcessInput, rendererOutput := io.Pipe()
+	var pipeline errgroup.Group
+	var sanitizeErr error
+	var postProcessOutput io.WriteCloser = util.NopCloser{Writer: finalProcessor}
+	if !extOpts.SanitizerDisabled {
+		sanitizeInput, sanitizeOutput := io.Pipe()
+		postProcessOutput = sanitizeOutput
+		pipeline.Go(func() error {
+			sanitizeErr = SanitizeReader(sanitizeInput, renderer.Name(), finalProcessor)
+			_ = sanitizeInput.CloseWithError(sanitizeErr)
+			return sanitizeErr
 		})
 	}
 
-	eg.Go(func() (err error) {
+	pipeline.Go(func() (err error) {
 		defer func() {
 			if r := recover(); r != nil { // the HTTP handler's recovery doesn't cover this goroutine, a panic would crash the process
 				err = fmt.Errorf("RenderWithRenderer: panic in post-processing: %v\n%s", r, log.Stack(2))
 			}
-			_, _ = pr1.CloseWithError(err), pw2.Close() // let the renderer know why its output is no longer accepted
+			_, _ = postProcessInput.CloseWithError(err), postProcessOutput.Close()
 		}()
 		if RendererNeedPostProcess(renderer) {
-			err = PostProcessDefault(ctx, pr1, pw2)
+			err = PostProcessDefault(ctx, postProcessInput, postProcessOutput)
 		} else {
-			_, err = io.Copy(pw2, pr1)
+			_, err = io.Copy(postProcessOutput, postProcessInput)
 		}
 		return err
 	})
 
-	if err = renderer.Render(ctx, input, pw1); err != nil {
-		_ = pw1.CloseWithError(err)
-		if errWait := eg.Wait(); errors.Is(errWait, internal.ErrRenderedContentTooLarge) {
-			return errWait // the renderer only sees a broken pipe, e.g.: an external command killed by SIGPIPE
+	defer func() {
+		_ = rendererOutput.CloseWithError(err)
+		if pipelineErr := pipeline.Wait(); err == nil || errors.Is(pipelineErr, ErrRenderedContentTooLarge) {
+			err = pipelineErr
+		} else if errors.Is(sanitizeErr, ErrRenderedContentTooLarge) {
+			err = sanitizeErr
 		}
-		return err
-	}
-	_ = pw1.Close()
-
-	return eg.Wait()
+		if err == nil {
+			err = finalProcessor.Close()
+		}
+	}()
+	err = io.ErrClosedPipe // A renderer panic must also close the pipe without flushing.
+	return renderer.Render(ctx, input, rendererOutput)
 }
 
 // Init initializes the render global variables

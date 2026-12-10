@@ -394,12 +394,9 @@ jobs:
 func TestActionsJobTokenPermissions(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	t.Run("WriteIssue", TestActionsJobTokenPermissionsWriteIssue)
-	t.Run("IssuesAndPullsNeedTokenPermission", func(t *testing.T) {
-		forkToken := createActionTask(t, 1, true).Token
-		review := &structs.CreatePullReviewOptions{Event: structs.ReviewStateComment, Body: "review"}
-		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls/2").AddTokenAuth(forkToken), http.StatusNotFound)
-		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues/1/comments", &structs.CreateIssueCommentOption{Body: "comment"}).AddTokenAuth(forkToken), http.StatusNotFound)
-		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/2/reviews", review).AddTokenAuth(createActionTaskWithPermission(t, 1, unit_model.TypePullRequests, perm.AccessModeRead).Token), http.StatusOK)
+	t.Run("PublicRepoPulls", func(t *testing.T) {
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls/2").AddTokenAuth(createActionTask(t, 1, true).Token), http.StatusOK)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls/2").AddTokenAuth(createActionTask(t, 4, false).Token), http.StatusNotFound)
 	})
 }
 
@@ -457,13 +454,14 @@ func TestActionsJobTokenPermissionsWriteIssue(t *testing.T) {
 	MakeRequest(t, req, http.StatusNoContent)
 }
 
-func createActionTask(t *testing.T, repoID int64, isFork bool) *actions_model.ActionTask {
+func createActionTask(t *testing.T, repoID int64, isFork bool, permissions ...*repo_model.ActionsTokenPermissions) *actions_model.ActionTask {
 	job := &actions_model.ActionRunJob{
 		RepoID:            repoID,
 		Status:            actions_model.StatusRunning,
 		IsForkPullRequest: isFork,
 		JobID:             "test_job",
 		Name:              "test_job",
+		TokenPermissions:  util.OptionalArg(permissions),
 	}
 	require.NoError(t, db.Insert(t.Context(), job))
 	task := &actions_model.ActionTask{
@@ -478,10 +476,7 @@ func createActionTask(t *testing.T, repoID int64, isFork bool) *actions_model.Ac
 }
 
 func createActionTaskWithPermission(t *testing.T, repoID int64, unitType unit_model.Type, mode perm.AccessMode) *actions_model.ActionTask {
-	task := createActionTask(t, repoID, false)
-	_, err := db.GetEngine(t.Context()).ID(task.JobID).Cols("token_permissions").Update(&actions_model.ActionRunJob{
-		TokenPermissions: &repo_model.ActionsTokenPermissions{UnitAccessModes: map[unit_model.Type]perm.AccessMode{unitType: mode}},
+	return createActionTask(t, repoID, false, &repo_model.ActionsTokenPermissions{
+		UnitAccessModes: map[unit_model.Type]perm.AccessMode{unitType: mode},
 	})
-	require.NoError(t, err)
-	return task
 }

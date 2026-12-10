@@ -74,20 +74,11 @@ func IsStaring(ctx context.Context, userID, repoID int64) bool {
 	return has
 }
 
-// GetStargazers returns the users that starred the repo and are visible to the viewer.
-func GetStargazers(ctx context.Context, repo *Repository, viewer *user_model.User, opts db.ListOptions) ([]*user_model.User, error) {
+// GetStargazers returns the users that starred the repo and are visible to the viewer, and their total count.
+func GetStargazers(ctx context.Context, repo *Repository, viewer *user_model.User, opts db.ListOptions) ([]*user_model.User, int64, error) {
 	sess := db.GetEngine(ctx).Where("star.repo_id = ?", repo.ID).
-		Join("LEFT", "star", "`user`.id = star.uid").
-		And(user_model.IsUserVisibleToViewerCond(viewer))
-	if opts.Page > 0 {
-		db.SetSessionPagination(sess, &opts)
-
-		users := make([]*user_model.User, 0, opts.PageSize)
-		return users, sess.Find(&users)
-	}
-
-	users := make([]*user_model.User, 0, 8)
-	return users, sess.Find(&users)
+		Join("LEFT", "star", "`user`.id = star.uid")
+	return user_model.FindVisibleUsers(sess, viewer, opts)
 }
 
 // ClearRepoStars clears all stars for a repository and from the user that starred it.

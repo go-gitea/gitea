@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -71,9 +72,9 @@ func TestParsePackage(t *testing.T) {
 	})
 
 	t.Run("MultiplePubspecFiles", func(t *testing.T) {
-		pubspec := [2]string{"pubspec.yaml", pubspecContent}
-		_, err := ParsePackage(bytes.NewReader(test.WriteTarEntries(gzip.NewWriter, pubspec, pubspec).Bytes()))
-		assert.ErrorIs(t, err, ErrMultiplePubspecFiles)
+		pp, err := ParsePackage(bytes.NewReader(test.WriteTarEntries(gzip.NewWriter, [2]string{"pubspec.yaml", pubspecContent}, [2]string{"pubspec.yaml", ""}).Bytes()))
+		require.NoError(t, err)
+		assert.Equal(t, packageName, pp.Name)
 	})
 
 	t.Run("InvalidPubspecFile", func(t *testing.T) {

@@ -34,14 +34,13 @@ func TestPullRequestCodeOwnersReview(t *testing.T) {
 	reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
 	requestedReviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 	team := unittest.AssertExistsAndLoadBean(t, &org_model.Team{ID: 2})
-	otherOrgTeam := unittest.AssertExistsAndLoadBean(t, &org_model.Team{ID: 5})
 	noPullsTeam := unittest.AssertExistsAndLoadBean(t, &org_model.Team{ID: 14})
 	require.NoError(t, org_model.AddTeamRepo(t.Context(), noPullsTeam.OrgID, noPullsTeam.ID, pr.Issue.RepoID))
 	_, err := db.Exec(t.Context(), "UPDATE team SET authorize = ? WHERE id = ?", perm.AccessModeNone, noPullsTeam.ID)
 	require.NoError(t, err)
 
 	rules := []*issues_model.CodeOwnerRule{
-		{Users: []*user_model.User{poster, reviewer, requestedReviewer}, Teams: []*org_model.Team{team, otherOrgTeam, noPullsTeam}, ReviewRequest: optional.Some(true)},
+		{Users: []*user_model.User{poster, reviewer, requestedReviewer}, Teams: []*org_model.Team{team, noPullsTeam}, ReviewRequest: optional.Some(true)},
 		{Users: []*user_model.User{reviewer}, Teams: []*org_model.Team{team}, ReviewRequest: optional.Some(true)},
 	}
 
@@ -125,7 +124,7 @@ func TestPullRequestCodeOwnersReview(t *testing.T) {
 
 func TestMatchCodeOwnerRules(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	rules, warnings, _ := issues_model.GetCodeOwnersFromContent(t.Context(), strings.TrimSpace(`
+	rules, warnings := issues_model.GetCodeOwnersFromContent(t.Context(), strings.TrimSpace(`
 *.md @user1
 [Docs] @user5
 *.md
@@ -187,7 +186,7 @@ func TestPullRequestCodeOwnersReviewWatch(t *testing.T) {
 			require.NoError(t, repo_model.WatchRepoWithOptions(ctx, reviewer, pr.BaseRepo, repo_model.WatchOptions{
 				Mode: tc.mode, WatchPullRequests: tc.includePullRequests, WatchIssues: true,
 			}))
-			rules, warnings, _ := issues_model.GetCodeOwnersFromContent(ctx, tc.content)
+			rules, warnings := issues_model.GetCodeOwnersFromContent(ctx, tc.content)
 			require.Empty(t, warnings)
 			notifiers, err := pullRequestCodeOwnersReview(ctx, pr, rules)
 			require.NoError(t, err)

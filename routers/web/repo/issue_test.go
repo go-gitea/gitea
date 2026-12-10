@@ -6,6 +6,7 @@ package repo
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -222,14 +223,20 @@ func TestIssueActionsRequireItemUnitWrite(t *testing.T) {
 	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 12}).IsLocked)
 }
 
-func TestViewIssueRedirectExternalOnlyExpandsDocumentedVars(t *testing.T) {
+func TestViewIssueRedirectExternal(t *testing.T) {
 	unittest.PrepareTestEnv(t)
-	ctx, resp := contexttest.MockContext(t, "/")
-	contexttest.LoadRepo(t, ctx, 47)
-	ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeExternalTracker).ExternalTrackerConfig().ExternalTrackerFormat = "https://tracker.com/{user}/{repo}/{index}/{externalTrackerLinkFormat}"
-	ctx.SetPathParam("type", "issues")
-	handleViewIssueRedirectExternal(ctx)
-	assert.Equal(t, http.StatusInternalServerError, resp.Code)
+	redirect := func(format string) *httptest.ResponseRecorder {
+		ctx, resp := contexttest.MockContext(t, "/")
+		contexttest.LoadRepo(t, ctx, 47)
+		ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeExternalTracker).ExternalTrackerConfig().ExternalTrackerFormat = format
+		ctx.SetPathParam("type", "issues")
+		ctx.SetPathParam("index", "1")
+		handleViewIssueRedirectExternal(ctx)
+		return resp
+	}
+	assert.Equal(t, http.StatusInternalServerError, redirect("https://tracker.com/{user}/{repo}/{index}/{externalTrackerLinkFormat}").Code)
+	longPath := strings.Repeat("a", 300)
+	assert.Equal(t, "https://tracker.com/"+longPath+"/1", redirect("https://tracker.com/"+longPath+"/{index}").Header().Get("Location"))
 }
 
 func TestIssueListsRespectUnitReadPermission(t *testing.T) {

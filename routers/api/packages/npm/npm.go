@@ -301,7 +301,7 @@ func deprecatePackage(ctx *context.Context, dep *npm_module.PackageDeprecation) 
 			return err
 		}
 		for _, pv := range pvs {
-			message, ok := dep.Versions[pv.Version]
+			message, ok := dep.Versions[pv.LowerVersion]
 			if !ok {
 				continue
 			}

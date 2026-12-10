@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/web"
+	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	notify_service "gitea.dev/services/notify"
@@ -274,11 +275,9 @@ func ListWikiPages(ctx *context.APIContext) {
 		return
 	}
 
-	page := max(ctx.FormInt("page"), 1)
-	limit := convert.ToCorrectPageSize(ctx.FormInt("limit"))
-
-	skip := (page - 1) * limit
-	maxNum := page * limit
+	opts := utils.GetListOptions(ctx)
+	skip := (opts.Page - 1) * opts.PageSize
+	maxNum := opts.Page * opts.PageSize
 
 	entries, err := commit.Tree().ListEntries(ctx, wikiRepo)
 	if err != nil {
@@ -306,7 +305,7 @@ func ListWikiPages(ctx *context.APIContext) {
 		pages = append(pages, wiki_service.ToWikiPageMetaData(wikiName, c, ctx.Repo.Repository))
 	}
 
-	ctx.SetLinkHeader(int64(len(entries)), limit)
+	ctx.SetLinkHeader(int64(len(entries)), opts.PageSize)
 	ctx.SetTotalCountHeader(int64(len(entries)))
 	ctx.JSON(http.StatusOK, pages)
 }

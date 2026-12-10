@@ -69,4 +69,5 @@ func TestPullRequest_APIFormat(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, expected, apiPullRequests[0].AutoMerge)
 	assert.Equal(t, "refs/pull/100000/head", apiPullRequests[0].Head.Ref)
+	assert.Equal(t, pr.HeadRepoID, apiPullRequests[0].Head.RepoID)
 }

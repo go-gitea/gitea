@@ -32,20 +32,22 @@ func TestIssueWatch(t *testing.T) {
 	})
 
 	t.Run("GetIssueWatchers", func(t *testing.T) {
-		for _, issueID := range []int64{
-			1, // Watcher is inactive, thus 0
-			2, // Watcher is explicit not watching
-			5, // Issue has no Watchers
-		} {
-			iws, err := issues_model.GetIssueWatchers(t.Context(), issueID, nil, db.ListOptions{})
+		for _, issueID := range []int64{1, 2, 5} {
+			users, total, err := issues_model.GetIssueWatchers(t.Context(), issueID, nil, db.ListOptions{})
 			assert.NoError(t, err)
-			assert.Empty(t, iws)
+			assert.Empty(t, users)
+			assert.Zero(t, total)
 		}
 
-		iws, err := issues_model.GetIssueWatchers(t.Context(), 7, nil, db.ListOptions{})
-		assert.NoError(t, err)
-		// Issue has one watcher
-		assert.Len(t, iws, 1)
+		assert.NoError(t, issues_model.CreateOrUpdateIssueWatch(t.Context(), 1, 7, true))
+		for page, userID := range []int64{1, 2} {
+			users, total, err := issues_model.GetIssueWatchers(t.Context(), 7, nil, db.ListOptions{Page: page + 1, PageSize: 1})
+			assert.NoError(t, err)
+			if assert.Len(t, users, 1) {
+				assert.Equal(t, userID, users[0].ID)
+			}
+			assert.EqualValues(t, 2, total)
+		}
 	})
 
 	t.Run("CreateOrUpdateIssueWatch", func(t *testing.T) {

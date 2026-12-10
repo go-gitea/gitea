@@ -13,6 +13,8 @@ import (
 
 var inlineScanCostKey = parser.NewContextKey()
 
+const minInlineScanBudget = 1024 * 1024
+
 type inlineParser struct {
 	trigger              []byte
 	endBytesSingleDollar []byte
@@ -113,7 +115,8 @@ func (parser *inlineParser) Parse(parent ast.Node, block text.Reader, pc parser.
 
 	// Now look for an ending line
 	scanCost, _ := pc.Get(inlineScanCostKey).(int)
-	scanEnd := min(len(line), opener+(1024*1024-scanCost)/len(stopMark)) // per-document budget of bytes compared by failed stop mark searches, which are quadratic on lines of unclosed start marks
+	scanBudget := max(minInlineScanBudget, 4*len(block.Source())) // per-document budget of bytes compared by failed stop mark searches, which are quadratic on lines of unclosed start marks
+	scanEnd := min(len(line), opener+(scanBudget-scanCost)/len(stopMark))
 	depth := 0
 	ender := -1
 	i := opener

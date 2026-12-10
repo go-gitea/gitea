@@ -147,15 +147,14 @@ func NewFootnote(ref []byte) *Footnote {
 // (PHP Markdown Extra) text.
 type FootnoteList struct {
 	ast.BaseBlock
-	Count int
-	refs  map[string]*Footnote // label to its first definition
-	used  []*Footnote
+	refs map[string]*Footnote // label to its first definition
+	used []*Footnote
 }
 
 // Dump implements Node.Dump.
 func (n *FootnoteList) Dump(source []byte, level int) {
 	m := map[string]string{}
-	m["Count"] = strconv.Itoa(n.Count)
+	m["Count"] = strconv.Itoa(len(n.used))
 	ast.DumpHelper(n, source, level, m, nil)
 }
 
@@ -169,10 +168,7 @@ func (n *FootnoteList) Kind() ast.NodeKind {
 
 // NewFootnoteList returns a new FootnoteList node.
 func NewFootnoteList() *FootnoteList {
-	return &FootnoteList{
-		Count: 0,
-		refs:  map[string]*Footnote{},
-	}
+	return &FootnoteList{refs: map[string]*Footnote{}}
 }
 
 var footnoteListKey = parser.NewContextKey()
@@ -194,7 +190,7 @@ func (b *footnoteBlockParser) Trigger() []byte {
 func (b *footnoteBlockParser) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
 	line, segment := reader.PeekLine()
 	pos := pc.BlockOffset()
-	if pos < 0 || line[pos] != '[' {
+	if pos < 0 || line[pos] != '[' || parent.Kind() == KindFootnote {
 		return nil, parser.NoChildren
 	}
 	pos++
@@ -285,34 +281,29 @@ func (s *footnoteParser) Parse(parent ast.Node, block text.Reader, pc parser.Con
 		pos++
 	}
 	// only "[^" and "![^" start a footnote link, otherwise every "!x^" would scan the rest of the line for a closure
-	if pos >= len(line) || line[pos-1] != '[' || line[pos] != '^' {
+	if pos+1 >= len(line) || line[pos-1] != '[' || line[pos] != '^' {
+		return nil
+	}
+	list, _ := pc.Get(footnoteListKey).(*FootnoteList)
+	if list == nil {
 		return nil
 	}
 	pos++
-	if pos >= len(line) {
-		return nil
-	}
-	open := pos
 	closure := util.FindClosure(line[pos:], '[', ']', false, false) //nolint:staticcheck // deprecated function
 	if closure < 0 {
 		return nil
 	}
 	closes := pos + closure
-	value := block.Value(text.NewSegment(segment.Start+open, segment.Start+closes))
+	value := block.Value(text.NewSegment(segment.Start+pos, segment.Start+closes))
 	block.Advance(closes + 1)
 
-	list, _ := pc.Get(footnoteListKey).(*FootnoteList)
-	if list == nil {
-		return nil
-	}
 	footnote := list.refs[string(value)]
 	if footnote == nil {
 		return nil
 	}
 	if footnote.Index < 0 {
-		list.Count++
-		footnote.Index = list.Count
 		list.used = append(list.used, footnote)
+		footnote.Index = len(list.used)
 		val := CleanValue(footnote.Name)
 		if len(val) == 0 {
 			val = []byte(strconv.Itoa(footnote.Index))
@@ -351,7 +342,7 @@ func (a *footnoteASTTransformer) Transform(node *ast.Document, reader text.Reade
 		container.AppendChild(container, NewFootnoteBackLink(footnote.Index, footnote.Name))
 		list.AppendChild(list, footnote)
 	}
-	if list.Count <= 0 {
+	if len(list.used) == 0 {
 		list.Parent().RemoveChild(list.Parent(), list)
 		return
 	}

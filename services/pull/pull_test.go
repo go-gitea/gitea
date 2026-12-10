@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"gitea.dev/models/db"
-	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
@@ -208,78 +207,4 @@ func TestAddTestPullRequestTaskWithoutSync(t *testing.T) {
 	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
 	AddTestPullRequestTask(TestPullRequestOptions{RepoID: pr.HeadRepoID, Branch: pr.HeadBranch})
 	assert.NotContains(t, checkedPRIDs, pr.ID)
-}
-
-func TestIsPatchChanged(t *testing.T) {
-	ctx := t.Context()
-	repo, err := git.ForceFastImportWithInit(ctx, t.TempDir(), []git.FastImportCommit{
-		{Ref: "refs/heads/main", Files: []git.FastImportFile{{Path: "auth.txt", Content: "vulnerable"}, {Path: "rule.txt", Content: "none"}}},
-		{Ref: "refs/heads/pr", Parent: ":1", Files: []git.FastImportFile{{Path: "rule.txt", Content: "admin"}}},
-		{Ref: "refs/heads/main", Parent: ":1", Files: []git.FastImportFile{{Path: "auth.txt", Content: "fixed"}}},
-		{Ref: "refs/heads/pr", Parent: ":2", Files: []git.FastImportFile{{Path: "auth.txt", Content: "fixed"}}},
-		{Ref: "refs/heads/fix-rule", Parent: ":1", Files: []git.FastImportFile{{Path: "rule.txt", Content: "fixed"}}},
-	})
-	require.NoError(t, err)
-	isChanged := func(base, head string) bool {
-		changed, err := isPatchChanged(ctx, repo, "main~1", "pr~1", base, head)
-		require.NoError(t, err)
-		return changed
-	}
-	assert.False(t, isChanged("main", "pr"))
-	assert.True(t, isChanged("fix-rule", "pr~1"))
-}
-
-func TestCheckIfPRContentChanged(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	ctx := t.Context()
-	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
-	require.NoError(t, pr.LoadBaseRepo(ctx))
-	require.NoError(t, pr.LoadIssue(ctx))
-	require.NoError(t, pr.Issue.LoadRepo(ctx))
-	commitID := func(ref string) string {
-		id, err := git.GetFullCommitID(ctx, pr.BaseRepo, ref)
-		require.NoError(t, err)
-		return id
-	}
-	baseRef, headRef := git.BranchPrefix+pr.BaseBranch, pr.GetGitHeadRefName()
-	oldBase, oldHead := commitID(baseRef), commitID(headRef)
-	defer func() {
-		assert.NoError(t, git.UpdateRef(ctx, pr.BaseRepo, baseRef, oldBase))
-		assert.NoError(t, git.UpdateRef(ctx, pr.BaseRepo, headRef, oldHead))
-	}()
-
-	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
-	approval, err := issues_model.CreateReview(ctx, issues_model.CreateReviewOptions{Issue: pr.Issue, Reviewer: user, Type: issues_model.ReviewTypeApprove})
-	require.NoError(t, err)
-	require.NoError(t, db.Insert(ctx, &git_model.ProtectedBranch{RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch, DismissStaleApprovals: true}))
-	retargetToMaster := func(oldBranch string) *issues_model.Review {
-		pr.BaseBranch = oldBranch
-		require.NoError(t, pr.UpdateCols(ctx, "base_branch"))
-		require.NoError(t, ChangeTargetBranch(ctx, pr, user, "master"))
-		return unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: approval.ID})
-	}
-	assert.False(t, retargetToMaster("foo").Stale)
-	assert.True(t, retargetToMaster("pr-to-update").Dismissed)
-
-	tagRef := git.TagPrefix + pr.BaseBranch
-	require.NoError(t, git.UpdateRef(ctx, pr.BaseRepo, tagRef, oldBase))
-	defer func() { assert.NoError(t, git.RemoveRef(ctx, pr.BaseRepo, tagRef)) }()
-	require.NoError(t, git.ForceFastImport(ctx, pr.BaseRepo, []git.FastImportCommit{
-		{Ref: baseRef, Parent: oldBase},
-		{Ref: baseRef, Parent: oldBase},
-		{Ref: baseRef, Parent: ":1", Merges: []string{":2"}},
-		{Ref: headRef, Parent: oldHead, Merges: []string{":1", ":2"}},
-	}))
-
-	defer test.MockVariableValue(&AddPullRequestToCheckQueue, func(_prID int64) {})()
-	pushToBase := func(oldCommitID, newCommitID string) *issues_model.Review {
-		approval, err := issues_model.CreateReview(ctx, issues_model.CreateReviewOptions{Issue: pr.Issue, Reviewer: user, Type: issues_model.ReviewTypeApprove})
-		require.NoError(t, err)
-		require.NoError(t, git.UpdateRef(ctx, pr.BaseRepo, baseRef, newCommitID))
-		AddTestPullRequestTask(TestPullRequestOptions{RepoID: pr.BaseRepoID, Doer: user, Branch: pr.BaseBranch, IsSync: true, OldCommitID: oldCommitID, NewCommitID: newCommitID})
-		return unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: approval.ID})
-	}
-	fixCommitID, headCommitID := commitID(baseRef), commitID(headRef)
-	assert.True(t, pushToBase(oldBase, fixCommitID).Dismissed)
-	assert.False(t, pushToBase(fixCommitID, headCommitID).Stale)
 }

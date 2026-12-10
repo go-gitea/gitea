@@ -163,8 +163,8 @@ func repoAssignment() func(ctx *context.APIContext) {
 			owner, err = user_model.GetUserByName(ctx, userName)
 			if err != nil {
 				if user_model.IsErrUserNotExist(err) {
-					if redirectUser, err := context.LookupRedirectUser(ctx, ctx.Doer, userName); err == nil {
-						context.RedirectToUser(ctx.Base, userName, redirectUser)
+					if redirectUserID, err := user_model.LookupUserRedirect(ctx, userName); err == nil {
+						context.RedirectToUser(ctx.Base, ctx.Doer, userName, redirectUserID)
 					} else if user_model.IsErrUserRedirectNotExist(err) {
 						ctx.APIErrorNotFound()
 					} else {
@@ -183,9 +183,9 @@ func repoAssignment() func(ctx *context.APIContext) {
 		repo, err := repo_model.GetRepositoryByName(ctx, owner.ID, repoName)
 		if err != nil {
 			if repo_model.IsErrRepoNotExist(err) {
-				redirectRepo, err := context.LookupRedirectRepo(ctx, ctx.Doer, owner, repoName)
+				redirectRepoID, err := context.LookupRedirectRepo(ctx, ctx.Doer, owner.ID, repoName)
 				if err == nil {
-					context.RedirectToRepo(ctx.Base, redirectRepo)
+					context.RedirectToRepo(ctx.Base, redirectRepoID)
 				} else if repo_model.IsErrRedirectNotExist(err) {
 					ctx.APIErrorNotFound()
 				} else {
@@ -492,6 +492,9 @@ func reqOrgVisible() func(ctx *context.APIContext) {
 }
 
 func teamAccessPrivileged(ctx *context.APIContext) (orgID int64, privileged, ok bool) {
+	if ctx.IsUserSiteAdmin() {
+		return 0, true, true
+	}
 	if ctx.Org.Team == nil {
 		setting.PanicInDevOrTesting("teamAccess: unprepared context")
 		ctx.APIErrorInternal(errors.New("teamAccess: unprepared context"))
@@ -634,9 +637,9 @@ func orgAssignment(args ...bool) func(ctx *context.APIContext) {
 			ctx.Org.Organization, err = organization.GetOrgByName(ctx, ctx.PathParam("org"))
 			if err != nil {
 				if organization.IsErrOrgNotExist(err) {
-					redirectUser, err := context.LookupRedirectUser(ctx, ctx.Doer, ctx.PathParam("org"))
+					redirectUserID, err := user_model.LookupUserRedirect(ctx, ctx.PathParam("org"))
 					if err == nil {
-						context.RedirectToUser(ctx.Base, ctx.PathParam("org"), redirectUser)
+						context.RedirectToUser(ctx.Base, ctx.Doer, ctx.PathParam("org"), redirectUserID)
 					} else if user_model.IsErrUserRedirectNotExist(err) {
 						ctx.APIErrorNotFound()
 					} else {

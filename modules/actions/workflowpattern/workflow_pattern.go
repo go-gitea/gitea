@@ -4,7 +4,6 @@
 package workflowpattern
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -13,7 +12,6 @@ import (
 
 // the pusher controls patterns and inputs, one match costs up to "pattern length * input length"
 const (
-	maxPatternLength = 1024
 	maxInputLength   = 4096 // PATH_MAX, no path that can be checked out is longer
 	maxMatchDuration = time.Second
 )
@@ -26,9 +24,6 @@ type WorkflowPattern struct {
 func CompilePatterns(patterns ...string) ([]*WorkflowPattern, error) {
 	ret := make([]*WorkflowPattern, 0, len(patterns))
 	for _, pattern := range patterns {
-		if len(pattern) > maxPatternLength {
-			return nil, fmt.Errorf("workflow pattern is longer than %d bytes", maxPatternLength)
-		}
 		cp, err := glob.CompileWorkflow(pattern)
 		if err != nil {
 			return nil, err
@@ -62,15 +57,8 @@ func (m *Matcher) Skip(sequence []*WorkflowPattern, input []string) bool {
 			if len(file) > maxInputLength || m.Exceeded() {
 				return false
 			}
-			if item.negative {
-				// "!README.md" doesn't match "README.md", so "README.md" should be skipped
-				// "!README.md" matches "help.md" but it shouldn't affect "skip or not", because "help.md" might have been skipped by other rules like "docs/*.md"
-				if !m.match(item, file) {
-					shouldSkip = true
-				}
-			} else if m.match(item, file) {
-				// if "*.md" matches "help.md" so it shouldn't be skipped
-				shouldSkip = false
+			if m.match(item, file) != item.negative {
+				shouldSkip = item.negative
 			}
 		}
 		allSkipped = allSkipped && shouldSkip

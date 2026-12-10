@@ -89,9 +89,9 @@ func TestBranchRuleMatch(t *testing.T) {
 
 func TestProtectedFilePatterns(t *testing.T) {
 	pb := &ProtectedBranch{ProtectedFilePatterns: "docs/*", UnprotectedFilePatterns: "**"}
-	long := "docs/" + strings.Repeat("x", 1024)
-	assert.True(t, pb.IsProtectedFile(nil, long))
-	assert.False(t, pb.IsUnprotectedFile(nil, long))
+	long := "src/" + strings.Repeat("x", 1024)
+	assert.False(t, pb.IsProtectedFile(nil, long))
+	assert.True(t, pb.IsUnprotectedFile(nil, long))
 }
 
 func TestProtectedBranchPermissionsAndPriorities(t *testing.T) {

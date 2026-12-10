@@ -159,12 +159,27 @@ func TestOAuth2ApplicationAndGrant(t *testing.T) {
 		assert.Equal(t, bcrypt.DefaultCost, cost)
 	})
 
-	t.Run("CreateOAuth2Application", func(t *testing.T) {
+	t.Run("ApplicationLifecycle", func(t *testing.T) {
 		app, err := auth_model.CreateOAuth2Application(t.Context(), auth_model.CreateOAuth2ApplicationOptions{Name: "newapp", UserID: 1})
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, "newapp", app.Name)
 		assert.Len(t, app.ClientID, 36)
 		unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Application{Name: "newapp"})
+
+		grant, err := app.CreateGrant(t.Context(), 2, "")
+		require.NoError(t, err)
+		code, err := grant.GenerateNewAuthorizationCode(t.Context(), "https://example.com", "", "")
+		require.NoError(t, err)
+		device, _, err := auth_model.CreateOAuth2DeviceAuthorization(t.Context(), app, "", "127.0.0.1")
+		require.NoError(t, err)
+		require.ErrorIs(t, auth_model.DeleteOAuth2Application(t.Context(), app.ID, 2), auth_model.ErrOAuthApplicationNotFound{ID: app.ID})
+		unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2AuthorizationCode{ID: code.ID})
+
+		require.NoError(t, auth_model.DeleteOAuth2Application(t.Context(), app.ID, app.UID))
+		unittest.AssertNotExistsBean(t, &auth_model.OAuth2AuthorizationCode{ID: code.ID})
+		unittest.AssertNotExistsBean(t, &auth_model.OAuth2DeviceAuthorization{ID: device.ID})
+		unittest.AssertNotExistsBean(t, &auth_model.OAuth2Grant{ID: grant.ID})
+		unittest.AssertNotExistsBean(t, &auth_model.OAuth2Application{ID: app.ID})
 	})
 }
 

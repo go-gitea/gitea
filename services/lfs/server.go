@@ -122,7 +122,7 @@ func DownloadHandler(ctx *context.Context) {
 	rc := getRequestContext(ctx)
 	p := lfs_module.Pointer{Oid: ctx.PathParam("oid")}
 
-	meta := getAuthenticatedMeta(ctx, rc, p, false)
+	meta := getAuthenticatedMeta(ctx, rc, p, perm_model.AccessModeRead)
 	if meta == nil {
 		return
 	}
@@ -215,7 +215,8 @@ func BatchHandler(ctx *context.Context) {
 
 	rc := getRequestContext(ctx)
 
-	repository := getAuthenticatedRepository(ctx, rc, false, isUpload)
+	accessMode := util.Iif(isUpload, perm_model.AccessModeWrite, perm_model.AccessModeRead)
+	repository := getAuthenticatedRepository(ctx, rc, false, accessMode, auth_model.GetScopeLevelFromAccessMode(accessMode))
 	if repository == nil {
 		return
 	}
@@ -323,7 +324,7 @@ func UploadHandler(ctx *context.Context) {
 		return
 	}
 
-	repository := getAuthenticatedRepository(ctx, rc, false, true)
+	repository := getAuthenticatedRepository(ctx, rc, false, perm_model.AccessModeWrite, auth_model.Write)
 	if repository == nil {
 		return
 	}
@@ -412,7 +413,7 @@ func VerifyHandler(ctx *context.Context) {
 
 	rc := getRequestContext(ctx)
 
-	meta := getAuthenticatedMeta(ctx, rc, p, true)
+	meta := getAuthenticatedMeta(ctx, rc, p, perm_model.AccessModeWrite)
 	if meta == nil {
 		return
 	}
@@ -447,14 +448,14 @@ func getRequestContext(ctx *context.Context) *requestContext {
 	}
 }
 
-func getAuthenticatedMeta(ctx *context.Context, rc *requestContext, p lfs_module.Pointer, requireWrite bool) *git_model.LFSMetaObject {
+func getAuthenticatedMeta(ctx *context.Context, rc *requestContext, p lfs_module.Pointer, accessMode perm_model.AccessMode) *git_model.LFSMetaObject {
 	if !p.IsValid() {
 		log.Info("Attempt to access invalid LFS OID[%s] in %s/%s", p.Oid, rc.User, rc.Repo)
 		writeStatusMessage(ctx, http.StatusUnprocessableEntity, "Oid or size are invalid")
 		return nil
 	}
 
-	repository := getAuthenticatedRepository(ctx, rc, false, requireWrite)
+	repository := getAuthenticatedRepository(ctx, rc, false, accessMode, auth_model.GetScopeLevelFromAccessMode(accessMode))
 	if repository == nil {
 		return nil
 	}
@@ -469,7 +470,7 @@ func getAuthenticatedMeta(ctx *context.Context, rc *requestContext, p lfs_module
 	return meta
 }
 
-func getAuthenticatedRepository(ctx *context.Context, rc *requestContext, requireSigned, requireWrite bool) *repo_model.Repository {
+func getAuthenticatedRepository(ctx *context.Context, rc *requestContext, requireSigned bool, accessMode perm_model.AccessMode, scope auth_model.AccessTokenScopeLevel) *repo_model.Repository {
 	repository, err := repo_model.GetRepositoryByOwnerAndName(ctx, rc.User, rc.Repo)
 	if err != nil && !repo_model.IsErrRepoNotExist(err) {
 		log.Error("Unable to get repository: %s/%s Error: %v", rc.User, rc.Repo, err)
@@ -478,10 +479,10 @@ func getAuthenticatedRepository(ctx *context.Context, rc *requestContext, requir
 	}
 
 	// missing and inaccessible repos must look alike, signed-in clients get 404 since git-lfs erases credentials on 401
-	if err != nil || !authenticate(ctx, repository, rc.Authorization, requireSigned, requireWrite) {
+	if err != nil || !authenticate(ctx, repository, rc.Authorization, requireSigned, accessMode) {
 		if !ctx.IsSigned {
 			requireAuth(ctx)
-		} else if requireWrite && repository != nil && authenticate(ctx, repository, rc.Authorization, false, false) {
+		} else if accessMode == perm_model.AccessModeWrite && repository != nil && authenticate(ctx, repository, rc.Authorization, false, perm_model.AccessModeRead) {
 			writeStatus(ctx, http.StatusForbidden) // readers already know the repo exists
 		} else {
 			writeStatus(ctx, http.StatusNotFound)
@@ -489,12 +490,7 @@ func getAuthenticatedRepository(ctx *context.Context, rc *requestContext, requir
 		return nil
 	}
 
-	if requireWrite {
-		context.CheckRepoScopedToken(ctx, auth_model.Write)
-	} else {
-		context.CheckRepoScopedToken(ctx, auth_model.Read)
-	}
-
+	context.CheckRepoScopedToken(ctx, scope)
 	if ctx.Written() {
 		return nil
 	}
@@ -558,12 +554,7 @@ func writeStatusMessage(ctx *context.Context, status int, message string) {
 
 // authenticate uses the authorization string to determine whether
 // to proceed. This server assumes an HTTP Basic auth format.
-func authenticate(ctx *context.Context, repository *repo_model.Repository, authorization string, requireSigned, requireWrite bool) bool {
-	accessMode := perm_model.AccessModeRead
-	if requireWrite {
-		accessMode = perm_model.AccessModeWrite
-	}
-
+func authenticate(ctx *context.Context, repository *repo_model.Repository, authorization string, requireSigned bool, accessMode perm_model.AccessMode) bool {
 	// it works for both anonymous request and signed-in user, then perm.CanAccess will do the permission check
 	perm, err := access_model.GetDoerRepoPermission(ctx, repository, ctx.Doer)
 	if err != nil {

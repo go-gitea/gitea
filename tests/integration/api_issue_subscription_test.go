@@ -6,6 +6,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -74,6 +75,8 @@ func TestAPIIssueSubscriptions(t *testing.T) {
 
 	assert.NoError(t, issues_model.CreateOrUpdateIssueWatch(t.Context(), 31, issue1.ID, true))
 	urlStr = "/api/v1/repos/user2/repo1/issues/1/subscriptions"
-	assert.NotContains(t, MakeRequest(t, NewRequest(t, "GET", urlStr), http.StatusOK).Body.String(), "user31")
+	resp := MakeRequest(t, NewRequest(t, "GET", urlStr), http.StatusOK)
+	assert.NotContains(t, resp.Body.String(), "user31")
+	assert.Equal(t, strconv.Itoa(len(DecodeJSON(t, resp, []*api.User{}))), resp.Header().Get("X-Total-Count"))
 	assert.Contains(t, MakeRequest(t, NewRequest(t, "GET", urlStr).AddBasicAuth(owner.Name), http.StatusOK).Body.String(), "user31")
 }

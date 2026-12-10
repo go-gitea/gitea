@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"html/template"
+	"io"
 	"strings"
 
 	"gitea.dev/models/perm/access"
@@ -96,11 +97,12 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 		}
 	}
 
+	previewReader := bufio.NewReader(io.LimitReader(reader, int64(maxCodePreviewSize)+1))
 	lineNums := make([]int, 0, lineCount)
 	lineCodes := make([]string, 0, lineCount)
 	previewSize := 0
 	for i := opts.LineStart; i <= opts.LineStop; i++ {
-		line, err := reader.ReadString('\n')
+		line, err := previewReader.ReadString('\n')
 		if err != nil && line == "" {
 			break
 		}

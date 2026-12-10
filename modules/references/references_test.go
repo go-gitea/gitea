@@ -35,19 +35,14 @@ func TestConvertFullHTMLReferencesToShortRefs(t *testing.T) {
 		regexp.QuoteMeta("https://ourgitea.com/git/") +
 		`([0-9a-zA-Z-_\.]+/[0-9a-zA-Z-_\.]+)/` +
 		`((?:issues)|(?:pulls))/([0-9]+)(?:\s|$|\)|\]|[:;,.?!]\s|[:;,.?!]$)`)
-	test := `this is a https://ourgitea.com/git/owner/repo/issues/123456789, foo
-https://ourgitea.com/git/owner/repo/pulls/123456789
+	test := `this is a https://ourgitea.com/git/owner/repo/issues/123456789 https://ourgitea.com/git/owner/repo/pulls/123456789, foo
   And https://ourgitea.com/git/owner/repo/pulls/123
 `
-	expect := `this is a owner/repo#123456789, foo
-owner/repo!123456789
+	expect := `this is a owner/repo#123456789 owner/repo!123456789, foo
   And owner/repo!123
 `
 
-	contentBytes := []byte(test)
-	convertFullHTMLReferencesToShortRefs(re, &contentBytes)
-	result := string(contentBytes)
-	assert.Equal(t, expect, result)
+	assert.Equal(t, expect, string(convertFullHTMLReferencesToShortRefs(re, []byte(test))))
 }
 
 func TestFindAllIssueReferences(t *testing.T) {

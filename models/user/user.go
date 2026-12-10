@@ -290,18 +290,18 @@ func (u *User) MaxCreationLimit() int {
 // It ONLY checks the repo number LIMIT or whether owner user is real. If new checks are added, those functions should be revised.
 // TODO: the callers can only return ErrReachLimitOfRepo, need to fine tune to support other error types in the future.
 func (u *User) CanCreateRepoIn(owner *User) bool {
+	return u.canCreateRepoIn(owner, false)
+}
+
+func (u *User) canCreateRepoIn(owner *User, skipLimit bool) bool {
 	if u.ID <= 0 || owner.ID <= 0 {
 		return false // fake user like Ghost or Actions user
 	}
-	if u.IsAdmin {
+	if u.IsAdmin || skipLimit {
 		return true
 	}
-	const noLimit = -1
 	limit := owner.MaxCreationLimit()
-	if limit == noLimit {
-		return true
-	}
-	return owner.NumRepos < limit
+	return limit == -1 || owner.NumRepos < limit
 }
 
 // CanCreateOrganization returns true if user can create organisation.
@@ -316,10 +316,7 @@ func (u *User) CanEditGitHook() bool {
 
 // CanForkRepoIn ONLY checks repository count limit or whether doer and owner are real users
 func (u *User) CanForkRepoIn(owner *User) bool {
-	if setting.Repository.AllowForkWithoutMaximumLimit {
-		return u.ID > 0 && owner.ID > 0
-	}
-	return u.CanCreateRepoIn(owner)
+	return u.canCreateRepoIn(owner, setting.Repository.AllowForkWithoutMaximumLimit)
 }
 
 // CanImportLocal returns true if user can migrate repository by local path.
@@ -366,20 +363,8 @@ func GetUserFollowers(ctx context.Context, u, viewer *User, listOptions db.ListO
 		Select("`user`.*").
 		Join("LEFT", "follow", "`user`.id=follow.user_id").
 		Where("follow.follow_id=?", u.ID).
-		And("`user`.type=?", UserTypeIndividual).
-		And(IsUserVisibleToViewerCond(viewer))
-
-	if listOptions.Page > 0 {
-		db.SetSessionPagination(sess, &listOptions)
-
-		users := make([]*User, 0, listOptions.PageSize)
-		count, err := sess.FindAndCount(&users)
-		return users, count, err
-	}
-
-	users := make([]*User, 0, 8)
-	count, err := sess.FindAndCount(&users)
-	return users, count, err
+		And("`user`.type=?", UserTypeIndividual)
+	return FindVisibleUsers(sess, viewer, listOptions)
 }
 
 // GetUserFollowing returns range of user's following.
@@ -388,18 +373,19 @@ func GetUserFollowing(ctx context.Context, u, viewer *User, listOptions db.ListO
 		Select("`user`.*").
 		Join("LEFT", "follow", "`user`.id=follow.follow_id").
 		Where("follow.user_id=?", u.ID).
-		And("`user`.type IN (?, ?)", UserTypeIndividual, UserTypeOrganization).
-		And(IsUserVisibleToViewerCond(viewer))
+		And("`user`.type IN (?, ?)", UserTypeIndividual, UserTypeOrganization)
+	return FindVisibleUsers(sess, viewer, listOptions)
+}
 
-	if listOptions.Page > 0 {
-		db.SetSessionPagination(sess, &listOptions)
-
-		users := make([]*User, 0, listOptions.PageSize)
-		count, err := sess.FindAndCount(&users)
-		return users, count, err
+func FindVisibleUsers(sess db.Session, viewer *User, opts db.ListOptions) ([]*User, int64, error) {
+	sess.And(IsUserVisibleToViewerCond(viewer))
+	capacity := 8
+	if opts.Page > 0 {
+		db.SetSessionPagination(sess, &opts)
+		capacity = opts.PageSize
 	}
 
-	users := make([]*User, 0, 8)
+	users := make([]*User, 0, capacity)
 	count, err := sess.FindAndCount(&users)
 	return users, count, err
 }
@@ -1328,30 +1314,27 @@ func GetUsersByEmails(ctx context.Context, emails []string) (*EmailUserMap, erro
 			return nil, err
 		}
 	}
-	userIDs := make(container.Set[int64])
+	userIDs := needCheckUserIDs.Union()
 	for _, email := range emailAddresses {
 		userIDs.Add(email.UID)
 	}
-	results := make(map[string]*User, len(emails))
-
-	if len(userIDs) > 0 {
-		users, err := GetUsersMapByIDs(ctx, userIDs.Values())
-		if err != nil {
-			return nil, err
-		}
-
-		for _, email := range emailAddresses {
-			user := users[email.UID]
-			if user != nil {
-				results[email.LowerEmail] = user
-			}
-		}
-	}
-
-	usersByIDs, err := GetUsersMapByIDs(ctx, needCheckUserIDs.Values())
+	usersByIDs, err := GetUsersMapByIDs(ctx, userIDs.Values())
 	if err != nil {
 		return nil, err
 	}
+	results := make(map[string]*User, len(emails))
+	for _, email := range emailAddresses {
+		if user := usersByIDs[email.UID]; user != nil {
+			results[email.LowerEmail] = user
+		}
+	}
+
+	for id := range usersByIDs {
+		if !needCheckUserIDs.Contains(id) {
+			delete(usersByIDs, id)
+		}
+	}
+
 	for chunk := range slices.Chunk(needCheckUserNames.Values(), db.DefaultMaxInSize) {
 		if err := db.GetEngine(ctx).In("lower_name", chunk).Find(&usersByIDs); err != nil {
 			return nil, err

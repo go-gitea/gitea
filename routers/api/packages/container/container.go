@@ -213,7 +213,12 @@ func GetRepositoryList(ctx *context.Context) {
 	}
 
 	if len(repositories) == n {
-		v := url.Values{"n": {strconv.Itoa(n)}, "last": {repositories[len(repositories)-1]}}
+		v := url.Values{}
+		if n > 0 {
+			v.Add("n", strconv.Itoa(n)) // FIXME: "n" can't be zero here, the logic is inconsistent with GetTagsList
+		}
+		v.Add("last", repositories[len(repositories)-1])
+
 		ctx.Resp.Header().Set("Link", fmt.Sprintf(`</v2/_catalog?%s>; rel="next"`, v.Encode()))
 	}
 
@@ -753,8 +758,13 @@ func GetTagsList(ctx *context.Context) {
 		Tags []string `json:"tags"`
 	}
 
-	if n > 0 && len(tags) == n {
-		v := url.Values{"n": {strconv.Itoa(n)}, "last": {tags[len(tags)-1]}}
+	if len(tags) > 0 {
+		v := url.Values{}
+		if n > 0 {
+			v.Add("n", strconv.Itoa(n))
+		}
+		v.Add("last", tags[len(tags)-1])
+
 		ctx.Resp.Header().Set("Link", fmt.Sprintf(`</v2/%s/%s/tags/list?%s>; rel="next"`, ctx.Package.Owner.LowerName, image, v.Encode()))
 	}
 

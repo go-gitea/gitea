@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"unicode/utf8"
 
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
@@ -117,9 +116,6 @@ func enqueueHookTask(taskID int64) error {
 func checkBranchFilter(branchFilter string, ref git.RefName) bool {
 	if branchFilter == "" || branchFilter == "*" || branchFilter == "**" {
 		return true
-	}
-	if utf8.RuneCountInString(branchFilter) > 1024 { // stored before the form limit, compiling and matching it can take seconds
-		return false
 	}
 
 	g, err := glob.Compile(branchFilter)

@@ -103,7 +103,10 @@ func TestLFSRender(t *testing.T) {
 		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user2", Name: "lfs"})
 		pointer := lfs.Pointer{Oid: "7b6b2c88dba9f760a1a58469b67fee2b698ef7e9399c4ca4f34a14ccbe39f623", Size: 27}
-		_, err := createFileInBranch(user2, repo, createFileInBranchOptions{}, map[string]string{"model.stl": pointer.StringContent()})
+		_, err := createFileInBranch(user2, repo, createFileInBranchOptions{}, map[string]string{
+			"model.stl": pointer.StringContent(),
+			"large.stl": lfs.Pointer{Oid: "2eccdb43825d2a49d99d542daa20075cff1d97d9d2349a8977efe9c03661737c", Size: 2048}.StringContent(),
+		})
 		require.NoError(t, err)
 
 		req := NewRequest(t, "GET", "/user2/lfs/render/branch/master/model.stl")
@@ -112,7 +115,7 @@ func TestLFSRender(t *testing.T) {
 		assert.Contains(t, content, "Testing documents in LFS")
 
 		defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 1000)()
-		session.MakeRequest(t, NewRequest(t, "GET", "/user2/lfs/render/branch/master/crypt.bin"), http.StatusRequestEntityTooLarge)
+		session.MakeRequest(t, NewRequest(t, "GET", "/user2/lfs/render/branch/master/large.stl"), http.StatusRequestEntityTooLarge)
 	})
 
 	// check that an invalid lfs entry defaults to plaintext

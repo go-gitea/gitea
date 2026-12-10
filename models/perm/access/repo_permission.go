@@ -168,9 +168,9 @@ func (p *Permission) CanWriteIssuesOrPulls(isPull bool) bool {
 	return p.CanWrite(unit.TypeIssues)
 }
 
-// CanActAsOwner reports whether owning content proves authorship, system users share their ID so they also need write
+// CanActAsOwner reports whether doerID gets an owner's rights on pull request content, every job token is the same Actions user, so it also needs write
 func (p *Permission) CanActAsOwner(doerID int64) bool {
-	return doerID > 0 || p.CanWriteIssuesOrPulls(true)
+	return doerID > 0 || p.CanWrite(unit.TypePullRequests)
 }
 
 func (p *Permission) ReadableUnitTypes() []unit.Type {
@@ -342,8 +342,8 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 		// Public repo allows read access, increase permissions to at least read
 		// Otherwise you cannot access your own repository if your permissions are set to none but the repository is public
 		for _, u := range repo.Units {
-			if u.Type == unit.TypeIssues || u.Type == unit.TypePullRequests {
-				continue // read on these lets a doer post, and all job tokens are the same user, so only the token grants them
+			if task.RepoID != repo.ID && (u.Type == unit.TypeIssues || u.Type == unit.TypePullRequests) {
+				continue // every job token is the same user, reading other repos' issues or pulls lets it post as that user
 			}
 			if botPerm.CanRead(u.Type) {
 				maxPerm.unitsMode[u.Type] = max(maxPerm.unitsMode[u.Type], perm_model.AccessModeRead)

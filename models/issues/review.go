@@ -330,13 +330,11 @@ func updateReviewerOfficial(ctx context.Context, issueID, reviewerID int64, offi
 	ids := []int64{latest.ID}
 	if latest.Type == ReviewTypeRequest {
 		// a review request suspends an approval, but a rejection keeps blocking until the reviewer answers or it is dismissed
-		verdict := new(Review)
-		has, err := db.GetEngine(ctx).Where(builder.Eq{"issue_id": issueID, "reviewer_id": reviewerID, "original_author_id": 0}).
-			And(builder.In("type", ReviewTypeApprove, ReviewTypeReject)).Desc("id").Get(verdict)
-		if err != nil {
+		verdict, err := getLatestUserReview(ctx, issueID, reviewerID, ReviewTypeApprove, ReviewTypeReject)
+		if err != nil && !IsErrReviewNotExist(err) {
 			return err
 		}
-		if has && verdict.Type == ReviewTypeReject {
+		if verdict != nil && verdict.Type == ReviewTypeReject {
 			ids = append(ids, verdict.ID)
 		}
 	}
@@ -602,13 +600,13 @@ func SubmitReview(ctx context.Context, doer *user_model.User, issue *Issue, revi
 
 // GetReviewByIssueIDAndUserID get the latest review of reviewer for a pull request
 func GetReviewByIssueIDAndUserID(ctx context.Context, issueID, userID int64) (*Review, error) {
-	review := new(Review)
+	return getLatestUserReview(ctx, issueID, userID, ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest)
+}
 
-	has, err := db.GetEngine(ctx).Where(
-		builder.In("type", ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest).
-			And(builder.Eq{"issue_id": issueID, "reviewer_id": userID, "original_author_id": 0})).
-		Desc("id").
-		Get(review)
+func getLatestUserReview(ctx context.Context, issueID, reviewerID int64, types ...ReviewType) (*Review, error) {
+	review := new(Review)
+	has, err := db.GetEngine(ctx).Where(builder.Eq{"issue_id": issueID, "reviewer_id": reviewerID, "original_author_id": 0}).
+		In("type", types).Desc("id").Get(review)
 	if err != nil {
 		return nil, err
 	}

@@ -274,27 +274,17 @@ func findAllIssueReferencesMarkdown(content string) []*rawReference {
 }
 
 // convertFullHTMLReferencesToShortRefs rewrites issue and pull request URLs of this instance to owner/repo#N and owner/repo!N
-func convertFullHTMLReferencesToShortRefs(re *regexp.Regexp, contentBytes *[]byte) {
-	content := *contentBytes
-	var converted []byte
-	pos := 0
+func convertFullHTMLReferencesToShortRefs(re *regexp.Regexp, content []byte) []byte {
+	converted := content[:0]
 	for {
-		match := re.FindSubmatchIndex(content[pos:])
+		match := re.FindSubmatchIndex(content)
 		if match == nil {
-			break
+			return append(converted, content...)
 		}
-		for i := range match {
-			match[i] += pos
-		}
-		converted = append(converted, content[pos:match[3]]...)
-		converted = append(converted, content[match[4]:match[5]]...)
-		converted = append(converted, util.Iif(string(content[match[6]:match[7]]) == "pulls", byte('!'), byte('#')))
-		converted = append(converted, content[match[8]:match[9]]...)
-		pos = match[9]
-	}
-	if converted != nil {
-		converted = append(converted, content[pos:]...)
-		*contentBytes = converted
+		converted = append(converted, content[:match[3]]...)
+		replacement := util.Iif(string(content[match[6]:match[7]]) == "pulls", "$2!$4", "$2#$4")
+		converted = re.Expand(converted, []byte(replacement), content, match)
+		content = content[match[9]:]
 	}
 }
 
@@ -303,7 +293,7 @@ func FindAllIssueReferences(content string) []IssueReference {
 	// Need to convert fully qualified html references to local system to #/! short codes
 	contentBytes := []byte(content)
 	if re := getGiteaIssuePullPattern(); re != nil {
-		convertFullHTMLReferencesToShortRefs(re, &contentBytes)
+		contentBytes = convertFullHTMLReferencesToShortRefs(re, contentBytes)
 	} else {
 		log.Debug("No GiteaIssuePullPattern pattern")
 	}
@@ -418,33 +408,24 @@ func FindRenderizableCommitCrossReference(content string) (bool, *RenderizableRe
 
 // FindRegexp returns the first regexp unvalidated references found in a string.
 func (f *RenderizableReferenceFinder) FindRegexp(content string, pattern *regexp.Regexp) *RenderizableReference {
-	match := f.userRegexp.find(content, pattern.FindStringSubmatchIndex)
+	match := f.userRegexp.find(content, pattern.FindStringSubmatchIndex) // ^ or \b don't treat the text after a preceding PR reference as a new start, which keeps rendering linear
+
 	if len(match) < 4 || match[0] == match[1] { // the caller would never advance past an empty match
 		return nil
 	}
 
-	// The external tracker pattern can use alternatives with separate capture
-	// groups. Pick the first group that participated in this match instead of
-	// assuming the first group always did.
-	issueStart, issueEnd := -1, -1
-	for i := 2; i+1 < len(match); i += 2 {
-		if match[i] >= 0 {
-			issueStart, issueEnd = match[i], match[i+1]
-			break
+	for capture := 2; capture < len(match); capture += 2 {
+		if match[capture] >= 0 {
+			action, location := findActionKeywords(util.UnsafeStringToBytes(content), match[0])
+			return &RenderizableReference{
+				Issue:          content[match[capture]:match[capture+1]],
+				RefLocation:    &RefSpan{Start: match[0], End: match[1]},
+				Action:         action,
+				ActionLocation: location,
+			}
 		}
 	}
-	if issueStart < 0 {
-		return nil
-	}
-
-	action, location := findActionKeywords(util.UnsafeStringToBytes(content), match[0])
-	return &RenderizableReference{
-		Issue:          content[issueStart:issueEnd],
-		RefLocation:    &RefSpan{Start: match[0], End: match[1]},
-		Action:         action,
-		ActionLocation: location,
-		IsPull:         false,
-	}
+	return nil
 }
 
 // FindAlphanumeric returns the first alphanumeric unvalidated references found in a string.

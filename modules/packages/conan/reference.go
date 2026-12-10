@@ -6,7 +6,6 @@ package conan
 import (
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/util"
@@ -51,7 +50,7 @@ func NewRecipeReference(name, version, user, channel, revision string) (*RecipeR
 	}
 
 	v := strings.TrimSpace(version)
-	if v == "" || utf8.RuneCountInString(v) > 255 { // the size of the package version column
+	if v == "" {
 		return nil, ErrValidation
 	}
 	if user != "" && !globalVars().namePattern.MatchString(user) {

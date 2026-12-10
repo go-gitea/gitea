@@ -195,11 +195,6 @@ func ChangeRepoFiles(ctx context.Context, repo *repo_model.Repository, doer *use
 		hasOldBranch = false
 		opts.LastCommitID = ""
 	}
-	if hasOldBranch {
-		if err := t.SetDefaultIndex(ctx); err != nil {
-			return nil, err
-		}
-	}
 
 	if hasOldBranch {
 		// Get the commit of the original branch

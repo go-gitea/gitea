@@ -235,7 +235,7 @@ func TestAgitPullPush(t *testing.T) {
 		}
 
 		t.Run("ActionsJobToken", func(t *testing.T) {
-			writeToken := createActionTask(t, 1, false).Token
+			writeToken := createActionTaskWithPermission(t, 1, unit.TypeCode, perm.AccessModeWrite).Token
 			readToken := createActionTaskWithPermission(t, 1, unit.TypePullRequests, perm.AccessModeRead).Token
 			gitURL := url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/user2/repo1.git"}
 			dstPath := t.TempDir()
@@ -248,7 +248,6 @@ func TestAgitPullPush(t *testing.T) {
 			}
 
 			assert.NoError(t, pushNewCommit(writeToken, "deps"))
-			assert.ErrorContains(t, pushNewCommit(createActionTaskWithPermission(t, 1, unit.TypeCode, perm.AccessModeWrite).Token, "deps"), "User permission denied for creating pull-request.")
 			assert.ErrorContains(t, pushNewCommit(readToken, "deps"), "User permission denied for updating pull-request.")
 			assert.NoError(t, pushNewCommit(readToken, "read"))
 			assert.NoError(t, pushNewCommit(writeToken, "deps"))

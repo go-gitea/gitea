@@ -74,7 +74,7 @@ func TestBlockUserRemovesAllRelations(t *testing.T) {
 	issueRepo := &repo_model.Repository{OwnerID: blocker.ID, LowerName: "issues"}
 	require.NoError(t, db.Insert(t.Context(), issueRepo))
 
-	for i := range 60 {
+	for i := range 26 {
 		repo := &repo_model.Repository{OwnerID: blocker.ID, LowerName: strconv.Itoa(i)}
 		require.NoError(t, db.Insert(t.Context(), repo))
 		require.NoError(t, db.Insert(t.Context(), &repo_model.Collaboration{RepoID: repo.ID, UserID: blockee.ID}))

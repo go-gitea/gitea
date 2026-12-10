@@ -96,7 +96,7 @@ func TestMergeRequiredContextsCommitStatus(t *testing.T) {
 				{Context: "Build " + strings.Repeat("x", 1024), State: commitstatus.CommitStatusSuccess},
 			},
 			requiredContexts: []string{"Build*"},
-			expected:         commitstatus.CommitStatusPending,
+			expected:         commitstatus.CommitStatusSuccess,
 		},
 	}
 	for i, c := range cases {

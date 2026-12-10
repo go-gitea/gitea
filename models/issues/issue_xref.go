@@ -132,26 +132,29 @@ func (issue *Issue) createCrossReferences(stdCtx context.Context, ctx *crossRefe
 	return nil
 }
 
-func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferencesContext, plaincontent, mdcontent string) ([]*crossReference, error) {
-	xreflist := make([]*crossReference, 0, 5)
-
+func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferencesContext, plaincontent, mdcontent string) ([]crossReference, error) {
+	xreflist := make([]crossReference, 0, 5)
+	indexByIssueID := make(map[int64]int)
 	allrefs := append(references.FindAllIssueReferences(plaincontent), references.FindAllIssueReferencesMarkdown(mdcontent)...)
-	lookups := make(map[references.IssueReference]crossReference) // every occurrence still goes to updateCrossReferenceList in order because the last action wins
+	lookups := make(map[references.IssueReference]crossReference)
 	for _, ref := range allrefs {
 		ref.TimeLog = "" // it makes no difference for the lookup
 		xref, ok := lookups[ref]
-		if !ok {
-			if len(lookups) >= 100 { // every lookup queries the database, the text has no size limit
-				continue
-			}
+		if !ok && len(lookups) < 100 { // every lookup queries the database, the text has no size limit
 			var err error
 			if xref.Issue, xref.Action, err = lookupCrossReference(stdCtx, ctx, ref); err != nil {
 				return nil, err
 			}
 			lookups[ref] = xref
 		}
-		if xref.Issue != nil {
-			xreflist = ctx.OrigIssue.updateCrossReferenceList(xreflist, &xref)
+		if xref.Issue == nil || xref.Issue.ID == issue.ID {
+			continue
+		}
+		if index, ok := indexByIssueID[xref.Issue.ID]; !ok {
+			indexByIssueID[xref.Issue.ID] = len(xreflist)
+			xreflist = append(xreflist, xref)
+		} else if xref.Action != references.XRefActionNone {
+			xreflist[index].Action = xref.Action
 		}
 	}
 
@@ -174,21 +177,6 @@ func lookupCrossReference(stdCtx context.Context, ctx *crossReferencesContext, r
 		return nil, references.XRefActionNone, err
 	}
 	return ctx.OrigIssue.verifyReferencedIssue(stdCtx, ctx, refRepo, ref)
-}
-
-func (issue *Issue) updateCrossReferenceList(list []*crossReference, xref *crossReference) []*crossReference {
-	if xref.Issue.ID == issue.ID {
-		return list
-	}
-	for i, r := range list {
-		if r.Issue.ID == xref.Issue.ID {
-			if xref.Action != references.XRefActionNone {
-				list[i].Action = xref.Action
-			}
-			return list
-		}
-	}
-	return append(list, xref)
 }
 
 // verifyReferencedIssue will check if the referenced issue exists, and whether the doer has permission to do what

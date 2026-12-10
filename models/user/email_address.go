@@ -100,16 +100,13 @@ func (email *EmailAddress) BeforeInsert() {
 	}
 }
 
-func InsertEmailAddress(ctx context.Context, email *EmailAddress) (*EmailAddress, error) {
+func InsertEmailAddress(ctx context.Context, email *EmailAddress) error {
 	if isOthers, err := IsNoReplyEmailOfOtherUser(ctx, email.Email, email.UID); err != nil {
-		return nil, err
+		return err
 	} else if isOthers {
-		return nil, ErrEmailAlreadyUsed{Email: email.Email}
+		return ErrEmailAlreadyUsed{Email: email.Email}
 	}
-	if err := db.Insert(ctx, email); err != nil {
-		return nil, err
-	}
-	return email, nil
+	return db.Insert(ctx, email)
 }
 
 type ErrEmailInvalid string
@@ -170,12 +167,6 @@ func GetPrimaryEmailAddressOfUser(ctx context.Context, uid int64) (*EmailAddress
 		return nil, ErrEmailAddressNotExist{}
 	}
 	return ea, nil
-}
-
-func ActivatePrimaryEmailOfUser(ctx context.Context, uid int64) error {
-	_, err := db.GetEngine(ctx).Where(builder.Eq{"uid": uid, "is_primary": true, "is_activated": false}).
-		Cols("is_activated").Update(&EmailAddress{IsActivated: true})
-	return err
 }
 
 // GetEmailAddresses returns all email addresses belongs to given user.
@@ -239,14 +230,13 @@ func IsEmailUsed(ctx context.Context, email string) (bool, error) {
 	return IsNoReplyEmailOfOtherUser(ctx, email, 0)
 }
 
-// No-reply addresses are never stored but GetUserByEmail resolves them, so no other user may claim one, even with an unassigned id
 func IsNoReplyEmailOfOtherUser(ctx context.Context, email string, uid int64) (bool, error) {
 	localPart, ok := strings.CutSuffix(strings.ToLower(email), "@"+strings.ToLower(setting.Service.NoReplyAddress))
 	if !ok {
 		return false, nil
 	}
 	name, id := parseLocalPartToNameID(localPart)
-	if id != 0 {
+	if id != 0 { // reserve even unassigned IDs for their eventual owners
 		return id != uid, nil
 	}
 	return db.Exist[User](ctx, builder.Eq{"lower_name": name}.And(builder.Neq{"id": uid}))
@@ -342,12 +332,11 @@ func ChangeInactivePrimaryEmail(ctx context.Context, uid int64, oldEmailAddr, ne
 		} else if cnt == 0 {
 			return ErrUserNotExist{UID: uid}
 		}
-		_, err = db.GetEngine(ctx).Where(builder.Eq{"uid": uid, "lower_email": strings.ToLower(oldEmailAddr)}).Delete(&EmailAddress{})
-		if err != nil {
+		if _, err := db.GetEngine(ctx).Where(builder.Eq{"uid": uid, "lower_email": strings.ToLower(oldEmailAddr)}).Delete(&EmailAddress{}); err != nil {
 			return err
 		}
-		newEmail, err := InsertEmailAddress(ctx, &EmailAddress{UID: uid, Email: newEmailAddr})
-		if err != nil {
+		newEmail := &EmailAddress{UID: uid, Email: newEmailAddr}
+		if err := InsertEmailAddress(ctx, newEmail); err != nil {
 			return err
 		}
 		return MakeInactiveEmailPrimary(ctx, uid, newEmail.ID)

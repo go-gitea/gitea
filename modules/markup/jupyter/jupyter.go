@@ -39,7 +39,7 @@ type mimeHandler struct {
 	Fn   func(ctx *markup.RenderContext, w htmlutil.HTMLWriter, data string) error
 }
 
-func renderCellCodeOutputTextPlain(w htmlutil.HTMLWriter, text string) error {
+func renderCellCodeOutputTextPlain(_ctx *markup.RenderContext, w htmlutil.HTMLWriter, text string) error {
 	w.WriteFormatf(`<div class="cell-output-text"><pre>%s</pre></div>`, text)
 	return w.Err()
 }
@@ -88,9 +88,7 @@ var dataMimeHandlers = sync.OnceValue(func() []mimeHandler {
 			w.WriteFormatf(`<div class="cell-output-latex"><pre><code class="language-math display">%s</code></pre></div>`, trimMathDelimiters(d))
 			return w.Err()
 		}},
-		{"text/plain", func(_ *markup.RenderContext, w htmlutil.HTMLWriter, d string) error {
-			return renderCellCodeOutputTextPlain(w, d)
-		}},
+		{"text/plain", renderCellCodeOutputTextPlain},
 
 		// Security Placeholders
 		{"application/javascript", renderUnsupportedOutput("[JavaScript output - execution disabled for security]")},
@@ -188,10 +186,10 @@ func (renderer) Render(ctx *markup.RenderContext, input io.Reader, outputWriter 
 
 	for _, cell := range cells {
 		if err := renderCell(ctx, htmlWriter, cell, language); err != nil {
-			log.Warn("Failed to render cell: %v", err) // TODO: RENDER-LOG-HANDLING: see other comments
 			if htmlWriter.Err() != nil || errors.Is(err, markup.ErrRenderedContentTooLarge) {
-				break
+				return err
 			}
+			log.Warn("Failed to render cell: %v", err) // TODO: RENDER-LOG-HANDLING: see other comments
 			continue
 		}
 	}
@@ -369,7 +367,7 @@ func renderCellCodeOutput(ctx *markup.RenderContext, output htmlutil.HTMLWriter,
 
 	// Generic text output
 	if out.Text != nil {
-		_ = renderCellCodeOutputTextPlain(output, joinSource(out.Text))
+		_ = renderCellCodeOutputTextPlain(ctx, output, joinSource(out.Text))
 	}
 }
 

@@ -67,10 +67,10 @@ text/*.txt
 		assert.Equal(t, tc.Exclude, gt.matchRules(gt.globsExclude, tc.Path), "should exclude: %s", tc.Path)
 	}
 
-	longGlob := strings.Repeat("a", giteaTemplateMaxGlobLength)
-	gt = newGiteaTemplateFileMatcher("", []byte(longGlob+"\n"+longGlob+"a\n"+strings.Repeat("a\n", giteaTemplateMaxGlobCount-2)+"[exclude]\nb\nc\n"))
-	assert.Len(t, gt.globsExpand, giteaTemplateMaxGlobCount-1)
-	assert.Len(t, gt.globsExclude, 1)
+	longGlob := strings.Repeat("a", 256)
+	gt = newGiteaTemplateFileMatcher("", []byte(longGlob+"\n"+strings.Repeat("a\n", 100)+"[exclude]\nb\n"))
+	assert.True(t, gt.matchRules(gt.globsExpand, longGlob))
+	assert.True(t, gt.matchRules(gt.globsExclude, "b"))
 }
 
 func TestFilePathSanitize(t *testing.T) {

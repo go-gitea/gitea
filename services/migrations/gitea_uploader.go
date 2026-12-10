@@ -673,10 +673,6 @@ func (g *GiteaLocalUploader) updateGitForPullRequest(ctx context.Context, pr *ba
 
 	head = "unknown repository"
 	if pr.IsForkPullRequest() && pr.State != "closed" {
-		// OK we want to fetch the current head from its CloneURL into the pull ref, never into a branch that Actions would trust
-
-		// 1. Is there a head clone URL available?
-		// 2. Is there a head ref available?
 		if pr.Head.CloneURL == "" || pr.Head.Ref == "" {
 			return head, nil
 		}
@@ -685,31 +681,12 @@ func (g *GiteaLocalUploader) updateGitForPullRequest(ctx context.Context, pr *ba
 		// ... the head commit may already be in the repository (e.g. fetched by the mirror clone as a hidden
 		// pull request ref), then no remote is needed and a private fork does not need credentials either
 		if pr.Head.SHA == "" || !g.commitExists(ctx, pr.Head.SHA) {
-			// 3. We need to create a remote for this clone url
-			// ... maybe we already have a name for this remote
-			remote, ok := g.prHeadCache[pr.Head.CloneURL]
-			if !ok {
-				// ... let's try ownername as a reasonable name
-				remote = pr.Head.OwnerName
-				if !git.IsValidRefPattern(remote) {
-					// ... let's try something less nice
-					remote = "head-pr-" + strconv.FormatInt(pr.Number, 10)
-				}
-				// ... now add the remote
-				if err := g.gitRepo.AddRemote(ctx, remote, pr.Head.CloneURL, true); err != nil {
-					log.Error("PR #%d in %s/%s AddRemote[%s] failed: %v", pr.Number, g.repoOwner, g.repoName, remote, err)
-					return head, nil
-				}
-				g.prHeadCache[pr.Head.CloneURL] = remote
-			}
-
-			if _, _, err = gitcmd.NewCommand("fetch", "--no-tags").AddDashesAndList(remote, "+"+pr.Head.Ref+":"+pr.GetGitHeadRefName()).WithRepo(g.repo).RunStdString(ctx); err != nil { // the mirror clone may hold a diverged pull ref
-				log.Error("Fetch branch from %s failed: %v", pr.Head.CloneURL, err)
+			if err := fetchForkPullHead(ctx, g.gitRepo, g.prHeadCache, pr, pr.Head.OwnerName); err != nil {
+				log.Error("PR #%d in %s/%s unable to fetch head: %v", pr.Number, g.repoOwner, g.repoName, err)
 				return head, nil
 			}
 		}
 
-		// 4. Now if pr.Head.SHA == "" we should recover this to the fetched head
 		if pr.Head.SHA == "" {
 			headSha, err := g.gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 			if err != nil {
@@ -717,9 +694,7 @@ func (g *GiteaLocalUploader) updateGitForPullRequest(ctx context.Context, pr *ba
 				return head, nil
 			}
 			pr.Head.SHA = headSha
-		}
-
-		if err = git.UpdateRef(ctx, g.repo, pr.GetGitHeadRefName(), pr.Head.SHA); err != nil {
+		} else if err = git.UpdateRef(ctx, g.repo, pr.GetGitHeadRefName(), pr.Head.SHA); err != nil {
 			return "", err
 		}
 

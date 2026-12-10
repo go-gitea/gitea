@@ -103,15 +103,6 @@ func TestAPICompareBranches(t *testing.T) {
 			require.NotNil(t, apiResp.MergeBaseCommit)
 			assert.Equal(t, setting.AppURL+"user12/repo10/commit/65f1bf27bc3bf70f64657658635e66094edbcb4d", apiResp.MergeBaseCommit.HTMLURL)
 		})
-
-		t.Run("HiddenHeadRepo", func(t *testing.T) {
-			defer tests.PrintCurrentTest(t)()
-
-			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), &repo_model.Repository{ID: 11, IsPrivate: true}, "is_private"))
-			respHidden := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user12/repo10/compare/master...user13:master"), http.StatusNotFound)
-			respNoFork := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user12/repo10/compare/master...user2:master"), http.StatusNotFound)
-			assert.Equal(t, respHidden.Body.String(), respNoFork.Body.String())
-		})
 	})
 }
 
@@ -126,12 +117,15 @@ func TestAPIComparePublicOnlyToken(t *testing.T) {
 		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(),
 			&repo_model.Repository{ID: pr.HeadRepo.ID, IsPrivate: true}, "is_private"))
 
-		compareURL := "/api/v1/repos/" + pr.BaseRepo.FullName() + "/compare/" + pr.BaseBranch + "..." + pr.HeadRepo.OwnerName + ":" + pr.HeadBranch
+		compareBaseURL := "/api/v1/repos/" + pr.BaseRepo.FullName() + "/compare/" + pr.BaseBranch + "..."
+		compareURL := compareBaseURL + pr.HeadRepo.OwnerName + ":" + pr.HeadBranch
 		fullToken := getUserToken(t, user.Name, auth_model.AccessTokenScopeReadRepository)
 		MakeRequest(t, NewRequest(t, "GET", compareURL).AddTokenAuth(fullToken), http.StatusOK)
 
 		publicOnlyToken := getUserToken(t, user.Name, auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopePublicOnly)
-		MakeRequest(t, NewRequest(t, "GET", compareURL).AddTokenAuth(publicOnlyToken), http.StatusNotFound)
+		hiddenFork := MakeRequest(t, NewRequest(t, "GET", compareURL).AddTokenAuth(publicOnlyToken), http.StatusNotFound)
+		missingFork := MakeRequest(t, NewRequest(t, "GET", compareBaseURL+"user4:"+pr.HeadBranch).AddTokenAuth(publicOnlyToken), http.StatusNotFound)
+		assert.Equal(t, missingFork.Body.String(), hiddenFork.Body.String())
 	})
 }
 

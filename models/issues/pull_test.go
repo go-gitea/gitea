@@ -17,7 +17,6 @@ import (
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
-	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -391,7 +390,7 @@ func testCodeOwnerAbsolutePathPatterns(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		rules, _, _ := issues_model.GetCodeOwnersFromContent(t.Context(), c.content)
+		rules, _ := issues_model.GetCodeOwnersFromContent(t.Context(), c.content)
 		require.NotEmpty(t, rules)
 		rule := rules[0]
 		regexpMatched, _ := rule.Rule.MatchString(c.file)
@@ -404,7 +403,7 @@ func testCodeOwnerAbsolutePathPatterns(t *testing.T) {
 // cannot stall pull request processing through catastrophic regex backtracking:
 // each compiled rule must enforce a bounded match time.
 func testCodeOwnerPatternMatchTimeout(t *testing.T) {
-	rules, _, _ := issues_model.GetCodeOwnersFromContent(t.Context(), "(a+)+ @user5\n")
+	rules, _ := issues_model.GetCodeOwnersFromContent(t.Context(), "(a+)+ @user5\n")
 	require.Len(t, rules, 1)
 
 	maliciousInput := strings.Repeat("a", 30) + "X"
@@ -469,14 +468,14 @@ func testMigrateInsertPullRequests(t *testing.T) {
 }
 
 func testCodeOwnerSectionsAndAnnotations(t *testing.T) {
-	rules, warnings, _ := issues_model.GetCodeOwnersFromContent(t.Context(), "*.js @user5\n[Docs] @user1\n*.md\n")
+	rules, warnings := issues_model.GetCodeOwnersFromContent(t.Context(), "*.js @user5\n[Docs] @user1\n*.md\n")
 	require.Empty(t, warnings)
 	require.Len(t, rules, 2)
 	for _, rule := range rules {
 		assert.False(t, rule.ReviewRequest.Has())
 	}
 
-	rules, warnings, _ = issues_model.GetCodeOwnersFromContent(t.Context(), `## review-request=false # global
+	rules, warnings = issues_model.GetCodeOwnersFromContent(t.Context(), `## review-request=false # global
 *.js @user5 ## review-request=true # line
 [Documentation] @user1 ## review-request=true # section
 *.md
@@ -502,29 +501,18 @@ func testCodeOwnerSectionsAndAnnotations(t *testing.T) {
 	assert.False(t, match(rules[2], "other/docs/guide.md"))
 	assert.False(t, rules[3].ReviewRequest.Value())
 
-	rules, warnings, _ = issues_model.GetCodeOwnersFromContent(t.Context(), "*.js @user5 ## review-request=invalid\n*[ @user5\n")
+	rules, warnings = issues_model.GetCodeOwnersFromContent(t.Context(), "*.js @user5 ## review-request=invalid\n*[ @user5\n")
 	require.Len(t, rules, 1)
 	assert.False(t, rules[0].ReviewRequest.Has())
 	require.Len(t, warnings, 2)
 
-	rules, warnings, _ = issues_model.GetCodeOwnersFromContent(t.Context(), `file\#name @user5 ## review-request=false`)
+	rules, warnings = issues_model.GetCodeOwnersFromContent(t.Context(), `file\#name @user5 ## review-request=false`)
 	require.Empty(t, warnings)
 	require.Len(t, rules, 1)
 	assert.True(t, match(rules[0], "file#name"))
 	assert.False(t, rules[0].ReviewRequest.Value())
 
-	rules, warnings, _ = issues_model.GetCodeOwnersFromContent(t.Context(), strings.Repeat("a", 1025)+" @user5\n[Section] @user5 @nouser\nx\ny\n")
-	assert.Len(t, rules, 2)
-	assert.Equal(t, []string{
-		"Line: 1: incorrect codeowner pattern: longer than 1024 bytes",
-		"Line: 2: incorrect codeowner user: nouser",
-	}, warnings)
-
-	defer test.MockVariableValue(&issues_model.MaxCodeOwnerNames, 2)()
-	rules, _, err := issues_model.GetCodeOwnersFromContent(t.Context(), "* @user5 @org3/team1 @user5\n[Section] @org3/team1\nx\n")
-	require.NoError(t, err)
-	require.Len(t, rules, 2)
-	assert.Same(t, rules[0].Teams[0], rules[1].Teams[0])
-	_, _, err = issues_model.GetCodeOwnersFromContent(t.Context(), "* @user5 @org3/team1 @user1\n")
-	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
+	rules, warnings = issues_model.GetCodeOwnersFromContent(t.Context(), strings.Repeat("a", 1025)+" @user5\n")
+	assert.Empty(t, warnings)
+	assert.Len(t, rules, 1)
 }

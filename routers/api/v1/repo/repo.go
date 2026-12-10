@@ -26,7 +26,6 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/optional"
-	"gitea.dev/modules/regexplru"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -734,14 +733,8 @@ func updateRepoUnits(ctx *context.APIContext, opts api.EditRepoOption) error {
 			if opts.InternalTracker != nil && (opts.ExternalTracker.ExternalTrackerStyle == "" || opts.ExternalTracker.ExternalTrackerStyle == markup.IssueNameStyleNumeric) {
 				return util.ErrorWrap(util.ErrUnprocessableContent, "external tracker style Numeric is only used for internal tracker")
 			}
-			if len(opts.ExternalTracker.ExternalTrackerFormat) > markup.MaxExternalTrackerURLFormatLength {
-				return util.ErrorWrap(util.ErrUnprocessableContent, "external tracker URL format exceeds %d characters", markup.MaxExternalTrackerURLFormatLength)
-			}
 			if opts.ExternalTracker.ExternalTrackerFormat != "" && !validation.IsValidExternalTrackerURLFormat(opts.ExternalTracker.ExternalTrackerFormat) {
 				return util.ErrorWrap(util.ErrUnprocessableContent, "External tracker URL format not valid")
-			}
-			if opts.ExternalTracker.ExternalTrackerStyle == markup.IssueNameStyleRegexp && regexplru.IsTooComplex(opts.ExternalTracker.ExternalTrackerRegexpPattern) {
-				return util.ErrorWrap(util.ErrUnprocessableContent, "external tracker regexp pattern is too complex")
 			}
 
 			units = append(units, repo_model.RepoUnit{
@@ -1056,27 +1049,23 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 		}
 
 		authPassword := ""
-		authToken := ""
 		if opts.MirrorPassword != nil {
 			authPassword = *opts.MirrorPassword
-		}
-		if opts.MirrorToken != nil {
-			authToken = *opts.MirrorToken
 		}
 
 		if opts.MirrorPassword == nil && opts.MirrorToken == nil && remoteURL.User != nil && (authUsername == "" || authUsername == remoteURL.User.Username()) {
 			authPassword, _ = remoteURL.User.Password()
 		}
 
-		if authToken != "" {
-			authPassword = authToken
+		if opts.MirrorToken != nil && *opts.MirrorToken != "" {
+			authPassword = *opts.MirrorToken
 		}
 		if opts.MirrorUsername == nil && git.IsRemoteUsernameToken(remoteURL.User) {
 			authUsername, authPassword = authPassword, "" // keep a token stored as user name in its slot, Gogs before 0.13 reads it only there
 		}
 
-		// the stored credentials may only be sent to the git remote they were stored for, OriginalURL may name another address
-		remoteAddr := util.Iif(remoteURL.User != nil, git.SanitizeRemoteAddr(remoteURL.URL.String()), repo.OriginalURL)
+		// update the configured git remote, OriginalURL may name another address
+		remoteAddr := git.SanitizeRemoteAddr(remoteURL.String())
 
 		composedAddress, err := git.ParseRemoteAddr(remoteAddr, authUsername, authPassword)
 		if err == nil {

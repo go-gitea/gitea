@@ -57,11 +57,15 @@ func TestXRef_AddCrossReferences(t *testing.T) {
 	assert.Equal(t, references.XRefActionNone, ref.RefAction)
 
 	var manyRefs strings.Builder
-	for n := range 150 {
+	fmt.Fprintf(&manyRefs, "reopens #%[1]d, closes #%[1]d, mentions #%[1]d, ", itarget.Index)
+	for n := range 97 {
 		fmt.Fprintf(&manyRefs, "#%d ", 100000+n)
 	}
-	c = testCreateComment(t, 2, 1, manyRefs.String()+fmt.Sprintf("#%d", itarget.Index))
-	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: itarget.ID, RefCommentID: c.ID})
+	fmt.Fprintf(&manyRefs, "reopens #%[1]d, mentions #%[1]d, fixes #2", itarget.Index)
+	c = testCreateComment(t, 2, pr.ID, manyRefs.String())
+	ref = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: itarget.ID, RefCommentID: c.ID})
+	assert.Equal(t, references.XRefActionReopens, ref.RefAction)
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: 2, RefCommentID: c.ID})
 
 	// Issue #4 to test against
 	itarget = testCreateIssue(t, 3, 3, "title4", "content4", false)

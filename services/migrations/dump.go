@@ -410,6 +410,22 @@ func (g *RepositoryDumper) CreateComments(_ context.Context, comments ...*base.C
 	return g.createItems(g.commentDir(), g.commentFiles, commentsMap)
 }
 
+func fetchForkPullHead(ctx context.Context, gitRepo *git.Repository, remotes map[string]string, pr *base.PullRequest, headOwner string) error {
+	remote, ok := remotes[pr.Head.CloneURL]
+	if !ok {
+		remote = headOwner
+		if !git.IsValidRefPattern(remote) {
+			remote = "head-pr-" + strconv.FormatInt(pr.Number, 10)
+		}
+		if err := gitRepo.AddRemote(ctx, remote, pr.Head.CloneURL, true); err != nil {
+			return fmt.Errorf("fetchForkPullHead: AddRemote[%s]: %w", remote, err)
+		}
+		remotes[pr.Head.CloneURL] = remote
+	}
+	refspec := "+" + pr.Head.Ref + ":" + string(git.RefNameFromPullIndex(pr.Number))
+	return gitcmd.NewCommand("fetch", "--no-tags").AddDashesAndList(remote, refspec).WithRepo(gitRepo).RunWithStderr(ctx) // the mirror clone may hold a diverged pull ref
+}
+
 func (g *RepositoryDumper) handlePullRequest(ctx context.Context, pr *base.PullRequest) error {
 	// SECURITY: this pr must have been ensured safe
 	if !pr.EnsuredSafe {
@@ -475,37 +491,12 @@ func (g *RepositoryDumper) handlePullRequest(ctx context.Context, pr *base.PullR
 		return nil
 	}
 
-	// OK we want to fetch the current head from its CloneURL into the pull ref, never into a branch that Actions would trust
-
-	// 1. Is there a head clone URL available?
-	// 2. Is there a head ref available?
 	if pr.Head.CloneURL != "" && pr.Head.Ref != "" {
-		// 3. We need to create a remote for this clone url
-		// ... maybe we already have a name for this remote
-		remote, ok := g.prHeadCache[pr.Head.CloneURL]
-		if !ok {
-			// ... let's try ownername as a reasonable name
-			remote = oldHeadOwnerName
-			if !git.IsValidRefPattern(remote) {
-				// ... let's try something less nice
-				remote = "head-pr-" + strconv.FormatInt(pr.Number, 10)
-			}
-			// ... now add the remote
-			if err := g.gitRepo.AddRemote(ctx, remote, pr.Head.CloneURL, true); err != nil {
-				log.Error("PR #%d in %s/%s AddRemote[%s] failed: %v", pr.Number, g.repoOwner, g.repoName, remote, err)
-			} else {
-				g.prHeadCache[pr.Head.CloneURL] = remote
-				ok = true
-			}
-		}
-		if ok {
-			if _, _, err = gitcmd.NewCommand("fetch", "--no-tags").AddDashesAndList(remote, "+"+pr.Head.Ref+":"+pr.GetGitHeadRefName()).WithRepo(g.gitRepo).RunStdString(ctx); err != nil { // the mirror clone may hold a diverged pull ref
-				log.Error("Fetch branch from %s failed: %v", pr.Head.CloneURL, err)
-			}
+		if err := fetchForkPullHead(ctx, g.gitRepo, g.prHeadCache, pr, oldHeadOwnerName); err != nil {
+			log.Error("PR #%d in %s/%s unable to fetch head: %v", pr.Number, g.repoOwner, g.repoName, err)
 		}
 		pr.Head.Ref = git.SanitizeRefPattern(oldHeadOwnerName + "/" + pr.Head.Ref)
 
-		// 4. Now if pr.Head.SHA == "" we should recover this to the fetched head
 		if pr.Head.SHA == "" {
 			headSha, err := g.gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 			if err != nil {

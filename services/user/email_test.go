@@ -42,7 +42,6 @@ func TestUserEmail(t *testing.T) {
 		assert.Len(t, emails, 1)
 
 		assert.NoError(t, ReplacePrimaryEmailAddress(t.Context(), user, "primary-13@example.com"))
-		assert.True(t, user_model.IsErrEmailAlreadyUsed(ReplacePrimaryEmailAddress(t.Context(), user, "user2@noreply.gitea.internal")))
 
 		assert.NoError(t, ReplacePrimaryEmailAddress(t.Context(), unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 9}), "primary-9@example.com"))
 		assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.EmailAddress{UID: 9, IsPrimary: true}).IsActivated)

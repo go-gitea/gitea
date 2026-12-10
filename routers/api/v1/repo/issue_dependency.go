@@ -287,11 +287,9 @@ func GetIssueBlocks(ctx *context.APIContext) {
 		return
 	}
 
-	page := max(ctx.FormInt("page"), 1)
-	limit := convert.ToCorrectPageSize(ctx.FormInt("limit"))
-
-	skip := (page - 1) * limit
-	maxNum := page * limit
+	opts := utils.GetListOptions(ctx)
+	skip := (opts.Page - 1) * opts.PageSize
+	maxNum := opts.Page * opts.PageSize
 
 	deps, err := issue.BlockingDependencies(ctx)
 	if err != nil {

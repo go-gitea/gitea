@@ -322,6 +322,8 @@ func TestDequeueByActionsUser(t *testing.T) {
 	_, err := db.GetEngine(t.Context()).ID(entry.ID).Cols("enqueuer_id").Update(&pull_model.MergeQueueEntry{EnqueuerID: user_model.ActionsUserID})
 	require.NoError(t, err)
 	require.Error(t, Dequeue(t.Context(), user_model.NewActionsUser(), access_model.Permission{}, entry.PullRequest))
+	require.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: entry.PullRequest.BaseRepoID, RuleName: entry.PullRequest.BaseBranch, ProtectedBranchConfig: git_model.ProtectedBranchConfig{EnableMergeWhitelist: true, MergeWhitelistUserIDs: []int64{user_model.ActionsUserID}}}))
+	require.Error(t, Dequeue(t.Context(), user_model.NewActionsUser(), access_model.Permission{}, entry.PullRequest))
 	var pullsWriter access_model.Permission
 	pullsWriter.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypePullRequests}}, perm.AccessModeWrite)
 	require.NoError(t, Dequeue(t.Context(), user_model.NewActionsUser(), pullsWriter, entry.PullRequest))

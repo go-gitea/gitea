@@ -193,7 +193,7 @@ func requiredStatusContextGlobs(ctx context.Context, repo *repo_model.Repository
 	contexts.AddMultiple(pull_service.MergeQueueRequiredContexts(required)...)
 	globs := make([]glob.Glob, 0, len(contexts))
 	for c := range contexts {
-		if gp, err := glob.CompileBounded(c); err != nil {
+		if gp, err := glob.Compile(c); err != nil {
 			log.Error("glob.Compile %q: %v", c, err)
 		} else {
 			globs = append(globs, gp)

@@ -213,29 +213,6 @@ func Compile(pattern string, separators ...rune) (Glob, error) {
 	return initGlobCompiler(&globCompiler{}, pattern, separators)
 }
 
-// MaxBoundedLength bounds CompileBounded, as a match costs about pattern length × input length
-const MaxBoundedLength = 1024
-
-type literal string
-
-func (l literal) Match(s string) bool { return string(l) == s }
-
-type bounded struct{ Glob }
-
-func (b bounded) Match(s string) bool { return len(s) <= MaxBoundedLength && b.Glob.Match(s) }
-
-// CompileBounded is Compile for user-provided patterns and inputs, which only match an identical string past MaxBoundedLength
-func CompileBounded(pattern string, separators ...rune) (Glob, error) {
-	if len(pattern) > MaxBoundedLength {
-		return literal(pattern), nil
-	}
-	g, err := Compile(pattern, separators...)
-	if err != nil {
-		return nil, err
-	}
-	return bounded{g}, nil
-}
-
 func CompileToRegexp(pattern string, separators ...rune) (*regexp.Regexp, error) {
 	compiler := &globCompiler{}
 	if _, err := initGlobCompiler(compiler, pattern, separators); err != nil {

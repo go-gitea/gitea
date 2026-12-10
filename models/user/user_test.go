@@ -88,7 +88,8 @@ func TestUserEmails(t *testing.T) {
 		}
 
 		t.Run("ManyEmails", func(t *testing.T) {
-			emails := []string{"user4@example.com", "user2@" + setting.Service.NoReplyAddress}
+			unassignedNoReply := "99999+user4@" + setting.Service.NoReplyAddress
+			emails := []string{"user4@example.com", "user2@" + setting.Service.NoReplyAddress, unassignedNoReply}
 			for i := range 32767 {
 				emails = append(emails, fmt.Sprintf("u%d@%s", i, setting.Service.NoReplyAddress))
 			}
@@ -96,6 +97,7 @@ func TestUserEmails(t *testing.T) {
 			require.NoError(t, err)
 			assert.EqualValues(t, 4, m.GetByEmail(emails[0]).ID)
 			assert.EqualValues(t, 2, m.GetByEmail(emails[1]).ID)
+			assert.Nil(t, m.GetByEmail(unassignedNoReply))
 		})
 
 		t.Run("NoReplyConflict", func(t *testing.T) {

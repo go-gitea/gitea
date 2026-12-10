@@ -32,19 +32,23 @@ func CamoEncode(link string) string {
 }
 
 func camoHandleLink(link string) string {
-	if setting.Camo.Enabled {
-		link = strings.TrimSpace(link) // the sanitizer trims it too, so the browser loads the trimmed link
-		absLink := link
-		if httplib.IsSchemeRelativeURL(link) {
-			appScheme, _, _ := strings.Cut(setting.AppURL, "//")
-			absLink = appScheme + "//" + link[2:]
-		}
-		lnkURL, err := url.Parse(absLink)
-		if err != nil && !strings.HasPrefix(absLink, "data:") || // browsers still load some unparsable links, and the sanitizer doesn't check "srcset"
-			err == nil && (lnkURL.Scheme == "http" || lnkURL.Scheme == "https") && !strings.HasPrefix(absLink, setting.AppURL) &&
-				(setting.Camo.Always || lnkURL.Scheme != "https") {
-			return CamoEncode(absLink)
-		}
+	if !setting.Camo.Enabled {
+		return link
+	}
+	link = strings.TrimSpace(link) // the sanitizer trims it too, so the browser loads the trimmed link
+	if httplib.IsSchemeRelativeURL(link) {
+		appScheme, _, _ := strings.Cut(setting.AppURL, "//")
+		link = appScheme + "//" + link[2:]
+	}
+	if strings.HasPrefix(link, "data:") || strings.HasPrefix(link, setting.AppURL) {
+		return link
+	}
+	lnkURL, err := url.Parse(link)
+	if err != nil {
+		return CamoEncode(link) // browsers still load some unparsable links, and the sanitizer doesn't check "srcset"
+	}
+	if lnkURL.Scheme == "http" || (lnkURL.Scheme == "https" && setting.Camo.Always) {
+		return CamoEncode(link)
 	}
 	return link
 }

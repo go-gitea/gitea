@@ -74,13 +74,9 @@ func TestSource(t *testing.T) {
 
 		t.Run("expired", func(t *testing.T) {
 			for range 2 {
-				assert.NoError(t, source.refresh(t.Context(), provider, &user_model.ExternalLoginUser{
-					ExternalID:    "external",
-					UserID:        user.ID,
-					LoginSourceID: user.LoginSource,
-					AccessToken:   "token",
-					RefreshToken:  "expired",
-				}))
+				e.AccessToken = "token"
+				e.RefreshToken = "expired"
+				assert.NoError(t, source.refresh(t.Context(), provider, e))
 			}
 			unittest.AssertCount(t, &audit_model.Event{Action: audit_model.UserActive, ScopeID: user.ID, ActorID: user_model.AuthSourceUserID}, 1)
 

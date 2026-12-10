@@ -291,21 +291,12 @@ func getRepoWatchersIDs(ctx context.Context, repoID int64, watchType WatchType, 
 	return ids, sess.Select("user_id").Find(&ids)
 }
 
-// GetRepoWatchers returns range of users watching given repository and visible to the viewer.
-func GetRepoWatchers(ctx context.Context, repoID int64, viewer *user_model.User, opts db.ListOptions) ([]*user_model.User, error) {
+// GetRepoWatchers returns range of users watching given repository and visible to the viewer, and their total count.
+func GetRepoWatchers(ctx context.Context, repoID int64, viewer *user_model.User, opts db.ListOptions) ([]*user_model.User, int64, error) {
 	sess := db.GetEngine(ctx).Where("watch.repo_id=?", repoID).
 		Join("LEFT", "watch", "`user`.id=`watch`.user_id").
-		And("`watch`.mode<>?", WatchModeDont).
-		And(user_model.IsUserVisibleToViewerCond(viewer))
-	if opts.Page > 0 {
-		db.SetSessionPagination(sess, &opts)
-		users := make([]*user_model.User, 0, opts.PageSize)
-
-		return users, sess.Find(&users)
-	}
-
-	users := make([]*user_model.User, 0, 8)
-	return users, sess.Find(&users)
+		And("`watch`.mode<>?", WatchModeDont)
+	return user_model.FindVisibleUsers(sess, viewer, opts)
 }
 
 // WatchIfAuto subscribes to repo if AutoWatchOnChanges is set

@@ -68,63 +68,24 @@ func CommitTree(ctx context.Context, repo RepositoryFacade, author, committer *S
 	return NewIDFromString(strings.TrimSpace(stdout))
 }
 
-func (repo *Repository) getTree(ctx context.Context, id ObjectID) (*Tree, error) {
+func (repo *Repository) getTree(_ctx context.Context, id ObjectID) (*Tree, error) {
 	batch, cancel, err := repo.CatFileBatch()
 	if err != nil {
 		return nil, err
 	}
 	defer cancel()
 
-	info, rd, err := batch.QueryContent(id.String())
+	info, err := batch.QueryInfo(id.String() + "^{tree}")
+	if IsErrNotExist(err) {
+		return nil, ErrNotExist{ID: id.String()}
+	} else if err != nil {
+		return nil, err
+	}
+	treeID, err := NewIDFromString(info.ID)
 	if err != nil {
 		return nil, err
 	}
-
-	// only the header of a tag or commit is needed, its message can be huge
-	for info.Type == "tag" {
-		objectID, err := ReadTagObjectID(rd, info.Size)
-		if err != nil {
-			return nil, err
-		}
-		if id, err = NewIDFromString(objectID); err != nil {
-			return nil, err
-		}
-		if info, rd, err = batch.QueryContent(id.String()); err != nil {
-			return nil, err
-		}
-	}
-
-	switch info.Type {
-	case "commit":
-		treeID, err := ReadTreeID(rd, info.Size)
-		if err != nil {
-			return nil, err
-		}
-		id, err := NewIDFromString(treeID)
-		if err != nil {
-			return nil, err
-		}
-		return newTree(id), nil
-	case "tree":
-		tree := newTree(id)
-		objectFormat, err := repo.GetObjectFormat(ctx)
-		if err != nil {
-			return nil, err
-		}
-		tree.entries, err = catBatchParseTreeEntries(objectFormat, tree, rd, info.Size)
-		if err != nil {
-			return nil, err
-		}
-		tree.entriesParsed = true
-		return tree, nil
-	default:
-		if err := DiscardFull(rd, info.Size+1); err != nil {
-			return nil, err
-		}
-		return nil, ErrNotExist{
-			ID: id.String(),
-		}
-	}
+	return newTree(treeID), nil
 }
 
 // GetTree find the tree object in the repository.

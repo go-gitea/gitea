@@ -30,29 +30,22 @@ var (
 // This function is only for generating new repos based on existing template, it fails if the template is too large to check out.
 func GetTemplateSubmoduleCommits(ctx context.Context, repo RepositoryFacade) (submoduleCommits []TemplateSubmoduleCommit, _ error) {
 	files, size := 0, int64(0)
-	cmd := gitcmd.NewCommand("ls-tree", "-r", "--long", "--", "HEAD")
-	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
-	defer stdoutReaderClose()
-	err := cmd.WithRepo(repo).
-		WithPipelineFunc(func(ctx gitcmd.Context) error {
-			scanner := bufio.NewScanner(stdoutReader)
-			for scanner.Scan() {
-				entry, err := parseLsTreeLine(scanner.Bytes())
-				if err != nil {
-					return err
-				}
-				files++
-				size += entry.Size.Value()
-				if files > templateMaxFiles || size > TemplateMaxSize {
-					return ctx.CancelPipeline(ErrTemplateTooLarge)
-				}
-				if entry.EntryMode == EntryModeCommit {
-					submoduleCommits = append(submoduleCommits, TemplateSubmoduleCommit{Path: entry.Name, Commit: entry.ID.String()})
-				}
-			}
-			return scanner.Err()
-		}).
-		RunWithStderr(ctx)
+	cmd := gitcmd.NewCommand("ls-tree", "-r", "--long", "--", "HEAD").WithRepo(repo)
+	err := gitcmd.RunWithScannerSplit(ctx, cmd, bufio.ScanLines, func(ctx gitcmd.Context, line []byte) error {
+		entry, err := parseLsTreeLine(line)
+		if err != nil {
+			return err
+		}
+		files++
+		size += entry.Size.Value()
+		if files > templateMaxFiles || size > TemplateMaxSize {
+			return ctx.CancelPipeline(ErrTemplateTooLarge)
+		}
+		if entry.EntryMode == EntryModeCommit {
+			submoduleCommits = append(submoduleCommits, TemplateSubmoduleCommit{Path: entry.Name, Commit: entry.ID.String()})
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, fmt.Errorf("GetTemplateSubmoduleCommits: error running git ls-tree: %w", err)
 	}

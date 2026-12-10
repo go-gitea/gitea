@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"html/template"
 	"io"
+	"slices"
 
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
@@ -43,31 +44,17 @@ func (p *finalProcessor) Close() error {
 	buf := p.buf.Bytes() // no streaming by design, detecting HTML needs the whole content
 	buf = bytes.ReplaceAll(buf, []byte(` data-attr-class="`+p.renderInternal.secureIDPrefix), []byte(` class="`))
 
-	tmp := bytes.TrimSpace(buf)
-	isLikelyHTML := len(tmp) != 0 && tmp[0] == '<' && tmp[len(tmp)-1] == '>' && bytes.Index(tmp, []byte(`</`)) > 0
-	if !isLikelyHTML {
-		// not HTML, write back directly
-		_, err := p.output.Write(buf)
-		return err
-	}
-
-	// add our extra head HTML into output
-	headBytes := []byte("<head>")
-	posHead := bytes.Index(buf, headBytes)
-	var part1, part2 []byte
-	if posHead >= 0 {
-		part1, part2 = buf[:posHead+len(headBytes)], buf[posHead+len(headBytes):]
-	} else {
-		part1, part2 = nil, buf
-	}
-	if len(part1) > 0 {
-		if _, err := p.output.Write(part1); err != nil {
-			return err
+	if p.extraHeadHTML != "" {
+		trimmed := bytes.TrimSpace(buf)
+		if len(trimmed) != 0 && trimmed[0] == '<' && trimmed[len(trimmed)-1] == '>' && bytes.Index(trimmed, []byte(`</`)) > 0 {
+			const head = "<head>"
+			insertAt := 0
+			if pos := bytes.Index(buf, []byte(head)); pos >= 0 {
+				insertAt = pos + len(head)
+			}
+			buf = slices.Insert(buf, insertAt, []byte(p.extraHeadHTML)...)
 		}
 	}
-	if _, err := io.WriteString(p.output, string(p.extraHeadHTML)); err != nil {
-		return err
-	}
-	_, err := p.output.Write(part2)
+	_, err := p.output.Write(buf)
 	return err
 }

@@ -144,7 +144,7 @@ func TestParsePackage(t *testing.T) {
 
 	t.Run("Valid", func(t *testing.T) {
 		filename := fmt.Sprintf("%s-%s.tgz", packageFullName, packageVersion)
-		b, _ := json.Marshal(packageUpload{
+		upload := packageUpload{
 			PackageMetadata: PackageMetadata{
 				ID:   packageFullName,
 				Name: packageFullName,
@@ -181,8 +181,9 @@ func TestParsePackage(t *testing.T) {
 					Data: "{}",
 				},
 			},
-		})
+		}
 
+		b, _ := json.Marshal(upload)
 		p, _, err := ParseUpload(bytes.NewReader(b))
 		assert.NotNil(t, p)
 		assert.NoError(t, err)
@@ -192,8 +193,7 @@ func TestParsePackage(t *testing.T) {
 		assert.Equal(t, []string{packageTag}, p.DistTags)
 		assert.Equal(t, strings.ToLower(fmt.Sprintf("%s-%s.tgz", packageName, packageVersion)), p.Filename)
 		assert.Equal(t, fmt.Sprintf("%s/-/%s-%s.tgz", packageFullName, packageName, packageVersion), p.Metadata.GiteaTarballPath)
-		b, _ = base64.StdEncoding.DecodeString(data)
-		assert.Equal(t, b, p.Data)
+		assert.Equal(t, dataBytes, p.Data)
 		assert.Equal(t, packageName, p.Metadata.Name)
 		assert.Equal(t, packageScope, p.Metadata.Scope)
 		assert.Equal(t, packageDescription, p.Metadata.Description)
@@ -207,37 +207,24 @@ func TestParsePackage(t *testing.T) {
 		assert.Equal(t, repository.Type, p.Metadata.Repository.Type)
 		assert.Equal(t, repository.URL, p.Metadata.Repository.URL)
 		assert.Equal(t, repository.Directory, p.Metadata.Repository.Directory)
-	})
 
-	t.Run("Limits", func(t *testing.T) {
-		upload := &packageUpload{
-			PackageMetadata: PackageMetadata{
-				DistTags: map[string]string{},
-				Versions: map[string]*PackageMetadataVersion{
-					packageVersion: {
-						Name:       packageFullName,
-						Version:    packageVersion,
-						Readme:     strings.Repeat("a", maxReadmeSize+1),
-						Repository: Repository{URL: repository.URL, Directory: strings.Repeat("a", maxRepositoryDirectoryLength+1)},
-						Dist:       PackageDistribution{Integrity: integrity},
-					},
-				},
-			},
-			Attachments: map[string]*PackageAttachment{"foo": {Data: data}},
-		}
-		for i := range maxUploadDistTags {
-			upload.DistTags[fmt.Sprintf("tag%d", i)] = packageVersion
-		}
+		t.Run("Limits", func(t *testing.T) {
+			upload.Versions[packageVersion].Readme = strings.Repeat("a", maxReadmeSize+1)
+			upload.Versions[packageVersion].Repository.Directory = strings.Repeat("a", maxRepositoryDirectoryLength+1)
+			for i := 1; i < maxUploadDistTags; i++ {
+				upload.DistTags[fmt.Sprintf("tag%d", i)] = packageVersion
+			}
 
-		p, err := parseUploadPackage(upload)
-		require.NoError(t, err)
-		assert.Len(t, p.Metadata.Readme, maxReadmeSize)
-		assert.Equal(t, repository.URL, p.Metadata.Repository.URL)
-		assert.Empty(t, p.Metadata.Repository.Directory)
+			p, err := parseUploadPackage(&upload)
+			require.NoError(t, err)
+			assert.Len(t, p.Metadata.Readme, maxReadmeSize)
+			assert.Equal(t, repository.URL, p.Metadata.Repository.URL)
+			assert.Empty(t, p.Metadata.Repository.Directory)
 
-		upload.DistTags["latest"] = packageVersion
-		_, err = parseUploadPackage(upload)
-		assert.EqualError(t, err, "too many dist-tags")
+			upload.DistTags["extra"] = packageVersion
+			_, err = parseUploadPackage(&upload)
+			assert.EqualError(t, err, "too many dist-tags")
+		})
 	})
 
 	t.Run("ValidLicenseMap", func(t *testing.T) {
@@ -424,12 +411,12 @@ func TestParseUpload(t *testing.T) {
 	pkg := "@scope/test-package"
 
 	t.Run("dispatches deprecate on missing _attachments", func(t *testing.T) {
-		body := fmt.Sprintf(`{"name":%q,"versions":{"1.0.0":{"deprecated":"gone"},"1.0.1":{"deprecated":""},"1.0.2":{},"1.0.3":null}}`, pkg)
+		body := fmt.Sprintf(`{"name":%q,"versions":{"1.0.0-RC.1":{"deprecated":"gone"},"1.0.1":{"deprecated":""},"1.0.2":{},"1.0.3":null,"1.0.4":{"deprecated":null}}}`, pkg)
 		p, dep, err := ParseUpload(strings.NewReader(body))
 		require.NoError(t, err)
 		assert.Nil(t, p)
 		require.NotNil(t, dep)
-		assert.Equal(t, map[string]string{"1.0.0": "gone", "1.0.1": ""}, dep.Versions)
+		assert.Equal(t, map[string]string{"1.0.0-rc.1": "gone", "1.0.1": "", "1.0.4": ""}, dep.Versions)
 	})
 }
 

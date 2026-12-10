@@ -137,6 +137,7 @@ func TestMathRender(t *testing.T) {
 	}
 	assert.Contains(t, render("$"+strings.Repeat("`", 20)+" "+strings.Repeat("`", 10)+" "+strings.Repeat("`", 20)+"$"), "language-math")
 	assert.NotContains(t, render("$"+strings.Repeat("`", 2000)+" "+strings.Repeat("`", 1000)+" "+strings.Repeat("`", 2000)+"$"), "language-math")
+	assert.Contains(t, render(strings.Repeat("costs $10, ", 110*1024)+"\n\n$a$"), "language-math")
 }
 
 func TestMathRenderBlockIndent(t *testing.T) {

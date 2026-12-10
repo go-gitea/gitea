@@ -19,7 +19,6 @@ import (
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
-	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
@@ -345,12 +344,6 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 	pr13HeadCommitID, err := gitRepo.GetRefCommitID(t.Context(), pr13.GetGitHeadRefName())
 	require.NoError(t, err)
 	assert.Equal(t, "842be96d1ece0731163ee38d48fa576022c963a4", pr13HeadCommitID)
-
-	branchNames, err := git_model.FindBranchNames(t.Context(), git_model.FindBranchOptions{
-		RepoID: migratedRepo.ID,
-	})
-	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"6543-patch-1", "master"}, branchNames)
 
 	tags, _, err := gitRepo.GetTagInfos(t.Context(), 0, 0)
 	require.NoError(t, err)

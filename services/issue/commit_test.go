@@ -4,8 +4,6 @@
 package issue
 
 import (
-	"fmt"
-	"strings"
 	"testing"
 
 	activities_model "gitea.dev/models/activities"
@@ -70,16 +68,12 @@ func TestUpdateIssuesCommit(t *testing.T) {
 	unittest.AssertExistsAndLoadBean(t, issueBean, "is_closed=1")
 	unittest.CheckConsistencyFor(t, &activities_model.Action{})
 
-	var manyRefs strings.Builder
-	for i := range maxPushReferenceLookups - 3 {
-		fmt.Fprintf(&manyRefs, "#%d ", 10000+i)
-	}
+	pushLookups := maxPushReferenceLookups - 3
 	pushCommits = []*repository.PushCommit{
 		{Sha1: "bcdef0", Message: "#1 #1"},
-		{Sha1: "bcdef1", Message: manyRefs.String() + "#1"},
+		{Sha1: "bcdef1", Message: "#10000 #1"},
 		{Sha1: "bcdef2", Message: "#1"},
 	}
-	pushLookups := 1
 	assert.NoError(t, UpdateIssuesCommit(t.Context(), user, repo, pushCommits, repo.DefaultBranch, &pushLookups))
 	assert.Equal(t, maxPushReferenceLookups, pushLookups)
 	for i, count := range []int{1, 1, 0} {

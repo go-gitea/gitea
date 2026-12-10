@@ -193,12 +193,6 @@ func TestGlob(t *testing.T) {
 
 	_, err := Compile(strings.Repeat("{", maxGroupDepth+1))
 	require.ErrorContains(t, err, "nests too deeply")
-
-	long := "[a]" + strings.Repeat("x", MaxBoundedLength-2)
-	g, err := CompileBounded(long)
-	require.NoError(t, err)
-	assert.True(t, g.Match(long))
-	assert.False(t, g.Match("a"+strings.Repeat("x", MaxBoundedLength-2)))
 }
 
 func TestQuoteMeta(t *testing.T) {

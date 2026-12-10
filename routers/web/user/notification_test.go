@@ -46,14 +46,12 @@ func TestFilterNotificationsByRepoAccess(t *testing.T) {
 	assert.EqualValues(t, 2, filtered[0].ID)
 }
 
-func TestNotificationsPerPageLimit(t *testing.T) {
+func TestNotificationsPageSize(t *testing.T) {
 	require.NoError(t, unittest.LoadFixtures())
-	defer test.MockVariableValue(&setting.API.MaxResponseItems, 1)()
-
-	ctx, _ := contexttest.MockContext(t, "notifications?perPage=100")
+	ctx, _ := contexttest.MockContext(t, "notifications?perPage=1")
 	contexttest.LoadUser(t, ctx, 2)
 	prepareUserNotificationsData(ctx)
-	assert.Len(t, ctx.Data["Notifications"], 1)
+	assert.Len(t, ctx.Data["Notifications"], 3)
 }
 
 func TestNotificationSubscriptionsRepoAccess(t *testing.T) {

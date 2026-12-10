@@ -19,11 +19,10 @@ import (
 )
 
 var (
-	ErrMissingPubspecFile   = util.NewInvalidArgumentErrorf("Pubspec file is missing")
-	ErrPubspecFileTooLarge  = util.NewInvalidArgumentErrorf("Pubspec file is too large")
-	ErrMultiplePubspecFiles = util.NewInvalidArgumentErrorf("package contains multiple Pubspec files")
-	ErrInvalidName          = util.NewInvalidArgumentErrorf("package name is invalid")
-	ErrInvalidVersion       = util.NewInvalidArgumentErrorf("package version is invalid")
+	ErrMissingPubspecFile  = util.NewInvalidArgumentErrorf("Pubspec file is missing")
+	ErrPubspecFileTooLarge = util.NewInvalidArgumentErrorf("Pubspec file is too large")
+	ErrInvalidName         = util.NewInvalidArgumentErrorf("package name is invalid")
+	ErrInvalidVersion      = util.NewInvalidArgumentErrorf("package version is invalid")
 )
 
 var namePattern = sync.OnceValue(func() *regexp.Regexp {
@@ -82,10 +81,7 @@ func ParsePackage(r packages.SizedReader) (*Package, error) {
 			continue
 		}
 
-		if hd.Name == "pubspec.yaml" {
-			if p != nil {
-				return nil, ErrMultiplePubspecFiles
-			}
+		if p == nil && hd.Name == "pubspec.yaml" {
 			if hd.Size > maxPubspecFileSize {
 				return nil, ErrPubspecFileTooLarge
 			}

@@ -4,7 +4,6 @@
 package conan
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,7 +34,6 @@ func TestNewRecipeReference(t *testing.T) {
 		{"name", "1.0", "_", "_", "0", true},
 		{"name", "1.0", "", "", "0", true},
 		{"name", "1.0.0q", "", "", "0", true},
-		{"name", strings.Repeat("1", 256), "", "", "0", false},
 		{"name", "1.0", "", "", "000000000000000000000000000000000000000000000000000000000000", false},
 	}
 

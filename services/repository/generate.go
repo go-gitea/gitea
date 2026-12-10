@@ -93,11 +93,7 @@ func generateExpansionMap(ctx context.Context, templateRepo, generateRepo *repo_
 }
 
 // the template author controls globs and paths, one match costs up to "glob length * path length"
-const (
-	giteaTemplateMaxGlobCount  = 100
-	giteaTemplateMaxGlobLength = 255
-	giteaTemplateMatchBudget   = 5 * time.Second
-)
+const giteaTemplateMatchBudget = 5 * time.Second
 
 type giteaTemplateFileMatcher struct {
 	relPath      string
@@ -110,10 +106,6 @@ func newGiteaTemplateFileMatcher(relPath string, content []byte) *giteaTemplateF
 	gt := &giteaTemplateFileMatcher{relPath: relPath}
 	scanner := bufio.NewScanner(bytes.NewReader(content))
 	addGlob := func(globs *[]glob.Glob, pattern string) {
-		if len(pattern) > giteaTemplateMaxGlobLength || len(gt.globsExpand)+len(gt.globsExclude) >= giteaTemplateMaxGlobCount {
-			log.Debug("Too long or too many gitea template glob expressions (skipped): %d bytes", len(pattern))
-			return
-		}
 		g, err := glob.Compile(pattern, '/')
 		if err != nil {
 			log.Debug("Invalid gitea template glob expression %q (skipped): %v", pattern, err)

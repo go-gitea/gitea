@@ -16,7 +16,6 @@ import (
 
 	"gitea.dev/models/gituser"
 	"gitea.dev/modules/charset"
-	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/languagestats"
 	"gitea.dev/modules/highlight"
@@ -118,44 +117,25 @@ type blameResult struct {
 }
 
 func performBlame(ctx *context.Context, bypassBlameIgnore bool) (*blameResult, error) {
-	repo := ctx.Repo.Repository
-	gitRepo := ctx.Repo.GitRepo
-	commit := ctx.Repo.Commit
-	file := ctx.Repo.TreePath
-	objectFormat := ctx.Repo.GetObjectFormat()
-
-	blameReader, err := git.CreateBlameReader(ctx, objectFormat, repo, gitRepo, commit, file, bypassBlameIgnore)
-	if err != nil {
-		return nil, err
-	}
-
-	r := &blameResult{}
-	if err := fillBlameResult(blameReader, r); err != nil {
-		return r, errors.Join(err, blameReader.Close())
-	}
-
-	err = blameReader.Close()
-	if err != nil {
-		if len(r.Parts) == 0 && r.UsesIgnoreRevs && !errors.Is(err, gocontext.DeadlineExceeded) {
-			// try again without ignored revs
-
-			blameReader, err = git.CreateBlameReader(ctx, objectFormat, repo, gitRepo, commit, file, true)
-			if err != nil {
-				return nil, err
-			}
-
-			r := &blameResult{
-				FaultyIgnoreRevsFile: true,
-			}
-			if err := fillBlameResult(blameReader, r); err != nil {
-				return nil, errors.Join(err, blameReader.Close())
-			}
-
-			return r, blameReader.Close()
+	repo := ctx.Repo
+	for retrying := false; ; retrying = true {
+		blameReader, err := git.CreateBlameReader(ctx, repo.GetObjectFormat(), repo.Repository, repo.GitRepo, repo.Commit, repo.TreePath, bypassBlameIgnore || retrying)
+		if err != nil {
+			return nil, err
 		}
-		return r, err
+		result := &blameResult{FaultyIgnoreRevsFile: retrying}
+		fillErr := fillBlameResult(blameReader, result)
+		closeErr := blameReader.Close()
+		if fillErr != nil {
+			if retrying {
+				result = nil
+			}
+			return result, errors.Join(fillErr, closeErr)
+		}
+		if closeErr == nil || retrying || len(result.Parts) != 0 || !result.UsesIgnoreRevs || errors.Is(closeErr, gocontext.DeadlineExceeded) {
+			return result, closeErr
+		}
 	}
-	return r, nil
 }
 
 func fillBlameResult(br *git.BlameReader, r *blameResult) error {
@@ -189,24 +169,19 @@ func fillBlameResult(br *git.BlameReader, r *blameResult) error {
 }
 
 func processBlameParts(ctx *context.Context, blameParts []*git.BlamePart) map[string]*gituser.UserCommit {
-	// store commit data by SHA to look up avatar info etc
 	commitNames := make(map[string]*gituser.UserCommit)
-	commits := make([]*git.Commit, 0, len(blameParts))
-	handledCommits := make(container.Set[string])
+	var commits []*git.Commit
 
 	for _, part := range blameParts {
-		sha := part.Sha
-		if !handledCommits.Add(sha) {
+		if _, seen := commitNames[part.Sha]; seen {
 			continue
 		}
-
-		// find the blamePart commit, to look up parent & email address for avatars
-		commit, err := ctx.Repo.GitRepo.GetCommit(ctx, sha)
+		commit, err := ctx.Repo.GitRepo.GetCommit(ctx, part.Sha)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return nil
 		}
-
+		commitNames[part.Sha] = nil
 		commits = append(commits, commit)
 	}
 

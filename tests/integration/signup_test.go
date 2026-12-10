@@ -199,9 +199,11 @@ func TestActivateDeactivatedAccount(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	defer test.MockVariableValue(&setting.Service.RegisterEmailConfirm, true)()
 
-	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user9"})
-	require.NoError(t, user_service.UpdateUser(t.Context(), user, &user_service.UpdateOptions{IsActive: optional.Some(true)}))
-	assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.EmailAddress{UID: user.ID, IsPrimary: true}).IsActivated)
+	unverifiedUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user11"})
+	require.NoError(t, user_service.UpdateUser(t.Context(), unverifiedUser, &user_service.UpdateOptions{IsActive: optional.Some(false)}))
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.EmailAddress{UID: unverifiedUser.ID, IsPrimary: true}).IsActivated)
+
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
 	require.NoError(t, user_service.UpdateUser(t.Context(), user, &user_service.UpdateOptions{IsActive: optional.Some(false)}))
 	session := loginUser(t, user.Name)
 	user = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: user.ID})
@@ -210,7 +212,7 @@ func TestActivateDeactivatedAccount(t *testing.T) {
 	for _, req := range []*RequestWrapper{
 		NewRequest(t, "GET", "/user/settings"),
 		NewRequest(t, "GET", "/user/activate"),
-		NewRequestWithValues(t, "POST", "/user/activate", map[string]string{"change_email": "user9-changed@example.com"}),
+		NewRequestWithValues(t, "POST", "/user/activate", map[string]string{"change_email": "user2-changed@example.com"}),
 		NewRequestWithValues(t, "POST", "/user/activate", map[string]string{"code": activationCode, "password": userPassword}),
 	} {
 		assert.Contains(t, session.MakeRequest(t, req, http.StatusOK).Body.String(), "Sign-In Prohibited")

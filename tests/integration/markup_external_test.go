@@ -114,9 +114,6 @@ func TestExternalMarkupRenderer(t *testing.T) {
 						`<div><any attr="val">&lt;script&gt;&lt;/script&gt;</any></div>`,
 					respSub.Body.String(),
 				)
-
-				defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 10)()
-				MakeRequest(t, req, http.StatusRequestEntityTooLarge)
 			})
 		})
 

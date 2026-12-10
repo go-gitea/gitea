@@ -62,7 +62,7 @@ func ReplacePrimaryEmailAddress(ctx context.Context, u *user_model.User, emailSt
 			IsActivated: u.IsActive || primary.IsActivated, // keep a pending account pending until its owner confirms the address
 			IsPrimary:   true,
 		}
-		if _, err := user_model.InsertEmailAddress(ctx, newEmail); err != nil {
+		if err := user_model.InsertEmailAddress(ctx, newEmail); err != nil {
 			return err
 		}
 
@@ -105,7 +105,7 @@ func AddEmailAddresses(ctx context.Context, u *user_model.User, emailsToAdd []st
 				IsActivated: !setting.Service.RegisterEmailConfirm,
 				IsPrimary:   false,
 			}
-			if _, err := user_model.InsertEmailAddress(ctx, email); err != nil {
+			if err := user_model.InsertEmailAddress(ctx, email); err != nil {
 				return err
 			}
 

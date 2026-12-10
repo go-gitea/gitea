@@ -80,14 +80,9 @@ func newWorkflowBadgeTestContext(t *testing.T) *web_context.Context {
 func TestActionRunListData(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 	t.Run("preparePartialRefreshRuns", func(t *testing.T) {
-		ctx, _ := contexttest.MockContext(t, "user5/repo4/actions")
+		ctx, _ := contexttest.MockContext(t, "user5/repo4/actions?limit=2&run_ids=792,791,793")
 		contexttest.LoadRepo(t, ctx, 4)
-		d := &actionRunListData{refreshRunIDs: []int64{791, 792}}
-		d.preparePartialRefreshRuns(ctx)
-		assert.Equal(t, []int64{791, 792}, []int64{d.ActionRuns[0].ID, d.ActionRuns[1].ID})
-		defer test.MockVariableValue(&setting.API.MaxResponseItems, 2)()
-		defer test.MockVariableValue(&setting.API.DefaultPagingNum, 3)()
-		d = &actionRunListData{refreshRunIDs: []int64{792, 792, 791, 793}}
+		d := prepareWorkflowList(ctx, "")
 		d.preparePartialRefreshRuns(ctx)
 		require.Len(t, d.ActionRuns, 2)
 		assert.Equal(t, []int64{792, 791}, []int64{d.ActionRuns[0].ID, d.ActionRuns[1].ID})
