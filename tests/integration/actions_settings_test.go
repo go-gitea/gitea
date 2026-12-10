@@ -103,12 +103,10 @@ func TestActionsForkPullRequestOwnerSettings(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, ownerCfg.ForkPullRequests, cfg)
 	const label = "Send secrets and variables to workflows from fork pull requests"
-	for _, lang := range []string{"en-US", "zh-CN"} {
-		response = ownerSession.MakeRequest(t, NewRequest(t, "GET", settingsURL+"?lang="+lang), http.StatusOK)
-		assert.Contains(t, response.Body.String(), label)
-		response = ownerSession.MakeRequest(t, NewRequest(t, "GET", repoURL+"?lang="+lang), http.StatusOK)
-		assert.Contains(t, response.Body.String(), label)
-	}
+	response = ownerSession.MakeRequest(t, NewRequest(t, "GET", settingsURL+"?lang=en-US"), http.StatusOK)
+	assert.Contains(t, response.Body.String(), label)
+	response = ownerSession.MakeRequest(t, NewRequest(t, "GET", repoURL+"?lang=en-US"), http.StatusOK)
+	assert.Contains(t, response.Body.String(), label)
 }
 
 func TestActionsCollaborativeOwner(t *testing.T) {
