@@ -169,3 +169,20 @@ func TestIssueTimelineDependencyCrossRepoPermission(t *testing.T) {
 	assert.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), dependencyRepo, user40, perm.AccessModeRead))
 	assertDependencyVisible(true)
 }
+
+func TestAPICreateIssueDependencyInvalid(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	enableRepoDependencies(t, 1)
+	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteIssue)
+	addDependency := func(index, depIndex int64, expectedStatus int) {
+		req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/dependencies", index), &api.IssueMeta{Owner: "user2", Name: "repo1", Index: depIndex}).AddTokenAuth(token)
+		MakeRequest(t, req, expectedStatus)
+	}
+
+	addDependency(1, 1, http.StatusBadRequest)
+	unittest.AssertNotExistsBean(t, &issues_model.IssueDependency{IssueID: 1, DependencyID: 1})
+
+	addDependency(1, 2, http.StatusCreated)
+	addDependency(2, 1, http.StatusBadRequest)
+}
