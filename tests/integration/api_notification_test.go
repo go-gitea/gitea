@@ -409,10 +409,6 @@ func TestAPIRepoTransferNotification(t *testing.T) {
 		resp := MakeRequest(t, req, http.StatusCreated)
 		DecodeJSON(t, resp, apiRepo)
 
-		defer func() {
-			_ = repo_service.DeleteRepositoryDirectly(t.Context(), apiRepo.ID)
-		}()
-
 		// transfer user2/moveME to org6; user5 is a member of org6's Owners team and should be notified
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: apiRepo.ID})
 		req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/transfer", repo.OwnerName, repo.Name), &api.TransferRepoOption{

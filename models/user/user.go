@@ -22,7 +22,6 @@ import (
 
 	"gitea.dev/models/auth"
 	"gitea.dev/models/db"
-	"gitea.dev/modules/auth/openid"
 	"gitea.dev/modules/auth/password/hash"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
@@ -68,13 +67,20 @@ const (
 	UserTypeRemoteUser // 5
 )
 
+// AdminListedUserTypes HINT: USER-TYPE-GLOSSARY: administrators list every user type except organizations
+var AdminListedUserTypes = []UserType{UserTypeIndividual, UserTypeUserReserved, UserTypeBot, UserTypeRemoteUser}
+
 // DisplayName returns the English name of the user type for logs and the CLI, the UI translates "concept_user_*" instead
 func (t UserType) DisplayName() string {
 	switch t {
 	case UserTypeOrganization, UserTypeOrganizationReserved:
 		return "Organization"
+	case UserTypeUserReserved:
+		return "Reserved"
 	case UserTypeBot:
 		return "Bot"
+	case UserTypeRemoteUser:
+		return "Remote"
 	default:
 		return "User"
 	}
@@ -251,10 +257,10 @@ func (u *User) GetEmail() string {
 	return u.Email
 }
 
-// GetAllUsers returns a slice of all individual users found in DB.
-func GetAllUsers(ctx context.Context) ([]*User, error) {
-	users := make([]*User, 0)
-	return users, db.GetEngine(ctx).OrderBy("id").Where("type = ?", UserTypeIndividual).Find(&users)
+// GetAllUsersForAdminListing returns a slice of all users of AdminListedUserTypes found in DB.
+func GetAllUsersForAdminListing(ctx context.Context) (users []*User, err error) {
+	err = db.GetEngine(ctx).OrderBy("id").In("type", AdminListedUserTypes).Find(&users)
+	return users, err
 }
 
 // IsLocal returns true if user login type is LoginPlain.
@@ -716,6 +722,7 @@ func createUser(ctx context.Context, u *User, meta *Meta, createdByAdmin bool, o
 
 	// set system defaults
 	u.KeepEmailPrivate = setting.Service.DefaultKeepEmailPrivate
+	u.KeepActivityPrivate = setting.Service.ForceUserActivityVisibility == "private"
 	u.Visibility = setting.Service.DefaultUserVisibilityMode
 	u.AllowCreateOrganization = setting.Service.DefaultAllowCreateOrganization && !setting.Admin.DisableRegularOrgCreation
 	u.EmailNotificationsPreference = setting.Admin.DefaultEmailNotification
@@ -831,10 +838,7 @@ func createUser(ctx context.Context, u *User, meta *Meta, createdByAdmin bool, o
 			}
 
 			// trim user agent string to a reasonable length, if necessary
-			userAgent := strings.TrimSpace(meta.InitialUserAgent)
-			if len(userAgent) > 255 {
-				userAgent = userAgent[:255]
-			}
+			userAgent := util.TruncateRunes(strings.TrimSpace(meta.InitialUserAgent), 255)
 			if err = SetUserSetting(ctx, u.ID, SignupUserAgent, userAgent); err != nil {
 				return err
 			}
@@ -1018,6 +1022,13 @@ func UpdateUserColsNoAutoTime(ctx context.Context, u *User, cols ...string) erro
 	return err
 }
 
+// UpdateAllUsersKeepActivityPrivate sets the activity visibility of all users, organizations excluded
+func UpdateAllUsersKeepActivityPrivate(ctx context.Context, keepActivityPrivate bool) error {
+	_, err := db.GetEngine(ctx).Where(builder.Neq{"keep_activity_private": keepActivityPrivate, "type": UserTypeOrganization}).
+		Cols("keep_activity_private").NoAutoTime().Update(&User{KeepActivityPrivate: keepActivityPrivate})
+	return err
+}
+
 // GetInactiveUsers gets all inactive users
 func GetInactiveUsers(ctx context.Context, olderThan time.Duration) ([]*User, error) {
 	cond := builder.And(
@@ -1041,8 +1052,16 @@ func GetInactiveUsers(ctx context.Context, olderThan time.Duration) ([]*User, er
 // GetUserByID returns the user object by given ID if exists. TODO: for most cases, this function should be avoided.
 // Use correct GetXxxUser functions instead to handle user types & states correctly.
 func GetUserByID(ctx context.Context, id int64) (*User, error) {
-	u := new(User)
-	has, err := db.GetEngine(ctx).ID(id).Get(u)
+	return getUserByIDAndTypes(ctx, id)
+}
+
+func getUserByIDAndTypes(ctx context.Context, id int64, types ...UserType) (*User, error) {
+	u := &User{}
+	sess := db.GetEngine(ctx).ID(id)
+	if len(types) > 0 {
+		sess = sess.In("`type`", types)
+	}
+	has, err := sess.Get(u)
 	if err != nil {
 		return nil, err
 	} else if !has {
@@ -1381,32 +1400,39 @@ func parseLocalPartToNameID(localPart string) (string, int64) {
 	return name, id
 }
 
-// GetUserByEmail returns the user object by given e-mail if exists.
 func GetUserByEmail(ctx context.Context, email string) (*User, error) {
-	if len(email) == 0 {
-		return nil, ErrUserNotExist{Name: email}
-	}
+	return getUserByEmailAndTypes(ctx, email, UserTypeIndividual, UserTypeBot)
+}
 
+func getUserByEmailAndTypes(ctx context.Context, email string, types ...UserType) (*User, error) {
+	if email == "" {
+		return nil, ErrUserNotExist{}
+	}
 	email = strings.ToLower(email)
-	// Otherwise, check in alternative list for activated email addresses
+
+	// check in activated email addresses
 	emailAddress, has, err := db.Get[EmailAddress](ctx, builder.Eq{"lower_email": email, "is_activated": true})
 	if err != nil {
 		return nil, err
 	}
 	if has {
-		return GetUserByID(ctx, emailAddress.UID)
+		return getUserByIDAndTypes(ctx, emailAddress.UID, types...)
 	}
 
-	// Finally, if email address is the protected email address:
+	// if email address is the protected email address:
 	if localPart, ok := strings.CutSuffix(email, strings.ToLower("@"+setting.Service.NoReplyAddress)); ok {
 		name, id := parseLocalPartToNameID(localPart)
 		if id != 0 {
-			return GetUserByID(ctx, id)
+			return getUserByIDAndTypes(ctx, id, types...)
 		}
-		return GetIndividualUserByName(ctx, name)
+		return getUserByNameWithTypes(ctx, name, types...)
 	}
 
 	return nil, ErrUserNotExist{Name: email}
+}
+
+func GetIndividualUserByEmail(ctx context.Context, email string) (*User, error) {
+	return getUserByEmailAndTypes(ctx, email, UserTypeIndividual)
 }
 
 func GetIndividualUserByPrimaryEmail(ctx context.Context, email string) (*User, error) {
@@ -1432,32 +1458,6 @@ func GetIndividualUserByLoginSource(ctx context.Context, loginType auth.Type, lo
 		user = nil
 	}
 	return user, has, err
-}
-
-// GetUserByOpenID returns the user object by given OpenID if exists.
-func GetUserByOpenID(ctx context.Context, uri string) (*User, error) {
-	if len(uri) == 0 {
-		return nil, ErrUserNotExist{Name: uri}
-	}
-
-	uri, err := openid.Normalize(uri)
-	if err != nil {
-		return nil, err
-	}
-
-	log.Trace("Normalized OpenID URI: " + uri)
-
-	// Otherwise, check in openid table
-	oid := &UserOpenID{}
-	has, err := db.GetEngine(ctx).Where("uri=?", uri).Get(oid)
-	if err != nil {
-		return nil, err
-	}
-	if has {
-		return GetUserByID(ctx, oid.UID)
-	}
-
-	return nil, ErrUserNotExist{Name: uri}
 }
 
 // GetAdminUser returns the first administrator
@@ -1501,16 +1501,16 @@ func isUserVisibleToViewerCond(viewer *User) builder.Cond {
 		// viewer's org user
 		builder.In("`user`.id",
 			builder.
-				Select("`team_user`.uid").
-				From("team_user").
-				Join("INNER", "`team_user` AS t2", "`team_user`.org_id = `t2`.org_id").
+				Select("`org_user`.uid").
+				From("org_user").
+				Join("INNER", "`org_user` AS t2", "`org_user`.org_id = `t2`.org_id").
 				Where(builder.Eq{"`t2`.uid": viewer.ID})),
 		// viewer's org
 		builder.In("`user`.id",
 			builder.
-				Select("`team_user`.org_id").
-				From("team_user").
-				Where(builder.Eq{"`team_user`.uid": viewer.ID})))
+				Select("`org_user`.org_id").
+				From("org_user").
+				Where(builder.Eq{"`org_user`.uid": viewer.ID})))
 }
 
 // IsUserVisibleToViewer check if viewer is able to see user profile

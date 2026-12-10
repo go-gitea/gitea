@@ -96,7 +96,7 @@ func TestAdminEditUser(t *testing.T) {
 }
 
 func testSuccessfulEdit(t *testing.T, formData user_model.User) {
-	makeRequest(t, formData, http.StatusSeeOther)
+	makeRequest(t, formData, http.StatusOK)
 }
 
 func makeRequest(t *testing.T, formData user_model.User, headerCode int) {
@@ -207,7 +207,7 @@ func TestAdminBotUser(t *testing.T) {
 			"email":      "bot-user@example.com",
 			"visibility": "0",
 		})
-		session.MakeRequest(t, req, http.StatusSeeOther)
+		session.MakeRequest(t, req, http.StatusOK)
 
 		bot := unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "bot-user"})
 		assert.True(t, bot.IsTypeBot())
@@ -220,6 +220,7 @@ func TestAdminBotUser(t *testing.T) {
 		assert.Empty(t, doc.Find("#password").Nodes)
 		doc = NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/-/admin/users/%d", bot.ID)), http.StatusOK).Body)
 		assert.NotEmpty(t, doc.Find(`form[action$="/access_tokens"]`).Nodes)
+		assert.NotEmpty(t, doc.Find("dialog#regenerate-token").Nodes)
 	})
 
 	t.Run("EditWithoutAuthSource", func(t *testing.T) {
@@ -230,7 +231,7 @@ func TestAdminBotUser(t *testing.T) {
 			"email":      "bot-user@example.com",
 			"full_name":  "Bot User",
 		})
-		session.MakeRequest(t, req, http.StatusSeeOther)
+		session.MakeRequest(t, req, http.StatusOK)
 
 		assert.Equal(t, "Bot User", unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: bot.ID}).FullName)
 	})
@@ -264,12 +265,15 @@ func TestAdminBotUser(t *testing.T) {
 		unittest.AssertNotExistsBean(t, &auth_model.AccessToken{UID: 2, Name: "not-a-bot"})
 
 		token := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{UID: bot.ID, Name: "ci"})
-		session.MakeRequest(t, NewRequestWithValues(t, "POST", tokenURL+"/delete", map[string]string{
-			"id": strconv.FormatInt(token.ID, 10),
-		}), http.StatusOK)
+		tokenID := map[string]string{"id": strconv.FormatInt(token.ID, 10)}
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", tokenURL+"/regenerate", tokenID), http.StatusOK)
+		assert.NotEqual(t, token.TokenHash, unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{ID: token.ID}).TokenHash)
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/-/admin/users/2/access_tokens/regenerate", map[string]string{"id": "3"}), http.StatusBadRequest)
+
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", tokenURL+"/delete", tokenID), http.StatusOK)
 		assert.Equal(t, 0, unittest.GetCount(t, &auth_model.AccessToken{UID: bot.ID}))
 
-		for _, action := range []audit_model.Action{audit_model.UserAccessTokenAdd, audit_model.UserAccessTokenRemove} {
+		for _, action := range []audit_model.Action{audit_model.UserAccessTokenAdd, audit_model.UserAccessTokenRegenerate, audit_model.UserAccessTokenRemove} {
 			events, _, err := audit_model.FindEvents(t.Context(), &audit_model.EventSearchOptions{Action: action, ScopeType: audit_model.ScopeUser, ScopeID: bot.ID})
 			require.NoError(t, err)
 			require.Len(t, events, 1, "audit events for %s", action)
@@ -310,7 +314,7 @@ func TestAdminBotUser(t *testing.T) {
 				"email":      user.Email,
 				"user_type":  userType,
 				"visibility": "0",
-			}), http.StatusSeeOther)
+			}), http.StatusOK)
 		}
 
 		MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/admin/users/org3", map[string]string{"type": "Organization"}).AddBasicAuth("user1"), http.StatusOK)

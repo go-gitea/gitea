@@ -94,16 +94,6 @@ func (opts *FindNotificationOptions) FilterByRelease(releaseID int64) {
 // receiverID > 0 just send to receiver, else send to all watcher
 // Returns the set of user IDs whose notification rows were created or updated.
 func CreateOrUpdateIssueNotifications(ctx context.Context, issueID, commentID, notificationAuthorID, receiverID int64) ([]int64, error) {
-	var notifiedIDs []int64
-	err := db.WithTx(ctx, func(ctx context.Context) error {
-		var innerErr error
-		notifiedIDs, innerErr = createOrUpdateIssueNotifications(ctx, issueID, commentID, notificationAuthorID, receiverID)
-		return innerErr
-	})
-	return notifiedIDs, err
-}
-
-func createOrUpdateIssueNotifications(ctx context.Context, issueID, commentID, notificationAuthorID, receiverID int64) ([]int64, error) {
 	// init
 	var toNotify container.Set[int64]
 	issue, err := issues_model.GetIssueByID(ctx, issueID)
@@ -185,9 +175,6 @@ func createOrUpdateIssueNotifications(ctx context.Context, issueID, commentID, n
 			}
 
 			return nil, err
-		}
-		if user.IsTypeBot() {
-			continue
 		}
 		if !access_model.CheckRepoUnitUser(ctx, issue.Repo, user, requiredUnit) {
 			continue

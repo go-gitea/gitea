@@ -283,7 +283,8 @@ func createIssueNotification(ctx context.Context, userID int64, issue *issues_mo
 
 func updateIssueNotification(ctx context.Context, notification *Notification, commentID, updatedByID int64) error {
 	// NOTICE: Only update comment id when the before notification on this issue is read, otherwise you may miss some old comments.
-	// But we need update update_by so that the notification will be reorder
+	// Always update so that updated_unix moves the notification to the top of the list
+	// Actually, it's unclear what UpdatedBy is used for, or maybe not used at all, or maybe it should just be dropped.
 	notification.UpdatedBy = updatedByID
 	cols := []string{"updated_by"}
 	if notification.Status == NotificationStatusRead {

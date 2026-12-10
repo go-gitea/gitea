@@ -20,12 +20,13 @@ import (
 
 func TestCreateOrUpdateIssueNotifications(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
+	require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 4, Type: user_model.UserTypeBot}, "type"))
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
 
-	_, err := activities_model.CreateOrUpdateIssueNotifications(t.Context(), issue.ID, 0, 2, 0)
+	notifiedIDs, err := activities_model.CreateOrUpdateIssueNotifications(t.Context(), issue.ID, 0, 2, 0)
 	assert.NoError(t, err)
+	assert.Subset(t, notifiedIDs, []int64{1, 4})
 
-	// User 9 is inactive, thus notifications for user 1 and 4 are created
 	notf := unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{
 		UserID: 1, Source: activities_model.NotificationSourceIssue, SubjectID: issue.ID,
 	})
@@ -36,6 +37,18 @@ func TestCreateOrUpdateIssueNotifications(t *testing.T) {
 		UserID: 4, Source: activities_model.NotificationSourceIssue, SubjectID: issue.ID,
 	})
 	assert.Equal(t, activities_model.NotificationStatusUnread, notf.Status)
+
+	// unread notification should get latest updated_unix when re-notified
+	_, err = db.GetEngine(t.Context()).ID(notf.ID).NoAutoTime().Cols("updated_unix").Update(&activities_model.Notification{UpdatedUnix: 123})
+	assert.NoError(t, err)
+	notf = unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{ID: notf.ID})
+	assert.EqualValues(t, 123, notf.UpdatedUnix)
+
+	_, err = activities_model.CreateOrUpdateIssueNotifications(t.Context(), issue.ID, 0, 3, 0)
+	assert.NoError(t, err)
+	notf = unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{ID: notf.ID})
+	assert.NotEqualValues(t, 123, notf.UpdatedUnix)
+	assert.EqualValues(t, 3, notf.UpdatedBy)
 }
 
 // The title is snapshotted when the notification is written so the list never has to load
@@ -90,18 +103,16 @@ func TestCreateOrUpdateIssueNotificationsIgnored(t *testing.T) {
 	assert.Empty(t, notified)
 }
 
-func TestNotificationsSkipBots(t *testing.T) {
-	assert.NoError(t, unittest.PrepareTestDatabase())
-	for _, id := range []int64{4, 28} {
-		assert.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: id, Type: user_model.UserTypeBot}, "type"))
-	}
+func TestCreateRepoTransferNotificationForBots(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	bot := &user_model.User{ID: 28, Type: user_model.UserTypeBot}
+	require.NoError(t, user_model.UpdateUserCols(t.Context(), bot, "type"))
 
-	notifiedIDs, err := activities_model.CreateOrUpdateIssueNotifications(t.Context(), 1, 0, 2, 0)
-	assert.NoError(t, err)
-	assert.Contains(t, notifiedIDs, int64(1))
-	assert.NotContains(t, notifiedIDs, int64(4))
+	changed, err := activities_model.CreateRepoTransferNotification(t.Context(), 1, 1, bot.ID, "repo1")
+	require.NoError(t, err)
+	assert.True(t, changed)
+	unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{UserID: bot.ID, RepoID: 1, Source: activities_model.NotificationSourceRepository})
 }
-
 func TestNotificationsForUser(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})

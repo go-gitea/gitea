@@ -7,148 +7,89 @@ import (
 	"testing"
 
 	"gitea.dev/modelmigration/migrationtest"
-	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// notificationBeforeV365 is the notification table as it looked before the subject
-// identity columns were introduced.
-type notificationBeforeV365 struct {
-	ID     int64 `xorm:"pk autoincr"`
-	UserID int64 `xorm:"NOT NULL"`
-	RepoID int64 `xorm:"NOT NULL"`
-
-	Status uint8 `xorm:"SMALLINT NOT NULL"`
-	Source uint8 `xorm:"SMALLINT NOT NULL"`
-
-	IssueID   int64 `xorm:"NOT NULL"`
-	CommitID  string
-	CommentID int64
-
-	UpdatedBy int64 `xorm:"NOT NULL"`
-
-	CreatedUnix timeutil.TimeStamp `xorm:"created NOT NULL"`
-	UpdatedUnix timeutil.TimeStamp `xorm:"updated NOT NULL"`
-}
-
-func (notificationBeforeV365) TableName() string {
-	return "notification"
-}
-
-func TestAddNotificationSubjectIdentityBackfillsEachSource(t *testing.T) {
-	x, deferable := migrationtest.PrepareTestEnv(t, 0, new(notificationBeforeV365))
-	defer deferable()
-	if x == nil || t.Failed() {
-		return
-	}
-
-	testData := []*notificationBeforeV365{
-		{UserID: 1, RepoID: 1, Status: 1, Source: notificationSourceIssueV365, IssueID: 42, UpdatedBy: 2},
-		{UserID: 1, RepoID: 1, Status: 1, Source: notificationSourcePullRequestV365, IssueID: 43, UpdatedBy: 2},
-		{UserID: 1, RepoID: 2, Status: 1, Source: notificationSourceCommitV365, CommitID: "abc123", UpdatedBy: 2},
-		{UserID: 1, RepoID: 4, Status: 1, Source: notificationSourceRepositoryV365, UpdatedBy: 2},
-	}
-	for _, data := range testData {
-		_, err := x.Insert(data)
-		require.NoError(t, err)
-	}
-
-	require.NoError(t, AddNotificationSubjectIdentity(t.Context(), x))
-
-	var notifications []*NotificationV365
-	require.NoError(t, x.Table("notification").Asc("id").Find(&notifications))
-	require.Len(t, notifications, len(testData))
-
-	assert.Equal(t, int64(42), notifications[0].SubjectID, "issue keeps its issue id")
-	assert.Empty(t, notifications[0].SubjectRef)
-
-	assert.Equal(t, int64(43), notifications[1].SubjectID, "pull request keeps its issue id")
-
-	assert.Equal(t, "abc123", notifications[2].SubjectRef, "commit is identified by its sha")
-	assert.Equal(t, int64(0), notifications[2].SubjectID)
-
-	assert.Equal(t, int64(0), notifications[3].SubjectID, "repository needs no subject, repo_id identifies it")
-	assert.Equal(t, int64(4), notifications[3].RepoID)
-}
-
-// Two repository notifications for different repos must stay distinct: they carry no
-// subject at all, so only repo_id being part of the unique index keeps them apart.
-func TestAddNotificationSubjectIdentityKeepsRepositoriesDistinct(t *testing.T) {
-	x, deferable := migrationtest.PrepareTestEnv(t, 0, new(notificationBeforeV365))
-	defer deferable()
-	if x == nil || t.Failed() {
-		return
-	}
-
-	for _, repoID := range []int64{7, 8} {
-		_, err := x.Insert(&notificationBeforeV365{
-			UserID: 1, RepoID: repoID, Status: 1, Source: notificationSourceRepositoryV365, UpdatedBy: 2,
+func TestNormalizeLegacyConfigJSONValue(t *testing.T) {
+	const (
+		config = `{"Host":"smtp.example.com"}`
+		packed = "≻潈瑳㨢猢瑭⹰硥浡汰⹥潣≭⁽"
+	)
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{"empty", "", ""},
+		{"valid", config + " ", config + " "},
+		{"unicode and large number", ` {"name":"例😀","id":9007199254740993} `, ` {"name":"例😀","id":9007199254740993} `},
+		{"double encoded", packed, config},
+		{"double encoded with BOM", "\ufeff" + packed, config},
+		{"BOM", "\xff\xfe" + config, config},
+		{"BOM with non-BMP rune", "\xff\xfe" + `{"name":"😀"}`, `{"name":"😀"}`},
+		{"corrupt", "invalid", "invalid"},
+		{"corrupt non-BMP rune", "invalid😀", "invalid😀"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := normalizeLegacyConfigJSON(tc.input)
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, got, normalizeLegacyConfigJSON(got))
 		})
-		require.NoError(t, err)
 	}
-
-	require.NoError(t, AddNotificationSubjectIdentity(t.Context(), x))
-
-	var notifications []*NotificationV365
-	require.NoError(t, x.Table("notification").Asc("id").Find(&notifications))
-	require.Len(t, notifications, 2)
-	assert.Equal(t, int64(7), notifications[0].RepoID)
-	assert.Equal(t, int64(8), notifications[1].RepoID)
 }
 
-func TestAddNotificationSubjectIdentityDedupesAndKeepsPinned(t *testing.T) {
-	x, deferable := migrationtest.PrepareTestEnv(t, 0, new(notificationBeforeV365))
-	defer deferable()
+func TestNormalizeLegacyConfigJSON(t *testing.T) {
+	type RepoUnit struct {
+		ID     int64 `xorm:"pk autoincr"`
+		RepoID int64
+		Config string `xorm:"TEXT"`
+	}
+	type LoginSource struct {
+		ID   int64 `xorm:"pk autoincr"`
+		Name string
+		Cfg  string `xorm:"TEXT"`
+	}
+	x, cleanup := migrationtest.PrepareTestEnv(t, 0, new(RepoUnit), new(LoginSource))
+	defer cleanup()
 	if x == nil || t.Failed() {
 		return
 	}
+	defer test.MockVariableValue(&setting.Database.IterateBufferSize, 2)()
 
-	// Three rows for the same commit: read, unread, pinned. Only one may survive, and it
-	// must keep the pinned status so nothing the user marked is lost.
-	testData := []*notificationBeforeV365{
-		{UserID: 1, RepoID: 2, Status: 2, Source: notificationSourceCommitV365, CommitID: "abc123", UpdatedBy: 2, UpdatedUnix: 100},
-		{UserID: 1, RepoID: 2, Status: 1, Source: notificationSourceCommitV365, CommitID: "abc123", UpdatedBy: 3, UpdatedUnix: 200},
-		{UserID: 1, RepoID: 2, Status: 3, Source: notificationSourceCommitV365, CommitID: "abc123", UpdatedBy: 4, UpdatedUnix: 150},
+	inputs := []string{
+		` {"id":9007199254740993,"name":"例😀"} `,
+		"≻潈瑳㨢猢瑭⹰硥浡汰⹥潣≭⁽",
+		"\ufeff≻潈瑳㨢猢瑭⹰硥浡汰⹥潣≭⁽",
+		"",
+		"invalid",
 	}
-	for _, data := range testData {
-		_, err := x.Insert(data)
+	want := []string{inputs[0], `{"Host":"smtp.example.com"}`, `{"Host":"smtp.example.com"}`, "", "invalid", ""}
+	for _, input := range inputs {
+		_, err := x.Insert(&RepoUnit{RepoID: 42, Config: input})
+		require.NoError(t, err)
+		_, err = x.Insert(&LoginSource{Name: "test", Cfg: input})
 		require.NoError(t, err)
 	}
-
-	var existing []*notificationBeforeV365
-	require.NoError(t, x.Table("notification").Desc("updated_unix", "id").Find(&existing))
-	require.NotEmpty(t, existing)
-	expectedKeeper := existing[0]
-
-	require.NoError(t, AddNotificationSubjectIdentity(t.Context(), x))
-
-	var notifications []*NotificationV365
-	require.NoError(t, x.Table("notification").Find(&notifications))
-	require.Len(t, notifications, 1)
-
-	assert.Equal(t, "abc123", notifications[0].SubjectRef)
-	assert.Equal(t, uint8(notificationStatusPinnedV365), notifications[0].Status, "pinned must win over unread and read")
-	assert.Equal(t, expectedKeeper.UpdatedBy, notifications[0].UpdatedBy, "the most recently updated row survives")
-}
-
-// A row with a source this migration does not know about must still survive rather than
-// aborting the whole upgrade.
-func TestAddNotificationSubjectIdentityToleratesUnknownSource(t *testing.T) {
-	x, deferable := migrationtest.PrepareTestEnv(t, 0, new(notificationBeforeV365))
-	defer deferable()
-	if x == nil || t.Failed() {
-		return
-	}
-
-	_, err := x.Insert(&notificationBeforeV365{UserID: 1, RepoID: 1, Status: 1, Source: 99, UpdatedBy: 2})
+	_, err := x.Exec("INSERT INTO `repo_unit` (`repo_id`, `config`) VALUES (?, NULL)", 42)
+	require.NoError(t, err)
+	_, err = x.Exec("INSERT INTO `login_source` (`name`, `cfg`) VALUES (?, NULL)", "test")
 	require.NoError(t, err)
 
-	require.NoError(t, AddNotificationSubjectIdentity(t.Context(), x))
-
-	var notifications []*NotificationV365
-	require.NoError(t, x.Table("notification").Find(&notifications))
-	require.Len(t, notifications, 1)
-	assert.Equal(t, uint8(99), notifications[0].Source)
+	for range 2 {
+		require.NoError(t, NormalizeLegacyConfigJSON(t.Context(), x))
+		var units []RepoUnit
+		require.NoError(t, x.Asc("id").Find(&units))
+		require.Len(t, units, len(want))
+		var sources []LoginSource
+		require.NoError(t, x.Asc("id").Find(&sources))
+		require.Len(t, sources, len(want))
+		for i, config := range want {
+			assert.Equal(t, config, units[i].Config)
+			assert.EqualValues(t, 42, units[i].RepoID)
+			assert.Equal(t, config, sources[i].Cfg)
+			assert.Equal(t, "test", sources[i].Name)
+		}
+	}
 }

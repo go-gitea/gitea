@@ -31,7 +31,7 @@ type IssuesOptions struct { //nolint:revive // export stutter
 	AllPublic          bool    // include also all public repositories
 	RepoCond           builder.Cond
 	AssigneeID         string // "(none)" or "(any)" or a user ID
-	PosterID           string // "(none)" or "(any)" or a user ID
+	PosterID           string // a user ID
 	MentionedID        int64
 	ReviewRequestedID  int64
 	ReviewedID         int64
@@ -373,18 +373,14 @@ func applyAssigneeCondition(sess db.Session, assigneeID string) {
 		sess.Where("issue.id NOT IN (SELECT issue_id FROM issue_assignees)")
 	} else if assigneeID == "(any)" {
 		sess.Where("issue.id IN (SELECT issue_id FROM issue_assignees)")
-	} else if assigneeIDInt64, _ := strconv.ParseInt(assigneeID, 10, 64); assigneeIDInt64 > 0 {
+	} else if assigneeIDInt64, _ := strconv.ParseInt(assigneeID, 10, 64); assigneeIDInt64 != 0 {
 		sess.Join("INNER", "issue_assignees", "issue.id = issue_assignees.issue_id").
 			And("issue_assignees.assignee_id = ?", assigneeIDInt64)
 	}
 }
 
 func applyPosterCondition(sess db.Session, posterID string) {
-	// Actually every issue has a poster.
-	// The "(none)" is for internal usage only: when doer tries to search non-existing user as poster, use "(none)" to return empty result.
-	if posterID == "(none)" {
-		sess.And("issue.poster_id=0")
-	} else if posterIDInt64, _ := strconv.ParseInt(posterID, 10, 64); posterIDInt64 > 0 {
+	if posterIDInt64, _ := strconv.ParseInt(posterID, 10, 64); posterIDInt64 != 0 {
 		sess.And("issue.poster_id=?", posterIDInt64)
 	}
 }
@@ -396,23 +392,13 @@ func applyMentionedCondition(sess db.Session, mentionedID int64) {
 }
 
 func applyReviewRequestedCondition(sess db.Session, reviewRequestedID int64) {
-	existInTeamQuery := builder.Select("team_user.team_id").
-		From("team_user").
-		Where(builder.Eq{"team_user.uid": reviewRequestedID})
-
-	subQuery := builder.Select("review.issue_id").
-		From("review").
-		Where(builder.Eq{"review.type": ReviewTypeRequest}).
-		And(builder.Or(
-			builder.Eq{"review.reviewer_id": reviewRequestedID},
-			builder.In("review.reviewer_team_id", existInTeamQuery),
-		)).
-		// if the review is approved or rejected, it should not be shown in the review requested list
-		And(builder.NotExists(builder.Select("1").From("review as r").
-			Where(builder.Expr("r.issue_id = review.issue_id AND r.reviewer_id = review.reviewer_id AND r.reviewer_team_id = review.reviewer_team_id AND r.id > review.id").
-				And(builder.In("r.type", []ReviewType{ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest})))))
-	sess.Where("issue.poster_id <> ?", reviewRequestedID).
-		And(builder.In("issue.id", subQuery))
+	notSuperseded := fmt.Sprintf("NOT EXISTS (SELECT 1 FROM review AS r WHERE r.issue_id = review.issue_id AND r.reviewer_id = review.reviewer_id AND r.reviewer_team_id = review.reviewer_team_id AND r.id > review.id AND r.type IN (%d, %d, %d))", ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest)
+	// joining a UNION lets the database start from the few requested issues, raw SQL because SQLite rejects the parentheses of builder.Union
+	requested := fmt.Sprintf("(SELECT review.issue_id FROM review WHERE review.type = %[1]d AND review.reviewer_id = ? AND %[2]s"+
+		" UNION SELECT review.issue_id FROM review INNER JOIN team_user ON team_user.team_id = review.reviewer_team_id"+
+		" WHERE review.reviewer_team_id > 0 AND review.type = %[1]d AND team_user.uid = ? AND %[2]s) review_requested", ReviewTypeRequest, notSuperseded)
+	sess.Join("INNER", requested, "review_requested.issue_id = issue.id", reviewRequestedID, reviewRequestedID).
+		And("issue.poster_id <> ?", reviewRequestedID)
 }
 
 func applyReviewedCondition(sess db.Session, reviewedID int64) {

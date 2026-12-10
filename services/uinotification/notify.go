@@ -318,13 +318,10 @@ func (ns *notificationService) RepoPendingTransfer(ctx context.Context, doer, ne
 			return
 		}
 		for i := range users {
-			if users[i].IsTypeBot() {
-				continue
-			}
 			opts.ReceiverID = users[i].ID
 			_ = ns.queue.Push(opts)
 		}
-	} else if !newOwner.IsTypeBot() {
+	} else {
 		opts.ReceiverID = newOwner.ID
 		_ = ns.queue.Push(opts)
 	}
@@ -405,15 +402,11 @@ func (ns *notificationService) PushCommits(ctx context.Context, pusher *user_mod
 	}
 }
 
-func (ns *notificationService) NewRelease(ctx context.Context, rel *repo_model.Release) {
-	if err := rel.LoadPublisher(ctx); err != nil {
-		log.Error("NewRelease LoadPublisher: %v", err)
-		return
-	}
-	ns.UpdateRelease(ctx, rel.Publisher, rel)
+func (ns *notificationService) NewRelease(ctx context.Context, doer *user_model.User, rel *repo_model.Release) {
+	ns.UpdateRelease(ctx, doer, rel, nil)
 }
 
-func (ns *notificationService) UpdateRelease(ctx context.Context, doer *user_model.User, rel *repo_model.Release) {
+func (ns *notificationService) UpdateRelease(ctx context.Context, doer *user_model.User, rel, _ *repo_model.Release) {
 	if rel.IsDraft {
 		return
 	}
