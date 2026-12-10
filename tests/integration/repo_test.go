@@ -42,7 +42,6 @@ func TestRepoView(t *testing.T) {
 	t.Run("ViewRepoWithSymlinks", testViewRepoWithSymlinks)
 	t.Run("ViewFileInRepo", testViewFileInRepo)
 	t.Run("BlameFileInRepo", testBlameFileInRepo)
-	t.Run("BlameFileMode", testBlameFileMode)
 	t.Run("ViewRepoDirectory", testViewRepoDirectory)
 	t.Run("ViewRepoDirectoryReadme", testViewRepoDirectoryReadme)
 	t.Run("ViewRepoSymlink", testViewRepoSymlink)
@@ -280,26 +279,6 @@ func testBlameFileInRepo(t *testing.T) {
 
 	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo20/blame/branch/master/a"), http.StatusSeeOther)
 	assert.Equal(t, "/user2/repo20/src/branch/master/a", test.RedirectURL(resp))
-}
-
-func testBlameFileMode(t *testing.T) {
-	defer tests.PrintCurrentTest(t)()
-
-	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: 2, ID: 1})
-	err := git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommit{
-		{
-			Ref: "refs/heads/blame-file-mode", Files: []git.FastImportFile{
-				{Mode: git.EntryModeExec, Path: "run.sh", Content: "#!/bin/sh\n"},
-				{Mode: git.EntryModeSymlink, Path: "link", Content: "run.sh"},
-			},
-		},
-	})
-	require.NoError(t, err)
-
-	for file, label := range map[string]string{"run.sh": "Executable File", "link": "Symbolic link"} {
-		resp := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/blame/branch/blame-file-mode/"+file), http.StatusOK)
-		assert.Contains(t, NewHTMLParser(t, resp.Body).Find(".file-info").Text(), label, file)
-	}
 }
 
 // TestViewRepoDirectory repo description, topics and summary should not be displayed when within a directory

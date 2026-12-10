@@ -1,6 +1,6 @@
 import {env} from 'node:process';
 import {test, expect} from '@playwright/test';
-import {login, apiCreateBranch, apiCreateFiles, apiCreateRepo, apiHeaders, randomString} from './utils.ts';
+import {login, apiApplyPatch, apiCreateBranch, apiCreateFiles, apiCreateRepo, apiHeaders, randomString} from './utils.ts';
 
 test('create a repository', async ({page}) => {
   const repoName = `e2e-repo-${randomString(8)}`;
@@ -92,4 +92,30 @@ test('file tree, go to file and tag selector navigate nested files', async ({pag
   await page.waitForURL(`/${owner}/${repoName}/src/tag/review/caf%C3%A9/${guideUrlPath}`);
   await expect(guideContent).toBeVisible();
   await expect(tagText).toBeVisible();
+});
+
+test('blame page shows file mode', async ({page, request}) => {
+  const repoName = `e2e-blame-mode-${randomString(8)}`;
+  const owner = env.GITEA_TEST_E2E_USER;
+  await apiCreateRepo(request, {name: repoName});
+  await apiApplyPatch(request, owner, repoName, [
+    'diff --git a/run.sh b/run.sh',
+    'new file mode 100755',
+    '--- /dev/null',
+    '+++ b/run.sh',
+    '@@ -0,0 +1 @@',
+    '+#!/bin/sh',
+    'diff --git a/link b/link',
+    'new file mode 120000',
+    '--- /dev/null',
+    '+++ b/link',
+    '@@ -0,0 +1 @@',
+    '+run.sh',
+    '\\ No newline at end of file',
+    '',
+  ].join('\n'));
+  for (const [file, label] of [['run.sh', 'Executable File'], ['link', 'Symbolic link']]) {
+    await page.goto(`/${owner}/${repoName}/blame/branch/main/${file}`);
+    await expect(page.locator('.file-info')).toContainText(label);
+  }
 });
