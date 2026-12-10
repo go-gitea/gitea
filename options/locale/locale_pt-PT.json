@@ -3942,7 +3942,6 @@
   "actions.runners.groups": "Grupos de executores",
   "actions.runners.groups.create": "Criar grupo",
   "actions.runners.groups.edit": "Grupo de executor",
-  "actions.runners.groups.runners_help": "Executores neste grupo apenas executam trabalhos para os repositórios que lhe dão acesso. Um executor só pode estar num grupo de cada vez.",
   "actions.runners.groups.update_success": "O grupo de executores foi modificado com sucesso",
   "actions.runners.groups.delete": "Eliminar este grupo",
   "actions.runners.groups.delete_header": "Confirme que quer eliminar este grupo de executores",
