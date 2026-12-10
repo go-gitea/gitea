@@ -17,7 +17,6 @@ import (
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	project_model "gitea.dev/models/project"
-	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
@@ -143,15 +142,6 @@ func NewIssue(ctx *context.Context) {
 
 	if len(pageMetaData.ProjectsData.SelectedProjectIDs) == 1 {
 		ctx.Data["redirect_after_creation"] = "project"
-	}
-
-	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
-		tags, err := repo_model.GetTagNamesByRepoID(ctx, ctx.Repo.Repository.ID)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		ctx.Data["Tags"] = tags
 	}
 
 	ret := issue_service.ParseTemplatesFromDefaultBranch(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo)

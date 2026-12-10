@@ -10,6 +10,8 @@ import (
 	jsonv2 "encoding/json/v2" //nolint:depguard // this package wraps it
 	"errors"
 	"io"
+
+	"gitea.dev/modules/util"
 )
 
 type JSONv2 struct {
@@ -100,7 +102,7 @@ func NewDecoderCaseInsensitive(reader io.Reader) Decoder {
 	return &jsonV2Decoder{reader: reader, opts: jsonV2.unmarshalCaseInsensitiveOptions}
 }
 
-var ErrTooManyElements = errors.New("json: document has too many elements")
+var ErrTooManyElements = util.NewInvalidArgumentErrorf("json: document has too many elements")
 
 // NewLimitedDecoder counts the values of the whole document and rejects the one past maxElements before allocating it
 func NewLimitedDecoder(reader io.Reader, maxElements int64) Decoder {

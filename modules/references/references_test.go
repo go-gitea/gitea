@@ -332,25 +332,14 @@ func TestFindAllIssueReferences(t *testing.T) {
 			assert.Equal(t, fixture.actionLocation, ref.ActionLocation, "Failed to parse: {%s}", fixture.input)
 		}
 	}
-}
 
-func TestFirstMatchCache(t *testing.T) {
-	content := "a/b#1 a/b#2 #3 #4, a/b#5"
-	searches := 0
-	search := func(content string) []int {
-		searches++
-		return findValidReferenceIndex(globalVars().issueNumericPattern, []byte(content), 0)
-	}
-	var cache firstMatchCache
-	assert.Equal(t, []int{11, 15, 12, 14}, cache.find(content, search))
-	assert.Equal(t, []int{6, 10, 7, 9}, cache.find(content[5:], search))
-	assert.Equal(t, []int{0, 4, 1, 3}, cache.find(content[11:], search))
-	assert.Equal(t, 1, searches, "the match is not consumed, the pattern should not run again")
-	assert.Equal(t, []int{0, 5, 1, 3}, cache.find(content[14:], search))
-	assert.Equal(t, 2, searches, "the match is consumed, the pattern should run again")
-	assert.Nil(t, cache.find(content[17:], search))
-	assert.Nil(t, cache.find(content[24:], search))
-	assert.Equal(t, 3, searches, "no match stays no match for the rest of the content")
+	refs := FindAllIssueReferences(strings.Repeat("#1 ", maxIssueReferences-1) + "a/b#2 #3 #4 a/b#5")
+	assert.Len(t, refs, maxIssueReferences)
+	assert.Equal(t, IssueReference{Index: 3}, refs[maxIssueReferences-1])
+
+	refs = FindAllIssueReferencesMarkdown(strings.Repeat("#1 ", maxIssueReferences-1) + strings.Repeat("[link](/a/b/issues/2) ", 2))
+	assert.Len(t, refs, maxIssueReferences)
+	assert.Equal(t, IssueReference{Index: 2, Owner: "a", Name: "b"}, refs[maxIssueReferences-1])
 }
 
 func TestRenderizableReferenceFinder(t *testing.T) {
@@ -419,16 +408,6 @@ func testFixtures(t *testing.T, fixtures []testFixture, context string) {
 
 	// Restore for other tests that may rely on the original value
 	setting.AppURL = prevURL
-}
-
-func TestFindAllIssueReferencesLimit(t *testing.T) {
-	refs := FindAllIssueReferences(strings.Repeat("#1 ", maxIssueReferences-1) + "a/b#2 #3 #4 a/b#5")
-	assert.Len(t, refs, maxIssueReferences)
-	assert.Equal(t, IssueReference{Index: 3}, refs[maxIssueReferences-1])
-
-	refs = FindAllIssueReferencesMarkdown(strings.Repeat("#1 ", maxIssueReferences-1) + strings.Repeat("[link](/a/b/issues/2) ", 2))
-	assert.Len(t, refs, maxIssueReferences)
-	assert.Equal(t, IssueReference{Index: 2, Owner: "a", Name: "b"}, refs[maxIssueReferences-1])
 }
 
 func TestFindAllMentions(t *testing.T) {

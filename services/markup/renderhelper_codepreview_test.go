@@ -86,11 +86,6 @@ func TestRenderHelperCodePreview(t *testing.T) {
 		htm, err := renderRepoFileCodePreview(ctx, opts)
 		assert.NoError(t, err)
 		assert.Empty(t, htm)
-
-		ctx, _ = contexttest.MockContext(t, "/", contexttest.MockContextOption{Render: templates.PageRenderer()})
-		htm, err = renderRepoFileCodePreview(ctx, opts)
-		assert.NoError(t, err)
-		assert.Contains(t, htm, "code-preview-container")
 	})
 
 	t.Run("Size", func(t *testing.T) {

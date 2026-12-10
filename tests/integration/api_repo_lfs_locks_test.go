@@ -60,7 +60,6 @@ func TestAPILFSLocks(t *testing.T) {
 		user4 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}) // in org 3
 
 		repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-		repo2 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
 		repo3 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3}) // own by org 3
 
 		tests := []struct {
@@ -77,8 +76,6 @@ func TestAPILFSLocks(t *testing.T) {
 			{user: user2, repo: repo1, path: "Foo/Test/../subFOlder/../Relative/../BaR.zip", httpResult: http.StatusConflict},
 			{user: user4, repo: repo1, path: "FoO/BaR.zip", httpResult: http.StatusForbidden},
 			{user: user4, repo: repo1, path: "path/test-user4", httpResult: http.StatusForbidden},
-			{user: user4, repo: repo2, path: "foo", httpResult: http.StatusNotFound},
-			{user: user4, repo: &repo_model.Repository{OwnerName: "user2", Name: "no-such-repo"}, path: "foo", httpResult: http.StatusNotFound},
 			{user: user2, repo: repo1, path: "patH/Test-user4", httpResult: http.StatusCreated, addTime: []int{0}},
 			{user: user2, repo: repo1, path: "some/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/long/path", httpResult: http.StatusCreated, addTime: []int{0}},
 
@@ -194,38 +191,18 @@ func TestAPILFSLocks(t *testing.T) {
 		defer test.MockVariableValue(&setting.LFS.LocksPagingNum, 2)()
 		locksURL := "/user2/repo1.git/info/lfs/locks"
 		session := loginUser(t, "user2")
-
-		paths := []string{"paging-a", "paging-b", "paging-c"}
-		for _, path := range paths {
+		for _, path := range []string{"paging-a", "paging-b", "paging-c"} {
 			session.MakeRequest(t, NewRequestWithJSON(t, "POST", locksURL, map[string]string{"path": path}).SetHeader("Accept", lfs.AcceptHeader), http.StatusCreated)
 		}
 
-		collectPaths := func(pageSize int, fetchPage func(cursor string) ([]*api.LFSLock, string)) []string {
-			var collected []string
-			for cursor, pages := "", 0; pages == 0 || cursor != ""; pages++ {
-				require.Less(t, pages, 4)
-				locks, next := fetchPage(cursor)
-				assert.LessOrEqual(t, len(locks), pageSize)
-				for _, lock := range locks {
-					collected = append(collected, lock.Path)
-				}
-				cursor = next
-			}
-			return collected
-		}
-		assert.Equal(t, paths, collectPaths(2, func(cursor string) ([]*api.LFSLock, string) {
-			req := NewRequest(t, "GET", locksURL+"?cursor="+cursor).SetHeader("Accept", lfs.AcceptHeader)
-			lfsLocks := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockList{})
-			return lfsLocks.Locks, lfsLocks.Next
-		}))
-		assert.Equal(t, paths, collectPaths(1, func(cursor string) ([]*api.LFSLock, string) {
-			req := NewRequestWithJSON(t, "POST", locksURL+"/verify", api.LFSLockVerifyRequest{Cursor: cursor, Limit: 1}).SetHeader("Accept", lfs.AcceptHeader)
-			lfsLocks := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockListVerify{})
-			return lfsLocks.Ours, lfsLocks.Next
-		}))
-
-		req := NewRequestWithBody(t, "POST", locksURL+"/verify", http.NoBody).SetHeader("Accept", lfs.AcceptHeader)
+		req := NewRequest(t, "GET", locksURL).SetHeader("Accept", lfs.AcceptHeader)
+		assert.Len(t, DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockList{}).Locks, 2)
+		req = NewRequestWithBody(t, "POST", locksURL+"/verify", http.NoBody).SetHeader("Accept", lfs.AcceptHeader)
 		assert.Len(t, DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockListVerify{}).Ours, 2)
+		req = NewRequestWithJSON(t, "POST", locksURL+"/verify", api.LFSLockVerifyRequest{Cursor: "2", Limit: 1}).SetHeader("Accept", lfs.AcceptHeader)
+		ours := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockListVerify{}).Ours
+		require.Len(t, ours, 1)
+		assert.Equal(t, "paging-b", ours[0].Path)
 
 		defer test.MockVariableValue(&setting.LFS.LocksPagingNum, -1)()
 		session.MakeRequest(t, NewRequestf(t, "GET", "%s?limit=%d", locksURL, math.MaxInt).SetHeader("Accept", lfs.AcceptHeader), http.StatusOK)

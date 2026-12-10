@@ -101,6 +101,11 @@ func (email *EmailAddress) BeforeInsert() {
 }
 
 func InsertEmailAddress(ctx context.Context, email *EmailAddress) (*EmailAddress, error) {
+	if isOthers, err := IsNoReplyEmailOfOtherUser(ctx, email.Email, email.UID); err != nil {
+		return nil, err
+	} else if isOthers {
+		return nil, ErrEmailAlreadyUsed{Email: email.Email}
+	}
 	if err := db.Insert(ctx, email); err != nil {
 		return nil, err
 	}
@@ -325,11 +330,6 @@ func makeEmailPrimaryInternal(ctx context.Context, ownerID, emailID int64, isAct
 
 // ChangeInactivePrimaryEmail replaces the inactive primary email of a given user
 func ChangeInactivePrimaryEmail(ctx context.Context, uid int64, oldEmailAddr, newEmailAddr string) error {
-	if isOthers, err := IsNoReplyEmailOfOtherUser(ctx, newEmailAddr, uid); err != nil {
-		return err
-	} else if isOthers {
-		return ErrEmailAlreadyUsed{Email: newEmailAddr}
-	}
 	rands, err := GetUserSalt()
 	if err != nil {
 		return err

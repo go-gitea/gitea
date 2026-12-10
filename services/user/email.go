@@ -45,11 +45,6 @@ func ReplacePrimaryEmailAddress(ctx context.Context, u *user_model.User, emailSt
 			}
 			return user_model.ErrEmailAlreadyUsed{Email: emailStr}
 		}
-		if isOthers, err := user_model.IsNoReplyEmailOfOtherUser(ctx, emailStr, u.ID); err != nil {
-			return err
-		} else if isOthers {
-			return user_model.ErrEmailAlreadyUsed{Email: emailStr}
-		}
 
 		// Remove old primary address
 		primary, err := user_model.GetPrimaryEmailAddressOfUser(ctx, u.ID)
@@ -100,11 +95,6 @@ func AddEmailAddresses(ctx context.Context, u *user_model.User, emailsToAdd []st
 				return err
 			}
 			if email != nil {
-				return user_model.ErrEmailAlreadyUsed{Email: emailStr}
-			}
-			if isOthers, err := user_model.IsNoReplyEmailOfOtherUser(ctx, emailStr, u.ID); err != nil {
-				return err
-			} else if isOthers {
 				return user_model.ErrEmailAlreadyUsed{Email: emailStr}
 			}
 

@@ -284,21 +284,17 @@ func TestProcessGiteaTemplateFileExclusion(t *testing.T) {
 	fh.WriteFile(t, ".gitea/template", "")
 	_, err = processGiteaTemplateFile(t.Context(), tmpDir, templateRepo, generatedRepo, newGiteaTemplateFileMatcher(".gitea/template", []byte("*.md")))
 	require.ErrorIs(t, err, git.ErrTemplateTooLarge)
-}
 
-func TestProcessGiteaTemplateFileWorkBounded(t *testing.T) {
-	process := func(ctx context.Context, matchSpent time.Duration) error {
-		tmpDir := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "template"), nil, 0o644))
-		fm := newGiteaTemplateFileMatcher("template", []byte("*"))
-		fm.matchSpent = matchSpent
-		_, err := processGiteaTemplateFile(ctx, tmpDir, nil, nil, fm)
-		return err
-	}
-	ctx, cancel := context.WithCancel(t.Context())
+	fm = newGiteaTemplateFileMatcher(".gitea/template", []byte("*"))
+	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	require.ErrorIs(t, process(ctx, 0), context.Canceled)
-	require.ErrorContains(t, process(t.Context(), giteaTemplateMatchBudget+time.Nanosecond), "takes too long")
+	fh.WriteFile(t, ".gitea/template", "")
+	_, err = processGiteaTemplateFile(canceled, tmpDir, templateRepo, generatedRepo, fm)
+	require.ErrorIs(t, err, context.Canceled)
+	fm.matchSpent = giteaTemplateMatchBudget + time.Nanosecond
+	fh.WriteFile(t, ".gitea/template", "")
+	_, err = processGiteaTemplateFile(t.Context(), tmpDir, templateRepo, generatedRepo, fm)
+	require.ErrorContains(t, err, "takes too long")
 }
 
 func TestTransformers(t *testing.T) {

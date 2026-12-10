@@ -72,7 +72,7 @@ func TestRepositoryGetTreeLargeCommit(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	require.NoError(t, err)
 	assert.Equal(t, Sha1ObjectFormat.EmptyTree(), tree.ID)
-	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(messageSize/4), "the commit message must not be read into memory")
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(messageSize/4))
 }
 
 func Test_GetTreePathLatestCommit(t *testing.T) {

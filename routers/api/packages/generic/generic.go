@@ -129,7 +129,7 @@ func UploadPackage(ctx *context.Context) {
 	)
 	if err != nil {
 		switch err {
-		case packages_model.ErrPackageNameTooLong, packages_model.ErrPackageVersionTooLong, packages_model.ErrPackageFileNameTooLong:
+		case packages_model.ErrNameTooLong:
 			apiError(ctx, http.StatusBadRequest, err)
 		case packages_model.ErrDuplicatePackageFile:
 			apiError(ctx, http.StatusConflict, err)

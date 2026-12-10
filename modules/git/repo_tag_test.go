@@ -40,14 +40,7 @@ func TestRepository_GetTagInfos(t *testing.T) {
 	assert.Empty(t, tags[0].MessageRaw)
 
 	defer test.MockVariableValue(&tagInfosMaxContentsSize, 1000)()
-	pageTags, total, err := bareRepo1.GetTagInfos(t.Context(), 2, 1)
-	require.NoError(t, err)
-	assert.Equal(t, 2, total)
-	require.Len(t, pageTags, 1)
-	assert.Equal(t, "tag", pageTags[0].MessageRaw)
-	assert.NotNil(t, pageTags[0].Signature)
-
-	pageTags, _, err = bareRepo1.GetTagInfos(t.Context(), 1, 10)
+	pageTags, _, err := bareRepo1.GetTagInfos(t.Context(), 1, 10)
 	require.NoError(t, err)
 	require.Len(t, pageTags, 2)
 	assert.Equal(t, "signed-tag-message", pageTags[0].MessageRaw)

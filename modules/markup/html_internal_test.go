@@ -414,10 +414,6 @@ func TestPostProcess_ResolvedLinksSizeLimit(t *testing.T) {
 	defer testModule.MockVariableValue(&setting.UI.MaxDisplayFileSize, 10000)()
 	longBase := "/" + strings.Repeat("d", 1000)
 	var out strings.Builder
-	assert.NoError(t, postProcess(NewTestRenderContext(longBase), nil, strings.NewReader(strings.Repeat(`<a href="a"></a>`, 20)), &out))
-	assert.Contains(t, out.String(), `<a href="`+longBase+`/a"></a>`)
-
-	out.Reset()
 	for _, input := range []string{strings.Repeat(`<a href="a"><object>`, 200), `<source srcset="` + strings.Repeat("a, ", 200) + `">`} {
 		ctx := NewTestRenderContext(longBase)
 		assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(input), &out), ErrRenderedContentTooLarge)

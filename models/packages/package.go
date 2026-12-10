@@ -25,7 +25,7 @@ var (
 	// ErrPackageNotExist indicates a package not exist error
 	ErrPackageNotExist = util.NewNotExistErrorf("package does not exist")
 
-	ErrPackageNameTooLong = util.NewInvalidArgumentErrorf("package name is too long")
+	ErrNameTooLong = util.NewInvalidArgumentErrorf("package name, version or file name is too long")
 )
 
 const maxNameLength = 255 // size of the package, version and file name columns, SQLite doesn't enforce it
@@ -213,7 +213,7 @@ type Package struct {
 // TryInsertPackage inserts a package. If a package exists already, ErrDuplicatePackage is returned
 func TryInsertPackage(ctx context.Context, p *Package) (*Package, error) {
 	if utf8.RuneCountInString(p.Name) > maxNameLength {
-		return nil, ErrPackageNameTooLong
+		return nil, ErrNameTooLong
 	}
 
 	e := db.GetEngine(ctx)

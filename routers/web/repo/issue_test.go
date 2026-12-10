@@ -326,9 +326,6 @@ func TestIssuePagesRequireCodeAccess(t *testing.T) {
 		}
 	}
 
-	assert.True(t, canLoadTemplateFile(mockIssueContext(true, "user2/repo1/issues/new"), "README.md"))
-	assert.False(t, canLoadTemplateFile(mockIssueContext(false, "user2/repo1/issues/new"), "README.md"))
-
 	ctx := mockIssueContext(false, "POST user2/repo1/pull/3/target_branch")
 	ctx.Repo.Permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypePullRequests}}, perm.AccessModeWrite)
 	ctx.SetPathParam("index", "3")

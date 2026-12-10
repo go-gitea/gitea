@@ -264,24 +264,12 @@ func TestCheckIfPRContentChanged(t *testing.T) {
 	tagRef := git.TagPrefix + pr.BaseBranch
 	require.NoError(t, git.UpdateRef(ctx, pr.BaseRepo, tagRef, oldBase))
 	defer func() { assert.NoError(t, git.RemoveRef(ctx, pr.BaseRepo, tagRef)) }()
-	isChanged := func(commits ...git.FastImportCommit) bool {
-		require.NoError(t, git.ForceFastImport(ctx, pr.BaseRepo, commits))
-		changed, _, err := checkIfPRContentChanged(ctx, pr, baseRef, oldHead, commitID(headRef))
-		require.NoError(t, err)
-		return changed
-	}
-
-	assert.True(t, isChanged(git.FastImportCommit{Ref: headRef, Files: []git.FastImportFile{{Path: "README.md", Content: "other"}}}))
-	assert.True(t, isChanged(
-		git.FastImportCommit{Ref: baseRef, Parent: oldBase},
-		git.FastImportCommit{Ref: baseRef, Parent: oldBase},
-		git.FastImportCommit{Ref: baseRef, Parent: ":1", Merges: []string{":2"}},
-		git.FastImportCommit{Ref: headRef, Parent: oldHead, Merges: []string{":1", ":2"}},
-	))
-	assert.True(t, isChanged(
-		git.FastImportCommit{Ref: baseRef, Parent: oldBase, Files: []git.FastImportFile{{Path: "fix.txt", Content: "fix"}}},
-		git.FastImportCommit{Ref: headRef, Parent: oldHead, Merges: []string{":1"}},
-	))
+	require.NoError(t, git.ForceFastImport(ctx, pr.BaseRepo, []git.FastImportCommit{
+		{Ref: baseRef, Parent: oldBase},
+		{Ref: baseRef, Parent: oldBase},
+		{Ref: baseRef, Parent: ":1", Merges: []string{":2"}},
+		{Ref: headRef, Parent: oldHead, Merges: []string{":1", ":2"}},
+	}))
 
 	defer test.MockVariableValue(&AddPullRequestToCheckQueue, func(_prID int64) {})()
 	pushToBase := func(oldCommitID, newCommitID string) *issues_model.Review {

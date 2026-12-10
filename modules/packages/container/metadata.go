@@ -92,20 +92,10 @@ const MaxManifestSize = 10 * 1024 * 1024 // https://github.com/opencontainers/di
 
 const maxJSONElements = 10000 // every decoded JSON value costs far more memory than its few bytes of JSON
 
-var ErrJSONTooManyElements = util.NewInvalidArgumentErrorf("JSON document exceeds %d elements", maxJSONElements)
-
 func DecodeManifest(r io.Reader, v any) error {
-	err := decodeJSON(json.NewLimitedDecoder(packages.NewLimitedReader(r, MaxManifestSize), maxJSONElements), v)
+	err := json.NewLimitedDecoder(packages.NewLimitedReader(r, MaxManifestSize), maxJSONElements).Decode(v)
 	if json.IsDecodeError(err) {
 		return util.NewInvalidArgumentErrorf("manifest is invalid: %v", err)
-	}
-	return err
-}
-
-func decodeJSON(decoder json.Decoder, v any) error {
-	err := decoder.Decode(v)
-	if errors.Is(err, json.ErrTooManyElements) {
-		return ErrJSONTooManyElements
 	}
 	return err
 }
@@ -121,7 +111,7 @@ func ParseImageConfig(mediaType string, r io.Reader) (*Metadata, error) {
 	// FIXME: this fallback is not right, we should strictly check the media type in the future
 	metadata, err := parseOCIImageConfig(r)
 	if err != nil {
-		if !IsMediaTypeImageManifest(mediaType) && !errors.Is(err, packages.ErrContentTooLarge) && !errors.Is(err, ErrJSONTooManyElements) {
+		if !IsMediaTypeImageManifest(mediaType) && !errors.Is(err, packages.ErrContentTooLarge) && !errors.Is(err, json.ErrTooManyElements) {
 			return &Metadata{Platform: "unknown/unknown"}, nil
 		}
 		return nil, err
@@ -143,7 +133,7 @@ func parseOCIImageConfig(r io.Reader) (*Metadata, error) {
 	}
 	// FIXME: JSON-KEY-CASE: here seems a abuse of the case-insensitive decoding feature, spec is case-sensitive
 	// https://github.com/opencontainers/image-spec/blob/main/schema/config-schema.json
-	if err := decodeJSON(json.NewLimitedDecoderCaseInsensitive(r, maxJSONElements), &image); err != nil {
+	if err := json.NewLimitedDecoderCaseInsensitive(r, maxJSONElements).Decode(&image); err != nil {
 		return nil, err
 	}
 
@@ -197,7 +187,7 @@ func parseOCIImageConfig(r io.Reader) (*Metadata, error) {
 
 func parseHelmConfig(r io.Reader) (*Metadata, error) {
 	var config helm.Metadata
-	if err := decodeJSON(json.NewLimitedDecoder(r, maxJSONElements), &config); err != nil {
+	if err := json.NewLimitedDecoder(r, maxJSONElements).Decode(&config); err != nil {
 		return nil, err
 	}
 

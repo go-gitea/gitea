@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/packages/container/helm"
 
@@ -72,7 +73,7 @@ func TestParseImageConfig(t *testing.T) {
 	assert.ErrorIs(t, err, packages.ErrContentTooLarge)
 
 	_, err = ParseImageConfig(helm.ConfigMediaType, strings.NewReader(`{"keywords":[`+strings.Repeat(`"a",`, maxJSONElements)+`"a"]}`))
-	assert.ErrorIs(t, err, ErrJSONTooManyElements)
+	assert.ErrorIs(t, err, json.ErrTooManyElements)
 
 	members := make([]string, maxJSONElements+1)
 	for i := range members {
@@ -82,5 +83,5 @@ func TestParseImageConfig(t *testing.T) {
 	_, err = ParseImageConfig(oci.MediaTypeImageManifest, strings.NewReader(`{"config":{"ExposedPorts":`+exposedPorts+`}}`))
 	assert.NoError(t, err)
 	_, err = ParseImageConfig(oci.MediaTypeImageConfig, strings.NewReader(`{"config":{"Labels":`+strings.ReplaceAll(exposedPorts, "{}", `""`)+`}}`))
-	assert.ErrorIs(t, err, ErrJSONTooManyElements)
+	assert.ErrorIs(t, err, json.ErrTooManyElements)
 }

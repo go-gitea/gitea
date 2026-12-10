@@ -10,6 +10,7 @@ import (
 	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
+	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -44,4 +45,10 @@ func TestCheckSignedInUser(t *testing.T) {
 
 	ret = CheckSignedInUser(nil, &user_model.User{MustChangePassword: true}, sessImpersonated)
 	assert.False(t, ret.NeedChangePassword)
+
+	ctx, _ := contexttest.MockContext(t, "/")
+	setting.Service.RegisterEmailConfirm = true
+	ret = CheckSignedInUser(ctx.Base, &user_model.User{ID: 9, IsActive: false}, nil)
+	assert.True(t, ret.NeedActivateAccount)
+	assert.True(t, ret.LoginIsProhibited)
 }

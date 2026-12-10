@@ -20,8 +20,6 @@ import (
 // ErrDuplicatePackageVersion indicates a duplicated package version error
 var ErrDuplicatePackageVersion = util.NewAlreadyExistErrorf("package version already exists")
 
-var ErrPackageVersionTooLong = util.NewInvalidArgumentErrorf("package version is too long")
-
 func init() {
 	db.RegisterModel(new(PackageVersion))
 }
@@ -50,7 +48,7 @@ func (pv *PackageVersion) IsPrerelease() bool {
 // GetOrInsertVersion inserts a version. If the same version exist already ErrDuplicatePackageVersion is returned
 func GetOrInsertVersion(ctx context.Context, pv *PackageVersion) (*PackageVersion, error) {
 	if utf8.RuneCountInString(pv.Version) > maxNameLength {
-		return nil, ErrPackageVersionTooLong
+		return nil, ErrNameTooLong
 	}
 
 	e := db.GetEngine(ctx)

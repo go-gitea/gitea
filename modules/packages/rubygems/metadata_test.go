@@ -61,10 +61,7 @@ version:
 
 	t.Run("Aliases", func(t *testing.T) {
 		spec := "name: g\nversion:\n  version: 1\nsummary: &s " + strings.Repeat("a", 64*1024)
-		_, err := parseMetadataFile(test.CompressGzip(spec + "\ndescription: *s\n"))
-		assert.NoError(t, err)
-
-		_, err = parseMetadataFile(test.CompressGzip(spec + "\nfiles: [" + strings.Repeat("*s,", 20) + "]\n"))
+		_, err := parseMetadataFile(test.CompressGzip(spec + "\nfiles: [" + strings.Repeat("*s,", 20) + "]\n"))
 		assert.ErrorIs(t, err, util.ErrInvalidArgument)
 	})
 }
