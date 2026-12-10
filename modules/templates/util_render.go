@@ -45,30 +45,20 @@ func (ut *RenderUtils) locale() translation.Locale {
 	return ut.ctx.Value(translation.ContextKey).(translation.Locale) //nolint:forcetypeassert // the render context always carries a locale
 }
 
-// Git doesn't limit the size of a commit message, while rendering costs many times its size and lists render it once per row
 const (
-	commitMessageTitleDisplayLimit  = 500
-	CommitMessageBodyDisplayLimit   = 64 * 1024
-	commitMessageFoldedDisplayLimit = 4 * 1024
+	commitMessageTitleDisplayLimit = 500
+	CommitMessageBodyDisplayLimit  = 64 * 1024
+	commitMessageFoldedBodyLimit   = 4 * 1024
 )
 
-func commitMessageDisplayTitle(msg string, displayLimit int) string {
+func commitMessageDisplayTitle(msg string) string {
 	msgLine, _, _ := strings.Cut(strings.TrimSpace(msg), "\n")
-	return util.EllipsisDisplayString(strings.TrimSpace(msgLine), displayLimit)
+	return util.EllipsisDisplayString(strings.TrimSpace(msgLine), commitMessageTitleDisplayLimit)
 }
 
 // RenderCommitMessage renders commit message title (only title)
 func (ut *RenderUtils) RenderCommitMessage(msg string, repo *repo.Repository) template.HTML {
-	return ut.renderCommitTitle(msg, repo, commitMessageTitleDisplayLimit)
-}
-
-// RenderCommitPageTitle renders the commit page title, which gets the body's limit since the page shows one commit
-func (ut *RenderUtils) RenderCommitPageTitle(msg string, repo *repo.Repository) template.HTML {
-	return ut.renderCommitTitle(msg, repo, CommitMessageBodyDisplayLimit)
-}
-
-func (ut *RenderUtils) renderCommitTitle(msg string, repo *repo.Repository, displayLimit int) template.HTML {
-	rendered := markup.PostProcessCommitMessage(renderhelper.NewRenderContextRepoComment(ut.ctx, repo), htmlutil.EscapeString(commitMessageDisplayTitle(msg, displayLimit)))
+	rendered := markup.PostProcessCommitMessage(renderhelper.NewRenderContextRepoComment(ut.ctx, repo), htmlutil.EscapeString(commitMessageDisplayTitle(msg)))
 	return renderCodeBlock(rendered)
 }
 
@@ -76,12 +66,12 @@ func (ut *RenderUtils) renderCommitTitle(msg string, repo *repo.Repository, disp
 // the provided default url, handling for special links without email to links.
 func (ut *RenderUtils) RenderCommitMessageLinkSubject(msg, urlDefault string, repo *repo.Repository) template.HTML {
 	rctx := renderhelper.NewRenderContextRepoComment(ut.ctx, repo)
-	rendered := markup.PostProcessCommitMessageSubject(rctx, urlDefault, commitMessageDisplayTitle(msg, commitMessageTitleDisplayLimit))
+	rendered := markup.PostProcessCommitMessageSubject(rctx, urlDefault, commitMessageDisplayTitle(msg))
 	return renderCodeBlock(rendered)
 }
 
 func (ut *RenderUtils) RenderCommitTitleEmoji(msg string) template.HTML {
-	return ut.RenderEmoji(commitMessageDisplayTitle(msg, commitMessageTitleDisplayLimit))
+	return ut.RenderEmoji(commitMessageDisplayTitle(msg))
 }
 
 // RenderCommitBody extracts the body of a commit message without its title.
@@ -90,12 +80,15 @@ func (ut *RenderUtils) RenderCommitBody(msg string, repo *repo.Repository) templ
 }
 
 func (ut *RenderUtils) RenderCommitFoldedBody(msg string, repo *repo.Repository) template.HTML {
-	return ut.renderCommitBody(msg, repo, commitMessageFoldedDisplayLimit)
+	return ut.renderCommitBody(msg, repo, commitMessageFoldedBodyLimit)
 }
 
-func (ut *RenderUtils) renderCommitBody(msg string, repo *repo.Repository, displayLimit int) template.HTML {
+func (ut *RenderUtils) renderCommitBody(msg string, repo *repo.Repository, limit int) template.HTML {
 	_, body, _ := strings.Cut(strings.TrimSpace(msg), "\n")
-	body = util.EllipsisDisplayString(strings.TrimSpace(body), displayLimit)
+	body = strings.TrimSpace(body)
+	if len(body) > limit {
+		body = util.TruncateStringBytes(body, limit-len("…")) + "…"
+	}
 	if body == "" {
 		return ""
 	}
@@ -236,13 +229,17 @@ func (ut *RenderUtils) FeedExcerptToHtml(input string) template.HTML {
 // when there is no linked repository. pkgTreePath optionally roots links in a subdirectory
 // (e.g. npm's repository.directory for monorepo packages).
 func (ut *RenderUtils) RenderPackageMarkdown(input string, linkedRepo *repo.Repository, pkgTreePath ...string) template.HTML {
-	input = util.TruncateStringBytes(input, 1024*1024) // parser memory grows with the input, which not every package type or stored package bounds
+	input = util.TruncateStringBytes(input, 1024*1024)
 	if linkedRepo == nil {
 		return `<div class="markup markdown">` + ut.MarkdownToHtml(input) + `</div>`
 	}
+	treePath := util.OptionalArg(pkgTreePath)
+	if len(treePath) > 255 {
+		treePath = ""
+	}
 	rctx := renderhelper.NewRenderContextRepoFile(ut.ctx, linkedRepo, renderhelper.RepoFileOptions{
 		CurrentRefSubURL: git.RefNameFromBranch(linkedRepo.DefaultBranch).RefWebLinkPath(),
-		CurrentTreePath:  util.OptionalArg(pkgTreePath),
+		CurrentTreePath:  treePath,
 	})
 	output, err := markdown.RenderString(rctx, input)
 	if err != nil {

@@ -106,7 +106,7 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 		return nil
 	}
 
-	repoExist := true
+	var redirectRepo *repo_model.Repository
 	repo, err := repo_model.GetRepositoryByName(ctx, owner.ID, repoName)
 	if err != nil {
 		if !repo_model.IsErrRepoNotExist(err) {
@@ -114,22 +114,27 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 			return nil
 		}
 
-		if redirectRepoID, err := repo_model.LookupRedirect(ctx, owner.ID, repoName); err == nil {
-			context.RedirectToRepo(ctx.Base, redirectRepoID)
+		redirectRepo, err = context.LookupRedirectRepo(ctx, ctx.Doer, owner.ID, repoName, unitType)
+		if err == nil {
+			if !redirectRepo.IsPrivate && owner.Visibility.IsPublic() || isPull && !ctx.IsSigned && !setting.Service.RequireSignInViewStrict {
+				context.RedirectToRepo(ctx.Base, redirectRepo)
+				return nil
+			}
+		} else if !repo_model.IsErrRedirectNotExist(err) {
+			ctx.ServerErrorAuto(err)
 			return nil
 		}
-		repoExist = false
 	}
 
 	// Don't allow pushing if the repo is archived
-	if repoExist && repo.IsArchived && !isPull {
+	if repo != nil && repo.IsArchived && !isPull {
 		ctx.PlainText(http.StatusForbidden, "This repo is archived. You can view files and clone it, but cannot push or open issues/pull-requests.")
 		return nil
 	}
 
 	// Only public pulls don't need auth: repo must exist, not require-sign-in
 	canAnonymousPull := false
-	if isPull && repoExist && !setting.Service.RequireSignInViewStrict {
+	if isPull && repo != nil && !setting.Service.RequireSignInViewStrict {
 		// allow anonymous pulls if owner is public and repo is public (not private)
 		if owner.Visibility == structs.VisibleTypePublic && !repo.IsPrivate {
 			canAnonymousPull = true
@@ -182,7 +187,7 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 			return nil
 		}
 
-		if repoExist {
+		if repo != nil {
 			// Only the main code repo accepts refs/for pushes, so wiki pushes must keep write checks.
 			if !isWiki {
 				accessMode = perm.AccessModeRead
@@ -206,12 +211,17 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 		}
 	}
 
-	if repoExist && repo.IsBeingCreated() {
+	if redirectRepo != nil {
+		context.RedirectToRepo(ctx.Base, redirectRepo)
+		return nil
+	}
+
+	if repo != nil && repo.IsBeingCreated() {
 		ctx.PlainText(http.StatusForbidden, "Repository is still being created, please retry later")
 		return nil
 	}
 
-	if !repoExist {
+	if repo == nil {
 		if !receivePack {
 			ctx.PlainText(http.StatusNotFound, "Repository not found")
 			return nil

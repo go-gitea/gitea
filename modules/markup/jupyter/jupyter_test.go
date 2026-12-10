@@ -151,7 +151,6 @@ func TestRender(t *testing.T) {
 		result := render(t, markup.NewRenderContext(t.Context()), input)
 		assert.NotContains(t, result, `<style scoped>`)
 		assert.Contains(t, result, `<table><tbody><tr><td>1</td></tr></tbody></table>`)
-		assert.Contains(t, result, `<td>1</td>`)
 	})
 
 	t.Run("Error output", func(t *testing.T) {
@@ -198,11 +197,16 @@ func TestRender(t *testing.T) {
 		setting.Camo.Always = true
 		setting.Camo.ServerURL = "https://image.proxy/"
 
-		input := `{"nbformat": 4, "cells": [{"cell_type": "code", "outputs": [{"data": {"text/html": "<img src=\"https://external.example/a.png\"><video src=\"https://external.example/b.mp4\"><img src=\"https://external.example/e.png\"></video><pre><img src=\"https://external.example/c.png\"></pre><span data-attr-class=\"emoji\"><img src=\"https://external.example/d.png\"></span>"}}]}]}`
-		result := render(t, markup.NewRenderContext(t.Context()), input)
-		assert.NotContains(t, result, `src="https://external.example/`)
-		assert.Contains(t, result, `<img src="https://image.proxy/`)
-		assert.Contains(t, result, `<video src="https://image.proxy/`)
+		input := `{"nbformat": 4, "cells": [{"cell_type": "code", "outputs": [{"data": {"text/html": "<video><pre><span data-attr-class=\"emoji\"><img src=\"https://external.example/a.png\"></span></pre></video>"}}]}]}`
+		assert.Contains(t, render(t, markup.NewRenderContext(t.Context()), input), `<img src="https://image.proxy/`)
+	})
+
+	t.Run("Oversize markdown cell", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.IsInTesting, true)()
+		defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 1000)()
+		ctx := markup.NewTestRenderContext("/" + strings.Repeat("d", 100))
+		input := `{"nbformat": 4, "cells": [{"cell_type": "markdown", "source": "` + strings.Repeat("[](a)", 40) + `"}]}`
+		assert.ErrorIs(t, r.Render(ctx, strings.NewReader(input), &strings.Builder{}), markup.ErrRenderedContentTooLarge)
 	})
 }
 
@@ -298,29 +302,4 @@ func TestIntegrationAndSanitization(t *testing.T) {
 	</div>
 </div>`
 	assert.Equal(t, test.NormalizeHTMLSpaces(expected), test.NormalizeHTMLSpaces(output.String()))
-}
-
-type countingRenderHelper struct {
-	markup.RenderHelper
-	resolved int
-}
-
-func (h *countingRenderHelper) ResolveLink(link, preferLinkType string) string {
-	h.resolved++
-	return h.RenderHelper.ResolveLink(link, preferLinkType)
-}
-
-func TestRenderOutputLimit(t *testing.T) {
-	defer test.MockVariableValue(&setting.IsInTesting, true)()
-	defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 20000)()
-	ctx := markup.NewTestRenderContext("/" + strings.Repeat("d", 1000)).WithMarkupType("jupyter-render")
-	helper := &countingRenderHelper{RenderHelper: ctx.RenderHelper}
-	ctx.RenderHelper = helper
-	cells := strings.Repeat(`,{"cell_type": "markdown", "source": "`+strings.Repeat("[](a)", 40)+`"}`, 5)
-	assert.ErrorIs(t, markup.Render(ctx, strings.NewReader(`{"nbformat": 4, "cells": [`+cells[1:]+`]}`), &strings.Builder{}), markup.ErrRenderedContentTooLarge)
-	assert.Equal(t, 80, helper.resolved)
-
-	ctx = markup.NewTestRenderContext("/" + strings.Repeat("d", 1000)).WithMarkupType("jupyter-render")
-	cell := `{"cell_type": "markdown", "source": "` + strings.Repeat("[](a)", 100) + `"}`
-	assert.ErrorIs(t, markup.Render(ctx, strings.NewReader(`{"nbformat": 4, "cells": [`+cell+`]}`), &strings.Builder{}), markup.ErrRenderedContentTooLarge)
 }

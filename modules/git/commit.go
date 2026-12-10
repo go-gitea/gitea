@@ -154,7 +154,7 @@ type SearchCommitsOptions struct {
 	All                 bool
 }
 
-const maxSearchCommitsTerms = 32 // every term adds a pattern to match per commit, and maybe a git process
+const maxSearchCommitsTerms = 64
 
 // NewSearchCommitsOptions construct a SearchCommitsOption from a space-delimited search string
 func NewSearchCommitsOptions(searchString string, forAllRefs bool) SearchCommitsOptions {

@@ -18,7 +18,7 @@ import (
 // 1. Allow accessing "http://" images on a HTTPS site by using the "https://" URLs provided by camo-proxy.
 // 2. Hide the visitor's real IP (protect privacy) when accessing external images.
 func CamoEncode(link string) string {
-	serverURL := strings.TrimSuffix(setting.Camo.ServerURL, "/") + "/" // without the slash, look-alike hosts like "https://camo.example.com.evil" would match
+	serverURL := strings.TrimSuffix(setting.Camo.ServerURL, "/") + "/" // match the proxy URL at a path boundary
 	if strings.HasPrefix(link, serverURL) {
 		return link
 	}
@@ -35,7 +35,7 @@ func camoHandleLink(link string) string {
 	if !setting.Camo.Enabled {
 		return link
 	}
-	link = strings.TrimSpace(link) // the sanitizer trims it too, so the browser loads the trimmed link
+	link = strings.TrimSpace(link)
 	if httplib.IsSchemeRelativeURL(link) {
 		appScheme, _, _ := strings.Cut(setting.AppURL, "//")
 		link = appScheme + "//" + link[2:]
@@ -45,7 +45,7 @@ func camoHandleLink(link string) string {
 	}
 	lnkURL, err := url.Parse(link)
 	if err != nil {
-		return CamoEncode(link) // browsers still load some unparsable links, and the sanitizer doesn't check "srcset"
+		return CamoEncode(link) // browsers can load links that net/url rejects
 	}
 	if lnkURL.Scheme == "http" || (lnkURL.Scheme == "https" && setting.Camo.Always) {
 		return CamoEncode(link)

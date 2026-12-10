@@ -4,18 +4,16 @@
 package repo
 
 import (
+	"net/http"
 	"testing"
 
-	"gitea.dev/modules/util"
+	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
-func TestGraphBranchRefs(t *testing.T) {
-	branchRefs, err := graphBranchRefs([]string{"main", "refs/pull/1/head"})
-	require.NoError(t, err)
-	assert.Equal(t, []string{"refs/heads/main", "refs/pull/1/head"}, branchRefs)
-	_, err = graphBranchRefs([]string{"main", "main^{/a{1,255}}"})
-	assert.ErrorIs(t, err, util.ErrInvalidArgument)
+func TestGraphInvalidBranch(t *testing.T) {
+	ctx, resp := contexttest.MockContext(t, "/?branch=main%5E%7B%2Fa%7B1%2C255%7D%7D")
+	Graph(ctx)
+	assert.Equal(t, http.StatusBadRequest, resp.Code)
 }

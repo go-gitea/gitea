@@ -333,7 +333,7 @@ func TestRender_emoji(t *testing.T) {
 	test("std::thread::something", `<p>std::thread::something</p>`)
 	test(":not exist:", `<p>:not exist:</p>`)
 	test("foo `:smile:", "<p>foo `:smile:</p>")
-	test("foo `:smile:` :smile:", `<p>foo <code>:smile:</code> <span class="emoji" data-alias="smile">😄</span></p>`)
+	test("foo `:smile:`", `<p>foo <code>:smile:</code></p>`)
 	test("foo ` :smile:", "<p>foo ` <span class=\"emoji\" data-alias=\"smile\">😄</span></p>")
 }
 
@@ -422,7 +422,7 @@ func TestPostProcess(t *testing.T) {
 		{"Some text with 😄 in the middle", `Some text with <span class="emoji" data-alias="smile">😄</span> in the middle`},
 		{"http://localhost:3000/person/repo/issues/4#issuecomment-1234", `<a href="http://localhost:3000/person/repo/issues/4#issuecomment-1234" class="ref-issue">person/repo#4 (comment)</a>`},
 		{"<math><mtext>:gitea: go-gitea/gitea#12345</mtext></math>", "<math><mtext>:gitea: go-gitea/gitea#12345</mtext></math>"},
-		{`<pre><a href="#user-content-x">:gitea:</a><a href="http://localhost:3000/a/b/commit/0123456">http://localhost:3000/a/b/commit/0123456</a></pre>`, `<pre><a href="#user-content-x">:gitea:</a><a href="http://localhost:3000/a/b/commit/0123456">http://localhost:3000/a/b/commit/0123456</a></pre>`},
+		{`<pre><a href="#x">:gitea:</a></pre><a href="#user-content-x">x</a>`, `<pre><a href="#user-content-x">:gitea:</a></pre><a href="#user-content-x">x</a>`},
 
 		// special tags, GitHub's behavior, and for unclosed tags, output as text content as much as possible
 		{"<script>a", `&lt;script&gt;a`},
@@ -505,37 +505,23 @@ func TestRender_TeamMention(t *testing.T) {
 }
 
 func TestRender_UserMentionLookups(t *testing.T) {
-	var lookups []string
+	lookups := 0
 	defer testModule.MockVariableValue(&markup.DefaultRenderHelperFuncs, &markup.RenderHelperFuncs{
-		IsUsernameMentionable: func(ctx context.Context, username string) bool {
-			lookups = append(lookups, username)
-			return strings.EqualFold(username, "user1")
+		IsUsernameMentionable: func(_ctx context.Context, username string) bool {
+			lookups++
+			return !strings.EqualFold(username, "missing")
 		},
 	})()
-	render := func(ctx context.Context, input string) string {
-		lookups = nil
-		buffer, err := testRenderString(markup.NewRenderContext(ctx).WithRelativePath("a.md"), input)
-		assert.NoError(t, err)
-		return buffer
-	}
-	manyMentions := func(prefix string) string {
-		var sb strings.Builder
-		for i := range 1000 {
-			sb.WriteString(prefix + strconv.Itoa(i) + " ")
-		}
-		return sb.String()
-	}
-
-	assert.NotContains(t, render(t.Context(), manyMentions("@a")+"@user1"), "<a")
-	assert.Len(t, lookups, 500)
-
 	reqCtx := reqctx.NewRequestContextForTest(t)
-	res := render(reqCtx, "@user1 @user2 @User1 @user2")
-	assert.Contains(t, res, `href="/user1"`)
-	assert.Contains(t, res, `href="/User1"`)
-	assert.Equal(t, []string{"user1", "user2"}, lookups)
-	assert.Contains(t, render(reqCtx, "@user1 @user2 "+manyMentions("@a")), `href="/user1"`)
-	assert.Len(t, lookups, 498)
-	assert.Contains(t, render(reqCtx, "@user1 "+manyMentions("@b")), `href="/user1"`)
-	assert.Empty(t, lookups)
+	var mentions strings.Builder
+	for index := range 499 {
+		mentions.WriteString("@user" + strconv.Itoa(index) + " ")
+	}
+	_, err := testRenderString(markup.NewRenderContext(reqCtx).WithRelativePath("a.md"), mentions.String()+"@missing")
+	require.NoError(t, err)
+	rendered, err := testRenderString(markup.NewRenderContext(reqCtx).WithRelativePath("a.md"), "@Missing @User1 @another")
+	require.NoError(t, err)
+	assert.Contains(t, rendered, `<p>@Missing <a href="/User1"`)
+	assert.Contains(t, rendered, `>@User1</a> @another</p>`)
+	assert.Equal(t, 500, lookups)
 }

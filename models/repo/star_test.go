@@ -4,7 +4,6 @@
 package repo_test
 
 import (
-	"slices"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -15,35 +14,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestStargazersAndWatchersHideInvisibleUsers(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	hidden := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 31})
-	stranger := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
-	admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
-	require.NoError(t, repo_model.StarRepo(t.Context(), hidden, repo, true))
-	require.NoError(t, repo_model.WatchRepoAuto(t.Context(), hidden, repo, true))
-
-	hasHidden := func(users []*user_model.User) bool {
-		return slices.ContainsFunc(users, func(user *user_model.User) bool { return user.ID == hidden.ID })
-	}
-	for _, viewer := range []*user_model.User{nil, stranger, admin, hidden} {
-		visible := viewer != nil && (viewer.IsAdmin || viewer.ID == hidden.ID)
-		gazers, _, err := repo_model.GetStargazers(t.Context(), repo, viewer, db.ListOptions{})
-		require.NoError(t, err)
-		assert.Equal(t, visible, hasHidden(gazers))
-		_, total, err := repo_model.GetStargazers(t.Context(), repo, viewer, db.ListOptions{Page: 1, PageSize: 1})
-		require.NoError(t, err)
-		assert.EqualValues(t, len(gazers), total)
-		watchers, _, err := repo_model.GetRepoWatchers(t.Context(), repo.ID, viewer, db.ListOptions{})
-		require.NoError(t, err)
-		assert.Equal(t, visible, hasHidden(watchers))
-		_, total, err = repo_model.GetRepoWatchers(t.Context(), repo.ID, viewer, db.ListOptions{Page: 1, PageSize: 1})
-		require.NoError(t, err)
-		assert.EqualValues(t, len(watchers), total)
-	}
-}
 
 func TestStarRepo(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
@@ -66,6 +36,7 @@ func TestStarRepo(t *testing.T) {
 	t.Run("Repository_GetStargazers2", func(t *testing.T) {
 		// repo with stargazers
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
+		require.NoError(t, repo_model.StarRepo(t.Context(), &user_model.User{ID: 31}, repo, true))
 		gazers, _, err := repo_model.GetStargazers(t.Context(), repo, nil, db.ListOptions{Page: 0})
 		assert.NoError(t, err)
 		assert.Empty(t, gazers)

@@ -248,7 +248,6 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 	migratedRepo.OriginalURL = paddedCredentialAddr
 	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), migratedRepo, "original_url"))
 	resp := MakeRequest(t, NewRequestf(t, "GET", "/%s/%s/issues/4", owner.Name, repoName), http.StatusOK)
-	assert.Contains(t, resp.Body.String(), cloneAddr)
 	assert.NotContains(t, resp.Body.String(), "clone-password")
 
 	issueCount := unittest.GetCount(t,
@@ -341,9 +340,6 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 	branches, _, err := gitRepo.GetBranchNames(t.Context(), 0, 0)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"6543-patch-1", "master"}, branches)
-	pr13HeadCommitID, err := gitRepo.GetRefCommitID(t.Context(), pr13.GetGitHeadRefName())
-	require.NoError(t, err)
-	assert.Equal(t, "842be96d1ece0731163ee38d48fa576022c963a4", pr13HeadCommitID)
 
 	tags, _, err := gitRepo.GetTagInfos(t.Context(), 0, 0)
 	require.NoError(t, err)

@@ -4,7 +4,6 @@
 package actions
 
 import (
-	"strings"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -126,7 +125,6 @@ func TestCreateCommitStatus_HidesOptionalPendingJobs(t *testing.T) {
 	pending = newPendingJobFilter(t.Context(), run)
 	assert.False(t, pending.onlyReplace(deploy, "ci.yaml / deploy (push)"))
 	assert.True(t, pending.onlyReplace(deploy, "other / deploy (push)"))
-	assert.False(t, pending.onlyReplace(deploy, "ci.yaml / deploy (push)"+strings.Repeat("x", 1024)))
 
 	require.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: "release", EnableStatusCheck: true}))
 	assert.Nil(t, newPendingJobFilter(t.Context(), run))

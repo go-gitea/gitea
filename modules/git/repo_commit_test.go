@@ -58,6 +58,7 @@ func TestRepository_CommitQueries(t *testing.T) {
 			assert.True(t, IsErrNotExist(err))
 			_, err = bareRepo1.GetCommit(t.Context(), "master^{/.}")
 			assert.True(t, IsErrNotExist(err))
+			assert.False(t, IsValidRevision("-master"))
 		}},
 		{"TestIsCommitInRepo", func(t *testing.T, bareRepo1 *Repository) {
 			exist, err := IsCommitInRepo(t.Context(), bareRepo1, "2839944139e0de9737a044f78b0e4b40d989a9e3")
@@ -108,13 +109,13 @@ func TestRepository_CommitQueries(t *testing.T) {
 				require.NoError(t, err)
 				return commits
 			}
-			assert.Len(t, search("author:tris 8006ff9a"), 1)
 			assert.Empty(t, search("author:tr.s 8006ff9a"))
-			assert.Empty(t, search("author:example 8006ff9a"))
-			assert.Empty(t, search(`author:zz\E|tris 8006ff9a`))
-			assert.Empty(t, search("committer:tr.s 8006ff9a"))
-			assert.Empty(t, search("symlin."))
-			assert.Len(t, NewSearchCommitsOptions("author:a"+strings.Repeat(" kw", 100), false).Keywords, maxSearchCommitsTerms-1)
+			assert.Empty(t, search("committer:example 8006ff9a"))
+			assert.Empty(t, search("after:2018-04-19 8006ff9a"))
+			matches := search("8006ff9a")
+			require.Len(t, matches, 1)
+			assert.Equal(t, "8006ff9adbf0cb94da7dad9e537e53817f9fa5c0", matches[0].ID.String())
+			assert.Empty(t, search("8006ff9a nonexistent-keyword"))
 		}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {

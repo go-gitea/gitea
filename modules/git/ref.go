@@ -28,10 +28,10 @@ func IsValidRefPattern(name string) bool {
 	return !globalVars().refNamePatternInvalid.MatchString(name)
 }
 
-// IsValidRevision reports whether rev is a ref name or object ID with optional ^/~N suffixes, rejecting git revision expressions
+// IsValidRevision accepts ref names and object IDs with optional ancestry suffixes.
 func IsValidRevision(rev string) bool {
 	refName, refSuffix := ParseRefSuffix(rev)
-	return IsValidRefPattern(refName) && strings.TrimLeft(refSuffix, "^~0123456789") == ""
+	return !strings.HasPrefix(refName, "-") && IsValidRefPattern(refName) && strings.TrimLeft(refSuffix, "^~0123456789") == ""
 }
 
 func SanitizeRefPattern(name string) string {

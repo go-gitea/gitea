@@ -18,7 +18,7 @@ import (
 	gitea_context "gitea.dev/services/context"
 )
 
-var maxIssueIconTitlesPerRequest = 100 // every title queries the database, one request can render many documents
+var maxIssueIconTitlesPerRequest = 100
 
 type issueIconTitleCountKey struct{}
 

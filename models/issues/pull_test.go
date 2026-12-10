@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
@@ -51,7 +52,6 @@ func TestPullRequest(t *testing.T) {
 	t.Run("Migrate_InsertPullRequests", testMigrateInsertPullRequests)
 	t.Run("PullRequestsClosedRecentSortType", testPullRequestsClosedRecentSortType)
 	t.Run("LoadRequestedReviewers", testLoadRequestedReviewers)
-	t.Run("LoadRequestedReviewersTeams", testLoadRequestedReviewersTeams)
 }
 
 func testPullRequestLoadAttributes(t *testing.T) {
@@ -173,16 +173,10 @@ func testLoadRequestedReviewers(t *testing.T) {
 	pull.RequestedReviewers = nil
 	assert.NoError(t, pull.LoadRequestedReviewers(t.Context()))
 	assert.Empty(t, pull.RequestedReviewers)
-}
 
-func testLoadRequestedReviewersTeams(t *testing.T) {
-	pull := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 8})
-	require.NoError(t, pull.LoadIssue(t.Context()))
 	require.NoError(t, db.Insert(t.Context(), &issues_model.Review{Type: issues_model.ReviewTypeRequest, IssueID: pull.IssueID, ReviewerTeamID: unittest.NonexistentID}))
-
 	require.NoError(t, pull.LoadRequestedReviewersTeams(t.Context()))
-	require.Len(t, pull.RequestedReviewersTeams, 1)
-	assert.EqualValues(t, 5, pull.RequestedReviewersTeams[0].ID)
+	assert.Empty(t, pull.RequestedReviewersTeams)
 }
 
 func testPullRequestsOldest(t *testing.T) {
@@ -429,6 +423,27 @@ func testGetApprovers(t *testing.T) {
 	assert.Equal(t, "Reviewed-by: User Five <user5@example.com>\n", approvers)
 }
 
+func TestGetGrantedApprovalsCount(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{IssueID: 12})
+	rule := &git_model.ProtectedBranch{
+		RepoID:                    pr.BaseRepoID,
+		EnableApprovalsWhitelist:  true,
+		ApprovalsWhitelistTeamIDs: []int64{2},
+	}
+	require.NoError(t, db.Insert(t.Context(), []*issues_model.Review{
+		{IssueID: pr.IssueID, Type: issues_model.ReviewTypeApprove, Official: true, ReviewerID: 4},
+		{IssueID: pr.IssueID, Type: issues_model.ReviewTypeApprove, Official: true, OriginalAuthorID: 52},
+	}))
+	assert.EqualValues(t, 2, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+
+	rule.ApprovalsWhitelistTeamIDs = nil
+	assert.EqualValues(t, 1, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+
+	rule.EnableApprovalsWhitelist = false
+	assert.EqualValues(t, 2, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+}
+
 func testGetPullRequestByMergedCommit(t *testing.T) {
 	pr, err := issues_model.GetPullRequestByMergedCommit(t.Context(), 1, "1a8823cd1a9549fde083f992f6b9b87a7ab74fb3")
 	assert.NoError(t, err)
@@ -511,8 +526,4 @@ func testCodeOwnerSectionsAndAnnotations(t *testing.T) {
 	require.Len(t, rules, 1)
 	assert.True(t, match(rules[0], "file#name"))
 	assert.False(t, rules[0].ReviewRequest.Value())
-
-	rules, warnings = issues_model.GetCodeOwnersFromContent(t.Context(), strings.Repeat("a", 1025)+" @user5\n")
-	assert.Empty(t, warnings)
-	assert.Len(t, rules, 1)
 }

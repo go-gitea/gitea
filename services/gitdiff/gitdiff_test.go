@@ -24,7 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestGetDiffForAPI(t *testing.T) {
+func TestGetDiffSkipTo(t *testing.T) {
 	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{{Ref: "refs/heads/main", Files: []git.FastImportFile{
 		{Path: "a.txt", Content: "a\n"}, {Path: "b.txt", Content: "b\n"}, {Path: "c.txt", Content: "c\n"},
 	}}})
@@ -46,10 +46,9 @@ func TestGetDiffForAPI(t *testing.T) {
 	assert.Equal(t, "b.txt", diff.Files[0].Name)
 
 	opts.SkipTo = ""
-	diff, err = GetDiffForAPI(t.Context(), gitRepo, opts, "b.txt", "*.txt")
+	diff, err = GetDiffForAPI(t.Context(), gitRepo, opts, "*.txt")
 	require.NoError(t, err)
-	require.Len(t, diff.Files, 1)
-	assert.Equal(t, "b.txt", diff.Files[0].Name)
+	assert.Empty(t, diff.Files)
 }
 
 func TestParsePatch_singlefile(t *testing.T) {

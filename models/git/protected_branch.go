@@ -16,6 +16,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/glob"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
@@ -284,7 +285,7 @@ func IsUserMergeWhitelisted(ctx context.Context, protectBranch *ProtectedBranch,
 	}
 
 	if slices.Contains(protectBranch.MergeWhitelistUserIDs, userID) {
-		return canWrite || userID == user_model.ActionsUserID || userID == user_model.DeployKeyUserID // system users are exempt as on save, not every caller resolves their permission
+		return canWrite || userID == user_model.ActionsUserID || userID == user_model.DeployKeyUserID // some callers omit permissions for system users
 	}
 
 	if !canWrite || len(protectBranch.MergeWhitelistTeamIDs) == 0 {
@@ -324,29 +325,69 @@ func CanBypassBranchProtection(ctx context.Context, protectBranch *ProtectedBran
 
 // IsUserOfficialReviewer check if user is official reviewer for the branch (counts towards required approvals)
 func IsUserOfficialReviewer(ctx context.Context, protectBranch *ProtectedBranch, user *user_model.User) (bool, error) {
+	official, err := GetOfficialReviewerIDs(ctx, protectBranch, map[int64]*user_model.User{user.ID: user})
+	return official.Contains(user.ID), err
+}
+
+func GetOfficialReviewerIDs(ctx context.Context, protectBranch *ProtectedBranch, reviewers map[int64]*user_model.User) (container.Set[int64], error) {
+	official := make(container.Set[int64], len(reviewers))
+	if len(reviewers) == 0 {
+		return official, nil
+	}
 	if err := protectBranch.LoadRepo(ctx); err != nil {
-		return false, err
+		return nil, err
 	}
 	repo := protectBranch.Repo
 
 	if !protectBranch.EnableApprovalsWhitelist {
-		return access_model.HasAccessUnit(ctx, user, repo, unit.TypeCode, perm.AccessModeWrite)
+		for _, user := range reviewers {
+			allowed, err := access_model.HasAccessUnit(ctx, user, repo, unit.TypeCode, perm.AccessModeWrite)
+			if err != nil {
+				return nil, err
+			}
+			if allowed {
+				official.Add(user.ID)
+			}
+		}
+		return official, nil
 	}
 
-	// the allowlist is only checked against repository access when the rule is saved, so check it again
-	if slices.Contains(protectBranch.ApprovalsWhitelistUserIDs, user.ID) {
-		if allowed, err := updateApprovalWhitelist(ctx, repo, nil, []int64{user.ID}); err != nil {
-			return false, err
-		} else if len(allowed) > 0 {
-			return true, nil
+	var allowedUserIDs []int64
+	for _, userID := range protectBranch.ApprovalsWhitelistUserIDs {
+		if reviewers[userID] != nil {
+			allowedUserIDs = append(allowedUserIDs, userID)
 		}
+	}
+	allowedUserIDs, err := updateApprovalWhitelist(ctx, repo, nil, allowedUserIDs) // saved allowlists can outlive repo access
+	if err != nil {
+		return nil, err
+	}
+	official.AddMultiple(allowedUserIDs...)
+	if len(official) == len(reviewers) {
+		return official, nil
 	}
 
 	teamIDs, err := updateTeamWhitelist(ctx, repo, nil, protectBranch.ApprovalsWhitelistTeamIDs)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	return organization.IsUserInTeams(ctx, user.ID, teamIDs)
+	if len(teamIDs) == 0 {
+		return official, nil
+	}
+	var remainingIDs []int64
+	for userID := range reviewers {
+		if !official.Contains(userID) {
+			remainingIDs = append(remainingIDs, userID)
+		}
+	}
+	for chunk := range slices.Chunk(remainingIDs, db.DefaultMaxInSize) {
+		var memberIDs []int64
+		if err := db.GetEngine(ctx).Table("team_user").In("team_id", teamIDs).In("uid", chunk).Distinct("uid").Find(&memberIDs); err != nil {
+			return nil, err
+		}
+		official.AddMultiple(memberIDs...)
+	}
+	return official, nil
 }
 
 // GetProtectedFilePatterns parses a semicolon separated list of protected file patterns and returns a glob.Glob slice

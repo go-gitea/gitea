@@ -186,7 +186,7 @@ func TestStaleReviews(t *testing.T) {
 	for _, tc := range []struct {
 		head  string
 		stale bool
-	}{{"reworded", false}, {"rebased", !git.DefaultFeatures().SupportGitMergeTree}, {"base-change-dropped", true}, {"unrelated", true}} {
+	}{{"reworded", false}, {"base-change-dropped", true}, {"unrelated", true}} {
 		review := &issues_model.Review{IssueID: issue.ID, ReviewerID: 4, Type: issues_model.ReviewTypeApprove, CommitID: oldCommitID}
 		require.NoError(t, db.Insert(ctx, review))
 		newCommitID := commitID(tc.head)

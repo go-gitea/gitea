@@ -17,7 +17,6 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
-	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
@@ -32,6 +31,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/agit"
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
@@ -318,13 +318,16 @@ func TestProcessQueueMissingHeads(t *testing.T) {
 }
 
 func TestDequeueByActionsUser(t *testing.T) {
-	entry := queueWithPendingChecks(t).entries[0]
-	_, err := db.GetEngine(t.Context()).ID(entry.ID).Cols("enqueuer_id").Update(&pull_model.MergeQueueEntry{EnqueuerID: user_model.ActionsUserID})
+	require.NoError(t, unittest.PrepareTestDatabase())
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, db.Insert(t.Context(), &pull_model.MergeQueueEntry{
+		RepoID: pr.BaseRepoID, BaseBranch: pr.BaseBranch, PullID: pr.ID, EnqueuerID: user_model.ActionsUserID,
+	}, &git_model.ProtectedBranch{
+		RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch,
+		ProtectedBranchConfig: git_model.ProtectedBranchConfig{EnableMergeWhitelist: true, MergeWhitelistUserIDs: []int64{user_model.ActionsUserID}},
+	}))
+	allowed, err := pull_service.IsUserAllowedToMerge(t.Context(), pr, access_model.Permission{}, user_model.NewActionsUserWithTaskID(53))
 	require.NoError(t, err)
-	require.Error(t, Dequeue(t.Context(), user_model.NewActionsUser(), access_model.Permission{}, entry.PullRequest))
-	require.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: entry.PullRequest.BaseRepoID, RuleName: entry.PullRequest.BaseBranch, ProtectedBranchConfig: git_model.ProtectedBranchConfig{EnableMergeWhitelist: true, MergeWhitelistUserIDs: []int64{user_model.ActionsUserID}}}))
-	require.Error(t, Dequeue(t.Context(), user_model.NewActionsUser(), access_model.Permission{}, entry.PullRequest))
-	var pullsWriter access_model.Permission
-	pullsWriter.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypePullRequests}}, perm.AccessModeWrite)
-	require.NoError(t, Dequeue(t.Context(), user_model.NewActionsUser(), pullsWriter, entry.PullRequest))
+	assert.False(t, allowed)
+	require.ErrorIs(t, Dequeue(t.Context(), user_model.NewActionsUser(), access_model.Permission{}, pr), util.ErrPermissionDenied)
 }

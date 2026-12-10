@@ -15,18 +15,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestRenderInternalOutputLimit(t *testing.T) {
-	defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 10)()
-	out := &bytes.Buffer{}
-	in := new(RenderInternal).init("sec", out, "")
-	_, err := in.Write(bytes.Repeat([]byte("a"), 30))
-	assert.NoError(t, err)
-	_, err = in.Write([]byte("a"))
-	assert.ErrorIs(t, err, ErrRenderedContentTooLarge)
-	assert.ErrorIs(t, in.Close(), ErrRenderedContentTooLarge)
-	assert.Empty(t, out.String())
-}
-
 func TestRenderInternalAttrs(t *testing.T) {
 	cases := []struct {
 		input, protected, recovered string
@@ -92,4 +80,16 @@ func TestRenderInternalExtraHead(t *testing.T) {
 			assert.Equal(t, test.expected, out.String())
 		})
 	}
+
+	t.Run("Output limit", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 10)()
+		out := &bytes.Buffer{}
+		in := new(RenderInternal).init("sec", out, "<MY-TAG>")
+		_, err := io.WriteString(in, "<div>first half")
+		assert.NoError(t, err)
+		_, err = io.WriteString(in, " and second half</div>")
+		assert.ErrorIs(t, err, ErrRenderedContentTooLarge)
+		assert.ErrorIs(t, in.Close(), ErrRenderedContentTooLarge)
+		assert.Empty(t, out.String())
+	})
 }

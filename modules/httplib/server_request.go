@@ -55,7 +55,6 @@ func RemoteHost(req *http.Request) string {
 	return host
 }
 
-// IsSchemeRelativeURL detects links that browsers resolve to "{current-scheme}://REST_OF_PATH"
 func IsSchemeRelativeURL(s string) bool {
 	return len(s) > 1 && (s[0] == '/' || s[0] == '\\') && (s[1] == '/' || s[1] == '\\')
 }

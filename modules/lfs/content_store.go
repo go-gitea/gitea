@@ -51,8 +51,7 @@ func (s *ContentStore) Put(pointer Pointer, r io.Reader) error {
 	// Wrap the provided reader with an inline hashing and size checker
 	wrappedRd := newHashingReader(pointer.Size, pointer.Oid, r)
 
-	// some storages (e.g. MinIO) don't read anything for an empty object, so verify it before saving
-	if pointer.Size == 0 {
+	if pointer.Size == 0 { // MinIO can save an empty object without reading it
 		if _, err := io.Copy(io.Discard, wrappedRd); err != nil {
 			return err
 		}
@@ -112,6 +111,12 @@ func (s *ContentStore) Verify(pointer Pointer) (bool, error) {
 	return true, nil
 }
 
+// VerifyContent checks the size and hash, stopping if the stream exceeds the pointer size.
+func VerifyContent(pointer Pointer, reader io.Reader) error {
+	_, err := io.Copy(io.Discard, newHashingReader(pointer.Size, pointer.Oid, reader))
+	return err
+}
+
 // ReadMetaObject will read a git_model.LFSMetaObject and return a reader
 func ReadMetaObject(pointer Pointer) (storage.Object, error) {
 	contentStore := NewContentStore()
@@ -149,8 +154,7 @@ func (r *hashingReader) Read(b []byte) (int, error) {
 		}
 	}
 
-	if errors.Is(err, io.EOF) || r.currentSize >= r.expectedSize {
-		// withhold the final bytes, MinIO ignores an error returned with them and would overwrite the shared OID object
+	if errors.Is(err, io.EOF) || r.currentSize >= r.expectedSize { // MinIO can ignore an error returned with the final bytes
 		if r.currentSize != r.expectedSize {
 			return 0, r.recordError(ErrSizeMismatch)
 		}

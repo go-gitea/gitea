@@ -37,9 +37,13 @@ func RedirectToUser(ctx *Base, doer *user_model.User, userName string, redirectU
 		return
 	}
 
-	// Handle Visibility
-	if user.Visibility != structs.VisibleTypePublic && !organization.HasOrgOrUserVisible(ctx, user, doer) {
-		// We must be signed in to see limited users, and a member to see private organizations
+	var visible bool
+	if user.IsOrganization() {
+		visible = user.Visibility == structs.VisibleTypePublic || organization.HasOrgOrUserVisible(ctx, user, doer)
+	} else {
+		visible = user_model.IsUserVisibleToViewer(ctx, user, doer)
+	}
+	if !visible {
 		ctx.HTTPError(http.StatusNotFound, "user does not exist")
 		return
 	}

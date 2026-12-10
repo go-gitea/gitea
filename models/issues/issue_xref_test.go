@@ -44,8 +44,17 @@ func TestXRef_AddCrossReferences(t *testing.T) {
 	assert.Equal(t, pr.RepoID, ref.RefRepoID)
 	assert.True(t, ref.RefIsPull)
 	assert.Equal(t, references.XRefActionReopens, ref.RefAction)
+	reopenRefID := ref.ID
 	ref = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: 2, RefIssueID: pr.ID, RefCommentID: c.ID})
 	assert.Equal(t, references.XRefActionNone, ref.RefAction)
+
+	var missingRefs strings.Builder
+	for index := range 150 {
+		fmt.Fprintf(&missingRefs, "#%d ", 100000+index)
+	}
+	c.Content = fmt.Sprintf("%s reopens #%d", missingRefs.String(), itarget.Index)
+	assert.NoError(t, issues_model.UpdateComment(t.Context(), c, c.ContentVersion, c.Poster))
+	assert.Equal(t, references.XRefActionReopens, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: reopenRefID}).RefAction)
 
 	// Issue mentioning issue #1
 	content = fmt.Sprintf("content3, mentions #%d", itarget.Index)
@@ -55,17 +64,6 @@ func TestXRef_AddCrossReferences(t *testing.T) {
 	assert.Equal(t, pr.RepoID, ref.RefRepoID)
 	assert.False(t, ref.RefIsPull)
 	assert.Equal(t, references.XRefActionNone, ref.RefAction)
-
-	var manyRefs strings.Builder
-	fmt.Fprintf(&manyRefs, "reopens #%[1]d, closes #%[1]d, mentions #%[1]d, ", itarget.Index)
-	for n := range 97 {
-		fmt.Fprintf(&manyRefs, "#%d ", 100000+n)
-	}
-	fmt.Fprintf(&manyRefs, "reopens #%[1]d, mentions #%[1]d, fixes #2", itarget.Index)
-	c = testCreateComment(t, 2, pr.ID, manyRefs.String())
-	ref = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: itarget.ID, RefCommentID: c.ID})
-	assert.Equal(t, references.XRefActionReopens, ref.RefAction)
-	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: 2, RefCommentID: c.ID})
 
 	// Issue #4 to test against
 	itarget = testCreateIssue(t, 3, 3, "title4", "content4", false)

@@ -23,7 +23,6 @@ import (
 	repo_service "gitea.dev/services/repository"
 )
 
-// getCollaboratorUser hides users the doer cannot see, unless they own or already collaborate on the repository
 func getCollaboratorUser(ctx *context.APIContext, name string) (*user_model.User, error) {
 	user, err := user_model.GetUserByName(ctx, name)
 	if err != nil || user.ID == ctx.Repo.Repository.OwnerID || user_model.IsUserVisibleToViewer(ctx, user, ctx.Doer) {

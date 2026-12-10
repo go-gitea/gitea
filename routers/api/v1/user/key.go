@@ -286,12 +286,12 @@ func DeletePublicKey(ctx *context.APIContext) {
 	if key == nil {
 		return
 	}
-	externallyManaged, err := asymkey_model.PublicKeysAreExternallyManaged(ctx, []*asymkey_model.PublicKey{key})
+	externallyManaged, err := key.IsExternallyManaged(ctx)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	if externallyManaged[0] {
+	if externallyManaged {
 		ctx.APIError(http.StatusForbidden, "SSH Key is externally managed for this user")
 		return
 	}

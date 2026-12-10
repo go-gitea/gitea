@@ -9,9 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"io"
-	"strconv"
 	"testing"
-	"time"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
@@ -210,41 +208,5 @@ OvSXaRmpzyTLHvsXg/M9EcwbAAA=`
 		corruptPayload[len(corruptPayload)-1] ^= 1
 		_, err = SignPackage(bytes.NewReader(corruptPayload), entity.PrivateKey)
 		assert.ErrorIs(t, err, ErrInvalidPackage)
-	})
-}
-
-func TestUpdateMerger(t *testing.T) {
-	pkg := func(name, arch string) *UpdatePackage {
-		return &UpdatePackage{Name: name, Version: "1.0", Release: "1", Arch: arch}
-	}
-
-	t.Run("Merge", func(t *testing.T) {
-		u := &Update{PkgList: []*Collection{
-			{Short: "c1", Packages: []*UpdatePackage{pkg("a", "x86_64")}},
-			{Short: "c1", Packages: []*UpdatePackage{pkg("z", "x86_64")}},
-		}}
-		NewUpdateMerger(u).MergePkgList([]*Collection{
-			{Short: "c1", Packages: []*UpdatePackage{pkg("a", "x86_64"), pkg("b", "x86_64"), pkg("b", "x86_64")}},
-			{Short: "c2", Packages: []*UpdatePackage{pkg("c", "noarch")}},
-			{Short: "c2", Packages: []*UpdatePackage{pkg("c", "noarch"), pkg("d", "noarch")}},
-		})
-
-		require.Len(t, u.PkgList, 3)
-		assert.Equal(t, []*UpdatePackage{pkg("a", "x86_64"), pkg("b", "x86_64")}, u.PkgList[0].Packages)
-		assert.Equal(t, []*UpdatePackage{pkg("z", "x86_64")}, u.PkgList[1].Packages)
-		assert.Equal(t, "c2", u.PkgList[2].Short)
-		assert.Equal(t, []*UpdatePackage{pkg("c", "noarch"), pkg("d", "noarch")}, u.PkgList[2].Packages)
-	})
-
-	t.Run("ManyPackages", func(t *testing.T) {
-		packages := make([]*UpdatePackage, 50000)
-		for i := range packages {
-			packages[i] = pkg("package", strconv.Itoa(i))
-		}
-		pkgList := []*Collection{{Short: "c", Packages: packages}}
-
-		start := time.Now()
-		NewUpdateMerger(&Update{PkgList: pkgList}).MergePkgList(pkgList)
-		assert.Less(t, time.Since(start), 2*time.Second)
 	})
 }

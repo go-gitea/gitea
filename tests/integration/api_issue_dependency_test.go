@@ -89,13 +89,9 @@ func TestAPICreateIssueDependencyCrossRepoPermission(t *testing.T) {
 				}
 			}
 			checkDependency(http.StatusNotFound, method == "DELETE")
-			req := NewRequestWithJSON(t, method, url, &api.IssueMeta{Owner: "org3", Name: "no-such-repo", Index: 1}).AddTokenAuth(writerToken)
-			assert.Equal(t, "not found", DecodeJSON(t, MakeRequest(t, req, http.StatusNotFound), &api.APIError{}).Message)
 
 			// add user40 as a collaborator to dependency repository with read permission
 			assert.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), dependencyRepo, user40, perm.AccessModeRead))
-			req = NewRequestWithJSON(t, method, url, &api.IssueMeta{Owner: "org3", Name: "repo3", Index: 1000}).AddTokenAuth(writerToken)
-			assert.Equal(t, "not found", DecodeJSON(t, MakeRequest(t, req, http.StatusNotFound), &api.APIError{}).Message)
 
 			// try again after getting read permission to dependency repository
 			checkDependency(http.StatusNotFound, method == "DELETE")

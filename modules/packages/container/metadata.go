@@ -90,7 +90,7 @@ const maxImageConfigSize = 8 * 1024 * 1024
 
 const MaxManifestSize = 10 * 1024 * 1024 // https://github.com/opencontainers/distribution-spec/blob/main/spec.md#pushing-manifests
 
-const maxJSONElements = 10000 // every decoded JSON value costs far more memory than its few bytes of JSON
+const maxJSONElements = 100000
 
 func DecodeManifest(r io.Reader, v any) error {
 	err := json.NewLimitedDecoder(packages.NewLimitedReader(r, MaxManifestSize), maxJSONElements).Decode(v)
@@ -120,20 +120,18 @@ func ParseImageConfig(mediaType string, r io.Reader) (*Metadata, error) {
 }
 
 func parseOCIImageConfig(r io.Reader) (*Metadata, error) {
-	var image struct { // not oci.Image: its unread ExposedPorts has a key per port, 65535 for "EXPOSE 1-65535"
-		OS           string `json:"os"`
-		Architecture string `json:"architecture"`
-		Variant      string `json:"variant"`
+	var image struct { // omit ExposedPorts, which can contain one key per port
+		OS           string `json:"os,case:ignore"`
+		Architecture string `json:"architecture,case:ignore"`
+		Variant      string `json:"variant,case:ignore"`
 		Config       struct {
-			Labels map[string]string `json:"Labels"`
-		} `json:"config"`
+			Labels map[string]string `json:"Labels,case:ignore"`
+		} `json:"config,case:ignore"`
 		History []struct {
-			CreatedBy string `json:"created_by"`
-		} `json:"history"`
+			CreatedBy string `json:"created_by,case:ignore"`
+		} `json:"history,case:ignore"`
 	}
-	// FIXME: JSON-KEY-CASE: here seems a abuse of the case-insensitive decoding feature, spec is case-sensitive
-	// https://github.com/opencontainers/image-spec/blob/main/schema/config-schema.json
-	if err := json.NewLimitedDecoderCaseInsensitive(r, maxJSONElements).Decode(&image); err != nil {
+	if err := json.NewLimitedDecoder(r, maxJSONElements).Decode(&image); err != nil {
 		return nil, err
 	}
 

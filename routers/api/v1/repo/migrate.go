@@ -131,7 +131,7 @@ func Migrate(ctx *context.APIContext) {
 	}
 
 	opts := migrations.MigrateOptions{
-		OriginalURL:    git.SanitizeRemoteAddr(remoteAddr), // shown to everyone who can read the repository
+		OriginalURL:    git.SanitizeRemoteAddr(remoteAddr),
 		CloneAddr:      remoteAddr,
 		RepoName:       form.RepoName,
 		Description:    form.Description,

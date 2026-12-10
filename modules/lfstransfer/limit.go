@@ -11,9 +11,9 @@ import (
 	"github.com/charmbracelet/git-lfs-transfer/transfer"
 )
 
-const maxCommandSize = 1024 * 1024 // a git-lfs batch of 100 objects takes about 10 KiB
+const maxCommandSize = 1024 * 1024
 
-// commandLimiter renews the input budget on every response, its fields are atomic as the HTTP transport reads put-object data
+// HTTP uploads read through commandLimiter from another goroutine.
 type commandLimiter struct {
 	transfer.Backend
 	r io.Reader
@@ -30,7 +30,7 @@ func (l *commandLimiter) Read(p []byte) (int, error) {
 	}
 	remaining := maxCommandSize - l.used.Load()
 	if remaining <= 0 {
-		l.exceeded.Store(true) // the rest of the input can't be parsed anymore, so all following reads fail too
+		l.exceeded.Store(true) // keep the budget exhausted after a partial command
 		return 0, errors.New("command is too large")
 	}
 	n, err := l.r.Read(p[:min(int64(len(p)), remaining)])

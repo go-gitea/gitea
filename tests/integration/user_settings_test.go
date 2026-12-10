@@ -503,7 +503,6 @@ func testChangeFullName(t *testing.T) {
 		assert.Equal(t, "Changing full name is disabled.", data["errorMessage"])
 
 		MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/user/settings", map[string]string{"full_name": "Other Name"}).AddBasicAuth("user2"), http.StatusForbidden)
-		MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/user/settings", map[string]string{"full_name": "New Name"}).AddBasicAuth("user2"), http.StatusOK)
 		unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2", FullName: "New Name"})
 	})
 

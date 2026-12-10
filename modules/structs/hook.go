@@ -106,7 +106,7 @@ type CreateHookOption struct {
 	// List of events that will trigger this webhook
 	Events []string `json:"events"`
 	// Branch filter pattern to determine which branches trigger the webhook
-	BranchFilter string `json:"branch_filter" binding:"MaxSize(1024);GlobPattern"`
+	BranchFilter string `json:"branch_filter" binding:"MaxSize(4000);GlobPattern"`
 	// Authorization header to include in webhook requests
 	AuthorizationHeader string `json:"authorization_header"`
 	// default: false
@@ -123,7 +123,7 @@ type EditHookOption struct {
 	// List of events that trigger this webhook, omitted or empty keeps the current events
 	Events []string `json:"events"`
 	// Branch filter pattern to determine which branches trigger the webhook, omitted keeps the current value
-	BranchFilter *string `json:"branch_filter" binding:"MaxSize(1024);GlobPattern"`
+	BranchFilter *string `json:"branch_filter" binding:"MaxSize(4000);GlobPattern"`
 	// Authorization header to include in webhook requests, omitted keeps the current value unless the url changes
 	AuthorizationHeader *string `json:"authorization_header"`
 	// Whether the webhook is active and will be triggered

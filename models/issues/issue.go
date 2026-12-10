@@ -464,7 +464,7 @@ func (issue *Issue) HashTag() string {
 
 // IsPoster returns true if given user by ID is the poster.
 func (issue *Issue) IsPoster(uid int64) bool {
-	return uid > 0 && issue.IsPosterID(uid) // system users are shared, every job token is the Actions user
+	return uid > 0 && issue.IsPosterID(uid) // all jobs share the Actions user
 }
 
 func (issue *Issue) IsPosterID(uid int64) bool {

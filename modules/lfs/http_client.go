@@ -70,7 +70,7 @@ func (c *HTTPClient) transferNames() []string {
 	return keys
 }
 
-const maxBatchResponseSizePerObject = 64 * 1024 // an object only carries a few links and headers
+const maxBatchResponseSizePerObject = 64 * 1024
 
 func (c *HTTPClient) batch(ctx context.Context, operation, ref string, objects []Pointer) (*BatchResponse, error) {
 	log.Trace("BATCH operation with objects: %v", objects)
@@ -146,7 +146,6 @@ func (c *HTTPClient) performOperation(ctx context.Context, ref string, objects [
 		return err
 	}
 
-	// the callbacks store and send content by pointer, so only the requested pointers are passed on
 	requested := make(map[string]Pointer, len(objects))
 	for _, p := range objects {
 		requested[p.Oid] = p
@@ -159,7 +158,7 @@ func (c *HTTPClient) performOperation(ctx context.Context, ref string, objects [
 		if !ok {
 			return errors.New("unrequested object in batch response")
 		}
-		object.Pointer = p
+		object.Pointer = p // callbacks need the originally requested size
 	}
 
 	transferAdapter, ok := c.transfers[result.Transfer]
@@ -231,7 +230,7 @@ func performSingleOperation(ctx context.Context, object *ObjectResponse, dc Down
 			}
 		}
 	} else {
-		link := cmp.Or(object.Actions["download"], object.Links["download"]) // fall back to the legacy response schema
+		link := cmp.Or(object.Actions["download"], object.Links["download"]) // Links is the legacy response field
 		if link == nil {
 			log.Debug("%+v", object)
 			return errors.New("missing action 'download'")

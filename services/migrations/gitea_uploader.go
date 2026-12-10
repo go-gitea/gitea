@@ -52,7 +52,6 @@ type GiteaLocalUploader struct {
 	milestones     map[string]int64
 	issues         map[int64]*issues_model.Issue
 	gitRepo        *git.Repository
-	prHeadCache    map[string]string
 	sameApp        bool
 	userMap        map[int64]int64 // external user id mapping to user id
 	prCache        map[int64]*issues_model.PullRequest
@@ -63,15 +62,14 @@ type GiteaLocalUploader struct {
 // NewGiteaLocalUploader creates a gitea Uploader via gitea API v1
 func NewGiteaLocalUploader(_ context.Context, doer *user_model.User, repoOwner, repoName string) *GiteaLocalUploader {
 	return &GiteaLocalUploader{
-		doer:        doer,
-		repoOwner:   repoOwner,
-		repoName:    repoName,
-		labels:      make(map[string]*issues_model.Label),
-		milestones:  make(map[string]int64),
-		issues:      make(map[int64]*issues_model.Issue),
-		prHeadCache: make(map[string]string),
-		userMap:     make(map[int64]int64),
-		prCache:     make(map[int64]*issues_model.PullRequest),
+		doer:       doer,
+		repoOwner:  repoOwner,
+		repoName:   repoName,
+		labels:     make(map[string]*issues_model.Label),
+		milestones: make(map[string]int64),
+		issues:     make(map[int64]*issues_model.Issue),
+		userMap:    make(map[int64]int64),
+		prCache:    make(map[int64]*issues_model.PullRequest),
 	}
 }
 
@@ -681,7 +679,7 @@ func (g *GiteaLocalUploader) updateGitForPullRequest(ctx context.Context, pr *ba
 		// ... the head commit may already be in the repository (e.g. fetched by the mirror clone as a hidden
 		// pull request ref), then no remote is needed and a private fork does not need credentials either
 		if pr.Head.SHA == "" || !g.commitExists(ctx, pr.Head.SHA) {
-			if err := fetchForkPullHead(ctx, g.gitRepo, g.prHeadCache, pr, pr.Head.OwnerName); err != nil {
+			if err := fetchForkPullHead(ctx, g.gitRepo, pr); err != nil {
 				log.Error("PR #%d in %s/%s unable to fetch head: %v", pr.Number, g.repoOwner, g.repoName, err)
 				return head, nil
 			}
@@ -806,7 +804,7 @@ func (g *GiteaLocalUploader) newPullRequest(ctx context.Context, pr *base.PullRe
 		MergeBase:  pr.Base.SHA,
 		Index:      pr.Number,
 		HasMerged:  pr.Merged,
-		Flow:       util.Iif(pr.HasUntrustedHead(), issues_model.PullRequestFlowAGit, issues_model.PullRequestFlowGithub), // Actions tells an untrusted fork or agit head only by the flow
+		Flow:       util.Iif(pr.HasUntrustedHead(), issues_model.PullRequestFlowAGit, issues_model.PullRequestFlowGithub), // Actions identifies agit heads by the PR flow.
 
 		Issue: &issue,
 	}

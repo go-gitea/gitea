@@ -38,28 +38,6 @@ var (
 	renderConfigKey  = parser.NewContextKey()
 )
 
-type limitWriter struct {
-	w     io.Writer
-	sum   int64
-	limit int64
-}
-
-// Write implements the standard Write interface:
-func (l *limitWriter) Write(data []byte) (int, error) {
-	leftToWrite := l.limit - l.sum
-	if leftToWrite < int64(len(data)) {
-		n, err := l.w.Write(data[:leftToWrite])
-		l.sum += int64(n)
-		if err != nil {
-			return n, err
-		}
-		return n, internal.ErrRenderedContentTooLarge
-	}
-	n, err := l.w.Write(data)
-	l.sum += int64(n)
-	return n, err
-}
-
 // newParserContext creates a parser.Context with the render context set
 func newParserContext(ctx *markup.RenderContext) parser.Context {
 	pc := parser.NewContext()
@@ -80,7 +58,7 @@ func (s *goldmarkEmphasisParser) Parse(parent ast.Node, block text.Reader, pc pa
 	if len(line) > 1 && line[0] == '_' {
 		// a special trick to avoid parsing emphasis in filenames like "module/__init__.py"
 		end := bytes.IndexByte(line[1:], '_')
-		if bytes.Index(line[:min(len(line), end+5)], []byte("_.py")) == end+1 { // only the line's first "_.py" counts, the window keeps the scan linear
+		if bytes.Index(line[:min(len(line), end+5)], []byte("_.py")) == end+1 { // avoid rescanning the full line for each underscore
 			return nil
 		}
 	}
@@ -161,11 +139,6 @@ func render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error 
 	defer release()
 
 	converter := sharedRender.converter
-	lw := &limitWriter{
-		w:     output,
-		limit: internal.MaxRenderedContentSize(),
-	}
-
 	buf, err := io.ReadAll(input) // no streaming by design, link reference definitions may follow their use
 	if err != nil {
 		log.Error("Unable to ReadAll: %v", err)
@@ -198,7 +171,7 @@ func render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error 
 
 	pc.Set(renderConfigKey, rc)
 
-	if err := converter.Convert(buf, lw, parser.WithContext(pc)); err != nil {
+	if err := converter.Convert(buf, &internal.LimitWriter{Writer: output}, parser.WithContext(pc)); err != nil {
 		if !errors.Is(err, internal.ErrRenderedContentTooLarge) {
 			log.Error("Unable to render: %v", err)
 		}

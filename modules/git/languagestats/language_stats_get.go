@@ -24,7 +24,7 @@ func GetLanguageStats(ctx context.Context, repo *git.Repository, commitID string
 		return nil, err
 	}
 
-	entries, truncated, err := tree.ListEntriesRecursiveWithSize(ctx, repo)
+	entries, truncated, err := tree.ListEntriesRecursiveWithSizeLimit(ctx, repo, 1000*1000, 128*1024*1024)
 	if err != nil {
 		return nil, err
 	}

@@ -59,16 +59,13 @@ type VerifyOptions struct {
 	DisableCrossOriginProtection bool
 }
 
-func CheckSignedInUser(ctx *context.Base, doer *user_model.User, sess session.Store) (ret struct {
+func CheckSignedInUser(doer *user_model.User, sess session.Store) (ret struct {
 	NeedActivateAccount bool
 	LoginIsProhibited   bool
 	NeedChangePassword  bool
 },
 ) {
-	if !doer.IsActive && setting.Service.RegisterEmailConfirm {
-		email, err := user_model.GetPrimaryEmailAddressOfUser(ctx, doer.ID)
-		ret.NeedActivateAccount = err != nil || !email.IsActivated // a confirmed primary email means deactivated, not pending
-	}
+	ret.NeedActivateAccount = !doer.IsActive && setting.Service.RegisterEmailConfirm
 	ret.LoginIsProhibited = !doer.IsActive || doer.ProhibitLogin
 	isImpersonated := sess != nil && context.IsDoerSessionImpersonated(sess)
 	ret.NeedChangePassword = doer.MustChangePassword && !isImpersonated && !doer.IsTypeBot()

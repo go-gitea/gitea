@@ -12,7 +12,7 @@ import (
 	"gitea.dev/modules/log"
 )
 
-const maxCommitIDChecks = 200 // per document, each check is a git round trip, a missing ID rescans the object directories
+const maxCommitIDChecks = 200
 
 type commitChecker struct {
 	ctx          context.Context

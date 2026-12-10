@@ -73,9 +73,8 @@ var dataMimeHandlers = sync.OnceValue(func() []mimeHandler {
 
 		// Rich & Math Layouts
 		{"text/html", func(ctx *markup.RenderContext, w htmlutil.HTMLWriter, d string) error {
-			// sanitize first to drop unsupported elements with their contents (e.g. "<style>"), the post-process only escapes them
 			var processed strings.Builder
-			if err := markup.PostProcessHTMLNodes(ctx, strings.NewReader(string(markup.Sanitize(d))), &processed); err != nil {
+			if err := markup.PostProcessHTMLNodes(ctx, strings.NewReader(string(markup.Sanitize(d))), &processed); err != nil { // sanitize first to drop unsupported elements and their contents
 				return renderCellCodeOutputUnsupported(w, "[HTML output - unable to process the content]")
 			}
 			// To future developers:  don't allow custom CSS classes or attributes,

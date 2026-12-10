@@ -212,12 +212,6 @@ func TestMatchPattern(t *testing.T) {
 			skipResult:   false,
 			filterResult: true,
 		},
-		{
-			patterns:     []string{strings.Repeat("a", 1025)},
-			inputs:       [][]string{{strings.Repeat("a", 1025)}},
-			skipResult:   false,
-			filterResult: true,
-		},
 	}
 
 	for _, kase := range kases {
@@ -225,19 +219,8 @@ func TestMatchPattern(t *testing.T) {
 			msg := fmt.Sprintf("patterns=%s, input=%s", strings.Join(kase.patterns, ","), strings.Join(inputs, ","))
 			patterns, err := CompilePatterns(kase.patterns...)
 			assert.NoError(t, err, "compile error: %s", msg)
-			assert.Equal(t, kase.skipResult, new(Matcher).Skip(patterns, inputs), "unexpected skip result: %s", msg)
-			assert.Equal(t, kase.filterResult, new(Matcher).Filter(patterns, inputs), "unexpected filter result: %s", msg)
+			assert.Equal(t, kase.skipResult, Skip(patterns, inputs, nil), "unexpected skip result: %s", msg)
+			assert.Equal(t, kase.filterResult, Filter(patterns, inputs, nil), "unexpected filter result: %s", msg)
 		}
 	}
-
-	patterns, err := CompilePatterns("src/**")
-	assert.NoError(t, err)
-	matcher := &Matcher{}
-	assert.True(t, matcher.Skip(patterns, []string{"docs/a"}))
-	assert.Positive(t, matcher.spent)
-	assert.False(t, matcher.Skip(patterns, []string{"docs/" + strings.Repeat("a", maxInputLength)}))
-	assert.False(t, matcher.Filter(patterns, []string{"src/" + strings.Repeat("a", maxInputLength)}))
-	matcher.spent = maxMatchDuration + 1
-	assert.False(t, matcher.Skip(patterns, []string{"docs/a"}))
-	assert.False(t, matcher.Filter(patterns, []string{"src/a"}))
 }

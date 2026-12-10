@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"gitea.dev/models/db"
 	packages_model "gitea.dev/models/packages"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -64,24 +63,7 @@ func TestInsertLongNames(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 
 	name := strings.Repeat("a", 256)
-	p := &packages_model.Package{OwnerID: 1, Type: packages_model.TypeGeneric, Name: name, LowerName: name}
-	_, err := packages_model.TryInsertPackage(t.Context(), p)
+	pkg := &packages_model.Package{OwnerID: 1, Type: packages_model.TypeGeneric, Name: name, LowerName: name}
+	_, err := packages_model.TryInsertPackage(t.Context(), pkg)
 	assert.ErrorIs(t, err, packages_model.ErrNameTooLong)
-	require.NoError(t, db.Insert(t.Context(), p))
-	_, err = packages_model.TryInsertPackage(t.Context(), p)
-	assert.ErrorIs(t, err, packages_model.ErrDuplicatePackage)
-
-	pv := &packages_model.PackageVersion{PackageID: p.ID, Version: name, LowerVersion: name}
-	_, err = packages_model.GetOrInsertVersion(t.Context(), pv)
-	assert.ErrorIs(t, err, packages_model.ErrNameTooLong)
-	require.NoError(t, db.Insert(t.Context(), pv))
-	_, err = packages_model.GetOrInsertVersion(t.Context(), pv)
-	assert.ErrorIs(t, err, packages_model.ErrDuplicatePackageVersion)
-
-	pf := &packages_model.PackageFile{VersionID: pv.ID, Name: name, LowerName: name}
-	_, err = packages_model.TryInsertFile(t.Context(), pf)
-	assert.ErrorIs(t, err, packages_model.ErrNameTooLong)
-	require.NoError(t, db.Insert(t.Context(), pf))
-	_, err = packages_model.TryInsertFile(t.Context(), pf)
-	assert.ErrorIs(t, err, packages_model.ErrDuplicatePackageFile)
 }

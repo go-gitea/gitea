@@ -1030,8 +1030,12 @@ func TestPullAutoMergeAfterReviewRequestRemoved(t *testing.T) {
 		}
 		requestTeam := func(isAdd bool) func(pr *issues_model.PullRequest) {
 			return func(pr *issues_model.PullRequest) {
-				_, err := issue_service.TeamReviewRequest(t.Context(), pr.Issue, user2, ownersTeam, isAdd)
-				require.NoError(t, err)
+				if isAdd {
+					_, err := issue_service.AddTeamReviewRequests(t.Context(), pr.Issue, user2, ownersTeam)
+					require.NoError(t, err)
+				} else {
+					require.NoError(t, issue_service.RemoveTeamReviewRequests(t.Context(), pr.Issue, user2, ownersTeam))
+				}
 			}
 		}
 		commentAsUser4 := func(pr *issues_model.PullRequest) {

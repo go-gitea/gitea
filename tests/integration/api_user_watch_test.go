@@ -15,6 +15,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPIWatch(t *testing.T) {
@@ -43,11 +44,9 @@ func TestAPIWatch(t *testing.T) {
 
 	for _, tc := range []struct {
 		name, url, token string
-		isAdmin          bool
 	}{
-		{"GetWatchedRepos", fmt.Sprintf("/api/v1/users/%s/subscriptions", user), token, true},
-		{"GetMyWatchedRepos", "/api/v1/user/subscriptions", tokenWithRepoScope, true},
-		{"GetOthersWatchedRepos", fmt.Sprintf("/api/v1/users/%s/subscriptions", user), getUserToken(t, "user4", auth_model.AccessTokenScopeReadUser), false},
+		{"GetWatchedRepos", fmt.Sprintf("/api/v1/users/%s/subscriptions", user), token},
+		{"GetMyWatchedRepos", "/api/v1/user/subscriptions", tokenWithRepoScope},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			defer tests.PrintCurrentTest(t)()
@@ -60,9 +59,13 @@ func TestAPIWatch(t *testing.T) {
 			repos := DecodeJSON(t, resp, []api.Repository{})
 			assert.Len(t, repos, 1)
 			assert.Equal(t, repo, repos[0].FullName)
-			assert.Equal(t, tc.isAdmin, repos[0].Permissions.Admin)
 		})
 	}
+
+	req := NewRequest(t, "GET", fmt.Sprintf("/api/v1/users/%s/subscriptions", user)).AddTokenAuth(getUserToken(t, "user4", auth_model.AccessTokenScopeReadUser))
+	repos := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []api.Repository{})
+	require.Len(t, repos, 1)
+	assert.False(t, repos[0].Permissions.Admin)
 
 	t.Run("IsWatching", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()

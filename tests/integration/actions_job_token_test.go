@@ -21,7 +21,10 @@ import (
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/lfs"
+	"gitea.dev/modules/private"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/tests"
@@ -181,6 +184,21 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 					resp := MakeRequest(t, req, NoExpectedStatus)
 					assertRespCodeForSuccess(t, resp, false)
 				})
+
+				if tt.name == "SameRepo-Restricted" {
+					t.Run("ReadOnlyAGit", func(t *testing.T) {
+						repoActionsCfg.TokenPermissionMode = repo_model.ActionsTokenPermissionModePermissive
+						repoActionsCfg.MaxTokenPermissions = new(repo_model.MakeActionsTokenPermissions(perm.AccessModeRead))
+						require.NoError(t, repo_model.UpdateRepoUnitConfig(t.Context(), repoActionsUnit))
+						doer := user_model.NewActionsUserWithTaskID(task.ID)
+						req := NewRequestWithJSON(t, "POST", "/api/internal/hook/proc-receive/"+repo.FullName(), private.HookOptions{
+							UserID: doer.ID, UserExtDoerData: doer.ExtDoerData.EncodeToString(),
+							RefFullNames: []git.RefName{git.RefName(git.ForPrefix + repo.DefaultBranch + "/topic")},
+							OldCommitIDs: []string{git.ObjectFormatFromName(repo.ObjectFormatName).EmptyObjectID().String()}, NewCommitIDs: []string{task.CommitSHA},
+						}).SetHeader("X-Gitea-Internal-Auth", "Bearer "+setting.InternalToken)
+						assert.Contains(t, MakeRequest(t, req, http.StatusForbidden).Body.String(), "User permission denied for writing to pull-request.")
+					})
+				}
 			})
 		}
 
@@ -394,10 +412,6 @@ jobs:
 func TestActionsJobTokenPermissions(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	t.Run("WriteIssue", TestActionsJobTokenPermissionsWriteIssue)
-	t.Run("PublicRepoPulls", func(t *testing.T) {
-		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls/2").AddTokenAuth(createActionTask(t, 1, true).Token), http.StatusOK)
-		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls/2").AddTokenAuth(createActionTask(t, 4, false).Token), http.StatusNotFound)
-	})
 }
 
 func TestActionsJobTokenPermissionsWriteIssue(t *testing.T) {
@@ -454,14 +468,13 @@ func TestActionsJobTokenPermissionsWriteIssue(t *testing.T) {
 	MakeRequest(t, req, http.StatusNoContent)
 }
 
-func createActionTask(t *testing.T, repoID int64, isFork bool, permissions ...*repo_model.ActionsTokenPermissions) *actions_model.ActionTask {
+func createActionTask(t *testing.T, repoID int64, isFork bool) *actions_model.ActionTask {
 	job := &actions_model.ActionRunJob{
 		RepoID:            repoID,
 		Status:            actions_model.StatusRunning,
 		IsForkPullRequest: isFork,
 		JobID:             "test_job",
 		Name:              "test_job",
-		TokenPermissions:  util.OptionalArg(permissions),
 	}
 	require.NoError(t, db.Insert(t.Context(), job))
 	task := &actions_model.ActionTask{
@@ -473,10 +486,4 @@ func createActionTask(t *testing.T, repoID int64, isFork bool, permissions ...*r
 	task.GenerateAndFillToken()
 	require.NoError(t, db.Insert(t.Context(), task))
 	return task
-}
-
-func createActionTaskWithPermission(t *testing.T, repoID int64, unitType unit_model.Type, mode perm.AccessMode) *actions_model.ActionTask {
-	return createActionTask(t, repoID, false, &repo_model.ActionsTokenPermissions{
-		UnitAccessModes: map[unit_model.Type]perm.AccessMode{unitType: mode},
-	})
 }

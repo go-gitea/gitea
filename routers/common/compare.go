@@ -100,7 +100,7 @@ func ParseCompareRouterParam(routerParam string) *CompareRouterReq {
 }
 
 // ResolveRefWithSuffix resolves oriRef plus an optional revision suffix (^, ~N) to a RefName.
-// A nil error guarantees a usable RefName: an unsupported revision yields an invalid-argument error
+// A nil error guarantees a usable RefName: an unsupported suffix yields an invalid-argument error
 // and an unresolvable ref yields a not-found error.
 func ResolveRefWithSuffix(ctx context.Context, gitRepo *git.Repository, oriRef, refSuffix string) (git.RefName, error) {
 	if refSuffix == "" {
@@ -167,7 +167,7 @@ func GetHeadOwnerAndRepo(ctx context.Context, baseRepo *repo_model.Repository, c
 				return nil, nil, err
 			}
 			if headRepo == nil {
-				return nil, nil, util.ErrorWrap(util.ErrNotExist, "the user %s does not have a fork of the base repository", headOwner.Name) // same kind as an inaccessible fork, to not leak existence
+				return nil, nil, util.ErrorWrap(util.ErrNotExist, "the user %s does not have a fork of the base repository", headOwner.Name)
 			}
 		}
 	} else {

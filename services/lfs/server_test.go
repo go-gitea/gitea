@@ -42,71 +42,65 @@ func TestAuthenticate(t *testing.T) {
 
 	t.Run("handleLFSToken", func(t *testing.T) {
 		for _, token := range []string{"", "invalid"} {
-			u, err := handleLFSToken(ctx, token, repo1, perm_model.AccessModeRead)
+			u, _, err := handleLFSToken(ctx, token, repo1)
 			require.Error(t, err)
 			assert.Nil(t, u)
 		}
 
-		u, err := handleLFSToken(ctx, getUserToken("download", 2, repo1, ""), repo1, perm_model.AccessModeRead)
+		u, mode, err := handleLFSToken(ctx, getUserToken("download", 2, repo1, ""), repo1)
 		require.NoError(t, err)
 		assert.EqualValues(t, 2, u.ID)
+		assert.Equal(t, perm_model.AccessModeRead, mode)
 	})
 
 	t.Run("authenticate", func(t *testing.T) {
 		const prefixBearer = "Bearer "
 		token := getUserToken("download", 2, repo1, "")
-		assert.False(t, authenticate(ctx, repo1, "", true, perm_model.AccessModeRead))
-		assert.True(t, authenticate(ctx, repo1, "", false, perm_model.AccessModeRead))
+		assert.Equal(t, perm_model.AccessModeNone, authenticate(ctx, repo1, "", true, perm_model.AccessModeRead))
+		assert.Equal(t, perm_model.AccessModeRead, authenticate(ctx, repo1, "", false, perm_model.AccessModeRead))
 		restoreStrict := test.MockVariableValue(&setting.Service.RequireSignInViewStrict, true)
-		assert.False(t, authenticate(ctx, repo1, "", false, perm_model.AccessModeRead))
+		assert.Equal(t, perm_model.AccessModeNone, authenticate(ctx, repo1, "", false, perm_model.AccessModeRead))
 		restoreStrict()
-		assert.False(t, authenticate(ctx, repo1, prefixBearer+"invalid", true, perm_model.AccessModeRead))
-		assert.True(t, authenticate(ctx, repo1, prefixBearer+token, true, perm_model.AccessModeRead))
+		assert.Equal(t, perm_model.AccessModeNone, authenticate(ctx, repo1, prefixBearer+"invalid", true, perm_model.AccessModeRead))
+		assert.Equal(t, perm_model.AccessModeRead, authenticate(ctx, repo1, prefixBearer+token, true, perm_model.AccessModeRead))
 	})
-
-	handleLFSTokenTestPerm := func(op string, userID int64, repo *repo_model.Repository, accessMode perm_model.AccessMode) error {
-		u, err := handleLFSToken(ctx, getUserToken(op, userID, repo, ""), repo, accessMode)
-		if err == nil {
-			assert.Equal(t, userID, u.ID)
-		}
-		return err
-	}
 
 	t.Run("handleLFSToken blocks prohibited users", func(t *testing.T) {
 		user37 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 37})
+		token := getUserToken("download", user37.ID, repo1, "")
 
 		// prohibited user
 		assert.True(t, user37.ProhibitLogin)
-		err := handleLFSTokenTestPerm("download", 37, repo1, perm_model.AccessModeRead)
+		_, _, err := handleLFSToken(ctx, token, repo1)
 		assert.ErrorContains(t, err, "not allowed to access any repository")
 
 		// normal user
 		_, _ = db.GetEngine(t.Context()).ID(37).Cols("prohibit_login").Update(&user_model.User{ProhibitLogin: false})
-		err = handleLFSTokenTestPerm("download", 37, repo1, perm_model.AccessModeRead)
+		_, _, err = handleLFSToken(ctx, token, repo1)
 		assert.NoError(t, err)
 
 		// inactive user
 		_, _ = db.GetEngine(t.Context()).ID(37).Cols("is_active").Update(&user_model.User{IsActive: false})
-		err = handleLFSTokenTestPerm("download", 37, repo1, perm_model.AccessModeRead)
+		_, _, err = handleLFSToken(ctx, token, repo1)
 		assert.ErrorContains(t, err, "not allowed to access any repository")
 	})
 
 	t.Run("handleLFSToken blocks users without repo access", func(t *testing.T) {
 		repo2 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
-		err := handleLFSTokenTestPerm("download", 10, repo2, perm_model.AccessModeRead)
+		_, _, err := handleLFSToken(ctx, getUserToken("download", 10, repo2, ""), repo2)
 		assert.ErrorContains(t, err, "no permission to access the repository")
 	})
 
 	t.Run("handleLFSToken requires write access for uploads", func(t *testing.T) {
-		err := handleLFSTokenTestPerm("download", 10, repo1, perm_model.AccessModeRead)
-		assert.NoError(t, err)
-		err = handleLFSTokenTestPerm("upload", 10, repo1, perm_model.AccessModeWrite)
-		assert.ErrorContains(t, err, "no permission to access the repository")
+		_, mode, err := handleLFSToken(ctx, getUserToken("upload", 10, repo1, ""), repo1)
+		require.NoError(t, err)
+		assert.Equal(t, perm_model.AccessModeRead, mode)
 	})
 
 	t.Run("handleLFSToken allows writes for authorized users", func(t *testing.T) {
-		err := handleLFSTokenTestPerm("upload", 2, repo1, perm_model.AccessModeWrite)
-		assert.NoError(t, err)
+		_, mode, err := handleLFSToken(ctx, getUserToken("upload", 2, repo1, ""), repo1)
+		require.NoError(t, err)
+		assert.GreaterOrEqual(t, mode, perm_model.AccessModeWrite)
 	})
 
 	// a deploy-key doer has no user row, so the token must carry its ext doer data to stay redeemable
@@ -115,25 +109,32 @@ func TestAuthenticate(t *testing.T) {
 		require.NoError(t, err)
 		doer := user_model.NewDeployKeyUserWithKeyID(key.ID)
 
-		u, err := handleLFSToken(ctx, getUserToken("download", doer.ID, repo1, doer.ExtDoerData.EncodeToString()), repo1, perm_model.AccessModeRead)
+		u, mode, err := handleLFSToken(ctx, getUserToken("upload", doer.ID, repo1, doer.ExtDoerData.EncodeToString()), repo1)
 		require.NoError(t, err)
 		assert.Equal(t, user_model.DeployKeyUserID, u.ID)
-
-		_, err = handleLFSToken(ctx, getUserToken("upload", doer.ID, repo1, doer.ExtDoerData.EncodeToString()), repo1, perm_model.AccessModeWrite)
-		assert.ErrorContains(t, err, "no permission to access the repository")
+		assert.Equal(t, perm_model.AccessModeRead, mode)
 	})
 
 	t.Run("getAuthenticatedRepository hides existence", func(t *testing.T) {
-		for repoName, signedInStatus := range map[string]int{"repo1": http.StatusForbidden, "repo2": http.StatusNotFound, "no-such-repo": http.StatusNotFound} {
-			ctx, resp := contexttest.MockContext(t, "/")
-			assert.Nil(t, getAuthenticatedRepository(ctx, &requestContext{User: "user2", Repo: repoName}, false, perm_model.AccessModeWrite, auth_model.Write))
-			assert.Equal(t, http.StatusUnauthorized, resp.Code, repoName)
-			assert.Equal(t, `Basic realm="gitea-lfs"`, resp.Header().Get("WWW-Authenticate"), repoName)
+		ctx, resp := contexttest.MockContext(t, "/")
+		getAuthenticatedRepository(ctx, &requestContext{User: "user2", Repo: "no-such-repo"}, false, perm_model.AccessModeWrite, auth_model.Write)
+		assert.Equal(t, http.StatusUnauthorized, resp.Code)
 
-			ctx, resp = contexttest.MockContext(t, "/")
-			contexttest.LoadUser(t, ctx, 5)
-			assert.Nil(t, getAuthenticatedRepository(ctx, &requestContext{User: "user2", Repo: repoName}, false, perm_model.AccessModeWrite, auth_model.Write))
-			assert.Equal(t, signedInStatus, resp.Code, repoName)
+		repo2 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
+		for _, testCase := range []struct {
+			repoName      string
+			authorization string
+			status        int
+		}{
+			{repo1.Name, "", http.StatusForbidden},
+			{repo2.Name, "", http.StatusNotFound},
+			{repo2.Name, "Bearer " + getUserToken("download", 2, repo2, ""), http.StatusForbidden},
+		} {
+			ctx, resp := contexttest.MockContext(t, "/")
+			contexttest.LoadUser(t, ctx, 4)
+			rc := &requestContext{User: "user2", Repo: testCase.repoName, Authorization: testCase.authorization}
+			assert.Nil(t, getAuthenticatedRepository(ctx, rc, true, perm_model.AccessModeWrite, auth_model.Write))
+			assert.Equal(t, testCase.status, resp.Code)
 		}
 	})
 }
@@ -147,14 +148,14 @@ func TestBatchHandlerBodyLimit(t *testing.T) {
 
 func TestVerifyLockHandler(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	for body, status := range map[string]int{"": http.StatusOK, `{"cursor":"1"}` + strings.Repeat(" ", maxJSONBodySize): http.StatusBadRequest} {
+	for body, wantStatus := range map[string]int{"": http.StatusOK, "{": http.StatusBadRequest} {
 		ctx, resp := contexttest.MockContext(t, "POST /")
 		ctx.SetPathParam("username", "user2")
 		ctx.SetPathParam("reponame", "repo1")
 		contexttest.LoadUser(t, ctx, 2)
-		ctx.Doer.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, auth_model.AccessTokenScopeReadRepository)
-		ctx.Req.Body, ctx.Req.ContentLength = io.NopCloser(strings.NewReader(body)), int64(len(body))
+		ctx.Req.Body = io.NopCloser(strings.NewReader(body))
+		ctx.Req.ContentLength = -1
 		VerifyLockHandler(ctx)
-		assert.Equal(t, status, resp.Code)
+		assert.Equal(t, wantStatus, resp.Code)
 	}
 }

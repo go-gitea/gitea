@@ -17,6 +17,7 @@ import (
 	"gitea.dev/modules/setting"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGetReviewByID(t *testing.T) {
@@ -398,22 +399,13 @@ func TestAddReviewRequest(t *testing.T) {
 	assert.Equal(t, issues_model.SpecialDoerNameCodeOwners, comment.CommentMetaData.SpecialDoerName)
 
 	issue3 := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 8})
-	assert.NoError(t, issue3.LoadRepo(t.Context()))
-	assert.NoError(t, issue3.LoadPullRequest(t.Context()))
+	require.NoError(t, issue3.LoadRepo(t.Context()))
 	reviewer3 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 12})
-
-	reject, _, err := issues_model.SubmitReview(t.Context(), reviewer3, issue3, issues_model.ReviewTypeReject, "no", "", false, nil)
-	assert.NoError(t, err)
+	rejection, _, err := issues_model.SubmitReview(t.Context(), reviewer3, issue3, issues_model.ReviewTypeReject, "no", "", false, nil)
+	require.NoError(t, err)
 	_, err = issues_model.AddReviewRequest(t.Context(), issue3, reviewer3, reviewer3, false)
-	assert.NoError(t, err)
-	assert.True(t, issues_model.MergeBlockedByRejectedReview(t.Context(), &git_model.ProtectedBranch{BlockOnRejectedReviews: true}, issue3.PullRequest))
-
-	approve, _, err := issues_model.SubmitReview(t.Context(), reviewer3, issue3, issues_model.ReviewTypeApprove, "", "", false, nil)
-	assert.NoError(t, err)
-	_, err = issues_model.AddReviewRequest(t.Context(), issue3, reviewer3, reviewer3, false)
-	assert.NoError(t, err)
-	assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: approve.ID}).Official)
-	assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: reject.ID}).Official)
+	require.NoError(t, err)
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: rejection.ID}).Official)
 }
 
 func TestRecalculateReviewsOfficial(t *testing.T) {
@@ -458,7 +450,6 @@ func TestRecalculateReviewsOfficial(t *testing.T) {
 	assert.True(t, review.Official)
 
 	assert.NoError(t, issue.LoadPullRequest(t.Context()))
-	assert.EqualValues(t, 1, issues_model.GetGrantedApprovalsCount(t.Context(), rule, issue.PullRequest))
 	_, err = db.GetEngine(t.Context()).Delete(&access_model.Access{UserID: reviewer.ID, RepoID: issue.RepoID})
 	assert.NoError(t, err)
 	assert.EqualValues(t, 0, issues_model.GetGrantedApprovalsCount(t.Context(), rule, issue.PullRequest))

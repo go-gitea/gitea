@@ -112,12 +112,12 @@ func ParseChartFile(r io.Reader) (*Metadata, error) {
 	if err != nil {
 		return nil, err
 	}
-	var metadata *Metadata
-	if err := yamllimit.Unmarshal(content, yamllimit.MaxAliasExpansion, &metadata); err != nil {
+	var metadata Metadata
+	if err := yamllimit.Unmarshal(content, 0, &metadata); err != nil {
 		return nil, err
 	}
 
-	if metadata == nil || metadata.APIVersion == "" {
+	if metadata.APIVersion == "" {
 		return nil, ErrInvalidChart
 	}
 
@@ -137,7 +137,7 @@ func ParseChartFile(r io.Reader) (*Metadata, error) {
 		metadata.Home = ""
 	}
 
-	return metadata, nil
+	return &metadata, nil
 }
 
 // ParseProvenanceFile parses a provenance file to retrieve the metadata of a Helm chart

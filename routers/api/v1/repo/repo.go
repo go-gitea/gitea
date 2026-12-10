@@ -1033,8 +1033,7 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 		log.Trace("Repository %s Mirror[%d] Set EnablePrune: %t", repo.FullName(), mirror.ID, mirror.EnablePrune)
 	}
 
-	authUpdateRequested := opts.MirrorPassword != nil || opts.MirrorToken != nil || opts.MirrorUsername != nil
-	if authUpdateRequested {
+	if opts.MirrorPassword != nil || opts.MirrorToken != nil || opts.MirrorUsername != nil {
 		remoteURL, err := git.ParseRemoteAddressURL(ctx, repo, mirror.GetRemoteName())
 		if err != nil {
 			ctx.APIErrorInternal(err)
@@ -1049,24 +1048,16 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 		}
 
 		authPassword := ""
-		if opts.MirrorPassword != nil {
+		if opts.MirrorToken != nil && *opts.MirrorToken != "" {
+			authPassword = *opts.MirrorToken
+		} else if opts.MirrorPassword != nil {
 			authPassword = *opts.MirrorPassword
-		}
-
-		if opts.MirrorPassword == nil && opts.MirrorToken == nil && remoteURL.User != nil && (authUsername == "" || authUsername == remoteURL.User.Username()) {
+		} else if opts.MirrorToken == nil && remoteURL.User != nil && (authUsername == "" || authUsername == remoteURL.User.Username()) {
 			authPassword, _ = remoteURL.User.Password()
 		}
 
-		if opts.MirrorToken != nil && *opts.MirrorToken != "" {
-			authPassword = *opts.MirrorToken
-		}
-		if opts.MirrorUsername == nil && git.IsRemoteUsernameToken(remoteURL.User) {
-			authUsername, authPassword = authPassword, "" // keep a token stored as user name in its slot, Gogs before 0.13 reads it only there
-		}
-
-		// update the configured git remote, OriginalURL may name another address
-		remoteAddr := git.SanitizeRemoteAddr(remoteURL.String())
-
+		remoteURL.User = nil
+		remoteAddr := remoteURL.String()
 		composedAddress, err := git.ParseRemoteAddr(remoteAddr, authUsername, authPassword)
 		if err == nil {
 			err = migrations.IsMigrateURLAllowed(composedAddress, ctx.Doer)

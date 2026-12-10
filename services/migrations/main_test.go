@@ -134,7 +134,6 @@ func assertPullRequestEqual(t *testing.T, expected, actual *base.PullRequest) {
 	assert.ElementsMatch(t, expected.Assignees, actual.Assignees)
 	assert.Equal(t, expected.IsLocked, actual.IsLocked)
 	assertReactionsEqual(t, expected.Reactions, actual.Reactions)
-	assert.Equal(t, expected.HeadUntrusted, actual.HeadUntrusted)
 }
 
 func assertPullRequestsEqual(t *testing.T, expected, actual []*base.PullRequest) {

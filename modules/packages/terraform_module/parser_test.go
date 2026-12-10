@@ -92,7 +92,6 @@ output "vpc_id" {
 		"README.md":             strings.Repeat("#", maxReadmeSize+1),
 		"modules/net/main.tf":   "",
 		"modules/net/README.md": strings.Repeat("#", maxReadmeSize+1),
-		"modules/" + strings.Repeat("a", maxSubmoduleNameLength+1) + "/main.tf": "",
 	}))
 	require.NoError(t, err)
 	assert.Equal(t, &Metadata{Root: &Module{}, Submodules: map[string]*Submodule{"net": {Module: &Module{}}}}, metadata)

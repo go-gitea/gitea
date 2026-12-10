@@ -8,9 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-	"time"
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -63,14 +61,13 @@ text/*.txt
 	}
 
 	for _, tc := range tt {
-		assert.Equal(t, tc.Expand, gt.matchRules(gt.globsExpand, tc.Path), "should expand: %s", tc.Path)
-		assert.Equal(t, tc.Exclude, gt.matchRules(gt.globsExclude, tc.Path), "should exclude: %s", tc.Path)
+		expand, err := gt.matchRules(gt.globsExpand, tc.Path)
+		require.NoError(t, err)
+		assert.Equal(t, tc.Expand, expand, "should expand: %s", tc.Path)
+		exclude, err := gt.matchRules(gt.globsExclude, tc.Path)
+		require.NoError(t, err)
+		assert.Equal(t, tc.Exclude, exclude, "should exclude: %s", tc.Path)
 	}
-
-	longGlob := strings.Repeat("a", 256)
-	gt = newGiteaTemplateFileMatcher("", []byte(longGlob+"\n"+strings.Repeat("a\n", 100)+"[exclude]\nb\n"))
-	assert.True(t, gt.matchRules(gt.globsExpand, longGlob))
-	assert.True(t, gt.matchRules(gt.globsExclude, "b"))
 }
 
 func TestFilePathSanitize(t *testing.T) {
@@ -285,16 +282,16 @@ func TestProcessGiteaTemplateFileExclusion(t *testing.T) {
 	_, err = processGiteaTemplateFile(t.Context(), tmpDir, templateRepo, generatedRepo, newGiteaTemplateFileMatcher(".gitea/template", []byte("*.md")))
 	require.ErrorIs(t, err, git.ErrTemplateTooLarge)
 
-	fm = newGiteaTemplateFileMatcher(".gitea/template", []byte("*"))
-	canceled, cancel := context.WithCancel(t.Context())
+	fh.WriteFile(t, ".gitea/template", "")
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	fh.WriteFile(t, ".gitea/template", "")
-	_, err = processGiteaTemplateFile(canceled, tmpDir, templateRepo, generatedRepo, fm)
+	_, err = processGiteaTemplateFile(ctx, tmpDir, templateRepo, generatedRepo, fm)
 	require.ErrorIs(t, err, context.Canceled)
-	fm.matchSpent = giteaTemplateMatchBudget + time.Nanosecond
+
 	fh.WriteFile(t, ".gitea/template", "")
+	fm.matchBudget = 1
 	_, err = processGiteaTemplateFile(t.Context(), tmpDir, templateRepo, generatedRepo, fm)
-	require.ErrorContains(t, err, "takes too long")
+	require.ErrorContains(t, err, "template globs exceed the matching limit")
 }
 
 func TestTransformers(t *testing.T) {

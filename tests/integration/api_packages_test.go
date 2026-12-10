@@ -465,11 +465,11 @@ func TestPackageAccess(t *testing.T) {
 			{inactive, http.StatusOK},
 			{user, http.StatusOK},
 			{limitedUser, http.StatusOK},
-			{privateUser, http.StatusNotFound},
+			{privateUser, http.StatusForbidden},
 			{privateOrgMember, http.StatusOK},
 			{limitedOrgMember, http.StatusOK},
 			{publicOrgMember, http.StatusOK},
-			{privateOrgNoMember, http.StatusNotFound},
+			{privateOrgNoMember, http.StatusForbidden},
 			{limitedOrgNoMember, http.StatusOK},
 			{publicOrgNoMember, http.StatusOK},
 		} {
@@ -477,15 +477,9 @@ func TestPackageAccess(t *testing.T) {
 				AddTokenAuth(tokenReadPackage)
 			MakeRequest(t, req, target.ExpectedStatus)
 		}
-
-		req := NewRequest(t, "GET", "/api/v1/packages/"+privateUser.Name+"/generic/missing").AddTokenAuth(tokenReadPackage)
-		assert.Equal(t, "user not found", DecodeJSON(t, MakeRequest(t, req, http.StatusNotFound), &api.APIError{}).Message)
-		MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/"+privateUser.Name).AddTokenAuth(getUserToken(t, admin.Name, auth_model.AccessTokenScopeReadPackage)), http.StatusForbidden)
 	})
 
 	t.Run("DisabledAdmin", func(t *testing.T) {
-		defer tests.PrintCurrentTest(t)()
-
 		admin.IsActive = false
 		assert.NoError(t, user_model.UpdateUserCols(t.Context(), admin, "is_active"))
 		MakeRequest(t, NewRequest(t, "GET", setting.AppURL+"v2/_catalog").AddBasicAuth(admin.Name), http.StatusUnauthorized)

@@ -569,10 +569,8 @@ func buildUpdateInfo(ctx context.Context, pv *packages_model.PackageVersion, upd
 		if existing, ok := updateMap[u.ID]; ok {
 			existing.MergePkgList(u.PkgList)
 		} else {
-			// Create a shallow copy so we don't mutate the original cached pointer
-			uCopy := *u
-			updateMap[u.ID] = rpm_module.NewUpdateMerger(&uCopy)
-			mergedUpdates = append(mergedUpdates, &uCopy)
+			updateMap[u.ID] = rpm_module.NewUpdateMerger(u)
+			mergedUpdates = append(mergedUpdates, u)
 		}
 	}
 

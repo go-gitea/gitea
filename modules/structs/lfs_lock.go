@@ -50,13 +50,6 @@ type LFSLockList struct {
 	Next string `json:"next_cursor,omitempty"`
 }
 
-// LFSLockVerifyRequest contains params of a lock verification request
-// https://github.com/git-lfs/git-lfs/blob/master/docs/api/locking.md#list-locks-for-verification
-type LFSLockVerifyRequest struct {
-	Cursor string `json:"cursor"`
-	Limit  int    `json:"limit"`
-}
-
 // LFSLockListVerify represent a list of lock verification requested
 // https://github.com/git-lfs/git-lfs/blob/master/docs/api/locking.md#list-locks-for-verification
 type LFSLockListVerify struct {

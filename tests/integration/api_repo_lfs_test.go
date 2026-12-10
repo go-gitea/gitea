@@ -323,7 +323,6 @@ func TestAPILFS(t *testing.T) {
 		})
 
 		t.Run("FileTooBig", func(t *testing.T) {
-			defer tests.PrintCurrentTest(t)()
 			defer test.MockVariableValue(&setting.LFS.MaxFileSize, 2)()
 
 			req := newRequest(t, lfs.Pointer{Oid: "c98ba3e2d5d533e419852689b0ff854df1e6796dd77c9f8f0a609554b2a6eb6f", Size: 7}, "too-big")

@@ -66,19 +66,8 @@ func TestTeamReviewRequestNeedsReviewerTeam(t *testing.T) {
 	require.NoError(t, err)
 
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32, IsPrivate: false})
-	require.NoError(t, repo.LoadOwner(t.Context()))
-	outsider := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
-	issue := &issues_model.Issue{RepoID: repo.ID, Repo: repo, PosterID: outsider.ID, IsPull: true}
-
-	reviewerTeam := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 1, OrgID: repo.OwnerID})
-	assert.NoError(t, isValidTeamReviewRequest(t.Context(), reviewerTeam, outsider, true, issue))
-
-	issuesOnlyTeam := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 7, OrgID: repo.OwnerID})
-	err = isValidTeamReviewRequest(t.Context(), issuesOnlyTeam, outsider, true, issue)
+	issuesOnlyTeam := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 7})
+	issue := &issues_model.Issue{RepoID: repo.ID, Repo: repo, PosterID: 5, IsPull: true}
+	_, err = AddTeamReviewRequests(t.Context(), issue, &user_model.User{ID: issue.PosterID}, issuesOnlyTeam)
 	assert.True(t, issues_model.IsErrNotValidReviewRequest(err))
-
-	othersIssue := &issues_model.Issue{RepoID: repo.ID, Repo: repo, PosterID: 2, IsPull: true}
-	err = isValidTeamReviewRequest(t.Context(), reviewerTeam, outsider, true, othersIssue)
-	assert.True(t, issues_model.IsErrNotValidReviewRequest(err))
-	assert.Equal(t, err, isValidTeamReviewRequest(t.Context(), issuesOnlyTeam, outsider, true, othersIssue))
 }

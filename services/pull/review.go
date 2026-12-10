@@ -257,7 +257,7 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 				if err != nil && !errors.Is(err, util.ErrNotExist) {
 					return nil, fmt.Errorf("createCodeComment: get review %d: %w", reviewID, err)
 				}
-				if review != nil && git.IsStringValidObjectID(nil, review.CommitID) { // reviews stored before the commit ID check can hold revision expressions
+				if review != nil && git.IsStringValidObjectID(nil, review.CommitID) { // Older reviews can store revision expressions.
 					headRef = review.CommitID
 				}
 			}
@@ -267,7 +267,6 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 			// FIXME validate treePath (TODO: unclear comment)
 			// Get latest commit referencing the commented line, error can be ignored then the head commit will be used as fallback
 			commitID, err = git.LineBlameCommitID(ctx, pr.BaseRepo, headRef, treePath, uint(line))
-			// Preserve attribution to the reviewed revision, falling back to the PR head if blame fails without timing out, a retry would time out too
 			if err != nil && !errors.Is(err, context.DeadlineExceeded) && headRef != pr.GetGitHeadRefName() {
 				commitID, err = git.LineBlameCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName(), treePath, uint(line))
 			}
@@ -379,35 +378,27 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	return review, comm, nil
 }
 
-// MarkReviewsAsStale marks the reviews of a changed pull request as stale and dismisses its approvals if the base branch's rule asks for it
 func MarkReviewsAsStale(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) error {
-	if err := issues_model.MarkReviewsAsStale(ctx, pr.IssueID); err != nil {
-		return err
-	}
+	markErr := issues_model.MarkReviewsAsStale(ctx, pr.IssueID)
 	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
 	if err != nil || pb == nil || !pb.DismissStaleApprovals {
-		return err
+		return errors.Join(markErr, err)
 	}
-	return DismissApprovalReviews(ctx, doer, pr)
-}
-
-// DismissApprovalReviews dismisses all approval reviews because the pull request changed
-func DismissApprovalReviews(ctx context.Context, doer *user_model.User, pull *issues_model.PullRequest) error {
 	reviews, err := issues_model.FindReviews(ctx, issues_model.FindReviewOptions{
 		ListOptions: db.ListOptionsAll,
-		IssueID:     pull.IssueID,
+		IssueID:     pr.IssueID,
 		Types:       []issues_model.ReviewType{issues_model.ReviewTypeApprove},
 		Dismissed:   optional.Some(false),
 	})
 	if err != nil {
-		return err
+		return errors.Join(markErr, err)
 	}
 
 	if err := reviews.LoadIssues(ctx); err != nil {
-		return err
+		return errors.Join(markErr, err)
 	}
 
-	return db.WithTx(ctx, func(ctx context.Context) error {
+	return errors.Join(markErr, db.WithTx(ctx, func(ctx context.Context) error {
 		for _, review := range reviews {
 			if err := issues_model.DismissReview(ctx, review, true); err != nil {
 				return err
@@ -432,7 +423,7 @@ func DismissApprovalReviews(ctx context.Context, doer *user_model.User, pull *is
 			notify_service.PullReviewDismiss(ctx, doer, review, comment)
 		}
 		return nil
-	})
+	}))
 }
 
 // DismissReview dismissing stale review by repo admin

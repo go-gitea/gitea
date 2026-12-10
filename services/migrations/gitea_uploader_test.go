@@ -362,16 +362,18 @@ func TestGiteaUploadForkPullRequestHeadInRepository(t *testing.T) {
 	refCommitID, err := uploader.gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 	require.NoError(t, err)
 	assert.Equal(t, headCommitID, refCommitID)
+	dumpedPR := &base.PullRequest{
+		Number: 98, State: "open", EnsuredSafe: true, Base: pr.Base,
+		Head: base.PullRequestBranch{OwnerName: "fork-owner", RepoName: "repo", Ref: repo.DefaultBranch, CloneURL: gitrepo.RepoLocalPath(repo)},
+	}
+	dumper := &RepositoryDumper{gitRepo: uploader.gitRepo}
+	require.NoError(t, dumper.handlePullRequest(ctx, dumpedPR))
+	assert.False(t, uploader.gitRepo.IsBranchExist(ctx, "fork-owner/"+repo.DefaultBranch))
+	assert.True(t, dumpedPR.HeadUntrusted)
+	assert.Equal(t, headCommitID, dumpedPR.Head.SHA)
 	remotes, _, err := gitcmd.NewCommand("remote").WithRepo(repo).RunStdString(ctx)
 	require.NoError(t, err)
-	assert.Empty(t, strings.TrimSpace(remotes), "no remote is added for a local head")
-
-	dumpedPR := &base.PullRequest{Number: 98, State: "open", EnsuredSafe: true, Base: pr.Base}
-	dumpedPR.Head = base.PullRequestBranch{OwnerName: "fork-owner", RepoName: "repo", Ref: repo.DefaultBranch, CloneURL: gitrepo.RepoLocalPath(repo)}
-	require.NoError(t, (&RepositoryDumper{gitRepo: uploader.gitRepo, prHeadCache: map[string]string{}}).handlePullRequest(ctx, dumpedPR))
-	assert.False(t, uploader.gitRepo.IsBranchExist(ctx, "fork-owner/"+repo.DefaultBranch))
-	assert.Equal(t, headCommitID, dumpedPR.Head.SHA)
-	assert.True(t, dumpedPR.HeadUntrusted)
+	assert.Empty(t, strings.TrimSpace(remotes))
 }
 
 func TestGiteaUploadReviewCommentsWithoutHead(t *testing.T) {
@@ -414,21 +416,13 @@ func TestGiteaUploadReviewCommentsWithoutHead(t *testing.T) {
 	assert.Equal(t, reviewsBefore, reviewsAfter) // no empty review is left behind
 }
 
-func TestGiteaUploadPullRequestFlowUntrustedHead(t *testing.T) {
+func TestGiteaMigrateAgitHead(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	uploader := NewGiteaLocalUploader(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1}), repo.OwnerName, repo.Name)
 	uploader.repo = repo
 
-	newPR := func(headOwner, headRef string) *base.PullRequest {
-		return &base.PullRequest{Head: base.PullRequestBranch{OwnerName: headOwner, Ref: headRef}, Base: base.PullRequestBranch{OwnerName: repo.OwnerName}, EnsuredSafe: true}
-	}
-	flowOf := func(pr *base.PullRequest) issues_model.PullRequestFlow {
-		gpr, err := uploader.newPullRequest(ctx, pr)
-		require.NoError(t, err)
-		return gpr.Flow
-	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/version":
@@ -444,9 +438,8 @@ func TestGiteaUploadPullRequestFlowUntrustedHead(t *testing.T) {
 	require.NoError(t, err)
 	listedAgit, _, err := downloader.GetPullRequests(ctx, 1, 1)
 	require.NoError(t, err)
-
-	assert.Equal(t, issues_model.PullRequestFlowGithub, flowOf(newPR(repo.OwnerName, "feature")))
-	assert.Equal(t, issues_model.PullRequestFlowAGit, flowOf(newPR("fork-owner", "feature")))
-	assert.Equal(t, issues_model.PullRequestFlowAGit, flowOf(newPR(repo.OwnerName, "refs/pull/1/head")))
-	assert.Equal(t, issues_model.PullRequestFlowAGit, flowOf(listedAgit[0]))
+	require.Len(t, listedAgit, 1)
+	imported, err := uploader.newPullRequest(ctx, listedAgit[0])
+	require.NoError(t, err)
+	assert.Equal(t, issues_model.PullRequestFlowAGit, imported.Flow)
 }

@@ -110,7 +110,7 @@ func getParentTreeFields(treePath string) (treeNames, treePaths []string) {
 	pathLen := -1
 	for i, name := range treeNames {
 		pathLen += len(name) + 1
-		treePaths[i] = treePath[:pathLen] // substrings, joined copies would grow with the square of the path length
+		treePaths[i] = treePath[:pathLen] // Joining each prefix would copy a quadratic amount of text.
 	}
 	return treeNames, treePaths
 }

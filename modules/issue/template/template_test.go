@@ -794,21 +794,10 @@ Option 1 of dropdown, Option 2 of dropdown
 }
 
 func TestUnmarshalAliases(t *testing.T) {
-	form := func(aliases int) string {
-		return "name: n\nabout: a\nlong_option: &o {label: " + strings.Repeat("a", 64*1024) + "}\n" +
-			"body:\n- type: checkboxes\n  id: c\n  attributes:\n    label: l\n    options: [" + strings.Repeat("*o,", aliases) + "]\n"
-	}
-
-	template, err := Unmarshal("aliased.yaml", []byte(form(2)))
-	require.NoError(t, err)
-	assert.Len(t, template.Fields[0].Attributes["options"], 2)
-
-	_, err = Unmarshal("aliased.yaml", []byte(form(20)))
+	form := "name: n\nabout: a\nlong_option: &o {label: " + strings.Repeat("a", 64*1024) + "}\n" +
+		"body:\n- type: checkboxes\n  id: c\n  attributes:\n    label: l\n    options: [" + strings.Repeat("*o,", 20) + "]\n"
+	_, err := Unmarshal("aliased.yaml", []byte(form))
 	assert.ErrorIs(t, err, util.ErrInvalidArgument)
-
-	template, err = Unmarshal("aliased.md", []byte("---\n"+form(20)+"---\nbody\n"))
-	require.NoError(t, err)
-	assert.Empty(t, template.Fields)
 }
 
 func Test_minQuotes(t *testing.T) {

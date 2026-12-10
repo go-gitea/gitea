@@ -23,18 +23,22 @@ type mentionLookups struct {
 
 type mentionLookupsKey struct{}
 
+var mentionLookupsInitMu sync.Mutex
+
 func isUsernameMentionable(ctx *RenderContext, username string) bool {
 	if DefaultRenderHelperFuncs == nil {
 		return false
 	}
 	if ctx.mentionLookups == nil {
-		ctx.mentionLookups = &mentionLookups{results: map[string]bool{}}
+		ctx.mentionLookups = &mentionLookups{results: make(map[string]bool)}
 		if store := reqctx.GetRequestDataStore(ctx); store != nil {
+			mentionLookupsInitMu.Lock()
 			if shared, ok := store.GetContextValue(mentionLookupsKey{}).(*mentionLookups); ok {
 				ctx.mentionLookups = shared
 			} else {
 				store.SetContextValue(mentionLookupsKey{}, ctx.mentionLookups)
 			}
+			mentionLookupsInitMu.Unlock()
 		}
 	}
 	lookups := ctx.mentionLookups
@@ -42,7 +46,7 @@ func isUsernameMentionable(ctx *RenderContext, username string) bool {
 	defer lookups.mu.Unlock()
 	lowerName := strings.ToLower(username)
 	mentionable, ok := lookups.results[lowerName]
-	if !ok && len(lookups.results) < 500 { // per request, every lookup queries the database, further names stay plain text
+	if !ok && len(lookups.results) < 500 {
 		mentionable = DefaultRenderHelperFuncs.IsUsernameMentionable(ctx, username)
 		lookups.results[lowerName] = mentionable
 	}

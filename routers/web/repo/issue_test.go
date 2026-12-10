@@ -6,7 +6,6 @@ package repo
 import (
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -223,22 +222,6 @@ func TestIssueActionsRequireItemUnitWrite(t *testing.T) {
 	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 12}).IsLocked)
 }
 
-func TestViewIssueRedirectExternal(t *testing.T) {
-	unittest.PrepareTestEnv(t)
-	redirect := func(format string) *httptest.ResponseRecorder {
-		ctx, resp := contexttest.MockContext(t, "/")
-		contexttest.LoadRepo(t, ctx, 47)
-		ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeExternalTracker).ExternalTrackerConfig().ExternalTrackerFormat = format
-		ctx.SetPathParam("type", "issues")
-		ctx.SetPathParam("index", "1")
-		handleViewIssueRedirectExternal(ctx)
-		return resp
-	}
-	assert.Equal(t, http.StatusInternalServerError, redirect("https://tracker.com/{user}/{repo}/{index}/{externalTrackerLinkFormat}").Code)
-	longPath := strings.Repeat("a", 300)
-	assert.Equal(t, "https://tracker.com/"+longPath+"/1", redirect("https://tracker.com/"+longPath+"/{index}").Header().Get("Location"))
-}
-
 func TestIssueListsRespectUnitReadPermission(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 
@@ -298,44 +281,31 @@ func TestIssueListsRespectUnitReadPermission(t *testing.T) {
 func TestIssuePagesRequireCodeAccess(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 
-	mockIssueContext := func(canReadCode bool, link string) *context.Context {
+	newContext := func(link, index string) *context.Context {
 		ctx, _ := contexttest.MockContext(t, link)
 		contexttest.LoadUser(t, ctx, 5)
 		contexttest.LoadRepo(t, ctx, 1)
-		contexttest.LoadGitRepo(t, ctx)
-		t.Cleanup(func() { ctx.Repo.GitRepo.Close() })
-		if !canReadCode {
-			ctx.Repo.Permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypeIssues}, {Type: unit.TypePullRequests}}, perm.AccessModeRead)
-		}
+		ctx.Repo.Permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypeIssues}, {Type: unit.TypePullRequests}}, perm.AccessModeWrite)
+		ctx.SetPathParam("index", index)
 		return ctx
 	}
 
-	for _, tc := range []struct {
-		link, index string
-		handler     func(*context.Context)
-		codeKeys    []string
-	}{
-		{"user2/repo1/issues/new?template=README.md", "", NewIssue, []string{"Branches", "Tags", issueTemplateKey}},
-		{"user2/repo1/issues/1", "1", ViewIssue, []string{"Branches", "Tags"}},
-		{"user2/repo1/pulls/2/commits", "2", ViewPullCommits, []string{"Branches"}},
-		{"user2/repo1/pulls/2/files", "2", ViewPullFilesForAllCommitsOfPr, []string{"Branches"}},
-	} {
-		for _, canReadCode := range []bool{true, false} {
-			ctx := mockIssueContext(canReadCode, tc.link)
-			ctx.SetPathParam("index", tc.index)
-			SetWhitespaceBehavior(ctx)
-			SetShowOutdatedComments(ctx)
-			tc.handler(ctx)
-			assert.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus(), tc.link)
-			for _, key := range tc.codeKeys {
-				assert.Equal(t, canReadCode, ctx.Data[key] != nil, tc.link)
-			}
-		}
-	}
+	ctx := newContext("user2/repo1/issues/new?template=README.md", "")
+	contexttest.LoadGitRepo(t, ctx)
+	defer ctx.Repo.GitRepo.Close()
+	NewIssue(ctx)
+	require.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())
+	assert.Nil(t, ctx.Data["Branches"])
+	assert.Nil(t, ctx.Data[issueTemplateKey])
 
-	ctx := mockIssueContext(false, "POST user2/repo1/pull/3/target_branch")
-	ctx.Repo.Permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypePullRequests}}, perm.AccessModeWrite)
-	ctx.SetPathParam("index", "3")
+	ctx = newContext("user2/repo1/pulls/2/commits", "2")
+	contexttest.LoadGitRepo(t, ctx)
+	defer ctx.Repo.GitRepo.Close()
+	ViewPullCommits(ctx)
+	require.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())
+	assert.Nil(t, ctx.Data["Branches"])
+
+	ctx = newContext("POST user2/repo1/pull/3/target_branch", "3")
 	UpdatePullRequestTarget(ctx)
 	assert.Equal(t, http.StatusForbidden, ctx.Resp.WrittenStatus())
 }

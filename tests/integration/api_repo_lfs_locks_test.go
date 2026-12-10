@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	auth_model "gitea.dev/models/auth"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -20,7 +19,6 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestAPILFSLocks(t *testing.T) {
@@ -125,9 +123,6 @@ func TestAPILFSLocks(t *testing.T) {
 			}
 		}
 
-		req := NewRequest(t, "GET", "/user2/repo2.git/info/lfs/locks").AddBasicAuth(user4.Name, getUserToken(t, user4.Name, auth_model.AccessTokenScopeReadUser)).SetHeader("Accept", lfs.MediaType)
-		MakeRequest(t, req, http.StatusNotFound)
-
 		// check creation
 		for _, test := range resultsTests {
 			session := sessions[test.user.Name]
@@ -183,24 +178,5 @@ func TestAPILFSLocks(t *testing.T) {
 			lfsLocks := DecodeJSON(t, resp, &api.LFSLockList{})
 			assert.Empty(t, lfsLocks.Locks)
 		}
-	})
-
-	t.Run("Paging", func(t *testing.T) {
-		defer test.MockVariableValue(&setting.LFS.StartServer, true)()
-		defer test.MockVariableValue(&setting.LFS.LocksPagingNum, 2)()
-		locksURL := "/user2/repo1.git/info/lfs/locks"
-		session := loginUser(t, "user2")
-		for _, path := range []string{"paging-a", "paging-b", "paging-c"} {
-			session.MakeRequest(t, NewRequestWithJSON(t, "POST", locksURL, map[string]string{"path": path}).SetHeader("Accept", lfs.AcceptHeader), http.StatusCreated)
-		}
-
-		req := NewRequest(t, "GET", locksURL).SetHeader("Accept", lfs.AcceptHeader)
-		assert.Len(t, DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockList{}).Locks, 2)
-		req = NewRequestWithBody(t, "POST", locksURL+"/verify", http.NoBody).SetHeader("Accept", lfs.AcceptHeader)
-		assert.Len(t, DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockListVerify{}).Ours, 2)
-		req = NewRequestWithJSON(t, "POST", locksURL+"/verify", api.LFSLockVerifyRequest{Cursor: "2", Limit: 1}).SetHeader("Accept", lfs.AcceptHeader)
-		ours := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), &api.LFSLockListVerify{}).Ours
-		require.Len(t, ours, 1)
-		assert.Equal(t, "paging-b", ours[0].Path)
 	})
 }

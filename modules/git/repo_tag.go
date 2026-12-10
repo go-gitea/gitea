@@ -5,11 +5,11 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -115,58 +115,16 @@ func (repo *Repository) GetTagWithID(ctx context.Context, idStr, name string) (*
 	return tag, nil
 }
 
-// GetTagInfos returns the tags sorted by time and their total, page 0 returns all tags without messages and signatures
+// GetTagInfos returns a page of tags and the total. Page 0 returns all tags without contents.
 func (repo *Repository) GetTagInfos(ctx context.Context, page, pageSize int) ([]*Tag, int, error) {
-	tags, err := repo.getTagInfosByRefPatterns(ctx, tagInfoFields, "-*creatordate", "refs/tags")
-	if err != nil {
-		return nil, 0, err
-	}
-
-	sortTagsByTime(tags)
-	tagsTotal := len(tags)
-	tags = util.PaginateSlice(tags, page, pageSize)
-	if page == 0 || len(tags) == 0 {
-		return tags, tagsTotal, nil
-	}
-
-	// a full ref name only matches itself as a pattern: no glob characters, and "a" and "a/b" can't coexist
-	refNames := make([]string, len(tags))
-	tagIndexes := make(map[string]int, len(tags))
-	for i, tag := range tags {
-		refNames[i] = TagPrefix + tag.Name
-		tagIndexes[tag.Name] = i
-	}
-	// the contents budget follows the page order of sortTagsByTime
-	tagsWithContents, err := repo.getTagInfosByRefPatterns(ctx, slices.Concat(tagInfoFields, []string{"contents", "contents:signature"}), "-creatordate", refNames...)
-	if err != nil {
-		return nil, 0, err
-	}
-	for _, tag := range tagsWithContents {
-		if i, ok := tagIndexes[tag.Name]; ok {
-			tags[i] = tag
-		}
-	}
-	return tags, tagsTotal, nil
-}
-
-var tagInfosMaxContentsSize = 16 * 1024 * 1024 // bounds the memory of one tag list page
-
-// Generally, refname:short should be equal to refname:lstrip=2 except core.warnAmbiguousRefs is used to select the strict abbreviation mode.
-// https://git-scm.com/docs/git-for-each-ref#Documentation/git-for-each-ref.txt-refname
-var tagInfoFields = []string{"objecttype", "refname:lstrip=2", "object", "objectname", "creator", "committerdate:unix", "*committerdate:unix"}
-
-// getTagInfosByRefPatterns drops the tags whose "contents" exceed tagInfosMaxContentsSize
-func (repo *Repository) getTagInfosByRefPatterns(ctx context.Context, fields []string, sortKey string, refPatterns ...string) ([]*Tag, error) {
-	forEachRefFmt := foreachref.NewFormat(fields...)
+	forEachRefFmt := foreachref.NewFormat("objecttype", "refname:lstrip=2", "object", "objectname", "creator", "committerdate:unix", "*committerdate:unix")
 
 	var tags []*Tag
-	contentsSize := 0
 	cmd := gitcmd.NewCommand("for-each-ref")
 	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
 	defer stdoutReaderClose()
-	err := cmd.AddOptionFormat("--format=%s", forEachRefFmt.Flag()).
-		AddOptionFormat("--sort=%s", sortKey).
-		AddDynamicArguments(refPatterns...).
+	runErr := cmd.AddOptionFormat("--format=%s", forEachRefFmt.Flag()).
+		AddArguments("--sort", "-*creatordate", "refs/tags").
 		WithRepo(repo).
 		WithPipelineFunc(func(context gitcmd.Context) error {
 			parser := forEachRefFmt.Parser(stdoutReader)
@@ -175,23 +133,53 @@ func (repo *Repository) getTagInfosByRefPatterns(ctx context.Context, fields []s
 				if ref == nil {
 					break
 				}
-				if contentsSize += len(ref["contents"]); contentsSize > tagInfosMaxContentsSize {
-					continue
-				}
-
 				tag, err := parseTagRef(ref)
 				if err != nil {
-					return fmt.Errorf("getTagInfosByRefPatterns: parse tag: %w", err)
+					return fmt.Errorf("GetTagInfos: parse tag: %w", err)
 				}
 				tags = append(tags, tag)
 			}
 			if err := parser.Err(); err != nil {
-				return fmt.Errorf("getTagInfosByRefPatterns: parse output: %w", err)
+				return fmt.Errorf("GetTagInfos: parse output: %w", err)
 			}
 			return nil
 		}).
 		RunWithStderr(ctx)
-	return tags, err
+	if runErr != nil {
+		return nil, 0, runErr
+	}
+
+	sortTagsByTime(tags)
+	total := len(tags)
+	tags = util.PaginateSlice(tags, page, pageSize)
+	if page == 0 || len(tags) == 0 {
+		return tags, total, nil
+	}
+
+	batch, cancel, err := repo.CatFileBatch()
+	if err != nil {
+		return nil, 0, err
+	}
+	defer cancel()
+	const maxTagObjectSize = 10 * 1024
+	for _, tag := range tags {
+		info, reader, err := batch.QueryContent(tag.ID.String())
+		if err != nil {
+			return nil, 0, err
+		}
+		prefixReader, drain := limitDiscardReader(reader, info.Size+1, min(info.Size, maxTagObjectSize))
+		data, err := io.ReadAll(prefixReader)
+		if err != nil {
+			return nil, 0, err
+		}
+		if err := drain(); err != nil {
+			return nil, 0, err
+		}
+		_, message, _ := bytes.Cut(data, []byte("\n\n"))
+		omittedBytes := util.Iif(tag.Type == "tag", info.Size-int64(len(data)), 0)
+		_, tag.MessageRaw, _ = parsePayloadSignature(message, 0, omittedBytes)
+	}
+	return tags, total, nil
 }
 
 // parseTagRef parses a tag from a 'git for-each-ref'-produced reference.
@@ -218,7 +206,6 @@ func parseTagRef(ref map[string]string) (tag *Tag, err error) {
 	}
 
 	tag.Tagger = parseSignatureFromCommitLine(ref["creator"])
-	tag.MessageRaw = ref["contents"]
 
 	// a lightweight tag reports the commit date directly, an annotated one only behind the dereferencing "*"
 	if committerDate := util.IfZero(ref["*committerdate:unix"], ref["committerdate:unix"]); committerDate != "" {
@@ -227,18 +214,6 @@ func parseTagRef(ref map[string]string) (tag *Tag, err error) {
 			return nil, fmt.Errorf("parse committerdate '%s': %w", committerDate, err)
 		}
 		tag.CommitDate = time.Unix(seconds, 0)
-	}
-
-	// strip any signature if present in contents field
-	_, tag.MessageRaw, _ = parsePayloadSignature(util.UnsafeStringToBytes(tag.MessageRaw), 0)
-
-	// annotated tag with GPG signature
-	if tag.Type == "tag" && ref["contents:signature"] != "" {
-		payload := fmt.Sprintf("object %s\ntype commit\ntag %s\ntagger %s\n\n%s", tag.Object, tag.Name, ref["creator"], tag.MessageRaw)
-		tag.Signature = &CommitSignature{
-			Signature: ref["contents:signature"],
-			Payload:   payload,
-		}
 	}
 
 	return tag, nil

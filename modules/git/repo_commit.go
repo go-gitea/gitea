@@ -79,47 +79,9 @@ func (repo *Repository) parsePrettyFormatLogToList(ctx context.Context, logs []b
 	return commits, nil
 }
 
-func (repo *Repository) getCommitByPathWithID(ctx context.Context, id ObjectID, relpath string) (*Commit, error) {
-	// File name starts with ':' must be escaped.
-	if strings.HasPrefix(relpath, ":") {
-		relpath = `\` + relpath
-	}
-
-	stdout, _, runErr := gitcmd.NewCommand("log", "-1", prettyLogFormat).
-		AddDynamicArguments(id.String()).
-		AddDashesAndList(relpath).
-		WithRepo(repo).
-		RunStdString(ctx)
-	if runErr != nil {
-		return nil, runErr
-	}
-
-	id, err := NewIDFromString(stdout)
-	if err != nil {
-		return nil, err
-	}
-
-	return repo.getCommit(ctx, id)
-}
-
 // GetCommitByPath returns the last commit of relative path.
 func (repo *Repository) GetCommitByPath(ctx context.Context, relpath string) (*Commit, error) {
-	stdout, _, runErr := gitcmd.NewCommand("log", "-1", prettyLogFormat).
-		AddDashesAndLiteralPaths(relpath).
-		WithRepo(repo).
-		RunStdBytes(ctx)
-	if runErr != nil {
-		return nil, runErr
-	}
-
-	commits, err := repo.parsePrettyFormatLogToList(ctx, stdout)
-	if err != nil {
-		return nil, err
-	}
-	if len(commits) == 0 {
-		return nil, ErrNotExist{ID: relpath}
-	}
-	return commits[0], nil
+	return repo.GetTreePathLatestCommit(ctx, "HEAD", relpath)
 }
 
 // commitsByRangeWithTime returns the specific page commits before current revision, with not, since, until support
@@ -148,7 +110,7 @@ func (repo *Repository) commitsByRangeWithTime(ctx context.Context, id ObjectID,
 	return repo.parsePrettyFormatLogToList(ctx, stdout)
 }
 
-// quotes the BRE metacharacters, since PCRE builds of git turn "--fixed-strings" into \Q...\E, which a "\E" in the value ends
+// Git with PCRE can end --fixed-strings quoting early at a literal \E.
 var searchLiteralQuoter = strings.NewReplacer(`\`, `\\`, `.`, `\.`, `[`, `\[`, `*`, `\*`, `^`, `\^`, `$`, `\$`)
 
 func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts SearchCommitsOptions) ([]*Commit, error) {
@@ -197,32 +159,19 @@ func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts Sea
 	if err != nil {
 		return nil, err
 	}
-	if len(stdout) != 0 {
-		stdout = append(stdout, '\n')
-	}
-
-	// if there are any keywords (ie not committer:, author:, time:)
-	// then let's iterate over them
-	for _, v := range opts.Keywords {
-		// ignore anything not matching a valid sha pattern (TODO: the legacy min-length is pretty small, is it right or fine?)
-		if IsStringValidObjectID(id.Type(), v, 4) {
-			hashCmd := gitcmd.NewCommand("log", "-1", "--no-walk", prettyLogFormat) // without "--no-walk", git walks the ancestors until one matches
-			// add previous arguments except for --grep and --all
-			addCommonSearchArgs(hashCmd)
-			// add keyword as <commit>
-			hashCmd.AddDynamicArguments(v)
-
-			// search with given constraints for commit matching sha hash of v
-			hashMatching, _, err := hashCmd.WithRepo(repo).RunStdBytes(ctx)
-			if err != nil || bytes.Contains(stdout, hashMatching) {
-				continue
+	if len(opts.Keywords) == 1 && IsStringValidObjectID(id.Type(), opts.Keywords[0], 4) {
+		hashCmd := gitcmd.NewCommand("log", "-1", "--no-walk", prettyLogFormat)
+		addCommonSearchArgs(hashCmd)
+		hashMatching, _, err := hashCmd.AddDynamicArguments(opts.Keywords[0]).WithRepo(repo).RunStdBytes(ctx)
+		if err == nil && !bytes.Contains(stdout, hashMatching) {
+			if len(stdout) != 0 {
+				stdout = append(stdout, '\n')
 			}
 			stdout = append(stdout, hashMatching...)
-			stdout = append(stdout, '\n')
 		}
 	}
 
-	return repo.parsePrettyFormatLogToList(ctx, bytes.TrimSuffix(stdout, []byte{'\n'}))
+	return repo.parsePrettyFormatLogToList(ctx, stdout)
 }
 
 // FileChangedBetweenCommits Returns true if the file changed between commit IDs id1 and id2

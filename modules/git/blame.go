@@ -16,7 +16,7 @@ import (
 	"gitea.dev/modules/setting"
 )
 
-var BlameTimeout = 60 * time.Second // cost scales with the file's pushed history
+var BlameTimeout = 60 * time.Second
 
 func LineBlameCommitID(ctx context.Context, repo RepositoryFacade, revision, file string, line uint) (string, error) {
 	stdout, _, err := gitcmd.NewCommand("blame").WithRepo(repo).
@@ -188,7 +188,7 @@ func CreateBlameReader(ctx context.Context, objectFormat ObjectFormat, repo Repo
 	return rd, nil
 }
 
-var maxBlameIgnoreRevsFileSize int64 = 1024 * 1024 // fits over 15000 SHA-256 commit IDs
+var maxBlameIgnoreRevsFileSize int64 = 1024 * 1024
 
 func tryCreateBlameIgnoreRevsFile(ctx context.Context, gitRepo *Repository, commit *Commit) (string, func(), error) {
 	entry, err := commit.GetTreeEntryByPath(ctx, gitRepo, ".git-blame-ignore-revs")
@@ -198,8 +198,7 @@ func tryCreateBlameIgnoreRevsFile(ctx context.Context, gitRepo *Repository, comm
 
 	blob := entry.Blob(gitRepo)
 	if blob.Size(ctx) > maxBlameIgnoreRevsFileSize {
-		// the blob size is chosen by the pusher and compresses well, so never extract a huge one, blame without it
-		return "", nil, ErrNotExist{ID: entry.ID.String(), RelPath: ".git-blame-ignore-revs"}
+		return "", nil, ErrNotExist{ID: entry.ID.String(), RelPath: ".git-blame-ignore-revs"} // fall back to blame without ignore revisions
 	}
 
 	r, err := blob.DataAsync(ctx)

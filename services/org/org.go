@@ -36,9 +36,8 @@ func deleteOrganization(ctx context.Context, org *org_model.Organization) error 
 		return fmt.Errorf("%s is a user not an organization", org.Name)
 	}
 
-	// review requests of the teams may remain on pull requests of repositories transferred out of the organization
 	if _, err := db.GetEngine(ctx).In("reviewer_team_id", builder.Select("id").From("team").Where(builder.Eq{"org_id": org.ID})).
-		Delete(&issues_model.Review{Type: issues_model.ReviewTypeRequest}); err != nil {
+		Delete(&issues_model.Review{Type: issues_model.ReviewTypeRequest}); err != nil { // Team review requests can survive repository transfers.
 		return fmt.Errorf("deleteOrganization: delete team review requests: %w", err)
 	}
 

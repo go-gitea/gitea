@@ -212,7 +212,7 @@ func (c *Command) AddDashesAndList(list ...string) *Command {
 func (c *Command) AddDashesAndLiteralPaths(paths ...string) *Command {
 	c.args = append(c.args, "--")
 	for _, path := range paths {
-		c.args = append(c.args, util.Iif(path == "", path, ":(literal)"+path)) // git rejects the empty path, while the bare ":(literal)" matches everything
+		c.args = append(c.args, util.Iif(path == "", path, ":(literal)"+path)) // bare ":(literal)" matches all paths
 	}
 	return c
 }
@@ -612,19 +612,26 @@ func (c *Command) DebugKill() {
 	_ = c.cmd.Process.Kill()
 }
 
-func RunWithScannerSplit(ctx context.Context, cmd *Command, split bufio.SplitFunc, f func(ctx Context, chunk []byte) error) error {
+func RunWithScannerSplit(ctx context.Context, cmd *Command, split bufio.SplitFunc, f func(ctx Context, chunk []byte) error, maxTokenSize ...int) error {
 	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
 	defer stdoutReaderClose()
 	cmd.WithParentCallerInfo(util.CallerFuncName(1))
 	cmd.WithPipelineFunc(func(ctx Context) error {
 		scanner := bufio.NewScanner(stdoutReader)
 		scanner.Split(split)
+		if len(maxTokenSize) != 0 {
+			scanner.Buffer(nil, maxTokenSize[0])
+		}
 		for scanner.Scan() {
 			if err := f(ctx, scanner.Bytes()); err != nil || ctx.Err() != nil {
 				return err
 			}
 		}
-		return scanner.Err()
+		if err := scanner.Err(); len(maxTokenSize) != 0 && errors.Is(err, bufio.ErrTooLong) {
+			return ctx.CancelPipeline(err)
+		} else {
+			return err
+		}
 	})
 	return cmd.RunWithStderr(ctx)
 }

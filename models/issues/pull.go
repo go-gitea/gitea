@@ -18,6 +18,7 @@ import (
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -782,7 +783,7 @@ func HasEnoughApprovals(ctx context.Context, protectBranch *git_model.ProtectedB
 	return GetGrantedApprovalsCount(ctx, protectBranch, pr) >= protectBranch.RequiredApprovals
 }
 
-// GetGrantedApprovalsCount returns the number of granted approvals for pr. A granted approval must be authored by a user in an approval whitelist.
+// GetGrantedApprovalsCount returns the number of granted approvals for pr.
 func GetGrantedApprovalsCount(ctx context.Context, protectBranch *git_model.ProtectedBranch, pr *PullRequest) int64 {
 	sess := db.GetEngine(ctx).Where("issue_id = ?", pr.IssueID).
 		And("type = ?", ReviewTypeApprove).
@@ -791,30 +792,35 @@ func GetGrantedApprovalsCount(ctx context.Context, protectBranch *git_model.Prot
 	if protectBranch.IgnoreStaleApprovals {
 		sess = sess.And("stale = ?", false)
 	}
-	var approvals []*Review
-	if err := sess.Find(&approvals); err != nil {
+	var approvals []struct {
+		ReviewerID       int64
+		OriginalAuthorID int64
+	}
+	if err := sess.Table("review").Cols("reviewer_id", "original_author_id").Find(&approvals); err != nil {
 		log.Error("GetGrantedApprovalsCount: %v", err)
 		return 0
 	}
 
-	// the official flag is set when the review is submitted, so check that the reviewer may still approve
+	reviewerIDs := make(container.Set[int64], len(approvals))
+	for _, approval := range approvals {
+		if approval.OriginalAuthorID == 0 {
+			reviewerIDs.Add(approval.ReviewerID)
+		}
+	}
+	reviewers, err := user_model.GetUsersMapByIDs(ctx, reviewerIDs.Values())
+	if err != nil {
+		log.Error("GetGrantedApprovalsCount: %v", err)
+		return 0
+	}
+	official, err := git_model.GetOfficialReviewerIDs(ctx, protectBranch, reviewers)
+	if err != nil {
+		log.Error("GetGrantedApprovalsCount: %v", err)
+		return 0
+	}
+
 	var count int64
 	for _, approval := range approvals {
-		if approval.OriginalAuthorID != 0 {
-			count++ // migrated, there is no local reviewer to check
-			continue
-		}
-		reviewer, err := user_model.GetUserByID(ctx, approval.ReviewerID)
-		if user_model.IsErrUserNotExist(err) {
-			continue
-		} else if err != nil {
-			log.Error("GetGrantedApprovalsCount: %v", err)
-			return 0
-		}
-		if official, err := git_model.IsUserOfficialReviewer(ctx, protectBranch, reviewer); err != nil {
-			log.Error("GetGrantedApprovalsCount: %v", err)
-			return 0
-		} else if official {
+		if approval.OriginalAuthorID != 0 || official.Contains(approval.ReviewerID) {
 			count++
 		}
 	}

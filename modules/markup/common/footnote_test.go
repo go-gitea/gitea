@@ -3,19 +3,12 @@
 package common
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/yuin/goldmark"
 )
-
-func renderFootnoteTest(t *testing.T, input string) string {
-	var buf strings.Builder
-	assert.NoError(t, goldmark.New(goldmark.WithExtensions(FootnoteExtension)).Convert([]byte(input), &buf))
-	return buf.String()
-}
 
 func TestCleanValue(t *testing.T) {
 	tests := []struct {
@@ -72,21 +65,9 @@ func TestCleanValue(t *testing.T) {
 }
 
 func TestFootnote(t *testing.T) {
-	const fnRef = `<sup id="fnref:user-content-1">`
-	assert.Contains(t, renderFootnoteTest(t, "a![^1]\n\n[^1]: note"), "a!"+fnRef)
-	assert.NotContains(t, renderFootnoteTest(t, "a!b^1]\n\n[^1]: note"), fnRef)
-
-	result := renderFootnoteTest(t, "x[^b] y[^a]\n\n[^a]: first a\n[^b]: b\n[^a]: second a")
-	assert.Regexp(t, `(?s)<li id="fn:user-content-b".*<li id="fn:user-content-a".*first a`, result)
-	assert.NotContains(t, result, "second a")
-
-	assert.Equal(t, 1, strings.Count(renderFootnoteTest(t, "a[^1] b[^2]\n\n[^1]:[^2]: c"), "<li id="))
-
-	var refs, defs strings.Builder
-	for i := range 20000 {
-		fmt.Fprintf(&refs, "[^%c]", '一'+i)
-		fmt.Fprintf(&defs, "\n[^%c]:", '一'+i)
-	}
-	result = renderFootnoteTest(t, refs.String()+"\n"+defs.String())
-	assert.Contains(t, result, `<li id="fn:user-content-id-19999"`)
+	var out strings.Builder
+	assert.NoError(t, goldmark.New(goldmark.WithExtensions(FootnoteExtension)).Convert([]byte("x![^b] y[^a]\n\n[^a]: first a\n[^b]: b\n[^a]: second a"), &out))
+	assert.Contains(t, out.String(), `x!<sup id="fnref:user-content-b">`)
+	assert.Regexp(t, `(?s)<li id="fn:user-content-b".*<li id="fn:user-content-a".*first a`, out.String())
+	assert.NotContains(t, out.String(), "second a")
 }

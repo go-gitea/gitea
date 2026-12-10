@@ -134,9 +134,8 @@ func TestParsePackage(t *testing.T) {
 
 			t.Run("Valid", func(t *testing.T) {
 				data := createPackage(c, map[string]string{
-					".PKGINFO":               string(createPKGINFOContent(packageName, packageVersion)),
-					"usr/share/doc/.PKGINFO": "pkgname = other",
-					"/test/dummy.txt":        "",
+					".PKGINFO":        string(createPKGINFOContent(packageName, packageVersion)),
+					"/test/dummy.txt": "",
 					"usr/lib/legit\n\n%FILES%\n/etc/cron.d/x": "", // must not reach the file list
 				})
 
@@ -149,11 +148,14 @@ func TestParsePackage(t *testing.T) {
 		})
 	}
 
-	t.Run("MultiplePKGINFOFiles", func(t *testing.T) {
-		pkginfo := [2]string{"./.PKGINFO", string(createPKGINFOContent(packageName, packageVersion))}
-		p, err := ParsePackage(bytes.NewReader(test.WriteTarEntries(gzip.NewWriter, pkginfo, [2]string{".PKGINFO", ""}).Bytes()))
-		require.NoError(t, err)
-		assert.Equal(t, packageName, p.Name)
+	t.Run("FirstRootPKGINFO", func(t *testing.T) {
+		data := test.WriteTarEntries(gzip.NewWriter,
+			[2]string{"usr/share/doc/.PKGINFO", "pkgname = other"},
+			[2]string{"./.PKGINFO", string(createPKGINFOContent(packageName, packageVersion))},
+			[2]string{".PKGINFO", ""},
+		)
+		_, err := ParsePackage(bytes.NewReader(data.Bytes()))
+		assert.NoError(t, err)
 	})
 }
 

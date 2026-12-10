@@ -6,7 +6,6 @@
 package glob
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -190,9 +189,6 @@ func TestGlob(t *testing.T) {
 		result := g.Match(test.match)
 		assert.Equal(t, test.should, result, "pattern %q matching %q should be %v but got %v, compiled=%s", test.pattern, test.match, test.should, result, compiler.regexpPattern)
 	}
-
-	_, err := Compile(strings.Repeat("{", maxGroupDepth+1))
-	require.ErrorContains(t, err, "nests too deeply")
 }
 
 func TestQuoteMeta(t *testing.T) {

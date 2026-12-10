@@ -5,20 +5,14 @@ package workflowpattern
 
 import (
 	"strings"
-	"time"
 
 	"gitea.dev/modules/glob"
 )
 
-// the pusher controls patterns and inputs, one match costs up to "pattern length * input length"
-const (
-	maxInputLength   = 4096 // PATH_MAX, no path that can be checked out is longer
-	maxMatchDuration = time.Second
-)
-
 type WorkflowPattern struct {
-	negative bool
-	glob     glob.Glob
+	negative      bool
+	glob          glob.Glob
+	patternLength int
 }
 
 func CompilePatterns(patterns ...string) ([]*WorkflowPattern, error) {
@@ -28,53 +22,39 @@ func CompilePatterns(patterns ...string) ([]*WorkflowPattern, error) {
 		if err != nil {
 			return nil, err
 		}
-		ret = append(ret, &WorkflowPattern{glob: cp, negative: strings.HasPrefix(pattern, "!")})
+		ret = append(ret, &WorkflowPattern{glob: cp, negative: strings.HasPrefix(pattern, "!"), patternLength: len(pattern)})
 	}
 	return ret, nil
 }
 
-// Matcher bounds the matching time summed over its calls, once exceeded nothing is skipped as skipped workflows pass required checks
-type Matcher struct {
-	spent time.Duration
-}
-
-func (m *Matcher) Exceeded() bool {
-	return m.spent > maxMatchDuration
-}
-
-func (m *Matcher) match(item *WorkflowPattern, input string) bool {
-	start := time.Now()
-	defer func() { m.spent += time.Since(start) }()
-	return item.glob.Match(input)
-}
-
 // Skip returns true if the workflow should be skipped per paths/branches semantics.
-func (m *Matcher) Skip(sequence []*WorkflowPattern, input []string) bool {
-	allSkipped := true
+func Skip(sequence []*WorkflowPattern, input []string, budget *glob.MatchBudget) bool {
 	for _, file := range input {
 		shouldSkip := true
 		for _, item := range sequence {
-			if len(file) > maxInputLength || m.Exceeded() {
+			if budget != nil && !budget.Charge(item.patternLength, len(file)) {
 				return false
 			}
-			if m.match(item, file) != item.negative {
+			if item.glob.Match(file) != item.negative {
 				shouldSkip = item.negative
 			}
 		}
-		allSkipped = allSkipped && shouldSkip
+		if !shouldSkip {
+			return false
+		}
 	}
-	return len(sequence) > 0 && allSkipped
+	return len(sequence) > 0
 }
 
 // Filter returns true if the workflow should be skipped per paths-ignore/branches-ignore semantics.
-func (m *Matcher) Filter(sequence []*WorkflowPattern, input []string) bool {
+func Filter(sequence []*WorkflowPattern, input []string, budget *glob.MatchBudget) bool {
 	for _, file := range input {
 		anyMatched := false
 		for _, item := range sequence {
-			if len(file) > maxInputLength || m.Exceeded() {
+			if budget != nil && !budget.Charge(item.patternLength, len(file)) {
 				return false
 			}
-			if anyMatched = m.match(item, file); anyMatched {
+			if anyMatched = item.glob.Match(file); anyMatched {
 				break
 			}
 		}

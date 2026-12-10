@@ -200,17 +200,18 @@ func TestReadingBlameOutput(t *testing.T) {
 					assert.NoError(t, err)
 				}
 
-				defer test.MockVariableValue(&setting.AppDataPath, filepath.Join(t.TempDir(), "missing"))()
-				commit, err := repo.GetCommit(t.Context(), scenario.blameCommit)
-				require.NoError(t, err)
-				_, err = CreateBlameReader(ctx, objectFormat, storage, repo, commit, "blame.txt", false)
-				assert.Error(t, err)
-
-				defer test.MockVariableValue(&maxBlameIgnoreRevsFileSize, 1)()
-				blameReader, err := CreateBlameReader(ctx, objectFormat, storage, repo, commit, "blame.txt", false)
-				require.NoError(t, err)
-				defer blameReader.Close()
-				assert.False(t, blameReader.UsesIgnoreRevs())
+				if scenario.objectFormat == Sha1ObjectFormat {
+					commit, err := repo.GetCommit(ctx, scenario.blameCommit)
+					require.NoError(t, err)
+					defer test.MockVariableValue(&setting.AppDataPath, filepath.Join(setting.AppDataPath, "missing"))()
+					_, err = CreateBlameReader(ctx, objectFormat, storage, repo, commit, "blame.txt", false)
+					assert.Error(t, err)
+					defer test.MockVariableValue(&maxBlameIgnoreRevsFileSize, 1)()
+					reader, err := CreateBlameReader(ctx, objectFormat, storage, repo, commit, "blame.txt", false)
+					require.NoError(t, err)
+					assert.False(t, reader.UsesIgnoreRevs())
+					require.NoError(t, reader.Close())
+				}
 			})
 		})
 	}

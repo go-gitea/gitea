@@ -14,7 +14,6 @@ import (
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -72,9 +71,8 @@ func TestParsePackage(t *testing.T) {
 	})
 
 	t.Run("MultiplePubspecFiles", func(t *testing.T) {
-		pp, err := ParsePackage(bytes.NewReader(test.WriteTarEntries(gzip.NewWriter, [2]string{"pubspec.yaml", pubspecContent}, [2]string{"pubspec.yaml", ""}).Bytes()))
-		require.NoError(t, err)
-		assert.Equal(t, packageName, pp.Name)
+		_, err := ParsePackage(bytes.NewReader(test.WriteTarEntries(gzip.NewWriter, [2]string{"pubspec.yaml", pubspecContent}, [2]string{"pubspec.yaml", ""}).Bytes()))
+		assert.NoError(t, err)
 	})
 
 	t.Run("InvalidPubspecFile", func(t *testing.T) {
@@ -135,11 +133,7 @@ version: invalid`))
 	})
 
 	t.Run("Aliases", func(t *testing.T) {
-		pubspec := "name: dummy\nversion: 1.0.0\nlong: &a " + strings.Repeat("a", 16000)
-		_, err := ParsePubspecMetadata(strings.NewReader(pubspec + "\nlist: [*a, *a]"))
-		assert.NoError(t, err)
-
-		_, err = ParsePubspecMetadata(strings.NewReader(pubspec + "\nlist: [" + strings.Repeat("*a,", 20) + "]"))
+		_, err := ParsePubspecMetadata(strings.NewReader("name: &name dummy\nversion: 1.0.0\nignored: *name\n"))
 		assert.ErrorIs(t, err, util.ErrInvalidArgument)
 	})
 }

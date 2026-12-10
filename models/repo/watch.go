@@ -291,7 +291,7 @@ func getRepoWatchersIDs(ctx context.Context, repoID int64, watchType WatchType, 
 	return ids, sess.Select("user_id").Find(&ids)
 }
 
-// GetRepoWatchers returns range of users watching given repository and visible to the viewer, and their total count.
+// GetRepoWatchers returns range of users watching given repository.
 func GetRepoWatchers(ctx context.Context, repoID int64, viewer *user_model.User, opts db.ListOptions) ([]*user_model.User, int64, error) {
 	sess := db.GetEngine(ctx).Where("watch.repo_id=?", repoID).
 		Join("LEFT", "watch", "`user`.id=`watch`.user_id").

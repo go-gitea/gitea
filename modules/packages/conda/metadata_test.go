@@ -16,7 +16,6 @@ import (
 
 	"github.com/dsnet/compress/bzip2"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -63,14 +62,13 @@ func TestParsePackage(t *testing.T) {
 		assert.Empty(t, p.VersionMetadata.ProjectURL)
 	})
 
-	t.Run("DuplicateFiles", func(t *testing.T) {
-		index := [2]string{"info/index.json", `{"name":"name","version":"1.0"}`}
-		about := [2]string{"info/about.json", index[1]}
-		for _, entries := range [][][2]string{{index, {index[0], "{"}}, {about, {about[0], "{"}, index}} {
-			p, err := parsePackageTar(test.WriteTarEntries(func(w io.Writer) io.WriteCloser { return util.NopCloser{Writer: w} }, entries...))
-			require.NoError(t, err)
-			assert.Equal(t, "name", p.Name)
-		}
+	t.Run("DuplicateIndex", func(t *testing.T) {
+		data := test.WriteTarEntries(func(w io.Writer) io.WriteCloser { return util.NopCloser{Writer: w} },
+			[2]string{"info/index.json", `{"name":"name","version":"1.0"}`},
+			[2]string{"info/index.json", "{"},
+		)
+		_, err := parsePackageTar(data)
+		assert.NoError(t, err)
 	})
 
 	t.Run("InvalidName", func(t *testing.T) {

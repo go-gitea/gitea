@@ -5,31 +5,25 @@ package git
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
-
-	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestRepository_GetTagInfos(t *testing.T) {
-	bareRepo1Path := filepath.Join(testReposDir, "repo1_bare")
-	bareRepo1, err := OpenRepositoryLocal(t.Context(), bareRepo1Path)
-	if err != nil {
-		assert.NoError(t, err)
-		return
-	}
+	clonedPath, err := cloneRepo(t, filepath.Join(testReposDir, "repo1_bare"))
+	require.NoError(t, err)
+	bareRepo1, err := OpenRepositoryLocal(t.Context(), clonedPath)
+	require.NoError(t, err)
 	defer bareRepo1.Close()
 
 	tags, total, err := bareRepo1.GetTagInfos(t.Context(), 0, 0)
-	if err != nil {
-		assert.NoError(t, err)
-		return
-	}
-	assert.Len(t, tags, 2)
-	assert.Len(t, tags, total)
+	require.NoError(t, err)
+	require.Len(t, tags, 2)
+	assert.Equal(t, len(tags), total)
 	assert.Equal(t, "signed-tag", tags[0].Name)
 	assert.Equal(t, "36f97d9a96457e2bab511db30fe2db03893ebc64", tags[0].ID.String())
 	assert.Equal(t, "tag", tags[0].Type)
@@ -39,12 +33,17 @@ func TestRepository_GetTagInfos(t *testing.T) {
 	assert.False(t, tags[0].CommitDate.IsZero(), "for-each-ref resolves the tagged commit's date")
 	assert.Empty(t, tags[0].MessageRaw)
 
-	defer test.MockVariableValue(&tagInfosMaxContentsSize, 1000)()
-	pageTags, _, err := bareRepo1.GetTagInfos(t.Context(), 1, 10)
+	require.NoError(t, bareRepo1.CreateAnnotatedTag(t.Context(), "large",
+		"release notes\n-----BEGIN PGP SIGNATURE-----\n"+strings.Repeat("x", 11*1024)+"\n-----END PGP SIGNATURE-----\n", "HEAD"))
+	require.NoError(t, bareRepo1.CreateTag(t.Context(), "lightweight", "HEAD"))
+	pageTags, total, err := bareRepo1.GetTagInfos(t.Context(), 1, 3)
 	require.NoError(t, err)
-	require.Len(t, pageTags, 2)
-	assert.Equal(t, "signed-tag-message", pageTags[0].MessageRaw)
-	assert.Empty(t, pageTags[1].MessageRaw)
+	require.Len(t, pageTags, 3)
+	assert.Equal(t, 4, total)
+	assert.Equal(t, "large", pageTags[0].Name)
+	assert.Equal(t, "release notes", pageTags[0].MessageRaw)
+	assert.Equal(t, "signed-tag-message", pageTags[1].MessageRaw)
+	assert.Equal(t, "signed-commit\n", pageTags[2].MessageRaw)
 }
 
 func TestRepository_GetTag(t *testing.T) {
@@ -195,30 +194,12 @@ func TestRepository_GetAnnotatedTag(t *testing.T) {
 }
 
 func TestRepository_parseTagRef(t *testing.T) {
-	signature := `-----BEGIN PGP SIGNATURE-----
-
-aBCGzBAABCgAdFiEEyWRwv/q1Q6IjSv+D4IPOwzt33PoFAmI8jbIACgkQ4IPOwzt3
-3PoRuAv9FVSbPBXvzECubls9KQd7urwEvcfG20Uf79iBwifQJUv+egNQojrs6APT
-T4CdIXeGRpwJZaGTUX9RWnoDO1SLXAWnc82CypWraNwrHq8Go2YeoVu0Iy3vb0EU
-REdob/tXYZecMuP8AjhUR0XfdYaERYAvJ2dYsH/UkFrqDjM3V4kPXWG+R5DCaZiE
-slB5U01i4Dwb/zm/ckzhUGEcOgcnpOKX8SnY5kYRVDY47dl/yJZ1u2XWir3mu60G
-1geIitH7StBddHi/8rz+sJwTfcVaLjn2p59p/Dr9aGbk17GIaKq1j0pZA2lKT0Xt
-f9jDqU+9vCxnKgjSDhrwN69LF2jT47ZFjEMGV/wFPOa1EBxVWpgQ/CfEolBlbUqx
-yVpbxi/6AOK2lmG130e9jEZJcu+WeZUeq851WgKSEkf2d5f/JpwtSTEOlOedu6V6
-kl845zu5oE2nKM4zMQ7XrYQn538I31ps+VGQ0H8R07WrZP8WKUWugL2cU8KmXFwg
-qbHDASXl
-=2yGi
------END PGP SIGNATURE-----
-
-`
 	tests := []struct {
 		name string
 
 		givenRef map[string]string
 
-		want        *Tag
-		wantErr     bool
-		expectedErr error
+		want *Tag
 	}{
 		{
 			name: "lightweight tag",
@@ -227,28 +208,20 @@ qbHDASXl
 				"objecttype":       "commit",
 				"refname:lstrip=2": "v1.9.1",
 				// object will be empty for lightweight tags
-				"object":     "",
-				"objectname": "ab23e4b7f4cd0caafe0174c0e7ef6d651ba72889",
-				"creator":    "Foo Bar <foo@bar.com> 1565789218 +0300",
-				"contents": `Add changelog of v1.9.1 (#7859)
-
-* add changelog of v1.9.1
-* Update CHANGELOG.md
-`,
-				"contents:signature":  "",
+				"object":              "",
+				"objectname":          "ab23e4b7f4cd0caafe0174c0e7ef6d651ba72889",
+				"creator":             "Foo Bar <foo@bar.com> 1565789218 +0300",
 				"committerdate:unix":  "1565789218",
 				"*committerdate:unix": "",
 			},
 
 			want: &Tag{
-				Name:          "v1.9.1",
-				ID:            MustIDFromString("ab23e4b7f4cd0caafe0174c0e7ef6d651ba72889"),
-				Object:        MustIDFromString("ab23e4b7f4cd0caafe0174c0e7ef6d651ba72889"),
-				Type:          "commit",
-				Tagger:        parseSignatureFromCommitLine("Foo Bar <foo@bar.com> 1565789218 +0300"),
-				CommitDate:    time.Unix(1565789218, 0),
-				CommitMessage: CommitMessage{MessageRaw: "Add changelog of v1.9.1 (#7859)\n\n* add changelog of v1.9.1\n* Update CHANGELOG.md\n"},
-				Signature:     nil,
+				Name:       "v1.9.1",
+				ID:         MustIDFromString("ab23e4b7f4cd0caafe0174c0e7ef6d651ba72889"),
+				Object:     MustIDFromString("ab23e4b7f4cd0caafe0174c0e7ef6d651ba72889"),
+				Type:       "commit",
+				Tagger:     parseSignatureFromCommitLine("Foo Bar <foo@bar.com> 1565789218 +0300"),
+				CommitDate: time.Unix(1565789218, 0),
 			},
 		},
 
@@ -262,83 +235,27 @@ qbHDASXl
 				"object":     "3325fd8a973321fd59455492976c042dde3fd1ca",
 				"objectname": "8c68a1f06fc59c655b7e3905b159d761e91c53c9",
 				"creator":    "Foo Bar <foo@bar.com> 1565789218 +0300",
-				"contents": `Add changelog of v1.9.1 (#7859)
-
-* add changelog of v1.9.1
-* Update CHANGELOG.md
-`,
-				"contents:signature": "",
 				// an annotated tag can be made long after the commit, so its own date is not the commit date
 				"committerdate:unix":  "",
 				"*committerdate:unix": "1565700000",
 			},
 
 			want: &Tag{
-				Name:          "v0.0.1",
-				ID:            MustIDFromString("8c68a1f06fc59c655b7e3905b159d761e91c53c9"),
-				Object:        MustIDFromString("3325fd8a973321fd59455492976c042dde3fd1ca"),
-				Type:          "tag",
-				Tagger:        parseSignatureFromCommitLine("Foo Bar <foo@bar.com> 1565789218 +0300"),
-				CommitDate:    time.Unix(1565700000, 0),
-				CommitMessage: CommitMessage{MessageRaw: "Add changelog of v1.9.1 (#7859)\n\n* add changelog of v1.9.1\n* Update CHANGELOG.md\n"},
-				Signature:     nil,
-			},
-		},
-
-		{
-			name: "annotated tag with signature",
-
-			givenRef: map[string]string{
-				"objecttype":       "tag",
-				"refname:lstrip=2": "v0.0.1",
-				"object":           "3325fd8a973321fd59455492976c042dde3fd1ca",
-				"objectname":       "8c68a1f06fc59c655b7e3905b159d761e91c53c9",
-				"creator":          "Foo Bar <foo@bar.com> 1565789218 +0300",
-				"contents": `Add changelog of v1.9.1 (#7859)
-
-* add changelog of v1.9.1
-* Update CHANGELOG.md
-
-` + signature,
-				"contents:signature": signature,
-			},
-
-			want: &Tag{
-				Name:          "v0.0.1",
-				ID:            MustIDFromString("8c68a1f06fc59c655b7e3905b159d761e91c53c9"),
-				Object:        MustIDFromString("3325fd8a973321fd59455492976c042dde3fd1ca"),
-				Type:          "tag",
-				Tagger:        parseSignatureFromCommitLine("Foo Bar <foo@bar.com> 1565789218 +0300"),
-				CommitMessage: CommitMessage{MessageRaw: "Add changelog of v1.9.1 (#7859)\n\n* add changelog of v1.9.1\n* Update CHANGELOG.md\n"},
-				Signature: &CommitSignature{
-					Signature: signature,
-					Payload: `object 3325fd8a973321fd59455492976c042dde3fd1ca
-type commit
-tag v0.0.1
-tagger Foo Bar <foo@bar.com> 1565789218 +0300
-
-Add changelog of v1.9.1 (#7859)
-
-* add changelog of v1.9.1
-* Update CHANGELOG.md
-`,
-				},
+				Name:       "v0.0.1",
+				ID:         MustIDFromString("8c68a1f06fc59c655b7e3905b159d761e91c53c9"),
+				Object:     MustIDFromString("3325fd8a973321fd59455492976c042dde3fd1ca"),
+				Type:       "tag",
+				Tagger:     parseSignatureFromCommitLine("Foo Bar <foo@bar.com> 1565789218 +0300"),
+				CommitDate: time.Unix(1565700000, 0),
 			},
 		},
 	}
 
-	for _, test := range tests {
-		tc := test // don't close over loop variable
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := parseTagRef(tc.givenRef)
-
-			if tc.wantErr {
-				require.Error(t, err)
-				require.ErrorIs(t, err, tc.expectedErr)
-			} else {
-				require.NoError(t, err)
-				require.Equal(t, tc.want, got)
-			}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseTagRef(tt.givenRef)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
 		})
 	}
 }

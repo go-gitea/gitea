@@ -53,7 +53,7 @@ var idmatch = sync.OnceValue(func() *regexp.Regexp {
 
 const (
 	MaxNuspecFileSize     = 3 * 1024 * 1024
-	maxNuspecDependencies = 5000 // each one is a row on the package page, real packages have at most a few hundred
+	maxNuspecDependencies = 5000 // each one is a row on the package page
 )
 
 // Package represents a Nuget package
@@ -232,7 +232,7 @@ func ParseNuspecMetaData(archive *zip.Reader, r io.Reader) (*Package, error) {
 	}
 
 	dependencyCount := len(p.Metadata.Dependencies.Dependency)
-	var frameworkOutputSize int64 // the v2 feed repeats the target framework for every dependency of its group
+	var frameworkOutputSize int64 // the package page and v2 feed repeat the target framework for every dependency of its group
 	for _, group := range p.Metadata.Dependencies.Group {
 		dependencyCount += len(group.Dependency)
 		frameworkOutputSize += int64(len(group.TargetFramework)) * int64(len(group.Dependency))

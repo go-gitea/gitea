@@ -181,6 +181,7 @@ type PackageSearchOptions struct {
 	Name            SearchValue       // only results with the specific name are found
 	Version         SearchValue       // only results with the specific version are found
 	Properties      map[string]string // only results are found which contain all listed version properties with the specific value
+	LowerVersions   []string
 	IsInternal      optional.Option[bool]
 	HasFileWithName string                // only results are found which are associated with a file with the specific name
 	HasFiles        optional.Option[bool] // only results are found which have associated files
@@ -221,6 +222,9 @@ func (opts *PackageSearchOptions) ToConds() builder.Cond {
 		} else {
 			cond = cond.And(builder.Like{"package_version.lower_version", strings.ToLower(opts.Version.Value)})
 		}
+	}
+	if len(opts.LowerVersions) != 0 {
+		cond = cond.And(builder.In("package_version.lower_version", opts.LowerVersions))
 	}
 
 	if len(opts.Properties) != 0 {

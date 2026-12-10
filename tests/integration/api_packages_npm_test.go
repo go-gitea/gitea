@@ -424,7 +424,7 @@ func TestPackageNpm(t *testing.T) {
 			"_id": "` + packageName + `",
 			"name": "` + packageName + `",
 			"versions": {
-				"` + strings.ToUpper(packageVersion) + `": {
+				"` + packageVersion + `": {
 					"name": "` + packageName + `",
 					"version": "` + packageVersion + `",
 					"deprecated": "` + deprecationMessage + `"

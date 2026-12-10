@@ -15,7 +15,6 @@ import (
 	"gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
-	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
@@ -203,11 +202,6 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 			continue
 		}
 
-		if pusher.ID <= 0 && !perm.CanWrite(unit.TypeCode) && !perm.CanWrite(unit.TypePullRequests) { // every job token pushes as the Actions user, so its head branch proves no authorship
-			reject(i, "User permission denied for updating pull-request.")
-			continue
-		}
-
 		if entry, err := pull_model.GetMergeQueueEntryByPullID(ctx, pr.ID); err != nil {
 			return nil, err
 		} else if entry != nil {
@@ -216,9 +210,7 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 		}
 
 		// update exist pull request
-		if err := pr.LoadBaseRepo(ctx); err != nil {
-			return nil, fmt.Errorf("unable to load base repository for PR[%d] Error: %w", pr.ID, err)
-		}
+		pr.BaseRepo = repo
 		if err := pr.LoadIssue(ctx); err != nil {
 			return nil, fmt.Errorf("failed to load pull issue. Error: %w", err)
 		}
@@ -308,7 +300,7 @@ func UserNameChanged(ctx context.Context, user *user_model.User, newName string)
 
 	for _, pull := range pulls {
 		topic, ok := strings.CutPrefix(pull.HeadBranch, user.LowerName+"/")
-		if !ok { // a migrated pull request's head branch is named after its fork owner
+		if !ok { // Migrated head branches can be named after the fork owner.
 			continue
 		}
 		pull.HeadBranch = newName + "/" + topic

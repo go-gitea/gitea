@@ -312,7 +312,7 @@ func IsOfficialReviewerTeam(ctx context.Context, issue *Issue, team *organizatio
 	return team.UnitAccessMode(ctx, unit.TypeCode) >= perm.AccessModeWrite, nil
 }
 
-// updateReviewerOfficial keeps the official flag only on the reviewer's latest approval, rejection or review request, and only if the reviewer is official
+// updateReviewerOfficial sets review flags and keeps rejections official across review requests.
 func updateReviewerOfficial(ctx context.Context, issueID, reviewerID int64, official bool) error {
 	if _, err := db.GetEngine(ctx).Where(builder.Eq{"issue_id": issueID, "reviewer_id": reviewerID}).
 		NoAutoTime().Cols("official").Update(&Review{}); err != nil {
@@ -329,7 +329,6 @@ func updateReviewerOfficial(ctx context.Context, issueID, reviewerID int64, offi
 	}
 	ids := []int64{latest.ID}
 	if latest.Type == ReviewTypeRequest {
-		// a review request suspends an approval, but a rejection keeps blocking until the reviewer answers or it is dismissed
 		verdict, err := getLatestUserReview(ctx, issueID, reviewerID, ReviewTypeApprove, ReviewTypeReject)
 		if err != nil && !IsErrReviewNotExist(err) {
 			return err

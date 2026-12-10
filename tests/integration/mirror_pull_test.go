@@ -158,16 +158,17 @@ func TestMirrorPull(t *testing.T) {
 	})
 
 	t.Run("SettingsHideCredentials", func(t *testing.T) {
-		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), &repo_model.Repository{ID: 5, OriginalURL: "https://clone-user:clone-password@example.com/org3/repo5.git"}, "original_url"))
 		mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
+		require.NoError(t, mirror_service.UpdateAddress(t.Context(), mirror, "https://mirror-user:mirror-password@example.com/repo.git"))
 		mirror.LFSEndpoint = "https://lfs-user:lfs-password@lfs.example.com/store"
 		require.NoError(t, repo_model.UpdateMirror(t.Context(), mirror))
 
 		session := loginUser(t, "user2")
 		resp := session.MakeRequest(t, NewRequest(t, "GET", "/org3/repo5/settings"), http.StatusOK)
-		assert.Equal(t, "https://lfs.example.com/store", NewHTMLParser(t, resp.Body).GetInputValueByName("mirror_lfs_endpoint"))
-
-		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/org3/repo5/settings", map[string]string{"action": "mirror-sync"}), http.StatusOK)
-		assert.Contains(t, session.GetCookieFlashMessage().InfoMsg, "https://example.com/org3/repo5.git")
+		html := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "https://example.com/repo.git", html.GetInputValueByName("mirror_address"))
+		assert.Empty(t, html.GetInputValueByName("mirror_username"))
+		assert.Empty(t, html.GetInputValueByName("mirror_password"))
+		assert.Equal(t, "https://lfs.example.com/store", html.GetInputValueByName("mirror_lfs_endpoint"))
 	})
 }

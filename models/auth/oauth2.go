@@ -677,9 +677,8 @@ func GetActiveOAuth2SourceByAuthName(ctx context.Context, name string) (*Source,
 }
 
 func DeleteOAuth2RelictsByUserID(ctx context.Context, userID int64) error {
-	// access tokens are only validated against their grant, so no grant may outlive its application
 	cond := builder.Eq{"user_id": userID}.Or(builder.In("application_id", builder.Select("id").From("oauth2_application").Where(builder.Eq{"uid": userID})))
-	if err := deleteOAuth2Authorizations(ctx, cond); err != nil {
+	if err := deleteOAuth2Authorizations(ctx, cond); err != nil { // access tokens are validated against the grant alone
 		return err
 	}
 	return db.DeleteBeans(ctx, &OAuth2Application{UID: userID})

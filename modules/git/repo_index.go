@@ -16,37 +16,33 @@ import (
 
 // ReadTreeToIndex reads a treeish to the index
 func (repo *Repository) ReadTreeToIndex(ctx context.Context, treeish string, indexFilename ...string) error {
-	objectFormat, err := repo.GetObjectFormat(ctx)
-	if err != nil {
-		return err
-	}
-
-	if len(treeish) != objectFormat.FullLength() {
-		res, _, err := gitcmd.NewCommand("rev-parse", "--verify").AddDynamicArguments(treeish).WithRepo(repo).RunStdString(ctx)
+	if treeish != "HEAD" {
+		objectFormat, err := repo.GetObjectFormat(ctx)
 		if err != nil {
 			return err
 		}
-		if len(res) > 0 {
-			treeish = res[:len(res)-1]
-		}
-	}
-	id, err := NewIDFromString(treeish)
-	if err != nil {
-		return err
-	}
-	return repo.readTreeToIndex(ctx, id, indexFilename...)
-}
 
-func (repo *Repository) readTreeToIndex(ctx context.Context, id ObjectID, indexFilename ...string) error {
+		if len(treeish) != objectFormat.FullLength() {
+			res, _, err := gitcmd.NewCommand("rev-parse", "--verify").AddDynamicArguments(treeish).WithRepo(repo).RunStdString(ctx)
+			if err != nil {
+				return err
+			}
+			if len(res) > 0 {
+				treeish = res[:len(res)-1]
+			}
+		}
+		id, err := NewIDFromString(treeish)
+		if err != nil {
+			return err
+		}
+		treeish = id.String()
+	}
+
 	var env []string
 	if len(indexFilename) > 0 {
 		env = append(os.Environ(), "GIT_INDEX_FILE="+indexFilename[0])
 	}
-	_, _, err := gitcmd.NewCommand("read-tree").AddDynamicArguments(id.String()).WithRepo(repo).WithEnv(env).RunStdString(ctx)
-	if err != nil {
-		return err
-	}
-	return nil
+	return gitcmd.NewCommand("read-tree").AddDynamicArguments(treeish).WithRepo(repo).WithEnv(env).RunWithStderr(ctx)
 }
 
 // ReadTreeToTemporaryIndex reads a treeish to a temporary index file

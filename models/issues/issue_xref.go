@@ -75,7 +75,7 @@ func (issue *Issue) AddCrossReferences(stdCtx context.Context, doer *user_model.
 }
 
 func (issue *Issue) createCrossReferences(stdCtx context.Context, ctx *crossReferencesContext, plaincontent, mdcontent string) error {
-	xreflist, err := ctx.OrigIssue.getCrossReferences(stdCtx, ctx, plaincontent, mdcontent)
+	xreflist, truncated, err := ctx.OrigIssue.getCrossReferences(stdCtx, ctx, plaincontent, mdcontent)
 	if err != nil {
 		return err
 	}
@@ -98,7 +98,7 @@ func (issue *Issue) createCrossReferences(stdCtx context.Context, ctx *crossRefe
 					break
 				}
 			}
-			if !found {
+			if !found && !truncated {
 				ids = append(ids, c.ID)
 			}
 		}
@@ -132,18 +132,23 @@ func (issue *Issue) createCrossReferences(stdCtx context.Context, ctx *crossRefe
 	return nil
 }
 
-func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferencesContext, plaincontent, mdcontent string) ([]crossReference, error) {
+func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferencesContext, plaincontent, mdcontent string) ([]crossReference, bool, error) {
 	xreflist := make([]crossReference, 0, 5)
 	indexByIssueID := make(map[int64]int)
 	allrefs := append(references.FindAllIssueReferences(plaincontent), references.FindAllIssueReferencesMarkdown(mdcontent)...)
 	lookups := make(map[references.IssueReference]crossReference)
+	truncated := false
 	for _, ref := range allrefs {
-		ref.TimeLog = "" // it makes no difference for the lookup
+		ref.TimeLog = "" // deduplicate references with different time logs
 		xref, ok := lookups[ref]
-		if !ok && len(lookups) < 100 { // every lookup queries the database, the text has no size limit
+		if !ok {
+			if len(lookups) >= 150 {
+				truncated = true
+				continue
+			}
 			var err error
-			if xref.Issue, xref.Action, err = lookupCrossReference(stdCtx, ctx, ref); err != nil {
-				return nil, err
+			if xref.Issue, xref.Action, err = issue.verifyReferencedIssue(stdCtx, ctx, ref); err != nil {
+				return nil, false, err
 			}
 			lookups[ref] = xref
 		}
@@ -158,31 +163,26 @@ func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferen
 		}
 	}
 
-	return xreflist, nil
-}
-
-func lookupCrossReference(stdCtx context.Context, ctx *crossReferencesContext, ref references.IssueReference) (*Issue, references.XRefAction, error) {
-	if ref.Owner == "" && ref.Name == "" {
-		// Issues in the same repository
-		if err := ctx.OrigIssue.LoadRepo(stdCtx); err != nil {
-			return nil, references.XRefActionNone, err
-		}
-		return ctx.OrigIssue.verifyReferencedIssue(stdCtx, ctx, ctx.OrigIssue.Repo, ref)
-	}
-	// Issues in other repositories
-	refRepo, err := repo_model.GetRepositoryByOwnerAndName(stdCtx, ref.Owner, ref.Name)
-	if repo_model.IsErrRepoNotExist(err) {
-		return nil, references.XRefActionNone, nil
-	} else if err != nil {
-		return nil, references.XRefActionNone, err
-	}
-	return ctx.OrigIssue.verifyReferencedIssue(stdCtx, ctx, refRepo, ref)
+	return xreflist, truncated, nil
 }
 
 // verifyReferencedIssue will check if the referenced issue exists, and whether the doer has permission to do what
-func (issue *Issue) verifyReferencedIssue(stdCtx context.Context, ctx *crossReferencesContext, repo *repo_model.Repository,
-	ref references.IssueReference,
-) (*Issue, references.XRefAction, error) {
+func (issue *Issue) verifyReferencedIssue(stdCtx context.Context, ctx *crossReferencesContext, ref references.IssueReference) (*Issue, references.XRefAction, error) {
+	var repo *repo_model.Repository
+	if ref.Owner == "" && ref.Name == "" {
+		if err := issue.LoadRepo(stdCtx); err != nil {
+			return nil, references.XRefActionNone, err
+		}
+		repo = issue.Repo
+	} else {
+		var err error
+		repo, err = repo_model.GetRepositoryByOwnerAndName(stdCtx, ref.Owner, ref.Name)
+		if repo_model.IsErrRepoNotExist(err) {
+			return nil, references.XRefActionNone, nil
+		} else if err != nil {
+			return nil, references.XRefActionNone, err
+		}
+	}
 	refAction := ref.Action
 	refIssue, has, err := db.Get[Issue](stdCtx, builder.Eq{"repo_id": repo.ID, "`index`": ref.Index})
 	if err != nil {

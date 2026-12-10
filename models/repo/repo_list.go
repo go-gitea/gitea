@@ -706,7 +706,7 @@ func AccessibleRepositoryCondition(user *user_model.User, unitType unit.Type) bu
 	return cond.And(DoerTokenRepoCond(user), unitCond)
 }
 
-// UnitReadableRepositoryCondition extends AccessibleRepositoryCondition by repositories whose unit every signed-in user can read through its public access mode
+// UnitReadableRepositoryCondition includes repositories whose unit any signed-in user can read.
 func UnitReadableRepositoryCondition(user *user_model.User, unitType unit.Type) builder.Cond {
 	cond := AccessibleRepositoryCondition(user, unitType)
 	if user == nil || user.ID <= 0 || setting.Repository.ForcePrivate || unitType.UnitGlobalDisabled() {

@@ -5,6 +5,7 @@ package oauth2
 
 import (
 	"testing"
+	"time"
 
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/auth"
@@ -14,6 +15,7 @@ import (
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSource(t *testing.T) {
@@ -73,27 +75,22 @@ func TestSource(t *testing.T) {
 		})
 
 		t.Run("expired", func(t *testing.T) {
-			for range 2 {
+			for _, wantAccessToken := range []string{"", "token"} {
 				e.AccessToken = "token"
 				e.RefreshToken = "expired"
-				assert.NoError(t, source.refresh(t.Context(), provider, e))
+				e.ExpiresAt = time.Unix(1, 0)
+				require.NoError(t, source.refresh(t.Context(), provider, e))
+
+				stored, found, err := user_model.GetExternalLogin(t.Context(), e.LoginSourceID, e.ExternalID)
+				require.NoError(t, err)
+				require.True(t, found)
+				assert.Empty(t, stored.RefreshToken)
+				assert.Equal(t, wantAccessToken, stored.AccessToken)
+				assert.Equal(t, wantAccessToken == "", stored.ExpiresAt.IsZero())
 			}
 			unittest.AssertCount(t, &audit_model.Event{Action: audit_model.UserActive, ScopeID: user.ID, ActorID: user_model.AuthSourceUserID}, 1)
 
-			e, ok, err := user_model.GetExternalLogin(t.Context(), e.LoginSourceID, e.ExternalID)
-			assert.NoError(t, err)
-			assert.True(t, ok)
-			assert.Empty(t, e.RefreshToken)
-			assert.Equal(t, "token", e.AccessToken)
-
-			u, err := user_model.GetUserByID(t.Context(), user.ID)
-			assert.NoError(t, err)
-			assert.False(t, u.IsActive)
-
-			linked := &user_model.ExternalLoginUser{ExternalID: "linked", UserID: 2, LoginSourceID: user.LoginSource, AccessToken: "token", RefreshToken: "expired"}
-			assert.NoError(t, user_model.LinkExternalToUser(t.Context(), &user_model.User{ID: 2}, linked))
-			assert.NoError(t, source.refresh(t.Context(), provider, linked))
-			assert.Equal(t, "token", linked.AccessToken)
+			assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: user.ID}).IsActive)
 		})
 	})
 }

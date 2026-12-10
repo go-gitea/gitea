@@ -4,6 +4,7 @@
 package context
 
 import (
+	"cmp"
 	"net/http"
 
 	"gitea.dev/models/organization"
@@ -20,8 +21,6 @@ type Package struct {
 	Owner      *user_model.User
 	AccessMode perm.AccessMode
 	Descriptor *packages_model.PackageDescriptor
-
-	accessByVisibility bool
 }
 
 type packageAssignmentCtx struct {
@@ -32,9 +31,14 @@ type packageAssignmentCtx struct {
 
 // PackageAssignment returns a middleware to handle Context.Package assignment
 func PackageAssignment() func(ctx *Context) {
+	return PackageAssignmentForType("")
+}
+
+// PackageAssignmentForType supplies the authorization type for native registry routes.
+func PackageAssignmentForType(packageType packages_model.Type) func(ctx *Context) {
 	return func(ctx *Context) {
 		paCtx := &packageAssignmentCtx{Base: ctx.Base, Doer: ctx.Doer, ContextUser: ctx.ContextUser}
-		ctx.Package = packageAssignment(paCtx, ctx.ServerErrorAuto)
+		ctx.Package = packageAssignment(paCtx, packageType, ctx.ServerErrorAuto)
 	}
 }
 
@@ -42,70 +46,57 @@ func PackageAssignment() func(ctx *Context) {
 func PackageAssignmentAPI() func(ctx *APIContext) {
 	return func(ctx *APIContext) {
 		paCtx := &packageAssignmentCtx{Base: ctx.Base, Doer: ctx.Doer, ContextUser: ctx.ContextUser}
-		ctx.Package = packageAssignment(paCtx, ctx.APIErrorAuto)
+		ctx.Package = packageAssignment(paCtx, "", ctx.APIErrorAuto)
 	}
 }
 
-func packageAssignment(ctx *packageAssignmentCtx, errCb func(error)) *Package {
-	pkgOwner := ctx.ContextUser
-	accessMode, accessByVisibility, err := determineAccessMode(ctx.Base, pkgOwner, ctx.Doer)
+func packageAssignment(ctx *packageAssignmentCtx, packageType packages_model.Type, errCb func(error)) *Package {
+	accessMode, visibilityOnly, err := determineAccessMode(ctx.Base, ctx.ContextUser, ctx.Doer)
 	if err != nil {
 		errCb(err)
 		return nil
 	}
 
-	pkg := &Package{
-		Owner:              pkgOwner,
-		AccessMode:         accessMode,
-		accessByVisibility: accessByVisibility,
-	}
-	packageType := ctx.PathParam("type")
-	name := ctx.PathParam("name")
-	if packageType == "" || name == "" || accessMode < perm.AccessModeRead { // without read access a lookup would reveal whether the package exists
+	pkg := &Package{Owner: ctx.ContextUser}
+	if accessMode < perm.AccessModeRead {
 		return pkg
 	}
-
-	version := ctx.PathParam("version")
-	if version != "" {
-		pv, err := packages_model.GetVersionByNameAndVersion(ctx, pkg.Owner.ID, packages_model.Type(packageType), name, version)
+	routeType := packages_model.Type(ctx.PathParam("type"))
+	packageType = cmp.Or(packageType, routeType)
+	stateReadAllowed := !visibilityOnly && !user_model.IsPublicOnlyDoer(ctx.Doer)
+	name := ctx.PathParam("name")
+	var descriptor *packages_model.PackageDescriptor
+	if routeType != "" && name != "" && (packageType != packages_model.TypeTerraformState || stateReadAllowed) {
+		descriptor, err = loadPackageDescriptor(ctx, routeType, name)
 		if err != nil {
 			errCb(err)
 			return pkg
 		}
-
-		pkg.Descriptor, err = packages_model.GetPackageDescriptor(ctx, pv)
-		if err != nil {
-			errCb(err)
-			return pkg
-		}
-	} else {
-		p, err := packages_model.GetPackageByName(ctx, pkg.Owner.ID, packages_model.Type(packageType), name)
-		if err != nil {
-			errCb(err)
-			return pkg
-		}
-
-		pkg.Descriptor = &packages_model.PackageDescriptor{
-			Package: p,
-			Owner:   pkg.Owner,
-		}
+		packageType = descriptor.Package.Type
 	}
-	if pkg.Descriptor.Package.Type == packages_model.TypeTerraformState { // the generic package routes serve state files too
-		pkg.RestrictTerraformState()
+	if packageType != packages_model.TypeTerraformState || stateReadAllowed {
+		pkg.AccessMode, pkg.Descriptor = accessMode, descriptor
 	}
-
 	return pkg
 }
 
-// RestrictTerraformState revokes access granted by owner visibility or to a public-only token, because state can contain credentials
-func (p *Package) RestrictTerraformState() {
-	if p.accessByVisibility {
-		p.AccessMode = perm.AccessModeNone
+func loadPackageDescriptor(ctx *packageAssignmentCtx, packageType packages_model.Type, name string) (*packages_model.PackageDescriptor, error) {
+	if version := ctx.PathParam("version"); version != "" {
+		pv, err := packages_model.GetVersionByNameAndVersion(ctx, ctx.ContextUser.ID, packageType, name, version)
+		if err != nil {
+			return nil, err
+		}
+		return packages_model.GetPackageDescriptor(ctx, pv)
 	}
+	p, err := packages_model.GetPackageByName(ctx, ctx.ContextUser.ID, packageType, name)
+	if err != nil {
+		return nil, err
+	}
+	return &packages_model.PackageDescriptor{Package: p, Owner: ctx.ContextUser}, nil
 }
 
-func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (accessMode perm.AccessMode, accessByVisibility bool, err error) {
-	if pkgOwner.ID <= 0 || !user_model.DoerTokenAllowsOwner(doer, pkgOwner) { // fake users own no packages, userAssignment resolves the Actions user to a job token's doer
+func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (accessMode perm.AccessMode, visibilityOnly bool, err error) {
+	if pkgOwner.ID <= 0 || !user_model.DoerTokenAllowsOwner(doer, pkgOwner) { // System users own no packages.
 		return perm.AccessModeNone, false, nil
 	}
 	if user_model.DoerIsSiteAdminFullAccess(doer) {
@@ -124,12 +115,12 @@ func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (accessMode
 	// TODO: ActionUser permission check
 	if !pkgOwner.IsOrganization() {
 		if signedIn && doer.ID == pkgOwner.ID {
-			return perm.AccessModeOwner, user_model.IsPublicOnlyDoer(doer), nil
+			return perm.AccessModeOwner, false, nil
 		}
 		if pkgOwner.Visibility.IsPublic() || (signedIn && pkgOwner.Visibility.IsLimited() && !doer.IsRestricted) {
 			return perm.AccessModeRead, true, nil
 		}
-		return perm.AccessModeNone, user_model.IsPublicOnlyDoer(doer), nil
+		return perm.AccessModeNone, false, nil
 	}
 
 	if signedIn {
@@ -151,7 +142,7 @@ func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (accessMode
 		return perm.AccessModeRead, true, nil
 	}
 
-	return accessMode, user_model.IsPublicOnlyDoer(doer), nil // public-only tokens only reach public owners
+	return accessMode, false, nil
 }
 
 // PackageContexter initializes a package context for a request.

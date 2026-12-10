@@ -60,7 +60,7 @@ func (t *TemporaryUploadRepository) Clone(ctx context.Context, branch string, ba
 		Bare:       bare,
 		Branch:     branch,
 		Shared:     true,
-		NoCheckout: true, // callers only use the index, and a checkout can be far larger than the repository
+		NoCheckout: true, // Callers only use the index.
 	}); err != nil {
 		stderr := err.Error()
 		if matched, _ := regexp.MatchString(".*Remote branch .* not found in upstream origin.*", stderr); matched {
@@ -82,7 +82,7 @@ func (t *TemporaryUploadRepository) Clone(ctx context.Context, branch string, ba
 		return err
 	}
 	t.gitRepo = gitRepo
-	if err := gitcmd.NewCommand("read-tree", "HEAD").WithRepo(t.gitRepo).RunWithStderr(ctx); err != nil {
+	if err := t.gitRepo.ReadTreeToIndex(ctx, "HEAD"); err != nil {
 		return fmt.Errorf("Clone: %w", err)
 	}
 	return nil

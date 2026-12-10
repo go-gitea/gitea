@@ -8,6 +8,7 @@ import (
 
 	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/glob"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -67,8 +68,8 @@ func MatchScopedWorkflows(
 	consumerCommit *git.Commit,
 	inputEvent webhook_module.HookEventType,
 	payload api.Payloader,
+	pathBudget *glob.MatchBudget,
 ) (matched, filtered []*DetectedWorkflow) {
-	matchers := &filterMatchers{}
 	for _, p := range parsed {
 		for _, evt := range p.Events {
 			if evt.IsSchedule() {
@@ -81,7 +82,7 @@ func MatchScopedWorkflows(
 				Content:         p.Content,
 				SourceCommitSHA: sourceCommitSHA,
 			}
-			switch detectWorkflowMatch(ctx, matchers, consumerGitRepo, consumerCommit, inputEvent, payload, evt) {
+			switch detectWorkflowMatch(ctx, consumerGitRepo, consumerCommit, inputEvent, payload, evt, pathBudget) {
 			case detectMatched:
 				matched = append(matched, dwf)
 			case detectFilteredOut:
@@ -90,6 +91,5 @@ func MatchScopedWorkflows(
 			}
 		}
 	}
-	matchers.warnExceeded(consumerGitRepo, consumerCommit)
 	return matched, filtered
 }

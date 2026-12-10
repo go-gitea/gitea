@@ -594,7 +594,6 @@ func ViewPullCommits(ctx *context.Context) {
 	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
 	ctx.Data["IsIssuePoster"] = ctx.IsSigned && issue.IsPoster(ctx.Doer.ID)
 
-	// For PR commits page
 	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
 		PrepareBranchList(ctx)
 	}
@@ -884,7 +883,6 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	ctx.Data["IsIssuePoster"] = ctx.Doer != nil && issue.IsPoster(ctx.Doer.ID)
 	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
 
-	// For files changed page
 	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
 		PrepareBranchList(ctx)
 	}
@@ -1260,7 +1258,7 @@ func CompareAndPullRequestPost(ctx *context.Context) {
 	comparePageInfo := newComparePageInfo()
 	err := comparePageInfo.parseCompareInfo(ctx, ctx.PathParam("*"))
 	if errors.Is(err, util.ErrNotExist) {
-		ctx.JSONErrorNotFound() // the same response for a missing and an inaccessible head repo, to not leak its existence
+		ctx.JSONErrorNotFound()
 		return
 	} else if err != nil {
 		ctx.JSONErrorAuto(err)

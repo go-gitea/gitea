@@ -38,23 +38,16 @@ func TestUpdateMirrorCredentials(t *testing.T) {
 
 	mirrorRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 5})
 	mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
-	for remote, expected := range map[string]string{
-		"https://secret-token:@example.com/user2/repo1.git": "https://new-password:@example.com/user2/repo1.git",
-		"https://example.com/user2/repo1.git":               "https://:new-password@example.com/user2/repo1.git",
-	} {
-		require.NoError(t, mirror_service.UpdateAddress(t.Context(), mirror, remote))
-		mirrorRepo.OriginalURL = "https://other.example.com/user2/repo1.git"
-		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), mirrorRepo, "original_url"))
+	require.NoError(t, mirror_service.UpdateAddress(t.Context(), mirror, "https://token:@example.com/user2/repo1.git"))
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), &repo_model.Repository{ID: mirrorRepo.ID, OriginalURL: "https://other.example.com/user2/repo1.git"}, "original_url"))
 
-		ctx, _ := contexttest.MockAPIContext(t, mirrorRepo.Link())
-		contexttest.LoadUser(t, ctx, 2)
-		contexttest.LoadRepo(t, ctx, mirrorRepo.ID)
-		require.NoError(t, updateMirror(ctx, api.EditRepoOption{MirrorPassword: new("new-password")}))
-		remoteURL, err := git.ParseRemoteAddressURL(t.Context(), mirrorRepo, mirror.GetRemoteName())
-		require.NoError(t, err)
-		assert.Equal(t, expected, remoteURL.String())
-		assert.Equal(t, "https://example.com/user2/repo1.git", unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).RemoteAddress)
-	}
+	ctx, _ := contexttest.MockAPIContext(t, mirrorRepo.Link())
+	contexttest.LoadUser(t, ctx, 2)
+	contexttest.LoadRepo(t, ctx, mirrorRepo.ID)
+	require.NoError(t, updateMirror(ctx, api.EditRepoOption{MirrorPassword: new("new-token")}))
+	remoteURL, err := git.ParseRemoteAddressURL(t.Context(), mirrorRepo, mirror.GetRemoteName())
+	require.NoError(t, err)
+	assert.Equal(t, "https://token:new-token@example.com/user2/repo1.git", remoteURL.String())
 }
 
 func TestAddPushMirrorDisabled(t *testing.T) {

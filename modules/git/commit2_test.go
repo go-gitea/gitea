@@ -25,7 +25,6 @@ func TestCommitsCount(t *testing.T) {
 		{"until keeps older commits", CommitsCountOptions{Revision: revision, Until: "2018-01-01"}, 2},
 		{"since and until bound the range", CommitsCountOptions{Revision: revision, Since: "2017-12-19T22:16:00-08:00", Until: "2018-01-01"}, 1},
 		{"without base", CommitsCountOptions{Not: "master", Revision: []string{"branch1"}}, 2},
-		{"directory", CommitsCountOptions{Revision: []string{"master"}, RelPath: []string{"foo"}}, 3},
 		{"wildcard is literal", CommitsCountOptions{Revision: []string{"master"}, RelPath: []string{"*.txt"}}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -35,10 +34,7 @@ func TestCommitsCount(t *testing.T) {
 		})
 	}
 
-	commitsCount, err := AllCommitsCount(t.Context(), bareRepo1, false, "file1.txt")
-	assert.NoError(t, err)
-	assert.EqualValues(t, 2, commitsCount)
-	commitsCount, err = AllCommitsCount(t.Context(), bareRepo1, false, "*.txt")
+	commitsCount, err := AllCommitsCount(t.Context(), bareRepo1, false, "*.txt")
 	assert.NoError(t, err)
 	assert.Zero(t, commitsCount)
 }

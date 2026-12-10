@@ -20,14 +20,14 @@ type TemplateSubmoduleCommit struct {
 
 var ErrTemplateTooLarge = errors.New("template has too many files or is too large")
 
-// a checkout can be far larger than the repository because tree entries can share trees and blobs
+// Shared trees and blobs can make a checkout much larger than the repository.
 var (
 	templateMaxFiles       = 100 * 1000
 	TemplateMaxSize  int64 = 1024 * 1024 * 1024
 )
 
 // GetTemplateSubmoduleCommits returns a list of submodules paths and their commits from a repository
-// This function is only for generating new repos based on existing template, it fails if the template is too large to check out.
+// This function is only for generating new repos based on existing template, the template couldn't be too large.
 func GetTemplateSubmoduleCommits(ctx context.Context, repo RepositoryFacade) (submoduleCommits []TemplateSubmoduleCommit, _ error) {
 	files, size := 0, int64(0)
 	cmd := gitcmd.NewCommand("ls-tree", "-r", "--long", "--", "HEAD").WithRepo(repo)

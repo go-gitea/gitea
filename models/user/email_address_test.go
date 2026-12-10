@@ -45,26 +45,10 @@ func TestEmailAddresses(t *testing.T) {
 		assert.False(t, isExist)
 	})
 
-	t.Run("IsNoReplyEmailOfOtherUser", func(t *testing.T) {
+	t.Run("ChangeInactivePrimaryEmail", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.Service.NoReplyAddress, "NoReply.gitea.internal")()
-		cases := []struct {
-			email    string
-			uid      int64
-			expected bool
-		}{
-			{"99999+not-exist-yet@NOREPLY.gitea.internal", 4, true},
-			{"user2@noreply.gitea.internal", 4, true},
-			{"2+user2@noreply.gitea.internal", 2, false},
-			{"user2@noreply.gitea.internal", 2, false},
-			{"2+user2@example.com", 4, false},
-		}
-		for _, c := range cases {
-			isOthers, err := user_model.IsNoReplyEmailOfOtherUser(t.Context(), c.email, c.uid)
-			assert.NoError(t, err)
-			assert.Equal(t, c.expected, isOthers, "email=%s, uid=%d", c.email, c.uid)
-		}
-
-		assert.True(t, user_model.IsErrEmailAlreadyUsed(user_model.ChangeInactivePrimaryEmail(t.Context(), 9, "user9@example.com", "2+user2@noreply.gitea.internal")))
+		assert.True(t, user_model.IsErrEmailAlreadyUsed(user_model.ChangeInactivePrimaryEmail(t.Context(), 9, "user9@example.com", "99999+not-exist-yet@NOREPLY.gitea.internal")))
+		assert.ErrorIs(t, user_model.ChangeInactivePrimaryEmail(t.Context(), 2, "user2@example.com", "user2-changed@example.com"), user_model.ErrUserNotExist{UID: 2})
 	})
 
 	t.Run("ListEmails", func(t *testing.T) {
@@ -153,17 +137,9 @@ func TestEmailAddresses(t *testing.T) {
 	})
 
 	t.Run("ActivateUserWithPrimaryEmail", func(t *testing.T) {
-		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 9})
-		require.NoError(t, user_model.ActivateUserWithPrimaryEmail(t.Context(), user))
-		unittest.AssertExistsAndLoadBean(t, &user_model.EmailAddress{UID: 9, IsActivated: true, IsPrimary: true})
-		assert.True(t, user_model.IsErrUserNotExist(user_model.ChangeInactivePrimaryEmail(t.Context(), 9, user.Email, "user9-changed@example.com")))
-
-		require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 9}, "is_active"))
-		assert.True(t, user_model.IsErrUserNotExist(user_model.ActivateUserWithPrimaryEmail(t.Context(), user)))
-
-		staleUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 9})
-		require.NoError(t, user_model.ChangeInactivePrimaryEmail(t.Context(), 9, staleUser.Email, "user9-changed@example.com"))
-		assert.True(t, user_model.IsErrUserNotExist(user_model.ActivateUserWithPrimaryEmail(t.Context(), staleUser)))
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: user.ID}, "is_active"))
+		assert.ErrorIs(t, user_model.ActivateUserWithPrimaryEmail(t.Context(), user), user_model.ErrUserNotExist{UID: user.ID})
 	})
 }
 

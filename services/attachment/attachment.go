@@ -29,10 +29,9 @@ func NewAttachment(ctx context.Context, attach *repo_model.Attachment, file io.R
 		return nil, fmt.Errorf("attachment %s should belong to a repository", attach.Name)
 	}
 
-	// file can be a live request body, so receive it before touching the database to not hold a transaction open
 	attach.UUID = uuid.New().String()
 	hasher := sha256.New()
-	size, err := storage.Attachments.Save(attach.RelativePath(), io.TeeReader(file, hasher), size)
+	size, err := storage.Attachments.Save(attach.RelativePath(), io.TeeReader(file, hasher), size) // A slow request body must stay outside the transaction.
 	if err != nil {
 		return nil, fmt.Errorf("Attachments.Save: %w", err)
 	}

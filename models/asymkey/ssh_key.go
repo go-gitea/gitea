@@ -258,39 +258,35 @@ func UpdatePublicKeyUpdated(ctx context.Context, id int64) error {
 	return nil
 }
 
-// PublicKeysAreExternallyManaged returns whether the provided KeyID represents an externally managed Key
+func (key *PublicKey) IsExternallyManaged(ctx context.Context) (bool, error) {
+	if key.LoginSourceID == 0 {
+		return false, nil
+	}
+	source, err := auth.GetSourceByID(ctx, key.LoginSourceID)
+	if auth.IsErrSourceNotExist(err) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	provider, ok := source.Cfg.(auth.SSHKeyProvider)
+	return ok && provider.ProvidesSSHKeys(), nil
+}
+
 func PublicKeysAreExternallyManaged(ctx context.Context, keys []*PublicKey) ([]bool, error) {
-	sourceCache := make(map[int64]*auth.Source, len(keys))
+	sourceCache := make(map[int64]bool)
 	externals := make([]bool, len(keys))
-
 	for i, key := range keys {
-		if key.LoginSourceID == 0 {
-			externals[i] = false
-			continue
-		}
-
-		source, ok := sourceCache[key.LoginSourceID]
+		external, ok := sourceCache[key.LoginSourceID]
 		if !ok {
 			var err error
-			source, err = auth.GetSourceByID(ctx, key.LoginSourceID)
+			external, err = key.IsExternallyManaged(ctx)
 			if err != nil {
-				if auth.IsErrSourceNotExist(err) {
-					externals[i] = false
-					sourceCache[key.LoginSourceID] = &auth.Source{
-						ID: key.LoginSourceID,
-					}
-					continue
-				}
 				return nil, err
 			}
+			sourceCache[key.LoginSourceID] = external
 		}
-
-		if sshKeyProvider, ok := source.Cfg.(auth.SSHKeyProvider); ok && sshKeyProvider.ProvidesSSHKeys() {
-			// Disable setting SSH keys for this user
-			externals[i] = true
-		}
+		externals[i] = external
 	}
-
 	return externals, nil
 }
 
@@ -300,19 +296,5 @@ func PublicKeyIsExternallyManaged(ctx context.Context, id int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if key.LoginSourceID == 0 {
-		return false, nil
-	}
-	source, err := auth.GetSourceByID(ctx, key.LoginSourceID)
-	if err != nil {
-		if auth.IsErrSourceNotExist(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	if sshKeyProvider, ok := source.Cfg.(auth.SSHKeyProvider); ok && sshKeyProvider.ProvidesSSHKeys() {
-		// Disable setting SSH keys for this user
-		return true, nil
-	}
-	return false, nil
+	return key.IsExternallyManaged(ctx)
 }

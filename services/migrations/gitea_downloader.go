@@ -152,7 +152,7 @@ func (g *GiteaDownloader) unitDisabled(resp *gitea_sdk.Response, hasUnit func(*g
 	return err == nil && !hasUnit(repo)
 }
 
-func hasIssuesOrPulls(repo *gitea_sdk.Repository) bool { // labels and milestones are served while either unit is enabled
+func hasIssuesOrPulls(repo *gitea_sdk.Repository) bool {
 	return (repo.HasIssues && repo.ExternalTracker == nil) || repo.HasPullRequests
 }
 
@@ -668,7 +668,7 @@ func (g *GiteaDownloader) GetPullRequests(ctx context.Context, page, perPage int
 			},
 			ForeignIndex:  pr.Index,
 			Context:       pr.Comments,
-			HeadUntrusted: pr.Head != nil && pr.Head.Name == "", // both pull APIs empty the label of an agit head
+			HeadUntrusted: pr.Head != nil && pr.Head.Name == "", // The API leaves agit head labels empty.
 		})
 		// SECURITY: Ensure that the PR is safe
 		_ = CheckAndEnsureSafePR(allPRs[len(allPRs)-1], g.baseURL, g)

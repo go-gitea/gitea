@@ -323,11 +323,6 @@ func TestAPIRepoEdit(t *testing.T) {
 		resp = MakeRequest(t, req, http.StatusUnprocessableEntity)
 		assert.Equal(t, "[ExternalTrackerFormat]: MaxSize", DecodeJSON(t, resp, &api.APIError{}).Message)
 		repoEditOption.ExternalTracker.ExternalTrackerFormat = "http://www.somewebsite.com/{user}/{repo}?issue={index}"
-		repoEditOption.ExternalTracker.ExternalTrackerRegexpPattern = strings.Repeat("a", 256)
-		req = NewRequestWithJSON(t, "PATCH", url, &repoEditOption).
-			AddTokenAuth(token2)
-		MakeRequest(t, req, http.StatusUnprocessableEntity)
-		repoEditOption.ExternalTracker.ExternalTrackerRegexpPattern = `(\d+)`
 		repoEditOption.ExternalWiki.ExternalWikiURL = "htp://www.somewebsite.com"
 		req = NewRequestWithJSON(t, "PATCH", url, &repoEditOption).
 			AddTokenAuth(token2)

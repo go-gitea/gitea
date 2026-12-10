@@ -8,6 +8,7 @@ import (
 
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/markup/common"
+	"gitea.dev/modules/markup/internal"
 
 	"golang.org/x/net/html"
 )
@@ -170,7 +171,7 @@ func visitNodeImg(ctx *RenderContext, img *html.Node) (next *html.Node) {
 			parent.RemoveChild(linkNode)
 			parent.InsertBefore(wrapper, linkNext)
 			wrapper.AppendChild(linkNode)
-			ctx.postProcessSize += approxNodeSize(wrapper) // the wrapper isn't visited
+			ctx.postProcessSize += approxNodeSize(wrapper)
 		}
 		imgAttr.Val = resolveMediaLinkWithCamo(ctx, imgSrcOrigin)
 		img.Attr[i] = imgAttr
@@ -193,6 +194,7 @@ func visitNodeVideo(ctx *RenderContext, node *html.Node) {
 
 func visitNodePictureSource(ctx *RenderContext, node *html.Node) (next *html.Node) {
 	next = node.NextSibling
+	estimatedSize, limit := ctx.postProcessSize, internal.MaxRenderedContentSize()
 	for attrIdx, attr := range node.Attr {
 		if attr.Key != "srcset" {
 			continue
@@ -200,8 +202,9 @@ func visitNodePictureSource(ctx *RenderContext, node *html.Node) (next *html.Nod
 		srcsetCandidates := htmlutil.ParseSrcset(attr.Val)
 		for i, candidate := range srcsetCandidates {
 			srcsetCandidates[i].SrcLink = resolveMediaLinkWithCamo(ctx, candidate.SrcLink)
-			if ctx.growPostProcessSize(int64(len(srcsetCandidates[i].SrcLink))) {
-				return next // one attribute can hold any number of links
+			if estimatedSize += int64(len(srcsetCandidates[i].SrcLink)); estimatedSize > limit {
+				ctx.postProcessSize = estimatedSize
+				return next
 			}
 		}
 		attr.Val = htmlutil.EncodeSrcset(srcsetCandidates)

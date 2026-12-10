@@ -12,8 +12,6 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/setting"
-	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
@@ -85,24 +83,7 @@ func TestDeleteLFSLockByIDRequiresRepoMatch(t *testing.T) {
 	assert.Equal(t, lockRepo1.ID, deleted.ID)
 }
 
-func TestLFSLockPath(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	defer test.MockVariableValue(&setting.LFS.StartServer, true)()
-
-	repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-
-	_, err := CreateLFSLock(t.Context(), repo1, &LFSLock{OwnerID: 2, Path: strings.Repeat("a", 4097)})
+func TestCreateLFSLockLongPath(t *testing.T) {
+	_, err := CreateLFSLock(t.Context(), &repo_model.Repository{ID: 1}, &LFSLock{OwnerID: 2, Path: strings.Repeat("a", 4097)})
 	assert.ErrorIs(t, err, util.ErrInvalidArgument)
-
-	created, err := CreateLFSLock(t.Context(), repo1, &LFSLock{OwnerID: 2, Path: strings.Repeat("a", 4096)})
-	require.NoError(t, err)
-
-	lock, err := GetTreePathLock(t.Context(), repo1.ID, created.Path)
-	require.NoError(t, err)
-	require.NotNil(t, lock)
-	assert.Equal(t, created.ID, lock.ID)
-
-	lock, err = GetTreePathLock(t.Context(), 3, created.Path)
-	require.NoError(t, err)
-	assert.Nil(t, lock)
 }

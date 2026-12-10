@@ -27,7 +27,6 @@ func (st *Sanitizer) createDefaultPolicy() *bluemonday.Policy {
 	// Checkboxes
 	policy.AllowAttrs("type").Matching(regexp.MustCompile(`^checkbox$`)).OnElements("input")
 	policy.AllowAttrs("checked", "disabled", "data-source-position").OnElements("input")
-	// only user content IDs, otherwise a label could activate a control of the page, e.g. the issue's close button
 	policy.AllowAttrs("for").Matching(regexp.MustCompile(`^user-content-`)).OnElements("label")
 
 	// Chroma always uses 1-2 letters for style names, we could tolerate it at the moment
@@ -137,8 +136,7 @@ func (st *Sanitizer) createDefaultPolicy() *bluemonday.Policy {
 	}
 	// FIXME: Need to handle longdesc in img but there is no easy way to do it
 	policy.AllowAttrs(generalSafeAttrs...).OnElements(append(generalSafeElements, "img")...)
-	// a named "<img>" becomes a property of "document" and "window" (DOM clobbering), e.g. it can shadow "document.addEventListener"
-	policy.AllowAttrs("name").OnElements(generalSafeElements...)
+	policy.AllowAttrs("name").OnElements(generalSafeElements...) // named images can shadow browser APIs
 
 	// Custom keyword markup
 	defaultSanitizer.addSanitizerRules(policy, setting.ExternalSanitizerRules)

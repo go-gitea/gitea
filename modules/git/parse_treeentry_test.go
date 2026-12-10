@@ -17,7 +17,6 @@ func TestParseTreeEntries(t *testing.T) {
 		Input    string
 		Expected []*TreeEntry
 	}{
-		{Expected: []*TreeEntry{}},
 		{
 			Input: `100644 blob ea0d83c9081af9500ac9f804101b3fd0a5c293af    8218	README.md
 100644 blob 037f27dc9d353ae4fd50f0474b2194c593914e35    4681	README_ZH.md
@@ -56,7 +55,8 @@ func TestParseTreeEntries(t *testing.T) {
 		},
 		{
 			Input: `100644 blob ea0d83c9081af9500ac9f804101b3fd0a5c293af	README.md
-040000 tree 84b90550547016f73c5dd3f50dea662389e67b6d	assets`,
+040000 tree 84b90550547016f73c5dd3f50dea662389e67b6d	assets
+`,
 			Expected: []*TreeEntry{
 				{
 					ID:        MustIDFromString("ea0d83c9081af9500ac9f804101b3fd0a5c293af"),
@@ -74,16 +74,17 @@ func TestParseTreeEntries(t *testing.T) {
 	for _, testCase := range testCases {
 		entries, err := ParseTreeEntries([]byte(testCase.Input))
 		assert.NoError(t, err)
-		assert.Equal(t, testCase.Expected, entries)
+		assert.Len(t, entries, len(testCase.Expected))
+		for i, entry := range entries {
+			assert.Equal(t, testCase.Expected[i], entry)
+		}
 	}
 }
 
 func TestParseTreeEntriesInvalid(t *testing.T) {
-	for _, input := range []string{"100644 blob ea0d83c9081af9500ac9f804101b3fd0a5c293af", "\n"} {
-		entries, err := ParseTreeEntries([]byte(input))
-		assert.Error(t, err)
-		assert.Empty(t, entries)
-	}
+	entries, err := ParseTreeEntries([]byte("100644 blob ea0d83c9081af9500ac9f804101b3fd0a5c293af"))
+	assert.Error(t, err)
+	assert.Empty(t, entries)
 }
 
 func TestParseCatFileTreeLine(t *testing.T) {

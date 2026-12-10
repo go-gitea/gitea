@@ -5,9 +5,7 @@ package lfs
 
 import (
 	stdCtx "context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -195,7 +193,7 @@ func DownloadHandler(ctx *context.Context) {
 // BatchHandler provides the batch api
 func BatchHandler(ctx *context.Context) {
 	var br lfs_module.BatchRequest
-	if err := decodeJSON(ctx.Req, &br); err != nil {
+	if err := decodeJSON(ctx.Req.Body, &br); err != nil {
 		log.Trace("Unable to decode BATCH request vars: Error: %v", err)
 		writeStatus(ctx, util.Iif(errors.Is(err, util.ErrInvalidArgument), http.StatusRequestEntityTooLarge, http.StatusBadRequest))
 		return
@@ -329,8 +327,7 @@ func UploadHandler(ctx *context.Context) {
 		return
 	}
 
-	// the batch API only withholds the upload link, a client can still send the upload directly
-	if setting.LFS.MaxFileSize > 0 && p.Size > setting.LFS.MaxFileSize {
+	if setting.LFS.MaxFileSize > 0 && p.Size > setting.LFS.MaxFileSize { // Clients can upload without calling the batch API.
 		writeStatusMessage(ctx, http.StatusUnprocessableEntity, fmt.Sprintf("Size must be less than or equal to %d", setting.LFS.MaxFileSize))
 		return
 	}
@@ -339,33 +336,14 @@ func UploadHandler(ctx *context.Context) {
 		contentStore := lfs_module.NewContentStore()
 		stat, err := contentStore.Stat(p)
 		if stat != nil {
-			// The bytes already exist in the content store. Only skip proof of
-			// possession when the object is already linked to *this* repo; never
-			// trust cross-repo access (ctx.Doer is the repo owner for deploy keys),
-			// which would let a caller link an object it cannot produce.
 			meta, err := git_model.GetLFSMetaObjectByOid(ctx, repository.ID, p.Oid)
 			if err != nil && !errors.Is(err, util.ErrNotExist) {
 				log.Error("Unable to get LFS MetaObject [%s]. Error: %v", p.Oid, err)
 				return err
 			}
-			if meta == nil {
-				// The file exists but is not linked to this repo, or the file is being uploaded.
-				// The upload gets verified by hashing and size comparison to prove access to it.
-				// Keep in mind: here the file might be incomplete due to concurrent uploading, so the verification might fail.
-				// ATTENTION: it's impossible to handle corrupted file on server-side at the moment,
-				// we don't know whether a file is really corrupted, or it is being uploaded.
-				hash := sha256.New()
-				written, err := io.Copy(hash, ctx.Req.Body)
-				if err != nil {
-					log.Error("Error creating hash. Error: %v", err)
+			if meta == nil { // Verify possession before linking content from another repository.
+				if err := lfs_module.VerifyContent(p, ctx.Req.Body); err != nil {
 					return err
-				}
-
-				if written != p.Size {
-					return lfs_module.ErrSizeMismatch
-				}
-				if hex.EncodeToString(hash.Sum(nil)) != p.Oid {
-					return lfs_module.ErrHashMismatch
 				}
 			}
 		} else if errors.Is(err, fs.ErrNotExist) {
@@ -406,7 +384,7 @@ func UploadHandler(ctx *context.Context) {
 // VerifyHandler verify oid and its size from the content store
 func VerifyHandler(ctx *context.Context) {
 	var p lfs_module.Pointer
-	if err := decodeJSON(ctx.Req, &p); err != nil {
+	if err := decodeJSON(ctx.Req.Body, &p); err != nil {
 		writeStatus(ctx, http.StatusUnprocessableEntity)
 		return
 	}
@@ -431,10 +409,10 @@ func VerifyHandler(ctx *context.Context) {
 	writeStatus(ctx, status)
 }
 
-const maxJSONBodySize = 1024 * 1024 // batch requests are decoded before authentication
+const maxJSONBodySize = 1024 * 1024
 
-func decodeJSON(req *http.Request, v any) error {
-	return jsonlimit.DecodeWithLimit(req.Body, maxJSONBodySize, v)
+func decodeJSON(body io.Reader, v any) error {
+	return jsonlimit.DecodeWithLimit(body, maxJSONBodySize, v)
 }
 
 func getRequestContext(ctx *context.Context) *requestContext {
@@ -478,14 +456,18 @@ func getAuthenticatedRepository(ctx *context.Context, rc *requestContext, requir
 		return nil
 	}
 
-	// missing and inaccessible repos must look alike, signed-in clients get 404 since git-lfs erases credentials on 401
-	if err != nil || !authenticate(ctx, repository, rc.Authorization, requireSigned, accessMode) {
-		if !ctx.IsSigned {
+	mode := perm_model.AccessModeNone
+	if err == nil {
+		mode = authenticate(ctx, repository, rc.Authorization, requireSigned, accessMode)
+	}
+	if err != nil || mode < accessMode {
+		switch {
+		case !ctx.IsSigned:
 			requireAuth(ctx)
-		} else if accessMode == perm_model.AccessModeWrite && repository != nil && authenticate(ctx, repository, rc.Authorization, false, perm_model.AccessModeRead) {
-			writeStatus(ctx, http.StatusForbidden) // readers already know the repo exists
-		} else {
-			writeStatus(ctx, http.StatusNotFound)
+		case accessMode == perm_model.AccessModeWrite && mode >= perm_model.AccessModeRead:
+			writeStatus(ctx, http.StatusForbidden)
+		default:
+			writeStatus(ctx, http.StatusNotFound) // git-lfs drops credentials on 401.
 		}
 		return nil
 	}
@@ -552,36 +534,33 @@ func writeStatusMessage(ctx *context.Context, status int, message string) {
 	}
 }
 
-// authenticate uses the authorization string to determine whether
-// to proceed. This server assumes an HTTP Basic auth format.
-func authenticate(ctx *context.Context, repository *repo_model.Repository, authorization string, requireSigned bool, accessMode perm_model.AccessMode) bool {
-	// it works for both anonymous request and signed-in user, then perm.CanAccess will do the permission check
+func authenticate(ctx *context.Context, repository *repo_model.Repository, authorization string, requireSigned bool, accessMode perm_model.AccessMode) perm_model.AccessMode {
 	perm, err := access_model.GetDoerRepoPermission(ctx, repository, ctx.Doer)
 	if err != nil {
 		log.Error("Unable to GetDoerRepoPermission for user %-v in repo %-v Error: %v", ctx.Doer, repository, err)
-		return false
+		return perm_model.AccessModeNone
 	}
 
-	// if it doesn't require sign-in and anonymous user has access, return true
-	// if the user is already signed in (for example: by session auth method), and the doer can access, return true
-	if perm.CanAccess(accessMode, unit.TypeCode) && ((!requireSigned && !setting.Service.RequireSignInViewStrict) || ctx.IsSigned) {
-		return true
+	doerMode := perm_model.AccessModeNone
+	if ctx.IsSigned || (!requireSigned && !setting.Service.RequireSignInViewStrict) {
+		doerMode = perm.UnitAccessMode(unit.TypeCode)
+		if doerMode >= accessMode {
+			return doerMode
+		}
 	}
 
-	// now, either sign-in is required or the ctx.Doer cannot access, check the LFS token
-	// however, "ctx.Doer exists but cannot access then check LFS token" should not really happen:
-	// * why a request can be sent with both valid user session and valid LFS token then use LFS token to access?
-	user, err := parseToken(ctx, authorization, repository, accessMode)
+	user, tokenMode, err := parseToken(ctx, authorization, repository)
 	if err != nil {
-		// Most of these are Warn level - the true internal server errors are logged in parseToken already
 		log.Warn("Authentication failure for provided token with Error: %v", err)
-		return false
+		return doerMode
 	}
-	ctx.Doer = user
-	return true
+	if tokenMode >= accessMode || (ctx.IsSigned && tokenMode > doerMode) {
+		ctx.Doer = user
+	}
+	return max(doerMode, tokenMode)
 }
 
-func handleLFSToken(ctx stdCtx.Context, tokenSHA string, target *repo_model.Repository, mode perm_model.AccessMode) (*user_model.User, error) {
+func handleLFSToken(ctx stdCtx.Context, tokenSHA string, target *repo_model.Repository) (*user_model.User, perm_model.AccessMode, error) {
 	token, err := jwt.ParseWithClaims(tokenSHA, &Claims{}, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
@@ -589,51 +568,47 @@ func handleLFSToken(ctx stdCtx.Context, tokenSHA string, target *repo_model.Repo
 		return setting.LFS.JWTSecretBytes, nil
 	})
 	if err != nil {
-		return nil, errors.New("invalid token")
+		return nil, perm_model.AccessModeNone, errors.New("invalid token")
 	}
 
 	claims, claimsOk := token.Claims.(*Claims)
-	if !token.Valid || !claimsOk {
-		return nil, errors.New("invalid token claim")
-	}
-
-	if claims.RepoID != target.ID {
-		return nil, errors.New("invalid token claim")
-	}
-
-	if mode == perm_model.AccessModeWrite && claims.Op != "upload" {
-		return nil, errors.New("invalid token claim")
+	if !token.Valid || !claimsOk || claims.RepoID != target.ID {
+		return nil, perm_model.AccessModeNone, errors.New("invalid token claim")
 	}
 
 	u, err := user_model.GetDoerPermissionUser(ctx, claims.UserID, claims.UserExtDoerData)
 	if err != nil {
 		log.Error("Unable to GetDoerUser[%d]: Error: %v", claims.UserID, err)
-		return nil, err
+		return nil, perm_model.AccessModeNone, err
 	}
 	if !u.IsActive || u.ProhibitLogin {
-		return nil, util.NewPermissionDeniedErrorf("not allowed to access any repository")
+		return nil, perm_model.AccessModeNone, util.NewPermissionDeniedErrorf("not allowed to access any repository")
 	}
 
 	perm, err := access_model.GetDoerRepoPermission(ctx, target, u)
 	if err != nil {
 		log.Error("Unable to GetDoerRepoPermission for user[%d] repo[%d]: %v", claims.UserID, target.ID, err)
-		return nil, err
+		return nil, perm_model.AccessModeNone, err
 	}
-	if !perm.CanAccess(mode, unit.TypeCode) {
-		return nil, util.NewPermissionDeniedErrorf("no permission to access the repository")
+	mode := perm.UnitAccessMode(unit.TypeCode)
+	if mode < perm_model.AccessModeRead {
+		return nil, perm_model.AccessModeNone, util.NewPermissionDeniedErrorf("no permission to access the repository")
 	}
-	return u, nil
+	if claims.Op != "upload" {
+		mode = perm_model.AccessModeRead
+	}
+	return u, mode, nil
 }
 
-func parseToken(ctx stdCtx.Context, authorization string, target *repo_model.Repository, mode perm_model.AccessMode) (*user_model.User, error) {
+func parseToken(ctx stdCtx.Context, authorization string, target *repo_model.Repository) (*user_model.User, perm_model.AccessMode, error) {
 	if authorization == "" {
-		return nil, errors.New("no token")
+		return nil, perm_model.AccessModeNone, errors.New("no token")
 	}
 	parsed, ok := httpauth.ParseAuthorizationHeader(authorization)
 	if !ok || parsed.BearerToken == nil {
-		return nil, errors.New("token not found")
+		return nil, perm_model.AccessModeNone, errors.New("token not found")
 	}
-	return handleLFSToken(ctx, parsed.BearerToken.Token, target, mode)
+	return handleLFSToken(ctx, parsed.BearerToken.Token, target)
 }
 
 func requireAuth(ctx *context.Context) {

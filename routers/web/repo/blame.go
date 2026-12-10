@@ -127,13 +127,10 @@ func performBlame(ctx *context.Context, bypassBlameIgnore bool) (*blameResult, e
 		fillErr := fillBlameResult(blameReader, result)
 		closeErr := blameReader.Close()
 		if fillErr != nil {
-			if retrying {
-				result = nil
-			}
-			return result, errors.Join(fillErr, closeErr)
+			closeErr = errors.Join(fillErr, closeErr)
 		}
-		if closeErr == nil || retrying || len(result.Parts) != 0 || !result.UsesIgnoreRevs || errors.Is(closeErr, gocontext.DeadlineExceeded) {
-			return result, closeErr
+		if fillErr != nil || closeErr == nil || retrying || len(result.Parts) != 0 || !result.UsesIgnoreRevs || errors.Is(closeErr, gocontext.DeadlineExceeded) {
+			return util.Iif(retrying && fillErr != nil, nil, result), closeErr
 		}
 	}
 }
@@ -186,7 +183,7 @@ func processBlameParts(ctx *context.Context, blameParts []*git.BlamePart) map[st
 	}
 
 	// populate commit email addresses to later look up avatars.
-	userCommits, err := gituser.GetUserCommitsByGitCommits(ctx, commits, ctx.Repo.RepoLink, "") // avatars link to user profiles, not the commit search
+	userCommits, err := gituser.GetUserCommitsByGitCommits(ctx, commits, ctx.Repo.RepoLink, "")
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return nil

@@ -75,7 +75,7 @@ var (
 	}
 )
 
-const maxIssueReferences = 1000 // callers query the database for every reference
+const maxIssueReferences = 1000
 
 // XRefAction represents the kind of effect a cross reference has once is resolved
 type XRefAction int64
@@ -273,7 +273,6 @@ func findAllIssueReferencesMarkdown(content string) []*rawReference {
 	return findAllIssueReferencesBytes(bcontent, links, []byte(content))
 }
 
-// convertFullHTMLReferencesToShortRefs rewrites issue and pull request URLs of this instance to owner/repo#N and owner/repo!N
 func convertFullHTMLReferencesToShortRefs(re *regexp.Regexp, content []byte) []byte {
 	converted := content[:0]
 	for {
@@ -326,53 +325,49 @@ func findValidReferenceIndex(pattern *regexp.Regexp, content []byte, pos int) []
 	return nil
 }
 
-// firstMatchCache remembers the first match of a pattern in a text which is consumed from its beginning
-type firstMatchCache struct {
-	searched   bool
-	contentLen int
+type forwardMatch struct {
 	match      []int
+	nextSearch int
 }
 
-// find returns the first match of search, content must be a suffix of the previous call's content
-func (c *firstMatchCache) find(content string, search func(content string) []int) []int {
-	consumed := c.contentLen - len(content)
-	c.contentLen = len(content)
-	if !c.searched || consumed < 0 || (c.match != nil && c.match[0] < consumed) {
-		c.searched = true
-		c.match = search(content)
-		return c.match
-	}
-	for i, pos := range c.match {
-		if pos >= 0 {
-			c.match[i] = pos - consumed
+func (m *forwardMatch) find(content string, start int, search func(string) []int) []int {
+	if start >= m.nextSearch {
+		m.match = search(content[start:])
+		m.nextSearch = len(content) + 1
+		if m.match != nil {
+			for index, offset := range m.match {
+				if offset >= 0 {
+					m.match[index] = start + offset
+				}
+			}
+			m.nextSearch = m.match[0] + 1
 		}
 	}
-	return c.match
+	return m.match
 }
 
-// RenderizableReferenceFinder keeps each pattern's first match, every call gets the text after the last used reference
+// RenderizableReferenceFinder expects the same content and increasing search offsets.
 type RenderizableReferenceFinder struct {
-	numeric, crossNumeric, alphanumeric, userRegexp firstMatchCache
+	numeric, crossNumeric, alphanumeric, userRegexp forwardMatch
 }
 
 // FindNumeric returns the first unvalidated reference found in a string.
-func (f *RenderizableReferenceFinder) FindNumeric(content string, prOnly, crossLinkOnly bool) *RenderizableReference {
-	contentBytes := util.UnsafeStringToBytes(content)
+func (f *RenderizableReferenceFinder) FindNumeric(content string, start int, prOnly, crossLinkOnly bool) *RenderizableReference {
 	var match []int
 	if !crossLinkOnly {
-		match = f.numeric.find(content, func(_content string) []int {
-			return findValidReferenceIndex(globalVars().issueNumericPattern, contentBytes, 0)
+		match = f.numeric.find(content, start, func(suffix string) []int {
+			return findValidReferenceIndex(globalVars().issueNumericPattern, util.UnsafeStringToBytes(suffix), 0)
 		})
 	}
 	if match == nil {
-		match = f.crossNumeric.find(content, func(_content string) []int {
-			return findValidReferenceIndex(globalVars().crossReferenceIssueNumericPattern, contentBytes, 0)
+		match = f.crossNumeric.find(content, start, func(suffix string) []int {
+			return findValidReferenceIndex(globalVars().crossReferenceIssueNumericPattern, util.UnsafeStringToBytes(suffix), 0)
 		})
 		if match == nil {
 			return nil
 		}
 	}
-	r := getCrossReference(contentBytes, match[2], match[3], false, prOnly)
+	r := getCrossReference(util.UnsafeStringToBytes(content[start:]), match[2]-start, match[3]-start, false, prOnly)
 	if r == nil {
 		return nil
 	}
@@ -407,21 +402,18 @@ func FindRenderizableCommitCrossReference(content string) (bool, *RenderizableRe
 }
 
 // FindRegexp returns the first regexp unvalidated references found in a string.
-func (f *RenderizableReferenceFinder) FindRegexp(content string, pattern *regexp.Regexp) *RenderizableReference {
-	match := f.userRegexp.find(content, pattern.FindStringSubmatchIndex) // ^ or \b don't treat the text after a preceding PR reference as a new start, which keeps rendering linear
+func (f *RenderizableReferenceFinder) FindRegexp(content string, start int, pattern *regexp.Regexp) *RenderizableReference {
+	match := f.userRegexp.find(content, start, pattern.FindStringSubmatchIndex)
 
-	if len(match) < 4 || match[0] == match[1] { // the caller would never advance past an empty match
+	if len(match) < 4 || match[0] == match[1] { // an empty match would leave the caller at the same position
 		return nil
 	}
 
 	for capture := 2; capture < len(match); capture += 2 {
 		if match[capture] >= 0 {
-			action, location := findActionKeywords(util.UnsafeStringToBytes(content), match[0])
 			return &RenderizableReference{
-				Issue:          content[match[capture]:match[capture+1]],
-				RefLocation:    &RefSpan{Start: match[0], End: match[1]},
-				Action:         action,
-				ActionLocation: location,
+				Issue:       content[match[capture]:match[capture+1]],
+				RefLocation: &RefSpan{Start: match[0] - start, End: match[1] - start},
 			}
 		}
 	}
@@ -429,19 +421,15 @@ func (f *RenderizableReferenceFinder) FindRegexp(content string, pattern *regexp
 }
 
 // FindAlphanumeric returns the first alphanumeric unvalidated references found in a string.
-func (f *RenderizableReferenceFinder) FindAlphanumeric(content string) *RenderizableReference {
-	match := f.alphanumeric.find(content, globalVars().issueAlphanumericPattern.FindStringSubmatchIndex)
+func (f *RenderizableReferenceFinder) FindAlphanumeric(content string, start int) *RenderizableReference {
+	match := f.alphanumeric.find(content, start, globalVars().issueAlphanumericPattern.FindStringSubmatchIndex)
 	if match == nil {
 		return nil
 	}
 
-	action, location := findActionKeywords(util.UnsafeStringToBytes(content), match[2])
 	return &RenderizableReference{
-		Issue:          content[match[2]:match[3]],
-		RefLocation:    &RefSpan{Start: match[2], End: match[3]},
-		Action:         action,
-		ActionLocation: location,
-		IsPull:         false,
+		Issue:       content[match[2]:match[3]],
+		RefLocation: &RefSpan{Start: match[2] - start, End: match[3] - start},
 	}
 }
 

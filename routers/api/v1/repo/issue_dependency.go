@@ -12,6 +12,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
@@ -175,12 +176,12 @@ func CreateIssueDependency(ctx *context.APIContext) {
 
 	// and <Form> represents the dependency
 	form := web.GetForm[*api.IssueMeta](ctx)
-	dependency, dependencyPerm := getFormIssue(ctx, form)
+	dependency, _ := getFormIssue(ctx, form)
 	if ctx.Written() {
 		return
 	}
 
-	createIssueDependency(ctx, target, dependency, ctx.Repo.Permission, *dependencyPerm)
+	updateIssueDependency(ctx, target, dependency, ctx.Repo.Permission)
 	if ctx.Written() {
 		return
 	}
@@ -229,12 +230,12 @@ func RemoveIssueDependency(ctx *context.APIContext) {
 
 	// and <Form> represents the dependency
 	form := web.GetForm[*api.IssueMeta](ctx)
-	dependency, dependencyPerm := getFormIssue(ctx, form)
+	dependency, _ := getFormIssue(ctx, form)
 	if ctx.Written() {
 		return
 	}
 
-	removeIssueDependency(ctx, target, dependency, ctx.Repo.Permission, *dependencyPerm)
+	updateIssueDependency(ctx, target, dependency, ctx.Repo.Permission)
 	if ctx.Written() {
 		return
 	}
@@ -288,8 +289,6 @@ func GetIssueBlocks(ctx *context.APIContext) {
 	}
 
 	opts := utils.GetListOptions(ctx)
-	skip := (opts.Page - 1) * opts.PageSize
-	maxNum := opts.Page * opts.PageSize
 
 	deps, err := issue.BlockingDependencies(ctx)
 	if err != nil {
@@ -302,11 +301,7 @@ func GetIssueBlocks(ctx *context.APIContext) {
 	repoPerms := make(map[int64]access_model.Permission)
 	repoPerms[ctx.Repo.Repository.ID] = ctx.Repo.Permission
 
-	for i, depMeta := range deps {
-		if i < skip || i >= maxNum {
-			continue
-		}
-
+	for _, depMeta := range util.PaginateSlice(deps, opts.Page, opts.PageSize) {
 		// Get the permissions for this repository
 		// If the repo ID exists in the map, return the exist permissions
 		// else get the permission and add it to the map
@@ -379,7 +374,7 @@ func CreateIssueBlocking(ctx *context.APIContext) {
 		return
 	}
 
-	createIssueDependency(ctx, target, dependency, *targetPerm, ctx.Repo.Permission)
+	updateIssueDependency(ctx, target, dependency, *targetPerm)
 	if ctx.Written() {
 		return
 	}
@@ -431,7 +426,7 @@ func RemoveIssueBlocking(ctx *context.APIContext) {
 		return
 	}
 
-	removeIssueDependency(ctx, target, dependency, *targetPerm, ctx.Repo.Permission)
+	updateIssueDependency(ctx, target, dependency, *targetPerm)
 	if ctx.Written() {
 		return
 	}
@@ -463,72 +458,28 @@ func getFormIssue(ctx *context.APIContext, form *api.IssueMeta) (*issues_model.I
 			}
 			perm = &repoPerm
 		}
-		if !perm.HasAnyUnitAccessOrPublicAccess() { // check access before the issue lookup, so an inaccessible repo looks missing
+		if !perm.HasAnyUnitAccessOrPublicAccess() {
 			ctx.APIErrorNotFound()
 			return nil, nil
 		}
 	}
 
-	issue, err := issues_model.GetIssueByIndex(ctx, repo.ID, form.Index)
-	if issues_model.IsErrIssueNotExist(err) {
-		ctx.APIErrorNotFound()
-		return nil, nil
-	} else if err != nil {
-		ctx.APIErrorInternal(err)
-		return nil, nil
-	}
-	issue.Repo = repo
-	return issue, perm
+	return getIssueByIndexForDoer(ctx, repo, form.Index, perm), perm
 }
 
-func createIssueDependency(ctx *context.APIContext, target, dependency *issues_model.Issue, targetPerm, dependencyPerm access_model.Permission) {
-	if target.Repo.IsArchived || !target.Repo.IsDependenciesEnabled(ctx) {
-		// The target's repository doesn't have dependencies enabled
+func updateIssueDependency(ctx *context.APIContext, target, dependency *issues_model.Issue, targetPerm access_model.Permission) {
+	if target.Repo.IsArchived || !target.Repo.IsDependenciesEnabled(ctx) || !targetPerm.CanWriteIssuesOrPulls(target.IsPull) {
 		ctx.APIErrorNotFound()
 		return
 	}
 
-	if !targetPerm.CanWriteIssuesOrPulls(target.IsPull) {
-		// We can't write to the target
-		ctx.APIErrorNotFound()
-		return
+	var err error
+	if ctx.Req.Method == http.MethodDelete {
+		err = issues_model.RemoveIssueDependency(ctx, ctx.Doer, target, dependency, issues_model.DependencyTypeBlockedBy)
+	} else {
+		err = issues_model.CreateIssueDependency(ctx, ctx.Doer, target, dependency)
 	}
-
-	if !dependencyPerm.CanReadIssuesOrPulls(dependency.IsPull) {
-		// We can't read the dependency
-		ctx.APIErrorNotFound()
-		return
-	}
-
-	err := issues_model.CreateIssueDependency(ctx, ctx.Doer, target, dependency)
 	if err != nil {
 		ctx.APIErrorInternal(err)
-		return
-	}
-}
-
-func removeIssueDependency(ctx *context.APIContext, target, dependency *issues_model.Issue, targetPerm, dependencyPerm access_model.Permission) {
-	if target.Repo.IsArchived || !target.Repo.IsDependenciesEnabled(ctx) {
-		// The target's repository doesn't have dependencies enabled
-		ctx.APIErrorNotFound()
-		return
-	}
-
-	if !targetPerm.CanWriteIssuesOrPulls(target.IsPull) {
-		// We can't write to the target
-		ctx.APIErrorNotFound()
-		return
-	}
-
-	if !dependencyPerm.CanReadIssuesOrPulls(dependency.IsPull) {
-		// We can't read the dependency
-		ctx.APIErrorNotFound()
-		return
-	}
-
-	err := issues_model.RemoveIssueDependency(ctx, ctx.Doer, target, dependency, issues_model.DependencyTypeBlockedBy)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
 	}
 }

@@ -4,7 +4,6 @@
 package context
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -30,22 +29,17 @@ func TestCompareHeadRef(t *testing.T) {
 }
 
 func TestGetRefNameFromPath(t *testing.T) {
-	lookup := func(path string, refs ...string) (refName, treePath string, lookups int) {
-		repo := &Repository{}
-		refName = getRefNameFromPath(repo, path, func(name string) bool {
-			lookups++
-			return slices.Contains(refs, name)
-		})
-		return refName, repo.TreePath, lookups
-	}
+	lookups := 0
+	getRefNameFromPath(&Repository{}, strings.Repeat("/", 300)+strings.Repeat("a/", 300), func(_name string) bool {
+		lookups++
+		return false
+	})
+	assert.LessOrEqual(t, lookups, maxRefNameLengthInPath)
 
-	longRef := strings.Repeat("中", maxRefNameLengthInPath)
-	refName, treePath, _ := lookup(longRef+"/file.txt", longRef)
-	assert.Equal(t, longRef, refName)
-	assert.Equal(t, "file.txt", treePath)
-
-	for _, path := range []string{strings.Repeat("a/", 100000), strings.Repeat("/", 100000) + "a"} {
-		_, _, lookups := lookup(path)
-		assert.LessOrEqual(t, lookups, maxRefNameLengthInPath)
-	}
+	repo := &Repository{}
+	refName := strings.Repeat("é", maxRefNameLengthInPath-2) + "/x"
+	assert.Equal(t, refName, getRefNameFromPath(repo, "//"+refName+"/dir//file", func(candidate string) bool {
+		return candidate == refName
+	}))
+	assert.Equal(t, "dir//file", repo.TreePath)
 }

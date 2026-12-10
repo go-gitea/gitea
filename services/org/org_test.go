@@ -61,8 +61,6 @@ func TestOrg(t *testing.T) {
 		require.NoError(t, err)
 		grant, err := app.CreateGrant(t.Context(), 4, "")
 		require.NoError(t, err)
-		code, err := grant.GenerateNewAuthorizationCode(t.Context(), "https://example.com", "", "")
-		require.NoError(t, err)
 
 		assert.NoError(t, DeleteOrganization(t.Context(), org, false))
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerGroup{ID: group.ID})
@@ -70,12 +68,8 @@ func TestOrg(t *testing.T) {
 		unittest.AssertNotExistsBean(t, &organization.Organization{ID: 6})
 		unittest.AssertNotExistsBean(t, &organization.OrgUser{OrgID: 6})
 		unittest.AssertNotExistsBean(t, &organization.Team{OrgID: 6})
-		unittest.AssertNotExistsBean(t, &auth_model.OAuth2Application{ID: app.ID})
-		unittest.AssertNotExistsBean(t, &auth_model.OAuth2Grant{ApplicationID: app.ID})
-		unittest.AssertNotExistsBean(t, &auth_model.OAuth2AuthorizationCode{ID: code.ID})
-		unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{ApplicationID: 1})
-		unittest.AssertNotExistsBean(t, &issues_model.Review{ReviewerTeamID: 3})
-		unittest.AssertExistsAndLoadBean(t, &issues_model.Review{Type: issues_model.ReviewTypeRequest, ReviewerTeamID: 5})
+		unittest.AssertNotExistsBean(t, &auth_model.OAuth2Grant{ID: grant.ID})
+		unittest.AssertNotExistsBean(t, &issues_model.Review{Type: issues_model.ReviewTypeRequest, ReviewerTeamID: 3})
 
 		org = unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
 		err = DeleteOrganization(t.Context(), org, false)

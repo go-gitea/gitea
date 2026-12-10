@@ -119,4 +119,18 @@ func TestRetrieveRepoIssueMetaDataWithPrefill(t *testing.T) {
 			assert.Equal(t, base.JoinInt64s(tc.assigneeIDs, ","), data.AssigneesData.SelectedAssigneeIDs)
 		})
 	}
+
+	t.Run("tag selector", func(t *testing.T) {
+		ctx, _ := contexttest.MockContext(t, "/dummy")
+		contexttest.LoadUser(t, ctx, 2)
+		contexttest.LoadRepo(t, ctx, 1)
+
+		retrieveRepoIssueMetaData(ctx, ctx.Repo.Repository, nil, false)
+		require.False(t, ctx.Written())
+		assert.NotContains(t, ctx.Data, "Tags")
+
+		retrieveRepoIssueMetaDataWithPrefill(ctx, ctx.Repo.Repository, false)
+		require.False(t, ctx.Written())
+		assert.Contains(t, ctx.Data, "Tags")
+	})
 }

@@ -4,12 +4,14 @@
 package markup
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/regexplru"
 	"gitea.dev/modules/templates/vars"
@@ -21,7 +23,17 @@ import (
 )
 
 func ExpandExternalTrackerLinkFormat(format, ownerName, repoName, index string) (string, error) {
-	return vars.ExpandCurlyBrace(format, map[string]string{"user": ownerName, "repo": repoName, "index": index})
+	values := map[string]string{"user": ownerName, "repo": repoName, "index": index}
+	size := int64(len(format))
+	for key, value := range values {
+		if placeholder := "{" + key + "}"; len(value) > len(placeholder) {
+			size += int64(strings.Count(format, placeholder)) * int64(len(value)-len(placeholder))
+		}
+	}
+	if size > internal.MaxRenderedContentSize() {
+		return "", ErrRenderedContentTooLarge
+	}
+	return vars.ExpandCurlyBrace(format, values)
 }
 
 type RenderIssueIconTitleOptions struct {
@@ -118,23 +130,25 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 	crossLinkOnly := metas["markupAllowShortIssuePattern"] != "true"
 
 	var refFinder references.RenderizableReferenceFinder
-	var findExternal func(string) *references.RenderizableReference
+	var findExternal func(string, int) *references.RenderizableReference
 	switch style {
 	case IssueNameStyleAlphanumeric:
 		findExternal = refFinder.FindAlphanumeric
 	case IssueNameStyleRegexp:
 		if pattern, err := regexplru.UserCache().GetCompiled(metas["regexp"]); err == nil {
-			findExternal = func(content string) *references.RenderizableReference {
-				return refFinder.FindRegexp(content, pattern)
+			findExternal = func(content string, start int) *references.RenderizableReference {
+				return refFinder.FindRegexp(content, start, pattern)
 			}
 		}
 	}
 
 	next := node.NextSibling
+	content := node.Data
 	for node != nil && node != next {
-		ref := refFinder.FindNumeric(node.Data, prOnly, crossLinkOnly)
+		start := len(content) - len(node.Data)
+		ref := refFinder.FindNumeric(content, start, prOnly, crossLinkOnly)
 		if findExternal != nil {
-			if external := findExternal(node.Data); external != nil && (ref == nil || external.RefLocation.Start <= ref.RefLocation.Start) {
+			if external := findExternal(content, start); external != nil && (ref == nil || external.RefLocation.Start <= ref.RefLocation.Start) {
 				ref = external
 			}
 		}
@@ -147,12 +161,16 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 		refText := node.Data[ref.RefLocation.Start:ref.RefLocation.End]
 		if useExtTrackerLink && !ref.IsPull {
 			res, err := ExpandExternalTrackerLinkFormat(metas["externalTrackerLinkFormat"], metas["user"], metas["repo"], ref.Issue)
+			if errors.Is(err, ErrRenderedContentTooLarge) {
+				ctx.postProcessSize = internal.MaxRenderedContentSize() + 1
+				return
+			}
 			if err != nil {
 				// here we could just log the error and continue the rendering
 				log.Error("unable to expand template vars for ref %s, err: %v", ref.Issue, err)
 			}
-			if ctx.growPostProcessSize(int64(len(res))) {
-				return // the format can be long and one text node can hold any number of references
+			if ctx.postProcessSize += int64(len(res)); ctx.postProcessSize > internal.MaxRenderedContentSize() {
+				return
 			}
 
 			link = createLink(ctx, res, refText, "ref-issue ref-external-issue")
@@ -175,22 +193,13 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 			}
 		}
 
-		if ref.Action == references.XRefActionNone {
+		if !references.IsXrefActionable(ref, useExtTrackerLink) {
 			replaceContent(node, ref.RefLocation.Start, ref.RefLocation.End, link)
 			node = node.NextSibling.NextSibling
 			continue
 		}
 
-		// Decorate action keywords if actionable
-		var keyword *html.Node
-		if references.IsXrefActionable(ref, useExtTrackerLink) {
-			keyword = createKeyword(ctx, node.Data[ref.ActionLocation.Start:ref.ActionLocation.End])
-		} else {
-			keyword = &html.Node{
-				Type: html.TextNode,
-				Data: node.Data[ref.ActionLocation.Start:ref.ActionLocation.End],
-			}
-		}
+		keyword := createKeyword(ctx, node.Data[ref.ActionLocation.Start:ref.ActionLocation.End])
 		spaces := &html.Node{
 			Type: html.TextNode,
 			Data: node.Data[ref.ActionLocation.End:ref.RefLocation.Start],

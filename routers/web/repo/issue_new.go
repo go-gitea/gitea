@@ -35,7 +35,6 @@ import (
 	issue_service "gitea.dev/services/issue"
 )
 
-// canLoadTemplateFile allows issue template files to anyone creating issues, any other file needs code access
 func canLoadTemplateFile(ctx *context.Context, filename string) bool {
 	return ctx.Repo.Permission.CanRead(unit.TypeCode) ||
 		slices.Contains(IssueTemplateCandidates, filename) ||

@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"gitea.dev/modules/htmlutil"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/common"
 	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/public"
@@ -98,7 +97,7 @@ type RenderContext struct {
 	usedByRender bool
 
 	mentionLookups  *mentionLookups
-	postProcessSize int64 // approximate, link resolving can make it much larger than the input
+	postProcessSize int64
 
 	TocShowInSection TocShowInSectionType
 	TocHeadingItems  []*TocHeadingItem
@@ -262,47 +261,48 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 	}
 
 	finalProcessor := ctx.RenderInternal.Init(output, extraHeadHTML)
-	postProcessInput, rendererOutput := io.Pipe()
+	var rendererOutput io.Writer = finalProcessor
 	var pipeline errgroup.Group
-	var sanitizeErr error
-	var postProcessOutput io.WriteCloser = util.NopCloser{Writer: finalProcessor}
 	if !extOpts.SanitizerDisabled {
 		sanitizeInput, sanitizeOutput := io.Pipe()
-		postProcessOutput = sanitizeOutput
+		rendererOutput = sanitizeOutput
 		pipeline.Go(func() error {
-			sanitizeErr = SanitizeReader(sanitizeInput, renderer.Name(), finalProcessor)
-			_ = sanitizeInput.CloseWithError(sanitizeErr)
-			return sanitizeErr
+			err := SanitizeReader(sanitizeInput, renderer.Name(), finalProcessor)
+			_ = sanitizeInput.CloseWithError(err)
+			return err
 		})
 	}
 
-	pipeline.Go(func() (err error) {
-		defer func() {
-			if r := recover(); r != nil { // the HTTP handler's recovery doesn't cover this goroutine, a panic would crash the process
-				err = fmt.Errorf("RenderWithRenderer: panic in post-processing: %v\n%s", r, log.Stack(2))
+	if RendererNeedPostProcess(renderer) {
+		postProcessInput, postProcessWriter := io.Pipe()
+		postProcessOutput := rendererOutput
+		rendererOutput = postProcessWriter
+		pipeline.Go(func() error {
+			err := PostProcessDefault(ctx, postProcessInput, postProcessOutput)
+			_ = postProcessInput.CloseWithError(err)
+			if pipe, ok := postProcessOutput.(*io.PipeWriter); ok {
+				_ = pipe.Close()
 			}
-			_, _ = postProcessInput.CloseWithError(err), postProcessOutput.Close()
-		}()
-		if RendererNeedPostProcess(renderer) {
-			err = PostProcessDefault(ctx, postProcessInput, postProcessOutput)
-		} else {
-			_, err = io.Copy(postProcessOutput, postProcessInput)
-		}
-		return err
-	})
+			return err
+		})
+	}
 
 	defer func() {
-		_ = rendererOutput.CloseWithError(err)
+		if pipe, ok := rendererOutput.(*io.PipeWriter); ok {
+			_ = pipe.CloseWithError(err)
+		}
 		if pipelineErr := pipeline.Wait(); err == nil || errors.Is(pipelineErr, ErrRenderedContentTooLarge) {
 			err = pipelineErr
-		} else if errors.Is(sanitizeErr, ErrRenderedContentTooLarge) {
-			err = sanitizeErr
 		}
 		if err == nil {
 			err = finalProcessor.Close()
+		} else if !errors.Is(err, ErrRenderedContentTooLarge) {
+			if _, limitErr := finalProcessor.Write(nil); limitErr != nil { // the final processor retains its size error
+				err = limitErr
+			}
 		}
 	}()
-	err = io.ErrClosedPipe // A renderer panic must also close the pipe without flushing.
+	err = io.ErrClosedPipe // close without flushing if the renderer panics
 	return renderer.Render(ctx, input, rendererOutput)
 }
 

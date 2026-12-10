@@ -6,7 +6,6 @@ package rpm
 import (
 	"fmt"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -306,37 +305,37 @@ type UpdatePackage struct {
 
 type UpdateMerger struct {
 	Update      *Update
-	collections map[string]*Collection // by Collection.Short, the first one wins
+	collections map[string]*Collection
 	packages    container.Set[[5]string]
 }
 
-// NewUpdateMerger clones u's collections, so merging never appends into ones shared with the caller
+// NewUpdateMerger takes ownership of the update and its package lists.
 func NewUpdateMerger(u *Update) *UpdateMerger {
-	m := &UpdateMerger{Update: u, collections: map[string]*Collection{}, packages: container.Set[[5]string]{}}
-	u.PkgList = slices.Clone(u.PkgList)
-	for i, coll := range u.PkgList {
-		u.PkgList[i] = m.cloneCollection(coll)
-	}
-	return m
+	return &UpdateMerger{Update: u}
 }
 
-func (m *UpdateMerger) cloneCollection(coll *Collection) *Collection {
-	collCopy := *coll
-	collCopy.Packages = slices.Clone(coll.Packages)
-	if _, ok := m.collections[coll.Short]; !ok {
-		m.collections[coll.Short] = &collCopy
-		for _, pkg := range coll.Packages {
-			m.packages.Add([5]string{coll.Short, pkg.Name, pkg.Version, pkg.Release, pkg.Arch})
-		}
+func (m *UpdateMerger) indexCollection(coll *Collection) {
+	m.collections[coll.Short] = coll
+	for _, pkg := range coll.Packages {
+		m.packages.Add([5]string{coll.Short, pkg.Name, pkg.Version, pkg.Release, pkg.Arch})
 	}
-	return &collCopy
 }
 
 func (m *UpdateMerger) MergePkgList(pkgList []*Collection) {
+	if m.collections == nil {
+		m.collections = make(map[string]*Collection, len(m.Update.PkgList))
+		m.packages = container.Set[[5]string]{}
+		for _, coll := range m.Update.PkgList {
+			if _, ok := m.collections[coll.Short]; !ok {
+				m.indexCollection(coll)
+			}
+		}
+	}
 	for _, newColl := range pkgList {
 		existing, ok := m.collections[newColl.Short]
 		if !ok {
-			m.Update.PkgList = append(m.Update.PkgList, m.cloneCollection(newColl))
+			m.Update.PkgList = append(m.Update.PkgList, newColl)
+			m.indexCollection(newColl)
 			continue
 		}
 		for _, newPkg := range newColl.Packages {

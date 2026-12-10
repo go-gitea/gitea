@@ -267,8 +267,8 @@ func TestAuditLogUserEvents(t *testing.T) {
 	}
 
 	t.Run("EmailPrimaryAndActivate", func(t *testing.T) {
-		email := &user_model.EmailAddress{UID: 2, Email: "audit-primary@example.com", IsActivated: true}
-		require.NoError(t, user_model.InsertEmailAddress(t.Context(), email))
+		email, err := user_model.InsertEmailAddress(t.Context(), &user_model.EmailAddress{UID: 2, Email: "audit-primary@example.com", IsActivated: true})
+		require.NoError(t, err)
 
 		loginUser(t, "user2").MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/account/email", map[string]string{
 			"_method": "PRIMARY",

@@ -32,7 +32,6 @@ var templateDirCandidates = []string{
 	".gitlab/issue_template",
 }
 
-// IsTemplateFile returns whether the path names a possible issue template file inside one of the issue template directories
 func IsTemplateFile(filename string) bool {
 	return template.CouldBe(filename) && slices.Contains(templateDirCandidates, path.Dir(filename))
 }

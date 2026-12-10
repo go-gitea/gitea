@@ -64,9 +64,14 @@ func (ctx *preReceiveContext) assertCanWriteRef(refFullName git.RefName) bool {
 }
 
 func assertCanCreatePullRequest(ctx *gitea_context.PrivateContext, opts *private.HookOptions) bool {
-	canReadPullRequests := ctx.Repo.Permission.CanRead(unit.TypePullRequests)
+	perm := ctx.Repo.Permission
+	canReadPullRequests := perm.CanRead(unit.TypePullRequests)
 	if !canReadPullRequests || opts.IsWiki {
 		ctx.PrivateUserErrorf(http.StatusForbidden, "%s", util.Iif(canReadPullRequests, "Pull requests are not supported on the wiki.", "User permission denied for creating pull-request."))
+		return false
+	}
+	if ctx.Doer.ID <= 0 && !perm.CanWrite(unit.TypeCode) && !perm.CanWrite(unit.TypePullRequests) {
+		ctx.PrivateUserErrorf(http.StatusForbidden, "User permission denied for writing to pull-request.")
 		return false
 	}
 	return true

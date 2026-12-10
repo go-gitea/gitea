@@ -25,6 +25,7 @@ import (
 	"gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
 
 	"go.yaml.in/yaml/v4"
@@ -46,8 +47,7 @@ type RepositoryDumper struct {
 	pullrequestFile *os.File
 	reviewFiles     map[int64]*os.File
 
-	gitRepo     *git.Repository
-	prHeadCache map[string]string
+	gitRepo *git.Repository
 }
 
 // NewRepositoryDumper creates a gitea Uploader
@@ -61,7 +61,6 @@ func NewRepositoryDumper(ctx context.Context, baseDir, repoOwner, repoName strin
 		baseDir:      baseDir,
 		repoOwner:    repoOwner,
 		repoName:     repoName,
-		prHeadCache:  make(map[string]string),
 		commentFiles: make(map[int64]*os.File),
 		reviewFiles:  make(map[int64]*os.File),
 	}, nil
@@ -410,20 +409,12 @@ func (g *RepositoryDumper) CreateComments(_ context.Context, comments ...*base.C
 	return g.createItems(g.commentDir(), g.commentFiles, commentsMap)
 }
 
-func fetchForkPullHead(ctx context.Context, gitRepo *git.Repository, remotes map[string]string, pr *base.PullRequest, headOwner string) error {
-	remote, ok := remotes[pr.Head.CloneURL]
-	if !ok {
-		remote = headOwner
-		if !git.IsValidRefPattern(remote) {
-			remote = "head-pr-" + strconv.FormatInt(pr.Number, 10)
-		}
-		if err := gitRepo.AddRemote(ctx, remote, pr.Head.CloneURL, true); err != nil {
-			return fmt.Errorf("fetchForkPullHead: AddRemote[%s]: %w", remote, err)
-		}
-		remotes[pr.Head.CloneURL] = remote
+func fetchForkPullHead(ctx context.Context, gitRepo *git.Repository, pr *base.PullRequest) error {
+	refspec := "+" + pr.Head.Ref + ":" + pr.GetGitHeadRefName() // A mirror clone can contain a diverged pull ref.
+	if err := gitcmd.NewCommand("fetch", "--no-tags").AddDashesAndList(pr.Head.CloneURL, refspec).WithRepo(gitRepo).RunWithStderr(ctx); err != nil {
+		return util.SanitizeErrorCredentialURLs(err)
 	}
-	refspec := "+" + pr.Head.Ref + ":" + string(git.RefNameFromPullIndex(pr.Number))
-	return gitcmd.NewCommand("fetch", "--no-tags").AddDashesAndList(remote, refspec).WithRepo(gitRepo).RunWithStderr(ctx) // the mirror clone may hold a diverged pull ref
+	return nil
 }
 
 func (g *RepositoryDumper) handlePullRequest(ctx context.Context, pr *base.PullRequest) error {
@@ -492,18 +483,17 @@ func (g *RepositoryDumper) handlePullRequest(ctx context.Context, pr *base.PullR
 	}
 
 	if pr.Head.CloneURL != "" && pr.Head.Ref != "" {
-		if err := fetchForkPullHead(ctx, g.gitRepo, g.prHeadCache, pr, oldHeadOwnerName); err != nil {
+		if err := fetchForkPullHead(ctx, g.gitRepo, pr); err != nil {
 			log.Error("PR #%d in %s/%s unable to fetch head: %v", pr.Number, g.repoOwner, g.repoName, err)
 		}
 		pr.Head.Ref = git.SanitizeRefPattern(oldHeadOwnerName + "/" + pr.Head.Ref)
 
 		if pr.Head.SHA == "" {
-			headSha, err := g.gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
+			pr.Head.SHA, err = g.gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 			if err != nil {
 				log.Error("unable to get head SHA of local head for PR #%d from %s in %s/%s. Error: %v", pr.Number, pr.Head.Ref, g.repoOwner, g.repoName, err)
-				return nil
 			}
-			pr.Head.SHA = headSha
+			return nil
 		}
 	}
 

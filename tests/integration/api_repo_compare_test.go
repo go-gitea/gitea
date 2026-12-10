@@ -123,9 +123,8 @@ func TestAPIComparePublicOnlyToken(t *testing.T) {
 		MakeRequest(t, NewRequest(t, "GET", compareURL).AddTokenAuth(fullToken), http.StatusOK)
 
 		publicOnlyToken := getUserToken(t, user.Name, auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopePublicOnly)
-		hiddenFork := MakeRequest(t, NewRequest(t, "GET", compareURL).AddTokenAuth(publicOnlyToken), http.StatusNotFound)
-		missingFork := MakeRequest(t, NewRequest(t, "GET", compareBaseURL+"user4:"+pr.HeadBranch).AddTokenAuth(publicOnlyToken), http.StatusNotFound)
-		assert.Equal(t, missingFork.Body.String(), hiddenFork.Body.String())
+		MakeRequest(t, NewRequest(t, "GET", compareURL).AddTokenAuth(publicOnlyToken), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "GET", compareBaseURL+"user4:"+pr.HeadBranch).AddTokenAuth(publicOnlyToken), http.StatusNotFound)
 	})
 }
 

@@ -40,7 +40,6 @@ func TestRepoComment(t *testing.T) {
 `, rendered)
 		assert.True(t, helper.IsCommitIDExisting("65f1bf27bc3bf70f64657658635e66094edbcb4d"))
 		assert.False(t, helper.IsCommitIDExisting("65f1bf27bc"))
-		assert.Len(t, helper.commitChecker.commitCache, maxCommitIDChecks)
 	})
 
 	t.Run("AbsoluteAndRelative", func(t *testing.T) {

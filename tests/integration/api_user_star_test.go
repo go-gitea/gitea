@@ -84,11 +84,9 @@ func TestAPIStar(t *testing.T) {
 
 			for _, listCase := range []struct {
 				name, url, token string
-				isAdmin          bool
 			}{
-				{"GetStarredRepos", fmt.Sprintf("/api/v1/users/%s/starred", user), token, true},
-				{"GetMyStarredRepos", "/api/v1/user/starred", tokenWithUserScope, true},
-				{"GetOthersStarredRepos", fmt.Sprintf("/api/v1/users/%s/starred", user), getUserToken(t, "user4", auth_model.AccessTokenScopeReadUser), false},
+				{"GetStarredRepos", fmt.Sprintf("/api/v1/users/%s/starred", user), token},
+				{"GetMyStarredRepos", "/api/v1/user/starred", tokenWithUserScope},
 			} {
 				t.Run(listCase.name, func(t *testing.T) {
 					defer tests.PrintCurrentTest(t)()
@@ -103,9 +101,15 @@ func TestAPIStar(t *testing.T) {
 						repos := DecodeJSON(t, resp, []api.Repository{})
 						assert.Len(t, repos, 1)
 						assert.Equal(t, repo, repos[0].FullName)
-						assert.Equal(t, listCase.isAdmin, repos[0].Permissions.Admin)
 					}
 				})
+			}
+
+			if !testCase.disabled {
+				req := NewRequest(t, "GET", fmt.Sprintf("/api/v1/users/%s/starred", user)).AddTokenAuth(getUserToken(t, "user4", auth_model.AccessTokenScopeReadUser))
+				repos := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []api.Repository{})
+				require.Len(t, repos, 1)
+				assert.False(t, repos[0].Permissions.Admin)
 			}
 
 			t.Run("IsStarring", func(t *testing.T) {

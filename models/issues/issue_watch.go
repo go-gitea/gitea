@@ -97,7 +97,7 @@ func GetIssueWatchersIDs(ctx context.Context, issueID int64, watching bool) ([]i
 		Find(&ids)
 }
 
-// GetIssueWatchers returns the watchers of a given issue that are visible to the viewer, and their total
+// GetIssueWatchers returns visible watchers and their total count.
 func GetIssueWatchers(ctx context.Context, issueID int64, viewer *user_model.User, listOptions db.ListOptions) ([]*user_model.User, int64, error) {
 	sess := db.GetEngine(ctx).
 		Select("`user`.*").
@@ -105,16 +105,9 @@ func GetIssueWatchers(ctx context.Context, issueID int64, viewer *user_model.Use
 		And("`issue_watch`.is_watching = ?", true).
 		And("`user`.is_active = ?", true).
 		And("`user`.prohibit_login = ?", false).
-		And(user_model.IsUserVisibleToViewerCond(viewer)).
 		Join("INNER", "issue_watch", "`issue_watch`.user_id = `user`.id").
 		Asc("`user`.name", "`user`.id")
-
-	if listOptions.Page > 0 {
-		db.SetSessionPagination(sess, &listOptions)
-	}
-	users := make([]*user_model.User, 0, 8)
-	total, err := sess.FindAndCount(&users)
-	return users, total, err
+	return user_model.FindVisibleUsers(sess, viewer, listOptions)
 }
 
 // RemoveIssueWatchersByRepoID remove issue watchers by repoID

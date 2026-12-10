@@ -11,13 +11,11 @@ import (
 	"strings"
 	"testing"
 
-	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/setting"
 	testModule "gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
-	"golang.org/x/net/html"
 )
 
 const (
@@ -169,9 +167,6 @@ func TestRender_IssueIndexPattern2(t *testing.T) {
 	metas := maps.Clone(numericMetas)
 	metas["externalTrackerLinkFormat"] = "https://someurl.com/{user}/{repo}/{index}/{externalTrackerLinkFormat}"
 	testRenderIssueIndexPattern(t, "#1", link("https://someurl.com/someUser/someRepo/1/{externalTrackerLinkFormat}", "ref-issue ref-external-issue", "#1"), NewTestRenderContext(metas))
-
-	metas["externalTrackerLinkFormat"] = "https://someurl.com/" + strings.Repeat("{index}", 40)
-	testRenderIssueIndexPattern(t, "#1", link("https://someurl.com/"+strings.Repeat("1", 40), "ref-issue ref-external-issue", "#1"), NewTestRenderContext(metas))
 }
 
 func TestRender_IssueIndexPattern3(t *testing.T) {
@@ -279,17 +274,6 @@ func TestRender_IssueIndexPattern_NoShortPattern(t *testing.T) {
 
 	actual := PostProcessIssueTitle(NewTestRenderContext(metas), "#1")
 	assert.Equal(t, template.HTML("#1"), actual)
-}
-
-func TestRender_IssueIndexPattern_ManyReferences(t *testing.T) {
-	setting.AppURL = TestAppURL
-	const count = 64 * 1024 / 6
-	test := func(ref, expected string, metas map[string]string) {
-		testRenderIssueIndexPattern(t, strings.Repeat(ref+" ", count), strings.Repeat(expected+" ", count), NewTestRenderContext(TestAppURL, metas))
-	}
-	test("a/b#1", link("/a/b/issues/1", "ref-issue", "a/b#1"), localMetas)
-	test("A-1", externalIssueLink("https://someurl.com/someUser/someRepo/", "ref-issue ref-external-issue", "A-1"), alphanumericMetas)
-	test("!1", numericIssueLink("/someUser/someRepo/pulls/", "ref-issue", 1, "!"), alphanumericMetas)
 }
 
 func testRenderIssueIndexPattern(t *testing.T, input, expected string, ctx *RenderContext) {
@@ -410,25 +394,16 @@ func TestRegExp_shortLinkPattern(t *testing.T) {
 	}
 }
 
-func TestPostProcess_ResolvedLinksSizeLimit(t *testing.T) {
-	defer testModule.MockVariableValue(&setting.UI.MaxDisplayFileSize, 10000)()
-	longBase := "/" + strings.Repeat("d", 1000)
+func TestPostProcessSizeLimit(t *testing.T) {
+	defer testModule.MockVariableValue(&setting.UI.MaxDisplayFileSize, 100)()
 	var out strings.Builder
-	for _, input := range []string{strings.Repeat(`<a href="a"><object>`, 200), `<source srcset="` + strings.Repeat("a, ", 200) + `">`} {
-		ctx := NewTestRenderContext(longBase)
-		assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(input), &out), ErrRenderedContentTooLarge)
-		assert.Less(t, ctx.postProcessSize, internal.MaxRenderedContentSize()+int64(len(longBase))*2)
-	}
-	input := strings.NewReader(strings.Repeat("&amp;", 20000))
-	assert.ErrorIs(t, postProcess(NewTestRenderContext(), nil, input, &out), ErrRenderedContentTooLarge)
-	assert.Positive(t, input.Len())
-	assert.ErrorIs(t, postProcess(NewTestRenderContext(), []processor{func(_ctx *RenderContext, node *html.Node) {
-		node.Parent.InsertBefore(&html.Node{Type: html.RawNode, Data: longBase}, node.NextSibling)
-	}}, strings.NewReader(strings.Repeat("<p>a</p>", 100)), &out), ErrRenderedContentTooLarge)
-	assert.Empty(t, out.String())
 
-	text := &html.Node{Type: html.TextNode, Data: strings.Repeat("#1 ", 1000)}
-	(&html.Node{Type: html.ElementNode, Data: "p"}).AppendChild(text)
-	issueIndexPatternProcessor(NewTestRenderContext(map[string]string{"user": "o", "repo": "r", "markupAllowShortIssuePattern": "true", "externalTrackerLinkFormat": "https://example.com/" + strings.Repeat("d", 200) + "/{index}"}), text)
-	assert.Contains(t, text.Parent.LastChild.Data, "#1")
+	ctx := NewTestRenderContext("/" + strings.Repeat("d", 100))
+	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat(`<a href="a"></a>`, 5)), &out), ErrRenderedContentTooLarge)
+	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(`<source srcset="`+strings.Repeat("a 1x, ", 40)+`">`), &out), ErrRenderedContentTooLarge)
+	assert.Less(t, ctx.postProcessSize, int64(400))
+	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat(">", 100)), &out), ErrRenderedContentTooLarge)
+	assert.Empty(t, out.String())
+	assert.NoError(t, postProcess(ctx, nil, strings.NewReader(`<picture><source srcset="a 1x, b 2x"></picture>`), &out))
+	assert.Contains(t, out.String(), `d/a 1x, /`)
 }

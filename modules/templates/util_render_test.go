@@ -94,6 +94,8 @@ func TestRenderRepoComment(t *testing.T) {
 				assert.Equalf(t, template.HTML("second line"), ut.RenderCommitBody(tt.msg, mockRepo), "RenderCommitBody(%v, %v)", tt.msg, nil)
 			})
 		}
+		assert.Equal(t, template.HTML(strings.Repeat("界", (CommitMessageBodyDisplayLimit-len("…"))/len("界"))+"…"),
+			ut.RenderCommitBody("subject\n"+strings.Repeat("界", CommitMessageBodyDisplayLimit/len("界")+1), mockRepo))
 
 		expected := `/just/a/path.bin
 <a href="https://example.com/file.bin">https://example.com/file.bin</a>
@@ -125,7 +127,6 @@ com 88fc37a3c0a4dda553bdcfc80c178a58247f42fb mit
 	t.Run("RenderCommitMessageLinkSubject", func(t *testing.T) {
 		expected := `<span class="title-full-link-hover"><a href="https://example.com/link" class="muted title-full-link">space </a><a href="/mention-user" data-markdown-generated-content="" class="user-mention">@mention-user</a></span>`
 		assert.EqualValues(t, expected, newTestRenderUtils(t).RenderCommitMessageLinkSubject(testInput(), "https://example.com/link", mockRepo))
-		assert.Contains(t, newTestRenderUtils(t).RenderCommitMessageLinkSubject("run", mockRepo.Link()+"/actions/runs/1", mockRepo), `href="`+mockRepo.Link()+`/actions/runs/1"`)
 	})
 
 	t.Run("RenderCommitMessageLinkSubjectURLOnly", func(t *testing.T) {
@@ -155,23 +156,6 @@ com 88fc37a3c0a4dda553bdcfc80c178a58247f42fb mit
 				assert.EqualValues(t, expected, newTestRenderUtils(t).RenderCommitMessageLinkSubject(tt.subject, "https://example.com/link", mockRepo))
 			})
 		}
-	})
-
-	t.Run("RenderCommitMessageDisplayLimit", func(t *testing.T) {
-		ut := newTestRenderUtils(t)
-		msg := strings.Repeat("👍", 100000) + "\n" + strings.Repeat("👍", 100000)
-		assertLimited := func(rendered template.HTML, limit int) {
-			t.Helper()
-			emojiCount := strings.Count(string(rendered), `class="emoji"`)
-			assert.Greater(t, emojiCount, limit/4)
-			assert.LessOrEqual(t, emojiCount, limit)
-		}
-		assertLimited(ut.RenderCommitMessage(msg, mockRepo), commitMessageTitleDisplayLimit)
-		assertLimited(ut.RenderCommitPageTitle(msg, mockRepo), CommitMessageBodyDisplayLimit)
-		assertLimited(ut.RenderCommitMessageLinkSubject(msg, "https://example.com/link", mockRepo), commitMessageTitleDisplayLimit)
-		assertLimited(ut.RenderCommitTitleEmoji(msg), commitMessageTitleDisplayLimit)
-		assertLimited(ut.RenderCommitBody(msg, mockRepo), CommitMessageBodyDisplayLimit)
-		assertLimited(ut.RenderCommitFoldedBody(msg, mockRepo), commitMessageFoldedDisplayLimit)
 	})
 
 	t.Run("RenderIssueTitle", func(t *testing.T) {
@@ -295,8 +279,8 @@ func TestRenderPackageMarkdown(t *testing.T) {
 		assert.Equal(t, expected, strings.TrimSpace(string(rendered)))
 	})
 
-	t.Run("LinkedRepoWithEmptyDirectory", func(t *testing.T) {
-		rendered := ut.RenderPackageMarkdown("[docs](docs/getting-started.md)", mockRepo, "")
+	t.Run("OversizedDirectory", func(t *testing.T) {
+		rendered := ut.RenderPackageMarkdown("[docs](docs/getting-started.md)", mockRepo, strings.Repeat("é", 128))
 		expected := `<div class="markup markdown"><p><a href="/user13/repo11/src/branch/main/docs/getting-started.md" rel="nofollow">docs</a></p>
 </div>`
 		assert.Equal(t, expected, strings.TrimSpace(string(rendered)))

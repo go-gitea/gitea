@@ -183,9 +183,9 @@ func repoAssignment() func(ctx *context.APIContext) {
 		repo, err := repo_model.GetRepositoryByName(ctx, owner.ID, repoName)
 		if err != nil {
 			if repo_model.IsErrRepoNotExist(err) {
-				redirectRepoID, err := context.LookupRedirectRepo(ctx, ctx.Doer, owner.ID, repoName)
+				redirectRepo, err := context.LookupRedirectRepo(ctx, ctx.Doer, owner.ID, repoName)
 				if err == nil {
-					context.RedirectToRepo(ctx.Base, redirectRepoID)
+					context.RedirectToRepo(ctx.Base, redirectRepo)
 				} else if repo_model.IsErrRedirectNotExist(err) {
 					ctx.APIErrorNotFound()
 				} else {
@@ -243,10 +243,6 @@ func doerNeedTwoFactorAuth(ctx gocontext.Context, doer *user_model.User) (bool, 
 
 func reqPackageAccess(accessMode perm.AccessMode) func(ctx *context.APIContext) {
 	return func(ctx *context.APIContext) {
-		if ctx.Package.AccessMode < perm.AccessModeRead && !user_model.IsUserVisibleToViewer(ctx, ctx.Package.Owner, ctx.Doer) {
-			ctx.APIErrorNotFound("user not found") // same as a missing owner
-			return
-		}
 		if ctx.Package.AccessMode < accessMode {
 			ctx.APIError(http.StatusForbidden, "user should have specific permission or be a site admin")
 			return
@@ -729,28 +725,10 @@ func mustAllowPulls(ctx *context.APIContext) {
 }
 
 func mustEnableIssuesOrPulls(ctx *context.APIContext) {
-	if !ctx.Repo.Permission.CanRead(unit.TypeIssues) &&
-		!(ctx.Repo.Repository.CanEnablePulls() && ctx.Repo.Permission.CanRead(unit.TypePullRequests)) {
-		if ctx.Repo.Repository.CanEnablePulls() && log.IsTrace() {
-			if ctx.IsSigned {
-				log.Trace("Permission Denied: User %-v cannot read %-v and %-v in Repo %-v\n"+
-					"User in Repo has Permissions: %-+v",
-					ctx.Doer,
-					unit.TypeIssues,
-					unit.TypePullRequests,
-					ctx.Repo.Repository,
-					ctx.Repo.Permission)
-			} else {
-				log.Trace("Permission Denied: Anonymous user cannot read %-v and %-v in Repo %-v\n"+
-					"Anonymous user in Repo has Permissions: %-+v",
-					unit.TypeIssues,
-					unit.TypePullRequests,
-					ctx.Repo.Repository,
-					ctx.Repo.Permission)
-			}
-		}
-		ctx.APIErrorNotFound()
-		return
+	if ctx.Repo.Repository.CanEnablePulls() {
+		mustEnableUnit(unit.TypeIssues, unit.TypePullRequests)(ctx)
+	} else {
+		mustEnableUnit(unit.TypeIssues)(ctx)
 	}
 }
 
@@ -894,7 +872,7 @@ func verifyAuthWithOptionsAPI(options *common.VerifyOptions) func(ctx *context.A
 	return func(ctx *context.APIContext) {
 		// Check prohibit login users.
 		if ctx.IsSigned {
-			check := common.CheckSignedInUser(ctx.Base, ctx.Doer, nil)
+			check := common.CheckSignedInUser(ctx.Doer, nil)
 			if check.NeedActivateAccount {
 				ctx.JSON(http.StatusForbidden, map[string]string{"message": "This account is not activated."})
 				return

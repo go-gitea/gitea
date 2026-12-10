@@ -35,12 +35,12 @@ func GetTree(ctx *context.APIContext) {
 	//   required: true
 	// - name: recursive
 	//   in: query
-	//   description: show all directories and files, at most 100000 entries or 7 MiB, 'truncated' is true when cut
+	//   description: show all directories and files
 	//   required: false
 	//   type: boolean
 	// - name: page
 	//   in: query
-	//   description: page number; the 'truncated' field in the response will be true if there are still more items after this page or the recursive listing was cut
+	//   description: page number; the 'truncated' field in the response will be true if there are still more items after this page, false if the last page
 	//   required: false
 	//   type: integer
 	// - name: per_page

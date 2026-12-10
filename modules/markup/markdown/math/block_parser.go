@@ -52,30 +52,20 @@ func (b *blockParser) Open(parent ast.Node, reader text.Reader, pc parser.Contex
 		return nil, parser.NoChildren
 	}
 
-	node := NewBlock(dollars, pos)
-	contentStart := segment.Start - segment.Padding + pos + 2 // "line" starts with "segment.Padding" virtual spaces that are not in the source
-
-	// Now we need to check if the ending block is on the segment...
 	endBytes := giteaUtil.Iif(dollars, b.endBytesDollars, b.endBytesSquare)
 	idx := bytes.Index(line[pos+2:], endBytes)
+	trailingStart := min(pos+2+idx+len(endBytes), len(line))
+	if len(bytes.TrimLeft(line[trailingStart:], " \n")) != 0 {
+		return nil, parser.NoChildren
+	}
+
+	node := NewBlock(dollars, pos)
+	contentStart := segment.Start - segment.Padding + pos + 2 // the reader prepends virtual padding spaces
 	if idx >= 0 {
-		// for case: "$$ ... $$ any other text" (this case will be handled by the inline parser)
-		for i := pos + 2 + idx + 2; i < len(line); i++ {
-			if line[i] != ' ' && line[i] != '\n' {
-				return nil, parser.NoChildren
-			}
-		}
 		node.Lines().Append(text.NewSegment(contentStart, contentStart+idx))
 		node.Closed = true
 		node.Inline = true
 		return node, parser.Close | parser.NoChildren
-	}
-
-	// for case "\[ ... ]" (no close marker on the same line)
-	for i := pos + 2 + idx + 2; i < len(line); i++ {
-		if line[i] != ' ' && line[i] != '\n' {
-			return nil, parser.NoChildren
-		}
 	}
 
 	node.Lines().Append(text.NewSegment(contentStart, segment.Stop))
@@ -94,14 +84,12 @@ func (b *blockParser) Continue(node ast.Node, reader text.Reader, pc parser.Cont
 	if w < 4 {
 		endBytes := giteaUtil.Iif(block.Dollars, b.endBytesDollars, b.endBytesSquare)
 		if bytes.HasPrefix(line[pos:], endBytes) && util.IsBlank(line[pos+len(endBytes):]) {
-			if util.IsBlank(line[pos+len(endBytes):]) {
-				newline := giteaUtil.Iif(line[len(line)-1] != '\n', 0, 1)
-				reader.Advance(segment.Stop - segment.Start - newline + segment.Padding)
-				return parser.Close
-			}
+			newline := giteaUtil.Iif(line[len(line)-1] != '\n', 0, 1)
+			reader.Advance(segment.Stop - segment.Start - newline + segment.Padding)
+			return parser.Close
 		}
 	}
-	indent := min(pos, block.Indent) // the line's virtual padding spaces come first, only the rest is in the source
+	indent := min(pos, block.Indent) // virtual padding comes before source indentation
 	node.Lines().Append(text.NewSegmentPadding(segment.Start+max(indent-segment.Padding, 0), segment.Stop, max(segment.Padding-indent, 0)))
 	return parser.Continue | parser.NoChildren
 }

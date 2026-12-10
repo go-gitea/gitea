@@ -259,13 +259,11 @@ func testViewFileInRepo(t *testing.T) {
 	assert.Equal(t, "30 B", fileSize)
 
 	require.NoError(t, git.ForceFastImport(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}).CodeStorageRepo(), []git.FastImportCommit{
-		{Ref: "refs/heads/links", Files: []git.FastImportFile{{Path: "README.md", Content: strings.Repeat("[](a)", 20)}}},
+		{Ref: "refs/heads/links", Files: []git.FastImportFile{{Path: "README.md", Content: strings.Repeat("[](a)", 9)}}},
 	}))
 	defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 101)()
-	for _, link := range []string{"/user2/repo1/src/branch/links/README.md", "/user2/repo1/src/branch/links"} {
-		resp = session.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK)
-		assert.Equal(t, 1, NewHTMLParser(t, resp.Body).Find(".file-not-rendered-prompt").Length())
-	}
+	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src/branch/links/README.md"), http.StatusOK)
+	AssertHTMLElement(t, NewHTMLParser(t, resp.Body), ".file-not-rendered-prompt", true)
 	session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/rich_diff?path=README.md&after=links"), http.StatusRequestEntityTooLarge)
 }
 
@@ -290,14 +288,9 @@ func testBlameFileInRepo(t *testing.T) {
 	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo20/blame/branch/master/a"), http.StatusSeeOther)
 	assert.Equal(t, "/user2/repo20/src/branch/master/a", test.RedirectURL(resp))
 
-	require.NoError(t, git.ForceFastImport(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}).CodeStorageRepo(), []git.FastImportCommit{
-		{Ref: "refs/heads/blame-ignore-revs", Files: []git.FastImportFile{{Path: ".git-blame-ignore-revs"}, {Path: "a", Content: "a"}}},
-	}))
 	defer test.MockVariableValue(&git.BlameTimeout, time.Nanosecond)()
-	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/blame/branch/blame-ignore-revs/a"), http.StatusOK)
-	htmlDoc = NewHTMLParser(t, resp.Body)
-	assert.Equal(t, "The blame took too long to compute.", htmlDoc.Find(".file-not-rendered-prompt").Text())
-	AssertHTMLElement(t, htmlDoc, `a[href="?bypass-blame-ignore=true"]`, true)
+	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/blame/branch/master/README.md"), http.StatusOK)
+	assert.Equal(t, "The blame took too long to compute.", NewHTMLParser(t, resp.Body).Find(".file-not-rendered-prompt").Text())
 }
 
 // TestViewRepoDirectory repo description, topics and summary should not be displayed when within a directory

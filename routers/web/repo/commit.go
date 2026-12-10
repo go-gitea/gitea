@@ -101,18 +101,6 @@ func Commits(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplCommits)
 }
 
-// graphBranchRefs rejects values that git would evaluate as revision expressions
-func graphBranchRefs(branches []string) ([]string, error) {
-	branchRefs := make([]string, 0, len(branches))
-	for _, branchName := range branches {
-		if !git.IsValidRefPattern(branchName) {
-			return nil, util.NewInvalidArgumentErrorf("invalid branch %q", branchName)
-		}
-		branchRefs = append(branchRefs, util.Iif(strings.HasPrefix(branchName, "refs/"), branchName, git.BranchPrefix+branchName))
-	}
-	return branchRefs, nil
-}
-
 // Graph render commit graph - show commits from all branches.
 func Graph(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("repo.commit_graph")
@@ -128,10 +116,13 @@ func Graph(ctx *context.Context) {
 	branches := ctx.FormStrings("branch")
 	ctx.Data["SelectedBranches"] = branches
 
-	branchRefs, err := graphBranchRefs(branches)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+	branchRefs := make([]string, 0, len(branches))
+	for _, branchName := range branches {
+		if !git.IsValidRefPattern(branchName) {
+			ctx.ServerErrorAuto(util.NewInvalidArgumentErrorf("invalid branch %q", branchName))
+			return
+		}
+		branchRefs = append(branchRefs, util.Iif(strings.HasPrefix(branchName, "refs/"), branchName, git.BranchPrefix+branchName))
 	}
 
 	files := ctx.FormStrings("file")
@@ -417,7 +408,7 @@ func Diff(ctx *context.Context) {
 		ctx.Data["NoteCommit"] = noteLastCommit
 		ctx.Data["NoteAuthor"] = user_model.GetUserByGitAuthor(ctx, noteLastCommit)
 		rctx := renderhelper.NewRenderContextRepoComment(ctx, ctx.Repo.Repository, renderhelper.RepoCommentOptions{CurrentRefSubURL: "commit/" + util.PathEscapeSegments(commitID)})
-		htmlMessage := htmlutil.EscapeString(util.EllipsisDisplayString(note.BlobMessage.MessageUTF8(), templates.CommitMessageBodyDisplayLimit))
+		htmlMessage := htmlutil.EscapeString(note.BlobMessage.MessageUTF8())
 		ctx.Data["NoteRendered"] = markup.PostProcessCommitMessage(rctx, htmlMessage)
 	} else if !git.IsErrNotExist(err) {
 		log.Error("GetNote: %v", err)

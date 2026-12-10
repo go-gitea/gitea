@@ -147,7 +147,7 @@ func NewFootnote(ref []byte) *Footnote {
 // (PHP Markdown Extra) text.
 type FootnoteList struct {
 	ast.BaseBlock
-	refs map[string]*Footnote // label to its first definition
+	refs map[string]*Footnote
 	used []*Footnote
 }
 
@@ -280,8 +280,7 @@ func (s *footnoteParser) Parse(parent ast.Node, block text.Reader, pc parser.Con
 	if len(line) > 0 && line[0] == '!' {
 		pos++
 	}
-	// only "[^" and "![^" start a footnote link, otherwise every "!x^" would scan the rest of the line for a closure
-	if pos+1 >= len(line) || line[pos-1] != '[' || line[pos] != '^' {
+	if pos+1 >= len(line) || line[pos-1] != '[' || line[pos] != '^' { // avoid rescanning the line for unrelated "!" characters
 		return nil
 	}
 	list, _ := pc.Get(footnoteListKey).(*FootnoteList)

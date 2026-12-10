@@ -11,7 +11,10 @@ import (
 	org_model "gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
 	repo_service "gitea.dev/services/repository"
+
+	"xorm.io/builder"
 )
 
 func CanBlockUser(ctx context.Context, doer, blocker, blockee *user_model.User) bool {
@@ -133,45 +136,24 @@ func BlockUser(ctx context.Context, doer, blocker, blockee *user_model.User, not
 }
 
 func unstarRepos(ctx context.Context, starrer, repoOwner *user_model.User) error {
-	repos, err := repo_model.GetStarredRepos(ctx, &repo_model.StarredReposOptions{
-		ListOptions:    db.ListOptionsAll,
-		StarrerID:      starrer.ID,
-		RepoOwnerID:    repoOwner.ID,
-		IncludePrivate: true,
-		Actor:          repoOwner,
+	cond := builder.Eq{"owner_id": repoOwner.ID}.And(
+		repo_model.DoerTokenRepoCond(repoOwner),
+		builder.In("id", builder.Select("repo_id").From("star").Where(builder.Eq{"uid": starrer.ID})),
+	)
+	return db.Iterate(ctx, cond, func(ctx context.Context, repo *repo_model.Repository) error {
+		return repo_model.StarRepo(ctx, starrer, repo, false)
 	})
-	if err != nil {
-		return err
-	}
-
-	for _, repo := range repos {
-		if err := repo_model.StarRepo(ctx, starrer, repo, false); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 func unwatchRepos(ctx context.Context, watcher, repoOwner *user_model.User) error {
-	repos, _, err := repo_model.GetWatchedRepos(ctx, &repo_model.WatchedReposOptions{
-		ListOptions:    db.ListOptionsAll,
-		WatcherID:      watcher.ID,
-		RepoOwnerID:    repoOwner.ID,
-		IncludePrivate: true,
-		Actor:          repoOwner,
+	cond := builder.Eq{"owner_id": repoOwner.ID}.And(
+		repo_model.DoerTokenRepoCond(repoOwner),
+		builder.In("id", builder.Select("repo_id").From("watch").
+			Where(builder.Eq{"user_id": watcher.ID}.And(builder.Neq{"mode": repo_model.WatchModeDont}))),
+	)
+	return db.Iterate(ctx, cond, func(ctx context.Context, repo *repo_model.Repository) error {
+		return repo_model.WatchRepoAuto(ctx, watcher, repo, false)
 	})
-	if err != nil {
-		return err
-	}
-
-	for _, repo := range repos {
-		if err := repo_model.WatchRepoAuto(ctx, watcher, repo, false); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 func cancelRepositoryTransfers(ctx context.Context, doer, sender, recipient *user_model.User) error {
@@ -193,43 +175,40 @@ func cancelRepositoryTransfers(ctx context.Context, doer, sender, recipient *use
 }
 
 func unassignIssues(ctx context.Context, assignee, repoOwner *user_model.User) error {
-	issues, err := db.Find[issues_model.Issue](ctx, &issues_model.AssignedIssuesOptions{
-		ListOptions: db.ListOptionsAll,
+	assignedIssues := (&issues_model.AssignedIssuesOptions{
 		AssigneeID:  assignee.ID,
 		RepoOwnerID: repoOwner.ID,
-	})
-	if err != nil {
-		return err
-	}
-	if err := issues_model.IssueList(issues).LoadAssignees(ctx); err != nil {
-		return err
-	}
+	}).ToConds()
 
-	for _, issue := range issues {
-		if _, _, err := issues_model.ToggleIssueAssignee(ctx, issue, assignee, assignee.ID); err != nil {
+	var lastIssueID int64
+	for {
+		var issues issues_model.IssueList
+		if err := db.GetEngine(ctx).Where(assignedIssues.And(builder.Gt{"id": lastIssueID})).
+			Asc("id").Limit(setting.Database.IterateBufferSize).Find(&issues); err != nil {
 			return err
 		}
+		if len(issues) == 0 {
+			return nil
+		}
+		if err := issues.LoadAssignees(ctx); err != nil {
+			return err
+		}
+		for _, issue := range issues {
+			if _, _, err := issues_model.ToggleIssueAssignee(ctx, issue, assignee, assignee.ID); err != nil {
+				return err
+			}
+		}
+		lastIssueID = issues[len(issues)-1].ID
 	}
-
-	return nil
 }
 
 func removeCollaborations(ctx context.Context, repoOwner, collaborator *user_model.User) error {
-	opts := &repo_model.FindCollaborationOptions{CollaboratorID: collaborator.ID, RepoOwnerID: repoOwner.ID}
-	var repos []*repo_model.Repository
-	if err := db.GetEngine(ctx).Table("collaboration").Select("repository.*").
-		Join("INNER", "repository", "repository.id = collaboration.repo_id").
-		Where(opts.ToConds()).OrderBy(opts.ToOrders()).Find(&repos); err != nil {
-		return err
-	}
-
-	for _, repo := range repos {
-		if err := repo_service.DeleteCollaboration(ctx, repo, collaborator); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	cond := builder.Eq{"owner_id": repoOwner.ID}.And(
+		builder.In("id", builder.Select("repo_id").From("collaboration").Where(builder.Eq{"user_id": collaborator.ID})),
+	)
+	return db.Iterate(ctx, cond, func(ctx context.Context, repo *repo_model.Repository) error {
+		return repo_service.DeleteCollaboration(ctx, repo, collaborator)
+	})
 }
 
 func UnblockUser(ctx context.Context, doer, blocker, blockee *user_model.User) error {

@@ -71,22 +71,18 @@ func lfsTestRoundtripHandler(req *http.Request, pointer Pointer) *http.Response 
 	case "unknown-actions-map":
 		object.Actions = map[string]*Link{"unknown": {}}
 	case "too-many-objects":
-		batchResponse.Objects = []*ObjectResponse{{}, {}}
+		batchResponse.Objects = []*ObjectResponse{object, object}
 	case "oversized-response":
-		object.Actions = map[string]*Link{"download": {Href: strings.Repeat("a", 2*maxBatchResponseSizePerObject)}}
+		object.Actions = map[string]*Link{"download": {Href: strings.Repeat("a", 2*64*1024)}}
 	case "null-object":
 		batchResponse.Objects = []*ObjectResponse{nil}
 	case "unrequested-object":
 		object.Oid = "a"
-		object.Actions = map[string]*Link{"download": {Href: "https://lfs.io/download"}}
 	case "null-download-action":
 		object.Actions = map[string]*Link{"download": nil}
 	case "mismatched-size":
-		batchResponse.Transfer = ""
 		object.Size = 999
-		object.Actions = map[string]*Link{"download": {Href: "https://lfs.io/download"}}
-	case "null-upload-action":
-		object.Actions = map[string]*Link{"upload": nil}
+		object.Actions = map[string]*Link{"download": {}}
 	case "null-verify-action":
 		batchResponse.Transfer = ""
 		object.Actions = map[string]*Link{"upload": {Href: "https://lfs.io/upload"}, "verify": nil}
@@ -146,7 +142,6 @@ func TestHTTPClientTransfers(t *testing.T) {
 				{"https://upload-actions-map.io", ""},
 				{"https://verify-actions-map.io", "missing action 'upload'"},
 				{"https://unknown-actions-map.io", "missing action 'upload'"},
-				{"https://null-upload-action.io", "missing action 'upload'"},
 				{"https://null-verify-action.io", ""},
 			},
 		},
@@ -156,7 +151,7 @@ func TestHTTPClientTransfers(t *testing.T) {
 
 			hc := &http.Client{Transport: RoundTripFunc(func(req *http.Request) *http.Response {
 				if req.URL.Host == "lfs.io" {
-					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("dummy"))}
+					return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}
 				}
 				assert.Equal(t, "POST", req.Method)
 				assert.Equal(t, MediaType, req.Header.Get("Content-type"))

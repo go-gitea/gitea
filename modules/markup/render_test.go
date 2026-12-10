@@ -29,36 +29,28 @@ func TestRenderIFrame(t *testing.T) {
 
 type brokenPipeRenderer struct {
 	Renderer
-	chunk  string
-	writes int
+	options ExternalRendererOptions
 }
 
 func (brokenPipeRenderer) Name() string { return "broken-pipe" }
-func (renderer brokenPipeRenderer) Render(_ctx *RenderContext, _input io.Reader, output io.Writer) error {
-	for range renderer.writes {
-		if _, err := io.WriteString(output, renderer.chunk); err != nil {
-			break
-		}
-	}
+func (r brokenPipeRenderer) GetExternalRendererOptions() ExternalRendererOptions {
+	return r.options
+}
+
+func (brokenPipeRenderer) Render(_ctx *RenderContext, input io.Reader, output io.Writer) error {
+	_, _ = io.Copy(output, input)
 	return io.ErrClosedPipe
 }
 
-func TestRenderErrorsDoNotWrite(t *testing.T) {
+func TestRenderErrorDoesNotWrite(t *testing.T) {
 	defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 100)()
-	for _, test := range []struct {
-		name, chunk string
-		writes      int
-		wantErr     error
-	}{
-		{"Partial", "<p>aaaa</p>", 1, io.ErrClosedPipe},
-		{"Oversize", "<p>aaaa</p>", 100, ErrRenderedContentTooLarge},
-		{"OversizeAtEOF", strings.Repeat("a", 301), 1, ErrRenderedContentTooLarge},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			out := &httptest.ResponseRecorder{}
-			renderer := brokenPipeRenderer{chunk: test.chunk, writes: test.writes}
-			assert.ErrorIs(t, RenderWithRenderer(NewRenderContext(t.Context()), renderer, nil, out), test.wantErr)
-			assert.Zero(t, out.Code)
-		})
+	for _, options := range []ExternalRendererOptions{{}, {SanitizerDisabled: true}} {
+		out := &httptest.ResponseRecorder{}
+		render := func(content string) error {
+			return RenderWithRenderer(NewRenderContext(t.Context()), brokenPipeRenderer{options: options}, strings.NewReader(content), out)
+		}
+		assert.ErrorIs(t, render("<p>partial result</p>"), io.ErrClosedPipe)
+		assert.ErrorIs(t, render(strings.Repeat("x", 301)), ErrRenderedContentTooLarge)
+		assert.Zero(t, out.Code)
 	}
 }

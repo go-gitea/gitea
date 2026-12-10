@@ -5,6 +5,8 @@ package nuget
 
 import (
 	"encoding/xml"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -397,20 +399,20 @@ func createEntry(l *linkBuilder, pd *packages_model.PackageDescriptor, withNames
 
 func buildDependencyString(metadata *nuget_module.Metadata) string {
 	var b strings.Builder
-	for group, deps := range metadata.Dependencies {
-		for _, dep := range deps {
-			if b.Len() > 2*nuget_module.MaxNuspecFileSize { // ParseNuspecMetaData keeps new versions below this, older stored ones can repeat a huge framework
+	separator := ""
+	for _, group := range slices.Sorted(maps.Keys(metadata.Dependencies)) {
+		for _, dep := range metadata.Dependencies[group] {
+			if b.Len()+len(separator)+len(dep.ID)+len(dep.Version)+len(group)+2 > 2*nuget_module.MaxNuspecFileSize {
 				return b.String()
 			}
-			if b.Len() > 0 {
-				b.WriteByte('|')
-			}
 
+			b.WriteString(separator)
 			b.WriteString(dep.ID)
 			b.WriteByte(':')
 			b.WriteString(dep.Version)
 			b.WriteByte(':')
 			b.WriteString(group)
+			separator = "|"
 		}
 	}
 	return b.String()

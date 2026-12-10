@@ -50,7 +50,6 @@ func TestRenderHelperCodePreview(t *testing.T) {
 </div>
 `, string(htm))
 
-	ctx, _ = contexttest.MockContext(t, "/", contexttest.MockContextOption{Render: templates.PageRenderer()})
 	oneLine := opts
 	oneLine.LineStop = 0
 	htm, err = renderRepoFileCodePreview(ctx, oneLine)
@@ -71,27 +70,18 @@ func TestRenderHelperCodePreview(t *testing.T) {
 `, string(htm))
 
 	ctx, _ = contexttest.MockContext(t, "/", contexttest.MockContextOption{Render: templates.PageRenderer()})
+	defer test.MockVariableValue(&maxCodePreviewsPerRequest, 1)()
 	private := opts
 	private.OwnerName, private.RepoName = "user15", "big_test_private_1"
 	_, err = renderRepoFileCodePreview(ctx, private)
 	assert.ErrorIs(t, err, util.ErrPermissionDenied)
+	htm, err = renderRepoFileCodePreview(ctx, opts)
+	assert.NoError(t, err)
+	assert.Empty(t, htm)
 
-	t.Run("PerRequest", func(t *testing.T) {
-		defer test.MockVariableValue(&maxCodePreviewsPerRequest, 1)()
-		ctx, _ := contexttest.MockContext(t, "/", contexttest.MockContextOption{Render: templates.PageRenderer()})
-		failing := opts
-		failing.RepoName = "no-such-repo"
-		_, err := renderRepoFileCodePreview(ctx, failing)
-		assert.Error(t, err)
-		htm, err := renderRepoFileCodePreview(ctx, opts)
-		assert.NoError(t, err)
-		assert.Empty(t, htm)
-	})
-
-	t.Run("Size", func(t *testing.T) {
-		defer test.MockVariableValue(&maxCodePreviewSize, len("# repo1\n"))()
-		ctx, _ := contexttest.MockContext(t, "/")
-		_, err := renderRepoFileCodePreview(ctx, opts)
-		assert.ErrorIs(t, err, util.ErrContentTooLarge)
-	})
+	defer test.MockVariableValue(&maxCodePreviewOutputSize, len("# repo1\n"))()
+	ctx, _ = contexttest.MockContext(t, "/")
+	htm, err = renderRepoFileCodePreview(ctx, opts)
+	assert.ErrorIs(t, err, util.ErrContentTooLarge)
+	assert.Empty(t, htm)
 }

@@ -4,8 +4,10 @@
 package lfs
 
 import (
+	"bufio"
 	"cmp"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -22,7 +24,6 @@ import (
 	"gitea.dev/services/convert"
 )
 
-// listLocks caps even a missing or invalid limit so a request cannot load every lock.
 func listLocks(ctx *context.Context, repoID int64, cursor, limit int) (locks git_model.LFSLockList, next string, ok bool) {
 	if setting.LFS.LocksPagingNum > 0 && (limit <= 0 || limit > setting.LFS.LocksPagingNum) {
 		limit = setting.LFS.LocksPagingNum
@@ -126,7 +127,7 @@ func PostLockHandler(ctx *context.Context) {
 	ctx.Resp.Header().Set("Content-Type", lfs_module.MediaType)
 
 	var req api.LFSLockRequest
-	if err := decodeJSON(ctx.Req, &req); err != nil {
+	if err := decodeJSON(ctx.Req.Body, &req); err != nil {
 		log.Warn("Failed to decode lock request as json. Error: %v", err)
 		writeStatus(ctx, http.StatusBadRequest)
 		return
@@ -167,9 +168,18 @@ func VerifyLockHandler(ctx *context.Context) {
 
 	ctx.Resp.Header().Set("Content-Type", lfs_module.MediaType)
 
-	// git-lfs sends the cursor and the limit in the body, the query parameters are kept for compatibility
-	var req api.LFSLockVerifyRequest
-	if err := decodeJSON(ctx.Req, &req); err != nil && ctx.Req.ContentLength > 0 {
+	var req struct {
+		Cursor string `json:"cursor"`
+		Limit  int    `json:"limit"`
+	}
+	body := bufio.NewReader(ctx.Req.Body)
+	_, err := body.Peek(1)
+	if errors.Is(err, io.EOF) {
+		err = nil
+	} else if err == nil {
+		err = decodeJSON(body, &req)
+	}
+	if err != nil {
 		log.Warn("Failed to decode lock verify request as json. Error: %v", err)
 		writeStatus(ctx, http.StatusBadRequest)
 		return
@@ -206,7 +216,7 @@ func UnLockHandler(ctx *context.Context) {
 	ctx.Resp.Header().Set("Content-Type", lfs_module.MediaType)
 
 	var req api.LFSLockDeleteRequest
-	if err := decodeJSON(ctx.Req, &req); err != nil {
+	if err := decodeJSON(ctx.Req.Body, &req); err != nil {
 		log.Warn("Failed to decode lock request as json. Error: %v", err)
 		writeStatus(ctx, http.StatusBadRequest)
 		return

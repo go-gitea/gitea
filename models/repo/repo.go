@@ -227,9 +227,6 @@ func init() {
 
 // SanitizedOriginalURL returns a sanitized OriginalURL
 func (repo *Repository) SanitizedOriginalURL() string {
-	if repo.OriginalURL == "" {
-		return ""
-	}
 	u, _ := util.SanitizeURL(strings.TrimSpace(repo.OriginalURL))
 	return u
 }
@@ -682,10 +679,11 @@ func (repo *Repository) CloneLinkGeneral(ctx context.Context) (cl *CloneLink) {
 	return repo.cloneLink(ctx, nil /* no doer, use a general git user */, repo.Name)
 }
 
+// GetOriginalURLHostname returns the original URL's host without credentials.
 func (repo *Repository) GetOriginalURLHostname() string {
 	u, err := url.Parse(strings.TrimSpace(repo.OriginalURL))
 	if err != nil {
-		return "" // the raw value may contain credentials
+		return ""
 	}
 
 	return u.Host

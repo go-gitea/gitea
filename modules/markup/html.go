@@ -4,6 +4,7 @@
 package markup
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
 	"html/template"
@@ -112,7 +113,7 @@ func PostProcessDefault(ctx *RenderContext, input io.Reader, output io.Writer) e
 	return postProcess(ctx, procs, input, output)
 }
 
-// PostProcessHTMLNodes only processes the HTML nodes (resolve links, use camo proxy for media links, etc.), not the text contents.
+// PostProcessHTMLNodes resolves links in elements and leaves text nodes intact.
 func PostProcessHTMLNodes(ctx *RenderContext, input io.Reader, output io.Writer) error {
 	return postProcess(ctx, nil, input, output)
 }
@@ -310,16 +311,16 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 		}
 	}
 
-	// Render everything to buf.
+	writer := bufio.NewWriter(&internal.LimitWriter{Writer: output})
 	if ctx.TocShowInSection == TocShowInMain && len(ctx.TocHeadingItems) > 0 {
-		RenderTocHeadingItems(ctx, nil, output)
+		RenderTocHeadingItems(ctx, nil, writer)
 	}
 	for _, node := range newNodes {
-		if err := html.Render(output, node); err != nil {
+		if err := html.Render(writer, node); err != nil {
 			return fmt.Errorf("markup.postProcess: html.Render: %w", err)
 		}
 	}
-	return nil
+	return writer.Flush()
 }
 
 func approxNodeSize(node *html.Node) int64 {
@@ -333,19 +334,17 @@ func approxNodeSize(node *html.Node) int64 {
 	return int64(size)
 }
 
-func (ctx *RenderContext) growPostProcessSize(size int64) bool {
-	ctx.postProcessSize += size
-	return ctx.postProcessSize > internal.MaxRenderedContentSize()
-}
-
 func visitNode(ctx *RenderContext, procs []processor, node *html.Node, insideHeading bool) *html.Node {
 	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
-		return nil // stop visiting, "postProcess" reports the error
+		return nil
 	}
 	if node.Type != html.ElementNode {
 		if node.Type == html.TextNode {
 			for _, proc := range procs {
-				proc(ctx, node) // it might add siblings, or turn the node into an element with already resolved links
+				proc(ctx, node) // it might add siblings
+				if ctx.postProcessSize > internal.MaxRenderedContentSize() {
+					return nil
+				}
 			}
 		}
 		ctx.postProcessSize += approxNodeSize(node)
@@ -356,26 +355,27 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node, insideHea
 
 	next, visitChildren := node.NextSibling, true
 	if node.Data == atom.Span.String() && slices.Contains(node.Attr, ctx.RenderInternal.NodeSafeAttr("class", "emoji")) {
-		visitChildren = false // Reprocessing the emoji text would wrap it again indefinitely.
+		visitChildren = false // reprocessing emoji text would wrap it indefinitely
 	} else if node.Data == "code" || node.Data == "pre" || node.Data == "math" {
-		procs = nil // keep their text as is, but still visit the elements to proxy their media links
+		procs = nil
 	} else if node.Data == "img" {
 		next, visitChildren = visitNodeImg(ctx, node), false
 	} else if node.Data == "video" {
-		visitNodeVideo(ctx, node) // keep visiting the children, browsers also load the media in its fallback content
+		visitNodeVideo(ctx, node)
 	} else if node.Data == "source" {
 		next, visitChildren = visitNodePictureSource(ctx, node), false
 	} else if node.Data == "a" {
 		if procs != nil {
 			shortenCommitLink(ctx, node)
-			// only use emoji processors for the content in the "A" tag,
-			// because the content there is not processable, for example: the content is a commit id or a full URL.
 			procs = emojiProcessors
 		}
 		processNodeA(ctx, node)
 	}
 
-	ctx.postProcessSize += approxNodeSize(node) // before the children, so nested links can't all be resolved before the limit check
+	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
+		return nil
+	}
+	ctx.postProcessSize += approxNodeSize(node)
 	if visitChildren {
 		insideHeading = insideHeading || isHeadingTag(node)
 		for child := node.FirstChild; child != nil; {

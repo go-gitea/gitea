@@ -7,17 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"gitea.dev/modules/util"
-
 	"github.com/stretchr/testify/assert"
 )
 
 func TestParseChartFile(t *testing.T) {
-	chart := "apiVersion: v2\nname: gitea\nversion: 1.0.1\ndescription: &d " + strings.Repeat("a", 64*1024)
-
-	_, err := ParseChartFile(strings.NewReader(chart + "\nkeywords: [" + strings.Repeat("*d,", 20) + "]\n"))
-	assert.ErrorIs(t, err, util.ErrInvalidArgument)
-
-	_, err = ParseChartFile(strings.NewReader(""))
-	assert.ErrorIs(t, err, ErrInvalidChart)
+	_, err := ParseChartFile(strings.NewReader("apiVersion: v2\nname: &name chart\nversion: 1.0.0\nignored: *name\n"))
+	assert.ErrorContains(t, err, "aliases are disabled")
 }

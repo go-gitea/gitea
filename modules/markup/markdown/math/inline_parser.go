@@ -115,7 +115,7 @@ func (parser *inlineParser) Parse(parent ast.Node, block text.Reader, pc parser.
 
 	// Now look for an ending line
 	scanCost, _ := pc.Get(inlineScanCostKey).(int)
-	scanBudget := max(minInlineScanBudget, 4*len(block.Source())) // per-document budget of bytes compared by failed stop mark searches, which are quadratic on lines of unclosed start marks
+	scanBudget := max(minInlineScanBudget, 4*len(block.Source())) // repeated searches for closing marks can be quadratic
 	scanEnd := min(len(line), opener+(scanBudget-scanCost)/len(stopMark))
 	depth := 0
 	ender := -1

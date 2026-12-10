@@ -11,6 +11,7 @@ import (
 	"gitea.dev/models/unittest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestIssueWatch(t *testing.T) {
@@ -33,21 +34,18 @@ func TestIssueWatch(t *testing.T) {
 
 	t.Run("GetIssueWatchers", func(t *testing.T) {
 		for _, issueID := range []int64{1, 2, 5} {
-			users, total, err := issues_model.GetIssueWatchers(t.Context(), issueID, nil, db.ListOptions{})
+			users, _, err := issues_model.GetIssueWatchers(t.Context(), issueID, nil, db.ListOptions{})
 			assert.NoError(t, err)
 			assert.Empty(t, users)
-			assert.Zero(t, total)
 		}
 
-		assert.NoError(t, issues_model.CreateOrUpdateIssueWatch(t.Context(), 1, 7, true))
-		for page, userID := range []int64{1, 2} {
-			users, total, err := issues_model.GetIssueWatchers(t.Context(), 7, nil, db.ListOptions{Page: page + 1, PageSize: 1})
-			assert.NoError(t, err)
-			if assert.Len(t, users, 1) {
-				assert.Equal(t, userID, users[0].ID)
-			}
-			assert.EqualValues(t, 2, total)
-		}
+		require.NoError(t, issues_model.CreateOrUpdateIssueWatch(t.Context(), 1, 7, true))
+		require.NoError(t, issues_model.CreateOrUpdateIssueWatch(t.Context(), 31, 7, true))
+		users, total, err := issues_model.GetIssueWatchers(t.Context(), 7, nil, db.ListOptions{Page: 2, PageSize: 1})
+		require.NoError(t, err)
+		require.Len(t, users, 1)
+		assert.EqualValues(t, 2, users[0].ID)
+		assert.EqualValues(t, 2, total)
 	})
 
 	t.Run("CreateOrUpdateIssueWatch", func(t *testing.T) {

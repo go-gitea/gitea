@@ -126,7 +126,7 @@ func WriteTarCompression[WC io.WriteCloser, F func(io.Writer) WC](compression F,
 	return WriteTarEntries(compression, entries...)
 }
 
-// WriteTarEntries writes [name, content] entries in order, unlike WriteTarCompression it allows duplicate names
+// WriteTarEntries preserves entry order and allows duplicate names.
 func WriteTarEntries[WC io.WriteCloser, F func(io.Writer) WC](compression F, entries ...[2]string) *bytes.Buffer {
 	// TODO: to support xz.NewWriter which returns (*Writer, error), it needs a separate function due to the limit of Golang generic
 	buf := &bytes.Buffer{}

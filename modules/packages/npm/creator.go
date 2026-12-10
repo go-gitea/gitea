@@ -40,9 +40,8 @@ var (
 )
 
 const (
-	maxUploadDistTags            = 16          // npm clients publish with a single dist-tag, and each one costs a database transaction
-	maxReadmeSize                = 1024 * 1024 // the latest README is part of every packument response
-	maxRepositoryDirectoryLength = 255         // prepended to every relative README link on the package page
+	maxUploadDistTags = 16
+	maxReadmeSize     = 1024 * 1024
 )
 
 const RegexpNamePart = `[a-z0-9-][a-z0-9-._]*`
@@ -315,9 +314,6 @@ func parseUploadPackage(upload *packageUpload) (*Package, error) {
 		}
 
 		meta.Readme = util.TruncateStringBytes(meta.Readme, maxReadmeSize)
-		if len(meta.Repository.Directory) > maxRepositoryDirectoryLength {
-			meta.Repository.Directory = ""
-		}
 
 		// A string "bin" means a single executable named after the package.
 		if cmd, ok := meta.Bin[""]; ok && len(meta.Bin) == 1 {
@@ -443,7 +439,7 @@ func inspectTarball(data []byte) (hasShrinkwrap, hasInstallScript bool) {
 		case strings.HasSuffix(name, ".gyp"):
 			hasGypFile = true
 		case strings.HasSuffix(name, "/package.json"):
-			packageJSON.Reset() // a tarball can repeat an entry, extracting keeps the last one
+			packageJSON.Reset() // extraction uses the last occurrence of a repeated entry
 			_, _ = packageJSON.ReadFrom(io.LimitReader(tr, maxNpmPackageJSONBytes+1))
 		}
 	}
@@ -463,7 +459,8 @@ func validateName(name string) bool {
 }
 
 // PackageDeprecation is the result of parsing an npm deprecate request body.
-// Versions maps lowercase version strings to messages, with an empty message meaning "undeprecate".
+// Versions maps a version string to its deprecation message; an empty message
+// means "undeprecate".
 type PackageDeprecation struct {
 	PackageName string
 	Versions    map[string]string

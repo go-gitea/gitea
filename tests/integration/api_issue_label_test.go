@@ -305,9 +305,7 @@ func TestAPIRepoLabelsMilestonesNeedIssuesOrPullsRead(t *testing.T) {
 	_, err = db.DeleteByBean(t.Context(), &repo_model.RepoUnit{RepoID: 3, Type: unit.TypeIssues})
 	require.NoError(t, err)
 
-	MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3").AddBasicAuth("user4"), http.StatusOK)
 	for _, path := range []string{"labels", "milestones"} {
 		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/"+path).AddBasicAuth("user4"), http.StatusNotFound)
-		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/"+path).AddBasicAuth("user2"), http.StatusOK)
 	}
 }

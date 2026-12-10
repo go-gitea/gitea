@@ -125,24 +125,12 @@ func getIssueFromRef(ctx context.Context, repo *repo_model.Repository, index int
 	return issue, nil
 }
 
-const maxPushReferenceLookups = 1000 // a rewound branch can be pushed forward again without uploading anything
+const maxPushReferenceLookups = 1000 // Advancing a rewound branch can upload no objects.
 
-// UpdateIssuesCommit checks if issues are manipulated by commit message, lookups is shared by all branches of a push.
+// UpdateIssuesCommit checks if issues are manipulated by commit message.
 func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, commits []*repository.PushCommit, branchName string, lookups *int) error {
 	// Commits are appended in the reverse order.
-	commitRefs := make([][]references.IssueReference, 0, len(commits))
-	for _, c := range commits {
-		refs := container.FilterSlice(references.FindAllIssueReferences(c.Message), func(ref references.IssueReference) (references.IssueReference, bool) {
-			return ref, true
-		})
-		if *lookups+len(refs) > maxPushReferenceLookups {
-			log.Warn("Push to repository %s has more than %d issue references, the rest are ignored", repo.FullName(), maxPushReferenceLookups)
-			break
-		}
-		*lookups += len(refs)
-		commitRefs = append(commitRefs, refs)
-	}
-	for i, c := range slices.Backward(commits[:len(commitRefs)]) {
+	for _, c := range slices.Backward(commits) {
 		type markKey struct {
 			ID     int64
 			Action references.XRefAction
@@ -152,7 +140,13 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 		var refRepo *repo_model.Repository
 		var refIssue *issues_model.Issue
 		var err error
-		for _, ref := range commitRefs[i] {
+		for _, ref := range references.FindAllIssueReferences(c.Message) {
+			if *lookups >= maxPushReferenceLookups {
+				log.Warn("Push to repository %s has more than %d issue references, the rest are ignored", repo.FullName(), maxPushReferenceLookups)
+				return nil
+			}
+			*lookups++
+
 			// issue is from another repo
 			if len(ref.Owner) > 0 && len(ref.Name) > 0 {
 				refRepo, err = repo_model.GetRepositoryByOwnerAndName(ctx, ref.Owner, ref.Name)
@@ -168,7 +162,7 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 				refRepo = repo
 			}
 			if doer.ID <= 0 && refRepo.ID != repo.ID {
-				continue // every job token pushes as the Actions user, so it may only act on the pushed repo's issues
+				continue // Job tokens share the Actions user and are scoped to the pushed repo.
 			}
 			if refIssue, err = getIssueFromRef(ctx, refRepo, ref.Index); err != nil {
 				return err

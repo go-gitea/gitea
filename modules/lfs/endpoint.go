@@ -80,7 +80,7 @@ func endpointFromURL(rawurl string) *url.URL {
 	}
 }
 
-// must not fail for a missing path, callers resolve it before checking whether local paths are allowed
+// endpointFromLocalPath also resolves paths that do not exist on disk.
 func endpointFromLocalPath(path string) *url.URL {
 	var slash string
 	if abs, err := filepath.Abs(path); err == nil {

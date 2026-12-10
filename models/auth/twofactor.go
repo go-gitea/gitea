@@ -142,7 +142,7 @@ const (
 // return TwoFactorResultInvalid; exhausted attempts return TwoFactorResultTooManyAttempts.
 // All TOTP login surfaces must go through this helper.
 func (t *TwoFactor) ValidateAndConsumeTOTP(ctx context.Context, passcode string) (result TwoFactorResult, err error) {
-	passcode = strings.TrimSpace(passcode) // the replay check compares strings, which padding would defeat
+	passcode = strings.TrimSpace(passcode) // use the same normalized passcode for validation and replay checks
 	if passcode == "" {
 		// password-only Basic auth clients must not use up the attempts
 		return TwoFactorResultInvalid, nil

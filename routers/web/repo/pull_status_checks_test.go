@@ -4,7 +4,6 @@
 package repo
 
 import (
-	"strings"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -65,7 +64,6 @@ func TestGroupStatusChecks(t *testing.T) {
 	approvalData.groupStatuses([]*git_model.CommitStatus{{ID: 1, Context: "lint", State: commitstatus.CommitStatusSuccess}}, nil, nil, translation.MockLocale{})
 	assert.False(t, approvalData.AllPassed())
 	assert.Equal(t, "octicon-alert-fill", approvalData.StatusChecksSection(translation.MockLocale{}).StatusIcon)
-	assert.True(t, createRequiredContextMatcher("lint*")("lint"+strings.Repeat("x", 1024)))
 
 	assert.Equal(t, []statusCheckProgressSegment{
 		{StrokeClass: "tw-stroke-green", DashLength: 19, DashOffset: -2.5},

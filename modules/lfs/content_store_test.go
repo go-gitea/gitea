@@ -17,36 +17,44 @@ import (
 
 type readFullStorage struct {
 	storage.ObjectStorage
-	objects map[string]string
+	content string
 }
 
-func (s *readFullStorage) Save(path string, r io.Reader, size int64) (int64, error) {
+func (s *readFullStorage) Save(_path string, reader io.Reader, size int64) (int64, error) {
+	if size == 0 {
+		return 0, nil
+	}
 	buf := make([]byte, size+1)
-	if n, err := io.ReadFull(r, buf); int64(n) != size {
+	if n, err := io.ReadFull(reader, buf); int64(n) != size {
 		return 0, err
 	}
-	s.objects[path] = string(buf[:size])
+	s.content = string(buf[:size])
 	return size, nil
 }
 
-func (s *readFullStorage) Delete(path string) error {
-	delete(s.objects, path)
+func (s *readFullStorage) Delete(_path string) error {
+	s.content = ""
 	return nil
 }
 
 func TestContentStorePut(t *testing.T) {
-	content := "valid content"
+	const content = "valid content"
 	pointer, err := GeneratePointer(strings.NewReader(content))
 	require.NoError(t, err)
-	emptyPointer, err := GeneratePointer(strings.NewReader(""))
-	require.NoError(t, err)
-
-	store := &readFullStorage{objects: map[string]string{}}
+	store := &readFullStorage{}
 	contentStore := &ContentStore{ObjectStorage: store}
-	require.NoError(t, contentStore.Put(pointer, strings.NewReader(content)))
-	require.NoError(t, contentStore.Put(emptyPointer, strings.NewReader("")))
+
 	assert.ErrorIs(t, contentStore.Put(pointer, io.MultiReader(strings.NewReader(content), iotest.ErrReader(io.ErrUnexpectedEOF))), io.ErrUnexpectedEOF)
 	assert.ErrorIs(t, contentStore.Put(pointer, strings.NewReader("wrong content")), ErrHashMismatch)
-	assert.ErrorIs(t, contentStore.Put(Pointer{Oid: pointer.Oid, Size: 0}, strings.NewReader("")), ErrHashMismatch)
-	assert.Equal(t, map[string]string{pointer.RelativePath(): content, emptyPointer.RelativePath(): ""}, store.objects)
+	assert.Equal(t, content, store.content)
+	assert.ErrorIs(t, contentStore.Put(Pointer{Oid: pointer.Oid}, strings.NewReader("")), ErrHashMismatch)
+}
+
+func TestVerifyContent(t *testing.T) {
+	const content = "valid content"
+	pointer, err := GeneratePointer(strings.NewReader(content))
+	require.NoError(t, err)
+	require.NoError(t, VerifyContent(pointer, strings.NewReader(content)))
+	reader := io.MultiReader(strings.NewReader(content), strings.NewReader("extra"), iotest.ErrReader(io.ErrUnexpectedEOF))
+	assert.ErrorIs(t, VerifyContent(pointer, reader), ErrSizeMismatch)
 }

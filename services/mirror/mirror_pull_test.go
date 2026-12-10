@@ -4,10 +4,29 @@
 package mirror
 
 import (
+	"io"
+	"net/url"
+	"path/filepath"
+	"strings"
 	"testing"
 
+	git_model "gitea.dev/models/git"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/lfs"
+	"gitea.dev/modules/repository"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/storage"
+	"gitea.dev/modules/test"
+
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestMain(m *testing.M) {
+	unittest.MainTest(m, &unittest.TestOptions{SkipRepoFixtures: true})
+}
 
 func Test_checkRecoverableSyncError(t *testing.T) {
 	cases := []struct {
@@ -35,4 +54,40 @@ func Test_checkRecoverableSyncError(t *testing.T) {
 	for _, c := range cases {
 		assert.Equal(t, c.recoverable, checkRecoverableSyncError(c.message), "test case: %s", c.message)
 	}
+}
+
+func TestMirrorLFSRequiresRepoAssociation(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	lfsStorage, err := storage.NewLocalStorage(t.Context(), &setting.Storage{Path: t.TempDir()})
+	require.NoError(t, err)
+	defer test.MockVariableValue(&storage.LFS, lfsStorage)()
+	const content = "LFS test content"
+	pointer, err := lfs.GeneratePointer(strings.NewReader(content))
+	require.NoError(t, err)
+	require.NoError(t, lfs.NewContentStore().Put(pointer, strings.NewReader(content)))
+	_, err = git_model.NewLFSMetaObject(t.Context(), 1, pointer)
+	require.NoError(t, err)
+
+	source, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{{
+		Ref:   "refs/heads/main",
+		Files: []git.FastImportFile{{Path: "file.bin", Content: pointer.StringContent()}},
+	}})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(t.Context(), source)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+
+	remoteDir := t.TempDir()
+	remoteURL := &url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(remoteDir), "/")}
+	client, err := lfs.NewClientFromEndpoint(remoteURL.String(), "", nil)
+	require.NoError(t, err)
+	require.NoError(t, pushAllLFSObjects(t.Context(), 2, gitRepo, client))
+	require.NoDirExists(t, filepath.Join(remoteDir, "lfs"))
+
+	require.NoError(t, client.Upload(t.Context(), []lfs.Pointer{pointer}, func(lfs.Pointer, error) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader("bad test content")), nil
+	}))
+	require.ErrorIs(t, repository.StoreMissingLfsObjectsInRepository(t.Context(), &repo_model.Repository{ID: 2, DefaultBranch: "main"}, gitRepo, client), lfs.ErrHashMismatch)
+	_, err = git_model.GetLFSMetaObjectByOid(t.Context(), 2, pointer.Oid)
+	require.ErrorIs(t, err, git_model.ErrLFSObjectNotExist)
 }

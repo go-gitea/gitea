@@ -229,7 +229,7 @@ type WebhookForm struct {
 	WorkflowRun              bool
 	WorkflowJob              bool
 	Active                   bool
-	BranchFilter             string `binding:"MaxSize(1024);GlobPattern"`
+	BranchFilter             string `binding:"MaxSize(4000);GlobPattern"`
 	AuthorizationHeader      string
 	Secret                   string
 }

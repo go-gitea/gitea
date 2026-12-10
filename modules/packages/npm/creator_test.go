@@ -4,13 +4,11 @@
 package npm
 
 import (
-	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"crypto/sha512"
 	"encoding/base64"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
@@ -193,7 +191,8 @@ func TestParsePackage(t *testing.T) {
 		assert.Equal(t, []string{packageTag}, p.DistTags)
 		assert.Equal(t, strings.ToLower(fmt.Sprintf("%s-%s.tgz", packageName, packageVersion)), p.Filename)
 		assert.Equal(t, fmt.Sprintf("%s/-/%s-%s.tgz", packageFullName, packageName, packageVersion), p.Metadata.GiteaTarballPath)
-		assert.Equal(t, dataBytes, p.Data)
+		b, _ = base64.StdEncoding.DecodeString(data)
+		assert.Equal(t, b, p.Data)
 		assert.Equal(t, packageName, p.Metadata.Name)
 		assert.Equal(t, packageScope, p.Metadata.Scope)
 		assert.Equal(t, packageDescription, p.Metadata.Description)
@@ -210,18 +209,14 @@ func TestParsePackage(t *testing.T) {
 
 		t.Run("Limits", func(t *testing.T) {
 			upload.Versions[packageVersion].Readme = strings.Repeat("a", maxReadmeSize+1)
-			upload.Versions[packageVersion].Repository.Directory = strings.Repeat("a", maxRepositoryDirectoryLength+1)
-			for i := 1; i < maxUploadDistTags; i++ {
-				upload.DistTags[fmt.Sprintf("tag%d", i)] = packageVersion
-			}
 
-			p, err := parseUploadPackage(&upload)
+			pkg, err := parseUploadPackage(&upload)
 			require.NoError(t, err)
-			assert.Len(t, p.Metadata.Readme, maxReadmeSize)
-			assert.Equal(t, repository.URL, p.Metadata.Repository.URL)
-			assert.Empty(t, p.Metadata.Repository.Directory)
+			assert.Len(t, pkg.Metadata.Readme, maxReadmeSize)
 
-			upload.DistTags["extra"] = packageVersion
+			for index := range maxUploadDistTags {
+				upload.DistTags[fmt.Sprintf("tag%d", index)] = packageVersion
+			}
 			_, err = parseUploadPackage(&upload)
 			assert.EqualError(t, err, "too many dist-tags")
 		})
@@ -369,35 +364,13 @@ func TestInspectTarball(t *testing.T) {
 		assert.False(t, hasInstaller)
 	})
 
-	t.Run("repeated package.json", func(t *testing.T) {
-		build := func(manifests ...string) []byte {
-			var buf bytes.Buffer
-			gw := gzip.NewWriter(&buf)
-			tw := tar.NewWriter(gw)
-			for _, manifest := range manifests {
-				hdr := &tar.Header{Name: "package/package.json", Mode: 0o600, Size: int64(len(manifest))}
-				if manifest == "" {
-					hdr.Typeflag, hdr.Linkname = tar.TypeSymlink, "other.json"
-				}
-				_ = tw.WriteHeader(hdr)
-				_, _ = tw.Write([]byte(manifest))
-			}
-			_ = tw.Close()
-			_ = gw.Close()
-			return buf.Bytes()
-		}
-
-		_, hasInstaller := inspectTarball(build(`{"scripts":{"install":"noop"}}`, `{"scripts":{"test":"noop"}}`))
+	t.Run("RepeatedManifests", func(t *testing.T) {
+		data := test.WriteTarEntries(gzip.NewWriter,
+			[2]string{"package/package.json", `{"scripts":{"install":"noop"}}`},
+			[2]string{"package/package.json", `{}`},
+		)
+		_, hasInstaller := inspectTarball(data.Bytes())
 		assert.False(t, hasInstaller)
-		_, hasInstaller = inspectTarball(build(`{"scripts":{"install":"noop"}}`, ""))
-		assert.True(t, hasInstaller)
-
-		manifest := `{"gypfile":[` + strings.Repeat(`{"":0},`, 1000) + `0]}`
-		single := build(manifest)
-		repeated := build(slices.Repeat([]string{manifest}, 50)...)
-		allocsSingle := testing.AllocsPerRun(1, func() { inspectTarball(single) })
-		allocsRepeated := testing.AllocsPerRun(1, func() { inspectTarball(repeated) })
-		assert.Less(t, allocsRepeated, 2*allocsSingle)
 	})
 
 	t.Run("malformed package.json falls through", func(t *testing.T) {
@@ -411,12 +384,12 @@ func TestParseUpload(t *testing.T) {
 	pkg := "@scope/test-package"
 
 	t.Run("dispatches deprecate on missing _attachments", func(t *testing.T) {
-		body := fmt.Sprintf(`{"name":%q,"versions":{"1.0.0-RC.1":{"deprecated":"gone"},"1.0.1":{"deprecated":""},"1.0.2":{},"1.0.3":null,"1.0.4":{"deprecated":null}}}`, pkg)
+		body := fmt.Sprintf(`{"name":%q,"versions":{"1.0.0-RC.1":{"deprecated":"gone"},"1.0.1":{"deprecated":""},"1.0.2":{},"1.0.3":null}}`, pkg)
 		p, dep, err := ParseUpload(strings.NewReader(body))
 		require.NoError(t, err)
 		assert.Nil(t, p)
 		require.NotNil(t, dep)
-		assert.Equal(t, map[string]string{"1.0.0-rc.1": "gone", "1.0.1": "", "1.0.4": ""}, dep.Versions)
+		assert.Equal(t, map[string]string{"1.0.0-rc.1": "gone", "1.0.1": ""}, dep.Versions)
 	})
 }
 

@@ -34,6 +34,7 @@ func TestPullRequestCodeOwnersReview(t *testing.T) {
 	reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
 	requestedReviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 	team := unittest.AssertExistsAndLoadBean(t, &org_model.Team{ID: 2})
+	require.NoError(t, team.LoadUnits(t.Context()))
 	noPullsTeam := unittest.AssertExistsAndLoadBean(t, &org_model.Team{ID: 14})
 	require.NoError(t, org_model.AddTeamRepo(t.Context(), noPullsTeam.OrgID, noPullsTeam.ID, pr.Issue.RepoID))
 	_, err := db.Exec(t.Context(), "UPDATE team SET authorize = ? WHERE id = ?", perm.AccessModeNone, noPullsTeam.ID)

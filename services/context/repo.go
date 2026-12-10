@@ -434,36 +434,29 @@ func EarlyResponseForGoGetMeta(ctx *Context) {
 	ctx.PlainText(http.StatusOK, htmlMeta)
 }
 
-// LookupRedirectRepo returns the ID of the repository an old name redirects to, if the doer can access it
-func LookupRedirectRepo(ctx context.Context, doer *user_model.User, ownerID int64, repoName string) (int64, error) {
+func LookupRedirectRepo(ctx context.Context, doer *user_model.User, ownerID int64, repoName string, readUnits ...unit_model.Type) (*repo_model.Repository, error) {
 	redirectRepoID, err := repo_model.LookupRedirect(ctx, ownerID, repoName)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	repo, err := repo_model.GetRepositoryByID(ctx, redirectRepoID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	perm, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
 	if err != nil {
-		return 0, err
-	} else if !perm.HasAnyUnitAccessOrPublicAccess() {
-		return 0, repo_model.ErrRedirectNotExist{OwnerID: ownerID, RepoName: repoName}
+		return nil, err
 	}
-	return redirectRepoID, nil
+	if perm.CanReadAny(readUnits...) || len(readUnits) == 0 && perm.HasAnyUnitAccessOrPublicAccess() {
+		return repo, nil
+	}
+	return nil, repo_model.ErrRedirectNotExist{OwnerID: ownerID, RepoName: repoName}
 }
 
 // RedirectToRepo redirect to a differently-named repository
-func RedirectToRepo(ctx *Base, redirectRepoID int64) {
+func RedirectToRepo(ctx *Base, repo *repo_model.Repository) {
 	ownerName := ctx.PathParam("username")
 	previousRepoName := ctx.PathParam("reponame")
-
-	repo, err := repo_model.GetRepositoryByID(ctx, redirectRepoID)
-	if err != nil {
-		log.Error("GetRepositoryByID: %v", err)
-		ctx.HTTPError(http.StatusInternalServerError, "GetRepositoryByID")
-		return
-	}
 
 	redirectPath := strings.Replace(
 		ctx.Req.URL.EscapedPath(),
@@ -624,9 +617,9 @@ func repoAssignmentPrepareRepo(ctx *Context, data *repoAssignmentPrepareDataStru
 	repo, err := repo_model.GetRepositoryByName(ctx, ctx.Repo.Owner.ID, repoName)
 	if err != nil {
 		if repo_model.IsErrRepoNotExist(err) {
-			redirectRepoID, err := LookupRedirectRepo(ctx, ctx.Doer, ctx.Repo.Owner.ID, repoName)
+			redirectRepo, err := LookupRedirectRepo(ctx, ctx.Doer, ctx.Repo.Owner.ID, repoName)
 			if err == nil {
-				RedirectToRepo(ctx.Base, redirectRepoID)
+				RedirectToRepo(ctx.Base, redirectRepo)
 			} else if repo_model.IsErrRedirectNotExist(err) {
 				if ctx.FormString("go-get") == "1" {
 					EarlyResponseForGoGetMeta(ctx)
@@ -866,20 +859,22 @@ func RepoAssignment(ctx *Context) {
 
 const headRefName = "HEAD"
 
-const maxRefNameLengthInPath = 255 // bounds the ref name lookups per request path, branch and tag name columns are VARCHAR(255)
+const maxRefNameLengthInPath = 255 // Matches the branch and tag name column widths.
 
 func getRefNameFromPath(repo *Repository, path string, isExist func(string) bool) string {
-	refName := ""
-	parts := strings.Split(strings.TrimLeft(path, "/"), "/") // leading empty parts would not lengthen refName, so the length cap would not bound them
-	for i, part := range parts {
-		refName = strings.TrimPrefix(refName+"/"+part, "/")
+	path = strings.TrimLeft(path, "/")
+	end := 0
+	for part := range strings.SplitSeq(path, "/") {
+		end += len(part)
+		refName := path[:end]
 		if utf8.RuneCountInString(refName) > maxRefNameLengthInPath {
 			break
 		}
 		if isExist(refName) {
-			repo.TreePath = strings.Join(parts[i+1:], "/")
+			repo.TreePath = path[min(end+1, len(path)):]
 			return refName
 		}
+		end++
 	}
 	return ""
 }
@@ -1158,7 +1153,7 @@ func GitHookService() func(ctx *Context) {
 // canWriteAsMaintainer check if the doer can write to a branch as a maintainer
 func canWriteAsMaintainer(ctx *Context) bool {
 	if ctx.Doer == nil {
-		return false // never passes, and it would cost queries per path segment
+		return false
 	}
 	branchName := getRefNameFromPath(ctx.Repo, ctx.PathParam("*"), func(branchName string) bool {
 		return issues_model.CanMaintainerWriteToBranch(ctx, ctx.Repo.Permission, branchName, ctx.Doer)

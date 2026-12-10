@@ -576,11 +576,10 @@ func TestMarkdownLink(t *testing.T) {
 <a href="#user-content-foo" rel="nofollow">link3</a></p>
 `, string(result))
 
-	input = "https://example.com/__init__.py\n\n_Rename snake_case.py to foo_.py and bar_.py_"
+	input = "https://example.com/__init__.py"
 	result, err = markdown.RenderString(markup.NewTestRenderContext("/base", localMetas), input)
 	assert.NoError(t, err)
 	assert.Equal(t, `<p><a href="https://example.com/__init__.py" rel="nofollow">https://example.com/__init__.py</a></p>
-<p><em>Rename snake_case.py to foo</em>.py and bar_.py_</p>
 `, string(result))
 }
 

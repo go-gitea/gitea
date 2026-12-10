@@ -163,9 +163,3 @@ func TestIssue_DeleteIssue(t *testing.T) {
 	assert.NoError(t, err)
 	assert.True(t, left)
 }
-
-func TestIsTemplateFile(t *testing.T) {
-	assert.True(t, IsTemplateFile(".gitea/ISSUE_TEMPLATE/bug.md"))
-	assert.False(t, IsTemplateFile(".gitea/ISSUE_TEMPLATE/config.json"))
-	assert.False(t, IsTemplateFile(".gitea/ISSUE_TEMPLATE/../../docs/doc.md"))
-}

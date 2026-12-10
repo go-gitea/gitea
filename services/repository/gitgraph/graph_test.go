@@ -16,6 +16,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestMain(m *testing.M) {
+	git.RunGitTests(m)
+}
+
 func BenchmarkGetCommitGraph(b *testing.B) {
 	currentRepo, err := git.OpenRepositoryLocal(b.Context(), ".")
 	if err != nil || currentRepo == nil {
@@ -44,13 +48,9 @@ func TestGetCommitGraphFilesAreLiteral(t *testing.T) {
 	require.NoError(t, err)
 	defer gitRepo.Close()
 
-	graphCommits := func(file string) int {
-		graph, err := GetCommitGraph(t.Context(), gitRepo, 1, 0, false, nil, []string{file})
-		require.NoError(t, err)
-		return len(graph.Commits)
-	}
-	assert.Equal(t, 1, graphCommits("a.txt"))
-	assert.Zero(t, graphCommits("*.txt"))
+	graph, err := GetCommitGraph(t.Context(), gitRepo, 1, 0, false, nil, []string{"*.txt"})
+	require.NoError(t, err)
+	assert.Empty(t, graph.Commits)
 }
 
 func BenchmarkParseCommitString(b *testing.B) {

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/glob"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -18,6 +19,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestMain(m *testing.M) {
+	git.RunGitTests(m)
+}
 
 func fullWorkflowContent(part string) []byte {
 	return []byte(`
@@ -56,20 +61,19 @@ func TestReadWorkflowEventsStaticErrors(t *testing.T) {
 }
 
 func TestListWorkflowsInDirsLimits(t *testing.T) {
-	workflows := func(ref, content string, count int) git.FastImportCommit {
-		files := make([]git.FastImportFile, count)
-		for i := range files {
-			files[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%04d.yml", i), Content: content}
-		}
-		return git.FastImportCommit{Ref: ref, Files: files}
+	mixed := []git.FastImportFile{
+		{Path: ".gitea/workflows/dir.yml/README.md"},
+		{Path: ".gitea/workflows/submodule.yml", Mode: git.EntryModeCommit, Content: strings.Repeat("1", 40)},
+		{Path: ".gitea/workflows/workflow.yaml"},
+	}
+	tooMany := make([]git.FastImportFile, maxWorkflowFiles+1)
+	for i := range tooMany {
+		mixed = append(mixed, git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.txt", i)})
+		tooMany[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.yml", i)}
 	}
 	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
-		workflows("refs/heads/many", "on: push\n", maxWorkflowFiles+10),
-		workflows("refs/heads/large", strings.Repeat("#", 1024*1024), 20),
-		{Ref: "refs/heads/non-blobs", Files: []git.FastImportFile{
-			{Path: ".gitea/workflows/dir.yml/README.md"},
-			{Path: ".gitea/workflows/submodule.yml", Mode: git.EntryModeCommit, Content: strings.Repeat("1", 40)},
-		}},
+		{Ref: "refs/heads/mixed", Files: mixed},
+		{Ref: "refs/heads/too-many", Parent: ":1", Files: tooMany},
 	})
 	require.NoError(t, err)
 	gitRepo, err := git.OpenRepository(t.Context(), repo)
@@ -82,13 +86,41 @@ func TestListWorkflowsInDirsLimits(t *testing.T) {
 		return entries, err
 	}
 
-	for _, branch := range []string{"many", "large"} {
-		_, err := list(branch)
-		assert.ErrorIs(t, err, util.ErrUnprocessableContent, branch)
-	}
-	entries, err := list("non-blobs")
-	assert.NoError(t, err)
-	assert.Empty(t, entries)
+	entries, err := list("mixed")
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "workflow.yaml", entries[0].Name())
+	_, err = list("too-many")
+	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
+}
+
+func TestPathFilterBudget(t *testing.T) {
+	defer test.MockVariableValue(&setting.Actions.WorkflowDirs, []string{".gitea/workflows"})()
+	const changedPath, pattern = "README.md", "src/**"
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+		{Ref: "refs/heads/main", Files: []git.FastImportFile{{Path: ".gitea/workflows/test.yml", Content: string(fullWorkflowContent("on: {push: {paths: [" + pattern + "]}}"))}}},
+		{Ref: "refs/heads/main", Parent: ":1", Files: []git.FastImportFile{{Path: changedPath}}},
+	})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+	commit, err := gitRepo.GetBranchCommit(t.Context(), "main")
+	require.NoError(t, err)
+	payload := &api.PushPayload{Ref: "refs/heads/main", Before: commit.Parents[0].String()}
+	budget := glob.MatchBudget((len(pattern)+1)*(len(changedPath)+1) + 1)
+	matched, _, filtered, _, err := DetectWorkflows(t.Context(), gitRepo, commit, webhook_module.HookEventPush, payload, false, &budget)
+	require.NoError(t, err)
+	assert.Empty(t, matched)
+	assert.Len(t, filtered, 1)
+	assert.Equal(t, glob.MatchBudget(1), budget)
+
+	events, err := GetEventsFromContent(fullWorkflowContent("on: {push: {paths-ignore: [" + changedPath + "]}}"))
+	require.NoError(t, err)
+	matched, filtered = MatchScopedWorkflows(t.Context(), []*ParsedScopedWorkflow{{Events: events}}, commit.ID.String(), gitRepo, commit, webhook_module.HookEventPush, payload, &budget)
+	assert.Len(t, matched, 1)
+	assert.Empty(t, filtered)
+	assert.Zero(t, budget)
 }
 
 func TestIsWorkflow(t *testing.T) {
@@ -264,13 +296,6 @@ func TestDetectMatched(t *testing.T) {
 			expected:     detectNotApplicable,
 		},
 		{
-			desc:         "HookEventRelease(release) matches an activity type pattern over 255 bytes",
-			triggedEvent: webhook_module.HookEventRelease,
-			payload:      &api.ReleasePayload{Action: api.HookReleasePublished},
-			yamlOn:       "on:\n  release:\n    types: [\"" + strings.Repeat("*", 256) + "published\"]",
-			expected:     detectMatched,
-		},
-		{
 			desc:         "HookEventPackage(package) `created` action doesn't match GithubEventRegistryPackage(registry_package) with `updated` activity type",
 			triggedEvent: webhook_module.HookEventPackage,
 			payload:      &api.PackagePayload{Action: api.HookPackageCreated},
@@ -342,7 +367,8 @@ func TestDetectMatched(t *testing.T) {
 			evts, err := GetEventsFromContent(fullWorkflowContent(tc.yamlOn))
 			assert.NoError(t, err)
 			assert.Len(t, evts, 1)
-			assert.Equal(t, tc.expected, detectWorkflowMatch(t.Context(), &filterMatchers{}, nil, tc.commit, tc.triggedEvent, tc.payload, evts[0]))
+			budget := glob.DefaultMatchBudget
+			assert.Equal(t, tc.expected, detectWorkflowMatch(t.Context(), nil, tc.commit, tc.triggedEvent, tc.payload, evts[0], &budget))
 		})
 	}
 }

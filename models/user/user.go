@@ -290,14 +290,10 @@ func (u *User) MaxCreationLimit() int {
 // It ONLY checks the repo number LIMIT or whether owner user is real. If new checks are added, those functions should be revised.
 // TODO: the callers can only return ErrReachLimitOfRepo, need to fine tune to support other error types in the future.
 func (u *User) CanCreateRepoIn(owner *User) bool {
-	return u.canCreateRepoIn(owner, false)
-}
-
-func (u *User) canCreateRepoIn(owner *User, skipLimit bool) bool {
 	if u.ID <= 0 || owner.ID <= 0 {
 		return false // fake user like Ghost or Actions user
 	}
-	if u.IsAdmin || skipLimit {
+	if u.IsAdmin {
 		return true
 	}
 	limit := owner.MaxCreationLimit()
@@ -314,9 +310,12 @@ func (u *User) CanEditGitHook() bool {
 	return !setting.DisableGitHooks && (u.IsAdmin || u.AllowGitHook)
 }
 
-// CanForkRepoIn ONLY checks repository count limit or whether doer and owner are real users
+// CanForkRepoIn checks the repository limit and excludes system users.
 func (u *User) CanForkRepoIn(owner *User) bool {
-	return u.canCreateRepoIn(owner, setting.Repository.AllowForkWithoutMaximumLimit)
+	if setting.Repository.AllowForkWithoutMaximumLimit {
+		return u.ID > 0 && owner.ID > 0
+	}
+	return u.CanCreateRepoIn(owner)
 }
 
 // CanImportLocal returns true if user can migrate repository by local path.
@@ -378,7 +377,7 @@ func GetUserFollowing(ctx context.Context, u, viewer *User, listOptions db.ListO
 }
 
 func FindVisibleUsers(sess db.Session, viewer *User, opts db.ListOptions) ([]*User, int64, error) {
-	sess.And(IsUserVisibleToViewerCond(viewer))
+	sess.And(isUserVisibleToViewerCond(viewer))
 	capacity := 8
 	if opts.Page > 0 {
 		db.SetSessionPagination(sess, &opts)
@@ -1456,7 +1455,7 @@ func GetAdminUser(ctx context.Context) (*User, error) {
 	return &admin, nil
 }
 
-func IsUserVisibleToViewerCond(viewer *User) builder.Cond {
+func isUserVisibleToViewerCond(viewer *User) builder.Cond {
 	if DoerIsSiteAdminFullAccess(viewer) {
 		return builder.NewCond()
 	}

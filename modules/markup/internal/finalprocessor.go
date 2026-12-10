@@ -19,27 +19,39 @@ func MaxRenderedContentSize() int64 {
 	return setting.UI.MaxDisplayFileSize * 3
 }
 
+type LimitWriter struct {
+	Writer   io.Writer
+	size     int64
+	exceeded bool
+}
+
+func (w *LimitWriter) Write(data []byte) (int, error) {
+	if w.exceeded || int64(len(data)) > MaxRenderedContentSize()-w.size {
+		w.exceeded = true
+		return 0, ErrRenderedContentTooLarge
+	}
+	n, err := w.Writer.Write(data)
+	w.size += int64(n)
+	return n, err
+}
+
 type finalProcessor struct {
 	renderInternal *RenderInternal
 	extraHeadHTML  template.HTML
 
-	output   io.Writer
-	buf      bytes.Buffer
-	tooLarge bool
+	output io.Writer
+	buf    bytes.Buffer
+	limit  LimitWriter
 }
 
 func (p *finalProcessor) Write(data []byte) (int, error) {
-	// renderers can't bound the whole document, e.g.: a notebook renders each cell separately
-	if p.tooLarge || int64(p.buf.Len())+int64(len(data)) > MaxRenderedContentSize() {
-		p.tooLarge, p.buf = true, bytes.Buffer{}
-		return 0, ErrRenderedContentTooLarge
-	}
-	return p.buf.Write(data)
+	p.limit.Writer = &p.buf
+	return p.limit.Write(data)
 }
 
 func (p *finalProcessor) Close() error {
-	if p.tooLarge {
-		return ErrRenderedContentTooLarge // don't output the incomplete content
+	if p.limit.exceeded {
+		return ErrRenderedContentTooLarge
 	}
 	buf := p.buf.Bytes() // no streaming by design, detecting HTML needs the whole content
 	buf = bytes.ReplaceAll(buf, []byte(` data-attr-class="`+p.renderInternal.secureIDPrefix), []byte(` class="`))
@@ -47,6 +59,9 @@ func (p *finalProcessor) Close() error {
 	if p.extraHeadHTML != "" {
 		trimmed := bytes.TrimSpace(buf)
 		if len(trimmed) != 0 && trimmed[0] == '<' && trimmed[len(trimmed)-1] == '>' && bytes.Index(trimmed, []byte(`</`)) > 0 {
+			if int64(len(p.extraHeadHTML)) > MaxRenderedContentSize()-int64(len(buf)) {
+				return ErrRenderedContentTooLarge
+			}
 			const head = "<head>"
 			insertAt := 0
 			if pos := bytes.Index(buf, []byte(head)); pos >= 0 {

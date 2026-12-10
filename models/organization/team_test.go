@@ -77,6 +77,15 @@ func TestTeam_CanNonMemberReadMeta(t *testing.T) {
 	privateTeam := &organization.Team{OrgID: 3, Visibility: structs.VisibleTypePrivate}
 	test("private team, org member", privateTeam, org3, member, false)
 	test("private team, outsider", privateTeam, org3, outsider, false)
+
+	t.Run("repo team order and membership", func(t *testing.T) {
+		member := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+		memberTeam := &organization.Team{ID: 2, OrgID: 3, Visibility: structs.VisibleTypePrivate}
+		teams, err := organization.FilterVisibleRepoTeams(t.Context(), org3, member,
+			organization.TeamList{privateTeam, publicTeam, memberTeam, limitedTeam})
+		assert.NoError(t, err)
+		assert.Equal(t, organization.TeamList{publicTeam, memberTeam, limitedTeam}, teams)
+	})
 }
 
 func TestTeam_GetRepositories(t *testing.T) {

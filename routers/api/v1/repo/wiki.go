@@ -13,6 +13,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
@@ -276,17 +277,16 @@ func ListWikiPages(ctx *context.APIContext) {
 	}
 
 	opts := utils.GetListOptions(ctx)
-	skip := (opts.Page - 1) * opts.PageSize
-	maxNum := opts.Page * opts.PageSize
 
 	entries, err := commit.Tree().ListEntries(ctx, wikiRepo)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	pages := make([]*api.WikiPageMetaData, 0, len(entries))
-	for i, entry := range entries {
-		if i < skip || i >= maxNum || !entry.IsRegular() {
+	pageEntries := util.PaginateSlice(entries, opts.Page, opts.PageSize)
+	pages := make([]*api.WikiPageMetaData, 0, len(pageEntries))
+	for _, entry := range pageEntries {
+		if !entry.IsRegular() {
 			continue
 		}
 		c, err := wikiRepo.GetCommitByPath(ctx, entry.Name())

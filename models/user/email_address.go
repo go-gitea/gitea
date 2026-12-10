@@ -100,13 +100,16 @@ func (email *EmailAddress) BeforeInsert() {
 	}
 }
 
-func InsertEmailAddress(ctx context.Context, email *EmailAddress) error {
+func InsertEmailAddress(ctx context.Context, email *EmailAddress) (*EmailAddress, error) {
 	if isOthers, err := IsNoReplyEmailOfOtherUser(ctx, email.Email, email.UID); err != nil {
-		return err
+		return nil, err
 	} else if isOthers {
-		return ErrEmailAlreadyUsed{Email: email.Email}
+		return nil, ErrEmailAlreadyUsed{Email: email.Email}
 	}
-	return db.Insert(ctx, email)
+	if err := db.Insert(ctx, email); err != nil {
+		return nil, err
+	}
+	return email, nil
 }
 
 type ErrEmailInvalid string
@@ -325,8 +328,7 @@ func ChangeInactivePrimaryEmail(ctx context.Context, uid int64, oldEmailAddr, ne
 		return err
 	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
-		// updating the user row first serializes with ActivateUserWithPrimaryEmail, which may have activated the user meanwhile
-		cnt, err := db.GetEngine(ctx).Where(builder.Eq{"id": uid, "is_active": false}).Cols("rands").Update(&User{Rands: rands})
+		cnt, err := db.GetEngine(ctx).Where(builder.Eq{"id": uid, "is_active": false}).Cols("rands").Update(&User{Rands: rands}) // serialize email changes with activation
 		if err != nil {
 			return err
 		} else if cnt == 0 {
@@ -335,8 +337,8 @@ func ChangeInactivePrimaryEmail(ctx context.Context, uid int64, oldEmailAddr, ne
 		if _, err := db.GetEngine(ctx).Where(builder.Eq{"uid": uid, "lower_email": strings.ToLower(oldEmailAddr)}).Delete(&EmailAddress{}); err != nil {
 			return err
 		}
-		newEmail := &EmailAddress{UID: uid, Email: newEmailAddr}
-		if err := InsertEmailAddress(ctx, newEmail); err != nil {
+		newEmail, err := InsertEmailAddress(ctx, &EmailAddress{UID: uid, Email: newEmailAddr})
+		if err != nil {
 			return err
 		}
 		return MakeInactiveEmailPrimary(ctx, uid, newEmail.ID)
@@ -350,7 +352,7 @@ func ActivateUserWithPrimaryEmail(ctx context.Context, u *User) error {
 	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		cnt, err := db.GetEngine(ctx).Where(builder.Eq{"id": u.ID, "email": u.Email, "is_active": u.IsActive}).
-			Cols("is_active", "rands").Update(&User{IsActive: true, Rands: rands}) // is_active as when the code was verified, so a deactivation meanwhile isn't undone
+			Cols("is_active", "rands").Update(&User{IsActive: true, Rands: rands}) // leave a concurrently deactivated account inactive
 		if err != nil {
 			return err
 		} else if cnt == 0 {

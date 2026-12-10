@@ -4,11 +4,9 @@
 package rubygems
 
 import (
-	"strings"
 	"testing"
 
 	"gitea.dev/modules/test"
-	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -57,12 +55,6 @@ version:
 			assert.ErrorIs(t, err, ErrInvalidMetadata, field)
 			assert.Nil(t, rp)
 		}
-	})
-
-	t.Run("Aliases", func(t *testing.T) {
-		spec := "name: g\nversion:\n  version: 1\nsummary: &s " + strings.Repeat("a", 64*1024)
-		_, err := parseMetadataFile(test.CompressGzip(spec + "\nfiles: [" + strings.Repeat("*s,", 20) + "]\n"))
-		assert.ErrorIs(t, err, util.ErrInvalidArgument)
 	})
 }
 

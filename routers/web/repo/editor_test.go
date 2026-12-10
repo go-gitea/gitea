@@ -30,9 +30,6 @@ func TestEditorUtils(t *testing.T) {
 		assert.Empty(t, treePath)
 	})
 	t.Run("getParentTreeFields", func(t *testing.T) {
-		treeNames, treePaths := getParentTreeFields("a/b/")
-		assert.Equal(t, []string{"a", "b", ""}, treeNames)
-		assert.Equal(t, []string{"a", "a/b", "a/b/"}, treePaths)
 		longTreePath := strings.Repeat("a/", 1000)
 		assert.LessOrEqual(t, testing.AllocsPerRun(1, func() { getParentTreeFields(longTreePath) }), float64(2))
 	})

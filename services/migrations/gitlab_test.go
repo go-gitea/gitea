@@ -290,7 +290,6 @@ func TestGitlabDownloadRepo(t *testing.T) {
 			MergeCommitSHA: "",
 			ForeignIndex:   4,
 			Context:        gitlabIssueContext{IsMergeRequest: true},
-			HeadUntrusted:  true,
 		},
 		{
 			Number:     5,
@@ -327,9 +326,9 @@ func TestGitlabDownloadRepo(t *testing.T) {
 			MergeCommitSHA: "",
 			ForeignIndex:   3,
 			Context:        gitlabIssueContext{IsMergeRequest: true},
-			HeadUntrusted:  true,
 		},
 	}, prs)
+	assert.True(t, len(prs) > 0 && prs[0].HeadUntrusted)
 
 	rvs, err := downloader.GetReviews(ctx, &base.PullRequest{Number: 1, ForeignIndex: 1})
 	assert.NoError(t, err)

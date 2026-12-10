@@ -265,8 +265,7 @@ func NotificationSubscriptions(ctx *context.Context) {
 		}
 	}
 
-	// authoring or commenting subscribes to an issue and outlives the access to its repository
-	var repoCond builder.Cond
+	var repoCond builder.Cond // Subscriptions can outlive access to the repository.
 	if !ctx.Doer.IsAdmin {
 		repoCond = builder.Or(
 			builder.Eq{"issue.is_pull": false}.And(repo_model.UnitReadableRepositoryCondition(ctx.Doer, unit.TypeIssues)),

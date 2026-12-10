@@ -68,17 +68,15 @@ func TestUpdateIssuesCommit(t *testing.T) {
 	unittest.AssertExistsAndLoadBean(t, issueBean, "is_closed=1")
 	unittest.CheckConsistencyFor(t, &activities_model.Action{})
 
-	pushLookups := maxPushReferenceLookups - 3
+	pushLookups := maxPushReferenceLookups - 1
 	pushCommits = []*repository.PushCommit{
-		{Sha1: "bcdef0", Message: "#1 #1"},
-		{Sha1: "bcdef1", Message: "#10000 #1"},
-		{Sha1: "bcdef2", Message: "#1"},
+		{Sha1: "bcdef1", Message: "#1"},
+		{Sha1: "bcdef0", Message: "#1 #2"},
 	}
-	assert.NoError(t, UpdateIssuesCommit(t.Context(), user, repo, pushCommits, repo.DefaultBranch, &pushLookups))
-	assert.Equal(t, maxPushReferenceLookups, pushLookups)
-	for i, count := range []int{1, 1, 0} {
-		unittest.AssertCount(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, CommitSHA: pushCommits[i].Sha1, IssueID: 1}, count)
-	}
+	require.NoError(t, UpdateIssuesCommit(t.Context(), user, repo, pushCommits, repo.DefaultBranch, &pushLookups))
+	unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, CommitSHA: "bcdef0", IssueID: 1})
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, CommitSHA: "bcdef0", IssueID: 2})
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, CommitSHA: "bcdef1", IssueID: 1})
 
 	// Test that push to a non-default branch closes no issue.
 	pushCommits = []*repository.PushCommit{
@@ -300,18 +298,11 @@ func TestUpdateIssuesCommit_AnotherRepoNoPermission(t *testing.T) {
 	unittest.AssertNotExistsBean(t, commentBean2)
 	unittest.AssertNotExistsBean(t, issueBean, "is_closed=1")
 	unittest.CheckConsistencyFor(t, &activities_model.Action{})
-}
 
-func TestUpdateIssuesCommit_ActionsUserInPushedRepoOnly(t *testing.T) {
-	assert.NoError(t, unittest.PrepareTestDatabase())
-	_, err := db.GetEngine(t.Context()).In("id", 1, 7).Cols("poster_id").Update(&issues_model.Issue{PosterID: user_model.ActionsUserID})
+	_, err := db.GetEngine(t.Context()).ID(issueBean.ID).Cols("poster_id").Update(&issues_model.Issue{PosterID: user_model.ActionsUserID})
 	require.NoError(t, err)
-
-	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
-	pushCommits := []*repository.PushCommit{{Sha1: "abcdef5", Message: "close user2/repo1#1, close #2"}}
-	assert.NoError(t, UpdateIssuesCommit(t.Context(), user_model.NewActionsUser(), repo, pushCommits, repo.DefaultBranch, new(int)))
-	unittest.AssertNotExistsBean(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, IssueID: 1})
-	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 7}, "is_closed=1")
+	require.NoError(t, UpdateIssuesCommit(t.Context(), user_model.NewActionsUser(), repo, pushCommits[:1], repo.DefaultBranch, new(int)))
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, IssueID: issueBean.ID, PosterID: user_model.ActionsUserID})
 }
 
 func TestUpdateIssuesCommit_SelfReference(t *testing.T) {
