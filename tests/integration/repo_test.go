@@ -6,6 +6,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"slices"
@@ -637,6 +638,21 @@ func testViewCommit(t *testing.T) {
 	req.Header.Add("Accept", "text/html")
 	resp := MakeRequest(t, req, http.StatusNotFound)
 	assert.True(t, test.IsNormalPageCompleted(resp.Body.String()), "non-existing commit should render 404 page")
+}
+
+func TestRepoCommitsCountRecreatedBranch(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		session := loginUser(t, "user2")
+		commitsCount := func() string {
+			resp := session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src/branch/recreated"), http.StatusOK)
+			return NewHTMLParser(t, resp.Body).Find(`.repository-menu a[href$="/commits/branch/recreated"] b`).Text()
+		}
+		testAPICreateBranch(t, session, "user2", "repo1", "branch2", "recreated", http.StatusCreated)
+		assert.Equal(t, "3", commitsCount())
+		testAPIDeleteBranch(t, "recreated", http.StatusNoContent)
+		testAPICreateBranch(t, session, "user2", "repo1", "master", "recreated", http.StatusCreated)
+		assert.Equal(t, "1", commitsCount())
+	})
 }
 
 // TestGenerateRepository the test cannot succeed when moved as a unit test
