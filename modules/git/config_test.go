@@ -74,6 +74,7 @@ func TestSyncGitConfig(t *testing.T) {
 	assert.False(t, gitConfigContains("reflogExpire"))
 	assert.True(t, gitConfigContains("[uploadpackfilter \"sparse:oid\"]\n\tallow = false"))
 
+	defer test.MockVariableValue(&setting.Git.EnablePartialCloneSparseOid, true)()
 	setting.GitConfig.Options["sync-test.cfg-key-a"] = "CfgValA"
 	setting.GitConfig.Options["core.commitgraph"] = "false"
 	assert.NoError(t, syncGitConfig(t.Context()))
@@ -81,4 +82,5 @@ func TestSyncGitConfig(t *testing.T) {
 	assert.True(t, gitConfigContains("cfg-key-a = CfgValA"))
 	assert.False(t, gitConfigContains("commitGraph"))        // builtin default config can be overridden
 	assert.True(t, gitConfigContains("commitgraph = false")) // git config key is case-insensitive
+	assert.True(t, gitConfigContains("[uploadpackfilter \"sparse:oid\"]\n\tallow = true"))
 }
