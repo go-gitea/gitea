@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/setting"
 )
 
@@ -34,9 +35,9 @@ func camoHandleLink(link string) string {
 	if setting.Camo.Enabled {
 		link = strings.TrimSpace(link) // the sanitizer trims it too, so the browser loads the trimmed link
 		absLink := link
-		if strings.HasPrefix(link, "//") {
+		if httplib.IsSchemeRelativeURL(link) {
 			appScheme, _, _ := strings.Cut(setting.AppURL, "//")
-			absLink = appScheme + link
+			absLink = appScheme + "//" + link[2:]
 		}
 		lnkURL, err := url.Parse(absLink)
 		if err != nil && !strings.HasPrefix(absLink, "data:") || // browsers still load some unparsable links, and the sanitizer doesn't check "srcset"

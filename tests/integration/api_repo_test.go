@@ -12,8 +12,6 @@ import (
 	"time"
 
 	auth_model "gitea.dev/models/auth"
-	"gitea.dev/models/db"
-	"gitea.dev/models/organization"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
@@ -27,7 +25,6 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestAPIRepoFixtureReads(t *testing.T) {
@@ -601,14 +598,12 @@ func TestAPIRepoTransfer(t *testing.T) {
 		{ctxUserID: 2, newOwner: "org3", teams: &[]int64{2}, expectedStatus: http.StatusAccepted},
 		// Cannot start transfer to an existing repo
 		{ctxUserID: 2, newOwner: "org3", teams: nil, expectedStatus: http.StatusUnprocessableEntity},
-		{ctxUserID: 2, newOwner: "org6", teams: &[]int64{13}, expectedStatus: http.StatusUnprocessableEntity},
+		{ctxUserID: 2, newOwner: "org17", teams: &[]int64{8}, expectedStatus: http.StatusForbidden},
 		// Start transfer, repo is now in pending transfer mode
 		{ctxUserID: 2, newOwner: "org6", teams: nil, expectedStatus: http.StatusCreated},
 	}
 
 	defer tests.PrepareTestEnv(t)()
-	_, err := db.GetEngine(t.Context()).ID(13).Cols("visibility").Update(&organization.Team{Visibility: api.VisibleTypePublic})
-	require.NoError(t, err)
 
 	// create repo to move
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})

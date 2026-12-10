@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -116,7 +117,7 @@ func (repo *Repository) GetTagWithID(ctx context.Context, idStr, name string) (*
 
 // GetTagInfos returns the tags sorted by time and their total, page 0 returns all tags without messages and signatures
 func (repo *Repository) GetTagInfos(ctx context.Context, page, pageSize int) ([]*Tag, int, error) {
-	tags, err := repo.getTagInfosByRefPatterns(ctx, false, "refs/tags")
+	tags, err := repo.getTagInfosByRefPatterns(ctx, tagInfoFields, "-*creatordate", "refs/tags")
 	if err != nil {
 		return nil, 0, err
 	}
@@ -135,7 +136,8 @@ func (repo *Repository) GetTagInfos(ctx context.Context, page, pageSize int) ([]
 		refNames[i] = TagPrefix + tag.Name
 		tagIndexes[tag.Name] = i
 	}
-	tagsWithContents, err := repo.getTagInfosByRefPatterns(ctx, true, refNames...)
+	// the contents budget follows the page order of sortTagsByTime
+	tagsWithContents, err := repo.getTagInfosByRefPatterns(ctx, slices.Concat(tagInfoFields, []string{"contents", "contents:signature"}), "-creatordate", refNames...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -149,14 +151,12 @@ func (repo *Repository) GetTagInfos(ctx context.Context, page, pageSize int) ([]
 
 var tagInfosMaxContentsSize = 16 * 1024 * 1024 // bounds the memory of one tag list page
 
-// withContents adds messages and signatures and drops the tags beyond tagInfosMaxContentsSize
-func (repo *Repository) getTagInfosByRefPatterns(ctx context.Context, withContents bool, refPatterns ...string) ([]*Tag, error) {
-	// Generally, refname:short should be equal to refname:lstrip=2 except core.warnAmbiguousRefs is used to select the strict abbreviation mode.
-	// https://git-scm.com/docs/git-for-each-ref#Documentation/git-for-each-ref.txt-refname
-	fields := []string{"objecttype", "refname:lstrip=2", "object", "objectname", "creator", "committerdate:unix", "*committerdate:unix"}
-	if withContents {
-		fields = append(fields, "contents", "contents:signature")
-	}
+// Generally, refname:short should be equal to refname:lstrip=2 except core.warnAmbiguousRefs is used to select the strict abbreviation mode.
+// https://git-scm.com/docs/git-for-each-ref#Documentation/git-for-each-ref.txt-refname
+var tagInfoFields = []string{"objecttype", "refname:lstrip=2", "object", "objectname", "creator", "committerdate:unix", "*committerdate:unix"}
+
+// getTagInfosByRefPatterns drops the tags whose "contents" exceed tagInfosMaxContentsSize
+func (repo *Repository) getTagInfosByRefPatterns(ctx context.Context, fields []string, sortKey string, refPatterns ...string) ([]*Tag, error) {
 	forEachRefFmt := foreachref.NewFormat(fields...)
 
 	var tags []*Tag
@@ -165,7 +165,7 @@ func (repo *Repository) getTagInfosByRefPatterns(ctx context.Context, withConten
 	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
 	defer stdoutReaderClose()
 	err := cmd.AddOptionFormat("--format=%s", forEachRefFmt.Flag()).
-		AddOptionFormat("--sort=%s", util.Iif(withContents, "-creatordate", "-*creatordate")). // with contents, the budget follows the page order of sortTagsByTime
+		AddOptionFormat("--sort=%s", sortKey).
 		AddDynamicArguments(refPatterns...).
 		WithRepo(repo).
 		WithPipelineFunc(func(context gitcmd.Context) error {

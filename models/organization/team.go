@@ -123,7 +123,7 @@ func (t *Team) CanNonMemberReadMeta(ctx context.Context, org, doer *user_model.U
 	}
 }
 
-func (t *Team) CanUserChangeRepos(ctx context.Context, doer *user_model.User) (bool, error) {
+func (t *Team) IsMemberOrOrgOwner(ctx context.Context, doer *user_model.User) (bool, error) {
 	if doer.IsAdmin {
 		return true, nil
 	}

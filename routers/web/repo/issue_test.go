@@ -326,12 +326,10 @@ func TestIssuePagesRequireCodeAccess(t *testing.T) {
 		}
 	}
 
-	ctx := mockIssueContext(false, "POST user2/repo1/issues/new?template-file=README.md")
-	web.SetForm(ctx, &forms.CreateIssueForm{Title: "template-file", Content: "content"})
-	NewIssuePost(ctx)
-	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: 1, Title: "template-file", Content: "content"})
+	assert.True(t, canLoadTemplateFile(mockIssueContext(true, "user2/repo1/issues/new"), "README.md"))
+	assert.False(t, canLoadTemplateFile(mockIssueContext(false, "user2/repo1/issues/new"), "README.md"))
 
-	ctx = mockIssueContext(false, "POST user2/repo1/pull/3/target_branch")
+	ctx := mockIssueContext(false, "POST user2/repo1/pull/3/target_branch")
 	ctx.Repo.Permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypePullRequests}}, perm.AccessModeWrite)
 	ctx.SetPathParam("index", "3")
 	UpdatePullRequestTarget(ctx)

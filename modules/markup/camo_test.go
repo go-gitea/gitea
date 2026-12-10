@@ -35,7 +35,9 @@ func TestCamoHandleLink(t *testing.T) {
 	test("https://testimages.org/img.jpg")
 	setting.Camo.Always = true
 	test("https://image.proxy/tkdlvmqpbIr7SjONfHNgEU622y0/aHR0cHM6Ly90ZXN0aW1hZ2VzLm9yZy9pbWcuanBn")
-	assert.Equal(t, camoHandleLink("https://testimages.org/img.jpg"), camoHandleLink("\n//testimages.org/img.jpg"))
+	for _, link := range []string{"\n//testimages.org/img.jpg", `\\testimages.org/img.jpg`, `/\testimages.org/img.jpg`, `\/testimages.org/img.jpg`} {
+		assert.Equal(t, camoHandleLink("https://testimages.org/img.jpg"), camoHandleLink(link), "link = %q", link)
+	}
 	assert.Equal(t, CamoEncode("https://testimages.org/img%zz.jpg"), camoHandleLink("https://testimages.org/img%zz.jpg"))
 	assert.Equal(t, "https://image.proxy/mac/url", camoHandleLink("https://image.proxy/mac/url"))
 	assert.Equal(t,

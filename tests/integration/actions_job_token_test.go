@@ -394,12 +394,11 @@ jobs:
 func TestActionsJobTokenPermissions(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	t.Run("WriteIssue", TestActionsJobTokenPermissionsWriteIssue)
-	t.Run("PostingNeedsTokenPermission", func(t *testing.T) {
+	t.Run("IssuesAndPullsNeedTokenPermission", func(t *testing.T) {
 		forkToken := createActionTask(t, 1, true).Token
 		review := &structs.CreatePullReviewOptions{Event: structs.ReviewStateComment, Body: "review"}
-		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls/2").AddTokenAuth(forkToken), http.StatusOK)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls/2").AddTokenAuth(forkToken), http.StatusNotFound)
 		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues/1/comments", &structs.CreateIssueCommentOption{Body: "comment"}).AddTokenAuth(forkToken), http.StatusNotFound)
-		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/2/reviews", review).AddTokenAuth(forkToken), http.StatusNotFound)
 		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/2/reviews", review).AddTokenAuth(createActionTaskWithPermission(t, 1, unit_model.TypePullRequests, perm.AccessModeRead).Token), http.StatusOK)
 	})
 }

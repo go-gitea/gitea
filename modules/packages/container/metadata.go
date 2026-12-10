@@ -95,15 +95,15 @@ const maxJSONElements = 10000 // every decoded JSON value costs far more memory 
 var ErrJSONTooManyElements = util.NewInvalidArgumentErrorf("JSON document exceeds %d elements", maxJSONElements)
 
 func DecodeManifest(r io.Reader, v any) error {
-	err := decodeJSON(packages.NewLimitedReader(r, MaxManifestSize), false, v)
+	err := decodeJSON(json.NewLimitedDecoder(packages.NewLimitedReader(r, MaxManifestSize), maxJSONElements), v)
 	if json.IsDecodeError(err) {
 		return util.NewInvalidArgumentErrorf("manifest is invalid: %v", err)
 	}
 	return err
 }
 
-func decodeJSON(r io.Reader, caseInsensitive bool, v any) error {
-	err := json.NewLimitedDecoder(r, caseInsensitive, maxJSONElements).Decode(v)
+func decodeJSON(decoder json.Decoder, v any) error {
+	err := decoder.Decode(v)
 	if errors.Is(err, json.ErrTooManyElements) {
 		return ErrJSONTooManyElements
 	}
@@ -143,7 +143,7 @@ func parseOCIImageConfig(r io.Reader) (*Metadata, error) {
 	}
 	// FIXME: JSON-KEY-CASE: here seems a abuse of the case-insensitive decoding feature, spec is case-sensitive
 	// https://github.com/opencontainers/image-spec/blob/main/schema/config-schema.json
-	if err := decodeJSON(r, true, &image); err != nil {
+	if err := decodeJSON(json.NewLimitedDecoderCaseInsensitive(r, maxJSONElements), &image); err != nil {
 		return nil, err
 	}
 
@@ -197,7 +197,7 @@ func parseOCIImageConfig(r io.Reader) (*Metadata, error) {
 
 func parseHelmConfig(r io.Reader) (*Metadata, error) {
 	var config helm.Metadata
-	if err := decodeJSON(r, false, &config); err != nil {
+	if err := decodeJSON(json.NewLimitedDecoder(r, maxJSONElements), &config); err != nil {
 		return nil, err
 	}
 

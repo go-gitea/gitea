@@ -5,6 +5,7 @@ package base
 
 import (
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"golang.org/x/text/collate"
@@ -51,12 +52,15 @@ func naturalSortTrimZeros(num string) string {
 	return num[i:]
 }
 
+var naturalSortCollators = sync.Pool{New: func() any { return collate.New(language.English, collate.Numeric) }}
+
 // NaturalSortCompare compares two strings so that they could be sorted in natural order
 func NaturalSortCompare(s1, s2 string) (ret int) {
 	// There is a bug in Golang's collate package: https://github.com/golang/go/issues/67997
 	// text/collate: CompareString(collate.Numeric) returns wrong result for "0.0" vs "1.0" #67997
 	// So we need to handle the number parts by ourselves
-	c := collate.New(language.English, collate.Numeric)
+	c, _ := naturalSortCollators.Get().(*collate.Collator)
+	defer naturalSortCollators.Put(c)
 	pos1, pos2 := 0, 0
 	for pos1 < len(s1) && pos2 < len(s2) {
 		end1, isNum1 := naturalSortAdvance(s1, pos1)

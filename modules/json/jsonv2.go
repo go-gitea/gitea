@@ -103,11 +103,15 @@ func NewDecoderCaseInsensitive(reader io.Reader) Decoder {
 var ErrTooManyElements = errors.New("json: document has too many elements")
 
 // NewLimitedDecoder counts the values of the whole document and rejects the one past maxElements before allocating it
-func NewLimitedDecoder(reader io.Reader, caseInsensitive bool, maxElements int64) Decoder {
-	options := jsonV2.unmarshalOptions
-	if caseInsensitive {
-		options = jsonV2.unmarshalCaseInsensitiveOptions
-	}
+func NewLimitedDecoder(reader io.Reader, maxElements int64) Decoder {
+	return newLimitedDecoder(reader, jsonV2.unmarshalOptions, maxElements)
+}
+
+func NewLimitedDecoderCaseInsensitive(reader io.Reader, maxElements int64) Decoder {
+	return newLimitedDecoder(reader, jsonV2.unmarshalCaseInsensitiveOptions, maxElements)
+}
+
+func newLimitedDecoder(reader io.Reader, options jsonv2.Options, maxElements int64) Decoder {
 	var decoded int64
 	return &jsonV2Decoder{reader: reader, opts: jsonv2.JoinOptions(options, jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(func(*jsontext.Decoder, any) error {
 		if decoded++; decoded > maxElements {

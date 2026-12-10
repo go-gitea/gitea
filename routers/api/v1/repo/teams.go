@@ -236,8 +236,8 @@ func canReadTeamMeta(ctx *context.APIContext, team *organization.Team) (bool, er
 	if ctx.Repo.Permission.IsAdmin() { // repo admins already see the repo's teams in the collaboration settings
 		return true, nil
 	}
-	if canChange, err := team.CanUserChangeRepos(ctx, ctx.Doer); err != nil || canChange {
-		return canChange, err
+	if isMemberOrOwner, err := team.IsMemberOrOrgOwner(ctx, ctx.Doer); err != nil || isMemberOrOwner {
+		return isMemberOrOwner, err
 	}
 	return team.CanNonMemberReadMeta(ctx, ctx.Repo.Owner, ctx.Doer)
 }

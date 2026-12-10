@@ -23,6 +23,6 @@ func TestIndent(t *testing.T) {
 func TestNewLimitedDecoder(t *testing.T) {
 	var v struct{ A, B []int }
 	const s = `{"A":[1,2],"B":[3]}`
-	assert.NoError(t, NewLimitedDecoder(strings.NewReader(s), false, 6).Decode(&v))
-	assert.ErrorIs(t, NewLimitedDecoder(strings.NewReader(s), false, 5).Decode(&v), ErrTooManyElements)
+	assert.NoError(t, NewLimitedDecoder(strings.NewReader(s), 6).Decode(&v))
+	assert.ErrorIs(t, NewLimitedDecoder(strings.NewReader(s), 5).Decode(&v), ErrTooManyElements)
 }

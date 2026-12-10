@@ -79,16 +79,19 @@ func Transfer(ctx *context.APIContext) {
 			return
 		}
 
+		if len(*opts.TeamIDs) > 0 && !ctx.Doer.IsAdmin {
+			if isOwner, err := organization.IsOrganizationOwner(ctx, newOwner.ID, ctx.Doer.ID); err != nil {
+				ctx.APIErrorInternal(err)
+				return
+			} else if !isOwner { // like the team routes, the transfer doesn't make the doer a collaborator of the moved repo
+				ctx.APIError(http.StatusForbidden, "Must be an organization owner to add teams")
+				return
+			}
+		}
+
 		for _, tID := range *opts.TeamIDs {
 			team, err := organization.GetTeamByID(ctx, tID)
-			canAdd := err == nil && team.OrgID == newOwner.ID
-			if canAdd {
-				if canAdd, err = team.CanUserChangeRepos(ctx, ctx.Doer); err != nil {
-					ctx.APIErrorInternal(err)
-					return
-				}
-			}
-			if !canAdd { // unknown, foreign and non-member teams answer alike so team ids cannot be probed
+			if err != nil || team.OrgID != newOwner.ID { // unknown and foreign teams answer alike so team ids cannot be probed
 				ctx.APIError(http.StatusUnprocessableEntity, fmt.Sprintf("team %d not found", tID))
 				return
 			}

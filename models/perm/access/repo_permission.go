@@ -37,8 +37,6 @@ type Permission struct {
 
 	isCollaborator bool
 	orgRepoTeams   []*organization.Team
-
-	publicIssuesAndPulls []unit.Type // issues and pulls an Actions job reads only because the repo is public
 }
 
 // IsOwner returns true if current user is the owner of repository.
@@ -173,16 +171,6 @@ func (p *Permission) CanWriteIssuesOrPulls(isPull bool) bool {
 // CanActAsOwner reports whether owning content proves authorship, system users share their ID so they also need write
 func (p *Permission) CanActAsOwner(doerID int64) bool {
 	return doerID > 0 || p.CanWriteIssuesOrPulls(true)
-}
-
-// WithoutPublicIssuesAndPulls drops the issues and pulls read an Actions job only has from a public repo, read lets it post there
-func (p *Permission) WithoutPublicIssuesAndPulls() Permission {
-	ret := *p
-	ret.unitsMode = maps.Clone(p.unitsMode)
-	for _, unitType := range p.publicIssuesAndPulls {
-		ret.unitsMode[unitType] = perm_model.AccessModeNone
-	}
-	return ret
 }
 
 func (p *Permission) ReadableUnitTypes() []unit.Type {
@@ -354,14 +342,10 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 		// Public repo allows read access, increase permissions to at least read
 		// Otherwise you cannot access your own repository if your permissions are set to none but the repository is public
 		for _, u := range repo.Units {
-			isIssuesOrPulls := u.Type == unit.TypeIssues || u.Type == unit.TypePullRequests
-			if isIssuesOrPulls && task.RepoID != repo.ID {
-				continue // every job token is the same user, reading other repos' issues or pulls lets it post as that user
+			if u.Type == unit.TypeIssues || u.Type == unit.TypePullRequests {
+				continue // read on these lets a doer post, and all job tokens are the same user, so only the token grants them
 			}
 			if botPerm.CanRead(u.Type) {
-				if isIssuesOrPulls && maxPerm.unitsMode[u.Type] < perm_model.AccessModeRead {
-					maxPerm.publicIssuesAndPulls = append(maxPerm.publicIssuesAndPulls, u.Type)
-				}
 				maxPerm.unitsMode[u.Type] = max(maxPerm.unitsMode[u.Type], perm_model.AccessModeRead)
 			}
 		}

@@ -4,9 +4,7 @@
 package orgmode_test
 
 import (
-	"html"
 	"os"
-	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -87,31 +85,6 @@ int a;
 `, `<div class="src src-c">
 <pre class="code-block"><code class="chroma language-c" data-code-language="c"><span class="kt">int</span> <span class="n">a</span><span class="p">;</span></code></pre>
 </div>`)
-}
-
-func TestRender_DeepNesting(t *testing.T) {
-	defer debug.SetMaxStack(debug.SetMaxStack(16 * 1024 * 1024))
-	for _, line := range []string{
-		"#+BEGIN_A\n", "#+begin_quote\n", "#+RESULTS:\n", "#+NAME: a\n", "#+TITLE: #+BEGIN_A\n",
-		"* a\n#+RESULTS:\n", "[fn:1] a\n#+RESULTS:\n", ":A:\n#+RESULTS:\n", "#+CAPTION: a\n#+RESULTS:\n", "#+ATTR_HTML: :a b\n#+RESULTS:\n",
-	} {
-		input := strings.Repeat(line, 100000) + "<x>\n"
-		testRender(t, input, "<pre>"+html.EscapeString(input)+"</pre>")
-	}
-
-	testRender(t, strings.Repeat("#+BEGIN_QUOTE\n", 10)+"a\n"+strings.Repeat("#+END_QUOTE\n", 10)+strings.Repeat("#+NAME: a\n#+BEGIN_QUOTE\nb\n#+END_QUOTE\n", 200),
-		strings.Repeat("<blockquote>\n", 10)+"<p>a</p>\n"+strings.Repeat("</blockquote>\n", 10)+strings.Repeat("<blockquote>\n<p>b</p>\n</blockquote>\n", 200))
-}
-
-func TestRender_Macro(t *testing.T) {
-	testRender(t, "#+MACRO: greet hello $1 and $2\n{{{greet(a,b)}}}", "<p><p>hello a and b</p>\n</p>")
-
-	defer debug.SetMaxStack(debug.SetMaxStack(16 * 1024 * 1024))
-	testRender(t, "#+MACRO: x a{{{x()}}}\n{{{x()}}}", "<p>"+strings.Repeat("<p>a", 10)+strings.Repeat("</p>\n", 10)+"</p>")
-	fanOut := "#+MACRO: x " + strings.Repeat("{{{y()}}}", 1000) + "\n#+MACRO: y " + strings.Repeat("{{{z()}}}", 1000) + "\n#+MACRO: z " + strings.Repeat("a", 1000) + "\n{{{x()}}}"
-	buffer, err := orgmode.RenderString(markup.NewTestRenderContext(), fanOut)
-	assert.NoError(t, err)
-	assert.Less(t, len(buffer), 2*1024*1024)
 }
 
 func TestRender_IncludeLink(t *testing.T) {

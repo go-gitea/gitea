@@ -28,7 +28,7 @@ func ReqContextUserVisibleToDoer() func(ctx *Context) {
 // UserAssignmentWeb returns a middleware to handle context-user assignment for web routes
 func UserAssignmentWeb() func(ctx *Context) {
 	return func(ctx *Context) {
-		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, ctx.ServerErrorAuto, false)
+		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, ctx.ServerErrorAuto, RedirectToUser)
 		ctx.Data["ContextUser"] = ctx.ContextUser
 	}
 }
@@ -36,18 +36,18 @@ func UserAssignmentWeb() func(ctx *Context) {
 // UserAssignmentGitHTTP is UserAssignmentWeb serving renamed users in place, like git HTTP serves renamed repositories
 func UserAssignmentGitHTTP() func(ctx *Context) {
 	return func(ctx *Context) {
-		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, ctx.ServerErrorAuto, true)
+		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, ctx.ServerErrorAuto, nil)
 	}
 }
 
 // UserAssignmentAPI returns a middleware to handle context-user assignment for api routes
 func UserAssignmentAPI() func(ctx *APIContext) {
 	return func(ctx *APIContext) {
-		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, ctx.APIErrorAuto, false)
+		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, ctx.APIErrorAuto, RedirectToUser)
 	}
 }
 
-func userAssignment(ctx *Base, doer *user_model.User, errCb func(error), servesRenamedInPlace bool) (contextUser *user_model.User) {
+func userAssignment(ctx *Base, doer *user_model.User, errCb func(error), redirectRenamed func(ctx *Base, userName string, user *user_model.User)) (contextUser *user_model.User) {
 	username := ctx.PathParam("username")
 
 	if doer != nil && strings.EqualFold(doer.LowerName, username) {
@@ -57,8 +57,8 @@ func userAssignment(ctx *Base, doer *user_model.User, errCb func(error), servesR
 		contextUser, err = user_model.GetUserByName(ctx, username)
 		if errors.Is(err, util.ErrNotExist) {
 			contextUser, err = LookupRedirectUser(ctx, doer, username)
-			if err == nil && !servesRenamedInPlace {
-				RedirectToUser(ctx, username, contextUser)
+			if err == nil && redirectRenamed != nil {
+				redirectRenamed(ctx, username, contextUser)
 				return nil
 			}
 		}
