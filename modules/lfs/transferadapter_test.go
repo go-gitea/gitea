@@ -67,7 +67,7 @@ func TestBasicTransferAdapter(t *testing.T) {
 	}
 
 	hc := &http.Client{Transport: RoundTripFunc(roundTripHandler)}
-	a := &BasicTransferAdapter{hc}
+	a := &BasicTransferAdapter{client: hc}
 
 	testOperation := func(t *testing.T, endpoint string, transfer func(*Link) error) {
 		cases := []struct {
