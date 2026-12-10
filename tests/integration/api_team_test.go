@@ -356,6 +356,17 @@ func TestAPITeam(t *testing.T) {
 		MakeRequest(t, req, http.StatusNoContent)
 		unittest.AssertExistsAndLoadBean(t, &organization.TeamRepo{TeamID: team.ID, RepoID: targetRepo.ID})
 	})
+
+	t.Run("RemoveLastOwner", func(t *testing.T) {
+		unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 1, Name: organization.OwnerTeamName, NumMembers: 1})
+		token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteOrganization)
+
+		req := NewRequest(t, "DELETE", "/api/v1/teams/1/members/user2").AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusUnprocessableEntity)
+		req = NewRequest(t, "DELETE", "/api/v1/orgs/org3/members/user2").AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusUnprocessableEntity)
+		unittest.AssertExistsAndLoadBean(t, &organization.TeamUser{TeamID: 1, UID: 2})
+	})
 }
 
 func checkTeamResponse(t *testing.T, testName string, apiTeam *api.Team, name, description string, includesAllRepositories bool, permission api.AccessLevelName, unitsMap map[string]string) {
