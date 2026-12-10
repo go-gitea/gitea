@@ -339,6 +339,9 @@ func SyncPullMirror(ctx context.Context, repoID int64) bool {
 			log.Error("SyncMirrors [repo: %-v]: checkAndUpdateEmptyRepository: %v", m.Repo, err)
 			return false
 		}
+		if err := repo_service.SyncDefaultBranch(ctx, m.Repo, gitRepo); err != nil { // upstream may have renamed its default branch
+			log.Error("SyncMirrors [repo: %-v]: SyncDefaultBranch: %v", m.Repo, err)
+		}
 	}
 
 	for _, result := range results {
