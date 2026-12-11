@@ -72,7 +72,7 @@ func ListTeams(ctx *context.APIContext) {
 		return
 	}
 
-	apiTeams, err := convert.ToTeams(ctx, teams, false)
+	apiTeams, err := convert.ToTeams(ctx, teams)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -113,7 +113,7 @@ func ListUserTeams(ctx *context.APIContext) {
 		return
 	}
 
-	apiTeams, err := convert.ToTeams(ctx, teams, true)
+	apiTeams, err := convert.ToTeams(ctx, teams)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -144,7 +144,7 @@ func GetTeam(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	apiTeam, err := convert.ToTeam(ctx, ctx.Org.Team, true)
+	apiTeam, err := convert.ToTeam(ctx, ctx.Org.Team)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -234,7 +234,7 @@ func CreateTeam(ctx *context.APIContext) {
 		return
 	}
 
-	apiTeam, err := convert.ToTeam(ctx, team, true)
+	apiTeam, err := convert.ToTeam(ctx, team)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -816,7 +816,7 @@ func SearchTeam(ctx *context.APIContext) {
 		return
 	}
 
-	apiTeams, err := convert.ToTeams(ctx, teams, false)
+	apiTeams, err := convert.ToTeams(ctx, teams)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return

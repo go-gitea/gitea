@@ -373,8 +373,8 @@ func ToOrganization(ctx context.Context, org *organization.Organization) *api.Or
 }
 
 // ToTeam convert models.Team to api.Team
-func ToTeam(ctx context.Context, team *organization.Team, loadOrg ...bool) (*api.Team, error) {
-	teams, err := ToTeams(ctx, []*organization.Team{team}, len(loadOrg) != 0 && loadOrg[0])
+func ToTeam(ctx context.Context, team *organization.Team) (*api.Team, error) {
+	teams, err := ToTeams(ctx, []*organization.Team{team})
 	if err != nil || len(teams) == 0 {
 		return nil, err
 	}
@@ -382,7 +382,7 @@ func ToTeam(ctx context.Context, team *organization.Team, loadOrg ...bool) (*api
 }
 
 // ToTeams convert models.Team list to api.Team list
-func ToTeams(ctx context.Context, teams []*organization.Team, loadOrgs bool) ([]*api.Team, error) {
+func ToTeams(ctx context.Context, teams []*organization.Team) ([]*api.Team, error) {
 	cache := make(map[int64]*api.Organization)
 	apiTeams := make([]*api.Team, 0, len(teams))
 	for _, t := range teams {
@@ -391,32 +391,28 @@ func ToTeams(ctx context.Context, teams []*organization.Team, loadOrgs bool) ([]
 		}
 
 		unitsMap := t.GetUnitsMap()
-		apiTeam := &api.Team{
+		apiOrg, ok := cache[t.OrgID]
+		if !ok {
+			org, err := organization.GetOrgByID(ctx, t.OrgID)
+			if err != nil {
+				return nil, err
+			}
+			apiOrg = ToOrganization(ctx, org)
+			cache[t.OrgID] = apiOrg
+		}
+
+		apiTeams = append(apiTeams, &api.Team{
 			ID:                      t.ID,
 			Name:                    t.Name,
 			Description:             t.Description,
+			Organization:            apiOrg,
 			IncludesAllRepositories: t.IncludesAllRepositories,
 			CanCreateOrgRepo:        t.CanCreateOrgRepo,
 			Permission:              api.AccessLevelName(t.AccessMode.ToString()),
 			Units:                   slices.Collect(maps.Keys(unitsMap)),
 			UnitsMap:                t.GetUnitsMap(),
 			Visibility:              api.TeamVisibility(t.Visibility.String()),
-		}
-
-		if loadOrgs {
-			apiOrg, ok := cache[t.OrgID]
-			if !ok {
-				org, err := organization.GetOrgByID(ctx, t.OrgID)
-				if err != nil {
-					return nil, err
-				}
-				apiOrg = ToOrganization(ctx, org)
-				cache[t.OrgID] = apiOrg
-			}
-			apiTeam.Organization = apiOrg
-		}
-
-		apiTeams = append(apiTeams, apiTeam)
+		})
 	}
 	return apiTeams, nil
 }

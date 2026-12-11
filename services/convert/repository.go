@@ -277,7 +277,7 @@ func innerToRepo(ctx context.Context, repo *repo_model.Repository, permissionInR
 
 // ToRepoTransfer convert a models.RepoTransfer to a structs.RepeTransfer
 func ToRepoTransfer(ctx context.Context, t *repo_model.RepoTransfer) *api.RepoTransfer {
-	teams, _ := ToTeams(ctx, t.Teams, false)
+	teams, _ := ToTeams(ctx, t.Teams)
 
 	return &api.RepoTransfer{
 		Doer:      ToUser(ctx, t.Doer, nil),

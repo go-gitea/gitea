@@ -44,6 +44,17 @@ func TestAPITeam(t *testing.T) {
 		assert.Len(t, results.Data, 1)
 		assert.Equal(t, "test_team", results.Data[0].Name)
 
+		expectedOrg := convert.ToOrganization(t.Context(), unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: org.ID}))
+		assert.Equal(t, expectedOrg, results.Data[0].Organization)
+
+		req = NewRequestf(t, "GET", "/api/v1/orgs/%s/teams", org.Name).AddTokenAuth(token)
+		resp = MakeRequest(t, req, http.StatusOK)
+		orgTeams := DecodeJSON(t, resp, []*api.Team{})
+		assert.NotEmpty(t, orgTeams)
+		for _, team := range orgTeams {
+			assert.Equal(t, expectedOrg, team.Organization)
+		}
+
 		// no access if not organization member
 		user5 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
 		token5 := getUserToken(t, user5.Name, auth_model.AccessTokenScopeReadOrganization)
@@ -382,6 +393,7 @@ func checkTeamResponse(t *testing.T, testName string, apiTeam *api.Team, name, d
 		assert.Equal(t, description, apiTeam.Description, "description")
 		assert.Equal(t, includesAllRepositories, apiTeam.IncludesAllRepositories, "includesAllRepositories")
 		assert.Equal(t, permission, apiTeam.Permission, "permission")
+		assert.NotNil(t, apiTeam.Organization, "organization")
 		assert.ElementsMatch(t, slices.Collect(maps.Keys(unitsMap)), apiTeam.Units, "unitsMap")
 		assert.Equal(t, unitsMap, apiTeam.UnitsMap, "unitsMap")
 	})

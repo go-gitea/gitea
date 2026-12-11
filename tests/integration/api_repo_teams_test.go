@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/services/convert"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
@@ -35,7 +36,10 @@ func TestAPIRepoTeams(t *testing.T) {
 		AddTokenAuth(token)
 	res := MakeRequest(t, req, http.StatusOK)
 	teams := DecodeJSON(t, res, []*api.Team{})
+	expectedOrg := convert.ToOrganization(t.Context(), unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: publicOrgRepo.OwnerID}))
 	if assert.Len(t, teams, 2) {
+		assert.Equal(t, expectedOrg, teams[0].Organization)
+		assert.Equal(t, expectedOrg, teams[1].Organization)
 		assert.Equal(t, "Owners", teams[0].Name)
 		assert.True(t, teams[0].CanCreateOrgRepo)
 		assert.Equal(t, []string{"repo.issues"}, teams[1].Units) // legacy dirty data, although the team.authorize is "owner", the units are also responded
