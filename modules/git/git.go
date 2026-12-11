@@ -31,6 +31,7 @@ type Features struct {
 	SupportHashSha256          bool           // >= 2.42, SHA-256 repositories no longer an ‘experimental curiosity’
 	SupportedObjectFormats     []ObjectFormat // sha1, sha256
 	SupportCheckAttrOnBare     bool           // >= 2.40
+	SupportAttrTree            bool           // >= 2.43, `attr.tree` reads attributes from a tree
 	SupportCatFileBatchCommand bool           // >= 2.36, support `git cat-file --batch-command`
 	SupportGitMergeTree        bool           // >= 2.40 // we also need "--merge-base"
 }
@@ -83,6 +84,7 @@ func loadGitVersionFeatures() (*Features, error) {
 		features.SupportedObjectFormats = append(features.SupportedObjectFormats, Sha256ObjectFormat)
 	}
 	features.SupportCheckAttrOnBare = features.CheckVersionAtLeast("2.40")
+	features.SupportAttrTree = features.CheckVersionAtLeast("2.43")
 	features.SupportCatFileBatchCommand = features.CheckVersionAtLeast("2.36")
 	features.SupportGitMergeTree = features.CheckVersionAtLeast("2.40") // we also need "--merge-base"
 	return features, nil

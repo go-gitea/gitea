@@ -163,10 +163,18 @@ func (t *TemporaryUploadRepository) RemoveFilesFromIndex(ctx context.Context, fi
 	return nil
 }
 
-// HashObjectAndWrite writes the provided content to the object db and returns its hash
-func (t *TemporaryUploadRepository) HashObjectAndWrite(ctx context.Context, content io.Reader) (string, error) {
+// HashObjectAndWrite writes the provided content to the object db and returns its hash.
+// treePath enables the repository's .gitattributes conversions (e.g. working-tree-encoding, eol),
+// storing the content the same way `git add` stores a working-tree file.
+func (t *TemporaryUploadRepository) HashObjectAndWrite(ctx context.Context, treePath string, content io.Reader) (string, error) {
 	stdOut := new(bytes.Buffer)
-	if err := gitcmd.NewCommand("hash-object", "-w", "--stdin").
+	cmd := gitcmd.NewCommand("hash-object", "-w", "--stdin")
+	if treePath != "" && git.DefaultFeatures().SupportAttrTree {
+		// attr.tree is the only attribute source in this bare temp repo; an unresolvable HEAD
+		// (empty repo) means no attributes, which keeps the bytes as-is.
+		cmd.AddConfig("attr.tree", "HEAD").AddOptionFormat("--path=%s", treePath)
+	}
+	if err := cmd.
 		WithRepo(t.gitRepo).
 		WithStdoutBuffer(stdOut).
 		WithStdinCopy(content).
