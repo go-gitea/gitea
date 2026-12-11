@@ -339,6 +339,10 @@ func SyncPullMirror(ctx context.Context, repoID int64) bool {
 			log.Error("SyncMirrors [repo: %-v]: checkAndUpdateEmptyRepository: %v", m.Repo, err)
 			return false
 		}
+		// upstream may have renamed its default branch; the mirror sync lock is held, and mirrors take no pushes
+		if err := repo_service.SyncDefaultBranch(ctx, m.Repo, gitRepo); err != nil {
+			log.Error("SyncMirrors [repo: %-v]: SyncDefaultBranch: %v", m.Repo, err)
+		}
 	}
 
 	for _, result := range results {
