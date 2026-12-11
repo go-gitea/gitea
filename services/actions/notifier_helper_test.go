@@ -18,6 +18,7 @@ import (
 	user_model "gitea.dev/models/user"
 	actions_module "gitea.dev/modules/actions"
 	"gitea.dev/modules/actions/jobparser"
+	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/git"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -158,16 +159,40 @@ func TestMergeQueueWorkflowEvents(t *testing.T) {
 	}))
 
 	const groupRef = "refs/heads/gitea-merge-queue/master/pr-1"
-	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommit{{
-		Ref: groupRef,
-		Files: []git.FastImportFile{{Path: ".gitea/workflows/queue.yml", Content: `
+	const touchingRef, laterRef = "refs/heads/gitea-merge-queue/master/pr-2", "refs/heads/gitea-merge-queue/master/pr-3"
+	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommit{
+		{
+			Ref: groupRef,
+			Files: []git.FastImportFile{{Path: ".gitea/workflows/queue.yml", Content: `
 on: {push: {}, create: {}, merge_group: {types: [checks_requested, destroyed]}, pull_request: {types: [dequeued]}}
 concurrency: {group: '${{ github.ref }}', cancel-in-progress: true}
 jobs: {check: {runs-on: linux, steps: [{run: echo done}]}}
+`}, {Path: ".gitea/workflows/deploy.yml", Content: `
+on: {merge_group: {paths: ['deploy/**']}}
+jobs: {e2e: {runs-on: linux, steps: [{run: echo done}]}}
+`}, {Path: ".gitea/workflows/build.yml", Content: `
+on: {merge_group: {paths-ignore: [README.md, '.gitea/**']}}
+jobs: {test: {runs-on: linux, steps: [{run: echo done}]}}
 `}},
-	}}))
+		},
+		{Ref: touchingRef, Parent: ":1", Files: []git.FastImportFile{{Path: "deploy/app.yml", Content: "app"}}},
+		{Ref: laterRef, Parent: ":2", Files: []git.FastImportFile{{Path: "README.md", Content: "later"}}},
+	}))
+	defer func() {
+		assert.NoError(t, git.RemoveRef(ctx, repo, touchingRef))
+		assert.NoError(t, git.RemoveRef(ctx, repo, laterRef))
+	}()
 	headSHA, err := git.GetFullCommitID(ctx, repo, groupRef)
 	require.NoError(t, err)
+	touchingSHA, err := git.GetFullCommitID(ctx, repo, touchingRef)
+	require.NoError(t, err)
+	laterSHA, err := git.GetFullCommitID(ctx, repo, laterRef)
+	require.NoError(t, err)
+
+	// a later group whose own change alone is filtered out still runs for the group ahead
+	notifier.MergeGroupChanged(ctx, doer, repo, &pull_model.MergeQueueEntry{GroupRef: laterRef, GroupHeadSHA: laterSHA, BaseSHA: touchingSHA, BaseBranch: repo.DefaultBranch}, api.HookMergeGroupChecksRequested, "")
+	unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID, Ref: laterRef, WorkflowID: "deploy.yml", Event: webhook_module.HookEventMergeGroup}, 1)
+	unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID, Ref: laterRef, WorkflowID: "build.yml", Event: webhook_module.HookEventMergeGroup}, 1)
 
 	entry := &pull_model.MergeQueueEntry{GroupRef: groupRef, GroupHeadSHA: headSHA, BaseBranch: repo.DefaultBranch}
 	notifier.MergeGroupChanged(ctx, doer, repo, entry, api.HookMergeGroupChecksRequested, "")
@@ -182,6 +207,8 @@ jobs: {check: {runs-on: linux, steps: [{run: echo done}]}}
 	require.NoError(t, err)
 	assert.Equal(t, 1, push.TotalCommits)
 	unittest.AssertExistsAndLoadBean(t, &git_model.CommitStatus{RepoID: repo.ID, SHA: headSHA, Context: "queue.yml / check (merge_group)"})
+	unittest.AssertExistsAndLoadBean(t, &git_model.CommitStatus{RepoID: repo.ID, SHA: headSHA, Context: "deploy.yml / e2e (merge_group)", State: commitstatus.CommitStatusSkipped})
+	unittest.AssertExistsAndLoadBean(t, &git_model.CommitStatus{RepoID: repo.ID, SHA: headSHA, Context: "build.yml / test (merge_group)", State: commitstatus.CommitStatusSkipped})
 	require.NoError(t, git.RemoveRef(ctx, repo, groupRef))
 	notifier.MergeGroupChanged(ctx, doer, repo, entry, api.HookMergeGroupDestroyed, "merged")
 	unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID, Ref: groupRef}, 3)
