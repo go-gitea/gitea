@@ -124,7 +124,8 @@ func (c *Commit) IsForcePush(ctx context.Context, gitRepo *Repository, oldCommit
 	if err != nil {
 		return false, err
 	}
-	if oldCommitID == objectFormat.EmptyObjectID().String() {
+	// A new ref, or an update that doesn't move the ref is not a force push.
+	if oldCommitID == objectFormat.EmptyObjectID().String() || oldCommitID == c.ID.String() {
 		return false, nil
 	}
 
