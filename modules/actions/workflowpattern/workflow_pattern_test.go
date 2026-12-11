@@ -177,6 +177,24 @@ func TestMatchPattern(t *testing.T) {
 			filterResult: true,
 		},
 		{
+			patterns:     []string{"**/README.md", "**/docs/**", "a/**/b"},
+			inputs:       [][]string{{"NOTREADME.md"}, {"js/OLD_README.md"}, {"mydocs/hello.md"}, {"a/xb"}},
+			skipResult:   true,
+			filterResult: false,
+		},
+		{
+			patterns:     []string{"a/**/b"},
+			inputs:       [][]string{{"a/b"}, {"a/x/y/b"}},
+			skipResult:   false,
+			filterResult: true,
+		},
+		{
+			patterns:     []string{"!**/docs/**"},
+			inputs:       [][]string{{"docs/a.md"}},
+			skipResult:   true,
+			filterResult: false,
+		},
+		{
 			patterns:     []string{"**/*src/**"},
 			inputs:       [][]string{{"a/src/app.js"}, {"my-src/code/js/app.js"}},
 			skipResult:   false,
