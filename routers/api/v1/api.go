@@ -231,14 +231,7 @@ func doerNeedTwoFactorAuth(ctx gocontext.Context, doer *user_model.User) (bool, 
 	if !setting.TwoFactorAuthEnforced {
 		return false, nil
 	}
-	if doer == nil || !doer.IsIndividual() { // system doers like Actions tasks or deploy-keys can never enroll 2FA
-		return false, nil
-	}
-	has, err := auth_model.HasTwoFactorOrWebAuthn(ctx, doer.ID)
-	if err != nil {
-		return false, err
-	}
-	return !has, nil
+	return user_model.NeedsLocalTwoFactorAuth(ctx, doer)
 }
 
 func reqPackageAccess(accessMode perm.AccessMode) func(ctx *context.APIContext) {
