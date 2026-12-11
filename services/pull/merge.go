@@ -529,8 +529,9 @@ func pushMergeCommit(ctx context.Context, pr *issues_model.PullRequest, doer *us
 	// This cause an api call to "/api/internal/hook/post-receive/...",
 	// If it's merge, all db transaction and operations should be there but not here to prevent deadlock.
 	if err := git.PushManaged(ctx, fromRepo, pr.BaseRepo, git.PushOptions{
-		Branch: mergeCommitID + ":" + git.BranchPrefix + pr.BaseBranch,
-		Env:    repo_module.FullPushingEnvironment(headUser, doer, pr.BaseRepo, pr.BaseRepo.Name, pr.ID, pr.Index),
+		FromCommit: mergeCommitID,
+		ToRefName:  git.BranchPrefix + pr.BaseBranch,
+		Env:        repo_module.FullPushingEnvironment(headUser, doer, pr.BaseRepo, pr.BaseRepo.Name, pr.ID, pr.Index),
 	}); err != nil {
 		return "", err
 	}

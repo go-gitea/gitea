@@ -241,6 +241,9 @@ func GetAll(ctx *context.APIContext) {
 	orgs := make([]*api.Organization, len(publicOrgs))
 	for i := range publicOrgs {
 		orgs[i] = convert.ToOrganization(ctx, organization.OrgFromUser(publicOrgs[i]))
+		if ctx.Doer == nil {
+			orgs[i].Email = "" // hidden from anonymous callers, same as Get
+		}
 	}
 
 	ctx.SetLinkHeader(maxResults, listOptions.PageSize)
