@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head>
+	{{template "mail/base/head" .Subject}}
+</head>
+<body>
+	<p>{{.locale.Tr "mail.hi_user_x" (.DisplayName|DotEscape)}}</p>
+	<p>{{.locale.Tr "mail.admin.update_notification.text_1" .NewVersion}}</p>
+
+	<p><strong>{{.locale.Tr "mail.admin.update_notification.current_version"}}</strong> {{.CurrentVersion}}</p>
+	<p><strong>{{.locale.Tr "mail.admin.update_notification.new_version"}}</strong> {{.NewVersion}}</p>
+
+	<p>{{.locale.Tr "mail.admin.update_notification.text_2"}}</p>
+	<p><a href="https://docs.gitea.com/installation/upgrade-from-gitea">{{.locale.Tr "mail.admin.update_notification.upgrade_guide"}}</a></p>
+
+	<p>{{.locale.Tr "mail.admin.update_notification.text_3"}}</p>
+	<p><a href="https://github.com/go-gitea/gitea/releases/tag/v{{.NewVersion}}">{{.locale.Tr "mail.admin.update_notification.release_notes"}}</a></p>
+
+	<p>{{.locale.Tr "mail.admin.update_notification.text_4"}}</p>
+
+	{{template "mail/base/footer"}}
+</body>
+</html>
