@@ -391,6 +391,8 @@ jobs:
 				assert.Equal(t, 1, grouped("reusable1.yaml"))
 				assert.Equal(t, 1, grouped("reusable2.yaml"))
 				assert.Equal(t, 1, doc.Find(`.flex-container-nav details a.item[href*="workflow=reusable2.yaml&"] .ui.red.label`).Length())
+				assert.Equal(t, 1, doc.Find(`.flex-container-nav details a.item[href*="workflow=reusable2.yaml&"] .octicon-check-circle-fill`).Length())
+				assert.Zero(t, doc.Find(`.flex-container-nav a.item[href*="workflow=no-events.yaml&"] svg:not(.octicon-alert, .tw-invisible)`).Length())
 				assert.Zero(t, listed("reusable1.yaml"))
 				assert.Equal(t, 1, listed("caller.yaml"))
 				assert.Equal(t, 1, listed("mixed.yaml"))

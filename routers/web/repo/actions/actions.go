@@ -125,6 +125,10 @@ func List(ctx *context.Context) {
 	if ctx.Written() {
 		return
 	}
+	prepareLatestWorkflowRuns(ctx)
+	if ctx.Written() {
+		return
+	}
 	prepareWorkflowDispatchTemplate(ctx, workflows, curWorkflowID, data.scopedWorkflowSourceRepoID)
 	if ctx.Written() {
 		return
@@ -169,6 +173,25 @@ func prepareOtherWorkflows(ctx *context.Context, workflows []WorkflowInfo, scope
 	// A selected workflow counts as "listed" if it is a repo-level file or an active scoped workflow.
 	ctx.Data["CurWorkflowIsListed"] = curWorkflowID == "" || listed.Contains(curWorkflowID) || scopedNames.Contains(curWorkflowID)
 	return other
+}
+
+// prepareLatestWorkflowRuns maps each workflow's source repo and file to its latest run on the default branch
+func prepareLatestWorkflowRuns(ctx *context.Context) {
+	repo := ctx.Repo.Repository
+	runs, err := actions_model.GetLatestWorkflowRuns(ctx, repo.ID, git.RefNameFromBranch(repo.DefaultBranch).String())
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	latestRuns := map[int64]map[string]*actions_model.ActionRun{}
+	for _, run := range runs { // oldest first, so the latest run wins
+		sourceRepoID := util.Iif(run.IsScopedRun, run.WorkflowRepoID, repo.ID) // older repo-level runs have WorkflowRepoID 0
+		if latestRuns[sourceRepoID] == nil {
+			latestRuns[sourceRepoID] = map[string]*actions_model.ActionRun{}
+		}
+		latestRuns[sourceRepoID][run.WorkflowID] = run
+	}
+	ctx.Data["LatestWorkflowRuns"] = latestRuns
 }
 
 func WorkflowDispatchInputs(ctx *context.Context) {
