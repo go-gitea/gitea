@@ -117,6 +117,7 @@ func testSiteManifest(t *testing.T) {
 		"name": %q,
 		"short_name": %q,
 		"start_url": %q,
+		"display": "standalone",
 		"icons": [
 			{"src": %q, "type": "image/png",     "sizes": "512x512"},
 			{"src": %q, "type": "image/svg+xml", "sizes": "512x512"}
