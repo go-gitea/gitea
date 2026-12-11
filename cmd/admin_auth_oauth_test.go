@@ -180,6 +180,24 @@ func TestUpdateOauth(t *testing.T) {
 					ClientSecret:     "new_secret",
 					CustomURLMapping: &oauth2.CustomURLMapping{},
 				},
+				// --skip-local-2fa is not given, so the existing policy is kept
+				TwoFactorPolicy: "skip",
+			},
+		},
+		{
+			name: "skip-local-2fa set to false",
+			args: []string{
+				"--id", "1",
+				"--skip-local-2fa=false",
+			},
+			authSource: &auth_model.Source{
+				ID:       1,
+				Type:     auth_model.OAuth2,
+				Name:     "test",
+				IsActive: true,
+				Cfg: &oauth2.Source{
+					CustomURLMapping: &oauth2.CustomURLMapping{},
+				},
 				TwoFactorPolicy: "",
 			},
 		},
