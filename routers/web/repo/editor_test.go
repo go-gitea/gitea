@@ -7,10 +7,14 @@ import (
 	"testing"
 
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git"
+	"gitea.dev/services/context"
+	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestEditorUtils(t *testing.T) {
@@ -28,4 +32,34 @@ func TestEditorUtils(t *testing.T) {
 		treePath = getClosestParentWithFiles(t.Context(), gitRepo, "sub-home-md-img-check", "any/other")
 		assert.Empty(t, treePath)
 	})
+}
+
+func TestPrepareCommitFormOptionsArchivedBaseRepo(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+
+	ctx, _ := contexttest.MockContext(t, "/user13/repo11/_edit/master/README.md")
+	contexttest.LoadUser(t, ctx, 13)
+	contexttest.LoadRepo(t, ctx, 11)
+	contexttest.LoadGitRepo(t, ctx)
+	defer ctx.Repo.GitRepo.Close()
+
+	require.NoError(t, ctx.Repo.Repository.GetBaseRepo(ctx))
+	require.NotNil(t, ctx.Repo.Repository.BaseRepo)
+
+	opts, err := context.PrepareCommitFormOptions(ctx, ctx.Doer, ctx.Repo.Repository, ctx.Repo.Permission, git.RefNameFromBranch("master"))
+	require.NoError(t, err)
+	assert.True(t, opts.CanCreateBasePullRequest)
+	assert.True(t, opts.CanCreatePullRequest)
+
+	ctx.Repo.Repository.BaseRepo.IsArchived = true
+	opts, err = context.PrepareCommitFormOptions(ctx, ctx.Doer, ctx.Repo.Repository, ctx.Repo.Permission, git.RefNameFromBranch("master"))
+	require.NoError(t, err)
+	assert.False(t, opts.CanCreateBasePullRequest)
+	assert.False(t, opts.CanCreatePullRequest)
+
+	ctx.Repo.Repository.Units = append(ctx.Repo.Repository.Units, &repo_model.RepoUnit{Type: unit.TypePullRequests})
+	opts, err = context.PrepareCommitFormOptions(ctx, ctx.Doer, ctx.Repo.Repository, ctx.Repo.Permission, git.RefNameFromBranch("master"))
+	require.NoError(t, err)
+	assert.False(t, opts.CanCreateBasePullRequest)
+	assert.True(t, opts.CanCreatePullRequest)
 }

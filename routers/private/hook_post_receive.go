@@ -148,15 +148,10 @@ func hookPostReceiveUpdateRepoByOptions(ctx *gitea_context.PrivateContext, opts 
 
 func hookPostReceiveRespondWithTrailer(ctx *gitea_context.PrivateContext, opts *private.HookOptions, repo *repo_model.Repository) {
 	results := make([]private.HookPostReceiveBranchResult, 0, len(opts.OldCommitIDs))
-	baseRepo := repo
-	if repo.IsFork {
-		if err := repo.GetBaseRepo(ctx); err != nil {
-			ctx.PrivateInternalErrorf("failed to load base repo: %v", err)
-			return
-		}
-		if repo.BaseRepo.AllowsPulls(ctx) {
-			baseRepo = repo.BaseRepo
-		}
+	baseRepo, err := repo.GetBasePullRequestRepoForFork(ctx)
+	if err != nil {
+		ctx.PrivateInternalErrorf("failed to load base repo: %v", err)
+		return
 	}
 
 	if !baseRepo.AllowsPulls(ctx) {
@@ -174,8 +169,8 @@ func hookPostReceiveRespondWithTrailer(ctx *gitea_context.PrivateContext, opts *
 		if !git.IsEmptyCommitID(newCommitID) && refFullName.IsBranch() {
 			branch := refFullName.BranchName()
 
-			if branch == baseRepo.DefaultBranch && !repo.IsFork {
-				// If our branch is the default branch of an unforked repo - there's no PR to create or refer to
+			if branch == baseRepo.DefaultBranch && baseRepo.ID == repo.ID {
+				// If our branch is the default branch of the target repo - there's no PR to create or refer to
 				results = append(results, private.HookPostReceiveBranchResult{})
 				continue
 			}

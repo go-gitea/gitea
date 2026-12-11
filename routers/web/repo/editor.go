@@ -13,7 +13,6 @@ import (
 
 	git_model "gitea.dev/models/git"
 	"gitea.dev/models/issues"
-	"gitea.dev/models/unit"
 	"gitea.dev/modules/charset"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
@@ -211,7 +210,7 @@ func redirectForCommitChoice[T any](ctx *context.Context, parsed *preparedEditor
 			baseBranch = repo.BaseRepo.DefaultBranch
 			headBranch = repo.Owner.Name + "/" + repo.Name + ":" + headBranch
 			repo = repo.BaseRepo
-		} else if repo.UnitEnabled(ctx, unit.TypePullRequests) {
+		} else if repo.AllowsPulls(ctx) {
 			redirectToPullRequest = true
 		}
 		if redirectToPullRequest {
