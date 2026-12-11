@@ -66,39 +66,44 @@ func Update(pr *issues_model.PullRequest, doer *user_model.User, message string,
 		return fmt.Errorf("unable to load HeadRepo for PR[%d] during update-by-merge: %w", pr.ID, err)
 	}
 
-	// TODO: The code is from https://github.com/go-gitea/gitea/pull/9784,
-	// it seems a simple copy-paste from https://github.com/go-gitea/gitea/pull/7082 without a real reason.
-	// TODO: DUPLICATE-PR-TASK: search and see another TODO comment for more details
-	defer addTestPullRequestTaskAfterWebOperation(pr, doer)
-
 	if rebase {
-		return updateHeadByRebaseOnToBase(ctx, pr, doer)
+		err = updateHeadByRebaseOnToBase(ctx, pr, doer)
+	} else {
+		// TODO: FakePR: it is somewhat hacky, but it is the only way to "merge" at the moment
+		// ideally in the future the "merge" functions should be refactored to decouple from the PullRequest
+		// now use a fake reverse PR to switch head&base repos/branches
+		reversePR := &issues_model.PullRequest{
+			ID: pr.ID,
+
+			HeadRepoID: pr.BaseRepoID,
+			HeadRepo:   pr.BaseRepo,
+			HeadBranch: pr.BaseBranch,
+
+			BaseRepoID: pr.HeadRepoID,
+			BaseRepo:   pr.HeadRepo,
+			BaseBranch: pr.HeadBranch,
+		}
+
+		_, err = doMergeAndPush(ctx, reversePR, doer, repo_model.MergeStyleMerge, message, mergeAndPushOptions{})
+		// TODO: the "update" (merge target branch to PR head branch) operation has finished, there could still be some edge cases:
+		// * the database was already out of sync: the target branch was already in head branch:
+		//   * so no post-receive hook is really executed, no PR status update
+		//   * then the PR status is stuck in "behind the target branch" (a new push can be used as a workaround)
+		// * "merge" operation does finish, but the post-receive hook isn't correctly executed due to other reasons:
+		//   * although the target branch is merged into head branch by this "update" (head branch receives new commits)
+		//   * but database isn't updated, so the PR status is still "behind the target branch"
+	}
+	if err != nil {
+		return err
 	}
 
-	// TODO: FakePR: it is somewhat hacky, but it is the only way to "merge" at the moment
-	// ideally in the future the "merge" functions should be refactored to decouple from the PullRequest
-	// now use a fake reverse PR to switch head&base repos/branches
-	reversePR := &issues_model.PullRequest{
-		ID: pr.ID,
-
-		HeadRepoID: pr.BaseRepoID,
-		HeadRepo:   pr.BaseRepo,
-		HeadBranch: pr.BaseBranch,
-
-		BaseRepoID: pr.HeadRepoID,
-		BaseRepo:   pr.HeadRepo,
-		BaseBranch: pr.HeadBranch,
+	// the push hook already moved the head ref, so the page doesn't offer the update again before the push is synchronized
+	if pr.ID > 0 { // a fake PR from MergeUpstream has no head ref
+		if err := syncCommitDivergence(ctx, pr); err != nil {
+			log.Error("syncCommitDivergence %-v: %v", pr, err)
+		}
 	}
-
-	_, err = doMergeAndPush(ctx, reversePR, doer, repo_model.MergeStyleMerge, message, mergeAndPushOptions{})
-	// TODO: the "update" (merge target branch to PR head branch) operation has finished, there could still be some edge cases:
-	// * the database was already out of sync: the target branch was already in head branch:
-	//   * so no post-receive hook is really executed, no PR status update
-	//   * then the PR status is stuck in "behind the target branch" (a new push can be used as a workaround)
-	// * "merge" operation does finish, but the post-receive hook isn't correctly executed due to other reasons:
-	//   * although the target branch is merged into head branch by this "update" (head branch receives new commits)
-	//   * but database isn't updated, so the PR status is still "behind the target branch"
-	return err
+	return nil
 }
 
 // isUserAllowedToPushOrForcePushInRepoBranch checks whether user is allowed to push or force push in the given repo and branch

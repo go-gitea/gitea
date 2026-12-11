@@ -7,11 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
-	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
@@ -96,6 +94,11 @@ func RunnerGroupEdit(ctx *context.Context) {
 	if group.OwnerID == 0 && !loadSameNameOwnerGroups(ctx, group) {
 		return
 	}
+	token, err := actions_model.GetOrCreateActiveRunnerGroupToken(ctx, group)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 
 	ctx.Data["Title"] = ctx.Tr("actions.runners.groups")
 	ctx.Data["PageType"] = "runner-group-edit"
@@ -103,6 +106,7 @@ func RunnerGroupEdit(ctx *context.Context) {
 	ctx.Data["RunnerGroup"] = group
 	ctx.Data["RunnerGroupRepos"] = repos
 	ctx.Data["RunnerGroupCandidates"] = candidates
+	ctx.Data["RegistrationToken"] = token.Token
 	ctx.Data["RunnerGroupMemberIDs"] = container.FilterSlice(candidates, func(runner *actions_model.ActionRunner) (int64, bool) {
 		return runner.ID, runner.GroupID == group.ID
 	})
@@ -128,13 +132,12 @@ func RunnerGroupEditPost(ctx *context.Context) {
 	if group == nil {
 		return
 	}
-	repoIDs, repoErr := base.StringsToInt64s(strings.Split(ctx.FormString("repos"), ","))
-	runnerIDs, runnerErr := base.StringsToInt64s(strings.Split(ctx.FormString("runners"), ","))
-	if err := errors.Join(repoErr, runnerErr); err != nil {
-		ctx.HTTPError(http.StatusBadRequest, err.Error())
-		return
-	}
-	switch err := actions_model.UpdateRunnerGroup(ctx, group, ctx.FormString("repo_access") == "all", repoIDs, runnerIDs); {
+	repoIDs, runnerIDs, oldRunnerIDs := ctx.FormStringInt64s("repos"), ctx.FormStringInt64s("runners"), ctx.FormStringInt64s("old_runners")
+	// only apply the changes made on the page, runners may join or leave the group while it is open
+	addRunnerIDs, removeRunnerIDs := container.SetOf(runnerIDs...), container.SetOf(oldRunnerIDs...)
+	addRunnerIDs.RemoveFromSlice(oldRunnerIDs)
+	removeRunnerIDs.RemoveFromSlice(runnerIDs)
+	switch err := actions_model.UpdateRunnerGroup(ctx, group, ctx.FormString("repo_access") == "all", repoIDs, addRunnerIDs.Values(), removeRunnerIDs.Values()); {
 	case err == nil:
 		audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupUpdate, "runner_group", group.Name)
 		ctx.Flash.Success(ctx.Tr("actions.runners.groups.update_success"))
@@ -161,6 +164,20 @@ func RunnerGroupDelete(ctx *context.Context) {
 	default:
 		ctx.ServerErrorAuto(err)
 	}
+}
+
+func RunnerGroupResetRegistrationToken(ctx *context.Context) {
+	_, group := runnerGroupInScope(ctx)
+	if group == nil {
+		return
+	}
+	if _, err := actions_model.NewRunnerGroupToken(ctx, group); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupToken, "runner_group", group.Name)
+	ctx.Flash.Success(ctx.Tr("actions.runners.reset_registration_token_success"))
+	ctx.JSONRedirect("")
 }
 
 func runnerGroupInScope(ctx *context.Context) (*settingsScope, *actions_model.ActionRunnerGroup) {

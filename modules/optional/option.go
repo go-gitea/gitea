@@ -46,7 +46,7 @@ func FromNonDefault[T comparable](v T) Option[T] {
 }
 
 func (o Option[T]) Has() bool {
-	return o != nil
+	return len(o) > 0
 }
 
 func (o Option[T]) Value() T {
