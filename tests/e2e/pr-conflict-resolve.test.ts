@@ -5,6 +5,7 @@ import {apiCreateFiles, apiCreatePR, apiCreateRepo, login, randomString} from '.
 const owner = env.GITEA_TEST_E2E_USER;
 
 test('resolve pull request conflicts online', async ({page, request}) => {
+  test.slow(); // the setup and the server-side merge commit take several seconds
   const repo = `e2e-conflict-${randomString(8)}`;
   await apiCreateRepo(request, {name: repo});
   // both branches add the same files with different content
