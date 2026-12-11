@@ -371,7 +371,7 @@ func SyncPullMirror(ctx context.Context, repoID int64) bool {
 		}
 
 		oldCommitID, newCommitID := result.OldCommitID, result.NewCommitID
-		commits, err := gitRepo.CommitsBetween(ctx, newCommitID, oldCommitID, setting.UI.FeedMaxCommitNum)
+		commits, err := gitRepo.CommitsBetween(ctx, newCommitID, oldCommitID, repo_module.PushCommitsMaxNum)
 		if err != nil {
 			log.Error("SyncMirrors [repo: %-v]: unable to get CommitsBetween [new_commit_id: %s, old_commit_id: %s]: %v", m.Repo, newCommitID, oldCommitID, err)
 			continue

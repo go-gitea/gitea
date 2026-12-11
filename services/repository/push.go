@@ -188,8 +188,8 @@ func pushQueueHandleUpdates(optsList []*repo_module.PushUpdateOptions) error {
 
 				commits.CompareURL = getCompareURL(ctx, repo, gitRepo, objectFormat, commits.Commits, opts)
 
-				if len(commits.Commits) > setting.UI.FeedMaxCommitNum {
-					commits.Commits = commits.Commits[:setting.UI.FeedMaxCommitNum]
+				if len(commits.Commits) > repo_module.PushCommitsMaxNum {
+					commits.Commits = commits.Commits[:repo_module.PushCommitsMaxNum]
 				}
 
 				notify_service.PushCommits(ctx, pusher, repo, opts, commits)
@@ -260,7 +260,7 @@ func pushNewBranch(ctx context.Context, repo *repo_model.Repository, gitRepo *gi
 		}
 	}
 
-	l, err := newCommit.CommitsBeforeLimit(ctx, gitRepo, 10)
+	l, err := newCommit.CommitsBeforeLimit(ctx, gitRepo, repo_module.PushCommitsMaxNum)
 	if err != nil {
 		return nil, fmt.Errorf("newCommit.CommitsBeforeLimit: %w", err)
 	}

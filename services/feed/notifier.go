@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/repository"
+	"gitea.dev/modules/setting"
 	notify_service "gitea.dev/services/notify"
 )
 
@@ -310,8 +311,18 @@ func (*actionNotifier) NotifyPullRevieweDismiss(ctx context.Context, doer *user_
 	}
 }
 
+// marshalFeedCommits copies before truncating because other notifiers share the commits
+func marshalFeedCommits(commits *repository.PushCommits) ([]byte, error) {
+	if len(commits.Commits) > setting.UI.FeedMaxCommitNum {
+		feedCommits := *commits
+		feedCommits.Commits = commits.Commits[:setting.UI.FeedMaxCommitNum]
+		commits = &feedCommits
+	}
+	return json.Marshal(commits)
+}
+
 func (a *actionNotifier) PushCommits(ctx context.Context, pusher *user_model.User, repo *repo_model.Repository, opts *repository.PushUpdateOptions, commits *repository.PushCommits) {
-	data, err := json.Marshal(commits)
+	data, err := marshalFeedCommits(commits)
 	if err != nil {
 		log.Error("Marshal: %v", err)
 		return
@@ -393,7 +404,7 @@ func (a *actionNotifier) SyncPushCommits(ctx context.Context, pusher *user_model
 		return
 	}
 
-	data, err := json.Marshal(commits)
+	data, err := marshalFeedCommits(commits)
 	if err != nil {
 		log.Error("json.Marshal: %v", err)
 		return
