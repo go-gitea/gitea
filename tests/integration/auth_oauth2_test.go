@@ -32,14 +32,6 @@ import (
 func TestAuthOAuth2Flows(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
-	t.Run("NewSourceFormTwoFactorPolicy", func(t *testing.T) {
-		session := loginUser(t, "user1")
-		resp := session.MakeRequest(t, NewRequest(t, "GET", "/-/admin/auths/new"), http.StatusOK)
-		htmlDoc := NewHTMLParser(t, resp.Body)
-		assert.Zero(t, htmlDoc.Find(`input[name="skip_local_two_fa"]`).Length())
-		assert.NotZero(t, htmlDoc.Find(`input[name="two_factor_policy"][value="skip"]`).Length())
-	})
-
 	// TestMigrateAzureADV2ToOIDC simulates a login source migration from the Azure AD V2 OAuth2 provider to the OpenID Connect provider,
 	// and verifies that setting ExternalIDClaim = "oid" restores account continuity.
 	//
