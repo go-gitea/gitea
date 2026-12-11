@@ -12,6 +12,7 @@ import (
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	project_model "gitea.dev/models/project"
 	"gitea.dev/models/renderhelper"
@@ -68,10 +69,7 @@ func Projects(ctx *context.Context) {
 	repo := ctx.Repo.Repository
 	page := max(ctx.FormInt("page"), 1)
 
-	ctx.Data["OpenCount"] = repo.NumOpenProjects
-	ctx.Data["ClosedCount"] = repo.NumClosedProjects
-
-	projects, count, err := db.FindAndCount[project_model.Project](ctx, project_model.SearchOptions{
+	opts := project_model.SearchOptions{
 		ListOptions: db.ListOptions{
 			PageSize: setting.UI.IssuePagingNum,
 			Page:     page,
@@ -79,9 +77,14 @@ func Projects(ctx *context.Context) {
 		RepoID:   repo.ID,
 		IsClosed: optional.Some(isShowClosed),
 		OrderBy:  project_model.GetSearchOrderByBySortType(sortType),
-		Type:     project_model.TypeRepository,
 		Title:    keyword,
-	})
+	}
+	// owner projects are only listed to viewers who can open them
+	if repo.MustGetUnit(ctx, unit.TypeProjects).ProjectsConfig().IsProjectsAllowed(repo_model.ProjectsModeOwner) &&
+		organization.HasOrgOrUserVisible(ctx, ctx.Repo.Owner, ctx.Doer) {
+		opts.RepoOwnerID = repo.OwnerID
+	}
+	projects, count, err := db.FindAndCount[project_model.Project](ctx, opts)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -92,9 +95,31 @@ func Projects(ctx *context.Context) {
 		return
 	}
 
-	for i := range projects {
+	opCount, err := db.Count[project_model.Project](ctx, project_model.SearchOptions{
+		RepoID:      opts.RepoID,
+		RepoOwnerID: opts.RepoOwnerID,
+		IsClosed:    optional.Some(!isShowClosed),
+	})
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if isShowClosed {
+		ctx.Data["OpenCount"] = opCount
+		ctx.Data["ClosedCount"] = count
+	} else {
+		ctx.Data["OpenCount"] = count
+		ctx.Data["ClosedCount"] = opCount
+	}
+
+	renderUtils := templates.NewRenderUtils(ctx)
+	for _, p := range projects {
+		if !p.IsRepositoryProject() {
+			p.RenderedContent = renderUtils.MarkdownToHtml(p.Description) // rendered as on the owner's projects page
+			continue
+		}
 		rctx := renderhelper.NewRenderContextRepoComment(ctx, repo)
-		projects[i].RenderedContent, err = markdown.RenderString(rctx, projects[i].Description)
+		p.RenderedContent, err = markdown.RenderString(rctx, p.Description)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
