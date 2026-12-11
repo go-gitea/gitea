@@ -1484,6 +1484,7 @@
   "repo.issues.filter_user_placeholder": "Search users",
   "repo.issues.filter_by_username_placeholder": "Filter by username…",
   "repo.issues.filter_user_no_select": "All users",
+  "repo.issues.filter_state": "State",
   "repo.issues.filter_type": "Type",
   "repo.issues.filter_type.all_issues": "All issues",
   "repo.issues.filter_type.all_pull_requests": "All pull requests",
