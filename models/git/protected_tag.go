@@ -19,16 +19,21 @@ import (
 
 // ProtectedTag struct
 type ProtectedTag struct {
-	ID               int64 `xorm:"pk autoincr"`
-	RepoID           int64
-	NamePattern      string
-	RegexPattern     *regexp.Regexp `xorm:"-"`
-	GlobPattern      glob.Glob      `xorm:"-"`
-	AllowlistUserIDs []int64        `xorm:"JSON TEXT"`
-	AllowlistTeamIDs []int64        `xorm:"JSON TEXT"`
+	ID                 int64 `xorm:"pk autoincr"`
+	RepoID             int64
+	NamePattern        string
+	RegexPattern       *regexp.Regexp `xorm:"-"`
+	GlobPattern        glob.Glob      `xorm:"-"`
+	ProtectedTagConfig `xorm:"'config' JSON LONGTEXT"`
 
 	CreatedUnix timeutil.TimeStamp `xorm:"created"`
 	UpdatedUnix timeutil.TimeStamp `xorm:"updated"`
+}
+
+// ProtectedTagConfig stores protection settings in a single JSON column.
+type ProtectedTagConfig struct {
+	AllowlistUserIDs []int64 `json:"allowlist_user_ids,omitzero"`
+	AllowlistTeamIDs []int64 `json:"allowlist_team_ids,omitzero"`
 }
 
 func init() {

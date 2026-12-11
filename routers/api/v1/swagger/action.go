@@ -40,6 +40,13 @@ type swaggerResponseActionWorkflowList struct {
 	Body api.ActionWorkflowResponse `json:"body"`
 }
 
+// ScopedWorkflowSourceList
+// swagger:response ScopedWorkflowSourceList
+type swaggerResponseScopedWorkflowSourceList struct {
+	// in:body
+	Body api.ActionScopedWorkflowSourcesResponse `json:"body"`
+}
+
 // RunDetails
 // swagger:response RunDetails
 type swaggerResponseRunDetails struct {

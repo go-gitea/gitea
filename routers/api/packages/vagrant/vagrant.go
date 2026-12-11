@@ -13,9 +13,9 @@ import (
 	"strings"
 
 	packages_model "gitea.dev/models/packages"
+	"gitea.dev/modules/httplib"
 	packages_module "gitea.dev/modules/packages"
 	vagrant_module "gitea.dev/modules/packages/vagrant"
-	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers/api/packages/helper"
 	"gitea.dev/services/context"
@@ -122,7 +122,7 @@ func EnumeratePackageVersions(ctx *context.Context) {
 		return pds[i].SemVer.LessThan(pds[j].SemVer)
 	})
 
-	baseURL := fmt.Sprintf("%sapi/packages/%s/vagrant/%s", setting.AppURL, url.PathEscape(ctx.Package.Owner.Name), url.PathEscape(pds[0].Package.Name))
+	baseURL := fmt.Sprintf("%sapi/packages/%s/vagrant/%s", httplib.GuessCurrentAppURL(ctx), url.PathEscape(ctx.Package.Owner.Name), url.PathEscape(pds[0].Package.Name))
 
 	versions := make([]*versionMetadata, 0, len(pds))
 	for _, pd := range pds {
