@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,8 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
+
+	gossh "golang.org/x/crypto/ssh"
 )
 
 // builtinUnused informs our cleanup routine that we will not be using a ssh port
@@ -36,6 +39,9 @@ func Init() error {
 			util.Iif[any](setting.SSH.ServerKeyExchanges == nil, "default", setting.SSH.ServerKeyExchanges),
 			util.Iif[any](setting.SSH.ServerMACs == nil, "default", setting.SSH.ServerMACs),
 		)
+		if setting.SSH.ServerKeyExchanges != nil && !slices.ContainsFunc(setting.SSH.ServerKeyExchanges, func(kex string) bool { return strings.Contains(kex, "mlkem") }) {
+			log.Warn("SSH_SERVER_KEY_EXCHANGES has no post-quantum key exchange such as %s, so recorded SSH traffic could be decrypted by a future quantum computer", gossh.KeyExchangeMLKEM768X25519)
+		}
 		return nil
 	}
 

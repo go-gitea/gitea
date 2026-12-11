@@ -60,6 +60,13 @@ func TestApplyTLSSettingsConfigured(t *testing.T) {
 	assert.Equal(t, []uint16{tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384}, tlsConfig.CipherSuites)
 }
 
+func TestAllowsPostQuantumKeyExchange(t *testing.T) {
+	assert.True(t, allowsPostQuantumKeyExchange(&tls.Config{}))
+	assert.True(t, allowsPostQuantumKeyExchange(&tls.Config{CurvePreferences: []tls.CurveID{tls.X25519, tls.SecP384r1MLKEM1024}}))
+	assert.False(t, allowsPostQuantumKeyExchange(&tls.Config{CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256}}))
+	assert.False(t, allowsPostQuantumKeyExchange(&tls.Config{MaxVersion: tls.VersionTLS12}))
+}
+
 func TestHTTPSServesTLS13(t *testing.T) {
 	unsetTLSSettings(t)
 
