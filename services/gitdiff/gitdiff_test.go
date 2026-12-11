@@ -470,6 +470,13 @@ func TestDiff_LoadComments(t *testing.T) {
 	}
 }
 
+func TestDiffFile_BinarySizeChange(t *testing.T) {
+	assert.Equal(t, "+1.5 KiB", (&DiffFile{IsBin: true, RightBlobSize: 1536}).BinarySizeChange())
+	assert.Equal(t, "-819 B", (&DiffFile{IsBin: true, LeftBlobSize: 1219, RightBlobSize: 400}).BinarySizeChange())
+	assert.Empty(t, (&DiffFile{IsBin: true, LeftBlobSize: 400, RightBlobSize: 400}).BinarySizeChange())
+	assert.Empty(t, (&DiffFile{LeftBlobSize: 1, RightBlobSize: 2}).BinarySizeChange())
+}
+
 func TestDiffLine_CanComment(t *testing.T) {
 	assert.False(t, (&DiffLine{Type: DiffLineSection}).CanComment())
 	assert.False(t, (&DiffLine{Type: DiffLineAdd, Comments: []*issues_model.Comment{{Content: "bla"}}}).CanComment())
