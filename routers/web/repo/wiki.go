@@ -27,6 +27,7 @@ import (
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers/common"
+	"gitea.dev/services/codesearch"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
 	git_service "gitea.dev/services/git"
@@ -41,6 +42,7 @@ const (
 	tplWikiRevision templates.TplName = "repo/wiki/revision"
 	tplWikiNew      templates.TplName = "repo/wiki/new"
 	tplWikiPages    templates.TplName = "repo/wiki/pages"
+	tplWikiSearch   templates.TplName = "repo/wiki/search"
 )
 
 // MustEnableWiki check if wiki is enabled, if external then redirect
@@ -176,20 +178,12 @@ func wikiContentsByName(ctx *context.Context, wikiRepo *git.Repository, commit *
 	return wikiContentsByEntry(ctx, wikiRepo, entry), entry, gitFilename, noEntry
 }
 
-func renderViewPage(ctx *context.Context) (*git.Repository, *git.TreeEntry) {
-	wikiGitRepo, commit, err := findWikiRepoCommit(ctx)
-	if err != nil {
-		if !git.IsErrNotExist(err) {
-			ctx.ServerErrorAuto(err)
-		}
-		return nil, nil
-	}
-
-	// get the wiki pages list.
+// setWikiPageList sets the pages (without the sidebar and footer) of the wiki to ctx.Data, writes to ctx and returns false if an error occurs.
+func setWikiPageList(ctx *context.Context, wikiGitRepo *git.Repository, commit *git.Commit) bool {
 	entries, err := commit.Tree().ListEntries(ctx, wikiGitRepo)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
-		return nil, nil
+		return false
 	}
 	pages := make([]PageMeta, 0, len(entries))
 	for _, entry := range entries {
@@ -202,7 +196,7 @@ func renderViewPage(ctx *context.Context) (*git.Repository, *git.TreeEntry) {
 				continue
 			}
 			ctx.ServerErrorAuto(err)
-			return nil, nil
+			return false
 		} else if wikiName == "_Sidebar" || wikiName == "_Footer" {
 			continue
 		}
@@ -214,6 +208,22 @@ func renderViewPage(ctx *context.Context) (*git.Repository, *git.TreeEntry) {
 		})
 	}
 	ctx.Data["Pages"] = pages
+	return true
+}
+
+func renderViewPage(ctx *context.Context) (*git.Repository, *git.TreeEntry) {
+	wikiGitRepo, commit, err := findWikiRepoCommit(ctx)
+	if err != nil {
+		if !git.IsErrNotExist(err) {
+			ctx.ServerErrorAuto(err)
+		}
+		return nil, nil
+	}
+
+	// get the wiki pages list.
+	if !setWikiPageList(ctx, wikiGitRepo, commit) {
+		return nil, nil
+	}
 
 	// get requested page name
 	pageName := wiki_service.WebPathFromRequest(ctx.PathParamRaw("*"))
@@ -433,6 +443,9 @@ func Wiki(ctx *context.Context) {
 	case "_pages":
 		WikiPages(ctx)
 		return
+	case "_search":
+		WikiSearch(ctx)
+		return
 	case "_revision":
 		WikiRevision(ctx)
 		return
@@ -576,6 +589,40 @@ func WikiPages(ctx *context.Context) {
 	ctx.Data["Pages"] = pages
 
 	ctx.HTML(http.StatusOK, tplWikiPages)
+}
+
+// WikiSearch searches the wiki pages by git grep and renders the results
+func WikiSearch(ctx *context.Context) {
+	if !repo_service.HasWiki(ctx, ctx.Repo.Repository) {
+		ctx.Redirect(ctx.Repo.RepoLink + "/wiki")
+		return
+	}
+
+	wikiGitRepo, commit, err := findWikiRepoCommit(ctx)
+	if err != nil {
+		ctx.Redirect(ctx.Repo.RepoLink + "/wiki")
+		return
+	}
+	if !setWikiPageList(ctx, wikiGitRepo, commit) {
+		return
+	}
+
+	ctx.Data["Title"] = ctx.Tr("repo.wiki.search")
+	ctx.Data["title"] = ctx.Tr("repo.wiki.search")
+	ctx.Data["CanWriteWiki"] = ctx.Repo.Permission.CanWrite(unit.TypeWiki) && !ctx.Repo.Repository.IsArchived
+	common.SearchCode(ctx, &codesearch.Options{
+		Engine:  codesearch.GitGrep,
+		RepoID:  ctx.Repo.Repository.ID,
+		GitRepo: wikiGitRepo,
+		Ref:     git.RefNameFromCommit(commit.ID.String()),
+		ExcludeFile: func(filename string) bool {
+			wikiName, err := wiki_service.GitPathToWebPath(filename)
+			return err != nil || wikiName == "_Sidebar" || wikiName == "_Footer"
+		},
+	})
+	if !ctx.Written() {
+		ctx.HTML(http.StatusOK, tplWikiSearch)
+	}
 }
 
 // WikiRaw outputs raw blob requested by user (image for example)

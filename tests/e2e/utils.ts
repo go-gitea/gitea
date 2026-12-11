@@ -84,6 +84,13 @@ export async function apiCreateFiles(requestContext: APIRequestContext, owner: s
   }), 'apiCreateFiles');
 }
 
+export async function apiCreateWikiPage(requestContext: APIRequestContext, owner: string, repo: string, title: string, content: string, {headers}: {headers?: Record<string, string>} = {}) {
+  await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/wiki/new`, {
+    headers: headers || apiHeaders(),
+    data: {title, content_base64: Buffer.from(content, 'utf8').toString('base64'), message: 'add page'},
+  }), 'apiCreateWikiPage');
+}
+
 export async function apiCloseIssue(requestContext: APIRequestContext, owner: string, repo: string, issueIndex: number, {headers}: {headers?: Record<string, string>} = {}) {
   await apiRetry(() => requestContext.patch(`${baseUrl()}/api/v1/repos/${owner}/${repo}/issues/${issueIndex}`, {
     headers: headers || apiHeaders(),

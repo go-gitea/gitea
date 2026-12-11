@@ -28,6 +28,8 @@ type SearchOptions struct {
 	Path     string
 	Page     int
 	PageSize int
+	// ExcludeFile skips a file by its path in the repository when it returns true
+	ExcludeFile func(filename string) bool
 }
 
 func PerformSearch(ctx context.Context, gitRepo *git.Repository, opts *SearchOptions) (searchResults []*code_indexer.Result, total int64, incomplete bool, err error) {
@@ -77,6 +79,9 @@ func PerformSearch(ctx context.Context, gitRepo *git.Repository, opts *SearchOpt
 	eligible := make(map[string]internal.FileUpdate, len(files))
 	var pathMatches []string
 	for _, file := range files {
+		if opts.ExcludeFile != nil && opts.ExcludeFile(file.Filename) {
+			continue
+		}
 		eligible[file.Filename] = file
 		for i := range matcher {
 			if _, ok := matcher[i:i+1].MatchFile(file.Filename, ""); ok {

@@ -1,0 +1,59 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository wiki">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "repo/wiki/toolbar" .}}
+		<div class="divider"></div>
+		{{template "base/alert" .}}
+		{{if .CodeSearchError}}
+			<div class="ui error message">
+				<p>{{ctx.Locale.Tr "search.code_search_invalid" .CodeSearchError}}</p>
+			</div>
+		{{else}}
+			{{if .CodeSearchIncomplete}}
+				<div class="ui warning message">{{ctx.Locale.Tr "search.code_search_incomplete"}}</div>
+			{{end}}
+			{{if .SearchResults}}
+				<div class="repository search wiki-search-results">
+					{{range $result := .SearchResults}}
+						<div class="diff-file-box file-content non-diff-file-content repo-search-result">
+							<h4 class="ui top attached header tw-font-normal flex-text-block tw-flex-wrap tw-py-2">
+								<span class="file tw-flex-1">
+									{{$result.WikiPageName}}
+									<span class="tw-text-12 tw-ml-2 gt-ellipsis">{{$result.Filename}}</span>
+								</span>
+								<a role="button" class="ui basic tiny button" rel="nofollow" href="{{$.RepoLink}}/wiki/{{$result.WikiPageURLPath}}">{{ctx.Locale.Tr "repo.wiki.view_page"}}</a>
+							</h4>
+							{{range $fragment := $result.Fragments}}
+								<div class="ui attached table segment">
+									<div class="file-body file-code code-view">
+										<table data-paste-markdown-skip>
+											<tbody>
+												{{range $fragment}}
+													<tr>
+														<td class="lines-num"><span>{{.Num}}</span></td>
+														<td class="lines-code chroma"><code class="code-inner">{{.FormattedContent}}</code></td>
+													</tr>
+												{{end}}
+											</tbody>
+										</table>
+									</div>
+								</div>
+							{{end}}
+						</div>
+					{{end}}
+				</div>
+				{{template "base/paginate" .}}
+			{{else if .Keyword}}
+				<div>{{ctx.Locale.Tr "search.no_results"}}</div>
+			{{else}}
+				<div class="empty-placeholder">
+					{{svg "octicon-search" 48}}
+					<h2>{{ctx.Locale.Tr "repo.wiki.search_empty"}}</h2>
+					<p>{{ctx.Locale.Tr "repo.wiki.search_empty_description"}}</p>
+				</div>
+			{{end}}
+		{{end}}
+	</div>
+</div>
+{{template "base/footer" .}}

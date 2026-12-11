@@ -13,6 +13,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/services/codesearch"
 	"gitea.dev/services/context"
+	wiki_service "gitea.dev/services/wiki"
 )
 
 func SearchCode(ctx *context.Context, opts *codesearch.Options) {
@@ -59,4 +60,23 @@ func SearchCode(ctx *context.Context, opts *codesearch.Options) {
 type codeSearchResult struct {
 	*code_indexer.Result
 	Fragments [][]*code_indexer.ResultLine
+}
+
+// WikiPageName returns the display name of the wiki page the result file belongs to
+func (r *codeSearchResult) WikiPageName() string {
+	webPath, err := wiki_service.GitPathToWebPath(r.Filename)
+	if err != nil {
+		return r.Filename
+	}
+	_, name := wiki_service.WebPathToUserTitle(webPath)
+	return name
+}
+
+// WikiPageURLPath returns the URL path (relative to "/wiki/") of the wiki page the result file belongs to
+func (r *codeSearchResult) WikiPageURLPath() string {
+	webPath, err := wiki_service.GitPathToWebPath(r.Filename)
+	if err != nil {
+		return ""
+	}
+	return wiki_service.WebPathToURLPath(webPath)
 }

@@ -35,6 +35,8 @@ type Options struct {
 	GitRepo   *git.Repository
 	Ref       git.RefName
 	Paginator *db.ListOptions
+	// ExcludeFile is only honored by the git grep engine
+	ExcludeFile func(filename string) bool
 }
 
 type Result struct {
@@ -69,6 +71,7 @@ func Search(ctx context.Context, keyword string, opts *Options) (*Result, error)
 	if opts.Engine == GitGrep {
 		result.Results, result.Total, result.Incomplete, err = gitgrep.PerformSearch(ctx, opts.GitRepo, &gitgrep.SearchOptions{
 			RepoID: opts.RepoID, Ref: opts.Ref, Terms: query.Terms, Path: query.Path, Page: opts.Paginator.Page, PageSize: opts.Paginator.PageSize,
+			ExcludeFile: opts.ExcludeFile,
 		})
 		return result, err
 	}
