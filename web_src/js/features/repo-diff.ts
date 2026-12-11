@@ -18,6 +18,7 @@ import {applyFiltersToFileBoxes, type DiffFileTreeLocale, diffTreeStore} from '.
 import {initImageDiff} from './imagediff.ts';
 import DiffCommitSelector from '../components/DiffCommitSelector.vue';
 import {registerAsyncHashChangeListener} from '../modules/hashchange.ts';
+import {subscribeUserEvent} from '../modules/worker.ts';
 
 function initDiffFileViewToggle(el: HTMLElement) {
   // switch between "rendered" and "source", for image, CSV and markup files
@@ -261,6 +262,13 @@ async function onLocationHashChange() {
   }
 }
 
+function initDiffRefresh(el: HTMLElement) {
+  const pullID = Number(el.getAttribute('data-pull-id'));
+  subscribeUserEvent('pull-head', {pullID}, ({eventData}) => {
+    if (eventData.pullID === pullID) toggleElem(el, eventData.head !== el.getAttribute('data-head'));
+  });
+}
+
 function initDiffFileTree(el: HTMLElement) {
   const locale = JSON.parse(el.getAttribute('data-locale')!) as DiffFileTreeLocale;
   createApp(DiffFileTree, {locale}).mount(el);
@@ -279,6 +287,7 @@ export function initRepoDiffView() {
   registerGlobalInitFunc('initDiffFileViewedForm', initDiffFileViewedForm);
   registerGlobalInitFunc('initDiffFileImageDiff', initImageDiff);
   registerGlobalInitFunc('initDiffFileViewToggle', initDiffFileViewToggle);
+  registerGlobalInitFunc('initDiffRefresh', initDiffRefresh);
   registerGlobalInitFunc('initDiffFileTree', initDiffFileTree);
   registerGlobalInitFunc('initDiffCommitSelect', initDiffCommitSelect);
 
