@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/setting"
-	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -85,7 +83,6 @@ func expectedAttrs() *Attributes {
 }
 
 func Test_BatchChecker(t *testing.T) {
-	setting.AppDataPath = t.TempDir()
 	repoPath := "../tests/repos/language_stats_repo"
 	ctx := t.Context()
 	gitRepo, err := git.OpenRepositoryLocal(ctx, repoPath)
@@ -93,16 +90,6 @@ func Test_BatchChecker(t *testing.T) {
 	defer gitRepo.Close()
 
 	commitID := "8fee858da5796dfb37704761701bb8e800ad9ef3"
-
-	t.Run("Create index file to run git check-attr", func(t *testing.T) {
-		defer test.MockVariableValue(&git.DefaultFeatures().SupportCheckAttrOnBare, false)()
-		checker, err := NewBatchChecker(ctx, gitRepo, commitID, LinguistAttributes)
-		assert.NoError(t, err)
-		defer checker.Close()
-		attributes, err := checker.CheckPath("i-am-a-python.p")
-		assert.NoError(t, err)
-		assert.Equal(t, expectedAttrs(), attributes)
-	})
 
 	// run git check-attr on work tree
 	t.Run("Run git check-attr on git work tree", func(t *testing.T) {
@@ -117,22 +104,15 @@ func Test_BatchChecker(t *testing.T) {
 		assert.NoError(t, err)
 		defer tempRepo.Close()
 
-		checker, err := NewBatchChecker(t.Context(), tempRepo, "", LinguistAttributes)
-		assert.NoError(t, err)
+		checker := NewBatchChecker(t.Context(), tempRepo, "", LinguistAttributes)
 		defer checker.Close()
 		attributes, err := checker.CheckPath("i-am-a-python.p")
 		assert.NoError(t, err)
 		assert.Equal(t, expectedAttrs(), attributes)
 	})
 
-	if !git.DefaultFeatures().SupportCheckAttrOnBare {
-		t.Skip("git version 2.40 is required to support run check-attr on bare repo")
-		return
-	}
-
 	t.Run("Run git check-attr in bare repository", func(t *testing.T) {
-		checker, err := NewBatchChecker(ctx, gitRepo, commitID, LinguistAttributes)
-		assert.NoError(t, err)
+		checker := NewBatchChecker(ctx, gitRepo, commitID, LinguistAttributes)
 		defer checker.Close()
 
 		attributes, err := checker.CheckPath("i-am-a-python.p")

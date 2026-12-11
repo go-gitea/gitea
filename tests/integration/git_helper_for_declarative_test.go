@@ -37,12 +37,6 @@ func withKeyFile(t *testing.T, keyname string, callback func(string)) {
 	err = ssh.GenKeyPair(keyFile, generate.SSHKeyECDSA, 0)
 	assert.NoError(t, err)
 
-	err = os.WriteFile(filepath.Join(tmpDir, "ssh"), []byte("#!/bin/bash\n"+
-		"ssh -F none -o \"UserKnownHostsFile=/dev/null\" -o \"StrictHostKeyChecking=no\" -o \"IdentitiesOnly=yes\" -i \""+keyFile+"\" \"$@\""), 0o700)
-	assert.NoError(t, err)
-
-	// Setup ssh wrapper
-	t.Setenv("GIT_SSH", filepath.Join(tmpDir, "ssh"))
 	t.Setenv("GIT_SSH_COMMAND",
 		"ssh -F none -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no -o IdentitiesOnly=yes -i \""+keyFile+"\"")
 	t.Setenv("GIT_SSH_VARIANT", "ssh")
@@ -277,6 +271,9 @@ func doGitPull(dstPath string, args ...string) func(*testing.T) {
 // and verifies that the command did not error out and returned only normal output
 func doGitRemoteArchive(remote string, args ...string) func(*testing.T) {
 	return func(t *testing.T) {
+		if !git.DefaultFeatures().CheckVersionAtLeast("2.44") {
+			t.Skip("git archive --remote over smart HTTP needs a git 2.44 client")
+		}
 		stdout, stderr, err := gitcmd.NewCommand("archive").AddOptionValues("--remote", remote).AddArguments(gitcmd.ToTrustedCmdArgs(args)...).
 			RunStdString(t.Context())
 		require.NoError(t, err)

@@ -26,7 +26,6 @@ var Git = struct {
 	VerbosePush                   bool
 	VerbosePushDelay              time.Duration
 	GCArgs                        []string `ini:"GC_ARGS" delim:" "`
-	EnableAutoGitWireProtocol     bool
 	PullRequestPushMessage        bool
 	DisableCoreProtectNTFS        bool
 	DisablePartialClone           bool
@@ -46,7 +45,6 @@ var Git = struct {
 	VerbosePush:                   true,
 	VerbosePushDelay:              5 * time.Second,
 	GCArgs:                        []string{},
-	EnableAutoGitWireProtocol:     true,
 	PullRequestPushMessage:        true,
 	DisablePartialClone:           false,
 	DiffRenameSimilarityThreshold: "50%",

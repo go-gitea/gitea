@@ -417,7 +417,7 @@ type mergeAndPushOptions struct {
 
 // doMergeAndPush performs the merge operation without changing any pull information in database and pushes it up to the base repository
 func doMergeAndPush(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, mergeStyle repo_model.MergeStyle, message string, opts mergeAndPushOptions) (string, error) { //nolint:unparam // non-error result is never used
-	if git.DefaultFeatures().SupportGitMergeTree && (mergeStyle == repo_model.MergeStyleMerge || mergeStyle == repo_model.MergeStyleSquash) {
+	if mergeStyle == repo_model.MergeStyleMerge || mergeStyle == repo_model.MergeStyleSquash {
 		return doMergeTreeAndPush(ctx, pr, doer, mergeStyle, message, opts)
 	}
 

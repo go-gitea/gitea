@@ -284,7 +284,7 @@ func dummyInfoRefs(ctx *context.Context) {
 			return
 		}
 
-		refs, _, err := gitcmd.NewCommand("receive-pack", "--stateless-rpc", "--advertise-refs", ".").
+		refs, _, err := gitcmd.NewCommand("receive-pack", "--http-backend-info-refs", ".").
 			WithDir(tmpEmptyRepoDir).
 			RunStdBytes(ctx)
 		if err != nil {
@@ -511,7 +511,7 @@ func GetInfoRefs(ctx *context.Context) {
 		return
 	}
 
-	cmd = cmd.AddArguments("--stateless-rpc", "--advertise-refs", ".").WithEnv(gitCmdEnvs)
+	cmd = cmd.AddArguments("--http-backend-info-refs", ".").WithEnv(gitCmdEnvs)
 	refs, _, err := cmd.WithRepo(repo).RunStdBytes(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)

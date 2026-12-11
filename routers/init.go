@@ -115,9 +115,6 @@ func InitWebInstallPage(ctx context.Context) {
 func InitWebInstalled(ctx context.Context) {
 	mustInit(git.InitFull)
 	log.Info("Git version: %s (home: %s)", git.DefaultFeatures().VersionInfo(), gitcmd.HomeDir())
-	if !git.DefaultFeatures().SupportHashSha256 {
-		log.Warn("sha256 hash support is disabled - requires Git >= 2.42.")
-	}
 
 	// Setup i18n
 	translation.InitLocales(ctx)

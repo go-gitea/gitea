@@ -129,9 +129,7 @@ func InitRepositoryLocal(ctx context.Context, localRepoPath string, bare bool, o
 	if !IsValidObjectFormat(objectFormatName) {
 		return fmt.Errorf("invalid object format: %s", objectFormatName)
 	}
-	if DefaultFeatures().SupportHashSha256 {
-		cmd.AddOptionValues("--object-format", objectFormatName)
-	}
+	cmd.AddOptionValues("--object-format", objectFormatName)
 	if initialBranch != "" {
 		cmd.AddOptionValues("--initial-branch", initialBranch)
 	}
@@ -151,10 +149,6 @@ func (repo *Repository) IsEmpty(ctx context.Context) (bool, error) {
 		WithRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
-		if (gitcmd.IsErrorExitCode(err, 1) && err.Stderr() == "") || gitcmd.IsErrorExitCode(err, 129) {
-			// git 2.11 exits with 129 if the repo is empty
-			return true, nil
-		}
 		return true, fmt.Errorf("check empty: %w", err)
 	}
 	return strings.TrimSpace(stdout) == "", nil

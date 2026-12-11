@@ -23,8 +23,6 @@ func TestParseCommitFileStatus(t *testing.T) {
 			// Merge commit
 			outputs: []string{
 				"MM\x00options/locale/locale_en-US.ini\x00",
-				// git 1.7.2 adds an unnecessary \x00 on merge commit
-				"\x00MM\x00options/locale/locale_en-US.ini\x00",
 			},
 			modified: []string{
 				"options/locale/locale_en-US.ini",
@@ -36,8 +34,6 @@ func TestParseCommitFileStatus(t *testing.T) {
 			// Spaces commit
 			outputs: []string{
 				"D\x00b\x00D\x00b b/b\x00A\x00b b/b b/b b/b\x00A\x00b b/b b/b b/b b/b\x00",
-				// git 1.7.2 adds an unnecessary \n on normal commit
-				"\nD\x00b\x00D\x00b b/b\x00A\x00b b/b b/b b/b\x00A\x00b b/b b/b b/b b/b\x00",
 			},
 			removed: []string{
 				"b",
