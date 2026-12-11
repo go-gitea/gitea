@@ -20,15 +20,22 @@ import (
 
 // CommitVerification represents a commit validation of signature
 type CommitVerification struct {
-	Verified       bool
-	Warning        bool
-	Reason         string
-	SigningUser    *user_model.User // if Verified, then SigningUser is non-nil
-	CommittingUser *user_model.User // if Verified, then CommittingUser is non-nil
-	SigningEmail   string
-	SigningKey     *GPGKey // FIXME: need to refactor it to a new name like "SigningGPGKey", it is also used in some templates
-	SigningSSHKey  *PublicKey
-	TrustStatus    string
+	Verified        bool
+	Warning         bool
+	Reason          string
+	SigningUser     *user_model.User // if Verified, then SigningUser is non-nil
+	CommittingUser  *user_model.User // if Verified, then CommittingUser is non-nil
+	SigningEmail    string
+	SigningKey      *GPGKey // FIXME: need to refactor it to a new name like "SigningGPGKey", it is also used in some templates
+	SigningSSHKey   *PublicKey
+	SigningX509Cert *SigningX509Cert
+	TrustStatus     string
+}
+
+// SigningX509Cert describes the certificate of an X.509 (S/MIME) signature
+type SigningX509Cert struct {
+	Issuer      string
+	Fingerprint string
 }
 
 // SignCommit represents a commit with validation of signature.
@@ -48,6 +55,11 @@ const (
 	BadDefaultSignature = "gpg.error.probable_bad_default_signature"
 	// NoKeyFound is used as the reason when no key can be found to verify the signature.
 	NoKeyFound = "gpg.error.no_gpg_keys_found"
+
+	X509VerificationDisabled = "gpg.error.x509_verification_disabled"
+	X509UntrustedCertificate = "gpg.error.x509_untrusted_certificate"
+	X509BadSignature         = "gpg.error.x509_bad_signature"
+	X509EmailMismatch        = "gpg.error.x509_email_mismatch"
 )
 
 func verifySign(s *packet.Signature, h hash.Hash, k *GPGKey) error {
