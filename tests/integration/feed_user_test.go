@@ -13,6 +13,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
@@ -110,6 +111,30 @@ func TestFeedUser(t *testing.T) {
 			assert.Contains(t, rss.Channel.Link, "/user2")
 			assert.NotEmpty(t, rss.Channel.PubDate)
 		})
+	})
+
+	t.Run("AuthorEmail", func(t *testing.T) {
+		// user34 has public activity in user2/repo1, user2 published its releases
+		user34 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 34})
+		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		user2.KeepEmailPrivate = false
+		require.NoError(t, user_model.UpdateUserCols(t.Context(), user2, "keep_email_private"))
+
+		for _, tc := range []struct {
+			link   string
+			author *user_model.User
+		}{
+			{"/" + user34.Name + ".atom", user34},
+			{"/user2/repo1.atom", user34},
+			{"/user2/repo1/releases.atom", user2},
+		} {
+			body := MakeRequest(t, NewRequest(t, "GET", tc.link), http.StatusOK).Body.String()
+			assert.Contains(t, body, "<email>"+tc.author.GetPlaceholderEmail()+"</email>", tc.link)
+			assert.NotContains(t, body, tc.author.Email, tc.link)
+
+			body = MakeRequest(t, NewRequest(t, "GET", tc.link).AddBasicAuth("user4"), http.StatusOK).Body.String()
+			assert.Contains(t, body, "<email>"+tc.author.Email+"</email>", tc.link)
+		}
 	})
 
 	// TestFeedRepoContentTokenScopes ensures repository feed endpoints enforce the

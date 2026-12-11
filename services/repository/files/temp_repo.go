@@ -334,9 +334,10 @@ func (t *TemporaryUploadRepository) Push(ctx context.Context, doer *user_model.U
 	// Because calls hooks we need to pass in the environment
 	env := repo_module.PushingEnvironment(doer, t.repo)
 	if err := git.PushFromLocal(ctx, t.basePath, t.repo, git.PushOptions{
-		Branch: strings.TrimSpace(commitHash) + ":" + git.BranchPrefix + strings.TrimSpace(branch),
-		Env:    env,
-		Force:  force,
+		FromCommit: strings.TrimSpace(commitHash),
+		ToRefName:  git.BranchPrefix + strings.TrimSpace(branch),
+		Env:        env,
+		Force:      force,
 	}); err != nil {
 		if git.IsErrPushOutOfDate(err) {
 			return err

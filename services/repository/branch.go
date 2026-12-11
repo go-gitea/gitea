@@ -463,8 +463,9 @@ func CreateNewBranchFromCommit(ctx context.Context, doer *user_model.User, repo 
 	}
 
 	if err := git.PushManaged(ctx, repo, repo, git.PushOptions{
-		Branch: fmt.Sprintf("%s:%s%s", commitID, git.BranchPrefix, branchName),
-		Env:    repo_module.PushingEnvironment(doer, repo),
+		FromCommit: commitID,
+		ToRefName:  git.BranchPrefix + branchName,
+		Env:        repo_module.PushingEnvironment(doer, repo),
 	}); err != nil {
 		if git.IsErrPushOutOfDate(err) || git.IsErrPushRejected(err) {
 			return err
@@ -611,9 +612,10 @@ func UpdateBranch(ctx context.Context, repo *repo_model.Repository, gitRepo *git
 	}
 
 	pushOpts := git.PushOptions{
-		Branch: fmt.Sprintf("%s:%s%s", newCommit.ID.String(), git.BranchPrefix, branchName),
-		Env:    repo_module.PushingEnvironment(doer, repo),
-		Force:  isForcePush || force,
+		FromCommit: newCommit.ID.String(),
+		ToRefName:  git.BranchPrefix + branchName,
+		Env:        repo_module.PushingEnvironment(doer, repo),
+		Force:      isForcePush || force,
 	}
 
 	if expectedOldCommitID != "" {
