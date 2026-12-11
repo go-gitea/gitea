@@ -55,9 +55,14 @@
 				</div>
 			</div>
 		</div>
-		{{if .FormatWarning}}
-			<div class="ui negative message">
-				<p>{{.FormatWarning}}</p>
+		{{if .WikiMatches}}
+			<div class="ui warning message">
+				<p>{{ctx.Locale.Tr "repo.wiki.other_matching_pages"}}</p>
+				<ul>
+					{{range $page := .WikiMatches}}
+						<li><a href="{{$.RepoLink}}/wiki/{{$page.SubURL}}">{{$page.Name}}</a></li>
+					{{end}}
+				</ul>
 			</div>
 		{{end}}
 

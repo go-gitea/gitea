@@ -7,6 +7,8 @@ package wiki
 import (
 	"context"
 	"fmt"
+	"path"
+	"strings"
 
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
@@ -18,6 +20,7 @@ import (
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/markup"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/util"
 	asymkey_service "gitea.dev/services/asymkey"
@@ -49,39 +52,45 @@ func InitWiki(ctx context.Context, repo *repo_model.Repository) error {
 }
 
 // prepareGitPath try to find a suitable file path with file name by the given raw wiki name.
-// An empty defaultWikiBranch means the branch doesn't exist yet.
+// A nil commit means the branch doesn't exist yet.
 // return: existence, prepared file path with name, error
-func prepareGitPath(ctx context.Context, gitRepo *git.Repository, defaultWikiBranch string, wikiPath WebPath) (bool, string, error) {
-	unescaped := string(wikiPath) + ".md"
+func prepareGitPath(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, wikiPath WebPath) (bool, string, error) {
 	gitPath := WebPathToGitPath(wikiPath)
-	if defaultWikiBranch == "" {
+	if commit == nil {
 		return false, gitPath, nil
 	}
-
-	// Look for both files
-	filesInIndex, err := gitRepo.LsTree(ctx, defaultWikiBranch, unescaped, gitPath)
+	entries, err := ListFiles(ctx, gitRepo, commit)
 	if err != nil {
-		log.Error("Wiki LsTree failed, err: %v", err)
-		return false, gitPath, err
+		return false, "", err
 	}
+	matches := FindEntries(entries, wikiPath)
+	if len(matches) > 0 {
+		return true, matches[0].Name(), nil
+	}
+	return false, gitPath, nil
+}
 
-	foundEscaped := false
-	for _, filename := range filesInIndex {
-		switch filename {
-		case unescaped:
-			// if we find the unescaped file return it
-			return true, unescaped, nil
-		case gitPath:
-			foundEscaped = true
+func checkWikiPathConflict(ctx context.Context, gitRepo *git.Repository, tree *git.Tree, filename string, isNew bool) error {
+	prefix := ""
+	for part := range strings.SplitSeq(filename, "/") {
+		prefix = path.Join(prefix, part)
+		entry, err := tree.GetTreeEntryByPath(ctx, gitRepo, prefix)
+		if git.IsErrNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		isParent := prefix != filename
+		if entry.IsDir() != isParent || (isNew && !isParent) {
+			return repo_model.ErrWikiAlreadyExist{Title: prefix}
 		}
 	}
-
-	// If not return whether the escaped file exists, and the escaped filename to keep backwards compatibility.
-	return foundEscaped, gitPath, nil
+	return nil
 }
 
 // updateWikiPage adds a new page or edits an existing page in repository wiki.
-func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldWikiName, newWikiName WebPath, content, message string, isNew bool) (err error) {
+func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldFilename string, newWikiName WebPath, content, message string, isNew bool) (err error) {
 	err = repo.MustNotBeArchived()
 	if err != nil {
 		return err
@@ -129,46 +138,56 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 	}
 	defer gitRepo.Close()
 
+	newWikiPath := PageGitPath(newWikiName, oldFilename)
+	var headTree *git.Tree
 	if hasDefaultBranch {
+		head, err := gitRepo.GetBranchCommit(ctx, cloneOpts.Branch)
+		if err != nil {
+			return err
+		}
+		headTree = head.Tree()
+		if err := checkWikiPathConflict(ctx, gitRepo, headTree, newWikiPath, isNew); err != nil {
+			return err
+		}
 		if err := gitRepo.ReadTreeToIndex(ctx, "HEAD"); err != nil {
 			log.Error("Unable to read HEAD tree to index in: %s %v", basePath, err)
 			return fmt.Errorf("unable to read HEAD tree to index in: %s %w", basePath, err)
 		}
 	}
 
-	isWikiExist, newWikiPath, err := prepareGitPath(ctx, gitRepo, cloneOpts.Branch, newWikiName)
-	if err != nil {
-		return err
-	}
-
-	if isNew {
-		if isWikiExist {
-			return repo_model.ErrWikiAlreadyExist{
-				Title: newWikiPath,
-			}
+	useCRLF := false
+	if !isNew {
+		if markup.DetectRendererTypeByFilename(oldFilename) == nil {
+			return repo_model.ErrWikiInvalidFileName{FileName: oldFilename}
 		}
-	} else {
-		// avoid check existence again if wiki name is not changed since gitRepo.LsFiles(...) is not free.
-		isOldWikiExist := true
-		oldWikiPath := newWikiPath
-		if oldWikiName != newWikiName {
-			isOldWikiExist, oldWikiPath, err = prepareGitPath(ctx, gitRepo, cloneOpts.Branch, oldWikiName)
-			if err != nil {
-				return err
-			}
+		files, err := gitRepo.LsTree(ctx, cloneOpts.Branch, oldFilename)
+		if err != nil {
+			return err
 		}
+		for _, filename := range files {
+			if filename == oldFilename {
+				blob, err := headTree.GetBlobByPath(ctx, gitRepo, oldFilename)
+				if err != nil {
+					return err
+				}
+				sample, err := blob.GetBlobContent(ctx, 4096)
+				if err != nil {
+					return err
+				}
+				useCRLF = strings.Contains(sample, "\r\n")
 
-		if isOldWikiExist {
-			err := gitRepo.RemoveFilesFromIndex(ctx, oldWikiPath)
-			if err != nil {
-				log.Error("RemoveFilesFromIndex failed: %v", err)
-				return err
+				if err := gitRepo.RemoveFilesFromIndex(ctx, oldFilename); err != nil {
+					return err
+				}
 			}
 		}
 	}
-
 	// FIXME: The wiki doesn't have lfs support at present - if this changes need to check attributes here
 
+	content = util.NormalizeStringEOL(content)
+	if useCRLF {
+		content = strings.ReplaceAll(content, "\n", "\r\n")
+	}
 	objectHash, err := gitRepo.HashObjectBytes(ctx, []byte(content))
 	if err != nil {
 		log.Error("HashObject failed: %v", err)
@@ -244,10 +263,9 @@ func AddWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Re
 	return updateWikiPage(ctx, doer, repo, "", wikiName, content, message, true)
 }
 
-// EditWikiPage updates a wiki page identified by its wikiPath,
-// optionally also changing wikiPath.
-func EditWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldWikiName, newWikiName WebPath, content, message string) error {
-	return updateWikiPage(ctx, doer, repo, oldWikiName, newWikiName, content, message, false)
+// EditWikiPage replaces the original file using the current filename rules.
+func EditWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldFilename string, newWikiName WebPath, content, message string) error {
+	return updateWikiPage(ctx, doer, repo, oldFilename, newWikiName, content, message, false)
 }
 
 // DeleteWikiPage deletes a wiki page identified by its path.
@@ -294,7 +312,11 @@ func DeleteWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 		return fmt.Errorf("unable to read HEAD tree to index in: %s %w", basePath, err)
 	}
 
-	found, wikiPath, err := prepareGitPath(ctx, gitRepo, repo.DefaultWikiBranch, wikiName)
+	head, err := gitRepo.GetBranchCommit(ctx, repo.DefaultWikiBranch)
+	if err != nil {
+		return err
+	}
+	found, wikiPath, err := prepareGitPath(ctx, gitRepo, head, wikiName)
 	if err != nil {
 		return err
 	}

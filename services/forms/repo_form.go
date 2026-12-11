@@ -580,9 +580,10 @@ type EditReleaseForm struct {
 
 type WikiEditForm struct {
 	middleware.FormDefaultValidator
-	Title   string `binding:"TrimSpace;Required"`
-	Content string
-	Message string
+	OldFileName string
+	Title       string `binding:"TrimSpace;Required"`
+	Content     string
+	Message     string
 }
 
 // AddTimeManuallyForm form that adds spent time manually.
