@@ -973,6 +973,13 @@ func Routes() *web.Router {
 		SignInRequired: setting.Service.RequireSignInViewStrict,
 	}))
 
+	addRunnerGroupRoutes := func() {
+		m.Get("", shared.ListRunnerGroups)
+		m.Get("/{runner_group_id}", shared.GetRunnerGroup)
+		m.Get("/{runner_group_id}/runners", shared.ListRunnerGroupRunners)
+		m.Post("/{runner_group_id}/registration-token", shared.CreateRunnerGroupRegistrationToken)
+	}
+
 	addActionsRoutes := func(
 		m *web.Router,
 		reqReaderCheck func(ctx *context.APIContext),
@@ -1147,6 +1154,11 @@ func Routes() *web.Router {
 					m.Get("/{runner_id}", reqToken(), user.GetRunner)
 					m.Delete("/{runner_id}", reqToken(), user.DeleteRunner)
 					m.Patch("/{runner_id}", reqToken(), bind(api.EditActionRunnerOption{}), user.UpdateRunner)
+				})
+
+				m.Group("/scoped-workflows/sources", func() {
+					m.Get("", user.ListScopedWorkflowSources)
+					m.Combo("/{repo}").Put(user.AddScopedWorkflowSource).Delete(user.RemoveScopedWorkflowSource)
 				})
 
 				m.Get("/runs", reqToken(), user.ListWorkflowRuns)
@@ -1483,7 +1495,8 @@ func Routes() *web.Router {
 								m.Combo("").
 									Get(repo.GetPullReview).
 									Delete(reqToken(), repo.DeletePullReview).
-									Post(reqToken(), bind(api.SubmitPullReviewOptions{}), repo.SubmitPullReview)
+									Post(reqToken(), bind(api.SubmitPullReviewOptions{}), repo.SubmitPullReview).
+									Put(mustNotBeArchived, reqToken(), bind(api.UpdatePullReviewOptions{}), repo.UpdatePullReview)
 								m.Combo("/comments").
 									Get(repo.GetPullReviewComments)
 								m.Post("/dismissals", reqToken(), bind(api.DismissPullReviewOptions{}), repo.DismissPullReview)
@@ -1771,6 +1784,11 @@ func Routes() *web.Router {
 				reqOrgOwnership(),
 				org.NewAction(),
 			)
+			m.Group("/actions/runner-groups", addRunnerGroupRoutes, reqToken(), reqOrgOwnership())
+			m.Group("/actions/scoped-workflows/sources", func() {
+				m.Get("", org.ListScopedWorkflowSources)
+				m.Combo("/{repo}").Put(org.AddScopedWorkflowSource).Delete(org.RemoveScopedWorkflowSource)
+			}, reqToken(), reqOrgOwnership())
 			m.Group("/public_members", func() {
 				m.Get("", org.ListPublicMembers)
 				m.Combo("/{username}").Get(org.IsPublicMember).
@@ -1885,6 +1903,11 @@ func Routes() *web.Router {
 					m.Get("/{runner_id}", admin.GetRunner)
 					m.Delete("/{runner_id}", admin.DeleteRunner)
 					m.Patch("/{runner_id}", bind(api.EditActionRunnerOption{}), admin.UpdateRunner)
+				})
+				m.Group("/runner-groups", addRunnerGroupRoutes)
+				m.Group("/scoped-workflows/sources", func() {
+					m.Get("", admin.ListScopedWorkflowSources)
+					m.Combo("/{owner}/{repo}").Put(admin.AddScopedWorkflowSource).Delete(admin.RemoveScopedWorkflowSource)
 				})
 				m.Get("/runs", admin.ListWorkflowRuns)
 				m.Get("/jobs", admin.ListWorkflowJobs)

@@ -73,6 +73,142 @@
         }
       }
     },
+    "/admin/actions/runner-groups": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the global runner groups",
+        "operationId": "getAdminRunnerGroups",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroupList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/runner-groups/{runner_group_id}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get a global runner group",
+        "operationId": "getAdminRunnerGroup",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/runner-groups/{runner_group_id}/registration-token": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get the token registering runners into a global runner group",
+        "operationId": "adminCreateRunnerGroupRegistrationToken",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RegistrationToken"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/runner-groups/{runner_group_id}/runners": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the runners in a global runner group",
+        "operationId": "getAdminRunnerGroupRunners",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/admin/actions/runners": {
       "get": {
         "produces": [
@@ -268,6 +404,111 @@
         "responses": {
           "200": {
             "$ref": "#/responses/WorkflowRunsList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/scoped-workflows/sources": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the instance-level scoped workflow sources",
+        "operationId": "getAdminScopedWorkflowSources",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ScopedWorkflowSourceList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/scoped-workflows/sources/{owner}/{repo}": {
+      "put": {
+        "description": "Succeeds without changes if the repository already is a source.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Add a repository as an instance-level scoped workflow source",
+        "operationId": "addAdminScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repository",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Remove an instance-level scoped workflow source",
+        "operationId": "removeAdminScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repository",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -2027,6 +2268,176 @@
         }
       }
     },
+    "/orgs/{org}/actions/runner-groups": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List the runner groups an organization can use, including inherited global groups",
+        "operationId": "getOrgRunnerGroups",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "only return the groups that can run jobs of this repository of the organization",
+            "name": "visible_to_repository",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroupList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Get a runner group an organization can use",
+        "operationId": "getOrgRunnerGroup",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}/registration-token": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Get the token registering runners into a runner group of an organization",
+        "operationId": "orgCreateRunnerGroupRegistrationToken",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RegistrationToken"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}/runners": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List the runners in a runner group an organization can use",
+        "operationId": "getOrgRunnerGroupRunners",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/orgs/{org}/actions/runners": {
       "get": {
         "produces": [
@@ -2266,6 +2677,118 @@
         "responses": {
           "200": {
             "$ref": "#/responses/WorkflowRunsList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/scoped-workflows/sources": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List an organization's scoped workflow sources",
+        "operationId": "getOrgScopedWorkflowSources",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ScopedWorkflowSourceList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/scoped-workflows/sources/{repo}": {
+      "put": {
+        "description": "Succeeds without changes if the repository already is a source.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Add a repository of an organization as one of its scoped workflow sources",
+        "operationId": "addOrgScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Remove a scoped workflow source of an organization",
+        "operationId": "removeOrgScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -9041,7 +9564,7 @@
           },
           {
             "type": "boolean",
-            "description": "include a list of affected files for every commit (disable for speedup, default 'true')",
+            "description": "include a list of affected files for every commit in `commits` (disable for speedup, default 'true')",
             "name": "files",
             "in": "query"
           }
@@ -10787,7 +11310,7 @@
           },
           {
             "type": "string",
-            "description": "comma separated list of label names. Fetch only issues that have any of this label names. Non existent labels are discarded.",
+            "description": "comma separated list of label names. Fetch only issues that have all of these labels. Non-existent labels are discarded.",
             "name": "labels",
             "in": "query"
           },
@@ -17528,6 +18051,67 @@
           }
         }
       },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Update the body of a submitted review",
+        "operationId": "repoUpdatePullReview",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the pull request",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the review",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdatePullReviewOptions"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/PullReview"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
       "post": {
         "produces": [
           "application/json"
@@ -21421,6 +22005,97 @@
         }
       }
     },
+    "/user/actions/scoped-workflows/sources": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "List the authenticated user's scoped workflow sources",
+        "operationId": "getUserScopedWorkflowSources",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ScopedWorkflowSourceList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/user/actions/scoped-workflows/sources/{repo}": {
+      "put": {
+        "description": "Succeeds without changes if the repository already is a source.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Add a repository of the authenticated user as one of their scoped workflow sources",
+        "operationId": "addUserScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Remove a scoped workflow source of the authenticated user",
+        "operationId": "removeUserScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/user/actions/secrets/{secretname}": {
       "put": {
         "consumes": [
@@ -24764,9 +25439,72 @@
           "type": "string",
           "x-go-name": "Name"
         },
+        "runner_group_id": {
+          "description": "RunnerGroupID is 0 for runners outside of a group",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "RunnerGroupID"
+        },
         "status": {
           "type": "string",
           "x-go-name": "Status"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionRunnerGroup": {
+      "description": "ActionRunnerGroup represents a runner group",
+      "type": "object",
+      "properties": {
+        "allows_public_repositories": {
+          "type": "boolean",
+          "x-go-name": "AllowsPublicRepositories"
+        },
+        "default": {
+          "type": "boolean",
+          "x-go-name": "Default"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "inherited": {
+          "description": "Inherited is true for global groups listed for an organization",
+          "type": "boolean",
+          "x-go-name": "Inherited"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "runners_url": {
+          "type": "string",
+          "x-go-name": "RunnersURL"
+        },
+        "visibility": {
+          "description": "Visibility is \"all\" when the group serves all repositories in its scope, \"selected\" otherwise",
+          "type": "string",
+          "x-go-name": "Visibility"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionRunnerGroupsResponse": {
+      "description": "ActionRunnerGroupsResponse returns runner groups",
+      "type": "object",
+      "properties": {
+        "runner_groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActionRunnerGroup"
+          },
+          "x-go-name": "Entries"
+        },
+        "total_count": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "TotalCount"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -24799,6 +25537,35 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/ActionRunner"
+          },
+          "x-go-name": "Entries"
+        },
+        "total_count": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "TotalCount"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionScopedWorkflowSource": {
+      "description": "ActionScopedWorkflowSource represents a repository registered as a scoped workflow source",
+      "type": "object",
+      "properties": {
+        "repository": {
+          "$ref": "#/definitions/Repository"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionScopedWorkflowSourcesResponse": {
+      "description": "ActionScopedWorkflowSourcesResponse returns scoped workflow sources",
+      "type": "object",
+      "properties": {
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActionScopedWorkflowSource"
           },
           "x-go-name": "Entries"
         },
@@ -26652,6 +27419,9 @@
           },
           "x-go-name": "Commits"
         },
+        "merge_base_commit": {
+          "$ref": "#/definitions/Commit"
+        },
         "total_commits": {
           "type": "integer",
           "format": "int64",
@@ -27461,6 +28231,11 @@
           "description": "Whether the client is confidential",
           "type": "boolean",
           "x-go-name": "ConfidentialClient"
+        },
+        "enable_device_flow": {
+          "description": "Whether the client may use the device authorization flow (RFC 8628). Only public clients can.",
+          "type": "boolean",
+          "x-go-name": "EnableDeviceFlow"
         },
         "name": {
           "description": "The name of the OAuth2 application",
@@ -31561,6 +32336,11 @@
           "format": "date-time",
           "x-go-name": "Created"
         },
+        "enable_device_flow": {
+          "description": "Whether the client may use the device authorization flow (RFC 8628)",
+          "type": "boolean",
+          "x-go-name": "EnableDeviceFlow"
+        },
         "id": {
           "description": "The unique identifier of the OAuth2 application",
           "type": "integer",
@@ -34108,6 +34888,20 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "UpdatePullReviewOptions": {
+      "description": "UpdatePullReviewOptions are options to update the body of a submitted pull request review",
+      "type": "object",
+      "required": [
+        "body"
+      ],
+      "properties": {
+        "body": {
+          "type": "string",
+          "x-go-name": "Body"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "UpdateRepoAvatarOption": {
       "description": "UpdateRepoAvatarUserOption options when updating the repo avatar",
       "type": "object",
@@ -35464,10 +36258,28 @@
         "$ref": "#/definitions/ActionRunner"
       }
     },
+    "RunnerGroup": {
+      "description": "RunnerGroup",
+      "schema": {
+        "$ref": "#/definitions/ActionRunnerGroup"
+      }
+    },
+    "RunnerGroupList": {
+      "description": "RunnerGroupList",
+      "schema": {
+        "$ref": "#/definitions/ActionRunnerGroupsResponse"
+      }
+    },
     "RunnerList": {
       "description": "RunnerList",
       "schema": {
         "$ref": "#/definitions/ActionRunnersResponse"
+      }
+    },
+    "ScopedWorkflowSourceList": {
+      "description": "ScopedWorkflowSourceList",
+      "schema": {
+        "$ref": "#/definitions/ActionScopedWorkflowSourcesResponse"
       }
     },
     "SearchResults": {

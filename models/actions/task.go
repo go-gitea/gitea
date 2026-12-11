@@ -236,37 +236,40 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 	if db.InTransaction(ctx) {
 		return nil, nil, errors.New("CreateTaskForRunner must not be called within a database transaction")
 	}
+	if err := (RunnerList{runner}).LoadGroups(ctx); err != nil {
+		return nil, nil, err
+	}
+	var runsOnGroupCond builder.Cond = builder.Eq{"`action_run_job`.runs_on_group": ""}
+	accessCond := builder.NewCond()
+	if runner.GroupID != 0 {
+		if runner.Group != nil {
+			runsOnGroupCond = runsOnGroupCond.Or(runner.Group.runsOnGroupCond())
+		}
+		accessCond = builder.Exists(builder.Select("1").From("action_runner_group").
+			Where(builder.Eq{"id": runner.GroupID, "includes_all_repositories": true})).
+			Or(builder.In("repo_id", builder.Select("repo_id").From("action_runner_access").
+				Where(builder.Eq{"group_id": runner.GroupID})))
+	}
+	groupCond := runsOnGroupCond.And(accessCond)
 
 	// TODO: a more efficient way to filter labels
 	log.Trace("runner labels: %v", runner.AgentLabels)
 
-	// Page through the waiting jobs oldest-first instead of loading the whole backlog into memory on every poll.
-	// Keyset pagination on (updated, id) is safe under concurrent claims:
-	// updated only moves forward, so the advancing cursor never skips a still-waiting job even as claimed jobs drop out.
-	var cursorUpdated timeutil.TimeStamp
-	var cursorID int64
+	// Page through the waiting jobs in run attempt order, so jobs inserted once their parent got ready keep their run's place.
+	// A job that turns waiting behind the cursor bumps the tasks version so the next poll finds it.
+	var cursorAttemptID, cursorID int64
 	for {
-		sess := JobQueueOptions{RepoID: runner.RepoID, OwnerID: runner.OwnerID, Status: StatusWaiting}.session(ctx)
+		sess := JobQueueOptions{RepoID: runner.RepoID, OwnerID: runner.OwnerID, Status: StatusWaiting}.session(ctx).And(groupCond)
 		if cursorID > 0 {
-			sess.And(builder.Or(
-				builder.Gt{"updated": cursorUpdated},
-				builder.And(builder.Eq{"updated": cursorUpdated}, builder.Gt{"id": cursorID}),
-			))
+			sess.And(builder.Gte{"run_attempt_id": cursorAttemptID}, builder.Or(builder.Gt{"run_attempt_id": cursorAttemptID}, builder.Gt{"id": cursorID}))
 		}
-
 		var jobs []*ActionRunJob
-		if err := sess.Asc("updated", "id").Limit(pickTaskBatchSize).Find(&jobs); err != nil {
+		if err := sess.Asc("run_attempt_id", "id").Limit(pickTaskBatchSize).Find(&jobs); err != nil {
 			return nil, cancelledJobs, err
-		}
-		// A short page means no waiting jobs remain beyond it.
-		isLastPage := len(jobs) < pickTaskBatchSize
-		if !isLastPage {
-			last := jobs[len(jobs)-1] // read before a lost claim bumps Updated
-			cursorUpdated, cursorID = last.Updated, last.ID
 		}
 
 		for _, v := range jobs {
-			if !runner.CanMatchLabels(v.RunsOn) {
+			if !runner.matchesRunsOnLabels(v.RunsOnGroup, v.RunsOn) { // groupCond already matched the group
 				continue
 			}
 			task, cancelled, err := claimJobForRunner(ctx, runner, v)
@@ -279,16 +282,19 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 			// Another runner claimed this job concurrently, or it was cancelled. Try the next one.
 		}
 
-		if isLastPage {
+		// A short page means no waiting jobs remain beyond it.
+		if len(jobs) < pickTaskBatchSize {
 			return nil, cancelledJobs, nil
 		}
+		last := jobs[len(jobs)-1]
+		cursorAttemptID, cursorID = last.RunAttemptID, last.ID
 	}
 }
 
 // claimJobForRunner attempts to atomically claim job for runner inside its own
 // transaction. Returns the task on success, cancelled when the job's repository
 // has Actions disabled, or neither when another runner wins the optimistic-lock
-// race (the caller should try the next candidate job).
+// race or the runner stopped serving the job (the caller should try the next candidate job).
 func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRunJob) (*ActionTask, bool, error) {
 	var resultTask *ActionTask
 	var cancelled bool
@@ -307,6 +313,11 @@ func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRun
 			affected, err := UpdateRunJob(ctx, job, builder.Eq{"task_id": 0, "status": StatusWaiting}, "status", "stopped")
 			cancelled = err == nil && affected == 1
 			return err
+		}
+		if serves, err := runnerStillServes(ctx, runner, job); err != nil {
+			return err
+		} else if !serves {
+			return errJobAlreadyClaimed
 		}
 
 		now := timeutil.TimeStampNow()
@@ -378,6 +389,18 @@ func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRun
 		return nil, false, err
 	}
 	return resultTask, cancelled, nil
+}
+
+// runnerStillServes is a plain read, the same conditions in the claim UPDATE would make MySQL lock the rows they read until commit
+func runnerStillServes(ctx context.Context, runner *ActionRunner, job *ActionRunJob) (bool, error) {
+	if runner.OwnerID != 0 && runner.OwnerID != job.Run.Repo.OwnerID {
+		return false, nil
+	}
+	cond := builder.And(builder.Eq{"id": runner.ID, "group_id": runner.GroupID, "is_disabled": false})
+	if runner.GroupID != 0 {
+		cond = cond.And(runnerGroupGrantsCond(builder.Eq{"repo_id": job.RepoID}))
+	}
+	return db.Exist[ActionRunner](ctx, cond)
 }
 
 // ReleaseTaskForRunner reverts a freshly-claimed but undelivered task: it deletes

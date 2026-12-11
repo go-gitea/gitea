@@ -235,31 +235,12 @@ func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflow
 		}
 		workflow.Reusable = len(events) == 0 && slices.Contains(wf.On(), "workflow_call") // events never include workflow_call
 		workflow.Workflow = wf
-		// The workflow must contain at least one job without "needs". Otherwise, a deadlock will occur and no jobs will be able to run.
-		hasJobWithoutNeeds := false
-		// Check whether you have matching runner and a job without "needs"
-		emptyJobsNumber := 0
 		for _, j := range wf.Jobs {
-			if j == nil {
-				emptyJobsNumber++
-				continue
-			}
-			if !hasJobWithoutNeeds && len(j.Needs()) == 0 {
-				hasJobWithoutNeeds = true
-			}
 			if j.Uses != "" {
 				if _, err := actions_service.ResolveUses(ctx, j.Uses); err != nil {
 					workflow.ErrMsg = ctx.Locale.TrString("actions.runs.invalid_reusable_workflow_uses", err.Error())
 					break
 				}
-			}
-		}
-		if workflow.ErrMsg == "" {
-			if !hasJobWithoutNeeds {
-				workflow.ErrMsg = ctx.Locale.TrString("actions.runs.no_job_without_needs")
-			}
-			if emptyJobsNumber == len(wf.Jobs) {
-				workflow.ErrMsg = ctx.Locale.TrString("actions.runs.no_job")
 			}
 		}
 		workflows = append(workflows, workflow)
@@ -549,6 +530,15 @@ func (data *actionRunListData) processActionRuns(ctx *context.Context) bool {
 		ctx.ServerErrorAuto(err)
 		return false
 	}
+	if err := actions_model.RunnerList(runners).LoadGroups(ctx); err != nil {
+		ctx.ServerErrorAuto(err)
+		return false
+	}
+	ownerGroupNames, err := actions_model.FindRunnerGroupNames(ctx, ctx.Repo.Repository.OwnerID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return false
+	}
 
 	activeRuns := slices.DeleteFunc(slices.Clone(data.ActionRuns), func(run *actions_model.ActionRun) bool {
 		return !run.Status.In(actions_model.StatusWaiting, actions_model.StatusRunning, actions_model.StatusBlocked)
@@ -580,13 +570,13 @@ func (data *actionRunListData) processActionRuns(ctx *context.Context) bool {
 			if job.Status.IsWaiting() && !job.IsReusableCaller {
 				hasOnlineRunner := false
 				for _, runner := range runners {
-					if !runner.IsDisabled && runner.CanMatchLabels(job.RunsOn) {
+					if !runner.IsDisabled && runner.CanRunJob(job.RunsOnGroup, job.RunsOn, ownerGroupNames) {
 						hasOnlineRunner = true
 						break
 					}
 				}
 				if !hasOnlineRunner {
-					data.RunErrors[run.ID] = ctx.Locale.TrString("actions.runs.no_matching_online_runner_helper", strings.Join(job.RunsOn, ","))
+					data.RunErrors[run.ID] = ctx.Locale.TrString("actions.runs.no_matching_online_runner_helper", strings.Join(job.RunsOnDisplay(), ","))
 					break
 				}
 			}

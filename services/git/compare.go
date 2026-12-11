@@ -37,6 +37,10 @@ type CompareInfo struct {
 	// for direct comparison "..": it is base commit ID
 	CompareBase string
 
+	// MergeBase is the best common ancestor of the base and head commits, whatever the separator
+	// (empty for unrelated histories). For "..." it is the same as CompareBase.
+	MergeBase string
+
 	Commits  []*git.Commit
 	NumFiles int
 }
@@ -82,14 +86,11 @@ func GetCompareInfo(ctx context.Context, bh CompareBaseHead, directComparison, f
 		}
 	}
 
-	if !directComparison {
-		ci.CompareBase, err = git.MergeBase(ctx, bh.HeadRepo, ci.BaseCommitID, ci.HeadCommitID)
-		if err != nil && !errors.Is(err, util.ErrNotExist) {
-			return ci, fmt.Errorf("MergeBase: %w", err)
-		}
-	} else {
-		ci.CompareBase = ci.BaseCommitID
+	ci.MergeBase, err = git.MergeBase(ctx, bh.HeadRepo, ci.BaseCommitID, ci.HeadCommitID)
+	if err != nil && !errors.Is(err, util.ErrNotExist) {
+		return ci, fmt.Errorf("MergeBase: %w", err)
 	}
+	ci.CompareBase = util.Iif(directComparison, ci.BaseCommitID, ci.MergeBase)
 
 	if ci.CompareBase == "" {
 		return ci, nil

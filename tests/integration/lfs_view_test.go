@@ -94,6 +94,22 @@ func TestLFSRender(t *testing.T) {
 		assert.Contains(t, content, "Testing READMEs in LFS")
 	})
 
+	// check that a frontend renderer (3D viewer) gets the LFS content, not the pointer
+	t.Run("FrontendRender", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user2", Name: "lfs"})
+		pointer := lfs.Pointer{Oid: "7b6b2c88dba9f760a1a58469b67fee2b698ef7e9399c4ca4f34a14ccbe39f623", Size: 27}
+		_, err := createFileInBranch(user2, repo, createFileInBranchOptions{}, map[string]string{"model.stl": pointer.StringContent()})
+		require.NoError(t, err)
+
+		req := NewRequest(t, "GET", "/user2/lfs/render/branch/master/model.stl")
+		resp := session.MakeRequest(t, req, http.StatusOK)
+		content := NewHTMLParser(t, resp.Body).Find("#frontend-render-data").Text()
+		assert.Contains(t, content, "Testing documents in LFS")
+	})
+
 	// check that an invalid lfs entry defaults to plaintext
 	t.Run("Invalid", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
