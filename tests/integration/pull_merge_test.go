@@ -722,11 +722,17 @@ func TestPullRetargetChildOnBranchDelete(t *testing.T) {
 		branchBasePR := unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: repo1.ID, Name: "base-pr"})
 		assert.True(t, branchBasePR.IsDeleted)
 
-		// Check child PR
-		req := NewRequest(t, "GET", test.RedirectURL(respChildPR))
+		// The merged base PR keeps the copy button for its deleted head branch
+		req := NewRequest(t, "GET", test.RedirectURL(respBasePR))
 		resp := session.MakeRequest(t, req, http.StatusOK)
-
 		htmlDoc := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "base-pr", htmlDoc.doc.Find(".pull-desc code button[data-clipboard-text]").AttrOr("data-clipboard-text", ""))
+
+		// Check child PR
+		req = NewRequest(t, "GET", test.RedirectURL(respChildPR))
+		resp = session.MakeRequest(t, req, http.StatusOK)
+
+		htmlDoc = NewHTMLParser(t, resp.Body)
 		targetBranch := htmlDoc.doc.Find("#branch_target>a").Text()
 		prStatus := strings.TrimSpace(htmlDoc.doc.Find(".issue-title-meta>.issue-state-label").Text())
 
