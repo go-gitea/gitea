@@ -116,6 +116,11 @@ test('pr review flow', async ({page, request}) => {
   await expect(counter).toHaveText('1');
   const pendingComment = fileBox.locator('.comment').filter({hasText: 'pending review comment'});
   await expect(pendingComment.locator('[data-clipboard-text]')).toHaveAttribute('data-clipboard-text', /\/files#issuecomment-\d+$/);
+  await pendingComment.getByRole('menu').filter({has: page.getByRole('menuitem', {name: 'Reference in new issue', exact: true, includeHidden: true})}).click();
+  await pendingComment.getByRole('menuitem', {name: 'Reference in new issue', exact: true}).click();
+  const referenceDialog = page.getByRole('dialog');
+  await expect(referenceDialog.locator('textarea[name="content"]')).toHaveValue(/^pending review comment\n\n_Originally posted by @\S+ in \S+\/files#issuecomment-\d+_$/);
+  await referenceDialog.press('Escape');
   await pendingComment.getByRole('menu').filter({has: page.getByRole('menuitem', {name: 'Delete', exact: true, includeHidden: true})}).click();
   await pendingComment.getByRole('menuitem', {name: 'Delete', exact: true}).click();
   await page.getByRole('button', {name: 'Cancel', exact: true}).click();
