@@ -556,26 +556,38 @@ type writeRepoObjectRet struct {
 func writeRepoObjectForModify(ctx context.Context, t *TemporaryUploadRepository, file *ChangeRepoFile) (ret *writeRepoObjectRet, err error) {
 	ret = &writeRepoObjectRet{}
 	treeObjectContentReader := file.ContentReader
-	if setting.LFS.StartServer {
+	isLFS := false
+	// Uploads carry working-tree bytes, so a filter=lfs path must be detected even when the LFS
+	// server is off, otherwise the clean filter below would store an unregistered pointer.
+	if setting.LFS.StartServer || file.Operation == "upload" {
 		checkIsLfsFiles, err := checkIsLfsFileInGitAttributes(ctx, t, []string{file.Options.treePath})
 		if err != nil {
 			return nil, err
 		}
 		if checkIsLfsFiles[0] {
-			// OK, so we are supposed to LFS this data!
-			ret.LfsPointer, err = lfs.GeneratePointer(file.ContentReader)
-			if err != nil {
-				return nil, err
+			isLFS = true
+			if setting.LFS.StartServer {
+				// OK, so we are supposed to LFS this data!
+				ret.LfsPointer, err = lfs.GeneratePointer(file.ContentReader)
+				if err != nil {
+					return nil, err
+				}
+				if _, err = file.ContentReader.Seek(0, io.SeekStart); err != nil {
+					return nil, err
+				}
+				ret.LfsContent = io.NopCloser(file.ContentReader)
+				treeObjectContentReader = strings.NewReader(ret.LfsPointer.StringContent())
 			}
-			if _, err = file.ContentReader.Seek(0, io.SeekStart); err != nil {
-				return nil, err
-			}
-			ret.LfsContent = io.NopCloser(file.ContentReader)
-			treeObjectContentReader = strings.NewReader(ret.LfsPointer.StringContent())
 		}
 	}
 
-	ret.ObjectHash, err = t.HashObjectAndWrite(ctx, treeObjectContentReader)
+	// Uploads carry the file's working-tree bytes, so the .gitattributes conversions must be
+	// applied. Web editor saves carry UTF-8 text and are left untouched.
+	hashObjectPath := ""
+	if file.Operation == "upload" && !isLFS {
+		hashObjectPath = file.Options.treePath
+	}
+	ret.ObjectHash, err = t.HashObjectAndWrite(ctx, hashObjectPath, treeObjectContentReader)
 	if err != nil {
 		return nil, err
 	}
@@ -647,7 +659,7 @@ func writeRepoObjectForRename(ctx context.Context, t *TemporaryUploadRepository,
 		}
 		treeObjectContentReader = io.NopCloser(strings.NewReader(ret.LfsPointer.StringContent()))
 	}
-	ret.ObjectHash, err = t.HashObjectAndWrite(ctx, treeObjectContentReader)
+	ret.ObjectHash, err = t.HashObjectAndWrite(ctx, "", treeObjectContentReader)
 	if err != nil {
 		return nil, err
 	}

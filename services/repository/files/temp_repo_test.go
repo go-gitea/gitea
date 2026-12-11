@@ -26,7 +26,7 @@ func TestTemporaryUploadRepository(t *testing.T) {
 		require.NoError(t, tmpGitRepo.RemoveFilesFromIndex(t.Context(), "any-file-name"))
 		require.NoError(t, tmpGitRepo.RemoveFilesFromIndex(t.Context(), "--any-file-name"))
 
-		objID, err := tmpGitRepo.HashObjectAndWrite(t.Context(), bytes.NewReader(nil))
+		objID, err := tmpGitRepo.HashObjectAndWrite(t.Context(), "", bytes.NewReader(nil))
 		require.NoError(t, err)
 		require.NoError(t, tmpGitRepo.AddObjectToIndex(t.Context(), "100644", objID, "any-file-name"))
 		require.NoError(t, tmpGitRepo.AddObjectToIndex(t.Context(), "100644", objID, "--any-file-name"))
