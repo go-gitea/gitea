@@ -6,6 +6,9 @@ package actions
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +20,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/storage"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
 
@@ -102,9 +106,9 @@ func TestCleanupOldRuns(t *testing.T) {
 		}
 		total, err := cleanupOldRuns(t.Context(), now, []actions_model.Status{actions_model.StatusSuccess}, deleteRun)
 		require.NoError(t, err)
-		// 3000/3002/3004 keep failing and fill up the batch, so the loop stops after 3001 and 3003
-		assert.Equal(t, 2, total)
-		assert.Equal(t, []int64{3001, 3003}, deletedIndices)
+		// Failing rows must not starve later successful deletions.
+		assert.Equal(t, 3, total)
+		assert.Equal(t, []int64{3001, 3003, 3005}, deletedIndices)
 	})
 }
 
@@ -153,4 +157,92 @@ func TestCleanupRetentionZeroKeepsForever(t *testing.T) {
 		assert.NotContains(t, ids, art.ID)
 		assert.Contains(t, ids, past.ID)
 	})
+}
+
+func TestCleanupExpiredLogsPagination(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	_, err := db.GetEngine(ctx).Where("1=1").Cols("stopped").Update(&actions_model.ActionTask{})
+	require.NoError(t, err)
+	now := timeutil.TimeStampNow()
+	var ids []int64
+	for i := range 6 {
+		task := &actions_model.ActionTask{Stopped: now.AddDuration(-48 * time.Hour), LogFilename: fmt.Sprintf("test-%d.log", i), TokenHash: fmt.Sprintf("maintenance-%d", i), LogIndexes: make(actions_model.LogIndexes, 16384)}
+		require.NoError(t, db.Insert(ctx, task))
+		ids = append(ids, task.ID)
+	}
+	var attempted []int64
+	expire := func(ctx context.Context, task *actions_model.ActionTask) error {
+		attempted = append(attempted, task.ID)
+		require.Nil(t, task.LogIndexes, "unused log index must not be loaded")
+		require.NotEmpty(t, task.LogFilename)
+		if task.ID == ids[0] || task.ID == ids[1] || task.ID == ids[2] {
+			return errors.New("injected failure")
+		}
+		task.LogExpired = true
+		return actions_model.UpdateTask(ctx, task, "log_expired", "log_indexes")
+	}
+	require.NoError(t, cleanupExpiredLogs(ctx, now, 3, expire))
+	require.Equal(t, ids, attempted)
+	pending, err := actions_model.FindOldTasksToExpire(ctx, now, 0, 10)
+	require.NoError(t, err)
+	require.Equal(t, ids[:3], container.FilterSlice(pending, func(task *actions_model.ActionTask) (int64, bool) { return task.ID, true }))
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	require.ErrorIs(t, cleanupExpiredLogs(cancelled, now, 3, expire), context.Canceled)
+}
+
+type failingLogDeleteStorage struct {
+	storage.ObjectStorage
+	path string
+	fail bool
+}
+
+func (s *failingLogDeleteStorage) Delete(path string) error {
+	if s.fail && path == s.path {
+		return errors.New("injected storage deletion failure")
+	}
+	return s.ObjectStorage.Delete(path)
+}
+
+func TestCleanupExpiredLogsRetriesStorageFailure(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	_, err := db.GetEngine(ctx).Where("1=1").Cols("stopped").Update(&actions_model.ActionTask{})
+	require.NoError(t, err)
+	defer test.MockVariableValue(&setting.Actions.LogRetentionDays, int64(1))()
+	st, err := storage.NewStorage(setting.LocalStorageType, &setting.Storage{Path: t.TempDir()})
+	require.NoError(t, err)
+	wrapped := &failingLogDeleteStorage{ObjectStorage: st, path: "failed.log", fail: true}
+	defer test.MockVariableValue(&storage.Actions, storage.ObjectStorage(wrapped))()
+	tasks := []*actions_model.ActionTask{}
+	for _, name := range []string{"failed.log", "healthy.log", "missing.log"} {
+		task := &actions_model.ActionTask{Stopped: timeutil.TimeStampNow().AddDuration(-48 * time.Hour), LogFilename: name, LogInStorage: true, TokenHash: "cleanup-" + name, LogIndexes: make(actions_model.LogIndexes, 64)}
+		require.NoError(t, db.Insert(ctx, task))
+		tasks = append(tasks, task)
+		if name != "missing.log" {
+			_, err := st.Save(name, strings.NewReader("log"), 3)
+			require.NoError(t, err)
+		}
+	}
+	require.NoError(t, CleanupExpiredLogs(ctx))
+	failed := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionTask{ID: tasks[0].ID})
+	require.False(t, failed.LogExpired)
+	require.Len(t, failed.LogIndexes, 64)
+	_, err = st.Stat("failed.log")
+	require.NoError(t, err)
+	for _, task := range tasks[1:] {
+		current := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionTask{ID: task.ID})
+		require.True(t, current.LogExpired)
+		require.Empty(t, current.LogIndexes)
+		_, err := st.Stat(task.LogFilename)
+		require.ErrorIs(t, err, os.ErrNotExist)
+	}
+	wrapped.fail = false
+	require.NoError(t, CleanupExpiredLogs(ctx))
+	failed = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionTask{ID: tasks[0].ID})
+	require.True(t, failed.LogExpired)
+	require.Empty(t, failed.LogIndexes)
+	_, err = st.Stat("failed.log")
+	require.ErrorIs(t, err, os.ErrNotExist)
 }
