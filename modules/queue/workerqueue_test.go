@@ -4,12 +4,14 @@
 package queue
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"gitea.dev/modules/setting"
@@ -260,4 +262,35 @@ func TestWorkerPoolQueueWorkerIdleReset(t *testing.T) {
 	assert.Greater(t, int(handledCount.Load()), 4) // make sure there are enough items handled during the test
 	assert.False(t, hasOnlyOneWorkerRunning.Load(), "a slow handler should not block other workers from starting")
 	stop()
+}
+
+func TestWorkerPoolQueueIdleWorkerReactivation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		handled := 0
+		q := &WorkerPoolQueue[int]{ctxRun: ctx, baseConfig: &BaseConfig{ManagedName: "idle-reactivation"}, batchChan: make(chan []int), workerNum: 1, workerMaxNum: 2, safeHandler: func(items ...int) []int { handled += len(items); return nil }}
+		wp := &workerGroup[int]{q: q, ctxWorker: ctx}
+		q.doStartNewWorker(wp)
+		synctest.Wait()
+		time.Sleep(5 * workerIdleDuration)
+		synctest.Wait()
+		assert.Equal(t, 1, q.GetWorkerNumber())
+		q.batchChan <- []int{1}
+		synctest.Wait()
+		assert.Equal(t, 1, handled)
+		q.workerNumMu.Lock()
+		q.workerNum++
+		q.doStartNewWorker(wp)
+		q.workerNumMu.Unlock()
+		time.Sleep(2 * workerIdleDuration)
+		synctest.Wait()
+		assert.Equal(t, 1, q.GetWorkerNumber())
+		q.batchChan <- []int{2}
+		synctest.Wait()
+		assert.Equal(t, 2, handled)
+		cancel()
+		wp.wg.Wait()
+		assert.Zero(t, q.GetWorkerNumber())
+	})
 }
