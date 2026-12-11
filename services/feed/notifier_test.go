@@ -4,6 +4,7 @@
 package feed
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -13,6 +14,10 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/json"
+	"gitea.dev/modules/repository"
+	"gitea.dev/modules/setting"
 
 	_ "gitea.dev/models"
 	_ "gitea.dev/models/actions"
@@ -61,6 +66,28 @@ func TestNewReleaseActionCreditsDoer(t *testing.T) {
 	NewNotifier().NewRelease(t.Context(), doer, rel)
 
 	unittest.AssertExistsAndLoadBean(t, &activities_model.Action{OpType: activities_model.ActionPublishRelease, ActUserID: doer.ID, RepoID: rel.RepoID})
+}
+
+func TestPushCommitsActionLimitsFeedCommits(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	pusher := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	commits := repository.NewPushCommits()
+	for i := range setting.UI.FeedMaxCommitNum + 2 {
+		commits.Commits = append(commits.Commits, &repository.PushCommit{Sha1: strconv.Itoa(i)})
+	}
+	commits.Len = len(commits.Commits)
+	refName := git.RefNameFromBranch("feed-limit")
+
+	NewNotifier().PushCommits(t.Context(), pusher, repo, &repository.PushUpdateOptions{RefFullName: refName}, commits)
+
+	assert.Len(t, commits.Commits, setting.UI.FeedMaxCommitNum+2) // shared with other notifiers like webhooks
+	action := unittest.AssertExistsAndLoadBean(t, &activities_model.Action{OpType: activities_model.ActionCommitRepo, RepoID: repo.ID, RefName: refName.String()})
+	var stored repository.PushCommits
+	assert.NoError(t, json.Unmarshal([]byte(action.Content), &stored))
+	assert.Len(t, stored.Commits, setting.UI.FeedMaxCommitNum)
+	assert.Equal(t, setting.UI.FeedMaxCommitNum+2, stored.Len)
 }
 
 func TestPullRequestReviewActionExcerpts(t *testing.T) {
