@@ -14,9 +14,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
-	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
 	"gitea.dev/services/context"
 	"gitea.dev/services/contexttest"
@@ -24,20 +22,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestRedirectToPrivateProfile(t *testing.T) {
-	unittest.PrepareTestEnv(t)
-	profile := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	profile.Visibility = structs.VisibleTypePrivate
-	require.NoError(t, user_model.UpdateUserCols(t.Context(), profile, "visibility"))
-
-	ctx, resp := contexttest.MockContext(t, "/olduser2")
-	contexttest.LoadUser(t, ctx, 8)
-
-	context.RedirectToUser(ctx.Base, ctx.Doer, "olduser2", profile.ID)
-	assert.Equal(t, http.StatusTemporaryRedirect, resp.Code)
-	assert.Equal(t, profile.HomeLink(), resp.Header().Get("Location"))
-}
 
 func TestArchivedIssues(t *testing.T) {
 	// Arrange

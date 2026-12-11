@@ -434,29 +434,35 @@ func EarlyResponseForGoGetMeta(ctx *Context) {
 	ctx.PlainText(http.StatusOK, htmlMeta)
 }
 
-func LookupRedirectRepo(ctx context.Context, doer *user_model.User, ownerID int64, repoName string, readUnits ...unit_model.Type) (*repo_model.Repository, error) {
+func LookupRedirectRepo(ctx context.Context, doer *user_model.User, ownerID int64, repoName string) (int64, error) {
 	redirectRepoID, err := repo_model.LookupRedirect(ctx, ownerID, repoName)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	repo, err := repo_model.GetRepositoryByID(ctx, redirectRepoID)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	perm, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
 	if err != nil {
-		return nil, err
+		return 0, err
+	} else if !perm.HasAnyUnitAccessOrPublicAccess() {
+		return 0, repo_model.ErrRedirectNotExist{OwnerID: ownerID, RepoName: repoName}
 	}
-	if perm.CanReadAny(readUnits...) || len(readUnits) == 0 && perm.HasAnyUnitAccessOrPublicAccess() {
-		return repo, nil
-	}
-	return nil, repo_model.ErrRedirectNotExist{OwnerID: ownerID, RepoName: repoName}
+	return redirectRepoID, nil
 }
 
 // RedirectToRepo redirect to a differently-named repository
-func RedirectToRepo(ctx *Base, repo *repo_model.Repository) {
+func RedirectToRepo(ctx *Base, redirectRepoID int64) {
 	ownerName := ctx.PathParam("username")
 	previousRepoName := ctx.PathParam("reponame")
+
+	repo, err := repo_model.GetRepositoryByID(ctx, redirectRepoID)
+	if err != nil {
+		log.Error("GetRepositoryByID: %v", err)
+		ctx.HTTPError(http.StatusInternalServerError, "GetRepositoryByID")
+		return
+	}
 
 	redirectPath := strings.Replace(
 		ctx.Req.URL.EscapedPath(),
@@ -617,9 +623,9 @@ func repoAssignmentPrepareRepo(ctx *Context, data *repoAssignmentPrepareDataStru
 	repo, err := repo_model.GetRepositoryByName(ctx, ctx.Repo.Owner.ID, repoName)
 	if err != nil {
 		if repo_model.IsErrRepoNotExist(err) {
-			redirectRepo, err := LookupRedirectRepo(ctx, ctx.Doer, ctx.Repo.Owner.ID, repoName)
+			redirectRepoID, err := LookupRedirectRepo(ctx, ctx.Doer, ctx.Repo.Owner.ID, repoName)
 			if err == nil {
-				RedirectToRepo(ctx.Base, redirectRepo)
+				RedirectToRepo(ctx.Base, redirectRepoID)
 			} else if repo_model.IsErrRedirectNotExist(err) {
 				if ctx.FormString("go-get") == "1" {
 					EarlyResponseForGoGetMeta(ctx)
