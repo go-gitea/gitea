@@ -96,6 +96,10 @@ export function buildLanguageDescriptions(cm: CodemirrorModules): LanguageDescri
       load: async () => new cm.language.LanguageSupport(cm.language.StreamLanguage.define((await import('@codemirror/legacy-modes/mode/shell')).shell)),
     }),
     cm.language.LanguageDescription.of({
+      name: 'Just', extensions: ['just'], filename: /^\.?justfile$/i,
+      load: async () => new cm.language.LanguageSupport(cm.language.StreamLanguage.define((await import('@codemirror/legacy-modes/mode/shell')).shell)),
+    }),
+    cm.language.LanguageDescription.of({
       name: 'Dotenv', extensions: ['env'], filename: /^\.env(\..*)?$/,
       load: async () => new cm.language.LanguageSupport(cm.language.StreamLanguage.define((await import('@codemirror/legacy-modes/mode/shell')).shell)),
     }),
