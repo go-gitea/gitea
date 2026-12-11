@@ -151,11 +151,11 @@ func FindRunnerGroupCandidates(ctx context.Context, ownerID int64) ([]*ActionRun
 	return runners, err
 }
 
-func UpdateRunnerGroup(ctx context.Context, group *ActionRunnerGroup, includesAllRepositories bool, repoIDs, runnerIDs []int64) error {
+func UpdateRunnerGroup(ctx context.Context, group *ActionRunnerGroup, includesAllRepositories bool, repoIDs, addRunnerIDs, removeRunnerIDs []int64) error {
 	if includesAllRepositories {
 		repoIDs = nil
 	}
-	repoIDs, runnerIDs = container.SetOf(repoIDs...).Values(), container.SetOf(runnerIDs...).Values()
+	repoIDs = container.SetOf(repoIDs...).Values()
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		group.IncludesAllRepositories = includesAllRepositories
 		if err := lockRunnerGroup(ctx, group); err != nil {
@@ -164,7 +164,7 @@ func UpdateRunnerGroup(ctx context.Context, group *ActionRunnerGroup, includesAl
 		if err := setRunnerAccess(ctx, group, repoIDs); err != nil {
 			return err
 		}
-		if err := setRunnerGroupMembers(ctx, group, runnerIDs); err != nil {
+		if err := setRunnerGroupMembers(ctx, group, addRunnerIDs, removeRunnerIDs); err != nil {
 			return err
 		}
 		return IncreaseTaskVersion(ctx, group.OwnerID, 0)
@@ -183,20 +183,23 @@ func lockRunnerGroup(ctx context.Context, group *ActionRunnerGroup) error {
 	return util.NewNotExistErrorf("the runner group no longer exists")
 }
 
-func setRunnerGroupMembers(ctx context.Context, group *ActionRunnerGroup, runnerIDs []int64) error {
-	if len(runnerIDs) > 0 {
-		inScopeCount, err := db.GetEngine(ctx).Where(builder.Eq{"id": runnerIDs, "owner_id": group.OwnerID, "repo_id": 0}).Count(new(ActionRunner))
-		if err != nil {
+func setRunnerGroupMembers(ctx context.Context, group *ActionRunnerGroup, addRunnerIDs, removeRunnerIDs []int64) error {
+	if len(removeRunnerIDs) > 0 {
+		if _, err := db.GetEngine(ctx).Where(builder.Eq{"group_id": group.ID}).In("id", removeRunnerIDs).Cols("group_id").Update(&ActionRunner{GroupID: 0}); err != nil {
 			return err
 		}
-		if inScopeCount != int64(len(runnerIDs)) {
-			return util.NewPermissionDeniedErrorf("runner is outside the group's scope")
-		}
 	}
-	if _, err := db.GetEngine(ctx).Where(builder.Eq{"group_id": group.ID}.And(builder.NotIn("id", runnerIDs))).Cols("group_id").Update(&ActionRunner{GroupID: 0}); err != nil || len(runnerIDs) == 0 {
+	if len(addRunnerIDs) == 0 {
+		return nil
+	}
+	outOfScopeCount, err := db.GetEngine(ctx).In("id", addRunnerIDs).And(builder.Neq{"owner_id": group.OwnerID}.Or(builder.Neq{"repo_id": 0})).Count(new(ActionRunner))
+	if err != nil {
 		return err
 	}
-	_, err := db.GetEngine(ctx).In("id", runnerIDs).Cols("group_id").Update(&ActionRunner{GroupID: group.ID})
+	if outOfScopeCount > 0 {
+		return util.NewPermissionDeniedErrorf("runner is outside the group's scope")
+	}
+	_, err = db.GetEngine(ctx).In("id", addRunnerIDs).Cols("group_id").Update(&ActionRunner{GroupID: group.ID}) // deleted runners are skipped
 	return err
 }
 
@@ -282,7 +285,7 @@ func DeleteRunnerGroup(ctx context.Context, group *ActionRunnerGroup) error {
 		if hasRunners {
 			return util.NewInvalidArgumentErrorf("the runner group still has runners")
 		}
-		if err := db.DeleteBeans(ctx, &ActionRunnerGroup{ID: group.ID}, &ActionRunnerAccess{GroupID: group.ID}); err != nil {
+		if err := db.DeleteBeans(ctx, &ActionRunnerGroup{ID: group.ID}, &ActionRunnerAccess{GroupID: group.ID}, &ActionRunnerToken{GroupID: group.ID}); err != nil {
 			return err
 		}
 		// waiting jobs that selected an owner group by its bare name now select the global group of that name
@@ -293,8 +296,10 @@ func DeleteRunnerGroup(ctx context.Context, group *ActionRunnerGroup) error {
 func DeleteRunnerGroupsByOwner(ctx context.Context, ownerID int64) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		ownerGroups := builder.Select("id").From("action_runner_group").Where(builder.Eq{"owner_id": ownerID})
-		if _, err := db.GetEngine(ctx).Where(builder.In("group_id", ownerGroups)).Delete(new(ActionRunnerAccess)); err != nil {
-			return err
+		for _, bean := range []any{new(ActionRunnerAccess), new(ActionRunnerToken)} {
+			if _, err := db.GetEngine(ctx).Where(builder.In("group_id", ownerGroups)).Delete(bean); err != nil {
+				return err
+			}
 		}
 		_, err := db.GetEngine(ctx).Where(builder.Eq{"owner_id": ownerID}).Delete(new(ActionRunnerGroup))
 		return err

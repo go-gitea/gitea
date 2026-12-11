@@ -117,6 +117,20 @@ func testAPIListIssues(t *testing.T) {
 		assert.EqualValues(t, 1, apiIssues[1].Milestone.ID)
 	}
 
+	// test labels filter, it matches all labels: label1 is on issues 1 and 2, label2 on issues 1 and 5
+	issueLabel := &issues_model.IssueLabel{IssueID: 1, LabelID: 2}
+	assert.NoError(t, db.Insert(t.Context(), issueLabel))
+	defer func() {
+		_, err := db.DeleteByBean(t.Context(), issueLabel)
+		assert.NoError(t, err)
+	}()
+	link.RawQuery = url.Values{"state": {"all"}, "labels": {"label1,label2"}}.Encode()
+	resp = MakeRequest(t, NewRequest(t, "GET", link.String()).AddTokenAuth(token), http.StatusOK)
+	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
+	if assert.Len(t, apiIssues, 1) {
+		assert.EqualValues(t, 1, apiIssues[0].ID)
+	}
+
 	link.RawQuery = url.Values{"state": {"all"}, "created_by": {"user2"}}.Encode()
 	resp = MakeRequest(t, NewRequest(t, "GET", link.String()).AddTokenAuth(token), http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})

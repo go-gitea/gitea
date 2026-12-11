@@ -137,6 +137,36 @@
         }
       }
     },
+    "/admin/actions/runner-groups/{runner_group_id}/registration-token": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get the token registering runners into a global runner group",
+        "operationId": "adminCreateRunnerGroupRegistrationToken",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RegistrationToken"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/admin/actions/runner-groups/{runner_group_id}/runners": {
       "get": {
         "produces": [
@@ -374,6 +404,111 @@
         "responses": {
           "200": {
             "$ref": "#/responses/WorkflowRunsList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/scoped-workflows/sources": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the instance-level scoped workflow sources",
+        "operationId": "getAdminScopedWorkflowSources",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ScopedWorkflowSourceList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/scoped-workflows/sources/{owner}/{repo}": {
+      "put": {
+        "description": "Succeeds without changes if the repository already is a source.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Add a repository as an instance-level scoped workflow source",
+        "operationId": "addAdminScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repository",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Remove an instance-level scoped workflow source",
+        "operationId": "removeAdminScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repository",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -2217,6 +2352,43 @@
         }
       }
     },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}/registration-token": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Get the token registering runners into a runner group of an organization",
+        "operationId": "orgCreateRunnerGroupRegistrationToken",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RegistrationToken"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/orgs/{org}/actions/runner-groups/{runner_group_id}/runners": {
       "get": {
         "produces": [
@@ -2505,6 +2677,118 @@
         "responses": {
           "200": {
             "$ref": "#/responses/WorkflowRunsList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/scoped-workflows/sources": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List an organization's scoped workflow sources",
+        "operationId": "getOrgScopedWorkflowSources",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ScopedWorkflowSourceList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/scoped-workflows/sources/{repo}": {
+      "put": {
+        "description": "Succeeds without changes if the repository already is a source.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Add a repository of an organization as one of its scoped workflow sources",
+        "operationId": "addOrgScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Remove a scoped workflow source of an organization",
+        "operationId": "removeOrgScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -11026,7 +11310,7 @@
           },
           {
             "type": "string",
-            "description": "comma separated list of label names. Fetch only issues that have any of this label names. Non existent labels are discarded.",
+            "description": "comma separated list of label names. Fetch only issues that have all of these labels. Non-existent labels are discarded.",
             "name": "labels",
             "in": "query"
           },
@@ -21721,6 +22005,97 @@
         }
       }
     },
+    "/user/actions/scoped-workflows/sources": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "List the authenticated user's scoped workflow sources",
+        "operationId": "getUserScopedWorkflowSources",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ScopedWorkflowSourceList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/user/actions/scoped-workflows/sources/{repo}": {
+      "put": {
+        "description": "Succeeds without changes if the repository already is a source.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Add a repository of the authenticated user as one of their scoped workflow sources",
+        "operationId": "addUserScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Remove a scoped workflow source of the authenticated user",
+        "operationId": "removeUserScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/user/actions/secrets/{secretname}": {
       "put": {
         "consumes": [
@@ -25162,6 +25537,35 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/ActionRunner"
+          },
+          "x-go-name": "Entries"
+        },
+        "total_count": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "TotalCount"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionScopedWorkflowSource": {
+      "description": "ActionScopedWorkflowSource represents a repository registered as a scoped workflow source",
+      "type": "object",
+      "properties": {
+        "repository": {
+          "$ref": "#/definitions/Repository"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionScopedWorkflowSourcesResponse": {
+      "description": "ActionScopedWorkflowSourcesResponse returns scoped workflow sources",
+      "type": "object",
+      "properties": {
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActionScopedWorkflowSource"
           },
           "x-go-name": "Entries"
         },
@@ -35870,6 +36274,12 @@
       "description": "RunnerList",
       "schema": {
         "$ref": "#/definitions/ActionRunnersResponse"
+      }
+    },
+    "ScopedWorkflowSourceList": {
+      "description": "ScopedWorkflowSourceList",
+      "schema": {
+        "$ref": "#/definitions/ActionScopedWorkflowSourcesResponse"
       }
     },
     "SearchResults": {
