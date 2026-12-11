@@ -277,8 +277,14 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 		return fmt.Errorf("decrease old owner repository count: %w", err)
 	}
 
-	if err := repo_model.WatchRepoAuto(ctx, doer, repo, true); err != nil {
+	if err := repo_model.WatchRepoAuto(ctx, newOwner, repo, true); err != nil {
 		return fmt.Errorf("watchRepo: %w", err)
+	}
+
+	if oldOwner.ID != newOwner.ID && !oldOwner.IsOrganization() {
+		if err := repo_model.WatchRepoAuto(ctx, oldOwner, repo, false); err != nil {
+			return fmt.Errorf("watchRepo [false]: %w", err)
+		}
 	}
 
 	if oldOwner.IsOrganization() {
