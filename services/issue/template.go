@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 
 	"gitea.dev/models/repo"
@@ -16,8 +17,7 @@ import (
 	"gitea.dev/modules/log"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
-
-	"go.yaml.in/yaml/v4"
+	"gitea.dev/modules/yamllimit"
 )
 
 // templateDirCandidates issue templates directory
@@ -30,6 +30,10 @@ var templateDirCandidates = []string{
 	".github/issue_template",
 	".gitlab/ISSUE_TEMPLATE",
 	".gitlab/issue_template",
+}
+
+func IsTemplateFile(filename string) bool {
+	return template.CouldBe(filename) && slices.Contains(templateDirCandidates, path.Dir(filename))
 }
 
 var templateConfigCandidates = []string{
@@ -72,7 +76,7 @@ func GetTemplateConfig(ctx context.Context, gitRepo *git.Repository, path string
 	}
 
 	issueConfig := GetDefaultTemplateConfig()
-	if err := yaml.Unmarshal(configContent, &issueConfig); err != nil {
+	if err := yamllimit.Unmarshal(configContent, yamllimit.MaxAliasExpansion, &issueConfig); err != nil {
 		return GetDefaultTemplateConfig(), err
 	}
 

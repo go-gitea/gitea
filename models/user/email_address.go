@@ -101,6 +101,11 @@ func (email *EmailAddress) BeforeInsert() {
 }
 
 func InsertEmailAddress(ctx context.Context, email *EmailAddress) (*EmailAddress, error) {
+	if isOthers, err := IsNoReplyEmailOfOtherUser(ctx, email.Email, email.UID); err != nil {
+		return nil, err
+	} else if isOthers {
+		return nil, ErrEmailAlreadyUsed{Email: email.Email}
+	}
 	if err := db.Insert(ctx, email); err != nil {
 		return nil, err
 	}
@@ -222,7 +227,22 @@ func IsEmailUsed(ctx context.Context, email string) (bool, error) {
 		return true, nil
 	}
 
-	return db.GetEngine(ctx).Where("lower_email=?", strings.ToLower(email)).Get(&EmailAddress{})
+	if has, err := db.GetEngine(ctx).Where("lower_email=?", strings.ToLower(email)).Get(&EmailAddress{}); has || err != nil {
+		return has, err
+	}
+	return IsNoReplyEmailOfOtherUser(ctx, email, 0)
+}
+
+func IsNoReplyEmailOfOtherUser(ctx context.Context, email string, uid int64) (bool, error) {
+	localPart, ok := strings.CutSuffix(strings.ToLower(email), "@"+strings.ToLower(setting.Service.NoReplyAddress))
+	if !ok {
+		return false, nil
+	}
+	name, id := parseLocalPartToNameID(localPart)
+	if id != 0 { // reserve even unassigned IDs for their eventual owners
+		return id != uid, nil
+	}
+	return db.Exist[User](ctx, builder.Eq{"lower_name": name}.And(builder.Neq{"id": uid}))
 }
 
 // ActivateEmail activates the email address to given user.
@@ -303,9 +323,18 @@ func makeEmailPrimaryInternal(ctx context.Context, ownerID, emailID int64, isAct
 
 // ChangeInactivePrimaryEmail replaces the inactive primary email of a given user
 func ChangeInactivePrimaryEmail(ctx context.Context, uid int64, oldEmailAddr, newEmailAddr string) error {
+	rands, err := GetUserSalt()
+	if err != nil {
+		return err
+	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
-		_, err := db.GetEngine(ctx).Where(builder.Eq{"uid": uid, "lower_email": strings.ToLower(oldEmailAddr)}).Delete(&EmailAddress{})
+		cnt, err := db.GetEngine(ctx).Where(builder.Eq{"id": uid, "is_active": false}).Cols("rands").Update(&User{Rands: rands}) // serialize email changes with activation
 		if err != nil {
+			return err
+		} else if cnt == 0 {
+			return ErrUserNotExist{UID: uid}
+		}
+		if _, err := db.GetEngine(ctx).Where(builder.Eq{"uid": uid, "lower_email": strings.ToLower(oldEmailAddr)}).Delete(&EmailAddress{}); err != nil {
 			return err
 		}
 		newEmail, err := InsertEmailAddress(ctx, &EmailAddress{UID: uid, Email: newEmailAddr})
@@ -313,6 +342,24 @@ func ChangeInactivePrimaryEmail(ctx context.Context, uid int64, oldEmailAddr, ne
 			return err
 		}
 		return MakeInactiveEmailPrimary(ctx, uid, newEmail.ID)
+	})
+}
+
+func ActivateUserWithPrimaryEmail(ctx context.Context, u *User) error {
+	rands, err := GetUserSalt()
+	if err != nil {
+		return err
+	}
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		cnt, err := db.GetEngine(ctx).Where(builder.Eq{"id": u.ID, "email": u.Email, "is_active": u.IsActive}).
+			Cols("is_active", "rands").Update(&User{IsActive: true, Rands: rands}) // leave a concurrently deactivated account inactive
+		if err != nil {
+			return err
+		} else if cnt == 0 {
+			return ErrUserNotExist{UID: u.ID}
+		}
+		u.IsActive = true
+		return ActivateUserEmail(ctx, u.ID, u.Email, true)
 	})
 }
 

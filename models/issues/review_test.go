@@ -10,12 +10,14 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGetReviewByID(t *testing.T) {
@@ -112,6 +114,9 @@ func TestGetCurrentReview(t *testing.T) {
 	assert.Error(t, err)
 	assert.True(t, issues_model.IsErrReviewNotExist(err))
 	assert.Nil(t, review2)
+
+	_, err = issues_model.GetCurrentReview(t.Context(), user_model.NewActionsUser(), issue)
+	assert.True(t, issues_model.IsErrReviewNotExist(err))
 }
 
 func TestCreateReview(t *testing.T) {
@@ -392,6 +397,15 @@ func TestAddReviewRequest(t *testing.T) {
 	assert.NotNil(t, comment)
 	assert.NotNil(t, comment.CommentMetaData)
 	assert.Equal(t, issues_model.SpecialDoerNameCodeOwners, comment.CommentMetaData.SpecialDoerName)
+
+	issue3 := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 8})
+	require.NoError(t, issue3.LoadRepo(t.Context()))
+	reviewer3 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 12})
+	rejection, _, err := issues_model.SubmitReview(t.Context(), reviewer3, issue3, issues_model.ReviewTypeReject, "no", "", false, nil)
+	require.NoError(t, err)
+	_, err = issues_model.AddReviewRequest(t.Context(), issue3, reviewer3, reviewer3, false)
+	require.NoError(t, err)
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: rejection.ID}).Official)
 }
 
 func TestRecalculateReviewsOfficial(t *testing.T) {
@@ -400,7 +414,7 @@ func TestRecalculateReviewsOfficial(t *testing.T) {
 	// PR #2 targets repo1's "master" branch. Simulate an approval that became
 	// official while the PR targeted an unprotected branch.
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 3})
-	reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 40})
 	review, err := issues_model.CreateReview(t.Context(), issues_model.CreateReviewOptions{
 		Type:     issues_model.ReviewTypeApprove,
 		Issue:    issue,
@@ -434,6 +448,11 @@ func TestRecalculateReviewsOfficial(t *testing.T) {
 	assert.NoError(t, issues_model.RecalculateReviewsOfficial(t.Context(), issue))
 	review = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID})
 	assert.True(t, review.Official)
+
+	assert.NoError(t, issue.LoadPullRequest(t.Context()))
+	_, err = db.GetEngine(t.Context()).Delete(&access_model.Access{UserID: reviewer.ID, RepoID: issue.RepoID})
+	assert.NoError(t, err)
+	assert.EqualValues(t, 0, issues_model.GetGrantedApprovalsCount(t.Context(), rule, issue.PullRequest))
 }
 
 func TestTeamReviewRequestOfficial(t *testing.T) {

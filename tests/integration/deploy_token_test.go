@@ -71,9 +71,9 @@ func TestDeployTokenGitHTTP(t *testing.T) {
 			}
 
 			batchAs(t, readKey.Token, repo.FullName(), "download", http.StatusOK)
-			batchAs(t, readKey.Token, repo.FullName(), "upload", http.StatusUnauthorized)
+			batchAs(t, readKey.Token, repo.FullName(), "upload", http.StatusForbidden)
 			batchAs(t, writeKey.Token, repo.FullName(), "upload", http.StatusOK)
-			batchAs(t, readKey.Token, otherRepo.FullName(), "download", http.StatusUnauthorized)
+			batchAs(t, readKey.Token, otherRepo.FullName(), "download", http.StatusNotFound)
 		})
 	})
 }

@@ -5,6 +5,7 @@ package references
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 
 	"gitea.dev/modules/setting"
@@ -43,10 +44,7 @@ owner/repo!123456789
   And owner/repo!123
 `
 
-	contentBytes := []byte(test)
-	convertFullHTMLReferencesToShortRefs(re, &contentBytes)
-	result := string(contentBytes)
-	assert.Equal(t, expect, result)
+	assert.Equal(t, expect, string(convertFullHTMLReferencesToShortRefs(re, []byte(test))))
 }
 
 func TestFindAllIssueReferences(t *testing.T) {
@@ -300,37 +298,33 @@ func TestFindAllIssueReferences(t *testing.T) {
 	}
 
 	type alnumFixture struct {
-		input          string
-		issue          string
-		refLocation    *RefSpan
-		action         XRefAction
-		actionLocation *RefSpan
+		input       string
+		issue       string
+		refLocation *RefSpan
 	}
 
 	alnumFixtures := []alnumFixture{
 		{
 			"This ref ABC-123 is alphanumeric",
 			"ABC-123", &RefSpan{Start: 9, End: 16},
-			XRefActionNone, nil,
 		},
 		{
 			"This closes ABCD-1234 alphanumeric",
 			"ABCD-1234", &RefSpan{Start: 12, End: 21},
-			XRefActionCloses, &RefSpan{Start: 5, End: 11},
 		},
 	}
 
 	for _, fixture := range alnumFixtures {
-		ref := FindRenderizableReferenceAlphanumeric(fixture.input)
+		ref := new(RenderizableReferenceFinder).FindAlphanumeric(fixture.input, 0)
 		if fixture.issue == "" {
 			assert.Nil(t, ref, "Failed to parse: {%s}", fixture.input)
 		} else {
 			assert.Equal(t, fixture.issue, ref.Issue, "Failed to parse: {%s}", fixture.input)
 			assert.Equal(t, fixture.refLocation, ref.RefLocation, "Failed to parse: {%s}", fixture.input)
-			assert.Equal(t, fixture.action, ref.Action, "Failed to parse: {%s}", fixture.input)
-			assert.Equal(t, fixture.actionLocation, ref.ActionLocation, "Failed to parse: {%s}", fixture.input)
 		}
 	}
+
+	assert.Len(t, FindAllIssueReferencesMarkdown(strings.Repeat("#1 ", maxIssueReferences)+"#2 [link](/a/b/issues/3)"), maxIssueReferences)
 }
 
 func testFixtures(t *testing.T, fixtures []testFixture, context string) {
@@ -557,6 +551,24 @@ func TestRegExp_issueAlphanumericPattern(t *testing.T) {
 	for _, testCase := range falseTestCases {
 		assert.False(t, globalVars().issueAlphanumericPattern.MatchString(testCase))
 	}
+}
+
+func TestFindRenderizableReferenceRegexp(t *testing.T) {
+	assert.Equal(t, &RenderizableReference{Issue: "123", RefLocation: &RefSpan{Start: 8, End: 18}},
+		new(RenderizableReferenceFinder).FindRegexp("reopens closes 123", 0, regexp.MustCompile(`closes (\d+)`)))
+	assert.Nil(t, new(RenderizableReferenceFinder).FindRegexp("abc 123", 0, regexp.MustCompile(`(\d*)`)))
+
+	var finder RenderizableReferenceFinder
+	pattern := regexp.MustCompile(`^TEST-(\d+)`)
+	assert.Nil(t, finder.FindRegexp("a/b!1 TEST-2", 0, pattern))
+	assert.Nil(t, finder.FindRegexp("a/b!1 TEST-2", len("a/b!1 "), pattern))
+
+	finder = RenderizableReferenceFinder{}
+	pattern = regexp.MustCompile(`BUG-(\d+)|TEST-(\d+)`)
+	assert.Equal(t, &RenderizableReference{Issue: "2", RefLocation: &RefSpan{Start: 2, End: 8}},
+		finder.FindRegexp("a/b!1  TEST-2", len("a/b!1"), pattern))
+	assert.Equal(t, &RenderizableReference{Issue: "2", RefLocation: &RefSpan{Start: 1, End: 7}},
+		finder.FindRegexp("a/b!1  TEST-2", len("a/b!1 "), pattern))
 }
 
 func TestCustomizeCloseKeywords(t *testing.T) {

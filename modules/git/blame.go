@@ -10,16 +10,20 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/setting"
 )
+
+var BlameTimeout = 60 * time.Second
 
 func LineBlameCommitID(ctx context.Context, repo RepositoryFacade, revision, file string, line uint) (string, error) {
 	stdout, _, err := gitcmd.NewCommand("blame").WithRepo(repo).
 		AddOptionFormat("-L %d,%d", line, line).
 		AddOptionValues("-p", revision).
 		AddDashesAndList(file).
+		WithTimeout(BlameTimeout).
 		RunStdString(ctx)
 	if err != nil {
 		return "", err
@@ -150,23 +154,12 @@ func (r *BlameReader) cleanup() {
 }
 
 // CreateBlameReader creates reader for given git.RepositoryFacade, commit and file
-func CreateBlameReader(ctx context.Context, objectFormat ObjectFormat, repo RepositoryFacade, gitRepo *Repository, commit *Commit, file string, bypassBlameIgnore bool) (rd *BlameReader, retErr error) {
-	defer func() {
-		if retErr != nil {
-			rd.cleanup()
-		}
-	}()
-
-	rd = &BlameReader{
+func CreateBlameReader(ctx context.Context, objectFormat ObjectFormat, repo RepositoryFacade, gitRepo *Repository, commit *Commit, file string, bypassBlameIgnore bool) (*BlameReader, error) {
+	rd := &BlameReader{
 		done:         make(chan error, 1),
 		objectFormat: objectFormat,
 	}
-
 	cmd := gitcmd.NewCommand("blame", "--porcelain")
-
-	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
-	rd.bufferedReader = bufio.NewReader(stdoutReader)
-	rd.cleanupFuncs = append(rd.cleanupFuncs, stdoutReaderClose)
 
 	if !bypassBlameIgnore {
 		ignoreRevsFileName, ignoreRevsFileCleanup, err := tryCreateBlameIgnoreRevsFile(ctx, gitRepo, commit)
@@ -183,13 +176,19 @@ func CreateBlameReader(ctx context.Context, objectFormat ObjectFormat, repo Repo
 
 	cmd.AddDynamicArguments(commit.ID.String()).AddDashesAndList(file)
 
+	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
+	rd.bufferedReader = bufio.NewReader(stdoutReader)
+	rd.cleanupFuncs = append(rd.cleanupFuncs, stdoutReaderClose)
+
 	go func() {
 		// TODO: it doesn't work for directories (the directories shouldn't be "blamed"), and the "err" should be returned by "Read" but not by "Close"
-		rd.done <- cmd.WithRepo(repo).RunWithStderr(ctx)
+		rd.done <- cmd.WithRepo(repo).WithTimeout(BlameTimeout).RunWithStderr(ctx)
 	}()
 
 	return rd, nil
 }
+
+var maxBlameIgnoreRevsFileSize int64 = 1024 * 1024
 
 func tryCreateBlameIgnoreRevsFile(ctx context.Context, gitRepo *Repository, commit *Commit) (string, func(), error) {
 	entry, err := commit.GetTreeEntryByPath(ctx, gitRepo, ".git-blame-ignore-revs")
@@ -197,7 +196,12 @@ func tryCreateBlameIgnoreRevsFile(ctx context.Context, gitRepo *Repository, comm
 		return "", nil, err
 	}
 
-	r, err := entry.Blob(gitRepo).DataAsync(ctx)
+	blob := entry.Blob(gitRepo)
+	if blob.Size(ctx) > maxBlameIgnoreRevsFileSize {
+		return "", nil, ErrNotExist{ID: entry.ID.String(), RelPath: ".git-blame-ignore-revs"} // fall back to blame without ignore revisions
+	}
+
+	r, err := blob.DataAsync(ctx)
 	if err != nil {
 		return "", nil, err
 	}

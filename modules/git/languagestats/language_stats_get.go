@@ -19,42 +19,24 @@ import (
 
 // GetLanguageStats calculates language stats for git repository at specified commit
 func GetLanguageStats(ctx context.Context, repo *git.Repository, commitID string) (map[string]int64, error) {
-	// We will feed the commit IDs in order into cat-file --batch, followed by blobs as necessary.
-	// so let's create a batch stdin and stdout
+	tree, err := repo.GetTree(ctx, commitID)
+	if err != nil {
+		return nil, err
+	}
+
+	entries, truncated, err := tree.ListEntriesRecursiveWithSizeLimit(ctx, repo, 1000*1000, 128*1024*1024)
+	if err != nil {
+		return nil, err
+	}
+	if truncated {
+		log.Warn("GetLanguageStats: only the first %d entries of commit %s in %v are counted", len(entries), commitID, repo)
+	}
+
 	batch, cancel, err := repo.CatFileBatch()
 	if err != nil {
 		return nil, err
 	}
 	defer cancel()
-
-	commitInfo, batchReader, err := batch.QueryContent(commitID)
-	if err != nil {
-		return nil, err
-	}
-	if commitInfo.Type != "commit" {
-		log.Debug("Unable to get commit for: %s. Err: %v", commitID, err)
-		return nil, git.ErrNotExist{ID: commitID}
-	}
-
-	sha, err := git.NewIDFromString(commitInfo.ID)
-	if err != nil {
-		log.Debug("Unable to get commit for: %s. Err: %v", commitID, err)
-		return nil, git.ErrNotExist{ID: commitID}
-	}
-
-	commit, err := git.CommitFromReader(sha, io.LimitReader(batchReader, commitInfo.Size))
-	if err != nil {
-		log.Debug("Unable to get commit for: %s. Err: %v", commitID, err)
-		return nil, err
-	}
-	if _, err = batchReader.Discard(1); err != nil {
-		return nil, err
-	}
-
-	entries, err := commit.Tree().ListEntriesRecursiveWithSize(ctx, repo)
-	if err != nil {
-		return nil, err
-	}
 
 	checker, err := attribute.NewBatchChecker(ctx, repo, commitID, attribute.LinguistAttributes)
 	if err != nil {
@@ -140,7 +122,7 @@ func GetLanguageStats(ctx context.Context, repo *git.Repository, commitID string
 		// If content can not be read or file is too big just do detection by filename
 
 		if f.GetSize(ctx, repo) <= bigFileSize {
-			info, _, err := batch.QueryContent(f.ID.String())
+			info, batchReader, err := batch.QueryContent(f.ID.String())
 			if err != nil {
 				return nil, err
 			}

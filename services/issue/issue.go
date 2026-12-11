@@ -336,7 +336,7 @@ func CanSelfChangeOrAccessContent(doer *user_model.User, doerPerm access_model.P
 	if doer == nil || !doerPerm.CanAccess(perm.AccessModeRead, unitType) {
 		return false
 	}
-	ok := doer.ID == contentPosterID || doerPerm.CanAccess(accessMode, unitType)
+	ok := (doer.ID > 0 && doer.ID == contentPosterID) || doerPerm.CanAccess(accessMode, unitType)
 	if !ok {
 		return false
 	}

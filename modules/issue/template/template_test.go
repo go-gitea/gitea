@@ -5,10 +5,12 @@ package template
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 
 	"gitea.dev/modules/json"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -789,6 +791,13 @@ Option 1 of dropdown, Option 2 of dropdown
 			assert.Equal(t, want, got)
 		}
 	})
+}
+
+func TestUnmarshalAliases(t *testing.T) {
+	form := "name: n\nabout: a\nlong_option: &o {label: " + strings.Repeat("a", 64*1024) + "}\n" +
+		"body:\n- type: checkboxes\n  id: c\n  attributes:\n    label: l\n    options: [" + strings.Repeat("*o,", 20) + "]\n"
+	_, err := Unmarshal("aliased.yaml", []byte(form))
+	assert.ErrorIs(t, err, util.ErrInvalidArgument)
 }
 
 func Test_minQuotes(t *testing.T) {

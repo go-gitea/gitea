@@ -4,6 +4,7 @@
 package packages_test
 
 import (
+	"strings"
 	"testing"
 
 	packages_model "gitea.dev/models/packages"
@@ -15,6 +16,7 @@ import (
 	_ "gitea.dev/models/activities"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestMain(m *testing.M) {
@@ -55,4 +57,13 @@ func TestHasOwnerPackages(t *testing.T) {
 		testCase.assertHasPackages(t, has)
 		assert.NoError(t, err)
 	}
+}
+
+func TestInsertLongNames(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	name := strings.Repeat("a", 256)
+	pkg := &packages_model.Package{OwnerID: 1, Type: packages_model.TypeGeneric, Name: name, LowerName: name}
+	_, err := packages_model.TryInsertPackage(t.Context(), pkg)
+	assert.ErrorIs(t, err, packages_model.ErrNameTooLong)
 }

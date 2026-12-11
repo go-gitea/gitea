@@ -6,7 +6,11 @@ package issue
 import (
 	"testing"
 
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 
@@ -54,4 +58,16 @@ func TestReviewRequestRetractOwnApproval(t *testing.T) {
 			assert.False(t, review.Official)
 		})
 	}
+}
+
+func TestTeamReviewRequestNeedsReviewerTeam(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	_, err := db.Exec(t.Context(), "UPDATE team SET authorize = ? WHERE id = ?", perm.AccessModeNone, 7)
+	require.NoError(t, err)
+
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32, IsPrivate: false})
+	issuesOnlyTeam := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 7})
+	issue := &issues_model.Issue{RepoID: repo.ID, Repo: repo, PosterID: 5, IsPull: true}
+	_, err = AddTeamReviewRequests(t.Context(), issue, &user_model.User{ID: issue.PosterID}, issuesOnlyTeam)
+	assert.True(t, issues_model.IsErrNotValidReviewRequest(err))
 }

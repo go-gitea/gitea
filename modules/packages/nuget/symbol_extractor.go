@@ -22,6 +22,7 @@ var (
 	ErrInvalidFiles          = util.NewInvalidArgumentErrorf("package contains invalid files")
 	ErrInvalidPdbMagicNumber = util.NewInvalidArgumentErrorf("invalid Portable PDB magic number")
 	ErrMissingPdbStream      = util.NewInvalidArgumentErrorf("missing PDB stream")
+	ErrInvalidPdbStreamName  = util.NewInvalidArgumentErrorf("invalid PDB stream name")
 )
 
 const maxPdbTotalSize = 256 * 1024 * 1024
@@ -139,22 +140,8 @@ func ParseDebugHeaderID(r io.ReadSeeker) (string, error) {
 		return "", err
 	}
 
-	read4ByteAlignedString := func(r io.Reader) (string, error) {
-		b := make([]byte, 4)
-		var buf bytes.Buffer
-		for {
-			if _, err := r.Read(b); err != nil {
-				return "", err
-			}
-			if before, _, ok := bytes.Cut(b, []byte{0}); ok {
-				buf.Write(before)
-				return buf.String(), nil
-			}
-			buf.Write(b)
-		}
-	}
-
-	for i := 0; i < int(streamCount); i++ {
+	var name [32]byte // ECMA-335 II.24.2.2 includes the NUL in the stream name limit
+	for range streamCount {
 		var offset uint32
 		if err := binary.Read(r, binary.LittleEndian, &offset); err != nil {
 			return "", err
@@ -162,12 +149,23 @@ func ParseDebugHeaderID(r io.ReadSeeker) (string, error) {
 		if _, err := r.Seek(4, io.SeekCurrent); err != nil {
 			return "", err
 		}
-		name, err := read4ByteAlignedString(r)
-		if err != nil {
-			return "", err
+		nameLen := 0
+		for nameLen < len(name) {
+			chunk := name[nameLen : nameLen+4]
+			if _, err := io.ReadFull(r, chunk); err != nil {
+				return "", err
+			}
+			if terminator := bytes.IndexByte(chunk, 0); terminator >= 0 {
+				nameLen += terminator
+				break
+			}
+			nameLen += len(chunk)
+		}
+		if nameLen == len(name) {
+			return "", ErrInvalidPdbStreamName
 		}
 
-		if name == "#Pdb" {
+		if bytes.Equal(name[:nameLen], []byte("#Pdb")) {
 			if _, err := r.Seek(int64(offset), io.SeekStart); err != nil {
 				return "", err
 			}

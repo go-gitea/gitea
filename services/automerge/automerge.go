@@ -17,6 +17,7 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/graceful"
@@ -97,10 +98,10 @@ func CancelScheduledAutoMerge(ctx context.Context, doer *user_model.User, pull *
 	if err := pull.LoadIssue(ctx); err != nil {
 		return err
 	}
-	if doer.ID != autoMerge.DoerID && !pull.Issue.IsPoster(doer.ID) {
+	if !perm.CanActAsOwner(doer.ID) || (doer.ID != autoMerge.DoerID && !pull.Issue.IsPosterID(doer.ID)) {
 		if allowed, err := pull_service.IsUserAllowedToMerge(ctx, pull, perm, doer); err != nil {
 			return err
-		} else if !allowed {
+		} else if !allowed || !perm.CanWrite(unit.TypeCode) {
 			return util.NewPermissionDeniedErrorf("user has no permission to cancel the scheduled auto merge")
 		}
 	}

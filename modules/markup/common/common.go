@@ -19,8 +19,9 @@ import (
 type globalVarsType struct {
 	schemeRegexp *regexp.Regexp // extract the scheme part from a link
 
-	wwwURLRegexp *regexp.Regexp // matching "www.{any-site}/{any-path}" pattern
-	LinkifyRegex *regexp.Regexp // fast matching a URL link (powered by "xurls" package with custom schemes), no any extra validation.
+	wwwURLRegexp         *regexp.Regexp // matching "www.{any-site}/{any-path}" pattern
+	LinkifyRegex         *regexp.Regexp // fast matching a URL link (powered by "xurls" package with custom schemes), no any extra validation.
+	anchoredLinkifyRegex *regexp.Regexp
 
 	allowedSchemes    []string // nil means "allow all" (but disable the unsafe ones)
 	DisallowedSchemes []string
@@ -28,11 +29,16 @@ type globalVarsType struct {
 
 const regexpScheme = `[a-zA-Z][-+.a-zA-Z0-9]*`
 
+func (v *globalVarsType) setLinkifyRegexps(schemePattern string) {
+	v.LinkifyRegex, _ = xurls.StrictMatchingScheme(schemePattern)
+	v.anchoredLinkifyRegex, _ = xurls.StrictMatchingScheme(`^(?:` + schemePattern + `)`)
+}
+
 var GlobalVars = sync.OnceValue(func() *globalVarsType {
 	v := &globalVarsType{}
 	v.schemeRegexp = regexp.MustCompile(`^` + regexpScheme + `:`)
 	v.wwwURLRegexp = regexp.MustCompile(`^www\.[-a-zA-Z0-9@:%._\+~#=]{2,256}\.[a-z]{2,6}((?:/|[#?])[-a-zA-Z0-9@:%_\+.~#!?&//=\(\);,'">\^{}\[\]` + "`" + `]*)?`)
-	v.LinkifyRegex, _ = xurls.StrictMatchingScheme("https?://")
+	v.setLinkifyRegexps("https?://")
 	v.allowedSchemes = []string{"http", "https"}
 	v.DisallowedSchemes = []string{"data", "javascript", "vbscript"}
 	return v
@@ -75,10 +81,10 @@ func InitLinkURLSchemes(customSchemes []string) {
 			s += util.Iif(slices.Contains(xurls.SchemesNoAuthority, s), ":", "://")
 			linkifyRegexps = append(linkifyRegexps, regexp.QuoteMeta(s))
 		}
-		GlobalVars().LinkifyRegex, _ = xurls.StrictMatchingScheme(strings.Join(linkifyRegexps, "|"))
+		GlobalVars().setLinkifyRegexps(strings.Join(linkifyRegexps, "|"))
 		GlobalVars().allowedSchemes = schemes.Values()
 	} else {
-		GlobalVars().LinkifyRegex, _ = xurls.StrictMatchingScheme("https?://") // only auto-linkify http and https
+		GlobalVars().setLinkifyRegexps("https?://")
 		GlobalVars().allowedSchemes = nil
 	}
 }

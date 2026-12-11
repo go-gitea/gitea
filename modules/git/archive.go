@@ -30,11 +30,11 @@ func CreateArchive(ctx context.Context, repo RepositoryFacade, repoName, format 
 	cmd.AddOptionFormat("--format=%s", format)
 	cmd.AddDynamicArguments(commitID)
 
-	for i := range paths {
-		// although "git archive" already ensures the paths won't go outside the repo, we still clean them here for safety
-		cmd.AddDynamicArguments(path.Clean(paths[i]))
+	cleanedPaths := make([]string, len(paths))
+	for i, archivePath := range paths {
+		cleanedPaths[i] = path.Clean(archivePath)
 	}
-	return cmd.WithStdoutCopy(target).WithRepo(repo).RunWithStderr(ctx)
+	return cmd.AddDashesAndLiteralPaths(cleanedPaths...).WithStdoutCopy(target).WithRepo(repo).RunWithStderr(ctx)
 }
 
 // CreateBundle create bundle content to the target path

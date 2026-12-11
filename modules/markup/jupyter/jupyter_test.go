@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gitea.dev/modules/markup"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
@@ -149,8 +150,7 @@ func TestRender(t *testing.T) {
 
 		result := render(t, markup.NewRenderContext(t.Context()), input)
 		assert.NotContains(t, result, `<style scoped>`)
-		assert.Contains(t, result, `<table><tr><td>1</td></tr></table>`)
-		assert.Contains(t, result, `<td>1</td>`)
+		assert.Contains(t, result, `<table><tbody><tr><td>1</td></tr></tbody></table>`)
 	})
 
 	t.Run("Error output", func(t *testing.T) {
@@ -188,6 +188,25 @@ func TestRender(t *testing.T) {
 
 		result := render(t, markup.NewRenderContext(t.Context()), input)
 		assert.Regexp(t, `<div class="file-not-rendered-prompt">This notebook uses an older format.*</div>`, result)
+	})
+
+	t.Run("HTML output media links", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.AppURL, "https://gitea.com/")()
+		defer test.MockVariableValue(&setting.Camo)()
+		setting.Camo.Enabled = true
+		setting.Camo.Always = true
+		setting.Camo.ServerURL = "https://image.proxy/"
+
+		input := `{"nbformat": 4, "cells": [{"cell_type": "code", "outputs": [{"data": {"text/html": "<video><pre><span data-attr-class=\"emoji\"><img src=\"https://external.example/a.png\"></span></pre></video>"}}]}]}`
+		assert.Contains(t, render(t, markup.NewRenderContext(t.Context()), input), `<img src="https://image.proxy/`)
+	})
+
+	t.Run("Oversize markdown cell", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.IsInTesting, true)()
+		defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 1000)()
+		ctx := markup.NewTestRenderContext("/" + strings.Repeat("d", 100))
+		input := `{"nbformat": 4, "cells": [{"cell_type": "markdown", "source": "` + strings.Repeat("[](a)", 40) + `"}]}`
+		assert.ErrorIs(t, r.Render(ctx, strings.NewReader(input), &strings.Builder{}), markup.ErrRenderedContentTooLarge)
 	})
 }
 
@@ -276,7 +295,7 @@ func TestIntegrationAndSanitization(t *testing.T) {
 			<div class="cell-left cell-prompt">Out [1]:</div>
 			<div class="cell-right cell-output">
 				<div class="cell-output-html">
-					<div><table><tr><td>[[name=no-post-process|link=/link]]</td></tr></table></div>
+					<div><table><tbody><tr><td>[[name=no-post-process|link=/link]]</td></tr></tbody></table></div>
 				</div>
 			</div>
 		</div>

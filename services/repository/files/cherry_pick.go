@@ -44,11 +44,6 @@ func CherryPick(ctx reqctx.RequestContext, repo *repo_model.Repository, doer *us
 	}
 	defer t.Close()
 
-	err = t.RefreshIndex(ctx)
-	if err != nil {
-		return nil, err
-	}
-
 	commit, err := t.GetCommit(ctx, strings.TrimSpace(opts.Content))
 	if err != nil {
 		return nil, err

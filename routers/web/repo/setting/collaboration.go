@@ -57,6 +57,9 @@ func CollaborationPost(ctx *context.Context) {
 	}
 
 	u, err := user_model.GetUserByName(ctx, name)
+	if err == nil && !user_model.IsUserVisibleToViewer(ctx, u, ctx.Doer) {
+		err = user_model.ErrUserNotExist{Name: name}
+	}
 	if err != nil {
 		if user_model.IsErrUserNotExist(err) {
 			ctx.Flash.Error(ctx.Tr("form.user_not_exist"))

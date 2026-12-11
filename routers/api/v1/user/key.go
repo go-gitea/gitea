@@ -183,22 +183,27 @@ func GetPublicKey(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	key, err := asymkey_model.GetPublicKeyByID(ctx, ctx.PathParamInt64("id"))
-	if err != nil {
-		if asymkey_model.IsErrKeyNotExist(err) {
-			ctx.APIErrorNotFound()
-		} else {
-			ctx.APIErrorInternal(err)
-		}
+	key := getPublicKeyForDoer(ctx)
+	if key == nil {
 		return
 	}
 
 	apiLink := composePublicKeysAPILink()
-	apiKey := convert.ToPublicKey(apiLink, key)
-	if ctx.Doer.IsAdmin || ctx.Doer.ID == key.OwnerID {
-		apiKey, _ = appendPrivateInformation(ctx, apiKey, key, ctx.Doer)
-	}
+	apiKey, _ := appendPrivateInformation(ctx, convert.ToPublicKey(apiLink, key), key, ctx.Doer)
 	ctx.JSON(http.StatusOK, apiKey)
+}
+
+func getPublicKeyForDoer(ctx *context.APIContext) *asymkey_model.PublicKey {
+	key, err := asymkey_model.GetPublicKeyByID(ctx, ctx.PathParamInt64("id"))
+	if err != nil && !asymkey_model.IsErrKeyNotExist(err) {
+		ctx.APIErrorInternal(err)
+		return nil
+	}
+	if key == nil || (!ctx.Doer.IsAdmin && ctx.Doer.ID != key.OwnerID) {
+		ctx.APIErrorNotFound()
+		return nil
+	}
+	return key
 }
 
 // CreateUserPublicKey creates new public key to given user by ID.
@@ -277,23 +282,21 @@ func DeletePublicKey(ctx *context.APIContext) {
 		return
 	}
 
-	id := ctx.PathParamInt64("id")
-	externallyManaged, err := asymkey_model.PublicKeyIsExternallyManaged(ctx, id)
-	if err != nil {
-		if asymkey_model.IsErrKeyNotExist(err) {
-			ctx.APIErrorNotFound()
-		} else {
-			ctx.APIErrorInternal(err)
-		}
+	key := getPublicKeyForDoer(ctx)
+	if key == nil {
 		return
 	}
-
+	externallyManaged, err := key.IsExternallyManaged(ctx)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
 	if externallyManaged {
 		ctx.APIError(http.StatusForbidden, "SSH Key is externally managed for this user")
 		return
 	}
 
-	if err := asymkey_service.DeletePublicKey(ctx, ctx.Doer, id); err != nil {
+	if err := asymkey_service.DeletePublicKey(ctx, ctx.Doer, key.ID); err != nil {
 		if asymkey_model.IsErrKeyAccessDenied(err) {
 			ctx.APIError(http.StatusForbidden, "You do not have access to this key")
 		} else {

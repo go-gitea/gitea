@@ -4,17 +4,20 @@
 package markup
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
 	"html/template"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/common"
+	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
 
@@ -110,6 +113,11 @@ func PostProcessDefault(ctx *RenderContext, input io.Reader, output io.Writer) e
 	return postProcess(ctx, procs, input, output)
 }
 
+// PostProcessHTMLNodes resolves links in elements and leaves text nodes intact.
+func PostProcessHTMLNodes(ctx *RenderContext, input io.Reader, output io.Writer) error {
+	return postProcess(ctx, nil, input, output)
+}
+
 // PostProcessCommitMessage will use the same logic as PostProcess, but will disable the shortLinkProcessor.
 func PostProcessCommitMessage(ctx *RenderContext, content template.HTML) template.HTML {
 	procs := []processor{
@@ -162,7 +170,7 @@ func PostProcessCommitMessageSubject(ctx *RenderContext, defaultLink, content st
 		node.Attr = []html.Attribute{{Key: "href", Val: defaultLink}, {Key: "class", Val: "muted title-full-link"}}
 		node.FirstChild, node.LastChild = ch, ch
 		for n := node.FirstChild; n != nil; {
-			n = visitNode(ctx, emojiProcessors, n)
+			n = visitNode(ctx, emojiProcessors, n, false)
 		}
 	})
 	rendered := postProcessHTML(ctx, procs, htmlutil.EscapeString(content))
@@ -252,9 +260,12 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	if !ctx.usedByRender && ctx.RenderHelper != nil {
 		defer ctx.RenderHelper.CleanUp()
 	}
-	rawHTML, err := io.ReadAll(input) // no streaming by design, the TOC before the content needs all headings
+	rawHTML, err := io.ReadAll(io.LimitReader(input, internal.MaxRenderedContentSize()+1)) // no streaming by design, the TOC before the content needs all headings
 	if err != nil {
 		return err
+	}
+	if int64(len(rawHTML)) > internal.MaxRenderedContentSize() {
+		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
 	}
 
 	// parse the HTML
@@ -274,7 +285,11 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 		node = node.FirstChild
 	}
 
-	visitNode(ctx, procs, node)
+	ctx.postProcessSize = 0
+	visitNode(ctx, procs, node, false)
+	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
+		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
+	}
 
 	newNodes := make([]*html.Node, 0, 5)
 
@@ -296,67 +311,76 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 		}
 	}
 
-	// Render everything to buf.
+	writer := bufio.NewWriter(&internal.LimitWriter{Writer: output})
 	if ctx.TocShowInSection == TocShowInMain && len(ctx.TocHeadingItems) > 0 {
-		RenderTocHeadingItems(ctx, nil, output)
+		RenderTocHeadingItems(ctx, nil, writer)
 	}
 	for _, node := range newNodes {
-		if err := html.Render(output, node); err != nil {
+		if err := html.Render(writer, node); err != nil {
 			return fmt.Errorf("markup.postProcess: html.Render: %w", err)
 		}
 	}
-	return nil
+	return writer.Flush()
 }
 
-func isEmojiNode(node *html.Node) bool {
-	if node.Type == html.ElementNode && node.Data == atom.Span.String() {
-		for _, attr := range node.Attr {
-			if (attr.Key == "class" || attr.Key == "data-attr-class") && strings.Contains(attr.Val, "emoji") {
-				return true
-			}
-		}
+func approxNodeSize(node *html.Node) int64 {
+	size := len(node.Data)
+	if node.Type == html.ElementNode {
+		size = 2*len(node.Data) + len("<></>")
 	}
-	return false
+	for _, attr := range node.Attr {
+		size += len(attr.Key) + len(attr.Val) + len(` =""`)
+	}
+	return int64(size)
 }
 
-func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Node {
-	if node.Type == html.TextNode {
-		for _, proc := range procs {
-			proc(ctx, node) // it might add siblings
-		}
-		return node.NextSibling
+func visitNode(ctx *RenderContext, procs []processor, node *html.Node, insideHeading bool) *html.Node {
+	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
+		return nil
 	}
 	if node.Type != html.ElementNode {
+		if node.Type == html.TextNode {
+			for _, proc := range procs {
+				proc(ctx, node) // it might add siblings
+				if ctx.postProcessSize > internal.MaxRenderedContentSize() {
+					return nil
+				}
+			}
+		}
+		ctx.postProcessSize += approxNodeSize(node)
 		return node.NextSibling
 	}
-
-	processNodeHeadingAndID(ctx, node)
+	processNodeHeadingAndID(ctx, node, insideHeading)
 	processFootnoteNode(ctx, node) // FIXME: the footnote processing should be done in the "footnote.go" renderer directly
 
-	if isEmojiNode(node) {
-		// TextNode emoji will be converted to `<span class="emoji">`, then the next iteration will visit the "span"
-		// if we don't stop it, it will go into the TextNode again and create an infinite recursion
-		return node.NextSibling
+	next, visitChildren := node.NextSibling, true
+	if node.Data == atom.Span.String() && slices.Contains(node.Attr, ctx.RenderInternal.NodeSafeAttr("class", "emoji")) {
+		visitChildren = false // reprocessing emoji text would wrap it indefinitely
 	} else if node.Data == "code" || node.Data == "pre" || node.Data == "math" {
-		return node.NextSibling // ignore code, pre and math nodes
+		procs = nil
 	} else if node.Data == "img" {
-		return visitNodeImg(ctx, node)
+		next, visitChildren = visitNodeImg(ctx, node), false
 	} else if node.Data == "video" {
-		return visitNodeVideo(ctx, node)
+		visitNodeVideo(ctx, node)
 	} else if node.Data == "source" {
-		return visitNodePictureSource(ctx, node)
+		next, visitChildren = visitNodePictureSource(ctx, node), false
+	} else if node.Data == "a" {
+		if procs != nil {
+			shortenCommitLink(ctx, node)
+			procs = emojiProcessors
+		}
+		processNodeA(ctx, node)
 	}
 
-	if node.Data == "a" {
-		shortenCommitLink(ctx, node)
-		processNodeA(ctx, node)
-		// only use emoji processors for the content in the "A" tag,
-		// because the content there is not processable, for example: the content is a commit id or a full URL.
-		procs = emojiProcessors
+	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
+		return nil
 	}
-	next := node.NextSibling
-	for n := node.FirstChild; n != nil; {
-		n = visitNode(ctx, procs, n)
+	ctx.postProcessSize += approxNodeSize(node)
+	if visitChildren {
+		insideHeading = insideHeading || isHeadingTag(node)
+		for child := node.FirstChild; child != nil; {
+			child = visitNode(ctx, procs, child, insideHeading)
+		}
 	}
 	return next
 }

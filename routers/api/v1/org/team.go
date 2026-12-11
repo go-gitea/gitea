@@ -467,6 +467,14 @@ func AddTeamMember(ctx *context.APIContext) {
 	if ctx.Written() {
 		return
 	}
+	if !user_model.IsUserVisibleToViewer(ctx, u, ctx.Doer) && !ctx.Org.Organization.HasMemberWithUserID(ctx, u.ID) {
+		ctx.APIErrorNotFound()
+		return
+	}
+	if u.IsOrganization() {
+		ctx.APIError(http.StatusUnprocessableEntity, "organizations cannot be added to a team")
+		return
+	}
 	if err := org_service.AddTeamMember(ctx, ctx.Org.Team, u); err != nil {
 		if errors.Is(err, user_model.ErrBlockedUser) {
 			ctx.APIError(http.StatusForbidden, err.Error())

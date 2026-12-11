@@ -79,6 +79,9 @@ func TestSanitizer(t *testing.T) {
 		// Some classes and attributes are used by the frontend framework and will execute JS code, so make sure they are removed
 		`<div class="link-action" data-attr-class="foo" data-url="xxx">txt</div>`, `<div data-attr-class="foo">txt</div>`,
 		`<div class="form-fetch-action" data-markdown-generated-content="bar" data-global-init="a" data-global-click="b">txt</div>`, `<div data-markdown-generated-content="bar">txt</div>`,
+
+		`<img name="addEventListener" src="x.png"><a name="faq">x</a>`, `<img src="x.png"><a name="faq">x</a>`,
+		`<label for="status-button">a</label><label for="user-content-x">b</label>`, `a<label for="user-content-x">b</label>`,
 	}
 
 	for i := 0; i < len(testCases); i += 2 {

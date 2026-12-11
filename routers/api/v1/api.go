@@ -183,7 +183,7 @@ func repoAssignment() func(ctx *context.APIContext) {
 		repo, err := repo_model.GetRepositoryByName(ctx, owner.ID, repoName)
 		if err != nil {
 			if repo_model.IsErrRepoNotExist(err) {
-				redirectRepoID, err := repo_model.LookupRedirect(ctx, owner.ID, repoName)
+				redirectRepoID, err := context.LookupRedirectRepo(ctx, ctx.Doer, owner.ID, repoName)
 				if err == nil {
 					context.RedirectToRepo(ctx.Base, redirectRepoID)
 				} else if repo_model.IsErrRedirectNotExist(err) {
@@ -496,22 +496,12 @@ func teamAccessPrivileged(ctx *context.APIContext) (orgID int64, privileged, ok 
 		ctx.APIErrorInternal(errors.New("teamAccess: unprepared context"))
 		return 0, false, false
 	}
-
-	orgID = ctx.Org.Team.OrgID
-	isOwner, err := organization.IsOrganizationOwner(ctx, orgID, ctx.Doer.ID)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return 0, false, false
-	} else if isOwner {
-		return orgID, true, true
-	}
-
-	isTeamMember, err := organization.IsTeamMember(ctx, orgID, ctx.Org.Team.ID, ctx.Doer.ID)
+	privileged, err := ctx.Org.Team.IsMemberOrOrgOwner(ctx, ctx.Doer)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return 0, false, false
 	}
-	return orgID, isTeamMember, true
+	return ctx.Org.Team.OrgID, privileged, true
 }
 
 func denyNonTeamMember(ctx *context.APIContext, orgID int64) {
@@ -735,34 +725,16 @@ func mustAllowPulls(ctx *context.APIContext) {
 }
 
 func mustEnableIssuesOrPulls(ctx *context.APIContext) {
-	if !ctx.Repo.Permission.CanRead(unit.TypeIssues) &&
-		!(ctx.Repo.Repository.CanEnablePulls() && ctx.Repo.Permission.CanRead(unit.TypePullRequests)) {
-		if ctx.Repo.Repository.CanEnablePulls() && log.IsTrace() {
-			if ctx.IsSigned {
-				log.Trace("Permission Denied: User %-v cannot read %-v and %-v in Repo %-v\n"+
-					"User in Repo has Permissions: %-+v",
-					ctx.Doer,
-					unit.TypeIssues,
-					unit.TypePullRequests,
-					ctx.Repo.Repository,
-					ctx.Repo.Permission)
-			} else {
-				log.Trace("Permission Denied: Anonymous user cannot read %-v and %-v in Repo %-v\n"+
-					"Anonymous user in Repo has Permissions: %-+v",
-					unit.TypeIssues,
-					unit.TypePullRequests,
-					ctx.Repo.Repository,
-					ctx.Repo.Permission)
-			}
-		}
-		ctx.APIErrorNotFound()
-		return
+	if ctx.Repo.Repository.CanEnablePulls() {
+		mustEnableUnit(unit.TypeIssues, unit.TypePullRequests)(ctx)
+	} else {
+		mustEnableUnit(unit.TypeIssues)(ctx)
 	}
 }
 
-func mustEnableUnit(unitType unit.Type) func(ctx *context.APIContext) {
+func mustEnableUnit(unitTypes ...unit.Type) func(ctx *context.APIContext) {
 	return func(ctx *context.APIContext) {
-		if !ctx.Repo.Permission.CanRead(unitType) {
+		if !ctx.Repo.Permission.CanReadAny(unitTypes...) {
 			ctx.APIErrorNotFound()
 		}
 	}
@@ -1722,14 +1694,14 @@ func Routes() *web.Router {
 					m.Combo("/{id}").Get(repo.GetLabel).
 						Patch(reqToken(), reqRepoWriter(unit.TypeIssues, unit.TypePullRequests), bind(api.EditLabelOption{}), repo.EditLabel).
 						Delete(reqToken(), reqRepoWriter(unit.TypeIssues, unit.TypePullRequests), repo.DeleteLabel)
-				})
+				}, mustEnableUnit(unit.TypeIssues, unit.TypePullRequests))
 				m.Group("/milestones", func() {
 					m.Combo("").Get(repo.ListMilestones).
 						Post(reqToken(), reqRepoWriter(unit.TypeIssues, unit.TypePullRequests), bind(api.CreateMilestoneOption{}), repo.CreateMilestone)
 					m.Combo("/{id}").Get(repo.GetMilestone).
 						Patch(reqToken(), reqRepoWriter(unit.TypeIssues, unit.TypePullRequests), bind(api.EditMilestoneOption{}), repo.EditMilestone).
 						Delete(reqToken(), reqRepoWriter(unit.TypeIssues, unit.TypePullRequests), repo.DeleteMilestone)
-				})
+				}, mustEnableUnit(unit.TypeIssues, unit.TypePullRequests))
 				m.Group("/projects", func() {
 					addProjectRoutes(m, reqToken(), reqRepoWriter(unit.TypeProjects))
 				}, reqRepoReader(unit.TypeProjects), mustEnableRepoProjects)

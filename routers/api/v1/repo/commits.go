@@ -192,6 +192,10 @@ func GetAllCommits(ctx *context.APIContext) {
 	sha := ctx.FormString("sha")
 	path := ctx.FormString("path")
 	not := ctx.FormString("not")
+	if !git.IsValidRevision(sha) || !git.IsValidRevision(not) {
+		ctx.APIErrorNotFound()
+		return
+	}
 
 	var (
 		commitsCountTotal int64

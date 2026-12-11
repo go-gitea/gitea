@@ -26,7 +26,18 @@ type Tag struct {
 	CommitDate time.Time // committer date of Object, only GetTagInfos resolves it
 }
 
-func parsePayloadSignature(data []byte, messageStart int) (payload, msg, sign string) {
+func parsePayloadSignature(data []byte, messageStart int, omittedBytes int64) (payload, msg, sign string) {
+	if omittedBytes > 0 {
+		messageEnd, offset := len(data), messageStart
+		for line := range bytes.Lines(data[messageStart:]) {
+			switch string(bytes.TrimSuffix(line, []byte("\n"))) {
+			case "-----BEGIN PGP SIGNATURE-----", "-----BEGIN PGP MESSAGE-----", "-----BEGIN SIGNED MESSAGE-----", "-----BEGIN SSH SIGNATURE-----":
+				messageEnd = max(messageStart, offset-1)
+			}
+			offset += len(line)
+		}
+		data = data[:messageEnd]
+	}
 	pos := messageStart
 	signStart, signEnd := -1, -1
 	for {
@@ -91,7 +102,7 @@ func parseTagData(objectFormat ObjectFormat, data []byte) (*Tag, error) {
 		}
 		pos += eol + 1
 	}
-	payload, msg, sign := parsePayloadSignature(data, pos)
+	payload, msg, sign := parsePayloadSignature(data, pos, 0)
 	tag.MessageRaw = msg
 	if len(sign) > 0 {
 		tag.Signature = &CommitSignature{Signature: sign, Payload: payload}

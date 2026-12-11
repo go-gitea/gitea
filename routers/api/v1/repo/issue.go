@@ -14,12 +14,12 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/optional"
-	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
@@ -178,7 +178,7 @@ func SearchIssues(ctx *context.APIContext) {
 		}
 	}
 
-	limit := util.IfZero(ctx.FormInt("limit"), setting.API.DefaultPagingNum)
+	limit := convert.ToCorrectPageSize(ctx.FormInt("limit"))
 
 	searchOpt := &issue_indexer.SearchOptions{
 		Paginator: &db.ListOptions{
@@ -954,15 +954,22 @@ func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, stat
 }
 
 func getRepoIssueByIndexForDoer(ctx *context.APIContext, index int64) *issues_model.Issue {
-	issue, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, index)
-	if err != nil {
+	return getIssueByIndexForDoer(ctx, ctx.Repo.Repository, index, &ctx.Repo.Permission)
+}
+
+func getIssueByIndexForDoer(ctx *context.APIContext, repo *repo_model.Repository, index int64, permission *access_model.Permission) *issues_model.Issue {
+	issue, err := issues_model.GetIssueByIndex(ctx, repo.ID, index)
+	if issues_model.IsErrIssueNotExist(err) {
+		ctx.APIErrorNotFound()
+		return nil
+	} else if err != nil {
 		ctx.APIErrorAuto(err)
 		return nil
 	}
-	if !ctx.Repo.Permission.CanReadIssuesOrPulls(issue.IsPull) {
+	if !permission.CanReadIssuesOrPulls(issue.IsPull) {
 		ctx.APIErrorNotFound()
 		return nil
 	}
-	issue.Repo = ctx.Repo.Repository
+	issue.Repo = repo
 	return issue
 }

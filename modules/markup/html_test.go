@@ -4,8 +4,10 @@
 package markup_test
 
 import (
+	"context"
 	"io"
 	"maps"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,6 +17,7 @@ import (
 	"gitea.dev/modules/markup/common"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/public"
+	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
 	testModule "gitea.dev/modules/test"
 	"gitea.dev/modules/util"
@@ -419,6 +422,7 @@ func TestPostProcess(t *testing.T) {
 		{"Some text with 😄 in the middle", `Some text with <span class="emoji" data-alias="smile">😄</span> in the middle`},
 		{"http://localhost:3000/person/repo/issues/4#issuecomment-1234", `<a href="http://localhost:3000/person/repo/issues/4#issuecomment-1234" class="ref-issue">person/repo#4 (comment)</a>`},
 		{"<math><mtext>:gitea: go-gitea/gitea#12345</mtext></math>", "<math><mtext>:gitea: go-gitea/gitea#12345</mtext></math>"},
+		{`<pre><a href="#x">:gitea:</a></pre><a href="#user-content-x">x</a>`, `<pre><a href="#user-content-x">:gitea:</a></pre><a href="#user-content-x">x</a>`},
 
 		// special tags, GitHub's behavior, and for unclosed tags, output as text content as much as possible
 		{"<script>a", `&lt;script&gt;a`},
@@ -498,4 +502,26 @@ func TestRender_TeamMention(t *testing.T) {
 	test("@Org1/Developers", `<p><a href="/org/Org1/teams/Developers" rel="nofollow">@Org1/Developers</a></p>`)
 	test("@org2/developers", `<p>@org2/developers</p>`)
 	test("@org1/testers", `<p>@org1/testers</p>`)
+}
+
+func TestRender_UserMentionLookups(t *testing.T) {
+	lookups := 0
+	defer testModule.MockVariableValue(&markup.DefaultRenderHelperFuncs, &markup.RenderHelperFuncs{
+		IsUsernameMentionable: func(_ctx context.Context, username string) bool {
+			lookups++
+			return !strings.EqualFold(username, "missing")
+		},
+	})()
+	reqCtx := reqctx.NewRequestContextForTest(t)
+	var mentions strings.Builder
+	for index := range 499 {
+		mentions.WriteString("@user" + strconv.Itoa(index) + " ")
+	}
+	_, err := testRenderString(markup.NewRenderContext(reqCtx).WithRelativePath("a.md"), mentions.String()+"@missing")
+	require.NoError(t, err)
+	rendered, err := testRenderString(markup.NewRenderContext(reqCtx).WithRelativePath("a.md"), "@Missing @User1 @another")
+	require.NoError(t, err)
+	assert.Contains(t, rendered, `<p>@Missing <a href="/User1"`)
+	assert.Contains(t, rendered, `>@User1</a> @another</p>`)
+	assert.Equal(t, 500, lookups)
 }

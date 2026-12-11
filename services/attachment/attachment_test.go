@@ -4,9 +4,12 @@
 package attachment
 
 import (
-	"strings"
+	"context"
+	"io"
 	"testing"
+	"time"
 
+	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -27,11 +30,20 @@ func TestUploadAttachment(t *testing.T) {
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 
 	content := "attachment content"
+	file, fileWriter := io.Pipe()
+	go func() {
+		_, _ = fileWriter.Write([]byte(content))
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		_, err := db.Exec(ctx, "UPDATE attachment SET download_count = download_count WHERE id = 1")
+		assert.NoError(t, err)
+		_ = fileWriter.Close()
+	}()
 	attach, err := NewAttachment(t.Context(), &repo_model.Attachment{
 		RepoID:     1,
 		UploaderID: user.ID,
 		Name:       "attachment.txt",
-	}, strings.NewReader(content), -1)
+	}, file, -1)
 	assert.NoError(t, err)
 
 	attachment, err := repo_model.GetAttachmentByUUID(t.Context(), attach.UUID)

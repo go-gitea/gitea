@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"gitea.dev/models/organization"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
@@ -37,8 +38,8 @@ func RedirectToUser(ctx *Base, doer *user_model.User, userName string, redirectU
 	}
 
 	// Handle Visibility
-	if user.Visibility != structs.VisibleTypePublic && !user_model.DoerCanViewPrivate(doer) {
-		// We must be signed in to see limited or private organizations
+	if user.Visibility != structs.VisibleTypePublic && !organization.HasOrgOrUserVisible(ctx, user, doer) {
+		// We must be signed in to see limited users, and a member to see private organizations
 		ctx.HTTPError(http.StatusNotFound, "user does not exist")
 		return
 	}

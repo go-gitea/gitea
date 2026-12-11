@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"gitea.dev/modules/util"
+	"gitea.dev/modules/yamllimit"
 
 	"go.yaml.in/yaml/v4"
 	"golang.org/x/text/runes"
@@ -120,8 +121,7 @@ const (
 // FormatCFF returns the APA and BibTeX citations of a CITATION.cff file, both empty if it has no title or authors
 func FormatCFF(content string) (apa, bibtex string) {
 	var node yaml.Node
-	// the parser copies %TAG prefixes into every node
-	if len(content) > MaxContentSize || strings.Contains(content, "%TAG") || yaml.Unmarshal([]byte(content), &node) != nil || aliasExpansion(&node) > maxAliasExpansion {
+	if len(content) > MaxContentSize || yamllimit.Unmarshal([]byte(content), maxAliasExpansion, &node) != nil {
 		return "", ""
 	}
 	retagTimestamps(&node)
@@ -149,32 +149,6 @@ func retagTimestamps(node *yaml.Node) {
 	for _, child := range node.Content {
 		retagTimestamps(child)
 	}
-}
-
-func aliasExpansion(root *yaml.Node) int {
-	anchors := map[*yaml.Node]int{}
-	added := 0
-	var expandedSize func(node, parent *yaml.Node) int
-	expandedSize = func(node, parent *yaml.Node) int {
-		if node.Kind == yaml.AliasNode {
-			size, walked := anchors[node.Alias]
-			if !walked && (node.Alias != parent || parent.Kind != yaml.SequenceNode) { // decoders never expand a sequence listing itself
-				size = maxAliasExpansion + 1
-			}
-			added = min(added+size, maxAliasExpansion+1)
-			return size
-		}
-		size := 1 + len(node.Value)
-		for _, child := range node.Content {
-			size = min(size+expandedSize(child, node), maxAliasExpansion+1)
-		}
-		if node.Anchor != "" {
-			anchors[node] = size
-		}
-		return size
-	}
-	expandedSize(root, nil)
-	return added
 }
 
 func inspectNode(node *yaml.Node) string {

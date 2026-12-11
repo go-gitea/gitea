@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"gitea.dev/actionslib/pkg/model"
+	"gitea.dev/modules/yamllimit"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -49,6 +50,9 @@ func decodeYamlDoc(doc *yaml.Node, out any) error {
 
 // resolveYamlAliases parses content and replaces every alias with a copy of the node its anchor names.
 func resolveYamlAliases(content []byte) (*yaml.Node, error) {
+	if err := yamllimit.RefuseTagDirectives(content); err != nil {
+		return nil, err
+	}
 	doc, err := model.ReadWorkflowNode(bytes.NewReader(content))
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err

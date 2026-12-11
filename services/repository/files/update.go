@@ -195,11 +195,6 @@ func ChangeRepoFiles(ctx context.Context, repo *repo_model.Repository, doer *use
 		hasOldBranch = false
 		opts.LastCommitID = ""
 	}
-	if hasOldBranch {
-		if err := t.SetDefaultIndex(ctx); err != nil {
-			return nil, err
-		}
-	}
 
 	if hasOldBranch {
 		// Get the commit of the original branch
@@ -510,6 +505,10 @@ func modifyFile(ctx context.Context, t *TemporaryUploadRepository, file *ChangeR
 	}
 	defer writeObjectRet.LfsContent.Close()
 
+	if setting.LFS.MaxFileSize > 0 && writeObjectRet.LfsPointer.Size > setting.LFS.MaxFileSize {
+		return nil, util.ErrorWrap(util.ErrContentTooLarge, "LFS file %q exceeds limit %d", file.Options.treePath, setting.LFS.MaxFileSize)
+	}
+
 	// Now we must store the content into an LFS object
 	lfsMetaObject, err := git_model.NewLFSMetaObject(ctx, repoID, writeObjectRet.LfsPointer)
 	if err != nil {
@@ -630,7 +629,11 @@ func writeRepoObjectForRename(ctx context.Context, t *TemporaryUploadRepository,
 		if err != nil {
 			return nil, err
 		}
-		treeObjectContentReader, err = lfs.ReadMetaObject(pointer)
+		meta, err := git_model.GetLFSMetaObjectByOid(ctx, t.repo.ID, pointer.Oid)
+		if err != nil {
+			return nil, err
+		}
+		treeObjectContentReader, err = lfs.ReadMetaObject(meta.Pointer)
 		if err != nil {
 			return nil, err
 		}

@@ -13,6 +13,7 @@ import (
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/validation"
+	"gitea.dev/modules/yamllimit"
 
 	"github.com/hashicorp/go-version"
 	"go.yaml.in/yaml/v4"
@@ -81,7 +82,7 @@ func ParsePackage(r packages.SizedReader) (*Package, error) {
 			continue
 		}
 
-		if hd.Name == "pubspec.yaml" {
+		if p == nil && hd.Name == "pubspec.yaml" {
 			if hd.Size > maxPubspecFileSize {
 				return nil, ErrPubspecFileTooLarge
 			}
@@ -114,8 +115,12 @@ func ParsePubspecMetadata(r io.Reader) (*Package, error) {
 		return nil, err
 	}
 
+	var node yaml.Node
+	if err := yamllimit.Unmarshal(buf, 0, &node); err != nil {
+		return nil, err
+	}
 	var p pubspecPackage
-	if err := yaml.Unmarshal(buf, &p); err != nil {
+	if err := node.Decode(&p); err != nil {
 		return nil, err
 	}
 
@@ -136,7 +141,7 @@ func ParsePubspecMetadata(r io.Reader) (*Package, error) {
 	}
 
 	var pubspec any
-	if err := yaml.Unmarshal(buf, &pubspec); err != nil {
+	if err := node.Decode(&pubspec); err != nil {
 		return nil, err
 	}
 

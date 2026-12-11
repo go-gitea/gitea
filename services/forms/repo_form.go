@@ -108,9 +108,9 @@ type RepoSettingForm struct {
 	EnableInternalTracker                 bool
 	EnableExternalTracker                 bool
 	ExternalTrackerURL                    string `binding:"TrimSpace"`
-	TrackerURLFormat                      string `binding:"TrimSpace"`
+	TrackerURLFormat                      string `binding:"TrimSpace;MaxSize(255)" locale:"repo.settings.tracker_url_format"`
 	TrackerIssueStyle                     string
-	ExternalTrackerRegexpPattern          string `binding:"TrimSpace"`
+	ExternalTrackerRegexpPattern          string `binding:"TrimSpace;MaxSize(255)" locale:"repo.settings.tracker_issue_style.regexp_pattern"`
 	EnableCloseIssuesViaCommitInAnyBranch bool
 
 	EnableProjects bool
@@ -154,7 +154,7 @@ type RepoSettingForm struct {
 // ProtectBranchForm form for changing protected branch settings
 type ProtectBranchForm struct {
 	middleware.FormDefaultValidator
-	RuleName                      string `binding:"Required"`
+	RuleName                      string `binding:"Required;MaxSize(255)"`
 	RuleID                        int64
 	EnablePush                    string
 	WhitelistUsers                string
@@ -229,7 +229,7 @@ type WebhookForm struct {
 	WorkflowRun              bool
 	WorkflowJob              bool
 	Active                   bool
-	BranchFilter             string `binding:"GlobPattern"`
+	BranchFilter             string `binding:"MaxSize(4000);GlobPattern"`
 	AuthorizationHeader      string
 	Secret                   string
 }

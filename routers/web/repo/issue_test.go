@@ -277,3 +277,35 @@ func TestIssueListsRespectUnitReadPermission(t *testing.T) {
 		assert.Empty(t, view(true))
 	})
 }
+
+func TestIssuePagesRequireCodeAccess(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+
+	newContext := func(link, index string) *context.Context {
+		ctx, _ := contexttest.MockContext(t, link)
+		contexttest.LoadUser(t, ctx, 5)
+		contexttest.LoadRepo(t, ctx, 1)
+		ctx.Repo.Permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypeIssues}, {Type: unit.TypePullRequests}}, perm.AccessModeWrite)
+		ctx.SetPathParam("index", index)
+		return ctx
+	}
+
+	ctx := newContext("user2/repo1/issues/new?template=README.md", "")
+	contexttest.LoadGitRepo(t, ctx)
+	defer ctx.Repo.GitRepo.Close()
+	NewIssue(ctx)
+	require.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())
+	assert.Nil(t, ctx.Data["Branches"])
+	assert.Nil(t, ctx.Data[issueTemplateKey])
+
+	ctx = newContext("user2/repo1/pulls/2/commits", "2")
+	contexttest.LoadGitRepo(t, ctx)
+	defer ctx.Repo.GitRepo.Close()
+	ViewPullCommits(ctx)
+	require.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())
+	assert.Nil(t, ctx.Data["Branches"])
+
+	ctx = newContext("POST user2/repo1/pull/3/target_branch", "3")
+	UpdatePullRequestTarget(ctx)
+	assert.Equal(t, http.StatusForbidden, ctx.Resp.WrittenStatus())
+}

@@ -376,22 +376,7 @@ func deleteOAuth2Application(ctx context.Context, id, userid int64) error {
 	} else if deleted == 0 {
 		return ErrOAuthApplicationNotFound{ID: id}
 	}
-	codes := make([]*OAuth2AuthorizationCode, 0)
-	// delete correlating auth codes
-	if err := sess.Join("INNER", "oauth2_grant",
-		"oauth2_authorization_code.grant_id = oauth2_grant.id AND oauth2_grant.application_id = ?", id).Find(&codes); err != nil {
-		return err
-	}
-	codeIDs := make([]int64, 0, len(codes))
-	for _, grant := range codes {
-		codeIDs = append(codeIDs, grant.ID)
-	}
-
-	if _, err := sess.In("id", codeIDs).Delete(new(OAuth2AuthorizationCode)); err != nil {
-		return err
-	}
-
-	return db.DeleteBeans(ctx, &OAuth2DeviceAuthorization{ApplicationID: id}, &OAuth2Grant{ApplicationID: id})
+	return deleteOAuth2Authorizations(ctx, builder.Eq{"application_id": id})
 }
 
 // DeleteOAuth2Application deletes the application with the given id and the grants and auth codes related to it. It checks if the userid was the creator of the app.
@@ -697,25 +682,21 @@ func GetActiveOAuth2SourceByAuthName(ctx context.Context, name string) (*Source,
 }
 
 func DeleteOAuth2RelictsByUserID(ctx context.Context, userID int64) error {
-	deleteCond := builder.Select("id").From("oauth2_grant").Where(builder.Eq{"oauth2_grant.user_id": userID})
-
-	if _, err := db.GetEngine(ctx).In("grant_id", deleteCond).
-		Delete(&OAuth2AuthorizationCode{}); err != nil {
+	cond := builder.Eq{"user_id": userID}.Or(builder.In("application_id", builder.Select("id").From("oauth2_application").Where(builder.Eq{"uid": userID})))
+	if err := deleteOAuth2Authorizations(ctx, cond); err != nil { // access tokens are validated against the grant alone
 		return err
 	}
+	return db.DeleteBeans(ctx, &OAuth2Application{UID: userID})
+}
 
-	if _, err := db.GetEngine(ctx).Where(builder.Eq{"user_id": userID}).
-		Or(builder.In("application_id", builder.Select("id").From("oauth2_application").Where(builder.Eq{"uid": userID}))).
-		Delete(&OAuth2DeviceAuthorization{}); err != nil {
+func deleteOAuth2Authorizations(ctx context.Context, cond builder.Cond) error {
+	sess := db.GetEngine(ctx)
+	if _, err := sess.In("grant_id", builder.Select("id").From("oauth2_grant").Where(cond)).Delete(&OAuth2AuthorizationCode{}); err != nil {
 		return err
 	}
-
-	if err := db.DeleteBeans(ctx,
-		&OAuth2Application{UID: userID},
-		&OAuth2Grant{UserID: userID},
-	); err != nil {
-		return fmt.Errorf("DeleteBeans: %w", err)
+	if _, err := sess.Where(cond).Delete(&OAuth2DeviceAuthorization{}); err != nil {
+		return err
 	}
-
-	return nil
+	_, err := sess.Where(cond).Delete(&OAuth2Grant{})
+	return err
 }

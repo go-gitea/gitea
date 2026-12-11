@@ -285,19 +285,17 @@ func handleSettingsPostMirror(ctx *context.Context) {
 		handleSettingRemoteAddrError(ctx, err, "MirrorAddress")
 		return
 	}
-	storedAddr := *u.URL
-	storedAddr.User = nil
-	// the stored credentials are write-only, never let a changed address receive them
-	if u.User != nil && strings.TrimSpace(form.MirrorAddress) == storedAddr.String() {
-		if form.MirrorUsername == "" {
-			form.MirrorUsername = u.User.Username()
-		}
-		if form.MirrorPassword == "" && form.MirrorUsername == u.User.Username() {
-			form.MirrorPassword, _ = u.User.Password()
+	storedAddress, storedCredentials := u.String(), u.User
+	u.User = nil
+	address := strings.TrimSpace(form.MirrorAddress)
+	if storedCredentials != nil && form.MirrorUsername == "" && address == u.String() {
+		if form.MirrorPassword == "" {
+			address = storedAddress
+		} else {
+			form.MirrorUsername = storedCredentials.Username()
 		}
 	}
-
-	address, err := git.ParseRemoteAddr(form.MirrorAddress, form.MirrorUsername, form.MirrorPassword)
+	address, err = git.ParseRemoteAddr(address, form.MirrorUsername, form.MirrorPassword)
 	if err == nil {
 		err = migrations.IsMigrateURLAllowed(address, ctx.Doer)
 	}
@@ -320,6 +318,9 @@ func handleSettingsPostMirror(ctx *context.Context) {
 
 	form.LFS = form.LFS && setting.LFS.StartServer
 
+	if form.LFSEndpoint == pullMirror.SanitizedLFSEndpoint() {
+		form.LFSEndpoint = pullMirror.LFSEndpoint
+	}
 	if len(form.LFSEndpoint) > 0 {
 		ep := lfs.DetermineEndpoint("", form.LFSEndpoint)
 		if ep == nil {
@@ -353,7 +354,7 @@ func handleSettingsPostMirrorSync(ctx *context.Context) {
 
 	mirror_service.AddPullMirrorToQueue(repo.ID)
 
-	ctx.Flash.Info(ctx.Tr("repo.settings.pull_mirror_sync_in_progress", repo.OriginalURL))
+	ctx.Flash.Info(ctx.Tr("repo.settings.pull_mirror_sync_in_progress", repo.SanitizedOriginalURL()))
 	ctx.JSONRedirect(repo.Link() + "/settings")
 }
 

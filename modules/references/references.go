@@ -75,6 +75,8 @@ var (
 	}
 )
 
+const maxIssueReferences = 1000
+
 // XRefAction represents the kind of effect a cross reference has once is resolved
 type XRefAction int64
 
@@ -271,69 +273,17 @@ func findAllIssueReferencesMarkdown(content string) []*rawReference {
 	return findAllIssueReferencesBytes(bcontent, links, []byte(content))
 }
 
-func convertFullHTMLReferencesToShortRefs(re *regexp.Regexp, contentBytes *[]byte) {
-	// We will iterate through the content, rewrite and simplify full references.
-	//
-	// We want to transform something like:
-	//
-	// this is a https://ourgitea.com/git/owner/repo/issues/123456789, foo
-	// https://ourgitea.com/git/owner/repo/pulls/123456789
-	//
-	// Into something like:
-	//
-	// this is a #123456789, foo
-	// !123456789
-
-	pos := 0
+func convertFullHTMLReferencesToShortRefs(re *regexp.Regexp, content []byte) []byte {
+	converted := content[:0]
 	for {
-		// re looks for something like: (\s|^|\(|\[)https://ourgitea.com/git/(owner/repo)/(issues)/(123456789)(?:\s|$|\)|\]|[:;,.?!]\s|[:;,.?!]$)
-		match := re.FindSubmatchIndex((*contentBytes)[pos:])
+		match := re.FindSubmatchIndex(content)
 		if match == nil {
-			break
+			return append(converted, content...)
 		}
-		// match is a bunch of indices into the content from pos onwards so
-		// to simplify things let's just add pos to all of the indices in match
-		for i := range match {
-			match[i] += pos
-		}
-
-		// match[0]-match[1] is whole string
-		// match[2]-match[3] is preamble
-
-		// move the position to the end of the preamble
-		pos = match[3]
-
-		// match[4]-match[5] is owner/repo
-		// now copy the owner/repo to end of the preamble
-		endPos := pos + match[5] - match[4]
-		copy((*contentBytes)[pos:endPos], (*contentBytes)[match[4]:match[5]])
-
-		// move the current position to the end of the newly copied owner/repo
-		pos = endPos
-
-		// Now set the issue/pull marker:
-		//
-		// match[6]-match[7] == 'issues'
-		(*contentBytes)[pos] = '#'
-		if string((*contentBytes)[match[6]:match[7]]) == "pulls" {
-			(*contentBytes)[pos] = '!'
-		}
-		pos++
-
-		// Then add the issue/pull number
-		//
-		// match[8]-match[9] is the number
-		endPos = pos + match[9] - match[8]
-		copy((*contentBytes)[pos:endPos], (*contentBytes)[match[8]:match[9]])
-
-		// Now copy what's left at the end of the string to the new end position
-		copy((*contentBytes)[endPos:], (*contentBytes)[match[9]:])
-		// now we reset the length
-
-		// our new section has length endPos - match[3]
-		// our old section has length match[9] - match[3]
-		*contentBytes = (*contentBytes)[:len(*contentBytes)-match[9]+endPos]
-		pos = endPos
+		converted = append(converted, content[:match[3]]...)
+		replacement := util.Iif(string(content[match[6]:match[7]]) == "pulls", "$2!$4", "$2#$4")
+		converted = re.Expand(converted, []byte(replacement), content, match)
+		content = content[match[9]:]
 	}
 }
 
@@ -342,7 +292,7 @@ func FindAllIssueReferences(content string) []IssueReference {
 	// Need to convert fully qualified html references to local system to #/! short codes
 	contentBytes := []byte(content)
 	if re := getGiteaIssuePullPattern(); re != nil {
-		convertFullHTMLReferencesToShortRefs(re, &contentBytes)
+		contentBytes = convertFullHTMLReferencesToShortRefs(re, contentBytes)
 	} else {
 		log.Debug("No GiteaIssuePullPattern pattern")
 	}
@@ -375,19 +325,49 @@ func findValidReferenceIndex(pattern *regexp.Regexp, content []byte, pos int) []
 	return nil
 }
 
-// FindRenderizableReferenceNumeric returns the first unvalidated reference found in a string.
-func FindRenderizableReferenceNumeric(content string, prOnly, crossLinkOnly bool) *RenderizableReference {
-	contentBytes := util.UnsafeStringToBytes(content)
+type forwardMatch struct {
+	match      []int
+	nextSearch int
+}
+
+func (m *forwardMatch) find(content string, start int, search func(string) []int) []int {
+	if start >= m.nextSearch {
+		m.match = search(content[start:])
+		m.nextSearch = len(content) + 1
+		if m.match != nil {
+			for index, offset := range m.match {
+				if offset >= 0 {
+					m.match[index] = start + offset
+				}
+			}
+			m.nextSearch = m.match[0] + 1
+		}
+	}
+	return m.match
+}
+
+// RenderizableReferenceFinder expects the same content and increasing search offsets.
+type RenderizableReferenceFinder struct {
+	numeric, crossNumeric, alphanumeric, userRegexp forwardMatch
+}
+
+// FindNumeric returns the first unvalidated reference found in a string.
+func (f *RenderizableReferenceFinder) FindNumeric(content string, start int, prOnly, crossLinkOnly bool) *RenderizableReference {
 	var match []int
 	if !crossLinkOnly {
-		match = findValidReferenceIndex(globalVars().issueNumericPattern, contentBytes, 0)
+		match = f.numeric.find(content, start, func(suffix string) []int {
+			return findValidReferenceIndex(globalVars().issueNumericPattern, util.UnsafeStringToBytes(suffix), 0)
+		})
 	}
 	if match == nil {
-		if match = findValidReferenceIndex(globalVars().crossReferenceIssueNumericPattern, contentBytes, 0); match == nil {
+		match = f.crossNumeric.find(content, start, func(suffix string) []int {
+			return findValidReferenceIndex(globalVars().crossReferenceIssueNumericPattern, util.UnsafeStringToBytes(suffix), 0)
+		})
+		if match == nil {
 			return nil
 		}
 	}
-	r := getCrossReference(contentBytes, match[2], match[3], false, prOnly)
+	r := getCrossReference(util.UnsafeStringToBytes(content[start:]), match[2]-start, match[3]-start, false, prOnly)
 	if r == nil {
 		return nil
 	}
@@ -421,51 +401,35 @@ func FindRenderizableCommitCrossReference(content string) (bool, *RenderizableRe
 	}
 }
 
-// FindRenderizableReferenceRegexp returns the first regexp unvalidated references found in a string.
-func FindRenderizableReferenceRegexp(content string, pattern *regexp.Regexp) *RenderizableReference {
-	match := pattern.FindStringSubmatchIndex(content)
-	if len(match) < 4 {
+// FindRegexp returns the first regexp unvalidated references found in a string.
+func (f *RenderizableReferenceFinder) FindRegexp(content string, start int, pattern *regexp.Regexp) *RenderizableReference {
+	match := f.userRegexp.find(content, start, pattern.FindStringSubmatchIndex)
+
+	if len(match) < 4 || match[0] == match[1] { // an empty match would leave the caller at the same position
 		return nil
 	}
 
-	// The external tracker pattern can use alternatives with separate capture
-	// groups. Pick the first group that participated in this match instead of
-	// assuming the first group always did.
-	issueStart, issueEnd := -1, -1
-	for i := 2; i+1 < len(match); i += 2 {
-		if match[i] >= 0 {
-			issueStart, issueEnd = match[i], match[i+1]
-			break
+	for capture := 2; capture < len(match); capture += 2 {
+		if match[capture] >= 0 {
+			return &RenderizableReference{
+				Issue:       content[match[capture]:match[capture+1]],
+				RefLocation: &RefSpan{Start: match[0] - start, End: match[1] - start},
+			}
 		}
 	}
-	if issueStart < 0 {
-		return nil
-	}
-
-	action, location := findActionKeywords([]byte(content), issueStart)
-	return &RenderizableReference{
-		Issue:          content[issueStart:issueEnd],
-		RefLocation:    &RefSpan{Start: match[0], End: match[1]},
-		Action:         action,
-		ActionLocation: location,
-		IsPull:         false,
-	}
+	return nil
 }
 
-// FindRenderizableReferenceAlphanumeric returns the first alphanumeric unvalidated references found in a string.
-func FindRenderizableReferenceAlphanumeric(content string) *RenderizableReference {
-	match := globalVars().issueAlphanumericPattern.FindStringSubmatchIndex(content)
+// FindAlphanumeric returns the first alphanumeric unvalidated references found in a string.
+func (f *RenderizableReferenceFinder) FindAlphanumeric(content string, start int) *RenderizableReference {
+	match := f.alphanumeric.find(content, start, globalVars().issueAlphanumericPattern.FindStringSubmatchIndex)
 	if match == nil {
 		return nil
 	}
 
-	action, location := findActionKeywords([]byte(content), match[2])
 	return &RenderizableReference{
-		Issue:          content[match[2]:match[3]],
-		RefLocation:    &RefSpan{Start: match[2], End: match[3]},
-		Action:         action,
-		ActionLocation: location,
-		IsPull:         false,
+		Issue:       content[match[2]:match[3]],
+		RefLocation: &RefSpan{Start: match[2] - start, End: match[3] - start},
 	}
 }
 
@@ -479,7 +443,7 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 	// from the second reference will be "eaten" by the first one:
 	// ...\s#ref1\s#ref2\s...	--> ...`\s#ref1\s`, (not) `#ref2,\s...`
 	for _, pattern := range []*regexp.Regexp{globalVars().issueNumericPattern, globalVars().crossReferenceIssueNumericPattern} {
-		for match := findValidReferenceIndex(pattern, content, 0); match != nil; match = findValidReferenceIndex(pattern, content, match[3]) {
+		for match := findValidReferenceIndex(pattern, content, 0); match != nil && len(ret) < maxIssueReferences; match = findValidReferenceIndex(pattern, content, match[3]) {
 			if ref := getCrossReference(content, match[2], match[3], false, false); ref != nil {
 				ret = append(ret, ref)
 			}
@@ -488,6 +452,9 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 
 	localhost := getGiteaHostName()
 	for _, link := range links {
+		if len(ret) >= maxIssueReferences {
+			break
+		}
 		if u, err := url.Parse(link); err == nil {
 			// Note: we're not attempting to match the URL scheme (http/https)
 			host := strings.ToLower(u.Host)

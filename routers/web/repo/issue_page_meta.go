@@ -16,6 +16,7 @@ import (
 	"gitea.dev/models/organization"
 	project_model "gitea.dev/models/project"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
@@ -91,11 +92,14 @@ func retrieveRepoIssueMetaData(ctx *context.Context, repo *repo_model.Repository
 		return data
 	}
 
-	// it sets "Branches" template data,
-	// it is used to render the "edit PR target branches" dropdown, and the "branch selector" in the issue's sidebar.
-	PrepareBranchList(ctx)
-	if ctx.Written() {
-		return data
+	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		PrepareBranchList(ctx)
+		if !ctx.Written() && issue != nil && !isPull {
+			data.retrieveIssueTags(ctx)
+		}
+		if ctx.Written() {
+			return data
+		}
 	}
 
 	// it sets the "Assignees" template data, and the data is also used to "mention" users.
@@ -216,7 +220,19 @@ func retrieveRepoIssueMetaDataWithPrefill(ctx *context.Context, repo *repo_model
 		return user.ID, user.Name
 	})
 	data.AssigneesData.SelectedAssigneeIDs = base.JoinInt64s(assigneeIDs, ",")
+	if !isPull && ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		data.retrieveIssueTags(ctx)
+	}
 	return data
+}
+
+func (d *IssuePageMetaData) retrieveIssueTags(ctx *context.Context) {
+	tags, err := repo_model.GetTagNamesByRepoID(ctx, d.Repository.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["Tags"] = tags
 }
 
 func (d *IssuePageMetaData) retrieveMilestonesDataForIssueWriter(ctx *context.Context) {
@@ -413,7 +429,7 @@ func (d *IssuePageMetaData) retrieveReviewersData(ctx *context.Context) {
 			return
 		}
 
-		teamReviewers, err = pull_service.GetReviewerTeams(ctx, repo)
+		teamReviewers, err = issue_service.GetReviewerTeams(ctx, repo)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return

@@ -3,9 +3,11 @@
 package common
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/yuin/goldmark"
 )
 
 func TestCleanValue(t *testing.T) {
@@ -60,4 +62,12 @@ func TestCleanValue(t *testing.T) {
 	for _, test := range tests {
 		assert.Equal(t, []byte(test.expect), CleanValue([]byte(test.param)), test.param)
 	}
+}
+
+func TestFootnote(t *testing.T) {
+	var out strings.Builder
+	assert.NoError(t, goldmark.New(goldmark.WithExtensions(FootnoteExtension)).Convert([]byte("x![^b] y[^a]\n\n[^a]: first a\n[^b]: b\n[^a]: second a"), &out))
+	assert.Contains(t, out.String(), `x!<sup id="fnref:user-content-b">`)
+	assert.Regexp(t, `(?s)<li id="fn:user-content-b".*<li id="fn:user-content-a".*first a`, out.String())
+	assert.NotContains(t, out.String(), "second a")
 }

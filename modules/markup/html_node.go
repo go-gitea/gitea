@@ -8,6 +8,7 @@ import (
 
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/markup/common"
+	"gitea.dev/modules/markup/internal"
 
 	"golang.org/x/net/html"
 )
@@ -55,7 +56,7 @@ func getNodeText(node *html.Node, cached **string) string {
 	return textStr
 }
 
-func processNodeHeadingAndID(ctx *RenderContext, node *html.Node) {
+func processNodeHeadingAndID(ctx *RenderContext, node *html.Node, insideHeading bool) {
 	// TODO: handle duplicate IDs, need to track existing IDs in the document
 	// Add user-content- to IDs and "#" links if they don't already have them,
 	// and convert the link href to a relative link to the host root
@@ -70,7 +71,7 @@ func processNodeHeadingAndID(ctx *RenderContext, node *html.Node) {
 		}
 	}
 
-	if !isHeadingTag(node) || !ctx.RenderOptions.EnableHeadingIDGeneration {
+	if !isHeadingTag(node) || !ctx.RenderOptions.EnableHeadingIDGeneration || insideHeading {
 		return
 	}
 
@@ -118,7 +119,7 @@ func processNodeA(ctx *RenderContext, node *html.Node) {
 	for idx, attr := range node.Attr {
 		if attr.Key == "href" {
 			if anchorID, ok := strings.CutPrefix(attr.Val, "#"); ok {
-				if !isAnchorIDUserContent(attr.Val) {
+				if !isAnchorIDUserContent(anchorID) {
 					node.Attr[idx].Val = "#user-content-" + anchorID
 				}
 			} else {
@@ -170,6 +171,7 @@ func visitNodeImg(ctx *RenderContext, img *html.Node) (next *html.Node) {
 			parent.RemoveChild(linkNode)
 			parent.InsertBefore(wrapper, linkNext)
 			wrapper.AppendChild(linkNode)
+			ctx.postProcessSize += approxNodeSize(wrapper)
 		}
 		imgAttr.Val = resolveMediaLinkWithCamo(ctx, imgSrcOrigin)
 		img.Attr[i] = imgAttr
@@ -180,8 +182,7 @@ func visitNodeImg(ctx *RenderContext, img *html.Node) (next *html.Node) {
 	return next
 }
 
-func visitNodeVideo(ctx *RenderContext, node *html.Node) (next *html.Node) {
-	next = node.NextSibling
+func visitNodeVideo(ctx *RenderContext, node *html.Node) {
 	for i, attr := range node.Attr {
 		if attr.Key != "src" {
 			continue
@@ -189,11 +190,11 @@ func visitNodeVideo(ctx *RenderContext, node *html.Node) (next *html.Node) {
 		attr.Val = resolveMediaLinkWithCamo(ctx, attr.Val)
 		node.Attr[i] = attr
 	}
-	return next
 }
 
 func visitNodePictureSource(ctx *RenderContext, node *html.Node) (next *html.Node) {
 	next = node.NextSibling
+	estimatedSize, limit := ctx.postProcessSize, internal.MaxRenderedContentSize()
 	for attrIdx, attr := range node.Attr {
 		if attr.Key != "srcset" {
 			continue
@@ -201,6 +202,10 @@ func visitNodePictureSource(ctx *RenderContext, node *html.Node) (next *html.Nod
 		srcsetCandidates := htmlutil.ParseSrcset(attr.Val)
 		for i, candidate := range srcsetCandidates {
 			srcsetCandidates[i].SrcLink = resolveMediaLinkWithCamo(ctx, candidate.SrcLink)
+			if estimatedSize += int64(len(srcsetCandidates[i].SrcLink)); estimatedSize > limit {
+				ctx.postProcessSize = estimatedSize
+				return next
+			}
 		}
 		attr.Val = htmlutil.EncodeSrcset(srcsetCandidates)
 		node.Attr[attrIdx] = attr

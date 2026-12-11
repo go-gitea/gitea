@@ -33,16 +33,22 @@ func TestGetDiffSkipTo(t *testing.T) {
 	require.NoError(t, err)
 	defer gitRepo.Close()
 
-	diff, err := GetDiffForAPI(t.Context(), gitRepo, &DiffOptions{
+	opts := &DiffOptions{
 		AfterCommitID:     "main",
 		SkipTo:            "b.txt",
 		MaxLines:          setting.Git.MaxGitDiffLines,
 		MaxLineCharacters: setting.Git.MaxGitDiffLineCharacters,
 		MaxFiles:          setting.Git.MaxGitDiffFiles,
-	})
+	}
+	diff, err := GetDiffForAPI(t.Context(), gitRepo, opts)
 	require.NoError(t, err)
 	require.Len(t, diff.Files, 2)
 	assert.Equal(t, "b.txt", diff.Files[0].Name)
+
+	opts.SkipTo = ""
+	diff, err = GetDiffForAPI(t.Context(), gitRepo, opts, "*.txt")
+	require.NoError(t, err)
+	assert.Empty(t, diff.Files)
 }
 
 func TestParsePatch_singlefile(t *testing.T) {

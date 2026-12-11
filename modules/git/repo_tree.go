@@ -6,7 +6,6 @@ package git
 
 import (
 	"context"
-	"io"
 	"os"
 	"strings"
 	"time"
@@ -69,65 +68,24 @@ func CommitTree(ctx context.Context, repo RepositoryFacade, author, committer *S
 	return NewIDFromString(strings.TrimSpace(stdout))
 }
 
-func (repo *Repository) getTree(ctx context.Context, id ObjectID) (*Tree, error) {
+func (repo *Repository) getTree(_ctx context.Context, id ObjectID) (*Tree, error) {
 	batch, cancel, err := repo.CatFileBatch()
 	if err != nil {
 		return nil, err
 	}
 	defer cancel()
 
-	info, rd, err := batch.QueryContent(id.String())
+	info, err := batch.QueryInfo(id.String() + "^{tree}")
+	if IsErrNotExist(err) {
+		return nil, ErrNotExist{ID: id.String()}
+	} else if err != nil {
+		return nil, err
+	}
+	treeID, err := NewIDFromString(info.ID)
 	if err != nil {
 		return nil, err
 	}
-
-	switch info.Type {
-	case "tag":
-		data, err := io.ReadAll(io.LimitReader(rd, info.Size))
-		if err != nil {
-			return nil, err
-		}
-		tag, err := parseTagData(id.Type(), data)
-		if err != nil {
-			return nil, err
-		}
-
-		commit, err := repo.getCommitWithBatch(batch, tag.Object)
-		if err != nil {
-			return nil, err
-		}
-		tree := commit.Tree()
-		return tree, nil
-	case "commit":
-		commit, err := CommitFromReader(id, io.LimitReader(rd, info.Size))
-		if err != nil {
-			return nil, err
-		}
-		if _, err := rd.Discard(1); err != nil {
-			return nil, err
-		}
-		tree := commit.Tree()
-		return tree, nil
-	case "tree":
-		tree := newTree(id)
-		objectFormat, err := repo.GetObjectFormat(ctx)
-		if err != nil {
-			return nil, err
-		}
-		tree.entries, err = catBatchParseTreeEntries(objectFormat, tree, rd, info.Size)
-		if err != nil {
-			return nil, err
-		}
-		tree.entriesParsed = true
-		return tree, nil
-	default:
-		if err := DiscardFull(rd, info.Size+1); err != nil {
-			return nil, err
-		}
-		return nil, ErrNotExist{
-			ID: id.String(),
-		}
-	}
+	return newTree(treeID), nil
 }
 
 // GetTree find the tree object in the repository.

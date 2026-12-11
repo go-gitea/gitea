@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/setting"
 )
 
@@ -17,7 +18,8 @@ import (
 // 1. Allow accessing "http://" images on a HTTPS site by using the "https://" URLs provided by camo-proxy.
 // 2. Hide the visitor's real IP (protect privacy) when accessing external images.
 func CamoEncode(link string) string {
-	if strings.HasPrefix(link, setting.Camo.ServerURL) {
+	serverURL := strings.TrimSuffix(setting.Camo.ServerURL, "/") + "/" // match the proxy URL at a path boundary
+	if strings.HasPrefix(link, serverURL) {
 		return link
 	}
 
@@ -26,16 +28,27 @@ func CamoEncode(link string) string {
 	macSum := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	encodedURL := base64.RawURLEncoding.EncodeToString([]byte(link))
 
-	return strings.TrimSuffix(setting.Camo.ServerURL, "/") + "/" + macSum + "/" + encodedURL
+	return serverURL + macSum + "/" + encodedURL
 }
 
 func camoHandleLink(link string) string {
-	if setting.Camo.Enabled {
-		lnkURL, err := url.Parse(link)
-		if err == nil && (lnkURL.Scheme == "http" || lnkURL.Scheme == "https") && !strings.HasPrefix(link, setting.AppURL) &&
-			(setting.Camo.Always || lnkURL.Scheme != "https") {
-			return CamoEncode(link)
-		}
+	if !setting.Camo.Enabled {
+		return link
+	}
+	link = strings.TrimSpace(link)
+	if httplib.IsSchemeRelativeURL(link) {
+		appScheme, _, _ := strings.Cut(setting.AppURL, "//")
+		link = appScheme + "//" + link[2:]
+	}
+	if strings.HasPrefix(link, "data:") || strings.HasPrefix(link, setting.AppURL) {
+		return link
+	}
+	lnkURL, err := url.Parse(link)
+	if err != nil {
+		return CamoEncode(link) // browsers can load links that net/url rejects
+	}
+	if lnkURL.Scheme == "http" || (lnkURL.Scheme == "https" && setting.Camo.Always) {
+		return CamoEncode(link)
 	}
 	return link
 }

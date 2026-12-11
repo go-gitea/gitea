@@ -45,30 +45,50 @@ func (ut *RenderUtils) locale() translation.Locale {
 	return ut.ctx.Value(translation.ContextKey).(translation.Locale) //nolint:forcetypeassert // the render context always carries a locale
 }
 
+const (
+	commitMessageTitleDisplayLimit = 500
+	CommitMessageBodyDisplayLimit  = 64 * 1024
+	commitMessageFoldedBodyLimit   = 4 * 1024
+)
+
+func commitMessageDisplayTitle(msg string) string {
+	msgLine, _, _ := strings.Cut(strings.TrimSpace(msg), "\n")
+	return util.EllipsisDisplayString(strings.TrimSpace(msgLine), commitMessageTitleDisplayLimit)
+}
+
 // RenderCommitMessage renders commit message title (only title)
 func (ut *RenderUtils) RenderCommitMessage(msg string, repo *repo.Repository) template.HTML {
-	msgLine := strings.TrimSpace(msg)
-	msgLine, _, _ = strings.Cut(msgLine, "\n")
-	msgLine = strings.TrimSpace(msgLine)
-	rendered := markup.PostProcessCommitMessage(renderhelper.NewRenderContextRepoComment(ut.ctx, repo), htmlutil.EscapeString(msgLine))
+	rendered := markup.PostProcessCommitMessage(renderhelper.NewRenderContextRepoComment(ut.ctx, repo), htmlutil.EscapeString(commitMessageDisplayTitle(msg)))
 	return renderCodeBlock(rendered)
 }
 
 // RenderCommitMessageLinkSubject renders commit message as a XSS-safe link to
 // the provided default url, handling for special links without email to links.
 func (ut *RenderUtils) RenderCommitMessageLinkSubject(msg, urlDefault string, repo *repo.Repository) template.HTML {
-	msgLine := strings.TrimSpace(msg)
-	msgLine, _, _ = strings.Cut(msgLine, "\n")
-	msgLine = strings.TrimSpace(msgLine)
 	rctx := renderhelper.NewRenderContextRepoComment(ut.ctx, repo)
-	rendered := markup.PostProcessCommitMessageSubject(rctx, urlDefault, msgLine)
+	rendered := markup.PostProcessCommitMessageSubject(rctx, urlDefault, commitMessageDisplayTitle(msg))
 	return renderCodeBlock(rendered)
+}
+
+func (ut *RenderUtils) RenderCommitTitleEmoji(msg string) template.HTML {
+	return ut.RenderEmoji(commitMessageDisplayTitle(msg))
 }
 
 // RenderCommitBody extracts the body of a commit message without its title.
 func (ut *RenderUtils) RenderCommitBody(msg string, repo *repo.Repository) template.HTML {
+	return ut.renderCommitBody(msg, repo, CommitMessageBodyDisplayLimit)
+}
+
+func (ut *RenderUtils) RenderCommitFoldedBody(msg string, repo *repo.Repository) template.HTML {
+	return ut.renderCommitBody(msg, repo, commitMessageFoldedBodyLimit)
+}
+
+func (ut *RenderUtils) renderCommitBody(msg string, repo *repo.Repository, limit int) template.HTML {
 	_, body, _ := strings.Cut(strings.TrimSpace(msg), "\n")
 	body = strings.TrimSpace(body)
+	if len(body) > limit {
+		body = util.TruncateStringBytes(body, limit-len("…")) + "…"
+	}
 	if body == "" {
 		return ""
 	}
@@ -209,12 +229,17 @@ func (ut *RenderUtils) FeedExcerptToHtml(input string) template.HTML {
 // when there is no linked repository. pkgTreePath optionally roots links in a subdirectory
 // (e.g. npm's repository.directory for monorepo packages).
 func (ut *RenderUtils) RenderPackageMarkdown(input string, linkedRepo *repo.Repository, pkgTreePath ...string) template.HTML {
+	input = util.TruncateStringBytes(input, 1024*1024)
 	if linkedRepo == nil {
 		return `<div class="markup markdown">` + ut.MarkdownToHtml(input) + `</div>`
 	}
+	treePath := util.OptionalArg(pkgTreePath)
+	if len(treePath) > 255 {
+		treePath = ""
+	}
 	rctx := renderhelper.NewRenderContextRepoFile(ut.ctx, linkedRepo, renderhelper.RepoFileOptions{
 		CurrentRefSubURL: git.RefNameFromBranch(linkedRepo.DefaultBranch).RefWebLinkPath(),
-		CurrentTreePath:  util.OptionalArg(pkgTreePath),
+		CurrentTreePath:  treePath,
 	})
 	output, err := markdown.RenderString(rctx, input)
 	if err != nil {

@@ -125,8 +125,10 @@ func getIssueFromRef(ctx context.Context, repo *repo_model.Repository, index int
 	return issue, nil
 }
 
+const maxPushReferenceLookups = 1000 // Advancing a rewound branch can upload no objects.
+
 // UpdateIssuesCommit checks if issues are manipulated by commit message.
-func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, commits []*repository.PushCommit, branchName string) error {
+func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, commits []*repository.PushCommit, branchName string, lookups *int) error {
 	// Commits are appended in the reverse order.
 	for _, c := range slices.Backward(commits) {
 		type markKey struct {
@@ -139,6 +141,12 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 		var refIssue *issues_model.Issue
 		var err error
 		for _, ref := range references.FindAllIssueReferences(c.Message) {
+			if *lookups >= maxPushReferenceLookups {
+				log.Warn("Push to repository %s has more than %d issue references, the rest are ignored", repo.FullName(), maxPushReferenceLookups)
+				return nil
+			}
+			*lookups++
+
 			// issue is from another repo
 			if len(ref.Owner) > 0 && len(ref.Name) > 0 {
 				refRepo, err = repo_model.GetRepositoryByOwnerAndName(ctx, ref.Owner, ref.Name)
@@ -152,6 +160,9 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 				}
 			} else {
 				refRepo = repo
+			}
+			if doer.ID <= 0 && refRepo.ID != repo.ID {
+				continue // Job tokens share the Actions user and are scoped to the pushed repo.
 			}
 			if refIssue, err = getIssueFromRef(ctx, refRepo, ref.Index); err != nil {
 				return err

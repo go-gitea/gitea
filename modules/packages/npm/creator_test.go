@@ -142,7 +142,7 @@ func TestParsePackage(t *testing.T) {
 
 	t.Run("Valid", func(t *testing.T) {
 		filename := fmt.Sprintf("%s-%s.tgz", packageFullName, packageVersion)
-		b, _ := json.Marshal(packageUpload{
+		upload := packageUpload{
 			PackageMetadata: PackageMetadata{
 				ID:   packageFullName,
 				Name: packageFullName,
@@ -179,8 +179,9 @@ func TestParsePackage(t *testing.T) {
 					Data: "{}",
 				},
 			},
-		})
+		}
 
+		b, _ := json.Marshal(upload)
 		p, _, err := ParseUpload(bytes.NewReader(b))
 		assert.NotNil(t, p)
 		assert.NoError(t, err)
@@ -205,6 +206,20 @@ func TestParsePackage(t *testing.T) {
 		assert.Equal(t, repository.Type, p.Metadata.Repository.Type)
 		assert.Equal(t, repository.URL, p.Metadata.Repository.URL)
 		assert.Equal(t, repository.Directory, p.Metadata.Repository.Directory)
+
+		t.Run("Limits", func(t *testing.T) {
+			upload.Versions[packageVersion].Readme = strings.Repeat("a", maxReadmeSize+1)
+
+			pkg, err := parseUploadPackage(&upload)
+			require.NoError(t, err)
+			assert.Len(t, pkg.Metadata.Readme, maxReadmeSize)
+
+			for index := range maxUploadDistTags {
+				upload.DistTags[fmt.Sprintf("tag%d", index)] = packageVersion
+			}
+			_, err = parseUploadPackage(&upload)
+			assert.EqualError(t, err, "too many dist-tags")
+		})
 	})
 
 	t.Run("ValidLicenseMap", func(t *testing.T) {
@@ -349,6 +364,15 @@ func TestInspectTarball(t *testing.T) {
 		assert.False(t, hasInstaller)
 	})
 
+	t.Run("RepeatedManifests", func(t *testing.T) {
+		data := test.WriteTarEntries(gzip.NewWriter,
+			[2]string{"package/package.json", `{"scripts":{"install":"noop"}}`},
+			[2]string{"package/package.json", `{}`},
+		)
+		_, hasInstaller := inspectTarball(data.Bytes())
+		assert.False(t, hasInstaller)
+	})
+
 	t.Run("malformed package.json falls through", func(t *testing.T) {
 		data := buildTarball(map[string]string{"package/package.json": "{ this is not json"})
 		_, hasInstaller := inspectTarball(data)
@@ -360,12 +384,12 @@ func TestParseUpload(t *testing.T) {
 	pkg := "@scope/test-package"
 
 	t.Run("dispatches deprecate on missing _attachments", func(t *testing.T) {
-		body := fmt.Sprintf(`{"name":%q,"versions":{"1.0.0":{"deprecated":"gone"},"1.0.1":{"deprecated":""},"1.0.2":{},"1.0.3":null}}`, pkg)
+		body := fmt.Sprintf(`{"name":%q,"versions":{"1.0.0-RC.1":{"deprecated":"gone"},"1.0.1":{"deprecated":""},"1.0.2":{},"1.0.3":null}}`, pkg)
 		p, dep, err := ParseUpload(strings.NewReader(body))
 		require.NoError(t, err)
 		assert.Nil(t, p)
 		require.NotNil(t, dep)
-		assert.Equal(t, map[string]string{"1.0.0": "gone", "1.0.1": ""}, dep.Versions)
+		assert.Equal(t, map[string]string{"1.0.0-rc.1": "gone", "1.0.1": ""}, dep.Versions)
 	})
 }
 

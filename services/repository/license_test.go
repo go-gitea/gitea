@@ -152,6 +152,15 @@ func Test_resolveLicenses(t *testing.T) {
 	licenses, err = resolve("remove licenses")
 	assert.Empty(t, licenses)
 	assert.NoError(t, err)
+
+	licenses, err = resolve("case variants and oversized license files",
+		git.FastImportFile{Mode: git.EntryModeBlob, Path: "LICENSE", Content: string(mitLicense)},
+		git.FastImportFile{Mode: git.EntryModeBlob, Path: "License", Content: string(mitLicense)},
+		git.FastImportFile{Mode: git.EntryModeBlob, Path: "copying", Content: strings.Repeat("a ", maxLicenseFileSize/2) + string(mitLicense)},
+		git.FastImportFile{Mode: git.EntryModeBlob, Path: "license.md", Content: string(mitLicense)},
+	)
+	assert.NoError(t, err)
+	assert.Equal(t, []repo_model.DetectedLicense{{SPDXID: "MIT", LicensePath: "LICENSE"}, {SPDXID: "MIT", LicensePath: "license.md"}}, licenses)
 }
 
 func Test_isLicenseFile(t *testing.T) {

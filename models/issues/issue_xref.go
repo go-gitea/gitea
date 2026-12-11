@@ -75,7 +75,7 @@ func (issue *Issue) AddCrossReferences(stdCtx context.Context, doer *user_model.
 }
 
 func (issue *Issue) createCrossReferences(stdCtx context.Context, ctx *crossReferencesContext, plaincontent, mdcontent string) error {
-	xreflist, err := ctx.OrigIssue.getCrossReferences(stdCtx, ctx, plaincontent, mdcontent)
+	xreflist, truncated, err := ctx.OrigIssue.getCrossReferences(stdCtx, ctx, plaincontent, mdcontent)
 	if err != nil {
 		return err
 	}
@@ -98,7 +98,7 @@ func (issue *Issue) createCrossReferences(stdCtx context.Context, ctx *crossRefe
 					break
 				}
 			}
-			if !found {
+			if !found && !truncated {
 				ids = append(ids, c.ID)
 			}
 		}
@@ -132,66 +132,57 @@ func (issue *Issue) createCrossReferences(stdCtx context.Context, ctx *crossRefe
 	return nil
 }
 
-func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferencesContext, plaincontent, mdcontent string) ([]*crossReference, error) {
-	xreflist := make([]*crossReference, 0, 5)
-	var (
-		refRepo   *repo_model.Repository
-		refIssue  *Issue
-		refAction references.XRefAction
-		err       error
-	)
-
+func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferencesContext, plaincontent, mdcontent string) ([]crossReference, bool, error) {
+	xreflist := make([]crossReference, 0, 5)
+	indexByIssueID := make(map[int64]int)
 	allrefs := append(references.FindAllIssueReferences(plaincontent), references.FindAllIssueReferencesMarkdown(mdcontent)...)
+	lookups := make(map[references.IssueReference]crossReference)
+	truncated := false
 	for _, ref := range allrefs {
-		if ref.Owner == "" && ref.Name == "" {
-			// Issues in the same repository
-			if err := ctx.OrigIssue.LoadRepo(stdCtx); err != nil {
-				return nil, err
+		ref.TimeLog = "" // deduplicate references with different time logs
+		xref, ok := lookups[ref]
+		if !ok {
+			if len(lookups) >= 150 {
+				truncated = true
+				continue
 			}
-			refRepo = ctx.OrigIssue.Repo
-		} else {
-			// Issues in other repositories
-			refRepo, err = repo_model.GetRepositoryByOwnerAndName(stdCtx, ref.Owner, ref.Name)
-			if err != nil {
-				if repo_model.IsErrRepoNotExist(err) {
-					continue
-				}
-				return nil, err
+			var err error
+			if xref.Issue, xref.Action, err = issue.verifyReferencedIssue(stdCtx, ctx, ref); err != nil {
+				return nil, false, err
 			}
+			lookups[ref] = xref
 		}
-		if refIssue, refAction, err = ctx.OrigIssue.verifyReferencedIssue(stdCtx, ctx, refRepo, ref); err != nil {
-			return nil, err
+		if xref.Issue == nil || xref.Issue.ID == issue.ID {
+			continue
 		}
-		if refIssue != nil {
-			xreflist = ctx.OrigIssue.updateCrossReferenceList(xreflist, &crossReference{
-				Issue:  refIssue,
-				Action: refAction,
-			})
+		if index, ok := indexByIssueID[xref.Issue.ID]; !ok {
+			indexByIssueID[xref.Issue.ID] = len(xreflist)
+			xreflist = append(xreflist, xref)
+		} else if xref.Action != references.XRefActionNone {
+			xreflist[index].Action = xref.Action
 		}
 	}
 
-	return xreflist, nil
-}
-
-func (issue *Issue) updateCrossReferenceList(list []*crossReference, xref *crossReference) []*crossReference {
-	if xref.Issue.ID == issue.ID {
-		return list
-	}
-	for i, r := range list {
-		if r.Issue.ID == xref.Issue.ID {
-			if xref.Action != references.XRefActionNone {
-				list[i].Action = xref.Action
-			}
-			return list
-		}
-	}
-	return append(list, xref)
+	return xreflist, truncated, nil
 }
 
 // verifyReferencedIssue will check if the referenced issue exists, and whether the doer has permission to do what
-func (issue *Issue) verifyReferencedIssue(stdCtx context.Context, ctx *crossReferencesContext, repo *repo_model.Repository,
-	ref references.IssueReference,
-) (*Issue, references.XRefAction, error) {
+func (issue *Issue) verifyReferencedIssue(stdCtx context.Context, ctx *crossReferencesContext, ref references.IssueReference) (*Issue, references.XRefAction, error) {
+	var repo *repo_model.Repository
+	if ref.Owner == "" && ref.Name == "" {
+		if err := issue.LoadRepo(stdCtx); err != nil {
+			return nil, references.XRefActionNone, err
+		}
+		repo = issue.Repo
+	} else {
+		var err error
+		repo, err = repo_model.GetRepositoryByOwnerAndName(stdCtx, ref.Owner, ref.Name)
+		if repo_model.IsErrRepoNotExist(err) {
+			return nil, references.XRefActionNone, nil
+		} else if err != nil {
+			return nil, references.XRefActionNone, err
+		}
+	}
 	refAction := ref.Action
 	refIssue, has, err := db.Get[Issue](stdCtx, builder.Eq{"repo_id": repo.ID, "`index`": ref.Index})
 	if err != nil {
@@ -231,7 +222,7 @@ func (issue *Issue) verifyReferencedIssue(stdCtx context.Context, ctx *crossRefe
 		// the poster of a new PR referencing an issue on the same repo: then the merger
 		// should be responsible for checking whether the reference should resolve.
 		if ref.Action != references.XRefActionNone &&
-			ctx.Doer.ID != refIssue.PosterID &&
+			!refIssue.IsPoster(ctx.Doer.ID) &&
 			!perm.CanWriteIssuesOrPulls(refIssue.IsPull) &&
 			(refIssue.RepoID != ctx.OrigIssue.RepoID || ctx.OrigComment != nil) {
 			refAction = references.XRefActionNone

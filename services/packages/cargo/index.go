@@ -275,10 +275,6 @@ func alterRepositoryContent(ctx context.Context, doer *user_model.User, repo *re
 			return err
 		}
 	} else {
-		if err := t.SetDefaultIndex(ctx); err != nil {
-			return err
-		}
-
 		commit, err := t.GetBranchCommit(ctx, repo.DefaultBranch)
 		if err != nil {
 			return err

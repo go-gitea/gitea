@@ -57,9 +57,10 @@ func (t *TemporaryUploadRepository) Close() {
 // Clone the base repository to our path and set branch as the HEAD
 func (t *TemporaryUploadRepository) Clone(ctx context.Context, branch string, bare bool) error {
 	if err := git.CloneRepoToLocal(ctx, t.repo, t.basePath, git.CloneRepoOptions{
-		Bare:   bare,
-		Branch: branch,
-		Shared: true,
+		Bare:       bare,
+		Branch:     branch,
+		Shared:     true,
+		NoCheckout: true, // Callers only use the index.
 	}); err != nil {
 		stderr := err.Error()
 		if matched, _ := regexp.MatchString(".*Remote branch .* not found in upstream origin.*", stderr); matched {
@@ -81,6 +82,9 @@ func (t *TemporaryUploadRepository) Clone(ctx context.Context, branch string, ba
 		return err
 	}
 	t.gitRepo = gitRepo
+	if err := t.gitRepo.ReadTreeToIndex(ctx, "HEAD"); err != nil {
+		return fmt.Errorf("Clone: %w", err)
+	}
 	return nil
 }
 
@@ -97,43 +101,18 @@ func (t *TemporaryUploadRepository) Init(ctx context.Context, objectFormatName s
 	return nil
 }
 
-// SetDefaultIndex sets the git index to our HEAD
-func (t *TemporaryUploadRepository) SetDefaultIndex(ctx context.Context) error {
-	if err := gitcmd.NewCommand("read-tree", "HEAD").WithRepo(t.gitRepo).RunWithStderr(ctx); err != nil {
-		return fmt.Errorf("SetDefaultIndex: %w", err)
-	}
-	return nil
-}
-
-// RefreshIndex looks at the current index and checks to see if merges or updates are needed by checking stat() information.
-func (t *TemporaryUploadRepository) RefreshIndex(ctx context.Context) error {
-	if err := gitcmd.NewCommand("update-index", "--refresh").WithRepo(t.gitRepo).RunWithStderr(ctx); err != nil {
-		return fmt.Errorf("RefreshIndex: %w", err)
-	}
-	return nil
-}
-
 // LsFiles checks if the given filename arguments are in the index
 func (t *TemporaryUploadRepository) LsFiles(ctx context.Context, filenames ...string) ([]string, error) {
-	stdOut := new(bytes.Buffer)
-	if err := gitcmd.NewCommand("ls-files", "-z").AddDashesAndList(filenames...).
-		WithRepo(t.gitRepo).
-		WithStdoutBuffer(stdOut).
-		RunWithStderr(ctx); err != nil {
+	files, err := t.gitRepo.LsFiles(ctx, filenames...)
+	if err != nil {
 		return nil, fmt.Errorf("unable to run git ls-files for temporary repo of: %s, error: %w", t.repo.FullName(), err)
 	}
-
-	fileList := make([]string, 0, len(filenames))
-	for line := range bytes.SplitSeq(stdOut.Bytes(), []byte{'\000'}) {
-		fileList = append(fileList, string(line))
-	}
-
-	return fileList, nil
+	return files, nil
 }
 
 func (t *TemporaryUploadRepository) RemoveRecursivelyFromIndex(ctx context.Context, path string) error {
 	_, _, err := gitcmd.NewCommand("rm", "--cached", "-r").
-		AddDynamicArguments(path).
+		AddDashesAndLiteralPaths(path).
 		WithRepo(t.gitRepo).
 		RunStdBytes(ctx)
 	return err

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"gitea.dev/modules/consts"
@@ -106,6 +107,10 @@ func syncGitConfig(ctx context.Context) (err error) {
 
 	if !setting.Git.DisablePartialClone {
 		if err = configSet(ctx, "uploadpack.allowfilter", "true"); err != nil {
+			return err
+		}
+		// "sparse:oid" matches the patterns of a client-chosen blob against every path, crafted patterns take exponential time
+		if err = configSet(ctx, "uploadpackfilter.sparse:oid.allow", strconv.FormatBool(setting.Git.EnablePartialCloneSparseOid)); err != nil {
 			return err
 		}
 		err = configSet(ctx, "uploadpack.allowAnySHA1InWant", "true")

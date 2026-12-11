@@ -9,6 +9,9 @@ import (
 	"io"
 	"testing"
 
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
+
 	"github.com/stretchr/testify/assert"
 )
 
@@ -77,4 +80,16 @@ func TestRenderInternalExtraHead(t *testing.T) {
 			assert.Equal(t, test.expected, out.String())
 		})
 	}
+
+	t.Run("Output limit", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 10)()
+		out := &bytes.Buffer{}
+		in := new(RenderInternal).init("sec", out, "<MY-TAG>")
+		_, err := io.WriteString(in, "<div>first half")
+		assert.NoError(t, err)
+		_, err = io.WriteString(in, " and second half</div>")
+		assert.ErrorIs(t, err, ErrRenderedContentTooLarge)
+		assert.ErrorIs(t, in.Close(), ErrRenderedContentTooLarge)
+		assert.Empty(t, out.String())
+	})
 }

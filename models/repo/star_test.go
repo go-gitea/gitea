@@ -12,6 +12,7 @@ import (
 	user_model "gitea.dev/models/user"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestStarRepo(t *testing.T) {
@@ -25,7 +26,7 @@ func TestStarRepo(t *testing.T) {
 	t.Run("Repository_GetStargazers", func(t *testing.T) {
 		// repo with stargazers
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 4})
-		gazers, err := repo_model.GetStargazers(t.Context(), repo, db.ListOptions{Page: 0})
+		gazers, _, err := repo_model.GetStargazers(t.Context(), repo, nil, db.ListOptions{Page: 0})
 		assert.NoError(t, err)
 		if assert.Len(t, gazers, 1) {
 			assert.Equal(t, int64(2), gazers[0].ID)
@@ -35,7 +36,8 @@ func TestStarRepo(t *testing.T) {
 	t.Run("Repository_GetStargazers2", func(t *testing.T) {
 		// repo with stargazers
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
-		gazers, err := repo_model.GetStargazers(t.Context(), repo, db.ListOptions{Page: 0})
+		require.NoError(t, repo_model.StarRepo(t.Context(), &user_model.User{ID: 31}, repo, true))
+		gazers, _, err := repo_model.GetStargazers(t.Context(), repo, nil, db.ListOptions{Page: 0})
 		assert.NoError(t, err)
 		assert.Empty(t, gazers)
 	})
@@ -63,7 +65,7 @@ func TestStarRepo(t *testing.T) {
 		assert.NoError(t, repo_model.ClearRepoStars(t.Context(), repo.ID))
 		unittest.AssertNotExistsBean(t, &repo_model.Star{UID: user.ID, RepoID: repo.ID})
 
-		gazers, err := repo_model.GetStargazers(t.Context(), repo, db.ListOptions{Page: 0})
+		gazers, _, err := repo_model.GetStargazers(t.Context(), repo, nil, db.ListOptions{Page: 0})
 		assert.NoError(t, err)
 		assert.Empty(t, gazers)
 	})

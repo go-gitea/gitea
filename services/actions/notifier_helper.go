@@ -23,6 +23,7 @@ import (
 	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/glob"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -218,10 +219,12 @@ func notify(ctx context.Context, input *notifyInput) error {
 	}
 
 	actionsConfig := input.Repo.MustGetUnit(ctx, unit_model.TypeActions).ActionsConfig()
+	pathBudget := glob.DefaultMatchBudget
 	workflows, schedules, filtered, invalid, err := actions_module.DetectWorkflows(ctx, gitRepo, workflowCommit,
 		input.Event,
 		input.Payload,
 		shouldDetectSchedules,
+		&pathBudget,
 	)
 	if err != nil {
 		return fmt.Errorf("DetectWorkflows: %w", err)
@@ -255,7 +258,7 @@ func notify(ctx context.Context, input *notifyInput) error {
 				return fmt.Errorf("notify: %w", err)
 			}
 		}
-		targetWorkflows, _, targetFiltered, _, err := actions_module.DetectWorkflows(ctx, gitRepo, defaultCommit, input.Event, input.Payload, false)
+		targetWorkflows, _, targetFiltered, _, err := actions_module.DetectWorkflows(ctx, gitRepo, defaultCommit, input.Event, input.Payload, false, &pathBudget)
 		if err != nil {
 			return fmt.Errorf("DetectWorkflows: %w", err)
 		}
@@ -279,7 +282,7 @@ func notify(ctx context.Context, input *notifyInput) error {
 
 	handleFilteredWorkflows(ctx, input, filteredWorkflows)
 
-	return detectAndHandleScopedWorkflows(ctx, input, ref, gitRepo, commit)
+	return detectAndHandleScopedWorkflows(ctx, input, ref, gitRepo, commit, &pathBudget)
 }
 
 // preparePullRequestMerge returns the commit to read workflows from, the test merge for open pull requests
@@ -600,7 +603,7 @@ func ifNeedApprovalWith(
 	// fork PR's run must not implicitly trust later fork PRs that replace the workflow.
 	if merged, err := hasMergedPR(ctx, repo.ID, user.ID); err != nil {
 		return false, fmt.Errorf("HasMergedPullRequestInRepo: %w", err)
-	} else if merged {
+	} else if merged && user.ID != user_model.ActionsUserID { // Job tokens share the Actions user.
 		log.Trace("do not need approval because user %d has a merged pull request in repo %d", user.ID, repo.ID)
 		return false, nil
 	}
@@ -733,6 +736,7 @@ func detectAndHandleScopedWorkflows(
 	ref git.RefName,
 	consumerGitRepo *git.Repository,
 	consumerCommit *git.Commit,
+	pathBudget *glob.MatchBudget,
 ) error {
 	// TODO: support workflow_run and schedule
 	if input.Event == webhook_module.HookEventWorkflowRun || input.Event == webhook_module.HookEventSchedule {
@@ -767,6 +771,7 @@ func detectAndHandleScopedWorkflows(
 		seen.Add(source.SourceRepoID)
 	}
 	sourceRepoIDs := seen.Values()
+	slices.Sort(sourceRepoIDs)
 
 	sourceRepos, err := repo_model.GetRepositoriesMapByIDs(ctx, sourceRepoIDs)
 	if err != nil {
@@ -784,11 +789,12 @@ func detectAndHandleScopedWorkflows(
 			continue
 		}
 
-		detected, filtered, err := detectScopedWorkflowsForSource(ctx, input, consumerGitRepo, consumerCommit, sourceRepo)
+		sourceCommitSHA, parsed, err := LoadParsedScopedWorkflows(ctx, sourceRepo)
 		if err != nil {
 			log.Error("scoped workflows: source %d for consumer %s: %v", sourceRepoID, input.Repo.FullName(), err)
 			continue
 		}
+		detected, filtered := actions_module.MatchScopedWorkflows(ctx, parsed, sourceCommitSHA, consumerGitRepo, consumerCommit, input.Event, input.Payload, pathBudget)
 
 		for _, dwf := range detected {
 			// A consuming repo can opt out of a non-required scoped workflow.
@@ -819,24 +825,4 @@ func detectAndHandleScopedWorkflows(
 	}
 
 	return nil
-}
-
-// detectScopedWorkflowsForSource detects the scoped workflows from the source repo at its default branch.
-// detected are the workflows to run; filtered matched the event but were excluded by a branch/paths
-// filter, and later post a skipped commit status only for a required-check context.
-func detectScopedWorkflowsForSource(
-	ctx context.Context,
-	input *notifyInput,
-	consumerGitRepo *git.Repository,
-	consumerCommit *git.Commit,
-	sourceRepo *repo_model.Repository,
-) (detected, filtered []*actions_module.DetectedWorkflow, err error) {
-	// scoped workflow content is always taken from the source repo's default branch; the parse is cached per (source, default-branch SHA) and reused across consuming repos/events
-
-	sourceCommitSHA, parsed, err := LoadParsedScopedWorkflows(ctx, sourceRepo)
-	if err != nil {
-		return nil, nil, err
-	}
-	detected, filtered = actions_module.MatchScopedWorkflows(ctx, parsed, sourceCommitSHA, consumerGitRepo, consumerCommit, input.Event, input.Payload)
-	return detected, filtered, nil
 }

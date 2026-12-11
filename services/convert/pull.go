@@ -193,7 +193,7 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 
 	if pr.Flow == issues_model.PullRequestFlowAGit {
 		apiPullRequest.Head.Sha, err = gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
-		if err != nil {
+		if err != nil && !git.IsErrNotExist(err) { // a migrated pull request may have no head
 			log.Error("GetRefCommitID[%s]: %v", pr.GetGitHeadRefName(), err)
 			return nil
 		}
@@ -463,21 +463,18 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 		}
 		if apiPullRequest.Head.Repository != nil {
 			apiPullRequest.Head.RepoID = pr.HeadRepo.ID
+		}
+		if pr.IsAgitFlow() {
+			apiPullRequest.Head.Name = ""
+		} else if apiPullRequest.Head.Repository != nil {
 			exist, err := git_model.IsBranchExist(ctx, pr.HeadRepo.ID, pr.HeadBranch)
 			if err != nil {
 				log.Error("IsBranchExist[%d]: %v", pr.HeadRepo.ID, err)
 				return nil, err
 			}
-			if exist {
+			if exist && pr.HeadBranch != "" {
 				apiPullRequest.Head.Ref = pr.HeadBranch
 			}
-		}
-		if apiPullRequest.Head.Ref == "" {
-			apiPullRequest.Head.Ref = pr.GetGitHeadRefName()
-		}
-
-		if pr.Flow == issues_model.PullRequestFlowAGit {
-			apiPullRequest.Head.Name = ""
 		}
 		apiPullRequest.Head.Sha, err = gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 		if err != nil {

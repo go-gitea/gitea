@@ -52,7 +52,6 @@ type GiteaLocalUploader struct {
 	milestones     map[string]int64
 	issues         map[int64]*issues_model.Issue
 	gitRepo        *git.Repository
-	prHeadCache    map[string]string
 	sameApp        bool
 	userMap        map[int64]int64 // external user id mapping to user id
 	prCache        map[int64]*issues_model.PullRequest
@@ -63,15 +62,14 @@ type GiteaLocalUploader struct {
 // NewGiteaLocalUploader creates a gitea Uploader via gitea API v1
 func NewGiteaLocalUploader(_ context.Context, doer *user_model.User, repoOwner, repoName string) *GiteaLocalUploader {
 	return &GiteaLocalUploader{
-		doer:        doer,
-		repoOwner:   repoOwner,
-		repoName:    repoName,
-		labels:      make(map[string]*issues_model.Label),
-		milestones:  make(map[string]int64),
-		issues:      make(map[int64]*issues_model.Issue),
-		prHeadCache: make(map[string]string),
-		userMap:     make(map[int64]int64),
-		prCache:     make(map[int64]*issues_model.PullRequest),
+		doer:       doer,
+		repoOwner:  repoOwner,
+		repoName:   repoName,
+		labels:     make(map[string]*issues_model.Label),
+		milestones: make(map[string]int64),
+		issues:     make(map[int64]*issues_model.Issue),
+		userMap:    make(map[int64]int64),
+		prCache:    make(map[int64]*issues_model.PullRequest),
 	}
 }
 
@@ -393,11 +391,6 @@ func (g *GiteaLocalUploader) SyncTags(ctx context.Context) error {
 	return repo_model.SetLatestReleaseID(ctx, g.repo, g.latestRelease.ID)
 }
 
-func (g *GiteaLocalUploader) SyncBranches(ctx context.Context) error {
-	_, _, err := repo_module.SyncRepoBranchesWithRepo(ctx, g.repo, g.gitRepo, g.doer.ID)
-	return err
-}
-
 // CreateIssues creates issues
 func (g *GiteaLocalUploader) CreateIssues(ctx context.Context, issues ...*base.Issue) error {
 	iss := make([]*issues_model.Issue, 0, len(issues))
@@ -678,89 +671,28 @@ func (g *GiteaLocalUploader) updateGitForPullRequest(ctx context.Context, pr *ba
 
 	head = "unknown repository"
 	if pr.IsForkPullRequest() && pr.State != "closed" {
-		// OK we want to fetch the current head as a branch from its CloneURL
-
-		// 1. Is there a head clone URL available?
-		// 2. Is there a head ref available?
 		if pr.Head.CloneURL == "" || pr.Head.Ref == "" {
 			return head, nil
 		}
+		head = git.SanitizeRefPattern(pr.Head.OwnerName + "/" + pr.Head.Ref)
 
 		// ... the head commit may already be in the repository (e.g. fetched by the mirror clone as a hidden
 		// pull request ref), then no remote is needed and a private fork does not need credentials either
-		headIsLocal := pr.Head.SHA != "" && g.commitExists(ctx, pr.Head.SHA)
-
-		// 3. We need to create a remote for this clone url
-		// ... maybe we already have a name for this remote
-		remote, ok := g.prHeadCache[pr.Head.CloneURL+":"]
-		if !ok && !headIsLocal {
-			// ... let's try ownername as a reasonable name
-			remote = pr.Head.OwnerName
-			if !git.IsValidRefPattern(remote) {
-				// ... let's try something less nice
-				remote = "head-pr-" + strconv.FormatInt(pr.Number, 10)
-			}
-			// ... now add the remote
-			if err := g.gitRepo.AddRemote(ctx, remote, pr.Head.CloneURL, true); err != nil {
-				log.Error("PR #%d in %s/%s AddRemote[%s] failed: %v", pr.Number, g.repoOwner, g.repoName, remote, err)
+		if pr.Head.SHA == "" || !g.commitExists(ctx, pr.Head.SHA) {
+			if err := fetchForkPullHead(ctx, g.gitRepo, pr); err != nil {
+				log.Error("PR #%d in %s/%s unable to fetch head: %v", pr.Number, g.repoOwner, g.repoName, err)
 				return head, nil
 			}
-			g.prHeadCache[pr.Head.CloneURL+":"] = remote
 		}
 
-		// 4. Check if we already have this ref?
-		localRef, ok := g.prHeadCache[pr.Head.CloneURL+":"+pr.Head.Ref]
-		if !ok {
-			// ... We would normally name this migrated branch as <OwnerName>/<HeadRef> but we need to ensure that is safe
-			localRef = git.SanitizeRefPattern(pr.Head.OwnerName + "/" + pr.Head.Ref)
-
-			// ... Now we must assert that this does not exist
-			if g.gitRepo.IsBranchExist(ctx, localRef) {
-				localRef = "head-pr-" + strconv.FormatInt(pr.Number, 10) + "/" + localRef
-				i := 0
-				for g.gitRepo.IsBranchExist(ctx, localRef) {
-					if i > 5 {
-						// ... We tried, we really tried but this is just a seriously unfriendly repo
-						return head, nil
-					}
-					// OK just try some uuids!
-					localRef = git.SanitizeRefPattern("head-pr-" + strconv.FormatInt(pr.Number, 10) + uuid.New().String())
-					i++
-				}
-			}
-
-			if headIsLocal {
-				if err = git.UpdateRef(ctx, g.repo, git.BranchPrefix+localRef, pr.Head.SHA); err != nil {
-					log.Error("Creating branch %s for PR #%d in %s/%s failed: %v", localRef, pr.Number, g.repoOwner, g.repoName, err)
-					return head, nil
-				}
-			} else {
-				fetchArg := pr.Head.Ref + ":" + git.BranchPrefix + localRef
-				if strings.HasPrefix(fetchArg, "-") {
-					fetchArg = git.BranchPrefix + fetchArg
-				}
-
-				_, _, err = gitcmd.NewCommand("fetch", "--no-tags").AddDashesAndList(remote, fetchArg).WithRepo(g.repo).RunStdString(ctx)
-				if err != nil {
-					log.Error("Fetch branch from %s failed: %v", pr.Head.CloneURL, err)
-					return head, nil
-				}
-			}
-			g.prHeadCache[pr.Head.CloneURL+":"+pr.Head.Ref] = localRef
-			head = localRef
-		}
-
-		// 5. Now if pr.Head.SHA == "" we should recover this to the head of this branch
 		if pr.Head.SHA == "" {
-			headSha, err := g.gitRepo.GetBranchCommitID(ctx, localRef)
+			headSha, err := g.gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 			if err != nil {
 				log.Error("unable to get head SHA of local head for PR #%d from %s in %s/%s. Error: %v", pr.Number, pr.Head.Ref, g.repoOwner, g.repoName, err)
 				return head, nil
 			}
 			pr.Head.SHA = headSha
-		}
-
-		if err = git.UpdateRef(ctx, g.repo, pr.GetGitHeadRefName(), pr.Head.SHA); err != nil {
+		} else if err = git.UpdateRef(ctx, g.repo, pr.GetGitHeadRefName(), pr.Head.SHA); err != nil {
 			return "", err
 		}
 
@@ -872,6 +804,7 @@ func (g *GiteaLocalUploader) newPullRequest(ctx context.Context, pr *base.PullRe
 		MergeBase:  pr.Base.SHA,
 		Index:      pr.Number,
 		HasMerged:  pr.Merged,
+		Flow:       util.Iif(pr.HasUntrustedHead(), issues_model.PullRequestFlowAGit, issues_model.PullRequestFlowGithub), // Actions identifies agit heads by the PR flow.
 
 		Issue: &issue,
 	}

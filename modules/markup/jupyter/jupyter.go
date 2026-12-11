@@ -5,6 +5,7 @@ package jupyter
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -35,10 +36,10 @@ var (
 
 type mimeHandler struct {
 	Mime string
-	Fn   func(w htmlutil.HTMLWriter, data string) error
+	Fn   func(ctx *markup.RenderContext, w htmlutil.HTMLWriter, data string) error
 }
 
-func renderCellCodeOutputTextPlain(w htmlutil.HTMLWriter, text string) error {
+func renderCellCodeOutputTextPlain(_ctx *markup.RenderContext, w htmlutil.HTMLWriter, text string) error {
 	w.WriteFormatf(`<div class="cell-output-text"><pre>%s</pre></div>`, text)
 	return w.Err()
 }
@@ -53,32 +54,36 @@ var dataMimeHandlers = sync.OnceValue(func() []mimeHandler {
 		w.WriteFormatf(`<div class="cell-output-image"><img src="data:image/%s;base64,%s"></div>`, subtype, payload)
 		return w.Err()
 	}
-	renderUnsupportedOutput := func(message string) func(htmlutil.HTMLWriter, string) error {
-		return func(w htmlutil.HTMLWriter, _ string) error {
+	renderUnsupportedOutput := func(message string) func(*markup.RenderContext, htmlutil.HTMLWriter, string) error {
+		return func(_ *markup.RenderContext, w htmlutil.HTMLWriter, _ string) error {
 			return renderCellCodeOutputUnsupported(w, message)
 		}
 	}
 	return []mimeHandler{
 		// Images (PNG, JPEG, SVG)
-		{"image/png", func(w htmlutil.HTMLWriter, d string) error {
+		{"image/png", func(_ *markup.RenderContext, w htmlutil.HTMLWriter, d string) error {
 			return renderImage(w, "png", d)
 		}},
-		{"image/jpeg", func(w htmlutil.HTMLWriter, d string) error {
+		{"image/jpeg", func(_ *markup.RenderContext, w htmlutil.HTMLWriter, d string) error {
 			return renderImage(w, "jpeg", d)
 		}},
-		{"image/svg+xml", func(w htmlutil.HTMLWriter, d string) error {
+		{"image/svg+xml", func(_ *markup.RenderContext, w htmlutil.HTMLWriter, d string) error {
 			return renderImage(w, "svg+xml", base64.StdEncoding.EncodeToString(util.UnsafeStringToBytes(d)))
 		}},
 
 		// Rich & Math Layouts
-		{"text/html", func(w htmlutil.HTMLWriter, d string) error {
+		{"text/html", func(ctx *markup.RenderContext, w htmlutil.HTMLWriter, d string) error {
+			var processed strings.Builder
+			if err := markup.PostProcessHTMLNodes(ctx, strings.NewReader(string(markup.Sanitize(d))), &processed); err != nil { // sanitize first to drop unsupported elements and their contents
+				return renderCellCodeOutputUnsupported(w, "[HTML output - unable to process the content]")
+			}
 			// To future developers:  don't allow custom CSS classes or attributes,
 			// because ".link-action" or "data-fetch-xxx" can send POST requests and lead to XSS.
 			// If you'd really like to support more, do remember to correctly sanitize the values.
-			w.WriteFormatf(`<div class="cell-output-html">%s</div>`, markup.Sanitize(d))
+			w.WriteFormatf(`<div class="cell-output-html">%s</div>`, markup.Sanitize(processed.String()))
 			return w.Err()
 		}},
-		{"text/latex", func(w htmlutil.HTMLWriter, d string) error {
+		{"text/latex", func(_ *markup.RenderContext, w htmlutil.HTMLWriter, d string) error {
 			w.WriteFormatf(`<div class="cell-output-latex"><pre><code class="language-math display">%s</code></pre></div>`, trimMathDelimiters(d))
 			return w.Err()
 		}},
@@ -180,6 +185,9 @@ func (renderer) Render(ctx *markup.RenderContext, input io.Reader, outputWriter 
 
 	for _, cell := range cells {
 		if err := renderCell(ctx, htmlWriter, cell, language); err != nil {
+			if htmlWriter.Err() != nil || errors.Is(err, markup.ErrRenderedContentTooLarge) {
+				return err
+			}
 			log.Warn("Failed to render cell: %v", err) // TODO: RENDER-LOG-HANDLING: see other comments
 			continue
 		}
@@ -193,7 +201,7 @@ func (renderer) Render(ctx *markup.RenderContext, input io.Reader, outputWriter 
 	return htmlWriter.Err()
 }
 
-func renderCellCode(output htmlutil.HTMLWriter, cell Cell, language string) error {
+func renderCellCode(ctx *markup.RenderContext, output htmlutil.HTMLWriter, cell Cell, language string) error {
 	source := joinSource(cell.Source)
 	var executionCount *int64
 	if cell.ExecutionCount != nil {
@@ -239,7 +247,7 @@ func renderCellCode(output htmlutil.HTMLWriter, cell Cell, language string) erro
 
 			output.WriteHTML(`<div class="cell-right cell-output">`)
 			for _, out := range cell.Outputs {
-				renderCellCodeOutput(output, out)
+				renderCellCodeOutput(ctx, output, out)
 			}
 			output.WriteHTML(`</div>`)
 		}
@@ -276,7 +284,7 @@ func renderCell(ctx *markup.RenderContext, output htmlutil.HTMLWriter, cell Cell
 </div>`)
 	case "code":
 		output.WriteHTML(`<div class="notebook-cell cell-type-code">`)
-		if err := renderCellCode(output, cell, language); err != nil {
+		if err := renderCellCode(ctx, output, cell, language); err != nil {
 			return err
 		}
 		output.WriteHTML(`</div>`)
@@ -299,7 +307,7 @@ func renderCellMarkdown(rctx *markup.RenderContext, output htmlutil.HTMLWriter, 
 	return output.Err()
 }
 
-func renderCellCodeOutput(output htmlutil.HTMLWriter, out Output) {
+func renderCellCodeOutput(ctx *markup.RenderContext, output htmlutil.HTMLWriter, out Output) {
 	if out.Data != nil {
 		// Iterate through our priority list to find the best matching MIME handler available
 		for _, h := range dataMimeHandlers() {
@@ -317,7 +325,7 @@ func renderCellCodeOutput(output htmlutil.HTMLWriter, out Output) {
 					continue
 				}
 
-				if err := h.Fn(output, stringPayload); err != nil {
+				if err := h.Fn(ctx, output, stringPayload); err != nil {
 					// TODO: RENDER-LOG-HANDLING: outputting render's error to sever's log is not a proper approach
 					// The errors can be:
 					// * unsupported element (cell, data, etc): it should render the message on the UI to tell users that the content is not supported, or ignore them if they are ignore-able
@@ -358,7 +366,7 @@ func renderCellCodeOutput(output htmlutil.HTMLWriter, out Output) {
 
 	// Generic text output
 	if out.Text != nil {
-		_ = renderCellCodeOutputTextPlain(output, joinSource(out.Text))
+		_ = renderCellCodeOutputTextPlain(ctx, output, joinSource(out.Text))
 	}
 }
 

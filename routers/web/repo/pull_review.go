@@ -405,7 +405,11 @@ func UpdatePullReviewRequest(ctx *context.Context) {
 				return
 			}
 
-			_, err = issue_service.TeamReviewRequest(ctx, issue, ctx.Doer, team, action == "attach")
+			if action == "attach" {
+				_, err = issue_service.AddTeamReviewRequests(ctx, issue, ctx.Doer, team)
+			} else {
+				err = issue_service.RemoveTeamReviewRequests(ctx, issue, ctx.Doer, team)
+			}
 			if err != nil {
 				if issues_model.IsErrNotValidReviewRequest(err) {
 					log.Warn(

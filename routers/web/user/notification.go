@@ -14,6 +14,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
@@ -27,6 +28,8 @@ import (
 	issue_service "gitea.dev/services/issue"
 	"gitea.dev/services/notifications"
 	pull_service "gitea.dev/services/pull"
+
+	"xorm.io/builder"
 )
 
 const (
@@ -51,7 +54,7 @@ func Notifications(ctx *context.Context) {
 func prepareUserNotificationsData(ctx *context.Context) {
 	pageType := ctx.FormString("type", ctx.FormString("q")) // "q" is the legacy query parameter for "page type"
 	page := max(1, ctx.FormInt("page"))
-	perPage := util.IfZero(ctx.FormInt("perPage"), 20) // this value is never used or exposed ....
+	const perPage = 20
 	queryStatus := util.Iif(pageType == "read", activities_model.NotificationStatusRead, activities_model.NotificationStatusUnread)
 
 	total, err := db.Count[activities_model.Notification](ctx, activities_model.FindNotificationOptions{
@@ -262,27 +265,32 @@ func NotificationSubscriptions(ctx *context.Context) {
 		}
 	}
 
-	count, err := issues_model.CountIssues(ctx, &issues_model.IssuesOptions{
-		SubscriberID: ctx.Doer.ID,
-		IsClosed:     showClosed,
-		IsPull:       issueTypeBool,
-		LabelIDs:     labelIDs,
-	})
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+	var repoCond builder.Cond // Subscriptions can outlive access to the repository.
+	if !ctx.Doer.IsAdmin {
+		repoCond = builder.Or(
+			builder.Eq{"issue.is_pull": false}.And(repo_model.UnitReadableRepositoryCondition(ctx.Doer, unit.TypeIssues)),
+			builder.Eq{"issue.is_pull": true}.And(repo_model.UnitReadableRepositoryCondition(ctx.Doer, unit.TypePullRequests)),
+		)
 	}
-	issues, err := issues_model.Issues(ctx, &issues_model.IssuesOptions{
+
+	opts := &issues_model.IssuesOptions{
 		Paginator: &db.ListOptions{
 			PageSize: setting.UI.IssuePagingNum,
 			Page:     page,
 		},
+		RepoCond:     repoCond,
 		SubscriberID: ctx.Doer.ID,
 		SortType:     sortType,
 		IsClosed:     showClosed,
 		IsPull:       issueTypeBool,
 		LabelIDs:     labelIDs,
-	})
+	}
+	count, err := issues_model.CountIssues(ctx, opts)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	issues, err := issues_model.Issues(ctx, opts)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return

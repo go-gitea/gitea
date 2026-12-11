@@ -10,8 +10,9 @@ import (
 )
 
 type WorkflowPattern struct {
-	negative bool
-	glob     glob.Glob
+	negative      bool
+	glob          glob.Glob
+	patternLength int
 }
 
 func CompilePatterns(patterns ...string) ([]*WorkflowPattern, error) {
@@ -21,38 +22,38 @@ func CompilePatterns(patterns ...string) ([]*WorkflowPattern, error) {
 		if err != nil {
 			return nil, err
 		}
-		ret = append(ret, &WorkflowPattern{glob: cp, negative: strings.HasPrefix(pattern, "!")})
+		ret = append(ret, &WorkflowPattern{glob: cp, negative: strings.HasPrefix(pattern, "!"), patternLength: len(pattern)})
 	}
 	return ret, nil
 }
 
 // Skip returns true if the workflow should be skipped per paths/branches semantics.
-func Skip(sequence []*WorkflowPattern, input []string) bool {
-	allSkipped := true
+func Skip(sequence []*WorkflowPattern, input []string, budget *glob.MatchBudget) bool {
 	for _, file := range input {
 		shouldSkip := true
 		for _, item := range sequence {
-			if item.negative {
-				// "!README.md" doesn't match "README.md", so "README.md" should be skipped
-				// "!README.md" matches "help.md" but it shouldn't affect "skip or not", because "help.md" might have been skipped by other rules like "docs/*.md"
-				if !item.glob.Match(file) {
-					shouldSkip = true
-				}
-			} else if item.glob.Match(file) {
-				// if "*.md" matches "help.md" so it shouldn't be skipped
-				shouldSkip = false
+			if budget != nil && !budget.Charge(item.patternLength, len(file)) {
+				return false
+			}
+			if item.glob.Match(file) != item.negative {
+				shouldSkip = item.negative
 			}
 		}
-		allSkipped = allSkipped && shouldSkip
+		if !shouldSkip {
+			return false
+		}
 	}
-	return len(sequence) > 0 && allSkipped
+	return len(sequence) > 0
 }
 
 // Filter returns true if the workflow should be skipped per paths-ignore/branches-ignore semantics.
-func Filter(sequence []*WorkflowPattern, input []string) bool {
+func Filter(sequence []*WorkflowPattern, input []string, budget *glob.MatchBudget) bool {
 	for _, file := range input {
 		anyMatched := false
 		for _, item := range sequence {
+			if budget != nil && !budget.Charge(item.patternLength, len(file)) {
+				return false
+			}
 			if anyMatched = item.glob.Match(file); anyMatched {
 				break
 			}

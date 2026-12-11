@@ -8,6 +8,7 @@ package common
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"strconv"
 	"unicode"
@@ -146,13 +147,14 @@ func NewFootnote(ref []byte) *Footnote {
 // (PHP Markdown Extra) text.
 type FootnoteList struct {
 	ast.BaseBlock
-	Count int
+	refs map[string]*Footnote
+	used []*Footnote
 }
 
 // Dump implements Node.Dump.
 func (n *FootnoteList) Dump(source []byte, level int) {
 	m := map[string]string{}
-	m["Count"] = strconv.Itoa(n.Count)
+	m["Count"] = strconv.Itoa(len(n.used))
 	ast.DumpHelper(n, source, level, m, nil)
 }
 
@@ -166,9 +168,7 @@ func (n *FootnoteList) Kind() ast.NodeKind {
 
 // NewFootnoteList returns a new FootnoteList node.
 func NewFootnoteList() *FootnoteList {
-	return &FootnoteList{
-		Count: 0,
-	}
+	return &FootnoteList{refs: map[string]*Footnote{}}
 }
 
 var footnoteListKey = parser.NewContextKey()
@@ -190,7 +190,7 @@ func (b *footnoteBlockParser) Trigger() []byte {
 func (b *footnoteBlockParser) Open(parent ast.Node, reader text.Reader, pc parser.Context) (ast.Node, parser.State) {
 	line, segment := reader.PeekLine()
 	pos := pc.BlockOffset()
-	if pos < 0 || line[pos] != '[' {
+	if pos < 0 || line[pos] != '[' || parent.Kind() == KindFootnote {
 		return nil, parser.NoChildren
 	}
 	pos++
@@ -246,6 +246,8 @@ func (b *footnoteBlockParser) Close(node ast.Node, reader text.Reader, pc parser
 	}
 	node.Parent().RemoveChild(node.Parent(), node)
 	list.AppendChild(list, node)
+	footnote := node.(*Footnote) //nolint:forcetypeassert // this parser only opens *Footnote nodes
+	list.refs[string(footnote.Ref)] = cmp.Or(list.refs[string(footnote.Ref)], footnote)
 }
 
 func (b *footnoteBlockParser) CanInterruptParagraph() bool {
@@ -278,50 +280,40 @@ func (s *footnoteParser) Parse(parent ast.Node, block text.Reader, pc parser.Con
 	if len(line) > 0 && line[0] == '!' {
 		pos++
 	}
-	if pos >= len(line) || line[pos] != '^' {
+	if pos+1 >= len(line) || line[pos-1] != '[' || line[pos] != '^' { // avoid rescanning the line for unrelated "!" characters
+		return nil
+	}
+	list, _ := pc.Get(footnoteListKey).(*FootnoteList)
+	if list == nil {
 		return nil
 	}
 	pos++
-	if pos >= len(line) {
-		return nil
-	}
-	open := pos
 	closure := util.FindClosure(line[pos:], '[', ']', false, false) //nolint:staticcheck // deprecated function
 	if closure < 0 {
 		return nil
 	}
 	closes := pos + closure
-	value := block.Value(text.NewSegment(segment.Start+open, segment.Start+closes))
+	value := block.Value(text.NewSegment(segment.Start+pos, segment.Start+closes))
 	block.Advance(closes + 1)
 
-	list, _ := pc.Get(footnoteListKey).(*FootnoteList)
-	if list == nil {
+	footnote := list.refs[string(value)]
+	if footnote == nil {
 		return nil
 	}
-	index := 0
-	name := []byte{}
-	for def := list.FirstChild(); def != nil; def = def.NextSibling() {
-		d := def.(*Footnote) //nolint:forcetypeassert // a FootnoteList only holds *Footnote children
-		if bytes.Equal(d.Ref, value) {
-			if d.Index < 0 {
-				list.Count++
-				d.Index = list.Count
-				val := CleanValue(d.Name)
-				if len(val) == 0 {
-					val = []byte(strconv.Itoa(d.Index))
-				}
-				d.Name = pc.IDs().Generate(val, KindFootnote)
-			}
-			index = d.Index
-			name = d.Name
-			break
+	if footnote.Index < 0 {
+		list.used = append(list.used, footnote)
+		footnote.Index = len(list.used)
+		val := CleanValue(footnote.Name)
+		if len(val) == 0 {
+			val = []byte(strconv.Itoa(footnote.Index))
 		}
+		footnote.Name = pc.IDs().Generate(val, KindFootnote)
 	}
-	if index == 0 {
-		return nil
+	if line[0] == '!' {
+		ast.MergeOrAppendTextSegment(parent, text.NewSegment(segment.Start, segment.Start+1))
 	}
 
-	return NewFootnoteLink(index, name)
+	return NewFootnoteLink(footnote.Index, footnote.Name)
 }
 
 type footnoteASTTransformer struct{}
@@ -340,27 +332,16 @@ func (a *footnoteASTTransformer) Transform(node *ast.Document, reader text.Reade
 		return
 	}
 	pc.Set(footnoteListKey, nil)
-	for footnote := list.FirstChild(); footnote != nil; {
-		container := footnote
-		next := footnote.NextSibling()
+	list.RemoveChildren(list)
+	for _, footnote := range list.used {
+		var container ast.Node = footnote
 		if fc := container.LastChild(); fc != nil && ast.IsParagraph(fc) {
 			container = fc
 		}
-		footnoteNode := footnote.(*Footnote) //nolint:forcetypeassert // a FootnoteList only holds *Footnote children
-		if footnoteNode.Index < 0 {
-			list.RemoveChild(list, footnote)
-		} else {
-			container.AppendChild(container, NewFootnoteBackLink(footnoteNode.Index, footnoteNode.Name))
-		}
-		footnote = next
+		container.AppendChild(container, NewFootnoteBackLink(footnote.Index, footnote.Name))
+		list.AppendChild(list, footnote)
 	}
-	list.SortChildren(func(n1, n2 ast.Node) int {
-		if n1.(*Footnote).Index < n2.(*Footnote).Index { //nolint:forcetypeassert // a FootnoteList only holds *Footnote children
-			return -1
-		}
-		return 1
-	})
-	if list.Count <= 0 {
+	if len(list.used) == 0 {
 		list.Parent().RemoveChild(list.Parent(), list)
 		return
 	}

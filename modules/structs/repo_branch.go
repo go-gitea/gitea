@@ -85,8 +85,8 @@ type BranchProtection struct {
 // CreateBranchProtectionOption options for creating a branch protection
 type CreateBranchProtectionOption struct {
 	// Deprecated: true
-	BranchName              string   `json:"branch_name"`
-	RuleName                string   `json:"rule_name"`
+	BranchName              string   `json:"branch_name" binding:"MaxSize(255)"`
+	RuleName                string   `json:"rule_name" binding:"MaxSize(255)"`
 	Priority                int64    `json:"priority"`
 	EnablePush              bool     `json:"enable_push"`
 	EnablePushWhitelist     bool     `json:"enable_push_whitelist"`

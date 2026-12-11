@@ -33,7 +33,7 @@ func GetTreeBySHA(ctx context.Context, repo *repo_model.Repository, gitRepo *git
 	tree.URL = repo.APIURL(ctx) + "/git/trees/" + url.PathEscape(tree.SHA)
 	var entries git.Entries
 	if recursive {
-		entries, err = gitTree.ListEntriesRecursiveWithSize(ctx, gitRepo)
+		entries, tree.Truncated, err = gitTree.ListEntriesRecursiveWithSizeLimit(ctx, gitRepo, 100*1000, 7*1024*1024) // GitHub's limit for recursive trees
 	} else {
 		entries, err = gitTree.ListEntries(ctx, gitRepo)
 	}
@@ -53,10 +53,11 @@ func GetTreeBySHA(ctx context.Context, repo *repo_model.Repository, gitRepo *git
 	tree.TotalCount = len(entries)
 	rangeStart := perPage * (page - 1) // int might overflow
 	if rangeStart < 0 || rangeStart >= len(entries) {
+		tree.Truncated = false
 		return tree, nil
 	}
 	rangeEnd := min(rangeStart+perPage, len(entries))
-	tree.Truncated = rangeEnd < len(entries)
+	tree.Truncated = tree.Truncated || rangeEnd < len(entries)
 	tree.Entries = make([]api.GitEntry, rangeEnd-rangeStart)
 	for e := rangeStart; e < rangeEnd; e++ {
 		i := e - rangeStart

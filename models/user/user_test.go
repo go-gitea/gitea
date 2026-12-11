@@ -87,6 +87,16 @@ func TestUserEmails(t *testing.T) {
 			})
 		}
 
+		t.Run("ManyEmails", func(t *testing.T) {
+			emails := []string{"user2@" + setting.Service.NoReplyAddress}
+			for i := range 32767 {
+				emails = append(emails, fmt.Sprintf("u%d@%s", i, setting.Service.NoReplyAddress))
+			}
+			m, err := user_model.GetUsersByEmails(t.Context(), emails)
+			require.NoError(t, err)
+			assert.NotNil(t, m.GetByEmail(emails[0]))
+		})
+
 		t.Run("NoReplyConflict", func(t *testing.T) {
 			setting.Service.NoReplyAddress = "example.com"
 			testGetUserByEmail(t, "user1-2@example.COM", 1)
@@ -302,6 +312,10 @@ func TestCreateUserEmailAlreadyUsed(t *testing.T) {
 	err := user_model.CreateUser(t.Context(), user, &user_model.Meta{})
 	assert.Error(t, err)
 	assert.True(t, user_model.IsErrEmailAlreadyUsed(err))
+
+	defer test.MockVariableValue(&setting.Service.NoReplyAddress, "noreply.gitea.internal")()
+	user.Email = "user2@noreply.gitea.internal"
+	assert.True(t, user_model.IsErrEmailAlreadyUsed(user_model.CreateUser(t.Context(), user, &user_model.Meta{})))
 }
 
 func TestCreateUserCustomTimestamps(t *testing.T) {
@@ -653,6 +667,9 @@ func TestCanCreateRepo(t *testing.T) {
 		assert.True(t, doerAdmin.CanCreateRepoIn(&user_model.User{ID: 2, NumRepos: 10, MaxRepoCreation: noLimit}))
 		assert.False(t, doerActions.CanCreateRepoIn(&user_model.User{ID: 2, NumRepos: 10, MaxRepoCreation: noLimit}))
 		assert.False(t, doerAdmin.CanCreateRepoIn(doerActions))
+
+		defer test.MockVariableValue(&setting.Repository.AllowForkWithoutMaximumLimit, true)()
+		assert.False(t, doerActions.CanForkRepoIn(doerNormal))
 	})
 
 	t.Run("GlobalLimit50", func(t *testing.T) {

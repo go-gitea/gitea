@@ -94,6 +94,8 @@ func TestRenderRepoComment(t *testing.T) {
 				assert.Equalf(t, template.HTML("second line"), ut.RenderCommitBody(tt.msg, mockRepo), "RenderCommitBody(%v, %v)", tt.msg, nil)
 			})
 		}
+		assert.Equal(t, template.HTML(strings.Repeat("界", (CommitMessageBodyDisplayLimit-len("…"))/len("界"))+"…"),
+			ut.RenderCommitBody("subject\n"+strings.Repeat("界", CommitMessageBodyDisplayLimit/len("界")+1), mockRepo))
 
 		expected := `/just/a/path.bin
 <a href="https://example.com/file.bin">https://example.com/file.bin</a>
@@ -277,8 +279,8 @@ func TestRenderPackageMarkdown(t *testing.T) {
 		assert.Equal(t, expected, strings.TrimSpace(string(rendered)))
 	})
 
-	t.Run("LinkedRepoWithEmptyDirectory", func(t *testing.T) {
-		rendered := ut.RenderPackageMarkdown("[docs](docs/getting-started.md)", mockRepo, "")
+	t.Run("OversizedDirectory", func(t *testing.T) {
+		rendered := ut.RenderPackageMarkdown("[docs](docs/getting-started.md)", mockRepo, strings.Repeat("é", 128))
 		expected := `<div class="markup markdown"><p><a href="/user13/repo11/src/branch/main/docs/getting-started.md" rel="nofollow">docs</a></p>
 </div>`
 		assert.Equal(t, expected, strings.TrimSpace(string(rendered)))
@@ -289,6 +291,10 @@ func TestRenderPackageMarkdown(t *testing.T) {
 		expected := `<div class="markup markdown"><p><a href="/docs/getting-started.md" rel="nofollow">docs</a></p>
 </div>`
 		assert.Equal(t, expected, strings.TrimSpace(string(rendered)))
+	})
+
+	t.Run("Truncated", func(t *testing.T) {
+		assert.NotContains(t, string(ut.RenderPackageMarkdown(strings.Repeat("a", 1024*1024)+"tail", nil)), "tail")
 	})
 }
 

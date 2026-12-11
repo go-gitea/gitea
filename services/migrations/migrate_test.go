@@ -90,8 +90,8 @@ func TestIsMigrateURLAllowedForServiceLocalPath(t *testing.T) {
 
 func TestMigrateRepositoryIssueData(t *testing.T) {
 	for repoComments, want := range map[bool][]string{
-		false: {"issues [1 2]", "comments [1 2]", "issues [3]", "comments [3]", "pulls [4]", "comments [4]", "reviews [4]", "sync branches"},
-		true:  {"issues [1 2]", "issues [3]", "pulls [4]", "reviews [4]", "sync branches", "comments [1]", "comments [4]"},
+		false: {"issues [1 2]", "comments [1 2]", "issues [3]", "comments [3]", "pulls [4]", "comments [4]", "reviews [4]"},
+		true:  {"issues [1 2]", "issues [3]", "pulls [4]", "reviews [4]", "comments [1]", "comments [4]"},
 	} {
 		migration := &issueMigration{repoComments: repoComments}
 		assert.NoError(t, migrateRepositoryIssueData(t.Context(), migration, migration, base.MigrateOptions{Issues: true, PullRequests: true, Comments: true}, base.NilMessenger))
@@ -143,11 +143,6 @@ func (m *issueMigration) CreateComments(_ctx context.Context, comments ...*base.
 
 func (m *issueMigration) CreateReviews(_ctx context.Context, reviews ...*base.Review) error {
 	return recordMigrationCall(m, "reviews", reviews, func(review *base.Review) int64 { return review.IssueIndex })
-}
-
-func (m *issueMigration) SyncBranches(_ctx context.Context) error {
-	m.calls = append(m.calls, "sync branches")
-	return nil
 }
 
 func recordMigrationCall[Item any](migration *issueMigration, name string, items []Item, index func(Item) int64) error {

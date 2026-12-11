@@ -18,6 +18,7 @@ import (
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -296,7 +297,7 @@ func (pr *PullRequest) LoadRequestedReviewersTeams(ctx context.Context) error {
 	}
 
 	for _, review := range reviews {
-		if review.ReviewerTeamID != 0 {
+		if review.ReviewerTeam != nil { // nil if the team has been deleted
 			pr.RequestedReviewersTeams = append(pr.RequestedReviewersTeams, review.ReviewerTeam)
 		}
 	}
@@ -782,7 +783,7 @@ func HasEnoughApprovals(ctx context.Context, protectBranch *git_model.ProtectedB
 	return GetGrantedApprovalsCount(ctx, protectBranch, pr) >= protectBranch.RequiredApprovals
 }
 
-// GetGrantedApprovalsCount returns the number of granted approvals for pr. A granted approval must be authored by a user in an approval whitelist.
+// GetGrantedApprovalsCount returns the number of granted approvals for pr.
 func GetGrantedApprovalsCount(ctx context.Context, protectBranch *git_model.ProtectedBranch, pr *PullRequest) int64 {
 	sess := db.GetEngine(ctx).Where("issue_id = ?", pr.IssueID).
 		And("type = ?", ReviewTypeApprove).
@@ -791,13 +792,39 @@ func GetGrantedApprovalsCount(ctx context.Context, protectBranch *git_model.Prot
 	if protectBranch.IgnoreStaleApprovals {
 		sess = sess.And("stale = ?", false)
 	}
-	approvals, err := sess.Count(new(Review))
+	var approvals []struct {
+		ReviewerID       int64
+		OriginalAuthorID int64
+	}
+	if err := sess.Table("review").Cols("reviewer_id", "original_author_id").Find(&approvals); err != nil {
+		log.Error("GetGrantedApprovalsCount: %v", err)
+		return 0
+	}
+
+	reviewerIDs := make(container.Set[int64], len(approvals))
+	for _, approval := range approvals {
+		if approval.OriginalAuthorID == 0 {
+			reviewerIDs.Add(approval.ReviewerID)
+		}
+	}
+	reviewers, err := user_model.GetUsersMapByIDs(ctx, reviewerIDs.Values())
+	if err != nil {
+		log.Error("GetGrantedApprovalsCount: %v", err)
+		return 0
+	}
+	official, err := git_model.GetOfficialReviewerIDs(ctx, protectBranch, reviewers)
 	if err != nil {
 		log.Error("GetGrantedApprovalsCount: %v", err)
 		return 0
 	}
 
-	return approvals
+	var count int64
+	for _, approval := range approvals {
+		if approval.OriginalAuthorID != 0 || official.Contains(approval.ReviewerID) {
+			count++
+		}
+	}
+	return count
 }
 
 // MergeBlockedByRejectedReview returns true if merge is blocked by rejected reviews

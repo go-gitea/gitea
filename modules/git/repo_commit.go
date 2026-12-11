@@ -79,47 +79,9 @@ func (repo *Repository) parsePrettyFormatLogToList(ctx context.Context, logs []b
 	return commits, nil
 }
 
-func (repo *Repository) getCommitByPathWithID(ctx context.Context, id ObjectID, relpath string) (*Commit, error) {
-	// File name starts with ':' must be escaped.
-	if strings.HasPrefix(relpath, ":") {
-		relpath = `\` + relpath
-	}
-
-	stdout, _, runErr := gitcmd.NewCommand("log", "-1", prettyLogFormat).
-		AddDynamicArguments(id.String()).
-		AddDashesAndList(relpath).
-		WithRepo(repo).
-		RunStdString(ctx)
-	if runErr != nil {
-		return nil, runErr
-	}
-
-	id, err := NewIDFromString(stdout)
-	if err != nil {
-		return nil, err
-	}
-
-	return repo.getCommit(ctx, id)
-}
-
 // GetCommitByPath returns the last commit of relative path.
 func (repo *Repository) GetCommitByPath(ctx context.Context, relpath string) (*Commit, error) {
-	stdout, _, runErr := gitcmd.NewCommand("log", "-1", prettyLogFormat).
-		AddDashesAndList(relpath).
-		WithRepo(repo).
-		RunStdBytes(ctx)
-	if runErr != nil {
-		return nil, runErr
-	}
-
-	commits, err := repo.parsePrettyFormatLogToList(ctx, stdout)
-	if err != nil {
-		return nil, err
-	}
-	if len(commits) == 0 {
-		return nil, ErrNotExist{ID: relpath}
-	}
-	return commits[0], nil
+	return repo.GetTreePathLatestCommit(ctx, "HEAD", relpath)
 }
 
 // commitsByRangeWithTime returns the specific page commits before current revision, with not, since, until support
@@ -148,20 +110,22 @@ func (repo *Repository) commitsByRangeWithTime(ctx context.Context, id ObjectID,
 	return repo.parsePrettyFormatLogToList(ctx, stdout)
 }
 
+// Git with PCRE can end --fixed-strings quoting early at a literal \E.
+var searchLiteralQuoter = strings.NewReplacer(`\`, `\\`, `.`, `\.`, `[`, `\[`, `*`, `\*`, `^`, `\^`, `$`, `\$`)
+
 func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts SearchCommitsOptions) ([]*Commit, error) {
 	// add common arguments to git command
 	addCommonSearchArgs := func(c *gitcmd.Command) {
-		// ignore case
-		c.AddArguments("-i")
+		c.AddArguments("-i", "--basic-regexp")
 
 		// add authors if present in search query
 		for _, v := range opts.Authors {
-			c.AddOptionFormat("--author=%s", v)
+			c.AddOptionFormat("--author=%s", searchLiteralQuoter.Replace(v))
 		}
 
 		// add committers if present in search query
 		for _, v := range opts.Committers {
-			c.AddOptionFormat("--committer=%s", v)
+			c.AddOptionFormat("--committer=%s", searchLiteralQuoter.Replace(v))
 		}
 
 		// add time constraints if present in search query
@@ -183,13 +147,10 @@ func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts Sea
 		cmd.AddArguments("--all")
 	}
 
-	// interpret search string keywords as string instead of regex
-	cmd.AddArguments("--fixed-strings")
-
 	// add remaining keywords from search string
 	// note this is done only for command created above
 	for _, v := range opts.Keywords {
-		cmd.AddOptionFormat("--grep=%s", v)
+		cmd.AddOptionFormat("--grep=%s", searchLiteralQuoter.Replace(v))
 	}
 
 	// search for commits matching given constraints and keywords in commit msg
@@ -198,33 +159,19 @@ func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts Sea
 	if err != nil {
 		return nil, err
 	}
-	if len(stdout) != 0 {
-		stdout = append(stdout, '\n')
-	}
-
-	// if there are any keywords (ie not committer:, author:, time:)
-	// then let's iterate over them
-	for _, v := range opts.Keywords {
-		// ignore anything not matching a valid sha pattern (TODO: the legacy min-length is pretty small, is it right or fine?)
-		if IsStringValidObjectID(id.Type(), v, 4) {
-			// create new git log command with 1 commit limit
-			hashCmd := gitcmd.NewCommand("log", "-1", prettyLogFormat)
-			// add previous arguments except for --grep and --all
-			addCommonSearchArgs(hashCmd)
-			// add keyword as <commit>
-			hashCmd.AddDynamicArguments(v)
-
-			// search with given constraints for commit matching sha hash of v
-			hashMatching, _, err := hashCmd.WithRepo(repo).RunStdBytes(ctx)
-			if err != nil || bytes.Contains(stdout, hashMatching) {
-				continue
+	if len(opts.Keywords) == 1 && IsStringValidObjectID(id.Type(), opts.Keywords[0], 4) {
+		hashCmd := gitcmd.NewCommand("log", "-1", "--no-walk", prettyLogFormat)
+		addCommonSearchArgs(hashCmd)
+		hashMatching, _, err := hashCmd.AddDynamicArguments(opts.Keywords[0]).WithRepo(repo).RunStdBytes(ctx)
+		if err == nil && !bytes.Contains(stdout, hashMatching) {
+			if len(stdout) != 0 {
+				stdout = append(stdout, '\n')
 			}
 			stdout = append(stdout, hashMatching...)
-			stdout = append(stdout, '\n')
 		}
 	}
 
-	return repo.parsePrettyFormatLogToList(ctx, bytes.TrimSuffix(stdout, []byte{'\n'}))
+	return repo.parsePrettyFormatLogToList(ctx, stdout)
 }
 
 // FileChangedBetweenCommits Returns true if the file changed between commit IDs id1 and id2
@@ -232,7 +179,7 @@ func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts Sea
 func (repo *Repository) FileChangedBetweenCommits(ctx context.Context, filename, id1, id2 string) (bool, error) {
 	stdout, _, err := gitcmd.NewCommand("diff", "--name-only", "-z").
 		AddDynamicArguments(id1, id2).
-		AddDashesAndList(filename).
+		AddDashesAndLiteralPaths(filename).
 		WithRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
@@ -273,7 +220,7 @@ func (repo *Repository) CommitsByFileAndRange(ctx context.Context, opts CommitsB
 	if opts.Not != "" {
 		gitCmd.AddOptionValues("--not", opts.Not)
 	}
-	gitCmd.AddDashesAndList(opts.File)
+	gitCmd.AddDashesAndLiteralPaths(opts.File)
 
 	stdoutReader, stdoutReaderClose := gitCmd.MakeStdoutPipe()
 	defer stdoutReaderClose()
@@ -469,6 +416,9 @@ func getCommitBranchStart(ctx context.Context, repo RepositoryFacade, branch, en
 
 // GetRefCommitID returns the last commit ID string of given reference (branch or tag).
 func (repo *Repository) GetRefCommitID(ctx context.Context, name string) (string, error) {
+	if !IsValidRevision(name) {
+		return "", ErrNotExist{name, ""}
+	}
 	batch, cancel, err := repo.CatFileBatch()
 	if err != nil {
 		return "", err
@@ -571,19 +521,9 @@ func (repo *Repository) ConvertToGitID(ctx context.Context, ref string) (ObjectI
 			return id, nil
 		}
 	}
-
-	batch, cancel, err := repo.CatFileBatch()
+	id, err := repo.GetRefCommitID(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
-	defer cancel()
-	info, err := batch.QueryInfo(ref)
-	if err != nil {
-		if IsErrNotExist(err) {
-			return nil, ErrNotExist{ref, ""}
-		}
-		return nil, err
-	}
-
-	return MustIDFromString(info.ID), nil
+	return MustIDFromString(id), nil
 }

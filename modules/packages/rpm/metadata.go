@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/validation"
 )
@@ -300,4 +301,47 @@ type UpdatePackage struct {
 	Src      string `xml:"src,attr" json:"src"`
 	Version  string `xml:"version,attr" json:"version"`
 	Filename string `xml:"filename" json:"filename"`
+}
+
+type UpdateMerger struct {
+	Update      *Update
+	collections map[string]*Collection
+	packages    container.Set[[5]string]
+}
+
+// NewUpdateMerger takes ownership of the update and its package lists.
+func NewUpdateMerger(u *Update) *UpdateMerger {
+	return &UpdateMerger{Update: u}
+}
+
+func (m *UpdateMerger) indexCollection(coll *Collection) {
+	m.collections[coll.Short] = coll
+	for _, pkg := range coll.Packages {
+		m.packages.Add([5]string{coll.Short, pkg.Name, pkg.Version, pkg.Release, pkg.Arch})
+	}
+}
+
+func (m *UpdateMerger) MergePkgList(pkgList []*Collection) {
+	if m.collections == nil {
+		m.collections = make(map[string]*Collection, len(m.Update.PkgList))
+		m.packages = container.Set[[5]string]{}
+		for _, coll := range m.Update.PkgList {
+			if _, ok := m.collections[coll.Short]; !ok {
+				m.indexCollection(coll)
+			}
+		}
+	}
+	for _, newColl := range pkgList {
+		existing, ok := m.collections[newColl.Short]
+		if !ok {
+			m.Update.PkgList = append(m.Update.PkgList, newColl)
+			m.indexCollection(newColl)
+			continue
+		}
+		for _, newPkg := range newColl.Packages {
+			if m.packages.Add([5]string{newColl.Short, newPkg.Name, newPkg.Version, newPkg.Release, newPkg.Arch}) {
+				existing.Packages = append(existing.Packages, newPkg)
+			}
+		}
+	}
 }

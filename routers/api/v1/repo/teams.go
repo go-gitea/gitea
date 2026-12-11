@@ -48,6 +48,13 @@ func ListTeams(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
+	if len(teams) > 0 && !ctx.Repo.Permission.IsAdmin() {
+		teams, err = organization.FilterVisibleRepoTeams(ctx, ctx.Repo.Owner, ctx.Doer, teams)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	}
 
 	apiTeams, err := convert.ToTeams(ctx, teams, false)
 	if err != nil {
@@ -96,8 +103,13 @@ func IsTeam(ctx *context.APIContext) {
 	if team == nil {
 		return
 	}
+	canRead, err := canReadTeamMeta(ctx, team)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
 
-	if repo_service.HasRepository(ctx, team, ctx.Repo.Repository.ID) {
+	if canRead && repo_service.HasRepository(ctx, team, ctx.Repo.Repository.ID) {
 		apiTeam, err := convert.ToTeam(ctx, team)
 		if err != nil {
 			ctx.APIErrorInternal(err)
@@ -216,11 +228,21 @@ func canChangeOrgRepoTeam(ctx *context.APIContext) bool {
 	return true
 }
 
+func canReadTeamMeta(ctx *context.APIContext, team *organization.Team) (bool, error) {
+	if ctx.Repo.Permission.IsAdmin() { // Repo admins see teams in collaboration settings.
+		return true, nil
+	}
+	if isMemberOrOwner, err := team.IsMemberOrOrgOwner(ctx, ctx.Doer); err != nil || isMemberOrOwner {
+		return isMemberOrOwner, err
+	}
+	return team.CanNonMemberReadMeta(ctx, ctx.Repo.Owner, ctx.Doer)
+}
+
 func getTeamByParam(ctx *context.APIContext) *organization.Team {
 	team, err := organization.GetTeam(ctx, ctx.Repo.Owner.ID, ctx.PathParam("team"))
 	if err != nil {
 		if organization.IsErrTeamNotExist(err) {
-			ctx.APIError(http.StatusNotFound, err.Error())
+			ctx.APIErrorNotFound()
 			return nil
 		}
 		ctx.APIErrorInternal(err)

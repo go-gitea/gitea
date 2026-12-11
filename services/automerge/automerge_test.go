@@ -6,6 +6,8 @@ package automerge
 import (
 	"testing"
 
+	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
@@ -13,6 +15,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/automergequeue"
 	issue_service "gitea.dev/services/issue"
 	notify_service "gitea.dev/services/notify"
@@ -79,4 +82,9 @@ func TestAutoMergeDisabledOrCanceled(t *testing.T) {
 	poster := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: pr.Issue.PosterID})
 	require.NoError(t, CancelScheduledAutoMerge(t.Context(), poster, pr, access_model.Permission{}))
 	unittest.AssertNotExistsBean(t, &pull_model.AutoMerge{PullID: pr.ID})
+
+	actionsUser := user_model.NewActionsUser()
+	require.NoError(t, ScheduleAutoMerge(t.Context(), actionsUser, pr, repo_model.MergeStyleMerge, "title", false))
+	require.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch, ProtectedBranchConfig: git_model.ProtectedBranchConfig{EnableMergeWhitelist: true, MergeWhitelistUserIDs: []int64{user_model.ActionsUserID}}}))
+	require.ErrorIs(t, CancelScheduledAutoMerge(t.Context(), actionsUser, pr, access_model.Permission{}), util.ErrPermissionDenied)
 }

@@ -6,6 +6,7 @@ package markup
 import (
 	"fmt"
 	"html/template"
+	"maps"
 	"strconv"
 	"strings"
 	"testing"
@@ -162,6 +163,10 @@ func TestRender_IssueIndexPattern2(t *testing.T) {
 	test("修复#1。见（#2）", "修复%s。见（%s）", "#", 1, 2)
 	test("「#3」と“#4”、#5～#6🎉", "「%s」と“%s”、%s～%s🎉", "#", 3, 4, 5, 6)
 	test("见 #7修复，#8", "见 #7修复，%s", "#", 8)
+
+	metas := maps.Clone(numericMetas)
+	metas["externalTrackerLinkFormat"] = "https://someurl.com/{user}/{repo}/{index}/{externalTrackerLinkFormat}"
+	testRenderIssueIndexPattern(t, "#1", link("https://someurl.com/someUser/someRepo/1/{externalTrackerLinkFormat}", "ref-issue ref-external-issue", "#1"), NewTestRenderContext(metas))
 }
 
 func TestRender_IssueIndexPattern3(t *testing.T) {
@@ -245,8 +250,13 @@ func TestRender_IssueIndexPattern5(t *testing.T) {
 		[]string{"123456", "123456"},
 		[]string{"123456:", "TEST-123456"},
 	)
+	test("a/b!1", "%s", `a/b!(\d+)`, []string{"1"}, []string{"a/b!1"})
 
 	testRenderIssueIndexPattern(t, "will not match", "will not match", NewTestRenderContext(regexpMetas))
+
+	metas := maps.Clone(regexpMetas)
+	metas["regexp"] = "("
+	testRenderIssueIndexPattern(t, "a/b!1", link("/a/b/pulls/1", "ref-issue", "a/b!1"), NewTestRenderContext(metas))
 }
 
 func TestRender_IssueIndexPattern_NoShortPattern(t *testing.T) {
@@ -382,4 +392,18 @@ func TestRegExp_shortLinkPattern(t *testing.T) {
 	for _, testCase := range falseTestCases {
 		assert.False(t, globalVars().shortLinkPattern.MatchString(testCase))
 	}
+}
+
+func TestPostProcessSizeLimit(t *testing.T) {
+	defer testModule.MockVariableValue(&setting.UI.MaxDisplayFileSize, 100)()
+	var out strings.Builder
+
+	ctx := NewTestRenderContext("/" + strings.Repeat("d", 100))
+	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat(`<a href="a"></a>`, 5)), &out), ErrRenderedContentTooLarge)
+	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(`<source srcset="`+strings.Repeat("a 1x, ", 40)+`">`), &out), ErrRenderedContentTooLarge)
+	assert.Less(t, ctx.postProcessSize, int64(400))
+	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat(">", 100)), &out), ErrRenderedContentTooLarge)
+	assert.Empty(t, out.String())
+	assert.NoError(t, postProcess(ctx, nil, strings.NewReader(`<picture><source srcset="a 1x, b 2x"></picture>`), &out))
+	assert.Contains(t, out.String(), `d/a 1x, /`)
 }

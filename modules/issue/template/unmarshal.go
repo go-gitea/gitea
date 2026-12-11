@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
+	"gitea.dev/modules/yamllimit"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -85,17 +86,15 @@ func unmarshalFromEntry(ctx context.Context, gitRepo *git.Repository, entry *git
 }
 
 func unmarshal(filename string, content []byte) (*api.IssueTemplate, error) {
-	it := &api.IssueTemplate{
-		FileName: filename,
-	}
+	decoded := struct {
+		*api.IssueTemplate `yaml:",inline"`
+		Description        yaml.Node `yaml:"description"`
+	}{IssueTemplate: &api.IssueTemplate{FileName: filename}}
+	it := decoded.IssueTemplate
 
-	// Compatible with treating description as about
-	compatibleTemplate := &struct {
-		About string `yaml:"description"`
-	}{}
-
-	if typ := it.Type(); typ == api.IssueTemplateTypeMarkdown {
-		if templateBody, err := markdown.ExtractMetadata(string(content), it); err != nil {
+	switch it.Type() {
+	case api.IssueTemplateTypeMarkdown:
+		if templateBody, err := markdown.ExtractMetadataBytes(content, &decoded); err != nil {
 			// The only thing we know here is that we can't extract metadata from the content,
 			// it's hard to tell if metadata doesn't exist or metadata isn't valid.
 			// There's an example template:
@@ -111,21 +110,11 @@ func unmarshal(filename string, content []byte) (*api.IssueTemplate, error) {
 			it.Name = path.Base(it.FileName) // paths in Git are always '/' separated - do not use filepath!
 			it.About = util.EllipsisDisplayString(it.Content, 80)
 		} else {
-			it.Content = templateBody
-			if it.About == "" {
-				if _, err := markdown.ExtractMetadata(string(content), compatibleTemplate); err == nil && compatibleTemplate.About != "" {
-					it.About = compatibleTemplate.About
-				}
-			}
+			it.Content = string(templateBody)
 		}
-	} else if typ == api.IssueTemplateTypeYaml {
-		if err := yaml.Unmarshal(content, it); err != nil {
+	case api.IssueTemplateTypeYaml:
+		if err := yamllimit.Unmarshal(content, yamllimit.MaxAliasExpansion, &decoded); err != nil {
 			return nil, fmt.Errorf("yaml unmarshal: %w", err)
-		}
-		if it.About == "" {
-			if err := yaml.Unmarshal(content, compatibleTemplate); err == nil && compatibleTemplate.About != "" {
-				it.About = compatibleTemplate.About
-			}
 		}
 		for i, v := range it.Fields {
 			// set default id value
@@ -140,6 +129,12 @@ func unmarshal(filename string, content []byte) (*api.IssueTemplate, error) {
 					v.Visible = append(v.Visible, api.IssueFormFieldVisibleContent)
 				}
 			}
+		}
+	}
+	if it.About == "" && !decoded.Description.IsZero() {
+		var description string
+		if err := decoded.Description.Decode(&description); err == nil {
+			it.About = description
 		}
 	}
 

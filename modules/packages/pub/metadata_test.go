@@ -11,6 +11,7 @@ import (
 
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -69,6 +70,11 @@ func TestParsePackage(t *testing.T) {
 		assert.ErrorIs(t, err, ErrPubspecFileTooLarge)
 	})
 
+	t.Run("MultiplePubspecFiles", func(t *testing.T) {
+		_, err := ParsePackage(bytes.NewReader(test.WriteTarEntries(gzip.NewWriter, [2]string{"pubspec.yaml", pubspecContent}, [2]string{"pubspec.yaml", ""}).Bytes()))
+		assert.NoError(t, err)
+	})
+
 	t.Run("InvalidPubspecFile", func(t *testing.T) {
 		data := createArchive(map[string]string{"pubspec.yaml": ""})
 
@@ -124,5 +130,10 @@ version: invalid`))
 		assert.Equal(t, repositoryURL, pp.Metadata.RepositoryURL)
 		assert.Equal(t, documentationURL, pp.Metadata.DocumentationURL)
 		assert.NotNil(t, pp.Metadata.Pubspec)
+	})
+
+	t.Run("Aliases", func(t *testing.T) {
+		_, err := ParsePubspecMetadata(strings.NewReader("name: &name dummy\nversion: 1.0.0\nignored: *name\n"))
+		assert.ErrorIs(t, err, util.ErrInvalidArgument)
 	})
 }

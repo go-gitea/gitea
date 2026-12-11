@@ -8,12 +8,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
@@ -121,6 +123,34 @@ func (t *Team) CanNonMemberReadMeta(ctx context.Context, org, doer *user_model.U
 	default:
 		return false, nil
 	}
+}
+
+func (t *Team) IsMemberOrOrgOwner(ctx context.Context, doer *user_model.User) (bool, error) {
+	if isOwner, err := IsOrganizationOwner(ctx, t.OrgID, doer.ID); err != nil || isOwner {
+		return isOwner, err
+	}
+	return IsTeamMember(ctx, t.OrgID, t.ID, doer.ID)
+}
+
+func FilterVisibleRepoTeams(ctx context.Context, org, doer *user_model.User, teams TeamList) (TeamList, error) {
+	if isOwner, err := IsOrganizationOwner(ctx, org.ID, doer.ID); err != nil || isOwner {
+		return teams, err
+	}
+
+	var teamIDs []int64
+	if err := db.GetEngine(ctx).Table("team_user").Cols("team_id").
+		Where("org_id = ? AND uid = ?", org.ID, doer.ID).Find(&teamIDs); err != nil {
+		return nil, err
+	}
+	memberTeamIDs := container.SetOf(teamIDs...)
+	orgVisible := HasOrgOrUserVisible(ctx, org, doer)
+	isOrgMember, err := IsOrganizationMember(ctx, org.ID, doer.ID)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(teams, func(team *Team) bool {
+		return !(memberTeamIDs.Contains(team.ID) || team.IsPublic() && orgVisible || team.IsLimited() && isOrgMember)
+	}), nil
 }
 
 func NormalizeTeamVisibility[T ~string](v T) structs.VisibleType {
