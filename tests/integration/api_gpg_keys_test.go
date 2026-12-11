@@ -9,11 +9,17 @@ import (
 	"strconv"
 	"testing"
 
+	asymkey_model "gitea.dev/models/asymkey"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/services/auth/source/ldap"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type makeRequestFunc func(testing.TB, *RequestWrapper, int) *httptest.ResponseRecorder
@@ -120,6 +126,24 @@ func TestGPGKeys(t *testing.T) {
 				tc.assert(t, branch.Commit.Verification.Verified)
 			})
 		}
+	})
+
+	t.Run("ExternallyManaged", func(t *testing.T) {
+		source := &auth_model.Source{Type: auth_model.LDAP, Name: "GPG directory", Cfg: &ldap.Source{AttributeGPGPublicKey: "gpgPublicKey"}}
+		require.NoError(t, auth_model.CreateSource(t.Context(), source))
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
+		user.LoginType, user.LoginSource = auth_model.LDAP, source.ID
+		require.NoError(t, user_model.UpdateUserCols(t.Context(), user, "login_type", "login_source"))
+		key := &asymkey_model.GPGKey{OwnerID: user.ID, LoginSourceID: source.ID, KeyID: "0000000000000042"}
+		require.NoError(t, db.Insert(t.Context(), key))
+		id := strconv.FormatInt(key.ID, 10)
+
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/settings/keys"), http.StatusOK)
+		AssertHTMLElement(t, NewHTMLParser(t, resp.Body), `button[disabled][data-url$="type=gpg&id=`+id+`"]`, 1)
+		resp = session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/keys/delete", map[string]string{"type": "gpg", "id": id}), http.StatusBadRequest)
+		assert.Contains(t, resp.Body.String(), "externally managed")
+		MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/user/gpg_keys/"+id).AddTokenAuth(tokenWithGPGKeyScope), http.StatusForbidden)
+		unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{ID: key.ID})
 	})
 }
 
