@@ -334,7 +334,7 @@ func SyncBranchesToDB(ctx context.Context, repo *repo_model.Repository, pusherID
 
 	wasEmpty, oldDefaultBranch := repo.IsEmpty, repo.DefaultBranch
 	err = db.WithTx(ctx, func(ctx context.Context) error {
-		if err := syncDefaultBranch(ctx, repo, gitRepo); err != nil {
+		if err := SyncDefaultBranch(ctx, repo, gitRepo); err != nil {
 			return err
 		}
 		dbBranches, err := git_model.GetBranches(ctx, repo.ID, branchNames, true)
@@ -420,17 +420,9 @@ func SyncBranchesToDB(ctx context.Context, repo *repo_model.Repository, pusherID
 	return nil
 }
 
-// SyncDefaultBranch picks a new default branch when the current one no longer exists in git
+// SyncDefaultBranch picks a new default branch when the current one no longer exists in git.
+// The caller must keep other branch syncs of the repository out, like SyncBranchesToDB does with its lock.
 func SyncDefaultBranch(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository) error {
-	releaser, err := globallock.Lock(ctx, fmt.Sprintf("repo_branch_sync_%d", repo.ID))
-	if err != nil {
-		return err
-	}
-	defer releaser()
-	return syncDefaultBranch(ctx, repo, gitRepo)
-}
-
-func syncDefaultBranch(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository) error {
 	freshRepo, err := repo_model.GetRepositoryByID(ctx, repo.ID) // read under the lock, another push may have changed it meanwhile
 	if err != nil {
 		return err
