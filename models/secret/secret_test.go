@@ -8,11 +8,69 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	actions_module "gitea.dev/modules/actions"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestGetSecretsOfTaskForkPullRequest(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+
+	repo := &repo_model.Repository{
+		ID:      4,
+		OwnerID: 1,
+		Units: []*repo_model.RepoUnit{{
+			RepoID: 4,
+			Type:   unit.TypeActions,
+			Config: &repo_model.ActionsConfig{},
+		}},
+	}
+	actionsCfg := repo.Units[0].ActionsConfig()
+
+	_, err := InsertEncryptedSecret(ctx, actions_model.BelongingScopeRepo(repo.ID), "DEPLOY_KEY", "s3cr3t", "")
+	require.NoError(t, err)
+
+	getSecrets := func(triggerEvent string) (map[string]string, error) {
+		task := &actions_model.ActionTask{
+			Token: "tok",
+			Job: &actions_model.ActionRunJob{
+				Run: &actions_model.ActionRun{
+					RepoID:            repo.ID,
+					Repo:              repo,
+					OwnerID:           repo.OwnerID,
+					IsForkPullRequest: true,
+					TriggerEvent:      triggerEvent,
+				},
+			},
+		}
+		return GetSecretsOfTask(ctx, task)
+	}
+
+	t.Run("PullRequestWithheldByDefault", func(t *testing.T) {
+		secrets, err := getSecrets(actions_module.GithubEventPullRequest)
+		require.NoError(t, err)
+		assert.NotContains(t, secrets, "DEPLOY_KEY")
+	})
+
+	t.Run("PullRequestSharedWhenOptedIn", func(t *testing.T) {
+		actionsCfg.AllowForkPullRequestSecrets = true
+		secrets, err := getSecrets(actions_module.GithubEventPullRequest)
+		require.NoError(t, err)
+		assert.Equal(t, "s3cr3t", secrets["DEPLOY_KEY"])
+	})
+
+	t.Run("PullRequestTargetAlwaysShares", func(t *testing.T) {
+		actionsCfg.AllowForkPullRequestSecrets = false
+		secrets, err := getSecrets(actions_module.GithubEventPullRequestTarget)
+		require.NoError(t, err)
+		assert.Equal(t, "s3cr3t", secrets["DEPLOY_KEY"])
+	})
+}
 
 func TestGetScopedSecretsForJob(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())

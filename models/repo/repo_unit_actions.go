@@ -91,6 +91,9 @@ type ActionsConfig struct {
 	MaxTokenPermissions *ActionsTokenPermissions `json:"max_token_permissions,omitempty"`
 	// OverrideOwnerConfig indicates if this repository should override the owner-level configuration (User or Org)
 	OverrideOwnerConfig bool `json:"override_owner_config,omitempty"`
+	// AllowForkPullRequestSecrets lets workflows triggered by a pull request from a fork read this repository's
+	// secrets. Off by default: a fork pull request runs code the repository owner has not reviewed yet.
+	AllowForkPullRequestSecrets bool `json:"allow_fork_pull_request_secrets,omitempty"`
 }
 
 func (cfg *ActionsConfig) EnableWorkflow(file string) {
