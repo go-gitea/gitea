@@ -628,6 +628,9 @@ func handleRefreshToken(ctx *context.Context, form forms.AccessTokenForm, server
 
 	// check if token got already used
 	if isRefreshTokenUsed(grant, token) {
+		if err := grant.RevokeRefreshTokens(ctx); err != nil {
+			log.Error("Failed to revoke refresh tokens for grant_id = %d: %v", grant.ID, err)
+		}
 		handleAccessTokenError(ctx, oauth2_provider.AccessTokenError{
 			ErrorCode:        oauth2_provider.AccessTokenErrorCodeUnauthorizedClient,
 			ErrorDescription: "token was already used",
