@@ -8320,7 +8320,7 @@
             "x-go-name": "MergeTitleField"
           },
           "merge_when_checks_succeed": {
-            "description": "Merge once branch protection requirements like required status checks and approvals are met. Other checks are not awaited.",
+            "description": "Merge once branch protection requirements like required status checks and approvals are met.\nNon-required checks are not awaited when required status contexts are configured. When branch\nprotection enables status checks with no required contexts, all reported statuses are awaited.\nIgnored for the \"manually-merged\" style.",
             "type": "boolean",
             "x-go-name": "MergeWhenChecksSucceed"
           }
