@@ -101,6 +101,7 @@ type ToCommitOptions struct {
 	Stat         bool
 	Verification bool
 	Files        bool
+	FileStatuses map[string]*git.CommitFileStatus
 }
 
 func ParseCommitOptions(ctx *ctx.APIContext) ToCommitOptions {
@@ -199,9 +200,13 @@ func ToCommit(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Rep
 
 	// Retrieve files affected by the commit
 	if opts.Files {
-		fileStatusSummary, err := git.GetCommitFileStatus(ctx, repo, commit.ID.String())
-		if err != nil {
-			return nil, err
+		fileStatusSummary := opts.FileStatuses[commit.ID.String()]
+		if fileStatusSummary == nil {
+			var err error
+			fileStatusSummary, err = git.GetCommitFileStatus(ctx, repo, commit.ID.String())
+			if err != nil {
+				return nil, err
+			}
 		}
 
 		affectedFileList := make([]*api.CommitAffectedFiles, 0, len(fileStatusSummary.Added)+len(fileStatusSummary.Removed)+len(fileStatusSummary.Modified))

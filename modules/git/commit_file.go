@@ -6,7 +6,10 @@ package git
 import (
 	"bufio"
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"strings"
 
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/log"
@@ -85,4 +88,88 @@ func GetCommitFileStatus(ctx context.Context, repo RepositoryFacade, commitID st
 
 	<-done
 	return fileStatus, nil
+}
+
+// GetCommitFileStatuses batches the same first-parent name-status queries for
+// already-resolved commits. NUL delimiters preserve unusual file names.
+func GetCommitFileStatuses(ctx context.Context, repo RepositoryFacade, commits []*Commit) (map[string]*CommitFileStatus, error) {
+	result := make(map[string]*CommitFileStatus, len(commits))
+	if len(commits) == 0 {
+		return result, nil
+	}
+	ids := make([]string, 0, len(commits))
+	expected := make(map[string]bool, len(commits))
+	for _, commit := range commits {
+		id := commit.ID.String()
+		if !expected[id] {
+			ids = append(ids, id)
+			expected[id] = true
+		}
+	}
+	cmd := gitcmd.NewCommand("log", "--no-walk=unsorted", "--name-status", "-m", "--first-parent", "--no-renames", "-z", "--format=%x00%H", "--stdin")
+	stdout, closeStdout := cmd.MakeStdoutPipe()
+	defer closeStdout()
+	cmd.WithStdinBytes(strings.Join(ids, "\n") + "\n").WithRepo(repo).WithPipelineFunc(func(gitcmd.Context) error { return parseCommitFileStatuses(stdout, expected, result) })
+	if err := cmd.RunWithStderr(ctx); err != nil {
+		return nil, err
+	}
+	if len(result) != len(expected) {
+		return nil, fmt.Errorf("expected file statuses for %d commits, got %d", len(expected), len(result))
+	}
+	return result, nil
+}
+
+func parseCommitFileStatuses(stdout io.Reader, expected map[string]bool, result map[string]*CommitFileStatus) error {
+	rd := bufio.NewReader(stdout)
+	readToken := func() (string, error) {
+		s, err := rd.ReadString('\x00')
+		if err != nil {
+			if errors.Is(err, io.EOF) && s != "" {
+				return "", io.ErrUnexpectedEOF
+			}
+			return "", err
+		}
+		return s[:len(s)-1], nil
+	}
+	var status *CommitFileStatus
+	for {
+		token, err := readToken()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if token == "" {
+			id, err := readToken()
+			if err != nil {
+				return err
+			}
+			if !expected[id] || result[id] != nil {
+				return errors.New("unexpected commit in name-status output")
+			}
+			status = NewCommitFileStatus()
+			result[id] = status
+			continue
+		}
+		modifier := strings.TrimPrefix(token, "\n")
+		if status == nil || modifier == "" {
+			return errors.New("invalid batched commit name-status output")
+		}
+		file, err := readToken()
+		if err != nil {
+			return err
+		}
+		if file == "" {
+			return errors.New("empty path in commit name-status output")
+		}
+		switch modifier[0] {
+		case 'A':
+			status.Added = append(status.Added, file)
+		case 'D':
+			status.Removed = append(status.Removed, file)
+		case 'M':
+			status.Modified = append(status.Modified, file)
+		}
+	}
 }

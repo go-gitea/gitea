@@ -294,10 +294,18 @@ func GetAllCommits(ctx *context.APIContext) {
 	pageCount := int(math.Ceil(float64(commitsCountTotal) / float64(listOptions.PageSize)))
 	userCache := make(map[string]*user_model.User)
 	apiCommits := make([]*api.Commit, len(commits))
+	toCommitOpts := convert.ParseCommitOptions(ctx)
+	if toCommitOpts.Files && len(commits) > 1 {
+		toCommitOpts.FileStatuses, err = git.GetCommitFileStatuses(ctx, ctx.Repo.Repository, commits)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	}
 
 	for i, commit := range commits {
 		// Create json struct
-		apiCommits[i], err = convert.ToCommit(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, commit, userCache, convert.ParseCommitOptions(ctx))
+		apiCommits[i], err = convert.ToCommit(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, commit, userCache, toCommitOpts)
 		if err != nil {
 			ctx.APIErrorInternal(err)
 			return

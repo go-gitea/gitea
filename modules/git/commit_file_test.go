@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestParseCommitFileStatus(t *testing.T) {
@@ -147,5 +148,42 @@ func TestGetCommitFileStatusMergesSha256(t *testing.T) {
 		assert.Equal(t, tc.expected.Added, commitFileStatus.Added)
 		assert.Equal(t, tc.expected.Removed, commitFileStatus.Removed)
 		assert.Equal(t, tc.expected.Modified, commitFileStatus.Modified)
+	}
+}
+
+func TestGetCommitFileStatusesBatch(t *testing.T) {
+	for _, test := range []struct {
+		repo string
+		ids  []string
+	}{
+		{"repo6_merge", []string{"022f4ce6214973e018f02bf363bf8a2e3691f699"}},
+		{"repo6_merge_sha256", []string{"d2e5609f630dd8db500f5298d05d16def282412e3e66ed68cc7d0833b29129a1", "da1ded40dc8e5b7c564171f4bf2fc8370487decfb1cb6a99ef28f3ed73d09172"}},
+	} {
+		t.Run(test.repo, func(t *testing.T) {
+			repo := mockRepository(test.repo)
+			commits := make([]*Commit, 0, len(test.ids))
+			for _, id := range test.ids {
+				commits = append(commits, &Commit{ID: MustIDFromString(id)})
+			}
+			batch, err := GetCommitFileStatuses(t.Context(), repo, commits)
+			require.NoError(t, err)
+			for _, id := range test.ids {
+				want, err := GetCommitFileStatus(t.Context(), repo, id)
+				require.NoError(t, err)
+				require.Equal(t, want, batch[id])
+			}
+		})
+	}
+}
+
+func TestParseCommitFileStatusesBoundaries(t *testing.T) {
+	result := map[string]*CommitFileStatus{}
+	expected := map[string]bool{"a": true, "b": true, "c": true}
+	require.NoError(t, parseCommitFileStatuses(strings.NewReader("\x00a\x00\nA\x00path\nwith\ttabs\x00\x00b\x00\x00c\x00\nD\x00a\x00"), expected, result))
+	require.Equal(t, []string{"path\nwith\ttabs"}, result["a"].Added)
+	require.Equal(t, NewCommitFileStatus(), result["b"])
+	require.Equal(t, []string{"a"}, result["c"].Removed)
+	for _, bad := range []string{"\x00unknown\x00", "\x00a\x00\nM\x00", "\x00a\x00\nM\x00truncated"} {
+		require.Error(t, parseCommitFileStatuses(strings.NewReader(bad), expected, map[string]*CommitFileStatus{}))
 	}
 }
