@@ -16,6 +16,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/json"
 	cargo_module "gitea.dev/modules/packages/cargo"
 	"gitea.dev/modules/setting"
@@ -231,10 +232,11 @@ type Config struct {
 	AuthRequired bool   `json:"auth-required"`
 }
 
-func BuildConfig(owner *user_model.User, isPrivate bool) *Config {
+func BuildConfig(ctx context.Context, owner *user_model.User, isPrivate bool) *Config {
+	baseURL := httplib.GuessCurrentAppURL(ctx) + "api/packages/" + owner.Name + "/cargo"
 	return &Config{
-		DownloadURL:  setting.AppURL + "api/packages/" + owner.Name + "/cargo/api/v1/crates",
-		APIURL:       setting.AppURL + "api/packages/" + owner.Name + "/cargo",
+		DownloadURL:  baseURL + "/api/v1/crates",
+		APIURL:       baseURL,
 		AuthRequired: isPrivate,
 	}
 }
@@ -247,7 +249,7 @@ func createOrUpdateConfigFile(ctx context.Context, repo *repo_model.Repository, 
 		"Initialize Cargo Config",
 		func(t *files_service.TemporaryUploadRepository) error {
 			var b bytes.Buffer
-			err := json.NewEncoder(&b).Encode(BuildConfig(owner, setting.Service.RequireSignInViewStrict || owner.Visibility != structs.VisibleTypePublic || repo.IsPrivate))
+			err := json.NewEncoder(&b).Encode(BuildConfig(ctx, owner, setting.Service.RequireSignInViewStrict || owner.Visibility != structs.VisibleTypePublic || repo.IsPrivate))
 			if err != nil {
 				return err
 			}

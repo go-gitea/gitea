@@ -193,9 +193,10 @@ func ViewPackageVersion(ctx *context.Context) {
 	ctx.Data["IsPackagesPage"] = true
 	ctx.Data["PackageDescriptor"] = pd
 
-	registryHostURL, err := url.Parse(httplib.GuessCurrentHostURL(ctx))
+	registryHostURL, err := url.Parse(httplib.GuessCurrentAppURL(ctx))
 	if err != nil {
-		registryHostURL, _ = url.Parse(setting.AppURL)
+		setting.PanicInDevOrTesting("Failed to parse guessed app URL: %v", err)
+		registryHostURL = &url.URL{Host: "invalid-registry-host"}
 	}
 	ctx.Data["PackageRegistryHost"] = registryHostURL.Host
 

@@ -14,9 +14,9 @@ import (
 	"unicode"
 
 	packages_model "gitea.dev/models/packages"
+	"gitea.dev/modules/httplib"
 	packages_module "gitea.dev/modules/packages"
 	pypi_module "gitea.dev/modules/packages/pypi"
-	"gitea.dev/modules/setting"
 	"gitea.dev/modules/validation"
 	"gitea.dev/routers/api/packages/helper"
 	"gitea.dev/services/context"
@@ -74,7 +74,7 @@ func PackageMetadata(ctx *context.Context) {
 		return strings.Compare(pds[i].Version.Version, pds[j].Version.Version) < 0
 	})
 
-	ctx.Data["RegistryURL"] = setting.AppURL + "api/packages/" + ctx.Package.Owner.Name + "/pypi"
+	ctx.Data["RegistryURL"] = httplib.GuessCurrentAppURL(ctx) + "api/packages/" + ctx.Package.Owner.Name + "/pypi"
 	ctx.Data["PackageDescriptor"] = pds[0]
 	ctx.Data["PackageDescriptors"] = pds
 	ctx.HTML(http.StatusOK, "api/packages/pypi/simple")
