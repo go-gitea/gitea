@@ -51,20 +51,16 @@ func LinkAccountToUser(ctx context.Context, authSourceID int64, user *user_model
 	audit.RecordAs(ctx, user, audit_model.UserExternalLoginAdd, user,
 		"external_id", externalLoginUser.ExternalID, "provider", externalLoginUser.Provider)
 
-	externalID := externalLoginUser.ExternalID
+	return updateMigrationsForGothUser(ctx, gothUser, user.ID)
+}
 
-	var tp structs.GitServiceType
-	for _, s := range structs.SupportedFullGitService {
-		if strings.EqualFold(s.Name(), gothUser.Provider) {
-			tp = s
-			break
+// updateMigrationsForGothUser hands content migrated from the gothUser's git service over to the user
+func updateMigrationsForGothUser(ctx context.Context, gothUser goth.User, userID int64) error {
+	for _, tp := range structs.SupportedFullGitService {
+		if strings.EqualFold(tp.Name(), gothUser.Provider) {
+			return UpdateMigrationsByType(ctx, tp, gothUser.UserID, userID)
 		}
 	}
-
-	if tp.Name() != "" {
-		return UpdateMigrationsByType(ctx, tp, externalID, user.ID)
-	}
-
 	return nil
 }
 
@@ -72,11 +68,12 @@ func LinkAccountToUser(ctx context.Context, authSourceID int64, user *user_model
 func EnsureLinkExternalToUser(ctx context.Context, authSourceID int64, user *user_model.User, gothUser goth.User) error {
 	externalLoginUser := toExternalLoginUser(authSourceID, user, gothUser)
 	inserted, err := user_model.EnsureLinkExternalToUser(ctx, externalLoginUser)
-	if inserted {
-		audit.RecordAs(ctx, user, audit_model.UserExternalLoginAdd, user,
-			"external_id", externalLoginUser.ExternalID, "provider", externalLoginUser.Provider)
+	if err != nil || !inserted {
+		return err
 	}
-	return err
+	audit.RecordAs(ctx, user, audit_model.UserExternalLoginAdd, user,
+		"external_id", externalLoginUser.ExternalID, "provider", externalLoginUser.Provider)
+	return updateMigrationsForGothUser(ctx, gothUser, user.ID)
 }
 
 // UpdateMigrationsByType updates all migrated repositories' posterid from gitServiceType to replace originalAuthorID to posterID
