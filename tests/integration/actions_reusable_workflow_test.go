@@ -613,16 +613,19 @@ jobs:
 			const caller = "on: push" + callerJobs + "    needs: plain_job\n" + localCall
 			cycleTarget := repo.FullName() + "/.gitea/workflows/nested/cycle.yaml@" + repo.DefaultBranch
 			testCreateFileInBranch(t, user2, repo, createFileInBranchOptions{}, map[string]string{
-				".gitea/workflows/missing.yaml":      caller + "absent.yml\n",
-				".gitea/workflows/invalid.yaml":      caller + "no-runs-on.yml\n",
-				".gitea/workflows/no-runs-on.yml":    "on: workflow_call\njobs: {inner: {steps: [{run: echo}]}}\n",
-				".gitea/workflows/workflow-cap.yaml": caller + "leaf.yml\n    cache-mode: write-only\n",
-				".gitea/workflows/leaf.yml":          "on: workflow_call\ncache-mode: read\njobs: {build: {runs-on: ubuntu-latest, cache-mode: write-only, steps: [{run: echo}]}}\n",
-				".gitea/workflows/relay.yml":         "on: workflow_call\njobs: {forward: {uses: ./.gitea/workflows/leaf.yml}}\n",
-				".gitea/workflows/job-cap.yaml":      "on: push\ncache-mode: read\njobs:\n  allow: {uses: ./.gitea/workflows/relay.yml, cache-mode: write}\n  inherit: {uses: ./.gitea/workflows/relay.yml}\n",
-				".gitea/workflows/direct-cycle.yaml": "on: [workflow_dispatch, workflow_call]\njobs:\n  call:\n" + localCall + "direct-cycle.yaml\n",
-				".gitea/workflows/nested/cycle.yaml": "on: [push, workflow_call]" + callerJobs + localCall + "cycle-relay.yml\n",
-				".gitea/workflows/cycle-relay.yml":   "on: workflow_call\njobs: {forward: {uses: " + cycleTarget + "}}\n",
+				".gitea/workflows/missing.yaml":                  caller + "absent.yml\n",
+				".gitea/workflows/invalid.yaml":                  caller + "no-runs-on.yml\n",
+				".gitea/workflows/no-runs-on.yml":                "on: workflow_call\njobs: {inner: {steps: [{run: echo}]}}\n",
+				".gitea/workflows/invalid-outputs.yaml":          caller + "bad-outputs.yml\n",
+				".gitea/workflows/dispatch-invalid-outputs.yaml": "on: workflow_dispatch\njobs:\n  call:\n" + localCall + "bad-outputs.yml\n",
+				".gitea/workflows/bad-outputs.yml":               "on:\n  workflow_call:\n    outputs:\n      commit: ${{ jobs.build.outputs.commit }}\njobs: {build: {runs-on: ubuntu-latest, steps: [{run: echo hello}]}}\n",
+				".gitea/workflows/workflow-cap.yaml":             caller + "leaf.yml\n    cache-mode: write-only\n",
+				".gitea/workflows/leaf.yml":                      "on: workflow_call\ncache-mode: read\njobs: {build: {runs-on: ubuntu-latest, cache-mode: write-only, steps: [{run: echo}]}}\n",
+				".gitea/workflows/relay.yml":                     "on: workflow_call\njobs: {forward: {uses: ./.gitea/workflows/leaf.yml}}\n",
+				".gitea/workflows/job-cap.yaml":                  "on: push\ncache-mode: read\njobs:\n  allow: {uses: ./.gitea/workflows/relay.yml, cache-mode: write}\n  inherit: {uses: ./.gitea/workflows/relay.yml}\n",
+				".gitea/workflows/direct-cycle.yaml":             "on: [workflow_dispatch, workflow_call]\njobs:\n  call:\n" + localCall + "direct-cycle.yaml\n",
+				".gitea/workflows/nested/cycle.yaml":             "on: [push, workflow_call]" + callerJobs + localCall + "cycle-relay.yml\n",
+				".gitea/workflows/cycle-relay.yml":               "on: workflow_call\njobs: {forward: {uses: " + cycleTarget + "}}\n",
 			})
 
 			req := NewRequestWithJSON(t, "POST", "/api/v1/repos/"+repo.FullName()+"/actions/workflows/direct-cycle.yaml/dispatches",
@@ -631,12 +634,27 @@ jobs:
 			assert.Contains(t, DecodeJSON(t, resp, &api.APIError{}).Message, `cycle detected: "./.gitea/workflows/direct-cycle.yaml"`)
 			unittest.AssertNotExistsBean(t, &actions_model.ActionRun{RepoID: repo.ID, WorkflowID: "direct-cycle.yaml"})
 
+			req = NewRequestWithJSON(t, "POST", "/api/v1/repos/"+repo.FullName()+"/actions/workflows/dispatch-invalid-outputs.yaml/dispatches",
+				&api.CreateActionWorkflowDispatch{Ref: repo.DefaultBranch}).AddTokenAuth(user2Token)
+			resp = MakeRequest(t, req, http.StatusUnprocessableEntity)
+			assert.Contains(t, DecodeJSON(t, resp, &api.APIError{}).Message, "on.workflow_call")
+
+			urlStr := fmt.Sprintf("/%s/%s/actions/run?workflow=%s", repo.OwnerName, repo.Name, "dispatch-invalid-outputs.yaml")
+			webReq := NewRequestWithValues(t, "POST", urlStr, map[string]string{"ref": "refs/heads/" + repo.DefaultBranch})
+			user2Session.MakeRequest(t, webReq, http.StatusSeeOther)
+			flashMsg := user2Session.GetCookieFlashMessage()
+			require.NotNil(t, flashMsg)
+			assert.Contains(t, flashMsg.ErrorMsg, "on.workflow_call")
+			unittest.AssertNotExistsBean(t, &actions_model.ActionRun{RepoID: repo.ID, WorkflowID: "dispatch-invalid-outputs.yaml"})
+
 			for workflowID, want := range map[string]string{
-				"missing.yaml":      "job call: read user2/invalid-callees@",
-				"invalid.yaml":      "job call: Error from called workflow ./.gitea/workflows/no-runs-on.yml: job inner: Required property is missing: runs-on",
-				"workflow-cap.yaml": "job call: Error from called workflow ./.gitea/workflows/leaf.yml: cache-mode: The workflow is requesting 'read', but is only allowed 'write-only'",
-				"job-cap.yaml":      "job inherit: Error from called workflow ./.gitea/workflows/relay.yml: job forward: Error from called workflow ./.gitea/workflows/leaf.yml: cache-mode: The nested job 'build' is requesting 'write-only', but is only allowed 'read'",
-				"nested/cycle.yaml": fmt.Sprintf("cycle detected: %q", cycleTarget),
+				"missing.yaml":         "job call: read user2/invalid-callees@",
+				"invalid.yaml":         "job call: Error from called workflow ./.gitea/workflows/no-runs-on.yml: job inner: Required property is missing: runs-on",
+				"invalid-outputs.yaml": "job call: Error from called workflow ./.gitea/workflows/bad-outputs.yml: on.workflow_call",
+				"bad-outputs.yml":      "on.workflow_call",
+				"workflow-cap.yaml":    "job call: Error from called workflow ./.gitea/workflows/leaf.yml: cache-mode: The workflow is requesting 'read', but is only allowed 'write-only'",
+				"job-cap.yaml":         "job inherit: Error from called workflow ./.gitea/workflows/relay.yml: job forward: Error from called workflow ./.gitea/workflows/leaf.yml: cache-mode: The nested job 'build' is requesting 'write-only', but is only allowed 'read'",
+				"nested/cycle.yaml":    fmt.Sprintf("cycle detected: %q", cycleTarget),
 			} {
 				assertInvalidWorkflowRun(t, repo.ID, workflowID, want)
 			}
