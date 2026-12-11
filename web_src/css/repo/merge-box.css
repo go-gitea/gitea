@@ -112,6 +112,10 @@
   }
 }
 
+.merge-box-blocked {
+  opacity: var(--opacity-disabled);
+}
+
 .merge-box-menu .item > .svg {
   align-self: flex-start;
   margin-top: 2px;

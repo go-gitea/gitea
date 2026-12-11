@@ -524,5 +524,56 @@ jobs:
 			MakeRequest(t, delReq, http.StatusNoContent)
 			unittest.AssertNotExistsBean(t, &actions_model.ActionScopedWorkflowSource{SourceRepoID: source.ID})
 		})
+
+		t.Run("Sources API", func(t *testing.T) {
+			listSources := func(t *testing.T, link, token string) []string {
+				resp := MakeRequest(t, NewRequest(t, "GET", link).AddTokenAuth(token), http.StatusOK)
+				res := DecodeJSON(t, resp, &api.ActionScopedWorkflowSourcesResponse{})
+				assert.Equal(t, strconv.FormatInt(res.TotalCount, 10), resp.Header().Get("X-Total-Count"))
+				names := make([]string, len(res.Entries))
+				for i, entry := range res.Entries {
+					names[i] = entry.Repository.FullName
+				}
+				return names
+			}
+
+			t.Run("org", func(t *testing.T) {
+				link := "/api/v1/orgs/org3/actions/scoped-workflows/sources"
+				ownerToken := getTokenForLoggedInUser(t, user2Session, auth_model.AccessTokenScopeWriteOrganization)
+				assert.Empty(t, listSources(t, link, ownerToken))
+
+				for range 2 { // adding an existing source succeeds without changes
+					MakeRequest(t, NewRequest(t, "PUT", link+"/repo3").AddTokenAuth(ownerToken), http.StatusNoContent)
+				}
+				assert.Equal(t, []string{"org3/repo3"}, listSources(t, link, ownerToken))
+
+				// repo1 belongs to user2, not to org3
+				MakeRequest(t, NewRequest(t, "PUT", link+"/repo1").AddTokenAuth(ownerToken), http.StatusNotFound)
+				memberToken := getUserToken(t, "user4", auth_model.AccessTokenScopeWriteOrganization)
+				MakeRequest(t, NewRequest(t, "PUT", link+"/repo5").AddTokenAuth(memberToken), http.StatusForbidden)
+				assert.Equal(t, []string{"org3/repo3"}, listSources(t, link, ownerToken))
+
+				MakeRequest(t, NewRequest(t, "DELETE", link+"/repo3").AddTokenAuth(ownerToken), http.StatusNoContent)
+				MakeRequest(t, NewRequest(t, "DELETE", link+"/repo3").AddTokenAuth(ownerToken), http.StatusNotFound)
+				assert.Empty(t, listSources(t, link, ownerToken))
+			})
+
+			t.Run("user", func(t *testing.T) {
+				link := "/api/v1/user/actions/scoped-workflows/sources"
+				MakeRequest(t, NewRequest(t, "PUT", link+"/repo1").AddTokenAuth(user2Token), http.StatusNoContent)
+				assert.Contains(t, listSources(t, link, user2Token), "user2/repo1")
+				MakeRequest(t, NewRequest(t, "DELETE", link+"/repo1").AddTokenAuth(user2Token), http.StatusNoContent)
+				assert.NotContains(t, listSources(t, link, user2Token), "user2/repo1")
+			})
+
+			t.Run("admin", func(t *testing.T) {
+				link := "/api/v1/admin/actions/scoped-workflows/sources"
+				adminToken := getUserToken(t, "user1", auth_model.AccessTokenScopeWriteAdmin)
+				MakeRequest(t, NewRequest(t, "PUT", link+"/org3/repo3").AddTokenAuth(adminToken), http.StatusNoContent)
+				assert.Contains(t, listSources(t, link, adminToken), "org3/repo3")
+				MakeRequest(t, NewRequest(t, "DELETE", link+"/org3/repo3").AddTokenAuth(adminToken), http.StatusNoContent)
+				assert.NotContains(t, listSources(t, link, adminToken), "org3/repo3")
+			})
+		})
 	})
 }

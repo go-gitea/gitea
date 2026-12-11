@@ -1468,7 +1468,6 @@
   "admin.config.lfs_root_path": "LFS Rotsökväg",
   "admin.config.log_file_root_path": "Sökväg för loggar",
   "admin.config.script_type": "Script-typ",
-  "admin.config.reverse_auth_user": "Motsatt autentiserings användare",
   "admin.config.ssh_config": "SSH-konfiguration",
   "admin.config.ssh_enabled": "Aktiverad",
   "admin.config.ssh_start_builtin_server": "Använd inbyggd Server",

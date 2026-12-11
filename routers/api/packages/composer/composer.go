@@ -12,10 +12,10 @@ import (
 
 	"gitea.dev/models/db"
 	packages_model "gitea.dev/models/packages"
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/optional"
 	packages_module "gitea.dev/modules/packages"
 	composer_module "gitea.dev/modules/packages/composer"
-	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers/api/packages/helper"
 	"gitea.dev/services/context"
@@ -40,7 +40,7 @@ func apiError(ctx *context.Context, status int, obj any) {
 
 // ServiceIndex displays registry endpoints
 func ServiceIndex(ctx *context.Context) {
-	resp := createServiceIndexResponse(setting.AppURL + "api/packages/" + ctx.Package.Owner.Name + "/composer")
+	resp := createServiceIndexResponse(httplib.GuessCurrentAppURL(ctx) + "api/packages/" + ctx.Package.Owner.Name + "/composer")
 
 	ctx.JSON(http.StatusOK, resp)
 }
@@ -76,7 +76,7 @@ func SearchPackages(ctx *context.Context) {
 
 	nextLink := ""
 	if len(pvs) == paginator.PageSize {
-		u, err := url.Parse(setting.AppURL + "api/packages/" + ctx.Package.Owner.Name + "/composer/search.json")
+		u, err := url.Parse(httplib.GuessCurrentAppURL(ctx) + "api/packages/" + ctx.Package.Owner.Name + "/composer/search.json")
 		if err != nil {
 			apiError(ctx, http.StatusInternalServerError, err)
 			return
@@ -147,7 +147,7 @@ func PackageMetadata(ctx *context.Context) {
 
 	resp := createPackageMetadataResponse(
 		ctx,
-		setting.AppURL+"api/packages/"+ctx.Package.Owner.Name+"/composer",
+		httplib.GuessCurrentAppURL(ctx)+"api/packages/"+ctx.Package.Owner.Name+"/composer",
 		pds,
 	)
 

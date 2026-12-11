@@ -5,14 +5,15 @@ package highlight
 
 import (
 	"path"
+	"slices"
 	"strings"
 	"sync"
 
 	"gitea.dev/modules/analyze"
 	"gitea.dev/modules/log"
 
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
+	"github.com/alecthomas/chroma/v3"
+	"github.com/alecthomas/chroma/v3/lexers"
 	"github.com/go-enry/go-enry/v2"
 )
 
@@ -22,8 +23,12 @@ const (
 	chromaLexerFallback = "fallback"
 )
 
+type lexerGlob struct {
+	pattern string
+	lexer   chroma.Lexer
+}
+
 // chromaLexers is fully managed by us to do fast lookup for chroma lexers by file name or language name
-// Don't use lexers.Get because it is very slow in many cases (iterate all rules, filepath glob match, etc.)
 var chromaLexers = sync.OnceValue(func() (ret struct {
 	conflictingExtLangMap   map[string]string
 	conflictingAliasLangMap map[string]string
@@ -31,10 +36,7 @@ var chromaLexers = sync.OnceValue(func() (ret struct {
 	lowerNameMap map[string]chroma.Lexer // lexer name (lang name) in lower-case
 	fileBaseMap  map[string]chroma.Lexer
 	fileExtMap   map[string]chroma.Lexer
-	fileParts    []struct {
-		part  string
-		lexer chroma.Lexer
-	}
+	fileGlobs    []lexerGlob
 },
 ) {
 	ret.lowerNameMap = make(map[string]chroma.Lexer)
@@ -53,7 +55,6 @@ var chromaLexers = sync.OnceValue(func() (ret struct {
 		".fs":      "FSharp",       // Forth
 		".gd":      "GDScript",     // GDScript3
 		".h":       "C",            // Objective-C
-		".hcl":     "Terraform",    // HCL
 		".hh":      "C++",          // HolyC
 		".inc":     "PHP",          // ObjectPascal, POVRay, SourcePawn, PHTML
 		".m":       "Objective-C",  // Matlab, Mathematica, Mason
@@ -67,6 +68,7 @@ var chromaLexers = sync.OnceValue(func() (ret struct {
 		".pl":      "Perl",         // Prolog, Raku
 		".pm":      "Perl",         // Promela, Raku
 		".pp":      "ObjectPascal", // Puppet
+		".rc":      "Plan 9 rc",    // XML (KDE "*ui.rc")
 		".s":       "ArmAsm",       // GAS
 		".S":       "ArmAsm",       // R, GAS
 		".service": "SYSTEMD",      // INI
@@ -79,12 +81,11 @@ var chromaLexers = sync.OnceValue(func() (ret struct {
 	}
 	// use widely used language names as the default mapping to resolve name alias conflict
 	ret.conflictingAliasLangMap = map[string]string{
-		"hcl": "HCL", // Terraform
-		"v":   "V",   // verilog
+		"v": "V", // verilog
 	}
 
 	isPlainPattern := func(key string) bool {
-		return !strings.ContainsAny(key, "*?[]") // only support simple patterns
+		return !strings.ContainsAny(key, "*?[]")
 	}
 
 	setFileNameMapWithLowerKey := func(m map[string]chroma.Lexer, key string, lexer chroma.Lexer) {
@@ -95,11 +96,11 @@ var chromaLexers = sync.OnceValue(func() (ret struct {
 		m[mapKeyLowerPrefix+strings.ToLower(key)] = lexer
 	}
 
-	processFileName := func(fileName string, lexer chroma.Lexer) bool {
+	processFileName := func(fileName string, lexer chroma.Lexer) {
 		if isPlainPattern(fileName) {
 			// full base name match
 			setFileNameMapWithLowerKey(ret.fileBaseMap, fileName, lexer)
-			return true
+			return
 		}
 		if strings.HasPrefix(fileName, "*") {
 			// ext name match: "*.js"
@@ -109,24 +110,13 @@ var chromaLexers = sync.OnceValue(func() (ret struct {
 				if presetName == "" || lexer.Config().Name == presetName {
 					setFileNameMapWithLowerKey(ret.fileExtMap, fileExt, lexer)
 				}
-				return true
+				return
 			}
 		}
 		if strings.HasSuffix(fileName, "*") {
-			// part match: "*.env.*"
-			filePart := strings.Trim(fileName, "*")
-			if isPlainPattern(filePart) {
-				ret.fileParts = append(ret.fileParts, struct {
-					part  string
-					lexer chroma.Lexer
-				}{
-					part:  filePart,
-					lexer: lexer,
-				})
-				return true
-			}
+			fileName = "*" + fileName // part match: "Dockerfile.*" also matches "web.Dockerfile.dev"
 		}
-		return false
+		ret.fileGlobs = append(ret.fileGlobs, lexerGlob{fileName, lexer})
 	}
 
 	expandGlobPatterns := func(patterns []string) []string {
@@ -166,18 +156,11 @@ var chromaLexers = sync.OnceValue(func() (ret struct {
 	}
 
 	// the main loop: build our lookup maps for lexers
-	for _, lexer := range lexers.GlobalLexerRegistry.Lexers {
+	for _, lexer := range lexers.All() {
 		cfg := lexer.Config()
 		processLexerNameAliases(lexer)
-		for _, s := range expandGlobPatterns(cfg.Filenames) {
-			if !processFileName(s, lexer) {
-				panic("unsupported file name pattern in lexer: " + s)
-			}
-		}
-		for _, s := range expandGlobPatterns(cfg.AliasFilenames) {
-			if !processFileName(s, lexer) {
-				panic("unsupported alias file name pattern in lexer: " + s)
-			}
+		for _, s := range expandGlobPatterns(slices.Concat(cfg.Filenames, cfg.AliasFilenames)) {
+			processFileName(s, lexer)
 		}
 	}
 
@@ -271,11 +254,11 @@ func detectChromaLexerByFileName(fileName, fileLang string) (_ chroma.Lexer, byL
 		}
 	}
 
-	// try file part match, for example: ".env.local" for "*.env.*"
+	// try glob match, for example: ".env.local" for ".env.*"
 	// it assumes that there must be a dot in filename (fileExt isn't empty)
-	for _, item := range chromaLexers().fileParts {
-		if strings.Contains(fileName, item.part) {
-			return item.lexer, false
+	for _, glob := range chromaLexers().fileGlobs {
+		if matched, _ := path.Match(glob.pattern, fileName); matched {
+			return glob.lexer, false
 		}
 	}
 	return lexers.Fallback, false
