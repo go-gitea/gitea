@@ -84,14 +84,6 @@ export async function apiCreateFiles(requestContext: APIRequestContext, owner: s
   }), 'apiCreateFiles');
 }
 
-/** Apply a git diff as one commit, e.g. to create files with a non-default mode. */
-export async function apiApplyPatch(requestContext: APIRequestContext, owner: string, repo: string, patch: string, {branch, newBranch}: {branch?: string; newBranch?: string} = {}) {
-  await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/diffpatch`, {
-    headers: apiHeaders(),
-    data: {branch, new_branch: newBranch, content: patch},
-  }), 'apiApplyPatch');
-}
-
 export async function apiCloseIssue(requestContext: APIRequestContext, owner: string, repo: string, issueIndex: number, {headers}: {headers?: Record<string, string>} = {}) {
   await apiRetry(() => requestContext.patch(`${baseUrl()}/api/v1/repos/${owner}/${repo}/issues/${issueIndex}`, {
     headers: headers || apiHeaders(),
