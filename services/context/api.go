@@ -88,6 +88,9 @@ func (ctx *APIContext) APIError(status int, msg string) {
 }
 
 func (ctx *APIContext) apiError(skip, status int, msg string) {
+	if status == http.StatusUnauthorized && ctx.Resp.Header().Get("WWW-Authenticate") == "" {
+		ctx.Resp.Header().Set("WWW-Authenticate", `Basic realm="Gitea API"`)
+	}
 	message := msg
 	if status == http.StatusInternalServerError {
 		log.ErrorWithSkip(skip+1, "APIError: %s", message)

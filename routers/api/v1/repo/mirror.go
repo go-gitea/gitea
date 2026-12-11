@@ -388,7 +388,7 @@ func HandleRemoteAddressError(ctx *context.APIContext, err error) {
 		case addrErr.IsURLError:
 			ctx.APIError(http.StatusBadRequest, "Invalid Url ")
 		case addrErr.IsPermissionDenied:
-			ctx.APIError(http.StatusUnauthorized, "Permission denied")
+			ctx.APIError(http.StatusForbidden, "Permission denied")
 		default:
 			ctx.APIError(http.StatusBadRequest, "Unknown error")
 		}

@@ -4,6 +4,8 @@
 package context
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"testing"
@@ -12,6 +14,25 @@ import (
 
 	"github.com/stretchr/testify/assert"
 )
+
+func TestAPIErrorUnauthorizedSetsWWWAuthenticate(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/orgs", nil)
+	resp := httptest.NewRecorder()
+	ctx := &APIContext{Base: NewBaseContextForTest(t, resp, req)}
+
+	ctx.APIError(http.StatusUnauthorized, "token is required")
+	assert.Equal(t, http.StatusUnauthorized, resp.Code)
+	assert.Equal(t, `Basic realm="Gitea API"`, resp.Header().Get("WWW-Authenticate"))
+
+	resp.Header().Set("WWW-Authenticate", `Bearer realm="Gitea OAuth2"`)
+	ctx.APIError(http.StatusUnauthorized, "token is required")
+	assert.Equal(t, `Bearer realm="Gitea OAuth2"`, resp.Header().Get("WWW-Authenticate"))
+
+	resp2 := httptest.NewRecorder()
+	ctx2 := &APIContext{Base: NewBaseContextForTest(t, resp2, req)}
+	ctx2.APIError(http.StatusForbidden, "forbidden")
+	assert.Empty(t, resp2.Header().Get("WWW-Authenticate"))
+}
 
 func TestGenAPILinks(t *testing.T) {
 	setting.AppURL = "http://localhost:3000/"
