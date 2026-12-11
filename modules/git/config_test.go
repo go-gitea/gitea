@@ -64,23 +64,23 @@ func TestGitConfig(t *testing.T) {
 
 func TestSyncGitConfig(t *testing.T) {
 	defer test.MockVariableValue(&setting.Git.HomePath, t.TempDir())()
-	const sparseFilterKey = "uploadpackfilter.sparse:oid.allow"
-	defer test.MockVariableValue(&setting.GitConfig.Options, map[string]string{sparseFilterKey: "false"})()
+	defer test.MockVariableValue(&setting.GitConfig.Options, map[string]string{})()
 	defer test.MockVariableValue(&GlobalConfig)()
 
+	assert.Empty(t, setting.GitConfig.Options)
 	assert.NoError(t, configSet(t.Context(), "gc.reflogExpire", "90"))
 	assert.NoError(t, syncGitConfig(t.Context()))
 	assert.True(t, gitConfigContains("commitGraph = true")) // builtin default config
 	assert.False(t, gitConfigContains("reflogExpire"))
 	assert.True(t, gitConfigContains("[uploadpackfilter \"sparse:oid\"]\n\tallow = false"))
 
+	defer test.MockVariableValue(&setting.Git.EnablePartialCloneSparseOid, true)()
 	setting.GitConfig.Options["sync-test.cfg-key-a"] = "CfgValA"
 	setting.GitConfig.Options["core.commitgraph"] = "false"
-	setting.GitConfig.Options[sparseFilterKey] = "true"
 	assert.NoError(t, syncGitConfig(t.Context()))
-	assert.True(t, gitConfigContains("[uploadpackfilter \"sparse:oid\"]\n\tallow = true"))
 	assert.True(t, gitConfigContains("[sync-test]"))
 	assert.True(t, gitConfigContains("cfg-key-a = CfgValA"))
 	assert.False(t, gitConfigContains("commitGraph"))        // builtin default config can be overridden
 	assert.True(t, gitConfigContains("commitgraph = false")) // git config key is case-insensitive
+	assert.True(t, gitConfigContains("[uploadpackfilter \"sparse:oid\"]\n\tallow = true"))
 }

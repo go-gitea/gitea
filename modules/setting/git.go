@@ -30,6 +30,7 @@ var Git = struct {
 	PullRequestPushMessage        bool
 	DisableCoreProtectNTFS        bool
 	DisablePartialClone           bool
+	EnablePartialCloneSparseOid   bool
 	DiffRenameSimilarityThreshold string
 	Timeout                       struct {
 		Migrate int
@@ -88,7 +89,6 @@ func loadGitFrom(rootCfg ConfigProvider) {
 	GitConfig.SetOption("diff.algorithm", "histogram")
 	GitConfig.SetOption("core.logAllRefUpdates", "true")
 	GitConfig.SetOption("maintenance.strategy", "gc") // git 2.54's push-time default "geometric" delays pushes and repacks concurrently with other writes
-	GitConfig.SetOption("uploadpackfilter.sparse:oid.allow", "false")
 
 	for _, key := range secGitConfig.Keys() {
 		GitConfig.SetOption(key.Name(), key.String())
