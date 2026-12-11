@@ -15,5 +15,5 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, l
 	return db.Authenticate(ctx, user, login, password)
 }
 
-// NB: Oauth2 does not implement LocalTwoFASkipper for password authentication
+// NB: the source's two-factor policy does not apply to password authentication
 // as its password authentication drops to db authentication
