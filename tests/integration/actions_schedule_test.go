@@ -313,6 +313,11 @@ jobs:
 		actionSchedule = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionSchedule{RepoID: repo.ID, Ref: git.RefNameFromBranch(defaultBranch).String(), CommitSHA: branch.CommitID})
 		scheduleSpec = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionScheduleSpec{RepoID: repo.ID, ScheduleID: actionSchedule.ID})
 		assert.Equal(t, expectedSpec, scheduleSpec.Spec)
+
+		// the sidebar marks the workflow as scheduled, with its cron in the tooltip
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/"+repo.FullName()+"/actions"), http.StatusOK)
+		tooltip, _ := NewHTMLParser(t, resp.Body).Find(`a[href*="workflow=actions-schedule.yml"] .octicon-clock`).Parent().Attr("data-tooltip-content")
+		assert.Contains(t, tooltip, "Scheduled: "+expectedSpec+", next run <relative-time")
 	})
 }
 

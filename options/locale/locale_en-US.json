@@ -4065,6 +4065,7 @@
   "actions.workflow.scope_owner": "Owner",
   "actions.workflow.scope_global": "Global",
   "actions.workflow.required": "Required",
+  "actions.workflow.scheduled": "Scheduled: %[1]s, next run %[2]s",
   "actions.workflow.scoped_required_cannot_disable": "This scoped workflow is required and cannot be disabled.",
   "actions.scoped_workflows": "Scoped Workflows",
   "actions.scoped_workflows.desc_org": "Register repositories as scoped-workflow sources. Workflow files under the scoped workflow directories of a source repository's default branch run on every repository of this organization, in that repository's own context.",
