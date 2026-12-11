@@ -137,4 +137,14 @@ REQUIRE_SIGNIN_VIEW = expensive
 	loadServiceFrom(cfg)
 	assert.False(t, Service.RequireSignInViewStrict)
 	assert.True(t, Service.BlockAnonymousAccessExpensive)
+	assert.Empty(t, Service.RequireSignInViewHeader)
+
+	cfg, err = NewConfigProviderFromData(`
+[service]
+REQUIRE_SIGNIN_VIEW_HEADER = X-Gitea-Require-Signin
+`)
+	assert.NoError(t, err)
+	loadServiceFrom(cfg)
+	assert.False(t, Service.RequireSignInViewStrict)
+	assert.Equal(t, "X-Gitea-Require-Signin", Service.RequireSignInViewHeader)
 }

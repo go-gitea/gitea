@@ -196,6 +196,33 @@ func TestRequireSignInView(t *testing.T) {
 		MakeRequest(t, req, http.StatusOK)
 		req = NewRequest(t, "GET", "/user2/repo1/raw/commit/65f1bf27bc3bf70f64657658635e66094edbcb4d/README.md")
 		MakeRequest(t, req, http.StatusOK)
+
+		// the header also applies on top of the expensive preset, for paths that are not on its list
+		defer test.MockVariableValue(&setting.Service.RequireSignInViewHeader, "X-Test-Require-Signin")()
+		defer test.MockVariableValue(&testWebRoutes, routers.NormalRoutes())()
+		MakeRequest(t, NewRequest(t, "GET", "/user2/repo1"), http.StatusOK)
+		MakeRequest(t, NewRequest(t, "GET", "/user2/repo1").SetHeader("X-Test-Require-Signin", "1"), http.StatusSeeOther)
+	})
+	t.Run("RequireSignInViewHeader", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Service.RequireSignInViewStrict, false)()
+		defer test.MockVariableValue(&setting.Service.BlockAnonymousAccessExpensive, false)()
+		defer test.MockVariableValue(&setting.Service.RequireSignInViewHeader, "X-Test-Require-Signin")()
+		defer test.MockVariableValue(&testWebRoutes, routers.NormalRoutes())()
+
+		// without the header, neither the expensive list nor the long-polling block is active
+		MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src/branch/master"), http.StatusOK)
+		MakeRequest(t, NewRequest(t, "GET", "/-/ws"), http.StatusUpgradeRequired)
+
+		// only the exact value "1" requires sign-in
+		req := NewRequest(t, "GET", "/user2/repo1/src/branch/master").SetHeader("X-Test-Require-Signin", "1")
+		resp := MakeRequest(t, req, http.StatusSeeOther)
+		assert.Equal(t, "/user/login?redirect_to=%2Fuser2%2Frepo1%2Fsrc%2Fbranch%2Fmaster", resp.Header().Get("Location"))
+		MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src/branch/master").SetHeader("X-Test-Require-Signin", "0"), http.StatusOK)
+
+		// the sign-in flow is never blocked, and signed-in users are not affected
+		MakeRequest(t, NewRequest(t, "GET", "/user/login").SetHeader("X-Test-Require-Signin", "1"), http.StatusOK)
+		session := loginUser(t, "user2")
+		session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src/branch/master").SetHeader("X-Test-Require-Signin", "1"), http.StatusOK)
 	})
 }
 
