@@ -15,6 +15,7 @@ import (
 
 	"gitea.dev/models/db"
 	packages_model "gitea.dev/models/packages"
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/jsonlimit"
 	packages_module "gitea.dev/modules/packages"
@@ -42,7 +43,7 @@ func GetRepositoryConfig(ctx *context.Context) {
 		groupParts = strings.Split(group, "/")
 	}
 
-	url := fmt.Sprintf("%sapi/packages/%s/rpm", setting.AppURL, ctx.Package.Owner.Name)
+	url := fmt.Sprintf("%sapi/packages/%s/rpm", httplib.GuessCurrentAppURL(ctx), ctx.Package.Owner.Name)
 
 	ctx.PlainText(http.StatusOK, `[gitea-`+strings.Join(append([]string{ctx.Package.Owner.LowerName}, groupParts...), "-")+`]
 name=`+strings.Join(append([]string{ctx.Package.Owner.Name, setting.AppName}, groupParts...), " - ")+`
