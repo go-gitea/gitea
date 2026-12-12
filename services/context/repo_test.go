@@ -4,6 +4,7 @@
 package context
 
 import (
+	"strings"
 	"testing"
 
 	repo_model "gitea.dev/models/repo"
@@ -25,4 +26,20 @@ func TestCompareHeadRef(t *testing.T) {
 	assert.Equal(t, "head-owner:my-branch", CompareHeadRef(baseRepo, diffOwner, "my-branch"))
 	setting.Repository.AllowForkIntoSameOwner = true
 	assert.Equal(t, "head-owner/head-repo:my-branch", CompareHeadRef(baseRepo, diffOwner, "my-branch"))
+}
+
+func TestGetRefNameFromPath(t *testing.T) {
+	lookups := 0
+	getRefNameFromPath(&Repository{}, strings.Repeat("/", 300)+strings.Repeat("a/", 300), func(_name string) bool {
+		lookups++
+		return false
+	})
+	assert.LessOrEqual(t, lookups, maxRefNameLengthInPath)
+
+	repo := &Repository{}
+	refName := strings.Repeat("é", maxRefNameLengthInPath-2) + "/x"
+	assert.Equal(t, refName, getRefNameFromPath(repo, "//"+refName+"/dir//file", func(candidate string) bool {
+		return candidate == refName
+	}))
+	assert.Equal(t, "dir//file", repo.TreePath)
 }

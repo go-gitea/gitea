@@ -67,7 +67,7 @@ func (c *LastCommitCache) GetCommitByPath(ctx context.Context, entryCommitID Obj
 		return lastCommit, err
 	}
 
-	lastCommit, err = c.repo.getCommitByPathWithID(ctx, entryCommitID, entryPath)
+	lastCommit, err = c.repo.GetTreePathLatestCommit(ctx, entryCommitIDStr, entryPath)
 	if err != nil {
 		return nil, err
 	}

@@ -98,6 +98,22 @@ func TestRepository_CommitQueries(t *testing.T) {
 				}
 			}
 		}},
+		{"TestSearchCommits", func(t *testing.T, bareRepo1 *Repository) {
+			commit, err := bareRepo1.GetCommit(t.Context(), "master")
+			require.NoError(t, err)
+			search := func(query string) []*Commit {
+				commits, err := commit.SearchCommits(t.Context(), bareRepo1, NewSearchCommitsOptions(query, false))
+				require.NoError(t, err)
+				return commits
+			}
+			assert.Empty(t, search("author:tr.s 8006ff9a"))
+			assert.Empty(t, search("committer:example 8006ff9a"))
+			assert.Empty(t, search("after:2018-04-19 8006ff9a"))
+			matches := search("8006ff9a")
+			require.Len(t, matches, 1)
+			assert.Equal(t, "8006ff9adbf0cb94da7dad9e537e53817f9fa5c0", matches[0].ID.String())
+			assert.Empty(t, search("8006ff9a nonexistent-keyword"))
+		}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			bareRepo1, err := OpenRepositoryLocal(t.Context(), filepath.Join(testReposDir, "repo1_bare"))
@@ -148,6 +164,13 @@ func TestCommitsByFileAndRange(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, commits, 1)
 	assert.False(t, hasMore)
+
+	commits, _, err = bareRepo1.CommitsByFileAndRange(t.Context(), CommitsByFileAndRangeOptions{Revision: "master", File: ":(glob)**/hello", Page: 1})
+	require.NoError(t, err)
+	assert.Empty(t, commits)
+
+	_, err = bareRepo1.GetCommitByPath(t.Context(), "*.txt")
+	assert.True(t, IsErrNotExist(err))
 
 	repoFollowRenameDir := filepath.Join(t.TempDir(), "repo.git")
 	require.NoError(t, gitcmd.NewCommand("init").AddDynamicArguments(repoFollowRenameDir).RunWithStderr(t.Context()))

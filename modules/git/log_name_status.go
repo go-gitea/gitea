@@ -33,11 +33,7 @@ func logNameStatusRepo(ctx context.Context, repo RepositoryFacade, head, treepat
 			}
 		}
 	}
-	// Use the :(literal) pathspec magic to handle edge cases with files named like ":file.txt" or "*.jpg"
-	for i, file := range files {
-		files[i] = ":(literal)" + file
-	}
-	cmd.AddDashesAndList(files...)
+	cmd.AddDashesAndLiteralPaths(files...)
 
 	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
 	ctx, ctxCancel := context.WithCancel(ctx)

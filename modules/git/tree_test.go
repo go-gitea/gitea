@@ -50,12 +50,19 @@ func Test_GetTreePathLatestCommit(t *testing.T) {
 	assert.NoError(t, err)
 	defer repo.Close()
 
-	commitID, err := repo.GetBranchCommitID(t.Context(), "master")
-	assert.NoError(t, err)
-	assert.Equal(t, "544d8f7a3b15927cddf2299b4b562d6ebd71b6a7", commitID)
+	head, err := repo.GetBranchCommit(t.Context(), "master")
+	require.NoError(t, err)
+	assert.Equal(t, "544d8f7a3b15927cddf2299b4b562d6ebd71b6a7", head.ID.String())
 
 	commit, err := repo.GetTreePathLatestCommit(t.Context(), "master", "blame.txt")
 	assert.NoError(t, err)
 	assert.NotNil(t, commit)
 	assert.Equal(t, "45fb6cbc12f970b04eacd5cd4165edd11c8d7376", commit.ID.String())
+
+	_, err = repo.GetTreePathLatestCommit(t.Context(), "master", "*.txt")
+	assert.True(t, IsErrNotExist(err))
+
+	repo.LastCommitCache.ttlFn = func() int64 { return -1 }
+	_, err = head.GetCommitByPath(t.Context(), repo, "*.txt")
+	assert.True(t, IsErrNotExist(err))
 }
