@@ -68,7 +68,7 @@ func Commits(ctx *context.Context) {
 	page := max(ctx.FormInt("page"), 1)
 
 	pageSize := ctx.FormInt("limit")
-	if pageSize <= 0 {
+	if pageSize <= 0 || pageSize > setting.Git.CommitsRangeSize {
 		pageSize = setting.Git.CommitsRangeSize
 	}
 

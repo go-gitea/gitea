@@ -94,6 +94,8 @@ func TestRenderRepoComment(t *testing.T) {
 				assert.Equalf(t, template.HTML("second line"), ut.RenderCommitBody(tt.msg, mockRepo), "RenderCommitBody(%v, %v)", tt.msg, nil)
 			})
 		}
+		assert.Equal(t, template.HTML(strings.Repeat("界", (CommitMessageBodyDisplayLimit-len("…"))/len("界"))+"…"),
+			ut.RenderCommitBody("subject\n"+strings.Repeat("界", CommitMessageBodyDisplayLimit/len("界")+1), mockRepo))
 
 		expected := `/just/a/path.bin
 <a href="https://example.com/file.bin">https://example.com/file.bin</a>
