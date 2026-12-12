@@ -11,7 +11,6 @@ import (
 	"time"
 
 	asymkey_model "gitea.dev/models/asymkey"
-	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	"gitea.dev/models/gituser"
 	repo_model "gitea.dev/models/repo"
@@ -88,6 +87,7 @@ func (graph *Graph) AddCommit(row, column int, flowID int64, data []byte) error 
 func (graph *Graph) LoadAndProcessCommits(ctx context.Context, repository *repo_model.Repository, gitRepo *git.Repository) error {
 	var err error
 	emailSet := make(container.Set[string])
+	commitIDs := make([]string, 0, len(graph.Commits))
 	memberCache := map[int64]bool{}
 
 	for _, c := range graph.Commits {
@@ -98,6 +98,7 @@ func (graph *Graph) LoadAndProcessCommits(ctx context.Context, repository *repo_
 		if err != nil {
 			return fmt.Errorf("GetCommit: %s Error: %w", c.Rev, err)
 		}
+		commitIDs = append(commitIDs, c.Commit.ID.String())
 		if c.Commit.Author != nil {
 			emailSet.Add(c.Commit.Author.Email)
 		}
@@ -109,6 +110,14 @@ func (graph *Graph) LoadAndProcessCommits(ctx context.Context, repository *repo_
 	emailUserMap, err := user_model.GetUsersByEmails(ctx, emailSet.Values())
 	if err != nil {
 		log.Error("GetUsersByEmails: %v", err)
+	}
+
+	var commitStatusMap map[string][]*git_model.CommitStatus
+	if len(commitIDs) > 0 {
+		commitStatusMap, err = git_model.GetLatestCommitStatusForRepoCommitIDs(ctx, repository.ID, commitIDs)
+		if err != nil {
+			log.Error("GetLatestCommitStatusForRepoCommitIDs: %v", err)
+		}
 	}
 
 	for _, c := range graph.Commits {
@@ -125,10 +134,7 @@ func (graph *Graph) LoadAndProcessCommits(ctx context.Context, repository *repo_
 			return repo_model.HasAccessToRepoCodeUnit(ctx, repository, user.ID)
 		}, memberCache)
 
-		statuses, err := git_model.GetLatestCommitStatus(ctx, repository.ID, c.Commit.ID.String(), db.ListOptionsAll)
-		if err != nil {
-			log.Error("GetLatestCommitStatus: %v", err)
-		} else {
+		if statuses, ok := commitStatusMap[c.Commit.ID.String()]; ok {
 			c.Status = git_model.CalcCommitStatus(statuses)
 		}
 	}

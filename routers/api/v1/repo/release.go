@@ -188,11 +188,31 @@ func ListReleases(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
+	publisherIDs := make([]int64, 0, len(releases))
+	for _, release := range releases {
+		release.Repo = ctx.Repo.Repository
+		if release.Publisher == nil && release.PublisherID != 0 {
+			publisherIDs = append(publisherIDs, release.PublisherID)
+		}
+	}
+	publishers, err := user_model.GetUsersMapByIDs(ctx, publisherIDs)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	if err := repo_model.GetReleaseAttachments(ctx, releases...); err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+
 	rels := make([]*api.Release, len(releases))
 	for i, release := range releases {
-		if err := release.LoadAttributes(ctx); err != nil {
-			ctx.APIErrorInternal(err)
-			return
+		if release.Publisher == nil {
+			if publisher, ok := publishers[release.PublisherID]; ok {
+				release.Publisher = publisher
+			} else {
+				release.Publisher = user_model.NewGhostUser()
+			}
 		}
 		rels[i] = convert.ToAPIRelease(ctx, ctx.Repo.Repository, release)
 	}

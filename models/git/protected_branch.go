@@ -377,56 +377,39 @@ func getFilePatterns(filePatterns string) []glob.Glob {
 
 // MergeBlockedByProtectedFiles returns true if merge is blocked by protected files change
 func (protectBranch *ProtectedBranch) MergeBlockedByProtectedFiles(changedProtectedFiles []string) bool {
-	glob := protectBranch.GetProtectedFilePatterns()
-	if len(glob) == 0 {
+	if len(changedProtectedFiles) == 0 || strings.TrimSpace(protectBranch.ProtectedFilePatterns) == "" {
 		return false
 	}
 
-	return len(changedProtectedFiles) > 0
+	return len(protectBranch.GetProtectedFilePatterns()) > 0
+}
+
+func matchFilePatterns(patterns []glob.Glob, fallback, path string) bool {
+	if len(patterns) == 0 {
+		patterns = getFilePatterns(fallback)
+		if len(patterns) == 0 {
+			return false
+		}
+	}
+
+	lpath := strings.ToLower(strings.TrimSpace(path))
+	for _, pat := range patterns {
+		if pat.Match(lpath) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // IsProtectedFile return if path is protected
 func (protectBranch *ProtectedBranch) IsProtectedFile(patterns []glob.Glob, path string) bool {
-	if len(patterns) == 0 {
-		patterns = protectBranch.GetProtectedFilePatterns()
-		if len(patterns) == 0 {
-			return false
-		}
-	}
-
-	lpath := strings.ToLower(strings.TrimSpace(path))
-
-	r := false
-	for _, pat := range patterns {
-		if pat.Match(lpath) {
-			r = true
-			break
-		}
-	}
-
-	return r
+	return matchFilePatterns(patterns, protectBranch.ProtectedFilePatterns, path)
 }
 
 // IsUnprotectedFile return if path is unprotected
 func (protectBranch *ProtectedBranch) IsUnprotectedFile(patterns []glob.Glob, path string) bool {
-	if len(patterns) == 0 {
-		patterns = protectBranch.GetUnprotectedFilePatterns()
-		if len(patterns) == 0 {
-			return false
-		}
-	}
-
-	lpath := strings.ToLower(strings.TrimSpace(path))
-
-	r := false
-	for _, pat := range patterns {
-		if pat.Match(lpath) {
-			r = true
-			break
-		}
-	}
-
-	return r
+	return matchFilePatterns(patterns, protectBranch.UnprotectedFilePatterns, path)
 }
 
 // GetProtectedBranchRuleByName getting protected branch rule by name

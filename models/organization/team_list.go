@@ -19,9 +19,37 @@ import (
 type TeamList []*Team
 
 func (t TeamList) LoadUnits(ctx context.Context) error {
+	if len(t) == 0 {
+		return nil
+	}
+
+	teamIDs := make([]int64, 0, len(t))
 	for _, team := range t {
-		if err := team.LoadUnits(ctx); err != nil {
-			return err
+		if team.Units == nil {
+			teamIDs = append(teamIDs, team.ID)
+		}
+	}
+	if len(teamIDs) == 0 {
+		return nil
+	}
+
+	units := make([]*TeamUnit, 0, len(teamIDs)*6)
+	if err := db.GetEngine(ctx).In("team_id", teamIDs).Find(&units); err != nil {
+		return err
+	}
+
+	unitsMap := make(map[int64][]*TeamUnit, len(teamIDs))
+	for _, unit := range units {
+		unitsMap[unit.TeamID] = append(unitsMap[unit.TeamID], unit)
+	}
+
+	for _, team := range t {
+		if team.Units == nil {
+			if teamUnits, ok := unitsMap[team.ID]; ok {
+				team.Units = teamUnits
+			} else {
+				team.Units = []*TeamUnit{}
+			}
 		}
 	}
 	return nil

@@ -341,6 +341,20 @@ func RecalculateReviewsOfficial(ctx context.Context, issue *Issue) error {
 			return err
 		}
 
+		if err := issue.LoadPullRequest(ctx); err != nil {
+			return err
+		}
+		pr := issue.PullRequest
+		rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
+		if err != nil {
+			return err
+		}
+		if rule == nil {
+			if err := pr.LoadBaseRepo(ctx); err != nil {
+				return err
+			}
+		}
+
 		reviewerIDs := make([]int64, 0, 5)
 		if err := db.GetEngine(ctx).Table("review").Cols("reviewer_id").
 			Where(builder.Eq{"issue_id": issue.ID, "original_author_id": 0}).
@@ -349,17 +363,32 @@ func RecalculateReviewsOfficial(ctx context.Context, issue *Issue) error {
 			Distinct("reviewer_id").Find(&reviewerIDs); err != nil {
 			return err
 		}
-		for _, reviewerID := range reviewerIDs {
-			_, reviewer, err := user_model.GetPossibleUserByID(ctx, reviewerID)
+		if len(reviewerIDs) > 0 {
+			reviewers, err := user_model.GetPossibleUserByIDs(ctx, reviewerIDs)
 			if err != nil {
 				return err
 			}
-			official, err := IsOfficialReviewer(ctx, issue, reviewer)
-			if err != nil {
-				return err
+			reviewerMap := make(map[int64]*user_model.User, len(reviewers))
+			for _, u := range reviewers {
+				reviewerMap[u.ID] = u
 			}
-			if err := updateReviewerOfficial(ctx, issue.ID, reviewerID, official); err != nil {
-				return err
+			for _, reviewerID := range reviewerIDs {
+				reviewer := reviewerMap[reviewerID]
+				if reviewer == nil {
+					reviewer = user_model.NewGhostUser()
+				}
+				var official bool
+				if rule == nil {
+					official, err = access_model.HasAccessUnit(ctx, reviewer, pr.BaseRepo, unit.TypeCode, perm.AccessModeWrite)
+				} else {
+					official, err = git_model.IsUserOfficialReviewer(ctx, rule, reviewer)
+				}
+				if err != nil {
+					return err
+				}
+				if err := updateReviewerOfficial(ctx, issue.ID, reviewerID, official); err != nil {
+					return err
+				}
 			}
 		}
 
@@ -374,9 +403,11 @@ func RecalculateReviewsOfficial(ctx context.Context, issue *Issue) error {
 			} else if err != nil {
 				return err
 			}
-			official, err := IsOfficialReviewerTeam(ctx, issue, request.ReviewerTeam)
-			if err != nil {
-				return err
+			var official bool
+			if rule != nil && rule.EnableApprovalsWhitelist {
+				official = slices.Contains(rule.ApprovalsWhitelistTeamIDs, request.ReviewerTeam.ID)
+			} else {
+				official = request.ReviewerTeam.UnitAccessMode(ctx, unit.TypeCode) >= perm.AccessModeWrite
 			}
 			if _, err := db.GetEngine(ctx).ID(request.ID).NoAutoTime().Cols("official").Update(&Review{Official: official}); err != nil {
 				return err

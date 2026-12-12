@@ -219,17 +219,21 @@ func TotalTimesForEachUser(ctx context.Context, options *FindTrackedTimesOptions
 		totalTimesByUser[t.UserID] += t.Time
 	}
 
-	totalTimes := make(map[*user_model.User]int64)
+	userIDs := make([]int64, 0, len(totalTimesByUser))
+	for userID := range totalTimesByUser {
+		userIDs = append(userIDs, userID)
+	}
+	usersMap, err := user_model.GetUsersMapByIDs(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	totalTimes := make(map[*user_model.User]int64, len(usersMap))
 	// Fetching User and making time human readable
 	for userID, total := range totalTimesByUser {
-		user, err := user_model.GetUserByID(ctx, userID)
-		if err != nil {
-			if user_model.IsErrUserNotExist(err) {
-				continue
-			}
-			return nil, err
+		if user, ok := usersMap[userID]; ok {
+			totalTimes[user] = total
 		}
-		totalTimes[user] = total
 	}
 	return totalTimes, nil
 }

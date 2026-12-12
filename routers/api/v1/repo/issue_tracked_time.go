@@ -145,13 +145,20 @@ func ListTrackedTimes(ctx *context.APIContext) {
 
 func filterTrackedTimesByAccess(ctx *context.APIContext, trackedTimes issues_model.TrackedTimeList) (issues_model.TrackedTimeList, error) {
 	filtered := make(issues_model.TrackedTimeList, 0, len(trackedTimes))
+	permCache := make(map[int64]access_model.Permission)
 	for _, trackedTime := range trackedTimes {
 		if trackedTime.Issue == nil || trackedTime.Issue.Repo == nil {
 			continue
 		}
-		permission, err := access_model.GetIndividualUserRepoPermission(ctx, trackedTime.Issue.Repo, ctx.Doer)
-		if err != nil {
-			return nil, err
+		repoID := trackedTime.Issue.Repo.ID
+		permission, ok := permCache[repoID]
+		if !ok {
+			var err error
+			permission, err = access_model.GetIndividualUserRepoPermission(ctx, trackedTime.Issue.Repo, ctx.Doer)
+			if err != nil {
+				return nil, err
+			}
+			permCache[repoID] = permission
 		}
 		if permission.HasAnyUnitAccessOrPublicAccess() {
 			filtered = append(filtered, trackedTime)

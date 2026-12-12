@@ -192,12 +192,24 @@ func generateContributorStats(genDone chan struct{}, cache cache.StringCache, ca
 	}
 	total := contributorsCommitStats["total"]
 
+	emails := make([]string, 0, len(extendedCommitStats))
+	seenEmails := make(map[string]struct{})
+	for _, v := range extendedCommitStats {
+		if len(v.Author.Email) > 0 {
+			if _, seen := seenEmails[v.Author.Email]; !seen {
+				seenEmails[v.Author.Email] = struct{}{}
+				emails = append(emails, v.Author.Email)
+			}
+		}
+	}
+	emailUserMap, _ := user_model.GetUsersByEmails(ctx, emails)
+
 	for _, v := range extendedCommitStats {
 		userEmail := v.Author.Email
 		if len(userEmail) == 0 {
 			continue
 		}
-		u, _ := user_model.GetUserByEmail(ctx, userEmail)
+		u := emailUserMap.GetByEmail(userEmail)
 		if u != nil {
 			// update userEmail with user's primary email address so
 			// that different mail addresses will linked to same account

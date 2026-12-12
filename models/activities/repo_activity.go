@@ -90,6 +90,17 @@ func GetActivityStatsTopAuthors(ctx context.Context, repo *repo_model.Repository
 	if authors == nil {
 		return nil, nil
 	}
+	emails := make([]string, 0, len(authors))
+	for _, v := range authors {
+		if len(v.Email) > 0 {
+			emails = append(emails, v.Email)
+		}
+	}
+	emailUserMap, err := user_model.GetUsersByEmails(ctx, emails)
+	if err != nil {
+		return nil, err
+	}
+
 	users := make(map[int64]*ActivityAuthorData)
 	var unknownUserID int64
 	unknownUserAvatarLink := user_model.NewGhostUser().AvatarLink(ctx)
@@ -97,8 +108,8 @@ func GetActivityStatsTopAuthors(ctx context.Context, repo *repo_model.Repository
 		if len(v.Email) == 0 {
 			continue
 		}
-		u, err := user_model.GetUserByEmail(ctx, v.Email)
-		if u == nil || user_model.IsErrUserNotExist(err) {
+		u := emailUserMap.GetByEmail(v.Email)
+		if u == nil {
 			unknownUserID--
 			users[unknownUserID] = &ActivityAuthorData{
 				Name:       v.Name,
@@ -106,9 +117,6 @@ func GetActivityStatsTopAuthors(ctx context.Context, repo *repo_model.Repository
 				Commits:    v.Commits,
 			}
 			continue
-		}
-		if err != nil {
-			return nil, err
 		}
 		if user, ok := users[u.ID]; !ok {
 			users[u.ID] = &ActivityAuthorData{
