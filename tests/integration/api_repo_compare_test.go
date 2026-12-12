@@ -117,12 +117,14 @@ func TestAPIComparePublicOnlyToken(t *testing.T) {
 		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(),
 			&repo_model.Repository{ID: pr.HeadRepo.ID, IsPrivate: true}, "is_private"))
 
-		compareURL := "/api/v1/repos/" + pr.BaseRepo.FullName() + "/compare/" + pr.BaseBranch + "..." + pr.HeadRepo.OwnerName + ":" + pr.HeadBranch
+		compareBaseURL := "/api/v1/repos/" + pr.BaseRepo.FullName() + "/compare/" + pr.BaseBranch + "..."
+		compareURL := compareBaseURL + pr.HeadRepo.OwnerName + ":" + pr.HeadBranch
 		fullToken := getUserToken(t, user.Name, auth_model.AccessTokenScopeReadRepository)
 		MakeRequest(t, NewRequest(t, "GET", compareURL).AddTokenAuth(fullToken), http.StatusOK)
 
 		publicOnlyToken := getUserToken(t, user.Name, auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopePublicOnly)
 		MakeRequest(t, NewRequest(t, "GET", compareURL).AddTokenAuth(publicOnlyToken), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "GET", compareBaseURL+"user4:"+pr.HeadBranch).AddTokenAuth(publicOnlyToken), http.StatusNotFound)
 	})
 }
 
