@@ -30314,7 +30314,7 @@
           "x-go-name": "LoginName"
         },
         "max_repo_creation": {
-          "description": "Whether the user can import local repositories\nMaximum number of repositories the user can create",
+          "description": "Maximum number of repositories the user can create",
           "type": "integer",
           "format": "int64",
           "x-go-name": "MaxRepoCreation"
