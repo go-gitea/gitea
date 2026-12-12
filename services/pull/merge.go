@@ -670,6 +670,9 @@ var escapedSymbols = sync.OnceValue(func() *regexp.Regexp {
 
 // IsUserAllowedToMerge check if user is allowed to merge PR with given permissions and branch protections
 func IsUserAllowedToMerge(ctx context.Context, pr *issues_model.PullRequest, p access_model.Permission, user *user_model.User) (bool, error) {
+	if _, hasTask := user_model.GetActionsUserTaskID(user); hasTask && !p.CanWrite(unit.TypeCode) {
+		return false, nil
+	}
 	return isUserAllowedToMergeInRepoBranch(ctx, pr.BaseRepoID, pr.BaseBranch, p, user)
 }
 

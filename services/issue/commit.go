@@ -153,6 +153,9 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 			} else {
 				refRepo = repo
 			}
+			if doer.ID <= 0 && refRepo.ID != repo.ID {
+				continue // Job tokens share the Actions user and are scoped to the pushed repo.
+			}
 			if refIssue, err = getIssueFromRef(ctx, refRepo, ref.Index); err != nil {
 				return err
 			}

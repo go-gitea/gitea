@@ -100,7 +100,7 @@ func isValidReviewRequest(ctx context.Context, reviewer, doer *user_model.User, 
 			return nil
 		}
 
-		if doer.ID == issue.PosterID && issue.OriginalAuthorID == 0 && lastReview != nil && lastReview.Type != issues_model.ReviewTypeRequest {
+		if issue.IsPoster(doer.ID) && lastReview != nil && lastReview.Type != issues_model.ReviewTypeRequest {
 			return nil
 		}
 
@@ -248,9 +248,16 @@ func CanDoerChangeReviewRequests(ctx context.Context, doer *user_model.User, rep
 	if repo.IsArchived {
 		return false
 	}
-	// The poster of the PR can change the reviewers
-	if doer.ID == posterID {
-		return true
+	if doer.ID == posterID { // System user IDs are shared, so those users also need write access.
+		if doer.ID > 0 {
+			return true
+		}
+		doerPerm, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
+		if err != nil {
+			log.Error("GetDoerRepoPermission: %v", err)
+			return false
+		}
+		return doerPerm.CanWrite(unit.TypePullRequests)
 	}
 
 	// The owner of the repo can change the reviewers

@@ -18,7 +18,7 @@ var ErrUserHasNoPermissionForAction = errors.New("user not allowed to do this ac
 
 // SetAllowEdits allow edits from maintainers to PRs
 func SetAllowEdits(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, allow bool) error {
-	if doer == nil || !pr.Issue.IsPoster(doer.ID) {
+	if doer == nil || !pr.Issue.IsPosterID(doer.ID) { // The head repo write check also covers system users.
 		return ErrUserHasNoPermissionForAction
 	}
 

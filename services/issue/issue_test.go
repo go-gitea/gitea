@@ -75,6 +75,7 @@ func TestCanSelfChangeOrAccessContent(t *testing.T) {
 				{"anonymous", nil, 1, perm.AccessModeWrite, perm.AccessModeWrite, false, false},
 				{"author without read access", doer, 1, perm.AccessModeNone, perm.AccessModeWrite, false, false},
 				{"author with read access", doer, 1, perm.AccessModeRead, perm.AccessModeWrite, false, true},
+				{"actions user is never the author", user_model.NewActionsUser(), user_model.ActionsUserID, perm.AccessModeRead, perm.AccessModeWrite, false, false},
 				{"reader cannot edit others", doer, 2, perm.AccessModeRead, perm.AccessModeWrite, false, false},
 				{"reader can access others", doer, 2, perm.AccessModeRead, perm.AccessModeRead, false, true},
 				{"writer can edit others", doer, 2, perm.AccessModeWrite, perm.AccessModeWrite, false, true},

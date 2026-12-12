@@ -600,7 +600,7 @@ func ifNeedApprovalWith(
 	// fork PR's run must not implicitly trust later fork PRs that replace the workflow.
 	if merged, err := hasMergedPR(ctx, repo.ID, user.ID); err != nil {
 		return false, fmt.Errorf("HasMergedPullRequestInRepo: %w", err)
-	} else if merged {
+	} else if merged && user.ID != user_model.ActionsUserID { // Job tokens share the Actions user.
 		log.Trace("do not need approval because user %d has a merged pull request in repo %d", user.ID, repo.ID)
 		return false, nil
 	}

@@ -61,6 +61,7 @@ func TestIfNeedApproval(t *testing.T) {
 		{"fork PR with write permission does not need approval", forkRun, normalUser, alwaysWrite, noMerged, assert.False},
 		{"fork PR with merged PR but no write permission does not need approval", forkRun, normalUser, neverWrite, hasMerged, assert.False},
 		{"fork PR with no write and no merged PR needs approval", forkRun, normalUser, neverWrite, noMerged, assert.True},
+		{"fork PR by the actions user is not trusted by its merged PRs", forkRun, user_model.NewActionsUser(), neverWrite, hasMerged, assert.True},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			need, err := ifNeedApprovalWith(t.Context(), tt.run, repo, tt.user, tt.canWrite, tt.hasMerged)

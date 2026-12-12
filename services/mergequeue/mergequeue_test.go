@@ -31,6 +31,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/agit"
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
@@ -314,4 +315,19 @@ func TestProcessQueueMissingHeads(t *testing.T) {
 	require.NoError(t, processQueue(ctx, repo.ID, missingRepo.BaseBranch))
 	assertRemoved(t, missingRepo, issues_model.MergeQueueRemovedHeadChanged)
 	assertRemoved(t, missingRef, issues_model.MergeQueueRemovedHeadChanged)
+}
+
+func TestDequeueByActionsUser(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, db.Insert(t.Context(), &pull_model.MergeQueueEntry{
+		RepoID: pr.BaseRepoID, BaseBranch: pr.BaseBranch, PullID: pr.ID, EnqueuerID: user_model.ActionsUserID,
+	}, &git_model.ProtectedBranch{
+		RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch,
+		ProtectedBranchConfig: git_model.ProtectedBranchConfig{EnableMergeWhitelist: true, MergeWhitelistUserIDs: []int64{user_model.ActionsUserID}},
+	}))
+	allowed, err := pull_service.IsUserAllowedToMerge(t.Context(), pr, access_model.Permission{}, user_model.NewActionsUserWithTaskID(53))
+	require.NoError(t, err)
+	assert.False(t, allowed)
+	require.ErrorIs(t, Dequeue(t.Context(), user_model.NewActionsUser(), access_model.Permission{}, pr), util.ErrPermissionDenied)
 }
