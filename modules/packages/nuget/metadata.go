@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"gitea.dev/modules/charset"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/validation"
 
@@ -170,7 +171,10 @@ func ParsePackageMetaData(r io.ReaderAt, size int64) (*Package, error) {
 func ParseNuspecMetaData(archive *zip.Reader, r io.Reader) (*Package, error) {
 	var nuspecBuf bytes.Buffer
 	var p nuspecPackage
-	if err := xml.NewDecoder(io.TeeReader(r, &nuspecBuf)).Decode(&p); err != nil {
+	xmlReader := charset.ToUTF8WithFallbackReader(io.TeeReader(r, &nuspecBuf), charset.ConvertOpts{ErrorReturnOrigin: true})
+	xmlDecoder := xml.NewDecoder(xmlReader)
+	xmlDecoder.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
+	if err := xmlDecoder.Decode(&p); err != nil {
 		return nil, err
 	}
 

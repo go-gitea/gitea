@@ -357,7 +357,6 @@
   "settings.ssh_helper": "<strong>Vantar þér aðstoð?</strong> Skoðaðu leiðbeiningarnar frá GitHub um að <a href=\"%s\">skapa þína eigin SSH lykla</a> eða um að laga <a href=\"%s\">algeng vandamál</a> þú getur rekist á við þegar þú ert að vinna með SSH.",
   "settings.gpg_helper": "<strong>Vantar þér aðstoð?</strong> Skoðaðu leiðbeiningarnar frá GitHub <a href=\"%s\">um GPG</a>.",
   "settings.add_new_key": "Bæta við SSH lykli",
-  "settings.key_content_ssh_placeholder": "Byrjar með 'ssh-ed25519', 'ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521', 'sk-ecdsa-sha2-nistp256@openssh.com' eða 'sk-ssh-ed25519@openssh.com'",
   "settings.gpg_key_verify": "Staðfesta",
   "settings.gpg_token": "Táknlykill",
   "settings.ssh_key_verified": "Staðfestur Lykill",

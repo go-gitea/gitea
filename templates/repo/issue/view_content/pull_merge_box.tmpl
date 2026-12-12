@@ -39,7 +39,7 @@
 					{{template "repo/issue/view_content/pull_merge_section" (dict "MergeBoxSection" $mergeBoxData.WorkInProgressSection)}}
 					{{if or $.HasIssuesOrPullsWritePermission $.IsIssuePoster}}
 					<button type="button" class="ui button tw-shrink-0" data-global-init="initPullRequestWipToggle" data-title="{{$issue.Title}}" data-wip-prefix="{{$.WorkInProgressPrefix}}" data-update-url="{{$issue.Link}}/title">
-						{{ctx.Locale.Tr "repo.pulls.remove_prefix" $.WorkInProgressPrefix}}
+						{{ctx.Locale.Tr "repo.pulls.ready_for_review"}}
 					</button>
 					{{end}}
 				</div>

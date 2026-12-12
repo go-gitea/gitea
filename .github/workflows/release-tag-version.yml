@@ -81,7 +81,7 @@ jobs:
           args: --tag ${{ github.ref_name }} ${{ steps.range.outputs.range }}
       - name: create github release
         env:
-          GH_CLI_VERSION: 2.105.0 # renovate: datasource=github-releases depName=cli/cli extractVersion=^v(?<version>.+)$
+          GH_CLI_VERSION: 2.106.0 # renovate: datasource=github-releases depName=cli/cli extractVersion=^v(?<version>.+)$
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |

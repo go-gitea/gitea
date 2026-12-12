@@ -970,7 +970,6 @@
   "admin.config.repo_root_path": "Jalur akar repositori",
   "admin.config.lfs_root_path": "Path Root LFS",
   "admin.config.script_type": "Jenis skrip",
-  "admin.config.reverse_auth_user": "Mengembalikan pengguna otentikasi",
   "admin.config.ssh_config": "Konfigurasi SSH",
   "admin.config.ssh_enabled": "Aktif",
   "admin.config.ssh_root_path": "Path Induk",

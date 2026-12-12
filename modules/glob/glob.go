@@ -51,6 +51,10 @@ func (g *globCompiler) compileChars() error {
 		g.pos++
 		g.builder.WriteByte('^')
 	}
+	if g.pos < len(g.globPattern) && g.globPattern[g.pos] == '^' {
+		g.pos++
+		g.builder.WriteString(`\^`) // a leading ^ is a literal in glob, not regexp negation
+	}
 
 	for g.pos < len(g.globPattern) {
 		c := g.globPattern[g.pos]
