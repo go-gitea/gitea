@@ -24,9 +24,6 @@ func GetDiffPreview(ctx context.Context, repo *repo_model.Repository, branch, tr
 	if err := t.Clone(ctx, branch, true); err != nil {
 		return nil, err
 	}
-	if err := t.SetDefaultIndex(ctx); err != nil {
-		return nil, err
-	}
 
 	// Add the object to the database
 	objectHash, err := t.HashObjectAndWrite(ctx, strings.NewReader(newContent))

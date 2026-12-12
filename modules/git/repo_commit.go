@@ -469,6 +469,9 @@ func getCommitBranchStart(ctx context.Context, repo RepositoryFacade, branch, en
 
 // GetRefCommitID returns the last commit ID string of given reference (branch or tag).
 func (repo *Repository) GetRefCommitID(ctx context.Context, name string) (string, error) {
+	if !IsValidRevision(name) {
+		return "", ErrNotExist{name, ""}
+	}
 	batch, cancel, err := repo.CatFileBatch()
 	if err != nil {
 		return "", err
@@ -571,19 +574,9 @@ func (repo *Repository) ConvertToGitID(ctx context.Context, ref string) (ObjectI
 			return id, nil
 		}
 	}
-
-	batch, cancel, err := repo.CatFileBatch()
+	id, err := repo.GetRefCommitID(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
-	defer cancel()
-	info, err := batch.QueryInfo(ref)
-	if err != nil {
-		if IsErrNotExist(err) {
-			return nil, ErrNotExist{ref, ""}
-		}
-		return nil, err
-	}
-
-	return MustIDFromString(info.ID), nil
+	return MustIDFromString(id), nil
 }

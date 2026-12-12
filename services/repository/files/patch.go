@@ -137,9 +137,6 @@ func gitPatchPrepare(ctx context.Context, repo *repo_model.Repository, gitRepo *
 	if err := t.Clone(ctx, opts.OldBranch, false); err != nil {
 		return nil, err
 	}
-	if err := t.SetDefaultIndex(ctx); err != nil {
-		return nil, err
-	}
 
 	// Get the commit of the original branch
 	commit, err := t.GetBranchCommit(ctx, opts.OldBranch)

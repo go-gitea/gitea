@@ -4,12 +4,16 @@
 package repository
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 
@@ -57,8 +61,12 @@ text/*.txt
 	}
 
 	for _, tc := range tt {
-		assert.Equal(t, tc.Expand, gt.matchRules(gt.globsExpand, tc.Path), "should expand: %s", tc.Path)
-		assert.Equal(t, tc.Exclude, gt.matchRules(gt.globsExclude, tc.Path), "should exclude: %s", tc.Path)
+		expand, err := gt.matchRules(gt.globsExpand, tc.Path)
+		require.NoError(t, err)
+		assert.Equal(t, tc.Expand, expand, "should expand: %s", tc.Path)
+		exclude, err := gt.matchRules(gt.globsExclude, tc.Path)
+		require.NoError(t, err)
+		assert.Equal(t, tc.Exclude, exclude, "should exclude: %s", tc.Path)
 	}
 }
 
@@ -268,6 +276,22 @@ func TestProcessGiteaTemplateFileExclusion(t *testing.T) {
 	fh.AssertSymLink(t, "symlink.go", "test.go")
 	fh.AssertExists(t, "symlink.log", false)
 	fh.AssertExists(t, "symlink-dir.log", false)
+
+	defer test.MockVariableValue(&git.TemplateMaxSize, 160)()
+	fh.WriteFile(t, ".gitea/template", "")
+	_, err = processGiteaTemplateFile(t.Context(), tmpDir, templateRepo, generatedRepo, newGiteaTemplateFileMatcher(".gitea/template", []byte("*.md")))
+	require.ErrorIs(t, err, git.ErrTemplateTooLarge)
+
+	fh.WriteFile(t, ".gitea/template", "")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = processGiteaTemplateFile(ctx, tmpDir, templateRepo, generatedRepo, fm)
+	require.ErrorIs(t, err, context.Canceled)
+
+	fh.WriteFile(t, ".gitea/template", "")
+	fm.matchBudget = 1
+	_, err = processGiteaTemplateFile(t.Context(), tmpDir, templateRepo, generatedRepo, fm)
+	require.ErrorContains(t, err, "template globs exceed the matching limit")
 }
 
 func TestTransformers(t *testing.T) {
@@ -291,4 +315,21 @@ func TestTransformers(t *testing.T) {
 		require.Equal(t, c.name, tf.Name)
 		assert.Equal(t, c.expected, tf.Transform(input), "case %s", c.name)
 	}
+}
+
+func TestGenerateRepoCommitAttributes(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+	ctx := t.Context()
+	templateRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	generateRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
+	require.NoError(t, generateRepo.LoadOwner(ctx))
+	require.NoError(t, git.ForceFastImport(ctx, templateRepo, []git.FastImportCommit{{Ref: "refs/heads/master", Files: []git.FastImportFile{
+		{Path: ".gitattributes", Content: "a.txt working-tree-encoding=UTF-16LE\n"}, {Path: "a.txt", Content: "a\n"},
+	}}}))
+
+	tmpDir := t.TempDir()
+	require.NoError(t, generateRepoCommit(ctx, generateRepo, templateRepo, generateRepo, tmpDir))
+	generated, _, err := gitcmd.NewCommand("cat-file", "blob", "HEAD:a.txt").WithDir(tmpDir).RunStdString(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "a\n", generated)
 }
