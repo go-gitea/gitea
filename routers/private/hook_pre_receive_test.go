@@ -99,6 +99,8 @@ func testPreReceiveActionsBranch(t *testing.T) {
 		{name: "unsigned commit", protection: &git_model.ProtectedBranchConfig{CanPush: true, RequireSignedCommits: true}, errorMessage: "Branch probe is protected from unverified commit 1032bbf17fbc0d9c95bb5418dabe8f8c99278700"},
 		{name: "force push", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true}, forcePush: true, allowed: true},
 		{name: "force push allowlist", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true, EnableForcePushAllowlist: true}, forcePush: true},
+		{name: "unprotected file push", protection: &git_model.ProtectedBranchConfig{CanPush: true, EnableWhitelist: true, UnprotectedFilePatterns: "test.xml"}, allowed: true},
+		{name: "unprotected file force push", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanForcePush: true, EnableForcePushAllowlist: true, UnprotectedFilePatterns: "test.xml"}, forcePush: true, errorMessage: "Not allowed to force-push"},
 		{name: "deletion disabled", protection: &git_model.ProtectedBranchConfig{CanPush: true}, deleteBranch: true},
 		{name: "deletion allowed", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanDelete: true}, deleteBranch: true, allowed: true},
 		{name: "pull request target", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanDelete: true}, deleteBranch: true, targetBranch: true},
