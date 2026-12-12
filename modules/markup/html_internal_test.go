@@ -177,7 +177,6 @@ func TestRender_IssueIndexPattern3(t *testing.T) {
 	test("#")
 	test("# 123")
 	test("#abcd")
-	test("test #123")
 	test("abc-1234")         // issue prefix must be capital
 	test("ABc-1234")         // issue prefix must be _all_ capital
 	test("ABCDEFGHIJK-1234") // the limit is 10 characters in the prefix
@@ -247,6 +246,49 @@ func TestRender_IssueIndexPattern5(t *testing.T) {
 	)
 
 	testRenderIssueIndexPattern(t, "will not match", "will not match", NewTestRenderContext(regexpMetas))
+}
+
+func TestRender_IssueIndexPattern_LocalWithExternalTracker(t *testing.T) {
+	setting.AppURL = TestAppURL
+
+	// a non-numeric external tracker can't use "#123" or "!123" as its keys, so they stay local references
+	metasWithStyle := func(style, pattern string) map[string]string {
+		return map[string]string{
+			"externalTrackerLinkFormat":    "https://someurl.com/{user}/{repo}/{index}",
+			"user":                         "someUser",
+			"repo":                         "someRepo",
+			"style":                        style,
+			"regexp":                       pattern,
+			"markupAllowShortIssuePattern": "true",
+		}
+	}
+	localIssue := func(index string) string {
+		return link("/someUser/someRepo/issues/"+index, "ref-issue", "#"+index)
+	}
+	localPull := func(index string) string {
+		return link("/someUser/someRepo/pulls/"+index, "ref-issue", "!"+index)
+	}
+	external := func(index, text string) string {
+		return link("https://someurl.com/someUser/someRepo/"+index, "ref-issue ref-external-issue", text)
+	}
+
+	cases := []struct {
+		style, pattern, input, expected string
+	}{
+		{IssueNameStyleAlphanumeric, "", "test #123", "test " + localIssue("123")},
+		{IssueNameStyleAlphanumeric, "", "test !123", "test " + localPull("123")},
+		{IssueNameStyleAlphanumeric, "", "OTT-12 (#3)", external("OTT-12", "OTT-12") + " (" + localIssue("3") + ")"},
+		{IssueNameStyleAlphanumeric, "", "#3 OTT-12", localIssue("3") + " " + external("OTT-12", "OTT-12")},
+		{IssueNameStyleAlphanumeric, "", "see other/repo#5", "see " + link("/other/repo/issues/5", "ref-issue", "other/repo#5")},
+		{IssueNameStyleRegexp, `TEST-(\d+)`, "test #123", "test " + localIssue("123")},
+		{IssueNameStyleRegexp, `TEST-(\d+)`, "TEST-7 (!8)", external("7", "TEST-7") + " (" + localPull("8") + ")"},
+		// on an overlap the tracker's own pattern wins
+		{IssueNameStyleRegexp, `#(\d+)`, "test #123", "test " + external("123", "#123")},
+		{IssueNameStyleRegexp, `(\d+)`, "test #123", "test #" + external("123", "123")},
+	}
+	for _, c := range cases {
+		testRenderIssueIndexPattern(t, c.input, c.expected, NewTestRenderContext(metasWithStyle(c.style, c.pattern)))
+	}
 }
 
 func TestRender_IssueIndexPattern_NoShortPattern(t *testing.T) {

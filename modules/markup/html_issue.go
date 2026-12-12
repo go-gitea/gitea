@@ -119,11 +119,10 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 		if !hasExternalTracker && !hasInternalTracker {
 			hasInternalTracker = true // legacy logic: if no tracker is enabled, fallback to internal
 		}
-		// Repos with external issue trackers might still need to reference local PRs
+		// Repos with external issue trackers might still need to reference local issues and PRs
 		// We need to concern with the first one that shows up in the text, whichever it is
 		isNumericStyle := ctx.RenderOptions.Metas["style"] == "" || ctx.RenderOptions.Metas["style"] == IssueNameStyleNumeric
-		prOnly := hasExternalTracker && !isNumericStyle
-		refNumeric := references.FindRenderizableReferenceNumeric(node.Data, prOnly, crossLinkOnly)
+		refNumeric := references.FindRenderizableReferenceNumeric(node.Data, crossLinkOnly)
 
 		useExtTrackerLink := true
 		switch ctx.RenderOptions.Metas["style"] {
@@ -141,12 +140,14 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 			ref = references.FindRenderizableReferenceRegexp(node.Data, pattern)
 		}
 
-		// Repos with external issue trackers might still need to reference local PRs
+		// Repos with external issue trackers might still need to reference local issues and PRs:
+		// a non-numeric tracker can't use "#123" or "!123" as its own keys, so they stay local.
 		// We need to concern with the first one that shows up in the text, whichever it is
-		if useExtTrackerLink && !isNumericStyle && refNumeric != nil {
-			// If numeric (PR) was found, and it was BEFORE the non-numeric pattern, use that
+		if !isNumericStyle && refNumeric != nil {
+			// If numeric was found, and it ends BEFORE the non-numeric pattern starts, use that.
+			// On an overlap the tracker's pattern wins, so a regexp like "#(\d+)" still links externally.
 			// Allow a free-pass when non-numeric pattern wasn't found.
-			if ref == nil || refNumeric.RefLocation.Start < ref.RefLocation.Start {
+			if ref == nil || refNumeric.RefLocation.End <= ref.RefLocation.Start {
 				ref = refNumeric
 			}
 		}
@@ -155,9 +156,13 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 			return
 		}
 
+		// numeric style: "#123" is external unless the internal tracker is enabled, "!123" is always local
+		// other styles: only the tracker's own pattern is external
+		isExternalRef := useExtTrackerLink && !ref.IsPull && (isNumericStyle || ref != refNumeric)
+
 		var link *html.Node
 		refText := node.Data[ref.RefLocation.Start:ref.RefLocation.End]
-		if useExtTrackerLink && !ref.IsPull {
+		if isExternalRef {
 			ctx.RenderOptions.Metas["index"] = ref.Issue
 
 			res, err := vars.ExpandCurlyBrace(ctx.RenderOptions.Metas["externalTrackerLinkFormat"], ctx.RenderOptions.Metas)
@@ -194,7 +199,7 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 
 		// Decorate action keywords if actionable
 		var keyword *html.Node
-		if references.IsXrefActionable(ref, useExtTrackerLink) {
+		if references.IsXrefActionable(ref, isExternalRef) {
 			keyword = createKeyword(ctx, node.Data[ref.ActionLocation.Start:ref.ActionLocation.End])
 		} else {
 			keyword = &html.Node{
