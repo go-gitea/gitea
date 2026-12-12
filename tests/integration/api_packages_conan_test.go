@@ -116,6 +116,13 @@ func uploadConanPackageV1(t *testing.T, baseURL, token, name, version, user, cha
 	uploadURL := uploadURLs[conanfileName]
 	assert.NotEmpty(t, uploadURL)
 
+	// Conan 1.x checksum deploy probe
+	req = NewRequestWithBody(t, "PUT", uploadURL, strings.NewReader("")).
+		SetHeader("X-Checksum-Deploy", "true").
+		SetHeader("X-Checksum-Sha1", "0123456789abcdef0123456789abcdef01234567").
+		AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusNotFound)
+
 	req = NewRequestWithBody(t, "PUT", uploadURL, strings.NewReader(contentConanfile)).
 		AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusCreated)

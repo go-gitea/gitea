@@ -346,6 +346,12 @@ func uploadFile(ctx *context.Context, fileFilter container.Set[string], fileKey 
 		return
 	}
 
+	// Conan 1.x probes Artifactory checksum deploy before each upload, 404 makes it send the content
+	if ctx.Req.Header.Get("X-Checksum-Deploy") == "true" {
+		apiError(ctx, http.StatusNotFound, nil)
+		return
+	}
+
 	upload, needToClose, err := ctx.UploadStream()
 	if err != nil {
 		apiError(ctx, http.StatusBadRequest, err)
