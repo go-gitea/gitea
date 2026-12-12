@@ -23,7 +23,6 @@ import (
 	packages_model "gitea.dev/models/packages"
 	alpine_model "gitea.dev/models/packages/alpine"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/container"
 	"gitea.dev/modules/json"
 	packages_module "gitea.dev/modules/packages"
 	alpine_module "gitea.dev/modules/packages/alpine"
@@ -57,15 +56,8 @@ func BuildAllRepositoryFiles(ctx context.Context, ownerID int64) error {
 	}
 
 	// 1. Delete all existing repository files
-	pfs, err := packages_model.GetFilesByVersionID(ctx, pv.ID)
-	if err != nil {
+	if err := packages_service.DeleteAllPackageVersionFiles(ctx, pv.ID); err != nil {
 		return err
-	}
-
-	for _, pf := range pfs {
-		if err := packages_service.DeletePackageFile(ctx, pf); err != nil {
-			return err
-		}
 	}
 
 	// 2. (Re)Build repository files for existing packages
@@ -100,23 +92,12 @@ func BuildSpecificRepositoryFiles(ctx context.Context, ownerID int64, branch, re
 	if err != nil {
 		return err
 	}
-
-	architectures := container.SetOf(architecture)
-	if architecture == alpine_module.NoArch {
-		// Update all other architectures too when updating the noarch index
-		additionalArchitectures, err := alpine_model.GetArchitectures(ctx, ownerID, repository)
-		if err != nil {
-			return err
-		}
-		architectures.AddMultiple(additionalArchitectures...)
-	}
-
-	for architecture := range architectures {
-		if err := buildPackagesIndex(ctx, ownerID, pv, branch, repository, architecture); err != nil {
-			return err
-		}
-	}
-	return nil
+	return packages_service.BuildArchSpecificRepositoryFiles(
+		architecture,
+		alpine_module.NoArch,
+		func() ([]string, error) { return alpine_model.GetArchitectures(ctx, ownerID, repository) },
+		func(arch string) error { return buildPackagesIndex(ctx, ownerID, pv, branch, repository, arch) },
+	)
 }
 
 type packageData struct {

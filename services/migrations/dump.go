@@ -234,48 +234,30 @@ func (g *RepositoryDumper) CreateTopics(_ context.Context, topics ...string) err
 	return nil
 }
 
-// CreateMilestones creates milestones
-func (g *RepositoryDumper) CreateMilestones(_ context.Context, milestones ...*base.Milestone) error {
-	var err error
-	if g.milestoneFile == nil {
-		g.milestoneFile, err = os.Create(filepath.Join(g.baseDir, "milestone.yml"))
+func (g *RepositoryDumper) writeYAMLFile(file **os.File, name string, data any) error {
+	if *file == nil {
+		f, err := os.Create(filepath.Join(g.baseDir, name))
 		if err != nil {
 			return err
 		}
+		*file = f
 	}
-
-	bs, err := yaml.Marshal(milestones)
+	bs, err := yaml.Marshal(data)
 	if err != nil {
 		return err
 	}
+	_, err = (*file).Write(bs)
+	return err
+}
 
-	if _, err := g.milestoneFile.Write(bs); err != nil {
-		return err
-	}
-
-	return nil
+// CreateMilestones creates milestones
+func (g *RepositoryDumper) CreateMilestones(_ context.Context, milestones ...*base.Milestone) error {
+	return g.writeYAMLFile(&g.milestoneFile, "milestone.yml", milestones)
 }
 
 // CreateLabels creates labels
 func (g *RepositoryDumper) CreateLabels(_ context.Context, labels ...*base.Label) error {
-	var err error
-	if g.labelFile == nil {
-		g.labelFile, err = os.Create(filepath.Join(g.baseDir, "label.yml"))
-		if err != nil {
-			return err
-		}
-	}
-
-	bs, err := yaml.Marshal(labels)
-	if err != nil {
-		return err
-	}
-
-	if _, err := g.labelFile.Write(bs); err != nil {
-		return err
-	}
-
-	return nil
+	return g.writeYAMLFile(&g.labelFile, "label.yml", labels)
 }
 
 // CreateReleases creates releases
@@ -322,24 +304,7 @@ func (g *RepositoryDumper) CreateReleases(ctx context.Context, releases ...*base
 		}
 	}
 
-	var err error
-	if g.releaseFile == nil {
-		g.releaseFile, err = os.Create(filepath.Join(g.baseDir, "release.yml"))
-		if err != nil {
-			return err
-		}
-	}
-
-	bs, err := yaml.Marshal(releases)
-	if err != nil {
-		return err
-	}
-
-	if _, err := g.releaseFile.Write(bs); err != nil {
-		return err
-	}
-
-	return nil
+	return g.writeYAMLFile(&g.releaseFile, "release.yml", releases)
 }
 
 // SyncTags syncs releases with tags in the database
@@ -354,24 +319,7 @@ func (g *RepositoryDumper) SyncBranches(ctx context.Context) error {
 
 // CreateIssues creates issues
 func (g *RepositoryDumper) CreateIssues(_ context.Context, issues ...*base.Issue) error {
-	var err error
-	if g.issueFile == nil {
-		g.issueFile, err = os.Create(filepath.Join(g.baseDir, "issue.yml"))
-		if err != nil {
-			return err
-		}
-	}
-
-	bs, err := yaml.Marshal(issues)
-	if err != nil {
-		return err
-	}
-
-	if _, err := g.issueFile.Write(bs); err != nil {
-		return err
-	}
-
-	return nil
+	return g.writeYAMLFile(&g.issueFile, "issue.yml", issues)
 }
 
 func (g *RepositoryDumper) createItems(dir string, itemFiles map[int64]*os.File, itemsMap map[int64][]any) error {
@@ -660,7 +608,8 @@ func DumpRepository(ctx context.Context, baseDir, ownerName string, opts base.Mi
 	return nil
 }
 
-func updateOptionsUnits(opts *base.MigrateOptions, units []string) error {
+// UpdateOptionsUnits sets migration unit flags on opts based on the requested unit names.
+func UpdateOptionsUnits(opts *base.MigrateOptions, units []string) error {
 	if len(units) == 0 {
 		opts.Wiki = true
 		opts.Issues = true
@@ -719,7 +668,7 @@ func RestoreRepository(ctx context.Context, baseDir, ownerName, repoName string,
 	migrateOpts := base.MigrateOptions{
 		GitServiceType: structs.GitServiceType(tp),
 	}
-	if err := updateOptionsUnits(&migrateOpts, units); err != nil {
+	if err := UpdateOptionsUnits(&migrateOpts, units); err != nil {
 		return err
 	}
 

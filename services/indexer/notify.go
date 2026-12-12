@@ -94,16 +94,7 @@ func (r *indexerNotifier) PushCommits(ctx context.Context, pusher *user_model.Us
 }
 
 func (r *indexerNotifier) SyncPushCommits(ctx context.Context, pusher *user_model.User, repo *repo_model.Repository, opts *repository.PushUpdateOptions, commits *repository.PushCommits) {
-	if !opts.RefFullName.IsBranch() {
-		return
-	}
-
-	if setting.Indexer.RepoIndexerEnabled && opts.RefFullName.BranchName() == repo.DefaultBranch {
-		code_indexer.UpdateRepoIndexer(repo)
-	}
-	if err := stats_indexer.UpdateRepoIndexer(repo); err != nil {
-		log.Error("stats_indexer.UpdateRepoIndexer(%d) failed: %v", repo.ID, err)
-	}
+	r.PushCommits(ctx, pusher, repo, opts, commits)
 }
 
 func (r *indexerNotifier) ChangeDefaultBranch(ctx context.Context, repo *repo_model.Repository) {
@@ -164,9 +155,5 @@ func (r *indexerNotifier) MergePullRequest(ctx context.Context, doer *user_model
 }
 
 func (r *indexerNotifier) AutoMergePullRequest(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) {
-	if err := pr.LoadIssue(ctx); err != nil {
-		log.Error("LoadIssue: %v", err)
-		return
-	}
-	issue_indexer.UpdateIssueIndexer(ctx, pr.Issue.ID)
+	r.MergePullRequest(ctx, doer, pr)
 }

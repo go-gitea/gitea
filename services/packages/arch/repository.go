@@ -20,7 +20,6 @@ import (
 	packages_model "gitea.dev/models/packages"
 	arch_model "gitea.dev/models/packages/arch"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/container"
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/json"
 	packages_module "gitea.dev/modules/packages"
@@ -49,37 +48,9 @@ func GetOrCreateRepositoryVersion(ctx context.Context, ownerID int64) (*packages
 
 // GetOrCreateKeyPair gets or creates the PGP keys used to sign repository files
 func GetOrCreateKeyPair(ctx context.Context, ownerID int64) (string, string, error) {
-	return packages_service.GetOrCreateKeyPair(ctx, ownerID, arch_module.SettingKeyPrivate, arch_module.SettingKeyPublic, generateKeypair)
-}
-
-func generateKeypair() (string, string, error) {
-	e, err := openpgp.NewEntity("", "Arch Registry", "", nil)
-	if err != nil {
-		return "", "", err
-	}
-
-	var priv strings.Builder
-	var pub strings.Builder
-
-	w, err := armor.Encode(&priv, openpgp.PrivateKeyType, nil)
-	if err != nil {
-		return "", "", err
-	}
-	if err := e.SerializePrivate(w, nil); err != nil {
-		return "", "", err
-	}
-	w.Close()
-
-	w, err = armor.Encode(&pub, openpgp.PublicKeyType, nil)
-	if err != nil {
-		return "", "", err
-	}
-	if err := e.Serialize(w); err != nil {
-		return "", "", err
-	}
-	w.Close()
-
-	return priv.String(), pub.String(), nil
+	return packages_service.GetOrCreateKeyPair(ctx, ownerID, arch_module.SettingKeyPrivate, arch_module.SettingKeyPublic, func() (string, string, error) {
+		return packages_service.GeneratePGPKeyPair("Arch Registry", nil)
+	})
 }
 
 func SignData(ctx context.Context, ownerID int64, r io.Reader) ([]byte, error) {
@@ -114,15 +85,8 @@ func BuildAllRepositoryFiles(ctx context.Context, ownerID int64) error {
 	}
 
 	// 1. Delete all existing repository files
-	pfs, err := packages_model.GetFilesByVersionID(ctx, pv.ID)
-	if err != nil {
+	if err := packages_service.DeleteAllPackageVersionFiles(ctx, pv.ID); err != nil {
 		return err
-	}
-
-	for _, pf := range pfs {
-		if err := packages_service.DeletePackageFile(ctx, pf); err != nil {
-			return err
-		}
 	}
 
 	// 2. (Re)Build repository files for existing packages
@@ -151,23 +115,12 @@ func BuildSpecificRepositoryFiles(ctx context.Context, ownerID int64, repository
 	if err != nil {
 		return err
 	}
-
-	architectures := container.SetOf(architecture)
-	if architecture == arch_module.AnyArch {
-		// Update all other architectures too when updating the any index
-		additionalArchitectures, err := arch_model.GetArchitectures(ctx, ownerID, repository)
-		if err != nil {
-			return err
-		}
-		architectures.AddMultiple(additionalArchitectures...)
-	}
-
-	for architecture := range architectures {
-		if err := buildPackagesIndex(ctx, ownerID, pv, repository, architecture); err != nil {
-			return err
-		}
-	}
-	return nil
+	return packages_service.BuildArchSpecificRepositoryFiles(
+		architecture,
+		arch_module.AnyArch,
+		func() ([]string, error) { return arch_model.GetArchitectures(ctx, ownerID, repository) },
+		func(arch string) error { return buildPackagesIndex(ctx, ownerID, pv, repository, arch) },
+	)
 }
 
 func searchPackageFiles(ctx context.Context, ownerID int64, repository, architecture string) ([]*packages_model.PackageFile, error) {

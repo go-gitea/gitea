@@ -58,6 +58,108 @@ func ToPayloadPullRequest(ctx context.Context, pr *issues_model.PullRequest, doe
 	return toAPIPullRequest(ctx, pr, doer, true)
 }
 
+func newBaseAPIPullRequest(
+	ctx context.Context,
+	pr *issues_model.PullRequest,
+	apiIssue *api.Issue,
+	baseRepoAPI *api.Repository,
+	reviewComments int,
+	assignees []*api.User,
+	initEmptyReviewers bool,
+) *api.PullRequest {
+	apiPR := &api.PullRequest{
+		ID:                  pr.ID,
+		URL:                 pr.Issue.HTMLURL(ctx),
+		Index:               pr.Index,
+		Poster:              apiIssue.Poster,
+		Title:               apiIssue.Title,
+		Body:                apiIssue.Body,
+		Labels:              apiIssue.Labels,
+		Milestone:           apiIssue.Milestone,
+		Assignee:            apiIssue.Assignee,
+		Assignees:           assignees,
+		State:               apiIssue.State,
+		Draft:               pr.IsWorkInProgress(ctx),
+		IsLocked:            apiIssue.IsLocked,
+		Comments:            apiIssue.Comments,
+		ReviewComments:      reviewComments,
+		HTMLURL:             pr.Issue.HTMLURL(ctx),
+		DiffURL:             pr.Issue.DiffURL(),
+		PatchURL:            pr.Issue.PatchURL(),
+		HasMerged:           pr.HasMerged,
+		MergeBase:           pr.MergeBase,
+		Mergeable:           pr.Mergeable(ctx),
+		Deadline:            apiIssue.Deadline,
+		Created:             pr.Issue.CreatedUnix.AsTimePtr(),
+		Updated:             pr.Issue.UpdatedUnix.AsTimePtr(),
+		PinOrder:            util.Iif(apiIssue.PinOrder == -1, 0, apiIssue.PinOrder),
+		ContentVersion:      apiIssue.ContentVersion,
+		AllowMaintainerEdit: pr.AllowMaintainerEdit,
+		Base: &api.PRBranchInfo{
+			Name:       pr.BaseBranch,
+			Ref:        pr.BaseBranch,
+			RepoID:     pr.BaseRepoID,
+			Repository: baseRepoAPI,
+		},
+		Head: &api.PRBranchInfo{
+			Name:   pr.HeadBranch,
+			Ref:    pr.GetGitHeadRefName(),
+			RepoID: -1,
+		},
+	}
+	if initEmptyReviewers {
+		// output "[]" rather than null to align to github outputs
+		apiPR.RequestedReviewers = []*api.User{}
+		apiPR.RequestedReviewersTeams = []*api.Team{}
+	}
+	if pr.Issue.ClosedUnix != 0 {
+		apiPR.Closed = pr.Issue.ClosedUnix.AsTimePtr()
+	}
+	return apiPR
+}
+
+func appendAPIPullReviewers(ctx context.Context, pr *issues_model.PullRequest, apiPR *api.PullRequest) error {
+	for _, reviewer := range pr.RequestedReviewers {
+		apiPR.RequestedReviewers = append(apiPR.RequestedReviewers, ToUser(ctx, reviewer, nil))
+	}
+	for _, reviewerTeam := range pr.RequestedReviewersTeams {
+		convertedTeam, err := ToTeam(ctx, reviewerTeam, true)
+		if err != nil {
+			log.Error("LoadRequestedReviewersTeams[%d]: %v", pr.ID, err)
+			return err
+		}
+		apiPR.RequestedReviewersTeams = append(apiPR.RequestedReviewersTeams, convertedTeam)
+	}
+	return nil
+}
+
+func resolveAPIPullHeadRefFallback(ctx context.Context, gitRepo *git.Repository, apiPR *api.PullRequest) error {
+	if len(apiPR.Head.Sha) != 0 || len(apiPR.Head.Ref) == 0 {
+		return nil
+	}
+	refs, err := gitRepo.GetRefsFiltered(ctx, apiPR.Head.Ref)
+	if err != nil {
+		log.Error("GetRefsFiltered[%s]: %v", apiPR.Head.Ref, err)
+		return err
+	}
+	if len(refs) == 0 {
+		log.Error("unable to resolve PR head ref")
+	} else {
+		apiPR.Head.Sha = refs[0].Object.String()
+	}
+	return nil
+}
+
+func setAPIPullMergeFields(ctx context.Context, pr *issues_model.PullRequest, apiPR *api.PullRequest, autoMerge *pull_model.AutoMerge) {
+	if pr.HasMerged {
+		apiPR.Merged = pr.MergedUnix.AsTimePtr()
+		apiPR.MergedCommitID = &pr.MergedCommitID
+		apiPR.MergedBy = ToUser(ctx, pr.Merger, nil)
+	} else if autoMerge != nil {
+		apiPR.AutoMerge = toAPIAutoMerge(ctx, autoMerge)
+	}
+}
+
 // toAPIPullRequest assumes following fields have been assigned with valid values:
 // Required - Issue
 // Optional - Merger
@@ -91,53 +193,13 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 	}
 
 	repoUserPerm := doerRepoPermission(ctx, pr.BaseRepo, doer)
-
-	apiPullRequest := &api.PullRequest{
-		ID:             pr.ID,
-		URL:            pr.Issue.HTMLURL(ctx),
-		Index:          pr.Index,
-		Poster:         apiIssue.Poster,
-		Title:          apiIssue.Title,
-		Body:           apiIssue.Body,
-		Labels:         apiIssue.Labels,
-		Milestone:      apiIssue.Milestone,
-		Assignee:       apiIssue.Assignee,
-		Assignees:      util.SliceNilAsEmpty(apiIssue.Assignees),
-		State:          apiIssue.State,
-		Draft:          pr.IsWorkInProgress(ctx),
-		IsLocked:       apiIssue.IsLocked,
-		Comments:       apiIssue.Comments,
-		ReviewComments: pr.GetReviewCommentsCount(ctx),
-		HTMLURL:        pr.Issue.HTMLURL(ctx),
-		DiffURL:        pr.Issue.DiffURL(),
-		PatchURL:       pr.Issue.PatchURL(),
-		HasMerged:      pr.HasMerged,
-		MergeBase:      pr.MergeBase,
-		Mergeable:      pr.Mergeable(ctx),
-		Deadline:       apiIssue.Deadline,
-		Created:        pr.Issue.CreatedUnix.AsTimePtr(),
-		Updated:        pr.Issue.UpdatedUnix.AsTimePtr(),
-		PinOrder:       util.Iif(apiIssue.PinOrder == -1, 0, apiIssue.PinOrder),
-		ContentVersion: apiIssue.ContentVersion,
-
-		// output "[]" rather than null to align to github outputs
-		RequestedReviewers:      []*api.User{},
-		RequestedReviewersTeams: []*api.Team{},
-
-		AllowMaintainerEdit: pr.AllowMaintainerEdit,
-
-		Base: &api.PRBranchInfo{
-			Name:       pr.BaseBranch,
-			Ref:        pr.BaseBranch,
-			RepoID:     pr.BaseRepoID,
-			Repository: ToRepo(ctx, pr.BaseRepo, repoUserPerm),
-		},
-		Head: &api.PRBranchInfo{
-			Name:   pr.HeadBranch,
-			Ref:    pr.GetGitHeadRefName(),
-			RepoID: -1,
-		},
-	}
+	apiPullRequest := newBaseAPIPullRequest(
+		ctx, pr, apiIssue,
+		ToRepo(ctx, pr.BaseRepo, repoUserPerm),
+		pr.GetReviewCommentsCount(ctx),
+		util.SliceNilAsEmpty(apiIssue.Assignees),
+		true,
+	)
 
 	if err = pr.LoadRequestedReviewers(ctx); err != nil {
 		log.Error("LoadRequestedReviewers[%d]: %v", pr.ID, err)
@@ -147,23 +209,8 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 		log.Error("LoadRequestedReviewersTeams[%d]: %v", pr.ID, err)
 		return nil
 	}
-
-	for _, reviewer := range pr.RequestedReviewers {
-		apiPullRequest.RequestedReviewers = append(apiPullRequest.RequestedReviewers, ToUser(ctx, reviewer, nil))
-	}
-
-	for _, reviewerTeam := range pr.RequestedReviewersTeams {
-		convertedTeam, err := ToTeam(ctx, reviewerTeam, true)
-		if err != nil {
-			log.Error("LoadRequestedReviewersTeams[%d]: %v", pr.ID, err)
-			return nil
-		}
-
-		apiPullRequest.RequestedReviewersTeams = append(apiPullRequest.RequestedReviewersTeams, convertedTeam)
-	}
-
-	if pr.Issue.ClosedUnix != 0 {
-		apiPullRequest.Closed = pr.Issue.ClosedUnix.AsTimePtr()
+	if err = appendAPIPullReviewers(ctx, pr, apiPullRequest); err != nil {
+		return nil
 	}
 
 	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
@@ -274,29 +321,19 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 		}
 	}
 
-	if len(apiPullRequest.Head.Sha) == 0 && len(apiPullRequest.Head.Ref) != 0 {
-		refs, err := gitRepo.GetRefsFiltered(ctx, apiPullRequest.Head.Ref)
-		if err != nil {
-			log.Error("GetRefsFiltered[%s]: %v", apiPullRequest.Head.Ref, err)
-			return nil
-		} else if len(refs) == 0 {
-			log.Error("unable to resolve PR head ref")
-		} else {
-			apiPullRequest.Head.Sha = refs[0].Object.String()
-		}
+	if err := resolveAPIPullHeadRefFallback(ctx, gitRepo, apiPullRequest); err != nil {
+		return nil
 	}
 
-	if pr.HasMerged {
-		apiPullRequest.Merged = pr.MergedUnix.AsTimePtr()
-		apiPullRequest.MergedCommitID = &pr.MergedCommitID
-		apiPullRequest.MergedBy = ToUser(ctx, pr.Merger, nil)
-	} else if !pr.Issue.IsClosed {
-		if scheduled, autoMerge, err := pull_model.GetScheduledMergeByPullID(ctx, pr.ID); err != nil {
+	var autoMerge *pull_model.AutoMerge
+	if !pr.HasMerged && !pr.Issue.IsClosed {
+		if scheduled, am, err := pull_model.GetScheduledMergeByPullID(ctx, pr.ID); err != nil {
 			log.Error("GetScheduledMergeByPullID[%d]: %v", pr.ID, err)
 		} else if scheduled {
-			apiPullRequest.AutoMerge = toAPIAutoMerge(ctx, autoMerge)
+			autoMerge = am
 		}
 	}
+	setAPIPullMergeFields(ctx, pr, apiPullRequest, autoMerge)
 
 	return apiPullRequest
 }
@@ -376,67 +413,11 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 	apiPullRequests := make([]*api.PullRequest, 0, len(prs))
 	for _, pr := range prs {
 		apiIssue := ToAPIIssue(ctx, doer, pr.Issue)
-
-		apiPullRequest := &api.PullRequest{
-			ID:             pr.ID,
-			URL:            pr.Issue.HTMLURL(ctx),
-			Index:          pr.Index,
-			Poster:         apiIssue.Poster,
-			Title:          apiIssue.Title,
-			Body:           apiIssue.Body,
-			Labels:         apiIssue.Labels,
-			Milestone:      apiIssue.Milestone,
-			Assignee:       apiIssue.Assignee,
-			Assignees:      apiIssue.Assignees,
-			State:          apiIssue.State,
-			Draft:          pr.IsWorkInProgress(ctx),
-			IsLocked:       apiIssue.IsLocked,
-			Comments:       apiIssue.Comments,
-			ReviewComments: reviewCounts[pr.IssueID],
-			HTMLURL:        pr.Issue.HTMLURL(ctx),
-			DiffURL:        pr.Issue.DiffURL(),
-			PatchURL:       pr.Issue.PatchURL(),
-			HasMerged:      pr.HasMerged,
-			MergeBase:      pr.MergeBase,
-			Mergeable:      pr.Mergeable(ctx),
-			Deadline:       apiIssue.Deadline,
-			Created:        pr.Issue.CreatedUnix.AsTimePtr(),
-			Updated:        pr.Issue.UpdatedUnix.AsTimePtr(),
-			PinOrder:       util.Iif(apiIssue.PinOrder == -1, 0, apiIssue.PinOrder),
-			ContentVersion: apiIssue.ContentVersion,
-
-			AllowMaintainerEdit: pr.AllowMaintainerEdit,
-
-			Base: &api.PRBranchInfo{
-				Name:       pr.BaseBranch,
-				Ref:        pr.BaseBranch,
-				RepoID:     pr.BaseRepoID,
-				Repository: apiRepo,
-			},
-			Head: &api.PRBranchInfo{
-				Name:   pr.HeadBranch,
-				Ref:    pr.GetGitHeadRefName(),
-				RepoID: -1,
-			},
-		}
+		apiPullRequest := newBaseAPIPullRequest(ctx, pr, apiIssue, apiRepo, reviewCounts[pr.IssueID], apiIssue.Assignees, false)
 
 		pr.RequestedReviewers = reviewersMap[pr.IssueID]
-		for _, reviewer := range pr.RequestedReviewers {
-			apiPullRequest.RequestedReviewers = append(apiPullRequest.RequestedReviewers, ToUser(ctx, reviewer, nil))
-		}
-
-		for _, reviewerTeam := range pr.RequestedReviewersTeams {
-			convertedTeam, err := ToTeam(ctx, reviewerTeam, true)
-			if err != nil {
-				log.Error("LoadRequestedReviewersTeams[%d]: %v", pr.ID, err)
-				return nil, err
-			}
-
-			apiPullRequest.RequestedReviewersTeams = append(apiPullRequest.RequestedReviewersTeams, convertedTeam)
-		}
-
-		if pr.Issue.ClosedUnix != 0 {
-			apiPullRequest.Closed = pr.Issue.ClosedUnix.AsTimePtr()
+		if err := appendAPIPullReviewers(ctx, pr, apiPullRequest); err != nil {
+			return nil, err
 		}
 
 		baseBranch, ok := baseBranchCache[pr.BaseBranch]
@@ -484,25 +465,11 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 			log.Error("GetRefCommitID[%s]: %v", pr.GetGitHeadRefName(), err)
 		}
 
-		if len(apiPullRequest.Head.Sha) == 0 && len(apiPullRequest.Head.Ref) != 0 {
-			refs, err := gitRepo.GetRefsFiltered(ctx, apiPullRequest.Head.Ref)
-			if err != nil {
-				log.Error("GetRefsFiltered[%s]: %v", apiPullRequest.Head.Ref, err)
-				return nil, err
-			} else if len(refs) == 0 {
-				log.Error("unable to resolve PR head ref")
-			} else {
-				apiPullRequest.Head.Sha = refs[0].Object.String()
-			}
+		if err := resolveAPIPullHeadRefFallback(ctx, gitRepo, apiPullRequest); err != nil {
+			return nil, err
 		}
 
-		if pr.HasMerged {
-			apiPullRequest.Merged = pr.MergedUnix.AsTimePtr()
-			apiPullRequest.MergedCommitID = &pr.MergedCommitID
-			apiPullRequest.MergedBy = ToUser(ctx, pr.Merger, nil)
-		} else if autoMerge := autoMerges[pr.ID]; autoMerge != nil {
-			apiPullRequest.AutoMerge = toAPIAutoMerge(ctx, autoMerge)
-		}
+		setAPIPullMergeFields(ctx, pr, apiPullRequest, autoMerges[pr.ID])
 
 		// Do not provide "ChangeFiles/Additions/Deletions" for the PR list, because the "diff" is quite slow
 		// If callers are interested in these values, they should do a separate request to get the PR details

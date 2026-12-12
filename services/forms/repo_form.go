@@ -292,12 +292,15 @@ type NewDiscordHookForm struct {
 	WebhookForm
 }
 
-// NewDingtalkHookForm form for creating dingtalk hook
-type NewDingtalkHookForm struct {
+// PayloadURLWebhookForm is the shared form for webhook providers requiring only a PayloadURL.
+type PayloadURLWebhookForm struct {
 	middleware.FormDefaultValidator
 	PayloadURL string `binding:"Required;ValidUrl"`
 	WebhookForm
 }
+
+// NewDingtalkHookForm form for creating dingtalk hook
+type NewDingtalkHookForm = PayloadURLWebhookForm
 
 // NewTelegramHookForm form for creating telegram hook
 type NewTelegramHookForm struct {
@@ -318,25 +321,13 @@ type NewMatrixHookForm struct {
 }
 
 // NewMSTeamsHookForm form for creating MS Teams hook
-type NewMSTeamsHookForm struct {
-	middleware.FormDefaultValidator
-	PayloadURL string `binding:"Required;ValidUrl"`
-	WebhookForm
-}
+type NewMSTeamsHookForm = PayloadURLWebhookForm
 
 // NewFeishuHookForm form for creating feishu hook
-type NewFeishuHookForm struct {
-	middleware.FormDefaultValidator
-	PayloadURL string `binding:"Required;ValidUrl"`
-	WebhookForm
-}
+type NewFeishuHookForm = PayloadURLWebhookForm
 
 // NewWechatWorkHookForm form for creating wechatwork hook
-type NewWechatWorkHookForm struct {
-	middleware.FormDefaultValidator
-	PayloadURL string `binding:"Required;ValidUrl"`
-	WebhookForm
-}
+type NewWechatWorkHookForm = PayloadURLWebhookForm
 
 // NewPackagistHookForm form for creating packagist hook
 type NewPackagistHookForm struct {

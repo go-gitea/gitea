@@ -32,68 +32,53 @@ func htmlLinkFormatter(url, text string) string {
 	return fmt.Sprintf(`<a href="%s">%s</a>`, html.EscapeString(url), html.EscapeString(text))
 }
 
-// getPullRequestInfo gets the information for a pull request
-func getPullRequestInfo(p *api.PullRequestPayload) (title, link, by, operator, operateResult, assignees string) {
-	title = fmt.Sprintf("[PullRequest-%s #%d]: %s\n%s", p.Repository.FullName, p.PullRequest.Index, p.Action, p.PullRequest.Title)
-	assignList := p.PullRequest.Assignees
+func getIssueOrPRInfo(
+	kind string,
+	repo *api.Repository,
+	index int64,
+	title, htmlURL, posterName string,
+	assignList []*api.User,
+	milestone *api.Milestone,
+	action api.HookIssueAction,
+	senderName string,
+	changes *api.ChangesPayload,
+) (resTitle, link, by, operator, operateResult, assignees string) {
+	resTitle = fmt.Sprintf("[%s-%s #%d]: %s\n%s", kind, repo.FullName, index, action, title)
 	assignStringList := make([]string, len(assignList))
-
 	for i, user := range assignList {
 		assignStringList[i] = user.UserName
 	}
-	switch p.Action {
+	switch action {
 	case api.HookIssueAssigned:
-		operateResult = p.Sender.UserName + " assigned this"
-		if names := getChangedAssigneeNames(p.Changes, p.Action, noneLinkFormatter); names != "" {
-			operateResult = fmt.Sprintf("%s assign this to %s", p.Sender.UserName, names)
+		operateResult = senderName + " assigned this"
+		if names := getChangedAssigneeNames(changes, action, noneLinkFormatter); names != "" {
+			operateResult = fmt.Sprintf("%s assign this to %s", senderName, names)
 		}
 	case api.HookIssueUnassigned:
-		operateResult = p.Sender.UserName + " unassigned this for someone"
-		if names := getChangedAssigneeNames(p.Changes, p.Action, noneLinkFormatter); names != "" {
-			operateResult = fmt.Sprintf("%s unassigned this for %s", p.Sender.UserName, names)
+		operateResult = senderName + " unassigned this for someone"
+		if names := getChangedAssigneeNames(changes, action, noneLinkFormatter); names != "" {
+			operateResult = fmt.Sprintf("%s unassigned this for %s", senderName, names)
 		}
 	case api.HookIssueMilestoned:
-		operateResult = fmt.Sprintf("%s/milestone/%d", p.Repository.HTMLURL, p.PullRequest.Milestone.ID)
+		operateResult = fmt.Sprintf("%s/milestone/%d", repo.HTMLURL, milestone.ID)
 	}
-	link = p.PullRequest.HTMLURL
-	by = "PullRequest by " + p.PullRequest.Poster.UserName
+	link = htmlURL
+	by = kind + " by " + posterName
 	if len(assignStringList) > 0 {
 		assignees = "Assignees: " + strings.Join(assignStringList, ", ")
 	}
-	operator = "Operator: " + p.Sender.UserName
-	return title, link, by, operator, operateResult, assignees
+	operator = "Operator: " + senderName
+	return resTitle, link, by, operator, operateResult, assignees
+}
+
+// getPullRequestInfo gets the information for a pull request
+func getPullRequestInfo(p *api.PullRequestPayload) (title, link, by, operator, operateResult, assignees string) {
+	return getIssueOrPRInfo("PullRequest", p.Repository, p.PullRequest.Index, p.PullRequest.Title, p.PullRequest.HTMLURL, p.PullRequest.Poster.UserName, p.PullRequest.Assignees, p.PullRequest.Milestone, p.Action, p.Sender.UserName, p.Changes)
 }
 
 // getIssuesInfo gets the information for an issue
 func getIssuesInfo(p *api.IssuePayload) (issueTitle, link, by, operator, operateResult, assignees string) {
-	issueTitle = fmt.Sprintf("[Issue-%s #%d]: %s\n%s", p.Repository.FullName, p.Issue.Index, p.Action, p.Issue.Title)
-	assignList := p.Issue.Assignees
-	assignStringList := make([]string, len(assignList))
-
-	for i, user := range assignList {
-		assignStringList[i] = user.UserName
-	}
-	switch p.Action {
-	case api.HookIssueAssigned:
-		operateResult = p.Sender.UserName + " assigned this"
-		if names := getChangedAssigneeNames(p.Changes, p.Action, noneLinkFormatter); names != "" {
-			operateResult = fmt.Sprintf("%s assign this to %s", p.Sender.UserName, names)
-		}
-	case api.HookIssueUnassigned:
-		operateResult = p.Sender.UserName + " unassigned this for someone"
-		if names := getChangedAssigneeNames(p.Changes, p.Action, noneLinkFormatter); names != "" {
-			operateResult = fmt.Sprintf("%s unassigned this for %s", p.Sender.UserName, names)
-		}
-	case api.HookIssueMilestoned:
-		operateResult = fmt.Sprintf("%s/milestone/%d", p.Repository.HTMLURL, p.Issue.Milestone.ID)
-	}
-	link = p.Issue.HTMLURL
-	by = "Issue by " + p.Issue.Poster.UserName
-	if len(assignStringList) > 0 {
-		assignees = "Assignees: " + strings.Join(assignStringList, ", ")
-	}
-	operator = "Operator: " + p.Sender.UserName
-	return issueTitle, link, by, operator, operateResult, assignees
+	return getIssueOrPRInfo("Issue", p.Repository, p.Issue.Index, p.Issue.Title, p.Issue.HTMLURL, p.Issue.Poster.UserName, p.Issue.Assignees, p.Issue.Milestone, p.Action, p.Sender.UserName, p.Changes)
 }
 
 // getIssuesCommentInfo gets the information for a comment
@@ -124,122 +109,126 @@ func getChangedAssigneeNames(changes *api.ChangesPayload, action api.HookIssueAc
 	return strings.Join(list, ", ")
 }
 
-func getIssuesPayloadInfo(p *api.IssuePayload, linkFormatter linkFormatter, withSender bool) (text, issueTitle, extraMarkdown string, color int) {
-	color = yellowColor
-	issueTitle = fmt.Sprintf("#%d %s", p.Index, p.Issue.Title)
-	titleLink := linkFormatter(fmt.Sprintf("%s/issues/%d", p.Repository.HTMLURL, p.Index), issueTitle)
-	repoLink := linkFormatter(p.Repository.HTMLURL, p.Repository.FullName)
+type issueOrPRPayloadView struct {
+	kind       string
+	openColor  int
+	index      int64
+	title      string
+	body       string
+	itemURL    string
+	repo       *api.Repository
+	action     api.HookIssueAction
+	changes    *api.ChangesPayload
+	milestone  *api.Milestone
+	senderName string
+	escapeUser bool
+	hasMerged  bool
+	review     *api.ReviewPayload
+}
 
-	switch p.Action {
+func getIssueOrPRPayloadInfo(v issueOrPRPayloadView, linkFormatter linkFormatter, withSender bool) (text, issueTitle, extraMarkdown string, color int) {
+	color = yellowColor
+	issueTitle = fmt.Sprintf("#%d %s", v.index, v.title)
+	titleLink := linkFormatter(v.itemURL, issueTitle)
+	repoLink := linkFormatter(v.repo.HTMLURL, v.repo.FullName)
+
+	switch v.action {
 	case api.HookIssueOpened:
-		text = fmt.Sprintf("[%s] Issue opened: %s", repoLink, titleLink)
-		color = orangeColor
+		text = fmt.Sprintf("[%s] %s opened: %s", repoLink, v.kind, titleLink)
+		extraMarkdown = v.body
+		color = v.openColor
 	case api.HookIssueClosed:
-		text = fmt.Sprintf("[%s] Issue closed: %s", repoLink, titleLink)
-		color = redColor
+		if v.hasMerged {
+			text = fmt.Sprintf("[%s] %s merged: %s", repoLink, v.kind, titleLink)
+			color = purpleColor
+		} else {
+			text = fmt.Sprintf("[%s] %s closed: %s", repoLink, v.kind, titleLink)
+			color = redColor
+		}
 	case api.HookIssueReOpened:
-		text = fmt.Sprintf("[%s] Issue re-opened: %s", repoLink, titleLink)
+		text = fmt.Sprintf("[%s] %s re-opened: %s", repoLink, v.kind, titleLink)
 	case api.HookIssueEdited:
-		text = fmt.Sprintf("[%s] Issue edited: %s", repoLink, titleLink)
+		text = fmt.Sprintf("[%s] %s edited: %s", repoLink, v.kind, titleLink)
+		extraMarkdown = v.body
 	case api.HookIssueAssigned:
-		text = fmt.Sprintf("[%s] Issue assigned: %s", repoLink, titleLink)
-		if names := getChangedAssigneeNames(p.Changes, p.Action, linkFormatter); names != "" {
-			text = fmt.Sprintf("[%s] Issue assigned to %s: %s", repoLink, names, titleLink)
+		text = fmt.Sprintf("[%s] %s assigned: %s", repoLink, v.kind, titleLink)
+		if names := getChangedAssigneeNames(v.changes, v.action, linkFormatter); names != "" {
+			text = fmt.Sprintf("[%s] %s assigned to %s: %s", repoLink, v.kind, names, titleLink)
 		}
 		color = greenColor
 	case api.HookIssueUnassigned:
-		text = fmt.Sprintf("[%s] Issue unassigned: %s", repoLink, titleLink)
-		if names := getChangedAssigneeNames(p.Changes, p.Action, linkFormatter); names != "" {
-			text = fmt.Sprintf("[%s] Issue unassigned from %s: %s", repoLink, names, titleLink)
+		text = fmt.Sprintf("[%s] %s unassigned: %s", repoLink, v.kind, titleLink)
+		if names := getChangedAssigneeNames(v.changes, v.action, linkFormatter); names != "" {
+			text = fmt.Sprintf("[%s] %s unassigned from %s: %s", repoLink, v.kind, names, titleLink)
 		}
 	case api.HookIssueLabelUpdated:
-		text = fmt.Sprintf("[%s] Issue labels updated: %s", repoLink, titleLink)
+		text = fmt.Sprintf("[%s] %s labels updated: %s", repoLink, v.kind, titleLink)
 	case api.HookIssueLabelCleared:
-		text = fmt.Sprintf("[%s] Issue labels cleared: %s", repoLink, titleLink)
+		text = fmt.Sprintf("[%s] %s labels cleared: %s", repoLink, v.kind, titleLink)
 	case api.HookIssueSynchronized:
-		text = fmt.Sprintf("[%s] Issue synchronized: %s", repoLink, titleLink)
+		text = fmt.Sprintf("[%s] %s synchronized: %s", repoLink, v.kind, titleLink)
 	case api.HookIssueMilestoned:
-		mileStoneLink := fmt.Sprintf("%s/milestone/%d", p.Repository.HTMLURL, p.Issue.Milestone.ID)
-		text = fmt.Sprintf("[%s] Issue milestoned to %s: %s", repoLink,
-			linkFormatter(mileStoneLink, p.Issue.Milestone.Title), titleLink)
+		mileStoneLink := fmt.Sprintf("%s/milestone/%d", v.repo.HTMLURL, v.milestone.ID)
+		text = fmt.Sprintf("[%s] %s milestoned to %s: %s", repoLink, v.kind,
+			linkFormatter(mileStoneLink, v.milestone.Title), titleLink)
 	case api.HookIssueDemilestoned:
-		text = fmt.Sprintf("[%s] Issue milestone cleared: %s", repoLink, titleLink)
+		text = fmt.Sprintf("[%s] %s milestone cleared: %s", repoLink, v.kind, titleLink)
+	case api.HookIssueReviewed:
+		text = fmt.Sprintf("[%s] %s reviewed: %s", repoLink, v.kind, titleLink)
+		extraMarkdown = v.review.Content
+	case api.HookIssueReviewRequested:
+		text = fmt.Sprintf("[%s] %s review requested: %s", repoLink, v.kind, titleLink)
+	case api.HookIssueReviewRequestRemoved:
+		text = fmt.Sprintf("[%s] %s review request removed: %s", repoLink, v.kind, titleLink)
+	case api.HookIssueEnqueued:
+		text = fmt.Sprintf("[%s] %s added to merge queue: %s", repoLink, v.kind, titleLink)
+	case api.HookIssueDequeued:
+		text = fmt.Sprintf("[%s] %s removed from merge queue: %s", repoLink, v.kind, titleLink)
 	}
 	if withSender {
-		text += " by " + linkFormatter(setting.AppURL+url.PathEscape(p.Sender.UserName), p.Sender.UserName)
-	}
-
-	if p.Action == api.HookIssueOpened || p.Action == api.HookIssueEdited {
-		extraMarkdown = p.Issue.Body
+		senderPath := v.senderName
+		if v.escapeUser {
+			senderPath = url.PathEscape(senderPath)
+		}
+		text += " by " + linkFormatter(setting.AppURL+senderPath, v.senderName)
 	}
 
 	return text, issueTitle, extraMarkdown, color
 }
 
+func getIssuesPayloadInfo(p *api.IssuePayload, linkFormatter linkFormatter, withSender bool) (text, issueTitle, extraMarkdown string, color int) {
+	return getIssueOrPRPayloadInfo(issueOrPRPayloadView{
+		kind:       "Issue",
+		openColor:  orangeColor,
+		index:      p.Index,
+		title:      p.Issue.Title,
+		body:       p.Issue.Body,
+		itemURL:    fmt.Sprintf("%s/issues/%d", p.Repository.HTMLURL, p.Index),
+		repo:       p.Repository,
+		action:     p.Action,
+		changes:    p.Changes,
+		milestone:  p.Issue.Milestone,
+		senderName: p.Sender.UserName,
+		escapeUser: true,
+	}, linkFormatter, withSender)
+}
+
 func getPullRequestPayloadInfo(p *api.PullRequestPayload, linkFormatter linkFormatter, withSender bool) (text, issueTitle, extraMarkdown string, color int) {
-	color = yellowColor
-	issueTitle = fmt.Sprintf("#%d %s", p.Index, p.PullRequest.Title)
-	titleLink := linkFormatter(p.PullRequest.URL, issueTitle)
-	repoLink := linkFormatter(p.Repository.HTMLURL, p.Repository.FullName)
-
-	switch p.Action {
-	case api.HookIssueOpened:
-		text = fmt.Sprintf("[%s] Pull request opened: %s", repoLink, titleLink)
-		extraMarkdown = p.PullRequest.Body
-		color = greenColor
-	case api.HookIssueClosed:
-		if p.PullRequest.HasMerged {
-			text = fmt.Sprintf("[%s] Pull request merged: %s", repoLink, titleLink)
-			color = purpleColor
-		} else {
-			text = fmt.Sprintf("[%s] Pull request closed: %s", repoLink, titleLink)
-			color = redColor
-		}
-	case api.HookIssueReOpened:
-		text = fmt.Sprintf("[%s] Pull request re-opened: %s", repoLink, titleLink)
-	case api.HookIssueEdited:
-		text = fmt.Sprintf("[%s] Pull request edited: %s", repoLink, titleLink)
-		extraMarkdown = p.PullRequest.Body
-	case api.HookIssueAssigned:
-		text = fmt.Sprintf("[%s] Pull request assigned: %s", repoLink, titleLink)
-		if names := getChangedAssigneeNames(p.Changes, p.Action, linkFormatter); names != "" {
-			text = fmt.Sprintf("[%s] Pull request assigned to %s: %s", repoLink, names, titleLink)
-		}
-		color = greenColor
-	case api.HookIssueUnassigned:
-		text = fmt.Sprintf("[%s] Pull request unassigned: %s", repoLink, titleLink)
-		if names := getChangedAssigneeNames(p.Changes, p.Action, linkFormatter); names != "" {
-			text = fmt.Sprintf("[%s] Pull request unassigned from %s: %s", repoLink, names, titleLink)
-		}
-	case api.HookIssueLabelUpdated:
-		text = fmt.Sprintf("[%s] Pull request labels updated: %s", repoLink, titleLink)
-	case api.HookIssueLabelCleared:
-		text = fmt.Sprintf("[%s] Pull request labels cleared: %s", repoLink, titleLink)
-	case api.HookIssueSynchronized:
-		text = fmt.Sprintf("[%s] Pull request synchronized: %s", repoLink, titleLink)
-	case api.HookIssueMilestoned:
-		mileStoneLink := fmt.Sprintf("%s/milestone/%d", p.Repository.HTMLURL, p.PullRequest.Milestone.ID)
-		text = fmt.Sprintf("[%s] Pull request milestoned to %s: %s", repoLink,
-			linkFormatter(mileStoneLink, p.PullRequest.Milestone.Title), titleLink)
-	case api.HookIssueDemilestoned:
-		text = fmt.Sprintf("[%s] Pull request milestone cleared: %s", repoLink, titleLink)
-	case api.HookIssueReviewed:
-		text = fmt.Sprintf("[%s] Pull request reviewed: %s", repoLink, titleLink)
-		extraMarkdown = p.Review.Content
-	case api.HookIssueReviewRequested:
-		text = fmt.Sprintf("[%s] Pull request review requested: %s", repoLink, titleLink)
-	case api.HookIssueReviewRequestRemoved:
-		text = fmt.Sprintf("[%s] Pull request review request removed: %s", repoLink, titleLink)
-	case api.HookIssueEnqueued:
-		text = fmt.Sprintf("[%s] Pull request added to merge queue: %s", repoLink, titleLink)
-	case api.HookIssueDequeued:
-		text = fmt.Sprintf("[%s] Pull request removed from merge queue: %s", repoLink, titleLink)
-	}
-	if withSender {
-		text += " by " + linkFormatter(setting.AppURL+p.Sender.UserName, p.Sender.UserName)
-	}
-
-	return text, issueTitle, extraMarkdown, color
+	return getIssueOrPRPayloadInfo(issueOrPRPayloadView{
+		kind:       "Pull request",
+		openColor:  greenColor,
+		index:      p.Index,
+		title:      p.PullRequest.Title,
+		body:       p.PullRequest.Body,
+		itemURL:    p.PullRequest.URL,
+		repo:       p.Repository,
+		action:     p.Action,
+		changes:    p.Changes,
+		milestone:  p.PullRequest.Milestone,
+		senderName: p.Sender.UserName,
+		hasMerged:  p.PullRequest.HasMerged,
+		review:     p.Review,
+	}, linkFormatter, withSender)
 }
 
 func getReleasePayloadInfo(p *api.ReleasePayload, linkFormatter linkFormatter, withSender bool) (text string, color int) {
@@ -398,14 +387,14 @@ func getMergeGroupPayloadInfo(payload *api.MergeGroupPayload, linkFormatter link
 	return text, color, commitURL
 }
 
-func getWorkflowRunPayloadInfo(p *api.WorkflowRunPayload, linkFormatter linkFormatter, withSender bool) (text string, color int) {
-	description := p.WorkflowRun.Conclusion
+func getWorkflowPayloadInfo(kind, name string, id int64, headSHA, htmlURL, status, conclusion, action, senderName string, linkFormatter linkFormatter, withSender bool) (text string, color int) {
+	description := conclusion
 	if description == "" {
-		description = p.WorkflowRun.Status
+		description = status
 	}
-	refLink := linkFormatter(p.WorkflowRun.HTMLURL, fmt.Sprintf("%s(#%d)", p.WorkflowRun.DisplayTitle, p.WorkflowRun.ID)+"["+base.ShortSha(p.WorkflowRun.HeadSha)+"]:"+description)
+	refLink := linkFormatter(htmlURL, fmt.Sprintf("%s(#%d)", name, id)+"["+base.ShortSha(headSHA)+"]:"+description)
 
-	text = fmt.Sprintf("Workflow Run %s: %s", p.Action, refLink)
+	text = fmt.Sprintf("%s %s: %s", kind, action, refLink)
 	switch description {
 	case "waiting", "pending":
 		color = orangeColor
@@ -423,41 +412,18 @@ func getWorkflowRunPayloadInfo(p *api.WorkflowRunPayload, linkFormatter linkForm
 		color = greyColor
 	}
 	if withSender {
-		text += " by " + linkFormatter(setting.AppURL+url.PathEscape(p.Sender.UserName), p.Sender.UserName)
+		text += " by " + linkFormatter(setting.AppURL+url.PathEscape(senderName), senderName)
 	}
 
 	return text, color
 }
 
+func getWorkflowRunPayloadInfo(p *api.WorkflowRunPayload, linkFormatter linkFormatter, withSender bool) (text string, color int) {
+	return getWorkflowPayloadInfo("Workflow Run", p.WorkflowRun.DisplayTitle, p.WorkflowRun.ID, p.WorkflowRun.HeadSha, p.WorkflowRun.HTMLURL, p.WorkflowRun.Status, p.WorkflowRun.Conclusion, p.Action, p.Sender.UserName, linkFormatter, withSender)
+}
+
 func getWorkflowJobPayloadInfo(p *api.WorkflowJobPayload, linkFormatter linkFormatter, withSender bool) (text string, color int) {
-	description := p.WorkflowJob.Conclusion
-	if description == "" {
-		description = p.WorkflowJob.Status
-	}
-	refLink := linkFormatter(p.WorkflowJob.HTMLURL, fmt.Sprintf("%s(#%d)", p.WorkflowJob.Name, p.WorkflowJob.RunID)+"["+base.ShortSha(p.WorkflowJob.HeadSha)+"]:"+description)
-
-	text = fmt.Sprintf("Workflow Job %s: %s", p.Action, refLink)
-	switch description {
-	case "waiting":
-		color = orangeColor
-	case "queued":
-		color = orangeColorLight
-	case "success":
-		color = greenColor
-	case "failure":
-		color = redColor
-	case "cancelled":
-		color = yellowColor
-	case "skipped":
-		color = purpleColor
-	default:
-		color = greyColor
-	}
-	if withSender {
-		text += " by " + linkFormatter(setting.AppURL+url.PathEscape(p.Sender.UserName), p.Sender.UserName)
-	}
-
-	return text, color
+	return getWorkflowPayloadInfo("Workflow Job", p.WorkflowJob.Name, p.WorkflowJob.RunID, p.WorkflowJob.HeadSha, p.WorkflowJob.HTMLURL, p.WorkflowJob.Status, p.WorkflowJob.Conclusion, p.Action, p.Sender.UserName, linkFormatter, withSender)
 }
 
 // ToHook convert models.Webhook to api.Hook

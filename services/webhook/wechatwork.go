@@ -70,10 +70,13 @@ func (wc wechatworkConvertor) Fork(p *api.ForkPayload) (WechatworkPayload, error
 
 // Push implements PayloadConvertor Push method
 func (wc wechatworkConvertor) Push(p *api.PushPayload) (WechatworkPayload, error) {
-	var (
-		branchName = git.RefName(p.Ref).ShortName()
-		commitDesc string
-	)
+	branchName := git.RefName(p.Ref).ShortName()
+	var commitDesc string
+	if p.TotalCommits == 1 {
+		commitDesc = "1 new commit"
+	} else {
+		commitDesc = fmt.Sprintf("%d new commits", p.TotalCommits)
+	}
 
 	title := fmt.Sprintf("# %s:%s <font color=\"warning\">  %s  </font>", p.Repo.FullName, branchName, commitDesc)
 

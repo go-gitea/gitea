@@ -134,41 +134,12 @@ func runDumpRepository(ctx context.Context, cmd *cli.Command) error {
 		RepoName:       cmd.String("repo_name"),
 	}
 
-	if len(cmd.String("units")) == 0 {
-		opts.Wiki = true
-		opts.Issues = true
-		opts.Milestones = true
-		opts.Labels = true
-		opts.Releases = true
-		opts.Comments = true
-		opts.PullRequests = true
-		opts.ReleaseAssets = true
-	} else {
-		units := strings.SplitSeq(cmd.String("units"), ",")
-		for unit := range units {
-			switch strings.ToLower(strings.TrimSpace(unit)) {
-			case "":
-				continue
-			case "wiki":
-				opts.Wiki = true
-			case "issues":
-				opts.Issues = true
-			case "milestones":
-				opts.Milestones = true
-			case "labels":
-				opts.Labels = true
-			case "releases":
-				opts.Releases = true
-			case "release_assets":
-				opts.ReleaseAssets = true
-			case "comments":
-				opts.Comments = true
-			case "pull_requests":
-				opts.PullRequests = true
-			default:
-				return errors.New("invalid unit: " + unit)
-			}
-		}
+	var units []string
+	if rawUnits := cmd.String("units"); len(rawUnits) > 0 {
+		units = strings.Split(rawUnits, ",")
+	}
+	if err := migrations.UpdateOptionsUnits(&opts, units); err != nil {
+		return err
 	}
 
 	// the repo_dir will be removed if error occurs in DumpRepository

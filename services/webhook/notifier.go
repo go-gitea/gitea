@@ -111,39 +111,28 @@ func (m *webhookNotifier) ForkRepository(ctx context.Context, doer *user_model.U
 	}
 }
 
-func (m *webhookNotifier) CreateRepository(ctx context.Context, doer, u *user_model.User, repo *repo_model.Repository) {
-	// Add to hook queue for created repo after session commit.
+func notifyRepositoryEvent(ctx context.Context, doer, org *user_model.User, repo *repo_model.Repository, action api.HookRepoAction, changes *api.ChangesPayload) {
 	if err := PrepareWebhooks(ctx, EventSource{Repository: repo}, webhook_module.HookEventRepository, &api.RepositoryPayload{
-		Action:       api.HookRepoCreated,
+		Action:       action,
 		Repository:   convert.ToRepo(ctx, repo, access_model.Permission{AccessMode: perm.AccessModeOwner}),
-		Organization: convert.ToUser(ctx, u, nil),
+		Organization: convert.ToUser(ctx, org, nil),
 		Sender:       convert.ToUser(ctx, doer, nil),
+		Changes:      changes,
 	}); err != nil {
 		log.Error("PrepareWebhooks [repo_id: %d]: %v", repo.ID, err)
 	}
+}
+
+func (m *webhookNotifier) CreateRepository(ctx context.Context, doer, u *user_model.User, repo *repo_model.Repository) {
+	notifyRepositoryEvent(ctx, doer, u, repo, api.HookRepoCreated, nil)
 }
 
 func (m *webhookNotifier) DeleteRepository(ctx context.Context, doer *user_model.User, repo *repo_model.Repository) {
-	if err := PrepareWebhooks(ctx, EventSource{Repository: repo}, webhook_module.HookEventRepository, &api.RepositoryPayload{
-		Action:       api.HookRepoDeleted,
-		Repository:   convert.ToRepo(ctx, repo, access_model.Permission{AccessMode: perm.AccessModeOwner}),
-		Organization: convert.ToUser(ctx, repo.MustOwner(ctx), nil),
-		Sender:       convert.ToUser(ctx, doer, nil),
-	}); err != nil {
-		log.Error("PrepareWebhooks [repo_id: %d]: %v", repo.ID, err)
-	}
+	notifyRepositoryEvent(ctx, doer, repo.MustOwner(ctx), repo, api.HookRepoDeleted, nil)
 }
 
 func (m *webhookNotifier) RenameRepository(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldRepoName string) {
-	if err := PrepareWebhooks(ctx, EventSource{Repository: repo}, webhook_module.HookEventRepository, &api.RepositoryPayload{
-		Action:       api.HookRepoRenamed,
-		Repository:   convert.ToRepo(ctx, repo, access_model.Permission{AccessMode: perm.AccessModeOwner}),
-		Organization: convert.ToUser(ctx, repo.MustOwner(ctx), nil),
-		Sender:       convert.ToUser(ctx, doer, nil),
-		Changes:      &api.ChangesPayload{Name: &api.ChangesFromPayload{From: oldRepoName}},
-	}); err != nil {
-		log.Error("PrepareWebhooks [repo_id: %d]: %v", repo.ID, err)
-	}
+	notifyRepositoryEvent(ctx, doer, repo.MustOwner(ctx), repo, api.HookRepoRenamed, &api.ChangesPayload{Name: &api.ChangesFromPayload{From: oldRepoName}})
 }
 
 func (m *webhookNotifier) TransferRepository(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldOwner *user_model.User) {
@@ -153,27 +142,11 @@ func (m *webhookNotifier) TransferRepository(ctx context.Context, doer *user_mod
 	} else {
 		changes.Owner.From.User = convert.ToUser(ctx, oldOwner, nil)
 	}
-	if err := PrepareWebhooks(ctx, EventSource{Repository: repo}, webhook_module.HookEventRepository, &api.RepositoryPayload{
-		Action:       api.HookRepoTransferred,
-		Repository:   convert.ToRepo(ctx, repo, access_model.Permission{AccessMode: perm.AccessModeOwner}),
-		Organization: convert.ToUser(ctx, repo.MustOwner(ctx), nil),
-		Sender:       convert.ToUser(ctx, doer, nil),
-		Changes:      changes,
-	}); err != nil {
-		log.Error("PrepareWebhooks [repo_id: %d]: %v", repo.ID, err)
-	}
+	notifyRepositoryEvent(ctx, doer, repo.MustOwner(ctx), repo, api.HookRepoTransferred, changes)
 }
 
 func (m *webhookNotifier) MigrateRepository(ctx context.Context, doer, u *user_model.User, repo *repo_model.Repository) {
-	// Add to hook queue for created repo after session commit.
-	if err := PrepareWebhooks(ctx, EventSource{Repository: repo}, webhook_module.HookEventRepository, &api.RepositoryPayload{
-		Action:       api.HookRepoCreated,
-		Repository:   convert.ToRepo(ctx, repo, access_model.Permission{AccessMode: perm.AccessModeOwner}),
-		Organization: convert.ToUser(ctx, u, nil),
-		Sender:       convert.ToUser(ctx, doer, nil),
-	}); err != nil {
-		log.Error("PrepareWebhooks [repo_id: %d]: %v", repo.ID, err)
-	}
+	m.CreateRepository(ctx, doer, u, repo)
 }
 
 func (m *webhookNotifier) IssueChangeAssignee(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, assignee *user_model.User, removed bool, comment *issues_model.Comment) {
@@ -549,10 +522,9 @@ func (m *webhookNotifier) DeleteComment(ctx context.Context, doer *user_model.Us
 	}
 }
 
-func (m *webhookNotifier) NewWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, page, comment string) {
-	// Add to hook queue for created wiki page.
+func notifyWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, action api.HookWikiAction, page, comment string) {
 	if err := PrepareWebhooks(ctx, EventSource{Repository: repo}, webhook_module.HookEventWiki, &api.WikiPayload{
-		Action:     api.HookWikiCreated,
+		Action:     action,
 		Repository: convert.ToRepo(ctx, repo, access_model.Permission{AccessMode: perm.AccessModeOwner}),
 		Sender:     convert.ToUser(ctx, doer, nil),
 		Page:       page,
@@ -560,31 +532,18 @@ func (m *webhookNotifier) NewWikiPage(ctx context.Context, doer *user_model.User
 	}); err != nil {
 		log.Error("PrepareWebhooks [repo_id: %d]: %v", repo.ID, err)
 	}
+}
+
+func (m *webhookNotifier) NewWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, page, comment string) {
+	notifyWikiPage(ctx, doer, repo, api.HookWikiCreated, page, comment)
 }
 
 func (m *webhookNotifier) EditWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, page, comment string) {
-	// Add to hook queue for edit wiki page.
-	if err := PrepareWebhooks(ctx, EventSource{Repository: repo}, webhook_module.HookEventWiki, &api.WikiPayload{
-		Action:     api.HookWikiEdited,
-		Repository: convert.ToRepo(ctx, repo, access_model.Permission{AccessMode: perm.AccessModeOwner}),
-		Sender:     convert.ToUser(ctx, doer, nil),
-		Page:       page,
-		Comment:    comment,
-	}); err != nil {
-		log.Error("PrepareWebhooks [repo_id: %d]: %v", repo.ID, err)
-	}
+	notifyWikiPage(ctx, doer, repo, api.HookWikiEdited, page, comment)
 }
 
 func (m *webhookNotifier) DeleteWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, page string) {
-	// Add to hook queue for edit wiki page.
-	if err := PrepareWebhooks(ctx, EventSource{Repository: repo}, webhook_module.HookEventWiki, &api.WikiPayload{
-		Action:     api.HookWikiDeleted,
-		Repository: convert.ToRepo(ctx, repo, access_model.Permission{AccessMode: perm.AccessModeOwner}),
-		Sender:     convert.ToUser(ctx, doer, nil),
-		Page:       page,
-	}); err != nil {
-		log.Error("PrepareWebhooks [repo_id: %d]: %v", repo.ID, err)
-	}
+	notifyWikiPage(ctx, doer, repo, api.HookWikiDeleted, page, "")
 }
 
 func (m *webhookNotifier) IssueChangeLabels(ctx context.Context, doer *user_model.User, issue *issues_model.Issue,

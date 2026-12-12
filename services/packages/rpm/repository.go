@@ -37,37 +37,9 @@ func GetOrCreateRepositoryVersion(ctx context.Context, ownerID int64) (*packages
 
 // GetOrCreateKeyPair gets or creates the PGP keys used to sign repository metadata files
 func GetOrCreateKeyPair(ctx context.Context, ownerID int64) (string, string, error) {
-	return packages_service.GetOrCreateKeyPair(ctx, ownerID, rpm_module.SettingKeyPrivate, rpm_module.SettingKeyPublic, generateKeypair)
-}
-
-func generateKeypair() (string, string, error) {
-	e, err := openpgp.NewEntity("", "RPM Registry", "", nil)
-	if err != nil {
-		return "", "", err
-	}
-
-	var priv strings.Builder
-	var pub strings.Builder
-
-	w, err := armor.Encode(&priv, openpgp.PrivateKeyType, nil)
-	if err != nil {
-		return "", "", err
-	}
-	if err := e.SerializePrivate(w, nil); err != nil {
-		return "", "", err
-	}
-	w.Close()
-
-	w, err = armor.Encode(&pub, openpgp.PublicKeyType, nil)
-	if err != nil {
-		return "", "", err
-	}
-	if err := e.Serialize(w); err != nil {
-		return "", "", err
-	}
-	w.Close()
-
-	return priv.String(), pub.String(), nil
+	return packages_service.GetOrCreateKeyPair(ctx, ownerID, rpm_module.SettingKeyPrivate, rpm_module.SettingKeyPublic, func() (string, string, error) {
+		return packages_service.GeneratePGPKeyPair("RPM Registry", nil)
+	})
 }
 
 // BuildAllRepositoryFiles (re)builds all repository files for every available group
@@ -78,15 +50,8 @@ func BuildAllRepositoryFiles(ctx context.Context, ownerID int64) error {
 	}
 
 	// 1. Delete all existing repository files
-	pfs, err := packages_model.GetFilesByVersionID(ctx, pv.ID)
-	if err != nil {
+	if err := packages_service.DeleteAllPackageVersionFiles(ctx, pv.ID); err != nil {
 		return err
-	}
-
-	for _, pf := range pfs {
-		if err := packages_service.DeletePackageFile(ctx, pf); err != nil {
-			return err
-		}
 	}
 
 	// 2. (Re)Build repository files for existing packages
@@ -453,98 +418,66 @@ func buildPrimary(ctx context.Context, pv *packages_model.PackageVersion, pfs []
 	}, group)
 }
 
-// https://docs.pulpproject.org/en/2.19/plugins/pulp_rpm/tech-reference/rpm.html#filelists-xml
-func buildFilelists(ctx context.Context, pv *packages_model.PackageVersion, pfs []*packages_model.PackageFile, c packageCache, group string) (*repoData, error) { //nolint:dupl // duplicates with buildOther
-	type Version struct {
-		Epoch   string `xml:"epoch,attr"`
-		Version string `xml:"ver,attr"`
-		Release string `xml:"rel,attr"`
+type rpmPackageMetaVersion struct {
+	Epoch   string `xml:"epoch,attr"`
+	Version string `xml:"ver,attr"`
+	Release string `xml:"rel,attr"`
+}
+
+type rpmPackageMetaEntry struct {
+	Pkgid        string                  `xml:"pkgid,attr"`
+	Name         string                  `xml:"name,attr"`
+	Architecture string                  `xml:"arch,attr"`
+	Version      rpmPackageMetaVersion   `xml:"version"`
+	Files        []*rpm_module.File      `xml:"file,omitempty"`
+	Changelogs   []*rpm_module.Changelog `xml:"changelog,omitempty"`
+}
+
+func buildPackageMetaXML(ctx context.Context, pv *packages_model.PackageVersion, pfs []*packages_model.PackageFile, c packageCache, group, dataType, rootElem string, populate func(*rpmPackageMetaEntry, *packageData)) (*repoData, error) {
+	type root struct {
+		XMLName      xml.Name
+		Xmlns        string                 `xml:"xmlns,attr"`
+		PackageCount int                    `xml:"packages,attr"`
+		Packages     []*rpmPackageMetaEntry `xml:"package"`
 	}
 
-	type Package struct {
-		Pkgid        string             `xml:"pkgid,attr"`
-		Name         string             `xml:"name,attr"`
-		Architecture string             `xml:"arch,attr"`
-		Version      Version            `xml:"version"`
-		Files        []*rpm_module.File `xml:"file"`
-	}
-
-	type Filelists struct {
-		XMLName      xml.Name   `xml:"filelists"`
-		Xmlns        string     `xml:"xmlns,attr"`
-		PackageCount int        `xml:"packages,attr"`
-		Packages     []*Package `xml:"package"`
-	}
-
-	packages := make([]*Package, 0, len(pfs))
+	packages := make([]*rpmPackageMetaEntry, 0, len(pfs))
 	for _, pf := range pfs {
 		pd := c[pf]
-
-		packages = append(packages, &Package{
+		entry := &rpmPackageMetaEntry{
 			Pkgid:        pd.Blob.HashSHA256,
 			Name:         pd.Package.Name,
 			Architecture: pd.FileMetadata.Architecture,
-			Version: Version{
+			Version: rpmPackageMetaVersion{
 				Epoch:   pd.FileMetadata.Epoch,
 				Version: pd.FileMetadata.Version,
 				Release: pd.FileMetadata.Release,
 			},
-			Files: pd.FileMetadata.Files,
-		})
+		}
+		populate(entry, pd)
+		packages = append(packages, entry)
 	}
 
-	return addDataAsFileToRepo(ctx, pv, "filelists", &Filelists{
+	return addDataAsFileToRepo(ctx, pv, dataType, &root{
+		XMLName:      xml.Name{Local: rootElem},
 		Xmlns:        "http://linux.duke.edu/metadata/other",
 		PackageCount: len(pfs),
 		Packages:     packages,
 	}, group)
 }
 
+// https://docs.pulpproject.org/en/2.19/plugins/pulp_rpm/tech-reference/rpm.html#filelists-xml
+func buildFilelists(ctx context.Context, pv *packages_model.PackageVersion, pfs []*packages_model.PackageFile, c packageCache, group string) (*repoData, error) {
+	return buildPackageMetaXML(ctx, pv, pfs, c, group, "filelists", "filelists", func(e *rpmPackageMetaEntry, pd *packageData) {
+		e.Files = pd.FileMetadata.Files
+	})
+}
+
 // https://docs.pulpproject.org/en/2.19/plugins/pulp_rpm/tech-reference/rpm.html#other-xml
-func buildOther(ctx context.Context, pv *packages_model.PackageVersion, pfs []*packages_model.PackageFile, c packageCache, group string) (*repoData, error) { //nolint:dupl // duplicates with buildFilelists
-	type Version struct {
-		Epoch   string `xml:"epoch,attr"`
-		Version string `xml:"ver,attr"`
-		Release string `xml:"rel,attr"`
-	}
-
-	type Package struct {
-		Pkgid        string                  `xml:"pkgid,attr"`
-		Name         string                  `xml:"name,attr"`
-		Architecture string                  `xml:"arch,attr"`
-		Version      Version                 `xml:"version"`
-		Changelogs   []*rpm_module.Changelog `xml:"changelog"`
-	}
-
-	type Otherdata struct {
-		XMLName      xml.Name   `xml:"otherdata"`
-		Xmlns        string     `xml:"xmlns,attr"`
-		PackageCount int        `xml:"packages,attr"`
-		Packages     []*Package `xml:"package"`
-	}
-
-	packages := make([]*Package, 0, len(pfs))
-	for _, pf := range pfs {
-		pd := c[pf]
-
-		packages = append(packages, &Package{
-			Pkgid:        pd.Blob.HashSHA256,
-			Name:         pd.Package.Name,
-			Architecture: pd.FileMetadata.Architecture,
-			Version: Version{
-				Epoch:   pd.FileMetadata.Epoch,
-				Version: pd.FileMetadata.Version,
-				Release: pd.FileMetadata.Release,
-			},
-			Changelogs: pd.FileMetadata.Changelogs,
-		})
-	}
-
-	return addDataAsFileToRepo(ctx, pv, "other", &Otherdata{
-		Xmlns:        "http://linux.duke.edu/metadata/other",
-		PackageCount: len(pfs),
-		Packages:     packages,
-	}, group)
+func buildOther(ctx context.Context, pv *packages_model.PackageVersion, pfs []*packages_model.PackageFile, c packageCache, group string) (*repoData, error) {
+	return buildPackageMetaXML(ctx, pv, pfs, c, group, "other", "otherdata", func(e *rpmPackageMetaEntry, pd *packageData) {
+		e.Changelogs = pd.FileMetadata.Changelogs
+	})
 }
 
 func collectUpdateInfoUpdates(pfs []*packages_model.PackageFile, c packageCache) (updates []*rpm_module.Update) {

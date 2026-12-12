@@ -39,44 +39,15 @@ func GetOrCreateRepositoryVersion(ctx context.Context, ownerID int64) (*packages
 
 // GetOrCreateKeyPair gets or creates the PGP keys used to sign repository files
 func GetOrCreateKeyPair(ctx context.Context, ownerID int64) (string, string, error) {
-	return packages_service.GetOrCreateKeyPair(ctx, ownerID, debian_module.SettingKeyPrivate, debian_module.SettingKeyPublic, generateKeypair)
-}
-
-func generateKeypair() (string, string, error) {
-	// Repository signing keys are long-lived and there is currently no rotation mechanism, choose stronger algorithms
-	cfg := &packet.Config{
-		RSABits:       4096,
-		DefaultHash:   crypto.SHA256,
-		DefaultCipher: packet.CipherAES256,
-	}
-
-	e, err := openpgp.NewEntity("", "Automatically generated Debian Registry Key; created "+time.Now().UTC().Format(time.RFC3339), "", cfg)
-	if err != nil {
-		return "", "", err
-	}
-
-	var priv strings.Builder
-	var pub strings.Builder
-
-	w, err := armor.Encode(&priv, openpgp.PrivateKeyType, nil)
-	if err != nil {
-		return "", "", err
-	}
-	if err := e.SerializePrivate(w, nil); err != nil {
-		return "", "", err
-	}
-	w.Close()
-
-	w, err = armor.Encode(&pub, openpgp.PublicKeyType, nil)
-	if err != nil {
-		return "", "", err
-	}
-	if err := e.Serialize(w); err != nil {
-		return "", "", err
-	}
-	w.Close()
-
-	return priv.String(), pub.String(), nil
+	return packages_service.GetOrCreateKeyPair(ctx, ownerID, debian_module.SettingKeyPrivate, debian_module.SettingKeyPublic, func() (string, string, error) {
+		// Repository signing keys are long-lived and there is currently no rotation mechanism, choose stronger algorithms
+		cfg := &packet.Config{
+			RSABits:       4096,
+			DefaultHash:   crypto.SHA256,
+			DefaultCipher: packet.CipherAES256,
+		}
+		return packages_service.GeneratePGPKeyPair("Automatically generated Debian Registry Key; created "+time.Now().UTC().Format(time.RFC3339), cfg)
+	})
 }
 
 // BuildAllRepositoryFiles (re)builds all repository files for every available distributions, components and architectures
@@ -87,15 +58,8 @@ func BuildAllRepositoryFiles(ctx context.Context, ownerID int64) error {
 	}
 
 	// 1. Delete all existing repository files
-	pfs, err := packages_model.GetFilesByVersionID(ctx, pv.ID)
-	if err != nil {
+	if err := packages_service.DeleteAllPackageVersionFiles(ctx, pv.ID); err != nil {
 		return err
-	}
-
-	for _, pf := range pfs {
-		if err := packages_service.DeletePackageFile(ctx, pf); err != nil {
-			return err
-		}
 	}
 
 	// 2. (Re)Build repository files for existing packages

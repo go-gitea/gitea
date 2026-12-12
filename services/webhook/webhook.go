@@ -132,14 +132,7 @@ func checkBranchFilter(branchFilter string, ref git.RefName) bool {
 }
 
 // PrepareTestWebhook always creates and enqueues a hook task for manual testing.
-// Unlike PrepareWebhook, it ignores event subscriptions and branch filters so the
-// Test Push Event control can verify delivery even when those gates would suppress
-// a real event.
-func PrepareTestWebhook(ctx context.Context, w *webhook_model.Webhook, event webhook_module.HookEventType, p api.Payloader) error {
-	if setting.DisableWebhooks {
-		return nil
-	}
-
+func createAndEnqueueHookTask(ctx context.Context, w *webhook_model.Webhook, event webhook_module.HookEventType, p api.Payloader) error {
 	payload, err := p.JSONPayload()
 	if err != nil {
 		return fmt.Errorf("JSONPayload for %s: %w", event, err)
@@ -156,6 +149,17 @@ func PrepareTestWebhook(ctx context.Context, w *webhook_model.Webhook, event web
 	}
 
 	return enqueueHookTask(task.ID)
+}
+
+// Unlike PrepareWebhook, it ignores event subscriptions and branch filters so the
+// Test Push Event control can verify delivery even when those gates would suppress
+// a real event.
+func PrepareTestWebhook(ctx context.Context, w *webhook_model.Webhook, event webhook_module.HookEventType, p api.Payloader) error {
+	if setting.DisableWebhooks {
+		return nil
+	}
+
+	return createAndEnqueueHookTask(ctx, w, event, p)
 }
 
 // PrepareWebhook creates a hook task and enqueues it for processing.
@@ -187,22 +191,7 @@ func PrepareWebhook(ctx context.Context, w *webhook_model.Webhook, event webhook
 		}
 	}
 
-	payload, err := p.JSONPayload()
-	if err != nil {
-		return fmt.Errorf("JSONPayload for %s: %w", event, err)
-	}
-
-	task, err := webhook_model.CreateHookTask(ctx, &webhook_model.HookTask{
-		HookID:         w.ID,
-		PayloadContent: string(payload),
-		EventType:      event,
-		PayloadVersion: 2,
-	})
-	if err != nil {
-		return fmt.Errorf("CreateHookTask for %s: %w", event, err)
-	}
-
-	return enqueueHookTask(task.ID)
+	return createAndEnqueueHookTask(ctx, w, event, p)
 }
 
 // PrepareWebhooks adds new webhooks to task queue for given payload.

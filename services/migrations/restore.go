@@ -47,6 +47,20 @@ func (r *RepositoryRestorer) reviewDir() string {
 	return filepath.Join(r.baseDir, "reviews")
 }
 
+func loadYAMLFile(p string, target any) (bool, error) {
+	bs, err := os.ReadFile(p)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	if err := yaml.Unmarshal(bs, target); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (r *RepositoryRestorer) getRepoOptions() (map[string]string, error) {
 	p := filepath.Join(r.baseDir, "repo.yml")
 	bs, err := os.ReadFile(p)
@@ -55,8 +69,7 @@ func (r *RepositoryRestorer) getRepoOptions() (map[string]string, error) {
 	}
 
 	opts := make(map[string]string)
-	err = yaml.Unmarshal(bs, &opts)
-	if err != nil {
+	if err := yaml.Unmarshal(bs, &opts); err != nil {
 		return nil, err
 	}
 	return opts, nil
@@ -85,22 +98,11 @@ func (r *RepositoryRestorer) GetRepoInfo(_ context.Context) (*base.Repository, e
 
 // GetTopics return github topics
 func (r *RepositoryRestorer) GetTopics(_ context.Context) ([]string, error) {
-	p := filepath.Join(r.baseDir, "topic.yml")
-
 	topics := struct {
 		Topics []string `yaml:"topics"`
 	}{}
-
-	bs, err := os.ReadFile(p)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-
-	err = yaml.Unmarshal(bs, &topics)
-	if err != nil {
+	found, err := loadYAMLFile(filepath.Join(r.baseDir, "topic.yml"), &topics)
+	if err != nil || !found {
 		return nil, err
 	}
 	return topics.Topics, nil
@@ -124,22 +126,8 @@ func (r *RepositoryRestorer) GetMilestones(_ context.Context) ([]*base.Milestone
 // GetReleases returns releases
 func (r *RepositoryRestorer) GetReleases(_ context.Context) ([]*base.Release, error) {
 	releases := make([]*base.Release, 0, 10)
-	p := filepath.Join(r.baseDir, "release.yml")
-	_, err := os.Stat(p)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-
-	bs, err := os.ReadFile(p)
-	if err != nil {
-		return nil, err
-	}
-
-	err = yaml.Unmarshal(bs, &releases)
-	if err != nil {
+	found, err := loadYAMLFile(filepath.Join(r.baseDir, "release.yml"), &releases)
+	if err != nil || !found {
 		return nil, err
 	}
 	for _, rel := range releases {
@@ -155,22 +143,8 @@ func (r *RepositoryRestorer) GetReleases(_ context.Context) ([]*base.Release, er
 // GetLabels returns labels
 func (r *RepositoryRestorer) GetLabels(_ context.Context) ([]*base.Label, error) {
 	labels := make([]*base.Label, 0, 10)
-	p := filepath.Join(r.baseDir, "label.yml")
-	_, err := os.Stat(p)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-
-	bs, err := os.ReadFile(p)
-	if err != nil {
-		return nil, err
-	}
-
-	err = yaml.Unmarshal(bs, &labels)
-	if err != nil {
+	found, err := loadYAMLFile(filepath.Join(r.baseDir, "label.yml"), &labels)
+	if err != nil || !found {
 		return nil, err
 	}
 	return labels, nil
@@ -194,21 +168,8 @@ func (r *RepositoryRestorer) GetIssues(_ context.Context, _, _ int) ([]*base.Iss
 func (r *RepositoryRestorer) GetComments(_ context.Context, commentable base.Commentable) ([]*base.Comment, bool, error) {
 	comments := make([]*base.Comment, 0, 10)
 	p := filepath.Join(r.commentDir(), fmt.Sprintf("%d.yml", commentable.GetForeignIndex()))
-	_, err := os.Stat(p)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, false, nil
-		}
-		return nil, false, err
-	}
-
-	bs, err := os.ReadFile(p)
-	if err != nil {
-		return nil, false, err
-	}
-
-	err = yaml.Unmarshal(bs, &comments)
-	if err != nil {
+	found, err := loadYAMLFile(p, &comments)
+	if err != nil || !found {
 		return nil, false, err
 	}
 	return comments, false, nil
@@ -217,23 +178,12 @@ func (r *RepositoryRestorer) GetComments(_ context.Context, commentable base.Com
 // GetPullRequests returns pull requests according page and perPage
 func (r *RepositoryRestorer) GetPullRequests(_ context.Context, page, perPage int) ([]*base.PullRequest, bool, error) {
 	pulls := make([]*base.PullRequest, 0, 10)
-	p := filepath.Join(r.baseDir, "pull_request.yml")
-	_, err := os.Stat(p)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, true, nil
-		}
-		return nil, false, err
-	}
-
-	bs, err := os.ReadFile(p)
+	found, err := loadYAMLFile(filepath.Join(r.baseDir, "pull_request.yml"), &pulls)
 	if err != nil {
 		return nil, false, err
 	}
-
-	err = yaml.Unmarshal(bs, &pulls)
-	if err != nil {
-		return nil, false, err
+	if !found {
+		return nil, true, nil
 	}
 	for _, pr := range pulls {
 		if pr.PatchURL != "" {
@@ -248,21 +198,8 @@ func (r *RepositoryRestorer) GetPullRequests(_ context.Context, page, perPage in
 func (r *RepositoryRestorer) GetReviews(ctx context.Context, reviewable base.Reviewable) ([]*base.Review, error) {
 	reviews := make([]*base.Review, 0, 10)
 	p := filepath.Join(r.reviewDir(), fmt.Sprintf("%d.yml", reviewable.GetForeignIndex()))
-	_, err := os.Stat(p)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-
-	bs, err := os.ReadFile(p)
-	if err != nil {
-		return nil, err
-	}
-
-	err = yaml.Unmarshal(bs, &reviews)
-	if err != nil {
+	found, err := loadYAMLFile(p, &reviews)
+	if err != nil || !found {
 		return nil, err
 	}
 	return reviews, nil
