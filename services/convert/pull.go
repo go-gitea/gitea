@@ -9,6 +9,7 @@ import (
 
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
@@ -344,12 +345,25 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 	if err = reviews.LoadReviewers(ctx); err != nil {
 		return nil, err
 	}
+	if err = reviews.LoadReviewersTeams(ctx); err != nil {
+		return nil, err
+	}
 
 	reviewersMap := make(map[int64][]*user_model.User)
+	reviewerTeamsMap := make(map[int64][]*organization.Team)
 	for _, review := range reviews {
 		if review.Reviewer != nil {
 			reviewersMap[review.IssueID] = append(reviewersMap[review.IssueID], review.Reviewer)
+		} else if review.ReviewerTeam != nil {
+			reviewerTeamsMap[review.IssueID] = append(reviewerTeamsMap[review.IssueID], review.ReviewerTeam)
 		}
+	}
+
+	mergers, err := user_model.GetUsersMapByIDs(ctx, container.FilterSlice(prs, func(pr *issues_model.PullRequest) (int64, bool) {
+		return pr.MergerID, pr.HasMerged && pr.MergerID > 0
+	}))
+	if err != nil {
+		return nil, err
 	}
 
 	reviewCounts, err := prs.LoadReviewCommentsCounts(ctx)
@@ -373,6 +387,7 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 	}
 
 	baseBranchCache := make(map[string]*git_model.Branch)
+	apiTeamCache := make(map[int64]*api.Team)
 	apiPullRequests := make([]*api.PullRequest, 0, len(prs))
 	for _, pr := range prs {
 		apiIssue := ToAPIIssue(ctx, doer, pr.Issue)
@@ -425,11 +440,16 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 			apiPullRequest.RequestedReviewers = append(apiPullRequest.RequestedReviewers, ToUser(ctx, reviewer, nil))
 		}
 
+		pr.RequestedReviewersTeams = reviewerTeamsMap[pr.IssueID]
 		for _, reviewerTeam := range pr.RequestedReviewersTeams {
-			convertedTeam, err := ToTeam(ctx, reviewerTeam, true)
-			if err != nil {
-				log.Error("LoadRequestedReviewersTeams[%d]: %v", pr.ID, err)
-				return nil, err
+			convertedTeam, ok := apiTeamCache[reviewerTeam.ID]
+			if !ok {
+				convertedTeam, err = ToTeam(ctx, reviewerTeam, true)
+				if err != nil {
+					log.Error("LoadRequestedReviewersTeams[%d]: %v", pr.ID, err)
+					return nil, err
+				}
+				apiTeamCache[reviewerTeam.ID] = convertedTeam
 			}
 
 			apiPullRequest.RequestedReviewersTeams = append(apiPullRequest.RequestedReviewersTeams, convertedTeam)
@@ -499,7 +519,7 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 		if pr.HasMerged {
 			apiPullRequest.Merged = pr.MergedUnix.AsTimePtr()
 			apiPullRequest.MergedCommitID = &pr.MergedCommitID
-			apiPullRequest.MergedBy = ToUser(ctx, pr.Merger, nil)
+			apiPullRequest.MergedBy = ToUser(ctx, user_model.GetPossibleUserFromMap(pr.MergerID, mergers), nil)
 		} else if autoMerge := autoMerges[pr.ID]; autoMerge != nil {
 			apiPullRequest.AutoMerge = toAPIAutoMerge(ctx, autoMerge)
 		}
