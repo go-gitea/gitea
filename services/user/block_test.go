@@ -4,12 +4,19 @@
 package user
 
 import (
+	"strconv"
 	"testing"
 
+	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCanBlockAndUnblockUser(t *testing.T) {
@@ -59,4 +66,28 @@ func TestCanBlockAndUnblockUser(t *testing.T) {
 	user29.IsAdmin = true
 	assert.False(t, user_model.IsUserBlockedBy(t.Context(), user29, user2.ID))
 	assert.True(t, CanUnblockUser(t.Context(), user2, user2, user29))
+}
+
+func TestBlockUserRemovesStarsAndAssignments(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&setting.Database.IterateBufferSize, 1)()
+
+	blocker := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 33})
+	blockee := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+	var issueIDs [2]int64
+	for index := range issueIDs {
+		repo := &repo_model.Repository{OwnerID: blocker.ID, LowerName: strconv.Itoa(index), IsPrivate: index == 0}
+		require.NoError(t, db.Insert(t.Context(), repo))
+		require.NoError(t, db.Insert(t.Context(), &repo_model.Star{UID: blockee.ID, RepoID: repo.ID}))
+		issue := &issues_model.Issue{RepoID: repo.ID, Index: 1}
+		require.NoError(t, db.Insert(t.Context(), issue))
+		require.NoError(t, db.Insert(t.Context(), &issues_model.IssueAssignees{IssueID: issue.ID, AssigneeID: blockee.ID}))
+		issueIDs[index] = issue.ID
+	}
+
+	require.NoError(t, BlockUser(t.Context(), blocker, blocker, blockee, ""))
+	unittest.AssertNotExistsBean(t, &repo_model.Star{UID: blockee.ID})
+	for _, issueID := range issueIDs {
+		unittest.AssertNotExistsBean(t, &issues_model.IssueAssignees{IssueID: issueID, AssigneeID: blockee.ID})
+	}
 }
