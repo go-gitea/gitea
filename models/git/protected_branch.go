@@ -16,6 +16,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/glob"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
@@ -278,16 +279,16 @@ func (protectBranch *ProtectedBranch) CanUserDelete(ctx context.Context, user *u
 
 // IsUserMergeWhitelisted checks if some user is whitelisted to merge to this branch
 func IsUserMergeWhitelisted(ctx context.Context, protectBranch *ProtectedBranch, userID int64, permissionInRepo access_model.Permission) bool {
+	canWrite := permissionInRepo.CanWrite(unit.TypeCode)
 	if !protectBranch.EnableMergeWhitelist {
-		// Then we need to fall back on whether the user has write permission
-		return permissionInRepo.CanWrite(unit.TypeCode)
+		return canWrite
 	}
 
 	if slices.Contains(protectBranch.MergeWhitelistUserIDs, userID) {
-		return true
+		return canWrite || userID == user_model.ActionsUserID || userID == user_model.DeployKeyUserID // some callers omit permissions for system users
 	}
 
-	if len(protectBranch.MergeWhitelistTeamIDs) == 0 {
+	if !canWrite || len(protectBranch.MergeWhitelistTeamIDs) == 0 {
 		return false
 	}
 
@@ -324,30 +325,69 @@ func CanBypassBranchProtection(ctx context.Context, protectBranch *ProtectedBran
 
 // IsUserOfficialReviewer check if user is official reviewer for the branch (counts towards required approvals)
 func IsUserOfficialReviewer(ctx context.Context, protectBranch *ProtectedBranch, user *user_model.User) (bool, error) {
-	repo, err := repo_model.GetRepositoryByID(ctx, protectBranch.RepoID)
-	if err != nil {
-		return false, err
+	official, err := GetOfficialReviewerIDs(ctx, protectBranch, map[int64]*user_model.User{user.ID: user})
+	return official.Contains(user.ID), err
+}
+
+func GetOfficialReviewerIDs(ctx context.Context, protectBranch *ProtectedBranch, reviewers map[int64]*user_model.User) (container.Set[int64], error) {
+	official := make(container.Set[int64], len(reviewers))
+	if len(reviewers) == 0 {
+		return official, nil
 	}
+	if err := protectBranch.LoadRepo(ctx); err != nil {
+		return nil, err
+	}
+	repo := protectBranch.Repo
 
 	if !protectBranch.EnableApprovalsWhitelist {
-		// Anyone with write access is considered official reviewer
-		writeAccess, err := access_model.HasAccessUnit(ctx, user, repo, unit.TypeCode, perm.AccessModeWrite)
-		if err != nil {
-			return false, err
+		for _, user := range reviewers {
+			allowed, err := access_model.HasAccessUnit(ctx, user, repo, unit.TypeCode, perm.AccessModeWrite)
+			if err != nil {
+				return nil, err
+			}
+			if allowed {
+				official.Add(user.ID)
+			}
 		}
-		return writeAccess, nil
+		return official, nil
 	}
 
-	if slices.Contains(protectBranch.ApprovalsWhitelistUserIDs, user.ID) {
-		return true, nil
+	var allowedUserIDs []int64
+	for _, userID := range protectBranch.ApprovalsWhitelistUserIDs {
+		if reviewers[userID] != nil {
+			allowedUserIDs = append(allowedUserIDs, userID)
+		}
 	}
-
-	inTeam, err := organization.IsUserInTeams(ctx, user.ID, protectBranch.ApprovalsWhitelistTeamIDs)
+	allowedUserIDs, err := updateApprovalWhitelist(ctx, repo, nil, allowedUserIDs) // saved allowlists can outlive repo access
 	if err != nil {
-		return false, err
+		return nil, err
+	}
+	official.AddMultiple(allowedUserIDs...)
+	if len(official) == len(reviewers) {
+		return official, nil
 	}
 
-	return inTeam, nil
+	teamIDs, err := updateTeamWhitelist(ctx, repo, nil, protectBranch.ApprovalsWhitelistTeamIDs)
+	if err != nil {
+		return nil, err
+	}
+	if len(teamIDs) == 0 {
+		return official, nil
+	}
+	var remainingIDs []int64
+	for userID := range reviewers {
+		if !official.Contains(userID) {
+			remainingIDs = append(remainingIDs, userID)
+		}
+	}
+	for chunk := range slices.Chunk(remainingIDs, db.DefaultMaxInSize) {
+		var memberIDs []int64
+		if err := db.GetEngine(ctx).Table("team_user").In("team_id", teamIDs).In("uid", chunk).Distinct("uid").Find(&memberIDs); err != nil {
+			return nil, err
+		}
+		official.AddMultiple(memberIDs...)
+	}
+	return official, nil
 }
 
 // GetProtectedFilePatterns parses a semicolon separated list of protected file patterns and returns a glob.Glob slice

@@ -11,6 +11,7 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	access_model "gitea.dev/models/perm/access"
 	"gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -144,4 +145,11 @@ func TestMarkPullRequestAsMergeable(t *testing.T) {
 	case <-time.After(1 * time.Second):
 		assert.FailNow(t, "Timeout: nothing was added to automergequeue")
 	}
+}
+
+func TestManualMergeRequiresWrite(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch, EnableMergeWhitelist: true, MergeWhitelistUserIDs: []int64{user_model.ActionsUserID}}))
+	assert.ErrorIs(t, CheckPullMergeable(t.Context(), user_model.NewActionsUser(), &access_model.Permission{}, pr, MergeCheckTypeManually, repo_model.MergeStyleManuallyMerged, false), ErrNoPermissionToMerge)
 }

@@ -158,6 +158,9 @@ func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *acc
 		}
 
 		if mergeCheckType == MergeCheckTypeManually {
+			if !perm.CanWrite(unit.TypeCode) { // The allowlist can admit system users without write access.
+				return ErrNoPermissionToMerge
+			}
 			// if doer is doing "manually merge" (mark as merged manually), do not check anything
 			return nil
 		}
