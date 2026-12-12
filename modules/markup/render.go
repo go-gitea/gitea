@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gitea.dev/modules/htmlutil"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/common"
 	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/public"
@@ -285,12 +286,16 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 	}
 
 	eg.Go(func() (err error) {
+		defer func() {
+			if r := recover(); r != nil { // the HTTP handler's recovery doesn't cover this goroutine, a panic would crash the process
+				err = fmt.Errorf("RenderWithRenderer: panic in post-processing: %v\n%s", r, log.Stack(2))
+			}
+			_, _ = pr1.Close(), pw2.Close()
+		}()
 		if RendererNeedPostProcess(renderer) {
-			err = PostProcessDefault(ctx, pr1, pw2)
-		} else {
-			_, err = io.Copy(pw2, pr1)
+			return PostProcessDefault(ctx, pr1, pw2)
 		}
-		_, _ = pr1.Close(), pw2.Close()
+		_, err = io.Copy(pw2, pr1)
 		return err
 	})
 
