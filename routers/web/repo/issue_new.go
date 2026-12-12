@@ -17,7 +17,6 @@ import (
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	project_model "gitea.dev/models/project"
-	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
@@ -36,6 +35,21 @@ import (
 	issue_service "gitea.dev/services/issue"
 )
 
+func canLoadTemplateFile(ctx *context.Context, filename string) bool {
+	return ctx.Repo.Permission.CanRead(unit.TypeCode) ||
+		slices.Contains(IssueTemplateCandidates, filename) ||
+		issue_service.IsTemplateFile(filename)
+}
+
+func renderTemplateFileContent(ctx *context.Context, content string) string {
+	if filename := ctx.Req.Form.Get("template-file"); filename != "" && canLoadTemplateFile(ctx, filename) {
+		if issueTemplate, err := issue_template.UnmarshalFromRepo(ctx, ctx.Repo.GitRepo, ctx.Repo.Repository.DefaultBranch, filename); err == nil && issueTemplate.Type() == api.IssueTemplateTypeYaml {
+			return issue_template.RenderToMarkdown(issueTemplate, ctx.Req.Form)
+		}
+	}
+	return content
+}
+
 // Tries to load and set an issue template. The first return value indicates if a template was loaded.
 func setTemplateIfExists(ctx *context.Context, ctxDataKey string, possibleFiles []string, metaData *IssuePageMetaData) (bool, map[string]error) {
 	commit, err := ctx.Repo.GitRepo.GetBranchCommit(ctx, ctx.Repo.Repository.DefaultBranch)
@@ -44,7 +58,7 @@ func setTemplateIfExists(ctx *context.Context, ctxDataKey string, possibleFiles 
 	}
 
 	templateCandidates := make([]string, 0, 1+len(possibleFiles))
-	if t := ctx.FormString("template"); t != "" {
+	if t := ctx.FormString("template"); t != "" && canLoadTemplateFile(ctx, t) {
 		templateCandidates = append(templateCandidates, t)
 	}
 	templateCandidates = append(templateCandidates, possibleFiles...) // Append files to the end because they should be fallback
@@ -128,13 +142,6 @@ func NewIssue(ctx *context.Context) {
 	if len(pageMetaData.ProjectsData.SelectedProjectIDs) == 1 {
 		ctx.Data["redirect_after_creation"] = "project"
 	}
-
-	tags, err := repo_model.GetTagNamesByRepoID(ctx, ctx.Repo.Repository.ID)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	ctx.Data["Tags"] = tags
 
 	ret := issue_service.ParseTemplatesFromDefaultBranch(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo)
 	templateLoaded, errs := setTemplateIfExists(ctx, issueTemplateKey, IssueTemplateCandidates, pageMetaData)
@@ -358,13 +365,6 @@ func NewIssuePost(ctx *context.Context) {
 		return
 	}
 
-	content := form.Content
-	if filename := ctx.Req.Form.Get("template-file"); filename != "" {
-		if issueTemplate, err := issue_template.UnmarshalFromRepo(ctx, ctx.Repo.GitRepo, ctx.Repo.Repository.DefaultBranch, filename); err == nil {
-			content = issue_template.RenderToMarkdown(issueTemplate, ctx.Req.Form)
-		}
-	}
-
 	issue := &issues_model.Issue{
 		RepoID:      repo.ID,
 		Repo:        repo,
@@ -372,7 +372,7 @@ func NewIssuePost(ctx *context.Context) {
 		PosterID:    ctx.Doer.ID,
 		Poster:      ctx.Doer,
 		MilestoneID: milestoneID,
-		Content:     content,
+		Content:     renderTemplateFileContent(ctx, form.Content),
 		Ref:         form.Ref,
 	}
 
