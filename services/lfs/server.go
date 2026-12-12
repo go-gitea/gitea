@@ -227,6 +227,19 @@ func BatchHandler(ctx *context.Context) {
 
 	contentStore := lfs_module.NewContentStore()
 
+	oids := make([]string, 0, len(br.Objects))
+	for _, p := range br.Objects {
+		if p.IsValid() {
+			oids = append(oids, p.Oid)
+		}
+	}
+	metasByOid, err := git_model.GetLFSMetaObjectsByOids(ctx, repository.ID, oids)
+	if err != nil {
+		log.Error("Unable to get LFS MetaObjects for %s/%s. Error: %v", rc.User, rc.Repo, err)
+		writeStatus(ctx, http.StatusInternalServerError)
+		return
+	}
+
 	var responseObjects []*lfs_module.ObjectResponse
 
 	for _, p := range br.Objects {
@@ -245,12 +258,7 @@ func BatchHandler(ctx *context.Context) {
 			return
 		}
 
-		meta, err := git_model.GetLFSMetaObjectByOid(ctx, repository.ID, p.Oid)
-		if err != nil && err != git_model.ErrLFSObjectNotExist {
-			log.Error("Unable to get LFS MetaObject [%s] for %s/%s. Error: %v", p.Oid, rc.User, rc.Repo, err)
-			writeStatus(ctx, http.StatusInternalServerError)
-			return
-		}
+		meta := metasByOid[p.Oid]
 
 		if meta != nil && p.Size != meta.Size {
 			responseObjects = append(responseObjects, buildObjectResponse(rc, p, false, false, &lfs_module.ObjectError{
