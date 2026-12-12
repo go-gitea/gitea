@@ -135,24 +135,22 @@ func (m *mailNotifier) PullRequestReviewRequest(ctx context.Context, doer *user_
 	}
 }
 
-func (m *mailNotifier) MergePullRequest(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) {
+func (m *mailNotifier) notifyMergePullRequest(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, opType activities_model.ActionType) {
 	if err := pr.LoadIssue(ctx); err != nil {
 		log.Error("LoadIssue: %v", err)
 		return
 	}
-	if err := MailParticipants(ctx, pr.Issue, doer, activities_model.ActionMergePullRequest, nil); err != nil {
+	if err := MailParticipants(ctx, pr.Issue, doer, opType, nil); err != nil {
 		log.Error("MailParticipants: %v", err)
 	}
 }
 
+func (m *mailNotifier) MergePullRequest(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) {
+	m.notifyMergePullRequest(ctx, doer, pr, activities_model.ActionMergePullRequest)
+}
+
 func (m *mailNotifier) AutoMergePullRequest(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) {
-	if err := pr.LoadIssue(ctx); err != nil {
-		log.Error("pr.LoadIssue: %v", err)
-		return
-	}
-	if err := MailParticipants(ctx, pr.Issue, doer, activities_model.ActionAutoMergePullRequest, nil); err != nil {
-		log.Error("MailParticipants: %v", err)
-	}
+	m.notifyMergePullRequest(ctx, doer, pr, activities_model.ActionAutoMergePullRequest)
 }
 
 func (m *mailNotifier) PullRequestPushCommits(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, comment *issues_model.Comment) {

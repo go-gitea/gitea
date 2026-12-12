@@ -232,86 +232,111 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 		ObjectFormatName:                opts.ObjectFormatName,
 	}
 
-	// 1 - create the repository database operations first
-	err := db.WithTx(ctx, func(ctx context.Context) error {
-		return createRepositoryInDB(ctx, doer, owner, repo, false)
-	})
-	if err != nil {
+	if err := provisionRepository(ctx, doer, owner, repo, false, nil, !opts.IsMirror && needsUpdateToReady, func(ctx context.Context) error {
+		// No need for init mirror.
+		if opts.IsMirror {
+			return nil
+		}
+
+		if err := ensureRepoStorageNotExist(ctx, repo); err != nil {
+			return err
+		}
+
+		// init git repository in storage
+		if err := initRepository(ctx, doer, repo, opts); err != nil {
+			return fmt.Errorf("initRepository: %w", err)
+		}
+
+		// Initialize Issue Labels if selected
+		if len(opts.IssueLabels) > 0 {
+			if err := repo_module.InitializeLabels(ctx, repo.ID, opts.IssueLabels, false); err != nil {
+				return fmt.Errorf("InitializeLabels: %w", err)
+			}
+		}
+
+		// Update the git repository
+		if err := updateGitRepoAfterCreate(ctx, repo); err != nil {
+			return fmt.Errorf("updateGitRepoAfterCreate: %w", err)
+		}
+
+		// update licenses
+		if len(opts.License) > 0 {
+			stdout, _, err := gitcmd.NewCommand("rev-parse", "HEAD").WithRepo(repo).RunStdString(ctx)
+			if err != nil {
+				log.Error("CreateRepository(git rev-parse HEAD) in %v: Stdout: %s\nError: %v", repo, stdout, err)
+				return fmt.Errorf("CreateRepository(git rev-parse HEAD): %w", err)
+			}
+			licenses := []repo_model.DetectedLicense{{SPDXID: opts.License, LicensePath: LicenseLegacyFile}}
+			if err := repo_model.UpdateRepoLicenses(ctx, repo, stdout, licenses); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
-	// last - clean up if something goes wrong
-	// WARNING: Don't override all later err with local variables
+	return repo, nil
+}
+
+func ensureRepoStorageNotExist(ctx context.Context, repo *repo_model.Repository) error {
+	isExist, err := git.IsRepositoryExist(ctx, repo)
+	if err != nil {
+		log.Error("Unable to check if %s exists. Error: %v", repo.FullName(), err)
+		return err
+	}
+	if isExist {
+		log.Error("Files already exist in %s", repo.FullName())
+		return repo_model.ErrRepoFilesAlreadyExist{
+			Uname: repo.OwnerName,
+			Name:  repo.Name,
+		}
+	}
+	return nil
+}
+
+// provisionRepository runs the shared repository creation scaffold: create the DB record inside a transaction,
+// roll back via cleanupRepository if any subsequent step fails, run populate, and optionally mark the repo ready.
+func provisionRepository(
+	ctx context.Context,
+	doer, owner *user_model.User,
+	repo *repo_model.Repository,
+	isFork bool,
+	extraDBTx func(context.Context) error,
+	markReady bool,
+	populate func(context.Context) error,
+) (retErr error) {
+	if err := db.WithTx(ctx, func(ctx context.Context) error {
+		if err := createRepositoryInDB(ctx, doer, owner, repo, isFork); err != nil {
+			return err
+		}
+		if extraDBTx != nil {
+			return extraDBTx(ctx)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
 	defer func() {
-		if err != nil {
+		if retErr != nil {
 			// we can not use `ctx` because it may be canceled or timed out
 			cleanupRepository(repo)
 		}
 	}()
 
-	// No need for init mirror.
-	if opts.IsMirror {
-		return repo, nil
+	if err := populate(ctx); err != nil {
+		return err
 	}
 
-	// 2 - check whether the repository with the same storage exists
-	var isExist bool
-	isExist, err = git.IsRepositoryExist(ctx, repo)
-	if err != nil {
-		log.Error("Unable to check if %s exists. Error: %v", repo.FullName(), err)
-		return nil, err
-	}
-	if isExist {
-		log.Error("Files already exist in %s", repo.FullName())
-		// Don't return directly, we need err in defer to cleanupRepository
-		err = repo_model.ErrRepoFilesAlreadyExist{
-			Uname: repo.OwnerName,
-			Name:  repo.Name,
-		}
-		return nil, err
-	}
-
-	// 3 - init git repository in storage
-	if err = initRepository(ctx, doer, repo, opts); err != nil {
-		return nil, fmt.Errorf("initRepository: %w", err)
-	}
-
-	// 4 - Initialize Issue Labels if selected
-	if len(opts.IssueLabels) > 0 {
-		if err = repo_module.InitializeLabels(ctx, repo.ID, opts.IssueLabels, false); err != nil {
-			return nil, fmt.Errorf("InitializeLabels: %w", err)
-		}
-	}
-
-	// 5 - Update the git repository
-	if err = updateGitRepoAfterCreate(ctx, repo); err != nil {
-		return nil, fmt.Errorf("updateGitRepoAfterCreate: %w", err)
-	}
-
-	// 6 - update licenses
-	if len(opts.License) > 0 {
-		licenses := make([]repo_model.DetectedLicense, 0, 1)
-		var stdout string
-		stdout, _, err = gitcmd.NewCommand("rev-parse", "HEAD").WithRepo(repo).RunStdString(ctx)
-		if err != nil {
-			log.Error("CreateRepository(git rev-parse HEAD) in %v: Stdout: %s\nError: %v", repo, stdout, err)
-			return nil, fmt.Errorf("CreateRepository(git rev-parse HEAD): %w", err)
-		}
-		licenses = append(licenses, repo_model.DetectedLicense{SPDXID: opts.License, LicensePath: LicenseLegacyFile})
-		if err = repo_model.UpdateRepoLicenses(ctx, repo, stdout, licenses); err != nil {
-			return nil, err
-		}
-	}
-
-	// 7 - update repository status to be ready
-	if needsUpdateToReady {
+	if markReady {
 		repo.Status = repo_model.RepositoryReady
-		if err = repo_model.UpdateRepositoryColsWithAutoTime(ctx, repo, "status"); err != nil {
-			return nil, fmt.Errorf("UpdateRepositoryCols: %w", err)
+		if err := repo_model.UpdateRepositoryColsWithAutoTime(ctx, repo, "status"); err != nil {
+			return fmt.Errorf("UpdateRepositoryCols: %w", err)
 		}
 	}
 
-	return repo, nil
+	return nil
 }
 
 // createRepositoryInDB creates a repository for the user/organization.

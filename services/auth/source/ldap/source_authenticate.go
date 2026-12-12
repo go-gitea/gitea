@@ -7,7 +7,6 @@ import (
 	"context"
 	"strings"
 
-	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
 	auth_module "gitea.dev/modules/auth"
@@ -82,35 +81,16 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 			}
 		}
 	} else {
-		user = &user_model.User{
-			LowerName:   strings.ToLower(sr.Username),
-			Name:        sr.Username,
-			FullName:    composeFullName(sr.Name, sr.Surname, sr.Username),
-			Email:       sr.Mail,
-			LoginType:   source.AuthSource.Type,
-			LoginSource: source.AuthSource.ID,
-			LoginName:   userName,
-			IsAdmin:     sr.IsAdmin,
-		}
-		overwriteDefault := &user_model.CreateUserOverwriteOptions{
-			IsRestricted: optional.Some(sr.IsRestricted),
-			IsActive:     optional.Some(true),
-		}
-
-		err := user_model.CreateUser(ctx, user, &user_model.Meta{}, overwriteDefault)
+		var sshKeysAdded bool
+		var err error
+		user, sshKeysAdded, err = source.createUserFromSearchResult(ctx, sr, userName, composeFullName(sr.Name, sr.Surname, sr.Username), isAttributeSSHPublicKeySet)
 		if err != nil {
 			return user, err
 		}
-
-		audit.Record(ctx, audit_model.UserCreate, user)
-
-		if isAttributeSSHPublicKeySet && asymkey_service.AddPublicKeysBySource(ctx, user, source.AuthSource, sr.SSHPublicKey, source.SSHKeysAreVerified) {
+		if sshKeysAdded {
 			if err := asymkey_service.RewriteAllPublicKeys(ctx); err != nil {
 				return user, err
 			}
-		}
-		if source.AttributeAvatar != "" {
-			_ = user_service.UploadAvatar(ctx, user, sr.Avatar)
 		}
 	}
 
@@ -125,4 +105,28 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 	}
 
 	return user, nil
+}
+
+func (source *Source) createUserFromSearchResult(ctx context.Context, sr *SearchResult, loginName, fullName string, isAttributeSSHPublicKeySet bool) (*user_model.User, bool, error) {
+	user := &user_model.User{
+		LowerName:   strings.ToLower(sr.Username),
+		Name:        sr.Username,
+		FullName:    fullName,
+		Email:       sr.Mail,
+		LoginType:   source.AuthSource.Type,
+		LoginSource: source.AuthSource.ID,
+		LoginName:   loginName,
+		IsAdmin:     sr.IsAdmin,
+	}
+	if err := source_service.CreateAuthSourceUser(ctx, user, optional.Some(sr.IsRestricted)); err != nil {
+		return user, false, err
+	}
+	var sshKeysAdded bool
+	if isAttributeSSHPublicKeySet {
+		sshKeysAdded = asymkey_service.AddPublicKeysBySource(ctx, user, source.AuthSource, sr.SSHPublicKey, source.SSHKeysAreVerified)
+	}
+	if source.AttributeAvatar != "" {
+		_ = user_service.UploadAvatar(ctx, user, sr.Avatar)
+	}
+	return user, sshKeysAdded, nil
 }

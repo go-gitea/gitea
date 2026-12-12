@@ -472,12 +472,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 
 			// create push comment before check pull request status,
 			// then when the status is mergeable, the comment is already in database, to make testing easy and stable
-			comment, commentCreated, err := CreatePushPullComment(ctx, opts.Doer, pr, opts.OldCommitID, opts.NewCommitID, opts.IsForcePush)
-			if err != nil {
-				log.Error("CreatePushPullComment: %v", err)
-			} else if commentCreated {
-				notify_service.PullRequestPushCommits(ctx, opts.Doer, pr, comment)
-			}
+			CreatePushPullCommentAndNotify(ctx, opts.Doer, pr, opts.OldCommitID, opts.NewCommitID, opts.IsForcePush)
 
 			// held until the pull request is synchronized: the conflict check takes this lock, so the pull request
 			// can't become mergeable before stale approvals are dismissed and the status checks of the new head are created
@@ -516,20 +511,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 						}
 						if changed {
 							// Mark old reviews as stale if diff to mergebase has changed
-							if err := issues_model.MarkReviewsAsStale(ctx, pr.IssueID); err != nil {
-								log.Error("MarkReviewsAsStale: %v", err)
-							}
-
-							// dismiss all approval reviews if protected branch rule item enabled.
-							pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
-							if err != nil {
-								log.Error("GetFirstMatchProtectedBranchRule: %v", err)
-							}
-							if pb != nil && pb.DismissStaleApprovals {
-								if err := DismissApprovalReviews(ctx, opts.Doer, pr); err != nil {
-									log.Error("DismissApprovalReviews: %v", err)
-								}
-							}
+							MarkReviewsStaleAndDismiss(ctx, opts.Doer, pr)
 						}
 						if err := issues_model.MarkReviewsAsNotStale(ctx, pr.IssueID, opts.NewCommitID); err != nil {
 							log.Error("MarkReviewsAsNotStale: %v", err)
@@ -1198,4 +1180,31 @@ func GetPullCommits(ctx context.Context, baseGitRepo *git.Repository, doer *user
 	}
 
 	return commits, lastReviewCommitID, nil
+}
+
+// MarkReviewsStaleAndDismiss marks existing reviews as stale and dismisses approval reviews if configured by branch protection.
+func MarkReviewsStaleAndDismiss(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) {
+	if err := issues_model.MarkReviewsAsStale(ctx, pr.IssueID); err != nil {
+		log.Error("MarkReviewsAsStale: %v", err)
+	}
+
+	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
+	if err != nil {
+		log.Error("GetFirstMatchProtectedBranchRule: %v", err)
+	}
+	if pb != nil && pb.DismissStaleApprovals {
+		if err := DismissApprovalReviews(ctx, doer, pr); err != nil {
+			log.Error("DismissApprovalReviews: %v", err)
+		}
+	}
+}
+
+// CreatePushPullCommentAndNotify creates the push-commits comment for a pull request and emits notifications when created.
+func CreatePushPullCommentAndNotify(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, oldCommitID, newCommitID string, isForcePush bool) {
+	comment, commentCreated, err := CreatePushPullComment(ctx, doer, pr, oldCommitID, newCommitID, isForcePush)
+	if err != nil {
+		log.Error("CreatePushPullComment: %v", err)
+	} else if commentCreated {
+		notify_service.PullRequestPushCommits(ctx, doer, pr, comment)
+	}
 }

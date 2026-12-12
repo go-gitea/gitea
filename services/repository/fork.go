@@ -98,105 +98,66 @@ func ForkRepository(ctx context.Context, doer, owner *user_model.User, opts Fork
 		Status:           repo_model.RepositoryBeingMigrated,
 	}
 
-	// 1 - Create the repository in the database
-	err = db.WithTx(ctx, func(ctx context.Context) error {
-		if err = createRepositoryInDB(ctx, doer, owner, repo, true); err != nil {
+	if err = provisionRepository(ctx, doer, owner, repo, true, func(ctx context.Context) error {
+		if err := repo_model.IncrementRepoForkNum(ctx, opts.BaseRepo.ID); err != nil {
 			return err
 		}
-		if err = repo_model.IncrementRepoForkNum(ctx, opts.BaseRepo.ID); err != nil {
-			return err
-		}
-
 		// copy lfs files failure should not be ignored
 		return git_model.CopyLFS(ctx, repo, opts.BaseRepo)
-	})
-	if err != nil {
-		return nil, err
-	}
+	}, true, func(ctx context.Context) error {
+		if err := ensureRepoStorageNotExist(ctx, repo); err != nil {
+			return err
+		}
 
-	// last - clean up if something goes wrong
-	// WARNING: Don't override all later err with local variables
-	defer func() {
+		// Clone the repository
+		cloneOpts := git.CloneRepoOptions{
+			Bare:    true,
+			Timeout: 10 * time.Minute,
+		}
+		if opts.SingleBranch != "" {
+			cloneOpts.SingleBranch = true
+			cloneOpts.Branch = opts.SingleBranch
+		}
+		if err := git.CloneManaged(ctx, opts.BaseRepo, repo, cloneOpts); err != nil {
+			log.Error("Fork Repository (git clone) Failed for %v (from %v):\nError: %v", repo, opts.BaseRepo, err)
+			return fmt.Errorf("git clone: %w", err)
+		}
+
+		// Update the git repository
+		if err := updateGitRepoAfterCreate(ctx, repo); err != nil {
+			return fmt.Errorf("updateGitRepoAfterCreate: %w", err)
+		}
+
+		// Create hooks
+		if err := git.CreateDelegateHooks(ctx, repo); err != nil {
+			return fmt.Errorf("createDelegateHooks: %w", err)
+		}
+
+		// Sync the repository branches and tags
+		gitRepo, err := git.OpenRepository(ctx, repo)
 		if err != nil {
-			// we can not use `ctx` because it may be canceled or timed out
-			cleanupRepository(repo)
+			return fmt.Errorf("OpenRepository: %w", err)
 		}
-	}()
+		defer gitRepo.Close()
 
-	// 2 - check whether the repository with the same storage exists
-	var isExist bool
-	isExist, err = git.IsRepositoryExist(ctx, repo)
-	if err != nil {
-		log.Error("Unable to check if %s exists. Error: %v", repo.FullName(), err)
-		return nil, err
-	}
-	if isExist {
-		log.Error("Files already exist in %s", repo.FullName())
-		// Don't return directly, we need err in defer to cleanupRepository
-		err = repo_model.ErrRepoFilesAlreadyExist{
-			Uname: repo.OwnerName,
-			Name:  repo.Name,
+		if _, _, err := repo_module.SyncRepoBranchesWithRepo(ctx, repo, gitRepo, doer.ID); err != nil {
+			return fmt.Errorf("SyncRepoBranchesWithRepo: %w", err)
 		}
+		if _, err := repo_module.SyncReleasesWithTags(ctx, repo, gitRepo); err != nil {
+			return fmt.Errorf("Sync releases from git tags failed: %v", err)
+		}
+
+		// Update the repository
+		// even if below operations failed, it could be ignored. And they will be retried
+		if err := repo_module.UpdateRepoSize(ctx, repo); err != nil {
+			log.Error("Failed to update size for repository: %v", err)
+		}
+		if err := repo_model.CopyLanguageStat(ctx, opts.BaseRepo, repo); err != nil {
+			log.Error("Copy language stat from oldRepo failed: %v", err)
+		}
+		return repo_model.CopyLicense(ctx, opts.BaseRepo, repo)
+	}); err != nil {
 		return nil, err
-	}
-
-	// 3 - Clone the repository
-	cloneOpts := git.CloneRepoOptions{
-		Bare:    true,
-		Timeout: 10 * time.Minute,
-	}
-	if opts.SingleBranch != "" {
-		cloneOpts.SingleBranch = true
-		cloneOpts.Branch = opts.SingleBranch
-	}
-	if err = git.CloneManaged(ctx, opts.BaseRepo, repo, cloneOpts); err != nil {
-		log.Error("Fork Repository (git clone) Failed for %v (from %v):\nError: %v", repo, opts.BaseRepo, err)
-		return nil, fmt.Errorf("git clone: %w", err)
-	}
-
-	// 4 - Update the git repository
-	if err = updateGitRepoAfterCreate(ctx, repo); err != nil {
-		return nil, fmt.Errorf("updateGitRepoAfterCreate: %w", err)
-	}
-
-	// 5 - Create hooks
-	if err = git.CreateDelegateHooks(ctx, repo); err != nil {
-		return nil, fmt.Errorf("createDelegateHooks: %w", err)
-	}
-
-	// 6 - Sync the repository branches and tags
-	var gitRepo *git.Repository
-	gitRepo, err = git.OpenRepository(ctx, repo)
-	if err != nil {
-		return nil, fmt.Errorf("OpenRepository: %w", err)
-	}
-	defer gitRepo.Close()
-
-	if _, _, err = repo_module.SyncRepoBranchesWithRepo(ctx, repo, gitRepo, doer.ID); err != nil {
-		return nil, fmt.Errorf("SyncRepoBranchesWithRepo: %w", err)
-	}
-	if _, err = repo_module.SyncReleasesWithTags(ctx, repo, gitRepo); err != nil {
-		return nil, fmt.Errorf("Sync releases from git tags failed: %v", err)
-	}
-
-	// 7 - Update the repository
-	// even if below operations failed, it could be ignored. And they will be retried
-	if err = repo_module.UpdateRepoSize(ctx, repo); err != nil {
-		log.Error("Failed to update size for repository: %v", err)
-		err = nil
-	}
-	if err = repo_model.CopyLanguageStat(ctx, opts.BaseRepo, repo); err != nil {
-		log.Error("Copy language stat from oldRepo failed: %v", err)
-		err = nil
-	}
-	if err = repo_model.CopyLicense(ctx, opts.BaseRepo, repo); err != nil {
-		return nil, err
-	}
-
-	// 8 - update repository status to be ready
-	repo.Status = repo_model.RepositoryReady
-	if err = repo_model.UpdateRepositoryColsWithAutoTime(ctx, repo, "status"); err != nil {
-		return nil, fmt.Errorf("UpdateRepositoryCols: %w", err)
 	}
 
 	notify_service.ForkRepository(ctx, doer, opts.BaseRepo, repo)

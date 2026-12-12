@@ -106,6 +106,34 @@ func parseToken(req *http.Request) (string, bool) {
 	return "", false
 }
 
+func userFromOAuthAccessToken(ctx context.Context, accessToken string) (*user_model.User, bool, error) {
+	accessTokenScope, uid, grantID := GetOAuthAccessTokenScopeAndUserID(ctx, accessToken)
+	if uid == 0 {
+		return nil, false, nil
+	}
+	u, err := user_model.GetUserByID(ctx, uid)
+	if err != nil {
+		return nil, true, err
+	}
+	if !u.IsIndividual() {
+		return nil, true, nil
+	}
+	u.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialOAuth2Grant, grantID, accessTokenScope)
+	return u, true, nil
+}
+
+func userFromAccessToken(ctx context.Context, token *auth_model.AccessToken) (*user_model.User, error) {
+	u, err := user_model.GetUserByID(ctx, token.UID)
+	if err != nil {
+		return nil, err
+	}
+	if err = auth_model.TouchAccessToken(ctx, token); err != nil {
+		log.Error("TouchAccessToken: %v", err)
+	}
+	u.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, token.ID, token.Scope)
+	return u, nil
+}
+
 // userFromToken returns the user corresponding to the OAuth token.
 func (o *OAuth2) userFromToken(ctx context.Context, tokenSHA string) (*user_model.User, error) {
 	// Let's see if token is valid.
@@ -118,13 +146,11 @@ func (o *OAuth2) userFromToken(ctx context.Context, tokenSHA string) (*user_mode
 		}
 
 		// Otherwise, check if this is an OAuth access token
-		accessTokenScope, uid, grantID := GetOAuthAccessTokenScopeAndUserID(ctx, tokenSHA)
-		user, err := user_model.GetUserByID(ctx, uid)
-		if err != nil || !user.IsIndividual() {
-			return nil, err
+		u, matched, err := userFromOAuthAccessToken(ctx, tokenSHA)
+		if !matched {
+			return nil, user_model.ErrUserNotExist{UID: 0}
 		}
-		user.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialOAuth2Grant, grantID, accessTokenScope)
-		return user, nil
+		return u, err
 	}
 	t, err := auth_model.GetAccessTokenBySHA(ctx, tokenSHA)
 	if err != nil {
@@ -138,15 +164,7 @@ func (o *OAuth2) userFromToken(ctx context.Context, tokenSHA string) (*user_mode
 		return nil, err
 	}
 
-	if err = auth_model.TouchAccessToken(ctx, t); err != nil {
-		log.Error("userFromToken: %v", err)
-	}
-	user, err := user_model.GetUserByID(ctx, t.UID)
-	if err != nil {
-		return nil, err
-	}
-	user.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, t.ID, t.Scope)
-	return user, nil
+	return userFromAccessToken(ctx, t)
 }
 
 // Verify extracts the user ID from the OAuth token in the query parameters

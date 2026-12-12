@@ -145,23 +145,26 @@ func gatherMissingRepoRecords(ctx context.Context) (repo_model.RepositoryList, e
 	return repos, nil
 }
 
-// DeleteMissingRepositories deletes all repository records that lost Git files.
-func DeleteMissingRepositories(ctx context.Context, doer *user_model.User) error {
+func forEachMissingRepo(ctx context.Context, opName string, fn func(repo *repo_model.Repository)) error {
 	repos, err := gatherMissingRepoRecords(ctx)
-	if err != nil {
+	if err != nil || len(repos) == 0 {
 		return err
-	}
-
-	if len(repos) == 0 {
-		return nil
 	}
 
 	for _, repo := range repos {
 		select {
 		case <-ctx.Done():
-			return db.ErrCancelledf("during DeleteMissingRepositories before %s", repo.FullName())
+			return db.ErrCancelledf("during %s before %s", opName, repo.FullName())
 		default:
 		}
+		fn(repo)
+	}
+	return nil
+}
+
+// DeleteMissingRepositories deletes all repository records that lost Git files.
+func DeleteMissingRepositories(ctx context.Context, doer *user_model.User) error {
+	return forEachMissingRepo(ctx, "DeleteMissingRepositories", func(repo *repo_model.Repository) {
 		log.Trace("Deleting %d/%d...", repo.OwnerID, repo.ID)
 		if err := DeleteRepositoryDirectly(ctx, repo.ID); err != nil {
 			log.Error("Failed to DeleteRepository %-v: Error: %v", repo, err)
@@ -171,27 +174,12 @@ func DeleteMissingRepositories(ctx context.Context, doer *user_model.User) error
 		} else {
 			audit.RecordAs(ctx, doer, audit_model.RepositoryDelete, repo)
 		}
-	}
-	return nil
+	})
 }
 
 // ReinitMissingRepositories reinitializes all repository records that lost Git files.
 func ReinitMissingRepositories(ctx context.Context) error {
-	repos, err := gatherMissingRepoRecords(ctx)
-	if err != nil {
-		return err
-	}
-
-	if len(repos) == 0 {
-		return nil
-	}
-
-	for _, repo := range repos {
-		select {
-		case <-ctx.Done():
-			return db.ErrCancelledf("during ReinitMissingRepositories before %s", repo.FullName())
-		default:
-		}
+	return forEachMissingRepo(ctx, "ReinitMissingRepositories", func(repo *repo_model.Repository) {
 		log.Trace("Initializing %d/%d...", repo.OwnerID, repo.ID)
 		if err := git.InitRepository(ctx, repo, repo.ObjectFormatName, repo.DefaultBranch); err != nil {
 			log.Error("Unable (re)initialize repository %d at %s. Error: %v", repo.ID, repo.FullName(), err)
@@ -199,6 +187,5 @@ func ReinitMissingRepositories(ctx context.Context) error {
 				log.Error("CreateRepositoryNotice: %v", err2)
 			}
 		}
-	}
-	return nil
+	})
 }

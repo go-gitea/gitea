@@ -7,7 +7,6 @@ import (
 	"context"
 
 	"gitea.dev/models/db"
-	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/util"
@@ -48,27 +47,15 @@ func SetOwnerActionsConfig(ctx context.Context, userID int64, cfg OwnerActionsCo
 
 // GetDefaultTokenPermissions returns the default token permissions by its TokenPermissionMode.
 func (cfg *OwnerActionsConfig) GetDefaultTokenPermissions() repo_model.ActionsTokenPermissions {
-	switch cfg.TokenPermissionMode {
-	case repo_model.ActionsTokenPermissionModeRestricted:
-		return repo_model.MakeRestrictedPermissions()
-	case repo_model.ActionsTokenPermissionModePermissive:
-		return repo_model.MakeActionsTokenPermissions(perm.AccessModeWrite)
-	default:
-		return repo_model.MakeActionsTokenPermissions(perm.AccessModeNone)
-	}
+	return repo_model.DefaultActionsTokenPermissions(cfg.TokenPermissionMode)
 }
 
 // GetMaxTokenPermissions returns the maximum allowed permissions
 func (cfg *OwnerActionsConfig) GetMaxTokenPermissions() repo_model.ActionsTokenPermissions {
-	if cfg.MaxTokenPermissions != nil {
-		return *cfg.MaxTokenPermissions
-	}
-	// Default max is write for everything
-	return repo_model.MakeWriteAllActionsTokenPermissions()
+	return repo_model.MaxActionsTokenPermissions(cfg.MaxTokenPermissions)
 }
 
 // ClampPermissions ensures that the given permissions don't exceed the maximum
 func (cfg *OwnerActionsConfig) ClampPermissions(perms repo_model.ActionsTokenPermissions) repo_model.ActionsTokenPermissions {
-	maxPerms := cfg.GetMaxTokenPermissions()
-	return repo_model.ClampActionsTokenPermissions(perms, maxPerms)
+	return repo_model.ClampActionsTokenPermissions(perms, cfg.GetMaxTokenPermissions())
 }

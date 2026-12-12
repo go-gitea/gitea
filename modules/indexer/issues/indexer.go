@@ -16,6 +16,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/indexer"
+	indexer_internal "gitea.dev/modules/indexer/internal"
 	"gitea.dev/modules/indexer/issues/bleve"
 	"gitea.dev/modules/indexer/issues/db"
 	"gitea.dev/modules/indexer/issues/elasticsearch"
@@ -134,24 +135,9 @@ func InitIssueIndexer(startup *sync.WaitGroup) {
 		close(indexerInitWaitChannel)
 	})
 
-	if setting.Indexer.StartupTimeout > 0 {
-		go func() {
-			pprof.SetGoroutineLabels(ctx)
-			timeout := setting.Indexer.StartupTimeout
-			if graceful.GetManager().IsChild() && setting.GracefulHammerTime > 0 {
-				timeout += setting.GracefulHammerTime
-			}
-			select {
-			case duration := <-indexerInitWaitChannel:
-				log.Info("Issue Indexer Initialization took %v", duration)
-			case <-graceful.GetManager().IsShutdown():
-				log.Warn("Shutdown occurred before issue index initialisation was complete")
-			case <-time.After(timeout):
-				issueIndexerQueue.ShutdownWait(5 * time.Second)
-				log.Fatal("Issue Indexer Initialization timed-out after: %v", timeout)
-			}
-		}()
-	}
+	indexer_internal.StartStartupWatchdog(ctx, "Issue Indexer", indexerInitWaitChannel, nil, nil, func() {
+		issueIndexerQueue.ShutdownWait(5 * time.Second)
+	})
 }
 
 func getIssueIndexerQueueHandler(ctx context.Context) func(items ...*IndexerMetadata) []*IndexerMetadata {

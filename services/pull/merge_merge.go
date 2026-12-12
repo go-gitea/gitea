@@ -9,11 +9,11 @@ import (
 	"gitea.dev/modules/log"
 )
 
-// doMergeStyleMerge merges the tracking branch into the current HEAD - which is assumed to be the staging branch (equal to the pr.BaseBranch)
-func doMergeStyleMerge(ctx *mergeContext, message string) error {
-	cmd := gitcmd.NewCommand("merge", "--no-ff", "--no-commit").AddDynamicArguments(tmpRepoTrackingBranch)
-	if err := runMergeCommand(ctx, repo_model.MergeStyleMerge, cmd); err != nil {
-		log.Error("%-v Unable to merge tracking into base: %v", ctx.pr, err)
+// doMergeCommit merges sourceBranch into the current HEAD with --no-ff --no-commit and creates the signed merge commit.
+func doMergeCommit(ctx *mergeContext, sourceBranch string, mergeStyle repo_model.MergeStyle, message string) error {
+	cmd := gitcmd.NewCommand("merge", "--no-ff", "--no-commit").AddDynamicArguments(sourceBranch)
+	if err := runMergeCommand(ctx, mergeStyle, cmd); err != nil {
+		log.Error("%-v Unable to merge %s into base: %v", ctx.pr, sourceBranch, err)
 		return err
 	}
 
@@ -22,4 +22,9 @@ func doMergeStyleMerge(ctx *mergeContext, message string) error {
 		return err
 	}
 	return nil
+}
+
+// doMergeStyleMerge merges the tracking branch into the current HEAD - which is assumed to be the staging branch (equal to the pr.BaseBranch)
+func doMergeStyleMerge(ctx *mergeContext, message string) error {
+	return doMergeCommit(ctx, tmpRepoTrackingBranch, repo_model.MergeStyleMerge, message)
 }

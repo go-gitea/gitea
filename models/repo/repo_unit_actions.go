@@ -146,10 +146,9 @@ func (cfg *ActionsConfig) IsCollaborativeOwner(ownerID int64) bool {
 	return slices.Contains(cfg.CollaborativeOwnerIDs, ownerID)
 }
 
-// GetDefaultTokenPermissions returns the default token permissions by its TokenPermissionMode.
-// It does not apply MaxTokenPermissions; callers must clamp if needed.
-func (cfg *ActionsConfig) GetDefaultTokenPermissions() ActionsTokenPermissions {
-	switch cfg.TokenPermissionMode {
+// DefaultActionsTokenPermissions returns the default token permissions for the given mode.
+func DefaultActionsTokenPermissions(mode ActionsTokenPermissionMode) ActionsTokenPermissions {
+	switch mode {
 	case ActionsTokenPermissionModeRestricted:
 		return MakeRestrictedPermissions()
 	case ActionsTokenPermissionModePermissive:
@@ -159,19 +158,28 @@ func (cfg *ActionsConfig) GetDefaultTokenPermissions() ActionsTokenPermissions {
 	}
 }
 
+// MaxActionsTokenPermissions returns the configured max permissions or the default write-all ceiling.
+func MaxActionsTokenPermissions(maxPerms *ActionsTokenPermissions) ActionsTokenPermissions {
+	if maxPerms != nil {
+		return *maxPerms
+	}
+	return MakeWriteAllActionsTokenPermissions()
+}
+
+// GetDefaultTokenPermissions returns the default token permissions by its TokenPermissionMode.
+// It does not apply MaxTokenPermissions; callers must clamp if needed.
+func (cfg *ActionsConfig) GetDefaultTokenPermissions() ActionsTokenPermissions {
+	return DefaultActionsTokenPermissions(cfg.TokenPermissionMode)
+}
+
 // GetMaxTokenPermissions returns the maximum allowed permissions
 func (cfg *ActionsConfig) GetMaxTokenPermissions() ActionsTokenPermissions {
-	if cfg.MaxTokenPermissions != nil {
-		return *cfg.MaxTokenPermissions
-	}
-	// Default max is write for everything
-	return MakeWriteAllActionsTokenPermissions()
+	return MaxActionsTokenPermissions(cfg.MaxTokenPermissions)
 }
 
 // ClampPermissions ensures that the given permissions don't exceed the maximum
 func (cfg *ActionsConfig) ClampPermissions(perms ActionsTokenPermissions) ActionsTokenPermissions {
-	maxPerms := cfg.GetMaxTokenPermissions()
-	return ClampActionsTokenPermissions(perms, maxPerms)
+	return ClampActionsTokenPermissions(perms, cfg.GetMaxTokenPermissions())
 }
 
 func (cfg *ActionsConfig) FromDB(bs []byte) error {

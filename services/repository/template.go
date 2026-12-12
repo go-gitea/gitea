@@ -14,7 +14,6 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/log"
 	notify_service "gitea.dev/services/notify"
 )
 
@@ -91,101 +90,62 @@ func GenerateRepository(ctx context.Context, doer, owner *user_model.User, templ
 		Status:           repo_model.RepositoryBeingMigrated,
 	}
 
-	// 1 - Create the repository in the database
-	if err := db.WithTx(ctx, func(ctx context.Context) error {
-		return createRepositoryInDB(ctx, doer, owner, generateRepo, false)
+	if err := provisionRepository(ctx, doer, owner, generateRepo, false, nil, true, func(ctx context.Context) error {
+		if err := ensureRepoStorageNotExist(ctx, generateRepo); err != nil {
+			return err
+		}
+
+		// Init git bare new repository.
+		if err := git.InitRepository(ctx, generateRepo, generateRepo.ObjectFormatName, ""); err != nil {
+			return fmt.Errorf("git.InitRepository: %w", err)
+		} else if err := git.CreateDelegateHooks(ctx, generateRepo); err != nil {
+			return fmt.Errorf("createDelegateHooks: %w", err)
+		}
+
+		// Generate the repository contents according to the template
+		if opts.GitContent && !templateRepo.IsEmpty {
+			if err := GenerateGitContent(ctx, templateRepo, generateRepo); err != nil {
+				return err
+			}
+		}
+		if opts.Topics {
+			if err := repo_model.GenerateTopics(ctx, templateRepo, generateRepo); err != nil {
+				return err
+			}
+		}
+		if opts.GitHooks {
+			if err := GenerateGitHooks(ctx, templateRepo, generateRepo); err != nil {
+				return err
+			}
+		}
+		if opts.Webhooks {
+			if err := GenerateWebhooks(ctx, templateRepo, generateRepo); err != nil {
+				return err
+			}
+		}
+		if opts.Avatar && len(templateRepo.Avatar) > 0 {
+			if err := generateAvatar(ctx, templateRepo, generateRepo); err != nil {
+				return err
+			}
+		}
+		if opts.IssueLabels {
+			if err := GenerateIssueLabels(ctx, templateRepo, generateRepo); err != nil {
+				return err
+			}
+		}
+		if opts.ProtectedBranch {
+			if err := GenerateProtectedBranch(ctx, templateRepo, generateRepo); err != nil {
+				return err
+			}
+		}
+
+		// Update the git repository
+		if err := updateGitRepoAfterCreate(ctx, generateRepo); err != nil {
+			return fmt.Errorf("updateGitRepoAfterCreate: %w", err)
+		}
+		return nil
 	}); err != nil {
 		return nil, err
-	}
-
-	// last - clean up the repository if something goes wrong
-	defer func() {
-		if err != nil {
-			// we can not use `ctx` because it may be canceled or timed out
-			cleanupRepository(generateRepo)
-		}
-	}()
-
-	// 2 - check whether the repository with the same storage exists
-	isExist, err := git.IsRepositoryExist(ctx, generateRepo)
-	if err != nil {
-		log.Error("Unable to check if %s exists. Error: %v", generateRepo.FullName(), err)
-		return nil, err
-	}
-	if isExist {
-		// Don't return directly, we need err in defer to cleanupRepository
-		err = repo_model.ErrRepoFilesAlreadyExist{
-			Uname: generateRepo.OwnerName,
-			Name:  generateRepo.Name,
-		}
-		return nil, err
-	}
-
-	// 3 -Init git bare new repository.
-	if err = git.InitRepository(ctx, generateRepo, generateRepo.ObjectFormatName, ""); err != nil {
-		return nil, fmt.Errorf("git.InitRepository: %w", err)
-	} else if err = git.CreateDelegateHooks(ctx, generateRepo); err != nil {
-		return nil, fmt.Errorf("createDelegateHooks: %w", err)
-	}
-
-	// 4 - generate the repository contents according to the template
-	// Git Content
-	if opts.GitContent && !templateRepo.IsEmpty {
-		if err = GenerateGitContent(ctx, templateRepo, generateRepo); err != nil {
-			return nil, err
-		}
-	}
-
-	// Topics
-	if opts.Topics {
-		if err = repo_model.GenerateTopics(ctx, templateRepo, generateRepo); err != nil {
-			return nil, err
-		}
-	}
-
-	// Git Hooks
-	if opts.GitHooks {
-		if err = GenerateGitHooks(ctx, templateRepo, generateRepo); err != nil {
-			return nil, err
-		}
-	}
-
-	// Webhooks
-	if opts.Webhooks {
-		if err = GenerateWebhooks(ctx, templateRepo, generateRepo); err != nil {
-			return nil, err
-		}
-	}
-
-	// Avatar
-	if opts.Avatar && len(templateRepo.Avatar) > 0 {
-		if err = generateAvatar(ctx, templateRepo, generateRepo); err != nil {
-			return nil, err
-		}
-	}
-
-	// Issue Labels
-	if opts.IssueLabels {
-		if err = GenerateIssueLabels(ctx, templateRepo, generateRepo); err != nil {
-			return nil, err
-		}
-	}
-
-	if opts.ProtectedBranch {
-		if err = GenerateProtectedBranch(ctx, templateRepo, generateRepo); err != nil {
-			return nil, err
-		}
-	}
-
-	// 5 - Update the git repository
-	if err = updateGitRepoAfterCreate(ctx, generateRepo); err != nil {
-		return nil, fmt.Errorf("updateGitRepoAfterCreate: %w", err)
-	}
-
-	// 6 - update repository status to be ready
-	generateRepo.Status = repo_model.RepositoryReady
-	if err = repo_model.UpdateRepositoryColsWithAutoTime(ctx, generateRepo, "status"); err != nil {
-		return nil, fmt.Errorf("UpdateRepositoryCols: %w", err)
 	}
 
 	notify_service.CreateRepository(ctx, doer, owner, generateRepo)

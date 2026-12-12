@@ -10,12 +10,11 @@ import (
 	"net/textproto"
 	"strings"
 
-	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/util"
-	"gitea.dev/services/audit"
+	source_service "gitea.dev/services/auth/source"
 )
 
 // Authenticate queries if the provided login/password is authenticates against the SMTP server
@@ -77,15 +76,9 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 		LoginSource: source.AuthSource.ID,
 		LoginName:   userName,
 	}
-	overwriteDefault := &user_model.CreateUserOverwriteOptions{
-		IsActive: optional.Some(true),
-	}
-
-	if err := user_model.CreateUser(ctx, user, &user_model.Meta{}, overwriteDefault); err != nil {
+	if err := source_service.CreateAuthSourceUser(ctx, user, optional.None[bool]()); err != nil {
 		return user, err
 	}
-
-	audit.RecordAs(ctx, user_model.NewAuthSourceUser(), audit_model.UserCreate, user)
 
 	return user, nil
 }

@@ -24,25 +24,26 @@ const (
 )
 
 // sendUserMail sends a mail to the user
-func sendUserMail(language string, u *user_model.User, tpl templates.TplName, code, subject, info string) {
+func sendUserMail(language string, u *user_model.User, to string, tpl templates.TplName, subject, info string, extra map[string]any) {
 	locale := translation.NewLocale(language)
 	data := map[string]any{
 		"locale":            locale,
 		"DisplayName":       u.DisplayName(),
 		"ActiveCodeLives":   timeutil.MinutesToFriendly(setting.Service.ActiveCodeLives, locale),
 		"ResetPwdCodeLives": timeutil.MinutesToFriendly(setting.Service.ResetPwdCodeLives, locale),
-		"Code":              code,
 		"Language":          locale.Language(),
+	}
+	for k, v := range extra {
+		data[k] = v
 	}
 
 	var content bytes.Buffer
-
 	if err := LoadedTemplates().BodyTemplates.ExecuteTemplate(&content, string(tpl), data); err != nil {
 		log.Error("Template: %v", err)
 		return
 	}
 
-	msg := sender_service.NewMessage(u.EmailTo(), subject, content.String())
+	msg := sender_service.NewMessage(to, subject, content.String())
 	msg.Info = fmt.Sprintf("UID: %d, %s", u.ID, info)
 
 	SendAsync(msg)
@@ -55,7 +56,9 @@ func SendActivateAccountMail(locale translation.Locale, u *user_model.User) {
 		return
 	}
 	opts := &user_model.TimeLimitCodeOptions{Purpose: user_model.TimeLimitCodeActivateAccount}
-	sendUserMail(locale.Language(), u, mailAuthActivate, user_model.GenerateUserTimeLimitCode(opts, u), locale.TrString("mail.activate_account"), "activate account")
+	sendUserMail(locale.Language(), u, u.EmailTo(), mailAuthActivate, locale.TrString("mail.activate_account"), "activate account", map[string]any{
+		"Code": user_model.GenerateUserTimeLimitCode(opts, u),
+	})
 }
 
 // SendResetPasswordMail sends a password reset mail to the user
@@ -66,7 +69,9 @@ func SendResetPasswordMail(u *user_model.User) {
 	}
 	locale := translation.NewLocale(u.Language)
 	opts := &user_model.TimeLimitCodeOptions{Purpose: user_model.TimeLimitCodeResetPassword}
-	sendUserMail(u.Language, u, mailAuthResetPassword, user_model.GenerateUserTimeLimitCode(opts, u), locale.TrString("mail.reset_password"), "recover account")
+	sendUserMail(u.Language, u, u.EmailTo(), mailAuthResetPassword, locale.TrString("mail.reset_password"), "recover account", map[string]any{
+		"Code": user_model.GenerateUserTimeLimitCode(opts, u),
+	})
 }
 
 // SendActivateEmailMail sends confirmation email to confirm new email address
@@ -77,26 +82,10 @@ func SendActivateEmailMail(u *user_model.User, email string) {
 	}
 	locale := translation.NewLocale(u.Language)
 	opts := &user_model.TimeLimitCodeOptions{Purpose: user_model.TimeLimitCodeActivateEmail, NewEmail: email}
-	data := map[string]any{
-		"locale":          locale,
-		"DisplayName":     u.DisplayName(),
-		"ActiveCodeLives": timeutil.MinutesToFriendly(setting.Service.ActiveCodeLives, locale),
-		"Code":            user_model.GenerateUserTimeLimitCode(opts, u),
-		"Email":           email,
-		"Language":        locale.Language(),
-	}
-
-	var content bytes.Buffer
-
-	if err := LoadedTemplates().BodyTemplates.ExecuteTemplate(&content, string(mailAuthActivateEmail), data); err != nil {
-		log.Error("Template: %v", err)
-		return
-	}
-
-	msg := sender_service.NewMessage(email, locale.TrString("mail.activate_email"), content.String())
-	msg.Info = fmt.Sprintf("UID: %d, activate email", u.ID)
-
-	SendAsync(msg)
+	sendUserMail(u.Language, u, email, mailAuthActivateEmail, locale.TrString("mail.activate_email"), "activate email", map[string]any{
+		"Code":  user_model.GenerateUserTimeLimitCode(opts, u),
+		"Email": email,
+	})
 }
 
 // SendRegisterNotifyMail triggers a notify e-mail by admin created a account.
@@ -105,23 +94,7 @@ func SendRegisterNotifyMail(u *user_model.User) {
 		return
 	}
 	locale := translation.NewLocale(u.Language)
-
-	data := map[string]any{
-		"locale":      locale,
-		"DisplayName": u.DisplayName(),
-		"Username":    u.Name,
-		"Language":    locale.Language(),
-	}
-
-	var content bytes.Buffer
-
-	if err := LoadedTemplates().BodyTemplates.ExecuteTemplate(&content, string(mailAuthRegisterNotify), data); err != nil {
-		log.Error("Template: %v", err)
-		return
-	}
-
-	msg := sender_service.NewMessage(u.EmailTo(), locale.TrString("mail.register_notify", setting.AppName), content.String())
-	msg.Info = fmt.Sprintf("UID: %d, registration notify", u.ID)
-
-	SendAsync(msg)
+	sendUserMail(u.Language, u, u.EmailTo(), mailAuthRegisterNotify, locale.TrString("mail.register_notify", setting.AppName), "registration notify", map[string]any{
+		"Username": u.Name,
+	})
 }

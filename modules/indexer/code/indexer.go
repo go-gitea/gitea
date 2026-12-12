@@ -19,6 +19,7 @@ import (
 	"gitea.dev/modules/indexer/code/bleve"
 	"gitea.dev/modules/indexer/code/elasticsearch"
 	"gitea.dev/modules/indexer/code/internal"
+	indexer_internal "gitea.dev/modules/indexer/internal"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/process"
 	"gitea.dev/modules/queue"
@@ -149,51 +150,38 @@ func Init(startup *sync.WaitGroup) {
 	startup.Go(func() {
 		pprof.SetGoroutineLabels(ctx)
 		start := time.Now()
+
 		var (
-			rIndexer internal.Indexer
-			existed  bool
-			err      error
+			rIndexer  internal.Indexer
+			target    string
+			targetTyp string
 		)
 		switch setting.Indexer.RepoType {
 		case "bleve":
-			log.Info("PID: %d Initializing Repository Indexer at: %s", os.Getpid(), setting.Indexer.RepoPath)
-			defer func() {
-				if err := recover(); err != nil {
-					log.Error("PANIC whilst initializing repository indexer: %v\nStacktrace: %s", err, log.Stack(2))
-					log.Error("The indexer files are likely corrupted and may need to be deleted")
-					log.Error("You can completely remove the \"%s\" directory to make Gitea recreate the indexes", setting.Indexer.RepoPath)
-				}
-			}()
-
+			target, targetTyp = setting.Indexer.RepoPath, "directory"
 			rIndexer = bleve.NewIndexer(setting.Indexer.RepoPath)
-			existed, err = rIndexer.Init(ctx)
-			if err != nil {
-				cancel()
-				(*globalIndexer.Load()).Close()
-				close(waitChannel)
-				log.Fatal("PID: %d Unable to initialize the bleve Repository Indexer at path: %s Error: %v", os.Getpid(), setting.Indexer.RepoPath, err)
-			}
 		case "elasticsearch":
-			log.Info("PID: %d Initializing Repository Indexer at: %s", os.Getpid(), util.SanitizeCredentialURLs(setting.Indexer.RepoConnStr))
-			defer func() {
-				if err := recover(); err != nil {
-					log.Error("PANIC whilst initializing repository indexer: %v\nStacktrace: %s", err, log.Stack(2))
-					log.Error("The indexer files are likely corrupted and may need to be deleted")
-					log.Error("You can completely remove the \"%s\" index to make Gitea recreate the indexes", util.SanitizeCredentialURLs(setting.Indexer.RepoConnStr))
-				}
-			}()
-
+			target, targetTyp = util.SanitizeCredentialURLs(setting.Indexer.RepoConnStr), "index"
 			rIndexer = elasticsearch.NewIndexer(setting.Indexer.RepoConnStr, setting.Indexer.RepoIndexerName)
-			existed, err = rIndexer.Init(ctx)
-			if err != nil {
-				cancel()
-				(*globalIndexer.Load()).Close()
-				close(waitChannel)
-				log.Fatal("PID: %d Unable to initialize the elasticsearch Repository Indexer connstr: %s Error: %v", os.Getpid(), util.SanitizeCredentialURLs(setting.Indexer.RepoConnStr), err)
-			}
-
 		default:
 			log.Fatal("PID: %d Unknown Indexer type: %s", os.Getpid(), setting.Indexer.RepoType)
+		}
+
+		log.Info("PID: %d Initializing Repository Indexer at: %s", os.Getpid(), target)
+		defer func() {
+			if err := recover(); err != nil {
+				log.Error("PANIC whilst initializing repository indexer: %v\nStacktrace: %s", err, log.Stack(2))
+				log.Error("The indexer files are likely corrupted and may need to be deleted")
+				log.Error("You can completely remove the %q %s to make Gitea recreate the indexes", target, targetTyp)
+			}
+		}()
+
+		existed, err := rIndexer.Init(ctx)
+		if err != nil {
+			cancel()
+			(*globalIndexer.Load()).Close()
+			close(waitChannel)
+			log.Fatal("PID: %d Unable to initialize the %s Repository Indexer at %s Error: %v", os.Getpid(), setting.Indexer.RepoType, target, err)
 		}
 
 		globalIndexer.Store(&rIndexer)
@@ -212,33 +200,11 @@ func Init(startup *sync.WaitGroup) {
 		close(waitChannel)
 	})
 
-	if setting.Indexer.StartupTimeout > 0 {
-		go func() {
-			pprof.SetGoroutineLabels(ctx)
-			timeout := setting.Indexer.StartupTimeout
-			if graceful.GetManager().IsChild() && setting.GracefulHammerTime > 0 {
-				timeout += setting.GracefulHammerTime
-			}
-			select {
-			case <-graceful.GetManager().IsShutdown():
-				log.Warn("Shutdown before Repository Indexer completed initialization")
-				cancel()
-				(*globalIndexer.Load()).Close()
-			case duration, ok := <-waitChannel:
-				if !ok {
-					log.Warn("Repository Indexer Initialization failed")
-					cancel()
-					(*globalIndexer.Load()).Close()
-					return
-				}
-				log.Info("Repository Indexer Initialization took %v", duration)
-			case <-time.After(timeout):
-				cancel()
-				(*globalIndexer.Load()).Close()
-				log.Fatal("Repository Indexer Initialization Timed-Out after: %v", timeout)
-			}
-		}()
+	cleanup := func() {
+		cancel()
+		(*globalIndexer.Load()).Close()
 	}
+	indexer_internal.StartStartupWatchdog(ctx, "Repository Indexer", waitChannel, cleanup, cleanup, cleanup)
 }
 
 // UpdateRepoIndexer update a repository's entries in the indexer

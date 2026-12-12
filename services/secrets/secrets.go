@@ -36,33 +36,22 @@ func CreateOrUpdateSecret(ctx context.Context, scope actions_model.BelongingScop
 	return s[0], false, nil
 }
 
-func DeleteSecretByID(ctx context.Context, scope actions_model.BelongingScope, secretID int64) (*secret_model.Secret, error) {
-	s, err := db.Find[secret_model.Secret](ctx, secret_model.FindSecretsOptions{BelongingScope: scope, SecretID: secretID})
+func deleteSecretByOpts(ctx context.Context, opts secret_model.FindSecretsOptions) (*secret_model.Secret, error) {
+	s, err := db.Find[secret_model.Secret](ctx, opts)
 	if err != nil {
 		return nil, err
 	}
 	if len(s) != 1 {
 		return nil, secret_model.ErrSecretNotFound{}
 	}
+	_, err = db.DeleteByID[secret_model.Secret](ctx, s[0].ID)
+	return s[0], err
+}
 
-	return s[0], deleteSecret(ctx, s[0])
+func DeleteSecretByID(ctx context.Context, scope actions_model.BelongingScope, secretID int64) (*secret_model.Secret, error) {
+	return deleteSecretByOpts(ctx, secret_model.FindSecretsOptions{BelongingScope: scope, SecretID: secretID})
 }
 
 func DeleteSecretByName(ctx context.Context, scope actions_model.BelongingScope, name string) (*secret_model.Secret, error) {
-	s, err := db.Find[secret_model.Secret](ctx, secret_model.FindSecretsOptions{BelongingScope: scope, Name: name})
-	if err != nil {
-		return nil, err
-	}
-	if len(s) != 1 {
-		return nil, secret_model.ErrSecretNotFound{}
-	}
-
-	return s[0], deleteSecret(ctx, s[0])
-}
-
-func deleteSecret(ctx context.Context, s *secret_model.Secret) error {
-	if _, err := db.DeleteByID[secret_model.Secret](ctx, s.ID); err != nil {
-		return err
-	}
-	return nil
+	return deleteSecretByOpts(ctx, secret_model.FindSecretsOptions{BelongingScope: scope, Name: name})
 }

@@ -40,6 +40,11 @@ func toExternalLoginUser(authSourceID int64, user *user_model.User, gothUser got
 	}
 }
 
+func recordExternalLoginAdd(ctx context.Context, user *user_model.User, externalLoginUser *user_model.ExternalLoginUser) {
+	audit.RecordAs(ctx, user, audit_model.UserExternalLoginAdd, user,
+		"external_id", externalLoginUser.ExternalID, "provider", externalLoginUser.Provider)
+}
+
 // LinkAccountToUser link the gothUser to the user
 func LinkAccountToUser(ctx context.Context, authSourceID int64, user *user_model.User, gothUser goth.User) error {
 	externalLoginUser := toExternalLoginUser(authSourceID, user, gothUser)
@@ -47,11 +52,7 @@ func LinkAccountToUser(ctx context.Context, authSourceID int64, user *user_model
 	if err := user_model.LinkExternalToUser(ctx, user, externalLoginUser); err != nil {
 		return err
 	}
-
-	audit.RecordAs(ctx, user, audit_model.UserExternalLoginAdd, user,
-		"external_id", externalLoginUser.ExternalID, "provider", externalLoginUser.Provider)
-
-	externalID := externalLoginUser.ExternalID
+	recordExternalLoginAdd(ctx, user, externalLoginUser)
 
 	var tp structs.GitServiceType
 	for _, s := range structs.SupportedFullGitService {
@@ -62,7 +63,7 @@ func LinkAccountToUser(ctx context.Context, authSourceID int64, user *user_model
 	}
 
 	if tp.Name() != "" {
-		return UpdateMigrationsByType(ctx, tp, externalID, user.ID)
+		return UpdateMigrationsByType(ctx, tp, externalLoginUser.ExternalID, user.ID)
 	}
 
 	return nil
@@ -73,8 +74,7 @@ func EnsureLinkExternalToUser(ctx context.Context, authSourceID int64, user *use
 	externalLoginUser := toExternalLoginUser(authSourceID, user, gothUser)
 	inserted, err := user_model.EnsureLinkExternalToUser(ctx, externalLoginUser)
 	if inserted {
-		audit.RecordAs(ctx, user, audit_model.UserExternalLoginAdd, user,
-			"external_id", externalLoginUser.ExternalID, "provider", externalLoginUser.Provider)
+		recordExternalLoginAdd(ctx, user, externalLoginUser)
 	}
 	return err
 }

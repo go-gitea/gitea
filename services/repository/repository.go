@@ -150,63 +150,70 @@ func MakeRepoPrivate(ctx context.Context, repo *repo_model.Repository, private b
 	return nil
 }
 
-func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private bool) (err error) {
+func applyRepoVisibilitySideEffects(ctx context.Context, repo *repo_model.Repository, propagateFork func(*repo_model.Repository) error) error {
+	if err := repo.LoadOwner(ctx); err != nil {
+		return fmt.Errorf("LoadOwner: %w", err)
+	}
+	if repo.Owner.IsOrganization() {
+		// Organization repository need to recalculate access table when visibility is changed.
+		if err := access_model.RecalculateTeamAccesses(ctx, repo, 0); err != nil {
+			return fmt.Errorf("recalculateTeamAccesses: %w", err)
+		}
+	}
+
+	// If repo has become private, we need to set its actions to private, and clear stars and watches.
+	if repo.IsPrivate {
+		if _, err := db.GetEngine(ctx).Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{IsPrivate: true}); err != nil {
+			return err
+		}
+		if err := repo_model.ClearRepoStars(ctx, repo.ID); err != nil {
+			return err
+		}
+		// watchers who lost access must not keep watching the now-private repo
+		if err := repo_model.ClearRepoWatches(ctx, repo.ID); err != nil {
+			return err
+		}
+	}
+
+	// Create/Remove git-daemon-export-ok for git-daemon...
+	if err := CheckDaemonExportOK(ctx, repo); err != nil {
+		return err
+	}
+
+	if propagateFork != nil {
+		forkRepos, err := repo_model.GetRepositoriesByForkID(ctx, repo.ID)
+		if err != nil {
+			return fmt.Errorf("getRepositoriesByForkID: %w", err)
+		}
+		for _, forkRepo := range forkRepos {
+			if err := propagateFork(forkRepo); err != nil {
+				return err
+			}
+		}
+	}
+
+	// If visibility is changed, we need to update the issue indexer.
+	// Since the data in the issue indexer have field to indicate if the repo is public or not.
+	issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
+	return nil
+}
+
+func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private bool) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		repo.IsPrivate = private
 		if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "is_private"); err != nil {
 			return err
 		}
 
-		if err = repo.LoadOwner(ctx); err != nil {
-			return fmt.Errorf("LoadOwner: %w", err)
-		}
-		if repo.Owner.IsOrganization() {
-			// Organization repository need to recalculate access table when visibility is changed.
-			if err = access_model.RecalculateTeamAccesses(ctx, repo, 0); err != nil {
-				return fmt.Errorf("recalculateTeamAccesses: %w", err)
+		return applyRepoVisibilitySideEffects(ctx, repo, func(forkRepo *repo_model.Repository) error {
+			if !private && repo.Owner.Visibility == structs.VisibleTypePrivate {
+				return nil
 			}
-		}
-
-		// Create/Remove git-daemon-export-ok for git-daemon...
-		if err := CheckDaemonExportOK(ctx, repo); err != nil {
-			return err
-		}
-
-		// If repo has become private, we need to set its actions to private, and clear stars and watches.
-		if private {
-			_, err = db.GetEngine(ctx).
-				Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{IsPrivate: true})
-			if err != nil {
-				return err
+			if err := setRepoVisibility(ctx, forkRepo, private); err != nil {
+				return fmt.Errorf("setRepoVisibility[%d]: %w", forkRepo.ID, err)
 			}
-			if err = repo_model.ClearRepoStars(ctx, repo.ID); err != nil {
-				return err
-			}
-			if err = repo_model.ClearRepoWatches(ctx, repo.ID); err != nil {
-				return err
-			}
-		}
-
-		shouldUpdateForks := private
-		if !private && repo.Owner.Visibility != structs.VisibleTypePrivate {
-			shouldUpdateForks = true
-		}
-		if shouldUpdateForks {
-			forkRepos, err := repo_model.GetRepositoriesByForkID(ctx, repo.ID)
-			if err != nil {
-				return fmt.Errorf("getRepositoriesByForkID: %w", err)
-			}
-			for _, forkRepo := range forkRepos {
-				if err = setRepoVisibility(ctx, forkRepo, private); err != nil {
-					return fmt.Errorf("setRepoVisibility[%d]: %w", forkRepo.ID, err)
-				}
-			}
-		}
-
-		// If visibility is changed, we need to update the issue indexer.
-		// Since the data in the issue indexer have field to indicate if the repo is public or not.
-		issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
-		return nil
+			return nil
+		})
 	})
 }
 
@@ -279,54 +286,13 @@ func updateRepository(ctx context.Context, repo *repo_model.Repository, visibili
 	}
 
 	if visibilityChanged {
-		if err = repo.LoadOwner(ctx); err != nil {
-			return fmt.Errorf("LoadOwner: %w", err)
-		}
-		if repo.Owner.IsOrganization() {
-			// Organization repository need to recalculate access table when visibility is changed.
-			if err = access_model.RecalculateTeamAccesses(ctx, repo, 0); err != nil {
-				return fmt.Errorf("recalculateTeamAccesses: %w", err)
+		return applyRepoVisibilitySideEffects(ctx, repo, func(forkRepo *repo_model.Repository) error {
+			forkRepo.IsPrivate = repo.IsPrivate || repo.Owner.Visibility == structs.VisibleTypePrivate
+			if err := updateRepository(ctx, forkRepo, true); err != nil {
+				return fmt.Errorf("updateRepository[%d]: %w", forkRepo.ID, err)
 			}
-		}
-
-		// If repo has become private, we need to set its actions to private.
-		if repo.IsPrivate {
-			_, err = e.Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{
-				IsPrivate: true,
-			})
-			if err != nil {
-				return err
-			}
-
-			if err = repo_model.ClearRepoStars(ctx, repo.ID); err != nil {
-				return err
-			}
-
-			// watchers who lost access must not keep watching the now-private repo
-			if err = repo_model.ClearRepoWatches(ctx, repo.ID); err != nil {
-				return err
-			}
-		}
-
-		// Create/Remove git-daemon-export-ok for git-daemon...
-		if err := CheckDaemonExportOK(ctx, repo); err != nil {
-			return err
-		}
-
-		forkRepos, err := repo_model.GetRepositoriesByForkID(ctx, repo.ID)
-		if err != nil {
-			return fmt.Errorf("getRepositoriesByForkID: %w", err)
-		}
-		for i := range forkRepos {
-			forkRepos[i].IsPrivate = repo.IsPrivate || repo.Owner.Visibility == structs.VisibleTypePrivate
-			if err = updateRepository(ctx, forkRepos[i], true); err != nil {
-				return fmt.Errorf("updateRepository[%d]: %w", forkRepos[i].ID, err)
-			}
-		}
-
-		// If visibility is changed, we need to update the issue indexer.
-		// Since the data in the issue indexer have field to indicate if the repo is public or not.
-		issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
+			return nil
+		})
 	}
 
 	return nil

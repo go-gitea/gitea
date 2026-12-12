@@ -4,11 +4,10 @@
 package git
 
 import (
-	"bufio"
 	"context"
-	"io"
 	"strings"
 
+	"gitea.dev/modules/git/foreachref"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
@@ -99,63 +98,32 @@ func (repo *Repository) UnstableGuessRefByShortName(ctx context.Context, shortNa
 	return ""
 }
 
-// GetRefsFiltered returns all references of the repository that matches patterm exactly or starting with.
+// GetRefsFiltered returns all references of the repository that matches pattern exactly or starting with.
 func (repo *Repository) GetRefsFiltered(ctx context.Context, pattern string) ([]*Reference, error) {
+	forEachRefFmt := foreachref.NewFormat("objectname", "objecttype", "refname")
 	refs := make([]*Reference, 0)
-	cmd := gitcmd.NewCommand("for-each-ref")
+	cmd := gitcmd.NewCommand("for-each-ref").AddOptionFormat("--format=%s", forEachRefFmt.Flag())
 	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
 	defer stdoutReaderClose()
 	err := cmd.WithRepo(repo).
 		WithPipelineFunc(func(context gitcmd.Context) error {
-			bufReader := bufio.NewReader(stdoutReader)
-			for {
-				// The output of for-each-ref is simply a list:
-				// <sha> SP <type> TAB <ref> LF
-				sha, err := bufReader.ReadString(' ')
-				if err == io.EOF {
-					break
-				}
-				if err != nil {
-					return err
-				}
-				sha = sha[:len(sha)-1]
-
-				typ, err := bufReader.ReadString('\t')
-				if err == io.EOF {
-					// This should not happen, but we'll tolerate it
-					break
-				}
-				if err != nil {
-					return err
-				}
-				typ = typ[:len(typ)-1]
-
-				refName, err := bufReader.ReadString('\n')
-				if err == io.EOF {
-					// This should not happen, but we'll tolerate it
-					break
-				}
-				if err != nil {
-					return err
-				}
-				refName = refName[:len(refName)-1]
-
+			parser := foreachref.NewParser(stdoutReader, forEachRefFmt)
+			for ref := parser.Next(); ref != nil; ref = parser.Next() {
+				refName := ref["refname"]
 				// refName cannot be HEAD but can be remotes or stash
 				if strings.HasPrefix(refName, RemotePrefix) || strings.HasPrefix(refName, hiddenRefPrefix+"/") || refName == "/refs/stash" {
 					continue
 				}
-
 				if pattern == "" || strings.HasPrefix(refName, pattern) {
-					r := &Reference{
+					refs = append(refs, &Reference{
 						Name:   refName,
-						Object: MustIDFromString(sha),
-						Type:   typ,
+						Object: MustIDFromString(ref["objectname"]),
+						Type:   ref["objecttype"],
 						repo:   repo,
-					}
-					refs = append(refs, r)
+					})
 				}
 			}
-			return nil
+			return parser.Err()
 		}).RunWithStderr(ctx)
 	return refs, err
 }

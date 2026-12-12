@@ -7,7 +7,6 @@ import (
 	"context"
 	"strings"
 
-	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	user_model "gitea.dev/models/user"
@@ -118,37 +117,12 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 		if usr == nil {
 			log.Trace("SyncExternalUsers[%s]: Creating user %s", source.AuthSource.Name, su.Username)
 
-			usr = &user_model.User{
-				LowerName:   su.LowerName,
-				Name:        su.Username,
-				FullName:    fullName,
-				LoginType:   source.AuthSource.Type,
-				LoginSource: source.AuthSource.ID,
-				LoginName:   su.Username,
-				Email:       su.Mail,
-				IsAdmin:     su.IsAdmin,
-			}
-			overwriteDefault := &user_model.CreateUserOverwriteOptions{
-				IsRestricted: optional.Some(su.IsRestricted),
-				IsActive:     optional.Some(true),
-			}
-
-			err = user_model.CreateUser(ctx, usr, &user_model.Meta{}, overwriteDefault)
+			var sshKeysAdded bool
+			usr, sshKeysAdded, err = source.createUserFromSearchResult(ctx, su, su.Username, fullName, isAttributeSSHPublicKeySet)
 			if err != nil {
 				log.Error("SyncExternalUsers[%s]: Error creating user %s: %v", source.AuthSource.Name, su.Username, err)
-			} else {
-				audit.Record(ctx, audit_model.UserCreate, usr)
-			}
-
-			if err == nil && isAttributeSSHPublicKeySet {
-				log.Trace("SyncExternalUsers[%s]: Adding LDAP Public SSH Keys for user %s", source.AuthSource.Name, usr.Name)
-				if asymkey_service.AddPublicKeysBySource(ctx, usr, source.AuthSource, su.SSHPublicKey, source.SSHKeysAreVerified) {
-					sshKeysNeedUpdate = true
-				}
-			}
-
-			if err == nil && source.AttributeAvatar != "" {
-				_ = user_service.UploadAvatar(ctx, usr, su.Avatar)
+			} else if sshKeysAdded {
+				sshKeysNeedUpdate = true
 			}
 		} else if updateExisting {
 			// Synchronize SSH Public Key if that attribute is set

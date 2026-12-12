@@ -87,22 +87,6 @@ func doMergeRebaseFastForward(ctx *mergeContext) error {
 	return nil
 }
 
-// Perform rebase merge with merge commit.
-func doMergeRebaseMergeCommit(ctx *mergeContext, message string) error {
-	cmd := gitcmd.NewCommand("merge").AddArguments("--no-ff", "--no-commit").AddDynamicArguments(tmpRepoStagingBranch)
-
-	if err := runMergeCommand(ctx, repo_model.MergeStyleRebaseMerge, cmd); err != nil {
-		log.Error("Unable to merge staging into base: %v", err)
-		return err
-	}
-	if err := commitAndSignNoAuthor(ctx, message); err != nil {
-		log.Error("Unable to make final commit: %v", err)
-		return err
-	}
-
-	return nil
-}
-
 // doMergeStyleRebase rebases the tracking branch on the base branch as the current HEAD with or with a merge commit to the original pr branch
 func doMergeStyleRebase(ctx *mergeContext, mergeStyle repo_model.MergeStyle, message string) error {
 	if err := rebaseTrackingOnToBase(ctx, mergeStyle); err != nil {
@@ -120,5 +104,5 @@ func doMergeStyleRebase(ctx *mergeContext, mergeStyle repo_model.MergeStyle, mes
 		return doMergeRebaseFastForward(ctx)
 	}
 
-	return doMergeRebaseMergeCommit(ctx, message)
+	return doMergeCommit(ctx, tmpRepoStagingBranch, repo_model.MergeStyleRebaseMerge, message)
 }

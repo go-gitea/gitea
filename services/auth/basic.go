@@ -69,38 +69,21 @@ func parseAuthBasic(req *http.Request) (ret struct{ authToken, uname, passwd str
 // VerifyAuthToken only the access token provided as parameter, used by other auth methods that want to reuse access token verification logic
 func (b *Basic) VerifyAuthToken(req *http.Request, w http.ResponseWriter, store DataStore, sess SessionStore, authToken string) (*user_model.User, error) {
 	// get oauth2 token's user's ID
-	accessTokenScope, uid, grantID := GetOAuthAccessTokenScopeAndUserID(req.Context(), authToken)
-	if uid != 0 {
-		log.Trace("Basic Authorization: Valid OAuthAccessToken for user[%d]", uid)
-
-		u, err := user_model.GetUserByID(req.Context(), uid)
+	if u, matched, err := userFromOAuthAccessToken(req.Context(), authToken); matched {
 		if err != nil {
-			log.Error("GetUserByID:  %v", err)
-			return nil, err
+			log.Error("GetUserByID: %v", err)
 		}
-		if !u.IsIndividual() {
-			return nil, nil //nolint:nilnil // the auth method is not applicable
-		}
-
-		u.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialOAuth2Grant, grantID, accessTokenScope)
-		return u, nil
+		return u, err
 	}
 
 	// check personal access token
 	token, err := auth_model.GetAccessTokenBySHA(req.Context(), authToken)
 	if err == nil {
-		log.Trace("Basic Authorization: Valid AccessToken for user[%d]", uid)
-		u, err := user_model.GetUserByID(req.Context(), token.UID)
+		u, err := userFromAccessToken(req.Context(), token)
 		if err != nil {
-			log.Error("GetUserByID:  %v", err)
+			log.Error("GetUserByID: %v", err)
 			return nil, err
 		}
-
-		if err = auth_model.TouchAccessToken(req.Context(), token); err != nil {
-			log.Error("VerifyAuthToken: %v", err)
-		}
-
-		u.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, token.ID, token.Scope)
 		return u, nil
 	} else if !errors.Is(err, util.ErrNotExist) {
 		log.Error("GetAccessTokenBySHA: %v", err)

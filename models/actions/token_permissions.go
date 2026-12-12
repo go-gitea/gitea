@@ -32,21 +32,23 @@ func ComputeTaskTokenPermissions(ctx context.Context, task *ActionTask, targetRe
 		return ret, err
 	}
 
+	type tokenPolicy interface {
+		GetDefaultTokenPermissions() repo_model.ActionsTokenPermissions
+		ClampPermissions(repo_model.ActionsTokenPermissions) repo_model.ActionsTokenPermissions
+	}
+	var policy tokenPolicy = &ownerActionsCfg
+	if repoActionsCfg.OverrideOwnerConfig {
+		policy = repoActionsCfg
+	}
+
 	var jobDeclaredPerms repo_model.ActionsTokenPermissions
 	if task.Job.TokenPermissions != nil {
 		jobDeclaredPerms = *task.Job.TokenPermissions
-	} else if repoActionsCfg.OverrideOwnerConfig {
-		jobDeclaredPerms = repoActionsCfg.GetDefaultTokenPermissions()
 	} else {
-		jobDeclaredPerms = ownerActionsCfg.GetDefaultTokenPermissions()
+		jobDeclaredPerms = policy.GetDefaultTokenPermissions()
 	}
 
-	var effectivePerms repo_model.ActionsTokenPermissions
-	if repoActionsCfg.OverrideOwnerConfig {
-		effectivePerms = repoActionsCfg.ClampPermissions(jobDeclaredPerms)
-	} else {
-		effectivePerms = ownerActionsCfg.ClampPermissions(jobDeclaredPerms)
-	}
+	effectivePerms := policy.ClampPermissions(jobDeclaredPerms)
 
 	// Cross-repository access and fork pull requests are strictly read-only for security.
 	// This ensures a "task repo" cannot gain write access to other repositories via CrossRepoAccess settings.
