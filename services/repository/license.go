@@ -28,6 +28,8 @@ const (
 	// LicenseReuseDir is for REUSE license spec - see https://reuse.software/spec-3.3/
 	// TODO: Surface this version in repo creation
 	LicenseReuseDir = "LICENSES"
+
+	maxLicenseFileSize = 128 * 1024
 )
 
 var (
@@ -174,18 +176,19 @@ func resolveLicenses(ctx context.Context, gitRepo *git.Repository, commit *git.C
 		return nil, fmt.Errorf("ListEntries: %w", err)
 	}
 	licenses := make([]repo_model.DetectedLicense, 0)
+	names := make(container.Set[string])
 	for _, entry := range entries {
 		if !entry.IsRegular() {
 			continue
 		}
-		if !isLicenseFile(entry.Name()) {
+		if !isLicenseFile(entry.Name()) || !names.Add(strings.ToLower(entry.Name())) {
 			continue
 		}
 		r, err := entry.Blob(gitRepo).DataAsync(ctx)
 		if err != nil {
 			continue
 		}
-		found, err := detectLicense(r)
+		found, err := detectLicense(io.LimitReader(r, maxLicenseFileSize))
 		_ = r.Close()
 		if err != nil {
 			continue

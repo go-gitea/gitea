@@ -172,6 +172,10 @@ func testLoadRequestedReviewers(t *testing.T) {
 	pull.RequestedReviewers = nil
 	assert.NoError(t, pull.LoadRequestedReviewers(t.Context()))
 	assert.Empty(t, pull.RequestedReviewers)
+
+	require.NoError(t, db.Insert(t.Context(), &issues_model.Review{Type: issues_model.ReviewTypeRequest, IssueID: pull.IssueID, ReviewerTeamID: unittest.NonexistentID}))
+	require.NoError(t, pull.LoadRequestedReviewersTeams(t.Context()))
+	assert.Empty(t, pull.RequestedReviewersTeams)
 }
 
 func testPullRequestsOldest(t *testing.T) {

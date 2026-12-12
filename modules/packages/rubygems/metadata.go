@@ -15,8 +15,7 @@ import (
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/validation"
-
-	"go.yaml.in/yaml/v4"
+	"gitea.dev/modules/yamllimit"
 )
 
 var (
@@ -180,8 +179,12 @@ func parseMetadataFile(r io.Reader) (*Package, error) {
 	}
 	defer zr.Close()
 
+	content, err := io.ReadAll(packages.NewLimitedReader(zr, packages.MaxMetadataSize))
+	if err != nil {
+		return nil, err
+	}
 	var spec gemspec
-	if err := yaml.NewDecoder(packages.NewLimitedReader(zr, packages.MaxMetadataSize)).Decode(&spec); err != nil {
+	if err := yamllimit.Unmarshal(content, yamllimit.MaxAliasExpansion, &spec); err != nil {
 		return nil, err
 	}
 

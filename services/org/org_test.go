@@ -8,6 +8,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -48,6 +49,8 @@ func TestOrg(t *testing.T) {
 	})
 
 	t.Run("DeleteOrganization", func(t *testing.T) {
+		require.NoError(t, db.Insert(t.Context(), &issues_model.Review{Type: issues_model.ReviewTypeRequest, IssueID: 20, ReviewerTeamID: 3}))
+
 		org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 6})
 		group, err := actions_model.CreateRunnerGroup(t.Context(), org.ID, "gpu")
 		require.NoError(t, err)
@@ -58,6 +61,7 @@ func TestOrg(t *testing.T) {
 		unittest.AssertNotExistsBean(t, &organization.Organization{ID: 6})
 		unittest.AssertNotExistsBean(t, &organization.OrgUser{OrgID: 6})
 		unittest.AssertNotExistsBean(t, &organization.Team{OrgID: 6})
+		unittest.AssertNotExistsBean(t, &issues_model.Review{Type: issues_model.ReviewTypeRequest, ReviewerTeamID: 3})
 
 		org = unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
 		err = DeleteOrganization(t.Context(), org, false)

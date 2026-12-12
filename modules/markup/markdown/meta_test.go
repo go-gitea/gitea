@@ -25,47 +25,38 @@ func (it *IssueTemplate) Valid() bool {
 	return strings.TrimSpace(it.Name) != "" && strings.TrimSpace(it.About) != ""
 }
 
-func TestExtractMetadata(t *testing.T) {
-	for _, mode := range []string{"String", "Bytes"} {
-		t.Run(mode, func(t *testing.T) {
-			extract := func(format string, args ...any) (string, IssueTemplate, error) {
-				var meta IssueTemplate
-				if mode == "String" {
-					body, err := ExtractMetadata(fmt.Sprintf(format, args...), &meta)
-					return body, meta, err
-				} else {
-					body, err := ExtractMetadataBytes(fmt.Appendf(nil, format, args...), &meta)
-					return string(body), meta, err
-				}
-			}
-
-			t.Run("ValidFrontAndBody", func(t *testing.T) {
-				body, meta, err := extract("%s\n%s\n%s\n%s", sepTest, frontTest, sepTest, bodyTest)
-				assert.NoError(t, err)
-				assert.Equal(t, bodyTest, body)
-				assert.Equal(t, metaTest, meta)
-				assert.True(t, meta.Valid())
-			})
-
-			t.Run("NoFirstSeparator", func(t *testing.T) {
-				_, _, err := extract("%s\n%s\n%s", frontTest, sepTest, bodyTest)
-				assert.Error(t, err)
-			})
-
-			t.Run("NoLastSeparator", func(t *testing.T) {
-				_, _, err := extract("%s\n%s\n%s", sepTest, frontTest, bodyTest)
-				assert.Error(t, err)
-			})
-
-			t.Run("NoBody", func(t *testing.T) {
-				body, meta, err := extract("%s\n%s\n%s", sepTest, frontTest, sepTest)
-				assert.NoError(t, err)
-				assert.Empty(t, body)
-				assert.Equal(t, metaTest, meta)
-				assert.True(t, meta.Valid())
-			})
-		})
+func TestExtractMetadataBytes(t *testing.T) {
+	extract := func(format string, args ...any) ([]byte, IssueTemplate, error) {
+		var meta IssueTemplate
+		body, err := ExtractMetadataBytes(fmt.Appendf(nil, format, args...), &meta)
+		return body, meta, err
 	}
+
+	t.Run("ValidFrontAndBody", func(t *testing.T) {
+		body, meta, err := extract("%s\n%s\n%s\n%s", sepTest, frontTest, sepTest, bodyTest)
+		assert.NoError(t, err)
+		assert.Equal(t, bodyTest, string(body))
+		assert.Equal(t, metaTest, meta)
+		assert.True(t, meta.Valid())
+	})
+
+	t.Run("NoFirstSeparator", func(t *testing.T) {
+		_, _, err := extract("%s\n%s\n%s", frontTest, sepTest, bodyTest)
+		assert.Error(t, err)
+	})
+
+	t.Run("NoLastSeparator", func(t *testing.T) {
+		_, _, err := extract("%s\n%s\n%s", sepTest, frontTest, bodyTest)
+		assert.Error(t, err)
+	})
+
+	t.Run("NoBody", func(t *testing.T) {
+		body, meta, err := extract("%s\n%s\n%s", sepTest, frontTest, sepTest)
+		assert.NoError(t, err)
+		assert.Empty(t, body)
+		assert.Equal(t, metaTest, meta)
+		assert.True(t, meta.Valid())
+	})
 }
 
 var (

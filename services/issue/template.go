@@ -16,8 +16,7 @@ import (
 	"gitea.dev/modules/log"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
-
-	"go.yaml.in/yaml/v4"
+	"gitea.dev/modules/yamllimit"
 )
 
 // templateDirCandidates issue templates directory
@@ -72,7 +71,7 @@ func GetTemplateConfig(ctx context.Context, gitRepo *git.Repository, path string
 	}
 
 	issueConfig := GetDefaultTemplateConfig()
-	if err := yaml.Unmarshal(configContent, &issueConfig); err != nil {
+	if err := yamllimit.Unmarshal(configContent, yamllimit.MaxAliasExpansion, &issueConfig); err != nil {
 		return GetDefaultTemplateConfig(), err
 	}
 

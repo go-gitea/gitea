@@ -77,6 +77,13 @@ func ListWorkflows(ctx context.Context, gitRepo *git.Repository, commit *git.Com
 	return listWorkflowsInDirs(ctx, gitRepo, commit, setting.Actions.WorkflowDirs)
 }
 
+const (
+	maxWorkflowFiles          = 512
+	maxWorkflowFilesTotalSize = 16 * 1024 * 1024
+	maxWorkflowTreeEntries    = 10000
+	maxWorkflowTreeSize       = 16 * 1024 * 1024
+)
+
 func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, dirs []string) (string, git.Entries, error) {
 	var tree *git.Tree
 	var err error
@@ -94,16 +101,21 @@ func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *g
 		return "", nil, nil
 	}
 
-	entries, _, err := tree.ListEntriesRecursiveFast(ctx, gitRepo)
+	entries, truncated, err := tree.ListEntriesRecursiveWithSizeLimit(ctx, gitRepo, maxWorkflowTreeEntries, maxWorkflowTreeSize)
 	if err != nil {
 		return "", nil, err
 	}
 
+	var totalSize int64
 	ret := make(git.Entries, 0, len(entries))
 	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), ".yml") || strings.HasSuffix(entry.Name(), ".yaml") {
+		if !entry.IsDir() && !entry.IsSubModule() && (strings.HasSuffix(entry.Name(), ".yml") || strings.HasSuffix(entry.Name(), ".yaml")) {
+			totalSize += entry.GetSize(ctx, gitRepo)
 			ret = append(ret, entry)
 		}
+	}
+	if truncated || len(ret) > maxWorkflowFiles || totalSize > maxWorkflowFilesTotalSize {
+		return "", nil, util.ErrorWrap(util.ErrUnprocessableContent, "too many or too large workflow files in %q", workflowDir)
 	}
 	return workflowDir, ret, nil
 }

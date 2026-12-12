@@ -4,17 +4,24 @@
 package actions
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 	webhook_module "gitea.dev/modules/webhook"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestMain(m *testing.M) {
+	git.RunGitTests(m)
+}
 
 func fullWorkflowContent(part string) []byte {
 	return []byte(`
@@ -50,6 +57,40 @@ func TestReadWorkflowEventsStaticErrors(t *testing.T) {
 		_, _, err := readWorkflowEvents([]byte(content))
 		assert.NoError(t, err, content)
 	}
+}
+
+func TestListWorkflowsInDirsLimits(t *testing.T) {
+	mixed := []git.FastImportFile{
+		{Path: ".gitea/workflows/dir.yml/README.md"},
+		{Path: ".gitea/workflows/submodule.yml", Mode: git.EntryModeCommit, Content: strings.Repeat("1", 40)},
+		{Path: ".gitea/workflows/workflow.yaml"},
+	}
+	tooMany := make([]git.FastImportFile, maxWorkflowFiles+1)
+	for i := range tooMany {
+		mixed = append(mixed, git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.txt", i)})
+		tooMany[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.yml", i)}
+	}
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+		{Ref: "refs/heads/mixed", Files: mixed},
+		{Ref: "refs/heads/too-many", Parent: ":1", Files: tooMany},
+	})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+	list := func(branch string) (git.Entries, error) {
+		commit, err := gitRepo.GetBranchCommit(t.Context(), branch)
+		require.NoError(t, err)
+		_, entries, err := listWorkflowsInDirs(t.Context(), gitRepo, commit, []string{".gitea/workflows"})
+		return entries, err
+	}
+
+	entries, err := list("mixed")
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "workflow.yaml", entries[0].Name())
+	_, err = list("too-many")
+	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
 }
 
 func TestIsWorkflow(t *testing.T) {
