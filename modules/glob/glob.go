@@ -102,15 +102,16 @@ func (g *globCompiler) compile(subPattern bool) error {
 						rightRune = g.globPattern[g.pos+1]
 					}
 					if slices.Contains(g.separators, rightRune) {
-						matchRightSep = g.pos-2 < 0 || g.globPattern[g.pos-2] == rightRune
+						matchRightSep = g.pos-2 < 0 || (g.negativeFlip && g.pos == 2) || g.globPattern[g.pos-2] == rightRune
 					}
 				}
 				if matchRightSep {
 					g.pos += 2
+					g.builder.WriteString("(?:.+" + regexp.QuoteMeta(string(g.globPattern[g.pos-1])) + ")?")
 				} else {
 					g.pos++
+					g.builder.WriteString(".*") // match any sequence of characters
 				}
-				g.builder.WriteString(".*") // match any sequence of characters
 			} else {
 				g.builder.WriteString(g.nonSeparatorChars)
 				g.builder.WriteByte('*') // match any sequence of non-separator characters
