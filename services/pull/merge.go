@@ -374,8 +374,6 @@ func markAsMergedPostProcess(ctx context.Context, prID int64, doer *user_model.U
 		notify_service.MergePullRequest(ctx, doer, pr)
 	}
 
-	// Reset cached commit count
-	git.RemoveCommitsCountCache(pr.Issue.Repo, git.RefNameFromBranch(pr.BaseBranch))
 	return handleCloseCrossReferences(ctx, pr, doer)
 }
 

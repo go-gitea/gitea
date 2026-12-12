@@ -9,19 +9,11 @@ import (
 	"gitea.dev/modules/cache"
 )
 
-func makeCommitsCountCacheKey(repo RepositoryFacade, ref RefName) string {
-	return cache.SafeCacheKey("git-commits-count:"+repo.GitRepoManagedID(), ref.String())
-}
-
-func RemoveCommitsCountCache(repo RepositoryFacade, ref RefName) {
-	cache.Remove(makeCommitsCountCacheKey(repo, ref))
-}
-
-func GetCommitsCountCache(ctx context.Context, repo RepositoryFacade, ref RefName, commit *Commit) (int64, error) {
+func GetCommitsCountCache(ctx context.Context, repo RepositoryFacade, commit *Commit) (int64, error) {
 	if commit == nil {
 		return 0, nil
 	}
-	return cache.GetInt64(makeCommitsCountCacheKey(repo, ref), func() (int64, error) {
+	return cache.GetInt64(cache.SafeCacheKey("git-commits-count:"+repo.GitRepoManagedID(), commit.ID.String()), func() (int64, error) {
 		return CommitsCountOfCommit(ctx, repo, commit.ID.String())
 	})
 }

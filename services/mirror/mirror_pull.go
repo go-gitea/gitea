@@ -259,17 +259,6 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 		log.Trace("SyncMirrors [repo: %-v Wiki]: git remote update complete", m.Repo)
 	}
 
-	log.Trace("SyncMirrors [repo: %-v]: invalidating mirror branch caches...", m.Repo)
-	branches, _, err := git.GetBranchesByPath(ctx, m.Repo, 0, 0)
-	if err != nil {
-		log.Error("SyncMirrors [repo: %-v]: failed to GetBranches: %v", m.Repo, err)
-		return nil, false
-	}
-
-	for _, branch := range branches {
-		git.RemoveCommitsCountCache(m.Repo, git.RefNameFromBranch(branch))
-	}
-
 	m.UpdatedUnix = timeutil.TimeStampNow()
 	return results, true
 }
