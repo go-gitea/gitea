@@ -28,12 +28,6 @@ export type RoutedEdge = Edge & {
   toNode: GraphNode;
 };
 
-export type SharedSegment = {
-  key: string;
-  edgeKeys: string[];
-  path: string;
-};
-
 export type GraphHighlightState = {
   nodeIds: Set<string>;
   edgeKeys: Set<string>;
@@ -57,7 +51,6 @@ export type WorkflowGraphModel = {
   nodes: GraphNode[];
   edges: Edge[];
   routedEdges: RoutedEdge[];
-  sharedSegments: SharedSegment[];
   adjacency: NodeAdjacency;
 };
 
@@ -502,7 +495,7 @@ function buildRoutedEdges(
   nodesById: Map<string, GraphNode>,
   edges: Edge[],
   options: WorkflowGraphLayoutOptions,
-): Pick<WorkflowGraphModel, 'routedEdges' | 'sharedSegments'> {
+): RoutedEdge[] {
   const routedEdges: RoutedEdge[] = [];
   for (const edge of edges) {
     const fromNode = nodesById.get(edge.fromId);
@@ -515,7 +508,7 @@ function buildRoutedEdges(
     routedEdges.push({...edge, fromNode, toNode, path: connectorPath(startX, startY, endX, endY, options)});
   }
 
-  return {routedEdges, sharedSegments: []};
+  return routedEdges;
 }
 
 export function createWorkflowGraphModel(jobs: ActionsJob[], expandedMatrixNodeIds: ReadonlySet<string> = new Set()): WorkflowGraphModel {
@@ -524,7 +517,7 @@ export function createWorkflowGraphModel(jobs: ActionsJob[], expandedMatrixNodeI
   const adjacency = buildNodeAdjacency(edges);
   assignNodeLevels(nodes, adjacency);
   assignNodeCoordinates(nodesById, nodes, adjacency, defaultLayoutOptions);
-  return {nodes, edges, ...buildRoutedEdges(nodesById, edges, defaultLayoutOptions), adjacency};
+  return {nodes, edges, routedEdges: buildRoutedEdges(nodesById, edges, defaultLayoutOptions), adjacency};
 }
 
 export function getWorkflowGraphLayoutOptions(): WorkflowGraphLayoutOptions {

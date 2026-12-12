@@ -61,8 +61,7 @@ func mailSubjectTextFuncMap() texttmpl.FuncMap {
 func mailBodyFuncMap() template.FuncMap {
 	// Some of them are documented in mail-templates.md
 	return template.FuncMap{
-		"DumpVar": dumpVar,
-		"NIL":     func() any { return nil },
+		"NIL": func() any { return nil },
 
 		// html/template related functions
 		"dict":        dict,

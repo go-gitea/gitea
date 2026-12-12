@@ -13,9 +13,6 @@ import (
 )
 
 func Queues(ctx *context.Context) {
-	if !setting.IsProd {
-		initTestQueueOnce()
-	}
 	ctx.Data["Title"] = ctx.Tr("admin.monitor.queues")
 	ctx.Data["PageIsAdminMonitorQueue"] = true
 	ctx.Data["Queues"] = queue.GetManager().ManagedQueues()

@@ -8,11 +8,9 @@ import (
 
 	modelmigration "gitea.dev/modelmigration"
 	actions_model "gitea.dev/models/actions"
-	activities_model "gitea.dev/models/activities"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
-	secret_model "gitea.dev/models/secret"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	issue_service "gitea.dev/services/issue"
@@ -113,19 +111,6 @@ func prepareDBConsistencyChecks() []consistencyCheck {
 			Counter: repo_model.CountOrphanedAttachments,
 			Fixer:   asFixer(repo_model.DeleteOrphanedAttachments),
 		},
-		// find null archived repositories
-		{
-			Name:         "Repositories with is_archived IS NULL",
-			Counter:      repo_model.CountNullArchivedRepository,
-			Fixer:        repo_model.FixNullArchivedRepository,
-			FixedMessage: "Fixed",
-		},
-		{
-			Name:         "Action with created_unix set as an empty string",
-			Counter:      activities_model.CountActionCreatedUnixString,
-			Fixer:        activities_model.FixActionCreatedUnixString,
-			FixedMessage: "Set to zero",
-		},
 		{
 			Name:         "Action Runners without existing owner",
 			Counter:      actions_model.CountRunnersWithoutBelongingOwner,
@@ -143,24 +128,6 @@ func prepareDBConsistencyChecks() []consistencyCheck {
 			Counter:      repo_model.CountOrphanedTopics,
 			Fixer:        repo_model.DeleteOrphanedTopics,
 			FixedMessage: "Removed",
-		},
-		{
-			Name:         "Repository level Runners with non-zero owner_id",
-			Counter:      actions_model.CountWrongRepoLevelRunners,
-			Fixer:        actions_model.UpdateWrongRepoLevelRunners,
-			FixedMessage: "Corrected",
-		},
-		{
-			Name:         "Repository level Variables with non-zero owner_id",
-			Counter:      actions_model.CountWrongRepoLevelVariables,
-			Fixer:        actions_model.UpdateWrongRepoLevelVariables,
-			FixedMessage: "Corrected",
-		},
-		{
-			Name:         "Repository level Secrets with non-zero owner_id",
-			Counter:      secret_model.CountWrongRepoLevelSecrets,
-			Fixer:        secret_model.UpdateWrongRepoLevelSecrets,
-			FixedMessage: "Corrected",
 		},
 	}
 

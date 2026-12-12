@@ -911,18 +911,6 @@ func UpdateRepoIssueNumbers(ctx context.Context, repoID int64, isPull, isClosed 
 	return err
 }
 
-// CountNullArchivedRepository counts the number of repositories with is_archived is null
-func CountNullArchivedRepository(ctx context.Context) (int64, error) {
-	return db.GetEngine(ctx).Where(builder.IsNull{"is_archived"}).Count(new(Repository))
-}
-
-// FixNullArchivedRepository sets is_archived to false where it is null
-func FixNullArchivedRepository(ctx context.Context) (int64, error) {
-	return db.GetEngine(ctx).Where(builder.IsNull{"is_archived"}).Cols("is_archived").NoAutoTime().Update(&Repository{
-		IsArchived: false,
-	})
-}
-
 // UpdateRepositoryOwnerName updates the owner name of all repositories owned by the user
 func UpdateRepositoryOwnerName(ctx context.Context, oldUserName, newUserName string) error {
 	if _, err := db.GetEngine(ctx).Exec("UPDATE `repository` SET owner_name=? WHERE owner_name=?", newUserName, oldUserName); err != nil {

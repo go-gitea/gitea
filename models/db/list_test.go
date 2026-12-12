@@ -4,11 +4,13 @@
 package db_test
 
 import (
+	"math"
 	"testing"
 
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
+	"gitea.dev/modules/setting"
 
 	"github.com/stretchr/testify/assert"
 	"xorm.io/builder"
@@ -53,4 +55,23 @@ func TestFind(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, cnt, newCnt)
 	assert.Len(t, repoUnits, repoUnitCount)
+}
+
+func TestPaginator(t *testing.T) {
+	cases := []struct {
+		db.Paginator
+		Skip int
+		Take int
+	}{
+		{Paginator: &db.ListOptions{Page: -1, PageSize: -1}, Skip: 0, Take: setting.API.DefaultPagingNum},
+		{Paginator: &db.ListOptions{Page: 2, PageSize: 10}, Skip: 10, Take: 10},
+		{Paginator: &db.ListOptions{Page: math.MaxInt, PageSize: 10}, Skip: (math.MaxInt/10 - 1) * 10, Take: 10},
+		{Paginator: db.NewAbsoluteListOptions(-1, -1), Skip: 0, Take: setting.API.DefaultPagingNum},
+		{Paginator: db.NewAbsoluteListOptions(2, 10), Skip: 2, Take: 10},
+	}
+	for _, c := range cases {
+		skip, take := c.Paginator.GetSkipTake()
+		assert.Equal(t, c.Skip, skip)
+		assert.Equal(t, c.Take, take)
+	}
 }

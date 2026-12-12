@@ -82,44 +82,6 @@ func TestActivityReadable(t *testing.T) {
 	}
 }
 
-func TestConsistencyUpdateAction(t *testing.T) {
-	if !setting.Database.Type.IsSQLite3() {
-		t.Skip("Test is only for SQLite database.")
-	}
-	assert.NoError(t, unittest.PrepareTestDatabase())
-	id := 8
-	unittest.AssertExistsAndLoadBean(t, &activities_model.Action{
-		ID: int64(id),
-	})
-	_, err := db.GetEngine(t.Context()).Exec(`UPDATE action SET created_unix = '' WHERE id = ?`, id)
-	assert.NoError(t, err)
-	actions := make([]*activities_model.Action, 0, 1)
-	//
-	// XORM returns an error when created_unix is a string
-	//
-	err = db.GetEngine(t.Context()).Where("id = ?", id).Find(&actions)
-	if assert.Error(t, err) {
-		assert.Contains(t, err.Error(), "type string to a int64: invalid syntax")
-	}
-	//
-	// Get rid of incorrectly set created_unix
-	//
-	for _, wantCount := range []int{1, 0} {
-		count, err := activities_model.CountActionCreatedUnixString(t.Context())
-		assert.NoError(t, err)
-		assert.EqualValues(t, wantCount, count)
-		count, err = activities_model.FixActionCreatedUnixString(t.Context())
-		assert.NoError(t, err)
-		assert.EqualValues(t, wantCount, count)
-	}
-
-	//
-	// XORM must be happy now
-	//
-	assert.NoError(t, db.GetEngine(t.Context()).Where("id = ?", id).Find(&actions))
-	unittest.CheckConsistencyFor(t, &activities_model.Action{})
-}
-
 func TestDeleteIssueActions(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 
