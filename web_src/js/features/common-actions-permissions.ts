@@ -4,6 +4,33 @@ import {toggleElem, toggleElemClass} from '../utils/dom.ts';
 export function initActionsPermissionsForm(): void {
   registerGlobalInitFunc('initRepoActionsPermissionsForm', initRepoActionsPermissionsForm);
   registerGlobalInitFunc('initOwnerActionsPermissionsForm', initOwnerActionsPermissionsForm);
+  registerGlobalInitFunc('initRepoForkPullRequestForm', initRepoForkPullRequestForm);
+  registerGlobalInitFunc('initForkPullRequestSettings', initForkPullRequestSettings);
+}
+
+export function initForkPullRequestSettings(container: HTMLElement) {
+  const runWorkflows = container.querySelector<HTMLInputElement>('input[name=run_fork_pull_request_workflows]')!;
+  const fields = container.querySelector<HTMLFieldSetElement>('fieldset')!;
+  const update = () => {
+    fields.disabled = !runWorkflows.checked;
+  };
+  update();
+  runWorkflows.addEventListener('change', update);
+  container.closest('form')!.addEventListener('formdata', (event) => {
+    for (const input of fields.querySelectorAll<HTMLInputElement>('input:checked')) {
+      event.formData.set(input.name, input.value);
+    }
+  });
+}
+
+function initRepoForkPullRequestForm(form: HTMLFormElement) {
+  const override = form.querySelector<HTMLInputElement>('input[name=override_fork_pull_request_config]')!;
+  const fields = form.querySelector<HTMLFieldSetElement>('fieldset')!;
+  const update = () => {
+    fields.disabled = !override.checked;
+  };
+  update();
+  override.addEventListener('change', update);
 }
 
 function initRepoActionsPermissionsForm(form: HTMLFormElement) {

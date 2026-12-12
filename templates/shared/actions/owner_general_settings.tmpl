@@ -1,4 +1,18 @@
 <h4 class="ui top attached header">
+	{{ctx.Locale.Tr "actions.general.fork_pull_requests"}}
+</h4>
+<div class="ui attached segment">
+	<form class="ui form form-fetch-action" action="{{.Link}}" method="post">
+		<input type="hidden" name="update_fork_pull_requests" value="true">
+		<p>{{ctx.Locale.Tr "actions.general.fork_pull_requests.owner.description"}}</p>
+		{{template "shared/actions/fork_pull_request_settings" dict "Config" .ForkPullRequestConfig "Org" nil}}
+		<div class="field">
+			<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
+		</div>
+	</form>
+</div>
+
+<h4 class="ui top attached header">
 	{{ctx.Locale.Tr "actions.general.cross_repo"}}
 </h4>
 <div class="ui attached segment">

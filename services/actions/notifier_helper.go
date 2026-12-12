@@ -425,6 +425,12 @@ func buildApproveAndInsertRun(
 		IsScopedRun:       isScopedRun,
 	}
 
+	if disabled, err := run.IsForkPullRequestWorkflowDisabled(ctx); err != nil {
+		return err
+	} else if disabled {
+		return nil
+	}
+
 	if err := validateCalledWorkflows(ctx, run, dwf.Content); err != nil {
 		if isScopedRun {
 			return err
@@ -594,6 +600,13 @@ func ifNeedApprovalWith(
 	} else if ok {
 		log.Trace("do not need approval because user %d can write", user.ID)
 		return false, nil
+	}
+	if repo.IsPrivate {
+		cfg, err := actions_model.GetEffectiveForkPullRequestConfig(ctx, repo)
+		if err != nil {
+			return false, err
+		}
+		return !cfg.SkipForkPullRequestApproval, nil
 	}
 
 	// trust the user only after a merged PR — matching GitHub Actions. Approving one

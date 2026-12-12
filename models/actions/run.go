@@ -86,6 +86,50 @@ func (run *ActionRun) IsAwaitingApproval() bool {
 	return run.NeedApproval && !run.Status.IsDone()
 }
 
+func (run *ActionRun) IsForkPullRequestWorkflow() bool {
+	return run.IsForkPullRequest && run.TriggerEvent != "pull_request_target"
+}
+
+func (run *ActionRun) CanAccessSecrets(ctx context.Context) (bool, error) {
+	if !run.IsForkPullRequestWorkflow() {
+		return true, nil
+	}
+	if err := run.LoadRepo(ctx); err != nil {
+		return false, err
+	}
+	if !run.Repo.IsPrivate {
+		return false, nil
+	}
+	cfg, err := GetEffectiveForkPullRequestConfig(ctx, run.Repo)
+	if repo_model.IsErrUnitTypeNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return cfg.SendSecretsToForkPullRequests, nil
+}
+
+func (run *ActionRun) IsForkPullRequestWorkflowDisabled(ctx context.Context) (bool, error) {
+	if !run.IsForkPullRequestWorkflow() {
+		return false, nil
+	}
+	if err := run.LoadRepo(ctx); err != nil {
+		return false, err
+	}
+	if !run.Repo.IsPrivate {
+		return false, nil
+	}
+	cfg, err := GetEffectiveForkPullRequestConfig(ctx, run.Repo)
+	if repo_model.IsErrUnitTypeNotExist(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return cfg.DisableForkPullRequestWorkflows, nil
+}
+
 func (run *ActionRun) HTMLURL(ctxOpt ...context.Context) string {
 	if run.Repo == nil {
 		return ""

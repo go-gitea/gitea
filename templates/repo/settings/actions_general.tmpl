@@ -56,6 +56,26 @@
 
 {{if $isActionsEnabled}}
 	{{if .Repository.IsPrivate}}
+	<h4 class="ui top attached header">
+		{{ctx.Locale.Tr "actions.general.fork_pull_requests"}}
+	</h4>
+	<div class="ui attached segment">
+		<form class="ui form" action="{{.Link}}/fork_pull_requests" method="post" data-global-init="initRepoForkPullRequestForm">
+			<div class="field">
+				<div class="ui checkbox">
+					<input type="checkbox" name="override_fork_pull_request_config" {{if .ActionsConfig.OverrideForkPullRequestConfig}}checked{{end}}>
+					<label>{{ctx.Locale.Tr "actions.general.fork_pull_requests.override_owner"}}</label>
+				</div>
+				<div class="help">{{if .OrgForkPullRequestConfig}}{{ctx.Locale.Tr "actions.general.fork_pull_requests.override_org.description"}}{{else}}{{ctx.Locale.Tr "actions.general.fork_pull_requests.override_owner.description"}}{{end}}</div>
+			</div>
+			<fieldset class="tw-m-0 tw-border-0 tw-p-0" {{if not .ActionsConfig.OverrideForkPullRequestConfig}}disabled{{end}}>
+				{{template "shared/actions/fork_pull_request_settings" dict "Config" .ForkPullRequestConfig "Org" .OrgForkPullRequestConfig}}
+			</fieldset>
+			<div class="field">
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
+			</div>
+		</form>
+	</div>
 	<!-- Collaborative Owners Section -->
 	<h4 class="ui top attached header">
 		{{ctx.Locale.Tr "actions.general.collaborative_owners_management"}}
