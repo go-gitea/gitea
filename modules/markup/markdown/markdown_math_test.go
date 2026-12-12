@@ -125,6 +125,12 @@ func TestMathRender(t *testing.T) {
 			assert.Equal(t, test.expected, string(res))
 		})
 	}
+
+	t.Run("Scan budget", func(t *testing.T) {
+		rendered, err := RenderString(markup.NewTestRenderContext(), strings.Repeat("${", 4096)+"\n\n$a$")
+		assert.NoError(t, err)
+		assert.Contains(t, rendered, "<p>$a$</p>")
+	})
 }
 
 func TestMathRenderBlockIndent(t *testing.T) {
@@ -246,6 +252,16 @@ x
 </li>
 <li>b</li>
 </ol>
+`,
+		},
+		{
+			"quote-tab",
+			">\t$$\n>\tb\n>\t$$\n",
+			`<blockquote>
+<pre class="code-block is-loading"><code class="language-math">
+b
+</code></pre>
+</blockquote>
 `,
 		},
 		{
