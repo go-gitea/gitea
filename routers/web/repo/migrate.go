@@ -167,7 +167,7 @@ func MigratePost(ctx *context.Context) {
 	}
 
 	opts := migrations.MigrateOptions{
-		OriginalURL:    form.CloneAddr,
+		OriginalURL:    git.SanitizeRemoteAddr(remoteAddr),
 		GitServiceType: form.Service,
 		CloneAddr:      remoteAddr,
 		RepoName:       form.RepoName,

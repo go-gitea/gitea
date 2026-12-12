@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gitea.dev/models/db"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
@@ -65,6 +66,10 @@ func (m *Mirror) GetRepository(ctx context.Context) *Repository {
 // GetRemoteName returns the name of the remote.
 func (m *Mirror) GetRemoteName() string {
 	return "origin"
+}
+
+func (m *Mirror) SanitizedLFSEndpoint() string {
+	return git.SanitizeRemoteAddr(m.LFSEndpoint)
 }
 
 // ScheduleNextUpdate calculates and sets next update time.

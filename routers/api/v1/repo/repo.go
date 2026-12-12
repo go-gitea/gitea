@@ -1033,8 +1033,7 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 		log.Trace("Repository %s Mirror[%d] Set EnablePrune: %t", repo.FullName(), mirror.ID, mirror.EnablePrune)
 	}
 
-	authUpdateRequested := opts.MirrorPassword != nil || opts.MirrorToken != nil || opts.MirrorUsername != nil
-	if authUpdateRequested {
+	if opts.MirrorPassword != nil || opts.MirrorToken != nil || opts.MirrorUsername != nil {
 		remoteURL, err := git.ParseRemoteAddressURL(ctx, repo, mirror.GetRemoteName())
 		if err != nil {
 			ctx.APIErrorInternal(err)
@@ -1049,23 +1048,17 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 		}
 
 		authPassword := ""
-		authToken := ""
-		if opts.MirrorPassword != nil {
+		if opts.MirrorToken != nil && *opts.MirrorToken != "" {
+			authPassword = *opts.MirrorToken
+		} else if opts.MirrorPassword != nil {
 			authPassword = *opts.MirrorPassword
-		}
-		if opts.MirrorToken != nil {
-			authToken = *opts.MirrorToken
-		}
-
-		if opts.MirrorPassword == nil && opts.MirrorToken == nil && remoteURL.User != nil && (authUsername == "" || authUsername == remoteURL.User.Username()) {
+		} else if opts.MirrorToken == nil && remoteURL.User != nil && (authUsername == "" || authUsername == remoteURL.User.Username()) {
 			authPassword, _ = remoteURL.User.Password()
 		}
 
-		if authToken != "" {
-			authPassword = authToken
-		}
-
-		composedAddress, err := git.ParseRemoteAddr(repo.OriginalURL, authUsername, authPassword)
+		remoteURL.User = nil
+		remoteAddr := remoteURL.String()
+		composedAddress, err := git.ParseRemoteAddr(remoteAddr, authUsername, authPassword)
 		if err == nil {
 			err = migrations.IsMigrateURLAllowed(composedAddress, ctx.Doer)
 		}
@@ -1079,7 +1072,7 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 			return err
 		}
 
-		if sanitized, err := util.SanitizeURL(repo.OriginalURL); err == nil {
+		if sanitized, err := util.SanitizeURL(remoteAddr); err == nil {
 			mirror.RemoteAddress = sanitized
 		}
 	}

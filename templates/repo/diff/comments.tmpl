@@ -27,7 +27,7 @@
 					</span>
 					<span class="text migrate">
 						{{if $repo.OriginalURL}}
-							({{ctx.Locale.Tr "repo.migrated_from" $repo.OriginalURL $repo.GetOriginalURLHostname}})
+							({{ctx.Locale.Tr "repo.migrated_from" $repo.SanitizedOriginalURL $repo.GetOriginalURLHostname}})
 						{{end}}
 					</span>
 				{{else}}
