@@ -8,7 +8,10 @@ import (
 	jsonv1 "encoding/json"    //nolint:depguard // this package wraps it
 	"encoding/json/jsontext"  //nolint:depguard // this package wraps it
 	jsonv2 "encoding/json/v2" //nolint:depguard // this package wraps it
+	"errors"
 	"io"
+
+	"gitea.dev/modules/util"
 )
 
 type JSONv2 struct {
@@ -36,7 +39,6 @@ func init() {
 	// Golang issue: https://github.com/golang/go/issues/75623 encoding/json/v2: unable to make omitempty work with pointer or Optional type with goexperiment.jsonv2
 	jsonV2.marshalKeepOptionalEmptyOptions = jsonv2.JoinOptions(append(commonMarshalOptions, jsonv1.OmitEmptyWithLegacySemantics(true))...)
 
-	// Some legacy code uses case-insensitive matching (for example: parsing oci.ImageConfig)
 	jsonV2.unmarshalCaseInsensitiveOptions = jsonv2.JoinOptions(jsonv2.MatchCaseInsensitiveNames(true))
 }
 
@@ -97,6 +99,25 @@ func (d *jsonV2Decoder) Decode(v any) error {
 
 func NewDecoderCaseInsensitive(reader io.Reader) Decoder {
 	return &jsonV2Decoder{reader: reader, opts: jsonV2.unmarshalCaseInsensitiveOptions}
+}
+
+var ErrTooManyElements = util.NewInvalidArgumentErrorf("json: document has too many elements")
+
+func NewLimitedDecoder(reader io.Reader, remaining int64) Decoder {
+	options := jsonv2.JoinOptions(jsonV2.unmarshalOptions, jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(func(*jsontext.Decoder, any) error {
+		if remaining <= 0 {
+			return ErrTooManyElements
+		}
+		remaining--
+		return errors.ErrUnsupported
+	})))
+	return &jsonV2Decoder{reader: reader, opts: options}
+}
+
+func IsDecodeError(err error) bool {
+	_, isSyntactic := errors.AsType[*jsontext.SyntacticError](err)
+	_, isSemantic := errors.AsType[*jsonv2.SemanticError](err)
+	return isSyntactic || isSemantic
 }
 
 type Value = jsontext.Value
