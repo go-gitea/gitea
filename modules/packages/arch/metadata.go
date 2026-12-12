@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -156,13 +157,12 @@ func ParsePackage(r packages.SizedReader) (*Package, error) {
 			continue
 		}
 
-		filename := hd.FileInfo().Name()
-		if filename == ".PKGINFO" && hd.Typeflag == tar.TypeReg {
+		if p == nil && path.Clean(hd.Name) == ".PKGINFO" && hd.Typeflag == tar.TypeReg {
 			p, err = ParsePackageInfo(tr)
 			if err != nil {
 				return nil, err
 			}
-		} else if !strings.HasPrefix(filename, ".") {
+		} else if !strings.HasPrefix(hd.FileInfo().Name(), ".") {
 			if strings.ContainsAny(hd.Name, "\n\r") {
 				continue // a newline would forge extra lines in the pacman index
 			}

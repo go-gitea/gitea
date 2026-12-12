@@ -4,13 +4,16 @@
 package integration
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"gitea.dev/models/packages"
 	"gitea.dev/models/unittest"
@@ -313,5 +316,24 @@ func TestPackageMavenConcurrent(t *testing.T) {
 			})
 		}
 		wg.Wait()
+	})
+
+	t.Run("StalledUpload", func(t *testing.T) {
+		body, bodyWriter := io.Pipe()
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			defer body.Close()
+			MakeRequest(t, NewRequestWithBody(t, "PUT", root+"/1.0.0/stalled.jar", body).AddBasicAuth(user.Name), http.StatusCreated)
+		})
+		defer wg.Wait()
+		defer bodyWriter.Close()
+		_, err := io.WriteString(bodyWriter, "test")
+		require.NoError(t, err)
+
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		req := NewRequestWithBody(t, "PUT", root+"/1.0.2/test.jar", strings.NewReader("test")).AddBasicAuth(user.Name)
+		req.Request = req.Request.WithContext(ctx)
+		MakeRequest(t, req, http.StatusCreated)
 	})
 }

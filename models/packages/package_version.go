@@ -46,24 +46,10 @@ func (pv *PackageVersion) IsPrerelease() bool {
 
 // GetOrInsertVersion inserts a version. If the same version exist already ErrDuplicatePackageVersion is returned
 func GetOrInsertVersion(ctx context.Context, pv *PackageVersion) (*PackageVersion, error) {
-	e := db.GetEngine(ctx)
-
-	existing := &PackageVersion{}
-
-	has, err := e.Where(builder.Eq{
+	return tryInsertNamed(ctx, pv, builder.Eq{
 		"package_id":    pv.PackageID,
 		"lower_version": pv.LowerVersion,
-	}).Get(existing)
-	if err != nil {
-		return nil, err
-	}
-	if has {
-		return existing, ErrDuplicatePackageVersion
-	}
-	if _, err = e.Insert(pv); err != nil {
-		return nil, err
-	}
-	return pv, nil
+	}, pv.Version, ErrDuplicatePackageVersion)
 }
 
 // UpdateVersion updates a version
@@ -195,6 +181,7 @@ type PackageSearchOptions struct {
 	Name            SearchValue       // only results with the specific name are found
 	Version         SearchValue       // only results with the specific version are found
 	Properties      map[string]string // only results are found which contain all listed version properties with the specific value
+	LowerVersions   []string
 	IsInternal      optional.Option[bool]
 	HasFileWithName string                // only results are found which are associated with a file with the specific name
 	HasFiles        optional.Option[bool] // only results are found which have associated files
@@ -235,6 +222,9 @@ func (opts *PackageSearchOptions) ToConds() builder.Cond {
 		} else {
 			cond = cond.And(builder.Like{"package_version.lower_version", strings.ToLower(opts.Version.Value)})
 		}
+	}
+	if len(opts.LowerVersions) != 0 {
+		cond = cond.And(builder.In("package_version.lower_version", opts.LowerVersions))
 	}
 
 	if len(opts.Properties) != 0 {

@@ -74,6 +74,13 @@ func TestParseDebugHeaderID(t *testing.T) {
 		assert.Empty(t, id)
 	})
 
+	t.Run("InvalidPdbStreamName", func(t *testing.T) {
+		b, _ := base64.StdEncoding.DecodeString(`QlNKQgEAAQAAAAAADAAAAFBEQiB2MS4wAAAAAAAAAQB8AAAAWAAAAA==`)
+
+		_, err := ParseDebugHeaderID(bytes.NewReader(append(b, bytes.Repeat([]byte{'A'}, 1024)...)))
+		assert.ErrorIs(t, err, ErrInvalidPdbStreamName)
+	})
+
 	t.Run("Valid", func(t *testing.T) {
 		b, _ := base64.StdEncoding.DecodeString(pdbContent)
 

@@ -69,6 +69,11 @@ func TestParsePackage(t *testing.T) {
 		assert.ErrorIs(t, err, ErrPubspecFileTooLarge)
 	})
 
+	t.Run("MultiplePubspecFiles", func(t *testing.T) {
+		_, err := ParsePackage(bytes.NewReader(test.WriteTarEntries(gzip.NewWriter, [2]string{"pubspec.yaml", pubspecContent}, [2]string{"pubspec.yaml", ""}).Bytes()))
+		assert.NoError(t, err)
+	})
+
 	t.Run("InvalidPubspecFile", func(t *testing.T) {
 		data := createArchive(map[string]string{"pubspec.yaml": ""})
 

@@ -11,6 +11,7 @@ import (
 
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/zstd"
 
 	"github.com/dsnet/compress/bzip2"
@@ -59,6 +60,15 @@ func TestParsePackage(t *testing.T) {
 		assert.Equal(t, "name", p.Name)
 		assert.Equal(t, "1.0", p.Version)
 		assert.Empty(t, p.VersionMetadata.ProjectURL)
+	})
+
+	t.Run("DuplicateIndex", func(t *testing.T) {
+		data := test.WriteTarEntries(func(w io.Writer) io.WriteCloser { return util.NopCloser{Writer: w} },
+			[2]string{"info/index.json", `{"name":"name","version":"1.0"}`},
+			[2]string{"info/index.json", "{"},
+		)
+		_, err := parsePackageTar(data)
+		assert.NoError(t, err)
 	})
 
 	t.Run("InvalidName", func(t *testing.T) {

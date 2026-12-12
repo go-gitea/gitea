@@ -414,6 +414,7 @@ func inspectTarball(data []byte) (hasShrinkwrap, hasInstallScript bool) {
 		Scripts map[string]string `json:"scripts"`
 		Gypfile any               `json:"gypfile"`
 	}
+	var packageJSON bytes.Buffer
 	tr := tar.NewReader(io.LimitReader(gr, maxNpmTarballScanBytes))
 	for {
 		hdr, err := tr.Next()
@@ -422,7 +423,7 @@ func inspectTarball(data []byte) (hasShrinkwrap, hasInstallScript bool) {
 		}
 		// npm pack puts files under a single root directory (usually "package/").
 		name := strings.TrimPrefix(hdr.Name, "./")
-		if strings.Count(name, "/") != 1 {
+		if hdr.Typeflag != tar.TypeReg || strings.Count(name, "/") != 1 {
 			continue
 		}
 		switch {
@@ -431,9 +432,11 @@ func inspectTarball(data []byte) (hasShrinkwrap, hasInstallScript bool) {
 		case strings.HasSuffix(name, ".gyp"):
 			hasGypFile = true
 		case strings.HasSuffix(name, "/package.json"):
-			_ = jsonlimit.DecodeWithLimit(tr, maxNpmPackageJSONBytes, &pkg)
+			packageJSON.Reset() // extraction uses the last occurrence of a repeated entry
+			_, _ = packageJSON.ReadFrom(io.LimitReader(tr, maxNpmPackageJSONBytes+1))
 		}
 	}
+	_ = jsonlimit.DecodeWithLimit(&packageJSON, maxNpmPackageJSONBytes, &pkg)
 	// npm publish adds "install": "node-gyp rebuild" for a root *.gyp file to the manifest, but not to the tarball
 	return hasShrinkwrap, strings.TrimSpace(pkg.Scripts["preinstall"]+pkg.Scripts["install"]+pkg.Scripts["postinstall"]) != "" || hasGypFile && pkg.Gypfile != false
 }
@@ -474,14 +477,10 @@ func parseUploadDeprecation(upload *packageUpload, body []byte) (*PackageDepreca
 		PackageName: upload.Name,
 		Versions:    make(map[string]string, len(raw.Versions)),
 	}
-	for v, meta := range upload.Versions {
-		if meta == nil {
-			continue
+	for version, meta := range raw.Versions {
+		if _, ok := meta["deprecated"]; ok {
+			d.Versions[strings.ToLower(version)] = upload.Versions[version].Deprecated
 		}
-		if _, ok := raw.Versions[v]["deprecated"]; !ok {
-			continue
-		}
-		d.Versions[v] = meta.Deprecated
 	}
 	return d, nil
 }

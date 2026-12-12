@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"gitea.dev/models/db"
@@ -292,16 +294,20 @@ func deprecatePackage(ctx *context.Context, dep *npm_module.PackageDeprecation) 
 		return
 	}
 
-	// Run per-version updates in one transaction so a partial failure does
-	// not leave the package in a half-applied state.
 	err := db.WithTx(ctx, func(txCtx std_ctx.Context) error {
-		for version, message := range dep.Versions {
-			pv, err := packages_model.GetVersionByNameAndVersion(txCtx, ctx.Package.Owner.ID, packages_model.TypeNpm, dep.PackageName, version)
-			if err != nil {
-				if errors.Is(err, packages_model.ErrPackageNotExist) {
-					continue
-				}
-				return err
+		return db.QueryAndProcessByChunk(slices.Sorted(maps.Keys(dep.Versions)), func(batch []string) ([]*packages_model.PackageVersion, error) {
+			pvs, _, err := packages_model.SearchVersions(txCtx, &packages_model.PackageSearchOptions{
+				OwnerID:       ctx.Package.Owner.ID,
+				Type:          packages_model.TypeNpm,
+				Name:          packages_model.SearchValue{ExactMatch: true, Value: dep.PackageName},
+				LowerVersions: batch,
+				IsInternal:    optional.Some(false),
+			})
+			return pvs, err
+		}, func(pv *packages_model.PackageVersion) error {
+			message, ok := dep.Versions[pv.LowerVersion]
+			if !ok {
+				return nil
 			}
 
 			metadata := &npm_module.Metadata{}
@@ -310,7 +316,7 @@ func deprecatePackage(ctx *context.Context, dep *npm_module.PackageDeprecation) 
 			}
 
 			if metadata.Deprecated == message {
-				continue
+				return nil
 			}
 			metadata.Deprecated = message
 
@@ -320,11 +326,8 @@ func deprecatePackage(ctx *context.Context, dep *npm_module.PackageDeprecation) 
 			}
 			pv.MetadataJSON = string(raw)
 
-			if err := packages_model.UpdateVersion(txCtx, pv); err != nil {
-				return err
-			}
-		}
-		return nil
+			return packages_model.UpdateVersion(txCtx, pv)
+		})
 	})
 	if err != nil {
 		apiError(ctx, http.StatusInternalServerError, err)

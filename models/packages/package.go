@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/util"
@@ -23,7 +24,11 @@ var (
 	ErrDuplicatePackage = util.NewAlreadyExistErrorf("package already exists")
 	// ErrPackageNotExist indicates a package not exist error
 	ErrPackageNotExist = util.NewNotExistErrorf("package does not exist")
+
+	ErrNameTooLong = util.NewInvalidArgumentErrorf("package name, version or file name is too long")
 )
+
+const maxNameLength = 255 // matches the package, version and file name columns
 
 // Type of a package
 type Type string
@@ -207,25 +212,26 @@ type Package struct {
 
 // TryInsertPackage inserts a package. If a package exists already, ErrDuplicatePackage is returned
 func TryInsertPackage(ctx context.Context, p *Package) (*Package, error) {
-	e := db.GetEngine(ctx)
-
-	existing := &Package{}
-
-	has, err := e.Where(builder.Eq{
+	return tryInsertNamed(ctx, p, builder.Eq{
 		"owner_id":   p.OwnerID,
 		"type":       p.Type,
 		"lower_name": p.LowerName,
-	}).Get(existing)
-	if err != nil {
+	}, p.Name, ErrDuplicatePackage)
+}
+
+func tryInsertNamed[T any](ctx context.Context, value *T, condition builder.Cond, name string, duplicateErr error) (*T, error) {
+	if existing, found, err := db.Get[T](ctx, condition); err != nil {
+		return nil, err
+	} else if found {
+		return existing, duplicateErr
+	}
+	if utf8.RuneCountInString(name) > maxNameLength {
+		return nil, ErrNameTooLong
+	}
+	if err := db.Insert(ctx, value); err != nil {
 		return nil, err
 	}
-	if has {
-		return existing, ErrDuplicatePackage
-	}
-	if _, err = e.Insert(p); err != nil {
-		return nil, err
-	}
-	return p, nil
+	return value, nil
 }
 
 // DeletePackageByID deletes a package by id

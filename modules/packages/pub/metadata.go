@@ -81,7 +81,7 @@ func ParsePackage(r packages.SizedReader) (*Package, error) {
 			continue
 		}
 
-		if hd.Name == "pubspec.yaml" {
+		if p == nil && hd.Name == "pubspec.yaml" {
 			if hd.Size > maxPubspecFileSize {
 				return nil, ErrPubspecFileTooLarge
 			}
