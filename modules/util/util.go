@@ -9,6 +9,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"math/big"
 	rand2 "math/rand/v2"
 	"slices"
@@ -183,6 +184,9 @@ func ToInt64(number any) (int64, error) {
 		value = v
 
 	case uint:
+		if v > math.MaxInt64 { // uint is 64-bit on most platforms, so it can overflow int64
+			return 0, fmt.Errorf("unable to convert %v to int64", number)
+		}
 		value = int64(v)
 	case uint8:
 		value = int64(v)
@@ -191,6 +195,9 @@ func ToInt64(number any) (int64, error) {
 	case uint32:
 		value = int64(v)
 	case uint64:
+		if v > math.MaxInt64 {
+			return 0, fmt.Errorf("unable to convert %v to int64", number)
+		}
 		value = int64(v)
 
 	case float32:
