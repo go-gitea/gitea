@@ -152,12 +152,12 @@ func ParsePackage(r packages.SizedReader) (*Package, error) {
 			return nil, err
 		}
 
-		if hd.Typeflag != tar.TypeReg {
+		if hd.Typeflag == tar.TypeXGlobalHeader {
 			continue
 		}
 
 		filename := hd.FileInfo().Name()
-		if filename == ".PKGINFO" {
+		if filename == ".PKGINFO" && hd.Typeflag == tar.TypeReg {
 			p, err = ParsePackageInfo(tr)
 			if err != nil {
 				return nil, err

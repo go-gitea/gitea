@@ -16,10 +16,10 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 
-	"github.com/alecthomas/chroma/v2"
-	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
-	"github.com/alecthomas/chroma/v2/lexers"
-	"github.com/alecthomas/chroma/v2/styles"
+	"github.com/alecthomas/chroma/v3"
+	chromahtml "github.com/alecthomas/chroma/v3/formatters/html"
+	"github.com/alecthomas/chroma/v3/lexers"
+	"github.com/alecthomas/chroma/v3/styles"
 )
 
 // don't highlight files larger than this many bytes for performance purposes
@@ -118,7 +118,7 @@ func RenderCodeByLexer(lexer chroma.Lexer, code string) template.HTML {
 	if lexer == lexers.Fallback {
 		return htmlEscape(code) // chroma is 3x slower for plain text
 	}
-	iterator, err := lexer.Tokenise(nil, code)
+	iterator, err := lexer.Tokenise(code)
 	if err != nil {
 		log.Error("Can't tokenize code: %v", err)
 		return htmlEscape(code)

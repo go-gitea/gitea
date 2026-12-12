@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 50
     services:
       pgsql:
-        image: postgres:15@sha256:91b9edc40277faf94bc1e3d7ae621b185fa70f3099b94309c4731a8296114870
+        image: postgres:15@sha256:868b5ee219026c0f34c99d696d4494ccb3705cf1a18bed1e0b9de64d9c011ccd
         env:
           POSTGRES_DB: test
           POSTGRES_PASSWORD: postgres
@@ -36,7 +36,7 @@ jobs:
           - "389:389"
           - "636:636"
       s3:
-        image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
         env:
           RUSTFS_ACCESS_KEY: 123456
           RUSTFS_SECRET_KEY: 12345678
@@ -58,7 +58,7 @@ jobs:
     timeout-minutes: 50
     services:
       pgsql:
-        image: postgres:15@sha256:91b9edc40277faf94bc1e3d7ae621b185fa70f3099b94309c4731a8296114870
+        image: postgres:15@sha256:868b5ee219026c0f34c99d696d4494ccb3705cf1a18bed1e0b9de64d9c011ccd
         env:
           POSTGRES_DB: test
           POSTGRES_PASSWORD: postgres
@@ -72,7 +72,7 @@ jobs:
           - "389:389"
           - "636:636"
       s3:
-        image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
         env:
           RUSTFS_ACCESS_KEY: 123456
           RUSTFS_SECRET_KEY: 12345678
@@ -114,7 +114,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       elasticsearch:
-        image: elasticsearch:8.19.25@sha256:d609f45c5b8ac4f97090d4029520a256581c8f0b70b6cc28aa82255aa98b9bec
+        image: elasticsearch:8.19.26@sha256:e17c4d0d7220e9097af41c881f49d9fc649af226d8495f0e1083b8dd1bbda2d3
         env:
           discovery.type: single-node
           xpack.security.enabled: false
@@ -139,7 +139,7 @@ jobs:
         ports:
           - 6379:6379
       s3:
-        image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
         env:
           RUSTFS_ACCESS_KEY: 123456
           RUSTFS_SECRET_KEY: 12345678
@@ -182,7 +182,7 @@ jobs:
         options: >-
           --mount type=tmpfs,destination=/bitnami/mysql/data
       elasticsearch:
-        image: elasticsearch:8.19.25@sha256:d609f45c5b8ac4f97090d4029520a256581c8f0b70b6cc28aa82255aa98b9bec
+        image: elasticsearch:8.19.26@sha256:e17c4d0d7220e9097af41c881f49d9fc649af226d8495f0e1083b8dd1bbda2d3
         env:
           discovery.type: single-node
           xpack.security.enabled: false

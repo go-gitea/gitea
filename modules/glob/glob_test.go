@@ -93,6 +93,12 @@ func TestGlob(t *testing.T) {
 		glob(true, `a\d`, "ad"),
 		glob(true, `[\d]`, "d"),
 		glob(false, `[a\-z]`, "m"),
+		glob(true, `[^a]`, "^"),
+		glob(true, `[^a]`, "a"),
+		glob(false, `[^a]`, "b"),
+		glob(true, `[!^a]`, "b"),
+		glob(false, `[!^a]`, "^"),
+		glob(false, `[!^a]`, "a"),
 		glob(true, "**", "a.b.c", '.'),
 
 		glob(false, "?at", "at"),
