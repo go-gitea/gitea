@@ -30,7 +30,9 @@ func TestAdminViewUsers(t *testing.T) {
 	t.Run("List", func(t *testing.T) {
 		session := loginUser(t, "user1")
 		req := NewRequest(t, "GET", "/-/admin/users")
-		session.MakeRequest(t, req, http.StatusOK)
+		resp := session.MakeRequest(t, req, http.StatusOK)
+		doc := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "(User One)", doc.Find(`a[href$="/user1"] + .username-fullname`).Text())
 
 		session = loginUser(t, "user2")
 		req = NewRequest(t, "GET", "/-/admin/users")
@@ -96,7 +98,7 @@ func TestAdminEditUser(t *testing.T) {
 }
 
 func testSuccessfulEdit(t *testing.T, formData user_model.User) {
-	makeRequest(t, formData, http.StatusSeeOther)
+	makeRequest(t, formData, http.StatusOK)
 }
 
 func makeRequest(t *testing.T, formData user_model.User, headerCode int) {
@@ -207,7 +209,7 @@ func TestAdminBotUser(t *testing.T) {
 			"email":      "bot-user@example.com",
 			"visibility": "0",
 		})
-		session.MakeRequest(t, req, http.StatusSeeOther)
+		session.MakeRequest(t, req, http.StatusOK)
 
 		bot := unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "bot-user"})
 		assert.True(t, bot.IsTypeBot())
@@ -231,7 +233,7 @@ func TestAdminBotUser(t *testing.T) {
 			"email":      "bot-user@example.com",
 			"full_name":  "Bot User",
 		})
-		session.MakeRequest(t, req, http.StatusSeeOther)
+		session.MakeRequest(t, req, http.StatusOK)
 
 		assert.Equal(t, "Bot User", unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: bot.ID}).FullName)
 	})
@@ -314,7 +316,7 @@ func TestAdminBotUser(t *testing.T) {
 				"email":      user.Email,
 				"user_type":  userType,
 				"visibility": "0",
-			}), http.StatusSeeOther)
+			}), http.StatusOK)
 		}
 
 		MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/admin/users/org3", map[string]string{"type": "Organization"}).AddBasicAuth("user1"), http.StatusOK)

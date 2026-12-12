@@ -31,12 +31,12 @@
 //	     type: apiKey
 //	     name: token
 //	     in: query
-//	     description: This authentication option is deprecated for removal in Gitea 1.23. Please use AuthorizationHeaderToken instead.
+//	     description: This authentication option is deprecated and disabled by default. Set DISABLE_QUERY_AUTH_TOKEN=false temporarily to restore it. Please use AuthorizationHeaderToken instead.
 //	AccessToken:
 //	     type: apiKey
 //	     name: access_token
 //	     in: query
-//	     description: This authentication option is deprecated for removal in Gitea 1.23. Please use AuthorizationHeaderToken instead.
+//	     description: This authentication option is deprecated and disabled by default. Set DISABLE_QUERY_AUTH_TOKEN=false temporarily to restore it. Please use AuthorizationHeaderToken instead.
 //	AuthorizationHeaderToken:
 //	     type: apiKey
 //	     name: Authorization
@@ -76,6 +76,8 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/cache"
+	"gitea.dev/modules/cachegroup"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -96,7 +98,6 @@ import (
 	"gitea.dev/routers/api/v1/token"
 	"gitea.dev/routers/api/v1/user"
 	"gitea.dev/routers/common"
-	"gitea.dev/services/actions"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/auth"
 	"gitea.dev/services/context"
@@ -213,6 +214,9 @@ func repoAssignment() func(ctx *context.APIContext) {
 					ctx.APIErrorInternal(err)
 					return
 				}
+			}
+			if contextCache := cache.GetContextCache(ctx); contextCache != nil {
+				contextCache.Put(cachegroup.RepoUserPermission, access_model.RepoUserPermissionCacheKey(repo.ID, ctx.Doer), ctx.Repo.Permission)
 			}
 		}
 
@@ -943,13 +947,6 @@ func individualPermsChecker(ctx *context.APIContext) {
 	}
 }
 
-// check for and warn against deprecated authentication options
-func checkDeprecatedAuthMethods(ctx *context.APIContext) {
-	if ctx.FormString("token") != "" || ctx.FormString("access_token") != "" {
-		ctx.Resp.Header().Set("X-Gitea-Warning", "token and access_token API authentication is deprecated and will be removed in gitea 1.23. Please use AuthorizationHeaderToken instead. Existing queries will continue to work but without authorization.")
-	}
-}
-
 // Routes registers all v1 APIs routes to web application.
 func Routes() *web.Router {
 	m := web.NewRouter()
@@ -969,8 +966,6 @@ func Routes() *web.Router {
 
 	m.AfterRouting(context.APIContexter())
 	m.AfterRouting(common.AuditOrigin(audit_model.OriginAPI))
-	m.AfterRouting(checkDeprecatedAuthMethods)
-
 	// Get user from session if logged in.
 	m.AfterRouting(apiAuth(buildAuthGroup()))
 
@@ -978,11 +973,18 @@ func Routes() *web.Router {
 		SignInRequired: setting.Service.RequireSignInViewStrict,
 	}))
 
+	addRunnerGroupRoutes := func() {
+		m.Get("", shared.ListRunnerGroups)
+		m.Get("/{runner_group_id}", shared.GetRunnerGroup)
+		m.Get("/{runner_group_id}/runners", shared.ListRunnerGroupRunners)
+		m.Post("/{runner_group_id}/registration-token", shared.CreateRunnerGroupRegistrationToken)
+	}
+
 	addActionsRoutes := func(
 		m *web.Router,
 		reqReaderCheck func(ctx *context.APIContext),
 		reqManagerCheck func(ctx *context.APIContext),
-		act actions.API,
+		act shared.ActionsAPI,
 	) {
 		m.Group("/actions", func() {
 			m.Group("/secrets", func() {
@@ -1152,6 +1154,11 @@ func Routes() *web.Router {
 					m.Get("/{runner_id}", reqToken(), user.GetRunner)
 					m.Delete("/{runner_id}", reqToken(), user.DeleteRunner)
 					m.Patch("/{runner_id}", reqToken(), bind(api.EditActionRunnerOption{}), user.UpdateRunner)
+				})
+
+				m.Group("/scoped-workflows/sources", func() {
+					m.Get("", user.ListScopedWorkflowSources)
+					m.Combo("/{repo}").Put(user.AddScopedWorkflowSource).Delete(user.RemoveScopedWorkflowSource)
 				})
 
 				m.Get("/runs", reqToken(), user.ListWorkflowRuns)
@@ -1476,6 +1483,10 @@ func Routes() *web.Router {
 						m.Combo("/merge").Get(repo.IsPullRequestMerged).
 							Post(reqToken(), mustNotBeArchived, bind(forms.MergePullRequestForm{}), repo.MergePullRequest).
 							Delete(reqToken(), mustNotBeArchived, repo.CancelScheduledAutoMerge)
+						m.Get("/merge-queue", repo.GetPullRequestMergeQueueEntry)
+						m.Combo("/merge-queue", reqToken(), mustNotBeArchived).
+							Post(bind(api.AddToMergeQueueOption{}), repo.AddPullRequestToMergeQueue).
+							Delete(repo.RemovePullRequestFromMergeQueue)
 						m.Group("/reviews", func() {
 							m.Combo("").
 								Get(repo.ListPullReviews).
@@ -1484,7 +1495,8 @@ func Routes() *web.Router {
 								m.Combo("").
 									Get(repo.GetPullReview).
 									Delete(reqToken(), repo.DeletePullReview).
-									Post(reqToken(), bind(api.SubmitPullReviewOptions{}), repo.SubmitPullReview)
+									Post(reqToken(), bind(api.SubmitPullReviewOptions{}), repo.SubmitPullReview).
+									Put(mustNotBeArchived, reqToken(), bind(api.UpdatePullReviewOptions{}), repo.UpdatePullReview)
 								m.Combo("/comments").
 									Get(repo.GetPullReviewComments)
 								m.Post("/dismissals", reqToken(), bind(api.DismissPullReviewOptions{}), repo.DismissPullReview)
@@ -1498,6 +1510,8 @@ func Routes() *web.Router {
 					})
 					m.Get("/{base}/*", repo.GetPullRequestByBaseHead)
 				}, mustAllowPulls, reqRepoReader(unit.TypeCode), context.ReferencesGitRepo())
+				m.Combo("/merge-queue/*", mustAllowPulls, reqRepoReader(unit.TypeCode)).Get(repo.ListMergeQueue).
+					Delete(reqToken(), reqRepoAdmin(), mustNotBeArchived, repo.ClearMergeQueue)
 				m.Group("/commits", func() {
 					m.Group("", func() {
 						m.Get("", repo.GetAllCommits)
@@ -1770,6 +1784,11 @@ func Routes() *web.Router {
 				reqOrgOwnership(),
 				org.NewAction(),
 			)
+			m.Group("/actions/runner-groups", addRunnerGroupRoutes, reqToken(), reqOrgOwnership())
+			m.Group("/actions/scoped-workflows/sources", func() {
+				m.Get("", org.ListScopedWorkflowSources)
+				m.Combo("/{repo}").Put(org.AddScopedWorkflowSource).Delete(org.RemoveScopedWorkflowSource)
+			}, reqToken(), reqOrgOwnership())
 			m.Group("/public_members", func() {
 				m.Get("", org.ListPublicMembers)
 				m.Combo("/{username}").Get(org.IsPublicMember).
@@ -1885,8 +1904,21 @@ func Routes() *web.Router {
 					m.Delete("/{runner_id}", admin.DeleteRunner)
 					m.Patch("/{runner_id}", bind(api.EditActionRunnerOption{}), admin.UpdateRunner)
 				})
+				m.Group("/runner-groups", addRunnerGroupRoutes)
+				m.Group("/scoped-workflows/sources", func() {
+					m.Get("", admin.ListScopedWorkflowSources)
+					m.Combo("/{owner}/{repo}").Put(admin.AddScopedWorkflowSource).Delete(admin.RemoveScopedWorkflowSource)
+				})
 				m.Get("/runs", admin.ListWorkflowRuns)
 				m.Get("/jobs", admin.ListWorkflowJobs)
+				m.Group("/variables", func() {
+					m.Get("", admin.ListVariables)
+					m.Combo("/{variablename}").
+						Get(admin.GetVariable).
+						Delete(admin.DeleteVariable).
+						Post(bind(api.CreateVariableOption{}), admin.CreateVariable).
+						Put(bind(api.UpdateVariableOption{}), admin.UpdateVariable)
+				})
 			})
 		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryAdmin), reqToken(), reqSiteAdmin(), rejectPublicOnly())
 

@@ -11,12 +11,15 @@ import (
 	"testing"
 
 	runnerv1 "gitea.dev/actionslib/runner/v1"
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/actions/jobparser"
+	"gitea.dev/modules/base"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,6 +52,24 @@ func TestGetTaskRunnerNames(t *testing.T) {
 	names, err := GetTaskRunnerNames(ctx, []int64{task.ID, 987654321})
 	require.NoError(t, err)
 	assert.Equal(t, map[int64]string{task.ID: runner.Name}, names)
+}
+
+func TestGetRunningTaskByToken(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	task := &ActionTask{Status: StatusRunning, TokenSalt: "salt"}
+	task.GenerateAndFillToken()
+	task.TokenHash = auth_model.HashToken(task.Token, task.TokenSalt)
+	require.NoError(t, db.Insert(ctx, task))
+	_, err := GetRunningTaskByToken(ctx, task.Token)
+	require.NoError(t, err)
+	assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &ActionTask{ID: task.ID, TokenHash: base.EncodeSha256(task.Token)}).TokenSalt)
+	_, err = GetRunningTaskByToken(ctx, task.Token)
+	require.NoError(t, err)
+	_, err = db.GetEngine(ctx).ID(task.ID).Cols("status").Update(&ActionTask{Status: StatusSuccess})
+	require.NoError(t, err)
+	_, err = GetRunningTaskByToken(ctx, task.Token)
+	assert.ErrorIs(t, err, util.ErrNotExist)
 }
 
 func TestMakeTaskStepDisplayName(t *testing.T) {
@@ -297,10 +318,16 @@ func TestReleaseTaskForRunner(t *testing.T) {
 				}
 			}
 
+			attempt := &ActionRunAttempt{RepoID: run.RepoID, RunID: run.ID, Attempt: 1, TriggerUserID: 2, Status: StatusWaiting}
+			require.NoError(t, db.Insert(t.Context(), attempt))
+			newerAttemptCreatedEarlier := &ActionRunJob{RunID: run.ID, RepoID: run.RepoID, OwnerID: run.OwnerID, RunAttemptID: attempt.ID + 1, Status: StatusWaiting, RunsOn: []string{"ubuntu-latest"}}
+			require.NoError(t, db.Insert(t.Context(), newerAttemptCreatedEarlier))
+
 			job := &ActionRunJob{
 				RunID:           run.ID,
 				RepoID:          run.RepoID,
 				OwnerID:         run.OwnerID,
+				RunAttemptID:    attempt.ID,
 				CommitSHA:       run.CommitSHA,
 				Name:            tt.jobName,
 				Attempt:         1,
@@ -310,6 +337,9 @@ func TestReleaseTaskForRunner(t *testing.T) {
 				WorkflowPayload: []byte("on: push\njobs:\n  " + tt.jobName + ":\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n"),
 			}
 			require.NoError(t, db.Insert(t.Context(), job))
+			readyEarlierCreatedLater := &ActionRunJob{RunID: run.ID, RepoID: run.RepoID, OwnerID: run.OwnerID, RunAttemptID: job.RunAttemptID, Status: StatusWaiting, RunsOn: job.RunsOn, Updated: 1}
+			_, err := db.GetEngine(t.Context()).NoAutoTime().Insert(readyEarlierCreatedLater)
+			require.NoError(t, err)
 
 			runner := &ActionRunner{
 				UUID:        tt.name + "-runner-uuid",
@@ -349,6 +379,217 @@ func TestReleaseTaskForRunner(t *testing.T) {
 			}
 		})
 	}
+}
+
+func insertWaitingJob(t *testing.T, job *ActionRunJob) {
+	t.Helper()
+	run := &ActionRun{RepoID: job.RepoID}
+	require.NoError(t, db.Insert(t.Context(), run))
+	job.RunID, job.Status, job.WorkflowPayload = run.ID, StatusWaiting, []byte("jobs: {job: {}}")
+	require.NoError(t, db.Insert(t.Context(), job, &repo_model.RepoUnit{RepoID: job.RepoID, Type: unit.TypeActions}))
+}
+
+func TestCreateTaskForRunnerGroupAccess(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	job := &ActionRunJob{RepoID: 1, RunsOnGroup: "gpu"}
+	insertWaitingJob(t, job)
+
+	group, err := CreateRunnerGroup(t.Context(), 0, "gpu")
+	require.NoError(t, err)
+	runner := &ActionRunner{UUID: "grouped", GroupID: group.ID, TokenHash: "grouped"}
+	require.NoError(t, db.Insert(t.Context(), runner))
+
+	repoOwner := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: job.RepoID}).OwnerID
+	available := func(opts FindRunnerOptions) bool {
+		opts.IDs, opts.WithAvailable = []int64{runner.ID}, true
+		runners, err := db.Find[ActionRunner](t.Context(), opts)
+		require.NoError(t, err)
+		return len(runners) > 0
+	}
+	assert.False(t, available(FindRunnerOptions{OwnerID: repoOwner}))
+	require.NoError(t, UpdateRunnerGroup(t.Context(), group, false, []int64{2, 2}, []int64{runner.ID}, nil))
+	task, _, err := CreateTaskForRunner(t.Context(), runner)
+	require.NoError(t, err)
+	require.Nil(t, task)
+	assert.False(t, available(FindRunnerOptions{RepoID: job.RepoID}))
+	assert.True(t, available(FindRunnerOptions{OwnerID: repoOwner}))
+
+	beforeVersion, err := GetTasksVersionByScope(t.Context(), 0, 0)
+	require.NoError(t, err)
+	require.NoError(t, UpdateRunnerGroup(t.Context(), group, false, []int64{job.RepoID}, []int64{runner.ID}, nil))
+	unittest.AssertNotExistsBean(t, &ActionRunnerAccess{GroupID: group.ID, RepoID: 2})
+	afterVersion, err := GetTasksVersionByScope(t.Context(), 0, 0)
+	require.NoError(t, err)
+	assert.Greater(t, afterVersion, beforeVersion)
+
+	task, _, err = CreateTaskForRunner(t.Context(), runner)
+	require.NoError(t, err)
+	require.NotNil(t, task)
+	assert.Equal(t, job.ID, task.JobID)
+
+	require.NoError(t, ReleaseTaskForRunner(t.Context(), task))
+	require.NoError(t, UpdateRunnerGroup(t.Context(), group, true, []int64{-1}, []int64{runner.ID}, nil), "a stale selection is ignored with all repositories")
+	task, _, err = CreateTaskForRunner(t.Context(), runner)
+	require.NoError(t, err)
+	require.NotNil(t, task, "a group including all repositories serves unlisted ones")
+	assert.Equal(t, job.ID, task.JobID)
+	assert.True(t, available(FindRunnerOptions{RepoID: job.RepoID}))
+}
+
+func TestCreateTaskForRunnerOwnerGroupPrecedence(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	job := &ActionRunJob{RepoID: 1, RunsOnGroup: "gpu"}
+	insertWaitingJob(t, job)
+	repoOwner := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: job.RepoID}).OwnerID
+	ownerGroup, err := CreateRunnerGroup(t.Context(), repoOwner, "gpu")
+	require.NoError(t, err)
+	globalGroup, err := CreateRunnerGroup(t.Context(), 0, "gpu")
+	require.NoError(t, err)
+	ownerRunner := &ActionRunner{UUID: "owner", OwnerID: repoOwner, GroupID: ownerGroup.ID, TokenHash: "owner"}
+	globalRunner := &ActionRunner{UUID: "global", GroupID: globalGroup.ID, TokenHash: "global"}
+	require.NoError(t, db.Insert(t.Context(), ownerRunner, globalRunner))
+	require.NoError(t, UpdateRunnerGroup(t.Context(), ownerGroup, true, nil, []int64{ownerRunner.ID}, nil))
+	require.NoError(t, UpdateRunnerGroup(t.Context(), globalGroup, true, nil, []int64{globalRunner.ID}, nil))
+
+	claim := func(runner *ActionRunner) *ActionTask {
+		task, _, err := CreateTaskForRunner(t.Context(), runner)
+		require.NoError(t, err)
+		return task
+	}
+	assert.Nil(t, claim(globalRunner), "the owner's group takes precedence for a bare name")
+	task := claim(ownerRunner)
+	require.NotNil(t, task)
+	require.NoError(t, ReleaseTaskForRunner(t.Context(), task))
+
+	_, err = db.Exec(t.Context(), "UPDATE action_run_job SET runs_on_group = ? WHERE id = ?", "ent/gpu", job.ID)
+	require.NoError(t, err)
+	assert.Nil(t, claim(ownerRunner))
+	assert.NotNil(t, claim(globalRunner), "a prefix selects the global group")
+}
+
+func TestCreateTaskForRunnerRechecksRunnerScopeAtClaim(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	job := &ActionRunJob{RepoID: 1, RunsOn: []string{"ubuntu-latest"}}
+	insertWaitingJob(t, job)
+	repoOwner := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: job.RepoID}).OwnerID
+	group, err := CreateRunnerGroup(t.Context(), repoOwner, "gpu")
+	require.NoError(t, err)
+	access := &ActionRunnerAccess{GroupID: group.ID, RepoID: job.RepoID}
+	require.NoError(t, db.Insert(t.Context(), access))
+	runner := &ActionRunner{UUID: "owner-scoped", OwnerID: repoOwner, GroupID: group.ID, AgentLabels: []string{"ubuntu-latest"}, TokenHash: "owner-scoped"}
+	require.NoError(t, db.Insert(t.Context(), runner))
+
+	hook := &beforeTaskClaim{}
+	unittest.GetXORMEngine().AddHook(hook)
+	t.Cleanup(func() { hook.change = nil })
+	for _, change := range []struct {
+		query             string
+		applied, reverted any
+		id                int64
+	}{
+		{"UPDATE repository SET owner_id = ? WHERE id = ?", repoOwner + 1, repoOwner, job.RepoID},
+		{"UPDATE action_runner SET is_disabled = ? WHERE id = ?", true, false, runner.ID},
+		{"UPDATE action_runner SET deleted = ? WHERE id = ?", timeutil.TimeStampNow(), nil, runner.ID},
+		{"UPDATE action_runner_access SET repo_id = ? WHERE id = ?", int64(2), job.RepoID, access.ID},
+		{"UPDATE action_runner SET group_id = ? WHERE id = ?", int64(0), group.ID, runner.ID},
+	} {
+		set := func(value any) {
+			_, err := db.Exec(t.Context(), change.query, value, change.id)
+			require.NoError(t, err)
+		}
+		hook.change = func() { set(change.applied) }
+		task, _, err := CreateTaskForRunner(t.Context(), runner)
+		require.NoError(t, err)
+		require.Nil(t, hook.change)
+		assert.Nil(t, task, change.query)
+		set(change.reverted)
+	}
+
+	task, _, err := CreateTaskForRunner(t.Context(), runner)
+	require.NoError(t, err)
+	require.NotNil(t, task)
+	require.NotEmpty(t, hook.claimSQL)
+	assert.NotContains(t, hook.claimSQL, "SELECT", "a subquery in the claim would make MySQL lock the rows it reads")
+}
+
+type beforeTaskClaim struct {
+	change   func()
+	claimSQL string
+}
+
+func (h *beforeTaskClaim) BeforeProcess(c *contexts.ContextHook) (context.Context, error) {
+	if change := h.change; change != nil && c.SQL == "BEGIN TRANSACTION" {
+		h.change = nil
+		change()
+	}
+	if strings.HasPrefix(c.SQL, "UPDATE `action_run_job`") {
+		h.claimSQL = c.SQL
+	}
+	return c.Ctx, nil
+}
+
+func (*beforeTaskClaim) AfterProcess(_c *contexts.ContextHook) error { return nil }
+
+func TestRunnerGroupMembership(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	orgGroup, err := CreateRunnerGroup(t.Context(), 3, "gpu")
+	require.NoError(t, err)
+	group, err := CreateRunnerGroup(t.Context(), 0, "GPU")
+	require.NoError(t, err)
+	_, err = CreateRunnerGroup(t.Context(), 0, "gpu")
+	require.ErrorIs(t, err, util.ErrAlreadyExist)
+	_, err = CreateRunnerGroup(t.Context(), 2, "Gpu")
+	require.ErrorIs(t, err, util.ErrAlreadyExist)
+	require.NoError(t, db.Insert(t.Context(), &ActionRunnerAccess{GroupID: orgGroup.ID, RepoID: 1}))
+	repos, err := FindRunnerGroupRepos(t.Context(), orgGroup)
+	require.NoError(t, err)
+	assert.Empty(t, repos, "a grant for a repository of another owner is not listed")
+
+	userGroup := &ActionRunnerGroup{OwnerID: 2, Name: "Gpu", LowerName: "gpu"} // as if created before the global group
+	require.NoError(t, db.Insert(t.Context(), userGroup))
+	sameNameCounts, err := CountSameNameOwnerGroups(t.Context(), []*ActionRunnerGroup{group})
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]int64{group.ID: 2}, sameNameCounts)
+	ownerGroups, total, err := FindSameNameOwnerGroups(t.Context(), group, db.ListOptions{Page: 2, PageSize: 1})
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, total)
+	require.Len(t, ownerGroups, 1)
+	assert.Equal(t, userGroup.ID, ownerGroups[0].Group.ID, "ordered by owner name, org3 before user2")
+	assert.Equal(t, "user2", ownerGroups[0].Owner.Name)
+	globalVersion, err := GetTasksVersionByScope(t.Context(), 0, 0)
+	require.NoError(t, err)
+	require.NoError(t, DeleteRunnerGroup(t.Context(), userGroup))
+	newGlobalVersion, err := GetTasksVersionByScope(t.Context(), 0, 0)
+	require.NoError(t, err)
+	assert.Greater(t, newGlobalVersion, globalVersion, "global runners pick up the jobs the owner group no longer selects")
+
+	member := &ActionRunner{UUID: "member", Name: "member", TokenHash: "m"}
+	require.NoError(t, db.Insert(t.Context(), member))
+	orgRunner := &ActionRunner{UUID: "org", Name: "org", OwnerID: 3, TokenHash: "o"}
+	require.NoError(t, db.Insert(t.Context(), orgRunner))
+
+	require.Error(t, UpdateRunnerGroup(t.Context(), group, false, nil, []int64{orgRunner.ID}, nil))
+
+	require.NoError(t, UpdateRunnerGroup(t.Context(), group, false, nil, []int64{member.ID}, nil))
+	assert.Equal(t, group.ID, unittest.AssertExistsAndLoadBean(t, &ActionRunner{ID: member.ID}).GroupID)
+	require.Error(t, DeleteRunnerGroup(t.Context(), group))
+
+	newcomer := &ActionRunner{UUID: "newcomer", Name: "newcomer", TokenHash: "n", GroupID: group.ID} // registered with the group's token
+	require.NoError(t, db.Insert(t.Context(), newcomer))
+	gone := &ActionRunner{UUID: "gone", Name: "gone", TokenHash: "g"}
+	require.NoError(t, db.Insert(t.Context(), gone))
+	require.NoError(t, DeleteRunner(t.Context(), gone.ID))
+	require.NoError(t, UpdateRunnerGroup(t.Context(), group, false, nil, []int64{gone.ID}, []int64{member.ID}), "a deleted runner is skipped")
+	assert.Zero(t, unittest.AssertExistsAndLoadBean(t, &ActionRunner{ID: member.ID}).GroupID)
+	assert.Equal(t, group.ID, unittest.AssertExistsAndLoadBean(t, &ActionRunner{ID: newcomer.ID}).GroupID, "only the removed runners leave the group")
+
+	require.NoError(t, DeleteRunner(t.Context(), newcomer.ID))
+	require.NoError(t, DeleteRunnerGroup(t.Context(), group))
+	require.ErrorIs(t, UpdateRunnerGroup(t.Context(), group, false, nil, nil, nil), util.ErrNotExist)
 }
 
 type failFirstStepWrite struct{ fired atomic.Bool }

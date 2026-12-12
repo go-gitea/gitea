@@ -33,10 +33,13 @@ import (
 	"xorm.io/builder"
 )
 
+// CommitStatusStateMaxLength must match the size of the CommitStatus.State column
+const CommitStatusStateMaxLength = 7
+
 // CommitStatus holds a single Status of a single Commit
 type CommitStatus struct {
 	ID     int64                          `xorm:"pk autoincr"`
-	RepoID int64                          `xorm:"UNIQUE(repo_sha_index)"`
+	RepoID int64                          `xorm:"UNIQUE(repo_sha_index) INDEX(repo_updated)"`
 	SHA    string                         `xorm:"VARCHAR(64) NOT NULL INDEX UNIQUE(repo_sha_index)"`
 	Index  int64                          `xorm:"INDEX UNIQUE(repo_sha_index)"`
 	Repo   *repo_model.Repository         `xorm:"-" json:"-"`
@@ -53,7 +56,7 @@ type CommitStatus struct {
 	CreatorID   int64
 
 	CreatedUnix timeutil.TimeStamp `xorm:"INDEX created"`
-	UpdatedUnix timeutil.TimeStamp `xorm:"INDEX updated"`
+	UpdatedUnix timeutil.TimeStamp `xorm:"INDEX(repo_updated) updated"`
 }
 
 func init() {

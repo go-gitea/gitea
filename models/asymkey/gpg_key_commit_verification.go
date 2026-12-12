@@ -65,7 +65,7 @@ func verifySign(s *packet.Signature, h hash.Hash, k *GPGKey) error {
 
 func hashAndVerify(sig *packet.Signature, payload string, k *GPGKey) (*GPGKey, error) {
 	// Generating hash of commit
-	hash, err := populateHash(sig.Hash, []byte(payload))
+	hash, err := populateHash(sig, []byte(payload))
 	if err != nil { // Skipping as failed to generate hash
 		log.Error("PopulateHash: %v", err)
 		return nil, err
@@ -117,7 +117,7 @@ func HashAndVerifyWithSubKeysCommitVerification(sig *packet.Signature, payload s
 
 // CalculateTrustStatus will calculate the TrustStatus for a commit verification within a repository
 // There are several trust models in Gitea
-func CalculateTrustStatus(verification *CommitVerification, repoTrustModel repo_model.TrustModelType, isOwnerMemberCollaborator func(*user_model.User) (bool, error), keyMap *map[string]bool) error {
+func CalculateTrustStatus(verification *CommitVerification, repoTrustModel repo_model.TrustModelType, isOwnerMemberCollaborator func(*user_model.User) (bool, error), memberCache map[int64]bool) error {
 	if !verification.Verified {
 		return nil
 	}
@@ -155,32 +155,25 @@ func CalculateTrustStatus(verification *CommitVerification, repoTrustModel repo_
 		return nil
 	}
 
-	// Check we actually have a GPG SigningKey
 	var err error
-	if verification.SigningKey != nil {
-		var isMember bool
-		if keyMap != nil {
-			var has bool
-			isMember, has = (*keyMap)[verification.SigningKey.KeyID]
-			if !has {
-				isMember, err = isOwnerMemberCollaborator(verification.SigningUser)
-				(*keyMap)[verification.SigningKey.KeyID] = isMember
-			}
-		} else {
-			isMember, err = isOwnerMemberCollaborator(verification.SigningUser)
+	isMember, cached := memberCache[verification.SigningUser.ID]
+	if !cached {
+		isMember, err = isOwnerMemberCollaborator(verification.SigningUser)
+		if memberCache != nil {
+			memberCache[verification.SigningUser.ID] = isMember
 		}
+	}
 
-		if !isMember {
-			verification.TrustStatus = "untrusted"
-			if verification.CommittingUser.ID != verification.SigningUser.ID {
-				// The committing user and the signing user are not the same
-				// This should be marked as questionable unless the signing user is a collaborator/team member etc.
-				verification.TrustStatus = "unmatched"
-			}
-		} else if repoTrustModel == repo_model.CollaboratorCommitterTrustModel && verification.CommittingUser.ID != verification.SigningUser.ID {
-			// The committing user and the signing user are not the same and our trustmodel states that they must match
+	if !isMember {
+		verification.TrustStatus = "untrusted"
+		if verification.CommittingUser.ID != verification.SigningUser.ID {
+			// The committing user and the signing user are not the same
+			// This should be marked as questionable unless the signing user is a collaborator/team member etc.
 			verification.TrustStatus = "unmatched"
 		}
+	} else if repoTrustModel == repo_model.CollaboratorCommitterTrustModel && verification.CommittingUser.ID != verification.SigningUser.ID {
+		// The committing user and the signing user are not the same and our trustmodel states that they must match
+		verification.TrustStatus = "unmatched"
 	}
 
 	return err

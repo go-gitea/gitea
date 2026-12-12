@@ -452,8 +452,8 @@ func TestReadWorkflowJobConditionContexts(t *testing.T) {
 
 func TestValidateWorkflowStaticJobKindAndRunsOnLikeGitHub(t *testing.T) {
 	for job, want := range map[string]string{
-		"{runs-on: x, steps: [{run: echo}]}":      "",
-		"{uses: o/r/.gitea/workflows/c.yml@main}": "",
+		"{cache-mode: write, runs-on: x, steps: [{run: echo}]}":     "",
+		"{uses: o/r/.gitea/workflows/c.yml@main, cache-mode: read}": "",
 		"{runs-on: []}": "",
 		"{runs-on: {}}": "",
 		"{runs-on: {group: org/g, labels: [a, 1]}}":           "",
@@ -539,4 +539,35 @@ jobs:
 			assert.Len(t, reparsed, 1)
 		})
 	}
+}
+
+func TestRunsOnGroupIsLowercasedAndSurvivesMatrixExpansion(t *testing.T) {
+	jobs, err := Parse([]byte(`
+on: push
+jobs:
+  grouped:
+    strategy:
+      matrix:
+        v: [1, 2]
+    runs-on:
+      labels: [ubuntu-latest]
+      group: GPU-${{ matrix.v }}
+    steps: [{run: echo}]
+  unset:
+    runs-on:
+      group: ${{ vars.UNSET }}
+    steps: [{run: echo}]
+`), WithGitContext(&model.GithubContext{}))
+	require.NoError(t, err)
+
+	got := map[string][]any{}
+	for _, sw := range jobs {
+		_, job := sw.Job()
+		got[job.DisplayName()] = []any{job.RunsOnGroup(), job.RunsOn(), job.RunsOnProblem() != ""}
+	}
+	assert.Equal(t, map[string][]any{
+		"grouped (1)": {"gpu-1", []string{"ubuntu-latest"}, false},
+		"grouped (2)": {"gpu-2", []string{"ubuntu-latest"}, false},
+		"unset":       {"", []string(nil), true},
+	}, got)
 }

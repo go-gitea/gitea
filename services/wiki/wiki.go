@@ -211,14 +211,15 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 		commitTreeOpts.Parents = []string{"HEAD"}
 	}
 
-	commitHash, err := gitRepo.CommitTree(ctx, doer.NewGitSig(), committer, tree, commitTreeOpts)
+	commitHash, err := git.CommitTree(ctx, gitRepo, doer.NewGitSig(), committer, tree.ID.String(), commitTreeOpts)
 	if err != nil {
 		log.Error("CommitTree failed: %v", err)
 		return err
 	}
 
 	if err := git.PushFromLocal(ctx, basePath, repo.WikiStorageRepo(), git.PushOptions{
-		Branch: fmt.Sprintf("%s:%s%s", commitHash.String(), git.BranchPrefix, repo.DefaultWikiBranch),
+		FromCommit: commitHash.String(),
+		ToRefName:  git.BranchPrefix + repo.DefaultWikiBranch,
 		Env: repo_module.FullPushingEnvironment(
 			doer,
 			doer,
@@ -336,13 +337,14 @@ func DeleteWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 		commitTreeOpts.NoGPGSign = true
 	}
 
-	commitHash, err := gitRepo.CommitTree(ctx, doer.NewGitSig(), committer, tree, commitTreeOpts)
+	commitHash, err := git.CommitTree(ctx, gitRepo, doer.NewGitSig(), committer, tree.ID.String(), commitTreeOpts)
 	if err != nil {
 		return err
 	}
 
 	if err := git.PushFromLocal(ctx, basePath, repo.WikiStorageRepo(), git.PushOptions{
-		Branch: fmt.Sprintf("%s:%s%s", commitHash.String(), git.BranchPrefix, repo.DefaultWikiBranch),
+		FromCommit: commitHash.String(),
+		ToRefName:  git.BranchPrefix + repo.DefaultWikiBranch,
 		Env: repo_module.FullPushingEnvironment(
 			doer,
 			doer,

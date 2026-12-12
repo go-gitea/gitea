@@ -15,7 +15,9 @@ import (
 
 	"gitea.dev/models/db"
 	packages_model "gitea.dev/models/packages"
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/jsonlimit"
 	packages_module "gitea.dev/modules/packages"
 	rpm_module "gitea.dev/modules/packages/rpm"
 	"gitea.dev/modules/setting"
@@ -41,7 +43,7 @@ func GetRepositoryConfig(ctx *context.Context) {
 		groupParts = strings.Split(group, "/")
 	}
 
-	url := fmt.Sprintf("%sapi/packages/%s/rpm", setting.AppURL, ctx.Package.Owner.Name)
+	url := fmt.Sprintf("%sapi/packages/%s/rpm", httplib.GuessCurrentAppURL(ctx), ctx.Package.Owner.Name)
 
 	ctx.PlainText(http.StatusOK, `[gitea-`+strings.Join(append([]string{ctx.Package.Owner.LowerName}, groupParts...), "-")+`]
 name=`+strings.Join(append([]string{ctx.Package.Owner.Name, setting.AppName}, groupParts...), " - ")+`
@@ -334,7 +336,7 @@ func UploadErrata(ctx *context.Context) {
 	group := ctx.PathParam("group")
 
 	var updates []*rpm_module.Update
-	if err := json.NewDecoder(ctx.Req.Body).Decode(&updates); err != nil {
+	if err := jsonlimit.DecodeFromRequest(ctx.Resp, ctx.Req, 10*1024*1024, &updates); err != nil {
 		apiError(ctx, http.StatusBadRequest, err)
 		return
 	}

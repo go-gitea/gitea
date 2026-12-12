@@ -10,15 +10,18 @@ import (
 	"slices"
 	"uuid"
 
+	"gitea.dev/actionslib/pkg/protocol"
 	runnerv1 "gitea.dev/actionslib/runner/v1"
 	"gitea.dev/actionslib/runner/v1/runnerv1connect"
 	actions_model "gitea.dev/models/actions"
+	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/actions"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/util"
 	actions_service "gitea.dev/services/actions"
+	"gitea.dev/services/audit"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
@@ -58,8 +61,17 @@ func (s *Service) Register(
 		return nil, errors.New("runner registration token has been invalidated, please use the latest one")
 	}
 
-	if runnerToken.OwnerID > 0 {
-		if _, err := user_model.GetUserByID(ctx, runnerToken.OwnerID); err != nil {
+	ownerID := runnerToken.OwnerID
+	if runnerToken.GroupID > 0 {
+		group, exist, err := db.GetByID[actions_model.ActionRunnerGroup](ctx, runnerToken.GroupID)
+		if err != nil || !exist {
+			return nil, errors.New("runner group of the token not found")
+		}
+		ownerID = group.OwnerID
+	}
+
+	if ownerID > 0 {
+		if _, err := user_model.GetUserByID(ctx, ownerID); err != nil {
 			return nil, errors.New("owner of the token not found")
 		}
 	}
@@ -78,8 +90,9 @@ func (s *Service) Register(
 	runner := &actions_model.ActionRunner{
 		UUID:                 uuid.New().String(),
 		Name:                 name,
-		OwnerID:              runnerToken.OwnerID,
+		OwnerID:              ownerID,
 		RepoID:               runnerToken.RepoID,
+		GroupID:              runnerToken.GroupID, // a runner registered while its group is being deleted gets no jobs
 		Version:              req.Version,
 		AgentLabels:          labels,
 		Ephemeral:            req.Ephemeral,
@@ -91,12 +104,9 @@ func (s *Service) Register(
 	if err := actions_model.CreateRunner(ctx, runner); err != nil {
 		return nil, errors.New("can't create new runner")
 	}
-
-	// update token status
-	runnerToken.IsActive = true
-	if err := actions_model.UpdateRunnerToken(ctx, runnerToken, "is_active"); err != nil {
-		return nil, errors.New("can't update runner token status")
-	}
+	// the registration token authenticates the runner, no user is involved
+	audit.RecordScopedByID(audit.WithDoer(ctx, user_model.NewActionsUser()), runner.OwnerID, runner.RepoID, audit.RunnerRegister,
+		"runner", runner.Name, "runner_id", runner.ID, "version", runner.Version, "ephemeral", runner.Ephemeral, "runner_group_id", runner.GroupID)
 
 	res := &runnerv1.RegisterResponse{
 		Runner: &runnerv1.Runner{
@@ -229,12 +239,12 @@ func (s *Service) UpdateTask(
 	}
 
 	for k, v := range req.Outputs {
-		if len(k) > 255 {
+		if len(k) > protocol.MaxOutputKeyLength {
 			log.Warn("Ignore the output of task %d because the key is too long: %q", task.ID, k)
 			continue
 		}
 		// The value can be a maximum of 1 MB
-		if l := len(v); l > 1024*1024 {
+		if l := len(v); l > protocol.MaxOutputValueLength {
 			log.Warn("Ignore the output %q of task %d because the value is too long: %v", k, task.ID, l)
 			continue
 		}
