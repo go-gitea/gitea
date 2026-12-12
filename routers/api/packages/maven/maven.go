@@ -47,6 +47,7 @@ const (
 
 var (
 	errInvalidParameters = errors.New("request parameters are invalid")
+	errPathOutsideLayout = errors.New("path is outside the Maven repository layout")
 	illegalCharacters    = sync.OnceValue(func() *regexp.Regexp {
 		return regexp.MustCompile(`[\\/:"<>|?*]`)
 	})
@@ -71,7 +72,7 @@ func ProvidePackageFileHeader(ctx *context.Context) {
 func handlePackageFile(ctx *context.Context, serveContent bool) {
 	params, err := extractPathParameters(ctx)
 	if err != nil {
-		apiError(ctx, http.StatusBadRequest, err)
+		apiError(ctx, util.Iif(errors.Is(err, errPathOutsideLayout), http.StatusNotFound, http.StatusBadRequest), err)
 		return
 	}
 
@@ -464,7 +465,7 @@ func extractPathParameters(ctx *context.Context) (parameters, error) {
 
 	parts = parts[:len(parts)-1]
 	if len(parts) == 0 {
-		return p, errInvalidParameters
+		return p, errPathOutsideLayout
 	}
 
 	p.Version = parts[len(parts)-1]
@@ -479,7 +480,7 @@ func extractPathParameters(ctx *context.Context) (parameters, error) {
 	}
 
 	if len(parts) < 2 {
-		return p, errInvalidParameters
+		return p, errPathOutsideLayout
 	}
 
 	p.ArtifactID = parts[len(parts)-1]

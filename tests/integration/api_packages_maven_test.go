@@ -158,6 +158,16 @@ func TestPackageMaven(t *testing.T) {
 		checkDownload(t, filename, "application/java-archive", "test", 0)
 	})
 
+	t.Run("InvalidPath", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		invalidPath := "/api/packages/user2/maven/.meta/prefixes.txt"
+		MakeRequest(t, NewRequest(t, "GET", invalidPath), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "HEAD", invalidPath), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "GET", "/api/packages/user2/maven/com.gitea/te:st/1.0/test.jar"), http.StatusBadRequest)
+		MakeRequest(t, NewRequestWithBody(t, "PUT", invalidPath, strings.NewReader("test")).AddBasicAuth(user.Name), http.StatusBadRequest)
+	})
+
 	t.Run("UploadVerifySHA1", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 
