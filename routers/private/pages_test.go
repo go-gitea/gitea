@@ -62,6 +62,18 @@ func TestPagesInstanceRoutesUseTheirOwnCredential(t *testing.T) {
 	require.True(t, has)
 	require.Equal(t, timeutil.TimeStamp(firstCommunication.Add(time.Minute).Unix()), stored.LastCommunicationUnix)
 
+	version := &pages_model.Version{RepoID: 1, TarGzSHA256: strings.Repeat("a", 64), OriginType: pages_model.VersionOriginUpload}
+	require.NoError(t, pages_model.InsertVersion(t.Context(), version))
+	require.NoError(t, pages_model.InsertSite(t.Context(), &pages_model.Site{
+		RepoID: 1, Enabled: true, SourceType: pages_model.PublishSourceArtifact, CurrentVersionID: version.ID, PagesUpdatedUnixNano: 1,
+	}))
+	download := httptest.NewRequest(http.MethodGet, "/pages/sites/1/content/"+strings.Repeat("b", 64), nil).WithContext(reqctx.NewRequestContextForTest(t))
+	download.Header.Set("Authorization", "Bearer "+token)
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, download)
+	require.Equal(t, http.StatusConflict, response.Code)
+	require.JSONEq(t, `{"code":"state_changed"}`, response.Body.String())
+
 	timeutil.MockSet(firstCommunication.Add(2 * time.Minute))
 	invalid := httptest.NewRequest(http.MethodGet, "/pages/sites?limit=10", nil).WithContext(reqctx.NewRequestContextForTest(t))
 	invalid.Header.Set("Authorization", "Bearer invalid")

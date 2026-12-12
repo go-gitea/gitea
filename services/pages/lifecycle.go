@@ -119,15 +119,12 @@ func MarkRepositoryDeletedInTransaction(ctx context.Context, repoID, updated int
 	if _, err := db.GetEngine(ctx).Where("repo_id = ? AND state = ?", repoID, pages_model.DomainStatePending).Delete(new(pages_model.Domain)); err != nil {
 		return nil, fmt.Errorf("MarkRepositoryDeletedInTransaction: remove pending domain for repository %d: %w", repoID, err)
 	}
-	if _, err := db.GetEngine(ctx).Where("repo_id = ? AND state = ?", repoID, pages_model.DomainStateActive).
-		Cols("state").Update(&pages_model.Domain{State: pages_model.DomainStateReleasing}); err != nil {
+	if err := pages_model.MarkActiveDomainsReleasing(ctx, repoID); err != nil {
 		return nil, fmt.Errorf("MarkRepositoryDeletedInTransaction: release domains for repository %d: %w", repoID, err)
 	}
-	domains, err := pages_model.ListDomainsByRepoID(ctx, repoID)
-	if err != nil {
-		return nil, fmt.Errorf("MarkRepositoryDeletedInTransaction: list domains for repository %d: %w", repoID, err)
-	}
-	if len(domains) == 0 {
+	if hasDomains, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Exist(new(pages_model.Domain)); err != nil {
+		return nil, fmt.Errorf("MarkRepositoryDeletedInTransaction: check domains for repository %d: %w", repoID, err)
+	} else if !hasDomains {
 		if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(new(pages_model.InstanceResult)); err != nil {
 			return nil, fmt.Errorf("MarkRepositoryDeletedInTransaction: remove results for repository %d: %w", repoID, err)
 		}

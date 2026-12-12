@@ -76,9 +76,7 @@ func CreatePagesDeployment(ctx *context.APIContext) {
 		return
 	}
 	opt := web.GetForm[*api.PagesDeploymentOption](ctx)
-	result, err := pages_service.CommitActionsArtifact(ctx, ctx.Repo.Repository.ID, task, pages_service.ActionsDeploymentRequest{
-		ArtifactID: opt.ArtifactID, PagesBuildVersion: opt.PagesBuildVersion, OIDCToken: opt.OIDCToken, Preview: opt.Preview,
-	})
+	result, err := pages_service.CommitActionsArtifact(ctx, ctx.Repo.Repository.ID, task, *opt)
 	if err != nil {
 		switch {
 		case errors.Is(err, pages_service.ErrActionsDeploymentAuth):

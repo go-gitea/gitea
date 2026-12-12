@@ -6,8 +6,6 @@ package pages_test
 import (
 	"bytes"
 	"errors"
-	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +30,37 @@ func TestMain(m *testing.M) {
 	unittest.MainTest(m)
 }
 
+func registerPagesInstance(t *testing.T, rootURL string) *pages_model.Instance {
+	t.Helper()
+	instance, _, err := pages_service.CreateInstance(t.Context())
+	require.NoError(t, err)
+	instance, err = pages_service.RegisterInstanceRootURL(t.Context(), instance.ID, instance.TokenHash, rootURL)
+	require.NoError(t, err)
+	return instance
+}
+
+func createPagesSiteWithVersion(t *testing.T) (*pages_model.Site, *pages_model.Version) {
+	t.Helper()
+	site, err := pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{Enabled: true, SourceType: pages_model.PublishSourceArtifact})
+	require.NoError(t, err)
+	version := &pages_model.Version{RepoID: site.RepoID, TarGzSHA256: strings.Repeat("a", 64), OriginType: pages_model.VersionOriginActions}
+	require.NoError(t, pages_model.InsertVersion(t.Context(), version))
+	site.CurrentVersionID = version.ID
+	require.NoError(t, pages_model.UpdateSite(t.Context(), site))
+	return site, version
+}
+
+func uploadPagesVersion(t *testing.T, content string) *pages_service.ContentCommitResult {
+	t.Helper()
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "index.html"), []byte(content), 0o600))
+	var archive bytes.Buffer
+	require.NoError(t, pages_content.PackDirectory(t.Context(), root, &archive, pages_content.DefaultLimits()))
+	result, err := pages_service.CommitUploadContent(t.Context(), 1, &archive)
+	require.NoError(t, err)
+	return result
+}
+
 func TestPagesContentCommitPreservesSource(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	_, err := pages_service.CommitUploadContent(t.Context(), 1, bytes.NewBufferString("not gzip"))
@@ -40,22 +69,7 @@ func TestPagesContentCommitPreservesSource(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, has)
 
-	pack := func(content string) []byte {
-		t.Helper()
-		root := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(root, "index.html"), []byte(content), 0o600))
-		var artifact bytes.Buffer
-		require.NoError(t, pages_content.PackDirectory(t.Context(), root, &artifact, pages_content.DefaultLimits()))
-		return artifact.Bytes()
-	}
-	firstArchive := pack("first site")
-	first, err := pages_service.CommitUploadContent(t.Context(), 1, bytes.NewReader(firstArchive))
-	require.NoError(t, err)
-	require.NotEmpty(t, first.Version.TarGzSHA256)
-
-	again, err := pages_service.CommitUploadContent(t.Context(), 1, bytes.NewReader(firstArchive))
-	require.NoError(t, err)
-	require.Equal(t, first, again, "a repeated content digest should not create an update")
+	first := uploadPagesVersion(t, "first site")
 	_, err = pages_service.CommitUploadContent(t.Context(), 1, bytes.NewBufferString("not gzip"))
 	require.ErrorIs(t, err, pages_content.ErrInvalidArchive)
 	site, has, err := pages_model.GetSiteByRepoID(t.Context(), 1)
@@ -64,18 +78,15 @@ func TestPagesContentCommitPreservesSource(t *testing.T) {
 	require.False(t, site.Enabled, "an initial upload selects the source but keeps the site closed")
 	require.Equal(t, first.Version.ID, site.CurrentVersionID)
 
-	_, err = pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{
+	site, err = pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{
 		Enabled: true, SourceType: pages_model.PublishSourceBranch, SourceBranch: "master", SourcePath: "docs",
 	})
-	require.NoError(t, err)
-	site, _, err = pages_model.GetSiteByRepoID(t.Context(), 1)
 	require.NoError(t, err)
 	site.SourceCommitID = strings.Repeat("a", 40)
 	site.SourceNextCheckUnix = 123
 	require.NoError(t, pages_model.UpdateSite(t.Context(), site))
 
-	uploaded, err := pages_service.CommitUploadContent(t.Context(), 1, bytes.NewReader(pack("manual version")))
-	require.NoError(t, err)
+	uploaded := uploadPagesVersion(t, "manual version")
 	require.Equal(t, pages_model.VersionOriginUpload, uploaded.Version.OriginType)
 	site, has, err = pages_model.GetSiteByRepoID(t.Context(), 1)
 	require.NoError(t, err)
@@ -90,18 +101,8 @@ func TestPagesContentCommitPreservesSource(t *testing.T) {
 
 func TestDeletePagesVersion(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	commit := func(content string) *pages_service.ContentCommitResult {
-		t.Helper()
-		root := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(root, "index.html"), []byte(content), 0o600))
-		var archive bytes.Buffer
-		require.NoError(t, pages_content.PackDirectory(t.Context(), root, &archive, pages_content.DefaultLimits()))
-		result, err := pages_service.CommitUploadContent(t.Context(), 1, bytes.NewReader(archive.Bytes()))
-		require.NoError(t, err)
-		return result
-	}
-	first := commit("first")
-	current := commit("current")
+	first := uploadPagesVersion(t, "first")
+	current := uploadPagesVersion(t, "current")
 	site, err := pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{
 		Enabled: true, SourceType: pages_model.PublishSourceArtifact,
 	})
@@ -139,24 +140,13 @@ func TestDeletePagesVersion(t *testing.T) {
 func TestPagesVersionReuseAndRestore(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 
-	commit := func(content string) *pages_service.ContentCommitResult {
-		t.Helper()
-		root := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(root, "index.html"), []byte(content), 0o600))
-		var artifact bytes.Buffer
-		require.NoError(t, pages_content.PackDirectory(t.Context(), root, &artifact, pages_content.DefaultLimits()))
-		result, err := pages_service.CommitUploadContent(t.Context(), 1, bytes.NewReader(artifact.Bytes()))
-		require.NoError(t, err)
-		return result
-	}
-
-	first := commit("first")
+	first := uploadPagesVersion(t, "first")
 	firstTime := first.PagesUpdatedUnixNano
-	repeated := commit("first")
+	repeated := uploadPagesVersion(t, "first")
 	require.Equal(t, first.Version.ID, repeated.Version.ID)
 	require.Equal(t, firstTime, repeated.PagesUpdatedUnixNano)
-	second := commit("second")
-	third := commit("third")
+	second := uploadPagesVersion(t, "second")
+	third := uploadPagesVersion(t, "third")
 	require.NotEqual(t, second.Version.ID, third.Version.ID)
 
 	versions, total, err := pages_model.FindVersions(t.Context(), &pages_model.FindVersionOptions{ListOptions: db.ListOptionsAll, RepoID: 1})
@@ -181,12 +171,10 @@ func TestPagesVersionReuseAndRestore(t *testing.T) {
 	restoredAgain, err := pages_service.RestoreVersion(t.Context(), 1, second.Version.ID)
 	require.NoError(t, err)
 	require.Equal(t, restored.PagesUpdatedUnixNano, restoredAgain.PagesUpdatedUnixNano)
-	require.ErrorIs(t, func() error {
-		other := &pages_model.Version{RepoID: 2, TarGzSHA256: strings.Repeat("f", 64), OriginType: pages_model.VersionOriginUpload}
-		require.NoError(t, pages_model.InsertVersion(t.Context(), other))
-		_, err := pages_service.RestoreVersion(t.Context(), 1, other.ID)
-		return err
-	}(), util.ErrNotExist)
+	other := &pages_model.Version{RepoID: 2, TarGzSHA256: strings.Repeat("f", 64), OriginType: pages_model.VersionOriginUpload}
+	require.NoError(t, pages_model.InsertVersion(t.Context(), other))
+	_, err = pages_service.RestoreVersion(t.Context(), 1, other.ID)
+	require.ErrorIs(t, err, util.ErrNotExist)
 	require.NoError(t, pages_content.NewContentStore().Delete(1, third.Version.TarGzSHA256))
 	_, err = pages_service.RestoreVersion(t.Context(), 1, third.Version.ID)
 	require.Error(t, err)
@@ -223,12 +211,10 @@ func TestPagesVersionRetentionSettingPreservesDeploymentState(t *testing.T) {
 
 func TestPagesPrivateRepositoryCanExplicitlyPublishPublicSite(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	site, err := pages_service.SaveSiteSettings(t.Context(), 2, pages_service.SiteSettings{Enabled: true, SourceType: pages_model.PublishSourceArtifact})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2, IsPrivate: true})
+	_, err := pages_service.SaveSiteSettings(t.Context(), repo.ID, pages_service.SiteSettings{Enabled: true, SourceType: pages_model.PublishSourceArtifact})
 	require.NoError(t, err)
-	require.True(t, site.Enabled)
-	stored, has, err := pages_model.GetSiteByRepoID(t.Context(), 2)
-	require.NoError(t, err)
-	require.True(t, has)
+	stored := unittest.AssertExistsAndLoadBean(t, &pages_model.Site{RepoID: repo.ID}, unittest.OrderBy("repo_id"))
 	require.True(t, stored.Enabled)
 }
 
@@ -255,10 +241,14 @@ func TestPagesInstanceRegistrationAndAuthentication(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, registered.RootUpdatedUnixNano, same.RootUpdatedUnixNano)
 
-	second, _, err := pages_service.CreateInstance(t.Context())
+	second, secondToken, err := pages_service.CreateInstance(t.Context())
 	require.NoError(t, err)
-	_, err = pages_service.RegisterInstanceRootURL(t.Context(), second.ID, second.TokenHash, "https://sub.pages.example.test")
-	require.ErrorIs(t, err, pages_service.ErrDomainConflict)
+	second, err = pages_service.RegisterInstanceRootURL(t.Context(), second.ID, second.TokenHash, "https://PAGES.example.test/")
+	require.NoError(t, err)
+	require.Equal(t, registered.RootURL, second.RootURL)
+	authenticatedSecond, err := pages_service.AuthenticateInstance(t.Context(), "Bearer "+secondToken)
+	require.NoError(t, err)
+	require.Equal(t, second.ID, authenticatedSecond.ID)
 
 	require.NoError(t, pages_model.InsertInstanceResult(t.Context(), &pages_model.InstanceResult{
 		InstanceID: instance.ID, RepoID: 1, AppliedRootUpdatedUnixNano: originalRootTime,
@@ -286,7 +276,7 @@ func TestPagesInstanceRegistrationAndAuthentication(t *testing.T) {
 	require.Equal(t, resetInstance.RootUpdatedUnixNano, reregistered.RootUpdatedUnixNano)
 }
 
-func TestPagesReservesManagementDNSNamespace(t *testing.T) {
+func TestPagesDomainConflicts(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	defer test.MockVariableValue(&setting.AppDomain, "Gitea.Example.Test")()
 
@@ -301,9 +291,15 @@ func TestPagesReservesManagementDNSNamespace(t *testing.T) {
 		require.ErrorIs(t, err, pages_service.ErrDomainConflict, rootURL)
 	}
 
+	registerPagesInstance(t, "https://pages.example.org")
+	for _, rootURL := range []string{"http://pages.example.org", "https://sub.pages.example.org", "https://example.org"} {
+		_, err := pages_service.RegisterInstanceRootURL(t.Context(), instance.ID, instance.TokenHash, rootURL)
+		require.ErrorIs(t, err, pages_service.ErrDomainConflict, rootURL)
+	}
+
 	_, err = pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{SourceType: pages_model.PublishSourceArtifact})
 	require.NoError(t, err)
-	for _, host := range []string{"gitea.example.test", "example.test", "docs.gitea.example.test"} {
+	for _, host := range []string{"gitea.example.test", "example.test", "docs.gitea.example.test", "pages.example.org"} {
 		_, err := pages_service.AddDomain(t.Context(), 1, host)
 		require.ErrorIs(t, err, pages_service.ErrDomainConflict, host)
 	}
@@ -314,8 +310,12 @@ func TestPagesReservesManagementDNSNamespace(t *testing.T) {
 	require.NoError(t, err)
 	_, err = pages_service.AddDomain(t.Context(), 2, "preview.docs.example.net")
 	require.NoError(t, err)
-	_, err = pages_service.RegisterInstanceRootURL(t.Context(), instance.ID, instance.TokenHash, "https://example.net")
-	require.ErrorIs(t, err, pages_service.ErrDomainConflict)
+	for _, host := range []string{"example.net", "docs.example.net", "sub.docs.example.net"} {
+		_, err = pages_service.RegisterInstanceRootURL(t.Context(), instance.ID, instance.TokenHash, "https://"+host)
+		require.ErrorIs(t, err, pages_service.ErrDomainConflict, host)
+	}
+	_, err = pages_service.RegisterInstanceRootURL(t.Context(), instance.ID, instance.TokenHash, "https://otherdocs.example.net")
+	require.NoError(t, err)
 }
 
 func TestPagesDefaultSiteURL(t *testing.T) {
@@ -334,10 +334,7 @@ func TestPagesDefaultSiteURL(t *testing.T) {
 
 func TestPagesFullPaginationCatchesConcurrentUpdate(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	instance, _, err := pages_service.CreateInstance(t.Context())
-	require.NoError(t, err)
-	instance, err = pages_service.RegisterInstanceRootURL(t.Context(), instance.ID, instance.TokenHash, "http://pages.example.test")
-	require.NoError(t, err)
+	instance := registerPagesInstance(t, "http://pages.example.test")
 	for _, repoID := range []int64{1, 2} {
 		_, err := pages_service.SaveSiteSettings(t.Context(), repoID, pages_service.SiteSettings{SourceType: pages_model.PublishSourceArtifact})
 		require.NoError(t, err)
@@ -353,10 +350,8 @@ func TestPagesFullPaginationCatchesConcurrentUpdate(t *testing.T) {
 	require.NotNil(t, first.NextCursor)
 	require.NotEmpty(t, first.Sites[0].Owner)
 
-	secondSite := int64(2)
-	if first.Sites[0].RepoID == 2 {
-		secondSite = 1
-	}
+	require.EqualValues(t, 1, first.Sites[0].RepoID)
+	const secondSite int64 = 2
 	_, err = pages_service.SaveSiteSettings(t.Context(), secondSite, pages_service.SiteSettings{SourceType: pages_model.PublishSourceBranch, SourceBranch: "main"})
 	require.NoError(t, err)
 	second, err := pages_service.ListSitesForSync(t.Context(), instance, pages_service.SyncOptions{
@@ -376,11 +371,8 @@ func TestPagesFullPaginationCatchesConcurrentUpdate(t *testing.T) {
 
 func TestPagesSyncRejectsMultipleActiveDomains(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	instance, _, err := pages_service.CreateInstance(t.Context())
-	require.NoError(t, err)
-	instance, err = pages_service.RegisterInstanceRootURL(t.Context(), instance.ID, instance.TokenHash, "http://pages.example.test")
-	require.NoError(t, err)
-	_, err = pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{SourceType: pages_model.PublishSourceArtifact})
+	instance := registerPagesInstance(t, "http://pages.example.test")
+	_, err := pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{SourceType: pages_model.PublishSourceArtifact})
 	require.NoError(t, err)
 	for id, host := range []string{"first.example.test", "second.example.test"} {
 		require.NoError(t, pages_model.InsertDomain(t.Context(), &pages_model.Domain{
@@ -394,11 +386,8 @@ func TestPagesSyncRejectsMultipleActiveDomains(t *testing.T) {
 
 func TestPagesSyncFiltersSettledDeletionsOnlyFromFullListing(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	instance, _, err := pages_service.CreateInstance(t.Context())
-	require.NoError(t, err)
-	instance, err = pages_service.RegisterInstanceRootURL(t.Context(), instance.ID, instance.TokenHash, "http://pages.example.test")
-	require.NoError(t, err)
-	_, err = pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{SourceType: pages_model.PublishSourceArtifact})
+	instance := registerPagesInstance(t, "http://pages.example.test")
+	_, err := pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{SourceType: pages_model.PublishSourceArtifact})
 	require.NoError(t, err)
 	base := time.Now().UnixNano()
 	require.NoError(t, pages_model.InsertSite(t.Context(), &pages_model.Site{RepoID: 9998, Deleted: true, PagesUpdatedUnixNano: base + 1}))
@@ -423,11 +412,8 @@ func TestPagesSyncFiltersSettledDeletionsOnlyFromFullListing(t *testing.T) {
 
 func TestPagesLateResultCannotReplaceCurrentResult(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	instance, _, err := pages_service.CreateInstance(t.Context())
-	require.NoError(t, err)
-	instance, err = pages_service.RegisterInstanceRootURL(t.Context(), instance.ID, instance.TokenHash, "http://pages.example.test")
-	require.NoError(t, err)
-	_, err = pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{SourceType: pages_model.PublishSourceArtifact})
+	instance := registerPagesInstance(t, "http://pages.example.test")
+	_, err := pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{SourceType: pages_model.PublishSourceArtifact})
 	require.NoError(t, err)
 	site, has, err := pages_model.GetSiteByRepoID(t.Context(), 1)
 	require.NoError(t, err)
@@ -451,18 +437,10 @@ func TestPagesLateResultCannotReplaceCurrentResult(t *testing.T) {
 
 func TestPagesResultRejectsPublishedDifferentContent(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	instance, _, err := pages_service.CreateInstance(t.Context())
-	require.NoError(t, err)
-	instance, err = pages_service.RegisterInstanceRootURL(t.Context(), instance.ID, instance.TokenHash, "http://pages.example.test")
-	require.NoError(t, err)
-	site, err := pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{Enabled: true, SourceType: pages_model.PublishSourceArtifact})
-	require.NoError(t, err)
-	version := &pages_model.Version{RepoID: site.RepoID, TarGzSHA256: strings.Repeat("a", 64), OriginType: pages_model.VersionOriginUpload}
-	require.NoError(t, pages_model.InsertVersion(t.Context(), version))
-	site.CurrentVersionID = version.ID
-	require.NoError(t, pages_model.UpdateSite(t.Context(), site))
+	instance := registerPagesInstance(t, "http://pages.example.test")
+	site, _ := createPagesSiteWithVersion(t)
 
-	err = pages_service.AcceptInstanceResult(t.Context(), instance.ID, instance.TokenHash, pages_service.ResultRequest{
+	err := pages_service.AcceptInstanceResult(t.Context(), instance.ID, instance.TokenHash, pages_service.ResultRequest{
 		RepoID: 1, AppliedPagesUpdatedUnixNano: site.PagesUpdatedUnixNano,
 		AppliedRootUpdatedUnixNano: instance.RootUpdatedUnixNano,
 		ConfigApplied:              true, ActualTarGzSHA256: strings.Repeat("b", 64), DefaultPublished: true,
@@ -475,24 +453,14 @@ func TestPagesResultRejectsPublishedDifferentContent(t *testing.T) {
 
 func TestPagesDomainReleaseWaitsForCurrentInstanceConfiguration(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	oldRequirement := setting.Pages.RequireGiteaTXTRecord
-	setting.Pages.RequireGiteaTXTRecord = false
-	t.Cleanup(func() { setting.Pages.RequireGiteaTXTRecord = oldRequirement })
-	instance, _, err := pages_service.CreateInstance(t.Context())
-	require.NoError(t, err)
-	instance, err = pages_service.RegisterInstanceRootURL(t.Context(), instance.ID, instance.TokenHash, "http://pages.example.test")
-	require.NoError(t, err)
-	_, err = pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{Enabled: true, SourceType: pages_model.PublishSourceArtifact})
+	defer test.MockVariableValue(&setting.Pages.RequireGiteaTXTRecord, false)()
+	instance := registerPagesInstance(t, "http://pages.example.test")
+	second := registerPagesInstance(t, instance.RootURL)
+	_, err := pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{Enabled: true, SourceType: pages_model.PublishSourceArtifact})
 	require.NoError(t, err)
 	domain, err := pages_service.AddDomain(t.Context(), 1, "site.example.test")
 	require.NoError(t, err)
 	require.Equal(t, pages_model.DomainStateActive, domain.State)
-	require.NoError(t, pages_service.RemoveDomain(t.Context(), 1, domain.ID))
-	stillReserved, has, err := pages_model.GetDomainByHost(t.Context(), "site.example.test")
-	require.NoError(t, err)
-	require.True(t, has)
-	require.Equal(t, pages_model.DomainStateReleasing, stillReserved.State)
-
 	site, has, err := pages_model.GetSiteByRepoID(t.Context(), 1)
 	require.NoError(t, err)
 	require.True(t, has)
@@ -501,8 +469,25 @@ func TestPagesDomainReleaseWaitsForCurrentInstanceConfiguration(t *testing.T) {
 		AppliedRootUpdatedUnixNano: instance.RootUpdatedUnixNano, AppliedRequireGiteaTXTRecord: true, ConfigApplied: true,
 	}
 	require.ErrorIs(t, pages_service.AcceptInstanceResult(t.Context(), instance.ID, instance.TokenHash, result), pages_service.ErrStateChanged)
+	require.NoError(t, pages_service.RemoveDomain(t.Context(), 1, domain.ID))
+	stillReserved, has, err := pages_model.GetDomainByHost(t.Context(), "site.example.test")
+	require.NoError(t, err)
+	require.True(t, has)
+	require.Equal(t, pages_model.DomainStateReleasing, stillReserved.State)
+
+	site, has, err = pages_model.GetSiteByRepoID(t.Context(), 1)
+	require.NoError(t, err)
+	require.True(t, has)
+	result.AppliedPagesUpdatedUnixNano = site.PagesUpdatedUnixNano
 	result.AppliedRequireGiteaTXTRecord = false
 	require.NoError(t, pages_service.AcceptInstanceResult(t.Context(), instance.ID, instance.TokenHash, result))
+	_, has, err = pages_model.GetDomainByHost(t.Context(), "site.example.test")
+	require.NoError(t, err)
+	require.True(t, has)
+	setting.Pages.RequireGiteaTXTRecord = true
+	result.AppliedRequireGiteaTXTRecord = true
+	result.AppliedRootUpdatedUnixNano = second.RootUpdatedUnixNano
+	require.NoError(t, pages_service.AcceptInstanceResult(t.Context(), second.ID, second.TokenHash, result))
 	_, has, err = pages_model.GetDomainByHost(t.Context(), "site.example.test")
 	require.NoError(t, err)
 	require.False(t, has)
@@ -510,9 +495,7 @@ func TestPagesDomainReleaseWaitsForCurrentInstanceConfiguration(t *testing.T) {
 
 func TestPagesTXTDisabledActivatesPendingDomain(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	oldRequirement := setting.Pages.RequireGiteaTXTRecord
-	setting.Pages.RequireGiteaTXTRecord = true
-	t.Cleanup(func() { setting.Pages.RequireGiteaTXTRecord = oldRequirement })
+	defer test.MockVariableValue(&setting.Pages.RequireGiteaTXTRecord, true)()
 	_, err := pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{Enabled: true, SourceType: pages_model.PublishSourceArtifact})
 	require.NoError(t, err)
 	domain, err := pages_service.AddDomain(t.Context(), 1, "pending.example.test")
@@ -549,65 +532,36 @@ func TestPagesBranchSourcePreparesCurrentContent(t *testing.T) {
 	require.NoError(t, err)
 	require.Positive(t, size)
 	require.NoError(t, object.Close())
-	instance, _, err := pages_service.CreateInstance(t.Context())
-	require.NoError(t, err)
-	instance, err = pages_service.RegisterInstanceRootURL(t.Context(), instance.ID, instance.TokenHash, "http://pages.example.test")
-	require.NoError(t, err)
+	instance := registerPagesInstance(t, "http://pages.example.test")
 	syncResult, err := pages_service.ListSitesForSync(t.Context(), instance, pages_service.SyncOptions{Full: true, Limit: 100})
 	require.NoError(t, err)
-	var synced *pages_service.SiteRecord
-	for i := range syncResult.Sites {
-		if syncResult.Sites[i].RepoID == site.RepoID {
-			synced = &syncResult.Sites[i]
-			break
-		}
-	}
-	require.NotNil(t, synced)
-	require.Equal(t, version.TarGzSHA256, synced.TarGzSHA256)
+	require.Len(t, syncResult.Sites, 1)
+	require.Equal(t, site.RepoID, syncResult.Sites[0].RepoID)
+	require.Equal(t, version.TarGzSHA256, syncResult.Sites[0].TarGzSHA256)
 }
 
 func TestOpenCurrentContentChecksLazyStorageObject(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	site, err := pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{Enabled: true, SourceType: pages_model.PublishSourceArtifact})
-	require.NoError(t, err)
-	version := &pages_model.Version{RepoID: site.RepoID, TarGzSHA256: strings.Repeat("a", 64), OriginType: pages_model.VersionOriginUpload}
-	require.NoError(t, pages_model.InsertVersion(t.Context(), version))
-	site.CurrentVersionID = version.ID
-	require.NoError(t, pages_model.UpdateSite(t.Context(), site))
+	site, version := createPagesSiteWithVersion(t)
 
 	object := &statFailureObject{}
 	defer test.MockVariableValue(&storage.Pages, storage.ObjectStorage(statFailureStorage{object: object}))()
-	_, _, err = pages_service.OpenCurrentContent(t.Context(), site.RepoID, version.TarGzSHA256)
+	_, _, err := pages_service.OpenCurrentContent(t.Context(), site.RepoID, version.TarGzSHA256)
 	require.ErrorContains(t, err, "stat failed")
 	require.True(t, object.closed)
 }
 
 type statFailureStorage struct {
+	storage.ObjectStorage
 	object *statFailureObject
 }
 
 func (s statFailureStorage) Open(string) (storage.Object, error) { return s.object, nil }
-func (statFailureStorage) Save(string, io.Reader, int64) (int64, error) {
-	return 0, errors.New("unexpected Save call")
-}
-
-func (statFailureStorage) Stat(string) (os.FileInfo, error) {
-	return nil, errors.New("unexpected Stat call")
-}
-func (statFailureStorage) Delete(string) error { return errors.New("unexpected Delete call") }
-func (statFailureStorage) ServeDirectURL(string, string, string, *storage.ServeDirectOptions) (*url.URL, error) {
-	return nil, errors.New("unexpected ServeDirectURL call")
-}
-
-func (statFailureStorage) IterateObjects(string, func(string, storage.Object) error) error {
-	return errors.New("unexpected IterateObjects call")
-}
 
 type statFailureObject struct {
+	storage.Object
 	closed bool
 }
 
-func (*statFailureObject) Read([]byte) (int, error)       { return 0, io.EOF }
-func (*statFailureObject) Seek(int64, int) (int64, error) { return 0, nil }
-func (o *statFailureObject) Close() error                 { o.closed = true; return nil }
-func (*statFailureObject) Stat() (os.FileInfo, error)     { return nil, errors.New("stat failed") }
+func (o *statFailureObject) Close() error             { o.closed = true; return nil }
+func (*statFailureObject) Stat() (os.FileInfo, error) { return nil, errors.New("stat failed") }

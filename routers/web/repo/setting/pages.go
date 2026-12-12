@@ -5,35 +5,23 @@ package setting
 
 import (
 	"net/http"
-	"time"
 
 	pages_model "gitea.dev/models/pages"
 	setting_module "gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
-	"gitea.dev/modules/timeutil"
 	"gitea.dev/services/context"
 	pages_service "gitea.dev/services/pages"
 )
 
 const tplPages templates.TplName = "repo/settings/pages"
 
-type pagesDomainView struct {
-	ID                 int64
-	Host               string
-	TXTName            string
-	TXTToken           string
-	TXTResult          pages_model.TXTResult
-	TXTText            string
-	TXTLastSuccessUnix timeutil.TimeStamp
-	TXTLastCheckUnix   timeutil.TimeStamp
-}
-
-func loadPagesSettingsData(ctx *context.Context) bool {
+// Pages shows the Pages settings for a repository.
+func Pages(ctx *context.Context) {
 	repoID := ctx.Repo.Repository.ID
 	site, hasSite, err := pages_model.GetSiteByRepoID(ctx, repoID)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
-		return false
+		return
 	}
 	if !hasSite {
 		site = &pages_model.Site{RepoID: repoID, VersionRetentionCount: pages_model.DefaultVersionRetentionCount}
@@ -41,24 +29,18 @@ func loadPagesSettingsData(ctx *context.Context) bool {
 	domains, err := pages_model.ListDomainsByRepoID(ctx, repoID)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
-		return false
+		return
 	}
-	var activeDomain, pendingDomain, releasingDomain *pagesDomainView
+	var activeDomain, pendingDomain *pages_model.Domain
+	var releasingDomains []*pages_model.Domain
 	for _, domain := range domains {
-		view := &pagesDomainView{
-			ID: domain.ID, Host: domain.Host, TXTName: "_gitea-pages." + domain.Host, TXTToken: domain.TXTToken,
-			TXTResult:          domain.TXTResult,
-			TXTText:            ctx.Locale.TrString("repo.settings.pages.domain.txt." + string(domain.TXTResult)),
-			TXTLastSuccessUnix: timeutil.TimeStamp(domain.TXTLastSuccessUnixNano / int64(time.Second)),
-			TXTLastCheckUnix:   timeutil.TimeStamp(domain.TXTLastCheckUnix),
-		}
 		switch domain.State {
 		case pages_model.DomainStateActive:
-			activeDomain = view
+			activeDomain = domain
 		case pages_model.DomainStatePending:
-			pendingDomain = view
+			pendingDomain = domain
 		case pages_model.DomainStateReleasing:
-			releasingDomain = view
+			releasingDomains = append(releasingDomains, domain)
 		}
 	}
 
@@ -71,18 +53,10 @@ func loadPagesSettingsData(ctx *context.Context) bool {
 	ctx.Data["PagesMaxVersionRetentionCount"] = pages_model.MaxVersionRetentionCount
 	ctx.Data["PagesActiveDomain"] = activeDomain
 	ctx.Data["PagesPendingDomain"] = pendingDomain
-	ctx.Data["PagesReleasingDomain"] = releasingDomain
+	ctx.Data["PagesReleasingDomains"] = releasingDomains
 	ctx.Data["PagesRequireGiteaTXTRecord"] = setting_module.Pages.RequireGiteaTXTRecord
 	if site.SourceErrorCode != "" {
 		ctx.Data["PagesSourceError"] = ctx.Locale.TrString("repo.settings.pages.error." + string(site.SourceErrorCode))
-	}
-	return true
-}
-
-// Pages shows the Pages settings for a repository.
-func Pages(ctx *context.Context) {
-	if !loadPagesSettingsData(ctx) {
-		return
 	}
 	ctx.HTML(http.StatusOK, tplPages)
 }

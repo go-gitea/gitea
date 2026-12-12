@@ -16,12 +16,10 @@ import (
 	"gitea.dev/modules/setting"
 
 	"golang.org/x/net/idna"
+	"xorm.io/builder"
 )
 
-const (
-	ownerAlphabet       = "-._0123456789abcdefghijklmnopqrstuvwxyz"
-	ownerDirectAlphabet = "0123456789abcdefghijklmnopqrstuvwxyz-"
-)
+const ownerAlphabet = "-._0123456789abcdefghijklmnopqrstuvwxyz"
 
 var domainNameProfile = idna.New(
 	idna.MapForLookup(),
@@ -73,13 +71,13 @@ func encodeOwnerDNSLabel(owner string) (string, error) {
 	if owner == "" || len(owner) > 40 {
 		return "", ErrInvalidAddress
 	}
-	direct := len(owner) <= 63 && !strings.HasPrefix(owner, "x-") && owner[0] != '-' && owner[len(owner)-1] != '-'
+	direct := !strings.HasPrefix(owner, "x-") && owner[0] != '-' && owner[len(owner)-1] != '-'
 	for i := 0; i < len(owner); i++ {
 		c := owner[i]
 		if strings.IndexByte(ownerAlphabet, c) < 0 {
 			return "", ErrInvalidAddress
 		}
-		if strings.IndexByte(ownerDirectAlphabet, c) < 0 {
+		if c == '.' || c == '_' {
 			direct = false
 		}
 	}
@@ -87,9 +85,9 @@ func encodeOwnerDNSLabel(owner string) (string, error) {
 		return owner, nil
 	}
 	number := new(big.Int)
-	forty := big.NewInt(40)
+	base := big.NewInt(int64(len(ownerAlphabet) + 1))
 	for i := 0; i < len(owner); i++ {
-		number.Mul(number, forty)
+		number.Mul(number, base)
 		number.Add(number, big.NewInt(int64(strings.IndexByte(ownerAlphabet, owner[i])+1)))
 	}
 	return "x-" + number.Text(36), nil
@@ -127,7 +125,7 @@ func dnsNamespacesOverlap(a, b string) bool {
 	return a == b || strings.HasSuffix(a, "."+b) || strings.HasSuffix(b, "."+a)
 }
 
-func checkManagedDNSNamespaceConflict(ctx context.Context, host string, excludedInstanceID int64) error {
+func checkDomainConflict(ctx context.Context, host string, registering *pages_model.Instance) error {
 	if dnsNamespacesOverlap(host, setting.AppDomain) {
 		return ErrDomainConflict
 	}
@@ -136,7 +134,10 @@ func checkManagedDNSNamespaceConflict(ctx context.Context, host string, excluded
 		return err
 	}
 	for _, instance := range instances {
-		if instance.ID == excludedInstanceID || instance.RootURL == "" {
+		if instance.RootURL == "" {
+			continue
+		}
+		if registering != nil && (instance.ID == registering.ID || instance.RootURL == registering.RootURL) {
 			continue
 		}
 		root, err := url.Parse(instance.RootURL)
@@ -147,21 +148,20 @@ func checkManagedDNSNamespaceConflict(ctx context.Context, host string, excluded
 			return ErrDomainConflict
 		}
 	}
-	return nil
-}
-
-func checkInstanceRootConflict(ctx context.Context, host string, excludedInstanceID int64) error {
-	if err := checkManagedDNSNamespaceConflict(ctx, host, excludedInstanceID); err != nil {
-		return err
+	if registering == nil {
+		return nil
 	}
-	domains := make([]*pages_model.Domain, 0)
-	if err := db.GetEngine(ctx).Find(&domains); err != nil {
-		return err
-	}
-	for _, domain := range domains {
-		if dnsNamespacesOverlap(host, domain.Host) {
-			return ErrDomainConflict
+	parents := []string{host}
+	for i, c := range host {
+		if c == '.' {
+			parents = append(parents, host[i+1:])
 		}
+	}
+	overlap := builder.Or(builder.In("host", parents), builder.Like{"host", "%." + host})
+	if exists, err := db.GetEngine(ctx).Where(overlap).Exist(new(pages_model.Domain)); err != nil {
+		return err
+	} else if exists {
+		return ErrDomainConflict
 	}
 	return nil
 }

@@ -137,18 +137,13 @@ func RemoveInstance(ctx context.Context, instanceID int64) error {
 	if err != nil {
 		return fmt.Errorf("RemoveInstance: %w", err)
 	}
-	domains := make([]*pages_model.Domain, 0)
-	if err := db.GetEngine(ctx).Where("state = ?", pages_model.DomainStateReleasing).Find(&domains); err != nil {
+	var repoIDs []int64
+	if err := db.GetEngine(ctx).Table(new(pages_model.Domain)).Where("state = ?", pages_model.DomainStateReleasing).Distinct("repo_id").Find(&repoIDs); err != nil {
 		return fmt.Errorf("RemoveInstance: releasing domains: %w", err)
 	}
-	seen := make(map[int64]struct{}, len(domains))
-	for _, domain := range domains {
-		if _, ok := seen[domain.RepoID]; ok {
-			continue
-		}
-		seen[domain.RepoID] = struct{}{}
-		if err := ReleaseConfirmedDomains(ctx, domain.RepoID); err != nil {
-			return fmt.Errorf("RemoveInstance: release repo %d: %w", domain.RepoID, err)
+	for _, repoID := range repoIDs {
+		if err := ReleaseConfirmedDomains(ctx, repoID); err != nil {
+			return fmt.Errorf("RemoveInstance: release repo %d: %w", repoID, err)
 		}
 	}
 	return nil
@@ -216,10 +211,10 @@ func RegisterInstanceRootURL(ctx context.Context, instanceID int64, tokenHash, r
 				registered = instance
 				return nil
 			}
-			if err := checkInstanceRootConflict(ctx, host, instanceID); err != nil {
+			instance.RootURL = normalized
+			if err := checkDomainConflict(ctx, host, instance); err != nil {
 				return err
 			}
-			instance.RootURL = normalized
 			instance.RootUpdatedUnixNano = updated
 			if err := pages_model.UpdateInstance(ctx, instance); err != nil {
 				return err

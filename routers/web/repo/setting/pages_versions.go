@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 
 	actions_model "gitea.dev/models/actions"
@@ -17,7 +16,6 @@ import (
 	"gitea.dev/modules/log"
 	setting_module "gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
-	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 	"gitea.dev/services/context/upload"
@@ -59,56 +57,29 @@ func PagesUploadFormLimit(next http.Handler) http.Handler {
 }
 
 type pagesVersionView struct {
-	ID          int64
-	Digest      string
+	*pages_model.Version
 	ShortDigest string
-	Comment     string
-	KeepForever bool
-	Origin      string
 	OriginURL   string
-	CreatedUnix timeutil.TimeStamp
 	Current     bool
 }
 
-type pagesDeploymentTargetView struct {
-	URL        string
-	Status     string
-	StatusText string
-}
-
-type pagesInstanceDeploymentView struct {
-	RootURL string
-	Default pagesDeploymentTargetView
-	Custom  pagesDeploymentTargetView
-	Error   string
-}
-
-type pagesDeploymentView struct {
-	Status     string
-	StatusText string
-	Instances  []*pagesInstanceDeploymentView
-}
-
-func loadPagesVersionsData(ctx *context.Context) bool {
+// PagesVersions shows retained Pages versions and the archive upload control.
+func PagesVersions(ctx *context.Context) {
 	upload.AddUploadContext(ctx, "pages")
-	repoID := ctx.Repo.Repository.ID
-	site, hasSite, err := pages_model.GetSiteByRepoID(ctx, repoID)
+	repo := ctx.Repo.Repository
+	site, hasSite, err := pages_model.GetSiteByRepoID(ctx, repo.ID)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
-		return false
+		return
 	}
-	if !hasSite {
-		site = &pages_model.Site{RepoID: repoID, VersionRetentionCount: pages_model.DefaultVersionRetentionCount}
-	}
-
 	page := max(ctx.FormInt("page"), 1)
 	versions, total, err := pages_model.FindVersions(ctx, &pages_model.FindVersionOptions{
 		ListOptions: db.ListOptions{Page: page, PageSize: setting_module.UI.ExplorePagingNum},
-		RepoID:      repoID,
+		RepoID:      repo.ID,
 	})
 	if err != nil {
 		ctx.ServerErrorAuto(err)
-		return false
+		return
 	}
 	actionRunIDs := make([]int64, 0, len(versions))
 	for _, version := range versions {
@@ -116,61 +87,32 @@ func loadPagesVersionsData(ctx *context.Context) bool {
 			actionRunIDs = append(actionRunIDs, version.OriginActionRunID)
 		}
 	}
-	actionRuns, err := actions_model.GetRunsByRepoAndID(ctx, repoID, actionRunIDs)
+	actionRuns, err := actions_model.GetRunsByRepoAndID(ctx, repo.ID, actionRunIDs)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
-		return false
+		return
 	}
-	actionRunByID := make(map[int64]*actions_model.ActionRun, len(actionRuns))
+	runLinks := make(map[int64]string, len(actionRuns))
 	for _, run := range actionRuns {
-		actionRunByID[run.ID] = run
+		run.Repo = repo
+		runLinks[run.ID] = run.Link()
 	}
-	versionViews := make([]*pagesVersionView, 0, len(versions))
-	currentVersionOnPage := false
+	versionViews := make([]pagesVersionView, 0, len(versions))
 	for _, version := range versions {
-		view := &pagesVersionView{
-			ID: version.ID, Digest: version.TarGzSHA256, ShortDigest: util.TruncateStringBytes(version.TarGzSHA256, 12),
-			Comment: version.Comment, KeepForever: version.KeepForever,
-			Origin:      ctx.Locale.TrString("repo.settings.pages.versions.origin." + string(version.OriginType)),
-			CreatedUnix: version.CreatedUnix, Current: version.ID == site.CurrentVersionID,
-		}
-		if run := actionRunByID[version.OriginActionRunID]; run != nil {
-			view.OriginURL = ctx.Repo.RepoLink + "/actions/runs/" + strconv.FormatInt(run.ID, 10)
-		}
-		currentVersionOnPage = currentVersionOnPage || view.Current
-		versionViews = append(versionViews, view)
-	}
-	if currentVersionOnPage {
-		deployment, err := pages_service.GetCurrentDeploymentStatus(ctx, ctx.Repo.Repository)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return false
-		}
-		statusText := func(status pages_service.DeploymentStatus) string {
-			return ctx.Locale.TrString("repo.settings.pages.versions.deployment.status." + string(status))
-		}
-		deploymentView := &pagesDeploymentView{
-			Status: string(deployment.Status), StatusText: statusText(deployment.Status),
-			Instances: make([]*pagesInstanceDeploymentView, 0, len(deployment.Instances)),
-		}
-		for _, instance := range deployment.Instances {
-			view := &pagesInstanceDeploymentView{
-				RootURL: instance.RootURL,
-				Default: pagesDeploymentTargetView{
-					URL: instance.DefaultURL, Status: string(instance.DefaultStatus), StatusText: statusText(instance.DefaultStatus),
-				},
+		current := hasSite && site.CurrentVersionID == version.ID
+		if current {
+			targets, err := pages_service.GetDeploymentTargets(ctx, repo, site, version.TarGzSHA256)
+			if err != nil {
+				ctx.ServerErrorAuto(err)
+				return
 			}
-			if instance.CustomURL != "" {
-				view.Custom = pagesDeploymentTargetView{
-					URL: instance.CustomURL, Status: string(instance.CustomStatus), StatusText: statusText(instance.CustomStatus),
-				}
-			}
-			if instance.ErrorCode != "" {
-				view.Error = ctx.Locale.TrString("repo.settings.pages.error." + string(instance.ErrorCode))
-			}
-			deploymentView.Instances = append(deploymentView.Instances, view)
+			ctx.Data["PagesCurrentSite"] = site
+			ctx.Data["PagesDeploymentTargets"] = targets
 		}
-		ctx.Data["PagesCurrentDeployment"] = deploymentView
+		versionViews = append(versionViews, pagesVersionView{
+			Version: version, ShortDigest: util.TruncateStringBytes(version.TarGzSHA256, 12),
+			OriginURL: runLinks[version.OriginActionRunID], Current: current,
+		})
 	}
 
 	ctx.Data["Title"] = ctx.Tr("repo.settings.pages.versions.title")
@@ -183,14 +125,6 @@ func loadPagesVersionsData(ctx *context.Context) bool {
 		PerPageLimit(setting_module.UI.ExplorePagingNum).
 		CurPage(page).
 		Build()
-	return true
-}
-
-// PagesVersions shows retained Pages versions and the archive upload control.
-func PagesVersions(ctx *context.Context) {
-	if !loadPagesVersionsData(ctx) {
-		return
-	}
 	ctx.HTML(http.StatusOK, tplPagesVersions)
 }
 

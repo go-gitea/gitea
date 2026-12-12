@@ -4,13 +4,12 @@ import {DropzoneCustomEventUploadDone, initDropzone} from './dropzone.ts';
 
 export function initRepoPagesSettings(elRoot: HTMLElement) {
   const sourceSelect = elRoot.querySelector<HTMLSelectElement>('#pages-source-type')!;
+  const panels = elRoot.querySelectorAll<HTMLFieldSetElement>('[data-pages-source-panel]');
   const updatePanels = () => {
-    for (const panel of elRoot.querySelectorAll<HTMLElement>('[data-pages-source-panel]')) {
+    for (const panel of panels) {
       const active = panel.getAttribute('data-pages-source-panel') === sourceSelect.value;
       toggleElem(panel, active);
-      for (const control of panel.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>('input, select, textarea, button')) {
-        control.disabled = !active;
-      }
+      panel.disabled = !active;
     }
   };
   sourceSelect.addEventListener('change', updatePanels);

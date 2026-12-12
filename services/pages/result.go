@@ -7,12 +7,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"gitea.dev/models/db"
 	pages_model "gitea.dev/models/pages"
 	pages_content "gitea.dev/modules/pages"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
+
+	"xorm.io/builder"
 )
 
 var ErrInvalidResult = util.NewInvalidArgumentErrorf("invalid Pages instance result")
@@ -30,16 +33,14 @@ type ResultRequest struct {
 }
 
 func isValidInstanceResult(result ResultRequest) bool {
-	if result.RepoID <= 0 || result.AppliedPagesUpdatedUnixNano <= 0 || result.AppliedRootUpdatedUnixNano <= 0 || len(result.ErrorCode) > 64 {
+	if result.RepoID <= 0 || result.AppliedPagesUpdatedUnixNano <= 0 || result.AppliedRootUpdatedUnixNano <= 0 {
 		return false
 	}
 	if !result.ConfigApplied && (result.DefaultPublished || result.CustomPublished) {
 		return false
 	}
-	if result.ActualTarGzSHA256 != "" {
-		if _, err := pages_content.ContentRelativePath(result.RepoID, result.ActualTarGzSHA256); err != nil {
-			return false
-		}
+	if result.ActualTarGzSHA256 != "" && !pages_content.IsValidDigest(result.ActualTarGzSHA256) {
+		return false
 	}
 	switch result.ErrorCode {
 	case "", pages_model.InstanceErrorCertificatePending, pages_model.InstanceErrorContentDownloadFailed,
@@ -96,30 +97,29 @@ func storeInstanceResult(ctx context.Context, instanceID int64, tokenHash string
 		if !has || site.PagesUpdatedUnixNano != result.AppliedPagesUpdatedUnixNano {
 			return ErrStateChanged
 		}
-		currentVersion, hasCurrentVersion, err := pages_model.GetCurrentVersion(ctx, site)
-		if err != nil {
-			return err
-		}
-		if (result.DefaultPublished || result.CustomPublished) &&
-			(site.Deleted || !site.Enabled || !hasCurrentVersion || result.ActualTarGzSHA256 != currentVersion.TarGzSHA256) {
-			return fmt.Errorf("AcceptInstanceResult: %w: published content does not match current content", ErrInvalidResult)
-		}
-		domains, err := pages_model.ListDomainsByRepoID(ctx, result.RepoID)
-		if err != nil {
-			return err
-		}
-		active, releasing := false, false
-		for _, domain := range domains {
-			active = active || domain.State == pages_model.DomainStateActive
-			releasing = releasing || domain.State == pages_model.DomainStateReleasing
-		}
-		if site.Deleted {
-			if !releasing {
-				return nil
+		if result.DefaultPublished || result.CustomPublished {
+			version, has, err := pages_model.GetCurrentVersion(ctx, site)
+			if err != nil {
+				return err
+			}
+			if site.Deleted || !site.Enabled || !has || result.ActualTarGzSHA256 != version.TarGzSHA256 {
+				return fmt.Errorf("%w: published content does not match current content", ErrInvalidResult)
 			}
 		}
-		if (active || releasing) && result.AppliedRequireGiteaTXTRecord != setting.Pages.RequireGiteaTXTRecord {
-			return ErrStateChanged
+		var states []pages_model.DomainState
+		if err := db.GetEngine(ctx).Table(new(pages_model.Domain)).Where("repo_id = ?", result.RepoID).Cols("state").Find(&states); err != nil {
+			return err
+		}
+		releasing := slices.Contains(states, pages_model.DomainStateReleasing)
+		if site.Deleted && !releasing {
+			return nil
+		}
+		if slices.Contains(states, pages_model.DomainStateActive) {
+			if result.AppliedRequireGiteaTXTRecord != setting.Pages.RequireGiteaTXTRecord {
+				return ErrStateChanged
+			}
+		} else if result.CustomPublished {
+			return fmt.Errorf("%w: no active custom domain", ErrInvalidResult)
 		}
 		_, hasResult, err := pages_model.GetInstanceResult(ctx, instanceID, result.RepoID)
 		if err != nil {
@@ -158,67 +158,38 @@ func ReleaseConfirmedDomains(ctx context.Context, repoID int64) error {
 		defer stateClock.Unlock()
 		return db.WithTx(ctx, func(ctx context.Context) error {
 			site, has, err := pages_model.GetSiteByRepoID(ctx, repoID)
+			if err != nil || !has {
+				return err
+			}
+			releasing := builder.Eq{"repo_id": repoID, "state": pages_model.DomainStateReleasing}
+			if exists, err := db.GetEngine(ctx).Where(releasing).Exist(new(pages_model.Domain)); err != nil || !exists {
+				return err
+			}
+			deployments, err := pages_model.ListInstanceDeployments(ctx, site)
 			if err != nil {
 				return err
 			}
-			if !has {
-				return nil
-			}
-			domains, err := pages_model.ListDomainsByRepoID(ctx, repoID)
-			if err != nil {
-				return err
-			}
-			releasing := make([]*pages_model.Domain, 0, len(domains))
-			for _, domain := range domains {
-				if domain.State == pages_model.DomainStateReleasing {
-					releasing = append(releasing, domain)
-				}
-			}
-			if len(releasing) == 0 {
-				return nil
-			}
-			instances, err := pages_model.ListInstances(ctx)
-			if err != nil {
-				return err
-			}
-			results, err := pages_model.ListInstanceResultsByRepoID(ctx, repoID)
-			if err != nil {
-				return err
-			}
-			resultByInstance := make(map[int64]*pages_model.InstanceResult, len(results))
-			for _, result := range results {
-				resultByInstance[result.InstanceID] = result
-			}
-			for _, instance := range instances {
-				if instance.RootURL == "" {
-					continue
-				}
-				report := resultByInstance[instance.ID]
-				if report == nil || !report.ConfigApplied || report.AppliedPagesUpdatedUnixNano != site.PagesUpdatedUnixNano ||
-					report.AppliedRootUpdatedUnixNano != instance.RootUpdatedUnixNano ||
-					report.AppliedRequireGiteaTXTRecord != setting.Pages.RequireGiteaTXTRecord {
+			for _, deployment := range deployments {
+				// TXT policy governs the new binding, not withdrawal of the old route.
+				if !deployment.Result.ConfigApplied {
 					return nil
 				}
 			}
-			for _, domain := range releasing {
-				if err := pages_model.DeleteDomainByID(ctx, domain.ID); err != nil {
-					return err
-				}
+			if _, err := db.GetEngine(ctx).Where(releasing).Delete(new(pages_model.Domain)); err != nil {
+				return err
 			}
-			if site.Deleted {
-				updated, err := nextStateTime(ctx)
-				if err == nil {
-					site.PagesUpdatedUnixNano = updated
-					err = pages_model.UpdateSite(ctx, site)
-				}
-				if err != nil {
-					return err
-				}
-				if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(new(pages_model.InstanceResult)); err != nil {
-					return err
-				}
+			if !site.Deleted {
+				return nil
 			}
-			return nil
+			site.PagesUpdatedUnixNano, err = nextStateTime(ctx)
+			if err != nil {
+				return err
+			}
+			if err := pages_model.UpdateSite(ctx, site); err != nil {
+				return err
+			}
+			_, err = db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(new(pages_model.InstanceResult))
+			return err
 		})
 	})
 }

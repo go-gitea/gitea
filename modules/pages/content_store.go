@@ -20,39 +20,34 @@ import (
 // ErrInvalidContentKey reports an invalid repository ID or digest.
 var ErrInvalidContentKey = errors.New("invalid Pages content key")
 
+// IsValidDigest reports whether digest is a lowercase SHA-256 hex string.
+func IsValidDigest(digest string) bool {
+	if len(digest) != sha256.Size*2 || digest != strings.ToLower(digest) {
+		return false
+	}
+	var decoded [sha256.Size]byte
+	_, err := hex.Decode(decoded[:], []byte(digest))
+	return err == nil
+}
+
 // ContentRelativePath returns the stable object path for a repository and content digest.
 func ContentRelativePath(repoID int64, digest string) (string, error) {
-	if repoID <= 0 || len(digest) != 64 || digest != strings.ToLower(digest) {
-		return "", ErrInvalidContentKey
-	}
-	var decoded [32]byte
-	if _, err := hex.Decode(decoded[:], []byte(digest)); err != nil {
+	if repoID <= 0 || !IsValidDigest(digest) {
 		return "", ErrInvalidContentKey
 	}
 	return path.Join(digest[:2], digest[2:4], strconv.FormatInt(repoID, 10), digest+".tar.gz"), nil
 }
 
-// ParseContentRelativePath validates and decodes an object path produced by
-// ContentRelativePath. Storage maintenance uses it to relate an object to the one
-// current digest recorded for its repository without trusting arbitrary path
-// components as database identifiers.
+// ParseContentRelativePath decodes a stored object path for version cleanup.
 func ParseContentRelativePath(objectPath string) (repoID int64, digest string, ok bool) {
 	clean := path.Clean(strings.TrimPrefix(objectPath, "/"))
 	parts := strings.Split(clean, "/")
-	if len(parts) != 4 || len(parts[0]) != 2 || len(parts[1]) != 2 || !strings.HasSuffix(parts[3], ".tar.gz") {
+	if len(parts) != 4 {
 		return 0, "", false
 	}
 	digest = strings.TrimSuffix(parts[3], ".tar.gz")
-	if len(digest) != 64 || digest != strings.ToLower(digest) {
-		return 0, "", false
-	}
-	var decoded [sha256.Size]byte
-	if _, err := hex.Decode(decoded[:], []byte(digest)); err != nil {
-		return 0, "", false
-	}
-	var err error
-	repoID, err = strconv.ParseInt(parts[2], 10, 64)
-	if err != nil || repoID <= 0 {
+	repoID, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil {
 		return 0, "", false
 	}
 	canonical, err := ContentRelativePath(repoID, digest)

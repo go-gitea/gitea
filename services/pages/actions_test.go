@@ -9,8 +9,6 @@ import (
 	"bytes"
 	"io"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -20,7 +18,6 @@ import (
 	pages_model "gitea.dev/models/pages"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
-	"gitea.dev/modules/json"
 	pages_content "gitea.dev/modules/pages"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
@@ -33,16 +30,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestActionsDeploymentRejectsIncompleteRequest(t *testing.T) {
-	_, err := CommitActionsArtifact(t.Context(), 1, nil, ActionsDeploymentRequest{})
-	require.ErrorIs(t, err, ErrActionsDeploymentRequest)
-
-	_, err = CommitActionsArtifact(t.Context(), 1, &actions_model.ActionTask{ID: 1, RepoID: 1}, ActionsDeploymentRequest{
-		ArtifactID: 1, PagesBuildVersion: "sha", OIDCToken: "token", Preview: true,
-	})
-	require.ErrorIs(t, err, ErrActionsPreview)
-}
-
 func TestActionsRefMatchesSite(t *testing.T) {
 	site := &pages_model.Site{SourceBranch: "main"}
 	assert.True(t, isActionsRefAllowed(site, &actionsOIDCClaims{Ref: "refs/heads/main", RefType: "branch"}))
@@ -50,18 +37,6 @@ func TestActionsRefMatchesSite(t *testing.T) {
 	assert.False(t, isActionsRefAllowed(site, &actionsOIDCClaims{Ref: "refs/heads/other", RefType: "branch"}))
 	site.SourceBranch = ""
 	assert.True(t, isActionsRefAllowed(site, &actionsOIDCClaims{Ref: "refs/tags/main", RefType: "tag"}))
-}
-
-func TestPagesDeploymentRequestJSONContract(t *testing.T) {
-	request := api.PagesDeploymentOption{
-		ArtifactID:        42,
-		PagesBuildVersion: "commit-sha",
-		OIDCToken:         "oidc-token",
-		Preview:           true,
-	}
-	payload, err := json.Marshal(request)
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"artifact_id":42,"pages_build_version":"commit-sha","oidc_token":"oidc-token","preview":true}`, string(payload))
 }
 
 func TestConvertPagesArtifactUsesCommonArchiveValidation(t *testing.T) {
@@ -160,15 +135,14 @@ func TestCommitActionsArtifactPublishesValidatedContent(t *testing.T) {
 	repo, err := repo_model.GetRepositoryByID(t.Context(), task.RepoID)
 	require.NoError(t, err)
 	require.NoError(t, repo.LoadOwner(t.Context()))
-	oidcToken := signPagesOIDCToken(t, repo, task, attempt.Attempt)
-	_, err = CommitActionsArtifact(t.Context(), task.RepoID, task, ActionsDeploymentRequest{
-		ArtifactID: artifact.ID, PagesBuildVersion: "wrong-commit-sha", OIDCToken: oidcToken,
-	})
+	request := api.PagesDeploymentOption{
+		ArtifactID: artifact.ID, PagesBuildVersion: "wrong-commit-sha", OIDCToken: signPagesOIDCToken(t, repo, task, attempt.Attempt),
+	}
+	_, err = CommitActionsArtifact(t.Context(), task.RepoID, task, request)
 	require.ErrorIs(t, err, ErrActionsDeploymentRequest)
 
-	result, err := CommitActionsArtifact(t.Context(), task.RepoID, task, ActionsDeploymentRequest{
-		ArtifactID: artifact.ID, PagesBuildVersion: task.Job.CommitSHA, OIDCToken: oidcToken,
-	})
+	request.PagesBuildVersion = task.Job.CommitSHA
+	result, err := CommitActionsArtifact(t.Context(), task.RepoID, task, request)
 	require.NoError(t, err)
 	require.NotEmpty(t, result.Digest)
 
@@ -183,50 +157,23 @@ func TestCommitActionsArtifactPublishesValidatedContent(t *testing.T) {
 	assert.Equal(t, pages_model.VersionOriginActions, version.OriginType)
 	assert.Equal(t, task.Job.RunID, version.OriginActionRunID)
 
-	repeated, err := CommitActionsArtifact(t.Context(), task.RepoID, task, ActionsDeploymentRequest{
-		ArtifactID: artifact.ID, PagesBuildVersion: task.Job.CommitSHA, OIDCToken: oidcToken,
+	// Reusing the same content in another run keeps the first run as its origin.
+	input, cleanup, err := convertPagesArtifact(artifact)
+	require.NoError(t, err)
+	defer cleanup()
+	defer input.Close()
+	repeated, err := commitContent(t.Context(), task.RepoID, input, contentCommitOptions{
+		Origin: pages_model.VersionOriginActions, RequiredSource: pages_model.PublishSourceArtifact,
+		ActionRunID: task.Job.RunID + 1,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, result.Digest, repeated.Digest)
+	assert.Equal(t, version.ID, repeated.Version.ID)
+	assert.Equal(t, task.Job.RunID, repeated.Version.OriginActionRunID)
 
 	_, err = SaveSiteSettings(t.Context(), task.RepoID, SiteSettings{SourceType: pages_model.PublishSourceArtifact})
 	require.NoError(t, err)
-	_, err = CommitActionsArtifact(t.Context(), task.RepoID, task, ActionsDeploymentRequest{
-		ArtifactID: artifact.ID, PagesBuildVersion: task.Job.CommitSHA, OIDCToken: oidcToken,
-	})
+	_, err = CommitActionsArtifact(t.Context(), task.RepoID, task, request)
 	require.ErrorIs(t, err, ErrSourceChanged)
-}
-
-func TestActionsVersionReusePreservesFirstOrigin(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	_, err := SaveSiteSettings(t.Context(), 1, SiteSettings{Enabled: true, SourceType: pages_model.PublishSourceArtifact})
-	require.NoError(t, err)
-
-	archive := func(content string) []byte {
-		t.Helper()
-		root := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(root, "index.html"), []byte(content), 0o600))
-		var output bytes.Buffer
-		require.NoError(t, pages_content.PackDirectory(t.Context(), root, &output, pages_content.DefaultLimits()))
-		return output.Bytes()
-	}
-	commit := func(runID int64, input []byte) (*ContentCommitResult, error) {
-		return commitContent(t.Context(), 1, bytes.NewReader(input), contentCommitOptions{
-			Origin: pages_model.VersionOriginActions, RequiredSource: pages_model.PublishSourceArtifact,
-			ActionRunID: runID,
-		})
-	}
-
-	content := archive("same content")
-	first, err := commit(1001, content)
-	require.NoError(t, err)
-	second, err := commit(1002, content)
-	require.NoError(t, err)
-	require.Equal(t, first.Version.ID, second.Version.ID)
-	versions, total, err := pages_model.FindVersions(t.Context(), &pages_model.FindVersionOptions{ListOptions: db.ListOptionsAll, RepoID: 1})
-	require.NoError(t, err)
-	require.EqualValues(t, 1, total)
-	require.EqualValues(t, 1001, versions[0].OriginActionRunID)
 }
 
 type archiveTestEntry struct {

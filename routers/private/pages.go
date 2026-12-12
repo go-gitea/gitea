@@ -184,11 +184,7 @@ func listPages(ctx *gitea_context.PrivateContext, full bool) {
 func downloadPagesContent(ctx *gitea_context.PrivateContext) {
 	repoID, err := strconv.ParseInt(ctx.PathParam("repo-id"), 10, 64)
 	digest := ctx.PathParam("sha256")
-	if err != nil || repoID <= 0 {
-		writePagesError(ctx, http.StatusBadRequest, "invalid_content_key")
-		return
-	}
-	if _, err := pages_content.ContentRelativePath(repoID, digest); err != nil {
+	if err != nil || repoID <= 0 || !pages_content.IsValidDigest(digest) {
 		writePagesError(ctx, http.StatusBadRequest, "invalid_content_key")
 		return
 	}
@@ -198,7 +194,7 @@ func downloadPagesContent(ctx *gitea_context.PrivateContext) {
 		case errors.Is(err, util.ErrNotExist):
 			writePagesError(ctx, http.StatusNotFound, "pages_content_not_found")
 		case errors.Is(err, pages_service.ErrStateChanged):
-			writePagesError(ctx, http.StatusConflict, "pages_state_changed")
+			writePagesError(ctx, http.StatusConflict, "state_changed")
 		default:
 			log.Error("Download Pages content: %v", err)
 			writePagesError(ctx, http.StatusServiceUnavailable, "pages_content_unavailable")

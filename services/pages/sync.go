@@ -118,40 +118,36 @@ func ListSitesForSync(ctx context.Context, instance *pages_model.Instance, opts 
 }
 
 func listSyncSitePage(ctx context.Context, opts SyncOptions, until int64) ([]*pages_model.Site, bool, error) {
-	rows := make([]*pages_model.Site, 0, (opts.Limit+1)*2)
-	if opts.Full {
-		// Live rows and deletion rows use different indexes, so each query stays bounded.
-		live := make([]*pages_model.Site, 0, opts.Limit+1)
-		query := db.GetEngine(ctx).Where("deleted = ? AND pages_updated_unix_nano <= ?", false, until)
+	queryPage := func(condition string, args ...any) ([]*pages_model.Site, error) {
+		query := db.GetEngine(ctx).Where("pages_updated_unix_nano <= ?", until).And(condition, args...)
 		if opts.AfterTime > 0 {
 			query = query.And("(pages_updated_unix_nano > ? OR (pages_updated_unix_nano = ? AND repo_id > ?))", opts.AfterTime, opts.AfterTime, opts.AfterRepo)
 		}
-		if err := query.Asc("pages_updated_unix_nano", "repo_id").Limit(opts.Limit + 1).Find(&live); err != nil {
+		var sites []*pages_model.Site
+		err := query.Asc("pages_updated_unix_nano", "repo_id").Limit(opts.Limit + 1).Find(&sites)
+		return sites, err
+	}
+	var rows []*pages_model.Site
+	var err error
+	if opts.Full {
+		// Separate queries keep both index scans bounded by the page size.
+		rows, err = queryPage("deleted = ?", false)
+		if err != nil {
 			return nil, false, fmt.Errorf("listSyncSitePage: live sites: %w", err)
 		}
-		rows = append(rows, live...)
-
-		deleting := make([]*pages_model.Site, 0, opts.Limit+1)
-		query = db.GetEngine(ctx).Where("deleted = ? AND pages_updated_unix_nano <= ? AND EXISTS (SELECT 1 FROM pages_domain WHERE pages_domain.repo_id = pages_site.repo_id AND pages_domain.state = ?)", true, until, pages_model.DomainStateReleasing)
-		if opts.AfterTime > 0 {
-			query = query.And("(pages_updated_unix_nano > ? OR (pages_updated_unix_nano = ? AND repo_id > ?))", opts.AfterTime, opts.AfterTime, opts.AfterRepo)
-		}
-		if err := query.Asc("pages_updated_unix_nano", "repo_id").Limit(opts.Limit + 1).Find(&deleting); err != nil {
+		deleting, err := queryPage("deleted = ? AND EXISTS (SELECT 1 FROM pages_domain WHERE pages_domain.repo_id = pages_site.repo_id AND pages_domain.state = ?)", true, pages_model.DomainStateReleasing)
+		if err != nil {
 			return nil, false, fmt.Errorf("listSyncSitePage: deleting sites: %w", err)
 		}
-		rows = append(rows, deleting...)
-		slices.SortFunc(rows, func(a, b *pages_model.Site) int {
-			if a.PagesUpdatedUnixNano != b.PagesUpdatedUnixNano {
-				return cmp.Compare(a.PagesUpdatedUnixNano, b.PagesUpdatedUnixNano)
-			}
-			return cmp.Compare(a.RepoID, b.RepoID)
-		})
-	} else {
-		query := db.GetEngine(ctx).Where("pages_updated_unix_nano > ? AND pages_updated_unix_nano <= ?", opts.Since, until)
-		if opts.AfterTime > 0 {
-			query = query.And("(pages_updated_unix_nano > ? OR (pages_updated_unix_nano = ? AND repo_id > ?))", opts.AfterTime, opts.AfterTime, opts.AfterRepo)
+		if len(deleting) > 0 {
+			rows = append(rows, deleting...)
+			slices.SortFunc(rows, func(a, b *pages_model.Site) int {
+				return cmp.Or(cmp.Compare(a.PagesUpdatedUnixNano, b.PagesUpdatedUnixNano), cmp.Compare(a.RepoID, b.RepoID))
+			})
 		}
-		if err := query.Asc("pages_updated_unix_nano", "repo_id").Limit(opts.Limit + 1).Find(&rows); err != nil {
+	} else {
+		rows, err = queryPage("pages_updated_unix_nano > ?", opts.Since)
+		if err != nil {
 			return nil, false, fmt.Errorf("listSyncSitePage: updated sites: %w", err)
 		}
 	}
@@ -198,13 +194,9 @@ func buildSyncSiteRecords(ctx context.Context, sites []*pages_model.Site) ([]Sit
 		}
 		domainByRepo[domain.RepoID] = domain
 	}
-	versions, err := pages_model.GetVersionsByIDs(ctx, versionIDs)
+	versionByID, err := pages_model.GetVersionsMapByIDs(ctx, versionIDs)
 	if err != nil {
 		return nil, fmt.Errorf("buildSyncSiteRecords: current versions: %w", err)
-	}
-	versionByID := make(map[int64]*pages_model.Version, len(versions))
-	for _, version := range versions {
-		versionByID[version.ID] = version
 	}
 
 	records := make([]SiteRecord, 0, len(sites))
@@ -226,7 +218,7 @@ func buildSyncSiteRecords(ctx context.Context, sites []*pages_model.Site) ([]Sit
 			if domain := domainByRepo[site.RepoID]; domain != nil {
 				record.CustomDomain = &DomainRecord{
 					ID: domain.ID, Host: domain.Host, TXTToken: domain.TXTToken,
-					TXTResult: domain.TXTResult, TXTLastSuccessUnixNano: domain.TXTLastSuccessUnixNano,
+					TXTResult: domain.TXTResult, TXTLastSuccessUnixNano: int64(domain.TXTLastSuccessUnixNano),
 				}
 			}
 		}

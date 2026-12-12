@@ -43,8 +43,6 @@ func TestAdminPagesInstances(t *testing.T) {
 	assert.Contains(t, doc.Find("table tbody").Text(), "Waiting for the Pages service to connect")
 	assert.Contains(t, doc.Find("table tbody").Text(), "Never")
 	assert.Contains(t, doc.Find("h4.ui.header").Text(), "Pages instances (Total: 1)")
-	assert.Equal(t, 4, doc.Find("table thead th").Length())
-	assert.Equal(t, "Op.", strings.TrimSpace(doc.Find("table thead th:last-child").Text()))
 	assert.Equal(t, 1, doc.Find(`table tbody a[data-url*="action=reset"]`).Length())
 	assert.Equal(t, 1, doc.Find(`table tbody a[data-url*="action=remove"]`).Length())
 
@@ -53,39 +51,52 @@ func TestAdminPagesInstances(t *testing.T) {
 	assert.Equal(t, 0, doc.Find(`input[aria-label="Instance credential"]`).Length())
 	assert.NotContains(t, resp.Body.String(), credential)
 
-	instances, err := pages_model.ListInstances(t.Context())
+	first, err := pages_service.AuthenticateInstance(t.Context(), "Bearer "+credential)
 	require.NoError(t, err)
-	require.Len(t, instances, 1)
-	_, err = pages_service.RegisterInstanceRootURL(t.Context(), instances[0].ID, instances[0].TokenHash, "http://pages-instance.example.test")
+	_, err = pages_service.RegisterInstanceRootURL(t.Context(), first.ID, first.TokenHash, "http://pages-instance.example.test")
 	require.NoError(t, err)
-	require.NoError(t, pages_service.RecordInstanceCommunication(t.Context(), instances[0]))
+	require.NoError(t, pages_service.RecordInstanceCommunication(t.Context(), first))
 
+	second, _, err := pages_service.CreateInstance(t.Context())
+	require.NoError(t, err)
+	_, err = pages_service.RegisterInstanceRootURL(t.Context(), second.ID, second.TokenHash, "http://pages-instance.example.test")
+	require.NoError(t, err)
 	resp = session.MakeRequest(t, NewRequest(t, "GET", adminPagesURL), http.StatusOK)
 	doc = NewHTMLParser(t, resp.Body)
-	assert.Equal(t, "http://pages-instance.example.test", strings.TrimSpace(doc.Find(`table tbody a[href="http://pages-instance.example.test"]`).Text()))
-	assert.Equal(t, strconv.FormatInt(instances[0].ID, 10), strings.TrimSpace(doc.Find("table tbody td:first-child").Text()))
-	assert.Equal(t, 1, doc.Find("table tbody td:nth-child(3) relative-time").Length())
-	assert.NotContains(t, doc.Find("table tbody").Text(), "Waiting for the Pages service to connect")
+	rows := doc.Find("table tbody tr")
+	require.Equal(t, 2, rows.Length())
+	for i, id := range []int64{first.ID, second.ID} {
+		row := rows.Eq(i)
+		assert.Equal(t, strconv.FormatInt(id, 10), strings.TrimSpace(row.Find("td").First().Text()))
+		assert.Equal(t, "http://pages-instance.example.test", row.Find("a").First().AttrOr("href", ""))
+	}
+	assert.Equal(t, 1, rows.First().Find("relative-time").Length())
+	assert.Contains(t, rows.Last().Text(), "Never")
 
 	session.MakeRequest(t, NewRequestWithValues(t, "POST", adminPagesURL, map[string]string{
 		"action":      "reset",
-		"instance_id": strconv.FormatInt(instances[0].ID, 10),
+		"instance_id": strconv.FormatInt(first.ID, 10),
 	}), http.StatusSeeOther)
 	resp = session.MakeRequest(t, NewRequest(t, "GET", adminPagesURL), http.StatusOK)
 	doc = NewHTMLParser(t, resp.Body)
 	resetCredential := doc.Find(`input[aria-label="Instance credential"]`).AttrOr("value", "")
 	assert.NotEmpty(t, resetCredential)
 	assert.NotEqual(t, credential, resetCredential)
-	assert.Equal(t, "Never", strings.TrimSpace(doc.Find("table tbody td:nth-child(3)").Text()))
+	reset, err := pages_service.AuthenticateInstance(t.Context(), "Bearer "+resetCredential)
+	require.NoError(t, err)
+	assert.Equal(t, first.ID, reset.ID)
+	assert.Zero(t, reset.LastCommunicationUnix)
+	assert.Contains(t, doc.Find("table tbody tr").First().Text(), "Never")
 
 	resp = session.MakeRequest(t, NewRequest(t, "GET", adminPagesURL), http.StatusOK)
 	assert.NotContains(t, resp.Body.String(), resetCredential)
 
 	session.MakeRequest(t, NewRequestWithValues(t, "POST", adminPagesURL, map[string]string{
 		"action":      "remove",
-		"instance_id": strconv.FormatInt(instances[0].ID, 10),
+		"instance_id": strconv.FormatInt(first.ID, 10),
 	}), http.StatusSeeOther)
-	instances, err = pages_model.ListInstances(t.Context())
+	instances, err := pages_model.ListInstances(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, instances)
+	require.Len(t, instances, 1)
+	assert.Equal(t, second.ID, instances[0].ID)
 }

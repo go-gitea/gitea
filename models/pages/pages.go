@@ -6,11 +6,10 @@ package pages
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
-	"strings"
 
 	"gitea.dev/models/db"
+	pages_content "gitea.dev/modules/pages"
 	"gitea.dev/modules/timeutil"
 
 	"xorm.io/builder"
@@ -135,19 +134,21 @@ func (Instance) TableName() string { return "pages_instance" }
 
 // Domain stores a custom host and its Gitea TXT verification state.
 type Domain struct {
-	ID                     int64       `xorm:"pk autoincr"`
-	RepoID                 int64       `xorm:"NOT NULL INDEX(repo_state) INDEX(state_repo)"`
-	Host                   string      `xorm:"VARCHAR(253) NOT NULL UNIQUE"`
-	TXTToken               string      `xorm:"VARCHAR(64) NOT NULL"`
-	State                  DomainState `xorm:"VARCHAR(16) NOT NULL INDEX(repo_state) INDEX(state_repo)"`
-	TXTResult              TXTResult   `xorm:"VARCHAR(32) NOT NULL"`
-	TXTLastSuccessUnixNano int64       `xorm:"NOT NULL DEFAULT 0"`
-	TXTLastCheckUnix       int64       `xorm:"NOT NULL DEFAULT 0 INDEX(txt_last_check)"`
-	CreatedUnixNano        int64       `xorm:"NOT NULL"`
+	ID                     int64                  `xorm:"pk autoincr"`
+	RepoID                 int64                  `xorm:"NOT NULL INDEX(repo_state) INDEX(state_repo)"`
+	Host                   string                 `xorm:"VARCHAR(253) NOT NULL UNIQUE"`
+	TXTToken               string                 `xorm:"VARCHAR(64) NOT NULL"`
+	State                  DomainState            `xorm:"VARCHAR(16) NOT NULL INDEX(repo_state) INDEX(state_repo)"`
+	TXTResult              TXTResult              `xorm:"VARCHAR(32) NOT NULL"`
+	TXTLastSuccessUnixNano timeutil.TimeStampNano `xorm:"NOT NULL DEFAULT 0"`
+	TXTLastCheckUnix       timeutil.TimeStamp     `xorm:"NOT NULL DEFAULT 0 INDEX(txt_last_check)"`
+	CreatedUnixNano        int64                  `xorm:"NOT NULL"`
 }
 
 // TableName returns the database table name.
 func (Domain) TableName() string { return "pages_domain" }
+
+func (d *Domain) TXTName() string { return "_gitea-pages." + d.Host }
 
 // InstanceResult stores the latest accepted deployment result for one instance and repository.
 type InstanceResult struct {
@@ -203,9 +204,9 @@ func GetVersionByRepoIDAndDigest(ctx context.Context, repoID int64, digest strin
 	return db.Get[Version](ctx, builder.Eq{"repo_id": repoID, "tar_gz_sha256": digest})
 }
 
-// GetVersionsByIDs returns versions for a batch of current site pointers.
-func GetVersionsByIDs(ctx context.Context, ids []int64) ([]*Version, error) {
-	versions := make([]*Version, 0, len(ids))
+// GetVersionsMapByIDs returns versions for a batch of current site pointers.
+func GetVersionsMapByIDs(ctx context.Context, ids []int64) (map[int64]*Version, error) {
+	versions := make(map[int64]*Version, len(ids))
 	if len(ids) == 0 {
 		return versions, nil
 	}
@@ -230,11 +231,11 @@ func GetCurrentVersion(ctx context.Context, site *Site) (*Version, bool, error) 
 
 // InsertVersion creates a Pages version with an immutable content identity.
 func InsertVersion(ctx context.Context, version *Version) error {
-	if version == nil || version.ID != 0 || version.RepoID <= 0 || len(version.TarGzSHA256) != 64 ||
+	if version == nil || version.ID != 0 || version.RepoID <= 0 ||
 		version.OriginType != VersionOriginActions && version.OriginType != VersionOriginUpload && version.OriginType != VersionOriginBranch {
 		return errors.New("new Pages version is invalid")
 	}
-	if decoded, err := hex.DecodeString(version.TarGzSHA256); err != nil || len(decoded) != 32 || version.TarGzSHA256 != strings.ToLower(version.TarGzSHA256) {
+	if !pages_content.IsValidDigest(version.TarGzSHA256) {
 		return errors.New("new Pages version has an invalid digest")
 	}
 	return db.Insert(ctx, version)
@@ -300,10 +301,10 @@ func GetInstanceByID(ctx context.Context, id int64) (*Instance, bool, error) {
 	return db.GetByID[Instance](ctx, id)
 }
 
-// ListInstances returns all instances in ID order.
+// ListInstances returns instances in ID order without credential hashes.
 func ListInstances(ctx context.Context) ([]*Instance, error) {
 	instances := make([]*Instance, 0)
-	err := db.GetEngine(ctx).Asc("id").Find(&instances)
+	err := db.GetEngine(ctx).Asc("id").Omit("token_hash").Find(&instances)
 	return instances, err
 }
 
@@ -369,6 +370,13 @@ func UpdateDomain(ctx context.Context, domain *Domain) error {
 	return err
 }
 
+// MarkActiveDomainsReleasing keeps old hosts reserved until every instance confirms removal.
+func MarkActiveDomainsReleasing(ctx context.Context, repoID int64) error {
+	_, err := db.GetEngine(ctx).Where("repo_id = ? AND state = ?", repoID, DomainStateActive).
+		Cols("state").Update(&Domain{State: DomainStateReleasing})
+	return err
+}
+
 // DeleteDomainByID removes a binding after all instances acknowledge its removal.
 func DeleteDomainByID(ctx context.Context, id int64) error {
 	_, err := db.DeleteByID[Domain](ctx, id)
@@ -380,11 +388,23 @@ func GetInstanceResult(ctx context.Context, instanceID, repoID int64) (*Instance
 	return db.Get[InstanceResult](ctx, builder.Eq{"instance_id": instanceID, "repo_id": repoID})
 }
 
-// ListInstanceResultsByRepoID returns all instance results for a repository.
-func ListInstanceResultsByRepoID(ctx context.Context, repoID int64) ([]*InstanceResult, error) {
-	results := make([]*InstanceResult, 0)
-	err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Asc("instance_id").Find(&results)
-	return results, err
+// InstanceDeployment pairs a registered instance with its current report.
+type InstanceDeployment struct {
+	ID      int64
+	RootURL string
+	Result  InstanceResult `xorm:"extends"`
+}
+
+// ListInstanceDeployments keeps instances without a matching report in the result.
+func ListInstanceDeployments(ctx context.Context, site *Site) ([]*InstanceDeployment, error) {
+	var deployments []*InstanceDeployment
+	err := db.GetEngine(ctx).Table("pages_instance").
+		Select("pages_instance.id, pages_instance.root_url, pages_instance_site.*").
+		Join("LEFT", "pages_instance_site", `pages_instance_site.instance_id = pages_instance.id
+			AND pages_instance_site.repo_id = ? AND pages_instance_site.applied_pages_updated_unix_nano = ?
+			AND pages_instance_site.applied_root_updated_unix_nano = pages_instance.root_updated_unix_nano`, site.RepoID, site.PagesUpdatedUnixNano).
+		Where("pages_instance.root_url <> ''").Asc("pages_instance.id").Find(&deployments)
+	return deployments, err
 }
 
 // InsertInstanceResult creates the current result for an instance and repository.

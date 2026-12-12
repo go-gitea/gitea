@@ -1,0 +1,25 @@
+<p>{{ctx.Locale.Tr (printf "repo.settings.pages.domain.txt.%s" .TXTResult)}}</p>
+{{if .TXTLastCheckUnix}}
+	<p>{{ctx.Locale.Tr "repo.settings.pages.domain.txt.last_check" (DateUtils.FullTime .TXTLastCheckUnix)}}</p>
+{{end}}
+{{if ne .TXTResult "valid"}}
+	{{if .TXTLastSuccessUnixNano}}
+		<p>{{ctx.Locale.Tr "repo.settings.pages.domain.txt.last_success_grace" (DateUtils.FullTime .TXTLastSuccessUnixNano)}}</p>
+	{{end}}
+	<div class="flex-relaxed-list tw-my-2">
+		<div>
+			<strong>{{ctx.Locale.Tr "repo.settings.pages.domain.txt.name"}}</strong>
+			<div class="flex-text-block">
+				<code class="tw-break-anywhere">{{.TXTName}}</code>
+				<button type="button" class="btn interact-fg tw-shrink-0" aria-label="{{ctx.Locale.Tr "copy"}}" data-clipboard-text="{{.TXTName}}" data-tooltip-content="{{ctx.Locale.Tr "copy"}}">{{svg "octicon-copy" 14}}</button>
+			</div>
+		</div>
+		<div>
+			<strong>{{ctx.Locale.Tr "repo.settings.pages.domain.txt.value"}}</strong>
+			<div class="flex-text-block">
+				<code class="tw-break-anywhere">{{.TXTToken}}</code>
+				<button type="button" class="btn interact-fg tw-shrink-0" aria-label="{{ctx.Locale.Tr "copy"}}" data-clipboard-text="{{.TXTToken}}" data-tooltip-content="{{ctx.Locale.Tr "copy"}}">{{svg "octicon-copy" 14}}</button>
+			</div>
+		</div>
+	</div>
+{{end}}

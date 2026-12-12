@@ -24,6 +24,7 @@ import (
 	pages_content "gitea.dev/modules/pages"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	actions_service "gitea.dev/services/actions"
@@ -37,15 +38,6 @@ var (
 	ErrActionsArtifact          = errors.New("Pages Actions artifact is unavailable")
 	ErrActionsPreview           = errors.New("Pages preview deployments are not supported")
 )
-
-// ActionsDeploymentRequest contains the inputs required to authenticate and
-// convert an Actions Pages artifact.
-type ActionsDeploymentRequest struct {
-	ArtifactID        int64
-	PagesBuildVersion string
-	OIDCToken         string
-	Preview           bool
-}
 
 type ActionsDeploymentResult struct {
 	Digest  string
@@ -74,7 +66,7 @@ type actionsOIDCClaims struct {
 
 // CommitActionsArtifact validates the authenticated Actions task and converts
 // its single artifact.tar ZIP member to the common Pages TAR.GZ object.
-func CommitActionsArtifact(ctx context.Context, repoID int64, task *actions_model.ActionTask, req ActionsDeploymentRequest) (*ActionsDeploymentResult, error) {
+func CommitActionsArtifact(ctx context.Context, repoID int64, task *actions_model.ActionTask, req api.PagesDeploymentOption) (*ActionsDeploymentResult, error) {
 	if repoID <= 0 || task == nil || task.ID <= 0 || req.ArtifactID <= 0 || req.PagesBuildVersion == "" || req.OIDCToken == "" {
 		return nil, ErrActionsDeploymentRequest
 	}
@@ -116,7 +108,7 @@ func CommitActionsArtifact(ctx context.Context, repoID int64, task *actions_mode
 	}, nil
 }
 
-func authorizeActionsDeployment(ctx context.Context, repoID int64, task *actions_model.ActionTask, req ActionsDeploymentRequest) (*repo_model.Repository, *actionsOIDCClaims, error) {
+func authorizeActionsDeployment(ctx context.Context, repoID int64, task *actions_model.ActionTask, req api.PagesDeploymentOption) (*repo_model.Repository, *actionsOIDCClaims, error) {
 	if task.RepoID != repoID || task.Status != actions_model.StatusRunning {
 		return nil, nil, ErrActionsDeploymentAuth
 	}
@@ -310,21 +302,32 @@ func verifyActionsOIDC(ctx context.Context, raw string, repo *repo_model.Reposit
 // GetActionsDeploymentStatus reports the current content status polled by
 // actions/deploy-pages.
 func GetActionsDeploymentStatus(ctx context.Context, repoID int64, digest string) (ActionsDeploymentStatus, error) {
-	if _, err := pages_content.ContentRelativePath(repoID, digest); err != nil {
+	if repoID <= 0 || !pages_content.IsValidDigest(digest) {
 		return "", ErrActionsDeploymentRequest
 	}
-	repo, err := repo_model.GetRepositoryByID(ctx, repoID)
+	site, has, err := pages_model.GetSiteByRepoID(ctx, repoID)
 	if err != nil {
 		return "", err
 	}
-	deployment, err := GetCurrentDeploymentStatus(ctx, repo)
+	if !has || site.Deleted {
+		return "", util.ErrNotExist
+	}
+	version, has, err := pages_model.GetCurrentVersion(ctx, site)
 	if err != nil {
 		return "", err
 	}
-	if deployment.TarGzSHA256 != digest || deployment.Status == DeploymentStatusDisabled {
+	if !site.Enabled || !has || version.TarGzSHA256 != digest {
 		return ActionsDeploymentStatusCancelled, nil
 	}
-	switch deployment.Status {
+	instances, err := pages_model.ListInstanceDeployments(ctx, site)
+	if err != nil {
+		return "", err
+	}
+	var status DeploymentStatus
+	for _, instance := range instances {
+		status = status.merge(resolveInstanceStatus(instance, digest, false).Status)
+	}
+	switch status {
 	case DeploymentStatusPublished:
 		return ActionsDeploymentStatusSuccess, nil
 	case DeploymentStatusFailed:

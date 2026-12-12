@@ -24,11 +24,11 @@ var ErrDomainBusy = errors.New("another Pages domain change is still pending")
 // AddDomain reserves one custom Host and returns its business TXT value.
 func AddDomain(ctx context.Context, repoID int64, rawHost string) (*pages_model.Domain, error) {
 	host, err := normalizeDomainName(rawHost)
-	if err != nil || len("_gitea-pages."+host) > 253 {
+	created := &pages_model.Domain{RepoID: repoID, Host: host, TXTResult: pages_model.TXTResultPending}
+	if err != nil || len(created.TXTName()) > 253 {
 		return nil, ErrInvalidAddress
 	}
-	token := generateToken()
-	var created *pages_model.Domain
+	created.TXTToken = generateToken()
 	err = withDomainLock(ctx, func(ctx context.Context) error {
 		return withStateChange(ctx, func(ctx context.Context, updated int64) error {
 			site, has, err := pages_model.GetSiteByRepoID(ctx, repoID)
@@ -47,7 +47,7 @@ func AddDomain(ctx context.Context, repoID int64, rawHost string) (*pages_model.
 				}
 				return ErrDomainConflict
 			}
-			if err := checkManagedDNSNamespaceConflict(ctx, host, 0); err != nil {
+			if err := checkDomainConflict(ctx, host, nil); err != nil {
 				return err
 			}
 			domains, err := pages_model.ListDomainsByRepoID(ctx, repoID)
@@ -62,20 +62,11 @@ func AddDomain(ctx context.Context, repoID int64, rawHost string) (*pages_model.
 			state := pages_model.DomainStatePending
 			if !setting.Pages.RequireGiteaTXTRecord {
 				state = pages_model.DomainStateActive
-				for _, existing := range domains {
-					if existing.State == pages_model.DomainStateActive {
-						existing.State = pages_model.DomainStateReleasing
-						if err := pages_model.UpdateDomain(ctx, existing); err != nil {
-							return err
-						}
-					}
+				if err := pages_model.MarkActiveDomainsReleasing(ctx, repoID); err != nil {
+					return err
 				}
 			}
-			created = &pages_model.Domain{
-				RepoID: repoID, Host: host, TXTToken: token,
-				State: state, TXTResult: pages_model.TXTResultPending,
-				CreatedUnixNano: updated,
-			}
+			created.State, created.CreatedUnixNano = state, updated
 			if err := pages_model.InsertDomain(ctx, created); err != nil {
 				return err
 			}
@@ -147,7 +138,7 @@ func VerifyDueDomains(ctx context.Context, limit int) error {
 	resolver := pagesTXTResolver()
 	var allErrors error
 	for _, domain := range domains {
-		if err := verifyDomain(ctx, domain.ID, resolver.LookupTXT); err != nil {
+		if err := verifyDomain(ctx, domain, resolver.LookupTXT); err != nil {
 			log.Warn("Pages TXT check for domain %d: %v", domain.ID, err)
 			allErrors = errors.Join(allErrors, fmt.Errorf("VerifyDueDomains: domain %d: %w", domain.ID, err))
 		}
@@ -183,35 +174,29 @@ func pagesTXTResolver() *net.Resolver {
 	return net.DefaultResolver
 }
 
-func verifyDomain(ctx context.Context, domainID int64, lookupTXT func(context.Context, string) ([]string, error)) error {
-	domain, has, err := pages_model.GetDomainByID(ctx, domainID)
-	if err != nil || !has || domain.State == pages_model.DomainStateReleasing {
-		return err
-	}
+func verifyDomain(ctx context.Context, domain *pages_model.Domain, lookupTXT func(context.Context, string) ([]string, error)) error {
 	requireTXT := setting.Pages.RequireGiteaTXTRecord
-	matched, lookupErr := false, error(nil)
+	var result pages_model.TXTResult
 	if requireTXT {
-		var records []string
 		lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		records, lookupErr = lookupTXT(lookupCtx, "_gitea-pages."+domain.Host)
+		records, err := lookupTXT(lookupCtx, domain.TXTName())
 		cancel()
-		matched = slices.Contains(records, domain.TXTToken)
+		dnsErr, _ := errors.AsType[*net.DNSError](err)
+		switch {
+		case err != nil && (dnsErr == nil || !dnsErr.IsNotFound):
+			result = pages_model.TXTResultTemporaryError
+		case slices.Contains(records, domain.TXTToken):
+			result = pages_model.TXTResultValid
+		default:
+			result = pages_model.TXTResultInvalid
+		}
 	}
-	activated, err := applyDomainVerification(ctx, domainID, requireTXT, matched, lookupErr)
-	if err != nil {
-		return err
-	}
-	if activated {
-		return ReleaseConfirmedDomains(ctx, domain.RepoID)
-	}
-	return nil
-}
 
-func applyDomainVerification(ctx context.Context, domainID int64, requireTXT, matched bool, lookupErr error) (bool, error) {
 	activated := false
 	err := withDomainLock(ctx, func(ctx context.Context) error {
 		return withStateChange(ctx, func(ctx context.Context, updated int64) error {
-			current, has, err := pages_model.GetDomainByID(ctx, domainID)
+			// The binding may have been removed while the DNS lookup was in progress.
+			current, has, err := pages_model.GetDomainByID(ctx, domain.ID)
 			if err != nil || !has || current.State == pages_model.DomainStateReleasing {
 				return err
 			}
@@ -219,45 +204,30 @@ func applyDomainVerification(ctx context.Context, domainID int64, requireTXT, ma
 			if err != nil || !has || site.Deleted {
 				return err
 			}
-			oldResult := current.TXTResult
-			oldEffective := domainPublishingEligible(current, requireTXT, updated)
-			wasPending := current.State == pages_model.DomainStatePending
+			previous := current.TXTResult
 			if requireTXT {
-				current.TXTLastCheckUnix = int64(timeutil.TimeStampNow())
-			}
-			switch {
-			case !requireTXT:
-			case matched:
-				current.TXTResult = pages_model.TXTResultValid
-				current.TXTLastSuccessUnixNano = updated
-			case lookupErr != nil && !isTXTRecordAbsent(lookupErr):
-				current.TXTResult = pages_model.TXTResultTemporaryError
-			default:
-				current.TXTResult = pages_model.TXTResultInvalid
-			}
-			if current.State == pages_model.DomainStatePending && (!requireTXT || matched) {
-				existing, err := pages_model.ListDomainsByRepoID(ctx, current.RepoID)
-				if err != nil {
-					return err
+				current.TXTLastCheckUnix = timeutil.TimeStampNow()
+				current.TXTResult = result
+				if result == pages_model.TXTResultValid {
+					current.TXTLastSuccessUnixNano = timeutil.TimeStampNano(updated)
 				}
-				for _, old := range existing {
-					if old.ID != current.ID && old.State == pages_model.DomainStateActive {
-						old.State = pages_model.DomainStateReleasing
-						if err := pages_model.UpdateDomain(ctx, old); err != nil {
-							return err
-						}
+			}
+			if current.State == pages_model.DomainStatePending {
+				if !requireTXT || result == pages_model.TXTResultValid {
+					if err := pages_model.MarkActiveDomainsReleasing(ctx, current.RepoID); err != nil {
+						return err
 					}
+					current.State = pages_model.DomainStateActive
+					activated = true
+				} else if updated-current.CreatedUnixNano >= int64(24*time.Hour) {
+					return pages_model.DeleteDomainByID(ctx, current.ID)
 				}
-				current.State = pages_model.DomainStateActive
-				activated = true
-			}
-			if current.State == pages_model.DomainStatePending && updated-current.CreatedUnixNano >= int64(24*time.Hour) {
-				return pages_model.DeleteDomainByID(ctx, current.ID)
 			}
 			if err := pages_model.UpdateDomain(ctx, current); err != nil {
 				return err
 			}
-			if current.State == pages_model.DomainStateActive && (oldResult != current.TXTResult || oldEffective != domainPublishingEligible(current, requireTXT, updated) || wasPending) {
+			// On failure Pages evaluates the grace period from the last successful check.
+			if activated || current.State == pages_model.DomainStateActive && previous != current.TXTResult {
 				site.PagesUpdatedUnixNano = updated
 				return pages_model.UpdateSite(ctx, site)
 			}
@@ -265,25 +235,10 @@ func applyDomainVerification(ctx context.Context, domainID int64, requireTXT, ma
 		})
 	})
 	if err != nil {
-		return false, fmt.Errorf("applyDomainVerification: %w", err)
+		return fmt.Errorf("verifyDomain: %w", err)
 	}
-	return activated, nil
-}
-
-func isTXTRecordAbsent(err error) bool {
-	var dnsErr *net.DNSError
-	return errors.As(err, &dnsErr) && dnsErr.IsNotFound
-}
-
-func domainPublishingEligible(domain *pages_model.Domain, requireTXT bool, now int64) bool {
-	if domain.State != pages_model.DomainStateActive {
-		return false
+	if activated {
+		return ReleaseConfirmedDomains(ctx, domain.RepoID)
 	}
-	if !requireTXT {
-		return true
-	}
-	if domain.TXTLastSuccessUnixNano == 0 || domain.TXTLastSuccessUnixNano > now {
-		return false
-	}
-	return domain.TXTResult == pages_model.TXTResultValid || now-domain.TXTLastSuccessUnixNano < int64(24*time.Hour)
+	return nil
 }
