@@ -258,6 +258,14 @@ func testViewFileInRepo(t *testing.T) {
 	assert.Equal(t, 0, repoTopics.Length())
 	assert.Equal(t, 0, repoSummary.Length())
 	assert.Equal(t, "30 B", fileSize)
+
+	require.NoError(t, git.ForceFastImport(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}).CodeStorageRepo(), []git.FastImportCommit{
+		{Ref: "refs/heads/links", Files: []git.FastImportFile{{Path: "README.md", Content: strings.Repeat("[](a)", 9)}}},
+	}))
+	defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 101)()
+	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src/branch/links/README.md"), http.StatusOK)
+	AssertHTMLElement(t, NewHTMLParser(t, resp.Body), ".file-not-rendered-prompt", true)
+	session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/rich_diff?path=README.md&after=links"), http.StatusRequestEntityTooLarge)
 }
 
 // TestBlameFileInRepo repo description, topics and summary should not be displayed when running blame on a file

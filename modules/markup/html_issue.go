@@ -10,6 +10,7 @@ import (
 
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/regexplru"
 	"gitea.dev/modules/templates/vars"
@@ -164,6 +165,9 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 			if err != nil {
 				// here we could just log the error and continue the rendering
 				log.Error("unable to expand template vars for ref %s, err: %v", ref.Issue, err)
+			}
+			if ctx.postProcessSize += int64(len(res)); ctx.postProcessSize > internal.MaxRenderedContentSize() {
+				return
 			}
 
 			link = createLink(ctx, res, refText, "ref-issue ref-external-issue")

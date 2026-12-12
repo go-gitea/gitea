@@ -383,3 +383,17 @@ func TestRegExp_shortLinkPattern(t *testing.T) {
 		assert.False(t, globalVars().shortLinkPattern.MatchString(testCase))
 	}
 }
+
+func TestPostProcessSizeLimit(t *testing.T) {
+	defer testModule.MockVariableValue(&setting.UI.MaxDisplayFileSize, 100)()
+	var out strings.Builder
+
+	ctx := NewTestRenderContext("/" + strings.Repeat("d", 100))
+	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat(`<a href="a"></a>`, 5)), &out), ErrRenderedContentTooLarge)
+	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(`<source srcset="`+strings.Repeat("a 1x, ", 40)+`">`), &out), ErrRenderedContentTooLarge)
+	assert.Less(t, ctx.postProcessSize, int64(400))
+	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat(">", 100)), &out), ErrRenderedContentTooLarge)
+	assert.Empty(t, out.String())
+	assert.NoError(t, postProcess(ctx, nil, strings.NewReader(`<picture><source srcset="a 1x, b 2x"></picture>`), &out))
+	assert.Contains(t, out.String(), `d/a 1x, /`)
+}

@@ -7,7 +7,33 @@ import (
 	"bytes"
 	"html/template"
 	"io"
+	"slices"
+
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 )
+
+var ErrRenderedContentTooLarge = util.ErrorWrap(util.ErrContentTooLarge, "rendered content too large")
+
+func MaxRenderedContentSize() int64 {
+	return setting.UI.MaxDisplayFileSize * 3
+}
+
+type LimitWriter struct {
+	Writer   io.Writer
+	size     int64
+	exceeded bool
+}
+
+func (w *LimitWriter) Write(data []byte) (int, error) {
+	if w.exceeded || int64(len(data)) > MaxRenderedContentSize()-w.size {
+		w.exceeded = true
+		return 0, ErrRenderedContentTooLarge
+	}
+	n, err := w.Writer.Write(data)
+	w.size += int64(n)
+	return n, err
+}
 
 type finalProcessor struct {
 	renderInternal *RenderInternal
@@ -15,42 +41,35 @@ type finalProcessor struct {
 
 	output io.Writer
 	buf    bytes.Buffer
+	limit  LimitWriter
 }
 
 func (p *finalProcessor) Write(data []byte) (int, error) {
-	p.buf.Write(data)
-	return len(data), nil
+	p.limit.Writer = &p.buf
+	return p.limit.Write(data)
 }
 
 func (p *finalProcessor) Close() error {
+	if p.limit.exceeded {
+		return ErrRenderedContentTooLarge
+	}
 	buf := p.buf.Bytes() // no streaming by design, detecting HTML needs the whole content
 	buf = bytes.ReplaceAll(buf, []byte(` data-attr-class="`+p.renderInternal.secureIDPrefix), []byte(` class="`))
 
-	tmp := bytes.TrimSpace(buf)
-	isLikelyHTML := len(tmp) != 0 && tmp[0] == '<' && tmp[len(tmp)-1] == '>' && bytes.Index(tmp, []byte(`</`)) > 0
-	if !isLikelyHTML {
-		// not HTML, write back directly
-		_, err := p.output.Write(buf)
-		return err
-	}
-
-	// add our extra head HTML into output
-	headBytes := []byte("<head>")
-	posHead := bytes.Index(buf, headBytes)
-	var part1, part2 []byte
-	if posHead >= 0 {
-		part1, part2 = buf[:posHead+len(headBytes)], buf[posHead+len(headBytes):]
-	} else {
-		part1, part2 = nil, buf
-	}
-	if len(part1) > 0 {
-		if _, err := p.output.Write(part1); err != nil {
-			return err
+	if p.extraHeadHTML != "" {
+		trimmed := bytes.TrimSpace(buf)
+		if len(trimmed) != 0 && trimmed[0] == '<' && trimmed[len(trimmed)-1] == '>' && bytes.Index(trimmed, []byte(`</`)) > 0 {
+			if int64(len(p.extraHeadHTML)) > MaxRenderedContentSize()-int64(len(buf)) {
+				return ErrRenderedContentTooLarge
+			}
+			const head = "<head>"
+			insertAt := 0
+			if pos := bytes.Index(buf, []byte(head)); pos >= 0 {
+				insertAt = pos + len(head)
+			}
+			buf = slices.Insert(buf, insertAt, []byte(p.extraHeadHTML)...)
 		}
 	}
-	if _, err := io.WriteString(p.output, string(p.extraHeadHTML)); err != nil {
-		return err
-	}
-	_, err := p.output.Write(part2)
+	_, err := p.output.Write(buf)
 	return err
 }

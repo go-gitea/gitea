@@ -101,10 +101,11 @@ func RenderMarkup(ctx *context.Base, ctxRepo *context.Repository, mode, text, ur
 	if err := markup.Render(rctx, strings.NewReader(text), ctx.Resp); err != nil {
 		if errors.Is(err, util.ErrInvalidArgument) {
 			ctx.HTTPError(http.StatusUnprocessableEntity, err.Error())
+		} else if errors.Is(err, markup.ErrRenderedContentTooLarge) {
+			ctx.HTTPError(http.StatusRequestEntityTooLarge, "content is too large to be rendered")
 		} else {
 			log.Error("RenderMarkup: %v", err)
 			ctx.HTTPError(http.StatusInternalServerError, "failed to render markup")
 		}
-		return
 	}
 }
