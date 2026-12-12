@@ -11,8 +11,11 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestEmailAddresses(t *testing.T) {
@@ -40,6 +43,12 @@ func TestEmailAddresses(t *testing.T) {
 		assert.True(t, isExist)
 		isExist, _ = user_model.IsEmailUsed(t.Context(), "user1234567890@example.com")
 		assert.False(t, isExist)
+	})
+
+	t.Run("ChangeInactivePrimaryEmail", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Service.NoReplyAddress, "NoReply.gitea.internal")()
+		assert.True(t, user_model.IsErrEmailAlreadyUsed(user_model.ChangeInactivePrimaryEmail(t.Context(), 9, "user9@example.com", "99999+not-exist-yet@NOREPLY.gitea.internal")))
+		assert.ErrorIs(t, user_model.ChangeInactivePrimaryEmail(t.Context(), 2, "user2@example.com", "user2-changed@example.com"), user_model.ErrUserNotExist{UID: 2})
 	})
 
 	t.Run("ListEmails", func(t *testing.T) {
@@ -125,6 +134,12 @@ func TestEmailAddresses(t *testing.T) {
 		assert.False(t, emails[1].IsPrimary)
 		assert.True(t, emails[2].IsActivated)
 		assert.False(t, emails[2].IsPrimary)
+	})
+
+	t.Run("ActivateUserWithPrimaryEmail", func(t *testing.T) {
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: user.ID}, "is_active"))
+		assert.ErrorIs(t, user_model.ActivateUserWithPrimaryEmail(t.Context(), user), user_model.ErrUserNotExist{UID: user.ID})
 	})
 }
 

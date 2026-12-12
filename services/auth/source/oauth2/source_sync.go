@@ -51,16 +51,9 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 func (source *Source) refresh(ctx context.Context, provider goth.Provider, u *user_model.ExternalLoginUser) error {
 	log.Trace("Syncing login_source_id=%d external_id=%s expiration=%s", u.LoginSourceID, u.ExternalID, u.ExpiresAt)
 
-	shouldDisable := false
-
-	token, err := provider.RefreshToken(u.RefreshToken)
-	if err != nil {
-		if err, ok := err.(*oauth2.RetrieveError); ok && err.ErrorCode == "invalid_grant" {
-			// this signals that the token is not valid and the user should be disabled
-			shouldDisable = true
-		} else {
-			return err
-		}
+	token, refreshErr := provider.RefreshToken(u.RefreshToken)
+	if retrieveErr, ok := refreshErr.(*oauth2.RetrieveError); refreshErr != nil && (!ok || retrieveErr.ErrorCode != "invalid_grant") {
+		return refreshErr
 	}
 
 	user, hasUser, err := user_model.GetIndividualUserByLoginSource(ctx, auth.OAuth2, u.LoginSourceID, u.ExternalID)
@@ -68,41 +61,28 @@ func (source *Source) refresh(ctx context.Context, provider goth.Provider, u *us
 		return err
 	}
 
-	// If the grant is no longer valid, disable the user and
-	// delete local tokens. If the OAuth2 provider still
-	// recognizes them as a valid user, they will be able to login
-	// via their provider and reactivate their account.
-	if shouldDisable {
+	if refreshErr != nil {
 		return db.WithTx(ctx, func(ctx context.Context) error {
-			if hasUser {
+			if hasUser && user.IsActive { // Empty tokens mark the account for reactivation at OAuth sign-in.
 				log.Info("SyncExternalUsers[%s] disabling user %d", source.AuthSource.Name, user.ID)
 				opts := &user_service.UpdateOptions{IsActive: optional.Some(false)}
 				if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), user, opts); err != nil {
 					return err
 				}
+				u.AccessToken = ""
+				u.ExpiresAt = time.Time{}
 			}
-
-			// HINT: OAUTH-AUTO-SYNC-USER-ACTIVATION
-			// Delete stored tokens, since they are invalid. This also prevents us from checking this in subsequent runs.
-			u.AccessToken = ""
 			u.RefreshToken = ""
-			u.ExpiresAt = time.Time{}
-
 			return user_model.UpdateExternalUserByExternalID(ctx, u)
 		})
 	}
 
-	// Otherwise, update the tokens
 	u.AccessToken = token.AccessToken
 	u.ExpiresAt = token.Expiry
 
-	// Some providers only update access tokens provide a new
-	// refresh token, so avoid updating it if it's empty
 	if token.RefreshToken != "" {
 		u.RefreshToken = token.RefreshToken
 	}
 
-	err = user_model.UpdateExternalUserByExternalID(ctx, u)
-
-	return err
+	return user_model.UpdateExternalUserByExternalID(ctx, u)
 }
