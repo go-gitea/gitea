@@ -86,8 +86,9 @@ func prepareUserNotificationsData(ctx *context.Context) {
 
 	notifications := activities_model.NotificationList(nls)
 
-	failCount := 0
-
+	// A notification is only unrenderable when its repository is gone or the user lost access
+	// to it. Its subject (issue, release, commit) is loaded best-effort by LoadAttributes:
+	// when the subject is missing the notification still renders from its stored Title.
 	repos, failures, err := notifications.LoadRepos(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -98,38 +99,17 @@ func prepareUserNotificationsData(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	failCount += len(failures)
-	notifications, failures, err = filterNotificationsByRepoAccess(ctx, ctx.Doer, notifications)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	failCount += len(failures)
 
-	failures, err = notifications.LoadIssues(ctx)
+	notifications, _, err = filterNotificationsByRepoAccess(ctx, ctx.Doer, notifications)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	if err = notifications.LoadIssuePullRequests(ctx); err != nil {
+	notifications.LoadSubjects(ctx) // before LoadComments, so it can reuse the loaded issues
+	if _, err := notifications.LoadComments(ctx); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
-	}
-
-	notifications = notifications.Without(failures)
-	failCount += len(failures)
-
-	failures, err = notifications.LoadComments(ctx)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	notifications = notifications.Without(failures)
-	failCount += len(failures)
-
-	if failCount > 0 {
-		ctx.Flash.Error(fmt.Sprintf("ERROR: %d notifications were removed due to missing parts - check the logs", failCount))
 	}
 
 	var unreadNotificationIDs []int64
