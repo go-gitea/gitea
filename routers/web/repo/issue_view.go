@@ -943,6 +943,13 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 		(data.StatusCheckData != nil && data.StatusCheckData.count(statusCheckPending, statusCheckInProgress) > 0)
 	data.ReloadingInterval = util.Iif(needRefreshMergeBox, 5000, 0)
 
+	canResolveConflicts, err := pull_service.CanResolveConflicts(ctx, pull, ctx.Doer, ctx.Repo.Permission)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	data.ConflictsLink = util.Iif(canResolveConflicts, issue.Link()+"/conflicts", "")
+
 	prInfo.prepareMergeBoxSections(ctx)
 }
 

@@ -277,6 +277,7 @@ type pullMergeBoxData struct {
 	ShowMergeInstructions bool
 	AutodetectManualMerge bool
 	IsPullBranchDeletable bool
+	ConflictsLink         string // the link to resolve the conflicts online, empty if the doer can't do it
 
 	ReviewSection         *pullMergeBoxSection
 	MergeSection          *pullMergeBoxSection

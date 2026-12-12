@@ -22,6 +22,9 @@
 			<div class="item">
 				{{template "repo/issue/view_content/pull_merge_section" (dict "MergeBoxSection" $mergeBoxData.MergeSection)}}
 				{{if and $mergeBoxData.ShowUpdatePullInfo $mergeBoxData.UpdatePrimaryAction}}{{template "repo/issue/view_content/update_branch_by_merge" (dict "UpdatePrimaryAction" $mergeBoxData.UpdatePrimaryAction "UpdateStyleOptions" $mergeBoxData.UpdateStyleOptions)}}{{end}}
+				{{if $mergeBoxData.ConflictsLink}}
+					<a class="ui button tw-shrink-0" href="{{$mergeBoxData.ConflictsLink}}">{{ctx.Locale.Tr "repo.pulls.conflict_resolution_link"}}</a>
+				{{end}}
 				{{if $mergeBoxData.IsPullBranchDeletable}}
 					<button type="button" class="ui button link-action delete-branch-after-merge tw-shrink-0" data-url="{{$.DeleteBranchLink}}">{{ctx.Locale.Tr "repo.branch.delete_html"}}</button>
 				{{end}}

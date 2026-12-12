@@ -17,6 +17,16 @@ const maxConflictedDetectFiles = 10
 // It returns the resulting tree hash, a list of conflicted files (if any), and an error if the operation fails.
 // If there are no conflicts, the list of conflicted files will be nil.
 func MergeTree(ctx context.Context, repo RepositoryFacade, baseRef, headRef, mergeBase string) (treeID string, hasConflicts bool, conflictFiles []string, _ error) {
+	return mergeTree(ctx, repo, baseRef, headRef, mergeBase, maxConflictedDetectFiles)
+}
+
+// MergeTreeAllConflicts is like MergeTree, but lists all conflicted files instead of stopping at a limit.
+// The conflicted files in the returned tree contain conflict markers.
+func MergeTreeAllConflicts(ctx context.Context, repo RepositoryFacade, baseRef, headRef, mergeBase string) (treeID string, hasConflicts bool, conflictFiles []string, _ error) {
+	return mergeTree(ctx, repo, baseRef, headRef, mergeBase, 0)
+}
+
+func mergeTree(ctx context.Context, repo RepositoryFacade, baseRef, headRef, mergeBase string, conflictFilesLimit int) (treeID string, hasConflicts bool, conflictFiles []string, _ error) {
 	cmd := gitcmd.NewCommand("merge-tree", "--write-tree", "-z", "--name-only", "--no-messages").WithRepo(repo)
 	if mergeBase != "" {
 		cmd.AddOptionFormat("--merge-base=%s", mergeBase)
@@ -33,7 +43,7 @@ func MergeTree(ctx context.Context, repo RepositoryFacade, baseRef, headRef, mer
 		line := string(chunk)
 		if treeID == "" { // first line is tree ID
 			treeID = line
-		} else if len(conflictFiles) < maxConflictedDetectFiles {
+		} else if conflictFilesLimit <= 0 || len(conflictFiles) < conflictFilesLimit {
 			conflictFiles = append(conflictFiles, line)
 		} else {
 			return ctx.CancelPipeline(nil)
