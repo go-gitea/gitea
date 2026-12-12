@@ -380,8 +380,15 @@ func (prInfo *pullRequestViewInfo) prepareViewFillCompareInfo(ctx *context.Conte
 		prInfo.IsPullRequestBroken = true
 	}
 
+	numFiles := 0
+	if prInfo.CompareInfo.CompareBase != "" {
+		numFiles, err = prInfo.CompareInfo.HeadGitRepo.GetDiffNumChangedFiles(ctx, prInfo.CompareInfo.BaseCommitID, prInfo.CompareInfo.HeadCommitID, prInfo.CompareInfo.CompareSeparator == "..")
+		if err != nil {
+			log.Error("GetDiffNumChangedFiles: %v", err)
+		}
+	}
 	ctx.Data["NumCommits"] = len(prInfo.CompareInfo.Commits)
-	ctx.Data["NumFiles"] = prInfo.CompareInfo.NumFiles
+	ctx.Data["NumFiles"] = numFiles
 	prInfo.setTemplateDataMergeTarget(ctx)
 }
 
@@ -1261,7 +1268,7 @@ func CompareAndPullRequestPost(ctx *context.Context) {
 		return
 	}
 	ci := comparePageInfo.compareInfo
-	if ci.CompareBase == "" || ci.DirectComparison() {
+	if ci.CompareBase == "" || ci.CompareSeparator == ".." {
 		ctx.JSONError(ctx.Tr("repo.pulls.no_common_history"))
 		return
 	}

@@ -127,6 +127,9 @@ func getIssueFromRef(ctx context.Context, repo *repo_model.Repository, index int
 
 // UpdateIssuesCommit checks if issues are manipulated by commit message.
 func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, commits []*repository.PushCommit, branchName string) error {
+	repoCache := make(map[string]*repo_model.Repository)
+	permCache := make(map[int64]access_model.Permission)
+
 	// Commits are appended in the reverse order.
 	for _, c := range slices.Backward(commits) {
 		type markKey struct {
@@ -141,13 +144,22 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 		for _, ref := range references.FindAllIssueReferences(c.Message) {
 			// issue is from another repo
 			if len(ref.Owner) > 0 && len(ref.Name) > 0 {
-				refRepo, err = repo_model.GetRepositoryByOwnerAndName(ctx, ref.Owner, ref.Name)
-				if err != nil {
-					if repo_model.IsErrRepoNotExist(err) {
-						log.Warn("Repository referenced in commit but does not exist: %v", err)
-					} else {
-						log.Error("repo_model.GetRepositoryByOwnerAndName: %v", err)
+				repoKey := strings.ToLower(ref.Owner) + "/" + strings.ToLower(ref.Name)
+				var cached bool
+				refRepo, cached = repoCache[repoKey]
+				if !cached {
+					refRepo, err = repo_model.GetRepositoryByOwnerAndName(ctx, ref.Owner, ref.Name)
+					if err != nil {
+						if repo_model.IsErrRepoNotExist(err) {
+							log.Warn("Repository referenced in commit but does not exist: %v", err)
+							repoCache[repoKey] = nil
+						} else {
+							log.Error("repo_model.GetRepositoryByOwnerAndName: %v", err)
+						}
+						continue
 					}
+					repoCache[repoKey] = refRepo
+				} else if refRepo == nil {
 					continue
 				}
 			} else {
@@ -161,9 +173,13 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 			}
 			refIssue.Repo = refRepo
 
-			perm, err := access_model.GetDoerRepoPermission(ctx, refRepo, doer)
-			if err != nil {
-				return err
+			perm, ok := permCache[refRepo.ID]
+			if !ok {
+				perm, err = access_model.GetDoerRepoPermission(ctx, refRepo, doer)
+				if err != nil {
+					return err
+				}
+				permCache[refRepo.ID] = perm
 			}
 
 			key := markKey{ID: refIssue.ID, Action: ref.Action}

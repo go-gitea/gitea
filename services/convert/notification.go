@@ -13,8 +13,30 @@ import (
 	api "gitea.dev/modules/structs"
 )
 
-// ToNotificationThread convert a Notification to api.NotificationThread
-func ToNotificationThread(ctx context.Context, n *activities_model.Notification) *api.NotificationThread {
+type notifRepoCacheKey struct {
+	repoID int64
+	userID int64
+}
+
+func convertNotificationRepo(ctx context.Context, n *activities_model.Notification) *api.Repository {
+	perm, err := access_model.GetIndividualUserRepoPermission(ctx, n.Repository, n.User)
+	if err != nil {
+		log.Error("GetIndividualUserRepoPermission failed: %v", err)
+		return nil
+	}
+	// if the user has been revoked access to the repo, do not leak repo or subject info
+	if !perm.HasAnyUnitAccessOrPublicAccess() {
+		return nil
+	}
+	apiRepo := ToRepo(ctx, n.Repository, perm)
+	// This permission is not correct and we should not be reporting it
+	for repository := apiRepo; repository != nil; repository = repository.Parent {
+		repository.Permissions = nil
+	}
+	return apiRepo
+}
+
+func toNotificationThread(ctx context.Context, n *activities_model.Notification, repoCache map[notifRepoCacheKey]*api.Repository) *api.NotificationThread {
 	result := &api.NotificationThread{
 		ID:        n.ID,
 		Unread:    !(n.Status == activities_model.NotificationStatusRead || n.Status == activities_model.NotificationStatusPinned),
@@ -27,62 +49,58 @@ func ToNotificationThread(ctx context.Context, n *activities_model.Notification)
 	if n.Repository == nil {
 		return result
 	}
-	perm, err := access_model.GetIndividualUserRepoPermission(ctx, n.Repository, n.User)
-	if err != nil {
-		log.Error("GetIndividualUserRepoPermission failed: %v", err)
+	var apiRepo *api.Repository
+	if repoCache != nil {
+		var uid int64
+		if n.User != nil {
+			uid = n.User.ID
+		}
+		key := notifRepoCacheKey{repoID: n.Repository.ID, userID: uid}
+		var ok bool
+		if apiRepo, ok = repoCache[key]; !ok {
+			apiRepo = convertNotificationRepo(ctx, n)
+			repoCache[key] = apiRepo
+		}
+	} else {
+		apiRepo = convertNotificationRepo(ctx, n)
+	}
+	if apiRepo == nil {
 		return result
 	}
-	// if the user has been revoked access to the repo, do not leak repo or subject info
-	if !perm.HasAnyUnitAccessOrPublicAccess() {
-		return result
-	}
-	result.Repository = ToRepo(ctx, n.Repository, perm)
-	// This permission is not correct and we should not be reporting it
-	for repository := result.Repository; repository != nil; repository = repository.Parent {
-		repository.Permissions = nil
-	}
+	result.Repository = apiRepo
 
 	// handle Subject
 	switch n.Source {
-	case activities_model.NotificationSourceIssue:
-		result.Subject = &api.NotificationSubject{Type: api.NotifySubjectIssue}
-		if n.Issue != nil {
-			result.Subject.Title = n.Issue.Title
-			result.Subject.URL = n.Issue.APIURL(ctx)
-			result.Subject.HTMLURL = n.Issue.HTMLURL(ctx)
-			result.Subject.State = api.NotifySubjectStateType(n.Issue.State())
-			comment, err := n.Issue.GetLastComment(ctx)
-			if err == nil && comment != nil {
-				result.Subject.LatestCommentURL = comment.APIURL(ctx)
-				result.Subject.LatestCommentHTMLURL = comment.HTMLURL(ctx)
-			}
+	case activities_model.NotificationSourceIssue, activities_model.NotificationSourcePullRequest:
+		subjectType := api.NotifySubjectIssue
+		if n.Source == activities_model.NotificationSourcePullRequest {
+			subjectType = api.NotifySubjectPull
 		}
-	case activities_model.NotificationSourcePullRequest:
-		result.Subject = &api.NotificationSubject{Type: api.NotifySubjectPull}
+		result.Subject = &api.NotificationSubject{Type: subjectType}
 		if n.Issue != nil {
 			result.Subject.Title = n.Issue.Title
 			result.Subject.URL = n.Issue.APIURL(ctx)
 			result.Subject.HTMLURL = n.Issue.HTMLURL(ctx)
 			result.Subject.State = api.NotifySubjectStateType(n.Issue.State())
-			comment, err := n.Issue.GetLastComment(ctx)
-			if err == nil && comment != nil {
+			if comment, err := n.Issue.GetLastComment(ctx); err == nil && comment != nil {
 				result.Subject.LatestCommentURL = comment.APIURL(ctx)
 				result.Subject.LatestCommentHTMLURL = comment.HTMLURL(ctx)
 			}
-
-			if err := n.Issue.LoadPullRequest(ctx); err == nil &&
-				n.Issue.PullRequest != nil &&
-				n.Issue.PullRequest.HasMerged {
-				result.Subject.State = api.NotifySubjectStateMerged
+			if n.Source == activities_model.NotificationSourcePullRequest {
+				if err := n.Issue.LoadPullRequest(ctx); err == nil &&
+					n.Issue.PullRequest != nil &&
+					n.Issue.PullRequest.HasMerged {
+					result.Subject.State = api.NotifySubjectStateMerged
+				}
 			}
 		}
 	case activities_model.NotificationSourceCommit:
-		url := n.Repository.HTMLURL() + "/commit/" + url.PathEscape(n.CommitID)
+		commitURL := n.Repository.HTMLURL() + "/commit/" + url.PathEscape(n.CommitID)
 		result.Subject = &api.NotificationSubject{
 			Type:    api.NotifySubjectCommit,
 			Title:   n.CommitID,
-			URL:     url,
-			HTMLURL: url,
+			URL:     commitURL,
+			HTMLURL: commitURL,
 		}
 	case activities_model.NotificationSourceRepository:
 		result.Subject = &api.NotificationSubject{
@@ -97,11 +115,17 @@ func ToNotificationThread(ctx context.Context, n *activities_model.Notification)
 	return result
 }
 
+// ToNotificationThread convert a Notification to api.NotificationThread
+func ToNotificationThread(ctx context.Context, n *activities_model.Notification) *api.NotificationThread {
+	return toNotificationThread(ctx, n, nil)
+}
+
 // ToNotifications convert list of Notification to api.NotificationThread list
 func ToNotifications(ctx context.Context, nl activities_model.NotificationList) []*api.NotificationThread {
 	result := make([]*api.NotificationThread, 0, len(nl))
+	repoCache := make(map[notifRepoCacheKey]*api.Repository)
 	for _, n := range nl {
-		result = append(result, ToNotificationThread(ctx, n))
+		result = append(result, toNotificationThread(ctx, n, repoCache))
 	}
 	return result
 }

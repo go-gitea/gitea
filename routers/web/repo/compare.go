@@ -591,7 +591,7 @@ func CompareDiff(ctx *context.Context) {
 	}
 	ctx.Data["PageIsComparePull"] = comparePageInfo.allowCreatePull
 	ctx.Data["IsNothingToCompare"] = comparePageInfo.nothingToCompare
-	ctx.Data["CanCreatePullRequest"] = comparePageInfo.allowCreatePull && !ci.DirectComparison() &&
+	ctx.Data["CanCreatePullRequest"] = comparePageInfo.allowCreatePull && ci.CompareSeparator != ".." &&
 		(comparePageInfo.allowEmptyPull || !comparePageInfo.nothingToCompare) &&
 		ctx.Repo.PullRequestCtx.CanCreateNewPull()
 	ctx.HTML(http.StatusOK, tplCompare)

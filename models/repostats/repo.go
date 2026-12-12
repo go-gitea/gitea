@@ -6,7 +6,6 @@ package repostats
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"gitea.dev/models/db"
@@ -14,8 +13,6 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
-
-	_ "image/jpeg" // Needed for jpeg support
 
 	"xorm.io/builder"
 )
@@ -93,15 +90,12 @@ WHERE (
 }
 
 func milestoneStatsCorrectNumIssuesRepo(ctx context.Context, id int64) error {
-	e := db.GetEngine(ctx)
-	results, err := e.Query(milestoneStatsQueryNumIssuesSQL()+" AND `milestone`.repo_id = ?", true, id)
+	ids, err := statsQuery(milestoneStatsQueryNumIssuesSQL()+" AND `milestone`.repo_id = ?", true, id)(ctx)
 	if err != nil {
 		return err
 	}
-	for _, result := range results {
-		id, _ := strconv.ParseInt(string(result["id"]), 10, 64)
-		err = issues_model.UpdateMilestoneCounters(ctx, id)
-		if err != nil {
+	for _, milestoneID := range ids {
+		if err = issues_model.UpdateMilestoneCounters(ctx, milestoneID); err != nil {
 			return err
 		}
 	}
@@ -116,20 +110,20 @@ func repoStatsCorrectIssueNumComments(ctx context.Context, id int64) error {
 	return StatsCorrectSQL(ctx, issues_model.UpdateIssueNumCommentsBuilder(id))
 }
 
-func repoStatsCorrectNumIssues(ctx context.Context, id int64) error {
-	return repo_model.UpdateRepoIssueNumbers(ctx, id, false, false)
+func repoStatsCorrectIssueCount(isPull, isClosed bool) func(ctx context.Context, id int64) error {
+	return func(ctx context.Context, id int64) error {
+		return repo_model.UpdateRepoIssueNumbers(ctx, id, isPull, isClosed)
+	}
 }
 
-func repoStatsCorrectNumPulls(ctx context.Context, id int64) error {
-	return repo_model.UpdateRepoIssueNumbers(ctx, id, true, false)
-}
-
-func repoStatsCorrectNumClosedIssues(ctx context.Context, id int64) error {
-	return repo_model.UpdateRepoIssueNumbers(ctx, id, false, true)
-}
-
-func repoStatsCorrectNumClosedPulls(ctx context.Context, id int64) error {
-	return repo_model.UpdateRepoIssueNumbers(ctx, id, true, true)
+func repoStatsCorrectNumForks(ctx context.Context, id int64) error {
+	e := db.GetEngine(ctx)
+	var numForks int
+	if _, err := e.SQL("SELECT COUNT(*) FROM `repository` WHERE fork_id=?", id).Get(&numForks); err != nil {
+		return err
+	}
+	_, err := e.ID(id).Cols("num_forks").Update(&repo_model.Repository{NumForks: numForks})
+	return err
 }
 
 // statsQuery returns a function that queries the database for a list of IDs
@@ -161,25 +155,25 @@ func CheckRepoStats(ctx context.Context) error {
 		// Repository.NumIssues
 		{
 			statsQuery("SELECT repo.id FROM `repository` repo WHERE repo.num_issues!=(SELECT COUNT(*) FROM `issue` WHERE repo_id=repo.id AND is_pull=?)", false),
-			repoStatsCorrectNumIssues,
+			repoStatsCorrectIssueCount(false, false),
 			"repository count 'num_issues'",
 		},
 		// Repository.NumClosedIssues
 		{
 			statsQuery("SELECT repo.id FROM `repository` repo WHERE repo.num_closed_issues!=(SELECT COUNT(*) FROM `issue` WHERE repo_id=repo.id AND is_closed=? AND is_pull=?)", true, false),
-			repoStatsCorrectNumClosedIssues,
+			repoStatsCorrectIssueCount(false, true),
 			"repository count 'num_closed_issues'",
 		},
 		// Repository.NumPulls
 		{
 			statsQuery("SELECT repo.id FROM `repository` repo WHERE repo.num_pulls!=(SELECT COUNT(*) FROM `issue` WHERE repo_id=repo.id AND is_pull=?)", true),
-			repoStatsCorrectNumPulls,
+			repoStatsCorrectIssueCount(true, false),
 			"repository count 'num_pulls'",
 		},
 		// Repository.NumClosedPulls
 		{
 			statsQuery("SELECT repo.id FROM `repository` repo WHERE repo.num_closed_pulls!=(SELECT COUNT(*) FROM `issue` WHERE repo_id=repo.id AND is_closed=? AND is_pull=?)", true, true),
-			repoStatsCorrectNumClosedPulls,
+			repoStatsCorrectIssueCount(true, true),
 			"repository count 'num_closed_pulls'",
 		},
 		// Label.NumIssues
@@ -222,6 +216,12 @@ func CheckRepoStats(ctx context.Context) error {
 			repoStatsCorrectIssueNumComments,
 			"issue count 'num_comments'",
 		},
+		// Repository.NumForks
+		{
+			statsQuery("SELECT repo.id FROM `repository` repo WHERE repo.num_forks!=(SELECT COUNT(*) FROM `repository` WHERE fork_id=repo.id)"),
+			repoStatsCorrectNumForks,
+			"repository count 'num_forks'",
+		},
 	}
 	for _, checker := range checkers {
 		select {
@@ -232,43 +232,6 @@ func CheckRepoStats(ctx context.Context) error {
 			repoStatsCheck(ctx, checker)
 		}
 	}
-
-	// FIXME: use checker when stop supporting old fork repo format.
-	// ***** START: Repository.NumForks *****
-	e := db.GetEngine(ctx)
-	results, err := e.Query("SELECT repo.id FROM `repository` repo WHERE repo.num_forks!=(SELECT COUNT(*) FROM `repository` WHERE fork_id=repo.id)")
-	if err != nil {
-		log.Error("Select repository count 'num_forks': %v", err)
-	} else {
-		for _, result := range results {
-			id, _ := strconv.ParseInt(string(result["id"]), 10, 64)
-			select {
-			case <-ctx.Done():
-				log.Warn("CheckRepoStats: Cancelled")
-				return db.ErrCancelledf("during repository count 'num_fork' for repo ID %d", id)
-			default:
-			}
-			log.Trace("Updating repository count 'num_forks': %d", id)
-
-			repo, err := repo_model.GetRepositoryByID(ctx, id)
-			if err != nil {
-				log.Error("repo_model.GetRepositoryByID[%d]: %v", id, err)
-				continue
-			}
-
-			_, err = e.SQL("SELECT COUNT(*) FROM `repository` WHERE fork_id=?", repo.ID).Get(&repo.NumForks)
-			if err != nil {
-				log.Error("Select count of forks[%d]: %v", repo.ID, err)
-				continue
-			}
-
-			if _, err = e.ID(repo.ID).Cols("num_forks").Update(repo); err != nil {
-				log.Error("UpdateRepository[%d]: %v", id, err)
-				continue
-			}
-		}
-	}
-	// ***** END: Repository.NumForks *****
 	return nil
 }
 
@@ -278,10 +241,10 @@ func UpdateRepoStats(ctx context.Context, id int64) error {
 	for _, f := range []func(ctx context.Context, id int64) error{
 		repoStatsCorrectNumWatches,
 		repoStatsCorrectNumStars,
-		repoStatsCorrectNumIssues,
-		repoStatsCorrectNumPulls,
-		repoStatsCorrectNumClosedIssues,
-		repoStatsCorrectNumClosedPulls,
+		repoStatsCorrectIssueCount(false, false),
+		repoStatsCorrectIssueCount(true, false),
+		repoStatsCorrectIssueCount(false, true),
+		repoStatsCorrectIssueCount(true, true),
 		labelStatsCorrectNumIssuesRepo,
 		labelStatsCorrectNumClosedIssuesRepo,
 		milestoneStatsCorrectNumIssuesRepo,

@@ -69,7 +69,7 @@ func GetContentsOrList(ctx context.Context, repo *repo_model.Repository, gitRepo
 		subOpts := opts
 		subOpts.TreePath = path.Join(opts.TreePath, e.Name())
 		subOpts.IncludeSingleFileContent = false // never include file content when listing a directory
-		fileContentResponse, err := GetFileContents(ctx, repo, gitRepo, refCommit, subOpts)
+		fileContentResponse, err := getFileContentsByEntryInternal(ctx, repo, gitRepo, refCommit, e, subOpts)
 		if err != nil {
 			return ret, err
 		}
