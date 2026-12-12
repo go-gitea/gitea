@@ -138,4 +138,21 @@ func TestForkPullRequestConfigInheritance(t *testing.T) {
 	assertPolicy(repo_model.ForkPullRequestConfig{}, perm.AccessModeRead)
 	cfg.OverrideForkPullRequestConfig = false
 	assertPolicy(ownerCfg.ForkPullRequests, perm.AccessModeWrite)
+
+	repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
+	repo.Units = []*repo_model.RepoUnit{{Type: unit.TypeActions, Config: cfg}}
+	run.Repo, run.RepoID = repo, repo.ID
+	task.Job.Repo, task.Job.RepoID = repo, repo.ID
+	cfg.OverrideForkPullRequestConfig = true
+	cfg.ForkPullRequestConfig = repo_model.ForkPullRequestConfig{
+		SendWriteTokensToForkPullRequests: true,
+		SendSecretsToForkPullRequests:     true,
+		SkipForkPullRequestApproval:       true,
+	}
+	ownerCfg.ForkPullRequests = cfg.ForkPullRequestConfig
+	require.NoError(t, SetOwnerActionsConfig(ctx, repo.OwnerID, ownerCfg))
+	assertPolicy(cfg.ForkPullRequestConfig, perm.AccessModeWrite)
+	ownerCfg.ForkPullRequests = repo_model.ForkPullRequestConfig{DisableForkPullRequestWorkflows: true}
+	require.NoError(t, SetOwnerActionsConfig(ctx, repo.OwnerID, ownerCfg))
+	assertPolicy(ownerCfg.ForkPullRequests, perm.AccessModeRead)
 }

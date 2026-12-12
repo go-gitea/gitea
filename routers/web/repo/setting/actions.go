@@ -37,12 +37,16 @@ func ActionsGeneralSettings(ctx *context.Context) {
 
 	actionsCfg := actionsUnit.ActionsConfig()
 	ctx.Data["ActionsConfig"] = actionsCfg
-	forkCfg, err := actions.GetEffectiveForkPullRequestConfig(ctx, ctx.Repo.Repository)
+	ownerActionsConfig, err := actions.GetOwnerActionsConfig(ctx, ctx.Repo.Repository.OwnerID)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Data["ForkPullRequestConfig"] = forkCfg
+	isOrg := ctx.Repo.Owner.IsOrganization()
+	ctx.Data["ForkPullRequestConfig"] = ownerActionsConfig.EffectiveForkPullRequestConfig(actionsCfg, isOrg)
+	if isOrg {
+		ctx.Data["OrgForkPullRequestConfig"] = ownerActionsConfig.ForkPullRequests
+	}
 
 	// Token permission settings
 	ctx.Data["TokenPermissionModePermissive"] = repo_model.ActionsTokenPermissionModePermissive
@@ -55,11 +59,6 @@ func ActionsGeneralSettings(ctx *context.Context) {
 		ctx.Data["TokenPermissionMode"] = actionsCfg.TokenPermissionMode
 		ctx.Data["EnableMaxTokenPermissions"] = actionsCfg.MaxTokenPermissions != nil
 	} else {
-		ownerActionsConfig, err := actions.GetOwnerActionsConfig(ctx, ctx.Repo.Repository.OwnerID)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
 		ctx.Data["MaxTokenPermissions"] = ownerActionsConfig.GetMaxTokenPermissions()
 		ctx.Data["TokenPermissionMode"] = ownerActionsConfig.TokenPermissionMode
 		ctx.Data["EnableMaxTokenPermissions"] = ownerActionsConfig.MaxTokenPermissions != nil
@@ -162,6 +161,14 @@ func UpdateForkPullRequestSettings(ctx *context.Context) {
 	cfg.OverrideForkPullRequestConfig = ctx.FormBool("override_fork_pull_request_config")
 	if cfg.OverrideForkPullRequestConfig {
 		cfg.ForkPullRequestConfig = shared_actions.ParseForkPullRequestConfig(ctx)
+		if ctx.Repo.Owner.IsOrganization() {
+			ownerCfg, err := actions.GetOwnerActionsConfig(ctx, ctx.Repo.Repository.OwnerID)
+			if err != nil {
+				ctx.ServerErrorAuto(err)
+				return
+			}
+			cfg.ForkPullRequestConfig = ownerCfg.EffectiveForkPullRequestConfig(cfg, true)
+		}
 	}
 	if err := repo_model.UpdateRepoUnitConfig(ctx, actionsUnit); err != nil {
 		ctx.ServerErrorAuto(err)

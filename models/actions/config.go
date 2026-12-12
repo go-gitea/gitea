@@ -54,11 +54,35 @@ func GetEffectiveForkPullRequestConfig(ctx context.Context, repo *repo_model.Rep
 		return repo_model.ForkPullRequestConfig{}, err
 	}
 	repoCfg := actionsUnit.ActionsConfig()
-	if repoCfg.OverrideForkPullRequestConfig {
-		return repoCfg.ForkPullRequestConfig, nil
+	if err := repo.LoadOwner(ctx); err != nil {
+		return repo_model.ForkPullRequestConfig{}, err
 	}
-	ownerCfg, err := GetOwnerActionsConfig(ctx, repo.OwnerID)
-	return ownerCfg.ForkPullRequests, err
+	isOrg := repo.Owner.IsOrganization()
+	var ownerCfg OwnerActionsConfig
+	if isOrg || !repoCfg.OverrideForkPullRequestConfig {
+		ownerCfg, err = GetOwnerActionsConfig(ctx, repo.OwnerID)
+		if err != nil {
+			return repo_model.ForkPullRequestConfig{}, err
+		}
+	}
+	return ownerCfg.EffectiveForkPullRequestConfig(repoCfg, isOrg), nil
+}
+
+func (cfg OwnerActionsConfig) EffectiveForkPullRequestConfig(repoCfg *repo_model.ActionsConfig, isOrg bool) repo_model.ForkPullRequestConfig {
+	if !repoCfg.OverrideForkPullRequestConfig {
+		return cfg.ForkPullRequests
+	}
+	local := repoCfg.ForkPullRequestConfig
+	if !isOrg {
+		return local
+	}
+	org := cfg.ForkPullRequests
+	return repo_model.ForkPullRequestConfig{
+		DisableForkPullRequestWorkflows:   org.DisableForkPullRequestWorkflows || local.DisableForkPullRequestWorkflows,
+		SendWriteTokensToForkPullRequests: org.SendWriteTokensToForkPullRequests && local.SendWriteTokensToForkPullRequests,
+		SendSecretsToForkPullRequests:     org.SendSecretsToForkPullRequests && local.SendSecretsToForkPullRequests,
+		SkipForkPullRequestApproval:       org.SkipForkPullRequestApproval && local.SkipForkPullRequestApproval,
+	}
 }
 
 // GetDefaultTokenPermissions returns the default token permissions by its TokenPermissionMode.

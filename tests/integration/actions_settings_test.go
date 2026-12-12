@@ -88,6 +88,7 @@ func TestActionsForkPullRequestOwnerSettings(t *testing.T) {
 	doc := NewHTMLParser(t, response.Body)
 	assert.True(t, doc.Find(`input[name="send_secrets_to_fork_pull_requests"]`).Is("[checked]"))
 	assert.True(t, doc.Find("fieldset").Is("[disabled]"))
+	assert.True(t, doc.Find(`input[name="run_fork_pull_request_workflows"]`).Is("[disabled]"))
 	ownerSession.MakeRequest(t, NewRequestWithValues(t, "POST", repoURL+"/fork_pull_requests", map[string]string{
 		"override_fork_pull_request_config":  "true",
 		"run_fork_pull_request_workflows":    "true",
@@ -96,17 +97,36 @@ func TestActionsForkPullRequestOwnerSettings(t *testing.T) {
 	repo.Units = nil
 	cfg, err := actions_model.GetEffectiveForkPullRequestConfig(ctx, repo)
 	require.NoError(t, err)
-	assert.Equal(t, repo_model.ForkPullRequestConfig{}, cfg)
+	assert.Equal(t, repo_model.ForkPullRequestConfig{DisableForkPullRequestWorkflows: true}, cfg)
 	ownerSession.MakeRequest(t, NewRequestWithValues(t, "POST", repoURL+"/fork_pull_requests", map[string]string{}), http.StatusSeeOther)
 	repo.Units = nil
 	cfg, err = actions_model.GetEffectiveForkPullRequestConfig(ctx, repo)
 	require.NoError(t, err)
 	assert.Equal(t, ownerCfg.ForkPullRequests, cfg)
+	ownerSession.MakeRequest(t, NewRequestWithValues(t, "POST", settingsURL, map[string]string{
+		"update_fork_pull_requests":          "true",
+		"run_fork_pull_request_workflows":    "true",
+		"require_fork_pull_request_approval": "true",
+	}), http.StatusOK)
+	ownerSession.MakeRequest(t, NewRequestWithValues(t, "POST", repoURL+"/fork_pull_requests", map[string]string{
+		"override_fork_pull_request_config":       "true",
+		"run_fork_pull_request_workflows":         "true",
+		"send_write_tokens_to_fork_pull_requests": "true",
+		"send_secrets_to_fork_pull_requests":      "true",
+	}), http.StatusSeeOther)
+	repo.Units = nil
+	stored := repo.MustGetUnit(ctx, unit.TypeActions).ActionsConfig()
+	assert.True(t, stored.OverrideForkPullRequestConfig)
+	assert.Equal(t, repo_model.ForkPullRequestConfig{}, stored.ForkPullRequestConfig)
 	const label = "Send secrets and variables to workflows from fork pull requests"
 	response = ownerSession.MakeRequest(t, NewRequest(t, "GET", settingsURL+"?lang=en-US"), http.StatusOK)
 	assert.Contains(t, response.Body.String(), label)
 	response = ownerSession.MakeRequest(t, NewRequest(t, "GET", repoURL+"?lang=en-US"), http.StatusOK)
 	assert.Contains(t, response.Body.String(), label)
+	doc = NewHTMLParser(t, response.Body)
+	assert.True(t, doc.Find(`input[name="send_write_tokens_to_fork_pull_requests"]`).Is("[disabled]"))
+	assert.True(t, doc.Find(`input[name="send_secrets_to_fork_pull_requests"]`).Is("[disabled]"))
+	assert.True(t, doc.Find(`input[name="require_fork_pull_request_approval"]`).Is("[disabled][checked]"))
 }
 
 func TestActionsCollaborativeOwner(t *testing.T) {

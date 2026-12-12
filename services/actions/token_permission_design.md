@@ -91,7 +91,7 @@ permissions:
 ### 2. Fork Pull Requests
 - Fork pull request tokens are read-only by default. Private repository administrators can enable write tokens in **Settings → Actions → General**. Workflow permissions and the configured maximum still apply.
 - The same settings control whether fork workflows run, receive secrets and variables, and require approval. Secrets and variables are withheld by default in private repositories; approval is required for authors or actors without write access to Actions. Restricted users always require approval.
-- User and organization Actions settings provide defaults for their private repositories. Repositories inherit these defaults unless an administrator enables the separate fork workflow override. Turning the override off resumes inheritance, including future owner changes.
+- Private repositories inherit their owner's Actions settings. Personal repositories can override any default. Organization repositories can only tighten the policy. If the organization requires approval or disables workflows, write tokens, or secrets and variables, that restriction also applies to existing overrides.
 - **Cross-Repo Access in Forks**: For workflows triggered by fork pull requests, cross-repository access
   to other private repositories is strictly denied, regardless of the `AllowedCrossRepoIDs` configuration.
   Write-token opt-in applies only to the current private repository. Other public repositories remain read-only.

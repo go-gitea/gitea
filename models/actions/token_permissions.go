@@ -51,10 +51,7 @@ func ComputeTaskTokenPermissions(ctx context.Context, task *ActionTask, targetRe
 	// Fork opt-in only grants writes to the run's own private repository.
 	isSameRepo := task.Job.RepoID == targetRepo.ID
 	allowForkWrites := false
-	forkCfg := ownerActionsCfg.ForkPullRequests
-	if repoActionsCfg.OverrideForkPullRequestConfig {
-		forkCfg = repoActionsCfg.ForkPullRequestConfig
-	}
+	forkCfg := ownerActionsCfg.EffectiveForkPullRequestConfig(repoActionsCfg, runRepo.Owner.IsOrganization())
 	if isSameRepo && task.IsForkPullRequest && runRepo.IsPrivate && forkCfg.SendWriteTokensToForkPullRequests {
 		if err := task.Job.LoadRun(ctx); err != nil {
 			return ret, err

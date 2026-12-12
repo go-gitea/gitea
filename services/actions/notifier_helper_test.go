@@ -98,7 +98,7 @@ func TestIfNeedApproval(t *testing.T) {
 	})
 	t.Run("private repository approval policy", func(t *testing.T) {
 		cfg := &repo_model.ActionsConfig{OverrideForkPullRequestConfig: true}
-		privateRepo := &repo_model.Repository{IsPrivate: true, Units: []*repo_model.RepoUnit{{Type: unit.TypeActions, Config: cfg}}}
+		privateRepo := &repo_model.Repository{Owner: &user_model.User{}, IsPrivate: true, Units: []*repo_model.RepoUnit{{Type: unit.TypeActions, Config: cfg}}}
 		need, err := ifNeedApprovalWith(t.Context(), forkRun, privateRepo, normalUser, neverWrite, hasMerged)
 		require.NoError(t, err)
 		assert.True(t, need)
