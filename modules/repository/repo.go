@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -178,6 +179,14 @@ func (shortRelease) TableName() string {
 	return "release"
 }
 
+// tagTimeStamp returns 0 for an unknown time instead of a negative timestamp
+func tagTimeStamp(t time.Time) timeutil.TimeStamp {
+	if t.IsZero() {
+		return 0
+	}
+	return timeutil.TimeStamp(t.Unix())
+}
+
 // SyncReleasesWithTags is a tag<->release table
 // synchronization which overwrites all Releases from the repository tags. This
 // can be relied on since a pull-mirror is always identical to its
@@ -252,8 +261,8 @@ func SyncReleasesWithTags(ctx context.Context, repo *repo_model.Repository, gitR
 				Sha1:         tag.Object.String(),
 				// NOTE: ignored, The NumCommits value is calculated and cached on demand when the UI requires it.
 				NumCommits:    -1,
-				CreatedUnix:   timeutil.TimeStamp(util.IfZero(tag.CommitDate, tag.Tagger.When).Unix()),
-				PublishedUnix: timeutil.TimeStamp(tag.Tagger.When.Unix()),
+				CreatedUnix:   tagTimeStamp(util.IfZero(tag.CommitDate, tag.Tagger.When)),
+				PublishedUnix: tagTimeStamp(tag.Tagger.When),
 				IsTag:         true,
 			}
 			if err := db.Insert(ctx, release); err != nil {
@@ -275,8 +284,8 @@ func SyncReleasesWithTags(ctx context.Context, repo *repo_model.Repository, gitR
 				Cols("sha1", "created_unix", "published_unix").
 				Update(&repo_model.Release{
 					Sha1:          tag.Object.String(),
-					CreatedUnix:   timeutil.TimeStamp(util.IfZero(tag.CommitDate, tag.Tagger.When).Unix()),
-					PublishedUnix: timeutil.TimeStamp(tag.Tagger.When.Unix()),
+					CreatedUnix:   tagTimeStamp(util.IfZero(tag.CommitDate, tag.Tagger.When)),
+					PublishedUnix: tagTimeStamp(tag.Tagger.When),
 				}); err != nil {
 				return fmt.Errorf("unable to update tag %s for pull-mirror Repo[%d:%s/%s]: %w", tag.Name, repo.ID, repo.OwnerName, repo.Name, err)
 			}
