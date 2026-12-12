@@ -320,6 +320,7 @@ func SettingsProtectedBranchPost(ctx *context.Context) {
 	protectBranch.ProtectedFilePatterns = f.ProtectedFilePatterns
 	protectBranch.UnprotectedFilePatterns = f.UnprotectedFilePatterns
 	protectBranch.BlockOnOutdatedBranch = f.BlockOnOutdatedBranch
+	protectBranch.BlockOnUnresolvedConversations = f.BlockOnUnresolvedConversations
 	protectBranch.BlockAdminMergeOverride = f.BlockAdminMergeOverride
 	if !f.RequireMergeQueue {
 		protectBranch.RequireMergeQueue = false

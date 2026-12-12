@@ -3,10 +3,10 @@
 {{$queued := $mergeBoxData.IsQueued}}
 <div class="timeline-item comment pull-merge-box"
 	data-global-init="initRepoPullMergeBox"
+	data-pull-link="{{$issue.Link}}"
 	{{if $queued}}data-pull-merge-queued{{end}}
 	{{if $mergeBoxData.ReloadingInterval}}
 		data-pull-merge-box-reloading-interval="{{$mergeBoxData.ReloadingInterval}}"
-		data-pull-link="{{$issue.Link}}"
 	{{end}}
 >
 	<div class="timeline-avatar merge-box-icon{{if $issue.PullRequest.HasMerged}} tw-bg-purple{{else if $queued}} tw-bg-yellow{{else if $mergeBoxData.IsMergeStateClean}} tw-bg-green{{end}}">{{svg (Iif $queued "octicon-git-merge-queue" "octicon-git-merge") 24}}</div>

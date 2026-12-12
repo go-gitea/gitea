@@ -130,16 +130,16 @@ export function initRepoIssueCommentDelete() {
       // the conversation holder could appear either on the "Conversation" page, or the "Files Changed" page
       // on the Conversation page, there is no parent "tr", so no need to do anything for "add-code-comment" button
       const parentTr = conversationHolder.closest('tr[data-line-type]');
+      conversationHolder.remove();
       if (parentTr) {
         // allow to add a new comment on the same line after deleting the existing comments
-        // previous element is the "tr" for the code line, and it contains the "add-code-comment" button
-        const isLineSame = parentTr.getAttribute('data-line-type') === 'same';
-        const side = conversationHolder.getAttribute('data-side')!;
-        const selector = isLineSame ? '.add-code-comment' : `.add-code-comment[data-side=${CSS.escape(side)}]`;
-        const addCodeCommentButtons = parentTr.previousElementSibling!.querySelectorAll(selector);
-        toggleElemClass(addCodeCommentButtons, 'tw-invisible', false);
+        const sideSelector = parentTr.getAttribute('data-line-type') === 'same' ? '' : `[data-side=${CSS.escape(conversationHolder.getAttribute('data-side')!)}]`;
+        if (!parentTr.querySelector(`.conversation-holder${sideSelector}`)) {
+          // previous element is the "tr" for the code line, and it contains the "add-code-comment" button
+          const addCodeCommentButtons = parentTr.previousElementSibling!.querySelectorAll(`.add-code-comment${sideSelector}`);
+          toggleElemClass(addCodeCommentButtons, 'tw-invisible', false);
+        }
       }
-      conversationHolder.remove();
     }
 
     // Check if there is no review content, move the time avatar upward to avoid overlapping the content below.

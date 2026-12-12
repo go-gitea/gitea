@@ -743,6 +743,8 @@ func checkPullReviews(ctx context.Context, pb *git_model.ProtectedBranch, pr *is
 		return util.ErrorWrap(ErrNotReadyToMerge, "There are requested changes")
 	case issues_model.MergeBlockedByOfficialReviewRequests(ctx, pb, pr):
 		return util.ErrorWrap(ErrNotReadyToMerge, "There are official review requests")
+	case issues_model.MergeBlockedByUnresolvedConversations(ctx, pb, pr):
+		return util.ErrorWrap(ErrNotReadyToMerge, "There are unresolved conversations")
 	}
 	return nil
 }
