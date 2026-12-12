@@ -117,11 +117,11 @@ func TestConvertToViewModel(t *testing.T) {
 			require.NoError(t, err)
 
 			if c.task.Status == actions_model.StatusSuccess {
-				t.Run("out of range cursor step", func(t *testing.T) {
-					cursors := []LogCursor{{Step: -1, Expanded: true}, {Step: 3, Expanded: true}}
+				t.Run("out of range or repeated cursor step", func(t *testing.T) {
+					cursors := []LogCursor{{Step: -1, Expanded: true}, {Step: 1, Expanded: true}, {Step: 3, Expanded: true}, {Step: 1, Expanded: true}}
 					_, logs, err := convertToViewModel(t.Context(), translation.MockLocale{}, cursors, &c.task)
 					require.NoError(t, err)
-					assert.Empty(t, logs)
+					assert.Len(t, logs, 1)
 				})
 			}
 			assert.Equal(t, c.expectedViewJobs, viewJobSteps)

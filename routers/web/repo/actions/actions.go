@@ -635,6 +635,7 @@ func prepareWorkflowList(ctx *context.Context, curWorkflowID string) *actionRunL
 }
 
 func (data *actionRunListData) preparePartialRefreshRuns(ctx *context.Context) bool {
+	data.refreshRunIDs = data.refreshRunIDs[:min(len(data.refreshRunIDs), convert.ToCorrectPageSize(ctx.FormInt("limit")))]
 	runs, err := actions_model.GetRunsByRepoAndID(ctx, ctx.Repo.Repository.ID, data.refreshRunIDs)
 	if err != nil {
 		ctx.ServerErrorAuto(err)

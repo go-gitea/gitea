@@ -18,6 +18,7 @@ import (
 	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func Test_loadIsRefDeleted(t *testing.T) {
@@ -79,13 +80,11 @@ func newWorkflowBadgeTestContext(t *testing.T) *web_context.Context {
 func TestActionRunListData(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 	t.Run("preparePartialRefreshRuns", func(t *testing.T) {
-		ctx, _ := contexttest.MockContext(t, "user5/repo4/actions")
+		ctx, _ := contexttest.MockContext(t, "user5/repo4/actions?limit=2&run_ids=792,791,793")
 		contexttest.LoadRepo(t, ctx, 4)
-		d := &actionRunListData{refreshRunIDs: []int64{791, 792}}
+		d := prepareWorkflowList(ctx, "")
 		d.preparePartialRefreshRuns(ctx)
-		assert.Equal(t, []int64{791, 792}, []int64{d.ActionRuns[0].ID, d.ActionRuns[1].ID})
-		d = &actionRunListData{refreshRunIDs: []int64{792, 791}}
-		d.preparePartialRefreshRuns(ctx)
+		require.Len(t, d.ActionRuns, 2)
 		assert.Equal(t, []int64{792, 791}, []int64{d.ActionRuns[0].ID, d.ActionRuns[1].ID})
 	})
 }
