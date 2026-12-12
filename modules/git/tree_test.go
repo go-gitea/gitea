@@ -5,6 +5,9 @@ package git
 
 import (
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,6 +48,22 @@ func TestTreeListEntriesResolvesTagAndRejectsBlob(t *testing.T) {
 	assert.True(t, IsErrNotExist(err))
 }
 
+func TestRepositoryGetTreeLargeCommit(t *testing.T) {
+	const messageSize = 1024 * 1024
+	repoFacade, err := ForceFastImportWithInit(t.Context(), t.TempDir(), []FastImportCommit{{Ref: "refs/heads/main", Message: strings.Repeat("x", messageSize)}})
+	require.NoError(t, err)
+	repo, err := OpenRepository(t.Context(), repoFacade)
+	require.NoError(t, err)
+	defer repo.Close()
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err = repo.GetTree(t.Context(), "main")
+	runtime.ReadMemStats(&after)
+	require.NoError(t, err)
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(messageSize))
+}
+
 func Test_GetTreePathLatestCommit(t *testing.T) {
 	repo, err := OpenRepositoryLocal(t.Context(), filepath.Join(testReposDir, "repo6_blame"))
 	assert.NoError(t, err)
@@ -58,4 +77,34 @@ func Test_GetTreePathLatestCommit(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotNil(t, commit)
 	assert.Equal(t, "45fb6cbc12f970b04eacd5cd4165edd11c8d7376", commit.ID.String())
+}
+
+func TestTreeListEntriesRecursiveLimit(t *testing.T) {
+	repo, err := OpenRepository(t.Context(), mockRepository("repo1_bare"))
+	require.NoError(t, err)
+	defer repo.Close()
+	tree, err := repo.GetTree(t.Context(), "master")
+	require.NoError(t, err)
+
+	entries, truncated, err := tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, 1, 4096)
+	require.NoError(t, err)
+	assert.True(t, truncated)
+	assert.Len(t, entries, 1)
+
+	entries, truncated, err = tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, 100, 100)
+	require.NoError(t, err)
+	assert.True(t, truncated)
+	assert.Len(t, entries, 1)
+
+	entries, truncated, err = tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, 100, 1)
+	require.NoError(t, err)
+	assert.True(t, truncated)
+	assert.Empty(t, entries)
+
+	entries, truncated, err = tree.ListEntriesRecursiveFast(t.Context(), repo)
+	require.NoError(t, err)
+	assert.False(t, truncated)
+	assert.True(t, slices.ContainsFunc(entries, func(entry *TreeEntry) bool {
+		return entry.IsDir() && entry.Name() == "foo"
+	}))
 }

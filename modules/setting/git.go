@@ -30,6 +30,7 @@ var Git = struct {
 	PullRequestPushMessage        bool
 	DisableCoreProtectNTFS        bool
 	DisablePartialClone           bool
+	EnablePartialCloneSparseOid   bool
 	DiffRenameSimilarityThreshold string
 	Timeout                       struct {
 		Migrate int
