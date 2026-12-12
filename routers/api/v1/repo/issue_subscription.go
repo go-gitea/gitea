@@ -12,7 +12,6 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
-	"gitea.dev/services/convert"
 )
 
 // AddIssueSubscription Subscribe user to issue
@@ -244,33 +243,6 @@ func GetIssueSubscribers(ctx *context.APIContext) {
 		return
 	}
 
-	iwl, err := issues_model.GetIssueWatchers(ctx, issue.ID, utils.GetListOptions(ctx))
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	userIDs := make([]int64, 0, len(iwl))
-	for _, iw := range iwl {
-		userIDs = append(userIDs, iw.UserID)
-	}
-
-	users, err := user_model.GetUsersByIDs(ctx, userIDs)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	apiUsers := make([]*api.User, 0, len(users))
-	for _, v := range users {
-		apiUsers = append(apiUsers, convert.ToUser(ctx, v, ctx.Doer))
-	}
-
-	count, err := issues_model.CountIssueWatchers(ctx, issue.ID)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	ctx.SetTotalCountHeader(count)
-	ctx.JSON(http.StatusOK, apiUsers)
+	users, total, err := issues_model.GetIssueWatchers(ctx, issue.ID, ctx.Doer, utils.GetListOptions(ctx))
+	writeUserList(ctx, users, total, err)
 }

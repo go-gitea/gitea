@@ -365,20 +365,8 @@ func GetUserFollowers(ctx context.Context, u, viewer *User, listOptions db.ListO
 		Select("`user`.*").
 		Join("LEFT", "follow", "`user`.id=follow.user_id").
 		Where("follow.follow_id=?", u.ID).
-		And("`user`.type=?", UserTypeIndividual).
-		And(isUserVisibleToViewerCond(viewer))
-
-	if listOptions.Page > 0 {
-		db.SetSessionPagination(sess, &listOptions)
-
-		users := make([]*User, 0, listOptions.PageSize)
-		count, err := sess.FindAndCount(&users)
-		return users, count, err
-	}
-
-	users := make([]*User, 0, 8)
-	count, err := sess.FindAndCount(&users)
-	return users, count, err
+		And("`user`.type=?", UserTypeIndividual)
+	return FindVisibleUsers(sess, viewer, listOptions)
 }
 
 // GetUserFollowing returns range of user's following.
@@ -387,18 +375,19 @@ func GetUserFollowing(ctx context.Context, u, viewer *User, listOptions db.ListO
 		Select("`user`.*").
 		Join("LEFT", "follow", "`user`.id=follow.follow_id").
 		Where("follow.user_id=?", u.ID).
-		And("`user`.type IN (?, ?)", UserTypeIndividual, UserTypeOrganization).
-		And(isUserVisibleToViewerCond(viewer))
+		And("`user`.type IN (?, ?)", UserTypeIndividual, UserTypeOrganization)
+	return FindVisibleUsers(sess, viewer, listOptions)
+}
 
-	if listOptions.Page > 0 {
-		db.SetSessionPagination(sess, &listOptions)
-
-		users := make([]*User, 0, listOptions.PageSize)
-		count, err := sess.FindAndCount(&users)
-		return users, count, err
+func FindVisibleUsers(sess db.Session, viewer *User, opts db.ListOptions) ([]*User, int64, error) {
+	sess.And(isUserVisibleToViewerCond(viewer))
+	capacity := 8
+	if opts.Page > 0 {
+		db.SetSessionPagination(sess, &opts)
+		capacity = opts.PageSize
 	}
 
-	users := make([]*User, 0, 8)
+	users := make([]*User, 0, capacity)
 	count, err := sess.FindAndCount(&users)
 	return users, count, err
 }

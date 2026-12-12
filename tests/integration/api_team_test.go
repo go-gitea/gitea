@@ -344,6 +344,13 @@ func TestAPITeam(t *testing.T) {
 		MakeRequest(t, req, http.StatusNotFound)
 	})
 
+	t.Run("AddPrivateMember", func(t *testing.T) {
+		MakeRequest(t, NewRequest(t, "PUT", "/api/v1/teams/1/members/user31").AddBasicAuth("user2"), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "PUT", "/api/v1/teams/1/members/org6").AddBasicAuth("user2"), http.StatusUnprocessableEntity)
+		loginUser(t, "user2").MakeRequest(t, NewRequestWithValues(t, "POST", "/org/org3/teams/owners/action/add", map[string]string{"uname": "user31"}), http.StatusSeeOther)
+		unittest.AssertNotExistsBean(t, &organization.TeamUser{TeamID: 1, UID: 31})
+	})
+
 	t.Run("RepositoryAccess", func(t *testing.T) {
 		team := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 12})
 		org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: team.OrgID})

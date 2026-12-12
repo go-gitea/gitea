@@ -4,13 +4,9 @@
 package repo
 
 import (
-	"net/http"
-
 	repo_model "gitea.dev/models/repo"
-	api "gitea.dev/modules/structs"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
-	"gitea.dev/services/convert"
 )
 
 // ListSubscribers list a repo's subscribers (i.e. watchers)
@@ -45,16 +41,6 @@ func ListSubscribers(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	subscribers, err := repo_model.GetRepoWatchers(ctx, ctx.Repo.Repository.ID, utils.GetListOptions(ctx))
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	users := make([]*api.User, len(subscribers))
-	for i, subscriber := range subscribers {
-		users[i] = convert.ToUser(ctx, subscriber, ctx.Doer)
-	}
-
-	ctx.SetTotalCountHeader(int64(ctx.Repo.Repository.NumWatches))
-	ctx.JSON(http.StatusOK, users)
+	subscribers, total, err := repo_model.GetRepoWatchers(ctx, ctx.Repo.Repository.ID, ctx.Doer, utils.GetListOptions(ctx))
+	writeUserList(ctx, subscribers, total, err)
 }

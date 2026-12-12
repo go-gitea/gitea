@@ -14,6 +14,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
@@ -138,6 +139,12 @@ func testGitSmartHTTPTokenScopes(t *testing.T) {
 }
 
 func testRenamedRepoRedirect(t *testing.T) {
+	require.NoError(t, repo_model.NewRedirect(t.Context(), 2, 2, "oldrepo2", "repo2"))
+	MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo2"), http.StatusNotFound)
+	MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/oldrepo2").AddBasicAuth("user4"), http.StatusNotFound)
+	require.NoError(t, user_model.NewUserRedirect(t.Context(), 23, "old_privated_org", "privated_org"))
+	MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs/old_privated_org").AddBasicAuth("user4"), http.StatusNotFound)
+
 	defer test.MockVariableValue(&setting.Service.RequireSignInViewStrict, true)()
 
 	// git client requires to get a 301 redirect response before 401 unauthorized response

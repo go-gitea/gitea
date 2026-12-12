@@ -113,6 +113,17 @@ func TestCollaborationPost(t *testing.T) {
 			assert.NotEmpty(t, ctx.Flash.ErrorMsg)
 		})
 	}
+
+	t.Run("HiddenUser", func(t *testing.T) {
+		require.NoError(t, unittest.PrepareTestDatabase())
+		ctx, _ := contexttest.MockContext(t, "user2/repo1/settings/collaboration")
+		contexttest.LoadUser(t, ctx, 2)
+		contexttest.LoadRepo(t, ctx, 1)
+		ctx.Repo.Repository.Owner = ctx.Repo.Owner
+		ctx.Req.Form.Set("collaborator", "user31")
+		CollaborationPost(ctx)
+		assert.Equal(t, string(ctx.Tr("form.user_not_exist")), ctx.Flash.ErrorMsg)
+	})
 }
 
 func TestAddTeamPost(t *testing.T) {

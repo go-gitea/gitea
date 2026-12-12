@@ -70,6 +70,7 @@ func TestAPIRepoCollaboratorPermission(t *testing.T) {
 		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/collaborators/%s/permission", repo2Owner.Name, repo2.Name, "non-existent-user").
 			AddTokenAuth(testCtx.Token)
 		MakeRequest(t, req, http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo2/collaborators/user31/permission").AddTokenAuth(testCtx.Token), http.StatusNotFound)
 	})
 
 	t.Run("CollaboratorBlocked", func(t *testing.T) {
@@ -123,6 +124,7 @@ func TestAPIRepoCollaboratorPermission(t *testing.T) {
 		repoPermission := DecodeJSON(t, resp, &api.RepoCollaboratorPermission{})
 
 		assert.Equal(t, api.AccessLevelNameRead, repoPermission.Permission)
+		assert.Empty(t, repoPermission.User.LoginName)
 	})
 }
 

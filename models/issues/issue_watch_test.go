@@ -11,6 +11,7 @@ import (
 	"gitea.dev/models/unittest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestIssueWatch(t *testing.T) {
@@ -32,20 +33,19 @@ func TestIssueWatch(t *testing.T) {
 	})
 
 	t.Run("GetIssueWatchers", func(t *testing.T) {
-		for _, issueID := range []int64{
-			1, // Watcher is inactive, thus 0
-			2, // Watcher is explicit not watching
-			5, // Issue has no Watchers
-		} {
-			iws, err := issues_model.GetIssueWatchers(t.Context(), issueID, db.ListOptions{})
+		for _, issueID := range []int64{1, 2, 5} {
+			users, _, err := issues_model.GetIssueWatchers(t.Context(), issueID, nil, db.ListOptions{})
 			assert.NoError(t, err)
-			assert.Empty(t, iws)
+			assert.Empty(t, users)
 		}
 
-		iws, err := issues_model.GetIssueWatchers(t.Context(), 7, db.ListOptions{})
-		assert.NoError(t, err)
-		// Issue has one watcher
-		assert.Len(t, iws, 1)
+		require.NoError(t, issues_model.CreateOrUpdateIssueWatch(t.Context(), 1, 7, true))
+		require.NoError(t, issues_model.CreateOrUpdateIssueWatch(t.Context(), 31, 7, true))
+		users, total, err := issues_model.GetIssueWatchers(t.Context(), 7, nil, db.ListOptions{Page: 2, PageSize: 1})
+		require.NoError(t, err)
+		require.Len(t, users, 1)
+		assert.EqualValues(t, 2, users[0].ID)
+		assert.EqualValues(t, 2, total)
 	})
 
 	t.Run("CreateOrUpdateIssueWatch", func(t *testing.T) {
