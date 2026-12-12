@@ -9,8 +9,6 @@ import (
 	"xorm.io/builder"
 )
 
-type ScheduleList []*ActionSchedule
-
 type FindScheduleOptions struct {
 	db.ListOptions
 	RepoID  int64

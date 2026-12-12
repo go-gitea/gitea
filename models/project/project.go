@@ -165,10 +165,6 @@ func (p *Project) IconName() string {
 	return "octicon-project-symlink"
 }
 
-func (p *Project) IsOrganizationProject() bool {
-	return p.Type == TypeOrganization
-}
-
 func (p *Project) IsRepositoryProject() bool {
 	return p.Type == TypeRepository
 }

@@ -15,9 +15,7 @@ import (
 )
 
 type Specialization struct {
-	packages_service.SpecOnAfterRemovePackage
-	packages_service.SpecPublicPropertyNames
-	packages_service.SpecRenderUsageManual
+	packages_service.SpecDefault
 }
 
 var _ packages_service.Specialization = (*Specialization)(nil)

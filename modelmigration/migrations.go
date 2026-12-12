@@ -202,7 +202,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(165, "Convert hook task type from char(16) to varchar(16) and trim the column", v1_14.ConvertHookTaskTypeToVarcharAndTrim),
 		newMigration(166, "Where Password is Valid with Empty String delete it", v1_14.RecalculateUserEmptyPWD),
 		newMigration(167, "Add user redirect", v1_14.AddUserRedirect),
-		newMigration(168, "Recreate user table to fix default values", v1_14.RecreateUserTableToFixDefaultValues),
+		newMigration(168, "Recreate user table to fix default values", noopMigration),
 		newMigration(169, "Update DeleteBranch comments to set the old_ref to the commit_sha", v1_14.CommentTypeDeleteBranchUseOldRef),
 		newMigration(170, "Add Dismissed to Review table", v1_14.AddDismissedReviewColumn),
 		newMigration(171, "Add Sorting to ProjectBoard table", v1_14.AddSortingColToProjectBoard),
@@ -247,14 +247,14 @@ func prepareMigrationTasks() []*migration {
 		newMigration(204, "Add key is verified to ssh key", v1_16.AddSSHKeyIsVerified),
 		newMigration(205, "Migrate to higher varchar on user struct", v1_16.MigrateUserPasswordSalt),
 		newMigration(206, "Add authorize column to team_unit table", v1_16.AddAuthorizeColForTeamUnit),
-		newMigration(207, "Add webauthn table and migrate u2f data to webauthn - NO-OPED", v1_16.AddWebAuthnCred),
-		newMigration(208, "Use base32.HexEncoding instead of base64 encoding for cred ID as it is case insensitive - NO-OPED", v1_16.UseBase32HexForCredIDInWebAuthnCredential),
-		newMigration(209, "Increase WebAuthentication CredentialID size to 410 - NO-OPED", v1_16.IncreaseCredentialIDTo410),
+		newMigration(207, "Add webauthn table and migrate u2f data to webauthn - NO-OPED", noopMigration),
+		newMigration(208, "Use base32.HexEncoding instead of base64 encoding for cred ID as it is case insensitive - NO-OPED", noopMigration),
+		newMigration(209, "Increase WebAuthentication CredentialID size to 410 - NO-OPED", noopMigration),
 		newMigration(210, "v208 was completely broken - remigrate", v1_16.RemigrateU2FCredentials),
 
 		// Gitea 1.16.2 ends at database version 211
 
-		newMigration(211, "Create ForeignReference table", v1_17.CreateForeignReferenceTable),
+		newMigration(211, "Create ForeignReference table", noopMigration),
 		newMigration(212, "Add package tables", v1_17.AddPackageTables),
 		newMigration(213, "Add allow edits from maintainers to PullRequest table", v1_17.AddAllowMaintainerEdit),
 		newMigration(214, "Add auto merge table", v1_17.AddAutoMergeTable),

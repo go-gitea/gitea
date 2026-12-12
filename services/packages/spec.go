@@ -12,56 +12,36 @@ import (
 	user_model "gitea.dev/models/user"
 )
 
-type SpecGetViewPackageVersionData struct{}
+// SpecDefault provides default no-op implementations for Specialization.
+type SpecDefault struct {
+	PublicProperties []string
+}
 
-func (*SpecGetViewPackageVersionData) GetViewPackageVersionData(ctx context.Context, pd *packages_model.PackageDescriptor) (any, error) {
+func (*SpecDefault) GetViewPackageVersionData(ctx context.Context, pd *packages_model.PackageDescriptor) (any, error) {
 	return nil, nil //nolint:nilnil // no data, no error
 }
 
-type SpecOnBeforeRemovePackageAll struct{}
-
-func (*SpecOnBeforeRemovePackageAll) OnBeforeRemovePackageAll(ctx context.Context, doer *user_model.User, pkg *packages_model.Package, pds []*packages_model.PackageDescriptor) error {
+func (*SpecDefault) OnBeforeRemovePackageAll(ctx context.Context, doer *user_model.User, pkg *packages_model.Package, pds []*packages_model.PackageDescriptor) error {
 	return nil
 }
 
-type SpecOnBeforeRemovePackageVersion struct{}
-
-func (*SpecOnBeforeRemovePackageVersion) OnBeforeRemovePackageVersion(ctx context.Context, doer *user_model.User, pd *packages_model.PackageDescriptor) error {
+func (*SpecDefault) OnBeforeRemovePackageVersion(ctx context.Context, doer *user_model.User, pd *packages_model.PackageDescriptor) error {
 	return nil
 }
 
-type SpecOnAfterRemovePackage struct{}
-
-func (*SpecOnAfterRemovePackage) OnAfterRemovePackage(ctx context.Context, pkg *packages_model.Package) error {
+func (*SpecDefault) OnAfterRemovePackage(ctx context.Context, pkg *packages_model.Package) error {
 	return nil
 }
 
-type SpecRenderUsageManual struct{}
-
-func (*SpecRenderUsageManual) RenderSetupManual(ctx context.Context, pkg *packages_model.PackageDescriptor, viewData any) template.HTML {
+func (*SpecDefault) RenderSetupManual(ctx context.Context, pkg *packages_model.PackageDescriptor, viewData any) template.HTML {
 	return ""
 }
 
-type SpecPublicPropertyNames struct{}
-
-func (*SpecPublicPropertyNames) PublicPropertyNames() []string {
-	return nil
+func (s *SpecDefault) PublicPropertyNames() []string {
+	return s.PublicProperties
 }
 
-type specDefault struct {
-	SpecPublicPropertyNames
-	SpecGetViewPackageVersionData
-	SpecOnBeforeRemovePackageAll
-	SpecOnBeforeRemovePackageVersion
-	SpecOnAfterRemovePackage
-	SpecRenderUsageManual
-}
-
-func (n *specDefault) OnBeforeRemovePackageVersion(ctx context.Context, doer *user_model.User, pd *packages_model.PackageDescriptor) error {
-	return nil
-}
-
-var _ Specialization = (*specDefault)(nil)
+var _ Specialization = (*SpecDefault)(nil)
 
 type SpecManagerType struct {
 	specMap map[packages_model.Type]Specialization
@@ -77,7 +57,7 @@ func (m *SpecManagerType) Get(t packages_model.Type) Specialization {
 	}
 	spec := m.specMap[t]
 	if spec == nil {
-		return &specDefault{}
+		return &SpecDefault{}
 	}
 	return spec
 }

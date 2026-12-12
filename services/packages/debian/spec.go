@@ -18,8 +18,7 @@ import (
 )
 
 type Specialization struct {
-	packages_service.SpecOnBeforeRemovePackageAll
-	packages_service.SpecOnBeforeRemovePackageVersion
+	packages_service.SpecDefault
 }
 
 var _ packages_service.Specialization = (*Specialization)(nil)

@@ -42,36 +42,6 @@ func getStopwatch(ctx context.Context, userID, issueID int64) (sw *Stopwatch, ex
 	return sw, exists, err
 }
 
-type UserStopwatch struct {
-	UserID      int64
-	StopWatches []*Stopwatch
-}
-
-func GetUIDsAndStopwatch(ctx context.Context) ([]*UserStopwatch, error) {
-	sws := []*Stopwatch{}
-	if err := db.GetEngine(ctx).Where("issue_id != 0").Find(&sws); err != nil {
-		return nil, err
-	}
-	if len(sws) == 0 {
-		return []*UserStopwatch{}, nil
-	}
-
-	lastUserID := int64(-1)
-	res := []*UserStopwatch{}
-	for _, sw := range sws {
-		if lastUserID == sw.UserID {
-			lastUserStopwatch := res[len(res)-1]
-			lastUserStopwatch.StopWatches = append(lastUserStopwatch.StopWatches, sw)
-		} else {
-			res = append(res, &UserStopwatch{
-				UserID:      sw.UserID,
-				StopWatches: []*Stopwatch{sw},
-			})
-		}
-	}
-	return res, nil
-}
-
 // GetUserStopwatches return list of the user's all stopwatches
 func GetUserStopwatches(ctx context.Context, userID int64, listOptions db.ListOptions) ([]*Stopwatch, error) {
 	sws := make([]*Stopwatch, 0, 8)

@@ -14,27 +14,6 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-type Writer zstd.Encoder
-
-var _ io.WriteCloser = (*Writer)(nil)
-
-// NewWriter returns a new zstd writer.
-func NewWriter(w io.Writer, opts ...WriterOption) (*Writer, error) {
-	zstdW, err := zstd.NewWriter(w, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return (*Writer)(zstdW), nil
-}
-
-func (w *Writer) Write(p []byte) (int, error) {
-	return (*zstd.Encoder)(w).Write(p)
-}
-
-func (w *Writer) Close() error {
-	return (*zstd.Encoder)(w).Close()
-}
-
 type Reader zstd.Decoder
 
 var _ io.ReadCloser = (*Reader)(nil)
@@ -42,8 +21,8 @@ var _ io.ReadCloser = (*Reader)(nil)
 const defaultMaxWindowSize = 128 * 1024 * 1024 // the zstd CLI's default, bounds the history buffer an untrusted frame can request
 
 // NewReader returns a new zstd reader.
-func NewReader(r io.Reader, opts ...ReaderOption) (*Reader, error) {
-	zstdR, err := zstd.NewReader(r, append([]ReaderOption{zstd.WithDecoderMaxWindow(defaultMaxWindowSize)}, opts...)...)
+func NewReader(r io.Reader) (*Reader, error) {
+	zstdR, err := zstd.NewReader(r, zstd.WithDecoderMaxWindow(defaultMaxWindowSize))
 	if err != nil {
 		return nil, err
 	}
@@ -71,8 +50,8 @@ var _ io.WriteCloser = (*SeekableWriter)(nil)
 // blockSize is an important parameter, it should be decided according to the actual business requirements.
 // If it's too small, the compression ratio could be very bad, even no compression at all.
 // If it's too large, it could cost more traffic when reading the data partially from underlying storage.
-func NewSeekableWriter(w io.Writer, blockSize int, opts ...WriterOption) (*SeekableWriter, error) {
-	zstdW, err := zstd.NewWriter(nil, opts...)
+func NewSeekableWriter(w io.Writer, blockSize int) (*SeekableWriter, error) {
+	zstdW, err := zstd.NewWriter(nil)
 	if err != nil {
 		return nil, err
 	}
@@ -123,8 +102,8 @@ type SeekableReader struct {
 var _ io.ReadSeekCloser = (*SeekableReader)(nil)
 
 // NewSeekableReader returns a zstd reader to decompress data from seekable format.
-func NewSeekableReader(r io.ReadSeeker, opts ...ReaderOption) (*SeekableReader, error) {
-	zstdR, err := zstd.NewReader(nil, opts...)
+func NewSeekableReader(r io.ReadSeeker) (*SeekableReader, error) {
+	zstdR, err := zstd.NewReader(nil)
 	if err != nil {
 		return nil, err
 	}

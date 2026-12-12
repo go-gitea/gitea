@@ -290,22 +290,6 @@ func renderDirectoryFiles(ctx *context.Context, timeout time.Duration) (*git.Tre
 		return nil, nil
 	}
 
-	{ // this block is for testing purpose only
-		if timeout != 0 && !setting.IsProd && !setting.IsInTesting {
-			log.Debug("first call to get directory file commit info")
-			clearFilesCommitInfo := func() {
-				log.Warn("clear directory file commit info to force async loading on frontend")
-				for i := range files {
-					if i%2 == 0 { // for testing purpose, only clear half of the files' commit info
-						files[i].Commit = nil
-					}
-				}
-			}
-			_ = clearFilesCommitInfo
-			// clearFilesCommitInfo() // TODO: LAST-COMMIT-ASYNC-LOADING: debug the frontend async latest commit info loading, uncomment this line, and it needs more tests
-		}
-	}
-
 	ctx.Data["Files"] = files
 	ctx.Data["GetSubJumpablePathName"] = func(entry *git.TreeEntry) string {
 		return entry.GetSubJumpablePathName(ctx, ctx.Repo.GitRepo)

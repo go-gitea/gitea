@@ -153,10 +153,6 @@ func CreatePushPullComment(ctx context.Context, pusher *user_model.User, pr *iss
 				Repo:    pr.BaseRepo,
 				Issue:   pr.Issue,
 				Content: string(forcePushDataJSON),
-
-				// It seems the field is unnecessary anymore because PushActionContent includes IsForcePush field.
-				// However, it can't be simply removed.
-				IsForcePush: true, // See the comment of "Comment.IsForcePush"
 			}
 			comment, err = issues_model.CreateComment(ctx, opts)
 			if err != nil {

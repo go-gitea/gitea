@@ -19,37 +19,26 @@ import (
 func TestWriterReader(t *testing.T) {
 	testData := prepareTestData(t, 300000)
 
-	result := bytes.NewBuffer(nil)
+	t.Run("regular", func(t *testing.T) {
+		result := bytes.NewBuffer(nil)
+		writer, err := zstd.NewWriter(result)
+		require.NoError(t, err)
 
-	for _, testCase := range []struct {
-		name          string
-		writerOptions []WriterOption
-		readerOptions []ReaderOption
-	}{
-		{"regular", nil, nil},
-		{"with options", []WriterOption{WithEncoderLevel(SpeedBestCompression)}, []ReaderOption{WithDecoderLowmem(true)}},
-	} {
-		t.Run(testCase.name, func(t *testing.T) {
-			result.Reset()
-			writer, err := NewWriter(result, testCase.writerOptions...)
-			require.NoError(t, err)
+		_, err = io.Copy(writer, bytes.NewReader(testData))
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
 
-			_, err = io.Copy(writer, bytes.NewReader(testData))
-			require.NoError(t, err)
-			require.NoError(t, writer.Close())
+		t.Logf("original size: %d, compressed size: %d, rate: %.2f%%", len(testData), result.Len(), float64(result.Len())/float64(len(testData))*100)
 
-			t.Logf("original size: %d, compressed size: %d, rate: %.2f%%", len(testData), result.Len(), float64(result.Len())/float64(len(testData))*100)
+		reader, err := NewReader(result)
+		require.NoError(t, err)
 
-			reader, err := NewReader(result, testCase.readerOptions...)
-			require.NoError(t, err)
+		data, err := io.ReadAll(reader)
+		require.NoError(t, err)
+		require.NoError(t, reader.Close())
 
-			data, err := io.ReadAll(reader)
-			require.NoError(t, err)
-			require.NoError(t, reader.Close())
-
-			assert.Equal(t, testData, data)
-		})
-	}
+		assert.Equal(t, testData, data)
+	})
 
 	t.Run("rejects window above 128 MiB", func(t *testing.T) {
 		frameWith256MiBWindow := []byte{0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x90, 0x01, 0x00, 0x00}
@@ -168,7 +157,7 @@ func TestSeekableWriterReader(t *testing.T) {
 		result.Reset()
 
 		// Use a regular writer to compress the data.
-		writer, err := NewWriter(result)
+		writer, err := zstd.NewWriter(result)
 		require.NoError(t, err)
 
 		_, err = io.Copy(writer, bytes.NewReader(testData))

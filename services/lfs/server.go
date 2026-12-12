@@ -514,11 +514,8 @@ func buildObjectResponse(rc *requestContext, pointer lfs_module.Pointer, downloa
 				WithHeader("Authorization", rc.Authorization).
 				WithHeader("Transfer-Encoding", "chunked")
 
-			// "Accept" header is the workaround for git-lfs < 2.8.0 (before 2019).
-			// This workaround could be removed in the future: https://github.com/git-lfs/git-lfs/issues/3662
 			rep.Actions["verify"] = lfs_module.NewLink(rc.VerifyLink(pointer)).
-				WithHeader("Authorization", rc.Authorization).
-				WithHeader("Accept", lfs_module.AcceptHeader)
+				WithHeader("Authorization", rc.Authorization)
 		}
 	}
 	return rep

@@ -22,12 +22,12 @@ import (
 type ArtifactStatus int64
 
 const (
-	ArtifactStatusUploadPending ArtifactStatus = iota + 1
-	ArtifactStatusUploadConfirmed
-	ArtifactStatusUploadError // unused, kept so the numbering below stays stable
-	ArtifactStatusExpired
-	ArtifactStatusPendingDeletion
-	ArtifactStatusDeleted
+	ArtifactStatusUploadPending   ArtifactStatus = 1
+	ArtifactStatusUploadConfirmed ArtifactStatus = 2
+	// 3 was previously ArtifactStatusUploadError (unused)
+	ArtifactStatusExpired         ArtifactStatus = 4
+	ArtifactStatusPendingDeletion ArtifactStatus = 5
+	ArtifactStatusDeleted         ArtifactStatus = 6
 )
 
 func (status ArtifactStatus) ToString() string {
@@ -36,8 +36,6 @@ func (status ArtifactStatus) ToString() string {
 		return "upload is not yet completed"
 	case ArtifactStatusUploadConfirmed:
 		return "upload is completed"
-	case ArtifactStatusUploadError:
-		return "upload failed"
 	case ArtifactStatusExpired:
 		return "expired"
 	case ArtifactStatusPendingDeletion:

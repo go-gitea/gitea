@@ -37,11 +37,6 @@ type ErrTeamInviteNotFound struct {
 	Token string
 }
 
-func IsErrTeamInviteNotFound(err error) bool {
-	_, ok := err.(ErrTeamInviteNotFound)
-	return ok
-}
-
 func (err ErrTeamInviteNotFound) Error() string {
 	return fmt.Sprintf("team invite was not found [token: %s]", err.Token)
 }

@@ -12,10 +12,7 @@ import (
 )
 
 type Specialization struct {
-	packages_service.SpecGetViewPackageVersionData
-	packages_service.SpecOnBeforeRemovePackageAll
-	packages_service.SpecOnBeforeRemovePackageVersion
-	packages_service.SpecRenderUsageManual
+	packages_service.SpecDefault
 }
 
 var _ packages_service.Specialization = (*Specialization)(nil)

@@ -21,7 +21,7 @@ import (
 func TestReadURI(t *testing.T) {
 	p, err := filepath.Abs("./uri.go")
 	assert.NoError(t, err)
-	f, err := Open("file://" + p)
+	f, err := OpenWithClient("file://"+p, http.DefaultClient)
 	assert.NoError(t, err)
 	defer f.Close()
 }
@@ -60,9 +60,9 @@ func TestOpenWithClientValidatesRedirectTarget(t *testing.T) {
 	require.Error(t, err)
 	assert.False(t, internalHit.Load(), "the redirect target must not be reached through the validating client")
 
-	// the default client (the previous behavior) follows the redirect to the internal target
+	// sanity check: the default client follows the redirect to the internal target
 	internalHit.Store(false)
-	rc, err := Open(front.URL)
+	rc, err := OpenWithClient(front.URL, http.DefaultClient)
 	require.NoError(t, err)
 	_ = rc.Close()
 	assert.True(t, internalHit.Load(), "sanity check: the default client follows the redirect")

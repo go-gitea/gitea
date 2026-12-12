@@ -916,7 +916,6 @@ func CreateComment(ctx context.Context, opts *CreateCommentOptions) (_ *Comment,
 			RefCommentID:     opts.RefCommentID,
 			RefAction:        opts.RefAction,
 			RefIsPull:        opts.RefIsPull,
-			IsForcePush:      opts.IsForcePush,
 			Invalidated:      opts.Invalidated,
 			CommentMetaData:  buildCreateCommentMetaData(ctx, opts),
 		}
@@ -1077,7 +1076,6 @@ type CreateCommentOptions struct {
 	RefCommentID       int64
 	RefAction          references.XRefAction
 	RefIsPull          bool
-	IsForcePush        bool
 	Invalidated        bool
 	SpecialDoerName    SpecialDoerNameType // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
 }

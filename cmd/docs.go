@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
 
 	cli_docs "github.com/urfave/cli-docs/v3"
 	"github.com/urfave/cli/v3"
@@ -40,17 +39,6 @@ func runDocs(_ context.Context, cmd *cli.Command) error {
 	}
 	if err != nil {
 		return err
-	}
-
-	if !cmd.Bool("man") {
-		// Clean up markdown. The following bug was fixed in v2, but is present in v1.
-		// It affects markdown output (even though the issue is referring to man pages)
-		// https://github.com/urfave/cli/issues/1040
-		firstHashtagIndex := strings.Index(docs, "#")
-
-		if firstHashtagIndex > 0 {
-			docs = docs[firstHashtagIndex:]
-		}
 	}
 
 	out := os.Stdout

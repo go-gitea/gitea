@@ -32,7 +32,7 @@ func TestForkRepository(t *testing.T) {
 	})
 	assert.Nil(t, fork)
 	assert.Error(t, err)
-	assert.True(t, IsErrForkAlreadyExist(err))
+	assert.ErrorAs(t, err, &ErrForkAlreadyExist{})
 
 	// user not reached maximum limit of repositories
 	assert.False(t, repo_model.IsErrReachLimitOfRepo(err))
