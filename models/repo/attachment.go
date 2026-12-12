@@ -145,10 +145,14 @@ func GetAttachmentsByIssueID(ctx context.Context, issueID int64) ([]*Attachment,
 	return attachments, db.GetEngine(ctx).Where("issue_id = ? AND comment_id = 0", issueID).Find(&attachments)
 }
 
-// GetAttachmentsByIssueIDImagesLatest returns the latest image attachments of an issue.
-func GetAttachmentsByIssueIDImagesLatest(ctx context.Context, issueID int64) ([]*Attachment, error) {
-	attachments := make([]*Attachment, 0, 5)
-	return attachments, db.GetEngine(ctx).Where(`issue_id = ? AND (name like '%.apng'
+// GetAttachmentsByIssueIDsImagesLatest returns up to the 5 latest image attachments per issue ID in a single query.
+func GetAttachmentsByIssueIDsImagesLatest(ctx context.Context, issueIDs []int64) (map[int64][]*Attachment, error) {
+	res := make(map[int64][]*Attachment, len(issueIDs))
+	if len(issueIDs) == 0 {
+		return res, nil
+	}
+	var attachments []*Attachment
+	err := db.GetEngine(ctx).Where(builder.In("issue_id", issueIDs)).And(`(name like '%.apng'
 		OR name like '%.avif'
 		OR name like '%.bmp'
 		OR name like '%.gif'
@@ -157,7 +161,16 @@ func GetAttachmentsByIssueIDImagesLatest(ctx context.Context, issueID int64) ([]
 		OR name like '%.jxl'
 		OR name like '%.png'
 		OR name like '%.svg'
-		OR name like '%.webp')`, issueID).Desc("comment_id").Limit(5).Find(&attachments)
+		OR name like '%.webp')`).Desc("comment_id").Find(&attachments)
+	if err != nil {
+		return nil, err
+	}
+	for _, att := range attachments {
+		if len(res[att.IssueID]) < 5 {
+			res[att.IssueID] = append(res[att.IssueID], att)
+		}
+	}
+	return res, nil
 }
 
 // GetAttachmentsByCommentID returns all attachments if comment by given ID.

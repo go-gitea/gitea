@@ -7,11 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
+	auth_module "gitea.dev/modules/auth"
 	"gitea.dev/modules/json"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -61,27 +60,16 @@ func CreateAuthorizationToken(taskID, runID, jobID int64) (string, error) {
 }
 
 func signActionsClaims(claims actionsClaims) (string, error) {
-	now := time.Now()
-	claims.RegisteredClaims = jwt.RegisteredClaims{
-		ExpiresAt: jwt.NewNumericDate(now.Add(1*time.Hour + setting.Actions.EndlessTaskTimeout)),
-		NotBefore: jwt.NewNumericDate(now),
-	}
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(setting.GetGeneralTokenSigningSecret())
+	claims.RegisteredClaims = auth_module.NewRegisteredClaims(1*time.Hour + setting.Actions.EndlessTaskTimeout)
+	return auth_module.SignGeneralJWTToken(claims)
 }
 
 func ParseAuthorizationToken(req *http.Request) (int64, error) {
-	h := req.Header.Get("Authorization")
-	if h == "" {
-		return 0, nil
+	token, err := auth_module.ExtractAuthorizationToken(req)
+	if err != nil || token == "" {
+		return 0, err
 	}
-
-	parts := strings.SplitN(h, " ", 2)
-	if len(parts) != 2 {
-		log.Error("split token failed: %s", h)
-		return 0, errors.New("split token failed")
-	}
-
-	return TokenToTaskID(parts[1])
+	return TokenToTaskID(token)
 }
 
 // TokenToTaskID returns the TaskID associated with the provided JWT token
@@ -90,19 +78,9 @@ func TokenToTaskID(token string) (int64, error) {
 }
 
 func taskIDFromToken(token string, idTokenRequest bool) (int64, error) {
-	parsedToken, err := jwt.ParseWithClaims(token, &actionsClaims{}, func(t *jwt.Token) (any, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
-		}
-		return setting.GetGeneralTokenSigningSecret(), nil
-	})
+	claims, err := auth_module.ParseGeneralJWTToken(token, &actionsClaims{})
 	if err != nil {
 		return 0, err
-	}
-
-	claims, ok := parsedToken.Claims.(*actionsClaims)
-	if !parsedToken.Valid || !ok {
-		return 0, errors.New("invalid token claim")
 	}
 	if (claims.Scp == idTokenRequestScope) != idTokenRequest {
 		return 0, errors.New("unexpected token scope")

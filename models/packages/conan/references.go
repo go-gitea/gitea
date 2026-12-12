@@ -5,7 +5,6 @@ package conan
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"gitea.dev/models/db"
@@ -38,28 +37,13 @@ type PropertyValue struct {
 }
 
 func findPropertyValues(ctx context.Context, propertyName string, ownerID int64, name, version string, propertyFilter map[string]string) ([]*PropertyValue, error) {
-	var propsCond builder.Cond = builder.Eq{
-		"package_property.ref_type": packages.PropertyTypeFile,
-	}
-	propsCond = propsCond.And(builder.Expr("package_property.ref_id = package_file.id"))
-
-	propsCondBlock := builder.NewCond()
-	for name, value := range propertyFilter {
-		propsCondBlock = propsCondBlock.Or(builder.Eq{
-			"package_property.name":  name,
-			"package_property.value": value,
-		})
-	}
-	propsCond = propsCond.And(propsCondBlock)
-
-	var cond builder.Cond = builder.Eq{
-		"package.type":                    packages.TypeConan,
-		"package.owner_id":                ownerID,
-		"package.lower_name":              strings.ToLower(name),
-		"package_version.lower_version":   strings.ToLower(version),
-		"package_version.is_internal":     false,
-		strconv.Itoa(len(propertyFilter)): builder.Select("COUNT(*)").Where(propsCond).From("package_property"),
-	}
+	cond := builder.Eq{
+		"package.type":                  packages.TypeConan,
+		"package.owner_id":              ownerID,
+		"package.lower_name":            strings.ToLower(name),
+		"package_version.lower_version": strings.ToLower(version),
+		"package_version.is_internal":   false,
+	}.And(packages.BuildPropertyMapFilterCond(packages.PropertyTypeFile, "package_file.id", propertyFilter))
 
 	in2 := builder.
 		Select("package_file.id").

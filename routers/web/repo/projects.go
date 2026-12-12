@@ -7,9 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
-	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
@@ -20,16 +18,12 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/optional"
-	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
-	"gitea.dev/modules/web"
 	"gitea.dev/routers/web/shared/issue"
 	project_shared "gitea.dev/routers/web/shared/project"
 	shared_user "gitea.dev/routers/web/shared/user"
-	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
-	"gitea.dev/services/forms"
 	issue_service "gitea.dev/services/issue"
 	project_service "gitea.dev/services/projects"
 )
@@ -59,223 +53,37 @@ func MustEnableRepoProjects(ctx *context.Context) {
 
 // Projects renders the home page of projects
 func Projects(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("repo.projects")
-
-	sortType := ctx.FormTrim("sort")
-
-	isShowClosed := strings.ToLower(ctx.FormTrim("state")) == "closed"
-	keyword := ctx.FormTrim("q")
-	repo := ctx.Repo.Repository
-	page := max(ctx.FormInt("page"), 1)
-
-	ctx.Data["OpenCount"] = repo.NumOpenProjects
-	ctx.Data["ClosedCount"] = repo.NumClosedProjects
-
-	projects, count, err := db.FindAndCount[project_model.Project](ctx, project_model.SearchOptions{
-		ListOptions: db.ListOptions{
-			PageSize: setting.UI.IssuePagingNum,
-			Page:     page,
-		},
-		RepoID:   repo.ID,
-		IsClosed: optional.Some(isShowClosed),
-		OrderBy:  project_model.GetSearchOrderByBySortType(sortType),
-		Type:     project_model.TypeRepository,
-		Title:    keyword,
-	})
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	if err := project_service.LoadIssueNumbersForProjects(ctx, projects, ctx.Doer); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	for i := range projects {
-		rctx := renderhelper.NewRenderContextRepoComment(ctx, repo)
-		projects[i].RenderedContent, err = markdown.RenderString(rctx, projects[i].Description)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-	}
-
-	ctx.Data["Projects"] = projects
-
-	if isShowClosed {
-		ctx.Data["State"] = "closed"
-	} else {
-		ctx.Data["State"] = "open"
-	}
-
-	pager := context.NewPagerBuilder(ctx).TotalCount(count).PerPageLimit(setting.UI.IssuePagingNum).CurPage(page).Build()
-	ctx.Data["Page"] = pager
-
-	ctx.Data["CanWriteProjects"] = ctx.Repo.Permission.CanWrite(unit.TypeProjects)
-	ctx.Data["IsShowClosed"] = isShowClosed
-	ctx.Data["IsProjectsPage"] = true
-	ctx.Data["SortType"] = sortType
-
-	ctx.HTML(http.StatusOK, tplProjects)
+	project_shared.ListProjects(ctx, ctx.Repo.Permission.CanWrite(unit.TypeProjects), tplProjects)
 }
 
 // RenderNewProject render creating a project page
 func RenderNewProject(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("repo.projects.new")
-	ctx.Data["TemplateConfigs"] = project_model.GetTemplateConfigs()
-	ctx.Data["CardTypes"] = project_model.GetCardConfig()
-	ctx.Data["CanWriteProjects"] = ctx.Repo.Permission.CanWrite(unit.TypeProjects)
-	ctx.Data["CancelLink"] = ctx.Repo.Repository.Link() + "/projects"
-	ctx.HTML(http.StatusOK, tplProjectsNew)
+	project_shared.RenderNewProject(ctx, ctx.Repo.Permission.CanWrite(unit.TypeProjects), tplProjectsNew)
 }
 
 // NewProjectPost creates a new project
 func NewProjectPost(ctx *context.Context) {
-	form := web.GetForm[*forms.CreateProjectForm](ctx)
-	ctx.Data["Title"] = ctx.Tr("repo.projects.new")
-
-	if ctx.HasError() {
-		RenderNewProject(ctx)
-		return
-	}
-
-	project := &project_model.Project{
-		RepoID:       ctx.Repo.Repository.ID,
-		Title:        form.Title,
-		Description:  form.Content,
-		CreatorID:    ctx.Doer.ID,
-		TemplateType: form.TemplateType,
-		CardType:     form.CardType,
-		Type:         project_model.TypeRepository,
-	}
-	if err := project_model.NewProject(ctx, project); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	audit.Record(ctx, audit_model.ProjectCreate, ctx.Repo.Repository, "project", project.Title, "project_id", project.ID)
-
-	ctx.Flash.Success(ctx.Tr("repo.projects.create_success", form.Title))
-	ctx.Redirect(ctx.Repo.RepoLink + "/projects")
+	project_shared.NewProjectPost(ctx, ctx.Repo.Permission.CanWrite(unit.TypeProjects), tplProjectsNew)
 }
 
 // ChangeProjectStatus updates the status of a project between "open" and "close"
 func ChangeProjectStatus(ctx *context.Context) {
-	var toClose bool
-	switch ctx.PathParam("action") {
-	case "open":
-		toClose = false
-	case "close":
-		toClose = true
-	default:
-		ctx.JSONRedirect(ctx.Repo.RepoLink + "/projects")
-		return
-	}
-	id := ctx.PathParamInt64("id")
-
-	project, err := project_model.GetProjectForRepoByID(ctx, ctx.Repo.Repository.ID, id)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	if err := project_model.ChangeProjectStatus(ctx, project, toClose); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	audit.Record(ctx, audit_model.ProjectUpdate, ctx.Repo.Repository, "project", project.Title, "project_id", project.ID)
-	ctx.JSONRedirect(project_model.ProjectLinkForRepo(ctx.Repo.Repository, id))
+	project_shared.ChangeProjectStatus(ctx)
 }
 
 // DeleteProject delete a project
 func DeleteProject(ctx *context.Context) {
-	p, err := project_model.GetProjectByID(ctx, ctx.PathParamInt64("id"))
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	if p.RepoID != ctx.Repo.Repository.ID {
-		ctx.NotFound()
-		return
-	}
-
-	if err := project_service.DeleteProject(ctx, p.ID); err != nil {
-		ctx.Flash.Error("DeleteProject: " + err.Error())
-	} else {
-		audit.Record(ctx, audit_model.ProjectDelete, ctx.Repo.Repository, "project", p.Title, "project_id", p.ID)
-		ctx.Flash.Success(ctx.Tr("repo.projects.deletion_success"))
-	}
-
-	ctx.JSONRedirect(ctx.Repo.RepoLink + "/projects")
+	project_shared.DeleteProject(ctx)
 }
 
 // RenderEditProject allows a project to be edited
 func RenderEditProject(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("repo.projects.edit")
-	ctx.Data["PageIsEditProjects"] = true
-	ctx.Data["CanWriteProjects"] = ctx.Repo.Permission.CanWrite(unit.TypeProjects)
-	ctx.Data["CardTypes"] = project_model.GetCardConfig()
-
-	p, err := project_model.GetProjectByID(ctx, ctx.PathParamInt64("id"))
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	if p.RepoID != ctx.Repo.Repository.ID {
-		ctx.NotFound()
-		return
-	}
-
-	ctx.Data["projectID"] = p.ID
-	ctx.Data["title"] = p.Title
-	ctx.Data["content"] = p.Description
-	ctx.Data["card_type"] = p.CardType
-	ctx.Data["redirect"] = ctx.FormString("redirect")
-	ctx.Data["CancelLink"] = project_model.ProjectLinkForRepo(ctx.Repo.Repository, p.ID)
-
-	ctx.HTML(http.StatusOK, tplProjectsNew)
+	project_shared.RenderEditProject(ctx, ctx.Repo.Permission.CanWrite(unit.TypeProjects), tplProjectsNew)
 }
 
 // EditProjectPost response for editing a project
 func EditProjectPost(ctx *context.Context) {
-	form := web.GetForm[*forms.CreateProjectForm](ctx)
-	projectID := ctx.PathParamInt64("id")
-
-	ctx.Data["Title"] = ctx.Tr("repo.projects.edit")
-	ctx.Data["PageIsEditProjects"] = true
-	ctx.Data["CanWriteProjects"] = ctx.Repo.Permission.CanWrite(unit.TypeProjects)
-	ctx.Data["CardTypes"] = project_model.GetCardConfig()
-	ctx.Data["CancelLink"] = project_model.ProjectLinkForRepo(ctx.Repo.Repository, projectID)
-
-	if ctx.HasError() {
-		ctx.HTML(http.StatusOK, tplProjectsNew)
-		return
-	}
-
-	p, err := project_model.GetProjectByID(ctx, projectID)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	if p.RepoID != ctx.Repo.Repository.ID {
-		ctx.NotFound()
-		return
-	}
-
-	p.Title = form.Title
-	p.Description = form.Content
-	p.CardType = form.CardType
-	if err = project_model.UpdateProject(ctx, p); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	audit.Record(ctx, audit_model.ProjectUpdate, ctx.Repo.Repository, "project", p.Title, "project_id", p.ID)
-
-	ctx.Flash.Success(ctx.Tr("repo.projects.edit_success", p.Title))
-	if ctx.FormString("redirect") == "project" {
-		ctx.Redirect(p.Link(ctx))
-	} else {
-		ctx.Redirect(ctx.Repo.RepoLink + "/projects")
-	}
+	project_shared.EditProjectPost(ctx, ctx.Repo.Permission.CanWrite(unit.TypeProjects), tplProjectsNew)
 }
 
 // ViewProject renders the project with board view
@@ -325,17 +133,7 @@ func ViewProject(ctx *context.Context) {
 		column.NumIssues = int64(len(issuesMap[column.ID]))
 	}
 
-	if project.CardType != project_model.CardTypeTextOnly {
-		issuesAttachmentMap := make(map[int64][]*repo_model.Attachment)
-		for _, issuesList := range issuesMap {
-			for _, issue := range issuesList {
-				if issueAttachment, err := repo_model.GetAttachmentsByIssueIDImagesLatest(ctx, issue.ID); err == nil {
-					issuesAttachmentMap[issue.ID] = issueAttachment
-				}
-			}
-		}
-		ctx.Data["issuesAttachmentMap"] = issuesAttachmentMap
-	}
+	project_shared.LoadBoardImageAttachments(ctx, project, issuesMap)
 
 	linkedPrsMap, err := project_service.LoadLinkedPullRequests(ctx, issuesMap, ctx.Doer)
 	if err != nil {

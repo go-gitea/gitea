@@ -5,7 +5,6 @@ package cran
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"gitea.dev/models/db"
@@ -34,26 +33,14 @@ func (opts *SearchOptions) toConds() builder.Cond {
 		cond = cond.And(builder.Eq{"package_file.lower_name": strings.ToLower(opts.Filename)})
 	}
 
-	var propsCond builder.Cond = builder.Eq{
-		"package_property.ref_type": packages.PropertyTypeFile,
+	props := map[string]string{
+		cran_module.PropertyType: opts.FileType,
 	}
-	propsCond = propsCond.And(builder.Expr("package_property.ref_id = package_file.id"))
-
-	count := 1
-	propsCondBlock := builder.Eq{"package_property.name": cran_module.PropertyType}.And(builder.Eq{"package_property.value": opts.FileType})
-
 	if opts.Platform != "" {
-		count += 2
-		propsCondBlock = propsCondBlock.
-			Or(builder.Eq{"package_property.name": cran_module.PropertyPlatform}.And(builder.Eq{"package_property.value": opts.Platform})).
-			Or(builder.Eq{"package_property.name": cran_module.PropertyRVersion}.And(builder.Eq{"package_property.value": opts.RVersion}))
+		props[cran_module.PropertyPlatform] = opts.Platform
+		props[cran_module.PropertyRVersion] = opts.RVersion
 	}
-
-	propsCond = propsCond.And(propsCondBlock)
-
-	cond = cond.And(builder.Eq{
-		strconv.Itoa(count): builder.Select("COUNT(*)").Where(propsCond).From("package_property"),
-	})
+	cond = cond.And(packages.BuildPropertyMapFilterCond(packages.PropertyTypeFile, "package_file.id", props))
 
 	return cond
 }

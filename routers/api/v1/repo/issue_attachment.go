@@ -4,8 +4,10 @@
 package repo
 
 import (
+	stdCtx "context"
 	"errors"
 	"net/http"
+	"strings"
 
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
@@ -20,6 +22,82 @@ import (
 	"gitea.dev/services/convert"
 	issue_service "gitea.dev/services/issue"
 )
+
+func uploadAPIAttachment(
+	ctx *context.APIContext,
+	allowRawBody bool,
+	forbiddenStatus int,
+	attach *repo_model.Attachment,
+	uploadFn func(stdCtx.Context, *attachment_service.UploaderFile, *repo_model.Attachment) (*repo_model.Attachment, error),
+) *repo_model.Attachment {
+	var filename string
+	var uploaderFile *attachment_service.UploaderFile
+	if !allowRawBody || strings.HasPrefix(strings.ToLower(ctx.Req.Header.Get("Content-Type")), "multipart/form-data") {
+		file, header, err := ctx.Req.FormFile("attachment")
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return nil
+		}
+		defer file.Close()
+
+		filename = header.Filename
+		if name := ctx.FormString("name"); name != "" {
+			filename = name
+		}
+		uploaderFile = attachment_service.NewLimitedUploaderKnownSize(file, header.Size)
+	} else {
+		filename = ctx.FormString("name")
+		uploaderFile = attachment_service.NewLimitedUploaderMaxBytesReader(ctx.Req.Body, ctx.Resp)
+	}
+
+	if allowRawBody && filename == "" {
+		ctx.APIError(http.StatusBadRequest, "Could not determine name of attachment.")
+		return nil
+	}
+
+	attach.Name = filename
+	attach.UploaderID = ctx.Doer.ID
+	attach.RepoID = ctx.Repo.Repository.ID
+
+	uploaded, err := uploadFn(ctx, uploaderFile, attach)
+	if err != nil {
+		if upload.IsErrFileTypeForbidden(err) {
+			ctx.APIError(forbiddenStatus, err.Error())
+		} else if errors.Is(err, util.ErrContentTooLarge) {
+			ctx.APIError(http.StatusRequestEntityTooLarge, err.Error())
+		} else {
+			ctx.APIErrorInternal(err)
+		}
+		return nil
+	}
+	return uploaded
+}
+
+func editAPIAttachment(ctx *context.APIContext, attach *repo_model.Attachment, allowedTypes string) {
+	form := web.GetForm[*api.EditAttachmentOptions](ctx)
+	if form.Name != "" {
+		attach.Name = form.Name
+	}
+
+	if err := attachment_service.UpdateAttachment(ctx, allowedTypes, attach); err != nil {
+		if upload.IsErrFileTypeForbidden(err) {
+			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		ctx.APIErrorInternal(err)
+		return
+	}
+
+	ctx.JSON(http.StatusCreated, convert.ToAPIAttachment(ctx, ctx.Repo.Repository, attach))
+}
+
+func deleteAPIAttachment(ctx *context.APIContext, attach *repo_model.Attachment) {
+	if err := repo_model.DeleteAttachment(ctx, attach, true); err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	ctx.Status(http.StatusNoContent)
+}
 
 // GetIssueAttachment gets a single attachment of the issue
 func GetIssueAttachment(ctx *context.APIContext) {
@@ -164,34 +242,10 @@ func CreateIssueAttachment(ctx *context.APIContext) {
 		return
 	}
 
-	// Get uploaded file from request
-	file, header, err := ctx.Req.FormFile("attachment")
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	defer file.Close()
-
-	filename := header.Filename
-	if query := ctx.FormString("name"); query != "" {
-		filename = query
-	}
-
-	uploaderFile := attachment_service.NewLimitedUploaderKnownSize(file, header.Size)
-	attachment, err := attachment_service.UploadAttachmentForIssue(ctx, uploaderFile, &repo_model.Attachment{
-		Name:       filename,
-		UploaderID: ctx.Doer.ID,
-		RepoID:     ctx.Repo.Repository.ID,
-		IssueID:    issue.ID,
-	})
-	if err != nil {
-		if upload.IsErrFileTypeForbidden(err) {
-			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-		} else if errors.Is(err, util.ErrContentTooLarge) {
-			ctx.APIError(http.StatusRequestEntityTooLarge, err.Error())
-		} else {
-			ctx.APIErrorInternal(err)
-		}
+	attachment := uploadAPIAttachment(ctx, false, http.StatusUnprocessableEntity, &repo_model.Attachment{
+		IssueID: issue.ID,
+	}, attachment_service.UploadAttachmentForIssue)
+	if attachment == nil {
 		return
 	}
 
@@ -252,22 +306,7 @@ func EditIssueAttachment(ctx *context.APIContext) {
 		return
 	}
 
-	// do changes to attachment. only meaningful change is name.
-	form := web.GetForm[*api.EditAttachmentOptions](ctx)
-	if form.Name != "" {
-		attachment.Name = form.Name
-	}
-
-	if err := attachment_service.UpdateAttachment(ctx, setting.Attachment.AllowedTypes, attachment); err != nil {
-		if upload.IsErrFileTypeForbidden(err) {
-			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	ctx.JSON(http.StatusCreated, convert.ToAPIAttachment(ctx, ctx.Repo.Repository, attachment))
+	editAPIAttachment(ctx, attachment, setting.Attachment.AllowedTypes)
 }
 
 // DeleteIssueAttachment delete a given attachment
@@ -311,12 +350,7 @@ func DeleteIssueAttachment(ctx *context.APIContext) {
 		return
 	}
 
-	if err := repo_model.DeleteAttachment(ctx, attachment, true); err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	ctx.Status(http.StatusNoContent)
+	deleteAPIAttachment(ctx, attachment)
 }
 
 func getIssueAttachmentSafeWrite(ctx *context.APIContext) *repo_model.Attachment {

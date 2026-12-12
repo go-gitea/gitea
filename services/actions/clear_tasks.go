@@ -78,74 +78,87 @@ func SwitchSchedulesToDefaultBranch(ctx context.Context, repo *repo_model.Reposi
 	}
 }
 
+func shouldBlockByConcurrency(
+	ctx context.Context,
+	repoID int64,
+	group string,
+	isOtherAttempt func(*actions_model.ActionRunAttempt) bool,
+	isOtherJob func(*actions_model.ActionRunJob) bool,
+) (bool, error) {
+	if group == "" {
+		return false, nil
+	}
+	attempts, jobs, err := actions_model.GetConcurrencyHolders(ctx, repoID, group)
+	if err != nil {
+		return false, fmt.Errorf("GetConcurrencyHolders: %w", err)
+	}
+	return slices.ContainsFunc(attempts, isOtherAttempt) || slices.ContainsFunc(jobs, isOtherJob), nil
+}
+
 func shouldBlockJobByConcurrency(ctx context.Context, job *actions_model.ActionRunJob) (bool, error) {
 	if job.RawConcurrency != "" && !job.IsConcurrencyEvaluated {
 		// when the job depends on other jobs, we cannot evaluate its concurrency, so it should be blocked and will be evaluated again when its dependencies are done
 		return true, nil
 	}
-
 	if job.ConcurrencyGroup == "" {
 		return false, nil
-	}
-
-	attempts, jobs, err := actions_model.GetConcurrencyHolders(ctx, job.RepoID, job.ConcurrencyGroup)
-	if err != nil {
-		return false, fmt.Errorf("GetConcurrencyHolders: %w", err)
 	}
 	callerIDs, err := actions_model.GetAncestorCallerIDs(ctx, job)
 	if err != nil {
 		return false, err
 	}
 	// the job's own attempt and callers may declare the same group, they must not block their own job
-	return slices.ContainsFunc(attempts, func(a *actions_model.ActionRunAttempt) bool { return a.ID != job.RunAttemptID }) ||
-		slices.ContainsFunc(jobs, func(j *actions_model.ActionRunJob) bool { return !callerIDs.Contains(j.ID) }), nil
+	return shouldBlockByConcurrency(ctx, job.RepoID, job.ConcurrencyGroup,
+		func(a *actions_model.ActionRunAttempt) bool { return a.ID != job.RunAttemptID },
+		func(j *actions_model.ActionRunJob) bool { return !callerIDs.Contains(j.ID) },
+	)
+}
+
+func shouldBlockRunByConcurrency(ctx context.Context, attempt *actions_model.ActionRunAttempt) (bool, error) {
+	// the run's own attempt and jobs may declare the same group, they must not block their own run
+	return shouldBlockByConcurrency(ctx, attempt.RepoID, attempt.ConcurrencyGroup,
+		func(a *actions_model.ActionRunAttempt) bool { return a.RunID != attempt.RunID },
+		func(j *actions_model.ActionRunJob) bool { return j.RunID != attempt.RunID },
+	)
+}
+
+func prepareToStartWithConcurrency(
+	cancelName string,
+	cancelPrev func() ([]*actions_model.ActionRunJob, error),
+	checkBlock func() (bool, error),
+) (actions_model.Status, []*actions_model.ActionRunJob, error) {
+	// cancel before checking, so the jobs this cancellation finishes no longer hold the group
+	jobs, err := cancelPrev()
+	if err != nil {
+		return actions_model.StatusBlocked, nil, fmt.Errorf("%s: %w", cancelName, err)
+	}
+	shouldBlock, err := checkBlock()
+	if err != nil {
+		return actions_model.StatusBlocked, nil, err
+	}
+	return util.Iif(shouldBlock, actions_model.StatusBlocked, actions_model.StatusWaiting), jobs, nil
 }
 
 // PrepareToStartJobWithConcurrency prepares a job to start by its evaluated concurrency group and cancelling previous jobs if necessary.
 // It returns the new status of the job (either StatusBlocked or StatusWaiting), any cancelled jobs, and any error encountered during the process.
 func PrepareToStartJobWithConcurrency(ctx context.Context, job *actions_model.ActionRunJob) (actions_model.Status, []*actions_model.ActionRunJob, error) {
-	// cancel before checking, so the jobs this cancellation finishes no longer hold the group
-	jobs, err := actions_model.CancelPreviousJobsByJobConcurrency(ctx, job)
-	if err != nil {
-		return actions_model.StatusBlocked, nil, fmt.Errorf("CancelPreviousJobsByJobConcurrency: %w", err)
-	}
-
-	shouldBlock, err := shouldBlockJobByConcurrency(ctx, job)
-	if err != nil {
-		return actions_model.StatusBlocked, nil, err
-	}
-
-	return util.Iif(shouldBlock, actions_model.StatusBlocked, actions_model.StatusWaiting), jobs, nil
-}
-
-func shouldBlockRunByConcurrency(ctx context.Context, attempt *actions_model.ActionRunAttempt) (bool, error) {
-	if attempt.ConcurrencyGroup == "" {
-		return false, nil
-	}
-
-	attempts, jobs, err := actions_model.GetConcurrencyHolders(ctx, attempt.RepoID, attempt.ConcurrencyGroup)
-	if err != nil {
-		return false, fmt.Errorf("find concurrent runs and jobs: %w", err)
-	}
-	// the run's own attempt and jobs may declare the same group, they must not block their own run
-	return slices.ContainsFunc(attempts, func(a *actions_model.ActionRunAttempt) bool { return a.RunID != attempt.RunID }) ||
-		slices.ContainsFunc(jobs, func(j *actions_model.ActionRunJob) bool { return j.RunID != attempt.RunID }), nil
+	return prepareToStartWithConcurrency("CancelPreviousJobsByJobConcurrency",
+		func() ([]*actions_model.ActionRunJob, error) {
+			return actions_model.CancelPreviousJobsByJobConcurrency(ctx, job)
+		},
+		func() (bool, error) { return shouldBlockJobByConcurrency(ctx, job) },
+	)
 }
 
 // PrepareToStartRunWithConcurrency prepares a run attempt to start by its evaluated concurrency group and cancelling previous jobs if necessary.
 // It returns the new status of the run attempt (either StatusBlocked or StatusWaiting), any cancelled jobs, and any error encountered during the process.
 func PrepareToStartRunWithConcurrency(ctx context.Context, attempt *actions_model.ActionRunAttempt) (actions_model.Status, []*actions_model.ActionRunJob, error) {
-	jobs, err := actions_model.CancelPreviousJobsByRunConcurrency(ctx, attempt)
-	if err != nil {
-		return actions_model.StatusBlocked, nil, fmt.Errorf("CancelPreviousJobsByRunConcurrency: %w", err)
-	}
-
-	shouldBlock, err := shouldBlockRunByConcurrency(ctx, attempt)
-	if err != nil {
-		return actions_model.StatusBlocked, nil, err
-	}
-
-	return util.Iif(shouldBlock, actions_model.StatusBlocked, actions_model.StatusWaiting), jobs, nil
+	return prepareToStartWithConcurrency("CancelPreviousJobsByRunConcurrency",
+		func() ([]*actions_model.ActionRunJob, error) {
+			return actions_model.CancelPreviousJobsByRunConcurrency(ctx, attempt)
+		},
+		func() (bool, error) { return shouldBlockRunByConcurrency(ctx, attempt) },
+	)
 }
 
 func stopTasks(ctx context.Context, opts actions_model.FindTaskOptions) error {

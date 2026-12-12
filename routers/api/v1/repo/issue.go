@@ -322,116 +322,17 @@ func ListIssues(ctx *context.APIContext) {
 	//     "$ref": "#/responses/IssueList"
 	//   default:
 	//     "$ref": "#/responses/error"
-	before, since, err := context.GetQueryBeforeSince(ctx.Base)
-	if err != nil {
-		ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-
-	isClosed := common.ParseIssueFilterStateIsClosed(ctx.FormString("state"))
-	keyword := ctx.FormTrim("q")
-
-	var labelIDs []int64
-	if labelsParam := ctx.FormTrim("labels"); labelsParam != "" {
-		labelIDs, err = issues_model.GetLabelIDsInRepoByNames(ctx, ctx.Repo.Repository.ID, strings.Split(labelsParam, ","))
-		if err != nil {
-			ctx.APIErrorInternal(err)
-			return
-		}
-	}
-
-	var mileIDs []int64
-	if part := strings.Split(ctx.FormString("milestones"), ","); len(part) > 0 {
-		for i := range part {
-			// uses names and fall back to ids
-			// non existent milestones are discarded
-			mile, err := issues_model.GetMilestoneByRepoIDANDName(ctx, ctx.Repo.Repository.ID, part[i])
-			if err == nil {
-				mileIDs = append(mileIDs, mile.ID)
-				continue
-			}
-			if !issues_model.IsErrMilestoneNotExist(err) {
-				ctx.APIErrorInternal(err)
-				return
-			}
-			id, err := strconv.ParseInt(part[i], 10, 64)
-			if err != nil {
-				continue
-			}
-			mile, err = issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, id)
-			if err == nil {
-				mileIDs = append(mileIDs, mile.ID)
-				continue
-			}
-			if issues_model.IsErrMilestoneNotExist(err) {
-				continue
-			}
-			ctx.APIErrorInternal(err)
-		}
-	}
-
 	listOptions := utils.GetListOptions(ctx)
-
-	isPull, ok := common.ParseIssueFilterTypeIsPullWithPermission(ctx.Repo.Permission, ctx.FormString("type"))
-	if !ok {
-		ctx.APIError(http.StatusForbidden, "no permission to read issues or pulls")
-		return
-	}
-
-	// FIXME: we should be more efficient here
-	createdByID := getUserIDForFilter(ctx, "created_by")
-	if ctx.Written() {
-		return
-	}
-	assignedByID := getUserIDForFilter(ctx, "assigned_by")
-	if ctx.Written() {
-		return
-	}
-	mentionedByID := getUserIDForFilter(ctx, "mentioned_by")
-	if ctx.Written() {
-		return
-	}
-
-	searchOpt := &issue_indexer.SearchOptions{
-		Paginator: &listOptions,
-		Keyword:   keyword,
-		RepoIDs:   []int64{ctx.Repo.Repository.ID},
-		IsPull:    isPull,
-		IsClosed:  isClosed,
-		SortBy:    issue_indexer.SortByCreatedDesc,
-	}
-	if since != 0 {
-		searchOpt.UpdatedAfterUnix = optional.Some(since)
-	}
-	if before != 0 {
-		searchOpt.UpdatedBeforeUnix = optional.Some(before)
-	}
-	if len(labelIDs) == 1 && labelIDs[0] == 0 {
-		searchOpt.NoLabelOnly = true
-	} else {
-		for _, labelID := range labelIDs {
-			if labelID > 0 {
-				searchOpt.IncludedLabelIDs = append(searchOpt.IncludedLabelIDs, labelID)
-			} else {
-				searchOpt.ExcludedLabelIDs = append(searchOpt.ExcludedLabelIDs, -labelID)
-			}
+	searchOpt, status, err := common.BuildRepoIssueSearchOptions(ctx.Base, ctx.Repo.Repository, ctx.Repo.Permission, &listOptions, true)
+	if err != nil {
+		if status == http.StatusInternalServerError {
+			ctx.APIErrorInternal(err)
+		} else if status != 0 {
+			ctx.APIError(status, err.Error())
+		} else {
+			ctx.APIErrorAuto(err)
 		}
-	}
-
-	if len(mileIDs) == 1 && mileIDs[0] == db.NoConditionID {
-		searchOpt.MilestoneIDs = []int64{0}
-	} else {
-		searchOpt.MilestoneIDs = mileIDs
-	}
-
-	if createdByID > 0 {
-		searchOpt.PosterID = strconv.FormatInt(createdByID, 10)
-	}
-	if assignedByID > 0 {
-		searchOpt.AssigneeID = strconv.FormatInt(assignedByID, 10)
-	}
-	if mentionedByID > 0 {
-		searchOpt.MentionID = optional.Some(mentionedByID)
+		return
 	}
 
 	ids, total, err := issue_indexer.SearchIssues(ctx, searchOpt)
@@ -451,17 +352,12 @@ func ListIssues(ctx *context.APIContext) {
 }
 
 func getUserIDForFilter(ctx *context.APIContext, queryName string) int64 {
-	userName := ctx.FormString(queryName)
-	if len(userName) == 0 {
-		return 0
-	}
-
-	user, err := user_model.GetUserByName(ctx, userName)
+	uid, err := common.GetUserIDForFilter(ctx.Base, queryName)
 	if err != nil {
 		ctx.APIErrorAuto(err)
 		return 0
 	}
-	return user.ID
+	return uid
 }
 
 // GetIssue get an issue of a repository

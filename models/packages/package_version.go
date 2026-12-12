@@ -5,7 +5,6 @@ package packages
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"gitea.dev/models/db"
@@ -238,23 +237,7 @@ func (opts *PackageSearchOptions) ToConds() builder.Cond {
 	}
 
 	if len(opts.Properties) != 0 {
-		var propsCond builder.Cond = builder.Eq{
-			"package_property.ref_type": PropertyTypeVersion,
-		}
-		propsCond = propsCond.And(builder.Expr("package_property.ref_id = package_version.id"))
-
-		propsCondBlock := builder.NewCond()
-		for name, value := range opts.Properties {
-			propsCondBlock = propsCondBlock.Or(builder.Eq{
-				"package_property.name":  name,
-				"package_property.value": value,
-			})
-		}
-		propsCond = propsCond.And(propsCondBlock)
-
-		cond = cond.And(builder.Eq{
-			strconv.Itoa(len(opts.Properties)): builder.Select("COUNT(*)").Where(propsCond).From("package_property"),
-		})
+		cond = cond.And(BuildPropertyMapFilterCond(PropertyTypeVersion, "package_version.id", opts.Properties))
 	}
 
 	if opts.HasFileWithName != "" {

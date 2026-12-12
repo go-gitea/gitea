@@ -5,7 +5,6 @@ package debian
 
 import (
 	"context"
-	"strconv"
 
 	"gitea.dev/models/db"
 	"gitea.dev/models/packages"
@@ -42,23 +41,7 @@ func (opts *PackageSearchOptions) toCond() builder.Cond {
 	}
 
 	if len(props) > 0 {
-		var propsCond builder.Cond = builder.Eq{
-			"package_property.ref_type": packages.PropertyTypeFile,
-		}
-		propsCond = propsCond.And(builder.Expr("package_property.ref_id = package_file.id"))
-
-		propsCondBlock := builder.NewCond()
-		for name, value := range props {
-			propsCondBlock = propsCondBlock.Or(builder.Eq{
-				"package_property.name":  name,
-				"package_property.value": value,
-			})
-		}
-		propsCond = propsCond.And(propsCondBlock)
-
-		cond = cond.And(builder.Eq{
-			strconv.Itoa(len(props)): builder.Select("COUNT(*)").Where(propsCond).From("package_property"),
-		})
+		cond = cond.And(packages.BuildPropertyMapFilterCond(packages.PropertyTypeFile, "package_file.id", props))
 	}
 
 	return cond

@@ -4,16 +4,12 @@
 package packages
 
 import (
-	"errors"
-	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	auth_model "gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/log"
-	"gitea.dev/modules/setting"
+	auth_module "gitea.dev/modules/auth"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -29,60 +25,30 @@ type PackageMeta struct {
 }
 
 func CreateAuthorizationToken(u *user_model.User, packageScope auth_model.AccessTokenScope) (string, error) {
-	now := time.Now()
-
 	actionsUserTaskID, _ := user_model.GetActionsUserTaskID(u)
 	claims := packageClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(now.Add(24 * time.Hour)),
-			NotBefore: jwt.NewNumericDate(now),
-		},
+		RegisteredClaims: auth_module.NewRegisteredClaims(24 * time.Hour),
 		PackageMeta: PackageMeta{
 			UserID:            u.ID,
 			Scope:             packageScope,
 			ActionsUserTaskID: actionsUserTaskID,
 		},
 	}
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-
-	tokenString, err := token.SignedString(setting.GetGeneralTokenSigningSecret())
-	if err != nil {
-		return "", err
-	}
-
-	return tokenString, nil
+	return auth_module.SignGeneralJWTToken(claims)
 }
 
 func ParseAuthorizationRequest(req *http.Request) (*PackageMeta, error) {
-	h := req.Header.Get("Authorization")
-	if h == "" {
-		return nil, nil //nolint:nilnil // the auth method is not applicable
+	token, err := auth_module.ExtractAuthorizationToken(req)
+	if err != nil || token == "" {
+		return nil, err //nolint:nilnil // the auth method is not applicable
 	}
-
-	parts := strings.SplitN(h, " ", 2)
-	if len(parts) != 2 {
-		log.Error("split token failed: %s", h)
-		return nil, errors.New("split token failed")
-	}
-
-	return ParseAuthorizationToken(parts[1])
+	return ParseAuthorizationToken(token)
 }
 
 func ParseAuthorizationToken(tokenStr string) (*PackageMeta, error) {
-	token, err := jwt.ParseWithClaims(tokenStr, &packageClaims{}, func(t *jwt.Token) (any, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
-		}
-		return setting.GetGeneralTokenSigningSecret(), nil
-	})
+	c, err := auth_module.ParseGeneralJWTToken(tokenStr, &packageClaims{})
 	if err != nil {
 		return nil, err
 	}
-
-	c, ok := token.Claims.(*packageClaims)
-	if !token.Valid || !ok {
-		return nil, errors.New("invalid token claim")
-	}
-
 	return &c.PackageMeta, nil
 }

@@ -13,12 +13,8 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
-	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/util"
-	"gitea.dev/modules/web"
 	attachment_service "gitea.dev/services/attachment"
 	"gitea.dev/services/context"
-	"gitea.dev/services/context/upload"
 	"gitea.dev/services/convert"
 	issue_service "gitea.dev/services/issue"
 )
@@ -170,35 +166,11 @@ func CreateIssueCommentAttachment(ctx *context.APIContext) {
 		return
 	}
 
-	// Get uploaded file from request
-	file, header, err := ctx.Req.FormFile("attachment")
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	defer file.Close()
-
-	filename := header.Filename
-	if query := ctx.FormString("name"); query != "" {
-		filename = query
-	}
-
-	uploaderFile := attachment_service.NewLimitedUploaderKnownSize(file, header.Size)
-	attachment, err := attachment_service.UploadAttachmentForIssue(ctx, uploaderFile, &repo_model.Attachment{
-		Name:       filename,
-		UploaderID: ctx.Doer.ID,
-		RepoID:     ctx.Repo.Repository.ID,
-		IssueID:    comment.IssueID,
-		CommentID:  comment.ID,
-	})
-	if err != nil {
-		if upload.IsErrFileTypeForbidden(err) {
-			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-		} else if errors.Is(err, util.ErrContentTooLarge) {
-			ctx.APIError(http.StatusRequestEntityTooLarge, err.Error())
-		} else {
-			ctx.APIErrorInternal(err)
-		}
+	attachment := uploadAPIAttachment(ctx, false, http.StatusUnprocessableEntity, &repo_model.Attachment{
+		IssueID:   comment.IssueID,
+		CommentID: comment.ID,
+	}, attachment_service.UploadAttachmentForIssue)
+	if attachment == nil {
 		return
 	}
 
@@ -207,7 +179,7 @@ func CreateIssueCommentAttachment(ctx *context.APIContext) {
 		return
 	}
 
-	if err = issue_service.UpdateComment(ctx, comment, comment.ContentVersion, ctx.Doer, comment.Content); err != nil {
+	if err := issue_service.UpdateComment(ctx, comment, comment.ContentVersion, ctx.Doer, comment.Content); err != nil {
 		if errors.Is(err, user_model.ErrBlockedUser) {
 			ctx.APIError(http.StatusForbidden, err.Error())
 		} else {
@@ -265,20 +237,7 @@ func EditIssueCommentAttachment(ctx *context.APIContext) {
 		return
 	}
 
-	form := web.GetForm[*api.EditAttachmentOptions](ctx)
-	if form.Name != "" {
-		attach.Name = form.Name
-	}
-
-	if err := attachment_service.UpdateAttachment(ctx, setting.Attachment.AllowedTypes, attach); err != nil {
-		if upload.IsErrFileTypeForbidden(err) {
-			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		ctx.APIErrorInternal(err)
-		return
-	}
-	ctx.JSON(http.StatusCreated, convert.ToAPIAttachment(ctx, ctx.Repo.Repository, attach))
+	editAPIAttachment(ctx, attach, setting.Attachment.AllowedTypes)
 }
 
 // DeleteIssueCommentAttachment delete a given attachment
@@ -321,11 +280,7 @@ func DeleteIssueCommentAttachment(ctx *context.APIContext) {
 		return
 	}
 
-	if err := repo_model.DeleteAttachment(ctx, attach, true); err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	ctx.Status(http.StatusNoContent)
+	deleteAPIAttachment(ctx, attach)
 }
 
 func getIssueCommentSafe(ctx *context.APIContext) *issues_model.Comment {

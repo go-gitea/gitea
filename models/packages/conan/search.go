@@ -6,7 +6,6 @@ package conan
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"gitea.dev/models/db"
@@ -48,27 +47,15 @@ func SearchRecipes(ctx context.Context, opts *RecipeSearchOptions) ([]string, er
 	if opts.Version != "" {
 		cond = cond.And(buildCondition("package_version.lower_version", strings.ToLower(opts.Version)))
 	}
-	if opts.User != "" || opts.Channel != "" {
-		var propsCond builder.Cond = builder.Eq{
-			"package_property.ref_type": packages.PropertyTypeFile,
-		}
-		propsCond = propsCond.And(builder.Expr("package_property.ref_id = package_file.id"))
-
-		count := 0
-		propsCondBlock := builder.NewCond()
-		if opts.User != "" {
-			count++
-			propsCondBlock = propsCondBlock.Or(builder.Eq{"package_property.name": conan_module.PropertyRecipeUser}.And(buildCondition("package_property.value", opts.User)))
-		}
-		if opts.Channel != "" {
-			count++
-			propsCondBlock = propsCondBlock.Or(builder.Eq{"package_property.name": conan_module.PropertyRecipeChannel}.And(buildCondition("package_property.value", opts.Channel)))
-		}
-		propsCond = propsCond.And(propsCondBlock)
-
-		cond = cond.And(builder.Eq{
-			strconv.Itoa(count): builder.Select("COUNT(*)").Where(propsCond).From("package_property"),
-		})
+	var propConds []builder.Cond
+	if opts.User != "" {
+		propConds = append(propConds, builder.Eq{"package_property.name": conan_module.PropertyRecipeUser}.And(buildCondition("package_property.value", opts.User)))
+	}
+	if opts.Channel != "" {
+		propConds = append(propConds, builder.Eq{"package_property.name": conan_module.PropertyRecipeChannel}.And(buildCondition("package_property.value", opts.Channel)))
+	}
+	if len(propConds) > 0 {
+		cond = cond.And(packages.BuildPropertyFilterCond(packages.PropertyTypeFile, "package_file.id", propConds...))
 	}
 
 	query := builder.

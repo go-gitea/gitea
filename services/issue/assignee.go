@@ -85,6 +85,28 @@ func ToggleAssigneeWithNotify(ctx context.Context, issue *issues_model.Issue, do
 	return removed, comment, err
 }
 
+type assigneeChange struct {
+	user    *user_model.User
+	comment *issues_model.Comment
+	removed bool
+}
+
+func applyAssigneeChanges(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, fn func(ctx context.Context) ([]assigneeChange, error)) error {
+	var changes []assigneeChange
+	if err := db.WithTx(ctx, func(ctx context.Context) error {
+		var err error
+		changes, err = fn(ctx)
+		return err
+	}); err != nil {
+		return err
+	}
+
+	for _, change := range changes {
+		notify_service.IssueChangeAssignee(ctx, doer, issue, change.user, change.removed, change.comment)
+	}
+	return nil
+}
+
 // UpdateAssignees is a helper function to add or delete one or multiple issue assignee(s)
 // Deleting is done the GitHub way (quote from their api documentation):
 // https://developer.github.com/v3/issues/#edit-an-issue
@@ -114,55 +136,34 @@ func UpdateAssignees(ctx context.Context, issue *issues_model.Issue, oneAssignee
 		allNewAssignees = append(allNewAssignees, assignee)
 	}
 
-	assigneeCommentMap := make(map[int64]*issues_model.Comment)
-	assigneeRemovedCommentMap := make(map[int64]*issues_model.Comment)
-	assigneeRemoved := make(map[int64]*user_model.User)
-	if err := db.WithTx(ctx, func(ctx context.Context) error {
+	return applyAssigneeChanges(ctx, issue, doer, func(ctx context.Context) ([]assigneeChange, error) {
+		var changes []assigneeChange
 		// Delete all old assignees not passed.
-		toBeRemoved := toBeRemovedAssignees(issue, allNewAssignees)
-
-		for _, assignee := range toBeRemoved {
+		for _, assignee := range toBeRemovedAssignees(issue, allNewAssignees) {
 			// This function also does comments and hooks, which is why we call it separately instead of directly removing the assignees here
 			removed, comment, err := ToggleAssignee(ctx, issue, doer, assignee)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if removed {
-				assigneeRemoved[assignee.ID] = assignee
-				assigneeRemovedCommentMap[assignee.ID] = comment
+				changes = append(changes, assigneeChange{user: assignee, comment: comment, removed: true})
 			}
 		}
 
 		// Add all new assignees.
-		// Update the assignee. The function will check if the user exists, is already
-		// assigned (which he shouldn't as we deleted all assignees before) and
-		// has access to the repo.
 		for _, assignee := range allNewAssignees {
 			// Extra method to prevent double adding (which would result in removing).
 			comment, err := AddAssigneeIfNotAssigned(ctx, issue, doer, assignee)
 			if err != nil {
-				return err
+				return nil, err
 			}
-			assigneeCommentMap[assignee.ID] = comment
+			if comment != nil {
+				changes = append(changes, assigneeChange{user: assignee, comment: comment, removed: false})
+			}
 		}
 
-		return nil
-	}); err != nil {
-		return err
-	}
-
-	for _, assignee := range assigneeRemoved {
-		notify_service.IssueChangeAssignee(ctx, doer, issue, assignee, true, assigneeRemovedCommentMap[assignee.ID])
-	}
-
-	for _, assignee := range allNewAssignees {
-		comment := assigneeCommentMap[assignee.ID]
-		if comment != nil {
-			notify_service.IssueChangeAssignee(ctx, doer, issue, assignee, false, comment)
-		}
-	}
-
-	return nil
+		return changes, nil
+	})
 }
 
 func validateAssignee(ctx context.Context, issue *issues_model.Issue, doer, assignee *user_model.User) error {
@@ -204,13 +205,12 @@ func AddAssigneeIfNotAssigned(ctx context.Context, issue *issues_model.Issue, do
 
 // AddAssignees adds multiple assignees to an issue atomically.
 func AddAssignees(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, assigneeIDs []int64) error {
-	assigneeCommentMap := make(map[int64]*issues_model.Comment)
-	assignees := make(map[int64]*user_model.User)
-	if err := db.WithTx(ctx, func(ctx context.Context) error {
+	return applyAssigneeChanges(ctx, issue, doer, func(ctx context.Context) ([]assigneeChange, error) {
+		var changes []assigneeChange
 		for _, assigneeID := range assigneeIDs {
 			isAssigned, err := issues_model.IsUserAssignedToIssue(ctx, issue, assigneeID)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if isAssigned {
 				continue
@@ -218,68 +218,46 @@ func AddAssignees(ctx context.Context, issue *issues_model.Issue, doer *user_mod
 
 			assignee, err := user_model.GetUserByID(ctx, assigneeID)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if err := validateAssignee(ctx, issue, doer, assignee); err != nil {
-				return err
+				return nil, err
 			}
 
-			comment, err := AddAssigneeIfNotAssigned(ctx, issue, doer, assignee)
+			_, comment, err := issues_model.ToggleIssueAssignee(ctx, issue, doer, assigneeID)
 			if err != nil {
-				return err
+				return nil, err
 			}
-			assignees[assigneeID] = assignee
-			assigneeCommentMap[assigneeID] = comment
+			changes = append(changes, assigneeChange{user: assignee, comment: comment, removed: false})
 		}
-
-		return nil
-	}); err != nil {
-		return err
-	}
-
-	if len(assignees) > 0 {
-		for assigneeID, assignee := range assignees {
-			notify_service.IssueChangeAssignee(ctx, doer, issue, assignee, false, assigneeCommentMap[assigneeID])
-		}
-	}
-	return nil
+		return changes, nil
+	})
 }
 
 // RemoveAssignees removes multiple assignees from an issue atomically.
 func RemoveAssignees(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, assigneeIDs []int64) error {
-	assigneeCommentMap := make(map[int64]*issues_model.Comment)
-	assignees := make(map[int64]*user_model.User)
-	if err := db.WithTx(ctx, func(ctx context.Context) error {
+	return applyAssigneeChanges(ctx, issue, doer, func(ctx context.Context) ([]assigneeChange, error) {
+		var changes []assigneeChange
 		for _, assigneeID := range assigneeIDs {
 			isAssigned, err := issues_model.IsUserAssignedToIssue(ctx, issue, assigneeID)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if !isAssigned {
 				continue
 			}
 			removed, comment, err := issues_model.ToggleIssueAssignee(ctx, issue, doer, assigneeID)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if removed {
 				assignee, err := user_model.GetUserByID(ctx, assigneeID)
 				if err != nil {
-					return err
+					return nil, err
 				}
-				assignees[assigneeID] = assignee
-				assigneeCommentMap[assigneeID] = comment
+				changes = append(changes, assigneeChange{user: assignee, comment: comment, removed: true})
 			}
 		}
-		return nil
-	}); err != nil {
-		return err
-	}
-
-	if len(assignees) > 0 {
-		for assigneeID, assignee := range assignees {
-			notify_service.IssueChangeAssignee(ctx, doer, issue, assignee, true, assigneeCommentMap[assigneeID])
-		}
-	}
-	return nil
+		return changes, nil
+	})
 }

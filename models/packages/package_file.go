@@ -5,7 +5,6 @@ package packages
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"time"
 
@@ -180,23 +179,7 @@ func (opts *PackageFileSearchOptions) toConds() builder.Cond {
 	}
 
 	if len(opts.Properties) != 0 {
-		var propsCond builder.Cond = builder.Eq{
-			"package_property.ref_type": PropertyTypeFile,
-		}
-		propsCond = propsCond.And(builder.Expr("package_property.ref_id = package_file.id"))
-
-		propsCondBlock := builder.NewCond()
-		for name, value := range opts.Properties {
-			propsCondBlock = propsCondBlock.Or(builder.Eq{
-				"package_property.name":  name,
-				"package_property.value": value,
-			})
-		}
-		propsCond = propsCond.And(propsCondBlock)
-
-		cond = cond.And(builder.Eq{
-			strconv.Itoa(len(opts.Properties)): builder.Select("COUNT(*)").Where(propsCond).From("package_property"),
-		})
+		cond = cond.And(BuildPropertyMapFilterCond(PropertyTypeFile, "package_file.id", opts.Properties))
 	}
 
 	if opts.OlderThan != 0 {

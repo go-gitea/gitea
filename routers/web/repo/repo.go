@@ -26,6 +26,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
+	"gitea.dev/routers/common"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	"gitea.dev/services/forms"
@@ -355,75 +356,13 @@ func SearchRepo(ctx *context.Context) {
 	if page <= 0 {
 		page = 1
 	}
-	opts := repo_model.SearchRepoOptions{
-		ListOptions: db.ListOptions{
-			Page:     page,
-			PageSize: convert.ToCorrectPageSize(ctx.FormInt("limit")),
-		},
-		Actor:              ctx.Doer,
-		Keyword:            ctx.FormTrim("q"),
-		OwnerID:            ctx.FormInt64("uid"),
-		PriorityOwnerID:    ctx.FormInt64("priority_owner_id"),
-		TeamID:             ctx.FormInt64("team_id"),
-		TopicOnly:          ctx.FormBool("topic"),
-		Collaborate:        optional.None[bool](),
-		Private:            ctx.IsSigned && (ctx.FormString("private") == "" || ctx.FormBool("private")),
-		Template:           optional.None[bool](),
-		StarredByID:        ctx.FormInt64("starredBy"),
-		IncludeDescription: ctx.FormBool("includeDesc"),
-	}
-
-	if ctx.FormString("template") != "" {
-		opts.Template = optional.Some(ctx.FormBool("template"))
-	}
-
-	if ctx.FormBool("exclusive") {
-		opts.Collaborate = optional.Some(false)
-	}
-
-	mode := ctx.FormString("mode")
-	switch mode {
-	case "source":
-		opts.Fork = optional.Some(false)
-		opts.Mirror = optional.Some(false)
-	case "fork":
-		opts.Fork = optional.Some(true)
-	case "mirror":
-		opts.Mirror = optional.Some(true)
-	case "collaborative":
-		opts.Mirror = optional.Some(false)
-		opts.Collaborate = optional.Some(true)
-	case "":
-	default:
-		ctx.HTTPError(http.StatusUnprocessableEntity, fmt.Sprintf("Invalid search mode: \"%s\"", mode))
+	opts, err := common.ParseRepoSearchOptions(ctx.Base, ctx.Doer, ctx.IsSigned, db.ListOptions{
+		Page:     page,
+		PageSize: convert.ToCorrectPageSize(ctx.FormInt("limit")),
+	})
+	if err != nil {
+		ctx.HTTPError(http.StatusUnprocessableEntity, err.Error())
 		return
-	}
-
-	if ctx.FormString("archived") != "" {
-		opts.Archived = optional.Some(ctx.FormBool("archived"))
-	}
-
-	if ctx.FormString("is_private") != "" {
-		opts.IsPrivate = optional.Some(ctx.FormBool("is_private"))
-	}
-
-	sortMode := ctx.FormString("sort")
-	if len(sortMode) > 0 {
-		sortOrder := ctx.FormString("order")
-		if len(sortOrder) == 0 {
-			sortOrder = "asc"
-		}
-		if searchModeMap, ok := repo_model.OrderByMap[sortOrder]; ok {
-			if orderBy, ok := searchModeMap[sortMode]; ok {
-				opts.OrderBy = orderBy
-			} else {
-				ctx.HTTPError(http.StatusUnprocessableEntity, fmt.Sprintf("Invalid sort mode: \"%s\"", sortMode))
-				return
-			}
-		} else {
-			ctx.HTTPError(http.StatusUnprocessableEntity, fmt.Sprintf("Invalid sort order: \"%s\"", sortOrder))
-			return
-		}
 	}
 
 	// To improve performance when only the count is requested

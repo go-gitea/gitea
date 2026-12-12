@@ -6,6 +6,7 @@ package packages
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"gitea.dev/models/db"
 
@@ -172,4 +173,40 @@ func GetDistinctPropertyValues(ctx context.Context, packageType Type, ownerID in
 		Join("INNER", "package", "package.id = package_version.package_id").
 		Where(cond).
 		Find(&values)
+}
+
+// BuildPropertyFilterCond builds a SQL condition requiring all given property conditions to match for a ref.
+func BuildPropertyFilterCond(refType PropertyType, refIDExpr string, propConds ...builder.Cond) builder.Cond {
+	if len(propConds) == 0 {
+		return builder.NewCond()
+	}
+	var propsCond builder.Cond = builder.Eq{
+		"package_property.ref_type": refType,
+	}
+	propsCond = propsCond.And(builder.Expr("package_property.ref_id = " + refIDExpr))
+
+	propsCondBlock := builder.NewCond()
+	for _, c := range propConds {
+		propsCondBlock = propsCondBlock.Or(c)
+	}
+	propsCond = propsCond.And(propsCondBlock)
+
+	return builder.Eq{
+		strconv.Itoa(len(propConds)): builder.Select("COUNT(*)").Where(propsCond).From("package_property"),
+	}
+}
+
+// BuildPropertyMapFilterCond builds a SQL condition requiring all name/value pairs to match for a ref.
+func BuildPropertyMapFilterCond(refType PropertyType, refIDExpr string, props map[string]string) builder.Cond {
+	if len(props) == 0 {
+		return builder.NewCond()
+	}
+	propConds := make([]builder.Cond, 0, len(props))
+	for name, value := range props {
+		propConds = append(propConds, builder.Eq{
+			"package_property.name":  name,
+			"package_property.value": value,
+		})
+	}
+	return BuildPropertyFilterCond(refType, refIDExpr, propConds...)
 }

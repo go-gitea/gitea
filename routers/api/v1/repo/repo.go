@@ -33,6 +33,7 @@ import (
 	"gitea.dev/modules/validation"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
+	"gitea.dev/routers/common"
 	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
@@ -134,62 +135,11 @@ func Search(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	private := ctx.IsSigned && (ctx.FormString("private") == "" || ctx.FormBool("private"))
-
-	opts := repo_model.SearchRepoOptions{
-		ListOptions:        utils.GetListOptions(ctx),
-		Actor:              ctx.Doer,
-		Keyword:            ctx.FormTrim("q"),
-		OwnerID:            ctx.FormInt64("uid"),
-		PriorityOwnerID:    ctx.FormInt64("priority_owner_id"),
-		TeamID:             ctx.FormInt64("team_id"),
-		TopicOnly:          ctx.FormBool("topic"),
-		Collaborate:        optional.None[bool](),
-		Private:            private,
-		Template:           optional.None[bool](),
-		StarredByID:        ctx.FormInt64("starredBy"),
-		IncludeDescription: ctx.FormBool("includeDesc"),
-	}
-
-	if ctx.FormString("template") != "" {
-		opts.Template = optional.Some(ctx.FormBool("template"))
-	}
-
-	if ctx.FormBool("exclusive") {
-		opts.Collaborate = optional.Some(false)
-	}
-
-	mode := ctx.FormString("mode")
-	switch mode {
-	case "source":
-		opts.Fork = optional.Some(false)
-		opts.Mirror = optional.Some(false)
-	case "fork":
-		opts.Fork = optional.Some(true)
-	case "mirror":
-		opts.Mirror = optional.Some(true)
-	case "collaborative":
-		opts.Mirror = optional.Some(false)
-		opts.Collaborate = optional.Some(true)
-	case "":
-	default:
-		ctx.APIError(http.StatusUnprocessableEntity, "invalid search mode")
+	opts, err := common.ParseRepoSearchOptions(ctx.Base, ctx.Doer, ctx.IsSigned, utils.GetListOptions(ctx))
+	if err != nil {
+		ctx.APIError(http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-
-	if ctx.FormString("archived") != "" {
-		opts.Archived = optional.Some(ctx.FormBool("archived"))
-	}
-
-	if ctx.FormString("is_private") != "" {
-		opts.IsPrivate = optional.Some(ctx.FormBool("is_private"))
-	}
-
-	orderBy, ok := utils.ResolveSortOrder(ctx, repo_model.OrderByMap, "")
-	if !ok {
-		return
-	}
-	opts.OrderBy = orderBy
 
 	repos, count, err := repo_model.SearchRepository(ctx, opts)
 	if err != nil {

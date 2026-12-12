@@ -49,6 +49,53 @@ func New(ctx context.Context, reqPath, op, token string, logger transfer.Logger)
 	return &GiteaBackend{ctx: ctx, server: server, op: op, authToken: token, internalAuth: "Bearer " + setting.InternalToken, logger: logger}, nil
 }
 
+func (g *GiteaBackend) encodeBatchActionArgs(item *transfer.BatchItem, actions map[string]*lfs.Link, action *lfs.Link) error {
+	idMapBytes, err := json.Marshal(actions)
+	if err != nil {
+		g.logger.Log("json marshal error", err)
+		return err
+	}
+	item.Args[argID] = base64.StdEncoding.EncodeToString(idMapBytes)
+	if authHeader, ok := action.Header[headerAuthorization]; ok {
+		item.Args[argToken] = base64.StdEncoding.EncodeToString([]byte(authHeader))
+	}
+	if action.ExpiresAt != nil {
+		item.Args[argExpiresAt] = action.ExpiresAt.String()
+	}
+	return nil
+}
+
+func (g *GiteaBackend) decodeActionLinks(args transfer.Args) (map[string]*lfs.Link, error) {
+	idMapStr, exists := args[argID]
+	if !exists {
+		return nil, ErrMissingID
+	}
+	idMapBytes, err := base64.StdEncoding.DecodeString(idMapStr)
+	if err != nil {
+		g.logger.Log("base64 decode error", err)
+		return nil, transfer.ErrCorruptData
+	}
+	idMap := map[string]*lfs.Link{}
+	if err := json.Unmarshal(idMapBytes, &idMap); err != nil {
+		g.logger.Log("json unmarshal error", err)
+		return nil, transfer.ErrCorruptData
+	}
+	return idMap, nil
+}
+
+func (g *GiteaBackend) decodeActionLink(args transfer.Args, actionName string) (*lfs.Link, error) {
+	idMap, err := g.decodeActionLinks(args)
+	if err != nil {
+		return nil, err
+	}
+	action, exists := idMap[actionName]
+	if !exists {
+		g.logger.Log("argument id incorrect")
+		return nil, transfer.ErrCorruptData
+	}
+	return action, nil
+}
+
 // Batch implements transfer.Backend
 func (g *GiteaBackend) Batch(_ string, pointers []transfer.BatchItem, args transfer.Args) ([]transfer.BatchItem, error) {
 	reqBody := lfs.BatchRequest{Operation: g.op}
@@ -108,20 +155,8 @@ func (g *GiteaBackend) Batch(_ string, pointers []transfer.BatchItem, args trans
 		case opDownload:
 			if action, ok := obj.Actions[actionDownload]; ok {
 				item.Present = true
-				idMap := obj.Actions
-				idMapBytes, err := json.Marshal(idMap)
-				if err != nil {
-					g.logger.Log("json marshal error", err)
+				if err := g.encodeBatchActionArgs(&item, obj.Actions, action); err != nil {
 					return nil, err
-				}
-				idMapStr := base64.StdEncoding.EncodeToString(idMapBytes)
-				item.Args[argID] = idMapStr
-				if authHeader, ok := action.Header[headerAuthorization]; ok {
-					authHeaderB64 := base64.StdEncoding.EncodeToString([]byte(authHeader))
-					item.Args[argToken] = authHeaderB64
-				}
-				if action.ExpiresAt != nil {
-					item.Args[argExpiresAt] = action.ExpiresAt.String()
 				}
 			} else {
 				// must be an error, but the SSH protocol can't propagate individual errors
@@ -131,20 +166,8 @@ func (g *GiteaBackend) Batch(_ string, pointers []transfer.BatchItem, args trans
 		case opUpload:
 			if action, ok := obj.Actions[actionUpload]; ok {
 				item.Present = false
-				idMap := obj.Actions
-				idMapBytes, err := json.Marshal(idMap)
-				if err != nil {
-					g.logger.Log("json marshal error", err)
+				if err := g.encodeBatchActionArgs(&item, obj.Actions, action); err != nil {
 					return nil, err
-				}
-				idMapStr := base64.StdEncoding.EncodeToString(idMapBytes)
-				item.Args[argID] = idMapStr
-				if authHeader, ok := action.Header[headerAuthorization]; ok {
-					authHeaderB64 := base64.StdEncoding.EncodeToString([]byte(authHeader))
-					item.Args[argToken] = authHeaderB64
-				}
-				if action.ExpiresAt != nil {
-					item.Args[argExpiresAt] = action.ExpiresAt.String()
 				}
 			} else {
 				item.Present = true
@@ -157,25 +180,9 @@ func (g *GiteaBackend) Batch(_ string, pointers []transfer.BatchItem, args trans
 
 // Download implements transfer.Backend. The returned reader must be closed by the caller.
 func (g *GiteaBackend) Download(oid string, args transfer.Args) (_ io.ReadCloser, _ int64, retErr error) {
-	idMapStr, exists := args[argID]
-	if !exists {
-		return nil, 0, ErrMissingID
-	}
-	idMapBytes, err := base64.StdEncoding.DecodeString(idMapStr)
+	action, err := g.decodeActionLink(args, actionDownload)
 	if err != nil {
-		g.logger.Log("base64 decode error", err)
-		return nil, 0, transfer.ErrCorruptData
-	}
-	idMap := map[string]*lfs.Link{}
-	err = json.Unmarshal(idMapBytes, &idMap)
-	if err != nil {
-		g.logger.Log("json unmarshal error", err)
-		return nil, 0, transfer.ErrCorruptData
-	}
-	action, exists := idMap[actionDownload]
-	if !exists {
-		g.logger.Log("argument id incorrect")
-		return nil, 0, transfer.ErrCorruptData
+		return nil, 0, err
 	}
 	headers := map[string]string{
 		headerAuthorization:     g.authToken,
@@ -209,25 +216,9 @@ func (g *GiteaBackend) Download(oid string, args transfer.Args) (_ io.ReadCloser
 
 // Upload implements transfer.Backend.
 func (g *GiteaBackend) Upload(oid string, size int64, r io.Reader, args transfer.Args) error {
-	idMapStr, exists := args[argID]
-	if !exists {
-		return ErrMissingID
-	}
-	idMapBytes, err := base64.StdEncoding.DecodeString(idMapStr)
+	action, err := g.decodeActionLink(args, actionUpload)
 	if err != nil {
-		g.logger.Log("base64 decode error", err)
-		return transfer.ErrCorruptData
-	}
-	idMap := map[string]*lfs.Link{}
-	err = json.Unmarshal(idMapBytes, &idMap)
-	if err != nil {
-		g.logger.Log("json unmarshal error", err)
-		return transfer.ErrCorruptData
-	}
-	action, exists := idMap[actionUpload]
-	if !exists {
-		g.logger.Log("argument id incorrect")
-		return transfer.ErrCorruptData
+		return err
 	}
 	headers := map[string]string{
 		headerAuthorization:     g.authToken,
@@ -257,20 +248,12 @@ func (g *GiteaBackend) Verify(oid string, size int64, args transfer.Args) (trans
 	if err != nil {
 		return transfer.NewStatus(transfer.StatusInternalServerError), err
 	}
-	idMapStr, exists := args[argID]
-	if !exists {
-		return transfer.NewStatus(transfer.StatusBadRequest, "missing argument: id"), ErrMissingID
-	}
-	idMapBytes, err := base64.StdEncoding.DecodeString(idMapStr)
+	idMap, err := g.decodeActionLinks(args)
 	if err != nil {
-		g.logger.Log("base64 decode error", err)
-		return transfer.NewStatus(transfer.StatusBadRequest, "corrupt argument: id"), transfer.ErrCorruptData
-	}
-	idMap := map[string]*lfs.Link{}
-	err = json.Unmarshal(idMapBytes, &idMap)
-	if err != nil {
-		g.logger.Log("json unmarshal error", err)
-		return transfer.NewStatus(transfer.StatusBadRequest, "corrupt argument: id"), transfer.ErrCorruptData
+		if err == ErrMissingID {
+			return transfer.NewStatus(transfer.StatusBadRequest, "missing argument: id"), err
+		}
+		return transfer.NewStatus(transfer.StatusBadRequest, "corrupt argument: id"), err
 	}
 	action, exists := idMap[actionVerify]
 	if !exists {

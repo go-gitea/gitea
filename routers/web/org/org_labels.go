@@ -4,17 +4,10 @@
 package org
 
 import (
-	"errors"
-
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
-	"gitea.dev/modules/label"
-	repo_module "gitea.dev/modules/repository"
-	"gitea.dev/modules/util"
-	"gitea.dev/modules/web"
 	shared_label "gitea.dev/routers/web/shared/label"
 	"gitea.dev/services/context"
-	"gitea.dev/services/forms"
 )
 
 // RetrieveLabels find all the labels of an organization
@@ -34,82 +27,20 @@ func RetrieveLabels(ctx *context.Context) {
 
 // NewLabel create new label for organization
 func NewLabel(ctx *context.Context) {
-	form := shared_label.GetLabelEditForm(ctx)
-	if ctx.Written() {
-		return
-	}
-
-	l := &issues_model.Label{
-		OrgID:          ctx.Org.Organization.ID,
-		Name:           form.Title,
-		Exclusive:      form.Exclusive,
-		Description:    form.Description,
-		Color:          form.Color,
-		ExclusiveOrder: form.ExclusiveOrder,
-	}
-	if err := issues_model.NewLabel(ctx, l); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	ctx.JSONRedirect(ctx.Org.OrgLink + "/settings/labels")
+	shared_label.NewLabel(ctx, ctx.Org.Organization.ID, true, ctx.Org.OrgLink+"/settings/labels")
 }
 
 // UpdateLabel update a label's name and color
 func UpdateLabel(ctx *context.Context) {
-	form := shared_label.GetLabelEditForm(ctx)
-	if ctx.Written() {
-		return
-	}
-
-	l, err := issues_model.GetLabelInOrgByID(ctx, ctx.Org.Organization.ID, form.ID)
-	if errors.Is(err, util.ErrNotExist) {
-		ctx.JSONErrorNotFound()
-		return
-	} else if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	l.Name = form.Title
-	l.Exclusive = form.Exclusive
-	l.ExclusiveOrder = form.ExclusiveOrder
-	l.Description = form.Description
-	l.Color = form.Color
-	l.SetArchived(form.IsArchived)
-	if err := issues_model.UpdateLabel(ctx, l); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	ctx.JSONRedirect(ctx.Org.OrgLink + "/settings/labels")
+	shared_label.UpdateLabel(ctx, ctx.Org.Organization.ID, true, ctx.Org.OrgLink+"/settings/labels")
 }
 
 // DeleteLabel delete a label
 func DeleteLabel(ctx *context.Context) {
-	if err := issues_model.DeleteOrgLabel(ctx, ctx.Org.Organization.ID, ctx.FormInt64("id")); err != nil {
-		ctx.Flash.Error("DeleteLabel: " + err.Error())
-	} else {
-		ctx.Flash.Success(ctx.Tr("repo.issues.label_deletion_success"))
-	}
-
-	ctx.JSONRedirect(ctx.Org.OrgLink + "/settings/labels")
+	shared_label.DeleteLabel(ctx, ctx.Org.Organization.ID, true, ctx.Org.OrgLink+"/settings/labels")
 }
 
 // InitializeLabels init labels for an organization
 func InitializeLabels(ctx *context.Context) {
-	form := web.GetForm[*forms.InitializeLabelsForm](ctx)
-	if ctx.HasError() {
-		ctx.Redirect(ctx.Org.OrgLink + "/labels")
-		return
-	}
-
-	if err := repo_module.InitializeLabels(ctx, ctx.Org.Organization.ID, form.TemplateName, true); err != nil {
-		if errTemplateLoad, ok := err.(label.ErrTemplateLoad); ok {
-			ctx.Flash.Error(ctx.Tr("repo.issues.label_templates.fail_to_load_file", form.TemplateName, errTemplateLoad.OriginalError))
-			ctx.Redirect(ctx.Org.OrgLink + "/settings/labels")
-			return
-		}
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	ctx.Redirect(ctx.Org.OrgLink + "/settings/labels")
+	shared_label.InitializeLabels(ctx, ctx.Org.Organization.ID, true, ctx.Org.OrgLink+"/settings/labels")
 }

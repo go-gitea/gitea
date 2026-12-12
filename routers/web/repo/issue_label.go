@@ -13,14 +13,11 @@ import (
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
-	"gitea.dev/modules/label"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
-	"gitea.dev/modules/web"
 	shared_label "gitea.dev/routers/web/shared/label"
 	"gitea.dev/services/context"
-	"gitea.dev/services/forms"
 	issue_service "gitea.dev/services/issue"
 )
 
@@ -39,22 +36,7 @@ func Labels(ctx *context.Context) {
 
 // InitializeLabels init labels for a repository
 func InitializeLabels(ctx *context.Context) {
-	form := web.GetForm[*forms.InitializeLabelsForm](ctx)
-	if ctx.HasError() {
-		ctx.Redirect(ctx.Repo.RepoLink + "/labels")
-		return
-	}
-
-	if err := repo_module.InitializeLabels(ctx, ctx.Repo.Repository.ID, form.TemplateName, false); err != nil {
-		if errTemplateLoad, ok := err.(label.ErrTemplateLoad); ok {
-			ctx.Flash.Error(ctx.Tr("repo.issues.label_templates.fail_to_load_file", form.TemplateName, errTemplateLoad.OriginalError))
-			ctx.Redirect(ctx.Repo.RepoLink + "/labels")
-			return
-		}
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	ctx.Redirect(ctx.Repo.RepoLink + "/labels")
+	shared_label.InitializeLabels(ctx, ctx.Repo.Repository.ID, false, ctx.Repo.RepoLink+"/labels")
 }
 
 // RetrieveLabelsForList find all the labels of a repository and organization, it is only used by "/labels" page to list all labels
@@ -114,64 +96,17 @@ func RetrieveLabelsForList(ctx *context.Context) {
 
 // NewLabel create new label for repository
 func NewLabel(ctx *context.Context) {
-	form := shared_label.GetLabelEditForm(ctx)
-	if ctx.Written() {
-		return
-	}
-
-	l := &issues_model.Label{
-		RepoID:         ctx.Repo.Repository.ID,
-		Name:           form.Title,
-		Exclusive:      form.Exclusive,
-		ExclusiveOrder: form.ExclusiveOrder,
-		Description:    form.Description,
-		Color:          form.Color,
-	}
-	if err := issues_model.NewLabel(ctx, l); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	ctx.JSONRedirect(ctx.Repo.RepoLink + "/labels")
+	shared_label.NewLabel(ctx, ctx.Repo.Repository.ID, false, ctx.Repo.RepoLink+"/labels")
 }
 
 // UpdateLabel update a label's name and color
 func UpdateLabel(ctx *context.Context) {
-	form := shared_label.GetLabelEditForm(ctx)
-	if ctx.Written() {
-		return
-	}
-
-	l, err := issues_model.GetLabelInRepoByID(ctx, ctx.Repo.Repository.ID, form.ID)
-	if errors.Is(err, util.ErrNotExist) {
-		ctx.JSONErrorNotFound()
-		return
-	} else if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	l.Name = form.Title
-	l.Exclusive = form.Exclusive
-	l.ExclusiveOrder = form.ExclusiveOrder
-	l.Description = form.Description
-	l.Color = form.Color
-	l.SetArchived(form.IsArchived)
-	if err := issues_model.UpdateLabel(ctx, l); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	ctx.JSONRedirect(ctx.Repo.RepoLink + "/labels")
+	shared_label.UpdateLabel(ctx, ctx.Repo.Repository.ID, false, ctx.Repo.RepoLink+"/labels")
 }
 
 // DeleteLabel delete a label
 func DeleteLabel(ctx *context.Context) {
-	if err := issues_model.DeleteRepoLabel(ctx, ctx.Repo.Repository.ID, ctx.FormInt64("id")); err != nil {
-		ctx.Flash.Error("DeleteLabel: " + err.Error())
-	} else {
-		ctx.Flash.Success(ctx.Tr("repo.issues.label_deletion_success"))
-	}
-
-	ctx.JSONRedirect(ctx.Repo.RepoLink + "/labels")
+	shared_label.DeleteLabel(ctx, ctx.Repo.Repository.ID, false, ctx.Repo.RepoLink+"/labels")
 }
 
 // UpdateIssueLabel change issue's labels
