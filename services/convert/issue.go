@@ -21,19 +21,11 @@ import (
 	"gitea.dev/modules/util"
 )
 
-func ToIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) *api.Issue {
-	return toIssue(ctx, doer, issue, WebAssetDownloadURL)
-}
-
 // ToAPIIssue converts an Issue to API format
 // it assumes some fields assigned with values:
 // Required - Poster, Labels,
 // Optional - Milestone, Assignee, PullRequest
 func ToAPIIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) *api.Issue {
-	return toIssue(ctx, doer, issue, APIAssetDownloadURL)
-}
-
-func toIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, getDownloadURL func(ctx context.Context, repo *repo_model.Repository, attach *repo_model.Attachment) string) *api.Issue {
 	if err := issue.LoadPoster(ctx); err != nil {
 		return &api.Issue{}
 	}
@@ -53,7 +45,7 @@ func toIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Iss
 		Poster:      ToAuthor(ctx, issue.Poster, issue.OriginalAuthor, doer),
 		Title:       issue.Title,
 		Body:        issue.Content,
-		Attachments: toAttachments(ctx, issue.Repo, issue.Attachments, getDownloadURL),
+		Attachments: ToAPIAttachments(ctx, issue.Repo, issue.Attachments),
 		Ref:         issue.Ref,
 		State:       issue.State(),
 		IsLocked:    issue.IsLocked,
@@ -132,16 +124,6 @@ func toIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Iss
 	}
 
 	return apiIssue
-}
-
-// ToIssueList converts an IssueList to API format
-func ToIssueList(ctx context.Context, doer *user_model.User, il issues_model.IssueList) []*api.Issue {
-	result := make([]*api.Issue, len(il))
-	_ = il.LoadPinOrder(ctx)
-	for i := range il {
-		result[i] = ToIssue(ctx, doer, il[i])
-	}
-	return result
 }
 
 // ToAPIIssueList converts an IssueList to API format

@@ -90,12 +90,12 @@ func loadProjectCreators(ctx context.Context, projects []*project_model.Project,
 		}
 	}
 	if len(idSet) == 0 {
-		return nil
+		return map[int64]*user_model.User{}
 	}
 	creators, err := user_model.GetUsersMapByIDs(ctx, idSet.Values())
 	if err != nil {
 		log.Error("GetUsersMapByIDs: %v", err)
-		return nil
+		return map[int64]*user_model.User{}
 	}
 	return creators
 }
@@ -109,11 +109,30 @@ func timeStampPtr(ts timeutil.TimeStamp) *time.Time {
 	return ts.AsTimePtr()
 }
 
+func resolveProjectCreator(ctx context.Context, creatorID int64, creators map[int64]*user_model.User, doer *user_model.User) *api.User {
+	if creatorID <= 0 {
+		return nil
+	}
+	if creators != nil {
+		if creator, ok := creators[creatorID]; ok {
+			return ToUser(ctx, creator, doer)
+		}
+		return nil
+	}
+	creator, err := user_model.GetUserByID(ctx, creatorID)
+	if err != nil {
+		if !user_model.IsErrUserNotExist(err) {
+			log.Error("GetUserByID: %v", err)
+		}
+		return nil
+	}
+	return ToUser(ctx, creator, doer)
+}
+
 // ToProject converts a project_model.Project to api.Project.
 // Caller is expected to preload p.Repo / p.Owner to avoid N+1 lookups.
 func ToProject(ctx context.Context, p *project_model.Project, doer *user_model.User) *api.Project {
-	creators := loadProjectCreators(ctx, []*project_model.Project{p}, nil)
-	return toProject(ctx, p, doer, creators)
+	return toProject(ctx, p, doer, nil)
 }
 
 func toProject(ctx context.Context, p *project_model.Project, doer *user_model.User, creators map[int64]*user_model.User) *api.Project {
@@ -142,10 +161,7 @@ func toProject(ctx context.Context, p *project_model.Project, doer *user_model.U
 		CreatedAt:       p.CreatedUnix.AsTime(),
 		UpdatedAt:       timeStampPtr(p.UpdatedUnix),
 		ClosedAt:        closedAt,
-	}
-
-	if creator, ok := creators[p.CreatorID]; ok {
-		project.Creator = ToUser(ctx, creator, doer)
+		Creator:         resolveProjectCreator(ctx, p.CreatorID, creators, doer),
 	}
 
 	// the caller preloads Repo/Owner, so Link stays free of lazy lookups
@@ -157,12 +173,11 @@ func toProject(ctx context.Context, p *project_model.Project, doer *user_model.U
 }
 
 func ToProjectColumn(ctx context.Context, column *project_model.Column, doer *user_model.User) *api.ProjectColumn {
-	creators := loadProjectCreators(ctx, nil, []*project_model.Column{column})
-	return toProjectColumn(ctx, column, doer, creators)
+	return toProjectColumn(ctx, column, doer, nil)
 }
 
 func toProjectColumn(ctx context.Context, column *project_model.Column, doer *user_model.User, creators map[int64]*user_model.User) *api.ProjectColumn {
-	apiColumn := &api.ProjectColumn{
+	return &api.ProjectColumn{
 		ID:        column.ID,
 		Title:     column.Title,
 		Default:   column.Default,
@@ -171,11 +186,8 @@ func toProjectColumn(ctx context.Context, column *project_model.Column, doer *us
 		ProjectID: column.ProjectID,
 		CreatedAt: column.CreatedUnix.AsTime(),
 		UpdatedAt: timeStampPtr(column.UpdatedUnix),
+		Creator:   resolveProjectCreator(ctx, column.CreatorID, creators, doer),
 	}
-	if creator, ok := creators[column.CreatorID]; ok {
-		apiColumn.Creator = ToUser(ctx, creator, doer)
-	}
-	return apiColumn
 }
 
 func ToProjectList(ctx context.Context, projects []*project_model.Project, doer *user_model.User) []*api.Project {

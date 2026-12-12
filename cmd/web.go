@@ -91,7 +91,7 @@ func runHTTPRedirector() {
 		http.Redirect(w, r, target, http.StatusTemporaryRedirect)
 	})
 
-	err := runHTTP("tcp", source, "HTTP Redirector", handler, setting.RedirectorUseProxyProtocol)
+	err := graceful.HTTPListenAndServe("tcp", source, "HTTP Redirector", handler, setting.RedirectorUseProxyProtocol)
 	if err != nil {
 		log.Fatal("Failed to start port redirection: %v", err)
 	}
@@ -283,7 +283,7 @@ func runWeb(_ context.Context, cmd *cli.Command) error {
 			return err
 		}
 	} else {
-		NoInstallListener()
+		graceful.GetManager().InformCleanup()
 	}
 
 	if setting.EnablePprof {
@@ -346,9 +346,9 @@ func listen(m http.Handler, handleRedirector bool) error {
 	switch setting.Protocol {
 	case setting.HTTP:
 		if handleRedirector {
-			NoHTTPRedirector()
+			graceful.GetManager().InformCleanup()
 		}
-		err = runHTTP("tcp", listenAddr, "Web", m, setting.UseProxyProtocol)
+		err = graceful.HTTPListenAndServe("tcp", listenAddr, "Web", m, setting.UseProxyProtocol)
 	case setting.HTTPS:
 		if setting.EnableAcme {
 			err = runACME(listenAddr, m)
@@ -358,23 +358,23 @@ func listen(m http.Handler, handleRedirector bool) error {
 			if setting.RedirectOtherPort {
 				go runHTTPRedirector()
 			} else {
-				NoHTTPRedirector()
+				graceful.GetManager().InformCleanup()
 			}
 		}
 		err = runHTTPS("tcp", listenAddr, "Web", setting.CertFile, setting.KeyFile, m, setting.UseProxyProtocol, setting.ProxyProtocolTLSBridging)
 	case setting.FCGI:
 		if handleRedirector {
-			NoHTTPRedirector()
+			graceful.GetManager().InformCleanup()
 		}
 		err = runFCGI("tcp", listenAddr, "FCGI Web", m, setting.UseProxyProtocol)
 	case setting.HTTPUnix:
 		if handleRedirector {
-			NoHTTPRedirector()
+			graceful.GetManager().InformCleanup()
 		}
-		err = runHTTP("unix", listenAddr, "Web", m, setting.UseProxyProtocol)
+		err = graceful.HTTPListenAndServe("unix", listenAddr, "Web", m, setting.UseProxyProtocol)
 	case setting.FCGIUnix:
 		if handleRedirector {
-			NoHTTPRedirector()
+			graceful.GetManager().InformCleanup()
 		}
 		err = runFCGI("unix", listenAddr, "Web", m, setting.UseProxyProtocol)
 	default:

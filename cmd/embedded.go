@@ -41,7 +41,7 @@ func newEmbeddedListCommand() *cli.Command {
 	return &cli.Command{
 		Name:   "list",
 		Usage:  "List files matching the given pattern",
-		Action: runList,
+		Action: runEmbeddedAction(runListDo),
 		Flags: []cli.Flag{
 			&cli.BoolFlag{
 				Name:    "include-vendored",
@@ -56,7 +56,7 @@ func newEmbeddedViewCommand() *cli.Command {
 	return &cli.Command{
 		Name:   "view",
 		Usage:  "View a file matching the given pattern",
-		Action: runView,
+		Action: runEmbeddedAction(runViewDo),
 		Flags: []cli.Flag{
 			&cli.BoolFlag{
 				Name:    "include-vendored",
@@ -71,7 +71,7 @@ func newEmbeddedExtractCommand() *cli.Command {
 	return &cli.Command{
 		Name:   "extract",
 		Usage:  "Extract resources",
-		Action: runExtract,
+		Action: runEmbeddedAction(runExtractDo),
 		Flags: []cli.Flag{
 			&cli.BoolFlag{
 				Name:    "include-vendored",
@@ -120,28 +120,14 @@ func initEmbeddedExtractor(c *cli.Command) error {
 	return nil
 }
 
-func runList(_ context.Context, c *cli.Command) error {
-	if err := runListDo(c); err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "%v\n", err)
-		return err
+func runEmbeddedAction(fn func(*cli.Command) error) cli.ActionFunc {
+	return func(_ context.Context, c *cli.Command) error {
+		if err := fn(c); err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "%v\n", err)
+			return err
+		}
+		return nil
 	}
-	return nil
-}
-
-func runView(_ context.Context, c *cli.Command) error {
-	if err := runViewDo(c); err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "%v\n", err)
-		return err
-	}
-	return nil
-}
-
-func runExtract(_ context.Context, c *cli.Command) error {
-	if err := runExtractDo(c); err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "%v\n", err)
-		return err
-	}
-	return nil
 }
 
 func runListDo(c *cli.Command) error {

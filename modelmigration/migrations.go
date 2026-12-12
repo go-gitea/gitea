@@ -35,6 +35,7 @@ import (
 	"gitea.dev/modelmigration/v28"
 	"gitea.dev/modelmigration/v29"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 
@@ -529,6 +530,13 @@ func migrationIDNumberToDBVersion(idNumber int64) int64 {
 
 // Migrate database to current version
 func Migrate(ctx context.Context, x base.EngineMigration) error {
+	// only one instance can do the migration at the same time if there are multiple instances
+	release, err := globallock.Lock(ctx, "gitea_versioned_migration")
+	if err != nil {
+		return err
+	}
+	defer release()
+
 	migrations := prepareMigrationTasks()
 	maxDBVer := calcDBVersion(migrations)
 

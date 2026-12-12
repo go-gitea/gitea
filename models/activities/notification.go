@@ -382,6 +382,35 @@ func SetNotificationStatus(ctx context.Context, notificationID int64, user *user
 	return notification, err
 }
 
+// SetNotificationStatuses updates the statuses of the given notifications owned by user in batches.
+func SetNotificationStatuses(ctx context.Context, ns []*Notification, user *user_model.User, status NotificationStatus) ([]*Notification, error) {
+	if len(ns) == 0 {
+		return nil, nil
+	}
+	ids := make([]int64, 0, len(ns))
+	for _, n := range ns {
+		if n.UserID != user.ID {
+			return nil, fmt.Errorf("Can't change notification of another user: %d, %d", n.UserID, user.ID)
+		}
+		ids = append(ids, n.ID)
+	}
+	const batchSize = 500
+	for start := 0; start < len(ids); start += batchSize {
+		end := min(start+batchSize, len(ids))
+		if _, err := db.GetEngine(ctx).
+			Where("user_id = ?", user.ID).
+			And(builder.In("id", ids[start:end])).
+			Cols("status").
+			Update(&Notification{Status: status}); err != nil {
+			return nil, err
+		}
+	}
+	for _, n := range ns {
+		n.Status = status
+	}
+	return ns, nil
+}
+
 // GetNotificationByID return notification by ID
 func GetNotificationByID(ctx context.Context, notificationID int64) (*Notification, error) {
 	notification := new(Notification)

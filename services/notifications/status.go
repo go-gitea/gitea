@@ -34,13 +34,9 @@ func SetNotificationStatus(ctx context.Context, notificationID int64, user *user
 }
 
 func SetManyNotificationStatuses(ctx context.Context, ns []*activities_model.Notification, user *user_model.User, status activities_model.NotificationStatus) ([]*activities_model.Notification, error) {
-	out := make([]*activities_model.Notification, 0, len(ns))
-	for _, n := range ns {
-		notif, err := activities_model.SetNotificationStatus(ctx, n.ID, user, status)
-		if err != nil {
-			return out, err
-		}
-		out = append(out, notif)
+	out, err := activities_model.SetNotificationStatuses(ctx, ns, user, status)
+	if err != nil {
+		return out, err
 	}
 	if len(out) > 0 {
 		notify_service.NotificationCountChange(ctx, user.ID)

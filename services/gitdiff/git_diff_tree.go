@@ -41,17 +41,6 @@ type DiffTreeRecord struct {
 // If useMergeBase is true, the diff will be calculated using the merge base of the two commits.
 // This is the same behavior as using a three-dot diff in git diff.
 func GetDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool, baseSha, headSha string) (*DiffTree, error) {
-	gitDiffTreeRecords, err := runGitDiffTree(ctx, gitRepo, useMergeBase, baseSha, headSha)
-	if err != nil {
-		return nil, err
-	}
-
-	return &DiffTree{
-		Files: gitDiffTreeRecords,
-	}, nil
-}
-
-func runGitDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase bool, baseSha, headSha string) ([]*DiffTreeRecord, error) {
 	useMergeBase, baseCommitID, headCommitID, err := validateGitDiffTreeArguments(ctx, gitRepo, useMergeBase, baseSha, headSha)
 	if err != nil {
 		return nil, err
@@ -75,7 +64,11 @@ func runGitDiffTree(ctx context.Context, gitRepo *git.Repository, useMergeBase b
 		return nil, runErr
 	}
 
-	return parseGitDiffTree(strings.NewReader(stdout))
+	records, err := parseGitDiffTree(strings.NewReader(stdout))
+	if err != nil {
+		return nil, err
+	}
+	return &DiffTree{Files: records}, nil
 }
 
 func validateGitDiffTreeArguments(ctx context.Context, gitRepo *git.Repository, useMergeBase bool, baseSha, headSha string) (shouldUseMergeBase bool, resolvedBaseSha, resolvedHeadSha string, err error) {

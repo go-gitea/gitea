@@ -290,26 +290,6 @@ func (*actionNotifier) AutoMergePullRequest(ctx context.Context, doer *user_mode
 	}
 }
 
-func (*actionNotifier) NotifyPullRevieweDismiss(ctx context.Context, doer *user_model.User, review *issues_model.Review, comment *issues_model.Comment) {
-	reviewerName := review.Reviewer.Name
-	if len(review.OriginalAuthor) > 0 {
-		reviewerName = review.OriginalAuthor
-	}
-	if err := NotifyWatchers(ctx, &activities_model.Action{
-		ActUserID: doer.ID,
-		ActUser:   doer,
-		OpType:    activities_model.ActionPullReviewDismissed,
-		Content:   fmt.Sprintf("%d|%s|%s", review.Issue.Index, reviewerName, comment.Content),
-		RepoID:    review.Issue.Repo.ID,
-		Repo:      review.Issue.Repo,
-		IsPrivate: review.Issue.Repo.IsPrivate,
-		CommentID: comment.ID,
-		Comment:   comment,
-	}); err != nil {
-		log.Error("NotifyWatchers [%d]: %v", review.Issue.ID, err)
-	}
-}
-
 func (a *actionNotifier) PushCommits(ctx context.Context, pusher *user_model.User, repo *repo_model.Repository, opts *repository.PushUpdateOptions, commits *repository.PushCommits) {
 	data, err := json.Marshal(commits)
 	if err != nil {
