@@ -280,6 +280,10 @@ func testBlameFileInRepo(t *testing.T) {
 
 	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo20/blame/branch/master/a"), http.StatusSeeOther)
 	assert.Equal(t, "/user2/repo20/src/branch/master/a", test.RedirectURL(resp))
+
+	defer test.MockVariableValue(&git.BlameTimeout, time.Nanosecond)()
+	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/blame/branch/master/README.md"), http.StatusOK)
+	assert.Equal(t, "The blame took too long to compute.", NewHTMLParser(t, resp.Body).Find(".file-not-rendered-prompt").Text())
 }
 
 func testBlameFileMode(t *testing.T) {

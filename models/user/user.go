@@ -14,6 +14,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1322,41 +1323,34 @@ func GetUsersByEmails(ctx context.Context, emails []string) (*EmailUserMap, erro
 	}
 
 	emailAddresses := make([]*EmailAddress, 0, len(needCheckEmails))
-	if err := db.GetEngine(ctx).In("lower_email", needCheckEmails.Values()).
-		And("is_activated=?", true).
-		Find(&emailAddresses); err != nil {
-		return nil, err
+	for chunk := range slices.Chunk(needCheckEmails.Values(), db.DefaultMaxInSize) {
+		if err := db.GetEngine(ctx).In("lower_email", chunk).And("is_activated=?", true).Find(&emailAddresses); err != nil {
+			return nil, err
+		}
 	}
-	userIDs := make(container.Set[int64])
+	userIDs := needCheckUserIDs.Union()
 	for _, email := range emailAddresses {
 		userIDs.Add(email.UID)
 	}
+	usersByIDs, err := GetUsersMapByIDs(ctx, userIDs.Values())
+	if err != nil {
+		return nil, err
+	}
 	results := make(map[string]*User, len(emails))
-
-	if len(userIDs) > 0 {
-		users, err := GetUsersMapByIDs(ctx, userIDs.Values())
-		if err != nil {
-			return nil, err
-		}
-
-		for _, email := range emailAddresses {
-			user := users[email.UID]
-			if user != nil {
-				results[email.LowerEmail] = user
-			}
+	for _, email := range emailAddresses {
+		if user := usersByIDs[email.UID]; user != nil {
+			results[email.LowerEmail] = user
 		}
 	}
 
-	usersByIDs := make(map[int64]*User)
-	if len(needCheckUserIDs) > 0 || len(needCheckUserNames) > 0 {
-		cond := builder.NewCond()
-		if len(needCheckUserIDs) > 0 {
-			cond = cond.Or(builder.In("id", needCheckUserIDs.Values()))
+	for id := range usersByIDs {
+		if !needCheckUserIDs.Contains(id) {
+			delete(usersByIDs, id)
 		}
-		if len(needCheckUserNames) > 0 {
-			cond = cond.Or(builder.In("lower_name", needCheckUserNames.Values()))
-		}
-		if err := db.GetEngine(ctx).Where(cond).Find(&usersByIDs); err != nil {
+	}
+
+	for chunk := range slices.Chunk(needCheckUserNames.Values(), db.DefaultMaxInSize) {
+		if err := db.GetEngine(ctx).In("lower_name", chunk).Find(&usersByIDs); err != nil {
 			return nil, err
 		}
 	}
