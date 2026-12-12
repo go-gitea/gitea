@@ -143,6 +143,16 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 				},
 			},
 		}
+	} else if strings.Contains(url, "too-many-objects") {
+		batchResponse = &BatchResponse{
+			Transfer: "dummy",
+			Objects:  []*ObjectResponse{{Actions: map[string]*Link{"download": {}}}, {Actions: map[string]*Link{"download": {}}}},
+		}
+	} else if strings.Contains(url, "oversized-response") {
+		batchResponse = &BatchResponse{
+			Transfer: "dummy",
+			Objects:  []*ObjectResponse{{Actions: map[string]*Link{"download": {Href: strings.Repeat("a", 2*64*1024)}}}},
+		}
 	} else if strings.Contains(url, "unknown-actions-map") {
 		batchResponse = &BatchResponse{
 			Transfer: "dummy",
@@ -189,6 +199,8 @@ func TestHTTPClientTransfers(t *testing.T) {
 				{"https://verify-actions-map.io", "missing action 'download'"},
 				{"https://unknown-actions-map.io", "missing action 'download'"},
 				{"https://legacy-batch-request-download.io", ""},
+				{"https://too-many-objects.io", "got 2 objects but only 1 were requested"},
+				{"https://oversized-response.io", "exceeds the size limit"},
 			},
 		},
 		{

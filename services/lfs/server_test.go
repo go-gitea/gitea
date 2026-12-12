@@ -4,6 +4,8 @@
 package lfs
 
 import (
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -119,4 +121,25 @@ func TestAuthenticate(t *testing.T) {
 		_, err = handleLFSToken(ctx, getUserToken("upload", doer.ID, repo1, doer.ExtDoerData.EncodeToString()), repo1, perm_model.AccessModeWrite)
 		assert.ErrorContains(t, err, "no permission to access the repository")
 	})
+}
+
+func TestBatchHandlerBodyLimit(t *testing.T) {
+	ctx, resp := contexttest.MockContext(t, "POST /")
+	ctx.Req.Body = io.NopCloser(strings.NewReader(strings.Repeat(" ", 2*maxJSONBodySize)))
+	BatchHandler(ctx)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, resp.Code)
+}
+
+func TestVerifyLockHandler(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	for body, wantStatus := range map[string]int{"": http.StatusOK, "{": http.StatusBadRequest} {
+		ctx, resp := contexttest.MockContext(t, "POST /")
+		ctx.SetPathParam("username", "user2")
+		ctx.SetPathParam("reponame", "repo1")
+		contexttest.LoadUser(t, ctx, 2)
+		ctx.Req.Body = io.NopCloser(strings.NewReader(body))
+		ctx.Req.ContentLength = -1
+		VerifyLockHandler(ctx)
+		assert.Equal(t, wantStatus, resp.Code)
+	}
 }

@@ -5,12 +5,14 @@ package git
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -79,4 +81,9 @@ func TestDeleteLFSLockByIDRequiresRepoMatch(t *testing.T) {
 	deleted, err = DeleteLFSLockByID(t.Context(), lockRepo1.ID, repo1, user2, false)
 	require.NoError(t, err)
 	assert.Equal(t, lockRepo1.ID, deleted.ID)
+}
+
+func TestCreateLFSLockLongPath(t *testing.T) {
+	_, err := CreateLFSLock(t.Context(), &repo_model.Repository{ID: 1}, &LFSLock{OwnerID: 2, Path: strings.Repeat("a", 4097)})
+	assert.ErrorIs(t, err, util.ErrInvalidArgument)
 }
