@@ -194,6 +194,26 @@ func GetUserOrgTeams(ctx context.Context, orgID, userID int64) (teams TeamList, 
 		Find(&teams)
 }
 
+// GetUserTeamsByOrgIDs returns all teams that user belongs to across the given organizations, grouped by org ID.
+func GetUserTeamsByOrgIDs(ctx context.Context, orgIDs []int64, userID int64) (map[int64]TeamList, error) {
+	result := make(map[int64]TeamList, len(orgIDs))
+	if len(orgIDs) == 0 {
+		return result, nil
+	}
+	var teams TeamList
+	if err := db.GetEngine(ctx).
+		Join("INNER", "team_user", "team_user.team_id = team.id").
+		Where(builder.In("team.org_id", orgIDs)).
+		And("team_user.uid=?", userID).
+		Find(&teams); err != nil {
+		return nil, err
+	}
+	for _, team := range teams {
+		result[team.OrgID] = append(result[team.OrgID], team)
+	}
+	return result, nil
+}
+
 // GetUserRepoTeams returns user repo's teams
 func GetUserRepoTeams(ctx context.Context, orgID, userID, repoID int64) (teams TeamList, err error) {
 	return teams, db.GetEngine(ctx).

@@ -27,6 +27,7 @@ func ApproveRuns(ctx context.Context, repo *repo_model.Repository, doer *user_mo
 	approvedRunIDs := make(container.Set[int64])
 
 	err := db.WithTx(ctx, func(ctx context.Context) (err error) {
+		var vars map[string]string
 		for _, runID := range runIDs {
 			run, err := actions_model.GetRunByRepoAndID(ctx, repo.ID, runID)
 			if err != nil {
@@ -60,9 +61,11 @@ func ApproveRuns(ctx context.Context, repo *repo_model.Repository, doer *user_mo
 				}
 			}
 
-			vars, err := actions_model.GetVariablesOfRun(ctx, run)
-			if err != nil {
-				return err
+			if vars == nil {
+				vars, err = actions_model.GetVariablesOfRepo(ctx, repo.OwnerID, repo.ID)
+				if err != nil {
+					return err
+				}
 			}
 
 			// approval unblocks every job at once, so max-parallel has to cap them here too

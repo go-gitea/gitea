@@ -274,14 +274,20 @@ func (d *IssuePageMetaData) retrieveProjectCardsForExistingIssue(ctx *context.Co
 		return
 	}
 
+	projectIDs := make([]int64, 0, len(d.Issue.Projects))
+	for _, project := range d.Issue.Projects {
+		projectIDs = append(projectIDs, project.ID)
+	}
+	columnsByProject, err := project_model.GetColumnsByProjectIDs(ctx, projectIDs)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+
 	// Build project cards for each project
 	d.ProjectsData.ProjectCards = make([]*issueSidebarProjectCardData, 0, len(d.Issue.Projects))
 	for _, project := range d.Issue.Projects {
-		columns, err := project_model.GetColumns(ctx, project.ID, db.ListOptionsAll)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
+		columns := columnsByProject[project.ID]
 
 		var selectedColumn *project_model.Column
 		columnID := projectColumnMap[project.ID]

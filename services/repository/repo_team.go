@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/organization"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/setting"
 	"gitea.dev/services/audit"
 )
@@ -77,8 +78,14 @@ func AddAllRepositoriesToTeam(ctx context.Context, t *organization.Team) error {
 			return fmt.Errorf("get org repos: %w", err)
 		}
 
+		var existingRepoIDs []int64
+		if err := db.GetEngine(ctx).Table("team_repo").Cols("repo_id").Where("org_id=? AND team_id=?", t.OrgID, t.ID).Find(&existingRepoIDs); err != nil {
+			return fmt.Errorf("get team repos: %w", err)
+		}
+		existingSet := container.SetOf(existingRepoIDs...)
+
 		for _, repo := range orgRepos {
-			if !organization.HasTeamRepo(ctx, t.OrgID, t.ID, repo.ID) {
+			if !existingSet.Contains(repo.ID) {
 				if err := addRepositoryToTeam(ctx, t, repo); err != nil {
 					return fmt.Errorf("AddRepository: %w", err)
 				}

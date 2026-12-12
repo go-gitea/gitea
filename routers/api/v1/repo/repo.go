@@ -761,17 +761,22 @@ func updateRepoUnits(ctx *context.APIContext, opts api.EditRepoOption) error {
 		}
 	}
 
-	if opts.HasCode != nil && !unit_model.TypeCode.UnitGlobalDisabled() {
-		if *opts.HasCode {
-			units = append(units, repo_model.RepoUnit{
-				RepoID: repo.ID,
-				Type:   unit_model.TypeCode,
-				Config: &repo_model.UnitConfig{},
-			})
+	toggleSimpleUnit := func(flag *bool, unitType unit_model.Type, emptyConfig bool) {
+		if flag == nil || unitType.UnitGlobalDisabled() {
+			return
+		}
+		if *flag {
+			u := repo_model.RepoUnit{RepoID: repo.ID, Type: unitType}
+			if emptyConfig {
+				u.Config = &repo_model.UnitConfig{}
+			}
+			units = append(units, u)
 		} else {
-			deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeCode)
+			deleteUnitTypes = append(deleteUnitTypes, unitType)
 		}
 	}
+
+	toggleSimpleUnit(opts.HasCode, unit_model.TypeCode, true)
 
 	if !unit_model.TypePullRequests.UnitGlobalDisabled() {
 		mustDeletePullRequestUnit := opts.HasPullRequests != nil && !*opts.HasPullRequests
@@ -854,38 +859,9 @@ func updateRepoUnits(ctx *context.APIContext, opts api.EditRepoOption) error {
 		}
 	}
 
-	if opts.HasReleases != nil && !unit_model.TypeReleases.UnitGlobalDisabled() {
-		if *opts.HasReleases {
-			units = append(units, repo_model.RepoUnit{
-				RepoID: repo.ID,
-				Type:   unit_model.TypeReleases,
-			})
-		} else {
-			deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeReleases)
-		}
-	}
-
-	if opts.HasPackages != nil && !unit_model.TypePackages.UnitGlobalDisabled() {
-		if *opts.HasPackages {
-			units = append(units, repo_model.RepoUnit{
-				RepoID: repo.ID,
-				Type:   unit_model.TypePackages,
-			})
-		} else {
-			deleteUnitTypes = append(deleteUnitTypes, unit_model.TypePackages)
-		}
-	}
-
-	if opts.HasActions != nil && !unit_model.TypeActions.UnitGlobalDisabled() {
-		if *opts.HasActions {
-			units = append(units, repo_model.RepoUnit{
-				RepoID: repo.ID,
-				Type:   unit_model.TypeActions,
-			})
-		} else {
-			deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeActions)
-		}
-	}
+	toggleSimpleUnit(opts.HasReleases, unit_model.TypeReleases, false)
+	toggleSimpleUnit(opts.HasPackages, unit_model.TypePackages, false)
+	toggleSimpleUnit(opts.HasActions, unit_model.TypeActions, false)
 
 	if len(units)+len(deleteUnitTypes) > 0 {
 		if err := repo_service.UpdateRepositoryUnits(ctx, repo, units, deleteUnitTypes); err != nil {

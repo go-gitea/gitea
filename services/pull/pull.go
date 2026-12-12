@@ -1010,6 +1010,14 @@ func GetIssuesAllCommitStatus(ctx context.Context, doer *user_model.User, issues
 		}
 	}()
 
+	type prCommit struct {
+		pr   *issues_model.PullRequest
+		pair git_model.RepoSHA
+	}
+	prCommits := make([]prCommit, 0, len(issues))
+	seenPairs := make(map[git_model.RepoSHA]struct{}, len(issues))
+	repoSHAs := make([]git_model.RepoSHA, 0, len(issues))
+
 	for _, issue := range issues {
 		if !issue.IsPull {
 			continue
@@ -1024,32 +1032,52 @@ func GetIssuesAllCommitStatus(ctx context.Context, doer *user_model.User, issues
 			gitRepos[issue.RepoID] = gitRepo
 		}
 
-		statuses, lastStatus, err := getAllCommitStatus(ctx, doer, gitRepo, issue.PullRequest)
-		if err != nil {
-			log.Error("getAllCommitStatus: cant get commit statuses of pull [%d]: %v", issue.PullRequest.ID, err)
+		sha, shaErr := gitRepo.GetRefCommitID(ctx, issue.PullRequest.GetGitHeadRefName())
+		if shaErr != nil {
+			log.Error("getAllCommitStatus: cant get commit statuses of pull [%d]: %v", issue.PullRequest.ID, shaErr)
 			continue
 		}
-		res[issue.PullRequest.ID] = statuses
-		lastRes[issue.PullRequest.ID] = lastStatus
+		pair := git_model.RepoSHA{RepoID: issue.PullRequest.BaseRepo.ID, SHA: sha}
+		prCommits = append(prCommits, prCommit{pr: issue.PullRequest, pair: pair})
+		if _, exists := seenPairs[pair]; !exists {
+			seenPairs[pair] = struct{}{}
+			repoSHAs = append(repoSHAs, pair)
+		}
+	}
+
+	if len(repoSHAs) == 0 {
+		return res, lastRes, nil
+	}
+
+	statusesByRepo, err := git_model.GetLatestCommitStatusForPairs(ctx, repoSHAs)
+	if err != nil {
+		return nil, nil, err
+	}
+	statusesByPair := make(map[git_model.RepoSHA][]*git_model.CommitStatus, len(repoSHAs))
+	for _, repoStatuses := range statusesByRepo {
+		for _, status := range repoStatuses {
+			if isWorkflowDispatchStatus(status) {
+				continue
+			}
+			pair := git_model.RepoSHA{RepoID: status.RepoID, SHA: status.SHA}
+			statusesByPair[pair] = append(statusesByPair[pair], status)
+		}
+	}
+
+	for _, item := range prCommits {
+		raw := statusesByPair[item.pair]
+		statuses := make([]*git_model.CommitStatus, len(raw))
+		for i, s := range raw {
+			cp := *s
+			cp.Repo = item.pr.BaseRepo // the repo is already loaded, spare the permission lookup a query
+			statuses[i] = &cp
+		}
+		// CalcCommitStatus copies a TargetURL out of the statuses, so hide before combining
+		git_model.CommitStatusesApplyDoerPermission(ctx, doer, statuses)
+		res[item.pr.ID] = statuses
+		lastRes[item.pr.ID] = git_model.CalcCommitStatus(statuses)
 	}
 	return res, lastRes, nil
-}
-
-// getAllCommitStatus get pr's commit statuses.
-func getAllCommitStatus(ctx context.Context, doer *user_model.User, gitRepo *git.Repository, pr *issues_model.PullRequest) (statuses []*git_model.CommitStatus, lastStatus *git_model.CommitStatus, err error) {
-	sha, shaErr := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
-	if shaErr != nil {
-		return nil, nil, shaErr
-	}
-
-	statuses, err = GetLatestPullCommitStatuses(ctx, pr.BaseRepo.ID, sha)
-	for _, status := range statuses {
-		status.Repo = pr.BaseRepo // the repo is already loaded, spare the permission lookup a query
-	}
-	// CalcCommitStatus copies a TargetURL out of the statuses, so hide before combining
-	git_model.CommitStatusesApplyDoerPermission(ctx, doer, statuses)
-	lastStatus = git_model.CalcCommitStatus(statuses)
-	return statuses, lastStatus, err
 }
 
 // IsHeadEqualWithBranch returns if the commits of branchName are available in pull request head

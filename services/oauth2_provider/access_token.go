@@ -299,18 +299,20 @@ func GetOAuthGroupsForUser(ctx context.Context, user *user_model.User, onlyPubli
 		return nil, fmt.Errorf("GetUserOrgList: %w", err)
 	}
 
-	orgTeams, err := org_model.OrgList(orgs).LoadTeams(ctx)
+	orgIDs := make([]int64, 0, len(orgs))
+	for _, org := range orgs {
+		orgIDs = append(orgIDs, org.ID)
+	}
+	orgTeams, err := org_model.GetUserTeamsByOrgIDs(ctx, orgIDs, user.ID)
 	if err != nil {
-		return nil, fmt.Errorf("LoadTeams: %w", err)
+		return nil, fmt.Errorf("GetUserTeamsByOrgIDs: %w", err)
 	}
 
 	var groups []string
 	for _, org := range orgs {
 		groups = append(groups, org.Name)
 		for _, team := range orgTeams[org.ID] {
-			if team.IsMember(ctx, user.ID) {
-				groups = append(groups, org.Name+":"+team.LowerName)
-			}
+			groups = append(groups, org.Name+":"+team.LowerName)
 		}
 	}
 	return groups, nil

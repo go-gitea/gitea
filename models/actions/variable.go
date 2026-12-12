@@ -132,12 +132,15 @@ func DeleteVariable(ctx context.Context, id int64) error {
 }
 
 func GetVariablesOfRun(ctx context.Context, run *ActionRun) (map[string]string, error) {
-	variables := map[string]string{}
-
 	if err := run.LoadRepo(ctx); err != nil {
 		log.Error("LoadRepo: %v", err)
 		return nil, err
 	}
+	return GetVariablesOfRepo(ctx, run.Repo.OwnerID, run.RepoID)
+}
+
+func GetVariablesOfRepo(ctx context.Context, ownerID, repoID int64) (map[string]string, error) {
+	variables := map[string]string{}
 
 	// Global
 	globalVariables, err := db.Find[ActionVariable](ctx, FindVariablesOpts{})
@@ -147,16 +150,16 @@ func GetVariablesOfRun(ctx context.Context, run *ActionRun) (map[string]string, 
 	}
 
 	// Org / User level
-	ownerVariables, err := db.Find[ActionVariable](ctx, FindVariablesOpts{BelongingScope: BelongingScopeOwner(run.Repo.OwnerID)})
+	ownerVariables, err := db.Find[ActionVariable](ctx, FindVariablesOpts{BelongingScope: BelongingScopeOwner(ownerID)})
 	if err != nil {
-		log.Error("find variables of org: %d, error: %v", run.Repo.OwnerID, err)
+		log.Error("find variables of org: %d, error: %v", ownerID, err)
 		return nil, err
 	}
 
 	// Repo level
-	repoVariables, err := db.Find[ActionVariable](ctx, FindVariablesOpts{BelongingScope: BelongingScopeRepo(run.RepoID)})
+	repoVariables, err := db.Find[ActionVariable](ctx, FindVariablesOpts{BelongingScope: BelongingScopeRepo(repoID)})
 	if err != nil {
-		log.Error("find variables of repo: %d, error: %v", run.RepoID, err)
+		log.Error("find variables of repo: %d, error: %v", repoID, err)
 		return nil, err
 	}
 

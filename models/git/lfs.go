@@ -135,6 +135,26 @@ func GetLFSMetaObjectByOid(ctx context.Context, repoID int64, oid string) (*LFSM
 	return m, nil
 }
 
+// GetLFSMetaObjectsByOids selects LFSMetaObject entries for a repository matching the given OIDs.
+func GetLFSMetaObjectsByOids(ctx context.Context, repoID int64, oids []string) (map[string]*LFSMetaObject, error) {
+	result := make(map[string]*LFSMetaObject, len(oids))
+	if len(oids) == 0 {
+		return result, nil
+	}
+	const batchSize = 500
+	for start := 0; start < len(oids); start += batchSize {
+		end := min(start+batchSize, len(oids))
+		var metas []*LFSMetaObject
+		if err := db.GetEngine(ctx).Where(builder.Eq{"repository_id": repoID}.And(builder.In("oid", oids[start:end]))).Find(&metas); err != nil {
+			return nil, err
+		}
+		for _, m := range metas {
+			result[m.Oid] = m
+		}
+	}
+	return result, nil
+}
+
 // RemoveLFSMetaObjectByOid removes a LFSMetaObject entry from database by its OID.
 // It may return ErrLFSObjectNotExist or a database error.
 func RemoveLFSMetaObjectByOid(ctx context.Context, repoID int64, oid string) (int64, error) {

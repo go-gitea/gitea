@@ -210,47 +210,24 @@ func bindUser(l *ldap.Conn, userDN, passwd string) error {
 	return err
 }
 
-func checkAdmin(l *ldap.Conn, ls *Source, userDN string) bool {
-	if ls.AdminFilter == "" {
+func checkFilter(l *ldap.Conn, ls *Source, userDN, filter, kind string) bool {
+	if filter == "" {
 		return false
 	}
-	log.Trace("Checking admin with filter %s and base %s", ls.AdminFilter, userDN)
+	if kind == "restricted" && filter == "*" {
+		return true
+	}
+	log.Trace("Checking %s with filter %s and base %s", kind, filter, userDN)
 	search := ldap.NewSearchRequest(
-		userDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 0, false, ls.AdminFilter,
+		userDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 0, false, filter,
 		[]string{ls.AttributeName},
 		nil)
 
 	sr, err := l.Search(search)
-
 	if err != nil {
-		log.Error("LDAP Admin Search with filter %s for %s failed unexpectedly! (%v)", ls.AdminFilter, userDN, err)
+		log.Error("LDAP %s Search with filter %s for %s failed unexpectedly! (%v)", kind, filter, userDN, err)
 	} else if len(sr.Entries) < 1 {
-		log.Trace("LDAP Admin Search found no matching entries.")
-	} else {
-		return true
-	}
-	return false
-}
-
-func checkRestricted(l *ldap.Conn, ls *Source, userDN string) bool {
-	if ls.RestrictedFilter == "" {
-		return false
-	}
-	if ls.RestrictedFilter == "*" {
-		return true
-	}
-	log.Trace("Checking restricted with filter %s and base %s", ls.RestrictedFilter, userDN)
-	search := ldap.NewSearchRequest(
-		userDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 0, false, ls.RestrictedFilter,
-		[]string{ls.AttributeName},
-		nil)
-
-	sr, err := l.Search(search)
-
-	if err != nil {
-		log.Error("LDAP Restrictred Search with filter %s for %s failed unexpectedly! (%v)", ls.RestrictedFilter, userDN, err)
-	} else if len(sr.Entries) < 1 {
-		log.Trace("LDAP Restricted Search found no matching entries.")
+		log.Trace("LDAP %s Search found no matching entries.", kind)
 	} else {
 		return true
 	}
@@ -441,11 +418,11 @@ func realSearchEntry(source *Source, name, passwd string, directBind bool) *Sear
 		sshPublicKey = sr.Entries[0].GetAttributeValues(source.AttributeSSHPublicKey)
 	}
 
-	isAdmin := checkAdmin(l, source, userDN)
+	isAdmin := checkFilter(l, source, userDN, source.AdminFilter, "admin")
 
 	var isRestricted bool
 	if !isAdmin {
-		isRestricted = checkRestricted(l, source, userDN)
+		isRestricted = checkFilter(l, source, userDN, source.RestrictedFilter, "restricted")
 	}
 
 	if isAttributeAvatarSet {
@@ -564,12 +541,12 @@ func (source *Source) SearchEntries() ([]*SearchResult, error) {
 			Name:     v.GetAttributeValue(source.AttributeName),
 			Surname:  v.GetAttributeValue(source.AttributeSurname),
 			Mail:     v.GetAttributeValue(source.AttributeMail),
-			IsAdmin:  checkAdmin(l, source, v.DN),
+			IsAdmin:  checkFilter(l, source, v.DN, source.AdminFilter, "admin"),
 			Groups:   usersLdapGroups,
 		}
 
 		if !user.IsAdmin {
-			user.IsRestricted = checkRestricted(l, source, v.DN)
+			user.IsRestricted = checkFilter(l, source, v.DN, source.RestrictedFilter, "restricted")
 		}
 
 		if isAttributeSSHPublicKeySet {

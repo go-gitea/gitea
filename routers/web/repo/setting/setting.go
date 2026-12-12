@@ -534,11 +534,18 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 		repoChanged = true
 	}
 
-	if form.EnableCode && !unit_model.TypeCode.UnitGlobalDisabled() {
-		units = append(units, newRepoUnit(repo, unit_model.TypeCode, nil))
-	} else if !unit_model.TypeCode.UnitGlobalDisabled() {
-		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeCode)
+	toggleUnit := func(enabled bool, unitType unit_model.Type, config convert.Conversion) {
+		if unitType.UnitGlobalDisabled() {
+			return
+		}
+		if enabled {
+			units = append(units, newRepoUnit(repo, unitType, config))
+		} else {
+			deleteUnitTypes = append(deleteUnitTypes, unitType)
+		}
 	}
+
+	toggleUnit(form.EnableCode, unit_model.TypeCode, nil)
 
 	if form.EnableWiki && form.EnableExternalWiki && !unit_model.TypeExternalWiki.UnitGlobalDisabled() {
 		if !validation.IsValidURL(form.ExternalWikiURL) {
@@ -603,25 +610,11 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeIssues)
 	}
 
-	if form.EnableProjects && !unit_model.TypeProjects.UnitGlobalDisabled() {
-		units = append(units, newRepoUnit(repo, unit_model.TypeProjects, &repo_model.ProjectsConfig{
-			ProjectsMode: repo_model.ProjectsMode(form.ProjectsMode),
-		}))
-	} else if !unit_model.TypeProjects.UnitGlobalDisabled() {
-		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeProjects)
-	}
-
-	if form.EnableReleases && !unit_model.TypeReleases.UnitGlobalDisabled() {
-		units = append(units, newRepoUnit(repo, unit_model.TypeReleases, nil))
-	} else if !unit_model.TypeReleases.UnitGlobalDisabled() {
-		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeReleases)
-	}
-
-	if form.EnablePackages && !unit_model.TypePackages.UnitGlobalDisabled() {
-		units = append(units, newRepoUnit(repo, unit_model.TypePackages, nil))
-	} else if !unit_model.TypePackages.UnitGlobalDisabled() {
-		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypePackages)
-	}
+	toggleUnit(form.EnableProjects, unit_model.TypeProjects, &repo_model.ProjectsConfig{
+		ProjectsMode: repo_model.ProjectsMode(form.ProjectsMode),
+	})
+	toggleUnit(form.EnableReleases, unit_model.TypeReleases, nil)
+	toggleUnit(form.EnablePackages, unit_model.TypePackages, nil)
 
 	if form.EnablePulls && !unit_model.TypePullRequests.UnitGlobalDisabled() {
 		defaultUpdateStyle := util.IfZero(repo_model.UpdateStyle(form.PullsDefaultUpdateStyle), repo_model.UpdateStyleMerge)

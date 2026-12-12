@@ -28,7 +28,6 @@ import (
 	actions_module "gitea.dev/modules/actions"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/graceful"
-	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/storage"
 	actions_service "gitea.dev/services/actions"
@@ -253,16 +252,36 @@ func DeleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams 
 	}
 
 	lfsPaths := make([]string, 0, len(lfsObjects))
-	for _, v := range lfsObjects {
-		count, err := db.CountByBean(ctx, &git_model.LFSMetaObject{Pointer: lfs.Pointer{Oid: v.Oid}})
-		if err != nil {
-			return err
+	if len(lfsObjects) > 0 {
+		oids := make([]string, len(lfsObjects))
+		for i, v := range lfsObjects {
+			oids[i] = v.Oid
 		}
-		if count > 1 {
-			continue
+		oidCounts := make(map[string]int64, len(oids))
+		const batchSize = 500
+		for start := 0; start < len(oids); start += batchSize {
+			end := min(start+batchSize, len(oids))
+			var rows []struct {
+				Oid string
+				Cnt int64
+			}
+			if err := sess.Table("lfs_meta_object").
+				Select("oid, COUNT(*) AS cnt").
+				Where(builder.In("oid", oids[start:end])).
+				GroupBy("oid").
+				Find(&rows); err != nil {
+				return err
+			}
+			for _, row := range rows {
+				oidCounts[row.Oid] = row.Cnt
+			}
 		}
-
-		lfsPaths = append(lfsPaths, v.RelativePath())
+		for _, v := range lfsObjects {
+			if oidCounts[v.Oid] > 1 {
+				continue
+			}
+			lfsPaths = append(lfsPaths, v.RelativePath())
+		}
 	}
 
 	if _, err := db.DeleteByBean(ctx, &git_model.LFSMetaObject{RepositoryID: repoID}); err != nil {

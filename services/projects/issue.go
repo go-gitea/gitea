@@ -13,6 +13,7 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	project_model "gitea.dev/models/project"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/util"
 	notify_service "gitea.dev/services/notify"
@@ -178,6 +179,11 @@ func moveIssuesOnProjectColumn(ctx context.Context, doer *user_model.User, colum
 		issuesMap[issue.ID] = issue
 	}
 
+	issueColumnMap, err := issues_model.LoadProjectIssueColumnMap(ctx, column.ProjectID, 0)
+	if err != nil {
+		return nil, err
+	}
+
 	var moves []columnMove
 	var defaultColumn *project_model.Column
 	for sorting, issueID := range sortedIssueIDs {
@@ -186,12 +192,7 @@ func moveIssuesOnProjectColumn(ctx context.Context, doer *user_model.User, colum
 			continue
 		}
 
-		projectColumnMap, err := curIssue.ProjectColumnMap(ctx)
-		if err != nil {
-			return nil, err
-		}
-
-		oldColumnID := projectColumnMap[column.ProjectID]
+		oldColumnID := issueColumnMap[issueID]
 		if oldColumnID == 0 { // legacy encoding of the default column
 			if defaultColumn == nil {
 				if defaultColumn, err = project.MustDefaultColumn(ctx); err != nil {
@@ -287,38 +288,53 @@ func LoadIssuesFromProject(ctx context.Context, project *project_model.Project, 
 // LoadLinkedPullRequests returns, per issue, the pull requests referencing it that the doer can read
 func LoadLinkedPullRequests(ctx context.Context, issuesMap map[int64]issues_model.IssueList, doer *user_model.User) (map[int64][]*issues_model.Issue, error) {
 	linkedPrsMap := make(map[int64][]*issues_model.Issue)
-	canReadPulls := make(map[int64]bool)
+	issueRefIDs := make(map[int64][]int64)
+	allRefIDSet := make(container.Set[int64])
 	for _, issuesList := range issuesMap {
 		for _, issue := range issuesList {
-			var referencedIDs []int64
 			for _, comment := range issue.Comments {
 				if comment.RefIssueID != 0 && comment.RefIsPull {
-					referencedIDs = append(referencedIDs, comment.RefIssueID)
+					issueRefIDs[issue.ID] = append(issueRefIDs[issue.ID], comment.RefIssueID)
+					allRefIDSet.Add(comment.RefIssueID)
 				}
 			}
-			if len(referencedIDs) == 0 {
-				continue
-			}
+		}
+	}
+	if len(allRefIDSet) == 0 {
+		return linkedPrsMap, nil
+	}
 
-			linkedPrs, err := issues_model.Issues(ctx, &issues_model.IssuesOptions{
-				IssueIDs: referencedIDs,
-				IsPull:   optional.Some(true),
-			})
+	linkedPrs, err := issues_model.Issues(ctx, &issues_model.IssuesOptions{
+		IssueIDs: allRefIDSet.Values(),
+		IsPull:   optional.Some(true),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	prByID := make(map[int64]*issues_model.Issue, len(linkedPrs))
+	canReadPulls := make(map[int64]bool)
+	for _, pr := range linkedPrs {
+		canRead, ok := canReadPulls[pr.RepoID]
+		if !ok {
+			perm, err := access_model.GetDoerRepoPermission(ctx, pr.Repo, doer)
 			if err != nil {
 				return nil, err
 			}
-			for _, pr := range linkedPrs {
-				canRead, ok := canReadPulls[pr.RepoID]
-				if !ok {
-					perm, err := access_model.GetDoerRepoPermission(ctx, pr.Repo, doer)
-					if err != nil {
-						return nil, err
-					}
-					canRead = perm.CanReadIssuesOrPulls(true)
-					canReadPulls[pr.RepoID] = canRead
-				}
-				if canRead {
-					linkedPrsMap[issue.ID] = append(linkedPrsMap[issue.ID], pr)
+			canRead = perm.CanReadIssuesOrPulls(true)
+			canReadPulls[pr.RepoID] = canRead
+		}
+		if canRead {
+			prByID[pr.ID] = pr
+		}
+	}
+
+	for issueID, refIDs := range issueRefIDs {
+		seen := make(container.Set[int64], len(refIDs))
+		for _, refID := range refIDs {
+			if seen.Add(refID) {
+				if pr, ok := prByID[refID]; ok {
+					linkedPrsMap[issueID] = append(linkedPrsMap[issueID], pr)
 				}
 			}
 		}
@@ -326,31 +342,28 @@ func LoadLinkedPullRequests(ctx context.Context, issuesMap map[int64]issues_mode
 	return linkedPrsMap, nil
 }
 
-// NumClosedIssues return counter of closed issues assigned to a project
-func loadNumClosedIssues(ctx context.Context, p *project_model.Project) error {
-	cnt, err := db.GetEngine(ctx).Table("project_issue").
+func loadProjectIssueCounts(ctx context.Context, p *project_model.Project) error {
+	var rows []struct {
+		IsClosed bool
+		Cnt      int64
+	}
+	if err := db.GetEngine(ctx).Table("project_issue").
 		Join("INNER", "issue", "project_issue.issue_id=issue.id").
-		Where("project_issue.project_id=? AND issue.is_closed=?", p.ID, true).
-		Cols("issue_id").
-		Count()
-	if err != nil {
+		Where("project_issue.project_id=?", p.ID).
+		Select("issue.is_closed, COUNT(issue.id) AS cnt").
+		GroupBy("issue.is_closed").
+		Find(&rows); err != nil {
 		return err
 	}
-	p.NumClosedIssues = cnt
-	return nil
-}
-
-// NumOpenIssues return counter of open issues assigned to a project
-func loadNumOpenIssues(ctx context.Context, p *project_model.Project) error {
-	cnt, err := db.GetEngine(ctx).Table("project_issue").
-		Join("INNER", "issue", "project_issue.issue_id=issue.id").
-		Where("project_issue.project_id=? AND issue.is_closed=?", p.ID, false).
-		Cols("issue_id").
-		Count()
-	if err != nil {
-		return err
+	p.NumClosedIssues, p.NumOpenIssues = 0, 0
+	for _, row := range rows {
+		if row.IsClosed {
+			p.NumClosedIssues = row.Cnt
+		} else {
+			p.NumOpenIssues = row.Cnt
+		}
 	}
-	p.NumOpenIssues = cnt
+	p.NumIssues = p.NumClosedIssues + p.NumOpenIssues
 	return nil
 }
 
@@ -366,14 +379,7 @@ func LoadIssueNumbersForProjects(ctx context.Context, projects []*project_model.
 func LoadIssueNumbersForProject(ctx context.Context, project *project_model.Project, doer *user_model.User) error {
 	// for repository project, just get the numbers
 	if project.OwnerID == 0 {
-		if err := loadNumClosedIssues(ctx, project); err != nil {
-			return err
-		}
-		if err := loadNumOpenIssues(ctx, project); err != nil {
-			return err
-		}
-		project.NumIssues = project.NumClosedIssues + project.NumOpenIssues
-		return nil
+		return loadProjectIssueCounts(ctx, project)
 	}
 
 	if err := project.LoadOwner(ctx); err != nil {
