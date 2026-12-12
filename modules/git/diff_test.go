@@ -4,10 +4,12 @@
 package git
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const exampleDiff = `diff --git a/README.md b/README.md
@@ -189,4 +191,24 @@ func TestParseDiffHunkString(t *testing.T) {
 	assert.Equal(t, 3, leftHunk)
 	assert.Equal(t, 19, rightLine)
 	assert.Equal(t, 5, rightHunk)
+}
+
+func TestGetAffectedFilesNewBranchWithoutSharedHistory(t *testing.T) {
+	for _, tc := range []struct{ repo, branch string }{
+		{"repo6_blame", "master"},
+		{"repo6_blame_sha256", "main"},
+	} {
+		t.Run(tc.repo, func(t *testing.T) {
+			repo, err := OpenRepositoryLocal(t.Context(), filepath.Join(testReposDir, tc.repo))
+			require.NoError(t, err)
+			defer repo.Close()
+			commitID, err := repo.GetBranchCommitID(t.Context(), tc.branch)
+			require.NoError(t, err)
+
+			oldCommitID := MustIDFromString(commitID).Type().EmptyObjectID().String()
+			files, err := GetAffectedFiles(t.Context(), repo, tc.branch, oldCommitID, commitID, nil)
+			require.NoError(t, err)
+			assert.ElementsMatch(t, []string{".git-blame-ignore-revs", "blame.txt"}, files)
+		})
+	}
 }

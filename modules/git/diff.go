@@ -300,7 +300,8 @@ func GetAffectedFiles(ctx context.Context, repo *Repository, branchName, oldComm
 			return nil, err
 		}
 		if startCommitID == "" {
-			return nil, fmt.Errorf("cannot find the start commit of %s", newCommitID)
+			// the new branch shares no history with other branches, so all its files are new
+			startCommitID = MustIDFromString(newCommitID).Type().EmptyTree().String()
 		}
 		oldCommitID = startCommitID
 	}
