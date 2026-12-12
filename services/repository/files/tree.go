@@ -53,6 +53,7 @@ func GetTreeBySHA(ctx context.Context, repo *repo_model.Repository, gitRepo *git
 	tree.TotalCount = len(entries)
 	rangeStart := perPage * (page - 1) // int might overflow
 	if rangeStart < 0 || rangeStart >= len(entries) {
+		tree.Truncated = false
 		return tree, nil
 	}
 	rangeEnd := min(rangeStart+perPage, len(entries))
