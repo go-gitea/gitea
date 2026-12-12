@@ -25,7 +25,8 @@ import (
 
 func newFuncMapWebPage() template.FuncMap {
 	return map[string]any{
-		"NIL": func() any { return nil },
+		"DumpVar": dumpVar,
+		"NIL":     func() any { return nil },
 
 		// -----------------------------------------------------------------
 		// html/template related functions
