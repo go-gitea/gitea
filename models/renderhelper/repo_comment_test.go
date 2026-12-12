@@ -4,6 +4,7 @@
 package renderhelper
 
 import (
+	"fmt"
 	"testing"
 
 	repo_model "gitea.dev/models/repo"
@@ -11,6 +12,7 @@ import (
 	"gitea.dev/modules/markup/markdown"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRepoComment(t *testing.T) {
@@ -20,6 +22,11 @@ func TestRepoComment(t *testing.T) {
 
 	t.Run("AutoLink", func(t *testing.T) {
 		rctx := NewRenderContextRepoComment(t.Context(), repo1).WithMarkupType(markdown.MarkupName)
+		helper, ok := rctx.RenderHelper.(*RepoComment)
+		require.True(t, ok)
+		for index := range maxCommitIDChecks - 1 {
+			helper.commitChecker.commitCache[fmt.Sprintf("%040x", index)] = false
+		}
 		rendered, err := testRenderString(rctx, `
 65f1bf27bc3bf70f64657658635e66094edbcb4d
 #1
@@ -31,6 +38,8 @@ func TestRepoComment(t *testing.T) {
 <a href="/user2/repo1/issues/1" class="ref-issue" rel="nofollow">#1</a><br/>
 <a href="/user2" class="user-mention" rel="nofollow">@user2</a></p>
 `, rendered)
+		assert.True(t, helper.IsCommitIDExisting("65f1bf27bc3bf70f64657658635e66094edbcb4d"))
+		assert.False(t, helper.IsCommitIDExisting("65f1bf27bc"))
 	})
 
 	t.Run("AbsoluteAndRelative", func(t *testing.T) {

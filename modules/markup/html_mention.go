@@ -7,12 +7,51 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 
 	"gitea.dev/modules/references"
+	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/util"
 
 	"golang.org/x/net/html"
 )
+
+type mentionLookups struct {
+	mu      sync.Mutex
+	results map[string]bool
+}
+
+type mentionLookupsKey struct{}
+
+var mentionLookupsInitMu sync.Mutex
+
+func isUsernameMentionable(ctx *RenderContext, username string) bool {
+	if DefaultRenderHelperFuncs == nil {
+		return false
+	}
+	if ctx.mentionLookups == nil {
+		ctx.mentionLookups = &mentionLookups{results: make(map[string]bool)}
+		if store := reqctx.GetRequestDataStore(ctx); store != nil {
+			mentionLookupsInitMu.Lock()
+			if shared, ok := store.GetContextValue(mentionLookupsKey{}).(*mentionLookups); ok {
+				ctx.mentionLookups = shared
+			} else {
+				store.SetContextValue(mentionLookupsKey{}, ctx.mentionLookups)
+			}
+			mentionLookupsInitMu.Unlock()
+		}
+	}
+	lookups := ctx.mentionLookups
+	lookups.mu.Lock()
+	defer lookups.mu.Unlock()
+	lowerName := strings.ToLower(username)
+	mentionable, ok := lookups.results[lowerName]
+	if !ok && len(lookups.results) < 500 {
+		mentionable = DefaultRenderHelperFuncs.IsUsernameMentionable(ctx, username)
+		lookups.results[lowerName] = mentionable
+	}
+	return mentionable
+}
 
 func mentionProcessor(ctx *RenderContext, node *html.Node) {
 	start := 0
@@ -44,7 +83,7 @@ func mentionProcessor(ctx *RenderContext, node *html.Node) {
 		}
 		mentionedUsername := mention[1:]
 
-		if DefaultRenderHelperFuncs != nil && DefaultRenderHelperFuncs.IsUsernameMentionable(ctx, mentionedUsername) {
+		if isUsernameMentionable(ctx, mentionedUsername) {
 			link := "/:root/" + url.PathEscape(mentionedUsername)
 			isCurrentUser := DefaultRenderHelperFuncs.IsCurrentUsername != nil && DefaultRenderHelperFuncs.IsCurrentUsername(ctx, mentionedUsername)
 			replaceContent(node, loc.Start, loc.End, createLink(ctx, link, mention, "user-mention"+util.Iif(isCurrentUser, " current-user", "")))

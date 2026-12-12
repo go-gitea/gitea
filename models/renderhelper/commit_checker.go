@@ -12,6 +12,8 @@ import (
 	"gitea.dev/modules/log"
 )
 
+const maxCommitIDChecks = 200
+
 type commitChecker struct {
 	ctx          context.Context
 	commitCache  map[string]bool
@@ -39,6 +41,9 @@ func (c *commitChecker) IsCommitIDExisting(commitID string) bool {
 	exist, inCache := c.commitCache[commitID]
 	if inCache {
 		return exist
+	}
+	if len(c.commitCache) >= maxCommitIDChecks {
+		return false
 	}
 
 	if c.gitRepo == nil {
