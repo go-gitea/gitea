@@ -5,10 +5,11 @@ package highlight
 
 import (
 	"html/template"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v3"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -182,13 +183,16 @@ func TestUnsafeSplitHighlightedLines(t *testing.T) {
 }
 
 func TestCodeTokensForLinesStopsAfterLastLine(t *testing.T) {
-	tokens := chroma.Literator(chroma.Token{Type: chroma.Comment, Value: "a\nb\nc\n"}, chroma.Token{Type: chroma.Comment, Value: "d\n"})
 	calls := 0
-	iterator := func() chroma.Token {
-		calls++
-		return tokens()
+	tokens := func(yield func(chroma.Token) bool) {
+		for _, token := range []chroma.Token{{Type: chroma.Comment, Value: "a\nb\nc\n"}, {Type: chroma.Comment, Value: "d\n"}} {
+			calls++
+			if !yield(token) {
+				return
+			}
+		}
 	}
-	assert.Equal(t, []chroma.Token{{Type: chroma.Comment, Value: "b\n"}}, codeTokensForLines(iterator, []int{1}).Tokens())
+	assert.Equal(t, []chroma.Token{{Type: chroma.Comment, Value: "b\n"}}, slices.Collect(codeTokensForLines(tokens, []int{1})))
 	assert.Equal(t, 1, calls)
 }
 
