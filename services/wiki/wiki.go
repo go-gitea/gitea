@@ -80,16 +80,18 @@ func prepareGitPath(ctx context.Context, gitRepo *git.Repository, defaultWikiBra
 	return foundEscaped, gitPath, nil
 }
 
-// updateWikiPage adds a new page or edits an existing page in repository wiki.
-func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldWikiName, newWikiName WebPath, content, message string, isNew bool) (err error) {
-	err = repo.MustNotBeArchived()
-	if err != nil {
+func commitWikiChanges(
+	ctx context.Context,
+	doer *user_model.User,
+	repo *repo_model.Repository,
+	requireDefaultBranch bool,
+	message string,
+	mutate func(gitRepo *git.Repository, branch string) error,
+) error {
+	if err := repo.MustNotBeArchived(); err != nil {
 		return err
 	}
 
-	if err = validateWebPath(newWikiName); err != nil {
-		return err
-	}
 	releaser, err := globallock.Lock(ctx, getWikiWorkingLockKey(repo.ID))
 	if err != nil {
 		return err
@@ -100,7 +102,7 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 		return fmt.Errorf("InitWiki: %w", err)
 	}
 
-	hasDefaultBranch := git.IsBranchExist(ctx, repo.WikiStorageRepo(), repo.DefaultWikiBranch)
+	hasDefaultBranch := requireDefaultBranch || git.IsBranchExist(ctx, repo.WikiStorageRepo(), repo.DefaultWikiBranch)
 
 	basePath, _, cleanup, err := repo_module.CreateTemporaryGitRepo("update-wiki")
 	if err != nil {
@@ -112,7 +114,6 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 		Bare:   true,
 		Shared: true,
 	}
-
 	if hasDefaultBranch {
 		cloneOpts.Branch = repo.DefaultWikiBranch
 	}
@@ -136,49 +137,11 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 		}
 	}
 
-	isWikiExist, newWikiPath, err := prepareGitPath(ctx, gitRepo, cloneOpts.Branch, newWikiName)
-	if err != nil {
+	if err := mutate(gitRepo, cloneOpts.Branch); err != nil {
 		return err
-	}
-
-	if isNew {
-		if isWikiExist {
-			return repo_model.ErrWikiAlreadyExist{
-				Title: newWikiPath,
-			}
-		}
-	} else {
-		// avoid check existence again if wiki name is not changed since gitRepo.LsFiles(...) is not free.
-		isOldWikiExist := true
-		oldWikiPath := newWikiPath
-		if oldWikiName != newWikiName {
-			isOldWikiExist, oldWikiPath, err = prepareGitPath(ctx, gitRepo, cloneOpts.Branch, oldWikiName)
-			if err != nil {
-				return err
-			}
-		}
-
-		if isOldWikiExist {
-			err := gitRepo.RemoveFilesFromIndex(ctx, oldWikiPath)
-			if err != nil {
-				log.Error("RemoveFilesFromIndex failed: %v", err)
-				return err
-			}
-		}
 	}
 
 	// FIXME: The wiki doesn't have lfs support at present - if this changes need to check attributes here
-
-	objectHash, err := gitRepo.HashObjectBytes(ctx, []byte(content))
-	if err != nil {
-		log.Error("HashObject failed: %v", err)
-		return err
-	}
-
-	if err := gitRepo.AddObjectToIndex(ctx, "100644", objectHash, newWikiPath); err != nil {
-		log.Error("AddObjectToIndex failed: %v", err)
-		return err
-	}
 
 	tree, err := gitRepo.WriteTree(ctx)
 	if err != nil {
@@ -239,6 +202,60 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 	return nil
 }
 
+// updateWikiPage adds a new page or edits an existing page in repository wiki.
+func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, oldWikiName, newWikiName WebPath, content, message string, isNew bool) error {
+	if err := repo.MustNotBeArchived(); err != nil {
+		return err
+	}
+	if err := validateWebPath(newWikiName); err != nil {
+		return err
+	}
+
+	return commitWikiChanges(ctx, doer, repo, false, message, func(gitRepo *git.Repository, branch string) error {
+		isWikiExist, newWikiPath, err := prepareGitPath(ctx, gitRepo, branch, newWikiName)
+		if err != nil {
+			return err
+		}
+
+		if isNew {
+			if isWikiExist {
+				return repo_model.ErrWikiAlreadyExist{
+					Title: newWikiPath,
+				}
+			}
+		} else {
+			// avoid check existence again if wiki name is not changed since gitRepo.LsFiles(...) is not free.
+			isOldWikiExist := true
+			oldWikiPath := newWikiPath
+			if oldWikiName != newWikiName {
+				isOldWikiExist, oldWikiPath, err = prepareGitPath(ctx, gitRepo, branch, oldWikiName)
+				if err != nil {
+					return err
+				}
+			}
+
+			if isOldWikiExist {
+				if err := gitRepo.RemoveFilesFromIndex(ctx, oldWikiPath); err != nil {
+					log.Error("RemoveFilesFromIndex failed: %v", err)
+					return err
+				}
+			}
+		}
+
+		objectHash, err := gitRepo.HashObjectBytes(ctx, []byte(content))
+		if err != nil {
+			log.Error("HashObject failed: %v", err)
+			return err
+		}
+
+		if err := gitRepo.AddObjectToIndex(ctx, "100644", objectHash, newWikiPath); err != nil {
+			log.Error("AddObjectToIndex failed: %v", err)
+			return err
+		}
+		return nil
+	})
+}
+
 // AddWikiPage adds a new wiki page with a given wikiPath.
 func AddWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, wikiName WebPath, content, message string) error {
 	return updateWikiPage(ctx, doer, repo, "", wikiName, content, message, true)
@@ -251,116 +268,17 @@ func EditWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.R
 }
 
 // DeleteWikiPage deletes a wiki page identified by its path.
-func DeleteWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, wikiName WebPath) (err error) {
-	err = repo.MustNotBeArchived()
-	if err != nil {
-		return err
-	}
-
-	releaser, err := globallock.Lock(ctx, getWikiWorkingLockKey(repo.ID))
-	if err != nil {
-		return err
-	}
-	defer releaser()
-
-	if err = InitWiki(ctx, repo); err != nil {
-		return fmt.Errorf("InitWiki: %w", err)
-	}
-
-	basePath, _, cleanup, err := repo_module.CreateTemporaryGitRepo("update-wiki")
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-
-	if err := git.CloneRepoToLocal(ctx, repo.WikiStorageRepo(), basePath, git.CloneRepoOptions{
-		Bare:   true,
-		Shared: true,
-		Branch: repo.DefaultWikiBranch,
-	}); err != nil {
-		log.Error("Failed to clone repository: %s (%v)", repo.FullName(), err)
-		return fmt.Errorf("failed to clone repository: %s (%w)", repo.FullName(), err)
-	}
-
-	gitRepo, err := git.OpenRepositoryLocal(ctx, basePath)
-	if err != nil {
-		log.Error("Unable to open temporary repository: %s (%v)", basePath, err)
-		return fmt.Errorf("failed to open new temporary repository in: %s %w", basePath, err)
-	}
-	defer gitRepo.Close()
-
-	if err := gitRepo.ReadTreeToIndex(ctx, "HEAD"); err != nil {
-		log.Error("Unable to read HEAD tree to index in: %s %v", basePath, err)
-		return fmt.Errorf("unable to read HEAD tree to index in: %s %w", basePath, err)
-	}
-
-	found, wikiPath, err := prepareGitPath(ctx, gitRepo, repo.DefaultWikiBranch, wikiName)
-	if err != nil {
-		return err
-	}
-	if found {
-		err := gitRepo.RemoveFilesFromIndex(ctx, wikiPath)
+func DeleteWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, wikiName WebPath) error {
+	return commitWikiChanges(ctx, doer, repo, true, fmt.Sprintf("Delete page %q", wikiName), func(gitRepo *git.Repository, branch string) error {
+		found, wikiPath, err := prepareGitPath(ctx, gitRepo, branch, wikiName)
 		if err != nil {
 			return err
 		}
-	} else {
-		return util.ErrNotExist
-	}
-
-	// FIXME: The wiki doesn't have lfs support at present - if this changes need to check attributes here
-
-	tree, err := gitRepo.WriteTree(ctx)
-	if err != nil {
-		return err
-	}
-	message := fmt.Sprintf("Delete page %q", wikiName)
-	commitTreeOpts := git.CommitTreeOpts{
-		Message: message,
-		Parents: []string{"HEAD"},
-	}
-
-	committer := doer.NewGitSig()
-
-	originalGitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo.WikiStorageRepo())
-	if err != nil {
-		return fmt.Errorf("unable to open wiki repository: %w", err)
-	}
-	defer closer.Close()
-
-	sign, signingKey, signer, _ := asymkey_service.SignWikiCommit(ctx, repo, originalGitRepo, doer)
-	if sign {
-		commitTreeOpts.Key = signingKey
-		if repo.GetTrustModel() == repo_model.CommitterTrustModel || repo.GetTrustModel() == repo_model.CollaboratorCommitterTrustModel {
-			committer = signer
+		if !found {
+			return util.ErrNotExist
 		}
-	} else {
-		commitTreeOpts.NoGPGSign = true
-	}
-
-	commitHash, err := git.CommitTree(ctx, gitRepo, doer.NewGitSig(), committer, tree.ID.String(), commitTreeOpts)
-	if err != nil {
-		return err
-	}
-
-	if err := git.PushFromLocal(ctx, basePath, repo.WikiStorageRepo(), git.PushOptions{
-		FromCommit: commitHash.String(),
-		ToRefName:  git.BranchPrefix + repo.DefaultWikiBranch,
-		Env: repo_module.FullPushingEnvironment(
-			doer,
-			doer,
-			repo,
-			repo.Name+".wiki",
-			0,
-			0,
-		),
-	}); err != nil {
-		if git.IsErrPushOutOfDate(err) || git.IsErrPushRejected(err) {
-			return err
-		}
-		return fmt.Errorf("Push: %w", err)
-	}
-
-	return nil
+		return gitRepo.RemoveFilesFromIndex(ctx, wikiPath)
+	})
 }
 
 // DeleteWiki removes the actual and local copy of repository wiki.

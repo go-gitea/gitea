@@ -4,6 +4,7 @@
 package oauth2_provider
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -75,194 +76,103 @@ func (key hmacSigningKey) ToJWK() (map[string]string, error) {
 
 func (key hmacSigningKey) PreProcessToken(*jwt.Token) {}
 
-type rsaSingingKey struct {
+type asymmetricSigningKey struct {
 	signingMethod jwt.SigningMethod
-	key           *rsa.PrivateKey
+	key           crypto.Signer
 	id            string
 }
 
-func newRSASingingKey(signingMethod jwt.SigningMethod, key *rsa.PrivateKey) (rsaSingingKey, error) {
-	kid, err := util.CreatePublicKeyFingerprint(&key.PublicKey)
+func newAsymmetricSigningKey(signingMethod jwt.SigningMethod, key crypto.Signer) (asymmetricSigningKey, error) {
+	kid, err := util.CreatePublicKeyFingerprint(key.Public())
 	if err != nil {
-		return rsaSingingKey{}, err
+		return asymmetricSigningKey{}, err
 	}
 
-	return rsaSingingKey{
-		signingMethod,
-		key,
-		base64.RawURLEncoding.EncodeToString(kid),
+	return asymmetricSigningKey{
+		signingMethod: signingMethod,
+		key:           key,
+		id:            base64.RawURLEncoding.EncodeToString(kid),
 	}, nil
 }
 
-func (key rsaSingingKey) IsSymmetric() bool {
+func (key asymmetricSigningKey) IsSymmetric() bool {
 	return false
 }
 
-func (key rsaSingingKey) SigningMethod() jwt.SigningMethod {
+func (key asymmetricSigningKey) SigningMethod() jwt.SigningMethod {
 	return key.signingMethod
 }
 
-func (key rsaSingingKey) SignKey() any {
+func (key asymmetricSigningKey) SignKey() any {
 	return key.key
 }
 
-func (key rsaSingingKey) VerifyKey() any {
+func (key asymmetricSigningKey) VerifyKey() any {
 	return key.key.Public()
 }
 
-func (key rsaSingingKey) ToJWK() (map[string]string, error) {
-	pubKey := &key.key.PublicKey
-
-	return map[string]string{
-		"kty": "RSA",
-		"alg": key.SigningMethod().Alg(),
-		"kid": key.id,
-		"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pubKey.E)).Bytes()),
-		"n":   base64.RawURLEncoding.EncodeToString(pubKey.N.Bytes()),
-	}, nil
-}
-
-func (key rsaSingingKey) PreProcessToken(token *jwt.Token) {
+func (key asymmetricSigningKey) PreProcessToken(token *jwt.Token) {
 	token.Header["kid"] = key.id
 }
 
-type eddsaSigningKey struct {
-	signingMethod jwt.SigningMethod
-	key           ed25519.PrivateKey
-	id            string
-}
-
-func newEdDSASingingKey(signingMethod jwt.SigningMethod, key ed25519.PrivateKey) (eddsaSigningKey, error) {
-	kid, err := util.CreatePublicKeyFingerprint(key.Public().(ed25519.PublicKey)) //nolint:forcetypeassert // ed25519.PrivateKey.Public always returns ed25519.PublicKey
-	if err != nil {
-		return eddsaSigningKey{}, err
+func (key asymmetricSigningKey) ToJWK() (map[string]string, error) {
+	switch privKey := key.key.(type) {
+	case *rsa.PrivateKey:
+		pubKey := &privKey.PublicKey
+		return map[string]string{
+			"kty": "RSA",
+			"alg": key.SigningMethod().Alg(),
+			"kid": key.id,
+			"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pubKey.E)).Bytes()),
+			"n":   base64.RawURLEncoding.EncodeToString(pubKey.N.Bytes()),
+		}, nil
+	case ed25519.PrivateKey:
+		pubKey := privKey.Public().(ed25519.PublicKey) //nolint:forcetypeassert // ed25519.PrivateKey.Public always returns ed25519.PublicKey
+		return map[string]string{
+			"alg": key.SigningMethod().Alg(),
+			"kid": key.id,
+			"kty": "OKP",
+			"crv": "Ed25519",
+			"x":   base64.RawURLEncoding.EncodeToString(pubKey),
+		}, nil
+	case *ecdsa.PrivateKey:
+		pubKey := &privKey.PublicKey
+		// PublicKey.Bytes returns the uncompressed SEC 1 format: 0x04 || X || Y
+		pubKeyBytes, err := pubKey.Bytes()
+		if err != nil {
+			return nil, err
+		}
+		coordLen := (len(pubKeyBytes) - 1) / 2
+		return map[string]string{
+			"kty": "EC",
+			"alg": key.SigningMethod().Alg(),
+			"kid": key.id,
+			"crv": pubKey.Params().Name,
+			"x":   base64.RawURLEncoding.EncodeToString(pubKeyBytes[1 : 1+coordLen]),
+			"y":   base64.RawURLEncoding.EncodeToString(pubKeyBytes[1+coordLen:]),
+		}, nil
+	default:
+		return nil, jwt.ErrInvalidKeyType
 	}
-
-	return eddsaSigningKey{
-		signingMethod,
-		key,
-		base64.RawURLEncoding.EncodeToString(kid),
-	}, nil
 }
 
-func (key eddsaSigningKey) IsSymmetric() bool {
-	return false
-}
-
-func (key eddsaSigningKey) SigningMethod() jwt.SigningMethod {
-	return key.signingMethod
-}
-
-func (key eddsaSigningKey) SignKey() any {
-	return key.key
-}
-
-func (key eddsaSigningKey) VerifyKey() any {
-	return key.key.Public()
-}
-
-func (key eddsaSigningKey) ToJWK() (map[string]string, error) {
-	pubKey := key.key.Public().(ed25519.PublicKey) //nolint:forcetypeassert // ed25519.PrivateKey.Public always returns ed25519.PublicKey
-
-	return map[string]string{
-		"alg": key.SigningMethod().Alg(),
-		"kid": key.id,
-		"kty": "OKP",
-		"crv": "Ed25519",
-		"x":   base64.RawURLEncoding.EncodeToString(pubKey),
-	}, nil
-}
-
-func (key eddsaSigningKey) PreProcessToken(token *jwt.Token) {
-	token.Header["kid"] = key.id
-}
-
-type ecdsaSingingKey struct {
-	signingMethod jwt.SigningMethod
-	key           *ecdsa.PrivateKey
-	id            string
-}
-
-func newECDSASingingKey(signingMethod jwt.SigningMethod, key *ecdsa.PrivateKey) (ecdsaSingingKey, error) {
-	kid, err := util.CreatePublicKeyFingerprint(&key.PublicKey)
-	if err != nil {
-		return ecdsaSingingKey{}, err
-	}
-
-	return ecdsaSingingKey{
-		signingMethod,
-		key,
-		base64.RawURLEncoding.EncodeToString(kid),
-	}, nil
-}
-
-func (key ecdsaSingingKey) IsSymmetric() bool {
-	return false
-}
-
-func (key ecdsaSingingKey) SigningMethod() jwt.SigningMethod {
-	return key.signingMethod
-}
-
-func (key ecdsaSingingKey) SignKey() any {
-	return key.key
-}
-
-func (key ecdsaSingingKey) VerifyKey() any {
-	return key.key.Public()
-}
-
-func (key ecdsaSingingKey) ToJWK() (map[string]string, error) {
-	pubKey := &key.key.PublicKey
-
-	// PublicKey.Bytes returns the uncompressed SEC 1 format: 0x04 || X || Y
-	pubKeyBytes, err := pubKey.Bytes()
-	if err != nil {
-		return nil, err
-	}
-
-	coordLen := (len(pubKeyBytes) - 1) / 2
-	return map[string]string{
-		"kty": "EC",
-		"alg": key.SigningMethod().Alg(),
-		"kid": key.id,
-		"crv": pubKey.Params().Name,
-		"x":   base64.RawURLEncoding.EncodeToString(pubKeyBytes[1 : 1+coordLen]),
-		"y":   base64.RawURLEncoding.EncodeToString(pubKeyBytes[1+coordLen:]),
-	}, nil
-}
-
-func (key ecdsaSingingKey) PreProcessToken(token *jwt.Token) {
-	token.Header["kid"] = key.id
+var supportedJWTSigningMethods = map[string]jwt.SigningMethod{
+	"HS256": jwt.SigningMethodHS256,
+	"HS384": jwt.SigningMethodHS384,
+	"HS512": jwt.SigningMethodHS512,
+	"RS256": jwt.SigningMethodRS256,
+	"RS384": jwt.SigningMethodRS384,
+	"RS512": jwt.SigningMethodRS512,
+	"ES256": jwt.SigningMethodES256,
+	"ES384": jwt.SigningMethodES384,
+	"ES512": jwt.SigningMethodES512,
+	"EdDSA": jwt.SigningMethodEdDSA,
 }
 
 // CreateJWTSigningKey creates a signing key from an algorithm / key pair.
 func CreateJWTSigningKey(algorithm string, key any) (JWTSigningKey, error) {
-	var signingMethod jwt.SigningMethod
-	switch algorithm {
-	case "HS256":
-		signingMethod = jwt.SigningMethodHS256
-	case "HS384":
-		signingMethod = jwt.SigningMethodHS384
-	case "HS512":
-		signingMethod = jwt.SigningMethodHS512
-
-	case "RS256":
-		signingMethod = jwt.SigningMethodRS256
-	case "RS384":
-		signingMethod = jwt.SigningMethodRS384
-	case "RS512":
-		signingMethod = jwt.SigningMethodRS512
-
-	case "ES256":
-		signingMethod = jwt.SigningMethodES256
-	case "ES384":
-		signingMethod = jwt.SigningMethodES384
-	case "ES512":
-		signingMethod = jwt.SigningMethodES512
-	case "EdDSA":
-		signingMethod = jwt.SigningMethodEdDSA
-	default:
+	signingMethod, ok := supportedJWTSigningMethods[algorithm]
+	if !ok {
 		return nil, ErrInvalidAlgorithmType{algorithm}
 	}
 
@@ -272,19 +182,19 @@ func CreateJWTSigningKey(algorithm string, key any) (JWTSigningKey, error) {
 		if !ok {
 			return nil, jwt.ErrInvalidKeyType
 		}
-		return newEdDSASingingKey(signingMethod, privateKey)
+		return newAsymmetricSigningKey(signingMethod, privateKey)
 	case *jwt.SigningMethodECDSA:
 		privateKey, ok := key.(*ecdsa.PrivateKey)
 		if !ok {
 			return nil, jwt.ErrInvalidKeyType
 		}
-		return newECDSASingingKey(signingMethod, privateKey)
+		return newAsymmetricSigningKey(signingMethod, privateKey)
 	case *jwt.SigningMethodRSA:
 		privateKey, ok := key.(*rsa.PrivateKey)
 		if !ok {
 			return nil, jwt.ErrInvalidKeyType
 		}
-		return newRSASingingKey(signingMethod, privateKey)
+		return newAsymmetricSigningKey(signingMethod, privateKey)
 	default:
 		secret, ok := key.([]byte)
 		if !ok {
@@ -299,39 +209,26 @@ var DefaultSigningKey JWTSigningKey
 
 // InitSigningKey creates the default signing key from settings or creates a random key.
 func InitSigningKey() error {
-	var err error
-	var key any
-
-	switch setting.OAuth2.JWTSigningAlgorithm {
-	case "HS256":
-		fallthrough
-	case "HS384":
-		fallthrough
-	case "HS512":
-		key = setting.GetGeneralTokenSigningSecret()
-	case "RS256":
-		fallthrough
-	case "RS384":
-		fallthrough
-	case "RS512":
-		fallthrough
-	case "ES256":
-		fallthrough
-	case "ES384":
-		fallthrough
-	case "ES512":
-		fallthrough
-	case "EdDSA":
-		key, err = LoadOrCreateAsymmetricKey(setting.OAuth2.JWTSigningPrivateKeyFile, setting.OAuth2.JWTSigningAlgorithm)
-	default:
-		return ErrInvalidAlgorithmType{setting.OAuth2.JWTSigningAlgorithm}
+	algorithm := setting.OAuth2.JWTSigningAlgorithm
+	signingMethod, ok := supportedJWTSigningMethods[algorithm]
+	if !ok {
+		return ErrInvalidAlgorithmType{algorithm}
 	}
 
+	var (
+		err error
+		key any
+	)
+	if _, isHMAC := signingMethod.(*jwt.SigningMethodHMAC); isHMAC {
+		key = setting.GetGeneralTokenSigningSecret()
+	} else {
+		key, err = LoadOrCreateAsymmetricKey(setting.OAuth2.JWTSigningPrivateKeyFile, algorithm)
+	}
 	if err != nil {
 		return fmt.Errorf("Error while loading or creating JWT key: %w", err)
 	}
 
-	signingKey, err := CreateJWTSigningKey(setting.OAuth2.JWTSigningAlgorithm, key)
+	signingKey, err := CreateJWTSigningKey(algorithm, key)
 	if err != nil {
 		return err
 	}

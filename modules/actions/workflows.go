@@ -415,6 +415,41 @@ func matchMergeGroupEvent(payload *api.MergeGroupPayload, evt *jobparser.Event) 
 	return detectMatched
 }
 
+func matchEventPatterns(vals, targets []string, ignore bool) bool {
+	patterns, err := workflowpattern.CompilePatterns(vals...)
+	if err != nil {
+		return false
+	}
+	if ignore {
+		return !workflowpattern.Filter(patterns, targets)
+	}
+	return !workflowpattern.Skip(patterns, targets)
+}
+
+func matchEventTypes(eventName string, evt *jobparser.Event, actions []string) bool {
+	// with no special filter parameters
+	if len(evt.Acts()) == 0 {
+		return true
+	}
+
+	matchTimes := 0
+	// all acts conditions should be satisfied
+	for cond, vals := range evt.Acts() {
+		switch cond {
+		case "types":
+			for _, val := range vals {
+				if matchActivityType(val, actions...) {
+					matchTimes++
+					break
+				}
+			}
+		default:
+			log.Warn("%s event unsupported condition %q", eventName, cond)
+		}
+	}
+	return matchTimes == len(evt.Acts())
+}
+
 func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, pushPayload *api.PushPayload, evt *jobparser.Event) detectResult {
 	// with no special filter parameters
 	if len(evt.Acts()) == 0 {
@@ -428,55 +463,17 @@ func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Co
 	// all acts conditions should be satisfied
 	for cond, vals := range evt.Acts() {
 		switch cond {
-		case "branches":
+		case "branches", "branches-ignore":
 			hasBranchFilter = true
-			if !refName.IsBranch() {
-				break
-			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !workflowpattern.Skip(patterns, []string{refName.BranchName()}) {
+			if refName.IsBranch() && matchEventPatterns(vals, []string{refName.BranchName()}, cond == "branches-ignore") {
 				matchTimes++
 			}
-		case "branches-ignore":
-			hasBranchFilter = true
-			if !refName.IsBranch() {
-				break
-			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !workflowpattern.Filter(patterns, []string{refName.BranchName()}) {
-				matchTimes++
-			}
-		case "tags":
+		case "tags", "tags-ignore":
 			hasTagFilter = true
-			if !refName.IsTag() {
-				break
-			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !workflowpattern.Skip(patterns, []string{refName.TagName()}) {
+			if refName.IsTag() && matchEventPatterns(vals, []string{refName.TagName()}, cond == "tags-ignore") {
 				matchTimes++
 			}
-		case "tags-ignore":
-			hasTagFilter = true
-			if !refName.IsTag() {
-				break
-			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !workflowpattern.Filter(patterns, []string{refName.TagName()}) {
-				matchTimes++
-			}
-		case "paths":
+		case "paths", "paths-ignore":
 			if refName.IsTag() {
 				matchTimes++
 				break
@@ -486,28 +483,7 @@ func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Co
 				log.Error("GetFilesChangedSinceCommit [commit_sha1: %s]: %v", commit.ID.String(), err)
 				return detectNotApplicable
 			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !workflowpattern.Skip(patterns, filesChanged) {
-				matchTimes++
-			}
-		case "paths-ignore":
-			if refName.IsTag() {
-				matchTimes++
-				break
-			}
-			filesChanged, err := commit.GetFilesChangedSinceCommit(ctx, gitRepo, pushPayload.Before)
-			if err != nil {
-				log.Error("GetFilesChangedSinceCommit [commit_sha1: %s]: %v", commit.ID.String(), err)
-				return detectNotApplicable
-			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !workflowpattern.Filter(patterns, filesChanged) {
+			if matchEventPatterns(vals, filesChanged, cond == "paths-ignore") {
 				matchTimes++
 			}
 		default:
@@ -525,35 +501,13 @@ func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Co
 }
 
 func matchIssuesEvent(issuePayload *api.IssuePayload, evt *jobparser.Event) bool {
-	// with no special filter parameters
-	if len(evt.Acts()) == 0 {
-		return true
-	}
-
-	matchTimes := 0
-	// all acts conditions should be satisfied
-	for cond, vals := range evt.Acts() {
-		switch cond {
-		case "types":
-			// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#issues
-			// Actions with the same name:
-			// opened, edited, closed, reopened, assigned, unassigned, milestoned, demilestoned
-			// Actions need to be converted: see toActivityTypes
-			// Unsupported activity types:
-			// deleted, transferred, pinned, unpinned, locked, unlocked
-
-			actions := toActivityTypes(issuePayload.Action, issuePayload.Changes)
-			for _, val := range vals {
-				if matchActivityType(val, actions...) {
-					matchTimes++
-					break
-				}
-			}
-		default:
-			log.Warn("issue event unsupported condition %q", cond)
-		}
-	}
-	return matchTimes == len(evt.Acts())
+	// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#issues
+	// Actions with the same name:
+	// opened, edited, closed, reopened, assigned, unassigned, milestoned, demilestoned
+	// Actions need to be converted: see toActivityTypes
+	// Unsupported activity types:
+	// deleted, transferred, pinned, unpinned, locked, unlocked
+	return matchEventTypes("issue", evt, toActivityTypes(issuePayload.Action, issuePayload.Changes))
 }
 
 func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, prPayload *api.PullRequestPayload, evt *jobparser.Event) detectResult {
@@ -602,48 +556,18 @@ func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit 
 		case "types":
 			// types have been checked
 			continue
-		case "branches":
+		case "branches", "branches-ignore":
 			refName := git.RefName(prPayload.PullRequest.Base.Ref)
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !workflowpattern.Skip(patterns, []string{refName.ShortName()}) {
+			if matchEventPatterns(vals, []string{refName.ShortName()}, cond == "branches-ignore") {
 				matchTimes++
 			}
-		case "branches-ignore":
-			refName := git.RefName(prPayload.PullRequest.Base.Ref)
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !workflowpattern.Filter(patterns, []string{refName.ShortName()}) {
-				matchTimes++
-			}
-		case "paths":
+		case "paths", "paths-ignore":
 			filesChanged, err := headCommit.GetFilesChangedSinceCommit(ctx, gitRepo, prPayload.PullRequest.MergeBase)
 			if err != nil {
 				log.Error("GetFilesChangedSinceCommit [commit_sha1: %s]: %v", headCommit.ID.String(), err)
 				return detectNotApplicable
 			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !workflowpattern.Skip(patterns, filesChanged) {
-				matchTimes++
-			}
-		case "paths-ignore":
-			filesChanged, err := headCommit.GetFilesChangedSinceCommit(ctx, gitRepo, prPayload.PullRequest.MergeBase)
-			if err != nil {
-				log.Error("GetFilesChangedSinceCommit [commit_sha1: %s]: %v", headCommit.ID.String(), err)
-				return detectNotApplicable
-			}
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !workflowpattern.Filter(patterns, filesChanged) {
+			if matchEventPatterns(vals, filesChanged, cond == "paths-ignore") {
 				matchTimes++
 			}
 		default:
@@ -660,189 +584,80 @@ func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit 
 }
 
 func matchIssueCommentEvent(issueCommentPayload *api.IssueCommentPayload, evt *jobparser.Event) bool {
-	// with no special filter parameters
-	if len(evt.Acts()) == 0 {
-		return true
-	}
-
-	matchTimes := 0
-	// all acts conditions should be satisfied
-	for cond, vals := range evt.Acts() {
-		switch cond {
-		case "types":
-			// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#issue_comment
-			// Actions with the same name:
-			// created, edited, deleted
-			// Actions need to be converted:
-			// NONE
-			// Unsupported activity types:
-			// NONE
-
-			for _, val := range vals {
-				if matchActivityType(val, string(issueCommentPayload.Action)) {
-					matchTimes++
-					break
-				}
-			}
-		default:
-			log.Warn("issue comment event unsupported condition %q", cond)
-		}
-	}
-	return matchTimes == len(evt.Acts())
+	// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#issue_comment
+	// Actions with the same name:
+	// created, edited, deleted
+	// Actions need to be converted:
+	// NONE
+	// Unsupported activity types:
+	// NONE
+	return matchEventTypes("issue comment", evt, []string{string(issueCommentPayload.Action)})
 }
 
 func matchPullRequestReviewEvent(prPayload *api.PullRequestPayload, evt *jobparser.Event) bool {
-	// with no special filter parameters
-	if len(evt.Acts()) == 0 {
-		return true
+	// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_review
+	// Activity types with the same name:
+	// NONE
+	// Activity types need to be converted:
+	// reviewed -> submitted
+	// reviewed -> edited
+	// Unsupported activity types:
+	// dismissed
+	var actions []string
+	if prPayload.Action == api.HookIssueReviewed {
+		// the `reviewed` HookIssueAction can match the two activity types: `submitted` and `edited`
+		// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_review
+		actions = []string{"submitted", "edited"}
 	}
-
-	matchTimes := 0
-	// all acts conditions should be satisfied
-	for cond, vals := range evt.Acts() {
-		switch cond {
-		case "types":
-			// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_review
-			// Activity types with the same name:
-			// NONE
-			// Activity types need to be converted:
-			// reviewed -> submitted
-			// reviewed -> edited
-			// Unsupported activity types:
-			// dismissed
-
-			actions := make([]string, 0)
-			if prPayload.Action == api.HookIssueReviewed {
-				// the `reviewed` HookIssueAction can match the two activity types: `submitted` and `edited`
-				// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_review
-				actions = append(actions, "submitted", "edited")
-			}
-
-			for _, val := range vals {
-				if matchActivityType(val, actions...) {
-					matchTimes++
-					break
-				}
-			}
-		default:
-			log.Warn("pull request review event unsupported condition %q", cond)
-		}
-	}
-	return matchTimes == len(evt.Acts())
+	return matchEventTypes("pull request review", evt, actions)
 }
 
 func matchPullRequestReviewCommentEvent(prPayload *api.PullRequestPayload, evt *jobparser.Event) bool {
-	// with no special filter parameters
-	if len(evt.Acts()) == 0 {
-		return true
+	// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_review_comment
+	// Activity types with the same name:
+	// NONE
+	// Activity types need to be converted:
+	// reviewed -> created
+	// reviewed -> edited
+	// Unsupported activity types:
+	// deleted
+	var actions []string
+	if prPayload.Action == api.HookIssueReviewed {
+		// the `reviewed` HookIssueAction can match the two activity types: `created` and `edited`
+		// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_review_comment
+		actions = []string{"created", "edited"}
 	}
-
-	matchTimes := 0
-	// all acts conditions should be satisfied
-	for cond, vals := range evt.Acts() {
-		switch cond {
-		case "types":
-			// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_review_comment
-			// Activity types with the same name:
-			// NONE
-			// Activity types need to be converted:
-			// reviewed -> created
-			// reviewed -> edited
-			// Unsupported activity types:
-			// deleted
-
-			actions := make([]string, 0)
-			if prPayload.Action == api.HookIssueReviewed {
-				// the `reviewed` HookIssueAction can match the two activity types: `created` and `edited`
-				// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_review_comment
-				actions = append(actions, "created", "edited")
-			}
-
-			for _, val := range vals {
-				if matchActivityType(val, actions...) {
-					matchTimes++
-					break
-				}
-			}
-		default:
-			log.Warn("pull request review comment event unsupported condition %q", cond)
-		}
-	}
-	return matchTimes == len(evt.Acts())
+	return matchEventTypes("pull request review comment", evt, actions)
 }
 
 func matchReleaseEvent(payload *api.ReleasePayload, evt *jobparser.Event) bool {
-	// with no special filter parameters
-	if len(evt.Acts()) == 0 {
-		return true
+	// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#release
+	// Activity types with the same name:
+	// published
+	// Activity types need to be converted:
+	// updated -> edited
+	// Unsupported activity types:
+	// unpublished, created, deleted, prereleased, released
+	action := payload.Action
+	if action == api.HookReleaseUpdated {
+		action = "edited"
 	}
-
-	matchTimes := 0
-	// all acts conditions should be satisfied
-	for cond, vals := range evt.Acts() {
-		switch cond {
-		case "types":
-			// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#release
-			// Activity types with the same name:
-			// published
-			// Activity types need to be converted:
-			// updated -> edited
-			// Unsupported activity types:
-			// unpublished, created, deleted, prereleased, released
-
-			action := payload.Action
-			switch action {
-			case api.HookReleaseUpdated:
-				action = "edited"
-			}
-			for _, val := range vals {
-				if matchActivityType(val, string(action)) {
-					matchTimes++
-					break
-				}
-			}
-		default:
-			log.Warn("release event unsupported condition %q", cond)
-		}
-	}
-	return matchTimes == len(evt.Acts())
+	return matchEventTypes("release", evt, []string{string(action)})
 }
 
 func matchPackageEvent(payload *api.PackagePayload, evt *jobparser.Event) bool {
-	// with no special filter parameters
-	if len(evt.Acts()) == 0 {
-		return true
+	// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#registry_package
+	// Activity types with the same name:
+	// NONE
+	// Activity types need to be converted:
+	// created -> published
+	// Unsupported activity types:
+	// updated
+	action := payload.Action
+	if action == api.HookPackageCreated {
+		action = "published"
 	}
-
-	matchTimes := 0
-	// all acts conditions should be satisfied
-	for cond, vals := range evt.Acts() {
-		switch cond {
-		case "types":
-			// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#registry_package
-			// Activity types with the same name:
-			// NONE
-			// Activity types need to be converted:
-			// created -> published
-			// Unsupported activity types:
-			// updated
-
-			action := payload.Action
-			switch action {
-			case api.HookPackageCreated:
-				action = "published"
-			}
-			for _, val := range vals {
-				if matchActivityType(val, string(action)) {
-					matchTimes++
-					break
-				}
-			}
-		default:
-			log.Warn("package event unsupported condition %q", cond)
-		}
-	}
-	return matchTimes == len(evt.Acts())
+	return matchEventTypes("package", evt, []string{string(action)})
 }
 
 func matchWorkflowRunEvent(payload *api.WorkflowRunPayload, evt *jobparser.Event) bool {
@@ -856,36 +671,18 @@ func matchWorkflowRunEvent(payload *api.WorkflowRunPayload, evt *jobparser.Event
 	for cond, vals := range evt.Acts() {
 		switch cond {
 		case "types":
-			action := payload.Action
 			for _, val := range vals {
-				if matchActivityType(val, action) {
+				if matchActivityType(val, payload.Action) {
 					matchTimes++
 					break
 				}
 			}
 		case "workflows":
-			workflow := payload.Workflow
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !workflowpattern.Skip(patterns, []string{workflow.Name}) {
+			if matchEventPatterns(vals, []string{payload.Workflow.Name}, false) {
 				matchTimes++
 			}
-		case "branches":
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !workflowpattern.Skip(patterns, []string{payload.WorkflowRun.HeadBranch}) {
-				matchTimes++
-			}
-		case "branches-ignore":
-			patterns, err := workflowpattern.CompilePatterns(vals...)
-			if err != nil {
-				break
-			}
-			if !workflowpattern.Filter(patterns, []string{payload.WorkflowRun.HeadBranch}) {
+		case "branches", "branches-ignore":
+			if matchEventPatterns(vals, []string{payload.WorkflowRun.HeadBranch}, cond == "branches-ignore") {
 				matchTimes++
 			}
 		default:

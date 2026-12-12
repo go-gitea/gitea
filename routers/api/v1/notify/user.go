@@ -4,15 +4,7 @@
 package notify
 
 import (
-	"net/http"
-	"time"
-
-	activities_model "gitea.dev/models/activities"
-	"gitea.dev/models/db"
-	"gitea.dev/modules/structs"
 	"gitea.dev/services/context"
-	"gitea.dev/services/convert"
-	"gitea.dev/services/notifications"
 )
 
 // ListNotifications list users's notification threads
@@ -65,31 +57,7 @@ func ListNotifications(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/NotificationThreadList"
-	opts := getFindNotificationOptions(ctx)
-	if ctx.Written() {
-		return
-	}
-
-	totalCount, err := db.Count[activities_model.Notification](ctx, opts)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	nl, err := db.Find[activities_model.Notification](ctx, opts)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	err = activities_model.NotificationList(nl).LoadAttributes(ctx)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	ctx.SetLinkHeader(totalCount, opts.PageSize)
-	ctx.SetTotalCountHeader(totalCount)
-	ctx.JSON(http.StatusOK, convert.ToNotifications(ctx, nl))
+	listNotifications(ctx, 0)
 }
 
 // ReadNotifications mark notification threads as read, unread, or pinned
@@ -130,47 +98,5 @@ func ReadNotifications(ctx *context.APIContext) {
 	//   "205":
 	//     "$ref": "#/responses/NotificationThreadList"
 
-	lastRead := int64(0)
-	qLastRead := ctx.FormTrim("last_read_at")
-	if len(qLastRead) > 0 {
-		tmpLastRead, err := time.Parse(time.RFC3339, qLastRead)
-		if err != nil {
-			ctx.APIError(http.StatusBadRequest, err.Error())
-			return
-		}
-		if !tmpLastRead.IsZero() {
-			lastRead = tmpLastRead.Unix()
-		}
-	}
-	opts := &activities_model.FindNotificationOptions{
-		UserID:            ctx.Doer.ID,
-		UpdatedBeforeUnix: lastRead,
-	}
-	if !ctx.FormBool("all") {
-		statuses := ctx.FormStrings("status-types")
-		opts.Status = statusStringsToNotificationStatuses(statuses, []string{"unread"})
-	}
-	nl, err := db.Find[activities_model.Notification](ctx, opts)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	targetStatus := statusStringToNotificationStatus(ctx.FormString("to-status"))
-	if targetStatus == 0 {
-		targetStatus = activities_model.NotificationStatusRead
-	}
-
-	updated, err := notifications.SetManyNotificationStatuses(ctx, nl, ctx.Doer, targetStatus)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	changed := make([]*structs.NotificationThread, 0, len(updated))
-	for _, notif := range updated {
-		_ = notif.LoadAttributes(ctx)
-		changed = append(changed, convert.ToNotificationThread(ctx, notif))
-	}
-
-	ctx.JSON(http.StatusResetContent, changed)
+	readNotifications(ctx, 0)
 }

@@ -517,6 +517,29 @@ func StartRepositoryTransfer(ctx context.Context, doer, newOwner *user_model.Use
 	return nil
 }
 
+func cancelOrRejectTransfer(ctx context.Context, repoTransfer *repo_model.RepoTransfer, repo *repo_model.Repository, canProceed func(context.Context, *repo_model.RepoTransfer) bool) error {
+	if err := repoTransfer.LoadAttributes(ctx); err != nil {
+		return err
+	}
+
+	if !canProceed(ctx, repoTransfer) {
+		return util.ErrPermissionDenied
+	}
+	if err := removeTransferRecipientCollaboration(ctx, repoTransfer); err != nil {
+		return err
+	}
+
+	if repo == nil {
+		repo = repoTransfer.Repo
+	}
+	repo.Status = repo_model.RepositoryReady
+	if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "status"); err != nil {
+		return err
+	}
+
+	return repo_model.DeleteRepositoryTransfer(ctx, repo.ID)
+}
+
 // RejectRepositoryTransfer marks the repository as ready and remove pending transfer entry,
 // thus cancel the transfer process.
 // The accepter can reject the transfer.
@@ -526,24 +549,9 @@ func RejectRepositoryTransfer(ctx context.Context, repo *repo_model.Repository, 
 		if err != nil {
 			return err
 		}
-
-		if err := repoTransfer.LoadAttributes(ctx); err != nil {
-			return err
-		}
-
-		if !repoTransfer.CanUserAcceptOrRejectTransfer(ctx, doer) {
-			return util.ErrPermissionDenied
-		}
-		if err := removeTransferRecipientCollaboration(ctx, repoTransfer); err != nil {
-			return err
-		}
-
-		repo.Status = repo_model.RepositoryReady
-		if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "status"); err != nil {
-			return err
-		}
-
-		return repo_model.DeleteRepositoryTransfer(ctx, repo.ID)
+		return cancelOrRejectTransfer(ctx, repoTransfer, repo, func(ctx context.Context, rt *repo_model.RepoTransfer) bool {
+			return rt.CanUserAcceptOrRejectTransfer(ctx, doer)
+		})
 	}); err != nil {
 		return err
 	}
@@ -591,23 +599,9 @@ func canUserCancelTransfer(ctx context.Context, r *repo_model.RepoTransfer, u *u
 // the users who have admin permission of the original repository can cancel the transfer
 func CancelRepositoryTransfer(ctx context.Context, repoTransfer *repo_model.RepoTransfer, doer *user_model.User) error {
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
-		if err := repoTransfer.LoadAttributes(ctx); err != nil {
-			return err
-		}
-
-		if !canUserCancelTransfer(ctx, repoTransfer, doer) {
-			return util.ErrPermissionDenied
-		}
-		if err := removeTransferRecipientCollaboration(ctx, repoTransfer); err != nil {
-			return err
-		}
-
-		repoTransfer.Repo.Status = repo_model.RepositoryReady
-		if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repoTransfer.Repo, "status"); err != nil {
-			return err
-		}
-
-		return repo_model.DeleteRepositoryTransfer(ctx, repoTransfer.RepoID)
+		return cancelOrRejectTransfer(ctx, repoTransfer, nil, func(ctx context.Context, rt *repo_model.RepoTransfer) bool {
+			return canUserCancelTransfer(ctx, rt, doer)
+		})
 	}); err != nil {
 		return err
 	}

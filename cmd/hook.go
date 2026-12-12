@@ -36,63 +36,21 @@ func newHookCommand() *cli.Command {
 		Description: "Delegate commands to corresponding Git hooks",
 		Before:      PrepareConsoleLoggerLevel(log.FATAL),
 		Commands: []*cli.Command{
-			newHookPreReceiveCommand(),
-			newHookUpdateCommand(),
-			newHookPostReceiveCommand(),
-			newHookProcReceiveCommand(),
+			newHookSubCommand("pre-receive", "Delegate pre-receive Git hook", runHookPreReceive),
+			newHookSubCommand("update", "Delegate update Git hook", runHookUpdate),
+			newHookSubCommand("post-receive", "Delegate post-receive Git hook", runHookPostReceive),
+			// Note: new hook since git 2.29
+			newHookSubCommand("proc-receive", "Delegate proc-receive Git hook", runHookProcReceive),
 		},
 	}
 }
 
-func newHookPreReceiveCommand() *cli.Command {
+func newHookSubCommand(name, usage string, action cli.ActionFunc) *cli.Command {
 	return &cli.Command{
-		Name:        "pre-receive",
-		Usage:       "Delegate pre-receive Git hook",
+		Name:        name,
+		Usage:       usage,
 		Description: "This command should only be called by Git",
-		Action:      runHookPreReceive,
-		Flags: []cli.Flag{
-			&cli.BoolFlag{
-				Name: "debug",
-			},
-		},
-	}
-}
-
-func newHookUpdateCommand() *cli.Command {
-	return &cli.Command{
-		Name:        "update",
-		Usage:       "Delegate update Git hook",
-		Description: "This command should only be called by Git",
-		Action:      runHookUpdate,
-		Flags: []cli.Flag{
-			&cli.BoolFlag{
-				Name: "debug",
-			},
-		},
-	}
-}
-
-func newHookPostReceiveCommand() *cli.Command {
-	return &cli.Command{
-		Name:        "post-receive",
-		Usage:       "Delegate post-receive Git hook",
-		Description: "This command should only be called by Git",
-		Action:      runHookPostReceive,
-		Flags: []cli.Flag{
-			&cli.BoolFlag{
-				Name: "debug",
-			},
-		},
-	}
-}
-
-// Note: new hook since git 2.29
-func newHookProcReceiveCommand() *cli.Command {
-	return &cli.Command{
-		Name:        "proc-receive",
-		Usage:       "Delegate proc-receive Git hook",
-		Description: "This command should only be called by Git",
-		Action:      runHookProcReceive,
+		Action:      action,
 		Flags: []cli.Flag{
 			&cli.BoolFlag{
 				Name: "debug",
@@ -168,26 +126,27 @@ func parseGitHookCommitRefLine(line string) (oldCommitID, newCommitID string, re
 	return fields[0], fields[1], git.RefName(fields[2]), true
 }
 
-func runHookPreReceive(ctx context.Context, c *cli.Command) error {
-	setup(ctx, c.Bool("debug"))
-
+func checkHookEnv(ctx context.Context) (bool, error) {
 	if len(os.Getenv("SSH_ORIGINAL_COMMAND")) == 0 {
 		if setting.OnlyAllowPushIfGiteaEnvironmentSet {
-			return fail(ctx, `Rejecting changes as Gitea environment not set.
+			return false, fail(ctx, `Rejecting changes as Gitea environment not set.
 If you are pushing over SSH you must push with a key managed by
 Gitea or set your environment appropriately.`, "")
 		}
-		return nil
+		return false, nil
 	}
+	return true, nil
+}
 
+func parseHookEnv() (ownerName, repoName string, opts private.HookOptions) {
 	// the environment is set by serv command
 	isWiki, _ := strconv.ParseBool(os.Getenv(repo_module.EnvRepoIsWiki))
-	ownerName := os.Getenv(repo_module.EnvRepoUsername)
-	repoName := os.Getenv(repo_module.EnvRepoName)
+	ownerName = os.Getenv(repo_module.EnvRepoUsername)
+	repoName = os.Getenv(repo_module.EnvRepoName)
 	userID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPusherID), 10, 64)
 	prID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPRID), 10, 64)
 
-	hookOptions := private.HookOptions{
+	opts = private.HookOptions{
 		IsWiki: isWiki,
 
 		GitAlternativeObjectDirectories: os.Getenv(private.GitAlternativeObjectDirectories),
@@ -201,29 +160,35 @@ Gitea or set your environment appropriately.`, "")
 		UserName:        os.Getenv(repo_module.EnvPusherName),
 		UserExtDoerData: os.Getenv(repo_module.EnvPusherExtDoerData),
 	}
+	return ownerName, repoName, opts
+}
 
-	scanner := bufio.NewScanner(os.Stdin)
-
-	oldCommitIDs := make([]string, hookBatchSize)
-	newCommitIDs := make([]string, hookBatchSize)
-	refFullNames := make([]git.RefName, hookBatchSize)
-	count := 0
-	total := 0
-
-	out := io.Discard
+func newHookOutputWriter() (io.Writer, func()) {
 	if setting.Git.VerbosePush {
 		if setting.Git.VerbosePushDelay > 0 {
 			dWriter := newDelayWriter(os.Stdout, setting.Git.VerbosePushDelay)
-			defer dWriter.Close()
-			out = dWriter
-		} else {
-			out = os.Stdout
+			return dWriter, func() { _ = dWriter.Close() }
 		}
+		return os.Stdout, func() {}
 	}
+	return io.Discard, func() {}
+}
 
+func scanHookRefBatches(
+	ctx context.Context,
+	skip bool,
+	out io.Writer,
+	progressChar string,
+	flush func(oldCommitIDs, newCommitIDs []string, refFullNames []git.RefName, isLast bool) error,
+) (int, error) {
+	oldCommitIDs := make([]string, 0, hookBatchSize)
+	newCommitIDs := make([]string, 0, hookBatchSize)
+	refFullNames := make([]git.RefName, 0, hookBatchSize)
+	total := 0
+
+	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
-		// TODO: support news feeds for wiki
-		if isWiki {
+		if skip {
 			continue
 		}
 
@@ -233,40 +198,61 @@ Gitea or set your environment appropriately.`, "")
 		}
 
 		total++
-		oldCommitIDs[count] = oldCommitID
-		newCommitIDs[count] = newCommitID
-		refFullNames[count] = refFullName
-		count++
-		fmt.Fprintf(out, "*")
+		oldCommitIDs = append(oldCommitIDs, oldCommitID)
+		newCommitIDs = append(newCommitIDs, newCommitID)
+		refFullNames = append(refFullNames, refFullName)
+		_, _ = fmt.Fprint(out, progressChar)
 
-		if count >= hookBatchSize {
-			fmt.Fprintf(out, " Checking %d references\n", count)
-
-			hookOptions.OldCommitIDs = oldCommitIDs
-			hookOptions.NewCommitIDs = newCommitIDs
-			hookOptions.RefFullNames = refFullNames
-			extra := private.HookPreReceive(ctx, ownerName, repoName, hookOptions)
-			if extra.HasError() {
-				return fail(ctx, extra.UserMsg, "HookPreReceive(batch) failed: %v", extra.Error)
+		if len(refFullNames) >= hookBatchSize {
+			if err := flush(oldCommitIDs, newCommitIDs, refFullNames, false); err != nil {
+				return total, err
 			}
-			count = 0
+			oldCommitIDs = oldCommitIDs[:0]
+			newCommitIDs = newCommitIDs[:0]
+			refFullNames = refFullNames[:0]
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return fail(ctx, "Hook failed: stdin read error", "scanner error: %v", err)
+		return total, fail(ctx, "Hook failed: stdin read error", "scanner error: %v", err)
+	}
+	if len(refFullNames) > 0 {
+		if err := flush(oldCommitIDs, newCommitIDs, refFullNames, true); err != nil {
+			return total, err
+		}
+	}
+	return total, nil
+}
+
+func runHookPreReceive(ctx context.Context, c *cli.Command) error {
+	setup(ctx, c.Bool("debug"))
+
+	ok, err := checkHookEnv(ctx)
+	if !ok || err != nil {
+		return err
 	}
 
-	if count > 0 {
-		hookOptions.OldCommitIDs = oldCommitIDs[:count]
-		hookOptions.NewCommitIDs = newCommitIDs[:count]
-		hookOptions.RefFullNames = refFullNames[:count]
+	ownerName, repoName, hookOptions := parseHookEnv()
+	out, closeOut := newHookOutputWriter()
+	defer closeOut()
 
-		fmt.Fprintf(out, " Checking %d references\n", count)
-
+	// TODO: support news feeds for wiki
+	total, err := scanHookRefBatches(ctx, hookOptions.IsWiki, out, "*", func(oldCommitIDs, newCommitIDs []string, refFullNames []git.RefName, isLast bool) error {
+		fmt.Fprintf(out, " Checking %d references\n", len(refFullNames))
+		hookOptions.OldCommitIDs = oldCommitIDs
+		hookOptions.NewCommitIDs = newCommitIDs
+		hookOptions.RefFullNames = refFullNames
 		extra := private.HookPreReceive(ctx, ownerName, repoName, hookOptions)
 		if extra.HasError() {
-			return fail(ctx, extra.UserMsg, "HookPreReceive(last) failed: %v", extra.Error)
+			batchType := "batch"
+			if isLast {
+				batchType = "last"
+			}
+			return fail(ctx, extra.UserMsg, "HookPreReceive(%s) failed: %v", batchType, extra.Error)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
 	fmt.Fprintf(out, "Checked %d references in total\n", total)
@@ -296,61 +282,23 @@ func runHookPostReceive(ctx context.Context, c *cli.Command) error {
 		return fmt.Errorf("failed to call 'git update-server-info': %w", err)
 	}
 
-	if len(os.Getenv("SSH_ORIGINAL_COMMAND")) == 0 {
-		if setting.OnlyAllowPushIfGiteaEnvironmentSet {
-			return fail(ctx, `Rejecting changes as Gitea environment not set.
-If you are pushing over SSH you must push with a key managed by
-Gitea or set your environment appropriately.`, "")
-		}
-		return nil
+	ok, err := checkHookEnv(ctx)
+	if !ok || err != nil {
+		return err
 	}
 
-	out := io.Discard
-	if setting.Git.VerbosePush {
-		if setting.Git.VerbosePushDelay > 0 {
-			dWriter := newDelayWriter(os.Stdout, setting.Git.VerbosePushDelay)
-			defer dWriter.Close()
-			out = dWriter
-		} else {
-			out = os.Stdout
-		}
-	}
+	out, closeOut := newHookOutputWriter()
+	defer closeOut()
 
-	// the environment is set by serv command
-	repoUser := os.Getenv(repo_module.EnvRepoUsername)
-	isWiki, _ := strconv.ParseBool(os.Getenv(repo_module.EnvRepoIsWiki))
-	repoName := os.Getenv(repo_module.EnvRepoName)
-	pusherID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPusherID), 10, 64)
-	prID, _ := strconv.ParseInt(os.Getenv(repo_module.EnvPRID), 10, 64)
-
-	hookOptions := private.HookOptions{
-		IsWiki: isWiki,
-
-		GitAlternativeObjectDirectories: os.Getenv(private.GitAlternativeObjectDirectories),
-		GitObjectDirectory:              os.Getenv(private.GitObjectDirectory),
-		GitQuarantinePath:               os.Getenv(private.GitQuarantinePath),
-		GitPushOptions:                  pushOptions(),
-
-		PullRequestID: prID,
-
-		UserID:          pusherID,
-		UserName:        os.Getenv(repo_module.EnvPusherName),
-		UserExtDoerData: os.Getenv(repo_module.EnvPusherExtDoerData),
-	}
-
-	oldCommitIDs := make([]string, 0, hookBatchSize)
-	newCommitIDs := make([]string, 0, hookBatchSize)
-	refFullNames := make([]git.RefName, 0, hookBatchSize)
+	repoUser, repoName, hookOptions := parseHookEnv()
 	results := make([]private.HookPostReceiveBranchResult, 0)
 
 	defer func() {
 		hookPrintResults(results)
 	}()
 
-	processBatch := func() error {
-		if len(refFullNames) == 0 {
-			return nil
-		}
+	// wiki doesn't need "post-receive" at the moment
+	_, err = scanHookRefBatches(ctx, hookOptions.IsWiki, out, ".", func(oldCommitIDs, newCommitIDs []string, refFullNames []git.RefName, _ bool) error {
 		_, _ = fmt.Fprintf(out, " Processing %d references\n", len(refFullNames))
 		hookOptions.OldCommitIDs = oldCommitIDs
 		hookOptions.NewCommitIDs = newCommitIDs
@@ -360,39 +308,9 @@ Gitea or set your environment appropriately.`, "")
 			return fail(ctx, extra.UserMsg, "HookPostReceive failed: %v", extra.Error)
 		}
 		results = append(results, resp.Results...)
-		oldCommitIDs = oldCommitIDs[:0]
-		newCommitIDs = newCommitIDs[:0]
-		refFullNames = refFullNames[:0]
 		return nil
-	}
-
-	scanner := bufio.NewScanner(os.Stdin)
-	for scanner.Scan() {
-		// wiki doesn't need "post-receive" at the moment
-		if isWiki {
-			continue
-		}
-
-		oldCommitID, newCommitID, refFullName, ok := parseGitHookCommitRefLine(scanner.Text())
-		if !ok {
-			continue
-		}
-		_, _ = fmt.Fprintf(out, ".")
-
-		oldCommitIDs = append(oldCommitIDs, oldCommitID)
-		newCommitIDs = append(newCommitIDs, newCommitID)
-		refFullNames = append(refFullNames, refFullName)
-		if len(refFullNames) >= hookBatchSize {
-			// process and start a new batch
-			if err := processBatch(); err != nil {
-				return err
-			}
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return fail(ctx, "Hook failed: stdin read error", "scanner error: %v", err)
-	}
-	return processBatch()
+	})
+	return err
 }
 
 func hookPrintResults(results []private.HookPostReceiveBranchResult) {
@@ -434,13 +352,9 @@ func pushOptions() map[string]string {
 func runHookProcReceive(ctx context.Context, c *cli.Command) error {
 	setup(ctx, c.Bool("debug"))
 
-	if len(os.Getenv("SSH_ORIGINAL_COMMAND")) == 0 {
-		if setting.OnlyAllowPushIfGiteaEnvironmentSet {
-			return fail(ctx, `Rejecting changes as Gitea environment not set.
-If you are pushing over SSH you must push with a key managed by
-Gitea or set your environment appropriately.`, "")
-		}
-		return nil
+	ok, err := checkHookEnv(ctx)
+	if !ok || err != nil {
+		return err
 	}
 
 	reader := bufio.NewReader(os.Stdin)

@@ -6,7 +6,6 @@ package lfs
 import (
 	"net/http"
 	"strconv"
-	"strings"
 
 	auth_model "gitea.dev/models/auth"
 	git_model "gitea.dev/models/git"
@@ -44,43 +43,60 @@ func handleLockListOut(ctx *context.Context, repo *repo_model.Repository, lock *
 	})
 }
 
-// GetListLockHandler list locks
-func GetListLockHandler(ctx *context.Context) {
+func authenticateLockRequest(ctx *context.Context, scope auth_model.AccessTokenScopeLevel, requireWrite bool, unauthMsg string) (*repo_model.Repository, bool) {
 	rv := getRequestContext(ctx)
 
 	repository, err := repo_model.GetRepositoryByOwnerAndName(ctx, rv.User, rv.Repo)
 	if err != nil {
-		log.Debug("Could not find repository: %s/%s - %s", rv.User, rv.Repo, err)
+		if requireWrite {
+			log.Error("Unable to get repository: %s/%s Error: %v", rv.User, rv.Repo, err)
+		} else {
+			log.Debug("Could not find repository: %s/%s - %s", rv.User, rv.Repo, err)
+		}
 		ctx.Resp.Header().Set("WWW-Authenticate", `Basic realm="gitea-lfs"`)
 		ctx.JSON(http.StatusUnauthorized, api.LFSLockError{
-			Message: "You must have pull access to list locks",
+			Message: unauthMsg,
 		})
-		return
+		return nil, false
 	}
 	repository.MustOwner(ctx)
 
-	context.CheckRepoScopedToken(ctx, auth_model.Read)
+	context.CheckRepoScopedToken(ctx, scope)
 	if ctx.Written() {
-		return
+		return nil, false
 	}
 
-	authenticated := authenticate(ctx, repository, rv.Authorization, true, false)
-	if !authenticated {
+	if !authenticate(ctx, repository, rv.Authorization, true, requireWrite) {
 		ctx.Resp.Header().Set("WWW-Authenticate", `Basic realm="gitea-lfs"`)
 		ctx.JSON(http.StatusUnauthorized, api.LFSLockError{
-			Message: "You must have pull access to list locks",
+			Message: unauthMsg,
 		})
-		return
+		return nil, false
 	}
-	ctx.Resp.Header().Set("Content-Type", lfs_module.MediaType)
 
-	cursor := max(ctx.FormInt("cursor"), 0)
-	limit := ctx.FormInt("limit")
+	ctx.Resp.Header().Set("Content-Type", lfs_module.MediaType)
+	return repository, true
+}
+
+func parseLockPaging(ctx *context.Context) (cursor, limit int) {
+	cursor = max(ctx.FormInt("cursor"), 0)
+	limit = ctx.FormInt("limit")
 	if limit > setting.LFS.LocksPagingNum && setting.LFS.LocksPagingNum > 0 {
 		limit = setting.LFS.LocksPagingNum
 	} else if limit < 0 {
 		limit = 0
 	}
+	return cursor, limit
+}
+
+// GetListLockHandler list locks
+func GetListLockHandler(ctx *context.Context) {
+	repository, ok := authenticateLockRequest(ctx, auth_model.Read, false, "You must have pull access to list locks")
+	if !ok {
+		return
+	}
+
+	cursor, limit := parseLockPaging(ctx)
 	id := ctx.FormString("id")
 	if id != "" { // Case where we request a specific id
 		v, err := strconv.ParseInt(id, 10, 64)
@@ -133,36 +149,10 @@ func GetListLockHandler(ctx *context.Context) {
 
 // PostLockHandler create lock
 func PostLockHandler(ctx *context.Context) {
-	userName := ctx.PathParam("username")
-	repoName := strings.TrimSuffix(ctx.PathParam("reponame"), ".git")
-	authorization := ctx.Req.Header.Get("Authorization")
-
-	repository, err := repo_model.GetRepositoryByOwnerAndName(ctx, userName, repoName)
-	if err != nil {
-		log.Error("Unable to get repository: %s/%s Error: %v", userName, repoName, err)
-		ctx.Resp.Header().Set("WWW-Authenticate", `Basic realm="gitea-lfs"`)
-		ctx.JSON(http.StatusUnauthorized, api.LFSLockError{
-			Message: "You must have push access to create locks",
-		})
+	repository, ok := authenticateLockRequest(ctx, auth_model.Write, true, "You must have push access to create locks")
+	if !ok {
 		return
 	}
-	repository.MustOwner(ctx)
-
-	context.CheckRepoScopedToken(ctx, auth_model.Write)
-	if ctx.Written() {
-		return
-	}
-
-	authenticated := authenticate(ctx, repository, authorization, true, true)
-	if !authenticated {
-		ctx.Resp.Header().Set("WWW-Authenticate", `Basic realm="gitea-lfs"`)
-		ctx.JSON(http.StatusUnauthorized, api.LFSLockError{
-			Message: "You must have push access to create locks",
-		})
-		return
-	}
-
-	ctx.Resp.Header().Set("Content-Type", lfs_module.MediaType)
 
 	var req api.LFSLockRequest
 	if err := jsonlimit.DecodeWithLimit(ctx.Req.Body, 100*1024*1024, &req); err != nil {
@@ -194,44 +184,12 @@ func PostLockHandler(ctx *context.Context) {
 
 // VerifyLockHandler list locks for verification
 func VerifyLockHandler(ctx *context.Context) {
-	userName := ctx.PathParam("username")
-	repoName := strings.TrimSuffix(ctx.PathParam("reponame"), ".git")
-	authorization := ctx.Req.Header.Get("Authorization")
-
-	repository, err := repo_model.GetRepositoryByOwnerAndName(ctx, userName, repoName)
-	if err != nil {
-		log.Error("Unable to get repository: %s/%s Error: %v", userName, repoName, err)
-		ctx.Resp.Header().Set("WWW-Authenticate", `Basic realm="gitea-lfs"`)
-		ctx.JSON(http.StatusUnauthorized, api.LFSLockError{
-			Message: "You must have push access to verify locks",
-		})
-		return
-	}
-	repository.MustOwner(ctx)
-
-	context.CheckRepoScopedToken(ctx, auth_model.Read)
-	if ctx.Written() {
+	repository, ok := authenticateLockRequest(ctx, auth_model.Read, true, "You must have push access to verify locks")
+	if !ok {
 		return
 	}
 
-	authenticated := authenticate(ctx, repository, authorization, true, true)
-	if !authenticated {
-		ctx.Resp.Header().Set("WWW-Authenticate", `Basic realm="gitea-lfs"`)
-		ctx.JSON(http.StatusUnauthorized, api.LFSLockError{
-			Message: "You must have push access to verify locks",
-		})
-		return
-	}
-
-	ctx.Resp.Header().Set("Content-Type", lfs_module.MediaType)
-
-	cursor := max(ctx.FormInt("cursor"), 0)
-	limit := ctx.FormInt("limit")
-	if limit > setting.LFS.LocksPagingNum && setting.LFS.LocksPagingNum > 0 {
-		limit = setting.LFS.LocksPagingNum
-	} else if limit < 0 {
-		limit = 0
-	}
+	cursor, limit := parseLockPaging(ctx)
 	lockList, err := git_model.GetLFSLockByRepoID(ctx, repository.ID, cursor, limit)
 	if err != nil {
 		log.Error("Unable to list locks for repository ID[%d]: Error: %v", repository.ID, err)
@@ -262,36 +220,10 @@ func VerifyLockHandler(ctx *context.Context) {
 
 // UnLockHandler delete locks
 func UnLockHandler(ctx *context.Context) {
-	userName := ctx.PathParam("username")
-	repoName := strings.TrimSuffix(ctx.PathParam("reponame"), ".git")
-	authorization := ctx.Req.Header.Get("Authorization")
-
-	repository, err := repo_model.GetRepositoryByOwnerAndName(ctx, userName, repoName)
-	if err != nil {
-		log.Error("Unable to get repository: %s/%s Error: %v", userName, repoName, err)
-		ctx.Resp.Header().Set("WWW-Authenticate", `Basic realm="gitea-lfs"`)
-		ctx.JSON(http.StatusUnauthorized, api.LFSLockError{
-			Message: "You must have push access to delete locks",
-		})
+	repository, ok := authenticateLockRequest(ctx, auth_model.Write, true, "You must have push access to delete locks")
+	if !ok {
 		return
 	}
-	repository.MustOwner(ctx)
-
-	context.CheckRepoScopedToken(ctx, auth_model.Write)
-	if ctx.Written() {
-		return
-	}
-
-	authenticated := authenticate(ctx, repository, authorization, true, true)
-	if !authenticated {
-		ctx.Resp.Header().Set("WWW-Authenticate", `Basic realm="gitea-lfs"`)
-		ctx.JSON(http.StatusUnauthorized, api.LFSLockError{
-			Message: "You must have push access to delete locks",
-		})
-		return
-	}
-
-	ctx.Resp.Header().Set("Content-Type", lfs_module.MediaType)
 
 	var req api.LFSLockDeleteRequest
 	if err := jsonlimit.DecodeWithLimit(ctx.Req.Body, 100*1024*1024, &req); err != nil {

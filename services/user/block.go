@@ -76,52 +76,32 @@ func BlockUser(ctx context.Context, doer, blocker, blockee *user_model.User, not
 	}
 
 	return db.WithTx(ctx, func(ctx context.Context) error {
-		// unfollow each other
-		if err := user_model.UnfollowUser(ctx, blocker.ID, blockee.ID); err != nil {
-			return err
-		}
-		if err := user_model.UnfollowUser(ctx, blockee.ID, blocker.ID); err != nil {
-			return err
-		}
-
-		// unstar each other
-		if err := unstarRepos(ctx, blocker, blockee); err != nil {
-			return err
-		}
-		if err := unstarRepos(ctx, blockee, blocker); err != nil {
-			return err
-		}
-
-		// unwatch each others repositories
-		if err := unwatchRepos(ctx, blocker, blockee); err != nil {
-			return err
-		}
-		if err := unwatchRepos(ctx, blockee, blocker); err != nil {
-			return err
-		}
-
-		// unassign each other from issues
-		if err := unassignIssues(ctx, blocker, blockee); err != nil {
-			return err
-		}
-		if err := unassignIssues(ctx, blockee, blocker); err != nil {
-			return err
-		}
-
-		// remove each other from repository collaborations
-		if err := removeCollaborations(ctx, blocker, blockee); err != nil {
-			return err
-		}
-		if err := removeCollaborations(ctx, blockee, blocker); err != nil {
-			return err
-		}
-
-		// cancel each other repository transfers
-		if err := cancelRepositoryTransfers(ctx, doer, blocker, blockee); err != nil {
-			return err
-		}
-		if err := cancelRepositoryTransfers(ctx, doer, blockee, blocker); err != nil {
-			return err
+		for _, pair := range [2][2]*user_model.User{{blocker, blockee}, {blockee, blocker}} {
+			u1, u2 := pair[0], pair[1]
+			// unfollow each other
+			if err := user_model.UnfollowUser(ctx, u1.ID, u2.ID); err != nil {
+				return err
+			}
+			// unstar each other
+			if err := unstarRepos(ctx, u1, u2); err != nil {
+				return err
+			}
+			// unwatch each others repositories
+			if err := unwatchRepos(ctx, u1, u2); err != nil {
+				return err
+			}
+			// unassign each other from issues
+			if err := unassignIssues(ctx, u1, u2); err != nil {
+				return err
+			}
+			// remove each other from repository collaborations
+			if err := removeCollaborations(ctx, u1, u2); err != nil {
+				return err
+			}
+			// cancel each other repository transfers
+			if err := cancelRepositoryTransfers(ctx, doer, u1, u2); err != nil {
+				return err
+			}
 		}
 
 		return db.Insert(ctx, &user_model.Blocking{
@@ -132,64 +112,54 @@ func BlockUser(ctx context.Context, doer, blocker, blockee *user_model.User, not
 	})
 }
 
-func unstarRepos(ctx context.Context, starrer, repoOwner *user_model.User) error {
-	opts := &repo_model.StarredReposOptions{
-		ListOptions: db.ListOptions{
-			Page:     1,
-			PageSize: 25,
-		},
-		StarrerID:   starrer.ID,
-		RepoOwnerID: repoOwner.ID,
-	}
-
+func unlinkPaged[T any](fetch func(opts db.ListOptions) ([]T, error), apply func(T) error) error {
+	opts := db.ListOptions{Page: 1, PageSize: 25}
 	for {
-		repos, err := repo_model.GetStarredRepos(ctx, opts)
+		items, err := fetch(opts)
 		if err != nil {
 			return err
 		}
-
-		if len(repos) == 0 {
+		if len(items) == 0 {
 			return nil
 		}
-
-		for _, repo := range repos {
-			if err := repo_model.StarRepo(ctx, starrer, repo, false); err != nil {
+		for _, item := range items {
+			if err := apply(item); err != nil {
 				return err
 			}
 		}
-
 		opts.Page++
 	}
 }
 
-func unwatchRepos(ctx context.Context, watcher, repoOwner *user_model.User) error {
-	opts := &repo_model.WatchedReposOptions{
-		ListOptions: db.ListOptions{
-			Page:     1,
-			PageSize: 25,
+func unstarRepos(ctx context.Context, starrer, repoOwner *user_model.User) error {
+	return unlinkPaged(
+		func(listOpts db.ListOptions) ([]*repo_model.Repository, error) {
+			return repo_model.GetStarredRepos(ctx, &repo_model.StarredReposOptions{
+				ListOptions: listOpts,
+				StarrerID:   starrer.ID,
+				RepoOwnerID: repoOwner.ID,
+			})
 		},
-		WatcherID:   watcher.ID,
-		RepoOwnerID: repoOwner.ID,
-	}
+		func(repo *repo_model.Repository) error {
+			return repo_model.StarRepo(ctx, starrer, repo, false)
+		},
+	)
+}
 
-	for {
-		repos, _, err := repo_model.GetWatchedRepos(ctx, opts)
-		if err != nil {
-			return err
-		}
-
-		if len(repos) == 0 {
-			return nil
-		}
-
-		for _, repo := range repos {
-			if err := repo_model.WatchRepoAuto(ctx, watcher, repo, false); err != nil {
-				return err
-			}
-		}
-
-		opts.Page++
-	}
+func unwatchRepos(ctx context.Context, watcher, repoOwner *user_model.User) error {
+	return unlinkPaged(
+		func(listOpts db.ListOptions) ([]*repo_model.Repository, error) {
+			repos, _, err := repo_model.GetWatchedRepos(ctx, &repo_model.WatchedReposOptions{
+				ListOptions: listOpts,
+				WatcherID:   watcher.ID,
+				RepoOwnerID: repoOwner.ID,
+			})
+			return repos, err
+		},
+		func(repo *repo_model.Repository) error {
+			return repo_model.WatchRepoAuto(ctx, watcher, repo, false)
+		},
+	)
 }
 
 func cancelRepositoryTransfers(ctx context.Context, doer, sender, recipient *user_model.User) error {
@@ -211,72 +181,43 @@ func cancelRepositoryTransfers(ctx context.Context, doer, sender, recipient *use
 }
 
 func unassignIssues(ctx context.Context, assignee, repoOwner *user_model.User) error {
-	opts := &issues_model.AssignedIssuesOptions{
-		ListOptions: db.ListOptions{
-			Page:     1,
-			PageSize: 25,
+	return unlinkPaged(
+		func(listOpts db.ListOptions) ([]*issues_model.Issue, error) {
+			issues, _, err := issues_model.GetAssignedIssues(ctx, &issues_model.AssignedIssuesOptions{
+				ListOptions: listOpts,
+				AssigneeID:  assignee.ID,
+				RepoOwnerID: repoOwner.ID,
+			})
+			return issues, err
 		},
-		AssigneeID:  assignee.ID,
-		RepoOwnerID: repoOwner.ID,
-	}
-
-	for {
-		issues, _, err := issues_model.GetAssignedIssues(ctx, opts)
-		if err != nil {
-			return err
-		}
-
-		if len(issues) == 0 {
-			return nil
-		}
-
-		for _, issue := range issues {
+		func(issue *issues_model.Issue) error {
 			if err := issue.LoadAssignees(ctx); err != nil {
 				return err
 			}
-
-			if _, _, err := issues_model.ToggleIssueAssignee(ctx, issue, assignee, assignee.ID); err != nil {
-				return err
-			}
-		}
-
-		opts.Page++
-	}
+			_, _, err := issues_model.ToggleIssueAssignee(ctx, issue, assignee, assignee.ID)
+			return err
+		},
+	)
 }
 
 func removeCollaborations(ctx context.Context, repoOwner, collaborator *user_model.User) error {
-	opts := &repo_model.FindCollaborationOptions{
-		ListOptions: db.ListOptions{
-			Page:     1,
-			PageSize: 25,
+	return unlinkPaged(
+		func(listOpts db.ListOptions) ([]*repo_model.Collaborator, error) {
+			collaborations, _, err := repo_model.GetCollaborators(ctx, &repo_model.FindCollaborationOptions{
+				ListOptions:    listOpts,
+				CollaboratorID: collaborator.ID,
+				RepoOwnerID:    repoOwner.ID,
+			})
+			return collaborations, err
 		},
-		CollaboratorID: collaborator.ID,
-		RepoOwnerID:    repoOwner.ID,
-	}
-
-	for {
-		collaborations, _, err := repo_model.GetCollaborators(ctx, opts)
-		if err != nil {
-			return err
-		}
-
-		if len(collaborations) == 0 {
-			return nil
-		}
-
-		for _, collaboration := range collaborations {
+		func(collaboration *repo_model.Collaborator) error {
 			repo, err := repo_model.GetRepositoryByID(ctx, collaboration.Collaboration.RepoID)
 			if err != nil {
 				return err
 			}
-
-			if err := repo_service.DeleteCollaboration(ctx, repo, collaborator); err != nil {
-				return err
-			}
-		}
-
-		opts.Page++
-	}
+			return repo_service.DeleteCollaboration(ctx, repo, collaborator)
+		},
+	)
 }
 
 func UnblockUser(ctx context.Context, doer, blocker, blockee *user_model.User) error {

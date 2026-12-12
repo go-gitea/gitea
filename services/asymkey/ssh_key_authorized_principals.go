@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	asymkey_model "gitea.dev/models/asymkey"
 	"gitea.dev/models/db"
@@ -39,56 +38,8 @@ func RewriteAllPrincipalKeys(ctx context.Context) error {
 	}
 
 	return asymkey_model.WithSSHOpLocker(func() error {
-		return rewriteAllPrincipalKeys(ctx)
+		return rewriteAuthorizedFile(ctx, authorizedPrincipalsFile, setting.SSH.AuthorizedPrincipalsBackup, regeneratePrincipalKeys)
 	})
-}
-
-func rewriteAllPrincipalKeys(ctx context.Context) error {
-	if setting.SSH.RootPath != "" {
-		// First of ensure that the RootPath is present, and if not make it with 0700 permissions
-		// This of course doesn't guarantee that this is the right directory for authorized_keys
-		// but at least if it's supposed to be this directory and it doesn't exist and we're the
-		// right user it will at least be created properly.
-		err := os.MkdirAll(setting.SSH.RootPath, 0o700)
-		if err != nil {
-			log.Error("Unable to MkdirAll(%s): %v", setting.SSH.RootPath, err)
-			return err
-		}
-	}
-
-	fPath := filepath.Join(setting.SSH.RootPath, authorizedPrincipalsFile)
-	tmpPath := fPath + ".tmp"
-	t, err := os.OpenFile(tmpPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		_ = t.Close()
-		_ = util.RemoveWithRetry(tmpPath)
-	}()
-
-	if setting.SSH.AuthorizedPrincipalsBackup {
-		isExist, err := util.IsExist(fPath)
-		if err != nil {
-			log.Error("Unable to check if %s exists. Error: %v", fPath, err)
-			return err
-		}
-		if isExist {
-			bakPath := fmt.Sprintf("%s_%d.gitea_bak", fPath, time.Now().Unix())
-			if err = util.CopyFile(fPath, bakPath); err != nil {
-				return err
-			}
-		}
-	}
-
-	if err := regeneratePrincipalKeys(ctx, t); err != nil {
-		return err
-	}
-
-	if err := t.Close(); err != nil {
-		return err
-	}
-	return util.RenameWithRetry(tmpPath, fPath)
 }
 
 func regeneratePrincipalKeys(ctx context.Context, t io.Writer) error {

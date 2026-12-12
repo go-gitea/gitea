@@ -6,6 +6,7 @@ package asymkey
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -26,11 +27,11 @@ func RewriteAllPublicKeys(ctx context.Context) error {
 	}
 
 	return asymkey_model.WithSSHOpLocker(func() error {
-		return rewriteAllPublicKeys(ctx)
+		return rewriteAuthorizedFile(ctx, "authorized_keys", setting.SSH.AuthorizedKeysBackup, asymkey_model.RegeneratePublicKeys)
 	})
 }
 
-func rewriteAllPublicKeys(ctx context.Context) error {
+func rewriteAuthorizedFile(ctx context.Context, filename string, backup bool, regenerate func(context.Context, io.Writer) error) error {
 	if setting.SSH.RootPath != "" {
 		// First of ensure that the RootPath is present, and if not make it with 0700 permissions
 		// This of course doesn't guarantee that this is the right directory for authorized_keys
@@ -43,7 +44,7 @@ func rewriteAllPublicKeys(ctx context.Context) error {
 		}
 	}
 
-	fPath := filepath.Join(setting.SSH.RootPath, "authorized_keys")
+	fPath := filepath.Join(setting.SSH.RootPath, filename)
 	tmpPath := fPath + ".tmp"
 	t, err := os.OpenFile(tmpPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -52,11 +53,11 @@ func rewriteAllPublicKeys(ctx context.Context) error {
 	defer func() {
 		_ = t.Close()
 		if err := util.RemoveWithRetry(tmpPath); err != nil {
-			log.Warn("Unable to remove temporary authorized keys file: %s: Error: %v", tmpPath, err)
+			log.Warn("Unable to remove temporary %s file: %s: Error: %v", filename, tmpPath, err)
 		}
 	}()
 
-	if setting.SSH.AuthorizedKeysBackup {
+	if backup {
 		isExist, err := util.IsExist(fPath)
 		if err != nil {
 			log.Error("Unable to check if %s exists. Error: %v", fPath, err)
@@ -70,7 +71,7 @@ func rewriteAllPublicKeys(ctx context.Context) error {
 		}
 	}
 
-	if err := asymkey_model.RegeneratePublicKeys(ctx, t); err != nil {
+	if err := regenerate(ctx, t); err != nil {
 		return err
 	}
 

@@ -110,6 +110,61 @@ func checkRecoverableSyncError(stderrMessage string) bool {
 	}
 }
 
+func runMirrorFetchWithPruneRetry(
+	ctx context.Context,
+	m *repo_model.Mirror,
+	buildCmd func() *gitcmd.Command,
+	storageRepo git.RepositoryFacade,
+	isWiki bool,
+	timeout time.Duration,
+) bool {
+	logTag := ""
+	repoLogName := m.Repo.FullName()
+	errTarget := "mirror repository"
+	warnTarget := "mirror repository"
+	if isWiki {
+		logTag = " Wiki"
+		repoLogName += ".wiki"
+		errTarget = "mirror repository wiki"
+		warnTarget = "mirror wiki repository"
+	}
+
+	stdout, stderr, err := buildCmd().WithRepo(storageRepo).RunStdString(ctx)
+	if err == nil {
+		return true
+	}
+
+	// sanitize the output, since it may contain the remote address, which may contain a password
+	stderrMessage := util.SanitizeCredentialURLs(stderr)
+	stdoutMessage := util.SanitizeCredentialURLs(stdout)
+
+	// Now check if the error is a resolve reference due to broken reference
+	if checkRecoverableSyncError(stderrMessage) {
+		log.Warn("SyncMirrors [repo: %-v%s]: failed to update %s due to broken references:\nStdout: %s\nStderr: %s\nErr: %v\nAttempting Prune", m.Repo, logTag, warnTarget, stdoutMessage, stderrMessage, err)
+		err = nil
+		// Attempt prune
+		if pruneBrokenReferences(ctx, m, repoLogName, storageRepo, timeout) == nil {
+			// Successful prune - reattempt mirror
+			stdout, stderr, err = buildCmd().WithRepo(storageRepo).RunStdString(ctx)
+			if err != nil {
+				stderrMessage = util.SanitizeCredentialURLs(stderr)
+				stdoutMessage = util.SanitizeCredentialURLs(stdout)
+			}
+		}
+	}
+
+	// If there is still an error (or there always was an error)
+	if err != nil {
+		log.Error("SyncMirrors [repo: %-v%s]: failed to update %s:\nStdout: %s\nStderr: %s\nErr: %v", m.Repo, logTag, errTarget, stdoutMessage, stderrMessage, err)
+		desc := fmt.Sprintf("Failed to update %s (%s): %s", errTarget, m.Repo.FullName(), stderrMessage)
+		if err := system_model.CreateRepositoryNotice(desc); err != nil {
+			log.Error("CreateRepositoryNotice: %v", err)
+		}
+		return false
+	}
+	return true
+}
+
 // runSync returns true if sync finished without error.
 func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResult, bool) {
 	log.Trace("SyncMirrors [repo: %-v]: running git remote update...", m.Repo)
@@ -139,39 +194,8 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 		return cmd.AddDynamicArguments(m.GetRemoteName()).WithTimeout(timeout)
 	}
 
-	var err error
-	fetchStdout, fetchStderr, err := cmdFetch().WithRepo(m.Repo).RunStdString(ctx)
-	if err != nil {
-		// sanitize the output, since it may contain the remote address, which may contain a password
-		stderrMessage := util.SanitizeCredentialURLs(fetchStderr)
-		stdoutMessage := util.SanitizeCredentialURLs(fetchStdout)
-
-		// Now check if the error is a resolve reference due to broken reference
-		if checkRecoverableSyncError(fetchStderr) {
-			log.Warn("SyncMirrors [repo: %-v]: failed to update mirror repository due to broken references:\nStdout: %s\nStderr: %s\nErr: %v\nAttempting Prune", m.Repo, stdoutMessage, stderrMessage, err)
-			err = nil
-			// Attempt prune
-			pruneErr := pruneBrokenReferences(ctx, m, m.Repo.FullName(), m.Repo.CodeStorageRepo(), timeout)
-			if pruneErr == nil {
-				// Successful prune - reattempt mirror
-				fetchStdout, fetchStderr, err = cmdFetch().WithRepo(m.Repo).RunStdString(ctx)
-				if err != nil {
-					// sanitize the output, since it may contain the remote address, which may contain a password
-					stderrMessage = util.SanitizeCredentialURLs(fetchStderr)
-					stdoutMessage = util.SanitizeCredentialURLs(fetchStdout)
-				}
-			}
-		}
-
-		// If there is still an error (or there always was an error)
-		if err != nil {
-			log.Error("SyncMirrors [repo: %-v]: failed to update mirror repository:\nStdout: %s\nStderr: %s\nErr: %v", m.Repo, stdoutMessage, stderrMessage, err)
-			desc := fmt.Sprintf("Failed to update mirror repository (%s): %s", m.Repo.FullName(), stderrMessage)
-			if err := system_model.CreateRepositoryNotice(desc); err != nil {
-				log.Error("CreateRepositoryNotice: %v", err)
-			}
-			return nil, false
-		}
+	if !runMirrorFetchWithPruneRetry(ctx, m, cmdFetch, m.Repo.CodeStorageRepo(), false, timeout) {
+		return nil, false
 	}
 	if err := git.WriteCommitGraph(ctx, m.Repo); err != nil {
 		log.Error("SyncMirrors [repo: %-v]: %v", m.Repo, err)
@@ -218,43 +242,11 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 
 	if repo_service.HasWiki(ctx, m.Repo) {
 		log.Trace("SyncMirrors [repo: %-v Wiki]: running git remote update...", m.Repo)
-		// the result of "git remote update" is in stderr
-		stdout, stderr, err := cmdRemoteUpdatePrune().WithRepo(m.Repo.WikiStorageRepo()).RunStdString(ctx)
-		if err != nil {
-			// sanitize the output, since it may contain the remote address, which may contain a password
-			stderrMessage := util.SanitizeCredentialURLs(stderr)
-			stdoutMessage := util.SanitizeCredentialURLs(stdout)
-
-			// Now check if the error is a resolve reference due to broken reference
-			if checkRecoverableSyncError(stderrMessage) {
-				log.Warn("SyncMirrors [repo: %-v Wiki]: failed to update mirror wiki repository due to broken references:\nStdout: %s\nStderr: %s\nErr: %v\nAttempting Prune", m.Repo, stdoutMessage, stderrMessage, err)
-				err = nil
-
-				// Attempt prune
-				pruneErr := pruneBrokenReferences(ctx, m, m.Repo.FullName()+".wiki", m.Repo.WikiStorageRepo(), timeout)
-				if pruneErr == nil {
-					// Successful prune - reattempt mirror
-					stdout, stderr, err = cmdRemoteUpdatePrune().WithRepo(m.Repo.WikiStorageRepo()).RunStdString(ctx)
-					if err != nil {
-						stderrMessage = util.SanitizeCredentialURLs(stderr)
-						stdoutMessage = util.SanitizeCredentialURLs(stdout)
-					}
-				}
-			}
-
-			// If there is still an error (or there always was an error)
-			if err != nil {
-				log.Error("SyncMirrors [repo: %-v Wiki]: failed to update mirror repository wiki:\nStdout: %s\nStderr: %s\nErr: %v", m.Repo, stdoutMessage, stderrMessage, err)
-				desc := fmt.Sprintf("Failed to update mirror repository wiki (%s): %s", m.Repo.FullName(), stderrMessage)
-				if err := system_model.CreateRepositoryNotice(desc); err != nil {
-					log.Error("CreateRepositoryNotice: %v", err)
-				}
-				return nil, false
-			}
-
-			if err := git.WriteCommitGraph(ctx, m.Repo.WikiStorageRepo()); err != nil {
-				log.Error("SyncMirrors [repo: %-v]: %v", m.Repo, err)
-			}
+		if !runMirrorFetchWithPruneRetry(ctx, m, cmdRemoteUpdatePrune, m.Repo.WikiStorageRepo(), true, timeout) {
+			return nil, false
+		}
+		if err := git.WriteCommitGraph(ctx, m.Repo.WikiStorageRepo()); err != nil {
+			log.Error("SyncMirrors [repo: %-v]: %v", m.Repo, err)
 		}
 		log.Trace("SyncMirrors [repo: %-v Wiki]: git remote update complete", m.Repo)
 	}

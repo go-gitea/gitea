@@ -32,7 +32,7 @@ func TestECDSASigningKeyToJWK(t *testing.T) {
 			privKey, ok := key.(*ecdsa.PrivateKey)
 			require.True(t, ok)
 
-			signingKey, err := newECDSASingingKey(tc.signingMethod, privKey)
+			signingKey, err := newAsymmetricSigningKey(tc.signingMethod, privKey)
 			require.NoError(t, err)
 
 			jwk, err := signingKey.ToJWK()

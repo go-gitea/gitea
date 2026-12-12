@@ -47,154 +47,82 @@ func (d *RetryDownloader) retry(ctx context.Context, work func(context.Context) 
 	return err
 }
 
-// GetRepoInfo returns a repository information with retry
-func (d *RetryDownloader) GetRepoInfo(ctx context.Context) (*Repository, error) {
-	var (
-		repo *Repository
-		err  error
-	)
-
-	err = d.retry(ctx, func(ctx context.Context) error {
-		repo, err = d.Downloader.GetRepoInfo(ctx)
+func retry1[T any](ctx context.Context, d *RetryDownloader, fn func(context.Context) (T, error)) (T, error) {
+	var res T
+	err := d.retry(ctx, func(ctx context.Context) error {
+		var err error
+		res, err = fn(ctx)
 		return err
 	})
+	return res, err
+}
 
-	return repo, err
+func retry2[T, U any](ctx context.Context, d *RetryDownloader, fn func(context.Context) (T, U, error)) (T, U, error) {
+	var res1 T
+	var res2 U
+	err := d.retry(ctx, func(ctx context.Context) error {
+		var err error
+		res1, res2, err = fn(ctx)
+		return err
+	})
+	return res1, res2, err
+}
+
+// GetRepoInfo returns a repository information with retry
+func (d *RetryDownloader) GetRepoInfo(ctx context.Context) (*Repository, error) {
+	return retry1(ctx, d, d.Downloader.GetRepoInfo)
 }
 
 // GetTopics returns a repository's topics with retry
 func (d *RetryDownloader) GetTopics(ctx context.Context) ([]string, error) {
-	var (
-		topics []string
-		err    error
-	)
-
-	err = d.retry(ctx, func(ctx context.Context) error {
-		topics, err = d.Downloader.GetTopics(ctx)
-		return err
-	})
-
-	return topics, err
+	return retry1(ctx, d, d.Downloader.GetTopics)
 }
 
 // GetMilestones returns a repository's milestones with retry
 func (d *RetryDownloader) GetMilestones(ctx context.Context) ([]*Milestone, error) {
-	var (
-		milestones []*Milestone
-		err        error
-	)
-
-	err = d.retry(ctx, func(ctx context.Context) error {
-		milestones, err = d.Downloader.GetMilestones(ctx)
-		return err
-	})
-
-	return milestones, err
+	return retry1(ctx, d, d.Downloader.GetMilestones)
 }
 
 // GetReleases returns a repository's releases with retry
 func (d *RetryDownloader) GetReleases(ctx context.Context) ([]*Release, error) {
-	var (
-		releases []*Release
-		err      error
-	)
-
-	err = d.retry(ctx, func(ctx context.Context) error {
-		releases, err = d.Downloader.GetReleases(ctx)
-		return err
-	})
-
-	return releases, err
+	return retry1(ctx, d, d.Downloader.GetReleases)
 }
 
 // GetLabels returns a repository's labels with retry
 func (d *RetryDownloader) GetLabels(ctx context.Context) ([]*Label, error) {
-	var (
-		labels []*Label
-		err    error
-	)
-
-	err = d.retry(ctx, func(ctx context.Context) error {
-		labels, err = d.Downloader.GetLabels(ctx)
-		return err
-	})
-
-	return labels, err
+	return retry1(ctx, d, d.Downloader.GetLabels)
 }
 
 // GetIssues returns a repository's issues with retry
 func (d *RetryDownloader) GetIssues(ctx context.Context, page, perPage int) ([]*Issue, bool, error) {
-	var (
-		issues []*Issue
-		isEnd  bool
-		err    error
-	)
-
-	err = d.retry(ctx, func(ctx context.Context) error {
-		issues, isEnd, err = d.Downloader.GetIssues(ctx, page, perPage)
-		return err
+	return retry2(ctx, d, func(ctx context.Context) ([]*Issue, bool, error) {
+		return d.Downloader.GetIssues(ctx, page, perPage)
 	})
-
-	return issues, isEnd, err
 }
 
 // GetComments returns a repository's comments with retry
 func (d *RetryDownloader) GetComments(ctx context.Context, commentable Commentable) ([]*Comment, bool, error) {
-	var (
-		comments []*Comment
-		isEnd    bool
-		err      error
-	)
-
-	err = d.retry(ctx, func(context.Context) error {
-		comments, isEnd, err = d.Downloader.GetComments(ctx, commentable)
-		return err
+	return retry2(ctx, d, func(ctx context.Context) ([]*Comment, bool, error) {
+		return d.Downloader.GetComments(ctx, commentable)
 	})
-
-	return comments, isEnd, err
 }
 
 func (d *RetryDownloader) GetAllComments(ctx context.Context, page, perPage int) ([]*Comment, bool, error) {
-	var (
-		comments []*Comment
-		isEnd    bool
-		err      error
-	)
-
-	err = d.retry(ctx, func(ctx context.Context) error {
-		comments, isEnd, err = d.Downloader.GetAllComments(ctx, page, perPage)
-		return err
+	return retry2(ctx, d, func(ctx context.Context) ([]*Comment, bool, error) {
+		return d.Downloader.GetAllComments(ctx, page, perPage)
 	})
-
-	return comments, isEnd, err
 }
 
 // GetPullRequests returns a repository's pull requests with retry
 func (d *RetryDownloader) GetPullRequests(ctx context.Context, page, perPage int) ([]*PullRequest, bool, error) {
-	var (
-		prs   []*PullRequest
-		err   error
-		isEnd bool
-	)
-
-	err = d.retry(ctx, func(ctx context.Context) error {
-		prs, isEnd, err = d.Downloader.GetPullRequests(ctx, page, perPage)
-		return err
+	return retry2(ctx, d, func(ctx context.Context) ([]*PullRequest, bool, error) {
+		return d.Downloader.GetPullRequests(ctx, page, perPage)
 	})
-
-	return prs, isEnd, err
 }
 
 // GetReviews returns pull requests reviews
 func (d *RetryDownloader) GetReviews(ctx context.Context, reviewable Reviewable) ([]*Review, error) {
-	var (
-		reviews []*Review
-		err     error
-	)
-	err = d.retry(ctx, func(ctx context.Context) error {
-		reviews, err = d.Downloader.GetReviews(ctx, reviewable)
-		return err
+	return retry1(ctx, d, func(ctx context.Context) ([]*Review, error) {
+		return d.Downloader.GetReviews(ctx, reviewable)
 	})
-
-	return reviews, err
 }
