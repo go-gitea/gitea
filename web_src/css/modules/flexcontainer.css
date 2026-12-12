@@ -27,7 +27,6 @@
   }
   .flex-container-nav,
   .flex-container-sidebar {
-    order: -1;
     width: auto;
   }
 }

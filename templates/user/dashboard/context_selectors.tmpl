@@ -1,0 +1,69 @@
+{{$page := ""}}
+{{$listQuery := ""}}
+{{if .PageIsIssues}}{{$page = "issues"}}{{else if .PageIsPulls}}{{$page = "pulls"}}{{else if .PageIsMilestonesDashboard}}{{$page = "milestones"}}{{end}}
+{{with .ViewType}}{{$listQuery = QueryBuild "?" "type" .}}{{end}}
+<div class="ui floating dropdown jump item flex-text-block">
+	{{ctx.AvatarUtils.Avatar .ContextUser 24}}
+	<span class="dashboard-context-name gt-ellipsis">{{.ContextUser.ShortName 40}}</span>
+	{{if .ContextUser.Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
+	{{if .ContextUser.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
+	{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+	<div class="menu context-user-switch flex-items-menu">
+		<div class="header">
+			{{ctx.Locale.Tr "home.switch_dashboard_context"}}
+		</div>
+		<div class="scrolling menu flex-items-menu">
+			<a class="{{if eq .ContextUser.ID .SignedUser.ID}}active{{end}} item" href="{{AppSubUrl}}/{{$page}}{{$listQuery}}">
+				{{ctx.AvatarUtils.Avatar .SignedUser}}
+				<span class="gt-ellipsis">{{.SignedUser.ShortName 40}}</span>
+				{{if .SignedUser.Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
+				{{if .SignedUser.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
+			</a>
+			{{range $org := .Orgs}}
+				<a class="{{if eq $.ContextUser.ID $org.ID}}active{{end}} item" title="{{$org.Name}}" href="{{$org.OrganisationLink}}/{{or $page "dashboard"}}{{$listQuery}}">
+					{{ctx.AvatarUtils.Avatar $org}}
+					<span class="gt-ellipsis">{{$org.ShortName 40}}</span>
+					{{if $org.Visibility.IsLimited}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.limited_shortname"}}</div>{{end}}
+					{{if $org.Visibility.IsPrivate}}<div class="ui basic tiny horizontal label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</div>{{end}}
+				</a>
+			{{end}}
+		</div>
+		{{if or .ContextUser.IsOrganization .SignedUser.CanCreateOrganization}}
+			<div class="divider"></div>
+			{{if .ContextUser.IsOrganization}}
+				<a class="item flex-text-block" href="{{.ContextUser.HomeLink}}">
+					{{svg "octicon-organization"}}{{ctx.Locale.Tr "home.view_home" (.ContextUser.ShortName 20)}}
+				</a>
+			{{end}}
+			{{if .SignedUser.CanCreateOrganization}}
+				<a class="item flex-text-block" href="{{AppSubUrl}}/org/create">
+					{{svg "octicon-plus"}}{{ctx.Locale.Tr "new_org"}}
+				</a>
+			{{end}}
+		{{end}}
+	</div>
+</div>
+{{if .ContextUser.IsOrganization}}
+<div class="ui floating dropdown jump item flex-text-block">
+	{{svg "octicon-people" 18}}
+	<span class="dashboard-context-name gt-ellipsis">{{if .Team}}{{.Team.Name}}{{else}}{{ctx.Locale.Tr "home.all_teams"}}{{end}}</span>
+	{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+	<div class="context user overflow menu">
+		<div class="header">
+			{{ctx.Locale.Tr "home.filter_by_team_repositories"}}
+		</div>
+		<div class="scrolling menu items">
+			<a class="{{if not $.Team}}active{{end}} item" title="{{ctx.Locale.Tr "all"}}" href="{{$.Org.OrganisationLink}}/{{or $page "dashboard"}}{{$listQuery}}">
+				{{ctx.Locale.Tr "all"}}
+			</a>
+			{{range $team := .Teams}}
+				{{if not $team.IncludesAllRepositories}}
+					<a class="{{if $.Team}}{{if eq $.Team.ID $team.ID}}active{{end}}{{end}} item" title="{{$team.Name}}" href="{{$.Org.OrganisationLink}}/{{or $page "dashboard"}}/{{PathEscape $team.Name}}{{$listQuery}}">
+						{{$team.Name}}
+					</a>
+				{{end}}
+			{{end}}
+		</div>
+	</div>
+</div>
+{{end}}
