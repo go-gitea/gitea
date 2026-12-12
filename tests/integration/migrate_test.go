@@ -22,6 +22,7 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
@@ -81,6 +82,8 @@ func TestMigrateGiteaForm(t *testing.T) {
 		serviceInput, exists := form.Find(`input[name="service"]`).Attr("value")
 		assert.True(t, exists)
 		assert.Equal(t, fmt.Sprintf("%d", structs.GiteaService), serviceInput)
+		_, err := db.GetEngine(t.Context()).In("type", unit.TypeIssues, unit.TypePullRequests).Delete(&repo_model.RepoUnit{RepoID: 1})
+		require.NoError(t, err)
 		// Step 4: submit the migration to only migrate issues
 		migratedRepoName := "otherrepo"
 		req = NewRequestWithValues(t, "POST", link, map[string]string{
@@ -88,6 +91,8 @@ func TestMigrateGiteaForm(t *testing.T) {
 			"clone_addr":  fmt.Sprintf("%s%s/%s", u, ownerName, repoName),
 			"auth_token":  token,
 			"issues":      "on",
+			"milestones":  "on",
+			"labels":      "on",
 			"repo_name":   migratedRepoName,
 			"description": "",
 			"uid":         strconv.FormatInt(repoOwner.ID, 10),

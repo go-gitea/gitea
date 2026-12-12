@@ -183,10 +183,8 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 			return err
 		}
 	}
-	for _, teamReviewer := range opts.TeamReviewers {
-		if _, err = issue_service.TeamReviewRequest(ctx, pr.Issue, issue.Poster, teamReviewer, true); err != nil {
-			return err
-		}
+	if _, err = issue_service.AddTeamReviewRequests(ctx, pr.Issue, issue.Poster, opts.TeamReviewers...); err != nil {
+		return err
 	}
 
 	mentions, err := issues_model.FindAndUpdateIssueMentions(ctx, issue, issue.Poster, issue.Content)

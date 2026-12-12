@@ -12,6 +12,7 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	org_model "gitea.dev/models/organization"
+	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -33,9 +34,14 @@ func TestPullRequestCodeOwnersReview(t *testing.T) {
 	reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
 	requestedReviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 	team := unittest.AssertExistsAndLoadBean(t, &org_model.Team{ID: 2})
+	require.NoError(t, team.LoadUnits(t.Context()))
+	noPullsTeam := unittest.AssertExistsAndLoadBean(t, &org_model.Team{ID: 14})
+	require.NoError(t, org_model.AddTeamRepo(t.Context(), noPullsTeam.OrgID, noPullsTeam.ID, pr.Issue.RepoID))
+	_, err := db.Exec(t.Context(), "UPDATE team SET authorize = ? WHERE id = ?", perm.AccessModeNone, noPullsTeam.ID)
+	require.NoError(t, err)
 
 	rules := []*issues_model.CodeOwnerRule{
-		{Users: []*user_model.User{poster, reviewer, requestedReviewer}, Teams: []*org_model.Team{team}, ReviewRequest: optional.Some(true)},
+		{Users: []*user_model.User{poster, reviewer, requestedReviewer}, Teams: []*org_model.Team{team, noPullsTeam}, ReviewRequest: optional.Some(true)},
 		{Users: []*user_model.User{reviewer}, Teams: []*org_model.Team{team}, ReviewRequest: optional.Some(true)},
 	}
 

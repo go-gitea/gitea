@@ -413,7 +413,7 @@ func (d *IssuePageMetaData) retrieveReviewersData(ctx *context.Context) {
 			return
 		}
 
-		teamReviewers, err = pull_service.GetReviewerTeams(ctx, repo)
+		teamReviewers, err = issue_service.GetReviewerTeams(ctx, repo)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return

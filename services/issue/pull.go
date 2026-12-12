@@ -20,6 +20,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
@@ -329,7 +330,7 @@ func PullRequestCodeOwnersReview(ctx context.Context, pr *issues_model.PullReque
 func pullRequestCodeOwnersReview(ctx context.Context, pr *issues_model.PullRequest, matchingRules []*issues_model.CodeOwnerRule) ([]*ReviewRequestNotifier, error) {
 	issue := pr.Issue
 	uniqUsers := make(map[int64]*user_model.User)
-	uniqTeams := make(map[string]*org_model.Team)
+	uniqTeams := make(container.Set[int64])
 	// TODO: should a user in a team be notified if the user themselves doesn't accept notification? Leave the decisions to the future ....
 	watchingPullRequests := make(map[int64]bool)
 	for _, rule := range matchingRules {
@@ -353,8 +354,8 @@ func pullRequestCodeOwnersReview(ctx context.Context, pr *issues_model.PullReque
 			}
 			uniqUsers[u.ID] = u
 		}
-		for _, t := range rule.Teams {
-			uniqTeams[fmt.Sprintf("%d/%d", t.OrgID, t.ID)] = t
+		for _, team := range rule.Teams {
+			uniqTeams.Add(team.ID)
 		}
 	}
 
@@ -424,27 +425,27 @@ func pullRequestCodeOwnersReview(ctx context.Context, pr *issues_model.PullReque
 		}
 	}
 
-	for _, t := range uniqTeams {
-		if removedTeams[t.ID] {
+	if len(uniqTeams) == 0 {
+		return notifiers, nil
+	}
+	eligibleTeams, err := GetReviewerTeams(ctx, issue.Repo)
+	if err != nil {
+		return nil, err
+	}
+	for _, team := range eligibleTeams {
+		if !uniqTeams.Contains(team.ID) || removedTeams[team.ID] {
 			continue
 		}
-		// only teams of the repository owner can be requested, as for a manual review request
-		if t.OrgID != pr.BaseRepo.OwnerID {
-			continue
-		}
-		if pr.BaseRepo.IsPrivate && !org_model.HasTeamRepo(ctx, t.OrgID, t.ID, pr.BaseRepo.ID) {
-			continue
-		}
-		reviewed, err := teamMemberHasReviewed(ctx, pr.IssueID, t)
+		reviewed, err := teamMemberHasReviewed(ctx, pr.IssueID, team)
 		if err != nil {
 			return nil, err
 		}
 		if reviewed {
 			continue
 		}
-		comment, err := issues_model.AddTeamReviewRequest(ctx, issue, t, issue.Poster, true)
+		comment, err := issues_model.AddTeamReviewRequest(ctx, issue, team, issue.Poster, true)
 		if err != nil {
-			log.Warn("Failed add reviewer team: %s to PR review: %s#%d, error: %s", t.Name, pr.BaseRepo.Name, pr.ID, err)
+			log.Warn("Failed add reviewer team: %s to PR review: %s#%d, error: %s", team.Name, pr.BaseRepo.Name, pr.ID, err)
 			return nil, err
 		}
 		if comment == nil { // comment maybe nil if review type is ReviewTypeRequest
@@ -453,7 +454,7 @@ func pullRequestCodeOwnersReview(ctx context.Context, pr *issues_model.PullReque
 		notifiers = append(notifiers, &ReviewRequestNotifier{
 			Comment:    comment,
 			IsAdd:      true,
-			ReviewTeam: t,
+			ReviewTeam: team,
 		})
 	}
 

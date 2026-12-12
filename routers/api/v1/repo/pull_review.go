@@ -979,23 +979,26 @@ func apiReviewRequest(ctx *context.APIContext, opts api.PullReviewRequestOptions
 		return
 	}
 
+	writeReviewRequestError := func(err error) {
+		switch {
+		case issues_model.IsErrReviewRequestOnClosedPR(err):
+			ctx.APIError(http.StatusForbidden, err.Error())
+		case issues_model.IsErrNotValidReviewRequest(err):
+			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
+		default:
+			ctx.APIErrorInternal(err)
+		}
+	}
+
 	var reviews []*issues_model.Review
 	if isAdd {
-		reviews = make([]*issues_model.Review, 0, len(reviewers))
+		reviews = make([]*issues_model.Review, 0, len(reviewers)+len(teamReviewers))
 	}
 
 	for _, reviewer := range reviewers {
 		comment, err := issue_service.ReviewRequest(ctx, pr.Issue, ctx.Doer, &permDoer, reviewer, isAdd)
 		if err != nil {
-			if issues_model.IsErrReviewRequestOnClosedPR(err) {
-				ctx.APIError(http.StatusForbidden, err.Error())
-				return
-			}
-			if issues_model.IsErrNotValidReviewRequest(err) {
-				ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-				return
-			}
-			ctx.APIErrorInternal(err)
+			writeReviewRequestError(err)
 			return
 		}
 
@@ -1008,43 +1011,33 @@ func apiReviewRequest(ctx *context.APIContext, opts api.PullReviewRequestOptions
 		}
 	}
 
-	if ctx.Repo.Repository.Owner.IsOrganization() && len(opts.TeamReviewers) > 0 {
-		for _, teamReviewer := range teamReviewers {
-			comment, err := issue_service.TeamReviewRequest(ctx, pr.Issue, ctx.Doer, teamReviewer, isAdd)
-			if err != nil {
-				if issues_model.IsErrReviewRequestOnClosedPR(err) {
-					ctx.APIError(http.StatusForbidden, err.Error())
-					return
-				}
-				if issues_model.IsErrNotValidReviewRequest(err) {
-					ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-					return
-				}
-				ctx.APIErrorInternal(err)
-				return
-			}
-
-			if comment != nil && isAdd {
-				if err = comment.LoadReview(ctx); err != nil {
-					ctx.APIErrorInternal(err)
-					return
-				}
-				reviews = append(reviews, comment.Review)
-			}
-		}
-	}
-
-	if isAdd {
-		apiReviews, err := convert.ToPullReviewList(ctx, reviews, ctx.Doer)
-		if err != nil {
-			ctx.APIErrorInternal(err)
+	if !isAdd {
+		if err := issue_service.RemoveTeamReviewRequests(ctx, pr.Issue, ctx.Doer, teamReviewers...); err != nil {
+			writeReviewRequestError(err)
 			return
 		}
-		ctx.JSON(http.StatusCreated, apiReviews)
-	} else {
 		ctx.Status(http.StatusNoContent)
 		return
 	}
+
+	comments, err := issue_service.AddTeamReviewRequests(ctx, pr.Issue, ctx.Doer, teamReviewers...)
+	if err != nil {
+		writeReviewRequestError(err)
+		return
+	}
+	for _, comment := range comments {
+		if err := comment.LoadReview(ctx); err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		reviews = append(reviews, comment.Review)
+	}
+	apiReviews, err := convert.ToPullReviewList(ctx, reviews, ctx.Doer)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	ctx.JSON(http.StatusCreated, apiReviews)
 }
 
 // DismissPullReview dismiss a review for a pull request
