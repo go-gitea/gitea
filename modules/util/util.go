@@ -184,7 +184,7 @@ func ToInt64(number any) (int64, error) {
 		value = v
 
 	case uint:
-		if v > math.MaxInt64 { // uint is 64-bit on most platforms, so it can overflow int64
+		if uint64(v) > math.MaxInt64 { // uint is 64-bit on most platforms, so it can overflow int64
 			return 0, fmt.Errorf("unable to convert %v to int64", number)
 		}
 		value = int64(v)
