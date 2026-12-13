@@ -176,6 +176,7 @@ func TestUpdateSMTP(t *testing.T) {
 					Host: "localhost",
 					Port: 25,
 				},
+				TwoFactorPolicy: "skip",
 			},
 		},
 		{
@@ -243,6 +244,7 @@ func TestUpdateSMTP(t *testing.T) {
 						Cfg: &smtp.Source{
 							Auth: "PLAIN",
 						},
+						TwoFactorPolicy: "skip",
 					}, nil
 				},
 
