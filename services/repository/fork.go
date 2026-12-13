@@ -105,7 +105,7 @@ func ForkRepository(ctx context.Context, doer, owner *user_model.User, opts Fork
 	}
 
 	// 1 - Create the repository in the database
-	err = db.WithTx(ctx, func(ctx context.Context) error {
+	err = createRepositoryInDBLocked(ctx, owner.ID, func(ctx context.Context) error {
 		if err = createRepositoryInDB(ctx, doer, owner, repo, true); err != nil {
 			return err
 		}

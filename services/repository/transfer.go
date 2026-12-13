@@ -24,6 +24,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
+	"gitea.dev/services/namespace"
 	notify_service "gitea.dev/services/notify"
 )
 
@@ -61,6 +62,12 @@ func AcceptTransferOwnership(ctx context.Context, repo *repo_model.Repository, d
 	}
 	oldOwner := repo.Owner
 
+	releaseNamespace, err := namespace.Lock(ctx, repo.OwnerID, repoTransfer.RecipientID)
+	if err != nil {
+		return err
+	}
+	defer releaseNamespace()
+
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		if err := repoTransfer.LoadAttributes(ctx); err != nil {
 			return err
@@ -84,6 +91,7 @@ func AcceptTransferOwnership(ctx context.Context, repo *repo_model.Repository, d
 	}); err != nil {
 		return err
 	}
+	releaseNamespace()
 	releaser()
 
 	notify_service.TransferRepository(ctx, doer, repo, oldOwner)
@@ -163,6 +171,9 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 			Uname: newOwnerName,
 			Name:  repo.Name,
 		}
+	}
+	if err := namespace.ClaimRepoName(ctx, newOwner.ID, 0, repo.Name); err != nil {
+		return err
 	}
 
 	oldOwner := repo.Owner
@@ -385,6 +396,17 @@ func changeRepositoryName(ctx context.Context, repo *repo_model.Repository, newR
 		return err
 	}
 
+	release, err := namespace.Lock(ctx, repo.OwnerID)
+	if err != nil {
+		return err
+	}
+	defer release()
+	cur, err := repo_model.GetRepositoryByID(ctx, repo.ID) // the repository may have moved to another group while waiting for the lock
+	if err != nil {
+		return err
+	}
+	repo.GroupID, repo.GroupPath = cur.GroupID, cur.GroupPath
+
 	has, err := isRepositoryModelOrDirExist(ctx, repo.Owner, newLowerName)
 	if err != nil {
 		return fmt.Errorf("IsRepositoryExist: %w", err)
@@ -393,6 +415,9 @@ func changeRepositoryName(ctx context.Context, repo *repo_model.Repository, newR
 			Uname: repo.OwnerName,
 			Name:  newLowerName,
 		}
+	}
+	if err = namespace.CheckRepoName(ctx, repo.OwnerID, repo.GroupID, newRepoName); err != nil {
+		return err
 	}
 
 	newCodeRepo := gitrepo.CodeRepoByName(repo.OwnerName, newLowerName)
@@ -408,6 +433,9 @@ func changeRepositoryName(ctx context.Context, repo *repo_model.Repository, newR
 	}
 
 	return db.WithTx(ctx, func(ctx context.Context) error {
+		if err := namespace.ClaimRepoName(ctx, repo.OwnerID, repo.GroupID, newRepoName); err != nil {
+			return err
+		}
 		if _, err := db.GetEngine(ctx).ID(repo.ID).Cols("name", "lower_name").NoAutoTime().
 			Update(&repo_model.Repository{Name: newRepoName, LowerName: newLowerName}); err != nil {
 			return err
@@ -466,6 +494,12 @@ func StartRepositoryTransfer(ctx context.Context, doer, newOwner *user_model.Use
 	var isDirectTransfer bool
 	oldOwner := repo.Owner
 
+	releaseNamespace, err := namespace.Lock(ctx, repo.OwnerID, newOwner.ID)
+	if err != nil {
+		return err
+	}
+	defer releaseNamespace()
+
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		// Admin is always allowed to transfer || user transfer repo back to his account,
 		// then it will transfer directly without acceptance.
@@ -511,6 +545,7 @@ func StartRepositoryTransfer(ctx context.Context, doer, newOwner *user_model.Use
 	}); err != nil {
 		return err
 	}
+	releaseNamespace()
 
 	if isDirectTransfer {
 		notify_service.TransferRepository(ctx, doer, repo, oldOwner)

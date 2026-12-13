@@ -31,6 +31,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/templates/vars"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/namespace"
 )
 
 // CreateRepoOptions contains the create repository options
@@ -233,7 +234,7 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 	}
 
 	// 1 - create the repository database operations first
-	err := db.WithTx(ctx, func(ctx context.Context) error {
+	err := createRepositoryInDBLocked(ctx, owner.ID, func(ctx context.Context) error {
 		return createRepositoryInDB(ctx, doer, owner, repo, false)
 	})
 	if err != nil {
@@ -314,6 +315,16 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 	return repo, nil
 }
 
+// createRepositoryInDBLocked runs f, which creates a repository of the owner, in a transaction under the owner's namespace lock
+func createRepositoryInDBLocked(ctx context.Context, ownerID int64, f func(ctx context.Context) error) error {
+	release, err := namespace.Lock(ctx, ownerID)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return db.WithTx(ctx, f)
+}
+
 // createRepositoryInDB creates a repository for the user/organization.
 func createRepositoryInDB(ctx context.Context, doer, u *user_model.User, repo *repo_model.Repository, isFork bool) (err error) {
 	if err = repo_model.IsUsableRepoName(repo.Name); err != nil {
@@ -328,6 +339,9 @@ func createRepositoryInDB(ctx context.Context, doer, u *user_model.User, repo *r
 			Uname: u.Name,
 			Name:  repo.Name,
 		}
+	}
+	if err = namespace.ClaimRepoName(ctx, u.ID, repo.GroupID, repo.Name); err != nil {
+		return err
 	}
 
 	if err = db.Insert(ctx, repo); err != nil {
