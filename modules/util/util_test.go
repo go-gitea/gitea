@@ -156,3 +156,18 @@ func TestPathEscapeSegments(t *testing.T) {
 	assert.Equal(t, "a/b%20c", PathEscapeSegments("a/b c"))
 	assert.Equal(t, "a/b+c", PathEscapeSegments("a/b+c"))
 }
+
+func TestToInt64UnsignedBounds(t *testing.T) {
+	const max = uint64(1<<63 - 1)
+	got, err := ToInt64(max)
+	assert.NoError(t, err)
+	assert.Equal(t, int64(max), got)
+	_, err = ToInt64(max + 1)
+	assert.Error(t, err)
+	_, err = ToInt64(^uint64(0))
+	assert.Error(t, err)
+	if uint64(^uint(0)) > max {
+		_, err = ToInt64(^uint(0))
+		assert.Error(t, err)
+	}
+}
