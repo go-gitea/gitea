@@ -168,6 +168,10 @@ func (prInfo *pullRequestViewInfo) setTemplateDataMergeTarget(ctx *context.Conte
 			headBranchLink = pull.GetHeadBranchLink(ctx)
 		}
 	}
+	if target := pull.SyncedForkHeadTarget(ctx); target != "" {
+		prInfo.headTarget, headBranchLink = target, ""
+		ctx.Data["HeadTarget"] = target
+	}
 	ctx.Data["HeadBranchLink"] = headBranchLink
 	ctx.Data["BaseBranchLink"] = pull.GetBaseBranchLink(ctx)
 }

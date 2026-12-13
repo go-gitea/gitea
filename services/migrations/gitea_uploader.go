@@ -183,43 +183,48 @@ func (g *GiteaLocalUploader) CreateTopics(ctx context.Context, topics ...string)
 }
 
 // CreateMilestones creates milestones
+// milestoneFromSource converts a source milestone, filling in the dates it lacks
+func (g *GiteaLocalUploader) milestoneFromSource(milestone *base.Milestone) *issues_model.Milestone {
+	var deadline timeutil.TimeStamp
+	if milestone.Deadline != nil {
+		deadline = timeutil.TimeStamp(milestone.Deadline.Unix())
+	}
+	if deadline == 0 {
+		deadline = timeutil.TimeStamp(time.Date(9999, 1, 1, 0, 0, 0, 0, setting.DefaultUILocation).Unix())
+	}
+
+	if milestone.Created.IsZero() {
+		if milestone.Updated != nil {
+			milestone.Created = *milestone.Updated
+		} else if milestone.Deadline != nil {
+			milestone.Created = *milestone.Deadline
+		} else {
+			milestone.Created = time.Now()
+		}
+	}
+	if milestone.Updated == nil || milestone.Updated.IsZero() {
+		milestone.Updated = &milestone.Created
+	}
+
+	ms := issues_model.Milestone{
+		RepoID:       g.repo.ID,
+		Name:         milestone.Title,
+		Content:      milestone.Description,
+		IsClosed:     milestone.State == "closed",
+		CreatedUnix:  timeutil.TimeStamp(milestone.Created.Unix()),
+		UpdatedUnix:  timeutil.TimeStamp(milestone.Updated.Unix()),
+		DeadlineUnix: deadline,
+	}
+	if ms.IsClosed && milestone.Closed != nil {
+		ms.ClosedDateUnix = timeutil.TimeStamp(milestone.Closed.Unix())
+	}
+	return &ms
+}
+
 func (g *GiteaLocalUploader) CreateMilestones(ctx context.Context, milestones ...*base.Milestone) error {
 	mss := make([]*issues_model.Milestone, 0, len(milestones))
 	for _, milestone := range milestones {
-		var deadline timeutil.TimeStamp
-		if milestone.Deadline != nil {
-			deadline = timeutil.TimeStamp(milestone.Deadline.Unix())
-		}
-		if deadline == 0 {
-			deadline = timeutil.TimeStamp(time.Date(9999, 1, 1, 0, 0, 0, 0, setting.DefaultUILocation).Unix())
-		}
-
-		if milestone.Created.IsZero() {
-			if milestone.Updated != nil {
-				milestone.Created = *milestone.Updated
-			} else if milestone.Deadline != nil {
-				milestone.Created = *milestone.Deadline
-			} else {
-				milestone.Created = time.Now()
-			}
-		}
-		if milestone.Updated == nil || milestone.Updated.IsZero() {
-			milestone.Updated = &milestone.Created
-		}
-
-		ms := issues_model.Milestone{
-			RepoID:       g.repo.ID,
-			Name:         milestone.Title,
-			Content:      milestone.Description,
-			IsClosed:     milestone.State == "closed",
-			CreatedUnix:  timeutil.TimeStamp(milestone.Created.Unix()),
-			UpdatedUnix:  timeutil.TimeStamp(milestone.Updated.Unix()),
-			DeadlineUnix: deadline,
-		}
-		if ms.IsClosed && milestone.Closed != nil {
-			ms.ClosedDateUnix = timeutil.TimeStamp(milestone.Closed.Unix())
-		}
-		mss = append(mss, &ms)
+		mss = append(mss, g.milestoneFromSource(milestone))
 	}
 
 	err := issues_model.InsertMilestones(ctx, mss...)
@@ -554,6 +559,35 @@ func (g *GiteaLocalUploader) refreshLabel(ctx context.Context, lb *issues_model.
 	}
 	lb.Color, lb.Description = color, l.Description
 	return issues_model.UpdateLabel(ctx, lb)
+}
+
+// PatchMilestones updates the synced milestones in place, matched on their title, and creates the new ones.
+// A sync creates a milestone by title alone when an issue names it, so this fills in its state and dates.
+func (g *GiteaLocalUploader) PatchMilestones(ctx context.Context, milestones ...*base.Milestone) error {
+	var created []*issues_model.Milestone
+	for _, milestone := range milestones {
+		ms := g.milestoneFromSource(milestone)
+		id, ok := g.milestones[ms.Name]
+		if !ok {
+			created = append(created, ms)
+			continue
+		}
+		if _, err := db.GetEngine(ctx).ID(id).NoAutoTime().
+			Cols("content", "is_closed", "closed_date_unix", "deadline_unix", "created_unix", "updated_unix").
+			Update(ms); err != nil {
+			return err
+		}
+	}
+	if len(created) == 0 {
+		return nil
+	}
+	if err := issues_model.InsertMilestones(ctx, created...); err != nil {
+		return err
+	}
+	for _, ms := range created {
+		g.milestones[ms.Name] = ms.ID
+	}
+	return nil
 }
 
 // ensureMilestone resolves a milestone id by title, creating it in sync mode

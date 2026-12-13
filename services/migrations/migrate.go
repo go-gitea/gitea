@@ -514,6 +514,19 @@ func syncRepository(ctx context.Context, downloader base.Downloader, uploader ba
 		messenger = base.NilMessenger
 	}
 
+	// milestones first, so issues and pull requests resolve to them rather than to title-only placeholders
+	if opts.Issues || opts.PullRequests {
+		milestones, err := downloader.GetMilestones(ctx)
+		if err != nil {
+			if !base.IsErrNotSupported(err) {
+				return err
+			}
+			log.Warn("syncing milestones is not supported, ignored")
+		} else if err := uploader.PatchMilestones(ctx, milestones...); err != nil {
+			return err
+		}
+	}
+
 	if opts.SyncTopics {
 		// the full list every time: SaveTopics replaces the set, so removed topics go too
 		topics, err := downloader.GetTopics(ctx)

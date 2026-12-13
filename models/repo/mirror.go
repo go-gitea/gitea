@@ -59,7 +59,9 @@ func (m *Mirror) SyncsMetadata() bool {
 	return m.SyncIssues || m.SyncPullRequests || m.SyncTopics
 }
 
-// SyncsIssuesOrPulls reports whether this mirror's issues and pull requests are read-only
+// SyncsIssuesOrPulls reports whether this mirror's issues and pull requests are read-only. Either stream locks
+// both: a mirror reflects its source, and issues and pull requests share one index space, so a local issue
+// would be overwritten by the pull request the sync later stores under the same number.
 func (m *Mirror) SyncsIssuesOrPulls() bool {
 	return m.SyncIssues || m.SyncPullRequests
 }

@@ -6,6 +6,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -17,6 +18,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/tests"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -76,6 +78,21 @@ func TestReadOnlyMirrorRejectsIssueWrites(t *testing.T) {
 		files := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/%s/%s/pulls/3/files", owner.Name, repo.Name)), http.StatusOK).Body)
 		assert.Positive(t, files.doc.Find(".viewed-file-form").Length(), "the Viewed checkbox stays on mirrored pull requests")
 		assert.Zero(t, files.doc.Find(".review-box-button").Length(), "no review on a mirrored pull request")
+
+		// a pull request synced from a fork shows its owner:branch, not the mirror's own branch of that name
+		_, err := db.GetEngine(t.Context()).ID(repo.ID).Cols("original_url").Update(&repo_model.Repository{OriginalURL: "https://github.com/upstream-owner/repo1"})
+		require.NoError(t, err)
+		_, err = db.GetEngine(t.Context()).Where("issue_id = ?", 3).Cols("head_repo_owner").Update(&issues_model.PullRequest{HeadRepoOwner: "alice"})
+		require.NoError(t, err)
+		list := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/%s/%s/pulls", owner.Name, repo.Name)), http.StatusOK).Body)
+		forkHead := list.doc.Find(".branch").FilterFunction(func(_ int, s *goquery.Selection) bool {
+			return strings.Contains(s.Text(), "alice:branch2")
+		})
+		assert.Equal(t, 1, forkHead.Length())
+		assert.Zero(t, forkHead.Find("a").Length(), "no link to the mirror's own branch2")
+		view := session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/%s/%s/pulls/3", owner.Name, repo.Name)), http.StatusOK).Body.String()
+		assert.Contains(t, view, "alice:branch2")
+		assert.NotContains(t, view, fmt.Sprintf(`href="/%s/%s/src/branch/branch2"`, owner.Name, repo.Name))
 	})
 
 	t.Run("TopicsEditableWithoutSyncTopics", func(t *testing.T) {

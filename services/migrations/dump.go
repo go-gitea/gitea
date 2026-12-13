@@ -352,6 +352,11 @@ func (g *RepositoryDumper) SyncBranches(ctx context.Context) error {
 	return nil
 }
 
+// PatchMilestones is not supported: a dump is one-shot, it has nothing to update
+func (g *RepositoryDumper) PatchMilestones(_ context.Context, _ ...*base.Milestone) error {
+	return base.ErrNotSupported{Entity: "PatchMilestones"}
+}
+
 // PatchIssues is not supported: a dump is one-shot, it has nothing to update
 func (g *RepositoryDumper) PatchIssues(_ context.Context, _ ...*base.Issue) error {
 	return base.ErrNotSupported{Entity: "PatchIssues"}

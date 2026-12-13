@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -754,6 +755,25 @@ func (pr *PullRequest) GetHeadBranchLink(ctx context.Context) string {
 		return ""
 	}
 	return pr.HeadRepo.Link() + "/src/branch/" + util.PathEscapeSegments(pr.HeadBranch)
+}
+
+// SyncedForkHeadTarget returns "owner:branch" for a pull request a metadata mirror synced from a fork whose
+// branch it does not hold, so it is not shown as (or linked to) the mirror's own branch of that name; else ""
+func (pr *PullRequest) SyncedForkHeadTarget(ctx context.Context) string {
+	if pr.HeadRepoOwner == "" || strings.HasPrefix(pr.HeadBranch, pr.HeadRepoOwner+"/") {
+		return "" // not synced from a fork, or its branch was fetched as owner/branch
+	}
+	if err := pr.LoadBaseRepo(ctx); err != nil {
+		log.Error("LoadBaseRepo: %v", err)
+		return ""
+	}
+	// the remote's own branches have the source repository's owner
+	if u, err := url.Parse(pr.BaseRepo.OriginalURL); err == nil {
+		if owner, _, _ := strings.Cut(strings.Trim(u.Path, "/"), "/"); strings.EqualFold(owner, pr.HeadRepoOwner) {
+			return ""
+		}
+	}
+	return pr.HeadRepoOwner + ":" + pr.HeadBranch
 }
 
 // UpdateAllowEdits update if PR can be edited from maintainers

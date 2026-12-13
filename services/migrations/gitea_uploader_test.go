@@ -415,10 +415,11 @@ func TestGiteaUploadReviewCommentsWithoutHead(t *testing.T) {
 
 type syncTestDownloader struct {
 	base.NullDownloader
-	issues   []*base.Issue
-	prs      []*base.PullRequest
-	comments []*base.Comment
-	reviews  []*base.Review
+	issues     []*base.Issue
+	prs        []*base.PullRequest
+	comments   []*base.Comment
+	reviews    []*base.Review
+	milestones []*base.Milestone
 
 	failCommentsOf int64                // GetNewComments fails once for this pull request, to stop a sync midway
 	fetched        []int64              // pull request numbers in the order they were fetched
@@ -427,6 +428,10 @@ type syncTestDownloader struct {
 }
 
 func (d *syncTestDownloader) SupportSyncing() bool { return true }
+
+func (d *syncTestDownloader) GetMilestones(_ context.Context) ([]*base.Milestone, error) {
+	return d.milestones, nil
+}
 
 func (d *syncTestDownloader) GetTopics(context.Context) ([]string, error) { return d.topics, nil }
 
@@ -874,6 +879,43 @@ func TestSyncRefreshesLabelColorAndDescription(t *testing.T) {
 	_, err = uploader.ensureLabels(ctx, []*base.Label{{Name: "label1", Color: "445566", Description: "ignored"}})
 	require.NoError(t, err)
 	assert.Equal(t, "#112233", unittest.AssertExistsAndLoadBean(t, &issues_model.Label{ID: 1}).Color)
+}
+
+func TestSyncFillsInMilestones(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	uploader := NewGiteaLocalUploader(ctx, doer, "user2", repo.Name)
+	uploader.repo = repo
+	uploader.syncMode = true
+	require.NoError(t, uploader.loadExistingLabelsAndMilestones(ctx))
+
+	// an issue named the milestone before the sync knew it: a title-only, open placeholder
+	placeholderID, err := uploader.ensureMilestone(ctx, "1.20.0")
+	require.NoError(t, err)
+
+	created := time.Date(2023, 1, 2, 0, 0, 0, 0, time.UTC)
+	due := time.Date(2023, 6, 1, 0, 0, 0, 0, time.UTC)
+	closed := time.Date(2023, 6, 20, 0, 0, 0, 0, time.UTC)
+	downloader := &syncTestDownloader{milestones: []*base.Milestone{
+		{Title: "1.20.0", Description: "the 1.20 release", State: "closed", Created: created, Deadline: &due, Closed: &closed},
+		{Title: "1.26.0", Description: "next", State: "open", Created: created},
+	}}
+	opts := base.MigrateOptions{Issues: true}
+	for range 2 { // a second sync updates in place, nothing is duplicated
+		require.NoError(t, syncRepository(ctx, downloader, uploader, opts, nil, syncWatermarks{}))
+	}
+
+	ms := unittest.AssertExistsAndLoadBean(t, &issues_model.Milestone{ID: placeholderID})
+	assert.True(t, ms.IsClosed)
+	assert.Equal(t, "the 1.20 release", ms.Content)
+	assert.Equal(t, timeutil.TimeStamp(due.Unix()), ms.DeadlineUnix)
+	assert.Equal(t, timeutil.TimeStamp(closed.Unix()), ms.ClosedDateUnix)
+	assert.Equal(t, 1, unittest.GetCount(t, &issues_model.Milestone{RepoID: repo.ID, Name: "1.20.0"}))
+	next := unittest.AssertExistsAndLoadBean(t, &issues_model.Milestone{RepoID: repo.ID, Name: "1.26.0"})
+	assert.False(t, next.IsClosed)
+	assert.Equal(t, 1, unittest.GetCount(t, &issues_model.Milestone{RepoID: repo.ID, Name: "1.26.0"}))
 }
 
 func repoTopicNames(t *testing.T, repoID int64) []string {

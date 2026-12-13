@@ -501,3 +501,17 @@ func testCodeOwnerSectionsAndAnnotations(t *testing.T) {
 	assert.True(t, match(rules[0], "file#name"))
 	assert.False(t, rules[0].ReviewRequest.Value())
 }
+
+func TestSyncedForkHeadTarget(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+	_, err := db.GetEngine(t.Context()).ID(1).Cols("original_url").Update(&repo_model.Repository{OriginalURL: "https://github.com/go-gitea/gitea"})
+	assert.NoError(t, err)
+	target := func(owner, branch string) string {
+		return (&issues_model.PullRequest{BaseRepoID: 1, HeadRepoOwner: owner, HeadBranch: branch}).SyncedForkHeadTarget(t.Context())
+	}
+	assert.Equal(t, "alice:main", target("alice", "main"), "a fork's branch is not the mirror's own")
+	assert.Empty(t, target("go-gitea", "feature"), "the source repository's own branch")
+	assert.Empty(t, target("Go-Gitea", "feature"), "owner names compare case-insensitively")
+	assert.Empty(t, target("alice", "alice/main"), "fetched as owner/branch, a real branch of the mirror")
+	assert.Empty(t, target("", "main"), "not synced by a metadata mirror")
+}

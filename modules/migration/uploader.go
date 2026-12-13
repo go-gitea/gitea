@@ -20,6 +20,8 @@ type Uploader interface {
 	CreateComments(ctx context.Context, comments ...*Comment) error
 	CreatePullRequests(ctx context.Context, prs ...*PullRequest) error
 	CreateReviews(ctx context.Context, reviews ...*Review) error
+	// PatchMilestones upserts milestones, matched on their title
+	PatchMilestones(ctx context.Context, milestones ...*Milestone) error
 	// PatchIssues upserts issues: existing issues, matched on their index,
 	// are updated in place and new ones are created
 	PatchIssues(ctx context.Context, issues ...*Issue) error
