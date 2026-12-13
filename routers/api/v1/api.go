@@ -1800,6 +1800,17 @@ func Routes() *web.Router {
 				m.Post("", reqOrgOwnership(), bind(api.CreateTeamOption{}), org.CreateTeam)
 				m.Get("/search", org.SearchTeam)
 			}, reqToken(), reqOrgMembership())
+			m.Group("/groups", func() {
+				m.Combo("").Get(org.ListGroups).
+					Post(reqToken(), rejectPublicOnly(), bind(api.CreateOrgGroupOption{}), org.CreateGroup)
+				m.Group("/{id}", func() {
+					m.Combo("").Get(org.GetGroup).
+						Patch(reqToken(), rejectPublicOnly(), bind(api.EditOrgGroupOption{}), org.EditGroup).
+						Delete(reqToken(), rejectPublicOnly(), org.DeleteGroup)
+					m.Get("/groups", org.ListSubgroups)
+					m.Get("/repos", org.ListGroupRepos)
+				})
+			}, reqOrgVisible())
 			m.Group("/projects", func() {
 				addProjectRoutes(m, reqToken(), reqProjectsUnitAccess(perm.AccessModeWrite))
 			}, reqProjectsUnitAccess(perm.AccessModeRead), tokenRequiresScopes(auth_model.AccessTokenScopeCategoryIssue))

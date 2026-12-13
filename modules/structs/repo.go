@@ -182,6 +182,8 @@ type CreateRepoOption struct {
 	TrustModel string `json:"trust_model"`
 	// ObjectFormatName of the underlying git repository, empty string for default (sha1)
 	ObjectFormatName ObjectFormatName `json:"object_format_name" binding:"MaxSize(6)"`
+	// the organization group to create the repository in, 0 or omitted for the top level
+	GroupID int64 `json:"group_id"`
 }
 
 // EditRepoOption options when editing a repository's properties
@@ -190,6 +192,8 @@ type EditRepoOption struct {
 	// name of the repository
 	// unique: true
 	Name *string `json:"name,omitempty" binding:"AlphaDashDot;MaxSize(100)"`
+	// moves the repository to another group of its organization, 0 for the top level
+	GroupID *int64 `json:"group_id,omitempty"`
 	// a short description of the repository.
 	Description *string `json:"description,omitempty" binding:"MaxSize(2048)"`
 	// a URL with more information about the repository.

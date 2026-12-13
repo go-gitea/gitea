@@ -113,6 +113,27 @@ func prepareDoerCreateRepoInOrg(ctx *context.APIContext, orgName string) *organi
 	return org
 }
 
+// prepareDoerCreateRepoInOrgGroup returns the organization for creating a repository in one of its groups,
+// leaving the check of the group to the repository service
+func prepareDoerCreateRepoInOrgGroup(ctx *context.APIContext, orgName string) *organization.Organization {
+	org, err := organization.GetOrgByName(ctx, orgName)
+	if errors.Is(err, util.ErrNotExist) || err == nil && !organization.HasOrgOrUserVisible(ctx, org.AsUser(), ctx.Doer) {
+		ctx.APIErrorNotFound()
+		return nil
+	} else if err != nil {
+		ctx.APIErrorInternal(err)
+		return nil
+	}
+	if ok, err := organization.CanCreateOrgRepo(ctx, org.ID, ctx.Doer.ID); err != nil {
+		ctx.APIErrorInternal(err)
+		return nil
+	} else if !ok && !ctx.Doer.IsAdmin {
+		ctx.APIError(http.StatusForbidden, "User is not allowed to create repositories in this organization.")
+		return nil
+	}
+	return org
+}
+
 // CreateFork create a fork of a repo
 func CreateFork(ctx *context.APIContext) {
 	// swagger:operation POST /repos/{owner}/{repo}/forks repository createFork
