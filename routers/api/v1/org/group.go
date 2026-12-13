@@ -242,12 +242,7 @@ func CreateGroup(ctx *context.APIContext) {
 		groupAPIError(ctx, err)
 		return
 	}
-	tree, err := organization.LoadGroupTree(ctx, ctx.Org.Organization.ID)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	ctx.JSON(http.StatusCreated, convert.ToOrgGroup(ctx, ctx.Org.Organization, tree, tree.Get(group.ID)))
+	writeReloadedGroup(ctx, http.StatusCreated, group.ID)
 }
 
 // EditGroup updates or moves a group
@@ -325,12 +320,7 @@ func EditGroup(ctx *context.APIContext) {
 			return
 		}
 	}
-	tree, err := organization.LoadGroupTree(ctx, ctx.Org.Organization.ID)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	ctx.JSON(http.StatusOK, convert.ToOrgGroup(ctx, ctx.Org.Organization, tree, tree.Get(group.ID)))
+	writeReloadedGroup(ctx, http.StatusOK, group.ID)
 }
 
 // DeleteGroup deletes an empty group
@@ -432,4 +422,19 @@ func ListGroupRepos(ctx *context.APIContext) {
 	ctx.SetLinkHeader(count, opts.PageSize)
 	ctx.SetTotalCountHeader(count)
 	ctx.JSON(http.StatusOK, apiRepos)
+}
+
+// writeReloadedGroup answers from a fresh tree, since the change may have moved the group or another request deleted it meanwhile
+func writeReloadedGroup(ctx *context.APIContext, status int, groupID int64) {
+	tree, err := organization.LoadGroupTree(ctx, ctx.Org.Organization.ID)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	group := tree.Get(groupID)
+	if group == nil {
+		ctx.APIErrorNotFound()
+		return
+	}
+	ctx.JSON(status, convert.ToOrgGroup(ctx, ctx.Org.Organization, tree, group))
 }
