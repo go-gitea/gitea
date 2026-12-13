@@ -572,6 +572,11 @@ func (grant *OAuth2Grant) IncreaseCounter(ctx context.Context) error {
 	return nil
 }
 
+func (grant *OAuth2Grant) RevokeRefreshTokens(ctx context.Context) error {
+	_, err := db.GetEngine(ctx).ID(grant.ID).Incr("counter").Update(new(OAuth2Grant))
+	return err
+}
+
 // ScopeContains returns true if the grant scope contains the specified scope
 func (grant *OAuth2Grant) ScopeContains(scope string) bool {
 	return slices.Contains(strings.Split(grant.Scope, " "), scope)
