@@ -6,7 +6,9 @@ package user
 import (
 	"net/http"
 
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/context"
@@ -44,6 +46,11 @@ func UpdateUserSettings(ctx *context.APIContext) {
 	//     "$ref": "#/responses/UserSettings"
 
 	form := web.GetForm[*api.UserSettingsOptions](ctx)
+
+	if form.FullName != nil && *form.FullName != ctx.Doer.FullName && user_model.IsFeatureDisabledWithLoginType(ctx.Doer, setting.UserFeatureChangeFullName) {
+		ctx.APIError(http.StatusForbidden, "changing full name is disabled")
+		return
+	}
 
 	opts := &user_service.UpdateOptions{
 		FullName:            optional.FromPtr(form.FullName),
