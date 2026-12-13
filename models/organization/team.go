@@ -88,6 +88,9 @@ type Team struct {
 	// All repos in the org are included in this team automatically
 	IncludesAllRepositories bool `xorm:"NOT NULL DEFAULT false"`
 
+	// The repos in the team's groups (TeamGroup) and their subgroups are included in this team automatically
+	IsGroupScoped bool `xorm:"NOT NULL DEFAULT false"`
+
 	// Any user with CanCreateOrgRepo permission can create a repository in the organization, regardless of team membership.
 	// And the user will become the repo's admin (via collaborator) after the creation.
 	CanCreateOrgRepo bool `xorm:"NOT NULL DEFAULT false"`
@@ -136,6 +139,7 @@ func init() {
 	db.RegisterModel(new(TeamRepo))
 	db.RegisterModel(new(TeamUnit))
 	db.RegisterModel(new(TeamInvite))
+	db.RegisterModel(new(TeamGroup))
 }
 
 func (t *Team) LogString() string {

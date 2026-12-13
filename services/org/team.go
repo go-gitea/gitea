@@ -111,8 +111,14 @@ func UpdateTeam(ctx context.Context, t *organization.Team, authChanged, includeA
 	if err = db.WithTx(ctx, func(ctx context.Context) error {
 		t.LowerName = strings.ToLower(t.Name)
 		sess := db.GetEngine(ctx)
+		if t.IncludesAllRepositories && t.IsGroupScoped {
+			t.IsGroupScoped = false
+			if err := organization.SetTeamGroups(ctx, t, nil); err != nil {
+				return err
+			}
+		}
 		if _, err = sess.ID(t.ID).Cols("name", "lower_name", "description",
-			"can_create_org_repo", "authorize", "includes_all_repositories", "visibility").Update(t); err != nil {
+			"can_create_org_repo", "authorize", "includes_all_repositories", "is_group_scoped", "visibility").Update(t); err != nil {
 			return fmt.Errorf("update: %w", err)
 		}
 
@@ -202,6 +208,7 @@ func DeleteTeam(ctx context.Context, t *organization.Team) error {
 			&organization.TeamUser{OrgID: t.OrgID, TeamID: t.ID},
 			&organization.TeamUnit{TeamID: t.ID},
 			&organization.TeamInvite{TeamID: t.ID},
+			&organization.TeamGroup{TeamID: t.ID},
 			&issues_model.Review{Type: issues_model.ReviewTypeRequest, ReviewerTeamID: t.ID}, // batch delete the binding relationship between team and PR (request review from team)
 		); err != nil {
 			return err
@@ -375,4 +382,46 @@ func RemoveTeamMember(ctx context.Context, team *organization.Team, user *user_m
 	recordTeamMemberAudit(ctx, audit_model.OrganizationTeamMemberRemove, team, user)
 
 	return nil
+}
+
+// SetTeamGroupScope scopes the team to the repositories in the groups and their subgroups, now and in the future.
+// An empty list scopes it to no repositories.
+func SetTeamGroupScope(ctx context.Context, t *organization.Team, groupIDs []int64) error {
+	if t.IsOwnerTeam() {
+		return util.NewInvalidArgumentErrorf("the owners team includes all repositories")
+	}
+	for _, id := range groupIDs {
+		if _, err := organization.GetGroupByID(ctx, t.OrgID, id); err != nil {
+			return err
+		}
+	}
+	err := db.WithTx(ctx, func(ctx context.Context) error {
+		t.IsGroupScoped, t.IncludesAllRepositories = true, false
+		if _, err := db.GetEngine(ctx).ID(t.ID).Cols("is_group_scoped", "includes_all_repositories").Update(t); err != nil {
+			return err
+		}
+		if err := organization.SetTeamGroups(ctx, t, groupIDs); err != nil {
+			return err
+		}
+		return repo_service.SyncGroupScopedTeams(ctx, t.OrgID, t)
+	})
+	if err != nil {
+		return err
+	}
+	recordTeamAudit(ctx, audit_model.OrganizationTeamUpdate, t, "team", t.Name)
+	return nil
+}
+
+// ClearTeamGroupScope turns a group-scoped team into one with specific repositories, keeping the repositories it has now
+func ClearTeamGroupScope(ctx context.Context, t *organization.Team) error {
+	if !t.IsGroupScoped {
+		return nil
+	}
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		t.IsGroupScoped = false
+		if _, err := db.GetEngine(ctx).ID(t.ID).Cols("is_group_scoped").Update(t); err != nil {
+			return err
+		}
+		return organization.SetTeamGroups(ctx, t, nil)
+	})
 }

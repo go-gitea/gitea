@@ -84,7 +84,8 @@ type groupQueryCounter struct {
 }
 
 func (c *groupQueryCounter) BeforeProcess(h *contexts.ContextHook) (context.Context, error) {
-	if c.enabled.Load() && strings.Contains(h.SQL, "org_group") {
+	// path resolution reads groups without teams; team queries that also check for groups are not routing costs
+	if c.enabled.Load() && strings.Contains(h.SQL, "org_group") && !strings.Contains(h.SQL, "team") {
 		c.n.Add(1)
 	}
 	return h.Ctx, nil
@@ -394,6 +395,17 @@ func TestOrgGroupReposUI(t *testing.T) {
 		assert.Contains(t, resp.Body.String(), `"name":"repo21"`)
 	})
 
+	t.Run("MigrateNeedsTopLevel", func(t *testing.T) {
+		creators := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 12}) // user28 can create repositories
+		require.NoError(t, org_service.SetTeamGroupScope(t.Context(), creators, []int64{1}))
+		groupCreator := loginUser(t, "user28")
+		groupCreator.MakeRequest(t, NewRequest(t, "GET", "/repo/create?org=3"), http.StatusOK)
+		groupCreator.MakeRequest(t, NewRequest(t, "GET", "/repo/migrate?org=3&service_type=1"), http.StatusForbidden)
+		groupCreator.MakeRequest(t, NewRequestWithValues(t, "POST", "/repo/migrate", map[string]string{
+			"clone_addr": "https://example.com/repo.git", "uid": "3", "repo_name": "migrated", "service": "1",
+		}), http.StatusForbidden)
+	})
+
 	t.Run("GroupLinksForTeamViewer", func(t *testing.T) {
 		repo3 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3}) // private
 		require.NoError(t, repo_model.SetRepositoryGroup(t.Context(), repo3, 3, "secret"))
@@ -407,6 +419,15 @@ func TestOrgGroupReposUI(t *testing.T) {
 		link, ok := NewHTMLParser(t, resp.Body).Find(`.item-title a[href="/org3/secret"]`).Attr("href")
 		require.True(t, ok, "a viewer with access to the repository gets a link to its private group")
 		viewer.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK)
+
+		scoped := &organization.Team{OrgID: 3, Name: "secret-scope", AccessMode: perm.AccessModeRead, Units: []*organization.TeamUnit{{OrgID: 3, Type: unit.TypeCode, AccessMode: perm.AccessModeRead}}}
+		require.NoError(t, org_service.NewTeam(t.Context(), scoped))
+		require.NoError(t, org_service.SetTeamGroupScope(t.Context(), scoped, []int64{3}))
+		require.NoError(t, org_service.AddTeamMember(t.Context(), scoped, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 8})))
+		scopedViewer := loginUser(t, "user8")
+		resp = scopedViewer.MakeRequest(t, NewRequest(t, "GET", "/explore/repos?q=repo3"), http.StatusOK)
+		assert.Equal(t, 1, NewHTMLParser(t, resp.Body).Find(`.item-title a[href="/org3/secret"]`).Length(), "a group-scoped team member gets the link too")
+		scopedViewer.MakeRequest(t, NewRequest(t, "GET", "/org3/secret"), http.StatusOK)
 
 		resp = MakeRequest(t, NewRequest(t, "GET", "/explore/repos?q=repo3"), http.StatusOK)
 		assert.NotContains(t, resp.Body.String(), "/org3/secret")

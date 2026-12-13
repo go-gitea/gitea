@@ -13,10 +13,11 @@
 		</h2>
 		{{if .Group.Description}}<div class="muted">{{.Group.Description}}</div>{{end}}
 	</div>
-	{{if .CanManageGroup}}
-		<div class="flex-text-block">
+	<div class="flex-text-block">
+		{{if .NewRepoLink}}<a class="ui primary button" href="{{.NewRepoLink}}">{{ctx.Locale.Tr "new_repo"}}</a>{{end}}
+		{{if .CanManageGroup}}
 			<a class="ui basic button" href="{{.NewSubgroupLink}}">{{ctx.Locale.Tr "org.group.new_subgroup"}}</a>
 			<a class="ui basic button" href="{{.GroupSettingsLink}}">{{svg "octicon-gear"}} {{ctx.Locale.Tr "org.group.settings"}}</a>
-		</div>
-	{{end}}
+		{{end}}
+	</div>
 </div>

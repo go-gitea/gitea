@@ -15,16 +15,19 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/namespace"
+	repo_service "gitea.dev/services/repository"
 
 	"xorm.io/builder"
 )
 
-// orgGroupProblems finds inconsistent organization groups. With autofix it only recomputes cached group paths
-// and drops redirects to missing groups; everything else changes access or names and is left to an admin.
+// orgGroupProblems finds inconsistent organization groups. With autofix it only recomputes cached group paths,
+// drops redirects to missing groups and resyncs group-scoped teams with their groups, which are the source of truth;
+// everything else changes access or names and is left to an admin.
 func orgGroupProblems(ctx context.Context, autofix bool) (problems []string, fixed int, err error) {
 	c := &orgGroupChecker{autofix: autofix, trees: map[int64]*organization.GroupTree{}}
-	for _, check := range []func(context.Context) error{c.checkGroups, c.checkRepos, c.checkTopLevelNames, c.checkRedirects} {
+	for _, check := range []func(context.Context) error{c.checkGroups, c.checkRepos, c.checkTopLevelNames, c.checkRedirects, c.checkTeamGroups, c.checkTeamGroupRepos} {
 		if err := check(ctx); err != nil {
 			return nil, 0, err
 		}
@@ -192,6 +195,89 @@ func (c *orgGroupChecker) dropRedirect(ctx context.Context, r *organization.Grou
 	return nil
 }
 
+func (c *orgGroupChecker) checkTeamGroups(ctx context.Context) error {
+	var teamGroups []*organization.TeamGroup
+	if err := db.GetEngine(ctx).Find(&teamGroups); err != nil {
+		return err
+	}
+	teamIDs := make([]int64, 0, len(teamGroups))
+	for _, tg := range teamGroups {
+		teamIDs = append(teamIDs, tg.TeamID)
+	}
+	teams := map[int64]*organization.Team{}
+	if err := db.GetEngine(ctx).In("id", teamIDs).Find(&teams); err != nil {
+		return err
+	}
+	for _, tg := range teamGroups {
+		team := teams[tg.TeamID]
+		switch tree := c.trees[tg.OrgID]; {
+		case team == nil || team.OrgID != tg.OrgID:
+			c.report("team group %d belongs to team %d, which does not exist in organization %d", tg.ID, tg.TeamID, tg.OrgID)
+		case !team.IsGroupScoped:
+			c.report("team %d has groups assigned but is not scoped to groups", team.ID)
+		case tree == nil || tree.Get(tg.GroupID) == nil:
+			c.report("team %d is scoped to group %d, which does not exist in organization %d", team.ID, tg.GroupID, tg.OrgID)
+		}
+	}
+	var mixedTeams []int64
+	if err := db.GetEngine(ctx).Table("team").Where("is_group_scoped = ? AND includes_all_repositories = ?", true, true).Cols("id").Find(&mixedTeams); err != nil {
+		return err
+	}
+	for _, id := range mixedTeams {
+		c.report("team %d is scoped to groups and also includes all repositories", id)
+	}
+	return nil
+}
+
+// checkTeamGroupRepos finds group-scoped teams whose repositories differ from those in their groups,
+// which concurrent changes of a team's groups and of repository places can leave behind
+func (c *orgGroupChecker) checkTeamGroupRepos(ctx context.Context) error {
+	repair := c.autofix && len(c.problems) == 0 // a resync changes access, so only on otherwise consistent data
+	var teams []*organization.Team
+	if err := db.GetEngine(ctx).Where("is_group_scoped = ?", true).OrderBy("id").Find(&teams); err != nil {
+		return err
+	}
+	for _, t := range teams {
+		tree := c.trees[t.OrgID]
+		if tree == nil {
+			tree = organization.NewGroupTree(nil)
+		}
+		scope, err := organization.LoadGroupScope(ctx, t, tree)
+		if err != nil {
+			return err
+		}
+		var want []int64
+		if len(scope) > 0 {
+			if err := db.GetEngine(ctx).Table("repository").Where(builder.Eq{"owner_id": t.OrgID}.And(builder.In("group_id", slices.Collect(maps.Keys(scope))))).Cols("id").Find(&want); err != nil {
+				return err
+			}
+		}
+		var have []int64
+		if err := db.GetEngine(ctx).Table("team_repo").Where("team_id = ?", t.ID).Cols("repo_id").Find(&have); err != nil {
+			return err
+		}
+		wantSet, haveSet := container.SetOf(want...), container.SetOf(have...)
+		missing, extra := 0, 0
+		for id := range wantSet {
+			missing += util.Iif(haveSet.Contains(id), 0, 1)
+		}
+		for id := range haveSet {
+			extra += util.Iif(wantSet.Contains(id), 0, 1)
+		}
+		switch {
+		case missing+extra == 0:
+		case !repair:
+			c.report("team %d lacks %d and has %d extra repositories for its groups", t.ID, missing, extra)
+		default:
+			if err := repo_service.SyncGroupScopedTeams(ctx, t.OrgID, t); err != nil {
+				return err
+			}
+			c.fixed++
+		}
+	}
+	return nil
+}
+
 func checkOrgGroups(ctx context.Context, logger log.Logger, autofix bool) error {
 	problems, fixed, err := orgGroupProblems(ctx, autofix)
 	if err != nil {
@@ -202,10 +288,10 @@ func checkOrgGroups(ctx context.Context, logger log.Logger, autofix bool) error 
 		logger.Warn("%s", p)
 	}
 	if fixed > 0 {
-		logger.Info("Fixed %d group paths and group redirects", fixed)
+		logger.Info("Fixed %d group paths, group redirects and group-scoped teams", fixed)
 	}
 	if len(problems) > 0 && !autofix {
-		logger.Warn("Found %d problems with organization groups; group paths and redirects can be fixed with --fix", len(problems))
+		logger.Warn("Found %d problems with organization groups; group paths, redirects and group-scoped teams can be fixed with --fix", len(problems))
 	}
 	return nil
 }

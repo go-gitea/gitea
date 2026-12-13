@@ -3063,6 +3063,7 @@
   "org.teams.add_all_repos_title": "Add all repositories",
   "org.teams.add_all_repos_desc": "This will add all the organization's repositories to the team.",
   "org.teams.add_nonexistent_repo": "The repository you're trying to add doesn't exist. Please create it first.",
+  "org.teams.group_scoped_repos": "The repositories of this team follow its groups and cannot be changed here.",
   "org.teams.add_duplicate_users": "User is already a team member.",
   "org.teams.repos.none": "No repositories could be accessed by this team.",
   "org.teams.members.none": "No members on this team.",

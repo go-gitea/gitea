@@ -298,6 +298,10 @@ func TeamsRepoAction(ctx *context.Context) {
 		err = repo_service.RemoveSpecifiedRepositoriesFromTeam(ctx, ctx.Org.Team)
 	}
 
+	if errors.Is(err, repo_service.ErrTeamGroupScoped) {
+		ctx.Flash.Error(ctx.Tr("org.teams.group_scoped_repos"))
+		err = nil
+	}
 	if err != nil {
 		log.Error("Action(%s): '%s' %v", ctx.PathParam("action"), ctx.Org.Team.Name, err)
 		ctx.ServerErrorAuto(err)

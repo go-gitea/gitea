@@ -443,6 +443,11 @@ func createRepositoryInDB(ctx context.Context, doer, u *user_model.User, repo *r
 				}
 			}
 		}
+		if repo.GroupID != 0 {
+			if err := syncGroupScopedTeamsForRepo(ctx, repo); err != nil {
+				return fmt.Errorf("syncGroupScopedTeamsForRepo: %w", err)
+			}
+		}
 
 		if !access_model.IsUserRepoAdmin(ctx, repo, doer) {
 			// Make creator repo admin if it wasn't assigned automatically

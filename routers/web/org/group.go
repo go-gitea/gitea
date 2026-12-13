@@ -5,6 +5,7 @@ package org
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
@@ -149,6 +151,19 @@ func GroupHome(ctx *context.Context) {
 	}
 	ctx.Data["PageIsViewRepositories"] = true
 	ctx.Data["Subgroups"] = p.visibleChildren(p.Group.ID)
+	if ctx.Doer != nil {
+		canCreateRepo := ctx.Doer.IsAdmin
+		if !canCreateRepo {
+			var err error
+			if canCreateRepo, err = organization.CanCreateRepoInGroup(ctx, p.Org.ID, p.Group.ID, ctx.Doer.ID); err != nil {
+				ctx.ServerErrorAuto(err)
+				return
+			}
+		}
+		if canCreateRepo {
+			ctx.Data["NewRepoLink"] = fmt.Sprintf("%s/repo/create?org=%d&group=%d", setting.AppSubURL, p.Org.ID, p.Group.ID)
+		}
+	}
 
 	page := max(ctx.FormInt("page"), 1)
 	repos, count, err := repo_model.SearchRepository(ctx, repo_model.SearchRepoOptions{
@@ -339,19 +354,29 @@ func SearchGroups(ctx *context.Context) {
 		FullPath string `json:"full_path"`
 	}
 	purpose := ctx.FormString("for")
+	var coverage *organization.GroupCoverage // loaded once, as a picker may check every group
 	allowed := func(groupID int64) (bool, error) {
-		switch purpose {
-		case "manage":
+		switch {
+		case purpose == "manage" && (groupID == 0 || user_model.DoerIsSiteAdminFullAccess(ctx.Doer)):
 			return org_service.CanDoerManageGroup(ctx, ctx.Doer, p.Org, groupID)
-		case "create-repo":
-			if ctx.Doer == nil {
-				return false, nil
-			} else if ctx.Doer.IsAdmin {
-				return true, nil
-			}
-			return organization.CanCreateRepoInGroup(ctx, p.Org.ID, groupID, ctx.Doer.ID)
+		case purpose == "manage" && !user_model.DoerCanViewPrivate(ctx.Doer):
+			return false, nil
+		case purpose == "create-repo" && ctx.Doer == nil:
+			return false, nil
+		case purpose == "create-repo" && ctx.Doer.IsAdmin:
+			return true, nil
+		case purpose == "create-repo" && groupID == 0:
+			return organization.CanCreateRepoInGroup(ctx, p.Org.ID, 0, ctx.Doer.ID)
+		case purpose != "manage" && purpose != "create-repo":
+			return true, nil
 		}
-		return true, nil
+		if coverage == nil {
+			var err error
+			if coverage, err = organization.LoadGroupCoverage(ctx, p.Org.ID, ctx.Doer.ID, p.Tree); err != nil {
+				return false, err
+			}
+		}
+		return util.Iif(purpose == "manage", coverage.CanManage(groupID), coverage.CanCreateRepoIn(groupID)), nil
 	}
 	results := make([]result, 0, 20)
 	if purpose != "" && keyword == "" {

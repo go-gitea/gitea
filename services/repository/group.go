@@ -119,7 +119,10 @@ func moveRepositoryToGroup(ctx context.Context, repo *repo_model.Repository, gro
 			}
 		}
 		groupPath = tree.Path(groupID)
-		return repo_model.SetRepositoryGroup(ctx, repo, groupID, groupPath)
+		if err := repo_model.SetRepositoryGroup(ctx, repo, groupID, groupPath); err != nil {
+			return err
+		}
+		return syncGroupScopedTeamsForRepo(ctx, repo)
 	})
 	if err != nil {
 		return err

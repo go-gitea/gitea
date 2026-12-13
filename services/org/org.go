@@ -40,6 +40,7 @@ func deleteOrganization(ctx context.Context, org *org_model.Organization) error 
 		&org_model.TeamInvite{OrgID: org.ID},
 		&org_model.Group{OwnerID: org.ID},
 		&org_model.GroupRedirect{OwnerID: org.ID},
+		&org_model.TeamGroup{OrgID: org.ID},
 		&secret_model.Secret{OwnerID: org.ID},
 		&user_model.Blocking{BlockerID: org.ID},
 		&actions_model.ActionRunner{OwnerID: org.ID},

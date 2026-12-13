@@ -17,6 +17,7 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/namespace"
+	repo_service "gitea.dev/services/repository"
 )
 
 var (
@@ -313,6 +314,9 @@ func moveGroup(ctx context.Context, group *organization.Group, newParentID int64
 		if err := updateGroupPaths(ctx, group.OwnerID, group.ID); err != nil {
 			return err
 		}
+		if err := repo_service.SyncGroupScopedTeams(ctx, group.OwnerID, nil); err != nil { // the subtree may now be covered by other teams
+			return err
+		}
 		if tree, err = organization.LoadGroupTree(ctx, group.OwnerID); err != nil {
 			return err
 		}
@@ -361,6 +365,9 @@ func deleteGroup(ctx context.Context, group *organization.Group, authorize func(
 			return ErrGroupNotEmpty
 		}
 		if err := organization.DeleteGroupRedirectsTo(ctx, group.ID); err != nil {
+			return err
+		}
+		if err := organization.DeleteTeamGroupsOfGroup(ctx, group.ID); err != nil {
 			return err
 		}
 		if _, err := e.Where("owner_id = ? AND parent_id = ?", group.OwnerID, group.ID).Delete(new(organization.GroupRedirect)); err != nil {

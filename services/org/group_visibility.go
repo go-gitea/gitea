@@ -51,6 +51,15 @@ func VisibleGroups(ctx context.Context, doer *user_model.User, org *organization
 		if t.IsOwnerTeam() || t.IncludesAllRepositories && !doer.IsRestricted { // restricted users only see what holds their repositories
 			return all(), nil
 		}
+		if t.IsGroupScoped && !doer.IsRestricted {
+			scope, err := organization.LoadGroupScope(ctx, t, tree)
+			if err != nil {
+				return nil, err
+			}
+			for id := range scope {
+				visible.Add(id)
+			}
+		}
 	}
 
 	var groupIDs []int64

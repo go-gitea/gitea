@@ -82,6 +82,9 @@ func AcceptTransferOwnership(ctx context.Context, repo *repo_model.Repository, d
 		}
 
 		for _, team := range repoTransfer.Teams {
+			if team.IsGroupScoped {
+				return ErrTeamGroupScoped
+			}
 			if repoTransfer.Recipient.ID != team.OrgID {
 				return fmt.Errorf("team %d does not belong to organization", team.ID)
 			}
@@ -490,6 +493,11 @@ func StartRepositoryTransfer(ctx context.Context, doer, newOwner *user_model.Use
 
 	if !doer.CanForkRepoIn(newOwner) {
 		return LimitReachedError{Limit: newOwner.MaxCreationLimit()}
+	}
+	for _, team := range teams {
+		if team.IsGroupScoped {
+			return ErrTeamGroupScoped
+		}
 	}
 
 	var isDirectTransfer bool

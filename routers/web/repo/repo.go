@@ -98,7 +98,7 @@ func checkContextUser(ctx *context.Context, uid int64) *user_model.User {
 		return nil
 	}
 	if !ctx.Doer.IsAdmin {
-		canCreate, err := organization.OrgFromUser(org).CanCreateOrgRepo(ctx, ctx.Doer.ID)
+		canCreate, err := organization.CanCreateOrgRepoAnywhere(ctx, org.ID, ctx.Doer.ID) // the group, or the top level, is checked on creation
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return nil
@@ -110,6 +110,23 @@ func checkContextUser(ctx *context.Context, uid int64) *user_model.User {
 		ctx.Data["Orgs"] = orgs
 	}
 	return org
+}
+
+// checkTopLevelCreation answers 403 unless the doer may create repositories at the top level of an organization owner,
+// for the creation paths that cannot pick a group
+func checkTopLevelCreation(ctx *context.Context, owner *user_model.User) bool {
+	if !owner.IsOrganization() || ctx.Doer.IsAdmin {
+		return true
+	}
+	canCreate, err := organization.OrgFromUser(owner).CanCreateOrgRepo(ctx, ctx.Doer.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return false
+	} else if !canCreate {
+		ctx.HTTPError(http.StatusForbidden)
+		return false
+	}
+	return true
 }
 
 func getRepoPrivate(ctx *context.Context) bool {
@@ -231,6 +248,15 @@ func CreatePost(ctx *context.Context) {
 	if form.GroupID != 0 && form.RepoTemplate > 0 {
 		ctx.JSONError(ctx.Tr("repo.form.group_template_unsupported"))
 		return
+	}
+	if ctxUser.IsOrganization() && form.GroupID == 0 {
+		if canCreate, err := canDoerCreateRepoInGroup(ctx, ctxUser, 0); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		} else if !canCreate {
+			ctx.JSONError(ctx.Tr("repo.form.group_not_allowed"))
+			return
+		}
 	}
 	if form.RepoTemplate > 0 {
 		opts := repo_service.GenerateRepoOptions{
