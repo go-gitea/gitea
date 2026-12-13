@@ -12,7 +12,6 @@ import (
 	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/services/audit"
@@ -70,12 +69,8 @@ func Emails(ctx *context.Context) {
 
 	opts.Keyword = ctx.FormTrim("q")
 	opts.SortType = orderBy
-	if len(ctx.FormString("is_activated")) != 0 {
-		opts.IsActivated = optional.Some(ctx.FormBool("activated"))
-	}
-	if len(ctx.FormString("is_primary")) != 0 {
-		opts.IsPrimary = optional.Some(ctx.FormBool("primary"))
-	}
+	opts.IsActivated = ctx.FormOptionalBool("is_activated")
+	opts.IsPrimary = ctx.FormOptionalBool("is_primary")
 
 	if len(opts.Keyword) == 0 || isKeywordValid(opts.Keyword) {
 		baseEmails, count, err = user_model.SearchEmails(ctx, opts)
