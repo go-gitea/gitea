@@ -142,6 +142,13 @@ func TestAPIModifyLabels(t *testing.T) {
 			apiLabel = DecodeJSON(t, resp, &api.Label{})
 			assert.False(t, apiLabel.IsArchived)
 			assert.Equal(t, 3, apiLabel.ExclusiveOrder)
+			// an explicit zero resets the order, unlike an omitted field
+			req = NewRequestWithJSON(t, "PATCH", singleURLStr, &api.EditLabelOption{
+				ExclusiveOrder: new(0),
+			}).AddTokenAuth(token)
+			resp = MakeRequest(t, req, http.StatusOK)
+			assert.Equal(t, 0, DecodeJSON(t, resp, &api.Label{}).ExclusiveOrder)
+			assert.Equal(t, 0, unittest.AssertExistsAndLoadBean(t, &issues_model.Label{ID: dbLabel.ID}).ExclusiveOrder)
 			req = NewRequestWithJSON(t, "PATCH", singleURLStr, &api.EditLabelOption{
 				Color: &newColorWrong,
 			}).AddTokenAuth(token)
