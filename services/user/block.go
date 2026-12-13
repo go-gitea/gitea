@@ -137,7 +137,6 @@ func BlockUser(ctx context.Context, doer, blocker, blockee *user_model.User, not
 
 func unstarRepos(ctx context.Context, starrer, repoOwner *user_model.User) error {
 	cond := builder.Eq{"owner_id": repoOwner.ID}.And(
-		repo_model.DoerTokenRepoCond(repoOwner),
 		builder.In("id", builder.Select("repo_id").From("star").Where(builder.Eq{"uid": starrer.ID})),
 	)
 	return db.Iterate(ctx, cond, func(ctx context.Context, repo *repo_model.Repository) error {
@@ -147,7 +146,6 @@ func unstarRepos(ctx context.Context, starrer, repoOwner *user_model.User) error
 
 func unwatchRepos(ctx context.Context, watcher, repoOwner *user_model.User) error {
 	cond := builder.Eq{"owner_id": repoOwner.ID}.And(
-		repo_model.DoerTokenRepoCond(repoOwner),
 		builder.In("id", builder.Select("repo_id").From("watch").
 			Where(builder.Eq{"user_id": watcher.ID}.And(builder.Neq{"mode": repo_model.WatchModeDont}))),
 	)
