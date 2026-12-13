@@ -209,7 +209,9 @@ type Repository struct {
 	CloseIssuesViaCommitInAnyBranch bool               `xorm:"NOT NULL DEFAULT false"`
 	Topics                          []string           `xorm:"TEXT JSON"`
 	ObjectFormatName                string             `xorm:"VARCHAR(6) NOT NULL DEFAULT 'sha1'"`
-	LatestReleaseID                 int64              `xorm:"NOT NULL DEFAULT 0"` // 0 selects the latest release by date
+	LatestReleaseID                 int64              `xorm:"NOT NULL DEFAULT 0"`       // 0 selects the latest release by date
+	GroupID                         int64              `xorm:"INDEX NOT NULL DEFAULT 0"` // organization.Group, 0 at the owner's top level
+	GroupPath                       string             `xorm:"TEXT"`                     // cached group names joined by "/", empty or NULL at the top level; never used in query conditions
 
 	TrustModel TrustModelType
 
