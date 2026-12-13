@@ -18,6 +18,9 @@ export function initOrgGroupDropdown(el: HTMLElement) {
   const topLevelLabel = el.getAttribute('data-top-level-label') ?? '';
   fomanticQuery(el).dropdown({
     fullTextSearch: true,
+    // the search box gets refocused after each pick: a search on focus could reopen the menu, and a forced selection on blur could undo the pick
+    showOnFocus: false,
+    forceSelection: false,
     apiSettings: {
       url: `${el.getAttribute('data-url')!}&q={query}`,
       cache: false,

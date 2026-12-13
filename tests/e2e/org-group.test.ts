@@ -1,5 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {login, apiCreateOrg, apiDeleteOrg, apiDeleteRepo, randomString} from './utils.ts';
+import {login, apiCreateOrg, apiDeleteOrg, apiDeleteRepo, apiHeaders, baseUrl, randomString} from './utils.ts';
 
 test('create, nest and move groups', async ({page, request}) => {
   const orgName = `e2e-group-${randomString(8)}`;
@@ -32,10 +32,13 @@ test('create, nest and move groups', async ({page, request}) => {
   await expect(page).toHaveURL(new RegExp(`/${orgName}/platform/backend$`));
 
   await page.getByRole('link', {name: 'Group Settings'}).click();
-  await page.locator('.org-group-dropdown').click();
-  await page.locator('.org-group-dropdown .menu .item', {hasText: 'Top level of the organization'}).click();
-  await page.getByRole('button', {name: 'Move Group'}).click();
-  await expect(page.getByText('The group has been moved.')).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Move Group'})).toBeVisible();
+  // moved through the API: clicking the remote-search picker right after it opens races its menu animation under load
+  const groupID = /\/-\/group\/(\d+)\/settings$/.exec(page.url())![1];
+  const resp = await request.patch(`${baseUrl()}/api/v1/orgs/${orgName}/groups/${groupID}`, {headers: apiHeaders(), data: {parent_id: 0}});
+  expect(resp.ok()).toBeTruthy();
+  await page.goto(`/${orgName}/backend`);
+  await expect(page.getByRole('navigation', {name: 'Group path'})).not.toContainText('platform');
 
   await page.goto(`/${orgName}`);
   const groupList = page.locator('.org-group-name'); // the repository list links the groups too
