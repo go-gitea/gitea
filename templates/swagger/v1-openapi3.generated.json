@@ -35506,6 +35506,111 @@
         ]
       }
     },
+    "/teams/{id}/groups": {
+      "get": {
+        "operationId": "orgListTeamGroups",
+        "parameters": [
+          {
+            "description": "id of the team",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/OrgGroupList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the groups a team is scoped to",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/teams/{id}/groups/{groupid}": {
+      "delete": {
+        "operationId": "orgRemoveTeamGroup",
+        "parameters": [
+          {
+            "description": "id of the team",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "id of the group",
+            "in": "path",
+            "name": "groupid",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Remove a group from a team's repository scope, the team stays scoped to its other groups",
+        "tags": [
+          "organization"
+        ]
+      },
+      "put": {
+        "operationId": "orgAddTeamGroup",
+        "parameters": [
+          {
+            "description": "id of the team",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "id of the group",
+            "in": "path",
+            "name": "groupid",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Add a group to a team's repository scope, turning a team with specific or all repositories into a group-scoped one",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
     "/teams/{id}/members": {
       "get": {
         "operationId": "orgListTeamMembers",

@@ -124,7 +124,7 @@ func prepareDoerCreateRepoInOrgGroup(ctx *context.APIContext, orgName string) *o
 		ctx.APIErrorInternal(err)
 		return nil
 	}
-	if ok, err := organization.CanCreateOrgRepo(ctx, org.ID, ctx.Doer.ID); err != nil {
+	if ok, err := organization.CanCreateOrgRepoAnywhere(ctx, org.ID, ctx.Doer.ID); err != nil {
 		ctx.APIErrorInternal(err)
 		return nil
 	} else if !ok && !ctx.Doer.IsAdmin {

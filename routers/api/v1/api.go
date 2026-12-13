@@ -1868,6 +1868,10 @@ func Routes() *web.Router {
 					Put(reqToken(), reqTeamMembership(), org.AddTeamRepository).
 					Delete(reqToken(), reqTeamMembership(), org.RemoveTeamRepository)
 			})
+			m.Group("/groups", func() {
+				m.Get("", org.ListTeamGroups)
+				m.Combo("/{groupid}").Put(org.AddTeamGroup).Delete(org.RemoveTeamGroup)
+			}, reqOrgOwnership())
 		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryOrganization), orgAssignment(false, true), reqToken())
 
 		m.Group("/admin", func() {

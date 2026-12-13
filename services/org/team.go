@@ -22,6 +22,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
+	"gitea.dev/services/namespace"
 	repo_service "gitea.dev/services/repository"
 
 	"xorm.io/builder"
@@ -410,6 +411,31 @@ func SetTeamGroupScope(ctx context.Context, t *organization.Team, groupIDs []int
 	}
 	recordTeamAudit(ctx, audit_model.OrganizationTeamUpdate, t, "team", t.Name)
 	return nil
+}
+
+// ChangeTeamGroupScope reads the team's groups, changes them and scopes the team to the result under the owner's
+// namespace lock, so that concurrent changes cannot undo each other; change returns false to change nothing
+func ChangeTeamGroupScope(ctx context.Context, t *organization.Team, change func(ids []int64) ([]int64, bool)) (bool, error) {
+	release, err := namespace.Lock(ctx, t.OrgID)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	cur, err := organization.GetTeamByID(ctx, t.ID)
+	if err != nil {
+		return false, err
+	}
+	var ids []int64
+	if cur.IsGroupScoped {
+		if ids, err = organization.GetTeamGroupIDs(ctx, cur.ID); err != nil {
+			return false, err
+		}
+	}
+	ids, ok := change(ids)
+	if !ok {
+		return false, nil
+	}
+	return true, SetTeamGroupScope(ctx, cur, ids)
 }
 
 // ClearTeamGroupScope turns a group-scoped team into one with specific repositories, keeping the repositories it has now

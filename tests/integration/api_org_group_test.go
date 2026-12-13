@@ -139,4 +139,29 @@ func TestAPIOrgGroup(t *testing.T) {
 		assert.Equal(t, "repo21", repos[0].Name)
 		assert.Equal(t, "1", resp.Header().Get("X-Total-Count"))
 	})
+
+	t.Run("TeamScope", func(t *testing.T) {
+		MakeRequest(t, NewRequest(t, "PUT", "/api/v1/teams/2/groups/1").AddTokenAuth(memberToken), http.StatusForbidden)
+		MakeRequest(t, NewRequest(t, "PUT", "/api/v1/teams/2/groups/1").AddTokenAuth(ownerToken), http.StatusNoContent)
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 2}).IsGroupScoped)
+		groups, _ := listGroups("/api/v1/teams/2/groups", ownerToken)
+		require.Len(t, groups, 1)
+		assert.Equal(t, "platform", groups[0].Name)
+		apiGrouped := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: 3, LowerName: "api-grouped"}) // in platform/Backend
+		unittest.AssertExistsAndLoadBean(t, &organization.TeamRepo{TeamID: 2, RepoID: apiGrouped.ID})
+
+		MakeRequest(t, NewRequest(t, "PUT", "/api/v1/teams/1/groups/1").AddTokenAuth(ownerToken), http.StatusUnprocessableEntity)
+		MakeRequest(t, NewRequest(t, "PUT", "/api/v1/teams/2/groups/99").AddTokenAuth(ownerToken), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/teams/2/groups/1").AddTokenAuth(ownerToken), http.StatusNoContent)
+		MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/teams/2/groups/1").AddTokenAuth(ownerToken), http.StatusNotFound)
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 2}).IsGroupScoped, "a team without groups stays scoped to groups")
+		unittest.AssertNotExistsBean(t, &organization.TeamRepo{TeamID: 2, RepoID: apiGrouped.ID})
+
+		includeAll := true
+		req := NewRequestWithJSON(t, "PATCH", "/api/v1/teams/2", &api.EditTeamOption{Name: "team1", IncludesAllRepositories: &includeAll}).AddTokenAuth(ownerToken)
+		MakeRequest(t, req, http.StatusOK)
+		team := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 2})
+		assert.True(t, team.IncludesAllRepositories)
+		assert.False(t, team.IsGroupScoped, "legacy includes_all_repositories switches to all repositories")
+	})
 }
