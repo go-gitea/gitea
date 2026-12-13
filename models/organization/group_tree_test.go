@@ -28,6 +28,7 @@ func TestGroupTree(t *testing.T) {
 	assert.Equal(t, 0, tree.Depth(0))
 	assert.Equal(t, 3, tree.Height(1))
 	assert.Equal(t, 1, tree.Height(5))
+	assert.Equal(t, 2, tree.Height(6))
 	assert.ElementsMatch(t, []int64{2, 3, 4}, tree.Descendants(1))
 	assert.Empty(t, tree.Descendants(3))
 	assert.ElementsMatch(t, []int64{1, 5}, []int64{tree.Children(0)[0].ID, tree.Children(0)[1].ID})

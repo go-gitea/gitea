@@ -81,9 +81,16 @@ func (t *GroupTree) Depth(id int64) int {
 
 // Height returns the number of levels of the subtree rooted at the group, including the group
 func (t *GroupTree) Height(id int64) int {
+	return t.height(id, map[int64]bool{})
+}
+
+func (t *GroupTree) height(id int64, seen map[int64]bool) int {
+	seen[id] = true // a corrupted cyclic chain would otherwise overflow the stack and crash the process
 	height := 0
 	for _, c := range t.children[id] {
-		height = max(height, t.Height(c.ID))
+		if !seen[c.ID] {
+			height = max(height, t.height(c.ID, seen))
+		}
 	}
 	return height + 1
 }
