@@ -5,6 +5,9 @@ package wiki
 
 import (
 	"math/rand"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,6 +15,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitrepo"
 	repo_service "gitea.dev/services/repository"
 
 	_ "gitea.dev/models/actions"
@@ -297,6 +301,52 @@ func TestPrepareWikiFileName(t *testing.T) {
 			assert.Equal(t, tt.wikiPath, newWikiPath)
 		})
 	}
+}
+
+func TestPrepareWikiFileName_RawUnicode(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	wikiDir := filepath.Join(t.TempDir(), "wiki")
+	source := gitrepo.RepoLocalPath(repo.WikiStorageRepo())
+
+	commands := [][]string{
+		{"clone", "--quiet", source, wikiDir},
+		{"-C", wikiDir, "add", "--", "Café-menu.md"},
+		{"-C", wikiDir, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--quiet", "-m", "Add raw Unicode wiki page"},
+	}
+	for i, args := range commands {
+		if i == 1 {
+			require.NoError(t, os.WriteFile(filepath.Join(wikiDir, "Café-menu.md"), []byte("original"), 0o644))
+		}
+		output, err := exec.CommandContext(t.Context(), "git", args...).CombinedOutput()
+		require.NoError(t, err, "%s", output)
+	}
+
+	gitRepo, err := git.OpenRepository(t.Context(), gitrepo.RepositoryUnmanaged(wikiDir))
+	require.NoError(t, err)
+	defer gitRepo.Close()
+
+	webPath, err := GitPathToWebPath("Café-menu.md")
+	require.NoError(t, err)
+	exists, path, err := prepareGitPath(t.Context(), gitRepo, repo.DefaultWikiBranch, webPath)
+	require.NoError(t, err)
+	assert.True(t, exists)
+	assert.Equal(t, "Café-menu.md", path)
+
+	// Existing URL-escaped pages still take precedence over raw filenames.
+	escapedPath := WebPathToGitPath(webPath)
+	require.NoError(t, os.WriteFile(filepath.Join(wikiDir, escapedPath), []byte("escaped"), 0o644))
+	for _, args := range [][]string{
+		{"-C", wikiDir, "add", "--", escapedPath},
+		{"-C", wikiDir, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--quiet", "-m", "Add escaped wiki page"},
+	} {
+		output, err := exec.CommandContext(t.Context(), "git", args...).CombinedOutput()
+		require.NoError(t, err, "%s", output)
+	}
+	exists, path, err = prepareGitPath(t.Context(), gitRepo, repo.DefaultWikiBranch, webPath)
+	require.NoError(t, err)
+	assert.True(t, exists)
+	assert.Equal(t, escapedPath, path)
 }
 
 func TestPrepareWikiFileName_FirstPage(t *testing.T) {

@@ -7,6 +7,7 @@ package wiki
 import (
 	"context"
 	"fmt"
+	"net/url"
 
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
@@ -58,26 +59,38 @@ func prepareGitPath(ctx context.Context, gitRepo *git.Repository, defaultWikiBra
 		return false, gitPath, nil
 	}
 
-	// Look for both files
-	filesInIndex, err := gitRepo.LsTree(ctx, defaultWikiBranch, unescaped, gitPath)
+	// Git-created wiki pages can contain raw UTF-8 names instead of URL escapes.
+	rawGitPath := gitPath
+	if decoded, err := url.PathUnescape(gitPath); err == nil {
+		rawGitPath = decoded
+	}
+
+	// Prefer existing escaped paths when both forms are present.
+	filesInIndex, err := gitRepo.LsTree(ctx, defaultWikiBranch, unescaped, gitPath, rawGitPath)
 	if err != nil {
 		log.Error("Wiki LsTree failed, err: %v", err)
 		return false, gitPath, err
 	}
 
-	foundEscaped := false
+	foundEscaped, foundRaw := false, false
 	for _, filename := range filesInIndex {
 		switch filename {
 		case unescaped:
-			// if we find the unescaped file return it
 			return true, unescaped, nil
 		case gitPath:
 			foundEscaped = true
+		case rawGitPath:
+			foundRaw = true
 		}
 	}
 
-	// If not return whether the escaped file exists, and the escaped filename to keep backwards compatibility.
-	return foundEscaped, gitPath, nil
+	if foundEscaped {
+		return true, gitPath, nil
+	}
+	if foundRaw {
+		return true, rawGitPath, nil
+	}
+	return false, gitPath, nil
 }
 
 // updateWikiPage adds a new page or edits an existing page in repository wiki.
