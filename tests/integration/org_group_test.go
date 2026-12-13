@@ -6,7 +6,9 @@ package integration
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strconv"
@@ -433,4 +435,57 @@ func TestOrgGroupReposUI(t *testing.T) {
 		assert.NotContains(t, resp.Body.String(), "/org3/secret")
 		MakeRequest(t, NewRequest(t, "GET", "/org3/secret"), http.StatusNotFound)
 	})
+}
+
+func TestOrgGroupTeamScopeUI(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	owner := loginUser(t, "user2")
+
+	resp := owner.MakeRequest(t, NewRequest(t, "GET", "/org/org3/teams/team1/edit"), http.StatusOK)
+	htmlDoc := NewHTMLParser(t, resp.Body)
+	assert.Equal(t, 1, htmlDoc.Find(`input[name="repo_access"][value="groups"]`).Length())
+	assert.Equal(t, 1, htmlDoc.Find(`.team-group-scope .item[data-value="2"]`).Length())
+
+	edit := func(values map[string]string, status int) *httptest.ResponseRecorder {
+		base := map[string]string{"team_name": "team1", "permission": "write", "visibility": "private"}
+		maps.Copy(base, values)
+		return owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/org/org3/teams/team1/edit", base), status)
+	}
+	edit(map[string]string{"repo_access": "groups", "group_ids": "1,2"}, http.StatusOK)
+	team := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 2})
+	assert.True(t, team.IsGroupScoped)
+	unittest.AssertCount(t, &organization.TeamGroup{TeamID: 2}, 2)
+	unittest.AssertNotExistsBean(t, &organization.TeamRepo{TeamID: 2, RepoID: 3}) // repo3 is outside the groups
+
+	owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/org/org3/teams/team1/action/repo/add", map[string]string{"repo_name": "repo3"}), http.StatusSeeOther)
+	unittest.AssertNotExistsBean(t, &organization.TeamRepo{TeamID: 2, RepoID: 3})
+	assert.Contains(t, owner.GetCookieFlashMessage().ErrorMsg, "follow its groups")
+
+	resp = edit(map[string]string{"repo_access": "groups", "group_ids": "99", "permission": "admin"}, http.StatusBadRequest)
+	assert.NotEmpty(t, test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+	assert.Equal(t, team.AccessMode, unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 2}).AccessMode, "a failed edit changes nothing")
+	owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/org/org3/teams/new", map[string]string{
+		"team_name": "invalid-scope", "permission": "read", "visibility": "private", "repo_access": "groups", "group_ids": "99", "unit_1": "1",
+	}), http.StatusBadRequest)
+	unittest.AssertNotExistsBean(t, &organization.Team{OrgID: 3, LowerName: "invalid-scope"})
+
+	edit(map[string]string{"repo_access": "specific", "team_name": "Owners"}, http.StatusBadRequest)
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 2}).IsGroupScoped, "a failed rename keeps the group scope")
+	edit(map[string]string{"repo_access": "specific"}, http.StatusOK)
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 2}).IsGroupScoped)
+	unittest.AssertCount(t, &organization.TeamGroup{TeamID: 2}, 0)
+
+	edit(map[string]string{"repo_access": "groups", "group_ids": "3"}, http.StatusOK)
+	edit(map[string]string{"repo_access": "all"}, http.StatusOK)
+	team = unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 2})
+	assert.True(t, team.IncludesAllRepositories)
+	assert.False(t, team.IsGroupScoped)
+	unittest.AssertCount(t, &organization.TeamGroup{TeamID: 2}, 0)
+
+	owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/org/org3/teams/new", map[string]string{
+		"team_name": "scoped", "permission": "read", "visibility": "private", "repo_access": "groups", "group_ids": "1", "unit_1": "1",
+	}), http.StatusOK)
+	scoped := unittest.AssertExistsAndLoadBean(t, &organization.Team{OrgID: 3, LowerName: "scoped"})
+	assert.True(t, scoped.IsGroupScoped)
+	unittest.AssertExistsAndLoadBean(t, &organization.TeamGroup{TeamID: scoped.ID, GroupID: 1})
 }

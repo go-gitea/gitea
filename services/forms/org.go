@@ -55,7 +55,8 @@ type CreateTeamForm struct {
 	TeamName         string `binding:"Required;AlphaDashDot;MaxSize(255)"`
 	Description      string `binding:"MaxSize(255)"`
 	Permission       string
-	RepoAccess       string
+	RepoAccess       string `binding:"In(,specific,all,groups)"`
+	GroupIDs         string `form:"group_ids"` // comma-separated groups for RepoAccess "groups"
 	CanCreateOrgRepo bool
 	Visibility       string `binding:"In(public,limited,private)"`
 }
