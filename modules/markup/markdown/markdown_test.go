@@ -668,6 +668,39 @@ func TestMarkdownTaskListOutsideList(t *testing.T) {
 		"<ul>\n<li>"+unchecked(9)+"a</li><li>"+checked(26)+"b</li>\n</ul>")
 	testRender("<pre>\n<li>[ ] a</li>\n</pre>\n", "<pre><li>[ ] a</li>\n</pre>")
 
-	assert.Equal(t, markdown.TaskStats{}, markdown.GetTaskStats(t.Context(), "```\n- [x] a\n```\n[x] b"))
-	assert.Equal(t, markdown.TaskStats{Total: 4, Done: 2}, markdown.GetTaskStats(t.Context(), "- [x] a\n* [ ] b\n\n| [ ] |\n|---|\n| [x] |\n"))
+	for _, input := range []string{
+		"| a |\n|---|\n| [x] y |\n",                          // cell with more than the box
+		"| a |\n|---|\n| \\[x] |\n",                          // escaped box
+		"| a |\n|---|\n| `[x]` |\n",                          // code span
+		"[x]: http://example.com\n\n| a |\n|---|\n| [x] |\n", // link reference
+		"<ul><li>[x]a</li><li>[y] b</li><li>[  ] c</li><li>a [x] d</li></ul>\n",
+		"| a |\n|---|\n| <ul><li>[x]a</li><li>b [x] c</li></ul> |\n",
+		"<!--\n<li>[x] a</li>\n-->\n",
+		"`<li>[x] a</li>`\n",
+		"```\n<li>[x] a</li>\n| [x] |\n```\n",
+		"    <li>[x] a</li>\n",
+	} {
+		buffer, err := markdown.RenderString(markup.NewTestRenderContext(), input)
+		assert.NoError(t, err)
+		assert.NotContains(t, string(buffer), "<input", "input: %s", input)
+		assert.Equal(t, markdown.TaskStats{}, markdown.GetTaskStats(t.Context(), input), "input: %s", input)
+	}
+}
+
+func TestGetTaskStats(t *testing.T) {
+	cases := []struct {
+		input    string
+		expected markdown.TaskStats
+	}{
+		{"- [x] a\n* [ ] b\n+ [X] c\n\n1. [ ] d\n2) [x] e\n", markdown.TaskStats{Total: 5, Done: 3}},
+		{"- [ ] a\n  - [x] nested\n\n> - [x] quoted\n", markdown.TaskStats{Total: 3, Done: 2}},
+		{"| [ ] | [x] |\n|---|---|\n| [x] | <ul><li>- [ ] a</li></ul> |\n\n<ul><li>[x] b</li></ul>\n", markdown.TaskStats{Total: 5, Done: 3}},
+		{"", markdown.TaskStats{}},
+		{"no boxes, just [a link](http://x)\n", markdown.TaskStats{}},
+		{"[x] not in a list\n\n-[x] no space\n", markdown.TaskStats{}},
+		{"```\n- [x] fenced\n```\n\ntext\n\n    - [x] indented\n", markdown.TaskStats{}},
+	}
+	for _, c := range cases {
+		assert.Equal(t, c.expected, markdown.GetTaskStats(t.Context(), c.input), "input: %s", c.input)
+	}
 }
