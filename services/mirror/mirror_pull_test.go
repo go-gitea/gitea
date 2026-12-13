@@ -4,9 +4,15 @@
 package mirror
 
 import (
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
+
+	"gitea.dev/modules/git/gitcmd"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func Test_checkRecoverableSyncError(t *testing.T) {
@@ -35,4 +41,37 @@ func Test_checkRecoverableSyncError(t *testing.T) {
 	for _, c := range cases {
 		assert.Equal(t, c.recoverable, checkRecoverableSyncError(c.message), "test case: %s", c.message)
 	}
+}
+
+func TestMirrorFetchCommandExcludesPullRefs(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	upstreamDir := filepath.Join(dir, "upstream.git")
+	destDir := filepath.Join(dir, "dest.git")
+	require.NoError(t, gitcmd.NewCommand("init", "--bare").AddDynamicArguments(upstreamDir).RunWithStderr(ctx))
+	_, _, err := gitcmd.NewCommand("fast-import").WithDir(upstreamDir).WithStdinBytes([]byte(strings.TrimSpace(`
+commit refs/heads/main
+committer User <user@example.com> 1714310400 +0000
+data 12
+First commit
+M 100644 inline file1.txt
+data 12
+Hello from 1
+
+commit refs/pull/7/head
+committer User <user@example.com> 1714310400 +0000
+data 12
+First commit
+M 100644 inline file1.txt
+data 12
+Hello from 1
+`))).RunStdString(ctx)
+	require.NoError(t, err)
+	require.NoError(t, gitcmd.NewCommand("init", "--bare").AddDynamicArguments(destDir).RunWithStderr(ctx))
+	require.NoError(t, gitcmd.NewCommand("remote", "add", "--mirror=fetch", "origin").AddDynamicArguments(upstreamDir).WithDir(destDir).RunWithStderr(ctx))
+	require.NoError(t, newMirrorFetchCommand("origin", true, time.Minute).WithDir(destDir).RunWithStderr(ctx))
+	refs, _, err := gitcmd.NewCommand("for-each-ref", "--format=%(refname)").WithDir(destDir).RunStdString(ctx)
+	require.NoError(t, err)
+	assert.Contains(t, refs, "refs/heads/main")
+	assert.NotContains(t, refs, "refs/pull/")
 }
