@@ -10,6 +10,7 @@ import (
 	"gitea.dev/modules/setting"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type testFixture struct {
@@ -298,6 +299,17 @@ func TestFindAllIssueReferences(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("GroupedURLs", func(t *testing.T) {
+		refs := FindAllIssueReferences("Closes https://gitea.com:3000/org/Platform/backend/api/issues/7, see https://gitea.com:3000/org/repo/pulls/8")
+		require.Len(t, refs, 2)
+		assert.Equal(t, IssueReference{Index: 8, Owner: "org", Name: "repo", IsPull: true}, refs[0])
+		assert.Equal(t, IssueReference{Index: 7, Owner: "org", GroupPath: "platform/backend", Name: "api", Action: XRefActionCloses}, refs[1])
+
+		refs = FindAllIssueReferencesMarkdown("Fixes [it](https://gitea.com:3000/org/g1/api/issues/9)")
+		require.Len(t, refs, 1)
+		assert.Equal(t, IssueReference{Index: 9, Owner: "org", GroupPath: "g1", Name: "api", Action: XRefActionCloses}, refs[0])
+	})
 
 	type alnumFixture struct {
 		input          string

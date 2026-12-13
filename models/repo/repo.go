@@ -691,6 +691,11 @@ func composeSSHCloneURL(doer *user_model.User, escapedRepoPath string, useURI bo
 	return fmt.Sprintf("%s@%s:%s.git", sshUser, sshHost, escapedRepoPath)
 }
 
+// SSHCloneURI returns the "ssh://" clone URL of the repository's canonical path, which "go get" accepts
+func (repo *Repository) SSHCloneURI(doer *user_model.User) string {
+	return composeSSHCloneURL(doer, repo.cloneRepoPath(""), true)
+}
+
 // ComposeCLICloneCommand returns the gt (gitea-cli) clone command based on the given owner and repository name.
 func ComposeCLICloneCommand(ctx context.Context, owner, repo string) string {
 	return fmt.Sprintf("gt repo clone %s/%s", url.PathEscape(owner), url.PathEscape(repo))
@@ -821,7 +826,20 @@ func GetRepositoryByURL(ctx context.Context, repoURL string) (*Repository, error
 	if err != nil || ret.OwnerName == "" {
 		return nil, errors.New("unknown or malformed repository URL")
 	}
-	return GetRepositoryByOwnerAndName(ctx, ret.OwnerName, ret.RepoName)
+	return GetRepositoryByOwnerGroupAndName(ctx, ret.OwnerName, ret.GroupPath, ret.RepoName)
+}
+
+// GetRepositoryByOwnerGroupAndName is like GetRepositoryByOwnerAndName, but if groupPath is not empty,
+// the repository must be in exactly these groups, as in a canonical "owner/group/sub/repo" path
+func GetRepositoryByOwnerGroupAndName(ctx context.Context, ownerName, groupPath, repoName string) (*Repository, error) {
+	repo, err := GetRepositoryByOwnerAndName(ctx, ownerName, repoName)
+	if err != nil {
+		return nil, err
+	}
+	if groupPath != "" && !strings.EqualFold(repo.GroupPath, groupPath) {
+		return nil, ErrRepoNotExist{0, 0, ownerName, repoName}
+	}
+	return repo, nil
 }
 
 // GetRepositoryByURLRelax also accepts an SSH clone URL without user part

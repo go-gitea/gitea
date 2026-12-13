@@ -5,7 +5,10 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -13,6 +16,7 @@ import (
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
@@ -20,6 +24,8 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/references"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/namespace"
@@ -178,5 +184,69 @@ func TestOrgGroupPaths(t *testing.T) {
 		assert.EqualValues(t, 1, counter.count(t, session, "/user2/repo1"), "a cache miss costs one EXISTS")
 		assert.EqualValues(t, 1, counter.count(t, session, "/org3/repo21"), "an alias on an owner with groups costs one candidate query")
 		assert.EqualValues(t, 1, counter.count(t, session, "/org3/child/repo21"), "a grouped path costs one candidate query")
+	})
+}
+
+func TestOrgGroupSSHGoGetAndReferences(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, u *url.URL) {
+		repo3 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})   // private
+		repo21 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32}) // public
+		require.NoError(t, repo_service.MoveRepositoryToGroup(t.Context(), repo3, 2))
+		require.NoError(t, repo_service.MoveRepositoryToGroup(t.Context(), repo21, 1))
+		namespace.ForgetOwner("org3")
+		session := loginUser(t, "user2")
+
+		t.Run("SSH", func(t *testing.T) {
+			apiCtx := NewAPITestContext(t, "user2", "repo1", auth_model.AccessTokenScopeWriteUser)
+			withKeyFile(t, "org-group-key", func(keyFile string) {
+				t.Run("CreateUserKey", doAPICreateUserKey(apiCtx, "org-group-key", keyFile))
+
+				dstPath := t.TempDir()
+				t.Run("CloneCanonical", doGitClone(dstPath, createSSHUrl("org3/platform/Backend/repo3.git", u)))
+				t.Run("Push", func(t *testing.T) {
+					doAddChangesToCheckout(dstPath, "grouped.txt")(t)
+					doGitPushTestRepository(dstPath, "origin", "master")(t)
+				})
+				t.Run("CloneAlias", doGitClone(t.TempDir(), createSSHUrl("org3/repo3.git", u)))
+				t.Run("CloneUnknownGroup", doGitCloneFail(createSSHUrl("org3/nosuch/repo3.git", u)))
+				t.Run("ClonePrivateGroupOfOtherRepo", doGitCloneFail(createSSHUrl("org3/secret/repo3.git", u))) // a private path only leads to its own repositories
+
+				t.Run("NoPushCreateInGroup", func(t *testing.T) {
+					newPath := t.TempDir()
+					require.NoError(t, os.WriteFile(newPath+"/README.md", []byte("x"), 0o644))
+					doGitInitTestRepository(newPath)(t)
+					doGitAddRemote(newPath, "origin", createSSHUrl("org3/platform/pushed.git", u))(t)
+					doGitPushTestRepositoryFail(newPath, "origin", "master")(t)
+					unittest.AssertNotExistsBean(t, &repo_model.Repository{OwnerID: 3, LowerName: "pushed"})
+				})
+			})
+		})
+
+		t.Run("GoGet", func(t *testing.T) {
+			resp := session.MakeRequest(t, NewRequest(t, "GET", "/org3/platform/repo21/sub/pkg?go-get=1"), http.StatusOK)
+			appURL, _ := url.Parse(setting.AppURL)
+			assert.Contains(t, resp.Body.String(), fmt.Sprintf(`content="%s/org3/platform/repo21 git %sorg3/platform/repo21.git"`, appURL.Host, setting.AppURL))
+
+			resp = MakeRequest(t, NewRequest(t, "GET", "/org3/platform/Backend/repo3?go-get=1"), http.StatusOK)
+			assert.Contains(t, resp.Body.String(), fmt.Sprintf(`content="%s/org3/platform git`, appURL.Host), "callers who cannot read the repo get the flat answer")
+			assert.NotContains(t, resp.Body.String(), "repo3")
+			assert.NotContains(t, resp.Body.String(), "Backend")
+		})
+
+		t.Run("CrossReference", func(t *testing.T) {
+			target := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: 3, Index: 1})
+			token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteIssue)
+			newIssue := func(body string) int64 {
+				req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues", &api.CreateIssueOption{Title: "ref", Body: body}).AddTokenAuth(token)
+				return DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &api.Issue{}).ID
+			}
+			ref := newIssue("see " + setting.AppURL + "org3/platform/Backend/repo3/issues/1")
+			unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: target.ID, RefRepoID: 1, RefIssueID: ref, RefAction: references.XRefActionNone})
+			wrong := newIssue("see " + setting.AppURL + "org3/secret/repo3/issues/1")
+			unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: target.ID, RefIssueID: wrong})
+
+			resp := session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/repo1/issues/%d", unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: ref}).Index)), http.StatusOK)
+			assert.Contains(t, resp.Body.String(), "org3/repo3#1", "a grouped issue URL renders like its alias")
+		})
 	})
 }

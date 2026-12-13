@@ -16,9 +16,11 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
+	"gitea.dev/services/namespace"
 )
 
 func goGet(ctx *context.Context) {
@@ -54,12 +56,51 @@ func goGet(ctx *context.Context) {
 		ctx.Status(http.StatusBadRequest)
 		return
 	}
+	if goGetGrouped(ctx) {
+		return
+	}
 	branchName := setting.Repository.DefaultBranch
 	if repo, err := repo_model.GetRepositoryByOwnerAndName(ctx, ownerName, repoName); err == nil {
 		branchName = goGetDefaultBranch(ctx, repo)
 	}
 	prefix := setting.AppURL + path.Join(url.PathEscape(ownerName), url.PathEscape(repoName), "src", "branch", util.PathEscapeSegments(branchName))
+	writeGoGetMeta(ctx, context.ComposeGoGetImport(ctx, ownerName, trimmedRepoName), context.ComposeGoGetCloneURL(ctx, ownerName, trimmedRepoName), prefix)
+}
 
+// goGetGrouped answers a request through groups with the grouped import path, but only to callers who can read the repository
+// through its canonical path. Everyone else gets the flat answer for the first two segments, as before groups existed,
+// so the answer does not reveal whether hidden groups or repositories exist.
+func goGetGrouped(ctx *context.Context) bool {
+	m := namespace.MatchFromContext(ctx.Req.Context())
+	if m == nil || m.IsGroup || m.ViaRedirect {
+		return false
+	}
+	escapedPath := strings.TrimSuffix(m.Prefix, ".git")
+	segments := strings.Split(strings.TrimPrefix(escapedPath, "/"), "/")
+	ownerName, err1 := url.PathUnescape(segments[0])
+	repoName, err2 := url.PathUnescape(segments[len(segments)-1])
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	repo, err := repo_model.GetRepositoryByOwnerAndName(ctx, ownerName, repoName)
+	if err != nil || repo.GroupID != m.GroupID {
+		return false
+	}
+	if perm, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer); err != nil || !perm.CanRead(unit.TypeCode) || !goGetTokenCanReadRepo(ctx) {
+		return false
+	}
+	curAppURL, _ := url.Parse(httplib.GuessCurrentAppURL(ctx))
+	importPath := path.Join(curAppURL.Host, setting.AppSubURL, escapedPath)
+	cloneURL := repo.CloneLink(ctx, ctx.Doer).HTTPS
+	if setting.Repository.GoGetCloneURLProtocol == "ssh" || (setting.Repository.DisableHTTPGit && !setting.SSH.Disabled) {
+		cloneURL = repo.SSHCloneURI(ctx.Doer)
+	}
+	branchName := util.IfZero(repo.DefaultBranch, setting.Repository.DefaultBranch)
+	writeGoGetMeta(ctx, importPath, cloneURL, setting.AppURL+strings.TrimPrefix(escapedPath, "/")+"/src/branch/"+util.PathEscapeSegments(branchName))
+	return true
+}
+
+func writeGoGetMeta(ctx *context.Context, goGetImport, cloneURL, prefix string) {
 	appURL, _ := url.Parse(setting.AppURL)
 
 	insecure := ""
@@ -67,9 +108,7 @@ func goGet(ctx *context.Context) {
 		insecure = "--insecure "
 	}
 
-	goGetImport := context.ComposeGoGetImport(ctx, ownerName, trimmedRepoName)
-
-	goImportContent := fmt.Sprintf("%s git %s", goGetImport, context.ComposeGoGetCloneURL(ctx, ownerName, trimmedRepoName))
+	goImportContent := fmt.Sprintf("%s git %s", goGetImport, cloneURL)
 	goSourceContent := fmt.Sprintf("%s _ %s %s", goGetImport, prefix+"{/dir}" /*GoDocDirectory*/, prefix+"{/dir}/{file}#L{line}" /*GoDocFile*/)
 	goGetCli := fmt.Sprintf("go get %s%s", insecure, goGetImport)
 

@@ -102,6 +102,7 @@ type RepositoryURL struct {
 
 	// if the URL belongs to current Gitea instance, then the below fields have values
 	OwnerName     string
+	GroupPath     string // the organization groups between the owner and the repository, joined by "/"
 	RepoName      string
 	RemainingPath string
 }
@@ -121,15 +122,24 @@ func ParseRepositoryURL(ctx context.Context, repoURL string) (*RepositoryURL, er
 	ret := &RepositoryURL{}
 	ret.GitURL = parsed
 
+	// "owner/repo", "owner/repo.git/remaining", or "owner/group/sub/repo[.git]" for repositories in organization groups
 	fillPathParts := func(s string) {
-		s = strings.TrimPrefix(s, "/")
-		fields := strings.SplitN(s, "/", 3)
-		if len(fields) >= 2 {
-			ret.OwnerName = fields[0]
-			ret.RepoName = strings.TrimSuffix(fields[1], ".git")
-			if len(fields) == 3 {
-				ret.RemainingPath = "/" + fields[2]
+		fields := strings.Split(strings.TrimPrefix(s, "/"), "/")
+		if len(fields) < 2 {
+			return
+		}
+		repoIdx := len(fields) - 1
+		for i := 1; i < len(fields); i++ {
+			if strings.HasSuffix(fields[i], ".git") {
+				repoIdx = i
+				break
 			}
+		}
+		ret.OwnerName = fields[0]
+		ret.GroupPath = strings.Join(fields[1:repoIdx], "/")
+		ret.RepoName = strings.TrimSuffix(fields[repoIdx], ".git")
+		if repoIdx < len(fields)-1 {
+			ret.RemainingPath = "/" + strings.Join(fields[repoIdx+1:], "/")
 		}
 	}
 
@@ -161,6 +171,9 @@ func ParseRepositoryURL(ctx context.Context, repoURL string) (*RepositoryURL, er
 // MakeRepositoryWebLink generates a web link (http/https) for a git repository (by guessing sometimes)
 func MakeRepositoryWebLink(repoURL *RepositoryURL) string {
 	if repoURL.OwnerName != "" {
+		if repoURL.GroupPath != "" {
+			return setting.AppSubURL + "/" + repoURL.OwnerName + "/" + repoURL.GroupPath + "/" + repoURL.RepoName
+		}
 		return setting.AppSubURL + "/" + repoURL.OwnerName + "/" + repoURL.RepoName
 	}
 

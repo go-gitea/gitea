@@ -15,7 +15,6 @@ import (
 	"gitea.dev/modules/cache"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
-	"gitea.dev/modules/util"
 )
 
 // noGroupsTTL is short because a node with a memory cache does not see another node's first group until it expires
@@ -102,43 +101,13 @@ func ResolvePath(ctx context.Context, routePath string) (string, *Match, error) 
 	if len(lowerNames) == 0 {
 		return routePath, nil, nil
 	}
-	candidates, err := organization.FindGroupPathCandidates(ctx, lowerOwnerName, lowerNames)
-	if err != nil || len(candidates) == 0 {
+	w, err := WalkGroups(ctx, lowerOwnerName, lowerNames)
+	if err != nil || w.Walked == 0 {
 		return routePath, nil, err
 	}
+	match := &Match{GroupID: w.GroupID, ViaRedirect: w.ViaRedirect}
 
-	match := &Match{}
-	walked, private, crossedPrivate := 0, false, false
-	for _, name := range lowerNames {
-		var next *organization.GroupPathCandidate
-		for _, c := range candidates {
-			if c.ParentID == match.GroupID && c.LowerName == name && c.ID != 0 {
-				next = c
-				break
-			}
-		}
-		if next == nil {
-			for _, c := range candidates {
-				if c.ParentID == match.GroupID && c.LowerName == name && c.ID == 0 {
-					next = c
-					match.ViaRedirect = true
-					break
-				}
-			}
-		}
-		if next == nil {
-			break
-		}
-		match.GroupID = util.Iif(next.ID != 0, next.ID, next.RedirectTo)
-		private = next.Visibility == structs.VisibleTypePrivate // a private group has no public subgroups, so the last group decides
-		crossedPrivate = crossedPrivate || private
-		walked++
-	}
-	if walked == 0 || crossedPrivate && !private { // only an old path through a former private parent ends public, which must not reveal that parent
-		return routePath, nil, nil
-	}
-
-	i := walked + 1 // the index of the first segment after the groups
+	i := w.Walked + 1 // the index of the first segment after the groups
 	groupPage := "/" + segments[0] + "/-/group/" + strconv.FormatInt(match.GroupID, 10)
 	switch {
 	case i == len(segments):
@@ -153,9 +122,9 @@ func ResolvePath(ctx context.Context, routePath string) (string, *Match, error) 
 		}
 		return groupPage, match, nil
 	default:
-		if private {
+		if w.Private {
 			// a private path only leads to its own repositories, so that it cannot be told apart from a missing one through others
-			if groupID, found, err := repoGroupID(ctx, lowerOwnerName, segments[i]); err != nil || !found || groupID != match.GroupID {
+			if groupID, found, err := RepoGroupID(ctx, lowerOwnerName, segments[i]); err != nil || !found || groupID != w.GroupID {
 				return routePath, nil, err
 			}
 		}
@@ -164,8 +133,52 @@ func ResolvePath(ctx context.Context, routePath string) (string, *Match, error) 
 	}
 }
 
-// repoGroupID returns the group of the repository that an escaped path segment like "name", "name.git" or "name.rss" names
-func repoGroupID(ctx context.Context, lowerOwnerName, segment string) (int64, bool, error) {
+// GroupWalk is how far WalkGroups got through a path of group names
+type GroupWalk struct {
+	GroupID     int64 // the last group reached
+	Walked      int   // how many names were walked, 0 if the first name is no group
+	ViaRedirect bool  // whether an old name of a renamed or moved group was followed
+	Private     bool  // whether the last group, and so the path, is private
+}
+
+// WalkGroups follows lower-case group names, or old names of renamed or moved groups, from the owner's top level
+func WalkGroups(ctx context.Context, lowerOwnerName string, lowerNames []string) (w GroupWalk, err error) {
+	if len(lowerNames) == 0 {
+		return w, nil
+	}
+	candidates, err := organization.FindGroupPathCandidates(ctx, lowerOwnerName, lowerNames)
+	if err != nil {
+		return w, err
+	}
+	find := func(parentID int64, name string, redirect bool) *organization.GroupPathCandidate {
+		for _, c := range candidates {
+			if c.ParentID == parentID && c.LowerName == name && (c.ID == 0) == redirect {
+				return c
+			}
+		}
+		return nil
+	}
+	for _, name := range lowerNames {
+		c := find(w.GroupID, name, false)
+		if c != nil {
+			w.GroupID = c.ID
+		} else if c = find(w.GroupID, name, true); c != nil {
+			w.GroupID, w.ViaRedirect = c.RedirectTo, true
+		} else {
+			break
+		}
+		private := c.Visibility == structs.VisibleTypePrivate // a private group has no public subgroups, so the last group decides
+		if w.Private && !private {                            // only an old path through a former private parent turns public, which must not reveal that parent
+			return GroupWalk{}, nil
+		}
+		w.Private = private
+		w.Walked++
+	}
+	return w, nil
+}
+
+// RepoGroupID returns the group of the repository that an escaped path segment like "name", "name.git" or "name.rss" names
+func RepoGroupID(ctx context.Context, lowerOwnerName, segment string) (int64, bool, error) {
 	name, err := url.PathUnescape(segment)
 	if err != nil {
 		return 0, false, nil //nolint:nilerr // not a repository name
