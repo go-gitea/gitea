@@ -11,7 +11,9 @@ const {appSubUrl, pageData} = window.config;
 type DashboardRepo = {
   id: number,
   link: string,
+  name: string,
   full_name: string,
+  full_path: string, // "owner/group/name" for repositories in organization groups
   archived: boolean,
   fork: boolean,
   mirror: boolean,
@@ -27,6 +29,7 @@ type CommitStatus = 'pending' | 'success' | 'error' | 'failure' | 'warning' | 's
 
 type WebSearchRepo = {
   repository: DashboardRepo,
+  full_path: string,
   latest_commit_status: {
     state: CommitStatus,
     target_url: string,
@@ -305,6 +308,7 @@ async function searchRepos() {
     repos.value = json.data.map((webSearchRepo) => {
       return {
         ...webSearchRepo.repository,
+        full_path: webSearchRepo.full_path,
         latest_commit_status_state: webSearchRepo.latest_commit_status?.state, // if latest_commit_status is null, it means there is no commit status
         latest_commit_status_state_link: webSearchRepo.latest_commit_status?.target_url,
         locale_latest_commit_status_state: webSearchRepo.locale_latest_commit_status,
@@ -320,6 +324,13 @@ async function searchRepos() {
     isLoading.value = false;
     initialSearchDone.value = true;
   }
+}
+
+// the owner and groups of "owner/group/.../name", each linking to its page; empty for a repository outside groups
+function repoGroupCrumbs(repo: DashboardRepo): Array<{name: string, link: string}> {
+  const names = repo.full_path.split('/').slice(0, -1);
+  if (names.length < 2) return [];
+  return names.map((name, i) => ({name, link: `${subUrl}/${names.slice(0, i + 1).map(encodeURIComponent).join('/')}`}));
 }
 
 function repoIcon(repo: DashboardRepo): SvgName {
@@ -347,7 +358,7 @@ async function reposFilterKeyControl(e: KeyboardEvent) {
   if (e.isComposing) return;
   switch (e.key) {
     case 'Enter':
-      document.querySelector<HTMLAnchorElement>('.repo-owner-name-list li.active a')?.click();
+      document.querySelector<HTMLAnchorElement>('.repo-owner-name-list li.active a.repo-list-link, .repo-owner-name-list li.active a.repo-list-name')?.click();
       break;
     case 'ArrowUp':
       if (activeIndex.value > 0) {
@@ -464,9 +475,18 @@ async function reposFilterKeyControl(e: KeyboardEvent) {
       <div v-if="repos.length" class="ui attached table segment tw-rounded-b">
         <ul class="repo-owner-name-list">
           <li class="tw-flex tw-items-center tw-py-2" v-for="(repo, index) in repos" :class="{'active': index === activeIndex}" :key="repo.id">
-            <a class="repo-list-link muted" :href="repo.link">
+            <div v-if="repoGroupCrumbs(repo).length" class="repo-list-link">
               <svg-icon :name="repoIcon(repo)" :size="16" class="repo-list-icon"/>
-              <div class="tw-inline-block tw-truncate">{{ repo.full_name }}</div>
+              <div class="tw-inline-block tw-truncate">
+                <template v-for="(crumb, i) in repoGroupCrumbs(repo)" :key="crumb.link"><a :class="i ? 'tw-text-primary' : 'muted'" :href="crumb.link">{{ crumb.name }}</a> / </template><a class="repo-list-name muted" :href="repo.link">{{ repo.name }}</a>
+              </div>
+              <div v-if="repo.archived">
+                <svg-icon name="octicon-archive" :size="16"/>
+              </div>
+            </div>
+            <a v-else class="repo-list-link muted" :href="repo.link">
+              <svg-icon :name="repoIcon(repo)" :size="16" class="repo-list-icon"/>
+              <div class="tw-inline-block tw-truncate">{{ repo.full_path }}</div>
               <div v-if="repo.archived">
                 <svg-icon name="octicon-archive" :size="16"/>
               </div>

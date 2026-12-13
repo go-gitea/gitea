@@ -318,7 +318,8 @@ func GroupSettingsPost(ctx *context.Context) {
 }
 
 // SearchGroups returns the visible groups whose path contains the "q" keyword, for group pickers.
-// "for=manage" only returns groups the doer can manage, and "exclude" leaves out a group with its subgroups.
+// "for=manage" only returns groups the doer can manage, "for=create-repo" those the doer can create repositories in,
+// and "exclude" leaves out a group with its subgroups.
 func SearchGroups(ctx *context.Context) {
 	p := loadGroupPage(ctx, 0)
 	if p == nil {
@@ -337,9 +338,29 @@ func SearchGroups(ctx *context.Context) {
 		ID       int64  `json:"id"`
 		FullPath string `json:"full_path"`
 	}
+	purpose := ctx.FormString("for")
+	allowed := func(groupID int64) (bool, error) {
+		switch purpose {
+		case "manage":
+			return org_service.CanDoerManageGroup(ctx, ctx.Doer, p.Org, groupID)
+		case "create-repo":
+			if ctx.Doer == nil {
+				return false, nil
+			} else if ctx.Doer.IsAdmin {
+				return true, nil
+			}
+			return organization.CanCreateRepoInGroup(ctx, p.Org.ID, groupID, ctx.Doer.ID)
+		}
+		return true, nil
+	}
 	results := make([]result, 0, 20)
-	if ctx.FormString("for") == "manage" && p.CanManage && keyword == "" {
-		results = append(results, result{ID: 0, FullPath: ""}) // the organization's top level
+	if purpose != "" && keyword == "" {
+		if ok, err := allowed(0); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		} else if ok {
+			results = append(results, result{ID: 0, FullPath: ""}) // the organization's top level
+		}
 	}
 	groups := p.Tree.Groups()
 	slices.SortFunc(groups, func(a, b *organization.Group) int { return strings.Compare(p.Tree.Path(a.ID), p.Tree.Path(b.ID)) })
@@ -348,13 +369,11 @@ func SearchGroups(ctx *context.Context) {
 		if !p.Visible.Contains(g.ID) || excluded[g.ID] || !strings.Contains(strings.ToLower(fullPath), keyword) {
 			continue
 		}
-		if ctx.FormString("for") == "manage" {
-			if ok, err := org_service.CanDoerManageGroup(ctx, ctx.Doer, p.Org, g.ID); err != nil {
-				ctx.ServerErrorAuto(err)
-				return
-			} else if !ok {
-				continue
-			}
+		if ok, err := allowed(g.ID); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		} else if !ok {
+			continue
 		}
 		results = append(results, result{ID: g.ID, FullPath: fullPath})
 		if len(results) == cap(results) {

@@ -5,9 +5,34 @@ package repo
 
 import (
 	"context"
+	"net/url"
+	"strings"
 
 	"gitea.dev/models/db"
+	"gitea.dev/modules/setting"
 )
+
+// GroupCrumb is one organization group on the path of a repository
+type GroupCrumb struct {
+	Name string
+	Link string
+}
+
+// GroupCrumbs returns the repository's groups from the top level down, with their links
+func (repo *Repository) GroupCrumbs() []GroupCrumb {
+	if repo.GroupPath == "" {
+		return nil
+	}
+	names := strings.Split(repo.GroupPath, "/")
+	crumbs := make([]GroupCrumb, len(names))
+	var link strings.Builder
+	link.WriteString(setting.AppSubURL + "/" + url.PathEscape(repo.OwnerName))
+	for i, name := range names {
+		link.WriteString("/" + url.PathEscape(name))
+		crumbs[i] = GroupCrumb{Name: name, Link: link.String()}
+	}
+	return crumbs
+}
 
 // SetGroupPathOfGroup updates the cached group path of the repositories directly in the group
 func SetGroupPathOfGroup(ctx context.Context, ownerID, groupID int64, groupPath string) error {

@@ -47,6 +47,24 @@
 			</form>
 		</div>
 
+		{{if .RepoGroupSearchLink}}
+			<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.group"}}</h4>
+			<div class="ui attached segment">
+				<form class="ui form form-fetch-action" action="{{.Link}}" method="post">
+					<input type="hidden" name="action" value="group">
+					<div class="field">
+						<div class="ui search selection dropdown custom org-group-dropdown" data-global-init="initOrgGroupDropdown" data-url="{{.RepoGroupSearchLink}}" data-top-level-label="{{ctx.Locale.Tr "org.group.top_level"}}">
+							<input type="hidden" name="group_id" value="{{.Repository.GroupID}}">
+							<div class="text">{{if .Repository.GroupPath}}{{.Repository.GroupPath}}{{else}}{{ctx.Locale.Tr "org.group.top_level"}}{{end}}</div>
+							{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+						</div>
+						<p class="help">{{ctx.Locale.Tr "repo.settings.group_helper"}}</p>
+					</div>
+					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.group_move"}}</button>
+				</form>
+			</div>
+		{{end}}
+
 		{{/* These variables exist to make the logic in the Settings window easier to comprehend and are not used later on. */}}
 		{{$newMirrorsPartiallyEnabled := or (not .DisableNewPullMirrors) (not .DisableNewPushMirrors)}}
 		{{/* .Repository.IsMirror is not always reliable if the repository is not actively acting as a mirror because of errors. */}}

@@ -341,3 +341,75 @@ func TestOrgGroupPages(t *testing.T) {
 		assert.NotContains(t, resp.Body.String(), "/-/groups/new")
 	})
 }
+
+func TestOrgGroupReposUI(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	namespace.ForgetOwner("org3")
+	owner := loginUser(t, "user2")
+
+	t.Run("Create", func(t *testing.T) {
+		resp := owner.MakeRequest(t, NewRequest(t, "GET", "/repo/create?org=3&group=1"), http.StatusOK)
+		htmlDoc := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "1", htmlDoc.GetInputValueByName("group_id"))
+		assert.Contains(t, htmlDoc.Find("#repo_group_dropdown .text").Text(), "platform")
+
+		resp = owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/repo/create", map[string]string{"uid": "3", "repo_name": "grouped", "group_id": "1"}), http.StatusOK)
+		assert.Equal(t, "/org3/platform/grouped", *test.ParseJSONRedirect(resp.Body.Bytes()).Redirect)
+		resp = owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/repo/create", map[string]string{"uid": "3", "repo_name": "secret"}), http.StatusBadRequest)
+		assert.Equal(t, "The repository name is already used.", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage, "a group collision reads like a repository one")
+		resp = owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/repo/create", map[string]string{"uid": "3", "repo_name": "public-secret", "group_id": "3"}), http.StatusBadRequest)
+		assert.NotEmpty(t, test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+		resp = owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/repo/create", map[string]string{"uid": "3", "repo_name": "from-template", "group_id": "1", "repo_template": "44", "git_content": "true"}), http.StatusBadRequest)
+		assert.NotEmpty(t, test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+
+		resp = loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", "/org3/-/groups/search?for=create-repo"), http.StatusOK)
+		assert.JSONEq(t, "[]", resp.Body.String(), "a member who cannot create repositories gets no targets")
+		resp = owner.MakeRequest(t, NewRequest(t, "GET", "/org3/-/groups/search?for=create-repo"), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), `{"id":0,"full_path":""}`)
+	})
+
+	t.Run("Move", func(t *testing.T) {
+		resp := owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/org3/repo21/settings", map[string]string{"action": "group", "group_id": "2"}), http.StatusOK)
+		assert.Equal(t, "/org3/platform/Backend/repo21/settings", *test.ParseJSONRedirect(resp.Body.Bytes()).Redirect)
+		assert.EqualValues(t, 2, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32}).GroupID)
+		resp = owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/org3/repo21/settings", map[string]string{"action": "group", "group_id": "3"}), http.StatusBadRequest)
+		assert.NotEmpty(t, test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+		loginUser(t, "user4").MakeRequest(t, NewRequestWithValues(t, "POST", "/org3/repo21/settings", map[string]string{"action": "group", "group_id": "0"}), http.StatusNotFound)
+	})
+
+	t.Run("Display", func(t *testing.T) {
+		resp := owner.MakeRequest(t, NewRequest(t, "GET", "/org3/platform/Backend/repo21"), http.StatusOK)
+		header := NewHTMLParser(t, resp.Body).Find(".repo-header")
+		assert.Equal(t, 1, header.Find(`a[href="/org3/platform"]`).Length())
+		assert.Equal(t, 1, header.Find(`a[href="/org3/platform/Backend"]`).Length())
+
+		resp = owner.MakeRequest(t, NewRequest(t, "GET", "/org3/-/repositories?group=2"), http.StatusOK)
+		title := NewHTMLParser(t, resp.Body).Find(".item-title")
+		assert.Equal(t, 1, title.Find("a.name").Length(), "the group filter only lists the group's repositories")
+		assert.Equal(t, 1, title.Find(`a[href="/org3/platform"]`).Length())
+		assert.Equal(t, 1, title.Find(`a[href="/org3/platform/Backend"]`).Length())
+
+		resp = owner.MakeRequest(t, NewRequest(t, "GET", "/repo/search?uid=3&q=repo21"), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), `"full_path":"org3/platform/Backend/repo21"`)
+		assert.Contains(t, resp.Body.String(), `"name":"repo21"`)
+	})
+
+	t.Run("GroupLinksForTeamViewer", func(t *testing.T) {
+		repo3 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3}) // private
+		require.NoError(t, repo_model.SetRepositoryGroup(t.Context(), repo3, 3, "secret"))
+		team := &organization.Team{OrgID: 3, Name: "secret-readers", AccessMode: perm.AccessModeRead, Units: []*organization.TeamUnit{{OrgID: 3, Type: unit.TypeCode, AccessMode: perm.AccessModeRead}}}
+		require.NoError(t, org_service.NewTeam(t.Context(), team))
+		require.NoError(t, org_service.AddTeamMember(t.Context(), team, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})))
+		require.NoError(t, repo_service.TeamAddRepository(t.Context(), team, repo3))
+
+		viewer := loginUser(t, "user5")
+		resp := viewer.MakeRequest(t, NewRequest(t, "GET", "/explore/repos?q=repo3"), http.StatusOK)
+		link, ok := NewHTMLParser(t, resp.Body).Find(`.item-title a[href="/org3/secret"]`).Attr("href")
+		require.True(t, ok, "a viewer with access to the repository gets a link to its private group")
+		viewer.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK)
+
+		resp = MakeRequest(t, NewRequest(t, "GET", "/explore/repos?q=repo3"), http.StatusOK)
+		assert.NotContains(t, resp.Body.String(), "/org3/secret")
+		MakeRequest(t, NewRequest(t, "GET", "/org3/secret"), http.StatusNotFound)
+	})
+}

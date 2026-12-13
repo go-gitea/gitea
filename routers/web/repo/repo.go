@@ -29,6 +29,7 @@ import (
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	"gitea.dev/services/forms"
+	"gitea.dev/services/namespace"
 	repo_service "gitea.dev/services/repository"
 	archiver_service "gitea.dev/services/repository/archiver"
 	commitstatus_service "gitea.dev/services/repository/commitstatus"
@@ -151,6 +152,21 @@ func Create(ctx *context.Context) {
 	ctx.Data["default_branch"] = setting.Repository.DefaultBranch
 	ctx.Data["repo_template_name"] = ctx.Tr("repo.template_select")
 
+	if groupID := ctx.FormInt64("group"); groupID != 0 && ctxUser.IsOrganization() {
+		if canCreate, err := canDoerCreateRepoInGroup(ctx, ctxUser, groupID); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		} else if canCreate {
+			tree, err := organization.LoadGroupTree(ctx, ctxUser.ID)
+			if err != nil {
+				ctx.ServerErrorAuto(err)
+				return
+			}
+			ctx.Data["group_id"] = groupID
+			ctx.Data["group_path"] = tree.Path(groupID)
+		}
+	}
+
 	templateID := ctx.FormInt64("template_id")
 	if templateID > 0 {
 		templateRepo, err := repo_model.GetRepositoryByID(ctx, templateID)
@@ -179,9 +195,23 @@ func handleCreateError(ctx *context.Context, owner *user_model.User, err error) 
 		ctx.JSONErrorWithField(ctx.Tr("repo.form.name_reserved", errNameReserved.Name), "RepoName")
 	case errors.As(err, &errNamePatternNotAllowed):
 		ctx.JSONErrorWithField(ctx.Tr("repo.form.name_pattern_not_allowed", errNamePatternNotAllowed.Pattern), "RepoName")
+	case namespace.IsErrNameTaken(err):
+		ctx.JSONErrorWithField(ctx.Tr("form.repo_name_been_taken"), "RepoName") // the same as for a repository, so that hidden groups stay hidden
+	case errors.Is(err, namespace.ErrPrivateGroup):
+		ctx.JSONError(ctx.Tr("repo.form.private_group"))
+	case organization.IsErrGroupNotExist(err), errors.Is(err, util.ErrPermissionDenied):
+		ctx.JSONError(ctx.Tr("repo.form.group_not_allowed"))
 	default:
 		ctx.ServerErrorAuto(err)
 	}
+}
+
+// canDoerCreateRepoInGroup returns whether the doer may create repositories in the organization's group, which must be visible
+func canDoerCreateRepoInGroup(ctx *context.Context, org *user_model.User, groupID int64) (bool, error) {
+	if ctx.Doer.IsAdmin {
+		return true, nil
+	}
+	return organization.CanCreateRepoInGroup(ctx, org.ID, groupID, ctx.Doer.ID)
 }
 
 // CreatePost response for creating repository
@@ -198,6 +228,10 @@ func CreatePost(ctx *context.Context) {
 
 	var repo *repo_model.Repository
 	var err error
+	if form.GroupID != 0 && form.RepoTemplate > 0 {
+		ctx.JSONError(ctx.Tr("repo.form.group_template_unsupported"))
+		return
+	}
 	if form.RepoTemplate > 0 {
 		opts := repo_service.GenerateRepoOptions{
 			Name:            form.RepoName,
@@ -247,6 +281,7 @@ func CreatePost(ctx *context.Context) {
 			IsTemplate:       form.Template,
 			TrustModel:       repo_model.DefaultTrustModel,
 			ObjectFormatName: form.ObjectFormatName,
+			GroupID:          util.Iif(ctxUser.IsOrganization(), form.GroupID, 0),
 		})
 		if err == nil {
 			log.Trace("Repository created [%d]: %s/%s", repo.ID, ctxUser.Name, repo.Name)
@@ -458,8 +493,10 @@ func SearchRepo(ctx *context.Context) {
 	results := make([]*repo_service.WebSearchRepository, len(repos))
 	for i, repo := range repos {
 		results[i] = &repo_service.WebSearchRepository{
+			FullPath: repo.FullPath(),
 			Repository: &api.Repository{
 				ID:       repo.ID,
+				Name:     repo.Name,
 				FullName: repo.FullName(),
 				Fork:     repo.IsFork,
 				Private:  repo.IsPrivate,

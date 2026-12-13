@@ -147,7 +147,7 @@ func TestWebSearchRepoCommitStatus(t *testing.T) {
   "ok": true,
   "data": [ {
     "repository": {
-      "id": 1, "owner": null, "name": "", "full_name": "user2/repo1", "group": null, "description": "",
+      "id": 1, "owner": null, "name": "repo1", "full_name": "user2/repo1", "group": null, "description": "",
       "empty": false, "private": false, "fork": false, "template": false, "mirror": false, "archived": false, "internal": false,
       "size": 0, "language": "", "languages_url": "", "topics": null, "licenses": null,
       "html_url": "`+setting.AppURL+`user2/repo1", "url": "", "link": "/user2/repo1", "avatar_url": "",
@@ -171,6 +171,7 @@ func TestWebSearchRepoCommitStatus(t *testing.T) {
       "issues_creation_restriction": "",
       "mirror_interval": "", "mirror_updated": "0001-01-01T00:00:00Z", "mirror_last_sync_at": "0001-01-01T00:00:00Z"
     },
+    "full_path": "user2/repo1",
     "latest_commit_status":{"state": "success", "target_url": "https://example.com/ci"},
     "locale_latest_commit_status": "Success"
   } ]

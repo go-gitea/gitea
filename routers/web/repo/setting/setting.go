@@ -79,6 +79,9 @@ func Settings(ctx *context.Context) {
 	ctx.Data["MinimumMirrorInterval"] = setting.Mirror.MinInterval
 	ctx.Data["CanConvertFork"] = ctx.Repo.Repository.IsFork && ctx.Doer.CanCreateRepoIn(ctx.Repo.Repository.Owner)
 	ctx.Data["CanManagerDangerZone"] = access_model.CanDoerManageRepoDangerZone(ctx, ctx.Doer, ctx.Repo.Repository, &ctx.Repo.Permission)
+	if access_model.CanDoerManageOrgRepoCollaboratorTeam(ctx, ctx.Repo.Repository, &ctx.Repo.Permission) {
+		ctx.Data["RepoGroupSearchLink"] = ctx.Repo.Owner.HomeLink() + "/-/groups/search?for=create-repo"
+	}
 
 	signing, _ := git.GetSigningKey(ctx)
 	ctx.Data["SigningKeyAvailable"] = signing != nil
@@ -188,6 +191,8 @@ func SettingsPost(ctx *context.Context) {
 		handleSettingsPostUnarchive(ctx)
 	case "visibility":
 		handleSettingsPostVisibility(ctx)
+	case "group":
+		handleSettingsPostGroup(ctx)
 	default:
 		ctx.NotFound()
 	}
@@ -1088,4 +1093,33 @@ func handleSettingRemoteAddrError(ctx *context.Context, err error, field string)
 		return
 	}
 	ctx.JSONErrorWithField(ctx.Tr("repo.mirror_address_url_invalid"), field)
+}
+
+func handleSettingsPostGroup(ctx *context.Context) {
+	repo := ctx.Repo.Repository
+	groupID := ctx.FormInt64("group_id")
+	if allowed, err := repo_service.CanDoerMoveRepositoryToGroup(ctx, ctx.Doer, repo, &ctx.Repo.Permission, groupID); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	} else if !allowed {
+		ctx.JSONError(ctx.Tr("repo.settings.group_not_allowed"))
+		return
+	}
+	switch err := repo_service.MoveRepositoryToGroupAs(ctx, ctx.Doer, &ctx.Repo.Permission, repo, groupID); {
+	case err == nil:
+	case namespace.IsErrNameTaken(err):
+		ctx.JSONError(ctx.Tr("form.repo_name_been_taken")) // the same as for a repository, so that hidden groups stay hidden
+		return
+	case errors.Is(err, namespace.ErrPrivateGroup):
+		ctx.JSONError(ctx.Tr("repo.settings.group_private"))
+		return
+	case organization.IsErrGroupNotExist(err), errors.Is(err, util.ErrPermissionDenied):
+		ctx.JSONError(ctx.Tr("repo.settings.group_not_allowed"))
+		return
+	default:
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("repo.settings.group_moved"))
+	ctx.JSONRedirect(repo.Link() + "/settings")
 }
