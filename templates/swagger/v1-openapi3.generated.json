@@ -10487,6 +10487,9 @@
             "type": "string",
             "x-go-name": "FullName"
           },
+          "group": {
+            "$ref": "#/components/schemas/RepositoryGroup"
+          },
           "has_actions": {
             "type": "boolean",
             "x-go-name": "HasActions"
@@ -10688,6 +10691,23 @@
           "website": {
             "type": "string",
             "x-go-name": "Website"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "RepositoryGroup": {
+        "description": "RepositoryGroup is the organization group a repository is in",
+        "properties": {
+          "full_path": {
+            "description": "the group names from the top level down, joined by \"/\"",
+            "type": "string",
+            "x-go-name": "FullPath"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ID"
           }
         },
         "type": "object",

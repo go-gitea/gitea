@@ -53,6 +53,7 @@ type CreateRepoOptions struct {
 	TrustModel       repo_model.TrustModelType
 	MirrorInterval   string
 	ObjectFormatName string
+	GroupID          int64 // organization.Group, 0 for the owner's top level
 }
 
 func prepareRepoCommit(ctx context.Context, repo *repo_model.Repository, tmpDir string, opts CreateRepoOptions) error {
@@ -191,6 +192,9 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 			Limit: owner.MaxRepoCreation,
 		}
 	}
+	if opts.GroupID != 0 && (opts.IsMirror || opts.OriginalURL != "") {
+		return nil, ErrRepoGroupUnsupported
+	}
 
 	if len(opts.DefaultBranch) == 0 {
 		opts.DefaultBranch = setting.Repository.DefaultBranch
@@ -231,10 +235,18 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 		DefaultBranch:                   opts.DefaultBranch,
 		DefaultWikiBranch:               setting.Repository.DefaultBranch,
 		ObjectFormatName:                opts.ObjectFormatName,
+		GroupID:                         opts.GroupID,
 	}
 
 	// 1 - create the repository database operations first
 	err := createRepositoryInDBLocked(ctx, owner.ID, func(ctx context.Context) error {
+		if opts.GroupID != 0 && !doer.IsAdmin { // under the lock, as the group may leave the doer's teams while waiting for it
+			if allowed, err := organization.CanCreateRepoInGroup(ctx, owner.ID, opts.GroupID, doer.ID); err != nil {
+				return err
+			} else if !allowed {
+				return util.NewPermissionDeniedErrorf("cannot create repositories in this group")
+			}
+		}
 		return createRepositoryInDB(ctx, doer, owner, repo, false)
 	})
 	if err != nil {
@@ -342,6 +354,23 @@ func createRepositoryInDB(ctx context.Context, doer, u *user_model.User, repo *r
 	}
 	if err = namespace.ClaimRepoName(ctx, u.ID, repo.GroupID, repo.Name); err != nil {
 		return err
+	}
+	repo.GroupPath = ""
+	if repo.GroupID != 0 {
+		if isFork {
+			return ErrRepoGroupUnsupported
+		}
+		tree, err := organization.LoadGroupTree(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if tree.Get(repo.GroupID) == nil {
+			return organization.ErrGroupNotExist{OwnerID: u.ID, ID: repo.GroupID}
+		}
+		if !repo.IsPrivate && namespace.InPrivateGroup(tree, repo.GroupID) {
+			return namespace.ErrPrivateGroup
+		}
+		repo.GroupPath = tree.Path(repo.GroupID)
 	}
 
 	if err = db.Insert(ctx, repo); err != nil {

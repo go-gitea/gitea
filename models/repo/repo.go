@@ -557,9 +557,28 @@ func (repo *Repository) IsGenerated() bool {
 	return repo.TemplateID != 0
 }
 
+// pathSegments returns the owner, group and repository names of the canonical path, with suffix appended to the name
+func (repo *Repository) pathSegments(suffix string) []string {
+	segments := []string{repo.OwnerName}
+	if repo.GroupPath != "" {
+		segments = append(segments, strings.Split(repo.GroupPath, "/")...)
+	}
+	return append(segments, repo.Name+suffix)
+}
+
+// FullPath returns the canonical path "owner/group/subgroup/name"; FullName stays "owner/name", which also addresses the repository
+func (repo *Repository) FullPath() string {
+	return strings.Join(repo.pathSegments(""), "/")
+}
+
 // Link returns the repository relative url
 func (repo *Repository) Link() string {
-	return setting.AppSubURL + "/" + url.PathEscape(repo.OwnerName) + "/" + url.PathEscape(repo.Name)
+	return setting.AppSubURL + "/" + escapeRepoPath(repo.pathSegments("")...)
+}
+
+// AliasLink returns the flat "/owner/name" link, for readers who may not be allowed to see the repository's groups
+func (repo *Repository) AliasLink() string {
+	return setting.AppSubURL + "/" + escapeRepoPath(repo.OwnerName, repo.Name)
 }
 
 // ComposeCompareURL returns the repository comparison URL
@@ -679,7 +698,7 @@ func ComposeCLICloneCommand(ctx context.Context, owner, repo string) string {
 
 // cloneRepoPath returns the escaped path that clone URLs use for the repository, with an optional suffix like ".wiki"
 func (repo *Repository) cloneRepoPath(suffix string) string {
-	return escapeRepoPath(repo.OwnerName, repo.Name+suffix)
+	return escapeRepoPath(repo.pathSegments(suffix)...)
 }
 
 func (repo *Repository) cloneLink(ctx context.Context, doer *user_model.User, suffix string) *CloneLink {

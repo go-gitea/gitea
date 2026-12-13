@@ -30,7 +30,7 @@
 		<div class="ui relaxed list">
 			{{range $.UserAndOrgForks}}
 				<div class="item">
-					<a class="flex-text-block" href="{{.Link}}">{{svg "octicon-repo-forked"}}{{.FullName}}</a>
+					<a class="flex-text-block" href="{{.AliasLink}}">{{svg "octicon-repo-forked"}}{{.FullName}}</a>
 				</div>
 			{{end}}
 		</div>

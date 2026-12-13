@@ -224,6 +224,17 @@ func TestRepositoryCloneLink(t *testing.T) {
 	assert.Equal(t, "https://example.com/user/re%20po.wiki.git", cl.HTTPS)
 	assert.Equal(t, "git@domain:user/re%20po.wiki.git", cl.SSH)
 	assert.True(t, cl.IsWikiRepo)
+
+	grouped := &Repository{OwnerName: "org", Name: "repo", GroupID: 2, GroupPath: "a b/c"}
+	assert.Equal(t, "org/a b/c/repo", grouped.FullPath())
+	assert.Equal(t, "org/repo", grouped.FullName())
+	assert.Equal(t, "/org/a%20b/c/repo", grouped.Link())
+	assert.Equal(t, "/org/repo", grouped.AliasLink())
+	cl = grouped.CloneLink(t.Context(), nil)
+	assert.Equal(t, "https://example.com/org/a%20b/c/repo.git", cl.HTTPS)
+	assert.Equal(t, "git@domain:org/a%20b/c/repo.git", cl.SSH)
+	assert.Equal(t, "gt repo clone org/repo", cl.CLI)
+	assert.Equal(t, "https://example.com/org/a%20b/c/repo.wiki.git", grouped.WikiCloneLink(t.Context(), nil).HTTPS)
 }
 
 func TestIsUsableRepoName(t *testing.T) {

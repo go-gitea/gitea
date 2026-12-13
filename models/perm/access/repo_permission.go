@@ -732,13 +732,7 @@ func CanDoerManageRepoDangerZone(ctx context.Context, doer *user_model.User, rep
 	// Since the admin permission from team is already allowed above (legacy logic), here nothing worse.
 	// Keep in mind: the newly created repo isn't in any org team, it only has the doer as a collaborator with admin access.
 	// So we need to get all the teams of the doer to check.
-	allowCreateRepo := false
-	doerOrgTeams, _ := organization.GetUserOrgTeams(ctx, repo.OwnerID, doer.ID)
-	for _, team := range doerOrgTeams {
-		if allowCreateRepo = team.CanCreateOrgRepo; allowCreateRepo {
-			break
-		}
-	}
+	allowCreateRepo, _ := organization.CanCreateRepoInGroup(ctx, repo.OwnerID, repo.GroupID, doer.ID)
 	return allowCreateRepo && perm.IsAdmin()
 }
 

@@ -173,6 +173,7 @@ var (
 	RepositoryDelete                 = define("repository:delete", "Deleted repository {scope}.")
 	RepositoryName                   = define("repository:name:update", "Changed repository name from {previous_name} to {scope}.")
 	RepositoryVisibility             = define("repository:visibility:update", "Changed visibility of repository {scope} to {visibility}.")
+	RepositoryGroup                  = define("repository:group:update", "Moved repository {scope} to group {group}.")
 	RepositoryConvertFork            = define("repository:fork:convert", "Converted repository {scope} from fork to regular repository.")
 	RepositoryConvertMirror          = define("repository:mirror:convert", "Converted repository {scope} from pull mirror to regular repository.")
 	RepositoryMirrorPushAdd          = define("repository:mirror:push:add", "Added push mirror to {remote_address} for repository {scope}.")

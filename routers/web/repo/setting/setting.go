@@ -37,6 +37,7 @@ import (
 	"gitea.dev/services/forms"
 	"gitea.dev/services/migrations"
 	mirror_service "gitea.dev/services/mirror"
+	"gitea.dev/services/namespace"
 	repo_service "gitea.dev/services/repository"
 	wiki_service "gitea.dev/services/wiki"
 
@@ -1053,7 +1054,10 @@ func handleSettingsPostVisibility(ctx *context.Context) {
 	}
 
 	err := repo_service.MakeRepoPrivate(ctx, repo, private)
-	if err != nil {
+	if errors.Is(err, namespace.ErrPrivateGroup) {
+		ctx.JSONError(ctx.Tr("repo.settings.visibility.private_group"))
+		return
+	} else if err != nil {
 		log.Error("Tried to change the visibility of the repo: %s", err)
 		ctx.JSONError(ctx.Tr("repo.settings.visibility.error"))
 		return

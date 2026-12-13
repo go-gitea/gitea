@@ -49,12 +49,15 @@ func innerToRepo(ctx context.Context, repo *repo_model.Repository, permissionInR
 			return nil
 		}
 		if repo.BaseRepo != nil {
+			// the parent is described by its flat alias, so the fork's readers don't learn the parent's private group names
+			flatParent := *repo.BaseRepo
+			flatParent.GroupID, flatParent.GroupPath = 0, ""
 			// FIXME: The permission of the parent repo is not correct.
 			//        It's the permission of the current repo, so it's probably different from the parent repo.
 			//        But there isn't a good way to get the permission of the parent repo, because the doer is not passed in.
 			//        Use the permission of the current repo to keep the behavior consistent with the old API.
 			//        Maybe the right way is setting the permission of the parent repo to nil, empty is better than wrong.
-			parent = innerToRepo(ctx, repo.BaseRepo, permissionInRepo, true)
+			parent = innerToRepo(ctx, &flatParent, permissionInRepo, true)
 		}
 	}
 
@@ -199,6 +202,11 @@ func innerToRepo(ctx context.Context, repo *repo_model.Repository, permissionInR
 
 	repoAPIURL := repo.APIURL()
 
+	var group *api.RepositoryGroup
+	if repo.GroupID != 0 {
+		group = &api.RepositoryGroup{ID: repo.GroupID, FullPath: repo.GroupPath}
+	}
+
 	return &api.Repository{
 		ID:                              repo.ID,
 		Owner:                           ToUserWithAccessMode(ctx, repo.Owner, permissionInRepo.AccessMode),
@@ -212,6 +220,7 @@ func innerToRepo(ctx context.Context, repo *repo_model.Repository, permissionInR
 		Size:                            int(repo.Size / 1024),
 		Fork:                            repo.IsFork,
 		Parent:                          parent,
+		Group:                           group,
 		Mirror:                          repo.IsMirror,
 		HTMLURL:                         repo.HTMLURL(ctx),
 		URL:                             repoAPIURL,

@@ -184,9 +184,10 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 	repo.OwnerID = newOwner.ID
 	repo.Owner = newOwner
 	repo.OwnerName = newOwner.Name
+	repo.GroupID, repo.GroupPath = 0, "" // groups belong to the old owner
 
 	// Update repository.
-	if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "owner_id", "owner_name"); err != nil {
+	if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "owner_id", "owner_name", "group_id", "group_path"); err != nil {
 		return fmt.Errorf("update owner: %w", err)
 	}
 
