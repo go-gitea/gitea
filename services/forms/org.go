@@ -59,3 +59,11 @@ type CreateTeamForm struct {
 	CanCreateOrgRepo bool
 	Visibility       string `binding:"In(public,limited,private)"`
 }
+
+// GroupForm creates or updates an organization group
+type GroupForm struct {
+	middleware.FormDefaultValidator
+	Name        string `binding:"Required;MaxSize(100)" locale:"org.group.name"`
+	Description string `binding:"MaxSize(255)"`
+	Private     bool
+}

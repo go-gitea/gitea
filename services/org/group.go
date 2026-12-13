@@ -20,8 +20,10 @@ import (
 )
 
 var (
-	ErrGroupTooDeep     = util.NewInvalidArgumentErrorf("groups cannot be nested deeper than %d levels", organization.GroupMaxDepth)
-	ErrGroupCycle       = util.NewInvalidArgumentErrorf("a group cannot be moved into itself or its subgroups")
+	ErrGroupTooDeep = util.NewInvalidArgumentErrorf("groups cannot be nested deeper than %d levels", organization.GroupMaxDepth)
+	ErrGroupCycle   = util.NewInvalidArgumentErrorf("a group cannot be moved into itself or its subgroups")
+	// ErrGroupNotAllowed is returned when the doer may not manage the groups a change needs
+	ErrGroupNotAllowed  = util.NewPermissionDeniedErrorf("you cannot manage this group")
 	ErrGroupNotEmpty    = util.NewInvalidArgumentErrorf("only empty groups can be deleted")
 	ErrGroupVisibility  = util.NewInvalidArgumentErrorf("group visibility must be public or private")
 	ErrGroupPublicChild = util.NewInvalidArgumentErrorf("a public group cannot be inside a private group")
@@ -67,6 +69,15 @@ func updateGroupPaths(ctx context.Context, ownerID, groupID int64) error {
 
 // CreateGroup creates a group in the organization
 func CreateGroup(ctx context.Context, org *organization.Organization, opts CreateGroupOptions) (*organization.Group, error) {
+	return createGroup(ctx, org, opts, nil)
+}
+
+// CreateGroupAs creates the group for the doer, who must manage its parent, checked under the namespace lock
+func CreateGroupAs(ctx context.Context, doer *user_model.User, org *organization.Organization, opts CreateGroupOptions) (*organization.Group, error) {
+	return createGroup(ctx, org, opts, func(ctx context.Context) error { return requireManageGroup(ctx, doer, org, opts.ParentID) })
+}
+
+func createGroup(ctx context.Context, org *organization.Organization, opts CreateGroupOptions, authorize func(ctx context.Context) error) (*organization.Group, error) {
 	if err := namespace.ValidateGroupName(opts.Name); err != nil {
 		return nil, err
 	}
@@ -88,6 +99,11 @@ func CreateGroup(ctx context.Context, org *organization.Organization, opts Creat
 		Visibility:  opts.Visibility,
 	}
 	err = db.WithTx(ctx, func(ctx context.Context) error {
+		if authorize != nil {
+			if err := authorize(ctx); err != nil {
+				return err
+			}
+		}
 		tree, err := organization.LoadGroupTree(ctx, org.ID)
 		if err != nil {
 			return err
@@ -118,6 +134,15 @@ func CreateGroup(ctx context.Context, org *organization.Organization, opts Creat
 
 // UpdateGroup renames the group or changes its description or visibility
 func UpdateGroup(ctx context.Context, group *organization.Group, opts UpdateGroupOptions) error {
+	return updateGroup(ctx, group, opts, nil)
+}
+
+// UpdateGroupAs updates the group for the doer, who must manage it, checked under the namespace lock
+func UpdateGroupAs(ctx context.Context, doer *user_model.User, org *organization.Organization, group *organization.Group, opts UpdateGroupOptions) error {
+	return updateGroup(ctx, group, opts, func(ctx context.Context) error { return requireManageGroup(ctx, doer, org, group.ID) })
+}
+
+func updateGroup(ctx context.Context, group *organization.Group, opts UpdateGroupOptions, authorize func(ctx context.Context) error) error {
 	if opts.Name.Has() {
 		if err := namespace.ValidateGroupName(opts.Name.Value()); err != nil {
 			return err
@@ -135,6 +160,11 @@ func UpdateGroup(ctx context.Context, group *organization.Group, opts UpdateGrou
 	defer release()
 
 	err = db.WithTx(ctx, func(ctx context.Context) error {
+		if authorize != nil {
+			if err := authorize(ctx); err != nil {
+				return err
+			}
+		}
 		tree, err := organization.LoadGroupTree(ctx, group.OwnerID)
 		if err != nil {
 			return err
@@ -201,8 +231,37 @@ func renameGroup(ctx context.Context, group *organization.Group, name string) er
 	return nil
 }
 
+// requireManageGroup returns ErrGroupNotAllowed unless the doer manages the group, or the top level for group 0
+func requireManageGroup(ctx context.Context, doer *user_model.User, org *organization.Organization, groupID int64) error {
+	if ok, err := CanDoerManageGroup(ctx, doer, org, groupID); err != nil {
+		return err
+	} else if !ok {
+		return ErrGroupNotAllowed
+	}
+	return nil
+}
+
 // MoveGroup moves the group with its subgroups and repositories under newParentID, 0 for the top level
 func MoveGroup(ctx context.Context, group *organization.Group, newParentID int64) error {
+	return moveGroup(ctx, group, newParentID, nil)
+}
+
+// MoveGroupAs moves the group for the doer, who must manage its parent and the new parent, checked again under the namespace lock
+// as the group may have moved while waiting for it
+func MoveGroupAs(ctx context.Context, doer *user_model.User, org *organization.Organization, group *organization.Group, newParentID int64) error {
+	return moveGroup(ctx, group, newParentID, func(cur *organization.Group) error {
+		for _, id := range []int64{cur.ParentID, newParentID} {
+			if ok, err := CanDoerManageGroup(ctx, doer, org, id); err != nil {
+				return err
+			} else if !ok {
+				return ErrGroupNotAllowed
+			}
+		}
+		return nil
+	})
+}
+
+func moveGroup(ctx context.Context, group *organization.Group, newParentID int64, authorize func(cur *organization.Group) error) error {
 	release, err := namespace.Lock(ctx, group.OwnerID)
 	if err != nil {
 		return err
@@ -222,6 +281,11 @@ func MoveGroup(ctx context.Context, group *organization.Group, newParentID int64
 		*group = *cur
 		if newParentID == group.ParentID {
 			return nil
+		}
+		if authorize != nil {
+			if err := authorize(cur); err != nil {
+				return err
+			}
 		}
 		if newParentID != 0 && tree.Get(newParentID) == nil {
 			return organization.ErrGroupNotExist{OwnerID: group.OwnerID, ID: newParentID}
@@ -264,6 +328,15 @@ func MoveGroup(ctx context.Context, group *organization.Group, newParentID int64
 
 // DeleteGroup deletes the group, which must not contain subgroups or repositories
 func DeleteGroup(ctx context.Context, group *organization.Group) error {
+	return deleteGroup(ctx, group, nil)
+}
+
+// DeleteGroupAs deletes the group for the doer, who must manage it, checked under the namespace lock
+func DeleteGroupAs(ctx context.Context, doer *user_model.User, org *organization.Organization, group *organization.Group) error {
+	return deleteGroup(ctx, group, func(ctx context.Context) error { return requireManageGroup(ctx, doer, org, group.ID) })
+}
+
+func deleteGroup(ctx context.Context, group *organization.Group, authorize func(ctx context.Context) error) error {
 	release, err := namespace.Lock(ctx, group.OwnerID)
 	if err != nil {
 		return err
@@ -271,6 +344,11 @@ func DeleteGroup(ctx context.Context, group *organization.Group) error {
 	defer release()
 
 	err = db.WithTx(ctx, func(ctx context.Context) error {
+		if authorize != nil {
+			if err := authorize(ctx); err != nil {
+				return err
+			}
+		}
 		e := db.GetEngine(ctx)
 		if has, err := e.Where("owner_id = ? AND parent_id = ?", group.OwnerID, group.ID).Exist(new(organization.Group)); err != nil {
 			return err

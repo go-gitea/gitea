@@ -13,11 +13,13 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/markdown"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
 	shared_user "gitea.dev/routers/web/shared/user"
 	"gitea.dev/services/context"
+	org_service "gitea.dev/services/org"
 )
 
 const tplOrgHome templates.TplName = "org/home"
@@ -81,6 +83,27 @@ func orgHome(ctx *context.Context, viewRepositories bool) {
 
 	private := ctx.FormOptionalBool("private")
 	ctx.Data["IsPrivate"] = private
+
+	tree, err := organization.LoadGroupTree(ctx, org.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["CanCreateOrgGroup"] = ctx.Org.IsOwner // creating top-level groups is up to owners, like teams
+	var groupFilter optional.Option[int64]
+	if len(tree.Groups()) > 0 {
+		visible, err := org_service.VisibleGroups(ctx, ctx.Doer, org, tree)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		groups := &groupPage{Org: org, Tree: tree, Visible: visible}
+		ctx.Data["OrgGroups"] = groups.visibleChildren(0)
+		if groupID := ctx.FormInt64("group"); groupID != 0 && visible.Contains(groupID) {
+			groupFilter = optional.Some(groupID)
+			ctx.Data["GroupFilter"] = groupID
+		}
+	}
 
 	opts := &organization.FindOrgMembersOpts{
 		Doer:         ctx.Doer,
@@ -149,6 +172,7 @@ func orgHome(ctx *context.Context, viewRepositories bool) {
 		Mirror:             mirror,
 		Template:           template,
 		IsPrivate:          private,
+		GroupID:            groupFilter,
 	})
 	if err != nil {
 		ctx.ServerErrorAuto(err)

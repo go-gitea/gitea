@@ -268,3 +268,76 @@ func TestOrgGroupSSHGoGetAndReferences(t *testing.T) {
 		})
 	})
 }
+
+func TestOrgGroupPages(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	namespace.ForgetOwner("org3")
+	owner := loginUser(t, "user2")
+	member := loginUser(t, "user4") // org3 member without an all-repositories team
+	anon := emptyTestSession(t)
+	anon.MakeRequest(t, NewRequest(t, "GET", "/org3/secret/-/settings"), http.StatusNotFound) // as for a missing group, before any sign-in prompt
+	anon.MakeRequest(t, NewRequest(t, "GET", "/org3/nosuch/-/settings"), http.StatusNotFound)
+	owner.MakeRequest(t, NewRequest(t, "GET", "/org3/-/group/0"), http.StatusNotFound)
+	owner.MakeRequest(t, NewRequest(t, "GET", "/org3/-/group/abc/settings"), http.StatusNotFound)
+
+	t.Run("Visibility", func(t *testing.T) {
+		resp := anon.MakeRequest(t, NewRequest(t, "GET", "/org3"), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), `href="/org3/platform"`)
+		assert.NotContains(t, resp.Body.String(), `href="/org3/secret"`)
+		resp = owner.MakeRequest(t, NewRequest(t, "GET", "/org3"), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), `href="/org3/secret"`)
+
+		anon.MakeRequest(t, NewRequest(t, "GET", "/org3/platform/Backend"), http.StatusOK)
+		anon.MakeRequest(t, NewRequest(t, "GET", "/org3/secret"), http.StatusNotFound)
+		anon.MakeRequest(t, NewRequest(t, "GET", "/org3/-/group/3"), http.StatusNotFound)
+		member.MakeRequest(t, NewRequest(t, "GET", "/org3/secret"), http.StatusNotFound)
+		owner.MakeRequest(t, NewRequest(t, "GET", "/org3/secret"), http.StatusOK)
+		anon.MakeRequest(t, NewRequest(t, "GET", "/user2/-/group/1"), http.StatusNotFound)
+
+		repo3 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
+		require.NoError(t, repo_service.MoveRepositoryToGroup(t.Context(), repo3, 3))
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo3, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5}), perm.AccessModeRead))
+		collaborator := loginUser(t, "user5")
+		resp = collaborator.MakeRequest(t, NewRequest(t, "GET", "/org3/secret"), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), `href="/org3/secret/repo3"`)
+		collaborator.MakeRequest(t, NewRequest(t, "GET", "/org3/secret/-/settings"), http.StatusNotFound)
+
+		resp = owner.MakeRequest(t, NewRequest(t, "GET", "/org3/-/groups/search?for=manage"), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), `"full_path":"secret"`)
+		resp = anon.MakeRequest(t, NewRequest(t, "GET", "/org3/-/groups/search"), http.StatusOK)
+		assert.NotContains(t, resp.Body.String(), "secret")
+	})
+
+	t.Run("Manage", func(t *testing.T) {
+		resp := owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/org3/-/groups/new?parent=1", map[string]string{"name": "infra", "description": "Infrastructure"}), http.StatusOK)
+		assert.Equal(t, "/org3/platform/infra", *test.ParseJSONRedirect(resp.Body.Bytes()).Redirect)
+		resp = owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/org3/-/groups/new", map[string]string{"name": "repo21"}), http.StatusBadRequest)
+		assert.NotEmpty(t, test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+		member.MakeRequest(t, NewRequestWithValues(t, "POST", "/org3/-/groups/new", map[string]string{"name": "nope"}), http.StatusNotFound)
+
+		infra := unittest.AssertExistsAndLoadBean(t, &organization.Group{OwnerID: 3, LowerName: "infra"})
+		settings := fmt.Sprintf("/org3/-/group/%d/settings", infra.ID)
+		owner.MakeRequest(t, NewRequestWithValues(t, "POST", settings, map[string]string{"action": "update", "name": "infrastructure", "description": "x"}), http.StatusOK)
+		resp = owner.MakeRequest(t, NewRequest(t, "GET", "/org3/platform/infra"), http.StatusTemporaryRedirect)
+		assert.Equal(t, "/org3/platform/infrastructure", test.RedirectURL(resp))
+		resp = owner.MakeRequest(t, NewRequest(t, "GET", "/org3/platform/infra/-/settings"), http.StatusTemporaryRedirect)
+		assert.Equal(t, "/org3/platform/infrastructure/-/settings", test.RedirectURL(resp))
+
+		owner.MakeRequest(t, NewRequestWithValues(t, "POST", settings, map[string]string{"action": "move", "parent": "0"}), http.StatusOK)
+		assert.Zero(t, unittest.AssertExistsAndLoadBean(t, &organization.Group{ID: infra.ID}).ParentID)
+		resp = owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/org3/-/group/1/settings", map[string]string{"action": "move", "parent": "2"}), http.StatusBadRequest)
+		assert.NotEmpty(t, test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+
+		resp = owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/org3/-/group/1/settings", map[string]string{"action": "delete"}), http.StatusBadRequest)
+		assert.NotEmpty(t, test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+		resp = owner.MakeRequest(t, NewRequestWithValues(t, "POST", settings, map[string]string{"action": "delete"}), http.StatusOK)
+		assert.Equal(t, "/org3", *test.ParseJSONRedirect(resp.Body.Bytes()).Redirect)
+		unittest.AssertNotExistsBean(t, &organization.Group{ID: infra.ID})
+	})
+
+	t.Run("OrgWithoutGroupsUnchanged", func(t *testing.T) {
+		resp := anon.MakeRequest(t, NewRequest(t, "GET", "/org26"), http.StatusOK)
+		assert.NotContains(t, resp.Body.String(), "org-group")
+		assert.NotContains(t, resp.Body.String(), "/-/groups/new")
+	})
+}

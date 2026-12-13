@@ -1,0 +1,59 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content organization settings org-group">
+	{{template "org/header" .}}
+	<div class="ui container medium-width">
+		{{template "base/alert" .}}
+		{{template "org/group/header" .}}
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "org.group.settings"}}</h4>
+		<div class="ui attached segment">
+			<form class="ui form form-fetch-action" action="{{.Link}}" method="post">
+				<input type="hidden" name="action" value="update">
+				<div class="required field">
+					<label for="name">{{ctx.Locale.Tr "org.group.name"}}</label>
+					<input id="name" name="name" value="{{.Group.Name}}" required maxlength="100">
+					<span class="help">{{ctx.Locale.Tr "org.group.rename_helper"}}</span>
+				</div>
+				<div class="field">
+					<label for="description">{{ctx.Locale.Tr "org.group.description"}}</label>
+					<textarea id="description" name="description" rows="2" maxlength="255">{{.Group.Description}}</textarea>
+				</div>
+				<div class="field">
+					<div class="ui checkbox">
+						<input type="checkbox" name="private" {{if .Group.IsPrivate}}checked{{end}}>
+						<label>{{ctx.Locale.Tr "org.group.private_helper"}}</label>
+					</div>
+				</div>
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "org.group.update"}}</button>
+			</form>
+		</div>
+
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "org.group.move"}}</h4>
+		<div class="ui attached segment">
+			<form class="ui form form-fetch-action" action="{{.Link}}" method="post">
+				<input type="hidden" name="action" value="move">
+				<div class="field">
+					<label>{{ctx.Locale.Tr "org.group.parent"}}</label>
+					<div class="ui search selection dropdown custom org-group-dropdown" data-global-init="initOrgGroupDropdown" data-url="{{.GroupSearchLink}}" data-top-level-label="{{ctx.Locale.Tr "org.group.top_level"}}">
+						<input type="hidden" name="parent" value="{{.Group.ParentID}}">
+						<div class="text">{{if .ParentPath}}{{.ParentPath}}{{else}}{{ctx.Locale.Tr "org.group.top_level"}}{{end}}</div>
+						{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+					</div>
+				</div>
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "org.group.move"}}</button>
+			</form>
+		</div>
+
+		<h4 class="ui top attached error header">{{ctx.Locale.Tr "repo.settings.danger_zone"}}</h4>
+		<div class="ui attached error segment">
+			<form class="ui form form-fetch-action flex-left-right" action="{{.Link}}" method="post">
+				<input type="hidden" name="action" value="delete">
+				<div>
+					<h5 class="tw-m-0">{{ctx.Locale.Tr "org.group.delete"}}</h5>
+					<p>{{ctx.Locale.Tr "org.group.delete_helper"}}</p>
+				</div>
+				<button type="submit" class="ui red button" data-modal-confirm="{{ctx.Locale.Tr "org.group.delete_confirm" .Group.Name}}">{{ctx.Locale.Tr "org.group.delete"}}</button>
+			</form>
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

@@ -1124,6 +1124,14 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Get("/repositories", org.Repositories)
 		m.Get("/heatmap", context.ReqContextUserVisibleToDoer(), user.DashboardHeatmap)
 
+		// "NamespacePreRoute" rewrites "/{org}/{group}/.../{subgroup}[/-/...]" to "/{org}/-/group/{id}[/...]"
+		m.Group("/group/{id}", func() {
+			m.Get("", org.GroupHome)
+			m.Combo("/settings").Get(org.GroupSettings).Post(org.GroupSettingsPost) // 404 before any sign-in prompt, so hidden groups look missing
+		})
+		m.Get("/groups/search", org.SearchGroups)
+		m.Combo("/groups/new", reqSignIn).Get(org.NewGroup).Post(org.NewGroupPost)
+
 		m.Group("/projects", func() {
 			m.Group("", func() {
 				m.Get("", org.Projects)

@@ -208,6 +208,10 @@ type SearchRepoOptions struct {
 	// - Don't show forks, when opts.Fork is OptionalBoolNone.
 	// - Do not display repositories that don't have a description, an icon and topics.
 	OnlyShowRelevant bool
+	// None -> any group
+	// 0 -> only repositories at the owner's top level
+	// otherwise -> only repositories directly in the organization group
+	GroupID optional.Option[int64]
 }
 
 // UserOwnedRepoCond returns user ownered repositories
@@ -383,6 +387,10 @@ func SearchRepositoryCondition(opts SearchRepoOptions) builder.Cond {
 
 	if opts.IsPrivate.Has() {
 		cond = cond.And(builder.Eq{"is_private": opts.IsPrivate.Value()})
+	}
+
+	if opts.GroupID.Has() {
+		cond = cond.And(builder.Eq{"group_id": opts.GroupID.Value()})
 	}
 
 	if opts.Template.Has() {
