@@ -11,6 +11,7 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
@@ -110,6 +111,7 @@ func CreateGroup(ctx context.Context, org *organization.Organization, opts Creat
 	if err != nil {
 		return nil, err
 	}
+	namespace.ForgetOwner(org.Name)
 	recordGroupAudit(ctx, audit_model.OrganizationGroupAdd, org.ID, "group", group.Name)
 	return group, nil
 }
@@ -289,6 +291,9 @@ func DeleteGroup(ctx context.Context, group *organization.Group) error {
 	})
 	if err != nil {
 		return err
+	}
+	if owner, err := user_model.GetUserByID(ctx, group.OwnerID); err == nil {
+		namespace.ForgetOwner(owner.Name)
 	}
 	recordGroupAudit(ctx, audit_model.OrganizationGroupRemove, group.OwnerID, "group", group.Name)
 	return nil

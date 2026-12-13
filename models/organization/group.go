@@ -96,3 +96,41 @@ func GetGroupsByOwnerID(ctx context.Context, ownerID int64) ([]*Group, error) {
 func OwnerHasGroups(ctx context.Context, ownerID int64) (bool, error) {
 	return db.GetEngine(ctx).Where("owner_id = ?", ownerID).Exist(new(Group))
 }
+
+// OwnerNameHasGroups returns whether the user or organization with the lower-case name has at least one group
+func OwnerNameHasGroups(ctx context.Context, lowerOwnerName string) (bool, error) {
+	return db.GetEngine(ctx).Table("org_group").
+		Join("INNER", "`user`", "`user`.id = org_group.owner_id").
+		Where("`user`.lower_name = ?", lowerOwnerName).
+		Exist()
+}
+
+// GroupPathCandidate is a group, or a redirect to a group, that a path segment may name
+type GroupPathCandidate struct {
+	ID         int64 // the group, or 0 for a redirect
+	ParentID   int64
+	LowerName  string
+	RedirectTo int64               // the group a redirect points to
+	Visibility structs.VisibleType // of the group, or of the group a redirect points to
+}
+
+// FindGroupPathCandidates returns the groups and group redirects of the owner whose names are among lowerNames, in one query
+func FindGroupPathCandidates(ctx context.Context, lowerOwnerName string, lowerNames []string) ([]*GroupPathCandidate, error) {
+	in := strings.Repeat("?,", len(lowerNames))
+	in = in[:len(in)-1]
+	sql := "SELECT g.id, g.parent_id, g.lower_name, 0 AS redirect_to, g.visibility FROM org_group g INNER JOIN `user` u ON u.id = g.owner_id" +
+		" WHERE u.lower_name = ? AND g.lower_name IN (" + in + ")" +
+		" UNION ALL SELECT 0 AS id, r.parent_id, r.lower_name, r.group_id AS redirect_to, t.visibility FROM org_group_redirect r INNER JOIN `user` u ON u.id = r.owner_id" +
+		" INNER JOIN org_group t ON t.id = r.group_id WHERE u.lower_name = ? AND r.lower_name IN (" + in + ")"
+	args := make([]any, 0, 2*len(lowerNames)+3)
+	args = append(args, sql, lowerOwnerName)
+	for _, name := range lowerNames {
+		args = append(args, name)
+	}
+	args = append(args, lowerOwnerName)
+	for _, name := range lowerNames {
+		args = append(args, name)
+	}
+	var candidates []*GroupPathCandidate
+	return candidates, db.GetEngine(ctx).SQL(args[0], args[1:]...).Find(&candidates)
+}
