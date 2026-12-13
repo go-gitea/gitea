@@ -376,8 +376,8 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 // changeRepositoryName changes all corresponding setting from old repository name to new one.
 func changeRepositoryName(ctx context.Context, repo *repo_model.Repository, newRepoName string) (err error) {
 	oldRepoName := repo.Name
-	newRepoName = strings.ToLower(newRepoName)
-	if err = repo_model.IsUsableRepoName(newRepoName); err != nil {
+	newLowerName := strings.ToLower(newRepoName)
+	if err = repo_model.IsUsableRepoName(newLowerName); err != nil {
 		return err
 	}
 
@@ -385,30 +385,34 @@ func changeRepositoryName(ctx context.Context, repo *repo_model.Repository, newR
 		return err
 	}
 
-	has, err := isRepositoryModelOrDirExist(ctx, repo.Owner, newRepoName)
+	has, err := isRepositoryModelOrDirExist(ctx, repo.Owner, newLowerName)
 	if err != nil {
 		return fmt.Errorf("IsRepositoryExist: %w", err)
 	} else if has {
 		return repo_model.ErrRepoAlreadyExist{
 			Uname: repo.OwnerName,
-			Name:  newRepoName,
+			Name:  newLowerName,
 		}
 	}
 
-	newCodeRepo := gitrepo.CodeRepoByName(repo.OwnerName, newRepoName)
+	newCodeRepo := gitrepo.CodeRepoByName(repo.OwnerName, newLowerName)
 	if err = git.RenameRepository(ctx, repo, newCodeRepo); err != nil {
 		return fmt.Errorf("rename repository directory: %w", err)
 	}
 
 	if HasWiki(ctx, repo) {
-		newWikiRepo := gitrepo.WikiRepoByName(repo.OwnerName, newRepoName)
+		newWikiRepo := gitrepo.WikiRepoByName(repo.OwnerName, newLowerName)
 		if err = git.RenameRepository(ctx, repo.WikiStorageRepo(), newWikiRepo); err != nil {
 			return fmt.Errorf("rename repository wiki: %w", err)
 		}
 	}
 
 	return db.WithTx(ctx, func(ctx context.Context) error {
-		return repo_model.NewRedirect(ctx, repo.Owner.ID, repo.ID, oldRepoName, newRepoName)
+		if _, err := db.GetEngine(ctx).ID(repo.ID).Cols("name", "lower_name").NoAutoTime().
+			Update(&repo_model.Repository{Name: newRepoName, LowerName: newLowerName}); err != nil {
+			return err
+		}
+		return repo_model.NewRedirect(ctx, repo.Owner.ID, repo.ID, oldRepoName, newLowerName)
 	})
 }
 
@@ -435,6 +439,7 @@ func ChangeRepositoryName(ctx context.Context, doer *user_model.User, repo *repo
 	releaser()
 
 	repo.Name = newRepoName
+	repo.LowerName = strings.ToLower(newRepoName)
 
 	notify_service.RenameRepository(ctx, doer, repo, oldRepoName)
 

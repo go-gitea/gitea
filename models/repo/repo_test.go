@@ -203,6 +203,29 @@ func TestComposeSSHCloneURL(t *testing.T) {
 	assert.Equal(t, "ssh://doer@domain:123/user/repo.git", ComposeSSHCloneURL(&user_model.User{Name: "doer"}, "user", "repo"))
 }
 
+func TestRepositoryCloneLink(t *testing.T) {
+	defer test.MockVariableValue(&setting.SSH, setting.SSH)()
+	defer test.MockVariableValue(&setting.Repository, setting.Repository)()
+	defer test.MockVariableValue(&setting.AppURL, "https://example.com/")()
+	defer test.MockVariableValue(&setting.AppSubURL, "")()
+	setting.SSH.User = "git"
+	setting.SSH.Domain = "domain"
+	setting.SSH.Port = 22
+	setting.Repository.UseCompatSSHURI = false
+
+	repo := &Repository{OwnerName: "user", Name: "re po"}
+	cl := repo.CloneLink(t.Context(), nil)
+	assert.Equal(t, "https://example.com/user/re%20po.git", cl.HTTPS)
+	assert.Equal(t, "git@domain:user/re%20po.git", cl.SSH)
+	assert.Equal(t, "gt repo clone user/re%20po", cl.CLI)
+	assert.False(t, cl.IsWikiRepo)
+
+	cl = repo.WikiCloneLink(t.Context(), nil)
+	assert.Equal(t, "https://example.com/user/re%20po.wiki.git", cl.HTTPS)
+	assert.Equal(t, "git@domain:user/re%20po.wiki.git", cl.SSH)
+	assert.True(t, cl.IsWikiRepo)
+}
+
 func TestIsUsableRepoName(t *testing.T) {
 	for _, name := range []string{"a", "-1_.", ".profile"} {
 		assert.NoError(t, IsUsableRepoName(name))

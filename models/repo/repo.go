@@ -609,22 +609,35 @@ type CloneLink struct {
 	CLI   string
 }
 
+// escapeRepoPath joins the path-escaped segments of a repository path, e.g. owner and repo name
+func escapeRepoPath(segments ...string) string {
+	escaped := make([]string, len(segments))
+	for i, s := range segments {
+		escaped[i] = url.PathEscape(s)
+	}
+	return strings.Join(escaped, "/")
+}
+
 // ComposeHTTPSCloneURL returns HTTPS clone URL based on the given owner and repository name.
 func ComposeHTTPSCloneURL(ctx context.Context, owner, repo string) string {
-	return fmt.Sprintf("%s%s/%s.git", httplib.GuessCurrentAppURL(ctx), url.PathEscape(owner), url.PathEscape(repo))
+	return composeHTTPSCloneURL(ctx, escapeRepoPath(owner, repo))
+}
+
+func composeHTTPSCloneURL(ctx context.Context, escapedRepoPath string) string {
+	return httplib.GuessCurrentAppURL(ctx) + escapedRepoPath + ".git"
 }
 
 // ComposeSSHCloneURL returns SSH clone URL based on the given owner and repository name.
 func ComposeSSHCloneURL(doer *user_model.User, ownerName, repoName string) string {
-	return composeSSHCloneURL(doer, ownerName, repoName, setting.Repository.UseCompatSSHURI)
+	return composeSSHCloneURL(doer, escapeRepoPath(ownerName, repoName), setting.Repository.UseCompatSSHURI)
 }
 
 // ComposeSSHCloneURI is like ComposeSSHCloneURL but always returns the "ssh://" form, because "go get" rejects scp-style addresses
 func ComposeSSHCloneURI(doer *user_model.User, ownerName, repoName string) string {
-	return composeSSHCloneURL(doer, ownerName, repoName, true)
+	return composeSSHCloneURL(doer, escapeRepoPath(ownerName, repoName), true)
 }
 
-func composeSSHCloneURL(doer *user_model.User, ownerName, repoName string, useURI bool) string {
+func composeSSHCloneURL(doer *user_model.User, escapedRepoPath string, useURI bool) string {
 	sshUser := setting.SSH.User
 	sshDomain := setting.SSH.Domain
 
@@ -643,7 +656,7 @@ func composeSSHCloneURL(doer *user_model.User, ownerName, repoName string, useUR
 	// non-standard port, it must use full URI
 	if setting.SSH.Port != 22 {
 		sshHost := net.JoinHostPort(sshDomain, strconv.Itoa(setting.SSH.Port))
-		return fmt.Sprintf("ssh://%s@%s/%s/%s.git", sshUser, sshHost, url.PathEscape(ownerName), url.PathEscape(repoName))
+		return fmt.Sprintf("ssh://%s@%s/%s.git", sshUser, sshHost, escapedRepoPath)
 	}
 
 	// for standard port, it can use a shorter URI (without the port)
@@ -652,9 +665,9 @@ func composeSSHCloneURL(doer *user_model.User, ownerName, repoName string, useUR
 		sshHost = "[" + sshHost + "]" // for IPv6 address, wrap it with brackets
 	}
 	if useURI {
-		return fmt.Sprintf("ssh://%s@%s/%s/%s.git", sshUser, sshHost, url.PathEscape(ownerName), url.PathEscape(repoName))
+		return fmt.Sprintf("ssh://%s@%s/%s.git", sshUser, sshHost, escapedRepoPath)
 	}
-	return fmt.Sprintf("%s@%s:%s/%s.git", sshUser, sshHost, url.PathEscape(ownerName), url.PathEscape(repoName))
+	return fmt.Sprintf("%s@%s:%s.git", sshUser, sshHost, escapedRepoPath)
 }
 
 // ComposeCLICloneCommand returns the gt (gitea-cli) clone command based on the given owner and repository name.
@@ -662,24 +675,30 @@ func ComposeCLICloneCommand(ctx context.Context, owner, repo string) string {
 	return fmt.Sprintf("gt repo clone %s/%s", url.PathEscape(owner), url.PathEscape(repo))
 }
 
-func (repo *Repository) cloneLink(ctx context.Context, doer *user_model.User, repoPathName string) *CloneLink {
+// cloneRepoPath returns the escaped path that clone URLs use for the repository, with an optional suffix like ".wiki"
+func (repo *Repository) cloneRepoPath(suffix string) string {
+	return escapeRepoPath(repo.OwnerName, repo.Name+suffix)
+}
+
+func (repo *Repository) cloneLink(ctx context.Context, doer *user_model.User, suffix string) *CloneLink {
+	escapedRepoPath := repo.cloneRepoPath(suffix)
 	return &CloneLink{
-		IsWikiRepo:   strings.HasSuffix(repoPathName, ".wiki"),
+		IsWikiRepo:   suffix == ".wiki",
 		SupportHTTPS: !setting.Repository.DisableHTTPGit,
 		SupportSSH:   !setting.SSH.Disabled && (doer != nil || setting.SSH.ExposeAnonymous),
-		SSH:          ComposeSSHCloneURL(doer, repo.OwnerName, repoPathName),
-		HTTPS:        ComposeHTTPSCloneURL(ctx, repo.OwnerName, repoPathName),
-		CLI:          ComposeCLICloneCommand(ctx, repo.OwnerName, repoPathName),
+		SSH:          composeSSHCloneURL(doer, escapedRepoPath, setting.Repository.UseCompatSSHURI),
+		HTTPS:        composeHTTPSCloneURL(ctx, escapedRepoPath),
+		CLI:          ComposeCLICloneCommand(ctx, repo.OwnerName, repo.Name+suffix),
 	}
 }
 
 // CloneLink returns clone URLs of repository.
 func (repo *Repository) CloneLink(ctx context.Context, doer *user_model.User) (cl *CloneLink) {
-	return repo.cloneLink(ctx, doer, repo.Name)
+	return repo.cloneLink(ctx, doer, "")
 }
 
 func (repo *Repository) CloneLinkGeneral(ctx context.Context) (cl *CloneLink) {
-	return repo.cloneLink(ctx, nil /* no doer, use a general git user */, repo.Name)
+	return repo.cloneLink(ctx, nil /* no doer, use a general git user */, "")
 }
 
 // GetOriginalURLHostname returns the hostname of a URL or the URL
