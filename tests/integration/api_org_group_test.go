@@ -60,6 +60,13 @@ func TestAPIOrgGroup(t *testing.T) {
 		MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs/org6/groups/1"), http.StatusNotFound)
 	})
 
+	t.Run("NameOfHiddenGroup", func(t *testing.T) { // "secret" is a private top-level group, answered like a repository
+		resp := MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/orgs/org3/repos", &api.CreateRepoOption{Name: "secret"}).AddTokenAuth(ownerToken), http.StatusConflict)
+		assert.Contains(t, resp.Body.String(), "repository already exists")
+		resp = MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/repos/org3/repo3", &api.EditRepoOption{Name: new("secret")}).AddTokenAuth(ownerToken), http.StatusUnprocessableEntity)
+		assert.Contains(t, resp.Body.String(), "repository already exists")
+	})
+
 	t.Run("Manage", func(t *testing.T) {
 		req := NewRequestWithJSON(t, "POST", "/api/v1/orgs/org3/groups", &api.CreateOrgGroupOption{Name: "infra", ParentID: 1}).AddTokenAuth(ownerToken)
 		infra := DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &api.OrgGroup{})

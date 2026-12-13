@@ -222,7 +222,7 @@ func handleSettingsPostUpdate(ctx *context.Context) {
 			var errNameReserved db.ErrNameReserved
 			var errNamePatternNotAllowed db.ErrNamePatternNotAllowed
 			switch {
-			case repo_model.IsErrRepoAlreadyExist(err):
+			case repo_model.IsErrRepoAlreadyExist(err), namespace.IsErrNameTaken(err): // the same for groups, so that hidden groups stay hidden
 				ctx.JSONErrorWithField(ctx.Tr("form.repo_name_been_taken"), "RepoName")
 			case errors.As(err, &errNameReserved):
 				ctx.JSONErrorWithField(ctx.Tr("repo.form.name_reserved", errNameReserved.Name), "RepoName")

@@ -256,6 +256,9 @@ func CreateUserRepo(ctx *context.APIContext, owner *user_model.User, opt api.Cre
 		ObjectFormatName: string(opt.ObjectFormatName),
 		GroupID:          opt.GroupID,
 	})
+	if namespace.IsErrNameTaken(err) {
+		err = repo_model.ErrRepoAlreadyExist{Uname: owner.Name, Name: opt.Name} // the same as for a repository, so that hidden groups stay hidden
+	}
 	if err != nil {
 		ctx.APIErrorAuto(err)
 		return
@@ -709,6 +712,8 @@ func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) err
 			switch {
 			case repo_model.IsErrRepoAlreadyExist(err):
 				ctx.APIError(http.StatusUnprocessableEntity, err.Error())
+			case namespace.IsErrNameTaken(err): // the same as for a repository, so that hidden groups stay hidden
+				ctx.APIError(http.StatusUnprocessableEntity, repo_model.ErrRepoAlreadyExist{Uname: repo.OwnerName, Name: strings.ToLower(newRepoName)}.Error())
 			case db.IsErrNameReserved(err):
 				ctx.APIError(http.StatusUnprocessableEntity, err.Error())
 			case db.IsErrNamePatternNotAllowed(err):
