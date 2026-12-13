@@ -86,4 +86,10 @@ func TestPullRequestFromGroupedForkPayload(t *testing.T) {
 		assert.Nil(t, head.Group, "readers of the base repository may not see the fork's groups")
 		assert.NotContains(t, head.HTMLURL, "hidden")
 	}
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: pr.HeadRepo.OwnerID})
+	head = ToPayloadPullRequest(t.Context(), pr, owner).Head.Repository // the poster sees the fork, the payload's readers may not
+	if assert.NotNil(t, head) {
+		assert.Nil(t, head.Group)
+	}
+	assert.NotContains(t, pr.GetHeadBranchLink(t.Context()), "hidden")
 }

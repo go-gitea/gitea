@@ -60,7 +60,7 @@ func CanDoerMoveRepositoryToGroup(ctx context.Context, doer *user_model.User, re
 // MoveRepositoryToGroupAs moves the repository for the doer, whose permission is checked again under the namespace lock,
 // as the repository or the groups may have changed while waiting for it
 func MoveRepositoryToGroupAs(ctx context.Context, doer *user_model.User, perm *access_model.Permission, repo *repo_model.Repository, groupID int64) error {
-	return moveRepositoryToGroup(ctx, repo, groupID, func(cur *repo_model.Repository) error {
+	return moveRepositoryToGroup(ctx, repo, groupID, func(ctx context.Context, cur *repo_model.Repository) error { // ctx is the open transaction
 		// the request's permission keeps its token restrictions; the fresh one follows team changes made while waiting
 		fresh, err := access_model.GetDoerRepoPermission(ctx, cur, doer)
 		if err != nil {
@@ -82,7 +82,7 @@ func MoveRepositoryToGroup(ctx context.Context, repo *repo_model.Repository, gro
 	return moveRepositoryToGroup(ctx, repo, groupID, nil)
 }
 
-func moveRepositoryToGroup(ctx context.Context, repo *repo_model.Repository, groupID int64, authorize func(cur *repo_model.Repository) error) error {
+func moveRepositoryToGroup(ctx context.Context, repo *repo_model.Repository, groupID int64, authorize func(ctx context.Context, cur *repo_model.Repository) error) error {
 	release, err := namespace.Lock(ctx, repo.OwnerID)
 	if err != nil {
 		return err
@@ -99,7 +99,7 @@ func moveRepositoryToGroup(ctx context.Context, repo *repo_model.Repository, gro
 			return nil
 		}
 		if authorize != nil {
-			if err := authorize(cur); err != nil {
+			if err := authorize(ctx, cur); err != nil {
 				return err
 			}
 		}

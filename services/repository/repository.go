@@ -307,6 +307,10 @@ func updateRepository(ctx context.Context, repo *repo_model.Repository, visibili
 	if _, err = e.ID(repo.ID).NoAutoTime().AllCols().Omit("latest_release_id", "group_id", "group_path", "name", "lower_name", "owner_id", "owner_name").Update(repo); err != nil {
 		return fmt.Errorf("update: %w", err)
 	}
+	// a case-only rename is saved here, any other rename goes through ChangeRepositoryName
+	if _, err = e.ID(repo.ID).Where("lower_name = ?", strings.ToLower(repo.Name)).Cols("name").NoAutoTime().Update(&repo_model.Repository{Name: repo.Name}); err != nil {
+		return fmt.Errorf("update name: %w", err)
+	}
 
 	if err = repo_module.UpdateRepoSize(ctx, repo); err != nil {
 		log.Error("Failed to update size for repository: %v", err)

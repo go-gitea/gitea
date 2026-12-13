@@ -123,12 +123,15 @@ func ParseRepositoryURL(ctx context.Context, repoURL string) (*RepositoryURL, er
 	ret.GitURL = parsed
 
 	// "owner/repo", "owner/repo.git/remaining", or "owner/group/sub/repo[.git]" for repositories in organization groups
-	fillPathParts := func(s string) {
-		fields := strings.Split(strings.TrimPrefix(s, "/"), "/")
+	fillPathParts := func(s string, isWebPath bool) {
+		fields := strings.Split(strings.Trim(s, "/"), "/")
 		if len(fields) < 2 {
 			return
 		}
 		repoIdx := len(fields) - 1
+		if isWebPath {
+			repoIdx = 1 // web paths go on with sub-paths like "/src/branch/main", so only ".git" marks a grouped repository
+		}
 		for i := 1; i < len(fields); i++ {
 			if strings.HasSuffix(fields[i], ".git") {
 				repoIdx = i
@@ -148,7 +151,7 @@ func ParseRepositoryURL(ctx context.Context, repoURL string) (*RepositoryURL, er
 		if !httplib.IsCurrentGiteaSiteURL(ctx, repoURL) {
 			return ret, nil
 		}
-		fillPathParts(strings.TrimPrefix(parsed.URL.Path, setting.AppSubURL))
+		fillPathParts(strings.TrimPrefix(parsed.URL.Path, setting.AppSubURL), true)
 	case "ssh", "git+ssh":
 		domainSSH := setting.SSH.Domain
 		domainCur := httplib.GuessCurrentHostDomain(ctx)
@@ -162,7 +165,7 @@ func ParseRepositoryURL(ctx context.Context, repoURL string) (*RepositoryURL, er
 		// check whether URL domain is current domain from context
 		domainMatches = domainMatches || (domainCur != "" && domainCur == urlDomain)
 		if domainMatches {
-			fillPathParts(parsed.URL.Path)
+			fillPathParts(parsed.URL.Path, false)
 		}
 	}
 	return ret, nil

@@ -249,9 +249,11 @@ func MoveGroup(ctx context.Context, group *organization.Group, newParentID int64
 		if err := updateGroupPaths(ctx, group.OwnerID, group.ID); err != nil {
 			return err
 		}
-		tree, err = organization.LoadGroupTree(ctx, group.OwnerID)
+		if tree, err = organization.LoadGroupTree(ctx, group.OwnerID); err != nil {
+			return err
+		}
 		newPath = tree.Path(group.ID)
-		return err
+		return nil
 	})
 	if err != nil || oldPath == "" {
 		return err

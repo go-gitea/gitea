@@ -752,7 +752,11 @@ func (pr *PullRequest) GetHeadBranchLink(ctx context.Context) string {
 	if pr.HeadRepo == nil {
 		return ""
 	}
-	return pr.HeadRepo.Link() + "/src/branch/" + util.PathEscapeSegments(pr.HeadBranch)
+	link := pr.HeadRepo.Link()
+	if pr.IsFromFork() { // readers of the base repository may not see the fork's groups
+		link = pr.HeadRepo.AliasLink()
+	}
+	return link + "/src/branch/" + util.PathEscapeSegments(pr.HeadBranch)
 }
 
 // UpdateAllowEdits update if PR can be edited from maintainers

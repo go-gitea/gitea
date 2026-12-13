@@ -127,14 +127,16 @@ func (c *orgGroupChecker) checkPublicUnitsInPrivateGroups(ctx context.Context, p
 	if len(privateRepoIDs) == 0 {
 		return nil
 	}
-	var publicUnitRepoIDs []int64
-	if err := db.GetEngine(ctx).Table("repo_unit").In("repo_id", privateRepoIDs).
-		And(builder.Gt{"anonymous_access_mode": 0}.Or(builder.Gt{"everyone_access_mode": 0})).
-		Distinct("repo_id").Find(&publicUnitRepoIDs); err != nil {
-		return err
-	}
-	for _, id := range publicUnitRepoIDs {
-		c.report("repository %d grants public access although it is inside a private group", id)
+	for chunk := range slices.Chunk(privateRepoIDs, db.DefaultMaxInSize) { // one list of all would exceed the parameter limit of some databases
+		var publicUnitRepoIDs []int64
+		if err := db.GetEngine(ctx).Table("repo_unit").In("repo_id", chunk).
+			And(builder.Gt{"anonymous_access_mode": 0}.Or(builder.Gt{"everyone_access_mode": 0})).
+			Distinct("repo_id").Find(&publicUnitRepoIDs); err != nil {
+			return err
+		}
+		for _, id := range publicUnitRepoIDs {
+			c.report("repository %d grants public access although it is inside a private group", id)
+		}
 	}
 	return nil
 }

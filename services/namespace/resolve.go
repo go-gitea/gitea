@@ -57,6 +57,7 @@ type Match struct {
 	GroupID     int64  // the group the path walked to
 	ViaRedirect bool   // a segment was an old name of a renamed or moved group
 	IsGroup     bool   // the path names a group page, not a repository
+	Private     bool   // the path went through a private group
 }
 
 type matchContextKey struct{}
@@ -105,7 +106,7 @@ func ResolvePath(ctx context.Context, routePath string) (string, *Match, error) 
 	if err != nil || w.Walked == 0 {
 		return routePath, nil, err
 	}
-	match := &Match{GroupID: w.GroupID, ViaRedirect: w.ViaRedirect}
+	match := &Match{GroupID: w.GroupID, ViaRedirect: w.ViaRedirect, Private: w.Private}
 
 	i := w.Walked + 1 // the index of the first segment after the groups
 	groupPage := "/" + segments[0] + "/-/group/" + strconv.FormatInt(match.GroupID, 10)

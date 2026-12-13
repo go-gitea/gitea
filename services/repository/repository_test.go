@@ -4,6 +4,7 @@
 package repository
 
 import (
+	"strings"
 	"testing"
 
 	activities_model "gitea.dev/models/activities"
@@ -59,6 +60,18 @@ func TestUpdateRepositoryVisibilityChanged(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.True(t, act.IsPrivate)
+}
+
+func TestUpdateRepositoryCaseOnlyRename(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	repo.Name = strings.ToUpper(repo.Name)
+	require.NoError(t, updateRepository(t.Context(), repo, false))
+	assert.Equal(t, repo.Name, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}).Name)
+
+	repo.Name = "other-name" // a name that is no longer the stored one is renamed by ChangeRepositoryName only
+	require.NoError(t, updateRepository(t.Context(), repo, false))
+	assert.Equal(t, "REPO1", unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}).Name)
 }
 
 func TestRepository_HasWiki(t *testing.T) {

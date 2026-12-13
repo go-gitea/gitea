@@ -582,6 +582,15 @@ func repoAssignmentPrepareOwner(ctx *Context, data *repoAssignmentPrepareDataStr
 	ctx.Data["ContextUser"] = ctx.ContextUser
 }
 
+func canSeeRepo(ctx *Context, repoName string) bool {
+	repo, err := repo_model.GetRepositoryByOwnerAndName(ctx, ctx.Repo.Owner.Name, repoName)
+	if err != nil {
+		return false
+	}
+	perm, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
+	return err == nil && perm.HasAnyUnitAccessOrPublicAccess()
+}
+
 func repoAssignmentAutoRedirectWiki(ctx *Context, data *repoAssignmentPrepareDataStruct) {
 	repoName := data.repoName
 	// redirect link to wiki
@@ -590,6 +599,10 @@ func repoAssignmentAutoRedirectWiki(ctx *Context, data *repoAssignmentPrepareDat
 		// Now we happen to know that all of our paths are: /:username/:reponame/whatever_else
 		originalRepoName := ctx.PathParam("reponame")
 		redirectRepoName := strings.TrimSuffix(repoName, ".wiki")
+		if m := namespace.MatchFromContext(ctx.Req.Context()); m != nil && m.Private && !canSeeRepo(ctx, redirectRepoName) {
+			ctx.NotFound() // as for a missing group, else the redirect would tell that the repository is in the private group
+			return
+		}
 		redirectRepoName += originalRepoName[len(redirectRepoName)+5:]
 		prefix := repoRequestPrefix(ctx.Base)
 		parentPrefix := prefix[:strings.LastIndexByte(prefix, '/')]

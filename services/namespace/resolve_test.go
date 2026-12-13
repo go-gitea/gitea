@@ -53,7 +53,7 @@ func TestResolvePath(t *testing.T) {
 		{"/org3/oldplat/Backend/repo3", "/org3/repo3", &Match{Prefix: "/org3/oldplat/Backend/repo3", GroupID: 2, ViaRedirect: true}},
 		{"/org3/platform", "/org3/-/group/1", &Match{Prefix: "/org3/platform", GroupID: 1, IsGroup: true}},
 		{"/org3/platform/Backend/-/settings", "/org3/-/group/2/settings", &Match{Prefix: "/org3/platform/Backend", GroupID: 2, IsGroup: true}},
-		{"/org3/secret/-", "/org3/-/group/3", &Match{Prefix: "/org3/secret", GroupID: 3, IsGroup: true}},
+		{"/org3/secret/-", "/org3/-/group/3", &Match{Prefix: "/org3/secret", GroupID: 3, IsGroup: true, Private: true}},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			rewritten, match, err := ResolvePath(t.Context(), tc.path)

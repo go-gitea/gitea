@@ -215,7 +215,7 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 			apiPullRequest.Head.RepoID = pr.HeadRepo.ID
 			if pr.IsFromFork() { // not request-cached, a lingering cat-file would block deleting the fork on Windows
 				headRepo := pr.HeadRepo
-				if !headRepoPerm.HasAnyUnitAccessOrPublicAccess() { // payloads reach readers of the base repository, who may not see the fork's groups
+				if isPayload || !headRepoPerm.HasAnyUnitAccessOrPublicAccess() { // payloads reach readers of the base repository, who may not see the fork's groups
 					flatHead := *pr.HeadRepo
 					flatHead.GroupID, flatHead.GroupPath = 0, ""
 					headRepo = &flatHead

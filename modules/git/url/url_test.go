@@ -105,6 +105,8 @@ func TestParseRepositoryURL(t *testing.T) {
 			{"ssh://try.gitea.io:2222/org/g1/repo", "g1", "repo", "", "/org/g1/repo"},
 			{"root@try.gitea.io:org/g1/repo.git", "g1", "repo", "", "/org/g1/repo"},
 			{"https://localhost:3000/org/repo.git", "", "repo", "", "/org/repo"},
+			{"https://localhost:3000/org/repo/", "", "repo", "", "/org/repo"},
+			{"https://localhost:3000/org/repo/src/branch/main", "", "repo", "/src/branch/main", "/org/repo"},
 		} {
 			ret, err := ParseRepositoryURL(ctx, c.input)
 			require.NoError(t, err)

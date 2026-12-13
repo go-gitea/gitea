@@ -16,14 +16,17 @@ import (
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	deploykey_model "gitea.dev/models/deploykey"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/private"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -147,6 +150,9 @@ func TestOrgGroupPaths(t *testing.T) {
 			anon.MakeRequest(t, NewRequest(t, "GET", p), http.StatusNotFound)
 		}
 		session.MakeRequest(t, NewRequest(t, "GET", "/org3/secret/repo21"), http.StatusNotFound) // a private path only leads to its own repositories
+		anon.MakeRequest(t, NewRequest(t, "GET", "/org3/secret/repo5.wiki"), http.StatusNotFound)
+		anon.MakeRequest(t, NewRequest(t, "GET", "/org3/nosuch/repo5.wiki"), http.StatusNotFound)
+		session.MakeRequest(t, NewRequest(t, "GET", "/org3/secret/repo5.wiki"), http.StatusSeeOther)
 
 		org3 := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
 		child, err := org_service.CreateGroup(t.Context(), org3, org_service.CreateGroupOptions{ParentID: 3, Name: "child", Visibility: api.VisibleTypePrivate})
@@ -220,6 +226,18 @@ func TestOrgGroupSSHGoGetAndReferences(t *testing.T) {
 					unittest.AssertNotExistsBean(t, &repo_model.Repository{OwnerID: 3, LowerName: "pushed"})
 				})
 			})
+		})
+
+		t.Run("SSHHiddenFromKeyWithoutAccess", func(t *testing.T) {
+			require.NoError(t, repo_service.MoveRepositoryToGroup(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 5}), 3)) // private repo, org3/secret is private
+			keyContent := "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBGXEEzWmm1dxb+57RoK5KVCL0w2eNv9cqJX2AGGVlkFsVDhOXHzsadS3LTK4VlEbbrDMJdoti9yM8vclA8IeRacAAAAEc3NoOg== nocomment"
+			deployKey, err := deploykey_model.AddDeployKeySSH(t.Context(), 1, "other-repo", keyContent, perm.AccessModeRead)
+			require.NoError(t, err)
+			for _, group := range []string{"secret", "nosuch"} {
+				_, extra := private.ServCommand(t.Context(), deployKey.KeyID, "org3", group, "repo5", perm.AccessModeRead, "git-upload-pack", "")
+				assert.Equal(t, http.StatusNotFound, extra.StatusCode, group)
+				assert.Equal(t, "Cannot find repository org3/repo5", extra.UserMsg, group)
+			}
 		})
 
 		t.Run("GoGet", func(t *testing.T) {

@@ -127,6 +127,8 @@ func ServCommand(ctx *context.PrivateContext) {
 		}
 	}
 
+	requestedLogName := repoLogName // a refused private path answers like a missing one, also when the name was redirected
+
 	// Now get the Repository and set the results section
 	repo, err := repo_model.GetRepositoryByName(ctx, owner.ID, results.RepoName)
 	if err != nil {
@@ -216,7 +218,10 @@ func ServCommand(ctx *context.PrivateContext) {
 		}
 		deployKey, err = deploykey_model.GetDeployKeyByRepoPublicKey(ctx, repo.ID, key.ID)
 		if err != nil {
-			if deploykey_model.IsErrDeployKeyNotExist(err) {
+			if deploykey_model.IsErrDeployKeyNotExist(err) && walk.Private {
+				ctx.PrivateUserErrorf(http.StatusNotFound, "Cannot find repository %s", requestedLogName)
+				return
+			} else if deploykey_model.IsErrDeployKeyNotExist(err) {
 				ctx.PrivateUserErrorf(http.StatusNotFound, "Deploy-key %d:%s has no %q permission for %s.", key.ID, key.Name, modeString, repoLogName)
 				return
 			}
@@ -278,7 +283,10 @@ func ServCommand(ctx *context.PrivateContext) {
 		}
 
 		userMode := userPerm.UnitAccessMode(unitType)
-		if userMode < mode {
+		if userMode < mode && walk.Private && !userPerm.HasAnyUnitAccessOrPublicAccess() {
+			ctx.PrivateUserErrorf(http.StatusNotFound, "Cannot find repository %s", requestedLogName)
+			return
+		} else if userMode < mode {
 			ctx.PrivateUserErrorf(http.StatusUnauthorized, "User key %d:%s has no %q permission for %s", key.ID, key.Name, modeString, repoLogName)
 			return
 		}
