@@ -58,6 +58,7 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 		filterFeedExcerpt(node)
 	}
 
+	var htmlBlocks []*ast.HTMLBlock
 	_ = ast.Walk(node, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -79,9 +80,18 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 			g.transformFencedCodeblock(v, reader)
 		case *ast.Blockquote:
 			return g.transformBlockquote(v, reader)
+		case *east.TableCell:
+			transformTableCellTask(v, reader.Source(), rc)
+		case *ast.RawHTML:
+			transformInlineHTMLTask(v, reader.Source(), rc)
+		case *ast.HTMLBlock:
+			htmlBlocks = append(htmlBlocks, v) // splitting it during the walk would make the walk visit the new blocks again
 		}
 		return ast.WalkContinue, nil
 	})
+	for _, v := range htmlBlocks {
+		transformHTMLBlockTasks(v, reader.Source(), rc)
+	}
 
 	if ctx.RenderOptions.EnableHeadingIDGeneration {
 		showTocInMain := tocMode == "true" /* old behavior, in main view */ || tocMode == "main"

@@ -5,6 +5,7 @@ package markdown_test
 
 import (
 	"context"
+	"fmt"
 	"html/template"
 	"strings"
 	"testing"
@@ -618,4 +619,55 @@ func TestMarkdownCodeBlock(t *testing.T) {
 	testRender("```js,ignore\ncode\n```", jsCommon)
 	testRender("```js ignore\ncode\n```", jsCommon)
 	testRender("    <any&content>\n", prefix+`<code class="chroma language-text">&lt;any&amp;content&gt;`+nl+`</code>`+suffix)
+}
+
+func TestMarkdownTaskListOutsideList(t *testing.T) {
+	testRender := func(input, expected string) {
+		buffer, err := markdown.RenderString(markup.NewTestRenderContext(), input)
+		assert.NoError(t, err)
+		assert.Equal(t, strings.TrimSpace(expected), strings.TrimSpace(string(buffer)), "input: %s", input)
+	}
+	checked := func(pos int) string {
+		return fmt.Sprintf(`<input type="checkbox" disabled="" data-source-position="%d" checked=""/>`, pos)
+	}
+	unchecked := func(pos int) string {
+		return fmt.Sprintf(`<input type="checkbox" disabled="" data-source-position="%d"/>`, pos)
+	}
+
+	// a table cell with only a task box, like GitLab
+	testRender("| a | b |\n|---|---|\n| [x] | [ ] y |\n", `<table>
+<thead>
+<tr>
+<th>a</th>
+<th>b</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>`+checked(22)+`</td>
+<td>[ ] y</td>
+</tr>
+</tbody>
+</table>`)
+
+	// HTML list items, like GitHub
+	testRender("| a |\n|---|\n| <ul><li>- [x] a</li><li>[ ]b</li></ul> |\n",
+		`<table>
+<thead>
+<tr>
+<th>a</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><ul><li>`+checked(24)+`a</li><li>[ ]b</li></ul></td>
+</tr>
+</tbody>
+</table>`)
+	testRender("<ul>\n<li>[ ] a</li><li>1. [X] b</li>\n</ul>\n",
+		"<ul>\n<li>"+unchecked(9)+"a</li><li>"+checked(26)+"b</li>\n</ul>")
+	testRender("<pre>\n<li>[ ] a</li>\n</pre>\n", "<pre><li>[ ] a</li>\n</pre>")
+
+	assert.Equal(t, markdown.TaskStats{}, markdown.GetTaskStats(t.Context(), "```\n- [x] a\n```\n[x] b"))
+	assert.Equal(t, markdown.TaskStats{Total: 4, Done: 2}, markdown.GetTaskStats(t.Context(), "- [x] a\n* [ ] b\n\n| [ ] |\n|---|\n| [x] |\n"))
 }
