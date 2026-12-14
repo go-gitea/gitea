@@ -106,6 +106,10 @@ func TestOrgGroupPaths(t *testing.T) {
 	repo21 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32}) // public
 	require.NoError(t, repo_service.MoveRepositoryToGroup(t.Context(), repo3, 2))
 	require.NoError(t, repo_service.MoveRepositoryToGroup(t.Context(), repo21, 1))
+	// repo21 carries a copy of repo1's git data, so both paths must show its real content
+	repo21.IsEmpty, repo21.DefaultBranch = false, "master"
+	_, err := db.GetEngine(t.Context()).ID(repo21.ID).Cols("is_empty", "default_branch").Update(repo21)
+	require.NoError(t, err)
 	namespace.ForgetOwner("org3")
 	session := loginUser(t, "user2")
 	anon := emptyTestSession(t)
@@ -115,8 +119,14 @@ func TestOrgGroupPaths(t *testing.T) {
 		assert.Contains(t, resp.Body.String(), `href="/org3/platform/Backend/repo3/issues"`)
 		resp = session.MakeRequest(t, NewRequest(t, "GET", "/org3/repo3/issues"), http.StatusOK)
 		assert.Contains(t, resp.Body.String(), `href="/org3/repo3/issues"`, "the alias is served with alias links")
-		anon.MakeRequest(t, NewRequest(t, "GET", "/org3/platform/repo21"), http.StatusOK)
-		anon.MakeRequest(t, NewRequest(t, "GET", "/org3/repo21"), http.StatusOK)
+		grouped := anon.MakeRequest(t, NewRequest(t, "GET", "/org3/platform/repo21/raw/branch/master/README.md"), http.StatusOK)
+		flat := anon.MakeRequest(t, NewRequest(t, "GET", "/org3/repo21/raw/branch/master/README.md"), http.StatusOK)
+		assert.Equal(t, "# repo1\n\nDescription for repo1", grouped.Body.String())
+		assert.Equal(t, grouped.Body.String(), flat.Body.String(), "the grouped path and the alias serve the same repository")
+		resp = anon.MakeRequest(t, NewRequest(t, "GET", "/org3/platform/repo21"), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), "Description for repo1", "the grouped home page renders the README")
+		resp = anon.MakeRequest(t, NewRequest(t, "GET", "/org3/repo21"), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), "Description for repo1", "the alias home page renders the README")
 		session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1"), http.StatusOK)
 		resp = session.MakeRequest(t, NewRequest(t, "GET", "/org3/platform/Backend/repo3.wiki"), http.StatusSeeOther)
 		assert.Equal(t, "/org3/platform/Backend/repo3/wiki", test.RedirectURL(resp))
