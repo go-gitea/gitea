@@ -176,11 +176,10 @@ func linkProcessor(ctx *RenderContext, node *html.Node) {
 	}
 	next := node.NextSibling
 	for node != nil && node != next {
-		m := common.GlobalVars().LinkifyRegex.FindStringIndex(node.Data)
+		m := common.LinkifyMatch(node.Data)
 		if m == nil || len(node.Data)-m[0] <= truncatedWordLen {
 			return
 		}
-		common.TrimLinkMatch(node.Data, m)
 
 		uri := node.Data[m[0]:m[1]]
 		replaceContent(node, m[0], m[1], createLink(ctx, uri, uri, "" /*link*/))
@@ -192,11 +191,10 @@ func linkProcessor(ctx *RenderContext, node *html.Node) {
 func descriptionLinkProcessor(ctx *RenderContext, node *html.Node) {
 	next := node.NextSibling
 	for node != nil && node != next {
-		m := common.GlobalVars().LinkifyRegex.FindStringIndex(node.Data)
+		m := common.LinkifyMatch(node.Data)
 		if m == nil {
 			return
 		}
-		common.TrimLinkMatch(node.Data, m)
 
 		uri := node.Data[m[0]:m[1]]
 		replaceContent(node, m[0], m[1], createDescriptionLink(uri, uri))

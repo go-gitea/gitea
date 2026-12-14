@@ -8,6 +8,7 @@ package common
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -19,8 +20,10 @@ import (
 	"github.com/yuin/goldmark/util"
 )
 
-// linkStopPunct is prose punctuation that ends a link. Characters like "・" (U+30FB) are
-// absent on purpose, they do appear in URLs such as "https://ja.wikipedia.org/wiki/ジョン・レノン".
+// linkStopPunct is prose punctuation that ends a link. Full-width brackets and quotes are
+// intended terminators (e.g. "（https://example.com/a）"), and non-ASCII spaces such as U+3000
+// end a link too (see linkPrefix). "・" (U+30FB) is absent on purpose, as in
+// "https://ja.wikipedia.org/wiki/ジョン・レノン".
 const linkStopPunct = "。，、；：！？…“”‘’（）【】《》「」『』〈〉〔〕"
 
 // linkPrefix returns the length of the longest prefix of s that may still be part of a link,
@@ -34,12 +37,27 @@ func linkPrefix(s string) int {
 	return len(s)
 }
 
-// TrimLinkMatch shortens m, a link matched in s, to end before prose punctuation.
-// A match that is not a link anymore when shortened is kept as is.
-func TrimLinkMatch(s string, m []int) {
+// trimLinkMatch shortens m, a link matched in s, to end before prose punctuation. If the
+// shortened prefix is no longer a link (e.g. "https://，"), m is left unchanged.
+func trimLinkMatch(s string, m []int) {
 	if n := linkPrefix(s[m[0]:m[1]]); n > 0 && n < m[1]-m[0] && looksLikeLink(s[m[0]:m[0]+n]) {
 		m[1] = m[0] + n
 	}
+}
+
+// matchTrimmed returns the first match of re in s, shortened to end before prose punctuation.
+func matchTrimmed(s string, re *regexp.Regexp) []int {
+	m := re.FindStringIndex(s)
+	if m == nil {
+		return nil
+	}
+	trimLinkMatch(s, m)
+	return m
+}
+
+// LinkifyMatch returns the first auto-linkable URL match in s, trimmed of trailing prose punctuation.
+func LinkifyMatch(s string) []int {
+	return matchTrimmed(s, GlobalVars().LinkifyRegex)
 }
 
 // looksLikeLink reports false for a prefix that is only a scheme or a bare dot, which happens
@@ -95,14 +113,13 @@ func (s *linkifyParser) Parse(parent ast.Node, block text.Reader, pc parser.Cont
 	var protocol []byte
 	typ := ast.AutoLinkURL
 	if bytes.HasPrefix(line, protoHTTP) || bytes.HasPrefix(line, protoHTTPS) || bytes.HasPrefix(line, protoFTP) {
-		m = GlobalVars().LinkifyRegex.FindSubmatchIndex(line)
+		m = matchTrimmed(string(line), GlobalVars().LinkifyRegex)
 	}
 	if m == nil && bytes.HasPrefix(line, domainWWW) {
-		m = GlobalVars().wwwURLRegexp.FindSubmatchIndex(line)
+		m = matchTrimmed(string(line), GlobalVars().wwwURLRegexp)
 		protocol = []byte("http")
 	}
 	if m != nil {
-		TrimLinkMatch(string(line), m)
 		lastChar := line[m[1]-1]
 		if lastChar == '.' {
 			m[1]--

@@ -191,9 +191,12 @@ func TestRender_links(t *testing.T) {
 		{`[link](mailto:test@example.com)`, `<p><a href="mailto:test@example.com" rel="nofollow">link</a></p>`},
 		{`[link](javascript:xss)`, `<p>link</p>`},
 
-		// Text after a URL in CJK punctuation is not part of the URL
+		// CJK punctuation ends a URL, while URL-valid non-ASCII such as "€" and "・" is kept
 		{"https://example.com/a，b", `<p><a href="https://example.com/a" rel="nofollow">https://example.com/a</a>，b</p>`},
 		{"见 https://github.com/go-gitea/gitea/blob/main/README.md，这是中文", `<p>见 <a href="https://github.com/go-gitea/gitea/blob/main/README.md" rel="nofollow">https://github.com/go-gitea/gitea/blob/main/README.md</a>，这是中文</p>`},
+		{"https://example.com/a，https://example.com/b", `<p><a href="https://example.com/a" rel="nofollow">https://example.com/a</a>，<a href="https://example.com/b" rel="nofollow">https://example.com/b</a></p>`},
+		{"https://ja.wikipedia.org/wiki/ジョン・レノン", `<p><a href="https://ja.wikipedia.org/wiki/%E3%82%B8%E3%83%A7%E3%83%B3%E3%83%BB%E3%83%AC%E3%83%8E%E3%83%B3" rel="nofollow">https://ja.wikipedia.org/wiki/ジョン・レノン</a></p>`},
+		{"https://example.com/report€2024.pdf", `<p><a href="https://example.com/report%E2%82%AC2024.pdf" rel="nofollow">https://example.com/report€2024.pdf</a></p>`},
 
 		// Test that should *not* be turned into URL
 		{"www.example.com", `<p>www.example.com</p>`},
@@ -204,10 +207,6 @@ func TestRender_links(t *testing.T) {
 		{"://", `<p>://</p>`},
 		{"www", `<p>www</p>`},
 		{"ftps://gitea.com", `<p>ftps://gitea.com</p>`},
-		{"https://example.com/report€2024.pdf", `<p><a href="https://example.com/report%E2%82%AC2024.pdf" rel="nofollow">https://example.com/report€2024.pdf</a></p>`},
-		{"https://example.com/a，b", `<p><a href="https://example.com/a" rel="nofollow">https://example.com/a</a>，b</p>`},
-		{"https://example.com/a，https://example.com/b", `<p><a href="https://example.com/a" rel="nofollow">https://example.com/a</a>，<a href="https://example.com/b" rel="nofollow">https://example.com/b</a></p>`},
-		{"https://ja.wikipedia.org/wiki/ジョン・レノン", `<p><a href="https://ja.wikipedia.org/wiki/%E3%82%B8%E3%83%A7%E3%83%B3%E3%83%BB%E3%83%AC%E3%83%8E%E3%83%B3" rel="nofollow">https://ja.wikipedia.org/wiki/ジョン・レノン</a></p>`},
 		{markup.TestAppURL + "user13/repo11/commit/65f1bf2", `<p><a href="` + markup.TestAppURL + `user13/repo11/commit/65f1bf2" rel="nofollow">` + markup.TestAppURL + `user13/repo11/commit/65f1bf2</a></p>`},
 	} {
 		test(testCase.input, testCase.expected)

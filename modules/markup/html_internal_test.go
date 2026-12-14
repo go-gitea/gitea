@@ -384,15 +384,6 @@ func TestRegExp_shortLinkPattern(t *testing.T) {
 	}
 }
 
-func TestRender_AutoLinkCJKPunctuation(t *testing.T) {
-	setting.AppURL = TestAppURL
-
-	tmp := "https://example.com/a"
-	var buffer strings.Builder
-	assert.NoError(t, PostProcessDefault(NewTestRenderContext(localMetas), strings.NewReader(tmp+"，b"), &buffer))
-	assert.Equal(t, "<a href=\""+tmp+"\">"+tmp+"</a>，b", buffer.String())
-}
-
 func TestRender_AutoLinkCJKPunctuationDescription(t *testing.T) {
 	setting.AppURL = TestAppURL
 
