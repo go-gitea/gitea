@@ -301,7 +301,11 @@ func GetAffectedFiles(ctx context.Context, repo *Repository, branchName, oldComm
 		}
 		if startCommitID == "" {
 			// the new branch shares no history with other branches, so all its files are new
-			startCommitID = MustIDFromString(newCommitID).Type().EmptyTree().String()
+			objectFormat, err := repo.GetObjectFormat(ctx)
+			if err != nil {
+				return nil, err
+			}
+			startCommitID = objectFormat.EmptyTree().String()
 		}
 		oldCommitID = startCommitID
 	}
