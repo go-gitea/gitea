@@ -11,6 +11,8 @@ import (
 	"gitea.dev/modules/setting"
 )
 
+// GuardRecovered takes a recovered panic and logs it, returning an error if the panic was not nil.
+// It should only be used as `defer func() { err = panicx.GuardRecovered(recover(), "some message") }()`
 func GuardRecovered(r any, msg string, args ...any) error {
 	if r == nil {
 		return nil
@@ -24,6 +26,8 @@ func GuardRecovered(r any, msg string, args ...any) error {
 	return fmt.Errorf(errMsg, errArgs...)
 }
 
+// Guard is a panic guard that will recover from panics and log them.
+// It should only be used as `defer panicx.Guard("some message")`
 func Guard(msg string, args ...any) {
 	if !setting.IsProd || setting.IsInTesting {
 		return // not handled, if any panic happens, let it crash the process in dev or testing mode
