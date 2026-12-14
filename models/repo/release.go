@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -531,9 +532,16 @@ func UpdateReleasesMigrationsByType(ctx context.Context, gitServiceType structs.
 
 // PushUpdateDeleteTags updates a number of delete tags with context
 func PushUpdateDeleteTags(ctx context.Context, repo *Repository, tags []string) error {
-	if len(tags) == 0 {
-		return nil
+	// chunk to stay within the DB's max query parameters (e.g. 2100 for MSSQL)
+	for chunk := range slices.Chunk(tags, db.DefaultMaxInSize) {
+		if err := pushUpdateDeleteTags(ctx, repo, chunk); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+func pushUpdateDeleteTags(ctx context.Context, repo *Repository, tags []string) error {
 	lowerTags := make([]string, 0, len(tags))
 	for _, tag := range tags {
 		lowerTags = append(lowerTags, strings.ToLower(tag))
