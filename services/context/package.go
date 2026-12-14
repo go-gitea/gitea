@@ -63,20 +63,20 @@ func packageAssignment(ctx *packageAssignmentCtx, packageType packages_model.Typ
 	}
 	routeType := packages_model.Type(ctx.PathParam("type"))
 	packageType = cmp.Or(packageType, routeType)
-	stateReadAllowed := !visibilityOnly && !user_model.IsPublicOnlyDoer(ctx.Doer) // terraform state can contain credentials, so owner visibility or a public-only token grants no access to it
-	name := ctx.PathParam("name")
 	var descriptor *packages_model.PackageDescriptor
-	if routeType != "" && name != "" && (packageType != packages_model.TypeTerraformState || stateReadAllowed) {
+	if name := ctx.PathParam("name"); routeType != "" && name != "" {
 		descriptor, err = loadPackageDescriptor(ctx, routeType, name)
 		if err != nil {
 			errCb(err)
 			return pkg
 		}
-		packageType = descriptor.Package.Type
+		packageType = descriptor.Package.Type // the "all" route type matches any type
 	}
-	if packageType != packages_model.TypeTerraformState || stateReadAllowed {
-		pkg.AccessMode, pkg.Descriptor = accessMode, descriptor
+	// terraform state can contain credentials, owner visibility or a public-only token must not grant access to it
+	if packageType == packages_model.TypeTerraformState && (visibilityOnly || user_model.IsPublicOnlyDoer(ctx.Doer)) {
+		return pkg
 	}
+	pkg.AccessMode, pkg.Descriptor = accessMode, descriptor
 	return pkg
 }
 

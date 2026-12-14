@@ -357,5 +357,19 @@ func TestPackageTerraform(t *testing.T) {
 		publicOnly := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopePublicOnly, auth_model.AccessTokenScopeReadPackage)
 		MakeRequest(t, NewRequest(t, "GET", orgURL+"/versions/1").AddTokenAuth(publicOnly), http.StatusUnauthorized)
 		MakeRequest(t, NewRequest(t, "GET", apiURL).AddTokenAuth(publicOnly), http.StatusForbidden)
+
+		org := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "org17"})
+		pv, err := packages.GetVersionByNameAndVersion(t.Context(), org.ID, packages.TypeTerraformState, "org_state", "1")
+		require.NoError(t, err)
+		pfs, err := packages.GetFilesByVersionID(t.Context(), pv.ID)
+		require.NoError(t, err)
+		webURL := fmt.Sprintf("/org17/-/packages/terraform/org_state/1/files/%d", pfs[0].ID)
+		session.MakeRequest(t, NewRequest(t, "GET", webURL), http.StatusOK)
+
+		nonMemberSession := loginUser(t, "user4")
+		nonMember := getTokenForLoggedInUser(t, nonMemberSession, auth_model.AccessTokenScopeReadPackage)
+		MakeRequest(t, NewRequest(t, "GET", orgURL).AddTokenAuth(nonMember), http.StatusUnauthorized)
+		MakeRequest(t, NewRequest(t, "GET", apiURL).AddTokenAuth(nonMember), http.StatusForbidden)
+		nonMemberSession.MakeRequest(t, NewRequest(t, "GET", webURL), http.StatusNotFound)
 	})
 }
