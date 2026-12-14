@@ -8,6 +8,9 @@ package common
 
 import (
 	"bytes"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -15,6 +18,41 @@ import (
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
+
+// linkStopPunct is prose punctuation that ends a link. Characters like "・" (U+30FB) are
+// absent on purpose, they do appear in URLs such as "https://ja.wikipedia.org/wiki/ジョン・レノン".
+const linkStopPunct = "。，、；：！？…“”‘’（）【】《》「」『』〈〉〔〕"
+
+// linkPrefix returns the length of the longest prefix of s that may still be part of a link,
+// so "https://example.com/a，b" links only "https://example.com/a".
+func linkPrefix(s string) int {
+	for i, r := range s {
+		if r >= utf8.RuneSelf && (unicode.IsSpace(r) || strings.ContainsRune(linkStopPunct, r)) {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// TrimLinkMatch shortens m, a link matched in s, to end before prose punctuation.
+// A match that is not a link anymore when shortened is kept as is.
+func TrimLinkMatch(s string, m []int) {
+	if n := linkPrefix(s[m[0]:m[1]]); n > 0 && n < m[1]-m[0] && looksLikeLink(s[m[0]:m[0]+n]) {
+		m[1] = m[0] + n
+	}
+}
+
+// looksLikeLink reports false for a prefix that is only a scheme or a bare dot, which happens
+// when a match starts with punctuation, e.g. "https://，".
+func looksLikeLink(s string) bool {
+	if i := strings.Index(s, "://"); i > 0 {
+		return i+3 < len(s)
+	}
+	if m := GlobalVars().schemeRegexp.FindStringIndex(s); m != nil {
+		return m[1] < len(s)
+	}
+	return strings.Contains(s, ".") && !strings.HasSuffix(s, ".")
+}
 
 type linkifyParser struct{}
 
@@ -64,6 +102,7 @@ func (s *linkifyParser) Parse(parent ast.Node, block text.Reader, pc parser.Cont
 		protocol = []byte("http")
 	}
 	if m != nil {
+		TrimLinkMatch(string(line), m)
 		lastChar := line[m[1]-1]
 		if lastChar == '.' {
 			m[1]--
