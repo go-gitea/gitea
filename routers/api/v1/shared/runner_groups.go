@@ -10,14 +10,18 @@ import (
 	"strconv"
 
 	actions_model "gitea.dev/models/actions"
+	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers/api/v1/utils"
+	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
+
+	"xorm.io/builder"
 )
 
 func ListRunnerGroups(ctx *context.APIContext) {
@@ -211,6 +215,74 @@ func ListRunnerGroupRunners(ctx *context.APIContext) {
 	}
 }
 
+func CreateRunnerGroupRegistrationToken(ctx *context.APIContext) {
+	// swagger:operation POST /orgs/{org}/actions/runner-groups/{runner_group_id}/registration-token organization orgCreateRunnerGroupRegistrationToken
+	// ---
+	// summary: Get the token registering runners into a runner group of an organization
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: org
+	//   in: path
+	//   description: name of the organization
+	//   type: string
+	//   required: true
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group, 0 for the default group of ungrouped runners
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/RegistrationToken"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	// swagger:operation POST /admin/actions/runner-groups/{runner_group_id}/registration-token admin adminCreateRunnerGroupRegistrationToken
+	// ---
+	// summary: Get the token registering runners into a global runner group
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: runner_group_id
+	//   in: path
+	//   description: id of the runner group, 0 for the default group of ungrouped runners
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/RegistrationToken"
+	//   default:
+	//     "$ref": "#/responses/error"
+	ownerID := runnerGroupsOwnerID(ctx)
+	groupID, ok := runnerGroupIDParam(ctx)
+	if !ok {
+		return
+	}
+	if groupID == 0 {
+		GetRegistrationToken(ctx, ownerID, 0)
+		return
+	}
+	// not FindVisibleRunnerGroups, an organization must not register runners into an inherited global group
+	group, exists, err := db.Get[actions_model.ActionRunnerGroup](ctx, builder.Eq{"id": groupID, "owner_id": ownerID})
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	} else if !exists {
+		ctx.APIErrorNotFound()
+		return
+	}
+	token, err := actions_model.GetOrCreateActiveRunnerGroupToken(ctx, group)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	audit.RecordScopedByID(ctx, ownerID, 0, audit.RunnerGroupToken, "runner_group", group.Name)
+	ctx.JSON(http.StatusOK, RegistrationToken{Token: token.Token})
+}
+
 // runnerGroupsOwnerID is 0 on the admin routes, which list the global groups
 func runnerGroupsOwnerID(ctx *context.APIContext) int64 {
 	if ctx.Org.Organization != nil {
@@ -224,10 +296,18 @@ func defaultRunnerGroup(ownerID int64) *actions_model.ActionRunnerGroup {
 	return &actions_model.ActionRunnerGroup{OwnerID: ownerID, Name: "Default", IncludesAllRepositories: true}
 }
 
-func getVisibleRunnerGroup(ctx *context.APIContext, ownerID int64) *actions_model.ActionRunnerGroup {
+// runnerGroupIDParam responds 404 to an invalid ID, which PathParamInt64 would turn into 0, the default group
+func runnerGroupIDParam(ctx *context.APIContext) (int64, bool) {
 	groupID, err := strconv.ParseInt(ctx.PathParam("runner_group_id"), 10, 64)
 	if err != nil {
 		ctx.APIErrorNotFound()
+	}
+	return groupID, err == nil
+}
+
+func getVisibleRunnerGroup(ctx *context.APIContext, ownerID int64) *actions_model.ActionRunnerGroup {
+	groupID, ok := runnerGroupIDParam(ctx)
+	if !ok {
 		return nil
 	}
 	if groupID == 0 {

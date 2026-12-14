@@ -11,14 +11,13 @@ import (
 	"xorm.io/xorm"
 )
 
-// AddStorageEncodingToActionArtifact adds the storage_encoding column to action_artifact.
-func AddStorageEncodingToActionArtifact(_ctx context.Context, x base.EngineMigration) error {
-	type ActionArtifact struct {
-		StorageEncoding string `xorm:"storage_encoding VARCHAR(32) NOT NULL DEFAULT ''"`
+func AddGroupIDToActionRunnerToken(_ context.Context, x base.EngineMigration) error {
+	type ActionRunnerToken struct {
+		GroupID int64 `xorm:"NOT NULL DEFAULT 0"`
 	}
 	_, err := x.SyncWithOptions(xorm.SyncOptions{
 		IgnoreConstrains:  true,
 		IgnoreDropIndices: true,
-	}, new(ActionArtifact))
+	}, new(ActionRunnerToken))
 	return err
 }

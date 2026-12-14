@@ -14,6 +14,7 @@ import (
 	runnerv1 "gitea.dev/actionslib/runner/v1"
 	"gitea.dev/actionslib/runner/v1/runnerv1connect"
 	actions_model "gitea.dev/models/actions"
+	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/actions"
@@ -60,8 +61,17 @@ func (s *Service) Register(
 		return nil, errors.New("runner registration token has been invalidated, please use the latest one")
 	}
 
-	if runnerToken.OwnerID > 0 {
-		if _, err := user_model.GetUserByID(ctx, runnerToken.OwnerID); err != nil {
+	ownerID := runnerToken.OwnerID
+	if runnerToken.GroupID > 0 {
+		group, exist, err := db.GetByID[actions_model.ActionRunnerGroup](ctx, runnerToken.GroupID)
+		if err != nil || !exist {
+			return nil, errors.New("runner group of the token not found")
+		}
+		ownerID = group.OwnerID
+	}
+
+	if ownerID > 0 {
+		if _, err := user_model.GetUserByID(ctx, ownerID); err != nil {
 			return nil, errors.New("owner of the token not found")
 		}
 	}
@@ -80,8 +90,9 @@ func (s *Service) Register(
 	runner := &actions_model.ActionRunner{
 		UUID:                 uuid.New().String(),
 		Name:                 name,
-		OwnerID:              runnerToken.OwnerID,
+		OwnerID:              ownerID,
 		RepoID:               runnerToken.RepoID,
+		GroupID:              runnerToken.GroupID, // a runner registered while its group is being deleted gets no jobs
 		Version:              req.Version,
 		AgentLabels:          labels,
 		Ephemeral:            req.Ephemeral,
@@ -95,7 +106,7 @@ func (s *Service) Register(
 	}
 	// the registration token authenticates the runner, no user is involved
 	audit.RecordScopedByID(audit.WithDoer(ctx, user_model.NewActionsUser()), runner.OwnerID, runner.RepoID, audit.RunnerRegister,
-		"runner", runner.Name, "runner_id", runner.ID, "version", runner.Version, "ephemeral", runner.Ephemeral)
+		"runner", runner.Name, "runner_id", runner.ID, "version", runner.Version, "ephemeral", runner.Ephemeral, "runner_group_id", runner.GroupID)
 
 	res := &runnerv1.RegisterResponse{
 		Runner: &runnerv1.Runner{
