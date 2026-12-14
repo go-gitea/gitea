@@ -1,0 +1,20 @@
+<div class="timeline-item event timeline-collapsed-items"
+	data-timeline-url="{{$.Issue.Link}}/timeline"
+	data-after-id="{{$.CollapsedRange.AfterID}}"
+	data-before-id="{{$.CollapsedRange.BeforeID}}"
+	data-hidden-count="{{$.CollapsedRange.HiddenCount}}">
+	<div class="ui segment tw-w-full tw-flex tw-items-center tw-justify-between tw-flex-wrap tw-gap-2 tw-py-2 tw-px-3">
+		<span class="tw-text-text-light">
+			{{svg "octicon-unfold" 16 "tw-mr-2"}}
+			{{ctx.Locale.TrN $.CollapsedRange.HiddenCount "repo.issues.timeline.hidden_items_1" "repo.issues.timeline.hidden_items_n" $.CollapsedRange.HiddenCount}}
+		</span>
+		<div class="tw-flex tw-items-center tw-gap-2">
+			<button type="button" class="ui tiny basic button timeline-load-more-btn">
+				{{ctx.Locale.Tr "repo.issues.timeline.load_more"}}
+			</button>
+			<button type="button" class="ui tiny basic button timeline-load-all-btn">
+				{{ctx.Locale.Tr "repo.issues.timeline.load_all"}}
+			</button>
+		</div>
+	</div>
+</div>

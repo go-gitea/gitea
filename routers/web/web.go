@@ -1329,6 +1329,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		// these handlers also check unit permissions internally
 		m.Get("", repo.Issues)
 		m.Get("/{index}", repo.ViewIssue) // also do pull-request redirection (".../issues/{PR-number}" -> ".../pulls/{PR-number}")
+		m.Get("/{index}/timeline", repo.ViewIssueTimeline)
 	}, optSignIn, context.RepoAssignment, context.RequireUnitReader(unit.TypeIssues, unit.TypePullRequests, unit.TypeExternalTracker))
 	// end "/{username}/{reponame}": issue list, issue view (pull-request redirection), external tracker
 
@@ -1642,6 +1643,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Get(".diff", repo.DownloadPullDiff)
 			m.Get(".patch", repo.DownloadPullPatch)
 			m.Get("/merge_box", repo.ViewPullMergeBox)
+			m.Get("/timeline", repo.SetEditorconfigIfExists, repo.SetWhitespaceBehavior, repo.ViewIssueTimeline)
 			m.Group("/commits", func() {
 				m.Get("", repo.SetWhitespaceBehavior, repo.GetPullDiffStats, repo.ViewPullCommits)
 				m.Get("/list", repo.GetPullCommits)

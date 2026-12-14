@@ -194,30 +194,94 @@ export async function handleCommentReply(el: HTMLElement) {
   return editor;
 }
 
-export function initRepoPullRequestReview() {
-  const currentHash = window.location.hash;
-  if (currentHash.startsWith('#issuecomment-') || currentHash.startsWith('#pullrequestreview-')) {
-    const commentDiv = document.querySelector(currentHash);
-    if (commentDiv) {
-      // get the name of the parent id
-      const groupID = commentDiv.closest('div[id^="code-comments-"]')?.getAttribute('id');
-      if (groupID?.startsWith('code-comments-')) {
-        const id = groupID.slice(14);
-        const ancestorDiffBox = commentDiv.closest<HTMLElement>('.diff-file-box');
+function expandAndScrollToCommentElement(commentDiv: Element) {
+  // get the name of the parent id
+  const groupID = commentDiv.closest('div[id^="code-comments-"]')?.getAttribute('id');
+  if (groupID?.startsWith('code-comments-')) {
+    const id = groupID.slice(14);
+    const ancestorDiffBox = commentDiv.closest<HTMLElement>('.diff-file-box');
 
-        hideElem(`#show-outdated-${id}`);
-        showElem(`#code-comments-${id}, #code-preview-${id}, #hide-outdated-${id}`);
-        // if the comment box is folded, expand it
-        if (ancestorDiffBox?.getAttribute('data-folded') === 'true') {
-          setFileFolding(ancestorDiffBox, ancestorDiffBox.querySelector('.fold-file')!, false);
-        }
-      }
-      // set scrollRestoration to 'manual' when there is a hash in url, so that the scroll position will not be remembered after refreshing
-      if (window.history.scrollRestoration !== 'manual') window.history.scrollRestoration = 'manual';
-      // wait for a while because some elements (eg: image, editor, etc.) may change the viewport's height.
-      setTimeout(() => commentDiv.scrollIntoView({block: 'start'}), 100);
+    hideElem(`#show-outdated-${id}`);
+    showElem(`#code-comments-${id}, #code-preview-${id}, #hide-outdated-${id}`);
+    // if the comment box is folded, expand it
+    if (ancestorDiffBox?.getAttribute('data-folded') === 'true') {
+      setFileFolding(ancestorDiffBox, ancestorDiffBox.querySelector('.fold-file')!, false);
     }
   }
+  // set scrollRestoration to 'manual' when there is a hash in url, so that the scroll position will not be remembered after refreshing
+  if (window.history.scrollRestoration !== 'manual') window.history.scrollRestoration = 'manual';
+  // wait for a while because some elements (eg: image, editor, etc.) may change the viewport's height.
+  setTimeout(() => commentDiv.scrollIntoView({block: 'start'}), 100);
+}
+
+export async function loadCollapsedTimelineRange(collapsedEl: HTMLElement, opts: {loadAll?: boolean; around?: string} = {}) {
+  if (collapsedEl.classList.contains('is-loading')) return;
+  const timelineUrl = collapsedEl.getAttribute('data-timeline-url');
+  if (!timelineUrl) return;
+
+  collapsedEl.classList.add('is-loading');
+  const buttons = collapsedEl.querySelectorAll<HTMLButtonElement>('button');
+  for (const btn of buttons) {
+    btn.disabled = true;
+  }
+
+  try {
+    const url = new URL(timelineUrl, window.location.origin);
+    const afterId = collapsedEl.getAttribute('data-after-id');
+    const beforeId = collapsedEl.getAttribute('data-before-id');
+    if (afterId) url.searchParams.set('after', afterId);
+    if (beforeId) url.searchParams.set('before', beforeId);
+    if (opts.loadAll) url.searchParams.set('limit', '0');
+    if (opts.around) url.searchParams.set('around', opts.around);
+
+    const resp = await GET(url.href);
+    if (!resp.ok) {
+      showErrorToast(`Failed to load timeline items: ${resp.statusText}`);
+      collapsedEl.classList.remove('is-loading');
+      for (const btn of buttons) btn.disabled = false;
+      return;
+    }
+
+    const htmlText = await resp.text();
+    const fragment = document.createRange().createContextualFragment(htmlText);
+    collapsedEl.replaceWith(fragment);
+  } catch (err) {
+    showErrorToast(`Failed to load timeline items: ${errorMessage(err)}`);
+    collapsedEl.classList.remove('is-loading');
+    for (const btn of buttons) btn.disabled = false;
+  }
+}
+
+async function expandAndScrollToHash(hash: string) {
+  if (!hash.startsWith('#issuecomment-') && !hash.startsWith('#pullrequestreview-')) return;
+  let commentDiv = document.querySelector(hash);
+  if (!commentDiv) {
+    for (const collapsedEl of document.querySelectorAll<HTMLElement>('.timeline-collapsed-items')) {
+      await loadCollapsedTimelineRange(collapsedEl, {around: hash.slice(1)});
+      commentDiv = document.querySelector(hash);
+      if (commentDiv) break;
+    }
+  }
+  if (commentDiv) {
+    expandAndScrollToCommentElement(commentDiv);
+  }
+}
+
+export function initRepoPullRequestReview() {
+  expandAndScrollToHash(window.location.hash);
+  window.addEventListener('hashchange', () => expandAndScrollToHash(window.location.hash));
+
+  addDelegatedEventListener(document, 'click', '.timeline-load-more-btn', (el, e) => {
+    e.preventDefault();
+    const collapsedEl = el.closest<HTMLElement>('.timeline-collapsed-items');
+    if (collapsedEl) loadCollapsedTimelineRange(collapsedEl);
+  });
+
+  addDelegatedEventListener(document, 'click', '.timeline-load-all-btn', (el, e) => {
+    e.preventDefault();
+    const collapsedEl = el.closest<HTMLElement>('.timeline-collapsed-items');
+    if (collapsedEl) loadCollapsedTimelineRange(collapsedEl, {loadAll: true});
+  });
 
   addDelegatedEventListener(document, 'click', '.show-outdated', (el, e) => {
     e.preventDefault();
