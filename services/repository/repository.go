@@ -356,7 +356,7 @@ func CheckCreateRepository(ctx context.Context, doer, owner *user_model.User, na
 	} else if has {
 		return repo_model.ErrRepoAlreadyExist{Uname: owner.Name, Name: name}
 	}
-	repo := gitrepo.CodeRepoByName(owner.Name, name)
+	repo := gitrepo.CodeRepoByStoragePath(gitrepo.NewRepoStoragePath(owner.Name, name))
 	isExist, err := git.IsRepositoryExist(ctx, repo)
 	if err != nil {
 		log.Error("Unable to check if repo %s/%s exists, error: %v", owner.Name, name, err)

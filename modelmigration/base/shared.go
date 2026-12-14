@@ -4,8 +4,11 @@
 package base
 
 import (
+	"strings"
+
 	"gitea.dev/models/db" //nolint:depguard // allow to access db in migration
 	"gitea.dev/modules/git/gitrepo"
+	"gitea.dev/modules/util"
 )
 
 // HINT: MIGRATION-STRUCT-FROZEN: the structs used in migrations should not be affected by the changes happen in the future,
@@ -21,5 +24,6 @@ import (
 type ResourceIndex = db.ResourceIndex
 
 func LocalCodeGitRepo(ownerName, repoName string) gitrepo.RepositoryFacade {
-	return gitrepo.CodeRepoByName(ownerName, repoName)
+	// frozen: the legacy "owner/repo.git" layout, repositories before the "storage_path" column existed
+	return gitrepo.RepositoryUnmanaged(util.PathJoinRelX(strings.ToLower(ownerName), strings.ToLower(repoName)+".git"))
 }

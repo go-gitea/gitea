@@ -15,13 +15,12 @@ func repoCodeGitRepoManagedID(repoID int64) string {
 
 func (repo *Repository) CodeStorageRepo() gitrepo.RepositoryFacade {
 	id := repoCodeGitRepoManagedID(repo.ID)
-	relPath := gitrepo.RepoCodeGitRepoRelativePath(repo.OwnerName, repo.Name)
-	return gitrepo.RepositoryManaged(id, relPath)
+	return gitrepo.RepositoryManaged(id, gitrepo.CodeRepoLocation(repo.StoragePath))
 }
 
 func (repo *Repository) GitRepoLocation() string {
 	// TODO: use CodeGitRepo instead of this one
-	return gitrepo.RepoCodeGitRepoRelativePath(repo.OwnerName, repo.Name)
+	return gitrepo.CodeRepoLocation(repo.StoragePath)
 }
 
 func (repo *Repository) GitRepoManagedID() string {
@@ -32,6 +31,5 @@ func (repo *Repository) GitRepoManagedID() string {
 func (repo *Repository) WikiStorageRepo() gitrepo.RepositoryFacade {
 	// The wiki repository should have the same object format as the code repository. TODO: old comment, REALLY? Why?
 	id := "repo-wiki-" + strconv.FormatInt(repo.ID, 10)
-	repoPath := gitrepo.RepoWikiGitRepoRelativePath(repo.OwnerName, repo.Name)
-	return gitrepo.RepositoryManaged(id, repoPath)
+	return gitrepo.RepositoryManaged(id, gitrepo.WikiRepoLocation(repo.StoragePath))
 }

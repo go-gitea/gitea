@@ -23,6 +23,7 @@ import (
 	"gitea.dev/models/webhook"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/options"
@@ -330,6 +331,7 @@ func createRepositoryInDB(ctx context.Context, doer, u *user_model.User, repo *r
 		}
 	}
 
+	repo.StoragePath = gitrepo.NewRepoStoragePath(u.Name, repo.Name)
 	if err = db.Insert(ctx, repo); err != nil {
 		return err
 	}
