@@ -7,13 +7,14 @@ import (
 	"bufio"
 	"html"
 	"io"
+	"net/url"
+	"path"
 	"strconv"
 
 	"gitea.dev/modules/csv"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/translation"
-	"gitea.dev/modules/util"
 )
 
 func init() {
@@ -129,7 +130,8 @@ func (r Renderer) Render(ctx *markup.RenderContext, input io.Reader, output io.W
 	// Check if maxRows or maxSize is reached, and if true, warn.
 	if (row >= maxRows && maxRows != 0) || (rd.InputOffset() >= maxSize && maxSize != 0) {
 		warn := `<table class="data-table"><tr><td>`
-		rawLink := ` <a href="` + ctx.RenderHelper.ResolveLink(util.PathEscapeSegments(ctx.RenderOptions.RelativePath), markup.LinkTypeRaw) + `">`
+		fileLink := ctx.RenderHelper.ResolveLink("", markup.LinkTypeRaw) + "/" + url.PathEscape(path.Base(ctx.RenderOptions.RelativePath))
+		rawLink := ` <a href="` + fileLink + `">`
 
 		// Try to get the user translation
 		if locale, ok := ctx.Value(translation.ContextKey).(translation.Locale); ok {
