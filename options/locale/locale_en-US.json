@@ -598,6 +598,7 @@
   "form.target_branch_not_exist": "Target branch does not exist.",
   "form.target_ref_not_exist": "Target ref does not exist %s",
   "form.admin_cannot_delete_self": "You cannot delete yourself when you are an admin. Please remove your admin privileges first.",
+  "user.deleted_user": "Deleted User",
   "user.change_avatar": "Change your avatar…",
   "user.joined_on": "Joined on %s",
   "user.repositories": "Repositories",

@@ -177,6 +177,13 @@ func (ut *RenderUtils) UserTypeLabel(u *user_model.User) template.HTML {
 	return htmlutil.HTMLFormat(` <span class="ui basic label tw-py-0 tw-align-baseline">%s</span>`, ut.locale().TrString("concept_user_bot"))
 }
 
+func (ut *RenderUtils) UserDisplayName(user *user_model.User) string {
+	if user.IsGhost() {
+		return ut.locale().TrString("user.deleted_user")
+	}
+	return user.GetDisplayName()
+}
+
 func filenameIsImage(filename string) bool {
 	mimeType := mime.TypeByExtension(filepath.Ext(filename))
 	return strings.HasPrefix(mimeType, "image/")

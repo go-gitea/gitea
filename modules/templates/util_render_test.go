@@ -71,6 +71,25 @@ func newTestRenderUtils(t *testing.T) *RenderUtils {
 	return NewRenderUtils(ctx)
 }
 
+func TestUserDisplayName(t *testing.T) {
+	for _, showFullName := range []bool{false, true} {
+		t.Run(strconv.FormatBool(showFullName), func(t *testing.T) {
+			defer test.MockVariableValue(&setting.UI.DefaultShowFullName, showFullName)()
+			renderUtils := newTestRenderUtils(t)
+			assert.Equal(t, "user.deleted_user", renderUtils.UserDisplayName(user_model.NewGhostUser()))
+
+			user := &user_model.User{Name: "username", FullName: "Full Name"}
+			if showFullName {
+				assert.Equal(t, "Full Name", renderUtils.UserDisplayName(user))
+				assert.Equal(t, "Gitea Actions", renderUtils.UserDisplayName(user_model.NewActionsUser()))
+			} else {
+				assert.Equal(t, "username", renderUtils.UserDisplayName(user))
+				assert.Equal(t, "gitea-actions", renderUtils.UserDisplayName(user_model.NewActionsUser()))
+			}
+		})
+	}
+}
+
 func TestRenderRepoComment(t *testing.T) {
 	defer test.MockVariableValue(&setting.RepoRootPath, t.TempDir())()
 	mockRepo := &repo.Repository{
