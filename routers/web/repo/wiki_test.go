@@ -212,25 +212,26 @@ func testDeleteWikiPagePost(t *testing.T) {
 }
 
 func testWikiRaw(t *testing.T) {
-	for filepath, filetype := range map[string]string{
-		"jpeg.jpg":                      "image/jpeg",
-		"images/jpeg.jpg":               "image/jpeg",
-		"files/Non-Renderable-File.zip": "application/octet-stream",
-		"Page With Spaced Name":         "text/plain; charset=utf-8",
-		"Page-With-Spaced-Name":         "text/plain; charset=utf-8",
-		"Page With Spaced Name.md":      "", // there is no "Page With Spaced Name.md" in repo
-		"Page-With-Spaced-Name.md":      "text/plain; charset=utf-8",
+	for filepath, expected := range map[string]struct{ filetype, filename string }{
+		"jpeg.jpg":                      {"image/jpeg", "jpeg.jpg"},
+		"images/jpeg.jpg":               {"image/jpeg", "jpeg.jpg"},
+		"files/Non-Renderable-File.zip": {"application/octet-stream", "Non-Renderable-File.zip"},
+		"Page With Spaced Name":         {"text/plain; charset=utf-8", "Page-With-Spaced-Name.md"},
+		"Page-With-Spaced-Name":         {"text/plain; charset=utf-8", "Page-With-Spaced-Name.md"},
+		"Page With Spaced Name.md":      {"", ""}, // there is no "Page With Spaced Name.md" in repo
+		"Page-With-Spaced-Name.md":      {"text/plain; charset=utf-8", "Page-With-Spaced-Name.md"},
 	} {
 		ctx, _ := contexttest.MockContext(t, "user2/repo1/wiki/raw/"+url.PathEscape(filepath))
 		ctx.SetPathParam("*", filepath)
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadRepo(t, ctx, 1)
 		WikiRaw(ctx)
-		if filetype == "" {
+		if expected.filetype == "" {
 			assert.Equal(t, http.StatusNotFound, ctx.Resp.WrittenStatus(), "filepath: %s", filepath)
 		} else {
 			assert.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus(), "filepath: %s", filepath)
-			assert.Equal(t, filetype, ctx.Resp.Header().Get("Content-Type"), "filepath: %s", filepath)
+			assert.Equal(t, expected.filetype, ctx.Resp.Header().Get("Content-Type"), "filepath: %s", filepath)
+			assert.Contains(t, ctx.Resp.Header().Get("Content-Disposition"), "filename="+expected.filename, "filepath: %s", filepath)
 		}
 	}
 }

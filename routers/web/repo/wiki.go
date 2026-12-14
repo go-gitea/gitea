@@ -609,7 +609,7 @@ func WikiRaw(ctx *context.Context) {
 	}
 
 	if entry != nil {
-		if err = common.ServeBlob(ctx.Base, ctx.Repo.Repository, ctx.Repo.TreePath, entry.Blob(wikiGitRepo), nil); err != nil {
+		if err = common.ServeBlob(ctx.Base, ctx.Repo.Repository, entry.Name(), entry.Blob(wikiGitRepo), nil); err != nil {
 			ctx.ServerErrorAuto(err)
 		}
 		return
