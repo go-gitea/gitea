@@ -231,3 +231,13 @@ R base.txt protected/renamed.md
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{`protected/we"ird.md`, "protected/中文.md", "protected/normal.md", "base.txt", "protected/renamed.md"}, files)
 }
+
+func TestGetAffectedFilesNewBranchWithoutSharedHistory(t *testing.T) {
+	repo, err := OpenRepositoryLocal(t.Context(), filepath.Join(testReposDir, "repo6_blame"))
+	require.NoError(t, err)
+	defer repo.Close()
+
+	files, err := GetAffectedFiles(t.Context(), repo, "master", Sha1ObjectFormat.EmptyObjectID().String(), "544d8f7a3b15927cddf2299b4b562d6ebd71b6a7", nil)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{".git-blame-ignore-revs", "blame.txt"}, files)
+}
