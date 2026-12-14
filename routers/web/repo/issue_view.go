@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -445,6 +446,98 @@ func ViewPullMergeBox(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplPullMergeBox)
 }
 
+// ViewIssueTimeline renders a batch of collapsed timeline comments for an issue or pull request.
+func ViewIssueTimeline(ctx *context.Context) {
+	issue := prepareIssueViewLoad(ctx)
+	if ctx.Written() {
+		return
+	}
+
+	if issue.IsPull {
+		MustAllowPulls(ctx)
+	} else {
+		MustEnableIssues(ctx)
+	}
+	if ctx.Written() {
+		return
+	}
+
+	if err := issue.LoadAttributes(ctx); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+
+	var err error
+	if issue.Comments, err = issue_service.FilterReadableComments(ctx, ctx.Doer, ctx.Repo.Permission, issue, issue.Comments); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	combineXRefComments(issue)
+
+	visibleComments, _, ok := prepareIssueTimelineBase(ctx, issue)
+	if !ok {
+		return
+	}
+
+	afterID := ctx.FormInt64("after")
+	beforeID := ctx.FormInt64("before")
+	limit := setting.UI.IssueCommentPagingNum
+	if limit <= 0 {
+		limit = 30
+	}
+	if ctx.FormString("limit") != "" {
+		limit = ctx.FormInt("limit")
+		if limit < 0 {
+			limit = 0
+		}
+	}
+	around := ctx.FormString("around")
+
+	gapComments := make(issues_model.CommentList, 0, len(visibleComments))
+	for _, c := range visibleComments {
+		if afterID > 0 && c.ID <= afterID {
+			continue
+		}
+		if beforeID > 0 && c.ID >= beforeID {
+			continue
+		}
+		gapComments = append(gapComments, c)
+	}
+
+	segments := buildBatchTimelineSegments(ctx, issue, gapComments, afterID, beforeID, limit, around)
+
+	permCache := make(map[int64]access_model.Permission)
+	if issue.ShowRole, err = roleDescriptor(ctx, issue.Repo, issue.Poster, permCache, issue, issue.HasOriginalAuthor()); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	marked := map[int64]issues_model.RoleDescriptor{
+		issue.PosterID: issue.ShowRole,
+	}
+	if !prepareRenderedTimelineSegments(ctx, issue, segments, permCache, marked) {
+		return
+	}
+
+	if issue.IsPull && issue.PullRequest != nil {
+		ctx.Data["BaseTarget"] = issue.PullRequest.BaseBranch
+		if ctx.Data["CanMarkConversation"], err = issues_model.CanMarkConversation(ctx, issue, ctx.Doer, ctx.Repo.Permission); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+	}
+
+	ctx.Data["AllowedIssueReactions"] = setting.UI.Reactions
+	ctx.Data["IsIssuePoster"] = ctx.IsSigned && issue.IsPoster(ctx.Doer.ID)
+	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
+	ctx.Data["IsRepoAdmin"] = ctx.Repo.Permission.IsAdmin()
+	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
+		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
+	}
+	ctx.Data["TimelineSegments"] = segments
+	ctx.Data["IsTimelinePartial"] = true
+	ctx.HTML(http.StatusOK, tplIssueViewComments)
+}
+
 func prepareIssueViewSidebarDependency(ctx *context.Context, issue *issues_model.Issue) {
 	if issue.IsPull && !ctx.Repo.Permission.CanRead(unit.TypeIssues) {
 		ctx.Data["IssueDependencySearchType"] = "pulls"
@@ -586,189 +679,159 @@ func prepareIssueViewSidebarPin(ctx *context.Context, issue *issues_model.Issue)
 	ctx.Data["PinEnabled"] = setting.Repository.Issue.MaxPinned != 0
 }
 
-func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue *issues_model.Issue) {
-	var (
-		role                 issues_model.RoleDescriptor
-		ok                   bool
-		marked               = make(map[int64]issues_model.RoleDescriptor)
-		comment              *issues_model.Comment
-		participants         = make([]*user_model.User, 1, 10)
-		latestCloseCommentID int64
-		err                  error
-	)
+type timelineCollapsedRange struct {
+	AfterID     int64
+	BeforeID    int64
+	HiddenCount int
+}
 
-	marked[issue.PosterID] = issue.ShowRole
+type timelineSegment struct {
+	Comments       issues_model.CommentList
+	CollapsedRange *timelineCollapsedRange
+}
 
-	// Render comments and fetch participants.
+func buildInitialTimelineSegments(visibleComments issues_model.CommentList, pagingNum int) []timelineSegment {
+	if pagingNum <= 0 || len(visibleComments) <= pagingNum {
+		return []timelineSegment{{Comments: visibleComments}}
+	}
+	headCount := min(5, pagingNum/3)
+	tailCount := pagingNum - headCount
+	head := visibleComments[:headCount]
+	tail := visibleComments[len(visibleComments)-tailCount:]
+	hiddenCount := len(visibleComments) - headCount - tailCount
+	var afterID int64
+	if len(head) > 0 {
+		afterID = head[len(head)-1].ID
+	}
+	return []timelineSegment{
+		{
+			Comments: head,
+			CollapsedRange: &timelineCollapsedRange{
+				AfterID:     afterID,
+				BeforeID:    tail[0].ID,
+				HiddenCount: hiddenCount,
+			},
+		},
+		{
+			Comments: tail,
+		},
+	}
+}
+
+func findTargetCommentIndex(ctx *context.Context, issue *issues_model.Issue, gapComments issues_model.CommentList, around string) int {
+	if around == "" {
+		return -1
+	}
+	if reviewIDStr, ok := strings.CutPrefix(around, "pullrequestreview-"); ok {
+		reviewID, err := strconv.ParseInt(reviewIDStr, 10, 64)
+		if err != nil || reviewID <= 0 {
+			return -1
+		}
+		return slices.IndexFunc(gapComments, func(c *issues_model.Comment) bool {
+			return c.ReviewID == reviewID
+		})
+	}
+	commentIDStr := strings.TrimPrefix(around, "issuecomment-")
+	commentID, err := strconv.ParseInt(commentIDStr, 10, 64)
+	if err != nil || commentID <= 0 {
+		return -1
+	}
+	if idx := slices.IndexFunc(gapComments, func(c *issues_model.Comment) bool {
+		return c.ID == commentID
+	}); idx >= 0 {
+		return idx
+	}
+	// Check if the anchor refers to a code comment belonging to a review in this issue.
+	targetComment, err := issues_model.GetCommentByID(ctx, commentID)
+	if err != nil || targetComment.IssueID != issue.ID || targetComment.ReviewID <= 0 {
+		return -1
+	}
+	return slices.IndexFunc(gapComments, func(c *issues_model.Comment) bool {
+		return c.ReviewID == targetComment.ReviewID
+	})
+}
+
+func buildBatchTimelineSegments(ctx *context.Context, issue *issues_model.Issue, gapComments issues_model.CommentList, afterID, beforeID int64, limit int, around string) []timelineSegment {
+	if len(gapComments) == 0 {
+		return nil
+	}
+	if limit <= 0 || len(gapComments) <= limit {
+		return []timelineSegment{{Comments: gapComments}}
+	}
+
+	if targetIdx := findTargetCommentIndex(ctx, issue, gapComments, around); targetIdx >= 0 {
+		start := max(0, targetIdx-limit/2)
+		end := min(len(gapComments), start+limit)
+		if end-start < limit {
+			start = max(0, end-limit)
+		}
+		var segments []timelineSegment
+		if start > 0 {
+			segments = append(segments, timelineSegment{
+				CollapsedRange: &timelineCollapsedRange{
+					AfterID:     afterID,
+					BeforeID:    gapComments[start].ID,
+					HiddenCount: start,
+				},
+			})
+		}
+		var trailingRange *timelineCollapsedRange
+		if end < len(gapComments) {
+			trailingRange = &timelineCollapsedRange{
+				AfterID:     gapComments[end-1].ID,
+				BeforeID:    beforeID,
+				HiddenCount: len(gapComments) - end,
+			}
+		}
+		segments = append(segments, timelineSegment{
+			Comments:       gapComments[start:end],
+			CollapsedRange: trailingRange,
+		})
+		return segments
+	}
+
+	batch := gapComments[:limit]
+	return []timelineSegment{
+		{
+			Comments: batch,
+			CollapsedRange: &timelineCollapsedRange{
+				AfterID:     batch[len(batch)-1].ID,
+				BeforeID:    beforeID,
+				HiddenCount: len(gapComments) - limit,
+			},
+		},
+	}
+}
+
+func prepareIssueTimelineBase(ctx *context.Context, issue *issues_model.Issue) (issues_model.CommentList, []*user_model.User, bool) {
+	participants := make([]*user_model.User, 1, 10)
 	participants[0] = issue.Poster
 
 	if err := issue.Comments.LoadAttachmentsByIssue(ctx); err != nil {
 		ctx.ServerErrorAuto(err)
-		return
+		return nil, nil, false
 	}
 	if err := issue.Comments.LoadPosters(ctx); err != nil {
 		ctx.ServerErrorAuto(err)
-		return
+		return nil, nil, false
 	}
 
-	permCache := make(map[int64]access_model.Permission)
-
-	for _, comment = range issue.Comments {
+	var latestCloseCommentID int64
+	for _, comment := range issue.Comments {
 		comment.Issue = issue
-
-		if comment.Type == issues_model.CommentTypeComment || comment.Type == issues_model.CommentTypeReview {
-			rctx := renderhelper.NewRenderContextRepoComment(ctx, issue.Repo, renderhelper.RepoCommentOptions{
-				FootnoteContextID: strconv.FormatInt(comment.ID, 10),
-			})
-			comment.RenderedContent, err = markdown.RenderString(rctx, comment.Content)
-			if err != nil {
+		if comment.Type == issues_model.CommentTypeLabel {
+			if err := comment.LoadLabel(ctx); err != nil {
 				ctx.ServerErrorAuto(err)
-				return
+				return nil, nil, false
 			}
-			// Check tag.
-			role, ok = marked[comment.PosterID]
-			if ok {
-				comment.ShowRole = role
-				continue
-			}
-
-			comment.ShowRole, err = roleDescriptor(ctx, issue.Repo, comment.Poster, permCache, issue, comment.HasOriginalAuthor())
-			if err != nil {
-				ctx.ServerErrorAuto(err)
-				return
-			}
-			marked[comment.PosterID] = comment.ShowRole
-			participants = addParticipant(comment.Poster, participants)
-		} else if comment.Type == issues_model.CommentTypeLabel {
-			if err = comment.LoadLabel(ctx); err != nil {
-				ctx.ServerErrorAuto(err)
-				return
-			}
-		} else if comment.Type == issues_model.CommentTypeMilestone {
-			if err = comment.LoadMilestone(ctx); err != nil {
-				ctx.ServerErrorAuto(err)
-				return
-			}
-			ghostMilestone := &issues_model.Milestone{
-				ID:   -1,
-				Name: ctx.Locale.TrString("repo.issues.deleted_milestone"),
-			}
-			if comment.OldMilestoneID > 0 && comment.OldMilestone == nil {
-				comment.OldMilestone = ghostMilestone
-			}
-			if comment.MilestoneID > 0 && comment.Milestone == nil {
-				comment.Milestone = ghostMilestone
-			}
-		} else if comment.Type == issues_model.CommentTypeProject {
-			if err = comment.LoadProject(ctx); err != nil {
-				ctx.ServerErrorAuto(err)
-				return
-			}
-
-			ghostProject := &project_model.Project{
-				ID:    project_model.GhostProjectID,
-				Title: ctx.Locale.TrString("repo.issues.deleted_project"),
-			}
-
-			if comment.OldProjectID > 0 && comment.OldProject == nil {
-				comment.OldProject = ghostProject
-			}
-
-			if comment.ProjectID > 0 && comment.Project == nil {
-				comment.Project = ghostProject
-			}
-		} else if comment.Type == issues_model.CommentTypeProjectColumn {
-			if err = comment.LoadProject(ctx); err != nil {
-				ctx.ServerErrorAuto(err)
-				return
-			}
-		} else if comment.Type == issues_model.CommentTypeAssignees || comment.Type == issues_model.CommentTypeReviewRequest {
-			if err = comment.LoadAssigneeUserAndTeam(ctx); err != nil {
-				ctx.ServerErrorAuto(err)
-				return
-			}
-		} else if comment.Type.HasContentSupport() {
-			rctx := renderhelper.NewRenderContextRepoComment(ctx, issue.Repo, renderhelper.RepoCommentOptions{
-				FootnoteContextID: strconv.FormatInt(comment.ID, 10),
-			})
-			comment.RenderedContent, err = markdown.RenderString(rctx, comment.Content)
-			if err != nil {
-				ctx.ServerErrorAuto(err)
-				return
-			}
-			if err = comment.LoadReview(ctx); err != nil && !issues_model.IsErrReviewNotExist(err) {
-				ctx.ServerErrorAuto(err)
-				return
-			}
-			participants = addParticipant(comment.Poster, participants)
-			if comment.Review == nil {
-				continue
-			}
-			if comment.Poster.ID == comment.Review.ReviewerID {
-				comment.Review.Reviewer = comment.Poster
-			}
-			if err = comment.Review.LoadAttributes(ctx); err != nil {
-				ctx.ServerErrorAuto(err)
-				return
-			}
-			if err = comment.Review.LoadCodeComments(ctx); err != nil {
-				ctx.ServerErrorAuto(err)
-				return
-			}
-			for _, codeComments := range comment.Review.CodeComments {
-				for _, lineComments := range codeComments {
-					for _, c := range lineComments {
-						// Check tag.
-						role, ok = marked[c.PosterID]
-						if ok {
-							c.ShowRole = role
-							continue
-						}
-
-						c.ShowRole, err = roleDescriptor(ctx, issue.Repo, c.Poster, permCache, issue, c.HasOriginalAuthor())
-						if err != nil {
-							ctx.ServerErrorAuto(err)
-							return
-						}
-						marked[c.PosterID] = c.ShowRole
-						participants = addParticipant(c.Poster, participants)
-					}
-				}
-			}
-			if err = comment.LoadResolveDoer(ctx); err != nil {
-				ctx.ServerErrorAuto(err)
-				return
-			}
-		} else if comment.Type == issues_model.CommentTypePullRequestPush {
-			participants = addParticipant(comment.Poster, participants)
-			if err = issue_service.LoadCommentPushCommits(ctx, comment); err != nil {
-				ctx.ServerErrorAuto(err)
-				return
-			}
-			git_model.SignCommitsApplyDoerPermission(ctx, ctx.Doer, comment.Commits)
-		} else if comment.Type == issues_model.CommentTypeAddTimeManual ||
-			comment.Type == issues_model.CommentTypeStopTracking ||
-			comment.Type == issues_model.CommentTypeDeleteTimeManual {
-			// drop error since times could be pruned from DB
-			_ = comment.LoadTime(ctx)
-			if comment.Content != "" {
-				// Content before v1.21 did store the formatted string instead of seconds,
-				// so "|" is used as delimiter to mark the new format
-				if comment.Content[0] != '|' {
-					// handle old time comments that have formatted text stored
-					comment.RenderedContent = markup.Sanitize(comment.Content)
-					comment.Content = ""
-				} else {
-					// else it's just a duration in seconds to pass on to the frontend
-					comment.Content = comment.Content[1:]
-				}
-			}
-		} else if comment.Type == issues_model.CommentTypePRScheduledToAutoMerge {
-			comment.RenderedContent = trMergeStyleShortName(ctx.Locale, repo_model.MergeStyle(comment.Content))
-		} else if comment.Type == issues_model.CommentTypePRUnScheduledToAutoMerge {
-			comment.RenderedContent = trAutoMergeDisabledReason(ctx.Locale, comment.Content)
 		}
-
+		if comment.Type == issues_model.CommentTypeComment ||
+			comment.Type == issues_model.CommentTypeReview ||
+			comment.Type == issues_model.CommentTypeCode ||
+			comment.Type == issues_model.CommentTypePullRequestPush ||
+			comment.Type.HasContentSupport() {
+			participants = addParticipant(comment.Poster, participants)
+		}
 		if comment.Type == issues_model.CommentTypeClose || comment.Type == issues_model.CommentTypeMergePull {
 			// record ID of the latest closed/merged comment.
 			// if PR is closed, the comments whose type is CommentTypePullRequestPush(29) after latestCloseCommentID won't be rendered.
@@ -786,13 +849,190 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue 
 		val, err := user_model.GetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyHiddenCommentTypes)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
-			return
+			return nil, nil, false
 		}
 		hiddenCommentTypes, _ = new(big.Int).SetString(val, 10) // we can safely ignore the failed conversion here
 	}
-	ctx.Data["ShouldShowCommentType"] = func(commentType issues_model.CommentType) bool {
+	shouldShowCommentType := func(commentType issues_model.CommentType) bool {
 		return hiddenCommentTypes == nil || hiddenCommentTypes.Bit(int(commentType)) == 0
 	}
+	ctx.Data["ShouldShowCommentType"] = shouldShowCommentType
+
+	visibleComments := make(issues_model.CommentList, 0, len(issue.Comments))
+	for _, comment := range issue.Comments {
+		if !shouldShowCommentType(comment.Type) {
+			continue
+		}
+		if comment.Type == issues_model.CommentTypePullRequestPush && issue.IsClosed && comment.ID > latestCloseCommentID {
+			continue
+		}
+		visibleComments = append(visibleComments, comment)
+	}
+	return visibleComments, participants, true
+}
+
+func prepareRenderedTimelineSegments(ctx *context.Context, issue *issues_model.Issue, segments []timelineSegment, permCache map[int64]access_model.Permission, marked map[int64]issues_model.RoleDescriptor) bool {
+	var err error
+	for _, seg := range segments {
+		for _, comment := range seg.Comments {
+			if comment.Type == issues_model.CommentTypeComment || comment.Type == issues_model.CommentTypeReview {
+				rctx := renderhelper.NewRenderContextRepoComment(ctx, issue.Repo, renderhelper.RepoCommentOptions{
+					FootnoteContextID: strconv.FormatInt(comment.ID, 10),
+				})
+				comment.RenderedContent, err = markdown.RenderString(rctx, comment.Content)
+				if err != nil {
+					ctx.ServerErrorAuto(err)
+					return false
+				}
+				if role, ok := marked[comment.PosterID]; ok {
+					comment.ShowRole = role
+					continue
+				}
+				comment.ShowRole, err = roleDescriptor(ctx, issue.Repo, comment.Poster, permCache, issue, comment.HasOriginalAuthor())
+				if err != nil {
+					ctx.ServerErrorAuto(err)
+					return false
+				}
+				marked[comment.PosterID] = comment.ShowRole
+			} else if comment.Type == issues_model.CommentTypeMilestone {
+				if err = comment.LoadMilestone(ctx); err != nil {
+					ctx.ServerErrorAuto(err)
+					return false
+				}
+				ghostMilestone := &issues_model.Milestone{
+					ID:   -1,
+					Name: ctx.Locale.TrString("repo.issues.deleted_milestone"),
+				}
+				if comment.OldMilestoneID > 0 && comment.OldMilestone == nil {
+					comment.OldMilestone = ghostMilestone
+				}
+				if comment.MilestoneID > 0 && comment.Milestone == nil {
+					comment.Milestone = ghostMilestone
+				}
+			} else if comment.Type == issues_model.CommentTypeProject {
+				if err = comment.LoadProject(ctx); err != nil {
+					ctx.ServerErrorAuto(err)
+					return false
+				}
+
+				ghostProject := &project_model.Project{
+					ID:    project_model.GhostProjectID,
+					Title: ctx.Locale.TrString("repo.issues.deleted_project"),
+				}
+
+				if comment.OldProjectID > 0 && comment.OldProject == nil {
+					comment.OldProject = ghostProject
+				}
+
+				if comment.ProjectID > 0 && comment.Project == nil {
+					comment.Project = ghostProject
+				}
+			} else if comment.Type == issues_model.CommentTypeProjectColumn {
+				if err = comment.LoadProject(ctx); err != nil {
+					ctx.ServerErrorAuto(err)
+					return false
+				}
+			} else if comment.Type == issues_model.CommentTypeAssignees || comment.Type == issues_model.CommentTypeReviewRequest {
+				if err = comment.LoadAssigneeUserAndTeam(ctx); err != nil {
+					ctx.ServerErrorAuto(err)
+					return false
+				}
+			} else if comment.Type.HasContentSupport() {
+				rctx := renderhelper.NewRenderContextRepoComment(ctx, issue.Repo, renderhelper.RepoCommentOptions{
+					FootnoteContextID: strconv.FormatInt(comment.ID, 10),
+				})
+				comment.RenderedContent, err = markdown.RenderString(rctx, comment.Content)
+				if err != nil {
+					ctx.ServerErrorAuto(err)
+					return false
+				}
+				if err = comment.LoadReview(ctx); err != nil && !issues_model.IsErrReviewNotExist(err) {
+					ctx.ServerErrorAuto(err)
+					return false
+				}
+				if comment.Review != nil {
+					if comment.Poster.ID == comment.Review.ReviewerID {
+						comment.Review.Reviewer = comment.Poster
+					}
+					if err = comment.Review.LoadAttributes(ctx); err != nil {
+						ctx.ServerErrorAuto(err)
+						return false
+					}
+					if err = comment.Review.LoadCodeComments(ctx); err != nil {
+						ctx.ServerErrorAuto(err)
+						return false
+					}
+					for _, codeComments := range comment.Review.CodeComments {
+						for _, lineComments := range codeComments {
+							for _, c := range lineComments {
+								if role, ok := marked[c.PosterID]; ok {
+									c.ShowRole = role
+									continue
+								}
+								c.ShowRole, err = roleDescriptor(ctx, issue.Repo, c.Poster, permCache, issue, c.HasOriginalAuthor())
+								if err != nil {
+									ctx.ServerErrorAuto(err)
+									return false
+								}
+								marked[c.PosterID] = c.ShowRole
+							}
+						}
+					}
+				}
+				if err = comment.LoadResolveDoer(ctx); err != nil {
+					ctx.ServerErrorAuto(err)
+					return false
+				}
+			} else if comment.Type == issues_model.CommentTypePullRequestPush {
+				if err = issue_service.LoadCommentPushCommits(ctx, comment); err != nil {
+					ctx.ServerErrorAuto(err)
+					return false
+				}
+				git_model.SignCommitsApplyDoerPermission(ctx, ctx.Doer, comment.Commits)
+			} else if comment.Type == issues_model.CommentTypeAddTimeManual ||
+				comment.Type == issues_model.CommentTypeStopTracking ||
+				comment.Type == issues_model.CommentTypeDeleteTimeManual {
+				// drop error since times could be pruned from DB
+				_ = comment.LoadTime(ctx)
+				if comment.Content != "" {
+					// Content before v1.21 did store the formatted string instead of seconds,
+					// so "|" is used as delimiter to mark the new format
+					if comment.Content[0] != '|' {
+						// handle old time comments that have formatted text stored
+						comment.RenderedContent = markup.Sanitize(comment.Content)
+						comment.Content = ""
+					} else {
+						// else it's just a duration in seconds to pass on to the frontend
+						comment.Content = comment.Content[1:]
+					}
+				}
+			} else if comment.Type == issues_model.CommentTypePRScheduledToAutoMerge {
+				comment.RenderedContent = trMergeStyleShortName(ctx.Locale, repo_model.MergeStyle(comment.Content))
+			} else if comment.Type == issues_model.CommentTypePRUnScheduledToAutoMerge {
+				comment.RenderedContent = trAutoMergeDisabledReason(ctx.Locale, comment.Content)
+			}
+		}
+	}
+	return true
+}
+
+func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue *issues_model.Issue) {
+	visibleComments, participants, ok := prepareIssueTimelineBase(ctx, issue)
+	if !ok {
+		return
+	}
+
+	segments := buildInitialTimelineSegments(visibleComments, setting.UI.IssueCommentPagingNum)
+
+	permCache := make(map[int64]access_model.Permission)
+	marked := map[int64]issues_model.RoleDescriptor{
+		issue.PosterID: issue.ShowRole,
+	}
+	if !prepareRenderedTimelineSegments(ctx, issue, segments, permCache, marked) {
+		return
+	}
+
+	ctx.Data["TimelineSegments"] = segments
 
 	// prepare for sidebar participants
 	ctx.Data["Participants"] = participants

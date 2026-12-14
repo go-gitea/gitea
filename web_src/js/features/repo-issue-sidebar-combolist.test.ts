@@ -58,4 +58,32 @@ describe('syncIssueMainContentTimelineItems', () => {
       `<div class="timeline-item">Other</div>`,
     );
   });
+
+  test('PreservesExpandedCollapsedItems', () => {
+    const oldContent = createElementFromHTML(`
+    <div>
+      <div class="timeline-item" id="issuecomment-1">Head 1</div>
+      <div class="timeline-item event" id="issuecomment-10">Expanded Event 10</div>
+      <div class="timeline-item" id="issuecomment-50">Tail 50</div>
+      <div class="timeline-item" id="timeline-comments-end"></div>
+    </div>
+  `);
+    const newContent = createElementFromHTML(`
+    <div>
+      <div class="timeline-item" id="issuecomment-1">Head 1</div>
+      <div class="timeline-item event timeline-collapsed-items" data-after-id="1" data-before-id="50">Collapsed</div>
+      <div class="timeline-item" id="issuecomment-50">Tail 50</div>
+      <div class="timeline-item event" id="issuecomment-51">New Label Event 51</div>
+    </div>
+  `);
+    syncIssueMainContentTimelineItems(oldContent, newContent);
+
+    expect(oldContent.innerHTML.replace(/>\s+</g, '><').trim()).toBe(
+      `<div class="timeline-item" id="issuecomment-1">Head 1</div>` +
+      `<div class="timeline-item event" id="issuecomment-10">Expanded Event 10</div>` +
+      `<div class="timeline-item" id="issuecomment-50">Tail 50</div>` +
+      `<div class="timeline-item event" id="issuecomment-51">New Label Event 51</div>` +
+      `<div class="timeline-item" id="timeline-comments-end"></div>`,
+    );
+  });
 });

@@ -1,5 +1,6 @@
-{{template "base/alert"}}
-{{range $comment := .Issue.Comments}}
+{{if not $.IsTimelinePartial}}{{template "base/alert"}}{{end}}
+{{range $segment := $.TimelineSegments}}
+{{range $comment := $segment.Comments}}
 	{{if call $.ShouldShowCommentType .Type}}
 		{{$createdStr:= DateUtils.TimeSince .CreatedUnix}}
 
@@ -720,4 +721,8 @@
 			</div>
 		{{end}}
 	{{end}}
+{{end}}
+{{if $segment.CollapsedRange}}
+	{{template "repo/issue/view_content/timeline_collapsed" dict "Issue" $.Issue "CollapsedRange" $segment.CollapsedRange}}
+{{end}}
 {{end}}
