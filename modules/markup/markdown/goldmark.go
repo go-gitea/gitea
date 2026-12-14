@@ -59,6 +59,7 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 	}
 
 	var htmlBlocks []*ast.HTMLBlock
+	var inlineHTMLCodeDepth map[ast.Node]int
 	_ = ast.Walk(node, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -83,7 +84,10 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 		case *east.TableCell:
 			transformTableCellTask(v, reader.Source(), rc)
 		case *ast.RawHTML:
-			transformInlineHTMLTask(v, reader.Source(), rc)
+			if inlineHTMLCodeDepth == nil {
+				inlineHTMLCodeDepth = map[ast.Node]int{}
+			}
+			transformInlineHTMLTask(v, reader.Source(), rc, inlineHTMLCodeDepth)
 		case *ast.HTMLBlock:
 			htmlBlocks = append(htmlBlocks, v) // splitting it during the walk would make the walk visit the new blocks again
 		}
