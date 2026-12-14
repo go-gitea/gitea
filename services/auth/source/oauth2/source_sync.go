@@ -61,9 +61,14 @@ func (source *Source) refresh(ctx context.Context, provider goth.Provider, u *us
 		return err
 	}
 
+	// If the grant is no longer valid, disable the user and delete local tokens. If the OAuth2 provider still
+	// recognizes them as a valid user, they will be able to login via their provider and reactivate their account.
 	if refreshErr != nil {
 		return db.WithTx(ctx, func(ctx context.Context) error {
-			if hasUser && user.IsActive { // Empty tokens mark the account for reactivation at OAuth sign-in.
+			// HINT: OAUTH-AUTO-SYNC-USER-ACTIVATION
+			// Only accounts disabled here get the empty-token signature that allows reactivation at OAuth2 sign-in,
+			// accounts that were already inactive (e.g. disabled by an admin) must stay disabled.
+			if hasUser && user.IsActive {
 				log.Info("SyncExternalUsers[%s] disabling user %d", source.AuthSource.Name, user.ID)
 				opts := &user_service.UpdateOptions{IsActive: optional.Some(false)}
 				if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), user, opts); err != nil {
@@ -72,7 +77,7 @@ func (source *Source) refresh(ctx context.Context, provider goth.Provider, u *us
 				u.AccessToken = ""
 				u.ExpiresAt = time.Time{}
 			}
-			u.RefreshToken = ""
+			u.RefreshToken = "" // also prevents us from checking this in subsequent runs
 			return user_model.UpdateExternalUserByExternalID(ctx, u)
 		})
 	}
@@ -80,6 +85,7 @@ func (source *Source) refresh(ctx context.Context, provider goth.Provider, u *us
 	u.AccessToken = token.AccessToken
 	u.ExpiresAt = token.Expiry
 
+	// Some providers only update access tokens and don't provide a new refresh token, so keep the old one if it's empty
 	if token.RefreshToken != "" {
 		u.RefreshToken = token.RefreshToken
 	}
