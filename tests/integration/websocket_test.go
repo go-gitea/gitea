@@ -97,7 +97,7 @@ func TestWebSocketPullHeadSubscription(t *testing.T) {
 
 	conn, closeConn := dialWebSocket(t, "user5")
 	defer closeConn()
-	subscribe := []byte("subscribe-pull-head\n" + `{"pullID":2}`)
+	subscribe := []byte("client-subscribe\n" + `{"topic":"pull-head","enabled":true,"pullID":2}`)
 	readPullHead := func() {
 		for {
 			_, payload, err := conn.Read(t.Context())

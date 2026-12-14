@@ -7,10 +7,10 @@ import (
 	"bytes"
 	gocontext "context"
 	"net/http"
-	"strings"
 	"time"
 
 	"gitea.dev/modules/graceful"
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
 	"gitea.dev/services/context"
 	"gitea.dev/services/pubsub"
@@ -138,17 +138,26 @@ func readClientMessages(ctx gocontext.Context, cancelConnection gocontext.Cancel
 		if !canSubscribe || messageType != gitea_ws.MessageText {
 			continue
 		}
-		msgType, msgJSON, _ := bytes.Cut(data, []byte("\n"))
-		action, eventType, _ := strings.Cut(string(msgType), "-") // keep in sync with web_src/js/user-events.sharedworker.ts
-		topic, currentEvent := websocket_service.Subscription(eventType, doerID, msgJSON)
-		if topic == "" || (action != "subscribe" && action != "unsubscribe") {
+		msgType, msgJSON, ok := bytes.Cut(data, []byte("\n"))
+		if !ok || string(msgType) != "client-subscribe" {
+			continue
+		}
+		var msg struct { // keep in sync with web_src/js/user-events.sharedworker.ts
+			Topic   string `json:"topic"`
+			Enabled *bool  `json:"enabled"`
+		}
+		if json.Unmarshal(msgJSON, &msg) != nil || msg.Enabled == nil {
+			continue
+		}
+		topic, currentEvent := websocket_service.Subscription(msg.Topic, doerID, msgJSON)
+		if topic == "" {
 			continue
 		}
 		if cancel := subscriptions[topic]; cancel != nil {
 			cancel()
 			delete(subscriptions, topic)
 		}
-		if action == "subscribe" && len(subscriptions) < maxTopicSubscriptions { // a restarted stream sends a joining tab the current event
+		if *msg.Enabled && len(subscriptions) < maxTopicSubscriptions { // a restarted stream sends a joining tab the current event
 			topicCtx, cancel := gocontext.WithCancel(ctx)
 			subscriptions[topic] = cancel
 			go streamTopic(topicCtx, cancelConnection, topic, currentEvent, send)

@@ -32,7 +32,7 @@ func PublishPullHead(pullID int64) {
 
 func pullHeadSubscription(doerID int64, msgJSON []byte) (string, func(context.Context) []byte) {
 	var msg pullHeadMessage
-	if json.Unmarshal(msgJSON, &msg) != nil {
+	if json.Unmarshal(msgJSON, &msg) != nil || msg.PullID <= 0 {
 		return "", nil
 	}
 	return pullTopic(msg.PullID), func(ctx context.Context) []byte { return pullHeadEvent(ctx, doerID, msg.PullID) }
