@@ -17,11 +17,12 @@ import (
 	packages_model "gitea.dev/models/packages"
 	conan_model "gitea.dev/models/packages/conan"
 	"gitea.dev/modules/container"
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/log"
 	packages_module "gitea.dev/modules/packages"
 	conan_module "gitea.dev/modules/packages/conan"
-	"gitea.dev/modules/setting"
 	"gitea.dev/routers/api/packages/helper"
 	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/context"
@@ -66,7 +67,7 @@ func apiError(ctx *context.Context, status int, obj any) {
 }
 
 func baseURL(ctx *context.Context) string {
-	return setting.AppURL + "api/packages/" + ctx.Package.Owner.Name + "/conan"
+	return httplib.GuessCurrentAppURL(ctx) + "api/packages/" + ctx.Package.Owner.Name + "/conan"
 }
 
 // ExtractPathParameters is a middleware to extract common parameters from path
@@ -306,7 +307,7 @@ func serveUploadURLs(ctx *context.Context, fileFilter container.Set[string], upl
 	defer ctx.Req.Body.Close()
 
 	var files map[string]int64
-	if err := json.NewDecoder(ctx.Req.Body).Decode(&files); err != nil {
+	if err := jsonlimit.DecodeFromRequest(ctx.Resp, ctx.Req, 10*1024*1024, &files); err != nil {
 		apiError(ctx, http.StatusBadRequest, err)
 		return
 	}
@@ -544,8 +545,8 @@ func DeletePackageV1(ctx *context.Context) {
 	}
 
 	var ids *PackageReferences
-	if err := json.NewDecoder(ctx.Req.Body).Decode(&ids); err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
+	if err := jsonlimit.DecodeFromRequest(ctx.Resp, ctx.Req, 10*1024*1024, &ids); err != nil {
+		apiError(ctx, http.StatusBadRequest, err)
 		return
 	}
 

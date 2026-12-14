@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -316,10 +317,16 @@ func PushUpdateAddDeleteTags(ctx context.Context, repo *repo_model.Repository, g
 
 // pushUpdateAddTags updates a number of add tags
 func pushUpdateAddTags(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository, pusher *user_model.User, tags []string) error {
-	if len(tags) == 0 {
-		return nil
+	// chunk to stay within the DB's max query parameters (e.g. 2100 for MSSQL)
+	for chunk := range slices.Chunk(tags, db.DefaultMaxInSize) {
+		if err := pushUpdateAddTagsChunk(ctx, repo, gitRepo, pusher, chunk); err != nil {
+			return err
+		}
 	}
+	return nil
+}
 
+func pushUpdateAddTagsChunk(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository, pusher *user_model.User, tags []string) error {
 	releases, err := db.Find[repo_model.Release](ctx, repo_model.FindReleasesOptions{
 		RepoID:        repo.ID,
 		TagNames:      tags,

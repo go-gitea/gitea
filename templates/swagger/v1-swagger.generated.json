@@ -73,6 +73,142 @@
         }
       }
     },
+    "/admin/actions/runner-groups": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the global runner groups",
+        "operationId": "getAdminRunnerGroups",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroupList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/runner-groups/{runner_group_id}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get a global runner group",
+        "operationId": "getAdminRunnerGroup",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/runner-groups/{runner_group_id}/registration-token": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get the token registering runners into a global runner group",
+        "operationId": "adminCreateRunnerGroupRegistrationToken",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RegistrationToken"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/runner-groups/{runner_group_id}/runners": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the runners in a global runner group",
+        "operationId": "getAdminRunnerGroupRunners",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/admin/actions/runners": {
       "get": {
         "produces": [
@@ -268,6 +404,275 @@
         "responses": {
           "200": {
             "$ref": "#/responses/WorkflowRunsList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/scoped-workflows/sources": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List the instance-level scoped workflow sources",
+        "operationId": "getAdminScopedWorkflowSources",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ScopedWorkflowSourceList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/scoped-workflows/sources/{owner}/{repo}": {
+      "put": {
+        "description": "Succeeds without changes if the repository already is a source.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Add a repository as an instance-level scoped workflow source",
+        "operationId": "addAdminScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repository",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Remove an instance-level scoped workflow source",
+        "operationId": "removeAdminScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repository",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/variables": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get the instance-level variables list",
+        "operationId": "getAdminVariablesList",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/VariableList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/admin/actions/variables/{variablename}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get an instance-level variable",
+        "operationId": "getAdminVariable",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the variable",
+            "name": "variablename",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ActionVariable"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Update an instance-level variable",
+        "operationId": "updateAdminVariable",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the variable",
+            "name": "variablename",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/UpdateVariableOption"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "response when updating an instance-level variable"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Create an instance-level variable",
+        "operationId": "createAdminVariable",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the variable",
+            "name": "variablename",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/CreateVariableOption"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "successfully created the instance-level variable"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Delete an instance-level variable",
+        "operationId": "deleteAdminVariable",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the variable",
+            "name": "variablename",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "response when deleting an instance-level variable"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -1863,6 +2268,176 @@
         }
       }
     },
+    "/orgs/{org}/actions/runner-groups": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List the runner groups an organization can use, including inherited global groups",
+        "operationId": "getOrgRunnerGroups",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "only return the groups that can run jobs of this repository of the organization",
+            "name": "visible_to_repository",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroupList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Get a runner group an organization can use",
+        "operationId": "getOrgRunnerGroup",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerGroup"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}/registration-token": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Get the token registering runners into a runner group of an organization",
+        "operationId": "orgCreateRunnerGroupRegistrationToken",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RegistrationToken"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/runner-groups/{runner_group_id}/runners": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List the runners in a runner group an organization can use",
+        "operationId": "getOrgRunnerGroupRunners",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the runner group, 0 for the default group of ungrouped runners",
+            "name": "runner_group_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RunnerList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/orgs/{org}/actions/runners": {
       "get": {
         "produces": [
@@ -2102,6 +2677,118 @@
         "responses": {
           "200": {
             "$ref": "#/responses/WorkflowRunsList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/scoped-workflows/sources": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List an organization's scoped workflow sources",
+        "operationId": "getOrgScopedWorkflowSources",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ScopedWorkflowSourceList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/actions/scoped-workflows/sources/{repo}": {
+      "put": {
+        "description": "Succeeds without changes if the repository already is a source.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Add a repository of an organization as one of its scoped workflow sources",
+        "operationId": "addOrgScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Remove a scoped workflow source of an organization",
+        "operationId": "removeOrgScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -7515,7 +8202,7 @@
     "/repos/{owner}/{repo}/archive/{archive}": {
       "get": {
         "produces": [
-          "application/json"
+          "application/octet-stream"
         ],
         "tags": [
           "repository"
@@ -7557,7 +8244,10 @@
         ],
         "responses": {
           "200": {
-            "description": "success"
+            "description": "success",
+            "schema": {
+              "type": "file"
+            }
           },
           "default": {
             "$ref": "#/responses/error"
@@ -8874,7 +9564,7 @@
           },
           {
             "type": "boolean",
-            "description": "include a list of affected files for every commit (disable for speedup, default 'true')",
+            "description": "include a list of affected files for every commit in `commits` (disable for speedup, default 'true')",
             "name": "files",
             "in": "query"
           }
@@ -10620,7 +11310,7 @@
           },
           {
             "type": "string",
-            "description": "comma separated list of label names. Fetch only issues that have any of this label names. Non existent labels are discarded.",
+            "description": "comma separated list of label names. Fetch only issues that have all of these labels. Non-existent labels are discarded.",
             "name": "labels",
             "in": "query"
           },
@@ -14422,6 +15112,102 @@
         }
       }
     },
+    "/repos/{owner}/{repo}/merge-queue/{branch}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "List the merge queue of a branch in merge order",
+        "operationId": "repoListMergeQueue",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "base branch of the queue",
+            "name": "branch",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/MergeQueueEntryList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Remove all pull requests from the merge queue of a branch",
+        "operationId": "repoClearMergeQueue",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "base branch of the queue",
+            "name": "branch",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/repos/{owner}/{repo}/merge-upstream": {
       "post": {
         "produces": [
@@ -16817,6 +17603,9 @@
           "200": {
             "$ref": "#/responses/empty"
           },
+          "201": {
+            "$ref": "#/responses/empty"
+          },
           "default": {
             "$ref": "#/responses/error"
           }
@@ -16850,6 +17639,144 @@
             "type": "integer",
             "format": "int64",
             "description": "index of the pull request to merge",
+            "name": "index",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{index}/merge-queue": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Get the merge queue entry of a pull request",
+        "operationId": "repoGetPullRequestMergeQueueEntry",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the pull request",
+            "name": "index",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/MergeQueueEntry"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Add a pull request to the merge queue of its base branch",
+        "operationId": "repoAddPullRequestToMergeQueue",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the pull request",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/AddToMergeQueueOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/MergeQueueEntry"
+          },
+          "201": {
+            "$ref": "#/responses/MergeQueueEntry"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Remove a pull request from the merge queue",
+        "operationId": "repoRemovePullRequestFromMergeQueue",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the pull request",
             "name": "index",
             "in": "path",
             "required": true
@@ -17113,6 +18040,67 @@
             "name": "id",
             "in": "path",
             "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/PullReview"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Update the body of a submitted review",
+        "operationId": "repoUpdatePullReview",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the pull request",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the review",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdatePullReviewOptions"
+            }
           }
         ],
         "responses": {
@@ -21017,6 +22005,97 @@
         }
       }
     },
+    "/user/actions/scoped-workflows/sources": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "List the authenticated user's scoped workflow sources",
+        "operationId": "getUserScopedWorkflowSources",
+        "parameters": [
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ScopedWorkflowSourceList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/user/actions/scoped-workflows/sources/{repo}": {
+      "put": {
+        "description": "Succeeds without changes if the repository already is a source.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Add a repository of the authenticated user as one of their scoped workflow sources",
+        "operationId": "addUserScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Remove a scoped workflow source of the authenticated user",
+        "operationId": "removeUserScopedWorkflowSource",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/user/actions/secrets/{secretname}": {
       "put": {
         "consumes": [
@@ -24193,6 +25272,23 @@
     }
   },
   "definitions": {
+    "APIError": {
+      "description": "APIError is an api error with a message",
+      "type": "object",
+      "properties": {
+        "message": {
+          "description": "Message contains the error description",
+          "type": "string",
+          "x-go-name": "Message"
+        },
+        "url": {
+          "description": "URL contains the documentation URL for this error",
+          "type": "string",
+          "x-go-name": "URL"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "AccessToken": {
       "type": "object",
       "title": "AccessToken represents an API access token.",
@@ -24343,9 +25439,72 @@
           "type": "string",
           "x-go-name": "Name"
         },
+        "runner_group_id": {
+          "description": "RunnerGroupID is 0 for runners outside of a group",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "RunnerGroupID"
+        },
         "status": {
           "type": "string",
           "x-go-name": "Status"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionRunnerGroup": {
+      "description": "ActionRunnerGroup represents a runner group",
+      "type": "object",
+      "properties": {
+        "allows_public_repositories": {
+          "type": "boolean",
+          "x-go-name": "AllowsPublicRepositories"
+        },
+        "default": {
+          "type": "boolean",
+          "x-go-name": "Default"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "inherited": {
+          "description": "Inherited is true for global groups listed for an organization",
+          "type": "boolean",
+          "x-go-name": "Inherited"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "runners_url": {
+          "type": "string",
+          "x-go-name": "RunnersURL"
+        },
+        "visibility": {
+          "description": "Visibility is \"all\" when the group serves all repositories in its scope, \"selected\" otherwise",
+          "type": "string",
+          "x-go-name": "Visibility"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionRunnerGroupsResponse": {
+      "description": "ActionRunnerGroupsResponse returns runner groups",
+      "type": "object",
+      "properties": {
+        "runner_groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActionRunnerGroup"
+          },
+          "x-go-name": "Entries"
+        },
+        "total_count": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "TotalCount"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -24378,6 +25537,35 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/ActionRunner"
+          },
+          "x-go-name": "Entries"
+        },
+        "total_count": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "TotalCount"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionScopedWorkflowSource": {
+      "description": "ActionScopedWorkflowSource represents a repository registered as a scoped workflow source",
+      "type": "object",
+      "properties": {
+        "repository": {
+          "$ref": "#/definitions/Repository"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "ActionScopedWorkflowSourcesResponse": {
+      "description": "ActionScopedWorkflowSourcesResponse returns scoped workflow sources",
+      "type": "object",
+      "properties": {
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActionScopedWorkflowSource"
           },
           "x-go-name": "Entries"
         },
@@ -25030,6 +26218,23 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "AddToMergeQueueOption": {
+      "description": "AddToMergeQueueOption options for adding a pull request to the merge queue",
+      "type": "object",
+      "properties": {
+        "head_commit_id": {
+          "description": "Only add the pull request if its head is still this commit",
+          "type": "string",
+          "x-go-name": "HeadCommitID"
+        },
+        "jump": {
+          "description": "Put the pull request at the front of the queue, even if already queued, requires repository admin",
+          "type": "boolean",
+          "x-go-name": "Jump"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "AnnotatedTag": {
       "description": "AnnotatedTag represents an annotated tag",
       "type": "object",
@@ -25150,6 +26355,11 @@
           "type": "string",
           "format": "date-time",
           "x-go-name": "Created"
+        },
+        "digest": {
+          "description": "Digest is the SHA-256 of the content as \"sha256:{hex}\", omitted when not recorded at upload",
+          "type": "string",
+          "x-go-name": "Digest"
         },
         "download_count": {
           "description": "DownloadCount is the number of times the attachment has been downloaded",
@@ -25402,6 +26612,9 @@
           "type": "boolean",
           "x-go-name": "IgnoreStaleApprovals"
         },
+        "merge_queue": {
+          "$ref": "#/definitions/BranchProtectionMergeQueue"
+        },
         "merge_whitelist_teams": {
           "type": "array",
           "items": {
@@ -25444,6 +26657,10 @@
           },
           "x-go-name": "PushWhitelistUsernames"
         },
+        "require_merge_queue": {
+          "type": "boolean",
+          "x-go-name": "RequireMergeQueue"
+        },
         "require_signed_commits": {
           "type": "boolean",
           "x-go-name": "RequireSignedCommits"
@@ -25473,6 +26690,124 @@
           "type": "string",
           "format": "date-time",
           "x-go-name": "Updated"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "BranchProtectionMergeQueue": {
+      "description": "BranchProtectionMergeQueue holds the merge queue settings of a branch protection",
+      "type": "object",
+      "properties": {
+        "check_response_timeout_minutes": {
+          "description": "Minutes after which required checks that did not report count as failed",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "CheckResponseTimeoutMinutes"
+        },
+        "grouping_strategy": {
+          "description": "ALLGREEN requires every entry to pass, HEADGREEN only the last entry of a group",
+          "type": "string",
+          "enum": [
+            "ALLGREEN",
+            "HEADGREEN"
+          ],
+          "x-go-enum-desc": "ALLGREEN MergeQueueGroupingAllGreen\nHEADGREEN MergeQueueGroupingHeadGreen",
+          "x-go-name": "GroupingStrategy"
+        },
+        "max_entries_to_build": {
+          "description": "Maximum number of queue entries built and tested at the same time, 0 pauses new builds",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "MaxEntriesToBuild"
+        },
+        "max_entries_to_merge": {
+          "description": "Maximum number of pull requests merged together",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "MaxEntriesToMerge"
+        },
+        "merge_method": {
+          "description": "merge, rebase, rebase-merge or squash",
+          "type": "string",
+          "enum": [
+            "merge",
+            "rebase",
+            "rebase-merge",
+            "squash"
+          ],
+          "x-go-enum-desc": "merge MergeQueueMergeMethodMerge\nrebase MergeQueueMergeMethodRebase\nrebase-merge MergeQueueMergeMethodRebaseMerge\nsquash MergeQueueMergeMethodSquash",
+          "x-go-name": "MergeMethod"
+        },
+        "min_entries_to_merge": {
+          "description": "Minimum number of pull requests merged together",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "MinEntriesToMerge"
+        },
+        "min_entries_to_merge_wait_minutes": {
+          "description": "Minutes to wait for the minimum group size before merging anyway",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "MinEntriesToMergeWaitMinutes"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "BranchProtectionMergeQueueOption": {
+      "description": "BranchProtectionMergeQueueOption sets merge queue settings of a branch protection, unset fields are kept",
+      "type": "object",
+      "properties": {
+        "check_response_timeout_minutes": {
+          "description": "Minutes after which required checks that did not report count as failed",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "CheckResponseTimeoutMinutes"
+        },
+        "grouping_strategy": {
+          "description": "ALLGREEN requires every entry to pass, HEADGREEN only the last entry of a group",
+          "type": "string",
+          "enum": [
+            "ALLGREEN",
+            "HEADGREEN"
+          ],
+          "x-go-enum-desc": "ALLGREEN MergeQueueGroupingAllGreen\nHEADGREEN MergeQueueGroupingHeadGreen",
+          "x-go-name": "GroupingStrategy"
+        },
+        "max_entries_to_build": {
+          "description": "Maximum number of queue entries built and tested at the same time, 0 pauses new builds",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "MaxEntriesToBuild"
+        },
+        "max_entries_to_merge": {
+          "description": "Maximum number of pull requests merged together",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "MaxEntriesToMerge"
+        },
+        "merge_method": {
+          "description": "merge, rebase, rebase-merge or squash",
+          "type": "string",
+          "enum": [
+            "merge",
+            "rebase",
+            "rebase-merge",
+            "squash"
+          ],
+          "x-go-enum-desc": "merge MergeQueueMergeMethodMerge\nrebase MergeQueueMergeMethodRebase\nrebase-merge MergeQueueMergeMethodRebaseMerge\nsquash MergeQueueMergeMethodSquash",
+          "x-go-name": "MergeMethod"
+        },
+        "min_entries_to_merge": {
+          "description": "Minimum number of pull requests merged together",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "MinEntriesToMerge"
+        },
+        "min_entries_to_merge_wait_minutes": {
+          "description": "Minutes to wait for the minimum group size before merging anyway",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "MinEntriesToMergeWaitMinutes"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -25763,13 +27098,14 @@
           "type": "string",
           "enum": [
             "pending",
+            "running",
             "success",
             "error",
             "failure",
             "warning",
             "skipped"
           ],
-          "x-go-enum-desc": "pending CommitStatusPending is for when the CommitStatus is Pending\nsuccess CommitStatusSuccess is for when the CommitStatus is Success\nerror CommitStatusError is for when the CommitStatus is Error\nfailure CommitStatusFailure is for when the CommitStatus is Failure\nwarning CommitStatusWarning is for when the CommitStatus is Warning\nskipped CommitStatusSkipped is for when CommitStatus is Skipped",
+          "x-go-enum-desc": "pending CommitStatusPending is for when the CommitStatus is Pending\nrunning CommitStatusRunning is for when the CommitStatus is Running\nsuccess CommitStatusSuccess is for when the CommitStatus is Success\nerror CommitStatusError is for when the CommitStatus is Error\nfailure CommitStatusFailure is for when the CommitStatus is Failure\nwarning CommitStatusWarning is for when the CommitStatus is Warning\nskipped CommitStatusSkipped is for when CommitStatus is Skipped",
           "x-go-name": "State"
         },
         "statuses": {
@@ -26017,17 +27353,18 @@
           "x-go-name": "ID"
         },
         "status": {
-          "description": "State represents the status state (pending, success, error, failure)",
+          "description": "State represents the status state (pending, running, success, error, failure, warning, skipped)",
           "type": "string",
           "enum": [
             "pending",
+            "running",
             "success",
             "error",
             "failure",
             "warning",
             "skipped"
           ],
-          "x-go-enum-desc": "pending CommitStatusPending is for when the CommitStatus is Pending\nsuccess CommitStatusSuccess is for when the CommitStatus is Success\nerror CommitStatusError is for when the CommitStatus is Error\nfailure CommitStatusFailure is for when the CommitStatus is Failure\nwarning CommitStatusWarning is for when the CommitStatus is Warning\nskipped CommitStatusSkipped is for when CommitStatus is Skipped",
+          "x-go-enum-desc": "pending CommitStatusPending is for when the CommitStatus is Pending\nrunning CommitStatusRunning is for when the CommitStatus is Running\nsuccess CommitStatusSuccess is for when the CommitStatus is Success\nerror CommitStatusError is for when the CommitStatus is Error\nfailure CommitStatusFailure is for when the CommitStatus is Failure\nwarning CommitStatusWarning is for when the CommitStatus is Warning\nskipped CommitStatusSkipped is for when CommitStatus is Skipped",
           "x-go-name": "State"
         },
         "target_url": {
@@ -26081,6 +27418,9 @@
             "$ref": "#/definitions/Commit"
           },
           "x-go-name": "Commits"
+        },
+        "merge_base_commit": {
+          "$ref": "#/definitions/Commit"
         },
         "total_commits": {
           "type": "integer",
@@ -26412,6 +27752,9 @@
           "type": "boolean",
           "x-go-name": "IgnoreStaleApprovals"
         },
+        "merge_queue": {
+          "$ref": "#/definitions/BranchProtectionMergeQueueOption"
+        },
         "merge_whitelist_teams": {
           "type": "array",
           "items": {
@@ -26452,6 +27795,10 @@
             "type": "string"
           },
           "x-go-name": "PushWhitelistUsernames"
+        },
+        "require_merge_queue": {
+          "type": "boolean",
+          "x-go-name": "RequireMergeQueue"
         },
         "require_signed_commits": {
           "type": "boolean",
@@ -26884,6 +28231,11 @@
           "description": "Whether the client is confidential",
           "type": "boolean",
           "x-go-name": "ConfidentialClient"
+        },
+        "enable_device_flow": {
+          "description": "Whether the client may use the device authorization flow (RFC 8628). Only public clients can.",
+          "type": "boolean",
+          "x-go-name": "EnableDeviceFlow"
         },
         "name": {
           "description": "The name of the OAuth2 application",
@@ -27395,17 +28747,18 @@
           "x-go-name": "Description"
         },
         "state": {
-          "description": "State represents the status state to set (pending, success, error, failure)",
+          "description": "State represents the status state to set (pending, running, success, error, failure, warning, skipped)",
           "type": "string",
           "enum": [
             "pending",
+            "running",
             "success",
             "error",
             "failure",
             "warning",
             "skipped"
           ],
-          "x-go-enum-desc": "pending CommitStatusPending is for when the CommitStatus is Pending\nsuccess CommitStatusSuccess is for when the CommitStatus is Success\nerror CommitStatusError is for when the CommitStatus is Error\nfailure CommitStatusFailure is for when the CommitStatus is Failure\nwarning CommitStatusWarning is for when the CommitStatus is Warning\nskipped CommitStatusSkipped is for when CommitStatus is Skipped",
+          "x-go-enum-desc": "pending CommitStatusPending is for when the CommitStatus is Pending\nrunning CommitStatusRunning is for when the CommitStatus is Running\nsuccess CommitStatusSuccess is for when the CommitStatus is Success\nerror CommitStatusError is for when the CommitStatus is Error\nfailure CommitStatusFailure is for when the CommitStatus is Failure\nwarning CommitStatusWarning is for when the CommitStatus is Warning\nskipped CommitStatusSkipped is for when CommitStatus is Skipped",
           "x-go-name": "State"
         },
         "target_url": {
@@ -28054,6 +29407,9 @@
           "type": "boolean",
           "x-go-name": "IgnoreStaleApprovals"
         },
+        "merge_queue": {
+          "$ref": "#/definitions/BranchProtectionMergeQueueOption"
+        },
         "merge_whitelist_teams": {
           "type": "array",
           "items": {
@@ -28094,6 +29450,10 @@
             "type": "string"
           },
           "x-go-name": "PushWhitelistUsernames"
+        },
+        "require_merge_queue": {
+          "type": "boolean",
+          "x-go-name": "RequireMergeQueue"
         },
         "require_signed_commits": {
           "type": "boolean",
@@ -30495,12 +31855,77 @@
           "x-go-name": "MergeTitleField"
         },
         "merge_when_checks_succeed": {
+          "description": "Merge once branch protection requirements like required status checks and approvals are met. Other checks are not awaited.",
           "type": "boolean",
           "x-go-name": "MergeWhenChecksSucceed"
         }
       },
       "x-go-name": "MergePullRequestForm",
       "x-go-package": "gitea.dev/services/forms"
+    },
+    "MergeQueueEntry": {
+      "description": "MergeQueueEntry is a pull request waiting in a merge queue",
+      "type": "object",
+      "properties": {
+        "base_branch": {
+          "description": "Branch the pull request merges into",
+          "type": "string",
+          "x-go-name": "BaseBranch"
+        },
+        "enqueued_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "EnqueuedAt"
+        },
+        "enqueuer": {
+          "$ref": "#/definitions/User"
+        },
+        "head_sha": {
+          "description": "Head commit of the pull request when it was added",
+          "type": "string",
+          "x-go-name": "HeadSHA"
+        },
+        "jump": {
+          "description": "Whether the pull request jumped to the front of the queue",
+          "type": "boolean",
+          "x-go-name": "Jump"
+        },
+        "merge_group_head_ref": {
+          "description": "Ref of the queue commit, empty until it is built",
+          "type": "string",
+          "x-go-name": "MergeGroupHeadRef"
+        },
+        "merge_group_head_sha": {
+          "description": "Queue commit testing the pull request, empty until it is built",
+          "type": "string",
+          "x-go-name": "MergeGroupHeadSHA"
+        },
+        "position": {
+          "description": "Position in the queue, starting at 1",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Position"
+        },
+        "pull_request_index": {
+          "description": "Index of the pull request",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "PullRequestIndex"
+        },
+        "state": {
+          "description": "queued, awaiting_checks, mergeable or unmergeable",
+          "type": "string",
+          "enum": [
+            "queued",
+            "awaiting_checks",
+            "mergeable",
+            "unmergeable"
+          ],
+          "x-go-enum-desc": "queued MergeQueueStateQueued\nawaiting_checks MergeQueueStateAwaitingChecks\nmergeable MergeQueueStateMergeable\nunmergeable MergeQueueStateUnmergeable",
+          "x-go-name": "State"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
     },
     "MergeUpstreamRequest": {
       "type": "object",
@@ -30911,6 +32336,11 @@
           "format": "date-time",
           "x-go-name": "Created"
         },
+        "enable_device_flow": {
+          "description": "Whether the client may use the device authorization flow (RFC 8628)",
+          "type": "boolean",
+          "x-go-name": "EnableDeviceFlow"
+        },
         "id": {
           "description": "The unique identifier of the OAuth2 application",
           "type": "integer",
@@ -31219,6 +32649,10 @@
           "type": "string",
           "format": "date-time",
           "x-go-name": "Timestamp"
+        },
+        "tree_id": {
+          "type": "string",
+          "x-go-name": "TreeID"
         },
         "url": {
           "description": "The URL to view this commit",
@@ -31643,6 +33077,9 @@
           },
           "x-go-name": "Assignees"
         },
+        "auto_merge": {
+          "$ref": "#/definitions/PullRequestAutoMerge"
+        },
         "base": {
           "$ref": "#/definitions/PRBranchInfo"
         },
@@ -31824,6 +33261,31 @@
         },
         "user": {
           "$ref": "#/definitions/User"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "PullRequestAutoMerge": {
+      "description": "PullRequestAutoMerge represents a pull request scheduled to auto merge when all checks succeed",
+      "type": "object",
+      "properties": {
+        "commit_message": {
+          "description": "The message of the resulting merge commit",
+          "type": "string",
+          "x-go-name": "CommitMessage"
+        },
+        "commit_title": {
+          "description": "The title of the resulting merge commit",
+          "type": "string",
+          "x-go-name": "CommitTitle"
+        },
+        "enabled_by": {
+          "$ref": "#/definitions/User"
+        },
+        "merge_method": {
+          "description": "The merge method that will be used, eg: \"merge\", \"rebase\", \"rebase-merge\", \"squash\", \"fast-forward-only\"",
+          "type": "string",
+          "x-go-name": "MergeMethod"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -33426,6 +34888,20 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "UpdatePullReviewOptions": {
+      "description": "UpdatePullReviewOptions are options to update the body of a submitted pull request review",
+      "type": "object",
+      "required": [
+        "body"
+      ],
+      "properties": {
+        "body": {
+          "type": "string",
+          "x-go-name": "Body"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "UpdateRepoAvatarOption": {
       "description": "UpdateRepoAvatarUserOption options when updating the repo avatar",
       "type": "object",
@@ -34441,6 +35917,21 @@
         "type": "string"
       }
     },
+    "MergeQueueEntry": {
+      "description": "MergeQueueEntry",
+      "schema": {
+        "$ref": "#/definitions/MergeQueueEntry"
+      }
+    },
+    "MergeQueueEntryList": {
+      "description": "MergeQueueEntryList",
+      "schema": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/MergeQueueEntry"
+        }
+      }
+    },
     "MergeUpstreamResponse": {
       "description": "",
       "schema": {
@@ -34767,10 +36258,28 @@
         "$ref": "#/definitions/ActionRunner"
       }
     },
+    "RunnerGroup": {
+      "description": "RunnerGroup",
+      "schema": {
+        "$ref": "#/definitions/ActionRunnerGroup"
+      }
+    },
+    "RunnerGroupList": {
+      "description": "RunnerGroupList",
+      "schema": {
+        "$ref": "#/definitions/ActionRunnerGroupsResponse"
+      }
+    },
     "RunnerList": {
       "description": "RunnerList",
       "schema": {
         "$ref": "#/definitions/ActionRunnersResponse"
+      }
+    },
+    "ScopedWorkflowSourceList": {
+      "description": "ScopedWorkflowSourceList",
+      "schema": {
+        "$ref": "#/definitions/ActionScopedWorkflowSourcesResponse"
       }
     },
     "SearchResults": {
@@ -34985,13 +36494,8 @@
     },
     "error": {
       "description": "APIError is error format response",
-      "headers": {
-        "message": {
-          "type": "string"
-        },
-        "url": {
-          "type": "string"
-        }
+      "schema": {
+        "$ref": "#/definitions/APIError"
       }
     },
     "string": {
@@ -35003,7 +36507,7 @@
   },
   "securityDefinitions": {
     "AccessToken": {
-      "description": "This authentication option is deprecated for removal in Gitea 1.23. Please use AuthorizationHeaderToken instead.",
+      "description": "This authentication option is deprecated and disabled by default. Set DISABLE_QUERY_AUTH_TOKEN=false temporarily to restore it. Please use AuthorizationHeaderToken instead.",
       "type": "apiKey",
       "name": "access_token",
       "in": "query"
@@ -35036,7 +36540,7 @@
       "in": "header"
     },
     "Token": {
-      "description": "This authentication option is deprecated for removal in Gitea 1.23. Please use AuthorizationHeaderToken instead.",
+      "description": "This authentication option is deprecated and disabled by default. Set DISABLE_QUERY_AUTH_TOKEN=false temporarily to restore it. Please use AuthorizationHeaderToken instead.",
       "type": "apiKey",
       "name": "token",
       "in": "query"
