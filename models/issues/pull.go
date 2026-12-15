@@ -812,15 +812,17 @@ func GetGrantedApprovalsCount(ctx context.Context, protectBranch *git_model.Prot
 		log.Error("GetGrantedApprovalsCount: %v", err)
 		return 0
 	}
-	official, err := git_model.GetOfficialReviewerIDs(ctx, protectBranch, reviewers)
-	if err != nil {
-		log.Error("GetGrantedApprovalsCount: %v", err)
-		return 0
-	}
 
 	var count int64
 	for _, approval := range approvals {
-		if approval.OriginalAuthorID != 0 || official.Contains(approval.ReviewerID) {
+		official := approval.OriginalAuthorID != 0
+		if reviewer := reviewers[approval.ReviewerID]; !official && reviewer != nil {
+			if official, err = git_model.IsUserOfficialReviewer(ctx, protectBranch, reviewer); err != nil {
+				log.Error("GetGrantedApprovalsCount: %v", err)
+				return 0
+			}
+		}
+		if official {
 			count++
 		}
 	}

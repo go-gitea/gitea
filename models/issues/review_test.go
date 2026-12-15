@@ -10,7 +10,7 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
-	access_model "gitea.dev/models/perm/access"
+	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -411,7 +411,9 @@ func TestRecalculateReviewsOfficial(t *testing.T) {
 	// PR #2 targets repo1's "master" branch. Simulate an approval that became
 	// official while the PR targeted an unprotected branch.
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 3})
-	reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 40})
+	reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	collaboration := &repo_model.Collaboration{RepoID: issue.RepoID, UserID: reviewer.ID, Mode: perm.AccessModeRead}
+	require.NoError(t, db.Insert(t.Context(), collaboration))
 	review, err := issues_model.CreateReview(t.Context(), issues_model.CreateReviewOptions{
 		Type:     issues_model.ReviewTypeApprove,
 		Issue:    issue,
@@ -447,7 +449,8 @@ func TestRecalculateReviewsOfficial(t *testing.T) {
 	assert.True(t, review.Official)
 
 	assert.NoError(t, issue.LoadPullRequest(t.Context()))
-	_, err = db.GetEngine(t.Context()).Delete(&access_model.Access{UserID: reviewer.ID, RepoID: issue.RepoID})
+	assert.EqualValues(t, 1, issues_model.GetGrantedApprovalsCount(t.Context(), rule, issue.PullRequest))
+	_, err = db.GetEngine(t.Context()).ID(collaboration.ID).Delete(&repo_model.Collaboration{})
 	assert.NoError(t, err)
 	assert.EqualValues(t, 0, issues_model.GetGrantedApprovalsCount(t.Context(), rule, issue.PullRequest))
 }
