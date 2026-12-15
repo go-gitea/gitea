@@ -617,6 +617,15 @@ func (diffFile *DiffFile) GetDiffFileBaseName() string {
 	return path.Base(diffFile.Name)
 }
 
+// BinarySizeChange returns the signed size change of a binary file, empty if the sizes are equal or not loaded
+func (diffFile *DiffFile) BinarySizeChange() string {
+	delta := diffFile.RightBlobSize - diffFile.LeftBlobSize
+	if !diffFile.IsBin || delta == 0 {
+		return ""
+	}
+	return util.Iif(delta > 0, "+", "-") + util.FormatByteSize(max(delta, -delta))
+}
+
 func (diffFile *DiffFile) ShouldBeHidden() bool {
 	return diffFile.IsGenerated || diffFile.IsViewed
 }
