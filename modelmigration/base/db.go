@@ -16,6 +16,7 @@ import (
 	"gitea.dev/modules/setting"
 
 	"xorm.io/builder"
+	"xorm.io/xorm/core"
 	"xorm.io/xorm/schemas"
 )
 
@@ -56,16 +57,31 @@ func RecreateTable(sess Session, bean any) error {
 	// Keep the old column definitions for the PostgreSQL copy below. xorm's
 	// PostgreSQL dialect does not cast values during INSERT ... SELECT, so a
 	// legacy column type (for example VARCHAR to INT) otherwise fails.
-	var oldTable *schemas.Table
+	var oldColumns map[string]*schemas.Column
 	if setting.Database.Type.IsPostgreSQL() {
-		oldTables, err := sess.Engine().DBMetas()
-		if err != nil {
-			return err
+		// Read only the target table's metadata through the active transaction.
+		// DBMetas inspects every table on a separate connection and can block on
+		// locks held by this session (e.g. when recreating two tables in one tx).
+		if txSess, ok := sess.(interface{ Tx() *core.Tx }); ok && txSess.Tx() != nil {
+			_, columns, err := sess.Engine().Dialect().GetColumns(txSess.Tx(), context.Background(), tableName)
+			if err != nil {
+				return err
+			}
+			oldColumns = columns
 		}
-		for _, old := range oldTables {
-			if old.Name == tableName {
-				oldTable = old
-				break
+		if oldColumns == nil {
+			oldTables, err := sess.Engine().DBMetas()
+			if err != nil {
+				return err
+			}
+			for _, old := range oldTables {
+				if old.Name == tableName {
+					oldColumns = make(map[string]*schemas.Column, len(old.Columns()))
+					for _, col := range old.Columns() {
+						oldColumns[col.Name] = col
+					}
+					break
+				}
 			}
 		}
 	}
@@ -113,12 +129,10 @@ func RecreateTable(sess Session, bean any) error {
 	}
 
 	selectColumn := func(column *schemas.Column) string {
-		if oldTable != nil {
-			if oldColumn := oldTable.GetColumn(column.Name); oldColumn != nil &&
-				oldColumn.SQLType.Name != column.SQLType.Name {
-				return fmt.Sprintf("CAST(`%s` AS %s)", column.Name,
-					sess.Engine().Dialect().SQLType(column))
-			}
+		if oldColumn := oldColumns[column.Name]; oldColumn != nil &&
+			oldColumn.SQLType.Name != column.SQLType.Name {
+			return fmt.Sprintf("CAST(`%s` AS %s)", column.Name,
+				sess.Engine().Dialect().SQLType(column))
 		}
 		return fmt.Sprintf("`%s`", column.Name)
 	}
