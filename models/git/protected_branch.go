@@ -279,16 +279,15 @@ func (protectBranch *ProtectedBranch) CanUserDelete(ctx context.Context, user *u
 
 // IsUserMergeWhitelisted checks if some user is whitelisted to merge to this branch
 func IsUserMergeWhitelisted(ctx context.Context, protectBranch *ProtectedBranch, userID int64, permissionInRepo access_model.Permission) bool {
-	canWrite := permissionInRepo.CanWrite(unit.TypeCode)
-	if !protectBranch.EnableMergeWhitelist {
-		return canWrite
+	if !permissionInRepo.CanWrite(unit.TypeCode) {
+		return false
 	}
 
-	if slices.Contains(protectBranch.MergeWhitelistUserIDs, userID) {
-		return canWrite || userID == user_model.ActionsUserID || userID == user_model.DeployKeyUserID // some callers omit permissions for system users
+	if !protectBranch.EnableMergeWhitelist || slices.Contains(protectBranch.MergeWhitelistUserIDs, userID) {
+		return true
 	}
 
-	if !canWrite || len(protectBranch.MergeWhitelistTeamIDs) == 0 {
+	if len(protectBranch.MergeWhitelistTeamIDs) == 0 {
 		return false
 	}
 
