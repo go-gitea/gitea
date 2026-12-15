@@ -68,6 +68,14 @@ func TestActionsInvalidWorkflowPush(t *testing.T) {
 					assert.Contains(t, filePage.Body.String(), wantError)
 				}
 
+				if testCase.name == "workflow-call-outputs" {
+					webReq := NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s/actions/run?workflow=invalid.yml", user.Name, repo.Name), map[string]string{"ref": "refs/heads/" + repo.DefaultBranch})
+					session.MakeRequest(t, webReq, http.StatusSeeOther)
+					flashMsg := session.GetCookieFlashMessage()
+					require.NotNil(t, flashMsg)
+					assert.Contains(t, flashMsg.ErrorMsg, "on.workflow_call")
+				}
+
 				session.MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("/%s/%s/actions/runs/%d/rerun", user.Name, repo.Name, run.ID)), http.StatusBadRequest)
 			})
 		}
