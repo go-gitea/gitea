@@ -18,6 +18,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitrepo"
+	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/process"
@@ -105,51 +106,18 @@ func DeleteRepoPushMirrorByID(ctx context.Context, repoID, pushMirrorID int64) e
 	return nil
 }
 
-// pushMirrorSyncLocks serializes syncs of the same push mirror. The mirror
-// queue only deduplicates pending requests, so a request queued while a sync
-// is already running would otherwise push to the same remote concurrently
-// and the two pushes can delete each other's refs.
-type pushMirrorSyncLocks struct {
-	mu    sync.Mutex
-	locks map[int64]*pushMirrorSyncLock
-}
-
-type pushMirrorSyncLock struct {
-	mu   sync.Mutex
-	refs int
-}
-
-func (l *pushMirrorSyncLocks) lock(mirrorID int64) func() {
-	l.mu.Lock()
-	if l.locks == nil {
-		l.locks = make(map[int64]*pushMirrorSyncLock)
-	}
-	entry, ok := l.locks[mirrorID]
-	if !ok {
-		entry = &pushMirrorSyncLock{}
-		l.locks[mirrorID] = entry
-	}
-	entry.refs++
-	l.mu.Unlock()
-
-	entry.mu.Lock()
-	return func() {
-		entry.mu.Unlock()
-		l.mu.Lock()
-		entry.refs--
-		if entry.refs == 0 {
-			delete(l.locks, mirrorID)
-		}
-		l.mu.Unlock()
-	}
-}
-
-var pushMirrorSyncs pushMirrorSyncLocks
-
 // SyncPushMirror starts the sync of the push mirror and schedules the next run.
 func SyncPushMirror(ctx context.Context, mirrorID int64) bool {
-	unlock := pushMirrorSyncs.lock(mirrorID)
-	defer unlock()
+	// Serialize syncs of the same push mirror: the mirror queue only
+	// deduplicates pending requests, so a request queued while a sync is
+	// already running would otherwise push to the same remote concurrently
+	// and the two pushes can delete each other's refs.
+	release, err := globallock.Lock(ctx, fmt.Sprintf("push-mirror-sync-%d", mirrorID))
+	if err != nil {
+		log.Error("Failed to acquire lock for push mirror %d: %v", mirrorID, err)
+		return false
+	}
+	defer release()
 
 	log.Trace("SyncPushMirror [mirror: %d]", mirrorID)
 	defer func() {
