@@ -20,7 +20,6 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/indexer/code"
-	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/indexer/stats"
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
@@ -31,7 +30,6 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/validation"
 	repo_router "gitea.dev/routers/web/repo"
-	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
@@ -977,21 +975,12 @@ func handleSettingsPostArchive(ctx *context.Context) {
 		return
 	}
 
-	if err := repo_model.SetArchiveRepoState(ctx, repo, true); err != nil {
+	if err := repo_service.SetRepositoryArchived(ctx, repo, true); err != nil {
 		log.Error("Tried to archive a repo: %s", err)
 		ctx.Flash.Error(ctx.Tr("repo.settings.archive.error"))
 		ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings")
 		return
 	}
-
-	if err := actions_service.CleanRepoScheduleTasks(ctx, repo); err != nil {
-		log.Error("CleanRepoScheduleTasks for archived repo %s/%s: %v", ctx.Repo.Owner.Name, repo.Name, err)
-	}
-
-	// update issue indexer
-	issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
-
-	audit.Record(ctx, audit_model.RepositoryArchive, repo)
 
 	ctx.Flash.Success(ctx.Tr("repo.settings.archive.success"))
 
@@ -1005,23 +994,12 @@ func handleSettingsPostUnarchive(ctx *context.Context) {
 	}
 
 	repo := ctx.Repo.Repository
-	if err := repo_model.SetArchiveRepoState(ctx, repo, false); err != nil {
+	if err := repo_service.SetRepositoryArchived(ctx, repo, false); err != nil {
 		log.Error("Tried to unarchive a repo: %s", err)
 		ctx.Flash.Error(ctx.Tr("repo.settings.unarchive.error"))
 		ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings")
 		return
 	}
-
-	if ctx.Repo.Repository.UnitEnabled(ctx, unit_model.TypeActions) {
-		if err := actions_service.DetectAndHandleSchedules(ctx, repo); err != nil {
-			log.Error("DetectAndHandleSchedules for un-archived repo %s/%s: %v", ctx.Repo.Owner.Name, repo.Name, err)
-		}
-	}
-
-	// update issue indexer
-	issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
-
-	audit.Record(ctx, audit_model.RepositoryUnarchive, repo)
 
 	ctx.Flash.Success(ctx.Tr("repo.settings.unarchive.success"))
 

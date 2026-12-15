@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"testing"
+	"time"
 
 	auth_model "gitea.dev/models/auth"
 	repo_model "gitea.dev/models/repo"
@@ -16,6 +18,8 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	issue_indexer "gitea.dev/modules/indexer/issues"
+	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
 	mirror_service "gitea.dev/services/mirror"
 	"gitea.dev/tests"
@@ -504,6 +508,18 @@ func TestAPIRepoEdit(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, token, password)
 	})
+}
+
+func TestAPIRepoEditArchivedIssueIndexer(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
+	for _, archived := range []bool{true, false} {
+		MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1", &api.EditRepoOption{Archived: new(archived)}).AddTokenAuth(token), http.StatusOK)
+		require.Eventually(t, func() bool {
+			ids, _, err := issue_indexer.SearchIssues(t.Context(), &issue_indexer.SearchOptions{Keyword: "issue1", RepoIDs: []int64{1}, IsArchived: optional.Some(archived)})
+			return err == nil && slices.Contains(ids, 1)
+		}, 10*time.Second, 10*time.Millisecond)
+	}
 }
 
 func TestAPIRepoEditPullSettings(t *testing.T) {
