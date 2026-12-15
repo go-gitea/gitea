@@ -89,4 +89,10 @@ func TestEditHook(t *testing.T) {
 		assert.True(t, editHook(ctx, &structs.EditHookOption{Config: map[string]string{"url": "https://example.org/webhook"}}, hook))
 		assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &webhook.Webhook{ID: hook.ID}).HeaderAuthorizationEncrypted)
 	})
+
+	t.Run("SetsSecret", func(t *testing.T) {
+		ctx, _ := contexttest.MockAPIContext(t, "user2/repo1/hooks")
+		assert.True(t, editHook(ctx, &structs.EditHookOption{Config: map[string]string{"secret": "new"}}, hook))
+		assert.Equal(t, "new", unittest.AssertExistsAndLoadBean(t, &webhook.Webhook{ID: hook.ID}).Secret)
+	})
 }
