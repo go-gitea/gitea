@@ -33169,6 +33169,11 @@
           "type": "string",
           "x-go-name": "MergeBase"
         },
+        "merge_check_status": {
+          "description": "The merge check status of the pull request",
+          "type": "string",
+          "x-go-name": "MergeCheckStatus"
+        },
         "merge_commit_sha": {
           "description": "The SHA of the merge commit",
           "type": "string",
