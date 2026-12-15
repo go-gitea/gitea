@@ -545,7 +545,11 @@ func DeleteBlob(ctx *context.Context) {
 	}
 
 	if err := deleteBlob(ctx, ctx.Package.Owner.ID, ctx.PathParam("image"), d); err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
+		if errors.Is(err, container_model.ErrContainerBlobNotExist) {
+			apiErrorDefined(ctx, errBlobUnknown)
+		} else {
+			apiError(ctx, http.StatusInternalServerError, err)
+		}
 		return
 	}
 
