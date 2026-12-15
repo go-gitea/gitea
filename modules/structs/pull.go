@@ -6,6 +6,7 @@ package structs
 import (
 	"time"
 
+	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/optional"
 )
 
@@ -63,6 +64,8 @@ type PullRequest struct {
 
 	// Whether the pull request can be merged
 	Mergeable bool `json:"mergeable"`
+	// The combined status of the pull request head commit, null if no statuses exist
+	HeadCommitStatus *commitstatus.CommitStatusState `json:"head_commit_status"`
 	// The scheduled auto merge, null if the pull request is not scheduled to auto merge
 	AutoMerge *PullRequestAutoMerge `json:"auto_merge"`
 	// Whether the pull request has been merged
