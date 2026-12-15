@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"strings"
 	"sync"
+	"time"
 
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
@@ -115,13 +116,41 @@ func RenderCodeSlowGuess(fileName, language, code string) (output template.HTML,
 
 // RenderCodeByLexer returns an HTML version of code string with chroma syntax highlighting classes
 func RenderCodeByLexer(lexer chroma.Lexer, code string) template.HTML {
+	rendered, _ := renderCodeByLexer(lexer, code, time.Time{})
+	return rendered
+}
+
+// RenderCodeByLexerWithTimeout is like RenderCodeByLexer, but gives up when the timeout is exceeded.
+// The deadline is only checked between tokens, so a single very long line can still exceed it.
+// When it gives up, the code is returned HTML-escaped without highlighting and the returned bool is false.
+func RenderCodeByLexerWithTimeout(lexer chroma.Lexer, code string, timeout time.Duration) (template.HTML, bool) {
+	return renderCodeByLexer(lexer, code, time.Now().Add(timeout))
+}
+
+func renderCodeByLexer(lexer chroma.Lexer, code string, deadline time.Time) (template.HTML, bool) {
 	if lexer == lexers.Fallback {
-		return htmlEscape(code) // chroma is 3x slower for plain text
+		return htmlEscape(code), true // chroma is 3x slower for plain text
 	}
 	iterator, err := lexer.Tokenise(code)
 	if err != nil {
 		log.Error("Can't tokenize code: %v", err)
-		return htmlEscape(code)
+		return htmlEscape(code), true
+	}
+
+	timedOut := false
+	if !deadline.IsZero() {
+		tokens := iterator
+		iterator = func(yield func(chroma.Token) bool) {
+			for token := range tokens {
+				if time.Now().After(deadline) {
+					timedOut = true
+					return
+				}
+				if !yield(token) {
+					return
+				}
+			}
+		}
 	}
 
 	htmlBuf := &bytes.Buffer{}
@@ -130,9 +159,12 @@ func RenderCodeByLexer(lexer chroma.Lexer, code string) template.HTML {
 	err = vars.htmlFormatter.Format(htmlBuf, vars.githubStyles, iterator)
 	if err != nil {
 		log.Error("Can't format code: %v", err)
-		return htmlEscape(code)
+		return htmlEscape(code), true
 	}
-	return template.HTML(util.UnsafeBytesToString(htmlBuf.Bytes()))
+	if timedOut {
+		return htmlEscape(code), false
+	}
+	return template.HTML(util.UnsafeBytesToString(htmlBuf.Bytes())), true
 }
 
 // RenderFullFile returns a slice of chroma syntax highlighted HTML lines of code and the matched lexer name

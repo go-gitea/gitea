@@ -1019,6 +1019,39 @@ func TestHighlightCodeLines(t *testing.T) {
 		ret := highlightLines("a.c", []*DiffLine{{LeftIdx: 1, IsTruncated: true}}, "// anything")
 		assert.Empty(t, ret)
 	})
+
+	t.Run("LongLineSkipsFullFileHighlight", func(t *testing.T) {
+		ret := highlightLines("a.c", []*DiffLine{{LeftIdx: 1}, {LeftIdx: 2}}, "a\n"+strings.Repeat("b", diffHighlightMaxLineLength+1)+"\n")
+		assert.Nil(t, ret)
+	})
+}
+
+func TestDiffHighlightLimits(t *testing.T) {
+	newCSection := func(diffFile *DiffFile) *DiffSection {
+		section := newDiffSectionForDiffFile(diffFile)
+		section.FileName = "a.c"
+		return section
+	}
+	t.Run("LongLineNotHighlighted", func(t *testing.T) {
+		diffFile := &DiffFile{}
+		content := strings.Repeat("a", diffHighlightMaxLineLength)
+		diffLine := &DiffLine{Type: DiffLineAdd, RightIdx: 1, Content: "+" + content}
+		inline := newCSection(diffFile).GetComputedInlineDiffFor(diffLine, translation.MockLocale{})
+		assert.Equal(t, template.HTML(content), inline.Content)
+	})
+	t.Run("ShortLineHighlighted", func(t *testing.T) {
+		diffFile := &DiffFile{}
+		diffLine := &DiffLine{Type: DiffLineAdd, RightIdx: 1, Content: "+int a"}
+		inline := newCSection(diffFile).GetComputedInlineDiffFor(diffLine, translation.MockLocale{})
+		assert.Contains(t, string(inline.Content), `<span class="`)
+	})
+	t.Run("TimeBudgetExceeded", func(t *testing.T) {
+		diffFile := &DiffFile{}
+		diffFile.highlightElapsed.value = diffHighlightTimeBudget + 1
+		diffLine := &DiffLine{Type: DiffLineAdd, RightIdx: 1, Content: "+int a"}
+		inline := newCSection(diffFile).GetComputedInlineDiffFor(diffLine, translation.MockLocale{})
+		assert.Equal(t, template.HTML("int a"), inline.Content)
+	})
 }
 
 func TestSyncUserSpecificDiff_UpdatedFiles(t *testing.T) {

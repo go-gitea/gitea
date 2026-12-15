@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -194,4 +195,17 @@ func TestCodeBlockAttributes(t *testing.T) {
 	test(t, "mermaid", `class="code-block is-loading"`, `class="chroma language-mermaid" data-code-language="mermaid"`)
 	test(t, "Visual Basic.NET", `class="code-block"`, `class="chroma language-visual_basic_net" data-code-language="Visual Basic.NET"`)
 	test(t, "c++-x", `class="code-block"`, `class="chroma language-c___x" data-code-language="c++-x"`)
+}
+
+func TestRenderCodeByLexerWithTimeout(t *testing.T) {
+	lexer := DetectChromaLexerByFileName("a.go", "")
+	code := "package a\n\nfunc b() {}\n"
+
+	rendered, ok := RenderCodeByLexerWithTimeout(lexer, code, time.Minute)
+	assert.True(t, ok)
+	assert.Equal(t, RenderCodeByLexer(lexer, code), rendered)
+
+	rendered, ok = RenderCodeByLexerWithTimeout(lexer, code, -time.Second)
+	assert.False(t, ok)
+	assert.Equal(t, template.HTML(code), rendered)
 }
