@@ -477,6 +477,23 @@ func TestPackageAccess(t *testing.T) {
 				AddTokenAuth(tokenReadPackage)
 			MakeRequest(t, req, target.ExpectedStatus)
 		}
+
+		for _, target := range []Target{
+			{admin, http.StatusOK},
+			{inactive, http.StatusOK},
+			{user, http.StatusOK},
+			{limitedUser, http.StatusForbidden},
+			{privateUser, http.StatusForbidden},
+			{privateOrgMember, http.StatusForbidden},
+			{limitedOrgMember, http.StatusForbidden},
+			{publicOrgMember, http.StatusOK},
+			{privateOrgNoMember, http.StatusForbidden},
+			{limitedOrgNoMember, http.StatusForbidden},
+			{publicOrgNoMember, http.StatusOK},
+		} {
+			req := NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name)
+			MakeRequest(t, req, target.ExpectedStatus)
+		}
 	})
 
 	t.Run("DisabledAdmin", func(t *testing.T) {
