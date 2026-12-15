@@ -48,7 +48,7 @@ RUN chmod 755 /tmp/local/usr/bin/entrypoint \
               /tmp/local/etc/s6/.s6-svscan/* \
               /go/src/gitea.dev/gitea
 
-FROM docker.io/library/alpine:3.24 AS gitea
+FROM docker.io/library/alpine:3.25 AS gitea
 
 EXPOSE 22 3000
 
