@@ -310,6 +310,13 @@ type swaggerChangedFileList struct {
 	Body []api.ChangedFile `json:"body"`
 }
 
+// PullRequestViewedFiles
+// swagger:response PullRequestViewedFiles
+type swaggerPullRequestViewedFiles struct {
+	// in: body
+	Body api.PullRequestViewedFiles `json:"body"`
+}
+
 // Note
 // swagger:response Note
 type swaggerNote struct {

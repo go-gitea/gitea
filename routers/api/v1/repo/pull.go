@@ -14,6 +14,7 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
@@ -1543,4 +1544,136 @@ func GetPullRequestFiles(ctx *context.APIContext) {
 	ctx.AppendAccessControlExposeHeaders("X-Page", "X-PerPage", "X-PageCount", "X-HasMore")
 
 	ctx.JSON(http.StatusOK, &apiFiles)
+}
+
+func toAPIPullRequestViewedFiles(review *pull_model.ReviewState) *api.PullRequestViewedFiles {
+	result := &api.PullRequestViewedFiles{Files: make(map[string]string)}
+	if review == nil {
+		return result
+	}
+	result.CommitSHA = review.CommitSHA
+	for file, state := range review.UpdatedFiles {
+		if state == pull_model.Unviewed {
+			continue
+		}
+		result.Files[file] = state.String()
+	}
+	return result
+}
+
+// GetPullRequestViewedFiles gets the files of a pull request marked as viewed by the authenticated user
+func GetPullRequestViewedFiles(ctx *context.APIContext) {
+	// swagger:operation GET /repos/{owner}/{repo}/pulls/{index}/viewed-files repository repoGetPullRequestViewedFiles
+	// ---
+	// summary: Get the viewed files of a pull request for the authenticated user
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: index
+	//   in: path
+	//   description: index of the pull request
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/PullRequestViewedFiles"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	pr, err := issues_model.GetPullRequestByIndex(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("index"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+
+	review, err := pull_model.GetNewestReviewState(ctx, ctx.Doer.ID, pr.ID)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, toAPIPullRequestViewedFiles(review))
+}
+
+// UpdatePullRequestViewedFiles updates the files of a pull request marked as viewed by the authenticated user
+func UpdatePullRequestViewedFiles(ctx *context.APIContext) {
+	// swagger:operation PUT /repos/{owner}/{repo}/pulls/{index}/viewed-files repository repoUpdatePullRequestViewedFiles
+	// ---
+	// summary: Update the viewed files of a pull request for the authenticated user
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repo
+	//   type: string
+	//   required: true
+	// - name: index
+	//   in: path
+	//   description: index of the pull request
+	//   type: integer
+	//   format: int64
+	//   required: true
+	// - name: body
+	//   in: body
+	//   required: true
+	//   schema:
+	//     "$ref": "#/definitions/UpdatePullRequestViewedFilesOption"
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/PullRequestViewedFiles"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	opts := web.GetForm[*api.UpdatePullRequestViewedFilesOption](ctx)
+
+	pr, err := issues_model.GetPullRequestByIndex(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("index"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+
+	headCommitSHA := opts.HeadCommitSHA
+	if headCommitSHA == "" {
+		headCommitSHA, err = ctx.Repo.GitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	}
+
+	updatedFiles := make(map[string]pull_model.ViewedState, len(opts.Files))
+	for file, viewed := range opts.Files {
+		state := pull_model.Unviewed
+		if viewed {
+			state = pull_model.Viewed
+		}
+		updatedFiles[file] = state
+	}
+
+	review, err := pull_model.UpdateReviewState(ctx, ctx.Doer.ID, pr.ID, headCommitSHA, updatedFiles)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, toAPIPullRequestViewedFiles(review))
 }
