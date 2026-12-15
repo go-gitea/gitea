@@ -44,7 +44,7 @@ func TestEmailAddresses(t *testing.T) {
 
 	t.Run("ListEmails", func(t *testing.T) {
 		search := func(opts *user_model.SearchEmailOptions) ([]*user_model.SearchEmailResult, int64) {
-			emails, count, err := user_model.SearchEmails(t.Context(), opts)
+			emails, count, err := user_model.AdminSearchEmails(t.Context(), opts)
 			assert.NoError(t, err)
 			return emails, count
 		}
