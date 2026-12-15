@@ -561,6 +561,12 @@ func testUserSettingsHiddenFeedRepos(t *testing.T) {
 	showURL, _ := doc.Find("#hidden-feed-repos + .segment button.link-action").Attr("data-url")
 	assert.Equal(t, "/user/settings/appearance/hidden_feed_repos?action=show&repo_id=2", showURL)
 
+	// a missing or unknown action must be rejected without touching the list
+	session.MakeRequest(t, NewRequest(t, "POST", "/user/settings/appearance/hidden_feed_repos?action=typo&repo_id=2"), http.StatusBadRequest)
+	session.MakeRequest(t, NewRequest(t, "POST", "/user/settings/appearance/hidden_feed_repos?repo_id=2"), http.StatusBadRequest)
+	doc = NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", "/"), http.StatusOK).Body)
+	AssertHTMLElement(t, doc, repoLinkSelector, false)
+
 	session.MakeRequest(t, NewRequest(t, "POST", showURL), http.StatusOK)
 	doc = NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", "/"), http.StatusOK).Body)
 	AssertHTMLElement(t, doc, repoLinkSelector, true)

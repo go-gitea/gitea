@@ -357,6 +357,11 @@ func UpdateUserHiddenComments(ctx *context.Context) {
 
 // UpdateUserHiddenFeedRepos hides or shows again a repository's activity in the user's dashboard feed
 func UpdateUserHiddenFeedRepos(ctx *context.Context) {
+	action := ctx.FormString("action")
+	if action != "hide" && action != "show" {
+		ctx.HTTPError(http.StatusBadRequest, "action must be hide or show")
+		return
+	}
 	repo, err := repo_model.GetRepositoryByID(ctx, ctx.FormInt64("repo_id"))
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -378,7 +383,7 @@ func UpdateUserHiddenFeedRepos(ctx *context.Context) {
 		return
 	}
 	ids = slices.DeleteFunc(ids, func(id int64) bool { return id == repo.ID })
-	if ctx.FormString("action") == "hide" {
+	if action == "hide" {
 		ids = append(ids, repo.ID)
 	}
 	if err := user_model.SetUserSettingJSON(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardHiddenFeedRepos, ids); err != nil {
