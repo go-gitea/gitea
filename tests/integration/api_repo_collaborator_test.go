@@ -14,6 +14,9 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
+	"gitea.dev/services/mailer"
+	sender_service "gitea.dev/services/mailer/sender"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
@@ -33,6 +36,13 @@ func TestAPIRepoCollaboratorPermission(t *testing.T) {
 	user34 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 34})
 
 	testCtx := NewAPITestContext(t, repo2Owner.Name, repo2.Name, auth_model.AccessTokenScopeWriteRepository)
+
+	var mailedTo []string
+	defer test.MockVariableValue(&mailer.SendAsync, func(msgs ...*sender_service.Message) {
+		for _, msg := range msgs {
+			mailedTo = append(mailedTo, msg.To)
+		}
+	})()
 
 	t.Run("RepoOwnerShouldBeOwner", func(t *testing.T) {
 		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/collaborators/%s/permission", repo2Owner.Name, repo2.Name, repo2Owner.Name).
@@ -65,6 +75,7 @@ func TestAPIRepoCollaboratorPermission(t *testing.T) {
 			assert.Equal(t, testCase.permission, repoPermission.Permission)
 		})
 	}
+	assert.Equal(t, []string{user4.EmailTo()}, mailedTo) // later PUTs only change the permission
 
 	t.Run("CollaboratorNotFound", func(t *testing.T) {
 		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/collaborators/%s/permission", repo2Owner.Name, repo2.Name, "non-existent-user").
