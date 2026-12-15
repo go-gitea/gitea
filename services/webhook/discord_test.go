@@ -224,4 +224,8 @@ func TestDiscordJSONPayload(t *testing.T) {
 	err = json.NewDecoder(req.Body).Decode(&body)
 	assert.NoError(t, err)
 	assert.Equal(t, "[2020558](http://localhost:3000/test/repo/commit/2020558fe2e34debb818a514715839cabd25e778) commit message - user1\n[2020558](http://localhost:3000/test/repo/commit/2020558fe2e34debb818a514715839cabd25e778) commit message - user1", body.Embeds[0].Description)
+
+	hook.Meta = "" // as stored for a webhook created through the API
+	_, _, err = newDiscordRequest(t.Context(), hook, task)
+	assert.NoError(t, err)
 }

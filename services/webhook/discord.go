@@ -301,8 +301,10 @@ func (d discordConvertor) WorkflowJob(p *api.WorkflowJobPayload) (DiscordPayload
 
 func newDiscordRequest(_ context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
 	meta := &DiscordMeta{}
-	if err := json.Unmarshal([]byte(w.Meta), meta); err != nil {
-		return nil, nil, fmt.Errorf("newDiscordRequest meta json: %w", err)
+	if w.Meta != "" { // webhooks created through the API have no meta
+		if err := json.Unmarshal([]byte(w.Meta), meta); err != nil {
+			return nil, nil, fmt.Errorf("newDiscordRequest meta json: %w", err)
+		}
 	}
 	var pc payloadConvertor[DiscordPayload] = discordConvertor{
 		Username:  meta.Username,
