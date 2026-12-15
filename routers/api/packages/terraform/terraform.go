@@ -4,6 +4,7 @@
 package terraform
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -351,10 +352,13 @@ func UnlockState(ctx *context.Context) {
 		return
 	}
 
-	reqLockInfo, err := terraform_module.ParseLockInfo(ctx.Req.Body)
-	if err != nil {
-		apiError(ctx, http.StatusBadRequest, err)
-		return
+	var reqLockInfo *terraform_module.LockInfo
+	body := bufio.NewReader(ctx.Req.Body)
+	if _, err := body.Peek(1); !errors.Is(err, io.EOF) { // terraform force-unlock sends no lock info
+		if reqLockInfo, err = terraform_module.ParseLockInfo(body); err != nil {
+			apiError(ctx, http.StatusBadRequest, err)
+			return
+		}
 	}
 
 	lockKey := getLockKey(ctx)
@@ -388,7 +392,7 @@ func UnlockState(ctx *context.Context) {
 	}
 
 	// Unlocking ID must be the same as locker one.
-	if existingLock.ID != reqLockInfo.ID {
+	if reqLockInfo != nil && existingLock.ID != reqLockInfo.ID {
 		apiError(ctx, http.StatusLocked, errors.New("lock ID mismatch"))
 		return
 	}
