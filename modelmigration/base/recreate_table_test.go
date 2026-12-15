@@ -39,10 +39,10 @@ func TestRecreateTableCastsLegacyStringToInt(t *testing.T) {
 	require.NoError(t, err)
 
 	sess := x.NewSession()
+	defer sess.Close()
 	require.NoError(t, sess.Begin())
 	require.NoError(t, base.RecreateTable(sess, new(currentReview)))
 	require.NoError(t, sess.Commit())
-	require.NoError(t, sess.Close())
 
 	var got currentReview
 	has, err := x.ID(1).Get(&got)
@@ -93,13 +93,13 @@ func TestRecreateTableTwoTablesInOneTransaction(t *testing.T) {
 	require.NoError(t, err)
 
 	sess := x.NewSession()
+	defer sess.Close()
 	require.NoError(t, sess.Begin())
 	_, err = sess.Exec("SET LOCAL lock_timeout = '2s'")
 	require.NoError(t, err)
 	require.NoError(t, base.RecreateTable(sess, new(currentTopic)))
 	require.NoError(t, base.RecreateTable(sess, new(currentRepoTopic)))
 	require.NoError(t, sess.Commit())
-	require.NoError(t, sess.Close())
 
 	var topic currentTopic
 	has, err := x.ID(1).Get(&topic)
@@ -140,11 +140,11 @@ func TestRecreateTableDoesNotTruncateToVarchar(t *testing.T) {
 	require.NoError(t, err)
 
 	sess := x.NewSession()
+	defer sess.Close()
 	require.NoError(t, sess.Begin())
 	err = base.RecreateTable(sess, new(currentVarcharReview))
 	require.Error(t, err)
 	require.NoError(t, sess.Rollback())
-	require.NoError(t, sess.Close())
 
 	var got legacyTextReview
 	has, err := x.ID(1).Get(&got)
@@ -179,10 +179,10 @@ func TestRecreateTableCastsAutoIncrementIDToBigInt(t *testing.T) {
 	require.NoError(t, err)
 
 	sess := x.NewSession()
+	defer sess.Close()
 	require.NoError(t, sess.Begin())
 	require.NoError(t, base.RecreateTable(sess, new(currentBigIntIDReview)))
 	require.NoError(t, sess.Commit())
-	require.NoError(t, sess.Close())
 
 	var got currentBigIntIDReview
 	has, err := x.ID(1).Get(&got)
