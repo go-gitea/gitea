@@ -5,10 +5,12 @@ package highlight
 
 import (
 	"html/template"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/alecthomas/chroma/v3"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -181,6 +183,20 @@ func TestUnsafeSplitHighlightedLines(t *testing.T) {
 	assert.Equal(t, "<span>b\n</span>", string(ret[1]))
 }
 
+func TestCodeTokensForLinesStopsAfterLastLine(t *testing.T) {
+	calls := 0
+	tokens := func(yield func(chroma.Token) bool) {
+		for _, token := range []chroma.Token{{Type: chroma.Comment, Value: "a\nb\nc\n"}, {Type: chroma.Comment, Value: "d\n"}} {
+			calls++
+			if !yield(token) {
+				return
+			}
+		}
+	}
+	assert.Equal(t, []chroma.Token{{Type: chroma.Comment, Value: "b\n"}}, slices.Collect(codeTokensForLines(tokens, []int{1})))
+	assert.Equal(t, 1, calls)
+}
+
 func TestCodeBlockAttributes(t *testing.T) {
 	test := func(t *testing.T, lang string, css, attr template.HTML) {
 		t.Helper()
@@ -197,15 +213,10 @@ func TestCodeBlockAttributes(t *testing.T) {
 	test(t, "c++-x", `class="code-block"`, `class="chroma language-c___x" data-code-language="c++-x"`)
 }
 
-func TestRenderCodeByLexerWithTimeout(t *testing.T) {
+func TestRenderCodeLinesByLexerTimeout(t *testing.T) {
 	lexer := DetectChromaLexerByFileName("a.go", "")
 	code := "package a\n\nfunc b() {}\n"
 
-	rendered, ok := RenderCodeByLexerWithTimeout(lexer, code, time.Minute)
-	assert.True(t, ok)
-	assert.Equal(t, RenderCodeByLexer(lexer, code), rendered)
-
-	rendered, ok = RenderCodeByLexerWithTimeout(lexer, code, -time.Second)
-	assert.False(t, ok)
-	assert.Equal(t, template.HTML(code), rendered)
+	assert.NotEmpty(t, RenderCodeLinesByLexer(lexer, code, []int{0, 2}, time.Minute))
+	assert.Nil(t, RenderCodeLinesByLexer(lexer, code, []int{0, 2}, -time.Second))
 }

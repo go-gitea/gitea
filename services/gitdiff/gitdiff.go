@@ -631,6 +631,15 @@ func (diffFile *DiffFile) GetDiffFileBaseName() string {
 	return path.Base(diffFile.Name)
 }
 
+// BinarySizeChange returns the signed size change of a binary file, empty if the sizes are equal or not loaded
+func (diffFile *DiffFile) BinarySizeChange() string {
+	delta := diffFile.RightBlobSize - diffFile.LeftBlobSize
+	if !diffFile.IsBin || delta == 0 {
+		return ""
+	}
+	return util.Iif(delta > 0, "+", "-") + util.FormatByteSize(max(delta, -delta))
+}
+
 func (diffFile *DiffFile) ShouldBeHidden() bool {
 	return diffFile.IsGenerated || diffFile.IsViewed
 }
@@ -1502,28 +1511,19 @@ func highlightCodeLines(name, lang string, sections []*DiffSection, isLeft bool,
 		return nil
 	}
 	lexer := highlight.DetectChromaLexerByFileName(name, lang)
-	highlightedNewContent, ok := highlight.RenderCodeByLexerWithTimeout(lexer, content, diffHighlightTimeBudget)
-	if !ok {
-		return nil
-	}
-	unsafeLines := highlight.UnsafeSplitHighlightedLines(highlightedNewContent)
-	lines := make(map[int]template.HTML, len(unsafeLines))
-	// only save the highlighted lines we need, but not the whole file, to save memory
+	var lineNumbers []int
 	for _, sec := range sections {
 		for _, ln := range sec.Lines {
 			lineIdx := ln.LeftIdx
 			if !isLeft {
 				lineIdx = ln.RightIdx
 			}
-			if lineIdx >= 1 {
-				idx := lineIdx - 1
-				if idx < len(unsafeLines) && !ln.IsTruncated {
-					lines[idx] = template.HTML(util.UnsafeBytesToString(unsafeLines[idx]))
-				}
+			if lineIdx >= 1 && !ln.IsTruncated {
+				lineNumbers = append(lineNumbers, lineIdx-1)
 			}
 		}
 	}
-	return lines
+	return highlight.RenderCodeLinesByLexer(lexer, content, lineNumbers, diffHighlightTimeBudget)
 }
 
 type DiffShortStat = git.DiffShortStat

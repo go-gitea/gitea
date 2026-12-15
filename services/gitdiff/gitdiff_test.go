@@ -470,6 +470,13 @@ func TestDiff_LoadComments(t *testing.T) {
 	}
 }
 
+func TestDiffFile_BinarySizeChange(t *testing.T) {
+	assert.Equal(t, "+1.5 KiB", (&DiffFile{IsBin: true, RightBlobSize: 1536}).BinarySizeChange())
+	assert.Equal(t, "-819 B", (&DiffFile{IsBin: true, LeftBlobSize: 1219, RightBlobSize: 400}).BinarySizeChange())
+	assert.Empty(t, (&DiffFile{IsBin: true, LeftBlobSize: 400, RightBlobSize: 400}).BinarySizeChange())
+	assert.Empty(t, (&DiffFile{LeftBlobSize: 1, RightBlobSize: 2}).BinarySizeChange())
+}
+
 func TestDiffLine_CanComment(t *testing.T) {
 	assert.False(t, (&DiffLine{Type: DiffLineSection}).CanComment())
 	assert.False(t, (&DiffLine{Type: DiffLineAdd, Comments: []*issues_model.Comment{{Content: "bla"}}}).CanComment())
@@ -1019,10 +1026,9 @@ func TestHighlightCodeLines(t *testing.T) {
 		ret := highlightLines("a.c", []*DiffLine{{LeftIdx: 1, IsTruncated: true}}, "// anything")
 		assert.Empty(t, ret)
 	})
-
-	t.Run("LongLineSkipsFullFileHighlight", func(t *testing.T) {
-		ret := highlightLines("a.c", []*DiffLine{{LeftIdx: 1}, {LeftIdx: 2}}, "a\n"+strings.Repeat("b", diffHighlightMaxLineLength+1)+"\n")
-		assert.Nil(t, ret)
+	t.Run("MultilineContext", func(t *testing.T) {
+		ret := highlightLines("a.c", []*DiffLine{{LeftIdx: 2}}, "/*\ninside\n*/\n")
+		assert.Equal(t, map[int]template.HTML{1: `<span class="cm">inside` + "\n</span>"}, ret)
 	})
 }
 
@@ -1032,17 +1038,20 @@ func TestDiffHighlightLimits(t *testing.T) {
 		section.FileName = "a.c"
 		return section
 	}
+	t.Run("LongLineSkipsFullFileHighlight", func(t *testing.T) {
+		ret := highlightCodeLinesForDiffFile(&DiffFile{Name: "a.c", Sections: []*DiffSection{{Lines: []*DiffLine{{LeftIdx: 1}, {LeftIdx: 2}}}}},
+			true, []byte("a\n"+strings.Repeat("b", diffHighlightMaxLineLength+1)+"\n"))
+		assert.Nil(t, ret)
+	})
 	t.Run("LongLineNotHighlighted", func(t *testing.T) {
-		diffFile := &DiffFile{}
 		content := strings.Repeat("a", diffHighlightMaxLineLength)
 		diffLine := &DiffLine{Type: DiffLineAdd, RightIdx: 1, Content: "+" + content}
-		inline := newCSection(diffFile).GetComputedInlineDiffFor(diffLine, translation.MockLocale{})
+		inline := newCSection(&DiffFile{}).GetComputedInlineDiffFor(diffLine, translation.MockLocale{})
 		assert.Equal(t, template.HTML(content), inline.Content)
 	})
 	t.Run("ShortLineHighlighted", func(t *testing.T) {
-		diffFile := &DiffFile{}
 		diffLine := &DiffLine{Type: DiffLineAdd, RightIdx: 1, Content: "+int a"}
-		inline := newCSection(diffFile).GetComputedInlineDiffFor(diffLine, translation.MockLocale{})
+		inline := newCSection(&DiffFile{}).GetComputedInlineDiffFor(diffLine, translation.MockLocale{})
 		assert.Contains(t, string(inline.Content), `<span class="`)
 	})
 	t.Run("TimeBudgetExceeded", func(t *testing.T) {

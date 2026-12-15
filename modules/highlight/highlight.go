@@ -8,6 +8,7 @@ import (
 	"bytes"
 	gohtml "html"
 	"html/template"
+	"iter"
 	"strings"
 	"sync"
 	"time"
@@ -116,55 +117,98 @@ func RenderCodeSlowGuess(fileName, language, code string) (output template.HTML,
 
 // RenderCodeByLexer returns an HTML version of code string with chroma syntax highlighting classes
 func RenderCodeByLexer(lexer chroma.Lexer, code string) template.HTML {
-	rendered, _ := renderCodeByLexer(lexer, code, time.Time{})
-	return rendered
-}
-
-// RenderCodeByLexerWithTimeout is like RenderCodeByLexer, but gives up when the timeout is exceeded.
-// The deadline is only checked between tokens, so a single very long line can still exceed it.
-// When it gives up, the code is returned HTML-escaped without highlighting and the returned bool is false.
-func RenderCodeByLexerWithTimeout(lexer chroma.Lexer, code string, timeout time.Duration) (template.HTML, bool) {
-	return renderCodeByLexer(lexer, code, time.Now().Add(timeout))
-}
-
-func renderCodeByLexer(lexer chroma.Lexer, code string, deadline time.Time) (template.HTML, bool) {
 	if lexer == lexers.Fallback {
-		return htmlEscape(code), true // chroma is 3x slower for plain text
+		return htmlEscape(code) // chroma is 3x slower for plain text
 	}
 	iterator, err := lexer.Tokenise(code)
 	if err != nil {
 		log.Error("Can't tokenize code: %v", err)
-		return htmlEscape(code), true
+		return htmlEscape(code)
 	}
+	html, err := formatTokens(iterator)
+	if err != nil {
+		log.Error("Can't format code: %v", err)
+		return htmlEscape(code)
+	}
+	return html
+}
 
+// RenderCodeLinesByLexer highlights the ascending zero-based lines with all preceding code as lexer context.
+// It returns nil if the highlighting takes longer than the timeout, which is only checked between tokens.
+func RenderCodeLinesByLexer(lexer chroma.Lexer, code string, lineNumbers []int, timeout time.Duration) map[int]template.HTML {
+	iterator := chroma.Literator(chroma.Token{Type: chroma.Text, Value: code})
+	if lexer != lexers.Fallback {
+		var err error
+		if iterator, err = lexer.Tokenise(code); err != nil {
+			log.Error("Can't tokenize code: %v", err)
+			return nil
+		}
+	}
 	timedOut := false
-	if !deadline.IsZero() {
-		tokens := iterator
-		iterator = func(yield func(chroma.Token) bool) {
-			for token := range tokens {
-				if time.Now().After(deadline) {
-					timedOut = true
+	tokens, deadline := iterator, time.Now().Add(timeout)
+	iterator = func(yield func(chroma.Token) bool) {
+		for token := range tokens {
+			if time.Now().After(deadline) {
+				timedOut = true
+				return
+			}
+			if !yield(token) {
+				return
+			}
+		}
+	}
+	html, err := formatTokens(codeTokensForLines(iterator, lineNumbers))
+	if err != nil {
+		log.Error("Can't format code: %v", err)
+		return nil
+	}
+	if timedOut {
+		return nil
+	}
+	lines := make(map[int]template.HTML, len(lineNumbers))
+	for idx, line := range UnsafeSplitHighlightedLines(html) {
+		lines[lineNumbers[idx]] = template.HTML(util.UnsafeBytesToString(line))
+	}
+	return lines
+}
+
+func codeTokensForLines(tokens iter.Seq[chroma.Token], lineNumbers []int) iter.Seq[chroma.Token] {
+	return func(yield func(chroma.Token) bool) {
+		if len(lineNumbers) == 0 {
+			return
+		}
+		line, target := 0, 0
+		for pending := range tokens {
+			for pending.Value != "" {
+				token := pending
+				nl := strings.IndexByte(token.Value, '\n')
+				if nl >= 0 {
+					token.Value = token.Value[:nl+1]
+				}
+				pending.Value = pending.Value[len(token.Value):]
+				selected := line == lineNumbers[target]
+				if nl >= 0 {
+					line++
+					if selected {
+						target++
+					}
+				}
+				if selected && !yield(token) {
 					return
 				}
-				if !yield(token) {
+				if target == len(lineNumbers) {
 					return
 				}
 			}
 		}
 	}
+}
 
+func formatTokens(tokens iter.Seq[chroma.Token]) (template.HTML, error) {
 	htmlBuf := &bytes.Buffer{}
 	vars := globalVars()
-	// style not used for live site but need to pass something
-	err = vars.htmlFormatter.Format(htmlBuf, vars.githubStyles, iterator)
-	if err != nil {
-		log.Error("Can't format code: %v", err)
-		return htmlEscape(code), true
-	}
-	if timedOut {
-		return htmlEscape(code), false
-	}
-	return template.HTML(util.UnsafeBytesToString(htmlBuf.Bytes())), true
+	err := vars.htmlFormatter.Format(htmlBuf, vars.githubStyles, tokens) // the style is unused with classes
+	return template.HTML(util.UnsafeBytesToString(htmlBuf.Bytes())), err
 }
 
 // RenderFullFile returns a slice of chroma syntax highlighted HTML lines of code and the matched lexer name
