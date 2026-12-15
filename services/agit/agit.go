@@ -214,7 +214,7 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 		if err := pr.LoadIssue(ctx); err != nil {
 			return nil, fmt.Errorf("failed to load pull issue. Error: %w", err)
 		}
-		if !pr.Issue.IsPosterID(pusher.ID) {
+		if !pr.Issue.IsPoster(pusher.ID) {
 			reject(i, "topic-branch is used by a pull request of another user")
 			continue
 		}
