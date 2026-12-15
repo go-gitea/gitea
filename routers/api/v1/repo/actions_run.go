@@ -10,6 +10,9 @@ import (
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	"gitea.dev/modules/optional"
+	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
+	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/shared"
 	"gitea.dev/routers/common"
 	actions_service "gitea.dev/services/actions"
@@ -323,6 +326,57 @@ func GetWorkflowRun(ctx *context.APIContext) {
 		return
 	}
 
+	respondRepoActionWorkflowRun(ctx, run)
+}
+
+// EditWorkflowRun updates the display title of a workflow run.
+func EditWorkflowRun(ctx *context.APIContext) {
+	// swagger:operation PATCH /repos/{owner}/{repo}/actions/runs/{run} repository editWorkflowRun
+	// ---
+	// summary: Update a workflow run
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repository
+	//   type: string
+	//   required: true
+	// - name: run
+	//   in: path
+	//   description: id of the run
+	//   type: integer
+	//   required: true
+	// - name: body
+	//   in: body
+	//   schema:
+	//     $ref: "#/definitions/EditActionWorkflowRunOption"
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/WorkflowRun"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	form := web.GetForm[*api.EditActionWorkflowRunOption](ctx)
+
+	run := getCurrentRepoActionRunByID(ctx)
+	if ctx.Written() {
+		return
+	}
+
+	newTitle := util.EllipsisDisplayString(form.DisplayTitle, 255)
+	if run.Title != newTitle {
+		run.Title = newTitle
+		if err := actions_model.UpdateRun(ctx, run, "title"); err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	}
 	respondRepoActionWorkflowRun(ctx, run)
 }
 

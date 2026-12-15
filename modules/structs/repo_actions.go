@@ -273,6 +273,13 @@ type ActionScopedWorkflowSourcesResponse struct {
 	TotalCount int64                         `json:"total_count"`
 }
 
+// EditActionWorkflowRunOption options for editing a workflow run
+// swagger:model
+type EditActionWorkflowRunOption struct {
+	// The new display title of the workflow run
+	DisplayTitle string `json:"display_title" binding:"TrimSpace;Required"`
+}
+
 // EditActionRunnerOption represents the editable fields for a runner.
 // swagger:model
 type EditActionRunnerOption struct {

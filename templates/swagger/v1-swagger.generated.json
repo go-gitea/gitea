@@ -6834,6 +6834,54 @@
             "$ref": "#/responses/error"
           }
         }
+      },
+      "patch": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Update a workflow run",
+        "operationId": "editWorkflowRun",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "id of the run",
+            "name": "run",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/EditActionWorkflowRunOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/WorkflowRun"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
       }
     },
     "/repos/{owner}/{repo}/actions/runs/{run}/approve": {
@@ -29259,6 +29307,18 @@
         "disabled": {
           "type": "boolean",
           "x-go-name": "Disabled"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "EditActionWorkflowRunOption": {
+      "description": "EditActionWorkflowRunOption options for editing a workflow run",
+      "type": "object",
+      "properties": {
+        "display_title": {
+          "description": "The new display title of the workflow run",
+          "type": "string",
+          "x-go-name": "DisplayTitle"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
