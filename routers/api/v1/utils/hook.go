@@ -113,11 +113,7 @@ func ListHookDeliveries(ctx *context.APIContext, hookID int64) {
 func GetHookDelivery(ctx *context.APIContext, hookID int64) {
 	task, err := webhook.GetHookTaskByUUID(ctx, hookID, ctx.PathParam("uuid"))
 	if err != nil {
-		if webhook.IsErrHookTaskNotExist(err) {
-			ctx.APIErrorNotFound()
-		} else {
-			ctx.APIErrorInternal(err)
-		}
+		ctx.APIErrorAuto(err)
 		return
 	}
 
