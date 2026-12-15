@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	packages_model "gitea.dev/models/packages"
@@ -270,13 +271,24 @@ func UploadPackageFile(ctx *context.Context) {
 
 // DeletePackage deletes a package
 func DeletePackage(ctx *context.Context) {
-	// Go populates the form only for POST, PUT and PATCH requests
-	if err := ctx.Req.ParseMultipartForm(32 << 20); err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
+	form := ctx.FormValues()
+	// "gem yank" sends a urlencoded body, which Go parses only for POST, PUT and PATCH requests
+	if strings.HasPrefix(ctx.Req.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		body, err := io.ReadAll(http.MaxBytesReader(ctx.Resp, ctx.Req.Body, 4*1024)) // only the gem name, version and platform are sent
+		if err == nil {
+			form, err = url.ParseQuery(string(body))
+		}
+		if err != nil {
+			apiError(ctx, http.StatusBadRequest, err)
+			return
+		}
+	}
+	packageName := form.Get("gem_name")
+	packageVersion := form.Get("version")
+	if packageName == "" || packageVersion == "" { // an empty value would match any package or version
+		apiError(ctx, http.StatusBadRequest, "invalid name or version")
 		return
 	}
-	packageName := ctx.FormString("gem_name")
-	packageVersion := ctx.FormString("version")
 
 	err := packages_service.RemovePackageVersionByNameAndVersion(
 		ctx,
@@ -289,11 +301,7 @@ func DeletePackage(ctx *context.Context) {
 		},
 	)
 	if err != nil {
-		if errors.Is(err, packages_model.ErrPackageNotExist) {
-			apiError(ctx, http.StatusNotFound, err)
-			return
-		}
-		apiError(ctx, http.StatusInternalServerError, err)
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 	}
 }
 
