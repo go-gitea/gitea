@@ -75,7 +75,11 @@ func (g *GiteaBackend) Batch(_ string, pointers []transfer.BatchItem, args trans
 		headerAccept:            mimeGitLFS,
 		headerContentType:       mimeGitLFS,
 	}
-	req := newInternalRequestLFS(g.ctx, g.server.JoinPath("objects/batch").String(), http.MethodPost, headers, bodyBytes)
+	req, err := newInternalRequestLFS(g.ctx, g.server.JoinPath("objects/batch").String(), http.MethodPost, headers, bodyBytes)
+	if err != nil {
+		g.logger.Log("http request error", err)
+		return nil, err
+	}
 	resp, err := req.Response()
 	if err != nil {
 		g.logger.Log("http request error", err)
@@ -172,8 +176,7 @@ func (g *GiteaBackend) Download(oid string, args transfer.Args) (_ io.ReadCloser
 		g.logger.Log("json unmarshal error", err)
 		return nil, 0, transfer.ErrCorruptData
 	}
-	action, exists := idMap[actionDownload]
-	if !exists {
+	if _, exists := idMap[actionDownload]; !exists {
 		g.logger.Log("argument id incorrect")
 		return nil, 0, transfer.ErrCorruptData
 	}
@@ -182,7 +185,15 @@ func (g *GiteaBackend) Download(oid string, args transfer.Args) (_ io.ReadCloser
 		headerGiteaInternalAuth: g.internalAuth,
 		headerAccept:            mimeOctetStream,
 	}
-	req := newInternalRequestLFS(g.ctx, toInternalLFSURL(action.Href), http.MethodGet, headers, nil)
+	// The download href may be a presigned object-storage URL when the LFS storage
+	// serves objects directly (SERVE_DIRECT), which the internal API doesn't serve.
+	// The href travels back and forth over the SSH protocol, so never fetch it
+	// directly: download from the internal endpoint instead, it serves the same object.
+	internalURL := g.server.JoinPath("objects", url.PathEscape(oid)).String()
+	req, err := newInternalRequestLFS(g.ctx, internalURL, http.MethodGet, headers, nil)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to create request: %w", err)
+	}
 	resp, err := req.Response()
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to get response: %w", err)
@@ -236,7 +247,10 @@ func (g *GiteaBackend) Upload(oid string, size int64, r io.Reader, args transfer
 		headerContentLength:     strconv.FormatInt(size, 10),
 	}
 
-	req := newInternalRequestLFS(g.ctx, toInternalLFSURL(action.Href), http.MethodPut, headers, nil)
+	req, err := newInternalRequestLFS(g.ctx, toInternalLFSURL(action.Href), http.MethodPut, headers, nil)
+	if err != nil {
+		return err
+	}
 	req.Body(r)
 	resp, err := req.Response()
 	if err != nil {
@@ -283,7 +297,10 @@ func (g *GiteaBackend) Verify(oid string, size int64, args transfer.Args) (trans
 		headerAccept:            mimeGitLFS,
 		headerContentType:       mimeGitLFS,
 	}
-	req := newInternalRequestLFS(g.ctx, toInternalLFSURL(action.Href), http.MethodPost, headers, bodyBytes)
+	req, err := newInternalRequestLFS(g.ctx, toInternalLFSURL(action.Href), http.MethodPost, headers, bodyBytes)
+	if err != nil {
+		return transfer.NewStatus(transfer.StatusInternalServerError), err
+	}
 	resp, err := req.Response()
 	if err != nil {
 		return transfer.NewStatus(transfer.StatusInternalServerError), err
