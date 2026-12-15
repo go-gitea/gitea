@@ -41,7 +41,7 @@ func testLoginFailed(t *testing.T, username, password, message string) {
 	assert.Equal(t, message, resultMsg)
 }
 
-func TestSignin(t *testing.T) {
+func TestSignIn(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
@@ -68,7 +68,7 @@ func TestSignin(t *testing.T) {
 	}
 }
 
-func TestSigninWithRememberMe(t *testing.T) {
+func TestSignInWithRememberMe(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
@@ -188,6 +188,9 @@ func TestRequireSignInView(t *testing.T) {
 			req := NewRequest(t, "GET", "/user2/repo1/src/branch/master")
 			resp := MakeRequest(t, req, http.StatusSeeOther)
 			assert.Equal(t, "/user/login?redirect_to=%2Fuser2%2Frepo1%2Fsrc%2Fbranch%2Fmaster", resp.Header().Get("Location"))
+			req = NewRequest(t, "GET", "/user2/repo1/src/branch/master").SetHeader("Sec-Fetch-Mode", "cors") // fetch request
+			resp = MakeRequest(t, req, http.StatusSeeOther)
+			assert.Equal(t, "/user/login", resp.Header().Get("Location"))
 		})
 		t.Run("UpdateTheme", func(t *testing.T) {
 			session := emptyTestSession(t)
