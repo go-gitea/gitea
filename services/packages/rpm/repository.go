@@ -345,16 +345,27 @@ func buildPrimary(ctx context.Context, pv *packages_model.PackageVersion, pfs []
 	}
 
 	type Format struct {
-		License   string             `xml:"rpm:license"`
-		Vendor    string             `xml:"rpm:vendor"`
-		Group     string             `xml:"rpm:group"`
-		Buildhost string             `xml:"rpm:buildhost"`
-		Sourcerpm string             `xml:"rpm:sourcerpm"`
-		Provides  EntryList          `xml:"rpm:provides"`
-		Requires  EntryList          `xml:"rpm:requires"`
-		Conflicts EntryList          `xml:"rpm:conflicts"`
-		Obsoletes EntryList          `xml:"rpm:obsoletes"`
-		Files     []*rpm_module.File `xml:"file"`
+		License     string             `xml:"rpm:license"`
+		Vendor      string             `xml:"rpm:vendor"`
+		Group       string             `xml:"rpm:group"`
+		Buildhost   string             `xml:"rpm:buildhost"`
+		Sourcerpm   string             `xml:"rpm:sourcerpm"`
+		Provides    EntryList          `xml:"rpm:provides"`
+		Requires    EntryList          `xml:"rpm:requires"`
+		Conflicts   EntryList          `xml:"rpm:conflicts"`
+		Obsoletes   EntryList          `xml:"rpm:obsoletes"`
+		Suggests    *EntryList         `xml:"rpm:suggests"`
+		Enhances    *EntryList         `xml:"rpm:enhances"`
+		Recommends  *EntryList         `xml:"rpm:recommends"`
+		Supplements *EntryList         `xml:"rpm:supplements"`
+		Files       []*rpm_module.File `xml:"file"`
+	}
+
+	optionalEntryList := func(entries []*rpm_module.Entry) *EntryList {
+		if len(entries) == 0 {
+			return nil
+		}
+		return &EntryList{Entries: entries}
 	}
 
 	type Package struct {
@@ -440,7 +451,11 @@ func buildPrimary(ctx context.Context, pv *packages_model.PackageVersion, pfs []
 				Obsoletes: EntryList{
 					Entries: pd.FileMetadata.Obsoletes,
 				},
-				Files: files,
+				Suggests:    optionalEntryList(pd.FileMetadata.Suggests),
+				Enhances:    optionalEntryList(pd.FileMetadata.Enhances),
+				Recommends:  optionalEntryList(pd.FileMetadata.Recommends),
+				Supplements: optionalEntryList(pd.FileMetadata.Supplements),
+				Files:       files,
 			},
 		})
 	}
