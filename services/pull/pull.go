@@ -397,6 +397,38 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 	return nil
 }
 
+// ReopenPullRequest reopens a closed pull request unless another one is open for the same branches or its head branch is gone
+func ReopenPullRequest(ctx context.Context, issue *issues_model.Issue, doer *user_model.User) error {
+	if err := issue.LoadPullRequest(ctx); err != nil {
+		return err
+	}
+	pr := issue.PullRequest
+	if other, err := issues_model.GetUnmergedPullRequest(ctx, pr.HeadRepoID, pr.BaseRepoID, pr.HeadBranch, pr.BaseBranch, pr.Flow); err == nil {
+		return issues_model.ErrPullRequestAlreadyExists{
+			ID:         other.ID,
+			IssueID:    other.Index,
+			HeadRepoID: other.HeadRepoID,
+			BaseRepoID: other.BaseRepoID,
+			HeadBranch: other.HeadBranch,
+			BaseBranch: other.BaseBranch,
+		}
+	} else if !issues_model.IsErrPullRequestNotExist(err) {
+		return err
+	}
+	if pr.Flow == issues_model.PullRequestFlowGithub {
+		if exist, err := git_model.IsBranchExist(ctx, pr.HeadRepoID, pr.HeadBranch); err != nil {
+			return err
+		} else if !exist {
+			return git_model.ErrBranchNotExist{RepoID: pr.HeadRepoID, BranchName: pr.HeadBranch}
+		}
+		// pushes to the head branch of a closed pull request do not update its head ref
+		if err := PushToBaseRepo(ctx, pr); err != nil {
+			return err
+		}
+	}
+	return issue_service.ReopenIssue(ctx, issue, doer, "")
+}
+
 // RemoveScheduledAutoMerge cancels a previously scheduled pull request
 func RemoveScheduledAutoMerge(ctx context.Context, doer *user_model.User, pull *issues_model.PullRequest, reason string) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
