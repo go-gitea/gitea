@@ -131,8 +131,19 @@ func RecreateTable(sess Session, bean any) error {
 	selectColumn := func(column *schemas.Column) string {
 		if oldColumn := oldColumns[column.Name]; oldColumn != nil &&
 			oldColumn.SQLType.Name != column.SQLType.Name {
-			return fmt.Sprintf("CAST(`%s` AS %s)", column.Name,
-				sess.Engine().Dialect().SQLType(column))
+			castType := sess.Engine().Dialect().SQLType(column)
+			if column.SQLType.IsText() {
+				// Cast to TEXT so PostgreSQL still enforces the target column's length
+				// limit on assignment instead of silently truncating to VARCHAR(n).
+				castType = schemas.Text
+			}
+			switch strings.ToUpper(castType) {
+			case "SERIAL":
+				castType = "INTEGER"
+			case "BIGSERIAL":
+				castType = "BIGINT"
+			}
+			return fmt.Sprintf("CAST(`%s` AS %s)", column.Name, castType)
 		}
 		return fmt.Sprintf("`%s`", column.Name)
 	}

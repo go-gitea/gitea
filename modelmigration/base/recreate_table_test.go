@@ -113,3 +113,80 @@ func TestRecreateTableTwoTablesInOneTransaction(t *testing.T) {
 	require.True(t, has)
 	require.Equal(t, 3, repoTopic.Repo)
 }
+
+type legacyTextReview struct {
+	ID   int64  `xorm:"pk autoincr"`
+	Type string `xorm:"text"`
+}
+
+func (legacyTextReview) TableName() string { return "review_text_to_varchar" }
+
+type currentVarcharReview struct {
+	ID   int64  `xorm:"pk autoincr"`
+	Type string `xorm:"varchar(3)"`
+}
+
+func (currentVarcharReview) TableName() string { return "review_text_to_varchar" }
+
+func TestRecreateTableDoesNotTruncateToVarchar(t *testing.T) {
+	if !setting.Database.Type.IsPostgreSQL() {
+		t.Skip("PostgreSQL-specific column cast")
+	}
+
+	x, deferable := migrationtest.PrepareTestEnv(t, 0)
+	defer deferable()
+	require.NoError(t, x.Sync(new(legacyTextReview)))
+	_, err := x.Insert(&legacyTextReview{Type: "abcdef"})
+	require.NoError(t, err)
+
+	sess := x.NewSession()
+	require.NoError(t, sess.Begin())
+	err = base.RecreateTable(sess, new(currentVarcharReview))
+	require.Error(t, err)
+	require.NoError(t, sess.Rollback())
+	require.NoError(t, sess.Close())
+
+	var got legacyTextReview
+	has, err := x.ID(1).Get(&got)
+	require.NoError(t, err)
+	require.True(t, has)
+	require.Equal(t, "abcdef", got.Type)
+}
+
+type legacyIntIDReview struct {
+	ID   int `xorm:"pk autoincr"`
+	Type string
+}
+
+func (legacyIntIDReview) TableName() string { return "review_int_id_to_bigint" }
+
+type currentBigIntIDReview struct {
+	ID   int64 `xorm:"pk autoincr"`
+	Type string
+}
+
+func (currentBigIntIDReview) TableName() string { return "review_int_id_to_bigint" }
+
+func TestRecreateTableCastsAutoIncrementIDToBigInt(t *testing.T) {
+	if !setting.Database.Type.IsPostgreSQL() {
+		t.Skip("PostgreSQL-specific column cast")
+	}
+
+	x, deferable := migrationtest.PrepareTestEnv(t, 0)
+	defer deferable()
+	require.NoError(t, x.Sync(new(legacyIntIDReview)))
+	_, err := x.Insert(&legacyIntIDReview{Type: "value"})
+	require.NoError(t, err)
+
+	sess := x.NewSession()
+	require.NoError(t, sess.Begin())
+	require.NoError(t, base.RecreateTable(sess, new(currentBigIntIDReview)))
+	require.NoError(t, sess.Commit())
+	require.NoError(t, sess.Close())
+
+	var got currentBigIntIDReview
+	has, err := x.ID(1).Get(&got)
+	require.NoError(t, err)
+	require.True(t, has)
+	require.Equal(t, "value", got.Type)
+}
