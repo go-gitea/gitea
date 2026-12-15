@@ -1005,6 +1005,15 @@ func MergePullRequest(ctx *context.Context) {
 		return
 	}
 
+	if form.Do == "" {
+		prUnit, err := ctx.Repo.Repository.GetUnit(ctx, unit.TypePullRequests)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		form.Do = string(prUnit.PullRequestsConfig().DefaultMergeStyle)
+	}
+
 	pr := issue.PullRequest
 	pr.Issue = issue
 	pr.Issue.Repo = ctx.Repo.Repository
@@ -1095,6 +1104,9 @@ func MergePullRequest(ctx *context.Context) {
 		// schedule auto merge
 		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), message, deleteBranchAfterMerge); pull_model.IsErrAlreadyScheduledToAutoMerge(err) {
 			ctx.JSONError(ctx.Tr("repo.pulls.auto_merge_already_enabled"))
+			return
+		} else if pull_service.IsErrInvalidMergeStyle(err) {
+			ctx.JSONError(ctx.Tr("repo.pulls.invalid_merge_option"))
 			return
 		} else if err != nil {
 			ctx.ServerErrorAuto(err)

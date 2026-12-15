@@ -8325,9 +8325,6 @@
             "x-go-name": "MergeWhenChecksSucceed"
           }
         },
-        "required": [
-          "do"
-        ],
         "type": "object",
         "x-go-name": "MergePullRequestForm",
         "x-go-package": "gitea.dev/services/forms"

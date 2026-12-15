@@ -17,6 +17,7 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/graceful"
@@ -70,7 +71,18 @@ func populateRecentAutoMergeItems(ctx context.Context) {
 }
 
 func ScheduleAutoMerge(ctx context.Context, doer *user_model.User, pull *issues_model.PullRequest, style repo_model.MergeStyle, message string, deleteBranchAfterMerge bool) error {
-	err := db.WithTx(ctx, func(ctx context.Context) error {
+	if err := pull.LoadBaseRepo(ctx); err != nil {
+		return err
+	}
+	prUnit, err := pull.BaseRepo.GetUnit(ctx, unit.TypePullRequests)
+	if err != nil {
+		return err
+	}
+	if !prUnit.PullRequestsConfig().IsMergeStyleAllowed(style) {
+		return pull_service.ErrInvalidMergeStyle{ID: pull.BaseRepo.ID, Style: style}
+	}
+
+	err = db.WithTx(ctx, func(ctx context.Context) error {
 		if err := pull_model.ScheduleAutoMerge(ctx, doer, pull.ID, style, message, deleteBranchAfterMerge); err != nil {
 			return err
 		}

@@ -908,6 +908,15 @@ func MergePullRequest(ctx *context.APIContext) {
 		return
 	}
 
+	if form.Do == "" {
+		prUnit, err := ctx.Repo.Repository.GetUnit(ctx, unit.TypePullRequests)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		form.Do = string(prUnit.PullRequestsConfig().DefaultMergeStyle)
+	}
+
 	if ctx.IsSigned {
 		// Update issue-user.
 		if err := notifications.SetIssueReadBy(ctx, pr.Issue.ID, ctx.Doer.ID); err != nil {
@@ -976,7 +985,11 @@ func MergePullRequest(ctx *context.APIContext) {
 
 	if form.MergeWhenChecksSucceed {
 		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), message, deleteBranchAfterMerge); err != nil {
-			ctx.APIErrorAuto(err)
+			if pull_service.IsErrInvalidMergeStyle(err) {
+				ctx.APIError(http.StatusMethodNotAllowed, fmt.Sprintf("%s is not allowed an allowed merge style for this repository", repo_model.MergeStyle(form.Do)))
+			} else {
+				ctx.APIErrorAuto(err)
+			}
 		} else {
 			ctx.Status(http.StatusCreated)
 		}
