@@ -188,6 +188,15 @@ func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64
 
 	_, rangeParts, _ := strings.Cut(rangeHeader, "=")
 	rangeBytesStart, rangeBytesEnd, found := strings.Cut(rangeParts, "-")
+	if rangeBytesStart == "" && found {
+		// suffix range "bytes=-N" requests the last N bytes, or the whole content if it is shorter
+		suffixLength, err := strconv.ParseInt(rangeBytesEnd, 10, 64)
+		if err != nil || suffixLength <= 0 {
+			http.Error(w, "invalid suffix range", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		rangeBytesStart, rangeBytesEnd = strconv.FormatInt(max(size-suffixLength, 0), 10), ""
+	}
 	start, err := strconv.ParseInt(rangeBytesStart, 10, 64)
 	if start < 0 || start >= size {
 		err = errors.New("invalid start range")

@@ -39,6 +39,9 @@ func TestServeUserContent(t *testing.T) {
 				{"1-3", http.StatusPartialContent, data[1 : 3+1]},
 				{"16-", http.StatusRequestedRangeNotSatisfiable, ""},
 				{"1-99999", http.StatusPartialContent, data[1:]},
+				{"-3", http.StatusPartialContent, data[13:]},
+				{"-99999", http.StatusPartialContent, data},
+				{"-0", http.StatusRequestedRangeNotSatisfiable, ""},
 			} {
 				t.Run("_range_"+tc.rangeStr, func(t *testing.T) {
 					r := &http.Request{Header: http.Header{}, Form: url.Values{}}
