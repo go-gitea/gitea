@@ -83,6 +83,10 @@ func IsMigrateURLAllowed(remoteURL string, doer *user_model.User) error {
 		return &git.ErrInvalidCloneAddr{Host: u.Host, IsProtocolInvalid: true, IsPermissionDenied: true, IsURLError: true}
 	}
 
+	if u.Host == "" { // "http:/path" has no host, the git URL parser reads it as a local path
+		return &git.ErrInvalidCloneAddr{Host: remoteURL, IsURLError: true}
+	}
+
 	if err := egress.NewMigrationPolicy().CheckHostIPs(u); err != nil {
 		return &git.ErrInvalidCloneAddr{Host: u.Hostname(), IsPermissionDenied: true}
 	}
