@@ -61,7 +61,7 @@ func TestRepositoryGetTreeLargeCommit(t *testing.T) {
 	_, err = repo.GetTree(t.Context(), "main")
 	runtime.ReadMemStats(&after)
 	require.NoError(t, err)
-	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(messageSize))
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(messageSize)) // the commit must not be read to find its tree
 }
 
 func Test_GetTreePathLatestCommit(t *testing.T) {
@@ -86,25 +86,25 @@ func TestTreeListEntriesRecursiveLimit(t *testing.T) {
 	tree, err := repo.GetTree(t.Context(), "master")
 	require.NoError(t, err)
 
-	entries, truncated, err := tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, 1, 4096)
-	require.NoError(t, err)
-	assert.True(t, truncated)
-	assert.Len(t, entries, 1)
-
-	entries, truncated, err = tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, 100, 100)
-	require.NoError(t, err)
-	assert.True(t, truncated)
-	assert.Len(t, entries, 1)
-
-	entries, truncated, err = tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, 100, 1)
-	require.NoError(t, err)
-	assert.True(t, truncated)
-	assert.Empty(t, entries)
-
-	entries, truncated, err = tree.ListEntriesRecursiveFast(t.Context(), repo)
+	allEntries, truncated, err := tree.ListEntriesRecursiveFast(t.Context(), repo)
 	require.NoError(t, err)
 	assert.False(t, truncated)
-	assert.True(t, slices.ContainsFunc(entries, func(entry *TreeEntry) bool {
+	assert.True(t, slices.ContainsFunc(allEntries, func(entry *TreeEntry) bool {
 		return entry.IsDir() && entry.Name() == "foo"
 	}))
+
+	entries, truncated, err := tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, len(allEntries), 4096)
+	require.NoError(t, err)
+	assert.False(t, truncated)
+	assert.Len(t, entries, len(allEntries))
+
+	entries, truncated, err = tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, len(allEntries)-1, 4096)
+	require.NoError(t, err)
+	assert.True(t, truncated)
+	assert.Len(t, entries, len(allEntries)-1)
+
+	entries, truncated, err = tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, len(allEntries), 100) // the second line exceeds 100 bytes
+	require.NoError(t, err)
+	assert.True(t, truncated)
+	assert.Len(t, entries, 1)
 }
