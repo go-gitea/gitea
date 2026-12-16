@@ -53,6 +53,13 @@ func isYAMLSeparator(line []byte) bool {
 	return true
 }
 
+// ExtractMetadata consumes a markdown file, parses YAML frontmatter,
+// and returns the frontmatter metadata separated from the markdown content
+func ExtractMetadata(contents string, out any) (string, error) {
+	body, err := ExtractMetadataBytes([]byte(contents), out)
+	return string(body), err
+}
+
 // ExtractMetadataBytes consumes a Markdown content, parses YAML frontmatter,
 // and returns the frontmatter metadata separated from the Markdown content
 func ExtractMetadataBytes(contents []byte, out any) ([]byte, error) {
