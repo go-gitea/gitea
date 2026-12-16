@@ -4,7 +4,7 @@ import SvgIcon from './SvgIcon.vue';
 import ActionStatusIcon from './ActionStatusIcon.vue';
 import {addDelegatedEventListener, createElementFromAttrs} from '../utils/dom.ts';
 import {formatDatetime, formatDatetimeISO} from '../utils/time.ts';
-import {POST} from '../modules/fetch.ts';
+import {ExclusiveFetch, request} from '../modules/fetch.ts';
 import {createTippy} from '../modules/tippy.ts';
 import {copyToClipboardWithFeedback} from '../modules/clipboard.ts';
 import type {Instance} from 'tippy.js';
@@ -13,18 +13,15 @@ import {toggleFullScreen} from '../utils.ts';
 import {localUserSettings} from '../modules/user-settings.ts';
 import type {ActionsArtifact, ActionsJob, ActionsRun, ActionsStatus} from '../modules/gitea-actions.ts';
 import {AnsiLineRenderer} from '../render/ansi.ts';
-import {
-  type ActionRunViewStore,
-  createLogLineMessage,
-  type LogLine,
-  type LogLineCommand,
-  parseLogLineCommand,
-} from './ActionRunView.ts';
+import {createLogLineMessage, parseLogLineCommand} from './ActionRunView.ts';
+import type {ActionRunViewStore, LogLine, LogLineCommand} from './ActionRunView.ts';
+import {registerAsyncHashChangeListener, removeAsyncHashChangeListener} from '../modules/hashchange.ts';
+import {showErrorToast} from '../modules/toast.ts';
 
-function isLogElementInViewport(el: Element, {extraViewPortHeight}={extraViewPortHeight: 0}): boolean {
+function isLogElementInViewport(el: Element, {extraViewPortHeight} = {extraViewPortHeight: 0}): boolean {
   const rect = el.getBoundingClientRect();
   // only check whether bottom is in viewport, because the log element can be a log group which is usually tall
-  return 0 <= rect.bottom && rect.bottom <= window.innerHeight + extraViewPortHeight;
+  return rect.bottom >= 0 && rect.bottom <= window.innerHeight + extraViewPortHeight;
 }
 
 export type ActionRunJobViewLocale = {
@@ -42,14 +39,14 @@ type Step = {
   summary: string,
   duration: string,
   status: ActionsStatus,
-}
+};
 
 type JobStepState = {
-  cursor: string|null,
+  cursor: string | null,
   expanded: boolean,
   manuallyCollapsed: boolean, // whether the user manually collapsed the step, used to avoid auto-expanding it again
   firstLogTime?: number, // the step's first log line time, what "Show seconds" counts from
-}
+};
 
 // one ANSI renderer per step, so an unterminated color carries between that step's lines only
 const stepAnsiRenderers: AnsiLineRenderer[] = [];
@@ -59,7 +56,7 @@ type StepContainerElement = HTMLElement & {
   // then the following batches of logs should still use the same group (active logs container).
   // maybe it can be refactored to decouple from the HTML element in the future.
   _stepLogsActiveContainer?: HTMLElement;
-}
+};
 
 type LocaleStorageOptions = {
   autoScroll: boolean;
@@ -109,11 +106,15 @@ const defaultViewOptions: LocaleStorageOptions = {
   actionsLogShowTimestamps: false,
 };
 
-const savedViewOptions = localUserSettings.getJsonObject('actions-view-options', defaultViewOptions);
-const {autoScroll, expandRunning, actionsLogShowSeconds, actionsLogShowTimestamps} = savedViewOptions;
+const {
+  autoScroll,
+  expandRunning,
+  actionsLogShowSeconds,
+  actionsLogShowTimestamps,
+} = localUserSettings.getJsonObject('actions-view-options', defaultViewOptions);
 
 // internal state
-let loadingAbortController: AbortController | null = null;
+const exclusiveFetch = new ExclusiveFetch();
 let intervalID: IntervalId | null = null;
 
 const currentJobStepsStates = ref<Array<JobStepState>>([]);
@@ -162,6 +163,7 @@ onMounted(async () => {
 
   // load job data and then auto-reload periodically
   // need to await first loadJob so this.currentJobStepsStates is initialized and can be used in hashChangeListener
+  intervalID = setInterval(() => loadJob(), 1000);
   await loadJob();
 
   // auto-scroll to the bottom of the log group when it is opened
@@ -176,20 +178,19 @@ onMounted(async () => {
     }, 0);
   });
 
-  intervalID = setInterval(() => void loadJob(), 1000);
-  void hashChangeListener();
-  window.addEventListener('hashchange', hashChangeListener);
+  registerAsyncHashChangeListener(hashChangeListener);
 });
+
+function stopPollingCurrentRun() {
+  if (!intervalID) return;
+  clearInterval(intervalID);
+  intervalID = null;
+}
 
 onBeforeUnmount(() => {
   menuTippy.destroy();
-  window.removeEventListener('hashchange', hashChangeListener);
-  // clear the interval timer when the component is unmounted
-  // even our page is rendered once, not spa style
-  if (intervalID) {
-    clearInterval(intervalID);
-    intervalID = null;
-  }
+  removeAsyncHashChangeListener(hashChangeListener);
+  stopPollingCurrentRun();
 });
 
 function saveLocaleStorageOptions() {
@@ -256,7 +257,7 @@ async function copyStepOutput(event: MouseEvent, stepIndex: number) {
 function toggleStepLogs(idx: number) {
   currentJobStepsStates.value[idx].expanded = !currentJobStepsStates.value[idx].expanded;
   if (currentJobStepsStates.value[idx].expanded) {
-    void loadJobForce(); // try to load the data immediately instead of waiting for next timer interval
+    loadJob(true); // try to load the data immediately instead of waiting for next timer interval
   } else if (currentJob.value.steps[idx].status === 'running') {
     currentJobStepsStates.value[idx].manuallyCollapsed = true;
   }
@@ -293,19 +294,14 @@ function shouldAutoScroll(stepIndex: number): boolean {
 function appendLogs(stepIndex: number, startTime: number, logLines: LogLine[]) {
   for (const line of logLines) {
     const cmd = parseLogLineCommand(line);
-    switch (cmd?.name) {
-      case 'hidden':
-        continue;
-      case 'group':
-        beginLogGroup(stepIndex, startTime, line, cmd);
-        continue;
-      case 'endgroup':
-        endLogGroup(stepIndex);
-        continue;
+    if (cmd?.name === 'group') {
+      beginLogGroup(stepIndex, startTime, line, cmd);
+    } else if (cmd?.name === 'endgroup') {
+      endLogGroup(stepIndex);
+    } else if (cmd?.name !== 'hidden') {
+      // the active logs container may change during the loop, for example: entering and leaving a group
+      getActiveLogsContainer(stepIndex).append(createLogLine(stepIndex, startTime, line, cmd));
     }
-    // the active logs container may change during the loop, for example: entering and leaving a group
-    const el = getActiveLogsContainer(stepIndex);
-    el.append(createLogLine(stepIndex, startTime, line, cmd));
   }
 }
 
@@ -315,33 +311,32 @@ function appendLogs(stepIndex: number, startTime: number, logLines: LogLine[]) {
 // For example: backend can make cursor=null means the first time to fetch logs, cursor=1234 for a position, cursor=eof for no more logs, etc.
 type LogCursor = {step: number, cursor: any, expanded: boolean};
 
-async function fetchJobData(logCursors: LogCursor[], signal?: AbortSignal): Promise<JobData> {
-  const resp = await POST(props.actionsViewUrl, {signal, data: {logCursors}});
+async function fetchJobData(logCursors: LogCursor[]): Promise<JobData> {
+  const resp = await request(props.actionsViewUrl, {method: 'POST', data: {logCursors}});
   return await resp.json();
 }
 
-async function loadJobForce() {
-  loadingAbortController?.abort();
-  loadingAbortController = null;
-  await loadJob();
-}
+async function loadJob(force = false) {
+  if (exclusiveFetch.isInFlight() && !force) return;
 
-async function loadJob() {
-  if (loadingAbortController) return;
-  const abortController = new AbortController();
-  loadingAbortController = abortController;
-  try {
-    const logCursors = currentJobStepsStates.value.map((it, idx) => ({step: idx, cursor: it.cursor, expanded: it.expanded}));
-    const runJobResp = await fetchJobData(logCursors, abortController.signal);
-    if (loadingAbortController !== abortController) return;
-
+  const logCursors = currentJobStepsStates.value.map((it, idx) => ({step: idx, cursor: it.cursor, expanded: it.expanded}));
+  const resp = exclusiveFetch.request(props.actionsViewUrl, {method: 'POST', data: {logCursors}});
+  resp.onResponseError((details) => {
+    if (details.response?.status === 404) stopPollingCurrentRun();
+    showErrorToast(`Failed to load job data: ${details.message}`, {duration: 2500});
+  });
+  await resp.fetchJson(async (runJobResp: JobData) => {
     // FIXME: this logic is quite hacky and dirty, it should be refactored in a better way in the future
     // Use consistent "store" operations to load/update the view data
     store.viewData.runArtifacts = runJobResp.artifacts || [];
     store.viewData.currentRun = runJobResp.state.run;
 
+    const previousSteps = currentJob.value.steps;
     currentJob.value = runJobResp.state.currentJob;
-    const jobLogs = runJobResp.logs.stepsLog ?? [];
+    // a runner reporting its own steps can change them while the job runs, which moves the logs of each step position
+    const stepsChanged = previousSteps.length > 0 && !isSameSteps(previousSteps, currentJob.value.steps);
+    if (stepsChanged) resetStepsLogs(previousSteps);
+    const jobLogs = stepsChanged ? [] : runJobResp.logs.stepsLog ?? [];
 
     // sync the currentJobStepsStates to store the job step states
     for (let i = 0; i < currentJob.value.steps.length; i++) {
@@ -387,17 +382,23 @@ async function loadJob() {
       lastLogElem.scrollIntoView({behavior: 'smooth', block: 'end'});
     }
 
-    // clear the interval timer if the job is done
-    if (run.value.done && intervalID) {
-      clearInterval(intervalID);
-      intervalID = null;
-    }
-  } catch (e) {
-    // avoid network error while unloading page, and ignore "abort" error
-    if (e instanceof TypeError || abortController.signal.aborted) return;
-    throw e;
-  } finally {
-    if (loadingAbortController === abortController) loadingAbortController = null;
+    // even if the run is done, we still need to load more data if the steps changed
+    if (run.value.done && !stepsChanged) stopPollingCurrentRun();
+  });
+}
+
+function isSameSteps(a: Array<Step>, b: Array<Step>) {
+  return a.length === b.length && a.every((step, idx) => step.summary === b[idx].summary);
+}
+
+function resetStepsLogs(previousSteps: Array<Step>) {
+  const expandedSummaries = new Set(previousSteps.filter((_, idx) => currentJobStepsStates.value[idx].expanded).map((step) => step.summary));
+  currentJobStepsStates.value = currentJob.value.steps.map((step) => ({cursor: null, expanded: expandedSummaries.has(step.summary), manuallyCollapsed: false}));
+  stepAnsiRenderers.length = 0;
+  for (const el of jobStepLogs.value) {
+    if (!el) continue;
+    el.replaceChildren();
+    el._stepLogsActiveContainer = undefined;
   }
 }
 

@@ -4,15 +4,18 @@
 package repository
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/cache"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRepository_ContributorsGraph(t *testing.T) {
@@ -23,15 +26,13 @@ func TestRepository_ContributorsGraph(t *testing.T) {
 	mockCache, err := cache.NewStringCache(setting.Cache{})
 	assert.NoError(t, err)
 
-	generateContributorStats(nil, mockCache, "key", repo, "404ref")
-	var data map[string]*ContributorData
-	_, getErr := mockCache.GetJSON("key", &data)
-	assert.NotNil(t, getErr)
-	assert.ErrorContains(t, getErr.ToError(), "object does not exist")
+	_, err = GetContributorStats(t.Context(), mockCache, repo, "404ref")
+	assert.ErrorContains(t, err, "object does not exist")
+	_, locked := generateLock.Load(fmt.Sprintf(contributorStatsCacheKey, repo.FullName(), "404ref"))
+	assert.False(t, locked)
 
-	generateContributorStats(nil, mockCache, "key2", repo, "master")
-	exist, _ := mockCache.GetJSON("key2", &data)
-	assert.True(t, exist)
+	data, err := GetContributorStats(t.Context(), mockCache, repo, "master")
+	assert.NoError(t, err)
 	var keys []string
 	for k := range data {
 		keys = append(keys, k)
@@ -82,4 +83,24 @@ func TestRepository_ContributorsGraph(t *testing.T) {
 			},
 		},
 	}, data["total"])
+}
+
+func TestGetExtendedCommitStatsEmptyCommits(t *testing.T) {
+	repoFacade, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+		{Ref: "refs/heads/master"},
+		{Ref: "refs/heads/master", Parent: ":1", Files: []git.FastImportFile{{Path: "a.txt", Content: "a\n"}}},
+		{Ref: "refs/heads/master", Parent: ":2"},
+	})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(t.Context(), repoFacade)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+
+	stats, err := getExtendedCommitStats(t.Context(), gitRepo, "master")
+	require.NoError(t, err)
+	var additions []int
+	for _, commit := range stats {
+		additions = append(additions, commit.Stats.Additions)
+	}
+	assert.Equal(t, []int{0, 1, 0}, additions)
 }

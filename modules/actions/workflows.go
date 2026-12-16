@@ -17,6 +17,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/glob"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
@@ -165,11 +166,12 @@ func ScopedWorkflowStatusContextName(prefix, displayName, jobName, event string)
 	return strings.TrimSpace(fmt.Sprintf("%s: %s", prefix, WorkflowStatusContextName(displayName, jobName, event)))
 }
 
-// ShouldEventCreateCommitStatus reports whether a run triggered by the given workflow `on:` event posts a commit status,
+// IsPullRequestCheckEvent reports whether a run triggered by the given workflow `on:` event posts a commit status that pull requests count,
 // so its context can serve as a required status check.
-// TODO: this allowlist duplicates the truth in services/actions.getCommitStatusEventNameAndCommitID, which decides the actual event string and whether a status is posted.
-// The two are kept in sync by hand and can drift; unify them into a single source so adding a status-producing event in one place automatically updates the other.
-func ShouldEventCreateCommitStatus(event string) bool {
+// TODO: this allowlist duplicates the truth in services/actions.getCommitStatusEventNameAndCommitID, which decides the actual event string and whether a status is posted,
+// and in services/pull.GetLatestPullCommitStatuses, which decides whether pull requests count it.
+// They are kept in sync by hand and can drift, unify them into a single source so adding a status-producing event in one place automatically updates the others.
+func IsPullRequestCheckEvent(event string) bool {
 	switch event {
 	case "push", "pull_request", "pull_request_target", "pull_request_review", "pull_request_review_comment", "release":
 		return true
@@ -381,10 +383,48 @@ func detectWorkflowMatch(ctx context.Context, gitRepo *git.Repository, commit *g
 		}
 		return detectNotApplicable
 
+	case webhook_module.HookEventMergeGroup:
+		return matchMergeGroupEvent(ctx, gitRepo, commit, payloadAs[*api.MergeGroupPayload](payload, inputEvent), evt)
+
 	default:
 		log.Warn("unsupported event %q", inputEvent)
 		return detectNotApplicable
 	}
+}
+
+// paths and paths-ignore go beyond GitHub, so a paths-filtered required check can be skipped in the queue as on pull requests
+func matchMergeGroupEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, payload *api.MergeGroupPayload, evt *jobparser.Event) detectResult {
+	acts := evt.Acts()
+	types := optional.FromMapLookup(acts, "types").ValueOrDefault([]string{string(api.HookMergeGroupChecksRequested)})
+	if !slices.ContainsFunc(types, func(val string) bool { return matchActivityType(val, string(payload.Action)) }) {
+		return detectNotApplicable
+	}
+
+	branches := []string{git.RefName(payload.MergeGroup.BaseRef).ShortName()}
+	for cond, values := range acts {
+		switch cond {
+		case "types":
+		case "branches", "branches-ignore":
+			skip := util.Iif(cond == "branches", workflowpattern.Skip, workflowpattern.Filter)
+			if patterns, err := workflowpattern.CompilePatterns(values...); err != nil || skip(patterns, branches) {
+				return detectFilteredOut
+			}
+		case "paths", "paths-ignore":
+			// diff against the target branch, not base_sha: under HEADGREEN a group's checks also stand for the groups ahead of it
+			files, err := commit.GetFilesChangedSinceCommit(ctx, gitRepo, payload.MergeGroup.BaseRef)
+			if err != nil {
+				log.Error("matchMergeGroupEvent: diff %s..%s: %v", payload.MergeGroup.BaseRef, commit.ID.String(), err)
+				return detectNotApplicable
+			}
+			skip := util.Iif(cond == "paths", workflowpattern.Skip, workflowpattern.Filter)
+			if patterns, err := workflowpattern.CompilePatterns(values...); err != nil || skip(patterns, files) {
+				return detectFilteredOut
+			}
+		default:
+			log.Warn("merge group event unsupported condition %q", cond)
+		}
+	}
+	return detectMatched
 }
 
 func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, pushPayload *api.PushPayload, evt *jobparser.Event) detectResult {
@@ -510,29 +550,13 @@ func matchIssuesEvent(issuePayload *api.IssuePayload, evt *jobparser.Event) bool
 			// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#issues
 			// Actions with the same name:
 			// opened, edited, closed, reopened, assigned, unassigned, milestoned, demilestoned
-			// Actions need to be converted:
-			// label_updated -> labeled (when adding) or unlabeled (when removing)
-			// label_cleared -> unlabeled
+			// Actions need to be converted: see toActivityTypes
 			// Unsupported activity types:
 			// deleted, transferred, pinned, unpinned, locked, unlocked
 
-			actions := []string{}
-			switch issuePayload.Action {
-			case api.HookIssueLabelUpdated:
-				if len(issuePayload.Changes.AddedLabels) > 0 {
-					actions = append(actions, "labeled")
-				}
-				if len(issuePayload.Changes.RemovedLabels) > 0 {
-					actions = append(actions, "unlabeled")
-				}
-			case api.HookIssueLabelCleared:
-				actions = append(actions, "unlabeled")
-			default:
-				actions = append(actions, string(issuePayload.Action))
-			}
-
+			actions := toActivityTypes(issuePayload.Action, issuePayload.Changes)
 			for _, val := range vals {
-				if slices.ContainsFunc(actions, glob.MustCompile(val, '/').Match) {
+				if matchActivityType(val, actions...) {
 					matchTimes++
 					break
 				}
@@ -557,25 +581,14 @@ func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit 
 		// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request
 		// Actions with the same name:
 		// opened, edited, closed, reopened, assigned, unassigned, review_requested, review_request_removed, milestoned, demilestoned
-		// Actions need to be converted:
-		// synchronized -> synchronize
-		// label_updated -> labeled
-		// label_cleared -> unlabeled
+		// Actions need to be converted: see toActivityTypes
 		// Unsupported activity types:
-		// converted_to_draft, ready_for_review, locked, unlocked, auto_merge_enabled, auto_merge_disabled, enqueued, dequeued
+		// converted_to_draft, ready_for_review, locked, unlocked, auto_merge_enabled, auto_merge_disabled
 
-		action := prPayload.Action
-		switch action {
-		case api.HookIssueSynchronized:
-			action = "synchronize"
-		case api.HookIssueLabelUpdated:
-			action = "labeled"
-		case api.HookIssueLabelCleared:
-			action = "unlabeled"
-		}
-		log.Trace("matching pull_request %s with %v", action, vals)
+		actions := toActivityTypes(prPayload.Action, prPayload.Changes)
+		log.Trace("matching pull_request %v with %v", actions, vals)
 		for _, val := range vals {
-			if glob.MustCompile(val, '/').Match(string(action)) {
+			if matchActivityType(val, actions...) {
 				activityTypeMatched = true
 				matchTimes++
 				break
@@ -587,7 +600,7 @@ func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit 
 		headCommit = commit
 		err        error
 	)
-	if evt.Name == GithubEventPullRequestTarget && (len(acts["paths"]) > 0 || len(acts["paths-ignore"]) > 0) {
+	if (len(acts["paths"]) > 0 || len(acts["paths-ignore"]) > 0) && commit.ID.String() != prPayload.PullRequest.Head.Sha {
 		headCommit, err = gitRepo.GetCommit(ctx, prPayload.PullRequest.Head.Sha)
 		if err != nil {
 			log.Error("GetCommit [ref: %s]: %v", prPayload.PullRequest.Head.Sha, err)
@@ -678,7 +691,7 @@ func matchIssueCommentEvent(issueCommentPayload *api.IssueCommentPayload, evt *j
 			// NONE
 
 			for _, val := range vals {
-				if glob.MustCompile(val, '/').Match(string(issueCommentPayload.Action)) {
+				if matchActivityType(val, string(issueCommentPayload.Action)) {
 					matchTimes++
 					break
 				}
@@ -718,7 +731,7 @@ func matchPullRequestReviewEvent(prPayload *api.PullRequestPayload, evt *jobpars
 			}
 
 			for _, val := range vals {
-				if slices.ContainsFunc(actions, glob.MustCompile(val, '/').Match) {
+				if matchActivityType(val, actions...) {
 					matchTimes++
 					break
 				}
@@ -758,7 +771,7 @@ func matchPullRequestReviewCommentEvent(prPayload *api.PullRequestPayload, evt *
 			}
 
 			for _, val := range vals {
-				if slices.ContainsFunc(actions, glob.MustCompile(val, '/').Match) {
+				if matchActivityType(val, actions...) {
 					matchTimes++
 					break
 				}
@@ -795,7 +808,7 @@ func matchReleaseEvent(payload *api.ReleasePayload, evt *jobparser.Event) bool {
 				action = "edited"
 			}
 			for _, val := range vals {
-				if glob.MustCompile(val, '/').Match(string(action)) {
+				if matchActivityType(val, string(action)) {
 					matchTimes++
 					break
 				}
@@ -832,7 +845,7 @@ func matchPackageEvent(payload *api.PackagePayload, evt *jobparser.Event) bool {
 				action = "published"
 			}
 			for _, val := range vals {
-				if glob.MustCompile(val, '/').Match(string(action)) {
+				if matchActivityType(val, string(action)) {
 					matchTimes++
 					break
 				}
@@ -857,7 +870,7 @@ func matchWorkflowRunEvent(payload *api.WorkflowRunPayload, evt *jobparser.Event
 		case "types":
 			action := payload.Action
 			for _, val := range vals {
-				if glob.MustCompile(val, '/').Match(action) {
+				if matchActivityType(val, action) {
 					matchTimes++
 					break
 				}
@@ -892,4 +905,35 @@ func matchWorkflowRunEvent(payload *api.WorkflowRunPayload, evt *jobparser.Event
 		}
 	}
 	return matchTimes == len(evt.Acts())
+}
+
+// toActivityTypes returns several types because one label update can both add and remove labels
+func toActivityTypes(action api.HookIssueAction, changes *api.ChangesPayload) []string {
+	switch action {
+	case api.HookIssueSynchronized:
+		return []string{"synchronize"}
+	case api.HookIssueLabelUpdated:
+		var types []string
+		if len(changes.AddedLabels) > 0 {
+			types = append(types, "labeled")
+		}
+		if len(changes.RemovedLabels) > 0 {
+			types = append(types, "unlabeled")
+		}
+		return types
+	case api.HookIssueLabelCleared:
+		return []string{"unlabeled"}
+	default:
+		return []string{string(action)}
+	}
+}
+
+// matchActivityType treats an invalid user-provided pattern as no match instead of panicking
+func matchActivityType(pattern string, actions ...string) bool {
+	g, err := glob.Compile(pattern, '/')
+	if err != nil {
+		log.Debug("invalid activity type pattern %q: %v", pattern, err)
+		return false
+	}
+	return slices.ContainsFunc(actions, g.Match)
 }

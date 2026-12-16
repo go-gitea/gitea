@@ -9,6 +9,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"math/big"
 	rand2 "math/rand/v2"
 	"slices"
@@ -111,16 +112,37 @@ func FastCryptoRandomBytes(length int) []byte {
 	// ChaCha8 is about 20x times faster than system's crypto/rand.
 	// It is suitable for UUIDs, session IDs, etc
 	pool := chaCha8RandPool()
-	chaCha8Rand := pool.Get().(*rand2.ChaCha8) //nolint:forcetypeassert // the pool's New only ever makes *rand2.ChaCha8
+	chaCha8Rand, _ := pool.Get().(*rand2.ChaCha8)
 	defer pool.Put(chaCha8Rand)
 	buf := make([]byte, length)
 	_, _ = chaCha8Rand.Read(buf)
 	return buf
 }
 
+func FastCryptoRandomString(length int, chars string) string {
+	buf := make([]byte, length)
+	limit := int64(len(chars))
+	for i := range buf {
+		num := FastCryptoRandomInt(limit)
+		buf[i] = chars[num]
+	}
+	return string(buf)
+}
+
 func FastCryptoRandomHex(length int) string {
 	buf := FastCryptoRandomBytes(length / 2)
 	return hex.EncodeToString(buf)
+}
+
+func FastCryptoRandomInt[T int | int64](n T) T {
+	pool := chaCha8RandPool()
+	chaCha8Rand, _ := pool.Get().(*rand2.ChaCha8)
+	defer pool.Put(chaCha8Rand)
+	return rand2.New(chaCha8Rand).N(n)
+}
+
+func FastCryptoRand(seed [32]byte) *rand2.Rand {
+	return rand2.New(rand2.NewChaCha8(seed))
 }
 
 // ToLowerASCII returns s with all ASCII letters mapped to their lower case.
@@ -162,6 +184,9 @@ func ToInt64(number any) (int64, error) {
 		value = v
 
 	case uint:
+		if uint64(v) > math.MaxInt64 { // uint is 64-bit on most platforms, so it can overflow int64
+			return 0, fmt.Errorf("unable to convert %v to int64", number)
+		}
 		value = int64(v)
 	case uint8:
 		value = int64(v)
@@ -170,6 +195,9 @@ func ToInt64(number any) (int64, error) {
 	case uint32:
 		value = int64(v)
 	case uint64:
+		if v > math.MaxInt64 {
+			return 0, fmt.Errorf("unable to convert %v to int64", number)
+		}
 		value = int64(v)
 
 	case float32:

@@ -2,6 +2,7 @@
 import {computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch, type ShallowRef} from 'vue';
 import SvgIcon from './SvgIcon.vue';
 import {showErrorToast} from '../modules/toast.ts';
+import {errorMessage} from '../modules/errors.ts';
 import {GET} from '../modules/fetch.ts';
 import {pathEscapeSegments} from '../utils/url.ts';
 import {queryElemChildren} from '../utils/dom.ts';
@@ -17,7 +18,7 @@ type ListItem = {
 
 type SelectedTab = 'branches' | 'tags';
 
-type TabLoadingStates = Record<SelectedTab, '' | 'loading' | 'done'>
+type TabLoadingStates = Record<SelectedTab, '' | 'loading' | 'done'>;
 
 const props = defineProps<{
   elRoot: HTMLElement;
@@ -47,6 +48,7 @@ const textCreateBranch = props.elRoot.getAttribute('data-text-create-branch')!;
 const textCreateRefFrom = props.elRoot.getAttribute('data-text-create-ref-from')!;
 const textNoResults = props.elRoot.getAttribute('data-text-no-results')!;
 const textViewAllBranches = props.elRoot.getAttribute('data-text-view-all-branches')!;
+const textViewCommitGraph = props.elRoot.getAttribute('data-text-view-commit-graph')!;
 const textViewAllTags = props.elRoot.getAttribute('data-text-view-all-tags')!;
 
 const currentRepoDefaultBranch = props.elRoot.getAttribute('data-current-repo-default-branch')!;
@@ -65,6 +67,14 @@ const enableFeed = props.elRoot.getAttribute('data-enable-feed') === 'true';
 
 const searchFieldPlaceholder = computed(() => selectedTab.value === 'branches' ? textFilterBranch : textFilterTag);
 
+const showCreateNewRef = computed(() => {
+  if (!allowCreateNewRef || !searchTerm.value) {
+    return false;
+  }
+  // FIXME: not quite right here, it mixes "branch" and "tag" names
+  return allItems.value.every((item: ListItem) => item.refShortName !== searchTerm.value);
+});
+
 const filteredItems = computed<ListItem[]>(() => {
   const searchTermLower = searchTerm.value.toLowerCase();
   const items = allItems.value.filter((item: ListItem) => {
@@ -74,22 +84,13 @@ const filteredItems = computed<ListItem[]>(() => {
     return item.refShortName.toLowerCase().includes(searchTermLower);
   });
 
-  // TODO: fix this anti-pattern: side-effects-in-computed-properties
-  activeItemIndex.value = !items.length && showCreateNewRef.value ? 0 : -1; // eslint-disable-line vue/no-side-effects-in-computed-properties
+  activeItemIndex.value = !items.length && showCreateNewRef.value ? 0 : -1; // eslint-disable-line vue/no-side-effects-in-computed-properties -- TODO: move this side effect out of the computed
   return items;
 });
 
 const showNoResults = computed(() => {
   if (tabLoadingStates.value[selectedTab.value] !== 'done') return false;
   return !filteredItems.value.length && !showCreateNewRef.value;
-});
-
-const showCreateNewRef = computed(() => {
-  if (!allowCreateNewRef || !searchTerm.value) {
-    return false;
-  }
-  // FIXME: not quite right here, it mixes "branch" and "tag" names
-  return !allItems.value.some((item: ListItem) => item.refShortName === searchTerm.value);
 });
 
 const createNewRefFormActionUrl = computed(() => {
@@ -127,15 +128,15 @@ function selectItem(item: ListItem) {
     currentRefType.value = item.refType;
     currentRefShortName.value = item.refShortName;
     elDropdown.value.closest('form')!.action = refFormActionTemplate
-      .replace('{RepoLink}', currentRepoLink)
-      .replace('{RefType}', pathEscapeSegments(item.refType))
-      .replace('{RefShortName}', pathEscapeSegments(item.refShortName));
+      .replace('{RepoLink}', () => currentRepoLink)
+      .replace('{RefType}', () => pathEscapeSegments(item.refType))
+      .replace('{RefShortName}', () => pathEscapeSegments(item.refShortName));
   } else {
-    window.location.href = refLinkTemplate
-      .replace('{RepoLink}', currentRepoLink)
-      .replace('{RefType}', pathEscapeSegments(item.refType))
-      .replace('{RefShortName}', pathEscapeSegments(item.refShortName))
-      .replace('{TreePath}', pathEscapeSegments(currentTreePath));
+    window.location.assign(refLinkTemplate
+      .replace('{RepoLink}', () => currentRepoLink)
+      .replace('{RefType}', () => pathEscapeSegments(item.refType))
+      .replace('{RefShortName}', () => pathEscapeSegments(item.refShortName))
+      .replace('{TreePath}', () => pathEscapeSegments(currentTreePath)));
   }
 }
 
@@ -174,7 +175,7 @@ function keydown(e: KeyboardEvent) {
       return;
     }
     activeItemIndex.value = nextIndex;
-    getActiveItem()!.scrollIntoView({block: 'nearest'});
+    getActiveItem().scrollIntoView({block: 'nearest'});
   } else if (e.key === 'Enter') {
     e.preventDefault();
     getActiveItem()?.click();
@@ -208,13 +209,13 @@ async function loadTabItems() {
     tabLoadingStates.value = {...tabLoadingStates.value, [tab]: 'done'};
   } catch (e) {
     tabLoadingStates.value = {...tabLoadingStates.value, [tab]: ''};
-    showErrorToast(`Network error when fetching items for ${tab}, error: ${e}`);
+    showErrorToast(`Network error when fetching items for ${tab}, error: ${errorMessage(e)}`);
     console.error(e);
   }
 }
 </script>
 <template>
-  <div class="ui dropdown custom branch-selector-dropdown ellipsis-text-items" ref="elDropdown">
+  <div class="ui dropdown custom branch-selector-dropdown" ref="elDropdown">
     <div tabindex="0" class="ui compact button branch-dropdown-button" @click="menuVisible = !menuVisible">
       <span class="flex-text-block gt-ellipsis">
         <template v-if="dropdownFixedText">{{ dropdownFixedText }}</template>
@@ -241,14 +242,16 @@ async function loadTabItems() {
         </button>
       </div>
       <div class="branch-tag-divider"/>
-      <div class="scrolling menu" ref="elScrollContainer">
+      <div class="scrolling menu flex-items-menu" ref="elScrollContainer">
         <svg-icon name="octicon-rss" symbol-id="svg-symbol-octicon-rss"/>
         <div class="loading-indicator is-loading" v-if="tabLoadingStates[selectedTab] === 'loading'"/>
         <div v-for="(item, index) in filteredItems" :key="item.refShortName" class="item" :class="{selected: item.selected, active: activeItemIndex === index}" @click="selectItem(item)">
-          {{ item.refShortName }}
-          <div class="ui label" v-if="item.refType === 'branch' && item.refShortName === currentRepoDefaultBranch">
-            {{ textDefaultBranchLabel }}
-          </div>
+          <span class="tw-flex-1 gt-ellipsis">
+            {{ item.refShortName }}
+            <span class="ui label" v-if="item.refType === 'branch' && item.refShortName === currentRepoDefaultBranch">
+              {{ textDefaultBranchLabel }}
+            </span>
+          </span>
           <a v-if="enableFeed && selectedTab === 'branches'" role="button" class="rss-icon" target="_blank" @click.stop :href="item.rssFeedLink">
             <!-- creating a lot of Vue component is pretty slow, so we use a static SVG here -->
             <svg width="14" height="14" class="svg octicon-rss"><use href="#svg-symbol-octicon-rss"/></svg>
@@ -277,8 +280,9 @@ async function loadTabItems() {
         {{ textNoResults }}
       </div>
       <template v-if="showViewAllRefsEntry">
-        <div class="divider tw-m-0"/>
+        <div class="divider"/>
         <a v-if="selectedTab === 'branches'" class="item" :href="currentRepoLink + '/branches'">{{ textViewAllBranches }}</a>
+        <a v-if="selectedTab === 'branches'" class="item" :href="currentRepoLink + '/graph'">{{ textViewCommitGraph }}</a>
         <a v-if="selectedTab === 'tags'" class="item" :href="currentRepoLink + '/tags'">{{ textViewAllTags }}</a>
       </template>
     </div>

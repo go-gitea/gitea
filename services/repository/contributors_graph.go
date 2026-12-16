@@ -5,6 +5,7 @@ package repository
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -20,7 +21,6 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/graceful"
-	"gitea.dev/modules/log"
 	api "gitea.dev/modules/structs"
 )
 
@@ -81,16 +81,12 @@ func GetContributorStats(ctx context.Context, cache cache.StringCache, repo *rep
 	// as GetContributorStats is resource intensive we cache the result
 	cacheKey := fmt.Sprintf(contributorStatsCacheKey, repo.FullName(), revision)
 	if !cache.IsExist(cacheKey) {
-		genReady := make(chan struct{})
-
 		// don't start multiple async generations
-		_, run := generateLock.Load(cacheKey)
-		if run {
+		if _, running := generateLock.LoadOrStore(cacheKey, struct{}{}); running {
 			return nil, ErrAwaitGeneration
 		}
 
-		generateLock.Store(cacheKey, struct{}{})
-		// run generation async
+		genReady := make(chan struct{})
 		go generateContributorStats(genReady, cache, cacheKey, repo, revision)
 
 		select {
@@ -103,8 +99,10 @@ func GetContributorStats(ctx context.Context, cache cache.StringCache, repo *rep
 	}
 	// TODO: renew timeout of cache cache.UpdateTimeout(cacheKey, contributorStatsCacheTimeout)
 	var res map[string]*ContributorData
-	if _, cacheErr := cache.GetJSON(cacheKey, &res); cacheErr != nil {
+	if exist, cacheErr := cache.GetJSON(cacheKey, &res); cacheErr != nil {
 		return nil, fmt.Errorf("cached error: %w", cacheErr.ToError())
+	} else if !exist {
+		return nil, ErrAwaitGeneration
 	}
 	return res, nil
 }
@@ -116,70 +114,42 @@ func getExtendedCommitStats(ctx context.Context, repo *git.Repository, revision 
 		return nil, err
 	}
 
-	gitCmd := gitcmd.NewCommand("log", "--shortstat", "--no-merges", "--pretty=format:---%n%aN%n%aE%n%as", "--reverse")
+	// each commit is a "\x00name\x00email\x00date" line, followed by a shortstat line unless the commit is empty
+	gitCmd := gitcmd.NewCommand("log", "--shortstat", "--no-merges", "--pretty=format:%x00%aN%x00%aE%x00%as", "--reverse")
 	// AddOptionFormat("--max-count=%d", limit)
-	gitCmd.AddDynamicArguments(baseCommit.ID.String())
-
-	stdoutReader, stdoutReaderClose := gitCmd.MakeStdoutPipe()
-	defer stdoutReaderClose()
+	gitCmd.AddDynamicArguments(baseCommit.ID.String()).WithRepo(repo)
 
 	var extendedCommitStats []*ExtendedCommitStats
-	err = gitCmd.WithRepo(repo).
-		WithPipelineFunc(func(ctx gitcmd.Context) error {
-			scanner := bufio.NewScanner(stdoutReader)
-
-			for scanner.Scan() {
-				line := strings.TrimSpace(scanner.Text())
-				if line != "---" {
-					continue
-				}
-				scanner.Scan()
-				authorName := strings.TrimSpace(scanner.Text())
-				scanner.Scan()
-				authorEmail := strings.TrimSpace(scanner.Text())
-				scanner.Scan()
-				date := strings.TrimSpace(scanner.Text())
-				scanner.Scan()
-				stats := strings.TrimSpace(scanner.Text())
-				if authorName == "" || authorEmail == "" || date == "" || stats == "" {
-					// FIXME: find a better way to parse the output so that we will handle this properly
-					log.Warn("Something is wrong with git log output, skipping...")
-					log.Warn("authorName: %s,  authorEmail: %s,  date: %s,  stats: %s", authorName, authorEmail, date, stats)
-					continue
-				}
-				//  1 file changed, 1 insertion(+), 1 deletion(-)
-				fields := strings.Split(stats, ",")
-
-				commitStats := api.CommitStats{}
-				for _, field := range fields[1:] {
-					parts := strings.Split(strings.TrimSpace(field), " ")
-					value, contributionType := parts[0], parts[1]
-					amount, _ := strconv.Atoi(value)
-
-					if strings.HasPrefix(contributionType, "insertion") {
-						commitStats.Additions = amount
-					} else {
-						commitStats.Deletions = amount
-					}
-				}
-				commitStats.Total = commitStats.Additions + commitStats.Deletions
-				scanner.Text() // empty line at the end
-
-				res := &ExtendedCommitStats{
-					Author: &api.CommitUser{
-						Identity: api.Identity{
-							Name:  authorName,
-							Email: authorEmail,
-						},
-						Date: date,
-					},
-					Stats: &commitStats,
-				}
-				extendedCommitStats = append(extendedCommitStats, res)
-			}
+	err = gitcmd.RunWithScannerSplit(ctx, gitCmd, bufio.ScanLines, func(_ gitcmd.Context, line []byte) error {
+		if header, ok := bytes.CutPrefix(line, []byte{0}); ok {
+			authorName, rest, _ := strings.Cut(string(header), "\x00")
+			authorEmail, date, _ := strings.Cut(rest, "\x00")
+			extendedCommitStats = append(extendedCommitStats, &ExtendedCommitStats{
+				Author: &api.CommitUser{
+					Identity: api.Identity{Name: strings.TrimSpace(authorName), Email: strings.TrimSpace(authorEmail)},
+					Date:     date,
+				},
+				Stats: &api.CommitStats{},
+			})
 			return nil
-		}).
-		RunWithStderr(ctx)
+		}
+		if len(extendedCommitStats) == 0 {
+			return nil
+		}
+		//  1 file changed, 1 insertion(+), 1 deletion(-)
+		commitStats := extendedCommitStats[len(extendedCommitStats)-1].Stats
+		for _, field := range strings.Split(string(line), ",")[1:] {
+			value, contributionType, _ := strings.Cut(strings.TrimSpace(field), " ")
+			amount, _ := strconv.Atoi(value)
+			if strings.HasPrefix(contributionType, "insertion") {
+				commitStats.Additions = amount
+			} else {
+				commitStats.Deletions = amount
+			}
+		}
+		commitStats.Total = commitStats.Additions + commitStats.Deletions
+		return nil
+	})
 	if err != nil {
 		return nil, fmt.Errorf("ContributorsCommitStats: %w", err)
 	}
@@ -188,6 +158,8 @@ func getExtendedCommitStats(ctx context.Context, repo *git.Repository, revision 
 }
 
 func generateContributorStats(genDone chan struct{}, cache cache.StringCache, cacheKey string, repo *repo_model.Repository, revision string) {
+	defer close(genDone)
+	defer generateLock.Delete(cacheKey)
 	ctx := graceful.GetManager().HammerContext()
 
 	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
@@ -289,8 +261,4 @@ func generateContributorStats(genDone chan struct{}, cache cache.StringCache, ca
 	}
 
 	_ = cache.PutJSON(cacheKey, contributorsCommitStats, contributorStatsCacheTimeout)
-	generateLock.Delete(cacheKey)
-	if genDone != nil {
-		genDone <- struct{}{}
-	}
 }

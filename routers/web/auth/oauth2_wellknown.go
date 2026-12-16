@@ -31,7 +31,6 @@ func OIDCWellKnown(ctx *context.Context) {
 		"introspection_endpoint": oidcBaseUrl + "/login/oauth/introspect",
 		"response_types_supported": []string{
 			"code",
-			"id_token",
 		},
 		"id_token_signing_alg_values_supported": []string{
 			oauth2_provider.DefaultSigningKey.SigningMethod().Alg(),
@@ -61,10 +60,12 @@ func OIDCWellKnown(ctx *context.Context) {
 			"plain",
 			"S256",
 		},
-		"grant_types_supported": []string{
-			"authorization_code",
-			"refresh_token",
-		},
 	}
+	grantTypes := []string{"authorization_code", "refresh_token"}
+	if setting.OAuth2.EnableDeviceFlow {
+		m["device_authorization_endpoint"] = oidcBaseUrl + "/login/oauth/device_authorization"
+		grantTypes = append(grantTypes, "urn:ietf:params:oauth:grant-type:device_code")
+	}
+	m["grant_types_supported"] = grantTypes
 	ctx.JSON(http.StatusOK, m)
 }

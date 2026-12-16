@@ -19,7 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func createConflictingCancellingJob(t *testing.T, concurrencyGroup string, runIndex int64) *actions_model.ActionRunJob {
+func createRunAttempt(t *testing.T, runIndex int64, concurrencyGroup string, status actions_model.Status) (*actions_model.ActionRun, *actions_model.ActionRunAttempt) {
 	t.Helper()
 
 	run := &actions_model.ActionRun{
@@ -29,7 +29,7 @@ func createConflictingCancellingJob(t *testing.T, concurrencyGroup string, runIn
 		WorkflowID:    "test.yml",
 		Index:         runIndex,
 		Ref:           "refs/heads/main",
-		Status:        actions_model.StatusBlocked,
+		Status:        status,
 	}
 	require.NoError(t, db.Insert(t.Context(), run))
 
@@ -38,11 +38,18 @@ func createConflictingCancellingJob(t *testing.T, concurrencyGroup string, runIn
 		RunID:            run.ID,
 		Attempt:          1,
 		TriggerUserID:    run.TriggerUserID,
-		Status:           actions_model.StatusBlocked,
+		Status:           status,
 		ConcurrencyGroup: concurrencyGroup,
 	}
 	require.NoError(t, db.Insert(t.Context(), attempt))
 
+	return run, attempt
+}
+
+func createConflictingCancellingJob(t *testing.T, concurrencyGroup string, runIndex int64) *actions_model.ActionRunJob {
+	t.Helper()
+
+	run, attempt := createRunAttempt(t, runIndex, concurrencyGroup, actions_model.StatusBlocked)
 	job := &actions_model.ActionRunJob{
 		RunID:            run.ID,
 		RunAttemptID:     attempt.ID,
@@ -107,6 +114,70 @@ func TestShouldBlockJobByConcurrency_CancellingJobBlocks(t *testing.T) {
 	assert.True(t, shouldBlock)
 }
 
+func TestShouldBlockJobByConcurrency_OwnAttemptDoesNotBlock(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	const concurrencyGroup = "test-own-attempt-does-not-block"
+	_, attempt := createRunAttempt(t, 9906, concurrencyGroup, actions_model.StatusWaiting)
+	job := &actions_model.ActionRunJob{RunAttemptID: attempt.ID, RepoID: attempt.RepoID, ConcurrencyGroup: concurrencyGroup}
+	shouldBlock, err := shouldBlockJobByConcurrency(t.Context(), job)
+	require.NoError(t, err)
+	assert.False(t, shouldBlock)
+
+	createRunAttempt(t, 9907, concurrencyGroup, actions_model.StatusWaiting)
+	shouldBlock, err = shouldBlockJobByConcurrency(t.Context(), job)
+	require.NoError(t, err)
+	assert.True(t, shouldBlock)
+}
+
+func TestPrepareToStartJobWithConcurrency_ExpandedCallerHoldsGroup(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	const concurrencyGroup = "test-expanded-caller-holds-group"
+	_, callerAttempt := createRunAttempt(t, 9908, "", actions_model.StatusBlocked)
+	caller := &actions_model.ActionRunJob{
+		RunID: callerAttempt.RunID, RunAttemptID: callerAttempt.ID, RepoID: callerAttempt.RepoID, Status: actions_model.StatusBlocked,
+		IsReusableCaller: true, IsExpanded: true, ConcurrencyGroup: concurrencyGroup,
+	}
+	require.NoError(t, db.Insert(t.Context(), caller))
+
+	status, cancelled, err := PrepareToStartJobWithConcurrency(t.Context(), &actions_model.ActionRunJob{
+		RepoID: caller.RepoID, RawConcurrency: concurrencyGroup, IsConcurrencyEvaluated: true, ConcurrencyGroup: concurrencyGroup,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, actions_model.StatusBlocked, status)
+	assert.Empty(t, cancelled)
+}
+
+func TestPrepareToStartWithConcurrency_WaitingJobHoldsGroup(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	const concurrencyGroup = "test-waiting-job-holds-group"
+	_, attempt := createRunAttempt(t, 9905, "", actions_model.StatusWaiting)
+	previousJob := &actions_model.ActionRunJob{
+		RunID: attempt.RunID, RunAttemptID: attempt.ID, RepoID: attempt.RepoID, Status: actions_model.StatusWaiting, ConcurrencyGroup: concurrencyGroup,
+	}
+	require.NoError(t, db.Insert(t.Context(), previousJob))
+
+	newJob := &actions_model.ActionRunJob{RepoID: attempt.RepoID, RawConcurrency: concurrencyGroup, IsConcurrencyEvaluated: true, ConcurrencyGroup: concurrencyGroup}
+	status, cancelled, err := PrepareToStartJobWithConcurrency(t.Context(), newJob)
+	require.NoError(t, err)
+	assert.Equal(t, actions_model.StatusBlocked, status)
+	assert.Empty(t, cancelled)
+
+	status, cancelled, err = PrepareToStartRunWithConcurrency(t.Context(), &actions_model.ActionRunAttempt{RepoID: attempt.RepoID, ConcurrencyGroup: concurrencyGroup})
+	require.NoError(t, err)
+	assert.Equal(t, actions_model.StatusBlocked, status)
+	assert.Empty(t, cancelled)
+
+	newJob.ConcurrencyCancel = true
+	status, cancelled, err = PrepareToStartJobWithConcurrency(t.Context(), newJob)
+	require.NoError(t, err)
+	assert.Equal(t, actions_model.StatusWaiting, status)
+	require.Len(t, cancelled, 1)
+	assert.Equal(t, previousJob.ID, cancelled[0].ID)
+}
+
 func TestShouldBlockRunByConcurrency_CancellingJobBlocks(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 
@@ -141,15 +212,7 @@ func TestStopEndlessTasksSkipsCancelling(t *testing.T) {
 	var seq int64
 	newTaskWithJob := func(status actions_model.Status) *actions_model.ActionTask {
 		seq++
-		run := &actions_model.ActionRun{
-			RepoID: 1, OwnerID: 2, TriggerUserID: 2, WorkflowID: "test.yml",
-			Index: 99500 + seq, Ref: "refs/heads/main", Status: actions_model.StatusRunning,
-		}
-		require.NoError(t, db.Insert(t.Context(), run))
-		attempt := &actions_model.ActionRunAttempt{
-			RepoID: run.RepoID, RunID: run.ID, Attempt: 1, TriggerUserID: run.TriggerUserID, Status: actions_model.StatusRunning,
-		}
-		require.NoError(t, db.Insert(t.Context(), attempt))
+		run, attempt := createRunAttempt(t, 99500+seq, "", actions_model.StatusRunning)
 		job := &actions_model.ActionRunJob{
 			RunID: run.ID, RunAttemptID: attempt.ID, AttemptJobID: 1, RepoID: run.RepoID, OwnerID: run.OwnerID,
 			CommitSHA: "c2d72f548424103f01ee1dc02889c1e2bff816b0", Name: "j", JobID: "j", Status: status,

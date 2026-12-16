@@ -28,11 +28,10 @@ const (
 // Keys render user's SSH/GPG public keys page
 func Keys(ctx *context.Context) {
 	if user_model.IsFeatureDisabledWithLoginType(ctx.Doer, setting.UserFeatureManageSSHKeys, setting.UserFeatureManageGPGKeys) {
-		ctx.NotFound(errors.New("keys setting is not allowed to be changed"))
+		ctx.NotFound()
 		return
 	}
 
-	ctx.Data["Title"] = ctx.Tr("settings.ssh_gpg_keys")
 	ctx.Data["PageIsSettingsKeys"] = true
 	ctx.Data["DisableSSH"] = setting.SSH.Disabled
 	ctx.Data["BuiltinSSH"] = setting.SSH.StartBuiltinServer
@@ -45,8 +44,8 @@ func Keys(ctx *context.Context) {
 
 // KeysPost response for change user's SSH/GPG keys
 func KeysPost(ctx *context.Context) {
+	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action cannot just show a JSON error: GPG errors must reveal signing instructions and a signature input.
 	form := web.GetForm[*forms.AddKeyForm](ctx)
-	ctx.Data["Title"] = ctx.Tr("settings_title")
 	ctx.Data["PageIsSettingsKeys"] = true
 	ctx.Data["DisableSSH"] = setting.SSH.Disabled
 	ctx.Data["BuiltinSSH"] = setting.SSH.StartBuiltinServer
@@ -80,7 +79,7 @@ func KeysPost(ctx *context.Context) {
 				ctx.Data["Err_Content"] = true
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.ssh_principal_been_used"), tplSettingsKeys, &form)
 			default:
-				ctx.ServerError("AddPrincipalKey", err)
+				ctx.ServerErrorAuto(err)
 			}
 			return
 		}
@@ -91,7 +90,7 @@ func KeysPost(ctx *context.Context) {
 		ctx.Redirect(setting.AppSubURL + "/user/settings/keys")
 	case "gpg":
 		if user_model.IsFeatureDisabledWithLoginType(ctx.Doer, setting.UserFeatureManageGPGKeys) {
-			ctx.NotFound(errors.New("gpg keys setting is not allowed to be visited"))
+			ctx.NotFound()
 			return
 		}
 
@@ -133,7 +132,7 @@ func KeysPost(ctx *context.Context) {
 				ctx.Data["PaddedKeyID"] = asymkey_model.PaddedKeyID(keyID)
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.gpg_no_key_email_found"), tplSettingsKeys, &form)
 			default:
-				ctx.ServerError("AddPublicKey", err)
+				ctx.ServerErrorAuto(err)
 			}
 			return
 		}
@@ -170,7 +169,7 @@ func KeysPost(ctx *context.Context) {
 				ctx.Data["PaddedKeyID"] = asymkey_model.PaddedKeyID(keyID)
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.gpg_invalid_token_signature"), tplSettingsKeys, &form)
 			default:
-				ctx.ServerError("VerifyGPG", err)
+				ctx.ServerErrorAuto(err)
 			}
 			return
 		}
@@ -178,7 +177,7 @@ func KeysPost(ctx *context.Context) {
 		ctx.Redirect(setting.AppSubURL + "/user/settings/keys")
 	case "ssh":
 		if user_model.IsFeatureDisabledWithLoginType(ctx.Doer, setting.UserFeatureManageSSHKeys) {
-			ctx.NotFound(errors.New("ssh keys setting is not allowed to be visited"))
+			ctx.NotFound()
 			return
 		}
 
@@ -215,7 +214,7 @@ func KeysPost(ctx *context.Context) {
 				ctx.Flash.Info(ctx.Tr("form.unable_verify_ssh_key"))
 				ctx.Redirect(setting.AppSubURL + "/user/settings/keys")
 			default:
-				ctx.ServerError("AddPublicKey", err)
+				ctx.ServerErrorAuto(err)
 			}
 			return
 		}
@@ -226,7 +225,7 @@ func KeysPost(ctx *context.Context) {
 		ctx.Redirect(setting.AppSubURL + "/user/settings/keys")
 	case "verify_ssh":
 		if user_model.IsFeatureDisabledWithLoginType(ctx.Doer, setting.UserFeatureManageSSHKeys) {
-			ctx.NotFound(errors.New("ssh keys setting is not allowed to be visited"))
+			ctx.NotFound()
 			return
 		}
 
@@ -247,7 +246,7 @@ func KeysPost(ctx *context.Context) {
 				ctx.Data["Fingerprint"] = errInvalidTokenSignature.Fingerprint
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.ssh_invalid_token_signature"), tplSettingsKeys, &form)
 			default:
-				ctx.ServerError("VerifySSH", err)
+				ctx.ServerErrorAuto(err)
 			}
 			return
 		}
@@ -270,7 +269,7 @@ func DeleteKey(ctx *context.Context) {
 		}
 		key, err := asymkey_model.GetGPGKeyForUserByID(ctx, ctx.Doer.ID, ctx.FormInt64("id"))
 		if err != nil && !asymkey_model.IsErrGPGKeyNotExist(err) {
-			ctx.ServerError("GetGPGKeyForUserByID", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		if err := asymkey_model.DeleteGPGKey(ctx, ctx.Doer, ctx.FormInt64("id")); err != nil {
@@ -290,7 +289,7 @@ func DeleteKey(ctx *context.Context) {
 		keyID := ctx.FormInt64("id")
 		external, err := asymkey_model.PublicKeyIsExternallyManaged(ctx, keyID)
 		if err != nil {
-			ctx.ServerError("sshKeysExternalManaged", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		if external {
@@ -316,19 +315,20 @@ func DeleteKey(ctx *context.Context) {
 }
 
 func loadKeysData(ctx *context.Context) {
+	ctx.Data["Title"] = ctx.Tr("settings.ssh_gpg_keys")
 	keys, err := db.Find[asymkey_model.PublicKey](ctx, asymkey_model.FindPublicKeyOptions{
 		OwnerID:    ctx.Doer.ID,
 		NotKeytype: asymkey_model.KeyTypePrincipal,
 	})
 	if err != nil {
-		ctx.ServerError("ListPublicKeys", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["Keys"] = keys
 
 	externalKeys, err := asymkey_model.PublicKeysAreExternallyManaged(ctx, keys)
 	if err != nil {
-		ctx.ServerError("ListPublicKeys", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["ExternalKeys"] = externalKeys
@@ -338,11 +338,11 @@ func loadKeysData(ctx *context.Context) {
 		OwnerID:     ctx.Doer.ID,
 	})
 	if err != nil {
-		ctx.ServerError("ListGPGKeys", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if err := asymkey_model.GPGKeyList(gpgkeys).LoadSubKeys(ctx); err != nil {
-		ctx.ServerError("LoadSubKeys", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["GPGKeys"] = gpgkeys
@@ -357,7 +357,7 @@ func loadKeysData(ctx *context.Context) {
 		KeyTypes:    []asymkey_model.KeyType{asymkey_model.KeyTypePrincipal},
 	})
 	if err != nil {
-		ctx.ServerError("ListPrincipalKeys", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["Principals"] = principals

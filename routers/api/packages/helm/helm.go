@@ -13,6 +13,7 @@ import (
 	"time"
 
 	packages_model "gitea.dev/models/packages"
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/optional"
 	packages_module "gitea.dev/modules/packages"
@@ -48,7 +49,7 @@ func Index(ctx *context.Context) {
 		return
 	}
 
-	baseURL := setting.AppURL + "api/packages/" + url.PathEscape(ctx.Package.Owner.Name) + "/helm"
+	baseURL := httplib.GuessCurrentAppURL(ctx) + "api/packages/" + url.PathEscape(ctx.Package.Owner.Name) + "/helm"
 
 	type ChartVersion struct {
 		helm_module.Metadata `yaml:",inline"`

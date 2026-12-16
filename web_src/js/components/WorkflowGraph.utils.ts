@@ -1,3 +1,4 @@
+import {cutString} from '../utils/string.ts';
 import type {ActionsJob, ActionsStatus} from '../modules/gitea-actions.ts';
 
 export type GraphNodeType = 'job' | 'matrix' | 'group';
@@ -89,10 +90,7 @@ function graphIdForJob(job: ActionsJob): string {
 
 // matrix legs are named `<job name> (<combination>)`; a workflow-provided `name:` may not be
 function matrixLabel(matrixJobs: ActionsJob[], jobId: string): string {
-  const prefixes = new Set(matrixJobs.map((job) => {
-    const idx = job.name.indexOf(' (');
-    return idx === -1 ? '' : job.name.slice(0, idx).trim();
-  }));
+  const prefixes = new Set(matrixJobs.map((job) => cutString(job.name, ' (')[0].trim()));
   const [prefix] = prefixes;
   return prefixes.size === 1 && prefix ? prefix : jobId;
 }
@@ -520,20 +518,15 @@ function buildRoutedEdges(
   return {routedEdges, sharedSegments: []};
 }
 
-export function createWorkflowGraphModel(
-  jobs: ActionsJob[],
-  expandedMatrixNodeIds: ReadonlySet<string> = new Set(),
-  partialOptions: Partial<WorkflowGraphLayoutOptions> = {},
-): WorkflowGraphModel {
-  const options = {...defaultLayoutOptions, ...partialOptions};
-  const {nodes, edges} = buildVisualGraph(jobs, expandedMatrixNodeIds, options);
+export function createWorkflowGraphModel(jobs: ActionsJob[], expandedMatrixNodeIds: ReadonlySet<string> = new Set()): WorkflowGraphModel {
+  const {nodes, edges} = buildVisualGraph(jobs, expandedMatrixNodeIds, defaultLayoutOptions);
   const nodesById = new Map(nodes.map((n) => [n.id, n]));
   const adjacency = buildNodeAdjacency(edges);
   assignNodeLevels(nodes, adjacency);
-  assignNodeCoordinates(nodesById, nodes, adjacency, options);
-  return {nodes, edges, ...buildRoutedEdges(nodesById, edges, options), adjacency};
+  assignNodeCoordinates(nodesById, nodes, adjacency, defaultLayoutOptions);
+  return {nodes, edges, ...buildRoutedEdges(nodesById, edges, defaultLayoutOptions), adjacency};
 }
 
-export function getWorkflowGraphLayoutOptions(partialOptions: Partial<WorkflowGraphLayoutOptions> = {}): WorkflowGraphLayoutOptions {
-  return {...defaultLayoutOptions, ...partialOptions};
+export function getWorkflowGraphLayoutOptions(): WorkflowGraphLayoutOptions {
+  return {...defaultLayoutOptions};
 }

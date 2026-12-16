@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	packages_model "gitea.dev/models/packages"
 	"gitea.dev/modules/globallock"
@@ -44,10 +45,9 @@ const (
 	contentTypeXML    = "text/xml"
 )
 
-var (
-	errInvalidParameters = errors.New("request parameters are invalid")
-	illegalCharacters    = regexp.MustCompile(`[\\/:"<>|?*]`)
-)
+var illegalCharacters = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`[\\/:"<>|?*]`)
+})
 
 func apiError(ctx *context.Context, status int, obj any) {
 	message := helper.ProcessErrorForUser(ctx, status, obj)
@@ -68,7 +68,7 @@ func ProvidePackageFileHeader(ctx *context.Context) {
 func handlePackageFile(ctx *context.Context, serveContent bool) {
 	params, err := extractPathParameters(ctx)
 	if err != nil {
-		apiError(ctx, http.StatusBadRequest, err)
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 
@@ -461,7 +461,7 @@ func extractPathParameters(ctx *context.Context) (parameters, error) {
 
 	parts = parts[:len(parts)-1]
 	if len(parts) == 0 {
-		return p, errInvalidParameters
+		return p, util.NewNotExistErrorf("path not found")
 	}
 
 	p.Version = parts[len(parts)-1]
@@ -471,19 +471,19 @@ func extractPathParameters(ctx *context.Context) (parameters, error) {
 		parts = parts[:len(parts)-1]
 	}
 
-	if illegalCharacters.MatchString(p.Version) {
-		return p, errInvalidParameters
+	if illegalCharacters().MatchString(p.Version) {
+		return p, util.NewInvalidArgumentErrorf("version contains illegal characters")
 	}
 
 	if len(parts) < 2 {
-		return p, errInvalidParameters
+		return p, util.NewNotExistErrorf("path not found")
 	}
 
 	p.ArtifactID = parts[len(parts)-1]
 	p.GroupID = strings.Join(parts[:len(parts)-1], ".")
 
-	if illegalCharacters.MatchString(p.GroupID) || illegalCharacters.MatchString(p.ArtifactID) {
-		return p, errInvalidParameters
+	if illegalCharacters().MatchString(p.GroupID) || illegalCharacters().MatchString(p.ArtifactID) {
+		return p, util.NewInvalidArgumentErrorf("group id or artifact id contains illegal characters")
 	}
 
 	return p, nil

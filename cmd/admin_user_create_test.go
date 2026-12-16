@@ -5,13 +5,18 @@ package cmd
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -71,6 +76,23 @@ func TestAdminUserCreate(t *testing.T) {
 		}
 		assert.NoError(t, changeType("User"))
 		assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "u"}).IsIndividual())
+	})
+
+	t.Run("PasswordFile", func(t *testing.T) {
+		reset()
+		passwordFile := filepath.Join(t.TempDir(), "password")
+		require.NoError(t, os.WriteFile(passwordFile, []byte("foobar \r\n"), 0o600))
+
+		require.NoError(t, createUser("u", "--password-file", passwordFile))
+		u := unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "u"})
+		assert.True(t, u.ValidatePassword("foobar "), "only trailing newlines should be trimmed")
+
+		reset()
+		assert.ErrorContains(t, createUser("u", "--user-type", "bot", "--password-file", passwordFile), "can only be set for user accounts")
+		assert.ErrorContains(t, createUser("u", "--password", "foobar", "--password-file", passwordFile), "cannot set both")
+		assert.ErrorContains(t, createUser("u", "--password-file", passwordFile, "--random-password"), "cannot set both")
+		assert.ErrorContains(t, createUser("u", "--password-file", filepath.Join(t.TempDir(), "missing")), "no such file")
+		assert.Equal(t, 0, unittest.GetCount(t, &user_model.User{}))
 	})
 
 	t.Run("AccessToken", func(t *testing.T) {
@@ -138,5 +160,17 @@ func TestAdminUserCreate(t *testing.T) {
 		assert.NoError(t, createUser("u-FullNameEmpty", "--random-password", "--fullname", ""))
 		u := unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "u-fullnameempty"})
 		assert.Empty(t, u.FullName)
+	})
+
+	t.Run("AuditEvents", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
+		reset()
+		require.NoError(t, db.TruncateBeans(t.Context(), &audit_model.Event{}))
+
+		require.NoError(t, createUser("u", "--random-password", "--access-token"))
+		require.NoError(t, newUserGenerateAccessTokenCommand().Run(t.Context(), []string{"generate-access-token", "--username", "u", "--token-name", "cli-token", "--scopes", "read:user", "--raw"}))
+
+		unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.UserCreate, ScopeName: "u"})
+		unittest.AssertCount(t, &audit_model.Event{Action: audit_model.UserAccessTokenAdd, ScopeName: "u"}, 2)
 	})
 }
