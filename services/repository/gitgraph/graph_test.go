@@ -39,6 +39,26 @@ func BenchmarkGetCommitGraph(b *testing.B) {
 	}
 }
 
+func TestCommitGraphCount(t *testing.T) {
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+		{Ref: "refs/heads/main"},
+		{Ref: "refs/tags/v1"},
+		{Ref: "refs/pull/1/head", Parent: ":1"},
+	})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+
+	graph, err := GetCommitGraph(t.Context(), gitRepo, 1, 0, false, nil, nil)
+	require.NoError(t, err)
+	require.Len(t, graph.Commits, 2)
+
+	count, err := git.BranchAndTagCommitsCount(t.Context(), repo)
+	require.NoError(t, err)
+	assert.Equal(t, int64(len(graph.Commits)), count)
+}
+
 func TestGetCommitGraphFilesAreLiteral(t *testing.T) {
 	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
 		{Ref: "refs/heads/main", Files: []git.FastImportFile{{Path: "a.txt", Content: "a\n"}}},

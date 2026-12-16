@@ -304,13 +304,13 @@ func (r *Repository) CanCreateIssueDependencies(ctx context.Context, user *user_
 }
 
 // GetCommitGraphsCount returns cached commit count for current view
-func (r *Repository) GetCommitGraphsCount(ctx context.Context, hidePRRefs bool, refs, files []string) (int64, error) {
+func (r *Repository) GetCommitGraphsCount(ctx context.Context, refs, files []string) (int64, error) {
 	refFileKey := strings.Join(refs, "\x00") + "\x00\x00" + strings.Join(files, "\x00")
 	refFileKey = base.EncodeSha256(refFileKey)
-	cacheKey := cache.SafeCacheKey(fmt.Sprintf("git-commits-graph-count:%d:%v", r.Repository.ID, hidePRRefs), refFileKey)
+	cacheKey := cache.SafeCacheKey(fmt.Sprintf("git-commits-graph-count:%d", r.Repository.ID), refFileKey)
 	return cache.GetInt64(cacheKey, func() (int64, error) {
 		if len(refs) == 0 {
-			return git.AllCommitsCount(ctx, r.Repository, hidePRRefs, files...)
+			return git.BranchAndTagCommitsCount(ctx, r.Repository, files...)
 		}
 		return git.CommitsCount(ctx, r.Repository,
 			git.CommitsCountOptions{
