@@ -116,7 +116,11 @@ func SettingsProtectedBranch(c *context.Context) {
 	maps.DeleteFunc(queueMethods, func(style repo_model.MergeStyle, _label string) bool { return !prConfig.IsMergeStyleAllowed(style) })
 	c.Data["MergeQueueMethods"] = queueMethods
 	c.Data["MergeQueueBranchPrefix"] = setting.Repository.PullRequest.MergeQueueBranchPrefix
-	contexts, _ := git_model.FindRepoRecentCommitStatusContexts(c, c.Repo.Repository.ID, 7*24*time.Hour) // Find last week status check contexts
+	contexts, err := git_model.FindRepoRecentCommitStatusContexts(c, c.Repo.Repository.ID, 7*24*time.Hour) // Find last week status check contexts
+	if err != nil {
+		c.ServerErrorAuto(err)
+		return
+	}
 	c.Data["recent_status_checks"] = contexts
 
 	if c.Repo.Owner.IsOrganization() {

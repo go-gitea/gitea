@@ -154,13 +154,19 @@ type SearchCommitsOptions struct {
 	All                 bool
 }
 
+const maxSearchCommitsTerms = 64
+
 // NewSearchCommitsOptions construct a SearchCommitsOption from a space-delimited search string
 func NewSearchCommitsOptions(searchString string, forAllRefs bool) SearchCommitsOptions {
 	var keywords, authors, committers []string
 	var after, before string
 
+	termCount := 0
 	fields := strings.FieldsSeq(searchString)
 	for k := range fields {
+		if termCount++; termCount > maxSearchCommitsTerms {
+			break
+		}
 		switch {
 		case strings.HasPrefix(k, "author:"):
 			authors = append(authors, strings.TrimPrefix(k, "author:"))

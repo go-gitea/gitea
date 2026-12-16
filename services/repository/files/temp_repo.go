@@ -116,7 +116,7 @@ func (t *TemporaryUploadRepository) RefreshIndex(ctx context.Context) error {
 // LsFiles checks if the given filename arguments are in the index
 func (t *TemporaryUploadRepository) LsFiles(ctx context.Context, filenames ...string) ([]string, error) {
 	stdOut := new(bytes.Buffer)
-	if err := gitcmd.NewCommand("ls-files", "-z").AddDashesAndList(filenames...).
+	if err := gitcmd.NewCommand("ls-files", "-z").AddDashesAndLiteralPaths(filenames...).
 		WithRepo(t.gitRepo).
 		WithStdoutBuffer(stdOut).
 		RunWithStderr(ctx); err != nil {
@@ -133,7 +133,7 @@ func (t *TemporaryUploadRepository) LsFiles(ctx context.Context, filenames ...st
 
 func (t *TemporaryUploadRepository) RemoveRecursivelyFromIndex(ctx context.Context, path string) error {
 	_, _, err := gitcmd.NewCommand("rm", "--cached", "-r").
-		AddDynamicArguments(path).
+		AddDashesAndLiteralPaths(path).
 		WithRepo(t.gitRepo).
 		RunStdBytes(ctx)
 	return err
@@ -334,9 +334,10 @@ func (t *TemporaryUploadRepository) Push(ctx context.Context, doer *user_model.U
 	// Because calls hooks we need to pass in the environment
 	env := repo_module.PushingEnvironment(doer, t.repo)
 	if err := git.PushFromLocal(ctx, t.basePath, t.repo, git.PushOptions{
-		Branch: strings.TrimSpace(commitHash) + ":" + git.BranchPrefix + strings.TrimSpace(branch),
-		Env:    env,
-		Force:  force,
+		FromCommit: strings.TrimSpace(commitHash),
+		ToRefName:  git.BranchPrefix + strings.TrimSpace(branch),
+		Env:        env,
+		Force:      force,
 	}); err != nil {
 		if git.IsErrPushOutOfDate(err) {
 			return err

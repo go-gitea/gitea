@@ -427,7 +427,7 @@ type TestPullRequestOptions struct {
 	RepoID      int64
 	Doer        *user_model.User
 	Branch      string
-	IsSync      bool // True means it's a pull request synchronization, false means it's triggered for pull request merging or updating
+	IsSync      bool // true: synchronize the pull requests from the pushed branch; false: only re-check the ones targeting the branch
 	IsForcePush bool
 	OldCommitID string
 	NewCommitID string
@@ -445,13 +445,19 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 			log.Error("GetRepositoryByID: %v", err)
 			return
 		}
-		// GetUnmergedPullRequestsByHeadInfo() only return open and unmerged PR.
-		headBranchPRs, err := issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, opts.RepoID, opts.Branch)
-		if err != nil {
-			log.Error("Find pull requests [head_repo_id: %d, head_branch: %s]: %v", opts.RepoID, opts.Branch, err)
-			return
+		// left to the sync task of the push: a conflict check without the sync could make them mergeable too early
+		var headBranchPRs issues_model.PullRequestList
+		if opts.IsSync {
+			// GetUnmergedPullRequestsByHeadInfo() only return open and unmerged PR.
+			headBranchPRs, err = issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, opts.RepoID, opts.Branch)
+			if err != nil {
+				log.Error("Find pull requests [head_repo_id: %d, head_branch: %s]: %v", opts.RepoID, opts.Branch, err)
+				return
+			}
 		}
 
+		releasePRLocks := make([]globallock.ReleaseFunc, 0, len(headBranchPRs))
+		checkingPRIDs := make([]int64, 0, len(headBranchPRs))
 		for _, pr := range headBranchPRs {
 			log.Trace("Updating PR[%d]: composing new test task", pr.ID)
 			pr.HeadRepo = repo // avoid loading again
@@ -472,9 +478,18 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 			} else if commentCreated {
 				notify_service.PullRequestPushCommits(ctx, opts.Doer, pr, comment)
 			}
-			// The caller can be in a goroutine or a "push queue", "conflict check" can be time-consuming,
-			// and the concurrency should be limited, so the conflict check will be done in another queue
-			StartPullRequestCheckImmediately(ctx, pr)
+
+			// held until the pull request is synchronized: the conflict check takes this lock, so the pull request
+			// can't become mergeable before stale approvals are dismissed and the status checks of the new head are created
+			release, err := globallock.Lock(ctx, getPullWorkingLockKey(pr.ID))
+			if err != nil {
+				log.Error("Lock %-v: %v", pr, err) // still checked after the sync, or its conflict status would stay stale
+			} else {
+				releasePRLocks = append(releasePRLocks, release)
+			}
+			if markPullRequestStatusAsChecking(ctx, pr) {
+				checkingPRIDs = append(checkingPRIDs, pr.ID)
+			}
 		}
 
 		if opts.IsSync {
@@ -500,20 +515,8 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 							}
 						}
 						if changed {
-							// Mark old reviews as stale if diff to mergebase has changed
-							if err := issues_model.MarkReviewsAsStale(ctx, pr.IssueID); err != nil {
+							if err := MarkReviewsAsStale(ctx, opts.Doer, pr); err != nil {
 								log.Error("MarkReviewsAsStale: %v", err)
-							}
-
-							// dismiss all approval reviews if protected branch rule item enabled.
-							pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
-							if err != nil {
-								log.Error("GetFirstMatchProtectedBranchRule: %v", err)
-							}
-							if pb != nil && pb.DismissStaleApprovals {
-								if err := DismissApprovalReviews(ctx, opts.Doer, pr); err != nil {
-									log.Error("DismissApprovalReviews: %v", err)
-								}
 							}
 						}
 						if err := issues_model.MarkReviewsAsNotStale(ctx, pr.IssueID, opts.NewCommitID); err != nil {
@@ -537,6 +540,15 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 					notify_service.PullRequestSynchronized(ctx, opts.Doer, pr, opts.OldCommitID, opts.NewCommitID)
 				}
 			}
+		}
+
+		for _, release := range releasePRLocks {
+			release()
+		}
+		// The caller can be in a goroutine or a "push queue", "conflict check" can be time-consuming,
+		// and the concurrency should be limited, so the conflict check will be done in another queue
+		for _, prID := range checkingPRIDs {
+			AddPullRequestToCheckQueue(prID)
 		}
 
 		log.Trace("AddTestPullRequestTask [base_repo_id: %d, base_branch: %s]: finding pull requests", opts.RepoID, opts.Branch)
@@ -605,7 +617,7 @@ func checkIfHeadContentChanged(ctx context.Context, repo git.RepositoryFacade, b
 		if !git.DefaultFeatures().SupportGitMergeTree {
 			var diffs [2]string
 			for i, commitID := range commitIDs {
-				stdout, _, err := gitcmd.NewCommand("diff-tree", "-r").AddDynamicArguments(mergeBases[i], commitID).WithRepo(repo).RunStdString(ctx)
+				stdout, _, err := gitcmd.NewCommand("diff-tree", "-r", "--ignore-submodules=none").AddDynamicArguments(mergeBases[i], commitID).WithRepo(repo).RunStdString(ctx)
 				if err != nil {
 					return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
 				}
@@ -621,7 +633,7 @@ func checkIfHeadContentChanged(ctx context.Context, repo git.RepositoryFacade, b
 		}
 		treeHash = mergedTree
 	}
-	err := gitcmd.NewCommand("diff-tree", "--quiet").AddDynamicArguments(treeHash, newCommitID).WithRepo(repo).RunWithStderr(ctx)
+	err := gitcmd.NewCommand("diff-tree", "--quiet", "--ignore-submodules=none").AddDynamicArguments(treeHash, newCommitID).WithRepo(repo).RunWithStderr(ctx) // The base branch's .gitmodules can hide submodule changes.
 	switch {
 	case err == nil:
 		return false, nil
