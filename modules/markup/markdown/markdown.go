@@ -20,6 +20,7 @@ import (
 	"gitea.dev/modules/markup/common"
 	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/markup/markdown/math"
+	"gitea.dev/modules/panicx"
 	"gitea.dev/modules/setting"
 	giteautil "gitea.dev/modules/util"
 
@@ -177,14 +178,10 @@ func render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error 
 
 	// FIXME: should we include a timeout to abort the renderer if it takes too long?
 	defer func() {
-		err := recover()
-		if err == nil {
-			return
+		if panicx.GuardRecovered(recover(), "panic in markdown render") != nil {
+			escapedHTML := template.HTMLEscapeString(giteautil.UnsafeBytesToString(buf))
+			_, _ = output.Write(giteautil.UnsafeStringToBytes(escapedHTML))
 		}
-
-		log.Error("Panic in markdown: %v\n%s", err, log.Stack(2))
-		escapedHTML := template.HTMLEscapeString(giteautil.UnsafeBytesToString(buf))
-		_, _ = output.Write(giteautil.UnsafeStringToBytes(escapedHTML))
 	}()
 
 	pc := newParserContext(ctx)
