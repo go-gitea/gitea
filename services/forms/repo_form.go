@@ -108,9 +108,9 @@ type RepoSettingForm struct {
 	EnableInternalTracker                 bool
 	EnableExternalTracker                 bool
 	ExternalTrackerURL                    string `binding:"TrimSpace"`
-	TrackerURLFormat                      string `binding:"TrimSpace"`
+	TrackerURLFormat                      string `binding:"TrimSpace;MaxSize(255)" locale:"repo.settings.tracker_url_format"`
 	TrackerIssueStyle                     string
-	ExternalTrackerRegexpPattern          string `binding:"TrimSpace"`
+	ExternalTrackerRegexpPattern          string `binding:"TrimSpace;MaxSize(255)" locale:"repo.settings.tracker_issue_style.regexp_pattern"`
 	EnableCloseIssuesViaCommitInAnyBranch bool
 
 	EnableProjects bool

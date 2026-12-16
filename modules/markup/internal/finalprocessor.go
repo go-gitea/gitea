@@ -7,7 +7,33 @@ import (
 	"bytes"
 	"html/template"
 	"io"
+
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 )
+
+// ErrRenderedContentTooLarge is a 422 and not a 413, it is the response that is too large and not the request
+var ErrRenderedContentTooLarge = util.ErrorWrapTranslatable(util.ErrorWrap(util.ErrUnprocessableContent, "rendered content too large"), "repo.file_too_large")
+
+func MaxRenderedContentSize() int64 {
+	return setting.UI.MaxDisplayFileSize * 3
+}
+
+type LimitWriter struct {
+	Writer   io.Writer
+	size     int64
+	exceeded bool
+}
+
+func (w *LimitWriter) Write(data []byte) (int, error) {
+	if w.exceeded || int64(len(data)) > MaxRenderedContentSize()-w.size {
+		w.exceeded = true
+		return 0, ErrRenderedContentTooLarge
+	}
+	n, err := w.Writer.Write(data)
+	w.size += int64(n)
+	return n, err
+}
 
 type finalProcessor struct {
 	renderInternal *RenderInternal
@@ -18,8 +44,10 @@ type finalProcessor struct {
 }
 
 func (p *finalProcessor) Write(data []byte) (int, error) {
-	p.buf.Write(data)
-	return len(data), nil
+	if int64(p.buf.Len()+len(data)) > MaxRenderedContentSize() {
+		return 0, ErrRenderedContentTooLarge
+	}
+	return p.buf.Write(data)
 }
 
 func (p *finalProcessor) Close() error {
