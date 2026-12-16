@@ -75,7 +75,7 @@ func (repo *Repository) ReadTreeToTemporaryIndex(ctx context.Context, treeish st
 
 // LsFiles checks if the given filenames are in the index
 func (repo *Repository) LsFiles(ctx context.Context, filenames ...string) ([]string, error) {
-	cmd := gitcmd.NewCommand("ls-files", "-z").AddDashesAndList(filenames...)
+	cmd := gitcmd.NewCommand("ls-files", "-z").AddDashesAndLiteralPaths(filenames...)
 	res, _, err := cmd.WithRepo(repo).RunStdBytes(ctx)
 	if err != nil {
 		return nil, err
