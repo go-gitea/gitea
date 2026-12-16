@@ -64,6 +64,7 @@ type PullRequest struct {
 	// Whether the pull request can be merged
 	Mergeable bool `json:"mergeable"`
 	// The merge check status of the pull request
+	// enum: ["merged","checking","conflict","error","empty","no_conflict"]
 	MergeCheckStatus string `json:"merge_check_status"`
 	// The scheduled auto merge, null if the pull request is not scheduled to auto merge
 	AutoMerge *PullRequestAutoMerge `json:"auto_merge"`

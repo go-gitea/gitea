@@ -33172,6 +33172,14 @@
         "merge_check_status": {
           "description": "The merge check status of the pull request",
           "type": "string",
+          "enum": [
+            "merged",
+            "checking",
+            "conflict",
+            "error",
+            "empty",
+            "no_conflict"
+          ],
           "x-go-name": "MergeCheckStatus"
         },
         "merge_commit_sha": {
