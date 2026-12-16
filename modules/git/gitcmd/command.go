@@ -612,8 +612,10 @@ func RunWithScannerSplit(ctx context.Context, cmd *Command, split bufio.SplitFun
 		scanner := bufio.NewScanner(stdoutReader)
 		scanner.Split(split)
 		for scanner.Scan() {
-			if err := f(ctx, scanner.Bytes()); err != nil || ctx.Err() != nil {
-				return err
+			if err := f(ctx, scanner.Bytes()); err != nil {
+				return ctx.CancelPipeline(err)
+			} else if ctx.Err() != nil {
+				return nil
 			}
 		}
 		if err := scanner.Err(); err != nil {

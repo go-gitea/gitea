@@ -94,9 +94,12 @@ func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *g
 		return "", nil, nil
 	}
 
-	entries, _, err := tree.ListEntriesRecursiveFast(ctx, gitRepo)
+	entries, truncated, err := tree.ListEntriesRecursiveFast(ctx, gitRepo)
 	if err != nil {
 		return "", nil, err
+	}
+	if truncated {
+		return "", nil, util.ErrorWrap(util.ErrUnprocessableContent, "too many entries in workflow directory %q", workflowDir)
 	}
 
 	ret := make(git.Entries, 0, len(entries))
