@@ -61,6 +61,7 @@ func TestMirrorLFSRequiresRepoAssociation(t *testing.T) {
 	lfsStorage, err := storage.NewLocalStorage(t.Context(), &setting.Storage{Path: t.TempDir()})
 	require.NoError(t, err)
 	defer test.MockVariableValue(&storage.LFS, lfsStorage)()
+	// the content store has an object that only repository 1 is linked to, repository 2 has a pointer file for it
 	const content = "LFS test content"
 	pointer, err := lfs.GeneratePointer(strings.NewReader(content))
 	require.NoError(t, err)
@@ -81,13 +82,23 @@ func TestMirrorLFSRequiresRepoAssociation(t *testing.T) {
 	remoteURL := &url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(remoteDir), "/")}
 	client, err := lfs.NewClientFromEndpoint(remoteURL.String(), "", nil)
 	require.NoError(t, err)
+	repo2 := &repo_model.Repository{ID: 2, DefaultBranch: "main"}
+
+	// a push mirror does not push it
 	require.NoError(t, pushAllLFSObjects(t.Context(), 2, gitRepo, client))
 	require.NoDirExists(t, filepath.Join(remoteDir, "lfs"))
 
+	// a pull mirror does not link it when the remote has other content
 	require.NoError(t, client.Upload(t.Context(), []lfs.Pointer{pointer}, func(lfs.Pointer, error) (io.ReadCloser, error) {
 		return io.NopCloser(strings.NewReader("bad test content")), nil
 	}))
-	require.ErrorIs(t, repository.StoreMissingLfsObjectsInRepository(t.Context(), &repo_model.Repository{ID: 2, DefaultBranch: "main"}, gitRepo, client), lfs.ErrHashMismatch)
+	require.ErrorIs(t, repository.StoreMissingLfsObjectsInRepository(t.Context(), repo2, gitRepo, client), lfs.ErrHashMismatch)
 	_, err = git_model.GetLFSMetaObjectByOid(t.Context(), 2, pointer.Oid)
 	require.ErrorIs(t, err, git_model.ErrLFSObjectNotExist)
+
+	// repository 1 pushes it, and the content on the remote links it to repository 2
+	require.NoError(t, pushAllLFSObjects(t.Context(), 1, gitRepo, client))
+	require.NoError(t, repository.StoreMissingLfsObjectsInRepository(t.Context(), repo2, gitRepo, client))
+	_, err = git_model.GetLFSMetaObjectByOid(t.Context(), 2, pointer.Oid)
+	require.NoError(t, err)
 }

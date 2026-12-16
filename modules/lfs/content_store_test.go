@@ -15,25 +15,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type readFullStorage struct {
+// s3LikeStorage saves like the S3 client: it stores the object once it has all bytes and ignores
+// a read error that came with or after them, and it does not read an empty object at all.
+type s3LikeStorage struct {
 	storage.ObjectStorage
-	content string
+	objects map[string]string
 }
 
-func (s *readFullStorage) Save(_path string, reader io.Reader, size int64) (int64, error) {
-	if size == 0 {
-		return 0, nil
-	}
+func (s *s3LikeStorage) Save(path string, reader io.Reader, size int64) (int64, error) {
 	buf := make([]byte, size+1)
-	if n, err := io.ReadFull(reader, buf); int64(n) != size {
-		return 0, err
+	if size > 0 {
+		if n, err := io.ReadFull(reader, buf); int64(n) != size {
+			return 0, err
+		}
 	}
-	s.content = string(buf[:size])
+	s.objects[path] = string(buf[:size])
 	return size, nil
 }
 
-func (s *readFullStorage) Delete(_path string) error {
-	s.content = ""
+func (s *s3LikeStorage) Delete(path string) error {
+	delete(s.objects, path)
 	return nil
 }
 
@@ -41,13 +42,26 @@ func TestContentStorePut(t *testing.T) {
 	const content = "valid content"
 	pointer, err := GeneratePointer(strings.NewReader(content))
 	require.NoError(t, err)
-	store := &readFullStorage{}
-	contentStore := &ContentStore{ObjectStorage: store}
 
-	assert.ErrorIs(t, contentStore.Put(pointer, io.MultiReader(strings.NewReader(content), iotest.ErrReader(io.ErrUnexpectedEOF))), io.ErrUnexpectedEOF)
-	assert.ErrorIs(t, contentStore.Put(pointer, strings.NewReader("wrong content")), ErrHashMismatch)
-	assert.Equal(t, content, store.content)
-	assert.ErrorIs(t, contentStore.Put(Pointer{Oid: pointer.Oid}, strings.NewReader("")), ErrHashMismatch)
+	// the stored object is shared by all repositories, a failed upload must neither replace nor delete it
+	for _, c := range []struct {
+		name    string
+		pointer Pointer
+		reader  io.Reader
+		err     error
+	}{
+		{"wrong content", pointer, strings.NewReader("wrong content"), ErrHashMismatch},
+		{"read error after the content", pointer, io.MultiReader(strings.NewReader(content), iotest.ErrReader(io.ErrUnexpectedEOF)), io.ErrUnexpectedEOF},
+		{"empty object", Pointer{Oid: pointer.Oid}, strings.NewReader(""), ErrHashMismatch},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			store := &s3LikeStorage{objects: map[string]string{}}
+			contentStore := &ContentStore{ObjectStorage: store}
+			require.NoError(t, contentStore.Put(pointer, strings.NewReader(content)))
+			assert.ErrorIs(t, contentStore.Put(c.pointer, c.reader), c.err)
+			assert.Equal(t, content, store.objects[pointer.RelativePath()])
+		})
+	}
 }
 
 func TestVerifyContent(t *testing.T) {
