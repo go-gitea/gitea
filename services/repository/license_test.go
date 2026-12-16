@@ -10,6 +10,7 @@ import (
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 	repo_module "gitea.dev/modules/repository"
 
 	"github.com/stretchr/testify/assert"
@@ -106,6 +107,8 @@ func Test_resolveLicenses(t *testing.T) {
 	gitRepo, err := git.OpenRepositoryLocal(t.Context(), repoDir)
 	require.NoError(t, err)
 	defer gitRepo.Close()
+	// keep case variants as separate files where the file system ignores case
+	require.NoError(t, gitcmd.NewCommand("config", "core.ignorecase", "false").WithRepo(gitRepo).RunWithStderr(t.Context()))
 
 	resolve := func(message string, files ...git.FastImportFile) ([]repo_model.DetectedLicense, error) {
 		require.NoError(t, git.ForceFastImport(t.Context(), gitRepo, []git.FastImportCommit{{
