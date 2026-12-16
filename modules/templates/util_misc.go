@@ -136,19 +136,33 @@ func migrationIcon(hostname string) string {
 
 type remoteAddress struct {
 	Address        string
-	HasCredentials bool
+	HasCredentials bool // the credentials themselves must not reach the template
 }
 
 func mirrorRemoteAddress(ctx context.Context, m *repo_model.Repository, remoteName string) remoteAddress {
+	ret := remoteAddress{}
 	u, err := git.ParseRemoteAddressURL(ctx, m, remoteName)
 	if err != nil {
 		log.Error("GetRemoteURL %v", err)
-		return remoteAddress{}
+		return ret
 	}
 
-	hasCredentials := u.User != nil && u.Scheme != "ssh" && u.Scheme != "file"
+	if u.Scheme != "ssh" && u.Scheme != "file" {
+		ret.HasCredentials = u.User != nil
+	}
+
+	// The URL stored in the git repo could contain authentication,
+	// erase it, or it will be shown in the UI.
 	u.User = nil
-	return remoteAddress{Address: u.String(), HasCredentials: hasCredentials}
+	ret.Address = u.String()
+	// Why not use m.OriginalURL to set ret.Address?
+	// It should be OK to use it, since m.OriginalURL should be the same as the authentication-erased URL from the Git repository.
+	// However, the old code has already stored authentication in m.OriginalURL when updating mirror settings.
+	// That means we need to use "giturl.Parse" for m.OriginalURL again to ensure authentication is erased.
+	// Instead of doing this, why not directly use the authentication-erased URL from the Git repository?
+	// It should be the same as long as there are no bugs.
+
+	return ret
 }
 
 // UserTypeLabel marks a bot account next to a name built in Go, the template equivalent is shared/user/user_type_label

@@ -23,6 +23,7 @@ import (
 	"gitea.dev/modules/test"
 	"gitea.dev/services/context"
 	"gitea.dev/services/contexttest"
+	"gitea.dev/services/forms"
 	mirror_service "gitea.dev/services/mirror"
 	repo_service "gitea.dev/services/repository"
 
@@ -182,21 +183,30 @@ func TestDeleteTeam(t *testing.T) {
 	assert.False(t, repo_service.HasRepository(t.Context(), team, repo.ID))
 }
 
-func TestHandleSettingsPostMirrorCredentials(t *testing.T) {
+func TestHandleSettingsPostMirrorReusesCredentialsOnlyForSameAddress(t *testing.T) {
 	defer test.MockVariableValue(&setting.Mirror.Enabled, true)()
 
 	unittest.PrepareTestEnv(t)
 
+	// Use the existing fixture mirror repo (org3/repo5) which has a git repo on disk.
 	mirrorRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 5})
 	mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
-	const address = "https://example.com/user2/repo1.git"
 
-	postMirrorSettings := func(form url.Values) string {
+	require.NoError(t, mirror_service.UpdateAddress(t.Context(), mirror, "https://existing-user:existing-password@example.com/user2/repo1.git"))
+	mirror.LFSEndpoint = "https://lfs-user:lfs-password@lfs.example.com/store"
+	require.NoError(t, repo_model.UpdateMirror(t.Context(), mirror))
+
+	postMirrorSettings := func(form *forms.RepoSettingForm) string {
 		ctx, resp := contexttest.MockContext(t, mirrorRepo.Link()+"/settings")
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadRepo(t, ctx, mirrorRepo.ID)
-		form.Set("interval", "8h")
-		ctx.Req.Form = form
+		ctx.Req.Form = url.Values{
+			"interval":            {"8h"},
+			"mirror_address":      {form.MirrorAddress},
+			"mirror_username":     {form.MirrorUsername},
+			"mirror_password":     {form.MirrorPassword},
+			"mirror_lfs_endpoint": {form.LFSEndpoint},
+		}
 		handleSettingsPostMirror(ctx)
 		require.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus(), resp.Body.String())
 		remoteURL, err := git.ParseRemoteAddressURL(t.Context(), mirrorRepo, mirror.GetRemoteName())
@@ -204,11 +214,17 @@ func TestHandleSettingsPostMirrorCredentials(t *testing.T) {
 		return remoteURL.User.String()
 	}
 
-	require.NoError(t, mirror_service.UpdateAddress(t.Context(), mirror, "https://existing-user@example.com/user2/repo1.git"))
-	assert.Equal(t, "existing-user", postMirrorSettings(url.Values{"mirror_address": {address}}))
-	assert.Equal(t, "existing-user:updated-password", postMirrorSettings(url.Values{"mirror_address": {address}, "mirror_password": {"updated-password"}}))
-	mirror.LFSEndpoint = "https://lfs-user:lfs-password@lfs.example.com/store"
-	require.NoError(t, repo_model.UpdateMirror(t.Context(), mirror))
-	assert.Empty(t, postMirrorSettings(url.Values{"mirror_address": {"https://example.com/user2/private.git"}, "mirror_lfs_endpoint": {"https://lfs.example.com/store"}}))
+	assert.Equal(t, "existing-user:updated-password", postMirrorSettings(&forms.RepoSettingForm{
+		MirrorAddress:  "https://example.com/user2/repo1.git",
+		MirrorPassword: "updated-password",
+		LFSEndpoint:    "https://lfs.example.com/store", // as the settings form shows it
+	}))
+	assert.Equal(t, "https://example.com/user2/repo1.git", unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).RemoteAddress)
 	assert.Equal(t, mirror.LFSEndpoint, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).LFSEndpoint)
+	assert.Equal(t, "https://example.com/user2/repo1.git", unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID}).OriginalURL)
+
+	assert.Equal(t, "existing-user:", postMirrorSettings(&forms.RepoSettingForm{
+		MirrorAddress:  "https://example.com/user2/private.git",
+		MirrorUsername: "existing-user",
+	}))
 }

@@ -227,6 +227,9 @@ func init() {
 
 // SanitizedOriginalURL returns a sanitized OriginalURL
 func (repo *Repository) SanitizedOriginalURL() string {
+	if repo.OriginalURL == "" {
+		return ""
+	}
 	u, _ := util.SanitizeURL(strings.TrimSpace(repo.OriginalURL))
 	return u
 }

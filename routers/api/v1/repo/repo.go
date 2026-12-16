@@ -1033,7 +1033,8 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 		log.Trace("Repository %s Mirror[%d] Set EnablePrune: %t", repo.FullName(), mirror.ID, mirror.EnablePrune)
 	}
 
-	if opts.MirrorPassword != nil || opts.MirrorToken != nil || opts.MirrorUsername != nil {
+	authUpdateRequested := opts.MirrorPassword != nil || opts.MirrorToken != nil || opts.MirrorUsername != nil
+	if authUpdateRequested {
 		remoteURL, err := git.ParseRemoteAddressURL(ctx, repo, mirror.GetRemoteName())
 		if err != nil {
 			ctx.APIErrorInternal(err)
@@ -1048,16 +1049,24 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 		}
 
 		authPassword := ""
-		if opts.MirrorToken != nil && *opts.MirrorToken != "" {
-			authPassword = *opts.MirrorToken
-		} else if opts.MirrorPassword != nil {
+		authToken := ""
+		if opts.MirrorPassword != nil {
 			authPassword = *opts.MirrorPassword
-		} else if opts.MirrorToken == nil && remoteURL.User != nil && (authUsername == "" || authUsername == remoteURL.User.Username()) {
+		}
+		if opts.MirrorToken != nil {
+			authToken = *opts.MirrorToken
+		}
+
+		if opts.MirrorPassword == nil && opts.MirrorToken == nil && remoteURL.User != nil && (authUsername == "" || authUsername == remoteURL.User.Username()) {
 			authPassword, _ = remoteURL.User.Password()
 		}
 
+		if authToken != "" {
+			authPassword = authToken
+		}
+
 		remoteURL.User = nil
-		remoteAddr := remoteURL.String()
+		remoteAddr := remoteURL.String() // not repo.OriginalURL, it can differ from the remote the credentials are for
 		composedAddress, err := git.ParseRemoteAddr(remoteAddr, authUsername, authPassword)
 		if err == nil {
 			err = migrations.IsMigrateURLAllowed(composedAddress, ctx.Doer)
