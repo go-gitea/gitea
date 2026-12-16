@@ -6,6 +6,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -98,6 +99,14 @@ func TestAPICreateHook(t *testing.T) {
 	clearResp := MakeRequest(t, clearReq, http.StatusOK)
 	cleared := DecodeJSON(t, clearResp, &api.Hook{})
 	assert.Empty(t, cleared.Name)
+
+	longFilter := strings.Repeat("a", 4001)
+	MakeRequest(t, NewRequestWithJSON(t, "POST", hooksURL, api.CreateHookOption{
+		Type:         "gitea",
+		Config:       api.CreateHookOptionConfig{"content_type": "json", "url": "http://example.com/"},
+		BranchFilter: longFilter,
+	}).AddTokenAuth(token), http.StatusUnprocessableEntity)
+	MakeRequest(t, NewRequestWithJSON(t, "PATCH", hookURL, api.EditHookOption{BranchFilter: &longFilter}).AddTokenAuth(token), http.StatusUnprocessableEntity)
 }
 
 func TestAPIListAndGetRepoHookDeliveries(t *testing.T) {
