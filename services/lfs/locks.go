@@ -21,19 +21,20 @@ import (
 	"gitea.dev/services/convert"
 )
 
-func listLocks(ctx *context.Context, repoID int64, cursor, limit int) (locks git_model.LFSLockList, next string, ok bool) {
-	if setting.LFS.LocksPagingNum > 0 && (limit <= 0 || limit > setting.LFS.LocksPagingNum) {
+func listLocks(ctx *context.Context, repoID int64, cursor string, limit int) (locks git_model.LFSLockList, next string, ok bool) {
+	if limit <= 0 || limit > setting.LFS.LocksPagingNum {
 		limit = setting.LFS.LocksPagingNum
 	}
-	cursor = max(cursor, 1)
-	locks, err := git_model.GetLFSLockByRepoID(ctx, repoID, cursor, limit)
+	afterID, _ := strconv.ParseInt(cursor, 10, 64)
+	locks, err := git_model.ListLFSLocksAfter(ctx, repoID, afterID, limit+1)
 	if err != nil {
 		log.Error("Unable to list locks for repository ID[%d]: Error: %v", repoID, err)
 		ctx.JSON(http.StatusInternalServerError, api.LFSLockError{Message: "unable to list locks : Internal Server Error"})
 		return nil, "", false
 	}
-	if limit > 0 && len(locks) == limit {
-		next = strconv.Itoa(cursor + 1)
+	if len(locks) > limit {
+		next = strconv.FormatInt(locks[limit-1].ID, 10)
+		locks = locks[:limit]
 	}
 	return locks, next, true
 }
@@ -120,7 +121,7 @@ func GetListLockHandler(ctx *context.Context) {
 	}
 
 	// If no query params path or id
-	lockList, next, ok := listLocks(ctx, repository.ID, ctx.FormInt("cursor"), ctx.FormInt("limit"))
+	lockList, next, ok := listLocks(ctx, repository.ID, ctx.FormString("cursor"), ctx.FormInt("limit"))
 	if !ok {
 		return
 	}
@@ -241,8 +242,7 @@ func VerifyLockHandler(ctx *context.Context) {
 		writeStatus(ctx, http.StatusBadRequest)
 		return
 	}
-	cursor, _ := strconv.Atoi(req.Cursor)
-	lockList, next, ok := listLocks(ctx, repository.ID, cursor, req.Limit)
+	lockList, next, ok := listLocks(ctx, repository.ID, req.Cursor, req.Limit)
 	if !ok {
 		return
 	}

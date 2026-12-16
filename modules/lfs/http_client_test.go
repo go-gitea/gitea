@@ -151,7 +151,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 	} else if strings.Contains(url, "oversized-response") {
 		batchResponse = &BatchResponse{
 			Transfer: "dummy",
-			Objects:  []*ObjectResponse{{Actions: map[string]*Link{"download": {Href: strings.Repeat("a", 2*64*1024)}}}},
+			Objects:  []*ObjectResponse{{Actions: map[string]*Link{"download": {Href: strings.Repeat("a", 64*1024)}}}},
 		}
 	} else if strings.Contains(url, "unknown-actions-map") {
 		batchResponse = &BatchResponse{

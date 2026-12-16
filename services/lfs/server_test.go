@@ -127,45 +127,64 @@ func TestAuthenticate(t *testing.T) {
 }
 
 func TestBatchHandlerBodyLimit(t *testing.T) {
-	ctx, resp := contexttest.MockContext(t, "POST /")
-	ctx.Req.Body = io.NopCloser(strings.NewReader(strings.Repeat(" ", 2*maxJSONBodySize)))
-	BatchHandler(ctx)
-	assert.Equal(t, http.StatusRequestEntityTooLarge, resp.Code)
+	check := func(body string, wantStatus int) {
+		t.Helper()
+		ctx, resp := contexttest.MockContext(t, "POST /")
+		ctx.Req.Body = io.NopCloser(strings.NewReader(body))
+		BatchHandler(ctx)
+		assert.Equal(t, wantStatus, resp.Code)
+	}
+	check(`{`, http.StatusBadRequest)
+	check(strings.Repeat(" ", 1024*1024)+`{}`, http.StatusRequestEntityTooLarge)
 }
 
 func TestVerifyLockHandler(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	defer test.MockVariableValue(&setting.LFS.LocksPagingNum, 2)()
-	for _, path := range []string{"a", "b", "c"} {
-		_, err := git_model.CreateLFSLock(t.Context(), &repo_model.Repository{ID: 1}, &git_model.LFSLock{OwnerID: 2, Path: path})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	owner := repo.MustOwner(t.Context())
+	var locks git_model.LFSLockList
+	for _, path := range []string{"a", "b", "c", "d"} {
+		lock, err := git_model.CreateLFSLock(t.Context(), repo, &git_model.LFSLock{OwnerID: owner.ID, Path: path})
 		require.NoError(t, err)
+		locks = append(locks, lock)
 	}
-	for _, tc := range []struct {
-		body       string
-		wantStatus int
-		wantPaths  []string
-		wantNext   string
-	}{
-		{`{}`, http.StatusOK, []string{"a", "b"}, "2"},
-		{`{"cursor":"2"}`, http.StatusOK, []string{"c"}, ""},
-		{`{"limit":1}`, http.StatusOK, []string{"a"}, "2"},
-		{`{`, http.StatusBadRequest, nil, ""},
-	} {
-		ctx, resp := contexttest.MockContext(t, "POST /")
-		ctx.SetPathParam("username", "user2")
-		ctx.SetPathParam("reponame", "repo1")
-		contexttest.LoadUser(t, ctx, 2)
-		ctx.Req.Body = io.NopCloser(strings.NewReader(tc.body))
+
+	verify := func(body string, wantStatus int) api.LFSLockListVerify {
+		t.Helper()
+		ctx, resp := contexttest.MockContext(t, "POST /?cursor=2&limit=1")
+		ctx.SetPathParam("username", owner.Name)
+		ctx.SetPathParam("reponame", repo.Name)
+		contexttest.LoadUser(t, ctx, owner.ID)
+		ctx.Req.Body = io.NopCloser(strings.NewReader(body))
 		VerifyLockHandler(ctx)
-		assert.Equal(t, tc.wantStatus, resp.Code, tc.body)
+		require.Equal(t, wantStatus, resp.Code, body)
 
 		var list api.LFSLockListVerify
-		require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &list))
-		var paths []string
-		for _, lock := range list.Ours {
-			paths = append(paths, lock.Path)
+		if resp.Code == http.StatusOK {
+			require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &list))
 		}
-		assert.Equal(t, tc.wantPaths, paths, tc.body)
-		assert.Equal(t, tc.wantNext, list.Next, tc.body)
+		return list
 	}
+
+	verify("", http.StatusBadRequest)
+	verify(`{`, http.StatusBadRequest)
+
+	first := verify(`{}`, http.StatusOK)
+	require.Len(t, first.Ours, 2)
+	assert.Equal(t, "a", first.Ours[0].Path)
+	assert.Equal(t, "b", first.Ours[1].Path)
+	require.Equal(t, first.Ours[1].ID, first.Next)
+
+	limited := verify(`{"limit":1}`, http.StatusOK)
+	assert.Equal(t, first.Ours[:1], limited.Ours)
+	assert.Equal(t, first.Ours[0].ID, limited.Next)
+
+	_, err := git_model.DeleteLFSLockByID(t.Context(), locks[0].ID, repo, owner, false)
+	require.NoError(t, err)
+	last := verify(`{"cursor":"`+first.Next+`"}`, http.StatusOK)
+	require.Len(t, last.Ours, 2)
+	assert.Equal(t, "c", last.Ours[0].Path)
+	assert.Equal(t, "d", last.Ours[1].Path)
+	assert.Empty(t, last.Next)
 }

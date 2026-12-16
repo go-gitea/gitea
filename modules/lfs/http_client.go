@@ -5,6 +5,7 @@ package lfs
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -69,7 +70,7 @@ func (c *HTTPClient) transferNames() []string {
 	return keys
 }
 
-const maxBatchResponseSizePerObject = 64 * 1024
+const maxBatchResponseSizePerObject = 64 * 1024 // allow for signed action URLs and headers
 
 func (c *HTTPClient) batch(ctx context.Context, operation, ref string, objects []Pointer) (*BatchResponse, error) {
 	log.Trace("BATCH operation with objects: %v", objects)
@@ -103,7 +104,7 @@ func (c *HTTPClient) batch(ctx context.Context, operation, ref string, objects [
 	defer res.Body.Close()
 
 	var response BatchResponse
-	err = jsonlimit.DecodeWithLimit(res.Body, int64(len(objects)+1)*maxBatchResponseSizePerObject, &response)
+	err = jsonlimit.DecodeWithLimit(res.Body, min(100*1024*1024, int64(len(objects))*maxBatchResponseSizePerObject), &response)
 	if err != nil {
 		log.Error("Error decoding json: %v", err)
 		return nil, err
@@ -287,9 +288,13 @@ func handleErrorResponse(resp *http.Response) error {
 		return fmt.Errorf("LFS server returned error, status: %d, err: %w", resp.StatusCode, err)
 	}
 
-	var er ErrorResponse
-	if err := json.NewDecoderCaseInsensitive(bytes.NewReader(body)).Decode(&er); err == nil && er.Message != "" { // older Gitea servers send "Message"
-		return fmt.Errorf("LFS server error: %s", util.TruncateRunes(er.Message, 1000))
+	var er struct {
+		ErrorResponse
+		LegacyMessage string `json:"Message"` // older Gitea servers
+	}
+	err = json.Unmarshal(body, &er)
+	if message := cmp.Or(er.Message, er.LegacyMessage); err == nil && message != "" {
+		return fmt.Errorf("LFS server error: %s", util.TruncateRunes(message, 1000))
 	}
 	return fmt.Errorf("LFS server returned error, status: %d, body: %q", resp.StatusCode, util.TruncateRunes(string(body), 1000))
 }

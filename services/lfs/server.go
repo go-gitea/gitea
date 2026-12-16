@@ -423,7 +423,7 @@ func VerifyHandler(ctx *context.Context) {
 	writeStatus(ctx, status)
 }
 
-const maxJSONBodySize = 1024 * 1024
+const maxJSONBodySize = 1024 * 1024 // a default git-lfs batch of 100 pointers takes about 9 KiB
 
 func decodeJSON(req *http.Request, v any) error {
 	return jsonlimit.DecodeWithLimit(req.Body, maxJSONBodySize, v)
