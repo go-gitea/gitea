@@ -7,7 +7,6 @@ import (
 	"html/template"
 	"net/http"
 	"path"
-	"slices"
 	"strings"
 
 	pull_model "gitea.dev/models/pull"
@@ -29,19 +28,36 @@ func TreeList(ctx *context.Context) {
 		return
 	}
 
-	entries, _, err := tree.ListEntriesRecursiveFast(ctx, ctx.Repo.GitRepo)
+	entries, _, err := tree.ListEntriesRecursiveFast(ctx, ctx.Repo.GitRepo) // the frontend can not show that the list is truncated
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	entries.CustomSort(base.NaturalSortCompare)
+
 	files := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if !entry.IsDir() && !entry.IsSubModule() && !enry.IsVendor(entry.Name()) {
+		if !isExcludedEntry(entry) {
 			files = append(files, entry.Name())
 		}
 	}
-	slices.SortFunc(files, base.NaturalSortCompare)
 	ctx.JSON(http.StatusOK, files)
+}
+
+func isExcludedEntry(entry *git.TreeEntry) bool {
+	if entry.IsDir() {
+		return true
+	}
+
+	if entry.IsSubModule() {
+		return true
+	}
+
+	if enry.IsVendor(entry.Name()) {
+		return true
+	}
+
+	return false
 }
 
 // WebDiffFileItem is used by frontend, check the field names in frontend before changing
