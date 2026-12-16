@@ -110,6 +110,17 @@ func checkRecoverableSyncError(stderrMessage string) bool {
 	}
 }
 
+func newMirrorFetchCommand(remoteName string, enablePrune bool, timeout time.Duration) *gitcmd.Command {
+	cmd := gitcmd.NewCommand("fetch", "--tags")
+	// Discard GitHub pull request refs, i.e. refs/pull/*: they are not part of the
+	// mirrored repository and Gitea declines updates to its own refs/pull/* namespace.
+	cmd.AddConfig("remote."+remoteName+".fetch", "^refs/pull/*")
+	if enablePrune {
+		cmd.AddArguments("--prune")
+	}
+	return cmd.AddDynamicArguments(remoteName).WithTimeout(timeout)
+}
+
 // runSync returns true if sync finished without error.
 func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResult, bool) {
 	log.Trace("SyncMirrors [repo: %-v]: running git remote update...", m.Repo)
@@ -132,11 +143,7 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 
 	// use fetch but not remote update because git fetch support --tags but remote update doesn't
 	cmdFetch := func() *gitcmd.Command {
-		cmd := gitcmd.NewCommand("fetch", "--tags")
-		if m.EnablePrune {
-			cmd.AddArguments("--prune")
-		}
-		return cmd.AddDynamicArguments(m.GetRemoteName()).WithTimeout(timeout)
+		return newMirrorFetchCommand(m.GetRemoteName(), m.EnablePrune, timeout)
 	}
 
 	var err error
