@@ -1378,7 +1378,7 @@ func GetUsersByEmails(ctx context.Context, emails []string) (*EmailUserMap, erro
 		name, id := parseLocalPartToNameID(localPart)
 		if user, ok := usersByIDs[id]; ok {
 			results[emailLower] = user
-		} else if user, ok := usersByName[name]; ok {
+		} else if user, ok := usersByName[name]; id == 0 && ok {
 			results[emailLower] = user
 		}
 	}

@@ -16,7 +16,7 @@ import (
 	"gitea.dev/modules/setting"
 )
 
-var BlameTimeout = 60 * time.Second
+var BlameTimeout = 55 * time.Second // below the 60 s default read timeout of reverse proxies
 
 func LineBlameCommitID(ctx context.Context, repo RepositoryFacade, revision, file string, line uint) (string, error) {
 	stdout, _, err := gitcmd.NewCommand("blame").WithRepo(repo).
@@ -116,6 +116,9 @@ func (r *BlameReader) NextPart() (*BlamePart, error) {
 		} else if bytes.HasPrefix(lineBytes, []byte(previousHeader)) {
 			objectFormatLength := r.objectFormat.FullLength()
 			offset := len(previousHeader) // already includes a space
+			if len(lineBytes) < offset+objectFormatLength+1 {
+				return nil, io.ErrUnexpectedEOF
+			}
 			blamePart.PreviousSha = string(lineBytes[offset : offset+objectFormatLength])
 			offset += objectFormatLength + 1 // +1 for space
 			blamePart.PreviousPath = string(lineBytes[offset:])
@@ -165,7 +168,7 @@ func CreateBlameReader(ctx context.Context, objectFormat ObjectFormat, repo Repo
 		ignoreRevsFileName, ignoreRevsFileCleanup, err := tryCreateBlameIgnoreRevsFile(ctx, gitRepo, commit)
 		if err != nil && !IsErrNotExist(err) {
 			return nil, err
-		} else if err == nil {
+		} else if ignoreRevsFileName != "" {
 			rd.ignoreRevsFile = ignoreRevsFileName
 			rd.cleanupFuncs = append(rd.cleanupFuncs, ignoreRevsFileCleanup)
 			// Possible improvement: use --ignore-revs-file /dev/stdin on unix
@@ -188,17 +191,16 @@ func CreateBlameReader(ctx context.Context, objectFormat ObjectFormat, repo Repo
 	return rd, nil
 }
 
-var maxBlameIgnoreRevsFileSize int64 = 1024 * 1024
+var maxBlameIgnoreRevsFileSize int64 = 1024 * 1024 // fits over 16000 SHA-256 IDs, one per line with LF
 
 func tryCreateBlameIgnoreRevsFile(ctx context.Context, gitRepo *Repository, commit *Commit) (string, func(), error) {
-	entry, err := commit.GetTreeEntryByPath(ctx, gitRepo, ".git-blame-ignore-revs")
+	blob, err := commit.GetBlobByPath(ctx, gitRepo, ".git-blame-ignore-revs")
 	if err != nil {
 		return "", nil, err
 	}
 
-	blob := entry.Blob(gitRepo)
 	if blob.Size(ctx) > maxBlameIgnoreRevsFileSize {
-		return "", nil, ErrNotExist{ID: entry.ID.String(), RelPath: ".git-blame-ignore-revs"} // fall back to blame without ignore revisions
+		return "", nil, nil
 	}
 
 	r, err := blob.DataAsync(ctx)

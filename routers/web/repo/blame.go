@@ -194,19 +194,29 @@ func fillBlameResult(br *git.BlameReader, r *blameResult) error {
 func processBlameParts(ctx *context.Context, blameParts []*git.BlamePart) map[string]*gituser.UserCommit {
 	// store commit data by SHA to look up avatar info etc
 	commitNames := make(map[string]*gituser.UserCommit)
+	// and as blameParts can reference the same commits multiple
+	// times, we cache the lookup work locally
 	var commits []*git.Commit
+	currentSHA := ctx.Repo.Commit.ID.String()
 
 	for _, part := range blameParts {
-		if _, seen := commitNames[part.Sha]; seen {
-			continue // blameParts can reference the same commits multiple times
+		sha := part.Sha
+		if _, ok := commitNames[sha]; ok {
+			continue
 		}
+
 		// find the blamePart commit, to look up parent & email address for avatars
-		commit, err := ctx.Repo.GitRepo.GetCommit(ctx, part.Sha)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return nil
+		commit := ctx.Repo.Commit
+		if sha != currentSHA {
+			var err error
+			commit, err = ctx.Repo.GitRepo.GetCommit(ctx, sha)
+			if err != nil {
+				ctx.ServerErrorAuto(err)
+				return nil
+			}
 		}
-		commitNames[part.Sha] = nil // filled below
+
+		commitNames[sha] = nil
 		commits = append(commits, commit)
 	}
 

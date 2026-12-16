@@ -87,15 +87,20 @@ func TestUserEmails(t *testing.T) {
 			})
 		}
 
-		t.Run("ManyEmails", func(t *testing.T) {
-			emails := []string{"user4@example.com", "user2@" + setting.Service.NoReplyAddress}
-			for i := range 32767 { // more than one SQL statement can take as parameters
-				emails = append(emails, fmt.Sprintf("u%d@%s", i, setting.Service.NoReplyAddress))
+		t.Run("MoreThanSQLiteParameterLimit", func(t *testing.T) {
+			suffix := "@" + setting.Service.NoReplyAddress
+			emails := []string{"user4@example.com", "user2" + suffix, "1+oldname" + suffix, "99999+user2" + suffix}
+			for i := range 32767 {
+				emails = append(emails, fmt.Sprintf("u%d%s", i, suffix))
 			}
 			m, err := user_model.GetUsersByEmails(t.Context(), emails)
 			require.NoError(t, err)
-			assert.NotNil(t, m.GetByEmail(emails[0]))
-			assert.NotNil(t, m.GetByEmail(emails[1]))
+			for i, uid := range []int64{4, 2, 1} {
+				user := m.GetByEmail(emails[i])
+				require.NotNil(t, user)
+				assert.Equal(t, uid, user.ID)
+			}
+			assert.Nil(t, m.GetByEmail(emails[3]))
 		})
 
 		t.Run("NoReplyConflict", func(t *testing.T) {

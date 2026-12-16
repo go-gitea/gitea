@@ -281,9 +281,16 @@ func testBlameFileInRepo(t *testing.T) {
 	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo20/blame/branch/master/a"), http.StatusSeeOther)
 	assert.Equal(t, "/user2/repo20/src/branch/master/a", test.RedirectURL(resp))
 
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	require.NoError(t, git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommit{{
+		Ref:   "refs/heads/ignore-revs",
+		Files: []git.FastImportFile{{Path: ".git-blame-ignore-revs"}, {Path: "a.txt", Content: "a\n"}},
+	}}))
 	defer test.MockVariableValue(&git.BlameTimeout, time.Nanosecond)()
-	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/blame/branch/master/README.md"), http.StatusOK)
-	assert.Equal(t, "The blame took too long to compute.", NewHTMLParser(t, resp.Body).Find(".file-not-rendered-prompt").Text())
+	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/blame/branch/ignore-revs/a.txt"), http.StatusOK)
+	htmlDoc = NewHTMLParser(t, resp.Body)
+	assert.Equal(t, "The blame took too long to compute.", htmlDoc.Find(".file-not-rendered-prompt").Text())
+	AssertHTMLElement(t, htmlDoc, `a[href="?bypass-blame-ignore=true"]`, 1)
 }
 
 func testBlameFileMode(t *testing.T) {
