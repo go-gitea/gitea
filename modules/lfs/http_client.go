@@ -288,7 +288,7 @@ func handleErrorResponse(resp *http.Response) error {
 	}
 
 	var er ErrorResponse
-	if err := json.NewDecoderCaseInsensitive(bytes.NewReader(body)).Decode(&er); err == nil && er.Message != "" {
+	if err := json.NewDecoderCaseInsensitive(bytes.NewReader(body)).Decode(&er); err == nil && er.Message != "" { // older Gitea servers send "Message"
 		return fmt.Errorf("LFS server error: %s", util.TruncateRunes(er.Message, 1000))
 	}
 	return fmt.Errorf("LFS server returned error, status: %d, body: %q", resp.StatusCode, util.TruncateRunes(string(body), 1000))

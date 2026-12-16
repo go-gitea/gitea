@@ -53,6 +53,8 @@ func TestBasicTransferAdapter(t *testing.T) {
 			assert.Equal(t, p.Size, vp.Size)
 
 			return &http.Response{StatusCode: http.StatusOK}
+		} else if strings.Contains(url, "legacy-error-response") {
+			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(`{"Message":"Object not found"}`))}
 		} else if strings.Contains(url, "error-response") {
 			er := &ErrorResponse{
 				Message: "Object not found",
@@ -88,7 +90,15 @@ func TestBasicTransferAdapter(t *testing.T) {
 					Href:   "https://error-response.io",
 					Header: map[string]string{"test-header": "test-value"},
 				},
-				expectederror: "Object not found",
+				expectederror: "LFS server error: Object not found",
+			},
+			// case 2: older Gitea servers send "Message" instead of "message"
+			{
+				link: &Link{
+					Href:   "https://legacy-error-response.io",
+					Header: map[string]string{"test-header": "test-value"},
+				},
+				expectederror: "LFS server error: Object not found",
 			},
 		}
 

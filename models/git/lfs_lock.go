@@ -141,7 +141,7 @@ func GetTreePathLock(ctx context.Context, repoID int64, treePath string) (*LFSLo
 		return nil, err
 	}
 	for _, lock := range locks {
-		if lock.Path == treePath {
+		if lock.Path == treePath { // the database collation can be case-insensitive
 			return lock, nil
 		}
 	}
