@@ -19,7 +19,6 @@ import (
 	"gitea.dev/modules/container"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/optional"
-	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
@@ -178,7 +177,7 @@ func SearchIssues(ctx *context.APIContext) {
 		}
 	}
 
-	limit := util.IfZero(ctx.FormInt("limit"), setting.API.DefaultPagingNum)
+	limit := convert.ToCorrectPageSize(ctx.FormInt("limit"))
 
 	searchOpt := &issue_indexer.SearchOptions{
 		Paginator: &db.ListOptions{
