@@ -252,6 +252,11 @@ func HasAllRequiredCodeownerReviews(ctx context.Context, pb *git_model.Protected
 		approvingReviews = validApprovingReviews
 	}
 
+	reviewerTeams, err := GetReviewerTeams(ctx, pr.BaseRepo)
+	if err != nil {
+		log.Error("HasAllRequiredCodeownerReviews: failed to load reviewer teams for PR %d: %v", pr.ID, err)
+		return false
+	}
 	teamMembersByID := make(map[int64][]*user_model.User)
 
 	for _, rule := range matchingRules {
@@ -262,6 +267,9 @@ func HasAllRequiredCodeownerReviews(ctx context.Context, pb *git_model.Protected
 			}
 		}
 		for _, t := range rule.Teams {
+			if !slices.ContainsFunc(reviewerTeams, func(reviewerTeam *org_model.Team) bool { return reviewerTeam.ID == t.ID }) {
+				continue // never requested to review, see pullRequestCodeOwnersReview
+			}
 			members, ok := teamMembersByID[t.ID]
 			if !ok {
 				if err := t.LoadMembers(ctx); err != nil {
