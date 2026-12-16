@@ -11,6 +11,24 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestGetLiteralPrefix(t *testing.T) {
+	for pattern, expected := range map[string]string{
+		"README.md":    "README.md",
+		"docs/**":      "docs/",
+		"docs/**/a.md": "docs/",
+		"**/*.md":      "",
+		"v[12].x":      "v",
+		"src/{a,b}/**": "src/",
+		`release\*`:    "release",
+		"ab+c":         "ab",
+		"abc?d":        "ab",
+		"文档?":          "文",
+		"?":            "",
+	} {
+		assert.Equal(t, expected, getLiteralPrefix(pattern), pattern)
+	}
+}
+
 func TestMatchPattern(t *testing.T) {
 	kases := []struct {
 		inputs       [][]string
@@ -175,6 +193,12 @@ func TestMatchPattern(t *testing.T) {
 			inputs:       [][]string{{"README.md"}, {"js/README.md"}},
 			skipResult:   false,
 			filterResult: true,
+		},
+		{
+			patterns:     []string{"**/README.md", "docs/**/guide.md"},
+			inputs:       [][]string{{"NOT-README.md"}, {"js/NOT-README.md"}, {"docs/misguide.md"}},
+			skipResult:   true,
+			filterResult: false,
 		},
 		{
 			patterns:     []string{"**/*src/**"},

@@ -24,7 +24,11 @@ type MatchBudget int
 
 const DefaultMatchBudget MatchBudget = 50_000_000
 
+// Charge returns false if the budget is used up, a nil budget is unlimited
 func (budget *MatchBudget) Charge(patternLength, inputLength int) bool {
+	if budget == nil {
+		return true
+	}
 	remaining := int(*budget)
 	if inputLength >= remaining || patternLength >= remaining/(inputLength+1) {
 		*budget = 0
@@ -110,10 +114,10 @@ func (g *globCompiler) compile() error {
 		case '*':
 			if g.pos < len(g.globPattern) && g.globPattern[g.pos] == '*' {
 				var matchRightSep bool
+				var rightRune rune
 				if g.superWildcardRight {
 					// check "**/" pattern, then the wildcards should also match the right separator
 					// e.g.: "**/docs" should match "docs"
-					var rightRune rune
 					if g.pos+1 < len(g.globPattern) {
 						rightRune = g.globPattern[g.pos+1]
 					}
@@ -123,10 +127,13 @@ func (g *globCompiler) compile() error {
 				}
 				if matchRightSep {
 					g.pos += 2
+					g.builder.WriteString("(?:.*") // only whole segments, "a/**/b" must not match "a/xb"
+					g.writeLiteral(rightRune)
+					g.builder.WriteString(")?")
 				} else {
 					g.pos++
+					g.builder.WriteString(".*") // match any sequence of characters
 				}
-				g.builder.WriteString(".*") // match any sequence of characters
 			} else {
 				g.builder.WriteString(g.nonSeparatorChars)
 				g.builder.WriteByte('*') // match any sequence of non-separator characters

@@ -190,11 +190,6 @@ func (c *Commit) SearchCommits(ctx context.Context, gitRepo *Repository, opts Se
 	return gitRepo.searchCommits(ctx, c.ID, opts)
 }
 
-// GetFilesChangedSinceCommit get all changed file names between pastCommit to current revision
-func (c *Commit) GetFilesChangedSinceCommit(ctx context.Context, gitRepo *Repository, pastCommit string) ([]string, error) {
-	return gitRepo.GetFilesChangedBetween(ctx, pastCommit, c.ID.String())
-}
-
 // FileChangedSinceCommit Returns true if the file given has changed since the past commit
 // YOU MUST ENSURE THAT pastCommit is a valid commit ID.
 func (c *Commit) FileChangedSinceCommit(ctx context.Context, gitRepo *Repository, filename, pastCommit string) (bool, error) {

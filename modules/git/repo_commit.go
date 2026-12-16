@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/setting"
@@ -439,28 +440,42 @@ func IsCommitInBranch(ctx context.Context, repo gitrepo.RepositoryFacade, commit
 
 // getCommitBranchStart returns the commit where the branch diverged
 func getCommitBranchStart(ctx context.Context, repo RepositoryFacade, branch, endCommitID string, env []string) (string, error) {
-	cmd := gitcmd.NewCommand("log", prettyLogFormat)
-	cmd.AddDynamicArguments(endCommitID)
-
-	stdout, _, runErr := cmd.WithRepo(repo).WithEnv(env).RunStdBytes(ctx)
-	if runErr != nil {
-		return "", runErr
+	stdout, _, err := gitcmd.NewCommand("rev-list").
+		AddDynamicArguments(endCommitID).
+		AddArguments("--not").
+		AddOptionFormat("--exclude=%s", branch).
+		AddArguments("--branches").
+		WithRepo(repo).WithEnv(env).RunStdString(ctx)
+	if err != nil {
+		return "", err
 	}
+	branchOnlyCommitIDs := container.SetOf(strings.Fields(stdout)...)
 
-	parts := bytes.SplitSeq(bytes.TrimSpace(stdout), []byte{'\n'})
-
-	// check the commits one by one until we find a commit contained by another branch,
-	// and we think this commit is the divergence point
-	for part := range parts {
-		commitID := string(part)
-		branches, err := getCommitBranchNames(ctx, repo, commitID, 2, env)
+	if len(branchOnlyCommitIDs) > 0 {
+		// git stops walking early when commit dates are skewed, so commits of other branches may be listed too
+		stdout, _, err = gitcmd.NewCommand("rev-list").
+			AddOptionFormat("--exclude=%s", branch).
+			AddArguments("--branches").
+			WithRepo(repo).WithEnv(env).RunStdString(ctx)
 		if err != nil {
 			return "", err
 		}
-		for _, b := range branches {
-			if b != branch {
-				return commitID, nil
-			}
+		branchOnlyCommitIDs.RemoveFromSlice(strings.Fields(stdout))
+	}
+
+	// any shared history shows up within one more commit than the branch has on its own
+	stdout, _, err = gitcmd.NewCommand("rev-list").
+		AddOptionFormat("--max-count=%d", len(branchOnlyCommitIDs)+1).
+		AddDynamicArguments(endCommitID).
+		WithRepo(repo).WithEnv(env).RunStdString(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	// the first commit contained by another branch is considered as the divergence point
+	for commitID := range strings.FieldsSeq(stdout) {
+		if !branchOnlyCommitIDs.Contains(commitID) {
+			return commitID, nil
 		}
 	}
 
