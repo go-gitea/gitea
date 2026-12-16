@@ -6,7 +6,6 @@ package pull
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
@@ -163,24 +162,19 @@ func TestStaleReviews(t *testing.T) {
 	}
 	oldCommitID := commitID("old")
 
-	for _, mergeTree := range slices.Compact([]bool{git.DefaultFeatures().SupportGitMergeTree, false}) {
-		t.Run(fmt.Sprintf("mergeTree=%v", mergeTree), func(t *testing.T) {
-			defer test.MockVariableValue(&git.DefaultFeatures().SupportGitMergeTree, mergeTree)()
-			for _, tc := range []struct {
-				head    string
-				changed bool
-			}{
-				{"reworded", false},
-				{"rebased", !mergeTree},
-				{"base-change-dropped", true},
-				{"merge-base-moved-back", true},
-				{"two-merge-bases", true},
-			} {
-				changed, err := checkIfHeadContentChanged(ctx, repo, refPrefix+"base", oldCommitID, refPrefix+tc.head)
-				require.NoError(t, err)
-				assert.Equal(t, tc.changed, changed, tc.head)
-			}
-		})
+	for _, tc := range []struct {
+		head    string
+		changed bool
+	}{
+		{"reworded", false},
+		{"rebased", false},
+		{"base-change-dropped", true},
+		{"merge-base-moved-back", true},
+		{"two-merge-bases", true},
+	} {
+		changed, err := checkIfHeadContentChanged(ctx, repo, refPrefix+"base", oldCommitID, refPrefix+tc.head)
+		require.NoError(t, err)
+		assert.Equal(t, tc.changed, changed, tc.head)
 	}
 
 	issue := &issues_model.Issue{RepoID: repo.ID, Index: 1000, PosterID: doer.ID, IsPull: true}

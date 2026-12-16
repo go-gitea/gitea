@@ -36,8 +36,9 @@ func (t *Tree) SubTree(ctx context.Context, gitRepo *Repository, rpath string) (
 			return nil, err
 		}
 
-		g, err = gitRepo.getTree(ctx, te.ID)
-		if err != nil {
+		if te.IsDir() {
+			g = newTree(te.ID)
+		} else if g, err = gitRepo.getTree(ctx, te.ID); err != nil {
 			return nil, err
 		}
 		p = g
@@ -62,7 +63,7 @@ func (repo *Repository) LsTree(ctx context.Context, ref string, filenames ...str
 // GetTreePathLatestCommit returns the latest commit of a tree path
 func (repo *Repository) GetTreePathLatestCommit(ctx context.Context, refName, treePath string) (*Commit, error) {
 	stdout, _, err := gitcmd.NewCommand("rev-list", "-1").
-		AddDynamicArguments(refName).AddDashesAndList(treePath).
+		AddDynamicArguments(refName).AddDashesAndLiteralPaths(treePath).
 		WithRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
@@ -129,7 +130,7 @@ func (t *Tree) listEntriesRecursive(ctx context.Context, gitRepo *Repository, ex
 		// FIXME: this ptree is not right, fortunately it isn't really used
 		entry, err := parseTreeEntryLine(line, t)
 		if err != nil {
-			return ctx.CancelPipeline(err)
+			return err
 		}
 		entries = append(entries, entry)
 		return nil

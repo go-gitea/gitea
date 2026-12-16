@@ -5,9 +5,6 @@ package git
 
 import (
 	"path/filepath"
-	"runtime"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -48,20 +45,25 @@ func TestTreeListEntriesResolvesTagAndRejectsBlob(t *testing.T) {
 	assert.True(t, IsErrNotExist(err))
 }
 
-func TestRepositoryGetTreeLargeCommit(t *testing.T) {
-	const messageSize = 1024 * 1024
-	repoFacade, err := ForceFastImportWithInit(t.Context(), t.TempDir(), []FastImportCommit{{Ref: "refs/heads/main", Message: strings.Repeat("x", messageSize)}})
-	require.NoError(t, err)
-	repo, err := OpenRepository(t.Context(), repoFacade)
+type infoOnlyBatch struct{ CatFileBatchCloser }
+
+func (infoOnlyBatch) QueryContent(_obj string) (*CatFileObject, BufferedReader, error) {
+	return nil, nil, assert.AnError
+}
+
+func TestGetTreeWithoutReadingContent(t *testing.T) {
+	repo, err := OpenRepository(t.Context(), mockRepository("repo1_bare"))
 	require.NoError(t, err)
 	defer repo.Close()
 
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	_, err = repo.GetTree(t.Context(), "main")
-	runtime.ReadMemStats(&after)
+	batch, err := NewBatch(t.Context(), repo)
 	require.NoError(t, err)
-	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(messageSize)) // the commit must not be read to find its tree
+	repo.catFileBatchCloser = infoOnlyBatch{batch}
+	for _, ref := range []string{"master", "refs/tags/test"} {
+		tree, err := repo.GetTree(t.Context(), ref)
+		require.NoError(t, err)
+		assert.Equal(t, "f1a6cb52b2d16773290cefe49ad0684b50a4f930", tree.ID.String())
+	}
 }
 
 func Test_GetTreePathLatestCommit(t *testing.T) {
@@ -86,24 +88,27 @@ func TestTreeListEntriesRecursiveLimit(t *testing.T) {
 	tree, err := repo.GetTree(t.Context(), "master")
 	require.NoError(t, err)
 
-	allEntries, truncated, err := tree.ListEntriesRecursiveFast(t.Context(), repo)
+	entries, truncated, err := tree.ListEntriesRecursiveFast(t.Context(), repo)
 	require.NoError(t, err)
 	assert.False(t, truncated)
-	assert.True(t, slices.ContainsFunc(allEntries, func(entry *TreeEntry) bool {
-		return entry.IsDir() && entry.Name() == "foo"
-	}))
+	require.Len(t, entries, 10)
+	assert.False(t, entries[0].sized)
+	assert.True(t, entries[3].IsDir())
+	assert.Equal(t, "foo/bar", entries[3].Name())
 
-	entries, truncated, err := tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, len(allEntries), 4096)
+	entries, truncated, err = tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, 10, 4096)
 	require.NoError(t, err)
 	assert.False(t, truncated)
-	assert.Len(t, entries, len(allEntries))
+	require.Len(t, entries, 10)
+	assert.True(t, entries[0].sized)
+	assert.EqualValues(t, 6, entries[0].size)
 
-	entries, truncated, err = tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, len(allEntries)-1, 4096)
+	entries, truncated, err = tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, 9, 4096)
 	require.NoError(t, err)
 	assert.True(t, truncated)
-	assert.Len(t, entries, len(allEntries)-1)
+	assert.Len(t, entries, 9)
 
-	entries, truncated, err = tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, len(allEntries), 100) // the second line exceeds 100 bytes
+	entries, truncated, err = tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, 10, 100)
 	require.NoError(t, err)
 	assert.True(t, truncated)
 	assert.Len(t, entries, 1)
