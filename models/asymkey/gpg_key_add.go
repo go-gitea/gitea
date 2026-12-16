@@ -11,6 +11,7 @@ import (
 	"gitea.dev/modules/log"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
+	"xorm.io/builder"
 )
 
 //   __________________  ________   ____  __.
@@ -138,8 +139,11 @@ func AddGPGKey(ctx context.Context, ownerID int64, content, token, signature str
 
 		for _, ekey := range ekeys {
 			// Key ID cannot be duplicated.
-			has, err := db.GetEngine(ctx).Where("key_id=?", ekey.PrimaryKey.KeyIdString()).
-				Get(new(GPGKey))
+			keyIDs := []string{ekey.PrimaryKey.KeyIdString()}
+			for _, subkey := range ekey.Subkeys {
+				keyIDs = append(keyIDs, subkey.PublicKey.KeyIdString())
+			}
+			has, err := db.Exist[GPGKey](ctx, builder.In("key_id", keyIDs))
 			if err != nil {
 				return nil, err
 			} else if has {
