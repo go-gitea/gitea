@@ -54,7 +54,7 @@ func TestAPIRepoLFSMigrateLocal(t *testing.T) {
 	assert.Equal(t, "The LFS endpoint is not valid.", DecodeJSON(t, resp, &api.APIError{}).Message)
 
 	token = getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
-	for _, endpoint := range []string{setting.RepoRootPath, "/does/not/exist", "/x://.." + setting.RepoRootPath} {
+	for _, endpoint := range []string{setting.RepoRootPath, "/does/not/exist", "/https://example.com/objects", "file://objects"} {
 		opts.LFSEndpoint = endpoint
 		req = NewRequestWithJSON(t, "POST", "/api/v1/repos/migrate", opts).AddTokenAuth(token)
 		resp = MakeRequest(t, req, http.StatusUnprocessableEntity)

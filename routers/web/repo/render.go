@@ -14,7 +14,6 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 )
 
@@ -39,7 +38,7 @@ func RenderFile(ctx *context.Context) {
 	}
 	defer dataRc.Close()
 	if fInfo.blobOrLfsSize >= setting.UI.MaxDisplayFileSize {
-		ctx.ServerErrorAuto(util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "repo.file_too_large"))
+		ctx.PlainText(http.StatusUnprocessableEntity, ctx.Locale.TrString("repo.file_too_large"))
 		return
 	}
 

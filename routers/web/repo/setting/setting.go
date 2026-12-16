@@ -22,7 +22,6 @@ import (
 	"gitea.dev/modules/indexer/code"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/indexer/stats"
-	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/setting"
@@ -272,14 +271,6 @@ func handleSettingsPostMirror(ctx *context.Context) {
 		return
 	}
 
-	pullMirror.EnablePrune = form.EnablePrune
-	pullMirror.Interval = interval
-	pullMirror.ScheduleNextUpdate()
-	if err := repo_model.UpdateMirror(ctx, pullMirror); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
 	u, err := git.ParseRemoteAddressURL(ctx, ctx.Repo.Repository, pullMirror.GetRemoteName())
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "MirrorAddress")
@@ -306,38 +297,29 @@ func handleSettingsPostMirror(ctx *context.Context) {
 		return
 	}
 
-	if err := mirror_service.UpdateAddress(ctx, pullMirror, address); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
 	remoteAddress, err := util.SanitizeURL(form.MirrorAddress)
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "MirrorAddress")
 		return
 	}
-	pullMirror.RemoteAddress = remoteAddress
-
-	form.LFS = form.LFS && setting.LFS.StartServer
 
 	if len(form.LFSEndpoint) > 0 {
-		if err = migrations.IsLocalLFSEndpointAllowed(form.LFSEndpoint, ctx.Doer); err != nil {
-			handleSettingRemoteAddrError(ctx, err, "mirror_lfs_endpoint")
-			return
-		}
-		ep := lfs.DetermineEndpoint("", form.LFSEndpoint)
-		if ep == nil {
-			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.invalid_lfs_endpoint"), "mirror_lfs_endpoint")
-			return
-		}
-		err = migrations.IsMigrateURLAllowed(ep.String(), ctx.Doer)
-		if err != nil {
+		if err := migrations.IsLFSEndpointAllowed(form.LFSEndpoint, ctx.Doer); err != nil {
 			handleSettingRemoteAddrError(ctx, err, "mirror_lfs_endpoint")
 			return
 		}
 	}
 
-	pullMirror.LFS = form.LFS
+	if err := mirror_service.UpdateAddress(ctx, pullMirror, address); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+
+	pullMirror.EnablePrune = form.EnablePrune
+	pullMirror.Interval = interval
+	pullMirror.ScheduleNextUpdate()
+	pullMirror.RemoteAddress = remoteAddress
+	pullMirror.LFS = form.LFS && setting.LFS.StartServer
 	pullMirror.LFSEndpoint = form.LFSEndpoint
 	if err := repo_model.UpdateMirror(ctx, pullMirror); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -1068,6 +1050,10 @@ func handleSettingsPostVisibility(ctx *context.Context) {
 }
 
 func handleSettingRemoteAddrError(ctx *context.Context, err error, field string) {
+	if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+		ctx.JSONErrorWithField(msg, field)
+		return
+	}
 	if addrErr, ok := err.(*git.ErrInvalidCloneAddr); ok {
 		switch {
 		case addrErr.IsProtocolInvalid:

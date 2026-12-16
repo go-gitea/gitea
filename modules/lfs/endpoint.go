@@ -23,6 +23,14 @@ func DetermineEndpoint(cloneurl, lfsurl string) *url.URL {
 	return endpointFromCloneURL(cloneurl)
 }
 
+func IsLocalEndpoint(rawurl string) bool {
+	if strings.HasPrefix(rawurl, "/") || filepath.IsAbs(rawurl) {
+		return true
+	}
+	gitURL, err := giturl.ParseGitURL(rawurl)
+	return err == nil && gitURL.Scheme == "file"
+}
+
 func endpointFromCloneURL(rawurl string) *url.URL {
 	ep := endpointFromURL(rawurl)
 	if ep == nil {
@@ -78,7 +86,7 @@ func endpointFromURL(rawurl string) *url.URL {
 		}
 		return u
 	default:
-		if _, err := os.Stat(rawurl); err == nil {
+		if filepath.IsAbs(rawurl) {
 			return endpointFromLocalPath(rawurl)
 		}
 
