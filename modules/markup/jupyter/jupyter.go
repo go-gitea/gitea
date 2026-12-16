@@ -5,6 +5,7 @@ package jupyter
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -186,6 +187,9 @@ func (renderer) Render(ctx *markup.RenderContext, input io.Reader, outputWriter 
 
 	for _, cell := range cells {
 		if err := renderCell(ctx, htmlWriter, cell, language); err != nil {
+			if htmlWriter.Err() != nil || errors.Is(err, markup.ErrRenderedContentTooLarge) {
+				return err
+			}
 			log.Warn("Failed to render cell: %v", err) // TODO: RENDER-LOG-HANDLING: see other comments
 			continue
 		}

@@ -35,6 +35,8 @@ const (
 	RenderMetaAsTable   RenderMetaMode = "table"
 )
 
+var ErrRenderedContentTooLarge = internal.ErrRenderedContentTooLarge
+
 var RenderBehaviorForTesting struct {
 	// Gitea will emit some additional attributes for various purposes, these attributes don't affect rendering.
 	// But there are too many hard-coded test cases, to avoid changing all of them again and again, we can disable emitting these internal attributes.
@@ -95,6 +97,7 @@ type RenderContext struct {
 	// the context might be used by the "render" function, but it might also be used by "postProcess" function
 	usedByRender bool
 
+	postProcessSize  int64
 	TocShowInSection TocShowInSectionType
 	TocHeadingItems  []*TocHeadingItem
 
@@ -222,7 +225,7 @@ func RenderIFrame(ctx *RenderContext, opts *ExternalRendererOptions, output io.W
 	return err
 }
 
-func pipes() (io.ReadCloser, io.WriteCloser, func()) {
+func pipes() (*io.PipeReader, *io.PipeWriter, func()) {
 	pr, pw := io.Pipe()
 	return pr, pw, func() {
 		_ = pr.Close()
@@ -264,7 +267,6 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 	}
 
 	finalProcessor := ctx.RenderInternal.Init(output, extraHeadHTML)
-	defer finalProcessor.Close()
 
 	// input -> (pw1=pr1) -> renderer -> (pw2=pr2) -> SanitizeReader -> finalProcessor -> output
 	// no sanitizer: input -> (pw1=pr1) -> renderer -> pw2(finalProcessor) -> output
@@ -275,13 +277,14 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 	var pw2 io.WriteCloser = util.NopCloser{Writer: finalProcessor}
 
 	if r, ok := renderer.(ExternalRenderer); !ok || !r.GetExternalRendererOptions().SanitizerDisabled {
-		var pr2 io.ReadCloser
+		var pr2 *io.PipeReader
 		var close2 func()
 		pr2, pw2, close2 = pipes()
 		defer close2()
 		eg.Go(func() error {
-			defer pr2.Close()
-			return SanitizeReader(pr2, renderer.Name(), finalProcessor)
+			err := SanitizeReader(pr2, renderer.Name(), finalProcessor)
+			_ = pr2.CloseWithError(err) // the writing side must fail with this error, not with a closed pipe
+			return err
 		})
 	}
 
@@ -300,12 +303,15 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 		return err
 	})
 
-	if err := renderer.Render(ctx, input, pw1); err != nil {
-		return err
+	renderErr := renderer.Render(ctx, input, pw1)
+	_ = pw1.CloseWithError(renderErr)
+	if err := eg.Wait(); err != nil {
+		return err // it is the cause when the renderer only failed to write to the closed pipe
 	}
-	_ = pw1.Close()
-
-	return eg.Wait()
+	if renderErr != nil {
+		return renderErr
+	}
+	return finalProcessor.Close() // nothing is written to the output on error
 }
 
 // Init initializes the render global variables

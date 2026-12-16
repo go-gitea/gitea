@@ -406,10 +406,7 @@ func prepareRepoViewContent(ctx *context.Context, refTypeNameSubURL string) {
 	treeLink := branchLink
 	if ctx.Repo.TreePath != "" {
 		treeLink += "/" + util.PathEscapeSegments(ctx.Repo.TreePath)
-		treeNames = strings.Split(ctx.Repo.TreePath, "/")
-		for i := range treeNames {
-			paths = append(paths, strings.Join(treeNames[:i+1], "/"))
-		}
+		treeNames, paths = getParentTreeFields(ctx.Repo.TreePath)
 		ctx.Data["HasParentPath"] = true
 		if len(paths)-2 >= 0 {
 			ctx.Data["ParentPath"] = "/" + paths[len(paths)-2]

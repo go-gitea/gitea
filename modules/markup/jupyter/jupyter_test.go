@@ -200,6 +200,14 @@ func TestRender(t *testing.T) {
 		input := `{"nbformat": 4, "cells": [{"cell_type": "code", "outputs": [{"data": {"text/html": "<img src=\"https://external.example/a.png\">"}}]}]}`
 		assert.Contains(t, render(t, markup.NewRenderContext(t.Context()), input), `<img src="https://image.proxy/`)
 	})
+
+	t.Run("Oversize markdown cell", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.IsInTesting, true)()
+		defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 1000)()
+		ctx := markup.NewTestRenderContext("/" + strings.Repeat("d", 100))
+		input := `{"nbformat": 4, "cells": [{"cell_type": "markdown", "source": "` + strings.Repeat("[](a)", 40) + `"}]}`
+		assert.ErrorIs(t, r.Render(ctx, strings.NewReader(input), &strings.Builder{}), markup.ErrRenderedContentTooLarge)
+	})
 }
 
 func TestJoinSource(t *testing.T) {
