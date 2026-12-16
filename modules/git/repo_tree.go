@@ -68,16 +68,20 @@ func CommitTree(ctx context.Context, repo RepositoryFacade, author, committer *S
 	return NewIDFromString(strings.TrimSpace(stdout))
 }
 
-func (repo *Repository) getTree(_ctx context.Context, id ObjectID) (*Tree, error) {
+// GetTree resolves a revision to its tree.
+func (repo *Repository) GetTree(_ctx context.Context, idStr string) (*Tree, error) {
+	if !IsValidRevision(idStr) {
+		return nil, ErrNotExist{ID: idStr}
+	}
 	batch, cancel, err := repo.CatFileBatch()
 	if err != nil {
 		return nil, err
 	}
 	defer cancel()
 
-	info, err := batch.QueryInfo(id.String() + "^{tree}")
+	info, err := batch.QueryInfo(idStr + "^{tree}")
 	if IsErrNotExist(err) {
-		return nil, ErrNotExist{ID: id.String()}
+		return nil, ErrNotExist{ID: idStr}
 	} else if err != nil {
 		return nil, err
 	}
@@ -86,27 +90,4 @@ func (repo *Repository) getTree(_ctx context.Context, id ObjectID) (*Tree, error
 		return nil, err
 	}
 	return newTree(treeID), nil
-}
-
-// GetTree find the tree object in the repository.
-func (repo *Repository) GetTree(ctx context.Context, idStr string) (*Tree, error) {
-	objectFormat, err := repo.GetObjectFormat(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(idStr) != objectFormat.FullLength() {
-		res, err := repo.GetRefCommitID(ctx, idStr)
-		if err != nil {
-			return nil, err
-		}
-		if len(res) > 0 {
-			idStr = res
-		}
-	}
-	id, err := NewIDFromString(idStr)
-	if err != nil {
-		return nil, err
-	}
-
-	return repo.getTree(ctx, id)
 }
