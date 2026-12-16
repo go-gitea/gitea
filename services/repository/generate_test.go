@@ -330,6 +330,7 @@ func TestGenerateRepoCommitAttributes(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	require.NoError(t, generateRepoCommit(ctx, generateRepo, templateRepo, generateRepo, tmpDir))
+	test.NewFileHelper(tmpDir).AssertFileContent(t, "a.txt", "a\n")
 	generated, _, err := gitcmd.NewCommand("cat-file", "blob", "HEAD:a.txt").WithDir(tmpDir).RunStdString(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, "a\n", generated)
