@@ -9,6 +9,7 @@ import (
 )
 
 // ParseTreeEntries parses the output of a `git ls-tree -l` command.
+// FIXME this function's design is not right, it should not make the caller read all data into memory
 func ParseTreeEntries(data []byte) ([]*TreeEntry, error) {
 	entries := make([]*TreeEntry, 0, bytes.Count(data, []byte{'\n'})+1)
 	for line := range bytes.Lines(data) {

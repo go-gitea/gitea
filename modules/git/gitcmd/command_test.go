@@ -5,8 +5,10 @@ package gitcmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -156,4 +158,20 @@ func TestRunWithContextTimeout(t *testing.T) {
 		err := cmd.WithTimeout(1 * time.Millisecond).Run(t.Context())
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 	})
+}
+
+func TestRunWithScannerSplitError(t *testing.T) {
+	filePath := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(filePath, nil, 0o644))
+	cmd := NewCommand("hash-object", "--stdin-paths").WithTimeout(10 * time.Second)
+	stdin, stdinClose := cmd.MakeStdinPipe()
+	defer stdinClose()
+	_, err := stdin.Write([]byte(filePath + "\n"))
+	require.NoError(t, err)
+
+	errSplit := errors.New("split error")
+	// git keeps waiting for more paths, so a failed scanner has to stop it instead of waiting for it to exit
+	err = RunWithScannerSplit(t.Context(), cmd, func([]byte, bool) (int, []byte, error) { return 0, nil, errSplit }, nil)
+	require.ErrorIs(t, err, errSplit)
+	require.NotErrorIs(t, err, context.DeadlineExceeded)
 }

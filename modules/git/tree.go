@@ -7,7 +7,6 @@ package git
 import (
 	"bufio"
 	"context"
-	"errors"
 	"strings"
 
 	"gitea.dev/modules/git/gitcmd"
@@ -92,7 +91,7 @@ func (t *Tree) ListEntries(_ctx context.Context, gitRepo *Repository) (Entries, 
 	}
 	defer cancel()
 
-	info, rd, err := batch.QueryContent(t.ID.String() + "^{tree}")
+	info, rd, err := batch.QueryContent(t.ID.String() + "^{tree}") // resolve commits and annotated tags to their tree, a blob yields ErrNotExist
 	if err != nil {
 		return nil, err
 	}
@@ -105,11 +104,15 @@ func (t *Tree) ListEntries(_ctx context.Context, gitRepo *Repository) (Entries, 
 	return t.entries, nil
 }
 
+// Default limits of a recursive listing, about twice the Chromium repository
 const (
-	maxRecursiveEntriesCount = 1000 * 1000 // shared trees can expand into many paths
-	maxRecursiveEntriesSize  = 128 * 1024 * 1024
+	MaxRecursiveEntriesCount = 1000 * 1000
+	MaxRecursiveEntriesSize  = 128 * 1024 * 1024
 )
 
+// listEntriesRecursive returns the entries of current tree recursively including all subtrees, truncated
+// at maxCount entries or maxSize bytes of git output because shared subtrees can expand into billions of paths
+// extraArgs could be "-l" to get the size, which is slower
 func (t *Tree) listEntriesRecursive(ctx context.Context, gitRepo *Repository, extraArgs gitcmd.TrustedCmdArgs, maxCount, maxSize int) (entries Entries, truncated bool, _ error) {
 	cmd := gitcmd.NewCommand("ls-tree", "-t", "-r").
 		AddArguments(extraArgs...).
@@ -130,18 +133,16 @@ func (t *Tree) listEntriesRecursive(ctx context.Context, gitRepo *Repository, ex
 		}
 		entries = append(entries, entry)
 		return nil
-	}, maxSize)
-	if errors.Is(err, bufio.ErrTooLong) {
-		return entries, true, ctx.Err()
-	}
+	})
 	return entries, truncated, err
 }
 
-// ListEntriesRecursiveFast lists entries recursively, omitting object sizes.
-func (t *Tree) ListEntriesRecursiveFast(ctx context.Context, gitRepo *Repository) (Entries, bool, error) {
-	return t.listEntriesRecursive(ctx, gitRepo, nil, maxRecursiveEntriesCount, maxRecursiveEntriesSize)
+// ListEntriesRecursiveFast returns the entries of current tree recursively including all subtrees, no size, truncated at the default limits
+func (t *Tree) ListEntriesRecursiveFast(ctx context.Context, gitRepo *Repository) (_ Entries, truncated bool, _ error) {
+	return t.listEntriesRecursive(ctx, gitRepo, nil, MaxRecursiveEntriesCount, MaxRecursiveEntriesSize)
 }
 
-func (t *Tree) ListEntriesRecursiveWithSizeLimit(ctx context.Context, gitRepo *Repository, maxCount, maxSize int) (Entries, bool, error) {
+// ListEntriesRecursiveWithSizeLimit returns the entries of current tree recursively including all subtrees, with size, truncated at the given limits
+func (t *Tree) ListEntriesRecursiveWithSizeLimit(ctx context.Context, gitRepo *Repository, maxCount, maxSize int) (_ Entries, truncated bool, _ error) {
 	return t.listEntriesRecursive(ctx, gitRepo, gitcmd.TrustedCmdArgs{"--long"}, maxCount, maxSize)
 }
