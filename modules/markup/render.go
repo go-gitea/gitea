@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/markup/common"
 	"gitea.dev/modules/markup/internal"
+	"gitea.dev/modules/panicx"
 	"gitea.dev/modules/public"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/typesniffer"
@@ -285,12 +286,17 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 	}
 
 	eg.Go(func() (err error) {
+		defer func() {
+			recovered := panicx.GuardRecovered(recover(), "RenderWithRenderer: panic in post-processing")
+			if recovered != nil {
+				err = recovered
+			}
+			_, _ = pr1.Close(), pw2.Close()
+		}()
 		if RendererNeedPostProcess(renderer) {
-			err = PostProcessDefault(ctx, pr1, pw2)
-		} else {
-			_, err = io.Copy(pw2, pr1)
+			return PostProcessDefault(ctx, pr1, pw2)
 		}
-		_, _ = pr1.Close(), pw2.Close()
+		_, err = io.Copy(pw2, pr1)
 		return err
 	})
 

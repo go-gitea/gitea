@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -364,23 +365,27 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	return review, comm, nil
 }
 
-// DismissApprovalReviews dismiss all approval reviews because of new commits
-func DismissApprovalReviews(ctx context.Context, doer *user_model.User, pull *issues_model.PullRequest) error {
+func MarkReviewsAsStale(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) error {
+	markErr := issues_model.MarkReviewsAsStale(ctx, pr.IssueID)
+	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
+	if err != nil || pb == nil || !pb.DismissStaleApprovals {
+		return errors.Join(markErr, err)
+	}
 	reviews, err := issues_model.FindReviews(ctx, issues_model.FindReviewOptions{
 		ListOptions: db.ListOptionsAll,
-		IssueID:     pull.IssueID,
+		IssueID:     pr.IssueID,
 		Types:       []issues_model.ReviewType{issues_model.ReviewTypeApprove},
 		Dismissed:   optional.Some(false),
 	})
 	if err != nil {
-		return err
+		return errors.Join(markErr, err)
 	}
 
 	if err := reviews.LoadIssues(ctx); err != nil {
-		return err
+		return errors.Join(markErr, err)
 	}
 
-	return db.WithTx(ctx, func(ctx context.Context) error {
+	return errors.Join(markErr, db.WithTx(ctx, func(ctx context.Context) error {
 		for _, review := range reviews {
 			if err := issues_model.DismissReview(ctx, review, true); err != nil {
 				return err
@@ -388,7 +393,7 @@ func DismissApprovalReviews(ctx context.Context, doer *user_model.User, pull *is
 
 			comment, err := issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
 				Doer:     doer,
-				Content:  "New commits pushed, approval review dismissed automatically according to repository settings",
+				Content:  "Pull request changed, approval review dismissed automatically according to repository settings",
 				Type:     issues_model.CommentTypeDismissReview,
 				ReviewID: review.ID,
 				Issue:    review.Issue,
@@ -405,7 +410,7 @@ func DismissApprovalReviews(ctx context.Context, doer *user_model.User, pull *is
 			notify_service.PullReviewDismiss(ctx, doer, review, comment)
 		}
 		return nil
-	})
+	}))
 }
 
 // DismissReview dismissing stale review by repo admin
