@@ -286,7 +286,7 @@ func RenderRaw(ctx *markup.RenderContext, input io.Reader, output io.Writer) err
 		_ = wr.Close()
 	}()
 
-	return markup.SanitizeReader(rd, "", output)
+	return markup.SanitizeReader(rd, "", &internal.LimitWriter{Writer: output})
 }
 
 // RenderRawString renders Markdown to HTML without handling special links and return string

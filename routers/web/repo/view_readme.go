@@ -195,6 +195,10 @@ func prepareToRenderReadmeFile(ctx *context.Context, subfolder string, readmeFil
 		return
 	}
 
+	if !fInfo.isLFSFile() && ctx.Repo.Repository.CanContentChange() {
+		ctx.Data["CanEditReadmeFile"] = true
+	}
+
 	rd := charset.ToUTF8WithFallbackReader(io.MultiReader(bytes.NewReader(buf), dataRc), charset.ConvertOpts{})
 
 	rctx := renderhelper.NewRenderContextRepoFile(ctx, ctx.Repo.Repository, renderhelper.RepoFileOptions{
@@ -225,9 +229,5 @@ func prepareToRenderReadmeFile(ctx *context.Context, subfolder string, readmeFil
 		}
 		contentEscaped := template.HTMLEscapeString(util.UnsafeBytesToString(content))
 		ctx.Data["EscapeStatus"], ctx.Data["FileContent"] = charset.EscapeControlHTML(template.HTML(contentEscaped), ctx.Locale)
-	}
-
-	if !fInfo.isLFSFile() && ctx.Repo.Repository.CanContentChange() {
-		ctx.Data["CanEditReadmeFile"] = true
 	}
 }

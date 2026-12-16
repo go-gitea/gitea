@@ -283,7 +283,7 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 		defer close2()
 		eg.Go(func() error {
 			err := SanitizeReader(pr2, renderer.Name(), finalProcessor)
-			_ = pr2.CloseWithError(err) // the writing side must fail with this error, not with a closed pipe
+			_ = pr2.CloseWithError(err) // Otherwise the writer can report a closed pipe first.
 			return err
 		})
 	}
@@ -311,7 +311,7 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 	if renderErr != nil {
 		return renderErr
 	}
-	return finalProcessor.Close() // nothing is written to the output on error
+	return finalProcessor.Close()
 }
 
 // Init initializes the render global variables

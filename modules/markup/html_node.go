@@ -56,7 +56,7 @@ func getNodeText(node *html.Node, cached **string) string {
 	return textStr
 }
 
-func processNodeHeadingAndID(ctx *RenderContext, node *html.Node, insideHeading bool) {
+func processNodeHeadingAndID(ctx *RenderContext, node *html.Node) {
 	// TODO: handle duplicate IDs, need to track existing IDs in the document
 	// Add user-content- to IDs and "#" links if they don't already have them,
 	// and convert the link href to a relative link to the host root
@@ -71,8 +71,13 @@ func processNodeHeadingAndID(ctx *RenderContext, node *html.Node, insideHeading 
 		}
 	}
 
-	if !isHeadingTag(node) || !ctx.RenderOptions.EnableHeadingIDGeneration || insideHeading {
+	if !isHeadingTag(node) || !ctx.RenderOptions.EnableHeadingIDGeneration {
 		return
+	}
+	for parent := range node.Ancestors() {
+		if isHeadingTag(parent) {
+			return // Avoid copying the same text into IDs and TOC entries at every nesting level.
+		}
 	}
 
 	// For heading tags (h1-h6) without an id attribute, generate one from the text content.

@@ -164,7 +164,7 @@ func PostProcessCommitMessageSubject(ctx *RenderContext, defaultLink, content st
 		node.Attr = []html.Attribute{{Key: "href", Val: defaultLink}, {Key: "class", Val: "muted title-full-link"}}
 		node.FirstChild, node.LastChild = ch, ch
 		for n := node.FirstChild; n != nil; {
-			n = visitNode(ctx, emojiProcessors, n, false)
+			n = visitNode(ctx, emojiProcessors, n)
 		}
 	})
 	rendered := postProcessHTML(ctx, procs, htmlutil.EscapeString(content))
@@ -280,7 +280,7 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	}
 
 	ctx.postProcessSize = 0
-	visitNode(ctx, procs, node, false)
+	visitNode(ctx, procs, node)
 	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
 		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
 	}
@@ -319,10 +319,7 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 }
 
 func approxNodeSize(node *html.Node) int64 {
-	size := len(node.Data)
-	if node.Type == html.ElementNode {
-		size = 2*len(node.Data) + len("<></>")
-	}
+	size := util.Iif(node.Type == html.TextNode, len(node.Data), 0) // Leave tags to the writer, e.g. 60 <br> serialize as 60 <br/> (300 bytes).
 	for _, attr := range node.Attr {
 		size += len(attr.Key) + len(attr.Val) + len(` =""`)
 	}
@@ -340,7 +337,7 @@ func isEmojiNode(node *html.Node) bool {
 	return false
 }
 
-func visitNode(ctx *RenderContext, procs []processor, node *html.Node, insideHeading bool) *html.Node {
+func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Node {
 	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
 		return nil // stop the traversal, postProcess reports the error
 	}
@@ -355,7 +352,7 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node, insideHea
 		return node.NextSibling
 	}
 
-	processNodeHeadingAndID(ctx, node, insideHeading)
+	processNodeHeadingAndID(ctx, node)
 	processFootnoteNode(ctx, node) // FIXME: the footnote processing should be done in the "footnote.go" renderer directly
 
 	if isEmojiNode(node) {
@@ -380,9 +377,8 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node, insideHea
 		procs = emojiProcessors
 	}
 	next := node.NextSibling
-	insideHeading = insideHeading || isHeadingTag(node)
 	for n := node.FirstChild; n != nil; {
-		n = visitNode(ctx, procs, n, insideHeading)
+		n = visitNode(ctx, procs, n)
 	}
 	return next
 }
