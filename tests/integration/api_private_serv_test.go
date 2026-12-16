@@ -79,7 +79,6 @@ func TestAPIPrivateServ(t *testing.T) {
 			}
 		}
 
-		// The old name of a private repo we're not associated with does not tell its new name
 		require.NoError(t, repo_model.NewRedirect(ctx, 15, 19, "old_private", "big_test_private_1"))
 		_, extra := private.ServCommand(ctx, 1, "user15", "old_private", perm.AccessModeRead, "git-upload-pack", "")
 		assert.Contains(t, extra.UserMsg, "user15/old_private")

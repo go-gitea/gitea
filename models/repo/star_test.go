@@ -33,10 +33,9 @@ func TestStarRepo(t *testing.T) {
 		}
 	})
 
-	t.Run("Repository_GetStargazers2", func(t *testing.T) {
+	t.Run("PrivateStargazer", func(t *testing.T) {
 		// repo with stargazers
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
-		// the private user31 is hidden from the anonymous viewer
 		require.NoError(t, repo_model.StarRepo(t.Context(), &user_model.User{ID: 31}, repo, true))
 		gazers, total, err := repo_model.GetStargazers(t.Context(), repo, nil, db.ListOptions{Page: 0})
 		assert.NoError(t, err)

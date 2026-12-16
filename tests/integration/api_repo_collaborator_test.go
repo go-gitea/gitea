@@ -125,7 +125,6 @@ func TestAPIRepoCollaboratorPermission(t *testing.T) {
 
 		assert.Equal(t, api.AccessLevelNameRead, repoPermission.Permission)
 
-		// the owner's account details are only for the owner and site admins
 		req = NewRequestf(t, "GET", "/api/v1/repos/%s/%s/collaborators/%s/permission", repo2Owner.Name, repo2.Name, repo2Owner.Name).
 			AddTokenAuth(_testCtx.Token)
 		repoPermission = DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.RepoCollaboratorPermission{})

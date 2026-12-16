@@ -32,7 +32,7 @@ func TestIssueWatch(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
-	t.Run("GetIssueWatchers", func(t *testing.T) {
+	t.Run("VisibleIssueWatchers", func(t *testing.T) {
 		for _, issueID := range []int64{
 			1, // Watcher is inactive, thus 0
 			2, // Watcher is explicit not watching
@@ -43,7 +43,6 @@ func TestIssueWatch(t *testing.T) {
 			assert.Empty(t, users)
 		}
 
-		// Issue has one watcher, user2. Of the two added, the private user31 is hidden from the anonymous viewer
 		require.NoError(t, issues_model.CreateOrUpdateIssueWatch(t.Context(), 1, 7, true))
 		require.NoError(t, issues_model.CreateOrUpdateIssueWatch(t.Context(), 31, 7, true))
 		users, total, err := issues_model.GetIssueWatchers(t.Context(), 7, nil, db.ListOptions{Page: 2, PageSize: 1})

@@ -381,7 +381,7 @@ func GetUserFollowing(ctx context.Context, u, viewer *User, listOptions db.ListO
 
 // FindVisibleUsers returns the users matched by sess that the viewer can see, and their total count.
 func FindVisibleUsers(sess db.Session, viewer *User, opts db.ListOptions) ([]*User, int64, error) {
-	sess.And(isUserVisibleToViewerCond(viewer))
+	sess.And(isUserVisibleToViewerCond(viewer)).Asc("`user`.id")
 	capacity := 8
 	if opts.Page > 0 {
 		db.SetSessionPagination(sess, &opts)
@@ -1471,17 +1471,20 @@ func isUserVisibleToViewerCond(viewer *User) builder.Cond {
 		return builder.NewCond()
 	}
 
-	if !DoerCanViewPrivate(viewer) || viewer.IsRestricted {
-		return builder.Eq{
-			"`user`.visibility": structs.VisibleTypePublic,
-		}
+	public := builder.Eq{"`user`.visibility": structs.VisibleTypePublic}
+	if !DoerCanViewPrivate(viewer) {
+		return public
+	}
+	self := builder.Eq{"`user`.id": viewer.ID}
+	if viewer.IsRestricted {
+		return public.Or(self)
 	}
 
 	return builder.Neq{
 		"`user`.visibility": structs.VisibleTypePrivate,
 	}.Or(
 		// viewer self
-		builder.Eq{"`user`.id": viewer.ID},
+		self,
 		// viewer's following
 		builder.In("`user`.id",
 			builder.

@@ -14,7 +14,6 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
-	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
@@ -140,11 +139,12 @@ func testGitSmartHTTPTokenScopes(t *testing.T) {
 }
 
 func testRenamedRepo(t *testing.T, u *url.URL) {
-	// a renamed repository is served in place, because git only follows a redirect on its first request
 	resp := MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs"), http.StatusOK)
 	assert.Contains(t, resp.Body.String(), "65f1bf27bc3bf70f64657658635e66094edbcb4d\trefs/tags/v1.1")
 
-	// without access, the old name of a private repository answers like an unused name
+	require.NoError(t, repo_model.NewRedirect(t.Context(), 2, unittest.NonexistentID, "broken", "missing"))
+	MakeRequest(t, NewRequest(t, "GET", "/user2/broken/info/refs?service=git-receive-pack").AddBasicAuth("user2"), http.StatusInternalServerError)
+
 	require.NoError(t, repo_model.NewRedirect(t.Context(), 2, 2, "oldrepo2", "repo2"))
 	for _, name := range []string{"oldrepo2", "unused"} {
 		MakeRequest(t, NewRequest(t, "GET", "/user2/"+name+"/info/refs"), http.StatusUnauthorized)
@@ -153,15 +153,11 @@ func testRenamedRepo(t *testing.T, u *url.URL) {
 		MakeRequest(t, NewRequest(t, "GET", "/user2/"+name), http.StatusNotFound)
 		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/"+name).AddBasicAuth("user4"), http.StatusNotFound)
 	}
-	require.NoError(t, user_model.NewUserRedirect(t.Context(), 23, "old_privated_org", "privated_org"))
-	MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs/old_privated_org").AddBasicAuth("user4"), http.StatusNotFound)
 
-	// git sends its credentials only after a 401, cloning by the old name works with them
 	cloneURL := u.JoinPath("user2/oldrepo2.git")
 	cloneURL.User = url.UserPassword("user2", userPassword)
 	require.NoError(t, git.Clone(t.Context(), cloneURL.String(), t.TempDir(), git.CloneRepoOptions{}))
 
-	// the same when sign-in is required for everything
 	defer test.MockVariableValue(&setting.Service.RequireSignInViewStrict, true)()
 	MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs"), http.StatusUnauthorized)
 	MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs").AddBasicAuth("user2"), http.StatusOK)

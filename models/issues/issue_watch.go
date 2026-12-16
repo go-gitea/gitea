@@ -106,7 +106,7 @@ func GetIssueWatchers(ctx context.Context, issueID int64, viewer *user_model.Use
 		And("`user`.is_active = ?", true).
 		And("`user`.prohibit_login = ?", false).
 		Join("INNER", "issue_watch", "`issue_watch`.user_id = `user`.id").
-		Asc("`user`.name", "`user`.id")
+		Asc("`user`.name")
 	return user_model.FindVisibleUsers(sess, viewer, listOptions)
 }
 

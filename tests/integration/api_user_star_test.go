@@ -109,7 +109,7 @@ func TestAPIStar(t *testing.T) {
 				req := NewRequest(t, "GET", fmt.Sprintf("/api/v1/users/%s/starred", user)).AddTokenAuth(getUserToken(t, "user4", auth_model.AccessTokenScopeReadUser))
 				repos := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []api.Repository{})
 				require.Len(t, repos, 1)
-				assert.False(t, repos[0].Permissions.Admin) // the permissions of the doer user4, not of the listed admin
+				assert.False(t, repos[0].Permissions.Admin)
 			}
 
 			t.Run("IsStarring", func(t *testing.T) {

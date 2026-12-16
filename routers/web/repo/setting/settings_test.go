@@ -84,19 +84,10 @@ func TestCollaborationPost(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			assert.NoError(t, unittest.PrepareTestDatabase())
-			ctx, _ := contexttest.MockContext(t, "user2/repo1/issues/labels")
+			ctx, _ := contexttest.MockContext(t, "user2/repo2/settings/collaboration")
 			contexttest.LoadUser(t, ctx, 2)
-			if c.userID != 0 {
-				contexttest.LoadUser(t, ctx, c.userID)
-			}
-			contexttest.LoadRepo(t, ctx, 1)
+			contexttest.LoadRepo(t, ctx, 2)
 			ctx.Req.Form.Set("collaborator", c.collaborator)
-
-			owner := &user_model.User{LowerName: "user2", Type: user_model.UserTypeIndividual}
-			ctx.Repo = &context.Repository{Owner: owner}
-			if c.userID == 4 {
-				ctx.Repo.Repository = &repo_model.Repository{ID: 2, Owner: owner}
-			}
 
 			CollaborationPost(ctx)
 			assert.Equal(t, http.StatusSeeOther, ctx.Resp.WrittenStatus())
@@ -119,10 +110,17 @@ func TestCollaborationPost(t *testing.T) {
 		ctx, _ := contexttest.MockContext(t, "user2/repo1/settings/collaboration")
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadRepo(t, ctx, 1)
-		ctx.Repo.Repository.Owner = ctx.Repo.Owner
 		ctx.Req.Form.Set("collaborator", "user31")
 		CollaborationPost(ctx)
 		assert.Equal(t, string(ctx.Tr("form.user_not_exist")), ctx.Flash.ErrorMsg)
+		ctx.Req.Form.Set("uid", "31")
+		ChangeCollaborationAccessMode(ctx)
+		unittest.AssertNotExistsBean(t, &repo_model.Collaboration{RepoID: 1, UserID: 31})
+
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 31})
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(ctx, ctx.Repo.Repository, user, perm.AccessModeRead))
+		CollaborationPost(ctx)
+		assert.Equal(t, string(ctx.Tr("repo.settings.add_collaborator_duplicate")), ctx.Flash.ErrorMsg)
 	})
 }
 

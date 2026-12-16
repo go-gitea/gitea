@@ -56,13 +56,24 @@ func TestRepository_GetWatchers(t *testing.T) {
 		unittest.AssertExistsAndLoadBean(t, &repo_model.Watch{UserID: watcher.ID, RepoID: repo.ID})
 	}
 
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	require.NoError(t, repo_model.WatchRepoAuto(t.Context(), user2, repo, true))
+	watchers, _, err = repo_model.GetRepoWatchers(t.Context(), repo.ID, nil, db.ListOptions{Page: 2, PageSize: 1})
+	require.NoError(t, err)
+	assert.Equal(t, []int64{user2.ID}, user_model.UserList(watchers).GetUserIDs())
+
 	repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 9})
-	// the private user31 is hidden from the anonymous viewer
-	require.NoError(t, repo_model.WatchRepoAuto(t.Context(), &user_model.User{ID: 31}, repo, true))
+	privateUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 31})
+	require.NoError(t, repo_model.WatchRepoAuto(t.Context(), privateUser, repo, true))
 	watchers, total, err := repo_model.GetRepoWatchers(t.Context(), repo.ID, nil, db.ListOptions{Page: 1})
 	assert.NoError(t, err)
 	assert.Empty(t, watchers)
 	assert.Zero(t, total)
+
+	privateUser.IsRestricted = true
+	watchers, _, err = repo_model.GetRepoWatchers(t.Context(), repo.ID, privateUser, db.ListOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, []int64{privateUser.ID}, user_model.UserList(watchers).GetUserIDs())
 }
 
 func TestWatchIfAuto(t *testing.T) {

@@ -23,20 +23,6 @@ import (
 	repo_service "gitea.dev/services/repository"
 )
 
-func getCollaboratorUser(ctx *context.APIContext, name string) (*user_model.User, error) {
-	user, err := user_model.GetUserByName(ctx, name)
-	if err != nil || user.ID == ctx.Repo.Repository.OwnerID || user_model.IsUserVisibleToViewer(ctx, user, ctx.Doer) {
-		return user, err
-	}
-	isCollaborator, err := repo_model.IsCollaborator(ctx, ctx.Repo.Repository.ID, user.ID)
-	if err != nil {
-		return nil, err
-	} else if !isCollaborator {
-		return nil, user_model.ErrUserNotExist{Name: name}
-	}
-	return user, nil
-}
-
 // ListCollaborators list a repository's collaborators
 func ListCollaborators(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/collaborators repository repoListCollaborators
@@ -116,21 +102,10 @@ func IsCollaborator(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	user, err := user_model.GetUserByName(ctx, ctx.PathParam("collaborator"))
-	if err != nil {
-		if user_model.IsErrUserNotExist(err) {
-			ctx.APIErrorNotFound()
-		} else {
-			ctx.APIErrorInternal(err)
-		}
-		return
-	}
-	isColab, err := repo_model.IsCollaborator(ctx, ctx.Repo.Repository.ID, user.ID)
-	if err != nil {
+	_, isCollaborator, err := repo_service.GetUserForCollaboration(ctx, ctx.Repo.Repository, ctx.Doer, ctx.PathParam("collaborator"))
+	if err != nil && !user_model.IsErrUserNotExist(err) {
 		ctx.APIErrorInternal(err)
-		return
-	}
-	if isColab {
+	} else if isCollaborator {
 		ctx.Status(http.StatusNoContent)
 	} else {
 		ctx.APIErrorNotFound()
@@ -172,7 +147,7 @@ func AddOrUpdateCollaborator(ctx *context.APIContext) {
 
 	form := web.GetForm[*api.AddCollaboratorOption](ctx)
 
-	collaborator, err := getCollaboratorUser(ctx, ctx.PathParam("collaborator"))
+	collaborator, _, err := repo_service.GetUserForCollaboration(ctx, ctx.Repo.Repository, ctx.Doer, ctx.PathParam("collaborator"))
 	if err != nil {
 		if user_model.IsErrUserNotExist(err) {
 			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
@@ -233,7 +208,7 @@ func DeleteCollaborator(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	collaborator, err := getCollaboratorUser(ctx, ctx.PathParam("collaborator"))
+	collaborator, _, err := repo_service.GetUserForCollaboration(ctx, ctx.Repo.Repository, ctx.Doer, ctx.PathParam("collaborator"))
 	if err != nil {
 		if user_model.IsErrUserNotExist(err) {
 			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
@@ -285,7 +260,7 @@ func GetRepoPermissions(ctx *context.APIContext) {
 		return
 	}
 
-	collaborator, err := getCollaboratorUser(ctx, collaboratorUsername)
+	collaborator, _, err := repo_service.GetUserForCollaboration(ctx, ctx.Repo.Repository, ctx.Doer, collaboratorUsername)
 	if err != nil {
 		if user_model.IsErrUserNotExist(err) {
 			ctx.APIError(http.StatusNotFound, err.Error())

@@ -109,9 +109,7 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 			return nil
 		}
 
-		repoExist = false
-		// A renamed repository is served in place: git only follows a redirect on its first request, which has
-		// no credentials yet, so a redirect would have to tell everyone the new name of a private repository.
+		// Serve renamed repositories in place because Git only follows redirects on its initial, unauthenticated request.
 		if redirectRepoID, err := context.LookupRedirectRepo(ctx, ctx.Doer, owner.ID, repoName); err == nil {
 			if repo, err = repo_model.GetRepositoryByID(ctx, redirectRepoID); err != nil {
 				ctx.ServerErrorAuto(err)
@@ -121,7 +119,13 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 				ctx.ServerErrorAuto(err)
 				return nil
 			}
-			owner, repoExist = repo.Owner, true
+			owner = repo.Owner
+		} else if repo_model.IsErrRedirectNotExist(err) {
+			repoExist = false
+		} else {
+			log.Error("Failed to resolve repository redirect for %s/%s: %v", owner.Name, repoName, err)
+			ctx.HTTPError(http.StatusInternalServerError)
+			return nil
 		}
 	}
 

@@ -1170,7 +1170,7 @@ func Routes() *web.Router {
 				m.Get("", user.ListMyFollowing)
 				m.Group("/{username}", func() {
 					m.Get("", user.CheckMyFollowing)
-					m.Put("", user.Follow)
+					m.Put("", individualPermsChecker, user.Follow)
 					m.Delete("", user.Unfollow)
 				}, context.UserAssignmentAPI())
 			})
