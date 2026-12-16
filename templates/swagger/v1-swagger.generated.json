@@ -10585,7 +10585,7 @@
           },
           {
             "type": "boolean",
-            "description": "show all directories and files",
+            "description": "show all directories and files, limited to 100,000 entries or 7 MiB like on GitHub, 'truncated' is true beyond that",
             "name": "recursive",
             "in": "query"
           },
