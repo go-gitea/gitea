@@ -6,6 +6,7 @@ package repo
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"gitea.dev/modules/charset"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/markup"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
@@ -203,11 +205,16 @@ func prepareToRenderReadmeFile(ctx *context.Context, subfolder string, readmeFil
 	if renderer != nil {
 		ctx.Data["RenderAsMarkup"] = "markup-inplace"
 		ctx.Data["MarkupType"] = rctx.RenderOptions.MarkupType
-		ctx.Data["EscapeStatus"], ctx.Data["FileContent"], err = markupRenderToHTML(ctx, rctx, renderer, rd)
+		escapeStatus, fileContent, err := markupRenderToHTML(ctx, rctx, renderer, rd)
+		if errors.Is(err, markup.ErrRenderedContentTooLarge) {
+			ctx.Data["IsFileTooLarge"] = true
+			return
+		}
 		if err != nil {
 			log.Error("Render failed for %s in %-v: %v Falling back to rendering source", readmeFile.Name(), ctx.Repo.Repository, err)
 			delete(ctx.Data, "RenderAsMarkup")
 		}
+		ctx.Data["EscapeStatus"], ctx.Data["FileContent"] = escapeStatus, fileContent
 	}
 
 	if ctx.Data["RenderAsMarkup"] == nil {

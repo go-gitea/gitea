@@ -86,15 +86,12 @@ func endpointFromURL(rawurl string) *url.URL {
 		}
 		return u
 	default:
-		if filepath.IsAbs(rawurl) {
-			return endpointFromLocalPath(rawurl)
-		}
-
 		log.Error("lfs.endpointFromUrl: unknown url")
 		return nil
 	}
 }
 
+// endpointFromLocalPath also resolves paths that do not exist: failing for them would tell users without the local import permission which paths exist
 func endpointFromLocalPath(path string) *url.URL {
 	var slash string
 	if abs, err := filepath.Abs(path); err == nil {
@@ -114,8 +111,6 @@ func endpointFromLocalPath(path string) *url.URL {
 
 	if _, err := os.Stat(gitpath); err == nil {
 		path = gitpath
-	} else if _, err := os.Stat(path); err != nil {
-		return nil
 	}
 
 	path = "file://" + slash + util.PathEscapeSegments(filepath.ToSlash(path))

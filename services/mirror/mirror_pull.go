@@ -259,17 +259,6 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 		log.Trace("SyncMirrors [repo: %-v Wiki]: git remote update complete", m.Repo)
 	}
 
-	log.Trace("SyncMirrors [repo: %-v]: invalidating mirror branch caches...", m.Repo)
-	branches, _, err := git.GetBranchesByPath(ctx, m.Repo, 0, 0)
-	if err != nil {
-		log.Error("SyncMirrors [repo: %-v]: failed to GetBranches: %v", m.Repo, err)
-		return nil, false
-	}
-
-	for _, branch := range branches {
-		git.RemoveCommitsCountCache(m.Repo, git.RefNameFromBranch(branch))
-	}
-
 	m.UpdatedUnix = timeutil.TimeStampNow()
 	return results, true
 }
@@ -338,6 +327,10 @@ func SyncPullMirror(ctx context.Context, repoID int64) bool {
 		if ok := checkAndUpdateEmptyRepository(ctx, m, results); !ok {
 			log.Error("SyncMirrors [repo: %-v]: checkAndUpdateEmptyRepository: %v", m.Repo, err)
 			return false
+		}
+		// upstream may have renamed its default branch; the mirror sync lock is held, and mirrors take no pushes
+		if err := repo_service.SyncDefaultBranch(ctx, m.Repo, gitRepo); err != nil {
+			log.Error("SyncMirrors [repo: %-v]: SyncDefaultBranch: %v", m.Repo, err)
 		}
 	}
 

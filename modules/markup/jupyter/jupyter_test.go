@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gitea.dev/modules/markup"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
@@ -188,6 +189,14 @@ func TestRender(t *testing.T) {
 
 		result := render(t, markup.NewRenderContext(t.Context()), input)
 		assert.Regexp(t, `<div class="file-not-rendered-prompt">This notebook uses an older format.*</div>`, result)
+	})
+
+	t.Run("Oversize markdown cell", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.IsInTesting, true)()
+		defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 1000)()
+		ctx := markup.NewTestRenderContext("/" + strings.Repeat("d", 100))
+		input := `{"nbformat": 4, "cells": [{"cell_type": "markdown", "source": "` + strings.Repeat("[](a)", 40) + `"}]}`
+		assert.ErrorIs(t, r.Render(ctx, strings.NewReader(input), &strings.Builder{}), markup.ErrRenderedContentTooLarge)
 	})
 }
 
