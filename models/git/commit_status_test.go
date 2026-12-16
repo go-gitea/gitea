@@ -215,3 +215,29 @@ func TestCommitStatusesApplyDoerPermission(t *testing.T) {
 	assert.NotNil(t, statuses[0].Repo)
 	assert.Same(t, statuses[0].Repo, statuses[2].Repo)
 }
+
+func TestIsValidCommitStatusTargetURL(t *testing.T) {
+	for _, u := range []string{
+		"",
+		"https://ci.example.com/build/1",
+		"http://ci.example.com:8080/build/1?x=1#y",
+		"/user2/repo1/actions/runs/1/jobs/0",
+		"actions/runs/1",
+		"//ci.example.com/build/1",
+	} {
+		assert.True(t, git_model.IsValidCommitStatusTargetURL(u), u)
+	}
+	for _, u := range []string{
+		"javascript:alert(1)",
+		"JavaScript:alert(1)",
+		"data:text/html,<script>alert(1)</script>",
+		"vbscript:msgbox(1)",
+		" javascript:alert(1)",
+		"java\tscript:alert(1)",
+		"\x01javascript:alert(1)",
+		"http:alert(1)",
+		"ftp://example.com/x",
+	} {
+		assert.False(t, git_model.IsValidCommitStatusTargetURL(u), u)
+	}
+}

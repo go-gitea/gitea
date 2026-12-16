@@ -474,8 +474,11 @@ func SearchRepo(ctx *context.Context) {
 
 		if latestCommitStatuses[i] != nil {
 			results[i].LatestCommitStatus = &repo_service.WebSearchCommitStatus{
-				State:     latestCommitStatuses[i].State,
-				TargetURL: latestCommitStatuses[i].TargetURL,
+				State: latestCommitStatuses[i].State,
+			}
+			// the dashboard renders it as a link: drop unsafe URLs stored before they were rejected on write
+			if git_model.IsValidCommitStatusTargetURL(latestCommitStatuses[i].TargetURL) {
+				results[i].LatestCommitStatus.TargetURL = latestCommitStatuses[i].TargetURL
 			}
 			results[i].LocaleLatestCommitStatus = latestCommitStatuses[i].LocaleString(ctx.Locale)
 		}

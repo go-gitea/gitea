@@ -262,6 +262,27 @@ func (status *CommitStatus) ParseGiteaActionsTargetURL(ctx context.Context) (run
 	return runID, jobID, true
 }
 
+// IsValidCommitStatusTargetURL reports whether a commit status target URL is
+// safe to render as a link: empty, an absolute http(s) URL, or a URL without a
+// scheme (a link relative to this instance, as Gitea Actions writes).
+func IsValidCommitStatusTargetURL(targetURL string) bool {
+	if targetURL == "" {
+		return true
+	}
+	u, err := url.Parse(targetURL)
+	if err != nil {
+		return false
+	}
+	switch u.Scheme {
+	case "":
+		return true
+	case "http", "https":
+		return u.Host != ""
+	default:
+		return false
+	}
+}
+
 // CalcCommitStatus returns commit status state via some status, the commit statues should order by id desc
 func CalcCommitStatus(statuses []*CommitStatus) *CommitStatus {
 	if len(statuses) == 0 {
@@ -514,6 +535,9 @@ func NewCommitStatus(ctx context.Context, opts NewCommitStatusOptions) error {
 		opts.CommitStatus.Description = strings.TrimSpace(opts.CommitStatus.Description)
 		opts.CommitStatus.Context = strings.TrimSpace(opts.CommitStatus.Context)
 		opts.CommitStatus.TargetURL = strings.TrimSpace(opts.CommitStatus.TargetURL)
+		if !IsValidCommitStatusTargetURL(opts.CommitStatus.TargetURL) {
+			return util.NewInvalidArgumentErrorf("invalid commit status target URL")
+		}
 		opts.CommitStatus.ContextHash = strings.TrimSpace(opts.CommitStatus.ContextHash)
 		opts.CommitStatus.SHA = opts.SHA.String()
 		opts.CommitStatus.CreatorID = opts.Creator.ID

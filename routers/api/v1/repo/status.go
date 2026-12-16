@@ -6,6 +6,7 @@ package repo
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"unicode/utf8"
 
 	"gitea.dev/models/db"
@@ -59,6 +60,10 @@ func NewCommitStatus(ctx *context.APIContext) {
 	}
 	if stateLen := utf8.RuneCountInString(string(form.State)); stateLen == 0 || stateLen > git_model.CommitStatusStateMaxLength {
 		ctx.APIError(http.StatusUnprocessableEntity, fmt.Sprintf("state must be 1 to %d characters", git_model.CommitStatusStateMaxLength))
+		return
+	}
+	if !git_model.IsValidCommitStatusTargetURL(strings.TrimSpace(form.TargetURL)) {
+		ctx.APIError(http.StatusUnprocessableEntity, "target_url must be an http or https URL")
 		return
 	}
 	status := &git_model.CommitStatus{

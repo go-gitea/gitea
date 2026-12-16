@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"testing"
 
+	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -176,4 +177,42 @@ func TestWebSearchRepoCommitStatus(t *testing.T) {
     "locale_latest_commit_status": "Success"
   } ]
 }`, resp.Body.String())
+}
+
+func TestWebSearchRepoCommitStatusUnsafeTargetURL(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	// a repository whose latest status no other test has cached
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 16})
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
+	branch, err := git_model.GetBranchExisting(t.Context(), repo.ID, repo.DefaultBranch)
+	require.NoError(t, err)
+
+	// a row stored before target URLs were checked on write
+	require.NoError(t, db.Insert(t.Context(), &git_model.CommitStatus{
+		Index:       1,
+		RepoID:      repo.ID,
+		State:       commitstatus.CommitStatusSuccess,
+		SHA:         branch.CommitID,
+		TargetURL:   "javascript:alert(document.domain)",
+		Context:     "ci",
+		ContextHash: git_model.HashCommitStatusContext("ci"),
+		CreatorID:   owner.ID,
+	}))
+	require.NoError(t, git_model.UpdateCommitStatusSummary(t.Context(), repo.ID, branch.CommitID))
+
+	req := NewRequestf(t, "GET", "/repo/search?uid=%d&q=%s", owner.ID, repo.Name)
+	resp := loginUser(t, owner.Name).MakeRequest(t, req, http.StatusOK)
+	var result struct {
+		Data []struct {
+			LatestCommitStatus struct {
+				State     string `json:"state"`
+				TargetURL string `json:"target_url"`
+			} `json:"latest_commit_status"`
+		} `json:"data"`
+	}
+	DecodeJSON(t, resp, &result)
+	require.Len(t, result.Data, 1)
+	assert.Equal(t, "success", result.Data[0].LatestCommitStatus.State)
+	assert.Empty(t, result.Data[0].LatestCommitStatus.TargetURL)
 }
