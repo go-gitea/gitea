@@ -419,7 +419,9 @@ func TestPostProcess(t *testing.T) {
 		{"Some text with 😄 in the middle", `Some text with <span class="emoji" data-alias="smile">😄</span> in the middle`},
 		{"http://localhost:3000/person/repo/issues/4#issuecomment-1234", `<a href="http://localhost:3000/person/repo/issues/4#issuecomment-1234" class="ref-issue">person/repo#4 (comment)</a>`},
 		{"<math><mtext>:gitea: go-gitea/gitea#12345</mtext></math>", "<math><mtext>:gitea: go-gitea/gitea#12345</mtext></math>"},
-		{`<pre><a href="#x">:gitea:</a></pre><a href="#user-content-x">x</a>`, `<pre><a href="#user-content-x">:gitea:</a></pre><a href="#user-content-x">x</a>`},
+		// in "pre", links are resolved but their text is left as is
+		{`<pre><a href="#x">:gitea:</a></pre>`, `<pre><a href="#user-content-x">:gitea:</a></pre>`},
+		{`<a href="#user-content-x">x</a>`, `<a href="#user-content-x">x</a>`}, // not prefixed twice
 
 		// special tags, GitHub's behavior, and for unclosed tags, output as text content as much as possible
 		{"<script>a", `&lt;script&gt;a`},

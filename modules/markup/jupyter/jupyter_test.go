@@ -197,7 +197,7 @@ func TestRender(t *testing.T) {
 		setting.Camo.Always = true
 		setting.Camo.ServerURL = "https://image.proxy/"
 
-		input := `{"nbformat": 4, "cells": [{"cell_type": "code", "outputs": [{"data": {"text/html": "<video><pre><span data-attr-class=\"emoji\"><img src=\"https://external.example/a.png\"></span></pre></video>"}}]}]}`
+		input := `{"nbformat": 4, "cells": [{"cell_type": "code", "outputs": [{"data": {"text/html": "<img src=\"https://external.example/a.png\">"}}]}]}`
 		assert.Contains(t, render(t, markup.NewRenderContext(t.Context()), input), `<img src="https://image.proxy/`)
 	})
 }
@@ -257,7 +257,7 @@ func TestIntegrationAndSanitization(t *testing.T) {
 						"execution_count": 1,
 						"data": {
 							"text/html": [
-								"<div><script>foo</script><table class=other><tr><td>[[name=no-post-process|link=/link]]</td></tr></table></div>"
+								"<div><script>foo</script><table class=other><tr><td>[[name=no-post-process|link=/link]]</td></tr></table><a href='/:root/javascript:alert(1)'>link</a></div>"
 							]
 						},
 						"metadata": {}
@@ -287,7 +287,7 @@ func TestIntegrationAndSanitization(t *testing.T) {
 			<div class="cell-left cell-prompt">Out [1]:</div>
 			<div class="cell-right cell-output">
 				<div class="cell-output-html">
-					<div><table><tbody><tr><td>[[name=no-post-process|link=/link]]</td></tr></tbody></table></div>
+					<div><table><tbody><tr><td>[[name=no-post-process|link=/link]]</td></tr></tbody></table><a rel="nofollow">link</a></div>
 				</div>
 			</div>
 		</div>
