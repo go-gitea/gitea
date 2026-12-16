@@ -14,13 +14,13 @@
 				<div class="ui warning message">{{ctx.Locale.Tr "search.code_search_incomplete"}}</div>
 			{{end}}
 			{{if .SearchResults}}
-				<div class="repository search wiki-search-results">
+				<div class="repository search">
 					{{range $result := .SearchResults}}
 						<div class="diff-file-box file-content non-diff-file-content repo-search-result">
 							<h4 class="ui top attached header tw-font-normal flex-text-block tw-flex-wrap tw-py-2">
-								<span class="file tw-flex-1">
-									{{$result.WikiPageName}}
-									<span class="tw-text-12 tw-ml-2 gt-ellipsis">{{$result.Filename}}</span>
+								<span class="file flex-text-block tw-flex-wrap tw-flex-1">
+									<span class="tw-break-anywhere">{{$result.WikiPageName}}</span>
+									<span class="tw-text-12 gt-ellipsis">{{$result.Filename}}</span>
 								</span>
 								<a role="button" class="ui basic tiny button" rel="nofollow" href="{{$.RepoLink}}/wiki/{{$result.WikiPageURLPath}}">{{ctx.Locale.Tr "repo.wiki.view_page"}}</a>
 							</h4>

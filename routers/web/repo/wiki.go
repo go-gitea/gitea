@@ -608,7 +608,6 @@ func WikiSearch(ctx *context.Context) {
 	}
 
 	ctx.Data["Title"] = ctx.Tr("repo.wiki.search")
-	ctx.Data["CanWriteWiki"] = ctx.Repo.Permission.CanWrite(unit.TypeWiki) && !ctx.Repo.Repository.IsArchived
 	common.SearchCode(ctx, &codesearch.Options{
 		Engine:  codesearch.GitGrep,
 		RepoID:  ctx.Repo.Repository.ID,
