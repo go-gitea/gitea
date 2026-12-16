@@ -43,7 +43,7 @@ func TestIssueWatch(t *testing.T) {
 			assert.Empty(t, users)
 		}
 
-		// Issue has one watcher (user2), the private user31 is hidden from the anonymous viewer
+		// Issue has one watcher, user2. Of the two added, the private user31 is hidden from the anonymous viewer
 		require.NoError(t, issues_model.CreateOrUpdateIssueWatch(t.Context(), 1, 7, true))
 		require.NoError(t, issues_model.CreateOrUpdateIssueWatch(t.Context(), 31, 7, true))
 		users, total, err := issues_model.GetIssueWatchers(t.Context(), 7, nil, db.ListOptions{Page: 2, PageSize: 1})
