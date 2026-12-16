@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPostReceivePullRequestResults(t *testing.T) {
+func TestPullRequestLinks(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
@@ -33,12 +33,15 @@ func TestPostReceivePullRequestResults(t *testing.T) {
 			NewCommitIDs: []string{commitID},
 			RefFullNames: []git.RefName{git.RefNameFromBranch(branch)},
 		}
-		res, err := postReceivePullRequestResults(t.Context(), &opts)
+		res, err := PullRequestLinks(t.Context(), &opts, false)
 		require.NoError(t, err)
 		return res.Results
 	}
 
 	assert.Equal(t, []private.HookPostReceiveBranchResult{{}}, result(repo.DefaultBranch))
+	res, err := PullRequestLinks(t.Context(), ctx.ReceiveOptions, true)
+	require.NoError(t, err)
+	assert.Empty(t, res.Results)
 	assert.Equal(t, []private.HookPostReceiveBranchResult{{
 		Message: true,
 		Branch:  "branch2",

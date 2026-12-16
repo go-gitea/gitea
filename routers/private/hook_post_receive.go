@@ -24,13 +24,16 @@ func HookPostReceive(ctx *gitea_context.PrivateContext) {
 		return
 	}
 
-	result, err := githook.PostReceive(ctx, &githook.ReceiveOptions{
+	receiveOpts := &githook.ReceiveOptions{
 		HookOptions: *opts,
 		Repo:        ctx.Repo.Repository,
 		GitRepo:     ctx.Repo.GitRepo,
 		Doer:        ctx.Doer,
 		Permission:  ctx.Repo.Permission,
-	})
+	}
+	wasEmpty := ctx.Repo.Repository.IsEmpty
+	githook.PostReceive(ctx, receiveOpts)
+	result, err := githook.PullRequestLinks(ctx, receiveOpts, wasEmpty)
 	if err != nil {
 		ctx.PrivateInternalErrorf("%v", err)
 		return

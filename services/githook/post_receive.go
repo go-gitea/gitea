@@ -68,11 +68,9 @@ func postReceiveSyncDatabaseBranches(ctx context.Context, opts *ReceiveOptions, 
 	}
 }
 
-// PostReceive updates the database and services for the received refs, and returns the pull request links for the pusher.
-// The refs are already updated, so errors of the updates are only logged.
-func PostReceive(ctx context.Context, opts *ReceiveOptions) (*private.HookPostReceiveResult, error) {
-	repo := opts.Repo
-	wasEmpty := repo.IsEmpty
+// PostReceive updates the database and services for the received refs.
+// The refs are already updated, so errors are only logged.
+func PostReceive(ctx context.Context, opts *ReceiveOptions) {
 	updates := postReceiveCollectPushUpdates(opts)
 	postReceiveUpdateRepoByOptions(ctx, opts) // push options are only honored while the repo is still empty
 	postReceiveSyncDatabaseBranches(ctx, opts, updates)
@@ -81,11 +79,6 @@ func PostReceive(ctx context.Context, opts *ReceiveOptions) (*private.HookPostRe
 	if err := repo_service.PushUpdates(updates...); err != nil {
 		log.Error("failed to push updates: %v", err)
 	}
-
-	if wasEmpty && !repo.IsFork {
-		return &private.HookPostReceiveResult{}, nil
-	}
-	return postReceivePullRequestResults(ctx, opts)
 }
 
 func postReceiveUpdateRepoByOptions(ctx context.Context, opts *ReceiveOptions) {
@@ -128,8 +121,13 @@ func postReceiveUpdateRepoByOptions(ctx context.Context, opts *ReceiveOptions) {
 	}
 }
 
-func postReceivePullRequestResults(ctx context.Context, opts *ReceiveOptions) (*private.HookPostReceiveResult, error) {
+// PullRequestLinks returns the links to create or view a pull request for the pushed branches.
+// wasEmpty is whether the repository was empty before the push.
+func PullRequestLinks(ctx context.Context, opts *ReceiveOptions, wasEmpty bool) (*private.HookPostReceiveResult, error) {
 	repo := opts.Repo
+	if wasEmpty && !repo.IsFork {
+		return &private.HookPostReceiveResult{}, nil
+	}
 	results := make([]private.HookPostReceiveBranchResult, 0, len(opts.OldCommitIDs))
 	baseRepo := repo
 	if repo.IsFork {
