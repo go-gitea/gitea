@@ -6,14 +6,15 @@ package attachment
 import (
 	"context"
 	"io"
+	"os"
+	"strings"
 	"testing"
-	"time"
 
-	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
+	"gitea.dev/modules/storage"
 
 	_ "gitea.dev/models/actions"
 
@@ -24,26 +25,21 @@ func TestMain(m *testing.M) {
 	unittest.MainTest(m)
 }
 
+type readerFunc func(p []byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
 func TestUploadAttachment(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 
 	content := "attachment content"
-	file, fileWriter := io.Pipe()
-	go func() {
-		_, _ = fileWriter.Write([]byte(content))
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		defer cancel()
-		_, err := db.Exec(ctx, "UPDATE attachment SET download_count = download_count WHERE id = 1")
-		assert.NoError(t, err)
-		_ = fileWriter.Close()
-	}()
 	attach, err := NewAttachment(t.Context(), &repo_model.Attachment{
 		RepoID:     1,
 		UploaderID: user.ID,
 		Name:       "attachment.txt",
-	}, file, -1)
+	}, strings.NewReader(content), -1)
 	assert.NoError(t, err)
 
 	attachment, err := repo_model.GetAttachmentByUUID(t.Context(), attach.UUID)
@@ -51,4 +47,28 @@ func TestUploadAttachment(t *testing.T) {
 	assert.Equal(t, user.ID, attachment.UploaderID)
 	assert.Equal(t, int64(0), attachment.DownloadCount)
 	assert.Equal(t, base.EncodeSha256(content), attachment.HashSHA256)
+
+	t.Run("DatabaseWritableWhileFileIsRead", func(t *testing.T) {
+		// another request writes to the database while this upload is still being received,
+		// it gets "database is locked" on SQLite if the file is read inside a transaction
+		file := readerFunc(func([]byte) (int, error) {
+			if err := attachment.IncreaseDownloadCount(t.Context()); err != nil {
+				return 0, err
+			}
+			return 0, io.EOF
+		})
+		_, err := NewAttachment(t.Context(), &repo_model.Attachment{RepoID: 1, Name: "attachment.txt"}, file, -1)
+		assert.NoError(t, err)
+	})
+
+	t.Run("FileRemovedWhenInsertFails", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel() // storing the file needs no context, so only the insert fails
+
+		attach := &repo_model.Attachment{RepoID: 1, Name: "attachment.txt"}
+		_, err := NewAttachment(ctx, attach, strings.NewReader(content), -1)
+		assert.ErrorIs(t, err, context.Canceled)
+		_, err = storage.Attachments.Stat(attach.RelativePath())
+		assert.ErrorIs(t, err, os.ErrNotExist)
+	})
 }
