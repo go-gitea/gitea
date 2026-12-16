@@ -773,7 +773,7 @@ func detectAndHandleScopedWorkflows(
 		seen.Add(source.SourceRepoID)
 	}
 	sourceRepoIDs := seen.Values()
-	slices.Sort(sourceRepoIDs)
+	slices.Sort(sourceRepoIDs) // stable order, because the sources share the path filter budget
 
 	sourceRepos, err := repo_model.GetRepositoriesMapByIDs(ctx, sourceRepoIDs)
 	if err != nil {
