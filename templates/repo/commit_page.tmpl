@@ -6,8 +6,7 @@
 		<div class="ui top attached header segment">
 			<div class="flex-left-right tw-mb-4 tw-items-start">
 				<h3 class="tw-m-0">
-					{{$title := ctx.RenderUtils.CommitDisplayTitle .Commit.MessageUTF8}}
-					<span class="commit-summary tw-align-middle" title="{{$title}}">{{ctx.RenderUtils.RenderCommitMessage $title $.Repository}}</span>
+					<span class="commit-summary tw-align-middle" title="{{.CommitTitle}}">{{ctx.RenderUtils.RenderCommitMessage .CommitTitle $.Repository}}</span>
 					{{template "repo/commit_statuses" dict "Status" .CommitStatus "Statuses" .CommitStatuses}}
 				</h3>
 				{{if not $.PageIsWiki}}

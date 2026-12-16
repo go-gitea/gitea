@@ -360,7 +360,9 @@ func Diff(ctx *context.Context) {
 		parentCommitID = parentCommit.ID.String()
 	}
 	setCompareContext(ctx, parentCommit, commit, userName, repoName)
-	ctx.Data["Title"] = commit.MessageTitle() + " · " + base.ShortSha(commitID)
+	title := templates.NewRenderUtils(ctx).CommitDisplayTitle(commit.MessageUTF8())
+	ctx.Data["Title"] = title + " · " + base.ShortSha(commitID)
+	ctx.Data["CommitTitle"] = title
 	ctx.Data["Commit"] = commit
 	ctx.Data["Diff"] = diff
 	ctx.Data["DiffBlobExcerptData"] = diffBlobExcerptData
@@ -408,8 +410,8 @@ func Diff(ctx *context.Context) {
 		ctx.Data["NoteCommit"] = noteLastCommit
 		ctx.Data["NoteAuthor"] = user_model.GetUserByGitAuthor(ctx, noteLastCommit)
 		rctx := renderhelper.NewRenderContextRepoComment(ctx, ctx.Repo.Repository, renderhelper.RepoCommentOptions{CurrentRefSubURL: "commit/" + util.PathEscapeSegments(commitID)})
-		htmlMessage := htmlutil.EscapeString(util.EllipsisDisplayString(note.BlobMessage.MessageUTF8(), templates.CommitMessageBodyDisplayLimit))
-		ctx.Data["NoteRendered"] = markup.PostProcessCommitMessage(rctx, htmlMessage)
+		body := templates.TruncateCommitBody(note.BlobMessage.MessageUTF8(), templates.CommitMessageBodyDisplayLimit)
+		ctx.Data["NoteRendered"] = markup.PostProcessCommitMessage(rctx, htmlutil.EscapeString(body))
 	} else if !git.IsErrNotExist(err) {
 		log.Error("GetNote: %v", err)
 	}

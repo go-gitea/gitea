@@ -56,8 +56,10 @@ func (ut *RenderUtils) CommitDisplayTitle(msg string) string {
 	title, _, _ := strings.Cut(strings.TrimSpace(msg), "\n")
 	title = strings.ToValidUTF8(strings.TrimSpace(title), "?") // EllipsisDisplayString panics on invalid UTF-8 above the limit
 	display := util.EllipsisDisplayString(title, commitMessageTitleDisplayLimit)
-	if space := strings.LastIndexFunc(display, unicode.IsSpace); display != title && space >= 0 {
-		return display[:space] + "…"
+	if display != title {
+		if space := strings.LastIndexFunc(display, unicode.IsSpace); space >= 0 {
+			return display[:space] + "…"
+		}
 	}
 	return display
 }
@@ -88,19 +90,22 @@ func (ut *RenderUtils) RenderCommitFoldedBody(msg string, repo *repo.Repository)
 func (ut *RenderUtils) renderCommitBody(msg string, repo *repo.Repository, limit int) template.HTML {
 	_, body, _ := strings.Cut(strings.TrimSpace(msg), "\n")
 	body = strings.TrimSpace(body)
-	if len(body) > limit {
-		body = util.TruncateStringBytes(body, limit-len("…"))
-		if space := strings.LastIndexFunc(body, unicode.IsSpace); space >= 0 { // avoid linking a partial issue number
-			body = body[:space]
-		}
-		body += "…"
-	}
 	if body == "" {
 		return ""
 	}
 	rctx := renderhelper.NewRenderContextRepoComment(ut.ctx, repo)
-	renderedMessage := markup.PostProcessCommitMessage(rctx, htmlutil.EscapeString(body))
-	return renderedMessage
+	return markup.PostProcessCommitMessage(rctx, htmlutil.EscapeString(TruncateCommitBody(body, limit)))
+}
+
+func TruncateCommitBody(body string, limit int) string {
+	if len(body) <= limit {
+		return body
+	}
+	body = util.TruncateStringBytes(body, limit-len("…"))
+	if space := strings.LastIndexFunc(body, unicode.IsSpace); space >= 0 { // avoid linking a partial issue number
+		body = body[:space]
+	}
+	return body + "…"
 }
 
 // renderCodeBlock renders "`…`" as highlighted "<code>" block, intended for issue and PR titles

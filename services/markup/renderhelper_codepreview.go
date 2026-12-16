@@ -49,14 +49,13 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 		return "", nil
 	}
 	webCtx.SetContextValue(codePreviewCountKey{}, previewCount+1) // failed lookups also cost a database query
-	doer := webCtx.Doer
 
 	dbRepo, err := repo.GetRepositoryByOwnerAndName(ctx, opts.OwnerName, opts.RepoName)
 	if err != nil {
 		return "", err
 	}
 
-	perms, err := access.GetDoerRepoPermission(ctx, dbRepo, doer)
+	perms, err := access.GetDoerRepoPermission(ctx, dbRepo, webCtx.Doer)
 	if err != nil {
 		return "", err
 	}
@@ -75,7 +74,6 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 		return "", err
 	}
 
-	language, _ := languagestats.GetFileLanguage(ctx, gitRepo, opts.CommitID, opts.FilePath)
 	blob, err := commit.GetBlobByPath(ctx, gitRepo, opts.FilePath)
 	if err != nil {
 		return "", err
@@ -118,6 +116,7 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 		source.Write(line)
 	}
 	realLineStop := max(opts.LineStart, opts.LineStart+len(lineNums)-1)
+	language, _ := languagestats.GetFileLanguage(ctx, gitRepo, opts.CommitID, opts.FilePath)
 	highlightLines := code.HighlightSearchResultCode(opts.FilePath, language, lineNums, source.String())
 
 	escapeStatus := &charset.EscapeStatus{}

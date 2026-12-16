@@ -113,11 +113,12 @@ func TestRepoCommits(t *testing.T) {
 		assert.Equal(t, "6543", strings.TrimSpace(authorElem.Text()))
 	})
 
-	t.Run("CommitterIsNotAuthor", func(t *testing.T) {
+	t.Run("CommitPage", func(t *testing.T) {
 		repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 		err := git.ForceFastImport(t.Context(), repo1, []git.FastImportCommit{
 			{
 				Ref:       "refs/heads/test-branch-committer",
+				Message:   "subject " + strings.Repeat("a", 500) + "\nbody",
 				Files:     []git.FastImportFile{{Path: "dummy-file.txt", Content: "dummy-content"}},
 				Author:    &git.Signature{Name: "real-commit-author", Email: "dummy-email1@example.com"},
 				Committer: &git.Signature{Name: "non-author-committer", Email: "dummy-email2@example.com"},
@@ -126,9 +127,24 @@ func TestRepoCommits(t *testing.T) {
 		require.NoError(t, err)
 		commitID, err := git.GetBranchCommitID(t.Context(), repo1, "test-branch-committer")
 		require.NoError(t, err)
+		noteLine := strings.Repeat("é", 16*1024)
+		require.NoError(t, git.ForceFastImport(t.Context(), repo1, []git.FastImportCommit{{
+			Ref:   git.NotesRef,
+			Files: []git.FastImportFile{{Path: commitID, Content: noteLine + "\n" + noteLine}},
+		}}))
 		req := NewRequest(t, "GET", "/user2/repo1/commit/"+commitID)
 		resp := session.MakeRequest(t, req, http.StatusOK)
 		assert.Contains(t, resp.Body.String(), "non-author-committer")
+		doc := NewHTMLParser(t, resp.Body)
+		assert.Contains(t, doc.Find("head title").Text(), "subject…")
+		summary := doc.Find(".commit-summary")
+		assert.Equal(t, "subject…", summary.AttrOr("title", ""))
+		assert.Equal(t, "subject…", summary.Text())
+		assert.Equal(t, noteLine+"…", doc.Find(".git-notes .commit-body").Text())
+
+		req = NewRequest(t, "GET", "/user2/repo1/blame/commit/"+commitID+"/dummy-file.txt")
+		resp = session.MakeRequest(t, req, http.StatusOK)
+		assert.Equal(t, "subject…", NewHTMLParser(t, resp.Body).Find(".blame-message").AttrOr("title", ""))
 	})
 }
 
