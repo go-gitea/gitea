@@ -150,11 +150,7 @@ func MigratePost(ctx *context.Context) {
 		handleMigrateRemoteAddrError(ctx, err, "clone_addr")
 		return
 	}
-	originalURL, err := util.SanitizeURL(remoteAddr)
-	if err != nil {
-		handleMigrateRemoteAddrError(ctx, err, "clone_addr")
-		return
-	}
+	originalURL, _ := util.SanitizeURL(remoteAddr)
 
 	form.LFS = form.LFS && setting.LFS.StartServer
 

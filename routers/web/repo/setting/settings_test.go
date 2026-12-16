@@ -217,14 +217,16 @@ func TestHandleSettingsPostMirrorReusesCredentialsOnlyForSameAddress(t *testing.
 	assert.Equal(t, "existing-user:updated-password", postMirrorSettings(&forms.RepoSettingForm{
 		MirrorAddress:  "https://example.com/user2/repo1.git",
 		MirrorPassword: "updated-password",
-		LFSEndpoint:    "https://lfs.example.com/store", // as the settings form shows it
+		LFSEndpoint:    "https://lfs.example.com/store",
 	}))
-	assert.Equal(t, "https://example.com/user2/repo1.git", unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).RemoteAddress)
-	assert.Equal(t, mirror.LFSEndpoint, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).LFSEndpoint)
+	updatedMirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID})
+	assert.Equal(t, "https://example.com/user2/repo1.git", updatedMirror.RemoteAddress)
+	assert.Equal(t, mirror.LFSEndpoint, updatedMirror.LFSEndpoint)
 	assert.Equal(t, "https://example.com/user2/repo1.git", unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID}).OriginalURL)
 
 	assert.Equal(t, "existing-user:", postMirrorSettings(&forms.RepoSettingForm{
 		MirrorAddress:  "https://example.com/user2/private.git",
 		MirrorUsername: "existing-user",
 	}))
+	assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).LFSEndpoint)
 }

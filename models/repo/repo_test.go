@@ -227,9 +227,8 @@ func TestMirrorSanitizedLFSEndpoint(t *testing.T) {
 	for endpoint, expected := range map[string]string{
 		"https://user:password@example.com/lfs": "https://example.com/lfs",
 		"https://example.com/lfs":               "https://example.com/lfs",
-		// util.SanitizeURL would change these two, the settings form needs them as they are
-		"git@example.com:owner/repo.git": "git@example.com:owner/repo.git",
-		"/srv/lfs/my repo":               "/srv/lfs/my repo",
+		"git@example.com:owner/repo.git":        "git@example.com:owner/repo.git",
+		"/srv/lfs/my repo":                      "/srv/lfs/my repo",
 	} {
 		assert.Equal(t, expected, (&Mirror{LFSEndpoint: endpoint}).SanitizedLFSEndpoint())
 	}

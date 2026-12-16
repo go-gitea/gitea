@@ -34,7 +34,7 @@
 									{{.OriginalAuthor}}
 								</span>
 								<span class="comment-text-line">
-									{{ctx.Locale.Tr "repo.issues.commented_at" .HashTag $createdStr}} {{if $.Repository.OriginalURL}}
+									{{ctx.Locale.Tr "repo.issues.commented_at" .HashTag $createdStr}} {{if $.Repository.SanitizedOriginalURL}}
 								</span>
 								<span class="text migrate">
 									({{ctx.Locale.Tr "repo.migrated_from" $.Repository.SanitizedOriginalURL $.Repository.GetOriginalURLHostname}}){{end}}
@@ -406,7 +406,7 @@
 											{{svg (MigrationIcon $.Repository.GetOriginalURLHostname)}}
 											{{.OriginalAuthor}}
 										</span>
-										<span class="comment-text-line"> {{if $.Repository.OriginalURL}}</span>
+										<span class="comment-text-line"> {{if $.Repository.SanitizedOriginalURL}}</span>
 										<span class="text migrate">({{ctx.Locale.Tr "repo.migrated_from" $.Repository.SanitizedOriginalURL $.Repository.GetOriginalURLHostname}}){{end}}</span>
 									{{else}}
 										{{template "shared/user/authorlink" .Poster}}

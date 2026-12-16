@@ -104,11 +104,7 @@ func Migrate(ctx *context.APIContext) {
 		handleRemoteAddrError(ctx, err)
 		return
 	}
-	originalURL, err := util.SanitizeURL(remoteAddr)
-	if err != nil {
-		handleRemoteAddrError(ctx, err)
-		return
-	}
+	originalURL, _ := util.SanitizeURL(remoteAddr)
 
 	if form.Mirror && setting.Mirror.DisableNewPull {
 		ctx.APIError(http.StatusForbidden, "the site administrator has disabled the creation of new pull mirrors")

@@ -80,7 +80,7 @@ The variables in "ctx.Data" are different in each case, making this template fra
 												{{svg (MigrationIcon $repo.GetOriginalURLHostname)}}
 												{{$comment.OriginalAuthor}}
 											</span>
-											{{if $repo.OriginalURL}}
+											{{if $repo.SanitizedOriginalURL}}
 											<span class="migrate">({{ctx.Locale.Tr "repo.migrated_from" $repo.SanitizedOriginalURL $repo.GetOriginalURLHostname}})</span>
 											{{end}}
 										{{else}}

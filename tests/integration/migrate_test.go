@@ -242,8 +242,17 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 
 	migratedRepo.OriginalURL = paddedCredentialAddr
 	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), migratedRepo, "original_url"))
-	resp := MakeRequest(t, NewRequestf(t, "GET", "/%s/%s/issues/4", owner.Name, repoName), http.StatusOK)
+	issueURL := migratedRepo.Link() + "/issues/4"
+	resp := MakeRequest(t, NewRequest(t, "GET", issueURL), http.StatusOK)
 	assert.NotContains(t, resp.Body.String(), "clone-password")
+	link := NewHTMLParser(t, resp.Body).Find(".issue-content-comment .migrate a")
+	assert.Equal(t, cloneAddr, link.AttrOr("href", ""))
+	assert.Equal(t, mockServer.Listener.Addr().String(), link.Text())
+
+	migratedRepo.OriginalURL = "git@example.com:owner/repo.git"
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), migratedRepo, "original_url"))
+	resp = MakeRequest(t, NewRequest(t, "GET", issueURL), http.StatusOK)
+	AssertHTMLElement(t, NewHTMLParser(t, resp.Body), ".migrate a", 0)
 
 	issueCount := unittest.GetCount(t,
 		&issues_model.Issue{RepoID: migratedRepo.ID},
