@@ -6,6 +6,7 @@ package githook
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 
 	git_model "gitea.dev/models/git"
@@ -64,7 +65,7 @@ func (ctx *preReceiveContext) canWriteCodeRef(refFullName git.RefName) bool {
 
 func (ctx *preReceiveContext) checkCanWriteRef(refFullName git.RefName) error {
 	if !ctx.canWriteCodeRef(refFullName) {
-		return forbiddenErrorf("User permission denied for writing.")
+		return util.NewPermissionDeniedErrorf("User permission denied for writing.")
 	}
 	return nil
 }
@@ -73,7 +74,7 @@ func (ctx *preReceiveContext) checkCanWriteRef(refFullName git.RefName) error {
 func CheckCanCreatePullRequest(perm access_model.Permission, isWiki bool) error {
 	canReadPullRequests := perm.CanRead(unit.TypePullRequests)
 	if !canReadPullRequests || isWiki {
-		return forbiddenErrorf("%s", util.Iif(canReadPullRequests, "Pull requests are not supported on the wiki.", "User permission denied for creating pull-request."))
+		return util.NewPermissionDeniedErrorf("%s", util.Iif(canReadPullRequests, "Pull requests are not supported on the wiki.", "User permission denied for creating pull-request."))
 	}
 	return nil
 }
@@ -124,9 +125,9 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 	isUpdate := oldCommitID != emptyID
 	if !ctx.IsWiki {
 		if owned, err := pull_model.IsMergeQueueRef(ctx, repo.ID, refFullName); err != nil {
-			return internalErrorf("Unable to check merge queue ref: %v", err)
+			return fmt.Errorf("Unable to check merge queue ref: %v", err)
 		} else if owned {
-			return forbiddenErrorf("Branch %s is reserved for the merge queue", branchName)
+			return util.NewPermissionDeniedErrorf("Branch %s is reserved for the merge queue", branchName)
 		}
 		if isUpdate && ctx.PullRequestID == 0 {
 			if err := issues_model.CheckBranchNotQueuedForMerge(ctx, repo.ID, branchName); err != nil {
@@ -141,15 +142,15 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 	}
 
 	if isDeletingBranch && branchName == defaultBranch {
-		return forbiddenErrorf("Branch %s is the default branch and cannot be deleted", branchName)
+		return util.NewPermissionDeniedErrorf("Branch %s is the default branch and cannot be deleted", branchName)
 	}
 	if isDeletingBranch && branchName == repo.GetPullRequestTargetBranch(ctx) {
-		return forbiddenErrorf("Branch %s is protected from deletion", branchName)
+		return util.NewPermissionDeniedErrorf("Branch %s is protected from deletion", branchName)
 	}
 
 	protectBranch, err := git_model.GetFirstMatchProtectedBranchRule(ctx, repo.ID, branchName)
 	if err != nil {
-		return internalErrorf("Unable to get protected branch: %v", err)
+		return fmt.Errorf("Unable to get protected branch: %v", err)
 	}
 
 	// Allow pushes to non-protected branches
@@ -165,14 +166,14 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 	// 1. Enforce branch deletion permissions
 	if isDeletingBranch {
 		if !protectBranch.CanUserDelete(ctx, ctx.Doer, ctx.Permission) {
-			return forbiddenErrorf("Branch %s is protected from deletion", branchName)
+			return util.NewPermissionDeniedErrorf("Branch %s is protected from deletion", branchName)
 		}
 		return nil
 	}
 
 	requiresMergeQueue := isUpdate && !ctx.IsWiki && protectBranch.RequireMergeQueue
 	if requiresMergeQueue && ctx.PullRequestID == 0 && !git_model.CanBypassBranchProtection(ctx, protectBranch, ctx.Doer, ctx.Permission.IsAdmin()) {
-		return forbiddenErrorf("Changes must be made through the merge queue for branch %s", branchName)
+		return util.NewPermissionDeniedErrorf("Changes must be made through the merge queue for branch %s", branchName)
 	}
 
 	// 2. Disallow force pushes to protected branches
@@ -210,7 +211,7 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 			//
 			// We are changing a protected file, and we're not allowed to do that
 			if changedProtectedFiles {
-				return forbiddenErrorf("Branch %s is protected from changing file %s", branchName, protectedFilePath)
+				return util.NewPermissionDeniedErrorf("Branch %s is protected from changing file %s", branchName, protectedFilePath)
 			}
 
 			// Allow commits that only touch unprotected files
@@ -218,7 +219,7 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 			if len(globs) > 0 {
 				unprotectedFilesOnly, err := pull_service.CheckUnprotectedFiles(ctx, gitRepo, branchName, oldCommitID, newCommitID, globs, ctx.env)
 				if err != nil {
-					return internalErrorf("Unable to check file protection for commits from %s to %s: %v", oldCommitID, newCommitID, err)
+					return fmt.Errorf("Unable to check file protection for commits from %s to %s: %v", oldCommitID, newCommitID, err)
 				}
 				if unprotectedFilesOnly {
 					// Commit only touches unprotected files, this is allowed
@@ -228,27 +229,27 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 
 			// Or we're simply not able to push to this protected branch
 			if isForcePush {
-				return forbiddenErrorf("Not allowed to force-push to protected branch %s", branchName)
+				return util.NewPermissionDeniedErrorf("Not allowed to force-push to protected branch %s", branchName)
 			}
-			return forbiddenErrorf("Not allowed to push to protected branch %s", branchName)
+			return util.NewPermissionDeniedErrorf("Not allowed to push to protected branch %s", branchName)
 		}
 		// 6b. Merge (from UI or API)
 
 		// Get the PR, user and permissions for the user in the repository
 		pr, err := issues_model.GetPullRequestByID(ctx, ctx.PullRequestID)
 		if err != nil {
-			return internalErrorf("Unable to get PullRequest %d Error: %v", ctx.PullRequestID, err)
+			return fmt.Errorf("Unable to get PullRequest %d Error: %v", ctx.PullRequestID, err)
 		}
 
 		// Now check if the user is allowed to merge PRs for this repository
 		// Note: we can use ctx.perm and ctx.user directly as they will have been loaded above
 		allowedMerge, err := pull_service.IsUserAllowedToMerge(ctx, pr, ctx.Permission, ctx.Doer)
 		if err != nil {
-			return internalErrorf("Error calculating if allowed to merge: %v", err)
+			return fmt.Errorf("Error calculating if allowed to merge: %v", err)
 		}
 
 		if !allowedMerge {
-			return forbiddenErrorf("Not allowed to push to protected branch %s", branchName)
+			return util.NewPermissionDeniedErrorf("Not allowed to push to protected branch %s", branchName)
 		}
 
 		// If we can bypass branch protection we can ignore status checks, reviews and protected files
@@ -258,16 +259,16 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 
 		// Now if we're not an admin - we can't overwrite protected files so fail now
 		if changedProtectedFiles {
-			return forbiddenErrorf("Branch %s is protected from changing file %s", branchName, protectedFilePath)
+			return util.NewPermissionDeniedErrorf("Branch %s is protected from changing file %s", branchName, protectedFilePath)
 		}
 
 		if protectBranch.RequireMergeQueue {
 			entry, err := pull_model.GetMergeQueueEntryByPullID(ctx, pr.ID)
 			if err != nil {
-				return internalErrorf("Unable to get merge queue entry of pull request %d: %v", pr.ID, err)
+				return fmt.Errorf("Unable to get merge queue entry of pull request %d: %v", pr.ID, err)
 			}
 			if entry == nil || entry.BaseBranch != branchName || entry.GroupHeadSHA != newCommitID || entry.State != pull_model.MergeQueueStateMergeable {
-				return forbiddenErrorf("Branch %s requires pull requests to be merged through the merge queue", branchName)
+				return util.NewPermissionDeniedErrorf("Branch %s requires pull requests to be merged through the merge queue", branchName)
 			}
 			return nil
 		}
@@ -275,9 +276,9 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 		// Check all status checks and reviews are ok
 		if err := pull_service.CheckPullBranchProtections(ctx, pr, true); err != nil {
 			if errors.Is(err, pull_service.ErrNotReadyToMerge) {
-				return forbiddenErrorf("Not allowed to push to protected branch %s and pr #%d is not ready to be merged: %s", branchName, ctx.PullRequestID, err.Error())
+				return util.NewPermissionDeniedErrorf("Not allowed to push to protected branch %s and pr #%d is not ready to be merged: %s", branchName, ctx.PullRequestID, err.Error())
 			}
-			return internalErrorf("Unable to get status of pull request %d: %v", ctx.PullRequestID, err)
+			return fmt.Errorf("Unable to get status of pull request %d: %v", ctx.PullRequestID, err)
 		}
 	}
 	return nil
@@ -298,7 +299,7 @@ func checkProtectedFiles(ctx *preReceiveContext, protectBranch *git_model.Protec
 	}
 	errFilePathProtected, isProtected := errors.AsType[pull_service.ErrFilePathProtected](err)
 	if !isProtected {
-		return false, "", internalErrorf("Unable to check file protection for commits from %s to %s: %v", oldCommitID, newCommitID, err)
+		return false, "", fmt.Errorf("Unable to check file protection for commits from %s to %s: %v", oldCommitID, newCommitID, err)
 	}
 	return true, errFilePathProtected.Path, nil
 }
@@ -316,13 +317,13 @@ func checkForcePush(ctx *preReceiveContext, protectBranch *git_model.ProtectedBr
 		AddDynamicArguments(oldCommitID, "^"+newCommitID).
 		WithEnv(ctx.env).WithRepo(repo).RunStdString(ctx)
 	if err != nil {
-		return false, internalErrorf("Unable to detect force push between %s and %s in %s: %v", oldCommitID, newCommitID, repo.FullName(), err)
+		return false, fmt.Errorf("Unable to detect force push between %s and %s in %s: %v", oldCommitID, newCommitID, repo.FullName(), err)
 	}
 	if len(output) == 0 {
 		return false, nil
 	}
 	if !protectBranch.CanForcePush {
-		return false, forbiddenErrorf("Branch %s is protected from force push", branchName)
+		return false, util.NewPermissionDeniedErrorf("Branch %s is protected from force push", branchName)
 	}
 	return true, nil
 }
@@ -337,9 +338,9 @@ func checkSignedCommits(ctx *preReceiveContext, protectBranch *git_model.Protect
 	if err != nil {
 		errUnverified, ok := errors.AsType[*errUnverifiedCommit](err)
 		if !ok {
-			return internalErrorf("Unable to check commits from %s to %s: %v", oldCommitID, newCommitID, err)
+			return fmt.Errorf("Unable to check commits from %s to %s: %v", oldCommitID, newCommitID, err)
 		}
-		return forbiddenErrorf("Branch %s is protected from unverified commit %s", branchName, errUnverified.sha)
+		return util.NewPermissionDeniedErrorf("Branch %s is protected from unverified commit %s", branchName, errUnverified.sha)
 	}
 	return nil
 }
@@ -355,17 +356,17 @@ func preReceiveTag(ctx *preReceiveContext, refFullName git.RefName) error {
 		var err error
 		ctx.protectedTags, err = git_model.GetProtectedTags(ctx, ctx.Repo.ID)
 		if err != nil {
-			return internalErrorf("Unable to get protected tags: %v", err)
+			return fmt.Errorf("Unable to get protected tags: %v", err)
 		}
 		ctx.protectedTags = util.SliceNilAsEmpty(ctx.protectedTags)
 	}
 
-	isAllowed, err := git_model.IsUserAllowedToControlTag(ctx, ctx.protectedTags, tagName, ctx.UserID)
+	isAllowed, err := git_model.IsUserAllowedToControlTag(ctx, ctx.protectedTags, tagName, ctx.Doer.ID)
 	if err != nil {
-		return internalErrorf("unable to check allowed tags: %v", err)
+		return fmt.Errorf("unable to check allowed tags: %v", err)
 	}
 	if !isAllowed {
-		return forbiddenErrorf("Tag %s is protected", tagName)
+		return util.NewPermissionDeniedErrorf("Tag %s is protected", tagName)
 	}
 	return nil
 }
@@ -374,12 +375,12 @@ func preReceiveFor(ctx *preReceiveContext, refFullName git.RefName) error {
 	if err := CheckCanCreatePullRequest(ctx.Permission, ctx.IsWiki); err != nil {
 		return err
 	} else if ctx.Repo.IsEmpty {
-		return forbiddenErrorf("Can't create pull request for an empty repository.")
+		return util.NewPermissionDeniedErrorf("Can't create pull request for an empty repository.")
 	} else if _, _, err := agit.GetAgitBranchInfo(ctx, ctx.Repo.ID, refFullName.ForBranchName()); err != nil {
 		if errors.Is(err, util.ErrNotExist) {
-			return forbiddenErrorf("Unexpected ref: %s", refFullName)
+			return util.NewPermissionDeniedErrorf("Unexpected ref: %s", refFullName)
 		}
-		return internalErrorf("Unable to get branch info for ref %s: %v", refFullName, err)
+		return fmt.Errorf("Unable to get branch info for ref %s: %v", refFullName, err)
 	}
 	return nil
 }

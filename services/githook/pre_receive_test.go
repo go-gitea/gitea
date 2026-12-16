@@ -4,7 +4,6 @@
 package githook
 
 import (
-	"errors"
 	"net/http"
 	"testing"
 
@@ -54,10 +53,9 @@ func newTestPreReceiveContext(t *testing.T, repo *repo_model.Repository, doer *u
 }
 
 func assertUserError(t *testing.T, err error, status int, msg string) {
-	hookErr, ok := errors.AsType[*Error](err)
-	require.True(t, ok, "unexpected error: %v", err)
-	assert.Equal(t, status, hookErr.Status)
-	assert.Contains(t, hookErr.UserMsg, msg)
+	userMsg, code := util.ErrorUnwrapForUser(err)
+	assert.Equal(t, status, code, "unexpected error: %v", err)
+	assert.Contains(t, userMsg, msg)
 }
 
 func testPreReceiveQueuedMergeProtectsFiles(t *testing.T) {

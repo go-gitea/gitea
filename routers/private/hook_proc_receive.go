@@ -23,7 +23,7 @@ func HookProcReceive(ctx *gitea_context.PrivateContext) {
 	}
 	if slices.ContainsFunc(opts.RefFullNames, git.RefName.IsFor) {
 		if err := githook.CheckCanCreatePullRequest(ctx.Repo.Permission, opts.IsWiki); err != nil {
-			respondHookError(ctx, err)
+			ctx.PrivateUserErrorAuto(err)
 			return
 		}
 	}
