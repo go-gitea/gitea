@@ -122,7 +122,11 @@ func Graph(ctx *context.Context) {
 			ctx.ServerErrorAuto(util.NewInvalidArgumentErrorf("invalid branch %q", branchName))
 			return
 		}
-		branchRefs = append(branchRefs, util.Iif(strings.HasPrefix(branchName, "refs/"), branchName, git.BranchPrefix+branchName))
+		branchRef := branchName
+		if !strings.HasPrefix(branchRef, "refs/") {
+			branchRef = git.BranchPrefix + branchRef
+		}
+		branchRefs = append(branchRefs, branchRef)
 	}
 
 	files := ctx.FormStrings("file")

@@ -5,7 +5,9 @@ package common
 
 import (
 	"context"
+	"regexp"
 	"strings"
+	"sync"
 
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
@@ -99,6 +101,12 @@ func ParseCompareRouterParam(routerParam string) *CompareRouterReq {
 	return ci
 }
 
+// validRefSuffix matches only ^/~ ancestry navigation. The ^{...}, @{...} and :path forms address
+// other objects (trees, blobs) or reflog/upstream state that compare does not resolve, so they are rejected.
+var validRefSuffix = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^(?:[~^][0-9]*)+$`)
+})
+
 // ResolveRefWithSuffix resolves oriRef plus an optional revision suffix (^, ~N) to a RefName.
 // A nil error guarantees a usable RefName: an unsupported suffix yields an invalid-argument error
 // and an unresolvable ref yields a not-found error.
@@ -109,8 +117,8 @@ func ResolveRefWithSuffix(ctx context.Context, gitRepo *git.Repository, oriRef, 
 		}
 		return "", util.NewNotExistErrorf("ref %q does not exist", oriRef)
 	}
-	if !git.IsValidRevision(oriRef + refSuffix) {
-		return "", util.NewInvalidArgumentErrorf("unsupported ref %q", oriRef+refSuffix)
+	if !validRefSuffix().MatchString(refSuffix) {
+		return "", util.NewInvalidArgumentErrorf("unsupported ref suffix %q", refSuffix)
 	}
 	commit, err := gitRepo.GetCommit(ctx, oriRef+refSuffix)
 	if err != nil {

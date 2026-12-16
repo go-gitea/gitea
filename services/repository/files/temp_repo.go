@@ -82,9 +82,6 @@ func (t *TemporaryUploadRepository) Clone(ctx context.Context, branch string, ba
 		return err
 	}
 	t.gitRepo = gitRepo
-	if err := t.gitRepo.ReadTreeToIndex(ctx, "HEAD"); err != nil {
-		return fmt.Errorf("Clone: %w", err)
-	}
 	return nil
 }
 
@@ -98,6 +95,14 @@ func (t *TemporaryUploadRepository) Init(ctx context.Context, objectFormatName s
 		return err
 	}
 	t.gitRepo = gitRepo
+	return nil
+}
+
+// SetDefaultIndex sets the git index to our HEAD
+func (t *TemporaryUploadRepository) SetDefaultIndex(ctx context.Context) error {
+	if err := gitcmd.NewCommand("read-tree", "HEAD").WithRepo(t.gitRepo).RunWithStderr(ctx); err != nil {
+		return fmt.Errorf("SetDefaultIndex: %w", err)
+	}
 	return nil
 }
 
