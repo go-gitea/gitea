@@ -86,8 +86,8 @@ func TestPathFilterBudget(t *testing.T) {
 	require.NoError(t, err)
 	payload := &api.PushPayload{Ref: "refs/heads/main", Before: commit.Parents[0].String()}
 
-	// only the prefix "src/" is charged: "!**/*.md" can't change the result, and the other workflows are rejected before their paths are evaluated
-	pathFilter := &PathFilter{budget: glob.MatchBudget(len("src/") + 1 + 1)}
+	// "src/**" is charged for its prefix and "!**/*.md" for one step as it can't change the result, the other workflows are rejected before their paths are evaluated
+	pathFilter := &PathFilter{budget: glob.MatchBudget(len("src/") + 1 + 1 + 1)}
 	accept := func(entryName string, _ *jobparser.Event) bool { return entryName != "disabled.yml" }
 	matched, _, filtered, _, err := DetectWorkflows(t.Context(), gitRepo, commit, webhook_module.HookEventPush, payload, false, accept, pathFilter)
 	require.NoError(t, err)

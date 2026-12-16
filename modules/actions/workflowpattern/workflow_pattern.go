@@ -59,8 +59,11 @@ func Skip(sequence []*WorkflowPattern, input []string, budget *glob.MatchBudget)
 	for _, file := range input {
 		shouldSkip := true
 		for _, item := range sequence {
-			if item.negative == shouldSkip {
-				continue // can't change the result
+			if item.negative == shouldSkip { // can't change the result, so only the loop step is charged
+				if !budget.Charge(0, 0) {
+					return false
+				}
+				continue
 			}
 			matched, ok := item.match(file, budget)
 			if !ok {
