@@ -4,13 +4,11 @@
 package repository
 
 import (
-	"strings"
 	"testing"
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/git/gitcmd"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,20 +20,10 @@ func TestSyncReleasesWithTagsWithoutDate(t *testing.T) {
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 
 	repoPath := t.TempDir()
-	_, err := git.ForceFastImportWithInit(ctx, repoPath, []git.FastImportCommit{{
-		Ref:   "refs/heads/main",
-		Files: []git.FastImportFile{{Path: "README.md", Content: "readme"}},
-	}})
+	facade, err := git.ForceFastImportWithInit(ctx, repoPath, []git.FastImportCommit{{Ref: "refs/heads/main"}})
 	require.NoError(t, err)
-
-	// Like "v2.6.11-tree" in the Linux kernel: an annotated tag without a tagger line that points to a tree.
-	// ForceFastImport only writes commits, so the tag object itself has to be written by hand.
-	treeID, _, runErr := gitcmd.NewCommand("rev-parse", "refs/heads/main^{tree}").WithDir(repoPath).RunStdString(ctx)
-	require.NoError(t, runErr)
-	tagContent := "object " + strings.TrimSpace(treeID) + "\ntype tree\ntag v1.0-tree\n\ntag without tagger\n"
-	tagID, _, runErr := gitcmd.NewCommand("hash-object", "-t", "tag", "-w", "--stdin", "--literally").WithDir(repoPath).WithStdinBytes(tagContent).RunStdString(ctx)
-	require.NoError(t, runErr)
-	require.NoError(t, gitcmd.NewCommand("update-ref", "refs/tags/v1.0-tree").AddDynamicArguments(strings.TrimSpace(tagID)).WithDir(repoPath).RunWithStderr(ctx))
+	// like "v2.6.11-tree" in the Linux kernel: an annotated tag without a tagger line that points to a tree
+	require.NoError(t, git.ForceFastImport(ctx, facade, nil, git.FastImportTag{Name: "v1.0-tree", From: "refs/heads/main^{tree}"}))
 
 	gitRepo, err := git.OpenRepositoryLocal(ctx, repoPath)
 	require.NoError(t, err)
