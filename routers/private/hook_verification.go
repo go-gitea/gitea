@@ -26,9 +26,11 @@ func verifyCommits(ctx context.Context, oldCommitID, newCommitID string, repo *g
 		// So, it only lists the new commits received, doesn't list the commits already present in the receiving repository
 		command = gitcmd.NewCommand("rev-list").AddDynamicArguments(newCommitID).AddArguments("--not", "--all")
 	} else {
-		command = gitcmd.NewCommand("rev-list").AddDynamicArguments(oldCommitID + "..." + newCommitID)
+		// Only verify the commits that become reachable by this push. A force
+		// push may remove unsigned commits, and those are not being added to
+		// the branch, so they must not be checked.
+		command = gitcmd.NewCommand("rev-list").AddDynamicArguments(newCommitID, "^"+oldCommitID)
 	}
-	// This is safe as force pushes are already forbidden
 	stdoutReader, stdoutReaderClose := command.MakeStdoutPipe()
 	defer stdoutReaderClose()
 
