@@ -79,6 +79,12 @@ func TestPullRequestMergeable(t *testing.T) {
 		assert.True(t, conflict)
 	})
 
+	pr.BaseBranch, pr.HeadBranch = "test-merge-tree-criss-cross-base", "test-merge-tree-criss-cross-head"
+	createCrissCrossBranches(t, pr.BaseRepo, pr.BaseBranch, pr.HeadBranch)
+	t.Run("CrissCross", func(t *testing.T) {
+		testPullRequestMergeCheck(t, pr, issues_model.PullRequestStatusMergeable, nil, nil)
+	})
+
 	pr.BaseBranch, pr.HeadBranch = "test-merge-tree-empty-base", "test-merge-tree-empty-head"
 	createEmptyBranches(t, pr.BaseRepo, pr.BaseBranch, pr.HeadBranch)
 	t.Run("Empty", func(t *testing.T) {
@@ -172,6 +178,90 @@ M 100644 inline %[3]s
 data 4
 base
 `, baseBranch, headBranch, emptyFile)
+	err := gitcmd.NewCommand("fast-import").WithRepo(repo).WithStdinBytes([]byte(stdin)).RunWithStderr(t.Context())
+	require.NoError(t, err)
+}
+
+// createCrissCrossBranches creates branches with two merge bases, each of them alone reports a conflict
+func createCrissCrossBranches(t *testing.T, repo gitrepo.RepositoryFacade, baseBranch, headBranch string) {
+	stdin := fmt.Sprintf(`reset refs/heads/%[1]s
+from refs/heads/master
+
+commit refs/heads/%[1]s
+mark :1
+committer Test <test@example.com> 0 +0000
+data 4
+root
+M 100644 inline cross-a.txt
+data 2
+x
+M 100644 inline cross-b.txt
+data 2
+x
+
+commit refs/heads/%[1]s
+mark :2
+committer Test <test@example.com> 0 +0000
+data 7
+base a
+from :1
+M 100644 inline cross-a.txt
+data 2
+y
+
+reset refs/heads/%[2]s
+from :1
+
+commit refs/heads/%[2]s
+mark :3
+committer Test <test@example.com> 0 +0000
+data 7
+head b
+from :1
+M 100644 inline cross-b.txt
+data 2
+y
+
+commit refs/heads/%[1]s
+mark :4
+committer Test <test@example.com> 0 +0000
+data 11
+merge head
+from :2
+merge :3
+M 100644 inline cross-b.txt
+data 2
+y
+
+commit refs/heads/%[2]s
+mark :5
+committer Test <test@example.com> 0 +0000
+data 11
+merge base
+from :3
+merge :2
+M 100644 inline cross-a.txt
+data 2
+y
+
+commit refs/heads/%[1]s
+committer Test <test@example.com> 0 +0000
+data 7
+base z
+from :4
+M 100644 inline cross-a.txt
+data 2
+z
+
+commit refs/heads/%[2]s
+committer Test <test@example.com> 0 +0000
+data 7
+head z
+from :5
+M 100644 inline cross-b.txt
+data 2
+z
+`, baseBranch, headBranch)
 	err := gitcmd.NewCommand("fast-import").WithRepo(repo).WithStdinBytes([]byte(stdin)).RunWithStderr(t.Context())
 	require.NoError(t, err)
 }

@@ -30,6 +30,11 @@ func TestTemporaryUploadRepository(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, tmpGitRepo.AddObjectToIndex(t.Context(), "100644", objID, "any-file-name"))
 		require.NoError(t, tmpGitRepo.AddObjectToIndex(t.Context(), "100644", objID, "--any-file-name"))
+		require.NoError(t, tmpGitRepo.AddObjectToIndex(t.Context(), "100644", objID, "*-file-name"))
+		require.NoError(t, tmpGitRepo.RemoveRecursivelyFromIndex(t.Context(), "*-file-name"))
+		files, err := tmpGitRepo.LsFiles(t.Context(), "any-file-name", "*-file-name")
+		require.NoError(t, err)
+		require.Equal(t, []string{"any-file-name", ""}, files)
 	}
 
 	t.Run("sha1", func(t *testing.T) {

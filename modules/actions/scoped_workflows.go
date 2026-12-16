@@ -67,6 +67,7 @@ func MatchScopedWorkflows(
 	consumerCommit *git.Commit,
 	inputEvent webhook_module.HookEventType,
 	payload api.Payloader,
+	pathFilter *PathFilter,
 ) (matched, filtered []*DetectedWorkflow) {
 	for _, p := range parsed {
 		for _, evt := range p.Events {
@@ -80,7 +81,7 @@ func MatchScopedWorkflows(
 				Content:         p.Content,
 				SourceCommitSHA: sourceCommitSHA,
 			}
-			switch detectWorkflowMatch(ctx, consumerGitRepo, consumerCommit, inputEvent, payload, evt) {
+			switch detectWorkflowMatch(ctx, consumerGitRepo, consumerCommit, inputEvent, payload, evt, pathFilter) {
 			case detectMatched:
 				matched = append(matched, dwf)
 			case detectFilteredOut:
