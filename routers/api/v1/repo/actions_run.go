@@ -11,7 +11,6 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/shared"
 	"gitea.dev/routers/common"
@@ -369,9 +368,8 @@ func EditWorkflowRun(ctx *context.APIContext) {
 		return
 	}
 
-	newTitle := util.EllipsisDisplayString(form.DisplayTitle, 255)
-	if run.Title != newTitle {
-		run.Title = newTitle
+	if form.DisplayTitle != nil {
+		run.Title = *form.DisplayTitle
 		if err := actions_model.UpdateRun(ctx, run, "title"); err != nil {
 			ctx.APIErrorInternal(err)
 			return

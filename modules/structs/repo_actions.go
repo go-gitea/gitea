@@ -277,7 +277,7 @@ type ActionScopedWorkflowSourcesResponse struct {
 // swagger:model
 type EditActionWorkflowRunOption struct {
 	// The new display title of the workflow run
-	DisplayTitle string `json:"display_title" binding:"TrimSpace;Required"`
+	DisplayTitle *string `json:"display_title" binding:"TrimSpace;Required"`
 }
 
 // EditActionRunnerOption represents the editable fields for a runner.

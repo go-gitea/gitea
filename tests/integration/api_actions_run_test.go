@@ -122,7 +122,7 @@ func testAPIActionsEditWorkflowRun(t *testing.T) {
 
 	runURL := fmt.Sprintf("/api/v1/repos/%s/actions/runs/%d", repo.FullName(), run.ID)
 	editRun := func(token, title string, expectedStatus int) *api.ActionWorkflowRun {
-		req := NewRequestWithJSON(t, "PATCH", runURL, &api.EditActionWorkflowRunOption{DisplayTitle: title}).AddTokenAuth(token)
+		req := NewRequestWithJSON(t, "PATCH", runURL, &api.EditActionWorkflowRunOption{DisplayTitle: &title}).AddTokenAuth(token)
 		resp := MakeRequest(t, req, expectedStatus)
 		if expectedStatus != http.StatusOK {
 			return nil
@@ -141,7 +141,11 @@ func testAPIActionsEditWorkflowRun(t *testing.T) {
 	editRun(readToken, "read-only update", http.StatusForbidden)
 	editRun(writeToken, "   ", http.StatusUnprocessableEntity)
 
-	missingReq := NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/%s/actions/runs/%d", repo.FullName(), run.ID+100000), &api.EditActionWorkflowRunOption{DisplayTitle: "missing run"}).AddTokenAuth(writeToken)
+	req = NewRequestWithJSON(t, "PATCH", runURL, &api.EditActionWorkflowRunOption{}).AddTokenAuth(writeToken)
+	unchanged := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.ActionWorkflowRun{})
+	assert.Equal(t, "CI: project-a, project-b", unchanged.DisplayTitle)
+
+	missingReq := NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/%s/actions/runs/%d", repo.FullName(), run.ID+100000), &api.EditActionWorkflowRunOption{}).AddTokenAuth(writeToken)
 	MakeRequest(t, missingReq, http.StatusNotFound)
 
 	longTitle := strings.Repeat("a", 300)
