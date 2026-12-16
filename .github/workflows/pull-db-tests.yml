@@ -219,7 +219,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       mssql:
-        image: mcr.microsoft.com/mssql/server:2019-latest@sha256:debdc21628cddd1a4433371c601c8dee9bad3533ae8b18fe9dc8c5596368b10d
+        image: mcr.microsoft.com/mssql/server:2019-latest@sha256:e3c2c8911e8f28802fc739927755be889bb28576442a639275f2cf6c4a3dce5e
         env:
           ACCEPT_EULA: Y
           MSSQL_PID: Standard

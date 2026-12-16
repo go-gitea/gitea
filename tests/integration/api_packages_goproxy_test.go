@@ -137,4 +137,31 @@ func TestPackageGo(t *testing.T) {
 			MakeRequest(t, req, http.StatusOK)
 		}
 	})
+
+	t.Run("CaseEncoding", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		name, version := "gitea.com/JohnDoe/Lib", "v1.0.0-RC1"
+		goMod := "module " + name
+		content := test.WriteZipArchive(map[string]string{name + "@" + version + "/go.mod": goMod}).Bytes()
+		req := NewRequestWithBody(t, "PUT", url+"/upload", bytes.NewReader(content)).AddBasicAuth(user.Name)
+		MakeRequest(t, req, http.StatusCreated)
+
+		base := url + "/gitea.com/!john!doe/!lib"
+		resp := MakeRequest(t, NewRequest(t, "GET", base+"/@v/list"), http.StatusOK)
+		assert.Equal(t, version+"\n", resp.Body.String())
+
+		for _, path := range []string{"/@v/v1.0.0-!r!c1.info", "/@latest"} {
+			resp = MakeRequest(t, NewRequest(t, "GET", base+path), http.StatusOK)
+			assert.Equal(t, version, DecodeJSON(t, resp, &struct{ Version string }{}).Version)
+		}
+
+		resp = MakeRequest(t, NewRequest(t, "GET", base+"/@v/v1.0.0-!r!c1.mod"), http.StatusOK)
+		assert.Equal(t, goMod, resp.Body.String())
+
+		resp = MakeRequest(t, NewRequest(t, "GET", base+"/@v/v1.0.0-!r!c1.zip"), http.StatusOK)
+		assert.Equal(t, content, resp.Body.Bytes())
+
+		MakeRequest(t, NewRequest(t, "GET", url+"/"+name+"/@v/"+version+".info"), http.StatusOK)
+	})
 }
