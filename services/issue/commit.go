@@ -125,9 +125,12 @@ func getIssueFromRef(ctx context.Context, repo *repo_model.Repository, index int
 	return issue, nil
 }
 
-const maxPushReferenceLookups = 1000 // Advancing a rewound branch can upload no objects.
+// maxPushReferenceLookups is the number of issue references in commit messages that one push can act on, the rest are ignored.
+// Each one takes several database queries, and a push can go over old commits again without uploading anything.
+const maxPushReferenceLookups = 1000
 
 // UpdateIssuesCommit checks if issues are manipulated by commit message.
+// lookups counts the references of the whole push, which can update many branches.
 func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, commits []*repository.PushCommit, branchName string, lookups *int) error {
 	// Commits are appended in the reverse order.
 	for _, c := range slices.Backward(commits) {

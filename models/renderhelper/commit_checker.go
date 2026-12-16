@@ -12,6 +12,7 @@ import (
 	"gitea.dev/modules/log"
 )
 
+// maxCommitIDChecks is the number of distinct hash-like words that one render looks up in git, the rest are not linked
 const maxCommitIDChecks = 200
 
 type commitChecker struct {

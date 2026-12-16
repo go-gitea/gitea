@@ -13,7 +13,6 @@ import (
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/templates"
-	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/contexttest"
 
@@ -47,7 +46,6 @@ func TestRenderHelperIssueIconTitle(t *testing.T) {
 	})
 
 	t.Run("RenderAcrossRepo", func(t *testing.T) {
-		defer test.MockVariableValue(&maxIssueIconTitlesPerRequest, 1)()
 		ctx, _ := contexttest.MockContext(t, "/", contexttest.MockContextOption{Render: templates.PageRenderer()})
 		htm, err := renderRepoIssueIconTitle(ctx, markup.RenderIssueIconTitleOptions{
 			OwnerName:  "user2",
@@ -66,7 +64,17 @@ func TestRenderHelperIssueIconTitle(t *testing.T) {
 			IssueIndex: 2,
 		})
 		assert.ErrorIs(t, err, util.ErrPermissionDenied)
-		htm, err = renderRepoIssueIconTitle(ctx, markup.RenderIssueIconTitleOptions{OwnerName: "user2", RepoName: "repo2", IssueIndex: 2})
+	})
+
+	t.Run("LimitPerRequest", func(t *testing.T) {
+		ctx, _ := contexttest.MockContext(t, "/", contexttest.MockContextOption{Render: templates.PageRenderer()})
+		contexttest.LoadRepo(t, ctx, 1)
+		ctx.SetContextValue(issueIconTitleCountKey{}, maxIssueIconTitlesPerRequest-1)
+		opts := markup.RenderIssueIconTitleOptions{LinkHref: "/link", IssueIndex: 1}
+		htm, err := renderRepoIssueIconTitle(ctx, opts)
+		assert.NoError(t, err)
+		assert.NotEmpty(t, htm)
+		htm, err = renderRepoIssueIconTitle(ctx, opts)
 		assert.NoError(t, err)
 		assert.Empty(t, htm)
 	})

@@ -18,7 +18,9 @@ import (
 	gitea_context "gitea.dev/services/context"
 )
 
-var maxIssueIconTitlesPerRequest = 100
+// maxIssueIconTitlesPerRequest is the number of issue references a request renders with icon and title, the rest stay plain links.
+// Each one takes several database queries.
+const maxIssueIconTitlesPerRequest = 100
 
 type issueIconTitleCountKey struct{}
 
