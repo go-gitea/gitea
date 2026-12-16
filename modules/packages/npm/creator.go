@@ -40,7 +40,7 @@ var (
 )
 
 const (
-	maxUploadDistTags = 16 // each one is saved in its own transaction, npm clients send one per publish
+	maxUploadDistTags = 16 // each tag costs a transaction, "npm publish" only sets one of them ("latest" or --tag)
 	maxReadmeSize     = 1024 * 1024
 )
 
