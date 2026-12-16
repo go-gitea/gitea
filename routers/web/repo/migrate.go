@@ -154,6 +154,10 @@ func MigratePost(ctx *context.Context) {
 	form.LFS = form.LFS && setting.LFS.StartServer
 
 	if form.LFS && len(form.LFSEndpoint) > 0 {
+		if err = migrations.IsLocalLFSEndpointAllowed(form.LFSEndpoint, ctx.Doer); err != nil {
+			handleMigrateRemoteAddrError(ctx, err, "lfs_endpoint")
+			return
+		}
 		ep := lfs.DetermineEndpoint("", form.LFSEndpoint)
 		if ep == nil {
 			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.invalid_lfs_endpoint"), "lfs_endpoint")

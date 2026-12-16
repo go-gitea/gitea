@@ -321,6 +321,10 @@ func handleSettingsPostMirror(ctx *context.Context) {
 	form.LFS = form.LFS && setting.LFS.StartServer
 
 	if len(form.LFSEndpoint) > 0 {
+		if err = migrations.IsLocalLFSEndpointAllowed(form.LFSEndpoint, ctx.Doer); err != nil {
+			handleSettingRemoteAddrError(ctx, err, "mirror_lfs_endpoint")
+			return
+		}
 		ep := lfs.DetermineEndpoint("", form.LFSEndpoint)
 		if ep == nil {
 			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.invalid_lfs_endpoint"), "mirror_lfs_endpoint")

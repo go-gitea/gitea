@@ -19,6 +19,7 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/egress"
 	"gitea.dev/modules/git"
+	giturl "gitea.dev/modules/git/url"
 	"gitea.dev/modules/log"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/setting"
@@ -89,6 +90,14 @@ func IsMigrateURLAllowed(remoteURL string, doer *user_model.User) error {
 
 	if err := egress.NewMigrationPolicy().CheckHostIPs(u); err != nil {
 		return &git.ErrInvalidCloneAddr{Host: u.Hostname(), IsPermissionDenied: true}
+	}
+	return nil
+}
+
+// IsLocalLFSEndpointAllowed must be called before a local LFS endpoint is resolved, resolving reveals whether the path exists
+func IsLocalLFSEndpointAllowed(lfsEndpoint string, doer *user_model.User) error {
+	if u, err := giturl.ParseGitURL(lfsEndpoint); err == nil && u.URL.Scheme == "file" && !doer.CanImportLocal() {
+		return &git.ErrInvalidCloneAddr{Host: "<LOCAL_FILESYSTEM>", IsPermissionDenied: true, LocalPath: true}
 	}
 	return nil
 }

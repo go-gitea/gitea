@@ -118,6 +118,10 @@ func Migrate(ctx *context.APIContext) {
 	form.LFS = form.LFS && setting.LFS.StartServer
 
 	if form.LFS && len(form.LFSEndpoint) > 0 {
+		if err = migrations.IsLocalLFSEndpointAllowed(form.LFSEndpoint, ctx.Doer); err != nil {
+			handleRemoteAddrError(ctx, err)
+			return
+		}
 		ep := lfs.DetermineEndpoint("", form.LFSEndpoint)
 		if ep == nil {
 			ctx.APIErrorInternal(errors.New("the LFS endpoint is not valid"))
