@@ -176,6 +176,7 @@ func TestHTTPClientTransfers(t *testing.T) {
 		{
 			name: "download",
 			cases: []clientCase{
+				{"https://stored-user:password@unavailable.io", "https://(masked)@unavailable.io/objects/batch"},
 				{"https://status-not-ok.io", `LFS server returned error, status: 400, body: ""`},
 				{"https://plaintext-error.io", `LFS server returned error, status: 404, body: "Not Found"`},
 				{"https://invalid-json-response.io", "/(invalid json|invalid character)/"},
