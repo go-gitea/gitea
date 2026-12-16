@@ -134,7 +134,7 @@ func (te *TreeEntry) Tree(ctx context.Context, gitRepo *Repository) *Tree {
 	if te.IsDir() {
 		return newTree(te.ID)
 	}
-	t, err := gitRepo.getTree(ctx, te.ID)
+	t, err := gitRepo.GetTree(ctx, te.ID.String())
 	if err != nil {
 		return nil
 	}

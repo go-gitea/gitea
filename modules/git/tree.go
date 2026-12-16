@@ -19,31 +19,22 @@ func newTree(id ObjectID) *Tree {
 
 // SubTree get a subtree by the sub dir path
 func (t *Tree) SubTree(ctx context.Context, gitRepo *Repository, rpath string) (*Tree, error) {
-	if len(rpath) == 0 {
-		return t, nil
-	}
-
-	paths := strings.Split(rpath, "/")
-	var (
-		err error
-		g   = t
-		p   = t
-		te  *TreeEntry
-	)
-	for _, name := range paths {
-		te, err = p.GetTreeEntryByPath(ctx, gitRepo, name)
+	tree := t
+	for name := range strings.SplitSeq(rpath, "/") {
+		if name == "" {
+			continue
+		}
+		entry, err := tree.GetTreeEntryByPath(ctx, gitRepo, name)
 		if err != nil {
 			return nil, err
 		}
-
-		if te.IsDir() {
-			g = newTree(te.ID)
-		} else if g, err = gitRepo.getTree(ctx, te.ID); err != nil {
+		if entry.IsDir() {
+			tree = newTree(entry.ID)
+		} else if tree, err = gitRepo.GetTree(ctx, entry.ID.String()); err != nil {
 			return nil, err
 		}
-		p = g
 	}
-	return g, nil
+	return tree, nil
 }
 
 // LsTree checks if the given filenames are in the tree

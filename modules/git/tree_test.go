@@ -5,6 +5,7 @@ package git
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -59,11 +60,29 @@ func TestGetTreeWithoutReadingContent(t *testing.T) {
 	batch, err := NewBatch(t.Context(), repo)
 	require.NoError(t, err)
 	repo.catFileBatchCloser = infoOnlyBatch{batch}
-	for _, ref := range []string{"master", "refs/tags/test"} {
+	for ref, want := range map[string]string{
+		"branch1":        "7e3b688f3369ca28ebafbda9f8ef39713dd12fc8",
+		"refs/tags/test": "f1a6cb52b2d16773290cefe49ad0684b50a4f930",
+	} {
 		tree, err := repo.GetTree(t.Context(), ref)
 		require.NoError(t, err)
-		assert.Equal(t, "f1a6cb52b2d16773290cefe49ad0684b50a4f930", tree.ID.String())
+		assert.Equal(t, want, tree.ID.String(), ref)
 	}
+	_, err = repo.GetTree(t.Context(), "master^{tree}")
+	assert.True(t, IsErrNotExist(err))
+}
+
+func TestGetTreeHashLengthBranch(t *testing.T) {
+	branch := strings.Repeat("x", Sha1ObjectFormat.FullLength())
+	fixture, err := ForceFastImportWithInit(t.Context(), t.TempDir(), []FastImportCommit{{Ref: BranchPrefix + branch}})
+	require.NoError(t, err)
+	repo, err := OpenRepository(t.Context(), fixture)
+	require.NoError(t, err)
+	defer repo.Close()
+
+	tree, err := repo.GetTree(t.Context(), branch)
+	require.NoError(t, err)
+	assert.Equal(t, Sha1ObjectFormat.EmptyTree(), tree.ID)
 }
 
 func Test_GetTreePathLatestCommit(t *testing.T) {
