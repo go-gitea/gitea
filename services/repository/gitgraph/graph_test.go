@@ -13,7 +13,12 @@ import (
 	"gitea.dev/modules/git"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestMain(m *testing.M) {
+	git.RunGitTests(m)
+}
 
 func BenchmarkGetCommitGraph(b *testing.B) {
 	currentRepo, err := git.OpenRepositoryLocal(b.Context(), ".")
@@ -32,6 +37,43 @@ func BenchmarkGetCommitGraph(b *testing.B) {
 			b.Error("Should get 100 log lines.")
 		}
 	}
+}
+
+func TestGetCommitGraphFilesAreLiteral(t *testing.T) {
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+		{Ref: "refs/heads/main", Files: []git.FastImportFile{{Path: "a.txt", Content: "a\n"}}},
+	})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+
+	graph, err := GetCommitGraph(t.Context(), gitRepo, 1, 0, false, nil, []string{"*.txt"})
+	require.NoError(t, err)
+	assert.Empty(t, graph.Commits)
+}
+
+func TestGetCommitGraphPRRefs(t *testing.T) {
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+		{Ref: "refs/heads/main", Message: "main commit", Files: []git.FastImportFile{{Path: "a.txt", Content: "a\n"}}},
+		{Ref: "refs/pull/1/head", Parent: ":1", Message: "pr commit", Files: []git.FastImportFile{{Path: "b.txt", Content: "b\n"}}},
+	})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+
+	subjects := func(hidePRRefs bool) []string {
+		graph, err := GetCommitGraph(t.Context(), gitRepo, 1, 0, hidePRRefs, nil, nil)
+		require.NoError(t, err)
+		var result []string
+		for _, commit := range graph.Commits {
+			result = append(result, commit.Subject)
+		}
+		return result
+	}
+	assert.ElementsMatch(t, []string{"main commit", "pr commit"}, subjects(false))
+	assert.Equal(t, []string{"main commit"}, subjects(true))
 }
 
 func BenchmarkParseCommitString(b *testing.B) {

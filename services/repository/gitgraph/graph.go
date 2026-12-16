@@ -34,7 +34,7 @@ func GetCommitGraph(ctx context.Context, gitRepo *git.Repository, page, maxAllow
 	}
 
 	if len(refs) == 0 {
-		graphCmd.AddArguments("--tags", "--branches")
+		graphCmd.AddArguments("--all")
 	}
 
 	graphCmd.AddArguments("--find-copies", "--find-renames", "--date=iso-strict").
@@ -45,7 +45,7 @@ func GetCommitGraph(ctx context.Context, gitRepo *git.Repository, page, maxAllow
 		graphCmd.AddDynamicArguments(refs...)
 	}
 	if len(files) > 0 {
-		graphCmd.AddDashesAndList(files...)
+		graphCmd.AddDashesAndLiteralPaths(files...)
 	}
 	graph := NewGraph()
 
