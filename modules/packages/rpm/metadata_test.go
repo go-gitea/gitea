@@ -219,21 +219,11 @@ func TestUpdateMerger(t *testing.T) {
 		}
 		return coll
 	}
-	packageNames := func(coll *Collection) (names []string) {
-		for _, pkg := range coll.Packages {
-			names = append(names, pkg.Name)
-		}
-		return names
-	}
 
 	update := &Update{PkgList: []*Collection{collection("el9", "a")}}
 	merger := UpdateMerger{Update: update}
 	merger.MergePkgList([]*Collection{collection("el9", "a", "b"), collection("el8", "a")})
 	merger.MergePkgList([]*Collection{collection("el8", "a", "c")})
 
-	require.Len(t, update.PkgList, 2)
-	assert.Equal(t, "el9", update.PkgList[0].Short)
-	assert.Equal(t, []string{"a", "b"}, packageNames(update.PkgList[0]))
-	assert.Equal(t, "el8", update.PkgList[1].Short)
-	assert.Equal(t, []string{"a", "c"}, packageNames(update.PkgList[1]))
+	assert.Equal(t, []*Collection{collection("el9", "a", "b"), collection("el8", "a", "c")}, update.PkgList)
 }

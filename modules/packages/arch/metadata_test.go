@@ -74,6 +74,7 @@ func TestParsePackage(t *testing.T) {
 		var buf bytes.Buffer
 		gw := gzip.NewWriter(&buf)
 		tw := tar.NewWriter(gw)
+		require.NoError(t, tw.WriteHeader(&tar.Header{Name: ".PKGINFO", Typeflag: tar.TypeSymlink, Linkname: "usr/lib/libexample.so.1"}))
 		metadata := createPKGINFOContent(packageName, packageVersion)
 		require.NoError(t, tw.WriteHeader(&tar.Header{Name: ".PKGINFO", Typeflag: tar.TypeReg, Size: int64(len(metadata))}))
 		_, err := tw.Write(metadata)
@@ -87,7 +88,7 @@ func TestParsePackage(t *testing.T) {
 			{Name: "usr/lib/link\nname", Typeflag: tar.TypeSymlink, Linkname: "libexample.so.1"},
 			{Name: "usr/lib/link\rname", Typeflag: tar.TypeLink, Linkname: "libexample.so.1"},
 			{Name: ".BUILDINFO", Typeflag: tar.TypeReg},
-			{Name: ".PKGINFO", Typeflag: tar.TypeSymlink, Linkname: "usr/lib/libexample.so.1"},
+			{Name: ".PKGINFO", Typeflag: tar.TypeReg},
 			{Name: "pax_global_header", Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{"comment": "metadata"}},
 		} {
 			require.NoError(t, tw.WriteHeader(&header))
@@ -110,7 +111,10 @@ func TestParsePackage(t *testing.T) {
 	for _, c := range []string{"gz", "xz", "zst"} {
 		t.Run(c, func(t *testing.T) {
 			t.Run("MissingPKGINFOFile", func(t *testing.T) {
-				data := createPackage(c, map[string]string{"dummy.txt": ""})
+				data := createPackage(c, map[string]string{
+					"usr/share/doc/.PKGINFO": "pkgname = other",
+					"./.PKGINFO":             "pkgname = other",
+				})
 
 				pp, err := ParsePackage(data)
 				assert.Nil(t, pp)
@@ -147,18 +151,6 @@ func TestParsePackage(t *testing.T) {
 			})
 		})
 	}
-
-	t.Run("FirstRootPKGINFO", func(t *testing.T) {
-		data := test.WriteTarEntries(gzip.NewWriter,
-			[2]string{"usr/share/doc/.PKGINFO", "pkgname = other"},
-			[2]string{"./.PKGINFO", "pkgname = other"},
-			[2]string{".PKGINFO", string(createPKGINFOContent(packageName, packageVersion))},
-			[2]string{".PKGINFO", ""},
-		)
-		p, err := ParsePackage(bytes.NewReader(data.Bytes()))
-		require.NoError(t, err)
-		assert.Equal(t, packageName, p.Name)
-	})
 }
 
 func TestParsePackageInfo(t *testing.T) {

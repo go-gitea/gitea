@@ -261,8 +261,8 @@ func TestParsePackage(t *testing.T) {
 }
 
 // buildTarball assembles a gzipped tar with the given entries.
-func buildTarball(files map[string]string) []byte {
-	return test.WriteTarCompression(gzip.NewWriter, files).Bytes()
+func buildTarball(fileGroups ...map[string]string) []byte {
+	return test.WriteTarCompression(gzip.NewWriter, fileGroups...).Bytes()
 }
 
 func TestInspectTarball(t *testing.T) {
@@ -349,12 +349,12 @@ func TestInspectTarball(t *testing.T) {
 		assert.False(t, hasInstaller)
 	})
 
-	t.Run("RepeatedManifests", func(t *testing.T) {
-		data := test.WriteTarEntries(gzip.NewWriter,
-			[2]string{"package/package.json", `{"scripts":{"install":"noop"}}`},
-			[2]string{"package/package.json", `{}`},
+	t.Run("LastManifest", func(t *testing.T) {
+		data := buildTarball(
+			map[string]string{"package/package.json": `{"scripts":{"install":"noop"}}`},
+			map[string]string{"package/package.json": `{}`},
 		)
-		_, hasInstaller := inspectTarball(data.Bytes())
+		_, hasInstaller := inspectTarball(data)
 		assert.False(t, hasInstaller)
 	})
 

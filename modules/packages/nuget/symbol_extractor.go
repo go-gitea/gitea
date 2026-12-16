@@ -156,7 +156,7 @@ func ParseDebugHeaderID(r io.ReadSeeker) (string, error) {
 		return "", ErrInvalidPdbStreamName
 	}
 
-	for range streamCount {
+	for i := 0; i < int(streamCount); i++ {
 		var offset uint32
 		if err := binary.Read(r, binary.LittleEndian, &offset); err != nil {
 			return "", err

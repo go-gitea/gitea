@@ -44,8 +44,8 @@ dev_dependencies:
   http: '>=0.13.0'`
 
 func TestParsePackage(t *testing.T) {
-	createArchive := func(files map[string]string) *bytes.Reader {
-		return bytes.NewReader(test.WriteTarCompression(gzip.NewWriter, files).Bytes())
+	createArchive := func(fileGroups ...map[string]string) *bytes.Reader {
+		return bytes.NewReader(test.WriteTarCompression(gzip.NewWriter, fileGroups...).Bytes())
 	}
 
 	t.Run("MissingPubspecFile", func(t *testing.T) {
@@ -70,17 +70,6 @@ func TestParsePackage(t *testing.T) {
 		assert.ErrorIs(t, err, ErrPubspecFileTooLarge)
 	})
 
-	t.Run("MultiplePubspecFiles", func(t *testing.T) {
-		data := test.WriteTarEntries(gzip.NewWriter,
-			[2]string{"pubspec.yaml", pubspecContent},
-			[2]string{"pubspec.yaml", "name: other\nversion: 2.0.0"},
-			[2]string{"pubspec.yaml", ""},
-		)
-		pkg, err := ParsePackage(bytes.NewReader(data.Bytes()))
-		require.NoError(t, err)
-		assert.Equal(t, packageName, pkg.Name)
-	})
-
 	t.Run("InvalidPubspecFile", func(t *testing.T) {
 		data := createArchive(map[string]string{"pubspec.yaml": ""})
 
@@ -98,12 +87,17 @@ func TestParsePackage(t *testing.T) {
 		assert.Empty(t, pp.Metadata.Readme)
 	})
 
-	t.Run("ValidWithReadme", func(t *testing.T) {
-		data := createArchive(map[string]string{"pubspec.yaml": pubspecContent, "README.md": "readme"})
+	t.Run("FirstPubspecWithReadme", func(t *testing.T) {
+		data := createArchive(
+			map[string]string{"pubspec.yaml": pubspecContent},
+			map[string]string{"pubspec.yaml": "name: other\nversion: 2.0.0"},
+			map[string]string{"pubspec.yaml": "", "README.md": "readme"},
+		)
 
 		pp, err := ParsePackage(data)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.NotNil(t, pp)
+		assert.Equal(t, packageName, pp.Name)
 		assert.Equal(t, "readme", pp.Metadata.Readme)
 	})
 }

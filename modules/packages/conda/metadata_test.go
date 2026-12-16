@@ -11,7 +11,6 @@ import (
 
 	"gitea.dev/modules/packages"
 	"gitea.dev/modules/test"
-	"gitea.dev/modules/util"
 	"gitea.dev/modules/zstd"
 
 	"github.com/dsnet/compress/bzip2"
@@ -51,27 +50,20 @@ func TestParsePackage(t *testing.T) {
 		assert.ErrorIs(t, err, ErrInvalidStructure)
 	})
 
-	t.Run("MissingAboutFile", func(t *testing.T) {
-		buf := test.WriteTarArchive(map[string]string{"info/index.json": `{"name":"name","version":"1.0"}`})
+	t.Run("FirstIndexWithoutAbout", func(t *testing.T) {
+		buf := test.WriteTarArchive(
+			map[string]string{"info/index.json": `{"name":"name","version":"1.0"}`},
+			map[string]string{"info/index.json": `{"name":"other","version":"2.0"}`},
+			map[string]string{"info/index.json": "{"},
+		)
 
 		p, err := parsePackageTar(buf)
+		require.NoError(t, err)
 		assert.NotNil(t, p)
-		assert.NoError(t, err)
 
 		assert.Equal(t, "name", p.Name)
 		assert.Equal(t, "1.0", p.Version)
 		assert.Empty(t, p.VersionMetadata.ProjectURL)
-	})
-
-	t.Run("DuplicateIndex", func(t *testing.T) {
-		data := test.WriteTarEntries(func(w io.Writer) io.WriteCloser { return util.NopCloser{Writer: w} },
-			[2]string{"info/index.json", `{"name":"name","version":"1.0"}`},
-			[2]string{"info/index.json", `{"name":"other","version":"2.0"}`},
-			[2]string{"info/index.json", "{"},
-		)
-		pkg, err := parsePackageTar(data)
-		require.NoError(t, err)
-		assert.Equal(t, "name", pkg.Name)
 	})
 
 	t.Run("InvalidName", func(t *testing.T) {
