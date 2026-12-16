@@ -328,18 +328,22 @@ func TestPackageMavenConcurrent(t *testing.T) {
 		wg.Wait()
 	})
 
-	t.Run("StalledUpload", func(t *testing.T) {
-		body, bodyWriter := io.Pipe()
+	t.Run("UploadDuringSlowUpload", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		// one client has sent a part of its file and stalls
+		slowBody, slowBodyWriter := io.Pipe()
 		var wg sync.WaitGroup
 		wg.Go(func() {
-			defer body.Close()
-			MakeRequest(t, NewRequestWithBody(t, "PUT", root+"/1.0.0/stalled.jar", body).AddBasicAuth(user.Name), http.StatusCreated)
+			defer slowBody.Close()
+			MakeRequest(t, NewRequestWithBody(t, "PUT", root+"/1.0.0/slow.jar", slowBody).AddBasicAuth(user.Name), http.StatusCreated)
 		})
 		defer wg.Wait()
-		defer bodyWriter.Close()
-		_, err := io.WriteString(bodyWriter, "test")
+		defer slowBodyWriter.Close()
+		_, err := io.WriteString(slowBodyWriter, "test")
 		require.NoError(t, err)
 
+		// another upload to the same package must not wait for it, the timeout only keeps a failure from hanging
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		req := NewRequestWithBody(t, "PUT", root+"/1.0.2/test.jar", strings.NewReader("test")).AddBasicAuth(user.Name)

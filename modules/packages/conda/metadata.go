@@ -132,7 +132,7 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 	var a *about
 
 	tr := tar.NewReader(r)
-	for i == nil || a == nil {
+	for i == nil || a == nil { // stop loop if both files were found
 		hdr, err := tr.Next()
 		if err == io.EOF {
 			break

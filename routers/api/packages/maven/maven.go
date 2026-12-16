@@ -230,6 +230,10 @@ func servePackageFile(ctx *context.Context, params parameters, serveContent bool
 	helper.ServePackageFile(ctx, s, u, pf, opts)
 }
 
+func mavenPkgNameKey(ownerID int64, packageName string) string {
+	return "pkg_maven_" + strconv.FormatInt(ownerID, 10) + "_" + packageName
+}
+
 // UploadPackageFile adds a file to the package. If the package does not exist, it gets created.
 func UploadPackageFile(ctx *context.Context) {
 	params, err := extractPathParameters(ctx)
@@ -266,7 +270,8 @@ func UploadPackageFile(ctx *context.Context) {
 		return
 	}
 
-	releaser, err := globallock.Lock(ctx, "pkg_"+strconv.FormatInt(ctx.Package.Owner.ID, 10)+"_maven_"+packageName)
+	// for the same package, only one upload at a time. The body is already received, so a slow client cannot hold the lock
+	releaser, err := globallock.Lock(ctx, mavenPkgNameKey(ctx.Package.Owner.ID, packageName))
 	if err != nil {
 		apiError(ctx, http.StatusInternalServerError, err)
 		return
