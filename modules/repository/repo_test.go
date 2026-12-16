@@ -21,10 +21,16 @@ func TestSyncReleasesWithTagsWithoutDate(t *testing.T) {
 	ctx := t.Context()
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 
-	// like "v2.6.11-tree" in the Linux kernel: no tagger line and points to a tree
 	repoPath := t.TempDir()
-	require.NoError(t, gitcmd.NewCommand("init", "--bare").AddDynamicArguments(repoPath).RunWithStderr(ctx))
-	treeID, _, runErr := gitcmd.NewCommand("mktree").WithDir(repoPath).WithStdinBytes("").RunStdString(ctx)
+	_, err := git.ForceFastImportWithInit(ctx, repoPath, []git.FastImportCommit{{
+		Ref:   "refs/heads/main",
+		Files: []git.FastImportFile{{Path: "README.md", Content: "readme"}},
+	}})
+	require.NoError(t, err)
+
+	// Like "v2.6.11-tree" in the Linux kernel: an annotated tag without a tagger line that points to a tree.
+	// ForceFastImport only writes commits, so the tag object itself has to be written by hand.
+	treeID, _, runErr := gitcmd.NewCommand("rev-parse", "refs/heads/main^{tree}").WithDir(repoPath).RunStdString(ctx)
 	require.NoError(t, runErr)
 	tagContent := "object " + strings.TrimSpace(treeID) + "\ntype tree\ntag v1.0-tree\n\ntag without tagger\n"
 	tagID, _, runErr := gitcmd.NewCommand("hash-object", "-t", "tag", "-w", "--stdin", "--literally").WithDir(repoPath).WithStdinBytes(tagContent).RunStdString(ctx)
