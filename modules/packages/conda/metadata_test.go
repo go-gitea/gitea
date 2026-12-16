@@ -83,7 +83,7 @@ func TestParsePackage(t *testing.T) {
 
 	t.Run("Valid", func(t *testing.T) {
 		buf := test.WriteTarArchive(map[string]string{
-			"info/index.json": `{"name":"` + packageName + `","version":"` + packageVersion + `","subdir":"linux-64"}`,
+			"info/index.json": `{"name":"` + packageName + `","version":"` + packageVersion + `","subdir":"linux-64","constrains":["python >=3.8"]}`,
 			"info/about.json": `{"description":"` + description + `","dev_url":"` + repositoryURL + `","doc_url":"` + documentationURL + `","home":"` + projectURL + `"}`,
 		})
 
@@ -98,6 +98,7 @@ func TestParsePackage(t *testing.T) {
 		assert.Equal(t, projectURL, p.VersionMetadata.ProjectURL)
 		assert.Equal(t, repositoryURL, p.VersionMetadata.RepositoryURL)
 		assert.Equal(t, documentationURL, p.VersionMetadata.DocumentationURL)
+		assert.Equal(t, []string{"python >=3.8"}, p.FileMetadata.Constrains)
 	})
 
 	t.Run("DecompressionLimit", func(t *testing.T) {

@@ -42,7 +42,7 @@ func (a *DummyTransferAdapter) Verify(ctx context.Context, l *Link, p Pointer) e
 	return nil
 }
 
-func lfsTestRoundtripHandler(req *http.Request) *http.Response {
+func lfsTestRoundtripHandler(req *http.Request, p Pointer) *http.Response {
 	var batchResponse *BatchResponse
 	url := req.URL.String()
 
@@ -57,6 +57,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Actions: map[string]*Link{
 						"download": {},
 					},
@@ -68,6 +69,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Links: map[string]*Link{
 						"download": {},
 					},
@@ -79,6 +81,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Actions: map[string]*Link{
 						"upload": {},
 					},
@@ -94,6 +97,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Error: &ObjectError{
 						Code:    http.StatusNotFound,
 						Message: "Object not found",
@@ -106,6 +110,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Actions: map[string]*Link{},
 				},
 			},
@@ -115,6 +120,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Actions: map[string]*Link{
 						"download": {},
 					},
@@ -126,6 +132,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Actions: map[string]*Link{
 						"upload": {},
 					},
@@ -137,6 +144,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Actions: map[string]*Link{
 						"verify": {},
 					},
@@ -148,11 +156,33 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Actions: map[string]*Link{
 						"unknown": {},
 					},
 				},
 			},
+		}
+	} else if strings.Contains(url, "null-object") {
+		batchResponse = &BatchResponse{Transfer: "dummy", Objects: []*ObjectResponse{nil}}
+	} else if strings.Contains(url, "unrequested-object") {
+		batchResponse = &BatchResponse{
+			Transfer: "dummy",
+			Objects:  []*ObjectResponse{{Pointer: Pointer{Oid: "a"}, Actions: map[string]*Link{"download": {}}}},
+		}
+	} else if strings.Contains(url, "mismatched-size") {
+		batchResponse = &BatchResponse{
+			Transfer: "dummy",
+			Objects:  []*ObjectResponse{{Pointer: Pointer{Oid: p.Oid, Size: 999}, Actions: map[string]*Link{"download": {}}}},
+		}
+	} else if strings.Contains(url, "null-download-action") {
+		batchResponse = &BatchResponse{
+			Transfer: "dummy",
+			Objects:  []*ObjectResponse{{Pointer: p, Actions: map[string]*Link{"download": nil}}},
+		}
+	} else if strings.Contains(url, "null-verify-action") {
+		batchResponse = &BatchResponse{ // no transfer: the "basic" adapter dereferences the links
+			Objects: []*ObjectResponse{{Pointer: p, Actions: map[string]*Link{"upload": {Href: "https://lfs.io/upload"}, "verify": nil}}},
 		}
 	} else {
 		return nil
@@ -183,6 +213,10 @@ func TestHTTPClientTransfers(t *testing.T) {
 				{"https://response-no-objects.io", ""},
 				{"https://unknown-transfer-adapter.io", "TransferAdapter not found: "},
 				{"https://error-in-response-objects.io", "Object not found"},
+				{"https://null-object.io", "invalid object in batch response"},
+				{"https://unrequested-object.io", "unrequested object in batch response"},
+				{"https://mismatched-size.io", ""},
+				{"https://null-download-action.io", "missing action 'download'"},
 				{"https://empty-actions-map.io", "missing action 'download'"},
 				{"https://download-actions-map.io", ""},
 				{"https://upload-actions-map.io", "missing action 'download'"},
@@ -206,6 +240,7 @@ func TestHTTPClientTransfers(t *testing.T) {
 				{"https://upload-actions-map.io", ""},
 				{"https://verify-actions-map.io", "missing action 'upload'"},
 				{"https://unknown-actions-map.io", "missing action 'upload'"},
+				{"https://null-verify-action.io", ""},
 			},
 		},
 	} {
@@ -213,6 +248,9 @@ func TestHTTPClientTransfers(t *testing.T) {
 			p := Pointer{Oid: "fb8f7d8435968c4f82a726a92395be4d16f2f63116caf36c8ad35c60831ab041", Size: 6}
 
 			hc := &http.Client{Transport: RoundTripFunc(func(req *http.Request) *http.Response {
+				if req.URL.Host == "lfs.io" {
+					return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}
+				}
 				assert.Equal(t, "POST", req.Method)
 				assert.Equal(t, MediaType, req.Header.Get("Content-type"))
 				assert.Equal(t, AcceptHeader, req.Header.Get("Accept"))
@@ -231,7 +269,7 @@ func TestHTTPClientTransfers(t *testing.T) {
 				assert.Equal(t, p.Oid, batchRequest.Objects[0].Oid)
 				assert.Equal(t, p.Size, batchRequest.Objects[0].Size)
 
-				return lfsTestRoundtripHandler(req)
+				return lfsTestRoundtripHandler(req, p)
 			})}
 			dummy := &DummyTransferAdapter{}
 
@@ -243,12 +281,14 @@ func TestHTTPClientTransfers(t *testing.T) {
 						endpoint: testCase.endpoint,
 						transfers: map[string]TransferAdapter{
 							"dummy": dummy,
+							"basic": &BasicTransferAdapter{hc},
 						},
 					}
 
 					var err error
 					if operation.name == "download" {
-						err = client.Download(t.Context(), "refs/heads/main", []Pointer{p}, func(p Pointer, content io.ReadCloser, objectError error) error {
+						err = client.Download(t.Context(), "refs/heads/main", []Pointer{p}, func(downloaded Pointer, content io.ReadCloser, objectError error) error {
+							assert.Equal(t, p, downloaded) // not the size the server answered with
 							if objectError != nil {
 								return objectError
 							}
