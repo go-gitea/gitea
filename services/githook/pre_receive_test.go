@@ -1,7 +1,7 @@
 // Copyright 2026 The Gitea Authors. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-package private
+package githook
 
 import (
 	"net/http"
@@ -12,6 +12,7 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
+	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
@@ -20,9 +21,6 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/private"
 	"gitea.dev/modules/util"
-	"gitea.dev/modules/web"
-	"gitea.dev/services/context"
-	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,25 +32,34 @@ func TestPreReceive(t *testing.T) {
 	t.Run("Tag", testPreReceiveSystemUserTag)
 	t.Run("CanWrite", testPreReceiveCanWriteCodePerBranch)
 	t.Run("QueuedMergeProtectsFiles", testPreReceiveQueuedMergeProtectsFiles)
-	t.Run("ProcReceiveNeedsPullRequests", func(t *testing.T) {
-		ctx, resp := contexttest.MockPrivateContext(t, "/")
-		ctx.SetPathParam("owner", "user2")
-		ctx.SetPathParam("repo", "repo2")
-		RepoAssignment(ctx)
-		require.False(t, ctx.Written())
-		defer ctx.Repo.GitRepo.Close()
+}
 
-		web.SetForm(ctx, &private.HookOptions{
-			UserID:       2,
-			RefFullNames: []git.RefName{"refs/for/master"},
-		})
-		HookProcReceive(ctx)
-		assert.Equal(t, http.StatusForbidden, resp.Code, resp.Body.String())
-	})
+func newTestPreReceiveContext(t *testing.T, repo *repo_model.Repository, doer *user_model.User, opts private.HookOptions) *preReceiveContext {
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	require.NoError(t, err)
+	t.Cleanup(func() { gitRepo.Close() })
+	var extDoerData string
+	if doer.ExtDoerData != nil {
+		extDoerData = doer.ExtDoerData.EncodeToString()
+	}
+	doer, err = user_model.GetDoerPermissionUser(t.Context(), doer.ID, extDoerData)
+	require.NoError(t, err)
+	permission, err := access_model.GetDoerRepoPermission(t.Context(), repo, doer)
+	require.NoError(t, err)
+	return &preReceiveContext{
+		Context:           t.Context(),
+		PreReceiveOptions: &PreReceiveOptions{HookOptions: opts, Repo: repo, GitRepo: gitRepo, Doer: doer, Permission: permission},
+	}
+}
+
+func assertUserError(t *testing.T, err error, status int, msg string) {
+	userMsg, code := util.ErrorUnwrapForUser(err)
+	assert.Equal(t, status, code, "unexpected error: %v", err)
+	assert.Contains(t, userMsg, msg)
 }
 
 func testPreReceiveQueuedMergeProtectsFiles(t *testing.T) {
-	ctx, resp := contexttest.MockPrivateContext(t, "/")
+	ctx := t.Context()
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, HeadBranch: "branch2"})
 	gitRepo, err := git.OpenRepository(ctx, repo)
@@ -71,14 +78,17 @@ func testPreReceiveQueuedMergeProtectsFiles(t *testing.T) {
 			CanPush: true, RequireMergeQueue: true, ProtectedFilePatterns: "README.md", BlockAdminMergeOverride: true,
 		},
 	}))
-	ctx.Repo = &context.Repository{Repository: repo, GitRepo: gitRepo}
-	web.SetForm(ctx, &private.HookOptions{
-		UserID: repo.OwnerID, PullRequestID: pr.ID, RefFullNames: []git.RefName{git.RefNameFromBranch(pr.BaseBranch)},
-		OldCommitIDs: []string{baseSHA}, NewCommitIDs: []string{groupSHA},
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
+	permission, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
+	require.NoError(t, err)
+	err = PreReceive(ctx, &PreReceiveOptions{
+		HookOptions: private.HookOptions{
+			UserID: repo.OwnerID, PullRequestID: pr.ID, RefFullNames: []git.RefName{git.RefNameFromBranch(pr.BaseBranch)},
+			OldCommitIDs: []string{baseSHA}, NewCommitIDs: []string{groupSHA},
+		},
+		Repo: repo, GitRepo: gitRepo, Doer: doer, Permission: permission,
 	})
-	HookPreReceive(ctx)
-	assert.Equal(t, http.StatusForbidden, resp.Code)
-	assert.Contains(t, resp.Body.String(), "protected from changing file readme.md")
+	assertUserError(t, err, http.StatusForbidden, "protected from changing file readme.md")
 }
 
 func testPreReceiveActionsBranch(t *testing.T) {
@@ -107,24 +117,16 @@ func testPreReceiveActionsBranch(t *testing.T) {
 		{name: "default branch", protection: &git_model.ProtectedBranchConfig{CanPush: true, CanDelete: true}, deleteBranch: true, defaultBranch: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			mockCtx, resp := contexttest.MockPrivateContext(t, "/")
-			ctx := &preReceiveContext{PrivateContext: mockCtx, opts: &private.HookOptions{UserID: user_model.ActionsUserID}}
-			ctx.SetPathParam("owner", "user2")
-			ctx.SetPathParam("repo", "repo2")
-			RepoAssignment(ctx.PrivateContext)
-			require.False(t, ctx.Written())
-			defer ctx.Repo.GitRepo.Close()
-
-			doer := user_model.NewActionsUserWithTaskID(53)
-			loadContextDoerPermission(ctx.PrivateContext, doer.ID, doer.ExtDoerData.EncodeToString())
+			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user2", Name: "repo2"})
+			ctx := newTestPreReceiveContext(t, repo, user_model.NewActionsUserWithTaskID(53), private.HookOptions{UserID: user_model.ActionsUserID})
 
 			if tc.protection != nil {
 				protection := git_model.ProtectedBranch{ProtectedBranchConfig: *tc.protection}
-				protection.RepoID = ctx.Repo.Repository.ID
+				protection.RepoID = ctx.Repo.ID
 				protection.RuleName = "probe"
 				require.NoError(t, db.Insert(t.Context(), &protection))
 				defer func() {
-					require.NoError(t, git_model.DeleteProtectedBranch(t.Context(), ctx.Repo.Repository, protection.ID))
+					require.NoError(t, git_model.DeleteProtectedBranch(t.Context(), ctx.Repo, protection.ID))
 				}()
 			}
 
@@ -133,21 +135,21 @@ func testPreReceiveActionsBranch(t *testing.T) {
 				oldCommitID, newCommitID = newCommitID, oldCommitID
 			}
 			if tc.deleteBranch {
-				newCommitID = ctx.Repo.GetObjectFormat().EmptyObjectID().String()
+				newCommitID = git.ObjectFormatFromName(ctx.Repo.ObjectFormatName).EmptyObjectID().String()
 			}
 			if tc.targetBranch {
-				ctx.Repo.Repository.Units = append(ctx.Repo.Repository.Units, &repo_model.RepoUnit{Type: unit.TypePullRequests, Config: &repo_model.PullRequestsConfig{DefaultTargetBranch: "probe"}})
+				ctx.Repo.Units = append(ctx.Repo.Units, &repo_model.RepoUnit{Type: unit.TypePullRequests, Config: &repo_model.PullRequestsConfig{DefaultTargetBranch: "probe"}})
 			}
 			if tc.defaultBranch {
-				ctx.Repo.Repository.DefaultBranch = "probe"
+				ctx.Repo.DefaultBranch = "probe"
 			}
-			preReceiveBranch(ctx, oldCommitID, newCommitID, git.RefNameFromBranch("probe"))
+			err := preReceiveBranch(ctx, oldCommitID, newCommitID, git.RefNameFromBranch("probe"))
 			if tc.allowed {
-				assert.False(t, ctx.Written(), resp.Body.String())
+				assert.NoError(t, err)
 			} else if tc.deleteBranch {
-				assert.Equal(t, http.StatusForbidden, resp.Code)
+				assertUserError(t, err, http.StatusForbidden, "")
 			} else {
-				assert.Contains(t, resp.Body.String(), util.IfZero(tc.errorMessage, "Not allowed to"))
+				assertUserError(t, err, http.StatusForbidden, util.IfZero(tc.errorMessage, "Not allowed to"))
 			}
 		})
 	}
@@ -171,28 +173,20 @@ func testPreReceiveSystemUserTag(t *testing.T) {
 		{name: "deploy key not allowlisted", doer: deployKeyDoer, allowlist: []int64{2, user_model.ActionsUserID}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			mockCtx, resp := contexttest.MockPrivateContext(t, "/")
-			ctx := &preReceiveContext{PrivateContext: mockCtx, opts: &private.HookOptions{UserID: tc.doer.ID}}
-			ctx.SetPathParam("owner", "user2")
-			ctx.SetPathParam("repo", "repo2")
-			RepoAssignment(ctx.PrivateContext)
-			require.False(t, ctx.Written())
-			defer ctx.Repo.GitRepo.Close()
+			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user2", Name: "repo2"})
+			ctx := newTestPreReceiveContext(t, repo, tc.doer, private.HookOptions{UserID: tc.doer.ID})
 
-			require.True(t, loadContextDoerPermission(ctx.PrivateContext, tc.doer.ID, tc.doer.ExtDoerData.EncodeToString()))
-
-			protectedTag := &git_model.ProtectedTag{RepoID: ctx.Repo.Repository.ID, NamePattern: "v*", ProtectedTagConfig: git_model.ProtectedTagConfig{AllowlistUserIDs: tc.allowlist}}
+			protectedTag := &git_model.ProtectedTag{RepoID: ctx.Repo.ID, NamePattern: "v*", ProtectedTagConfig: git_model.ProtectedTagConfig{AllowlistUserIDs: tc.allowlist}}
 			require.NoError(t, git_model.InsertProtectedTag(t.Context(), protectedTag))
 			defer func() {
 				require.NoError(t, git_model.DeleteProtectedTag(t.Context(), protectedTag))
 			}()
 
-			preReceiveTag(ctx, git.RefNameFromTag("v1.0.0"))
+			err := preReceiveTag(ctx, git.RefNameFromTag("v1.0.0"))
 			if tc.allowed {
-				assert.False(t, ctx.Written(), resp.Body.String())
+				assert.NoError(t, err)
 			} else {
-				assert.Equal(t, http.StatusForbidden, resp.Code)
-				assert.Contains(t, resp.Body.String(), "Tag v1.0.0 is protected")
+				assertUserError(t, err, http.StatusForbidden, "Tag v1.0.0 is protected")
 			}
 		})
 	}
@@ -224,12 +218,7 @@ func testPreReceiveCanWriteCodePerBranch(t *testing.T) {
 	require.NoError(t, issues_model.NewPullRequest(t.Context(), baseRepo, pr.Issue, nil, nil, pr))
 
 	// The pusher is the base repo owner (the maintainer) with only read access on the head repo.
-	mockCtx, _ := contexttest.MockPrivateContext(t, "/")
-	ctx := &preReceiveContext{PrivateContext: mockCtx}
-	ctx.SetPathParam("owner", headRepo.OwnerName)
-	ctx.SetPathParam("repo", headRepo.Name)
-	RepoAssignment(ctx.PrivateContext)
-	loadContextDoerPermission(ctx.PrivateContext, baseRepo.OwnerID, "")
+	ctx := newTestPreReceiveContext(t, headRepo, baseRepo.Owner, private.HookOptions{})
 
 	// The granted branch must be writable...
 	assert.True(t, ctx.canWriteCodeRef(git.RefNameFromBranch("granted-branch")))
