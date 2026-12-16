@@ -18,6 +18,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/migration"
 	"gitea.dev/modules/setting"
@@ -156,4 +157,34 @@ func TestMirrorPull(t *testing.T) {
 		assert.False(t, mirror_service.SyncPullMirror(ctx, mirror.RepoID))
 		assert.EqualValues(t, 1, requests.Load(), "the disallowed internal remote must not be reached")
 	})
+}
+
+func TestMirrorPullUpstreamDefaultBranchRenamed(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	ctx := t.Context()
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	repoPath := gitrepo.RepoLocalPath(repo)
+
+	opts := migration.MigrateOptions{RepoName: "test_mirror_rename", Mirror: true, CloneAddr: repoPath}
+	mirrorRepo, err := repo_service.CreateRepositoryDirectly(ctx, user, user, repo_service.CreateRepoOptions{Name: opts.RepoName, IsMirror: true}, false)
+	require.NoError(t, err)
+	mirrorRepo, err = repo_service.MigrateRepositoryGitData(ctx, user, mirrorRepo, opts, nil)
+	require.NoError(t, err)
+	require.Equal(t, "master", mirrorRepo.DefaultBranch)
+
+	require.NoError(t, gitcmd.NewCommand("branch", "-m", "master", "main").WithDir(repoPath).Run(ctx))
+	require.NoError(t, gitcmd.NewCommand("symbolic-ref", "HEAD", "refs/heads/main").WithDir(repoPath).Run(ctx))
+
+	require.True(t, mirror_service.SyncPullMirror(ctx, mirrorRepo.ID))
+
+	mirrorRepo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID})
+	assert.Equal(t, "main", mirrorRepo.DefaultBranch)
+	gitDefault, err := git.GetDefaultBranch(ctx, mirrorRepo)
+	require.NoError(t, err)
+	assert.Equal(t, "main", gitDefault)
+
+	require.True(t, mirror_service.SyncPullMirror(ctx, mirrorRepo.ID))
+	assert.Equal(t, "main", unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID}).DefaultBranch)
 }
