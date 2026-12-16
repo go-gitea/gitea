@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"maps"
 	"strconv"
 	"strings"
 	"testing"
@@ -163,6 +164,10 @@ func TestRender_IssueIndexPattern2(t *testing.T) {
 	test("修复#1。见（#2）", "修复%s。见（%s）", "#", 1, 2)
 	test("「#3」と“#4”、#5～#6🎉", "「%s」と“%s”、%s～%s🎉", "#", 3, 4, 5, 6)
 	test("见 #7修复，#8", "见 #7修复，%s", "#", 8)
+
+	metas := maps.Clone(numericMetas)
+	metas["externalTrackerLinkFormat"] = "https://someurl.com/{user}/{repo}/{index}/{externalTrackerLinkFormat}"
+	testRenderIssueIndexPattern(t, "#1", link("https://someurl.com/someUser/someRepo/1/{externalTrackerLinkFormat}", "ref-issue ref-external-issue", "#1"), NewTestRenderContext(metas))
 }
 
 func TestRender_IssueIndexPattern3(t *testing.T) {
@@ -413,4 +418,10 @@ func TestPostProcessSizeLimit(t *testing.T) {
 	assert.NoError(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat("<br>", 60)), io.Discard))
 	assert.NoError(t, postProcess(ctx, nil, strings.NewReader(`<picture><source srcset="a 1x, b 2x"></picture>`), &out))
 	assert.Contains(t, out.String(), `d/a 1x, /`)
+
+	metas := maps.Clone(numericMetas)
+	metas["externalTrackerLinkFormat"] = strings.Repeat("{index}", 30)
+	_, err := ExpandExternalTrackerLinkFormat(metas["externalTrackerLinkFormat"], "", "", "12345678901")
+	assert.ErrorIs(t, err, ErrRenderedContentTooLarge) // refused before it is expanded
+	assert.ErrorIs(t, postProcess(NewTestRenderContext(metas), []processor{issueIndexPatternProcessor}, strings.NewReader("#12345678901"), &out), ErrRenderedContentTooLarge)
 }
