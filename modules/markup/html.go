@@ -332,7 +332,7 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Nod
 	if node.Data == atom.Span.String() && slices.Contains(node.Attr, ctx.RenderInternal.NodeSafeAttr("class", "emoji")) {
 		visitChildren = false // reprocessing emoji text would wrap it indefinitely
 	} else if node.Data == "code" || node.Data == "pre" || node.Data == "math" {
-		procs = nil
+		procs = nil // their text is literal, only the elements inside are processed
 	} else if node.Data == "img" {
 		next, visitChildren = visitNodeImg(ctx, node), false
 	} else if node.Data == "video" {
@@ -342,6 +342,8 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Nod
 	} else if node.Data == "a" {
 		if procs != nil {
 			shortenCommitLink(ctx, node)
+			// only use emoji processors for the content in the "A" tag,
+			// because the content there is not processable, for example: the content is a commit id or a full URL.
 			procs = emojiProcessors
 		}
 		processNodeA(ctx, node)

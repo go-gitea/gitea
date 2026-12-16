@@ -27,7 +27,7 @@ func (st *Sanitizer) createDefaultPolicy() *bluemonday.Policy {
 	// Checkboxes
 	policy.AllowAttrs("type").Matching(regexp.MustCompile(`^checkbox$`)).OnElements("input")
 	policy.AllowAttrs("checked", "disabled", "data-source-position").OnElements("input")
-	policy.AllowAttrs("for").Matching(regexp.MustCompile(`^user-content-`)).OnElements("label")
+	policy.AllowAttrs("for").Matching(regexp.MustCompile(`^user-content-`)).OnElements("label") // a label must not activate controls of the page
 
 	// Chroma always uses 1-2 letters for style names, we could tolerate it at the moment
 	policy.AllowAttrs("class").Matching(regexp.MustCompile(`^\w{0,2}$`)).OnElements("span")

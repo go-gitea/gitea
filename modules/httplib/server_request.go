@@ -55,6 +55,7 @@ func RemoteHost(req *http.Request) string {
 	return host
 }
 
+// IsSchemeRelativeURL reports whether s starts with "//", "\\", "/\" or "\/", browsers read all of them as "{current-scheme}://"
 func IsSchemeRelativeURL(s string) bool {
 	return len(s) > 1 && (s[0] == '/' || s[0] == '\\') && (s[1] == '/' || s[1] == '\\')
 }
