@@ -9,9 +9,11 @@ import (
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 
@@ -52,7 +54,16 @@ func TestOrg(t *testing.T) {
 		group, err := actions_model.CreateRunnerGroup(t.Context(), org.ID, "gpu")
 		require.NoError(t, err)
 		require.NoError(t, db.Insert(t.Context(), &actions_model.ActionRunnerAccess{GroupID: group.ID, RepoID: 1}))
+		orgGroup, err := CreateGroup(t.Context(), org, CreateGroupOptions{Name: "g"})
+		require.NoError(t, err)
+		require.NoError(t, UpdateGroup(t.Context(), orgGroup, UpdateGroupOptions{Name: optional.Some("g2")}))
+		scoped := &organization.Team{OrgID: org.ID, Name: "scoped", AccessMode: perm.AccessModeRead}
+		require.NoError(t, NewTeam(t.Context(), scoped))
+		require.NoError(t, SetTeamGroupScope(t.Context(), scoped, []int64{orgGroup.ID}))
 		assert.NoError(t, DeleteOrganization(t.Context(), org, false))
+		unittest.AssertNotExistsBean(t, &organization.TeamGroup{OrgID: org.ID})
+		unittest.AssertNotExistsBean(t, &organization.Group{OwnerID: org.ID})
+		unittest.AssertNotExistsBean(t, &organization.GroupRedirect{OwnerID: org.ID})
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerGroup{ID: group.ID})
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: group.ID})
 		unittest.AssertNotExistsBean(t, &organization.Organization{ID: 6})

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -19,6 +20,8 @@ import (
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/base"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
@@ -298,6 +301,10 @@ func TeamsRepoAction(ctx *context.Context) {
 		err = repo_service.RemoveSpecifiedRepositoriesFromTeam(ctx, ctx.Org.Team)
 	}
 
+	if errors.Is(err, repo_service.ErrTeamGroupScoped) {
+		ctx.Flash.Error(ctx.Tr("org.teams.group_scoped_repos"))
+		err = nil
+	}
 	if err != nil {
 		log.Error("Action(%s): '%s' %v", ctx.PathParam("action"), ctx.Org.Team.Name, err)
 		ctx.ServerErrorAuto(err)
@@ -322,7 +329,93 @@ func NewTeam(ctx *context.Context) {
 	ctx.Data["PageIsOrgTeamsNew"] = true
 	ctx.Data["Team"] = &org_model.Team{Visibility: setting.Service.DefaultTeamVisibilityMode}
 	ctx.Data["Units"] = unit_model.Units
+	if !prepareTeamGroupScope(ctx, nil) {
+		return
+	}
 	ctx.HTML(http.StatusOK, tplTeamNew)
+}
+
+// TeamGroupOption is a group that a team can be scoped to
+type TeamGroupOption struct {
+	ID       int64
+	FullPath string
+	Selected bool
+}
+
+// prepareTeamGroupScope lists the organization's groups for the team's repository scope, and returns false if it responded
+func prepareTeamGroupScope(ctx *context.Context, team *org_model.Team) bool {
+	tree, err := org_model.LoadGroupTree(ctx, ctx.Org.Organization.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return false
+	}
+	selected := container.Set[int64]{}
+	if team != nil && team.IsGroupScoped {
+		ids, err := org_model.GetTeamGroupIDs(ctx, team.ID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return false
+		}
+		selected.AddMultiple(ids...)
+	}
+	options := make([]TeamGroupOption, 0, len(tree.Groups()))
+	for _, g := range tree.Groups() {
+		options = append(options, TeamGroupOption{ID: g.ID, FullPath: tree.Path(g.ID), Selected: selected.Contains(g.ID)})
+	}
+	slices.SortFunc(options, func(a, b TeamGroupOption) int { return strings.Compare(a.FullPath, b.FullPath) })
+	ctx.Data["TeamGroupOptions"] = options
+	ctx.Data["TeamGroupIDs"] = strings.Join(base.Int64sToStrings(selected.Values()), ",")
+	return true
+}
+
+func parseTeamGroupIDs(s string) ([]int64, error) {
+	var ids []int64
+	for part := range strings.SplitSeq(s, ",") {
+		if part = strings.TrimSpace(part); part == "" {
+			continue
+		}
+		id, err := strconv.ParseInt(part, 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+// teamGroupIDsFromForm returns the form's groups, checked before the team is saved so that an invalid form changes nothing,
+// and returns false if it responded with an error
+func teamGroupIDsFromForm(ctx *context.Context, form *forms.CreateTeamForm) ([]int64, bool) {
+	ids, err := parseTeamGroupIDs(form.GroupIDs)
+	if err != nil {
+		ctx.JSONError(ctx.Tr("org.teams.groups_invalid"))
+		return nil, false
+	}
+	tree, err := org_model.LoadGroupTree(ctx, ctx.Org.Organization.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return nil, false
+	}
+	for _, id := range ids {
+		if tree.Get(id) == nil {
+			ctx.JSONError(ctx.Tr("org.teams.groups_invalid"))
+			return nil, false
+		}
+	}
+	return ids, true
+}
+
+// applyTeamGroupScope scopes the team to the groups, and returns false if it responded with an error
+func applyTeamGroupScope(ctx *context.Context, t *org_model.Team, ids []int64) bool {
+	if err := org_service.SetTeamGroupScope(ctx, t, ids); err != nil {
+		if org_model.IsErrGroupNotExist(err) {
+			ctx.JSONError(ctx.Tr("org.teams.groups_invalid"))
+		} else {
+			ctx.ServerErrorAuto(err)
+		}
+		return false
+	}
+	return true
 }
 
 func paresFormTeamUnits(orgID int64, forms url.Values) (units []*org_model.TeamUnit) {
@@ -366,6 +459,13 @@ func NewTeamPost(ctx *context.Context) {
 		}
 	}
 
+	var groupIDs []int64
+	if form.RepoAccess == "groups" {
+		var ok bool
+		if groupIDs, ok = teamGroupIDsFromForm(ctx, form); !ok {
+			return
+		}
+	}
 	if err := org_service.NewTeam(ctx, t); err != nil {
 		switch {
 		case org_model.IsErrTeamAlreadyExist(err):
@@ -373,6 +473,9 @@ func NewTeamPost(ctx *context.Context) {
 		default:
 			ctx.ServerErrorAuto(err)
 		}
+		return
+	}
+	if form.RepoAccess == "groups" && !applyTeamGroupScope(ctx, t, groupIDs) {
 		return
 	}
 	log.Trace("Team created: %s/%s", ctx.Org.Organization.Name, t.Name)
@@ -495,6 +598,9 @@ func EditTeam(ctx *context.Context) {
 	}
 	ctx.Data["Team"] = ctx.Org.Team
 	ctx.Data["Units"] = unit_model.Units
+	if !prepareTeamGroupScope(ctx, ctx.Org.Team) {
+		return
+	}
 	ctx.HTML(http.StatusOK, tplTeamNew)
 }
 
@@ -537,6 +643,27 @@ func EditTeamPost(ctx *context.Context) {
 
 	isAuthChanged := oldTeamAccessMode != t.AccessMode || !maps.Equal(oldTeamUnitsMap, t.GetUnitsMap())
 	t.Description = form.Description
+	// checked before the repository access changes below, which UpdateTeam's own name check would come too late for
+	if other, err := org_model.GetTeam(ctx, t.OrgID, t.Name); err == nil && other.ID != t.ID {
+		ctx.JSONErrorWithField(ctx.Tr("form.team_name_been_taken"), "TeamName")
+		return
+	} else if err != nil && !org_model.IsErrTeamNotExist(err) {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	var groupIDs []int64
+	if !t.IsOwnerTeam() && form.RepoAccess == "groups" {
+		var ok bool
+		if groupIDs, ok = teamGroupIDsFromForm(ctx, form); !ok {
+			return
+		}
+	}
+	if !t.IsOwnerTeam() && form.RepoAccess == "specific" {
+		if err := org_service.ClearTeamGroupScope(ctx, t); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+	}
 	if err := org_service.UpdateTeam(ctx, t, isAuthChanged, isIncludeAllChanged); err != nil {
 		switch {
 		case org_model.IsErrTeamAlreadyExist(err):
@@ -544,6 +671,9 @@ func EditTeamPost(ctx *context.Context) {
 		default:
 			ctx.ServerErrorAuto(err)
 		}
+		return
+	}
+	if !t.IsOwnerTeam() && form.RepoAccess == "groups" && !applyTeamGroupScope(ctx, t, groupIDs) {
 		return
 	}
 	ctx.JSONRedirect(ctx.Org.OrgLink + "/teams/" + url.PathEscape(t.LowerName))

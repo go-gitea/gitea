@@ -215,7 +215,13 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 		if isPayload || pr.IsSameRepo() || headRepoPerm.HasAnyUnitAccessOrPublicAccess() {
 			apiPullRequest.Head.RepoID = pr.HeadRepo.ID
 			if pr.IsFromFork() { // not request-cached, a lingering cat-file would block deleting the fork on Windows
-				apiPullRequest.Head.Repository = ToRepo(ctx, pr.HeadRepo, headRepoPerm)
+				headRepo := pr.HeadRepo
+				if isPayload || !headRepoPerm.HasAnyUnitAccessOrPublicAccess() { // payloads reach readers of the base repository, who may not see the fork's groups
+					flatHead := *pr.HeadRepo
+					flatHead.GroupID, flatHead.GroupPath = 0, ""
+					headRepo = &flatHead
+				}
+				apiPullRequest.Head.Repository = ToRepo(ctx, headRepo, headRepoPerm)
 				headGitRepo, err = git.OpenRepository(ctx, pr.HeadRepo)
 				if err != nil {
 					log.Error("OpenRepository[%s]: %v", pr.HeadRepo.FullName(), err)

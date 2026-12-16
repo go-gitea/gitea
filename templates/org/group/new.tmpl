@@ -1,0 +1,37 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content organization new org-group">
+	{{template "org/header" .}}
+	<div class="ui container medium-width">
+		{{template "base/alert" .}}
+		<h3 class="ui top attached header">
+			{{if .Group}}{{ctx.Locale.Tr "org.group.new_subgroup_of" .Group.Name}}{{else}}{{ctx.Locale.Tr "org.group.new"}}{{end}}
+		</h3>
+		<div class="ui attached segment">
+			<form class="ui form form-fetch-action left-right-form" action="{{.Link}}" method="post">
+				<input type="hidden" name="parent" value="{{.ParentID}}">
+				<div class="inline required field">
+					<label for="name">{{ctx.Locale.Tr "org.group.name"}}</label>
+					<input id="name" name="name" autofocus required maxlength="100">
+					<span class="help">{{ctx.Locale.Tr "org.group.name_helper"}}</span>
+				</div>
+				<div class="inline field">
+					<label for="description">{{ctx.Locale.Tr "org.group.description"}}</label>
+					<textarea id="description" name="description" rows="2" maxlength="255"></textarea>
+				</div>
+				<div class="inline field">
+					<label>{{ctx.Locale.Tr "org.settings.visibility"}}</label>
+					<div class="ui checkbox">
+						<input type="checkbox" name="private" {{if .ParentIsPrivate}}checked disabled{{end}}>
+						<label>{{ctx.Locale.Tr "org.group.private_helper"}}</label>
+					</div>
+					{{if .ParentIsPrivate}}<input type="hidden" name="private" value="on">{{end}}
+				</div>
+				<div class="inline field">
+					<label></label>
+					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "org.group.create"}}</button>
+				</div>
+			</form>
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

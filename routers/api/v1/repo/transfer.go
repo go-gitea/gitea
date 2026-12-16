@@ -91,6 +91,10 @@ func Transfer(ctx *context.APIContext) {
 				ctx.APIError(http.StatusForbidden, fmt.Sprintf("team %d belongs not to org %d", tID, org.ID))
 				return
 			}
+			if team.IsGroupScoped {
+				ctx.APIError(http.StatusUnprocessableEntity, fmt.Sprintf("team %d is scoped to groups, its repositories follow its groups", tID))
+				return
+			}
 
 			teams = append(teams, team)
 		}

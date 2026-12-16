@@ -69,7 +69,7 @@
 								<br>
 								<div class="field">
 									<div class="ui radio checkbox">
-										<input type="radio" name="repo_access" value="specific" {{if not .Team.IncludesAllRepositories}}checked{{end}}>
+										<input type="radio" name="repo_access" value="specific" {{if not (or .Team.IncludesAllRepositories .Team.IsGroupScoped)}}checked{{end}}>
 										<label>{{ctx.Locale.Tr "org.teams.specific_repositories"}}</label>
 										<span class="help">{{ctx.Locale.Tr "org.teams.specific_repositories_helper"}}</span>
 									</div>
@@ -81,6 +81,32 @@
 										<span class="help">{{ctx.Locale.Tr "org.teams.all_repositories_helper"}}</span>
 									</div>
 								</div>
+								{{if or .TeamGroupOptions .Team.IsGroupScoped}}
+								<div class="field">
+									<div class="ui radio checkbox">
+										<input type="radio" name="repo_access" value="groups" {{if .Team.IsGroupScoped}}checked{{end}}>
+										<label>{{ctx.Locale.Tr "org.teams.group_repositories"}}</label>
+										<span class="help">{{ctx.Locale.Tr "org.teams.group_repositories_helper"}}</span>
+									</div>
+								</div>
+								<div class="field team-group-scope {{if not .Team.IsGroupScoped}}tw-hidden{{end}}">
+									<div class="ui multiple search selection dropdown">
+										<input type="hidden" name="group_ids" value="{{.TeamGroupIDs}}">
+										<div class="default text">{{ctx.Locale.Tr "org.teams.select_groups"}}</div>
+										{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+										<div class="menu">
+											{{range $option := .TeamGroupOptions}}
+												<div class="item" data-value="{{$option.ID}}">{{$option.FullPath}}</div>
+											{{end}}
+										</div>
+									</div>
+								</div>
+								{{end}}
+								{{if not .PageIsOrgTeamsNew}}
+								<div class="ui warning message team-repo-access-warning tw-hidden" data-initial-repo-access="{{if .Team.IncludesAllRepositories}}all{{else if .Team.IsGroupScoped}}groups{{else}}specific{{end}}">
+									{{ctx.Locale.Tr "org.teams.repo_access_change_warning"}}
+								</div>
+								{{end}}
 
 								<div class="field">
 									<div class="ui checkbox">

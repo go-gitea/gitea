@@ -8,6 +8,12 @@
 				{{if .ProfileReadmeContent}}
 					<div id="readme_profile" class="render-content markup" data-profile-view-as-member="{{.IsViewingOrgAsMember}}">{{.ProfileReadmeContent}}</div>
 				{{end}}
+				{{if and .OrgGroups (not .Keyword) (not .GroupFilter)}}
+					<h4 class="ui top attached header">{{ctx.Locale.Tr "org.group.groups"}}</h4>
+					<div class="ui attached segment tw-mb-4">
+						{{template "org/group/list" dict "Groups" .OrgGroups}}
+					</div>
+				{{end}}
 				{{template "shared/repo/search" .}}
 				<div class="divider"></div>
 				{{if not .Repos}}
@@ -29,6 +35,9 @@
 						<a class="ui primary button tw-grow" href="{{AppSubUrl}}/repo/create?org={{.Org.ID}}">{{ctx.Locale.Tr "new_repo"}}</a>
 						{{if not .DisableNewPullMirrors}}
 							<a class="ui primary button tw-grow" href="{{AppSubUrl}}/repo/migrate?org={{.Org.ID}}&mirror=1">{{ctx.Locale.Tr "new_migrate"}}</a>
+						{{end}}
+						{{if .CanCreateOrgGroup}}
+							<a class="ui basic button tw-grow" href="{{.Org.HomeLink}}/-/groups/new">{{ctx.Locale.Tr "org.group.new"}}</a>
 						{{end}}
 					</div>
 					<div class="divider"></div>

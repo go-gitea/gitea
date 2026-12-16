@@ -57,6 +57,13 @@ type ExternalWiki struct {
 	ExternalWikiURL string `json:"external_wiki_url"`
 }
 
+// RepositoryGroup is the organization group a repository is in
+type RepositoryGroup struct {
+	ID int64 `json:"id"`
+	// the group names from the top level down, joined by "/"
+	FullPath string `json:"full_path"`
+}
+
 // Repository represents a repository
 type Repository struct {
 	ID          int64  `json:"id"`
@@ -69,28 +76,30 @@ type Repository struct {
 	Fork        bool   `json:"fork"`
 	Template    bool   `json:"template"`
 	// the original repository if this repository is a fork, otherwise null
-	Parent              *Repository `json:"parent,omitempty"`
-	Mirror              bool        `json:"mirror"`
-	Size                int         `json:"size"`
-	Language            string      `json:"language"`
-	LanguagesURL        string      `json:"languages_url"`
-	HTMLURL             string      `json:"html_url"`
-	URL                 string      `json:"url"`
-	Link                string      `json:"link"`
-	SSHURL              string      `json:"ssh_url"`
-	CloneURL            string      `json:"clone_url"`
-	OriginalURL         string      `json:"original_url"`
-	Website             string      `json:"website"`
-	Stars               int         `json:"stars_count"`
-	Forks               int         `json:"forks_count"`
-	Watchers            int         `json:"watchers_count"`
-	BranchCount         int         `json:"branch_count"`
-	OpenIssues          int         `json:"open_issues_count"`
-	OpenPulls           int         `json:"open_pr_counter"`
-	Releases            int         `json:"release_counter"`
-	DefaultBranch       string      `json:"default_branch"`
-	DefaultTargetBranch string      `json:"default_target_branch,omitempty"`
-	Archived            bool        `json:"archived"`
+	Parent *Repository `json:"parent,omitempty"`
+	// the organization group the repository is in, null at the owner's top level
+	Group               *RepositoryGroup `json:"group"`
+	Mirror              bool             `json:"mirror"`
+	Size                int              `json:"size"`
+	Language            string           `json:"language"`
+	LanguagesURL        string           `json:"languages_url"`
+	HTMLURL             string           `json:"html_url"`
+	URL                 string           `json:"url"`
+	Link                string           `json:"link"`
+	SSHURL              string           `json:"ssh_url"`
+	CloneURL            string           `json:"clone_url"`
+	OriginalURL         string           `json:"original_url"`
+	Website             string           `json:"website"`
+	Stars               int              `json:"stars_count"`
+	Forks               int              `json:"forks_count"`
+	Watchers            int              `json:"watchers_count"`
+	BranchCount         int              `json:"branch_count"`
+	OpenIssues          int              `json:"open_issues_count"`
+	OpenPulls           int              `json:"open_pr_counter"`
+	Releases            int              `json:"release_counter"`
+	DefaultBranch       string           `json:"default_branch"`
+	DefaultTargetBranch string           `json:"default_target_branch,omitempty"`
+	Archived            bool             `json:"archived"`
 	// swagger:strfmt date-time
 	Created time.Time `json:"created_at"`
 	// swagger:strfmt date-time
@@ -173,6 +182,8 @@ type CreateRepoOption struct {
 	TrustModel string `json:"trust_model"`
 	// ObjectFormatName of the underlying git repository, empty string for default (sha1)
 	ObjectFormatName ObjectFormatName `json:"object_format_name" binding:"MaxSize(6)"`
+	// the organization group to create the repository in, 0 or omitted for the top level
+	GroupID int64 `json:"group_id"`
 }
 
 // EditRepoOption options when editing a repository's properties
@@ -181,6 +192,8 @@ type EditRepoOption struct {
 	// name of the repository
 	// unique: true
 	Name *string `json:"name,omitempty" binding:"AlphaDashDot;MaxSize(100)"`
+	// moves the repository to another group of its organization, 0 for the top level
+	GroupID *int64 `json:"group_id,omitempty"`
 	// a short description of the repository.
 	Description *string `json:"description,omitempty" binding:"MaxSize(2048)"`
 	// a URL with more information about the repository.

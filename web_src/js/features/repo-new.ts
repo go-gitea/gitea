@@ -2,6 +2,7 @@ import {hideElem, querySingleVisibleElem, showElem, toggleElem} from '../utils/d
 import {htmlEscape} from '../utils/html.ts';
 import {fomanticQuery} from '../modules/fomantic/base.ts';
 import {sanitizeRepoName} from './repo-common.ts';
+import {initOrgGroupDropdown} from './comp/OrgGroupDropdown.ts';
 
 const {appSubUrl} = window.config;
 
@@ -23,11 +24,25 @@ function initRepoNewTemplateSearch(form: HTMLFormElement) {
 
   const $repoOwnerDropdown = fomanticQuery(elRepoOwnerDropdown);
   const $repoTemplateDropdown = fomanticQuery(elRepoTemplateDropdown);
-  const onChangeOwner = function () {
+  const elGroupField = form.querySelector<HTMLElement>('#repo_group_field')!;
+  const elGroupDropdown = form.querySelector<HTMLElement>('#repo_group_dropdown')!;
+  if (elGroupDropdown.getAttribute('data-url')) initOrgGroupDropdown(elGroupDropdown);
+  // isInit keeps a group preselected by the server, only a real owner change resets it
+  const onChangeOwner = function (isInit: boolean) {
     const ownerId = $repoOwnerDropdown.dropdown('get value');
     const $ownerItem = $repoOwnerDropdown.dropdown('get item', ownerId);
     hideElem(elCreateRepoErrorMessage);
     elSubmitButton.disabled = false;
+    if (!isInit) {
+      const groupSearchUrl = $ownerItem?.length ? $ownerItem[0].getAttribute('data-group-search-url') : null;
+      toggleElem(elGroupField, Boolean(groupSearchUrl));
+      elGroupDropdown.querySelector<HTMLInputElement>('input[name="group_id"]')!.value = '';
+      elGroupDropdown.querySelector('.text')!.textContent = elGroupDropdown.getAttribute('data-top-level-label');
+      if (groupSearchUrl) {
+        elGroupDropdown.setAttribute('data-url', groupSearchUrl);
+        initOrgGroupDropdown(elGroupDropdown);
+      }
+    }
     if ($ownerItem?.length) {
       const elOwnerItem = $ownerItem[0];
       elCreateRepoErrorMessage.textContent = elOwnerItem.getAttribute('data-create-repo-disallowed-prompt') ?? '';
@@ -52,8 +67,8 @@ function initRepoNewTemplateSearch(form: HTMLFormElement) {
       },
     });
   };
-  $repoOwnerDropdown.dropdown('setting', 'onChange', onChangeOwner);
-  onChangeOwner();
+  $repoOwnerDropdown.dropdown('setting', 'onChange', () => onChangeOwner(false));
+  onChangeOwner(true);
 }
 
 export function initRepoNew(form: HTMLFormElement) {

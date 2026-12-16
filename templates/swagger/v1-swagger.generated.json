@@ -3381,6 +3381,296 @@
         }
       }
     },
+    "/orgs/{org}/groups": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List an organization's top-level groups",
+        "operationId": "orgListGroups",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/OrgGroupList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Create a group",
+        "operationId": "orgCreateGroup",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/CreateOrgGroupOption"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/responses/OrgGroup"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/groups/{id}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Get a group",
+        "operationId": "orgGetGroup",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the group",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/OrgGroup"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Delete an empty group",
+        "operationId": "orgDeleteGroup",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the group",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "patch": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Edit or move a group",
+        "operationId": "orgEditGroup",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the group",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/EditOrgGroupOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/OrgGroup"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/groups/{id}/groups": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List the subgroups of a group",
+        "operationId": "orgListSubgroups",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the group",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/OrgGroupList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/groups/{id}/repos": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List the repositories directly in a group",
+        "operationId": "orgListGroupRepos",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the group",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/RepositoryList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/orgs/{org}/hooks": {
       "get": {
         "produces": [
@@ -21341,6 +21631,104 @@
         }
       }
     },
+    "/teams/{id}/groups": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List the groups a team is scoped to",
+        "operationId": "orgListTeamGroups",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the team",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/OrgGroupList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/teams/{id}/groups/{groupid}": {
+      "put": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Add a group to a team's repository scope, turning a team with specific or all repositories into a group-scoped one",
+        "operationId": "orgAddTeamGroup",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the team",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the group",
+            "name": "groupid",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "organization"
+        ],
+        "summary": "Remove a group from a team's repository scope, the team stays scoped to its other groups",
+        "operationId": "orgRemoveTeamGroup",
+        "parameters": [
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the team",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the group",
+            "name": "groupid",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/teams/{id}/members": {
       "get": {
         "produces": [
@@ -28278,6 +28666,39 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "CreateOrgGroupOption": {
+      "description": "CreateOrgGroupOption options for creating a group",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "description": {
+          "type": "string",
+          "x-go-name": "Description"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "parent_id": {
+          "description": "the parent group, 0 or omitted for the organization's top level",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ParentID"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": [
+            "public",
+            "private"
+          ],
+          "x-go-enum-desc": "public GroupVisibilityPublic\nprivate GroupVisibilityPrivate",
+          "x-go-name": "Visibility"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "CreateOrgOption": {
       "description": "CreateOrgOption options for creating an organization",
       "type": "object",
@@ -28676,6 +29097,12 @@
           "description": "Gitignores to use",
           "type": "string",
           "x-go-name": "Gitignores"
+        },
+        "group_id": {
+          "description": "the organization group to create the repository in, 0 or omitted for the top level",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "GroupID"
         },
         "issue_labels": {
           "description": "Label-Set to use",
@@ -29690,6 +30117,36 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "EditOrgGroupOption": {
+      "description": "EditOrgGroupOption options for editing a group",
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string",
+          "x-go-name": "Description"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "parent_id": {
+          "description": "moves the group under another parent group, 0 for the organization's top level",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ParentID"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": [
+            "public",
+            "private"
+          ],
+          "x-go-enum-desc": "public GroupVisibilityPublic\nprivate GroupVisibilityPrivate",
+          "x-go-name": "Visibility"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "EditOrgOption": {
       "description": "EditOrgOption options for editing an organization",
       "type": "object",
@@ -30037,6 +30494,12 @@
         },
         "external_wiki": {
           "$ref": "#/definitions/ExternalWiki"
+        },
+        "group_id": {
+          "description": "moves the repository to another group of its organization, 0 for the top level",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "GroupID"
         },
         "has_actions": {
           "description": "either `true` to enable actions unit, or `false` to disable them.",
@@ -32368,6 +32831,50 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "OrgGroup": {
+      "description": "OrgGroup represents a group of repositories and subgroups in an organization",
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string",
+          "x-go-name": "Description"
+        },
+        "full_path": {
+          "description": "the group names from the top level down, joined by \"/\"",
+          "type": "string",
+          "x-go-name": "FullPath"
+        },
+        "html_url": {
+          "type": "string",
+          "x-go-name": "HTMLURL"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "parent_id": {
+          "description": "the parent group, 0 at the organization's top level",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ParentID"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": [
+            "public",
+            "private"
+          ],
+          "x-go-enum-desc": "public GroupVisibilityPublic\nprivate GroupVisibilityPrivate",
+          "x-go-name": "Visibility"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "Organization": {
       "description": "Organization represents an organization",
       "type": "object",
@@ -33981,6 +34488,9 @@
           "type": "string",
           "x-go-name": "FullName"
         },
+        "group": {
+          "$ref": "#/definitions/RepositoryGroup"
+        },
         "has_actions": {
           "type": "boolean",
           "x-go-name": "HasActions"
@@ -34179,6 +34689,23 @@
         "website": {
           "type": "string",
           "x-go-name": "Website"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "RepositoryGroup": {
+      "description": "RepositoryGroup is the organization group a repository is in",
+      "type": "object",
+      "properties": {
+        "full_path": {
+          "description": "the group names from the top level down, joined by \"/\"",
+          "type": "string",
+          "x-go-name": "FullPath"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -35992,6 +36519,21 @@
         "type": "array",
         "items": {
           "$ref": "#/definitions/OAuth2Application"
+        }
+      }
+    },
+    "OrgGroup": {
+      "description": "OrgGroup",
+      "schema": {
+        "$ref": "#/definitions/OrgGroup"
+      }
+    },
+    "OrgGroupList": {
+      "description": "OrgGroupList",
+      "schema": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/OrgGroup"
         }
       }
     },

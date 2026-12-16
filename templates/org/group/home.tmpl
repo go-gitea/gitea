@@ -1,0 +1,27 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content organization profile org-group">
+	{{template "org/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		{{template "org/group/header" .}}
+		{{if .Subgroups}}
+			<h4 class="ui top attached header">{{ctx.Locale.Tr "org.group.subgroups"}}</h4>
+			<div class="ui attached segment">
+				{{template "org/group/list" dict "Groups" .Subgroups}}
+			</div>
+		{{end}}
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "user.repositories"}}</h4>
+		<div class="ui attached segment">
+			{{if .Repos}}
+				{{template "shared/repo/list" .}}
+			{{else}}
+				<div class="empty-placeholder">
+					{{svg "octicon-repo" 48}}
+					<h2>{{ctx.Locale.Tr "org.group.repos_empty"}}</h2>
+				</div>
+			{{end}}
+		</div>
+		{{template "base/paginate" .}}
+	</div>
+</div>
+{{template "base/footer" .}}

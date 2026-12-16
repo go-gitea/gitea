@@ -2,7 +2,7 @@ import {attachSearchBox} from '../../modules/search.ts';
 
 const {appSubUrl} = window.config;
 
-export type RepoSearchResponse = {data: Array<{repository: {id: number; full_name: string}}>};
+export type RepoSearchResponse = {data: Array<{repository: {id: number; name: string; full_name: string}}>};
 
 export function initCompSearchRepoBox(el: HTMLElement) {
   const uid = el.getAttribute('data-uid');
@@ -12,7 +12,7 @@ export function initCompSearchRepoBox(el: HTMLElement) {
   let url = `${appSubUrl}/repo/search?q={query}&uid=${uid}`;
   if (exclusive === 'true') url += `&exclusive=true`;
   attachSearchBox(el, url, (response: RepoSearchResponse) => response.data.map((item) => ({
-    title: fullName ? item.repository.full_name : item.repository.full_name.split('/')[1],
+    title: fullName ? item.repository.full_name : item.repository.name,
     description: item.repository.full_name,
   })));
 }

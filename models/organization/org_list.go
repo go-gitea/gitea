@@ -98,7 +98,14 @@ func GetOrgsCanCreateRepoByUserID(ctx context.Context, userID int64) ([]*Organiz
 		Join("INNER", "`team_user`", "`team_user`.org_id = `user`.id").
 		Join("INNER", "`team`", "`team`.id = `team_user`.team_id").
 		Where(builder.Eq{"`team_user`.uid": userID}).
-		And(builder.Eq{"`team`.authorize": perm.AccessModeOwner}.Or(builder.Eq{"`team`.can_create_org_repo": true})))).
+		And(builder.Or(
+			builder.Eq{"`team`.authorize": perm.AccessModeOwner},
+			builder.Eq{"`team`.can_create_org_repo": true},
+			// admin teams may create repositories in the groups they cover, as CanCreateRepoInGroup allows
+			builder.Gte{"`team`.authorize": perm.AccessModeAdmin}.And(builder.Eq{"`team`.is_group_scoped": true}.Or(
+				builder.Eq{"`team`.includes_all_repositories": true}.And(builder.Exists(builder.Select("id").From("org_group").Where(builder.Expr("org_group.owner_id = `team`.org_id")))),
+			)),
+		)))).
 		Asc("`user`.name").
 		Find(&orgs)
 }

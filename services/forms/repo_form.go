@@ -43,6 +43,7 @@ type CreateRepoForm struct {
 
 	ForkSingleBranch string `binding:"MaxSize(255)"`
 	ObjectFormatName string
+	GroupID          int64
 }
 
 // MigrateRepoForm form for migrating repository

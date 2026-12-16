@@ -1,0 +1,16 @@
+<div class="flex-divided-list items-with-main">
+	{{range $item := .Groups}}
+		<div class="item">
+			<div class="item-leading">{{svg "octicon-file-directory" 24}}</div>
+			<div class="item-main">
+				<div class="item-header">
+					<div class="item-title">
+						<a class="tw-text-primary org-group-name" href="{{$item.Link}}">{{$item.Group.Name}}</a>
+						{{if $item.Group.IsPrivate}}<span class="ui basic label">{{ctx.Locale.Tr "repo.desc.private"}}</span>{{end}}
+					</div>
+				</div>
+				{{if $item.Group.Description}}<div class="item-body">{{$item.Group.Description}}</div>{{end}}
+			</div>
+		</div>
+	{{end}}
+</div>

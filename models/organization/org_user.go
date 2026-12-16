@@ -95,10 +95,10 @@ func IsPublicMembership(ctx context.Context, orgID, uid int64) (bool, error) {
 		Exist()
 }
 
-// CanCreateOrgRepo returns true if user can create repo in organization
+// CanCreateOrgRepo returns true if user can create repo at the top level of the organization, which group-scoped teams cannot
 func CanCreateOrgRepo(ctx context.Context, orgID, uid int64) (bool, error) {
 	return db.GetEngine(ctx).
-		Where(builder.Eq{"team.can_create_org_repo": true}.Or(builder.Eq{"team.authorize": perm.AccessModeOwner})).
+		Where(builder.Eq{"team.can_create_org_repo": true, "team.is_group_scoped": false}.Or(builder.Eq{"team.authorize": perm.AccessModeOwner})).
 		Join("INNER", "team_user", "team_user.team_id = team.id").
 		And("team_user.uid = ?", uid).
 		And("team_user.org_id = ?", orgID).

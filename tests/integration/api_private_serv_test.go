@@ -60,7 +60,7 @@ func TestAPIPrivateServ(t *testing.T) {
 			// Cannot push to a public repo we're not associated with
 			{"user15", "big_test_public_1", perm.AccessModeWrite, 0},
 		} {
-			results, extra := private.ServCommand(ctx, 1, testCase.ownerName, testCase.repoName, testCase.mode, "git-upload-pack", "")
+			results, extra := private.ServCommand(ctx, 1, testCase.ownerName, "", testCase.repoName, testCase.mode, "git-upload-pack", "")
 			if testCase.repoID == 0 {
 				assert.Error(t, extra.Error)
 				assert.Empty(t, results)
@@ -84,7 +84,7 @@ func TestAPIPrivateServ(t *testing.T) {
 
 		// Can pull from repo we're a deploy-key for
 		deployKeyUser := user.NewDeployKeyUser()
-		results, extra := private.ServCommand(ctx, deployKey.KeyID, "user15", "big_test_private_1", perm.AccessModeRead, "git-upload-pack", "")
+		results, extra := private.ServCommand(ctx, deployKey.KeyID, "user15", "", "big_test_private_1", perm.AccessModeRead, "git-upload-pack", "")
 		assert.NoError(t, extra.Error)
 		assert.False(t, results.IsWiki)
 		assert.NotEmpty(t, results.UserExtDoerData)
@@ -96,17 +96,17 @@ func TestAPIPrivateServ(t *testing.T) {
 		assert.Equal(t, int64(19), results.RepoID)
 
 		// Cannot push to a private repo with reading key
-		results, extra = private.ServCommand(ctx, deployKey.KeyID, "user15", "big_test_private_1", perm.AccessModeWrite, "git-upload-pack", "")
+		results, extra = private.ServCommand(ctx, deployKey.KeyID, "user15", "", "big_test_private_1", perm.AccessModeWrite, "git-upload-pack", "")
 		assert.Error(t, extra.Error)
 		assert.Empty(t, results)
 
 		// Cannot pull from a private repo we're not associated with
-		results, extra = private.ServCommand(ctx, deployKey.KeyID, "user15", "big_test_private_2", perm.AccessModeRead, "git-upload-pack", "")
+		results, extra = private.ServCommand(ctx, deployKey.KeyID, "user15", "", "big_test_private_2", perm.AccessModeRead, "git-upload-pack", "")
 		assert.Error(t, extra.Error)
 		assert.Empty(t, results)
 
 		// Cannot pull from a public repo we're not associated with
-		results, extra = private.ServCommand(ctx, deployKey.KeyID, "user15", "big_test_public_1", perm.AccessModeRead, "git-upload-pack", "")
+		results, extra = private.ServCommand(ctx, deployKey.KeyID, "user15", "", "big_test_public_1", perm.AccessModeRead, "git-upload-pack", "")
 		assert.Error(t, extra.Error)
 		assert.Empty(t, results)
 
@@ -116,7 +116,7 @@ func TestAPIPrivateServ(t *testing.T) {
 		assert.NoError(t, err)
 
 		// Cannot push to a private repo with reading key
-		results, extra = private.ServCommand(ctx, deployKey.KeyID, "user15", "big_test_private_1", perm.AccessModeWrite, "git-upload-pack", "")
+		results, extra = private.ServCommand(ctx, deployKey.KeyID, "user15", "", "big_test_private_1", perm.AccessModeWrite, "git-upload-pack", "")
 		assert.Error(t, extra.Error)
 		assert.Empty(t, results)
 
@@ -126,7 +126,7 @@ func TestAPIPrivateServ(t *testing.T) {
 			// Can push to repo we're a writing deploy key for
 			perm.AccessModeWrite,
 		} {
-			results, extra = private.ServCommand(ctx, deployKey.KeyID, "user15", "big_test_private_2", mode, "git-upload-pack", "")
+			results, extra = private.ServCommand(ctx, deployKey.KeyID, "user15", "", "big_test_private_2", mode, "git-upload-pack", "")
 			assert.NoError(t, extra.Error)
 			assert.False(t, results.IsWiki)
 			assert.NotEmpty(t, results.UserExtDoerData)

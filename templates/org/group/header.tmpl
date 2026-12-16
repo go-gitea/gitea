@@ -1,0 +1,23 @@
+<div class="flex-left-right tw-mb-4">
+	<div class="flex-relaxed-list">
+		<h2 class="ui header tw-m-0 flex-text-block tw-flex-wrap">
+			{{svg "octicon-file-directory" 24}}
+			<nav class="breadcrumb" aria-label="{{ctx.Locale.Tr "org.group.path"}}">
+				<a class="section" href="{{.Org.HomeLink}}">{{.Org.Name}}</a>
+				{{range $crumb := .GroupCrumbs}}
+					<span class="breadcrumb-divider">/</span>
+					<a class="section" href="{{$crumb.Link}}">{{$crumb.Name}}</a>
+				{{end}}
+			</nav>
+			{{if .Group.IsPrivate}}<span class="ui basic label">{{ctx.Locale.Tr "org.settings.visibility.private_shortname"}}</span>{{end}}
+		</h2>
+		{{if .Group.Description}}<div class="muted">{{.Group.Description}}</div>{{end}}
+	</div>
+	<div class="flex-text-block">
+		{{if .NewRepoLink}}<a class="ui primary button" href="{{.NewRepoLink}}">{{ctx.Locale.Tr "new_repo"}}</a>{{end}}
+		{{if .CanManageGroup}}
+			<a class="ui basic button" href="{{.NewSubgroupLink}}">{{ctx.Locale.Tr "org.group.new_subgroup"}}</a>
+			<a class="ui basic button" href="{{.GroupSettingsLink}}">{{svg "octicon-gear"}} {{ctx.Locale.Tr "org.group.settings"}}</a>
+		{{end}}
+	</div>
+</div>

@@ -21,6 +21,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
+	"gitea.dev/services/namespace"
 	repo_service "gitea.dev/services/repository"
 	wiki_service "gitea.dev/services/wiki"
 )
@@ -112,6 +113,22 @@ func ServCommand(ctx *context.PrivateContext) {
 		owner = redirectUser
 	}
 
+	// The groups of "owner/group/subgroup/repo" must exist, like on the web; the repository may be in another group, as it may on the web
+	reqGroupPath := ctx.FormString("group_path")
+	var walk namespace.GroupWalk
+	if reqGroupPath != "" {
+		lowerNames := strings.Split(strings.ToLower(reqGroupPath), "/")
+		if walk, err = namespace.WalkGroups(ctx, owner.LowerName, lowerNames); err != nil {
+			ctx.PrivateInternalErrorf("Unable to resolve groups of %s, error: %v", repoLogName, err)
+			return
+		} else if walk.Walked != len(lowerNames) {
+			ctx.PrivateUserErrorf(http.StatusNotFound, "Cannot find repository %s", repoLogName)
+			return
+		}
+	}
+
+	requestedLogName := repoLogName // a refused private path answers like a missing one, also when the name was redirected
+
 	// Now get the Repository and set the results section
 	repo, err := repo_model.GetRepositoryByName(ctx, owner.ID, results.RepoName)
 	if err != nil {
@@ -146,6 +163,11 @@ func ServCommand(ctx *context.PrivateContext) {
 				return
 			}
 		}
+	}
+
+	if walk.Private && (repo == nil || repo.GroupID != walk.GroupID) { // a private path only leads to its own repositories, like on the web
+		ctx.PrivateUserErrorf(http.StatusNotFound, "Cannot find repository %s", repoLogName)
+		return
 	}
 
 	if !owner.IsOrganization() && !owner.IsActive {
@@ -196,7 +218,10 @@ func ServCommand(ctx *context.PrivateContext) {
 		}
 		deployKey, err = deploykey_model.GetDeployKeyByRepoPublicKey(ctx, repo.ID, key.ID)
 		if err != nil {
-			if deploykey_model.IsErrDeployKeyNotExist(err) {
+			if deploykey_model.IsErrDeployKeyNotExist(err) && walk.Private {
+				ctx.PrivateUserErrorf(http.StatusNotFound, "Cannot find repository %s", requestedLogName)
+				return
+			} else if deploykey_model.IsErrDeployKeyNotExist(err) {
 				ctx.PrivateUserErrorf(http.StatusNotFound, "Deploy-key %d:%s has no %q permission for %s.", key.ID, key.Name, modeString, repoLogName)
 				return
 			}
@@ -258,13 +283,20 @@ func ServCommand(ctx *context.PrivateContext) {
 		}
 
 		userMode := userPerm.UnitAccessMode(unitType)
-		if userMode < mode {
+		if userMode < mode && walk.Private && !userPerm.HasAnyUnitAccessOrPublicAccess() {
+			ctx.PrivateUserErrorf(http.StatusNotFound, "Cannot find repository %s", requestedLogName)
+			return
+		} else if userMode < mode {
 			ctx.PrivateUserErrorf(http.StatusUnauthorized, "User key %d:%s has no %q permission for %s", key.ID, key.Name, modeString, repoLogName)
 			return
 		}
 	}
 
 	if repo == nil {
+		if reqGroupPath != "" { // push to create is not supported in groups; answer as for a missing group, which hides whether it exists
+			ctx.PrivateUserErrorf(http.StatusNotFound, "Cannot find repository %s", repoLogName)
+			return
+		}
 		if owner.IsOrganization() && !setting.Repository.EnablePushCreateOrg {
 			ctx.PrivateUserErrorf(http.StatusForbidden, "Push to create is not enabled for organizations.")
 			return

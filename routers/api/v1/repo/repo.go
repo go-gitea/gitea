@@ -22,6 +22,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
@@ -41,6 +42,8 @@ import (
 	"gitea.dev/services/issue"
 	"gitea.dev/services/migrations"
 	mirror_service "gitea.dev/services/mirror"
+	"gitea.dev/services/namespace"
+	org_service "gitea.dev/services/org"
 	repo_service "gitea.dev/services/repository"
 )
 
@@ -251,7 +254,11 @@ func CreateUserRepo(ctx *context.APIContext, owner *user_model.User, opt api.Cre
 		TrustModel:       repo_model.ToTrustModel(opt.TrustModel),
 		IsTemplate:       opt.Template,
 		ObjectFormatName: string(opt.ObjectFormatName),
+		GroupID:          opt.GroupID,
 	})
+	if namespace.IsErrNameTaken(err) {
+		err = repo_model.ErrRepoAlreadyExist{Uname: owner.Name, Name: opt.Name} // the same as for a repository, so that hidden groups stay hidden
+	}
 	if err != nil {
 		ctx.APIErrorAuto(err)
 		return
@@ -459,7 +466,12 @@ func CreateOrgRepo(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 	opt := web.GetForm[*api.CreateRepoOption](ctx)
 	orgName := ctx.PathParam("org")
-	org := prepareDoerCreateRepoInOrg(ctx, orgName)
+	var org *organization.Organization
+	if opt.GroupID == 0 {
+		org = prepareDoerCreateRepoInOrg(ctx, orgName)
+	} else {
+		org = prepareDoerCreateRepoInOrgGroup(ctx, orgName) // the repository service checks the right to create in the group
+	}
 	if ctx.Written() {
 		return
 	}
@@ -569,12 +581,29 @@ func Edit(ctx *context.APIContext) {
 
 	opts := *web.GetForm[*api.EditRepoOption](ctx)
 
+	// the move is authorized before anything changes, and a repository becoming public leaves a private group first
+	move := opts.GroupID != nil && *opts.GroupID != ctx.Repo.Repository.GroupID
+	if move && !canMoveRepoToGroup(ctx, *opts.GroupID) {
+		return
+	}
+	publishing := opts.Private != nil && !*opts.Private
+	if publishing && !canPublishInGroup(ctx, finalGroupID(ctx, opts)) {
+		return
+	}
+	if move && publishing && !moveRepoToGroup(ctx, *opts.GroupID) {
+		return
+	}
+
 	if err := updateBasicProperties(ctx, opts); err != nil {
 		return
 	}
 
 	if err := updateRepoUnits(ctx, opts); err != nil {
 		ctx.APIErrorAuto(err)
+		return
+	}
+
+	if move && !publishing && !moveRepoToGroup(ctx, *opts.GroupID) {
 		return
 	}
 
@@ -603,6 +632,72 @@ func Edit(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, convert.ToRepo(ctx, repo, ctx.Repo.Permission))
 }
 
+func finalGroupID(ctx *context.APIContext, opts api.EditRepoOption) int64 {
+	if opts.GroupID != nil {
+		return *opts.GroupID
+	}
+	return ctx.Repo.Repository.GroupID
+}
+
+// canPublishInGroup rejects, before anything changes, making the repository public in a private group
+func canPublishInGroup(ctx *context.APIContext, groupID int64) bool {
+	if groupID == 0 {
+		return true
+	}
+	tree, err := organization.LoadGroupTree(ctx, ctx.Repo.Repository.OwnerID)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return false
+	} else if namespace.InPrivateGroup(tree, groupID) {
+		ctx.APIError(http.StatusUnprocessableEntity, namespace.ErrPrivateGroup.Error())
+		return false
+	}
+	return true
+}
+
+func canMoveRepoToGroup(ctx *context.APIContext, groupID int64) bool {
+	if user_model.IsPublicOnlyDoer(ctx.Doer) { // groups decide who can reach private repositories
+		ctx.APIError(http.StatusForbidden, "a public-only token cannot move repositories between groups")
+		return false
+	}
+	if groupID != 0 { // a group the doer cannot see answers like a missing one
+		owner := ctx.Repo.Owner
+		tree, err := organization.LoadGroupTree(ctx, owner.ID)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return false
+		}
+		visible := container.Set[int64]{}
+		if owner.IsOrganization() {
+			if visible, err = org_service.VisibleGroups(ctx, ctx.Doer, organization.OrgFromUser(owner), tree); err != nil {
+				ctx.APIErrorInternal(err)
+				return false
+			}
+		}
+		if tree.Get(groupID) == nil || !visible.Contains(groupID) {
+			ctx.APIError(http.StatusUnprocessableEntity, "group does not exist")
+			return false
+		}
+	}
+	allowed, err := repo_service.CanDoerMoveRepositoryToGroup(ctx, ctx.Doer, ctx.Repo.Repository, &ctx.Repo.Permission, groupID)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return false
+	} else if !allowed {
+		ctx.APIError(http.StatusForbidden, "cannot move the repository to this group")
+		return false
+	}
+	return true
+}
+
+func moveRepoToGroup(ctx *context.APIContext, groupID int64) bool {
+	if err := repo_service.MoveRepositoryToGroupAs(ctx, ctx.Doer, &ctx.Repo.Permission, ctx.Repo.Repository, groupID); err != nil {
+		ctx.APIErrorAuto(err)
+		return false
+	}
+	return true
+}
+
 // updateBasicProperties updates the basic properties of a repo: Name, Description, Website and Visibility
 func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) error {
 	owner := ctx.Repo.Owner
@@ -617,6 +712,8 @@ func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) err
 			switch {
 			case repo_model.IsErrRepoAlreadyExist(err):
 				ctx.APIError(http.StatusUnprocessableEntity, err.Error())
+			case namespace.IsErrNameTaken(err): // the same as for a repository, so that hidden groups stay hidden
+				ctx.APIError(http.StatusUnprocessableEntity, repo_model.ErrRepoAlreadyExist{Uname: repo.OwnerName, Name: strings.ToLower(newRepoName)}.Error())
 			case db.IsErrNameReserved(err):
 				ctx.APIError(http.StatusUnprocessableEntity, err.Error())
 			case db.IsErrNamePatternNotAllowed(err):
@@ -691,7 +788,10 @@ func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) err
 		}
 	}
 
-	if err := repo_service.UpdateRepository(ctx, repo, visibilityChanged); err != nil {
+	if err := repo_service.UpdateRepository(ctx, repo, visibilityChanged); errors.Is(err, namespace.ErrPrivateGroup) {
+		ctx.APIError(http.StatusUnprocessableEntity, err.Error())
+		return err
+	} else if err != nil {
 		ctx.APIErrorInternal(err)
 		return err
 	}
