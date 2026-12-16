@@ -163,8 +163,8 @@ func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64
 	}
 	serveSetHeadersByUserContent(w, buf, opts)
 
-	// reset the reader to the beginning
-	reader = io.MultiReader(bytes.NewReader(buf), reader)
+	// content reads from the beginning again; a range response seeks the original reader instead when it can
+	content := io.MultiReader(bytes.NewReader(buf), reader)
 
 	rangeHeader := r.Header.Get("Range")
 
@@ -173,7 +173,7 @@ func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64
 		if size >= 0 {
 			w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		}
-		_, _ = io.Copy(w, reader) // just like http.ServeContent, not necessary to handle the error
+		_, _ = io.Copy(w, content) // just like http.ServeContent, not necessary to handle the error
 		return
 	}
 
@@ -230,15 +230,16 @@ func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64
 			http.Error(w, "serve content: unable to seek", http.StatusInternalServerError)
 			return
 		}
+		content = reader
 	} else {
-		if _, err = io.CopyN(io.Discard, reader, start); err != nil {
+		if _, err = io.CopyN(io.Discard, content, start); err != nil {
 			http.Error(w, "serve content: unable to skip", http.StatusInternalServerError)
 			return
 		}
 	}
 
 	w.WriteHeader(http.StatusPartialContent)
-	_, _ = io.CopyN(w, reader, partialLength) // just like http.ServeContent, not necessary to handle the error
+	_, _ = io.CopyN(w, content, partialLength) // just like http.ServeContent, not necessary to handle the error
 }
 
 func ServeUserContentByFile(r *http.Request, w http.ResponseWriter, file fs.File, opts ServeHeaderOptions) {

@@ -4,6 +4,8 @@
 package httplib
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -64,6 +66,35 @@ func TestServeUserContent(t *testing.T) {
 					}
 				})
 			}
+		})
+	}
+}
+
+// countingReadSeeker counts the bytes read from it, to show a range response seeks past the skipped part
+type countingReadSeeker struct {
+	io.ReadSeeker
+	read int64
+}
+
+func (c *countingReadSeeker) Read(p []byte) (int, error) {
+	n, err := c.ReadSeeker.Read(p)
+	c.read += int64(n)
+	return n, err
+}
+
+func TestServeUserContentRangeSeeks(t *testing.T) {
+	data := bytes.Repeat([]byte("0123456789abcdef"), 64*1024) // 1 MiB
+	for _, rangeStr := range []string{"-10", "1048000-"} {
+		t.Run(rangeStr, func(t *testing.T) {
+			r := &http.Request{Header: http.Header{"Range": {"bytes=" + rangeStr}}, Form: url.Values{}}
+			w := httptest.NewRecorder()
+			reader := &countingReadSeeker{ReadSeeker: bytes.NewReader(data)}
+			ServeUserContentByReader(r, w, int64(len(data)), reader, ServeHeaderOptions{})
+			require.Equal(t, http.StatusPartialContent, w.Code)
+			start := len(data) - w.Body.Len()
+			assert.Equal(t, string(data[start:]), w.Body.String())
+			// the MIME sniffing buffer plus the requested bytes, not the whole file
+			assert.LessOrEqual(t, reader.read, int64(mimeDetectionBufferLen+w.Body.Len()))
 		})
 	}
 }
