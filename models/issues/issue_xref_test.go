@@ -48,13 +48,20 @@ func TestXRef_AddCrossReferences(t *testing.T) {
 	ref = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: 2, RefIssueID: pr.ID, RefCommentID: c.ID})
 	assert.Equal(t, references.XRefActionNone, ref.RefAction)
 
+	// references past the lookup limit are ignored, the ones that exist from before are kept
 	var missingRefs strings.Builder
-	for index := range 150 {
+	for index := range issues_model.MaxCrossReferenceLookups {
 		fmt.Fprintf(&missingRefs, "#%d ", 100000+index)
 	}
-	c.Content = fmt.Sprintf("%s reopens #%d", missingRefs.String(), itarget.Index)
+	c.Content = fmt.Sprintf("%s reopens #%d, #3", missingRefs.String(), itarget.Index)
 	assert.NoError(t, issues_model.UpdateComment(t.Context(), c, c.ContentVersion, c.Poster))
 	assert.Equal(t, references.XRefActionReopens, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: reopenRefID}).RefAction)
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: 3, RefCommentID: c.ID})
+
+	// a repeated reference is looked up once, its action still replaces the one in between
+	c = testCreateComment(t, 2, pr.ID, fmt.Sprintf("closes #%[1]d, reopens #%[1]d, closes #%[1]d", itarget.Index))
+	ref = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: itarget.ID, RefIssueID: pr.ID, RefCommentID: c.ID})
+	assert.Equal(t, references.XRefActionCloses, ref.RefAction)
 
 	// Issue mentioning issue #1
 	content = fmt.Sprintf("content3, mentions #%d", itarget.Index)

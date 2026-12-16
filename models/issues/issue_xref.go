@@ -18,6 +18,9 @@ import (
 	"xorm.io/builder"
 )
 
+// MaxCrossReferenceLookups is the number of distinct references of one issue or comment that are looked up, the rest are ignored
+const MaxCrossReferenceLookups = 150
+
 type crossReference struct {
 	Issue  *Issue
 	Action references.XRefAction
@@ -98,7 +101,7 @@ func (issue *Issue) createCrossReferences(stdCtx context.Context, ctx *crossRefe
 					break
 				}
 			}
-			if !found && !truncated {
+			if !found && !truncated { // a reference that was left out might be this one, keep it
 				ids = append(ids, c.ID)
 			}
 		}
@@ -132,57 +135,79 @@ func (issue *Issue) createCrossReferences(stdCtx context.Context, ctx *crossRefe
 	return nil
 }
 
-func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferencesContext, plaincontent, mdcontent string) ([]crossReference, bool, error) {
-	xreflist := make([]crossReference, 0, 5)
-	indexByIssueID := make(map[int64]int)
+func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferencesContext, plaincontent, mdcontent string) (_ []*crossReference, truncated bool, _ error) {
+	xreflist := make([]*crossReference, 0, 5)
+	var (
+		refRepo   *repo_model.Repository
+		refIssue  *Issue
+		refAction references.XRefAction
+		err       error
+	)
+
 	allrefs := append(references.FindAllIssueReferences(plaincontent), references.FindAllIssueReferencesMarkdown(mdcontent)...)
-	lookups := make(map[references.IssueReference]crossReference)
-	truncated := false
+	lookups := make(map[references.IssueReference]crossReference) // a repeated reference is only looked up once
 	for _, ref := range allrefs {
-		ref.TimeLog = "" // deduplicate references with different time logs
-		xref, ok := lookups[ref]
-		if !ok {
-			if len(lookups) >= 150 {
-				truncated = true
-				continue
+		if xref, ok := lookups[ref]; ok {
+			if xref.Issue != nil {
+				xreflist = ctx.OrigIssue.updateCrossReferenceList(xreflist, &xref)
 			}
-			var err error
-			if xref.Issue, xref.Action, err = issue.verifyReferencedIssue(stdCtx, ctx, ref); err != nil {
-				return nil, false, err
-			}
-			lookups[ref] = xref
-		}
-		if xref.Issue == nil || xref.Issue.ID == issue.ID {
 			continue
 		}
-		if index, ok := indexByIssueID[xref.Issue.ID]; !ok {
-			indexByIssueID[xref.Issue.ID] = len(xreflist)
-			xreflist = append(xreflist, xref)
-		} else if xref.Action != references.XRefActionNone {
-			xreflist[index].Action = xref.Action
+		if len(lookups) >= MaxCrossReferenceLookups {
+			truncated = true
+			continue
+		}
+		lookups[ref] = crossReference{}
+		if ref.Owner == "" && ref.Name == "" {
+			// Issues in the same repository
+			if err := ctx.OrigIssue.LoadRepo(stdCtx); err != nil {
+				return nil, false, err
+			}
+			refRepo = ctx.OrigIssue.Repo
+		} else {
+			// Issues in other repositories
+			refRepo, err = repo_model.GetRepositoryByOwnerAndName(stdCtx, ref.Owner, ref.Name)
+			if err != nil {
+				if repo_model.IsErrRepoNotExist(err) {
+					continue
+				}
+				return nil, false, err
+			}
+		}
+		if refIssue, refAction, err = ctx.OrigIssue.verifyReferencedIssue(stdCtx, ctx, refRepo, ref); err != nil {
+			return nil, false, err
+		}
+		if refIssue != nil {
+			lookups[ref] = crossReference{Issue: refIssue, Action: refAction}
+			xreflist = ctx.OrigIssue.updateCrossReferenceList(xreflist, &crossReference{
+				Issue:  refIssue,
+				Action: refAction,
+			})
 		}
 	}
 
 	return xreflist, truncated, nil
 }
 
-// verifyReferencedIssue will check if the referenced issue exists, and whether the doer has permission to do what
-func (issue *Issue) verifyReferencedIssue(stdCtx context.Context, ctx *crossReferencesContext, ref references.IssueReference) (*Issue, references.XRefAction, error) {
-	var repo *repo_model.Repository
-	if ref.Owner == "" && ref.Name == "" {
-		if err := issue.LoadRepo(stdCtx); err != nil {
-			return nil, references.XRefActionNone, err
-		}
-		repo = issue.Repo
-	} else {
-		var err error
-		repo, err = repo_model.GetRepositoryByOwnerAndName(stdCtx, ref.Owner, ref.Name)
-		if repo_model.IsErrRepoNotExist(err) {
-			return nil, references.XRefActionNone, nil
-		} else if err != nil {
-			return nil, references.XRefActionNone, err
+func (issue *Issue) updateCrossReferenceList(list []*crossReference, xref *crossReference) []*crossReference {
+	if xref.Issue.ID == issue.ID {
+		return list
+	}
+	for i, r := range list {
+		if r.Issue.ID == xref.Issue.ID {
+			if xref.Action != references.XRefActionNone {
+				list[i].Action = xref.Action
+			}
+			return list
 		}
 	}
+	return append(list, xref)
+}
+
+// verifyReferencedIssue will check if the referenced issue exists, and whether the doer has permission to do what
+func (issue *Issue) verifyReferencedIssue(stdCtx context.Context, ctx *crossReferencesContext, repo *repo_model.Repository,
+	ref references.IssueReference,
+) (*Issue, references.XRefAction, error) {
 	refAction := ref.Action
 	refIssue, has, err := db.Get[Issue](stdCtx, builder.Eq{"repo_id": repo.ID, "`index`": ref.Index})
 	if err != nil {
