@@ -195,6 +195,8 @@ func testAPIPullReviewGeneral(t *testing.T) {
 	review = DecodeJSON(t, resp, &api.PullReview{})
 	assert.EqualValues(t, 6, review.ID)
 	assert.True(t, review.Dismissed)
+	resp = MakeRequest(t, NewRequest(t, http.MethodGet, "/user2.rss"), http.StatusOK)
+	assert.Contains(t, resp.Body.String(), "dismissed review from")
 
 	// test dismiss review
 	req = NewRequest(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews/%d/undismissals", repo.OwnerName, repo.Name, pullIssue.Index, review.ID)).

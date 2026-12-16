@@ -63,6 +63,8 @@ func RefBlame(ctx *context.Context) {
 	fileSize := blob.Size(ctx)
 	ctx.Data["FileSize"] = fileSize
 	ctx.Data["FileTreePath"] = ctx.Repo.TreePath
+	ctx.Data["FileIsSymlink"] = entry.IsLink()
+	ctx.Data["IsExecutable"] = entry.IsExecutable()
 
 	tplName := tplRepoViewContent
 	if !ctx.FormBool("only_content") {
