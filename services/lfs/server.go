@@ -195,7 +195,7 @@ func DownloadHandler(ctx *context.Context) {
 // BatchHandler provides the batch api
 func BatchHandler(ctx *context.Context) {
 	var br lfs_module.BatchRequest
-	if err := decodeJSON(ctx.Req.Body, &br); err != nil {
+	if err := decodeJSON(ctx.Req, &br); err != nil {
 		log.Trace("Unable to decode BATCH request vars: Error: %v", err)
 		writeStatus(ctx, util.Iif(errors.Is(err, util.ErrInvalidArgument), http.StatusRequestEntityTooLarge, http.StatusBadRequest))
 		return
@@ -398,7 +398,7 @@ func UploadHandler(ctx *context.Context) {
 // VerifyHandler verify oid and its size from the content store
 func VerifyHandler(ctx *context.Context) {
 	var p lfs_module.Pointer
-	if err := decodeJSON(ctx.Req.Body, &p); err != nil {
+	if err := decodeJSON(ctx.Req, &p); err != nil {
 		writeStatus(ctx, http.StatusUnprocessableEntity)
 		return
 	}
@@ -425,8 +425,8 @@ func VerifyHandler(ctx *context.Context) {
 
 const maxJSONBodySize = 1024 * 1024
 
-func decodeJSON(body io.Reader, v any) error {
-	return jsonlimit.DecodeWithLimit(body, maxJSONBodySize, v)
+func decodeJSON(req *http.Request, v any) error {
+	return jsonlimit.DecodeWithLimit(req.Body, maxJSONBodySize, v)
 }
 
 func getRequestContext(ctx *context.Context) *requestContext {

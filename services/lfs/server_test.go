@@ -11,11 +11,14 @@ import (
 
 	"gitea.dev/models/db"
 	deploykey_model "gitea.dev/models/deploykey"
+	git_model "gitea.dev/models/git"
 	perm_model "gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/contexttest"
 
@@ -132,14 +135,37 @@ func TestBatchHandlerBodyLimit(t *testing.T) {
 
 func TestVerifyLockHandler(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	for body, wantStatus := range map[string]int{"": http.StatusOK, "{": http.StatusBadRequest} {
+	defer test.MockVariableValue(&setting.LFS.LocksPagingNum, 2)()
+	for _, path := range []string{"a", "b", "c"} {
+		_, err := git_model.CreateLFSLock(t.Context(), &repo_model.Repository{ID: 1}, &git_model.LFSLock{OwnerID: 2, Path: path})
+		require.NoError(t, err)
+	}
+	for _, tc := range []struct {
+		body       string
+		wantStatus int
+		wantPaths  []string
+		wantNext   string
+	}{
+		{`{}`, http.StatusOK, []string{"a", "b"}, "2"},
+		{`{"cursor":"2"}`, http.StatusOK, []string{"c"}, ""},
+		{`{"limit":1}`, http.StatusOK, []string{"a"}, "2"},
+		{`{`, http.StatusBadRequest, nil, ""},
+	} {
 		ctx, resp := contexttest.MockContext(t, "POST /")
 		ctx.SetPathParam("username", "user2")
 		ctx.SetPathParam("reponame", "repo1")
 		contexttest.LoadUser(t, ctx, 2)
-		ctx.Req.Body = io.NopCloser(strings.NewReader(body))
-		ctx.Req.ContentLength = -1
+		ctx.Req.Body = io.NopCloser(strings.NewReader(tc.body))
 		VerifyLockHandler(ctx)
-		assert.Equal(t, wantStatus, resp.Code)
+		assert.Equal(t, tc.wantStatus, resp.Code, tc.body)
+
+		var list api.LFSLockListVerify
+		require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &list))
+		var paths []string
+		for _, lock := range list.Ours {
+			paths = append(paths, lock.Path)
+		}
+		assert.Equal(t, tc.wantPaths, paths, tc.body)
+		assert.Equal(t, tc.wantNext, list.Next, tc.body)
 	}
 }

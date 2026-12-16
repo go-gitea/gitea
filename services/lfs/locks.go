@@ -4,10 +4,7 @@
 package lfs
 
 import (
-	"bufio"
-	"cmp"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -122,6 +119,7 @@ func GetListLockHandler(ctx *context.Context) {
 		return
 	}
 
+	// If no query params path or id
 	lockList, next, ok := listLocks(ctx, repository.ID, ctx.FormInt("cursor"), ctx.FormInt("limit"))
 	if !ok {
 		return
@@ -170,7 +168,7 @@ func PostLockHandler(ctx *context.Context) {
 	ctx.Resp.Header().Set("Content-Type", lfs_module.MediaType)
 
 	var req api.LFSLockRequest
-	if err := decodeJSON(ctx.Req.Body, &req); err != nil {
+	if err := decodeJSON(ctx.Req, &req); err != nil {
 		log.Warn("Failed to decode lock request as json. Error: %v", err)
 		writeStatus(ctx, http.StatusBadRequest)
 		return
@@ -238,20 +236,13 @@ func VerifyLockHandler(ctx *context.Context) {
 		Cursor string `json:"cursor"`
 		Limit  int    `json:"limit"`
 	}
-	body := bufio.NewReader(ctx.Req.Body)
-	_, err = body.Peek(1)
-	if errors.Is(err, io.EOF) {
-		err = nil
-	} else if err == nil {
-		err = decodeJSON(body, &req)
-	}
-	if err != nil {
+	if err := decodeJSON(ctx.Req, &req); err != nil {
 		log.Warn("Failed to decode lock verify request as json. Error: %v", err)
 		writeStatus(ctx, http.StatusBadRequest)
 		return
 	}
-	cursor, _ := strconv.Atoi(cmp.Or(req.Cursor, ctx.FormString("cursor")))
-	lockList, next, ok := listLocks(ctx, repository.ID, cursor, cmp.Or(req.Limit, ctx.FormInt("limit")))
+	cursor, _ := strconv.Atoi(req.Cursor)
+	lockList, next, ok := listLocks(ctx, repository.ID, cursor, req.Limit)
 	if !ok {
 		return
 	}
@@ -305,7 +296,7 @@ func UnLockHandler(ctx *context.Context) {
 	ctx.Resp.Header().Set("Content-Type", lfs_module.MediaType)
 
 	var req api.LFSLockDeleteRequest
-	if err := decodeJSON(ctx.Req.Body, &req); err != nil {
+	if err := decodeJSON(ctx.Req, &req); err != nil {
 		log.Warn("Failed to decode lock request as json. Error: %v", err)
 		writeStatus(ctx, http.StatusBadRequest)
 		return
