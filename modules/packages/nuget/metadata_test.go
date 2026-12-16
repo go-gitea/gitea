@@ -6,6 +6,7 @@ package nuget
 import (
 	"archive/zip"
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -136,6 +137,14 @@ func TestParsePackageMetaData(t *testing.T) {
 		np, err := ParsePackageMetaData(bytes.NewReader(data), int64(len(data)))
 		assert.Nil(t, np)
 		assert.ErrorIs(t, err, ErrNuspecInvalidVersion)
+	})
+
+	t.Run("TooManyFrameworkDependencies", func(t *testing.T) {
+		data := createArchive(map[string]string{"package.nuspec": `<package><metadata><id>` + id + `</id><version>` + versionStr + `</version><dependencies><group targetFramework="` + strings.Repeat("a", 64*1024) + `">` + strings.Repeat(`<dependency id="a" version="1" />`, 64) + `</group></dependencies></metadata></package>`})
+
+		np, err := ParsePackageMetaData(bytes.NewReader(data), int64(len(data)))
+		assert.Nil(t, np)
+		assert.ErrorIs(t, err, ErrNuspecTooManyDependencies)
 	})
 
 	t.Run("MissingReadme", func(t *testing.T) {
