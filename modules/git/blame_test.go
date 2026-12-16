@@ -5,6 +5,7 @@ package git
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -199,20 +200,31 @@ func TestReadingBlameOutput(t *testing.T) {
 					assert.Nil(t, actualPart)
 					assert.NoError(t, err)
 				}
-
-				if scenario.objectFormat == Sha1ObjectFormat {
-					commit, err := repo.GetCommit(ctx, scenario.blameCommit)
-					require.NoError(t, err)
-					defer test.MockVariableValue(&setting.AppDataPath, filepath.Join(setting.AppDataPath, "missing"))()
-					_, err = CreateBlameReader(ctx, objectFormat, storage, repo, commit, "blame.txt", false)
-					assert.Error(t, err)
-					defer test.MockVariableValue(&maxBlameIgnoreRevsFileSize, 1)()
-					reader, err := CreateBlameReader(ctx, objectFormat, storage, repo, commit, "blame.txt", false)
-					require.NoError(t, err)
-					assert.False(t, reader.UsesIgnoreRevs())
-					require.NoError(t, reader.Close())
-				}
 			})
 		})
 	}
+}
+
+func TestCreateBlameReaderIgnoreRevsFile(t *testing.T) {
+	defer test.MockVariableValue(&setting.AppDataPath, t.TempDir())()
+	storage := mockRepository("repo6_blame")
+	repo, err := OpenRepository(t.Context(), storage)
+	require.NoError(t, err)
+	defer repo.Close()
+	commit, err := repo.GetCommit(t.Context(), "544d8f7a3b15927cddf2299b4b562d6ebd71b6a7") // has a .git-blame-ignore-revs file
+	require.NoError(t, err)
+
+	t.Run("TooLargeFileIsNotUsed", func(t *testing.T) {
+		defer test.MockVariableValue(&maxBlameIgnoreRevsFileSize, 1)()
+		reader, err := CreateBlameReader(t.Context(), Sha1ObjectFormat, storage, repo, commit, "blame.txt", false)
+		require.NoError(t, err)
+		assert.False(t, reader.UsesIgnoreRevs())
+		assert.NoError(t, reader.Close())
+	})
+
+	t.Run("TempFileCreationFails", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.AppDataPath, filepath.Join(t.TempDir(), "missing"))()
+		_, err := CreateBlameReader(t.Context(), Sha1ObjectFormat, storage, repo, commit, "blame.txt", false)
+		assert.ErrorIs(t, err, os.ErrNotExist)
+	})
 }
