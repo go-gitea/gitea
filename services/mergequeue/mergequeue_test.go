@@ -300,7 +300,7 @@ func TestProcessQueueDropsFirstHookDeclinedEntryOfGroup(t *testing.T) {
 
 	defer setPreReceiveHook(t, repo, "echo 'invalid commit message' >&2\nexit 1")()
 	require.NoError(t, processQueue(ctx, repo.ID, branch))
-	assert.Equal(t, "invalid commit message", assertRemoved(t, declinedPR, issues_model.MergeQueueRemovedPushRejected).CommentMetaData.PushRejectedMessage)
+	assert.Equal(t, "invalid commit message", assertRemoved(t, declinedPR, issues_model.MergeQueueRemovedPushRejected).CommentMetaData.MergeFailureMessage)
 	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{PullID: queuedPR.ID})
 }
 

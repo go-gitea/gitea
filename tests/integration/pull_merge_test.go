@@ -49,6 +49,7 @@ import (
 	pull_service "gitea.dev/services/pull"
 	repo_service "gitea.dev/services/repository"
 	commitstatus_service "gitea.dev/services/repository/commitstatus"
+	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1601,4 +1602,26 @@ Co-authored-by: user4 <user4@example.com>
 			assert.Contains(t, commit.CommitMessage.MessageRaw, "\nReviewed-on: ")
 		})
 	})
+}
+
+func TestPullMergeFailureMessageVisibility(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: 1, Index: 3})
+	require.NoError(t, pr.LoadIssue(t.Context()))
+	require.NoError(t, pr.LoadBaseRepo(t.Context()))
+	_, err := issues_model.CreateComment(t.Context(), &issues_model.CreateCommentOptions{
+		Type:                issues_model.CommentTypePRUnScheduledToAutoMerge,
+		Doer:                unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}),
+		Repo:                pr.BaseRepo,
+		Issue:               pr.Issue,
+		Content:             "push_rejected",
+		MergeFailureMessage: "output of the declining hook",
+	})
+	require.NoError(t, err)
+
+	merger := loginUser(t, "user2").MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3"), http.StatusOK)
+	assert.Contains(t, merger.Body.String(), "output of the declining hook")
+	anonymous := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3"), http.StatusOK)
+	assert.Contains(t, anonymous.Body.String(), "Merge was rejected by a Git hook")
+	assert.NotContains(t, anonymous.Body.String(), "output of the declining hook")
 }

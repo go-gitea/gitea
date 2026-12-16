@@ -125,7 +125,7 @@ func disableAutoMergeIfHookRejected(ctx context.Context, gitRepo *git.Repository
 			Repo:                pr.BaseRepo,
 			Issue:               pr.Issue,
 			Content:             "push_rejected",
-			PushRejectedMessage: message,
+			MergeFailureMessage: message,
 		})
 		return err
 	})

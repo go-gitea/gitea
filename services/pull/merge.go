@@ -32,6 +32,7 @@ import (
 	"gitea.dev/modules/gtprof"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/private"
 	"gitea.dev/modules/references"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
@@ -205,7 +206,7 @@ func (err ErrInvalidMergeStyle) Unwrap() error {
 // HookDeclinedMessage excludes Gitea's own hook failures, which pass on retry
 func HookDeclinedMessage(err error) (string, bool) {
 	rejected, ok := errors.AsType[*git.ErrPushRejected](err)
-	if !ok || !strings.Contains(rejected.StdErr, "hook declined") || strings.Contains(rejected.Message, "Internal Server") {
+	if !ok || !strings.Contains(rejected.StdErr, "hook declined") || strings.Contains(rejected.Message, private.InternalServerErrorPrefix) {
 		return "", false
 	}
 	return util.TruncateRunes(rejected.Message, 4096), true

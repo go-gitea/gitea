@@ -261,7 +261,7 @@ type CommentMetaData struct {
 
 	SpecialDoerName SpecialDoerNameType `json:"special_doer_name,omitempty"` // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
 
-	PushRejectedMessage string `json:"push_rejected_message,omitempty"`
+	MergeFailureMessage string `json:"merge_failure_message,omitempty"`
 }
 
 type projectWorkflowContextKey struct{}
@@ -874,7 +874,7 @@ func buildCreateCommentMetaData(ctx context.Context, opts *CreateCommentOptions)
 	if opts.SpecialDoerName != "" {
 		meta.SpecialDoerName = opts.SpecialDoerName
 	}
-	meta.PushRejectedMessage = opts.PushRejectedMessage
+	meta.MergeFailureMessage = opts.MergeFailureMessage
 	if meta == (CommentMetaData{}) {
 		return nil
 	}
@@ -1084,7 +1084,7 @@ type CreateCommentOptions struct {
 	Invalidated        bool
 	SpecialDoerName    SpecialDoerNameType // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
 
-	PushRejectedMessage string
+	MergeFailureMessage string
 }
 
 // GetCommentByID returns the comment by given ID.

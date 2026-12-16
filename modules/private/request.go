@@ -12,7 +12,10 @@ import (
 	"gitea.dev/modules/jsonlimit"
 )
 
-const InternalServerConnectionError = "Internal Server Connection Error"
+// InternalServerErrorPrefix starts the user message of every internal request that failed on Gitea's side
+const InternalServerErrorPrefix = "Internal Server"
+
+const InternalServerConnectionError = InternalServerErrorPrefix + " Connection Error"
 
 // ResponseText is used to get the response as text, instead of parsing it as JSON.
 type ResponseText struct {

@@ -271,9 +271,9 @@ func (s *queueState) invalidateFrom(ctx context.Context, index int) error {
 	return nil
 }
 
-func (s *queueState) dropEntry(ctx context.Context, index int, reason issues_model.MergeQueueRemovalReason, pushRejectedMessage string) error {
+func (s *queueState) dropEntry(ctx context.Context, index int, reason issues_model.MergeQueueRemovalReason, failureMessage string) error {
 	entry := s.entries[index]
-	if err := removeEntry(ctx, s.repo, entry.MergeQueueEntry, entry.PullRequest, entry.Enqueuer, reason, pushRejectedMessage); err != nil {
+	if err := removeEntry(ctx, s.repo, entry.MergeQueueEntry, entry.PullRequest, entry.Enqueuer, reason, failureMessage); err != nil {
 		return err
 	}
 	s.entries = slices.Delete(s.entries, index, index+1)
@@ -398,7 +398,7 @@ func (s *queueState) removeEntries(ctx context.Context, reason issues_model.Merg
 	return nil
 }
 
-func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, pr *issues_model.PullRequest, doer *user_model.User, reason issues_model.MergeQueueRemovalReason, pushRejectedMessage string) error {
+func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, pr *issues_model.PullRequest, doer *user_model.User, reason issues_model.MergeQueueRemovalReason, failureMessage string) error {
 	deleted, err := db.WithTx2(ctx, func(ctx context.Context) (bool, error) {
 		deleted, err := pull_model.DeleteMergeQueueEntry(ctx, entry.PullID)
 		if err != nil || !deleted || pr == nil || reason == issues_model.MergeQueueRemovedMerged || reason == issues_model.MergeQueueRemovedAlreadyMerged {
@@ -413,7 +413,7 @@ func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_m
 			Repo:                repo,
 			Issue:               pr.Issue,
 			Content:             string(reason),
-			PushRejectedMessage: pushRejectedMessage,
+			MergeFailureMessage: failureMessage,
 		})
 		return true, err
 	})

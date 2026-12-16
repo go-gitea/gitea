@@ -251,13 +251,13 @@ func GetMergedBaseCommitID(ctx *context.Context, issue *issues_model.Issue) stri
 type pullMergeBoxData struct {
 	ReloadingInterval int
 	IsMergeStateClean bool // mergeable now without bypass and every check passed, GitHub's "clean" merge state
-	HasPermToMerge    bool
 
 	StatusCheckData *pullCommitStatusCheckData
 
 	hasOverridableBlockers bool
 	canBypassProtection    bool
 	hasOpenDependencies    bool
+	hasPermToMerge         bool
 	mergeSigningError      error
 	mergeBlockers          []template.HTML
 
@@ -282,6 +282,14 @@ type pullMergeBoxData struct {
 	MergeSection          *pullMergeBoxSection
 	BlockedSection        *pullMergeBoxSection
 	WorkInProgressSection *pullMergeBoxSection
+}
+
+// MergeFailureMessage is hook output, only shown to those who would get it by merging themselves
+func (d *pullMergeBoxData) MergeFailureMessage(comment *issues_model.Comment) string {
+	if !d.hasPermToMerge || comment.CommentMetaData == nil {
+		return ""
+	}
+	return comment.CommentMetaData.MergeFailureMessage
 }
 
 func (d *pullMergeBoxData) addOverridableBlocker(info template.HTML) {

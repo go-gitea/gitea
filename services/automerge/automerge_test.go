@@ -78,7 +78,7 @@ func TestAutoMergeDisabledOrCanceled(t *testing.T) {
 	rejectPushes("invalid commit message")
 	require.ErrorContains(t, handlePullRequestAutoMerge(t.Context(), pr, pr.HeadCommitID), "invalid commit message")
 	unittest.AssertNotExistsBean(t, &pull_model.AutoMerge{PullID: pr.ID})
-	assert.Equal(t, "invalid commit message", unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypePRUnScheduledToAutoMerge, Content: "push_rejected"}).CommentMetaData.PushRejectedMessage)
+	assert.Equal(t, "invalid commit message", unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypePRUnScheduledToAutoMerge, Content: "push_rejected"}).CommentMetaData.MergeFailureMessage)
 
 	require.NoError(t, ScheduleAutoMerge(t.Context(), writer, pr, repo_model.MergeStyleMerge, "title", false))
 	require.NoError(t, issue_service.ChangeTitle(t.Context(), pr.Issue, writer, "WIP: "+pr.Issue.Title))
