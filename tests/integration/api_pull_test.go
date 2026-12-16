@@ -126,6 +126,12 @@ func TestAPIViewPulls(t *testing.T) {
 			}))
 	}
 
+	pull = pulls[2]
+	assert.True(t, pull.HasMerged)
+	if assert.NotNil(t, pull.MergedBy) {
+		assert.EqualValues(t, 2, pull.MergedBy.ID)
+	}
+
 	pull = pulls[0]
 	assert.EqualValues(t, 1, pull.Poster.ID)
 	assert.Len(t, pull.RequestedReviewers, 2)
@@ -145,6 +151,21 @@ func TestAPIViewPulls(t *testing.T) {
 				assert.Len(t, files, 1)
 			}))
 	}
+
+	t.Run("RequestedReviewersTeams", func(t *testing.T) {
+		writeToken := getTokenForLoggedInUser(t, ctx.Session, auth_model.AccessTokenScopeWriteRepository)
+		req := NewRequestWithJSON(t, http.MethodPost, "/api/v1/repos/org3/repo3/pulls/2/requested_reviewers", &api.PullReviewRequestOptions{
+			TeamReviewers: []string{"team1"},
+		}).AddTokenAuth(writeToken)
+		MakeRequest(t, req, http.StatusCreated)
+
+		req = NewRequest(t, "GET", "/api/v1/repos/org3/repo3/pulls").AddTokenAuth(ctx.Token)
+		listed := DecodeJSON(t, ctx.Session.MakeRequest(t, req, http.StatusOK), []*api.PullRequest{})
+		require.Len(t, listed, 1)
+		require.Len(t, listed[0].RequestedReviewersTeams, 1)
+		assert.Equal(t, "team1", listed[0].RequestedReviewersTeams[0].Name)
+		assert.Equal(t, "org3", listed[0].RequestedReviewersTeams[0].Organization.UserName)
+	})
 }
 
 func TestAPIViewPullsByBaseHead(t *testing.T) {
