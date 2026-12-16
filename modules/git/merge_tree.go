@@ -15,6 +15,7 @@ import (
 const MaxConflictedDetectFiles = 10
 
 // MergeTree performs a merge between two commits (baseRef and headRef) with an optional merge base.
+// Without a merge base, git uses all merge bases like "git merge" does, which is needed for criss-cross histories.
 // It returns the resulting tree hash, a list of conflicted files (if any), and an error if the operation fails.
 // If there are no conflicts, the list of conflicted files will be nil.
 func MergeTree(ctx context.Context, repo RepositoryFacade, baseRef, headRef, mergeBase string) (treeID string, isErrHasConflicts bool, conflictFiles []string, _ error) {
