@@ -10,6 +10,7 @@ import (
 
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,7 +31,8 @@ func TestGetTemplateSubmoduleCommits(t *testing.T) {
 
 	defer test.MockVariableValue(&templateMaxFiles, 1)()
 	_, err = GetTemplateSubmoduleCommits(t.Context(), testRepoPath)
-	assert.ErrorIs(t, err, ErrTemplateTooLarge)
+	assert.Equal(t, ErrTemplateTooLarge, err)
+	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
 }
 
 func TestAddTemplateSubmoduleIndexes(t *testing.T) {

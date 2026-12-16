@@ -148,7 +148,7 @@ func (gt *giteaTemplateFileMatcher) hasAnyRules() bool {
 func (gt *giteaTemplateFileMatcher) matchRules(globs []templateGlob, treePath string) (bool, error) {
 	for _, rule := range globs {
 		if !gt.matchBudget.Charge(rule.patternLength, len(treePath)) {
-			return false, errors.New("template globs exceed the matching limit")
+			return false, util.ErrorWrap(util.ErrUnprocessableContent, "template globs exceed the matching limit")
 		}
 		if rule.compiled.Match(treePath) {
 			return true, nil
@@ -166,6 +166,8 @@ func readGiteaTemplateFile(tmpDir string) (*giteaTemplateFileMatcher, error) {
 	return newGiteaTemplateFileMatcher(templateRelPath, content), nil
 }
 
+const templateExpandedFileMaxSize = 64 * 1024 * 1024
+
 func substGiteaTemplateFile(tmpDir, tmpDirSubPath string, expansionMap map[string]string, maxValueLen int64, budget *int64) error {
 	content, err := util.ReadRegularPathFile(tmpDir, tmpDirSubPath, 1024*1024)
 	if err != nil {
@@ -174,7 +176,8 @@ func substGiteaTemplateFile(tmpDir, tmpDirSubPath string, expansionMap map[strin
 		}
 		return err
 	}
-	if int64(len(content))+int64(bytes.Count(content, []byte("$")))*maxValueLen > min(*budget, git.TemplateMaxSize/16) { // Every variable begins with "$", so this bounds the expansion.
+	expandedMaxSize := int64(len(content)) + int64(bytes.Count(content, []byte("$")))*maxValueLen // every variable begins with "$"
+	if expandedMaxSize > min(*budget, templateExpandedFileMaxSize) {
 		return git.ErrTemplateTooLarge
 	}
 	if err := os.Remove(util.FilePathJoinAbs(tmpDir, tmpDirSubPath)); err != nil {
@@ -199,7 +202,7 @@ func processGiteaTemplateFile(ctx context.Context, tmpDir string, templateRepo, 
 		return skippedFiles, nil // Avoid walking tree if there are no globs
 	}
 
-	getExpansionMap := sync.OnceValues(func() (map[string]string, int64) { return generateExpansionMap(ctx, templateRepo, generateRepo) })
+	expansionMap, maxValueLen := generateExpansionMap(ctx, templateRepo, generateRepo)
 	budget := git.TemplateMaxSize
 	err := filepath.WalkDir(tmpDir, func(fullPath string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -241,7 +244,6 @@ func processGiteaTemplateFile(ctx context.Context, tmpDir string, templateRepo, 
 		if err != nil || !expand {
 			return err
 		}
-		expansionMap, maxValueLen := getExpansionMap()
 		err = substGiteaTemplateFile(tmpDir, relPath, expansionMap, maxValueLen, &budget)
 		if errors.Is(err, util.ErrNotRegularPathFile) {
 			skippedFiles = append(skippedFiles, relPath)
@@ -249,9 +251,6 @@ func processGiteaTemplateFile(ctx context.Context, tmpDir string, templateRepo, 
 		}
 		return err
 	}) // end: WalkDir
-	if err == nil {
-		err = ctx.Err()
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +272,7 @@ func generateRepoCommit(ctx context.Context, repo, templateRepo, generateRepo *r
 	if err := git.CloneRepoToLocal(ctx, templateRepo, tmpDir, git.CloneRepoOptions{
 		Depth:      1,
 		Branch:     templateRepo.DefaultBranch,
-		NoCheckout: true,
+		NoCheckout: true, // GetTemplateSubmoduleCommits checks the size before the checkout
 	}); err != nil {
 		return fmt.Errorf("git clone: %w", err)
 	}

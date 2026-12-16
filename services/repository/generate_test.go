@@ -277,7 +277,7 @@ func TestProcessGiteaTemplateFileExclusion(t *testing.T) {
 	fh.AssertExists(t, "symlink.log", false)
 	fh.AssertExists(t, "symlink-dir.log", false)
 
-	defer test.MockVariableValue(&git.TemplateMaxSize, 160)()
+	defer test.MockVariableValue(&git.TemplateMaxSize, 10)() // less than test.md expands to
 	fh.WriteFile(t, ".gitea/template", "")
 	_, err = processGiteaTemplateFile(t.Context(), tmpDir, templateRepo, generatedRepo, newGiteaTemplateFileMatcher(".gitea/template", []byte("*.md")))
 	require.ErrorIs(t, err, git.ErrTemplateTooLarge)
@@ -292,6 +292,7 @@ func TestProcessGiteaTemplateFileExclusion(t *testing.T) {
 	fm.matchBudget = 1
 	_, err = processGiteaTemplateFile(t.Context(), tmpDir, templateRepo, generatedRepo, fm)
 	require.ErrorContains(t, err, "template globs exceed the matching limit")
+	require.ErrorIs(t, err, util.ErrUnprocessableContent)
 }
 
 func TestTransformers(t *testing.T) {

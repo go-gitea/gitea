@@ -11,6 +11,7 @@ import (
 
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 )
 
 type TemplateSubmoduleCommit struct {
@@ -18,7 +19,7 @@ type TemplateSubmoduleCommit struct {
 	Commit string
 }
 
-var ErrTemplateTooLarge = errors.New("template has too many files or is too large")
+var ErrTemplateTooLarge = util.ErrorWrap(util.ErrUnprocessableContent, "template has too many files or is too large")
 
 // Shared trees and blobs can make a checkout much larger than the repository.
 var (
@@ -46,7 +47,9 @@ func GetTemplateSubmoduleCommits(ctx context.Context, repo RepositoryFacade) (su
 		}
 		return nil
 	})
-	if err != nil {
+	if errors.Is(err, ErrTemplateTooLarge) {
+		return nil, ErrTemplateTooLarge // without the git command details, users see this message
+	} else if err != nil {
 		return nil, fmt.Errorf("GetTemplateSubmoduleCommits: error running git ls-tree: %w", err)
 	}
 	return submoduleCommits, nil
