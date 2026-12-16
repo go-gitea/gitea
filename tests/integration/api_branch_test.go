@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -360,6 +361,7 @@ func testAPIBranchProtectionBasic(t *testing.T) {
 	testAPICreateBranchProtection(t, "master", 0, http.StatusForbidden)
 
 	testAPICreateBranchProtection(t, "other-branch", 2, http.StatusCreated)
+	testAPICreateBranchProtection(t, strings.Repeat("a", 256), 0, http.StatusUnprocessableEntity)
 
 	// Can't delete a protected branch
 	testAPIDeleteBranch(t, "master", http.StatusForbidden)

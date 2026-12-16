@@ -360,7 +360,7 @@ jobs:
 			req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/%s/%s.git/info/lfs/objects/batch", user2.Name, repo2.Name), lfs.BatchRequest{Operation: "upload"}).
 				SetHeader("Accept", lfs.MediaType).
 				AddBasicAuth("gitea-actions", task1Token)
-			MakeRequest(t, req, http.StatusUnauthorized)
+			MakeRequest(t, req, http.StatusForbidden)
 
 			// set repo1&repo2 max permission to "write" so that the actions token can access code
 			req = NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s/settings/actions/general/token_permissions", user2.Name, repo1.Name), map[string]string{
@@ -386,7 +386,7 @@ jobs:
 			req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/%s/%s.git/info/lfs/objects/batch", user2.Name, repo2.Name), lfs.BatchRequest{Operation: "upload"}).
 				SetHeader("Accept", lfs.MediaType).
 				AddBasicAuth("gitea-actions", task1Token)
-			MakeRequest(t, req, http.StatusUnauthorized)
+			MakeRequest(t, req, http.StatusForbidden)
 		})
 	})
 }

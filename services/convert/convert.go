@@ -99,7 +99,7 @@ func ToBranch(ctx context.Context, repo *repo_model.Repository, branchName strin
 	}
 
 	if user != nil {
-		permission, err := access_model.GetIndividualUserRepoPermission(ctx, repo, user)
+		permission, err := access_model.GetDoerRepoPermission(ctx, repo, user)
 		if err != nil {
 			return nil, err
 		}

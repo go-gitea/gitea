@@ -515,20 +515,8 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 							}
 						}
 						if changed {
-							// Mark old reviews as stale if diff to mergebase has changed
-							if err := issues_model.MarkReviewsAsStale(ctx, pr.IssueID); err != nil {
+							if err := MarkReviewsAsStale(ctx, opts.Doer, pr); err != nil {
 								log.Error("MarkReviewsAsStale: %v", err)
-							}
-
-							// dismiss all approval reviews if protected branch rule item enabled.
-							pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
-							if err != nil {
-								log.Error("GetFirstMatchProtectedBranchRule: %v", err)
-							}
-							if pb != nil && pb.DismissStaleApprovals {
-								if err := DismissApprovalReviews(ctx, opts.Doer, pr); err != nil {
-									log.Error("DismissApprovalReviews: %v", err)
-								}
 							}
 						}
 						if err := issues_model.MarkReviewsAsNotStale(ctx, pr.IssueID, opts.NewCommitID); err != nil {
@@ -626,17 +614,6 @@ func checkIfHeadContentChanged(ctx context.Context, repo git.RepositoryFacade, b
 		} else if err != nil {
 			return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
 		}
-		if !git.DefaultFeatures().SupportGitMergeTree {
-			var diffs [2]string
-			for i, commitID := range commitIDs {
-				stdout, _, err := gitcmd.NewCommand("diff-tree", "-r").AddDynamicArguments(mergeBases[i], commitID).WithRepo(repo).RunStdString(ctx)
-				if err != nil {
-					return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
-				}
-				diffs[i] = stdout
-			}
-			return diffs[0] != diffs[1], nil
-		}
 		mergedTree, conflict, _, err := git.MergeTree(ctx, repo, mergeBases[1], oldCommitID, "")
 		if err != nil {
 			return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
@@ -645,7 +622,7 @@ func checkIfHeadContentChanged(ctx context.Context, repo git.RepositoryFacade, b
 		}
 		treeHash = mergedTree
 	}
-	err := gitcmd.NewCommand("diff-tree", "--quiet").AddDynamicArguments(treeHash, newCommitID).WithRepo(repo).RunWithStderr(ctx)
+	err := gitcmd.NewCommand("diff-tree", "--quiet", "--ignore-submodules=none").AddDynamicArguments(treeHash, newCommitID).WithRepo(repo).RunWithStderr(ctx) // The base branch's .gitmodules can hide submodule changes.
 	switch {
 	case err == nil:
 		return false, nil
