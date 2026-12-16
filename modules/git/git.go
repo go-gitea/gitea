@@ -27,6 +27,8 @@ const RequiredVersion = "2.43.0" // the minimum Git version required
 
 type Features struct {
 	gitVersion *version.Version
+
+	SupportedObjectFormats []ObjectFormat // sha1, sha256
 }
 
 type GlobalConfigStruct struct {
@@ -70,7 +72,9 @@ func loadGitVersionFeatures() (*Features, error) {
 		return nil, fmt.Errorf(`failed to parse output of command "git version": %w`, err)
 	}
 
-	return &Features{gitVersion: ver}, nil
+	features := &Features{gitVersion: ver}
+	features.SupportedObjectFormats = []ObjectFormat{Sha1ObjectFormat, Sha256ObjectFormat}
+	return features, nil
 }
 
 func parseGitVersionLine(s string) (*version.Version, error) {

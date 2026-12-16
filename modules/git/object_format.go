@@ -103,12 +103,10 @@ var (
 	Sha1ObjectFormat    ObjectFormat = Sha1ObjectFormatImpl{}
 	Sha256ObjectFormat  ObjectFormat = Sha256ObjectFormatImpl{}
 	invalidObjectFormat ObjectFormat = invalidObjectFormatImpl{}
-
-	SupportedObjectFormats = []ObjectFormat{Sha1ObjectFormat, Sha256ObjectFormat}
 )
 
 func ObjectFormatFromName(name string) ObjectFormat {
-	for _, objectFormat := range SupportedObjectFormats {
+	for _, objectFormat := range DefaultFeatures().SupportedObjectFormats {
 		if name == objectFormat.Name() {
 			return objectFormat
 		}
