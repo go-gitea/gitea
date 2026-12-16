@@ -416,6 +416,16 @@ func reqRepoWriter(unitTypes ...unit.Type) func(ctx *context.APIContext) {
 	}
 }
 
+// reqActionsJobWriter requires write access before an Actions job changes something.
+// Read access lets users post as themselves, a job would post as the account that all jobs share.
+func reqActionsJobWriter(unitTypes ...unit.Type) func(ctx *context.APIContext) {
+	return func(ctx *context.APIContext) {
+		if _, isJob := user_model.GetActionsUserTaskID(ctx.Doer); isJob && ctx.Req.Method != http.MethodGet && !ctx.IsUserRepoWriter(unitTypes) {
+			ctx.APIError(http.StatusForbidden, "user should have a permission to write to a repo")
+		}
+	}
+}
+
 // reqRepoReader user should have specific read permission or be a repo admin or a site admin
 func reqRepoReader(unitType unit.Type) func(ctx *context.APIContext) {
 	return func(ctx *context.APIContext) {
@@ -1509,7 +1519,7 @@ func Routes() *web.Router {
 						m.Post("/comments/{id}/replies", reqToken(), mustNotBeArchived, bind(api.CreatePullReviewCommentReplyOptions{}), repo.CreatePullReviewCommentReply)
 					})
 					m.Get("/{base}/*", repo.GetPullRequestByBaseHead)
-				}, mustAllowPulls, reqRepoReader(unit.TypeCode), context.ReferencesGitRepo())
+				}, mustAllowPulls, reqActionsJobWriter(unit.TypePullRequests), reqRepoReader(unit.TypeCode), context.ReferencesGitRepo())
 				m.Combo("/merge-queue/*", mustAllowPulls, reqRepoReader(unit.TypeCode)).Get(repo.ListMergeQueue).
 					Delete(reqToken(), reqRepoAdmin(), mustNotBeArchived, repo.ClearMergeQueue)
 				m.Group("/commits", func() {
@@ -1715,7 +1725,7 @@ func Routes() *web.Router {
 								Delete(repo.UnlockIssue)
 						}, reqToken(), reqAdmin())
 					})
-				}, mustEnableIssuesOrPulls)
+				}, mustEnableIssuesOrPulls, reqActionsJobWriter(unit.TypeIssues, unit.TypePullRequests))
 				m.Group("/labels", func() {
 					m.Combo("").Get(repo.ListLabels).
 						Post(reqToken(), reqRepoWriter(unit.TypeIssues, unit.TypePullRequests), bind(api.CreateLabelOption{}), repo.CreateLabel)

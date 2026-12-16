@@ -213,6 +213,7 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 						issueURL := fmt.Sprintf("/api/v1/repos/%s/issues/%d", repo.FullName(), issue.Index)
 						pullURL := fmt.Sprintf("/api/v1/repos/%s/pulls/%d", repo.FullName(), issue.Index)
 						MakeRequest(t, NewRequestWithJSON(t, "PATCH", issueURL, structs.EditIssueOption{Title: "edited"}).AddTokenAuth(task.Token), http.StatusForbidden)
+						MakeRequest(t, NewRequestWithJSON(t, "POST", issueURL+"/comments", structs.CreateIssueCommentOption{Body: "by a job"}).AddTokenAuth(task.Token), http.StatusForbidden)
 						MakeRequest(t, NewRequestWithJSON(t, "PATCH", pullURL, structs.EditPullRequestOption{Title: "edited"}).AddTokenAuth(task.Token), http.StatusForbidden)
 						MakeRequest(t, NewRequest(t, "DELETE", fmt.Sprintf("%s/reviews/%d", pullURL, review.ID)).AddTokenAuth(task.Token), http.StatusForbidden)
 					})
