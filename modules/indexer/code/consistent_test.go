@@ -262,6 +262,15 @@ func TestConsistentCodeSearch(t *testing.T) {
 					require.Len(t, results, 1)
 					assert.Equal(t, "ignored.md", results[0].Filename)
 				})
+				t.Run("custom search name", func(t *testing.T) {
+					for term, expected := range map[string]int{"wiki title": 1, "split.txt": 0} {
+						results, _, _, err := gitgrep.PerformSearch(t.Context(), gitRepo, &gitgrep.SearchOptions{Ref: "consistent", Terms: literalTerms([]string{term, "intervening"}), SearchName: func(path string) string {
+							return util.Iif(path == "split.txt", "Wiki Title", path)
+						}})
+						require.NoError(t, err)
+						assert.Len(t, results, expected, term)
+					}
+				})
 				for _, ref := range []git.RefName{"missing", "consistent"} {
 					terms := []indexer.SearchTerm{{Kind: indexer.SearchTermRegexp, Text: "["}}
 					if ref == "missing" {

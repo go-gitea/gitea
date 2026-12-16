@@ -24,6 +24,9 @@ test('wiki search', async ({page, request}) => {
   await results.getByRole('button', {name: 'View Page'}).click();
   await expect(page).toHaveURL(new RegExp(`/${repoName}/wiki/Backup-and-Restore$`));
 
+  await page.goto(`/${owner}/${repoName}/wiki?action=_search&q=${encodeURIComponent('"backup and restore"')}`);
+  await expect(results).toHaveCount(1);
+
   await page.goto(`/${owner}/${repoName}/wiki?action=_search&q=no-such-${keyword}`);
   await expect(page.getByText('No matching results found.')).toBeVisible();
 });

@@ -64,12 +64,7 @@ type codeSearchResult struct {
 
 // WikiPageName returns the display name of the wiki page the result file belongs to
 func (r *codeSearchResult) WikiPageName() string {
-	webPath, err := wiki_service.GitPathToWebPath(r.Filename)
-	if err != nil {
-		return r.Filename
-	}
-	_, name := wiki_service.WebPathToUserTitle(webPath)
-	return name
+	return wiki_service.GitPathToUserTitle(r.Filename)
 }
 
 // WikiPageURLPath returns the URL path (relative to "/wiki/") of the wiki page the result file belongs to

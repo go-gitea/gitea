@@ -617,6 +617,7 @@ func WikiSearch(ctx *context.Context) {
 			wikiName, err := wiki_service.GitPathToWebPath(filename)
 			return err == nil && wikiName != "_Sidebar" && wikiName != "_Footer" && size <= setting.Indexer.MaxIndexerFileSize
 		},
+		SearchName: wiki_service.GitPathToUserTitle, // file names are escaped
 	})
 	if !ctx.Written() {
 		ctx.HTML(http.StatusOK, tplWikiSearch)
