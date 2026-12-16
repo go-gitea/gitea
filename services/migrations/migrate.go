@@ -312,12 +312,6 @@ func migrateRepositoryIssueData(ctx context.Context, downloader base.Downloader,
 		}); err != nil {
 			return err
 		}
-		if len(pullIndexes) > 0 { // importing pull requests can create head branches for forks that were not migrated
-			log.Trace("syncing branches after migrating pull requests")
-			if err := uploader.SyncBranches(ctx); err != nil {
-				return err
-			}
-		}
 	}
 
 	if !opts.Comments || !supportAllComments {

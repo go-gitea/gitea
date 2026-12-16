@@ -16,7 +16,6 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/json"
-	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/log"
 	packages_module "gitea.dev/modules/packages"
 	container_module "gitea.dev/modules/packages/container"
@@ -41,7 +40,7 @@ type manifestCreationInfo struct {
 
 func processManifest(ctx context.Context, mci *manifestCreationInfo, buf *packages_module.HashedBuffer) (string, error) {
 	var index oci.Index
-	if err := jsonlimit.DecodeWithLimit(buf, 100*1024*1024, &index); err != nil {
+	if err := container_module.DecodeManifest(buf, &index); err != nil {
 		return "", err
 	}
 	if index.SchemaVersion != 2 {
@@ -68,7 +67,7 @@ func processManifest(ctx context.Context, mci *manifestCreationInfo, buf *packag
 	if container_module.IsMediaTypeImageManifest(mci.MediaType) {
 		return processOciImageManifest(ctx, mci, buf)
 	} else if container_module.IsMediaTypeImageIndex(mci.MediaType) {
-		return processOciImageIndex(ctx, mci, buf)
+		return processOciImageIndex(ctx, mci, buf, &index)
 	}
 	return "", errManifestInvalid
 }
@@ -159,15 +158,7 @@ func processOciImageManifest(ctx context.Context, mci *manifestCreationInfo, buf
 	return handleCreateManifestResult(ctx, err, mci, contentStore, &txRet)
 }
 
-func processOciImageIndex(ctx context.Context, mci *manifestCreationInfo, buf *packages_module.HashedBuffer) (manifestDigest string, errRet error) {
-	var index oci.Index
-	if err := jsonlimit.DecodeWithLimit(buf, 100*1024*1024, &index); err != nil {
-		return "", err
-	}
-	if _, err := buf.Seek(0, io.SeekStart); err != nil {
-		return "", err
-	}
-
+func processOciImageIndex(ctx context.Context, mci *manifestCreationInfo, buf *packages_module.HashedBuffer, index *oci.Index) (manifestDigest string, errRet error) {
 	contentStore := packages_module.NewContentStore()
 	var txRet processManifestTxRet
 	err := db.WithTx(ctx, func(ctx context.Context) (err error) {
