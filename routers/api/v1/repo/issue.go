@@ -954,7 +954,10 @@ func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, stat
 
 func getRepoIssueByIndexForDoer(ctx *context.APIContext, index int64) *issues_model.Issue {
 	issue, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, index)
-	if err != nil {
+	if issues_model.IsErrIssueNotExist(err) {
+		ctx.APIErrorNotFound() // the same answer as for an issue the doer cannot read
+		return nil
+	} else if err != nil {
 		ctx.APIErrorAuto(err)
 		return nil
 	}
