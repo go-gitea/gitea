@@ -74,9 +74,10 @@ func TestListWorkflowsInDirsLimits(t *testing.T) {
 		{Path: ".gitea/workflows/symlink.yml", Mode: git.EntryModeSymlink, Content: "workflow.yaml"},
 		{Path: ".gitea/workflows/workflow.yaml"},
 	}
-	workflows := make([]git.FastImportFile, maxWorkflowFiles+1)
+	workflows := make([]git.FastImportFile, maxWorkflowFiles)
+	workflowContent := strings.Repeat("x", maxWorkflowFilesTotalSize/maxWorkflowFiles)
 	for i := range workflows {
-		workflows[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.yml", i)}
+		workflows[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.yml", i), Content: workflowContent}
 	}
 	otherFiles := make([]git.FastImportFile, maxWorkflowTreeEntries+1)
 	for i := range otherFiles {
@@ -84,8 +85,9 @@ func TestListWorkflowsInDirsLimits(t *testing.T) {
 	}
 	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
 		{Ref: "refs/heads/mixed", Files: append(mixed, otherFiles[:maxWorkflowFiles]...)},
-		{Ref: "refs/heads/limit", Files: workflows[:maxWorkflowFiles]},
-		{Ref: "refs/heads/too-many", Files: workflows},
+		{Ref: "refs/heads/limit", Files: workflows},
+		{Ref: "refs/heads/too-many", Parent: ":2", Files: []git.FastImportFile{{Path: ".gitea/workflows/extra.yml"}}},
+		{Ref: "refs/heads/too-large", Parent: ":2", Files: []git.FastImportFile{{Path: workflows[0].Path, Content: workflowContent + "x"}}},
 		{Ref: "refs/heads/truncated", Files: otherFiles},
 	})
 	require.NoError(t, err)
@@ -112,6 +114,8 @@ func TestListWorkflowsInDirsLimits(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, entries, maxWorkflowFiles)
 	_, err = list("too-many")
+	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
+	_, err = list("too-large")
 	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
 
 	_, err = list("truncated")

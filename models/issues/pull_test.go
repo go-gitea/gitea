@@ -174,9 +174,14 @@ func testLoadRequestedReviewers(t *testing.T) {
 	assert.NoError(t, pull.LoadRequestedReviewers(t.Context()))
 	assert.Empty(t, pull.RequestedReviewers)
 
+	pull = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{IssueID: 20})
+	require.NoError(t, pull.LoadIssue(t.Context()))
 	require.NoError(t, db.Insert(t.Context(), &issues_model.Review{Type: issues_model.ReviewTypeRequest, IssueID: pull.IssueID, ReviewerTeamID: unittest.NonexistentID}))
-	require.NoError(t, pull.LoadRequestedReviewersTeams(t.Context()))
-	assert.Empty(t, pull.RequestedReviewersTeams)
+	for range 2 {
+		require.NoError(t, pull.LoadRequestedReviewersTeams(t.Context()))
+		require.Len(t, pull.RequestedReviewersTeams, 1)
+		assert.EqualValues(t, 5, pull.RequestedReviewersTeams[0].ID)
+	}
 }
 
 func testPullRequestsOldest(t *testing.T) {

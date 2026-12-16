@@ -107,7 +107,6 @@ func Test_resolveLicenses(t *testing.T) {
 	gitRepo, err := git.OpenRepositoryLocal(t.Context(), repoDir)
 	require.NoError(t, err)
 	defer gitRepo.Close()
-	// keep case variants as separate files where the file system ignores case
 	require.NoError(t, gitcmd.NewCommand("config", "core.ignorecase", "false").WithRepo(gitRepo).RunWithStderr(t.Context()))
 
 	resolve := func(message string, files ...git.FastImportFile) ([]repo_model.DetectedLicense, error) {
@@ -156,11 +155,12 @@ func Test_resolveLicenses(t *testing.T) {
 	assert.Empty(t, licenses)
 	assert.NoError(t, err)
 
+	padding := strings.Repeat(" ", maxLicenseFileSize)
 	licenses, err = resolve("case variants and oversized license files",
-		git.FastImportFile{Mode: git.EntryModeBlob, Path: "LICENSE", Content: string(mitLicense)},
-		git.FastImportFile{Mode: git.EntryModeBlob, Path: "License", Content: string(mitLicense)},
-		git.FastImportFile{Mode: git.EntryModeBlob, Path: "copying", Content: strings.Repeat("a ", maxLicenseFileSize/2) + string(mitLicense)},
-		git.FastImportFile{Mode: git.EntryModeBlob, Path: "license.md", Content: string(mitLicense)},
+		git.FastImportFile{Path: "LICENSE", Content: string(mitLicense)},
+		git.FastImportFile{Path: "License", Content: string(mitLicense)},
+		git.FastImportFile{Path: "copying", Content: padding + string(mitLicense)},
+		git.FastImportFile{Path: "license.md", Content: string(mitLicense) + padding},
 	)
 	assert.NoError(t, err)
 	assert.Equal(t, []repo_model.DetectedLicense{{SPDXID: "MIT", LicensePath: "LICENSE"}, {SPDXID: "MIT", LicensePath: "license.md"}}, licenses)

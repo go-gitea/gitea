@@ -17,6 +17,9 @@ const MaxAliasExpansion = 1024 * 1024
 
 // RefuseTagDirectives rejects %TAG because the parser copies prefixes into tagged nodes.
 func RefuseTagDirectives(content []byte) error {
+	if bytes.IndexByte(content, '%') < 0 {
+		return nil
+	}
 	_, err := newLoader(bytes.NewReader(content))
 	return err
 }
@@ -26,7 +29,7 @@ func newLoader(r io.Reader) (*yaml.Loader, error) {
 	if err != nil {
 		return nil, err
 	}
-	var stream yaml.Node // with WithStreamNodes, the first node holds the directives of the first document
+	var stream yaml.Node // The first stream node carries the first document's directives.
 	if err := loader.Load(&stream); err != nil {
 		return nil, err
 	}
@@ -48,7 +51,9 @@ func Decode(r io.Reader, maxAliasExpansion int, out any) error {
 		return err
 	}
 	var node yaml.Node
-	if err := loader.Load(&node); err != nil && err != io.EOF {
+	if err := loader.Load(&node); err == io.EOF {
+		return nil
+	} else if err != nil {
 		return err
 	}
 	if !withinAliasBudget(&node, maxAliasExpansion) {

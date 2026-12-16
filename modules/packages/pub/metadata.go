@@ -110,13 +110,8 @@ func ParsePackage(r packages.SizedReader) (*Package, error) {
 
 // ParsePubspecMetadata parses a Pubspec file to retrieve the metadata of a Pub package
 func ParsePubspecMetadata(r io.Reader) (*Package, error) {
-	buf, err := io.ReadAll(io.LimitReader(r, maxPubspecFileSize))
-	if err != nil {
-		return nil, err
-	}
-
 	var node yaml.Node
-	if err := yamllimit.Unmarshal(buf, 0, &node); err != nil { // storing the entire pubspec as JSON would expand every alias
+	if err := yamllimit.Decode(io.LimitReader(r, maxPubspecFileSize), 0, &node); err != nil { // storing the entire pubspec as JSON would expand every alias
 		return nil, err
 	}
 	var p pubspecPackage

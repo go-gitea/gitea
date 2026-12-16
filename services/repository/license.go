@@ -29,7 +29,7 @@ const (
 	// TODO: Surface this version in repo creation
 	LicenseReuseDir = "LICENSES"
 
-	maxLicenseFileSize = 128 * 1024 // GitLab uses the same limit, about three times the longest known license, LGPL-3.0
+	maxLicenseFileSize = 128 * 1024 // GitLab's limit, about three times the longest bundled license, LGPL-3.0
 )
 
 var (
@@ -188,7 +188,7 @@ func resolveLicenses(ctx context.Context, gitRepo *git.Repository, commit *git.C
 		if err != nil {
 			continue
 		}
-		found, err := detectLicense(io.LimitReader(r, maxLicenseFileSize))
+		found, err := detectLicense(r)
 		_ = r.Close()
 		if err != nil {
 			continue
@@ -215,7 +215,7 @@ func UpdateRepoLicenses(ctx context.Context, repo *repo_model.Repository, gitRep
 
 // detectLicense returns the licenses detected by the given content buff
 func detectLicense(r io.Reader) ([]string, error) {
-	matches, err := classifier.MatchFrom(r)
+	matches, err := classifier.MatchFrom(io.LimitReader(r, maxLicenseFileSize))
 	if err != nil {
 		return nil, err
 	}

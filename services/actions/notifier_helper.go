@@ -267,7 +267,7 @@ func notifyRepoWorkflows(ctx context.Context, input *notifyInput, gitRepo *git.R
 		defaultCommit := baseCommit
 		if input.PullRequest.BaseBranch != input.Repo.DefaultBranch {
 			if defaultCommit, err = gitRepo.GetBranchCommit(ctx, input.Repo.DefaultBranch); err != nil {
-				return fmt.Errorf("notify: %w", err)
+				return fmt.Errorf("notifyRepoWorkflows: %w", err)
 			}
 		}
 		targetWorkflows, _, targetFiltered, _, err := actions_module.DetectWorkflows(ctx, gitRepo, defaultCommit, input.Event, input.Payload, false, acceptWorkflow(true), pathFilter)
