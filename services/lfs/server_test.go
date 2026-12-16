@@ -22,6 +22,7 @@ import (
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/services/context"
 	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
@@ -172,7 +173,7 @@ func TestBatchHandlerBodyLimit(t *testing.T) {
 	check(strings.Repeat(" ", 1024*1024)+`{}`, http.StatusRequestEntityTooLarge)
 }
 
-func TestVerifyLockHandler(t *testing.T) {
+func TestLockPaging(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	defer test.MockVariableValue(&setting.LFS.LocksPagingNum, 2)()
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
@@ -184,12 +185,16 @@ func TestVerifyLockHandler(t *testing.T) {
 		locks = append(locks, lock)
 	}
 
-	verify := func(body string, wantStatus int) api.LFSLockListVerify {
-		t.Helper()
-		ctx, resp := contexttest.MockContext(t, "POST /?cursor=2&limit=1")
+	request := func(url string) (*context.Context, *httptest.ResponseRecorder) {
+		ctx, resp := contexttest.MockContext(t, url)
 		ctx.SetPathParam("username", owner.Name)
 		ctx.SetPathParam("reponame", repo.Name)
-		contexttest.LoadUser(t, ctx, owner.ID)
+		ctx.Doer, ctx.IsSigned = owner, true
+		return ctx, resp
+	}
+	verify := func(body string, wantStatus int) api.LFSLockListVerify {
+		t.Helper()
+		ctx, resp := request("POST /?cursor=2&limit=1")
 		ctx.Req.Body = io.NopCloser(strings.NewReader(body))
 		VerifyLockHandler(ctx)
 		require.Equal(t, wantStatus, resp.Code, body)
@@ -213,6 +218,16 @@ func TestVerifyLockHandler(t *testing.T) {
 	limited := verify(`{"limit":1}`, http.StatusOK)
 	assert.Equal(t, first.Ours[:1], limited.Ours)
 	assert.Equal(t, first.Ours[0].ID, limited.Next)
+
+	ctx, resp := request("GET /?cursor=" + limited.Next)
+	GetListLockHandler(ctx)
+	require.Equal(t, http.StatusOK, resp.Code)
+	var list api.LFSLockList
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &list))
+	require.Len(t, list.Locks, 2)
+	assert.Equal(t, "b", list.Locks[0].Path)
+	assert.Equal(t, "c", list.Locks[1].Path)
+	assert.Equal(t, list.Locks[1].ID, list.Next)
 
 	_, err := git_model.DeleteLFSLockByID(t.Context(), locks[0].ID, repo, owner, false)
 	require.NoError(t, err)

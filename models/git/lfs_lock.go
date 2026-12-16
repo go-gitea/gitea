@@ -68,8 +68,9 @@ func (l *LFSLock) LoadOwner(ctx context.Context) error {
 
 // CreateLFSLock creates a new lock.
 func CreateLFSLock(ctx context.Context, repo *repo_model.Repository, lock *LFSLock) (*LFSLock, error) {
-	if len(lock.Path) > 4096 { // PATH_MAX on Linux
-		return nil, util.NewInvalidArgumentErrorf("lock path is longer than 4096 bytes")
+	const maxPathSize = 4096 // PATH_MAX on Linux
+	if len(lock.Path) > maxPathSize {
+		return nil, util.NewInvalidArgumentErrorf("lock path is longer than %d bytes", maxPathSize)
 	}
 	return db.WithTx2(ctx, func(ctx context.Context) (*LFSLock, error) {
 		lock.Path = util.PathJoinRel(lock.Path)

@@ -95,17 +95,16 @@ func TestGetTreePathLock(t *testing.T) {
 	require.NotNil(t, found)
 	assert.Equal(t, lock.ID, found.ID)
 
-	for _, miss := range []struct {
-		repoID int64
-		path   string
-	}{{3, lock.Path}, {1, strings.ToUpper(lock.Path)}} {
-		found, err = GetTreePathLock(t.Context(), miss.repoID, miss.path)
-		require.NoError(t, err)
-		assert.Nil(t, found)
-	}
+	found, err = GetTreePathLock(t.Context(), 3, lock.Path)
+	require.NoError(t, err)
+	assert.Nil(t, found)
+
+	found, err = GetTreePathLock(t.Context(), 1, strings.ToUpper(lock.Path))
+	require.NoError(t, err)
+	assert.Nil(t, found)
 }
 
 func TestCreateLFSLockLongPath(t *testing.T) {
-	_, err := CreateLFSLock(t.Context(), &repo_model.Repository{ID: 1}, &LFSLock{OwnerID: 2, Path: strings.Repeat("a", 4097)})
+	_, err := CreateLFSLock(t.Context(), &repo_model.Repository{ID: 1}, &LFSLock{Path: strings.Repeat("é", 2048) + "a"})
 	assert.ErrorIs(t, err, util.ErrInvalidArgument)
 }

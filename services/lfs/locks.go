@@ -106,8 +106,8 @@ func GetListLockHandler(ctx *context.Context) {
 		return
 	}
 	lockListAPI := make([]*api.LFSLock, len(lockList))
-	for i, lock := range lockList {
-		lockListAPI[i] = convert.ToLFSLock(ctx, lock)
+	for i, l := range lockList {
+		lockListAPI[i] = convert.ToLFSLock(ctx, l)
 	}
 	ctx.JSON(http.StatusOK, api.LFSLockList{
 		Locks: lockListAPI,
