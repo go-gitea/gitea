@@ -108,8 +108,11 @@ type giteaTemplateFileMatcher struct {
 	matchBudget  glob.MatchBudget
 }
 
+// the default budget is used up by 10 patterns on 12,000 files, a template may have 100,000
+const templateGlobMatchBudget = 20 * glob.DefaultMatchBudget
+
 func newGiteaTemplateFileMatcher(relPath string, content []byte) *giteaTemplateFileMatcher {
-	gt := &giteaTemplateFileMatcher{relPath: relPath, matchBudget: glob.DefaultMatchBudget}
+	gt := &giteaTemplateFileMatcher{relPath: relPath, matchBudget: templateGlobMatchBudget}
 	scanner := bufio.NewScanner(bytes.NewReader(content))
 	addGlob := func(globs *[]templateGlob, pattern string) {
 		g, err := glob.Compile(pattern, '/')
