@@ -10,7 +10,6 @@ import (
 	"html/template"
 	"io"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 
@@ -306,6 +305,7 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 		}
 	}
 
+	// Render everything to buf.
 	writer := bufio.NewWriter(&internal.LimitWriter{Writer: output})
 	if ctx.TocShowInSection == TocShowInMain && len(ctx.TocHeadingItems) > 0 {
 		RenderTocHeadingItems(ctx, nil, writer)
@@ -329,53 +329,60 @@ func approxNodeSize(node *html.Node) int64 {
 	return int64(size)
 }
 
-func visitNode(ctx *RenderContext, procs []processor, node *html.Node, insideHeading bool) *html.Node {
-	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
-		return nil
-	}
-	if node.Type != html.ElementNode {
-		if node.Type == html.TextNode {
-			for _, proc := range procs {
-				proc(ctx, node) // it might add siblings
-				if ctx.postProcessSize > internal.MaxRenderedContentSize() {
-					return nil
-				}
+func isEmojiNode(node *html.Node) bool {
+	if node.Type == html.ElementNode && node.Data == atom.Span.String() {
+		for _, attr := range node.Attr {
+			if (attr.Key == "class" || attr.Key == "data-attr-class") && strings.Contains(attr.Val, "emoji") {
+				return true
 			}
 		}
-		ctx.postProcessSize += approxNodeSize(node)
+	}
+	return false
+}
+
+func visitNode(ctx *RenderContext, procs []processor, node *html.Node, insideHeading bool) *html.Node {
+	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
+		return nil // stop the traversal, postProcess reports the error
+	}
+	defer func() { ctx.postProcessSize += approxNodeSize(node) }() // deferred to include what the processing below adds to the node
+	if node.Type == html.TextNode {
+		for _, proc := range procs {
+			proc(ctx, node) // it might add siblings
+		}
 		return node.NextSibling
 	}
+	if node.Type != html.ElementNode {
+		return node.NextSibling
+	}
+
 	processNodeHeadingAndID(ctx, node, insideHeading)
 	processFootnoteNode(ctx, node) // FIXME: the footnote processing should be done in the "footnote.go" renderer directly
 
-	next, visitChildren := node.NextSibling, true
-	if node.Data == atom.Span.String() && slices.Contains(node.Attr, ctx.RenderInternal.NodeSafeAttr("class", "emoji")) {
-		visitChildren = false // reprocessing emoji text would wrap it indefinitely
+	if isEmojiNode(node) {
+		// TextNode emoji will be converted to `<span class="emoji">`, then the next iteration will visit the "span"
+		// if we don't stop it, it will go into the TextNode again and create an infinite recursion
+		return node.NextSibling
 	} else if node.Data == "code" || node.Data == "pre" || node.Data == "math" {
-		procs = nil
+		return node.NextSibling // ignore code, pre and math nodes
 	} else if node.Data == "img" {
-		next, visitChildren = visitNodeImg(ctx, node), false
+		return visitNodeImg(ctx, node)
 	} else if node.Data == "video" {
-		visitNodeVideo(ctx, node)
+		return visitNodeVideo(ctx, node)
 	} else if node.Data == "source" {
-		next, visitChildren = visitNodePictureSource(ctx, node), false
-	} else if node.Data == "a" {
-		if procs != nil {
-			shortenCommitLink(ctx, node)
-			procs = emojiProcessors
-		}
-		processNodeA(ctx, node)
+		return visitNodePictureSource(ctx, node)
 	}
 
-	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
-		return nil
+	if node.Data == "a" {
+		shortenCommitLink(ctx, node)
+		processNodeA(ctx, node)
+		// only use emoji processors for the content in the "A" tag,
+		// because the content there is not processable, for example: the content is a commit id or a full URL.
+		procs = emojiProcessors
 	}
-	ctx.postProcessSize += approxNodeSize(node)
-	if visitChildren {
-		insideHeading = insideHeading || isHeadingTag(node)
-		for child := node.FirstChild; child != nil; {
-			child = visitNode(ctx, procs, child, insideHeading)
-		}
+	next := node.NextSibling
+	insideHeading = insideHeading || isHeadingTag(node)
+	for n := node.FirstChild; n != nil; {
+		n = visitNode(ctx, procs, n, insideHeading)
 	}
 	return next
 }
