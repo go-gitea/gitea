@@ -106,13 +106,16 @@ func TestRepository_CommitQueries(t *testing.T) {
 				require.NoError(t, err)
 				return commits
 			}
-			assert.Empty(t, search("author:tr.s 8006ff9a"))
-			assert.Empty(t, search("committer:example 8006ff9a"))
-			assert.Empty(t, search("after:2018-04-19 8006ff9a"))
-			matches := search("8006ff9a")
+			// commit 8006ff9a is authored and committed by "Tris Forster" on 2018-04-18, its parent is committed by "Example User"
+			matches := search("8006ff9a nonexistent-keyword")
 			require.Len(t, matches, 1)
 			assert.Equal(t, "8006ff9adbf0cb94da7dad9e537e53817f9fa5c0", matches[0].ID.String())
-			assert.Empty(t, search("8006ff9a nonexistent-keyword"))
+			assert.Empty(t, search("author:tr.s 8006ff9a"), "the author is not a regular expression")
+			assert.Empty(t, search("committer:example 8006ff9a"), "a commit ID doesn't match its ancestors")
+			assert.Empty(t, search("after:2018-04-19 8006ff9a"))
+			assert.Len(t, search("file2.txt"), 1)
+			assert.Empty(t, search(`\E.*`), `git with PCRE ends its "--fixed-strings" quoting at \E`)
+			assert.Len(t, NewSearchCommitsOptions(strings.Repeat("a ", 2*maxSearchCommitsTerms), false).Keywords, maxSearchCommitsTerms)
 		}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {

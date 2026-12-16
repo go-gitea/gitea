@@ -144,13 +144,18 @@ func (repo *Repository) commitsByRangeWithTime(ctx context.Context, id ObjectID,
 	return repo.parsePrettyFormatLogToList(ctx, stdout)
 }
 
-// Git with PCRE can end --fixed-strings quoting early at a literal \E.
+// searchLiteralQuoter quotes a search term for "--basic-regexp".
+// "--fixed-strings" is not enough: git built with PCRE puts the term between \Q and \E, so a \E in the term ends the quoting.
 var searchLiteralQuoter = strings.NewReplacer(`\`, `\\`, `.`, `\.`, `[`, `\[`, `*`, `\*`, `^`, `\^`, `$`, `\$`)
 
 func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts SearchCommitsOptions) ([]*Commit, error) {
 	// add common arguments to git command
 	addCommonSearchArgs := func(c *gitcmd.Command) {
-		c.AddArguments("-i", "--basic-regexp")
+		// ignore case
+		c.AddArguments("-i")
+
+		// interpret search string keywords as string instead of regex, they are quoted by searchLiteralQuoter
+		c.AddArguments("--basic-regexp")
 
 		// add authors if present in search query
 		for _, v := range opts.Authors {
@@ -193,19 +198,33 @@ func (repo *Repository) searchCommits(ctx context.Context, id ObjectID, opts Sea
 	if err != nil {
 		return nil, err
 	}
-	if len(opts.Keywords) == 1 && IsStringValidObjectID(id.Type(), opts.Keywords[0], 4) {
-		hashCmd := gitcmd.NewCommand("log", "-1", "--no-walk", prettyLogFormat)
-		addCommonSearchArgs(hashCmd)
-		hashMatching, _, err := hashCmd.AddDynamicArguments(opts.Keywords[0]).WithRepo(repo).RunStdBytes(ctx)
-		if err == nil && !bytes.Contains(stdout, hashMatching) {
-			if len(stdout) != 0 {
-				stdout = append(stdout, '\n')
+	if len(stdout) != 0 {
+		stdout = append(stdout, '\n')
+	}
+
+	// if there are any keywords (ie not committer:, author:, time:)
+	// then let's iterate over them
+	for _, v := range opts.Keywords {
+		// ignore anything not matching a valid sha pattern (TODO: the legacy min-length is pretty small, is it right or fine?)
+		if IsStringValidObjectID(id.Type(), v, 4) {
+			// create new git log command with 1 commit limit, "--no-walk" keeps it from walking the history for an older commit that matches
+			hashCmd := gitcmd.NewCommand("log", "-1", "--no-walk", prettyLogFormat)
+			// add previous arguments except for --grep and --all
+			addCommonSearchArgs(hashCmd)
+			// add keyword as <commit>
+			hashCmd.AddDynamicArguments(v)
+
+			// search with given constraints for commit matching sha hash of v
+			hashMatching, _, err := hashCmd.WithRepo(repo).RunStdBytes(ctx)
+			if err != nil || bytes.Contains(stdout, hashMatching) {
+				continue
 			}
 			stdout = append(stdout, hashMatching...)
+			stdout = append(stdout, '\n')
 		}
 	}
 
-	return repo.parsePrettyFormatLogToList(ctx, stdout)
+	return repo.parsePrettyFormatLogToList(ctx, bytes.TrimSuffix(stdout, []byte{'\n'}))
 }
 
 // FileChangedBetweenCommits Returns true if the file changed between commit IDs id1 and id2
