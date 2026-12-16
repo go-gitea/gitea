@@ -427,6 +427,7 @@ type InitializeLabelsForm struct {
 // swagger:model MergePullRequestOption
 type MergePullRequestForm struct {
 	middleware.FormDefaultValidator
+	// The merge style, defaults to the default merge style of the repository
 	// enum: ["merge","rebase","rebase-merge","squash","fast-forward-only","manually-merged"]
 	Do                string `json:"do" binding:"In(merge,rebase,rebase-merge,squash,fast-forward-only,manually-merged)"`
 	MergeTitleField   string `json:"merge_title_field,omitempty"`

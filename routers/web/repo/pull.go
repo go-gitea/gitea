@@ -1005,15 +1005,6 @@ func MergePullRequest(ctx *context.Context) {
 		return
 	}
 
-	if form.Do == "" {
-		prUnit, err := ctx.Repo.Repository.GetUnit(ctx, unit.TypePullRequests)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		form.Do = string(prUnit.PullRequestsConfig().DefaultMergeStyle)
-	}
-
 	pr := issue.PullRequest
 	pr.Issue = issue
 	pr.Issue.Repo = ctx.Repo.Repository

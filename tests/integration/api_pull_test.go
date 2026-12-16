@@ -355,7 +355,7 @@ func TestAPIMergePull(t *testing.T) {
 				"merge_when_checks_succeed": true,
 			}).AddTokenAuth(apiCtx.Token)
 			resp := MakeRequest(t, req, http.StatusMethodNotAllowed)
-			assert.Contains(t, resp.Body.String(), "not allowed an allowed merge style")
+			assert.Contains(t, resp.Body.String(), "merge is not an allowed merge style")
 
 			defaultStylePR := createTestBranchPR(t, "test-pull-default-merge-style")
 			performMerge(t, defaultStylePR.Index, map[string]any{"delete_branch_after_merge": false})

@@ -31820,6 +31820,7 @@
           "x-go-name": "DeleteBranchAfterMerge"
         },
         "do": {
+          "description": "The merge style, defaults to the default merge style of the repository",
           "type": "string",
           "enum": [
             "merge",
