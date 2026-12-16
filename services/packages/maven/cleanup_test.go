@@ -28,8 +28,8 @@ func TestCleanupSnapshotVersions(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 
-	// inflated buildNumber and the missing build 5 check that retention counts stored builds
-	const metadata = `<metadata><versioning><snapshot><buildNumber>100</buildNumber></snapshot><snapshotVersions>
+	// the outdated snapshot build and the missing build 5 check that retention counts stored builds
+	const metadata = `<metadata><versioning><snapshot><timestamp>20230101.000000</timestamp><buildNumber>2</buildNumber></snapshot><snapshotVersions>
 <snapshotVersion><extension>jar</extension><value>1.0-20230101.000000-6</value></snapshotVersion>
 <snapshotVersion><classifier>sources</classifier><extension>jar</extension><value>1.0-20230101.000000-3</value></snapshotVersion>
 </snapshotVersions></versioning></metadata>`
@@ -39,7 +39,7 @@ func TestCleanupSnapshotVersions(t *testing.T) {
 		keep bool
 	}{
 		{"test-project-1.0-20230101.000000-1.jar", false},
-		{"test-project-1.0-20230101.000000-2.pom", false},
+		{"test-project-1.0-20230101.000000-2.pom", true},
 		{"test-project-1.0-20230101.000000-3.jar", false},
 		{"test-project-1.0-20230101.000000-3-javadoc.jar", false},
 		{"test-project-1.0-20230101.000000-3-sources.jar", true},

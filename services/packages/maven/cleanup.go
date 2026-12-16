@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	"gitea.dev/models/db"
 	packages_model "gitea.dev/models/packages"
@@ -83,23 +82,19 @@ func cleanupSnapshotVersion(ctx context.Context, pv *packages_model.PackageVersi
 	if metadataFile == nil || len(builds) <= retainBuilds {
 		return nil
 	}
-	threshold := builds[len(builds)-retainBuilds-1]
+	oldestRetained := builds[len(builds)-retainBuilds]
 
-	referenced, err := readSnapshotVersions(ctx, metadataFile)
+	snapshot, err := readSnapshotMetadata(ctx, metadataFile)
 	if err != nil {
 		return err
 	}
 
-	pfs = slices.DeleteFunc(pfs, func(pf *packages_model.PackageFile) bool {
-		build, ok := buildNumber(pf)
-		return !ok || build > threshold || slices.ContainsFunc(referenced, func(v maven_module.SnapshotVersion) bool {
-			name := v.FileName(metadata.ArtifactID)
-			return pf.Name == name || strings.HasPrefix(pf.Name, name+".") // keep signatures like .asc
-		})
-	})
-
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		for _, pf := range pfs {
+			build, ok := buildNumber(pf)
+			if !ok || build >= oldestRetained || snapshot.IsReferenced(metadata.ArtifactID, pv.Version, pf.Name) {
+				continue
+			}
 			if err := packages_service.DeletePackageFile(ctx, pf); err != nil {
 				return err
 			}
@@ -109,7 +104,7 @@ func cleanupSnapshotVersion(ctx context.Context, pv *packages_model.PackageVersi
 }
 
 // the metadata may reference files of older builds
-func readSnapshotVersions(ctx context.Context, metadataFile *packages_model.PackageFile) ([]maven_module.SnapshotVersion, error) {
+func readSnapshotMetadata(ctx context.Context, metadataFile *packages_model.PackageFile) (*maven_module.SnapshotMetadata, error) {
 	pb, err := packages_model.GetBlobByID(ctx, metadataFile.BlobID)
 	if err != nil {
 		return nil, err
@@ -120,9 +115,9 @@ func readSnapshotVersions(ctx context.Context, metadataFile *packages_model.Pack
 	}
 	defer s.Close()
 
-	versions, err := maven_module.ParseSnapshotMetadata(s)
+	snapshot, err := maven_module.ParseSnapshotMetadata(s)
 	if err != nil {
 		return nil, fmt.Errorf("invalid %s: %w", maven_module.MetadataFileName, err)
 	}
-	return versions, nil
+	return snapshot, nil
 }
