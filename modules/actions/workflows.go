@@ -423,7 +423,7 @@ func detectWorkflowMatch(ctx context.Context, gitRepo *git.Repository, commit *g
 		return detectNotApplicable
 
 	case webhook_module.HookEventMergeGroup:
-		return matchMergeGroupEvent(payloadAs[*api.MergeGroupPayload](payload, inputEvent), evt)
+		return matchMergeGroupEvent(ctx, gitRepo, commit, payloadAs[*api.MergeGroupPayload](payload, inputEvent), evt, pathFilter)
 
 	default:
 		log.Warn("unsupported event %q", inputEvent)
@@ -443,7 +443,8 @@ func matchesWorkflowFilter(condition string, values, inputs []string, budget *gl
 	}
 }
 
-func matchMergeGroupEvent(payload *api.MergeGroupPayload, evt *jobparser.Event) detectResult {
+// paths and paths-ignore go beyond GitHub, so a paths-filtered required check can be skipped in the queue as on pull requests
+func matchMergeGroupEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, payload *api.MergeGroupPayload, evt *jobparser.Event, pathFilter *PathFilter) detectResult {
 	acts := evt.Acts()
 	types := optional.FromMapLookup(acts, "types").ValueOrDefault([]string{string(api.HookMergeGroupChecksRequested)})
 	if !slices.ContainsFunc(types, func(val string) bool { return matchActivityType(val, string(payload.Action)) }) {
@@ -451,6 +452,7 @@ func matchMergeGroupEvent(payload *api.MergeGroupPayload, evt *jobparser.Event) 
 	}
 
 	branches := []string{git.RefName(payload.MergeGroup.BaseRef).ShortName()}
+	hasPathFilter := false
 	for cond, values := range acts {
 		switch cond {
 		case "types":
@@ -458,11 +460,17 @@ func matchMergeGroupEvent(payload *api.MergeGroupPayload, evt *jobparser.Event) 
 			if !matchesWorkflowFilter(cond, values, branches, nil) {
 				return detectFilteredOut
 			}
+		case "paths", "paths-ignore":
+			hasPathFilter = true // evaluated last because it is expensive
 		default:
 			log.Warn("merge group event unsupported condition %q", cond)
 		}
 	}
-	return detectMatched
+	if !hasPathFilter {
+		return detectMatched
+	}
+	// diff against the target branch, not base_sha: under HEADGREEN a group's checks also stand for the groups ahead of it
+	return pathFilter.detect(ctx, gitRepo, acts, payload.MergeGroup.BaseRef, commit.ID.String())
 }
 
 func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, pushPayload *api.PushPayload, evt *jobparser.Event, pathFilter *PathFilter) detectResult {
