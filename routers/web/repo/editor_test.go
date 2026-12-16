@@ -30,6 +30,11 @@ func TestEditorUtils(t *testing.T) {
 		assert.Empty(t, treePath)
 	})
 	t.Run("getParentTreeFields", func(t *testing.T) {
+		treeNames, treePaths := getParentTreeFields("a/bc/d")
+		assert.Equal(t, []string{"a", "bc", "d"}, treeNames)
+		assert.Equal(t, []string{"a", "a/bc", "a/bc/d"}, treePaths)
+
+		// the paths share the memory of the tree path, so only the two slices are allocated
 		longTreePath := strings.Repeat("a/", 1000)
 		assert.LessOrEqual(t, testing.AllocsPerRun(1, func() { getParentTreeFields(longTreePath) }), float64(2))
 	})

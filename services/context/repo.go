@@ -847,22 +847,20 @@ func RepoAssignment(ctx *Context) {
 
 const headRefName = "HEAD"
 
-const maxRefNameLengthInPath = 255 // Matches the branch and tag name column widths.
+const maxRefNameLengthInPath = 255 // the width of the branch and tag name columns, in characters
 
 func getRefNameFromPath(repo *Repository, path string, isExist func(string) bool) string {
-	path = strings.TrimLeft(path, "/")
-	end := 0
-	for part := range strings.SplitSeq(path, "/") {
-		end += len(part)
-		refName := path[:end]
+	refName := ""
+	parts := strings.Split(strings.TrimLeft(path, "/"), "/") // leading slashes would only add lookups of an empty name
+	for i, part := range parts {
+		refName = strings.TrimPrefix(refName+"/"+part, "/")
 		if utf8.RuneCountInString(refName) > maxRefNameLengthInPath {
 			break
 		}
 		if isExist(refName) {
-			repo.TreePath = path[min(end+1, len(path)):]
+			repo.TreePath = strings.Join(parts[i+1:], "/")
 			return refName
 		}
-		end++
 	}
 	return ""
 }
@@ -1141,7 +1139,7 @@ func GitHookService() func(ctx *Context) {
 // canWriteAsMaintainer check if the doer can write to a branch as a maintainer
 func canWriteAsMaintainer(ctx *Context) bool {
 	if ctx.Doer == nil {
-		return false
+		return false // an anonymous user can never write, no need to look up branches
 	}
 	branchName := getRefNameFromPath(ctx.Repo, ctx.PathParam("*"), func(branchName string) bool {
 		return issues_model.CanMaintainerWriteToBranch(ctx, ctx.Repo.Permission, branchName, ctx.Doer)

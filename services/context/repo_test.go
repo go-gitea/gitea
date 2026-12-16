@@ -30,12 +30,13 @@ func TestCompareHeadRef(t *testing.T) {
 
 func TestGetRefNameFromPath(t *testing.T) {
 	lookups := 0
-	getRefNameFromPath(&Repository{}, strings.Repeat("/", 300)+strings.Repeat("a/", 300), func(_name string) bool {
+	getRefNameFromPath(&Repository{}, strings.Repeat("/", 300)+strings.Repeat("a/", 300), func(string) bool {
 		lookups++
 		return false
 	})
 	assert.LessOrEqual(t, lookups, maxRefNameLengthInPath)
 
+	// the limit is in characters, not bytes
 	repo := &Repository{}
 	refName := strings.Repeat("é", maxRefNameLengthInPath-2) + "/x"
 	assert.Equal(t, refName, getRefNameFromPath(repo, "//"+refName+"/dir//file", func(candidate string) bool {
