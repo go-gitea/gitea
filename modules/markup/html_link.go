@@ -176,7 +176,7 @@ func linkProcessor(ctx *RenderContext, node *html.Node) {
 	}
 	next := node.NextSibling
 	for node != nil && node != next {
-		m := common.GlobalVars().LinkifyRegex.FindStringIndex(node.Data)
+		m := common.LinkifyMatch(node.Data)
 		if m == nil || len(node.Data)-m[0] <= truncatedWordLen {
 			return
 		}
@@ -191,7 +191,7 @@ func linkProcessor(ctx *RenderContext, node *html.Node) {
 func descriptionLinkProcessor(ctx *RenderContext, node *html.Node) {
 	next := node.NextSibling
 	for node != nil && node != next {
-		m := common.GlobalVars().LinkifyRegex.FindStringIndex(node.Data)
+		m := common.LinkifyMatch(node.Data)
 		if m == nil {
 			return
 		}

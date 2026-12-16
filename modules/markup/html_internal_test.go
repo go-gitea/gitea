@@ -383,3 +383,12 @@ func TestRegExp_shortLinkPattern(t *testing.T) {
 		assert.False(t, globalVars().shortLinkPattern.MatchString(testCase))
 	}
 }
+
+func TestRender_AutoLinkCJKPunctuationDescription(t *testing.T) {
+	setting.AppURL = TestAppURL
+
+	tmp := "https://example.com/a"
+	ctx := NewTestRenderContext(localMetas)
+	assert.Equal(t, template.HTML("<a href=\""+tmp+"\" target=\"_blank\">"+tmp+"</a>，b"), PostProcessDescriptionHTML(ctx, template.HTML(tmp+"，b")))
+	assert.Equal(t, template.HTML("<a href=\"https://gitea.com\" target=\"_blank\">https://gitea.com</a>，b"), PostProcessDescriptionHTML(ctx, template.HTML("https://gitea.com，b")))
+}
