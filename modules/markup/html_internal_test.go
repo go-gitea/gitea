@@ -4,12 +4,14 @@
 package markup
 
 import (
+	"context"
 	"fmt"
 	"html/template"
 	"strconv"
 	"strings"
 	"testing"
 
+	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
 	testModule "gitea.dev/modules/test"
 	"gitea.dev/modules/util"
@@ -275,6 +277,36 @@ func testRenderIssueIndexPattern(t *testing.T, input, expected string, ctx *Rend
 	err := postProcess(ctx, []processor{issueIndexPatternProcessor}, strings.NewReader(input), &buf)
 	assert.NoError(t, err)
 	assert.Equal(t, expected, buf.String(), "input=%q", input)
+}
+
+func TestRender_MentionLookups(t *testing.T) {
+	lookups := 0
+	defer testModule.MockVariableValue(&DefaultRenderHelperFuncs, &RenderHelperFuncs{
+		IsUsernameMentionable: func(_ context.Context, username string) bool {
+			lookups++
+			return !strings.EqualFold(username, "missing")
+		},
+	})()
+	render := func(ctx context.Context, input string) string {
+		var buf strings.Builder
+		assert.NoError(t, postProcess(NewRenderContext(ctx), []processor{mentionProcessor}, strings.NewReader(input), &buf))
+		return buf.String()
+	}
+
+	// the renders of a request share the lookups and their limit
+	reqCtx := reqctx.NewRequestContextForTest(t)
+	var mentions strings.Builder
+	for i := range maxMentionLookups - 1 {
+		mentions.WriteString("@user" + strconv.Itoa(i) + " ")
+	}
+	render(reqCtx, mentions.String()+"@missing")
+	assert.Equal(t, maxMentionLookups, lookups)
+	assert.Equal(t, "@Missing "+link("/User1", "user-mention", "@User1")+" @another", render(reqCtx, "@Missing @User1 @another"))
+	assert.Equal(t, maxMentionLookups, lookups)
+
+	// outside of a request every render has its own
+	assert.Equal(t, link("/another", "user-mention", "@another"), render(t.Context(), "@another"))
+	assert.Equal(t, maxMentionLookups+1, lookups)
 }
 
 func TestRender_AutoLink(t *testing.T) {

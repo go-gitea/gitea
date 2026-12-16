@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-	"sync"
 
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/reqctx"
@@ -16,39 +15,32 @@ import (
 	"golang.org/x/net/html"
 )
 
-type mentionLookups struct {
-	mu      sync.Mutex
-	results map[string]bool
-}
+// maxMentionLookups is the number of distinct usernames looked up for one request, or for one render outside of a request.
+// Each lookup is a database query, further mentions are not linked.
+const maxMentionLookups = 500
 
 type mentionLookupsKey struct{}
-
-var mentionLookupsInitMu sync.Mutex
 
 func isUsernameMentionable(ctx *RenderContext, username string) bool {
 	if DefaultRenderHelperFuncs == nil {
 		return false
 	}
 	if ctx.mentionLookups == nil {
-		ctx.mentionLookups = &mentionLookups{results: make(map[string]bool)}
+		ctx.mentionLookups = make(map[string]bool)
+		// a page renders its comments one after another, they share the lookups of the request
 		if store := reqctx.GetRequestDataStore(ctx); store != nil {
-			mentionLookupsInitMu.Lock()
-			if shared, ok := store.GetContextValue(mentionLookupsKey{}).(*mentionLookups); ok {
+			if shared, ok := store.GetContextValue(mentionLookupsKey{}).(map[string]bool); ok {
 				ctx.mentionLookups = shared
 			} else {
 				store.SetContextValue(mentionLookupsKey{}, ctx.mentionLookups)
 			}
-			mentionLookupsInitMu.Unlock()
 		}
 	}
-	lookups := ctx.mentionLookups
-	lookups.mu.Lock()
-	defer lookups.mu.Unlock()
 	lowerName := strings.ToLower(username)
-	mentionable, ok := lookups.results[lowerName]
-	if !ok && len(lookups.results) < 500 {
+	mentionable, ok := ctx.mentionLookups[lowerName]
+	if !ok && len(ctx.mentionLookups) < maxMentionLookups {
 		mentionable = DefaultRenderHelperFuncs.IsUsernameMentionable(ctx, username)
-		lookups.results[lowerName] = mentionable
+		ctx.mentionLookups[lowerName] = mentionable
 	}
 	return mentionable
 }

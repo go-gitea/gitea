@@ -95,14 +95,14 @@ type RenderContext struct {
 	// the context might be used by the "render" function, but it might also be used by "postProcess" function
 	usedByRender bool
 
-	mentionLookups *mentionLookups
-
 	TocShowInSection TocShowInSectionType
 	TocHeadingItems  []*TocHeadingItem
 
 	RenderHelper   RenderHelper
 	RenderOptions  RenderOptions
 	RenderInternal internal.RenderInternal
+
+	mentionLookups map[string]bool // see isUsernameMentionable
 }
 
 func (ctx *RenderContext) Deadline() (deadline time.Time, ok bool) {
