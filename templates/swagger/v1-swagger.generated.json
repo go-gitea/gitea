@@ -28891,13 +28891,39 @@
       "description": "CreateTagProtectionOption options for creating a tag protection",
       "type": "object",
       "properties": {
+        "allow_create_write_access": {
+          "description": "Whether all users with write access are allowed to create protected tags",
+          "type": "boolean",
+          "x-go-name": "AllowCreateWriteAccess"
+        },
+        "allow_delete_write_access": {
+          "description": "Whether all users with write access are allowed to delete protected tags",
+          "type": "boolean",
+          "x-go-name": "AllowDeleteWriteAccess"
+        },
+        "delete_whitelist_teams": {
+          "description": "List of team names allowed to delete protected tags",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "DeleteWhitelistTeams"
+        },
+        "delete_whitelist_usernames": {
+          "description": "List of usernames allowed to delete protected tags.\nIf none of the delete options is set, the create allowlist also applies to deleting.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "DeleteWhitelistUsernames"
+        },
         "name_pattern": {
           "description": "The pattern to match tag names for protection",
           "type": "string",
           "x-go-name": "NamePattern"
         },
         "whitelist_teams": {
-          "description": "List of team names allowed to create/delete protected tags",
+          "description": "List of team names allowed to create protected tags",
           "type": "array",
           "items": {
             "type": "string"
@@ -28905,7 +28931,7 @@
           "x-go-name": "WhitelistTeams"
         },
         "whitelist_usernames": {
-          "description": "List of usernames allowed to create/delete protected tags",
+          "description": "List of usernames allowed to create protected tags",
           "type": "array",
           "items": {
             "type": "string"
@@ -30242,13 +30268,39 @@
       "description": "EditTagProtectionOption options for editing a tag protection",
       "type": "object",
       "properties": {
+        "allow_create_write_access": {
+          "description": "Whether all users with write access are allowed to create protected tags",
+          "type": "boolean",
+          "x-go-name": "AllowCreateWriteAccess"
+        },
+        "allow_delete_write_access": {
+          "description": "Whether all users with write access are allowed to delete protected tags",
+          "type": "boolean",
+          "x-go-name": "AllowDeleteWriteAccess"
+        },
+        "delete_whitelist_teams": {
+          "description": "List of team names allowed to delete protected tags",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "DeleteWhitelistTeams"
+        },
+        "delete_whitelist_usernames": {
+          "description": "List of usernames allowed to delete protected tags",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "DeleteWhitelistUsernames"
+        },
         "name_pattern": {
           "description": "The pattern to match tag names for protection",
           "type": "string",
           "x-go-name": "NamePattern"
         },
         "whitelist_teams": {
-          "description": "List of team names allowed to create/delete protected tags",
+          "description": "List of team names allowed to create protected tags",
           "type": "array",
           "items": {
             "type": "string"
@@ -30256,7 +30308,7 @@
           "x-go-name": "WhitelistTeams"
         },
         "whitelist_usernames": {
-          "description": "List of usernames allowed to create/delete protected tags",
+          "description": "List of usernames allowed to create protected tags",
           "type": "array",
           "items": {
             "type": "string"
@@ -34481,11 +34533,37 @@
       "description": "TagProtection represents a tag protection",
       "type": "object",
       "properties": {
+        "allow_create_write_access": {
+          "description": "Whether all users with write access are allowed to create protected tags",
+          "type": "boolean",
+          "x-go-name": "AllowCreateWriteAccess"
+        },
+        "allow_delete_write_access": {
+          "description": "Whether all users with write access are allowed to delete protected tags",
+          "type": "boolean",
+          "x-go-name": "AllowDeleteWriteAccess"
+        },
         "created_at": {
           "description": "The date and time when the tag protection was created",
           "type": "string",
           "format": "date-time",
           "x-go-name": "Created"
+        },
+        "delete_whitelist_teams": {
+          "description": "List of team names allowed to delete protected tags",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "DeleteWhitelistTeams"
+        },
+        "delete_whitelist_usernames": {
+          "description": "List of usernames allowed to delete protected tags",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "DeleteWhitelistUsernames"
         },
         "id": {
           "description": "The unique identifier of the tag protection",
@@ -34505,7 +34583,7 @@
           "x-go-name": "Updated"
         },
         "whitelist_teams": {
-          "description": "List of team names allowed to create/delete protected tags",
+          "description": "List of team names allowed to create protected tags",
           "type": "array",
           "items": {
             "type": "string"
@@ -34513,7 +34591,7 @@
           "x-go-name": "WhitelistTeams"
         },
         "whitelist_usernames": {
-          "description": "List of usernames allowed to create/delete protected tags",
+          "description": "List of usernames allowed to create protected tags",
           "type": "array",
           "items": {
             "type": "string"

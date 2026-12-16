@@ -451,6 +451,7 @@ func ToTagProtection(ctx context.Context, pt *git_model.ProtectedTag, repo *repo
 	}
 
 	whitelistUsernames := getAllowListUserNames(readers, pt.AllowlistUserIDs)
+	deleteWhitelistUsernames := getAllowListUserNames(readers, pt.DeleteAllowlistUserIDs)
 
 	teamReaders, err := organization.GetTeamsWithAccessToAnyRepoUnit(ctx, repo.Owner.ID, repo.ID, perm.AccessModeRead, unit.TypeCode, unit.TypePullRequests)
 	if err != nil {
@@ -458,14 +459,19 @@ func ToTagProtection(ctx context.Context, pt *git_model.ProtectedTag, repo *repo
 	}
 
 	whitelistTeams := getAllowListTeamNames(teamReaders, pt.AllowlistTeamIDs)
+	deleteWhitelistTeams := getAllowListTeamNames(teamReaders, pt.DeleteAllowlistTeamIDs)
 
 	return &api.TagProtection{
-		ID:                 pt.ID,
-		NamePattern:        pt.NamePattern,
-		WhitelistUsernames: whitelistUsernames,
-		WhitelistTeams:     whitelistTeams,
-		Created:            pt.CreatedUnix.AsTime(),
-		Updated:            pt.UpdatedUnix.AsTime(),
+		ID:                       pt.ID,
+		NamePattern:              pt.NamePattern,
+		WhitelistUsernames:       whitelistUsernames,
+		WhitelistTeams:           whitelistTeams,
+		AllowCreateWriteAccess:   pt.AllowCreateWriters,
+		DeleteWhitelistUsernames: deleteWhitelistUsernames,
+		DeleteWhitelistTeams:     deleteWhitelistTeams,
+		AllowDeleteWriteAccess:   pt.AllowDeleteWriters,
+		Created:                  pt.CreatedUnix.AsTime(),
+		Updated:                  pt.UpdatedUnix.AsTime(),
 	}
 }
 
