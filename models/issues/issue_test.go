@@ -248,18 +248,25 @@ func TestIssueQueries(t *testing.T) {
 	})
 
 	t.Run("ReadableUnitRepoCond", func(t *testing.T) {
-		repoOpts := repo_model.SearchRepoOptions{OwnerID: 3, Private: true, Collaborate: optional.Some(false), UnitType: unit.TypeIssues}
-		readableIssueIDs := func(doerID int64) []int64 {
+		readableIssueIDs := func(doerID int64, repoOpts repo_model.SearchRepoOptions) []int64 {
 			doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: doerID})
 			ids, _, err := issues_model.IssueIDs(t.Context(), &issues_model.IssuesOptions{RepoCond: issues_model.ReadableUnitRepoCond(doer, repoOpts)})
 			assert.NoError(t, err)
 			return ids
 		}
-		const privateRepoIssue int64 = 6
+		const publicRepoIssue, privateRepoIssue, unitDisabledRepoIssue int64 = 1, 6, 20
 		const siteAdmin, teamMember, outsider = 1, 4, 5
-		assert.Contains(t, readableIssueIDs(siteAdmin), privateRepoIssue)
-		assert.Contains(t, readableIssueIDs(teamMember), privateRepoIssue)
-		assert.NotContains(t, readableIssueIDs(outsider), privateRepoIssue)
+		orgOpts := repo_model.SearchRepoOptions{OwnerID: 3, Private: true, Collaborate: optional.Some(false), UnitType: unit.TypeIssues}
+		assert.Contains(t, readableIssueIDs(siteAdmin, orgOpts), privateRepoIssue)
+		assert.Contains(t, readableIssueIDs(teamMember, orgOpts), privateRepoIssue)
+		assert.NotContains(t, readableIssueIDs(outsider, orgOpts), privateRepoIssue)
+
+		userOpts := func(doerID int64) repo_model.SearchRepoOptions { // a user's own dashboard adds all public repositories
+			return repo_model.SearchRepoOptions{OwnerID: doerID, Private: true, AllPublic: true, UnitType: unit.TypeIssues}
+		}
+		assert.Contains(t, readableIssueIDs(teamMember, userOpts(teamMember)), privateRepoIssue)
+		assert.Contains(t, readableIssueIDs(outsider, userOpts(outsider)), publicRepoIssue)
+		assert.NotContains(t, readableIssueIDs(outsider, userOpts(outsider)), unitDisabledRepoIssue)
 	})
 }
 
