@@ -80,7 +80,7 @@ func endpointFromURL(rawurl string) *url.URL {
 	}
 }
 
-// endpointFromLocalPath also resolves paths that do not exist on disk.
+// endpointFromLocalPath also resolves paths that do not exist: failing for them would tell users without the local import permission which paths exist
 func endpointFromLocalPath(path string) *url.URL {
 	var slash string
 	if abs, err := filepath.Abs(path); err == nil {
