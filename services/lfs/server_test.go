@@ -141,9 +141,13 @@ func TestAuthenticate(t *testing.T) {
 		}
 
 		user4 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+		// the owner of repo2, but the token has no repository scope
+		user2NoRepoScope := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		user2NoRepoScope.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, auth_model.AccessTokenScopeReadUser)
 		for _, accessMode := range []perm_model.AccessMode{perm_model.AccessModeRead, perm_model.AccessModeWrite} {
 			assertSameAnswer(nil, accessMode, http.StatusUnauthorized)
 			assertSameAnswer(user4, accessMode, http.StatusNotFound)
+			assertSameAnswer(user2NoRepoScope, accessMode, http.StatusForbidden)
 		}
 		assert.Equal(t, `Basic realm="gitea-lfs"`, request(nil, repo2.Name, perm_model.AccessModeRead).Header().Get("WWW-Authenticate"))
 

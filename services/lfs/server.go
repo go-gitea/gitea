@@ -462,6 +462,11 @@ func getAuthenticatedMeta(ctx *context.Context, rc *requestContext, p lfs_module
 }
 
 func getAuthenticatedRepository(ctx *context.Context, rc *requestContext, requireSigned bool, accessMode perm_model.AccessMode, scope auth_model.AccessTokenScopeLevel) *repo_model.Repository {
+	context.CheckRepoScopedToken(ctx, scope) // before the lookup: a token without the scope must not learn which repositories exist
+	if ctx.Written() {
+		return nil
+	}
+
 	repository, err := repo_model.GetRepositoryByOwnerAndName(ctx, rc.User, rc.Repo)
 	if err != nil && !repo_model.IsErrRepoNotExist(err) {
 		log.Error("Unable to get repository: %s/%s Error: %v", rc.User, rc.Repo, err)
@@ -479,11 +484,6 @@ func getAuthenticatedRepository(ctx *context.Context, rc *requestContext, requir
 		default:
 			writeStatus(ctx, http.StatusNotFound) // not 401: git-lfs would discard the credentials it sent and ask again
 		}
-		return nil
-	}
-
-	context.CheckRepoScopedToken(ctx, scope)
-	if ctx.Written() {
 		return nil
 	}
 
