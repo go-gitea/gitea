@@ -129,6 +129,8 @@ func TestPackageAPI(t *testing.T) {
 			}
 
 			url := fmt.Sprintf("/api/v1/packages/%s/generic/%s", user.Name, c.packageName) + c.suffix
+			MakeRequest(t, NewRequest(t, "DELETE", url), http.StatusUnauthorized)
+
 			req := NewRequest(t, "DELETE", url).
 				AddTokenAuth(tokenWritePackage)
 			MakeRequest(t, req, http.StatusNoContent)
@@ -230,6 +232,10 @@ func TestPackageAPI(t *testing.T) {
 
 		ap4 := DecodeJSON(t, resp, &api.Package{})
 		assert.Nil(t, ap4.Repository)
+
+		req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/packages/%s/generic/%s/%s", user.Name, packageName, packageVersion))
+		resp = MakeRequest(t, req, http.StatusOK)
+		assert.Nil(t, DecodeJSON(t, resp, &api.Package{}).Repository)
 
 		assert.NoError(t, packages_model.UnlinkRepositoryFromAllPackages(t.Context(), privateRepoID))
 	})
@@ -482,13 +488,13 @@ func TestPackageAccess(t *testing.T) {
 			{admin, http.StatusOK},
 			{inactive, http.StatusOK},
 			{user, http.StatusOK},
-			{limitedUser, http.StatusForbidden},
-			{privateUser, http.StatusForbidden},
-			{privateOrgMember, http.StatusForbidden},
-			{limitedOrgMember, http.StatusForbidden},
+			{limitedUser, http.StatusUnauthorized},
+			{privateUser, http.StatusUnauthorized},
+			{privateOrgMember, http.StatusUnauthorized},
+			{limitedOrgMember, http.StatusUnauthorized},
 			{publicOrgMember, http.StatusOK},
-			{privateOrgNoMember, http.StatusForbidden},
-			{limitedOrgNoMember, http.StatusForbidden},
+			{privateOrgNoMember, http.StatusUnauthorized},
+			{limitedOrgNoMember, http.StatusUnauthorized},
 			{publicOrgNoMember, http.StatusOK},
 		} {
 			req := NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name)

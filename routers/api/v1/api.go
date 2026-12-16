@@ -243,10 +243,14 @@ func doerNeedTwoFactorAuth(ctx gocontext.Context, doer *user_model.User) (bool, 
 
 func reqPackageAccess(accessMode perm.AccessMode) func(ctx *context.APIContext) {
 	return func(ctx *context.APIContext) {
-		if ctx.Package.AccessMode < accessMode {
-			ctx.APIError(http.StatusForbidden, "user should have specific permission or be a site admin")
+		if ctx.Package.AccessMode >= accessMode {
 			return
 		}
+		if !ctx.IsSigned {
+			ctx.APIError(http.StatusUnauthorized, "token is required")
+			return
+		}
+		ctx.APIError(http.StatusForbidden, "user should have specific permission or be a site admin")
 	}
 }
 
