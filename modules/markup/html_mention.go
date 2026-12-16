@@ -9,15 +9,12 @@ import (
 	"strings"
 
 	"gitea.dev/modules/references"
-	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/util"
 
 	"golang.org/x/net/html"
 )
 
-// maxMentionLookups is how many distinct usernames are looked up per request, each one is a database query.
-// 500 allows 100 comments to mention five new users each, further mentions are not linked.
-const maxMentionLookups = 500
+var maxMentionLookups = 500 // Allow 100 comments to mention five new users each.
 
 type mentionLookupsKey struct{}
 
@@ -26,15 +23,7 @@ func isUsernameMentionable(ctx *RenderContext, username string) bool {
 		return false
 	}
 	if ctx.mentionLookups == nil {
-		ctx.mentionLookups = make(map[string]bool)
-		// a page renders its comments one after another, they share the lookups of the request
-		if store := reqctx.GetRequestDataStore(ctx); store != nil {
-			if shared, ok := store.GetContextValue(mentionLookupsKey{}).(map[string]bool); ok {
-				ctx.mentionLookups = shared
-			} else {
-				store.SetContextValue(mentionLookupsKey{}, ctx.mentionLookups)
-			}
-		}
+		ctx.mentionLookups = RequestLookupCache[string](ctx, mentionLookupsKey{})
 	}
 	lowerName := strings.ToLower(username)
 	mentionable, ok := ctx.mentionLookups[lowerName]

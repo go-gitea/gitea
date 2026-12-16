@@ -6,7 +6,6 @@ package issues
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"gitea.dev/models/db"
 	access_model "gitea.dev/models/perm/access"
@@ -15,14 +14,11 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/references"
-	"gitea.dev/modules/util"
 
 	"xorm.io/builder"
 )
 
-// MaxCrossReferenceLookups is how many distinct references of one issue, comment or commit message are looked up, the rest are ignored.
-// GitLab checks at most 150 references per save as well. It is a variable for tests.
-var MaxCrossReferenceLookups = 150
+var MaxCrossReferenceLookups = 150 // Match GitLab's limit on cross-reference checks per save.
 
 type crossReference struct {
 	Issue  *Issue
@@ -148,13 +144,10 @@ func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferen
 	)
 
 	refs := append(references.FindAllIssueReferences(plaincontent), references.FindAllIssueReferencesMarkdown(mdcontent)...)
-	// keyword references first, the lookup limit must only cut plain mentions
-	slices.SortStableFunc(refs, func(a, b references.IssueReference) int {
-		return util.Iif(a.Action == references.XRefActionNone, 1, 0) - util.Iif(b.Action == references.XRefActionNone, 1, 0)
-	})
+	references.PrioritizeActions(refs)
 	lookups := make(map[references.IssueReference]crossReference)
 	for _, ref := range refs {
-		ref.TimeLog = ""
+		ref = ref.LookupKey()
 		if xref, ok := lookups[ref]; ok {
 			if xref.Issue != nil {
 				xreflist = ctx.OrigIssue.updateCrossReferenceList(xreflist, &xref)
@@ -185,11 +178,9 @@ func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferen
 			return nil, err
 		}
 		if refIssue != nil {
-			lookups[ref] = crossReference{Issue: refIssue, Action: refAction}
-			xreflist = ctx.OrigIssue.updateCrossReferenceList(xreflist, &crossReference{
-				Issue:  refIssue,
-				Action: refAction,
-			})
+			xref := crossReference{Issue: refIssue, Action: refAction}
+			lookups[ref] = xref
+			xreflist = ctx.OrigIssue.updateCrossReferenceList(xreflist, &xref)
 		}
 	}
 

@@ -26,7 +26,7 @@ func TestXRef_AddCrossReferences(t *testing.T) {
 	itarget := testCreateIssue(t, 1, 2, "title1", "content1", false)
 
 	// PR to close issue #1
-	content := fmt.Sprintf("content2, closes #%d, fixes #2", itarget.Index)
+	content := fmt.Sprintf("closes #%[1]d, reopens #%[1]d, closes #%[1]d, fixes #2", itarget.Index)
 	pr := testCreateIssue(t, 1, 2, "title2", content, true)
 	ref := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: itarget.ID, RefIssueID: pr.ID, RefCommentID: 0})
 	assert.Equal(t, issues_model.CommentTypePullRef, ref.Type)
@@ -49,18 +49,15 @@ func TestXRef_AddCrossReferences(t *testing.T) {
 	assert.Equal(t, references.XRefActionNone, ref.RefAction)
 
 	t.Run("LookupLimit", func(t *testing.T) {
-		defer test.MockVariableValue(&issues_model.MaxCrossReferenceLookups, 2)()
-		c.Content = fmt.Sprintf("#1 @1m #1 @2m #2 #3 closes #%d", itarget.Index)
+		defer test.MockVariableValue(&issues_model.MaxCrossReferenceLookups, 3)()
+		c.Content = fmt.Sprintf("#999 @1m #999 @2m #1 #2 #3 closes #%d", itarget.Index)
 		assert.NoError(t, issues_model.UpdateComment(t.Context(), c, c.ContentVersion, c.Poster))
 		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: reopenRefID, RefAction: references.XRefActionNeutered})
 		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: itarget.ID, RefCommentID: c.ID, RefAction: references.XRefActionCloses})
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: 1, RefCommentID: c.ID})
 		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: ref.ID, RefAction: references.XRefActionNeutered})
 		unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: 3, RefCommentID: c.ID})
 	})
-
-	c = testCreateComment(t, 2, pr.ID, fmt.Sprintf("closes #%[1]d, reopens #%[1]d, closes #%[1]d", itarget.Index))
-	ref = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: itarget.ID, RefIssueID: pr.ID, RefCommentID: c.ID})
-	assert.Equal(t, references.XRefActionCloses, ref.RefAction)
 
 	// Issue mentioning issue #1
 	content = fmt.Sprintf("content3, mentions #%d", itarget.Index)

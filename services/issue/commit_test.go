@@ -69,10 +69,15 @@ func TestUpdateIssuesCommit(t *testing.T) {
 	unittest.CheckConsistencyFor(t, &activities_model.Action{})
 
 	t.Run("LookupLimit", func(t *testing.T) {
-		defer test.MockVariableValue(&issues_model.MaxCrossReferenceLookups, 1)()
-		require.NoError(t, UpdateIssuesCommit(t.Context(), user, repo, []*repository.PushCommit{{Sha1: "bcdef0", Message: "#1 #1 #2"}}, repo.DefaultBranch))
+		defer test.MockVariableValue(&issues_model.MaxCrossReferenceLookups, 2)()
+		require.NoError(t, UpdateIssuesCommit(t.Context(), user, repo, []*repository.PushCommit{
+			{Sha1: "bcdef0", Message: "#3 #2 closes #1"},
+			{Sha1: "bcdef1", Message: "#1 @1m #1 @2m #2"},
+		}, repo.DefaultBranch))
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1}, "is_closed=1")
 		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, CommitSHA: "bcdef0", IssueID: 1})
 		unittest.AssertNotExistsBean(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, CommitSHA: "bcdef0", IssueID: 2})
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, CommitSHA: "bcdef1", IssueID: 2})
 	})
 
 	// Test that push to a non-default branch closes no issue.

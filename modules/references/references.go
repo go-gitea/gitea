@@ -75,9 +75,7 @@ var (
 	}
 )
 
-// maxIssueReferences is how many issue references are taken from one text, the rest are ignored.
-// 1000 allows a squash message of 50 commits with 20 references each.
-const maxIssueReferences = 1000
+const maxIssueReferences = 1000 // Allow a squash message of 50 commits with 20 references each.
 
 // XRefAction represents the kind of effect a cross reference has once is resolved
 type XRefAction int64
@@ -105,6 +103,17 @@ type IssueReference struct {
 	IsPull  bool
 	Action  XRefAction
 	TimeLog string
+}
+
+func (ref IssueReference) LookupKey() IssueReference {
+	ref.TimeLog = ""
+	return ref
+}
+
+func PrioritizeActions(refs []IssueReference) {
+	slices.SortStableFunc(refs, func(a, b IssueReference) int {
+		return util.Iif(a.Action == XRefActionNone, 1, 0) - util.Iif(b.Action == XRefActionNone, 1, 0)
+	})
 }
 
 // RenderizableReference contains an unverified cross-reference to with rendering information
@@ -289,7 +298,7 @@ func convertFullHTMLReferencesToShortRefs(re *regexp.Regexp, contentBytes *[]byt
 	// !123456789
 
 	pos := 0
-	for range maxIssueReferences { // each rewrite moves the rest of the content, and more references aren't used anyway
+	for range maxIssueReferences + 1 { // Include the first omitted URL so the time log scan knows where to stop.
 		// re looks for something like: (\s|^|\(|\[)https://ourgitea.com/git/(owner/repo)/(issues)/(123456789)(?:\s|$|\)|\]|[:;,.?!]\s|[:;,.?!]$)
 		match := re.FindSubmatchIndex((*contentBytes)[pos:])
 		if match == nil {
@@ -484,7 +493,6 @@ func (f *RenderizableReferenceFinder) FindRegexp(content string, start int, patt
 	return &RenderizableReference{
 		Issue:       content[issueStart:issueEnd],
 		RefLocation: &RefSpan{Start: match[0] - start, End: match[1] - start},
-		IsPull:      false,
 	}
 }
 
@@ -499,7 +507,6 @@ func (f *RenderizableReferenceFinder) FindAlphanumeric(content string, start int
 	return &RenderizableReference{
 		Issue:       content[match[2]:match[3]],
 		RefLocation: &RefSpan{Start: match[2] - start, End: match[3] - start},
-		IsPull:      false,
 	}
 }
 
@@ -513,8 +520,12 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 	// from the second reference will be "eaten" by the first one:
 	// ...\s#ref1\s#ref2\s...	--> ...`\s#ref1\s`, (not) `#ref2,\s...`
 	for _, pattern := range []*regexp.Regexp{globalVars().issueNumericPattern, globalVars().crossReferenceIssueNumericPattern} {
-		for match := findValidReferenceIndex(pattern, content, 0); match != nil && len(ret) <= maxIssueReferences; match = findValidReferenceIndex(pattern, content, match[3]) {
+		for match := findValidReferenceIndex(pattern, content, 0); match != nil; match = findValidReferenceIndex(pattern, content, match[3]) {
 			if ref := getCrossReference(content, match[2], match[3], false, false); ref != nil {
+				if len(ret) == maxIssueReferences {
+					content = content[:match[2]] // An omitted issue's time must not go to an earlier issue.
+					break
+				}
 				ret = append(ret, ref)
 			}
 		}
@@ -522,7 +533,7 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 
 	localhost := getGiteaHostName()
 	for _, link := range links {
-		if len(ret) > maxIssueReferences {
+		if len(ret) == maxIssueReferences {
 			break
 		}
 		if u, err := url.Parse(link); err == nil {
@@ -574,6 +585,7 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 	if len(ret) == 0 {
 		return ret
 	}
+
 	pos := 0
 
 	for {
@@ -602,7 +614,7 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 		}
 	}
 
-	return ret[:min(len(ret), maxIssueReferences)]
+	return ret
 }
 
 func getCrossReference(content []byte, start, end int, fromLink, prOnly bool) *rawReference {

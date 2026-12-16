@@ -138,10 +138,12 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 		var refRepo *repo_model.Repository
 		var refIssue *issues_model.Issue
 		var err error
+		refs := references.FindAllIssueReferences(c.Message)
+		references.PrioritizeActions(refs)
 		seenRefs := make(container.Set[references.IssueReference])
-		for _, ref := range references.FindAllIssueReferences(c.Message) {
-			if !seenRefs.Add(ref) {
-				continue // a repeated reference costs no further queries
+		for _, ref := range refs {
+			if !seenRefs.Add(ref.LookupKey()) {
+				continue
 			}
 			if len(seenRefs) > issues_model.MaxCrossReferenceLookups {
 				break

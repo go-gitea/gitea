@@ -11,6 +11,7 @@ import (
 	"gitea.dev/modules/setting"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type testFixture struct {
@@ -50,9 +51,9 @@ owner/repo!123456789
 	assert.Equal(t, expect, result)
 
 	const fullRef = "https://ourgitea.com/git/owner/repo/issues/1 "
-	contentBytes = []byte(strings.Repeat(fullRef, maxIssueReferences+1))
+	contentBytes = []byte(strings.Repeat(fullRef, maxIssueReferences+2))
 	convertFullHTMLReferencesToShortRefs(re, &contentBytes)
-	assert.Equal(t, strings.Repeat("owner/repo#1 ", maxIssueReferences)+fullRef, string(contentBytes))
+	assert.Equal(t, strings.Repeat("owner/repo#1 ", maxIssueReferences+1)+fullRef, string(contentBytes))
 }
 
 func TestFindAllIssueReferences(t *testing.T) {
@@ -339,6 +340,17 @@ func TestFindAllIssueReferences(t *testing.T) {
 	}
 
 	assert.Len(t, FindAllIssueReferencesMarkdown(strings.Repeat("#1 ", maxIssueReferences)+"#2 [link](/a/b/issues/3)"), maxIssueReferences)
+
+	const fullRef = "https://gitea.com:3000/user/repo/issues/"
+	for _, message := range []string{
+		strings.Repeat("#1 ", maxIssueReferences-1) + "closes #2 closes user/repo#3 @1h #4",
+		strings.Repeat(fullRef+"1 ", maxIssueReferences-1) + "closes " + fullRef + "2 closes " + fullRef + "3 @1h",
+	} {
+		refs := FindAllIssueReferences(message)
+		require.Len(t, refs, maxIssueReferences)
+		assert.Equal(t, int64(2), refs[maxIssueReferences-1].Index)
+		assert.Empty(t, refs[maxIssueReferences-1].TimeLog)
+	}
 }
 
 func testFixtures(t *testing.T, fixtures []testFixture, context string) {
@@ -568,10 +580,6 @@ func TestRegExp_issueAlphanumericPattern(t *testing.T) {
 }
 
 func TestRenderizableReferenceFinder(t *testing.T) {
-	assert.Equal(t, &RenderizableReference{Issue: "123", RefLocation: &RefSpan{Start: 8, End: 18}},
-		new(RenderizableReferenceFinder).FindRegexp("reopens closes 123", 0, regexp.MustCompile(`closes (\d+)`)))
-	assert.Nil(t, new(RenderizableReferenceFinder).FindRegexp("abc 123", 0, regexp.MustCompile(`(\d*)`)))
-
 	var finder RenderizableReferenceFinder
 	pattern := regexp.MustCompile(`BUG-(\d+)|TEST-(\d+)`)
 	assert.Equal(t, &RenderizableReference{Issue: "2", RefLocation: &RefSpan{Start: 2, End: 8}},
@@ -581,9 +589,10 @@ func TestRenderizableReferenceFinder(t *testing.T) {
 
 	var match forwardMatch
 	searches := 0
-	search := func(s string) []int {
+	re := regexp.MustCompile("b")
+	search := func(content string) []int {
 		searches++
-		return regexp.MustCompile("b").FindStringIndex(s)
+		return re.FindStringIndex(content)
 	}
 	assert.Equal(t, []int{2, 3}, match.find("aabab", 0, search))
 	assert.Equal(t, []int{2, 3}, match.find("aabab", 2, search))

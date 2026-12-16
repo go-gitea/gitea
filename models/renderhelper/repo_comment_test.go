@@ -9,6 +9,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/markup/markdown"
+	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
@@ -21,7 +22,8 @@ func TestRepoComment(t *testing.T) {
 
 	t.Run("AutoLink", func(t *testing.T) {
 		defer test.MockVariableValue(&maxCommitIDChecks, 1)()
-		rctx := NewRenderContextRepoComment(t.Context(), repo1).WithMarkupType(markdown.MarkupName)
+		ctx := reqctx.NewRequestContextForTest(t)
+		rctx := NewRenderContextRepoComment(ctx, repo1).WithMarkupType(markdown.MarkupName)
 		rendered, err := testRenderString(rctx, `
 65f1bf27bc3bf70f64657658635e66094edbcb4d
 65f1bf27bc
@@ -37,6 +39,13 @@ func TestRepoComment(t *testing.T) {
 <a href="/user2/repo1/issues/1" class="ref-issue" rel="nofollow">#1</a><br/>
 <a href="/user2" class="user-mention" rel="nofollow">@user2</a></p>
 `, rendered)
+
+		repo2 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
+		rctx = NewRenderContextRepoComment(ctx, repo2).WithMarkupType(markdown.MarkupName)
+		const commits = "1032bbf17f 65f1bf27bc3bf70f64657658635e66094edbcb4d"
+		rendered, err = testRenderString(rctx, commits)
+		assert.NoError(t, err)
+		assert.Equal(t, "<p>"+commits+"</p>\n", rendered)
 	})
 
 	t.Run("AbsoluteAndRelative", func(t *testing.T) {

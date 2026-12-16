@@ -279,9 +279,10 @@ func testRenderIssueIndexPattern(t *testing.T, input, expected string, ctx *Rend
 }
 
 func TestRender_MentionLookups(t *testing.T) {
+	defer testModule.MockVariableValue(&maxMentionLookups, 2)()
 	lookups := 0
 	defer testModule.MockVariableValue(&DefaultRenderHelperFuncs, &RenderHelperFuncs{
-		IsUsernameMentionable: func(_ context.Context, username string) bool {
+		IsUsernameMentionable: func(_ctx context.Context, username string) bool {
 			lookups++
 			return !strings.EqualFold(username, "missing")
 		},
@@ -293,11 +294,7 @@ func TestRender_MentionLookups(t *testing.T) {
 	}
 
 	reqCtx := reqctx.NewRequestContextForTest(t)
-	var mentions strings.Builder
-	for i := range maxMentionLookups - 1 {
-		mentions.WriteString("@user" + strconv.Itoa(i) + " ")
-	}
-	render(reqCtx, mentions.String()+"@missing")
+	render(reqCtx, "@user1 @User1 @missing")
 	assert.Equal(t, maxMentionLookups, lookups)
 	assert.Equal(t, "@Missing "+link("/User1", "user-mention", "@User1")+" @another", render(reqCtx, "@Missing @User1 @another"))
 	assert.Equal(t, maxMentionLookups, lookups)

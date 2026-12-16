@@ -20,6 +20,7 @@ import (
 	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/panicx"
 	"gitea.dev/modules/public"
+	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/typesniffer"
 	"gitea.dev/modules/util"
@@ -102,7 +103,19 @@ type RenderContext struct {
 	RenderOptions  RenderOptions
 	RenderInternal internal.RenderInternal
 
-	mentionLookups map[string]bool // see isUsernameMentionable
+	mentionLookups map[string]bool
+}
+
+// RequestLookupCache shares results across renders of one request and falls back to a local map outside requests.
+func RequestLookupCache[K comparable](ctx context.Context, key any) map[K]bool {
+	if cache, ok := ctx.Value(key).(map[K]bool); ok {
+		return cache
+	}
+	cache := make(map[K]bool)
+	if store := reqctx.GetRequestDataStore(ctx); store != nil {
+		store.SetContextValue(key, cache)
+	}
+	return cache
 }
 
 func (ctx *RenderContext) Deadline() (deadline time.Time, ok bool) {
