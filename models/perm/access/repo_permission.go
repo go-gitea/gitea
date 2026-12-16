@@ -168,10 +168,10 @@ func (p *Permission) CanWriteIssuesOrPulls(isPull bool) bool {
 	return p.CanWrite(unit.TypeIssues)
 }
 
-// CanActAsAuthor returns true if the doer may use the rights of the author of an issue, a pull request or its content.
+// CanActAsAuthorOf returns true if the doer is the author and may use the author's rights on an issue, a pull request or its content.
 // System users are shared, every Actions job is the same user, so their ID proves no authorship and they need write access.
-func (p *Permission) CanActAsAuthor(doer *user_model.User, isPull bool) bool {
-	return doer.ID > 0 || p.CanWriteIssuesOrPulls(isPull)
+func (p *Permission) CanActAsAuthorOf(doer *user_model.User, authorID int64, isPull bool) bool {
+	return doer.ID == authorID && (doer.ID > 0 || p.CanWriteIssuesOrPulls(isPull))
 }
 
 func (p *Permission) ReadableUnitTypes() []unit.Type {

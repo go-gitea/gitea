@@ -441,7 +441,7 @@ func DeletePullReview(ctx *context.APIContext) {
 		ctx.APIErrorNotFound()
 		return
 	}
-	if !ctx.Doer.IsAdmin && (ctx.Doer.ID != review.ReviewerID || !ctx.Repo.Permission.CanActAsAuthor(ctx.Doer, pr.Issue.IsPull)) {
+	if !ctx.Doer.IsAdmin && !ctx.Repo.Permission.CanActAsAuthorOf(ctx.Doer, review.ReviewerID, pr.Issue.IsPull) {
 		ctx.APIError(http.StatusForbidden, "no permission to delete comment")
 		return
 	}

@@ -294,7 +294,7 @@ func (r *Repository) CanUseTimetracker(ctx context.Context, issue *issues_model.
 	// 2. Is the user a contributor, admin, poster or assignee and do the repository policies require this?
 	isAssigned, _ := issues_model.IsUserAssignedToIssue(ctx, issue, user.ID)
 	return r.Repository.IsTimetrackerEnabled(ctx) && (!r.Repository.AllowOnlyContributorsToTrackTime(ctx) ||
-		r.Permission.CanWriteIssuesOrPulls(issue.IsPull) || (issue.IsPoster(user.ID) && r.Permission.CanActAsAuthor(user, issue.IsPull)) || isAssigned)
+		r.Permission.CanWriteIssuesOrPulls(issue.IsPull) || issue.CanActAsPoster(user, r.Permission) || isAssigned)
 }
 
 // CanCreateIssueDependencies returns whether or not a user can create dependencies.

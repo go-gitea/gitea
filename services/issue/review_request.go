@@ -100,7 +100,7 @@ func isValidReviewRequest(ctx context.Context, reviewer, doer *user_model.User, 
 			return nil
 		}
 
-		if issue.IsPoster(doer.ID) && permDoer.CanActAsAuthor(doer, issue.IsPull) && lastReview != nil && lastReview.Type != issues_model.ReviewTypeRequest {
+		if issue.CanActAsPoster(doer, *permDoer) && lastReview != nil && lastReview.Type != issues_model.ReviewTypeRequest {
 			return nil
 		}
 
@@ -253,7 +253,7 @@ func CanDoerChangeReviewRequests(ctx context.Context, doer *user_model.User, doe
 		return false
 	}
 	// The poster of the PR can change the reviewers
-	if doer.ID == posterID && doerPerm.CanActAsAuthor(doer, true) {
+	if doerPerm.CanActAsAuthorOf(doer, posterID, true) {
 		return true
 	}
 

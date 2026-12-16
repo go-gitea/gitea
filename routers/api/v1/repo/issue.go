@@ -674,8 +674,7 @@ func EditIssue(ctx *context.APIContext) {
 		return
 	}
 
-	isAuthor := issue.IsPoster(ctx.Doer.ID) && ctx.Repo.Permission.CanActAsAuthor(ctx.Doer, issue.IsPull)
-	if !isAuthor && !canWrite {
+	if !issue.CanActAsPoster(ctx.Doer, ctx.Repo.Permission) && !canWrite {
 		ctx.Status(http.StatusForbidden)
 		return
 	}
