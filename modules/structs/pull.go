@@ -61,11 +61,11 @@ type PullRequest struct {
 	// The URL to download the patch file
 	PatchURL string `json:"patch_url"`
 
-	// Whether the pull request can be merged
+	// False for conflicts, drafts and pending or failed checks, see mergeable_state
 	Mergeable bool `json:"mergeable"`
-	// The merge check status of the pull request
-	// enum: ["merged","checking","conflict","error","empty","no_conflict"]
-	MergeCheckStatus string `json:"merge_check_status"`
+	// Only returned for a single pull request
+	// enum: ["clean","dirty","blocked","unknown"]
+	MergeableState string `json:"mergeable_state,omitempty"`
 	// The scheduled auto merge, null if the pull request is not scheduled to auto merge
 	AutoMerge *PullRequestAutoMerge `json:"auto_merge"`
 	// Whether the pull request has been merged

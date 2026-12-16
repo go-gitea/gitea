@@ -16,7 +16,6 @@ import (
 	"gitea.dev/modules/structs"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestPullRequest_APIFormat(t *testing.T) {
@@ -68,44 +67,4 @@ func TestPullRequest_APIFormat(t *testing.T) {
 	apiPullRequests, err = ToAPIPullRequests(t.Context(), pr.BaseRepo, access_model.PermissionNoAccess(), []*issues_model.PullRequest{pr}, nil)
 	assert.NoError(t, err)
 	assert.Equal(t, expected, apiPullRequests[0].AutoMerge)
-}
-
-func TestPullRequestMergeCheckStatus(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
-	require.NoError(t, pr.LoadIssue(t.Context()))
-	require.NoError(t, pr.LoadAttributes(t.Context()))
-
-	for _, tc := range []struct {
-		name     string
-		status   issues_model.PullRequestStatus
-		merged   bool
-		expected string
-	}{
-		{name: "checking", status: issues_model.PullRequestStatusChecking, expected: "checking"},
-		{name: "conflict", status: issues_model.PullRequestStatusConflict, expected: "conflict"},
-		{name: "error", status: issues_model.PullRequestStatusError, expected: "error"},
-		{name: "unrelated", status: issues_model.PullRequestStatusUnrelated, expected: "error"},
-		{name: "empty", status: issues_model.PullRequestStatusEmpty, expected: "empty"},
-		{name: "ancestor", status: issues_model.PullRequestStatusAncestor, expected: "empty"},
-		{name: "mergeable", status: issues_model.PullRequestStatusMergeable, expected: "no_conflict"},
-		{name: "merged overrides status", status: issues_model.PullRequestStatusConflict, merged: true, expected: "merged"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			pr.Status = tc.status
-			pr.HasMerged = tc.merged
-			apiPull := ToAPIPullRequest(t.Context(), pr, nil)
-			require.NotNil(t, apiPull)
-			assert.Equal(t, tc.expected, apiPull.MergeCheckStatus)
-
-			apiPulls, err := ToAPIPullRequests(t.Context(), pr.BaseRepo, access_model.PermissionNoAccess(), []*issues_model.PullRequest{pr}, nil)
-			require.NoError(t, err)
-			require.Len(t, apiPulls, 1)
-			assert.Equal(t, tc.expected, apiPulls[0].MergeCheckStatus)
-
-			payloadPull := ToPayloadPullRequest(t.Context(), pr, nil)
-			require.NotNil(t, payloadPull)
-			assert.Equal(t, tc.expected, payloadPull.MergeCheckStatus)
-		})
-	}
 }

@@ -48,26 +48,6 @@ func doerRepoPermission(ctx context.Context, repo *repo_model.Repository, doer *
 	return repoPerm
 }
 
-func toAPIMergeCheckStatus(pr *issues_model.PullRequest) string {
-	if pr.HasMerged {
-		return "merged"
-	}
-	switch pr.Status {
-	case issues_model.PullRequestStatusChecking:
-		return "checking"
-	case issues_model.PullRequestStatusConflict:
-		return "conflict"
-	case issues_model.PullRequestStatusError, issues_model.PullRequestStatusUnrelated:
-		return "error"
-	case issues_model.PullRequestStatusEmpty, issues_model.PullRequestStatusAncestor:
-		return "empty"
-	case issues_model.PullRequestStatusMergeable:
-		return "no_conflict"
-	default:
-		return "checking"
-	}
-}
-
 // ToAPIPullRequest hides a head repository the doer cannot see
 func ToAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User) *api.PullRequest {
 	return toAPIPullRequest(ctx, pr, doer, false)
@@ -113,33 +93,32 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 	repoUserPerm := doerRepoPermission(ctx, pr.BaseRepo, doer)
 
 	apiPullRequest := &api.PullRequest{
-		ID:               pr.ID,
-		URL:              pr.Issue.HTMLURL(ctx),
-		Index:            pr.Index,
-		Poster:           apiIssue.Poster,
-		Title:            apiIssue.Title,
-		Body:             apiIssue.Body,
-		Labels:           apiIssue.Labels,
-		Milestone:        apiIssue.Milestone,
-		Assignee:         apiIssue.Assignee,
-		Assignees:        util.SliceNilAsEmpty(apiIssue.Assignees),
-		State:            apiIssue.State,
-		Draft:            pr.IsWorkInProgress(ctx),
-		IsLocked:         apiIssue.IsLocked,
-		Comments:         apiIssue.Comments,
-		ReviewComments:   pr.GetReviewCommentsCount(ctx),
-		HTMLURL:          pr.Issue.HTMLURL(ctx),
-		DiffURL:          pr.Issue.DiffURL(),
-		PatchURL:         pr.Issue.PatchURL(),
-		HasMerged:        pr.HasMerged,
-		MergeBase:        pr.MergeBase,
-		Mergeable:        pr.Mergeable(ctx),
-		MergeCheckStatus: toAPIMergeCheckStatus(pr),
-		Deadline:         apiIssue.Deadline,
-		Created:          pr.Issue.CreatedUnix.AsTimePtr(),
-		Updated:          pr.Issue.UpdatedUnix.AsTimePtr(),
-		PinOrder:         util.Iif(apiIssue.PinOrder == -1, 0, apiIssue.PinOrder),
-		ContentVersion:   apiIssue.ContentVersion,
+		ID:             pr.ID,
+		URL:            pr.Issue.HTMLURL(ctx),
+		Index:          pr.Index,
+		Poster:         apiIssue.Poster,
+		Title:          apiIssue.Title,
+		Body:           apiIssue.Body,
+		Labels:         apiIssue.Labels,
+		Milestone:      apiIssue.Milestone,
+		Assignee:       apiIssue.Assignee,
+		Assignees:      util.SliceNilAsEmpty(apiIssue.Assignees),
+		State:          apiIssue.State,
+		Draft:          pr.IsWorkInProgress(ctx),
+		IsLocked:       apiIssue.IsLocked,
+		Comments:       apiIssue.Comments,
+		ReviewComments: pr.GetReviewCommentsCount(ctx),
+		HTMLURL:        pr.Issue.HTMLURL(ctx),
+		DiffURL:        pr.Issue.DiffURL(),
+		PatchURL:       pr.Issue.PatchURL(),
+		HasMerged:      pr.HasMerged,
+		MergeBase:      pr.MergeBase,
+		Mergeable:      pr.Mergeable(ctx),
+		Deadline:       apiIssue.Deadline,
+		Created:        pr.Issue.CreatedUnix.AsTimePtr(),
+		Updated:        pr.Issue.UpdatedUnix.AsTimePtr(),
+		PinOrder:       util.Iif(apiIssue.PinOrder == -1, 0, apiIssue.PinOrder),
+		ContentVersion: apiIssue.ContentVersion,
 
 		// output "[]" rather than null to align to github outputs
 		RequestedReviewers:      []*api.User{},
@@ -399,33 +378,32 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 		apiIssue := ToAPIIssue(ctx, doer, pr.Issue)
 
 		apiPullRequest := &api.PullRequest{
-			ID:               pr.ID,
-			URL:              pr.Issue.HTMLURL(ctx),
-			Index:            pr.Index,
-			Poster:           apiIssue.Poster,
-			Title:            apiIssue.Title,
-			Body:             apiIssue.Body,
-			Labels:           apiIssue.Labels,
-			Milestone:        apiIssue.Milestone,
-			Assignee:         apiIssue.Assignee,
-			Assignees:        apiIssue.Assignees,
-			State:            apiIssue.State,
-			Draft:            pr.IsWorkInProgress(ctx),
-			IsLocked:         apiIssue.IsLocked,
-			Comments:         apiIssue.Comments,
-			ReviewComments:   reviewCounts[pr.IssueID],
-			HTMLURL:          pr.Issue.HTMLURL(ctx),
-			DiffURL:          pr.Issue.DiffURL(),
-			PatchURL:         pr.Issue.PatchURL(),
-			HasMerged:        pr.HasMerged,
-			MergeBase:        pr.MergeBase,
-			Mergeable:        pr.Mergeable(ctx),
-			MergeCheckStatus: toAPIMergeCheckStatus(pr),
-			Deadline:         apiIssue.Deadline,
-			Created:          pr.Issue.CreatedUnix.AsTimePtr(),
-			Updated:          pr.Issue.UpdatedUnix.AsTimePtr(),
-			PinOrder:         util.Iif(apiIssue.PinOrder == -1, 0, apiIssue.PinOrder),
-			ContentVersion:   apiIssue.ContentVersion,
+			ID:             pr.ID,
+			URL:            pr.Issue.HTMLURL(ctx),
+			Index:          pr.Index,
+			Poster:         apiIssue.Poster,
+			Title:          apiIssue.Title,
+			Body:           apiIssue.Body,
+			Labels:         apiIssue.Labels,
+			Milestone:      apiIssue.Milestone,
+			Assignee:       apiIssue.Assignee,
+			Assignees:      apiIssue.Assignees,
+			State:          apiIssue.State,
+			Draft:          pr.IsWorkInProgress(ctx),
+			IsLocked:       apiIssue.IsLocked,
+			Comments:       apiIssue.Comments,
+			ReviewComments: reviewCounts[pr.IssueID],
+			HTMLURL:        pr.Issue.HTMLURL(ctx),
+			DiffURL:        pr.Issue.DiffURL(),
+			PatchURL:       pr.Issue.PatchURL(),
+			HasMerged:      pr.HasMerged,
+			MergeBase:      pr.MergeBase,
+			Mergeable:      pr.Mergeable(ctx),
+			Deadline:       apiIssue.Deadline,
+			Created:        pr.Issue.CreatedUnix.AsTimePtr(),
+			Updated:        pr.Issue.UpdatedUnix.AsTimePtr(),
+			PinOrder:       util.Iif(apiIssue.PinOrder == -1, 0, apiIssue.PinOrder),
+			ContentVersion: apiIssue.ContentVersion,
 
 			AllowMaintainerEdit: pr.AllowMaintainerEdit,
 

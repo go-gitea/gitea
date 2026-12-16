@@ -33169,28 +33169,26 @@
           "type": "string",
           "x-go-name": "MergeBase"
         },
-        "merge_check_status": {
-          "description": "The merge check status of the pull request",
-          "type": "string",
-          "enum": [
-            "merged",
-            "checking",
-            "conflict",
-            "error",
-            "empty",
-            "no_conflict"
-          ],
-          "x-go-name": "MergeCheckStatus"
-        },
         "merge_commit_sha": {
           "description": "The SHA of the merge commit",
           "type": "string",
           "x-go-name": "MergedCommitID"
         },
         "mergeable": {
-          "description": "Whether the pull request can be merged",
+          "description": "False for conflicts, drafts and pending or failed checks, see mergeable_state",
           "type": "boolean",
           "x-go-name": "Mergeable"
+        },
+        "mergeable_state": {
+          "description": "Only returned for a single pull request",
+          "type": "string",
+          "enum": [
+            "clean",
+            "dirty",
+            "blocked",
+            "unknown"
+          ],
+          "x-go-name": "MergeableState"
         },
         "merged": {
           "description": "Whether the pull request has been merged",
