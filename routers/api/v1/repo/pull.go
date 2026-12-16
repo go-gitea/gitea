@@ -603,7 +603,8 @@ func EditPullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if !issue.IsPoster(ctx.Doer.ID) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
+	isAuthor := issue.IsPoster(ctx.Doer.ID) && ctx.Repo.Permission.CanActAsAuthor(ctx.Doer, issue.IsPull)
+	if !isAuthor && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
 		ctx.Status(http.StatusForbidden)
 		return
 	}

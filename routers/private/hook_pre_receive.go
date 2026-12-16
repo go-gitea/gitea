@@ -70,7 +70,7 @@ func assertCanCreatePullRequest(ctx *gitea_context.PrivateContext, opts *private
 		ctx.PrivateUserErrorf(http.StatusForbidden, "%s", util.Iif(canReadPullRequests, "Pull requests are not supported on the wiki.", "User permission denied for creating pull-request."))
 		return false
 	}
-	if ctx.Doer.ID <= 0 && !perm.CanWrite(unit.TypeCode) && !perm.CanWrite(unit.TypePullRequests) {
+	if !perm.CanActAsAuthor(ctx.Doer, true) && !perm.CanWrite(unit.TypeCode) { // a push updates the pusher's pull request of the same topic
 		ctx.PrivateUserErrorf(http.StatusForbidden, "User permission denied for writing to pull-request.")
 		return false
 	}

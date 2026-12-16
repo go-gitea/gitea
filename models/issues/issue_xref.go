@@ -231,7 +231,7 @@ func (issue *Issue) verifyReferencedIssue(stdCtx context.Context, ctx *crossRefe
 		// the poster of a new PR referencing an issue on the same repo: then the merger
 		// should be responsible for checking whether the reference should resolve.
 		if ref.Action != references.XRefActionNone &&
-			!refIssue.IsPoster(ctx.Doer.ID) &&
+			!(ctx.Doer.ID == refIssue.PosterID && perm.CanActAsAuthor(ctx.Doer, refIssue.IsPull)) &&
 			!perm.CanWriteIssuesOrPulls(refIssue.IsPull) &&
 			(refIssue.RepoID != ctx.OrigIssue.RepoID || ctx.OrigComment != nil) {
 			refAction = references.XRefActionNone

@@ -77,7 +77,7 @@ func isValidReviewRequest(ctx context.Context, reviewer, doer *user_model.User, 
 		return err
 	}
 
-	canDoerChangeReviewRequests := CanDoerChangeReviewRequests(ctx, doer, issue.Repo, issue.PosterID)
+	canDoerChangeReviewRequests := CanDoerChangeReviewRequests(ctx, doer, *permDoer, issue.Repo, issue.PosterID)
 
 	if isAdd {
 		if !permReviewer.CanAccessAny(perm.AccessModeRead, unit.TypePullRequests) {
@@ -100,7 +100,7 @@ func isValidReviewRequest(ctx context.Context, reviewer, doer *user_model.User, 
 			return nil
 		}
 
-		if issue.IsPoster(doer.ID) && lastReview != nil && lastReview.Type != issues_model.ReviewTypeRequest {
+		if issue.IsPoster(doer.ID) && permDoer.CanActAsAuthor(doer, issue.IsPull) && lastReview != nil && lastReview.Type != issues_model.ReviewTypeRequest {
 			return nil
 		}
 
@@ -140,7 +140,11 @@ func isValidTeamReviewRequest(ctx context.Context, reviewer *organization.Team, 
 		}
 	}
 
-	canDoerChangeReviewRequests := CanDoerChangeReviewRequests(ctx, doer, issue.Repo, issue.PosterID)
+	permDoer, err := access_model.GetDoerRepoPermission(ctx, issue.Repo, doer)
+	if err != nil {
+		return err
+	}
+	canDoerChangeReviewRequests := CanDoerChangeReviewRequests(ctx, doer, permDoer, issue.Repo, issue.PosterID)
 
 	if isAdd {
 		if issue.Repo.IsPrivate {
@@ -244,20 +248,13 @@ func teamReviewRequestNotify(ctx context.Context, issue *issues_model.Issue, doe
 }
 
 // CanDoerChangeReviewRequests returns if the doer can add/remove review requests of a PR
-func CanDoerChangeReviewRequests(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, posterID int64) bool {
+func CanDoerChangeReviewRequests(ctx context.Context, doer *user_model.User, doerPerm access_model.Permission, repo *repo_model.Repository, posterID int64) bool {
 	if repo.IsArchived {
 		return false
 	}
-	if doer.ID == posterID { // System user IDs are shared, so those users also need write access.
-		if doer.ID > 0 {
-			return true
-		}
-		doerPerm, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
-		if err != nil {
-			log.Error("GetDoerRepoPermission: %v", err)
-			return false
-		}
-		return doerPerm.CanWrite(unit.TypePullRequests)
+	// The poster of the PR can change the reviewers
+	if doer.ID == posterID && doerPerm.CanActAsAuthor(doer, true) {
+		return true
 	}
 
 	// The owner of the repo can change the reviewers

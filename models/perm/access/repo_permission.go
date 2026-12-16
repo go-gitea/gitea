@@ -168,8 +168,10 @@ func (p *Permission) CanWriteIssuesOrPulls(isPull bool) bool {
 	return p.CanWrite(unit.TypeIssues)
 }
 
-func (p *Permission) CanActAsOwner(doerID int64) bool {
-	return doerID > 0 || p.CanWrite(unit.TypePullRequests) // jobs share the Actions user and need write access
+// CanActAsAuthor returns true if the doer may use the rights of the author of an issue, a pull request or its content.
+// System users are shared, every Actions job is the same user, so their ID proves no authorship and they need write access.
+func (p *Permission) CanActAsAuthor(doer *user_model.User, isPull bool) bool {
+	return doer.ID > 0 || p.CanWriteIssuesOrPulls(isPull)
 }
 
 func (p *Permission) ReadableUnitTypes() []unit.Type {
@@ -281,7 +283,7 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 		return perm, errors.New("api GetActionsUserRepoPermission can only be called by the actions user")
 	}
 	if repo.OwnerID <= 0 {
-		return perm, nil
+		return perm, nil // a repository owned by a system user would be open to every job
 	}
 	task, err := actions_model.GetTaskByID(ctx, taskID)
 	if err != nil {
