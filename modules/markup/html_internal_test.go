@@ -326,6 +326,14 @@ func TestRender_FullIssueURLs(t *testing.T) {
 		"http://localhost:3000/testOrg/testOrgRepo/pulls/2/files")
 	test("http://localhost:3000/test-owner/test-repo/pulls/4",
 		`<a href="http://localhost:3000/test-owner/test-repo/pulls/4" class="ref-issue">#4</a>`)
+	test("http://localhost:3000/person/group/sub/repo/issues/4",
+		`<a href="http://localhost:3000/person/group/sub/repo/issues/4" class="ref-issue">person/repo#4</a>`)
+	test("http://localhost:3000/person/group/issues/issues/4",
+		`<a href="http://localhost:3000/person/group/issues/issues/4" class="ref-issue">person/issues#4</a>`)
+	test("http://localhost:3000/person/repo/src/branch/main/docs/issues/4",
+		"http://localhost:3000/person/repo/src/branch/main/docs/issues/4")
+	test("http://localhost:3000/test-owner/group/test-repo/issues/4",
+		`<a href="http://localhost:3000/test-owner/group/test-repo/issues/4" class="ref-issue">#4</a>`)
 
 	testWithMetas(numericMetas, "Reviewed-on: http://localhost:3000/someUser/someRepo/pulls/4",
 		`Reviewed-on: <a href="http://localhost:3000/someUser/someRepo/pulls/4" class="ref-issue">!4</a>`)

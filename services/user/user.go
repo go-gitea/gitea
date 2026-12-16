@@ -26,6 +26,7 @@ import (
 	"gitea.dev/services/agit"
 	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/audit"
+	"gitea.dev/services/namespace"
 	org_service "gitea.dev/services/org"
 	"gitea.dev/services/packages"
 	container_service "gitea.dev/services/packages/container"
@@ -122,6 +123,8 @@ func RenameUser(ctx context.Context, u *user_model.User, newUserName string, doe
 		}
 		return err
 	}
+	namespace.ForgetOwner(oldUserName)
+	namespace.ForgetOwner(newUserName)
 
 	recordNameChange(ctx, u, oldUserName)
 

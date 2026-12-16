@@ -6,6 +6,7 @@ package convert
 import (
 	"testing"
 
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -69,4 +70,28 @@ func TestPullRequest_APIFormat(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, expected, apiPullRequests[0].AutoMerge)
 	assert.Equal(t, "refs/pull/100000/head", apiPullRequests[0].Head.Ref)
+}
+
+func TestPullRequestFromGroupedForkPayload(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+	var prs []*issues_model.PullRequest
+	assert.NoError(t, db.GetEngine(t.Context()).Where("base_repo_id <> head_repo_id").Find(&prs))
+	assert.NotEmpty(t, prs)
+	pr := prs[0]
+	assert.NoError(t, pr.LoadAttributes(t.Context()))
+	assert.NoError(t, pr.LoadIssue(t.Context()))
+	assert.NoError(t, pr.LoadHeadRepo(t.Context()))
+	pr.HeadRepo.GroupID, pr.HeadRepo.GroupPath, pr.HeadRepo.IsPrivate = 7, "hidden/sub", true // a private fork in a private group
+
+	head := ToPayloadPullRequest(t.Context(), pr, nil).Head.Repository // a webhook payload keeps the head repository
+	if assert.NotNil(t, head) {
+		assert.Nil(t, head.Group, "readers of the base repository may not see the fork's groups")
+		assert.NotContains(t, head.HTMLURL, "hidden")
+	}
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: pr.HeadRepo.OwnerID})
+	head = ToPayloadPullRequest(t.Context(), pr, owner).Head.Repository // the poster sees the fork, the payload's readers may not
+	if assert.NotNil(t, head) {
+		assert.Nil(t, head.Group)
+	}
+	assert.NotContains(t, pr.GetHeadBranchLink(t.Context()), "hidden")
 }

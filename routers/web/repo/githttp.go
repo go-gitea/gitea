@@ -33,6 +33,7 @@ import (
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
+	"gitea.dev/services/namespace"
 	repo_service "gitea.dev/services/repository"
 
 	"github.com/go-chi/cors"
@@ -218,6 +219,11 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 		}
 
 		if isWiki { // you cannot send wiki operation before create the repository
+			ctx.PlainText(http.StatusNotFound, "Repository not found")
+			return nil
+		}
+
+		if namespace.MatchFromContext(ctx.Req.Context()) != nil { // push to create is not supported in groups
 			ctx.PlainText(http.StatusNotFound, "Repository not found")
 			return nil
 		}

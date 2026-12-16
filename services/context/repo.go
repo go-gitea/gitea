@@ -35,6 +35,7 @@ import (
 	"gitea.dev/modules/util"
 	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/issue"
+	"gitea.dev/services/namespace"
 
 	"github.com/editorconfig/editorconfig-core-go/v2"
 )
@@ -433,11 +434,16 @@ func EarlyResponseForGoGetMeta(ctx *Context) {
 	ctx.PlainText(http.StatusOK, htmlMeta)
 }
 
+// repoRequestPrefix returns the escaped "/owner/name" part of the request path, or "/owner/group/.../name" if it went through groups
+func repoRequestPrefix(ctx *Base) string {
+	if m := namespace.MatchFromContext(ctx.Req.Context()); m != nil && !m.IsGroup {
+		return m.Prefix
+	}
+	return "/" + url.PathEscape(ctx.PathParam("username")) + "/" + url.PathEscape(ctx.PathParam("reponame"))
+}
+
 // RedirectToRepo redirect to a differently-named repository
 func RedirectToRepo(ctx *Base, redirectRepoID int64) {
-	ownerName := ctx.PathParam("username")
-	previousRepoName := ctx.PathParam("reponame")
-
 	repo, err := repo_model.GetRepositoryByID(ctx, redirectRepoID)
 	if err != nil {
 		log.Error("GetRepositoryByID: %v", err)
@@ -445,10 +451,11 @@ func RedirectToRepo(ctx *Base, redirectRepoID int64) {
 		return
 	}
 
+	// the flat alias does not reveal the group names of a repository the requester may not be able to read
 	redirectPath := strings.Replace(
 		ctx.Req.URL.EscapedPath(),
-		url.PathEscape(ownerName)+"/"+url.PathEscape(previousRepoName),
-		url.PathEscape(repo.OwnerName)+"/"+url.PathEscape(repo.Name),
+		repoRequestPrefix(ctx),
+		"/"+url.PathEscape(repo.OwnerName)+"/"+url.PathEscape(repo.Name),
 		1,
 	)
 	if ctx.Req.URL.RawQuery != "" {
@@ -575,19 +582,34 @@ func repoAssignmentPrepareOwner(ctx *Context, data *repoAssignmentPrepareDataStr
 	ctx.Data["ContextUser"] = ctx.ContextUser
 }
 
+func canSeeRepo(ctx *Context, repoName string) bool {
+	repo, err := repo_model.GetRepositoryByOwnerAndName(ctx, ctx.Repo.Owner.Name, repoName)
+	if err != nil {
+		return false
+	}
+	perm, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
+	return err == nil && perm.HasAnyUnitAccessOrPublicAccess()
+}
+
 func repoAssignmentAutoRedirectWiki(ctx *Context, data *repoAssignmentPrepareDataStruct) {
-	userName, repoName := data.ownerName, data.repoName
+	repoName := data.repoName
 	// redirect link to wiki
 	if strings.HasSuffix(repoName, ".wiki") {
 		// ctx.Req.URL.Path does not have the preceding appSubURL - any redirect must have this added
 		// Now we happen to know that all of our paths are: /:username/:reponame/whatever_else
 		originalRepoName := ctx.PathParam("reponame")
 		redirectRepoName := strings.TrimSuffix(repoName, ".wiki")
+		if m := namespace.MatchFromContext(ctx.Req.Context()); m != nil && m.Private && !canSeeRepo(ctx, redirectRepoName) {
+			ctx.NotFound() // as for a missing group, else the redirect would tell that the repository is in the private group
+			return
+		}
 		redirectRepoName += originalRepoName[len(redirectRepoName)+5:]
+		prefix := repoRequestPrefix(ctx.Base)
+		parentPrefix := prefix[:strings.LastIndexByte(prefix, '/')]
 		redirectPath := strings.Replace(
 			ctx.Req.URL.EscapedPath(),
-			url.PathEscape(userName)+"/"+url.PathEscape(originalRepoName),
-			url.PathEscape(userName)+"/"+url.PathEscape(redirectRepoName)+"/wiki",
+			prefix,
+			parentPrefix+"/"+url.PathEscape(redirectRepoName)+"/wiki",
 			1,
 		)
 		if ctx.Req.URL.RawQuery != "" {
@@ -625,9 +647,41 @@ func repoAssignmentPrepareRepo(ctx *Context, data *repoAssignmentPrepareDataStru
 	data.repo = repo
 }
 
+// repoAssignmentRedirectToCanonical answers a web GET through a stale group path, or through groups the repository is not in,
+// with a redirect to the canonical path. It runs after the permission check, so the canonical path is not revealed to others.
+func repoAssignmentRedirectToCanonical(ctx *Context, data *repoAssignmentPrepareDataStruct) {
+	m := namespace.MatchFromContext(ctx.Req.Context())
+	if m == nil || !m.ViaRedirect && m.GroupID == data.repo.GroupID || ctx.Req.Method != http.MethodGet && ctx.Req.Method != http.MethodHead {
+		return
+	}
+	redirect := data.repo.Link()
+	if ext := path.Ext(m.Prefix); ext == ".rss" || ext == ".atom" { // the prefix ends with the repository name and its feed suffix
+		redirect += ext
+	}
+	redirect += strings.TrimPrefix(ctx.Req.URL.EscapedPath(), m.Prefix)
+	if ctx.Req.URL.RawQuery != "" {
+		redirect += "?" + ctx.Req.URL.RawQuery
+	}
+	ctx.Redirect(redirect, http.StatusTemporaryRedirect)
+}
+
+// repoLinkForRequest returns the canonical link for requests through the canonical path or the flat alias,
+// and the requested path otherwise, so that links relative to the current page keep working
+func repoLinkForRequest(ctx *Context, repo *repo_model.Repository) string {
+	m := namespace.MatchFromContext(ctx.Req.Context())
+	switch {
+	case m == nil:
+		return setting.AppSubURL + "/" + url.PathEscape(repo.OwnerName) + "/" + url.PathEscape(repo.Name)
+	case !m.ViaRedirect && m.GroupID == repo.GroupID:
+		return repo.Link()
+	default:
+		return setting.AppSubURL + m.Prefix
+	}
+}
+
 func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepareDataStruct) {
 	repo := data.repo
-	ctx.Repo.RepoLink = repo.Link()
+	ctx.Repo.RepoLink = repoLinkForRequest(ctx, repo)
 	ctx.Data["RepoLink"] = ctx.Repo.RepoLink
 	ctx.Data["FeedURL"] = ctx.Repo.RepoLink
 	ctx.Data["CloneButtonOriginLink"] = repo.CloneLink(ctx, ctx.Doer) // CloneButtonOriginLink may be rewritten to the WikiCloneLink by the router middleware
@@ -715,8 +769,8 @@ func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepare
 	}
 }
 
-func repoAssignmentIsHomeOrSettings(ctx *Context, data *repoAssignmentPrepareDataStruct) bool {
-	repoLink := data.repo.Link()
+func repoAssignmentIsHomeOrSettings(ctx *Context, _ *repoAssignmentPrepareDataStruct) bool {
+	repoLink := ctx.Repo.RepoLink
 	return ctx.Link == repoLink ||
 		strings.HasPrefix(ctx.Link+"/", repoLink+"/settings/") ||
 		ctx.Link == repoLink+"/-/migrate/status"
@@ -829,6 +883,7 @@ func RepoAssignment(ctx *Context) {
 		repoAssignmentAutoRedirectWiki,
 		repoAssignmentPrepareRepo,
 		repoAssignmentLegacy,
+		repoAssignmentRedirectToCanonical,
 		repoAssignmentPrepareTemplateData,
 		repoAssignmentAutoRedirectNotReady,
 		repoAssignmentPrepareGitRepo,

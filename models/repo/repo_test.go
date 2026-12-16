@@ -203,6 +203,40 @@ func TestComposeSSHCloneURL(t *testing.T) {
 	assert.Equal(t, "ssh://doer@domain:123/user/repo.git", ComposeSSHCloneURL(&user_model.User{Name: "doer"}, "user", "repo"))
 }
 
+func TestRepositoryCloneLink(t *testing.T) {
+	defer test.MockVariableValue(&setting.SSH, setting.SSH)()
+	defer test.MockVariableValue(&setting.Repository, setting.Repository)()
+	defer test.MockVariableValue(&setting.AppURL, "https://example.com/")()
+	defer test.MockVariableValue(&setting.AppSubURL, "")()
+	setting.SSH.User = "git"
+	setting.SSH.Domain = "domain"
+	setting.SSH.Port = 22
+	setting.Repository.UseCompatSSHURI = false
+
+	repo := &Repository{OwnerName: "user", Name: "re po"}
+	cl := repo.CloneLink(t.Context(), nil)
+	assert.Equal(t, "https://example.com/user/re%20po.git", cl.HTTPS)
+	assert.Equal(t, "git@domain:user/re%20po.git", cl.SSH)
+	assert.Equal(t, "gt repo clone user/re%20po", cl.CLI)
+	assert.False(t, cl.IsWikiRepo)
+
+	cl = repo.WikiCloneLink(t.Context(), nil)
+	assert.Equal(t, "https://example.com/user/re%20po.wiki.git", cl.HTTPS)
+	assert.Equal(t, "git@domain:user/re%20po.wiki.git", cl.SSH)
+	assert.True(t, cl.IsWikiRepo)
+
+	grouped := &Repository{OwnerName: "org", Name: "repo", GroupID: 2, GroupPath: "a b/c"}
+	assert.Equal(t, "org/a b/c/repo", grouped.FullPath())
+	assert.Equal(t, "org/repo", grouped.FullName())
+	assert.Equal(t, "/org/a%20b/c/repo", grouped.Link())
+	assert.Equal(t, "/org/repo", grouped.AliasLink())
+	cl = grouped.CloneLink(t.Context(), nil)
+	assert.Equal(t, "https://example.com/org/a%20b/c/repo.git", cl.HTTPS)
+	assert.Equal(t, "git@domain:org/a%20b/c/repo.git", cl.SSH)
+	assert.Equal(t, "gt repo clone org/repo", cl.CLI)
+	assert.Equal(t, "https://example.com/org/a%20b/c/repo.wiki.git", grouped.WikiCloneLink(t.Context(), nil).HTTPS)
+}
+
 func TestIsUsableRepoName(t *testing.T) {
 	for _, name := range []string{"a", "-1_.", ".profile"} {
 		assert.NoError(t, IsUsableRepoName(name))

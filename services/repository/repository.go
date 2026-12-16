@@ -29,6 +29,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/services/audit"
+	"gitea.dev/services/namespace"
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
 )
@@ -132,6 +133,13 @@ func Init(ctx context.Context) error {
 
 // UpdateRepository updates a repository
 func UpdateRepository(ctx context.Context, repo *repo_model.Repository, visibilityChanged bool) (err error) {
+	if !repo.IsPrivate { // the private group check below must not interleave with a move into a private group
+		release, err := namespace.Lock(ctx, repo.OwnerID)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		if err = updateRepository(ctx, repo, visibilityChanged); err != nil {
 			return fmt.Errorf("updateRepository: %w", err)
@@ -141,6 +149,13 @@ func UpdateRepository(ctx context.Context, repo *repo_model.Repository, visibili
 }
 
 func MakeRepoPrivate(ctx context.Context, repo *repo_model.Repository, private bool) (err error) {
+	if !private { // the private group check must not interleave with a move into a private group
+		release, err := namespace.Lock(ctx, repo.OwnerID)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	if err := setRepoVisibility(ctx, repo, private); err != nil {
 		return err
 	}
@@ -152,6 +167,11 @@ func MakeRepoPrivate(ctx context.Context, repo *repo_model.Repository, private b
 
 func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private bool) (err error) {
 	return db.WithTx(ctx, func(ctx context.Context) error {
+		if !private {
+			if err := CheckRepoPublicAllowed(ctx, repo); err != nil {
+				return err
+			}
+		}
 		repo.IsPrivate = private
 		if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "is_private"); err != nil {
 			return err
@@ -197,6 +217,13 @@ func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private
 				return fmt.Errorf("getRepositoriesByForkID: %w", err)
 			}
 			for _, forkRepo := range forkRepos {
+				if !private {
+					if inPrivate, err := repoInPrivateGroup(ctx, forkRepo); err != nil {
+						return err
+					} else if inPrivate {
+						continue // a fork in a private group stays private
+					}
+				}
 				if err = setRepoVisibility(ctx, forkRepo, private); err != nil {
 					return fmt.Errorf("setRepoVisibility[%d]: %w", forkRepo.ID, err)
 				}
@@ -270,8 +297,19 @@ func updateRepository(ctx context.Context, repo *repo_model.Repository, visibili
 
 	e := db.GetEngine(ctx)
 
-	if _, err = e.ID(repo.ID).NoAutoTime().AllCols().Omit("latest_release_id").Update(repo); err != nil { // the pin has its own writers, a stale snapshot must not revert it
+	if !repo.IsPrivate { // also without a visibility change, as a stale copy may still say public
+		if err := CheckRepoPublicAllowed(ctx, repo); err != nil {
+			return err
+		}
+	}
+
+	// the pin, the group, the name and the owner have their own writers, a stale snapshot must not revert them
+	if _, err = e.ID(repo.ID).NoAutoTime().AllCols().Omit("latest_release_id", "group_id", "group_path", "name", "lower_name", "owner_id", "owner_name").Update(repo); err != nil {
 		return fmt.Errorf("update: %w", err)
+	}
+	// a case-only rename is saved here, any other rename goes through ChangeRepositoryName
+	if _, err = e.ID(repo.ID).Where("lower_name = ?", strings.ToLower(repo.Name)).Cols("name").NoAutoTime().Update(&repo_model.Repository{Name: repo.Name}); err != nil {
+		return fmt.Errorf("update name: %w", err)
 	}
 
 	if err = repo_module.UpdateRepoSize(ctx, repo); err != nil {
@@ -319,6 +357,13 @@ func updateRepository(ctx context.Context, repo *repo_model.Repository, visibili
 		}
 		for i := range forkRepos {
 			forkRepos[i].IsPrivate = repo.IsPrivate || repo.Owner.Visibility == structs.VisibleTypePrivate
+			if !forkRepos[i].IsPrivate {
+				if inPrivate, err := repoInPrivateGroup(ctx, forkRepos[i]); err != nil {
+					return err
+				} else if inPrivate {
+					continue // a fork in a private group stays private
+				}
+			}
 			if err = updateRepository(ctx, forkRepos[i], true); err != nil {
 				return fmt.Errorf("updateRepository[%d]: %w", forkRepos[i].ID, err)
 			}

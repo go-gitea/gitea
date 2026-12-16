@@ -147,7 +147,7 @@ func TestWebSearchRepoCommitStatus(t *testing.T) {
   "ok": true,
   "data": [ {
     "repository": {
-      "id": 1, "owner": null, "name": "", "full_name": "user2/repo1", "description": "",
+      "id": 1, "owner": null, "name": "", "full_name": "user2/repo1", "group": null, "description": "",
       "empty": false, "private": false, "fork": false, "template": false, "mirror": false, "archived": false, "internal": false,
       "size": 0, "language": "", "languages_url": "", "topics": null, "licenses": null,
       "html_url": "`+setting.AppURL+`user2/repo1", "url": "", "link": "/user2/repo1", "avatar_url": "",

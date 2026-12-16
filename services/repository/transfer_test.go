@@ -224,3 +224,17 @@ func TestRepositoryTransferRejection(t *testing.T) {
 	assert.Error(t, err)
 	assert.True(t, IsRepositoryLimitReached(err))
 }
+
+func TestChangeRepositoryName(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	require.NoError(t, ChangeRepositoryName(t.Context(), doer, repo, "Repo1-Renamed"))
+	assert.Equal(t, "repo1-renamed", repo.LowerName)
+
+	renamed := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	assert.Equal(t, "Repo1-Renamed", renamed.Name)
+	assert.Equal(t, "repo1-renamed", renamed.LowerName)
+	unittest.AssertExistsAndLoadBean(t, &repo_model.Redirect{OwnerID: 2, LowerName: "repo1", RedirectRepoID: 1})
+}

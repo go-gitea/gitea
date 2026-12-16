@@ -11,6 +11,7 @@ import (
 	"gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
@@ -78,7 +79,7 @@ func sendRepoTransferNotifyMailPerLang(lang string, newOwner, doer *user_model.U
 		"Doer":        doer,
 		"User":        repo.Owner,
 		"Repo":        repo.FullName(),
-		"Link":        repo.HTMLURL(),
+		"Link":        httplib.MakeAbsoluteURL(context.TODO(), repo.AliasLink()), // the recipients may not be allowed to see the repository's groups
 		"Subject":     subject,
 		"Language":    locale.Language(),
 		"Destination": destination,

@@ -41,6 +41,7 @@ import (
 	"gitea.dev/services/issue"
 	"gitea.dev/services/migrations"
 	mirror_service "gitea.dev/services/mirror"
+	"gitea.dev/services/namespace"
 	repo_service "gitea.dev/services/repository"
 )
 
@@ -691,7 +692,10 @@ func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) err
 		}
 	}
 
-	if err := repo_service.UpdateRepository(ctx, repo, visibilityChanged); err != nil {
+	if err := repo_service.UpdateRepository(ctx, repo, visibilityChanged); errors.Is(err, namespace.ErrPrivateGroup) {
+		ctx.APIError(http.StatusUnprocessableEntity, err.Error())
+		return err
+	} else if err != nil {
 		ctx.APIErrorInternal(err)
 		return err
 	}

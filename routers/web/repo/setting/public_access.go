@@ -4,6 +4,7 @@
 package setting
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -14,6 +15,8 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/services/context"
+	"gitea.dev/services/namespace"
+	repo_service "gitea.dev/services/repository"
 )
 
 const tplRepoSettingsPublicAccess templates.TplName = "repo/settings/public_access"
@@ -137,19 +140,24 @@ func PublicAccess(ctx *context.Context) {
 
 func PublicAccessPost(ctx *context.Context) {
 	accesses := repoUnitPublicAccesses(ctx)
+	units := make([]*repo.RepoUnit, 0, len(accesses))
 	for _, ua := range accesses {
 		formVal := ctx.FormString(ua.FormKey)
 		parsed := parsePublicAccessMode(formVal, ua.PublicAccessTypes)
-		err := repo.UpdateRepoUnitPublicAccess(ctx, &repo.RepoUnit{
-			RepoID:              ctx.Repo.Repository.ID,
+		units = append(units, &repo.RepoUnit{
 			Type:                ua.UnitType,
 			AnonymousAccessMode: parsed.AnonymousAccessMode,
 			EveryoneAccessMode:  parsed.EveryoneAccessMode,
 		})
-		if err != nil {
-			ctx.ServerErrorAuto(err)
+	}
+	if err := repo_service.UpdateRepoUnitsPublicAccess(ctx, ctx.Repo.Repository, units); err != nil {
+		if errors.Is(err, namespace.ErrPrivateGroup) {
+			ctx.Flash.Error(ctx.Tr("repo.settings.public_access_private_group"))
+			ctx.Redirect(ctx.Repo.Repository.Link() + "/settings/public_access")
 			return
 		}
+		ctx.ServerErrorAuto(err)
+		return
 	}
 	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
 	ctx.Redirect(ctx.Repo.Repository.Link() + "/settings/public_access")
