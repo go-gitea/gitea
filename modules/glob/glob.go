@@ -24,7 +24,11 @@ type MatchBudget int
 
 const DefaultMatchBudget MatchBudget = 50_000_000
 
+// Charge returns false if the budget is used up, a nil budget is unlimited
 func (budget *MatchBudget) Charge(patternLength, inputLength int) bool {
+	if budget == nil {
+		return true
+	}
 	remaining := int(*budget)
 	if inputLength >= remaining || patternLength >= remaining/(inputLength+1) {
 		*budget = 0

@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -41,6 +40,12 @@ const (
 	detectMatched       detectResult = iota // event matched; run normally
 	detectNotApplicable                     // event/type doesn't apply; create nothing
 	detectFilteredOut                       // matched but excluded by a branch/paths filter; posts a skipped commit status when the context is a required check
+)
+
+// These bound the time to compile and match the patterns of one `on:` filter, far above what real workflows use.
+const (
+	maxPathFilterSize = 16 * 1024
+	maxFilterSize     = 4 * 1024 // for all other filters, lower because matching them isn't limited by a budget
 )
 
 func init() {
@@ -132,10 +137,39 @@ func readWorkflowEvents(content []byte) (events []*jobparser.Event, static bool,
 	if events, err = jobparser.ValidateWorkflowStatic(content); err != nil {
 		return nil, true, err
 	}
+	if err = validateEventFilterSizes(events); err != nil {
+		return nil, true, err
+	}
 	if err = ValidateWorkflowContent(content); err != nil {
 		return nil, !bytes.Contains(content, []byte("${{")), err
 	}
 	return events, false, nil
+}
+
+// validateEventFilterSizes makes a workflow with an oversized filter invalid instead of filtered out,
+// because a filtered out workflow reports its required checks as skipped, which counts as success.
+func validateEventFilterSizes(events []*jobparser.Event) error {
+	for _, evt := range events {
+		for cond, patterns := range evt.Acts() {
+			var limit int
+			switch cond {
+			case "paths", "paths-ignore":
+				limit = maxPathFilterSize
+			case "branches", "branches-ignore", "tags", "tags-ignore", "types", "workflows":
+				limit = maxFilterSize
+			default:
+				continue
+			}
+			size := len(patterns) // also limits the number of empty patterns
+			for _, pattern := range patterns {
+				size += len(pattern)
+			}
+			if size > limit {
+				return fmt.Errorf("the %q filter of event %q is too long, the limit is %d bytes", cond, evt.Name, limit)
+			}
+		}
+	}
+	return nil
 }
 
 // ValidateWorkflowContent catches structural errors (e.g. blank lines in run: | blocks)
@@ -180,6 +214,7 @@ func IsPullRequestCheckEvent(event string) bool {
 	return false
 }
 
+// DetectWorkflows detects the workflows at the commit. Workflows rejected by accept are not evaluated, it doesn't apply to schedules.
 func DetectWorkflows(
 	ctx context.Context,
 	gitRepo *git.Repository,
@@ -187,7 +222,8 @@ func DetectWorkflows(
 	triggedEvent webhook_module.HookEventType,
 	payload api.Payloader,
 	detectSchedule bool,
-	pathBudget *glob.MatchBudget,
+	accept func(entryName string, evt *jobparser.Event) bool,
+	pathFilter *PathFilter,
 ) (workflows, schedules, filtered []*DetectedWorkflow, invalid map[string]error, err error) {
 	_, entries, err := ListWorkflows(ctx, gitRepo, commit)
 	if err != nil {
@@ -222,14 +258,14 @@ func DetectWorkflows(
 					}
 					schedules = append(schedules, dwf)
 				}
-			} else {
+			} else if accept(entry.Name(), evt) {
 				dwf := &DetectedWorkflow{
 					EntryName:       entry.Name(),
 					TriggerEvent:    evt,
 					Content:         content,
 					SourceCommitSHA: commit.ID.String(),
 				}
-				switch detectWorkflowMatch(ctx, gitRepo, commit, triggedEvent, payload, evt, pathBudget) {
+				switch detectWorkflowMatch(ctx, gitRepo, commit, triggedEvent, payload, evt, pathFilter) {
 				case detectMatched:
 					workflows = append(workflows, dwf)
 				case detectFilteredOut:
@@ -289,7 +325,7 @@ func payloadAs[T api.Payloader](payload api.Payloader, inputEvent webhook_module
 	return typedPayload
 }
 
-func detectWorkflowMatch(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, inputEvent webhook_module.HookEventType, payload api.Payloader, evt *jobparser.Event, pathBudget *glob.MatchBudget) detectResult {
+func detectWorkflowMatch(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, inputEvent webhook_module.HookEventType, payload api.Payloader, evt *jobparser.Event, pathFilter *PathFilter) detectResult {
 	if !canGithubEventMatch(evt.Name, inputEvent) {
 		return detectNotApplicable
 	}
@@ -310,7 +346,7 @@ func detectWorkflowMatch(ctx context.Context, gitRepo *git.Repository, commit *g
 	case // push
 		webhook_module.HookEventPush:
 		pushPayload := payloadAs[*api.PushPayload](payload, inputEvent)
-		return matchPushEvent(ctx, gitRepo, commit, pushPayload, evt, pathBudget)
+		return matchPushEvent(ctx, gitRepo, commit, pushPayload, evt, pathFilter)
 
 	case // issues
 		webhook_module.HookEventIssues,
@@ -342,7 +378,7 @@ func detectWorkflowMatch(ctx context.Context, gitRepo *git.Repository, commit *g
 		webhook_module.HookEventPullRequestReviewRequest,
 		webhook_module.HookEventPullRequestMilestone:
 		pullRequestPayload := payloadAs[*api.PullRequestPayload](payload, inputEvent)
-		return matchPullRequestEvent(ctx, gitRepo, commit, pullRequestPayload, evt, pathBudget)
+		return matchPullRequestEvent(ctx, gitRepo, pullRequestPayload, evt, pathFilter)
 
 	case // pull_request_review
 		webhook_module.HookEventPullRequestReviewApproved,
@@ -428,7 +464,7 @@ func matchMergeGroupEvent(payload *api.MergeGroupPayload, evt *jobparser.Event) 
 	return detectMatched
 }
 
-func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, pushPayload *api.PushPayload, evt *jobparser.Event, pathBudget *glob.MatchBudget) detectResult {
+func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, pushPayload *api.PushPayload, evt *jobparser.Event, pathFilter *PathFilter) detectResult {
 	// with no special filter parameters
 	acts := evt.Acts()
 	if len(acts) == 0 {
@@ -438,10 +474,10 @@ func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Co
 	matchTimes := 0
 	hasBranchFilter := false
 	hasTagFilter := false
+	hasPathFilter := false
 	refName := git.RefName(pushPayload.Ref)
 	// all acts conditions should be satisfied
-	for _, cond := range slices.Sorted(maps.Keys(acts)) {
-		vals := acts[cond]
+	for cond, vals := range acts {
 		switch cond {
 		case "branches", "branches-ignore":
 			hasBranchFilter = true
@@ -454,18 +490,8 @@ func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Co
 				matchTimes++
 			}
 		case "paths", "paths-ignore":
-			if refName.IsTag() || *pathBudget == 0 {
-				matchTimes++
-				break
-			}
-			filesChanged, err := commit.GetFilesChangedSinceCommit(ctx, gitRepo, pushPayload.Before)
-			if err != nil {
-				log.Error("GetFilesChangedSinceCommit [commit_sha1: %s]: %v", commit.ID.String(), err)
-				return detectNotApplicable
-			}
-			if matchesWorkflowFilter(cond, vals, filesChanged, pathBudget) {
-				matchTimes++
-			}
+			hasPathFilter = true // evaluated last because it is expensive
+			matchTimes++
 		default:
 			log.Warn("push event unsupported condition %q", cond)
 		}
@@ -474,10 +500,13 @@ func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Co
 	if hasBranchFilter && hasTagFilter {
 		matchTimes++
 	}
-	if matchTimes == len(acts) {
+	if matchTimes != len(acts) {
+		return detectFilteredOut
+	}
+	if !hasPathFilter || refName.IsTag() {
 		return detectMatched
 	}
-	return detectFilteredOut
+	return pathFilter.detect(ctx, gitRepo, acts, pushPayload.Before, commit.ID.String())
 }
 
 func matchIssuesEvent(issuePayload *api.IssuePayload, evt *jobparser.Event) bool {
@@ -512,7 +541,7 @@ func matchIssuesEvent(issuePayload *api.IssuePayload, evt *jobparser.Event) bool
 	return matchTimes == len(evt.Acts())
 }
 
-func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, prPayload *api.PullRequestPayload, evt *jobparser.Event, pathBudget *glob.MatchBudget) detectResult {
+func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, prPayload *api.PullRequestPayload, evt *jobparser.Event, pathFilter *PathFilter) detectResult {
 	acts := evt.Acts()
 	activityTypeMatched := false
 	matchTimes := 0
@@ -543,21 +572,9 @@ func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit 
 		return detectNotApplicable
 	}
 
-	var (
-		headCommit = commit
-		err        error
-	)
-	if *pathBudget > 0 && (len(acts["paths"]) > 0 || len(acts["paths-ignore"]) > 0) && commit.ID.String() != prPayload.PullRequest.Head.Sha {
-		headCommit, err = gitRepo.GetCommit(ctx, prPayload.PullRequest.Head.Sha)
-		if err != nil {
-			log.Error("GetCommit [ref: %s]: %v", prPayload.PullRequest.Head.Sha, err)
-			return detectNotApplicable
-		}
-	}
-
+	hasPathFilter := false
 	// all acts conditions should be satisfied
-	for _, cond := range slices.Sorted(maps.Keys(acts)) {
-		vals := acts[cond]
+	for cond, vals := range acts {
 		switch cond {
 		case "types":
 			// types have been checked
@@ -568,18 +585,8 @@ func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit 
 				matchTimes++
 			}
 		case "paths", "paths-ignore":
-			if *pathBudget == 0 {
-				matchTimes++
-				break
-			}
-			filesChanged, err := headCommit.GetFilesChangedSinceCommit(ctx, gitRepo, prPayload.PullRequest.MergeBase)
-			if err != nil {
-				log.Error("GetFilesChangedSinceCommit [commit_sha1: %s]: %v", headCommit.ID.String(), err)
-				return detectNotApplicable
-			}
-			if matchesWorkflowFilter(cond, vals, filesChanged, pathBudget) {
-				matchTimes++
-			}
+			hasPathFilter = true // evaluated last because it is expensive
+			matchTimes++
 		default:
 			log.Warn("pull request event unsupported condition %q", cond)
 		}
@@ -587,7 +594,10 @@ func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit 
 	if matchTimes != len(acts) {
 		return detectFilteredOut
 	}
-	return detectMatched
+	if !hasPathFilter {
+		return detectMatched
+	}
+	return pathFilter.detect(ctx, gitRepo, acts, prPayload.PullRequest.MergeBase, prPayload.PullRequest.Head.Sha)
 }
 
 func matchIssueCommentEvent(issueCommentPayload *api.IssueCommentPayload, evt *jobparser.Event) bool {
@@ -795,7 +805,8 @@ func matchWorkflowRunEvent(payload *api.WorkflowRunPayload, evt *jobparser.Event
 				}
 			}
 		case "workflows":
-			if matchesWorkflowFilter(cond, vals, []string{payload.Workflow.Name}, nil) {
+			// the name in the workflow file has no length limit, and matching a very long one is slow
+			if len(payload.Workflow.Name) <= 255 && matchesWorkflowFilter(cond, vals, []string{payload.Workflow.Name}, nil) {
 				matchTimes++
 			}
 		case "branches", "branches-ignore":

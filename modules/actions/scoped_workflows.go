@@ -8,7 +8,6 @@ import (
 
 	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/glob"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -68,7 +67,7 @@ func MatchScopedWorkflows(
 	consumerCommit *git.Commit,
 	inputEvent webhook_module.HookEventType,
 	payload api.Payloader,
-	pathBudget *glob.MatchBudget,
+	pathFilter *PathFilter,
 ) (matched, filtered []*DetectedWorkflow) {
 	for _, p := range parsed {
 		for _, evt := range p.Events {
@@ -82,7 +81,7 @@ func MatchScopedWorkflows(
 				Content:         p.Content,
 				SourceCommitSHA: sourceCommitSHA,
 			}
-			switch detectWorkflowMatch(ctx, consumerGitRepo, consumerCommit, inputEvent, payload, evt, pathBudget) {
+			switch detectWorkflowMatch(ctx, consumerGitRepo, consumerCommit, inputEvent, payload, evt, pathFilter) {
 			case detectMatched:
 				matched = append(matched, dwf)
 			case detectFilteredOut:

@@ -4,8 +4,10 @@
 package actions
 
 import (
+	"strings"
 	"testing"
 
+	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/glob"
 	"gitea.dev/modules/setting"
@@ -34,7 +36,11 @@ jobs:
 }
 
 func TestReadWorkflowEventsStaticErrors(t *testing.T) {
+	const validJobs = "\njobs: {test: {runs-on: x, steps: [{run: echo}]}}"
 	for content, static := range map[string]bool{
+		"on: {push: {branches: [" + strings.Repeat("a", maxFilterSize) + "]}}" + validJobs:  true,
+		"on: {issues: {types: [" + strings.Repeat("a", maxFilterSize) + "]}}" + validJobs:   true,
+		"on: {push: {paths: [" + strings.Repeat("a", maxPathFilterSize) + "]}}" + validJobs: true,
 		"on: push\njobs: {}": true,
 		"on: push\njobs: {test: {runs-on: x, needs: absent}}":                                             true,
 		"on: push\njobs: {one: {runs-on: x, needs: two}, two: {runs-on: x, needs: one}}":                  true,
@@ -48,7 +54,8 @@ func TestReadWorkflowEventsStaticErrors(t *testing.T) {
 		assert.Equal(t, static, gotStatic, content)
 	}
 	for _, content := range []string{
-		"on: push\njobs: {test: {runs-on: x, steps: [{run: echo}]}}",
+		"on: push" + validJobs,
+		"on: {push: {paths: [" + strings.Repeat("a", maxPathFilterSize-1) + "]}}" + validJobs,
 		"on: push\nrun-name: ${{ github.ref }}\njobs: {test: {runs-on: x}}",
 		"on: push\njobs: {call: {uses: ./.gitea/workflows/called.yml}}",
 	} {
@@ -59,10 +66,16 @@ func TestReadWorkflowEventsStaticErrors(t *testing.T) {
 
 func TestPathFilterBudget(t *testing.T) {
 	defer test.MockVariableValue(&setting.Actions.WorkflowDirs, []string{".gitea/workflows"})()
-	const changedPath, pattern = "README.md", "src/**"
+	workflow := func(path, on string) git.FastImportFile {
+		return git.FastImportFile{Path: ".gitea/workflows/" + path, Content: string(fullWorkflowContent("on: {push: {" + on + "}}"))}
+	}
 	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
-		{Ref: "refs/heads/main", Files: []git.FastImportFile{{Path: ".gitea/workflows/test.yml", Content: string(fullWorkflowContent("on: {push: {paths: [" + pattern + "]}}"))}}},
-		{Ref: "refs/heads/main", Parent: ":1", Files: []git.FastImportFile{{Path: changedPath}}},
+		{Ref: "refs/heads/main", Files: []git.FastImportFile{
+			workflow("branch.yml", "branches: [other], paths: ['**']"),
+			workflow("disabled.yml", "paths: ['**']"),
+			workflow("prefix.yml", "paths: ['src/**']"),
+		}},
+		{Ref: "refs/heads/main", Parent: ":1", Files: []git.FastImportFile{{Path: "README.md"}}},
 	})
 	require.NoError(t, err)
 	gitRepo, err := git.OpenRepository(t.Context(), repo)
@@ -71,19 +84,23 @@ func TestPathFilterBudget(t *testing.T) {
 	commit, err := gitRepo.GetBranchCommit(t.Context(), "main")
 	require.NoError(t, err)
 	payload := &api.PushPayload{Ref: "refs/heads/main", Before: commit.Parents[0].String()}
-	budget := glob.MatchBudget((len(pattern)+1)*(len(changedPath)+1) + 1)
-	matched, _, filtered, _, err := DetectWorkflows(t.Context(), gitRepo, commit, webhook_module.HookEventPush, payload, false, &budget)
+
+	// only the prefix "src/" is charged, the other workflows are rejected before their paths are evaluated
+	pathFilter := &PathFilter{budget: glob.MatchBudget(len("src/") + 1 + 1)}
+	accept := func(entryName string, _ *jobparser.Event) bool { return entryName != "disabled.yml" }
+	matched, _, filtered, _, err := DetectWorkflows(t.Context(), gitRepo, commit, webhook_module.HookEventPush, payload, false, accept, pathFilter)
 	require.NoError(t, err)
 	assert.Empty(t, matched)
-	assert.Len(t, filtered, 1)
-	assert.Equal(t, glob.MatchBudget(1), budget)
+	assert.Len(t, filtered, 2)
+	assert.Equal(t, glob.MatchBudget(1), pathFilter.budget)
 
-	events, err := GetEventsFromContent(fullWorkflowContent("on: {push: {paths-ignore: [" + changedPath + "]}}"))
+	events, err := GetEventsFromContent(fullWorkflowContent("on: {push: {paths-ignore: [README.md]}}"))
 	require.NoError(t, err)
-	matched, filtered = MatchScopedWorkflows(t.Context(), []*ParsedScopedWorkflow{{Events: events}}, commit.ID.String(), gitRepo, commit, webhook_module.HookEventPush, payload, &budget)
+	// the changed files are already loaded, so no git repository is needed
+	matched, filtered = MatchScopedWorkflows(t.Context(), []*ParsedScopedWorkflow{{Events: events}}, commit.ID.String(), nil, commit, webhook_module.HookEventPush, payload, pathFilter)
 	assert.Len(t, matched, 1)
 	assert.Empty(t, filtered)
-	assert.Zero(t, budget)
+	assert.True(t, pathFilter.IsExhausted())
 }
 
 func TestIsWorkflow(t *testing.T) {
@@ -323,6 +340,13 @@ func TestDetectMatched(t *testing.T) {
 			yamlOn:       "on: {merge_group: {types: [checks_requested], branches-ignore: [main]}}",
 			expected:     detectFilteredOut,
 		},
+		{
+			desc:         "workflow_run doesn't match a very long workflow name",
+			triggedEvent: webhook_module.HookEventWorkflowRun,
+			payload:      &api.WorkflowRunPayload{Workflow: &api.ActionWorkflow{Name: strings.Repeat("a", 256)}},
+			yamlOn:       "on: {workflow_run: {workflows: ['a*']}}",
+			expected:     detectNotApplicable,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -330,8 +354,7 @@ func TestDetectMatched(t *testing.T) {
 			evts, err := GetEventsFromContent(fullWorkflowContent(tc.yamlOn))
 			assert.NoError(t, err)
 			assert.Len(t, evts, 1)
-			budget := glob.DefaultMatchBudget
-			assert.Equal(t, tc.expected, detectWorkflowMatch(t.Context(), nil, tc.commit, tc.triggedEvent, tc.payload, evts[0], &budget))
+			assert.Equal(t, tc.expected, detectWorkflowMatch(t.Context(), nil, tc.commit, tc.triggedEvent, tc.payload, evts[0], NewPathFilter()))
 		})
 	}
 }
