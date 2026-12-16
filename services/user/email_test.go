@@ -8,6 +8,8 @@ import (
 
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -56,6 +58,10 @@ func TestUserEmail(t *testing.T) {
 		err := AddEmailAddresses(t.Context(), user, emails)
 		assert.Error(t, err)
 		assert.True(t, user_model.IsErrEmailAlreadyUsed(err))
+
+		defer test.MockVariableValue(&setting.Service.NoReplyAddress, "noreply.gitea.internal")()
+		assert.True(t, user_model.IsErrEmailAlreadyUsed(AddEmailAddresses(t.Context(), user, []string{"user4@noreply.gitea.internal"})))
+		assert.NoError(t, AddEmailAddresses(t.Context(), user, []string{user.GetPlaceholderEmail()}))
 	})
 
 	t.Run("DeleteEmailAddresses", func(t *testing.T) {

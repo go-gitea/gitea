@@ -197,7 +197,12 @@ func TestSignupEmailActive(t *testing.T) {
 	t.Run("Deactivated", func(t *testing.T) {
 		require.NoError(t, user_service.UpdateUser(t.Context(), user, &user_service.UpdateOptions{IsActive: optional.Some(false)}))
 		code := user_model.GenerateUserTimeLimitCode(&user_model.TimeLimitCodeOptions{Purpose: user_model.TimeLimitCodeActivateAccount}, user)
-		req := NewRequestWithValues(t, "POST", "/user/activate", map[string]string{"code": code, "password": "password1"})
-		assert.Contains(t, session.MakeRequest(t, req, http.StatusOK).Body.String(), "Sign-In Prohibited")
+		for _, req := range []*RequestWrapper{
+			NewRequest(t, "GET", "/user/activate"),
+			NewRequestWithValues(t, "POST", "/user/activate", map[string]string{"change_email": "email-unconfirmed@example.com"}),
+			NewRequestWithValues(t, "POST", "/user/activate", map[string]string{"code": code, "password": "password1"}),
+		} {
+			assert.Contains(t, session.MakeRequest(t, req, http.StatusOK).Body.String(), "Sign-In Prohibited")
+		}
 	})
 }
