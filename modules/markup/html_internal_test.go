@@ -6,7 +6,6 @@ package markup
 import (
 	"fmt"
 	"html/template"
-	"io"
 	"maps"
 	"strconv"
 	"strings"
@@ -415,7 +414,9 @@ func TestPostProcessSizeLimit(t *testing.T) {
 	assert.ErrorIs(t, postProcess(ctx, nil, input, &out), ErrRenderedContentTooLarge)
 	assert.Equal(t, 1, input.Len())
 	assert.Empty(t, out.String())
-	assert.NoError(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat("<br>", 60)), io.Discard))
+	assert.NoError(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat("<br>", 60)), &out))
+	assert.Equal(t, strings.Repeat("<br/>", 60), out.String())
+	out.Reset()
 	assert.NoError(t, postProcess(ctx, nil, strings.NewReader(`<picture><source srcset="a 1x, b 2x"></picture>`), &out))
 	assert.Contains(t, out.String(), `d/a 1x, /`)
 

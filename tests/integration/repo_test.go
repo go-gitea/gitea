@@ -259,6 +259,7 @@ func testViewFileInRepo(t *testing.T) {
 	assert.Equal(t, 0, repoSummary.Length())
 	assert.Equal(t, "30 B", fileSize)
 
+	// small files that render to more than three times MAX_DISPLAY_FILE_SIZE
 	require.NoError(t, git.ForceFastImport(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}).CodeStorageRepo(), []git.FastImportCommit{
 		{Ref: "refs/heads/links", Files: []git.FastImportFile{
 			{Path: "README.md", Content: strings.Repeat("[](a)", 9)},

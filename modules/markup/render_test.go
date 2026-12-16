@@ -52,6 +52,7 @@ func TestRenderErrorDoesNotWrite(t *testing.T) {
 			return RenderWithRenderer(NewRenderContext(t.Context()), copyRenderer{options: options, err: renderErr}, strings.NewReader(content), &out)
 		}
 		assert.ErrorIs(t, render("<p>partial result</p>", assert.AnError), assert.AnError)
+		// larger than the pipe reads, the renderer itself only sees a closed pipe
 		assert.ErrorIs(t, render(strings.Repeat("<b>x</b>", 64*1024), nil), ErrRenderedContentTooLarge)
 		assert.Empty(t, out.String())
 	}

@@ -195,9 +195,7 @@ func prepareToRenderReadmeFile(ctx *context.Context, subfolder string, readmeFil
 		return
 	}
 
-	if !fInfo.isLFSFile() && ctx.Repo.Repository.CanContentChange() {
-		ctx.Data["CanEditReadmeFile"] = true
-	}
+	ctx.Data["CanEditReadmeFile"] = !fInfo.isLFSFile() && ctx.Repo.Repository.CanContentChange()
 
 	rd := charset.ToUTF8WithFallbackReader(io.MultiReader(bytes.NewReader(buf), dataRc), charset.ConvertOpts{})
 

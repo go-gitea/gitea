@@ -319,7 +319,7 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 }
 
 func approxNodeSize(node *html.Node) int64 {
-	size := util.Iif(node.Type == html.TextNode, len(node.Data), 0) // Leave tags to the writer, e.g. 60 <br> serialize as 60 <br/> (300 bytes).
+	size := util.Iif(node.Type == html.TextNode, len(node.Data), 0) // Counting closing tags would overestimate void elements like <br/>.
 	for _, attr := range node.Attr {
 		size += len(attr.Key) + len(attr.Val) + len(` =""`)
 	}
