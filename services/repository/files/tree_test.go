@@ -53,13 +53,12 @@ func TestGetTreeBySHA(t *testing.T) {
 
 	assert.Equal(t, expectedTree, tree)
 
-	t.Run("TruncatedListing", func(t *testing.T) {
+	t.Run("PageBehindTruncatedListingIsNotTruncated", func(t *testing.T) {
 		defer test.MockVariableValue(&maxRecursiveTreeEntries, 1)()
 		tree, err := GetTreeBySHA(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, "sub-home-md-img-check", 1, perPage, true)
 		require.NoError(t, err)
 		assert.Len(t, tree.Entries, 1)
 		assert.True(t, tree.Truncated)
-		// a client that pages until "truncated" is false has to get there behind the last page
 		tree, err = GetTreeBySHA(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, "sub-home-md-img-check", 2, perPage, true)
 		require.NoError(t, err)
 		assert.Empty(t, tree.Entries)
