@@ -165,10 +165,12 @@ func TestMirrorPull(t *testing.T) {
 
 		session := loginUser(t, "user2")
 		resp := session.MakeRequest(t, NewRequest(t, "GET", "/org3/repo5/settings"), http.StatusOK)
+		for _, credential := range []string{"mirror-user", "mirror-password", "lfs-user", "lfs-password"} {
+			assert.NotContains(t, resp.Body.String(), credential)
+		}
 		html := NewHTMLParser(t, resp.Body)
 		assert.Equal(t, "https://example.com/repo.git", html.GetInputValueByName("mirror_address"))
-		assert.Empty(t, html.GetInputValueByName("mirror_username"))
-		assert.Empty(t, html.GetInputValueByName("mirror_password"))
+		assert.Equal(t, "(Unchanged)", html.Find("#mirror_username").AttrOr("placeholder", ""), "stored credentials are only indicated")
 		assert.Equal(t, "https://lfs.example.com/store", html.GetInputValueByName("mirror_lfs_endpoint"))
 	})
 }
