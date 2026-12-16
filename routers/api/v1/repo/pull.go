@@ -533,15 +533,6 @@ func CreatePullRequest(ctx *context.APIContext) {
 	if ctx.Written() {
 		return
 	}
-	// NewPullRequest requests the reviews after the pull request is created, too late to reject a team
-	if err := issue_service.CheckReviewerTeams(ctx, repo, ctx.Doer, prOpts.TeamReviewers); err != nil {
-		if issues_model.IsErrNotValidReviewRequest(err) {
-			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-		} else {
-			ctx.APIErrorInternal(err)
-		}
-		return
-	}
 
 	if err := pull_service.NewPullRequest(ctx, ctx.Repo.Permission, prOpts); err != nil {
 		ctx.APIErrorAuto(err)

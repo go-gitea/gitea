@@ -157,12 +157,15 @@ func GetReviewerTeams(ctx context.Context, repo *repo_model.Repository) ([]*orga
 	return organization.GetTeamsWithAccessToAnyRepoUnit(ctx, repo.OwnerID, repo.ID, perm.AccessModeRead, unit.TypePullRequests)
 }
 
-// CheckReviewerTeams returns ErrNotValidReviewRequest unless all teams can be requested to review, see GetReviewerTeams
-func CheckReviewerTeams(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, teams []*organization.Team) error {
+// CheckReviewerTeams returns ErrNotValidReviewRequest unless the doer may request all teams to review, see GetReviewerTeams
+func CheckReviewerTeams(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, teams ...*organization.Team) error {
 	if len(teams) == 0 {
 		return nil
 	}
-	reviewerTeams, err := GetReviewerTeams(ctx, repo)
+	if err := validateTeamReviewRequestDoer(ctx, issue, doer, "Doer can't choose reviewer"); err != nil {
+		return err
+	}
+	reviewerTeams, err := GetReviewerTeams(ctx, issue.Repo)
 	if err != nil {
 		return err
 	}
@@ -171,7 +174,7 @@ func CheckReviewerTeams(ctx context.Context, repo *repo_model.Repository, doer *
 			return issues_model.ErrNotValidReviewRequest{
 				Reason: "Reviewing team can't read pull requests",
 				UserID: doer.ID,
-				RepoID: repo.ID,
+				RepoID: issue.Repo.ID,
 			}
 		}
 	}
@@ -179,17 +182,9 @@ func CheckReviewerTeams(ctx context.Context, repo *repo_model.Repository, doer *
 }
 
 // AddTeamReviewRequests add review requests from teams for this PR, and make comments for them.
+// Call CheckReviewerTeams first: it must fail before the PR is created or anybody is notified.
 func AddTeamReviewRequests(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, reviewers ...*organization.Team) ([]*issues_model.Comment, error) {
 	comments := make([]*issues_model.Comment, 0, len(reviewers))
-	if len(reviewers) == 0 {
-		return comments, nil
-	}
-	if err := validateTeamReviewRequestDoer(ctx, issue, doer, "Doer can't choose reviewer"); err != nil {
-		return nil, err
-	}
-	if err := CheckReviewerTeams(ctx, issue.Repo, doer, reviewers); err != nil { // before any team is requested and notified
-		return nil, err
-	}
 	for _, reviewer := range reviewers {
 		comment, err := issues_model.AddTeamReviewRequest(ctx, issue, reviewer, doer, false)
 		if err != nil {

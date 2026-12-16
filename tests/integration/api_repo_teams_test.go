@@ -61,7 +61,6 @@ func TestAPIRepoTeams(t *testing.T) {
 		AddTokenAuth(token)
 	notFound := MakeRequest(t, req, http.StatusNotFound)
 
-	// user4 is no repository admin and can't see the private teams: they are hidden like a team that doesn't exist
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "Test_Team")).
 		AddTokenAuth(token)
 	res = MakeRequest(t, req, http.StatusNotFound)
@@ -70,7 +69,6 @@ func TestAPIRepoTeams(t *testing.T) {
 		AddTokenAuth(token)
 	assert.Empty(t, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []*api.Team{}))
 
-	// user15 is a member of test_team only
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams", publicOrgRepo.FullName())).
 		AddTokenAuth(getUserToken(t, "user15", auth_model.AccessTokenScopeReadRepository))
 	memberTeams := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []*api.Team{})

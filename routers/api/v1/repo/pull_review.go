@@ -992,6 +992,10 @@ func apiReviewRequest(ctx *context.APIContext, opts api.PullReviewRequestOptions
 
 	var reviews []*issues_model.Review
 	if isAdd {
+		if err := issue_service.CheckReviewerTeams(ctx, pr.Issue, ctx.Doer, teamReviewers...); err != nil {
+			writeReviewRequestError(err)
+			return
+		}
 		reviews = make([]*issues_model.Review, 0, len(reviewers)+len(teamReviewers))
 	}
 

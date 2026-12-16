@@ -10,7 +10,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
-	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 
@@ -60,24 +60,29 @@ func TestReviewRequestRetractOwnApproval(t *testing.T) {
 	}
 }
 
-func TestTeamReviewRequestNeedsReviewerTeam(t *testing.T) {
+func TestTeamReviewRequiresPullAccess(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	_, err := db.Exec(t.Context(), "UPDATE team SET authorize = ? WHERE id = ?", perm.AccessModeNone, 7)
-	require.NoError(t, err)
+	ctx := t.Context()
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{IssueID: 22})
+	require.NoError(t, pr.LoadIssue(ctx))
+	require.NoError(t, pr.Issue.LoadRepo(ctx))
+	require.NoError(t, pr.Issue.LoadPoster(ctx))
+	require.NoError(t, pr.LoadBaseRepo(ctx))
+	require.False(t, pr.BaseRepo.IsPrivate)
 
-	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32})
-	require.False(t, repo.IsPrivate)
-	issuesOnlyTeam := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 7})
-	issue := &issues_model.Issue{RepoID: repo.ID, Repo: repo, PosterID: 5, IsPull: true}
-	_, err = AddTeamReviewRequests(t.Context(), issue, &user_model.User{ID: issue.PosterID}, issuesOnlyTeam)
+	owners := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 21})
+	issuesOnly := &organization.Team{OrgID: pr.BaseRepo.OwnerID, Name: "issues"}
+	require.NoError(t, db.Insert(ctx, issuesOnly))
+	require.NoError(t, organization.AddTeamRepo(ctx, issuesOnly.OrgID, issuesOnly.ID, pr.BaseRepoID))
+	require.NoError(t, db.Insert(ctx, &organization.TeamUnit{TeamID: issuesOnly.ID, Type: unit.TypeIssues, AccessMode: perm.AccessModeRead}))
+	teams := []*organization.Team{owners, issuesOnly}
+
+	err := CheckReviewerTeams(ctx, pr.Issue, pr.Issue.Poster, teams...)
 	assert.True(t, issues_model.IsErrNotValidReviewRequest(err))
 
-	t.Run("no team is requested when one is rejected", func(t *testing.T) {
-		pull := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 12}) // in org3/repo3, which team 7 has no access to
-		require.NoError(t, pull.LoadRepo(t.Context()))
-		reviewerTeam := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 2})
-		_, err := AddTeamReviewRequests(t.Context(), pull, &user_model.User{ID: pull.PosterID}, reviewerTeam, issuesOnlyTeam)
-		assert.True(t, issues_model.IsErrNotValidReviewRequest(err))
-		unittest.AssertNotExistsBean(t, &issues_model.Review{IssueID: pull.ID, ReviewerTeamID: reviewerTeam.ID})
-	})
+	notifiers, err := pullRequestCodeOwnersReview(ctx, pr, []*issues_model.CodeOwnerRule{{Teams: teams}})
+	require.NoError(t, err)
+	require.Len(t, notifiers, 1)
+	assert.Equal(t, owners, notifiers[0].ReviewTeam)
+	unittest.AssertNotExistsBean(t, &issues_model.Review{IssueID: pr.IssueID, ReviewerTeamID: issuesOnly.ID})
 }

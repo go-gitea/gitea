@@ -62,6 +62,13 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 	if err := issue.LoadPoster(ctx); err != nil {
 		return err
 	}
+	issue.Repo = repo
+	if err := issue_service.CheckReviewerTeams(ctx, issue, issue.Poster, opts.TeamReviewers...); err != nil {
+		if issues_model.IsErrNotValidReviewRequest(err) {
+			return util.ErrorWrap(util.ErrUnprocessableContent, "%s", err)
+		}
+		return err
+	}
 
 	if user_model.IsUserBlockedBy(ctx, issue.Poster, repo.OwnerID) {
 		return util.ErrorWrapTranslatable(user_model.ErrBlockedUser, "repo.creation_blocked_by_owner")

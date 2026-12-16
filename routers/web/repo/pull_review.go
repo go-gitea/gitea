@@ -406,7 +406,9 @@ func UpdatePullReviewRequest(ctx *context.Context) {
 			}
 
 			if action == "attach" {
-				_, err = issue_service.AddTeamReviewRequests(ctx, issue, ctx.Doer, team)
+				if err = issue_service.CheckReviewerTeams(ctx, issue, ctx.Doer, team); err == nil {
+					_, err = issue_service.AddTeamReviewRequests(ctx, issue, ctx.Doer, team)
+				}
 			} else {
 				err = issue_service.RemoveTeamReviewRequests(ctx, issue, ctx.Doer, team)
 			}

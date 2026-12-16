@@ -1031,6 +1031,7 @@ func TestPullAutoMergeAfterReviewRequestRemoved(t *testing.T) {
 		requestTeam := func(isAdd bool) func(pr *issues_model.PullRequest) {
 			return func(pr *issues_model.PullRequest) {
 				if isAdd {
+					require.NoError(t, issue_service.CheckReviewerTeams(t.Context(), pr.Issue, user2, ownersTeam))
 					_, err := issue_service.AddTeamReviewRequests(t.Context(), pr.Issue, user2, ownersTeam)
 					require.NoError(t, err)
 				} else {

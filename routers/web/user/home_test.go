@@ -123,6 +123,19 @@ func TestMilestones(t *testing.T) {
 		assert.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())
 		assert.Empty(t, ctx.Data["Milestones"])
 	})
+
+	t.Run("AdminNeedsEnabledUnit", func(t *testing.T) {
+		for _, repoID := range []int64{23, 24} {
+			require.NoError(t, issues_model.NewMilestone(t.Context(), &issues_model.Milestone{RepoID: repoID, Name: "v1"}))
+		}
+		ctx, _ := contexttest.MockContext(t, "milestones")
+		contexttest.LoadUser(t, ctx, 1)
+		ctx.Org.Organization = unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 17})
+		ctx.SetPathParam("org", ctx.Org.Organization.Name)
+		Milestones(ctx)
+		assert.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())
+		assert.Equal(t, map[int64]int64{24: 1}, ctx.Data["Counts"])
+	})
 }
 
 func TestDashboardPagination(t *testing.T) {
