@@ -58,6 +58,9 @@ var globalVars = sync.OnceValue(func() (ret struct {
 	return ret
 })
 
+// maxGroupDepth matches organization.GroupMaxDepth, which this package cannot import
+const maxGroupDepth = 20
+
 var (
 	issueCloseKeywordsPat, issueReopenKeywordsPat *regexp.Regexp
 	issueKeywordWindow                            int
@@ -66,6 +69,8 @@ var (
 	giteaHostInit         sync.Once
 	giteaHost             string
 	giteaIssuePullPattern *regexp.Regexp
+	// giteaGroupedIssuePullPattern matches full issue URLs through organization groups
+	giteaGroupedIssuePullPattern *regexp.Regexp
 
 	actionStrings = []string{
 		"none",
@@ -95,12 +100,13 @@ func (a XRefAction) String() string {
 
 // IssueReference contains an unverified cross-reference to a local issue or pull request
 type IssueReference struct {
-	Index   int64
-	Owner   string
-	Name    string
-	IsPull  bool
-	Action  XRefAction
-	TimeLog string
+	Index     int64
+	Owner     string
+	GroupPath string // lower-case group names of a full URL like "/owner/group/sub/repo/issues/1", joined by "/"; the consumer checks them
+	Name      string
+	IsPull    bool
+	Action    XRefAction
+	TimeLog   string
 }
 
 // RenderizableReference contains an unverified cross-reference to with rendering information
@@ -121,6 +127,7 @@ type RenderizableReference struct {
 type rawReference struct {
 	index          int64
 	owner          string
+	groupPath      string
 	name           string
 	isPull         bool
 	action         XRefAction
@@ -134,12 +141,13 @@ func rawToIssueReferenceList(reflist []*rawReference) []IssueReference {
 	refarr := make([]IssueReference, len(reflist))
 	for i, r := range reflist {
 		refarr[i] = IssueReference{
-			Index:   r.index,
-			Owner:   r.owner,
-			Name:    r.name,
-			IsPull:  r.isPull,
-			Action:  r.action,
-			TimeLog: r.timeLog,
+			Index:     r.index,
+			Owner:     r.owner,
+			GroupPath: r.groupPath,
+			Name:      r.name,
+			IsPull:    r.isPull,
+			Action:    r.action,
+			TimeLog:   r.timeLog,
 		}
 	}
 	return refarr
@@ -201,9 +209,13 @@ func getGiteaHostName() string {
 					regexp.QuoteMeta(strings.TrimSpace(setting.AppURL)) +
 					`([0-9a-zA-Z-_\.]+/[0-9a-zA-Z-_\.]+)/` +
 					`((?:issues)|(?:pulls))/([0-9]+)(?:\s|$|\)|\]|[:;,.?!]\s|[:;,.?!]$)`)
+			giteaGroupedIssuePullPattern = regexp.MustCompile(
+				regexp.QuoteMeta(strings.TrimSpace(setting.AppURL)) +
+					`(?:[0-9a-zA-Z-_\.]+/){2,21}[0-9a-zA-Z-_\.]+/(?:issues|pulls)/[0-9]+\b`)
 		} else {
 			giteaHost = ""
 			giteaIssuePullPattern = nil
+			giteaGroupedIssuePullPattern = nil
 		}
 	})
 	return giteaHost
@@ -346,7 +358,11 @@ func FindAllIssueReferences(content string) []IssueReference {
 	} else {
 		log.Debug("No GiteaIssuePullPattern pattern")
 	}
-	return rawToIssueReferenceList(findAllIssueReferencesBytes(contentBytes, []string{}, nil))
+	var groupedLinks []string // URLs through groups can't be shortened to "owner/repo#1" without losing the groups to check
+	if giteaGroupedIssuePullPattern != nil {
+		groupedLinks = giteaGroupedIssuePullPattern.FindAllString(content, -1)
+	}
+	return rawToIssueReferenceList(findAllIssueReferencesBytes(contentBytes, groupedLinks, []byte(content)))
 }
 
 func isReferencePostBoundary(r rune) bool {
@@ -495,12 +511,16 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 				continue
 			}
 			parts := strings.Split(u.EscapedPath(), "/")
-			// /user/repo/issues/3
-			if len(parts) != 5 || parts[0] != "" {
+			if host != "" && setting.AppSubURL != "" && strings.HasPrefix(u.EscapedPath(), setting.AppSubURL+"/") {
+				parts = strings.Split(strings.TrimPrefix(u.EscapedPath(), setting.AppSubURL), "/")
+			}
+			// /user/repo/issues/3 or /user/group/subgroup/repo/issues/3
+			n := len(parts)
+			if n < 5 || n > 5+maxGroupDepth || parts[0] != "" {
 				continue
 			}
 			var sep string
-			switch parts[3] {
+			switch parts[n-2] {
 			case "issues":
 				sep = "#"
 			case "pulls":
@@ -508,8 +528,13 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 			default:
 				continue
 			}
-			refBytes := []byte(parts[1] + "/" + parts[2] + sep + parts[4])
+			groupPath, err := url.PathUnescape(strings.Join(parts[2:n-3], "/"))
+			if err != nil {
+				continue
+			}
+			refBytes := []byte(parts[1] + "/" + parts[n-3] + sep + parts[n-1])
 			if ref := getCrossReference(refBytes, 0, len(refBytes), true, false); ref != nil {
+				ref.groupPath = strings.ToLower(groupPath)
 				ref.refLocation = nil
 				// Detect closing/reopening keywords by finding the URL position in original content
 				if originalContent != nil {

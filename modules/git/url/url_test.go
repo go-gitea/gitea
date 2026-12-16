@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestParseGitURLs(t *testing.T) {
@@ -96,6 +97,26 @@ func TestParseRepositoryURL(t *testing.T) {
 			assert.Equal(t, c.remaining, ret.RemainingPath)
 		})
 	}
+
+	t.Run("Groups", func(t *testing.T) {
+		for _, c := range []struct{ input, groupPath, repoName, remaining, webLink string }{
+			{"https://localhost:3000/org/g1/g2/repo.git", "g1/g2", "repo", "", "/org/g1/g2/repo"},
+			{"https://localhost:3000/org/g1/repo.git/other", "g1", "repo", "/other", "/org/g1/repo"},
+			{"ssh://try.gitea.io:2222/org/g1/repo", "g1", "repo", "", "/org/g1/repo"},
+			{"root@try.gitea.io:org/g1/repo.git", "g1", "repo", "", "/org/g1/repo"},
+			{"https://localhost:3000/org/repo.git", "", "repo", "", "/org/repo"},
+			{"https://localhost:3000/org/repo/", "", "repo", "", "/org/repo"},
+			{"https://localhost:3000/org/repo/src/branch/main", "", "repo", "/src/branch/main", "/org/repo"},
+		} {
+			ret, err := ParseRepositoryURL(ctx, c.input)
+			require.NoError(t, err)
+			assert.Equal(t, "org", ret.OwnerName, c.input)
+			assert.Equal(t, c.groupPath, ret.GroupPath, c.input)
+			assert.Equal(t, c.repoName, ret.RepoName, c.input)
+			assert.Equal(t, c.remaining, ret.RemainingPath, c.input)
+			assert.Equal(t, c.webLink, MakeRepositoryWebLink(ret), c.input)
+		}
+	})
 
 	t.Run("WithSubpath", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.AppURL, "https://localhost:3000/subpath")()

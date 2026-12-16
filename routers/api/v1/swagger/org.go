@@ -41,3 +41,17 @@ type swaggerResponseOrganizationPermissions struct {
 	// in:body
 	Body api.OrganizationPermissions `json:"body"`
 }
+
+// OrgGroup
+// swagger:response OrgGroup
+type swaggerResponseOrgGroup struct {
+	// in:body
+	Body api.OrgGroup `json:"body"`
+}
+
+// OrgGroupList
+// swagger:response OrgGroupList
+type swaggerResponseOrgGroupList struct {
+	// in:body
+	Body []api.OrgGroup `json:"body"`
+}

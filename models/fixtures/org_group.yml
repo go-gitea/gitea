@@ -1,0 +1,26 @@
+-
+  id: 1
+  owner_id: 3
+  parent_id: 0
+  lower_name: platform
+  name: platform
+  description: public top-level group
+  visibility: 0
+
+-
+  id: 2
+  owner_id: 3
+  parent_id: 1
+  lower_name: backend
+  name: Backend
+  description: public subgroup
+  visibility: 0
+
+-
+  id: 3
+  owner_id: 3
+  parent_id: 0
+  lower_name: secret
+  name: secret
+  description: private top-level group
+  visibility: 2

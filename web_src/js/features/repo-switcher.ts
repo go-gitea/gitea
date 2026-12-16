@@ -2,7 +2,7 @@ import {fomanticQuery} from '../modules/fomantic/base.ts';
 import {html, htmlRaw} from '../utils/html.ts';
 import {svg} from '../svg.ts';
 
-type RepoItem = {full_name: string; html_url: string; private: boolean; fork: boolean};
+type RepoItem = {name: string; full_name: string; html_url: string; private: boolean; fork: boolean};
 type RepoSearchResponse = {data: Array<{repository: RepoItem}>};
 
 function repoIcon(repo: RepoItem): string {
@@ -29,7 +29,7 @@ export function initRepoSwitcher(el: HTMLElement) {
             <a class="item" href="${repo.html_url}">
               <span class="tw-w-[16px]">${htmlRaw(svgCheck)}</span>
               <span>${htmlRaw(svgRepoIcon)}</span>
-              <span class="gt-ellipsis">${repo.full_name.split('/')[1]}</span>
+              <span class="gt-ellipsis">${repo.name}</span>
             </a>
           `,
         };

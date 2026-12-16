@@ -131,6 +131,12 @@ func hookPostReceiveUpdateRepoByOptions(ctx *gitea_context.PrivateContext, opts 
 	// yet; setting the flags directly is sufficient in this push-to-create case.
 	if isPrivate.Has() && repo.IsPrivate != isPrivate.Value() &&
 		(isPrivate.Value() || !setting.Repository.ForcePrivate || ctx.Doer.IsAdmin) {
+		if !isPrivate.Value() {
+			if err := repo_service.CheckRepoPublicAllowed(ctx, repo); err != nil { // a repository in a private group stays private
+				log.Warn("not making repo %s public: %v", repo.FullName(), err)
+				return
+			}
+		}
 		repo.IsPrivate = isPrivate.Value()
 		if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "is_private"); err != nil {
 			log.Error("failed to update repo is_private: %v", err)

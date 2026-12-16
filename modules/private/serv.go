@@ -49,8 +49,8 @@ type ServCommandResults struct {
 	RepoStoragePath string
 }
 
-// ServCommand preps for a serv call
-func ServCommand(ctx context.Context, keyID int64, ownerName, repoName string, mode perm.AccessMode, verb, lfsVerb string) (*ServCommandResults, ResponseExtra) {
+// ServCommand preps for a serv call, groupPath holds the group names between the owner and the repository, joined by "/"
+func ServCommand(ctx context.Context, keyID int64, ownerName, groupPath, repoName string, mode perm.AccessMode, verb, lfsVerb string) (*ServCommandResults, ResponseExtra) {
 	reqURL := setting.LocalURL + fmt.Sprintf("api/internal/serv/command/%d/%s/%s?mode=%d",
 		keyID,
 		url.PathEscape(ownerName),
@@ -58,6 +58,9 @@ func ServCommand(ctx context.Context, keyID int64, ownerName, repoName string, m
 		mode,
 	)
 	reqURL += "&verb=" + url.QueryEscape(verb)
+	if groupPath != "" {
+		reqURL += "&group_path=" + url.QueryEscape(groupPath)
+	}
 	// reqURL += "&lfs_verb=" + url.QueryEscape(lfsVerb) // TODO: actually there is no use of this parameter. In the future, the URL construction should be more flexible
 	_ = lfsVerb
 	req := newInternalRequestAPI(ctx, reqURL, "GET")

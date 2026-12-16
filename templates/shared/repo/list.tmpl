@@ -14,7 +14,7 @@
 						{{if and $.ShowRepoOwnerOnList .Owner}}
 						<a class="tw-text-primary name" href="{{.Owner.HomeLink}}">{{.Owner.Name}}</a>/
 						{{end}}
-						<a class="tw-text-primary name" href="{{.Link}}">{{.Name}}</a>
+						{{range $crumb := .GroupCrumbs}}<a class="tw-text-primary tw-font-normal" href="{{$crumb.Link}}">{{$crumb.Name}}</a>/{{end}}<a class="tw-text-primary name" href="{{.Link}}">{{.Name}}</a>
 						<span class="label-list">
 							{{if .IsArchived}}
 								<span class="ui basic label">{{ctx.Locale.Tr "repo.desc.archived"}}</span>

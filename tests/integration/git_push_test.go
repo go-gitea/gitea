@@ -32,6 +32,26 @@ func TestGitPush(t *testing.T) {
 			testGitPush(t, u)
 		})
 
+		t.Run("VisibilityOptionInPrivateGroup", func(t *testing.T) {
+			defer tests.PrintCurrentTest(t)()
+			user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+			org3 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 3})
+			repo, err := repo_service.CreateRepositoryDirectly(t.Context(), user, org3, repo_service.CreateRepoOptions{
+				Name: "push-option-in-secret", DefaultBranch: "master", IsPrivate: true, GroupID: 3, // org3/secret is private
+			}, true)
+			require.NoError(t, err)
+
+			gitPath := t.TempDir()
+			doGitInitTestRepository(gitPath)(t)
+			oldPath, oldUser := u.Path, u.User
+			defer func() { u.Path, u.User = oldPath, oldUser }()
+			u.Path = repo.FullName() + ".git"
+			u.User = url.UserPassword(user.LowerName, userPassword)
+			doGitAddRemote(gitPath, "origin", u)(t)
+			doGitPushTestRepository(gitPath, "origin", "master", "-o", "repo.private=false")(t)
+			assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID}).IsPrivate, "a repository in a private group stays private")
+		})
+
 		t.Run("VisibilityOption", func(t *testing.T) {
 			defer tests.PrintCurrentTest(t)()
 			user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})

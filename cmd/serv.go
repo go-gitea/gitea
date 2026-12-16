@@ -16,6 +16,7 @@ import (
 
 	asymkey_model "gitea.dev/models/asymkey"
 	git_model "gitea.dev/models/git"
+	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
@@ -203,15 +204,21 @@ func runServ(ctx context.Context, c *cli.Command) error {
 		return fail(ctx, "Too few arguments", "Too few arguments in cmd: %s", cmd)
 	}
 
-	var reqOwnerName, reqRepoName string
+	var reqOwnerName, reqGroupPath, reqRepoName string
 	{
-		var ok bool
 		reqRepoPath := strings.TrimPrefix(sshCmdArgs[1], "/")
-		reqOwnerName, reqRepoName, ok = strings.Cut(reqRepoPath, "/")
-		if !ok {
+		segments := strings.Split(reqRepoPath, "/")
+		if len(segments) < 2 || len(segments) > organization.GroupMaxDepth+2 {
 			return fail(ctx, "Invalid repository path", "Invalid repository path: %v", reqRepoPath)
 		}
-		reqRepoName = strings.TrimSuffix(reqRepoName, ".git") // "the-repo-name" or "the-repo-name.wiki"
+		groups := segments[1 : len(segments)-1] // "owner/group/subgroup/repo": the groups are passed apart, the server resolves them
+		for _, g := range groups {
+			if repo_model.IsUsableRepoName(g) != nil {
+				return fail(ctx, "Invalid repository path", "Invalid group name in repository path: %v", reqRepoPath)
+			}
+		}
+		reqOwnerName, reqGroupPath = segments[0], strings.Join(groups, "/")
+		reqRepoName = strings.TrimSuffix(segments[len(segments)-1], ".git") // "the-repo-name" or "the-repo-name.wiki"
 	}
 
 	if !repo_model.IsValidSSHAccessRepoName(reqRepoName) {
@@ -248,7 +255,7 @@ func runServ(ctx context.Context, c *cli.Command) error {
 		return fail(ctx, "Unknown git command", "Unknown git command %s %s", verb, lfsVerb)
 	}
 
-	results, extra := private.ServCommand(ctx, keyID, reqOwnerName, reqRepoName, requestedMode, verb, lfsVerb)
+	results, extra := private.ServCommand(ctx, keyID, reqOwnerName, reqGroupPath, reqRepoName, requestedMode, verb, lfsVerb)
 	if extra.HasError() {
 		return fail(ctx, extra.UserMsg, "ServCommand failed: %s", extra.Error)
 	}

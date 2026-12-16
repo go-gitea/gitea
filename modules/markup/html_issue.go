@@ -27,6 +27,29 @@ type RenderIssueIconTitleOptions struct {
 	IssueIndex int64
 }
 
+const (
+	issuesSubPath = "/issues/"
+	pullsSubPath  = "/pulls/"
+)
+
+// issueRepoAndSubPath takes the repository from the sub-path for "/owner/group/.../repo/issues/1", shown like its alias "owner/repo#1"
+func issueRepoAndSubPath(repoName, subPath string) (string, string, bool) {
+	// the last match, so that a grouped repository named "issues" or "pulls" is not taken for the issue path
+	switch i := max(strings.LastIndex(subPath, issuesSubPath), strings.LastIndex(subPath, pullsSubPath)); {
+	case i < 0:
+		return "", "", false
+	case i == 0:
+		return repoName, subPath, true
+	default:
+		for _, page := range []string{"/src/", "/raw/", "/media/", "/wiki/", "/commit/", "/blob/"} {
+			if strings.Contains(subPath[:i+1], page) { // a file under a repository page, not a grouped repository
+				return "", "", false
+			}
+		}
+		return subPath[strings.LastIndexByte(subPath[:i], '/')+1 : i], subPath[i:], true
+	}
+}
+
 func fullIssuePatternProcessor(ctx *RenderContext, node *html.Node) {
 	if ctx.RenderOptions.Metas == nil {
 		return
@@ -55,11 +78,16 @@ func fullIssuePatternProcessor(ctx *RenderContext, node *html.Node) {
 		if siteURL == nil {
 			continue
 		}
-		isSameRepo := siteURL.OwnerName == ctx.RenderOptions.Metas["user"] && siteURL.RepoName == ctx.RenderOptions.Metas["repo"]
+		ownerName := siteURL.OwnerName
+		repoName, repoSubPath, ok := issueRepoAndSubPath(siteURL.RepoName, siteURL.RepoSubPath)
+		if !ok {
+			continue
+		}
+		isSameRepo := ownerName == ctx.RenderOptions.Metas["user"] && repoName == ctx.RenderOptions.Metas["repo"]
 
 		// external trackers reference local pull requests as "!N", like merge messages
 		_, hasExternalTracker := ctx.RenderOptions.Metas["externalTrackerLinkFormat"]
-		text := util.Iif(isSameRepo && hasExternalTracker && strings.HasPrefix(siteURL.RepoSubPath, "/pulls/"), "!", "#") + node.Data[m[2]:m[3]]
+		text := util.Iif(isSameRepo && hasExternalTracker && strings.HasPrefix(repoSubPath, pullsSubPath), "!", "#") + node.Data[m[2]:m[3]]
 		// if m[4] and m[5] is not -1, then link is to a comment
 		// indicate that in the text by appending (comment)
 		if m[4] != -1 && m[5] != -1 {
@@ -71,7 +99,7 @@ func fullIssuePatternProcessor(ctx *RenderContext, node *html.Node) {
 		}
 
 		if !isSameRepo {
-			text = siteURL.OwnerName + "/" + siteURL.RepoName + text
+			text = ownerName + "/" + repoName + text
 		}
 		replaceContent(node, m[0], m[1], createLink(ctx, link, text, "ref-issue"))
 		start = 0
