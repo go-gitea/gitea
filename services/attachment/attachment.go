@@ -31,10 +31,10 @@ func NewAttachment(ctx context.Context, attach *repo_model.Attachment, file io.R
 
 	attach.UUID = uuid.New().String()
 	hasher := sha256.New()
-	// no transaction while the file is read: the client decides how long that takes, and SQLite would block all other writes
+	// A transaction here would block SQLite writes for the duration of the upload.
 	size, err := storage.Attachments.Save(attach.RelativePath(), io.TeeReader(file, hasher), size)
 	if err != nil {
-		return nil, fmt.Errorf("Attachments.Save: %w", err)
+		return nil, fmt.Errorf("NewAttachment: %w", err)
 	}
 	attach.Size = size
 	attach.HashSHA256 = hex.EncodeToString(hasher.Sum(nil))

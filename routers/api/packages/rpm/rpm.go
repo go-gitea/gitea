@@ -368,7 +368,7 @@ func UploadErrata(ctx *context.Context) {
 
 	mergers := make(map[string]*rpm_module.UpdateMerger, len(vm.Updates))
 	for _, existing := range vm.Updates {
-		mergers[existing.ID] = rpm_module.NewUpdateMerger(existing)
+		mergers[existing.ID] = &rpm_module.UpdateMerger{Update: existing}
 	}
 
 	now := time.Now().Format("2006-01-02 15:04:05")
@@ -396,6 +396,7 @@ func UploadErrata(ctx *context.Context) {
 		u.PkgList = cleanPkgList
 
 		if m, ok := mergers[u.ID]; ok {
+			// Merge PkgList with deduplication
 			m.MergePkgList(u.PkgList)
 			m.Update.From = u.From
 			m.Update.Status = u.Status
@@ -414,7 +415,7 @@ func UploadErrata(ctx *context.Context) {
 				u.Updated = &rpm_module.DateAttr{Date: now}
 			}
 			vm.Updates = append(vm.Updates, u)
-			mergers[u.ID] = rpm_module.NewUpdateMerger(u)
+			mergers[u.ID] = &rpm_module.UpdateMerger{Update: u}
 		}
 	}
 

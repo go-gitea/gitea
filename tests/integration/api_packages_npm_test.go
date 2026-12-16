@@ -440,7 +440,6 @@ func TestPackageNpm(t *testing.T) {
 			AddTokenAuth(token)
 		MakeRequest(t, req, http.StatusOK)
 
-		// An empty version matches no version.
 		req = NewRequestWithBody(t, "PUT", root, strings.NewReader(`{"name": "`+packageName+`", "versions": {"": {"deprecated": "ghost"}}}`)).
 			AddTokenAuth(token)
 		MakeRequest(t, req, http.StatusOK)

@@ -569,7 +569,8 @@ func buildUpdateInfo(ctx context.Context, pv *packages_model.PackageVersion, upd
 		if existing, ok := updateMap[u.ID]; ok {
 			existing.MergePkgList(u.PkgList)
 		} else {
-			updateMap[u.ID] = rpm_module.NewUpdateMerger(u)
+			// This is the last use of the cache, so the update and its collections need no copies.
+			updateMap[u.ID] = &rpm_module.UpdateMerger{Update: u}
 			mergedUpdates = append(mergedUpdates, u)
 		}
 	}

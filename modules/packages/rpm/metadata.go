@@ -303,47 +303,46 @@ type UpdatePackage struct {
 	Filename string `xml:"filename" json:"filename"`
 }
 
-// UpdateMerger merges package lists into an update.
-// It remembers the collections and packages the update has, so that it does not search them again for every one it adds.
+func (pkg *UpdatePackage) key() [4]string {
+	return [4]string{pkg.Name, pkg.Version, pkg.Release, pkg.Arch}
+}
+
+// UpdateMerger takes ownership of the update and its package lists.
 type UpdateMerger struct {
 	Update      *Update
 	collections map[string]*Collection
-	packages    container.Set[[5]string]
+	packages    map[*Collection]container.Set[[4]string]
 }
 
-// NewUpdateMerger takes ownership of the update and its package lists.
-func NewUpdateMerger(u *Update) *UpdateMerger {
-	return &UpdateMerger{Update: u}
-}
-
-func (m *UpdateMerger) indexCollection(coll *Collection) {
-	m.collections[coll.Short] = coll
-	for _, pkg := range coll.Packages {
-		m.packages.Add([5]string{coll.Short, pkg.Name, pkg.Version, pkg.Release, pkg.Arch})
-	}
-}
-
-// MergePkgList adds the collections and packages which the update does not have yet.
 func (m *UpdateMerger) MergePkgList(pkgList []*Collection) {
 	if m.collections == nil {
 		m.collections = make(map[string]*Collection, len(m.Update.PkgList))
-		m.packages = container.Set[[5]string]{}
+		m.packages = make(map[*Collection]container.Set[[4]string])
 		for _, coll := range m.Update.PkgList {
-			if _, ok := m.collections[coll.Short]; !ok {
-				m.indexCollection(coll)
+			if m.collections[coll.Short] == nil {
+				m.collections[coll.Short] = coll
 			}
 		}
 	}
-	for _, newColl := range pkgList {
-		existing, ok := m.collections[newColl.Short]
-		if !ok {
-			m.Update.PkgList = append(m.Update.PkgList, newColl)
-			m.indexCollection(newColl)
+	for _, coll := range pkgList {
+		existing := m.collections[coll.Short]
+		if existing == nil {
+			m.Update.PkgList = append(m.Update.PkgList, coll)
+			m.collections[coll.Short] = coll
 			continue
 		}
-		for _, newPkg := range newColl.Packages {
-			if m.packages.Add([5]string{newColl.Short, newPkg.Name, newPkg.Version, newPkg.Release, newPkg.Arch}) {
-				existing.Packages = append(existing.Packages, newPkg)
+
+		seen := m.packages[existing]
+		if seen == nil {
+			seen = make(container.Set[[4]string], len(existing.Packages))
+			for _, pkg := range existing.Packages {
+				seen.Add(pkg.key())
+			}
+			m.packages[existing] = seen
+		}
+		for _, pkg := range coll.Packages { // Merge packages
+			if seen.Add(pkg.key()) {
+				existing.Packages = append(existing.Packages, pkg)
 			}
 		}
 	}

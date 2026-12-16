@@ -49,12 +49,8 @@ func TestUploadAttachment(t *testing.T) {
 	assert.Equal(t, base.EncodeSha256(content), attachment.HashSHA256)
 
 	t.Run("DatabaseWritableWhileFileIsRead", func(t *testing.T) {
-		// another request writes to the database while this upload is still being received,
-		// it gets "database is locked" on SQLite if the file is read inside a transaction
 		file := readerFunc(func([]byte) (int, error) {
-			if err := attachment.IncreaseDownloadCount(t.Context()); err != nil {
-				return 0, err
-			}
+			assert.NoError(t, attachment.IncreaseDownloadCount(t.Context()))
 			return 0, io.EOF
 		})
 		_, err := NewAttachment(t.Context(), &repo_model.Attachment{RepoID: 1, Name: "attachment.txt"}, file, -1)
@@ -63,7 +59,7 @@ func TestUploadAttachment(t *testing.T) {
 
 	t.Run("FileRemovedWhenInsertFails", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
-		cancel() // storing the file needs no context, so only the insert fails
+		cancel()
 
 		attach := &repo_model.Attachment{RepoID: 1, Name: "attachment.txt"}
 		_, err := NewAttachment(ctx, attach, strings.NewReader(content), -1)

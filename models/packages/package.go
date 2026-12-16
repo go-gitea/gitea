@@ -28,9 +28,7 @@ var (
 	ErrNameTooLong = util.NewInvalidArgumentErrorf("package name, version or file name is too long")
 )
 
-// maxNameLength is the size of the name and version columns, which SQLite does not enforce.
-// Only inserts check it, so that longer names which SQLite stored before keep working.
-const maxNameLength = 255
+const maxNameLength = 255 // SQLite ignores VARCHAR(255), so check only inserts to keep longer stored names usable.
 
 // Type of a package
 type Type string

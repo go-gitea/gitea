@@ -70,3 +70,17 @@ func TestInsertLongNames(t *testing.T) {
 	_, err = packages_model.TryInsertFile(t.Context(), &packages_model.PackageFile{VersionID: 1, Name: name, LowerName: name})
 	assert.ErrorIs(t, err, packages_model.ErrNameTooLong)
 }
+
+func TestUpdateVersionPreservesDownloads(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	version, err := packages_model.GetOrInsertVersion(t.Context(), &packages_model.PackageVersion{PackageID: 1, Version: "1", LowerVersion: "1", DownloadCount: 1})
+	require.NoError(t, err)
+	require.NoError(t, packages_model.IncrementDownloadCounter(t.Context(), version.ID))
+	version.MetadataJSON = `{"deprecated":"old"}`
+	require.NoError(t, packages_model.UpdateVersion(t.Context(), version))
+
+	updated := unittest.AssertExistsAndLoadBean(t, &packages_model.PackageVersion{ID: version.ID})
+	assert.Equal(t, version.MetadataJSON, updated.MetadataJSON)
+	assert.EqualValues(t, 2, updated.DownloadCount)
+}

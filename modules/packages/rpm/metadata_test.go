@@ -227,7 +227,7 @@ func TestUpdateMerger(t *testing.T) {
 	}
 
 	update := &Update{PkgList: []*Collection{collection("el9", "a")}}
-	merger := NewUpdateMerger(update)
+	merger := UpdateMerger{Update: update}
 	merger.MergePkgList([]*Collection{collection("el9", "a", "b"), collection("el8", "a")})
 	merger.MergePkgList([]*Collection{collection("el8", "a", "c")})
 

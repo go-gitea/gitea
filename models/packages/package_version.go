@@ -70,9 +70,9 @@ func GetOrInsertVersion(ctx context.Context, pv *PackageVersion) (*PackageVersio
 	return pv, nil
 }
 
-// UpdateVersion updates a version
+// UpdateVersion updates a version's metadata without overwriting concurrent downloads.
 func UpdateVersion(ctx context.Context, pv *PackageVersion) error {
-	_, err := db.GetEngine(ctx).ID(pv.ID).Update(pv)
+	_, err := db.GetEngine(ctx).ID(pv.ID).Cols("metadata_json").Update(pv)
 	return err
 }
 

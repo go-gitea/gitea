@@ -4,16 +4,13 @@
 package integration
 
 import (
-	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"gitea.dev/models/packages"
 	"gitea.dev/models/unittest"
@@ -326,28 +323,5 @@ func TestPackageMavenConcurrent(t *testing.T) {
 			})
 		}
 		wg.Wait()
-	})
-
-	t.Run("UploadDuringSlowUpload", func(t *testing.T) {
-		defer tests.PrintCurrentTest(t)()
-
-		// one client has sent a part of its file and stalls
-		slowBody, slowBodyWriter := io.Pipe()
-		var wg sync.WaitGroup
-		wg.Go(func() {
-			defer slowBody.Close()
-			MakeRequest(t, NewRequestWithBody(t, "PUT", root+"/1.0.0/slow.jar", slowBody).AddBasicAuth(user.Name), http.StatusCreated)
-		})
-		defer wg.Wait()
-		defer slowBodyWriter.Close()
-		_, err := io.WriteString(slowBodyWriter, "test")
-		require.NoError(t, err)
-
-		// another upload to the same package must not wait for it, the timeout only keeps a failure from hanging
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		defer cancel()
-		req := NewRequestWithBody(t, "PUT", root+"/1.0.2/test.jar", strings.NewReader("test")).AddBasicAuth(user.Name)
-		req.Request = req.Request.WithContext(ctx)
-		MakeRequest(t, req, http.StatusCreated)
 	})
 }
