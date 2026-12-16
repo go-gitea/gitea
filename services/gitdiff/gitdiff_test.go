@@ -33,16 +33,22 @@ func TestGetDiffSkipTo(t *testing.T) {
 	require.NoError(t, err)
 	defer gitRepo.Close()
 
-	diff, err := GetDiffForAPI(t.Context(), gitRepo, &DiffOptions{
+	opts := &DiffOptions{
 		AfterCommitID:     "main",
 		SkipTo:            "b.txt",
 		MaxLines:          setting.Git.MaxGitDiffLines,
 		MaxLineCharacters: setting.Git.MaxGitDiffLineCharacters,
 		MaxFiles:          setting.Git.MaxGitDiffFiles,
-	})
+	}
+	diff, err := GetDiffForAPI(t.Context(), gitRepo, opts)
 	require.NoError(t, err)
 	require.Len(t, diff.Files, 2)
 	assert.Equal(t, "b.txt", diff.Files[0].Name)
+
+	opts.SkipTo = ""
+	diff, err = GetDiffForAPI(t.Context(), gitRepo, opts, "*.txt")
+	require.NoError(t, err)
+	assert.Empty(t, diff.Files)
 }
 
 func TestParsePatch_singlefile(t *testing.T) {
@@ -468,6 +474,13 @@ func TestDiff_LoadComments(t *testing.T) {
 			assert.Len(t, diff.Files[0].Sections[0].Lines[0].Comments, test.comments)
 		})
 	}
+}
+
+func TestDiffFile_BinarySizeChange(t *testing.T) {
+	assert.Equal(t, "+1.5 KiB", (&DiffFile{IsBin: true, RightBlobSize: 1536}).BinarySizeChange())
+	assert.Equal(t, "-819 B", (&DiffFile{IsBin: true, LeftBlobSize: 1219, RightBlobSize: 400}).BinarySizeChange())
+	assert.Empty(t, (&DiffFile{IsBin: true, LeftBlobSize: 400, RightBlobSize: 400}).BinarySizeChange())
+	assert.Empty(t, (&DiffFile{LeftBlobSize: 1, RightBlobSize: 2}).BinarySizeChange())
 }
 
 func TestDiffLine_CanComment(t *testing.T) {
@@ -1019,6 +1032,10 @@ func TestHighlightCodeLines(t *testing.T) {
 		ret := highlightLines("a.c", []*DiffLine{{LeftIdx: 1, IsTruncated: true}}, "// anything")
 		assert.Empty(t, ret)
 	})
+	t.Run("MultilineContext", func(t *testing.T) {
+		ret := highlightLines("a.c", []*DiffLine{{LeftIdx: 2}}, "/*\ninside\n*/\n")
+		assert.Equal(t, map[int]template.HTML{1: `<span class="cm">inside` + "\n</span>"}, ret)
+	})
 }
 
 func TestSyncUserSpecificDiff_UpdatedFiles(t *testing.T) {
@@ -1049,7 +1066,7 @@ revert
 from :2
 D test2.txt
 D test10.txt`
-	require.NoError(t, gitcmd.NewCommand("fast-import").WithRepo(pull.BaseRepo).WithStdinBytes([]byte(stdin)).Run(t.Context()))
+	require.NoError(t, gitcmd.NewCommand("fast-import").WithRepo(pull.BaseRepo).WithStdinBytes([]byte(stdin)).RunWithStderr(t.Context()))
 
 	gitRepo, err := git.OpenRepository(t.Context(), pull.BaseRepo)
 	assert.NoError(t, err)

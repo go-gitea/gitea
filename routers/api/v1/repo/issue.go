@@ -19,7 +19,6 @@ import (
 	"gitea.dev/modules/container"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/optional"
-	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
@@ -178,7 +177,7 @@ func SearchIssues(ctx *context.APIContext) {
 		}
 	}
 
-	limit := util.IfZero(ctx.FormInt("limit"), setting.API.DefaultPagingNum)
+	limit := convert.ToCorrectPageSize(ctx.FormInt("limit"))
 
 	searchOpt := &issue_indexer.SearchOptions{
 		Paginator: &db.ListOptions{
@@ -270,7 +269,7 @@ func ListIssues(ctx *context.APIContext) {
 	//   enum: [closed, open, all]
 	// - name: labels
 	//   in: query
-	//   description: comma separated list of label names. Fetch only issues that have any of this label names. Non existent labels are discarded.
+	//   description: comma separated list of label names. Fetch only issues that have all of these labels. Non-existent labels are discarded.
 	//   type: string
 	// - name: q
 	//   in: query
@@ -372,24 +371,10 @@ func ListIssues(ctx *context.APIContext) {
 
 	listOptions := utils.GetListOptions(ctx)
 
-	isPull := common.ParseIssueFilterTypeIsPull(ctx.FormString("type"))
-
-	if isPull.Has() && !ctx.Repo.Permission.CanReadIssuesOrPulls(isPull.Value()) {
-		ctx.APIErrorNotFound()
+	isPull, ok := common.ParseIssueFilterTypeIsPullWithPermission(ctx.Repo.Permission, ctx.FormString("type"))
+	if !ok {
+		ctx.APIError(http.StatusForbidden, "no permission to read issues or pulls")
 		return
-	}
-
-	if !isPull.Has() {
-		canReadIssues := ctx.Repo.Permission.CanRead(unit.TypeIssues)
-		canReadPulls := ctx.Repo.Permission.CanRead(unit.TypePullRequests)
-		if !canReadIssues && !canReadPulls {
-			ctx.APIErrorNotFound()
-			return
-		} else if !canReadIssues {
-			isPull = optional.Some(true)
-		} else if !canReadPulls {
-			isPull = optional.Some(false)
-		}
 	}
 
 	// FIXME: we should be more efficient here
@@ -611,14 +596,8 @@ func CreateIssue(ctx *context.APIContext) {
 		form.Projects = nil
 	}
 
-	if err := issue_service.NewIssue(ctx, ctx.Repo.Repository, issue, form.Labels, nil, assigneeIDs, form.Projects); err != nil {
-		if errors.Is(err, user_model.ErrBlockedUser) {
-			ctx.APIError(http.StatusForbidden, err.Error())
-		} else if errors.Is(err, util.ErrPermissionDenied) || errors.Is(err, util.ErrNotExist) {
-			ctx.APIError(http.StatusBadRequest, err.Error())
-		} else {
-			ctx.APIErrorInternal(err)
-		}
+	if err := issue_service.NewIssue(ctx, ctx.Repo.Repository, ctx.Repo.Permission, issue, form.Labels, nil, assigneeIDs, form.Projects); err != nil {
+		ctx.APIErrorAuto(err)
 		return
 	}
 
@@ -975,7 +954,10 @@ func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, stat
 
 func getRepoIssueByIndexForDoer(ctx *context.APIContext, index int64) *issues_model.Issue {
 	issue, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, index)
-	if err != nil {
+	if issues_model.IsErrIssueNotExist(err) {
+		ctx.APIErrorNotFound() // the same answer as for an issue the doer cannot read
+		return nil
+	} else if err != nil {
 		ctx.APIErrorAuto(err)
 		return nil
 	}

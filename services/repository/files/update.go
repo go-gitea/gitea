@@ -26,6 +26,7 @@ import (
 	"gitea.dev/routers/api/v1/utils"
 	asymkey_service "gitea.dev/services/asymkey"
 	pull_service "gitea.dev/services/pull"
+	repo_service "gitea.dev/services/repository"
 )
 
 // IdentityOptions for a person's identity like an author or committer
@@ -287,20 +288,15 @@ func ChangeRepoFiles(ctx context.Context, repo *repo_model.Repository, doer *use
 		return nil, err
 	}
 
-	// FIXME: this call seems not right, why it needs to read the file content again
-	// FIXME: why it uses the NewBranch as "ref", it should use the commit ID because the response is only for this commit
-	filesResponse, err := GetFilesResponseFromCommit(ctx, repo, gitRepo, utils.NewRefCommit(git.RefNameFromBranch(opts.NewBranch), commit), treePaths)
-	if err != nil {
-		return nil, err
-	}
-
 	if repo.IsEmpty {
-		if isEmpty, err := gitRepo.IsEmpty(ctx); err == nil && !isEmpty {
-			_ = repo_model.UpdateRepositoryColsWithAutoTime(ctx, &repo_model.Repository{ID: repo.ID, IsEmpty: false, DefaultBranch: opts.NewBranch}, "is_empty", "default_branch")
+		if err := repo_service.SyncBranchesToDB(ctx, repo, doer.ID, gitRepo, []string{opts.NewBranch}); err != nil {
+			log.Error("SyncBranchesToDB: %v", err)
 		}
 	}
 
-	return filesResponse, nil
+	// FIXME: this call seems not right, why it needs to read the file content again
+	// FIXME: why it uses the NewBranch as "ref", it should use the commit ID because the response is only for this commit
+	return GetFilesResponseFromCommit(ctx, repo, gitRepo, utils.NewRefCommit(git.RefNameFromBranch(opts.NewBranch), commit), treePaths)
 }
 
 // ErrRepoFileAlreadyExists represents a "RepoFileAlreadyExist" kind of error.
@@ -514,6 +510,10 @@ func modifyFile(ctx context.Context, t *TemporaryUploadRepository, file *ChangeR
 	}
 	defer writeObjectRet.LfsContent.Close()
 
+	if setting.LFS.MaxFileSize > 0 && writeObjectRet.LfsPointer.Size > setting.LFS.MaxFileSize {
+		return nil, util.ErrorWrap(util.ErrContentTooLarge, "LFS file %q exceeds limit %d", file.Options.treePath, setting.LFS.MaxFileSize)
+	}
+
 	// Now we must store the content into an LFS object
 	lfsMetaObject, err := git_model.NewLFSMetaObject(ctx, repoID, writeObjectRet.LfsPointer)
 	if err != nil {
@@ -634,7 +634,11 @@ func writeRepoObjectForRename(ctx context.Context, t *TemporaryUploadRepository,
 		if err != nil {
 			return nil, err
 		}
-		treeObjectContentReader, err = lfs.ReadMetaObject(pointer)
+		meta, err := git_model.GetLFSMetaObjectByOid(ctx, t.repo.ID, pointer.Oid)
+		if err != nil {
+			return nil, err
+		}
+		treeObjectContentReader, err = lfs.ReadMetaObject(meta.Pointer)
 		if err != nil {
 			return nil, err
 		}

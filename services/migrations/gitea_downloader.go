@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -351,6 +352,17 @@ func (g *GiteaDownloader) GetReleases(ctx context.Context) ([]*base.Release, err
 			break
 		}
 	}
+
+	if slices.ContainsFunc(releases, func(release *base.Release) bool { return !release.Draft && !release.Prerelease }) {
+		latest, resp, err := g.client.Releases.GetLatestRelease(g.ctx, g.repoOwner, g.repoName)
+		if err != nil && (resp == nil || resp.StatusCode != http.StatusNotFound) {
+			return nil, err
+		}
+		for _, release := range releases {
+			release.Latest = err == nil && release.TagName == latest.TagName
+		}
+	}
+	slices.Reverse(releases)
 	return releases, nil
 }
 
@@ -644,8 +656,9 @@ func (g *GiteaDownloader) GetPullRequests(ctx context.Context, page, perPage int
 				RepoName:  g.repoName,
 				OwnerName: g.repoOwner,
 			},
-			ForeignIndex: pr.Index,
-			Context:      pr.Comments,
+			ForeignIndex:  pr.Index,
+			Context:       pr.Comments,
+			HeadUntrusted: pr.Head != nil && pr.Head.Name == "", // The API leaves agit head labels empty.
 		})
 		// SECURITY: Ensure that the PR is safe
 		_ = CheckAndEnsureSafePR(allPRs[len(allPRs)-1], g.baseURL, g)

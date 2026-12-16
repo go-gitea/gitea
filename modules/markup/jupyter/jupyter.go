@@ -5,6 +5,7 @@ package jupyter
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -13,7 +14,7 @@ import (
 
 	"gitea.dev/modules/highlight"
 	"gitea.dev/modules/htmlutil"
-	"gitea.dev/modules/json"
+	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/markup/markdown"
@@ -141,7 +142,7 @@ func (renderer) Render(ctx *markup.RenderContext, input io.Reader, outputWriter 
 	htmlWriter := htmlutil.NewHTMLWriter(outputWriter)
 	// the size is (should be) checked and/or limited by the caller to avoid OOM
 	var notebook Notebook
-	if err := json.NewDecoder(input).Decode(&notebook); err != nil {
+	if err := jsonlimit.DecodeWithLimit(input, setting.UI.MaxDisplayFileSize, &notebook); err != nil {
 		htmlWriter.WriteFormatf(`<div class="ui error message">Failed to parse notebook JSON: %v</div>`, err)
 		return htmlWriter.Err()
 	}
@@ -180,6 +181,9 @@ func (renderer) Render(ctx *markup.RenderContext, input io.Reader, outputWriter 
 
 	for _, cell := range cells {
 		if err := renderCell(ctx, htmlWriter, cell, language); err != nil {
+			if htmlWriter.Err() != nil || errors.Is(err, markup.ErrRenderedContentTooLarge) {
+				return err
+			}
 			log.Warn("Failed to render cell: %v", err) // TODO: RENDER-LOG-HANDLING: see other comments
 			continue
 		}

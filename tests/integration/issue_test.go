@@ -17,6 +17,7 @@ import (
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
@@ -58,6 +59,54 @@ func assertMatch(t testing.TB, issue *issues_model.Issue, keyword string) {
 		)
 	}
 	assert.True(t, matches)
+}
+
+func TestIssueListButtons(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	issueUnit := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: repo.ID, Type: unit.TypeIssues})
+	session := loginUser(t, "user2")
+	for _, tc := range []struct {
+		name        string
+		list        string
+		signedIn    bool
+		archived    bool
+		restriction string
+		button      string
+	}{
+		{"issue owner", "issues", true, false, "reader", "New Issue"},
+		{"issue anonymous", "issues", false, false, "reader", "New Issue"},
+		{"issue restricted", "issues", false, false, "writer", ""},
+		{"issue archived", "issues", true, true, "reader", ""},
+		{"pull owner", "pulls", true, false, "reader", "New Pull Request"},
+		{"pull anonymous", "pulls", false, false, "reader", "Compare commits"},
+		{"pull restricted", "pulls", false, false, "writer", "Compare commits"},
+		// {"pull archived", "pulls", true, true, "reader", ""}, // TODO: the existing behavior is using 404 for archived pulls, maybe it's not right
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo.IsArchived = tc.archived
+			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), repo, "is_archived"))
+			issueUnit.IssuesConfig().CreationRestriction = tc.restriction
+			require.NoError(t, repo_model.UpdateRepoUnitConfig(t.Context(), issueUnit))
+			updateRepoPullRequestConfig(t, repo.ID, func(c *repo_model.PullRequestsConfig) { c.CreationRestriction = tc.restriction })
+
+			req := NewRequest(t, "GET", "/user2/repo1/"+tc.list)
+			requestSession := emptyTestSession(t)
+			if tc.signedIn {
+				requestSession = session
+			}
+			resp := requestSession.MakeRequest(t, req, http.StatusOK)
+			button := NewHTMLParser(t, resp.Body).doc.Find(".list-header .issue-list-new")
+			if tc.button == "" {
+				assert.Zero(t, button.Length())
+			} else {
+				require.Equal(t, 1, button.Length())
+				assert.Equal(t, tc.button, strings.TrimSpace(button.Text()))
+				assert.False(t, button.HasClass("disabled"))
+			}
+		})
+	}
 }
 
 func TestIssueViews(t *testing.T) {
@@ -386,6 +435,16 @@ func TestIssueIDsSortByLabelScope(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, expectedIDs, issueIDs)
 		assert.EqualValues(t, 5, total)
+	}
+}
+
+func TestIssueIDsReviewRequestedDirectTeamAndSuperseded(t *testing.T) {
+	assert.NoError(t, unittest.LoadFixtures())
+	for userID, expectedIDs := range map[int64][]int64{15: {12, 20}, 18: {20}, 20: nil} {
+		issueIDs, total, err := issues_model.IssueIDs(t.Context(), &issues_model.IssuesOptions{ReviewRequestedID: userID})
+		assert.NoError(t, err)
+		assert.ElementsMatch(t, expectedIDs, issueIDs, "user %d", userID)
+		assert.EqualValues(t, len(expectedIDs), total, "user %d", userID)
 	}
 }
 
@@ -719,6 +778,30 @@ func TestIssueRefSelectorEnabledForPoster(t *testing.T) {
 	// The update-ref URL must be present so JS can send the POST request.
 	_, hasURL := sel.Attr("data-url-update-issueref")
 	assert.True(t, hasURL, "data-url-update-issueref must be set for the issue poster")
+}
+
+func TestIssuePagesWithoutCodeAccess(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	// public access lets user5 read the issues of private user2/repo2 and the pull requests of private org3/repo3, but not their code
+	require.NoError(t, repo_model.UpdateRepoUnitPublicAccess(t.Context(), &repo_model.RepoUnit{RepoID: 2, Type: unit.TypeIssues, EveryoneAccessMode: perm.AccessModeRead}))
+	require.NoError(t, repo_model.UpdateRepoUnitPublicAccess(t.Context(), &repo_model.RepoUnit{RepoID: 3, Type: unit.TypePullRequests, EveryoneAccessMode: perm.AccessModeRead}))
+	session := loginUser(t, "user5")
+	find := func(link, selector string) *goquery.Selection {
+		resp := session.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK)
+		return NewHTMLParser(t, resp.Body).Find(selector)
+	}
+
+	assert.Zero(t, find("/user2/repo2/issues/new", ".branch-selector-dropdown").Length())
+	assert.Zero(t, find("/user2/repo2/issues/1", ".branch-selector-dropdown").Length())
+	assert.Zero(t, find("/org3/repo3/pulls/2", "#pull-desc-editor").Length())
+
+	// the ref of an issue is still shown, read-only even for its poster
+	_, err := db.GetEngine(t.Context()).ID(4).Cols("ref", "poster_id").Update(&issues_model.Issue{Ref: "refs/heads/master", PosterID: 5})
+	require.NoError(t, err)
+	selector := find("/user2/repo2/issues/1", ".branch-selector-dropdown")
+	assert.True(t, selector.HasClass("disabled"))
+	assert.Equal(t, "master", selector.Find(".text-branch-name").Text())
 }
 
 func TestIssueCommentContent(t *testing.T) {

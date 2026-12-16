@@ -4,12 +4,13 @@
 package repo
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"path"
 
 	"gitea.dev/models/renderhelper"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
 	"gitea.dev/services/context"
 )
@@ -24,20 +25,16 @@ func RenderFile(ctx *context.Context) {
 		blob, err = ctx.Repo.GitRepo.GetBlob(ctx.PathParam("sha"))
 	}
 	if err != nil {
-		if git.IsErrNotExist(err) {
-			ctx.NotFound(err)
-		} else {
-			ctx.ServerError("GetBlobByPath", err)
-		}
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	blobReader, err := blob.DataAsync(ctx)
+	buf, dataRc, _, err := getFileReader(ctx, ctx.Repo.Repository.ID, blob)
 	if err != nil {
-		ctx.ServerError("DataAsync", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
-	defer blobReader.Close()
+	defer dataRc.Close()
 
 	rctx := renderhelper.NewRenderContextRepoFile(ctx, ctx.Repo.Repository, renderhelper.RepoFileOptions{
 		CurrentRefSubURL: ctx.Repo.RefTypeNameSubURL(),
@@ -46,7 +43,7 @@ func RenderFile(ctx *context.Context) {
 		CurrentWebTheme:   ctx.TemplateContext.CurrentWebTheme(),
 		RenderQueryString: ctx.Req.URL.RawQuery,
 	})
-	renderer, rendererInput, err := rctx.DetectMarkupRendererByReader(blobReader)
+	renderer, rendererInput, err := rctx.DetectMarkupRendererByReader(io.MultiReader(bytes.NewReader(buf), dataRc))
 	if err != nil {
 		http.Error(ctx.Resp, "Unable to find renderer", http.StatusBadRequest)
 		return
@@ -69,10 +66,7 @@ func RenderFile(ctx *context.Context) {
 		ctx.SetHeaderContentSecurityPolicyGeneral()
 	}
 
-	err = markup.RenderWithRenderer(rctx, renderer, rendererInput, ctx.Resp)
-	if err != nil {
-		log.Error("Failed to render file %q: %v", ctx.Repo.TreePath, err)
-		http.Error(ctx.Resp, "Failed to render file", http.StatusInternalServerError)
-		return
+	if err := markup.RenderWithRenderer(rctx, renderer, rendererInput, ctx.Resp); err != nil {
+		ctx.ServerErrorAuto(err)
 	}
 }

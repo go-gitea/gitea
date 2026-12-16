@@ -5,6 +5,7 @@ package lfs
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,9 +15,11 @@ import (
 	"strings"
 
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/proxy"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 
 	"golang.org/x/sync/errgroup"
 )
@@ -99,7 +102,7 @@ func (c *HTTPClient) batch(ctx context.Context, operation, ref string, objects [
 	defer res.Body.Close()
 
 	var response BatchResponse
-	err = json.NewDecoder(res.Body).Decode(&response)
+	err = jsonlimit.DecodeWithLimit(res.Body, 100*1024*1024, &response)
 	if err != nil {
 		log.Error("Error decoding json: %v", err)
 		return nil, err
@@ -136,6 +139,21 @@ func (c *HTTPClient) performOperation(ctx context.Context, ref string, objects [
 	result, err := c.batch(ctx, operation, ref, objects)
 	if err != nil {
 		return err
+	}
+
+	requested := make(map[string]Pointer, len(objects))
+	for _, p := range objects {
+		requested[p.Oid] = p
+	}
+	for _, object := range result.Objects {
+		if object == nil {
+			return errors.New("invalid object in batch response")
+		}
+		p, ok := requested[object.Oid]
+		if !ok {
+			return errors.New("unrequested object in batch response")
+		}
+		object.Pointer = p // callbacks need the originally requested size
 	}
 
 	transferAdapter, ok := c.transfers[result.Transfer]
@@ -186,8 +204,8 @@ func performSingleOperation(ctx context.Context, object *ObjectResponse, dc Down
 			return nil
 		}
 
-		link, ok := object.Actions["upload"]
-		if !ok {
+		link := object.Actions["upload"]
+		if link == nil {
 			return errors.New("missing action 'upload'")
 		}
 
@@ -201,19 +219,14 @@ func performSingleOperation(ctx context.Context, object *ObjectResponse, dc Down
 			return err
 		}
 
-		link, ok = object.Actions["verify"]
-		if ok {
+		if link := object.Actions["verify"]; link != nil {
 			if err := transferAdapter.Verify(ctx, link, object.Pointer); err != nil {
 				return err
 			}
 		}
 	} else {
-		link, ok := object.Actions["download"]
-		if !ok {
-			// no actions block in response, try legacy response schema
-			link, ok = object.Links["download"]
-		}
-		if !ok {
+		link := cmp.Or(object.Actions["download"], object.Links["download"]) // Links is the legacy response field
+		if link == nil {
 			log.Debug("%+v", object)
 			return errors.New("missing action 'download'")
 		}
@@ -273,16 +286,16 @@ func performRequest(ctx context.Context, client *http.Client, req *http.Request)
 }
 
 func handleErrorResponse(resp *http.Response) error {
-	var er ErrorResponse
-	err := json.NewDecoder(resp.Body).Decode(&er)
+	// Non-LFS endpoints might reply with plain text or HTML, read the body ahead to use it as the error message if JSON decoding fails.
+	// The returned error message might be saved into database's TEXT column, so we also need to truncate it.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024*1024))
 	if err != nil {
-		if err == io.EOF {
-			return io.ErrUnexpectedEOF
-		}
-		log.Error("Error decoding json: %v", err)
-		return err
+		return fmt.Errorf("LFS server returned error, status: %d, err: %w", resp.StatusCode, err)
 	}
 
-	log.Trace("ErrorResponse(%v): %v", resp.Status, er)
-	return errors.New(er.Message)
+	var er ErrorResponse
+	if err := json.Unmarshal(body, &er); err == nil && er.Message != "" {
+		return fmt.Errorf("LFS server error: %s", util.TruncateRunes(er.Message, 1000))
+	}
+	return fmt.Errorf("LFS server returned error, status: %d, body: %q", resp.StatusCode, util.TruncateRunes(string(body), 1000))
 }

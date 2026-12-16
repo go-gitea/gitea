@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/validation"
 
@@ -36,6 +37,11 @@ var (
 	ErrInvalidAttachment = util.NewInvalidArgumentErrorf("package attachment is invalid")
 	// ErrInvalidIntegrity indicates an integrity validation error
 	ErrInvalidIntegrity = util.NewInvalidArgumentErrorf("failed to validate integrity")
+)
+
+const (
+	maxUploadDistTags = 16 // each tag costs a transaction, "npm publish" only sets one of them ("latest" or --tag)
+	maxReadmeSize     = 1024 * 1024
 )
 
 const RegexpNamePart = `[a-z0-9-][a-z0-9-._]*`
@@ -281,6 +287,10 @@ func ParseUpload(r io.Reader) (*Package, *PackageDeprecation, error) {
 
 // parseUploadPackage builds a Package from a decoded publish body.
 func parseUploadPackage(upload *packageUpload) (*Package, error) {
+	if len(upload.DistTags) > maxUploadDistTags {
+		return nil, util.NewInvalidArgumentErrorf("too many dist-tags")
+	}
+
 	for _, meta := range upload.Versions {
 		if !validateName(meta.Name) {
 			return nil, ErrInvalidPackageName
@@ -303,6 +313,8 @@ func parseUploadPackage(upload *packageUpload) (*Package, error) {
 			meta.Homepage = ""
 		}
 
+		meta.Readme = util.TruncateStringBytes(meta.Readme, maxReadmeSize)
+
 		// A string "bin" means a single executable named after the package.
 		if cmd, ok := meta.Bin[""]; ok && len(meta.Bin) == 1 {
 			meta.Bin = Bin{name: cmd}
@@ -311,7 +323,7 @@ func parseUploadPackage(upload *packageUpload) (*Package, error) {
 		p := &Package{
 			Name:     meta.Name,
 			Version:  v.String(),
-			DistTags: make([]string, 0, 1),
+			DistTags: util.KeysOfMap(upload.DistTags),
 			Metadata: Metadata{
 				Scope:                   scope,
 				Name:                    name,
@@ -338,10 +350,6 @@ func parseUploadPackage(upload *packageUpload) (*Package, error) {
 				AcceptDependencies:      meta.AcceptDependencies,
 				Deprecated:              meta.Deprecated,
 			},
-		}
-
-		for tag := range upload.DistTags {
-			p.DistTags = append(p.DistTags, tag)
 		}
 
 		filename := fmt.Sprintf("%s-%s.tgz", name, p.Version)
@@ -430,7 +438,7 @@ func inspectTarball(data []byte) (hasShrinkwrap, hasInstallScript bool) {
 		case strings.HasSuffix(name, ".gyp"):
 			hasGypFile = true
 		case strings.HasSuffix(name, "/package.json"):
-			_ = json.NewDecoder(io.LimitReader(tr, maxNpmPackageJSONBytes)).Decode(&pkg)
+			_ = jsonlimit.DecodeWithLimit(tr, maxNpmPackageJSONBytes, &pkg)
 		}
 	}
 	// npm publish adds "install": "node-gyp rebuild" for a root *.gyp file to the manifest, but not to the tarball

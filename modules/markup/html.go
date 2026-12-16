@@ -4,6 +4,7 @@
 package markup
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
 	"html/template"
@@ -15,6 +16,7 @@ import (
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/common"
+	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
 
@@ -30,15 +32,14 @@ const (
 )
 
 type globalVarsType struct {
-	hashCurrentPattern      *regexp.Regexp
-	shortLinkPattern        *regexp.Regexp
-	anyHashPattern          *regexp.Regexp
-	comparePattern          *regexp.Regexp
-	emailRegex              *regexp.Regexp
-	emojiShortCodeRegex     *regexp.Regexp
-	issueFullPattern        *regexp.Regexp
-	filesChangedFullPattern *regexp.Regexp
-	codePreviewPattern      *regexp.Regexp
+	hashCurrentPattern  *regexp.Regexp
+	shortLinkPattern    *regexp.Regexp
+	compareURLPattern   *regexp.Regexp
+	commitURLPattern    *regexp.Regexp
+	emailRegex          *regexp.Regexp
+	emojiShortCodeRegex *regexp.Regexp
+	issueFullPattern    *regexp.Regexp
+	codePreviewPattern  *regexp.Regexp
 
 	tagCleaner *regexp.Regexp
 	nulCleaner *strings.Replacer
@@ -61,11 +62,9 @@ var globalVars = sync.OnceValue(func() *globalVarsType {
 	// shortLinkPattern matches short but difficult to parse [[name|link|arg=test]] syntax
 	v.shortLinkPattern = regexp.MustCompile(`\[\[(.*?)\]\](\w*)`)
 
-	// anyHashPattern splits url containing SHA into parts
-	v.anyHashPattern = regexp.MustCompile(`https?://(?:\S+/){4,5}([0-9a-f]{40,64})((\.\w+)*)(/[-+~%./\w]+)?(\?[-+~%.\w&=]+)?(#[-+~%.\w]+)?`)
-
-	// comparePattern matches "http://domain/org/repo/compare/COMMIT1...COMMIT2#hash"
-	v.comparePattern = regexp.MustCompile(`https?://(?:\S+/){4,5}([0-9a-f]{7,64})(\.\.\.?)([0-9a-f]{7,64})?(#[-+~_%.a-zA-Z0-9]+)?`)
+	// repo sub-paths of the compare page and of the routes that take a commit SHA
+	v.compareURLPattern = regexp.MustCompile(`^/compare/(.+?)(\.\.\.?)(.+?)((?:\.diff|\.patch)?)$`)
+	v.commitURLPattern = regexp.MustCompile(`^/(?:(?:[a-z-]+/)?commit|blob|archive|pulls/[0-9]+/commits)/([0-9a-f]{7,64})((?:[./].*)?)$`)
 
 	// emailRegex is definitely not perfect with edge cases,
 	// it is still accepted by the CommonMark specification, as well as the HTML5 spec:
@@ -79,9 +78,6 @@ var globalVars = sync.OnceValue(func() *globalVarsType {
 
 	// example: https://domain/org/repo/pulls/27#hash
 	v.issueFullPattern = regexp.MustCompile(`https?://(?:\S+/)[\w_.-]+/[\w_.-]+/(?:issues|pulls)/((?:\w{1,10}-)?[1-9][0-9]*)([\?|#](\S+)?)?\b`)
-
-	// example: https://domain/org/repo/pulls/27/files#hash
-	v.filesChangedFullPattern = regexp.MustCompile(`https?://(?:\S+/)[\w_.-]+/[\w_.-]+/pulls/((?:\w{1,10}-)?[1-9][0-9]*)/files([\?|#](\S+)?)?\b`)
 
 	// codePreviewPattern matches "http://domain/.../{owner}/{repo}/src/commit/{commit}/{filepath}#L10-L20"
 	v.codePreviewPattern = regexp.MustCompile(`https?://\S+/([^\s/]+)/([^\s/]+)/src/commit/([0-9a-f]{7,64})(/\S+)#(L\d+(-L\d+)?)`)
@@ -102,9 +98,7 @@ type processor func(ctx *RenderContext, node *html.Node)
 func PostProcessDefault(ctx *RenderContext, input io.Reader, output io.Writer) error {
 	procs := []processor{
 		fullIssuePatternProcessor,
-		comparePatternProcessor,
 		codePreviewPatternProcessor,
-		fullHashPatternProcessor,
 		shortLinkProcessor,
 		linkProcessor,
 		mentionProcessor,
@@ -122,8 +116,6 @@ func PostProcessDefault(ctx *RenderContext, input io.Reader, output io.Writer) e
 func PostProcessCommitMessage(ctx *RenderContext, content template.HTML) template.HTML {
 	procs := []processor{
 		fullIssuePatternProcessor,
-		comparePatternProcessor,
-		fullHashPatternProcessor,
 		linkProcessor,
 		mentionProcessor,
 		issueIndexPatternProcessor,
@@ -147,8 +139,6 @@ var emojiProcessors = []processor{
 func PostProcessCommitMessageSubject(ctx *RenderContext, defaultLink, content string) template.HTML {
 	procs := []processor{
 		fullIssuePatternProcessor,
-		comparePatternProcessor,
-		fullHashPatternProcessor,
 		mentionProcessor,
 		issueIndexPatternProcessor,
 		commitCrossReferencePatternProcessor,
@@ -174,7 +164,7 @@ func PostProcessCommitMessageSubject(ctx *RenderContext, defaultLink, content st
 		node.Attr = []html.Attribute{{Key: "href", Val: defaultLink}, {Key: "class", Val: "muted title-full-link"}}
 		node.FirstChild, node.LastChild = ch, ch
 		for n := node.FirstChild; n != nil; {
-			n = visitNode(ctx, emojiProcessors, n)
+			n = visitNode(ctx, emojiProcessors, n, false)
 		}
 	})
 	rendered := postProcessHTML(ctx, procs, htmlutil.EscapeString(content))
@@ -264,10 +254,12 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	if !ctx.usedByRender && ctx.RenderHelper != nil {
 		defer ctx.RenderHelper.CleanUp()
 	}
-	// FIXME: don't read all content to memory
-	rawHTML, err := io.ReadAll(input)
+	rawHTML, err := io.ReadAll(io.LimitReader(input, internal.MaxRenderedContentSize()+1)) // no streaming by design, the TOC before the content needs all headings
 	if err != nil {
 		return err
+	}
+	if int64(len(rawHTML)) > internal.MaxRenderedContentSize() {
+		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
 	}
 
 	// parse the HTML
@@ -287,7 +279,11 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 		node = node.FirstChild
 	}
 
-	visitNode(ctx, procs, node)
+	ctx.postProcessSize = 0
+	visitNode(ctx, procs, node, false)
+	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
+		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
+	}
 
 	newNodes := make([]*html.Node, 0, 5)
 
@@ -310,15 +306,27 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	}
 
 	// Render everything to buf.
+	writer := bufio.NewWriter(&internal.LimitWriter{Writer: output})
 	if ctx.TocShowInSection == TocShowInMain && len(ctx.TocHeadingItems) > 0 {
-		RenderTocHeadingItems(ctx, nil, output)
+		RenderTocHeadingItems(ctx, nil, writer)
 	}
 	for _, node := range newNodes {
-		if err := html.Render(output, node); err != nil {
+		if err := html.Render(writer, node); err != nil {
 			return fmt.Errorf("markup.postProcess: html.Render: %w", err)
 		}
 	}
-	return nil
+	return writer.Flush()
+}
+
+func approxNodeSize(node *html.Node) int64 {
+	size := len(node.Data)
+	if node.Type == html.ElementNode {
+		size = 2*len(node.Data) + len("<></>")
+	}
+	for _, attr := range node.Attr {
+		size += len(attr.Key) + len(attr.Val) + len(` =""`)
+	}
+	return int64(size)
 }
 
 func isEmojiNode(node *html.Node) bool {
@@ -332,7 +340,11 @@ func isEmojiNode(node *html.Node) bool {
 	return false
 }
 
-func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Node {
+func visitNode(ctx *RenderContext, procs []processor, node *html.Node, insideHeading bool) *html.Node {
+	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
+		return nil // stop the traversal, postProcess reports the error
+	}
+	defer func() { ctx.postProcessSize += approxNodeSize(node) }() // deferred to include what the processing below adds to the node
 	if node.Type == html.TextNode {
 		for _, proc := range procs {
 			proc(ctx, node) // it might add siblings
@@ -343,7 +355,7 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Nod
 		return node.NextSibling
 	}
 
-	processNodeHeadingAndID(ctx, node)
+	processNodeHeadingAndID(ctx, node, insideHeading)
 	processFootnoteNode(ctx, node) // FIXME: the footnote processing should be done in the "footnote.go" renderer directly
 
 	if isEmojiNode(node) {
@@ -361,14 +373,16 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Nod
 	}
 
 	if node.Data == "a" {
+		shortenCommitLink(ctx, node)
 		processNodeA(ctx, node)
 		// only use emoji processors for the content in the "A" tag,
 		// because the content there is not processable, for example: the content is a commit id or a full URL.
 		procs = emojiProcessors
 	}
 	next := node.NextSibling
+	insideHeading = insideHeading || isHeadingTag(node)
 	for n := node.FirstChild; n != nil; {
-		n = visitNode(ctx, procs, n)
+		n = visitNode(ctx, procs, n, insideHeading)
 	}
 	return next
 }

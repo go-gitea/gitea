@@ -84,7 +84,7 @@ func TestAPI_RenderGFM(t *testing.T) {
 <ul>
 <li><a href="http://localhost:3000/user2/repo1/wiki/Links" rel="nofollow">Links, Language bindings, Engine bindings</a></li>
 <li><a href="http://localhost:3000/user2/repo1/wiki/Tips" rel="nofollow">Tips</a></li>
-<li>Bezier widget (by <a href="http://localhost:3000/r-lyeh" rel="nofollow">@r-lyeh</a>) <a href="https://github.com/ocornut/imgui/issues/786" rel="nofollow">https://github.com/ocornut/imgui/issues/786</a></li>
+<li>Bezier widget (by <a href="http://localhost:3000/r-lyeh" class="user-mention" rel="nofollow">@r-lyeh</a>) <a href="https://github.com/ocornut/imgui/issues/786" rel="nofollow">https://github.com/ocornut/imgui/issues/786</a></li>
 </ul>
 `,
 		// Guard wiki sidebar: special syntax
@@ -155,6 +155,8 @@ Here are some links to the most important topics. You can find the full list of 
 
 	testRenderMarkup(t, "file", false, "path/test.unknown", "## Test", "unable to find a render\n", http.StatusUnprocessableEntity)
 	testRenderMarkup(t, "unknown", false, "", "## Test", "unsupported render mode: unknown\n", http.StatusUnprocessableEntity)
+	defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 100)()
+	testRenderMarkup(t, "gfm", false, "", strings.Repeat("[](a)", 10), "rendered content is too large\n", http.StatusUnprocessableEntity)
 }
 
 func TestAPI_RenderSimple(t *testing.T) {

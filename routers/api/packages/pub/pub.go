@@ -14,10 +14,10 @@ import (
 	"time"
 
 	packages_model "gitea.dev/models/packages"
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/json"
 	packages_module "gitea.dev/modules/packages"
 	pub_module "gitea.dev/modules/packages/pub"
-	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers/api/packages/helper"
 	"gitea.dev/services/context"
@@ -72,7 +72,7 @@ func packageDescriptorToMetadata(baseURL string, pd *packages_model.PackageDescr
 }
 
 func baseURL(ctx *context.Context) string {
-	return setting.AppURL + "api/packages/" + ctx.Package.Owner.Name + "/pub/api/packages"
+	return httplib.GuessCurrentAppURL(ctx) + "api/packages/" + ctx.Package.Owner.Name + "/pub/api/packages"
 }
 
 // https://github.com/dart-lang/pub/blob/master/doc/repository-spec-v2.md#list-all-versions-of-a-package

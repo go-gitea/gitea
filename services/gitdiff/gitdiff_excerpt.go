@@ -12,7 +12,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 
-	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v3"
 )
 
 type BlobExcerptOptions struct {

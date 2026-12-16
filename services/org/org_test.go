@@ -6,6 +6,9 @@ package org
 import (
 	"testing"
 
+	actions_model "gitea.dev/models/actions"
+	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -47,13 +50,25 @@ func TestOrg(t *testing.T) {
 
 	t.Run("DeleteOrganization", func(t *testing.T) {
 		org := unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 6})
+		group, err := actions_model.CreateRunnerGroup(t.Context(), org.ID, "gpu")
+		require.NoError(t, err)
+		require.NoError(t, db.Insert(t.Context(), &actions_model.ActionRunnerAccess{GroupID: group.ID, RepoID: 1}))
+
+		app, err := auth_model.CreateOAuth2Application(t.Context(), auth_model.CreateOAuth2ApplicationOptions{Name: "org-app", UserID: org.ID})
+		require.NoError(t, err)
+		grant, err := app.CreateGrant(t.Context(), 4, "")
+		require.NoError(t, err)
+
 		assert.NoError(t, DeleteOrganization(t.Context(), org, false))
+		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerGroup{ID: group.ID})
+		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: group.ID})
 		unittest.AssertNotExistsBean(t, &organization.Organization{ID: 6})
 		unittest.AssertNotExistsBean(t, &organization.OrgUser{OrgID: 6})
 		unittest.AssertNotExistsBean(t, &organization.Team{OrgID: 6})
+		unittest.AssertNotExistsBean(t, &auth_model.OAuth2Grant{ID: grant.ID})
 
 		org = unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
-		err := DeleteOrganization(t.Context(), org, false)
+		err = DeleteOrganization(t.Context(), org, false)
 		assert.Error(t, err)
 		assert.True(t, repo_model.IsErrUserOwnRepos(err))
 

@@ -7,7 +7,33 @@ import (
 	"bytes"
 	"html/template"
 	"io"
+
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 )
+
+// ErrRenderedContentTooLarge is a 422 and not a 413, it is the response that is too large and not the request
+var ErrRenderedContentTooLarge = util.ErrorWrapTranslatable(util.ErrorWrap(util.ErrUnprocessableContent, "rendered content too large"), "repo.file_too_large")
+
+func MaxRenderedContentSize() int64 {
+	return setting.UI.MaxDisplayFileSize * 3
+}
+
+type LimitWriter struct {
+	Writer   io.Writer
+	size     int64
+	exceeded bool
+}
+
+func (w *LimitWriter) Write(data []byte) (int, error) {
+	if w.exceeded || int64(len(data)) > MaxRenderedContentSize()-w.size {
+		w.exceeded = true
+		return 0, ErrRenderedContentTooLarge
+	}
+	n, err := w.Writer.Write(data)
+	w.size += int64(n)
+	return n, err
+}
 
 type finalProcessor struct {
 	renderInternal *RenderInternal
@@ -18,14 +44,14 @@ type finalProcessor struct {
 }
 
 func (p *finalProcessor) Write(data []byte) (int, error) {
-	p.buf.Write(data)
-	return len(data), nil
+	if int64(p.buf.Len()+len(data)) > MaxRenderedContentSize() {
+		return 0, ErrRenderedContentTooLarge
+	}
+	return p.buf.Write(data)
 }
 
 func (p *finalProcessor) Close() error {
-	// TODO: reading the whole markdown isn't a problem at the moment,
-	// because "postProcess" already does so. In the future we could optimize the code to process data on the fly.
-	buf := p.buf.Bytes()
+	buf := p.buf.Bytes() // no streaming by design, detecting HTML needs the whole content
 	buf = bytes.ReplaceAll(buf, []byte(` data-attr-class="`+p.renderInternal.secureIDPrefix), []byte(` class="`))
 
 	tmp := bytes.TrimSpace(buf)

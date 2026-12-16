@@ -5,6 +5,7 @@
 package gitcmd
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -208,6 +209,14 @@ func (c *Command) AddDashesAndList(list ...string) *Command {
 	return c
 }
 
+func (c *Command) AddDashesAndLiteralPaths(paths ...string) *Command {
+	c.args = append(c.args, "--")
+	for _, path := range paths {
+		c.args = append(c.args, util.Iif(path == "", path, ":(literal)"+path)) // bare ":(literal)" matches all paths
+	}
+	return c
+}
+
 func (c *Command) AddConfig(key, value string) *Command {
 	kv := key + "=" + value
 	if !isSafeArgumentValue(kv) {
@@ -231,7 +240,6 @@ func ToTrustedCmdArgs(args []string) TrustedCmdArgs {
 func commonBaseEnvs() []string {
 	envs := []string{
 		// Make Gitea use internal git config only, to prevent conflicts with user's git config
-		// It's better to use GIT_CONFIG_GLOBAL, but it requires git >= 2.32, so we still use HOME at the moment.
 		"HOME=" + HomeDir(),
 		// Avoid using system git config, it would cause problems (eg: use macOS osxkeychain to show a modal dialog, auto installing lfs hooks)
 		// This might be a breaking change in 1.24, because some users said that they have put some configs like "receive.certNonceSeed" in "/etc/gitconfig"
@@ -257,7 +265,7 @@ func commonBaseEnvs() []string {
 func CommonGitCmdEnvs() []string {
 	envs := append(commonBaseEnvs(), []string{
 		"LC_ALL=C",              // ensure git output is in English, error messages are parsed in English
-		"GIT_TERMINAL_PROMPT=0", // avoid prompting for credentials interactively, supported since git v2.3
+		"GIT_TERMINAL_PROMPT=0", // avoid prompting for credentials interactively
 	}...)
 	if extra := extraEnvs.Load(); extra != nil {
 		envs = append(envs, *extra...)
@@ -344,8 +352,8 @@ func (c *Command) MakeStdinStdoutPipe() (stdin PipeWriter, stdout PipeReader, cl
 	}
 }
 
-func (c *Command) WithStdinBytes(stdin []byte) *Command {
-	c.cmdStdin = bytes.NewReader(stdin)
+func (c *Command) WithStdinBytes[T string | []byte](stdin T) *Command {
+	c.cmdStdin = bytes.NewReader([]byte(stdin))
 	return c
 }
 
@@ -568,6 +576,9 @@ func (c *Command) RunWithStderr(ctx context.Context) RunStdError {
 	return c.WaitWithStderr()
 }
 
+// Run runs the command and leaves stderr handling to the caller, such as through [Command.MakeStderrPipe].
+// Without a stderr reader, Git's diagnostics are discarded and the error may only report an exit status.
+// Use [Command.RunWithStderr] to include Git's stderr in the returned error.
 func (c *Command) Run(ctx context.Context) (err error) {
 	if err = c.WithParentCallerInfo().Start(ctx); err != nil {
 		return err
@@ -598,4 +609,21 @@ func (c *Command) runStdBytes(ctx context.Context) ([]byte, []byte, RunStdError)
 
 func (c *Command) DebugKill() {
 	_ = c.cmd.Process.Kill()
+}
+
+func RunWithScannerSplit(ctx context.Context, cmd *Command, split bufio.SplitFunc, f func(ctx Context, chunk []byte) error) error {
+	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
+	defer stdoutReaderClose()
+	cmd.WithParentCallerInfo(util.CallerFuncName(1))
+	cmd.WithPipelineFunc(func(ctx Context) error {
+		scanner := bufio.NewScanner(stdoutReader)
+		scanner.Split(split)
+		for scanner.Scan() {
+			if err := f(ctx, scanner.Bytes()); err != nil || ctx.Err() != nil {
+				return err
+			}
+		}
+		return scanner.Err()
+	})
+	return cmd.RunWithStderr(ctx)
 }

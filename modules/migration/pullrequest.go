@@ -6,6 +6,7 @@ package migration
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"gitea.dev/modules/git"
@@ -47,6 +48,7 @@ type PullRequest struct {
 	EnsuredSafe    bool              `yaml:"ensured_safe"`
 	IsDraft        bool              `yaml:"is_draft"`
 	FlowType       PRFlowType        `yaml:"flow_type"`
+	HeadUntrusted  bool              `yaml:"head_untrusted"` // for sources whose Head cannot tell a fork or agit head
 }
 
 func (p *PullRequest) GetLocalIndex() int64          { return p.Number }
@@ -56,6 +58,10 @@ func (p *PullRequest) GetContext() DownloaderContext { return p.Context }
 // IsForkPullRequest returns true if the pull request from a forked repository but not the same repository
 func (p *PullRequest) IsForkPullRequest() bool {
 	return p.Head.RepoFullName() != p.Base.RepoFullName()
+}
+
+func (p *PullRequest) HasUntrustedHead() bool {
+	return p.HeadUntrusted || p.IsForkPullRequest() || strings.HasPrefix(p.Head.Ref, git.PullPrefix)
 }
 
 // GetGitHeadRefName returns pull request relative path to head
