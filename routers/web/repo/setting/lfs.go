@@ -130,12 +130,7 @@ func LFSLocks(ctx *context.Context) {
 	}
 	defer gitRepo.Close()
 
-	checker, err := attribute.NewBatchChecker(ctx, gitRepo, ctx.Repo.Repository.DefaultBranch, []string{attribute.Lockable})
-	if err != nil {
-		log.Error("Unable to check attributes in %s (%v)", tmpBasePath, err)
-		ctx.ServerErrorAuto(err)
-		return
-	}
+	checker := attribute.NewBatchChecker(ctx, gitRepo, ctx.Repo.Repository.DefaultBranch, []string{attribute.Lockable})
 	defer checker.Close()
 
 	lockables := make([]bool, len(lfsLocks))
