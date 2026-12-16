@@ -44,7 +44,15 @@ owner/repo!123456789
   And owner/repo!123
 `
 
-	assert.Equal(t, expect, string(convertFullHTMLReferencesToShortRefs(re, []byte(test))))
+	contentBytes := []byte(test)
+	convertFullHTMLReferencesToShortRefs(re, &contentBytes)
+	result := string(contentBytes)
+	assert.Equal(t, expect, result)
+
+	const fullRef = "https://ourgitea.com/git/owner/repo/issues/1 "
+	contentBytes = []byte(strings.Repeat(fullRef, maxIssueReferences+1))
+	convertFullHTMLReferencesToShortRefs(re, &contentBytes)
+	assert.Equal(t, strings.Repeat("owner/repo#1 ", maxIssueReferences)+fullRef, string(contentBytes))
 }
 
 func TestFindAllIssueReferences(t *testing.T) {
@@ -298,19 +306,23 @@ func TestFindAllIssueReferences(t *testing.T) {
 	}
 
 	type alnumFixture struct {
-		input       string
-		issue       string
-		refLocation *RefSpan
+		input          string
+		issue          string
+		refLocation    *RefSpan
+		action         XRefAction
+		actionLocation *RefSpan
 	}
 
 	alnumFixtures := []alnumFixture{
 		{
 			"This ref ABC-123 is alphanumeric",
 			"ABC-123", &RefSpan{Start: 9, End: 16},
+			XRefActionNone, nil,
 		},
 		{
 			"This closes ABCD-1234 alphanumeric",
 			"ABCD-1234", &RefSpan{Start: 12, End: 21},
+			XRefActionNone, nil, // external issues can't be closed
 		},
 	}
 
@@ -321,6 +333,8 @@ func TestFindAllIssueReferences(t *testing.T) {
 		} else {
 			assert.Equal(t, fixture.issue, ref.Issue, "Failed to parse: {%s}", fixture.input)
 			assert.Equal(t, fixture.refLocation, ref.RefLocation, "Failed to parse: {%s}", fixture.input)
+			assert.Equal(t, fixture.action, ref.Action, "Failed to parse: {%s}", fixture.input)
+			assert.Equal(t, fixture.actionLocation, ref.ActionLocation, "Failed to parse: {%s}", fixture.input)
 		}
 	}
 
@@ -553,22 +567,35 @@ func TestRegExp_issueAlphanumericPattern(t *testing.T) {
 	}
 }
 
-func TestFindRenderizableReferenceRegexp(t *testing.T) {
+func TestRenderizableReferenceFinder(t *testing.T) {
+	// the keyword is part of the reference, it is no action
 	assert.Equal(t, &RenderizableReference{Issue: "123", RefLocation: &RefSpan{Start: 8, End: 18}},
 		new(RenderizableReferenceFinder).FindRegexp("reopens closes 123", 0, regexp.MustCompile(`closes (\d+)`)))
+	// an empty match is no reference
 	assert.Nil(t, new(RenderizableReferenceFinder).FindRegexp("abc 123", 0, regexp.MustCompile(`(\d*)`)))
 
+	// the locations are relative to the offset, also for a match that was found from an earlier offset
 	var finder RenderizableReferenceFinder
-	pattern := regexp.MustCompile(`^TEST-(\d+)`)
-	assert.Nil(t, finder.FindRegexp("a/b!1 TEST-2", 0, pattern))
-	assert.Nil(t, finder.FindRegexp("a/b!1 TEST-2", len("a/b!1 "), pattern))
-
-	finder = RenderizableReferenceFinder{}
-	pattern = regexp.MustCompile(`BUG-(\d+)|TEST-(\d+)`)
+	pattern := regexp.MustCompile(`BUG-(\d+)|TEST-(\d+)`)
 	assert.Equal(t, &RenderizableReference{Issue: "2", RefLocation: &RefSpan{Start: 2, End: 8}},
 		finder.FindRegexp("a/b!1  TEST-2", len("a/b!1"), pattern))
 	assert.Equal(t, &RenderizableReference{Issue: "2", RefLocation: &RefSpan{Start: 1, End: 7}},
 		finder.FindRegexp("a/b!1  TEST-2", len("a/b!1 "), pattern))
+
+	// the content is not searched again for every offset, that would be quadratic
+	var match forwardMatch
+	searches := 0
+	search := func(s string) []int {
+		searches++
+		return regexp.MustCompile("b").FindStringIndex(s)
+	}
+	assert.Equal(t, []int{2, 3}, match.find("aabab", 0, search))
+	assert.Equal(t, []int{2, 3}, match.find("aabab", 2, search))
+	assert.Equal(t, 1, searches)
+	assert.Equal(t, []int{4, 5}, match.find("aabab", 3, search))
+	assert.Nil(t, match.find("aabab", 5, search))
+	assert.Nil(t, match.find("aabab", 5, search))
+	assert.Equal(t, 3, searches)
 }
 
 func TestCustomizeCloseKeywords(t *testing.T) {

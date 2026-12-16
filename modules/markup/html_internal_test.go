@@ -6,7 +6,6 @@ package markup
 import (
 	"fmt"
 	"html/template"
-	"maps"
 	"strconv"
 	"strings"
 	"testing"
@@ -246,13 +245,12 @@ func TestRender_IssueIndexPattern5(t *testing.T) {
 		[]string{"123456", "123456"},
 		[]string{"123456:", "TEST-123456"},
 	)
-	test("a/b!1", "%s", `a/b!(\d+)`, []string{"1"}, []string{"a/b!1"})
 
 	testRenderIssueIndexPattern(t, "will not match", "will not match", NewTestRenderContext(regexpMetas))
 
-	metas := maps.Clone(regexpMetas)
-	metas["regexp"] = "("
-	testRenderIssueIndexPattern(t, "a/b!1", link("/a/b/pulls/1", "ref-issue", "a/b!1"), NewTestRenderContext(metas))
+	// a pattern that matches a close keyword or the empty string must not break the rendering
+	test("reopens closes 123", "reopens %s", `closes (\d+)`, []string{"123"}, []string{"closes 123"})
+	test("abc 123", "abc 123", `(\d*)`, nil, nil)
 }
 
 func TestRender_IssueIndexPattern_NoShortPattern(t *testing.T) {
