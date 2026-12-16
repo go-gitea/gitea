@@ -5,7 +5,6 @@ package oauth2
 
 import (
 	"testing"
-	"time"
 
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/auth"
@@ -15,7 +14,6 @@ import (
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestSource(t *testing.T) {
@@ -75,22 +73,37 @@ func TestSource(t *testing.T) {
 		})
 
 		t.Run("expired", func(t *testing.T) {
-			for _, wantAccessToken := range []string{"", "token"} {
-				e.AccessToken = "token"
-				e.RefreshToken = "expired"
-				e.ExpiresAt = time.Unix(1, 0)
-				require.NoError(t, source.refresh(t.Context(), provider, e))
-
-				stored, found, err := user_model.GetExternalLogin(t.Context(), e.LoginSourceID, e.ExternalID)
-				require.NoError(t, err)
-				require.True(t, found)
-				assert.Empty(t, stored.RefreshToken)
-				assert.Equal(t, wantAccessToken, stored.AccessToken)
-				assert.Equal(t, wantAccessToken == "", stored.ExpiresAt.IsZero())
+			for range 2 {
+				assert.NoError(t, source.refresh(t.Context(), provider, &user_model.ExternalLoginUser{
+					ExternalID:    "external",
+					UserID:        user.ID,
+					LoginSourceID: user.LoginSource,
+					RefreshToken:  "expired",
+				}))
 			}
 			unittest.AssertCount(t, &audit_model.Event{Action: audit_model.UserActive, ScopeID: user.ID, ActorID: user_model.AuthSourceUserID}, 1)
 
-			assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: user.ID}).IsActive)
+			e, ok, err := user_model.GetExternalLogin(t.Context(), e.LoginSourceID, e.ExternalID)
+			assert.NoError(t, err)
+			assert.True(t, ok)
+			assert.Empty(t, e.RefreshToken)
+			assert.Empty(t, e.AccessToken)
+
+			u, err := user_model.GetUserByID(t.Context(), user.ID)
+			assert.NoError(t, err)
+			assert.False(t, u.IsActive)
+		})
+
+		t.Run("expired for inactive user", func(t *testing.T) {
+			// the user is already inactive, so the access token stays and an OAuth2 sign-in won't reactivate them
+			e.AccessToken, e.RefreshToken = "token", "expired"
+			assert.NoError(t, source.refresh(t.Context(), provider, e))
+
+			e, ok, err := user_model.GetExternalLogin(t.Context(), e.LoginSourceID, e.ExternalID)
+			assert.NoError(t, err)
+			assert.True(t, ok)
+			assert.Empty(t, e.RefreshToken)
+			assert.Equal(t, "token", e.AccessToken)
 		})
 	})
 }
