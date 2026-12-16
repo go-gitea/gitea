@@ -80,7 +80,7 @@ func newWorkflowBadgeTestContext(t *testing.T) *web_context.Context {
 func TestActionRunListData(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 	t.Run("preparePartialRefreshRuns", func(t *testing.T) {
-		ctx, _ := contexttest.MockContext(t, "user5/repo4/actions?limit=2&run_ids=792,791,793")
+		ctx, _ := contexttest.MockContext(t, "user5/repo4/actions?limit=3&run_ids=792,791,792,793")
 		contexttest.LoadRepo(t, ctx, 4)
 		d := prepareWorkflowList(ctx, "")
 		d.preparePartialRefreshRuns(ctx)

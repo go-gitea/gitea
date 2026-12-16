@@ -33,7 +33,6 @@ import (
 	shared_user "gitea.dev/routers/web/shared/user"
 	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/context"
-	"gitea.dev/services/convert"
 )
 
 const (
@@ -462,6 +461,12 @@ func prepareWorkflowDispatchTemplate(ctx *context.Context, workflowInfos []Workf
 	ctx.Data["Tags"] = tags
 }
 
+// the page sizes the run list always had, independent of the API paging settings
+const (
+	runListPageSize    = 30
+	runListMaxPageSize = 50
+)
+
 func (data *actionRunListData) prepareFullPageRuns(ctx *context.Context, otherWorkflows []string) bool {
 	opts := actions_model.FindRunOptions{
 		ListOptions: db.ListOptions{
@@ -626,7 +631,10 @@ func prepareWorkflowList(ctx *context.Context, curWorkflowID string) *actionRunL
 	data.workflowID = ctx.FormString("workflow")
 	data.scopedWorkflowSourceRepoID = ctx.FormInt64("scoped_workflow_source_repo_id")
 	data.branch = ctx.FormString("branch")
-	data.pageSize = convert.ToCorrectPageSize(ctx.FormInt("limit"))
+	data.pageSize = runListPageSize
+	if limit := ctx.FormInt("limit"); limit > 0 {
+		data.pageSize = min(limit, runListMaxPageSize)
+	}
 	data.refreshRunIDs = ctx.FormStringInt64s("run_ids")
 	data.partialRefresh = ctx.Req.Form.Has("run_ids")
 
@@ -650,6 +658,7 @@ func (data *actionRunListData) preparePartialRefreshRuns(ctx *context.Context) b
 	for _, id := range runIDs {
 		if run, ok := runsMap[id]; ok {
 			data.ActionRuns = append(data.ActionRuns, run)
+			delete(runsMap, id)
 		}
 	}
 	return true
