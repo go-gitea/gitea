@@ -37,6 +37,8 @@ type SearchResultLanguages = internal.SearchResultLanguages
 
 type MatchRange = internal.MatchRange
 
+type FileFilter = internal.FileFilter
+
 type SearchOptions = internal.SearchOptions
 
 func HighlightSearchResultCode(filename, language string, lineNums []int, code string, matches ...MatchRange) []*ResultLine {

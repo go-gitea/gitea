@@ -615,9 +615,9 @@ func WikiSearch(ctx *context.Context) {
 		RepoID:  ctx.Repo.Repository.ID,
 		GitRepo: wikiGitRepo,
 		Ref:     git.RefNameFromCommit(commit.ID.String()),
-		ExcludeFile: func(filename string) bool {
+		FileFilter: func(filename string, size int64) bool {
 			wikiName, err := wiki_service.GitPathToWebPath(filename)
-			return err != nil || wikiName == "_Sidebar" || wikiName == "_Footer"
+			return err == nil && wikiName != "_Sidebar" && wikiName != "_Footer" && size <= setting.Indexer.MaxIndexerFileSize
 		},
 	})
 	if !ctx.Written() {

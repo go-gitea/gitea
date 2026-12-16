@@ -44,7 +44,7 @@ func getRepoChanges(ctx context.Context, repo *repo_model.Repository, gitRepo *g
 }
 
 // parseGitLsTreeOutput parses the output of a `git ls-tree -r --full-name` command
-func parseGitLsTreeOutput(ctx context.Context, gitRepo *git.Repository, stdout []byte) ([]internal.FileUpdate, error) {
+func parseGitLsTreeOutput(ctx context.Context, gitRepo *git.Repository, stdout []byte, isSearchable internal.FileFilter) ([]internal.FileUpdate, error) {
 	entries, err := git.ParseTreeEntries(stdout)
 	if err != nil {
 		return nil, err
@@ -52,7 +52,7 @@ func parseGitLsTreeOutput(ctx context.Context, gitRepo *git.Repository, stdout [
 	idxCount := 0
 	updates := make([]internal.FileUpdate, len(entries))
 	for _, entry := range entries {
-		if (entry.IsRegular() || entry.IsExecutable()) && internal.IsSearchable(entry.Name(), 0) {
+		if (entry.IsRegular() || entry.IsExecutable()) && isSearchable(entry.Name(), 0) {
 			updates[idxCount] = internal.FileUpdate{
 				Filename: entry.Name(),
 				BlobSha:  entry.ID.String(),
@@ -64,19 +64,19 @@ func parseGitLsTreeOutput(ctx context.Context, gitRepo *git.Repository, stdout [
 	return updates[:idxCount], nil
 }
 
-func ListFiles(ctx context.Context, gitRepo *git.Repository, revision string, paths ...string) ([]internal.FileUpdate, error) {
+func ListFiles(ctx context.Context, gitRepo *git.Repository, revision string, isSearchable internal.FileFilter, paths ...string) ([]internal.FileUpdate, error) {
 	stdout, _, err := gitcmd.NewCommand("ls-tree", "--full-tree", "-l", "-r").AddDynamicArguments(revision).AddDashesAndList(paths...).WithRepo(gitRepo).RunStdBytes(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return parseGitLsTreeOutput(ctx, gitRepo, stdout)
+	return parseGitLsTreeOutput(ctx, gitRepo, stdout, isSearchable)
 }
 
 // genesisChanges get changes to add repo to the indexer for the first time
 func genesisChanges(ctx context.Context, gitRepo *git.Repository, revision string) (*internal.RepoChanges, error) {
 	var changes internal.RepoChanges
 	var err error
-	changes.Updates, err = ListFiles(ctx, gitRepo, revision)
+	changes.Updates, err = ListFiles(ctx, gitRepo, revision, internal.IsSearchable)
 	return &changes, err
 }
 
@@ -106,7 +106,7 @@ func nonGenesisChanges(ctx context.Context, repo *repo_model.Repository, gitRepo
 			return err
 		}
 
-		updates, err1 := parseGitLsTreeOutput(ctx, gitRepo, lsTreeStdout)
+		updates, err1 := parseGitLsTreeOutput(ctx, gitRepo, lsTreeStdout, internal.IsSearchable)
 		if err1 != nil {
 			return err1
 		}

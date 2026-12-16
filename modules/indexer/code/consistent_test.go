@@ -90,7 +90,7 @@ func TestConsistentCodeSearch(t *testing.T) {
 			contents[file.Path] = string(charset.ToUTF8DropErrors([]byte(file.Content)))
 		}
 	}
-	updates, err := code.ListFiles(t.Context(), gitRepo, commitID)
+	updates, err := code.ListFiles(t.Context(), gitRepo, commitID, internal.IsSearchable)
 	require.NoError(t, err)
 
 	for _, engine := range []string{"bleve", "elasticsearch", "gitgrep"} {
@@ -254,6 +254,14 @@ func TestConsistentCodeSearch(t *testing.T) {
 				assert.ElementsMatch(t, []string{"grams/1.txt", "grams/3.txt"}, filenames)
 			})
 			if idx == nil {
+				t.Run("custom file filter", func(t *testing.T) {
+					results, _, _, err := gitgrep.PerformSearch(t.Context(), gitRepo, &gitgrep.SearchOptions{Ref: "consistent", Terms: literalTerms([]string{"alpha", "beta"}), FileFilter: func(path string, _ int64) bool {
+						return strings.HasSuffix(path, ".md")
+					}})
+					require.NoError(t, err)
+					require.Len(t, results, 1)
+					assert.Equal(t, "ignored.md", results[0].Filename)
+				})
 				for _, ref := range []git.RefName{"missing", "consistent"} {
 					terms := []indexer.SearchTerm{{Kind: indexer.SearchTermRegexp, Text: "["}}
 					if ref == "missing" {

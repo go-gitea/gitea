@@ -28,8 +28,8 @@ type SearchOptions struct {
 	Path     string
 	Page     int
 	PageSize int
-	// ExcludeFile skips a file by its path in the repository when it returns true
-	ExcludeFile func(filename string) bool
+	// FileFilter decides which files are searched, defaults to the code indexer settings
+	FileFilter code_indexer.FileFilter
 }
 
 func PerformSearch(ctx context.Context, gitRepo *git.Repository, opts *SearchOptions) (searchResults []*code_indexer.Result, total int64, incomplete bool, err error) {
@@ -72,16 +72,17 @@ func PerformSearch(ctx context.Context, gitRepo *git.Repository, opts *SearchOpt
 	if opts.Path != "" {
 		paths = []string{":(literal)" + opts.Path + "/"}
 	}
-	files, err := code_indexer.ListFiles(searchCtx, gitRepo, commit.ID.String(), paths...)
+	isSearchable := opts.FileFilter
+	if isSearchable == nil {
+		isSearchable = internal.IsSearchable
+	}
+	files, err := code_indexer.ListFiles(searchCtx, gitRepo, commit.ID.String(), isSearchable, paths...)
 	if err != nil {
 		return nil, 0, false, err
 	}
 	eligible := make(map[string]internal.FileUpdate, len(files))
 	var pathMatches []string
 	for _, file := range files {
-		if opts.ExcludeFile != nil && opts.ExcludeFile(file.Filename) {
-			continue
-		}
 		eligible[file.Filename] = file
 		for i := range matcher {
 			if _, ok := matcher[i:i+1].MatchFile(file.Filename, ""); ok {
@@ -108,7 +109,7 @@ func PerformSearch(ctx context.Context, gitRepo *git.Repository, opts *SearchOpt
 		if !ok {
 			return true, nil
 		}
-		content, searchable, err := internal.ReadFile(batch, file)
+		content, searchable, err := internal.ReadFile(batch, file, isSearchable)
 		if err != nil {
 			return false, err
 		}
