@@ -101,11 +101,6 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 	}
 
 	owner := ctx.ContextUser
-	if !owner.IsOrganization() && !owner.IsActive {
-		ctx.PlainText(http.StatusForbidden, "Repository cannot be accessed. You cannot push or open issues/pull-requests.")
-		return nil
-	}
-
 	repoExist := true
 	repo, err := repo_model.GetRepositoryByName(ctx, owner.ID, repoName)
 	if err != nil {
@@ -114,11 +109,25 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 			return nil
 		}
 
-		if redirectRepoID, err := repo_model.LookupRedirect(ctx, owner.ID, repoName); err == nil {
-			context.RedirectToRepo(ctx.Base, redirectRepoID)
-			return nil
-		}
 		repoExist = false
+		// A renamed repository is served in place: git only follows a redirect on its first request, which has
+		// no credentials yet, so a redirect would have to tell everyone the new name of a private repository.
+		if redirectRepoID, err := context.LookupRedirectRepo(ctx, ctx.Doer, owner.ID, repoName); err == nil {
+			if repo, err = repo_model.GetRepositoryByID(ctx, redirectRepoID); err != nil {
+				ctx.ServerErrorAuto(err)
+				return nil
+			}
+			if err = repo.LoadOwner(ctx); err != nil {
+				ctx.ServerErrorAuto(err)
+				return nil
+			}
+			owner, repoExist = repo.Owner, true
+		}
+	}
+
+	if !owner.IsOrganization() && !owner.IsActive {
+		ctx.PlainText(http.StatusForbidden, "Repository cannot be accessed. You cannot push or open issues/pull-requests.")
+		return nil
 	}
 
 	// Don't allow pushing if the repo is archived

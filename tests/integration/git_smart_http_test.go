@@ -15,6 +15,7 @@ import (
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
@@ -27,7 +28,7 @@ func TestGitSmartHTTP(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, u *url.URL) {
 		testGitSmartHTTP(t, u)
 		testGitSmartHTTPTokenScopes(t)
-		testRenamedRepoRedirect(t)
+		testRenamedRepo(t, u)
 		testGitArchiveRemote(t, u)
 		t.Run("AnonymousAccess-Repo", func(t *testing.T) { testGitSmartHTTPPrivateRepoAnonymousAccess(t, false) })
 		t.Run("AnonymousAccess-Wiki", func(t *testing.T) { testGitSmartHTTPPrivateRepoAnonymousAccess(t, true) })
@@ -138,28 +139,32 @@ func testGitSmartHTTPTokenScopes(t *testing.T) {
 	})
 }
 
-func testRenamedRepoRedirect(t *testing.T) {
+func testRenamedRepo(t *testing.T, u *url.URL) {
+	// a renamed repository is served in place, because git only follows a redirect on its first request
+	resp := MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs"), http.StatusOK)
+	assert.Contains(t, resp.Body.String(), "65f1bf27bc3bf70f64657658635e66094edbcb4d\trefs/tags/v1.1")
+
+	// without access, the old name of a private repository answers like an unused name
 	require.NoError(t, repo_model.NewRedirect(t.Context(), 2, 2, "oldrepo2", "repo2"))
-	MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo2"), http.StatusNotFound)
-	MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/oldrepo2").AddBasicAuth("user4"), http.StatusNotFound)
+	for _, name := range []string{"oldrepo2", "unused"} {
+		MakeRequest(t, NewRequest(t, "GET", "/user2/"+name+"/info/refs"), http.StatusUnauthorized)
+		resp = MakeRequest(t, NewRequest(t, "GET", "/user2/"+name+"/info/refs").AddBasicAuth("user4"), http.StatusNotFound)
+		assert.Equal(t, "Repository not found", resp.Body.String())
+		MakeRequest(t, NewRequest(t, "GET", "/user2/"+name), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/"+name).AddBasicAuth("user4"), http.StatusNotFound)
+	}
 	require.NoError(t, user_model.NewUserRedirect(t.Context(), 23, "old_privated_org", "privated_org"))
 	MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs/old_privated_org").AddBasicAuth("user4"), http.StatusNotFound)
 
+	// git sends its credentials only after a 401, cloning by the old name works with them
+	cloneURL := u.JoinPath("user2/oldrepo2.git")
+	cloneURL.User = url.UserPassword("user2", userPassword)
+	require.NoError(t, git.Clone(t.Context(), cloneURL.String(), t.TempDir(), git.CloneRepoOptions{}))
+
+	// the same when sign-in is required for everything
 	defer test.MockVariableValue(&setting.Service.RequireSignInViewStrict, true)()
-
-	// git client requires to get a 301 redirect response before 401 unauthorized response
-	req := NewRequest(t, "GET", "/user2/oldrepo1/info/refs")
-	resp := MakeRequest(t, req, http.StatusMovedPermanently)
-	redirect := resp.Header().Get("Location")
-	assert.Equal(t, "/user2/repo1/info/refs", redirect)
-
-	req = NewRequest(t, "GET", redirect)
-	resp = MakeRequest(t, req, http.StatusUnauthorized)
-	assert.Equal(t, "Unauthorized\n", resp.Body.String())
-
-	req = NewRequest(t, "GET", redirect).AddBasicAuth("user2")
-	resp = MakeRequest(t, req, http.StatusOK)
-	assert.Contains(t, resp.Body.String(), "65f1bf27bc3bf70f64657658635e66094edbcb4d\trefs/tags/v1.1")
+	MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs"), http.StatusUnauthorized)
+	MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs").AddBasicAuth("user2"), http.StatusOK)
 }
 
 func testGitArchiveRemote(t *testing.T, u *url.URL) {
