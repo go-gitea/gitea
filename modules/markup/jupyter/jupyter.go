@@ -72,15 +72,15 @@ var dataMimeHandlers = sync.OnceValue(func() []mimeHandler {
 
 		// Rich & Math Layouts
 		{"text/html", func(ctx *markup.RenderContext, w htmlutil.HTMLWriter, d string) error {
-			// sanitize first: post-processing would turn <script>/<style> into visible text instead of dropping them with their contents
 			var processed strings.Builder
+			// Drop <script> and <style> with their contents before post-processing turns them into visible text.
 			if err := markup.PostProcessHTMLNodes(ctx, strings.NewReader(string(markup.Sanitize(d))), &processed); err != nil {
 				return renderCellCodeOutputUnsupported(w, "[HTML output - unable to process the content]")
 			}
-			// sanitize again: resolving links can make them unsafe, "/:root/javascript:..." becomes "javascript:..."
 			// To future developers:  don't allow custom CSS classes or attributes,
 			// because ".link-action" or "data-fetch-xxx" can send POST requests and lead to XSS.
 			// If you'd really like to support more, do remember to correctly sanitize the values.
+			// Jupyter skips the pipeline sanitizer, so remove the href here when "/:root/javascript:..." resolves to "javascript:...".
 			w.WriteFormatf(`<div class="cell-output-html">%s</div>`, markup.Sanitize(processed.String()))
 			return w.Err()
 		}},

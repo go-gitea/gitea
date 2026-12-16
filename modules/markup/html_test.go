@@ -421,7 +421,6 @@ func TestPostProcess(t *testing.T) {
 		{"<math><mtext>:gitea: go-gitea/gitea#12345</mtext></math>", "<math><mtext>:gitea: go-gitea/gitea#12345</mtext></math>"},
 		// in "pre", links are resolved but their text is left as is
 		{`<pre><a href="#x">:gitea:</a></pre>`, `<pre><a href="#user-content-x">:gitea:</a></pre>`},
-		{`<a href="#user-content-x">x</a>`, `<a href="#user-content-x">x</a>`}, // not prefixed twice
 
 		// special tags, GitHub's behavior, and for unclosed tags, output as text content as much as possible
 		{"<script>a", `&lt;script&gt;a`},

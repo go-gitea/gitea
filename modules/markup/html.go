@@ -314,6 +314,10 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	return nil
 }
 
+func isEmojiNode(ctx *RenderContext, node *html.Node) bool {
+	return node.Data == atom.Span.String() && slices.Contains(node.Attr, ctx.RenderInternal.NodeSafeAttr("class", "emoji"))
+}
+
 func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Node {
 	if node.Type == html.TextNode {
 		for _, proc := range procs {
@@ -328,18 +332,21 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Nod
 	processNodeHeadingAndID(ctx, node)
 	processFootnoteNode(ctx, node) // FIXME: the footnote processing should be done in the "footnote.go" renderer directly
 
-	next, visitChildren := node.NextSibling, true
-	if node.Data == atom.Span.String() && slices.Contains(node.Attr, ctx.RenderInternal.NodeSafeAttr("class", "emoji")) {
-		visitChildren = false // reprocessing emoji text would wrap it indefinitely
+	if isEmojiNode(ctx, node) {
+		// TextNode emoji will be converted to `<span class="emoji">`, then the next iteration will visit the "span"
+		// if we don't stop it, it will go into the TextNode again and create an infinite recursion
+		return node.NextSibling
 	} else if node.Data == "code" || node.Data == "pre" || node.Data == "math" {
 		procs = nil // their text is literal, only the elements inside are processed
 	} else if node.Data == "img" {
-		next, visitChildren = visitNodeImg(ctx, node), false
+		return visitNodeImg(ctx, node)
 	} else if node.Data == "video" {
 		visitNodeVideo(ctx, node)
 	} else if node.Data == "source" {
-		next, visitChildren = visitNodePictureSource(ctx, node), false
-	} else if node.Data == "a" {
+		return visitNodePictureSource(ctx, node)
+	}
+
+	if node.Data == "a" {
 		if procs != nil {
 			shortenCommitLink(ctx, node)
 			// only use emoji processors for the content in the "A" tag,
@@ -348,11 +355,9 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Nod
 		}
 		processNodeA(ctx, node)
 	}
-
-	if visitChildren {
-		for child := node.FirstChild; child != nil; {
-			child = visitNode(ctx, procs, child)
-		}
+	next := node.NextSibling
+	for n := node.FirstChild; n != nil; {
+		n = visitNode(ctx, procs, n)
 	}
 	return next
 }
