@@ -17,6 +17,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	project_model "gitea.dev/models/project"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
@@ -42,12 +43,15 @@ func canLoadTemplateFile(ctx *context.Context, filename string) bool {
 }
 
 func renderTemplateFileContent(ctx *context.Context, content string) string {
-	if filename := ctx.Req.Form.Get("template-file"); filename != "" && canLoadTemplateFile(ctx, filename) {
-		if issueTemplate, err := issue_template.UnmarshalFromRepo(ctx, ctx.Repo.GitRepo, ctx.Repo.Repository.DefaultBranch, filename); err == nil && issueTemplate.Type() == api.IssueTemplateTypeYaml {
-			return issue_template.RenderToMarkdown(issueTemplate, ctx.Req.Form)
-		}
+	filename := ctx.Req.Form.Get("template-file")
+	if filename == "" || !canLoadTemplateFile(ctx, filename) {
+		return content
 	}
-	return content
+	issueTemplate, err := issue_template.UnmarshalFromRepo(ctx, ctx.Repo.GitRepo, ctx.Repo.Repository.DefaultBranch, filename)
+	if err != nil || issueTemplate.Type() != api.IssueTemplateTypeYaml { // only the fields of a YAML template are validated
+		return content
+	}
+	return issue_template.RenderToMarkdown(issueTemplate, ctx.Req.Form)
 }
 
 // Tries to load and set an issue template. The first return value indicates if a template was loaded.
@@ -141,6 +145,15 @@ func NewIssue(ctx *context.Context) {
 
 	if len(pageMetaData.ProjectsData.SelectedProjectIDs) == 1 {
 		ctx.Data["redirect_after_creation"] = "project"
+	}
+
+	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		tags, err := repo_model.GetTagNamesByRepoID(ctx, ctx.Repo.Repository.ID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["Tags"] = tags
 	}
 
 	ret := issue_service.ParseTemplatesFromDefaultBranch(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo)
