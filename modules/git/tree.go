@@ -68,14 +68,7 @@ func (repo *Repository) GetTreePathLatestCommit(ctx context.Context, refName, tr
 	if err != nil {
 		return nil, err
 	}
-	if stdout == "" {
-		return nil, ErrNotExist{ID: treePath}
-	}
-	id, parseErr := NewIDFromString(strings.TrimSpace(stdout))
-	if parseErr != nil {
-		return nil, parseErr
-	}
-	return repo.getCommit(ctx, id)
+	return repo.GetCommit(ctx, strings.TrimSpace(stdout))
 }
 
 // Tree represents a flat directory listing.

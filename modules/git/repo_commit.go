@@ -80,9 +80,42 @@ func (repo *Repository) parsePrettyFormatLogToList(ctx context.Context, logs []b
 	return commits, nil
 }
 
+func (repo *Repository) getCommitByPathWithID(ctx context.Context, id ObjectID, relpath string) (*Commit, error) {
+	stdout, _, runErr := gitcmd.NewCommand("log", "-1", prettyLogFormat).
+		AddDynamicArguments(id.String()).
+		AddDashesAndLiteralPaths(relpath).
+		WithRepo(repo).
+		RunStdString(ctx)
+	if runErr != nil {
+		return nil, runErr
+	}
+
+	id, err := NewIDFromString(stdout)
+	if err != nil {
+		return nil, err
+	}
+
+	return repo.getCommit(ctx, id)
+}
+
 // GetCommitByPath returns the last commit of relative path.
 func (repo *Repository) GetCommitByPath(ctx context.Context, relpath string) (*Commit, error) {
-	return repo.GetTreePathLatestCommit(ctx, "HEAD", relpath)
+	stdout, _, runErr := gitcmd.NewCommand("log", "-1", prettyLogFormat).
+		AddDashesAndLiteralPaths(relpath).
+		WithRepo(repo).
+		RunStdBytes(ctx)
+	if runErr != nil {
+		return nil, runErr
+	}
+
+	commits, err := repo.parsePrettyFormatLogToList(ctx, stdout)
+	if err != nil {
+		return nil, err
+	}
+	if len(commits) == 0 {
+		return nil, ErrNotExist{ID: relpath}
+	}
+	return commits[0], nil
 }
 
 // commitsByRangeWithTime returns the specific page commits before current revision, with not, since, until support

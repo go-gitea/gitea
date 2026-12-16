@@ -31,8 +31,9 @@ func CreateArchive(ctx context.Context, repo RepositoryFacade, repoName, format 
 	cmd.AddDynamicArguments(commitID)
 
 	cleanedPaths := make([]string, len(paths))
-	for i, archivePath := range paths {
-		cleanedPaths[i] = path.Clean(archivePath)
+	for i := range paths {
+		// although "git archive" already ensures the paths won't go outside the repo, we still clean them here for safety
+		cleanedPaths[i] = path.Clean(paths[i])
 	}
 	return cmd.AddDashesAndLiteralPaths(cleanedPaths...).WithStdoutCopy(target).WithRepo(repo).RunWithStderr(ctx)
 }
