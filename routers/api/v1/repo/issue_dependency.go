@@ -463,7 +463,10 @@ func getFormIssue(ctx *context.APIContext, form *api.IssueMeta) *issues_model.Is
 		}
 		var err error
 		repo, err = repo_model.GetRepositoryByOwnerAndName(ctx, form.Owner, form.Name)
-		if err != nil {
+		if repo_model.IsErrRepoNotExist(err) {
+			ctx.APIErrorNotFound() // the same answer as for a repository the doer cannot access
+			return nil
+		} else if err != nil {
 			ctx.APIErrorAuto(err)
 			return nil
 		}
@@ -472,7 +475,10 @@ func getFormIssue(ctx *context.APIContext, form *api.IssueMeta) *issues_model.Is
 	}
 
 	issue, err := issues_model.GetIssueByIndex(ctx, repo.ID, form.Index)
-	if err != nil {
+	if issues_model.IsErrIssueNotExist(err) {
+		ctx.APIErrorNotFound() // the same answer as for an issue the doer cannot read
+		return nil
+	} else if err != nil {
 		ctx.APIErrorAuto(err)
 		return nil
 	}

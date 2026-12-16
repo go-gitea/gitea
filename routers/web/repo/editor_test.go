@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"strings"
 	"testing"
 
 	repo_model "gitea.dev/models/repo"
@@ -27,5 +28,14 @@ func TestEditorUtils(t *testing.T) {
 		assert.Equal(t, "docs", treePath)
 		treePath = getClosestParentWithFiles(t.Context(), gitRepo, "sub-home-md-img-check", "any/other")
 		assert.Empty(t, treePath)
+	})
+	t.Run("getParentTreeFields", func(t *testing.T) {
+		treeNames, treePaths := getParentTreeFields("a/bc/d")
+		assert.Equal(t, []string{"a", "bc", "d"}, treeNames)
+		assert.Equal(t, []string{"a", "a/bc", "a/bc/d"}, treePaths)
+
+		// the paths share the memory of the tree path, so only the two slices are allocated
+		longTreePath := strings.Repeat("a/", 1000)
+		assert.LessOrEqual(t, testing.AllocsPerRun(1, func() { getParentTreeFields(longTreePath) }), float64(2))
 	})
 }

@@ -118,6 +118,10 @@ func Graph(ctx *context.Context) {
 
 	branchRefs := make([]string, 0, len(branches))
 	for _, branchName := range branches {
+		if !git.IsValidRefPattern(branchName) {
+			ctx.ServerErrorAuto(util.NewInvalidArgumentErrorf("invalid branch %q", branchName))
+			return
+		}
 		branchRef := branchName
 		if !strings.HasPrefix(branchRef, "refs/") {
 			branchRef = git.BranchPrefix + branchRef

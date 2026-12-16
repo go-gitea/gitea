@@ -614,17 +614,6 @@ func checkIfHeadContentChanged(ctx context.Context, repo git.RepositoryFacade, b
 		} else if err != nil {
 			return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
 		}
-		if !git.DefaultFeatures().SupportGitMergeTree {
-			var diffs [2]string
-			for i, commitID := range commitIDs {
-				stdout, _, err := gitcmd.NewCommand("diff-tree", "-r", "--ignore-submodules=none").AddDynamicArguments(mergeBases[i], commitID).WithRepo(repo).RunStdString(ctx)
-				if err != nil {
-					return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
-				}
-				diffs[i] = stdout
-			}
-			return diffs[0] != diffs[1], nil
-		}
 		mergedTree, conflict, _, err := git.MergeTree(ctx, repo, mergeBases[1], oldCommitID, "")
 		if err != nil {
 			return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
