@@ -156,7 +156,7 @@ Here are some links to the most important topics. You can find the full list of 
 	testRenderMarkup(t, "file", false, "path/test.unknown", "## Test", "unable to find a render\n", http.StatusUnprocessableEntity)
 	testRenderMarkup(t, "unknown", false, "", "## Test", "unsupported render mode: unknown\n", http.StatusUnprocessableEntity)
 	defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 100)()
-	testRenderMarkup(t, "gfm", false, "", strings.Repeat("a ", 200), "content is too large to be rendered\n", http.StatusRequestEntityTooLarge)
+	testRenderMarkup(t, "gfm", false, "", strings.Repeat("[](a)", 10), "rendered content is too large\n", http.StatusUnprocessableEntity)
 }
 
 func TestAPI_RenderSimple(t *testing.T) {

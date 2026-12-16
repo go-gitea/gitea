@@ -396,8 +396,11 @@ func TestPostProcessSizeLimit(t *testing.T) {
 	ctx := NewTestRenderContext("/" + strings.Repeat("d", 100))
 	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat(`<a href="a"></a>`, 5)), &out), ErrRenderedContentTooLarge)
 	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(`<source srcset="`+strings.Repeat("a 1x, ", 40)+`">`), &out), ErrRenderedContentTooLarge)
-	assert.Less(t, ctx.postProcessSize, int64(400))
+	assert.Less(t, ctx.postProcessSize, int64(40*100)) // it stopped before resolving all 40 candidates to 100+ bytes each
 	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat(">", 100)), &out), ErrRenderedContentTooLarge)
+	input := strings.NewReader(strings.Repeat("a", 1000))
+	assert.ErrorIs(t, postProcess(ctx, nil, input, &out), ErrRenderedContentTooLarge)
+	assert.Equal(t, 1000-301, input.Len()) // it does not read more than needed to know that it is too large
 	assert.Empty(t, out.String())
 	assert.NoError(t, postProcess(ctx, nil, strings.NewReader(`<picture><source srcset="a 1x, b 2x"></picture>`), &out))
 	assert.Contains(t, out.String(), `d/a 1x, /`)

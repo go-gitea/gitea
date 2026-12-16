@@ -700,7 +700,7 @@ func EditPullRequest(ctx *context.APIContext) {
 			labels = append(labels, orgLabels...)
 		}
 
-		if err = issues_model.ReplaceIssueLabels(ctx, issue, labels, ctx.Doer); err != nil {
+		if err = issue_service.ReplaceLabels(ctx, issue, ctx.Doer, labels); err != nil {
 			ctx.APIErrorInternal(err)
 			return
 		}

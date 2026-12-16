@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"gitea.dev/modules/htmlutil"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/common"
 	"gitea.dev/modules/markup/internal"
+	"gitea.dev/modules/panicx"
 	"gitea.dev/modules/public"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/typesniffer"
@@ -225,6 +225,14 @@ func RenderIFrame(ctx *RenderContext, opts *ExternalRendererOptions, output io.W
 	return err
 }
 
+func pipes() (*io.PipeReader, *io.PipeWriter, func()) {
+	pr, pw := io.Pipe()
+	return pr, pw, func() {
+		_ = pr.Close()
+		_ = pw.Close()
+	}
+}
+
 func GetExternalRendererOptions(renderer Renderer) (ret ExternalRendererOptions, _ bool) {
 	if externalRender, ok := renderer.(ExternalRenderer); ok {
 		return externalRender.GetExternalRendererOptions(), true
@@ -232,10 +240,9 @@ func GetExternalRendererOptions(renderer Renderer) (ret ExternalRendererOptions,
 	return ret, false
 }
 
-func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, output io.Writer) (err error) {
+func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, output io.Writer) error {
 	var extraHeadHTML template.HTML
-	extOpts, _ := GetExternalRendererOptions(renderer)
-	if extOpts.DisplayInIframe {
+	if extOpts, ok := GetExternalRendererOptions(renderer); ok && extOpts.DisplayInIframe {
 		if ctx.RenderOptions.StandalonePageOptions == nil {
 			// for an external "DisplayInIFrame" render, it could only output its content in a standalone page
 			// otherwise, a <iframe> should be outputted to embed the external rendered page
@@ -260,53 +267,51 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 	}
 
 	finalProcessor := ctx.RenderInternal.Init(output, extraHeadHTML)
-	var rendererOutput io.Writer = finalProcessor
-	var pipeline errgroup.Group
-	if !extOpts.SanitizerDisabled {
-		sanitizeInput, sanitizeOutput := io.Pipe()
-		rendererOutput = sanitizeOutput
-		pipeline.Go(func() error {
-			err := SanitizeReader(sanitizeInput, renderer.Name(), finalProcessor)
-			_ = sanitizeInput.CloseWithError(err)
+
+	// input -> (pw1=pr1) -> renderer -> (pw2=pr2) -> SanitizeReader -> finalProcessor -> output
+	// no sanitizer: input -> (pw1=pr1) -> renderer -> pw2(finalProcessor) -> output
+	pr1, pw1, close1 := pipes()
+	defer close1()
+
+	eg, _ := errgroup.WithContext(ctx)
+	var pw2 io.WriteCloser = util.NopCloser{Writer: finalProcessor}
+
+	if r, ok := renderer.(ExternalRenderer); !ok || !r.GetExternalRendererOptions().SanitizerDisabled {
+		var pr2 *io.PipeReader
+		var close2 func()
+		pr2, pw2, close2 = pipes()
+		defer close2()
+		eg.Go(func() error {
+			err := SanitizeReader(pr2, renderer.Name(), finalProcessor)
+			_ = pr2.CloseWithError(err) // the writing side must fail with this error, not with a closed pipe
 			return err
 		})
 	}
 
-	if RendererNeedPostProcess(renderer) {
-		postProcessInput, postProcessWriter := io.Pipe()
-		postProcessOutput := rendererOutput
-		rendererOutput = postProcessWriter
-		pipeline.Go(func() (err error) {
-			defer func() {
-				if r := recover(); r != nil { // the HTTP handler's recovery doesn't cover this goroutine, a panic would crash the process
-					err = fmt.Errorf("RenderWithRenderer: panic in post-processing: %v\n%s", r, log.Stack(2))
-				}
-				_ = postProcessInput.CloseWithError(err)
-				if pipe, ok := postProcessOutput.(*io.PipeWriter); ok {
-					_ = pipe.Close()
-				}
-			}()
-			return PostProcessDefault(ctx, postProcessInput, postProcessOutput)
-		})
-	}
-
-	defer func() {
-		if pipe, ok := rendererOutput.(*io.PipeWriter); ok {
-			_ = pipe.CloseWithError(err)
-		}
-		if pipelineErr := pipeline.Wait(); err == nil || errors.Is(pipelineErr, ErrRenderedContentTooLarge) {
-			err = pipelineErr
-		}
-		if err == nil {
-			err = finalProcessor.Close()
-		} else if !errors.Is(err, ErrRenderedContentTooLarge) {
-			if _, limitErr := finalProcessor.Write(nil); limitErr != nil { // the final processor retains its size error
-				err = limitErr
+	eg.Go(func() (err error) {
+		defer func() {
+			recovered := panicx.GuardRecovered(recover(), "RenderWithRenderer: panic in post-processing")
+			if recovered != nil {
+				err = recovered
 			}
+			_, _ = pr1.Close(), pw2.Close()
+		}()
+		if RendererNeedPostProcess(renderer) {
+			return PostProcessDefault(ctx, pr1, pw2)
 		}
-	}()
-	err = io.ErrClosedPipe // close without flushing if the renderer panics
-	return renderer.Render(ctx, input, rendererOutput)
+		_, err = io.Copy(pw2, pr1)
+		return err
+	})
+
+	renderErr := renderer.Render(ctx, input, pw1)
+	_ = pw1.CloseWithError(renderErr)
+	if err := eg.Wait(); err != nil {
+		return err // it is the cause when the renderer only failed to write to the closed pipe
+	}
+	if renderErr != nil {
+		return renderErr
+	}
+	return finalProcessor.Close() // nothing is written to the output on error
 }
 
 // Init initializes the render global variables
