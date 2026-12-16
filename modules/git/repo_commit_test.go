@@ -56,6 +56,8 @@ func TestRepository_CommitQueries(t *testing.T) {
 			assert.Nil(t, commit)
 			assert.Error(t, err)
 			assert.True(t, IsErrNotExist(err))
+			_, err = bareRepo1.GetCommit(t.Context(), "master^{/.}")
+			assert.True(t, IsErrNotExist(err))
 		}},
 		{"TestIsCommitInRepo", func(t *testing.T, bareRepo1 *Repository) {
 			exist, err := IsCommitInRepo(t.Context(), bareRepo1, "2839944139e0de9737a044f78b0e4b40d989a9e3")

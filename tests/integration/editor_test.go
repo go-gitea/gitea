@@ -479,6 +479,11 @@ func testForkToEditFile(t *testing.T, session *TestSession, user, owner, repo, b
 		respJSON := test.ParseJSONError(resp.Body.Bytes())
 		assert.Equal(t, `Branch "master" already exists in your fork. Please choose a new branch name.`, respJSON.ErrorMessage)
 
+		// the base branch must be a branch name, not a revision expression
+		editRequestForm["new_branch_name"] = "from-base-expression"
+		req = NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s-1/_edit/%s/%s?from_base_branch=%s~0", user, repo, branch, filePath, branch), editRequestForm)
+		session.MakeRequest(t, req, http.StatusNotFound)
+
 		// change a file in the forked repo (should succeed)
 		newBranchName := htmlDoc.GetInputValueByName("new_branch_name")
 		editRequestForm["new_branch_name"] = newBranchName
