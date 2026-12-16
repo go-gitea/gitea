@@ -19,8 +19,10 @@ import (
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"xorm.io/builder"
 )
 
@@ -463,4 +465,34 @@ func TestMigrate_CreateIssuesIsPullFalse(t *testing.T) {
 
 func TestMigrate_CreateIssuesIsPullTrue(t *testing.T) {
 	assertCreateIssues(t, true)
+}
+
+// a re-upsert must persist the remote updated_unix, the sync resumes from it
+func TestUpsertIssuesPersistsUpdatedUnix(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	existing := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
+	remote := timeutil.TimeStamp(1700000000)
+	assert.NotEqual(t, remote, existing.UpdatedUnix)
+
+	up := *existing
+	up.ID = 0 // upsert matches on (repo_id, index), not id
+	up.UpdatedUnix = remote
+	assert.NoError(t, issues_model.UpsertIssues(t.Context(), &up))
+
+	stored := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: existing.ID})
+	assert.Equal(t, remote, stored.UpdatedUnix, "re-upsert must persist the remote updated timestamp (the sync watermark)")
+}
+
+func TestUpsertIssuesKeepsTheCommentCount(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+	stored := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
+	require.Positive(t, stored.NumComments)
+
+	// a re-synced issue arrives without its derived comment count
+	resynced := &issues_model.Issue{RepoID: stored.RepoID, Index: stored.Index, PosterID: stored.PosterID, Title: "renamed upstream", UpdatedUnix: stored.UpdatedUnix + 60}
+	require.NoError(t, issues_model.UpsertIssues(t.Context(), resynced))
+	after := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
+	assert.Equal(t, "renamed upstream", after.Title)
+	assert.Equal(t, stored.NumComments, after.NumComments)
 }

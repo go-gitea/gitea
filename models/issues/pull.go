@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -149,6 +150,7 @@ type PullRequest struct {
 
 	HeadRepoID          int64                  `xorm:"INDEX"`
 	HeadRepo            *repo_model.Repository `xorm:"-"`
+	HeadRepoOwner       string                 `xorm:"NOT NULL DEFAULT ''"`
 	BaseRepoID          int64                  `xorm:"INDEX"`
 	BaseRepo            *repo_model.Repository `xorm:"-"`
 	HeadBranch          string
@@ -756,6 +758,25 @@ func (pr *PullRequest) GetHeadBranchLink(ctx context.Context) string {
 	return pr.HeadRepo.Link() + "/src/branch/" + util.PathEscapeSegments(pr.HeadBranch)
 }
 
+// SyncedForkHeadTarget returns "owner:branch" for a pull request a metadata mirror synced from a fork whose
+// branch it does not hold, so it is not shown as (or linked to) the mirror's own branch of that name; else ""
+func (pr *PullRequest) SyncedForkHeadTarget(ctx context.Context) string {
+	if pr.HeadRepoOwner == "" || strings.HasPrefix(pr.HeadBranch, pr.HeadRepoOwner+"/") {
+		return "" // not synced from a fork, or its branch was fetched as owner/branch
+	}
+	if err := pr.LoadBaseRepo(ctx); err != nil {
+		log.Error("LoadBaseRepo: %v", err)
+		return ""
+	}
+	// the remote's own branches have the source repository's owner
+	if u, err := url.Parse(pr.BaseRepo.OriginalURL); err == nil {
+		if owner, _, _ := strings.Cut(strings.Trim(u.Path, "/"), "/"); strings.EqualFold(owner, pr.HeadRepoOwner) {
+			return ""
+		}
+	}
+	return pr.HeadRepoOwner + ":" + pr.HeadBranch
+}
+
 // UpdateAllowEdits update if PR can be edited from maintainers
 func UpdateAllowEdits(ctx context.Context, pr *PullRequest) error {
 	if _, err := db.GetEngine(ctx).ID(pr.ID).Cols("allow_maintainer_edit").Update(pr); err != nil {
@@ -879,6 +900,39 @@ func InsertPullRequests(ctx context.Context, prs ...*PullRequest) error {
 			}
 			pr.IssueID = pr.Issue.ID
 			if _, err := db.GetEngine(ctx).NoAutoTime().Insert(pr); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// UpsertPullRequests inserts new pull requests and updates existing ones.
+// The pull request issues are matched on (repo_id, index), like UpsertIssues.
+func UpsertPullRequests(ctx context.Context, prs ...*PullRequest) error {
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		sess := db.GetEngine(ctx)
+		for _, pr := range prs {
+			issueIsInsert, err := upsertIssue(ctx, pr.Issue)
+			if err != nil {
+				return err
+			}
+			pr.IssueID = pr.Issue.ID
+
+			if !issueIsInsert {
+				// load the id of the pull request row belonging to the existing issue
+				has, err := sess.Table("pull_request").Where("issue_id = ?", pr.IssueID).Cols("id").Get(&pr.ID)
+				if err != nil {
+					return err
+				}
+				if has {
+					if _, err := sess.NoAutoTime().ID(pr.ID).AllCols().Update(pr); err != nil {
+						return err
+					}
+					continue
+				}
+			}
+			if _, err := sess.NoAutoTime().Insert(pr); err != nil {
 				return err
 			}
 		}

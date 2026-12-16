@@ -70,7 +70,10 @@
 								</a>
 							</div>
 							{{svg "octicon-arrow-left" 12}}
-							{{if $issue.PullRequest.HeadRepo}}
+							{{$syncedForkHead := $issue.PullRequest.SyncedForkHeadTarget ctx}}
+							{{if $syncedForkHead}}
+							<div class="branch"><span class="truncated-name">{{$syncedForkHead}}</span></div>
+							{{else if $issue.PullRequest.HeadRepo}}
 							<div class="branch">
 								<a href="{{$issue.PullRequest.HeadRepo.Link}}/src/branch/{{PathEscapeSegments $issue.PullRequest.HeadBranch}}">
 									{{/* inline to remove the spaces between spans */}}
