@@ -163,11 +163,15 @@ func TestGiteaDownloaderDisabledUnits(t *testing.T) {
 		_, issuesEnd, issuesErr := downloader.GetIssues(ctx, 1, 10)
 		_, prsEnd, prsErr := downloader.GetPullRequests(ctx, 1, 10)
 		_, releasesErr := downloader.GetReleases(ctx)
+		_, milestonesErr := downloader.GetMilestones(ctx)
+		_, labelsErr := downloader.GetLabels(ctx)
 		server.Close()
 
 		assert.Equal(t, testCase.unitsEnabled && testCase.externalTracker == "null", issuesErr != nil)
 		assert.Equal(t, testCase.unitsEnabled, prsErr != nil)
 		assert.Equal(t, testCase.unitsEnabled, releasesErr != nil)
+		assert.Equal(t, testCase.unitsEnabled, milestonesErr != nil) // need issues or pull requests
+		assert.Equal(t, testCase.unitsEnabled, labelsErr != nil)
 		assert.Equal(t, !testCase.unitsEnabled || testCase.externalTracker != "null", issuesEnd)
 		assert.Equal(t, !testCase.unitsEnabled, prsEnd)
 	}
