@@ -14,16 +14,21 @@ import (
 )
 
 func TestRepository_GetTagInfos(t *testing.T) {
-	clonedPath, err := cloneRepo(t, filepath.Join(testReposDir, "repo1_bare"))
-	require.NoError(t, err)
-	bareRepo1, err := OpenRepositoryLocal(t.Context(), clonedPath)
-	require.NoError(t, err)
+	bareRepo1Path := filepath.Join(testReposDir, "repo1_bare")
+	bareRepo1, err := OpenRepositoryLocal(t.Context(), bareRepo1Path)
+	if err != nil {
+		assert.NoError(t, err)
+		return
+	}
 	defer bareRepo1.Close()
 
 	tags, total, err := bareRepo1.GetTagInfos(t.Context(), 0, 0)
-	require.NoError(t, err)
-	require.Len(t, tags, 2)
-	assert.Equal(t, len(tags), total)
+	if err != nil {
+		assert.NoError(t, err)
+		return
+	}
+	assert.Len(t, tags, 2)
+	assert.Len(t, tags, total)
 	assert.Equal(t, "signed-tag", tags[0].Name)
 	assert.Equal(t, "36f97d9a96457e2bab511db30fe2db03893ebc64", tags[0].ID.String())
 	assert.Equal(t, "tag", tags[0].Type)
@@ -31,19 +36,31 @@ func TestRepository_GetTagInfos(t *testing.T) {
 	assert.Equal(t, "3ad28a9149a2864384548f3d17ed7f38014c9e8a", tags[1].ID.String())
 	assert.Equal(t, "tag", tags[1].Type)
 	assert.False(t, tags[0].CommitDate.IsZero(), "for-each-ref resolves the tagged commit's date")
-	assert.Empty(t, tags[0].MessageRaw)
+	assert.Empty(t, tags[0].MessageRaw, "messages are only read for a page of tags")
 
-	require.NoError(t, bareRepo1.CreateAnnotatedTag(t.Context(), "large",
-		"release notes\n-----BEGIN PGP SIGNATURE-----\n"+strings.Repeat("x", 11*1024)+"\n-----END PGP SIGNATURE-----\n", "HEAD"))
-	require.NoError(t, bareRepo1.CreateTag(t.Context(), "lightweight", "HEAD"))
-	pageTags, total, err := bareRepo1.GetTagInfos(t.Context(), 1, 3)
+	clonedPath, err := cloneRepo(t, bareRepo1Path)
 	require.NoError(t, err)
-	require.Len(t, pageTags, 3)
-	assert.Equal(t, 4, total)
-	assert.Equal(t, "large", pageTags[0].Name)
-	assert.Equal(t, "release notes", pageTags[0].MessageRaw)
-	assert.Equal(t, "signed-tag-message", pageTags[1].MessageRaw)
-	assert.Equal(t, "signed-commit\n", pageTags[2].MessageRaw)
+	clonedRepo, err := OpenRepositoryLocal(t.Context(), clonedPath)
+	require.NoError(t, err)
+	defer clonedRepo.Close()
+	tooLong := strings.Repeat("x", maxTagInfoObjectSize)
+	require.NoError(t, clonedRepo.CreateAnnotatedTag(t.Context(), "long-message", tooLong, "HEAD"))
+	require.NoError(t, clonedRepo.CreateAnnotatedTag(t.Context(), "long-signature", "message\n-----BEGIN PGP SIGNATURE-----\n"+tooLong+"\n-----END PGP SIGNATURE-----\n", "HEAD"))
+	require.NoError(t, clonedRepo.CreateTag(t.Context(), "lightweight", "HEAD"))
+
+	tags, total, err = clonedRepo.GetTagInfos(t.Context(), 1, 4)
+	require.NoError(t, err)
+	assert.Equal(t, 5, total)
+	require.Len(t, tags, 4)
+	messages := map[string]string{}
+	for _, tag := range tags {
+		messages[tag.Name] = tag.MessageRaw
+	}
+	assert.Equal(t, "signed-tag-message", messages["signed-tag"])
+	assert.Equal(t, "signed-commit\n", messages["lightweight"], "a lightweight tag has the message of its commit")
+	assert.Equal(t, "message", messages["long-signature"], "the signature is removed even if its end was not read")
+	assert.True(t, strings.HasPrefix(messages["long-message"], "xxx"))
+	assert.Less(t, len(messages["long-message"]), maxTagInfoObjectSize)
 }
 
 func TestRepository_GetTag(t *testing.T) {
@@ -199,7 +216,9 @@ func TestRepository_parseTagRef(t *testing.T) {
 
 		givenRef map[string]string
 
-		want *Tag
+		want        *Tag
+		wantErr     bool
+		expectedErr error
 	}{
 		{
 			name: "lightweight tag",
@@ -251,11 +270,18 @@ func TestRepository_parseTagRef(t *testing.T) {
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := parseTagRef(tt.givenRef)
-			require.NoError(t, err)
-			require.Equal(t, tt.want, got)
+	for _, test := range tests {
+		tc := test // don't close over loop variable
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := parseTagRef(tc.givenRef)
+
+			if tc.wantErr {
+				require.Error(t, err)
+				require.ErrorIs(t, err, tc.expectedErr)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, tc.want, got)
+			}
 		})
 	}
 }

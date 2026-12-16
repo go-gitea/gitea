@@ -115,15 +115,22 @@ func (repo *Repository) GetTagWithID(ctx context.Context, idStr, name string) (*
 	return tag, nil
 }
 
-// GetTagInfos returns a page of tags and the total. Page 0 returns all tags without contents.
+// maxTagInfoObjectSize is how much of each tag's object GetTagInfos reads to get the message
+const maxTagInfoObjectSize = 10 * 1024
+
+// GetTagInfos returns all tag infos of the repository, or one page of them, and their total count.
+// Only a page of tags (page > 0) gets its messages, they are truncated if the object exceeds maxTagInfoObjectSize.
 func (repo *Repository) GetTagInfos(ctx context.Context, page, pageSize int) ([]*Tag, int, error) {
+	// Generally, refname:short should be equal to refname:lstrip=2 except core.warnAmbiguousRefs is used to select the strict abbreviation mode.
+	// https://git-scm.com/docs/git-for-each-ref#Documentation/git-for-each-ref.txt-refname
 	forEachRefFmt := foreachref.NewFormat("objecttype", "refname:lstrip=2", "object", "objectname", "creator", "committerdate:unix", "*committerdate:unix")
 
 	var tags []*Tag
+	var tagsTotal int
 	cmd := gitcmd.NewCommand("for-each-ref")
 	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
 	defer stdoutReaderClose()
-	runErr := cmd.AddOptionFormat("--format=%s", forEachRefFmt.Flag()).
+	err := cmd.AddOptionFormat("--format=%s", forEachRefFmt.Flag()).
 		AddArguments("--sort", "-*creatordate", "refs/tags").
 		WithRepo(repo).
 		WithPipelineFunc(func(context gitcmd.Context) error {
@@ -133,6 +140,7 @@ func (repo *Repository) GetTagInfos(ctx context.Context, page, pageSize int) ([]
 				if ref == nil {
 					break
 				}
+
 				tag, err := parseTagRef(ref)
 				if err != nil {
 					return fmt.Errorf("GetTagInfos: parse tag: %w", err)
@@ -142,44 +150,51 @@ func (repo *Repository) GetTagInfos(ctx context.Context, page, pageSize int) ([]
 			if err := parser.Err(); err != nil {
 				return fmt.Errorf("GetTagInfos: parse output: %w", err)
 			}
+
+			sortTagsByTime(tags)
+			tagsTotal = len(tags)
+			if page != 0 {
+				tags = util.PaginateSlice(tags, page, pageSize)
+			}
 			return nil
 		}).
 		RunWithStderr(ctx)
-	if runErr != nil {
-		return nil, 0, runErr
+	if err != nil || page == 0 || len(tags) == 0 {
+		return tags, tagsTotal, err
 	}
+	return tags, tagsTotal, repo.loadTagInfoMessages(tags)
+}
 
-	sortTagsByTime(tags)
-	total := len(tags)
-	tags = util.PaginateSlice(tags, page, pageSize)
-	if page == 0 || len(tags) == 0 {
-		return tags, total, nil
-	}
-
+func (repo *Repository) loadTagInfoMessages(tags []*Tag) error {
 	batch, cancel, err := repo.CatFileBatch()
 	if err != nil {
-		return nil, 0, err
+		return err
 	}
 	defer cancel()
-	const maxTagObjectSize = 10 * 1024
 	for _, tag := range tags {
-		info, reader, err := batch.QueryContent(tag.ID.String())
+		info, rd, err := batch.QueryContent(tag.ID.String())
 		if err != nil {
-			return nil, 0, err
+			return err
 		}
-		prefixReader, drain := limitDiscardReader(reader, info.Size+1, min(info.Size, maxTagObjectSize))
-		data, err := io.ReadAll(prefixReader)
+		limitReader, limitDiscard := limitDiscardReader(rd, info.Size, maxTagInfoObjectSize)
+		data, err := io.ReadAll(limitReader)
 		if err != nil {
-			return nil, 0, err
+			return err
 		}
-		if err := drain(); err != nil {
-			return nil, 0, err
+		if err = limitDiscard(); err != nil {
+			return err
 		}
-		_, message, _ := bytes.Cut(data, []byte("\n\n"))
-		omittedBytes := util.Iif(tag.Type == "tag", info.Size-int64(len(data)), 0)
-		_, tag.MessageRaw, _ = parsePayloadSignature(message, 0, omittedBytes)
+		if _, err = rd.Discard(1); err != nil {
+			return err
+		}
+		_, message, _ := bytes.Cut(data, []byte("\n\n")) // the message follows the headers
+		if tag.Type == "tag" && info.Size > maxTagInfoObjectSize {
+			message = cutTruncatedSignature(message)
+		}
+		// strip any signature if present in the message
+		_, tag.MessageRaw, _ = parsePayloadSignature(message, 0)
 	}
-	return tags, total, nil
+	return nil
 }
 
 // parseTagRef parses a tag from a 'git for-each-ref'-produced reference.
