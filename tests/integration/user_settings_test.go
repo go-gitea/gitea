@@ -189,8 +189,8 @@ func testUserSettingsUpdateEmail(t *testing.T) {
 				"_method": "PRIMARY",
 				"id":      testCase.id,
 			})
-			resp := session.MakeRequest(t, req, http.StatusSeeOther)
-			assert.Equal(t, "/user/settings/account", resp.Header().Get("Location"))
+			resp := session.MakeRequest(t, req, http.StatusOK)
+			assert.Equal(t, "/user/settings/account", DecodeJSON(t, resp, map[string]string{})["redirect"])
 			flashMsg := session.GetCookieFlashMessage()
 			assert.Equal(t, "The selected email address could not be found.", flashMsg.ErrorMsg)
 		})
@@ -501,6 +501,8 @@ func testChangeFullName(t *testing.T) {
 		data := postSettings(t, map[string]string{"full_name": "Other Name"}, http.StatusBadRequest)
 		assert.Equal(t, []any{"FullName"}, data["errorFields"])
 		assert.Equal(t, "Changing full name is disabled.", data["errorMessage"])
+
+		MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/user/settings", map[string]string{"full_name": "Other Name"}).AddBasicAuth("user2"), http.StatusForbidden)
 		unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2", FullName: "New Name"})
 	})
 

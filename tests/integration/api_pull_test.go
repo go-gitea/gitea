@@ -14,6 +14,7 @@ import (
 	"time"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -21,10 +22,12 @@ import (
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
+	webhook_module "gitea.dev/modules/webhook"
 	"gitea.dev/services/convert"
 	"gitea.dev/services/forms"
 	"gitea.dev/services/gitdiff"
@@ -144,6 +147,16 @@ func TestAPIViewPulls(t *testing.T) {
 				assert.Len(t, files, 1)
 			}))
 	}
+
+	t.Run("APIGetPullFilesPagination", func(t *testing.T) {
+		req := NewRequest(t, "GET", "/api/v1/repos/user2/commitsonpr/pulls/1/files?limit=2&page=2&skip-to=test10.txt")
+		resp := MakeRequest(t, req, http.StatusOK)
+		assert.Equal(t, "true", resp.Header().Get("X-HasMore"))
+		files := DecodeJSON(t, resp, []*api.ChangedFile{})
+		require.Len(t, files, 2)
+		assert.Equal(t, "test3.txt", files[0].Filename)
+		assert.Equal(t, "test4.txt", files[1].Filename)
+	})
 
 	t.Run("DefaultState", func(t *testing.T) {
 		writeToken := getTokenForLoggedInUser(t, ctx.Session, auth_model.AccessTokenScopeWriteRepository)
@@ -563,6 +576,19 @@ func TestAPIEditPull(t *testing.T) {
 	MakeRequest(t, req, http.StatusCreated)
 	issue = unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pull.IssueID})
 	assert.Zero(t, issue.DeadlineUnix)
+
+	require.NoError(t, db.Insert(t.Context(), &webhook_model.Webhook{
+		RepoID:      repo10.ID,
+		URL:         "http://localhost/gitea-test-webhook-pull-label",
+		ContentType: webhook_model.ContentTypeJSON,
+		Events:      `{"send_everything":true}`,
+		IsActive:    true,
+	}))
+	req = NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner10.Name, repo10.Name, pull.Index), &api.EditPullRequestOption{
+		Labels: []int64{5},
+	}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusCreated)
+	unittest.AssertExistsAndLoadBean(t, &webhook_model.HookTask{EventType: webhook_module.HookEventPullRequestLabel})
 
 	t.Run("PullContentVersion", func(t *testing.T) {
 		testAPIPullContentVersion(t, pull.ID)

@@ -5,15 +5,14 @@ package git
 
 import (
 	"bufio"
+	"cmp"
 	"context"
-	"fmt"
-	"sort"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
 
-	"gitea.dev/modules/container"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/util"
 )
 
 // CodeActivityStats represents git statistics data
@@ -34,125 +33,92 @@ type CodeActivityAuthor struct {
 	Commits int64
 }
 
+type codeActivityCommit struct {
+	firstParentID, authorName, authorEmail string
+	isMerge                                bool
+}
+
 // GetCodeActivityStats returns code statistics for activity page
-func (repo *Repository) GetCodeActivityStats(ctx context.Context, fromTime time.Time, branch string) (*CodeActivityStats, error) {
-	stats := &CodeActivityStats{}
-
-	since := fromTime.Format(time.RFC3339)
-
-	stdout, _, runErr := gitcmd.NewCommand("rev-list", "--count", "--no-merges", "--branches=*", "--date=iso").
-		AddOptionFormat("--since=%s", since).
-		WithRepo(repo).
-		RunStdString(ctx)
-	if runErr != nil {
-		return nil, runErr
-	}
-
-	c, err := strconv.ParseInt(strings.TrimSpace(stdout), 10, 64)
+func (repo *Repository) GetCodeActivityStats(ctx context.Context, fromTime time.Time, branchName string) (*CodeActivityStats, error) {
+	headCommitID, err := repo.GetBranchCommitID(ctx, branchName)
 	if err != nil {
 		return nil, err
 	}
-	stats.CommitCountInAllBranches = c
-
-	gitCmd := gitcmd.NewCommand("log", "--numstat", "--no-merges", "--pretty=format:---%n%h%n%aN%n%aE%n", "--date=iso").
-		AddOptionFormat("--since=%s", since)
-	if len(branch) == 0 {
-		gitCmd.AddArguments("--branches=*")
-	} else {
-		gitCmd.AddArguments("--first-parent").AddDynamicArguments(branch)
-	}
-	if err := parseCodeActivityLog(ctx, repo, gitCmd, stats); err != nil {
+	stats := &CodeActivityStats{}
+	commitsByID := make(map[string]codeActivityCommit)
+	err = walkCodeActivityCommits(ctx, repo, fromTime, func(commitID string, commit codeActivityCommit) {
+		commitsByID[commitID] = commit
+		if !commit.isMerge {
+			stats.CommitCountInAllBranches++
+		}
+	})
+	if err != nil {
 		return nil, err
 	}
 
+	authors := make(map[string]*CodeActivityAuthor)
+	baseCommitID := headCommitID
+	for commit, found := commitsByID[baseCommitID]; found; commit, found = commitsByID[baseCommitID] {
+		stats.CommitCount += tallyCodeActivityCommit(authors, commit)
+		baseCommitID = commit.firstParentID
+	}
+	stats.Authors, stats.AuthorCount = sortedCodeActivityAuthors(authors), int64(len(authors))
+	if baseCommitID == headCommitID {
+		return stats, nil
+	}
+	if baseCommitID == "" {
+		baseCommitID = MustIDFromString(headCommitID).Type().EmptyTree().String()
+	}
+	diffStat, err := GetDiffShortStat(ctx, repo, baseCommitID, headCommitID, nil) // net change like GitHub's pulse, so renames and reverts don't add up per commit
+	if err != nil {
+		return nil, err
+	}
+	stats.ChangedFiles, stats.Additions, stats.Deletions = int64(diffStat.NumFiles), int64(diffStat.TotalAddition), int64(diffStat.TotalDeletion)
 	return stats, nil
 }
 
 // GetCodeActivityAuthors returns the authors of non-merge commits in all branches since fromTime, sorted by commit count
 func GetCodeActivityAuthors(ctx context.Context, repo RepositoryFacade, fromTime time.Time) ([]*CodeActivityAuthor, error) {
-	stats := &CodeActivityStats{}
-	gitCmd := gitcmd.NewCommand("log", "--no-merges", "--pretty=format:---%n%H%n%aN%n%aE%n", "--branches=*").
-		AddOptionFormat("--since=%s", fromTime.Format(time.RFC3339))
-	if err := parseCodeActivityLog(ctx, repo, gitCmd, stats); err != nil {
+	authors := make(map[string]*CodeActivityAuthor)
+	err := walkCodeActivityCommits(ctx, repo, fromTime, func(_commitID string, commit codeActivityCommit) {
+		tallyCodeActivityCommit(authors, commit)
+	})
+	if err != nil {
 		return nil, err
 	}
-	return stats.Authors, nil
+	return sortedCodeActivityAuthors(authors), nil
 }
 
-func parseCodeActivityLog(ctx context.Context, repo RepositoryFacade, gitCmd *gitcmd.Command, stats *CodeActivityStats) error {
-	stdoutReader, stdoutReaderClose := gitCmd.MakeStdoutPipe()
-	defer stdoutReaderClose()
-	err := gitCmd.
-		WithRepo(repo).
-		WithPipelineFunc(func(ctx gitcmd.Context) error {
-			scanner := bufio.NewScanner(stdoutReader)
-			scanner.Split(bufio.ScanLines)
-			stats.CommitCount = 0
-			stats.Additions = 0
-			stats.Deletions = 0
-			authors := make(map[string]*CodeActivityAuthor)
-			files := make(container.Set[string])
-			var author string
-			p := 0
-			for scanner.Scan() {
-				l := strings.TrimSpace(scanner.Text())
-				if l == "---" {
-					p = 1
-				} else if p == 0 {
-					continue
-				} else {
-					p++
-				}
-				if p > 4 && len(l) == 0 {
-					continue
-				}
-				switch p {
-				case 1: // Separator
-				case 2: // Commit sha-1
-					stats.CommitCount++
-				case 3: // Author
-					author = l
-				case 4: // E-mail
-					email := strings.ToLower(l)
-					if _, ok := authors[email]; !ok {
-						authors[email] = &CodeActivityAuthor{Name: author, Email: email, Commits: 0}
-					}
-					authors[email].Commits++
-				default: // Changed file
-					if parts := strings.Fields(l); len(parts) >= 3 {
-						if parts[0] != "-" {
-							if c, err := strconv.ParseInt(strings.TrimSpace(parts[0]), 10, 64); err == nil {
-								stats.Additions += c
-							}
-						}
-						if parts[1] != "-" {
-							if c, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64); err == nil {
-								stats.Deletions += c
-							}
-						}
-						files.Add(parts[2])
-					}
-				}
-			}
-			if err := scanner.Err(); err != nil {
-				return fmt.Errorf("parseCodeActivityLog scan: %w", err)
-			}
-			a := make([]*CodeActivityAuthor, 0, len(authors))
-			for _, v := range authors {
-				a = append(a, v)
-			}
-			// Sort authors descending depending on commit count
-			sort.Slice(a, func(i, j int) bool {
-				return a[i].Commits > a[j].Commits
-			})
-			stats.AuthorCount = int64(len(authors))
-			stats.ChangedFiles = int64(len(files))
-			stats.Authors = a
-			return nil
-		}).
-		RunWithStderr(ctx)
-	if err != nil {
-		return fmt.Errorf("parseCodeActivityLog: %w", err)
+func walkCodeActivityCommits(ctx context.Context, repo RepositoryFacade, fromTime time.Time, onCommit func(commitID string, commit codeActivityCommit)) error {
+	cmd := gitcmd.NewCommand("log", "--branches=*", "--no-show-signature", "--pretty=tformat:%H%x00%P%x00%aN%x00%aE").
+		AddOptionFormat("--since=%s", fromTime.Format(time.RFC3339)).
+		WithRepo(repo)
+	return gitcmd.RunWithScannerSplit(ctx, cmd, bufio.ScanLines, func(_ctx gitcmd.Context, line []byte) error {
+		commitID, rest, _ := strings.Cut(string(line), "\x00")
+		parentIDs, rest, _ := strings.Cut(rest, "\x00")
+		name, email, _ := strings.Cut(rest, "\x00")
+		firstParentID, _, isMerge := strings.Cut(parentIDs, " ")
+		onCommit(commitID, codeActivityCommit{
+			firstParentID: firstParentID, isMerge: isMerge,
+			authorName: strings.TrimSpace(name), authorEmail: strings.ToLower(strings.TrimSpace(email)),
+		})
+		return nil
+	})
+}
+
+func tallyCodeActivityCommit(authors map[string]*CodeActivityAuthor, commit codeActivityCommit) int64 {
+	if commit.isMerge {
+		return 0
 	}
-	return nil
+	if authors[commit.authorEmail] == nil {
+		authors[commit.authorEmail] = &CodeActivityAuthor{Name: commit.authorName, Email: commit.authorEmail}
+	}
+	authors[commit.authorEmail].Commits++
+	return 1
+}
+
+func sortedCodeActivityAuthors(authors map[string]*CodeActivityAuthor) []*CodeActivityAuthor {
+	sorted := util.ValuesOfMap(authors)
+	slices.SortFunc(sorted, func(first, second *CodeActivityAuthor) int { return cmp.Compare(second.Commits, first.Commits) })
+	return sorted
 }

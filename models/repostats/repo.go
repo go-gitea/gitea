@@ -184,13 +184,14 @@ func CheckRepoStats(ctx context.Context) error {
 		},
 		// Label.NumIssues
 		{
-			statsQuery("SELECT label.id FROM `label` WHERE label.num_issues!=(SELECT COUNT(*) FROM `issue_label` WHERE label_id=label.id)"),
+			// issue_label has no index on label_id: count each label once instead of scanning issue_label per label
+			statsQuery("SELECT `label`.id FROM `label` LEFT JOIN (SELECT label_id, COUNT(*) AS cnt FROM `issue_label` GROUP BY label_id) il ON il.label_id=`label`.id WHERE `label`.num_issues!=COALESCE(il.cnt, 0)"),
 			labelStatsCorrectNumIssues,
 			"label count 'num_issues'",
 		},
 		// Label.NumClosedIssues
 		{
-			statsQuery("SELECT `label`.id FROM `label` WHERE `label`.num_closed_issues!=(SELECT COUNT(*) FROM `issue_label`,`issue` WHERE `issue_label`.label_id=`label`.id AND `issue_label`.issue_id=`issue`.id AND `issue`.is_closed=?)", true),
+			statsQuery("SELECT `label`.id FROM `label` LEFT JOIN (SELECT `issue_label`.label_id, COUNT(*) AS cnt FROM `issue_label` INNER JOIN `issue` ON `issue`.id=`issue_label`.issue_id WHERE `issue`.is_closed=? GROUP BY `issue_label`.label_id) il ON il.label_id=`label`.id WHERE `label`.num_closed_issues!=COALESCE(il.cnt, 0)", true),
 			labelStatsCorrectNumClosedIssues,
 			"label count 'num_closed_issues'",
 		},

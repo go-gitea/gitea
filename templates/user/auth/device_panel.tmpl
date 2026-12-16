@@ -1,0 +1,51 @@
+<div id="oauth2-device-panel">
+	{{if .DeviceAuthorizationDone}}
+		<h3 class="ui top attached header">
+			{{if .Granted}}{{ctx.Locale.Tr "auth.device_authorization_complete_title"}}{{else}}{{ctx.Locale.Tr "auth.device_authorization_cancelled_title"}}{{end}}
+		</h3>
+		<div class="ui attached segment">
+			<p>{{if .Granted}}{{ctx.Locale.Tr "auth.device_authorization_complete_desc"}}{{else}}{{ctx.Locale.Tr "auth.device_authorization_cancelled_desc"}}{{end}}</p>
+		</div>
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "auth.device_return_to_terminal"}}</p>
+		</div>
+	{{else if .DeviceAuthorization}}
+		<h3 class="ui top attached header">
+			{{ctx.Locale.Tr "auth.authorize_title" .Application.Name}}
+		</h3>
+		<div class="ui attached segment">
+			<p>
+				{{if not .AdditionalScopes}}
+					<b>{{ctx.Locale.Tr "auth.authorize_application_description"}}</b><br>
+				{{end}}
+				{{ctx.Locale.Tr "auth.authorize_application_created_by" .ApplicationCreatorLinkHTML}}<br>
+				{{ctx.Locale.Tr "auth.authorize_application_with_scopes" (HTMLFormat "<b>%s</b>" .DeviceAuthorization.Scope)}}
+			</p>
+		</div>
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "auth.device_authorize_terminal_notice"}}</p>
+			<p>{{ctx.Locale.Tr "auth.device_authorize_code_notice" (HTMLFormat "<b>%s</b>" .DeviceAuthorization.FormattedUserCode)}}</p>
+		</div>
+		<div class="ui attached segment tw-text-center">
+			<form class="form-fetch-action" method="post" action="{{AppSubUrl}}/login/oauth/device/confirm" data-fetch-sync="$body #oauth2-device-panel">
+				<input type="hidden" name="user_code" value="{{.DeviceAuthorization.FormattedUserCode}}">
+				<button type="submit" id="authorize-device-app" name="granted" value="true" class="ui red button">{{ctx.Locale.Tr "auth.authorize_application"}}</button>
+				<button type="submit" name="granted" value="false" class="ui basic primary button">{{ctx.Locale.Tr "cancel"}}</button>
+			</form>
+		</div>
+	{{else}}
+		<h3 class="ui top attached header">{{ctx.Locale.Tr "auth.device_code_entry_title"}}</h3>
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "auth.device_code_entry_desc"}}</p>
+		</div>
+		<div class="ui attached segment">
+			<form class="ui form form-fetch-action" method="post" action="{{AppSubUrl}}/login/oauth/device" data-fetch-sync="$body #oauth2-device-panel">
+				<div class="field">
+					<label>{{ctx.Locale.Tr "auth.device_code"}}</label>
+					<input name="user_code" value="{{.UserCode}}" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" autofocus required placeholder="ABCD-EFGH">
+				</div>
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "settings.continue"}}</button>
+			</form>
+		</div>
+	{{end}}
+</div>

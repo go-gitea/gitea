@@ -470,6 +470,13 @@ func TestDiff_LoadComments(t *testing.T) {
 	}
 }
 
+func TestDiffFile_BinarySizeChange(t *testing.T) {
+	assert.Equal(t, "+1.5 KiB", (&DiffFile{IsBin: true, RightBlobSize: 1536}).BinarySizeChange())
+	assert.Equal(t, "-819 B", (&DiffFile{IsBin: true, LeftBlobSize: 1219, RightBlobSize: 400}).BinarySizeChange())
+	assert.Empty(t, (&DiffFile{IsBin: true, LeftBlobSize: 400, RightBlobSize: 400}).BinarySizeChange())
+	assert.Empty(t, (&DiffFile{LeftBlobSize: 1, RightBlobSize: 2}).BinarySizeChange())
+}
+
 func TestDiffLine_CanComment(t *testing.T) {
 	assert.False(t, (&DiffLine{Type: DiffLineSection}).CanComment())
 	assert.False(t, (&DiffLine{Type: DiffLineAdd, Comments: []*issues_model.Comment{{Content: "bla"}}}).CanComment())
@@ -1018,6 +1025,10 @@ func TestHighlightCodeLines(t *testing.T) {
 	t.Run("LongLineTruncated", func(t *testing.T) {
 		ret := highlightLines("a.c", []*DiffLine{{LeftIdx: 1, IsTruncated: true}}, "// anything")
 		assert.Empty(t, ret)
+	})
+	t.Run("MultilineContext", func(t *testing.T) {
+		ret := highlightLines("a.c", []*DiffLine{{LeftIdx: 2}}, "/*\ninside\n*/\n")
+		assert.Equal(t, map[int]template.HTML{1: `<span class="cm">inside` + "\n</span>"}, ret)
 	})
 }
 
