@@ -158,7 +158,7 @@ func UpdateResolveConversation(ctx *context.Context) {
 	}
 
 	if action == "Resolve" || action == "UnResolve" {
-		err = issues_model.MarkConversation(ctx, comment, ctx.Doer, action == "Resolve")
+		err = pull_service.MarkConversation(ctx, comment, ctx.Doer, action == "Resolve")
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
@@ -175,7 +175,7 @@ func renderConversation(ctx *context.Context, comment *issues_model.Comment, ori
 	ctx.Data["PageIsPullFiles"] = origin == "diff"
 
 	showOutdatedComments := origin == "timeline" || GetShowOutdatedComments(ctx)
-	comments, err := issues_model.FetchCodeCommentsByLine(ctx, comment.Issue, ctx.Doer, comment.TreePath, comment.Line, showOutdatedComments)
+	comments, err := issues_model.FetchCodeCommentsByLine(ctx, comment.Issue, ctx.Doer, comment.TreePath, comment.Line, comment.ReviewID, showOutdatedComments)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
