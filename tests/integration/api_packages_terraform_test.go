@@ -10,6 +10,7 @@ import (
 	"testing"
 	"uuid"
 
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/packages"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -298,5 +299,21 @@ func TestPackageTerraform(t *testing.T) {
 			req := NewRequestWithBody(t, "POST", url, strings.NewReader("null")).AddBasicAuth(user.Name)
 			MakeRequest(t, req, http.StatusBadRequest)
 		})
+	})
+
+	t.Run("StateAccess", func(t *testing.T) {
+		orgURL := "/api/packages/org17/terraform/state/org_state"
+		MakeRequest(t, NewRequestWithBody(t, "POST", orgURL, strings.NewReader(genState(1))).AddBasicAuth(user.Name), http.StatusCreated)
+		MakeRequest(t, NewRequest(t, "GET", orgURL), http.StatusUnauthorized)
+
+		apiURL := "/api/v1/packages/org17/all/org_state/1"
+		session := loginUser(t, "user20")
+		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadPackage)
+		MakeRequest(t, NewRequest(t, "GET", apiURL).AddTokenAuth(token), http.StatusOK)
+
+		nonMemberSession := loginUser(t, "user4")
+		nonMember := getTokenForLoggedInUser(t, nonMemberSession, auth_model.AccessTokenScopeReadPackage)
+		MakeRequest(t, NewRequest(t, "GET", orgURL).AddTokenAuth(nonMember), http.StatusUnauthorized)
+		MakeRequest(t, NewRequest(t, "GET", apiURL).AddTokenAuth(nonMember), http.StatusForbidden)
 	})
 }
