@@ -15615,6 +15615,107 @@
         ]
       }
     },
+    "/orgs/{org}/hooks/{id}/deliveries": {
+      "get": {
+        "operationId": "orgListHookDeliveries",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "id of the hook",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page number of results to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of results",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HookDeliveryList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the deliveries of an organization's hook",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/orgs/{org}/hooks/{id}/deliveries/{uuid}": {
+      "get": {
+        "operationId": "orgGetHookDelivery",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "id of the hook",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "uuid of the delivery",
+            "in": "path",
+            "name": "uuid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HookDelivery"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Get a delivery of an organization's hook",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
     "/orgs/{org}/labels": {
       "get": {
         "operationId": "orgListLabels",
@@ -24072,7 +24173,7 @@
             }
           },
           {
-            "description": "comma separated list of label names. Fetch only issues that have any of this label names. Non existent labels are discarded.",
+            "description": "comma separated list of label names. Fetch only issues that have all of these labels. Non-existent labels are discarded.",
             "in": "query",
             "name": "labels",
             "schema": {

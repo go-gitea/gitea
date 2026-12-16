@@ -334,7 +334,7 @@ func SyncBranchesToDB(ctx context.Context, repo *repo_model.Repository, pusherID
 
 	wasEmpty, oldDefaultBranch := repo.IsEmpty, repo.DefaultBranch
 	err = db.WithTx(ctx, func(ctx context.Context) error {
-		if err := syncDefaultBranch(ctx, repo, gitRepo); err != nil {
+		if err := SyncDefaultBranch(ctx, repo, gitRepo); err != nil {
 			return err
 		}
 		dbBranches, err := git_model.GetBranches(ctx, repo.ID, branchNames, true)
@@ -420,8 +420,10 @@ func SyncBranchesToDB(ctx context.Context, repo *repo_model.Repository, pusherID
 	return nil
 }
 
-func syncDefaultBranch(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository) error {
-	freshRepo, err := repo_model.GetRepositoryByID(ctx, repo.ID) // read under the lock, another push may have changed it meanwhile
+// SyncDefaultBranch picks a new default branch when the current one no longer exists in git.
+// The caller must keep other branch syncs of the repository out, like SyncBranchesToDB does with its lock.
+func SyncDefaultBranch(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository) error {
+	freshRepo, err := repo_model.GetRepositoryByID(ctx, repo.ID) // read under the caller's lock, the passed repo may be stale
 	if err != nil {
 		return err
 	}
@@ -463,8 +465,9 @@ func CreateNewBranchFromCommit(ctx context.Context, doer *user_model.User, repo 
 	}
 
 	if err := git.PushManaged(ctx, repo, repo, git.PushOptions{
-		Branch: fmt.Sprintf("%s:%s%s", commitID, git.BranchPrefix, branchName),
-		Env:    repo_module.PushingEnvironment(doer, repo),
+		FromCommit: commitID,
+		ToRefName:  git.BranchPrefix + branchName,
+		Env:        repo_module.PushingEnvironment(doer, repo),
 	}); err != nil {
 		if git.IsErrPushOutOfDate(err) || git.IsErrPushRejected(err) {
 			return err
@@ -611,9 +614,10 @@ func UpdateBranch(ctx context.Context, repo *repo_model.Repository, gitRepo *git
 	}
 
 	pushOpts := git.PushOptions{
-		Branch: fmt.Sprintf("%s:%s%s", newCommit.ID.String(), git.BranchPrefix, branchName),
-		Env:    repo_module.PushingEnvironment(doer, repo),
-		Force:  isForcePush || force,
+		FromCommit: newCommit.ID.String(),
+		ToRefName:  git.BranchPrefix + branchName,
+		Env:        repo_module.PushingEnvironment(doer, repo),
+		Force:      isForcePush || force,
 	}
 
 	if expectedOldCommitID != "" {
