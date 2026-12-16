@@ -39,7 +39,7 @@ func RenderFile(ctx *context.Context) {
 	}
 	defer dataRc.Close()
 	if fInfo.blobOrLfsSize >= setting.UI.MaxDisplayFileSize {
-		ctx.ServerErrorAuto(util.ErrContentTooLarge)
+		ctx.ServerErrorAuto(util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "repo.file_too_large"))
 		return
 	}
 

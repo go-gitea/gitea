@@ -115,7 +115,7 @@ func TestLFSRender(t *testing.T) {
 		assert.Contains(t, content, "Testing documents in LFS")
 
 		defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 1000)()
-		session.MakeRequest(t, NewRequest(t, "GET", "/user2/lfs/render/branch/master/large.stl"), http.StatusRequestEntityTooLarge)
+		session.MakeRequest(t, NewRequest(t, "GET", "/user2/lfs/render/branch/master/large.stl"), http.StatusUnprocessableEntity)
 	})
 
 	// check that an invalid lfs entry defaults to plaintext
