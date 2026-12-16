@@ -52,11 +52,11 @@
 		</div>
 		{{end}}
 		{{end}}
-		{{$tasks := .GetTasks}}
-		{{if gt $tasks 0}}
+		{{$tasks := .GetTaskStats ctx}}
+		{{if gt $tasks.Total 0}}
 			<div class="meta tw-my-1">
 				{{svg "octicon-checklist" 16 "tw-mr-1 tw-align-middle"}}
-				<span class="tw-align-middle">{{.GetTasksDone}} / {{$tasks}}</span>
+				<span class="tw-align-middle">{{$tasks.Done}} / {{$tasks.Total}}</span>
 			</div>
 		{{end}}
 	</div>

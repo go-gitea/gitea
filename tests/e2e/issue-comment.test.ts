@@ -132,3 +132,43 @@ test('toggle tasks in preview and after save', async ({page, request}) => {
   const response = await request.get(`/api/v1/repos/${owner}/${repoName}/issues/${index}`);
   expect((await response.json()).body).toContain('- [x] Record result');
 });
+
+test('toggle tasks in table cells and HTML list items', async ({page, request}) => {
+  const repoName = `e2e-issue-tasklist-html-${randomString(8)}`;
+  const owner = env.GITEA_TEST_E2E_USER;
+  const body = (cell: string, inline: string, block: string) => `| Task | Done |\n|---|---|\n| Cell | [${cell}] |\n| List | <ul><li>- [${inline}] Inline item</li></ul> |\n\n<ul><li>[${block}] Block item</li></ul>`;
+  await Promise.all([
+    (async () => {
+      await apiCreateRepo(request, {name: repoName, autoInit: false});
+      await apiCreateIssue(request, {owner, repo: repoName, title: 'HTML checklist test', body: body(' ', 'x', ' ')});
+    })(),
+    login(page),
+  ]);
+  await page.goto(`/${owner}/${repoName}/issues`);
+  await expect(page.getByText('1 / 3')).toBeVisible();
+
+  await page.goto(`/${owner}/${repoName}/issues/1`);
+  const issueBody = page.getByRole('article');
+  const cellCheckbox = issueBody.getByRole('row', {name: 'Cell'}).getByRole('checkbox');
+  const inlineCheckbox = issueBody.getByRole('listitem').filter({hasText: 'Inline item'}).getByRole('checkbox');
+  const blockCheckbox = issueBody.getByRole('listitem').filter({hasText: 'Block item'}).getByRole('checkbox');
+  await expect(issueBody.getByRole('checkbox')).toHaveCount(3);
+  await expect(issueBody.getByText('[x]').filter({visible: true})).toHaveCount(0);
+
+  const contextMenu = page.getByRole('heading', {level: 3}).getByRole('menu').filter({hasNotText: 'Edited'});
+  await contextMenu.click();
+  await contextMenu.getByRole('menuitem', {name: 'Edit', exact: true}).click();
+  await issueBody.getByText('Preview', {exact: true}).click();
+  await blockCheckbox.check();
+  await issueBody.getByText('Write', {exact: true}).click();
+  await expect(issueBody.getByRole('textbox')).toHaveValue(body(' ', 'x', 'x'));
+  await issueBody.getByRole('button', {name: 'Save', exact: true}).click();
+  await expect(blockCheckbox).toBeChecked();
+
+  await cellCheckbox.check();
+  await expect(issueBody.getByText(body('x', 'x', 'x'), {exact: true})).toBeAttached();
+  await inlineCheckbox.uncheck();
+  await expect(issueBody.getByText(body('x', ' ', 'x'), {exact: true})).toBeAttached();
+  const response = await request.get(`/api/v1/repos/${owner}/${repoName}/issues/1`);
+  expect((await response.json()).body.replaceAll('\r\n', '\n')).toBe(body('x', ' ', 'x')); // the edit form submits CRLF
+});

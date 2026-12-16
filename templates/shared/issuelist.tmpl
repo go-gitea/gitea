@@ -98,12 +98,11 @@
 							<span class="gt-ellipsis">{{index $root.IssueRefEndNames $issue.ID}}</span>
 						</a>
 					{{end}}
-					{{$tasks := $issue.GetTasks}}
-					{{if gt $tasks 0}}
-						{{$tasksDone := $issue.GetTasksDone}}
+					{{$tasks := $issue.GetTaskStats ctx}}
+					{{if gt $tasks.Total 0}}
 						<span class="checklist flex-text-inline">
-							{{svg "octicon-checklist" 14}}{{$tasksDone}} / {{$tasks}}
-							<progress value="{{$tasksDone}}" max="{{$tasks}}"></progress>
+							{{svg "octicon-checklist" 14}}{{$tasks.Done}} / {{$tasks.Total}}
+							<progress value="{{$tasks.Done}}" max="{{$tasks.Total}}"></progress>
 						</span>
 					{{end}}
 					{{if ne $issue.DeadlineUnix 0}}
