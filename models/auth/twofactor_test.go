@@ -42,7 +42,7 @@ func TestTwoFactorLifecycle(t *testing.T) {
 		// replaying the same passcode is refused, even when still inside the TOTP validity window
 		reloaded, err := auth_model.GetTwoFactorByUID(t.Context(), tfa.UID)
 		require.NoError(t, err)
-		result, err = reloaded.ValidateAndConsumeTOTP(t.Context(), passcode)
+		result, err = reloaded.ValidateAndConsumeTOTP(t.Context(), " "+passcode+"\n")
 		require.NoError(t, err)
 		assert.Equal(t, auth_model.TwoFactorResultInvalid, result)
 
