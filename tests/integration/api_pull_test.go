@@ -788,8 +788,9 @@ func TestAPIPullHeadCommitStatus(t *testing.T) {
 	pr := getPull()
 	require.NotEmpty(t, pr.Head.Sha)
 	assert.Nil(t, pr.HeadCommitStatus)
-	require.NotNil(t, findListedPull())
-	assert.Nil(t, findListedPull().HeadCommitStatus)
+	listed := findListedPull()
+	require.NotNil(t, listed)
+	assert.Nil(t, listed.HeadCommitStatus)
 
 	createStatus(pr.Head.Sha, commitstatus.CommitStatusSuccess, "ci/test")
 	status := getPull().HeadCommitStatus

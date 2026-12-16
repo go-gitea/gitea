@@ -539,13 +539,10 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 	if len(headSHAs) > 0 {
 		statusMap, err := git_model.GetLatestCommitStatusForRepoCommitIDs(ctx, baseRepo.ID, headSHAs.Values())
 		if err != nil {
-			log.Error("GetLatestCommitStatusForRepoCommitIDs[%d]: %v", baseRepo.ID, err)
-		} else {
-			for _, apiPullRequest := range apiPullRequests {
-				if apiPullRequest.Head.Sha != "" {
-					apiPullRequest.HeadCommitStatus = toHeadCommitStatus(statusMap[apiPullRequest.Head.Sha])
-				}
-			}
+			return nil, err
+		}
+		for _, apiPullRequest := range apiPullRequests {
+			apiPullRequest.HeadCommitStatus = toHeadCommitStatus(statusMap[apiPullRequest.Head.Sha])
 		}
 	}
 
