@@ -145,12 +145,16 @@ func TestStaleReviews(t *testing.T) {
 	commit("left", "from "+refPrefix+"fork\n", "1 base\n2\n3\n4\n5\n")
 	commit("right", "from "+refPrefix+"fork\n", "1 base\n2\n3\n4\n5\n")
 	commit("base", twoParents, "1 base\n2\n3\n4\n5\n")
+	gitmodules := "[submodule \"sub\"]\n\tpath = sub\n\turl = ../sub\n\tignore = all\n"
+	fmt.Fprintf(&stdin, "M 100644 inline .gitmodules\ndata %d\n%s\n", len(gitmodules), gitmodules)
 	commit("reworded", "from "+refPrefix+"fork\n", "1\n2\n3\n4\n5 head\n")
 	commit("rebased", "from "+refPrefix+"base\n", "1 base\n2\n3\n4\n5 head\n")
 	commit("base-change-dropped", "from "+refPrefix+"base\n", "1\n2\n3\n4\n5 head\n")
 	commit("merge-base-moved-back", "from refs/heads/master\n", "1\n2\n3\n4\n5 head\n")
 	commit("two-merge-bases", twoParents, "1 base\n2\n3\n4\n5 head\n")
 	commit("unrelated", "", "unrelated\n")
+	commit("submodule", "from "+refPrefix+"fork\n", "1\n2\n3\n4\n5 head\n")
+	fmt.Fprintf(&stdin, "M 160000 %s sub\n", strings.Repeat("1", 40))
 	require.NoError(t, gitcmd.NewCommand("fast-import").WithRepo(repo).WithStdinBytes(stdin.String()).RunWithStderr(ctx))
 	commitID := func(branch string) string {
 		id, err := git.GetFullCommitID(ctx, repo, refPrefix+branch)
@@ -186,7 +190,7 @@ func TestStaleReviews(t *testing.T) {
 	for _, tc := range []struct {
 		head  string
 		stale bool
-	}{{"reworded", false}, {"base-change-dropped", true}, {"unrelated", true}} {
+	}{{"reworded", false}, {"base-change-dropped", true}, {"unrelated", true}, {"submodule", true}} {
 		review := &issues_model.Review{IssueID: issue.ID, ReviewerID: 4, Type: issues_model.ReviewTypeApprove, CommitID: oldCommitID}
 		require.NoError(t, db.Insert(ctx, review))
 		newCommitID := commitID(tc.head)
@@ -197,4 +201,14 @@ func TestStaleReviews(t *testing.T) {
 		})
 		assert.Equal(t, tc.stale, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID}).Stale, tc.head)
 	}
+}
+
+func TestAddTestPullRequestTaskWithoutSync(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	var checkedPRIDs []int64
+	defer test.MockVariableValue(&AddPullRequestToCheckQueue, func(prID int64) { checkedPRIDs = append(checkedPRIDs, prID) })()
+
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	AddTestPullRequestTask(TestPullRequestOptions{RepoID: pr.HeadRepoID, Branch: pr.HeadBranch})
+	assert.NotContains(t, checkedPRIDs, pr.ID)
 }

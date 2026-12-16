@@ -104,7 +104,7 @@ func CreatePushPullComment(ctx context.Context, pusher *user_model.User, pr *iss
 	defer closer.Close()
 
 	oldCommitID := oldRef
-	if !git.IsEmptyCommitID(oldRef) {
+	if !git.IsEmptyObjectID(oldRef) {
 		oldCommitID, err = gitRepo.GetRefCommitID(ctx, oldRef)
 		if err != nil {
 			return nil, false, err

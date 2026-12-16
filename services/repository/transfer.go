@@ -184,6 +184,10 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 		return fmt.Errorf("unbind owner SSH key: %w", err)
 	}
 
+	if err := actions_model.PruneRunnerAccessOutsideOwner(ctx, repo.ID); err != nil {
+		return fmt.Errorf("prune runner access: %w", err)
+	}
+
 	// Remove redundant collaborators.
 	collaborators, _, err := repo_model.GetCollaborators(ctx, &repo_model.FindCollaborationOptions{RepoID: repo.ID})
 	if err != nil {

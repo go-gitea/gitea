@@ -17,12 +17,12 @@ import (
 	packages_model "gitea.dev/models/packages"
 	conan_model "gitea.dev/models/packages/conan"
 	"gitea.dev/modules/container"
+	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/log"
 	packages_module "gitea.dev/modules/packages"
 	conan_module "gitea.dev/modules/packages/conan"
-	"gitea.dev/modules/setting"
 	"gitea.dev/routers/api/packages/helper"
 	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/context"
@@ -67,7 +67,7 @@ func apiError(ctx *context.Context, status int, obj any) {
 }
 
 func baseURL(ctx *context.Context) string {
-	return setting.AppURL + "api/packages/" + ctx.Package.Owner.Name + "/conan"
+	return httplib.GuessCurrentAppURL(ctx) + "api/packages/" + ctx.Package.Owner.Name + "/conan"
 }
 
 // ExtractPathParameters is a middleware to extract common parameters from path
@@ -343,6 +343,12 @@ func uploadFile(ctx *context.Context, fileFilter container.Set[string], fileKey 
 	filename := ctx.PathParam("filename")
 	if !fileFilter.Contains(filename) {
 		apiError(ctx, http.StatusBadRequest, nil)
+		return
+	}
+
+	// Conan 1.x probes Artifactory checksum deploy before each upload, 404 makes it send the content
+	if ctx.Req.Header.Get("X-Checksum-Deploy") == "true" {
+		apiError(ctx, http.StatusNotFound, nil)
 		return
 	}
 
