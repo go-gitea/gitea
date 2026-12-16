@@ -15,8 +15,8 @@ import (
 	"golang.org/x/net/html"
 )
 
-// maxMentionLookups is the number of distinct usernames looked up for one request, or for one render outside of a request.
-// Each lookup is a database query, further mentions are not linked.
+// maxMentionLookups is how many distinct usernames are looked up per request, each one is a database query.
+// 500 allows 100 comments to mention five new users each, further mentions are not linked.
 const maxMentionLookups = 500
 
 type mentionLookupsKey struct{}

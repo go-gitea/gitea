@@ -250,7 +250,6 @@ func TestRender_IssueIndexPattern5(t *testing.T) {
 
 	testRenderIssueIndexPattern(t, "will not match", "will not match", NewTestRenderContext(regexpMetas))
 
-	// a pattern that matches a close keyword or the empty string must not break the rendering
 	test("reopens closes 123", "reopens %s", `closes (\d+)`, []string{"123"}, []string{"closes 123"})
 	test("abc 123", "abc 123", `(\d*)`, nil, nil)
 }
@@ -293,7 +292,6 @@ func TestRender_MentionLookups(t *testing.T) {
 		return buf.String()
 	}
 
-	// the renders of a request share the lookups and their limit
 	reqCtx := reqctx.NewRequestContextForTest(t)
 	var mentions strings.Builder
 	for i := range maxMentionLookups - 1 {
@@ -304,7 +302,6 @@ func TestRender_MentionLookups(t *testing.T) {
 	assert.Equal(t, "@Missing "+link("/User1", "user-mention", "@User1")+" @another", render(reqCtx, "@Missing @User1 @another"))
 	assert.Equal(t, maxMentionLookups, lookups)
 
-	// outside of a request every render has its own
 	assert.Equal(t, link("/another", "user-mention", "@another"), render(t.Context(), "@another"))
 	assert.Equal(t, maxMentionLookups+1, lookups)
 }

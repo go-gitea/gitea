@@ -5,7 +5,6 @@ package issues_test
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -15,6 +14,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/references"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -48,17 +48,16 @@ func TestXRef_AddCrossReferences(t *testing.T) {
 	ref = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: 2, RefIssueID: pr.ID, RefCommentID: c.ID})
 	assert.Equal(t, references.XRefActionNone, ref.RefAction)
 
-	// references past the lookup limit are ignored, the ones that exist from before are kept
-	var missingRefs strings.Builder
-	for index := range issues_model.MaxCrossReferenceLookups {
-		fmt.Fprintf(&missingRefs, "#%d ", 100000+index)
-	}
-	c.Content = fmt.Sprintf("%s reopens #%d, #3", missingRefs.String(), itarget.Index)
-	assert.NoError(t, issues_model.UpdateComment(t.Context(), c, c.ContentVersion, c.Poster))
-	assert.Equal(t, references.XRefActionReopens, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: reopenRefID}).RefAction)
-	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: 3, RefCommentID: c.ID})
+	t.Run("LookupLimit", func(t *testing.T) {
+		defer test.MockVariableValue(&issues_model.MaxCrossReferenceLookups, 2)()
+		c.Content = fmt.Sprintf("#1 @1m #1 @2m #2 #3 closes #%d", itarget.Index)
+		assert.NoError(t, issues_model.UpdateComment(t.Context(), c, c.ContentVersion, c.Poster))
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: reopenRefID, RefAction: references.XRefActionNeutered})
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: itarget.ID, RefCommentID: c.ID, RefAction: references.XRefActionCloses})
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: ref.ID, RefAction: references.XRefActionNeutered})
+		unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: 3, RefCommentID: c.ID})
+	})
 
-	// a repeated reference is looked up once, its action still replaces the one in between
 	c = testCreateComment(t, 2, pr.ID, fmt.Sprintf("closes #%[1]d, reopens #%[1]d, closes #%[1]d", itarget.Index))
 	ref = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: itarget.ID, RefIssueID: pr.ID, RefCommentID: c.ID})
 	assert.Equal(t, references.XRefActionCloses, ref.RefAction)

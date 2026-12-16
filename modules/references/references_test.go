@@ -322,7 +322,7 @@ func TestFindAllIssueReferences(t *testing.T) {
 		{
 			"This closes ABCD-1234 alphanumeric",
 			"ABCD-1234", &RefSpan{Start: 12, End: 21},
-			XRefActionNone, nil, // external issues can't be closed
+			XRefActionNone, nil,
 		},
 	}
 
@@ -568,13 +568,10 @@ func TestRegExp_issueAlphanumericPattern(t *testing.T) {
 }
 
 func TestRenderizableReferenceFinder(t *testing.T) {
-	// the keyword is part of the reference, it is no action
 	assert.Equal(t, &RenderizableReference{Issue: "123", RefLocation: &RefSpan{Start: 8, End: 18}},
 		new(RenderizableReferenceFinder).FindRegexp("reopens closes 123", 0, regexp.MustCompile(`closes (\d+)`)))
-	// an empty match is no reference
 	assert.Nil(t, new(RenderizableReferenceFinder).FindRegexp("abc 123", 0, regexp.MustCompile(`(\d*)`)))
 
-	// the locations are relative to the offset, also for a match that was found from an earlier offset
 	var finder RenderizableReferenceFinder
 	pattern := regexp.MustCompile(`BUG-(\d+)|TEST-(\d+)`)
 	assert.Equal(t, &RenderizableReference{Issue: "2", RefLocation: &RefSpan{Start: 2, End: 8}},
@@ -582,7 +579,6 @@ func TestRenderizableReferenceFinder(t *testing.T) {
 	assert.Equal(t, &RenderizableReference{Issue: "2", RefLocation: &RefSpan{Start: 1, End: 7}},
 		finder.FindRegexp("a/b!1  TEST-2", len("a/b!1 "), pattern))
 
-	// the content is not searched again for every offset, that would be quadratic
 	var match forwardMatch
 	searches := 0
 	search := func(s string) []int {

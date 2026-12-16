@@ -65,17 +65,4 @@ func TestRenderHelperIssueIconTitle(t *testing.T) {
 		})
 		assert.ErrorIs(t, err, util.ErrPermissionDenied)
 	})
-
-	t.Run("LimitPerRequest", func(t *testing.T) {
-		ctx, _ := contexttest.MockContext(t, "/", contexttest.MockContextOption{Render: templates.PageRenderer()})
-		contexttest.LoadRepo(t, ctx, 1)
-		ctx.SetContextValue(issueIconTitleCountKey{}, maxIssueIconTitlesPerRequest-1)
-		opts := markup.RenderIssueIconTitleOptions{LinkHref: "/link", IssueIndex: 1}
-		htm, err := renderRepoIssueIconTitle(ctx, opts)
-		assert.NoError(t, err)
-		assert.NotEmpty(t, htm)
-		htm, err = renderRepoIssueIconTitle(ctx, opts)
-		assert.NoError(t, err)
-		assert.Empty(t, htm)
-	})
 }

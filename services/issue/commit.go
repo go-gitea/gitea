@@ -125,13 +125,8 @@ func getIssueFromRef(ctx context.Context, repo *repo_model.Repository, index int
 	return issue, nil
 }
 
-// maxPushReferenceLookups is the number of issue references in commit messages that one push can act on, the rest are ignored.
-// Each one takes several database queries, and a push can go over old commits again without uploading anything.
-const maxPushReferenceLookups = 1000
-
 // UpdateIssuesCommit checks if issues are manipulated by commit message.
-// lookups counts the references of the whole push, which can update many branches.
-func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, commits []*repository.PushCommit, branchName string, lookups *int) error {
+func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, commits []*repository.PushCommit, branchName string) error {
 	// Commits are appended in the reverse order.
 	for _, c := range slices.Backward(commits) {
 		type markKey struct {
@@ -143,12 +138,14 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 		var refRepo *repo_model.Repository
 		var refIssue *issues_model.Issue
 		var err error
+		seenRefs := make(container.Set[references.IssueReference])
 		for _, ref := range references.FindAllIssueReferences(c.Message) {
-			if *lookups >= maxPushReferenceLookups {
-				log.Warn("Push to repository %s has more than %d issue references, the rest are ignored", repo.FullName(), maxPushReferenceLookups)
-				return nil
+			if !seenRefs.Add(ref) {
+				continue // a repeated reference costs no further queries
 			}
-			*lookups++
+			if len(seenRefs) > issues_model.MaxCrossReferenceLookups {
+				break
+			}
 
 			// issue is from another repo
 			if len(ref.Owner) > 0 && len(ref.Name) > 0 {

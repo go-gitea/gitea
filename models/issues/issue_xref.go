@@ -6,6 +6,7 @@ package issues
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"gitea.dev/models/db"
 	access_model "gitea.dev/models/perm/access"
@@ -14,12 +15,14 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/references"
+	"gitea.dev/modules/util"
 
 	"xorm.io/builder"
 )
 
-// MaxCrossReferenceLookups is the number of distinct references of one issue or comment that are looked up, the rest are ignored
-const MaxCrossReferenceLookups = 150
+// MaxCrossReferenceLookups is how many distinct references of one issue, comment or commit message are looked up, the rest are ignored.
+// GitLab checks at most 150 references per save as well. It is a variable for tests.
+var MaxCrossReferenceLookups = 150
 
 type crossReference struct {
 	Issue  *Issue
@@ -78,7 +81,7 @@ func (issue *Issue) AddCrossReferences(stdCtx context.Context, doer *user_model.
 }
 
 func (issue *Issue) createCrossReferences(stdCtx context.Context, ctx *crossReferencesContext, plaincontent, mdcontent string) error {
-	xreflist, truncated, err := ctx.OrigIssue.getCrossReferences(stdCtx, ctx, plaincontent, mdcontent)
+	xreflist, err := ctx.OrigIssue.getCrossReferences(stdCtx, ctx, plaincontent, mdcontent)
 	if err != nil {
 		return err
 	}
@@ -101,7 +104,7 @@ func (issue *Issue) createCrossReferences(stdCtx context.Context, ctx *crossRefe
 					break
 				}
 			}
-			if !found && !truncated { // a reference that was left out might be this one, keep it
+			if !found {
 				ids = append(ids, c.ID)
 			}
 		}
@@ -135,7 +138,7 @@ func (issue *Issue) createCrossReferences(stdCtx context.Context, ctx *crossRefe
 	return nil
 }
 
-func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferencesContext, plaincontent, mdcontent string) (_ []*crossReference, truncated bool, _ error) {
+func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferencesContext, plaincontent, mdcontent string) ([]*crossReference, error) {
 	xreflist := make([]*crossReference, 0, 5)
 	var (
 		refRepo   *repo_model.Repository
@@ -144,9 +147,14 @@ func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferen
 		err       error
 	)
 
-	allrefs := append(references.FindAllIssueReferences(plaincontent), references.FindAllIssueReferencesMarkdown(mdcontent)...)
-	lookups := make(map[references.IssueReference]crossReference) // a repeated reference is only looked up once
-	for _, ref := range allrefs {
+	refs := append(references.FindAllIssueReferences(plaincontent), references.FindAllIssueReferencesMarkdown(mdcontent)...)
+	// keyword references first, the lookup limit must only cut plain mentions
+	slices.SortStableFunc(refs, func(a, b references.IssueReference) int {
+		return util.Iif(a.Action == references.XRefActionNone, 1, 0) - util.Iif(b.Action == references.XRefActionNone, 1, 0)
+	})
+	lookups := make(map[references.IssueReference]crossReference)
+	for _, ref := range refs {
+		ref.TimeLog = ""
 		if xref, ok := lookups[ref]; ok {
 			if xref.Issue != nil {
 				xreflist = ctx.OrigIssue.updateCrossReferenceList(xreflist, &xref)
@@ -154,14 +162,13 @@ func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferen
 			continue
 		}
 		if len(lookups) >= MaxCrossReferenceLookups {
-			truncated = true
 			continue
 		}
 		lookups[ref] = crossReference{}
 		if ref.Owner == "" && ref.Name == "" {
 			// Issues in the same repository
 			if err := ctx.OrigIssue.LoadRepo(stdCtx); err != nil {
-				return nil, false, err
+				return nil, err
 			}
 			refRepo = ctx.OrigIssue.Repo
 		} else {
@@ -171,11 +178,11 @@ func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferen
 				if repo_model.IsErrRepoNotExist(err) {
 					continue
 				}
-				return nil, false, err
+				return nil, err
 			}
 		}
 		if refIssue, refAction, err = ctx.OrigIssue.verifyReferencedIssue(stdCtx, ctx, refRepo, ref); err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		if refIssue != nil {
 			lookups[ref] = crossReference{Issue: refIssue, Action: refAction}
@@ -186,7 +193,7 @@ func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferen
 		}
 	}
 
-	return xreflist, truncated, nil
+	return xreflist, nil
 }
 
 func (issue *Issue) updateCrossReferenceList(list []*crossReference, xref *crossReference) []*crossReference {

@@ -75,7 +75,8 @@ var (
 	}
 )
 
-// maxIssueReferences is the number of issue references taken from one text, the rest are ignored
+// maxIssueReferences is how many issue references are taken from one text, the rest are ignored.
+// 1000 allows a squash message of 50 commits with 20 references each.
 const maxIssueReferences = 1000
 
 // XRefAction represents the kind of effect a cross reference has once is resolved
@@ -401,6 +402,9 @@ func (m *forwardMatch) find(content string, start int, search func(string) []int
 // RenderizableReferenceFinder finds the first reference in content[start:], its locations are relative to start.
 // It is for a caller that goes through one content reference by reference, so "start" never decreases:
 // searching again from each offset is quadratic when a pattern matches nowhere or only far ahead.
+// Example: in "see #1 and ABC-2" the numeric pattern matches "#1" at 4 and the alphanumeric one "ABC-2" at 11.
+// Once "#1" is replaced the caller asks again with start=6, and "ABC-2" is returned at 11-6=5 without a new search.
+// A found match is kept until start has passed it, so a pattern anchored with "^" is not tried again at each new start.
 type RenderizableReferenceFinder struct {
 	numeric, crossNumeric, alphanumeric, userRegexp forwardMatch
 }
@@ -509,7 +513,7 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 	// from the second reference will be "eaten" by the first one:
 	// ...\s#ref1\s#ref2\s...	--> ...`\s#ref1\s`, (not) `#ref2,\s...`
 	for _, pattern := range []*regexp.Regexp{globalVars().issueNumericPattern, globalVars().crossReferenceIssueNumericPattern} {
-		for match := findValidReferenceIndex(pattern, content, 0); match != nil && len(ret) < maxIssueReferences; match = findValidReferenceIndex(pattern, content, match[3]) {
+		for match := findValidReferenceIndex(pattern, content, 0); match != nil && len(ret) <= maxIssueReferences; match = findValidReferenceIndex(pattern, content, match[3]) {
 			if ref := getCrossReference(content, match[2], match[3], false, false); ref != nil {
 				ret = append(ret, ref)
 			}
@@ -518,7 +522,7 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 
 	localhost := getGiteaHostName()
 	for _, link := range links {
-		if len(ret) >= maxIssueReferences {
+		if len(ret) > maxIssueReferences {
 			break
 		}
 		if u, err := url.Parse(link); err == nil {
@@ -570,7 +574,6 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 	if len(ret) == 0 {
 		return ret
 	}
-
 	pos := 0
 
 	for {
@@ -599,7 +602,7 @@ func findAllIssueReferencesBytes(content []byte, links []string, originalContent
 		}
 	}
 
-	return ret
+	return ret[:min(len(ret), maxIssueReferences)]
 }
 
 func getCrossReference(content []byte, start, end int, fromLink, prOnly bool) *rawReference {

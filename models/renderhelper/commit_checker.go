@@ -10,10 +10,12 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/reqctx"
 )
 
-// maxCommitIDChecks is the number of distinct hash-like words that one render looks up in git, the rest are not linked
-const maxCommitIDChecks = 200
+// maxCommitIDChecks is how many distinct hash-like words one request looks up in a repository, the rest are not linked.
+// 200 covers a changelog of two default commit graph pages. It is a variable for tests.
+var maxCommitIDChecks = 200
 
 type commitChecker struct {
 	ctx          context.Context
@@ -24,8 +26,19 @@ type commitChecker struct {
 	gitRepoCloser io.Closer
 }
 
+type commitCacheKey struct{ repoID int64 }
+
 func newCommitChecker(ctx context.Context, repo *repo_model.Repository) *commitChecker {
-	return &commitChecker{ctx: ctx, commitCache: make(map[string]bool), repoOptional: repo}
+	c := &commitChecker{ctx: ctx, commitCache: make(map[string]bool), repoOptional: repo}
+	// a page renders its comments one after another, they share the lookups of the request
+	if store := reqctx.GetRequestDataStore(ctx); store != nil && repo != nil {
+		if shared, ok := store.GetContextValue(commitCacheKey{repo.ID}).(map[string]bool); ok {
+			c.commitCache = shared
+		} else {
+			store.SetContextValue(commitCacheKey{repo.ID}, c.commitCache)
+		}
+	}
+	return c
 }
 
 func (c *commitChecker) Close() error {
