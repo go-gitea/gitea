@@ -420,17 +420,17 @@ func CreateTagProtection(ctx *context.APIContext) {
 		RepoID:      repo.ID,
 		NamePattern: namePattern,
 	}
-	if !resolveTagProtectionAllowlist(ctx, repo, form.WhitelistUsernames, form.WhitelistTeams, &protectTag.AllowlistUserIDs, &protectTag.AllowlistTeamIDs) ||
-		!resolveTagProtectionAllowlist(ctx, repo, form.DeleteWhitelistUsernames, form.DeleteWhitelistTeams, &protectTag.DeleteAllowlistUserIDs, &protectTag.DeleteAllowlistTeamIDs) {
+	if !resolveTagProtectionAllowlist(ctx, repo, form.WhitelistUsernames, form.WhitelistTeams, &protectTag.AllowlistUserIDs, &protectTag.AllowlistTeamIDs) {
 		return
 	}
 	protectTag.AllowCreateWriters = optional.FromPtr(form.AllowCreateWriteAccess).Value()
-	protectTag.AllowDeleteWriters = optional.FromPtr(form.AllowDeleteWriteAccess).Value()
-	if form.DeleteWhitelistUsernames == nil && form.DeleteWhitelistTeams == nil && form.AllowDeleteWriteAccess == nil {
-		// keep the behavior of clients that only know the combined allowlist
-		protectTag.DeleteAllowlistUserIDs = protectTag.AllowlistUserIDs
-		protectTag.DeleteAllowlistTeamIDs = protectTag.AllowlistTeamIDs
-		protectTag.AllowDeleteWriters = protectTag.AllowCreateWriters
+	// without any delete option, deleting keeps following the create permission like it did before
+	if form.DeleteWhitelistUsernames != nil || form.DeleteWhitelistTeams != nil || form.AllowDeleteWriteAccess != nil {
+		del := &git_model.ProtectedTagDeleteConfig{AllowWriters: optional.FromPtr(form.AllowDeleteWriteAccess).Value()}
+		if !resolveTagProtectionAllowlist(ctx, repo, form.DeleteWhitelistUsernames, form.DeleteWhitelistTeams, &del.AllowlistUserIDs, &del.AllowlistTeamIDs) {
+			return
+		}
+		protectTag.Delete = del
 	}
 	if err := git_model.InsertProtectedTag(ctx, protectTag); err != nil {
 		ctx.APIErrorInternal(err)
@@ -506,6 +506,7 @@ func EditTagProtection(ctx *context.APIContext) {
 		pt.NamePattern = *form.NamePattern
 	}
 
+	del := pt.EffectiveDelete() // taken before the create permission changes, rules without a delete permission follow it
 	if form.WhitelistUsernames != nil || form.WhitelistTeams != nil {
 		users, teams := pt.AllowlistUserIDs, pt.AllowlistTeamIDs
 		if form.WhitelistUsernames != nil {
@@ -519,24 +520,23 @@ func EditTagProtection(ctx *context.APIContext) {
 		}
 		pt.AllowlistUserIDs, pt.AllowlistTeamIDs = users, teams
 	}
-	if form.DeleteWhitelistUsernames != nil || form.DeleteWhitelistTeams != nil {
-		users, teams := pt.DeleteAllowlistUserIDs, pt.DeleteAllowlistTeamIDs
-		if form.DeleteWhitelistUsernames != nil {
-			users = nil
-		}
-		if form.DeleteWhitelistTeams != nil {
-			teams = nil
-		}
-		if !resolveTagProtectionAllowlist(ctx, repo, form.DeleteWhitelistUsernames, form.DeleteWhitelistTeams, &users, &teams) {
-			return
-		}
-		pt.DeleteAllowlistUserIDs, pt.DeleteAllowlistTeamIDs = users, teams
-	}
 	if form.AllowCreateWriteAccess != nil {
 		pt.AllowCreateWriters = *form.AllowCreateWriteAccess
 	}
-	if form.AllowDeleteWriteAccess != nil {
-		pt.AllowDeleteWriters = *form.AllowDeleteWriteAccess
+	if form.DeleteWhitelistUsernames != nil || form.DeleteWhitelistTeams != nil || form.AllowDeleteWriteAccess != nil {
+		if form.DeleteWhitelistUsernames != nil {
+			del.AllowlistUserIDs = nil
+		}
+		if form.DeleteWhitelistTeams != nil {
+			del.AllowlistTeamIDs = nil
+		}
+		if !resolveTagProtectionAllowlist(ctx, repo, form.DeleteWhitelistUsernames, form.DeleteWhitelistTeams, &del.AllowlistUserIDs, &del.AllowlistTeamIDs) {
+			return
+		}
+		if form.AllowDeleteWriteAccess != nil {
+			del.AllowWriters = *form.AllowDeleteWriteAccess
+		}
+		pt.Delete = &del
 	}
 
 	err = git_model.UpdateProtectedTag(ctx, pt)

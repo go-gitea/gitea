@@ -86,9 +86,10 @@ func EditProtectedTag(ctx *context.Context) {
 	ctx.Data["allowlist_users"] = strings.Join(base.Int64sToStrings(pt.AllowlistUserIDs), ",")
 	ctx.Data["allowlist_teams"] = strings.Join(base.Int64sToStrings(pt.AllowlistTeamIDs), ",")
 	ctx.Data["allow_create_writers"] = pt.AllowCreateWriters
-	ctx.Data["delete_allowlist_users"] = strings.Join(base.Int64sToStrings(pt.DeleteAllowlistUserIDs), ",")
-	ctx.Data["delete_allowlist_teams"] = strings.Join(base.Int64sToStrings(pt.DeleteAllowlistTeamIDs), ",")
-	ctx.Data["allow_delete_writers"] = pt.AllowDeleteWriters
+	del := pt.EffectiveDelete()
+	ctx.Data["delete_allowlist_users"] = strings.Join(base.Int64sToStrings(del.AllowlistUserIDs), ",")
+	ctx.Data["delete_allowlist_teams"] = strings.Join(base.Int64sToStrings(del.AllowlistTeamIDs), ",")
+	ctx.Data["allow_delete_writers"] = del.AllowWriters
 
 	ctx.HTML(http.StatusOK, tplTags)
 }
@@ -153,9 +154,11 @@ func applyProtectTagForm(pt *git_model.ProtectedTag, form *forms.ProtectTagForm)
 	pt.AllowlistUserIDs = parseIDs(form.AllowlistUsers)
 	pt.AllowlistTeamIDs = parseIDs(form.AllowlistTeams)
 	pt.AllowCreateWriters = form.AllowCreateWriters
-	pt.DeleteAllowlistUserIDs = parseIDs(form.DeleteAllowlistUsers)
-	pt.DeleteAllowlistTeamIDs = parseIDs(form.DeleteAllowlistTeams)
-	pt.AllowDeleteWriters = form.AllowDeleteWriters
+	pt.Delete = &git_model.ProtectedTagDeleteConfig{
+		AllowlistUserIDs: parseIDs(form.DeleteAllowlistUsers),
+		AllowlistTeamIDs: parseIDs(form.DeleteAllowlistTeams),
+		AllowWriters:     form.AllowDeleteWriters,
+	}
 }
 
 func setTagsContext(ctx *context.Context) error {

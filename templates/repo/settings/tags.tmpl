@@ -63,7 +63,7 @@
 									<tr>
 										<td><pre>{{.NamePattern}}</pre></td>
 										<td>{{template "repo/settings/tag_allowlist_cell" (dict "Ctx" $ "Writers" .AllowCreateWriters "UserIDs" .AllowlistUserIDs "TeamIDs" .AllowlistTeamIDs)}}</td>
-										<td>{{template "repo/settings/tag_allowlist_cell" (dict "Ctx" $ "Writers" .AllowDeleteWriters "UserIDs" .DeleteAllowlistUserIDs "TeamIDs" .DeleteAllowlistTeamIDs)}}</td>
+										<td>{{template "repo/settings/tag_allowlist_cell" (dict "Ctx" $ "Writers" .EffectiveDelete.AllowWriters "UserIDs" .EffectiveDelete.AllowlistUserIDs "TeamIDs" .EffectiveDelete.AllowlistTeamIDs)}}</td>
 										<td class="tw-text-right">
 											<a class="ui tiny primary button" href="{{$.RepoLink}}/settings/tags/{{.ID}}">{{ctx.Locale.Tr "edit"}}</a>
 											<form class="tw-inline-block" action="{{$.RepoLink}}/settings/tags/delete" method="post">

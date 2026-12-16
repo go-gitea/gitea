@@ -175,14 +175,15 @@ func testPreReceiveSystemUserTag(t *testing.T) {
 		{name: "actions not allowlisted", doer: actionsDoer, config: git_model.ProtectedTagConfig{AllowlistUserIDs: []int64{2, user_model.DeployKeyUserID}}, oldID: emptyID, newID: commitID},
 		{name: "deploy key allowlisted", doer: deployKeyDoer, config: git_model.ProtectedTagConfig{AllowlistUserIDs: []int64{user_model.DeployKeyUserID}}, oldID: emptyID, newID: commitID, allowed: true},
 		{name: "deploy key not allowlisted", doer: deployKeyDoer, config: git_model.ProtectedTagConfig{AllowlistUserIDs: []int64{2, user_model.ActionsUserID}}, oldID: emptyID, newID: commitID},
-		{name: "delete needs the delete allowlist", doer: actionsDoer, config: git_model.ProtectedTagConfig{AllowlistUserIDs: []int64{user_model.ActionsUserID}}, oldID: commitID, newID: emptyID},
-		{name: "delete allowlisted", doer: actionsDoer, config: git_model.ProtectedTagConfig{DeleteAllowlistUserIDs: []int64{user_model.ActionsUserID}}, oldID: commitID, newID: emptyID, allowed: true},
-		{name: "create denied with only the delete allowlist", doer: actionsDoer, config: git_model.ProtectedTagConfig{DeleteAllowlistUserIDs: []int64{user_model.ActionsUserID}}, oldID: emptyID, newID: commitID},
-		{name: "moving a tag needs both", doer: actionsDoer, config: git_model.ProtectedTagConfig{AllowlistUserIDs: []int64{user_model.ActionsUserID}}, oldID: commitID, newID: otherID},
-		{name: "moving a tag with both", doer: actionsDoer, config: git_model.ProtectedTagConfig{AllowlistUserIDs: []int64{user_model.ActionsUserID}, DeleteAllowlistUserIDs: []int64{user_model.ActionsUserID}}, oldID: commitID, newID: otherID, allowed: true},
-		{name: "writers can delete", doer: deployKeyDoer, config: git_model.ProtectedTagConfig{AllowDeleteWriters: true}, oldID: commitID, newID: emptyID, allowed: true},
+		{name: "delete follows the create allowlist without a delete permission", doer: actionsDoer, config: git_model.ProtectedTagConfig{AllowlistUserIDs: []int64{user_model.ActionsUserID}}, oldID: commitID, newID: emptyID, allowed: true},
+		{name: "delete needs its own allowlist once set", doer: actionsDoer, config: git_model.ProtectedTagConfig{AllowlistUserIDs: []int64{user_model.ActionsUserID}, Delete: &git_model.ProtectedTagDeleteConfig{}}, oldID: commitID, newID: emptyID},
+		{name: "delete allowlisted", doer: actionsDoer, config: git_model.ProtectedTagConfig{Delete: &git_model.ProtectedTagDeleteConfig{AllowlistUserIDs: []int64{user_model.ActionsUserID}}}, oldID: commitID, newID: emptyID, allowed: true},
+		{name: "create denied with only the delete allowlist", doer: actionsDoer, config: git_model.ProtectedTagConfig{Delete: &git_model.ProtectedTagDeleteConfig{AllowlistUserIDs: []int64{user_model.ActionsUserID}}}, oldID: emptyID, newID: commitID},
+		{name: "moving a tag needs both", doer: actionsDoer, config: git_model.ProtectedTagConfig{AllowlistUserIDs: []int64{user_model.ActionsUserID}, Delete: &git_model.ProtectedTagDeleteConfig{}}, oldID: commitID, newID: otherID},
+		{name: "moving a tag with both", doer: actionsDoer, config: git_model.ProtectedTagConfig{AllowlistUserIDs: []int64{user_model.ActionsUserID}, Delete: &git_model.ProtectedTagDeleteConfig{AllowlistUserIDs: []int64{user_model.ActionsUserID}}}, oldID: commitID, newID: otherID, allowed: true},
+		{name: "writers can delete", doer: deployKeyDoer, config: git_model.ProtectedTagConfig{Delete: &git_model.ProtectedTagDeleteConfig{AllowWriters: true}}, oldID: commitID, newID: emptyID, allowed: true},
 		{name: "writers can create", doer: deployKeyDoer, config: git_model.ProtectedTagConfig{AllowCreateWriters: true}, oldID: emptyID, newID: commitID, allowed: true},
-		{name: "writers can create but not delete", doer: deployKeyDoer, config: git_model.ProtectedTagConfig{AllowCreateWriters: true}, oldID: commitID, newID: emptyID},
+		{name: "writers can create but not delete", doer: deployKeyDoer, config: git_model.ProtectedTagConfig{AllowCreateWriters: true, Delete: &git_model.ProtectedTagDeleteConfig{}}, oldID: commitID, newID: emptyID},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user2", Name: "repo2"})

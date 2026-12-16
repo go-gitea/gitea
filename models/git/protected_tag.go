@@ -37,9 +37,23 @@ type ProtectedTagConfig struct {
 	AllowlistTeamIDs   []int64 `json:"allowlist_team_ids,omitzero"`
 	AllowCreateWriters bool    `json:"allow_create_writers,omitzero"` // everyone with write access may create
 
-	DeleteAllowlistUserIDs []int64 `json:"delete_allowlist_user_ids,omitzero"`
-	DeleteAllowlistTeamIDs []int64 `json:"delete_allowlist_team_ids,omitzero"`
-	AllowDeleteWriters     bool    `json:"allow_delete_writers,omitzero"` // everyone with write access may delete
+	// Delete is nil for rules saved before deleting had its own permission, they use the create permission for deleting
+	Delete *ProtectedTagDeleteConfig `json:"delete,omitempty"`
+}
+
+// ProtectedTagDeleteConfig is the permission to delete matching tags.
+type ProtectedTagDeleteConfig struct {
+	AllowlistUserIDs []int64 `json:"allowlist_user_ids,omitzero"`
+	AllowlistTeamIDs []int64 `json:"allowlist_team_ids,omitzero"`
+	AllowWriters     bool    `json:"allow_writers,omitzero"` // everyone with write access may delete
+}
+
+// EffectiveDelete returns the permission used for deleting tags.
+func (c *ProtectedTagConfig) EffectiveDelete() ProtectedTagDeleteConfig {
+	if c.Delete == nil {
+		return ProtectedTagDeleteConfig{AllowlistUserIDs: c.AllowlistUserIDs, AllowlistTeamIDs: c.AllowlistTeamIDs, AllowWriters: c.AllowCreateWriters}
+	}
+	return *c.Delete
 }
 
 // TagOperation is the kind of change a user wants to make to a protected tag
@@ -99,7 +113,8 @@ func DeleteProtectedTag(ctx context.Context, pt *ProtectedTag) error {
 func IsUserAllowedModifyTag(ctx context.Context, pt *ProtectedTag, op TagOperation, userID int64, canWrite bool) (bool, error) {
 	userIDs, teamIDs, writers := pt.AllowlistUserIDs, pt.AllowlistTeamIDs, pt.AllowCreateWriters
 	if op == TagOperationDelete {
-		userIDs, teamIDs, writers = pt.DeleteAllowlistUserIDs, pt.DeleteAllowlistTeamIDs, pt.AllowDeleteWriters
+		del := pt.EffectiveDelete()
+		userIDs, teamIDs, writers = del.AllowlistUserIDs, del.AllowlistTeamIDs, del.AllowWriters
 	}
 
 	if (writers && canWrite) || slices.Contains(userIDs, userID) {

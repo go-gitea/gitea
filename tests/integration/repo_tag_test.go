@@ -258,8 +258,8 @@ func TestProtectedTagCreateDeletePermissions(t *testing.T) {
 			require.NotNil(t, protectedTag)
 			assert.True(t, protectedTag.AllowCreateWriters)
 			assert.Empty(t, protectedTag.AllowlistUserIDs)
-			assert.False(t, protectedTag.AllowDeleteWriters)
-			assert.Equal(t, []int64{2}, protectedTag.DeleteAllowlistUserIDs)
+			assert.False(t, protectedTag.EffectiveDelete().AllowWriters)
+			assert.Equal(t, []int64{2}, protectedTag.EffectiveDelete().AllowlistUserIDs)
 
 			resp := session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/repo1/settings/tags/%d", protectedTag.ID)), http.StatusOK)
 			htmlDoc := NewHTMLParser(t, resp.Body)
