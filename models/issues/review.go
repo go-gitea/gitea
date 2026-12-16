@@ -128,7 +128,7 @@ type Review struct {
 	// HINT: REVIEWER-ID-NEGATIVE: ReviewerID and ReviewerTeamID must be positive at the moment,
 	// because the current template uses a trick "ItemID < 0" means "team id"
 	ReviewerID     int64 `xorm:"index"`
-	ReviewerTeamID int64 `xorm:"NOT NULL DEFAULT 0"`
+	ReviewerTeamID int64 `xorm:"NOT NULL DEFAULT 0 INDEX"`
 
 	ReviewerTeam     *organization.Team `xorm:"-"`
 	OriginalAuthor   string
@@ -312,7 +312,7 @@ func IsOfficialReviewerTeam(ctx context.Context, issue *Issue, team *organizatio
 	return team.UnitAccessMode(ctx, unit.TypeCode) >= perm.AccessModeWrite, nil
 }
 
-// updateReviewerOfficial keeps the official flag only on the reviewer's latest approval, rejection or review request, and only if the reviewer is official
+// updateReviewerOfficial sets review flags and keeps rejections official across review requests.
 func updateReviewerOfficial(ctx context.Context, issueID, reviewerID int64, official bool) error {
 	if _, err := db.GetEngine(ctx).Where(builder.Eq{"issue_id": issueID, "reviewer_id": reviewerID}).
 		NoAutoTime().Cols("official").Update(&Review{}); err != nil {
@@ -327,7 +327,17 @@ func updateReviewerOfficial(ctx context.Context, issueID, reviewerID int64, offi
 	} else if err != nil {
 		return err
 	}
-	_, err = db.GetEngine(ctx).ID(latest.ID).NoAutoTime().Cols("official").Update(&Review{Official: true})
+	ids := []int64{latest.ID}
+	if latest.Type == ReviewTypeRequest {
+		verdict, err := getLatestUserReview(ctx, issueID, reviewerID, ReviewTypeApprove, ReviewTypeReject)
+		if err != nil && !IsErrReviewNotExist(err) {
+			return err
+		}
+		if verdict != nil && verdict.Type == ReviewTypeReject {
+			ids = append(ids, verdict.ID)
+		}
+	}
+	_, err = db.GetEngine(ctx).In("id", ids).NoAutoTime().Cols("official").Update(&Review{Official: true})
 	return err
 }
 
@@ -589,13 +599,13 @@ func SubmitReview(ctx context.Context, doer *user_model.User, issue *Issue, revi
 
 // GetReviewByIssueIDAndUserID get the latest review of reviewer for a pull request
 func GetReviewByIssueIDAndUserID(ctx context.Context, issueID, userID int64) (*Review, error) {
-	review := new(Review)
+	return getLatestUserReview(ctx, issueID, userID, ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest)
+}
 
-	has, err := db.GetEngine(ctx).Where(
-		builder.In("type", ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest).
-			And(builder.Eq{"issue_id": issueID, "reviewer_id": userID, "original_author_id": 0})).
-		Desc("id").
-		Get(review)
+func getLatestUserReview(ctx context.Context, issueID, reviewerID int64, types ...ReviewType) (*Review, error) {
+	review := new(Review)
+	has, err := db.GetEngine(ctx).Where(builder.Eq{"issue_id": issueID, "reviewer_id": reviewerID, "original_author_id": 0}).
+		In("type", types).Desc("id").Get(review)
 	if err != nil {
 		return nil, err
 	}
@@ -913,36 +923,21 @@ func MarkConversation(ctx context.Context, comment *Comment, doer *user_model.Us
 
 // CanMarkConversation  Add or remove Conversation mark for a code comment permission check
 // the PR writer , official reviewer and poster can do it
-func CanMarkConversation(ctx context.Context, issue *Issue, doer *user_model.User) (permResult bool, err error) {
+func CanMarkConversation(ctx context.Context, issue *Issue, doer *user_model.User, doerPerm access_model.Permission) (bool, error) {
 	if doer == nil {
 		return false, nil
 	}
 
-	if err = issue.LoadRepo(ctx); err != nil {
+	if err := issue.LoadRepo(ctx); err != nil {
 		return false, err
 	}
 	if issue.Repo.IsArchived {
 		return false, nil
 	}
-	if doer.ID != issue.PosterID {
-		p, err := access_model.GetDoerRepoPermission(ctx, issue.Repo, doer)
-		if err != nil {
-			return false, err
-		}
-
-		permResult = p.CanAccess(perm.AccessModeWrite, unit.TypePullRequests)
-		if !permResult {
-			if permResult, err = IsOfficialReviewer(ctx, issue, doer); err != nil {
-				return false, err
-			}
-		}
-
-		if !permResult {
-			return false, nil
-		}
+	if doer.ID == issue.PosterID || doerPerm.CanWrite(unit.TypePullRequests) {
+		return true, nil
 	}
-
-	return true, nil
+	return IsOfficialReviewer(ctx, issue, doer)
 }
 
 // DeleteReview delete a review and it's code comments

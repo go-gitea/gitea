@@ -12,13 +12,14 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 )
 
 // checkConflictsMergeTree uses git merge-tree to check for conflicts and if none are found checks if the patch is empty
 // return true if there are conflicts otherwise return false
 // pr.Status and pr.ConflictedFiles will be updated as necessary
 func checkConflictsMergeTree(ctx context.Context, pr *issues_model.PullRequest, baseCommitID string) (bool, error) {
-	treeHash, conflict, conflictFiles, err := git.MergeTree(ctx, pr.BaseRepo, baseCommitID, pr.HeadCommitID, pr.MergeBase)
+	treeHash, conflict, conflictFiles, err := git.MergeTree(ctx, pr.BaseRepo, baseCommitID, pr.HeadCommitID, "") // let git handle multiple merge bases
 	if err != nil {
 		return false, fmt.Errorf("MergeTree: %w", err)
 	}
@@ -110,8 +111,12 @@ func checkPullRequestMergeableByMergeTree(ctx context.Context, pr *issues_model.
 	}
 
 	pr.MergeBase, err = git.MergeBase(ctx, pr.BaseRepo, baseCommitID, pr.HeadCommitID)
-	if err != nil {
-		// if there is no merge base, then it's empty, still need to allow the pull request to be created
+	if errors.Is(err, util.ErrNotExist) {
+		pr.Status = issues_model.PullRequestStatusUnrelated
+		pr.ConflictedFiles, pr.ChangedProtectedFiles = nil, nil
+		return nil
+	} else if err != nil {
+		// if the merge base can't be determined, then it's empty, still need to allow the pull request to be created
 		// not quite right (e.g.: why not reset the fields like below), but no interest to do more investigation at the moment
 		log.Error("MergeBase: unable to find merge base between %s and %s: %v", baseCommitID, pr.HeadCommitID, err)
 		pr.Status = issues_model.PullRequestStatusEmpty

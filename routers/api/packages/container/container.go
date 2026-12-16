@@ -37,10 +37,6 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// maximum size of a container manifest
-// https://github.com/opencontainers/distribution-spec/blob/main/spec.md#pushing-manifests
-const maxManifestSize = 10 * 1024 * 1024
-
 var globalVars = sync.OnceValue(func() (ret struct {
 	imageNamePattern, referencePattern *regexp.Regexp
 },
@@ -449,7 +445,7 @@ func PutBlobsUpload(ctx *context.Context) {
 		return
 	}
 
-	// Some SDK (e.g.: minio) will close the Reader if it is also a Closer after "uploading".
+	// Some SDKs (e.g.: minio-go) will close the Reader if it is also a Closer after "uploading".
 	// And we don't need to wrap the reader to anything else because the SDK will benefit from other interfaces like Seeker.
 	// It's safe to call Close twice, so ignore the error.
 	_ = uploader.Close()
@@ -570,7 +566,7 @@ func PutManifest(ctx *context.Context) {
 		return
 	}
 
-	maxSize := maxManifestSize + 1
+	maxSize := container_module.MaxManifestSize + 1
 	buf, err := packages_module.CreateHashedBufferFromReaderWithSize(&io.LimitedReader{R: ctx.Req.Body, N: int64(maxSize)}, maxSize)
 	if err != nil {
 		apiError(ctx, http.StatusInternalServerError, err)
@@ -578,7 +574,7 @@ func PutManifest(ctx *context.Context) {
 	}
 	defer buf.Close()
 
-	if buf.Size() > maxManifestSize {
+	if buf.Size() > container_module.MaxManifestSize {
 		apiErrorDefined(ctx, errManifestInvalid.WithMessage("Manifest exceeds maximum size").WithStatusCode(http.StatusRequestEntityTooLarge))
 		return
 	}

@@ -147,14 +147,9 @@ func Parse(content []byte, options ...ParseOption) ([]*SingleWorkflow, error) {
 
 // CloneHeader returns a copy of w with its workflow-global fields but no jobs.
 func (w *SingleWorkflow) CloneHeader() *SingleWorkflow {
-	return &SingleWorkflow{
-		Name:           w.Name,
-		RawOn:          w.RawOn,
-		Env:            w.Env,
-		Defaults:       w.Defaults,
-		RawPermissions: w.RawPermissions,
-		RunName:        w.RunName,
-	}
+	header := new(*w)
+	header.RawJobs = yaml.Node{}
+	return header
 }
 
 // ExpandMatrixWithNeeds returns one Job per combination of job's matrix, resolved against the
@@ -243,18 +238,13 @@ func buildMatrixCombos(jobID string, src *Job, matrixes []model.MatrixCombinatio
 			return nil, fmt.Errorf("interpolate name for job %q: %w", jobID, err)
 		}
 		if gitCtx != nil { // callers without one don't read runs-on
-			rawRunsOn := model.CloneYamlNode(src.RawRunsOn)
-			if err := evaluator.EvaluateYamlNode(&rawRunsOn); err != nil {
+			combo.RawRunsOn = model.CloneYamlNode(src.RawRunsOn)
+			if err := evaluator.EvaluateYamlNode(&combo.RawRunsOn); err != nil {
 				return nil, fmt.Errorf("interpolate runs-on for job %q: %w", jobID, err)
 			}
-			if rawRunsOn.Kind != 0 && runsOnProblem(&rawRunsOn) != "" {
-				combo.RawRunsOn = rawRunsOn
-			} else {
-				runsOn := model.RunsOnFromNode(rawRunsOn)
-				for i := range runsOn {
-					runsOn[i] = escapeExpressions(runsOn[i])
-				}
-				combo.RawRunsOn = model.RunsOnNode(runsOn, "")
+			if combo.RunsOnProblem() == "" {
+				combo.RawRunsOn = model.RunsOnNode(model.RunsOnLabelsFromNode(combo.RawRunsOn), model.RunsOnGroupFromNode(combo.RawRunsOn))
+				replaceScalars(&combo.RawRunsOn, escapeExpressions)
 			}
 		}
 		if err := evaluator.EvaluateYamlNode(&combo.RawContinueOnError); err != nil {

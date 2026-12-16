@@ -17,6 +17,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/glob"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
@@ -382,10 +383,48 @@ func detectWorkflowMatch(ctx context.Context, gitRepo *git.Repository, commit *g
 		}
 		return detectNotApplicable
 
+	case webhook_module.HookEventMergeGroup:
+		return matchMergeGroupEvent(ctx, gitRepo, commit, payloadAs[*api.MergeGroupPayload](payload, inputEvent), evt)
+
 	default:
 		log.Warn("unsupported event %q", inputEvent)
 		return detectNotApplicable
 	}
+}
+
+// paths and paths-ignore go beyond GitHub, so a paths-filtered required check can be skipped in the queue as on pull requests
+func matchMergeGroupEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, payload *api.MergeGroupPayload, evt *jobparser.Event) detectResult {
+	acts := evt.Acts()
+	types := optional.FromMapLookup(acts, "types").ValueOrDefault([]string{string(api.HookMergeGroupChecksRequested)})
+	if !slices.ContainsFunc(types, func(val string) bool { return matchActivityType(val, string(payload.Action)) }) {
+		return detectNotApplicable
+	}
+
+	branches := []string{git.RefName(payload.MergeGroup.BaseRef).ShortName()}
+	for cond, values := range acts {
+		switch cond {
+		case "types":
+		case "branches", "branches-ignore":
+			skip := util.Iif(cond == "branches", workflowpattern.Skip, workflowpattern.Filter)
+			if patterns, err := workflowpattern.CompilePatterns(values...); err != nil || skip(patterns, branches) {
+				return detectFilteredOut
+			}
+		case "paths", "paths-ignore":
+			// diff against the target branch, not base_sha: under HEADGREEN a group's checks also stand for the groups ahead of it
+			files, err := commit.GetFilesChangedSinceCommit(ctx, gitRepo, payload.MergeGroup.BaseRef)
+			if err != nil {
+				log.Error("matchMergeGroupEvent: diff %s..%s: %v", payload.MergeGroup.BaseRef, commit.ID.String(), err)
+				return detectNotApplicable
+			}
+			skip := util.Iif(cond == "paths", workflowpattern.Skip, workflowpattern.Filter)
+			if patterns, err := workflowpattern.CompilePatterns(values...); err != nil || skip(patterns, files) {
+				return detectFilteredOut
+			}
+		default:
+			log.Warn("merge group event unsupported condition %q", cond)
+		}
+	}
+	return detectMatched
 }
 
 func matchPushEvent(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, pushPayload *api.PushPayload, evt *jobparser.Event) detectResult {
@@ -544,7 +583,7 @@ func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, commit 
 		// opened, edited, closed, reopened, assigned, unassigned, review_requested, review_request_removed, milestoned, demilestoned
 		// Actions need to be converted: see toActivityTypes
 		// Unsupported activity types:
-		// converted_to_draft, ready_for_review, locked, unlocked, auto_merge_enabled, auto_merge_disabled, enqueued, dequeued
+		// converted_to_draft, ready_for_review, locked, unlocked, auto_merge_enabled, auto_merge_disabled
 
 		actions := toActivityTypes(prPayload.Action, prPayload.Changes)
 		log.Trace("matching pull_request %v with %v", actions, vals)

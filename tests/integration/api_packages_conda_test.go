@@ -239,5 +239,26 @@ func TestPackageConda(t *testing.T) {
 				assert.Empty(t, packageInfo.Dependencies)
 			})
 		}
+
+		t.Run("Empty", func(t *testing.T) {
+			defer tests.PrintCurrentTest(t)()
+
+			req := NewRequest(t, "GET", root+"/empty-channel/noarch/repodata.json")
+			resp := MakeRequest(t, req, http.StatusOK)
+			result := DecodeJSON(t, resp, &RepoData{})
+			assert.Equal(t, &RepoData{
+				Info:          Info{Subdir: "noarch"},
+				Packages:      map[string]*PackageInfo{},
+				PackagesConda: map[string]*PackageInfo{},
+				Removed:       map[string]*PackageInfo{},
+			}, result)
+
+			req = NewRequest(t, "GET", root+"/empty-channel/noarch/repodata.json.bz2")
+			resp = MakeRequest(t, req, http.StatusOK)
+			assert.Equal(t, "application/x-bzip2", resp.Header().Get("Content-Type"))
+
+			req = NewRequest(t, "GET", root+"/linux-64/repodata.json")
+			MakeRequest(t, req, http.StatusNotFound)
+		})
 	})
 }

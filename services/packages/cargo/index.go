@@ -232,6 +232,7 @@ type Config struct {
 }
 
 func BuildConfig(owner *user_model.User, isPrivate bool) *Config {
+	// The Git index stores config.json, so its URLs must use the configured ROOT_URL.
 	return &Config{
 		DownloadURL:  setting.AppURL + "api/packages/" + owner.Name + "/cargo/api/v1/crates",
 		APIURL:       setting.AppURL + "api/packages/" + owner.Name + "/cargo",
