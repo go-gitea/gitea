@@ -583,10 +583,7 @@ func (repo *Repository) ConvertToGitID(ctx context.Context, ref string) (ObjectI
 		return nil, err
 	}
 	if IsStringValidObjectID(objectFormat, ref) {
-		id, err := NewIDFromString(ref)
-		if err == nil {
-			return id, nil
-		}
+		return NewIDFromString(ref)
 	}
 	id, err := repo.GetRefCommitID(ctx, ref)
 	if err != nil {
