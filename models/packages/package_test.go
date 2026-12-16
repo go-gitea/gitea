@@ -63,7 +63,10 @@ func TestInsertLongNames(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 
 	name := strings.Repeat("a", 256)
-	pkg := &packages_model.Package{OwnerID: 1, Type: packages_model.TypeGeneric, Name: name, LowerName: name}
-	_, err := packages_model.TryInsertPackage(t.Context(), pkg)
+	_, err := packages_model.TryInsertPackage(t.Context(), &packages_model.Package{OwnerID: 1, Type: packages_model.TypeGeneric, Name: name, LowerName: name})
+	assert.ErrorIs(t, err, packages_model.ErrNameTooLong)
+	_, err = packages_model.GetOrInsertVersion(t.Context(), &packages_model.PackageVersion{PackageID: 1, Version: name, LowerVersion: name})
+	assert.ErrorIs(t, err, packages_model.ErrNameTooLong)
+	_, err = packages_model.TryInsertFile(t.Context(), &packages_model.PackageFile{VersionID: 1, Name: name, LowerName: name})
 	assert.ErrorIs(t, err, packages_model.ErrNameTooLong)
 }

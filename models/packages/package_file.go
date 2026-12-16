@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/timeutil"
@@ -44,11 +45,28 @@ type PackageFile struct {
 
 // TryInsertFile inserts a file. If the file exists already ErrDuplicatePackageFile is returned
 func TryInsertFile(ctx context.Context, pf *PackageFile) (*PackageFile, error) {
-	return tryInsertNamed(ctx, pf, builder.Eq{
+	e := db.GetEngine(ctx)
+
+	existing := &PackageFile{}
+
+	has, err := e.Where(builder.Eq{
 		"version_id":    pf.VersionID,
 		"lower_name":    pf.LowerName,
 		"composite_key": pf.CompositeKey,
-	}, pf.Name, ErrDuplicatePackageFile)
+	}).Get(existing)
+	if err != nil {
+		return nil, err
+	}
+	if has {
+		return existing, ErrDuplicatePackageFile
+	}
+	if utf8.RuneCountInString(pf.Name) > maxNameLength {
+		return nil, ErrNameTooLong
+	}
+	if _, err = e.Insert(pf); err != nil {
+		return nil, err
+	}
+	return pf, nil
 }
 
 // GetFilesByVersionID gets all files of a version

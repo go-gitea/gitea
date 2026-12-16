@@ -7,6 +7,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/optional"
@@ -46,10 +47,27 @@ func (pv *PackageVersion) IsPrerelease() bool {
 
 // GetOrInsertVersion inserts a version. If the same version exist already ErrDuplicatePackageVersion is returned
 func GetOrInsertVersion(ctx context.Context, pv *PackageVersion) (*PackageVersion, error) {
-	return tryInsertNamed(ctx, pv, builder.Eq{
+	e := db.GetEngine(ctx)
+
+	existing := &PackageVersion{}
+
+	has, err := e.Where(builder.Eq{
 		"package_id":    pv.PackageID,
 		"lower_version": pv.LowerVersion,
-	}, pv.Version, ErrDuplicatePackageVersion)
+	}).Get(existing)
+	if err != nil {
+		return nil, err
+	}
+	if has {
+		return existing, ErrDuplicatePackageVersion
+	}
+	if utf8.RuneCountInString(pv.Version) > maxNameLength {
+		return nil, ErrNameTooLong
+	}
+	if _, err = e.Insert(pv); err != nil {
+		return nil, err
+	}
+	return pv, nil
 }
 
 // UpdateVersion updates a version

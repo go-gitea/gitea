@@ -28,7 +28,9 @@ var (
 	ErrNameTooLong = util.NewInvalidArgumentErrorf("package name, version or file name is too long")
 )
 
-const maxNameLength = 255 // matches the package, version and file name columns
+// maxNameLength is the size of the name and version columns, which SQLite does not enforce.
+// Only inserts check it, so that longer names which SQLite stored before keep working.
+const maxNameLength = 255
 
 // Type of a package
 type Type string
@@ -212,26 +214,28 @@ type Package struct {
 
 // TryInsertPackage inserts a package. If a package exists already, ErrDuplicatePackage is returned
 func TryInsertPackage(ctx context.Context, p *Package) (*Package, error) {
-	return tryInsertNamed(ctx, p, builder.Eq{
+	e := db.GetEngine(ctx)
+
+	existing := &Package{}
+
+	has, err := e.Where(builder.Eq{
 		"owner_id":   p.OwnerID,
 		"type":       p.Type,
 		"lower_name": p.LowerName,
-	}, p.Name, ErrDuplicatePackage)
-}
-
-func tryInsertNamed[T any](ctx context.Context, value *T, condition builder.Cond, name string, duplicateErr error) (*T, error) {
-	if existing, found, err := db.Get[T](ctx, condition); err != nil {
+	}).Get(existing)
+	if err != nil {
 		return nil, err
-	} else if found {
-		return existing, duplicateErr
 	}
-	if utf8.RuneCountInString(name) > maxNameLength {
+	if has {
+		return existing, ErrDuplicatePackage
+	}
+	if utf8.RuneCountInString(p.Name) > maxNameLength {
 		return nil, ErrNameTooLong
 	}
-	if err := db.Insert(ctx, value); err != nil {
+	if _, err = e.Insert(p); err != nil {
 		return nil, err
 	}
-	return value, nil
+	return p, nil
 }
 
 // DeletePackageByID deletes a package by id
