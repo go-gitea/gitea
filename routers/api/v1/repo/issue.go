@@ -14,7 +14,6 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
-	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
@@ -954,22 +953,18 @@ func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, stat
 }
 
 func getRepoIssueByIndexForDoer(ctx *context.APIContext, index int64) *issues_model.Issue {
-	return getIssueByIndexForDoer(ctx, ctx.Repo.Repository, index, &ctx.Repo.Permission)
-}
-
-func getIssueByIndexForDoer(ctx *context.APIContext, repo *repo_model.Repository, index int64, permission *access_model.Permission) *issues_model.Issue {
-	issue, err := issues_model.GetIssueByIndex(ctx, repo.ID, index)
+	issue, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, index)
 	if issues_model.IsErrIssueNotExist(err) {
-		ctx.APIErrorNotFound()
+		ctx.APIErrorNotFound() // the same answer as for an issue the doer cannot read
 		return nil
 	} else if err != nil {
 		ctx.APIErrorAuto(err)
 		return nil
 	}
-	if !permission.CanReadIssuesOrPulls(issue.IsPull) {
+	if !ctx.Repo.Permission.CanReadIssuesOrPulls(issue.IsPull) {
 		ctx.APIErrorNotFound()
 		return nil
 	}
-	issue.Repo = repo
+	issue.Repo = ctx.Repo.Repository
 	return issue
 }
