@@ -46,6 +46,8 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 		repoMaxPerms map[unit_model.Type]perm.AccessMode
 
 		expectGitAccess perm.AccessMode
+
+		checkReadOnlyJob bool
 	}{
 		{
 			name:            "OwnerConfig-Permissive",
@@ -84,6 +86,13 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 			name:            "SameRepo-Restricted",
 			repoPermMode:    repo_model.ActionsTokenPermissionModeRestricted,
 			expectGitAccess: perm.AccessModeRead,
+		},
+		{
+			name:             "SameRepo-Permissive-ReadOnly",
+			repoPermMode:     repo_model.ActionsTokenPermissionModePermissive,
+			repoMaxPerms:     repo_model.MakeActionsTokenPermissions(perm.AccessModeRead).UnitAccessModes,
+			expectGitAccess:  perm.AccessModeRead,
+			checkReadOnlyJob: true,
 		},
 
 		// forks should be always restricted to max read access for code
@@ -186,11 +195,8 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 					assertRespCodeForSuccess(t, resp, false)
 				})
 
-				if tt.name == "SameRepo-Restricted" {
+				if tt.checkReadOnlyJob {
 					t.Run("ReadOnlyAGit", func(t *testing.T) {
-						repoActionsCfg.TokenPermissionMode = repo_model.ActionsTokenPermissionModePermissive
-						repoActionsCfg.MaxTokenPermissions = new(repo_model.MakeActionsTokenPermissions(perm.AccessModeRead))
-						require.NoError(t, repo_model.UpdateRepoUnitConfig(t.Context(), repoActionsUnit))
 						doer := user_model.NewActionsUserWithTaskID(task.ID)
 						req := NewRequestWithJSON(t, "POST", "/api/internal/hook/proc-receive/"+repo.FullName(), private.HookOptions{
 							UserID: doer.ID, UserExtDoerData: doer.ExtDoerData.EncodeToString(),
