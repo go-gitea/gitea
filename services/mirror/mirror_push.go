@@ -8,9 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"regexp"
-	"slices"
 	"sync"
 	"time"
 
@@ -222,7 +220,7 @@ func runPushSync(ctx context.Context, m *repo_model.PushMirror) error {
 }
 
 func pushAllLFSObjects(ctx context.Context, repoID int64, gitRepo *git.Repository, lfsClient lfs.Client) error {
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(ctx) // stops the pointer scan on an early return
 	defer cancel()
 	contentStore := lfs.NewContentStore()
 
@@ -232,55 +230,58 @@ func pushAllLFSObjects(ctx context.Context, repoID int64, gitRepo *git.Repositor
 		errChan <- lfs.SearchPointerBlobs(ctx, gitRepo, pointerChan)
 	}()
 
-	uploadBatchSize := max(lfsClient.BatchSize(), 1)
-	oids := make(map[string]struct{}, db.DefaultMaxInSize)
-	uploadBatch := func() error {
-		var metas []git_model.LFSMetaObject
-		if err := db.GetEngine(ctx).Where("repository_id = ?", repoID).In("oid", slices.Collect(maps.Keys(oids))).Find(&metas); err != nil {
+	uploadObjects := func(pointers []lfs.Pointer) error {
+		err := lfsClient.Upload(ctx, pointers, func(p lfs.Pointer, objectError error) (io.ReadCloser, error) {
+			if objectError != nil {
+				return nil, objectError
+			}
+
+			content, err := contentStore.Get(p)
+			if err != nil {
+				log.Error("Error reading LFS object %v: %v", p, err)
+			}
+			return content, err
+		})
+		if err != nil {
+			select {
+			case <-ctx.Done():
+				return nil
+			default:
+			}
+		}
+		return err
+	}
+
+	var batch []lfs.Pointer
+	for pointerBlob := range pointerChan {
+		// the content store is shared by all repositories, only push the objects of this one
+		if _, err := git_model.GetLFSMetaObjectByOid(ctx, repoID, pointerBlob.Oid); err != nil {
+			if errors.Is(err, git_model.ErrLFSObjectNotExist) {
+				continue
+			}
 			return err
 		}
 
-		pointers := make([]lfs.Pointer, 0, len(metas))
-		for _, meta := range metas {
-			exists, err := contentStore.Exists(meta.Pointer)
-			if err != nil {
-				return fmt.Errorf("pushAllLFSObjects: checking LFS object %s: %w", meta.Oid, err)
-			}
-			if exists {
-				pointers = append(pointers, meta.Pointer)
-			} else {
-				log.Trace("Skipping missing LFS object %v", meta.Pointer)
-			}
+		exists, err := contentStore.Exists(pointerBlob.Pointer)
+		if err != nil {
+			log.Error("Error checking if LFS object %v exists: %v", pointerBlob.Pointer, err)
+			return err
 		}
-		for group := range slices.Chunk(pointers, uploadBatchSize) {
-			err := lfsClient.Upload(ctx, group, func(p lfs.Pointer, objectError error) (io.ReadCloser, error) {
-				if objectError != nil {
-					return nil, objectError
-				}
+		if !exists {
+			log.Trace("Skipping missing LFS object %v", pointerBlob.Pointer)
+			continue
+		}
 
-				return contentStore.Get(p)
-			})
-			if ctx.Err() != nil {
-				return nil
-			}
-			if err != nil {
+		batch = append(batch, pointerBlob.Pointer)
+		if len(batch) >= lfsClient.BatchSize() {
+			if err := uploadObjects(batch); err != nil {
 				return err
 			}
-		}
-		return nil
-	}
-
-	for pointerBlob := range pointerChan {
-		oids[pointerBlob.Oid] = struct{}{}
-		if len(oids) == db.DefaultMaxInSize {
-			if err := uploadBatch(); err != nil {
-				return err
-			}
-			clear(oids)
+			batch = nil
 		}
 	}
-	if len(oids) > 0 {
-		if err := uploadBatch(); err != nil {
+	if len(batch) > 0 {
+		if err := uploadObjects(batch); err != nil {
 			return err
 		}
 	}
