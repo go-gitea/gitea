@@ -15,6 +15,7 @@ import (
 	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
 	org_model "gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
@@ -197,6 +198,17 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 							OldCommitIDs: []string{git.ObjectFormatFromName(repo.ObjectFormatName).EmptyObjectID().String()}, NewCommitIDs: []string{task.CommitSHA},
 						}).SetHeader("X-Gitea-Internal-Auth", "Bearer "+setting.InternalToken)
 						assert.Contains(t, MakeRequest(t, req, http.StatusForbidden).Body.String(), "User permission denied for writing to pull-request.")
+					})
+					t.Run("ReadOnlyAuthor", func(t *testing.T) { // all jobs are the same user, so a read-only one must not change what another job posted
+						issue := &issues_model.Issue{RepoID: repo.ID, Index: 1, PosterID: user_model.ActionsUserID, Title: "by a job", IsPull: true}
+						require.NoError(t, db.Insert(t.Context(), issue))
+						review := &issues_model.Review{Type: issues_model.ReviewTypeComment, ReviewerID: user_model.ActionsUserID, IssueID: issue.ID}
+						require.NoError(t, db.Insert(t.Context(), &issues_model.PullRequest{IssueID: issue.ID, Index: issue.Index, BaseRepoID: repo.ID, HeadRepoID: repo.ID}, review))
+						issueURL := fmt.Sprintf("/api/v1/repos/%s/issues/%d", repo.FullName(), issue.Index)
+						pullURL := fmt.Sprintf("/api/v1/repos/%s/pulls/%d", repo.FullName(), issue.Index)
+						MakeRequest(t, NewRequestWithJSON(t, "PATCH", issueURL, structs.EditIssueOption{Title: "edited"}).AddTokenAuth(task.Token), http.StatusForbidden)
+						MakeRequest(t, NewRequestWithJSON(t, "PATCH", pullURL, structs.EditPullRequestOption{Title: "edited"}).AddTokenAuth(task.Token), http.StatusForbidden)
+						MakeRequest(t, NewRequest(t, "DELETE", fmt.Sprintf("%s/reviews/%d", pullURL, review.ID)).AddTokenAuth(task.Token), http.StatusForbidden)
 					})
 				}
 			})

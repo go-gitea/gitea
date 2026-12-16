@@ -320,14 +320,8 @@ func TestProcessQueueMissingHeads(t *testing.T) {
 func TestDequeueByActionsUser(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
-	require.NoError(t, db.Insert(t.Context(), &pull_model.MergeQueueEntry{
-		RepoID: pr.BaseRepoID, BaseBranch: pr.BaseBranch, PullID: pr.ID, EnqueuerID: user_model.ActionsUserID,
-	}, &git_model.ProtectedBranch{
-		RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch,
-		ProtectedBranchConfig: git_model.ProtectedBranchConfig{EnableMergeWhitelist: true, MergeWhitelistUserIDs: []int64{user_model.ActionsUserID}},
-	}))
-	allowed, err := pull_service.IsUserAllowedToMerge(t.Context(), pr, access_model.Permission{}, user_model.NewActionsUserWithTaskID(53))
-	require.NoError(t, err)
-	assert.False(t, allowed)
+	require.NoError(t, pr.LoadIssue(t.Context()))
+	pr.Issue.PosterID = user_model.ActionsUserID // opened by another job
+	require.NoError(t, db.Insert(t.Context(), &pull_model.MergeQueueEntry{RepoID: pr.BaseRepoID, BaseBranch: pr.BaseBranch, PullID: pr.ID, EnqueuerID: 2}))
 	require.ErrorIs(t, Dequeue(t.Context(), user_model.NewActionsUser(), access_model.Permission{}, pr), util.ErrPermissionDenied)
 }

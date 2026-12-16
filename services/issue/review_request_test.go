@@ -7,6 +7,10 @@ import (
 	"testing"
 
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/perm"
+	access_model "gitea.dev/models/perm/access"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 
@@ -54,4 +58,24 @@ func TestReviewRequestRetractOwnApproval(t *testing.T) {
 			assert.False(t, review.Official)
 		})
 	}
+}
+
+func TestReviewRequestByActionsUser(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 2})
+	require.NoError(t, issue.LoadRepo(t.Context()))
+	require.NoError(t, issue.Repo.LoadOwner(t.Context()))
+	issue.PosterID = user_model.ActionsUserID // opened by another job
+	reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+	_, _, err := issues_model.SubmitReview(t.Context(), reviewer, issue, issues_model.ReviewTypeComment, "review", "", false, nil)
+	require.NoError(t, err)
+
+	var permission access_model.Permission
+	permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypePullRequests}}, perm.AccessModeRead)
+	_, err = ReviewRequest(t.Context(), issue, user_model.NewActionsUser(), &permission, reviewer, true)
+	assert.True(t, issues_model.IsErrNotValidReviewRequest(err))
+
+	permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypePullRequests}}, perm.AccessModeWrite)
+	_, err = ReviewRequest(t.Context(), issue, user_model.NewActionsUser(), &permission, reviewer, true)
+	require.NoError(t, err)
 }
