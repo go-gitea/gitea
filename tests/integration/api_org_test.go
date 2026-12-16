@@ -257,6 +257,8 @@ func testAPIOrgGeneral(t *testing.T) {
 
 		resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs?q=limited").AddTokenAuth(user1Token), http.StatusOK)
 		assert.Len(t, DecodeJSON(t, resp, []*api.Organization{}), 2)
+		resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs?q=%00"), http.StatusOK)
+		assert.Empty(t, DecodeJSON(t, resp, []*api.Organization{}))
 
 		publicOnlyToken := getTokenForLoggedInUser(t, user1Session, auth_model.AccessTokenScopeReadOrganization, auth_model.AccessTokenScopePublicOnly)
 		resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs").AddTokenAuth(publicOnlyToken), http.StatusOK)
