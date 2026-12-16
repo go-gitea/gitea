@@ -109,7 +109,7 @@ func TestAPICreateHook(t *testing.T) {
 	MakeRequest(t, NewRequestWithJSON(t, "PATCH", hookURL, api.EditHookOption{BranchFilter: &longFilter}).AddTokenAuth(token), http.StatusUnprocessableEntity)
 }
 
-func TestAPIListAndGetRepoHookDeliveries(t *testing.T) {
+func TestAPIListAndGetHookDeliveries(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 37})
@@ -172,4 +172,37 @@ func TestAPIListAndGetRepoHookDeliveries(t *testing.T) {
 		MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/hooks/%d/deliveries%s", otherOwner.Name, otherRepo.Name, hook.ID, suffix)).
 			AddTokenAuth(token), http.StatusNotFound)
 	}
+
+	t.Run("Org", func(t *testing.T) {
+		orgToken := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteOrganization)
+		orgHook := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/orgs/org3/hooks", api.CreateHookOption{
+			Type: "gitea",
+			Config: api.CreateHookOptionConfig{
+				"content_type": "json",
+				"url":          "http://example.com/",
+			},
+		}).AddTokenAuth(orgToken), http.StatusCreated), &api.Hook{})
+		task, err := webhook_model.CreateHookTask(t.Context(), &webhook_model.HookTask{
+			HookID:         orgHook.ID,
+			EventType:      webhook_module.HookEventPush,
+			PayloadVersion: 2,
+		})
+		require.NoError(t, err)
+
+		orgDeliveriesURL := fmt.Sprintf("/api/v1/orgs/org3/hooks/%d/deliveries", orgHook.ID)
+		deliveries := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", orgDeliveriesURL).AddTokenAuth(orgToken), http.StatusOK), &api.HookDeliveryList{})
+		require.Len(t, *deliveries, 1)
+		assert.Equal(t, task.UUID, (*deliveries)[0].UUID)
+
+		delivery := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", orgDeliveriesURL+"/"+task.UUID).AddTokenAuth(orgToken), http.StatusOK), &api.HookDelivery{})
+		assert.Equal(t, task.UUID, delivery.UUID)
+
+		for _, url := range []string{
+			fmt.Sprintf("/api/v1/orgs/org6/hooks/%d/deliveries", orgHook.ID),
+			fmt.Sprintf("/api/v1/orgs/org6/hooks/%d/deliveries/%s", orgHook.ID, task.UUID),
+			fmt.Sprintf("/api/v1/orgs/org3/hooks/%d/deliveries", hook.ID),
+		} {
+			MakeRequest(t, NewRequest(t, "GET", url).AddTokenAuth(orgToken), http.StatusNotFound)
+		}
+	})
 }
