@@ -291,7 +291,6 @@ func pushUpdateBranch(ctx context.Context, repo *repo_model.Repository, gitRepo 
 		OldCommitID: opts.OldCommitID,
 		NewCommitID: opts.NewCommitID,
 	})
-	git.RemoveCommitsCountCache(repo, opts.RefFullName)
 	return l, nil
 }
 
