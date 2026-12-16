@@ -151,11 +151,13 @@ func TestParsePackage(t *testing.T) {
 	t.Run("FirstRootPKGINFO", func(t *testing.T) {
 		data := test.WriteTarEntries(gzip.NewWriter,
 			[2]string{"usr/share/doc/.PKGINFO", "pkgname = other"},
-			[2]string{"./.PKGINFO", string(createPKGINFOContent(packageName, packageVersion))},
+			[2]string{"./.PKGINFO", "pkgname = other"},
+			[2]string{".PKGINFO", string(createPKGINFOContent(packageName, packageVersion))},
 			[2]string{".PKGINFO", ""},
 		)
-		_, err := ParsePackage(bytes.NewReader(data.Bytes()))
-		assert.NoError(t, err)
+		p, err := ParsePackage(bytes.NewReader(data.Bytes()))
+		require.NoError(t, err)
+		assert.Equal(t, packageName, p.Name)
 	})
 }
 

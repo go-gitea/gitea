@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
-	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -157,7 +156,7 @@ func ParsePackage(r packages.SizedReader) (*Package, error) {
 			continue
 		}
 
-		if p == nil && path.Clean(hd.Name) == ".PKGINFO" && hd.Typeflag == tar.TypeReg {
+		if p == nil && hd.Name == ".PKGINFO" && hd.Typeflag == tar.TypeReg { // only in the archive root, as in pacman
 			p, err = ParsePackageInfo(tr)
 			if err != nil {
 				return nil, err
