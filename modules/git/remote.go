@@ -89,12 +89,3 @@ func ParseRemoteAddr(remoteAddr, authUsername, authPassword string) (string, err
 
 	return remoteAddr, nil
 }
-
-func SanitizeRemoteAddr(remoteAddr string) string {
-	u, err := url.Parse(remoteAddr)
-	if err != nil || u.User == nil {
-		return remoteAddr
-	}
-	u.User = nil
-	return u.String()
-}

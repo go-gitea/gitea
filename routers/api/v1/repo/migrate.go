@@ -104,6 +104,11 @@ func Migrate(ctx *context.APIContext) {
 		handleRemoteAddrError(ctx, err)
 		return
 	}
+	originalURL, err := util.SanitizeURL(remoteAddr)
+	if err != nil {
+		handleRemoteAddrError(ctx, err)
+		return
+	}
 
 	if form.Mirror && setting.Mirror.DisableNewPull {
 		ctx.APIError(http.StatusForbidden, "the site administrator has disabled the creation of new pull mirrors")
@@ -131,7 +136,7 @@ func Migrate(ctx *context.APIContext) {
 	}
 
 	opts := migrations.MigrateOptions{
-		OriginalURL:    git.SanitizeRemoteAddr(remoteAddr),
+		OriginalURL:    originalURL,
 		CloneAddr:      remoteAddr,
 		RepoName:       form.RepoName,
 		Description:    form.Description,
