@@ -217,3 +217,24 @@ func TestQuoteMeta(t *testing.T) {
 		assert.NoError(t, err, "#%d _, err := Compile(QuoteMeta(%q) = %q); err = %q", id, test.in, act, err)
 	}
 }
+
+func TestCompileWorkflowDoubleStar(t *testing.T) {
+	cases := []struct {
+		pattern, input string
+		match          bool
+	}{
+		{"**/docs", "docs", true},
+		{"**/docs", "a/b/docs", true},
+		{"**/docs", "mydocs", false},
+		{"**/README.md", "NOT-README.md", false},
+		{"release/**/stable", "release/stable", true},
+		{"release/**/stable", "release/1/2/stable", true},
+		{"release/**/stable", "release/unstable", false},
+		{"release/**", "release/1/2", true},
+	}
+	for _, c := range cases {
+		g, err := CompileWorkflow(c.pattern)
+		require.NoError(t, err)
+		assert.Equal(t, c.match, g.Match(c.input), "%s ~ %s", c.pattern, c.input)
+	}
+}
