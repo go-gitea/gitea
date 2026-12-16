@@ -433,6 +433,7 @@ func EarlyResponseForGoGetMeta(ctx *Context) {
 	ctx.PlainText(http.StatusOK, htmlMeta)
 }
 
+// LookupRedirectRepo returns the ID of the repository an old name redirects to, if the doer can access it.
 func LookupRedirectRepo(ctx context.Context, doer *user_model.User, ownerID int64, repoName string) (int64, error) {
 	redirectRepoID, err := repo_model.LookupRedirect(ctx, ownerID, repoName)
 	if err != nil {

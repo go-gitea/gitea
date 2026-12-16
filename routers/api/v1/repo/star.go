@@ -7,7 +7,7 @@ import (
 	"net/http"
 
 	repo_model "gitea.dev/models/repo"
-	user_model "gitea.dev/models/user"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
@@ -46,14 +46,15 @@ func ListStargazers(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 
 	stargazers, total, err := repo_model.GetStargazers(ctx, ctx.Repo.Repository, ctx.Doer, utils.GetListOptions(ctx))
-	writeUserList(ctx, stargazers, total, err)
-}
-
-func writeUserList(ctx *context.APIContext, users []*user_model.User, total int64, err error) {
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
+	users := make([]*api.User, len(stargazers))
+	for i, stargazer := range stargazers {
+		users[i] = convert.ToUser(ctx, stargazer, ctx.Doer)
+	}
+
 	ctx.SetTotalCountHeader(total)
-	ctx.JSON(http.StatusOK, convert.ToUsers(ctx, ctx.Doer, users))
+	ctx.JSON(http.StatusOK, users)
 }

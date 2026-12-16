@@ -379,6 +379,7 @@ func GetUserFollowing(ctx context.Context, u, viewer *User, listOptions db.ListO
 	return FindVisibleUsers(sess, viewer, listOptions)
 }
 
+// FindVisibleUsers returns the users matched by sess that the viewer can see, and their total count.
 func FindVisibleUsers(sess db.Session, viewer *User, opts db.ListOptions) ([]*User, int64, error) {
 	sess.And(isUserVisibleToViewerCond(viewer))
 	capacity := 8
