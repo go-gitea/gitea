@@ -303,6 +303,8 @@ type UpdatePackage struct {
 	Filename string `xml:"filename" json:"filename"`
 }
 
+// UpdateMerger merges package lists into an update.
+// It remembers the collections and packages the update has, so that it does not search them again for every one it adds.
 type UpdateMerger struct {
 	Update      *Update
 	collections map[string]*Collection
@@ -321,6 +323,7 @@ func (m *UpdateMerger) indexCollection(coll *Collection) {
 	}
 }
 
+// MergePkgList adds the collections and packages which the update does not have yet.
 func (m *UpdateMerger) MergePkgList(pkgList []*Collection) {
 	if m.collections == nil {
 		m.collections = make(map[string]*Collection, len(m.Update.PkgList))

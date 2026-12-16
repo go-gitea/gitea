@@ -397,8 +397,15 @@ func UploadErrata(ctx *context.Context) {
 
 		if m, ok := mergers[u.ID]; ok {
 			m.MergePkgList(u.PkgList)
-			u.Issued, u.Updated, u.PkgList = m.Update.Issued, &rpm_module.DateAttr{Date: now}, m.Update.PkgList
-			*m.Update = *u
+			m.Update.From = u.From
+			m.Update.Status = u.Status
+			m.Update.Type = u.Type
+			m.Update.Version = u.Version
+			m.Update.Title = u.Title
+			m.Update.Severity = u.Severity
+			m.Update.Description = u.Description
+			m.Update.References = u.References
+			m.Update.Updated = &rpm_module.DateAttr{Date: now}
 		} else {
 			if u.Issued == nil {
 				u.Issued = &rpm_module.DateAttr{Date: now}
