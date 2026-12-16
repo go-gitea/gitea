@@ -233,6 +233,7 @@ func IsEmailUsed(ctx context.Context, email string) (bool, error) {
 	return IsNoReplyEmailOfOtherUser(ctx, email, 0)
 }
 
+// IsNoReplyEmailOfOtherUser checks the no-reply forms that GetUserByEmail resolves to a user without them being stored
 func IsNoReplyEmailOfOtherUser(ctx context.Context, email string, uid int64) (bool, error) {
 	localPart, ok := strings.CutSuffix(strings.ToLower(email), "@"+strings.ToLower(setting.Service.NoReplyAddress))
 	if !ok {

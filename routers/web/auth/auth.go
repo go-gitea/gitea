@@ -787,7 +787,7 @@ func checkAccountPendingActivation(ctx *context.Context, u *user_model.User) boo
 		ctx.ServerErrorAuto(err)
 		return false
 	}
-	if email.IsActivated {
+	if email.IsActivated { // the account was deactivated after its email was confirmed, so it isn't waiting for the confirmation
 		log.Info("Failed activation attempt for %s from %s (prohibited)", u.Name, ctx.RemoteAddr())
 		ctx.Data["Title"] = ctx.Tr("auth.prohibit_login")
 		ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
@@ -901,10 +901,11 @@ func handleAccountActivation(ctx *context.Context, user *user_model.User) {
 		return
 	}
 	err := user_model.ActivateUserWithPrimaryEmail(ctx, user)
-	if user_model.IsErrUserNotExist(err) {
+	if user_model.IsErrUserNotExist(err) { // the email or active state changed after the code was verified
 		renderActivationPromptMessage(ctx, ctx.Locale.Tr("auth.invalid_code"))
 		return
 	} else if err != nil {
+		log.Error("Unable to activate email for user: %-v with email: %s: %v", user, user.Email, err)
 		ctx.ServerErrorAuto(err)
 		return
 	}
