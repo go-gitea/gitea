@@ -200,7 +200,7 @@ func getPublicKeyForDoer(ctx *context.APIContext) *asymkey_model.PublicKey {
 		return nil
 	}
 	if key == nil || (!ctx.Doer.IsAdmin && ctx.Doer.ID != key.OwnerID) {
-		ctx.APIErrorNotFound()
+		ctx.APIErrorNotFound() // also for another user's key, to not confirm that it exists
 		return nil
 	}
 	return key
@@ -282,21 +282,27 @@ func DeletePublicKey(ctx *context.APIContext) {
 		return
 	}
 
-	key := getPublicKeyForDoer(ctx)
-	if key == nil {
+	if getPublicKeyForDoer(ctx) == nil {
 		return
 	}
-	externallyManaged, err := key.IsExternallyManaged(ctx)
+
+	id := ctx.PathParamInt64("id")
+	externallyManaged, err := asymkey_model.PublicKeyIsExternallyManaged(ctx, id)
 	if err != nil {
-		ctx.APIErrorInternal(err)
+		if asymkey_model.IsErrKeyNotExist(err) {
+			ctx.APIErrorNotFound()
+		} else {
+			ctx.APIErrorInternal(err)
+		}
 		return
 	}
+
 	if externallyManaged {
 		ctx.APIError(http.StatusForbidden, "SSH Key is externally managed for this user")
 		return
 	}
 
-	if err := asymkey_service.DeletePublicKey(ctx, ctx.Doer, key.ID); err != nil {
+	if err := asymkey_service.DeletePublicKey(ctx, ctx.Doer, id); err != nil {
 		if asymkey_model.IsErrKeyAccessDenied(err) {
 			ctx.APIError(http.StatusForbidden, "You do not have access to this key")
 		} else {

@@ -188,6 +188,7 @@ func TestCreateUserKey(t *testing.T) {
 	assert.Empty(t, fingerprintPublicKeys)
 
 	MakeRequest(t, NewRequestf(t, "GET", "/api/v1/user/keys/%d", newPublicKey.ID).AddTokenAuth(token2), http.StatusNotFound)
+	MakeRequest(t, NewRequestf(t, "DELETE", "/api/v1/user/keys/%d", newPublicKey.ID).AddTokenAuth(token2), http.StatusNotFound)
 }
 
 func TestCreateDeployToken(t *testing.T) {
