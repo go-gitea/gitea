@@ -22,6 +22,7 @@ import (
 	"gitea.dev/modules/setting/config"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -94,8 +95,9 @@ func TestRenderRepoComment(t *testing.T) {
 				assert.Equalf(t, template.HTML("second line"), ut.RenderCommitBody(tt.msg, mockRepo), "RenderCommitBody(%v, %v)", tt.msg, nil)
 			})
 		}
-		assert.Equal(t, template.HTML(strings.Repeat("界", (CommitMessageBodyDisplayLimit-len("…"))/len("界"))+"…"),
-			ut.RenderCommitBody("subject\n"+strings.Repeat("界", CommitMessageBodyDisplayLimit/len("界")+1), mockRepo))
+		assert.Equal(t, template.HTML(strings.Repeat("界", (commitMessageBodyDisplayLimit-len("…"))/len("界"))+"…"),
+			ut.RenderCommitBody("subject\n"+strings.Repeat("界", commitMessageBodyDisplayLimit/len("界")+1), mockRepo))
+		assert.Len(t, ut.RenderCommitFoldedBody("subject\n"+strings.Repeat("a", commitMessageBodyDisplayLimit), mockRepo), commitMessageFoldedBodyLimit)
 
 		expected := `/just/a/path.bin
 <a href="https://example.com/file.bin">https://example.com/file.bin</a>
@@ -122,6 +124,10 @@ com 88fc37a3c0a4dda553bdcfc80c178a58247f42fb mit
 	t.Run("RenderCommitMessage", func(t *testing.T) {
 		expected := `space <a href="/mention-user" data-markdown-generated-content="" class="user-mention">@mention-user</a>`
 		assert.EqualValues(t, expected, newTestRenderUtils(t).RenderCommitMessage(testInput(), mockRepo))
+		longTitle := strings.Repeat("a", 2*commitMessageTitleDisplayLimit)
+		cutTitle := util.EllipsisDisplayString(longTitle, commitMessageTitleDisplayLimit)
+		assert.EqualValues(t, cutTitle, newTestRenderUtils(t).RenderCommitMessage(longTitle+"\nbody", mockRepo))
+		assert.EqualValues(t, cutTitle, newTestRenderUtils(t).RenderCommitTitleEmoji(longTitle))
 	})
 
 	t.Run("RenderCommitMessageLinkSubject", func(t *testing.T) {

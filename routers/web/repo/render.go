@@ -13,8 +13,6 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
-	"gitea.dev/modules/setting"
-	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 )
 
@@ -29,11 +27,6 @@ func RenderFile(ctx *context.Context) {
 	}
 	if err != nil {
 		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	if blob.Size(ctx) >= setting.UI.MaxDisplayFileSize { // closing a blob reader reads the blob to its end
-		ctx.ServerErrorAuto(util.ErrContentTooLarge)
 		return
 	}
 

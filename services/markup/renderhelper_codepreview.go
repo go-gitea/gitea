@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"html/template"
-	"io"
 	"strings"
 
 	"gitea.dev/models/perm/access"
@@ -48,7 +47,7 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 	if previewCount >= maxCodePreviewsPerRequest {
 		return "", nil
 	}
-	webCtx.SetContextValue(codePreviewCountKey{}, previewCount+1) // Failed lookups count toward the request budget.
+	webCtx.SetContextValue(codePreviewCountKey{}, previewCount+1) // failed lookups count too, they cost a repository and permission query
 	doer := webCtx.Doer
 
 	dbRepo, err := repo.GetRepositoryByOwnerAndName(ctx, opts.OwnerName, opts.RepoName)
@@ -98,12 +97,11 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 		}
 	}
 
-	previewReader := bufio.NewReader(io.LimitReader(reader, int64(maxCodePreviewSize)+1))
 	lineNums := make([]int, 0, lineCount)
 	lineCodes := make([]string, 0, lineCount)
 	previewSize := 0
 	for i := opts.LineStart; i <= opts.LineStop; i++ {
-		line, err := previewReader.ReadString('\n')
+		line, err := reader.ReadString('\n')
 		if err != nil && line == "" {
 			break
 		}

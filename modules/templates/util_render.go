@@ -47,8 +47,8 @@ func (ut *RenderUtils) locale() translation.Locale {
 
 const (
 	commitMessageTitleDisplayLimit = 500
-	CommitMessageBodyDisplayLimit  = 64 * 1024
-	commitMessageFoldedBodyLimit   = 4 * 1024
+	commitMessageBodyDisplayLimit  = 64 * 1024
+	commitMessageFoldedBodyLimit   = 4 * 1024 // commit lists render one folded body per commit
 )
 
 func commitMessageDisplayTitle(msg string) string {
@@ -70,15 +70,17 @@ func (ut *RenderUtils) RenderCommitMessageLinkSubject(msg, urlDefault string, re
 	return renderCodeBlock(rendered)
 }
 
+// RenderCommitTitleEmoji renders the commit message title with emojis only
 func (ut *RenderUtils) RenderCommitTitleEmoji(msg string) template.HTML {
 	return ut.RenderEmoji(commitMessageDisplayTitle(msg))
 }
 
 // RenderCommitBody extracts the body of a commit message without its title.
 func (ut *RenderUtils) RenderCommitBody(msg string, repo *repo.Repository) template.HTML {
-	return ut.renderCommitBody(msg, repo, CommitMessageBodyDisplayLimit)
+	return ut.renderCommitBody(msg, repo, commitMessageBodyDisplayLimit)
 }
 
+// RenderCommitFoldedBody is RenderCommitBody for the bodies that commit lists show on demand
 func (ut *RenderUtils) RenderCommitFoldedBody(msg string, repo *repo.Repository) template.HTML {
 	return ut.renderCommitBody(msg, repo, commitMessageFoldedBodyLimit)
 }
