@@ -11,9 +11,11 @@ import (
 	"gitea.dev/modules/fileicon"
 	"gitea.dev/modules/git"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
 	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGetTreeBySHA(t *testing.T) {
@@ -50,6 +52,19 @@ func TestGetTreeBySHA(t *testing.T) {
 	}
 
 	assert.Equal(t, expectedTree, tree)
+
+	t.Run("TruncatedListing", func(t *testing.T) {
+		defer test.MockVariableValue(&maxRecursiveTreeEntries, 1)()
+		tree, err := GetTreeBySHA(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, "sub-home-md-img-check", 1, perPage, true)
+		require.NoError(t, err)
+		assert.Len(t, tree.Entries, 1)
+		assert.True(t, tree.Truncated)
+		// a client that pages until "truncated" is false has to get there behind the last page
+		tree, err = GetTreeBySHA(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, "sub-home-md-img-check", 2, perPage, true)
+		require.NoError(t, err)
+		assert.Empty(t, tree.Entries)
+		assert.False(t, tree.Truncated)
+	})
 }
 
 func TestGetTreeViewNodes(t *testing.T) {
