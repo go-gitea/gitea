@@ -206,6 +206,10 @@ func TestSearchUsers(t *testing.T) {
 	testUserSuccess(user_model.SearchUserOptions{Actor: restrictedUser}, []int64{29})
 	restrictedUser.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, "public-only,read:user")
 	testUserSuccess(user_model.SearchUserOptions{Actor: restrictedUser}, []int64{29})
+
+	_, err := db.GetEngine(t.Context()).ID(2).Cols("full_name").Update(&user_model.User{FullName: "Équipe"})
+	require.NoError(t, err)
+	testUserSuccess(user_model.SearchUserOptions{Keyword: "Équipe"}, []int64{2})
 }
 
 func TestEmailNotificationPreferences(t *testing.T) {
