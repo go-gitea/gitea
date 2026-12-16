@@ -77,11 +77,13 @@ func ListWorkflows(ctx context.Context, gitRepo *git.Repository, commit *git.Com
 	return listWorkflowsInDirs(ctx, gitRepo, commit, setting.Actions.WorkflowDirs)
 }
 
+// Limits of a workflow directory, whose workflow files are all read and parsed for every event.
+// The largest known repository, apache/beam, has about 350 workflow files of 1.5 MiB in total.
 const (
 	maxWorkflowFiles          = 512
 	maxWorkflowFilesTotalSize = 16 * 1024 * 1024
-	maxWorkflowTreeEntries    = 10000
-	maxWorkflowTreeSize       = 16 * 1024 * 1024
+	maxWorkflowTreeEntries    = 10000            // files of any kind and subdirectories
+	maxWorkflowTreeSize       = 16 * 1024 * 1024 // output of git ls-tree
 )
 
 func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, dirs []string) (string, git.Entries, error) {
@@ -109,8 +111,9 @@ func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *g
 	var totalSize int64
 	ret := make(git.Entries, 0, len(entries))
 	for _, entry := range entries {
+		// a symlink is listed and not followed: its content is the target path, which is reported as an invalid workflow
 		if !entry.IsDir() && !entry.IsSubModule() && (strings.HasSuffix(entry.Name(), ".yml") || strings.HasSuffix(entry.Name(), ".yaml")) {
-			totalSize += entry.GetSize(ctx, gitRepo)
+			totalSize += entry.GetSize(ctx, gitRepo) // known from the listing, no git call
 			ret = append(ret, entry)
 		}
 	}

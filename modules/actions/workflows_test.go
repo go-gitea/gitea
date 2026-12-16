@@ -63,6 +63,7 @@ func TestListWorkflowsInDirsLimits(t *testing.T) {
 	mixed := []git.FastImportFile{
 		{Path: ".gitea/workflows/dir.yml/README.md"},
 		{Path: ".gitea/workflows/submodule.yml", Mode: git.EntryModeCommit, Content: strings.Repeat("1", 40)},
+		{Path: ".gitea/workflows/symlink.yml", Mode: git.EntryModeSymlink, Content: "workflow.yaml"},
 		{Path: ".gitea/workflows/workflow.yaml"},
 	}
 	tooMany := make([]git.FastImportFile, maxWorkflowFiles+1)
@@ -87,8 +88,12 @@ func TestListWorkflowsInDirsLimits(t *testing.T) {
 
 	entries, err := list("mixed")
 	require.NoError(t, err)
-	require.Len(t, entries, 1)
-	assert.Equal(t, "workflow.yaml", entries[0].Name())
+	require.Len(t, entries, 2)
+	assert.Equal(t, "symlink.yml", entries[0].Name())
+	content, err := GetContentFromEntry(t.Context(), gitRepo, entries[0])
+	require.NoError(t, err)
+	assert.Equal(t, "workflow.yaml", string(content)) // not followed
+	assert.Equal(t, "workflow.yaml", entries[1].Name())
 	_, err = list("too-many")
 	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
 }
