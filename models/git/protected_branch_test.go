@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"gitea.dev/models/db"
+	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -134,6 +135,22 @@ func TestProtectedBranchPermissionsAndPriorities(t *testing.T) {
 
 		// User does not bypass when not in allowlisted teams.
 		testBypass(t, false, pb, user, false)
+	})
+
+	t.Run("IsUserMergeWhitelisted", func(t *testing.T) {
+		readPermission := access_model.Permission{}
+		readPermission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypeCode}}, perm.AccessModeRead)
+		rule := &ProtectedBranch{EnableMergeWhitelist: true, MergeWhitelistUserIDs: []int64{4}}
+		assert.False(t, IsUserMergeWhitelisted(t.Context(), rule, 4, readPermission))
+	})
+
+	t.Run("RevokedReviewerTeamAccess", func(t *testing.T) {
+		require.NoError(t, setupErr)
+		require.NoError(t, organization.RemoveTeamRepo(t.Context(), 2, 3))
+		rule := &ProtectedBranch{RepoID: 3, EnableApprovalsWhitelist: true, ApprovalsWhitelistTeamIDs: []int64{2}}
+		official, err := IsUserOfficialReviewer(t.Context(), rule, &user_model.User{ID: 4})
+		require.NoError(t, err)
+		assert.False(t, official)
 	})
 
 	t.Run("ProtectedBranchCanUserDelete", func(t *testing.T) {
