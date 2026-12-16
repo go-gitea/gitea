@@ -176,7 +176,7 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 		if useExtTrackerLink && !ref.IsPull {
 			res, err := ExpandExternalTrackerLinkFormat(ctx.RenderOptions.Metas["externalTrackerLinkFormat"], ctx.RenderOptions.Metas["user"], ctx.RenderOptions.Metas["repo"], ref.Issue)
 			if errors.Is(err, ErrRenderedContentTooLarge) {
-				ctx.postProcessSize = internal.MaxRenderedContentSize() + 1
+				ctx.postProcessSize = internal.MaxRenderedContentSize() + 1 // stops the traversal, postProcess reports the error
 				return
 			}
 			if err != nil {

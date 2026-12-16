@@ -404,4 +404,10 @@ func TestPostProcessSizeLimit(t *testing.T) {
 	assert.Empty(t, out.String())
 	assert.NoError(t, postProcess(ctx, nil, strings.NewReader(`<picture><source srcset="a 1x, b 2x"></picture>`), &out))
 	assert.Contains(t, out.String(), `d/a 1x, /`)
+
+	metas := maps.Clone(numericMetas)
+	metas["externalTrackerLinkFormat"] = strings.Repeat("{index}", 30)
+	_, err := ExpandExternalTrackerLinkFormat(metas["externalTrackerLinkFormat"], "", "", "12345678901")
+	assert.ErrorIs(t, err, ErrRenderedContentTooLarge) // refused before it is expanded
+	assert.ErrorIs(t, postProcess(NewTestRenderContext(metas), []processor{issueIndexPatternProcessor}, strings.NewReader("#12345678901"), &out), ErrRenderedContentTooLarge)
 }
