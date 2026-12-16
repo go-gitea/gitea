@@ -124,7 +124,7 @@ func Migrate(ctx *context.APIContext) {
 		}
 		ep := lfs.DetermineEndpoint("", form.LFSEndpoint)
 		if ep == nil {
-			ctx.APIErrorInternal(errors.New("the LFS endpoint is not valid"))
+			ctx.APIError(http.StatusUnprocessableEntity, "The LFS endpoint is not valid.")
 			return
 		}
 		err = migrations.IsMigrateURLAllowed(ep.String(), ctx.Doer)

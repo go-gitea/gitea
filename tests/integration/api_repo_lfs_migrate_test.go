@@ -43,15 +43,21 @@ func TestAPIRepoLFSMigrateLocal(t *testing.T) {
 	ok, _ = store.Verify(lfs.Pointer{Oid: "d6f175817f886ec6fbbc1515326465fa96c3bfd54a4ea06cfd6dbbd8340e0152", Size: 6})
 	assert.True(t, ok)
 
-	// without the local import permission the answer must not tell whether the path exists
+	opts := &api.MigrateRepoOptions{
+		CloneAddr:   "https://8.8.8.8/owner/repo.git",
+		RepoName:    "lfs-test-endpoint",
+		LFS:         true,
+		LFSEndpoint: "./objects",
+	}
+	req = NewRequestWithJSON(t, "POST", "/api/v1/repos/migrate", opts).AddTokenAuth(token)
+	resp = MakeRequest(t, req, http.StatusUnprocessableEntity)
+	assert.Equal(t, "The LFS endpoint is not valid.", DecodeJSON(t, resp, &api.APIError{}).Message)
+
 	token = getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
-	for _, endpoint := range []string{setting.RepoRootPath, "/does/not/exist"} {
-		req = NewRequestWithJSON(t, "POST", "/api/v1/repos/migrate", &api.MigrateRepoOptions{
-			CloneAddr:   "https://8.8.8.8/owner/repo.git",
-			RepoName:    "lfs-test-endpoint",
-			LFS:         true,
-			LFSEndpoint: endpoint,
-		}).AddTokenAuth(token)
-		MakeRequest(t, req, http.StatusUnprocessableEntity)
+	for _, endpoint := range []string{setting.RepoRootPath, "/does/not/exist", "/x://.." + setting.RepoRootPath} {
+		opts.LFSEndpoint = endpoint
+		req = NewRequestWithJSON(t, "POST", "/api/v1/repos/migrate", opts).AddTokenAuth(token)
+		resp = MakeRequest(t, req, http.StatusUnprocessableEntity)
+		assert.Equal(t, "You are not allowed to import local repositories.", DecodeJSON(t, resp, &api.APIError{}).Message)
 	}
 }

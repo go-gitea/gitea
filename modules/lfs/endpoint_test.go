@@ -82,7 +82,6 @@ func TestDetermineEndpoint(t *testing.T) {
 			lfsurl:   "ssh://git@gitlfs.com/owner/repo.git/info/lfs",
 			expected: str2url("https://gitlfs.com/owner/repo.git/info/lfs"),
 		},
-		// case 10
 		{
 			cloneurl: "https:/git.com/repo",
 			lfsurl:   "",

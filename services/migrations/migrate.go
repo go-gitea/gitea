@@ -84,7 +84,7 @@ func IsMigrateURLAllowed(remoteURL string, doer *user_model.User) error {
 		return &git.ErrInvalidCloneAddr{Host: u.Host, IsProtocolInvalid: true, IsPermissionDenied: true, IsURLError: true}
 	}
 
-	if u.Host == "" { // "http:/path" has no host, the git URL parser reads it as a local path
+	if u.Hostname() == "" { // "http:/path" has no host, the git URL parser reads it as a local path
 		return &git.ErrInvalidCloneAddr{Host: remoteURL, IsURLError: true}
 	}
 
@@ -96,7 +96,9 @@ func IsMigrateURLAllowed(remoteURL string, doer *user_model.User) error {
 
 // IsLocalLFSEndpointAllowed must be called before a local LFS endpoint is resolved, resolving reveals whether the path exists
 func IsLocalLFSEndpointAllowed(lfsEndpoint string, doer *user_model.User) error {
-	if u, err := giturl.ParseGitURL(lfsEndpoint); err == nil && u.URL.Scheme == "file" && !doer.CanImportLocal() {
+	u, err := giturl.ParseGitURL(lfsEndpoint)
+	isLocal := strings.HasPrefix(lfsEndpoint, "/") || err == nil && u.URL.Scheme == "file" // the two forms lfs.DetermineEndpoint takes as a local path
+	if isLocal && !doer.CanImportLocal() {
 		return &git.ErrInvalidCloneAddr{Host: "<LOCAL_FILESYSTEM>", IsPermissionDenied: true, LocalPath: true}
 	}
 	return nil

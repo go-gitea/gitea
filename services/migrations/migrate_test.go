@@ -58,6 +58,7 @@ func TestMigrateWhiteBlocklist(t *testing.T) {
 	assert.Error(t, IsMigrateURLAllowed("https://8.8.4.4/go-gitea/gitea.git", nonAdminUser))
 	assert.Error(t, IsMigrateURLAllowed("https://[64:ff9b::a9fe:a9fe]/go-gitea/gitea.git", nonAdminUser))
 	assert.Error(t, IsMigrateURLAllowed("https:/8.8.8.8/go-gitea/gitea.git", nonAdminUser))
+	assert.Error(t, IsMigrateURLAllowed("https://:443/go-gitea/gitea.git", nonAdminUser))
 
 	old := setting.ImportLocalPaths
 	setting.ImportLocalPaths = false
