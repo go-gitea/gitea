@@ -106,7 +106,10 @@
 						<tr>
 							<td>{{.ID}}</td>
 							<td>
-								<a href="{{.HomeLink}}">{{.Name}}</a>
+								<span class="username-display">
+									<a href="{{.HomeLink}}">{{.Name}}</a>
+									{{if .FullName}}<span class="username-fullname">({{.FullName}})</span>{{end}}
+								</span>
 								{{if .IsAdmin}}
 									<span class="ui basic label tw-py-0 tw-align-baseline">{{ctx.Locale.Tr "admin.users.admin"}}</span>
 								{{else if eq 2 .Type}}{{/* Reserved user */}}

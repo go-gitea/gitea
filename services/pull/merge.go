@@ -374,8 +374,6 @@ func markAsMergedPostProcess(ctx context.Context, prID int64, doer *user_model.U
 		notify_service.MergePullRequest(ctx, doer, pr)
 	}
 
-	// Reset cached commit count
-	git.RemoveCommitsCountCache(pr.Issue.Repo, git.RefNameFromBranch(pr.BaseBranch))
 	return handleCloseCrossReferences(ctx, pr, doer)
 }
 
@@ -417,7 +415,7 @@ type mergeAndPushOptions struct {
 
 // doMergeAndPush performs the merge operation without changing any pull information in database and pushes it up to the base repository
 func doMergeAndPush(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, mergeStyle repo_model.MergeStyle, message string, opts mergeAndPushOptions) (string, error) { //nolint:unparam // non-error result is never used
-	if git.DefaultFeatures().SupportGitMergeTree && (mergeStyle == repo_model.MergeStyleMerge || mergeStyle == repo_model.MergeStyleSquash) {
+	if mergeStyle == repo_model.MergeStyleMerge || mergeStyle == repo_model.MergeStyleSquash {
 		return doMergeTreeAndPush(ctx, pr, doer, mergeStyle, message, opts)
 	}
 
@@ -529,8 +527,9 @@ func pushMergeCommit(ctx context.Context, pr *issues_model.PullRequest, doer *us
 	// This cause an api call to "/api/internal/hook/post-receive/...",
 	// If it's merge, all db transaction and operations should be there but not here to prevent deadlock.
 	if err := git.PushManaged(ctx, fromRepo, pr.BaseRepo, git.PushOptions{
-		Branch: mergeCommitID + ":" + git.BranchPrefix + pr.BaseBranch,
-		Env:    repo_module.FullPushingEnvironment(headUser, doer, pr.BaseRepo, pr.BaseRepo.Name, pr.ID, pr.Index),
+		FromCommit: mergeCommitID,
+		ToRefName:  git.BranchPrefix + pr.BaseBranch,
+		Env:        repo_module.FullPushingEnvironment(headUser, doer, pr.BaseRepo, pr.BaseRepo.Name, pr.ID, pr.Index),
 	}); err != nil {
 		return "", err
 	}

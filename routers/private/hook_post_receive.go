@@ -171,7 +171,7 @@ func hookPostReceiveRespondWithTrailer(ctx *gitea_context.PrivateContext, opts *
 		newCommitID := opts.NewCommitIDs[i]
 
 		// If we've pushed a branch (and not deleted it)
-		if !git.IsEmptyCommitID(newCommitID) && refFullName.IsBranch() {
+		if !git.IsEmptyObjectID(newCommitID) && refFullName.IsBranch() {
 			branch := refFullName.BranchName()
 
 			if branch == baseRepo.DefaultBranch && !repo.IsFork {
