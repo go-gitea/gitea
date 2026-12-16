@@ -9676,7 +9676,7 @@
             "x-go-name": "Mergeable"
           },
           "mergeable_state": {
-            "description": "Only returned for a single pull request",
+            "description": "Whether the pull request can be merged now, omitted in lists",
             "enum": [
               "clean",
               "dirty",

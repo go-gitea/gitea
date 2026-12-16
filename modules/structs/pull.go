@@ -63,7 +63,7 @@ type PullRequest struct {
 
 	// False for conflicts, drafts and pending or failed checks, see mergeable_state
 	Mergeable bool `json:"mergeable"`
-	// Only returned for a single pull request
+	// Whether the pull request can be merged now, omitted in lists
 	// enum: ["clean","dirty","blocked","unknown"]
 	MergeableState string `json:"mergeable_state,omitempty"`
 	// The scheduled auto merge, null if the pull request is not scheduled to auto merge
