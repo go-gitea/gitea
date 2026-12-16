@@ -73,6 +73,9 @@ type (
 // GetDiscordHook returns discord metadata
 func GetDiscordHook(w *webhook_model.Webhook) *DiscordMeta {
 	s := &DiscordMeta{}
+	if w.Meta == "" { // hooks created through the API used to have no meta
+		return s
+	}
 	if err := json.Unmarshal([]byte(w.Meta), s); err != nil {
 		log.Error("webhook.GetDiscordHook(%d): %v", w.ID, err)
 	}

@@ -306,6 +306,17 @@ func addHook(ctx *context.APIContext, form *api.CreateHookOption, ownerID, repoI
 		}
 		w.Meta = string(meta)
 	}
+	if w.Type == webhook_module.DISCORD {
+		meta, err := json.Marshal(&webhook_service.DiscordMeta{
+			Username: form.Config["username"],
+			IconURL:  form.Config["icon_url"],
+		})
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return nil, false
+		}
+		w.Meta = string(meta)
+	}
 
 	if err := w.UpdateEvent(); err != nil {
 		ctx.APIErrorInternal(err)
@@ -420,6 +431,21 @@ func editHook(ctx *context.APIContext, form *api.EditHookOption, w *webhook.Webh
 				}
 				w.Meta = string(meta)
 			}
+		}
+		if w.Type == webhook_module.DISCORD {
+			meta := webhook_service.GetDiscordHook(w)
+			if username, ok := form.Config["username"]; ok {
+				meta.Username = username
+			}
+			if iconURL, ok := form.Config["icon_url"]; ok {
+				meta.IconURL = iconURL
+			}
+			m, err := json.Marshal(meta)
+			if err != nil {
+				ctx.APIErrorInternal(err)
+				return false
+			}
+			w.Meta = string(m)
 		}
 	}
 

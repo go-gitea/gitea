@@ -107,6 +107,22 @@ func TestAPICreateHook(t *testing.T) {
 		BranchFilter: longFilter,
 	}).AddTokenAuth(token), http.StatusUnprocessableEntity)
 	MakeRequest(t, NewRequestWithJSON(t, "PATCH", hookURL, api.EditHookOption{BranchFilter: &longFilter}).AddTokenAuth(token), http.StatusUnprocessableEntity)
+
+	discordResp := MakeRequest(t, NewRequestWithJSON(t, "POST", hooksURL, api.CreateHookOption{
+		Type:   "discord",
+		Config: api.CreateHookOptionConfig{"content_type": "json", "url": "http://example.com/", "username": "bot", "icon_url": "http://example.com/a.png"},
+	}).AddTokenAuth(token), http.StatusCreated)
+	discord := DecodeJSON(t, discordResp, &api.Hook{})
+	assert.Equal(t, "bot", discord.Config["username"])
+	assert.Equal(t, "http://example.com/a.png", discord.Config["icon_url"])
+	assert.JSONEq(t, `{"username":"bot","icon_url":"http://example.com/a.png"}`, unittest.AssertExistsAndLoadBean(t, &webhook_model.Webhook{ID: discord.ID}).Meta)
+
+	discordResp = MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("%s/%d", hooksURL, discord.ID), api.EditHookOption{
+		Config: map[string]string{"icon_url": "http://example.com/b.png"},
+	}).AddTokenAuth(token), http.StatusOK)
+	discord = DecodeJSON(t, discordResp, &api.Hook{})
+	assert.Equal(t, "bot", discord.Config["username"])
+	assert.Equal(t, "http://example.com/b.png", discord.Config["icon_url"])
 }
 
 func TestAPIListAndGetHookDeliveries(t *testing.T) {
