@@ -496,12 +496,22 @@ func teamAccessPrivileged(ctx *context.APIContext) (orgID int64, privileged, ok 
 		ctx.APIErrorInternal(errors.New("teamAccess: unprepared context"))
 		return 0, false, false
 	}
-	privileged, err := ctx.Org.Team.IsMemberOrOrgOwner(ctx, ctx.Doer)
+
+	orgID = ctx.Org.Team.OrgID
+	isOwner, err := organization.IsOrganizationOwner(ctx, orgID, ctx.Doer.ID)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return 0, false, false
+	} else if isOwner {
+		return orgID, true, true
+	}
+
+	isTeamMember, err := organization.IsTeamMember(ctx, orgID, ctx.Org.Team.ID, ctx.Doer.ID)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return 0, false, false
 	}
-	return ctx.Org.Team.OrgID, privileged, true
+	return orgID, isTeamMember, true
 }
 
 func denyNonTeamMember(ctx *context.APIContext, orgID int64) {
@@ -725,10 +735,28 @@ func mustAllowPulls(ctx *context.APIContext) {
 }
 
 func mustEnableIssuesOrPulls(ctx *context.APIContext) {
-	if ctx.Repo.Repository.CanEnablePulls() {
-		mustEnableUnit(unit.TypeIssues, unit.TypePullRequests)(ctx)
-	} else {
-		mustEnableUnit(unit.TypeIssues)(ctx)
+	if !ctx.Repo.Permission.CanRead(unit.TypeIssues) &&
+		!(ctx.Repo.Repository.CanEnablePulls() && ctx.Repo.Permission.CanRead(unit.TypePullRequests)) {
+		if ctx.Repo.Repository.CanEnablePulls() && log.IsTrace() {
+			if ctx.IsSigned {
+				log.Trace("Permission Denied: User %-v cannot read %-v and %-v in Repo %-v\n"+
+					"User in Repo has Permissions: %-+v",
+					ctx.Doer,
+					unit.TypeIssues,
+					unit.TypePullRequests,
+					ctx.Repo.Repository,
+					ctx.Repo.Permission)
+			} else {
+				log.Trace("Permission Denied: Anonymous user cannot read %-v and %-v in Repo %-v\n"+
+					"Anonymous user in Repo has Permissions: %-+v",
+					unit.TypeIssues,
+					unit.TypePullRequests,
+					ctx.Repo.Repository,
+					ctx.Repo.Permission)
+			}
+		}
+		ctx.APIErrorNotFound()
+		return
 	}
 }
 

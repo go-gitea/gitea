@@ -30,7 +30,8 @@ func TestAPIRepoTeams(t *testing.T) {
 	session := loginUser(t, user.Name)
 	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
 
-	ownerToken := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
+	// ListTeams
+	ownerToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository)
 	req := NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams", publicOrgRepo.FullName())).
 		AddTokenAuth(ownerToken)
 	res := MakeRequest(t, req, http.StatusOK)
@@ -40,6 +41,7 @@ func TestAPIRepoTeams(t *testing.T) {
 	if assert.Len(t, teams, 2) {
 		assert.Equal(t, "Owners", teams[0].Name)
 		assert.True(t, teams[0].CanCreateOrgRepo)
+		assert.Equal(t, []string{"repo.issues"}, teams[1].Units) // legacy dirty data, although the team.authorize is "owner", the units are also responded
 		assert.Equal(t, api.AccessLevelNameOwner, teams[0].Permission)
 
 		assert.Equal(t, "test_team", teams[1].Name)
@@ -48,6 +50,7 @@ func TestAPIRepoTeams(t *testing.T) {
 		assert.Equal(t, api.AccessLevelNameWrite, teams[1].Permission) // legacy dirty data, although the team.authorize is "write", the units are also responded
 	}
 
+	// IsTeam
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "Test_Team")).
 		AddTokenAuth(ownerToken)
 	res = MakeRequest(t, req, http.StatusOK)
@@ -57,10 +60,23 @@ func TestAPIRepoTeams(t *testing.T) {
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "NonExistingTeam")).
 		AddTokenAuth(token)
 	notFound := MakeRequest(t, req, http.StatusNotFound)
-	resp := MakeRequest(t, NewRequestf(t, "GET", "/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "Test_Team").AddTokenAuth(token), http.StatusNotFound)
-	assert.Equal(t, notFound.Body.String(), resp.Body.String())
-	resp = MakeRequest(t, NewRequestf(t, "GET", "/api/v1/repos/%s/teams", publicOrgRepo.FullName()).AddTokenAuth(token), http.StatusOK)
-	assert.Empty(t, DecodeJSON(t, resp, []*api.Team{}))
+
+	// user4 is no repository admin and can't see the private teams: they are hidden like a team that doesn't exist
+	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "Test_Team")).
+		AddTokenAuth(token)
+	res = MakeRequest(t, req, http.StatusNotFound)
+	assert.Equal(t, notFound.Body.String(), res.Body.String())
+	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams", publicOrgRepo.FullName())).
+		AddTokenAuth(token)
+	assert.Empty(t, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []*api.Team{}))
+
+	// user15 is a member of test_team only
+	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams", publicOrgRepo.FullName())).
+		AddTokenAuth(getUserToken(t, "user15", auth_model.AccessTokenScopeReadRepository))
+	memberTeams := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []*api.Team{})
+	if assert.Len(t, memberTeams, 1) {
+		assert.Equal(t, "test_team", memberTeams[0].Name)
+	}
 
 	// AddTeam with user4
 	req = NewRequest(t, "PUT", fmt.Sprintf("/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "team1")).
@@ -80,13 +96,18 @@ func TestAPIRepoTeams(t *testing.T) {
 	MakeRequest(t, req, http.StatusForbidden)
 	assert.True(t, repo_service.HasRepository(t.Context(), existingTeam, publicOrgRepo.ID))
 
+	// AddTeam with user2
+	user = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	session = loginUser(t, user.Name)
+	token = getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
 	req = NewRequest(t, "PUT", fmt.Sprintf("/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "team1")).
-		AddTokenAuth(ownerToken)
+		AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusNoContent)
 	MakeRequest(t, req, http.StatusUnprocessableEntity) // test duplicate request
 
+	// DeleteTeam
 	req = NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "team1")).
-		AddTokenAuth(ownerToken)
+		AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusNoContent)
 	MakeRequest(t, req, http.StatusUnprocessableEntity) // test duplicate request
 }
