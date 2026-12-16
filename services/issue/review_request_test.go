@@ -65,9 +65,19 @@ func TestTeamReviewRequestNeedsReviewerTeam(t *testing.T) {
 	_, err := db.Exec(t.Context(), "UPDATE team SET authorize = ? WHERE id = ?", perm.AccessModeNone, 7)
 	require.NoError(t, err)
 
-	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32, IsPrivate: false})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 32})
+	require.False(t, repo.IsPrivate)
 	issuesOnlyTeam := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 7})
 	issue := &issues_model.Issue{RepoID: repo.ID, Repo: repo, PosterID: 5, IsPull: true}
 	_, err = AddTeamReviewRequests(t.Context(), issue, &user_model.User{ID: issue.PosterID}, issuesOnlyTeam)
 	assert.True(t, issues_model.IsErrNotValidReviewRequest(err))
+
+	t.Run("no team is requested when one is rejected", func(t *testing.T) {
+		pull := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 12}) // in org3/repo3, which team 7 has no access to
+		require.NoError(t, pull.LoadRepo(t.Context()))
+		reviewerTeam := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 2})
+		_, err := AddTeamReviewRequests(t.Context(), pull, &user_model.User{ID: pull.PosterID}, reviewerTeam, issuesOnlyTeam)
+		assert.True(t, issues_model.IsErrNotValidReviewRequest(err))
+		unittest.AssertNotExistsBean(t, &issues_model.Review{IssueID: pull.ID, ReviewerTeamID: reviewerTeam.ID})
+	})
 }

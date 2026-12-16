@@ -436,6 +436,16 @@ func TestAPIPullReviewRequest(t *testing.T) {
 	requestReview(http.MethodPost, repo3, pullIssue12.Index, token, &api.PullReviewRequestOptions{}, http.StatusCreated)
 
 	requestReview(http.MethodDelete, repo3, pullIssue12.Index, token, &api.PullReviewRequestOptions{}, http.StatusNoContent)
+
+	// a pull request is not created with a team that can't be requested, the second request would conflict otherwise
+	createPull := func(teamReviewers []string, expectedStatus int) {
+		req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls", repo3.OwnerName, repo3.Name), &api.CreatePullRequestOption{
+			Head: "master", Base: "test_branch", Title: "team reviewers", TeamReviewers: teamReviewers,
+		}).AddTokenAuth(token)
+		MakeRequest(t, req, expectedStatus)
+	}
+	createPull([]string{"owners", "test_team"}, http.StatusUnprocessableEntity)
+	createPull([]string{"owners"}, http.StatusCreated)
 }
 
 func TestAPIPullReviewCommentResolveEndpoints(t *testing.T) {
