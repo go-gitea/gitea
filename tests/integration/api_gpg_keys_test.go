@@ -129,6 +129,7 @@ func TestGPGKeys(t *testing.T) {
 	})
 
 	t.Run("ExternallyManaged", func(t *testing.T) {
+		t.Cleanup(func() { require.NoError(t, unittest.LoadFixtures()) })
 		source := &auth_model.Source{Type: auth_model.LDAP, Name: "GPG directory", Cfg: &ldap.Source{AttributeGPGPublicKey: "gpgPublicKey"}}
 		require.NoError(t, auth_model.CreateSource(t.Context(), source))
 		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})

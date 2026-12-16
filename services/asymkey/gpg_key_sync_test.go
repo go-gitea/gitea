@@ -56,30 +56,34 @@ func TestSynchronizeGPGKeys(t *testing.T) {
 	manualID, manual := manualEntity.PrimaryKey.KeyIdString(), armorKey(manualEntity)
 	managedEntity := newEntity("user2@example.com")
 	managedID, managed := managedEntity.PrimaryKey.KeyIdString(), armorKey(managedEntity)
+	require.NoError(t, managedEntity.AddUserId("Second UID", "", "user2-2@example.com", config))
+	withSecondUID := armorKey(managedEntity)
 	wrongEmailEntity := newEntity("user1@example.com")
+	wrongEmailID := wrongEmailEntity.PrimaryKey.KeyIdString()
 	_, err := asymkey_model.AddGPGKey(ctx, ownerID, manual, "", "")
 	require.NoError(t, err)
 	const otherID = "0000000000000042"
 	require.NoError(t, db.Insert(ctx, &asymkey_model.GPGKey{OwnerID: ownerID, LoginSourceID: otherSourceID, KeyID: otherID}))
+	require.NoError(t, db.Insert(ctx, &asymkey_model.GPGKey{OwnerID: ownerID, LoginSourceID: sourceID, KeyID: wrongEmailID}))
 
-	require.NoError(t, asymkey.SynchronizeGPGKeys(ctx, user, sourceID, []string{managed, manual, managed, armorKey(wrongEmailEntity), "invalid armor"}))
-	unittest.AssertNotExistsBean(t, &asymkey_model.GPGKey{KeyID: wrongEmailEntity.PrimaryKey.KeyIdString()})
+	require.NoError(t, asymkey.SynchronizeGPGKeys(ctx, user, sourceID, []string{withSecondUID, manual, managed, armorKey(wrongEmailEntity), "invalid armor"}))
+	unittest.AssertNotExistsBean(t, &asymkey_model.GPGKey{KeyID: wrongEmailID})
 	key := unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{KeyID: managedID, LoginSourceID: sourceID})
 	assert.False(t, key.Verified)
+	exported, err := asymkey_model.GPGKeyToEntity(ctx, key)
+	require.NoError(t, err)
+	assert.Len(t, exported.Identities, 2)
 	require.NoError(t, key.LoadSubKeys(ctx))
 	require.Len(t, key.SubsKey, 1)
 	subkeyID := key.SubsKey[0].KeyID
 
 	user.LoginSource = sourceID
-	for _, id := range []int64{key.ID, key.SubsKey[0].ID} {
-		require.ErrorIs(t, asymkey.DeleteGPGKey(ctx, user, id), asymkey.ErrGPGKeyExternallyManaged)
-	}
+	require.ErrorIs(t, asymkey.DeleteGPGKey(ctx, user, key.SubsKey[0].ID), asymkey.ErrGPGKeyExternallyManaged)
 
 	_, err = db.GetEngine(ctx).ID(key.ID).Cols("verified").Update(&asymkey_model.GPGKey{Verified: true})
 	require.NoError(t, err)
 	managedEntity.Subkeys = nil
 	require.NoError(t, managedEntity.AddSigningSubkey(config))
-	require.NoError(t, managedEntity.AddUserId("Second UID", "", "user2@example.com", config))
 	updated, newSubkeyID := armorKey(managedEntity), managedEntity.Subkeys[0].PublicKey.KeyIdString()
 	require.NoError(t, asymkey.SynchronizeGPGKeys(ctx, user, sourceID, []string{updated}))
 	otherUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
@@ -89,10 +93,11 @@ func TestSynchronizeGPGKeys(t *testing.T) {
 	assert.True(t, key.Verified)
 	unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{KeyID: newSubkeyID, PrimaryKeyID: managedID})
 	unittest.AssertNotExistsBean(t, &asymkey_model.GPGKey{KeyID: subkeyID})
-	exported, err := asymkey_model.GPGKeyToEntity(ctx, key)
-	require.NoError(t, err)
-	assert.Len(t, exported.Identities, 2)
+	assert.Len(t, key.Emails, 1)
 	require.NoError(t, asymkey.SynchronizeGPGKeys(ctx, user, sourceID, []string{updated}))
+	require.NoError(t, user_model.ActivateUserEmail(ctx, ownerID, "user2-2@example.com", true))
+	require.NoError(t, asymkey.SynchronizeGPGKeys(ctx, user, sourceID, []string{updated}))
+	assert.Len(t, unittest.AssertExistsAndLoadBean(t, &asymkey_model.GPGKey{KeyID: managedID}).Emails, 2)
 
 	require.NoError(t, asymkey.SynchronizeGPGKeys(ctx, user, sourceID, nil))
 	var events []audit_model.Event
@@ -103,12 +108,12 @@ func TestSynchronizeGPGKeys(t *testing.T) {
 			actions = append(actions, event.Action)
 		}
 	}
-	assert.Equal(t, []audit_model.Action{audit_model.UserKeyGPGAdd, audit_model.UserKeyGPGRemove, audit_model.UserKeyGPGAdd, audit_model.UserKeyGPGRemove}, actions)
+	add, remove := audit_model.UserKeyGPGAdd, audit_model.UserKeyGPGRemove
+	assert.Equal(t, []audit_model.Action{add, remove, add, remove, add, remove}, actions)
 	for _, keyID := range []string{managedID, newSubkeyID} {
 		unittest.AssertNotExistsBean(t, &asymkey_model.GPGKey{KeyID: keyID})
 	}
-	_, err = asymkey_model.GetGPGImportByKeyID(ctx, managedID)
-	assert.True(t, asymkey_model.IsErrGPGKeyImportNotExist(err))
+	unittest.AssertCount(t, &asymkey_model.GPGKeyImport{KeyID: managedID}, 0)
 	for _, keyID := range []string{manualID, otherID} {
 		unittest.AssertCount(t, &asymkey_model.GPGKey{KeyID: keyID}, 1)
 	}

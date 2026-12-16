@@ -232,15 +232,7 @@ func deleteGPGKey(ctx context.Context, keyID string) error {
 }
 
 // DeleteGPGKey deletes GPG key information in database.
-func DeleteGPGKey(ctx context.Context, doer *user_model.User, id int64) (err error) {
-	key, err := GetGPGKeyForUserByID(ctx, doer.ID, id)
-	if err != nil {
-		if IsErrGPGKeyNotExist(err) {
-			return nil
-		}
-		return fmt.Errorf("GetPublicKeyByID: %w", err)
-	}
-
+func DeleteGPGKey(ctx context.Context, key *GPGKey) error {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		return deleteGPGKey(ctx, key.KeyID)
 	})
