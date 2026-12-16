@@ -452,7 +452,7 @@ func validateName(name string) bool {
 }
 
 // PackageDeprecation is the result of parsing an npm deprecate request body.
-// Versions maps a version string to its deprecation message; an empty message
+// Versions maps a lower-case version string to its deprecation message; an empty message
 // means "undeprecate".
 type PackageDeprecation struct {
 	PackageName string
@@ -477,10 +477,14 @@ func parseUploadDeprecation(upload *packageUpload, body []byte) (*PackageDepreca
 		PackageName: upload.Name,
 		Versions:    make(map[string]string, len(raw.Versions)),
 	}
-	for version, meta := range raw.Versions {
-		if _, ok := meta["deprecated"]; ok {
-			d.Versions[strings.ToLower(version)] = upload.Versions[version].Deprecated
+	for v, meta := range upload.Versions {
+		if meta == nil {
+			continue
 		}
+		if _, ok := raw.Versions[v]["deprecated"]; !ok {
+			continue
+		}
+		d.Versions[strings.ToLower(v)] = meta.Deprecated
 	}
 	return d, nil
 }
