@@ -220,9 +220,9 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 				return
 			}
 
-			// Allow commits that only touch unprotected files
+			// Allow commits that only touch unprotected files, but not a force push since it can also rewrite other commits
 			globs := protectBranch.GetUnprotectedFilePatterns()
-			if len(globs) > 0 {
+			if len(globs) > 0 && !isForcePush {
 				unprotectedFilesOnly, err := pull_service.CheckUnprotectedFiles(ctx, gitRepo, branchName, oldCommitID, newCommitID, globs, ctx.env)
 				if err != nil {
 					ctx.PrivateInternalErrorf("Unable to check file protection for commits from %s to %s: %v", oldCommitID, newCommitID, err)
