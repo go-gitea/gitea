@@ -90,10 +90,11 @@ func RefBlame(ctx *context.Context) {
 	result, err := performBlame(ctx, bypassBlameIgnore)
 	if errors.Is(err, gocontext.DeadlineExceeded) {
 		ctx.Data["IsBlameTimeout"] = true
-		ctx.Data["UsesIgnoreRevs"] = result != nil && result.UsesIgnoreRevs
+		ctx.Data["UsesIgnoreRevs"] = result != nil && result.UsesIgnoreRevs // keeps the link to retry without the ignored revisions
 		ctx.HTML(http.StatusOK, tplName)
 		return
-	} else if err != nil {
+	}
+	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -118,23 +119,46 @@ type blameResult struct {
 	FaultyIgnoreRevsFile bool
 }
 
+// performBlame also returns the result of a failed blame, the timeout page needs its UsesIgnoreRevs
 func performBlame(ctx *context.Context, bypassBlameIgnore bool) (*blameResult, error) {
-	repo := ctx.Repo
-	for retrying := false; ; retrying = true {
-		blameReader, err := git.CreateBlameReader(ctx, repo.GetObjectFormat(), repo.Repository, repo.GitRepo, repo.Commit, repo.TreePath, bypassBlameIgnore || retrying)
-		if err != nil {
-			return nil, err
-		}
-		result := &blameResult{FaultyIgnoreRevsFile: retrying}
-		fillErr := fillBlameResult(blameReader, result)
-		closeErr := blameReader.Close()
-		if fillErr != nil {
-			closeErr = errors.Join(fillErr, closeErr)
-		}
-		if fillErr != nil || closeErr == nil || retrying || len(result.Parts) != 0 || !result.UsesIgnoreRevs || errors.Is(closeErr, gocontext.DeadlineExceeded) {
-			return util.Iif(retrying && fillErr != nil, nil, result), closeErr
-		}
+	repo := ctx.Repo.Repository
+	gitRepo := ctx.Repo.GitRepo
+	commit := ctx.Repo.Commit
+	file := ctx.Repo.TreePath
+	objectFormat := ctx.Repo.GetObjectFormat()
+
+	blameReader, err := git.CreateBlameReader(ctx, objectFormat, repo, gitRepo, commit, file, bypassBlameIgnore)
+	if err != nil {
+		return nil, err
 	}
+
+	r := &blameResult{}
+	if err := fillBlameResult(blameReader, r); err != nil {
+		return r, errors.Join(err, blameReader.Close()) // only Close reports why git stopped writing, like the timeout
+	}
+
+	err = blameReader.Close()
+	if err != nil {
+		if len(r.Parts) == 0 && r.UsesIgnoreRevs && !errors.Is(err, gocontext.DeadlineExceeded) {
+			// try again without ignored revs
+
+			blameReader, err = git.CreateBlameReader(ctx, objectFormat, repo, gitRepo, commit, file, true)
+			if err != nil {
+				return nil, err
+			}
+
+			r := &blameResult{
+				FaultyIgnoreRevsFile: true,
+			}
+			if err := fillBlameResult(blameReader, r); err != nil {
+				return r, errors.Join(err, blameReader.Close())
+			}
+
+			return r, blameReader.Close()
+		}
+		return r, err
+	}
+	return r, nil
 }
 
 func fillBlameResult(br *git.BlameReader, r *blameResult) error {
@@ -168,24 +192,26 @@ func fillBlameResult(br *git.BlameReader, r *blameResult) error {
 }
 
 func processBlameParts(ctx *context.Context, blameParts []*git.BlamePart) map[string]*gituser.UserCommit {
+	// store commit data by SHA to look up avatar info etc
 	commitNames := make(map[string]*gituser.UserCommit)
 	var commits []*git.Commit
 
 	for _, part := range blameParts {
 		if _, seen := commitNames[part.Sha]; seen {
-			continue
+			continue // blameParts can reference the same commits multiple times
 		}
+		// find the blamePart commit, to look up parent & email address for avatars
 		commit, err := ctx.Repo.GitRepo.GetCommit(ctx, part.Sha)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return nil
 		}
-		commitNames[part.Sha] = nil
+		commitNames[part.Sha] = nil // filled below
 		commits = append(commits, commit)
 	}
 
 	// populate commit email addresses to later look up avatars.
-	userCommits, err := gituser.GetUserCommitsByGitCommits(ctx, commits, ctx.Repo.RepoLink, "")
+	userCommits, err := gituser.GetUserCommitsByGitCommits(ctx, commits, ctx.Repo.RepoLink, "") // no ref: the avatars link to the user, not to a commit search
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return nil

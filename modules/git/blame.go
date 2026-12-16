@@ -176,7 +176,7 @@ func CreateBlameReader(ctx context.Context, objectFormat ObjectFormat, repo Repo
 
 	cmd.AddDynamicArguments(commit.ID.String()).AddDashesAndList(file)
 
-	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
+	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe() // after the last step that can fail, nothing closes the pipe of a command that never starts
 	rd.bufferedReader = bufio.NewReader(stdoutReader)
 	rd.cleanupFuncs = append(rd.cleanupFuncs, stdoutReaderClose)
 
