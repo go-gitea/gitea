@@ -100,6 +100,7 @@ func mailNewRelease(ctx context.Context, lang string, tos []*user_model.User, re
 		"Link":     rel.HTMLURL(),
 	}
 
+	subject = renderMailSubject(tplNewReleaseMail, mailMeta, subject)
 	var mailBody bytes.Buffer
 
 	if err := LoadedTemplates().BodyTemplates.ExecuteTemplate(&mailBody, string(tplNewReleaseMail), mailMeta); err != nil {

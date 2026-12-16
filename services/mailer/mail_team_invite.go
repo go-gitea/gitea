@@ -61,6 +61,7 @@ func MailTeamInvite(ctx context.Context, inviter *user_model.User, team *org_mod
 		"InviteURL":    inviteURL,
 	}
 
+	subject = renderMailSubject(tplTeamInviteMail, mailMeta, subject)
 	var mailBody bytes.Buffer
 	if err := LoadedTemplates().BodyTemplates.ExecuteTemplate(&mailBody, string(tplTeamInviteMail), mailMeta); err != nil {
 		log.Error("ExecuteTemplate [%s]: %v", string(tplTeamInviteMail)+"/body", err)

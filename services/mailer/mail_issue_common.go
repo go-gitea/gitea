@@ -20,8 +20,8 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/templates"
 	"gitea.dev/modules/translation"
-	"gitea.dev/modules/util"
 	incoming_payload "gitea.dev/services/mailer/incoming/payload"
 	sender_service "gitea.dev/services/mailer/sender"
 	"gitea.dev/services/mailer/token"
@@ -122,16 +122,7 @@ func composeIssueCommentMessages(ctx context.Context, comment *mailComment, lang
 		"CanReply":        setting.IncomingEmail.Enabled && commentType != issues_model.CommentTypePullRequestPush,
 	}
 
-	var mailSubject bytes.Buffer
-	if err := LoadedTemplates().SubjectTemplates.ExecuteTemplate(&mailSubject, tplName, mailMeta); err == nil {
-		subject = sanitizeSubject(mailSubject.String())
-		subject = util.IfZero(subject, fallback)
-	} else {
-		log.Error("ExecuteTemplate [%s]: %v", tplName+"/subject", err)
-	}
-
-	subject = emoji.ReplaceAliases(subject)
-
+	subject = emoji.ReplaceAliases(renderMailSubject(templates.TplName(tplName), mailMeta, fallback))
 	mailMeta["Subject"] = subject
 
 	var mailBody bytes.Buffer

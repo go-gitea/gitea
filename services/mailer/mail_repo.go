@@ -84,6 +84,7 @@ func sendRepoTransferNotifyMailPerLang(lang string, newOwner, doer *user_model.U
 		"Destination": destination,
 	}
 
+	subject = renderMailSubject(mailRepoTransferNotify, data, subject)
 	if err := LoadedTemplates().BodyTemplates.ExecuteTemplate(&content, string(mailRepoTransferNotify), data); err != nil {
 		return err
 	}
@@ -115,6 +116,7 @@ func SendCollaboratorMail(u, doer *user_model.User, repo *repo_model.Repository)
 		"Language": locale.Language(),
 	}
 
+	subject = renderMailSubject(mailNotifyCollaborator, data, subject)
 	var content bytes.Buffer
 
 	if err := LoadedTemplates().BodyTemplates.ExecuteTemplate(&content, string(mailNotifyCollaborator), data); err != nil {
