@@ -706,6 +706,18 @@ func AccessibleRepositoryCondition(user *user_model.User, unitType unit.Type) bu
 	return cond.And(DoerTokenRepoCond(user), unitCond)
 }
 
+// UnitReadableRepositoryCondition extends AccessibleRepositoryCondition with the repositories
+// whose unit has public access (see RepoUnit.EveryoneAccessMode and AnonymousAccessMode).
+func UnitReadableRepositoryCondition(user *user_model.User, unitType unit.Type) builder.Cond {
+	cond := AccessibleRepositoryCondition(user, unitType)
+	if user == nil || user.ID <= 0 || setting.Repository.ForcePrivate || unitType.UnitGlobalDisabled() {
+		return cond
+	}
+	return cond.Or(builder.In("`repository`.id", builder.Select("repo_id").From("repo_unit").Where(builder.Eq{"repo_unit.type": unitType}.And(
+		builder.Gte{"repo_unit.everyone_access_mode": int(perm.AccessModeRead)}.Or(builder.Gte{"repo_unit.anonymous_access_mode": int(perm.AccessModeRead)}),
+	))).And(DoerTokenRepoCond(user)))
+}
+
 // SearchRepositoryByName takes keyword and part of repository name to search,
 // it returns results in given range and number of total results.
 func SearchRepositoryByName(ctx context.Context, opts SearchRepoOptions) (RepositoryList, int64, error) {

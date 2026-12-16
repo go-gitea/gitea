@@ -4,9 +4,12 @@
 package lfs
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	deploykey_model "gitea.dev/models/deploykey"
 	perm_model "gitea.dev/models/perm"
@@ -52,13 +55,13 @@ func TestAuthenticate(t *testing.T) {
 	t.Run("authenticate", func(t *testing.T) {
 		const prefixBearer = "Bearer "
 		token := getUserToken("download", 2, repo1, "")
-		assert.False(t, authenticate(ctx, repo1, "", true, false))
-		assert.True(t, authenticate(ctx, repo1, "", false, false))
+		assert.False(t, authenticate(ctx, repo1, "", true, perm_model.AccessModeRead))
+		assert.True(t, authenticate(ctx, repo1, "", false, perm_model.AccessModeRead))
 		restoreStrict := test.MockVariableValue(&setting.Service.RequireSignInViewStrict, true)
-		assert.False(t, authenticate(ctx, repo1, "", false, false))
+		assert.False(t, authenticate(ctx, repo1, "", false, perm_model.AccessModeRead))
 		restoreStrict()
-		assert.False(t, authenticate(ctx, repo1, prefixBearer+"invalid", true, false))
-		assert.True(t, authenticate(ctx, repo1, prefixBearer+token, true, false))
+		assert.False(t, authenticate(ctx, repo1, prefixBearer+"invalid", true, perm_model.AccessModeRead))
+		assert.True(t, authenticate(ctx, repo1, prefixBearer+token, true, perm_model.AccessModeRead))
 	})
 
 	handleLFSTokenTestPerm := func(op string, userID int64, repo *repo_model.Repository, accessMode perm_model.AccessMode) error {
@@ -118,5 +121,37 @@ func TestAuthenticate(t *testing.T) {
 
 		_, err = handleLFSToken(ctx, getUserToken("upload", doer.ID, repo1, doer.ExtDoerData.EncodeToString()), repo1, perm_model.AccessModeWrite)
 		assert.ErrorContains(t, err, "no permission to access the repository")
+	})
+
+	t.Run("getAuthenticatedRepository answers a hidden repository like a missing one", func(t *testing.T) {
+		repo2 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2, IsPrivate: true})
+		request := func(doer *user_model.User, repoName string, accessMode perm_model.AccessMode) *httptest.ResponseRecorder {
+			ctx, resp := contexttest.MockContext(t, "/")
+			ctx.Doer, ctx.IsSigned = doer, doer != nil
+			rc := &requestContext{User: "user2", Repo: repoName}
+			assert.Nil(t, getAuthenticatedRepository(ctx, rc, false, accessMode, auth_model.GetScopeLevelFromAccessMode(accessMode)))
+			return resp
+		}
+		assertSameAnswer := func(doer *user_model.User, accessMode perm_model.AccessMode, status int) {
+			hidden, missing := request(doer, repo2.Name, accessMode), request(doer, "no-such-repo", accessMode)
+			assert.Equal(t, status, hidden.Code)
+			assert.Equal(t, missing.Code, hidden.Code)
+			assert.Equal(t, missing.Header(), hidden.Header())
+			assert.Equal(t, missing.Body.String(), hidden.Body.String())
+		}
+
+		user4 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+		// the owner of repo2, but the token has no repository scope
+		user2NoRepoScope := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		user2NoRepoScope.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, auth_model.AccessTokenScopeReadUser)
+		for _, accessMode := range []perm_model.AccessMode{perm_model.AccessModeRead, perm_model.AccessModeWrite} {
+			assertSameAnswer(nil, accessMode, http.StatusUnauthorized)
+			assertSameAnswer(user4, accessMode, http.StatusNotFound)
+			assertSameAnswer(user2NoRepoScope, accessMode, http.StatusForbidden)
+		}
+		assert.Equal(t, `Basic realm="gitea-lfs"`, request(nil, repo2.Name, perm_model.AccessModeRead).Header().Get("WWW-Authenticate"))
+
+		// a reader is told that write access is missing
+		assert.Equal(t, http.StatusForbidden, request(user4, repo1.Name, perm_model.AccessModeWrite).Code)
 	})
 }
