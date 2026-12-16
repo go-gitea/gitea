@@ -22,8 +22,10 @@ import (
 	"gitea.dev/modules/actions"
 	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/base"
+	"gitea.dev/modules/cache"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
@@ -100,28 +102,23 @@ func List(ctx *context.Context) {
 
 	data := prepareWorkflowList(ctx, ctx.FormString("workflow"))
 	if data.partialRefresh {
-		// TODO: at the moment, the "partial refresh" depends on some heavy git&db operations (especially finding & parsing the workflow files)
-		// If it becomes a real problem in the future, maybe some "caches" can be used to optimize.
+		workflows, err := loadRunListWorkflows(ctx, commit)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["CurWorkflowIsReusable"] = data.scopedWorkflowSourceRepoID == 0 && workflows.Reusable.Contains(data.workflowID)
 		if !data.preparePartialRefreshRuns(ctx) {
 			return
 		}
-		// a refresh only needs the selected workflow and its runs' workflows, so skip parsing the others
-		neededWorkflowIDs := container.SetOf(data.workflowID)
-		for _, run := range data.ActionRuns {
-			neededWorkflowIDs.Add(run.WorkflowID)
-		}
-		workflows, _ := prepareWorkflowTemplate(ctx, commit, neededWorkflowIDs)
-		if ctx.Written() {
-			return
-		}
-		if !data.prepareCommon(ctx, workflows) {
+		if !data.prepareCommon(ctx, workflows.Names) {
 			return
 		}
 		ctx.HTML(http.StatusOK, "repo/actions/runs_list")
 		return
 	}
 
-	workflows, curWorkflowID := prepareWorkflowTemplate(ctx, commit, nil)
+	workflows, curWorkflowID := prepareWorkflowTemplate(ctx, commit)
 	if ctx.Written() {
 		return
 	}
@@ -142,7 +139,7 @@ func List(ctx *context.Context) {
 	if !data.prepareFullPageRuns(ctx, otherWorkflows) {
 		return
 	}
-	if !data.prepareCommon(ctx, workflows) {
+	if !data.prepareCommon(ctx, newRunListWorkflows(workflows).Names) {
 		return
 	}
 	if !data.prepareFullPageTemplate(ctx) {
@@ -202,7 +199,7 @@ func WorkflowDispatchInputs(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	workflows, curWorkflowID := prepareWorkflowTemplate(ctx, commit, nil)
+	workflows, curWorkflowID := prepareWorkflowTemplate(ctx, commit)
 	if ctx.Written() {
 		return
 	}
@@ -213,26 +210,53 @@ func WorkflowDispatchInputs(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplDispatchInputsActions)
 }
 
-// prepareWorkflowTemplate parses only the workflows in onlyWorkflowIDs, or all of them if it is nil.
-func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit, onlyWorkflowIDs container.Set[string]) (workflows []WorkflowInfo, curWorkflowID string) {
-	curWorkflowID = ctx.FormString("workflow")
+// runListWorkflows is what the run list needs from the workflow files, keyed by file name
+type runListWorkflows struct {
+	Names    map[string]string
+	Reusable container.Set[string]
+}
 
+func newRunListWorkflows(workflows []WorkflowInfo) *runListWorkflows {
+	r := &runListWorkflows{Names: make(map[string]string, len(workflows)), Reusable: container.Set[string]{}}
+	for _, w := range workflows {
+		r.Names[w.EntryName] = w.DisplayName()
+		if w.Reusable {
+			r.Reusable.Add(w.EntryName)
+		}
+	}
+	return r
+}
+
+// loadRunListWorkflows is cached by commit because the run list refresh polls every few seconds
+func loadRunListWorkflows(ctx *context.Context, commit *git.Commit) (*runListWorkflows, error) {
+	cacheKey := cache.SafeCacheKey("actions-run-list-workflows:"+ctx.Repo.Repository.GitRepoManagedID(), commit.ID.String())
+	s, err := cache.GetString(cacheKey, func() (string, error) {
+		workflows, err := parseWorkflows(ctx, commit)
+		if err != nil {
+			return "", err
+		}
+		b, err := json.Marshal(newRunListWorkflows(workflows))
+		return string(b), err
+	})
+	if err != nil {
+		return nil, err
+	}
+	r := &runListWorkflows{}
+	return r, json.Unmarshal([]byte(s), r)
+}
+
+func parseWorkflows(ctx *context.Context, commit *git.Commit) ([]WorkflowInfo, error) {
 	_, entries, err := actions.ListWorkflows(ctx, ctx.Repo.GitRepo, commit)
 	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return nil, ""
+		return nil, err
 	}
 
-	workflows = make([]WorkflowInfo, 0, len(entries))
+	workflows := make([]WorkflowInfo, 0, len(entries))
 	for _, entry := range entries {
-		if onlyWorkflowIDs != nil && !onlyWorkflowIDs.Contains(entry.Name()) {
-			continue
-		}
 		workflow := WorkflowInfo{EntryName: entry.Name()}
 		content, err := actions.GetContentFromEntry(ctx, ctx.Repo.GitRepo, entry)
 		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return nil, ""
+			return nil, err
 		}
 		wf, err := jobparser.ReadWorkflow(content)
 		if err != nil {
@@ -257,6 +281,17 @@ func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit, onlyWorkf
 			}
 		}
 		workflows = append(workflows, workflow)
+	}
+	return workflows, nil
+}
+
+func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflows []WorkflowInfo, curWorkflowID string) {
+	curWorkflowID = ctx.FormString("workflow")
+
+	workflows, err := parseWorkflows(ctx, commit)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return nil, ""
 	}
 
 	reusableWorkflows := slices.DeleteFunc(slices.Clone(workflows), func(w WorkflowInfo) bool { return !w.Reusable })
@@ -618,16 +653,9 @@ func (data *actionRunListData) fillRefreshMeta(ctx *context.Context) bool {
 	return true
 }
 
-func (data *actionRunListData) fillWorkflowNames(workflows []WorkflowInfo) bool {
-	data.WorkflowNames = make(map[string]string, len(workflows))
-	data.workflowDisplayName = data.workflowID
-	for _, wf := range workflows {
-		displayName := wf.DisplayName()
-		data.WorkflowNames[wf.EntryName] = displayName
-		if wf.EntryName == data.workflowID {
-			data.workflowDisplayName = displayName
-		}
-	}
+func (data *actionRunListData) fillWorkflowNames(workflowNames map[string]string) bool {
+	data.WorkflowNames = workflowNames
+	data.workflowDisplayName = util.IfZero(workflowNames[data.workflowID], data.workflowID)
 	return true
 }
 
@@ -665,7 +693,7 @@ func (data *actionRunListData) preparePartialRefreshRuns(ctx *context.Context) b
 	return true
 }
 
-func (data *actionRunListData) prepareCommon(ctx *context.Context, workflows []WorkflowInfo) bool {
+func (data *actionRunListData) prepareCommon(ctx *context.Context, workflowNames map[string]string) bool {
 	for _, run := range data.ActionRuns {
 		run.Repo = ctx.Repo.Repository
 	}
@@ -684,7 +712,7 @@ func (data *actionRunListData) prepareCommon(ctx *context.Context, workflows []W
 	if !data.fillRefreshMeta(ctx) {
 		return false
 	}
-	if !data.fillWorkflowNames(workflows) {
+	if !data.fillWorkflowNames(workflowNames) {
 		return false
 	}
 	ctx.Data["ActionRunListData"] = data

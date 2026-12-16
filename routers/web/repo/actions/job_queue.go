@@ -37,7 +37,7 @@ func prepareActionsSidebar(ctx *context.Context) {
 		return
 	}
 
-	workflows, _ := prepareWorkflowTemplate(ctx, commit, nil)
+	workflows, _ := prepareWorkflowTemplate(ctx, commit)
 	if ctx.Written() {
 		return
 	}

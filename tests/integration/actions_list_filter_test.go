@@ -67,19 +67,15 @@ func TestActionsListFilters(t *testing.T) {
 	})
 
 	t.Run("PartialRefreshWorkflowNames", func(t *testing.T) {
-		job := "jobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n"
-		testCreateFileInBranch(t, user5, repo, createFileInBranchOptions{}, map[string]string{
-			".gitea/workflows/artifact.yaml": "name: Artifact\non: workflow_dispatch\n" + job,
-			".gitea/workflows/test.yaml":     "name: Invalid\non: workflow_dispatch\n" + job + "    needs: missing\n",
-		})
-		runNames := func(link string) []string {
+		runName := func(link string) string {
 			htmlDoc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body)
-			return []string{
-				htmlDoc.doc.Find("#action-run-item-791 .item-body b").Text(),
-				htmlDoc.doc.Find("#action-run-item-793 .item-body b").Text(),
-			}
+			return htmlDoc.doc.Find("#action-run-item-791 .item-body b").Text()
 		}
-		assert.Equal(t, []string{"Artifact #187", "test.yaml #189"}, runNames(actionsURL))
-		assert.Equal(t, []string{"Artifact #187", "test.yaml #189"}, runNames(actionsURL+"?run_ids=791,793"))
+		for _, name := range []string{"Artifact", "Renamed"} {
+			content := "name: " + name + "\non: workflow_dispatch\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n"
+			require.NoError(t, createOrReplaceFileInBranch(user5, repo, ".gitea/workflows/artifact.yaml", repo.DefaultBranch, content))
+			assert.Equal(t, name+" #187", runName(actionsURL))
+			assert.Equal(t, name+" #187", runName(actionsURL+"?run_ids=791"))
+		}
 	})
 }
