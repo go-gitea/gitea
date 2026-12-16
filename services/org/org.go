@@ -10,6 +10,7 @@ import (
 	actions_model "gitea.dev/models/actions"
 	activities_model "gitea.dev/models/activities"
 	audit_model "gitea.dev/models/audit"
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	org_model "gitea.dev/models/organization"
@@ -55,6 +56,10 @@ func deleteOrganization(ctx context.Context, org *org_model.Organization) error 
 		return fmt.Errorf("DeleteBeans: %w", err)
 	}
 	if err := actions_model.DeleteRunnerGroupsByOwner(ctx, org.ID); err != nil {
+		return err
+	}
+
+	if err := auth_model.DeleteOAuth2RelictsByUserID(ctx, org.ID); err != nil {
 		return err
 	}
 

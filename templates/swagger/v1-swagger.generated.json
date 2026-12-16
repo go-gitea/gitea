@@ -10678,13 +10678,13 @@
           },
           {
             "type": "boolean",
-            "description": "show all directories and files, limited to 100,000 entries or 7 MiB like on GitHub, 'truncated' is true beyond that",
+            "description": "list files and directories recursively, limited to 100,000 entries or 7 MiB of git ls-tree output before pagination. Fetch omitted subtrees separately.",
             "name": "recursive",
             "in": "query"
           },
           {
             "type": "integer",
-            "description": "page number; the 'truncated' field in the response will be true if there are still more items after this page, false if the last page",
+            "description": "page number, starting at 1. An empty page ends pagination.",
             "name": "page",
             "in": "query"
           },
@@ -31129,7 +31129,7 @@
           "x-go-name": "SHA"
         },
         "total_count": {
-          "description": "TotalCount is the total number of entries in the tree",
+          "description": "TotalCount is the number of entries available across all pages",
           "type": "integer",
           "format": "int64",
           "x-go-name": "TotalCount"
@@ -31143,7 +31143,7 @@
           "x-go-name": "Entries"
         },
         "truncated": {
-          "description": "Truncated indicates if the response was truncated due to size",
+          "description": "Truncated is true if more entries follow this page or a limit cut the recursive listing short",
           "type": "boolean",
           "x-go-name": "Truncated"
         },

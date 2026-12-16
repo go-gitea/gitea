@@ -4,11 +4,10 @@
 package gitcmd
 
 import (
+	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -161,17 +160,13 @@ func TestRunWithContextTimeout(t *testing.T) {
 }
 
 func TestRunWithScannerSplitError(t *testing.T) {
-	filePath := filepath.Join(t.TempDir(), "file")
-	require.NoError(t, os.WriteFile(filePath, nil, 0o644))
-	cmd := NewCommand("hash-object", "--stdin-paths").WithTimeout(10 * time.Second)
-	stdin, stdinClose := cmd.MakeStdinPipe()
-	defer stdinClose()
-	_, err := stdin.Write([]byte(filePath + "\n"))
-	require.NoError(t, err)
+	cmd := NewCommand("--version")
+	err := RunWithScannerSplit(t.Context(), cmd, func([]byte, bool) (int, []byte, error) { return 0, nil, assert.AnError }, nil)
+	require.ErrorIs(t, err, assert.AnError)
+	assert.ErrorIs(t, context.Cause(cmd.cmdCtx), assert.AnError)
 
-	errSplit := errors.New("split error")
-	// git keeps waiting for more paths, so a failed scanner has to stop it instead of waiting for it to exit
-	err = RunWithScannerSplit(t.Context(), cmd, func([]byte, bool) (int, []byte, error) { return 0, nil, errSplit }, nil)
-	require.ErrorIs(t, err, errSplit)
-	require.NotErrorIs(t, err, context.DeadlineExceeded)
+	cmd = NewCommand("--version")
+	err = RunWithScannerSplit(t.Context(), cmd, bufio.ScanLines, func(Context, []byte) error { return assert.AnError })
+	require.ErrorIs(t, err, assert.AnError)
+	assert.ErrorIs(t, context.Cause(cmd.cmdCtx), assert.AnError)
 }

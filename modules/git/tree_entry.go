@@ -131,6 +131,9 @@ func EntryFollowLinks(ctx context.Context, gitRepo *Repository, commit *Commit, 
 }
 
 func (te *TreeEntry) Tree(ctx context.Context, gitRepo *Repository) *Tree {
+	if te.IsDir() {
+		return newTree(te.ID)
+	}
 	t, err := gitRepo.getTree(ctx, te.ID)
 	if err != nil {
 		return nil
