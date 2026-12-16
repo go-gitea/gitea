@@ -39,10 +39,19 @@ func TestAPITeam(t *testing.T) {
 		req := NewRequestf(t, "GET", "/api/v1/orgs/%s/teams/search?q=%s", org.Name, "_team").
 			AddTokenAuth(token)
 		resp := MakeRequest(t, req, http.StatusOK)
+		body := resp.Body.String()
 		results := DecodeJSON(t, resp, &TeamSearchResults{})
+		assert.NotContains(t, body, `"organization"`)
 		assert.NotEmpty(t, results.Data)
 		assert.Len(t, results.Data, 1)
 		assert.Equal(t, "test_team", results.Data[0].Name)
+
+		req = NewRequestf(t, "GET", "/api/v1/orgs/%s/teams", org.Name).AddTokenAuth(token)
+		resp = MakeRequest(t, req, http.StatusOK)
+		body = resp.Body.String()
+		teams := DecodeJSON(t, resp, []*api.Team{})
+		assert.NotEmpty(t, teams)
+		assert.NotContains(t, body, `"organization"`)
 
 		// no access if not organization member
 		user5 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
@@ -142,6 +151,7 @@ func TestAPITeam(t *testing.T) {
 			AddTokenAuth(token)
 		resp = MakeRequest(t, req, http.StatusCreated)
 		apiTeam = DecodeJSON(t, resp, &api.Team{})
+		assert.Equal(t, convert.ToOrganization(t.Context(), org), apiTeam.Organization)
 		expectedTeamUnitsMap := map[string]string{"repo.code": "read", "repo.issues": "read"}
 		checkTeamResponse(t, "CreateTeam1", apiTeam, teamToCreate.Name, teamToCreate.Description, teamToCreate.IncludesAllRepositories, api.AccessLevelNameNone, expectedTeamUnitsMap)
 		checkTeamBean(t, apiTeam.ID, teamToCreate.Name, teamToCreate.Description, teamToCreate.IncludesAllRepositories, api.AccessLevelNameNone, expectedTeamUnitsMap)
@@ -165,6 +175,7 @@ func TestAPITeam(t *testing.T) {
 			AddTokenAuth(token)
 		resp = MakeRequest(t, req, http.StatusOK)
 		apiTeam = DecodeJSON(t, resp, &api.Team{})
+		assert.Equal(t, convert.ToOrganization(t.Context(), org), apiTeam.Organization)
 		checkTeamResponse(t, "EditTeam1", apiTeam, teamToEdit.Name, *teamToEdit.Description, *teamToEdit.IncludesAllRepositories, api.AccessLevelName(teamToEdit.Permission), nil)
 		checkTeamBean(t, apiTeam.ID, teamToEdit.Name, *teamToEdit.Description, *teamToEdit.IncludesAllRepositories, api.AccessLevelName(teamToEdit.Permission), nil)
 

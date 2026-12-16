@@ -35,7 +35,7 @@ func GetTree(ctx *context.APIContext) {
 	//   required: true
 	// - name: recursive
 	//   in: query
-	//   description: show all directories and files
+	//   description: show all directories and files, limited to 100,000 entries or 7 MiB like on GitHub, 'truncated' is true beyond that
 	//   required: false
 	//   type: boolean
 	// - name: page

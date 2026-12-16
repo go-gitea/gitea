@@ -604,26 +604,22 @@ func (c *Command) DebugKill() {
 	_ = c.cmd.Process.Kill()
 }
 
-func RunWithScannerSplit(ctx context.Context, cmd *Command, split bufio.SplitFunc, f func(ctx Context, chunk []byte) error, maxTokenSize ...int) error {
+func RunWithScannerSplit(ctx context.Context, cmd *Command, split bufio.SplitFunc, f func(ctx Context, chunk []byte) error) error {
 	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
 	defer stdoutReaderClose()
 	cmd.WithParentCallerInfo(util.CallerFuncName(1))
 	cmd.WithPipelineFunc(func(ctx Context) error {
 		scanner := bufio.NewScanner(stdoutReader)
 		scanner.Split(split)
-		if len(maxTokenSize) != 0 {
-			scanner.Buffer(nil, maxTokenSize[0])
-		}
 		for scanner.Scan() {
 			if err := f(ctx, scanner.Bytes()); err != nil || ctx.Err() != nil {
 				return err
 			}
 		}
-		if err := scanner.Err(); len(maxTokenSize) != 0 && errors.Is(err, bufio.ErrTooLong) {
-			return ctx.CancelPipeline(err)
-		} else {
-			return err
+		if err := scanner.Err(); err != nil {
+			return ctx.CancelPipeline(err) // nothing reads the remaining output, stop the command instead of waiting for it
 		}
+		return nil
 	})
 	return cmd.RunWithStderr(ctx)
 }

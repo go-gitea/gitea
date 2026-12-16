@@ -124,6 +124,9 @@
 							<div class="diff-file-header-actions flex-text-block tw-justify-end tw-flex-wrap">
 								{{if $file.IsBin}}
 									{{ctx.Locale.Tr "repo.diff.bin"}}
+									{{with $file.BinarySizeChange}}
+										<strong class="tw-text-[13px] {{if gt $file.RightBlobSize $file.LeftBlobSize}}tw-text-diff-added-fg{{else}}tw-text-diff-removed-fg{{end}}" data-tooltip-content="{{FormatByteSize $file.LeftBlobSize}} → {{FormatByteSize $file.RightBlobSize}}">{{.}}</strong>
+									{{end}}
 								{{else}}
 									{{template "repo/diff/stats" dict "Addition" .Addition "Deletion" .Deletion}}
 								{{end}}
