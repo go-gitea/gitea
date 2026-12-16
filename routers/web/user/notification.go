@@ -52,7 +52,7 @@ func Notifications(ctx *context.Context) {
 func prepareUserNotificationsData(ctx *context.Context) {
 	pageType := ctx.FormString("type", ctx.FormString("q")) // "q" is the legacy query parameter for "page type"
 	page := max(1, ctx.FormInt("page"))
-	perPage := util.IfZero(ctx.FormInt("perPage"), 20) // this value is never used or exposed ....
+	const perPage = 20
 	queryStatus := util.Iif(pageType == "read", activities_model.NotificationStatusRead, activities_model.NotificationStatusUnread)
 
 	total, err := db.Count[activities_model.Notification](ctx, activities_model.FindNotificationOptions{

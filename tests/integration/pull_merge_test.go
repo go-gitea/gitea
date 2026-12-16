@@ -14,9 +14,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	runnerv1 "gitea.dev/actionslib/runner/v1"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -67,11 +69,14 @@ func testPullMerge(t *testing.T, session *TestSession, user, repo, pullNum strin
 		"merge_message_field":       mergeOptions.Message,
 	}
 	var resp *httptest.ResponseRecorder
-	require.Eventually(t, func() bool {
+	retryDeadline := time.Now().Add(5 * time.Second)
+	for tick := time.Tick(50 * time.Millisecond); ; <-tick {
 		req := NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s/pulls/%s/merge", user, repo, pullNum), options)
-		resp = session.MakeRequest(t, req, NoExpectedStatus)
-		return resp.Code == http.StatusOK
-	}, 5*time.Second, 50*time.Millisecond, "Timed out waiting for pull merge to succeed")
+		if resp = session.MakeRequest(t, req, NoExpectedStatus); resp.Code == http.StatusOK {
+			break
+		}
+		require.True(t, time.Now().Before(retryDeadline), "Timed out waiting for pull merge to succeed")
+	}
 
 	redirect := test.RedirectURL(resp)
 	assert.Equal(t, fmt.Sprintf("/%s/%s/pulls/%s", user, repo, pullNum), redirect)
@@ -517,9 +522,10 @@ func TestCantMergeUnrelated(t *testing.T) {
 		}).AddTokenAuth(token), http.StatusUnprocessableEntity)
 		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user1/repo1/compare/master..unrelated", map[string]string{"title": "create an unrelated pr"}), http.StatusBadRequest)
 
-		pull_service.AddTestPullRequestTask(pull_service.TestPullRequestOptions{RepoID: repo1.ID, Doer: user1, Branch: "unrelated"})
-
 		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{HeadRepoID: repo1.ID, BaseRepoID: repo1.ID, HeadBranch: "unrelated", BaseBranch: "base"})
+		pull_service.UpdatePullsRefs(t.Context(), user1, repo1, "unrelated", 0)
+		pull_service.StartPullRequestCheckImmediately(t.Context(), pr)
+		pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
 		assert.True(t, pr.IsUnrelated())
 		resp := session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user1/repo1/pulls/%d", pr.Index)), http.StatusOK)
 		htmlDoc := NewHTMLParser(t, resp.Body)
@@ -1055,6 +1061,129 @@ func TestPullAutoMergeAfterReviewRequestRemoved(t *testing.T) {
 			require.NoError(t, automergequeue.AutoMergeQueue.FlushWithContext(t.Context(), 5*time.Second))
 			assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).HasMerged, tc.branch)
 		}
+	})
+}
+
+const autoMergeFilteredPushWorkflow = `name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo test
+`
+
+func createAutoMergeActionsRepo(t *testing.T, repoName string) (*user_model.User, *repo_model.Repository, *mockRunner) {
+	t.Helper()
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	token := getTokenForLoggedInUser(t, loginUser(t, user2.Name), auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser)
+	apiRepo := createActionsTestRepo(t, token, repoName, false)
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: apiRepo.ID})
+	runner := newMockRunner()
+	runner.registerAsRepoRunner(t, user2.Name, repo.Name, "mock-runner", []string{"ubuntu-latest"}, false)
+	return user2, repo, runner
+}
+
+// createAutoMergePull protects main with a status check pattern and opens a pull request from feature with a scheduled auto merge
+func createAutoMergePull(t *testing.T, user *user_model.User, repo *repo_model.Repository, runner *mockRunner) *issues_model.PullRequest {
+	t.Helper()
+	// the pattern also matches the skipped status that a push to feature posts for the filtered-out push trigger
+	require.NoError(t, git_model.UpdateProtectBranch(t.Context(), repo, &git_model.ProtectedBranch{
+		RepoID:              repo.ID,
+		RuleName:            "main",
+		EnableStatusCheck:   true,
+		StatusCheckContexts: []string{"CI / *"},
+	}, git_model.WhitelistOptions{}))
+
+	apiCtx := NewAPITestContext(t, user.Name, repo.Name, auth_model.AccessTokenScopeWriteRepository)
+	apiPull, err := doAPICreatePullRequest(apiCtx, user.Name, repo.Name, "main", "feature")(t)
+	require.NoError(t, err)
+	runner.fetchTask(t) // the pull_request run of the first commit, still running when feature changes
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: apiPull.ID})
+	require.NoError(t, automerge.ScheduleAutoMerge(t.Context(), user, pr, repo_model.MergeStyleMerge, "auto merge test", false))
+	return pr
+}
+
+// mockPullCheckAndAutoMergeQueues lets runCheck run the next requested conflict check and then its auto merges, like the queue
+// workers of a real instance, since the immediate test queue would merge inside the check while it holds the pull request lock
+func mockPullCheckAndAutoMergeQueues(t *testing.T) (runCheck, reset func()) {
+	t.Helper()
+	checkRequests, checkDone := make(chan int64), make(chan struct{})
+	autoMergeItems := make(chan automergequeue.AutoMergeItem, 10)
+	addToCheckQueue, addToAutoMergeQueue := pull_service.AddPullRequestToCheckQueue, automergequeue.AddToQueue
+	resetCheckQueue := test.MockVariableValue(&pull_service.AddPullRequestToCheckQueue, func(prID int64) {
+		checkRequests <- prID
+		<-checkDone // the requester goes on only after the check, the worst case for what it does next
+	})
+	resetAutoMergeQueue := test.MockVariableValue(&automergequeue.AddToQueue, func(item automergequeue.AutoMergeItem) { autoMergeItems <- item })
+	reset = sync.OnceFunc(func() {
+		resetCheckQueue()
+		resetAutoMergeQueue()
+		close(checkDone)
+	})
+	t.Cleanup(reset)
+	runCheck = func() {
+		select {
+		case prID := <-checkRequests:
+			addToCheckQueue(prID)
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "no conflict check was requested")
+		}
+		for len(autoMergeItems) > 0 {
+			addToAutoMergeQueue(<-autoMergeItems)
+		}
+	}
+	return runCheck, reset
+}
+
+func assertAutoMergedAfterRunSucceeds(t *testing.T, runner *mockRunner, pr *issues_model.PullRequest, headCommitID string) {
+	t.Helper()
+	task := runner.fetchTask(t)
+	_, _, run := getTaskAndJobAndRunByTaskID(t, task.Id)
+	require.Equal(t, headCommitID, run.CommitSHA)
+	runner.execTask(t, task, &mockTaskOutcome{result: runnerv1.Result_RESULT_SUCCESS})
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).HasMerged)
+}
+
+func TestPullAutoMergeAfterPushWaitsForActionsRun(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		user2, repo, runner := createAutoMergeActionsRepo(t, "auto-merge-after-push")
+		testCreateFileInBranch(t, user2, repo, createFileInBranchOptions{OldBranch: "main"}, map[string]string{".gitea/workflows/ci.yml": autoMergeFilteredPushWorkflow})
+		runner.fetchTask(t) // the push run of main
+		testCreateFileInBranch(t, user2, repo, createFileInBranchOptions{OldBranch: "main", NewBranch: "feature"}, map[string]string{"first.txt": "1"})
+		pr := createAutoMergePull(t, user2, repo, runner)
+
+		runCheck, resetQueues := mockPullCheckAndAutoMergeQueues(t)
+		pushed := testCreateFileInBranch(t, user2, repo, createFileInBranchOptions{OldBranch: "feature"}, map[string]string{"second.txt": "2"})
+		assertSkippedCommitStatusExists(t, repo.ID, pushed.Commit.SHA, "push")
+		runCheck()
+		require.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).HasMerged, "merged before the pull_request run of the pushed commit succeeded")
+		resetQueues()
+
+		assertAutoMergedAfterRunSucceeds(t, runner, pr, pushed.Commit.SHA)
+	})
+}
+
+func TestPullAutoMergeAfterUpdateWaitsForActionsRun(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		user2, repo, runner := createAutoMergeActionsRepo(t, "auto-merge-after-update")
+		testCreateFileInBranch(t, user2, repo, createFileInBranchOptions{OldBranch: "main", NewBranch: "feature"}, map[string]string{"first.txt": "1"}) // before the workflow, so the pull request is behind main
+		testCreateFileInBranch(t, user2, repo, createFileInBranchOptions{OldBranch: "main"}, map[string]string{".gitea/workflows/ci.yml": autoMergeFilteredPushWorkflow})
+		runner.fetchTask(t) // the push run of main
+		pr := createAutoMergePull(t, user2, repo, runner)
+
+		runCheck, resetQueues := mockPullCheckAndAutoMergeQueues(t)
+		require.NoError(t, pull_service.Update(pr, user2, "", true))
+		runCheck()
+		require.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).HasMerged, "merged before the pull_request run of the updated head succeeded")
+		resetQueues()
+
+		updatedHead, err := git.GetBranchCommitID(t.Context(), repo, "feature")
+		require.NoError(t, err)
+		assertAutoMergedAfterRunSucceeds(t, runner, pr, updatedHead)
 	})
 }
 

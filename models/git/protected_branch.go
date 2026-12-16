@@ -278,12 +278,11 @@ func (protectBranch *ProtectedBranch) CanUserDelete(ctx context.Context, user *u
 
 // IsUserMergeWhitelisted checks if some user is whitelisted to merge to this branch
 func IsUserMergeWhitelisted(ctx context.Context, protectBranch *ProtectedBranch, userID int64, permissionInRepo access_model.Permission) bool {
-	if !protectBranch.EnableMergeWhitelist {
-		// Then we need to fall back on whether the user has write permission
-		return permissionInRepo.CanWrite(unit.TypeCode)
+	if !permissionInRepo.CanWrite(unit.TypeCode) {
+		return false
 	}
 
-	if slices.Contains(protectBranch.MergeWhitelistUserIDs, userID) {
+	if !protectBranch.EnableMergeWhitelist || slices.Contains(protectBranch.MergeWhitelistUserIDs, userID) {
 		return true
 	}
 
@@ -324,30 +323,36 @@ func CanBypassBranchProtection(ctx context.Context, protectBranch *ProtectedBran
 
 // IsUserOfficialReviewer check if user is official reviewer for the branch (counts towards required approvals)
 func IsUserOfficialReviewer(ctx context.Context, protectBranch *ProtectedBranch, user *user_model.User) (bool, error) {
-	repo, err := repo_model.GetRepositoryByID(ctx, protectBranch.RepoID)
-	if err != nil {
+	if err := protectBranch.LoadRepo(ctx); err != nil {
 		return false, err
 	}
+	repo := protectBranch.Repo
 
 	if !protectBranch.EnableApprovalsWhitelist {
 		// Anyone with write access is considered official reviewer
-		writeAccess, err := access_model.HasAccessUnit(ctx, user, repo, unit.TypeCode, perm.AccessModeWrite)
-		if err != nil {
-			return false, err
-		}
-		return writeAccess, nil
+		return access_model.HasAccessUnit(ctx, user, repo, unit.TypeCode, perm.AccessModeWrite)
 	}
 
-	if slices.Contains(protectBranch.ApprovalsWhitelistUserIDs, user.ID) {
-		return true, nil
-	}
-
-	inTeam, err := organization.IsUserInTeams(ctx, user.ID, protectBranch.ApprovalsWhitelistTeamIDs)
+	// saved allowlists can outlive repo access, so the reviewer must still belong to the repo
+	teams, err := organization.GetUserRepoTeams(ctx, repo.OwnerID, user.ID, repo.ID)
 	if err != nil {
 		return false, err
 	}
-
-	return inTeam, nil
+	teams = slices.DeleteFunc(teams, func(team *organization.Team) bool {
+		return team.UnitAccessMode(ctx, unit.TypePullRequests) < perm.AccessModeRead
+	})
+	if slices.ContainsFunc(teams, func(team *organization.Team) bool {
+		return slices.Contains(protectBranch.ApprovalsWhitelistTeamIDs, team.ID)
+	}) {
+		return true, nil
+	}
+	if !slices.Contains(protectBranch.ApprovalsWhitelistUserIDs, user.ID) {
+		return false, nil
+	}
+	if len(teams) > 0 || user.ID == repo.OwnerID {
+		return true, nil
+	}
+	return repo_model.IsCollaborator(ctx, repo.ID, user.ID)
 }
 
 // GetProtectedFilePatterns parses a semicolon separated list of protected file patterns and returns a glob.Glob slice

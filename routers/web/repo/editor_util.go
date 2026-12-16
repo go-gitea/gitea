@@ -135,7 +135,8 @@ func editorPushBranchToForkedRepository(ctx context.Context, doer *user_model.Us
 		return util.NewPermissionDeniedErrorf("permission denied to read base repo %d", baseRepo.ID)
 	}
 	return git.PushManaged(ctx, baseRepo, targetRepo, git.PushOptions{
-		Branch: baseBranchName + ":" + targetBranchName,
-		Env:    repo_module.PushingEnvironment(doer, targetRepo),
+		FromCommit: git.BranchPrefix + baseBranchName,
+		ToRefName:  git.BranchPrefix + targetBranchName,
+		Env:        repo_module.PushingEnvironment(doer, targetRepo),
 	})
 }

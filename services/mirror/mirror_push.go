@@ -187,7 +187,7 @@ func runPushSync(ctx context.Context, m *repo_model.PushMirror) error {
 
 		log.Trace("Pushing mirror %d repo %s to remote %s", m.ID, storageRepo.LogString(), m.RemoteName)
 
-		if err := git.PushToExternal(ctx, storageRepo, git.PushOptions{
+		if err := git.Push(ctx, storageRepo, git.PushOptions{
 			Remote:        m.RemoteName,
 			Force:         true,
 			Mirror:        true,
