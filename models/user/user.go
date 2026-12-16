@@ -295,8 +295,12 @@ func (u *User) CanCreateRepoIn(owner *User) bool {
 	if u.IsAdmin {
 		return true
 	}
+	const noLimit = -1
 	limit := owner.MaxCreationLimit()
-	return limit == -1 || owner.NumRepos < limit
+	if limit == noLimit {
+		return true
+	}
+	return owner.NumRepos < limit
 }
 
 // CanCreateOrganization returns true if user can create organisation.
