@@ -9671,7 +9671,7 @@
             "x-go-name": "MergedCommitID"
           },
           "mergeable": {
-            "description": "False for conflicts, drafts and pending or failed checks, see mergeable_state",
+            "description": "Whether the conflict check passed and the pull request is not a draft",
             "type": "boolean",
             "x-go-name": "Mergeable"
           },

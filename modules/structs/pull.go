@@ -61,7 +61,7 @@ type PullRequest struct {
 	// The URL to download the patch file
 	PatchURL string `json:"patch_url"`
 
-	// False for conflicts, drafts and pending or failed checks, see mergeable_state
+	// Whether the conflict check passed and the pull request is not a draft
 	Mergeable bool `json:"mergeable"`
 	// Whether the pull request can be merged now, omitted in lists
 	// enum: ["clean","dirty","blocked","unknown"]
