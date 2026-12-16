@@ -57,10 +57,12 @@ func TestRepository_GetWatchers(t *testing.T) {
 	}
 
 	repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 9})
+	// the private user31 is hidden from the anonymous viewer
 	require.NoError(t, repo_model.WatchRepoAuto(t.Context(), &user_model.User{ID: 31}, repo, true))
-	watchers, _, err = repo_model.GetRepoWatchers(t.Context(), repo.ID, nil, db.ListOptions{Page: 1})
+	watchers, total, err := repo_model.GetRepoWatchers(t.Context(), repo.ID, nil, db.ListOptions{Page: 1})
 	assert.NoError(t, err)
 	assert.Empty(t, watchers)
+	assert.Zero(t, total)
 }
 
 func TestWatchIfAuto(t *testing.T) {
