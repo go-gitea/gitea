@@ -118,6 +118,10 @@ func Graph(ctx *context.Context) {
 
 	branchRefs := make([]string, 0, len(branches))
 	for _, branchName := range branches {
+		if !git.IsValidRefPattern(branchName) {
+			ctx.ServerErrorAuto(util.NewInvalidArgumentErrorf("invalid branch %q", branchName))
+			return
+		}
 		branchRef := branchName
 		if !strings.HasPrefix(branchRef, "refs/") {
 			branchRef = git.BranchPrefix + branchRef
@@ -323,6 +327,7 @@ func Diff(ctx *context.Context) {
 		MaxLines:          maxLines,
 		MaxLineCharacters: setting.Git.MaxGitDiffLineCharacters,
 		MaxFiles:          maxFiles,
+		EnableRichDiff:    ctx.Data["PageIsWiki"] == nil,
 	}, files...)
 	if err != nil {
 		ctx.ServerErrorAuto(err)

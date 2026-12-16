@@ -90,6 +90,16 @@ func TestAPICreateIssueDependencyCrossRepoPermission(t *testing.T) {
 			}
 			checkDependency(http.StatusNotFound, method == "DELETE")
 
+			// a hidden issue is answered like a missing issue or repository
+			notFoundBody := func(url string, meta *api.IssueMeta) string {
+				req := NewRequestWithJSON(t, method, url, meta).AddTokenAuth(writerToken)
+				return MakeRequest(t, req, http.StatusNotFound).Body.String()
+			}
+			hiddenBody := notFoundBody(url, dependencyMeta)
+			assert.Equal(t, hiddenBody, notFoundBody(url, &api.IssueMeta{Owner: "org3", Name: "repo3", Index: 999}))
+			assert.Equal(t, hiddenBody, notFoundBody(url, &api.IssueMeta{Owner: "org3", Name: "no-such-repo", Index: 1}))
+			assert.Equal(t, hiddenBody, notFoundBody("/api/v1/repos/user2/repo1/issues/999/dependencies", dependencyMeta))
+
 			// add user40 as a collaborator to dependency repository with read permission
 			assert.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), dependencyRepo, user40, perm.AccessModeRead))
 
