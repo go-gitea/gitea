@@ -21,7 +21,7 @@ type globalVarsType struct {
 
 	wwwURLRegexp         *regexp.Regexp // matching "www.{any-site}/{any-path}" pattern
 	LinkifyRegex         *regexp.Regexp // fast matching a URL link (powered by "xurls" package with custom schemes), no any extra validation.
-	anchoredLinkifyRegex *regexp.Regexp
+	anchoredLinkifyRegex *regexp.Regexp // LinkifyRegex that only matches at the start of the text
 
 	allowedSchemes    []string // nil means "allow all" (but disable the unsafe ones)
 	DisallowedSchemes []string
@@ -84,7 +84,7 @@ func InitLinkURLSchemes(customSchemes []string) {
 		GlobalVars().setLinkifyRegexps(strings.Join(linkifyRegexps, "|"))
 		GlobalVars().allowedSchemes = schemes.Values()
 	} else {
-		GlobalVars().setLinkifyRegexps("https?://")
+		GlobalVars().setLinkifyRegexps("https?://") // only auto-linkify http and https
 		GlobalVars().allowedSchemes = nil
 	}
 }

@@ -81,7 +81,9 @@ func (s *goldmarkEmphasisParser) Parse(parent ast.Node, block text.Reader, pc pa
 	if len(line) > 1 && line[0] == '_' {
 		// a special trick to avoid parsing emphasis in filenames like "module/__init__.py"
 		end := bytes.IndexByte(line[1:], '_')
-		if bytes.Index(line[:min(len(line), end+5)], []byte("_.py")) == end+1 { // avoid rescanning the full line for each underscore
+		mark := bytes.Index(line[:min(len(line), end+5)], []byte("_.py")) // only as far as the check below can match, not the whole line for every "_"
+		// check whether the "end" matches "_.py" or "__.py"
+		if mark != -1 && (end == mark || end == mark-1) {
 			return nil
 		}
 	}
