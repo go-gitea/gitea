@@ -107,6 +107,9 @@ func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *g
 	if err != nil {
 		return "", nil, err
 	}
+	if truncated {
+		return "", nil, util.ErrorWrap(util.ErrUnprocessableContent, "too many entries in workflow directory %q", workflowDir)
+	}
 
 	var totalSize int64
 	ret := make(git.Entries, 0, len(entries))
@@ -117,7 +120,7 @@ func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *g
 			ret = append(ret, entry)
 		}
 	}
-	if truncated || len(ret) > maxWorkflowFiles || totalSize > maxWorkflowFilesTotalSize {
+	if len(ret) > maxWorkflowFiles || totalSize > maxWorkflowFilesTotalSize {
 		return "", nil, util.ErrorWrap(util.ErrUnprocessableContent, "too many or too large workflow files in %q", workflowDir)
 	}
 	return workflowDir, ret, nil

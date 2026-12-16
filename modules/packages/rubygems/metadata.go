@@ -179,12 +179,8 @@ func parseMetadataFile(r io.Reader) (*Package, error) {
 	}
 	defer zr.Close()
 
-	content, err := io.ReadAll(packages.NewLimitedReader(zr, packages.MaxMetadataSize))
-	if err != nil {
-		return nil, err
-	}
 	var spec gemspec
-	if err := yamllimit.Unmarshal(content, yamllimit.MaxAliasExpansion, &spec); err != nil {
+	if err := yamllimit.Decode(packages.NewLimitedReader(zr, packages.MaxMetadataSize), yamllimit.MaxAliasExpansion, &spec); err != nil {
 		return nil, err
 	}
 

@@ -66,14 +66,19 @@ func TestListWorkflowsInDirsLimits(t *testing.T) {
 		{Path: ".gitea/workflows/symlink.yml", Mode: git.EntryModeSymlink, Content: "workflow.yaml"},
 		{Path: ".gitea/workflows/workflow.yaml"},
 	}
-	tooMany := make([]git.FastImportFile, maxWorkflowFiles+1)
-	for i := range tooMany {
-		mixed = append(mixed, git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.txt", i)})
-		tooMany[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.yml", i)}
+	workflows := make([]git.FastImportFile, maxWorkflowFiles+1)
+	for i := range workflows {
+		workflows[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.yml", i)}
+	}
+	otherFiles := make([]git.FastImportFile, maxWorkflowTreeEntries+1)
+	for i := range otherFiles {
+		otherFiles[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.txt", i)}
 	}
 	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
-		{Ref: "refs/heads/mixed", Files: mixed},
-		{Ref: "refs/heads/too-many", Parent: ":1", Files: tooMany},
+		{Ref: "refs/heads/mixed", Files: append(mixed, otherFiles[:maxWorkflowFiles]...)},
+		{Ref: "refs/heads/limit", Files: workflows[:maxWorkflowFiles]},
+		{Ref: "refs/heads/too-many", Files: workflows},
+		{Ref: "refs/heads/truncated", Files: otherFiles},
 	})
 	require.NoError(t, err)
 	gitRepo, err := git.OpenRepository(t.Context(), repo)
@@ -92,10 +97,18 @@ func TestListWorkflowsInDirsLimits(t *testing.T) {
 	assert.Equal(t, "symlink.yml", entries[0].Name())
 	content, err := GetContentFromEntry(t.Context(), gitRepo, entries[0])
 	require.NoError(t, err)
-	assert.Equal(t, "workflow.yaml", string(content)) // not followed
+	assert.Equal(t, "workflow.yaml", string(content))
 	assert.Equal(t, "workflow.yaml", entries[1].Name())
+
+	entries, err = list("limit")
+	require.NoError(t, err)
+	assert.Len(t, entries, maxWorkflowFiles)
 	_, err = list("too-many")
 	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
+
+	_, err = list("truncated")
+	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
+	assert.ErrorContains(t, err, "too many entries")
 }
 
 func TestIsWorkflow(t *testing.T) {

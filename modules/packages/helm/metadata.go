@@ -108,12 +108,8 @@ func ParseChartArchive(r io.Reader) (*Metadata, error) {
 
 // ParseChartFile parses a Chart.yaml file to retrieve the metadata of a Helm chart
 func ParseChartFile(r io.Reader) (*Metadata, error) {
-	content, err := io.ReadAll(packages.NewLimitedReader(r, packages.MaxMetadataSize))
-	if err != nil {
-		return nil, err
-	}
 	var metadata Metadata
-	if err := yamllimit.Unmarshal(content, 0, &metadata); err != nil {
+	if err := yamllimit.Decode(packages.NewLimitedReader(r, packages.MaxMetadataSize), 0, &metadata); err != nil { // stored JSON would duplicate aliased import-values
 		return nil, err
 	}
 

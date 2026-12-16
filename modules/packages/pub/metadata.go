@@ -116,7 +116,7 @@ func ParsePubspecMetadata(r io.Reader) (*Package, error) {
 	}
 
 	var node yaml.Node
-	if err := yamllimit.Unmarshal(buf, 0, &node); err != nil {
+	if err := yamllimit.Unmarshal(buf, 0, &node); err != nil { // storing the entire pubspec as JSON would expand every alias
 		return nil, err
 	}
 	var p pubspecPackage

@@ -12,18 +12,17 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// MaxAliasExpansion is the default alias budget for Unmarshal
+// MaxAliasExpansion uses the 1 MiB issue template read limit as the budget for extra nodes and value bytes.
 const MaxAliasExpansion = 1024 * 1024
 
 // RefuseTagDirectives rejects %TAG because the parser copies prefixes into tagged nodes.
 func RefuseTagDirectives(content []byte) error {
-	_, err := newLoader(content)
+	_, err := newLoader(bytes.NewReader(content))
 	return err
 }
 
-// newLoader returns a loader for the first document of content, which must not have %TAG directives
-func newLoader(content []byte) (*yaml.Loader, error) {
-	loader, err := yaml.NewLoader(bytes.NewReader(content), yaml.WithV3Defaults(), yaml.WithStreamNodes())
+func newLoader(r io.Reader) (*yaml.Loader, error) {
+	loader, err := yaml.NewLoader(r, yaml.WithV3Defaults(), yaml.WithStreamNodes())
 	if err != nil {
 		return nil, err
 	}
@@ -37,10 +36,14 @@ func newLoader(content []byte) (*yaml.Loader, error) {
 	return loader, nil
 }
 
-// Unmarshal is yaml.Unmarshal without %TAG directives and with at most maxAliasExpansion
-// nodes plus value bytes added by aliases, so a zero budget forbids aliases.
+// Unmarshal rejects %TAG directives and limits alias expansion. A zero budget forbids aliases.
 func Unmarshal(content []byte, maxAliasExpansion int, out any) error {
-	loader, err := newLoader(content)
+	return Decode(bytes.NewReader(content), maxAliasExpansion, out)
+}
+
+// Decode reads the first document and drains r so the reader's size limit applies to the whole input.
+func Decode(r io.Reader, maxAliasExpansion int, out any) error {
+	loader, err := newLoader(r)
 	if err != nil {
 		return err
 	}
@@ -51,35 +54,34 @@ func Unmarshal(content []byte, maxAliasExpansion int, out any) error {
 	if !withinAliasBudget(&node, maxAliasExpansion) {
 		return util.NewInvalidArgumentErrorf("yaml: aliases expand beyond the size limit: %d", maxAliasExpansion)
 	}
+	if _, err := io.Copy(io.Discard, r); err != nil {
+		return err
+	}
 	return node.Decode(out)
 }
 
-func withinAliasBudget(root *yaml.Node, remaining int) bool {
-	active := map[*yaml.Node]bool{}
-	var walk func(node, parent *yaml.Node, expanded bool) bool
-	walk = func(node, parent *yaml.Node, expanded bool) bool {
+func withinAliasBudget(root *yaml.Node, limit int) bool {
+	anchors := map[*yaml.Node]int{}
+	added := 0
+	var expandedSize func(node, parent *yaml.Node) int
+	expandedSize = func(node, parent *yaml.Node) int {
 		if node.Kind == yaml.AliasNode {
-			if node.Alias == parent && parent.Kind == yaml.SequenceNode { // decoders never expand a sequence listing itself
-				return true
+			size, walked := anchors[node.Alias]
+			if !walked && (limit == 0 || node.Alias != parent || parent.Kind != yaml.SequenceNode) { // CFF ignores a license list's reference to itself
+				size = limit + 1
 			}
-			return !active[node.Alias] && walk(node.Alias, nil, true)
+			added = min(added+size, limit+1)
+			return size
 		}
-		if expanded {
-			remaining -= 1 + len(node.Value)
-			if remaining < 0 {
-				return false
-			}
+		size := 1 + len(node.Value)
+		for _, child := range node.Content {
+			size = min(size+expandedSize(child, node), limit+1)
 		}
 		if node.Anchor != "" {
-			active[node] = true
-			defer delete(active, node)
+			anchors[node] = size
 		}
-		for _, child := range node.Content {
-			if !walk(child, node, expanded) {
-				return false
-			}
-		}
-		return true
+		return size
 	}
-	return walk(root, nil, false)
+	expandedSize(root, nil)
+	return added <= limit
 }

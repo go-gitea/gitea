@@ -202,6 +202,14 @@ func notify(ctx context.Context, input *notifyInput) error {
 		shouldDetectSchedules = err == nil && tipCommitID == commit.ID.String() // a later push of the branch registers its schedules
 	}
 
+	// a failure in the workflows of the repository must not keep the scoped workflows from running
+	return errors.Join(
+		notifyRepoWorkflows(ctx, input, gitRepo, ref, commit, shouldDetectSchedules),
+		detectAndHandleScopedWorkflows(ctx, input, ref, gitRepo, commit),
+	)
+}
+
+func notifyRepoWorkflows(ctx context.Context, input *notifyInput, gitRepo *git.Repository, ref git.RefName, commit *git.Commit, shouldDetectSchedules bool) (err error) {
 	workflowCommit := commit
 	var baseCommit *git.Commit
 	if input.PullRequest != nil {
@@ -278,8 +286,7 @@ func notify(ctx context.Context, input *notifyInput) error {
 	}
 
 	handleFilteredWorkflows(ctx, input, filteredWorkflows)
-
-	return detectAndHandleScopedWorkflows(ctx, input, ref, gitRepo, commit)
+	return nil
 }
 
 // preparePullRequestMerge returns the commit to read workflows from, the test merge for open pull requests

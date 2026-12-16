@@ -62,6 +62,7 @@ func TestOrg(t *testing.T) {
 		unittest.AssertNotExistsBean(t, &organization.OrgUser{OrgID: 6})
 		unittest.AssertNotExistsBean(t, &organization.Team{OrgID: 6})
 		unittest.AssertNotExistsBean(t, &issues_model.Review{Type: issues_model.ReviewTypeRequest, ReviewerTeamID: 3})
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Review{Type: issues_model.ReviewTypeRequest, IssueID: 20, ReviewerTeamID: 5})
 
 		org = unittest.AssertExistsAndLoadBean(t, &organization.Organization{ID: 3})
 		err = DeleteOrganization(t.Context(), org, false)

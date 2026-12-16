@@ -29,7 +29,7 @@ const (
 	// TODO: Surface this version in repo creation
 	LicenseReuseDir = "LICENSES"
 
-	maxLicenseFileSize = 128 * 1024 // about three times the longest known license, LGPL-3.0
+	maxLicenseFileSize = 128 * 1024 // GitLab uses the same limit, about three times the longest known license, LGPL-3.0
 )
 
 var (
