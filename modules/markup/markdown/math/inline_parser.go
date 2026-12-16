@@ -11,9 +11,7 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
-var inlineScanCostKey = parser.NewContextKey()
-
-const minInlineScanBudget = 1024 * 1024
+var inlineFailedScanKey = parser.NewContextKey() // bytes compared in this document by searches that found no closing mark
 
 type inlineParser struct {
 	trigger              []byte
@@ -114,13 +112,15 @@ func (parser *inlineParser) Parse(parent ast.Node, block text.Reader, pc parser.
 	opener := startMarkLen
 
 	// Now look for an ending line
-	scanCost, _ := pc.Get(inlineScanCostKey).(int)
-	scanBudget := max(minInlineScanBudget, 4*len(block.Source())) // repeated searches for closing marks can be quadratic
-	scanEnd := min(len(line), opener+(scanBudget-scanCost)/len(stopMark))
+	// A search without a closing mark ahead runs to the end of the line. In "${${${...", no "$" closes an earlier one
+	// because the "{" between them is never closed, so 4096 "${" in one line take 16 million comparisons.
+	// These failed searches share a limit per document, past it the rest of its inline math stays plain text.
+	scanned, _ := pc.Get(inlineFailedScanKey).(int)
+	scanLimit := max(1024*1024, 4*len(block.Source())) // documents full of "$" prices or unfenced code measured below twice their size
 	depth := 0
 	ender := -1
-	i := opener
-	for ; i < scanEnd; i++ {
+	for i := opener; i < len(line) && scanned < scanLimit; i++ {
+		scanned += len(stopMark) // what HasPrefix compares: "$" with n backticks is closed by n backticks and "$"
 		if depth == 0 && bytes.HasPrefix(line[i:], stopMark) {
 			succeedingCharacter := byte(0)
 			if i+len(stopMark) < len(line) {
@@ -149,7 +149,8 @@ func (parser *inlineParser) Parse(parent ast.Node, block text.Reader, pc parser.
 		}
 	}
 	if ender == -1 {
-		pc.Set(inlineScanCostKey, scanCost+(i-opener)*len(stopMark))
+		// only failed searches count: in "$a$ $b$", each one ends at its closing "$" and parsing continues behind it
+		pc.Set(inlineFailedScanKey, scanned)
 		return nil
 	}
 
