@@ -38,9 +38,10 @@ jobs:
 func TestReadWorkflowEventsStaticErrors(t *testing.T) {
 	const validJobs = "\njobs: {test: {runs-on: x, steps: [{run: echo}]}}"
 	for content, static := range map[string]bool{
-		"on: {push: {branches: [" + strings.Repeat("a", maxFilterSize) + "]}}" + validJobs:  true,
-		"on: {issues: {types: [" + strings.Repeat("a", maxFilterSize) + "]}}" + validJobs:   true,
-		"on: {push: {paths: [" + strings.Repeat("a", maxPathFilterSize) + "]}}" + validJobs: true,
+		"on: {push: {branches: [" + strings.Repeat("a", maxFilterSize) + "]}}" + validJobs:                      true,
+		"on: {issues: {types: [" + strings.Repeat("a", maxFilterSize) + "]}}" + validJobs:                       true,
+		"on: {push: {paths: [" + strings.Repeat("a", maxPathFilterSize) + "]}}" + validJobs:                     true,
+		"on: {push: &push {branches: [" + strings.Repeat("a", maxFilterSize/2) + "]}, push: *push}" + validJobs: true,
 		"on: push\njobs: {}": true,
 		"on: push\njobs: {test: {runs-on: x, needs: absent}}":                                             true,
 		"on: push\njobs: {one: {runs-on: x, needs: two}, two: {runs-on: x, needs: one}}":                  true,
@@ -73,7 +74,7 @@ func TestPathFilterBudget(t *testing.T) {
 		{Ref: "refs/heads/main", Files: []git.FastImportFile{
 			workflow("branch.yml", "branches: [other], paths: ['**']"),
 			workflow("disabled.yml", "paths: ['**']"),
-			workflow("prefix.yml", "paths: ['src/**']"),
+			workflow("prefix.yml", "paths: ['src/**', '!**/*.md']"),
 		}},
 		{Ref: "refs/heads/main", Parent: ":1", Files: []git.FastImportFile{{Path: "README.md"}}},
 	})
@@ -85,7 +86,7 @@ func TestPathFilterBudget(t *testing.T) {
 	require.NoError(t, err)
 	payload := &api.PushPayload{Ref: "refs/heads/main", Before: commit.Parents[0].String()}
 
-	// only the prefix "src/" is charged, the other workflows are rejected before their paths are evaluated
+	// only the prefix "src/" is charged: "!**/*.md" can't change the result, and the other workflows are rejected before their paths are evaluated
 	pathFilter := &PathFilter{budget: glob.MatchBudget(len("src/") + 1 + 1)}
 	accept := func(entryName string, _ *jobparser.Event) bool { return entryName != "disabled.yml" }
 	matched, _, filtered, _, err := DetectWorkflows(t.Context(), gitRepo, commit, webhook_module.HookEventPush, payload, false, accept, pathFilter)
@@ -94,13 +95,16 @@ func TestPathFilterBudget(t *testing.T) {
 	assert.Len(t, filtered, 2)
 	assert.Equal(t, glob.MatchBudget(1), pathFilter.budget)
 
-	events, err := GetEventsFromContent(fullWorkflowContent("on: {push: {paths-ignore: [README.md]}}"))
-	require.NoError(t, err)
-	// the changed files are already loaded, so no git repository is needed
-	matched, filtered = MatchScopedWorkflows(t.Context(), []*ParsedScopedWorkflow{{Events: events}}, commit.ID.String(), nil, commit, webhook_module.HookEventPush, payload, pathFilter)
-	assert.Len(t, matched, 1)
-	assert.Empty(t, filtered)
-	assert.True(t, pathFilter.IsExhausted())
+	for _, on := range []string{"paths: ['*.go']", "paths-ignore: [README.md]"} {
+		events, err := GetEventsFromContent(fullWorkflowContent("on: {push: {" + on + "}}"))
+		require.NoError(t, err)
+		pathFilter.budget = 1
+		// the changed files are already loaded, so no git repository is needed
+		matched, filtered = MatchScopedWorkflows(t.Context(), []*ParsedScopedWorkflow{{Events: events}}, commit.ID.String(), nil, commit, webhook_module.HookEventPush, payload, pathFilter)
+		assert.Len(t, matched, 1, on)
+		assert.Empty(t, filtered, on)
+		assert.True(t, pathFilter.IsExhausted(), on)
+	}
 }
 
 func TestIsWorkflow(t *testing.T) {

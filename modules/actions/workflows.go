@@ -42,7 +42,7 @@ const (
 	detectFilteredOut                       // matched but excluded by a branch/paths filter; posts a skipped commit status when the context is a required check
 )
 
-// These bound the time to compile and match the patterns of one `on:` filter, far above what real workflows use.
+// These bound the time to compile and match the patterns of all `on:` filters of a workflow, far above what real workflows use.
 const (
 	maxPathFilterSize = 16 * 1024
 	maxFilterSize     = 4 * 1024 // for all other filters, lower because matching them isn't limited by a budget
@@ -146,28 +146,29 @@ func readWorkflowEvents(content []byte) (events []*jobparser.Event, static bool,
 	return events, false, nil
 }
 
-// validateEventFilterSizes makes a workflow with an oversized filter invalid instead of filtered out,
+// validateEventFilterSizes makes a workflow with oversized filters invalid instead of filtered out,
 // because a filtered out workflow reports its required checks as skipped, which counts as success.
 func validateEventFilterSizes(events []*jobparser.Event) error {
+	pathSize, otherSize := 0, 0 // summed over all events, because a workflow can repeat the same event
 	for _, evt := range events {
 		for cond, patterns := range evt.Acts() {
-			var limit int
-			switch cond {
-			case "paths", "paths-ignore":
-				limit = maxPathFilterSize
-			case "branches", "branches-ignore", "tags", "tags-ignore", "types", "workflows":
-				limit = maxFilterSize
-			default:
-				continue
-			}
 			size := len(patterns) // also limits the number of empty patterns
 			for _, pattern := range patterns {
 				size += len(pattern)
 			}
-			if size > limit {
-				return fmt.Errorf("the %q filter of event %q is too long, the limit is %d bytes", cond, evt.Name, limit)
+			switch cond {
+			case "paths", "paths-ignore":
+				pathSize += size
+			case "branches", "branches-ignore", "tags", "tags-ignore", "types", "workflows":
+				otherSize += size
 			}
 		}
+	}
+	if pathSize > maxPathFilterSize {
+		return fmt.Errorf("the path filters are too long, the limit is %d bytes in total", maxPathFilterSize)
+	}
+	if otherSize > maxFilterSize {
+		return fmt.Errorf("the branch, tag, type and workflow filters are too long, the limit is %d bytes in total", maxFilterSize)
 	}
 	return nil
 }
