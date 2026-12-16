@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"html/template"
+	"io"
 	"strings"
 
 	"gitea.dev/models/perm/access"
@@ -24,9 +25,9 @@ import (
 )
 
 var (
-	maxCodePreviewsPerRequest = 20
-	maxCodePreviewSize        = 64 * 1024
-	maxCodePreviewOutputSize  = 512 * 1024
+	maxCodePreviewsPerRequest = 20         // up to 10 MiB of preview HTML per request
+	maxCodePreviewSize        = 64 * 1024  // fits 140 lines averaging 450 bytes each
+	maxCodePreviewOutputSize  = 512 * 1024 // allows 8x expansion for highlighting and HTML markup
 )
 
 type codePreviewCountKey struct{}
@@ -47,7 +48,7 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 	if previewCount >= maxCodePreviewsPerRequest {
 		return "", nil
 	}
-	webCtx.SetContextValue(codePreviewCountKey{}, previewCount+1) // failed lookups count too, they cost a repository and permission query
+	webCtx.SetContextValue(codePreviewCountKey{}, previewCount+1) // failed lookups also cost a database query
 	doer := webCtx.Doer
 
 	dbRepo, err := repo.GetRepositoryByOwnerAndName(ctx, opts.OwnerName, opts.RepoName)
@@ -81,7 +82,7 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 	}
 
 	if blob.Size(ctx) > setting.UI.MaxDisplayFileSize {
-		return "", errors.New("file is too large")
+		return "", nil
 	}
 
 	dataRc, err := blob.DataAsync(ctx)
@@ -90,44 +91,43 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 	}
 	defer dataRc.Close()
 
-	reader := bufio.NewReader(dataRc)
-	for i := 1; i < opts.LineStart; i++ {
-		if _, err = reader.ReadBytes('\n'); err != nil {
+	reader := bufio.NewReaderSize(dataRc, maxCodePreviewSize+1)
+	for i := 1; i < opts.LineStart; {
+		if _, err := reader.ReadSlice('\n'); err == nil {
+			i++
+		} else if err != bufio.ErrBufferFull {
 			return "", err
 		}
 	}
 
 	lineNums := make([]int, 0, lineCount)
-	lineCodes := make([]string, 0, lineCount)
-	previewSize := 0
+	var source strings.Builder
 	for i := opts.LineStart; i <= opts.LineStop; i++ {
-		line, err := reader.ReadString('\n')
-		if err != nil && line == "" {
-			break
+		line, err := reader.ReadSlice('\n')
+		if source.Len()+len(line) > maxCodePreviewSize {
+			return "", nil
 		}
-		if previewSize += len(line); previewSize > maxCodePreviewSize {
-			return "", util.ErrorWrap(util.ErrContentTooLarge, "code preview is too large")
+		if err != nil && err != io.EOF {
+			return "", err
+		}
+		if len(line) == 0 {
+			break
 		}
 
 		lineNums = append(lineNums, i)
-		lineCodes = append(lineCodes, line)
+		source.Write(line)
 	}
 	realLineStop := max(opts.LineStart, opts.LineStart+len(lineNums)-1)
-	highlightLines := code.HighlightSearchResultCode(opts.FilePath, language, lineNums, strings.Join(lineCodes, ""))
+	highlightLines := code.HighlightSearchResultCode(opts.FilePath, language, lineNums, source.String())
 
 	escapeStatus := &charset.EscapeStatus{}
 	lineEscapeStatus := make([]*charset.EscapeStatus, len(highlightLines))
-	renderedSize := 0
 	for i, hl := range highlightLines {
-		status, formatted := charset.EscapeControlHTML(hl.FormattedContent, webCtx.Base.Locale, charset.EscapeOptionsForView())
-		if renderedSize += len(formatted); renderedSize > maxCodePreviewOutputSize {
-			return "", util.ErrorWrap(util.ErrContentTooLarge, "code preview is too large")
-		}
-		lineEscapeStatus[i], hl.FormattedContent = status, formatted
+		lineEscapeStatus[i], hl.FormattedContent = charset.EscapeControlHTML(hl.FormattedContent, webCtx.Base.Locale, charset.EscapeOptionsForView())
 		escapeStatus.Combine(lineEscapeStatus[i])
 	}
 
-	return webCtx.RenderToHTML("base/markup_codepreview", map[string]any{
+	preview, err := webCtx.RenderToHTML("base/markup_codepreview", map[string]any{
 		"FullURL":          opts.FullURL,
 		"FilePath":         opts.FilePath,
 		"LineStart":        opts.LineStart,
@@ -139,4 +139,8 @@ func renderRepoFileCodePreview(ctx context.Context, opts markup.RenderCodePrevie
 		"EscapeStatus":     escapeStatus,
 		"LineEscapeStatus": lineEscapeStatus,
 	})
+	if err == nil && len(preview) > maxCodePreviewOutputSize {
+		return "", nil
+	}
+	return preview, err
 }

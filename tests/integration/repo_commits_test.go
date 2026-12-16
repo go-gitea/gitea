@@ -21,6 +21,7 @@ import (
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
 	"gitea.dev/tests"
 
 	"github.com/PuerkitoBio/goquery"
@@ -50,6 +51,11 @@ func TestRepoCommits(t *testing.T) {
 			"/user2/repo16/commits/branch/master/search?q=author%3Auser21%40example.com",
 			"/user2/repo16/commits/branch/master/search?q=author%3Auser2%40example.com",
 		}, userHrefs)
+
+		defer test.MockVariableValue(&setting.Git.CommitsRangeSize, 2)()
+		req = NewRequest(t, "GET", "/user2/repo16/commits/branch/master?limit=3")
+		resp = session.MakeRequest(t, req, http.StatusOK)
+		AssertHTMLElement(t, NewHTMLParser(t, resp.Body), "#commits-table tbody tr", 2)
 	})
 
 	t.Run("LastCommit", func(t *testing.T) {

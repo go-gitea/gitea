@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode"
 
 	user_model "gitea.dev/models/gituser"
 	issues_model "gitea.dev/models/issues"
@@ -46,19 +47,24 @@ func (ut *RenderUtils) locale() translation.Locale {
 }
 
 const (
-	commitMessageTitleDisplayLimit = 500
-	commitMessageBodyDisplayLimit  = 64 * 1024
-	commitMessageFoldedBodyLimit   = 4 * 1024 // commit lists render one folded body per commit
+	commitMessageTitleDisplayLimit = 500       // room for 10 times Git's recommended 50-character subject
+	CommitMessageBodyDisplayLimit  = 64 * 1024 // dependency updates in this repository can have 57 KiB bodies
+	commitMessageFoldedBodyLimit   = 4 * 1024  // up to 200 KiB of body text on the default 50-commit page
 )
 
-func commitMessageDisplayTitle(msg string) string {
-	msgLine, _, _ := strings.Cut(strings.TrimSpace(msg), "\n")
-	return util.EllipsisDisplayString(strings.TrimSpace(msgLine), commitMessageTitleDisplayLimit)
+func (ut *RenderUtils) CommitDisplayTitle(msg string) string {
+	title, _, _ := strings.Cut(strings.TrimSpace(msg), "\n")
+	title = strings.ToValidUTF8(strings.TrimSpace(title), "?") // EllipsisDisplayString panics on invalid UTF-8 above the limit
+	display := util.EllipsisDisplayString(title, commitMessageTitleDisplayLimit)
+	if space := strings.LastIndexFunc(display, unicode.IsSpace); display != title && space >= 0 {
+		return display[:space] + "…"
+	}
+	return display
 }
 
 // RenderCommitMessage renders commit message title (only title)
 func (ut *RenderUtils) RenderCommitMessage(msg string, repo *repo.Repository) template.HTML {
-	rendered := markup.PostProcessCommitMessage(renderhelper.NewRenderContextRepoComment(ut.ctx, repo), htmlutil.EscapeString(commitMessageDisplayTitle(msg)))
+	rendered := markup.PostProcessCommitMessage(renderhelper.NewRenderContextRepoComment(ut.ctx, repo), htmlutil.EscapeString(ut.CommitDisplayTitle(msg)))
 	return renderCodeBlock(rendered)
 }
 
@@ -66,21 +72,15 @@ func (ut *RenderUtils) RenderCommitMessage(msg string, repo *repo.Repository) te
 // the provided default url, handling for special links without email to links.
 func (ut *RenderUtils) RenderCommitMessageLinkSubject(msg, urlDefault string, repo *repo.Repository) template.HTML {
 	rctx := renderhelper.NewRenderContextRepoComment(ut.ctx, repo)
-	rendered := markup.PostProcessCommitMessageSubject(rctx, urlDefault, commitMessageDisplayTitle(msg))
+	rendered := markup.PostProcessCommitMessageSubject(rctx, urlDefault, ut.CommitDisplayTitle(msg))
 	return renderCodeBlock(rendered)
-}
-
-// RenderCommitTitleEmoji renders the commit message title with emojis only
-func (ut *RenderUtils) RenderCommitTitleEmoji(msg string) template.HTML {
-	return ut.RenderEmoji(commitMessageDisplayTitle(msg))
 }
 
 // RenderCommitBody extracts the body of a commit message without its title.
 func (ut *RenderUtils) RenderCommitBody(msg string, repo *repo.Repository) template.HTML {
-	return ut.renderCommitBody(msg, repo, commitMessageBodyDisplayLimit)
+	return ut.renderCommitBody(msg, repo, CommitMessageBodyDisplayLimit)
 }
 
-// RenderCommitFoldedBody is RenderCommitBody for the bodies that commit lists show on demand
 func (ut *RenderUtils) RenderCommitFoldedBody(msg string, repo *repo.Repository) template.HTML {
 	return ut.renderCommitBody(msg, repo, commitMessageFoldedBodyLimit)
 }
@@ -89,7 +89,11 @@ func (ut *RenderUtils) renderCommitBody(msg string, repo *repo.Repository, limit
 	_, body, _ := strings.Cut(strings.TrimSpace(msg), "\n")
 	body = strings.TrimSpace(body)
 	if len(body) > limit {
-		body = util.TruncateStringBytes(body, limit-len("…")) + "…"
+		body = util.TruncateStringBytes(body, limit-len("…"))
+		if space := strings.LastIndexFunc(body, unicode.IsSpace); space >= 0 { // avoid linking a partial issue number
+			body = body[:space]
+		}
+		body += "…"
 	}
 	if body == "" {
 		return ""
