@@ -366,4 +366,15 @@ func TestOrgTeamPageVisibility(t *testing.T) {
 			}
 		})
 	}
+
+	// team1, left public by the loop, has user2, a public member of org3, user4, a private one, and the private repo3
+	pageHas := func(t *testing.T, session *TestSession, page, selector string) bool {
+		resp := session.MakeRequest(t, NewRequest(t, "GET", page), http.StatusOK)
+		return NewHTMLParser(t, resp.Body).Find(selector).Length() > 0
+	}
+	assert.True(t, pageHas(t, orgMember, "/org/org3/teams/team1", `a[href="/user4"]`))
+	assert.True(t, pageHas(t, outsider, "/org/org3/teams/team1", `a[href="/user2"]`))
+	assert.False(t, pageHas(t, outsider, "/org/org3/teams/team1", `a[href="/user4"]`))
+	assert.True(t, pageHas(t, loginUser(t, "user2"), "/org/org3/teams/team1/repositories", `a[href="/org3/repo3"]`))
+	assert.False(t, pageHas(t, outsider, "/org/org3/teams/team1/repositories", `a[href="/org3/repo3"]`))
 }

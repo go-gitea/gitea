@@ -16,6 +16,7 @@ import (
 	"gitea.dev/models/db"
 	org_model "gitea.dev/models/organization"
 	"gitea.dev/models/perm"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
@@ -393,7 +394,14 @@ func TeamMembers(ctx *context.Context) {
 	ctx.Data["PageIsOrgTeams"] = true
 	ctx.Data["PageIsOrgTeamMembers"] = true
 
-	if err := ctx.Org.Team.LoadMembers(ctx); err != nil {
+	// someone who sees the team but not the organization's members sees only its public members,
+	// as on the organization's Members page
+	var err error
+	ctx.Org.Team.Members, err = org_model.GetTeamMembers(ctx, &org_model.SearchMembersOptions{
+		TeamID:     ctx.Org.Team.ID,
+		PublicOnly: org_model.FindOrgMembersOpts{Doer: ctx.Doer, IsDoerMember: ctx.Org.IsMember}.PublicOnly(),
+	})
+	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -421,12 +429,25 @@ func TeamRepositories(ctx *context.Context) {
 	ctx.Data["PageIsOrgTeams"] = true
 	ctx.Data["PageIsOrgTeamRepos"] = true
 
-	repos, err := repo_model.GetTeamRepositories(ctx, &repo_model.SearchTeamRepoOptions{
+	teamRepos, err := repo_model.GetTeamRepositories(ctx, &repo_model.SearchTeamRepoOptions{
 		TeamID: ctx.Org.Team.ID,
+		Actor:  ctx.Doer,
 	})
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
+	}
+	// someone who sees the team may not see all its repositories: list only those they can access, as the API does
+	repos := make(repo_model.RepositoryList, 0, len(teamRepos))
+	for _, repo := range teamRepos {
+		permission, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		if permission.HasAnyUnitAccessOrPublicAccess() {
+			repos = append(repos, repo)
+		}
 	}
 	ctx.Data["Units"] = unit_model.Units
 	ctx.Data["TeamRepos"] = repos
