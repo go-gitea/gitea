@@ -4,12 +4,14 @@
 package markup
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/regexplru"
 	"gitea.dev/modules/templates/vars"
@@ -19,6 +21,20 @@ import (
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
+
+func ExpandExternalTrackerLinkFormat(format, ownerName, repoName, index string) (string, error) {
+	values := map[string]string{"user": ownerName, "repo": repoName, "index": index}
+	size := int64(len(format))
+	for key, value := range values {
+		if placeholder := "{" + key + "}"; len(value) > len(placeholder) {
+			size += int64(strings.Count(format, placeholder)) * int64(len(value)-len(placeholder))
+		}
+	}
+	if size > internal.MaxRenderedContentSize() {
+		return "", ErrRenderedContentTooLarge
+	}
+	return vars.ExpandCurlyBrace(format, values)
+}
 
 type RenderIssueIconTitleOptions struct {
 	OwnerName  string
@@ -158,12 +174,17 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 		var link *html.Node
 		refText := node.Data[ref.RefLocation.Start:ref.RefLocation.End]
 		if useExtTrackerLink && !ref.IsPull {
-			ctx.RenderOptions.Metas["index"] = ref.Issue
-
-			res, err := vars.ExpandCurlyBrace(ctx.RenderOptions.Metas["externalTrackerLinkFormat"], ctx.RenderOptions.Metas)
+			res, err := ExpandExternalTrackerLinkFormat(ctx.RenderOptions.Metas["externalTrackerLinkFormat"], ctx.RenderOptions.Metas["user"], ctx.RenderOptions.Metas["repo"], ref.Issue)
+			if errors.Is(err, ErrRenderedContentTooLarge) {
+				ctx.postProcessSize = internal.MaxRenderedContentSize() + 1 // stops the traversal, postProcess reports the error
+				return
+			}
 			if err != nil {
 				// here we could just log the error and continue the rendering
 				log.Error("unable to expand template vars for ref %s, err: %v", ref.Issue, err)
+			}
+			if ctx.postProcessSize += int64(len(res)); ctx.postProcessSize > internal.MaxRenderedContentSize() {
+				return
 			}
 
 			link = createLink(ctx, res, refText, "ref-issue ref-external-issue")

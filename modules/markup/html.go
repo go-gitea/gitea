@@ -4,6 +4,7 @@
 package markup
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
 	"html/template"
@@ -15,6 +16,7 @@ import (
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/common"
+	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
 
@@ -252,9 +254,12 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	if !ctx.usedByRender && ctx.RenderHelper != nil {
 		defer ctx.RenderHelper.CleanUp()
 	}
-	rawHTML, err := io.ReadAll(input) // no streaming by design, the TOC before the content needs all headings
+	rawHTML, err := io.ReadAll(io.LimitReader(input, internal.MaxRenderedContentSize()+1)) // no streaming by design, the TOC before the content needs all headings
 	if err != nil {
 		return err
+	}
+	if int64(len(rawHTML)) > internal.MaxRenderedContentSize() {
+		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
 	}
 
 	// parse the HTML
@@ -274,7 +279,11 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 		node = node.FirstChild
 	}
 
+	ctx.postProcessSize = 0
 	visitNode(ctx, procs, node)
+	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
+		return fmt.Errorf("markup.postProcess: %w", internal.ErrRenderedContentTooLarge)
+	}
 
 	newNodes := make([]*html.Node, 0, 5)
 
@@ -297,15 +306,24 @@ func postProcess(ctx *RenderContext, procs []processor, input io.Reader, output 
 	}
 
 	// Render everything to buf.
+	writer := bufio.NewWriter(&internal.LimitWriter{Writer: output})
 	if ctx.TocShowInSection == TocShowInMain && len(ctx.TocHeadingItems) > 0 {
-		RenderTocHeadingItems(ctx, nil, output)
+		RenderTocHeadingItems(ctx, nil, writer)
 	}
 	for _, node := range newNodes {
-		if err := html.Render(output, node); err != nil {
+		if err := html.Render(writer, node); err != nil {
 			return fmt.Errorf("markup.postProcess: html.Render: %w", err)
 		}
 	}
-	return nil
+	return writer.Flush()
+}
+
+func approxNodeSize(node *html.Node) int64 {
+	size := util.Iif(node.Type == html.TextNode, len(node.Data), 0) // Counting closing tags would overestimate void elements like <br/>.
+	for _, attr := range node.Attr {
+		size += len(attr.Key) + len(attr.Val) + len(` =""`)
+	}
+	return int64(size)
 }
 
 func isEmojiNode(node *html.Node) bool {
@@ -320,6 +338,10 @@ func isEmojiNode(node *html.Node) bool {
 }
 
 func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Node {
+	if ctx.postProcessSize > internal.MaxRenderedContentSize() {
+		return nil // stop the traversal, postProcess reports the error
+	}
+	defer func() { ctx.postProcessSize += approxNodeSize(node) }() // deferred to include what the processing below adds to the node
 	if node.Type == html.TextNode {
 		for _, proc := range procs {
 			proc(ctx, node) // it might add siblings

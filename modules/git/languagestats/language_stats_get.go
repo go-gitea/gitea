@@ -56,10 +56,7 @@ func GetLanguageStats(ctx context.Context, repo *git.Repository, commitID string
 		return nil, err
 	}
 
-	checker, err := attribute.NewBatchChecker(ctx, repo, commitID, attribute.LinguistAttributes)
-	if err != nil {
-		return nil, err
-	}
+	checker := attribute.NewBatchChecker(ctx, repo, commitID, attribute.LinguistAttributes)
 	defer checker.Close()
 
 	contentBuf := bytes.Buffer{}
