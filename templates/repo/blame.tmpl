@@ -36,6 +36,8 @@
 				{{template "shared/filetoolarge" dict "RawFileLink" .RawFileLink}}
 			{{else if not .FileSize}}
 				{{template "shared/fileisempty"}}
+			{{else if .IsBlameTimeout}}
+				<div class="file-not-rendered-prompt">{{ctx.Locale.Tr "repo.blame.timeout"}}</div>
 			{{else}}
 			<table data-paste-markdown-skip>
 				<tbody>
