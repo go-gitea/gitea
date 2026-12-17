@@ -4,6 +4,7 @@
 package actions
 
 import (
+	"cmp"
 	stdCtx "context"
 	"errors"
 	"fmt"
@@ -61,6 +62,15 @@ func (w WorkflowInfo) DisplayName() string {
 		return w.Workflow.Name
 	}
 	return w.EntryName
+}
+
+// compareWorkflowNames orders workflows by the name the sidebar shows, ignoring case, then by file path,
+// rather than in the file tree's order, which is the path's
+func compareWorkflowNames(displayNameA, entryNameA, displayNameB, entryNameB string) int {
+	return cmp.Or(
+		strings.Compare(strings.ToLower(displayNameA), strings.ToLower(displayNameB)),
+		strings.Compare(entryNameA, entryNameB),
+	)
 }
 
 // MustEnableActions check if actions are enabled in settings
@@ -244,6 +254,9 @@ func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflow
 		}
 		workflows = append(workflows, workflow)
 	}
+	slices.SortFunc(workflows, func(a, b WorkflowInfo) int {
+		return compareWorkflowNames(a.DisplayName(), a.EntryName, b.DisplayName(), b.EntryName)
+	})
 
 	reusableWorkflows := slices.DeleteFunc(slices.Clone(workflows), func(w WorkflowInfo) bool { return !w.Reusable })
 	ctx.Data["workflows"] = workflows
@@ -347,6 +360,9 @@ func prepareScopedWorkflows(ctx *context.Context, curWorkflowID string, curWorkf
 				group.IsActive = true // keep this group expanded so the selected workflow stays visible
 			}
 		}
+		slices.SortFunc(group.Workflows, func(a, b ScopedWorkflowInfo) int {
+			return compareWorkflowNames(a.DisplayName, a.EntryName, b.DisplayName, b.EntryName)
+		})
 		groups = append(groups, group)
 	}
 
