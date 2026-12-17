@@ -126,10 +126,10 @@ func runCreateUser(ctx context.Context, c *cli.Command) error {
 	}
 
 	var passwords []string
-	pw, _, err := cliReadSecret(c, "password-file", "password")
+	pw, has, err := cliReadSecret(c, "password-file", "password")
 	if err != nil {
 		return err
-	} else if pw != "" {
+	} else if has {
 		passwords = append(passwords, pw)
 	}
 	if c.IsSet("random-password") {
