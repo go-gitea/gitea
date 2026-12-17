@@ -125,6 +125,10 @@ func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (accessMode
 		return perm.AccessModeNone, false, nil
 	}
 
+	if signedIn && doer.IsAdmin {
+		return perm.AccessModeOwner, false, nil
+	}
+
 	// TODO: ActionUser permission check
 	if !pkgOwner.IsOrganization() {
 		if signedIn && doer.ID == pkgOwner.ID {

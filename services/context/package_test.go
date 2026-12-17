@@ -48,6 +48,7 @@ func TestTerraformAssignment(t *testing.T) {
 		{"anonymous", nil, perm.AccessModeNone},
 		{"other user", &user.User{ID: 2, IsActive: true}, perm.AccessModeNone},
 		{"owner", owner, perm.AccessModeOwner},
+		{"admin", &user.User{ID: 3, IsAdmin: true, IsActive: true}, perm.AccessModeOwner},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			ctx := &packageAssignmentCtx{Base: base, Doer: testCase.doer, ContextUser: owner}
