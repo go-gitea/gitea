@@ -30,6 +30,7 @@ import (
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/graceful"
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
@@ -404,14 +405,17 @@ func ReopenPullRequest(ctx context.Context, issue *issues_model.Issue, doer *use
 	}
 	pr := issue.PullRequest
 	if other, err := issues_model.GetUnmergedPullRequest(ctx, pr.HeadRepoID, pr.BaseRepoID, pr.HeadBranch, pr.BaseBranch, pr.Flow); err == nil {
-		return issues_model.ErrPullRequestAlreadyExists{
+		if err := issue.LoadRepo(ctx); err != nil {
+			return err
+		}
+		return util.ErrorWrapTranslatable(issues_model.ErrPullRequestAlreadyExists{
 			ID:         other.ID,
 			IssueID:    other.Index,
 			HeadRepoID: other.HeadRepoID,
 			BaseRepoID: other.BaseRepoID,
 			HeadBranch: other.HeadBranch,
 			BaseBranch: other.BaseBranch,
-		}
+		}, "repo.pulls.open_unmerged_pull_exists_link", htmlutil.HTMLFormat(`<a href="%s/pulls/%d">#%d</a>`, issue.Repo.Link(), other.Index, other.Index))
 	} else if !issues_model.IsErrPullRequestNotExist(err) {
 		return err
 	}
@@ -419,7 +423,7 @@ func ReopenPullRequest(ctx context.Context, issue *issues_model.Issue, doer *use
 		if exist, err := git_model.IsBranchExist(ctx, pr.HeadRepoID, pr.HeadBranch); err != nil {
 			return err
 		} else if !exist {
-			return git_model.ErrBranchNotExist{RepoID: pr.HeadRepoID, BranchName: pr.HeadBranch}
+			return util.ErrorWrapTranslatable(git_model.ErrBranchNotExist{RepoID: pr.HeadRepoID, BranchName: pr.HeadBranch}, "repo.pulls.cant_reopen_deleted_branch")
 		}
 		// pushes to the head branch of a closed pull request do not update its head ref
 		if err := PushToBaseRepo(ctx, pr); err != nil {

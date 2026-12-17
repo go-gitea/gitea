@@ -10,12 +10,10 @@ import (
 	"net/http"
 	"strconv"
 
-	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/renderhelper"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/setting"
@@ -103,10 +101,8 @@ func NewComment(ctx *context.Context) {
 			} else {
 				err = issue_service.ReopenIssue(ctx, issue, ctx.Doer, "")
 			}
-			if prExistsErr, ok := errors.AsType[issues_model.ErrPullRequestAlreadyExists](err); ok {
-				ctx.Flash.Error(ctx.Tr("repo.pulls.open_unmerged_pull_exists_link", htmlutil.HTMLFormat(`<a href="%s/pulls/%d">#%d</a>`, ctx.Repo.RepoLink, prExistsErr.IssueID, prExistsErr.IssueID)))
-			} else if git_model.IsErrBranchNotExist(err) {
-				ctx.Flash.Error(ctx.Tr("repo.pulls.cant_reopen_deleted_branch"))
+			if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+				ctx.Flash.Error(msg)
 			} else if err != nil {
 				log.Error("ReopenIssue: %v", err)
 				ctx.Flash.Error("Unable to reopen.")
