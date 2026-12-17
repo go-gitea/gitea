@@ -572,14 +572,45 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxRevert(ctx *context.Context) {
 	if !pull.HasMerged || pull.MergedCommitID == "" || ctx.Repo.Repository.IsArchived || !ctx.Repo.Permission.CanWrite(unit.TypeCode) {
 		return
 	}
-	baseBranchExists, err := git_model.IsBranchExist(ctx, ctx.Repo.Repository.ID, pull.BaseBranch)
+
+	// The merge style isn't recorded. A merge commit, or the only commit of a one-commit pull request, is the
+	// whole change, but after a rebase or fast-forward merge the merged commit is only the last of several.
+	if len(prInfo.CompareInfo.Commits) != 1 {
+		mergedCommit, err := ctx.Repo.GitRepo.GetCommit(ctx, pull.MergedCommitID)
+		if err != nil {
+			log.Error("GetCommit(%s): %v", pull.MergedCommitID, err)
+			return
+		}
+		if mergedCommit.ParentCount() < 2 {
+			return
+		}
+	}
+
+	baseBranch := pull.BaseBranch
+	baseBranchExists, err := git_model.IsBranchExist(ctx, ctx.Repo.Repository.ID, baseBranch)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	if !baseBranchExists {
+		// a merged pull request keeps the name its base branch had when it was merged
+		renamedBranch, isRenamed, err := git_model.FindRenamedBranch(ctx, ctx.Repo.Repository.ID, baseBranch)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		if !isRenamed {
+			return
+		}
+		baseBranch = renamedBranch.To
+		if baseBranchExists, err = git_model.IsBranchExist(ctx, ctx.Repo.Repository.ID, baseBranch); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+	}
 	if baseBranchExists {
 		prInfo.MergeBoxData.RevertLink = fmt.Sprintf("%s/_cherrypick/%s/%s?cherry-pick-type=revert",
-			ctx.Repo.RepoLink, pull.MergedCommitID, util.PathEscapeSegments(pull.BaseBranch))
+			ctx.Repo.RepoLink, pull.MergedCommitID, util.PathEscapeSegments(baseBranch))
 	}
 }
 

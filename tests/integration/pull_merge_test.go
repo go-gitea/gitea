@@ -1613,6 +1613,7 @@ func TestPullRevertButton(t *testing.T) {
 		session := loginUser(t, "user1") // FIXME: don't use admin user for testing
 		testRepoFork(t, session, "user2", "repo1", "user1", "repo1", "")
 		testEditFileToNewBranch(t, session, "user1", "repo1", "master", "feature/revert", "README.md", "Hello, World (Edited - TestPullRevertButton)\n")
+		testEditFile(t, session, "user1", "repo1", "feature/revert", "README.md", "Hello, World (Edited again - TestPullRevertButton)\n")
 
 		getRevertLink := func(t *testing.T, session *TestSession, pullNum string) string {
 			resp := session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/"+pullNum), http.StatusOK)
@@ -1643,5 +1644,20 @@ func TestPullRevertButton(t *testing.T) {
 		_, closedPullNum, _ := strings.CutLast(test.RedirectURL(resp), "/")
 		testIssueClose(t, session, "user2", "repo1", closedPullNum)
 		assert.Empty(t, getRevertLink(t, session, closedPullNum))
+
+		// nor after a rebase merge of several commits, where the merged commit is only the last of them
+		testEditFileToNewBranch(t, session, "user2", "repo1", "master", "feature/rebase", "README.md", "Hello, World (rebase 1)\n")
+		testEditFile(t, session, "user2", "repo1", "feature/rebase", "README.md", "Hello, World (rebase 2)\n")
+		resp = testPullCreate(t, session, "user2", "repo1", true, "master", "feature/rebase", "Pull to rebase")
+		_, rebasedPullNum, _ := strings.CutLast(test.RedirectURL(resp), "/")
+		testPullMerge(t, session, "user2", "repo1", rebasedPullNum, MergeOptions{Style: repo_model.MergeStyleRebase})
+		assert.Empty(t, getRevertLink(t, session, rebasedPullNum))
+
+		// once the base branch is renamed, the revert goes onto its new name
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/branches/rename", map[string]string{
+			"from": "master",
+			"to":   "main",
+		}), http.StatusSeeOther)
+		assert.Equal(t, "/user2/repo1/_cherrypick/"+pull.MergedCommitID+"/main?cherry-pick-type=revert", getRevertLink(t, session, pullNum))
 	})
 }
