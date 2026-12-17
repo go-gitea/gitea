@@ -25,11 +25,15 @@ const underlineStyles = ['', 'solid', 'double', 'wavy', 'dotted', 'dashed'];
 // a css class for the 16 named colors a theme restyles, or "#rrggbb" for the rest, which it must not
 type AnsiColor = string;
 
-// a link to an anchor of the page showing the log, such as a line of the same job, stays in this tab:
-// the job view follows the hash change, where a new tab would open a second copy of the page
+// the job view follows the hash, so a new tab would open a second copy of the page
 function isSamePageAnchor(href: string): boolean {
-  const url = URL.parse(href, window.location.href); // null for a link a log printed malformed
-  return url !== null && url.hash !== '' && url.origin === window.location.origin &&
+  let url: URL;
+  try {
+    url = new URL(href, window.location.href);
+  } catch {
+    return false;
+  }
+  return url.hash !== '' && url.origin === window.location.origin &&
     url.pathname === window.location.pathname && url.search === window.location.search;
 }
 
