@@ -39,6 +39,9 @@ func TestServeUserContent(t *testing.T) {
 			}{
 				{"", "", http.StatusOK, data},
 				{"Bytes=0-", "", http.StatusPartialContent, data},
+				{"bytes=0-15", "", http.StatusPartialContent, data[:16]},
+				{"bytes=1-", "", http.StatusPartialContent, data[1:]},
+				{"bytes=1-3", "", http.StatusPartialContent, "123"},
 				{"bytes=" + size + "-", "", http.StatusRequestedRangeNotSatisfiable, ""},
 				{"bytes=1-99999", "", http.StatusPartialContent, data[1:]},
 				{"bytes=3-1", "", http.StatusOK, data},
