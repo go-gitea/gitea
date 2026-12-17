@@ -7,7 +7,6 @@ import (
 	"context"
 	"strconv"
 	"strings"
-	"time"
 
 	"gitea.dev/modules/git/gitcmd"
 )
@@ -40,7 +39,7 @@ func CommitsCount(ctx context.Context, repo RepositoryFacade, opts CommitsCountO
 	}
 
 	if len(opts.RelPath) > 0 {
-		cmd.AddDashesAndList(opts.RelPath...)
+		cmd.AddDashesAndLiteralPaths(opts.RelPath...)
 	}
 
 	stdout, _, err := cmd.WithRepo(repo).RunStdString(ctx)
@@ -75,7 +74,7 @@ func AllCommitsCount(ctx context.Context, repo RepositoryFacade, hidePRRefs bool
 	}
 	cmd.AddArguments("--all", "--count")
 	if len(files) > 0 {
-		cmd.AddDashesAndList(files...)
+		cmd.AddDashesAndLiteralPaths(files...)
 	}
 
 	stdout, _, err := cmd.WithRepo(repo).RunStdString(ctx)
@@ -84,14 +83,4 @@ func AllCommitsCount(ctx context.Context, repo RepositoryFacade, hidePRRefs bool
 	}
 
 	return strconv.ParseInt(strings.TrimSpace(stdout), 10, 64)
-}
-
-// GetLatestCommitTime returns time for latest commit in repository (across all branches)
-func GetLatestCommitTime(ctx context.Context, repo RepositoryFacade) (time.Time, error) {
-	stdout, _, err := gitcmd.NewCommand("for-each-ref", "--sort=-committerdate", BranchPrefix, "--count", "1", "--format=%(committerdate)").WithRepo(repo).RunStdString(ctx)
-	if err != nil {
-		return time.Time{}, err
-	}
-	commitTime := strings.TrimSpace(stdout)
-	return time.Parse("Mon Jan _2 15:04:05 2006 -0700", commitTime)
 }

@@ -129,9 +129,7 @@ func InitRepositoryLocal(ctx context.Context, localRepoPath string, bare bool, o
 	if !IsValidObjectFormat(objectFormatName) {
 		return fmt.Errorf("invalid object format: %s", objectFormatName)
 	}
-	if DefaultFeatures().SupportHashSha256 {
-		cmd.AddOptionValues("--object-format", objectFormatName)
-	}
+	cmd.AddOptionValues("--object-format", objectFormatName)
 	if initialBranch != "" {
 		cmd.AddOptionValues("--initial-branch", initialBranch)
 	}
@@ -151,10 +149,6 @@ func (repo *Repository) IsEmpty(ctx context.Context) (bool, error) {
 		WithRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
-		if (gitcmd.IsErrorExitCode(err, 1) && err.Stderr() == "") || gitcmd.IsErrorExitCode(err, 129) {
-			// git 2.11 exits with 129 if the repo is empty
-			return true, nil
-		}
 		return true, fmt.Errorf("check empty: %w", err)
 	}
 	return strings.TrimSpace(stdout) == "", nil
@@ -226,16 +220,18 @@ func Clone(ctx context.Context, from, to string, opts CloneRepoOptions) error {
 // PushOptions options when push to remote
 type PushOptions struct {
 	Remote         string
-	Branch         string
+	FromCommit     string // a commit ID or a full ref name, pushed to ToRefName
+	ToRefName      string
 	Force          bool
 	ForceWithLease string
 	Mirror         bool
+	MirrorExclude  []string
 	Env            []string
 	Timeout        time.Duration
 }
 
-// Push pushs local commits to given remote branch.
-func Push(ctx context.Context, localRepoPath string, opts PushOptions) error {
+// Push pushes commits of the given repository to given remote branch.
+func Push(ctx context.Context, repo RepositoryFacade, opts PushOptions) error {
 	cmd := gitcmd.NewCommand("push")
 	if opts.ForceWithLease != "" {
 		cmd.AddOptionFormat("--force-with-lease=%s", opts.ForceWithLease)
@@ -244,14 +240,18 @@ func Push(ctx context.Context, localRepoPath string, opts PushOptions) error {
 	}
 	if opts.Mirror {
 		cmd.AddArguments("--mirror")
+		for _, ref := range opts.MirrorExclude {
+			cmd.AddConfig("remote."+opts.Remote+".push", "^"+ref)
+		}
 	}
 	remoteBranchArgs := []string{opts.Remote}
-	if len(opts.Branch) > 0 {
-		remoteBranchArgs = append(remoteBranchArgs, opts.Branch)
+	if opts.FromCommit != "" {
+		// git matches a bare commit ID against ref names first, so a same-named branch or tag would be pushed instead
+		remoteBranchArgs = append(remoteBranchArgs, opts.FromCommit+"^{commit}:"+opts.ToRefName)
 	}
 	cmd.AddDashesAndList(remoteBranchArgs...)
 
-	stdout, stderr, err := cmd.WithEnv(opts.Env).WithTimeout(opts.Timeout).WithDir(localRepoPath).RunStdString(ctx)
+	stdout, stderr, err := cmd.WithEnv(opts.Env).WithTimeout(opts.Timeout).WithRepo(repo).RunStdString(ctx)
 	if err != nil {
 		if strings.Contains(stderr, "non-fast-forward") {
 			return &ErrPushOutOfDate{StdOut: stdout, StdErr: stderr, Err: err}

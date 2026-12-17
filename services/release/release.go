@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -26,6 +27,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 	"gitea.dev/services/context/upload"
 	notify_service "gitea.dev/services/notify"
 )
@@ -68,7 +70,7 @@ func (err ErrProtectedTagName) Unwrap() error {
 	return util.ErrPermissionDenied
 }
 
-func createTag(ctx context.Context, gitRepo *git.Repository, rel *repo_model.Release, msg string) error {
+func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.User, rel *repo_model.Release, msg string) error {
 	err := rel.LoadAttributes(ctx)
 	if err != nil {
 		return err
@@ -92,7 +94,7 @@ func createTag(ctx context.Context, gitRepo *git.Repository, rel *repo_model.Rel
 				return fmt.Errorf("GetProtectedTags: %w", err)
 			}
 
-			isAllowed, err := git_model.IsUserAllowedToControlTag(ctx, protectedTags, rel.TagName, rel.PublisherID)
+			isAllowed, err := git_model.IsUserAllowedToControlTag(ctx, protectedTags, rel.TagName, doer.ID)
 			if err != nil {
 				return err
 			}
@@ -134,13 +136,13 @@ func createTag(ctx context.Context, gitRepo *git.Repository, rel *repo_model.Rel
 
 			refFullName := git.RefNameFromTag(rel.TagName)
 			notify_service.PushCommits(
-				ctx, rel.Publisher, rel.Repo,
+				ctx, doer, rel.Repo,
 				&repository.PushUpdateOptions{
 					RefFullName: refFullName,
 					OldCommitID: objectFormat.EmptyObjectID().String(),
 					NewCommitID: commit.ID.String(),
 				}, commits)
-			notify_service.CreateRef(ctx, rel.Publisher, rel.Repo, refFullName, commit.ID.String())
+			notify_service.CreateRef(ctx, doer, rel.Repo, refFullName, commit.ID.String())
 		}
 		if rel.PublishedUnix.IsZero() {
 			rel.PublishedUnix = timeutil.TimeStampNow()
@@ -205,7 +207,7 @@ func CreateRelease(ctx context.Context, gitRepo *git.Repository, rel *repo_model
 		}
 	}
 
-	if err = createTag(ctx, gitRepo, rel, msg); err != nil {
+	if err = createTag(ctx, gitRepo, rel.Publisher, rel, msg); err != nil {
 		return err
 	}
 
@@ -278,7 +280,7 @@ func CreateNewTag(ctx context.Context, doer *user_model.User, repo *repo_model.R
 		IsTag:        true,
 	}
 
-	if err = createTag(ctx, gitRepo, rel, msg); err != nil {
+	if err = createTag(ctx, gitRepo, doer, rel, msg); err != nil {
 		return err
 	}
 
@@ -295,7 +297,7 @@ func UpdateRelease(ctx context.Context, doer *user_model.User, gitRepo *git.Repo
 	if rel.ID == 0 {
 		return errors.New("UpdateRelease only accepts an exist release")
 	}
-	if err := createTag(ctx, gitRepo, rel, ""); err != nil {
+	if err := createTag(ctx, gitRepo, doer, rel, ""); err != nil {
 		return err
 	}
 	rel.LowerTagName = strings.ToLower(rel.TagName)
@@ -392,6 +394,7 @@ func UpdateRelease(ctx context.Context, doer *user_model.User, gitRepo *git.Repo
 
 // DeleteReleaseByID deletes a release and corresponding Git tag by given ID.
 func DeleteReleaseByID(ctx context.Context, repo *repo_model.Repository, rel *repo_model.Release, doer *user_model.User, delTag bool) error {
+	isRelease := !rel.IsTag
 	if delTag {
 		protectedTags, err := git_model.GetProtectedTags(ctx, rel.RepoID)
 		if err != nil {
@@ -459,6 +462,9 @@ func DeleteReleaseByID(ctx context.Context, repo *repo_model.Repository, rel *re
 		}
 	}
 
+	if isRelease {
+		audit.RecordAs(ctx, doer, audit_model.RepositoryReleaseRemove, repo, "release", rel.TagName)
+	}
 	if !rel.IsDraft {
 		notify_service.DeleteRelease(ctx, doer, rel)
 	}

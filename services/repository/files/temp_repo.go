@@ -57,9 +57,10 @@ func (t *TemporaryUploadRepository) Close() {
 // Clone the base repository to our path and set branch as the HEAD
 func (t *TemporaryUploadRepository) Clone(ctx context.Context, branch string, bare bool) error {
 	if err := git.CloneRepoToLocal(ctx, t.repo, t.basePath, git.CloneRepoOptions{
-		Bare:   bare,
-		Branch: branch,
-		Shared: true,
+		Bare:       bare,
+		Branch:     branch,
+		Shared:     true,
+		NoCheckout: true, // Callers only use the index.
 	}); err != nil {
 		stderr := err.Error()
 		if matched, _ := regexp.MatchString(".*Remote branch .* not found in upstream origin.*", stderr); matched {
@@ -105,18 +106,10 @@ func (t *TemporaryUploadRepository) SetDefaultIndex(ctx context.Context) error {
 	return nil
 }
 
-// RefreshIndex looks at the current index and checks to see if merges or updates are needed by checking stat() information.
-func (t *TemporaryUploadRepository) RefreshIndex(ctx context.Context) error {
-	if err := gitcmd.NewCommand("update-index", "--refresh").WithRepo(t.gitRepo).RunWithStderr(ctx); err != nil {
-		return fmt.Errorf("RefreshIndex: %w", err)
-	}
-	return nil
-}
-
 // LsFiles checks if the given filename arguments are in the index
 func (t *TemporaryUploadRepository) LsFiles(ctx context.Context, filenames ...string) ([]string, error) {
 	stdOut := new(bytes.Buffer)
-	if err := gitcmd.NewCommand("ls-files", "-z").AddDashesAndList(filenames...).
+	if err := gitcmd.NewCommand("ls-files", "-z").AddDashesAndLiteralPaths(filenames...).
 		WithRepo(t.gitRepo).
 		WithStdoutBuffer(stdOut).
 		RunWithStderr(ctx); err != nil {
@@ -133,7 +126,7 @@ func (t *TemporaryUploadRepository) LsFiles(ctx context.Context, filenames ...st
 
 func (t *TemporaryUploadRepository) RemoveRecursivelyFromIndex(ctx context.Context, path string) error {
 	_, _, err := gitcmd.NewCommand("rm", "--cached", "-r").
-		AddDynamicArguments(path).
+		AddDashesAndLiteralPaths(path).
 		WithRepo(t.gitRepo).
 		RunStdBytes(ctx)
 	return err
@@ -275,10 +268,7 @@ func (t *TemporaryUploadRepository) CommitTree(ctx context.Context, opts *Commit
 		"GIT_COMMITTER_DATE="+committerDate.Format(time.RFC3339),
 	)
 
-	messageBytes := new(bytes.Buffer)
-	_, _ = messageBytes.WriteString(opts.CommitMessage)
-	_, _ = messageBytes.WriteString("\n")
-
+	message := opts.CommitMessage
 	cmdCommitTree := gitcmd.NewCommand("commit-tree").AddDynamicArguments(opts.TreeHash)
 	if opts.ParentCommitID != "" {
 		cmdCommitTree.AddOptionValues("-p", opts.ParentCommitID)
@@ -299,9 +289,7 @@ func (t *TemporaryUploadRepository) CommitTree(ctx context.Context, opts *Commit
 		cmdCommitTree.AddOptionFormat("-S%s", key.KeyID)
 		if t.repo.GetTrustModel() == repo_model.CommitterTrustModel || t.repo.GetTrustModel() == repo_model.CollaboratorCommitterTrustModel {
 			if committerSig.Name != authorSig.Name || committerSig.Email != authorSig.Email {
-				_, _ = messageBytes.WriteString("\n" + git.CoAuthoredByTrailer + ": ")
-				_, _ = messageBytes.WriteString(committerSig.String())
-				_, _ = messageBytes.WriteString("\n")
+				message = git.CommitMessageAddTrailer(message, git.CoAuthoredByTrailer, committerSig.String())
 			}
 			committerSig = signer
 		}
@@ -310,10 +298,11 @@ func (t *TemporaryUploadRepository) CommitTree(ctx context.Context, opts *Commit
 	}
 
 	if opts.SignOff {
-		// Signed-off-by
-		_, _ = messageBytes.WriteString("\n")
-		_, _ = messageBytes.WriteString("Signed-off-by: ")
-		_, _ = messageBytes.WriteString(committerSig.String())
+		message = git.CommitMessageAddTrailer(message, "Signed-off-by", committerSig.String())
+	}
+	message, err := git.PrepareObjectMessage(git.ObjectCommit, message)
+	if err != nil {
+		return "", err
 	}
 
 	env = append(env,
@@ -326,7 +315,7 @@ func (t *TemporaryUploadRepository) CommitTree(ctx context.Context, opts *Commit
 		WithEnv(env).
 		WithRepo(t.gitRepo).
 		WithStdoutBuffer(stdout).
-		WithStdinBytes(messageBytes.Bytes()).
+		WithStdinBytes(message).
 		RunWithStderr(ctx); err != nil {
 		return "", fmt.Errorf("unable to commit-tree in temporary repo: %s, error: %w", t.repo.FullName(), err)
 	}
@@ -338,9 +327,10 @@ func (t *TemporaryUploadRepository) Push(ctx context.Context, doer *user_model.U
 	// Because calls hooks we need to pass in the environment
 	env := repo_module.PushingEnvironment(doer, t.repo)
 	if err := git.PushFromLocal(ctx, t.basePath, t.repo, git.PushOptions{
-		Branch: strings.TrimSpace(commitHash) + ":" + git.BranchPrefix + strings.TrimSpace(branch),
-		Env:    env,
-		Force:  force,
+		FromCommit: strings.TrimSpace(commitHash),
+		ToRefName:  git.BranchPrefix + strings.TrimSpace(branch),
+		Env:        env,
+		Force:      force,
 	}); err != nil {
 		if git.IsErrPushOutOfDate(err) {
 			return err

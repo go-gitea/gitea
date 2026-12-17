@@ -20,6 +20,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
@@ -78,6 +79,13 @@ func testEditorCreateFile(t *testing.T) {
 		"commit_choice":   "commit-to-new-branch",
 		"new_branch_name": "master",
 	}, `Branch "master" already exists in this repository.`)
+
+	defer test.MockVariableValue(&setting.LFS.MaxFileSize, 2)()
+	testEditorActionPostRequestError(t, session, "/user2/lfs/_new/master/", map[string]string{
+		"tree_path":     "too-big.bin",
+		"content":       "Content",
+		"commit_choice": "direct",
+	}, `LFS file "too-big.bin" exceeds limit 2`)
 }
 
 func testCreateFile(t *testing.T, session *TestSession, user, repo, baseBranchName, newBranchName, filePath, content string) {
@@ -212,12 +220,15 @@ index 0000000000..aaaaaaaaaa
 +++ b/patch-file-1.txt
 @@ -0,0 +1 @@
 +`
-	testEditorActionPostRequest(t, session, "/user2/repo1/_diffpatch/master/", map[string]string{
+	resp := testEditorActionPostRequest(t, session, "/user2/repo1/_diffpatch/master/", map[string]string{
 		"content":         pathContentCommon + "patched content\n",
 		"commit_choice":   "commit-to-new-branch",
 		"new_branch_name": "patched-branch",
 	})
-	resp := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/raw/branch/patched-branch/patch-file-1.txt"), http.StatusOK)
+	assert.Equal(t, http.StatusOK, resp.Code)
+	assert.Equal(t, "/user2/repo1/compare/master...patched-branch", test.RedirectURL(resp))
+
+	resp = MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/raw/branch/patched-branch/patch-file-1.txt"), http.StatusOK)
 	assert.Equal(t, "patched content\n", resp.Body.String())
 
 	// patch again, it should fail
@@ -226,6 +237,7 @@ index 0000000000..aaaaaaaaaa
 		"commit_choice":   "commit-to-new-branch",
 		"new_branch_name": "patched-branch-1",
 	})
+	assert.Equal(t, http.StatusBadRequest, resp.Code)
 	assert.Equal(t, "Unable to apply patch", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
 }
 
@@ -337,9 +349,9 @@ func testEditorWebGitCommitEmail(t *testing.T) {
 	})
 
 	t.Run("ApplyPatchCherryPick", func(t *testing.T) {
-		testWebGit(t,
+		patchResp1, patchResp2 := testWebGit(t,
 			"/user2/repo1/_diffpatch/master", map[string]string{
-				"tree_path": "__dummy__",
+				"tree_path": "__dummy__", // the "tree_path" should be ignored and should not affect the redirect URL
 				"content": `diff --git a/patch-file-1.txt b/patch-file-1.txt
 new file mode 100644
 index 0000000000..aaaaaaaaaa
@@ -350,7 +362,6 @@ index 0000000000..aaaaaaaaaa
 `,
 			},
 			"/user2/repo1/_diffpatch/master", map[string]string{
-				"tree_path": "__dummy__",
 				"content": `diff --git a/patch-file-2.txt b/patch-file-2.txt
 new file mode 100644
 index 0000000000..bbbbbbbbbb
@@ -361,6 +372,10 @@ index 0000000000..bbbbbbbbbb
 `,
 			},
 		)
+		for _, resp := range []*httptest.ResponseRecorder{patchResp1, patchResp2} {
+			assert.Equal(t, http.StatusOK, resp.Code)
+			assert.Equal(t, "/user2/repo1/src/branch/master", test.RedirectURL(resp))
+		}
 
 		commit1, err := gitRepo.GetCommitByPath(t.Context(), "patch-file-1.txt")
 		require.NoError(t, err)
@@ -406,7 +421,7 @@ func testForkToEditFile(t *testing.T, session *TestSession, user, owner, repo, b
 				"action":    "archive",
 			},
 		)
-		session.MakeRequest(t, req, http.StatusSeeOther)
+		session.MakeRequest(t, req, http.StatusOK)
 
 		// Check editing archived repository is disabled
 		req = NewRequest(t, "GET", "/"+path.Join(owner, repo, "_edit", branch, filePath)).SetHeader("Accept", "text/html")
@@ -463,6 +478,11 @@ func testForkToEditFile(t *testing.T, session *TestSession, user, owner, repo, b
 		resp = session.MakeRequest(t, req, http.StatusBadRequest)
 		respJSON := test.ParseJSONError(resp.Body.Bytes())
 		assert.Equal(t, `Branch "master" already exists in your fork. Please choose a new branch name.`, respJSON.ErrorMessage)
+
+		// the base branch must be a branch name, not a revision expression
+		editRequestForm["new_branch_name"] = "from-base-expression"
+		req = NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s-1/_edit/%s/%s?from_base_branch=%s~0", user, repo, branch, filePath, branch), editRequestForm)
+		session.MakeRequest(t, req, http.StatusNotFound)
 
 		// change a file in the forked repo (should succeed)
 		newBranchName := htmlDoc.GetInputValueByName("new_branch_name")

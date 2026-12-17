@@ -17,6 +17,7 @@ import (
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
@@ -210,13 +211,17 @@ func CreateTeam(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 	form := web.GetForm[*api.CreateTeamOption](ctx)
+	visibility := setting.Service.DefaultTeamVisibilityMode
+	if form.Visibility != "" {
+		visibility = organization.NormalizeTeamVisibility(form.Visibility)
+	}
 	team := &organization.Team{
 		OrgID:                   ctx.Org.Organization.ID,
 		Name:                    form.Name,
 		Description:             form.Description,
 		IncludesAllRepositories: form.IncludesAllRepositories,
 		CanCreateOrgRepo:        form.CanCreateOrgRepo,
-		Visibility:              organization.NormalizeTeamVisibility(form.Visibility),
+		Visibility:              visibility,
 	}
 	_, err := assignTeamPermissionUnits(team, string(form.Permission), form.Units, form.UnitsMap)
 	if err != nil {
@@ -273,7 +278,11 @@ func EditTeam(ctx *context.APIContext) {
 		team.CanCreateOrgRepo = team.IsOwnerTeam() || *form.CanCreateOrgRepo
 	}
 
-	if len(form.Name) > 0 {
+	if len(form.Name) > 0 && form.Name != team.Name {
+		if team.IsOwnerTeam() {
+			ctx.APIError(http.StatusUnprocessableEntity, "the owner team cannot be renamed")
+			return
+		}
 		team.Name = form.Name
 	}
 
@@ -307,7 +316,7 @@ func EditTeam(ctx *context.APIContext) {
 		return
 	}
 
-	apiTeam, err := convert.ToTeam(ctx, team)
+	apiTeam, err := convert.ToTeam(ctx, team, true)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -456,6 +465,14 @@ func AddTeamMember(ctx *context.APIContext) {
 
 	u := user.GetContextUserByPathParam(ctx)
 	if ctx.Written() {
+		return
+	}
+	if !user_model.IsUserVisibleToViewer(ctx, u, ctx.Doer) && !ctx.Org.Organization.HasMemberWithUserID(ctx, u.ID) {
+		ctx.APIErrorNotFound()
+		return
+	}
+	if u.IsOrganization() {
+		ctx.APIError(http.StatusUnprocessableEntity, "organizations cannot be added to a team")
 		return
 	}
 	if err := org_service.AddTeamMember(ctx, ctx.Org.Team, u); err != nil {
@@ -613,26 +630,28 @@ func GetTeamRepo(ctx *context.APIContext) {
 		return
 	}
 
-	// The team may be reachable by a non-team-member via its visibility tier;
-	// don't confirm the existence of a repo the doer cannot access.
-	if !permission.HasAnyUnitAccessOrPublicAccess() {
-		ctx.APIErrorNotFound()
-		return
-	}
-
 	ctx.JSON(http.StatusOK, convert.ToRepo(ctx, repo, *permission))
 }
 
 // getRepositoryByParams get repository by a team's organization ID and repo name
 func getRepositoryByParams(ctx *context.APIContext) (*repo_model.Repository, *access_model.Permission) {
 	repo, err := repo_model.GetRepositoryByName(ctx, ctx.Org.Team.OrgID, ctx.PathParam("reponame"))
-	if err != nil {
-		ctx.APIErrorAuto(err)
+	if repo_model.IsErrRepoNotExist(err) {
+		ctx.APIErrorNotFound() // not APIErrorAuto, its message would tell a missing repo apart from an inaccessible one
+		return nil, nil
+	} else if err != nil {
+		ctx.APIErrorInternal(err)
 		return nil, nil
 	}
 	perm, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
 	if err != nil {
 		ctx.APIErrorAuto(err)
+		return nil, nil
+	}
+	// The doer may be a team member, or a non-team-member admitted by the team's visibility tier;
+	// don't confirm the existence of a repo the doer cannot access.
+	if !perm.HasAnyUnitAccessOrPublicAccess() {
+		ctx.APIErrorNotFound()
 		return nil, nil
 	}
 	return repo, &perm

@@ -51,7 +51,7 @@ func (opts JobQueueOptions) statusCond() builder.Cond {
 
 // active jobs first by start time, then queued jobs in pickup order
 var jobQueueOrderBy = fmt.Sprintf(
-	"CASE WHEN `action_run_job`.status IN (%d, %d) THEN 0 ELSE 1 END ASC, CASE WHEN `action_run_job`.status IN (%d, %d) THEN `action_run_job`.started ELSE `action_run_job`.updated END ASC, `action_run_job`.id ASC",
+	"CASE WHEN `action_run_job`.status IN (%d, %d) THEN 0 ELSE 1 END ASC, CASE WHEN `action_run_job`.status IN (%d, %d) THEN `action_run_job`.started ELSE 0 END ASC, `action_run_job`.run_attempt_id ASC, `action_run_job`.id ASC",
 	StatusRunning, StatusCancelling, StatusRunning, StatusCancelling)
 
 // FindJobQueueJobs returns one page of the job queue and its total count.
@@ -67,7 +67,7 @@ func FindJobQueueJobs(ctx context.Context, opts JobQueueOptions, page, pageSize 
 	jobs := make([]*ActionRunJob, 0, pageSize)
 	return jobs, total, opts.session(ctx).
 		Cols("`action_run_job`.id", "`action_run_job`.repo_id", "`action_run_job`.name", "`action_run_job`.status", // skip the payload columns
-			"`action_run_job`.run_id", "`action_run_job`.runs_on", "`action_run_job`.updated", "`action_run_job`.started", "`action_run_job`.task_id").
+			"`action_run_job`.run_id", "`action_run_job`.runs_on", "`action_run_job`.runs_on_group", "`action_run_job`.updated", "`action_run_job`.started", "`action_run_job`.task_id").
 		OrderBy(jobQueueOrderBy).
 		Limit(pageSize, (page-1)*pageSize).
 		Find(&jobs)
