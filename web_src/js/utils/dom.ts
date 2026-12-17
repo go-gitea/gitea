@@ -437,7 +437,7 @@ export function morphElementWithProtection(el: Element, newEl: Element, opts: Mo
         return !shouldSkip;
       },
     },
-  }) as Element[]; // returns a Promise only with head.block
+  }) as Element[];
   recoverMorphElements(morphedElem, protectedElems);
   return morphedElem;
 }
