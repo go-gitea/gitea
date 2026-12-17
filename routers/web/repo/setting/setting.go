@@ -318,6 +318,9 @@ func handleSettingsPostMirror(ctx *context.Context) {
 
 	form.LFS = form.LFS && setting.LFS.StartServer
 
+	if form.LFSEndpoint == pullMirror.SanitizedLFSEndpoint() {
+		form.LFSEndpoint = pullMirror.LFSEndpoint // the form shows the endpoint without its login
+	}
 	if len(form.LFSEndpoint) > 0 {
 		ep := lfs.DetermineEndpoint("", form.LFSEndpoint)
 		if ep == nil {
@@ -351,7 +354,7 @@ func handleSettingsPostMirrorSync(ctx *context.Context) {
 
 	mirror_service.AddPullMirrorToQueue(repo.ID)
 
-	ctx.Flash.Info(ctx.Tr("repo.settings.pull_mirror_sync_in_progress", repo.OriginalURL))
+	ctx.Flash.Info(ctx.Tr("repo.settings.pull_mirror_sync_in_progress", repo.SanitizedOriginalURL()))
 	ctx.JSONRedirect(repo.Link() + "/settings")
 }
 

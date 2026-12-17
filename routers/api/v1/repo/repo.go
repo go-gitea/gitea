@@ -1044,7 +1044,9 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 			authPassword = authToken
 		}
 
-		composedAddress, err := git.ParseRemoteAddr(repo.OriginalURL, authUsername, authPassword)
+		remoteURL.User = nil
+		mirror.RemoteAddress = remoteURL.String()
+		composedAddress, err := git.ParseRemoteAddr(mirror.RemoteAddress, authUsername, authPassword)
 		if err == nil {
 			err = migrations.IsMigrateURLAllowed(composedAddress, ctx.Doer)
 		}
@@ -1056,10 +1058,6 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 		if err := mirror_service.UpdateAddress(ctx, mirror, composedAddress); err != nil {
 			ctx.APIErrorInternal(err)
 			return err
-		}
-
-		if sanitized, err := util.SanitizeURL(repo.OriginalURL); err == nil {
-			mirror.RemoteAddress = sanitized
 		}
 	}
 

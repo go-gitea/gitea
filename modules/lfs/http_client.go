@@ -270,7 +270,6 @@ func createRequest(ctx context.Context, method, url string, headers map[string]s
 // If the status code is in the 2xx range, the response is returned, and it will contain a non-nil Body.
 // Otherwise, it will return an error, and the Body will be nil or closed.
 func performRequest(ctx context.Context, client *http.Client, req *http.Request) (*http.Response, error) {
-	log.Trace("performRequest: %s", req.URL)
 	res, err := client.Do(req)
 	if err != nil {
 		select {
@@ -278,6 +277,7 @@ func performRequest(ctx context.Context, client *http.Client, req *http.Request)
 			return res, ctx.Err()
 		default:
 		}
+		err = util.SanitizeErrorCredentialURLs(err)
 		log.Error("Error while processing request: %v", err)
 		return res, err
 	}
