@@ -138,7 +138,17 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 		var refRepo *repo_model.Repository
 		var refIssue *issues_model.Issue
 		var err error
-		for _, ref := range references.FindAllIssueReferences(c.Message) {
+		refs := references.FindAllIssueReferences(c.Message)
+		references.PrioritizeActions(refs)
+		seenRefs := make(container.Set[references.IssueReference])
+		for _, ref := range refs {
+			if !seenRefs.Add(ref.LookupKey()) {
+				continue
+			}
+			if len(seenRefs) > issues_model.MaxCrossReferenceLookups {
+				break
+			}
+
 			// issue is from another repo
 			if len(ref.Owner) > 0 && len(ref.Name) > 0 {
 				refRepo, err = repo_model.GetRepositoryByOwnerAndName(ctx, ref.Owner, ref.Name)

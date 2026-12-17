@@ -4,6 +4,7 @@
 package markup
 
 import (
+	"context"
 	"fmt"
 	"html/template"
 	"maps"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
 	testModule "gitea.dev/modules/test"
 	"gitea.dev/modules/util"
@@ -252,6 +254,9 @@ func TestRender_IssueIndexPattern5(t *testing.T) {
 	)
 
 	testRenderIssueIndexPattern(t, "will not match", "will not match", NewTestRenderContext(regexpMetas))
+
+	test("reopens closes 123", "reopens %s", `closes (\d+)`, []string{"123"}, []string{"closes 123"})
+	test("abc 123", "abc 123", `(\d*)`, nil, nil)
 }
 
 func TestRender_IssueIndexPattern_NoShortPattern(t *testing.T) {
@@ -276,6 +281,31 @@ func testRenderIssueIndexPattern(t *testing.T, input, expected string, ctx *Rend
 	err := postProcess(ctx, []processor{issueIndexPatternProcessor}, strings.NewReader(input), &buf)
 	assert.NoError(t, err)
 	assert.Equal(t, expected, buf.String(), "input=%q", input)
+}
+
+func TestRender_MentionLookups(t *testing.T) {
+	defer testModule.MockVariableValue(&maxMentionLookups, 2)()
+	lookups := 0
+	defer testModule.MockVariableValue(&DefaultRenderHelperFuncs, &RenderHelperFuncs{
+		IsUsernameMentionable: func(_ctx context.Context, username string) bool {
+			lookups++
+			return !strings.EqualFold(username, "missing")
+		},
+	})()
+	render := func(ctx context.Context, input string) string {
+		var buf strings.Builder
+		assert.NoError(t, postProcess(NewRenderContext(ctx), []processor{mentionProcessor}, strings.NewReader(input), &buf))
+		return buf.String()
+	}
+
+	reqCtx := reqctx.NewRequestContextForTest(t)
+	render(reqCtx, "@user1 @User1 @missing")
+	assert.Equal(t, maxMentionLookups, lookups)
+	assert.Equal(t, "@Missing "+link("/User1", "user-mention", "@User1")+" @another", render(reqCtx, "@Missing @User1 @another"))
+	assert.Equal(t, maxMentionLookups, lookups)
+
+	assert.Equal(t, link("/another", "user-mention", "@another"), render(t.Context(), "@another"))
+	assert.Equal(t, maxMentionLookups+1, lookups)
 }
 
 func TestRender_AutoLink(t *testing.T) {
@@ -389,19 +419,34 @@ func TestRegExp_shortLinkPattern(t *testing.T) {
 	}
 }
 
+type countingRenderHelper struct {
+	RenderHelper
+	calls int
+}
+
+func (h *countingRenderHelper) ResolveLink(link, preferLinkType string) string {
+	h.calls++
+	return h.RenderHelper.ResolveLink(link, preferLinkType)
+}
+
 func TestPostProcessSizeLimit(t *testing.T) {
 	defer testModule.MockVariableValue(&setting.UI.MaxDisplayFileSize, 100)()
 	var out strings.Builder
 
 	ctx := NewTestRenderContext("/" + strings.Repeat("d", 100))
 	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat(`<a href="a"></a>`, 5)), &out), ErrRenderedContentTooLarge)
+	helper := &countingRenderHelper{RenderHelper: ctx.RenderHelper}
+	ctx.WithHelper(helper)
 	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(`<source srcset="`+strings.Repeat("a 1x, ", 40)+`">`), &out), ErrRenderedContentTooLarge)
-	assert.Less(t, ctx.postProcessSize, int64(40*100)) // it stopped before resolving all 40 candidates to 100+ bytes each
+	assert.Less(t, helper.calls, 40)
 	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat(">", 100)), &out), ErrRenderedContentTooLarge)
-	input := strings.NewReader(strings.Repeat("a", 1000))
+	input := strings.NewReader(strings.Repeat("a", 302))
 	assert.ErrorIs(t, postProcess(ctx, nil, input, &out), ErrRenderedContentTooLarge)
-	assert.Equal(t, 1000-301, input.Len()) // it does not read more than needed to know that it is too large
+	assert.Equal(t, 1, input.Len())
 	assert.Empty(t, out.String())
+	assert.NoError(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat("<br>", 60)), &out))
+	assert.Equal(t, strings.Repeat("<br/>", 60), out.String())
+	out.Reset()
 	assert.NoError(t, postProcess(ctx, nil, strings.NewReader(`<picture><source srcset="a 1x, b 2x"></picture>`), &out))
 	assert.Contains(t, out.String(), `d/a 1x, /`)
 
