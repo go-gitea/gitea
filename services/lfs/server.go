@@ -12,10 +12,8 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	auth_model "gitea.dev/models/auth"
@@ -111,10 +109,6 @@ func CheckAcceptMediaType(ctx *context.Context) {
 	}
 }
 
-var rangeHeaderRegexp = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`bytes=(\d+)-(\d*).*`)
-})
-
 // DownloadHandler gets the content from the content store
 func DownloadHandler(ctx *context.Context) {
 	rc := getRequestContext(ctx)
@@ -126,30 +120,13 @@ func DownloadHandler(ctx *context.Context) {
 	}
 
 	// Support resume download using Range header
-	var fromByte, toByte int64
-	toByte = meta.Size - 1
-	statusCode := http.StatusOK
-	if rangeHdr := ctx.Req.Header.Get("Range"); rangeHdr != "" {
-		match := rangeHeaderRegexp().FindStringSubmatch(rangeHdr)
-		if len(match) > 1 {
-			statusCode = http.StatusPartialContent
-			fromByte, _ = strconv.ParseInt(match[1], 10, 32)
-
-			if fromByte >= meta.Size {
-				writeStatus(ctx, http.StatusRequestedRangeNotSatisfiable)
-				return
-			}
-
-			if match[2] != "" {
-				_toByte, _ := strconv.ParseInt(match[2], 10, 32)
-				if _toByte >= fromByte && _toByte < toByte {
-					toByte = _toByte
-				}
-			}
-
-			ctx.Resp.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", fromByte, toByte, meta.Size))
-			ctx.Resp.Header().Set("Access-Control-Expose-Headers", "Content-Range")
-		}
+	fromByte, contentLength, statusCode := httplib.EvaluateRange(ctx.Req, ctx.Resp, meta.Size)
+	switch statusCode {
+	case http.StatusRequestedRangeNotSatisfiable:
+		writeStatus(ctx, statusCode)
+		return
+	case http.StatusPartialContent:
+		ctx.AppendAccessControlExposeHeaders("Content-Range")
 	}
 
 	contentStore := lfs_module.NewContentStore()
@@ -169,7 +146,6 @@ func DownloadHandler(ctx *context.Context) {
 		}
 	}
 
-	contentLength := toByte + 1 - fromByte
 	contentLengthStr := strconv.FormatInt(contentLength, 10)
 	ctx.Resp.Header().Set("Content-Length", contentLengthStr)
 	ctx.Resp.Header().Set("X-Gitea-LFS-Content-Length", contentLengthStr) // we need this header to make sure it won't be affected by reverse proxy or compression
@@ -180,11 +156,14 @@ func DownloadHandler(ctx *context.Context) {
 		decodedFilename, err := base64.RawURLEncoding.DecodeString(filename)
 		if err == nil {
 			ctx.Resp.Header().Set("Content-Disposition", httplib.EncodeContentDispositionAttachment(string(decodedFilename)))
-			ctx.Resp.Header().Set("Access-Control-Expose-Headers", "Content-Disposition")
+			ctx.AppendAccessControlExposeHeaders("Content-Disposition")
 		}
 	}
 
 	ctx.Resp.WriteHeader(statusCode)
+	if ctx.Req.Method == http.MethodHead {
+		return
+	}
 	if written, err := io.CopyN(ctx.Resp, content, contentLength); err != nil {
 		log.Error("Error whilst copying LFS OID[%s] to the response after %d bytes. Error: %v", meta.Oid, written, err)
 	}

@@ -5,7 +5,6 @@ package httplib
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -148,6 +147,42 @@ func serveSetHeadersByUserContent(w http.ResponseWriter, contentPrefetchBuf []by
 
 const mimeDetectionBufferLen = 1024
 
+// EvaluateRange applies RFC 9110 Range and If-Range rules, setting the range headers
+func EvaluateRange(r *http.Request, w http.ResponseWriter, size int64) (start, length int64, status int) {
+	if size > 0 {
+		w.Header().Set("Accept-Ranges", "bytes")
+	}
+	unit, spec, _ := strings.Cut(r.Header.Get("Range"), "=")
+	firstPos, lastPos, isRange := strings.Cut(spec, "-")
+	if r.Method != http.MethodGet || size <= 0 || !strings.EqualFold(unit, "bytes") || !isRange {
+		return 0, size, http.StatusOK
+	}
+	ifRange := r.Header.Get("If-Range")
+	if ifRange != "" && ifRange != w.Header().Get(util.Iif(strings.HasPrefix(ifRange, `"`), "ETag", "Last-Modified")) {
+		return 0, size, http.StatusOK
+	}
+
+	first, firstErr := strconv.ParseUint(firstPos, 10, 63)
+	last, lastErr := strconv.ParseUint(lastPos, 10, 63)
+	end := size - 1
+	switch {
+	case firstPos == "" && lastErr == nil:
+		start = max(size-int64(last), 0)
+	case firstErr == nil && lastPos == "":
+		start = int64(first)
+	case firstErr == nil && lastErr == nil && last >= first:
+		start, end = int64(first), min(int64(last), end)
+	default:
+		return 0, size, http.StatusOK
+	}
+	if start >= size {
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
+		return 0, size, http.StatusRequestedRangeNotSatisfiable
+	}
+	w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+	return start, end - start + 1, http.StatusPartialContent
+}
+
 func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64, reader io.Reader, opts ServeHeaderOptions) {
 	if opts.ContentLength != nil {
 		panic("do not set ContentLength, use size argument instead")
@@ -163,16 +198,19 @@ func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64
 	}
 	serveSetHeadersByUserContent(w, buf, opts)
 
-	rangeParts, isByteRange := strings.CutPrefix(r.Header.Get("Range"), "bytes=")
-	ifRange := r.Header.Get("If-Range")
-	validatorHeader := util.Iif(strings.HasPrefix(ifRange, `"`), "ETag", "Last-Modified")
-
-	// if no size, no supported range or a stale If-Range, serve as 200 (complete response)
-	if size <= 0 || !isByteRange || (ifRange != "" && ifRange != w.Header().Get(validatorHeader)) {
+	// if no size or no supported range, serve as 200 (complete response)
+	start, partialLength, status := EvaluateRange(r, w, size)
+	if status == http.StatusOK {
 		if size >= 0 {
 			w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		}
-		_, _ = io.Copy(w, io.MultiReader(bytes.NewReader(buf), reader)) // just like http.ServeContent, not necessary to handle the error
+		if r.Method != http.MethodHead {
+			_, _ = io.Copy(w, io.MultiReader(bytes.NewReader(buf), reader)) // just like http.ServeContent, not necessary to handle the error
+		}
+		return
+	}
+	if status == http.StatusRequestedRangeNotSatisfiable {
+		http.Error(w, http.StatusText(status), status)
 		return
 	}
 
@@ -185,41 +223,6 @@ func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64
 	// Content-Range: bytes 0-1023/146515
 	// Content-Length: 1024
 
-	rangeBytesStart, rangeBytesEnd, found := strings.Cut(rangeParts, "-")
-	if rangeBytesStart == "" && found {
-		suffixLength, err := strconv.ParseInt(rangeBytesEnd, 10, 64)
-		if err != nil || suffixLength <= 0 {
-			http.Error(w, "invalid suffix range", http.StatusRequestedRangeNotSatisfiable)
-			return
-		}
-		rangeBytesStart, rangeBytesEnd = strconv.FormatInt(max(size-suffixLength, 0), 10), ""
-	}
-	start, err := strconv.ParseInt(rangeBytesStart, 10, 64)
-	if start < 0 || start >= size {
-		err = errors.New("invalid start range")
-	}
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusRequestedRangeNotSatisfiable)
-		return
-	}
-	end, err := strconv.ParseInt(rangeBytesEnd, 10, 64)
-	if rangeBytesEnd == "" && found {
-		err = nil
-		end = size - 1
-	}
-	if end >= size {
-		end = size - 1
-	}
-	if end < start {
-		err = errors.New("invalid end range")
-	}
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	partialLength := end - start + 1
-	w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
 	w.Header().Set("Content-Length", strconv.FormatInt(partialLength, 10))
 
 	if seeker, ok := reader.(io.Seeker); ok && start > int64(len(buf)) { // a seek reopens S3 and Azure streams
@@ -228,7 +231,7 @@ func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64
 			return
 		}
 	} else {
-		reader = io.MultiReader(bytes.NewReader(buf), reader)
+		reader = io.MultiReader(bytes.NewReader(buf), reader) // reset the reader to the beginning
 		if _, err = io.CopyN(io.Discard, reader, start); err != nil {
 			http.Error(w, "serve content: unable to skip", http.StatusInternalServerError)
 			return
