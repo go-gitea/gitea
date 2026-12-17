@@ -427,7 +427,7 @@ function toggleFullScreenMode() {
 async function hashChangeListener() {
   const selectedLogStep = window.location.hash;
   if (!selectedLogStep) return;
-  const [_, step, _line] = selectedLogStep.split('-');
+  const [_, step, line] = selectedLogStep.split('-');
   const stepNum = Number(step);
   if (!currentJobStepsStates.value[stepNum]) return;
   if (!currentJobStepsStates.value[stepNum].expanded && currentJobStepsStates.value[stepNum].cursor === null) {
@@ -437,6 +437,12 @@ async function hashChangeListener() {
     await loadJob();
   }
   await nextTick();
+  if (line === undefined) { // "#jobstep-<step>" links to the step itself: expand it, even one collapsed by hand, and scroll to its header
+    currentJobStepsStates.value[stepNum].expanded = true;
+    await nextTick();
+    elStepsContainer().querySelector<HTMLElement>(selectedLogStep)?.scrollIntoView();
+    return;
+  }
   const logLine = elStepsContainer().querySelector(selectedLogStep);
   if (!logLine) return;
   logLine.querySelector<HTMLAnchorElement>('.line-num')!.click();
@@ -502,7 +508,7 @@ async function hashChangeListener() {
       'log-line-show-seconds': timeVisible['log-time-seconds']
     }"
   >
-    <div class="job-step-section" v-for="(jobStep, stepIdx) in currentJob.steps" :key="stepIdx">
+    <div class="job-step-section" v-for="(jobStep, stepIdx) in currentJob.steps" :key="stepIdx" :id="`jobstep-${stepIdx}`">
       <div
         class="job-step-summary"
         @click.stop="isExpandable(jobStep.status) && toggleStepLogs(stepIdx)"
@@ -669,7 +675,8 @@ async function hashChangeListener() {
   background-color: var(--color-console-hover-bg);
 }
 
-.job-log-line:target {
+.job-log-line:target,
+.job-step-section:target {
   scroll-margin-top: 95px;
 }
 

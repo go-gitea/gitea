@@ -37,6 +37,13 @@ test('workflow graph opens a job and steps expand by click or log permalink', as
 
   await page.goto('/devtest/repo-action-view/runs/10/jobs/1#jobstep-1-23');
   await expect(page.getByRole('link', {name: '23', exact: true})).toBeInViewport();
+
+  // a step permalink expands the step and scrolls to its header
+  await page.goto('/devtest/repo-action-view/runs/10/jobs/1#jobstep-2');
+  await expect(page.getByText(/^message for: step=2,/).first()).toBeVisible();
+  const targetStep = page.locator('.job-step-section:target');
+  await expect(targetStep.locator('.job-step-summary')).toContainText('step 2');
+  await expect(targetStep.locator('.job-step-summary')).toBeInViewport();
 });
 
 test('dispatch with an input, cancel, rerun and view the first attempt', async ({page, request}) => {
