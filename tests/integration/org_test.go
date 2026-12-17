@@ -339,3 +339,31 @@ func testOrgSettings(t *testing.T) {
 	assert.Equal(t, "org3 new full name", org.FullName)
 	assert.Empty(t, org.Email)
 }
+
+func TestOrgTeamPageVisibility(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	// user28 is a member of org3 but not of its team1, user5 is not in org3
+	team := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 2, LowerName: "team1"})
+	orgMember := loginUser(t, "user28")
+	outsider := loginUser(t, "user5")
+
+	for _, testCase := range []struct {
+		visibility                      api.VisibleType
+		orgMemberStatus, outsiderStatus int
+	}{
+		{api.VisibleTypePrivate, http.StatusNotFound, http.StatusNotFound},
+		{api.VisibleTypeLimited, http.StatusOK, http.StatusNotFound},
+		{api.VisibleTypePublic, http.StatusOK, http.StatusOK},
+	} {
+		t.Run(testCase.visibility.String(), func(t *testing.T) {
+			team.Visibility = testCase.visibility
+			_, err := db.GetEngine(t.Context()).ID(team.ID).Cols("visibility").Update(team)
+			require.NoError(t, err)
+			for _, page := range []string{"/org/org3/teams/team1", "/org/org3/teams/team1/repositories"} {
+				orgMember.MakeRequest(t, NewRequest(t, "GET", page), testCase.orgMemberStatus)
+				outsider.MakeRequest(t, NewRequest(t, "GET", page), testCase.outsiderStatus)
+			}
+		})
+	}
+}

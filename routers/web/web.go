@@ -990,9 +990,14 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Get("/teams", org.Teams)
 		}, context.OrgAssignment(context.OrgAssignmentOptions{RequireMember: true, RequireTeamMember: true}))
 
+		// a team the user can see can be viewed without being in it: their own team, a limited one for an
+		// org member, a public one for anyone signed in. OrgAssignment finds no other team, which is a 404.
 		m.Group("/{org}", func() {
 			m.Get("/teams/{team}", org.TeamMembers)
 			m.Get("/teams/{team}/repositories", org.TeamRepositories)
+		}, context.OrgAssignment(context.OrgAssignmentOptions{}))
+
+		m.Group("/{org}", func() {
 			m.Post("/teams/{team}/action/{action}", org.TeamsAction)
 			m.Post("/teams/{team}/action/repo/{action}", org.TeamsRepoAction)
 		}, context.OrgAssignment(context.OrgAssignmentOptions{RequireMember: true, RequireTeamMember: true}))
