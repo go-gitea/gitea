@@ -251,28 +251,34 @@ func TestHandleSettingsPostMirrorReusesCredentialsOnlyForSameAddress(t *testing.
 
 	require.NoError(t, mirror_service.UpdateAddress(t.Context(), mirror, "https://existing-user:existing-password@example.com/user2/repo1.git"))
 
-	postMirrorSettings := func(form *forms.RepoSettingForm) string {
-		ctx, _ := contexttest.MockContext(t, mirrorRepo.Link()+"/settings")
+	postMirrorSettings := func(form *forms.RepoSettingForm, expectedStatus int) string {
+		ctx, resp := contexttest.MockContext(t, mirrorRepo.Link()+"/settings")
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadRepo(t, ctx, mirrorRepo.ID)
 		form.Interval = "8h"
 		web.SetForm(ctx, form)
 		handleSettingsPostMirror(ctx)
-		require.Equal(t, http.StatusSeeOther, ctx.Resp.WrittenStatus())
+		require.Equal(t, expectedStatus, ctx.Resp.WrittenStatus(), resp.Body.String())
 		remoteURL, err := git.ParseRemoteAddressURL(t.Context(), mirrorRepo, mirror.GetRemoteName())
 		require.NoError(t, err)
 		return remoteURL.User.String()
 	}
 
+	assert.Equal(t, "existing-user:existing-password", postMirrorSettings(&forms.RepoSettingForm{
+		MirrorAddress: "https://example.com/user2/private.git",
+		LFSEndpoint:   "https:///lfs",
+	}, http.StatusOK)) // the form is rendered again with the error
+	assert.Equal(t, mirror.Interval, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).Interval)
+
 	assert.Equal(t, "existing-user:updated-password", postMirrorSettings(&forms.RepoSettingForm{
 		MirrorAddress:  "https://example.com/user2/repo1.git",
 		MirrorPassword: "updated-password",
-	}))
+	}, http.StatusSeeOther))
 	assert.Equal(t, "https://example.com/user2/repo1.git", unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).RemoteAddress)
 	assert.Equal(t, "https://example.com/user2/repo1.git", unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID}).OriginalURL)
 
 	assert.Equal(t, "existing-user:", postMirrorSettings(&forms.RepoSettingForm{
 		MirrorAddress:  "https://example.com/user2/private.git",
 		MirrorUsername: "existing-user",
-	}))
+	}, http.StatusSeeOther))
 }
