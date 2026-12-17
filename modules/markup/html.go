@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -110,6 +111,11 @@ func PostProcessDefault(ctx *RenderContext, input io.Reader, output io.Writer) e
 		emojiShortCodeProcessor,
 	}
 	return postProcess(ctx, procs, input, output)
+}
+
+// PostProcessHTMLNodes resolves links in elements and leaves text nodes intact.
+func PostProcessHTMLNodes(ctx *RenderContext, input io.Reader, output io.Writer) error {
+	return postProcess(ctx, nil, input, output)
 }
 
 // PostProcessCommitMessage will use the same logic as PostProcess, but will disable the shortLinkProcessor.
@@ -326,15 +332,8 @@ func approxNodeSize(node *html.Node) int64 {
 	return int64(size)
 }
 
-func isEmojiNode(node *html.Node) bool {
-	if node.Type == html.ElementNode && node.Data == atom.Span.String() {
-		for _, attr := range node.Attr {
-			if (attr.Key == "class" || attr.Key == "data-attr-class") && strings.Contains(attr.Val, "emoji") {
-				return true
-			}
-		}
-	}
-	return false
+func isEmojiNode(ctx *RenderContext, node *html.Node) bool {
+	return node.Data == atom.Span.String() && slices.Contains(node.Attr, ctx.RenderInternal.NodeSafeAttr("class", "emoji"))
 }
 
 func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Node {
@@ -355,26 +354,28 @@ func visitNode(ctx *RenderContext, procs []processor, node *html.Node) *html.Nod
 	processNodeHeadingAndID(ctx, node)
 	processFootnoteNode(ctx, node) // FIXME: the footnote processing should be done in the "footnote.go" renderer directly
 
-	if isEmojiNode(node) {
+	if isEmojiNode(ctx, node) {
 		// TextNode emoji will be converted to `<span class="emoji">`, then the next iteration will visit the "span"
 		// if we don't stop it, it will go into the TextNode again and create an infinite recursion
 		return node.NextSibling
 	} else if node.Data == "code" || node.Data == "pre" || node.Data == "math" {
-		return node.NextSibling // ignore code, pre and math nodes
+		procs = nil // their text is literal, only the elements inside are processed
 	} else if node.Data == "img" {
 		return visitNodeImg(ctx, node)
 	} else if node.Data == "video" {
-		return visitNodeVideo(ctx, node)
+		visitNodeVideo(ctx, node)
 	} else if node.Data == "source" {
 		return visitNodePictureSource(ctx, node)
 	}
 
 	if node.Data == "a" {
-		shortenCommitLink(ctx, node)
+		if procs != nil {
+			shortenCommitLink(ctx, node)
+			// only use emoji processors for the content in the "A" tag,
+			// because the content there is not processable, for example: the content is a commit id or a full URL.
+			procs = emojiProcessors
+		}
 		processNodeA(ctx, node)
-		// only use emoji processors for the content in the "A" tag,
-		// because the content there is not processable, for example: the content is a commit id or a full URL.
-		procs = emojiProcessors
 	}
 	next := node.NextSibling
 	for n := node.FirstChild; n != nil; {
