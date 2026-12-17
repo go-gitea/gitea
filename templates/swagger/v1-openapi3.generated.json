@@ -9671,9 +9671,20 @@
             "x-go-name": "MergedCommitID"
           },
           "mergeable": {
-            "description": "Whether the pull request can be merged",
+            "description": "Whether the conflict check passed and the pull request is not a draft",
             "type": "boolean",
             "x-go-name": "Mergeable"
+          },
+          "mergeable_state": {
+            "description": "Whether the pull request can be merged now, omitted in lists",
+            "enum": [
+              "clean",
+              "dirty",
+              "blocked",
+              "unknown"
+            ],
+            "type": "string",
+            "x-go-name": "MergeableState"
           },
           "merged": {
             "description": "Whether the pull request has been merged",
