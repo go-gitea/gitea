@@ -90,14 +90,13 @@ describe('morphElementWithProtection', () => {
   });
   it('morph protection', () => {
     const el = createElementFromHTML('<div><span></span><div class="ui dropdown"></div></div>');
-    document.body.append(el);
     const newEl = createElementFromHTML('<div><span>new</span><div class="ui dropdown">changed</div></div>');
     const elSpanOld = el.querySelector('span');
     const elDropdownOld = el.querySelector('.ui.dropdown');
-    morphElementWithProtection(el, newEl, {morphStyle: 'outerHTML'});
+    const morphedEl = morphElementWithProtection(el, newEl, {morphStyle: 'outerHTML'});
     expect(el.outerHTML).toEqual('<div><span>new</span><div class="ui dropdown">changed</div></div>');
-    const elSpanNew = el.querySelector('span');
-    const elDropdownNew = el.querySelector('.ui.dropdown');
+    const elSpanNew = morphedEl.querySelector('span');
+    const elDropdownNew = morphedEl.querySelector('.ui.dropdown');
     expect(elSpanNew).toBe(elSpanOld); // span is morphed in place, so it is the same element
     expect(elDropdownNew).not.toBe(elDropdownOld); // dropdown is protected and fully replaced, so it is a new element
   });

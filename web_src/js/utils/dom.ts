@@ -417,10 +417,10 @@ export type MorphElementOptions = {
   morphStyle: 'innerHTML' | 'outerHTML';
 };
 
-export function morphElementWithProtection(el: Element, newEl: Element, opts: MorphElementOptions) {
+export function morphElementWithProtection(el: Element, newEl: Element, opts: MorphElementOptions): Element {
   const protectedElems = protectMorphElements(newEl);
   const selectorSkipElems = '.ui.dropdown.active';
-  Idiomorph.morph(el, newEl, {
+  const [morphedElem] = Idiomorph.morph(el, newEl, {
     morphStyle: opts.morphStyle,
     callbacks: {
       beforeNodeMorphed: (oldNode /* , newNode */) => {
@@ -437,6 +437,7 @@ export function morphElementWithProtection(el: Element, newEl: Element, opts: Mo
         return !shouldSkip;
       },
     },
-  });
-  recoverMorphElements(el, protectedElems);
+  }) as Element[]; // returns a Promise only with head.block
+  recoverMorphElements(morphedElem, protectedElems);
+  return morphedElem;
 }
