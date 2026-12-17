@@ -213,10 +213,84 @@ func TestEmptyPortsSliceIsPortless(t *testing.T) {
 	assert.ErrorIs(t, deny.checkAddr("", netip.MustParseAddrPort("8.8.8.8:8080")), ErrDenied) // deny default covers every port
 }
 
+func TestParseMode(t *testing.T) {
+	assert.Equal(t, Strict, ParseMode("strict"))
+	assert.Equal(t, Lax, ParseMode(""))
+	assert.Equal(t, Lax, ParseMode("lax"))
+	assert.Equal(t, Lax, ParseMode("anything-else"), "anything but strict is lax")
+}
+
+// dialPort resolves the dial port: an explicit valid port wins, a zero port and
+// a portless URL fall back to the scheme default
+func TestDialPort(t *testing.T) {
+	assert.Equal(t, uint16(80), dialPort(hostURL(t, "http://example.com/")))
+	assert.Equal(t, uint16(443), dialPort(hostURL(t, "https://example.com/")))
+	assert.Equal(t, uint16(9418), dialPort(hostURL(t, "git://example.com/")))
+	assert.Equal(t, uint16(8080), dialPort(hostURL(t, "http://example.com:8080/")), "explicit port wins over the scheme default")
+	assert.Equal(t, uint16(80), dialPort(&url.URL{Scheme: "http", Host: "example.com:0"}), "port zero is no port")
+	assert.Equal(t, uint16(80), dialPort(&url.URL{Scheme: "http", Host: "example.com:abc"}), "an invalid port is no port")
+}
+
+// CheckHost pre-screens IP-literal targets and honors the URL's explicit port
+// against the rules' PORTS
+func TestCheckHostIPLiteralAndPort(t *testing.T) {
+	lan443, err := NewRule(RuleSpec{Name: "lan", CIDRs: []string{"10.0.0.0/8"}, Ports: []string{"443"}})
+	require.NoError(t, err)
+	strict := NewPolicy("t", Strict, WithAllowRules([]Rule{lan443}, "k"))
+	assert.NoError(t, strict.CheckHost(hostURL(t, "http://10.0.0.5:443/")), "explicit port overrides the http default 80")
+	assert.ErrorIs(t, strict.CheckHost(hostURL(t, "http://10.0.0.5:80/")), ErrDenied, "the URL's port is checked against PORTS")
+	assert.ErrorIs(t, strict.CheckHost(hostURL(t, "http://10.0.0.5/")), ErrDenied)
+	assert.ErrorIs(t, strict.CheckHost(hostURL(t, "http://192.0.2.1/")), ErrDenied, "reserved is denied before the allow gate")
+
+	lax := NewPolicy("t", Lax)
+	assert.NoError(t, lax.CheckHost(hostURL(t, "http://8.8.8.8/")), "public literal passes in lax mode")
+	assert.ErrorIs(t, lax.CheckHost(hostURL(t, "http://10.0.0.5/")), ErrDenied, "a restricted literal still needs an allow entry")
+
+	host443, err := NewRule(RuleSpec{Name: "h", Domains: []string{"example.com"}, Ports: []string{"443"}})
+	require.NoError(t, err)
+	named := NewPolicy("t", Strict, WithAllowRules([]Rule{host443}, "k"))
+	assert.NoError(t, named.CheckHost(hostURL(t, "https://example.com:443/")))
+	assert.ErrorIs(t, named.CheckHost(hostURL(t, "https://example.com:8443/")), ErrDenied)
+}
+
 // an unresolved host name (invalid address) classifies as public: lax lets it
 // through and the dial-time check re-classifies the resolved address
-func TestClassifyAddrUnresolved(t *testing.T) {
+func TestClassifyAddr(t *testing.T) {
 	assert.Equal(t, classPublic, classifyAddr(netip.Addr{}))
+	assert.Equal(t, classReserved, classifyAddr(netip.MustParseAddr("fe80::1%eth0")), "a zoned address is never dialable")
+	assert.Equal(t, classRestricted, classifyAddr(netip.MustParseAddr("fe80::1")), "unzoned link-local stays allow-listable")
+}
+
+func TestRestrictedHint(t *testing.T) {
+	assert.Equal(t, "a loopback address, allow it with CIDRS = loopback", restrictedHint(netip.MustParseAddr("127.0.0.1")))
+	assert.Equal(t, "a private address, allow it with CIDRS = private", restrictedHint(netip.MustParseAddr("10.0.0.1")))
+	assert.Equal(t, "a private address, allow it with CIDRS = private", restrictedHint(netip.MustParseAddr("100.64.0.1")), "CGNAT maps to the private alias")
+	assert.Equal(t, "a link-local address, allow it with an explicit CIDR", restrictedHint(netip.MustParseAddr("169.254.1.1")))
+	assert.Equal(t, "a restricted address, allow it with an explicit CIDR", restrictedHint(netip.MustParseAddr("192.0.2.1")))
+}
+
+func TestDefaultPorts(t *testing.T) {
+	all := []PortRange{{start: 0, end: 65535}}
+	web := []PortRange{{start: 80, end: 80}, {start: 443, end: 443}}
+	assert.Equal(t, all, DefaultPorts(Lax, true))
+	assert.Equal(t, all, DefaultPorts(Lax, false), "lax-mode allow rules cover every port")
+	assert.Equal(t, all, DefaultPorts(Strict, true))
+	assert.Equal(t, web, DefaultPorts(Strict, false))
+}
+
+func TestNormalizeHost(t *testing.T) {
+	assert.Equal(t, "example.com", normalizeHost(" Example.COM. "))
+	assert.Equal(t, "example.com", normalizeHost("example.com:443"))
+	assert.Equal(t, "10.0.0.5", normalizeHost("10.0.0.5"))
+}
+
+// when both branches of a rule miss with the same reason, the denial says it once
+func TestMissErrorDedup(t *testing.T) {
+	rule, err := NewRule(RuleSpec{Name: "both", Domains: []string{"example.com"}, CIDRs: []string{"10.0.0.0/8"}, Ports: []string{"*"}})
+	require.NoError(t, err)
+	err = NewPolicy("t", Strict, WithAllowRules([]Rule{rule}, "k")).checkAddr("other.com", netip.MustParseAddrPort("8.8.8.8:80"))
+	require.Error(t, err)
+	assert.Equal(t, 1, strings.Count(err.Error(), "no DOMAINS or CIDRS entry matches"))
 }
 
 func TestDenialNamesSetting(t *testing.T) {

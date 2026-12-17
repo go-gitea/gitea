@@ -209,8 +209,8 @@ var reservedRanges = func() (ranges []netip.Prefix) {
 		"224.0.0.0/4",      // multicast
 		"240.0.0.0/4",      // reserved, incl. limited broadcast
 		"::/96",            // IPv4-compatible, embeds IPv4
-		"::ffff:0:0:0/96",  // IPv4-translated, embeds IPv4
-		"64:ff9b::/96",     // wkp NAT64
+		"::ffff:0:0:0/96",  // IPv4-translated, embeds IPv4; unreachable via classifyAddr (unmap decodes 4in6 first), kept for AllReserved
+		"64:ff9b::/96",     // wkp NAT64, same: unmap decodes it first
 		"64:ff9b:1::/48",   // local-use NAT64
 		"2001::/32",        // Teredo, embeds IPv4
 		"2002::/16",        // 6to4, embeds IPv4
