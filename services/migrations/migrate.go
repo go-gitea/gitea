@@ -19,6 +19,7 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/egress"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/setting"
@@ -83,10 +84,26 @@ func IsMigrateURLAllowed(remoteURL string, doer *user_model.User) error {
 		return &git.ErrInvalidCloneAddr{Host: u.Host, IsProtocolInvalid: true, IsPermissionDenied: true, IsURLError: true}
 	}
 
+	if u.Hostname() == "" { // "http:/path" has no host, the git URL parser reads it as a local path
+		u.User = nil
+		return &git.ErrInvalidCloneAddr{Host: u.String(), IsURLError: true}
+	}
+
 	if err := egress.NewMigrationPolicy().CheckHostIPs(u); err != nil {
 		return &git.ErrInvalidCloneAddr{Host: u.Hostname(), IsPermissionDenied: true}
 	}
 	return nil
+}
+
+func IsLFSEndpointAllowed(endpoint string, doer *user_model.User) error {
+	if !doer.CanImportLocal() && lfs.IsLocalEndpoint(endpoint) { // DetermineEndpoint checks whether local paths exist
+		return &git.ErrInvalidCloneAddr{Host: "<LOCAL_FILESYSTEM>", IsPermissionDenied: true, LocalPath: true}
+	}
+	ep := lfs.DetermineEndpoint("", endpoint)
+	if ep == nil {
+		return util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "repo.migrate.invalid_lfs_endpoint")
+	}
+	return IsMigrateURLAllowed(ep.String(), doer)
 }
 
 // MigrateRepository migrate repository according MigrateOptions

@@ -18,7 +18,6 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/graceful"
-	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/setting"
@@ -119,13 +118,7 @@ func Migrate(ctx *context.APIContext) {
 	form.LFS = form.LFS && setting.LFS.StartServer
 
 	if form.LFS && len(form.LFSEndpoint) > 0 {
-		ep := lfs.DetermineEndpoint("", form.LFSEndpoint)
-		if ep == nil {
-			ctx.APIErrorInternal(errors.New("the LFS endpoint is not valid"))
-			return
-		}
-		err = migrations.IsMigrateURLAllowed(ep.String(), ctx.Doer)
-		if err != nil {
+		if err := migrations.IsLFSEndpointAllowed(form.LFSEndpoint, ctx.Doer); err != nil {
 			handleRemoteAddrError(ctx, err)
 			return
 		}
@@ -268,6 +261,6 @@ func handleRemoteAddrError(ctx *context.APIContext, err error) {
 			ctx.APIErrorInternal(fmt.Errorf("unknown error type (ErrInvalidCloneAddr): %w", err))
 		}
 	} else {
-		ctx.APIErrorInternal(err)
+		ctx.APIErrorAuto(err)
 	}
 }
