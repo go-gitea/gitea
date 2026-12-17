@@ -148,6 +148,25 @@ func serveSetHeadersByUserContent(w http.ResponseWriter, contentPrefetchBuf []by
 
 const mimeDetectionBufferLen = 1024
 
+// ifRangeMatches reports whether an If-Range validator matches the response about to be served (RFC 9110 13.1.5):
+// a strong entity tag equal to its ETag, or an HTTP date equal to its Last-Modified time. Otherwise the client holds
+// bytes of another revision, and the range must not be combined with them.
+func ifRangeMatches(ifRange string, header http.Header) bool {
+	if strings.HasPrefix(ifRange, `"`) {
+		etag := header.Get("ETag")
+		return etag != "" && ifRange == etag
+	}
+	if strings.HasPrefix(ifRange, "W/") {
+		return false
+	}
+	ifRangeTime, err := http.ParseTime(ifRange)
+	if err != nil {
+		return false
+	}
+	lastModified, err := http.ParseTime(header.Get("Last-Modified"))
+	return err == nil && ifRangeTime.Equal(lastModified)
+}
+
 func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64, reader io.Reader, opts ServeHeaderOptions) {
 	if opts.ContentLength != nil {
 		panic("do not set ContentLength, use size argument instead")
@@ -168,8 +187,9 @@ func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64
 
 	rangeHeader := r.Header.Get("Range")
 
-	// if no size or no supported range, serve as 200 (complete response)
-	if size <= 0 || !strings.HasPrefix(rangeHeader, "bytes=") {
+	// if no size, no supported range, or an If-Range validator that no longer matches, serve as 200 (complete response)
+	ifRange := r.Header.Get("If-Range")
+	if size <= 0 || !strings.HasPrefix(rangeHeader, "bytes=") || (ifRange != "" && !ifRangeMatches(ifRange, w.Header())) {
 		if size >= 0 {
 			w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		}

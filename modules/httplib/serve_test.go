@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gitea.dev/modules/typesniffer"
 
@@ -95,6 +96,37 @@ func TestServeUserContentRangeSeeks(t *testing.T) {
 			assert.Equal(t, string(data[start:]), w.Body.String())
 			// the MIME sniffing buffer plus the requested bytes, not the whole file
 			assert.LessOrEqual(t, reader.read, int64(mimeDetectionBufferLen+w.Body.Len()))
+		})
+	}
+}
+
+func TestServeUserContentIfRange(t *testing.T) {
+	data := "0123456789abcdef"
+	lastModified := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name               string
+		ifRange            string
+		expectedStatusCode int
+		expectedContent    string
+	}{
+		{"no If-Range", "", http.StatusPartialContent, data[13:]},
+		{"matching ETag", `"blob-1"`, http.StatusPartialContent, data[13:]},
+		{"stale ETag", `"blob-0"`, http.StatusOK, data},
+		{"weak ETag", `W/"blob-1"`, http.StatusOK, data},
+		{"matching date", lastModified.Format(http.TimeFormat), http.StatusPartialContent, data[13:]},
+		{"stale date", lastModified.Add(-time.Hour).Format(http.TimeFormat), http.StatusOK, data},
+		{"unparsable", "yesterday", http.StatusOK, data},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &http.Request{Header: http.Header{"Range": {"bytes=-3"}}, Form: url.Values{}}
+			if tc.ifRange != "" {
+				r.Header.Set("If-Range", tc.ifRange)
+			}
+			w := httptest.NewRecorder()
+			w.Header().Set("ETag", `"blob-1"`) // as httpcache sets it before a blob is served
+			ServeUserContentByReader(r, w, int64(len(data)), strings.NewReader(data), ServeHeaderOptions{LastModified: lastModified})
+			assert.Equal(t, tc.expectedStatusCode, w.Code)
+			assert.Equal(t, tc.expectedContent, w.Body.String())
 		})
 	}
 }
