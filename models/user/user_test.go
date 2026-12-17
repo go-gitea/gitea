@@ -206,6 +206,10 @@ func TestSearchUsers(t *testing.T) {
 	testUserSuccess(user_model.SearchUserOptions{Actor: restrictedUser}, []int64{29})
 	restrictedUser.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, "public-only,read:user")
 	testUserSuccess(user_model.SearchUserOptions{Actor: restrictedUser}, []int64{29})
+
+	_, err := db.GetEngine(t.Context()).ID(2).Cols("full_name").Update(&user_model.User{FullName: "Équipe"})
+	require.NoError(t, err)
+	testUserSuccess(user_model.SearchUserOptions{Keyword: "Équipe"}, []int64{2})
 }
 
 func TestEmailNotificationPreferences(t *testing.T) {
@@ -302,6 +306,10 @@ func TestCreateUserEmailAlreadyUsed(t *testing.T) {
 	err := user_model.CreateUser(t.Context(), user, &user_model.Meta{})
 	assert.Error(t, err)
 	assert.True(t, user_model.IsErrEmailAlreadyUsed(err))
+
+	defer test.MockVariableValue(&setting.Service.NoReplyAddress, "noreply.gitea.internal")()
+	user.Email = "user2@noreply.gitea.internal"
+	assert.True(t, user_model.IsErrEmailAlreadyUsed(user_model.CreateUser(t.Context(), user, &user_model.Meta{})))
 }
 
 func TestCreateUserCustomTimestamps(t *testing.T) {

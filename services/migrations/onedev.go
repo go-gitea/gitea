@@ -517,6 +517,8 @@ func (d *OneDevDownloader) GetPullRequests(ctx context.Context, page, perPage in
 		Description    string     `json:"description"`
 		TargetBranch   string     `json:"targetBranch"`
 		SourceBranch   string     `json:"sourceBranch"`
+		TargetProject  int64      `json:"targetProjectId"`
+		SourceProject  int64      `json:"sourceProjectId"`
 		BaseCommitHash string     `json:"baseCommitHash"`
 		CloseDate      *time.Time `json:"closeDate"`
 		Status         string     `json:"status"` // Possible values: OPEN, MERGED, DISCARDED
@@ -591,8 +593,9 @@ func (d *OneDevDownloader) GetPullRequests(ctx context.Context, page, perPage in
 				SHA:      mergePreview.TargetHeadCommitHash,
 				RepoName: d.repoPath,
 			},
-			ForeignIndex: pr.ID,
-			Context:      onedevIssueContext{IsPullRequest: true},
+			ForeignIndex:  pr.ID,
+			Context:       onedevIssueContext{IsPullRequest: true},
+			HeadUntrusted: pr.SourceProject != pr.TargetProject,
 		})
 
 		// SECURITY: Ensure that the PR is safe

@@ -209,12 +209,17 @@ func (ut *RenderUtils) FeedExcerptToHtml(input string) template.HTML {
 // when there is no linked repository. pkgTreePath optionally roots links in a subdirectory
 // (e.g. npm's repository.directory for monorepo packages).
 func (ut *RenderUtils) RenderPackageMarkdown(input string, linkedRepo *repo.Repository, pkgTreePath ...string) template.HTML {
+	input = util.TruncateStringBytes(input, 1024*1024)
 	if linkedRepo == nil {
 		return `<div class="markup markdown">` + ut.MarkdownToHtml(input) + `</div>`
 	}
+	treePath := util.OptionalArg(pkgTreePath)
+	if len(treePath) > 255 {
+		treePath = ""
+	}
 	rctx := renderhelper.NewRenderContextRepoFile(ut.ctx, linkedRepo, renderhelper.RepoFileOptions{
 		CurrentRefSubURL: git.RefNameFromBranch(linkedRepo.DefaultBranch).RefWebLinkPath(),
-		CurrentTreePath:  util.OptionalArg(pkgTreePath),
+		CurrentTreePath:  treePath,
 	})
 	output, err := markdown.RenderString(rctx, input)
 	if err != nil {
