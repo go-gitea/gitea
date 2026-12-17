@@ -7494,7 +7494,7 @@
             "x-go-name": "SHA"
           },
           "total_count": {
-            "description": "TotalCount is the total number of entries in the tree",
+            "description": "TotalCount is the number of entries available across all pages",
             "format": "int64",
             "type": "integer",
             "x-go-name": "TotalCount"
@@ -7508,7 +7508,7 @@
             "x-go-name": "Entries"
           },
           "truncated": {
-            "description": "Truncated indicates if the response was truncated due to size",
+            "description": "Truncated is true if more entries follow this page or a limit cut the recursive listing short",
             "type": "boolean",
             "x-go-name": "Truncated"
           },
@@ -9671,9 +9671,20 @@
             "x-go-name": "MergedCommitID"
           },
           "mergeable": {
-            "description": "Whether the pull request can be merged",
+            "description": "Whether the conflict check passed and the pull request is not a draft",
             "type": "boolean",
             "x-go-name": "Mergeable"
+          },
+          "mergeable_state": {
+            "description": "Whether the pull request can be merged now, omitted in lists",
+            "enum": [
+              "clean",
+              "dirty",
+              "blocked",
+              "unknown"
+            ],
+            "type": "string",
+            "x-go-name": "MergeableState"
           },
           "merged": {
             "description": "Whether the pull request has been merged",
@@ -14040,6 +14051,14 @@
         "operationId": "orgGetAll",
         "parameters": [
           {
+            "description": "keyword",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "page number of results to return (1-based)",
             "in": "query",
             "name": "page",
@@ -15610,6 +15629,107 @@
           }
         },
         "summary": "Update a hook",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/orgs/{org}/hooks/{id}/deliveries": {
+      "get": {
+        "operationId": "orgListHookDeliveries",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "id of the hook",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page number of results to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of results",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HookDeliveryList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the deliveries of an organization's hook",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/orgs/{org}/hooks/{id}/deliveries/{uuid}": {
+      "get": {
+        "operationId": "orgGetHookDelivery",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "id of the hook",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "uuid of the delivery",
+            "in": "path",
+            "name": "uuid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HookDelivery"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Get a delivery of an organization's hook",
         "tags": [
           "organization"
         ]
@@ -23287,7 +23407,7 @@
             }
           },
           {
-            "description": "show all directories and files",
+            "description": "list files and directories recursively, limited to 100,000 entries or 7 MiB of git ls-tree output before pagination. Fetch omitted subtrees separately.",
             "in": "query",
             "name": "recursive",
             "schema": {
@@ -23295,7 +23415,7 @@
             }
           },
           {
-            "description": "page number; the 'truncated' field in the response will be true if there are still more items after this page, false if the last page",
+            "description": "page number, starting at 1. An empty page ends pagination.",
             "in": "query",
             "name": "page",
             "schema": {

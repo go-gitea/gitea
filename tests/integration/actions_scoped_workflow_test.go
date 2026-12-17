@@ -127,6 +127,13 @@ func TestActionsScopedWorkflows(t *testing.T) {
 			runner.execTask(t, task2, &mockTaskOutcome{result: runnerv1.Result_RESULT_SUCCESS})
 			run = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: run.ID})
 			assert.Equal(t, actions_model.StatusSuccess, run.Status)
+
+			tooManyWorkflows := make([]*api.ChangeFileOperation, 513)
+			for i := range tooManyWorkflows {
+				tooManyWorkflows[i] = &api.ChangeFileOperation{Operation: "create", Path: fmt.Sprintf(".gitea/workflows/%d.yml", i)}
+			}
+			MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/"+consumer.FullName()+"/contents", &api.ChangeFilesOptions{Files: tooManyWorkflows}).AddTokenAuth(user2Token), http.StatusCreated)
+			assert.Equal(t, 2, unittest.GetCount(t, &actions_model.ActionRun{RepoID: consumer.ID, IsScopedRun: true}))
 		})
 
 		t.Run("Opt-out", func(t *testing.T) {
