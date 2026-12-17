@@ -148,25 +148,6 @@ func serveSetHeadersByUserContent(w http.ResponseWriter, contentPrefetchBuf []by
 
 const mimeDetectionBufferLen = 1024
 
-// ifRangeMatches reports whether an If-Range validator matches the response about to be served (RFC 9110 13.1.5):
-// a strong entity tag equal to its ETag, or an HTTP date equal to its Last-Modified time. Otherwise the client holds
-// bytes of another revision, and the range must not be combined with them.
-func ifRangeMatches(ifRange string, header http.Header) bool {
-	if strings.HasPrefix(ifRange, `"`) {
-		etag := header.Get("ETag")
-		return etag != "" && ifRange == etag
-	}
-	if strings.HasPrefix(ifRange, "W/") {
-		return false
-	}
-	ifRangeTime, err := http.ParseTime(ifRange)
-	if err != nil {
-		return false
-	}
-	lastModified, err := http.ParseTime(header.Get("Last-Modified"))
-	return err == nil && ifRangeTime.Equal(lastModified)
-}
-
 func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64, reader io.Reader, opts ServeHeaderOptions) {
 	if opts.ContentLength != nil {
 		panic("do not set ContentLength, use size argument instead")
@@ -182,18 +163,16 @@ func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64
 	}
 	serveSetHeadersByUserContent(w, buf, opts)
 
-	// content reads from the beginning again; a range response seeks the original reader instead when it can
-	content := io.MultiReader(bytes.NewReader(buf), reader)
-
-	rangeHeader := r.Header.Get("Range")
-
-	// if no size, no supported range, or an If-Range validator that no longer matches, serve as 200 (complete response)
+	rangeParts, isByteRange := strings.CutPrefix(r.Header.Get("Range"), "bytes=")
 	ifRange := r.Header.Get("If-Range")
-	if size <= 0 || !strings.HasPrefix(rangeHeader, "bytes=") || (ifRange != "" && !ifRangeMatches(ifRange, w.Header())) {
+	validatorHeader := util.Iif(strings.HasPrefix(ifRange, `"`), "ETag", "Last-Modified") // RFC 9110 13.1.5: strong ETag or exact Last-Modified
+
+	// if no size, no supported range or a stale If-Range, serve as 200 (complete response)
+	if size <= 0 || !isByteRange || (ifRange != "" && ifRange != w.Header().Get(validatorHeader)) {
 		if size >= 0 {
 			w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		}
-		_, _ = io.Copy(w, content) // just like http.ServeContent, not necessary to handle the error
+		_, _ = io.Copy(w, io.MultiReader(bytes.NewReader(buf), reader)) // just like http.ServeContent, not necessary to handle the error
 		return
 	}
 
@@ -206,10 +185,8 @@ func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64
 	// Content-Range: bytes 0-1023/146515
 	// Content-Length: 1024
 
-	_, rangeParts, _ := strings.Cut(rangeHeader, "=")
 	rangeBytesStart, rangeBytesEnd, found := strings.Cut(rangeParts, "-")
 	if rangeBytesStart == "" && found {
-		// suffix range "bytes=-N" requests the last N bytes, or the whole content if it is shorter
 		suffixLength, err := strconv.ParseInt(rangeBytesEnd, 10, 64)
 		if err != nil || suffixLength <= 0 {
 			http.Error(w, "invalid suffix range", http.StatusRequestedRangeNotSatisfiable)
@@ -245,21 +222,21 @@ func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64
 	w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
 	w.Header().Set("Content-Length", strconv.FormatInt(partialLength, 10))
 
-	if seeker, ok := reader.(io.Seeker); ok {
+	if seeker, ok := reader.(io.Seeker); ok && start > int64(len(buf)) { // seeking reopens S3 and Azure streams, skip within the pre-read bytes instead
 		if _, err = seeker.Seek(start, io.SeekStart); err != nil {
 			http.Error(w, "serve content: unable to seek", http.StatusInternalServerError)
 			return
 		}
-		content = reader
 	} else {
-		if _, err = io.CopyN(io.Discard, content, start); err != nil {
+		reader = io.MultiReader(bytes.NewReader(buf), reader)
+		if _, err = io.CopyN(io.Discard, reader, start); err != nil {
 			http.Error(w, "serve content: unable to skip", http.StatusInternalServerError)
 			return
 		}
 	}
 
 	w.WriteHeader(http.StatusPartialContent)
-	_, _ = io.CopyN(w, content, partialLength) // just like http.ServeContent, not necessary to handle the error
+	_, _ = io.CopyN(w, reader, partialLength) // just like http.ServeContent, not necessary to handle the error
 }
 
 func ServeUserContentByFile(r *http.Request, w http.ResponseWriter, file fs.File, opts ServeHeaderOptions) {

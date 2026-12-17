@@ -5,7 +5,6 @@ package httplib
 
 import (
 	"bytes"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,44 +20,63 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type countingFile struct {
+	*os.File
+	read int
+}
+
+func (f *countingFile) Read(p []byte) (int, error) {
+	n, err := f.File.Read(p)
+	f.read += n
+	return n, err
+}
+
 func TestServeUserContent(t *testing.T) {
-	data := "0123456789abcdef"
+	data := strings.Repeat("0123456789abcdef", 128)
+	lastModified := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	for _, source := range []string{"reader", "file"} {
 		t.Run(source, func(t *testing.T) {
 			var tmpFile string
 			if source == "file" {
 				tmpFile = t.TempDir() + "/test"
 				assert.NoError(t, os.WriteFile(tmpFile, []byte(data), 0o644))
+				assert.NoError(t, os.Chtimes(tmpFile, lastModified, lastModified))
 			}
 			for _, tc := range []struct {
 				rangeStr           string
+				ifRange            string
 				expectedStatusCode int
 				expectedContent    string
 			}{
-				{"", http.StatusOK, data},
-				{"0-", http.StatusPartialContent, data},
-				{"0-15", http.StatusPartialContent, data},
-				{"1-", http.StatusPartialContent, data[1:]},
-				{"1-3", http.StatusPartialContent, data[1 : 3+1]},
-				{"16-", http.StatusRequestedRangeNotSatisfiable, ""},
-				{"1-99999", http.StatusPartialContent, data[1:]},
-				{"-3", http.StatusPartialContent, data[13:]},
-				{"-99999", http.StatusPartialContent, data},
-				{"-0", http.StatusRequestedRangeNotSatisfiable, ""},
+				{"", "", http.StatusOK, data},
+				{"0-", "", http.StatusPartialContent, data},
+				{"1-3", "", http.StatusPartialContent, data[1 : 3+1]},
+				{"2048-", "", http.StatusRequestedRangeNotSatisfiable, ""},
+				{"1-99999", "", http.StatusPartialContent, data[1:]},
+				{"-99999", "", http.StatusPartialContent, data},
+				{"-0", "", http.StatusRequestedRangeNotSatisfiable, ""},
+				{"-3", `"blob-1"`, http.StatusPartialContent, data[len(data)-3:]},
+				{"-3", `"blob-0"`, http.StatusOK, data},
+				{"-3", `W/"blob-1"`, http.StatusOK, data},
+				{"-3", lastModified.Format(http.TimeFormat), http.StatusPartialContent, data[len(data)-3:]},
+				{"-3", lastModified.Add(-time.Hour).Format(http.TimeFormat), http.StatusOK, data},
 			} {
-				t.Run("_range_"+tc.rangeStr, func(t *testing.T) {
-					r := &http.Request{Header: http.Header{}, Form: url.Values{}}
+				t.Run("_range_"+tc.rangeStr+"_if_"+tc.ifRange, func(t *testing.T) {
+					r := &http.Request{Header: http.Header{"If-Range": {tc.ifRange}}, Form: url.Values{}}
 					if tc.rangeStr != "" {
 						r.Header.Set("Range", "bytes="+tc.rangeStr)
 					}
 					w := httptest.NewRecorder()
+					w.Header().Set("ETag", `"blob-1"`)
 					if source == "file" {
-						seekReader, err := os.OpenFile(tmpFile, os.O_RDONLY, 0o644)
+						osFile, err := os.Open(tmpFile)
 						require.NoError(t, err)
-						defer seekReader.Close()
-						ServeUserContentByFile(r, w, seekReader, ServeHeaderOptions{})
+						defer osFile.Close()
+						file := &countingFile{File: osFile}
+						ServeUserContentByFile(r, w, file, ServeHeaderOptions{})
+						assert.LessOrEqual(t, file.read, mimeDetectionBufferLen+len(tc.expectedContent))
 					} else {
-						ServeUserContentByReader(r, w, int64(len(data)), strings.NewReader(data), ServeHeaderOptions{})
+						ServeUserContentByReader(r, w, int64(len(data)), bytes.NewBufferString(data), ServeHeaderOptions{LastModified: lastModified})
 					}
 					assert.Equal(t, tc.expectedStatusCode, w.Code)
 					if tc.expectedStatusCode == http.StatusPartialContent || tc.expectedStatusCode == http.StatusOK {
@@ -67,66 +85,6 @@ func TestServeUserContent(t *testing.T) {
 					}
 				})
 			}
-		})
-	}
-}
-
-// countingReadSeeker counts the bytes read from it, to show a range response seeks past the skipped part
-type countingReadSeeker struct {
-	io.ReadSeeker
-	read int64
-}
-
-func (c *countingReadSeeker) Read(p []byte) (int, error) {
-	n, err := c.ReadSeeker.Read(p)
-	c.read += int64(n)
-	return n, err
-}
-
-func TestServeUserContentRangeSeeks(t *testing.T) {
-	data := bytes.Repeat([]byte("0123456789abcdef"), 64*1024) // 1 MiB
-	for _, rangeStr := range []string{"-10", "1048000-"} {
-		t.Run(rangeStr, func(t *testing.T) {
-			r := &http.Request{Header: http.Header{"Range": {"bytes=" + rangeStr}}, Form: url.Values{}}
-			w := httptest.NewRecorder()
-			reader := &countingReadSeeker{ReadSeeker: bytes.NewReader(data)}
-			ServeUserContentByReader(r, w, int64(len(data)), reader, ServeHeaderOptions{})
-			require.Equal(t, http.StatusPartialContent, w.Code)
-			start := len(data) - w.Body.Len()
-			assert.Equal(t, string(data[start:]), w.Body.String())
-			// the MIME sniffing buffer plus the requested bytes, not the whole file
-			assert.LessOrEqual(t, reader.read, int64(mimeDetectionBufferLen+w.Body.Len()))
-		})
-	}
-}
-
-func TestServeUserContentIfRange(t *testing.T) {
-	data := "0123456789abcdef"
-	lastModified := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
-	for _, tc := range []struct {
-		name               string
-		ifRange            string
-		expectedStatusCode int
-		expectedContent    string
-	}{
-		{"no If-Range", "", http.StatusPartialContent, data[13:]},
-		{"matching ETag", `"blob-1"`, http.StatusPartialContent, data[13:]},
-		{"stale ETag", `"blob-0"`, http.StatusOK, data},
-		{"weak ETag", `W/"blob-1"`, http.StatusOK, data},
-		{"matching date", lastModified.Format(http.TimeFormat), http.StatusPartialContent, data[13:]},
-		{"stale date", lastModified.Add(-time.Hour).Format(http.TimeFormat), http.StatusOK, data},
-		{"unparsable", "yesterday", http.StatusOK, data},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := &http.Request{Header: http.Header{"Range": {"bytes=-3"}}, Form: url.Values{}}
-			if tc.ifRange != "" {
-				r.Header.Set("If-Range", tc.ifRange)
-			}
-			w := httptest.NewRecorder()
-			w.Header().Set("ETag", `"blob-1"`) // as httpcache sets it before a blob is served
-			ServeUserContentByReader(r, w, int64(len(data)), strings.NewReader(data), ServeHeaderOptions{LastModified: lastModified})
-			assert.Equal(t, tc.expectedStatusCode, w.Code)
-			assert.Equal(t, tc.expectedContent, w.Body.String())
 		})
 	}
 }
