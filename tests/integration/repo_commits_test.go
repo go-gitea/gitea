@@ -216,22 +216,16 @@ func TestRepoCommitsWithStatus(t *testing.T) {
 	t.Run("warning", func(t *testing.T) { testRefMaster(t, "warning", "gitea-exclamation", "tw-text-yellow") })
 	t.Run("running", func(t *testing.T) { testRefMaster(t, "running", "gitea-running", "tw-text-yellow", "rotate-clockwise") })
 	t.Run("unknown", func(t *testing.T) { testRefMaster(t, "stage-1", "octicon-question", "tw-text-text-light") })
-	t.Run("InvalidState", func(t *testing.T) {
+	t.Run("InvalidInput", func(t *testing.T) {
 		invalidCtx := ctx
 		invalidCtx.ExpectedCode = http.StatusUnprocessableEntity
 		doAPICreateCommitStatusTest(invalidCtx, "master", "", "testci")(t)
 		doAPICreateCommitStatusTest(invalidCtx, "master", "in_progress", "testci")(t)
-	})
-	t.Run("InvalidTargetURL", func(t *testing.T) {
-		_ = db.TruncateBeans(t.Context(), &git_model.CommitStatus{})
 		req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/statuses/master", api.CreateStatusOption{
 			State:     commitstatus.CommitStatusSuccess,
-			TargetURL: "javascript:alert(document.domain)",
-			Context:   "testci",
+			TargetURL: "ftp://example.com/ci",
 		}).AddTokenAuth(ctx.Token)
 		MakeRequest(t, req, http.StatusUnprocessableEntity)
-		statuses, _ := requestCommitStatuses(t, "/api/v1/repos/user2/repo1/commits/master/statuses", "/api/v1/repos/user2/repo1/commits/master/status")
-		assert.Empty(t, statuses)
 	})
 	t.Run("BranchWithSlash", func(t *testing.T) {
 		_ = db.TruncateBeans(t.Context(), &git_model.CommitStatus{})

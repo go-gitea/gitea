@@ -262,25 +262,10 @@ func (status *CommitStatus) ParseGiteaActionsTargetURL(ctx context.Context) (run
 	return runID, jobID, true
 }
 
-// IsValidCommitStatusTargetURL reports whether a commit status target URL is
-// safe to render as a link: empty, an absolute http(s) URL, or a URL without a
-// scheme (a link relative to this instance, as Gitea Actions writes).
+// IsValidCommitStatusTargetURL reports whether a target URL is empty, absolute http(s) or scheme-less, the kinds safe to render as links
 func IsValidCommitStatusTargetURL(targetURL string) bool {
-	if targetURL == "" {
-		return true
-	}
-	u, err := url.Parse(targetURL)
-	if err != nil {
-		return false
-	}
-	switch u.Scheme {
-	case "":
-		return true
-	case "http", "https":
-		return u.Host != ""
-	default:
-		return false
-	}
+	parsed, err := url.Parse(targetURL)
+	return err == nil && (parsed.Scheme == "" || (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != "")
 }
 
 // CalcCommitStatus returns commit status state via some status, the commit statues should order by id desc
