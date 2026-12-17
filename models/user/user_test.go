@@ -677,6 +677,10 @@ func TestCanCreateRepo(t *testing.T) {
 		assert.True(t, doerAdmin.CanCreateRepoIn(&user_model.User{ID: 2, NumRepos: 10, MaxRepoCreation: noLimit}))
 		assert.False(t, doerActions.CanCreateRepoIn(&user_model.User{ID: 2, NumRepos: 10, MaxRepoCreation: noLimit}))
 		assert.False(t, doerAdmin.CanCreateRepoIn(doerActions))
+
+		defer test.MockVariableValue(&setting.Repository.AllowForkWithoutMaximumLimit, true)()
+		assert.False(t, doerActions.CanForkRepoIn(doerNormal))
+		assert.False(t, doerNormal.CanForkRepoIn(doerActions))
 	})
 
 	t.Run("GlobalLimit50", func(t *testing.T) {

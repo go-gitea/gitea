@@ -303,7 +303,7 @@ func GetReviewers(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	canChooseReviewer := issue_service.CanDoerChangeReviewRequests(ctx, ctx.Doer, ctx.Repo.Repository, 0)
+	canChooseReviewer := issue_service.CanDoerChangeReviewRequests(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, 0)
 	if !canChooseReviewer {
 		ctx.APIError(http.StatusForbidden, "doer has no permission to get reviewers")
 		return

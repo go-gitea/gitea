@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	activities_model "gitea.dev/models/activities"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -300,6 +301,11 @@ func TestUpdateIssuesCommit_AnotherRepoNoPermission(t *testing.T) {
 	unittest.AssertNotExistsBean(t, commentBean2)
 	unittest.AssertNotExistsBean(t, issueBean, "is_closed=1")
 	unittest.CheckConsistencyFor(t, &activities_model.Action{})
+
+	_, err := db.GetEngine(t.Context()).ID(issueBean.ID).Cols("poster_id").Update(&issues_model.Issue{PosterID: user_model.ActionsUserID})
+	require.NoError(t, err)
+	require.NoError(t, UpdateIssuesCommit(t.Context(), user_model.NewActionsUser(), repo, pushCommits[:1], repo.DefaultBranch))
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{Type: issues_model.CommentTypeCommitRef, IssueID: issueBean.ID, PosterID: user_model.ActionsUserID})
 }
 
 func TestUpdateIssuesCommit_SelfReference(t *testing.T) {

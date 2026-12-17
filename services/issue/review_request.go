@@ -78,7 +78,7 @@ func isValidReviewRequest(ctx context.Context, reviewer, doer *user_model.User, 
 		return err
 	}
 
-	canDoerChangeReviewRequests := CanDoerChangeReviewRequests(ctx, doer, issue.Repo, issue.PosterID)
+	canDoerChangeReviewRequests := CanDoerChangeReviewRequests(ctx, doer, *permDoer, issue.Repo, issue.PosterID)
 
 	if isAdd {
 		if !permReviewer.CanAccessAny(perm.AccessModeRead, unit.TypePullRequests) {
@@ -101,7 +101,7 @@ func isValidReviewRequest(ctx context.Context, reviewer, doer *user_model.User, 
 			return nil
 		}
 
-		if doer.ID == issue.PosterID && issue.OriginalAuthorID == 0 && lastReview != nil && lastReview.Type != issues_model.ReviewTypeRequest {
+		if issue.CanActAsPoster(doer, *permDoer) && lastReview != nil && lastReview.Type != issues_model.ReviewTypeRequest {
 			return nil
 		}
 
@@ -135,8 +135,14 @@ func isValidReviewRequest(ctx context.Context, reviewer, doer *user_model.User, 
 func validateTeamReviewRequestDoer(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, reason string) error {
 	if doer.IsOrganization() {
 		reason = "Organization can't be doer to add reviewer"
-	} else if CanDoerChangeReviewRequests(ctx, doer, issue.Repo, issue.PosterID) {
-		return nil
+	} else {
+		permDoer, err := access_model.GetDoerRepoPermission(ctx, issue.Repo, doer)
+		if err != nil {
+			return err
+		}
+		if CanDoerChangeReviewRequests(ctx, doer, permDoer, issue.Repo, issue.PosterID) {
+			return nil
+		}
 	}
 	return issues_model.ErrNotValidReviewRequest{
 		Reason: reason,
@@ -263,12 +269,12 @@ func teamReviewRequestNotify(ctx context.Context, issue *issues_model.Issue, doe
 }
 
 // CanDoerChangeReviewRequests returns if the doer can add/remove review requests of a PR
-func CanDoerChangeReviewRequests(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, posterID int64) bool {
+func CanDoerChangeReviewRequests(ctx context.Context, doer *user_model.User, doerPerm access_model.Permission, repo *repo_model.Repository, posterID int64) bool {
 	if repo.IsArchived {
 		return false
 	}
 	// The poster of the PR can change the reviewers
-	if doer.ID == posterID {
+	if doerPerm.CanActAsAuthorOf(doer, posterID, true) {
 		return true
 	}
 
