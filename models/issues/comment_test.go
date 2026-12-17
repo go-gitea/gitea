@@ -72,6 +72,15 @@ func TestCommentListLoadAttributesMixedAssignees(t *testing.T) {
 	assert.Equal(t, user_model.GhostUserID, comments[1].Assignee.ID)
 }
 
+func TestCommentListLoadOldMilestone(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+	comments := issues_model.CommentList{{MilestoneID: 1, OldMilestoneID: 2}}
+
+	assert.NoError(t, comments.LoadAttributes(t.Context()))
+	assert.EqualValues(t, 1, comments[0].Milestone.ID)
+	assert.EqualValues(t, 2, comments[0].OldMilestone.ID)
+}
+
 func Test_UpdateCommentAttachment(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 
