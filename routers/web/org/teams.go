@@ -385,6 +385,12 @@ func NewTeamPost(ctx *context.Context) {
 
 // TeamMembers render team members page
 func TeamMembers(ctx *context.Context) {
+	// the members are shown only to org members, as in the API; anyone else who sees the team gets its repositories
+	if !ctx.Org.IsMember {
+		ctx.Redirect(ctx.Org.OrgLink + "/teams/" + url.PathEscape(ctx.Org.Team.LowerName) + "/repositories")
+		return
+	}
+
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -394,14 +400,7 @@ func TeamMembers(ctx *context.Context) {
 	ctx.Data["PageIsOrgTeams"] = true
 	ctx.Data["PageIsOrgTeamMembers"] = true
 
-	// someone who sees the team but not the organization's members sees only its public members,
-	// as on the organization's Members page
-	var err error
-	ctx.Org.Team.Members, err = org_model.GetTeamMembers(ctx, &org_model.SearchMembersOptions{
-		TeamID:     ctx.Org.Team.ID,
-		PublicOnly: org_model.FindOrgMembersOpts{Doer: ctx.Doer, IsDoerMember: ctx.Org.IsMember}.PublicOnly(),
-	})
-	if err != nil {
+	if err := ctx.Org.Team.LoadMembers(ctx); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}

@@ -347,34 +347,50 @@ func TestOrgTeamPageVisibility(t *testing.T) {
 	team := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 2, LowerName: "team1"})
 	orgMember := loginUser(t, "user28")
 	outsider := loginUser(t, "user5")
+	setVisibility := func(t *testing.T, team *organization.Team, visibility api.VisibleType) {
+		team.Visibility = visibility
+		_, err := db.GetEngine(t.Context()).ID(team.ID).Cols("visibility").Update(team)
+		require.NoError(t, err)
+	}
+	const membersPage, reposPage = "/org/org3/teams/team1", "/org/org3/teams/team1/repositories"
 
 	for _, testCase := range []struct {
-		visibility                      api.VisibleType
-		orgMemberStatus, outsiderStatus int
+		visibility                                           api.VisibleType
+		orgMemberStatus, outsiderStatus, outsiderReposStatus int
 	}{
-		{api.VisibleTypePrivate, http.StatusNotFound, http.StatusNotFound},
-		{api.VisibleTypeLimited, http.StatusOK, http.StatusNotFound},
-		{api.VisibleTypePublic, http.StatusOK, http.StatusOK},
+		{api.VisibleTypePrivate, http.StatusNotFound, http.StatusNotFound, http.StatusNotFound},
+		{api.VisibleTypeLimited, http.StatusOK, http.StatusNotFound, http.StatusNotFound},
+		// an outsider is sent from the members tab, which only org members see, to the repositories
+		{api.VisibleTypePublic, http.StatusOK, http.StatusSeeOther, http.StatusOK},
 	} {
 		t.Run(testCase.visibility.String(), func(t *testing.T) {
-			team.Visibility = testCase.visibility
-			_, err := db.GetEngine(t.Context()).ID(team.ID).Cols("visibility").Update(team)
-			require.NoError(t, err)
-			for _, page := range []string{"/org/org3/teams/team1", "/org/org3/teams/team1/repositories"} {
-				orgMember.MakeRequest(t, NewRequest(t, "GET", page), testCase.orgMemberStatus)
-				outsider.MakeRequest(t, NewRequest(t, "GET", page), testCase.outsiderStatus)
-			}
+			setVisibility(t, team, testCase.visibility)
+			orgMember.MakeRequest(t, NewRequest(t, "GET", membersPage), testCase.orgMemberStatus)
+			orgMember.MakeRequest(t, NewRequest(t, "GET", reposPage), testCase.orgMemberStatus)
+			outsider.MakeRequest(t, NewRequest(t, "GET", membersPage), testCase.outsiderStatus)
+			outsider.MakeRequest(t, NewRequest(t, "GET", reposPage), testCase.outsiderReposStatus)
 		})
 	}
 
-	// team1, left public by the loop, has user2, a public member of org3, user4, a private one, and the private repo3
+	// team1, left public by the loop, has the private member user4 and the private repo3
 	pageHas := func(t *testing.T, session *TestSession, page, selector string) bool {
 		resp := session.MakeRequest(t, NewRequest(t, "GET", page), http.StatusOK)
 		return NewHTMLParser(t, resp.Body).Find(selector).Length() > 0
 	}
-	assert.True(t, pageHas(t, orgMember, "/org/org3/teams/team1", `a[href="/user4"]`))
-	assert.True(t, pageHas(t, outsider, "/org/org3/teams/team1", `a[href="/user2"]`))
-	assert.False(t, pageHas(t, outsider, "/org/org3/teams/team1", `a[href="/user4"]`))
-	assert.True(t, pageHas(t, loginUser(t, "user2"), "/org/org3/teams/team1/repositories", `a[href="/org3/repo3"]`))
-	assert.False(t, pageHas(t, outsider, "/org/org3/teams/team1/repositories", `a[href="/org3/repo3"]`))
+	assert.Equal(t, reposPage, test.RedirectURL(outsider.MakeRequest(t, NewRequest(t, "GET", membersPage), http.StatusSeeOther)))
+	assert.True(t, pageHas(t, orgMember, membersPage, `a[href="/user4"]`))
+	assert.True(t, pageHas(t, orgMember, reposPage, `.org-team-navbar a[href="`+membersPage+`"]`))
+	assert.False(t, pageHas(t, outsider, reposPage, `.org-team-navbar a[href="`+membersPage+`"]`))
+	assert.True(t, pageHas(t, loginUser(t, "user2"), reposPage, `a[href="/org3/repo3"]`))
+	assert.False(t, pageHas(t, outsider, reposPage, `a[href="/org3/repo3"]`))
+
+	// a public team is still a 404 for a restricted user outside its org, user29,
+	// and for anyone outside a private org: team24 of private_org35, which user5 isn't in
+	restricted := loginUser(t, "user29")
+	restricted.MakeRequest(t, NewRequest(t, "GET", membersPage), http.StatusNotFound)
+	restricted.MakeRequest(t, NewRequest(t, "GET", reposPage), http.StatusNotFound)
+	privateOrgTeam := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 24, LowerName: "team24"})
+	setVisibility(t, privateOrgTeam, api.VisibleTypePublic)
+	outsider.MakeRequest(t, NewRequest(t, "GET", "/org/private_org35/teams/team24"), http.StatusNotFound)
+	outsider.MakeRequest(t, NewRequest(t, "GET", "/org/private_org35/teams/team24/repositories"), http.StatusNotFound)
 }

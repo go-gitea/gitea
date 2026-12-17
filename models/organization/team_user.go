@@ -33,8 +33,7 @@ func IsTeamMember(ctx context.Context, orgID, teamID, userID int64) (bool, error
 // SearchMembersOptions holds the search options
 type SearchMembersOptions struct {
 	db.ListOptions
-	TeamID     int64
-	PublicOnly bool // only the members whose membership of the team's organization is public
+	TeamID int64
 }
 
 // GetTeamMembers returns all members in given team of organization.
@@ -46,15 +45,6 @@ func GetTeamMembers(ctx context.Context, opts *SearchMembersOptions) ([]*user_mo
 			builder.Select("uid").
 				From("team_user").
 				Where(builder.Eq{"team_id": opts.TeamID}),
-		)
-	}
-	if opts.PublicOnly {
-		sess = sess.In("id",
-			builder.Select("uid").
-				From("org_user").
-				Where(builder.Eq{"is_public": true}.And(
-					builder.In("org_id", builder.Select("org_id").From("team").Where(builder.Eq{"id": opts.TeamID})),
-				)),
 		)
 	}
 	if opts.PageSize > 0 && opts.Page > 0 {
