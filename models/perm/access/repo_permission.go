@@ -168,6 +168,12 @@ func (p *Permission) CanWriteIssuesOrPulls(isPull bool) bool {
 	return p.CanWrite(unit.TypeIssues)
 }
 
+// CanActAsAuthorOf returns true if the doer is the author and may use the author's rights on an issue, a pull request or its content.
+// System users are shared, every Actions job is the same user, so their ID proves no authorship and they need write access.
+func (p *Permission) CanActAsAuthorOf(doer *user_model.User, authorID int64, isPull bool) bool {
+	return doer.ID == authorID && (doer.ID > 0 || p.CanWriteIssuesOrPulls(isPull))
+}
+
 func (p *Permission) ReadableUnitTypes() []unit.Type {
 	types := make([]unit.Type, 0, len(p.units))
 	for _, u := range p.units {
@@ -276,6 +282,9 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 	if actionsUser.ID != user_model.ActionsUserID {
 		return perm, errors.New("api GetActionsUserRepoPermission can only be called by the actions user")
 	}
+	if repo.OwnerID <= 0 {
+		return perm, nil // a repository owned by a system user would be open to every job
+	}
 	task, err := actions_model.GetTaskByID(ctx, taskID)
 	if err != nil {
 		return perm, err
@@ -334,6 +343,9 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 		// Public repo allows read access, increase permissions to at least read
 		// Otherwise you cannot access your own repository if your permissions are set to none but the repository is public
 		for _, u := range repo.Units {
+			if task.RepoID != repo.ID && (u.Type == unit.TypeIssues || u.Type == unit.TypePullRequests) {
+				continue // jobs could post as the shared Actions user in other repos
+			}
 			if botPerm.CanRead(u.Type) {
 				maxPerm.unitsMode[u.Type] = max(maxPerm.unitsMode[u.Type], perm_model.AccessModeRead)
 			}

@@ -27,7 +27,7 @@ type Team struct {
 	// The description of the team
 	Description string `json:"description"`
 	// The organization that the team belongs to
-	Organization *Organization `json:"organization"`
+	Organization *Organization `json:"organization,omitempty"`
 	// Whether the team has access to all repositories in the organization
 	IncludesAllRepositories bool            `json:"includes_all_repositories"`
 	Permission              AccessLevelName `json:"permission"`
