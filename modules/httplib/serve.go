@@ -165,7 +165,7 @@ func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64
 
 	rangeParts, isByteRange := strings.CutPrefix(r.Header.Get("Range"), "bytes=")
 	ifRange := r.Header.Get("If-Range")
-	validatorHeader := util.Iif(strings.HasPrefix(ifRange, `"`), "ETag", "Last-Modified") // RFC 9110 13.1.5: strong ETag or exact Last-Modified
+	validatorHeader := util.Iif(strings.HasPrefix(ifRange, `"`), "ETag", "Last-Modified")
 
 	// if no size, no supported range or a stale If-Range, serve as 200 (complete response)
 	if size <= 0 || !isByteRange || (ifRange != "" && ifRange != w.Header().Get(validatorHeader)) {
@@ -222,7 +222,7 @@ func ServeUserContentByReader(r *http.Request, w http.ResponseWriter, size int64
 	w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
 	w.Header().Set("Content-Length", strconv.FormatInt(partialLength, 10))
 
-	if seeker, ok := reader.(io.Seeker); ok && start > int64(len(buf)) { // seeking reopens S3 and Azure streams, skip within the pre-read bytes instead
+	if seeker, ok := reader.(io.Seeker); ok && start > int64(len(buf)) { // a seek reopens S3 and Azure streams
 		if _, err = seeker.Seek(start, io.SeekStart); err != nil {
 			http.Error(w, "serve content: unable to seek", http.StatusInternalServerError)
 			return
