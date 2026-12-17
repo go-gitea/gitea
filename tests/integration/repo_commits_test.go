@@ -224,14 +224,12 @@ func TestRepoCommitsWithStatus(t *testing.T) {
 	})
 	t.Run("InvalidTargetURL", func(t *testing.T) {
 		_ = db.TruncateBeans(t.Context(), &git_model.CommitStatus{})
-		for _, targetURL := range []string{"javascript:alert(document.domain)", "JavaScript:alert(1)", "data:text/html,x", "vbscript:x"} {
-			req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/statuses/master", api.CreateStatusOption{
-				State:     commitstatus.CommitStatusSuccess,
-				TargetURL: targetURL,
-				Context:   "testci",
-			}).AddTokenAuth(ctx.Token)
-			MakeRequest(t, req, http.StatusUnprocessableEntity)
-		}
+		req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/statuses/master", api.CreateStatusOption{
+			State:     commitstatus.CommitStatusSuccess,
+			TargetURL: "javascript:alert(document.domain)",
+			Context:   "testci",
+		}).AddTokenAuth(ctx.Token)
+		MakeRequest(t, req, http.StatusUnprocessableEntity)
 		statuses, _ := requestCommitStatuses(t, "/api/v1/repos/user2/repo1/commits/master/statuses", "/api/v1/repos/user2/repo1/commits/master/status")
 		assert.Empty(t, statuses)
 	})

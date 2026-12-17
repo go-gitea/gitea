@@ -63,7 +63,7 @@ func NewCommitStatus(ctx *context.APIContext) {
 		return
 	}
 	if !git_model.IsValidCommitStatusTargetURL(strings.TrimSpace(form.TargetURL)) {
-		ctx.APIError(http.StatusUnprocessableEntity, "target_url must be an http or https URL")
+		ctx.APIError(http.StatusUnprocessableEntity, "target_url must be an http(s) or relative URL")
 		return
 	}
 	status := &git_model.CommitStatus{

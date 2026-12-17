@@ -53,7 +53,7 @@ type CombinedStatus struct {
 type CreateStatusOption struct {
 	// State represents the status state to set (pending, running, success, error, failure, warning, skipped)
 	State commitstatus.CommitStatusState `json:"state"`
-	// TargetURL is the URL to link to for more details
+	// TargetURL is the http(s) or relative URL to link to for more details
 	TargetURL string `json:"target_url"`
 	// Description provides a brief description of the status
 	Description string `json:"description"`
