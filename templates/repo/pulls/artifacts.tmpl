@@ -1,0 +1,51 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository view issue pull pull-artifacts">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "repo/issue/view_title" .}}
+		{{template "repo/pulls/tab_menu" .}}
+		{{if .PullArtifacts}}
+			<div class="flex-container">
+				<div class="flex-container-nav">
+					<div class="ui fluid vertical menu">
+						{{range $item := .PullArtifacts}}
+							<a class="item {{if $item.Selected}}active{{end}}" href="{{$item.Link}}">
+								<div class="flex-text-block">
+									{{svg (Iif (eq $item.Artifact.Type "embedded_html") "octicon-browser" "octicon-markdown")}}
+									<span class="gt-ellipsis" title="{{$item.Artifact.Name}}">{{$item.Artifact.Name}}</span>
+								</div>
+								<div class="tw-text-12 tw-mt-1">{{template "repo/pulls/artifact_commit_status" dict "Item" $item}}</div>
+							</a>
+						{{end}}
+					</div>
+				</div>
+				{{with $selected := .SelectedPullArtifact}}
+					{{$art := $selected.Item.Artifact}}
+					<div class="flex-container-main">
+						<div class="ui top attached header flex-text-block tw-justify-between">
+							<div class="flex-text-block tw-flex-wrap">
+								<strong>{{$art.Name}}</strong>
+								<span class="text grey">{{ctx.Locale.Tr "repo.pulls.artifacts.published_by" (HTMLFormat `<a class="muted" href="%s">%s %s</a>` $selected.Updater.HomeLink (ctx.AvatarUtils.Avatar $selected.Updater 20) $selected.Updater.GetDisplayName) (DateUtils.TimeSince $art.UpdatedUnix)}}</span>
+								{{template "repo/pulls/artifact_commit_status" dict "Item" $selected.Item "RepoLink" $.RepoLink}}
+							</div>
+							{{if $.CanWritePullArtifacts}}
+								<button type="button" class="ui red tiny button link-action" data-url="{{$selected.Item.Link}}/delete" data-modal-confirm="{{ctx.Locale.Tr "repo.pulls.artifacts.delete_confirm" $art.Name}}">{{ctx.Locale.Tr "repo.pulls.artifacts.delete"}}</button>
+							{{end}}
+						</div>
+						{{if $selected.PreviewLink}}
+							<div class="ui attached segment">
+								<div class="text grey tw-mb-2">{{svg "octicon-shield"}} {{ctx.Locale.Tr "repo.pulls.artifacts.generated_html"}}</div>
+								<iframe class="external-render-iframe" sandbox="allow-scripts" data-src="{{$selected.PreviewLink}}" data-link-base="{{$selected.Item.Link}}/files/" data-global-init="initExternalRenderIframe" referrerpolicy="no-referrer"></iframe>
+							</div>
+						{{else}}
+							<div class="ui attached segment markup">{{$selected.RenderedBody}}</div>
+						{{end}}
+					</div>
+				{{end}}
+			</div>
+		{{else}}
+			<div class="ui segment">{{ctx.Locale.Tr "repo.pulls.artifacts.none"}}</div>
+		{{end}}
+	</div>
+</div>
+{{template "base/footer" .}}

@@ -3,9 +3,11 @@ import {errorMessage} from '../modules/errors.ts';
 import {isDarkTheme} from '../utils.ts';
 import {resolveCssColor} from '../utils/color.ts';
 
-function safeRenderIframeLink(link: any): string | null {
+function safeRenderIframeLink(link: any, linkBase: string | null): string | null {
   try {
-    const url = new URL(link, window.location.href);
+    // a frame can set a base for its "./" and "../" links, which otherwise resolve against the parent page
+    const base = linkBase && String(link).startsWith('.') ? new URL(linkBase, window.location.href) : window.location.href;
+    const url = new URL(link, base);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
       console.error(`Unsupported link protocol: ${link}`);
       return null;
@@ -20,8 +22,8 @@ function safeRenderIframeLink(link: any): string | null {
 // This function is only designed for "open-link" command from iframe, is not suitable for other contexts.
 // Because other link protocols are directly handled by the iframe, but not here.
 // Arguments can be any type & any value, they are from "message" event's data which is not controlled by us.
-export function navigateToIframeLink(unsafeLink: any, target: any) {
-  const linkHref = safeRenderIframeLink(unsafeLink);
+export function navigateToIframeLink(unsafeLink: any, target: any, linkBase: string | null = null) {
+  const linkHref = safeRenderIframeLink(unsafeLink, linkBase);
   if (linkHref === null) return;
   if (target === '_blank') {
     window.open(linkHref, '_blank', 'noopener,noreferrer');
@@ -58,7 +60,7 @@ export function initExternalRenderIframe(iframe: HTMLIFrameElement) {
         console.error(`iframe attempted to open link without user activation: ${e.data.openLink}`);
         return;
       }
-      navigateToIframeLink(e.data.openLink, e.data.anchorTarget);
+      navigateToIframeLink(e.data.openLink, e.data.anchorTarget, iframe.getAttribute('data-link-base'));
     } else {
       throw new Error(`Unknown gitea iframe cmd: ${cmd}`);
     }

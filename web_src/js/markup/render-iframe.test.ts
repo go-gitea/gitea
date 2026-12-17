@@ -20,6 +20,14 @@ describe('navigateToIframeLink', () => {
     openSpy.mockRestore();
   });
 
+  test('link base', () => {
+    const navigations = captureNavigations();
+    navigateToIframeLink('./shot.png', null, '/o/r/pulls/1/artifacts/2/files/');
+    expect(navigations.at(-1)!.url).toEqual(`${window.location.origin}/o/r/pulls/1/artifacts/2/files/shot.png`);
+    navigateToIframeLink('/path', null, '/o/r/pulls/1/artifacts/2/files/');
+    expect(navigations.at(-1)!.url).toEqual(`${window.location.origin}/path`);
+  });
+
   test('unsafe links', () => {
     const navigations = captureNavigations();
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);

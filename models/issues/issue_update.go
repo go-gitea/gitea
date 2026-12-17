@@ -279,8 +279,8 @@ func validateAttachmentForIssue(ctx context.Context, issue *Issue, attachment *r
 	if attachment.IssueID != 0 && attachment.IssueID != issue.ID {
 		return util.NewPermissionDeniedErrorf("attachment is already linked to another issue")
 	}
-	if attachment.ReleaseID != 0 {
-		return util.NewPermissionDeniedErrorf("attachment is already linked to a release")
+	if attachment.ReleaseID != 0 || attachment.PullArtifactID != 0 {
+		return util.NewPermissionDeniedErrorf("attachment is already linked")
 	}
 	return nil
 }

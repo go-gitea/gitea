@@ -382,6 +382,12 @@ func (prInfo *pullRequestViewInfo) prepareViewFillCompareInfo(ctx *context.Conte
 
 	ctx.Data["NumCommits"] = len(prInfo.CompareInfo.Commits)
 	ctx.Data["NumFiles"] = prInfo.CompareInfo.NumFiles
+	numArtifacts, err := pull_service.CountArtifacts(ctx, prInfo.issue.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["NumArtifacts"] = numArtifacts
 	prInfo.setTemplateDataMergeTarget(ctx)
 }
 

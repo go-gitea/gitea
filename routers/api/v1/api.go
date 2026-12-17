@@ -1487,6 +1487,18 @@ func Routes() *web.Router {
 						m.Combo("/merge-queue", reqToken(), mustNotBeArchived).
 							Post(bind(api.AddToMergeQueueOption{}), repo.AddPullRequestToMergeQueue).
 							Delete(repo.RemovePullRequestFromMergeQueue)
+						m.Group("/artifacts", func() {
+							m.Get("", repo.ListPullArtifacts)
+							m.Group("/{identifier}", func() {
+								m.Combo("").Get(repo.GetPullArtifact).
+									Put(reqToken(), mustNotBeArchived, reqRepoWriter(unit.TypePullRequests), bind(api.PutPullArtifactOption{}), repo.PutPullArtifact).
+									Patch(reqToken(), mustNotBeArchived, reqRepoWriter(unit.TypePullRequests), bind(api.EditPullArtifactOption{}), repo.EditPullArtifact).
+									Delete(reqToken(), mustNotBeArchived, reqRepoWriter(unit.TypePullRequests), repo.DeletePullArtifact)
+								m.Combo("/assets").Get(repo.ListPullArtifactFiles).
+									Post(reqToken(), mustNotBeArchived, reqRepoWriter(unit.TypePullRequests), repo.CreatePullArtifactFile)
+								m.Delete("/assets/{file_name}", reqToken(), mustNotBeArchived, reqRepoWriter(unit.TypePullRequests), repo.DeletePullArtifactFile)
+							})
+						})
 						m.Group("/reviews", func() {
 							m.Combo("").
 								Get(repo.ListPullReviews).

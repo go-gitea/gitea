@@ -175,6 +175,27 @@ type swaggerResponseMergeQueueEntryList struct {
 	Body []api.MergeQueueEntry `json:"body"`
 }
 
+// PullArtifact
+// swagger:response PullArtifact
+type swaggerResponsePullArtifact struct {
+	// in:body
+	Body api.PullArtifact `json:"body"`
+}
+
+// PullArtifactList
+// swagger:response PullArtifactList
+type swaggerResponsePullArtifactList struct {
+	// in:body
+	Body []api.PullArtifact `json:"body"`
+}
+
+// PullArtifactWithVersions
+// swagger:response PullArtifactWithVersions
+type swaggerResponsePullArtifactWithVersions struct {
+	// in:body
+	Body api.PullArtifactWithVersions `json:"body"`
+}
+
 // PullReview
 // swagger:response PullReview
 type swaggerResponsePullReview struct {
