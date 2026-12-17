@@ -117,16 +117,16 @@ func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (accessMode
 	}
 
 	signedIn := doer != nil && !doer.IsGhost()
+	if signedIn && doer.IsAdmin {
+		return perm.AccessModeOwner, false, nil
+	}
+
 	if setting.Service.RequireSignInViewStrict && !signedIn {
 		return perm.AccessModeNone, false, nil
 	}
 
 	if signedIn && (!doer.IsActive || doer.ProhibitLogin) {
 		return perm.AccessModeNone, false, nil
-	}
-
-	if signedIn && doer.IsAdmin {
-		return perm.AccessModeOwner, false, nil
 	}
 
 	// TODO: ActionUser permission check
