@@ -85,9 +85,8 @@ func (wc wechatworkConvertor) Push(p *api.PushPayload) (WechatworkPayload, error
 			authorName = "Author: " + commit.Author.Name
 		}
 
-		message := strings.ReplaceAll(commit.Message, "\n\n", "\r\n")
-		fmt.Fprintf(&text, " > [%s](%s) \r\n ><font color=\"info\">%s</font> \n ><font color=\"warning\">%s</font>", commit.ID[:7], commit.URL,
-			message, authorName)
+		fmt.Fprintf(&text, " > [%s](%s) \r\n >%s \n ><font color=\"warning\">%s</font>", commit.ID[:7], commit.URL,
+			wechatworkColoredText(commit.Message), authorName)
 
 		// add linebreak to each commit but the last
 		if i < len(p.Commits)-1 {
@@ -95,6 +94,20 @@ func (wc wechatworkConvertor) Push(p *api.PushPayload) (WechatworkPayload, error
 		}
 	}
 	return newWechatworkMarkdownPayload(title + "\r\n\r\n" + text.String()), nil
+}
+
+// wechatworkColoredText wraps every non-blank line of text in its own <font color="info"> pair.
+// WeCom only applies <font> inside one Markdown block: a single pair around a multi-line text
+// is split, and both tags are shown literally, as soon as the text contains block syntax such
+// as a "# heading" or a blank line.
+func wechatworkColoredText(text string) string {
+	var lines []string
+	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if strings.TrimSpace(line) != "" {
+			lines = append(lines, `<font color="info">`+line+`</font>`)
+		}
+	}
+	return strings.Join(lines, "\r\n")
 }
 
 // Issue implements PayloadConvertor Issue method
