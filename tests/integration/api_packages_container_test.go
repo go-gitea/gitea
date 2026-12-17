@@ -720,6 +720,7 @@ func TestPackageContainer(t *testing.T) {
 					req := NewRequest(t, "DELETE", fmt.Sprintf("%s/blobs/%s", url, blobDigest)).
 						AddTokenAuth(userToken)
 					MakeRequest(t, req, http.StatusAccepted)
+					MakeRequest(t, req, http.StatusNotFound)
 
 					req = NewRequest(t, "HEAD", fmt.Sprintf("%s/blobs/%s", url, blobDigest)).
 						AddTokenAuth(userToken)
@@ -732,6 +733,7 @@ func TestPackageContainer(t *testing.T) {
 					req := NewRequest(t, "DELETE", fmt.Sprintf("%s/manifests/%s", url, untaggedManifestDigest)).
 						AddTokenAuth(userToken)
 					MakeRequest(t, req, http.StatusAccepted)
+					MakeRequest(t, req, http.StatusNotFound)
 
 					req = NewRequest(t, "HEAD", fmt.Sprintf("%s/manifests/%s", url, untaggedManifestDigest)).
 						AddTokenAuth(userToken)
@@ -744,6 +746,7 @@ func TestPackageContainer(t *testing.T) {
 					req := NewRequest(t, "DELETE", fmt.Sprintf("%s/manifests/%s", url, multiTag)).
 						AddTokenAuth(userToken)
 					MakeRequest(t, req, http.StatusAccepted)
+					MakeRequest(t, req, http.StatusNotFound)
 
 					req = NewRequest(t, "HEAD", fmt.Sprintf("%s/manifests/%s", url, multiTag)).
 						AddTokenAuth(userToken)
