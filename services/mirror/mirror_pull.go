@@ -65,8 +65,12 @@ func UpdateAddress(ctx context.Context, m *repo_model.Mirror, addr string) error
 
 	// erase authentication before storing in database
 	u.User = nil
+	remoteAddress := u.String()
+	if remoteAddress == m.RemoteAddress { // A credential change must preserve a distinct migration source URL.
+		return nil
+	}
 	oldURL := m.Repo.OriginalURL
-	m.Repo.OriginalURL = u.String()
+	m.Repo.OriginalURL = remoteAddress
 	if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, m.Repo, "original_url"); err != nil {
 		return err
 	}
