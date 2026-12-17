@@ -4,6 +4,7 @@
 package gitcmd
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"os"
@@ -156,4 +157,16 @@ func TestRunWithContextTimeout(t *testing.T) {
 		err := cmd.WithTimeout(1 * time.Millisecond).Run(t.Context())
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 	})
+}
+
+func TestRunWithScannerSplitError(t *testing.T) {
+	cmd := NewCommand("--version")
+	err := RunWithScannerSplit(t.Context(), cmd, func([]byte, bool) (int, []byte, error) { return 0, nil, assert.AnError }, nil)
+	require.ErrorIs(t, err, assert.AnError)
+	assert.ErrorIs(t, context.Cause(cmd.cmdCtx), assert.AnError)
+
+	cmd = NewCommand("--version")
+	err = RunWithScannerSplit(t.Context(), cmd, bufio.ScanLines, func(Context, []byte) error { return assert.AnError })
+	require.ErrorIs(t, err, assert.AnError)
+	assert.ErrorIs(t, context.Cause(cmd.cmdCtx), assert.AnError)
 }

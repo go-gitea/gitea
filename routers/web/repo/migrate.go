@@ -151,6 +151,7 @@ func MigratePost(ctx *context.Context) {
 		handleMigrateRemoteAddrError(ctx, err, "clone_addr")
 		return
 	}
+	originalURL, _ := util.SanitizeURL(remoteAddr)
 
 	form.LFS = form.LFS && setting.LFS.StartServer
 
@@ -162,7 +163,7 @@ func MigratePost(ctx *context.Context) {
 	}
 
 	opts := migrations.MigrateOptions{
-		OriginalURL:    form.CloneAddr,
+		OriginalURL:    originalURL,
 		GitServiceType: form.Service,
 		CloneAddr:      remoteAddr,
 		RepoName:       form.RepoName,

@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"go.yaml.in/yaml/v4"
+	"gitea.dev/modules/yamllimit"
 )
 
 func isYAMLSeparator(line []byte) bool {
@@ -96,7 +96,7 @@ func ExtractMetadataBytes(contents []byte, out any) ([]byte, error) {
 		return contents, errors.New("could not determine metadata")
 	}
 
-	if err := yaml.Unmarshal(front, out); err != nil {
+	if err := yamllimit.Unmarshal(front, yamllimit.MaxAliasExpansion, out); err != nil {
 		return contents, err
 	}
 	return body, nil
