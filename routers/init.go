@@ -38,6 +38,7 @@ import (
 	"gitea.dev/services/automerge"
 	"gitea.dev/services/cron"
 	feed_service "gitea.dev/services/feed"
+	"gitea.dev/services/githook"
 	gitproxy_service "gitea.dev/services/gitproxy"
 	indexer_service "gitea.dev/services/indexer"
 	"gitea.dev/services/mailer"
@@ -148,6 +149,7 @@ func InitWebInstalled(ctx context.Context) {
 
 	mirror_service.InitSyncMirrors()
 	mustInit(webhook.Init)
+	mustInit(githook.Init)
 	mustInit(pull_service.Init)
 	mustInitCtx(ctx, automerge.Init)
 	mustInit(task.Init)
