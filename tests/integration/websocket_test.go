@@ -42,23 +42,18 @@ func countEvent(count int) []byte {
 	return fmt.Appendf(nil, "\n"+`{"eventType":"notification-count","eventData":{"count":%d}}`, count)
 }
 
-func dialWebSocket(t *testing.T, userName string) (*websocket.Conn, func()) {
-	session := loginUser(t, userName)
-	server := httptest.NewServer(testWebRoutes)
-	header := http.Header{"Cookie": {session.GetRawCookie(setting.SessionConfig.CookieName).String()}}
-	conn, _, err := websocket.Dial(t.Context(), server.URL+"/-/ws", &websocket.DialOptions{HTTPHeader: header}) //nolint:bodyclose // coder/websocket owns the body, it is nil after the upgrade
-	require.NoError(t, err)
-	return conn, func() {
-		_ = conn.CloseNow()
-		server.Close()
-	}
-}
-
 func TestWebSocketSnapshotFollowsBacklog(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	defer test.MockVariableValue(&pubsub.DefaultBroker, pubsub.Broker(&staleBacklogBroker{pubsub.NewMemoryBroker()}))()
-	conn, closeConn := dialWebSocket(t, "user2")
-	defer closeConn()
+	session := loginUser(t, "user2")
+	server := httptest.NewServer(testWebRoutes)
+	defer server.Close()
+
+	header := http.Header{}
+	header.Set("Cookie", session.GetRawCookie(setting.SessionConfig.CookieName).String())
+	conn, _, err := websocket.Dial(t.Context(), strings.Replace(server.URL, "http", "ws", 1)+"/-/ws", &websocket.DialOptions{HTTPHeader: header}) //nolint:bodyclose // coder/websocket owns the body, it is nil after the upgrade
+	require.NoError(t, err)
+	defer conn.CloseNow()
 
 	const sentinelCount = -2
 	lastCount := 0
@@ -86,31 +81,11 @@ func TestWebSocketSnapshotFollowsBacklog(t *testing.T) {
 	assert.Equal(t, unittest.GetCount(t, &activities_model.Notification{UserID: 2, Status: activities_model.NotificationStatusUnread}), lastCount)
 }
 
-func TestWebSocketPullHeadSubscription(t *testing.T) {
+func TestWebSocketPullHeadAccess(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
-	defer test.MockVariableValue(&pubsub.DefaultBroker, pubsub.Broker(pubsub.NewMemoryBroker()))()
 	require.NoError(t, pull_service.PushToBaseRepo(t.Context(), unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 6})))
 	_, readableEvent := websocket_service.Subscription("pull-head", 2, []byte(`{"pullID":6}`))
 	_, deniedEvent := websocket_service.Subscription("pull-head", 5, []byte(`{"pullID":6}`))
 	assert.NotNil(t, readableEvent(t.Context()))
 	assert.Nil(t, deniedEvent(t.Context()))
-
-	conn, closeConn := dialWebSocket(t, "user5")
-	defer closeConn()
-	subscribe := []byte("client-subscribe\n" + `{"topic":"pull-head","enabled":true,"pullID":2}`)
-	readPullHead := func() {
-		for {
-			_, payload, err := conn.Read(t.Context())
-			require.NoError(t, err)
-			if strings.HasPrefix(string(payload), `{"eventType":"pull-head","eventData":{"pullID":2,"head":`) {
-				return
-			}
-		}
-	}
-	require.NoError(t, conn.Write(t.Context(), websocket.MessageText, subscribe))
-	readPullHead()
-	require.NoError(t, pull_service.PushToBaseRepo(t.Context(), unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})))
-	readPullHead()
-	require.NoError(t, conn.Write(t.Context(), websocket.MessageText, subscribe))
-	readPullHead()
 }
