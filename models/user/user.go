@@ -14,6 +14,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -312,10 +313,10 @@ func (u *User) CanEditGitHook() bool {
 	return !setting.DisableGitHooks && (u.IsAdmin || u.AllowGitHook)
 }
 
-// CanForkRepoIn ONLY checks repository count limit
+// CanForkRepoIn checks the repository limit and excludes system users.
 func (u *User) CanForkRepoIn(owner *User) bool {
 	if setting.Repository.AllowForkWithoutMaximumLimit {
-		return true
+		return u.ID > 0 && owner.ID > 0
 	}
 	return u.CanCreateRepoIn(owner)
 }
@@ -356,20 +357,8 @@ func GetUserFollowers(ctx context.Context, u, viewer *User, listOptions db.ListO
 		Select("`user`.*").
 		Join("LEFT", "follow", "`user`.id=follow.user_id").
 		Where("follow.follow_id=?", u.ID).
-		And("`user`.type=?", UserTypeIndividual).
-		And(isUserVisibleToViewerCond(viewer))
-
-	if listOptions.Page > 0 {
-		db.SetSessionPagination(sess, &listOptions)
-
-		users := make([]*User, 0, listOptions.PageSize)
-		count, err := sess.FindAndCount(&users)
-		return users, count, err
-	}
-
-	users := make([]*User, 0, 8)
-	count, err := sess.FindAndCount(&users)
-	return users, count, err
+		And("`user`.type=?", UserTypeIndividual)
+	return FindVisibleUsers(sess, viewer, listOptions)
 }
 
 // GetUserFollowing returns range of user's following.
@@ -378,18 +367,20 @@ func GetUserFollowing(ctx context.Context, u, viewer *User, listOptions db.ListO
 		Select("`user`.*").
 		Join("LEFT", "follow", "`user`.id=follow.follow_id").
 		Where("follow.user_id=?", u.ID).
-		And("`user`.type IN (?, ?)", UserTypeIndividual, UserTypeOrganization).
-		And(isUserVisibleToViewerCond(viewer))
+		And("`user`.type IN (?, ?)", UserTypeIndividual, UserTypeOrganization)
+	return FindVisibleUsers(sess, viewer, listOptions)
+}
 
-	if listOptions.Page > 0 {
-		db.SetSessionPagination(sess, &listOptions)
-
-		users := make([]*User, 0, listOptions.PageSize)
-		count, err := sess.FindAndCount(&users)
-		return users, count, err
+// FindVisibleUsers returns the users matched by sess that the viewer can see, and their total count.
+func FindVisibleUsers(sess db.Session, viewer *User, opts db.ListOptions) ([]*User, int64, error) {
+	sess.And(isUserVisibleToViewerCond(viewer)).Asc("`user`.id")
+	capacity := 8
+	if opts.Page > 0 {
+		db.SetSessionPagination(sess, &opts)
+		capacity = opts.PageSize
 	}
 
-	users := make([]*User, 0, 8)
+	users := make([]*User, 0, capacity)
 	count, err := sess.FindAndCount(&users)
 	return users, count, err
 }
@@ -1313,10 +1304,12 @@ func GetUsersByEmails(ctx context.Context, emails []string) (*EmailUserMap, erro
 	}
 
 	emailAddresses := make([]*EmailAddress, 0, len(needCheckEmails))
-	if err := db.GetEngine(ctx).In("lower_email", needCheckEmails.Values()).
-		And("is_activated=?", true).
-		Find(&emailAddresses); err != nil {
-		return nil, err
+	for chunk := range slices.Chunk(needCheckEmails.Values(), db.DefaultMaxInSize) {
+		if err := db.GetEngine(ctx).In("lower_email", chunk).
+			And("is_activated=?", true).
+			Find(&emailAddresses); err != nil {
+			return nil, err
+		}
 	}
 	userIDs := make(container.Set[int64])
 	for _, email := range emailAddresses {
@@ -1338,16 +1331,12 @@ func GetUsersByEmails(ctx context.Context, emails []string) (*EmailUserMap, erro
 		}
 	}
 
-	usersByIDs := make(map[int64]*User)
-	if len(needCheckUserIDs) > 0 || len(needCheckUserNames) > 0 {
-		cond := builder.NewCond()
-		if len(needCheckUserIDs) > 0 {
-			cond = cond.Or(builder.In("id", needCheckUserIDs.Values()))
-		}
-		if len(needCheckUserNames) > 0 {
-			cond = cond.Or(builder.In("lower_name", needCheckUserNames.Values()))
-		}
-		if err := db.GetEngine(ctx).Where(cond).Find(&usersByIDs); err != nil {
+	usersByIDs, err := GetUsersMapByIDs(ctx, needCheckUserIDs.Values())
+	if err != nil {
+		return nil, err
+	}
+	for chunk := range slices.Chunk(needCheckUserNames.Values(), db.DefaultMaxInSize) {
+		if err := db.GetEngine(ctx).In("lower_name", chunk).Find(&usersByIDs); err != nil {
 			return nil, err
 		}
 	}
@@ -1370,7 +1359,7 @@ func GetUsersByEmails(ctx context.Context, emails []string) (*EmailUserMap, erro
 		name, id := parseLocalPartToNameID(localPart)
 		if user, ok := usersByIDs[id]; ok {
 			results[emailLower] = user
-		} else if user, ok := usersByName[name]; ok {
+		} else if user, ok := usersByName[name]; id == 0 && ok {
 			results[emailLower] = user
 		}
 	}
@@ -1472,17 +1461,20 @@ func isUserVisibleToViewerCond(viewer *User) builder.Cond {
 		return builder.NewCond()
 	}
 
-	if !DoerCanViewPrivate(viewer) || viewer.IsRestricted {
-		return builder.Eq{
-			"`user`.visibility": structs.VisibleTypePublic,
-		}
+	public := builder.Eq{"`user`.visibility": structs.VisibleTypePublic}
+	if !DoerCanViewPrivate(viewer) {
+		return public
+	}
+	self := builder.Eq{"`user`.id": viewer.ID}
+	if viewer.IsRestricted {
+		return public.Or(self)
 	}
 
 	return builder.Neq{
 		"`user`.visibility": structs.VisibleTypePrivate,
 	}.Or(
 		// viewer self
-		builder.Eq{"`user`.id": viewer.ID},
+		self,
 		// viewer's following
 		builder.In("`user`.id",
 			builder.

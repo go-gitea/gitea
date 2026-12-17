@@ -18,7 +18,6 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/graceful"
-	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/setting"
@@ -104,6 +103,7 @@ func Migrate(ctx *context.APIContext) {
 		handleRemoteAddrError(ctx, err)
 		return
 	}
+	originalURL, _ := util.SanitizeURL(remoteAddr)
 
 	if form.Mirror && setting.Mirror.DisableNewPull {
 		ctx.APIError(http.StatusForbidden, "the site administrator has disabled the creation of new pull mirrors")
@@ -118,20 +118,14 @@ func Migrate(ctx *context.APIContext) {
 	form.LFS = form.LFS && setting.LFS.StartServer
 
 	if form.LFS && len(form.LFSEndpoint) > 0 {
-		ep := lfs.DetermineEndpoint("", form.LFSEndpoint)
-		if ep == nil {
-			ctx.APIErrorInternal(errors.New("the LFS endpoint is not valid"))
-			return
-		}
-		err = migrations.IsMigrateURLAllowed(ep.String())
-		if err != nil {
+		if err := migrations.IsLFSEndpointAllowed(form.LFSEndpoint); err != nil {
 			handleRemoteAddrError(ctx, err)
 			return
 		}
 	}
 
 	opts := migrations.MigrateOptions{
-		OriginalURL:    form.CloneAddr,
+		OriginalURL:    originalURL,
 		CloneAddr:      remoteAddr,
 		RepoName:       form.RepoName,
 		Description:    form.Description,
@@ -168,7 +162,7 @@ func Migrate(ctx *context.APIContext) {
 	createdRepo, err := repo_service.CreateRepositoryDirectly(ctx, ctx.Doer, repoOwner, repo_service.CreateRepoOptions{
 		Name:           opts.RepoName,
 		Description:    opts.Description,
-		OriginalURL:    form.CloneAddr,
+		OriginalURL:    opts.OriginalURL,
 		GitServiceType: gitServiceType,
 		IsPrivate:      opts.Private || setting.Repository.ForcePrivate,
 		IsMirror:       opts.Mirror,
@@ -263,6 +257,6 @@ func handleRemoteAddrError(ctx *context.APIContext, err error) {
 			ctx.APIErrorInternal(fmt.Errorf("unknown error type (ErrInvalidCloneAddr): %w", err))
 		}
 	} else {
-		ctx.APIErrorInternal(err)
+		ctx.APIErrorAuto(err)
 	}
 }

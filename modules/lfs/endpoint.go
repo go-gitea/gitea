@@ -6,6 +6,7 @@ package lfs
 import (
 	"net/url"
 	"path"
+	"path/filepath"
 	"strings"
 
 	giturl "gitea.dev/modules/git/url"
@@ -18,6 +19,14 @@ func DetermineEndpoint(cloneurl, lfsurl string) *url.URL {
 		return endpointFromURL(lfsurl)
 	}
 	return endpointFromCloneURL(cloneurl)
+}
+
+func IsLocalEndpoint(rawurl string) bool {
+	if strings.HasPrefix(rawurl, "/") || filepath.IsAbs(rawurl) {
+		return true
+	}
+	gitURL, err := giturl.ParseGitURL(rawurl)
+	return err == nil && gitURL.Scheme == "file"
 }
 
 func endpointFromCloneURL(rawurl string) *url.URL {

@@ -159,6 +159,23 @@ func TestMirrorPull(t *testing.T) {
 			assert.EqualValues(t, 1, requests.Load(), "the disallowed internal remote must not be reached")
 		})
 	})
+
+	t.Run("SettingsHideCredentials", func(t *testing.T) {
+		mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
+		require.NoError(t, mirror_service.UpdateAddress(t.Context(), mirror, "https://mirror-user:mirror-password@example.com/repo.git"))
+		mirror.LFSEndpoint = "https://lfs-user:lfs-password@lfs.example.com/store"
+		require.NoError(t, repo_model.UpdateMirror(t.Context(), mirror))
+
+		session := loginUser(t, "user2")
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/org3/repo5/settings"), http.StatusOK)
+		for _, credential := range []string{"mirror-user", "mirror-password", "lfs-user", "lfs-password"} {
+			assert.NotContains(t, resp.Body.String(), credential)
+		}
+		html := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "https://example.com/repo.git", html.GetInputValueByName("mirror_address"))
+		assert.Equal(t, "(Unchanged)", html.Find("#mirror_username").AttrOr("placeholder", ""), "stored credentials are only indicated")
+		assert.Equal(t, "https://lfs.example.com/store", html.GetInputValueByName("mirror_lfs_endpoint"))
+	})
 }
 
 func TestMirrorPullUpstreamDefaultBranchRenamed(t *testing.T) {
