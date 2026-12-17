@@ -38,12 +38,19 @@ test('workflow graph opens a job and steps expand by click or log permalink', as
   await page.goto('/devtest/repo-action-view/runs/10/jobs/1#jobstep-1-23');
   await expect(page.getByRole('link', {name: '23', exact: true})).toBeInViewport();
 
-  // a step permalink expands the step and scrolls to its header
+  // a step permalink, opened in a fresh page load, expands the step and scrolls its header below the sticky job header
+  await page.goto('about:blank');
+  await page.setViewportSize({width: 1280, height: 300}); // short enough that the step's header is scrolled to the top
   await page.goto('/devtest/repo-action-view/runs/10/jobs/1#jobstep-2');
   await expect(page.getByText(/^message for: step=2,/).first()).toBeVisible();
-  const targetStep = page.locator('.job-step-section:target');
-  await expect(targetStep.locator('.job-step-summary')).toContainText('step 2');
-  await expect(targetStep.locator('.job-step-summary')).toBeInViewport();
+  const stepSummary = page.locator('#jobstep-2 .job-step-summary');
+  await expect(stepSummary).toContainText('step 2');
+  await expect(async () => {
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    const box = (await stepSummary.boundingBox())!;
+    const stepOnTop = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('#jobstep-2') !== null, [box.x + 10, box.y + 5]);
+    expect(stepOnTop).toBe(true);
+  }).toPass();
 });
 
 test('dispatch with an input, cancel, rerun and view the first attempt', async ({page, request}) => {

@@ -429,17 +429,17 @@ async function hashChangeListener() {
   if (!selectedLogStep) return;
   const [_, step, line] = selectedLogStep.split('-');
   const stepNum = Number(step);
-  if (!currentJobStepsStates.value[stepNum]) return;
-  if (!currentJobStepsStates.value[stepNum].expanded && currentJobStepsStates.value[stepNum].cursor === null) {
-    currentJobStepsStates.value[stepNum].expanded = true;
+  const stepState = currentJobStepsStates.value[stepNum];
+  if (!stepState) return;
+  // a link expands its step, even one collapsed by hand, unless the step has no log to show
+  if (!stepState.expanded && isExpandable(currentJob.value.steps[stepNum].status)) {
+    stepState.expanded = true;
     // need to await for load job if the step log is loaded for the first time
     // so logline can be selected by querySelector
-    await loadJob();
+    if (stepState.cursor === null) await loadJob();
   }
   await nextTick();
-  if (line === undefined) { // "#jobstep-<step>" links to the step itself: expand it, even one collapsed by hand, and scroll to its header
-    currentJobStepsStates.value[stepNum].expanded = true;
-    await nextTick();
+  if (line === undefined) { // "#jobstep-<step>" links to the step itself: scroll to its header
     elStepsContainer().querySelector<HTMLElement>(selectedLogStep)?.scrollIntoView();
     return;
   }
@@ -676,7 +676,7 @@ async function hashChangeListener() {
 }
 
 .job-log-line:target,
-.job-step-section:target {
+.job-step-section { /* not only :target: the section is rendered after the page has followed the link */
   scroll-margin-top: 95px;
 }
 
