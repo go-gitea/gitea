@@ -107,6 +107,57 @@ func TestAPICreateHook(t *testing.T) {
 		BranchFilter: longFilter,
 	}).AddTokenAuth(token), http.StatusUnprocessableEntity)
 	MakeRequest(t, NewRequestWithJSON(t, "PATCH", hookURL, api.EditHookOption{BranchFilter: &longFilter}).AddTokenAuth(token), http.StatusUnprocessableEntity)
+
+	discordResp := MakeRequest(t, NewRequestWithJSON(t, "POST", hooksURL, api.CreateHookOption{
+		Type:   "discord",
+		Config: api.CreateHookOptionConfig{"content_type": "json", "url": "http://example.com/", "username": "bot", "icon_url": "http://example.com/a.png"},
+	}).AddTokenAuth(token), http.StatusCreated)
+	discord := DecodeJSON(t, discordResp, &api.Hook{})
+	assert.Equal(t, "bot", discord.Config["username"])
+	assert.Equal(t, "http://example.com/a.png", discord.Config["icon_url"])
+	assert.JSONEq(t, `{"username":"bot","icon_url":"http://example.com/a.png"}`, unittest.AssertExistsAndLoadBean(t, &webhook_model.Webhook{ID: discord.ID}).Meta)
+
+	discordResp = MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("%s/%d", hooksURL, discord.ID), api.EditHookOption{
+		Config: map[string]string{"icon_url": "http://example.com/b.png"},
+	}).AddTokenAuth(token), http.StatusOK)
+	discord = DecodeJSON(t, discordResp, &api.Hook{})
+	assert.Equal(t, "bot", discord.Config["username"])
+	assert.Equal(t, "http://example.com/b.png", discord.Config["icon_url"])
+
+	matrixResp := MakeRequest(t, NewRequestWithJSON(t, "POST", hooksURL, api.CreateHookOption{
+		Type:   "matrix",
+		Config: api.CreateHookOptionConfig{"content_type": "json", "homeserver_url": "https://matrix.example.com", "room_id": "!abc:example.com"},
+	}).AddTokenAuth(token), http.StatusCreated)
+	matrix := DecodeJSON(t, matrixResp, &api.Hook{})
+	assert.Equal(t, "m.notice", matrix.Config["message_type"])
+	stored := unittest.AssertExistsAndLoadBean(t, &webhook_model.Webhook{ID: matrix.ID})
+	assert.Equal(t, "https://matrix.example.com/_matrix/client/r0/rooms/!abc:example.com/send/m.room.message", stored.URL)
+	assert.Equal(t, http.MethodPut, stored.HTTPMethod)
+	assert.JSONEq(t, `{"homeserver_url":"https://matrix.example.com","room_id":"!abc:example.com","message_type":1}`, stored.Meta)
+
+	matrixResp = MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("%s/%d", hooksURL, matrix.ID), api.EditHookOption{
+		Config: map[string]string{"message_type": "m.text"},
+	}).AddTokenAuth(token), http.StatusOK)
+	assert.Equal(t, "m.text", DecodeJSON(t, matrixResp, &api.Hook{}).Config["message_type"])
+	assert.JSONEq(t, `{"homeserver_url":"https://matrix.example.com","room_id":"!abc:example.com","message_type":2}`, unittest.AssertExistsAndLoadBean(t, &webhook_model.Webhook{ID: matrix.ID}).Meta)
+
+	packagistResp := MakeRequest(t, NewRequestWithJSON(t, "POST", hooksURL, api.CreateHookOption{
+		Type:   "packagist",
+		Config: api.CreateHookOptionConfig{"content_type": "json", "username": "u s", "api_token": "t&k", "package_url": "https://packagist.org/packages/a/b"},
+	}).AddTokenAuth(token), http.StatusCreated)
+	packagist := DecodeJSON(t, packagistResp, &api.Hook{})
+	assert.Equal(t, "https://packagist.org/packages/a/b", packagist.Config["package_url"])
+	assert.NotContains(t, packagist.Config, "api_token")
+	stored = unittest.AssertExistsAndLoadBean(t, &webhook_model.Webhook{ID: packagist.ID})
+	assert.Equal(t, "https://packagist.org/api/update-package?username=u+s&apiToken=t%26k", stored.URL)
+	assert.JSONEq(t, `{"username":"u s","api_token":"t&k","package_url":"https://packagist.org/packages/a/b"}`, stored.Meta)
+
+	MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("%s/%d", hooksURL, packagist.ID), api.EditHookOption{
+		Config: map[string]string{"api_token": "new"},
+	}).AddTokenAuth(token), http.StatusOK)
+	stored = unittest.AssertExistsAndLoadBean(t, &webhook_model.Webhook{ID: packagist.ID})
+	assert.Equal(t, "https://packagist.org/api/update-package?username=u+s&apiToken=new", stored.URL)
+	assert.JSONEq(t, `{"username":"u s","api_token":"new","package_url":"https://packagist.org/packages/a/b"}`, stored.Meta)
 }
 
 func TestAPIListAndGetHookDeliveries(t *testing.T) {

@@ -16,6 +16,7 @@ import (
 	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -73,6 +74,9 @@ type (
 // GetDiscordHook returns discord metadata
 func GetDiscordHook(w *webhook_model.Webhook) *DiscordMeta {
 	s := &DiscordMeta{}
+	if w.Meta == "" { // hooks created through the API used to have no meta
+		return s
+	}
 	if err := json.Unmarshal([]byte(w.Meta), s); err != nil {
 		log.Error("webhook.GetDiscordHook(%d): %v", w.ID, err)
 	}
@@ -302,7 +306,7 @@ func (d discordConvertor) WorkflowJob(p *api.WorkflowJobPayload) (DiscordPayload
 func newDiscordRequest(_ context.Context, w *webhook_model.Webhook, t *webhook_model.HookTask) (*http.Request, []byte, error) {
 	meta := &DiscordMeta{}
 	if w.Meta != "" { // webhooks created through the API have no meta
-		if err := json.Unmarshal([]byte(w.Meta), meta); err != nil {
+		if err := jsonlimit.DecodeWithLimit(strings.NewReader(w.Meta), 64*1024, meta); err != nil { // the size of a TEXT column
 			return nil, nil, fmt.Errorf("newDiscordRequest meta json: %w", err)
 		}
 	}

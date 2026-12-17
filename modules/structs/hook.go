@@ -91,13 +91,13 @@ type HookDelivery struct {
 type HookDeliveryList []*HookDelivery
 
 // CreateHookOptionConfig has all config options in it
-// required are "content_type" and "url" Required
+// required are "content_type" and "url"; instead of "url", matrix takes "homeserver_url", "room_id" and optionally "message_type", and packagist takes "username", "api_token" and "package_url"
 type CreateHookOptionConfig map[string]string
 
 // CreateHookOption options when create a hook
 type CreateHookOption struct {
 	// required: true
-	// enum: ["dingtalk","discord","gitea","gogs","msteams","slack","telegram","feishu","wechatwork","packagist"]
+	// enum: ["dingtalk","discord","gitea","gogs","msteams","slack","telegram","feishu","wechatwork","packagist","matrix"]
 	// The type of the webhook to create
 	Type string `json:"type" binding:"Required"`
 	// required: true

@@ -468,21 +468,12 @@ func MatrixHooksEditPost(ctx *context.Context) {
 	editWebhook(ctx, matrixHookParams(ctx))
 }
 
-func matrixRoomIDEncode(roomID string) string {
-	// See https://spec.matrix.org/latest/appendices/#room-ids
-	// Some (unrelated) demo links: https://spec.matrix.org/latest/appendices/#matrixto-navigation
-	// API spec: https://spec.matrix.org/v1.18/client-server-api/#sending-events-to-a-room
-	// Some of their examples show links like: "PUT /rooms/!roomid:domain/state/m.example.event"
-	return strings.NewReplacer("%21", "!", "%3A", ":").Replace(url.PathEscape(roomID))
-}
-
 func matrixHookParams(ctx *context.Context) webhookParams {
 	form := web.GetForm[*forms.NewMatrixHookForm](ctx)
 
-	// TODO: need to migrate to the latest (v3) API: https://spec.matrix.org/v1.18/client-server-api/
 	return webhookParams{
 		Type:        webhook_module.MATRIX,
-		URL:         fmt.Sprintf("%s/_matrix/client/r0/rooms/%s/send/m.room.message", form.HomeserverURL, matrixRoomIDEncode(form.RoomID)),
+		URL:         webhook_service.MatrixHookURL(form.HomeserverURL, form.RoomID),
 		ContentType: webhook.ContentTypeJSON,
 		HTTPMethod:  http.MethodPut,
 		WebhookForm: form.WebhookForm,
@@ -599,7 +590,7 @@ func packagistHookParams(ctx *context.Context) webhookParams {
 
 	return webhookParams{
 		Type:        webhook_module.PACKAGIST,
-		URL:         fmt.Sprintf("https://packagist.org/api/update-package?username=%s&apiToken=%s", url.QueryEscape(form.Username), url.QueryEscape(form.APIToken)),
+		URL:         webhook_service.PackagistHookURL(form.Username, form.APIToken),
 		ContentType: webhook.ContentTypeJSON,
 		WebhookForm: form.WebhookForm,
 		Meta: &webhook_service.PackagistMeta{
