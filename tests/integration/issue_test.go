@@ -527,6 +527,29 @@ func testIssueChangeMilestone(t *testing.T, session *TestSession, repoLink strin
 	assert.Equal(t, `{"ok":true}`, strings.TrimSpace(resp.Body.String()))
 }
 
+func TestIssueSidebarLinks(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
+	dependency := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 5})
+	enableRepoDependencies(t, issue.RepoID)
+	assert.NoError(t, issues_model.CreateIssueDependency(t.Context(), user2, issue, dependency))
+
+	session := loginUser(t, user2.Name)
+	resp := session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues/1"), http.StatusOK)
+	htmlDoc := NewHTMLParser(t, resp.Body)
+
+	// the Reference row links to the issue itself, its copy button still copies the short reference
+	reference := htmlDoc.Find(`[data-tooltip-content="user2/repo1#1"]`)
+	assert.Equal(t, "/user2/repo1/issues/1", reference.Find("a").AttrOr("href", ""))
+	assert.Equal(t, "user2/repo1#1", reference.Find("button").AttrOr("data-clipboard-text", ""))
+
+	// a dependency's repository line links to its repository
+	dependencyItem := htmlDoc.Find(`.issue-dependency-title[href="/user2/repo1/issues/4"]`).Parent()
+	assert.Equal(t, "/user2/repo1", dependencyItem.Find(`a[data-tooltip-content="user2/repo1"]`).AttrOr("href", ""))
+}
+
 func TestNewIssue(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	session := loginUser(t, "user2")
