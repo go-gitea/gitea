@@ -4,6 +4,7 @@
 package context
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -32,6 +33,11 @@ type packageAssignmentCtx struct {
 
 // PackageAssignment returns a middleware to handle Context.Package assignment
 func PackageAssignment() func(ctx *Context) {
+	return PackageAssignmentForType("")
+}
+
+// PackageAssignmentForType supplies the authorization type for native registry routes.
+func PackageAssignmentForType(packageType packages_model.Type) func(ctx *Context) {
 	return func(ctx *Context) {
 		errorFn := func(status int, msg string) {
 			err := fmt.Errorf("%s", msg)
@@ -42,7 +48,7 @@ func PackageAssignment() func(ctx *Context) {
 			}
 		}
 		paCtx := &packageAssignmentCtx{Base: ctx.Base, Doer: ctx.Doer, ContextUser: ctx.ContextUser}
-		ctx.Package = packageAssignment(paCtx, errorFn)
+		ctx.Package = packageAssignment(paCtx, packageType, errorFn)
 	}
 }
 
@@ -50,119 +56,110 @@ func PackageAssignment() func(ctx *Context) {
 func PackageAssignmentAPI() func(ctx *APIContext) {
 	return func(ctx *APIContext) {
 		paCtx := &packageAssignmentCtx{Base: ctx.Base, Doer: ctx.Doer, ContextUser: ctx.ContextUser}
-		ctx.Package = packageAssignment(paCtx, ctx.APIError)
+		ctx.Package = packageAssignment(paCtx, "", ctx.APIError)
 	}
 }
 
-func packageAssignment(ctx *packageAssignmentCtx, errCb func(int, string)) *Package {
+func packageAssignment(ctx *packageAssignmentCtx, packageType packages_model.Type, errCb func(int, string)) *Package {
 	pkgOwner := ctx.ContextUser
-	accessMode, err := determineAccessMode(ctx.Base, pkgOwner, ctx.Doer)
+	accessMode, visibilityOnly, err := determineAccessMode(ctx.Base, pkgOwner, ctx.Doer)
 	if err != nil {
 		errCb(http.StatusInternalServerError, fmt.Sprintf("determineAccessMode: %v", err))
 		return nil
 	}
 
-	pkg := &Package{
-		Owner:      pkgOwner,
-		AccessMode: accessMode,
-	}
-	packageType := ctx.PathParam("type")
-	name := ctx.PathParam("name")
-	if packageType == "" || name == "" {
+	pkg := &Package{Owner: pkgOwner}
+	if accessMode < perm.AccessModeRead {
 		return pkg
 	}
-
-	version := ctx.PathParam("version")
-	if version != "" {
-		pv, err := packages_model.GetVersionByNameAndVersion(ctx, pkg.Owner.ID, packages_model.Type(packageType), name, version)
+	routeType := packages_model.Type(ctx.PathParam("type"))
+	packageType = cmp.Or(packageType, routeType)
+	var descriptor *packages_model.PackageDescriptor
+	if name := ctx.PathParam("name"); routeType != "" && name != "" {
+		descriptor, err = loadPackageDescriptor(ctx, routeType, name)
 		if err != nil {
 			if errors.Is(err, packages_model.ErrPackageNotExist) {
-				errCb(http.StatusNotFound, fmt.Sprintf("GetVersionByNameAndVersion: %v", err))
+				errCb(http.StatusNotFound, fmt.Sprintf("loadPackageDescriptor: %v", err))
 			} else {
-				errCb(http.StatusInternalServerError, fmt.Sprintf("GetVersionByNameAndVersion: %v", err))
+				errCb(http.StatusInternalServerError, fmt.Sprintf("loadPackageDescriptor: %v", err))
 			}
 			return pkg
 		}
-
-		pkg.Descriptor, err = packages_model.GetPackageDescriptor(ctx, pv)
-		if err != nil {
-			errCb(http.StatusInternalServerError, fmt.Sprintf("GetPackageDescriptor: %v", err))
-			return pkg
-		}
-	} else {
-		p, err := packages_model.GetPackageByName(ctx, pkg.Owner.ID, packages_model.Type(packageType), name)
-		if err != nil {
-			if errors.Is(err, packages_model.ErrPackageNotExist) {
-				errCb(http.StatusNotFound, fmt.Sprintf("GetPackageByName: %v", err))
-			} else {
-				errCb(http.StatusInternalServerError, fmt.Sprintf("GetPackageByName: %v", err))
-			}
-			return pkg
-		}
-
-		pkg.Descriptor = &packages_model.PackageDescriptor{
-			Package: p,
-			Owner:   pkg.Owner,
-		}
+		packageType = descriptor.Package.Type // the "all" route type matches any type
 	}
-
+	// terraform state can contain credentials, owner visibility alone must not grant access to it
+	if packageType == packages_model.TypeTerraformState && visibilityOnly {
+		return pkg
+	}
+	pkg.AccessMode, pkg.Descriptor = accessMode, descriptor
 	return pkg
 }
 
-func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (perm.AccessMode, error) {
-	if setting.Service.RequireSignInViewStrict && (doer == nil || doer.IsGhost()) {
-		return perm.AccessModeNone, nil
+func loadPackageDescriptor(ctx *packageAssignmentCtx, packageType packages_model.Type, name string) (*packages_model.PackageDescriptor, error) {
+	if version := ctx.PathParam("version"); version != "" {
+		pv, err := packages_model.GetVersionByNameAndVersion(ctx, ctx.ContextUser.ID, packageType, name, version)
+		if err != nil {
+			return nil, err
+		}
+		return packages_model.GetPackageDescriptor(ctx, pv)
+	}
+	p, err := packages_model.GetPackageByName(ctx, ctx.ContextUser.ID, packageType, name)
+	if err != nil {
+		return nil, err
+	}
+	return &packages_model.PackageDescriptor{Package: p, Owner: ctx.ContextUser}, nil
+}
+
+// visibilityOnly is true when the access comes only from the owner being visible to the doer
+func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (accessMode perm.AccessMode, visibilityOnly bool, err error) {
+	if pkgOwner.ID <= 0 { // system users (e.g. the Actions user) own no packages
+		return perm.AccessModeNone, false, nil
 	}
 
-	if doer != nil && !doer.IsGhost() && (!doer.IsActive || doer.ProhibitLogin) {
-		return perm.AccessModeNone, nil
+	signedIn := doer != nil && !doer.IsGhost()
+	if signedIn && doer.IsAdmin {
+		return perm.AccessModeOwner, false, nil
+	}
+
+	if setting.Service.RequireSignInViewStrict && !signedIn {
+		return perm.AccessModeNone, false, nil
+	}
+
+	if signedIn && (!doer.IsActive || doer.ProhibitLogin) {
+		return perm.AccessModeNone, false, nil
 	}
 
 	// TODO: ActionUser permission check
-	accessMode := perm.AccessModeNone
-	if pkgOwner.IsOrganization() {
-		org := organization.OrgFromUser(pkgOwner)
-
-		if doer != nil && !doer.IsGhost() {
-			// 1. If user is logged in, check all team packages permissions
-			var err error
-			accessMode, err = org.GetOrgUserMaxAuthorizeLevel(ctx, doer.ID)
-			if err != nil {
-				return accessMode, err
-			}
-			// If access mode is less than write check every team for more permissions
-			// The minimum possible access mode is read for org members
-			if accessMode < perm.AccessModeWrite {
-				teams, err := organization.GetUserOrgTeams(ctx, org.ID, doer.ID)
-				if err != nil {
-					return accessMode, err
-				}
-				for _, t := range teams {
-					perm := t.UnitAccessMode(ctx, unit.TypePackages)
-					if accessMode < perm {
-						accessMode = perm
-					}
-				}
-			}
+	if !pkgOwner.IsOrganization() {
+		if signedIn && doer.ID == pkgOwner.ID {
+			return perm.AccessModeOwner, false, nil
 		}
-		if accessMode == perm.AccessModeNone && organization.HasOrgOrUserVisible(ctx, pkgOwner, doer) {
-			// 2. If user is unauthorized or no org member, check if org is visible
-			accessMode = perm.AccessModeRead
+		if pkgOwner.Visibility.IsPublic() || (signedIn && pkgOwner.Visibility.IsLimited() && !doer.IsRestricted) {
+			return perm.AccessModeRead, true, nil
 		}
-	} else {
-		if doer != nil && !doer.IsGhost() {
-			// 1. Check if user is package owner
-			if doer.ID == pkgOwner.ID {
-				accessMode = perm.AccessModeOwner
-			} else if pkgOwner.Visibility.IsPublic() || (pkgOwner.Visibility.IsLimited() && !doer.IsRestricted) { // 2. Check if package owner is visible to the doer
-				accessMode = perm.AccessModeRead
-			}
-		} else if pkgOwner.Visibility.IsPublic() { // 3. Check if package owner is public
-			accessMode = perm.AccessModeRead
-		}
+		return perm.AccessModeNone, false, nil
 	}
 
-	return accessMode, nil
+	if signedIn {
+		accessMode, err = organization.OrgFromUser(pkgOwner).GetOrgUserMaxAuthorizeLevel(ctx, doer.ID)
+		if err != nil {
+			return accessMode, false, err
+		}
+		if accessMode < perm.AccessModeWrite {
+			teams, err := organization.GetUserOrgTeams(ctx, pkgOwner.ID, doer.ID)
+			if err != nil {
+				return accessMode, false, err
+			}
+			for _, team := range teams {
+				accessMode = max(accessMode, team.UnitAccessMode(ctx, unit.TypePackages))
+			}
+		}
+	}
+	if accessMode == perm.AccessModeNone && organization.HasOrgOrUserVisible(ctx, pkgOwner, doer) {
+		return perm.AccessModeRead, true, nil
+	}
+
+	return accessMode, false, nil
 }
 
 // PackageContexter initializes a package context for a request.

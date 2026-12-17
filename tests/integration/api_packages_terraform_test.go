@@ -10,6 +10,7 @@ import (
 	"testing"
 	"uuid"
 
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/packages"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -298,5 +299,33 @@ func TestPackageTerraform(t *testing.T) {
 			req := NewRequestWithBody(t, "POST", url, strings.NewReader("null")).AddBasicAuth(user.Name)
 			MakeRequest(t, req, http.StatusBadRequest)
 		})
+	})
+
+	t.Run("StateAccess", func(t *testing.T) {
+		orgURL := "/api/packages/org17/terraform/state/org_state"
+		MakeRequest(t, NewRequestWithBody(t, "POST", orgURL, strings.NewReader(genState(1))).AddBasicAuth(user.Name), http.StatusCreated)
+		MakeRequest(t, NewRequest(t, "GET", orgURL), http.StatusUnauthorized)
+
+		apiURL := "/api/v1/packages/org17/all/org_state/1"
+		session := loginUser(t, "user20")
+		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadPackage)
+		MakeRequest(t, NewRequest(t, "GET", apiURL).AddTokenAuth(token), http.StatusOK)
+		publicOnly := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopePublicOnly, auth_model.AccessTokenScopeReadPackage)
+		MakeRequest(t, NewRequest(t, "GET", orgURL+"/versions/1").AddTokenAuth(publicOnly), http.StatusForbidden)
+		MakeRequest(t, NewRequest(t, "GET", apiURL).AddTokenAuth(publicOnly), http.StatusForbidden)
+
+		org := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "org17"})
+		pv, err := packages.GetVersionByNameAndVersion(t.Context(), org.ID, packages.TypeTerraformState, "org_state", "1")
+		require.NoError(t, err)
+		pfs, err := packages.GetFilesByVersionID(t.Context(), pv.ID)
+		require.NoError(t, err)
+		webURL := fmt.Sprintf("/org17/-/packages/terraform/org_state/1/files/%d", pfs[0].ID)
+		session.MakeRequest(t, NewRequest(t, "GET", webURL), http.StatusOK)
+
+		nonMemberSession := loginUser(t, "user4")
+		nonMember := getTokenForLoggedInUser(t, nonMemberSession, auth_model.AccessTokenScopeReadPackage)
+		MakeRequest(t, NewRequest(t, "GET", orgURL).AddTokenAuth(nonMember), http.StatusUnauthorized)
+		MakeRequest(t, NewRequest(t, "GET", apiURL).AddTokenAuth(nonMember), http.StatusForbidden)
+		nonMemberSession.MakeRequest(t, NewRequest(t, "GET", webURL), http.StatusNotFound)
 	})
 }

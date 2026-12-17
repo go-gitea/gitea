@@ -71,6 +71,7 @@ import (
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/organization"
+	packages_model "gitea.dev/models/packages"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -299,6 +300,11 @@ func checkTokenPublicOnly() func(ctx *context.APIContext) {
 				// a public-only token must not reach limited-visibility owners either,
 				// matching the org/user public-only enforcement above
 				if ctx.Package != nil && !ctx.Package.Owner.Visibility.IsPublic() {
+					ctx.APIError(http.StatusForbidden, "token scope is limited to public packages")
+					return
+				}
+				// terraform state can contain credentials, so it is never public
+				if ctx.Package != nil && ctx.Package.Descriptor != nil && ctx.Package.Descriptor.Package.Type == packages_model.TypeTerraformState {
 					ctx.APIError(http.StatusForbidden, "token scope is limited to public packages")
 					return
 				}
