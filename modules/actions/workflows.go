@@ -83,6 +83,14 @@ func ListWorkflows(ctx context.Context, gitRepo *git.Repository, commit *git.Com
 	return listWorkflowsInDirs(ctx, gitRepo, commit, setting.Actions.WorkflowDirs)
 }
 
+// Each event parses all workflows, about 350 files totaling 1.5 MiB in apache/beam.
+const (
+	maxWorkflowFiles          = 512
+	maxWorkflowFilesTotalSize = 16 * 1024 * 1024
+	maxWorkflowTreeEntries    = 10000            // files of any kind and subdirectories
+	maxWorkflowTreeSize       = 16 * 1024 * 1024 // output of git ls-tree
+)
+
 func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *git.Commit, dirs []string) (string, git.Entries, error) {
 	var tree *git.Tree
 	var err error
@@ -100,7 +108,7 @@ func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *g
 		return "", nil, nil
 	}
 
-	entries, truncated, err := tree.ListEntriesRecursiveFast(ctx, gitRepo)
+	entries, truncated, err := tree.ListEntriesRecursiveWithSizeLimit(ctx, gitRepo, maxWorkflowTreeEntries, maxWorkflowTreeSize)
 	if err != nil {
 		return "", nil, err
 	}
@@ -108,11 +116,19 @@ func listWorkflowsInDirs(ctx context.Context, gitRepo *git.Repository, commit *g
 		return "", nil, util.ErrorWrap(util.ErrUnprocessableContent, "too many entries in workflow directory %q", workflowDir)
 	}
 
+	var totalSize int64
 	ret := make(git.Entries, 0, len(entries))
 	for _, entry := range entries {
+		if entry.IsDir() || entry.IsSubModule() { // Keep symlinks so their stored target paths are reported as invalid workflows.
+			continue
+		}
 		if strings.HasSuffix(entry.Name(), ".yml") || strings.HasSuffix(entry.Name(), ".yaml") {
+			totalSize += entry.GetSize(ctx, gitRepo)
 			ret = append(ret, entry)
 		}
+	}
+	if len(ret) > maxWorkflowFiles || totalSize > maxWorkflowFilesTotalSize {
+		return "", nil, util.ErrorWrap(util.ErrUnprocessableContent, "too many or too large workflow files in %q", workflowDir)
 	}
 	return workflowDir, ret, nil
 }

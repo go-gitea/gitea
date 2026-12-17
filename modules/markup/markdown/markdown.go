@@ -271,22 +271,18 @@ func FeedExcerpt(ctx context.Context, content string) string {
 }
 
 // RenderRaw renders Markdown to HTML without handling special links.
-func RenderRaw(ctx *markup.RenderContext, input io.Reader, output io.Writer) error {
+func RenderRaw(ctx *markup.RenderContext, input io.Reader, output io.Writer) (err error) {
 	rd, wr := io.Pipe()
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		_ = wr.CloseWithError(render(ctx, input, wr))
+	})
 	defer func() {
-		_ = rd.Close()
-		_ = wr.Close()
+		_ = rd.CloseWithError(err)
+		wg.Wait()
 	}()
 
-	go func() {
-		if err := render(ctx, input, wr); err != nil {
-			_ = wr.CloseWithError(err)
-			return
-		}
-		_ = wr.Close()
-	}()
-
-	return markup.SanitizeReader(rd, "", output)
+	return markup.SanitizeReader(rd, "", &internal.LimitWriter{Writer: output})
 }
 
 // RenderRawString renders Markdown to HTML without handling special links and return string

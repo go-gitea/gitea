@@ -50,6 +50,8 @@ func lfsTestRoundtripHandler(req *http.Request, p Pointer) *http.Response {
 		return &http.Response{StatusCode: http.StatusBadRequest}
 	} else if strings.Contains(url, "plaintext-error") {
 		return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Body: io.NopCloser(strings.NewReader("Not Found"))}
+	} else if strings.Contains(url, "legacy-error-response") {
+		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(`{"Message":"Object not found"}`))}
 	} else if strings.Contains(url, "invalid-json-response") {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("invalid json"))}
 	} else if strings.Contains(url, "valid-batch-request-download") {
@@ -151,6 +153,14 @@ func lfsTestRoundtripHandler(req *http.Request, p Pointer) *http.Response {
 				},
 			},
 		}
+	} else if strings.Contains(url, "too-many-objects") {
+		object := &ObjectResponse{Pointer: p, Actions: map[string]*Link{"download": {}}}
+		batchResponse = &BatchResponse{Transfer: "dummy", Objects: []*ObjectResponse{object, object}}
+	} else if strings.Contains(url, "oversized-response") {
+		batchResponse = &BatchResponse{
+			Transfer: "dummy",
+			Objects:  []*ObjectResponse{{Pointer: p, Actions: map[string]*Link{"download": {Href: strings.Repeat("a", 64*1024)}}}},
+		}
 	} else if strings.Contains(url, "unknown-actions-map") {
 		batchResponse = &BatchResponse{
 			Transfer: "dummy",
@@ -206,8 +216,10 @@ func TestHTTPClientTransfers(t *testing.T) {
 		{
 			name: "download",
 			cases: []clientCase{
+				{"https://stored-user:password@unavailable.io", "https://(masked)@unavailable.io/objects/batch"},
 				{"https://status-not-ok.io", `LFS server returned error, status: 400, body: ""`},
 				{"https://plaintext-error.io", `LFS server returned error, status: 404, body: "Not Found"`},
+				{"https://legacy-error-response.io", "LFS server error: Object not found"},
 				{"https://invalid-json-response.io", "/(invalid json|invalid character)/"},
 				{"https://valid-batch-request-download.io", ""},
 				{"https://response-no-objects.io", ""},
@@ -223,6 +235,8 @@ func TestHTTPClientTransfers(t *testing.T) {
 				{"https://verify-actions-map.io", "missing action 'download'"},
 				{"https://unknown-actions-map.io", "missing action 'download'"},
 				{"https://legacy-batch-request-download.io", ""},
+				{"https://too-many-objects.io", "got 2 objects but only 1 were requested"},
+				{"https://oversized-response.io", "exceeds the size limit"},
 			},
 		},
 		{
