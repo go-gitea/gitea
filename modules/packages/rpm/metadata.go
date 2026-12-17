@@ -78,6 +78,11 @@ type FileMetadata struct {
 	Conflicts []*Entry `json:"conflict,omitempty"`
 	Obsoletes []*Entry `json:"obsolete,omitempty"`
 
+	Recommends  []*Entry `json:"recommend,omitempty"`
+	Suggests    []*Entry `json:"suggest,omitempty"`
+	Supplements []*Entry `json:"supplement,omitempty"`
+	Enhances    []*Entry `json:"enhance,omitempty"`
+
 	Files []*File `json:"files,omitempty"`
 
 	Changelogs []*Changelog `json:"changelogs,omitempty"`
@@ -145,12 +150,16 @@ func ParsePackage(r io.Reader) (*Package, error) {
 			InstalledSize: h.getUint(tagSize),
 			ArchiveSize:   sig.getUint(sigTagPayloadSize),
 
-			Provides:   getEntries(h, tagProvideName, tagProvideVersion, tagProvideFlags),
-			Requires:   getEntries(h, tagRequireName, tagRequireVersion, tagRequireFlags),
-			Conflicts:  getEntries(h, tagConflictName, tagConflictVersion, tagConflictFlags),
-			Obsoletes:  getEntries(h, tagObsoleteName, tagObsoleteVersion, tagObsoleteFlags),
-			Files:      getFiles(h),
-			Changelogs: getChangelogs(h),
+			Provides:    getEntries(h, tagProvideName, tagProvideVersion, tagProvideFlags),
+			Requires:    getEntries(h, tagRequireName, tagRequireVersion, tagRequireFlags),
+			Conflicts:   getEntries(h, tagConflictName, tagConflictVersion, tagConflictFlags),
+			Obsoletes:   getEntries(h, tagObsoleteName, tagObsoleteVersion, tagObsoleteFlags),
+			Recommends:  getEntries(h, tagRecommendName, tagRecommendVersion, tagRecommendFlags),
+			Suggests:    getEntries(h, tagSuggestName, tagSuggestVersion, tagSuggestFlags),
+			Supplements: getEntries(h, tagSupplementName, tagSupplementVersion, tagSupplementFlags),
+			Enhances:    getEntries(h, tagEnhanceName, tagEnhanceVersion, tagEnhanceFlags),
+			Files:       getFiles(h),
+			Changelogs:  getChangelogs(h),
 		},
 	}
 
