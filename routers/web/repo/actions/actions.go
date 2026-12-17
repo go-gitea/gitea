@@ -33,7 +33,6 @@ import (
 	shared_user "gitea.dev/routers/web/shared/user"
 	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/context"
-	"gitea.dev/services/convert"
 )
 
 const (
@@ -462,11 +461,17 @@ func prepareWorkflowDispatchTemplate(ctx *context.Context, workflowInfos []Workf
 	ctx.Data["Tags"] = tags
 }
 
+// the page sizes the run list always had, independent of the API paging settings
+const (
+	runListPageSize    = 30
+	runListMaxPageSize = 50
+)
+
 func (data *actionRunListData) prepareFullPageRuns(ctx *context.Context, otherWorkflows []string) bool {
 	opts := actions_model.FindRunOptions{
 		ListOptions: db.ListOptions{
 			Page:     max(ctx.FormInt("page"), 1),
-			PageSize: convert.ToCorrectPageSize(ctx.FormInt("limit")),
+			PageSize: data.pageSize,
 		},
 		RepoID:         ctx.Repo.Repository.ID,
 		WorkflowID:     data.workflowID,
@@ -504,6 +509,7 @@ type actionRunListData struct {
 	workflowDisplayName        string
 	scopedWorkflowSourceRepoID int64
 	branch                     string
+	pageSize                   int
 	refreshRunIDs              []int64
 	partialRefresh             bool
 	pager                      *context.Pagination
@@ -625,6 +631,10 @@ func prepareWorkflowList(ctx *context.Context, curWorkflowID string) *actionRunL
 	data.workflowID = ctx.FormString("workflow")
 	data.scopedWorkflowSourceRepoID = ctx.FormInt64("scoped_workflow_source_repo_id")
 	data.branch = ctx.FormString("branch")
+	data.pageSize = runListPageSize
+	if limit := ctx.FormInt("limit"); limit > 0 {
+		data.pageSize = min(limit, runListMaxPageSize)
+	}
 	data.refreshRunIDs = ctx.FormStringInt64s("run_ids")
 	data.partialRefresh = ctx.Req.Form.Has("run_ids")
 
@@ -635,7 +645,8 @@ func prepareWorkflowList(ctx *context.Context, curWorkflowID string) *actionRunL
 }
 
 func (data *actionRunListData) preparePartialRefreshRuns(ctx *context.Context) bool {
-	runs, err := actions_model.GetRunsByRepoAndID(ctx, ctx.Repo.Repository.ID, data.refreshRunIDs)
+	runIDs := data.refreshRunIDs[:min(len(data.refreshRunIDs), data.pageSize)] // the refresh link only carries the runs of one page
+	runs, err := actions_model.GetRunsByRepoAndID(ctx, ctx.Repo.Repository.ID, runIDs)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return false
@@ -644,9 +655,10 @@ func (data *actionRunListData) preparePartialRefreshRuns(ctx *context.Context) b
 	for _, run := range runs {
 		runsMap[run.ID] = run
 	}
-	for _, id := range data.refreshRunIDs {
+	for _, id := range runIDs {
 		if run, ok := runsMap[id]; ok {
 			data.ActionRuns = append(data.ActionRuns, run)
+			delete(runsMap, id)
 		}
 	}
 	return true

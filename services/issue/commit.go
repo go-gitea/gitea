@@ -138,7 +138,17 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 		var refRepo *repo_model.Repository
 		var refIssue *issues_model.Issue
 		var err error
-		for _, ref := range references.FindAllIssueReferences(c.Message) {
+		refs := references.FindAllIssueReferences(c.Message)
+		references.PrioritizeActions(refs)
+		seenRefs := make(container.Set[references.IssueReference])
+		for _, ref := range refs {
+			if !seenRefs.Add(ref.LookupKey()) {
+				continue
+			}
+			if len(seenRefs) > issues_model.MaxCrossReferenceLookups {
+				break
+			}
+
 			// issue is from another repo
 			if len(ref.Owner) > 0 && len(ref.Name) > 0 {
 				refRepo, err = repo_model.GetRepositoryByOwnerAndName(ctx, ref.Owner, ref.Name)
@@ -152,6 +162,9 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 				}
 			} else {
 				refRepo = repo
+			}
+			if doer.ID <= 0 && refRepo.ID != repo.ID {
+				continue // Job tokens share the Actions user and are scoped to the pushed repo.
 			}
 			if refIssue, err = getIssueFromRef(ctx, refRepo, ref.Index); err != nil {
 				return err

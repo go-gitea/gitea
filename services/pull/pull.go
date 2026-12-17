@@ -62,6 +62,13 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 	if err := issue.LoadPoster(ctx); err != nil {
 		return err
 	}
+	issue.Repo = repo
+	if err := issue_service.CheckReviewerTeams(ctx, issue, issue.Poster, opts.TeamReviewers...); err != nil {
+		if issues_model.IsErrNotValidReviewRequest(err) {
+			return util.ErrorWrap(util.ErrUnprocessableContent, "%s", err)
+		}
+		return err
+	}
 
 	if user_model.IsUserBlockedBy(ctx, issue.Poster, repo.OwnerID) {
 		return util.ErrorWrapTranslatable(user_model.ErrBlockedUser, "repo.creation_blocked_by_owner")
@@ -183,10 +190,8 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 			return err
 		}
 	}
-	for _, teamReviewer := range opts.TeamReviewers {
-		if _, err = issue_service.TeamReviewRequest(ctx, pr.Issue, issue.Poster, teamReviewer, true); err != nil {
-			return err
-		}
+	if _, err = issue_service.AddTeamReviewRequests(ctx, pr.Issue, issue.Poster, opts.TeamReviewers...); err != nil {
+		return err
 	}
 
 	mentions, err := issues_model.FindAndUpdateIssueMentions(ctx, issue, issue.Poster, issue.Content)
@@ -613,17 +618,6 @@ func checkIfHeadContentChanged(ctx context.Context, repo git.RepositoryFacade, b
 			return true, nil
 		} else if err != nil {
 			return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
-		}
-		if !git.DefaultFeatures().SupportGitMergeTree {
-			var diffs [2]string
-			for i, commitID := range commitIDs {
-				stdout, _, err := gitcmd.NewCommand("diff-tree", "-r", "--ignore-submodules=none").AddDynamicArguments(mergeBases[i], commitID).WithRepo(repo).RunStdString(ctx)
-				if err != nil {
-					return false, fmt.Errorf("checkIfHeadContentChanged: %w", err)
-				}
-				diffs[i] = stdout
-			}
-			return diffs[0] != diffs[1], nil
 		}
 		mergedTree, conflict, _, err := git.MergeTree(ctx, repo, mergeBases[1], oldCommitID, "")
 		if err != nil {

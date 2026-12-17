@@ -7,7 +7,8 @@
 	<div class="flex-text-block single-commit-title">
 		{{svg "octicon-git-commit"}}
 		<a class="tw-font-mono muted" href="{{$repoLink}}/commit/{{PathEscape $commitID}}">{{ShortSha $commitID}}</a>
-		<strong class="gt-ellipsis" title="{{$commit.MessageTitle}}">{{$commit.MessageTitle | ctx.RenderUtils.RenderEmoji}}</strong>
+		{{$title := ctx.RenderUtils.CommitDisplayTitle $commit.MessageUTF8}}
+		<strong class="gt-ellipsis" title="{{$title}}">{{ctx.RenderUtils.RenderEmoji $title}}</strong>
 	</div>
 	<div class="flex-text-block tw-flex-wrap">
 		<span>{{ctx.Locale.Tr "repo.pulls.commit_position" $.SingleCommitIndex $.SingleCommitCount}}</span>

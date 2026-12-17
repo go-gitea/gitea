@@ -23,16 +23,12 @@ import (
 	"github.com/hashicorp/go-version"
 )
 
-const RequiredVersion = "2.34.0" // the minimum Git version required
+const RequiredVersion = "2.43.0" // the minimum Git version required
 
 type Features struct {
 	gitVersion *version.Version
 
-	SupportHashSha256          bool           // >= 2.42, SHA-256 repositories no longer an ‘experimental curiosity’
-	SupportedObjectFormats     []ObjectFormat // sha1, sha256
-	SupportCheckAttrOnBare     bool           // >= 2.40
-	SupportCatFileBatchCommand bool           // >= 2.36, support `git cat-file --batch-command`
-	SupportGitMergeTree        bool           // >= 2.40 // we also need "--merge-base"
+	SupportedObjectFormats []ObjectFormat // sha1, sha256
 }
 
 type GlobalConfigStruct struct {
@@ -77,14 +73,7 @@ func loadGitVersionFeatures() (*Features, error) {
 	}
 
 	features := &Features{gitVersion: ver}
-	features.SupportHashSha256 = features.CheckVersionAtLeast("2.42")
-	features.SupportedObjectFormats = []ObjectFormat{Sha1ObjectFormat}
-	if features.SupportHashSha256 {
-		features.SupportedObjectFormats = append(features.SupportedObjectFormats, Sha256ObjectFormat)
-	}
-	features.SupportCheckAttrOnBare = features.CheckVersionAtLeast("2.40")
-	features.SupportCatFileBatchCommand = features.CheckVersionAtLeast("2.36")
-	features.SupportGitMergeTree = features.CheckVersionAtLeast("2.40") // we also need "--merge-base"
+	features.SupportedObjectFormats = []ObjectFormat{Sha1ObjectFormat, Sha256ObjectFormat}
 	return features, nil
 }
 

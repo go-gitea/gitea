@@ -78,7 +78,7 @@ func Emails(ctx *context.Context) {
 	}
 
 	if len(opts.Keyword) == 0 || isKeywordValid(opts.Keyword) {
-		baseEmails, count, err = user_model.SearchEmails(ctx, opts)
+		baseEmails, count, err = user_model.AdminSearchEmails(ctx, opts)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return

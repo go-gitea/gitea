@@ -47,7 +47,7 @@ func loadLFSFrom(rootCfg ConfigProvider) error {
 	}
 
 	// Rest of LFS service settings
-	if LFS.LocksPagingNum == 0 {
+	if LFS.LocksPagingNum < 1 {
 		LFS.LocksPagingNum = 50
 	}
 
