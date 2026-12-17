@@ -202,6 +202,22 @@ func notify(ctx context.Context, input *notifyInput) error {
 		shouldDetectSchedules = err == nil && tipCommitID == commit.ID.String() // a later push of the branch registers its schedules
 	}
 
+	pathFilter := actions_module.NewPathFilter()
+	defer func() {
+		if pathFilter.IsExhausted() {
+			log.Warn("repo %s with commit %s event %s: matching the changed files against the workflow path filters is too expensive, workflows may have run without applying them",
+				input.Repo.FullName(), commit.ID, input.Event)
+		}
+	}()
+
+	// a failure in the workflows of the repository must not keep the scoped workflows from running
+	return errors.Join(
+		notifyRepoWorkflows(ctx, input, gitRepo, ref, commit, shouldDetectSchedules, pathFilter),
+		detectAndHandleScopedWorkflows(ctx, input, ref, gitRepo, commit, pathFilter),
+	)
+}
+
+func notifyRepoWorkflows(ctx context.Context, input *notifyInput, gitRepo *git.Repository, ref git.RefName, commit *git.Commit, shouldDetectSchedules bool, pathFilter *actions_module.PathFilter) (err error) {
 	workflowCommit := commit
 	var baseCommit *git.Commit
 	if input.PullRequest != nil {
@@ -218,13 +234,6 @@ func notify(ctx context.Context, input *notifyInput) error {
 	}
 
 	actionsConfig := input.Repo.MustGetUnit(ctx, unit_model.TypeActions).ActionsConfig()
-	pathFilter := actions_module.NewPathFilter()
-	defer func() {
-		if pathFilter.IsExhausted() {
-			log.Warn("repo %s with commit %s event %s: matching the changed files against the workflow path filters is too expensive, workflows may have run without applying them",
-				input.Repo.FullName(), commit.ID, input.Event)
-		}
-	}()
 	acceptWorkflow := func(isTarget bool) func(entryName string, evt *jobparser.Event) bool {
 		return func(entryName string, evt *jobparser.Event) bool {
 			if actionsConfig.IsWorkflowDisabled(entryName) {
@@ -258,7 +267,7 @@ func notify(ctx context.Context, input *notifyInput) error {
 		defaultCommit := baseCommit
 		if input.PullRequest.BaseBranch != input.Repo.DefaultBranch {
 			if defaultCommit, err = gitRepo.GetBranchCommit(ctx, input.Repo.DefaultBranch); err != nil {
-				return fmt.Errorf("notify: %w", err)
+				return fmt.Errorf("notifyRepoWorkflows: %w", err)
 			}
 		}
 		targetWorkflows, _, targetFiltered, _, err := actions_module.DetectWorkflows(ctx, gitRepo, defaultCommit, input.Event, input.Payload, false, acceptWorkflow(true), pathFilter)
@@ -284,8 +293,7 @@ func notify(ctx context.Context, input *notifyInput) error {
 	}
 
 	handleFilteredWorkflows(ctx, input, filteredWorkflows)
-
-	return detectAndHandleScopedWorkflows(ctx, input, ref, gitRepo, commit, pathFilter)
+	return nil
 }
 
 // preparePullRequestMerge returns the commit to read workflows from, the test merge for open pull requests
