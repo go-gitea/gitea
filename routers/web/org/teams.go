@@ -405,6 +405,14 @@ func TeamMembers(ctx *context.Context) {
 		return
 	}
 	ctx.Data["Units"] = unit_model.Units
+	if ctx.Data["TeamNumRepos"] = ctx.Org.Team.NumRepos; !ctx.Org.IsTeamMember {
+		repos, err := teamReposForDoer(ctx)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["TeamNumRepos"] = len(repos)
+	}
 
 	invites, err := org_model.GetInvitesByTeamID(ctx, ctx.Org.Team.ID)
 	if err != nil {
@@ -428,29 +436,38 @@ func TeamRepositories(ctx *context.Context) {
 	ctx.Data["PageIsOrgTeams"] = true
 	ctx.Data["PageIsOrgTeamRepos"] = true
 
-	teamRepos, err := repo_model.GetTeamRepositories(ctx, &repo_model.SearchTeamRepoOptions{
-		TeamID: ctx.Org.Team.ID,
-		Actor:  ctx.Doer,
-	})
+	repos, err := teamReposForDoer(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	// someone who sees the team may not see all its repositories: list only those they can access, as the API does
+	ctx.Data["Units"] = unit_model.Units
+	ctx.Data["TeamRepos"] = repos
+	ctx.Data["TeamNumRepos"] = len(repos)
+	ctx.HTML(http.StatusOK, tplTeamRepositories)
+}
+
+// teamReposForDoer lists the team's repositories. The team's members, the org's owners and admins can access all
+// of them, but someone else who sees the team gets only those they can access, as in the API.
+func teamReposForDoer(ctx *context.Context) (repo_model.RepositoryList, error) {
+	teamRepos, err := repo_model.GetTeamRepositories(ctx, &repo_model.SearchTeamRepoOptions{
+		TeamID: ctx.Org.Team.ID,
+		Actor:  ctx.Doer,
+	})
+	if err != nil || ctx.Org.IsTeamMember {
+		return teamRepos, err
+	}
 	repos := make(repo_model.RepositoryList, 0, len(teamRepos))
 	for _, repo := range teamRepos {
 		permission, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
 		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
+			return nil, err
 		}
 		if permission.HasAnyUnitAccessOrPublicAccess() {
 			repos = append(repos, repo)
 		}
 	}
-	ctx.Data["Units"] = unit_model.Units
-	ctx.Data["TeamRepos"] = repos
-	ctx.HTML(http.StatusOK, tplTeamRepositories)
+	return repos, nil
 }
 
 // SearchTeam api for searching teams

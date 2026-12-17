@@ -383,6 +383,9 @@ func TestOrgTeamPageVisibility(t *testing.T) {
 	assert.False(t, pageHas(t, outsider, reposPage, `.org-team-navbar a[href="`+membersPage+`"]`))
 	assert.True(t, pageHas(t, loginUser(t, "user2"), reposPage, `a[href="/org3/repo3"]`))
 	assert.False(t, pageHas(t, outsider, reposPage, `a[href="/org3/repo3"]`))
+	// and the count of its repositories is the outsider's, not the team's
+	resp := outsider.MakeRequest(t, NewRequest(t, "GET", reposPage), http.StatusOK)
+	assert.Equal(t, "0", NewHTMLParser(t, resp.Body).Find(`.org-team-navbar a[href$="/repositories"] strong`).Text())
 
 	// a public team is still a 404 for a restricted user outside its org, user29,
 	// and for anyone outside a private org: team24 of private_org35, which user5 isn't in
@@ -393,4 +396,14 @@ func TestOrgTeamPageVisibility(t *testing.T) {
 	setVisibility(t, privateOrgTeam, api.VisibleTypePublic)
 	outsider.MakeRequest(t, NewRequest(t, "GET", "/org/private_org35/teams/team24"), http.StatusNotFound)
 	outsider.MakeRequest(t, NewRequest(t, "GET", "/org/private_org35/teams/team24/repositories"), http.StatusNotFound)
+
+	// an org member whose team administers all repositories sees every team in the list,
+	// but a private team's page is still only for its members
+	allReposTeam := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 12, LowerName: "team12creators"})
+	allReposTeam.IncludesAllRepositories = true
+	_, err := db.GetEngine(t.Context()).ID(allReposTeam.ID).Cols("includes_all_repositories").Update(allReposTeam)
+	require.NoError(t, err)
+	setVisibility(t, team, api.VisibleTypePrivate)
+	orgMember.MakeRequest(t, NewRequest(t, "GET", membersPage), http.StatusNotFound)
+	orgMember.MakeRequest(t, NewRequest(t, "GET", reposPage), http.StatusNotFound)
 }
