@@ -202,19 +202,10 @@ func PickArtifactVersions(ctx context.Context, arts []*Artifact, sel ArtifactVer
 	return picked, nil
 }
 
-// FindSelectedArtifactVersions returns the selected version of each artifact keyed by artifact ID,
-// artifacts without a matching version are left out
-func FindSelectedArtifactVersions(ctx context.Context, arts []*Artifact, sel ArtifactVersionSelector) (map[int64]*ArtifactVersion, error) {
-	picked, err := PickArtifactVersions(ctx, arts, sel)
-	if err != nil || len(picked) == 0 {
-		return picked, err
-	}
-	verIDs := make([]int64, 0, len(picked))
-	for _, ver := range picked {
-		verIDs = append(verIDs, ver.ID)
-	}
-	vers := make([]*ArtifactVersion, 0, len(verIDs))
-	if err := db.GetEngine(ctx).In("id", verIDs).Find(&vers); err != nil {
+// FindArtifactVersionsByIDs returns the versions keyed by artifact ID
+func FindArtifactVersionsByIDs(ctx context.Context, ids []int64) (map[int64]*ArtifactVersion, error) {
+	vers := make([]*ArtifactVersion, 0, len(ids))
+	if err := db.GetEngine(ctx).In("id", ids).Find(&vers); err != nil {
 		return nil, err
 	}
 	result := make(map[int64]*ArtifactVersion, len(vers))

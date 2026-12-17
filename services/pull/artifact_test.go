@@ -95,7 +95,7 @@ func TestPublishArtifact(t *testing.T) {
 	unittest.AssertNotExistsBean(t, &pull_model.ArtifactVersion{ArtifactID: stale.ID})
 }
 
-func TestFindSelectedArtifactVersions(t *testing.T) {
+func TestPickArtifactVersions(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 3})
@@ -117,13 +117,13 @@ func TestFindSelectedArtifactVersions(t *testing.T) {
 	stale := publish("stale", old)            // left out
 	arts := []*pull_model.Artifact{current, noCommit, stale}
 
-	vers, err := pull_model.FindSelectedArtifactVersions(ctx, arts, pull_model.ArtifactVersionSelector{CommitOID: head})
+	vers, err := pull_model.PickArtifactVersions(ctx, arts, pull_model.ArtifactVersionSelector{CommitOID: head})
 	require.NoError(t, err)
 	require.Len(t, vers, 2)
-	assert.Equal(t, head, vers[current.ID].Body)
-	assert.Empty(t, vers[noCommit.ID].Body)
+	assert.Equal(t, head, vers[current.ID].CommitOID)
+	assert.Empty(t, vers[noCommit.ID].CommitOID)
 
-	vers, err = pull_model.FindSelectedArtifactVersions(ctx, arts, pull_model.ArtifactVersionSelector{All: true})
+	vers, err = pull_model.PickArtifactVersions(ctx, arts, pull_model.ArtifactVersionSelector{All: true})
 	require.NoError(t, err)
 	require.Len(t, vers, 3)
 	assert.Equal(t, old, vers[stale.ID].CommitOID)

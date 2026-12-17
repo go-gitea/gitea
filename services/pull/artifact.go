@@ -6,10 +6,11 @@ package pull
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
+	"sync"
 	"unicode/utf8"
 
 	issues_model "gitea.dev/models/issues"
@@ -28,26 +29,14 @@ import (
 
 const artifactNameMaxLength = 231 // same as GitHub
 
-// IsValidArtifactName follows GitHub's rules: letters, digits, combining marks, spaces, ".", "-" and "_",
+// GitHub's rules: letters, digits, combining marks, spaces, ".", "-" and "_",
 // starting with a letter or digit and ending with a letter, digit or combining mark
+var artifactNamePattern = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^[\p{L}\p{Nd}](?:[\p{L}\p{Nd}\p{M} ._-]*[\p{L}\p{Nd}\p{M}])?$`)
+})
+
 func IsValidArtifactName(name string) bool {
-	if name == "" || utf8.RuneCountInString(name) > artifactNameMaxLength {
-		return false
-	}
-	first, _ := utf8.DecodeRuneInString(name)
-	last, _ := utf8.DecodeLastRuneInString(name)
-	if !unicode.IsLetter(first) && !unicode.IsDigit(first) {
-		return false
-	}
-	if !unicode.IsLetter(last) && !unicode.IsDigit(last) && !unicode.IsMark(last) {
-		return false
-	}
-	for _, r := range name {
-		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) && !strings.ContainsRune(" .-_", r) {
-			return false
-		}
-	}
-	return true
+	return utf8.RuneCountInString(name) <= artifactNameMaxLength && artifactNamePattern().MatchString(name)
 }
 
 // ParseArtifactNumber reports whether an identifier is an artifact number, all other identifiers are names

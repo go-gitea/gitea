@@ -39,6 +39,24 @@ func getPullForArtifacts(ctx *context.APIContext) *issues_model.Issue {
 	return issue
 }
 
+func getPullArtifactForRead(ctx *context.APIContext) *pull_model.Artifact {
+	issue := getPullForArtifacts(ctx)
+	if issue == nil {
+		return nil
+	}
+	number, ok := pull_service.ParseArtifactNumber(ctx.PathParam("identifier"))
+	if !ok { // like GitHub, names are only accepted by the write endpoints
+		ctx.APIErrorNotFound()
+		return nil
+	}
+	art, err := pull_model.GetArtifactByNumber(ctx, issue.ID, number)
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return nil
+	}
+	return art
+}
+
 // getPullArtifactForWrite finds the artifact by number, or by name among the doer's own artifacts
 func getPullArtifactForWrite(ctx *context.APIContext) *pull_model.Artifact {
 	issue := getPullForArtifacts(ctx)
@@ -150,7 +168,11 @@ func ListPullArtifacts(ctx *context.APIContext) {
 	total := len(arts)
 	start := min((page-1)*pageSize, total)
 	arts = arts[start:min(start+pageSize, total)]
-	vers, err := pull_model.FindSelectedArtifactVersions(ctx, arts, sel) // bodies are only loaded for the requested page
+	verIDs := make([]int64, len(arts))
+	for i, art := range arts {
+		verIDs[i] = picked[art.ID].ID
+	}
+	vers, err := pull_model.FindArtifactVersionsByIDs(ctx, verIDs) // bodies are only loaded for the requested page
 	if err != nil {
 		ctx.APIErrorAuto(err)
 		return
@@ -159,14 +181,12 @@ func ListPullArtifacts(ctx *context.APIContext) {
 	converter := convert.NewPullArtifactConverter(ctx.Doer)
 	apiArts := make([]*api.PullArtifact, 0, len(arts))
 	for _, art := range arts {
-		if ver, ok := vers[art.ID]; ok {
-			apiArt, err := converter.Artifact(ctx, art, ver)
-			if err != nil {
-				ctx.APIErrorAuto(err)
-				return
-			}
-			apiArts = append(apiArts, apiArt)
+		apiArt, err := converter.Artifact(ctx, art, vers[art.ID])
+		if err != nil {
+			ctx.APIErrorAuto(err)
+			return
 		}
+		apiArts = append(apiArts, apiArt)
 	}
 	ctx.SetLinkHeader(int64(total), pageSize)
 	ctx.SetTotalCountHeader(int64(total))
@@ -216,18 +236,8 @@ func GetPullArtifact(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	issue := getPullForArtifacts(ctx)
-	if issue == nil {
-		return
-	}
-	number, ok := pull_service.ParseArtifactNumber(ctx.PathParam("identifier"))
-	if !ok { // like GitHub, names are only accepted by the write endpoints
-		ctx.APIErrorNotFound()
-		return
-	}
-	art, err := pull_model.GetArtifactByNumber(ctx, issue.ID, number)
-	if err != nil {
-		ctx.APIErrorAuto(err)
+	art := getPullArtifactForRead(ctx)
+	if art == nil {
 		return
 	}
 	latest, err := pull_model.GetArtifactVersion(ctx, art.ID, art.LatestVersion)
@@ -463,18 +473,8 @@ func ListPullArtifactFiles(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	issue := getPullForArtifacts(ctx)
-	if issue == nil {
-		return
-	}
-	number, ok := pull_service.ParseArtifactNumber(ctx.PathParam("identifier"))
-	if !ok {
-		ctx.APIErrorNotFound()
-		return
-	}
-	art, err := pull_model.GetArtifactByNumber(ctx, issue.ID, number)
-	if err != nil {
-		ctx.APIErrorAuto(err)
+	art := getPullArtifactForRead(ctx)
+	if art == nil {
 		return
 	}
 	attachments, err := repo_model.GetAttachmentsByPullArtifactID(ctx, art.ID)

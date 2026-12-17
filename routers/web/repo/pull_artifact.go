@@ -40,7 +40,6 @@ const tplPullArtifacts templates.TplName = "repo/pulls/artifacts"
 
 type pullArtifactItem struct {
 	Artifact     *pull_model.Artifact
-	Creator      *user_model.User
 	CommitOID    string
 	CommitStatus *pull_service.ArtifactCommitStatus // nil when the head commit is unknown, like for a broken pull request
 	Link         string
@@ -96,14 +95,8 @@ func ViewPullArtifacts(ctx *context.Context) {
 	items := make([]*pullArtifactItem, 0, len(arts))
 	var selected *pullArtifactItem
 	for _, art := range arts {
-		_, creator, err := user_model.GetPossibleUserByID(ctx, art.CreatorID)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
 		item := &pullArtifactItem{
 			Artifact:  art,
-			Creator:   creator,
 			CommitOID: commits[art.ID],
 			Link:      pullArtifactLink(issue.Link(), art.Number),
 			Selected:  art.Number == selectedNumber,
