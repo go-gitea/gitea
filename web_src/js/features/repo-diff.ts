@@ -227,8 +227,9 @@ async function onLocationHashChange() {
       // need to change hash to re-trigger ":target" CSS selector, let's manually scroll to it
       targetElement.scrollIntoView();
       document.body.setAttribute(attrAutoScrollRunning, 'true');
-      window.location.hash = '';
-      window.location.hash = currentHash;
+      // replace the current history entry rather than add two, or "Back" lands on "#" and then loops here
+      window.location.replace('#');
+      window.location.replace(currentHash);
       setTimeout(() => document.body.removeAttribute(attrAutoScrollRunning), 0);
       return;
     }
