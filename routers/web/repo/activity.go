@@ -59,9 +59,8 @@ func Activity(ctx *context.Context) {
 		}
 	}
 
-	var err error
 	// TODO: refactor these arguments to a struct
-	ctx.Data["Activity"], err = activities_model.GetActivityStats(ctx, ctx.Repo.Repository, timeFrom,
+	activity, err := activities_model.GetActivityStats(ctx, ctx.Repo.Repository, timeFrom,
 		ctx.Repo.Permission.CanRead(unit.TypeReleases),
 		ctx.Repo.Permission.CanRead(unit.TypeIssues),
 		ctx.Repo.Permission.CanRead(unit.TypePullRequests),
@@ -72,7 +71,8 @@ func Activity(ctx *context.Context) {
 		return
 	}
 
-	if ctx.PageData["repoActivityTopAuthors"], err = activities_model.GetActivityStatsTopAuthors(ctx, ctx.Repo.Repository, timeFrom, 10); err != nil {
+	ctx.Data["Activity"] = activity
+	if ctx.PageData["repoActivityTopAuthors"], err = activities_model.RankActivityAuthors(ctx, activity.Code.AuthorsInAllBranches, 10); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}

@@ -33,6 +33,7 @@ func TestRepository_GetCodeActivityStats(t *testing.T) {
 
 	authors, err := GetCodeActivityAuthors(t.Context(), bareRepo1, timeFrom)
 	assert.NoError(t, err)
+	assert.Equal(t, authors, code.AuthorsInAllBranches)
 	assert.Len(t, authors, 3)
 	assert.Equal(t, "tris.git@shoddynet.org", authors[1].Email)
 	assert.EqualValues(t, 3, authors[1].Commits)
@@ -50,5 +51,12 @@ func TestRepository_GetCodeActivityStats(t *testing.T) {
 	defer mergeRepo.Close()
 	code, err = mergeRepo.GetCodeActivityStats(t.Context(), time.Unix(1684066320, 0), "main")
 	require.NoError(t, err)
-	assert.Equal(t, &CodeActivityStats{CommitCountInAllBranches: 3, ChangedFiles: 3, Additions: 2, Deletions: 2, Authors: []*CodeActivityAuthor{}}, code)
+	assert.Equal(t, &CodeActivityStats{
+		CommitCountInAllBranches: 3,
+		ChangedFiles:             3,
+		Additions:                2,
+		Deletions:                2,
+		Authors:                  []*CodeActivityAuthor{},
+		AuthorsInAllBranches:     []*CodeActivityAuthor{{Name: "test", Email: "test@test.test", Commits: 3}},
+	}, code)
 }
