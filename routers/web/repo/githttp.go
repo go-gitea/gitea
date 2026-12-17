@@ -101,11 +101,6 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 	}
 
 	owner := ctx.ContextUser
-	if !owner.IsOrganization() && !owner.IsActive {
-		ctx.PlainText(http.StatusForbidden, "Repository cannot be accessed. You cannot push or open issues/pull-requests.")
-		return nil
-	}
-
 	repoExist := true
 	repo, err := repo_model.GetRepositoryByName(ctx, owner.ID, repoName)
 	if err != nil {
@@ -114,11 +109,29 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 			return nil
 		}
 
-		if redirectRepoID, err := repo_model.LookupRedirect(ctx, owner.ID, repoName); err == nil {
-			context.RedirectToRepo(ctx.Base, redirectRepoID)
+		// Serve renamed repositories in place because Git only follows redirects on its initial, unauthenticated request.
+		if redirectRepoID, err := context.LookupRedirectRepo(ctx, ctx.Doer, owner.ID, repoName); err == nil {
+			if repo, err = repo_model.GetRepositoryByID(ctx, redirectRepoID); err != nil {
+				ctx.ServerErrorAuto(err)
+				return nil
+			}
+			if err = repo.LoadOwner(ctx); err != nil {
+				ctx.ServerErrorAuto(err)
+				return nil
+			}
+			owner = repo.Owner
+		} else if repo_model.IsErrRedirectNotExist(err) {
+			repoExist = false
+		} else {
+			log.Error("Failed to resolve repository redirect for %s/%s: %v", owner.Name, repoName, err)
+			ctx.HTTPError(http.StatusInternalServerError)
 			return nil
 		}
-		repoExist = false
+	}
+
+	if !owner.IsOrganization() && !owner.IsActive {
+		ctx.PlainText(http.StatusForbidden, "Repository cannot be accessed. You cannot push or open issues/pull-requests.")
+		return nil
 	}
 
 	// Don't allow pushing if the repo is archived
@@ -284,7 +297,7 @@ func dummyInfoRefs(ctx *context.Context) {
 			return
 		}
 
-		refs, _, err := gitcmd.NewCommand("receive-pack", "--stateless-rpc", "--advertise-refs", ".").
+		refs, _, err := gitcmd.NewCommand("receive-pack", "--http-backend-info-refs", ".").
 			WithDir(tmpEmptyRepoDir).
 			RunStdBytes(ctx)
 		if err != nil {
@@ -511,7 +524,7 @@ func GetInfoRefs(ctx *context.Context) {
 		return
 	}
 
-	cmd = cmd.AddArguments("--stateless-rpc", "--advertise-refs", ".").WithEnv(gitCmdEnvs)
+	cmd = cmd.AddArguments("--http-backend-info-refs", ".").WithEnv(gitCmdEnvs)
 	refs, _, err := cmd.WithRepo(repo).RunStdBytes(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)

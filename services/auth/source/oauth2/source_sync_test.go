@@ -93,5 +93,17 @@ func TestSource(t *testing.T) {
 			assert.NoError(t, err)
 			assert.False(t, u.IsActive)
 		})
+
+		t.Run("expired for inactive user", func(t *testing.T) {
+			// the user is already inactive, so the access token stays and an OAuth2 sign-in won't reactivate them
+			e.AccessToken, e.RefreshToken = "token", "expired"
+			assert.NoError(t, source.refresh(t.Context(), provider, e))
+
+			e, ok, err := user_model.GetExternalLogin(t.Context(), e.LoginSourceID, e.ExternalID)
+			assert.NoError(t, err)
+			assert.True(t, ok)
+			assert.Empty(t, e.RefreshToken)
+			assert.Equal(t, "token", e.AccessToken)
+		})
 	})
 }

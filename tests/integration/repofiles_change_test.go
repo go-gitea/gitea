@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	git_model "gitea.dev/models/git"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
@@ -480,6 +481,17 @@ func TestChangeRepoFilesForUpdateWithFileRename(t *testing.T) {
 		}
 		assert.Len(t, filesResponse.Files, 4)
 		assert.Equal(t, expectedFileResponse.Files, filesResponse.Files)
+
+		// the content store is shared by all repositories, a pointer file alone must not give access to an object
+		_, err = git_model.RemoveLFSMetaObjectByOid(t.Context(), repo.ID, "2eccdb43825d2a49d99d542daa20075cff1d97d9d2349a8977efe9c03661737c")
+		require.NoError(t, err)
+		_, err = files_service.ChangeRepoFiles(t.Context(), repo, ctx.Doer, &files_service.ChangeRepoFilesOptions{
+			Files:     []*files_service.ChangeRepoFile{{Operation: "rename", FromTreePath: "crypt1.bin", TreePath: "crypt1.txt"}},
+			OldBranch: repo.DefaultBranch,
+			NewBranch: repo.DefaultBranch,
+			Message:   "Rename out of LFS",
+		})
+		assert.ErrorIs(t, err, git_model.ErrLFSObjectNotExist)
 	})
 }
 
