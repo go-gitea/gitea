@@ -136,13 +136,15 @@ func (l AllowList) check(host string, ip netip.AddrPort, class addrClass) error 
 
 // match returns the deny rule covering the target, nil when none does, so a
 // denial can name the rule that tripped. A deny by name applies at any address
-// class, unlike an allow by name.
+// class and regardless of where the name resolves, unlike an allow by name:
+// errMissPin is only produced after the name matched, so a RESOLVE_CIDRS pin
+// never weakens a deny (the setting layer warns when a deny rule carries one).
 func (l BlockList) match(host string, ip netip.AddrPort) *Rule {
 	for i := range l.rules {
 		if err := l.rules[i].CheckIP(ip); err == nil {
 			return &l.rules[i]
 		}
-		if err := l.rules[i].CheckDomain(host, ip); err == nil || errors.Is(err, errNameOnly) {
+		if err := l.rules[i].CheckDomain(host, ip); err == nil || errors.Is(err, errNameOnly) || errors.Is(err, errMissPin) {
 			return &l.rules[i]
 		}
 	}

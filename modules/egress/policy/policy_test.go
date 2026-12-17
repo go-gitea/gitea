@@ -97,6 +97,19 @@ func TestCheckAddr(t *testing.T) {
 	}
 }
 
+// a RESOLVE_CIDRS pin never weakens a deny: the name match denies regardless
+// of where the name resolves, unlike an allow rule where the pin is an AND
+// condition (the setting layer warns when a deny rule carries one)
+func TestBlockIgnoresResolvePin(t *testing.T) {
+	pinRule, err := NewRule(RuleSpec{Name: "hosts", Domains: []string{"evil.com"}, ResolveCIDRs: []string{"10.50.0.0/16"}, Ports: []string{"*"}})
+	require.NoError(t, err)
+	p := NewPolicy("test", Lax, WithBlockRules([]Rule{pinRule}, "k"))
+	assert.ErrorIs(t, p.checkAddr("evil.com", netip.MustParseAddrPort("10.50.1.2:80")), ErrDenied, "resolved inside the pin")
+	assert.ErrorIs(t, p.checkAddr("evil.com", netip.MustParseAddrPort("8.8.8.8:80")), ErrDenied, "resolved outside the pin still denies")
+	assert.ErrorIs(t, p.checkAddr("evil.com", netip.AddrPort{}), ErrDenied, "unresolved name still denies")
+	assert.NoError(t, p.checkAddr("other.com", netip.MustParseAddrPort("8.8.8.8:80")), "a different name is not denied")
+}
+
 // denial messages are a maintained feature: the snapshot pins the exact wording,
 // so a refactor can not silently degrade the "why" an operator gets
 func TestDenialMessages(t *testing.T) {

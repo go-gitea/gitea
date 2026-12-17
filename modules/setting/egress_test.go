@@ -59,6 +59,7 @@ DOMAINS = *.partner.com, oauth.provider.com
 }
 
 func TestLoadRulesAllKeys(t *testing.T) {
+	defer test.MockVariableValue(&StartupProblems, nil)()
 	cfg, err := NewConfigProviderFromData(`
 [egress.deny.metadata]
 DOMAINS = metadata.google.internal
@@ -82,6 +83,7 @@ PORTS = 80, 443
 	assert.True(t, rule.Ports[0].Contains(80))
 	assert.False(t, rule.Ports[0].Contains(443))
 	assert.True(t, rule.Ports[1].Contains(443))
+	assert.Contains(t, strings.Join(StartupProblems, "\n"), "RESOLVE_CIDRS is ignored on deny rules", "a deny rule carrying a pin warns that the pin does not weaken the deny")
 }
 
 func TestLoadRulesPorts(t *testing.T) {
@@ -353,7 +355,7 @@ BLOCKED_HOST_LIST = evil.com:25
 	assert.Equal(t, policy.Strict, def.Mode)
 	require.Len(t, def.Allow, 2, "one legacy entry becomes one rule")
 	assert.Equal(t, "security.ALLOWED_HOST_LIST", def.Allow[0].Name)
-	assert.Equal(t, []string{"example.com"}, def.Allow[0].Domains)
+	assert.Equal(t, []string{"example.com", "**.example.com"}, def.Allow[0].Domains, "a bare legacy name keeps its v28 meaning: the host and subdomains at any depth")
 	assert.True(t, portsContain(def.Allow[0].Ports, 8080) && !portsContain(def.Allow[0].Ports, 80), "the embedded port survives the mapping")
 	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, def.Allow[1].CIDRs)
 	assert.True(t, portsContain(def.Allow[1].Ports, 80) && portsContain(def.Allow[1].Ports, 443), "a portless entry gets the mode default ports")
@@ -361,14 +363,14 @@ BLOCKED_HOST_LIST = evil.com:25
 	hook := Egress.Webhook
 	assert.Equal(t, policy.Strict, hook.Mode)
 	require.Len(t, hook.Allow, 1)
-	assert.Equal(t, []string{"hooks.example.com"}, hook.Allow[0].Domains)
+	assert.Equal(t, []string{"hooks.example.com", "**.hooks.example.com"}, hook.Allow[0].Domains)
 
 	mig := Egress.Migrations
 	assert.Equal(t, policy.Lax, mig.Mode, "an explicit [migrations] EGRESS_MODE wins for its scope")
 	require.Len(t, mig.Allow, 1)
-	assert.Equal(t, []string{"github.com"}, mig.Allow[0].Domains)
+	assert.Equal(t, []string{"github.com", "**.github.com"}, mig.Allow[0].Domains)
 	require.Len(t, mig.Deny, 1)
-	assert.Equal(t, []string{"evil.com"}, mig.Deny[0].Domains)
+	assert.Equal(t, []string{"evil.com", "**.evil.com"}, mig.Deny[0].Domains)
 	assert.True(t, portsContain(mig.Deny[0].Ports, 25) && !portsContain(mig.Deny[0].Ports, 80))
 }
 
@@ -397,10 +399,10 @@ ALLOWED_HOST_LIST = old.example.com
 	assert.Equal(t, 2, strings.Count(strings.Join(StartupProblems, "\n"), "will not work"), "each set legacy key warns that it will not work")
 }
 
-// The legacy mapping keeps the old entry grammar but skips the target
-// validation the old checkHostList applied: entries that used to be dropped
-// from allow lists (and fatal on deny lists) now map to rules as-is. That
-// looseness is deliberate, these tests lock it in so it stays a decision.
+// The legacy mapping keeps the old entry grammar but stays loose only where
+// v28 was loose: CIDR host bits and address zones are accepted, while domain
+// patterns get the new-syntax validation (dead patterns are rejected, fatal on
+// deny lists). These tests lock that in so it stays a decision.
 func TestLegacyEntryRuleIsLooserThanTheLegacyLoader(t *testing.T) {
 	for _, tc := range []struct {
 		entry   string
@@ -409,8 +411,11 @@ func TestLegacyEntryRuleIsLooserThanTheLegacyLoader(t *testing.T) {
 	}{
 		{entry: "10.0.0.1/8", cidrs: []string{"10.0.0.1/8"}}, // host bits are accepted, Contains masks them
 		{entry: "fe80::1%eth0", cidrs: []string{"fe80::1/128"}},
-		{entry: "192.168.1", domains: []string{"192.168.1"}},
-		{entry: ".example.com", domains: []string{"**.example.com"}}, // legacy leading dot: subdomains at any depth, apex excluded
+		{entry: "192.168.1", domains: []string{"192.168.1", "**.192.168.1"}},       // not a valid IP, maps as a bare name
+		{entry: "example.com", domains: []string{"example.com", "**.example.com"}}, // v28 bare name: host + subdomains at any depth
+		{entry: "*.example.com", domains: []string{"**.example.com"}},              // v28 wildcard: subdomains at any depth, apex excluded
+		{entry: ".example.com", domains: []string{"**.example.com"}},               // legacy leading dot: subdomains at any depth, apex excluded
+		{entry: "**.example.com", domains: []string{"**.example.com"}},             // rejected in v28, supported by the new matcher
 	} {
 		t.Run(tc.entry, func(t *testing.T) {
 			rule, err := legacyEntryRule(tc.entry, policy.Lax, false)
@@ -433,9 +438,11 @@ func TestLegacyEntryRuleIsLooserThanTheLegacyLoader(t *testing.T) {
 
 // entries that would map to a catch-all or to a rule that can never match a
 // dialed host are rejected: on a deny list a dead entry would let a blocked
-// host through, on an allow list a catch-all would allow everything
+// host through, on an allow list a catch-all would allow everything. Domain
+// patterns get the new-syntax validation, so glob metacharacters and non-ASCII
+// runes are rejected here too.
 func TestLegacyEntryRuleRejectsDeadEntries(t *testing.T) {
-	for _, entry := range []string{"*", "0.0.0.0/0", "::/0", "external", "[]", "[]:8080", "example.com:80:90"} {
+	for _, entry := range []string{"*", "0.0.0.0/0", "::/0", "external", "[]", "[]:8080", "example.com:80:90", "exa*mple.com", "foo/bar", "exa?mple.com", "münich.com", "exa mple.com"} {
 		t.Run(entry, func(t *testing.T) {
 			_, err := legacyEntryRule(entry, policy.Lax, false)
 			assert.Error(t, err)
@@ -447,7 +454,7 @@ func TestLegacyEntryRuleRejectsDeadEntries(t *testing.T) {
 
 func TestLoadEgressLegacyDenyListAcceptsOldInvalidEntries(t *testing.T) {
 	// entries the old checkHostList dropped but that still parse map to rules
-	// as-is (loose target grammar), without a fatal
+	// (loose CIDR grammar, v28 domain pattern mapping), without a fatal
 	defer test.MockVariableValue(&Egress)()
 	cfg, err := NewConfigProviderFromData("[migrations]\nBLOCKED_HOST_LIST = 192.168.1, 10.0.0.1/8, fe80::1%eth0\n")
 	require.NoError(t, err)
@@ -456,7 +463,7 @@ func TestLoadEgressLegacyDenyListAcceptsOldInvalidEntries(t *testing.T) {
 }
 
 func TestLoadEgressLegacyDenyListDeadEntryIsFatal(t *testing.T) {
-	for _, entry := range []string{"0.0.0.0/0", "*", "example.com:80:90"} {
+	for _, entry := range []string{"0.0.0.0/0", "*", "example.com:80:90", "exa*mple.com", "foo/bar"} {
 		t.Run(entry, func(t *testing.T) {
 			defer test.MockVariableValue(&Egress)()
 			defer test.MockVariableValue(&log.OsExiter, func(int) { panic("log.Fatal") })()
@@ -475,7 +482,7 @@ func TestLoadEgressLegacyAllowListSkipsCatchAll(t *testing.T) {
 	require.NoError(t, err)
 	loadEgressFrom(cfg)
 	require.Len(t, Egress.Default.Allow, 1, "the catch-all entry is dropped, not applied")
-	assert.Equal(t, []string{"example.com"}, Egress.Default.Allow[0].Domains)
+	assert.Equal(t, []string{"example.com", "**.example.com"}, Egress.Default.Allow[0].Domains)
 	assert.Contains(t, strings.Join(StartupProblems, "\n"), "0.0.0.0/0")
 }
 

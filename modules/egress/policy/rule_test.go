@@ -86,6 +86,11 @@ func TestNewRule(t *testing.T) {
 			{name: "wildcard mid-domain", spec: RuleSpec{Domains: []string{"ex*ample.com"}}},
 			{name: "wildcard without dot", spec: RuleSpec{Domains: []string{"*example.com"}}},
 			{name: "leading-dot domain", spec: RuleSpec{Domains: []string{".example.com"}}},
+			{name: "glob metacharacter in domain", spec: RuleSpec{Domains: []string{"exa?mple.com"}}},
+			{name: "character class in domain", spec: RuleSpec{Domains: []string{"exa[m]ple.com"}}},
+			{name: "backslash in domain", spec: RuleSpec{Domains: []string{`exa\mple.com`}}},
+			{name: "space in domain", spec: RuleSpec{Domains: []string{"exa mple.com"}}},
+			{name: "non-ASCII domain", spec: RuleSpec{Domains: []string{"münich.com"}}},
 			{name: "catch-all cidr", spec: RuleSpec{CIDRs: []string{"0.0.0.0/0"}}},
 			{name: "bad port", spec: RuleSpec{Domains: []string{"a.com"}, Ports: []string{"99999"}}},
 			{name: "port zero", spec: RuleSpec{Domains: []string{"a.com"}, Ports: []string{"0"}}},
@@ -122,6 +127,19 @@ func TestRuleCheck(t *testing.T) {
 		assert.NoError(t, rule.CheckIP(netip.MustParseAddrPort("169.254.169.254:12345")))
 		assert.ErrorIs(t, rule.CheckIP(netip.MustParseAddrPort("11.0.0.1:80")), errMissNone)
 		assert.ErrorIs(t, rule.CheckDomain("any.host.name", netip.MustParseAddrPort("10.1.2.3:8080")), errNoEntries, "no DOMAINS branch")
+	})
+
+	t.Run("portless rule covers every port", func(t *testing.T) {
+		// NewRule leaves Ports nil and the layers above fill the mode default;
+		// a programmatically built rule must not fail the port check on nil
+		rule, err := NewRule(RuleSpec{CIDRs: []string{"10.0.0.0/8"}})
+		require.NoError(t, err)
+		assert.Empty(t, rule.Ports)
+		assert.NoError(t, rule.CheckIP(netip.MustParseAddrPort("10.1.2.3:8080")))
+
+		rule, err = NewRule(RuleSpec{Domains: []string{"example.com"}})
+		require.NoError(t, err)
+		assert.ErrorIs(t, rule.CheckDomain("example.com", netip.MustParseAddrPort("93.184.216.34:8080")), errNameOnly, "the port check passes, the miss is the missing pin")
 	})
 
 	t.Run("empty rule matches nothing", func(t *testing.T) {

@@ -48,7 +48,7 @@ var deadLegacyEgressKeys = []struct{ section, key, replacement string }{
 // rule, so embedded ports survive the mapping.
 func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 	for _, k := range deadLegacyEgressKeys {
-		if ConfigSectionKeyString(rootCfg.Section(k.section), k.key) != "" || (k.key == "ALLOW_LOCALNETWORKS" && ConfigSectionKeyBool(rootCfg.Section(k.section), k.key)) {
+		if ConfigSectionKeyString(rootCfg.Section(k.section), k.key) != "" {
 			LogStartupProblem(1, log.ERROR, "[%s] %s is deprecated and ignored, use %s instead", k.section, k.key, k.replacement)
 		}
 	}
@@ -99,10 +99,11 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 }
 
 // legacyEgressRules converts one legacy comma separated host list into rules, one
-// entry per rule; origin names the list in denial messages. The mapping is loose on
-// the target grammar (host bits and zones are accepted), but an entry that fails to
-// parse — or that could only map to a catch-all or never-matching rule — stops the
-// startup on deny lists, as a dropped block entry would allow a blocked host.
+// entry per rule; origin names the list in denial messages. The CIDR grammar stays
+// loose (host bits and zones are accepted), domain patterns get the new-syntax
+// validation, but an entry that fails to parse — or that could only map to a
+// catch-all or never-matching rule — stops the startup on deny lists, as a dropped
+// block entry would allow a blocked host.
 func legacyEgressRules(origin, hostList string, mode policy.Mode, isDeny bool) []policy.Rule {
 	var rules []policy.Rule
 	for entry := range strings.SplitSeq(hostList, ",") {
@@ -125,8 +126,9 @@ func legacyEgressRules(origin, hostList string, mode policy.Mode, isDeny bool) [
 
 // legacyEntryRule parses one legacy host-list entry into exactly one rule: embedded
 // port syntax survives, a portless entry gets the mode's default ports, named range
-// aliases are unwrapped by the rule itself. Catch-alls and targets that could never
-// match a dialed host are rejected, like the new rule syntax does.
+// aliases are unwrapped by the rule itself. Domain patterns keep their v28 meaning
+// (legacyDomainPatterns) and are validated by NewRule; catch-alls and targets that
+// could never match a dialed host are rejected, like the new rule syntax does.
 func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, error) {
 	target, portSpec, err := splitLegacyEntry(entry)
 	if err != nil {
@@ -138,7 +140,7 @@ func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, 
 	}
 
 	target = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(target), "."))
-	if strings.HasPrefix(target, ".") { // legacy NO_PROXY-style leading dot: subdomains at any depth, apex excluded
+	if strings.HasPrefix(target, ".") { // legacy leading dot: subdomains at any depth, apex excluded
 		target = "**" + target
 	}
 	if target == policy.AliasPrivate || target == policy.AliasLoopback {
@@ -152,41 +154,68 @@ func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, 
 		return rule, nil
 	}
 
-	var rule policy.Rule
-	if len(portItems) == 0 {
-		rule.Ports = policy.DefaultPorts(mode, isDeny)
-	} else {
-		for _, item := range portItems {
-			pr, err := policy.ParsePortRange(item)
-			if err != nil {
-				return policy.Rule{}, err
-			}
-			rule.Ports = append(rule.Ports, pr)
-		}
-	}
 	if prefix, err := netip.ParsePrefix(target); err == nil {
 		if prefix.Bits() == 0 {
 			return policy.Rule{}, fmt.Errorf("catch-all CIDR %q covers every address and is not allowed", target)
 		}
-		rule.CIDRs = []netip.Prefix{prefix}
-	} else if addr, err := netip.ParseAddr(target); err == nil {
+		return legacyCIDRRule(policy.Rule{CIDRs: []netip.Prefix{prefix}}, portItems, mode, isDeny)
+	}
+	if addr, err := netip.ParseAddr(target); err == nil {
 		addr = addr.WithZone("") // a zone is not dialable, drop it
-		rule.CIDRs = []netip.Prefix{netip.PrefixFrom(addr, addr.BitLen())}
-	} else {
-		switch target {
-		case "":
-			return policy.Rule{}, errors.New("empty host")
-		case "*":
-			return policy.Rule{}, errors.New("catch-all host pattern is not allowed")
-		case "external":
-			return policy.Rule{}, errors.New(`the "external" builtin was replaced by egress MODE = lax`)
-		}
-		if strings.ContainsRune(target, ':') { // single-colon entries were split off, the rest can never be a host name
-			return policy.Rule{}, fmt.Errorf("invalid host name %q", target)
-		}
-		rule.Domains = []string{target}
+		return legacyCIDRRule(policy.Rule{CIDRs: []netip.Prefix{netip.PrefixFrom(addr, addr.BitLen())}}, portItems, mode, isDeny)
+	}
+	switch target {
+	case "":
+		return policy.Rule{}, errors.New("empty host")
+	case "*":
+		return policy.Rule{}, errors.New("catch-all host pattern is not allowed")
+	case "external":
+		return policy.Rule{}, errors.New(`the "external" builtin was replaced by egress MODE = lax`)
+	}
+	// Domain pattern: delegate to NewRule so legacy entries get the same
+	// validation as the new syntax — misplaced wildcards, glob metacharacters
+	// and non-ASCII runes are rejected instead of silently never matching.
+	rule, err := policy.NewRule(policy.RuleSpec{Domains: legacyDomainPatterns(target), Ports: portItems})
+	if err != nil {
+		return policy.Rule{}, err
+	}
+	if rule.Ports == nil {
+		rule.Ports = policy.DefaultPorts(mode, isDeny)
 	}
 	return rule, nil
+}
+
+// legacyCIDRRule fills the ports of a CIDR rule built outside NewRule, keeping
+// the loose legacy CIDR grammar (host bits and zones are accepted).
+func legacyCIDRRule(rule policy.Rule, portItems []string, mode policy.Mode, isDeny bool) (policy.Rule, error) {
+	if len(portItems) == 0 {
+		rule.Ports = policy.DefaultPorts(mode, isDeny)
+		return rule, nil
+	}
+	for _, item := range portItems {
+		pr, err := policy.ParsePortRange(item)
+		if err != nil {
+			return policy.Rule{}, err
+		}
+		rule.Ports = append(rule.Ports, pr)
+	}
+	return rule, nil
+}
+
+// legacyDomainPatterns maps one legacy host-list pattern to new-syntax domain
+// patterns with v28 semantics: a bare name covered the host and subdomains at
+// any depth, "*.x" covered subdomains at any depth with the apex excluded (the
+// leading-dot form is rewritten to "**" before this runs). "**.x" itself was
+// rejected in v28; the new matcher supports it, so it passes through.
+func legacyDomainPatterns(target string) []string {
+	switch {
+	case strings.HasPrefix(target, "**."):
+		return []string{target}
+	case strings.HasPrefix(target, "*."):
+		return []string{"**" + target[1:]}
+	default:
+		return []string{target, "**." + target}
+	}
 }
 
 // legacyPortItems converts a legacy port spec into new-syntax port items: ""

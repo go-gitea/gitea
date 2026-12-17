@@ -195,6 +195,7 @@ func (p *Policy) CheckHost(u *url.URL) error {
 }
 
 // CheckHostIPs reports whether u's host may be called, it resolves the host and every address must pass as the dialer may pick any.
+// TODO: resolve with a context timeout — a hung resolver currently stalls the caller (the migration submission).
 func (p *Policy) CheckHostIPs(u *url.URL) error {
 	// hosts behind a proxy may have no DNS resolver, the name-only CheckHost screen still applies
 	ips, _ := net.LookupIP(u.Hostname())

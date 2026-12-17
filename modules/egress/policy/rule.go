@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 type Rule struct {
@@ -51,6 +52,9 @@ func NewRule(spec RuleSpec) (Rule, error) {
 		}
 		if strings.Contains(domain, "*") && !strings.HasPrefix(domain, "*.") && !strings.HasPrefix(domain, "**.") {
 			return Rule{}, fmt.Errorf("domain %q: a wildcard is only allowed as a \"*.\" or \"**.\" prefix", domain)
+		}
+		if !validDomainChars(domain) {
+			return Rule{}, fmt.Errorf("domain %q: glob metacharacters, spaces and non-ASCII runes can never match a resolved host name, use punycode for IDN names", domain)
 		}
 		rule.Domains = append(rule.Domains, domain)
 	}
@@ -109,7 +113,9 @@ var (
 )
 
 // CheckIP reports whether the CIDRS branch covers the address: nil when it
-// does, errNoEntries when the rule has no CIDRS, else the miss
+// does, errNoEntries when the rule has no CIDRS, else the miss. A rule with no
+// PORTS covers every port; the setting and policy layers fill the mode default,
+// this is the fallback for programmatically built rules.
 func (r Rule) CheckIP(ip netip.AddrPort) error {
 	if len(r.CIDRs) == 0 {
 		return errNoEntries
@@ -119,7 +125,7 @@ func (r Rule) CheckIP(ip netip.AddrPort) error {
 	}) {
 		return errMissNone
 	}
-	if !slices.ContainsFunc(r.Ports, func(portRange PortRange) bool {
+	if len(r.Ports) > 0 && !slices.ContainsFunc(r.Ports, func(portRange PortRange) bool {
 		return portRange.Contains(ip.Port())
 	}) {
 		return fmt.Errorf("%w: %d is not in PORTS %s", errMissPort, ip.Port(), renderList(r.Ports))
@@ -130,7 +136,8 @@ func (r Rule) CheckIP(ip netip.AddrPort) error {
 // CheckDomain reports whether the DOMAINS branch covers the target: nil when
 // the name matched and a RESOLVE_CIDRS pin covers the resolved address,
 // errNameOnly when the name matched but no pin vouches for the address,
-// errNoEntries when the rule has no DOMAINS, else the miss
+// errNoEntries when the rule has no DOMAINS, else the miss. A rule with no
+// PORTS covers every port, see CheckIP.
 func (r Rule) CheckDomain(hostname string, ip netip.AddrPort) error {
 	if len(r.Domains) == 0 {
 		return errNoEntries
@@ -140,7 +147,7 @@ func (r Rule) CheckDomain(hostname string, ip netip.AddrPort) error {
 	}) {
 		return errMissNone
 	}
-	if !slices.ContainsFunc(r.Ports, func(portRange PortRange) bool {
+	if len(r.Ports) > 0 && !slices.ContainsFunc(r.Ports, func(portRange PortRange) bool {
 		return portRange.Contains(ip.Port())
 	}) {
 		return fmt.Errorf("%w: %d is not in PORTS %s", errMissPort, ip.Port(), renderList(r.Ports))
@@ -176,6 +183,24 @@ func (r Rule) String() string {
 		parts = append(parts, "PORTS="+renderList(r.Ports))
 	}
 	return strings.Join(parts, " ")
+}
+
+// validDomainChars reports whether every rune of a domain pattern can appear
+// in a resolved host name: glob metacharacters beyond the documented wildcard
+// prefixes, spaces and non-ASCII runes are rejected instead of silently never
+// matching (IDN names must be given as punycode). '*' is validated separately
+// as a prefix, '/' and ':' have their own errors above.
+func validDomainChars(s string) bool {
+	for _, r := range s {
+		switch r {
+		case '?', '[', ']', '\\', ' ':
+			return false
+		}
+		if r >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
 // matchDomain is the rule matcher (RFC 9525 style): a bare "example.com"
