@@ -73,3 +73,35 @@
 		</div>
 	{{end}}
 {{end}}
+{{$hasIvyDescriptor := false}}
+{{if eq .PackageDescriptor.Package.Type "maven"}}
+	{{$ivyDescriptorName := printf "ivy-%s.xml" .PackageDescriptor.Version.Version}}
+	{{range .PackageDescriptor.Files}}
+		{{if eq .File.Name $ivyDescriptorName}}{{$hasIvyDescriptor = true}}{{end}}
+	{{end}}
+{{end}}
+{{if $hasIvyDescriptor}}
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "packages.maven.ivy"}}</h4>
+	<div class="ui attached segment">
+		<div class="ui form">
+			<div class="field">
+				<p>{{ctx.Locale.Tr "packages.maven.ivy.info"}}</p>
+			</div>
+			<div class="field">
+				<label>{{svg "octicon-link"}} {{ctx.Locale.Tr "packages.maven.ivy.root"}}</label>
+				<div class="markup"><pre class="code-block"><code>{{ctx.AppFullLink}}/api/packages/{{.PackageDescriptor.Owner.Name}}/maven</code></pre></div>
+			</div>
+			<div class="field">
+				<label>{{svg "octicon-code"}} {{ctx.Locale.Tr "packages.maven.ivy.patterns"}}</label>
+				<div class="markup"><pre class="code-block"><code>&lt;url name="gitea" m2compatible="true"&gt;
+	&lt;ivy pattern="${gitea.root}/[organisation]/[module]/[revision]/ivy-[revision].xml" /&gt;
+	&lt;artifact pattern="${gitea.root}/[organisation]/[module]/[revision]/[artifact]-[revision].[ext]" /&gt;
+	&lt;artifact pattern="${gitea.root}/[organisation]/[module]/[revision]/[artifact].[ext]" /&gt;
+&lt;/url&gt;</code></pre></div>
+			</div>
+			<div class="field">
+				<label>{{ctx.Locale.Tr "packages.maven.ivy.documentation" "https://ant.apache.org/ivy/history/latest-milestone/resolver/url.html"}}</label>
+			</div>
+		</div>
+	</div>
+{{end}}
