@@ -2,7 +2,7 @@ import {hideElem, showElem, toggleElem} from '../utils/dom.ts';
 import {GET} from '../modules/fetch.ts';
 
 type GitRef = {name: string, web_link: string};
-type RefsResponse = {tags: GitRef[], branches: GitRef[], default_branch: string};
+type RefsResponse = {tags: GitRef[], branches: GitRef[], pull_requests: GitRef[], default_branch: string};
 
 async function loadBranchesAndTags(area: Element, loadingButton: Element) {
   loadingButton.classList.add('disabled');
@@ -10,11 +10,20 @@ async function loadBranchesAndTags(area: Element, loadingButton: Element) {
     const res = await GET(loadingButton.getAttribute('data-url')!);
     const data: RefsResponse = await res.json();
     hideElem(loadingButton);
+    addPullRequests(area, data.pull_requests);
     addTags(area, data.tags);
     addBranches(area, data.branches, data.default_branch);
     showElem(area.querySelectorAll('.branch-and-tag-detail'));
   } finally {
     loadingButton.classList.remove('disabled');
+  }
+}
+
+function addPullRequests(area: Element, pullRequests: GitRef[]) {
+  const pullRequestArea = area.querySelector('.pull-request-area')!;
+  toggleElem(pullRequestArea.parentElement!, pullRequests.length > 0);
+  for (const pullRequest of pullRequests) {
+    addLink(pullRequestArea, pullRequest.web_link, pullRequest.name);
   }
 }
 

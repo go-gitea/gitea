@@ -50,13 +50,13 @@ func (repo *Repository) ListPullIndexesContaining(ctx context.Context, commitSHA
 	stdout, _, err := gitcmd.NewCommand("for-each-ref", "--format=%(refname)", "--sort=-committerdate").
 		AddOptionFormat("--count=%d", limit).
 		AddOptionValues("--contains", commitSHA).
-		AddArguments(PullPrefix).
+		AddArguments(PullPrefix + "*" + pullSuffix).
 		WithRepo(repo).RunStdString(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var indexes []int64
-	for _, ref := range strings.Fields(stdout) {
+	for ref := range strings.FieldsSeq(stdout) {
 		if index, ok := RefName(ref).PullIndex(); ok {
 			indexes = append(indexes, index)
 		}

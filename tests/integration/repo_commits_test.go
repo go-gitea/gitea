@@ -152,6 +152,20 @@ func TestRepoCommitPullLinks(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	session := loginUser(t, "user2")
 
+	pullLinks := func(t *testing.T, commit string) (links []string) {
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/commit/"+commit+"/load-branches-and-tags"), http.StatusOK)
+		var result struct {
+			PullRequests []struct {
+				WebLink string `json:"web_link"`
+			} `json:"pull_requests"`
+		}
+		DecodeJSON(t, resp, &result)
+		for _, pull := range result.PullRequests {
+			links = append(links, pull.WebLink)
+		}
+		return links
+	}
+
 	for _, testCase := range []struct {
 		name   string
 		commit string
@@ -164,14 +178,17 @@ func TestRepoCommitPullLinks(t *testing.T) {
 		{"DefaultBranch", "65f1bf27bc3bf70f64657658635e66094edbcb4d", nil},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
-			resp := session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/commit/"+testCase.commit), http.StatusOK)
-			var links []string
-			NewHTMLParser(t, resp.Body).doc.Find(".branch-and-tag-area a.ref-issue").Each(func(_ int, link *goquery.Selection) {
-				links = append(links, link.AttrOr("href", ""))
-			})
-			assert.Equal(t, testCase.links, links)
+			assert.Equal(t, testCase.links, pullLinks(t, testCase.commit))
 		})
 	}
+
+	t.Run("ClosedPull", func(t *testing.T) {
+		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
+		closed := "closed"
+		req := NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1/pulls/3", &api.EditPullRequestOption{State: &closed}).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusCreated)
+		assert.Empty(t, pullLinks(t, "5c050d3b6d2db231ab1f64e324f1b6b9a0b181c2"))
+	})
 }
 
 func TestRepoCommitsWithStatus(t *testing.T) {

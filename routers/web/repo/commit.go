@@ -16,7 +16,6 @@ import (
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/renderhelper"
 	repo_model "gitea.dev/models/repo"
-	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
@@ -424,45 +423,9 @@ func Diff(ctx *context.Context) {
 	pr, _ := issues_model.GetPullRequestByMergedCommit(ctx, ctx.Repo.Repository.ID, commitID)
 	if pr != nil {
 		ctx.Data["MergedPRIssueNumber"] = pr.Index
-	} else if ctx.Data["PageIsWiki"] == nil && ctx.Repo.Permission.CanRead(unit.TypePullRequests) {
-		ctx.Data["ContainingPullIndexes"] = containingPullIndexes(ctx, gitRepo, commit)
 	}
 
 	ctx.HTML(http.StatusOK, tplCommitPage)
-}
-
-// containingPullIndexes returns the pull requests the commit is one of the commits of: their head contains it and
-// their merge base does not. A commit on the default branch is skipped, every later pull request's head contains it,
-// and only the 10 newest heads are checked, for a commit on another branch that many pull requests start from.
-func containingPullIndexes(ctx *context.Context, gitRepo *git.Repository, commit *git.Commit) []int64 {
-	commitID := commit.ID.String()
-	onDefaultBranch, err := git.IsCommitInBranch(ctx, gitRepo, commitID, ctx.Repo.Repository.DefaultBranch)
-	if err != nil || onDefaultBranch {
-		return nil
-	}
-	candidates, err := gitRepo.ListPullIndexesContaining(ctx, commitID, 10)
-	if err != nil {
-		log.Error("ListPullIndexesContaining: %v", err)
-		return nil
-	}
-	var indexes []int64
-	for _, index := range candidates {
-		pull, err := issues_model.GetPullRequestByIndex(ctx, ctx.Repo.Repository.ID, index)
-		if err != nil {
-			continue
-		}
-		// a commit in the merge base came from the base branch, e.g. a pull request on top of another one's branch
-		if pull.MergeBase == commitID {
-			continue
-		}
-		if mergeBase, err := gitRepo.GetCommit(ctx, pull.MergeBase); err == nil {
-			if inBase, _ := mergeBase.HasPreviousCommit(ctx, gitRepo, commit.ID); inBase {
-				continue
-			}
-		}
-		indexes = append(indexes, index)
-	}
-	return indexes
 }
 
 // RawDiff dumps diff results of repository in given commit ID to io.Writer

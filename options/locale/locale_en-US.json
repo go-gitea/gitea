@@ -1233,7 +1233,6 @@
   "repo.commit.contained_in_default_branch": "This commit is part of the default branch",
   "repo.commit.load_referencing_branches_and_tags": "Load branches and tags referencing this commit",
   "repo.commit.merged_in_pr": "This commit was merged in pull request %s.",
-  "repo.commit.part_of_pr": "This commit is part of pull request %s.",
   "repo.blame": "Blame",
   "repo.download_file": "Download file",
   "repo.normal_view": "Normal View",
