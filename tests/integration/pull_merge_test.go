@@ -1607,3 +1607,41 @@ Co-authored-by: user4 <user4@example.com>
 		})
 	})
 }
+
+func TestPullRevertButton(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, giteaURL *url.URL) {
+		session := loginUser(t, "user1") // FIXME: don't use admin user for testing
+		testRepoFork(t, session, "user2", "repo1", "user1", "repo1", "")
+		testEditFileToNewBranch(t, session, "user1", "repo1", "master", "feature/revert", "README.md", "Hello, World (Edited - TestPullRevertButton)\n")
+
+		getRevertLink := func(t *testing.T, session *TestSession, pullNum string) string {
+			resp := session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/"+pullNum), http.StatusOK)
+			return NewHTMLParser(t, resp.Body).Find(".timeline-item .pull-revert-button").AttrOr("href", "")
+		}
+
+		resp := testPullCreate(t, session, "user1", "repo1", false, "master", "feature/revert", "Pull to revert")
+		_, pullNum, _ := strings.CutLast(test.RedirectURL(resp), "/")
+		assert.Empty(t, getRevertLink(t, session, pullNum), "an open pull request has nothing to revert")
+
+		testPullMerge(t, session, "user2", "repo1", pullNum, MergeOptions{Style: repo_model.MergeStyleMerge})
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user2", Name: "repo1"})
+		index, err := strconv.ParseInt(pullNum, 10, 64)
+		require.NoError(t, err)
+		pull := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, Index: index})
+
+		// a merged pull request links to the revert form for its merge commit onto the base branch
+		link := getRevertLink(t, session, pullNum)
+		assert.Equal(t, "/user2/repo1/_cherrypick/"+pull.MergedCommitID+"/master?cherry-pick-type=revert", link)
+		session.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK)
+
+		// a reader can't revert, so there is no button
+		assert.Empty(t, getRevertLink(t, loginUser(t, "user5"), pullNum))
+
+		// nor is there one on a pull request closed without merging
+		testEditFileToNewBranch(t, session, "user1", "repo1", "master", "feature/closed", "README.md", "Hello, World (closed)\n")
+		resp = testPullCreate(t, session, "user1", "repo1", false, "master", "feature/closed", "Pull to close")
+		_, closedPullNum, _ := strings.CutLast(test.RedirectURL(resp), "/")
+		testIssueClose(t, session, "user2", "repo1", closedPullNum)
+		assert.Empty(t, getRevertLink(t, session, closedPullNum))
+	})
+}

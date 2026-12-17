@@ -275,6 +275,7 @@ type pullMergeBoxData struct {
 	ShowMergeInstructions bool
 	AutodetectManualMerge bool
 	IsPullBranchDeletable bool
+	RevertLink            string // the revert form for the merge commit, set for a merged pull request the user can revert
 
 	ReviewSection         *pullMergeBoxSection
 	MergeSection          *pullMergeBoxSection

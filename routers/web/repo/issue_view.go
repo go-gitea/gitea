@@ -565,6 +565,24 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxDeleteBranch(ctx *context.Cont
 	prInfo.MergeBoxData.IsPullBranchDeletable = isPullBranchDeletable
 }
 
+// prepareMergeBoxRevert links a merged pull request to the commit page's revert form for its merge commit,
+// onto the base branch, for a user who can write the code there
+func (prInfo *pullRequestViewInfo) prepareMergeBoxRevert(ctx *context.Context) {
+	pull := prInfo.issue.PullRequest
+	if !pull.HasMerged || pull.MergedCommitID == "" || ctx.Repo.Repository.IsArchived || !ctx.Repo.Permission.CanWrite(unit.TypeCode) {
+		return
+	}
+	baseBranchExists, err := git_model.IsBranchExist(ctx, ctx.Repo.Repository.ID, pull.BaseBranch)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if baseBranchExists {
+		prInfo.MergeBoxData.RevertLink = fmt.Sprintf("%s/_cherrypick/%s/%s?cherry-pick-type=revert",
+			ctx.Repo.RepoLink, pull.MergedCommitID, util.PathEscapeSegments(pull.BaseBranch))
+	}
+}
+
 func prepareIssueViewSidebarPin(ctx *context.Context, issue *issues_model.Issue) {
 	var pinAllowed bool
 	if err := issue.LoadPinOrder(ctx); err != nil {
@@ -869,6 +887,10 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 	ctx.Data["PullMergeBoxData"] = data
 	if issue.IsClosed {
 		prInfo.prepareMergeBoxDeleteBranch(ctx, canDelete)
+		if ctx.Written() {
+			return
+		}
+		prInfo.prepareMergeBoxRevert(ctx)
 		if ctx.Written() {
 			return
 		}
