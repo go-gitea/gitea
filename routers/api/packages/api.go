@@ -94,6 +94,12 @@ func reqPackageAccess(accessMode perm.AccessMode) func(ctx *context.Context) {
 	}
 }
 
+func rejectPublicOnly(ctx *context.Context) {
+	if context.TokenIsPublicOnly(ctx) {
+		ctx.HTTPError(http.StatusForbidden, "reqToken", "token scope is limited to public packages")
+	}
+}
+
 type verifyAuthOptions struct {
 	afterAuthCallback func(ctx *context.Context, err error)
 }
@@ -150,7 +156,7 @@ func CommonRoutes() *web.Router {
 			r.Post("", terraform.LockState)
 			r.Delete("", terraform.UnlockState)
 		}, reqPackageAccess(perm.AccessModeWrite))
-	}, context.UserAssignmentWeb(), context.PackageAssignmentForType(packages_model.TypeTerraformState), reqPackageAccess(perm.AccessModeRead))
+	}, context.UserAssignmentWeb(), context.PackageAssignmentForType(packages_model.TypeTerraformState), rejectPublicOnly, reqPackageAccess(perm.AccessModeRead))
 
 	r.Group("/{username}", func() {
 		r.Group("/alpine", func() {

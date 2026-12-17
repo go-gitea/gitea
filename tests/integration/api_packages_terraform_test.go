@@ -310,6 +310,9 @@ func TestPackageTerraform(t *testing.T) {
 		session := loginUser(t, "user20")
 		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadPackage)
 		MakeRequest(t, NewRequest(t, "GET", apiURL).AddTokenAuth(token), http.StatusOK)
+		publicOnly := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopePublicOnly, auth_model.AccessTokenScopeReadPackage)
+		MakeRequest(t, NewRequest(t, "GET", orgURL+"/versions/1").AddTokenAuth(publicOnly), http.StatusForbidden)
+		MakeRequest(t, NewRequest(t, "GET", apiURL).AddTokenAuth(publicOnly), http.StatusForbidden)
 
 		nonMemberSession := loginUser(t, "user4")
 		nonMember := getTokenForLoggedInUser(t, nonMemberSession, auth_model.AccessTokenScopeReadPackage)
