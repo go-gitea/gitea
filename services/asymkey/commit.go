@@ -9,12 +9,12 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	asymkey_model "gitea.dev/models/asymkey"
 	"gitea.dev/models/db"
@@ -36,12 +36,12 @@ const (
 	// real signatures are a few KB, while the CMS parser takes quadratic time and recursion on nested input
 	maxX509SignatureLength = 32 * 1024
 	// real signatures carry the signer and a few CAs, while each certificate may cost a signature check when building the chain
-	maxX509SignatureCertificates = 5
+	maxX509SignatureCertificates = 10
 )
 
 var (
-	errX509Malformed = errors.New("malformed X.509 signature")
-	errX509Untrusted = errors.New("untrusted X.509 certificate")
+	errX509BadSignature = errors.New("bad X.509 signature")
+	errX509Untrusted    = errors.New("untrusted X.509 certificate")
 )
 
 // ParseCommitWithSignature check if signature is good against keystore.
@@ -479,115 +479,113 @@ func verifyCommitSignBySSHPublicKey(sig, payload string, k *asymkey_model.Public
 }
 
 func parseCommitWithX509Signature(c *git.Commit, committer *user_model.User) *asymkey_model.CommitVerification {
-	unverified := func(reason string, warning bool) *asymkey_model.CommitVerification {
-		return &asymkey_model.CommitVerification{
-			CommittingUser: committer,
-			Verified:       false,
-			Warning:        warning,
-			Reason:         reason,
-		}
+	unverified := func(reason string) *asymkey_model.CommitVerification {
+		return &asymkey_model.CommitVerification{CommittingUser: committer, Reason: reason, Warning: reason == asymkey_model.X509BadSignature}
 	}
 
-	roots := setting.Repository.Signing.TrustedX509CAPool
-	if roots == nil {
-		return unverified(asymkey_model.X509VerificationDisabled, false)
+	trust := setting.Repository.Signing.TrustedX509
+	if trust == nil {
+		return unverified(asymkey_model.X509VerificationDisabled)
 	}
 	if committer.ID == 0 {
-		return unverified("gpg.error.no_committer_account", false)
+		return unverified("gpg.error.no_committer_account")
 	}
 
-	cert, err := verifyX509Signature(c.Signature.Signature, c.Signature.Payload, roots)
+	cert, err := verifyX509Signature(c.Signature.Signature, c.Signature.Payload, c.Committer.When, trust)
 	if err != nil {
 		log.Debug("Failed to verify the X.509 signature of commit %s: %v", c.ID, err)
 		switch {
-		case errors.Is(err, errX509Malformed):
-			return unverified("gpg.error.extract_sign", false)
+		case errors.Is(err, errX509BadSignature):
+			return unverified(asymkey_model.X509BadSignature)
 		case errors.Is(err, errX509Untrusted):
-			return unverified(asymkey_model.X509UntrustedCertificate, false)
+			return unverified(asymkey_model.X509UntrustedCertificate)
 		}
-		return unverified(asymkey_model.X509BadSignature, true)
+		return unverified("gpg.error.extract_sign")
 	}
 	emailIdx := slices.IndexFunc(cert.EmailAddresses, func(email string) bool { return strings.EqualFold(email, c.Committer.Email) })
 	if emailIdx == -1 {
-		return unverified(asymkey_model.X509EmailMismatch, false)
+		return unverified(asymkey_model.X509EmailMismatch)
 	}
 
-	fingerprint := sha256.Sum256(cert.Raw)
-	signingCert := &asymkey_model.SigningX509Cert{
-		Issuer:      x509NameForDisplay(cert.Issuer),
-		Fingerprint: hex.EncodeToString(fingerprint[:]),
-	}
 	return &asymkey_model.CommitVerification{
 		CommittingUser: committer,
 		Verified:       true,
 		// mailbox-validated certificates may have no common name
-		Reason:          fmt.Sprintf("%s / %s", committer.Name, util.IfZero(cert.Subject.CommonName, cert.EmailAddresses[emailIdx])),
-		SigningUser:     committer,
-		SigningX509Cert: signingCert,
-		SigningEmail:    c.Committer.Email,
+		Reason:      fmt.Sprintf("%s / %s", committer.Name, util.IfZero(cert.Subject.CommonName, cert.EmailAddresses[emailIdx])),
+		SigningUser: committer,
+		SigningX509Cert: &asymkey_model.SigningX509Cert{
+			Issuer:      x509NameForDisplay(cert.Issuer),
+			Fingerprint: fmt.Sprintf("%x", sha256.Sum256(cert.Raw)),
+		},
+		SigningEmail: c.Committer.Email,
 	}
 }
 
-// verifyX509Signature verifies a detached CMS signature (as written by gpgsm or smimesign) and returns the signer's certificate
-func verifyX509Signature(signature, payload string, roots *x509.CertPool) (cert *x509.Certificate, err error) {
-	// the CMS parser panics on some truncated input, and the signature comes from whoever pushed the commit
+func verifyX509Signature(signature, payload string, committed time.Time, trust *setting.X509Trust) (cert *x509.Certificate, err error) {
+	// the CMS parser panics on some truncated input
 	defer func() {
 		if r := recover(); r != nil {
-			cert, err = nil, fmt.Errorf("%w: %v", errX509Malformed, r)
+			cert, err = nil, fmt.Errorf("malformed X.509 signature: %v", r)
 		}
 	}()
 
 	if len(signature) > maxX509SignatureLength {
-		return nil, fmt.Errorf("%w: signature too large", errX509Malformed)
+		return nil, errors.New("signature too large")
 	}
 	block, _ := pem.Decode([]byte(signature))
 	if block == nil || block.Type != "SIGNED MESSAGE" {
-		return nil, fmt.Errorf("%w: no PEM encoded CMS signature", errX509Malformed)
+		return nil, errors.New("no PEM encoded CMS signature")
 	}
 	contentInfo, err := protocol.ParseContentInfo(block.Bytes)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errX509Malformed, err)
+		return nil, err
 	}
 	signedData, err := contentInfo.SignedDataContent()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errX509Malformed, err)
+		return nil, err
 	}
 	if len(signedData.SignerInfos) != 1 || signedData.EncapContentInfo.EContent.Bytes != nil {
-		return nil, fmt.Errorf("%w: expected a detached signature by one signer", errX509Malformed)
+		return nil, errors.New("expected a detached signature by one signer")
 	}
 	if len(signedData.Certificates) > maxX509SignatureCertificates {
-		return nil, fmt.Errorf("%w: too many certificates", errX509Malformed)
+		return nil, errors.New("too many certificates")
 	}
 	signer := signedData.SignerInfos[0]
 	certs, err := signedData.X509Certificates()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errX509Malformed, err)
+		return nil, err
 	}
 	cert, err = signer.FindCertificate(certs)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errX509Malformed, err)
+		return nil, err
 	}
 	if err = checkX509SignerSignature(signedData, signer, cert, []byte(payload)); err != nil {
 		return nil, err
 	}
 
-	// checked apart from the signature, as the platform verifiers used for "system" return untyped errors
 	intermediates := x509.NewCertPool()
 	for _, c := range certs {
 		intermediates.AddCert(c)
 	}
-	// the signer asserts the signing time, using it keeps commits verified after their certificate expires
 	signingTime, err := signer.GetSigningTimeAttribute()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errX509Malformed, err)
+		return nil, err
 	}
-	if _, err = cert.Verify(x509.VerifyOptions{
+	signingTime = util.IfZero(signingTime, committed)
+	if signingTime.Before(committed) { // like GitLab, so the key of an expired certificate cannot sign commits dated after its expiry
+		return nil, fmt.Errorf("%w: signed before the committer date", errX509Untrusted)
+	}
+	chains, err := cert.Verify(x509.VerifyOptions{
 		Intermediates: intermediates,
-		Roots:         roots,
+		Roots:         trust.Roots,
 		CurrentTime:   signingTime,
 		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection},
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errX509Untrusted, err)
+	}
+	if !slices.ContainsFunc(chains, func(chain []*x509.Certificate) bool { return !slices.ContainsFunc(chain, trust.IsRevoked) }) {
+		return nil, fmt.Errorf("%w: certificate revoked", errX509Untrusted)
 	}
 	// x509.Verify ignores the key usage, which RFC 8550 requires to allow signing when present
 	if cert.KeyUsage != 0 && cert.KeyUsage&(x509.KeyUsageDigitalSignature|x509.KeyUsageContentCommitment) == 0 {
@@ -600,34 +598,36 @@ func verifyX509Signature(signature, payload string, roots *x509.CertPool) (cert 
 func checkX509SignerSignature(signedData *protocol.SignedData, signer protocol.SignerInfo, cert *x509.Certificate, payload []byte) error {
 	signed := payload
 	if signer.SignedAttrs != nil {
-		contentType, err := signer.GetContentTypeAttribute()
-		if err != nil || !contentType.Equal(signedData.EncapContentInfo.EContentType) {
-			return fmt.Errorf("%w: invalid content type attribute", errX509Malformed)
+		if contentType, err := signer.GetContentTypeAttribute(); err != nil || !contentType.Equal(signedData.EncapContentInfo.EContentType) {
+			return errors.New("invalid content type attribute")
 		}
 		hash, err := signer.Hash()
-		if err != nil || !hash.Available() {
-			return fmt.Errorf("%w: unsupported digest algorithm", errX509Malformed)
+		if err != nil {
+			return errors.New("unsupported digest algorithm")
 		}
 		digest, err := signer.GetMessageDigestAttribute()
 		if err != nil {
-			return fmt.Errorf("%w: %w", errX509Malformed, err)
+			return err
 		}
-		h := hash.New()
-		_, _ = h.Write(payload)
-		if !bytes.Equal(digest, h.Sum(nil)) {
-			return errors.New("message digest mismatch")
+		hasher := hash.New()
+		_, _ = hasher.Write(payload)
+		if !bytes.Equal(digest, hasher.Sum(nil)) {
+			return fmt.Errorf("%w: message digest mismatch", errX509BadSignature)
 		}
 		if signed, err = signer.SignedAttrs.MarshaledForVerification(); err != nil {
-			return fmt.Errorf("%w: %w", errX509Malformed, err)
+			return err
 		}
 	} else if !signedData.EncapContentInfo.IsTypeData() {
-		return fmt.Errorf("%w: missing signed attributes", errX509Malformed)
+		return errors.New("missing signed attributes")
 	}
 	algorithm := signer.X509SignatureAlgorithm()
 	if algorithm == x509.UnknownSignatureAlgorithm {
-		return fmt.Errorf("%w: unsupported signature algorithm", errX509Malformed)
+		return errors.New("unsupported signature algorithm")
 	}
-	return cert.CheckSignature(algorithm, signed, signer.Signature)
+	if err := cert.CheckSignature(algorithm, signed, signer.Signature); err != nil {
+		return fmt.Errorf("%w: %w", errX509BadSignature, err)
+	}
+	return nil
 }
 
 // x509NameForDisplay shows the common name and organization of a certificate name, as GitHub does

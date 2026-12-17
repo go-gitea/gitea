@@ -32,7 +32,6 @@ type CommitVerification struct {
 	TrustStatus     string
 }
 
-// SigningX509Cert describes the certificate of an X.509 (S/MIME) signature
 type SigningX509Cert struct {
 	Issuer      string
 	Fingerprint string

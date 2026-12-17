@@ -4,6 +4,7 @@
 package asymkey
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -14,6 +15,7 @@ import (
 	"encoding/asn1"
 	"encoding/pem"
 	"math/big"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +29,6 @@ import (
 	"gitea.dev/modules/test"
 
 	cms "github.com/github/smimesign/ietf-cms"
-	"github.com/github/smimesign/ietf-cms/oid"
 	"github.com/github/smimesign/ietf-cms/protocol"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -149,9 +150,8 @@ Initial commit with signed file
 func TestParseCommitWithX509Signature(t *testing.T) {
 	committer := &user_model.User{ID: 2, Name: "user2"}
 
-	t.Run("Gpgsm", func(t *testing.T) {
-		pool := x509.NewCertPool()
-		require.True(t, pool.AppendCertsFromPEM([]byte(`-----BEGIN CERTIFICATE-----
+	t.Run("GpgsmExpired", func(t *testing.T) {
+		trust, err := setting.ParseX509Trust([]byte(`-----BEGIN CERTIFICATE-----
 MIIDCjCCAfKgAwIBAgIUU5maHGrByide4kaCA9q08MlJoX0wDQYJKoZIhvcNAQEL
 BQAwHTEbMBkGA1UEAwwSR2l0ZWEgVGVzdCBSb290IENBMB4XDTE5MDEwMTAwMDAw
 MFoXDTQwMDEwMTAwMDAwMFowHTEbMBkGA1UEAwwSR2l0ZWEgVGVzdCBSb290IENB
@@ -169,10 +169,9 @@ JkGQB/HPfUxJl/lCbIQulqNeHd/B0F4PEm1EFHKuf6fnRzgqMfBWtysMq3B3Ak03
 a6MriSqOoSqRtcq5J74tny+Zx6jxBCRlle03CVk/yR6a1dDvzVXVXzrvICYrLfOi
 FKRAXVGsSvF6Wxt9YS1kfA1h1lfPb1vxTfYsRJ+UfXo+1TyRhKU5MBUkCbYFYehV
 cs6m/LQpxaD6hbpyIUA=
------END CERTIFICATE-----`)))
-		defer test.MockVariableValue(&setting.Repository.Signing.TrustedX509CAPool, pool)()
-
-		// signed by gpgsm with an intermediate CA, at a time when the now expired certificate was valid
+-----END CERTIFICATE-----`))
+		require.NoError(t, err)
+		defer test.MockVariableValue(&setting.Repository.Signing.TrustedX509, trust)()
 		commit, err := git.CommitFromReader(git.Sha1ObjectFormat.EmptyObjectID(), strings.NewReader(`tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904
 author User Two <user2@example.com> 1591012800 +0000
 committer User Two <user2@example.com> 1591012800 +0000
@@ -237,156 +236,111 @@ signed in 2020
 		assert.Equal(t, "45cbc9d4c29f39b2f1495a551763942d0b2d0fbb795abedaa001828b74c621bf", ret.SigningX509Cert.Fingerprint)
 	})
 
-	ca, caKey := newTestX509Cert(t, nil, nil, "test", 0, nil)
-	leaf, leafKey := newTestX509Cert(t, ca, caKey, "", x509.KeyUsageDigitalSignature, []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection}, "user2@example.com")
-	pool := x509.NewCertPool()
-	pool.AddCert(ca)
-	payload := "tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\nauthor user2 <user2@example.com> 1764900000 +0000\ncommitter user2 <user2@example.com> 1764900000 +0000\n\nmessage\n"
-
-	verify := func(roots *x509.CertPool, committer *user_model.User, committerEmail, signature, payload string) *asymkey_model.CommitVerification {
-		defer test.MockVariableValue(&setting.Repository.Signing.TrustedX509CAPool, roots)()
-		return parseCommitWithX509Signature(&git.Commit{
-			ID:        git.Sha1ObjectFormat.EmptyObjectID(),
-			Committer: &git.Signature{Email: committerEmail},
-			Signature: &git.CommitSignature{Signature: signature, Payload: payload},
-		}, committer)
-	}
+	ca, caKey := newTestX509Cert(t, nil, nil, 0)
+	leaf, leafKey := newTestX509Cert(t, ca, caKey, x509.KeyUsageDigitalSignature, x509.ExtKeyUsageEmailProtection)
+	trust := &setting.X509Trust{Roots: x509.NewCertPool()}
+	trust.Roots.AddCert(ca)
+	const payload = "message"
 	signature := signTestX509(t, payload, leaf, leafKey)
 
+	type input struct {
+		trust          *setting.X509Trust
+		committer      *user_model.User
+		email, payload string
+		signature      []byte
+		committed      time.Time
+	}
+	verify := func(change func(*input)) *asymkey_model.CommitVerification {
+		in := input{trust, committer, "user2@example.com", payload, signature, time.Now().Add(-time.Minute)}
+		change(&in)
+		defer test.MockVariableValue(&setting.Repository.Signing.TrustedX509, in.trust)()
+		return parseCommitWithX509Signature(&git.Commit{
+			ID:        git.Sha1ObjectFormat.EmptyObjectID(),
+			Committer: &git.Signature{Email: in.email, When: in.committed},
+			Signature: &git.CommitSignature{Signature: string(pem.EncodeToMemory(&pem.Block{Type: "SIGNED MESSAGE", Bytes: in.signature})), Payload: in.payload},
+		}, in.committer)
+	}
+
 	t.Run("Verified", func(t *testing.T) {
-		ret := verify(pool, committer, "USER2@example.com", signature, payload)
+		ret := verify(func(in *input) { in.email, in.committed = "USER2@example.com", time.Now().Add(-2*time.Hour) })
 		require.True(t, ret.Verified, ret.Reason)
 		assert.Equal(t, committer, ret.SigningUser)
 		assert.Equal(t, committer, ret.CommittingUser)
 		assert.Equal(t, "user2 / user2@example.com", ret.Reason)
 		assert.Equal(t, "CN=test, O=Gitea", ret.SigningX509Cert.Issuer)
 	})
-	t.Run("Disabled", func(t *testing.T) {
-		ret := verify(nil, committer, "user2@example.com", signature, payload)
-		assert.False(t, ret.Verified)
-		assert.Equal(t, asymkey_model.X509VerificationDisabled, ret.Reason)
-	})
-	t.Run("NoCommitterAccount", func(t *testing.T) {
-		ret := verify(pool, &user_model.User{}, "user2@example.com", signature, payload)
-		assert.False(t, ret.Verified)
-		assert.Equal(t, "gpg.error.no_committer_account", ret.Reason)
-	})
-	t.Run("EmailMismatch", func(t *testing.T) {
-		ret := verify(pool, committer, "user2-other@example.com", signature, payload)
-		assert.False(t, ret.Verified)
-		assert.Equal(t, asymkey_model.X509EmailMismatch, ret.Reason)
-	})
-	t.Run("UntrustedCA", func(t *testing.T) {
-		otherCA, _ := newTestX509Cert(t, nil, nil, "test", 0, nil)
-		otherPool := x509.NewCertPool()
-		otherPool.AddCert(otherCA)
-		ret := verify(otherPool, committer, "user2@example.com", signature, payload)
-		assert.False(t, ret.Verified)
-		assert.Equal(t, asymkey_model.X509UntrustedCertificate, ret.Reason)
-	})
-	t.Run("NotForEmailSigning", func(t *testing.T) {
-		for name, usage := range map[string]struct {
-			keyUsage    x509.KeyUsage
-			extKeyUsage x509.ExtKeyUsage
-		}{
-			"ExtKeyUsage": {x509.KeyUsageDigitalSignature, x509.ExtKeyUsageServerAuth},
-			"KeyUsage":    {x509.KeyUsageKeyAgreement, x509.ExtKeyUsageEmailProtection},
-		} {
-			cert, key := newTestX509Cert(t, ca, caKey, "test", usage.keyUsage, []x509.ExtKeyUsage{usage.extKeyUsage}, "user2@example.com")
-			ret := verify(pool, committer, "user2@example.com", signTestX509(t, payload, cert, key), payload)
-			assert.False(t, ret.Verified, name)
-			assert.Equal(t, asymkey_model.X509UntrustedCertificate, ret.Reason, name)
-		}
-	})
-	t.Run("BadSignature", func(t *testing.T) {
-		tampered := payload + "tampered"
-		digest := sha256.Sum256([]byte(tampered))
-		digestAttr, err := protocol.NewAttribute(oid.AttributeMessageDigest, digest[:])
-		require.NoError(t, err)
-		for name, sig := range map[string]string{
-			"Payload": signature,
-			// the message digest matches, but the signed attributes were not signed again
-			"Signature": rewriteTestX509(t, signature, func(sd *protocol.SignedData) {
-				for i, attr := range sd.SignerInfos[0].SignedAttrs {
-					if attr.Type.Equal(oid.AttributeMessageDigest) {
-						sd.SignerInfos[0].SignedAttrs[i] = digestAttr
-					}
-				}
-			}),
-		} {
-			ret := verify(pool, committer, "user2@example.com", sig, tampered)
-			assert.False(t, ret.Verified, name)
-			assert.Equal(t, asymkey_model.X509BadSignature, ret.Reason, name)
-			assert.True(t, ret.Warning, name)
-		}
-	})
-	t.Run("Malformed", func(t *testing.T) {
-		// a truncated BER sequence makes the CMS parser panic
-		ret := verify(pool, committer, "user2@example.com", "-----BEGIN SIGNED MESSAGE-----\nMA==\n-----END SIGNED MESSAGE-----\n", payload)
-		assert.False(t, ret.Verified)
-		assert.Equal(t, "gpg.error.extract_sign", ret.Reason)
-		assert.False(t, ret.Warning)
-	})
-	t.Run("TooLarge", func(t *testing.T) {
-		_, err := verifyX509Signature(x509SignaturePrefix+strings.Repeat("A", maxX509SignatureLength), payload, pool)
-		assert.ErrorIs(t, err, errX509Malformed)
-		assert.ErrorContains(t, err, "too large")
 
-		manyCerts := rewriteTestX509(t, signature, func(sd *protocol.SignedData) {
-			for range maxX509SignatureCertificates {
-				extra, _ := newTestX509Cert(t, nil, nil, "test", 0, nil)
-				require.NoError(t, sd.AddCertificate(extra))
-			}
-		})
-		_, err = verifyX509Signature(manyCerts, payload, pool)
-		assert.ErrorIs(t, err, errX509Malformed)
-		assert.ErrorContains(t, err, "too many certificates")
-	})
-	t.Run("Rejected", func(t *testing.T) {
-		attached, err := cms.Sign([]byte(payload), []*x509.Certificate{leaf}, leafKey)
+	otherCA, _ := newTestX509Cert(t, nil, nil, 0)
+	otherTrust := &setting.X509Trust{Roots: x509.NewCertPool()}
+	otherTrust.Roots.AddCert(otherCA)
+	crl, err := x509.CreateRevocationList(rand.Reader, &x509.RevocationList{Number: big.NewInt(1), RevokedCertificateEntries: []x509.RevocationListEntry{{SerialNumber: leaf.SerialNumber, RevocationTime: time.Now()}}}, ca, caKey)
+	require.NoError(t, err)
+	revokedTrust, err := setting.ParseX509Trust(append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw}), pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: crl})...))
+	require.NoError(t, err)
+	serverAuth, serverAuthKey := newTestX509Cert(t, ca, caKey, x509.KeyUsageDigitalSignature, x509.ExtKeyUsageServerAuth)
+	keyAgreement, keyAgreementKey := newTestX509Cert(t, ca, caKey, x509.KeyUsageKeyAgreement, x509.ExtKeyUsageEmailProtection)
+	attached, err := cms.Sign([]byte(payload), []*x509.Certificate{leaf}, leafKey)
+	require.NoError(t, err)
+	tampered := payload + "tampered"
+	withSignature := func(der []byte) func(*input) {
+		return func(in *input) { in.signature = der }
+	}
+	contentInfo, err := protocol.ParseContentInfo(signature)
+	require.NoError(t, err)
+	withSignedData := func(change func(*protocol.SignedData)) func(*input) {
+		signedData, err := contentInfo.SignedDataContent()
 		require.NoError(t, err)
-		for name, sig := range map[string]string{
-			"Attached":    string(pem.EncodeToMemory(&pem.Block{Type: "SIGNED MESSAGE", Bytes: attached})),
-			"ContentType": rewriteTestX509(t, signature, func(sd *protocol.SignedData) { sd.EncapContentInfo.EContentType = asn1.ObjectIdentifier{1, 2, 3} }),
-			"UnknownAlgorithm": rewriteTestX509(t, signature, func(sd *protocol.SignedData) {
-				sd.SignerInfos[0].SignatureAlgorithm.Algorithm = asn1.ObjectIdentifier{1, 2, 3}
-			}),
-		} {
-			ret := verify(pool, committer, "user2@example.com", sig, payload)
-			assert.Equal(t, "gpg.error.extract_sign", ret.Reason, name)
-			assert.False(t, ret.Warning, name)
-		}
-	})
+		change(signedData)
+		der, err := signedData.ContentInfoDER()
+		require.NoError(t, err)
+		return withSignature(der)
+	}
+
+	for name, tc := range map[string]struct {
+		change  func(*input)
+		reason  string
+		warning bool
+	}{
+		"Disabled":           {func(in *input) { in.trust = nil }, asymkey_model.X509VerificationDisabled, false},
+		"NoCommitterAccount": {func(in *input) { in.committer = &user_model.User{} }, "gpg.error.no_committer_account", false},
+		"EmailMismatch":      {func(in *input) { in.email = "user2-other@example.com" }, asymkey_model.X509EmailMismatch, false},
+		"UntrustedCA":        {func(in *input) { in.trust = otherTrust }, asymkey_model.X509UntrustedCertificate, false},
+		"Revoked":            {func(in *input) { in.trust = revokedTrust }, asymkey_model.X509UntrustedCertificate, false},
+		"SignedBeforeCommit": {func(in *input) { in.committed = time.Now().Add(time.Hour) }, asymkey_model.X509UntrustedCertificate, false},
+		"ExtKeyUsage":        {withSignature(signTestX509(t, payload, serverAuth, serverAuthKey)), asymkey_model.X509UntrustedCertificate, false},
+		"KeyUsage":           {withSignature(signTestX509(t, payload, keyAgreement, keyAgreementKey)), asymkey_model.X509UntrustedCertificate, false},
+		"TamperedPayload":    {func(in *input) { in.payload = tampered }, asymkey_model.X509BadSignature, true},
+		"TamperedDigest": {func(in *input) {
+			digest, tamperedDigest := sha256.Sum256([]byte(payload)), sha256.Sum256([]byte(tampered))
+			der := bytes.Replace(signature, digest[:], tamperedDigest[:], 1)
+			require.NotEqual(t, signature, der)
+			in.payload, in.signature = tampered, der
+		}, asymkey_model.X509BadSignature, true},
+		"Truncated":   {withSignature([]byte{0x30}), "gpg.error.extract_sign", false},
+		"TooLarge":    {withSignature(append(signature, make([]byte, maxX509SignatureLength)...)), "gpg.error.extract_sign", false},
+		"Attached":    {withSignature(attached), "gpg.error.extract_sign", false},
+		"ContentType": {withSignedData(func(sd *protocol.SignedData) { sd.EncapContentInfo.EContentType = asn1.ObjectIdentifier{1, 2, 3} }), "gpg.error.extract_sign", false},
+		"UnknownAlgorithm": {withSignedData(func(sd *protocol.SignedData) {
+			sd.SignerInfos[0].SignatureAlgorithm.Algorithm = asn1.ObjectIdentifier{1, 2, 3}
+		}), "gpg.error.extract_sign", false},
+		"TooManyCertificates": {withSignedData(func(sd *protocol.SignedData) {
+			sd.Certificates = slices.Repeat(sd.Certificates, maxX509SignatureCertificates+1)
+		}), "gpg.error.extract_sign", false},
+	} {
+		ret := verify(tc.change)
+		assert.False(t, ret.Verified, name)
+		assert.Equal(t, tc.reason, ret.Reason, name)
+		assert.Equal(t, tc.warning, ret.Warning, name)
+	}
 }
 
-// rewriteTestX509 changes a parsed signature and encodes it again
-func rewriteTestX509(t *testing.T, signature string, change func(*protocol.SignedData)) string {
-	block, _ := pem.Decode([]byte(signature))
-	contentInfo, err := protocol.ParseContentInfo(block.Bytes)
-	require.NoError(t, err)
-	signedData, err := contentInfo.SignedDataContent()
-	require.NoError(t, err)
-	change(signedData)
-	der, err := signedData.ContentInfoDER()
-	require.NoError(t, err)
-	return string(pem.EncodeToMemory(&pem.Block{Type: "SIGNED MESSAGE", Bytes: der}))
-}
-
-// newTestX509Cert creates a CA certificate if parent is nil, otherwise a leaf certificate issued by parent
-func newTestX509Cert(t *testing.T, parent *x509.Certificate, parentKey crypto.Signer, commonName string, keyUsage x509.KeyUsage, extKeyUsage []x509.ExtKeyUsage, emails ...string) (*x509.Certificate, crypto.Signer) {
+func newTestX509Cert(t *testing.T, parent *x509.Certificate, parentKey crypto.Signer, keyUsage x509.KeyUsage, extKeyUsage ...x509.ExtKeyUsage) (*x509.Certificate, crypto.Signer) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
-	template := &x509.Certificate{
-		SerialNumber:   big.NewInt(time.Now().UnixNano()),
-		Subject:        pkix.Name{CommonName: commonName, Organization: []string{"Gitea"}},
-		NotBefore:      time.Now().Add(-time.Hour),
-		NotAfter:       time.Now().Add(time.Hour),
-		KeyUsage:       keyUsage,
-		ExtKeyUsage:    extKeyUsage,
-		EmailAddresses: emails,
-	}
+	template := &x509.Certificate{NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), KeyUsage: keyUsage, ExtKeyUsage: extKeyUsage, EmailAddresses: []string{"user2@example.com"}}
 	if parent == nil {
-		template.IsCA, template.BasicConstraintsValid, template.KeyUsage = true, true, x509.KeyUsageCertSign
+		template.Subject = pkix.Name{CommonName: "test", Organization: []string{"Gitea"}}
+		template.IsCA, template.BasicConstraintsValid, template.KeyUsage = true, true, x509.KeyUsageCertSign|x509.KeyUsageCRLSign
 		parent, parentKey = template, key
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, parent, key.Public(), parentKey)
@@ -396,8 +350,8 @@ func newTestX509Cert(t *testing.T, parent *x509.Certificate, parentKey crypto.Si
 	return cert, key
 }
 
-func signTestX509(t *testing.T, payload string, cert *x509.Certificate, key crypto.Signer) string {
+func signTestX509(t *testing.T, payload string, cert *x509.Certificate, key crypto.Signer) []byte {
 	der, err := cms.SignDetached([]byte(payload), []*x509.Certificate{cert}, key)
 	require.NoError(t, err)
-	return string(pem.EncodeToMemory(&pem.Block{Type: "SIGNED MESSAGE", Bytes: der}))
+	return der
 }
