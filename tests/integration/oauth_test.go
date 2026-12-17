@@ -909,7 +909,8 @@ func testRefreshTokenInvalidation(t *testing.T) {
 	// test with invalidation
 	setting.OAuth2.InvalidateRefreshTokens = true
 	req.Body = io.NopCloser(bytes.NewReader(bs))
-	MakeRequest(t, req, http.StatusOK)
+	active := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &response{})
+	assert.NotEmpty(t, active.RefreshToken)
 
 	// repeat request should fail
 	req.Body = io.NopCloser(bytes.NewReader(bs))
@@ -919,7 +920,7 @@ func testRefreshTokenInvalidation(t *testing.T) {
 	assert.Equal(t, "unauthorized_client", string(parsedError.ErrorCode))
 	assert.Equal(t, "token was already used", parsedError.ErrorDescription)
 
-	req = NewRequestWithValues(t, "POST", "/login/oauth/introspect", map[string]string{"token": parsed.RefreshToken}).
+	req = NewRequestWithValues(t, "POST", "/login/oauth/introspect", map[string]string{"token": active.RefreshToken}).
 		AddBasicAuth("da7da3ba-9a13-4167-856f-3899de0b0138", "4MK8Na6R55smdCY0WuCCumZ6hjRPnGY5saWVRHHjJiA=")
 	assert.JSONEq(t, `{"active":false}`, MakeRequest(t, req, http.StatusOK).Body.String())
 }

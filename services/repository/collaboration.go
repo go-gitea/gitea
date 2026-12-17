@@ -20,6 +20,21 @@ import (
 	"xorm.io/builder"
 )
 
+func GetUserForCollaboration(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, name string) (*user_model.User, bool, error) {
+	user, err := user_model.GetUserByName(ctx, name)
+	if err != nil {
+		return nil, false, err
+	}
+	isCollaborator, err := repo_model.IsCollaborator(ctx, repo.ID, user.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	if !isCollaborator && user.ID != repo.OwnerID && !user_model.IsUserVisibleToViewer(ctx, user, doer) {
+		return nil, false, user_model.ErrUserNotExist{Name: name}
+	}
+	return user, isCollaborator, nil
+}
+
 func AddOrUpdateCollaborator(ctx context.Context, repo *repo_model.Repository, u *user_model.User, mode perm.AccessMode) error {
 	// Only allow valid access modes, read, write and admin
 	// Keep in mind: do not allow "owner" here: because "admin" user can update collaborators but not make dangerous operations.

@@ -154,13 +154,19 @@ type SearchCommitsOptions struct {
 	All                 bool
 }
 
+const maxSearchCommitsTerms = 64
+
 // NewSearchCommitsOptions construct a SearchCommitsOption from a space-delimited search string
 func NewSearchCommitsOptions(searchString string, forAllRefs bool) SearchCommitsOptions {
 	var keywords, authors, committers []string
 	var after, before string
 
+	termCount := 0
 	fields := strings.FieldsSeq(searchString)
 	for k := range fields {
+		if termCount++; termCount > maxSearchCommitsTerms {
+			break
+		}
 		switch {
 		case strings.HasPrefix(k, "author:"):
 			authors = append(authors, strings.TrimPrefix(k, "author:"))
@@ -188,11 +194,6 @@ func NewSearchCommitsOptions(searchString string, forAllRefs bool) SearchCommits
 // SearchCommits returns the commits match the keyword before current revision
 func (c *Commit) SearchCommits(ctx context.Context, gitRepo *Repository, opts SearchCommitsOptions) ([]*Commit, error) {
 	return gitRepo.searchCommits(ctx, c.ID, opts)
-}
-
-// GetFilesChangedSinceCommit get all changed file names between pastCommit to current revision
-func (c *Commit) GetFilesChangedSinceCommit(ctx context.Context, gitRepo *Repository, pastCommit string) ([]string, error) {
-	return gitRepo.GetFilesChangedBetween(ctx, pastCommit, c.ID.String())
 }
 
 // FileChangedSinceCommit Returns true if the file given has changed since the past commit

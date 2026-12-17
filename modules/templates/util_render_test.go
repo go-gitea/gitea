@@ -94,6 +94,10 @@ func TestRenderRepoComment(t *testing.T) {
 				assert.Equalf(t, template.HTML("second line"), ut.RenderCommitBody(tt.msg, mockRepo), "RenderCommitBody(%v, %v)", tt.msg, nil)
 			})
 		}
+		longBody := strings.Repeat("界", (CommitMessageBodyDisplayLimit-len("…"))/len("界"))
+		assert.EqualValues(t, longBody+"…", ut.RenderCommitBody("subject\n"+longBody+"界界", mockRepo))
+		prefix := strings.Repeat("a", 4088)
+		assert.EqualValues(t, prefix+"…", ut.RenderCommitFoldedBody("subject\n"+prefix+" #40795 follow-up", mockRepo))
 
 		expected := `/just/a/path.bin
 <a href="https://example.com/file.bin">https://example.com/file.bin</a>
@@ -118,13 +122,19 @@ com 88fc37a3c0a4dda553bdcfc80c178a58247f42fb mit
 	})
 
 	t.Run("RenderCommitMessage", func(t *testing.T) {
+		ut := newTestRenderUtils(t)
 		expected := `space <a href="/mention-user" data-markdown-generated-content="" class="user-mention">@mention-user</a>`
-		assert.EqualValues(t, expected, newTestRenderUtils(t).RenderCommitMessage(testInput(), mockRepo))
+		assert.EqualValues(t, expected, ut.RenderCommitMessage(testInput(), mockRepo))
+		assert.EqualValues(t, strings.Repeat("界", 248)+"…", ut.RenderCommitMessage(strings.Repeat("界", 251)+"\nbody", mockRepo))
+		assert.Equal(t, "?", ut.CommitDisplayTitle(strings.Repeat("\xe0", 600)))
 	})
 
 	t.Run("RenderCommitMessageLinkSubject", func(t *testing.T) {
+		ut := newTestRenderUtils(t)
 		expected := `<span class="title-full-link-hover"><a href="https://example.com/link" class="muted title-full-link">space </a><a href="/mention-user" data-markdown-generated-content="" class="user-mention">@mention-user</a></span>`
-		assert.EqualValues(t, expected, newTestRenderUtils(t).RenderCommitMessageLinkSubject(testInput(), "https://example.com/link", mockRepo))
+		assert.EqualValues(t, expected, ut.RenderCommitMessageLinkSubject(testInput(), "https://example.com/link", mockRepo))
+		prefix := strings.Repeat("界", 246)
+		assert.Contains(t, ut.RenderCommitMessageLinkSubject(prefix+" #40795 follow-up", "/commit", mockRepo), prefix+"…")
 	})
 
 	t.Run("RenderCommitMessageLinkSubjectURLOnly", func(t *testing.T) {
@@ -277,8 +287,8 @@ func TestRenderPackageMarkdown(t *testing.T) {
 		assert.Equal(t, expected, strings.TrimSpace(string(rendered)))
 	})
 
-	t.Run("LinkedRepoWithEmptyDirectory", func(t *testing.T) {
-		rendered := ut.RenderPackageMarkdown("[docs](docs/getting-started.md)", mockRepo, "")
+	t.Run("OversizedDirectory", func(t *testing.T) {
+		rendered := ut.RenderPackageMarkdown("[docs](docs/getting-started.md)", mockRepo, strings.Repeat("é", 128))
 		expected := `<div class="markup markdown"><p><a href="/user13/repo11/src/branch/main/docs/getting-started.md" rel="nofollow">docs</a></p>
 </div>`
 		assert.Equal(t, expected, strings.TrimSpace(string(rendered)))
@@ -289,6 +299,10 @@ func TestRenderPackageMarkdown(t *testing.T) {
 		expected := `<div class="markup markdown"><p><a href="/docs/getting-started.md" rel="nofollow">docs</a></p>
 </div>`
 		assert.Equal(t, expected, strings.TrimSpace(string(rendered)))
+	})
+
+	t.Run("Truncated", func(t *testing.T) {
+		assert.NotContains(t, string(ut.RenderPackageMarkdown(strings.Repeat("a", 1024*1024)+"tail", nil)), "tail")
 	})
 }
 
