@@ -13,6 +13,8 @@ import (
 	"gitea.dev/models/db"
 	packages_model "gitea.dev/models/packages"
 	"gitea.dev/modules/httplib"
+	"gitea.dev/modules/json"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	packages_module "gitea.dev/modules/packages"
 	composer_module "gitea.dev/modules/packages/composer"
@@ -22,6 +24,19 @@ import (
 	"gitea.dev/services/convert"
 	packages_service "gitea.dev/services/packages"
 )
+
+func writeDeterministicJSON(ctx *context.Context, status int, obj any) {
+	body, err := json.MarshalDeterministic(obj)
+	if err != nil {
+		apiError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+	ctx.Resp.Header().Set("Content-Type", "application/json;charset=utf-8")
+	ctx.Resp.WriteHeader(status)
+	if _, err := ctx.Resp.Write(body); err != nil {
+		log.Error("Render JSON failed: %v", err)
+	}
+}
 
 func apiError(ctx *context.Context, status int, obj any) {
 	message := helper.ProcessErrorForUser(ctx, status, obj)
@@ -42,7 +57,7 @@ func apiError(ctx *context.Context, status int, obj any) {
 func ServiceIndex(ctx *context.Context) {
 	resp := createServiceIndexResponse(httplib.GuessCurrentAppURL(ctx) + "api/packages/" + ctx.Package.Owner.Name + "/composer")
 
-	ctx.JSON(http.StatusOK, resp)
+	writeDeterministicJSON(ctx, http.StatusOK, resp)
 }
 
 // SearchPackages searches packages, only "q" is supported
@@ -101,7 +116,7 @@ func SearchPackages(ctx *context.Context) {
 
 	resp := createSearchResultResponse(total, pds, nextLink)
 
-	ctx.JSON(http.StatusOK, resp)
+	writeDeterministicJSON(ctx, http.StatusOK, resp)
 }
 
 // EnumeratePackages lists all package names
@@ -151,7 +166,7 @@ func PackageMetadata(ctx *context.Context) {
 		pds,
 	)
 
-	ctx.JSON(http.StatusOK, resp)
+	writeDeterministicJSON(ctx, http.StatusOK, resp)
 }
 
 // DownloadPackageFile serves the content of a package
