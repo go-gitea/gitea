@@ -194,6 +194,7 @@ func UploadArtifactFile(ctx context.Context, art *pull_model.Artifact, doer *use
 	if !isValidArtifactFileName(name) {
 		return nil, util.ErrorWrap(util.ErrUnprocessableContent, "invalid file name %q", name)
 	}
+	// an upload racing a delete of the artifact can leave an orphan, which the doctor's orphaned attachments check removes, like for release assets
 	attach, err := attachment_service.UploadAttachmentForPullArtifact(ctx, file, &repo_model.Attachment{
 		Name:           name,
 		UploaderID:     doer.ID,
