@@ -84,6 +84,7 @@ import octiconTable from '../../public/assets/img/svg/octicon-table.svg';
 import octiconTag from '../../public/assets/img/svg/octicon-tag.svg';
 import octiconTrash from '../../public/assets/img/svg/octicon-trash.svg';
 import octiconTriangleDown from '../../public/assets/img/svg/octicon-triangle-down.svg';
+import octiconUnfold from '../../public/assets/img/svg/octicon-unfold.svg';
 import octiconX from '../../public/assets/img/svg/octicon-x.svg';
 import octiconXCircle from '../../public/assets/img/svg/octicon-x-circle.svg';
 import octiconXCircleFill from '../../public/assets/img/svg/octicon-x-circle-fill.svg';
@@ -175,6 +176,7 @@ const svgs = {
   'octicon-tag': octiconTag,
   'octicon-trash': octiconTrash,
   'octicon-triangle-down': octiconTriangleDown,
+  'octicon-unfold': octiconUnfold,
   'octicon-x': octiconX,
   'octicon-x-circle': octiconXCircle,
   'octicon-x-circle-fill': octiconXCircleFill,

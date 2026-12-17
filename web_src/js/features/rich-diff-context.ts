@@ -1,6 +1,9 @@
-import {hideElem, showElem} from '../utils/dom.ts';
+import {svg} from '../svg.ts';
+import {createElementFromHTML, hideElem, showElem} from '../utils/dom.ts';
+import {html, htmlRaw} from '../utils/html.ts';
 
 const inlineChange = '.rich-diff-added, .rich-diff-removed, .rich-diff-changed';
+const bulkyBlock = 'table, ul, ol, pre, blockquote';
 
 function keepListNumbers(list: HTMLOListElement) {
   const items = list.querySelectorAll<HTMLLIElement>(':scope > li:not(.rich-diff-removed)');
@@ -23,7 +26,7 @@ function foldContext(parent: Element, changed: (element: Element) => boolean, la
     if (edits[i]) {
       if (sectionHeading !== -1) visible[sectionHeading] = true;
     } else if (!heading && (edits[i - 1] || edits[i + 1])) {
-      visible[i] = !child.matches('table, ul, ol, pre, blockquote');
+      visible[i] = !child.matches(bulkyBlock);
     }
   }
   if (visible.every(Boolean)) return;
@@ -37,12 +40,11 @@ function foldContext(parent: Element, changed: (element: Element) => boolean, la
     let end = start + 1;
     while (end < children.length && !visible[end]) end++;
     const hidden = children.slice(start, end);
+    start = end;
     const first = hidden[0];
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'ui mini basic button';
-    button.textContent = label;
-    let marker: Element = button;
+    if (hidden.length === 1 && !first.matches(bulkyBlock)) continue; // the expander would take as much space
+    const button = createElementFromHTML(html`<button type="button" class="rich-diff-expander" data-tooltip-content="${label}">${htmlRaw(svg('octicon-unfold'))}</button>`);
+    let marker = button;
     if (first instanceof HTMLTableRowElement) {
       const row = document.createElement('tr');
       const cell = row.insertCell();
@@ -60,11 +62,14 @@ function foldContext(parent: Element, changed: (element: Element) => boolean, la
       showElem(hidden);
       marker.remove();
     });
-    start = end;
   }
 }
 
 export function initRichDiffContext(root: HTMLElement) {
+  if (!root.querySelector(':scope > .rich-diff-block')) {
+    root.replaceWith(createElementFromHTML(html`<div class="tw-p-3">${root.getAttribute('data-no-changes-label')!}</div>`));
+    return;
+  }
   const label = root.getAttribute('data-expand-label')!;
   const hasEdit = (el: Element) => el.matches(inlineChange) || Boolean(el.querySelector(inlineChange));
   for (const group of root.querySelectorAll('.rich-diff-block-changed :is(tbody, ul, ol)')) {
