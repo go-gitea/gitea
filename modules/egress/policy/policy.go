@@ -134,6 +134,17 @@ func ProxyDialAddr(u *url.URL) string {
 
 func (p *Policy) checkAddr(host string, ip netip.AddrPort) error {
 	host = normalizeHost(host) // one canonical form for the lists and every denial message
+	addr := ip.Addr()
+	if addr.Zone() != "" {
+		// Prefix floors and the NAT64 decode never match zoned addresses, and a
+		// zone only selects the interface for link-local dials: strip it for
+		// classification. Zoned link-local stays hard-denied either way —
+		// allow rules can not scope a zone to one interface.
+		if addr.IsLinkLocalUnicast() {
+			return fmt.Errorf("%w: %s can not call reserved addresses, deny '%s'", ErrDenied, p.usage, renderTarget(host, ip))
+		}
+		ip = netip.AddrPortFrom(addr.WithZone(""), ip.Port())
+	}
 	ip = netip.AddrPortFrom(unmap(ip.Addr()), ip.Port())
 	class := classifyAddr(ip.Addr())
 	if class == classReserved {

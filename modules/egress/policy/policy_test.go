@@ -133,8 +133,14 @@ func TestDenialMessages(t *testing.T) {
 		{
 			name:   "reserved address",
 			policy: NewPolicy("migrations", Lax),
+			ip:     "224.0.0.1",
+			want:   "denied by egress policy: migrations can not call reserved addresses, deny '224.0.0.1:80'",
+		},
+		{
+			name:   "deprecated 6to4 anycast is restricted, not reserved",
+			policy: NewPolicy("migrations", Lax),
 			ip:     "192.88.99.1",
-			want:   "denied by egress policy: migrations can not call reserved addresses, deny '192.88.99.1:80'",
+			want:   "denied by egress policy: migrations needs an explicit IP allow entry (a restricted address, allow it with an explicit CIDR), deny '192.88.99.1:80': not covered: no DOMAINS or CIDRS entry matches 192.88.99.1:80",
 		},
 		{
 			name:   "name-only match on a private address",
@@ -270,8 +276,27 @@ func TestCheckHostIPLiteralAndPort(t *testing.T) {
 // through and the dial-time check re-classifies the resolved address
 func TestClassifyAddr(t *testing.T) {
 	assert.Equal(t, classPublic, classifyAddr(netip.Addr{}))
-	assert.Equal(t, classReserved, classifyAddr(netip.MustParseAddr("fe80::1%eth0")), "a zoned address is never dialable")
-	assert.Equal(t, classRestricted, classifyAddr(netip.MustParseAddr("fe80::1")), "unzoned link-local stays allow-listable")
+	assert.Equal(t, classRestricted, classifyAddr(netip.MustParseAddr("fe80::1")), "link-local stays allow-listable")
+	assert.Equal(t, classPublic, classifyAddr(netip.MustParseAddr("2001:4860:4860::8888")))
+	assert.Equal(t, classReserved, classifyAddr(netip.MustParseAddr("ff02::1")), "multicast floor")
+	assert.Equal(t, classReserved, classifyAddr(netip.MustParseAddr("2001::1")), "the Teredo floor wins over the 2001::/23 restricted range")
+	assert.Equal(t, classRestricted, classifyAddr(netip.MustParseAddr("192.88.99.1")), "the deprecated 6to4 anycast range is restricted")
+}
+
+// zones are stripped in checkAddr before classification — prefix floors and
+// the NAT64 decode never match zoned addresses — and only zoned link-local
+// stays hard-denied
+func TestCheckAddrZone(t *testing.T) {
+	lax := NewPolicy("test", Lax)
+	denied := func(ip string) error { return lax.checkAddr("", netip.MustParseAddrPort(ip)) }
+	assert.ErrorIs(t, denied("[fe80::1%eth0]:80"), ErrDenied, "zoned link-local is hard-denied")
+	assert.ErrorContains(t, denied("[fe80::1%eth0]:80"), "reserved")
+	assert.NoError(t, denied("[2001:4860:4860::8888%eth0]:80"), "zoned public passes in lax like unzoned")
+	assert.ErrorIs(t, denied("[fc00::1%eth0]:80"), ErrDenied, "zoned ULA is restricted like unzoned")
+	assert.ErrorIs(t, denied("[ff02::1%eth0]:80"), ErrDenied, "zoned multicast still hits the ff00::/8 floor")
+	assert.ErrorIs(t, denied("[2001::1%eth0]:80"), ErrDenied, "zoned Teredo still hits the 2001::/32 floor")
+	assert.ErrorIs(t, denied("[64:ff9b::7f00:1%eth0]:80"), ErrDenied, "zoned NAT64 decodes like unzoned: the embedded loopback is restricted, denied in lax")
+	assert.ErrorIs(t, NewPolicy("test", Strict).checkAddr("", netip.MustParseAddrPort("[2001:4860:4860::8888%eth0]:80")), ErrDenied, "strict still requires an allow entry for zoned public")
 }
 
 func TestRestrictedHint(t *testing.T) {
@@ -279,6 +304,7 @@ func TestRestrictedHint(t *testing.T) {
 	assert.Equal(t, "a private address, allow it with CIDRS = private", restrictedHint(netip.MustParseAddr("10.0.0.1")))
 	assert.Equal(t, "a private address, allow it with CIDRS = private", restrictedHint(netip.MustParseAddr("100.64.0.1")), "CGNAT maps to the private alias")
 	assert.Equal(t, "a link-local address, allow it with an explicit CIDR", restrictedHint(netip.MustParseAddr("169.254.1.1")))
+	assert.Equal(t, "an IPv6 link-local address, always denied: dialing it needs a zone and zoned addresses are not allow-listable", restrictedHint(netip.MustParseAddr("fe80::1")))
 	assert.Equal(t, "a restricted address, allow it with an explicit CIDR", restrictedHint(netip.MustParseAddr("192.0.2.1")))
 }
 

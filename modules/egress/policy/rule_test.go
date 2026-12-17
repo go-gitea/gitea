@@ -176,9 +176,10 @@ func TestRuleString(t *testing.T) {
 func TestAllReserved(t *testing.T) {
 	assert.False(t, AllReserved(nil))
 	assert.True(t, AllReserved([]netip.Prefix{netip.MustParsePrefix("168.63.129.16/32")}))
-	assert.True(t, AllReserved([]netip.Prefix{netip.MustParsePrefix("192.88.99.0/24"), netip.MustParsePrefix("240.0.0.0/4")}))
+	assert.True(t, AllReserved([]netip.Prefix{netip.MustParsePrefix("168.63.129.16/32"), netip.MustParsePrefix("240.0.0.0/4")}))
 	assert.False(t, AllReserved([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}), "private is restricted, not reserved")
-	assert.False(t, AllReserved([]netip.Prefix{netip.MustParsePrefix("192.88.99.0/24"), netip.MustParsePrefix("10.0.0.0/8")}), "one prefix outside the floor")
+	assert.False(t, AllReserved([]netip.Prefix{netip.MustParsePrefix("192.88.99.0/24")}), "the deprecated 6to4 anycast range is restricted since it moved out of the floor")
+	assert.False(t, AllReserved([]netip.Prefix{netip.MustParsePrefix("168.63.129.16/32"), netip.MustParsePrefix("10.0.0.0/8")}), "one prefix outside the floor")
 }
 
 func TestMissSentinels(t *testing.T) {

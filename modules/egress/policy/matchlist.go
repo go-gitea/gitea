@@ -207,13 +207,12 @@ var reservedRanges = func() (ranges []netip.Prefix) {
 	for _, cidr := range []string{
 		"0.0.0.0/8",        // "this network"
 		"168.63.129.16/32", // Azure WireServer
-		"192.88.99.0/24",   // 6to4 relay anycast
 		"224.0.0.0/4",      // multicast
 		"240.0.0.0/4",      // reserved, incl. limited broadcast
 		"::/96",            // IPv4-compatible, embeds IPv4
 		"::ffff:0:0:0/96",  // IPv4-translated, embeds IPv4; unreachable via classifyAddr (unmap decodes 4in6 first), kept for AllReserved
 		"64:ff9b::/96",     // wkp NAT64, same: unmap decodes it first
-		"64:ff9b:1::/48",   // local-use NAT64
+		"64:ff9b:1::/48",   // local-use NAT64 (RFC 8215): embedded v4 not decodable here, so hard-denied — such networks can not reach IPv4 through this prefix, even allowed
 		"2001::/32",        // Teredo, embeds IPv4
 		"2002::/16",        // 6to4, embeds IPv4
 		"ff00::/8",         // multicast
@@ -230,6 +229,7 @@ var restrictedRanges = func() (ranges []netip.Prefix) {
 		"192.0.2.0/24",      // TEST-NET-1
 		"192.31.196.0/24",   // AS112
 		"192.52.193.0/24",   // AMT
+		"192.88.99.0/24",    // 6to4 relay anycast, deprecated (RFC 7526); allow-able, it embeds nothing
 		"192.175.48.0/24",   // AS112
 		"198.18.0.0/15",     // benchmarking
 		"198.51.100.0/24",   // TEST-NET-2
@@ -248,16 +248,17 @@ var restrictedRanges = func() (ranges []netip.Prefix) {
 	return ranges
 }()
 
-// classifyAddr reports the class of a canonical address. An unresolved host
-// name (invalid address) is classPublic: lax lets it through here and the
-// dial-time check re-classifies the resolved address, strict requires a name
-// match in the allow list.
+// classifyAddr reports the class of a canonical address: unmapped and without
+// a zone, checkAddr strips both before calling (prefix floors never match
+// zoned addresses). An unresolved host name (invalid address) is classPublic:
+// lax lets it through here and the dial-time check re-classifies the resolved
+// address, strict requires a name match in the allow list.
 func classifyAddr(ip netip.Addr) addrClass {
 	if !ip.IsValid() {
 		return classPublic
 	}
 	switch {
-	case ip.Zone() != "" || !ip.IsLoopback() && inRange(reservedRanges, ip): // loopback stays allow-listable, "::/96" would otherwise reserve ::1
+	case !ip.IsLoopback() && inRange(reservedRanges, ip): // loopback stays allow-listable, "::/96" would otherwise reserve ::1
 		return classReserved
 	case ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || cgnatRange.Contains(ip) || inRange(restrictedRanges, ip):
 		return classRestricted
@@ -278,8 +279,10 @@ func restrictedHint(ip netip.Addr) string {
 		return "a loopback address, allow it with CIDRS = " + AliasLoopback
 	case ip.IsPrivate() || cgnatRange.Contains(ip):
 		return "a private address, allow it with CIDRS = " + AliasPrivate
-	case ip.IsLinkLocalUnicast():
+	case ip.IsLinkLocalUnicast() && ip.Is4():
 		return "a link-local address, allow it with an explicit CIDR"
+	case ip.IsLinkLocalUnicast():
+		return "an IPv6 link-local address, always denied: dialing it needs a zone and zoned addresses are not allow-listable"
 	default:
 		return "a restricted address, allow it with an explicit CIDR" // TEST-NET & co, no alias covers them
 	}
