@@ -854,6 +854,9 @@ func handleSettingsPostTransfer(ctx *context.Context) {
 			ctx.JSONError(ctx.Tr("form.enterred_invalid_owner_name"))
 			return
 		}
+	} else if !user_model.IsUserVisibleToViewer(ctx, newOwner, ctx.Doer) {
+		ctx.JSONError(ctx.Tr("form.enterred_invalid_owner_name"))
+		return
 	}
 
 	// Close the GitRepo if open
