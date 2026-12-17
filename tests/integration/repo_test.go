@@ -269,7 +269,9 @@ func testViewFileInRepo(t *testing.T) {
 	defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 100)()
 	for _, link := range []string{"/user2/repo1/src/branch/links/README.md", "/user2/repo1/src/branch/links"} {
 		resp = session.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK)
-		AssertHTMLElement(t, NewHTMLParser(t, resp.Body), ".file-not-rendered-prompt", true)
+		htmlDoc = NewHTMLParser(t, resp.Body)
+		assert.Contains(t, htmlDoc.Find(".file-not-rendered-prompt").Text(), "The file is too large to be shown.")
+		AssertHTMLElement(t, htmlDoc, `a[href="/user2/repo1/_edit/links/README.md"]`, true)
 	}
 	session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/rich_diff?path=README.md&after=links"), http.StatusUnprocessableEntity)
 	session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/render/branch/links/model.stl"), http.StatusUnprocessableEntity)
