@@ -860,8 +860,6 @@ func checkPullMergeable(ctx *context.APIContext, pr *issues_model.PullRequest, c
 func writeMergeError(ctx *context.APIContext, err error) {
 	if pull_service.IsErrSHADoesNotMatch(err) {
 		ctx.APIError(http.StatusConflict, "head out of date")
-	} else if errInvalidStyle, ok := errors.AsType[pull_service.ErrInvalidMergeStyle](err); ok {
-		ctx.APIError(http.StatusMethodNotAllowed, fmt.Sprintf("%s is not an allowed merge style for this repository", errInvalidStyle.Style))
 	} else {
 		ctx.APIErrorAuto(err)
 	}
@@ -916,12 +914,7 @@ func MergePullRequest(ctx *context.APIContext) {
 	}
 
 	if form.Do == "" {
-		prUnit, err := ctx.Repo.Repository.GetUnit(ctx, unit.TypePullRequests)
-		if err != nil {
-			ctx.APIErrorInternal(err)
-			return
-		}
-		form.Do = string(util.IfZero(prUnit.PullRequestsConfig().DefaultMergeStyle, repo_model.MergeStyleMerge))
+		form.Do = string(util.IfZero(ctx.Repo.Repository.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig().DefaultMergeStyle, repo_model.MergeStyleMerge))
 	}
 
 	if ctx.IsSigned {
@@ -987,7 +980,7 @@ func MergePullRequest(ctx *context.APIContext) {
 	}
 
 	if form.MergeWhenChecksSucceed {
-		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), message, deleteBranchAfterMerge); err != nil {
+		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), form.HeadCommitID, message, deleteBranchAfterMerge); err != nil {
 			writeMergeError(ctx, err)
 		} else {
 			ctx.Status(http.StatusCreated)

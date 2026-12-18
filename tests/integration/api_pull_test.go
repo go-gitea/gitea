@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -296,10 +297,10 @@ func TestAPIMergePull(t *testing.T) {
 			return &prDTO
 		}
 
-		performMerge := func(t *testing.T, prIndex int64, params map[string]any, optExpectedStatus ...int) {
+		performMerge := func(t *testing.T, prIndex int64, params map[string]any, optExpectedStatus ...int) *httptest.ResponseRecorder {
 			req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", owner.Name, repo.Name, prIndex), params).AddTokenAuth(apiCtx.Token)
 			expectedStatus := util.OptionalArg(optExpectedStatus, http.StatusOK)
-			MakeRequest(t, req, expectedStatus)
+			return MakeRequest(t, req, expectedStatus)
 		}
 
 		t.Run("Normal", func(t *testing.T) {
@@ -349,37 +350,14 @@ func TestAPIMergePull(t *testing.T) {
 		})
 
 		t.Run("MergeStyleValidationAndDefault", func(t *testing.T) {
-			prUnit, err := repo.GetUnit(t.Context(), unit_model.TypePullRequests)
-			require.NoError(t, err)
-			origConfig := *prUnit.PullRequestsConfig()
-			defer func() {
-				require.NoError(t, repo_service.UpdateRepositoryUnits(t.Context(), repo, []repo_model.RepoUnit{{
-					RepoID: repo.ID,
-					Type:   unit_model.TypePullRequests,
-					Config: &origConfig,
-				}}, nil))
-			}()
+			prUnit := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: repo.ID, Type: unit_model.TypePullRequests})
+			prUnit.PullRequestsConfig().AllowMerge = false
+			prUnit.PullRequestsConfig().DefaultMergeStyle = repo_model.MergeStyleSquash
+			require.NoError(t, repo_model.UpdateRepoUnitConfig(t.Context(), prUnit))
 
-			cfg := prUnit.PullRequestsConfig()
-			cfg.AllowMerge = false
-			cfg.AllowSquash = true
-			cfg.DefaultMergeStyle = repo_model.MergeStyleSquash
-			require.NoError(t, repo_service.UpdateRepositoryUnits(t.Context(), repo, []repo_model.RepoUnit{{
-				RepoID: repo.ID,
-				Type:   unit_model.TypePullRequests,
-				Config: cfg,
-			}}, nil))
-
-			invalidStylePR := createTestBranchPR(t, "test-pull-auto-merge-invalid-style")
-			req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", owner.Name, repo.Name, invalidStylePR.Index), map[string]any{
-				"do":                        "merge",
-				"merge_when_checks_succeed": true,
-			}).AddTokenAuth(apiCtx.Token)
-			resp := MakeRequest(t, req, http.StatusMethodNotAllowed)
-			assert.Contains(t, resp.Body.String(), "merge is not an allowed merge style")
-
-			defaultStylePR := createTestBranchPR(t, "test-pull-default-merge-style")
-			performMerge(t, defaultStylePR.Index, map[string]any{"delete_branch_after_merge": false})
+			resp := performMerge(t, createTestBranchPR(t, "test-pull-invalid-style").Index, map[string]any{"do": "merge", "merge_when_checks_succeed": true}, http.StatusBadRequest)
+			assert.Equal(t, "You cannot use this merge option for this pull request.", DecodeJSON(t, resp, &api.APIError{}).Message)
+			performMerge(t, createTestBranchPR(t, "test-pull-default-style").Index, map[string]any{})
 		})
 	})
 }

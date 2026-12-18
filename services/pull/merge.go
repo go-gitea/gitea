@@ -198,7 +198,7 @@ func (err ErrInvalidMergeStyle) Error() string {
 }
 
 func (err ErrInvalidMergeStyle) Unwrap() error {
-	return util.ErrInvalidArgument
+	return util.ErrorWrapTranslatable(util.ErrInvalidArgument, "repo.pulls.invalid_merge_option")
 }
 
 func addTestPullRequestTaskAfterWebOperation(pr *issues_model.PullRequest, doer *user_model.User) {
