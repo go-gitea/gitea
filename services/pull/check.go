@@ -130,6 +130,30 @@ const (
 	MergeCheckTypeAuto                           // Auto Merge (Scheduled Merge) After Checks Succeed
 )
 
+func MergeableState(ctx context.Context, pr *issues_model.PullRequest) string {
+	if err := pr.LoadIssue(ctx); err != nil {
+		log.Error("MergeableState: LoadIssue: %v", err)
+		return "unknown"
+	}
+	switch {
+	case pr.Issue.IsClosed || pr.IsChecking() || pr.Status == issues_model.PullRequestStatusError:
+		return "unknown"
+	case pr.IsFilesConflicted() || pr.IsUnrelated():
+		return "dirty"
+	case pr.IsWorkInProgress(ctx) || !pr.IsStatusMergeable():
+		return "blocked"
+	}
+	err := CheckPullBranchProtections(ctx, pr, false)
+	if errors.Is(err, ErrNotReadyToMerge) {
+		return "blocked"
+	}
+	if err != nil {
+		log.Error("MergeableState: CheckPullBranchProtections: %v", err)
+		return "unknown"
+	}
+	return "clean"
+}
+
 // CheckPullMergeable check if the pull mergeable based on all conditions (branch protection, merge options, ...)
 // mergeStyle tailors the "require signed commits" prechecks:
 //   - fast-forward-only: no Gitea commit is produced, so Gitea's merge-signing check is skipped;
@@ -206,7 +230,7 @@ func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *acc
 			}
 		}
 
-		if err := checkSigningRequirements(ctx, pr, doer, mergeStyle); err != nil {
+		if err := checkSigningRequirements(ctx, pr, doer, mergeStyle, forceMerge); err != nil {
 			return err
 		}
 
@@ -228,13 +252,16 @@ func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *acc
 //   - fast-forward-only creates no Gitea commit, so Gitea's signing key is not used.
 //   - merge, rebase, rebase-merge and squash produce a Gitea-signed commit, so
 //     Gitea must be configured to sign it.
-func checkSigningRequirements(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, mergeStyle repo_model.MergeStyle) error {
+func checkSigningRequirements(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, mergeStyle repo_model.MergeStyle, forceMerge bool) error {
 	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
 	if err != nil {
 		return err
 	}
 	if pb == nil || !pb.RequireSignedCommits {
 		return nil
+	}
+	if MergesThroughQueue(ctx, pb, pr.BaseRepo, doer, forceMerge) {
+		mergeStyle = pb.MergeQueue.MergeMethod
 	}
 
 	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)

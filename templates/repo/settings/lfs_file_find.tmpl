@@ -14,8 +14,9 @@
 							</td>
 							<td class="message">
 								<span class="truncate">
-									<a href="{{$.RepoLink}}/commit/{{.SHA}}" title="{{$lfsItem.Summary}}">
-										{{$lfsItem.Summary | ctx.RenderUtils.RenderEmoji}}
+									{{$title := ctx.RenderUtils.CommitDisplayTitle $lfsItem.Summary}}
+									<a href="{{$.RepoLink}}/commit/{{.SHA}}" title="{{$title}}">
+										{{ctx.RenderUtils.RenderEmoji $title}}
 									</a>
 								</span>
 							</td>

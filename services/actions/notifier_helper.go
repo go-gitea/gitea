@@ -4,6 +4,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -68,6 +69,7 @@ type notifyInput struct {
 
 	// optional
 	Ref         git.RefName
+	CommitID    string // Ref may have moved on by the time a queued event is handled
 	Payload     api.Payloader
 	PullRequest *issues_model.PullRequest
 
@@ -95,6 +97,11 @@ func (input *notifyInput) WithDoer(doer *user_model.User) *notifyInput {
 
 func (input *notifyInput) WithRef(ref string) *notifyInput {
 	input.Ref = git.RefName(ref)
+	return input
+}
+
+func (input *notifyInput) WithCommitID(commitID string) *notifyInput {
+	input.CommitID = commitID
 	return input
 }
 
@@ -182,13 +189,7 @@ func notify(ctx context.Context, input *notifyInput) error {
 		ref = git.RefNameFromBranch(input.Repo.DefaultBranch)
 	}
 
-	commitID, err := gitRepo.GetRefCommitID(ctx, ref.String())
-	if err != nil {
-		return fmt.Errorf("gitRepo.GetRefCommitID: %w", err)
-	}
-
-	// Get the commit object for the ref
-	commit, err := gitRepo.GetCommit(ctx, commitID)
+	commit, err := gitRepo.GetCommit(ctx, cmp.Or(input.CommitID, ref.String()))
 	if err != nil {
 		return fmt.Errorf("gitRepo.GetCommit: %w", err)
 	}
@@ -196,12 +197,34 @@ func notify(ctx context.Context, input *notifyInput) error {
 	if skipWorkflows(ctx, input, commit) {
 		return nil
 	}
+	if shouldDetectSchedules {
+		tipCommitID, err := gitRepo.GetRefCommitID(ctx, ref.String())
+		shouldDetectSchedules = err == nil && tipCommitID == commit.ID.String() // a later push of the branch registers its schedules
+	}
 
+	pathFilter := actions_module.NewPathFilter()
+	defer func() {
+		if pathFilter.IsExhausted() {
+			log.Warn("repo %s with commit %s event %s: matching the changed files against the workflow path filters is too expensive, workflows may have run without applying them",
+				input.Repo.FullName(), commit.ID, input.Event)
+		}
+	}()
+
+	// a failure in the workflows of the repository must not keep the scoped workflows from running
+	return errors.Join(
+		notifyRepoWorkflows(ctx, input, gitRepo, ref, commit, shouldDetectSchedules, pathFilter),
+		detectAndHandleScopedWorkflows(ctx, input, ref, gitRepo, commit, pathFilter),
+	)
+}
+
+func notifyRepoWorkflows(ctx context.Context, input *notifyInput, gitRepo *git.Repository, ref git.RefName, commit *git.Commit, shouldDetectSchedules bool, pathFilter *actions_module.PathFilter) (err error) {
 	workflowCommit := commit
 	var baseCommit *git.Commit
 	if input.PullRequest != nil {
 		baseCommit, err = gitRepo.GetCommit(ctx, git.BranchPrefix+input.PullRequest.BaseBranch)
-		if err != nil {
+		if git.IsErrNotExist(err) {
+			return nil
+		} else if err != nil {
 			return fmt.Errorf("gitRepo.GetCommit: %w", err)
 		}
 		workflowCommit, err = preparePullRequestMerge(ctx, input, gitRepo, commit, baseCommit)
@@ -210,13 +233,22 @@ func notify(ctx context.Context, input *notifyInput) error {
 		}
 	}
 
-	var detectedWorkflows []*actions_module.DetectedWorkflow
-	var filteredWorkflows []*actions_module.DetectedWorkflow
 	actionsConfig := input.Repo.MustGetUnit(ctx, unit_model.TypeActions).ActionsConfig()
-	workflows, schedules, filtered, invalid, err := actions_module.DetectWorkflows(ctx, gitRepo, workflowCommit,
+	acceptWorkflow := func(isTarget bool) func(entryName string, evt *jobparser.Event) bool {
+		return func(entryName string, evt *jobparser.Event) bool {
+			if actionsConfig.IsWorkflowDisabled(entryName) {
+				log.Trace("repo %s has disable workflows %s", input.Repo.FullName(), entryName)
+				return false
+			}
+			return (evt.Name == actions_module.GithubEventPullRequestTarget) == isTarget
+		}
+	}
+	detectedWorkflows, schedules, filteredWorkflows, invalid, err := actions_module.DetectWorkflows(ctx, gitRepo, workflowCommit,
 		input.Event,
 		input.Payload,
 		shouldDetectSchedules,
+		acceptWorkflow(false),
+		pathFilter,
 	)
 	if err != nil {
 		return fmt.Errorf("DetectWorkflows: %w", err)
@@ -226,60 +258,24 @@ func notify(ctx context.Context, input *notifyInput) error {
 		input.Repo.FullName(),
 		workflowCommit.ID,
 		input.Event,
-		len(workflows),
+		len(detectedWorkflows),
 		len(schedules),
 	)
 
-	for _, wf := range workflows {
-		if actionsConfig.IsWorkflowDisabled(wf.EntryName) {
-			log.Trace("repo %s has disable workflows %s", input.Repo.FullName(), wf.EntryName)
-			continue
+	if input.PullRequest != nil && input.Event.IsPullRequest() {
+		// like GitHub, pull_request_target reads workflows from the default branch whatever the base
+		defaultCommit := baseCommit
+		if input.PullRequest.BaseBranch != input.Repo.DefaultBranch {
+			if defaultCommit, err = gitRepo.GetBranchCommit(ctx, input.Repo.DefaultBranch); err != nil {
+				return fmt.Errorf("notifyRepoWorkflows: %w", err)
+			}
 		}
-
-		if wf.TriggerEvent.Name != actions_module.GithubEventPullRequestTarget {
-			detectedWorkflows = append(detectedWorkflows, wf)
-		}
-	}
-
-	for _, wf := range filtered {
-		if actionsConfig.IsWorkflowDisabled(wf.EntryName) {
-			log.Trace("repo %s has disable workflows %s", input.Repo.FullName(), wf.EntryName)
-			continue
-		}
-
-		if wf.TriggerEvent.Name != actions_module.GithubEventPullRequestTarget {
-			filteredWorkflows = append(filteredWorkflows, wf)
-		}
-	}
-
-	if input.PullRequest != nil {
-		// detect pull_request_target workflows
-		baseWorkflows, _, baseFiltered, _, err := actions_module.DetectWorkflows(ctx, gitRepo, baseCommit, input.Event, input.Payload, false)
+		targetWorkflows, _, targetFiltered, _, err := actions_module.DetectWorkflows(ctx, gitRepo, defaultCommit, input.Event, input.Payload, false, acceptWorkflow(true), pathFilter)
 		if err != nil {
 			return fmt.Errorf("DetectWorkflows: %w", err)
 		}
-		if len(baseWorkflows) == 0 {
-			log.Trace("repo %s with commit %s couldn't find pull_request_target workflows", input.Repo.FullName(), baseCommit.ID)
-		} else {
-			for _, wf := range baseWorkflows {
-				if actionsConfig.IsWorkflowDisabled(wf.EntryName) {
-					log.Trace("repo %s has disable workflows %s", input.Repo.FullName(), wf.EntryName)
-					continue
-				}
-				if wf.TriggerEvent.Name == actions_module.GithubEventPullRequestTarget {
-					detectedWorkflows = append(detectedWorkflows, wf)
-				}
-			}
-		}
-		for _, wf := range baseFiltered {
-			if actionsConfig.IsWorkflowDisabled(wf.EntryName) {
-				log.Trace("repo %s has disable workflows %s", input.Repo.FullName(), wf.EntryName)
-				continue
-			}
-			if wf.TriggerEvent.Name == actions_module.GithubEventPullRequestTarget {
-				filteredWorkflows = append(filteredWorkflows, wf)
-			}
-		}
+		detectedWorkflows = append(detectedWorkflows, targetWorkflows...)
+		filteredWorkflows = append(filteredWorkflows, targetFiltered...)
 	}
 
 	if shouldDetectSchedules {
@@ -297,8 +293,7 @@ func notify(ctx context.Context, input *notifyInput) error {
 	}
 
 	handleFilteredWorkflows(ctx, input, filteredWorkflows)
-
-	return detectAndHandleScopedWorkflows(ctx, input, ref, gitRepo, commit)
+	return nil
 }
 
 // preparePullRequestMerge returns the commit to read workflows from, the test merge for open pull requests
@@ -319,9 +314,9 @@ func preparePullRequestMerge(ctx context.Context, input *notifyInput, gitRepo *g
 			return headCommit, err
 		}
 	}
-	mergeCommitID, err := pull_service.UpdateMergeRef(ctx, input.PullRequest, baseCommit.ID.String(), headCommit.ID.String())
+	mergeCommitID, err := pull_service.CreateTestMerge(ctx, input.PullRequest, baseCommit.ID.String(), headCommit.ID.String())
 	if err != nil {
-		log.Error("UpdateMergeRef for %-v: %v", input.PullRequest, err)
+		log.Error("create test merge for %-v: %v", input.PullRequest, err)
 	}
 	if mergeCommitID == "" {
 		return headCommit, nil
@@ -440,6 +435,7 @@ func buildApproveAndInsertRun(
 		Status:            actions_model.StatusWaiting,
 		WorkflowRepoID:    workflowRepoID,
 		WorkflowCommitSHA: dwf.SourceCommitSHA,
+		WorkflowRef:       util.Iif(!isScopedRun && dwf.TriggerEvent.Name == actions_module.GithubEventPullRequestTarget, git.BranchPrefix+input.Repo.DefaultBranch, ""),
 		IsScopedRun:       isScopedRun,
 	}
 
@@ -594,7 +590,7 @@ func ifNeedApprovalWith(
 	hasMergedPR func(context.Context, int64, int64) (bool, error),
 ) (bool, error) {
 	// 1. don't need approval if it's not a fork PR
-	// 2. don't need approval if the event is `pull_request_target` since the workflow will run in the context of base branch
+	// 2. don't need approval if the event is `pull_request_target` since the workflow will run in the context of the default branch
 	// 		see https://docs.github.com/en/actions/managing-workflow-runs/approving-workflow-runs-from-public-forks#about-workflow-runs-from-public-forks
 	if !run.IsForkPullRequest || run.TriggerEvent == actions_module.GithubEventPullRequestTarget {
 		return false, nil
@@ -618,7 +614,7 @@ func ifNeedApprovalWith(
 	// fork PR's run must not implicitly trust later fork PRs that replace the workflow.
 	if merged, err := hasMergedPR(ctx, repo.ID, user.ID); err != nil {
 		return false, fmt.Errorf("HasMergedPullRequestInRepo: %w", err)
-	} else if merged {
+	} else if merged && user.ID > 0 { // system users are shared, their merged pull requests can come from anyone
 		log.Trace("do not need approval because user %d has a merged pull request in repo %d", user.ID, repo.ID)
 		return false, nil
 	}
@@ -751,6 +747,7 @@ func detectAndHandleScopedWorkflows(
 	ref git.RefName,
 	consumerGitRepo *git.Repository,
 	consumerCommit *git.Commit,
+	pathFilter *actions_module.PathFilter,
 ) error {
 	// TODO: support workflow_run and schedule
 	if input.Event == webhook_module.HookEventWorkflowRun || input.Event == webhook_module.HookEventSchedule {
@@ -770,7 +767,6 @@ func detectAndHandleScopedWorkflows(
 		return err
 	}
 	isForkPullRequest := isForkPullRequestInput(input)
-	actionsConfig := input.Repo.MustGetUnit(ctx, unit_model.TypeActions).ActionsConfig()
 
 	// A filtered-out scoped workflow only posts a skipped status when its context is a required check.
 	requiredGlobs, err := getAllRequiredStatusContextGlobs(ctx, input.Repo)
@@ -785,6 +781,7 @@ func detectAndHandleScopedWorkflows(
 		seen.Add(source.SourceRepoID)
 	}
 	sourceRepoIDs := seen.Values()
+	slices.Sort(sourceRepoIDs) // stable order, because the sources share the path filter budget
 
 	sourceRepos, err := repo_model.GetRepositoriesMapByIDs(ctx, sourceRepoIDs)
 	if err != nil {
@@ -802,19 +799,13 @@ func detectAndHandleScopedWorkflows(
 			continue
 		}
 
-		detected, filtered, err := detectScopedWorkflowsForSource(ctx, input, consumerGitRepo, consumerCommit, sourceRepo)
+		detected, filtered, err := detectScopedWorkflowsForSource(ctx, input, consumerGitRepo, consumerCommit, sources, sourceRepo, pathFilter)
 		if err != nil {
 			log.Error("scoped workflows: source %d for consumer %s: %v", sourceRepoID, input.Repo.FullName(), err)
 			continue
 		}
 
 		for _, dwf := range detected {
-			// A consuming repo can opt out of a non-required scoped workflow.
-			// A required workflow (marked required at any effective level) can never be opted out.
-			if actions_model.ScopedWorkflowOptedOut(actionsConfig, sources, sourceRepo.ID, dwf.EntryName) {
-				continue
-			}
-
 			if err := buildApproveAndInsertRun(ctx, input, ref, consumerCommit, payload, isForkPullRequest, dwf, sourceRepo.ID, true); err != nil {
 				log.Error("scoped workflows: source %s workflow %s for consumer %s ref %s: %v", sourceRepo.FullName(), dwf.EntryName, input.Repo.FullName(), ref, err)
 				continue
@@ -825,9 +816,6 @@ func detectAndHandleScopedWorkflows(
 		if len(filtered) > 0 && len(requiredGlobs) > 0 {
 			scopedPrefix := actions_model.ScopedStatusContextPrefix(ctx, sourceRepo.ID)
 			for _, dwf := range filtered {
-				if actions_model.ScopedWorkflowOptedOut(actionsConfig, sources, sourceRepo.ID, dwf.EntryName) {
-					continue
-				}
 				if err := CreateSkippedCommitStatusForFilteredWorkflow(ctx, input.Repo, input.Event, dwf.TriggerEvent.Name, dwf.EntryName, dwf.Content, input.Payload, scopedPrefix, requiredGlobs); err != nil {
 					log.Error("scoped workflows: skipped commit status for source %s workflow %s: %v", sourceRepo.FullName(), dwf.EntryName, err)
 					continue
@@ -847,7 +835,9 @@ func detectScopedWorkflowsForSource(
 	input *notifyInput,
 	consumerGitRepo *git.Repository,
 	consumerCommit *git.Commit,
+	sources []*actions_model.ActionScopedWorkflowSource,
 	sourceRepo *repo_model.Repository,
+	pathFilter *actions_module.PathFilter,
 ) (detected, filtered []*actions_module.DetectedWorkflow, err error) {
 	// scoped workflow content is always taken from the source repo's default branch; the parse is cached per (source, default-branch SHA) and reused across consuming repos/events
 
@@ -855,6 +845,16 @@ func detectScopedWorkflowsForSource(
 	if err != nil {
 		return nil, nil, err
 	}
-	detected, filtered = actions_module.MatchScopedWorkflows(ctx, parsed, sourceCommitSHA, consumerGitRepo, consumerCommit, input.Event, input.Payload)
+
+	actionsConfig := input.Repo.MustGetUnit(ctx, unit_model.TypeActions).ActionsConfig()
+	enabled := make([]*actions_module.ParsedScopedWorkflow, 0, len(parsed)) // parsed is cached and must not be modified
+	for _, workflow := range parsed {
+		// A consuming repo can opt out of a non-required scoped workflow.
+		// A required workflow (marked required at any effective level) can never be opted out.
+		if !actions_model.ScopedWorkflowOptedOut(actionsConfig, sources, sourceRepo.ID, workflow.EntryName) {
+			enabled = append(enabled, workflow)
+		}
+	}
+	detected, filtered = actions_module.MatchScopedWorkflows(ctx, enabled, sourceCommitSHA, consumerGitRepo, consumerCommit, input.Event, input.Payload, pathFilter)
 	return detected, filtered, nil
 }

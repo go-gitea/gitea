@@ -22,7 +22,7 @@ import (
 	"gitea.dev/modules/util"
 )
 
-// thresholds and formulas follow Gitaly's housekeeping, the "gcAuto" ones are the defaults of "git gc --auto"
+// thresholds and formulas follow Gitaly's housekeeping
 const (
 	staleLockAge     = time.Hour
 	staleTempFileAge = 24 * time.Hour
@@ -30,8 +30,6 @@ const (
 	staleKeepAge     = 7 * 24 * time.Hour
 	fullRepackPeriod = 5 * 24 * time.Hour
 	looseObjectLimit = 1024
-	gcAutoLooseLimit = 6700
-	gcAutoPackLimit  = 50
 
 	fullRepackTimestampFile = ".gitea-full-repack-timestamp"
 )
@@ -55,11 +53,7 @@ func MaintainRepository(ctx context.Context, repo RepositoryFacade) (changed boo
 		timestampErr := os.WriteFile(filepath.Join(repoPath, fullRepackTimestampFile), nil, 0o644) // before "git gc" runs, so a failing one waits for the next period like in Gitaly
 		return true, errors.Join(timestampErr, run(gitcmd.NewCommand("gc").AddArguments(gcArgs...)))
 	}
-	if !DefaultFeatures().SupportGeometricRepack {
-		if stats.needsAutoGc() {
-			err = run(gitcmd.NewCommand("gc", "--auto").AddConfig("gc.autoDetach", "false").AddArguments(gcArgs...))
-		}
-	} else if stats.needsGeometricRepack() {
+	if stats.needsGeometricRepack() {
 		if err = run(gitcmd.NewCommand("repack", "-d", "-l", "--geometric=2", "--write-midx", "--no-write-bitmap-index")); err == nil {
 			err = run(gitcmd.NewCommand("commit-graph", "write", "--reachable", "--split"))
 		}
@@ -214,10 +208,6 @@ func readMultiPackIndexPackCount(path string) (int, error) {
 
 func (stats maintenanceStats) needsFullRepack() bool {
 	return (stats.collectablePacks > 1 || stats.looseObjects > looseObjectLimit) && time.Since(stats.lastFullRepack) > fullRepackPeriod
-}
-
-func (stats maintenanceStats) needsAutoGc() bool {
-	return stats.looseObjects > gcAutoLooseLimit || stats.collectablePacks > gcAutoPackLimit
 }
 
 func (stats maintenanceStats) needsGeometricRepack() bool {

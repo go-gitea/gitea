@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"gitea.dev/modules/git/gitcmd"
-	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
@@ -68,7 +67,6 @@ func TestRemoveStaleFiles(t *testing.T) {
 }
 
 func TestMaintainRepository(t *testing.T) {
-	defer test.MockVariableValue(&DefaultFeatures().SupportGeometricRepack, true)()
 	repoPath := t.TempDir()
 	repo := mockRepository(repoPath)
 	require.NoError(t, InitRepository(t.Context(), repo, "sha1", ""))
@@ -125,8 +123,5 @@ func TestMaintenanceStatsThresholds(t *testing.T) {
 	assert.False(t, maintenanceStats{collectablePacks: 1}.needsFullRepack())
 	assert.True(t, maintenanceStats{collectablePacks: 2}.needsFullRepack())
 	assert.False(t, maintenanceStats{collectablePacks: 2, lastFullRepack: time.Now()}.needsFullRepack())
-	assert.False(t, maintenanceStats{collectablePacks: 50, looseObjects: 6656}.needsAutoGc())
-	assert.True(t, maintenanceStats{collectablePacks: 51}.needsAutoGc())
-	assert.True(t, maintenanceStats{looseObjects: 6912}.needsAutoGc())
 	assert.True(t, maintenanceStats{looseObjects: 1280}.needsFullRepack())
 }

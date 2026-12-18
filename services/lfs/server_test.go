@@ -4,17 +4,25 @@
 package lfs
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	deploykey_model "gitea.dev/models/deploykey"
+	git_model "gitea.dev/models/git"
 	perm_model "gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/services/context"
 	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
@@ -52,13 +60,13 @@ func TestAuthenticate(t *testing.T) {
 	t.Run("authenticate", func(t *testing.T) {
 		const prefixBearer = "Bearer "
 		token := getUserToken("download", 2, repo1, "")
-		assert.False(t, authenticate(ctx, repo1, "", true, false))
-		assert.True(t, authenticate(ctx, repo1, "", false, false))
+		assert.False(t, authenticate(ctx, repo1, "", true, perm_model.AccessModeRead))
+		assert.True(t, authenticate(ctx, repo1, "", false, perm_model.AccessModeRead))
 		restoreStrict := test.MockVariableValue(&setting.Service.RequireSignInViewStrict, true)
-		assert.False(t, authenticate(ctx, repo1, "", false, false))
+		assert.False(t, authenticate(ctx, repo1, "", false, perm_model.AccessModeRead))
 		restoreStrict()
-		assert.False(t, authenticate(ctx, repo1, prefixBearer+"invalid", true, false))
-		assert.True(t, authenticate(ctx, repo1, prefixBearer+token, true, false))
+		assert.False(t, authenticate(ctx, repo1, prefixBearer+"invalid", true, perm_model.AccessModeRead))
+		assert.True(t, authenticate(ctx, repo1, prefixBearer+token, true, perm_model.AccessModeRead))
 	})
 
 	handleLFSTokenTestPerm := func(op string, userID int64, repo *repo_model.Repository, accessMode perm_model.AccessMode) error {
@@ -119,4 +127,113 @@ func TestAuthenticate(t *testing.T) {
 		_, err = handleLFSToken(ctx, getUserToken("upload", doer.ID, repo1, doer.ExtDoerData.EncodeToString()), repo1, perm_model.AccessModeWrite)
 		assert.ErrorContains(t, err, "no permission to access the repository")
 	})
+
+	t.Run("getAuthenticatedRepository answers a hidden repository like a missing one", func(t *testing.T) {
+		repo2 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2, IsPrivate: true})
+		request := func(doer *user_model.User, repoName string, accessMode perm_model.AccessMode) *httptest.ResponseRecorder {
+			ctx, resp := contexttest.MockContext(t, "/")
+			ctx.Doer, ctx.IsSigned = doer, doer != nil
+			rc := &requestContext{User: "user2", Repo: repoName}
+			assert.Nil(t, getAuthenticatedRepository(ctx, rc, false, accessMode, auth_model.GetScopeLevelFromAccessMode(accessMode)))
+			return resp
+		}
+		assertSameAnswer := func(doer *user_model.User, accessMode perm_model.AccessMode, status int) {
+			hidden, missing := request(doer, repo2.Name, accessMode), request(doer, "no-such-repo", accessMode)
+			assert.Equal(t, status, hidden.Code)
+			assert.Equal(t, missing.Code, hidden.Code)
+			assert.Equal(t, missing.Header(), hidden.Header())
+			assert.Equal(t, missing.Body.String(), hidden.Body.String())
+		}
+
+		user4 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+		// the owner of repo2, but the token has no repository scope
+		user2NoRepoScope := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		user2NoRepoScope.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, auth_model.AccessTokenScopeReadUser)
+		for _, accessMode := range []perm_model.AccessMode{perm_model.AccessModeRead, perm_model.AccessModeWrite} {
+			assertSameAnswer(nil, accessMode, http.StatusUnauthorized)
+			assertSameAnswer(user4, accessMode, http.StatusNotFound)
+			assertSameAnswer(user2NoRepoScope, accessMode, http.StatusForbidden)
+		}
+		assert.Equal(t, `Basic realm="gitea-lfs"`, request(nil, repo2.Name, perm_model.AccessModeRead).Header().Get("WWW-Authenticate"))
+
+		// a reader is told that write access is missing
+		assert.Equal(t, http.StatusForbidden, request(user4, repo1.Name, perm_model.AccessModeWrite).Code)
+	})
+}
+
+func TestBatchHandlerBodyLimit(t *testing.T) {
+	check := func(body string, wantStatus int) {
+		t.Helper()
+		ctx, resp := contexttest.MockContext(t, "POST /")
+		ctx.Req.Body = io.NopCloser(strings.NewReader(body))
+		BatchHandler(ctx)
+		assert.Equal(t, wantStatus, resp.Code)
+	}
+	check(`{`, http.StatusBadRequest)
+	check(strings.Repeat(" ", 1024*1024)+`{}`, http.StatusRequestEntityTooLarge)
+}
+
+func TestLockPaging(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&setting.LFS.LocksPagingNum, 2)()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	owner := repo.MustOwner(t.Context())
+	var locks git_model.LFSLockList
+	for _, path := range []string{"a", "b", "c", "d"} {
+		lock, err := git_model.CreateLFSLock(t.Context(), repo, &git_model.LFSLock{OwnerID: owner.ID, Path: path})
+		require.NoError(t, err)
+		locks = append(locks, lock)
+	}
+
+	request := func(url string) (*context.Context, *httptest.ResponseRecorder) {
+		ctx, resp := contexttest.MockContext(t, url)
+		ctx.SetPathParam("username", owner.Name)
+		ctx.SetPathParam("reponame", repo.Name)
+		ctx.Doer, ctx.IsSigned = owner, true
+		return ctx, resp
+	}
+	verify := func(body string, wantStatus int) api.LFSLockListVerify {
+		t.Helper()
+		ctx, resp := request("POST /?cursor=2&limit=1")
+		ctx.Req.Body = io.NopCloser(strings.NewReader(body))
+		VerifyLockHandler(ctx)
+		require.Equal(t, wantStatus, resp.Code, body)
+
+		var list api.LFSLockListVerify
+		if resp.Code == http.StatusOK {
+			require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &list))
+		}
+		return list
+	}
+
+	verify("", http.StatusBadRequest)
+	verify(`{`, http.StatusBadRequest)
+
+	first := verify(`{}`, http.StatusOK)
+	require.Len(t, first.Ours, 2)
+	assert.Equal(t, "a", first.Ours[0].Path)
+	assert.Equal(t, "b", first.Ours[1].Path)
+	require.Equal(t, first.Ours[1].ID, first.Next)
+
+	limited := verify(`{"limit":1}`, http.StatusOK)
+	assert.Equal(t, first.Ours[:1], limited.Ours)
+	assert.Equal(t, first.Ours[0].ID, limited.Next)
+
+	ctx, resp := request("GET /?cursor=" + limited.Next)
+	GetListLockHandler(ctx)
+	require.Equal(t, http.StatusOK, resp.Code)
+	var list api.LFSLockList
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &list))
+	require.Len(t, list.Locks, 2)
+	assert.Equal(t, "b", list.Locks[0].Path)
+	assert.Equal(t, "c", list.Locks[1].Path)
+	assert.Equal(t, list.Locks[1].ID, list.Next)
+
+	_, err := git_model.DeleteLFSLockByID(t.Context(), locks[0].ID, repo, owner, false)
+	require.NoError(t, err)
+	last := verify(`{"cursor":"`+first.Next+`"}`, http.StatusOK)
+	require.Len(t, last.Ours, 2)
+	assert.Equal(t, "c", last.Ours[0].Path)
+	assert.Equal(t, "d", last.Ours[1].Path)
+	assert.Empty(t, last.Next)
 }

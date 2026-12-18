@@ -14,7 +14,7 @@ import (
 )
 
 // Package ldap provide functions & structure to query an LDAP directory
-// For now, it's mainly tested again an MS Active Directory service, see README.md for more information
+// For now, it's mainly tested again an MS Active Directory service
 
 // Source Basic LDAP authentication service
 type Source struct {
