@@ -243,14 +243,13 @@ func doerNeedTwoFactorAuth(ctx gocontext.Context, doer *user_model.User) (bool, 
 
 func reqPackageAccess(accessMode perm.AccessMode) func(ctx *context.APIContext) {
 	return func(ctx *context.APIContext) {
-		if ctx.Package.AccessMode >= accessMode {
-			return
+		if ctx.Package.AccessMode < accessMode {
+			if ctx.IsSigned {
+				ctx.APIError(http.StatusForbidden, "user should have specific permission or be a site admin")
+			} else {
+				ctx.APIError(http.StatusUnauthorized, "token is required")
+			}
 		}
-		if !ctx.IsSigned {
-			ctx.APIError(http.StatusUnauthorized, "token is required")
-			return
-		}
-		ctx.APIError(http.StatusForbidden, "user should have specific permission or be a site admin")
 	}
 }
 
@@ -1744,18 +1743,18 @@ func Routes() *web.Router {
 		m.Group("/packages/{username}", func() {
 			m.Group("/{type}/{name}", func() {
 				m.Get("/", packages.ListPackageVersions)
-				m.Delete("", reqToken(), reqPackageAccess(perm.AccessModeWrite), packages.DeletePackage)
+				m.Delete("", reqPackageAccess(perm.AccessModeWrite), packages.DeletePackage)
 
 				m.Group("/{version}", func() {
 					m.Get("", packages.GetPackage)
-					m.Delete("", reqToken(), reqPackageAccess(perm.AccessModeWrite), packages.DeletePackageVersion)
+					m.Delete("", reqPackageAccess(perm.AccessModeWrite), packages.DeletePackageVersion)
 					m.Get("/files", packages.ListPackageFiles)
 				})
 
 				m.Group("/-", func() {
 					m.Get("/latest", packages.GetLatestPackageVersion)
-					m.Post("/link/{repo_name}", reqToken(), reqPackageAccess(perm.AccessModeWrite), packages.LinkPackage)
-					m.Post("/unlink", reqToken(), reqPackageAccess(perm.AccessModeWrite), packages.UnlinkPackage)
+					m.Post("/link/{repo_name}", reqPackageAccess(perm.AccessModeWrite), packages.LinkPackage)
+					m.Post("/unlink", reqPackageAccess(perm.AccessModeWrite), packages.UnlinkPackage)
 				})
 			})
 

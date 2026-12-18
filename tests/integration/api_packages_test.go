@@ -327,6 +327,19 @@ func TestPackageAccess(t *testing.T) {
 		{limitedOrgNoMember, http.StatusUnauthorized},
 		{publicOrgNoMember, http.StatusUnauthorized},
 	}
+	anonymousTargets := []Target{
+		{admin, http.StatusOK},
+		{inactive, http.StatusOK},
+		{user, http.StatusOK},
+		{limitedUser, http.StatusUnauthorized},
+		{privateUser, http.StatusUnauthorized},
+		{privateOrgMember, http.StatusUnauthorized},
+		{limitedOrgMember, http.StatusUnauthorized},
+		{publicOrgMember, http.StatusOK},
+		{privateOrgNoMember, http.StatusUnauthorized},
+		{limitedOrgNoMember, http.StatusUnauthorized},
+		{publicOrgNoMember, http.StatusOK},
+	}
 
 	t.Run("Upload", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
@@ -416,20 +429,8 @@ func TestPackageAccess(t *testing.T) {
 				},
 			},
 			{ // Without credentials only public owners are accessible
-				Doer: nil,
-				Targets: []Target{
-					{admin, http.StatusOK},
-					{inactive, http.StatusOK},
-					{user, http.StatusOK},
-					{limitedUser, http.StatusUnauthorized},
-					{privateUser, http.StatusUnauthorized},
-					{privateOrgMember, http.StatusUnauthorized},
-					{limitedOrgMember, http.StatusUnauthorized},
-					{publicOrgMember, http.StatusOK},
-					{privateOrgNoMember, http.StatusUnauthorized},
-					{limitedOrgNoMember, http.StatusUnauthorized},
-					{publicOrgNoMember, http.StatusOK},
-				},
+				Doer:    nil,
+				Targets: anonymousTargets,
 			},
 			{ // Inactive users have no access
 				Doer:    inactive,
@@ -484,21 +485,8 @@ func TestPackageAccess(t *testing.T) {
 			MakeRequest(t, req, target.ExpectedStatus)
 		}
 
-		for _, target := range []Target{
-			{admin, http.StatusOK},
-			{inactive, http.StatusOK},
-			{user, http.StatusOK},
-			{limitedUser, http.StatusUnauthorized},
-			{privateUser, http.StatusUnauthorized},
-			{privateOrgMember, http.StatusUnauthorized},
-			{limitedOrgMember, http.StatusUnauthorized},
-			{publicOrgMember, http.StatusOK},
-			{privateOrgNoMember, http.StatusUnauthorized},
-			{limitedOrgNoMember, http.StatusUnauthorized},
-			{publicOrgNoMember, http.StatusOK},
-		} {
-			req := NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name)
-			MakeRequest(t, req, target.ExpectedStatus)
+		for _, target := range anonymousTargets {
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name), target.ExpectedStatus)
 		}
 	})
 
