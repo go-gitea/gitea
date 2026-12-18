@@ -67,7 +67,7 @@ func (t *TemporaryUploadRepository) Clone(ctx context.Context, branch string, ba
 			return git.ErrBranchNotExist{
 				Name: branch,
 			}
-		} else if exist, err := git.IsRepositoryExist(ctx, t.repo); err == nil && !exist {
+		} else if matched, _ := regexp.MatchString(".* repository .* does not exist.*|does not appear to be a git repository", stderr); matched {
 			return repo_model.ErrRepoNotExist{
 				ID:        t.repo.ID,
 				UID:       t.repo.OwnerID,

@@ -5,10 +5,10 @@ package git
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
+	"gitea.dev/modules/consts"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
@@ -34,18 +34,13 @@ func TestGlobalCommitSignSettings(t *testing.T) {
 }
 
 func TestGPGHome(t *testing.T) {
-	if _, err := exec.LookPath("gpg"); err != nil {
-		t.Skip("gpg is not installed")
+	if !consts.IsWindows {
+		t.Skip("only Windows resolves the default GNUPGHOME through HOME")
 	}
 	defer test.MockVariableValue(&setting.Git.HomePath, t.TempDir())()
-	require.NoError(t, os.Mkdir(filepath.Join(setting.Git.HomePath, "gnupg"), 0o700))
-	t.Setenv("GNUPGHOME", "~/gnupg")
-	defer func() {
-		_, stderr, err := NewGPGCommand(t.Context(), "gpgconf", "--kill", "all").OutputString()
-		assert.NoError(t, err, stderr)
-	}()
+	t.Setenv("GNUPGHOME", defaultGnupgHome())
 
-	_, stderr, err := NewGPGCommand(t.Context(), "gpg", "--batch", "--passphrase", "", "--quick-gen-key", "gitea <gitea@example.com>", "ed25519", "sign", "never").OutputString()
+	_, stderr, err := NewGPGCommand(t.Context(), "gpg", "--batch", "--no-autostart", "--print-md", "sha1").OutputString()
 	require.NoError(t, err, stderr)
-	assert.DirExists(t, filepath.Join(setting.Git.HomePath, "gnupg", "openpgp-revocs.d"))
+	assert.DirExists(t, filepath.Join(setting.Git.HomePath, ".gnupg"))
 }

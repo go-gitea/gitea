@@ -34,7 +34,7 @@ import (
 
 func TestGPGGit(t *testing.T) {
 	cmd := git.NewGPGCommand(t.Context(), "gpgconf", "--homedir", "~", "--list-dirs", "homedir")
-	cmd.Env = append(cmd.Env, "HOME="+t.TempDir())
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
 	home, stderr, err := cmd.OutputString()
 	require.NoError(t, err, stderr)
 	t.Setenv("GNUPGHOME", strings.TrimSpace(home))

@@ -8,21 +8,30 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 
+	"gitea.dev/modules/consts"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/process"
 	"gitea.dev/modules/util"
 )
 
-// gnupg expands "~" with the HOME of git and gpg commands, Git for Windows' MSYS2 gpg can't read a native Windows path
-const defaultGnupgHome = "~/.gnupg"
+// defaultGnupgHome is "~" on Windows, gnupg expands it with the HOME git and gpg commands get, Git for Windows' MSYS2 gpg can't read native paths
+func defaultGnupgHome() string {
+	if consts.IsWindows {
+		return "~/.gnupg"
+	}
+	return filepath.Join(gitcmd.HomeDir(), ".gnupg")
+}
 
-// NewGPGCommand runs a GnuPG tool with the HOME of git commands, so it uses the keyring git signs with
+// NewGPGCommand runs a GnuPG tool so it uses the keyring git signs with
 func NewGPGCommand(ctx context.Context, name string, args ...string) *process.Cmd {
 	cmd := process.CommandContext(ctx, name, args...)
-	cmd.Env = append(os.Environ(), "HOME="+gitcmd.HomeDir())
+	if consts.IsWindows {
+		cmd.Env = append(os.Environ(), "HOME="+gitcmd.HomeDir())
+	}
 	return cmd
 }
 
