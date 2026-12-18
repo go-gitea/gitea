@@ -42,6 +42,14 @@ test('diff sidebar filtering and folded file navigation', async ({page, request}
   const cssFileHeader = page.getByRole('link', {name: 'styles/x.css', exact: true});
   await expect.poll(async () => (await cssFileHeader.boundingBox())!.y).toBeLessThan(page.viewportSize()!.height / 2);
 
+  const target = page.locator('.diff-file-box:target');
+  await tree.getByRole('link', {name: 'a.ts'}).click();
+  await expect(target).toHaveAttribute('data-new-filename', 'src/a.ts');
+  await page.goBack();
+  await expect(target).toHaveAttribute('data-new-filename', 'styles/x.css');
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/pulls/${prIndex}/files$`));
+
   // search filters tree and file boxes
   await search.fill('a.ts');
   await expect(items).toHaveText([/a\.ts/]);
@@ -92,38 +100,4 @@ test('diff sidebar filtering and folded file navigation', async ({page, request}
   await page.locator('.diff-toggle-file-tree-button').click();
   await expect(tree).toBeHidden();
   await expect(page.locator('.diff-file-box[data-new-filename="src/a.ts"]')).toBeVisible();
-});
-
-test('diff file tree clicks go back one file at a time', async ({page, request}) => {
-  const user = `dh-${randomString(8)}`;
-  await apiCreateUser(request, user);
-  const headers = apiUserHeaders(user);
-  const repo = `e2e-diffhistory-${randomString(8)}`;
-  const [prIndex] = await Promise.all([
-    (async () => {
-      await apiCreateRepo(request, {name: repo, headers});
-      await apiCreateFiles(request, user, repo, [
-        {path: 'a.txt', content: 'a\n'.repeat(80)},
-        {path: 'b.txt', content: 'b\n'.repeat(80)},
-        {path: 'c.txt', content: 'c\n'.repeat(80)},
-      ], {branch: 'main', newBranch: 'feat', headers});
-      return apiCreatePR(request, user, repo, 'feat', 'main', 'diff history test', {headers});
-    })(),
-    loginUser(page, user),
-  ]);
-  await page.goto(`/${user}/${repo}/pulls/${prIndex}/files`);
-  const tree = page.locator('#diff-file-tree');
-  const target = page.locator('.diff-file-box:target');
-
-  // each click is one history entry, so "Back" returns to the previous file and then the page without a hash
-  for (const name of ['a.txt', 'b.txt', 'c.txt']) {
-    await tree.getByRole('link', {name}).click();
-    await expect(target).toHaveAttribute('data-new-filename', name);
-  }
-  await page.goBack();
-  await expect(target).toHaveAttribute('data-new-filename', 'b.txt');
-  await page.goBack();
-  await expect(target).toHaveAttribute('data-new-filename', 'a.txt');
-  await page.goBack();
-  await expect(page).toHaveURL(new RegExp(`/pulls/${prIndex}/files$`));
 });
