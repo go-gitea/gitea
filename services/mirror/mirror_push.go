@@ -20,6 +20,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitrepo"
+	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/process"
@@ -142,8 +143,42 @@ func DeleteRepoPushMirrorByID(ctx context.Context, repoID, pushMirrorID int64) e
 	return nil
 }
 
-// SyncPushMirror starts the sync of the push mirror and schedules the next run.
+func lockPushMirrorSync(ctx context.Context, mirrorID int64) (globallock.ReleaseFunc, error) {
+	key := fmt.Sprintf("push_mirror_sync_%d", mirrorID)
+	release, err := globallock.Lock(ctx, key)
+	for err != nil && ctx.Err() == nil { // the redis locker gives up after seconds
+		release, err = globallock.Lock(ctx, key)
+	}
+	return release, err
+}
+
+// syncQueuedPushMirror lets one queued sync per mirror wait, the others skip as the waiter reads their refs
+func syncQueuedPushMirror(ctx context.Context, mirrorID int64) {
+	locked, releaseWait, err := globallock.TryLock(ctx, fmt.Sprintf("push_mirror_wait_%d", mirrorID))
+	defer releaseWait()
+	if err != nil {
+		log.Error("globallock.TryLock(): %v", err)
+		return
+	}
+	if !locked {
+		return
+	}
+	release, err := lockPushMirrorSync(ctx, mirrorID)
+	releaseWait()
+	defer release()
+	if err == nil {
+		syncPushMirror(ctx, mirrorID)
+	}
+}
+
+// SyncPushMirror waits for a running sync of the push mirror, then syncs it and schedules the next run.
 func SyncPushMirror(ctx context.Context, mirrorID int64) bool {
+	release, err := lockPushMirrorSync(ctx, mirrorID)
+	defer release()
+	return err == nil && syncPushMirror(ctx, mirrorID)
+}
+
+func syncPushMirror(ctx context.Context, mirrorID int64) bool {
 	log.Trace("SyncPushMirror [mirror: %d]", mirrorID)
 	defer func() {
 		err := recover()
