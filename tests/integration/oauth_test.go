@@ -1572,6 +1572,14 @@ func testOAuth2WellKnown(t *testing.T) {
 		assert.Equal(t, "https://try.gitea.io/login/oauth/authorize", respMap["authorization_endpoint"])
 	})
 
+	t.Run("Webfinger", func(t *testing.T) {
+		resp := MakeRequest(t, NewRequest(t, "GET", "/.well-known/webfinger?resource=acct:user2@try.gitea.io"), http.StatusOK)
+		jrd := DecodeJSON(t, resp, map[string]any{})
+		assert.Equal(t, "acct:user2@try.gitea.io", jrd["subject"])
+		assert.Contains(t, jrd["links"], map[string]any{"rel": "http://openid.net/specs/connect/1.0/issuer", "href": "https://try.gitea.io/"})
+		MakeRequest(t, NewRequest(t, "GET", "/.well-known/webfinger?resource=acct:user2@other.example"), http.StatusBadRequest)
+	})
+
 	defer test.MockVariableValue(&setting.OAuth2.Enabled, false)()
 	MakeRequest(t, NewRequest(t, "GET", urlOpenidConfiguration), http.StatusNotFound)
 }
