@@ -5,7 +5,6 @@ package renderhelper
 
 import (
 	"context"
-	"io"
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
@@ -27,8 +26,7 @@ type commitChecker struct {
 	commitCache  map[commitLookup]bool
 	repoOptional *repo_model.Repository
 
-	gitRepo       *git.Repository
-	gitRepoCloser io.Closer
+	gitRepo *git.Repository
 }
 
 func newCommitChecker(ctx context.Context, repo *repo_model.Repository) *commitChecker {
@@ -40,8 +38,8 @@ func newCommitChecker(ctx context.Context, repo *repo_model.Repository) *commitC
 }
 
 func (c *commitChecker) Close() error {
-	if c.gitRepoCloser != nil {
-		return c.gitRepoCloser.Close()
+	if c.gitRepo != nil {
+		return c.gitRepo.Close()
 	}
 	return nil
 }
@@ -59,13 +57,13 @@ func (c *commitChecker) IsCommitIDExisting(commitID string) bool {
 	}
 
 	if c.gitRepo == nil {
-		r, closer, err := git.RepositoryFromContextOrOpen(c.ctx, c.repoOptional)
+		r, err := git.OpenRepositoryFromContext(c.ctx, c.repoOptional)
 		if err != nil {
 			log.Error("Unable to open repository: %s, error: %v", c.repoOptional.FullName(), err)
 			c.commitCache[key] = false
 			return false
 		}
-		c.gitRepo, c.gitRepoCloser = r, closer
+		c.gitRepo = r
 	}
 
 	exist := c.gitRepo.IsReferenceExist(c.ctx, commitID)

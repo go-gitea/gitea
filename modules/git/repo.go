@@ -24,12 +24,13 @@ import (
 
 type RepositoryFacade = gitrepo.RepositoryFacade
 
-type RepositoryBase struct {
+type Repository struct {
 	LastCommitCache *LastCommitCache
 
 	repoFacade        RepositoryFacade
 	tagCache          *ObjectCache[*Tag]
 	objectFormatCache ObjectFormat
+	closeFunc         func()
 
 	mu sync.Mutex
 	// Unfortunately, we can't completely remove the ctx, because CatFileBatch still heavily depends on a parent context.
@@ -68,15 +69,25 @@ func OpenRepository(catFileBatchCtx context.Context, repo RepositoryFacade) (*Re
 		return nil, util.NewNotExistErrorf("no such file or directory")
 	}
 	gitRepo := &Repository{
-		RepositoryBase: RepositoryBase{tagCache: newObjectCache[*Tag](), repoFacade: repo, catFileBatchCtx: catFileBatchCtx},
+		tagCache: newObjectCache[*Tag](), repoFacade: repo, catFileBatchCtx: catFileBatchCtx,
 	}
-	gitRepo.RepositoryBase.LastCommitCache = &LastCommitCache{
+	gitRepo.closeFunc = func() {
+		gitRepo.LastCommitCache = nil
+		gitRepo.tagCache = nil
+
+		gitRepo.mu.Lock()
+		defer gitRepo.mu.Unlock()
+		if gitRepo.catFileBatchCloser != nil {
+			gitRepo.catFileBatchCloser.Close()
+			gitRepo.catFileBatchCloser = nil
+			gitRepo.catFileBatchInUse = false
+		}
+	}
+
+	gitRepo.LastCommitCache = &LastCommitCache{
 		repo:  gitRepo,
 		ttlFn: setting.LastCommitCacheTTLSeconds,
 		cache: cache.GetCache(),
-	}
-	if err = openRepositoryInternal(gitRepo); err != nil {
-		return nil, err
 	}
 	return gitRepo, nil
 }
@@ -98,17 +109,16 @@ func (repo *Repository) Close() error {
 		setting.PanicInDevOrTesting("don't close a nil repository")
 		return nil
 	}
-	repo.LastCommitCache = nil
-	repo.tagCache = nil
-
-	repo.mu.Lock()
-	defer repo.mu.Unlock()
-	if repo.catFileBatchCloser != nil {
-		repo.catFileBatchCloser.Close()
-		repo.catFileBatchCloser = nil
-		repo.catFileBatchInUse = false
+	if repo.closeFunc != nil {
+		repo.closeFunc()
 	}
-	return repo.closeInternal()
+	return nil
+}
+
+func (repo *Repository) HijackClose() func() {
+	ret := repo.closeFunc
+	repo.closeFunc = nil
+	return ret
 }
 
 // IsRepoURLAccessible checks if given repository URL is accessible.

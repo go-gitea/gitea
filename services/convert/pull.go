@@ -167,12 +167,12 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 		apiPullRequest.Closed = pr.Issue.ClosedUnix.AsTimePtr()
 	}
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		log.Error("OpenRepository[%s]: %v", pr.BaseRepo.FullName(), err)
 		return nil
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	exist, err := git_model.IsBranchExist(ctx, pr.BaseRepoID, pr.BaseBranch)
 	if err != nil {
@@ -371,11 +371,11 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 		return nil, err
 	}
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, baseRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, baseRepo)
 	if err != nil {
 		return nil, err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	apiRepo := ToRepo(ctx, baseRepo, baseRepoPerm)
 
