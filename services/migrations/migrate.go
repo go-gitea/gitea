@@ -94,7 +94,12 @@ func IsMigrateURLAllowed(remoteURL string, doer *user_model.User) error {
 	}
 
 	if err := egress.NewMigrationPolicy().CheckHostIPs(u); err != nil {
-		return &git.ErrInvalidCloneAddr{Host: u.Hostname(), IsPermissionDenied: true}
+		log.Warn("IsMigrateURLAllowed: %v", err)
+		addrErr := &git.ErrInvalidCloneAddr{Host: u.Hostname(), IsPermissionDenied: true}
+		if doer != nil && doer.IsAdmin {
+			addrErr.Reason = err
+		}
+		return addrErr
 	}
 	return nil
 }

@@ -364,6 +364,8 @@ func HandleRemoteAddressError(ctx *context.APIContext, err error) {
 			ctx.APIError(http.StatusBadRequest, "Username and password are not supported for SSH addresses, authentication uses the managed SSH key.")
 		case addrErr.IsURLError:
 			ctx.APIError(http.StatusBadRequest, "Invalid Url ")
+		case addrErr.Reason != nil:
+			ctx.APIError(http.StatusUnauthorized, "Permission denied: "+addrErr.Reason.Error())
 		case addrErr.IsPermissionDenied:
 			ctx.APIError(http.StatusUnauthorized, "Permission denied")
 		default:
