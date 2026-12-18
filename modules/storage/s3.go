@@ -290,6 +290,9 @@ func (m *S3Storage) IterateObjects(dirName string, fn func(path string, obj Obje
 	getOpts := minio.GetObjectOptions{}
 	listOpts := minio.ListObjectsOptions{Prefix: dirPrefix, Recursive: true}
 	for mObjInfo := range m.client.ListObjectsIter(ctxList, m.bucket, listOpts) {
+		if mObjInfo.Err != nil {
+			return convertS3Err(mObjInfo.Err)
+		}
 		object, err := m.client.GetObject(m.ctx, m.bucket, mObjInfo.Key, getOpts)
 		if err != nil {
 			return convertS3Err(err)

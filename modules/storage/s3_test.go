@@ -4,8 +4,10 @@
 package storage
 
 import (
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"gitea.dev/modules/setting"
@@ -127,4 +129,23 @@ func TestS3Credentials(t *testing.T) {
 			}, "IAM")
 		})
 	})
+}
+
+func TestS3IterateObjectsPreservesListingError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`<Error><Code>AccessDenied</Code><Message>injected listing failure</Message></Error>`))
+	}))
+	defer server.Close()
+	st, err := NewStorage(setting.S3StorageType, &setting.Storage{S3Config: setting.S3StorageConfig{Endpoint: strings.TrimPrefix(server.URL, "http://"), Bucket: "gitea", Location: "us-east-1", BucketLookUpType: "path", AccessKeyID: "test-fixture", SecretAccessKey: "test-fixture"}})
+	require.NoError(t, err)
+	calls := 0
+	err = st.IterateObjects("candidate", func(_ string, _ Object) error { calls++; return nil })
+	require.ErrorIs(t, err, fs.ErrPermission)
+	require.Zero(t, calls)
 }

@@ -548,6 +548,7 @@ func ToActionArtifact(repo *repo_model.Repository, art *actions_model.ActionArti
 		ID:                 art.ID,
 		Name:               art.ArtifactName,
 		SizeInBytes:        art.FileSize,
+		StoredSizeInBytes:  art.FileCompressedSize,
 		Expired:            art.Status == actions_model.ArtifactStatusExpired,
 		URL:                url,
 		ArchiveDownloadURL: url + "/zip",
