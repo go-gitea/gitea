@@ -4,6 +4,8 @@
 package automerge
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	issues_model "gitea.dev/models/issues"
@@ -12,6 +14,8 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/automergequeue"
@@ -59,6 +63,26 @@ func TestAutoMergeDisabledOrCanceled(t *testing.T) {
 	unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypePRUnScheduledToAutoMerge, Content: "closed"})
 
 	require.NoError(t, issue_service.ReopenIssue(t.Context(), pr.Issue, writer, ""))
+	require.NoError(t, ScheduleAutoMerge(t.Context(), writer, pr, repo_model.MergeStyleMerge, "title", false))
+	pr.Status = issues_model.PullRequestStatusMergeable
+	hooks := t.TempDir()
+	rejectPushes := func(message string) {
+		require.NoError(t, os.WriteFile(filepath.Join(hooks, "pre-receive"), []byte("#!/bin/sh\necho '"+message+"' >&2\nexit 1\n"), 0o755))
+	}
+	require.NoError(t, git.ManagedConfigSet(t.Context(), pr.BaseRepo, "core.hooksPath", hooks))
+	defer func(repo *repo_model.Repository) {
+		require.NoError(t, gitcmd.NewCommand("config", "--unset", "core.hooksPath").WithRepo(repo).RunWithStderr(t.Context()))
+	}(pr.BaseRepo)
+	rejectPushes("error: Internal Server Error (no message for end users)")
+	require.ErrorContains(t, handlePullRequestAutoMerge(t.Context(), pr, pr.HeadCommitID), "Internal Server Error")
+	autoMerge := unittest.AssertExistsAndLoadBean(t, &pull_model.AutoMerge{PullID: pr.ID})
+	require.NoError(t, disableAutoMergeIfHookRejected(t.Context(), pr, autoMerge, &access_model.Permission{}, pr.HeadCommitID, &git.ErrPushRejected{StdErr: "pre-receive hook declined"}))
+	unittest.AssertExistsAndLoadBean(t, &pull_model.AutoMerge{PullID: pr.ID})
+	rejectPushes("invalid subject: Internal Server Error")
+	require.ErrorContains(t, handlePullRequestAutoMerge(t.Context(), pr, pr.HeadCommitID), "invalid subject")
+	unittest.AssertNotExistsBean(t, &pull_model.AutoMerge{PullID: pr.ID})
+	assert.Equal(t, "invalid subject: Internal Server Error", unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypePRUnScheduledToAutoMerge, Content: "push_rejected"}).CommentMetaData.MergeFailureMessage)
+
 	require.NoError(t, ScheduleAutoMerge(t.Context(), writer, pr, repo_model.MergeStyleMerge, "title", false))
 	require.NoError(t, issue_service.ChangeTitle(t.Context(), pr.Issue, writer, "WIP: "+pr.Issue.Title))
 	unittest.AssertNotExistsBean(t, &pull_model.AutoMerge{PullID: pr.ID})
