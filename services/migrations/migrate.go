@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -51,11 +52,13 @@ func IsMigrateURLAllowedForService(remoteURL string, serviceType structs.GitServ
 // IsMigrateURLAllowed checks if an URL is allowed to be migrated from
 func IsMigrateURLAllowed(remoteURL string, doer *user_model.User) error {
 	// Remote address can be HTTP/HTTPS/Git/SSH URL, SCP syntax or local path.
-	gitURL, err := giturl.ParseGitURL(remoteURL)
+	u, err := url.Parse(remoteURL)
+	if gitURL, gitErr := giturl.ParseGitURL(remoteURL); gitErr == nil && gitURL.Scheme == "ssh" {
+		u, err = gitURL.URL, nil // url.Parse rejects SCP syntax, but local paths must keep its Windows volume handling
+	}
 	if err != nil {
 		return &git.ErrInvalidCloneAddr{IsURLError: true, Host: remoteURL}
 	}
-	u := gitURL.URL
 
 	if u.Scheme == "file" || u.Scheme == "" {
 		if !doer.CanImportLocal() {

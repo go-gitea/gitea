@@ -87,9 +87,10 @@ func TestManagedSSHEnv(t *testing.T) {
 	require.Contains(t, args, "-i")
 	keyFile := args[slices.Index(args, "-i")+1]
 	knownHosts := filepath.Join(setting.Git.HomePath, ".ssh", "known_hosts")
-	for _, option := range []string{"-F none", "-o BatchMode=yes", "-o IdentitiesOnly=yes", "ProxyCommand=", "-o StrictHostKeyChecking=accept-new", `-o "UserKnownHostsFile=\"` + knownHosts + `\""`} {
+	for _, option := range []string{"-F none", "-o BatchMode=yes", "-o IdentitiesOnly=yes", "ProxyCommand=", "-o StrictHostKeyChecking=accept-new"} {
 		assert.Contains(t, sshCommand, option)
 	}
+	assert.Contains(t, args, `UserKnownHostsFile="`+knownHosts+`"`) // the raw command escapes Windows backslashes
 	privateKey, err := os.ReadFile(keyFile)
 	require.NoError(t, err)
 	signer, err := ssh.ParsePrivateKey(privateKey)
