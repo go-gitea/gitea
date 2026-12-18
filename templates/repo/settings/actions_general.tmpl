@@ -55,6 +55,27 @@
 {{end}}
 
 {{if $isActionsEnabled}}
+	<!-- Fork Pull Request Workflows Section -->
+	<h4 class="ui top attached header">
+		{{ctx.Locale.Tr "actions.general.fork_pull_request_workflows"}}
+	</h4>
+	<div class="ui attached segment">
+		<form class="ui form" action="{{.RepoLink}}/settings/actions/general/fork_pull_request_secrets" method="post">
+			<div class="field">
+				<div class="ui checkbox">
+					<input type="checkbox" name="allow_fork_pull_request_secrets" {{if .AllowForkPullRequestSecrets}}checked{{end}}>
+					<label>{{ctx.Locale.Tr "actions.general.fork_pr_secrets"}}</label>
+				</div>
+				<div class="help">{{ctx.Locale.Tr "actions.general.fork_pr_secrets_desc"}}</div>
+			</div>
+			<div class="field">
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
+			</div>
+		</form>
+	</div>
+{{end}}
+
+{{if $isActionsEnabled}}
 	{{if .Repository.IsPrivate}}
 	<!-- Collaborative Owners Section -->
 	<h4 class="ui top attached header">
