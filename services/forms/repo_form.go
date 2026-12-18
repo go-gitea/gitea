@@ -435,7 +435,10 @@ type MergePullRequestForm struct {
 	MergeCommitID     string `json:"merge_commit_id,omitempty"` // only used for manually-merged
 	HeadCommitID      string `json:"head_commit_id,omitempty"`
 	ForceMerge        bool   `json:"force_merge,omitempty"`
-	// Merge once branch protection requirements like required status checks and approvals are met. Other checks are not awaited.
+	// Merge once branch protection requirements like required status checks and approvals are met.
+	// Non-required checks are not awaited when required status contexts are configured. When branch
+	// protection enables status checks with no required contexts, all reported statuses are awaited.
+	// Ignored for the "manually-merged" style.
 	MergeWhenChecksSucceed bool  `json:"merge_when_checks_succeed,omitempty"`
 	DeleteBranchAfterMerge *bool `json:"delete_branch_after_merge,omitempty"`
 	HasMergeMessageField   bool  `form:"-" json:"-"`
