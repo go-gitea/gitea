@@ -123,7 +123,7 @@ func PreReceive(ctx context.Context, opts *ReceiveOptions) error {
 		case refFullName.IsBranch():
 			err = preReceiveBranch(ourCtx, oldCommitID, newCommitID, refFullName)
 		case refFullName.IsTag():
-			err = preReceiveTag(ourCtx, newCommitID, refFullName)
+			err = preReceiveTag(ourCtx, refFullName, git.IsEmptyObjectID(newCommitID))
 		case refFullName.IsFor():
 			err = preReceiveFor(ourCtx, refFullName)
 		default:
@@ -378,7 +378,7 @@ func checkSignedCommits(ctx *preReceiveContext, protectBranch *git_model.Protect
 	return nil
 }
 
-func preReceiveTag(ctx *preReceiveContext, newCommitID string, refFullName git.RefName) error {
+func preReceiveTag(ctx *preReceiveContext, refFullName git.RefName, isDelete bool) error {
 	if err := ctx.checkCanWriteRef(refFullName); err != nil {
 		return err
 	}
@@ -390,7 +390,7 @@ func preReceiveTag(ctx *preReceiveContext, newCommitID string, refFullName git.R
 	if err != nil {
 		return err
 	}
-	if immutable && git.IsEmptyObjectID(newCommitID) {
+	if immutable && isDelete {
 		if immutable, err = repo_model.IsImmutableReleaseTag(ctx, ctx.Repo.ID, tagName); err != nil {
 			return fmt.Errorf("Unable to check immutable release %s: %v", tagName, err)
 		}

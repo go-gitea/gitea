@@ -75,6 +75,10 @@ var ErrImmutableRelease = util.ErrorWrap(util.ErrUnprocessableContent, "release 
 func assertReleaseMutable(old, rel *repo_model.Release, assetsChanged bool) error {
 	var field string
 	switch {
+	case !old.IsImmutable:
+		return nil
+	case old.IsTag:
+		return repo_model.ErrImmutableTag
 	case rel.TagName != old.TagName:
 		field = "tag_name"
 	case rel.Target != old.Target:
@@ -90,6 +94,12 @@ func assertReleaseMutable(old, rel *repo_model.Release, assetsChanged bool) erro
 }
 
 func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.User, rel *repo_model.Release, msg string) error {
+	if !rel.IsImmutable {
+		if err := repo_model.CheckTagMutable(ctx, rel.RepoID, rel.TagName); err != nil {
+			return err
+		}
+	}
+
 	err := rel.LoadAttributes(ctx)
 	if err != nil {
 		return err
@@ -225,10 +235,6 @@ func CreateRelease(ctx context.Context, gitRepo *git.Repository, rel *repo_model
 		}
 	}
 
-	if err = repo_model.CheckTagMutable(ctx, rel.RepoID, rel.TagName); err != nil {
-		return err
-	}
-
 	if err = createTag(ctx, gitRepo, rel.Publisher, rel, msg); err != nil {
 		return err
 	}
@@ -287,10 +293,6 @@ func CreateNewTag(ctx context.Context, doer *user_model.User, repo *repo_model.R
 		}
 	}
 
-	if err = repo_model.CheckTagMutable(ctx, repo.ID, tagName); err != nil {
-		return err
-	}
-
 	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
 	if err != nil {
 		return err
@@ -340,11 +342,7 @@ func UpdateRelease(ctx context.Context, doer *user_model.User, gitRepo *git.Repo
 	}
 
 	rel.IsImmutable = oldRelease.IsImmutable
-	if oldRelease.IsImmutable && !oldRelease.IsTag {
-		if err := assertReleaseMutable(oldRelease, rel, len(addAttachmentUUIDs)+len(delAttachmentUUIDs)+len(editAttachments) > 0); err != nil {
-			return err
-		}
-	} else if err := repo_model.CheckTagMutable(ctx, rel.RepoID, rel.TagName); err != nil {
+	if err := assertReleaseMutable(oldRelease, rel, len(addAttachmentUUIDs)+len(delAttachmentUUIDs)+len(editAttachments) > 0); err != nil {
 		return err
 	}
 
