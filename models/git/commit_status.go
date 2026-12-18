@@ -29,6 +29,7 @@ import (
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
+	"gitea.dev/modules/validation"
 
 	"xorm.io/builder"
 )
@@ -262,10 +263,18 @@ func (status *CommitStatus) ParseGiteaActionsTargetURL(ctx context.Context) (run
 	return runID, jobID, true
 }
 
-// IsValidCommitStatusTargetURL reports whether a target URL is empty, absolute http(s) or scheme-less, the kinds safe to render as links
-func IsValidCommitStatusTargetURL(targetURL string) bool {
-	parsed, err := url.Parse(targetURL)
-	return err == nil && (parsed.Scheme == "" || (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != "")
+func sanitizeTargetURL(targetURL *string) {
+	if !validation.IsValidLinkURL(*targetURL) {
+		*targetURL = "" // stored values may predate the validation
+	}
+}
+
+func (status *CommitStatus) BeforeInsert() {
+	sanitizeTargetURL(&status.TargetURL)
+}
+
+func (status *CommitStatus) AfterLoad() {
+	sanitizeTargetURL(&status.TargetURL)
 }
 
 // CalcCommitStatus returns commit status state via some status, the commit statues should order by id desc

@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/git"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGetCommitStatuses(t *testing.T) {
@@ -216,9 +217,18 @@ func TestCommitStatusesApplyDoerPermission(t *testing.T) {
 	assert.Same(t, statuses[0].Repo, statuses[2].Repo)
 }
 
-func TestIsValidCommitStatusTargetURL(t *testing.T) {
-	assert.True(t, git_model.IsValidCommitStatusTargetURL("https://example.com/ci"))
-	assert.True(t, git_model.IsValidCommitStatusTargetURL("/user2/repo1/actions/runs/1/jobs/0"))
-	assert.False(t, git_model.IsValidCommitStatusTargetURL("https:example.com/ci"))
-	assert.False(t, git_model.IsValidCommitStatusTargetURL("ftp://example.com/ci"))
+func TestCommitStatusUnsafeTargetURL(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	status := &git_model.CommitStatus{RepoID: 1, SHA: "1234123412341234123412341234123412341234", Index: 6, State: commitstatus.CommitStatusSuccess, TargetURL: "javascript:alert(1)"}
+	require.NoError(t, db.Insert(t.Context(), status))
+	assert.Empty(t, status.TargetURL)
+
+	_, err := db.GetEngine(t.Context()).Exec("UPDATE commit_status SET target_url = ? WHERE id = ?", "javascript:alert(1)", status.ID)
+	require.NoError(t, err)
+	assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &git_model.CommitStatus{ID: status.ID}).TargetURL)
+
+	summary := &git_model.CommitStatusSummary{RepoID: 1, SHA: status.SHA, State: status.State, TargetURL: "javascript:alert(1)"}
+	require.NoError(t, db.Insert(t.Context(), summary))
+	assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &git_model.CommitStatusSummary{ID: summary.ID}).TargetURL)
 }

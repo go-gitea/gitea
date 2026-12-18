@@ -19,7 +19,6 @@ import (
 	"gitea.dev/modules/indexer/code/gitgrep"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
-	repo_service "gitea.dev/services/repository"
 	commitstatus_service "gitea.dev/services/repository/commitstatus"
 	"gitea.dev/tests"
 
@@ -143,8 +142,7 @@ func TestWebSearchRepoCommitStatus(t *testing.T) {
 	}))
 
 	req := NewRequestf(t, "GET", "/repo/search?uid=%d&q=%s", owner.ID, repo.Name)
-	session := loginUser(t, "user4")
-	resp := session.MakeRequest(t, req, http.StatusOK)
+	resp := loginUser(t, "user4").MakeRequest(t, req, http.StatusOK)
 	assert.JSONEq(t, `{
   "ok": true,
   "data": [ {
@@ -178,15 +176,4 @@ func TestWebSearchRepoCommitStatus(t *testing.T) {
     "locale_latest_commit_status": "Success"
   } ]
 }`, resp.Body.String())
-
-	t.Run("InvalidTargetURL", func(t *testing.T) {
-		require.NoError(t, commitstatus_service.CreateCommitStatus(t.Context(), repo, owner, branch.CommitID, &git_model.CommitStatus{
-			State:     commitstatus.CommitStatusSuccess,
-			TargetURL: "ftp://example.com/ci",
-			Context:   "ci",
-		}))
-		result := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), repo_service.WebSearchResults{})
-		require.Len(t, result.Data, 1)
-		assert.Equal(t, &repo_service.WebSearchCommitStatus{State: commitstatus.CommitStatusSuccess}, result.Data[0].LatestCommitStatus)
-	})
 }

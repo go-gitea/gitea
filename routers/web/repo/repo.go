@@ -473,10 +473,9 @@ func SearchRepo(ctx *context.Context) {
 		}
 
 		if latestCommitStatuses[i] != nil {
-			targetURL := latestCommitStatuses[i].TargetURL
 			results[i].LatestCommitStatus = &repo_service.WebSearchCommitStatus{
 				State:     latestCommitStatuses[i].State,
-				TargetURL: util.Iif(git_model.IsValidCommitStatusTargetURL(targetURL), targetURL, ""), // stored values may predate the API check
+				TargetURL: latestCommitStatuses[i].TargetURL,
 			}
 			results[i].LocaleLatestCommitStatus = latestCommitStatuses[i].LocaleString(ctx.Locale)
 		}
