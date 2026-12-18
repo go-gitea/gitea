@@ -10,17 +10,14 @@ import (
 	"strings"
 	"time"
 
-	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
-	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	"gitea.dev/services/migrations"
@@ -345,34 +342,11 @@ func CreatePushMirror(ctx *context.APIContext, mirrorOption *api.CreatePushMirro
 		return
 	}
 
-	remoteSuffix := util.CryptoRandomString(10)
-
-	remoteAddress, err := util.SanitizeURL(mirrorOption.RemoteAddress)
+	pushMirror, err := mirror_service.CreatePushMirror(ctx, ctx.Doer, repo, address, interval, mirrorOption.SyncOnCommit)
 	if err != nil {
-		ctx.APIErrorInternal(err)
+		ctx.APIErrorAuto(err)
 		return
 	}
-
-	pushMirror := &repo_model.PushMirror{
-		RepoID:        repo.ID,
-		Repo:          repo,
-		RemoteName:    "remote_mirror_" + remoteSuffix,
-		Interval:      interval,
-		SyncOnCommit:  mirrorOption.SyncOnCommit,
-		RemoteAddress: remoteAddress,
-	}
-
-	if err = db.Insert(ctx, pushMirror); err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	// if the registration of the push mirrorOption fails remove it from the database
-	if err = mirror_service.AddPushMirrorRemote(ctx, pushMirror, address); err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	audit.Record(ctx, audit_model.RepositoryMirrorPushAdd, repo, "mirror_id", pushMirror.ID, "remote_address", pushMirror.RemoteAddress)
 	m, err := convert.ToPushMirror(ctx, pushMirror)
 	if err != nil {
 		ctx.APIErrorInternal(err)
@@ -386,6 +360,8 @@ func HandleRemoteAddressError(ctx *context.APIContext, err error) {
 		switch {
 		case addrErr.IsProtocolInvalid:
 			ctx.APIError(http.StatusBadRequest, "Invalid mirror protocol")
+		case addrErr.IsAuthNotSupported:
+			ctx.APIError(http.StatusBadRequest, "Username and password are not supported for SSH addresses, authentication uses the managed SSH key.")
 		case addrErr.IsURLError:
 			ctx.APIError(http.StatusBadRequest, "Invalid Url ")
 		case addrErr.IsPermissionDenied:

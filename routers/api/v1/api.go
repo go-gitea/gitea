@@ -1246,6 +1246,11 @@ func Routes() *web.Router {
 					m.Delete("", user.UnblockUser)
 				}, context.UserAssignmentAPI())
 			}, rejectPublicOnly())
+
+			m.Group("/managed-ssh-key", func() {
+				m.Get("", shared.GetManagedSSHKey)
+				m.Post("/regenerate", shared.RegenerateManagedSSHKey)
+			}, rejectPublicOnly())
 		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryUser), reqToken(), contextRealDoerUser)
 
 		// Repositories (requires repo scope, org scope)
@@ -1840,6 +1845,11 @@ func Routes() *web.Router {
 					m.Put("", org.BlockUser)
 					m.Delete("", org.UnblockUser)
 				})
+			}, reqToken(), reqOrgOwnership())
+
+			m.Group("/managed-ssh-key", func() {
+				m.Get("", shared.GetManagedSSHKey)
+				m.Post("/regenerate", shared.RegenerateManagedSSHKey)
 			}, reqToken(), reqOrgOwnership())
 		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryOrganization), orgAssignment(true))
 		m.Group("/teams/{teamid}", func() {
