@@ -65,8 +65,12 @@ func UpdateAddress(ctx context.Context, m *repo_model.Mirror, addr string) error
 
 	// erase authentication before storing in database
 	u.User = nil
+	remoteAddress := u.String()
+	if remoteAddress == m.RemoteAddress { // A credential change must preserve a distinct migration source URL.
+		return nil
+	}
 	oldURL := m.Repo.OriginalURL
-	m.Repo.OriginalURL = u.String()
+	m.Repo.OriginalURL = remoteAddress
 	if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, m.Repo, "original_url"); err != nil {
 		return err
 	}
@@ -259,17 +263,6 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 		log.Trace("SyncMirrors [repo: %-v Wiki]: git remote update complete", m.Repo)
 	}
 
-	log.Trace("SyncMirrors [repo: %-v]: invalidating mirror branch caches...", m.Repo)
-	branches, _, err := git.GetBranchesByPath(ctx, m.Repo, 0, 0)
-	if err != nil {
-		log.Error("SyncMirrors [repo: %-v]: failed to GetBranches: %v", m.Repo, err)
-		return nil, false
-	}
-
-	for _, branch := range branches {
-		git.RemoveCommitsCountCache(m.Repo, git.RefNameFromBranch(branch))
-	}
-
 	m.UpdatedUnix = timeutil.TimeStampNow()
 	return results, true
 }
@@ -338,6 +331,10 @@ func SyncPullMirror(ctx context.Context, repoID int64) bool {
 		if ok := checkAndUpdateEmptyRepository(ctx, m, results); !ok {
 			log.Error("SyncMirrors [repo: %-v]: checkAndUpdateEmptyRepository: %v", m.Repo, err)
 			return false
+		}
+		// upstream may have renamed its default branch; the mirror sync lock is held, and mirrors take no pushes
+		if err := repo_service.SyncDefaultBranch(ctx, m.Repo, gitRepo); err != nil {
+			log.Error("SyncMirrors [repo: %-v]: SyncDefaultBranch: %v", m.Repo, err)
 		}
 	}
 

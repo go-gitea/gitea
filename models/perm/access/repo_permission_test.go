@@ -264,6 +264,7 @@ func testGetDoerRepoPermission(t *testing.T) {
 	assert.Equal(t, individualPerm, doerPerm)
 
 	t.Run("PublicOnlyTokenReachesOnlyPublicReposOfPublicOwners", func(t *testing.T) {
+		require.NoError(t, repo_model.UpdateRepoUnitPublicAccess(ctx, &repo_model.RepoUnit{RepoID: 2, Type: unit.TypeIssues, EveryoneAccessMode: perm_model.AccessModeRead}))
 		publicOnlyUser := *regularUser
 		publicOnlyUser.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, "public-only,write:repository")
 		publicOnlyAdmin := *unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
@@ -273,6 +274,9 @@ func testGetDoerRepoPermission(t *testing.T) {
 			require.NoError(t, err)
 			assert.False(t, perm.HasAnyUnitAccessOrPublicAccess(), "repo %d", repoID)
 		}
+		issueRepoIDs, err := repo_model.SearchRepositoryIDsByCondition(ctx, repo_model.UnitReadableRepositoryCondition(&publicOnlyAdmin, unit.TypeIssues))
+		require.NoError(t, err)
+		assert.NotContains(t, issueRepoIDs, int64(2))
 
 		perm, err := GetDoerRepoPermission(ctx, repo1, &publicOnlyUser)
 		require.NoError(t, err)

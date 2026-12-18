@@ -95,7 +95,7 @@
 							{{ctx.Locale.Tr "repo.pulls.title_desc" .NumCommits $headHref $baseHref}}
 						</span>
 					{{end}}
-					{{if not .IsPullQueued}}
+					{{if and (not .IsPullQueued) (.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
 					<div id="pull-desc-editor" class="tw-hidden flex-text-block tw-flex-wrap" data-target-update-url="{{$.RepoLink}}/pull/{{.Issue.Index}}/target_branch">
 						{{$pr := .Issue.PullRequest}}
 						{{$baseBranch := $pr.BaseBranch}}

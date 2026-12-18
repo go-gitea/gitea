@@ -15,6 +15,7 @@ import (
 
 	"github.com/dsnet/compress/bzip2"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -49,12 +50,16 @@ func TestParsePackage(t *testing.T) {
 		assert.ErrorIs(t, err, ErrInvalidStructure)
 	})
 
-	t.Run("MissingAboutFile", func(t *testing.T) {
-		buf := test.WriteTarArchive(map[string]string{"info/index.json": `{"name":"name","version":"1.0"}`})
+	t.Run("FirstIndexWithoutAbout", func(t *testing.T) {
+		buf := test.WriteTarArchive(
+			map[string]string{"info/index.json": `{"name":"name","version":"1.0"}`},
+			map[string]string{"info/index.json": `{"name":"other","version":"2.0"}`},
+			map[string]string{"info/index.json": "{"},
+		)
 
 		p, err := parsePackageTar(buf)
+		require.NoError(t, err)
 		assert.NotNil(t, p)
-		assert.NoError(t, err)
 
 		assert.Equal(t, "name", p.Name)
 		assert.Equal(t, "1.0", p.Version)
@@ -83,7 +88,7 @@ func TestParsePackage(t *testing.T) {
 
 	t.Run("Valid", func(t *testing.T) {
 		buf := test.WriteTarArchive(map[string]string{
-			"info/index.json": `{"name":"` + packageName + `","version":"` + packageVersion + `","subdir":"linux-64"}`,
+			"info/index.json": `{"name":"` + packageName + `","version":"` + packageVersion + `","subdir":"linux-64","constrains":["python >=3.8"]}`,
 			"info/about.json": `{"description":"` + description + `","dev_url":"` + repositoryURL + `","doc_url":"` + documentationURL + `","home":"` + projectURL + `"}`,
 		})
 
@@ -98,6 +103,7 @@ func TestParsePackage(t *testing.T) {
 		assert.Equal(t, projectURL, p.VersionMetadata.ProjectURL)
 		assert.Equal(t, repositoryURL, p.VersionMetadata.RepositoryURL)
 		assert.Equal(t, documentationURL, p.VersionMetadata.DocumentationURL)
+		assert.Equal(t, []string{"python >=3.8"}, p.FileMetadata.Constrains)
 	})
 
 	t.Run("DecompressionLimit", func(t *testing.T) {

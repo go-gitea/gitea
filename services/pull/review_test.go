@@ -121,6 +121,16 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 		_, err = pull_service.CreateCodeComment(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}), gitRepo, issue, 17, "test", treePath, false, pendingComment.ReviewID, "", nil)
 		assert.True(t, issues_model.IsErrReviewNotExist(err), "got: %v", err)
 	})
+
+	t.Run("StoredRevisionExpression", func(t *testing.T) {
+		doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pr.IssueID})
+		_, err := issues_model.CreateReview(ctx, issues_model.CreateReviewOptions{Type: issues_model.ReviewTypePending, Reviewer: doer, Issue: issue, CommitID: headRef + "~1"})
+		require.NoError(t, err)
+		comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 1, "test", treePath, true, 0, "", nil)
+		require.NoError(t, err)
+		assert.Equal(t, headCommit.ID.String(), comment.CommitSHA)
+	})
 }
 
 func TestCreateCodeCommentUnknownCommitID(t *testing.T) {
@@ -160,5 +170,12 @@ func TestCreateCodeCommentUnknownCommitID(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, headCommitID, comment.CommitSHA)
 		}
+
+		_, err = pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, 1, "test", treePath, true, 0, ":/.", nil)
+		assert.ErrorIs(t, err, util.ErrNotExist)
+
+		review, _, err := pull_service.SubmitReview(ctx, doer, gitRepo, issue, issues_model.ReviewTypeComment, "", headCommitID[:7], nil)
+		require.NoError(t, err)
+		assert.Equal(t, headCommitID, review.CommitID)
 	})
 }

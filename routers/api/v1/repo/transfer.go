@@ -70,6 +70,9 @@ func Transfer(ctx *context.APIContext) {
 			ctx.APIError(http.StatusNotFound, "The new owner does not exist or cannot be found")
 			return
 		}
+	} else if !user_model.IsUserVisibleToViewer(ctx, newOwner, ctx.Doer) {
+		ctx.APIError(http.StatusNotFound, "The new owner does not exist or cannot be found")
+		return
 	}
 
 	var teams []*organization.Team
