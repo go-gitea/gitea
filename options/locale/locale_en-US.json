@@ -2017,7 +2017,6 @@
   "repo.pulls.merge_queue.state.awaiting_checks": "Waiting for required checks",
   "repo.pulls.merge_queue.state.mergeable": "Ready to merge",
   "repo.pulls.merge_queue.state.unmergeable": "Not mergeable",
-  "repo.pulls.merge_queue.checks_failed": "Checks failed",
   "repo.pulls.merge_queue.estimated_merge": "estimated merge in %s",
   "repo.pulls.merge_queue.estimated_time": "Estimated time to merge",
   "repo.pulls.merge_queue.merge_count": "30 day merge count",

@@ -24,7 +24,6 @@
 					<div class="flex-divided-list items-with-main">
 						{{range $entry := .MergeQueueEntries}}
 							{{$issue := $entry.PullRequest.Issue}}
-							{{$failed := and (eq $entry.State "unmergeable") $entry.Status (or $entry.Status.State.IsFailure $entry.Status.State.IsError)}}
 							{{$icon := svg "octicon-git-merge-queue" 16 "tw-text-yellow"}}{{$tooltip := ctx.Locale.Tr "repo.pulls.merge_queue.state.waiting"}}
 							{{if eq $entry.State "awaiting_checks"}}
 								{{$icon = svg "gitea-running" 16 "tw-text-yellow rotate-clockwise"}}{{$tooltip = ctx.Locale.Tr "repo.pulls.merge_queue.state.awaiting_checks"}}
@@ -48,7 +47,6 @@
 									<div class="item-header">
 										<div class="tw-min-w-0">
 											<a class="list-item-large-title" href="{{$issue.Link}}">{{$issue.Title | ctx.RenderUtils.RenderIssueSimpleTitle}}</a>
-											{{if $failed}}<span class="ui red label">{{ctx.Locale.Tr "repo.pulls.merge_queue.checks_failed"}}</span>{{end}}
 										</div>
 									</div>
 									<div class="item-body">
