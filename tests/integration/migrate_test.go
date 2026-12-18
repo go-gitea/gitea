@@ -34,6 +34,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func localMigrationURL(dir string) string {
+	if filepath.VolumeName(dir) != "" {
+		return "file://" + filepath.ToSlash(dir)
+	}
+	return dir
+}
+
 func TestMigrateLocalPath(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 	t.Run("LocalPath", func(t *testing.T) {
@@ -46,7 +53,7 @@ func TestMigrateLocalPath(t *testing.T) {
 		for _, name := range []string{"lowercase", "mIxeDCaSe"} {
 			localPath := filepath.Join(basePath, name)
 			assert.NoError(t, os.Mkdir(localPath, 0o700))
-			assert.NoError(t, migrations.IsMigrateURLAllowed(localPath, adminUser), "case "+strings.ToLower(name)+" path")
+			assert.NoError(t, migrations.IsMigrateURLAllowed(localMigrationURL(localPath), adminUser), "case "+strings.ToLower(name)+" path")
 		}
 	})
 	t.Run("UpdateCommentsMigrationsByType", func(t *testing.T) {

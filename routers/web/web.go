@@ -160,7 +160,9 @@ func newWebAuthMiddleware() *AuthMiddleware {
 		ar, err := common.AuthShared(ctx.Base, ctx.Session, group)
 		if err != nil {
 			log.Error("Failed to verify user: %v", err)
-			ctx.HTTPError(http.StatusUnauthorized, "Failed to authenticate user")
+			if !ctx.Written() { // SSPI renders its own sign-in page
+				ctx.HTTPError(http.StatusUnauthorized, "Failed to authenticate user")
+			}
 			return
 		}
 		ctx.Doer = ar.Doer
@@ -401,13 +403,6 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		}
 	}
 
-	federationEnabled := func(ctx *context.Context) {
-		if !setting.Federation.Enabled {
-			ctx.HTTPError(http.StatusNotFound)
-			return
-		}
-	}
-
 	dlSourceEnabled := func(ctx *context.Context) {
 		if setting.Repository.DisableDownloadSourceArchives {
 			ctx.HTTPError(http.StatusNotFound)
@@ -544,10 +539,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	m.Get("/sitemap.xml", sitemapEnabled, optExploreSignIn, HomeSitemap)
 	m.Group("/.well-known", func() {
 		m.Get("/openid-configuration", auth.OIDCWellKnown)
-		m.Group("", func() {
-			m.Get("/nodeinfo", NodeInfoLinks)
-			m.Get("/webfinger", WebfingerQuery)
-		}, federationEnabled)
+		m.Get("/webfinger", auth.OIDCWebfinger)
 		m.Get("/change-password", func(ctx *context.Context) {
 			ctx.Redirect(setting.AppSubURL + "/user/settings/account")
 		})

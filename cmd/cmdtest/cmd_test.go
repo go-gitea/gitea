@@ -67,10 +67,17 @@ func runTestApp(app *cli.Command, args ...string) (runResult, error) {
 }
 
 func TestCliCmd(t *testing.T) {
-	defaultWorkPath := filepath.FromSlash("/tmp/mocked-work-path")
-	defaultCustomPath := filepath.Join(defaultWorkPath, "custom")
-	defaultCustomConf := filepath.Join(defaultCustomPath, "conf/app.ini")
+	workPath := t.TempDir()
+	workEnv := map[string]string{"GITEA_WORK_DIR": workPath}
+	otherWorkPath := filepath.Join(workPath, "other")
+	config := filepath.Join(workPath, "app.ini")
+	defaultWorkPath := filepath.Join(workPath, "mocked-work-path")
 	defer setting.MockBuiltinPaths(defaultWorkPath, "", "")()
+
+	expectedPaths := func(workPath, config string) string {
+		customPath := filepath.Join(workPath, "custom")
+		return makePathOutput(workPath, customPath, util.IfZero(config, filepath.Join(customPath, "conf/app.ini")))
+	}
 
 	cli.CommandHelpTemplate = "(command help template)"
 	cli.RootCommandHelpTemplate = "(app help template)"
@@ -78,61 +85,58 @@ func TestCliCmd(t *testing.T) {
 
 	cases := []struct {
 		env  map[string]string
-		cmds []string
+		cmds [][]string
 		exp  string
 	}{
 		// help commands
 		{
-			cmds: []string{"./gitea -h", "./gitea help"},
+			cmds: [][]string{{"./gitea", "-h"}, {"./gitea", "help"}},
 			exp:  "DEFAULT CONFIGURATION:",
 		},
 		{
-			cmds: []string{
-				"./gitea -c /dev/null -h",
-				"./gitea -c /dev/null help",
-				"./gitea help -c /dev/null",
-				"./gitea -c /dev/null test-cmd -h",
-				"./gitea test-cmd -c /dev/null -h",
-				"./gitea test-cmd -h -c /dev/null",
-				"./gitea -c /dev/null test-cmd help",
-				"./gitea test-cmd -c /dev/null help",
-				"./gitea test-cmd help -c /dev/null",
+			cmds: [][]string{
+				{"./gitea", "-c", config, "-h"},
+				{"./gitea", "-c", config, "help"},
+				{"./gitea", "help", "-c", config},
+				{"./gitea", "-c", config, "test-cmd", "-h"},
+				{"./gitea", "test-cmd", "-c", config, "-h"},
+				{"./gitea", "test-cmd", "-h", "-c", config},
+				{"./gitea", "-c", config, "test-cmd", "help"},
+				{"./gitea", "test-cmd", "-c", config, "help"},
+				{"./gitea", "test-cmd", "help", "-c", config},
 			},
-			exp: "ConfigFile: /dev/null",
+			exp: "ConfigFile: " + config,
 		},
 
 		// parse paths
 		{
-			cmds: []string{"./gitea test-cmd"},
-			exp:  makePathOutput(defaultWorkPath, defaultCustomPath, defaultCustomConf),
+			cmds: [][]string{{"./gitea", "test-cmd"}},
+			exp:  expectedPaths(defaultWorkPath, ""),
 		},
 		{
-			cmds: []string{"./gitea -c /tmp/app.ini test-cmd"},
-			exp:  makePathOutput(defaultWorkPath, defaultCustomPath, "/tmp/app.ini"),
+			cmds: [][]string{{"./gitea", "-c", config, "test-cmd"}, {"./gitea", "test-cmd", "-c", config}},
+			exp:  expectedPaths(defaultWorkPath, config),
 		},
 		{
-			cmds: []string{"./gitea test-cmd -c /tmp/app.ini"},
-			exp:  makePathOutput(defaultWorkPath, defaultCustomPath, "/tmp/app.ini"),
+			env:  workEnv,
+			cmds: [][]string{{"./gitea", "test-cmd"}},
+			exp:  expectedPaths(workPath, ""),
 		},
 		{
-			env:  map[string]string{"GITEA_WORK_DIR": "/tmp"},
-			cmds: []string{"./gitea test-cmd"},
-			exp:  makePathOutput("/tmp", "/tmp/custom", "/tmp/custom/conf/app.ini"),
+			env:  workEnv,
+			cmds: [][]string{{"./gitea", "test-cmd", "--work-path", otherWorkPath}},
+			exp:  expectedPaths(otherWorkPath, ""),
 		},
 		{
-			env:  map[string]string{"GITEA_WORK_DIR": "/tmp"},
-			cmds: []string{"./gitea test-cmd --work-path /tmp/other"},
-			exp:  makePathOutput("/tmp/other", "/tmp/other/custom", "/tmp/other/custom/conf/app.ini"),
-		},
-		{
-			env:  map[string]string{"GITEA_WORK_DIR": "/tmp"},
-			cmds: []string{"./gitea test-cmd --config /tmp/app-other.ini"},
-			exp:  makePathOutput("/tmp", "/tmp/custom", "/tmp/app-other.ini"),
+			env:  workEnv,
+			cmds: [][]string{{"./gitea", "test-cmd", "--config", config}},
+			exp:  expectedPaths(workPath, config),
 		},
 	}
 
 	for _, c := range cases {
-		for _, command := range c.cmds {
+		for _, args := range c.cmds {
+			command := strings.ReplaceAll(strings.Join(args, " "), workPath, "work")
 			t.Run(command, func(t *testing.T) {
 				app := newTestApp(cli.Command{
 					Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -143,7 +147,6 @@ func TestCliCmd(t *testing.T) {
 				for k, v := range c.env {
 					t.Setenv(k, v)
 				}
-				args := strings.Split(command, " ") // for test only, "split" is good enough
 				r, err := runTestApp(app, args...)
 				assert.NoError(t, err, command)
 				assert.NotEmpty(t, c.exp, command)
@@ -189,7 +192,10 @@ func TestCliCmdError(t *testing.T) {
 func TestCliCmdBefore(t *testing.T) {
 	ctxNew := context.WithValue(context.Background(), any("key"), "value")
 	configValues := map[string]string{}
-	setting.CustomConf = "/tmp/any.ini"
+	configDir := t.TempDir()
+	previousConfig := filepath.Join(configDir, "before.ini")
+	defer test.MockVariableValue(&setting.CustomConf, previousConfig)()
+	config := filepath.Join(configDir, "app.ini")
 	var actionCtx context.Context
 	app := newTestApp(cli.Command{
 		Before: func(context.Context, *cli.Command) (context.Context, error) {
@@ -202,11 +208,11 @@ func TestCliCmdBefore(t *testing.T) {
 			return nil
 		},
 	})
-	_, err := runTestApp(app, "./gitea", "--config", "/dev/null", "test-cmd")
+	_, err := runTestApp(app, "./gitea", "--config", config, "test-cmd")
 	assert.NoError(t, err)
 	assert.Equal(t, ctxNew, actionCtx)
-	assert.Equal(t, "/tmp/any.ini", configValues["before"], "BeforeFunc must be called before preparing config")
-	assert.Equal(t, "/dev/null", configValues["action"])
+	assert.Equal(t, previousConfig, configValues["before"], "BeforeFunc must be called before preparing config")
+	assert.Equal(t, config, configValues["action"])
 }
 
 func TestCliCmdCompletion(t *testing.T) {

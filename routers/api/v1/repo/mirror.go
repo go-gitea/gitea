@@ -55,6 +55,7 @@ func MirrorSync(ctx *context.APIContext) {
 
 	if !ctx.Repo.Permission.CanWrite(unit.TypeCode) {
 		ctx.APIError(http.StatusForbidden, "Must have write access")
+		return
 	}
 
 	if !setting.Mirror.Enabled {

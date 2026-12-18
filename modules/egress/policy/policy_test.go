@@ -152,6 +152,10 @@ func TestNewDialContext(t *testing.T) {
 	assert.NoError(t, dial(addr, true))
 	assert.ErrorIs(t, dial(addr, false), ErrDenied)
 	assert.ErrorIs(t, dial("127.0.0.1:1", true), ErrDenied)
+
+	_, port, _ := net.SplitHostPort(addr)
+	_, err = NewPolicy("test", Lax, WithAllow("loopback", "")).NewDialContext()(t.Context(), "tcp", net.JoinHostPort("0.0.0.0", port))
+	assert.ErrorIs(t, err, ErrDenied)
 }
 
 func TestProxy(t *testing.T) {
