@@ -31,6 +31,9 @@ func Applications(ctx *context.Context) {
 	ctx.Data["PageIsSettingsApplications"] = true
 
 	loadApplicationsData(ctx)
+	if ctx.Written() {
+		return
+	}
 
 	ctx.HTML(http.StatusOK, tplSettingsApplications)
 }

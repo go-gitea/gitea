@@ -71,9 +71,9 @@ func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit
 		if len(startCommit) != 0 {
 			cmd.AddArguments("diff").
 				AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold).
-				AddDynamicArguments(startCommit, endCommit).AddDashesAndList(files...)
+				AddDynamicArguments(startCommit, endCommit).AddDashesAndLiteralPaths(files...)
 		} else if commit.ParentCount() == 0 {
-			cmd.AddArguments("show").AddDynamicArguments(endCommit).AddDashesAndList(files...)
+			cmd.AddArguments("show").AddDynamicArguments(endCommit).AddDashesAndLiteralPaths(files...)
 		} else {
 			c, err := commit.Parent(ctx, repo, 0)
 			if err != nil {
@@ -81,21 +81,21 @@ func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit
 			}
 			cmd.AddArguments("diff").
 				AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold).
-				AddDynamicArguments(c.ID.String(), endCommit).AddDashesAndList(files...)
+				AddDynamicArguments(c.ID.String(), endCommit).AddDashesAndLiteralPaths(files...)
 		}
 	case RawDiffPatch:
 		if len(startCommit) != 0 {
 			query := fmt.Sprintf("%s...%s", endCommit, startCommit)
-			cmd.AddArguments("format-patch", "--no-signature", "--stdout", "--root").AddDynamicArguments(query).AddDashesAndList(files...)
+			cmd.AddArguments("format-patch", "--no-signature", "--stdout", "--root").AddDynamicArguments(query).AddDashesAndLiteralPaths(files...)
 		} else if commit.ParentCount() == 0 {
-			cmd.AddArguments("format-patch", "--no-signature", "--stdout", "--root").AddDynamicArguments(endCommit).AddDashesAndList(files...)
+			cmd.AddArguments("format-patch", "--no-signature", "--stdout", "--root").AddDynamicArguments(endCommit).AddDashesAndLiteralPaths(files...)
 		} else {
 			c, err := commit.Parent(ctx, repo, 0)
 			if err != nil {
 				return nil, err
 			}
 			query := fmt.Sprintf("%s...%s", endCommit, c.ID.String())
-			cmd.AddArguments("format-patch", "--no-signature", "--stdout").AddDynamicArguments(query).AddDashesAndList(files...)
+			cmd.AddArguments("format-patch", "--no-signature", "--stdout").AddDynamicArguments(query).AddDashesAndLiteralPaths(files...)
 		}
 	default:
 		return nil, util.NewInvalidArgumentErrorf("invalid diff type: %s", diffType)

@@ -367,6 +367,18 @@ func issuePullAccessibleRepoCond(repoIDstr string, userID int64, owner *user_mod
 	return cond
 }
 
+// ReadableRepoCond is an IssuesOptions.RepoCond selecting the issues and pull requests
+// whose repository unit doer can read, nil if doer can read all of them.
+func ReadableRepoCond(doer *user_model.User) builder.Cond {
+	if user_model.DoerIsSiteAdminFullAccess(doer) {
+		return nil
+	}
+	return builder.Or(
+		builder.Eq{"issue.is_pull": false}.And(repo_model.UnitReadableRepositoryCondition(doer, unit.TypeIssues)),
+		builder.Eq{"issue.is_pull": true}.And(repo_model.UnitReadableRepositoryCondition(doer, unit.TypePullRequests)),
+	)
+}
+
 func applyAssigneeCondition(sess db.Session, assigneeID string) {
 	// old logic: 0 is also treated as "not filtering assignee", because the "assignee" was read as FormInt64
 	if assigneeID == "(none)" {

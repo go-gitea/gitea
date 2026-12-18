@@ -46,9 +46,7 @@ func Account(ctx *context.Context) {
 	ctx.Data["PageIsSettingsAccount"] = true
 	ctx.Data["Email"] = ctx.Doer.Email
 
-	loadAccountData(ctx)
-
-	ctx.HTML(http.StatusOK, tplSettingsAccount)
+	renderAccount(ctx)
 }
 
 // AccountPost response for change user's password
@@ -63,9 +61,7 @@ func AccountPost(ctx *context.Context) {
 	ctx.Data["Email"] = ctx.Doer.Email
 
 	if ctx.HasError() {
-		loadAccountData(ctx)
-
-		ctx.HTML(http.StatusOK, tplSettingsAccount)
+		renderAccount(ctx)
 		return
 	}
 
@@ -279,7 +275,7 @@ func DeleteAccount(ctx *context.Context) {
 	ctx.JSONRedirect(setting.AppSubURL + "/")
 }
 
-func loadAccountData(ctx *context.Context) {
+func renderAccount(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("settings.account")
 	emlist, err := user_model.GetEmailAddresses(ctx, ctx.Doer.ID)
 	if err != nil {
@@ -306,4 +302,5 @@ func loadAccountData(ctx *context.Context) {
 		ctx.Data["UserDeleteWithCommentsMaxTime"] = setting.Service.UserDeleteWithCommentsMaxTime.String()
 		ctx.Data["UserDeleteWithComments"] = ctx.Doer.CreatedUnix.AsTime().Add(setting.Service.UserDeleteWithCommentsMaxTime).After(time.Now())
 	}
+	ctx.HTML(http.StatusOK, tplSettingsAccount)
 }
