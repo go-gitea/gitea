@@ -32,13 +32,14 @@ func (r *RepoWiki) IsCommitIDExisting(commitID string) bool {
 
 func (r *RepoWiki) ResolveLink(link, preferLinkType string) (finalLink string) {
 	linkType, link := markup.ParseRenderedLink(link, preferLinkType)
+	escapedTreePath := util.PathEscapeSegments(util.IfZero(r.opts.currentTreePath, path.Dir(r.ctx.RenderOptions.RelativePath)))
 	switch linkType {
 	case markup.LinkTypeRoot:
 		finalLink = r.ctx.ResolveLinkRoot(link)
 	case markup.LinkTypeMedia, markup.LinkTypeRaw:
-		finalLink = r.ctx.ResolveLinkRelative(path.Join(r.repoLink, "wiki/raw", r.opts.currentRefSubURL), util.PathEscapeSegments(r.opts.currentTreePath), link)
+		finalLink = r.ctx.ResolveLinkRelative(path.Join(r.repoLink, "wiki/raw", r.opts.currentRefSubURL), escapedTreePath, link)
 	default:
-		finalLink = r.ctx.ResolveLinkRelative(path.Join(r.repoLink, "wiki", r.opts.currentRefSubURL), util.PathEscapeSegments(r.opts.currentTreePath), link)
+		finalLink = r.ctx.ResolveLinkRelative(path.Join(r.repoLink, "wiki", r.opts.currentRefSubURL), escapedTreePath, link)
 	}
 	return finalLink
 }
@@ -49,9 +50,9 @@ type RepoWikiOptions struct {
 	DeprecatedRepoName  string // it is only a patch for the non-standard "markup" api
 	DeprecatedOwnerName string // it is only a patch for the non-standard "markup" api
 
-	// these options are not used at the moment because Wiki doesn't support sub-path, nor branch
+	// Wiki pages currently use the default branch.
 	currentRefSubURL string // eg: "branch/main"
-	currentTreePath  string // eg: "path/to/file" in the repo
+	currentTreePath  string // directory in the wiki repository
 }
 
 func NewRenderContextRepoWiki(ctx context.Context, repo *repo_model.Repository, opts ...RepoWikiOptions) *markup.RenderContext {

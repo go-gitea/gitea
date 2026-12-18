@@ -10,22 +10,23 @@
 			{{end}}
 		</div>
 		<form class="ui form form-fetch-action" action="?action={{Iif .PageIsWikiEdit "_edit" "_new"}}" method="post" data-global-init="initRepoWikiForm">
+			<input type="hidden" name="old_git_path" value="{{.EditPageData.OldGitPath}}">
+			<input type="hidden" name="new_git_dir" value="{{.EditPageData.NewGitDir}}">
 			<div class="field">
-				<input name="title" value="{{.title}}" aria-label="{{ctx.Locale.Tr "repo.wiki.page_title"}}" placeholder="{{ctx.Locale.Tr "repo.wiki.page_title"}}" autofocus required>
+				<div class="flex-text-block">
+					<input name="title" class="tw-flex-1" value="{{.EditPageData.WikiTitle}}" aria-label="{{ctx.Locale.Tr "repo.wiki.page_title"}}" placeholder="{{ctx.Locale.Tr "repo.wiki.page_title"}}" autofocus required>
+					<input name="file_ext" class="tw-w-[80px] tw-border-0" value="{{.EditPageData.PageExt}}">
+				</div>
 			</div>
 			<div class="help">
 				{{ctx.Locale.Tr "repo.wiki.page_name_desc"}}
 			</div>
 
-			{{$content := .WikiEditContent}}
-			{{if not .PageIsWikiEdit}}
-				{{$content = ctx.Locale.Tr "repo.wiki.welcome"}}
-			{{end}}
 			{{template "shared/combomarkdowneditor" (dict
 				"CustomInit" true
 				"MarkdownEditorContext" (ctx.MiscUtils.MarkdownEditorWiki $.Repository)
 				"TextareaName" "content"
-				"TextareaContent" $content
+				"TextareaContent" .EditPageData.WikiContent
 				"TextareaPlaceholder" (ctx.Locale.Tr "repo.wiki.page_content")
 			)}}
 
