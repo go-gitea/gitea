@@ -33351,6 +33351,16 @@
         "head": {
           "$ref": "#/definitions/PRBranchInfo"
         },
+        "head_commit_status": {
+          "description": "The combined status of the pull request head commit, null if no statuses exist",
+          "type": "string",
+          "enum": [
+            "pending",
+            "success",
+            "failure"
+          ],
+          "x-go-name": "HeadCommitStatus"
+        },
         "html_url": {
           "description": "The HTML URL to view the pull request",
           "type": "string",

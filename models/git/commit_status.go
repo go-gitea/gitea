@@ -262,6 +262,11 @@ func (status *CommitStatus) ParseGiteaActionsTargetURL(ctx context.Context) (run
 	return runID, jobID, true
 }
 
+// IsWorkflowDispatchStatus reports a status of a workflow_dispatch run, which doesn't count for pull requests
+func IsWorkflowDispatchStatus(status *CommitStatus) bool {
+	return status.CreatorID == user_model.ActionsUserID && strings.HasSuffix(status.Context, " (workflow_dispatch)")
+}
+
 // CalcCommitStatus returns commit status state via some status, the commit statues should order by id desc
 func CalcCommitStatus(statuses []*CommitStatus) *CommitStatus {
 	if len(statuses) == 0 {
