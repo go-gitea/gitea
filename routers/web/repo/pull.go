@@ -285,6 +285,14 @@ type pullMergeBoxData struct {
 	WorkInProgressSection *pullMergeBoxSection
 }
 
+// MergeFailureMessage is hook output, shown only to those who could merge
+func (d *pullMergeBoxData) MergeFailureMessage(comment *issues_model.Comment) string {
+	if !d.hasPermToMerge || comment.CommentMetaData == nil {
+		return ""
+	}
+	return comment.CommentMetaData.MergeFailureMessage
+}
+
 func (d *pullMergeBoxData) addOverridableBlocker(info template.HTML) {
 	d.hasOverridableBlockers = true
 	d.mergeBlockers = append(d.mergeBlockers, info)

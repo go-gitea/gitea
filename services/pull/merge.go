@@ -6,6 +6,7 @@ package pull
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -31,6 +32,7 @@ import (
 	"gitea.dev/modules/gtprof"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/private"
 	"gitea.dev/modules/references"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
@@ -199,6 +201,20 @@ func (err ErrInvalidMergeStyle) Error() string {
 
 func (err ErrInvalidMergeStyle) Unwrap() error {
 	return util.ErrorWrapTranslatable(util.ErrInvalidArgument, "repo.pulls.invalid_merge_option")
+}
+
+// HookDeclinedMessage excludes Gitea's own hook failures, which pass on retry
+func HookDeclinedMessage(err error) (string, bool) {
+	rejected, ok := errors.AsType[*git.ErrPushRejected](err)
+	if !ok || !strings.Contains(rejected.StdErr, "hook declined") {
+		return "", false
+	}
+	for line := range strings.Lines(rejected.Message) {
+		if strings.HasPrefix(line, private.InternalServerErrorPrefix) {
+			return "", false
+		}
+	}
+	return util.TruncateRunes(rejected.Message, 4096), true
 }
 
 func addTestPullRequestTaskAfterWebOperation(pr *issues_model.PullRequest, doer *user_model.User) {
