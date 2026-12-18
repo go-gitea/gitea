@@ -224,7 +224,7 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 	}
 	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
-		return nil, fmt.Errorf("createCodeComment: %w", err)
+		return nil, fmt.Errorf("OpenRepositoryFromContext: %w", err)
 	}
 	defer gitRepo.Close()
 
