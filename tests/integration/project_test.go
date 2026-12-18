@@ -255,9 +255,9 @@ func getProjectMilestoneNames(htmlDoc *HTMLDoc) []string {
 	})
 }
 
-func TestRepoProjectFilterByMilestone(t *testing.T) {
+func TestRepoProjectFilter(t *testing.T) {
 	// Project 1 is on repo 1 (user2/repo1) and has issues:
-	//   issue 1 (milestone_id=0), issue 2 (milestone_id=1), issue 3 (milestone_id=3), issue 5 (milestone_id=0)
+	//   issue 1 (milestone_id=0), issue 2 (milestone_id=1), issue 3 (milestone_id=3), issue 5 (milestone_id=0, closed)
 	defer tests.PrepareTestEnv(t)()
 
 	sess := loginUser(t, "user2")
@@ -277,6 +277,9 @@ func TestRepoProjectFilterByMilestone(t *testing.T) {
 		{"FilterByNoMilestone", "/user2/repo1/projects/1?milestone=-1", []int64{1, 5}, []int64{2, 3}, nil},
 		// milestone_id=3 is "milestone3" (closed), only issue 3 has it
 		{"FilterByClosedMilestone", "/user2/repo1/projects/1?milestone=3", []int64{3}, []int64{1, 2, 5}, nil},
+		{"FilterByOpenState", "/user2/repo1/projects/1?state=open", []int64{1, 2, 3}, []int64{5}, nil},
+		{"FilterByClosedState", "/user2/repo1/projects/1?state=closed", []int64{5}, []int64{1, 2, 3}, nil},
+		{"FilterByStateAndMilestone", "/user2/repo1/projects/1?state=open&milestone=-1", []int64{1}, []int64{2, 3, 5}, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			req := NewRequest(t, "GET", test.url)
@@ -296,7 +299,7 @@ func TestRepoProjectFilterByMilestone(t *testing.T) {
 	}
 }
 
-func TestOrgProjectFilterByMilestone(t *testing.T) {
+func TestOrgProjectFilter(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	// org3 owns repo32 (public) which has issues 16 and 17
@@ -381,6 +384,16 @@ func TestOrgProjectFilterByMilestone(t *testing.T) {
 		issueIDs = getProjectIssueIDs(t, htmlDoc)
 		assert.Contains(t, issueIDs, issue16.ID)
 		assert.NotContains(t, issueIDs, issue17.ID)
+	})
+
+	t.Run("FilterByState", func(t *testing.T) {
+		issue17.IsClosed = true
+		require.NoError(t, issues_model.UpdateIssueCols(t.Context(), issue17, "is_closed"))
+
+		resp := sess.MakeRequest(t, NewRequest(t, "GET", projectURL+"?state=closed"), http.StatusOK)
+		issueIDs := getProjectIssueIDs(t, NewHTMLParser(t, resp.Body))
+		assert.Contains(t, issueIDs, issue17.ID)
+		assert.NotContains(t, issueIDs, issue16.ID)
 	})
 }
 
