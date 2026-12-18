@@ -9660,12 +9660,14 @@
             "$ref": "#/components/schemas/PRBranchInfo"
           },
           "head_commit_status": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/CommitStatusState"
-              }
+            "description": "The combined status of the pull request head commit, null if no statuses exist",
+            "enum": [
+              "pending",
+              "success",
+              "failure"
             ],
-            "description": "The combined status of the pull request head commit, null if no statuses exist"
+            "type": "string",
+            "x-go-name": "HeadCommitStatus"
           },
           "html_url": {
             "description": "The HTML URL to view the pull request",
