@@ -152,28 +152,26 @@ func getPullInfo(ctx *context.Context) (issue *issues_model.Issue, ok bool) {
 
 func (prInfo *pullRequestViewInfo) setTemplateDataMergeTarget(ctx *context.Context) {
 	pull := prInfo.issue.PullRequest
+	headBranchCopyText := pull.HeadBranch
 	if ctx.Repo.Owner.Name == pull.OptionalHeadUserName(ctx) {
 		prInfo.headTarget = pull.HeadBranch
 	} else if pull.HeadRepo == nil {
 		prInfo.headTarget = ctx.Locale.TrString("repo.pull.deleted_branch", pull.HeadBranch)
 	} else {
 		prInfo.headTarget = pull.OptionalHeadUserName(ctx) + "/" + pull.HeadRepo.Name + ":" + pull.HeadBranch
+		headBranchCopyText = prInfo.headTarget
 	}
 	ctx.Data["HeadTarget"] = prInfo.headTarget
 	ctx.Data["BaseTarget"] = pull.BaseBranch
-	headBranchLink, headBranchCopyText := "", ""
+	headBranchLink := ""
 	if pull.Flow == issues_model.PullRequestFlowGithub {
-		headBranchCopyText = prInfo.headTarget
-		if pull.HeadRepo == nil {
-			headBranchCopyText = pull.HeadBranch // headTarget is the localized "(deleted):branch"
-		}
+		ctx.Data["HeadBranchCopyText"] = headBranchCopyText
 		headBranchExists, _ := git_model.IsBranchExist(ctx, pull.HeadRepoID, pull.HeadBranch)
 		if headBranchExists {
 			headBranchLink = pull.GetHeadBranchLink(ctx)
 		}
 	}
 	ctx.Data["HeadBranchLink"] = headBranchLink
-	ctx.Data["HeadBranchCopyText"] = headBranchCopyText
 	ctx.Data["BaseBranchLink"] = pull.GetBaseBranchLink(ctx)
 }
 

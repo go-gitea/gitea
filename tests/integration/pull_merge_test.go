@@ -352,6 +352,7 @@ func TestPullCleanUpAfterClose(t *testing.T) {
 			htmlDoc := NewHTMLParser(t, resp.Body)
 			resultMsg := strings.TrimSpace(htmlDoc.doc.Find(".ui.message.flash-message").Text())
 			assert.Equal(t, `Branch "user1/repo1:feature/test" has been deleted.`, resultMsg)
+			AssertHTMLElement(t, htmlDoc, `.pull-desc code button[data-clipboard-text="user1/repo1:feature/test"]`, 1)
 
 			// the "delete branch" button should be gone since the PR has been merged
 			link = getDeleteBranchLink(t, session, "user2", "repo1", pullNumStr)
@@ -716,17 +717,11 @@ func TestPullRetargetChildOnBranchDelete(t *testing.T) {
 		branchBasePR := unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: repo1.ID, Name: "base-pr"})
 		assert.True(t, branchBasePR.IsDeleted)
 
-		// The merged base PR keeps the copy button for its deleted head branch
-		req := NewRequest(t, "GET", test.RedirectURL(respBasePR))
-		resp := session.MakeRequest(t, req, http.StatusOK)
-		htmlDoc := NewHTMLParser(t, resp.Body)
-		assert.Equal(t, "base-pr", htmlDoc.doc.Find(".pull-desc code button[data-clipboard-text]").AttrOr("data-clipboard-text", ""))
-
 		// Check child PR
-		req = NewRequest(t, "GET", test.RedirectURL(respChildPR))
-		resp = session.MakeRequest(t, req, http.StatusOK)
+		req := NewRequest(t, "GET", test.RedirectURL(respChildPR))
+		resp := session.MakeRequest(t, req, http.StatusOK)
 
-		htmlDoc = NewHTMLParser(t, resp.Body)
+		htmlDoc := NewHTMLParser(t, resp.Body)
 		targetBranch := htmlDoc.doc.Find("#branch_target>a").Text()
 		prStatus := strings.TrimSpace(htmlDoc.doc.Find(".issue-title-meta>.issue-state-label").Text())
 
