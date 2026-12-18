@@ -478,6 +478,12 @@ func TestPackageAccess(t *testing.T) {
 			MakeRequest(t, req, target.ExpectedStatus)
 		}
 	})
+
+	t.Run("DisabledAdmin", func(t *testing.T) {
+		admin.IsActive = false
+		assert.NoError(t, user_model.UpdateUserCols(t.Context(), admin, "is_active"))
+		MakeRequest(t, NewRequest(t, "GET", setting.AppURL+"v2/_catalog").AddBasicAuth(admin.Name), http.StatusUnauthorized)
+	})
 }
 
 func TestPackageQuota(t *testing.T) {

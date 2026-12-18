@@ -33,7 +33,6 @@ import (
 	shared_user "gitea.dev/routers/web/shared/user"
 	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/context"
-	"gitea.dev/services/convert"
 )
 
 const (
@@ -235,31 +234,12 @@ func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflow
 		}
 		workflow.Reusable = len(events) == 0 && slices.Contains(wf.On(), "workflow_call") // events never include workflow_call
 		workflow.Workflow = wf
-		// The workflow must contain at least one job without "needs". Otherwise, a deadlock will occur and no jobs will be able to run.
-		hasJobWithoutNeeds := false
-		// Check whether you have matching runner and a job without "needs"
-		emptyJobsNumber := 0
 		for _, j := range wf.Jobs {
-			if j == nil {
-				emptyJobsNumber++
-				continue
-			}
-			if !hasJobWithoutNeeds && len(j.Needs()) == 0 {
-				hasJobWithoutNeeds = true
-			}
 			if j.Uses != "" {
 				if _, err := actions_service.ResolveUses(ctx, j.Uses); err != nil {
 					workflow.ErrMsg = ctx.Locale.TrString("actions.runs.invalid_reusable_workflow_uses", err.Error())
 					break
 				}
-			}
-		}
-		if workflow.ErrMsg == "" {
-			if !hasJobWithoutNeeds {
-				workflow.ErrMsg = ctx.Locale.TrString("actions.runs.no_job_without_needs")
-			}
-			if emptyJobsNumber == len(wf.Jobs) {
-				workflow.ErrMsg = ctx.Locale.TrString("actions.runs.no_job")
 			}
 		}
 		workflows = append(workflows, workflow)
@@ -481,11 +461,17 @@ func prepareWorkflowDispatchTemplate(ctx *context.Context, workflowInfos []Workf
 	ctx.Data["Tags"] = tags
 }
 
+// the page sizes the run list always had, independent of the API paging settings
+const (
+	runListPageSize    = 30
+	runListMaxPageSize = 50
+)
+
 func (data *actionRunListData) prepareFullPageRuns(ctx *context.Context, otherWorkflows []string) bool {
 	opts := actions_model.FindRunOptions{
 		ListOptions: db.ListOptions{
 			Page:     max(ctx.FormInt("page"), 1),
-			PageSize: convert.ToCorrectPageSize(ctx.FormInt("limit")),
+			PageSize: data.pageSize,
 		},
 		RepoID:         ctx.Repo.Repository.ID,
 		WorkflowID:     data.workflowID,
@@ -523,6 +509,7 @@ type actionRunListData struct {
 	workflowDisplayName        string
 	scopedWorkflowSourceRepoID int64
 	branch                     string
+	pageSize                   int
 	refreshRunIDs              []int64
 	partialRefresh             bool
 	pager                      *context.Pagination
@@ -545,6 +532,15 @@ func (data *actionRunListData) processActionRuns(ctx *context.Context) bool {
 		IsOnline:      optional.Some(true),
 		WithAvailable: true,
 	})
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return false
+	}
+	if err := actions_model.RunnerList(runners).LoadGroups(ctx); err != nil {
+		ctx.ServerErrorAuto(err)
+		return false
+	}
+	ownerGroupNames, err := actions_model.FindRunnerGroupNames(ctx, ctx.Repo.Repository.OwnerID)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return false
@@ -580,13 +576,13 @@ func (data *actionRunListData) processActionRuns(ctx *context.Context) bool {
 			if job.Status.IsWaiting() && !job.IsReusableCaller {
 				hasOnlineRunner := false
 				for _, runner := range runners {
-					if !runner.IsDisabled && runner.CanMatchLabels(job.RunsOn) {
+					if !runner.IsDisabled && runner.CanRunJob(job.RunsOnGroup, job.RunsOn, ownerGroupNames) {
 						hasOnlineRunner = true
 						break
 					}
 				}
 				if !hasOnlineRunner {
-					data.RunErrors[run.ID] = ctx.Locale.TrString("actions.runs.no_matching_online_runner_helper", strings.Join(job.RunsOn, ","))
+					data.RunErrors[run.ID] = ctx.Locale.TrString("actions.runs.no_matching_online_runner_helper", strings.Join(job.RunsOnDisplay(), ","))
 					break
 				}
 			}
@@ -611,7 +607,7 @@ func (data *actionRunListData) fillRefreshMeta(ctx *context.Context) bool {
 	// Only refresh the items on the current page, do not keep loading "new" items.
 	// Otherwise, when end users are browsing the list page, they will just keep seeing "new" items coming in
 	// and "old" items disappearing, they won't be able to focus on an item that they are interested in, which is a bad user experience.
-	data.RefreshLink = templates.QueryBuild(setting.AppSubURL+ctx.Req.RequestURI, "run_ids", strings.Join(base.Int64sToStrings(actionRunIDs), ","))
+	data.RefreshLink = templates.QueryBuild(setting.AppSubURL+ctx.Req.URL.RequestURI(), "run_ids", strings.Join(base.Int64sToStrings(actionRunIDs), ","))
 	return true
 }
 
@@ -635,6 +631,10 @@ func prepareWorkflowList(ctx *context.Context, curWorkflowID string) *actionRunL
 	data.workflowID = ctx.FormString("workflow")
 	data.scopedWorkflowSourceRepoID = ctx.FormInt64("scoped_workflow_source_repo_id")
 	data.branch = ctx.FormString("branch")
+	data.pageSize = runListPageSize
+	if limit := ctx.FormInt("limit"); limit > 0 {
+		data.pageSize = min(limit, runListMaxPageSize)
+	}
 	data.refreshRunIDs = ctx.FormStringInt64s("run_ids")
 	data.partialRefresh = ctx.Req.Form.Has("run_ids")
 
@@ -645,7 +645,8 @@ func prepareWorkflowList(ctx *context.Context, curWorkflowID string) *actionRunL
 }
 
 func (data *actionRunListData) preparePartialRefreshRuns(ctx *context.Context) bool {
-	runs, err := actions_model.GetRunsByRepoAndID(ctx, ctx.Repo.Repository.ID, data.refreshRunIDs)
+	runIDs := data.refreshRunIDs[:min(len(data.refreshRunIDs), data.pageSize)] // the refresh link only carries the runs of one page
+	runs, err := actions_model.GetRunsByRepoAndID(ctx, ctx.Repo.Repository.ID, runIDs)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return false
@@ -654,9 +655,10 @@ func (data *actionRunListData) preparePartialRefreshRuns(ctx *context.Context) b
 	for _, run := range runs {
 		runsMap[run.ID] = run
 	}
-	for _, id := range data.refreshRunIDs {
+	for _, id := range runIDs {
 		if run, ok := runsMap[id]; ok {
 			data.ActionRuns = append(data.ActionRuns, run)
+			delete(runsMap, id)
 		}
 	}
 	return true

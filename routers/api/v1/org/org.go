@@ -203,6 +203,10 @@ func GetAll(ctx *context.APIContext) {
 	// produces:
 	// - application/json
 	// parameters:
+	// - name: q
+	//   in: query
+	//   description: keyword
+	//   type: string
 	// - name: page
 	//   in: query
 	//   description: page number of results to return (1-based)
@@ -227,6 +231,7 @@ func GetAll(ctx *context.APIContext) {
 
 	searchOpts := user_model.SearchUserOptions{
 		Actor:       ctx.Doer,
+		Keyword:     ctx.FormTrim("q"),
 		ListOptions: listOptions,
 		Types:       []user_model.UserType{user_model.UserTypeOrganization},
 		OrderBy:     db.SearchOrderByAlphabetically,
@@ -241,6 +246,9 @@ func GetAll(ctx *context.APIContext) {
 	orgs := make([]*api.Organization, len(publicOrgs))
 	for i := range publicOrgs {
 		orgs[i] = convert.ToOrganization(ctx, organization.OrgFromUser(publicOrgs[i]))
+		if ctx.Doer == nil {
+			orgs[i].Email = "" // hidden from anonymous callers, same as Get
+		}
 	}
 
 	ctx.SetLinkHeader(maxResults, listOptions.PageSize)

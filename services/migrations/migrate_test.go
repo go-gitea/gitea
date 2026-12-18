@@ -59,6 +59,9 @@ func TestMigrateWhiteBlocklist(t *testing.T) {
 	assert.NoError(t, IsMigrateURLAllowed("https://8.8.8.8/go-gitea/gitea.git", nonAdminUser))
 	assert.Error(t, IsMigrateURLAllowed("https://8.8.4.4/go-gitea/gitea.git", nonAdminUser))
 	assert.Error(t, IsMigrateURLAllowed("https://[64:ff9b::a9fe:a9fe]/go-gitea/gitea.git", nonAdminUser))
+	assert.Error(t, IsMigrateURLAllowed("https:/8.8.8.8/go-gitea/gitea.git", nonAdminUser))
+	assert.Equal(t, &git.ErrInvalidCloneAddr{Host: "https://:443/repo.git", IsURLError: true},
+		IsMigrateURLAllowed("https://user@:443/repo.git", nonAdminUser))
 
 	old := setting.ImportLocalPaths
 	setting.ImportLocalPaths = false
@@ -95,8 +98,8 @@ func TestMigrateLocalPathChecks(t *testing.T) {
 
 func TestMigrateRepositoryIssueData(t *testing.T) {
 	for repoComments, want := range map[bool][]string{
-		false: {"issues [1 2]", "comments [1 2]", "issues [3]", "comments [3]", "pulls [4]", "comments [4]", "reviews [4]", "sync branches"},
-		true:  {"issues [1 2]", "issues [3]", "pulls [4]", "reviews [4]", "sync branches", "comments [1]", "comments [4]"},
+		false: {"issues [1 2]", "comments [1 2]", "issues [3]", "comments [3]", "pulls [4]", "comments [4]", "reviews [4]"},
+		true:  {"issues [1 2]", "issues [3]", "pulls [4]", "reviews [4]", "comments [1]", "comments [4]"},
 	} {
 		migration := &issueMigration{repoComments: repoComments}
 		assert.NoError(t, migrateRepositoryIssueData(t.Context(), migration, migration, base.MigrateOptions{Issues: true, PullRequests: true, Comments: true}, base.NilMessenger))
@@ -148,11 +151,6 @@ func (m *issueMigration) CreateComments(_ctx context.Context, comments ...*base.
 
 func (m *issueMigration) CreateReviews(_ctx context.Context, reviews ...*base.Review) error {
 	return recordMigrationCall(m, "reviews", reviews, func(review *base.Review) int64 { return review.IssueIndex })
-}
-
-func (m *issueMigration) SyncBranches(_ctx context.Context) error {
-	m.calls = append(m.calls, "sync branches")
-	return nil
 }
 
 func recordMigrationCall[Item any](migration *issueMigration, name string, items []Item, index func(Item) int64) error {

@@ -15,7 +15,10 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	org_model "gitea.dev/models/organization"
+	"gitea.dev/models/perm"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
@@ -249,6 +252,11 @@ func HasAllRequiredCodeownerReviews(ctx context.Context, pb *git_model.Protected
 		approvingReviews = validApprovingReviews
 	}
 
+	reviewerTeams, err := GetReviewerTeams(ctx, pr.BaseRepo)
+	if err != nil {
+		log.Error("HasAllRequiredCodeownerReviews: failed to load reviewer teams for PR %d: %v", pr.ID, err)
+		return false
+	}
 	teamMembersByID := make(map[int64][]*user_model.User)
 
 	for _, rule := range matchingRules {
@@ -259,6 +267,9 @@ func HasAllRequiredCodeownerReviews(ctx context.Context, pb *git_model.Protected
 			}
 		}
 		for _, t := range rule.Teams {
+			if !slices.ContainsFunc(reviewerTeams, func(reviewerTeam *org_model.Team) bool { return reviewerTeam.ID == t.ID }) {
+				continue // never requested to review, see pullRequestCodeOwnersReview
+			}
 			members, ok := teamMembersByID[t.ID]
 			if !ok {
 				if err := t.LoadMembers(ctx); err != nil {
@@ -376,8 +387,35 @@ func pullRequestCodeOwnersReview(ctx context.Context, pr *issues_model.PullReque
 		return false
 	}
 
+	// a manually removed request stays removed until requested again
+	requestComments, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{IssueID: pr.IssueID, Type: issues_model.CommentTypeReviewRequest})
+	if err != nil {
+		return nil, err
+	}
+	removedUsers, removedTeams := make(map[int64]bool), make(map[int64]bool)
+	for _, comment := range requestComments {
+		if comment.AssigneeTeamID != 0 {
+			removedTeams[comment.AssigneeTeamID] = comment.RemovedAssignee
+		} else {
+			removedUsers[comment.AssigneeID] = comment.RemovedAssignee
+		}
+	}
+
 	for _, u := range uniqUsers {
-		if u.ID != issue.Poster.ID && !contain(latestReviews, u) {
+		if u.IsOrganization() {
+			// organizations can't be requested as reviewers
+			continue
+		}
+		if u.ID != issue.Poster.ID && !contain(latestReviews, u) && !removedUsers[u.ID] {
+			// CODEOWNERS may name anyone, but only users who can read the pull requests
+			// may be requested, as for a manual review request.
+			permReviewer, err := access_model.GetIndividualUserRepoPermission(ctx, pr.BaseRepo, u)
+			if err != nil {
+				return nil, err
+			}
+			if !permReviewer.CanAccessAny(perm.AccessModeRead, unit.TypePullRequests) {
+				continue
+			}
 			comment, err := issues_model.AddReviewRequest(ctx, issue, u, issue.Poster, true)
 			if err != nil {
 				log.Warn("Failed add review user: %s to PR review: %s#%d, error: %s", u.Name, pr.BaseRepo.Name, pr.ID, err)
@@ -394,7 +432,20 @@ func pullRequestCodeOwnersReview(ctx context.Context, pr *issues_model.PullReque
 		}
 	}
 
+	var reviewerTeams []*org_model.Team
+	if len(uniqTeams) > 0 {
+		if reviewerTeams, err = GetReviewerTeams(ctx, pr.BaseRepo); err != nil {
+			return nil, err
+		}
+	}
 	for _, t := range uniqTeams {
+		if removedTeams[t.ID] {
+			continue
+		}
+		// only teams of the repository owner that can read the pull requests can be requested, as for a manual review request
+		if !slices.ContainsFunc(reviewerTeams, func(reviewerTeam *org_model.Team) bool { return reviewerTeam.ID == t.ID }) {
+			continue
+		}
 		reviewed, err := teamMemberHasReviewed(ctx, pr.IssueID, t)
 		if err != nil {
 			return nil, err

@@ -18,6 +18,8 @@ import (
 	"xorm.io/builder"
 )
 
+var MaxCrossReferenceLookups = 150 // Match GitLab's limit on cross-reference checks per save.
+
 type crossReference struct {
 	Issue  *Issue
 	Action references.XRefAction
@@ -141,8 +143,21 @@ func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferen
 		err       error
 	)
 
-	allrefs := append(references.FindAllIssueReferences(plaincontent), references.FindAllIssueReferencesMarkdown(mdcontent)...)
-	for _, ref := range allrefs {
+	refs := append(references.FindAllIssueReferences(plaincontent), references.FindAllIssueReferencesMarkdown(mdcontent)...)
+	references.PrioritizeActions(refs)
+	lookups := make(map[references.IssueReference]crossReference)
+	for _, ref := range refs {
+		ref = ref.LookupKey()
+		if xref, ok := lookups[ref]; ok {
+			if xref.Issue != nil {
+				xreflist = ctx.OrigIssue.updateCrossReferenceList(xreflist, &xref)
+			}
+			continue
+		}
+		if len(lookups) >= MaxCrossReferenceLookups {
+			continue
+		}
+		lookups[ref] = crossReference{}
 		if ref.Owner == "" && ref.Name == "" {
 			// Issues in the same repository
 			if err := ctx.OrigIssue.LoadRepo(stdCtx); err != nil {
@@ -163,10 +178,9 @@ func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferen
 			return nil, err
 		}
 		if refIssue != nil {
-			xreflist = ctx.OrigIssue.updateCrossReferenceList(xreflist, &crossReference{
-				Issue:  refIssue,
-				Action: refAction,
-			})
+			xref := crossReference{Issue: refIssue, Action: refAction}
+			lookups[ref] = xref
+			xreflist = ctx.OrigIssue.updateCrossReferenceList(xreflist, &xref)
 		}
 	}
 
@@ -231,7 +245,7 @@ func (issue *Issue) verifyReferencedIssue(stdCtx context.Context, ctx *crossRefe
 		// the poster of a new PR referencing an issue on the same repo: then the merger
 		// should be responsible for checking whether the reference should resolve.
 		if ref.Action != references.XRefActionNone &&
-			ctx.Doer.ID != refIssue.PosterID &&
+			!perm.CanActAsAuthorOf(ctx.Doer, refIssue.PosterID, refIssue.IsPull) &&
 			!perm.CanWriteIssuesOrPulls(refIssue.IsPull) &&
 			(refIssue.RepoID != ctx.OrigIssue.RepoID || ctx.OrigComment != nil) {
 			refAction = references.XRefActionNone
