@@ -56,6 +56,10 @@ func (err ErrLastOrgOwner) Error() string {
 	return fmt.Sprintf("user is the last member of owner team [uid: %d]", err.UID)
 }
 
+func (err ErrLastOrgOwner) Unwrap() error {
+	return util.ErrUnprocessableContent
+}
+
 // ErrUserNotAllowedCreateOrg represents a "UserNotAllowedCreateOrg" kind of error.
 type ErrUserNotAllowedCreateOrg struct{}
 

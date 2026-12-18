@@ -6,6 +6,7 @@ package repo
 
 import (
 	"context"
+	"net/url"
 	"time"
 
 	"gitea.dev/models/db"
@@ -65,6 +66,16 @@ func (m *Mirror) GetRepository(ctx context.Context) *Repository {
 // GetRemoteName returns the name of the remote.
 func (m *Mirror) GetRemoteName() string {
 	return "origin"
+}
+
+// SanitizedLFSEndpoint returns the LFS endpoint without its login
+func (m *Mirror) SanitizedLFSEndpoint() string {
+	u, err := url.Parse(m.LFSEndpoint)
+	if err != nil || u.User == nil {
+		return m.LFSEndpoint // no login, or a local path or scp-like address that is no URL
+	}
+	u.User = nil
+	return u.String()
 }
 
 // ScheduleNextUpdate calculates and sets next update time.

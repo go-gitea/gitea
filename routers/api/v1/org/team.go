@@ -316,7 +316,7 @@ func EditTeam(ctx *context.APIContext) {
 		return
 	}
 
-	apiTeam, err := convert.ToTeam(ctx, team)
+	apiTeam, err := convert.ToTeam(ctx, team, true)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -465,6 +465,14 @@ func AddTeamMember(ctx *context.APIContext) {
 
 	u := user.GetContextUserByPathParam(ctx)
 	if ctx.Written() {
+		return
+	}
+	if !user_model.IsUserVisibleToViewer(ctx, u, ctx.Doer) && !ctx.Org.Organization.HasMemberWithUserID(ctx, u.ID) {
+		ctx.APIErrorNotFound()
+		return
+	}
+	if u.IsOrganization() {
+		ctx.APIError(http.StatusUnprocessableEntity, "organizations cannot be added to a team")
 		return
 	}
 	if err := org_service.AddTeamMember(ctx, ctx.Org.Team, u); err != nil {
