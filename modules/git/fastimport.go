@@ -34,6 +34,14 @@ type FastImportCommit struct {
 	Author, Committer *Signature
 }
 
+type FastImportTag struct {
+	Name    string // without the "refs/tags/" prefix
+	From    string // the object to tag: a mark like ":1", a ref, an object ID or an expression like "refs/heads/main^{tree}"
+	Message string
+
+	Tagger *Signature // nil writes a tag without a "tagger" line
+}
+
 // ForceFastImportWithInit is for mainly for testing purpose
 func ForceFastImportWithInit(ctx context.Context, repoLocalPath string, commits []FastImportCommit, initOpts ...FastImportInit) (RepositoryFacade, error) {
 	repo := gitrepo.RepositoryUnmanaged(repoLocalPath)
@@ -50,7 +58,7 @@ func ForceFastImportWithInit(ctx context.Context, repoLocalPath string, commits 
 }
 
 // ForceFastImport is for mainly for testing purpose
-func ForceFastImport(ctx context.Context, repo RepositoryFacade, commits []FastImportCommit) error {
+func ForceFastImport(ctx context.Context, repo RepositoryFacade, commits []FastImportCommit, tags ...FastImportTag) error {
 	buf := &bytes.Buffer{}
 	for i, c := range commits {
 		_, _ = fmt.Fprintf(buf, "reset %s\n", c.Ref)
@@ -85,6 +93,17 @@ func ForceFastImport(ctx context.Context, repo RepositoryFacade, commits []FastI
 			}
 			_, _ = fmt.Fprintf(buf, "M %s inline %s\ndata %d\n%s\n", mode.String(), f.Path, len(f.Content), f.Content)
 		}
+	}
+	for i, tag := range tags {
+		_, _ = fmt.Fprintf(buf, "tag %s\n", tag.Name)
+		_, _ = fmt.Fprintf(buf, "from %s\n", tag.From)
+		if tag.Tagger != nil {
+			buf.WriteString("tagger ")
+			_ = tag.Tagger.Encode(buf)
+			buf.WriteByte('\n')
+		}
+		msg := util.IfZero(tag.Message, fmt.Sprintf("test tag %d", i+1))
+		_, _ = fmt.Fprintf(buf, "data %d\n%s\n", len(msg), msg)
 	}
 	buf.WriteString("done\n")
 	_, _, err := gitcmd.NewCommand("fast-import").AddArguments("--force", "--done").
