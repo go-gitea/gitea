@@ -1108,6 +1108,39 @@
         },
         "description": "PublicKeyList"
       },
+      "PullArtifact": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PullArtifact"
+            }
+          }
+        },
+        "description": "PullArtifact"
+      },
+      "PullArtifactList": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/PullArtifact"
+              },
+              "type": "array"
+            }
+          }
+        },
+        "description": "PullArtifactList"
+      },
+      "PullArtifactWithVersions": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PullArtifactWithVersions"
+            }
+          }
+        },
+        "description": "PullArtifactWithVersions"
+      },
       "PullRequest": {
         "content": {
           "application/json": {
@@ -6272,6 +6305,21 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "EditPullArtifactOption": {
+        "description": "EditPullArtifactOption options for publishing a new version of a pull request artifact, omitted fields keep their values",
+        "properties": {
+          "body": {
+            "type": "string",
+            "x-go-name": "Body"
+          },
+          "commit_oid": {
+            "type": "string",
+            "x-go-name": "CommitOID"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "EditPullRequestOption": {
         "description": "EditPullRequestOption options when modify pull request",
         "properties": {
@@ -9546,6 +9594,115 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "PullArtifact": {
+        "description": "PullArtifact is a Markdown or HTML page attached to a pull request, such as screenshots or a test report",
+        "properties": {
+          "body": {
+            "type": "string",
+            "x-go-name": "Body"
+          },
+          "commit_oid": {
+            "description": "the commit the shown version was made for, null when it is not tied to a commit",
+            "type": "string",
+            "x-go-name": "CommitOID"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Created"
+          },
+          "creator": {
+            "$ref": "#/components/schemas/User"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ID"
+          },
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Number"
+          },
+          "type": {
+            "$ref": "#/components/schemas/PullArtifactType"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Updated"
+          },
+          "updated_by_actor": {
+            "$ref": "#/components/schemas/User"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PullArtifactType": {
+        "enum": [
+          "generic",
+          "embedded_html"
+        ],
+        "type": "string"
+      },
+      "PullArtifactVersion": {
+        "description": "PullArtifactVersion is one published version of a pull request artifact",
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/User"
+          },
+          "body": {
+            "type": "string",
+            "x-go-name": "Body"
+          },
+          "commit_oid": {
+            "type": "string",
+            "x-go-name": "CommitOID"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Created"
+          },
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Version"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PullArtifactWithVersions": {
+        "description": "PullArtifactWithVersions is a pull request artifact with its versions, newest first",
+        "properties": {
+          "artifact": {
+            "$ref": "#/components/schemas/PullArtifact"
+          },
+          "has_next_page": {
+            "type": "boolean",
+            "x-go-name": "HasNextPage"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/PullArtifactVersion"
+            },
+            "type": "array",
+            "x-go-name": "Versions"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "PullRequest": {
         "description": "PullRequest represents a pull request",
         "properties": {
@@ -10096,6 +10253,34 @@
             "x-go-name": "SyncOnCommit"
           }
         },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "PutPullArtifactOption": {
+        "description": "PutPullArtifactOption options for creating or replacing a pull request artifact",
+        "properties": {
+          "body": {
+            "description": "Markdown, or HTML source for embedded_html",
+            "type": "string",
+            "x-go-name": "Body"
+          },
+          "commit_oid": {
+            "description": "full ID of the commit the artifact was made for",
+            "type": "string",
+            "x-go-name": "CommitOID"
+          },
+          "type": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PullArtifactType"
+              }
+            ],
+            "description": "generic (Markdown, the default) or embedded_html, cannot be changed after creation"
+          }
+        },
+        "required": [
+          "body"
+        ],
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
@@ -30761,6 +30946,553 @@
           }
         },
         "summary": "Get a pull request diff or patch",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{index}/artifacts": {
+      "get": {
+        "operationId": "repoListPullArtifacts",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the pull request",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "`current` (default) for the versions made for the head commit or without a commit, a full commit ID, or `all` for the newest version of every artifact",
+            "in": "query",
+            "name": "commit_oid",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "page number of results to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of results",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PullArtifactList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the artifacts of a pull request",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{index}/artifacts/{identifier}": {
+      "delete": {
+        "operationId": "repoDeletePullArtifact",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the pull request",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "number of the artifact, or the name of your own artifact",
+            "in": "path",
+            "name": "identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Delete a pull request artifact, by number or by the name of your own artifact",
+        "tags": [
+          "repository"
+        ]
+      },
+      "get": {
+        "operationId": "repoGetPullArtifact",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the pull request",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "number of the artifact",
+            "in": "path",
+            "name": "identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "page number of versions to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of versions",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PullArtifactWithVersions"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Get an artifact of a pull request with its versions, newest first",
+        "tags": [
+          "repository"
+        ]
+      },
+      "patch": {
+        "operationId": "repoEditPullArtifact",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the pull request",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "number of the artifact, or the name of your own artifact",
+            "in": "path",
+            "name": "identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditPullArtifactOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PullArtifact"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Publish a new version of a pull request artifact, by number or by the name of your own artifact",
+        "tags": [
+          "repository"
+        ]
+      },
+      "put": {
+        "operationId": "repoPutPullArtifact",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the pull request",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "name of the artifact, not only digits",
+            "in": "path",
+            "name": "identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutPullArtifactOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PullArtifact"
+          },
+          "201": {
+            "$ref": "#/components/responses/PullArtifact"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Create or replace your artifact with the given name on a pull request, replacing adds a version",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{index}/artifacts/{identifier}/assets": {
+      "get": {
+        "operationId": "repoListPullArtifactFiles",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the pull request",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "number of the artifact",
+            "in": "path",
+            "name": "identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "page number of results to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of results",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AttachmentList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the files of a pull request artifact",
+        "tags": [
+          "repository"
+        ]
+      },
+      "post": {
+        "operationId": "repoCreatePullArtifactFile",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the pull request",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "number of the artifact, or the name of your own artifact",
+            "in": "path",
+            "name": "identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the file, defaults to the uploaded file's name",
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "attachment": {
+                    "description": "file to upload",
+                    "format": "binary",
+                    "type": "string",
+                    "x-formData-name": "attachment"
+                  }
+                },
+                "required": [
+                  "attachment"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/Attachment"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Upload a file, such as a screenshot, that the artifact's body references by its name. A file with the same name is replaced.",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{index}/artifacts/{identifier}/assets/{file_name}": {
+      "delete": {
+        "operationId": "repoDeletePullArtifactFile",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the pull request",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "number of the artifact, or the name of your own artifact",
+            "in": "path",
+            "name": "identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the file",
+            "in": "path",
+            "name": "file_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Delete a file of a pull request artifact",
         "tags": [
           "repository"
         ]

@@ -192,7 +192,7 @@ func AddReleaseAttachments(ctx context.Context, releaseID int64, attachmentUUIDs
 	}
 
 	for i := range attachments {
-		if attachments[i].IssueID != 0 || attachments[i].CommentID != 0 || attachments[i].ReleaseID != 0 {
+		if attachments[i].IsLinked() {
 			return util.NewPermissionDeniedErrorf("attachment is already linked")
 		}
 

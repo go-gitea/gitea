@@ -5,7 +5,6 @@ package actions
 
 import (
 	"archive/zip"
-	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/hmac"
@@ -25,15 +24,13 @@ import (
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	actions_module "gitea.dev/modules/actions"
-	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/public"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
 	"gitea.dev/modules/timeutil"
-	"gitea.dev/modules/typesniffer"
 	"gitea.dev/modules/util"
+	"gitea.dev/routers/common"
 	actions_service "gitea.dev/services/actions"
 	context_module "gitea.dev/services/context"
 
@@ -247,97 +244,6 @@ func listPreview(artifacts []*actions_model.ActionArtifact) (artifactPreviewList
 	return newArtifactPreviewList(paths), nil
 }
 
-func artifactPreviewContentType(filename string, st typesniffer.SniffedType) string {
-	switch ext := strings.ToLower(path.Ext(filename)); ext {
-	case ".css", ".htm", ".html", ".js", ".mjs":
-		return public.DetectWellKnownMimeType(ext)
-	}
-	if st.IsTextPlain() {
-		return "text/plain; charset=utf-8"
-	}
-	return st.GetMimeType()
-}
-
-func insertArtifactPreviewHelperScript(buf []byte) []byte {
-	addHeadTag := false
-	lowerBuf := bytes.ToLower(buf)
-
-	// try after "<head>"
-	pos := bytes.Index(lowerBuf, []byte("<head"))
-	if pos != -1 {
-		pos1 := bytes.Index(lowerBuf[pos:], []byte(">"))
-		if pos1 != -1 {
-			pos += pos1 + 1
-		}
-	}
-
-	// try before "<body>"
-	if pos == -1 {
-		pos = bytes.Index(lowerBuf, []byte("<body"))
-		if pos != -1 {
-			addHeadTag = true
-		}
-	}
-
-	// try after "<html>"
-	if pos == -1 {
-		pos = bytes.Index(lowerBuf, []byte("<html"))
-		if pos != -1 {
-			pos1 := bytes.Index(lowerBuf[pos:], []byte(">"))
-			if pos1 != -1 {
-				pos += pos1 + 1
-				addHeadTag = true
-			}
-		}
-	}
-
-	helperScript := htmlutil.HTMLFormat(`<script crossorigin src="%s"></script>`, public.AssetURI("web_src/js/external-render-helper.ts"))
-	if addHeadTag {
-		helperScript = "<head>" + helperScript + "</head>"
-	}
-
-	if pos == -1 {
-		// if no valid insertion point was found, prepend the script to the content
-		return append([]byte(helperScript), buf...)
-	}
-	ret := append(append([]byte(nil), buf[:pos]...), []byte(helperScript)...)
-	ret = append(ret, buf[pos:]...)
-	return ret
-}
-
-// ServeArtifactPreviewContent serves a previewable file, size must be the exact content length
-func ServeArtifactPreviewContent(ctx *context_module.Base, filePath string, reader io.Reader, size int64) {
-	if size < 0 || size > setting.UI.MaxDisplayFileSize {
-		ctx.HTTPError(http.StatusRequestEntityTooLarge, "file is too large to preview, please download the artifact instead")
-		return
-	}
-	reader = io.LimitReader(reader, size) // avoid reading more than the expected size
-
-	headBuf, err := util.ReadWithLimit(reader, 8*1024) // will try to find HTML head  in this buffer
-	if err != nil {
-		log.Error("artifact preview ReadWithLimit: %v", err)
-		ctx.HTTPError(http.StatusInternalServerError)
-		return
-	}
-	st := typesniffer.DetectContentType(headBuf)
-	if !st.IsText() && !st.IsImage() && !st.IsPDF() {
-		ctx.HTTPError(http.StatusUnsupportedMediaType, "artifact preview is not supported for this file type")
-		return
-	}
-
-	contentType := artifactPreviewContentType(filePath, st)
-	if strings.HasPrefix(contentType, "text/html") {
-		headBuf = insertArtifactPreviewHelperScript(headBuf)
-	}
-	httplib.ServeSetHeaders(ctx.Resp, httplib.ServeHeaderOptions{
-		Filename:           filePath,
-		ContentDisposition: httplib.ContentDispositionInline,
-		ContentType:        contentType,
-	})
-	ctx.Resp.Header().Set("Access-Control-Allow-Origin", "*") // module scripts and fetch() from the sandboxed opaque origin need CORS
-	_, _ = io.Copy(ctx.Resp, io.MultiReader(bytes.NewReader(headBuf), reader))
-}
-
 func ArtifactsPreviewView(ctx *context_module.Context) {
 	if setting.Actions.ArtifactPreviewMaxSize == 0 {
 		ctx.NotFound()
@@ -453,7 +359,7 @@ func serveArtifactPreviewRaw(ctx *context_module.Base, artifactID int64, filePat
 				return err
 			}
 			defer entryReader.Close()
-			ServeArtifactPreviewContent(ctx, filePath, entryReader, int64(zipFile.UncompressedSize64))
+			common.ServeSandboxedPreview(ctx, filePath, entryReader, int64(zipFile.UncompressedSize64), "")
 			return nil
 		} else if !errors.Is(err, zip.ErrFormat) {
 			return err
@@ -479,7 +385,7 @@ func serveArtifactPreviewRaw(ctx *context_module.Base, artifactID int64, filePat
 		defer gzipReader.Close()
 		reader = gzipReader
 	}
-	ServeArtifactPreviewContent(ctx, filePath, reader, artifact.FileSize)
+	common.ServeSandboxedPreview(ctx, filePath, reader, artifact.FileSize, "")
 	return nil
 }
 

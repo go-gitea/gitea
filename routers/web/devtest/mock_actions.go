@@ -20,6 +20,7 @@ import (
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
+	"gitea.dev/routers/common"
 	"gitea.dev/routers/web/repo/actions"
 	"gitea.dev/services/context"
 )
@@ -638,5 +639,5 @@ func MockActionsArtifactPreview(ctx *context.Context) {
 func MockActionsArtifactPreviewRaw(ctx *context.Context) {
 	filePath := ctx.PathParam("*")
 	content := mockActionsArtifactFiles[ctx.PathParam("artifact_name")][filePath]
-	actions.ServeArtifactPreviewContent(ctx.Base, filePath, strings.NewReader(content), int64(len(content)))
+	common.ServeSandboxedPreview(ctx.Base, filePath, strings.NewReader(content), int64(len(content)), "")
 }

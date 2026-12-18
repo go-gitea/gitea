@@ -1,0 +1,16 @@
+{{/* Item: the pullArtifactItem, RepoLink: set for the full form with a commit link, left out for the short form inside other links */}}
+{{$item := .Item}}
+{{if and $item.CommitOID $item.CommitStatus}}
+	{{$commitLink := HTMLFormat `<a class="ui sha label" href="%s/commit/%s">%s</a>` .RepoLink (PathEscape $item.CommitOID) (ShortSha $item.CommitOID)}}
+	{{if $item.CommitStatus.IsHead}}
+		<span class="flex-text-inline">{{svg "octicon-check"}}<span>{{ctx.Locale.Tr "repo.pulls.artifacts.made_for_head"}}</span></span>
+	{{else if not .RepoLink}}
+		<span class="flex-text-inline text yellow">{{svg "octicon-alert"}}<span>{{if $item.CommitStatus.NotInHistory}}{{ctx.Locale.Tr "repo.pulls.artifacts.outdated"}}{{else}}{{ctx.Locale.TrN $item.CommitStatus.CommitsBehind "repo.pulls.artifacts.behind_1" "repo.pulls.artifacts.behind_n" $item.CommitStatus.CommitsBehind}}{{end}}</span></span>
+	{{else if $item.CommitStatus.NotInHistory}}
+		<span class="flex-text-inline text yellow">{{svg "octicon-alert"}}<span>{{ctx.Locale.Tr "repo.pulls.artifacts.not_in_history" $commitLink}}</span></span>
+	{{else}}
+		<span class="flex-text-inline text yellow">{{svg "octicon-alert"}}<span>{{ctx.Locale.TrN $item.CommitStatus.CommitsBehind "repo.pulls.artifacts.commits_behind_1" "repo.pulls.artifacts.commits_behind_n" $commitLink $item.CommitStatus.CommitsBehind}}</span></span>
+	{{end}}
+{{else if not $item.CommitOID}}
+	<span class="text grey">{{ctx.Locale.Tr "repo.pulls.artifacts.no_commit"}}</span>
+{{end}}

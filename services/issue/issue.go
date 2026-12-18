@@ -13,6 +13,7 @@ import (
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	project_model "gitea.dev/models/project"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	system_model "gitea.dev/models/system"
 	"gitea.dev/models/unit"
@@ -241,6 +242,14 @@ func deleteIssue(ctx context.Context, issue *issues_model.Issue) ([]string, erro
 		var attachmentPaths []string
 		for i := range issue.Attachments {
 			attachmentPaths = append(attachmentPaths, issue.Attachments[i].RelativePath())
+		}
+
+		if issue.IsPull {
+			artifactPaths, err := pull_model.DeleteArtifactsByIssueID(ctx, issue.ID)
+			if err != nil {
+				return nil, err
+			}
+			attachmentPaths = append(attachmentPaths, artifactPaths...)
 		}
 
 		// delete all database data still assigned to this issue

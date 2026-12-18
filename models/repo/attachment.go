@@ -31,6 +31,7 @@ type Attachment struct {
 	ReleaseID         int64  `xorm:"INDEX"`           // maybe zero when creating
 	UploaderID        int64  `xorm:"INDEX DEFAULT 0"` // Notice: will be zero before this column added
 	CommentID         int64  `xorm:"INDEX"`
+	PullArtifactID    int64  `xorm:"INDEX NOT NULL DEFAULT 0"`
 	Name              string
 	DownloadCount     int64              `xorm:"DEFAULT 0"`
 	Size              int64              `xorm:"DEFAULT 0"`
@@ -44,7 +45,7 @@ func init() {
 }
 
 func (a *Attachment) IsLinked() bool {
-	return a.IssueID > 0 || a.ReleaseID > 0 || a.CommentID > 0
+	return a.IssueID > 0 || a.ReleaseID > 0 || a.CommentID > 0 || a.PullArtifactID > 0
 }
 
 // IncreaseDownloadCount is update download count + 1
@@ -177,9 +178,25 @@ func GetAttachmentByReleaseIDFileName(ctx context.Context, releaseID int64, file
 	return attach, nil
 }
 
+func GetAttachmentsByPullArtifactID(ctx context.Context, artifactID int64) ([]*Attachment, error) {
+	attachments := make([]*Attachment, 0, 5)
+	return attachments, db.GetEngine(ctx).Where("pull_artifact_id = ?", artifactID).OrderBy("`name`").Find(&attachments)
+}
+
+func GetAttachmentByPullArtifactIDAndName(ctx context.Context, artifactID int64, name string) (*Attachment, error) {
+	attach := &Attachment{}
+	has, err := db.GetEngine(ctx).Where(builder.Eq{"pull_artifact_id": artifactID, "`name`": name}).OrderBy("id DESC").Get(attach) // the newest wins while a concurrent upload replaces the file
+	if err != nil {
+		return nil, err
+	} else if !has {
+		return nil, util.ErrorWrap(util.ErrNotExist, "artifact file %q does not exist", name)
+	}
+	return attach, nil
+}
+
 func GetUnlinkedAttachmentsByUserID(ctx context.Context, userID int64) ([]*Attachment, error) {
 	attachments := make([]*Attachment, 0, 10)
-	return attachments, db.GetEngine(ctx).Where("uploader_id = ? AND issue_id = 0 AND release_id = 0 AND comment_id = 0", userID).Find(&attachments)
+	return attachments, db.GetEngine(ctx).Where("uploader_id = ? AND issue_id = 0 AND release_id = 0 AND comment_id = 0 AND pull_artifact_id = 0", userID).Find(&attachments)
 }
 
 // DeleteAttachment deletes the given attachment and optionally the associated file.
@@ -268,7 +285,8 @@ func DeleteAttachmentsByRelease(ctx context.Context, releaseID int64) error {
 func sqlOrphanedAttachmentsWhereCond() string {
 	return "(issue_id > 0 and issue_id not in (select id from `issue`))" +
 		" or (release_id > 0 and release_id not in (select id from `release`))" +
-		" or (comment_id > 0 and comment_id not in (select id from `comment`))"
+		" or (comment_id > 0 and comment_id not in (select id from `comment`))" +
+		" or (pull_artifact_id > 0 and pull_artifact_id not in (select id from `pull_artifact`))"
 }
 
 func CountOrphanedAttachments(ctx context.Context) (int64, error) {

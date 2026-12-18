@@ -84,6 +84,10 @@ type swaggerParameterBodies struct {
 	// in:body
 	EditPullRequestOption api.EditPullRequestOption
 	// in:body
+	PutPullArtifactOption api.PutPullArtifactOption
+	// in:body
+	EditPullArtifactOption api.EditPullArtifactOption
+	// in:body
 	MergePullRequestOption forms.MergePullRequestForm
 
 	// in:body

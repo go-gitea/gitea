@@ -109,7 +109,7 @@ func prepareDBConsistencyChecks() []consistencyCheck {
 		genericOrphanCheck("Orphaned TrackedTimes without existing issue",
 			"tracked_time", "issue", "tracked_time.issue_id=issue.id"),
 		{
-			Name:    "Orphaned Attachments without existing issues, comments or releases",
+			Name:    "Orphaned Attachments without existing issues, comments, releases or pull request artifacts",
 			Counter: repo_model.CountOrphanedAttachments,
 			Fixer:   asFixer(repo_model.DeleteOrphanedAttachments),
 		},

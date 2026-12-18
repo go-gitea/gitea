@@ -231,6 +231,10 @@ func GetAttachmentLinkedTypeAndRepoID(ctx context.Context, a *repo_model.Attachm
 		}
 		return unit.TypeReleases, rel.RepoID, nil
 	}
+
+	if a.PullArtifactID != 0 {
+		return unit.TypePullRequests, a.RepoID, nil
+	}
 	return unit.TypeInvalid, 0, nil
 }
 

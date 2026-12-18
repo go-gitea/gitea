@@ -294,6 +294,7 @@ func Routes() *web.Router {
 
 	routes.Methods("GET,HEAD", "/robots.txt", append(mid, misc.RobotsTxt)...)
 	routes.Get("/-/actions/artifacts/{artifact_id}/{expires}/{signature}/*", append(mid, actions.ArtifactsPreviewRawView)...) // no session, the sandboxed frame sends no cookie
+	routes.Get("/-/pull-artifacts/{artifact_id}/{expires}/{signature}/*", append(mid, repo.PullArtifactPreviewRawView)...)    // no session, like the Actions artifact preview
 	routes.Get("/ssh_info", misc.SSHInfo)
 	routes.Get("/api/healthz", healthcheck.Check)
 
@@ -1647,6 +1648,12 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Get("", repo.SetWhitespaceBehavior, repo.GetPullDiffStats, repo.ViewPullCommits)
 				m.Get("/list", repo.GetPullCommits)
 				m.Get("/{sha:[a-f0-9]{7,64}}", repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.SetWhitespaceBehavior, repo.SetShowOutdatedComments, repo.ViewPullFilesForSingleCommit)
+			})
+			m.Group("/artifacts", func() {
+				m.Get("", repo.ViewPullArtifacts)
+				m.Get("/{number:[0-9]+}", repo.ViewPullArtifacts)
+				m.Get("/{number:[0-9]+}/files/{name}", repo.PullArtifactFile)
+				m.Post("/{number:[0-9]+}/delete", reqSignIn, context.RepoMustNotBeArchived(), context.RequireUnitWriter(unit.TypePullRequests), repo.DeletePullArtifact)
 			})
 			m.Post("/merge", context.RepoMustNotBeArchived(), web.Bind[*forms.MergePullRequestForm](), repo.MergePullRequest)
 			m.Post("/cancel_auto_merge", reqSignIn, context.RepoMustNotBeArchived(), repo.CancelAutoMergePullRequest)

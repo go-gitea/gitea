@@ -94,6 +94,11 @@ var (
 			DefaultDeleteBranchAfterMerge            bool
 			DefaultTitleSource                       string
 			MergeQueueBranchPrefix                   string
+			EnableArtifacts                          bool
+			ArtifactMaxBodySize                      int64
+			ArtifactMaxVersions                      int
+			ArtifactAllowedTypes                     string
+			ArtifactMaxAssetSize                     int64
 		} `ini:"repository.pull-request"`
 
 		// Issue Setting
@@ -188,6 +193,11 @@ var (
 			DefaultDeleteBranchAfterMerge            bool
 			DefaultTitleSource                       string
 			MergeQueueBranchPrefix                   string
+			EnableArtifacts                          bool
+			ArtifactMaxBodySize                      int64
+			ArtifactMaxVersions                      int
+			ArtifactAllowedTypes                     string
+			ArtifactMaxAssetSize                     int64
 		}{
 			WorkInProgressPrefixes: []string{"WIP:", "[WIP]"},
 			// Same as GitHub. See
@@ -207,6 +217,11 @@ var (
 			DefaultDeleteBranchAfterMerge:            true,
 			DefaultTitleSource:                       RepoPRTitleSourceAuto,
 			MergeQueueBranchPrefix:                   "gitea-merge-queue/",
+			EnableArtifacts:                          true,
+			ArtifactMaxBodySize:                      5 * 1024 * 1024,
+			ArtifactMaxVersions:                      20,
+			ArtifactAllowedTypes:                     "image/*,video/*",
+			ArtifactMaxAssetSize:                     10,
 		},
 
 		// Issue settings
