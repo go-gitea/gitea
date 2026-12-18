@@ -41,11 +41,16 @@ func RegisterDownloaderFactory(factory base.DownloaderFactory) {
 // unless it is a plain git migration, because other services are accessed by their remote API.
 func IsMigrateURLAllowedForService(remoteURL string, serviceType structs.GitServiceType, doer *user_model.User) error {
 	if serviceType != structs.PlainGitService {
-		if u, err := url.Parse(remoteURL); err == nil && (u.Scheme == "file" || u.Scheme == "") {
+		if isLocalMigrateAddr(remoteURL) {
 			return &git.ErrInvalidCloneAddr{Host: remoteURL, IsProtocolInvalid: true}
 		}
 	}
 	return IsMigrateURLAllowed(remoteURL, doer)
+}
+
+func isLocalMigrateAddr(remoteURL string) bool {
+	u, err := url.Parse(remoteURL)
+	return err == nil && (filepath.IsAbs(remoteURL) || u.Scheme == "" || u.Scheme == "file") // url.Parse reads Windows drive letters as schemes
 }
 
 // IsMigrateURLAllowed checks if an URL is allowed to be migrated from
@@ -56,17 +61,20 @@ func IsMigrateURLAllowed(remoteURL string, doer *user_model.User) error {
 		return &git.ErrInvalidCloneAddr{IsURLError: true, Host: remoteURL}
 	}
 
-	if u.Scheme == "file" || u.Scheme == "" {
+	if isLocalMigrateAddr(remoteURL) {
 		if !doer.CanImportLocal() {
 			return &git.ErrInvalidCloneAddr{Host: "<LOCAL_FILESYSTEM>", IsPermissionDenied: true, LocalPath: true}
 		}
-		isAbs := filepath.IsAbs(u.Host + u.Path)
-		if !isAbs {
+		localPath := remoteURL
+		if u.Scheme == "file" {
+			localPath, _ = util.FileURLToPath(&url.URL{Scheme: "file", Path: u.Host + u.Path})
+		}
+		if !filepath.IsAbs(localPath) {
 			return &git.ErrInvalidCloneAddr{Host: "<LOCAL_FILESYSTEM>", IsInvalidPath: true, LocalPath: true}
 		}
-		isDir, err := util.IsDir(u.Host + u.Path)
+		isDir, err := util.IsDir(localPath)
 		if err != nil {
-			log.Error("Unable to check if %s is a directory: %v", u.Host+u.Path, err)
+			log.Error("Unable to check if %s is a directory: %v", localPath, err)
 			return err
 		}
 		if !isDir {
@@ -202,14 +210,8 @@ func migrateRepository(ctx context.Context, doer *user_model.User, downloader ba
 		}
 
 		// SECURITY: Ensure that we haven't been redirected from an external to a local filesystem
-		// Now we know all of these must parse
-		cloneAddrURL, _ := url.Parse(opts.CloneAddr)
-		cloneURL, _ := url.Parse(repo.CloneURL)
-
-		if cloneURL.Scheme == "file" || cloneURL.Scheme == "" {
-			if cloneAddrURL.Scheme != "file" && cloneAddrURL.Scheme != "" {
-				return errors.New("repo info has changed from external to local filesystem")
-			}
+		if isLocalMigrateAddr(repo.CloneURL) && !isLocalMigrateAddr(opts.CloneAddr) {
+			return errors.New("repo info has changed from external to local filesystem")
 		}
 
 		// We don't actually need to check the OriginalURL as it isn't used anywhere
