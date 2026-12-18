@@ -1098,6 +1098,9 @@ func Delete(ctx *context.APIContext) {
 	owner := ctx.Repo.Owner
 	repo := ctx.Repo.Repository
 
+	ctx.Repo.GitRepo.MustClose()
+	ctx.Repo.GitRepo = nil
+
 	if err := repo_service.DeleteRepository(ctx, ctx.Doer, repo, true); err != nil {
 		ctx.APIErrorInternal(err)
 		return

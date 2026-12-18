@@ -30,7 +30,7 @@ type Repository struct {
 	repoFacade        RepositoryFacade
 	tagCache          *ObjectCache[*Tag]
 	objectFormatCache ObjectFormat
-	closeFunc         func()
+	closeHijacked     bool
 
 	mu sync.Mutex
 	// Unfortunately, we can't completely remove the ctx, because CatFileBatch still heavily depends on a parent context.
@@ -71,19 +71,6 @@ func OpenRepository(catFileBatchCtx context.Context, repo RepositoryFacade) (*Re
 	gitRepo := &Repository{
 		tagCache: newObjectCache[*Tag](), repoFacade: repo, catFileBatchCtx: catFileBatchCtx,
 	}
-	gitRepo.closeFunc = func() {
-		gitRepo.LastCommitCache = nil
-		gitRepo.tagCache = nil
-
-		gitRepo.mu.Lock()
-		defer gitRepo.mu.Unlock()
-		if gitRepo.catFileBatchCloser != nil {
-			gitRepo.catFileBatchCloser.Close()
-			gitRepo.catFileBatchCloser = nil
-			gitRepo.catFileBatchInUse = false
-		}
-	}
-
 	gitRepo.LastCommitCache = &LastCommitCache{
 		repo:  gitRepo,
 		ttlFn: setting.LastCommitCacheTTLSeconds,
@@ -104,21 +91,42 @@ func OpenRepositoryLocal(catFileBatchCtx context.Context, localPath string) (_ *
 	return OpenRepository(catFileBatchCtx, gitrepo.RepositoryUnmanaged(localPath))
 }
 
+func (repo *Repository) closeInternal() {
+	repo.LastCommitCache = nil
+	repo.tagCache = nil
+
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	if repo.catFileBatchCloser != nil {
+		repo.catFileBatchCloser.Close()
+		repo.catFileBatchCloser = nil
+		repo.catFileBatchInUse = false
+	}
+}
+
 func (repo *Repository) Close() error {
 	if repo == nil {
 		setting.PanicInDevOrTesting("don't close a nil repository")
 		return nil
 	}
-	if repo.closeFunc != nil {
-		repo.closeFunc()
+	if !repo.closeHijacked {
+		repo.closeInternal()
 	}
 	return nil
 }
 
 func (repo *Repository) hijackClose() func() {
-	ret := repo.closeFunc
-	repo.closeFunc = nil
-	return ret
+	repo.closeHijacked = true
+	return repo.closeInternal
+}
+
+// MustClose is used to make sure the repository is closed and its processes are released.
+// Otherwise, on Windows, the repository may not be able to be renamed or deleted due to the process still holding the working directory.
+func (repo *Repository) MustClose() {
+	if repo == nil {
+		return
+	}
+	repo.closeInternal()
 }
 
 // IsRepoURLAccessible checks if given repository URL is accessible.

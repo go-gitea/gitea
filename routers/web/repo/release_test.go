@@ -45,7 +45,6 @@ func TestNewReleasePost(t *testing.T) {
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadRepo(t, ctx, 1)
 		contexttest.LoadGitRepo(t, ctx)
-		defer ctx.Repo.GitRepo.Close()
 		NewRelease(ctx)
 		return ctx
 	}
@@ -62,7 +61,6 @@ func TestNewReleasePost(t *testing.T) {
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadRepo(t, ctx, 1)
 		contexttest.LoadGitRepo(t, ctx)
-		defer ctx.Repo.GitRepo.Close()
 		web.SetForm(ctx, &form)
 		NewReleasePost(ctx)
 		return ctx, resp
@@ -166,8 +164,6 @@ func TestCalReleaseNumCommitsBehind(t *testing.T) {
 	contexttest.LoadUser(t, ctx, 2)
 	contexttest.LoadRepo(t, ctx, 57)
 	contexttest.LoadGitRepo(t, ctx)
-	t.Cleanup(func() { ctx.Repo.GitRepo.Close() })
-
 	releases, err := db.Find[repo_model.Release](ctx, repo_model.FindReleasesOptions{
 		IncludeDrafts: ctx.Repo.Permission.CanWrite(unit.TypeReleases),
 		RepoID:        ctx.Repo.Repository.ID,

@@ -539,17 +539,6 @@ type repoAssignmentPrepareDataStruct struct {
 	repo      *repo_model.Repository
 }
 
-func repoAssignmentPreCheck(ctx *Context) {
-	if ctx.Data["Repository"] != nil {
-		setting.PanicInDevOrTesting("RepoAssignment should not be executed twice")
-	}
-	if ctx.Repo.GitRepo != nil {
-		setting.PanicInDevOrTesting("RepoAssignment: GitRepo should be nil")
-		_ = ctx.Repo.GitRepo.Close()
-		ctx.Repo.GitRepo = nil
-	}
-}
-
 func repoAssignmentPrepareData(ctx *Context) *repoAssignmentPrepareDataStruct {
 	// HINT: here it doesn't handle ".wiki" extension, it is handled in repoAssignmentAutoRedirectWiki, need to be refactored in the future
 	userName := ctx.PathParam("username")
@@ -841,8 +830,6 @@ func repoAssignmentPrepareRepoTransfer(ctx *Context, data *repoAssignmentPrepare
 
 // RepoAssignment returns a middleware to handle repository assignment
 func RepoAssignment(ctx *Context) {
-	repoAssignmentPreCheck(ctx)
-
 	prepareData := repoAssignmentPrepareData(ctx)
 	funcs := []func(ctx *Context, data *repoAssignmentPrepareDataStruct){
 		repoAssignmentPrepareOwner,

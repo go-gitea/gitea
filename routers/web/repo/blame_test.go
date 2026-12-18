@@ -23,7 +23,6 @@ func TestBlame(t *testing.T) {
 		contexttest.LoadRepo(t, ctx, 1)
 		contexttest.LoadRepoCommit(t, ctx)
 		contexttest.LoadGitRepo(t, ctx)
-		defer ctx.Repo.GitRepo.Close()
 
 		sha := ctx.Repo.Commit.ID.String()
 		parts := []*git.BlamePart{{Sha: sha, Lines: []string{"a"}}, {Sha: sha, Lines: []string{"b"}}}

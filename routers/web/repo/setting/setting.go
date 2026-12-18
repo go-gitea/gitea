@@ -204,6 +204,9 @@ func handleSettingsPostUpdate(ctx *context.Context) {
 	newRepoName := form.RepoName
 	// Check if repository name has been changed.
 	if !strings.EqualFold(repo.LowerName, newRepoName) {
+		ctx.Repo.GitRepo.MustClose()
+		ctx.Repo.GitRepo = nil
+
 		if err := repo_service.ChangeRepositoryName(ctx, ctx.Doer, repo, newRepoName); err != nil {
 			var errNameReserved db.ErrNameReserved
 			var errNamePatternNotAllowed db.ErrNamePatternNotAllowed
@@ -843,6 +846,9 @@ func handleSettingsPostTransfer(ctx *context.Context) {
 		return
 	}
 
+	ctx.Repo.GitRepo.MustClose()
+	ctx.Repo.GitRepo = nil
+
 	oldFullname := repo.FullName()
 	if err := repo_service.StartRepositoryTransfer(ctx, ctx.Doer, newOwner, repo, nil); err != nil {
 		if repo_model.IsErrRepoAlreadyExist(err) {
@@ -908,6 +914,9 @@ func handleSettingsPostDelete(ctx *context.Context) {
 		ctx.JSONError(ctx.Tr("form.enterred_invalid_repo_name"))
 		return
 	}
+
+	ctx.Repo.GitRepo.MustClose()
+	ctx.Repo.GitRepo = nil
 
 	if err := repo_service.DeleteRepository(ctx, ctx.Doer, ctx.Repo.Repository, true); err != nil {
 		ctx.ServerErrorAuto(err)
