@@ -1029,3 +1029,25 @@ func downloadRepoArtifactV4Content(t *testing.T, session *TestSession, archiveDo
 	resp = MakeRequest(t, req, http.StatusOK)
 	return resp.Body.String()
 }
+
+func TestActionsArtifactV4PendingExpiryIsNotDownloadable(t *testing.T) {
+	defer prepareTestEnvActionsArtifacts(t)()
+	art := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: 22})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: art.RepoID})
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
+	session := loginUser(t, user.Name)
+	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
+	_, err := storage.ActionsArtifacts.Stat(art.StoragePath)
+	require.NoError(t, err)
+	art.Status = actions_model.ArtifactStatusExpiryPending
+	require.NoError(t, actions_model.UpdateArtifact(t.Context(), art, "status"))
+	endpoint := fmt.Sprintf("/api/v1/repos/%s/actions/artifacts/%d", repo.FullName(), art.ID)
+	resp := MakeRequest(t, NewRequest(t, http.MethodGet, endpoint).AddTokenAuth(token), http.StatusOK)
+	var info api.ActionArtifact
+	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &info))
+	require.True(t, info.Expired)
+	MakeRequest(t, NewRequest(t, http.MethodGet, endpoint+"/zip").AddTokenAuth(token), http.StatusNotFound)
+	MakeRequest(t, NewRequest(t, http.MethodGet, endpoint+"/zip/raw").AddTokenAuth(token), http.StatusNotFound)
+	_, err = storage.ActionsArtifacts.Stat(art.StoragePath)
+	require.NoError(t, err, "physical deletion has not yet happened")
+}
