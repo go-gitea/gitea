@@ -28,7 +28,6 @@ import (
 	mirror_service "gitea.dev/services/mirror"
 	release_service "gitea.dev/services/release"
 	repo_service "gitea.dev/services/repository"
-	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -179,31 +178,31 @@ func TestMirrorPull(t *testing.T) {
 }
 
 func TestMirrorPullUpstreamDefaultBranchRenamed(t *testing.T) {
-	defer tests.PrepareTestEnv(t)()
+	onGiteaRun(t, func(t *testing.T, u *url.URL) {
+		ctx := t.Context()
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		repoPath := gitrepo.RepoLocalPath(repo)
 
-	ctx := t.Context()
-	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	repoPath := gitrepo.RepoLocalPath(repo)
+		opts := migration.MigrateOptions{RepoName: "test_mirror_rename", Mirror: true, CloneAddr: fmt.Sprintf("%s%s/%s.git", u.String(), repo.OwnerName, repo.Name)}
+		mirrorRepo, err := repo_service.CreateRepositoryDirectly(ctx, user, user, repo_service.CreateRepoOptions{Name: opts.RepoName, IsMirror: true}, false)
+		require.NoError(t, err)
+		mirrorRepo, err = repo_service.MigrateRepositoryGitData(ctx, user, mirrorRepo, opts, nil)
+		require.NoError(t, err)
+		require.Equal(t, "master", mirrorRepo.DefaultBranch)
 
-	opts := migration.MigrateOptions{RepoName: "test_mirror_rename", Mirror: true, CloneAddr: repoPath}
-	mirrorRepo, err := repo_service.CreateRepositoryDirectly(ctx, user, user, repo_service.CreateRepoOptions{Name: opts.RepoName, IsMirror: true}, false)
-	require.NoError(t, err)
-	mirrorRepo, err = repo_service.MigrateRepositoryGitData(ctx, user, mirrorRepo, opts, nil)
-	require.NoError(t, err)
-	require.Equal(t, "master", mirrorRepo.DefaultBranch)
+		require.NoError(t, gitcmd.NewCommand("branch", "-m", "master", "main").WithDir(repoPath).Run(ctx))
+		require.NoError(t, gitcmd.NewCommand("symbolic-ref", "HEAD", "refs/heads/main").WithDir(repoPath).Run(ctx))
 
-	require.NoError(t, gitcmd.NewCommand("branch", "-m", "master", "main").WithDir(repoPath).Run(ctx))
-	require.NoError(t, gitcmd.NewCommand("symbolic-ref", "HEAD", "refs/heads/main").WithDir(repoPath).Run(ctx))
+		require.True(t, mirror_service.SyncPullMirror(ctx, mirrorRepo.ID))
 
-	require.True(t, mirror_service.SyncPullMirror(ctx, mirrorRepo.ID))
+		mirrorRepo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID})
+		assert.Equal(t, "main", mirrorRepo.DefaultBranch)
+		gitDefault, err := git.GetDefaultBranch(ctx, mirrorRepo)
+		require.NoError(t, err)
+		assert.Equal(t, "main", gitDefault)
 
-	mirrorRepo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID})
-	assert.Equal(t, "main", mirrorRepo.DefaultBranch)
-	gitDefault, err := git.GetDefaultBranch(ctx, mirrorRepo)
-	require.NoError(t, err)
-	assert.Equal(t, "main", gitDefault)
-
-	require.True(t, mirror_service.SyncPullMirror(ctx, mirrorRepo.ID))
-	assert.Equal(t, "main", unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID}).DefaultBranch)
+		require.True(t, mirror_service.SyncPullMirror(ctx, mirrorRepo.ID))
+		assert.Equal(t, "main", unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID}).DefaultBranch)
+	})
 }
