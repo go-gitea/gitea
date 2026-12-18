@@ -6,6 +6,7 @@ package setting
 import (
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -159,6 +160,36 @@ func loadEgressFrom(rootCfg ConfigProvider) {
 	for name, field := range fields {
 		warnDeadAllowRules("egress.scopes."+name, *field, warned)
 	}
+	warnEgressProxy(rootCfg)
+}
+
+// warnEgressProxy reports the proxy sources that put outbound requests behind a
+// proxy, read from the raw config and environment because the proxy sections load
+// after this one. Proxied targets are prechecked before every hand-off, but the
+// proxy resolves the target name itself, so rebinding across the two resolutions
+// is the proxy's responsibility.
+func warnEgressProxy(rootCfg ConfigProvider) {
+	var sources []string
+	if ConfigSectionKeyBool(rootCfg.Section("proxy"), "PROXY_ENABLED", false) {
+		sources = append(sources, "[proxy] PROXY_ENABLED")
+	}
+	if ConfigSectionKeyString(rootCfg.Section("webhook"), "PROXY_URL") != "" {
+		sources = append(sources, "[webhook] PROXY_URL")
+	}
+	for _, key := range rootCfg.Section("git.config").Keys() {
+		if strings.ToLower(key.Name()) == "http.proxy" && key.String() != "" {
+			sources = append(sources, "[git.config] http.proxy")
+		}
+	}
+	for _, env := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
+		if os.Getenv(env) != "" {
+			sources = append(sources, env)
+		}
+	}
+	if len(sources) == 0 {
+		return
+	}
+	LogStartupProblem(1, log.WARN, "egress: outbound requests go through a proxy (%s): targets are prechecked before every hand-off, but the proxy resolves the target name itself, so DNS rebinding between the two resolutions is the proxy's responsibility", strings.Join(sources, ", "))
 }
 
 // warnDeadAllowRules reports allow rules that can never match: in lax mode a

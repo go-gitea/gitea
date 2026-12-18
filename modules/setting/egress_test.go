@@ -562,6 +562,7 @@ func TestLoadEgressLegacyWarnsOnDeadAllowRules(t *testing.T) {
 func TestLoadEgressStrictHostnameOnlyAllowDoesNotWarn(t *testing.T) {
 	defer test.MockVariableValue(&Egress)()
 	defer test.MockVariableValue(&StartupProblems, nil)()
+	clearProxyEnv(t)
 	cfg, err := NewConfigProviderFromData(`
 [egress]
 MODE = strict
@@ -571,4 +572,47 @@ DOMAINS = example.com
 	require.NoError(t, err)
 	loadEgressFrom(cfg)
 	assert.Empty(t, StartupProblems, "in strict mode a DOMAINS-only allow rule can match, no warning")
+}
+
+// clearProxyEnv unsets the proxy environment variables so warnings that read
+// them stay deterministic whatever the test environment has set
+func clearProxyEnv(t *testing.T) {
+	t.Helper()
+	for _, env := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
+		t.Setenv(env, "")
+	}
+}
+
+func TestWarnEgressProxy(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	clearProxyEnv(t)
+
+	t.Run("no proxy configured stays silent", func(t *testing.T) {
+		cfg, err := NewConfigProviderFromData("")
+		require.NoError(t, err)
+		loadEgressFrom(cfg)
+		assert.Empty(t, StartupProblems)
+	})
+
+	t.Run("every configured source is named", func(t *testing.T) {
+		defer test.MockVariableValue(&StartupProblems, nil)()
+		t.Setenv("HTTPS_PROXY", "http://proxy.corp:8080")
+		cfg, err := NewConfigProviderFromData(`
+[proxy]
+PROXY_ENABLED = true
+[webhook]
+PROXY_URL = http://proxy.corp:8080
+[git.config]
+http.proxy = http://proxy.corp:8080
+`)
+		require.NoError(t, err)
+		loadEgressFrom(cfg)
+		problems := strings.Join(StartupProblems, "\n")
+		assert.Contains(t, problems, "[proxy] PROXY_ENABLED")
+		assert.Contains(t, problems, "[webhook] PROXY_URL")
+		assert.Contains(t, problems, "[git.config] http.proxy")
+		assert.Contains(t, problems, "HTTPS_PROXY")
+		assert.Contains(t, problems, "the proxy's responsibility", "the warning states where the rebinding risk lies")
+	})
 }
