@@ -66,7 +66,8 @@ func TestGetLFSMetaObjectsByOids(t *testing.T) {
 	ctx := t.Context()
 
 	// more objects than one IN chunk, to cover chunked queries
-	total := db.DefaultMaxInSize + 5
+	defer test.MockVariableValue(&db.DefaultMaxInSize, 3)()
+	total := db.DefaultMaxInSize*2 + 1
 	metas := make([]*git_model.LFSMetaObject, 0, total)
 	oids := make([]string, 0, total)
 	for i := range total {
