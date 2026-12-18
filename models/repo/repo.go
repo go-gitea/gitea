@@ -154,6 +154,7 @@ type Repository struct {
 	ID                  int64 `xorm:"pk autoincr"`
 	OwnerID             int64 `xorm:"UNIQUE(s) index"`
 	OwnerName           string
+	StoragePath         string             `xorm:"VARCHAR(255) UNIQUE NOT NULL DEFAULT ''"` // relative to the repo root, without the ".git" suffix
 	Owner               *user_model.User   `xorm:"-"`
 	LowerName           string             `xorm:"UNIQUE(s) INDEX NOT NULL"`
 	Name                string             `xorm:"INDEX NOT NULL"`
@@ -924,9 +925,19 @@ func FixNullArchivedRepository(ctx context.Context) (int64, error) {
 }
 
 // UpdateRepositoryOwnerName updates the owner name of all repositories owned by the user
-func UpdateRepositoryOwnerName(ctx context.Context, oldUserName, newUserName string) error {
-	if _, err := db.GetEngine(ctx).Exec("UPDATE `repository` SET owner_name=? WHERE owner_name=?", newUserName, oldUserName); err != nil {
+func UpdateRepositoryOwnerName(ctx context.Context, ownerID int64, oldUserName, newUserName string) error {
+	if err := UpdateRepositoryOwnerNames(ctx, ownerID, newUserName); err != nil {
 		return fmt.Errorf("change repo owner name: %w", err)
 	}
-	return nil
+
+	// the caller moves the owner's directory, so the storage paths in the legacy layout must follow it
+	oldPrefix, newPrefix := strings.ToLower(oldUserName)+"/", strings.ToLower(newUserName)+"/"
+	return db.Iterate(ctx, builder.Eq{"owner_id": ownerID}, func(ctx context.Context, repo *Repository) error {
+		newPath, ok := strings.CutPrefix(repo.StoragePath, oldPrefix)
+		if !ok {
+			return nil
+		}
+		_, err := db.GetEngine(ctx).ID(repo.ID).Cols("storage_path").NoAutoTime().Update(&Repository{StoragePath: newPrefix + newPath})
+		return err
+	})
 }

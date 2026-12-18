@@ -211,7 +211,8 @@ func TestRenameUser(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, user.ID, redirectUID)
 
-		unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: user.ID, OwnerName: user.Name})
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: user.ID, OwnerName: user.Name})
+		assert.Equal(t, "user_rename/"+repo.LowerName, repo.StoragePath)
 	})
 }
 

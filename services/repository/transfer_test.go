@@ -63,6 +63,7 @@ func TestTransferOwnership(t *testing.T) {
 
 	transferredRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
 	assert.EqualValues(t, 1, transferredRepo.OwnerID) // repo_transfer.yml id=1
+	assert.Equal(t, "user1/repo3", transferredRepo.StoragePath)
 	unittest.AssertNotExistsBean(t, &repo_model.RepoTransfer{ID: 1})
 	unittest.AssertCount(t, &actions_model.ActionScopedWorkflowSource{SourceRepoID: 3}, 1)
 	unittest.AssertCountByCond(t, "action_scoped_workflow_source", builder.Eq{"owner_id": 0, "source_repo_id": 3}, 1)
@@ -223,4 +224,19 @@ func TestRepositoryTransferRejection(t *testing.T) {
 	err = AcceptTransferOwnership(t.Context(), repo, doer)
 	assert.Error(t, err)
 	assert.True(t, IsRepositoryLimitReached(err))
+}
+
+func TestChangeRepositoryNameUpdatesStoragePath(t *testing.T) {
+	registerNotifier()
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	require.NoError(t, ChangeRepositoryName(t.Context(), doer, repo, "Repo1-Renamed"))
+
+	renamed := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	assert.Equal(t, "user2/repo1-renamed", renamed.StoragePath)
+	exist, err := git.IsRepositoryExist(t.Context(), renamed)
+	assert.NoError(t, err)
+	assert.True(t, exist)
 }

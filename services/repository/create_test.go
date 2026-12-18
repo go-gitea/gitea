@@ -31,7 +31,7 @@ func TestCreateRepositoryDirectly(t *testing.T) {
 		assert.NoError(t, err)
 		assert.NotNil(t, createdRepo)
 
-		exist, err := git.IsRepositoryExist(t.Context(), gitrepo.CodeRepoByName(user2.Name, createdRepo.Name))
+		exist, err := git.IsRepositoryExist(t.Context(), gitrepo.CodeRepoByStoragePath(gitrepo.NewRepoStoragePath(user2.Name, createdRepo.Name)))
 		assert.NoError(t, err)
 		assert.True(t, exist)
 
@@ -57,7 +57,7 @@ func TestCreateRepositoryDirectly(t *testing.T) {
 		// a failed creating because some mock data
 		// create the repository directory so that the creation will fail after database record created.
 		testFailureRepoName := testRepoName
-		testFailureRepo := gitrepo.CodeRepoByName(user2.Name, testFailureRepoName)
+		testFailureRepo := gitrepo.CodeRepoByStoragePath(gitrepo.NewRepoStoragePath(user2.Name, testFailureRepoName))
 		testFailurePath := gitrepo.RepoLocalPath(testFailureRepo)
 		assert.NoError(t, os.MkdirAll(testFailurePath, os.ModePerm))
 
