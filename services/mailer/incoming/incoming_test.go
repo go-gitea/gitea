@@ -149,6 +149,193 @@ func TestGetContentFromMailReader(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "mail content without signature", content.Content)
 	assert.Empty(t, content.Attachments)
+
+	png := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	mailString = "Content-Type: multipart/alternative; boundary=ALT\r\n" +
+		"\r\n" +
+		"--ALT\r\n" +
+		"Content-Type: text/plain\r\n" +
+		"\r\n" +
+		"[cid:e033f86e-eac0-4593-aef6-0904db52db91]\r\n" +
+		"\r\n" +
+		"Kind Regards,\r\n" +
+		"\r\n" +
+		"[cid:3278a2f4-3796-4da0-983e-f9e8bd210659]\r\n" +
+		"--ALT\r\n" +
+		"Content-Type: multipart/related; type=\"text/html\"; boundary=REL\r\n" +
+		"\r\n" +
+		"--REL\r\n" +
+		"Content-Type: text/html\r\n" +
+		"\r\n" +
+		"<img src=\"cid:e033f86e-eac0-4593-aef6-0904db52db91\"><p>Kind Regards,</p><img src=\"cid:3278a2f4-3796-4da0-983e-f9e8bd210659\">\r\n" +
+		"--REL\r\n" +
+		"Content-Type: image/png; name=image1.png\r\n" +
+		"Content-Transfer-Encoding: base64\r\n" +
+		"Content-ID: <e033f86e-eac0-4593-aef6-0904db52db91>\r\n" +
+		"Content-Disposition: inline; filename=image1.png\r\n" +
+		"\r\n" +
+		png + "\r\n" +
+		"--REL\r\n" +
+		"Content-Type: image/png; name=image2.png\r\n" +
+		"Content-Transfer-Encoding: base64\r\n" +
+		"Content-ID: <3278a2f4-3796-4da0-983e-f9e8bd210659>\r\n" +
+		"Content-Disposition: inline; filename=image2.png\r\n" +
+		"\r\n" +
+		png + "\r\n" +
+		"--REL--\r\n" +
+		"--ALT--\r\n"
+
+	env, err = enmime.ReadEnvelope(strings.NewReader(mailString))
+	assert.NoError(t, err)
+	content = getContentFromMailReader(env)
+	assert.Equal(t, "[cid:e033f86e-eac0-4593-aef6-0904db52db91]\n\nKind Regards,\n\n[cid:3278a2f4-3796-4da0-983e-f9e8bd210659]", content.Content)
+	assert.Len(t, content.Attachments, 2)
+	assert.Equal(t, "image1.png", content.Attachments[0].Name)
+	assert.Equal(t, "e033f86e-eac0-4593-aef6-0904db52db91", content.Attachments[0].ContentID)
+	assert.Equal(t, "image2.png", content.Attachments[1].Name)
+	assert.Equal(t, "3278a2f4-3796-4da0-983e-f9e8bd210659", content.Attachments[1].ContentID)
+
+	mailString = "Content-Type: multipart/related; boundary=REL\r\n" +
+		"\r\n" +
+		"--REL\r\n" +
+		"Content-Type: text/plain\r\n" +
+		"\r\n" +
+		"[cid:abc]\r\n" +
+		"--REL\r\n" +
+		"Content-Type: image/png\r\n" +
+		"Content-Transfer-Encoding: base64\r\n" +
+		"Content-ID: <abc>\r\n" +
+		"Content-Disposition: inline\r\n" +
+		"\r\n" +
+		png + "\r\n" +
+		"--REL--\r\n"
+
+	env, err = enmime.ReadEnvelope(strings.NewReader(mailString))
+	assert.NoError(t, err)
+	content = getContentFromMailReader(env)
+	assert.Equal(t, "[cid:abc]", content.Content)
+	assert.Len(t, content.Attachments, 1)
+	assert.Equal(t, "inline.png", content.Attachments[0].Name)
+	assert.Equal(t, "abc", content.Attachments[0].ContentID)
+
+	mailString = "Content-Type: multipart/mixed; boundary=MIX\r\n" +
+		"\r\n" +
+		"--MIX\r\n" +
+		"Content-Type: text/plain\r\n" +
+		"\r\n" +
+		"[cid:abc]\r\n" +
+		"--MIX\r\n" +
+		"Content-Type: image/png; name=shot.png\r\n" +
+		"Content-Transfer-Encoding: base64\r\n" +
+		"Content-ID: <abc>\r\n" +
+		"Content-Disposition: attachment; filename=shot.png\r\n" +
+		"\r\n" +
+		png + "\r\n" +
+		"--MIX--\r\n"
+
+	env, err = enmime.ReadEnvelope(strings.NewReader(mailString))
+	assert.NoError(t, err)
+	content = getContentFromMailReader(env)
+	assert.Equal(t, "[cid:abc]", content.Content)
+	assert.Len(t, content.Attachments, 1)
+	assert.Equal(t, "shot.png", content.Attachments[0].Name)
+	assert.Equal(t, "abc", content.Attachments[0].ContentID)
+
+	mailString = "Content-Type: multipart/related; boundary=REL\r\n" +
+		"\r\n" +
+		"--REL\r\n" +
+		"Content-Type: text/html\r\n" +
+		"\r\n" +
+		"<p>hello</p><img src=\"cid:abc\" alt=\"shot\">\r\n" +
+		"--REL\r\n" +
+		"Content-Type: image/png; name=shot.png\r\n" +
+		"Content-Transfer-Encoding: base64\r\n" +
+		"Content-ID: <abc>\r\n" +
+		"Content-Disposition: inline; filename=shot.png\r\n" +
+		"\r\n" +
+		png + "\r\n" +
+		"--REL--\r\n"
+
+	env, err = enmime.ReadEnvelope(strings.NewReader(mailString))
+	assert.NoError(t, err)
+	content = getContentFromMailReader(env)
+	assert.Equal(t, "hello", content.Content)
+	assert.Len(t, content.Attachments, 1)
+	assert.Equal(t, "shot.png", content.Attachments[0].Name)
+	assert.Equal(t, "abc", content.Attachments[0].ContentID)
+
+	mailString = "Content-Type: multipart/related; boundary=REL\r\n" +
+		"\r\n" +
+		"--REL\r\n" +
+		"Content-Type: multipart/alternative; boundary=ALT\r\n" +
+		"\r\n" +
+		"--ALT\r\n" +
+		"Content-Type: text/plain\r\n" +
+		"\r\n" +
+		"[image: abc.png]\r\n" +
+		"--ALT\r\n" +
+		"Content-Type: text/html\r\n" +
+		"\r\n" +
+		"<img src=\"cid:ii_12bf191c5eab934e\" alt=\"abc.png\">\r\n" +
+		"--ALT--\r\n" +
+		"--REL\r\n" +
+		"Content-Type: image/png; name=abc.png\r\n" +
+		"Content-Transfer-Encoding: base64\r\n" +
+		"Content-ID: <ii_12bf191c5eab934e>\r\n" +
+		"Content-Disposition: inline; filename=abc.png\r\n" +
+		"\r\n" +
+		png + "\r\n" +
+		"--REL--\r\n"
+
+	env, err = enmime.ReadEnvelope(strings.NewReader(mailString))
+	assert.NoError(t, err)
+	content = getContentFromMailReader(env)
+	assert.Equal(t, "[image: abc.png]", content.Content)
+	assert.Len(t, content.Attachments, 1)
+	assert.Equal(t, "abc.png", content.Attachments[0].Name)
+	assert.Equal(t, "ii_12bf191c5eab934e", content.Attachments[0].ContentID)
+}
+
+func TestReplaceInlineImages(t *testing.T) {
+	apple := []*inlineImage{
+		{name: "shot.png", uuid: "uuid-1", contentID: "abc"},
+		{name: "other.png", uuid: "uuid-2", contentID: "ab"},
+	}
+	assert.Equal(t, "![shot.png](attachments/uuid-1)\n\nKind Regards,", replaceInlineImages("[cid:abc]\n\nKind Regards,", apple))
+	assert.Equal(t, "![shot.png](attachments/uuid-1)", replaceInlineImages("[cid:<abc>]", []*inlineImage{
+		{name: "shot.png", uuid: "uuid-1", contentID: "abc"},
+	}))
+	assert.Equal(t, "see ![shot](attachments/uuid-1)", replaceInlineImages("see ![shot](cid:abc)", []*inlineImage{
+		{name: "shot.png", uuid: "uuid-1", contentID: "abc"},
+	}))
+	assert.Equal(t, "![other.png](attachments/uuid-2) ![shot.png](attachments/uuid-1)", replaceInlineImages("[cid:ab] [cid:abc]", []*inlineImage{
+		{name: "shot.png", uuid: "uuid-1", contentID: "abc"},
+		{name: "other.png", uuid: "uuid-2", contentID: "ab"},
+	}))
+	assert.Equal(t, "![shot.png](attachments/uuid-1)", replaceInlineImages("[cid:image001.png@01CB50D4.769583B0]", []*inlineImage{
+		{name: "shot.png", uuid: "uuid-1", contentID: "image001.png@01CB50D4.769583B0"},
+	}))
+
+	assert.Equal(t, "![abc.png](attachments/uuid-1)", replaceInlineImages("[image: abc.png]", []*inlineImage{
+		{name: "abc.png", uuid: "uuid-1", contentID: "ii_12bf191c5eab934e"},
+	}))
+	assert.Equal(t, "![shot.png](attachments/uuid-1)", replaceInlineImages("[image: Inline image 1]", []*inlineImage{
+		{name: "shot.png", uuid: "uuid-1", contentID: "ii_12bf191c5eab934e"},
+	}))
+	assert.Equal(t, "![first.png](attachments/uuid-1)\n![second.png](attachments/uuid-2)", replaceInlineImages("[image: Inline image 1]\n[image: Inline image 2]", []*inlineImage{
+		{name: "first.png", uuid: "uuid-1", contentID: "ii_1"},
+		{name: "second.png", uuid: "uuid-2", contentID: "ii_2"},
+	}))
+	assert.Equal(t, "![named.png](attachments/uuid-2)\n![other.png](attachments/uuid-1)", replaceInlineImages("[image: named.png]\n[image: Inline image 2]", []*inlineImage{
+		{name: "other.png", uuid: "uuid-1", contentID: "ii_1"},
+		{name: "named.png", uuid: "uuid-2", contentID: "ii_2"},
+	}))
+	assert.Equal(t, "[image: missing.png]", replaceInlineImages("[image: missing.png]", []*inlineImage{
+		{name: "notes.txt", uuid: "uuid-1"},
+	}))
+	assert.Equal(t, "no images", replaceInlineImages("no images", []*inlineImage{
+		{name: "shot.png", uuid: "uuid-1", contentID: "abc"},
+	}))
 }
 
 func TestExtractReply(t *testing.T) {
