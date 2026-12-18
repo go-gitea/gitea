@@ -981,8 +981,8 @@ func MergePullRequest(ctx *context.APIContext) {
 	}
 
 	if form.MergeWhenChecksSucceed {
-		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), message, deleteBranchAfterMerge); err != nil {
-			ctx.APIErrorAuto(err)
+		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), form.HeadCommitID, message, deleteBranchAfterMerge); err != nil {
+			writeMergeError(ctx, err)
 		} else {
 			ctx.Status(http.StatusCreated)
 		}

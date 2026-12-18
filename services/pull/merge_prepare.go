@@ -58,6 +58,20 @@ func (err ErrSHADoesNotMatch) Error() string {
 	return fmt.Sprintf("sha does not match [given: %s, expected: %s]", err.GivenSHA, err.CurrentSHA)
 }
 
+// ResolveHeadCommitID returns the pull request's head commit, or ErrSHADoesNotMatch when it isn't a non-empty expectedSHA
+func ResolveHeadCommitID(ctx context.Context, pr *issues_model.PullRequest, expectedSHA string) (string, error) {
+	if err := pr.LoadBaseRepo(ctx); err != nil {
+		return "", err
+	}
+	headSHA, err := git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName())
+	if err != nil {
+		return "", err
+	} else if expectedSHA != "" && expectedSHA != headSHA {
+		return "", ErrSHADoesNotMatch{GivenSHA: expectedSHA, CurrentSHA: headSHA}
+	}
+	return headSHA, nil
+}
+
 func createTemporaryRepoForMerge(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, expectedHeadCommitID, baseCommitID string) (mergeCtx *mergeContext, cancel context.CancelFunc, err error) {
 	// Clone base repo.
 	prCtx, cancel, err := createTemporaryRepoForPR(ctx, pr)

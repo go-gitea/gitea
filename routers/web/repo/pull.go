@@ -1101,8 +1101,12 @@ func MergePullRequest(ctx *context.Context) {
 
 	if form.MergeWhenChecksSucceed {
 		// schedule auto merge
-		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), message, deleteBranchAfterMerge); pull_model.IsErrAlreadyScheduledToAutoMerge(err) {
+		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), form.HeadCommitID, message, deleteBranchAfterMerge); pull_model.IsErrAlreadyScheduledToAutoMerge(err) {
 			ctx.JSONError(ctx.Tr("repo.pulls.auto_merge_already_enabled"))
+			return
+		} else if pull_service.IsErrSHADoesNotMatch(err) {
+			ctx.Flash.Error(ctx.Tr("repo.pulls.head_out_of_date"))
+			ctx.JSONRedirect(issue.Link())
 			return
 		} else if err != nil {
 			ctx.ServerErrorAuto(err)

@@ -16,7 +16,6 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
-	"gitea.dev/modules/git"
 	"gitea.dev/modules/globallock"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
@@ -30,14 +29,9 @@ func Enqueue(ctx context.Context, doer *user_model.User, pr *issues_model.PullRe
 	if doer.ID == user_model.ActionsUserID { // a task token's permission can't be re-checked when the queue builds
 		return nil, false, util.NewInvalidArgumentErrorf("Gitea Actions tokens cannot add pull requests to the merge queue")
 	}
-	if err := pr.LoadBaseRepo(ctx); err != nil {
-		return nil, false, err
-	}
-	headSHA, err := git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName())
+	headSHA, err := pull_service.ResolveHeadCommitID(ctx, pr, expectedHeadSHA)
 	if err != nil {
 		return nil, false, err
-	} else if expectedHeadSHA != "" && expectedHeadSHA != headSHA {
-		return nil, false, pull_service.ErrSHADoesNotMatch{GivenSHA: expectedHeadSHA, CurrentSHA: headSHA}
 	}
 
 	entry := &pull_model.MergeQueueEntry{
