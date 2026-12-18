@@ -107,13 +107,16 @@ func CancelScheduledAutoMerge(ctx context.Context, doer *user_model.User, pull *
 	return pull_service.RemoveScheduledAutoMerge(ctx, doer, pull, "")
 }
 
-func disableAutoMergeIfHookRejected(ctx context.Context, gitRepo *git.Repository, pr *issues_model.PullRequest, autoMerge *pull_model.AutoMerge, headCommitID string, mergeErr error) error {
+func disableAutoMergeIfHookRejected(ctx context.Context, pr *issues_model.PullRequest, autoMerge *pull_model.AutoMerge, perm *access_model.Permission, headCommitID string, mergeErr error) error {
 	message, declined := pull_service.HookDeclinedMessage(mergeErr)
 	if !declined {
 		return nil
 	}
-	if currentHeadCommitID, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName()); err != nil || currentHeadCommitID != headCommitID {
+	if currentHeadCommitID, err := git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName()); err != nil || currentHeadCommitID != headCommitID {
 		return err
+	}
+	if pull_service.CheckPullMergeable(ctx, autoMerge.Doer, perm, pr, pull_service.MergeCheckTypeGeneral, autoMerge.MergeStyle, false) != nil {
+		return nil // Gitea's own protection check declined it, retry
 	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		if deleted, err := db.DeleteByID[pull_model.AutoMerge](ctx, autoMerge.ID); err != nil || deleted == 0 {
@@ -268,7 +271,7 @@ func handlePullRequestAutoMerge(ctx context.Context, pr *issues_model.PullReques
 		if pull_service.IsErrSHADoesNotMatch(err) {
 			return errors.Join(errSkipAutoMerge, err)
 		}
-		if disableErr := disableAutoMergeIfHookRejected(ctx, baseGitRepo, pr, scheduledPRM, expectedHeadCommitID, err); disableErr != nil {
+		if disableErr := disableAutoMergeIfHookRejected(ctx, pr, scheduledPRM, &perm, expectedHeadCommitID, err); disableErr != nil {
 			log.Error("disableAutoMergeIfHookRejected[%d]: %v", pr.ID, disableErr)
 		}
 		return fmt.Errorf("failed to merge PR:%d: %w", pr.ID, err)

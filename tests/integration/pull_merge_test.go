@@ -1605,19 +1605,12 @@ Co-authored-by: user4 <user4@example.com>
 }
 
 func TestPullMergeFailureMessageVisibility(t *testing.T) {
-	defer tests.PrepareTestEnv(t)()
-	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: 1, Index: 3})
-	require.NoError(t, pr.LoadIssue(t.Context()))
-	require.NoError(t, pr.LoadBaseRepo(t.Context()))
-	_, err := issues_model.CreateComment(t.Context(), &issues_model.CreateCommentOptions{
-		Type:                issues_model.CommentTypePRUnScheduledToAutoMerge,
-		Doer:                unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}),
-		Repo:                pr.BaseRepo,
-		Issue:               pr.Issue,
-		Content:             "push_rejected",
-		MergeFailureMessage: "output of the declining hook",
-	})
-	require.NoError(t, err)
+	defer tests.PrintCurrentTest(t)()
+	prepareMergeQueueRepo(t)
+	require.NoError(t, db.Insert(t.Context(), &issues_model.Comment{
+		Type: issues_model.CommentTypePRUnScheduledToAutoMerge, IssueID: 3, PosterID: 2, Content: "push_rejected",
+		CommentMetaData: &issues_model.CommentMetaData{MergeFailureMessage: "output of the declining hook"},
+	}))
 
 	merger := loginUser(t, "user2").MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3"), http.StatusOK)
 	assert.Contains(t, merger.Body.String(), "output of the declining hook")

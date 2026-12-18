@@ -291,9 +291,10 @@ func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, 
 	}
 	cfg := s.rule.MergeQueue
 	cutoff := timeutil.TimeStampNow().AddDuration(-time.Duration(cfg.MinEntriesToMergeWaitMinutes) * time.Minute)
-	if len(group) < cfg.MinEntriesToMerge && !slices.ContainsFunc(group, func(entry *QueueEntry) bool {
-		return entry.CreatedUnix <= cutoff
-	}) {
+	canMerge := func(entries []*QueueEntry) bool {
+		return len(entries) >= cfg.MinEntriesToMerge || slices.ContainsFunc(entries, func(entry *QueueEntry) bool { return entry.CreatedUnix <= cutoff })
+	}
+	if !canMerge(group) {
 		return false, nil
 	}
 	for i, entry := range group {
@@ -303,48 +304,33 @@ func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, 
 			return false, s.dropEntry(ctx, i, issues_model.MergeQueueRemovedNotMergeable, "")
 		}
 	}
-	declined, message, err := mergeGroup(ctx, group)
-	if err != nil {
+	err = pull_service.MergeQueuePullRequests(ctx, group)
+	message, declined := pull_service.HookDeclinedMessage(err)
+	// retry only the first green prefix, the next pass re-checks the rest
+	if prefix := group[:1+slices.IndexFunc(group, func(entry *QueueEntry) bool { return entry.State == pull_model.MergeQueueStateMergeable })]; declined && len(prefix) < len(group) {
+		if !canMerge(prefix) {
+			return false, nil
+		}
+		group = prefix
+		err = pull_service.MergeQueuePullRequests(ctx, group)
+		message, declined = pull_service.HookDeclinedMessage(err)
+	}
+	if declined {
+		last := len(group) - 1
+		log.Warn("Merge queue push of %-v declined by a hook: %s", group[last].PullRequest, message)
+		return false, s.dropEntry(ctx, last, issues_model.MergeQueueRemovedPushRejected, message)
+	} else if err != nil {
 		return false, err
 	}
-	merged := false
 	for _, entry := range group {
 		if !entry.PullRequest.HasMerged {
 			continue
 		}
-		merged = true
 		if err := s.removeEntries(ctx, issues_model.MergeQueueRemovedMerged, entry); err != nil {
 			return true, err
 		}
 	}
-	if declined < 0 {
-		return true, nil
-	}
-	log.Warn("Merge queue push of %-v declined by a hook: %s", group[declined].PullRequest, message)
-	return merged, s.dropEntry(ctx, declined, issues_model.MergeQueueRemovedPushRejected, message)
-}
-
-// mergeGroup retries a hook-declined group per green prefix, returning the declined index or -1
-func mergeGroup(ctx context.Context, group []*QueueEntry) (int, string, error) {
-	err := pull_service.MergeQueuePullRequests(ctx, group)
-	message, declined := pull_service.HookDeclinedMessage(err)
-	if !declined {
-		return -1, "", err
-	}
-	for start := 0; start < len(group); {
-		end := start + 1 + slices.IndexFunc(group[start:], func(entry *QueueEntry) bool { return entry.State == pull_model.MergeQueueStateMergeable })
-		if start == 0 && end == len(group) {
-			return end - 1, message, nil // no shorter green prefix to retry
-		}
-		err = pull_service.MergeQueuePullRequests(ctx, group[start:end])
-		if message, declined = pull_service.HookDeclinedMessage(err); declined {
-			return end - 1, message, nil
-		} else if err != nil {
-			return -1, "", err
-		}
-		start = end
-	}
-	return -1, "", nil
+	return true, nil
 }
 
 func (s *queueState) buildEntries(ctx context.Context, base string) error {

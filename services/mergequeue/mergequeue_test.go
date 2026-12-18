@@ -206,7 +206,7 @@ func (events *mergeQueueEvents) MergeGroupChanged(_ctx context.Context, _doer *u
 	}
 }
 
-const connectionErrorHook = "echo 'Gitea: " + private.InternalServerConnectionError + "' >&2\nexit 1"
+const connectionErrorHook = "echo 'error: " + private.InternalServerConnectionError + "' >&2\nexit 1"
 
 func setPreReceiveHook(t *testing.T, repo *repo_model.Repository, script string) func() {
 	t.Helper()
@@ -287,10 +287,10 @@ func TestProcessQueueDropsEntryChangingProtectedFiles(t *testing.T) {
 	assertRemoved(t, pr, issues_model.MergeQueueRemovedNotMergeable)
 }
 
-func TestProcessQueueDropsFirstHookDeclinedEntryOfGroup(t *testing.T) {
+func TestProcessQueueHookDeclinedGroup(t *testing.T) {
 	ctx := t.Context()
 	const branch = "queue-hook-declined"
-	rule, declinedPR, queuedPR := prepareQueuePulls(t, branch, 1)
+	rule, declinedPR, queuedPR := prepareQueuePulls(t, branch, 2)
 	repo := rule.Repo
 	require.NoError(t, git.CreateBranch(ctx, repo, branch, repo.DefaultBranch))
 	defer func() { require.NoError(t, git.RemoveRef(ctx, repo, git.BranchPrefix+branch)) }()
@@ -299,6 +299,9 @@ func TestProcessQueueDropsFirstHookDeclinedEntryOfGroup(t *testing.T) {
 	require.NoError(t, processQueue(ctx, repo.ID, branch))
 
 	defer setPreReceiveHook(t, repo, "echo 'invalid commit message' >&2\nexit 1")()
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{PullID: declinedPR.ID})
+	defer timeutil.MockSet(time.Now().Add(10 * time.Minute))()
 	require.NoError(t, processQueue(ctx, repo.ID, branch))
 	assert.Equal(t, "invalid commit message", assertRemoved(t, declinedPR, issues_model.MergeQueueRemovedPushRejected).CommentMetaData.MergeFailureMessage)
 	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{PullID: queuedPR.ID})
