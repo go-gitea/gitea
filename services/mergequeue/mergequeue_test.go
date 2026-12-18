@@ -115,7 +115,7 @@ func TestMergeQueueCheckRerunsAndHeadGreen(t *testing.T) {
 func TestMergeQueueAllGreen(t *testing.T) {
 	state := queueWithPendingChecks(t)
 	first, next := state.entries[0], state.entries[1]
-	state.rule.MergeQueue = git_model.DefaultMergeQueueConfig()
+	state.rule.MergeQueue = git_model.DefaultMergeQueueConfig(repo_model.DefaultPullRequestsConfig())
 	state.rule.MergeQueue.CheckResponseTimeoutMinutes = 180
 
 	require.NoError(t, db.Insert(t.Context(), &actions_model.ActionScopedWorkflowSource{
@@ -135,7 +135,7 @@ func prepareQueuePulls(t *testing.T, branch string, minEntries int) (*git_model.
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	rule := &git_model.ProtectedBranch{
 		Repo: repo, RepoID: repo.ID, RuleName: branch,
-		ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequireMergeQueue: true, MergeQueue: git_model.DefaultMergeQueueConfig()},
+		ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequireMergeQueue: true, MergeQueue: git_model.DefaultMergeQueueConfig(repo_model.DefaultPullRequestsConfig())},
 	}
 	rule.MergeQueue.MinEntriesToMerge = minEntries
 	require.NoError(t, db.Insert(ctx, rule))
