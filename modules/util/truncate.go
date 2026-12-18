@@ -90,7 +90,8 @@ func ellipsisDisplayString(str string, limit int, widthGuess func(rune) int) (re
 			break
 		}
 		used += runeWidth
-		offset += utf8.RuneLen(r)
+		_, size := utf8.DecodeRuneInString(str[i:])
+		offset = i + size
 	}
 
 	// if the remaining are fewer than 3 runes, then maybe we could add them, no need to ellipse
@@ -143,11 +144,13 @@ func TruncateStringBytes(str string, limit int) string {
 	if len(str) <= limit {
 		return str
 	}
-	for i, r := range str {
-		limit -= utf8.RuneLen(r)
-		if limit < 0 {
+	for i := 0; i < len(str); {
+		_, size := utf8.DecodeRuneInString(str[i:])
+		if size > limit {
 			return str[:i]
 		}
+		limit -= size
+		i += size
 	}
 	return str
 }
