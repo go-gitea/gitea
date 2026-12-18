@@ -871,9 +871,8 @@ func IsLastAdminUser(ctx context.Context, user *User) bool {
 
 // CountUserFilter represent optional filters for CountUsers
 type CountUserFilter struct {
-	LastLoginSince *int64
-	IsAdmin        optional.Option[bool]
-	IsActive       optional.Option[bool]
+	IsAdmin  optional.Option[bool]
+	IsActive optional.Option[bool]
 }
 
 // HasUsers checks whether there are any users in the database, or only one user exists.
@@ -901,10 +900,6 @@ func countUsers(ctx context.Context, opts *CountUserFilter) int64 {
 	cond = cond.And(builder.Eq{"type": UserTypeIndividual})
 
 	if opts != nil {
-		if opts.LastLoginSince != nil {
-			cond = cond.And(builder.Gte{"last_login_unix": *opts.LastLoginSince})
-		}
-
 		if opts.IsAdmin.Has() {
 			cond = cond.And(builder.Eq{"is_admin": opts.IsAdmin.Value()})
 		}

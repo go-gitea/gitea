@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"gitea.dev/modules/test"
+
 	"github.com/stretchr/testify/assert"
 )
 
@@ -151,12 +153,10 @@ hour = 1h
 }
 
 func TestRemovedSection(t *testing.T) {
-	savedProblems := StartupProblems
-	defer func() { StartupProblems = savedProblems }()
+	defer test.MockVariableValue(&StartupProblems, nil)()
 
 	cfg, err := NewConfigProviderFromData("[federation]\nENABLED = true\n[empty]\n;KEY = 1\n")
 	assert.NoError(t, err)
-	StartupProblems = nil
 	removedSection(cfg, "other", "x")
 	assert.Empty(t, StartupProblems)
 	removedSection(cfg, "federation", "x")

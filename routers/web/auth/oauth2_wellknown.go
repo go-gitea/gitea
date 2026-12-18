@@ -18,12 +18,10 @@ func OIDCWellKnown(ctx *context.Context) {
 		http.NotFound(ctx.Resp, ctx.Req)
 		return
 	}
-	jwtRegisteredClaims := oauth2_provider.NewJwtRegisteredClaimsFromUser("well-known", 0, nil)
-	oidcIssuer := jwtRegisteredClaims.Issuer // use the consistent issuer from the JWT registered claims
 	oidcBaseUrl := strings.TrimSuffix(setting.AppURL, "/")
 
 	m := map[string]any{
-		"issuer":                 oidcIssuer,
+		"issuer":                 oauth2_provider.OIDCIssuer(),
 		"authorization_endpoint": oidcBaseUrl + "/login/oauth/authorize",
 		"token_endpoint":         oidcBaseUrl + "/login/oauth/access_token",
 		"jwks_uri":               oidcBaseUrl + "/login/oauth/keys",
@@ -87,7 +85,7 @@ func OIDCWebfinger(ctx *context.Context) {
 		"subject": resource,
 		"links": []map[string]string{{
 			"rel":  "http://openid.net/specs/connect/1.0/issuer",
-			"href": oauth2_provider.NewJwtRegisteredClaimsFromUser("well-known", 0, nil).Issuer, // must match openid-configuration
+			"href": oauth2_provider.OIDCIssuer(),
 		}},
 	})
 }
