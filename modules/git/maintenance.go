@@ -48,10 +48,9 @@ func MaintainRepository(ctx context.Context, repo RepositoryFacade) (changed boo
 		}
 		return nil
 	}
-	gcArgs := gitcmd.ToTrustedCmdArgs(setting.Git.GCArgs)
 	if stats.needsFullRepack() {
 		timestampErr := os.WriteFile(filepath.Join(repoPath, fullRepackTimestampFile), nil, 0o644) // before "git gc" runs, so a failing one waits for the next period like in Gitaly
-		return true, errors.Join(timestampErr, run(gitcmd.NewCommand("gc").AddArguments(gcArgs...)))
+		return true, errors.Join(timestampErr, run(gitcmd.NewCommand("gc").AddArguments(gitcmd.ToTrustedCmdArgs(setting.Git.GCArgs)...)))
 	}
 	if stats.needsGeometricRepack() {
 		if err = run(gitcmd.NewCommand("repack", "-d", "-l", "--geometric=2", "--write-midx", "--no-write-bitmap-index")); err == nil {
@@ -82,15 +81,15 @@ func scanRepository(repoPath string) (stats maintenanceStats, removed bool, _ er
 		}
 		return err != nil
 	}
-	removeIfOlder := func(path string, info fs.FileInfo, maxAge time.Duration, remove func(string) error) {
-		if time.Since(info.ModTime()) >= maxAge && !failed(remove(path)) {
+	remove := func(path string, removeFunc func(string) error) {
+		if !failed(removeFunc(path)) {
 			log.Warn("Removed %s left behind by an interrupted git process", path)
 			removed = true
 		}
 	}
 	removeFileIfOlder := func(path string, maxAge time.Duration) {
-		if info, err := os.Lstat(path); !failed(err) && info.Mode().IsRegular() {
-			removeIfOlder(path, info, maxAge, os.Remove)
+		if info, err := os.Lstat(path); !failed(err) && info.Mode().IsRegular() && time.Since(info.ModTime()) >= maxAge {
+			remove(path, os.Remove)
 		}
 	}
 
@@ -121,8 +120,8 @@ func scanRepository(repoPath string) (stats maintenanceStats, removed bool, _ er
 		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "tmp_objdir") {
 			continue
 		}
-		if info, err := entry.Info(); !failed(err) {
-			removeIfOlder(filepath.Join(objectsPath, entry.Name()), info, staleTempDirAge, os.RemoveAll)
+		if info, err := entry.Info(); !failed(err) && time.Since(info.ModTime()) >= staleTempDirAge {
+			remove(filepath.Join(objectsPath, entry.Name()), os.RemoveAll)
 		}
 	}
 	looseEntries, err := os.ReadDir(filepath.Join(objectsPath, "17")) // like "git gc --auto", estimate from one of the 256 fan-out directories
@@ -157,7 +156,7 @@ func scanRepository(repoPath string) (stats maintenanceStats, removed bool, _ er
 		path := filepath.Join(packPath, name)
 		if info, err := entry.Info(); !failed(err) && time.Since(info.ModTime()) >= staleKeepAge {
 			if isTransferKeep, err := isTransferKeepFile(path); !failed(err) && isTransferKeep {
-				removeIfOlder(path, info, staleKeepAge, os.Remove)
+				remove(path, os.Remove)
 			}
 		}
 	}
@@ -184,26 +183,25 @@ func scanRepository(repoPath string) (stats maintenanceStats, removed bool, _ er
 
 // other ".keep" files protect their packs on purpose
 func isTransferKeepFile(path string) (bool, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return false, err
-	}
-	defer file.Close()
-	prefix, err := util.ReadWithLimit(file, len("receive-pack "))
+	prefix, err := readFilePrefix(path, len("receive-pack "))
 	return bytes.HasPrefix(prefix, []byte("receive-pack ")) || bytes.HasPrefix(prefix, []byte("fetch-pack ")), err
 }
 
 func readMultiPackIndexPackCount(path string) (int, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return 0, err
-	}
-	defer file.Close()
-	header, err := util.ReadWithLimit(file, 12)
+	header, err := readFilePrefix(path, 12)
 	if err != nil || len(header) < 12 || string(header[:4]) != "MIDX" {
 		return 0, err
 	}
 	return int(binary.BigEndian.Uint32(header[8:])), nil
+}
+
+func readFilePrefix(path string, limit int) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return util.ReadWithLimit(file, limit)
 }
 
 func (stats maintenanceStats) needsFullRepack() bool {

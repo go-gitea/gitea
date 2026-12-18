@@ -60,37 +60,41 @@ func GitFsckRepo(ctx context.Context, repo *repo_model.Repository, timeout time.
 }
 
 func MaintainRepositories(ctx context.Context) error {
-	return db.Iterate(ctx, builder.Gt{"id": 0}, maintainRepository)
+	return db.Iterate(ctx, nil, maintainRepository)
 }
 
 func maintainRepository(ctx context.Context, repo *repo_model.Repository) error {
 	if ctx.Err() != nil {
 		return db.ErrCancelledf("before maintenance of %s", repo.FullName())
 	}
-	for _, gitRepo := range []git.RepositoryFacade{repo.WikiStorageRepo(), repo} {
-		if exist, err := git.IsRepositoryExist(ctx, gitRepo); !exist {
-			if err != nil {
-				log.Error("Failed to check %s: %v", gitRepo.LogString(), err)
-			}
-			continue
-		}
-		changed, err := git.MaintainRepository(ctx, gitRepo)
-		if err != nil {
-			log.Error("Failed to maintain %s: %v", gitRepo.LogString(), err)
-			if err := system_model.CreateRepositoryNotice("Failed to maintain %s: %v", gitRepo.LogString(), err); err != nil {
-				log.Error("CreateRepositoryNotice: %v", err)
-			}
-		}
-		if changed && gitRepo == repo {
-			if err := repo_module.UpdateRepoSize(ctx, repo); err != nil {
-				log.Error("Failed to update the size of %s: %v", gitRepo.LogString(), err)
-				if err := system_model.CreateRepositoryNotice("Failed to update the size of %s: %v", gitRepo.LogString(), err); err != nil {
-					log.Error("CreateRepositoryNotice: %v", err)
-				}
-			}
+	maintainGitRepository(ctx, repo.WikiStorageRepo())
+	if maintainGitRepository(ctx, repo) {
+		if err := repo_module.UpdateRepoSize(ctx, repo); err != nil {
+			reportMaintenanceFailure("Failed to update the size of %s: %v", repo.LogString(), err)
 		}
 	}
 	return nil
+}
+
+func maintainGitRepository(ctx context.Context, gitRepo git.RepositoryFacade) (changed bool) {
+	if exist, err := git.IsRepositoryExist(ctx, gitRepo); !exist {
+		if err != nil {
+			log.Error("Failed to check %s: %v", gitRepo.LogString(), err)
+		}
+		return false
+	}
+	changed, err := git.MaintainRepository(ctx, gitRepo)
+	if err != nil {
+		reportMaintenanceFailure("Failed to maintain %s: %v", gitRepo.LogString(), err)
+	}
+	return changed
+}
+
+func reportMaintenanceFailure(format string, args ...any) {
+	log.ErrorWithSkip(1, format, args...)
+	if err := system_model.CreateRepositoryNotice(format, args...); err != nil {
+		log.Error("CreateRepositoryNotice: %v", err)
+	}
 }
 
 func gatherMissingRepoRecords(ctx context.Context) (repo_model.RepositoryList, error) {

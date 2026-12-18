@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -70,13 +69,13 @@ func TestMaintainRepository(t *testing.T) {
 	repoPath := t.TempDir()
 	repo := mockRepository(repoPath)
 	require.NoError(t, InitRepository(t.Context(), repo, "sha1", ""))
+	require.NoError(t, gitcmd.NewCommand("config", "fastimport.unpackLimit", "0").WithDir(repoPath).Run(t.Context()))
 	importPack := func(prefix string, count int) {
-		var stdin strings.Builder
-		for i := range count {
-			ref := fmt.Sprintf("refs/heads/%s%d", prefix, i)
-			_, _ = fmt.Fprintf(&stdin, "commit %s\ncommitter a <a@a> 0 +0000\ndata %d\n%s\n", ref, len(ref), ref)
+		commits := make([]FastImportCommit, count)
+		for i := range commits {
+			commits[i] = FastImportCommit{Ref: fmt.Sprintf("refs/heads/%s%d", prefix, i), Message: prefix}
 		}
-		require.NoError(t, gitcmd.NewCommand("fast-import").AddConfig("fastimport.unpackLimit", "0").WithDir(repoPath).WithStdinBytes([]byte(stdin.String())).Run(t.Context()))
+		require.NoError(t, ForceFastImport(t.Context(), repo, commits))
 	}
 	maintain := func() maintenanceStats {
 		changed, err := MaintainRepository(t.Context(), repo)
