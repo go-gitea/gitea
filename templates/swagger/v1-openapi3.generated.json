@@ -5503,7 +5503,7 @@
             "x-go-name": "Message"
           },
           "title": {
-            "description": "page title. leave empty to keep unchanged",
+            "description": "page title.",
             "type": "string",
             "x-go-name": "Title"
           }
@@ -6838,6 +6838,27 @@
         "required": [
           "source_id"
         ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "EditWikiPageOptions": {
+        "properties": {
+          "content_base64": {
+            "description": "content must be base64 encoded",
+            "type": "string",
+            "x-go-name": "ContentBase64"
+          },
+          "message": {
+            "description": "optional commit message summarizing the change",
+            "type": "string",
+            "x-go-name": "Message"
+          },
+          "title": {
+            "description": "page title. leave empty to keep unchanged",
+            "type": "string",
+            "x-go-name": "Title"
+          }
+        },
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
@@ -34752,7 +34773,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateWikiPageOptions"
+                "$ref": "#/components/schemas/EditWikiPageOptions"
               }
             }
           },

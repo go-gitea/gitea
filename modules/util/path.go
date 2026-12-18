@@ -18,14 +18,16 @@ import (
 )
 
 var PathNameValidator = sync.OnceValue(func() (ret struct {
-	InvalidChars *regexp.Regexp
-	InvalidNames *regexp.Regexp
+	InvalidChars    *regexp.Regexp
+	InvalidNames    *regexp.Regexp
+	InvalidGitNames *regexp.Regexp
 },
 ) {
 	ret.InvalidChars = regexp.MustCompile(`(?i)[<>:"/\\|?*\x{0000}-\x{001F}]`)
 	// invalid filename contents, based on https://github.com/sindresorhus/filename-reserved-regex
 	// "COM10" needs to be opened with UNC "\\.\COM10" on Windows, so itself is valid
-	ret.InvalidNames = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com\d|lpt\d)$`)
+	ret.InvalidNames = regexp.MustCompile(`(?i)^(\.|\.\.|con|prn|aux|nul|com\d|lpt\d)$`)
+	ret.InvalidGitNames = regexp.MustCompile(`(?i)^(\.git)$`)
 	return ret
 })
 

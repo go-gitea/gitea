@@ -1,172 +1,327 @@
-// Copyright 2023 The Gitea Authors. All rights reserved.
+// Copyright 2026 The Gitea Authors. All rights reserved.
 // SPDX-License-Identifier: MIT
 
 package wiki
 
 import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
-	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/markup"
 	"gitea.dev/modules/util"
-	"gitea.dev/services/convert"
 )
 
-// To define the wiki related concepts:
-// * Display Segment: the text what user see for a wiki page (aka, the title):
-//   - "Home Page"
-//   - "100% Free"
-//   - "2000-01-02 meeting"
-// * Web Path:
-//   - "/wiki/Home-Page"
-//   - "/wiki/100%25+Free"
-//   - "/wiki/2000-01-02+meeting.-"
-//   - If a segment has a suffix "DashMarker(.-)", it means that there is no dash-space conversion for this segment.
-//   - If a WebPath is a "*.md" pattern, then use the unescaped value directly as GitPath, to make users can access the raw file.
-// * Git Path (only space doesn't need to be escaped):
-//   - "/.wiki.git/Home-Page.md"
-//   - "/.wiki.git/100%25 Free.md"
-//   - "/.wiki.git/2000-01-02 meeting.-.md"
-// TODO: support subdirectory in the future
-//
-// Although this package now has the ability to support subdirectory, but the route package doesn't:
-// * Double-escaping problem: the URL "/wiki/abc%2Fdef" becomes "/wiki/abc/def" by ctx.PathParam, which is incorrect
-//   * This problem should have been 99% fixed, but it needs more tests.
-// * The old wiki code's behavior is always using %2F, instead of subdirectory, so there are a lot of legacy "%2F" files in user wikis.
-
-type WebPath string
+// Wiki paths use separate storage and URL encodings:
+//   - Git filenames keep Unicode and safe ASCII unchanged.
+//     Percent signs, unsafe ASCII characters, unsafe names (Windows device names and ".git")
+//     are percent-escaped as needed.
+//   - A title is always one segment: "a/b" becomes "a%2Fb.md". Directories
+//     are supplied separately: directory "parent directory" and title "a/b"
+//     become "parent directory/a%2Fb.md" and URL "parent-directory/a%2Fb".
+//   - For example, "a%2fb" can resolve to "a%2fb.md", while "a/b" resolves to "b.md" inside directory "a"
 
 var reservedWikiNames = []string{"_pages", "_new", "_edit", "raw"}
 
-func validateWebPath(name WebPath) error {
-	for _, s := range WebPathSegments(name) {
-		if util.SliceContainsString(reservedWikiNames, s) {
-			return repo_model.ErrWikiReservedName{Title: s}
+func TitleToGitPath(gitPath, title, ext string) (string, error) {
+	if markup.DetectRendererTypeByFilename("foo"+ext) == nil {
+		return "", util.NewInvalidArgumentErrorf("invalid file extension %q", ext)
+	}
+
+	validator := util.PathNameValidator()
+	unsafeName := util.AsciiEqualFold(title, ".git") || validator.InvalidNames.MatchString(title)
+	var b strings.Builder
+	safeEnd := len(strings.TrimRight(title, ". "))
+	for i := 0; i < len(title); i++ {
+		c := title[i]
+		if c == '%' || c == 127 || validator.InvalidChars.MatchString(title[i:i+1]) ||
+			(i >= safeEnd && (c == '.' || c == ' ')) ||
+			(i == 0 && unsafeName) {
+			const hex = "0123456789ABCDEF"
+			b.WriteByte('%')
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&15])
+		} else {
+			b.WriteByte(c)
 		}
+	}
+
+	full := gitPath
+	if full != "" {
+		full += "/"
+	}
+	full += b.String() + ext
+
+	for s := range strings.SplitSeq(full, "/") {
+		if slices.Contains(reservedWikiNames, s) || util.AsciiEqualFold(s, ".git") {
+			return "", repo_model.ErrWikiReservedName{Title: s}
+		}
+	}
+	return full, nil
+}
+
+func gitSegmentToTitle(s string, forPage bool) string {
+	raw, err := url.PathUnescape(s)
+	if err != nil {
+		return s
+	}
+	if !forPage {
+		return url.PathEscape(raw)
+	}
+
+	render, ext := markup.DetectRendererTypeByFilenameExtractExt(raw)
+	if render == nil {
+		return ""
+	}
+	raw = strings.TrimSuffix(raw, ext)
+	raw = strings.TrimSuffix(raw, ".-") // legacy ".-" suffix for titles
+	return raw
+}
+
+func titleToWebPath(wikiTitle string) string {
+	wikiTitle = strings.ReplaceAll(wikiTitle, " ", "-")
+	return url.PathEscape(wikiTitle)
+}
+
+func GitPathToWebPath(gp string) string {
+	raw, err := url.PathUnescape(gp)
+	if err != nil {
+		raw = gp
+	}
+	return util.PathEscapeSegments(raw)
+}
+
+func joinPath(parent, child string) string {
+	if parent == "" {
+		return child
+	}
+	return parent + "/" + child
+}
+
+type MatchedGitParentDir struct {
+	GitPath string
+}
+
+func MatchGitPaths(ctx *WikiContext, gitPath, webPath string) (entries []*EntryMeta, parentDirs []*MatchedGitParentDir, _ error) {
+	gitRepo, commit, err := ctx.HeadCommit()
+	if errors.Is(err, util.ErrNotExist) {
+		return nil, nil, nil
+	} else if err != nil {
+		return nil, nil, err
+	}
+
+	webPath = strings.Trim(webPath, "/")
+	if webPath == "" {
+		return []*EntryMeta{{GitPath: "", IsDir: true}}, nil, nil
+	}
+
+	webPathFields := strings.Split(webPath, "/")
+	for i := range webPathFields {
+		webPathFields[i], _ = url.PathUnescape(webPathFields[i])
+	}
+
+	tree, err := commit.SubTree(ctx, gitRepo, gitPath)
+	if err != nil {
+		err = util.Iif(errors.Is(err, util.ErrNotExist), nil, err)
+		return nil, nil, err
+	}
+
+	err = matchGitDirPaths(ctx, gitRepo, tree, &entries, &parentDirs, gitPath, webPathFields)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	decodedWebPath := strings.Join(webPathFields, "/")
+	wikiEntryRank := func(entry *EntryMeta) int {
+		subPath := strings.TrimPrefix(entry.GitPath, gitPath)
+		subPath = strings.Trim(subPath, "/")
+		if subPath == decodedWebPath {
+			return -2
+		}
+		subPathDecoded, err := url.PathUnescape(subPath)
+		if err == nil && subPathDecoded == decodedWebPath {
+			return -1
+		}
+		if entry.IsPage {
+			return 0
+		} else if entry.IsDir {
+			return 2
+		}
+		return 1
+	}
+	slices.SortStableFunc(entries, func(a, b *EntryMeta) int {
+		return cmp.Compare(wikiEntryRank(a), wikiEntryRank(b))
+	})
+	return entries, parentDirs, nil
+}
+
+func matchGitDirPaths(ctx context.Context, gitRepo *git.Repository, tree *git.Tree, matchedEntries *[]*EntryMeta, matchedParentDirs *[]*MatchedGitParentDir, parentGitPath string, webPathFields []string) error {
+	subWebPathFields := webPathFields[1:]
+	entries, err := tree.ListEntries(ctx, gitRepo)
+	if err != nil {
+		return err
+	}
+
+	matchedAny := false
+	for i, entry := range entries {
+		wp := titleToWebPath(gitSegmentToTitle(entry.Name(), i == len(webPathFields)-1 && !entry.IsDir()))
+		if webPathFields[0] != wp {
+			continue
+		}
+		matchedAny = true
+
+		if len(subWebPathFields) == 0 {
+			*matchedEntries = append(*matchedEntries, gitEntryToMeta(parentGitPath, entry))
+			continue
+		}
+
+		subTree, err := tree.SubTree(ctx, gitRepo, entry.Name())
+		if err != nil {
+			return err
+		}
+
+		subParentGitPath := joinPath(parentGitPath, entry.Name())
+		err = matchGitDirPaths(ctx, gitRepo, subTree, matchedEntries, matchedParentDirs, subParentGitPath, subWebPathFields)
+		if err != nil {
+			return err
+		}
+	}
+
+	if !matchedAny {
+		*matchedParentDirs = append(*matchedParentDirs, &MatchedGitParentDir{GitPath: parentGitPath})
 	}
 	return nil
 }
 
-func hasDashMarker(s string) bool {
-	return strings.HasSuffix(s, ".-")
+type ListDirectoryOptions struct {
+	IncludePage    bool
+	IncludeDir     bool
+	IncludeMisc    bool
+	FillLastCommit bool
+	ExcludeTitles  container.Set[string]
 }
 
-func removeDashMarker(s string) string {
-	return strings.TrimSuffix(s, ".-")
-}
-
-func addDashMarker(s string) string {
-	return s + ".-"
-}
-
-func unescapeSegment(s string) (string, error) {
-	if hasDashMarker(s) {
-		s = removeDashMarker(s)
-	} else {
-		s = strings.ReplaceAll(s, "-", " ")
-	}
-	unescaped, err := url.QueryUnescape(s)
+func decodeRawName(s string) string {
+	decoded, err := url.PathUnescape(s)
 	if err != nil {
-		return s, err // un-escaping failed, but it's still safe to return the original string, because it is only a title for end users
+		return s
 	}
-	return unescaped, nil
+	return decoded
 }
 
-func escapeSegToWeb(s string, hadDashMarker bool) string {
-	if hadDashMarker || strings.Contains(s, "-") || strings.HasSuffix(s, ".md") {
-		s = addDashMarker(s)
+func gitEntryToMeta(gitDir string, entry *git.TreeEntry) *EntryMeta {
+	gitPath := joinPath(gitDir, entry.Name())
+	var webTitle string
+	var isPage bool
+	if entry.IsDir() {
+		webTitle = decodeRawName(entry.Name())
 	} else {
-		s = strings.ReplaceAll(s, " ", "-")
-	}
-	s = url.QueryEscape(s)
-	return s
-}
+		render, ext := markup.DetectRendererTypeByFilenameExtractExt(entry.Name())
+		isPage = render != nil
 
-func WebPathSegments(s WebPath) []string {
-	a := strings.Split(string(s), "/")
-	for i := range a {
-		a[i], _ = unescapeSegment(a[i])
-	}
-	return a
-}
-
-func WebPathToGitPath(s WebPath) string {
-	if strings.HasSuffix(string(s), ".md") {
-		ret, _ := url.PathUnescape(string(s))
-		return util.PathJoinRelX(ret)
-	}
-
-	a := strings.Split(string(s), "/")
-	for i := range a {
-		shouldAddDashMarker := hasDashMarker(a[i])
-		a[i], _ = unescapeSegment(a[i])
-		a[i] = escapeSegToWeb(a[i], shouldAddDashMarker)
-		a[i] = strings.ReplaceAll(a[i], "%20", " ") // space is safe to be kept in git path
-		a[i] = strings.ReplaceAll(a[i], "+", " ")
-	}
-	return strings.Join(a, "/") + ".md"
-}
-
-func GitPathToWebPath(s string) (wp WebPath, err error) {
-	if !strings.HasSuffix(s, ".md") {
-		return "", repo_model.ErrWikiInvalidFileName{FileName: s}
-	}
-	s = strings.TrimSuffix(s, ".md")
-	a := strings.Split(s, "/")
-	for i := range a {
-		shouldAddDashMarker := hasDashMarker(a[i])
-		if a[i], err = unescapeSegment(a[i]); err != nil {
-			return "", err
+		entryName := entry.Name()
+		if isPage {
+			entryName = strings.TrimSuffix(entryName, ext)
+			entryName = strings.TrimSuffix(entryName, ".-") // legacy ".-" suffix for titles
 		}
-		a[i] = escapeSegToWeb(a[i], shouldAddDashMarker)
+		webTitle = decodeRawName(entryName)
 	}
-	return WebPath(strings.Join(a, "/")), nil
-}
-
-func WebPathToUserTitle(s WebPath) (dir, display string) {
-	dir = path.Dir(string(s))
-	display = path.Base(string(s))
-	if before, ok := strings.CutSuffix(display, ".md"); ok {
-		display = before
-		display, _ = url.PathUnescape(display)
+	webLink := joinPath(GitPathToWebPath(gitDir), titleToWebPath(webTitle))
+	return &EntryMeta{
+		IsDir:    entry.IsDir(),
+		IsPage:   isPage,
+		WebTitle: webTitle,
+		WebLink:  webLink,
+		GitDir:   gitDir,
+		GitPath:  gitPath,
+		GitEntry: entry,
 	}
-	display, _ = unescapeSegment(display)
-	return dir, display
 }
 
-func WebPathToURLPath(s WebPath) string {
-	return string(s)
-}
-
-func WebPathFromRequest(s string) WebPath {
-	s = util.PathJoinRelX(s)
-	// The old wiki code's behavior is always using %2F, instead of subdirectory.
-	s = strings.ReplaceAll(s, "/", "%2F")
-	return WebPath(s)
-}
-
-func UserTitleToWebPath(base, title string) WebPath {
-	// TODO: no support for subdirectory, because the old wiki code's behavior is always using %2F, instead of subdirectory.
-	// So we do not add the support for writing slashes in title at the moment.
-	title = strings.TrimSpace(title)
-	title = util.PathJoinRelX(base, escapeSegToWeb(title, false))
-	if title == "" || title == "." {
-		title = "unnamed"
+func ListDirectory(ctx *WikiContext, gitDir string, opts ListDirectoryOptions) (ret []*EntryMeta, _ error) {
+	gitDir = util.Iif(gitDir == ".", "", gitDir)
+	gitRepo, commit, err := ctx.HeadCommit()
+	if errors.Is(err, util.ErrNotExist) {
+		return ret, nil
+	} else if err != nil {
+		return nil, err
 	}
-	return WebPath(title)
+
+	tree, err := commit.SubTree(ctx, gitRepo, gitDir)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := tree.ListEntries(ctx, gitRepo)
+	if err != nil {
+		return nil, err
+	}
+
+	matchedEntries := make(git.Entries, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsSubModule() || entry.IsLink() {
+			continue
+		}
+		if entry.IsDir() {
+			if !opts.IncludeDir {
+				continue
+			}
+			matchedEntries = append(matchedEntries, entry)
+		} else {
+			isPage := markup.DetectRendererTypeByFilename(entry.Name()) != nil
+			if isPage && opts.IncludePage {
+				matchedEntries = append(matchedEntries, entry)
+			} else if !isPage && opts.IncludeMisc {
+				matchedEntries = append(matchedEntries, entry)
+			}
+		}
+	}
+
+	for _, entry := range matchedEntries {
+		meta := gitEntryToMeta(gitDir, entry)
+		if opts.ExcludeTitles.Contains(meta.WebTitle) {
+			continue
+		}
+		ret = append(ret, meta)
+	}
+
+	if opts.FillLastCommit {
+		commits, _, err := matchedEntries.GetCommitsInfo(ctx, 0, "", gitRepo, commit, gitDir)
+		if err != nil {
+			return nil, err
+		}
+		for i, info := range commits {
+			if info.Commit == nil {
+				return nil, fmt.Errorf("missing last commit for wiki page %q", info.Entry.Name())
+			}
+			ret[i].LastCommit = info.Commit
+		}
+	}
+	return ret, nil
 }
 
-// ToWikiPageMetaData converts meta information to a WikiPageMetaData
-func ToWikiPageMetaData(wikiName WebPath, lastCommit *git.Commit, repo *repo_model.Repository) *api.WikiPageMetaData {
-	subURL := string(wikiName)
-	_, title := WebPathToUserTitle(wikiName)
-	return &api.WikiPageMetaData{
-		Title:      title,
-		HTMLURL:    repo.HTMLURL() + "/wiki/" + subURL,
-		SubURL:     subURL,
-		LastCommit: convert.ToWikiCommit(lastCommit),
+func GetEntryMetaWithLastCommit(ctx *WikiContext, gitPath string) (*EntryMeta, error) {
+	gitRepo, commit, err := ctx.HeadCommit()
+	if err != nil {
+		return nil, err
 	}
+
+	gitEntry, err := commit.GetTreeEntryByPath(ctx, gitRepo, gitPath)
+	if err != nil {
+		return nil, err
+	}
+
+	meta := gitEntryToMeta(path.Dir(gitPath), gitEntry)
+	meta.LastCommit, err = gitRepo.GetCommitByPath(ctx, gitPath)
+	if err != nil {
+		return nil, err
+	}
+	return meta, nil
 }
