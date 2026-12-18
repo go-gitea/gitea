@@ -68,6 +68,15 @@ func TestTransferOwnership(t *testing.T) {
 	assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 3}).UseOwnerSSHKey)
 	assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.PushMirror{RepoID: 3, RemoteName: "ssh"}).UseOwnerSSHKey)
 	unittest.AssertNotExistsBean(t, &repo_model.RepoTransfer{ID: 1})
+
+	newOwnerWatch, err := repo_model.GetWatch(t.Context(), 1, 3)
+	require.NoError(t, err)
+	assert.Equal(t, repo_model.WatchModeNormal, newOwnerWatch.Mode)
+
+	oldOwnerWatch, err := repo_model.GetWatch(t.Context(), repoTransfer.DoerID, 3)
+	require.NoError(t, err)
+	assert.False(t, repo_model.IsWatchModeWatching(oldOwnerWatch.Mode))
+
 	unittest.AssertCount(t, &actions_model.ActionScopedWorkflowSource{SourceRepoID: 3}, 1)
 	unittest.AssertCountByCond(t, "action_scoped_workflow_source", builder.Eq{"owner_id": 0, "source_repo_id": 3}, 1)
 
