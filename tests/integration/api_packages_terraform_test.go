@@ -370,6 +370,7 @@ func TestPackageTerraform(t *testing.T) {
 		nonMember := getTokenForLoggedInUser(t, nonMemberSession, auth_model.AccessTokenScopeReadPackage)
 		MakeRequest(t, NewRequest(t, "GET", orgURL).AddTokenAuth(nonMember), http.StatusUnauthorized)
 		MakeRequest(t, NewRequest(t, "GET", apiURL).AddTokenAuth(nonMember), http.StatusForbidden)
+		MakeRequest(t, NewRequest(t, "GET", apiURL), http.StatusUnauthorized)
 		nonMemberSession.MakeRequest(t, NewRequest(t, "GET", webURL), http.StatusNotFound)
 	})
 }
