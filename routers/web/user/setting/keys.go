@@ -40,6 +40,9 @@ func Keys(ctx *context.Context) {
 	ctx.Data["AllowPrincipals"] = setting.SSH.AuthorizedPrincipalsEnabled
 
 	loadKeysData(ctx)
+	if ctx.Written() {
+		return
+	}
 
 	ctx.HTML(http.StatusOK, tplSettingsKeys)
 }
@@ -55,6 +58,9 @@ func KeysPost(ctx *context.Context) {
 
 	if ctx.HasError() {
 		loadKeysData(ctx)
+		if ctx.Written() {
+			return
+		}
 
 		ctx.HTML(http.StatusOK, tplSettingsKeys)
 		return
@@ -77,6 +83,9 @@ func KeysPost(ctx *context.Context) {
 			switch {
 			case asymkey_model.IsErrKeyAlreadyExist(err), asymkey_model.IsErrKeyNameAlreadyUsed(err):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Content"] = true
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.ssh_principal_been_used"), tplSettingsKeys, &form)
@@ -113,11 +122,17 @@ func KeysPost(ctx *context.Context) {
 				ctx.Redirect(setting.AppSubURL + "/user/settings/keys")
 			case asymkey_model.IsErrGPGKeyIDAlreadyUsed(err):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Content"] = true
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.gpg_key_id_used"), tplSettingsKeys, &form)
 			case errors.As(err, &errInvalidTokenSignature):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 				ctx.Data["Err_Content"] = true
 				ctx.Data["Err_Signature"] = true
 				keyID := errInvalidTokenSignature.ID
@@ -126,6 +141,9 @@ func KeysPost(ctx *context.Context) {
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.gpg_invalid_token_signature"), tplSettingsKeys, &form)
 			case errors.As(err, &errNoEmailFound):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Content"] = true
 				ctx.Data["Err_Signature"] = true
@@ -164,6 +182,9 @@ func KeysPost(ctx *context.Context) {
 			switch {
 			case errors.As(err, &errInvalidTokenSignature):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 				ctx.Data["VerifyingID"] = form.KeyID
 				ctx.Data["Err_Signature"] = true
 				keyID := errInvalidTokenSignature.ID
@@ -204,11 +225,17 @@ func KeysPost(ctx *context.Context) {
 			switch {
 			case asymkey_model.IsErrKeyAlreadyExist(err):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Content"] = true
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.ssh_key_been_used"), tplSettingsKeys, &form)
 			case asymkey_model.IsErrKeyNameAlreadyUsed(err):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Title"] = true
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.ssh_key_name_used"), tplSettingsKeys, &form)
@@ -244,6 +271,9 @@ func KeysPost(ctx *context.Context) {
 			switch {
 			case errors.As(err, &errInvalidTokenSignature):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 				ctx.Data["Err_Signature"] = true
 				ctx.Data["Fingerprint"] = errInvalidTokenSignature.Fingerprint
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.ssh_invalid_token_signature"), tplSettingsKeys, &form)

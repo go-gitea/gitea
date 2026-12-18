@@ -366,6 +366,7 @@ func ListIssues(ctx *context.APIContext) {
 				continue
 			}
 			ctx.APIErrorInternal(err)
+			return
 		}
 	}
 

@@ -57,7 +57,7 @@ func endpointFromURL(rawurl string) *url.URL {
 		return nil
 	}
 
-	if strings.HasPrefix(rawurl, "/") {
+	if strings.HasPrefix(rawurl, "/") || filepath.IsAbs(rawurl) {
 		return endpointFromLocalPath(rawurl)
 	}
 
@@ -93,11 +93,7 @@ func endpointFromURL(rawurl string) *url.URL {
 
 // endpointFromLocalPath also resolves paths that do not exist: failing for them would tell users without the local import permission which paths exist
 func endpointFromLocalPath(path string) *url.URL {
-	var slash string
 	if abs, err := filepath.Abs(path); err == nil {
-		if !strings.HasPrefix(abs, "/") {
-			slash = "/"
-		}
 		path = abs
 	}
 
@@ -113,9 +109,5 @@ func endpointFromLocalPath(path string) *url.URL {
 		path = gitpath
 	}
 
-	path = "file://" + slash + util.PathEscapeSegments(filepath.ToSlash(path))
-
-	u, _ := url.Parse(path)
-
-	return u
+	return util.FilePathToURL(path)
 }

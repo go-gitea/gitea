@@ -5,7 +5,7 @@ package jobparser
 
 import (
 	"embed"
-	"path/filepath"
+	"path"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,7 +15,7 @@ import (
 var testdata embed.FS
 
 func ReadTestdata(t *testing.T, name string) []byte {
-	content, err := testdata.ReadFile(filepath.Join("testdata", name))
+	content, err := testdata.ReadFile(path.Join("testdata", name))
 	require.NoError(t, err)
 	return content
 }
