@@ -5,8 +5,8 @@
 package git
 
 import (
+	"bufio"
 	"context"
-	"io"
 	"strings"
 
 	"gitea.dev/modules/git/gitcmd"
@@ -19,30 +19,22 @@ func newTree(id ObjectID) *Tree {
 
 // SubTree get a subtree by the sub dir path
 func (t *Tree) SubTree(ctx context.Context, gitRepo *Repository, rpath string) (*Tree, error) {
-	if len(rpath) == 0 {
-		return t, nil
-	}
-
-	paths := strings.Split(rpath, "/")
-	var (
-		err error
-		g   = t
-		p   = t
-		te  *TreeEntry
-	)
-	for _, name := range paths {
-		te, err = p.GetTreeEntryByPath(ctx, gitRepo, name)
+	tree := t
+	for name := range strings.SplitSeq(rpath, "/") {
+		if name == "" {
+			continue
+		}
+		entry, err := tree.GetTreeEntryByPath(ctx, gitRepo, name)
 		if err != nil {
 			return nil, err
 		}
-
-		g, err = gitRepo.getTree(ctx, te.ID)
-		if err != nil {
+		if entry.IsDir() {
+			tree = newTree(entry.ID)
+		} else if tree, err = gitRepo.GetTree(ctx, entry.ID.String()); err != nil {
 			return nil, err
 		}
-		p = g
 	}
-	return g, nil
+	return tree, nil
 }
 
 // LsTree checks if the given filenames are in the tree
@@ -62,7 +54,7 @@ func (repo *Repository) LsTree(ctx context.Context, ref string, filenames ...str
 // GetTreePathLatestCommit returns the latest commit of a tree path
 func (repo *Repository) GetTreePathLatestCommit(ctx context.Context, refName, treePath string) (*Commit, error) {
 	stdout, _, err := gitcmd.NewCommand("rev-list", "-1").
-		AddDynamicArguments(refName).AddDashesAndList(treePath).
+		AddDynamicArguments(refName).AddDashesAndLiteralPaths(treePath).
 		WithRepo(repo).
 		RunStdString(ctx)
 	if err != nil {
@@ -91,29 +83,9 @@ func (t *Tree) ListEntries(_ctx context.Context, gitRepo *Repository) (Entries, 
 	}
 	defer cancel()
 
-	info, rd, err := batch.QueryContent(t.ID.String())
+	info, rd, err := batch.QueryContent(t.ID.String() + "^{tree}") // resolve commits and annotated tags to their tree, a blob yields ErrNotExist
 	if err != nil {
 		return nil, err
-	}
-
-	if info.Type == "commit" {
-		treeID, err := ReadTreeID(rd, info.Size)
-		if err != nil && err != io.EOF {
-			return nil, err
-		}
-		info, rd, err = batch.QueryContent(treeID)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if info.Type != "tree" { // resolve annotated tags to their tree, a blob yields ErrNotExist
-		if err := DiscardFull(rd, info.Size+1); err != nil {
-			return nil, err
-		}
-		info, rd, err = batch.QueryContent(t.ID.String() + "^{tree}")
-		if err != nil {
-			return nil, err
-		}
 	}
 
 	t.entries, err = catBatchParseTreeEntries(t.ID.Type(), t, rd, info.Size)
@@ -124,29 +96,45 @@ func (t *Tree) ListEntries(_ctx context.Context, gitRepo *Repository) (Entries, 
 	return t.entries, nil
 }
 
-// listEntriesRecursive returns all entries of current tree recursively including all subtrees
+// Default limits of a recursive listing, about twice the Chromium repository
+const (
+	MaxRecursiveEntriesCount = 1000 * 1000
+	MaxRecursiveEntriesSize  = 128 * 1024 * 1024
+)
+
+// listEntriesRecursive returns the entries of current tree recursively including all subtrees, truncated
+// at maxCount entries or maxSize bytes of git output because shared subtrees can expand into billions of paths
 // extraArgs could be "-l" to get the size, which is slower
-func (t *Tree) listEntriesRecursive(ctx context.Context, gitRepo *Repository, extraArgs gitcmd.TrustedCmdArgs) (Entries, error) {
-	stdout, _, runErr := gitcmd.NewCommand("ls-tree", "-t", "-r").
+func (t *Tree) listEntriesRecursive(ctx context.Context, gitRepo *Repository, extraArgs gitcmd.TrustedCmdArgs, maxCount, maxSize int) (entries Entries, truncated bool, _ error) {
+	cmd := gitcmd.NewCommand("ls-tree", "-t", "-r").
 		AddArguments(extraArgs...).
 		AddDynamicArguments(t.ID.String()).
-		WithRepo(gitRepo).
-		RunStdBytes(ctx)
-	if runErr != nil {
-		return nil, runErr
-	}
-
-	// FIXME: the "name" field is abused, here it is a full path
-	// FIXME: this ptree is not right, fortunately it isn't really used
-	return parseTreeEntries(stdout, t)
+		WithRepo(gitRepo)
+	outputSize := 0
+	err := gitcmd.RunWithScannerSplit(ctx, cmd, bufio.ScanLines, func(ctx gitcmd.Context, line []byte) error {
+		outputSize += len(line) + 1
+		if len(entries) >= maxCount || outputSize > maxSize {
+			truncated = true
+			return ctx.CancelPipeline(nil)
+		}
+		// FIXME: the "name" field is abused, here it is a full path
+		// FIXME: this ptree is not right, fortunately it isn't really used
+		entry, err := parseTreeEntryLine(line, t)
+		if err != nil {
+			return err
+		}
+		entries = append(entries, entry)
+		return nil
+	})
+	return entries, truncated, err
 }
 
-// ListEntriesRecursiveFast returns all entries of current tree recursively including all subtrees, no size
-func (t *Tree) ListEntriesRecursiveFast(ctx context.Context, gitRepo *Repository) (Entries, error) {
-	return t.listEntriesRecursive(ctx, gitRepo, nil)
+// ListEntriesRecursiveFast returns the entries of current tree recursively including all subtrees, no size, truncated at the default limits
+func (t *Tree) ListEntriesRecursiveFast(ctx context.Context, gitRepo *Repository) (_ Entries, truncated bool, _ error) {
+	return t.listEntriesRecursive(ctx, gitRepo, nil, MaxRecursiveEntriesCount, MaxRecursiveEntriesSize)
 }
 
-// ListEntriesRecursiveWithSize returns all entries of current tree recursively including all subtrees, with size
-func (t *Tree) ListEntriesRecursiveWithSize(ctx context.Context, gitRepo *Repository) (Entries, error) {
-	return t.listEntriesRecursive(ctx, gitRepo, gitcmd.TrustedCmdArgs{"--long"})
+// ListEntriesRecursiveWithSizeLimit returns the entries of current tree recursively including all subtrees, with size, truncated at the given limits
+func (t *Tree) ListEntriesRecursiveWithSizeLimit(ctx context.Context, gitRepo *Repository, maxCount, maxSize int) (_ Entries, truncated bool, _ error) {
+	return t.listEntriesRecursive(ctx, gitRepo, gitcmd.TrustedCmdArgs{"--long"}, maxCount, maxSize)
 }

@@ -20,9 +20,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/indexer/code"
-	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/indexer/stats"
-	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/setting"
@@ -31,7 +29,6 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/validation"
 	repo_router "gitea.dev/routers/web/repo"
-	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
@@ -272,14 +269,6 @@ func handleSettingsPostMirror(ctx *context.Context) {
 		return
 	}
 
-	pullMirror.EnablePrune = form.EnablePrune
-	pullMirror.Interval = interval
-	pullMirror.ScheduleNextUpdate()
-	if err := repo_model.UpdateMirror(ctx, pullMirror); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
 	u, err := git.ParseRemoteAddressURL(ctx, ctx.Repo.Repository, pullMirror.GetRemoteName())
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "MirrorAddress")
@@ -306,34 +295,32 @@ func handleSettingsPostMirror(ctx *context.Context) {
 		return
 	}
 
-	if err := mirror_service.UpdateAddress(ctx, pullMirror, address); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
 	remoteAddress, err := util.SanitizeURL(form.MirrorAddress)
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "MirrorAddress")
 		return
 	}
-	pullMirror.RemoteAddress = remoteAddress
 
-	form.LFS = form.LFS && setting.LFS.StartServer
-
+	if form.LFSEndpoint == pullMirror.SanitizedLFSEndpoint() {
+		form.LFSEndpoint = pullMirror.LFSEndpoint // the form shows the endpoint without its login
+	}
 	if len(form.LFSEndpoint) > 0 {
-		ep := lfs.DetermineEndpoint("", form.LFSEndpoint)
-		if ep == nil {
-			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.invalid_lfs_endpoint"), "mirror_lfs_endpoint")
-			return
-		}
-		err = migrations.IsMigrateURLAllowed(ep.String(), ctx.Doer)
-		if err != nil {
+		if err := migrations.IsLFSEndpointAllowed(form.LFSEndpoint, ctx.Doer); err != nil {
 			handleSettingRemoteAddrError(ctx, err, "mirror_lfs_endpoint")
 			return
 		}
 	}
 
-	pullMirror.LFS = form.LFS
+	if err := mirror_service.UpdateAddress(ctx, pullMirror, address); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+
+	pullMirror.EnablePrune = form.EnablePrune
+	pullMirror.Interval = interval
+	pullMirror.ScheduleNextUpdate()
+	pullMirror.RemoteAddress = remoteAddress
+	pullMirror.LFS = form.LFS && setting.LFS.StartServer
 	pullMirror.LFSEndpoint = form.LFSEndpoint
 	if err := repo_model.UpdateMirror(ctx, pullMirror); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -353,7 +340,7 @@ func handleSettingsPostMirrorSync(ctx *context.Context) {
 
 	mirror_service.AddPullMirrorToQueue(repo.ID)
 
-	ctx.Flash.Info(ctx.Tr("repo.settings.pull_mirror_sync_in_progress", repo.OriginalURL))
+	ctx.Flash.Info(ctx.Tr("repo.settings.pull_mirror_sync_in_progress", repo.SanitizedOriginalURL()))
 	ctx.JSONRedirect(repo.Link() + "/settings")
 }
 
@@ -856,6 +843,9 @@ func handleSettingsPostTransfer(ctx *context.Context) {
 			ctx.JSONError(ctx.Tr("form.enterred_invalid_owner_name"))
 			return
 		}
+	} else if !user_model.IsUserVisibleToViewer(ctx, newOwner, ctx.Doer) {
+		ctx.JSONError(ctx.Tr("form.enterred_invalid_owner_name"))
+		return
 	}
 
 	// Close the GitRepo if open
@@ -977,25 +967,13 @@ func handleSettingsPostArchive(ctx *context.Context) {
 		return
 	}
 
-	if err := repo_model.SetArchiveRepoState(ctx, repo, true); err != nil {
-		log.Error("Tried to archive a repo: %s", err)
+	if err := repo_service.SetRepositoryArchived(ctx, repo, true); err != nil {
 		ctx.Flash.Error(ctx.Tr("repo.settings.archive.error"))
 		ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings")
 		return
 	}
 
-	if err := actions_service.CleanRepoScheduleTasks(ctx, repo); err != nil {
-		log.Error("CleanRepoScheduleTasks for archived repo %s/%s: %v", ctx.Repo.Owner.Name, repo.Name, err)
-	}
-
-	// update issue indexer
-	issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
-
-	audit.Record(ctx, audit_model.RepositoryArchive, repo)
-
 	ctx.Flash.Success(ctx.Tr("repo.settings.archive.success"))
-
-	log.Trace("Repository was archived: %s/%s", ctx.Repo.Owner.Name, repo.Name)
 	ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings")
 }
 
@@ -1005,27 +983,13 @@ func handleSettingsPostUnarchive(ctx *context.Context) {
 	}
 
 	repo := ctx.Repo.Repository
-	if err := repo_model.SetArchiveRepoState(ctx, repo, false); err != nil {
-		log.Error("Tried to unarchive a repo: %s", err)
+	if err := repo_service.SetRepositoryArchived(ctx, repo, false); err != nil {
 		ctx.Flash.Error(ctx.Tr("repo.settings.unarchive.error"))
 		ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings")
 		return
 	}
 
-	if ctx.Repo.Repository.UnitEnabled(ctx, unit_model.TypeActions) {
-		if err := actions_service.DetectAndHandleSchedules(ctx, repo); err != nil {
-			log.Error("DetectAndHandleSchedules for un-archived repo %s/%s: %v", ctx.Repo.Owner.Name, repo.Name, err)
-		}
-	}
-
-	// update issue indexer
-	issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
-
-	audit.Record(ctx, audit_model.RepositoryUnarchive, repo)
-
 	ctx.Flash.Success(ctx.Tr("repo.settings.unarchive.success"))
-
-	log.Trace("Repository was un-archived: %s/%s", ctx.Repo.Owner.Name, repo.Name)
 	ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings")
 }
 
@@ -1064,6 +1028,10 @@ func handleSettingsPostVisibility(ctx *context.Context) {
 }
 
 func handleSettingRemoteAddrError(ctx *context.Context, err error, field string) {
+	if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+		ctx.JSONErrorWithField(msg, field)
+		return
+	}
 	if addrErr, ok := err.(*git.ErrInvalidCloneAddr); ok {
 		switch {
 		case addrErr.IsProtocolInvalid:

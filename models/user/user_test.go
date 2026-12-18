@@ -87,6 +87,22 @@ func TestUserEmails(t *testing.T) {
 			})
 		}
 
+		t.Run("MoreThanSQLiteParameterLimit", func(t *testing.T) {
+			suffix := "@" + setting.Service.NoReplyAddress
+			emails := []string{"user4@example.com", "user2" + suffix, "1+oldname" + suffix, "99999+user2" + suffix}
+			for i := range 32767 {
+				emails = append(emails, fmt.Sprintf("u%d%s", i, suffix))
+			}
+			m, err := user_model.GetUsersByEmails(t.Context(), emails)
+			require.NoError(t, err)
+			for i, uid := range []int64{4, 2, 1} {
+				user := m.GetByEmail(emails[i])
+				require.NotNil(t, user)
+				assert.Equal(t, uid, user.ID)
+			}
+			assert.Nil(t, m.GetByEmail(emails[3]))
+		})
+
 		t.Run("NoReplyConflict", func(t *testing.T) {
 			setting.Service.NoReplyAddress = "example.com"
 			testGetUserByEmail(t, "user1-2@example.COM", 1)
@@ -206,6 +222,10 @@ func TestSearchUsers(t *testing.T) {
 	testUserSuccess(user_model.SearchUserOptions{Actor: restrictedUser}, []int64{29})
 	restrictedUser.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, "public-only,read:user")
 	testUserSuccess(user_model.SearchUserOptions{Actor: restrictedUser}, []int64{29})
+
+	_, err := db.GetEngine(t.Context()).ID(2).Cols("full_name").Update(&user_model.User{FullName: "Équipe"})
+	require.NoError(t, err)
+	testUserSuccess(user_model.SearchUserOptions{Keyword: "Équipe"}, []int64{2})
 }
 
 func TestEmailNotificationPreferences(t *testing.T) {
@@ -302,6 +322,10 @@ func TestCreateUserEmailAlreadyUsed(t *testing.T) {
 	err := user_model.CreateUser(t.Context(), user, &user_model.Meta{})
 	assert.Error(t, err)
 	assert.True(t, user_model.IsErrEmailAlreadyUsed(err))
+
+	defer test.MockVariableValue(&setting.Service.NoReplyAddress, "noreply.gitea.internal")()
+	user.Email = "user2@noreply.gitea.internal"
+	assert.True(t, user_model.IsErrEmailAlreadyUsed(user_model.CreateUser(t.Context(), user, &user_model.Meta{})))
 }
 
 func TestCreateUserCustomTimestamps(t *testing.T) {
@@ -653,6 +677,10 @@ func TestCanCreateRepo(t *testing.T) {
 		assert.True(t, doerAdmin.CanCreateRepoIn(&user_model.User{ID: 2, NumRepos: 10, MaxRepoCreation: noLimit}))
 		assert.False(t, doerActions.CanCreateRepoIn(&user_model.User{ID: 2, NumRepos: 10, MaxRepoCreation: noLimit}))
 		assert.False(t, doerAdmin.CanCreateRepoIn(doerActions))
+
+		defer test.MockVariableValue(&setting.Repository.AllowForkWithoutMaximumLimit, true)()
+		assert.False(t, doerActions.CanForkRepoIn(doerNormal))
+		assert.False(t, doerNormal.CanForkRepoIn(doerActions))
 	})
 
 	t.Run("GlobalLimit50", func(t *testing.T) {

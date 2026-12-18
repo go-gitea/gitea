@@ -19,6 +19,7 @@ import {initImageDiff} from './imagediff.ts';
 import DiffCommitSelector from '../components/DiffCommitSelector.vue';
 import {registerAsyncHashChangeListener} from '../modules/hashchange.ts';
 import {initRichDiffContext} from './rich-diff-context.ts';
+import {subscribeUserEvent} from '../modules/worker.ts';
 
 function initDiffFileViewToggle(el: HTMLElement) {
   // switch between "rendered" and "source", for image, CSV and markup files
@@ -228,8 +229,9 @@ async function onLocationHashChange() {
       // need to change hash to re-trigger ":target" CSS selector, let's manually scroll to it
       targetElement.scrollIntoView();
       document.body.setAttribute(attrAutoScrollRunning, 'true');
-      window.location.hash = '';
-      window.location.hash = currentHash;
+      // replace the current history entry rather than add two, or "Back" lands on "#" and then loops here
+      window.location.replace('#');
+      window.location.replace(currentHash);
       setTimeout(() => document.body.removeAttribute(attrAutoScrollRunning), 0);
       return;
     }
@@ -262,6 +264,13 @@ async function onLocationHashChange() {
   }
 }
 
+function initDiffRefresh(el: HTMLElement) {
+  const pullID = Number(el.getAttribute('data-pull-id'));
+  subscribeUserEvent('pull-head', {pullID}, ({eventData}) => {
+    if (eventData.pullID === pullID) toggleElem(el, eventData.head !== el.getAttribute('data-head'));
+  });
+}
+
 function initDiffFileTree(el: HTMLElement) {
   const locale = JSON.parse(el.getAttribute('data-locale')!) as DiffFileTreeLocale;
   createApp(DiffFileTree, {locale}).mount(el);
@@ -281,6 +290,7 @@ export function initRepoDiffView() {
   registerGlobalInitFunc('initDiffFileImageDiff', initImageDiff);
   registerGlobalInitFunc('initDiffFileViewToggle', initDiffFileViewToggle);
   registerGlobalInitFunc('initRichDiffContext', initRichDiffContext);
+  registerGlobalInitFunc('initDiffRefresh', initDiffRefresh);
   registerGlobalInitFunc('initDiffFileTree', initDiffFileTree);
   registerGlobalInitFunc('initDiffCommitSelect', initDiffCommitSelect);
 

@@ -205,7 +205,9 @@ func GetPullRequest(ctx *context.APIContext) {
 	// Consider API access a view for delayed checking.
 	pull_service.StartPullRequestCheckOnView(ctx, pr)
 
-	ctx.JSON(http.StatusOK, convert.ToAPIPullRequest(ctx, pr, ctx.Doer))
+	apiPullRequest := convert.ToAPIPullRequest(ctx, pr, ctx.Doer)
+	apiPullRequest.MergeableState = pull_service.MergeableState(ctx, pr)
+	ctx.JSON(http.StatusOK, apiPullRequest)
 }
 
 // GetPullRequest returns a single PR based on index
@@ -294,7 +296,9 @@ func GetPullRequestByBaseHead(ctx *context.APIContext) {
 	// Consider API access a view for delayed checking.
 	pull_service.StartPullRequestCheckOnView(ctx, pr)
 
-	ctx.JSON(http.StatusOK, convert.ToAPIPullRequest(ctx, pr, ctx.Doer))
+	apiPullRequest := convert.ToAPIPullRequest(ctx, pr, ctx.Doer)
+	apiPullRequest.MergeableState = pull_service.MergeableState(ctx, pr)
+	ctx.JSON(http.StatusOK, apiPullRequest)
 }
 
 // DownloadPullDiffOrPatch render a pull's raw diff or patch
@@ -603,7 +607,7 @@ func EditPullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if !issue.IsPoster(ctx.Doer.ID) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
+	if !issue.CanActAsPoster(ctx.Doer, ctx.Repo.Permission) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -700,7 +704,7 @@ func EditPullRequest(ctx *context.APIContext) {
 			labels = append(labels, orgLabels...)
 		}
 
-		if err = issues_model.ReplaceIssueLabels(ctx, issue, labels, ctx.Doer); err != nil {
+		if err = issue_service.ReplaceLabels(ctx, issue, ctx.Doer, labels); err != nil {
 			ctx.APIErrorInternal(err)
 			return
 		}
@@ -1492,7 +1496,7 @@ func GetPullRequestFiles(ctx *context.APIContext) {
 	startCommitID := compareInfo.CompareBase
 	endCommitID := headCommitID
 
-	maxLines := setting.Git.MaxGitDiffLines
+	listOptions := utils.GetListOptions(ctx)
 
 	// FIXME: If there are too many files in the repo, may cause some unpredictable issues.
 	diffCommonOptions := gitdiff.DiffCommonOptions{
@@ -1504,9 +1508,9 @@ func GetPullRequestFiles(ctx *context.APIContext) {
 		&gitdiff.DiffOptions{
 			DiffCommonOptions: diffCommonOptions,
 			SkipTo:            ctx.FormString("skip-to"),
-			MaxLines:          maxLines,
+			MaxLines:          setting.Git.MaxGitDiffLines,
 			MaxLineCharacters: setting.Git.MaxGitDiffLineCharacters,
-			MaxFiles:          -1, // GetDiff() will return all files
+			MaxFiles:          listOptions.Page * listOptions.PageSize,
 		})
 	if err != nil {
 		ctx.APIErrorInternal(err)
@@ -1519,7 +1523,6 @@ func GetPullRequestFiles(ctx *context.APIContext) {
 		return
 	}
 
-	listOptions := utils.GetListOptions(ctx)
 	totalNumberOfFiles := diffShortStat.NumFiles
 	totalNumberOfPages := int(math.Ceil(float64(totalNumberOfFiles) / float64(listOptions.PageSize)))
 

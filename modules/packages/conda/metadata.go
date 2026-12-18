@@ -58,6 +58,7 @@ type FileMetadata struct {
 	Build          string   `json:"build,omitempty"`
 	BuildNumber    int64    `json:"build_number,omitempty"`
 	Dependencies   []string `json:"dependencies,omitempty"`
+	Constrains     []string `json:"constrains,omitempty"`
 	Platform       string   `json:"platform,omitempty"`
 	Timestamp      int64    `json:"timestamp,omitempty"`
 }
@@ -70,6 +71,7 @@ type index struct {
 	Build         string   `json:"build"`
 	BuildNumber   int64    `json:"build_number"`
 	Dependencies  []string `json:"depends"`
+	Constrains    []string `json:"constrains"`
 	License       string   `json:"license"`
 	LicenseFamily string   `json:"license_family"`
 	Platform      string   `json:"platform"`
@@ -132,7 +134,7 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 	var a *about
 
 	tr := tar.NewReader(r)
-	for {
+	for i == nil || a == nil { // stop loop if both files were found
 		hdr, err := tr.Next()
 		if err == io.EOF {
 			break
@@ -145,7 +147,7 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 			continue
 		}
 
-		if hdr.Name == "info/index.json" {
+		if i == nil && hdr.Name == "info/index.json" {
 			if err := jsonlimit.DecodeWithLimit(tr, packages.MaxMetadataSize, &i); err != nil {
 				return nil, err
 			}
@@ -157,11 +159,7 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 			if !checkVersion(i.Version) {
 				return nil, ErrInvalidVersion
 			}
-
-			if a != nil {
-				break // stop loop if both files were found
-			}
-		} else if hdr.Name == "info/about.json" {
+		} else if a == nil && hdr.Name == "info/about.json" {
 			if err := jsonlimit.DecodeWithLimit(tr, packages.MaxMetadataSize, &a); err != nil {
 				return nil, err
 			}
@@ -174,10 +172,6 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 			}
 			if !validation.IsValidURL(a.DocumentationURL) {
 				a.DocumentationURL = ""
-			}
-
-			if i != nil {
-				break // stop loop if both files were found
 			}
 		}
 	}
@@ -208,6 +202,7 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 			Build:        i.Build,
 			BuildNumber:  i.BuildNumber,
 			Dependencies: i.Dependencies,
+			Constrains:   i.Constrains,
 			Platform:     i.Platform,
 			Timestamp:    i.Timestamp,
 		},

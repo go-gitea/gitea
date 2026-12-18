@@ -140,6 +140,8 @@ func TestOAuth2ApplicationAndGrant(t *testing.T) {
 		unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{ID: 1, Counter: 2})
 		err := stale.IncreaseCounter(t.Context())
 		assert.ErrorIs(t, err, auth_model.ErrOAuth2GrantStaleCounter)
+		assert.NoError(t, stale.RevokeRefreshTokens(t.Context()))
+		unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{ID: 1, Counter: 3})
 	})
 
 	t.Run("OAuth2Application_GenerateClientSecret", func(t *testing.T) {
