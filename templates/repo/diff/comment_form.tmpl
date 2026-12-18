@@ -1,16 +1,12 @@
 {{$root := ctx.RootData -}}
 {{$replyReviewComment := $.ReplyReviewComment -}}{{/* can be nil */ -}}
-{{$canAddComment := and $root.SignedUserID (not $root.Repository.IsArchived) -}}
-{{if $canAddComment}}
-	<form class="ui form {{if $replyReviewComment}}tw-hidden comment-form{{end}}" action="{{$root.Issue.Link}}/files/reviews/comments" method="post">
-		<input type="hidden" name="origin" value="{{if $root.PageIsPullFiles}}diff{{else}}timeline{{end}}">
+{{if $root.CommentContext.CanAddComment}}
+	<form class="ui form {{if $replyReviewComment}}tw-hidden comment-form{{end}}" action="{{$root.CommentContext.CreateURL}}" method="post">
+		<input type="hidden" name="origin" value="{{$root.CommentContext.Origin}}">
 		<input type="hidden" name="latest_commit_id" value="{{$root.ReviewCommitID}}">
 		<input type="hidden" name="side" value="{{$replyReviewComment.DiffSide}}">
 		<input type="hidden" name="line" value="{{$replyReviewComment.UnsignedLine}}">
 		<input type="hidden" name="path" value="{{$replyReviewComment.TreePath}}">
-		<input type="hidden" name="diff_start_cid">
-		<input type="hidden" name="diff_end_cid">
-		<input type="hidden" name="diff_base_cid">
 		<div class="field">
 		{{template "shared/combomarkdowneditor" (dict
 			"CustomInit" true

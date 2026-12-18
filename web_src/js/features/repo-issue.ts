@@ -294,32 +294,30 @@ export function initRepoPullRequestReview() {
 }
 
 export function initRepoIssueReferenceIssue() {
-  const elDropdown = document.querySelector('.issue_reference_repository_search');
-  if (!elDropdown) return;
-  const form = elDropdown.closest('form')!;
-  fomanticQuery(elDropdown).dropdown({
-    fullTextSearch: true,
-    apiSettings: {
-      url: `${appSubUrl}/repo/search?q={query}&limit=20`,
-      onResponse(response: {data: Array<{repository: {full_name: string}}>}) {
-        const filteredResponse: FomanticApiResponse<{name: string, value: string}> = {success: true, results: []};
-        for (const repo of response.data) {
-          filteredResponse.results.push({
-            name: htmlEscape(repo.repository.full_name),
-            value: repo.repository.full_name,
-          });
-        }
-        return filteredResponse;
+  registerGlobalInitFunc('initRepoIssueReferenceDropdown', (elDropdown) => {
+    const form = elDropdown.closest('form')!;
+    fomanticQuery(elDropdown).dropdown({
+      fullTextSearch: true,
+      apiSettings: {
+        url: `${appSubUrl}/repo/search?q={query}&limit=20`,
+        onResponse(response: {data: Array<{repository: {full_name: string}}>}) {
+          const filteredResponse: FomanticApiResponse<{name: string, value: string}> = {success: true, results: []};
+          for (const repo of response.data) {
+            filteredResponse.results.push({
+              name: htmlEscape(repo.repository.full_name),
+              value: repo.repository.full_name,
+            });
+          }
+          return filteredResponse;
+        },
       },
-    },
-    onChange(_value: string, _text: string, _$choice: any) {
-      form.setAttribute('action', `${appSubUrl}/${_text}/issues/new`);
-    },
+      onChange(_value: string, _text: string, _$choice: any) {
+        form.setAttribute('action', `${appSubUrl}/${_text}/issues/new`);
+      },
+    });
   });
 
-  // Reference issue
-  addDelegatedEventListener(document, 'click', '.reference-issue', (el, e) => {
-    e.preventDefault();
+  registerGlobalEventFunc('click', 'onConvContentReferenceIssue', (el) => {
     const target = el.getAttribute('data-target');
     const content = document.querySelector(`#${target}`)?.textContent ?? '';
     const poster = el.getAttribute('data-poster-username');

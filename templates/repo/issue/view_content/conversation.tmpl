@@ -13,10 +13,7 @@ The variables in "ctx.Data" are different in each case, making this template fra
 	{{$repo := $root.Repository -}}
 	{{$repoLink := $root.RepoLink -}}
 	{{$editorconfig := $root.Editorconfig -}}
-	{{$canWrite := or $root.Permission.IsAdmin $root.HasIssuesOrPullsWritePermission -}}
-	{{$signedUserID := or $root.SignedUserID NIL -}}
 	{{$canMarkAsResolved := and $root.CanMarkConversation $hasReview (not $isReviewPending)}}
-	{{$canAddComment := and $root.SignedUserID (not $root.Repository.IsArchived)}}
 	<div class="ui segments conversation-holder">
 		<div class="ui segment collapsible-comment-box tw-py-2 flex-left-right">
 			<div class="tw-flex tw-items-center">
@@ -97,8 +94,7 @@ The variables in "ctx.Data" are different in each case, making this template fra
 								</div>
 							</div>
 							<div class="text comment-content">
-								{{$doerIsPoster := eq $signedUserID $comment.PosterID}}
-								<div class="render-content markup" {{if or $canWrite $doerIsPoster}}data-can-edit="true"{{end}}>
+								<div class="render-content markup" {{if $root.CommentContext.CanEdit $comment.PosterID}}data-can-edit="true"{{end}}>
 								{{if $comment.RenderedContent}}
 									{{$comment.RenderedContent}}
 								{{else}}
@@ -139,7 +135,7 @@ The variables in "ctx.Data" are different in each case, making this template fra
 							{{end}}
 						</button>
 					{{end}}
-					{{if $canAddComment}}
+					{{if $root.CommentContext.CanAddComment}}
 						<button type="button" class="comment-form-reply ui primary icon tiny button">
 							{{svg "octicon-reply" 12}}{{ctx.Locale.Tr "repo.diff.comment.reply"}}
 						</button>
