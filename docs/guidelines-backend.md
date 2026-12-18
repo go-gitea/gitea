@@ -100,13 +100,9 @@ conditional `UPDATE` or a lock.
 
 ### Repository units
 
-Units (`models/unit`) are a repository's features, such as issues, releases or actions. Each
-enabled unit has a `repo_unit` row with its access modes and a JSON `config` typed per unit in
-`models/repo/repo_unit.go`.
-
-Unit-specific settings and state live in that config, not in `repository` columns, so they need
-no migration and go away with the unit. Data queried across repositories or growing with use
-belongs in its own table.
+Unit-specific settings and state live in the unit's JSON `repo_unit.config`, typed in
+`models/repo/repo_unit.go`, not in `repository` columns, so they need no migration and go away
+with the unit. Data queried across repositories or growing with use belongs in its own table.
 
 ## Dependencies
 

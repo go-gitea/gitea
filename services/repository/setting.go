@@ -54,6 +54,7 @@ func UpdateRepositoryUnits(ctx context.Context, repo *repo_model.Repository, uni
 	if err != nil {
 		return err
 	}
+	repo.Units = nil
 
 	// only disabling stops in-progress schedule runs
 	if disableActions {
