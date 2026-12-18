@@ -294,7 +294,7 @@ func ToGPGKey(key *asymkey_model.GPGKey) *api.GPGKey {
 			CanSign:           k.CanSign,
 			CanEncryptComms:   k.CanEncryptComms,
 			CanEncryptStorage: k.CanEncryptStorage,
-			CanCertify:        k.CanSign,
+			CanCertify:        k.CanCertify,
 			Verified:          k.Verified,
 		}
 	}
@@ -314,7 +314,7 @@ func ToGPGKey(key *asymkey_model.GPGKey) *api.GPGKey {
 		CanSign:           key.CanSign,
 		CanEncryptComms:   key.CanEncryptComms,
 		CanEncryptStorage: key.CanEncryptStorage,
-		CanCertify:        key.CanSign,
+		CanCertify:        key.CanCertify,
 		Verified:          key.Verified,
 	}
 }

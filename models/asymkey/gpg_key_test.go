@@ -4,6 +4,7 @@
 package asymkey
 
 import (
+	"crypto"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"gitea.dev/modules/timeutil"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -404,4 +406,56 @@ func TestParseGPGKey(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, k.KeyID)
 	assert.Empty(t, k.Emails) // the key is revoked, matches no email
+}
+
+func TestGPGForeignSubkey(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	config := &packet.Config{Algorithm: packet.PubKeyAlgoEdDSA}
+	addKey := func(ownerID int64, entity *openpgp.Entity) error {
+		var armored strings.Builder
+		writer, err := armor.Encode(&armored, openpgp.PublicKeyType, nil)
+		require.NoError(t, err)
+		require.NoError(t, entity.Serialize(writer))
+		require.NoError(t, writer.Close())
+		_, err = AddGPGKey(ctx, ownerID, armored.String(), "", "")
+		return err
+	}
+	newEntity := func(email string) *openpgp.Entity {
+		entity, err := openpgp.NewEntity("name", "", email, config)
+		require.NoError(t, err)
+		return entity
+	}
+	owner := newEntity("user2@example.com")
+	require.NoError(t, owner.AddSigningSubkey(config))
+	bindAsSubkey := func(foreign *openpgp.Entity) {
+		boundKey := *foreign.PrimaryKey
+		boundKey.IsSubkey = true
+		binding := &packet.Signature{
+			Version: owner.PrimaryKey.Version, SigType: packet.SigTypeSubkeyBinding, PubKeyAlgo: owner.PrimaryKey.PubKeyAlgo,
+			Hash: crypto.SHA256, CreationTime: time.Now(), IssuerKeyId: &owner.PrimaryKey.KeyId,
+			FlagsValid: true, FlagEncryptCommunications: true,
+		}
+		require.NoError(t, binding.SignKey(&boundKey, owner.PrivateKey, config))
+		owner.Subkeys[0] = openpgp.Subkey{PublicKey: &boundKey, Sig: binding}
+	}
+	registered, unregistered := newEntity("user1@example.com"), newEntity("user1@example.com")
+	registeredID := registered.PrimaryKey.KeyIdString()
+	require.NoError(t, addKey(1, registered))
+
+	bindAsSubkey(registered)
+	assert.True(t, IsErrGPGKeyIDAlreadyUsed(addKey(2, owner)))
+
+	bindAsSubkey(unregistered)
+	require.NoError(t, addKey(2, owner))
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &GPGKey{KeyID: unregistered.PrimaryKey.KeyIdString()}).CanSign)
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &GPGKey{KeyID: owner.Subkeys[1].PublicKey.KeyIdString()}).CanSign)
+
+	legacy := &GPGKey{OwnerID: 2, KeyID: registeredID, PrimaryKeyID: owner.PrimaryKey.KeyIdString()}
+	require.NoError(t, db.Insert(ctx, legacy))
+	require.NoError(t, DeleteGPGKey(ctx, &user_model.User{ID: 2}, legacy.ID))
+	unittest.AssertNotExistsBean(t, &GPGKey{ID: legacy.ID})
+	unittest.AssertExistsAndLoadBean(t, &GPGKey{OwnerID: 1, KeyID: registeredID})
+	_, err := GetGPGImportByKeyID(ctx, registeredID)
+	require.NoError(t, err)
 }

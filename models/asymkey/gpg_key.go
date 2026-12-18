@@ -15,7 +15,6 @@ import (
 	"gitea.dev/modules/timeutil"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
-	"github.com/ProtonMail/go-crypto/openpgp/packet"
 	"xorm.io/builder"
 )
 
@@ -119,7 +118,8 @@ func GPGKeyToEntity(ctx context.Context, k *GPGKey) (*openpgp.Entity, error) {
 }
 
 // parseSubGPGKey parse a sub Key
-func parseSubGPGKey(ownerID int64, primaryID string, pubkey *packet.PublicKey, expiry time.Time) (*GPGKey, error) {
+func parseSubGPGKey(ownerID int64, primaryID string, subkey openpgp.Subkey, expiry time.Time) (*GPGKey, error) {
+	pubkey := subkey.PublicKey
 	content, err := Base64EncPubKey(pubkey)
 	if err != nil {
 		return nil, err
@@ -131,7 +131,7 @@ func parseSubGPGKey(ownerID int64, primaryID string, pubkey *packet.PublicKey, e
 		Content:           content,
 		CreatedUnix:       timeutil.TimeStamp(pubkey.CreationTime.Unix()),
 		ExpiredUnix:       timeutil.TimeStamp(expiry.Unix()),
-		CanSign:           pubkey.CanSign(),
+		CanSign:           pubkey.CanSign() && subkey.Sig.FlagSign, // the sign flag requires the subkey's cross-signature
 		CanEncryptComms:   pubkey.PubKeyAlgo.CanEncrypt(),
 		CanEncryptStorage: pubkey.PubKeyAlgo.CanEncrypt(),
 		CanCertify:        pubkey.PubKeyAlgo.CanSign(),
@@ -150,7 +150,7 @@ func parseGPGKey(ctx context.Context, ownerID int64, e *openpgp.Entity, verified
 		if k.Sig.KeyLifetimeSecs != nil {
 			subkeyExpiry = k.PublicKey.CreationTime.Add(time.Duration(*k.Sig.KeyLifetimeSecs) * time.Second)
 		}
-		subs, err := parseSubGPGKey(ownerID, pubkey.KeyIdString(), k.PublicKey, subkeyExpiry)
+		subs, err := parseSubGPGKey(ownerID, pubkey.KeyIdString(), k, subkeyExpiry)
 		if err != nil {
 			return nil, ErrGPGKeyParsing{ParseError: err}
 		}
@@ -210,16 +210,16 @@ func parseGPGKey(ctx context.Context, ownerID int64, e *openpgp.Entity, verified
 }
 
 // deleteGPGKey does the actual key deletion
-func deleteGPGKey(ctx context.Context, keyID string) (int64, error) {
-	if keyID == "" {
-		return 0, errors.New("empty KeyId forbidden") // Should never happen but just to be sure
+func deleteGPGKey(ctx context.Context, key *GPGKey) error {
+	if key.KeyID == "" {
+		return errors.New("empty KeyId forbidden") // Should never happen but just to be sure
+	}
+	n, err := db.DeleteByID[GPGKey](ctx, key.ID)
+	if err != nil || n == 0 || strings.TrimSpace(key.PrimaryKeyID) != "" { // CHAR is space-padded on PostgreSQL and MSSQL
+		return err
 	}
 	// Delete imported key
-	n, err := db.GetEngine(ctx).Where("key_id=?", keyID).Delete(new(GPGKeyImport))
-	if err != nil {
-		return n, err
-	}
-	return db.GetEngine(ctx).Where("key_id=?", keyID).Or("primary_key_id=?", keyID).Delete(new(GPGKey))
+	return db.DeleteBeans(ctx, &GPGKeyImport{KeyID: key.KeyID}, &GPGKey{OwnerID: key.OwnerID, PrimaryKeyID: key.KeyID})
 }
 
 // DeleteGPGKey deletes GPG key information in database.
@@ -233,8 +233,7 @@ func DeleteGPGKey(ctx context.Context, doer *user_model.User, id int64) (err err
 	}
 
 	return db.WithTx(ctx, func(ctx context.Context) error {
-		_, err = deleteGPGKey(ctx, key.KeyID)
-		return err
+		return deleteGPGKey(ctx, key)
 	})
 }
 
