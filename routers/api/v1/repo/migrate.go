@@ -260,6 +260,8 @@ func handleRemoteAddrError(ctx *context.APIContext, err error) {
 			ctx.APIError(http.StatusUnprocessableEntity, "Username and password are not supported for SSH addresses, authentication uses the managed SSH key.")
 		case addrErr.IsURLError:
 			ctx.APIError(http.StatusUnprocessableEntity, "The provided URL is invalid.")
+		case addrErr.Reason != nil:
+			ctx.APIError(http.StatusUnprocessableEntity, "You can not import from disallowed hosts: "+addrErr.Reason.Error())
 		case addrErr.IsPermissionDenied:
 			if addrErr.LocalPath {
 				ctx.APIError(http.StatusUnprocessableEntity, "You are not allowed to import local repositories.")

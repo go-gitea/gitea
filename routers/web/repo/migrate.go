@@ -106,6 +106,8 @@ func handleMigrateRemoteAddrError(ctx *context.Context, err error, field string)
 			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.ssh_auth_not_supported"), field)
 		case addrErr.IsURLError:
 			ctx.JSONErrorWithField(ctx.Tr("form.url_error", addrErr.Host), field)
+		case addrErr.Reason != nil:
+			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied_blocked_reason", addrErr.Reason.Error()), field)
 		case addrErr.IsPermissionDenied:
 			if addrErr.LocalPath {
 				ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied"), field)
