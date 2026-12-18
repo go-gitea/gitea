@@ -4,6 +4,7 @@
 package actions
 
 import (
+	"cmp"
 	stdCtx "context"
 	"errors"
 	"fmt"
@@ -244,6 +245,9 @@ func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflow
 		}
 		workflows = append(workflows, workflow)
 	}
+	slices.SortFunc(workflows, func(a, b WorkflowInfo) int {
+		return cmp.Or(base.NaturalSortCompare(a.DisplayName(), b.DisplayName()), strings.Compare(a.EntryName, b.EntryName))
+	})
 
 	reusableWorkflows := slices.DeleteFunc(slices.Clone(workflows), func(w WorkflowInfo) bool { return !w.Reusable })
 	ctx.Data["workflows"] = workflows
@@ -347,6 +351,9 @@ func prepareScopedWorkflows(ctx *context.Context, curWorkflowID string, curWorkf
 				group.IsActive = true // keep this group expanded so the selected workflow stays visible
 			}
 		}
+		slices.SortFunc(group.Workflows, func(a, b ScopedWorkflowInfo) int {
+			return cmp.Or(base.NaturalSortCompare(a.DisplayName, b.DisplayName), strings.Compare(a.EntryName, b.EntryName))
+		})
 		groups = append(groups, group)
 	}
 
