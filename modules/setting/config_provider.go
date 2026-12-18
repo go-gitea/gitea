@@ -405,6 +405,13 @@ func deprecatedSettingDB(rootCfg ConfigProvider, oldSection, oldKey string) {
 	}
 }
 
+// removedSection warns that a whole config section no longer has any effect
+func removedSection(rootCfg ConfigProvider, section, reason string) {
+	if len(rootCfg.Section(section).Keys()) > 0 {
+		LogStartupProblem(1, log.ERROR, "Removed: config section `[%s]` present but it won't take effect because %s, please remove it from app.ini", section, reason)
+	}
+}
+
 func init() {
 	ini.PrettyFormat = false
 }

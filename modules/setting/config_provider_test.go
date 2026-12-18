@@ -149,3 +149,14 @@ hour = 1h
 	assert.Equal(t, time.Hour, cfg.Section("").Key("hour").MustDuration(9999))
 	assert.Equal(t, time.Duration(9999), cfg.Section("").Key("def").MustDuration(9999))
 }
+
+func TestRemovedSection(t *testing.T) {
+	cfg, err := NewConfigProviderFromData("[federation]\nENABLED = true\n")
+	assert.NoError(t, err)
+	StartupProblems = nil
+	removedSection(cfg, "other", "x")
+	assert.Empty(t, StartupProblems)
+	removedSection(cfg, "federation", "x")
+	assert.Len(t, StartupProblems, 1)
+	StartupProblems = nil
+}
