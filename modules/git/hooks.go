@@ -246,8 +246,9 @@ for i in ${exitcodes}; do
 done
 `
 
-// RunCustomHooks runs the custom server hooks of the repository, the hooks Gitea runs by itself when it updates refs
-func RunCustomHooks(ctx context.Context, repo RepositoryFacade, hookName string, args []string, stdin string, env []string) (stderr string, err error) {
+// RunCustomHooks runs the custom server hooks of the repository, the hooks Gitea runs by itself when it updates refs.
+// Like receive-pack, it returns the stdout and stderr of the hooks together.
+func RunCustomHooks(ctx context.Context, repo RepositoryFacade, hookName string, args []string, stdin string, env []string) (output string, err error) {
 	repoPath := gitrepo.RepoLocalPath(repo)
 	entries, err := os.ReadDir(filepath.Join(repoPath, "hooks", hookName+".d"))
 	if os.IsNotExist(err) || (err == nil && !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.Name() != "gitea" })) {
@@ -258,12 +259,13 @@ func RunCustomHooks(ctx context.Context, repo RepositoryFacade, hookName string,
 
 	ctx, _, finished := process.GetManager().AddContext(ctx, fmt.Sprintf("RunCustomHooks: %s %s", hookName, repoPath))
 	defer finished()
+	var outputBuf strings.Builder
 	cmd := process.CommandContext(ctx, setting.ScriptType, append([]string{"-c", customHooksScript, hookName}, args...)...).WithDir(repoPath)
 	cmd.Env = append(slices.Clone(env), "GIT_DIR="+repoPath)
 	cmd.Stdin = strings.NewReader(stdin)
-	_, stderr, err = cmd.OutputString()
-	if err != nil {
-		return stderr, fmt.Errorf("%s hooks: %w", hookName, err)
+	cmd.Stdout, cmd.Stderr = &outputBuf, &outputBuf
+	if err := cmd.Run(); err != nil {
+		return outputBuf.String(), fmt.Errorf("%s hooks: %w", hookName, err)
 	}
-	return stderr, nil
+	return outputBuf.String(), nil
 }

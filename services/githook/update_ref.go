@@ -25,7 +25,7 @@ func Init() error {
 }
 
 // UpdateRefWithHooks updates refs of a repository whose new commits are already in it,
-// running the same checks, custom hooks and post-receive processing as a push, without running "git push".
+// running the same checks, custom hooks, post-receive processing and auto maintenance as a push, without running "git push".
 func UpdateRefWithHooks(ctx context.Context, opts *repo_module.UpdateRefOptions) error {
 	gitRepo, err := git.OpenRepository(ctx, opts.Repo)
 	if err != nil {
@@ -61,12 +61,12 @@ func UpdateRefWithHooks(ctx context.Context, opts *repo_module.UpdateRefOptions)
 		}
 		return err
 	}
-	if stderr, err := git.RunCustomHooks(ctx, opts.Repo, "pre-receive", nil, refLines.String(), opts.Env); err != nil {
-		return &git.ErrPushRejected{Message: stderr, StdErr: stderr, Err: err}
+	if output, err := git.RunCustomHooks(ctx, opts.Repo, "pre-receive", nil, refLines.String(), opts.Env); err != nil {
+		return git.NewErrPushRejectedByHook(output, err)
 	}
 	for _, update := range opts.Updates {
-		if stderr, err := git.RunCustomHooks(ctx, opts.Repo, "update", []string{update.RefName.String(), update.OldCommitID, update.NewCommitID}, "", opts.Env); err != nil {
-			return &git.ErrPushRejected{Message: stderr, StdErr: stderr, Err: err}
+		if output, err := git.RunCustomHooks(ctx, opts.Repo, "update", []string{update.RefName.String(), update.OldCommitID, update.NewCommitID}, "", opts.Env); err != nil {
+			return git.NewErrPushRejectedByHook(output, err)
 		}
 	}
 
@@ -81,6 +81,9 @@ func UpdateRefWithHooks(ctx context.Context, opts *repo_module.UpdateRefOptions)
 	}
 	if err := gitcmd.NewCommand("update-server-info").WithRepo(opts.Repo).RunWithStderr(ctx); err != nil {
 		log.Error("Failed to update server info of %-v: %v", opts.Repo, err)
+	}
+	if err := git.RunAutoMaintenance(ctx, opts.Repo); err != nil {
+		log.Error("Failed to run auto maintenance of %-v: %v", opts.Repo, err)
 	}
 	return nil
 }

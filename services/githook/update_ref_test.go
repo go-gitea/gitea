@@ -94,12 +94,12 @@ func TestUpdateRefWithHooks(t *testing.T) {
 	})
 
 	t.Run("RejectedByCustomHook", func(t *testing.T) {
-		writeHook("update", `[ "$1" = refs/heads/master ] && echo "custom hook refused $1" >&2 && exit 1`)
+		writeHook("update", `echo "custom hook refused $1"; echo "error: see the policy" >&2; exit 1`)
 		oldCommitID := branchCommitID()
 		err := updateMaster(owner, oldCommitID, newCommit(oldCommitID))
 		var errRejected *git.ErrPushRejected
 		require.ErrorAs(t, err, &errRejected)
-		assert.Equal(t, "custom hook refused refs/heads/master\n", errRejected.Message)
+		assert.Equal(t, "custom hook refused refs/heads/master\nsee the policy", errRejected.Message)
 		assert.Equal(t, oldCommitID, branchCommitID())
 	})
 }

@@ -105,22 +105,34 @@ func (err *ErrPushRejected) GenerateMessage() {
 	//
 	// The local message contains sensitive information, so we only need the remote message
 	const prefixRemote = "remote: "
-	const prefixError = "error: "
-	pos := strings.Index(err.StdErr, prefixRemote)
-	if pos < 0 {
+	if !strings.Contains(err.StdErr, prefixRemote) {
 		err.Message = "push is rejected"
 		return
 	}
-
-	messageBuilder := &strings.Builder{}
-	lines := strings.SplitSeq(err.StdErr, "\n")
-	for line := range lines {
-		line, ok := strings.CutPrefix(line, prefixRemote)
-		if !ok {
-			continue
+	var remoteLines []string
+	for line := range strings.SplitSeq(err.StdErr, "\n") {
+		if line, ok := strings.CutPrefix(line, prefixRemote); ok {
+			remoteLines = append(remoteLines, line)
 		}
+	}
+	err.Message = hookOutputMessage(remoteLines)
+}
+
+// NewErrPushRejectedByHook returns the error of a server hook rejecting a ref update, with the message a pusher would see
+func NewErrPushRejectedByHook(output string, err error) *ErrPushRejected {
+	message := hookOutputMessage(strings.Split(output, "\n"))
+	if message == "" {
+		message = "push is rejected"
+	}
+	return &ErrPushRejected{Message: message, StdErr: output, Err: err}
+}
+
+func hookOutputMessage(lines []string) string {
+	const prefixError = "error: "
+	messageBuilder := &strings.Builder{}
+	for _, line := range lines {
 		line = strings.TrimPrefix(line, prefixError)
 		messageBuilder.WriteString(strings.TrimSpace(line) + "\n")
 	}
-	err.Message = strings.TrimSpace(messageBuilder.String())
+	return strings.TrimSpace(messageBuilder.String())
 }
