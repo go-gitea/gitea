@@ -17,12 +17,12 @@
 			</div>
 		</form>
 
-		<div class="ui two column stackable grid">
+		<div class="flex-divided-list items-with-main">
 			{{range $team := $.OrgListTeams}}
-				<div class="column team-item-box">
-					<div class="ui top attached header muted-links flex-left-right team-item-header">
-						<div class="flex-text-inline">
-							<a href="{{$.OrgLink}}/teams/{{.LowerName | PathEscape}}"><strong>{{.Name}}</strong></a>
+				<div class="item">
+					<div class="item-main">
+						<div class="item-title">
+							<a href="{{$.OrgLink}}/teams/{{.LowerName | PathEscape}}">{{.Name}}</a>
 							{{if .IsPrivate}}
 								<span class="ui mini label" data-tooltip-content="{{ctx.Locale.Tr "org.teams.visibility_private_helper"}}">{{ctx.Locale.Tr "org.teams.visibility_private"}}</span>
 							{{else if .IsLimited}}
@@ -31,31 +31,36 @@
 								<span class="ui mini label" data-tooltip-content="{{ctx.Locale.Tr "org.teams.visibility_public_helper"}}">{{ctx.Locale.Tr "org.teams.visibility_public"}}</span>
 							{{end}}
 						</div>
+						{{if $team.Description}}
+							<div class="item-body">{{$team.Description}}</div>
+						{{end}}
+						<div class="item-body">
+							{{if .Members}}
+								{{$shownMembers := .Members}}
+								{{if gt (len .Members) 5}}{{$shownMembers = slice .Members 0 5}}{{end}}
+								{{range $shownMembers}}
+									{{template "shared/user/avatarlink" dict "user" . "size" 24 "tooltip" true}}
+								{{end}}
+								{{if gt (len .Members) 5}}
+									<span class="tw-text-text-light">+{{Eval (len .Members) "-" 5}}</span>
+								{{end}}
+							{{else}}
+								<a href="{{$.OrgLink}}/teams/{{$team.LowerName | PathEscape}}">{{ctx.Locale.Tr "org.teams.add_team_member"}}</a>
+							{{end}}
+						</div>
+					</div>
+					<div class="item-trailing">
 						<div class="flex-text-block tw-flex-wrap">
 							<a href="{{$.OrgLink}}/teams/{{.LowerName | PathEscape}}">{{.NumMembers}} {{ctx.Locale.Tr "org.lower_members"}}</a>
 							·
 							<a href="{{$.OrgLink}}/teams/{{.LowerName | PathEscape}}/repositories">{{.NumRepos}} {{ctx.Locale.Tr "org.lower_repositories"}}</a>
-							{{if .IsMember ctx $.SignedUser.ID}}
-								<button type="button" class="ui red mini compact button show-modal" data-modal="#org-member-leave-team"
-									data-modal-form.url="{{$.OrgLink}}/teams/{{.LowerName | PathEscape}}/action/leave?uid={{$.SignedUser.ID}}"
-									data-modal-to-leave-team-name="{{.Name}}"
-								>{{ctx.Locale.Tr "org.teams.leave"}}</button>
-							{{end}}
 						</div>
-					</div>
-					{{if $team.Description}}
-					<div class="ui attached header team-item-description">
-						{{if $team.Description}}{{$team.Description}}{{end}}
-					</div>
-					{{end}}
-					<div class="ui attached segment">
-						<div class="flex-text-block tw-flex-wrap">
-							{{range .Members}}
-								{{template "shared/user/avatarlink" dict "user" . "size" 32 "tooltip" true}}
-							{{else}}
-								<a class="flex-text-inline tw-h-[32px]" href="{{$.OrgLink}}/teams/{{$team.LowerName | PathEscape}}">{{ctx.Locale.Tr "org.teams.add_team_member"}}</a>
-							{{end}}
-						</div>
+						{{if .IsMember ctx $.SignedUser.ID}}
+							<button type="button" class="ui red tiny compact button show-modal" data-modal="#org-member-leave-team"
+								data-modal-form.url="{{$.OrgLink}}/teams/{{.LowerName | PathEscape}}/action/leave?uid={{$.SignedUser.ID}}"
+								data-modal-to-leave-team-name="{{.Name}}"
+							>{{ctx.Locale.Tr "org.teams.leave"}}</button>
+						{{end}}
 					</div>
 				</div>
 			{{end}}
