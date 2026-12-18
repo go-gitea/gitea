@@ -75,7 +75,7 @@ func logArgSanitize(arg string) string {
 	if filepath.IsAbs(arg) {
 		base := filepath.Base(arg)
 		dir := filepath.Dir(arg)
-		return ".../" + filepath.Join(filepath.Base(dir), base)
+		return ".../" + filepath.Base(dir) + "/" + base
 	}
 	return util.SanitizeCredentialURLs(arg)
 }

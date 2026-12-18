@@ -5,6 +5,7 @@ package git
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -30,4 +31,17 @@ func TestGlobalCommitSignSettings(t *testing.T) {
 	assert.True(t, signWithGitConfig("[user]\n\tsigningkey = KEY\n[commit]\n\tgpgsign = true\n"))
 	assert.True(t, signWithGitConfig("[user]\n\tsigningkey = KEY\n[commit]\n\tgpgsign\n"), "git reads a valueless commit.gpgsign as true")
 	assert.False(t, signWithGitConfig("[user]\n\tsigningkey = KEY\n[commit]\n\tgpgsign = nonsense\n"), "must not sign when git cannot parse commit.gpgsign")
+}
+
+func TestGPGHome(t *testing.T) {
+	if _, err := exec.LookPath("gpg"); err != nil {
+		t.Skip("gpg is not installed")
+	}
+	defer test.MockVariableValue(&setting.Git.HomePath, t.TempDir())()
+	t.Setenv("GNUPGHOME", defaultGnupgHome)
+	defer NewGPGCommand(t.Context(), "gpgconf", "--kill", "all").Run()
+
+	_, stderr, err := NewGPGCommand(t.Context(), "gpg", "--batch", "--passphrase", "", "--quick-gen-key", "gitea <gitea@example.com>", "ed25519", "sign", "never").OutputString()
+	require.NoError(t, err, stderr)
+	assert.DirExists(t, filepath.Join(setting.Git.HomePath, ".gnupg", "private-keys-v1.d"))
 }

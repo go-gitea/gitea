@@ -145,7 +145,7 @@ func (r *RepositoryRestorer) GetReleases(_ context.Context) ([]*base.Release, er
 	for _, rel := range releases {
 		for _, asset := range rel.Assets {
 			if asset.DownloadURL != nil {
-				*asset.DownloadURL = "file://" + util.FilePathJoinAbs(r.baseDir, *asset.DownloadURL)
+				*asset.DownloadURL = util.FilePathToURL(util.FilePathJoinAbs(r.baseDir, *asset.DownloadURL)).String()
 			}
 		}
 	}
@@ -237,9 +237,9 @@ func (r *RepositoryRestorer) GetPullRequests(_ context.Context, page, perPage in
 	}
 	for _, pr := range pulls {
 		if pr.PatchURL != "" {
-			pr.PatchURL = "file://" + util.FilePathJoinAbs(r.baseDir, pr.PatchURL)
+			pr.PatchURL = util.FilePathToURL(util.FilePathJoinAbs(r.baseDir, pr.PatchURL)).String()
 		}
-		CheckAndEnsureSafePR(pr, "file://"+r.baseDir, r)
+		CheckAndEnsureSafePR(pr, util.FilePathToURL(r.baseDir).String(), r)
 	}
 	return pulls, true, nil
 }

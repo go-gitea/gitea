@@ -152,7 +152,7 @@ func InitSimple() error {
 
 	// when git works with gnupg (commit signing), there should be a stable home for gnupg commands
 	if _, ok := os.LookupEnv("GNUPGHOME"); !ok {
-		_ = os.Setenv("GNUPGHOME", filepath.Join(gitcmd.HomeDir(), ".gnupg"))
+		_ = os.Setenv("GNUPGHOME", defaultGnupgHome)
 	}
 	return nil
 }
@@ -164,8 +164,8 @@ func InitFull() (err error) {
 		return err
 	}
 	// remove keyboxd's stale lock, gpg times out on it after a hostname change, like on container restarts
-	if gnupgHome := filepath.Join(gitcmd.HomeDir(), ".gnupg"); os.Getenv("GNUPGHOME") == gnupgHome {
-		_ = os.Remove(filepath.Join(gnupgHome, "public-keys.d", "pubring.db.lock"))
+	if os.Getenv("GNUPGHOME") == defaultGnupgHome {
+		_ = os.Remove(filepath.Join(gitcmd.HomeDir(), ".gnupg", "public-keys.d", "pubring.db.lock"))
 	}
 	return syncGitConfig(context.Background())
 }

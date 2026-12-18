@@ -10,100 +10,42 @@ import (
 	"testing"
 
 	"gitea.dev/modules/lfs"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
-
-func str2url(raw string) *url.URL {
-	u, _ := url.Parse(raw)
-	return u
-}
 
 func TestDetermineLocalEndpoint(t *testing.T) {
 	root := t.TempDir()
+	repo := t.TempDir()
+	gitDir := filepath.Join(repo, ".git")
+	require.NoError(t, os.Mkdir(gitDir, 0o700))
+	lfsRoot := t.TempDir()
+	missing := filepath.Join(root, "does not exist")
 
-	rootdotgit := t.TempDir()
-	os.Mkdir(filepath.Join(rootdotgit, ".git"), 0o700)
+	rootURL := util.FilePathToURL(root)
+	gitURL := util.FilePathToURL(gitDir)
+	lfsURL := util.FilePathToURL(lfsRoot)
+	missingURL := util.FilePathToURL(missing)
 
-	lfsroot := t.TempDir()
-
-	// Test cases
-	cases := []struct {
-		cloneurl string
-		lfsurl   string
+	for _, tc := range []struct {
+		cloneURL string
+		lfsURL   string
 		expected *url.URL
 	}{
-		// case 0
-		{
-			cloneurl: root,
-			lfsurl:   "",
-			expected: str2url("file://" + root),
-		},
-		// case 1
-		{
-			cloneurl: root,
-			lfsurl:   lfsroot,
-			expected: str2url("file://" + lfsroot),
-		},
-		// case 2
-		{
-			cloneurl: "https://git.com/repo.git",
-			lfsurl:   lfsroot,
-			expected: str2url("file://" + lfsroot),
-		},
-		// case 3
-		{
-			cloneurl: rootdotgit,
-			lfsurl:   "",
-			expected: str2url("file://" + filepath.Join(rootdotgit, ".git")),
-		},
-		// case 4
-		{
-			cloneurl: "",
-			lfsurl:   rootdotgit,
-			expected: str2url("file://" + filepath.Join(rootdotgit, ".git")),
-		},
-		// case 5
-		{
-			cloneurl: rootdotgit,
-			lfsurl:   rootdotgit,
-			expected: str2url("file://" + filepath.Join(rootdotgit, ".git")),
-		},
-		// case 6
-		{
-			cloneurl: "file://" + root,
-			lfsurl:   "",
-			expected: str2url("file://" + root),
-		},
-		// case 7
-		{
-			cloneurl: "file://" + root,
-			lfsurl:   "file://" + lfsroot,
-			expected: str2url("file://" + lfsroot),
-		},
-		// case 8
-		{
-			cloneurl: root,
-			lfsurl:   "file://" + lfsroot,
-			expected: str2url("file://" + lfsroot),
-		},
-		// case 9
-		{
-			cloneurl: "",
-			lfsurl:   "/does/not/exist",
-			expected: str2url("file:///does/not/exist"),
-		},
-		// case 10
-		{
-			cloneurl: "",
-			lfsurl:   "file:///does/not/exist",
-			expected: str2url("file:///does/not/exist"),
-		},
-	}
-
-	for n, c := range cases {
-		ep := lfs.DetermineEndpoint(c.cloneurl, c.lfsurl)
-
-		assert.Equal(t, c.expected, ep, "case %d: error should match", n)
+		{root, "", rootURL},
+		{root, lfsRoot, lfsURL},
+		{"https://git.com/repo.git", lfsRoot, lfsURL},
+		{repo, "", gitURL},
+		{"", repo, gitURL},
+		{repo, repo, gitURL},
+		{rootURL.String(), "", rootURL},
+		{rootURL.String(), lfsURL.String(), lfsURL},
+		{root, lfsURL.String(), lfsURL},
+		{"", missing, missingURL},
+		{"", missingURL.String(), missingURL},
+	} {
+		assert.Equal(t, tc.expected, lfs.DetermineEndpoint(tc.cloneURL, tc.lfsURL), "clone %q, LFS %q", tc.cloneURL, tc.lfsURL)
 	}
 }

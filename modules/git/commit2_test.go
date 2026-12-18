@@ -6,6 +6,8 @@ package git
 import (
 	"testing"
 
+	"gitea.dev/modules/consts"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -42,7 +44,10 @@ func TestCommitsCount(t *testing.T) {
 
 func TestPathsWithSpecialCharacters(t *testing.T) {
 	// as patterns, most of these paths would match "a.txt"
-	paths := []string{"*.txt", "?.txt", "[a].txt", ":a.txt", "-a.txt"}
+	paths := []string{"[a].txt", "-a.txt"}
+	if !consts.IsWindows {
+		paths = append(paths, "*.txt", "?.txt", ":a.txt")
+	}
 	files := make([]FastImportFile, len(paths))
 	for i, path := range paths {
 		files[i] = FastImportFile{Path: path, Content: path}

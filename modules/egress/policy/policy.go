@@ -210,6 +210,9 @@ func (p *Policy) dialContext(allowProxies bool) func(ctx context.Context, networ
 			if err != nil {
 				return nil, err
 			}
+			if ip, err := netip.ParseAddr(host); err == nil && ip.IsUnspecified() { // Windows dials wildcard addresses as loopback, so Control never sees them
+				return nil, fmt.Errorf("%w: %w", ErrDenied, p.checkAddr("", netip.AddrPortFrom(ip, 0)))
+			}
 			dialer.Control = func(_, ipAddr string, _ syscall.RawConn) error {
 				addrPort, err := netip.ParseAddrPort(ipAddr)
 				if err != nil {

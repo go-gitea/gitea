@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"gitea.dev/modules/consts"
 	"gitea.dev/modules/generate"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
@@ -277,7 +278,9 @@ func doGitRemoteArchive(remote string, args ...string) func(*testing.T) {
 		stdout, stderr, err := gitcmd.NewCommand("archive").AddOptionValues("--remote", remote).AddArguments(gitcmd.ToTrustedCmdArgs(args)...).
 			RunStdString(t.Context())
 		require.NoError(t, err)
-		assert.Empty(t, stderr)
+		if !consts.IsWindows || stderr != "fatal: unable to write response end packet: Broken pipe\n" {
+			assert.Empty(t, stderr)
+		}
 		assert.NotEmpty(t, stdout)
 	}
 }

@@ -283,6 +283,11 @@ func fileURLToPathInternal(u *url.URL, isWindows bool) (string, error) {
 	return u.Path, nil
 }
 
+// FilePathToURL returns the file:///... url of an absolute path, the inverse of FileURLToPath.
+func FilePathToURL(filePath string) *url.URL {
+	return &url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(filePath), "/")}
+}
+
 // FileURLToPath extracts the path information from a file://... url.
 // It returns an error only if the URL is not a file URL.
 func FileURLToPath(u *url.URL) (string, error) {

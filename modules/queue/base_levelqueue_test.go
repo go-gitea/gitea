@@ -4,6 +4,7 @@
 package queue
 
 import (
+	"path/filepath"
 	"testing"
 
 	"gitea.dev/modules/setting"
@@ -20,6 +21,6 @@ func TestBaseLevelDB(t *testing.T) {
 
 	optsSimple := testQueueBasicOptions{NotifiableQueue: true}
 	optsUnique := testQueueBasicOptions{UniqueQueue: true, NotifiableQueue: true}
-	testQueueBasic(t, newBaseLevelQueueSimple, toBaseConfig("baseLevelQueue", setting.QueueSettings{Datadir: t.TempDir() + "/queue-test", Length: 10}), optsSimple)
-	testQueueBasic(t, newBaseLevelQueueUnique, toBaseConfig("baseLevelQueueUnique", setting.QueueSettings{ConnStr: "leveldb://" + t.TempDir() + "/queue-test", Length: 10}), optsUnique)
+	testQueueBasic(t, newBaseLevelQueueSimple, toBaseConfig("baseLevelQueue", setting.QueueSettings{Datadir: filepath.Join(t.TempDir(), "queue-test"), Length: 10}), optsSimple)
+	testQueueBasic(t, newBaseLevelQueueUnique, toBaseConfig("baseLevelQueueUnique", setting.QueueSettings{ConnStr: "leveldb://" + filepath.ToSlash(t.TempDir()) + "/queue-test", Length: 10}), optsUnique)
 }

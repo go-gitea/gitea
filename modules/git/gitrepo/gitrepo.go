@@ -49,6 +49,13 @@ func UserLocalPath(userName string) string {
 	return filepath.Join(setting.RepoRootPath, filepath.Clean(strings.ToLower(userName)))
 }
 
+func cleanRepoLocation(loc string) string {
+	if filepath.IsAbs(loc) {
+		return filepath.Clean(loc)
+	}
+	return filepath.ToSlash(filepath.Clean(loc))
+}
+
 func repoLogNameByLocation(loc string) string {
 	t := filepath.FromSlash(loc)
 	// hide the parent paths, then the name should be safe for end users
@@ -82,7 +89,7 @@ func (r *repositoryUnmanaged) GitRepoLocation() string {
 // This function is mainly for maintaining the owner's repo when the repo is not managed yet.
 // e.g.: init, clone, transfer, rename, etc., and temp repo creation and modification.
 func RepositoryUnmanaged(s string) RepositoryFacade {
-	return &repositoryUnmanaged{loc: filepath.Clean(s)}
+	return &repositoryUnmanaged{loc: cleanRepoLocation(s)}
 }
 
 type repositoryManaged struct {
@@ -108,7 +115,7 @@ func (r *repositoryManaged) GitRepoLocation() string {
 }
 
 func RepositoryManaged(id, loc string) RepositoryFacade {
-	return &repositoryManaged{id: id, loc: filepath.Clean(loc)}
+	return &repositoryManaged{id: id, loc: cleanRepoLocation(loc)}
 }
 
 func RepoLocalFS(repo RepositoryFacade) fs.FS {
