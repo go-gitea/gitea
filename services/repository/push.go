@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"gitea.dev/models/db"
@@ -337,18 +336,13 @@ func pushUpdateAddTagsChunk(ctx context.Context, repo *repo_model.Repository, gi
 	}
 	relMap := make(map[string]*repo_model.Release)
 	for _, rel := range releases {
-		relMap[rel.LowerTagName] = rel
+		relMap[rel.TagName] = rel
 	}
 
-	lowerTags := make([]string, 0, len(tags))
-	for _, tag := range tags {
-		lowerTags = append(lowerTags, strings.ToLower(tag))
-	}
+	newReleases := make([]*repo_model.Release, 0, len(tags)-len(relMap))
 
-	newReleases := make([]*repo_model.Release, 0, len(lowerTags)-len(relMap))
-
-	for i, lowerTag := range lowerTags {
-		tag, err := gitRepo.GetTag(ctx, tags[i])
+	for _, tagName := range tags {
+		tag, err := gitRepo.GetTag(ctx, tagName)
 		if err != nil {
 			return fmt.Errorf("GetTag: %w", err)
 		}
@@ -363,14 +357,13 @@ func pushUpdateAddTagsChunk(ctx context.Context, repo *repo_model.Repository, gi
 			publishedUnix = timeutil.TimeStamp(tag.Tagger.When.Unix())
 		}
 
-		rel, has := relMap[lowerTag]
+		rel, has := relMap[tagName]
 		title, note := git.SplitCommitTitleBody(tag.MessageUTF8(), 255)
 		if !has {
 			rel = &repo_model.Release{
 				RepoID:        repo.ID,
 				Title:         title,
-				TagName:       tags[i],
-				LowerTagName:  lowerTag,
+				TagName:       tagName,
 				Target:        "",
 				Sha1:          commit.ID.String(),
 				NumCommits:    -1, // the commits count will be updated when the UI needs it
@@ -392,13 +385,14 @@ func pushUpdateAddTagsChunk(ctx context.Context, repo *repo_model.Repository, gi
 				rel.Title = title
 				rel.Note = note
 				rel.PublishedUnix = publishedUnix
-			} else {
+				rel.PublisherID = pusher.ID
+			} else if !rel.IsDraft || !repo.IsImmutableReleasesEnabled(ctx) { // with immutability a tag push does not publish a draft, like on GitHub
 				rel.IsDraft = false
 				if rel.PublishedUnix.IsZero() {
 					rel.PublishedUnix = timeutil.TimeStampNow()
 				}
+				rel.PublisherID = pusher.ID
 			}
-			rel.PublisherID = pusher.ID
 			if err = repo_model.UpdateRelease(ctx, rel); err != nil {
 				return fmt.Errorf("Update: %w", err)
 			}
