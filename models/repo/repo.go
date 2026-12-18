@@ -230,7 +230,7 @@ func (repo *Repository) SanitizedOriginalURL() string {
 	if repo.OriginalURL == "" {
 		return ""
 	}
-	u, _ := util.SanitizeURL(repo.OriginalURL)
+	u, _ := util.SanitizeURL(strings.TrimSpace(repo.OriginalURL))
 	return u
 }
 
@@ -351,7 +351,7 @@ func (repo *Repository) HTMLURL(ctxs ...context.Context) string {
 // CommitLink make link to by commit full ID
 // note: won't check whether it's an right id
 func (repo *Repository) CommitLink(commitID string) (result string) {
-	if git.IsEmptyCommitID(commitID) {
+	if git.IsEmptyObjectID(commitID) {
 		result = ""
 	} else {
 		result = repo.Link() + "/commit/" + url.PathEscape(commitID)
@@ -684,11 +684,11 @@ func (repo *Repository) CloneLinkGeneral(ctx context.Context) (cl *CloneLink) {
 	return repo.cloneLink(ctx, nil /* no doer, use a general git user */, repo.Name)
 }
 
-// GetOriginalURLHostname returns the hostname of a URL or the URL
+// GetOriginalURLHostname returns the original URL's host without credentials.
 func (repo *Repository) GetOriginalURLHostname() string {
-	u, err := url.Parse(repo.OriginalURL)
+	u, err := url.Parse(strings.TrimSpace(repo.OriginalURL))
 	if err != nil {
-		return repo.OriginalURL
+		return ""
 	}
 
 	return u.Host

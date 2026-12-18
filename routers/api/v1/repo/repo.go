@@ -960,30 +960,9 @@ func updateRepoArchivedState(ctx *context.APIContext, opts api.EditRepoOption) e
 		if *opts.Archived == repo.IsArchived {
 			return nil
 		}
-		if *opts.Archived {
-			if err := repo_model.SetArchiveRepoState(ctx, repo, *opts.Archived); err != nil {
-				log.Error("Tried to archive a repo: %s", err)
-				ctx.APIErrorInternal(err)
-				return err
-			}
-			if err := actions_service.CleanRepoScheduleTasks(ctx, repo); err != nil {
-				log.Error("CleanRepoScheduleTasks for archived repo %s/%s: %v", ctx.Repo.Owner.Name, repo.Name, err)
-			}
-			audit.Record(ctx, audit_model.RepositoryArchive, repo)
-			log.Trace("Repository was archived: %s/%s", ctx.Repo.Owner.Name, repo.Name)
-		} else {
-			if err := repo_model.SetArchiveRepoState(ctx, repo, *opts.Archived); err != nil {
-				log.Error("Tried to un-archive a repo: %s", err)
-				ctx.APIErrorInternal(err)
-				return err
-			}
-			if ctx.Repo.Repository.UnitEnabled(ctx, unit_model.TypeActions) {
-				if err := actions_service.DetectAndHandleSchedules(ctx, repo); err != nil {
-					log.Error("DetectAndHandleSchedules for un-archived repo %s/%s: %v", ctx.Repo.Owner.Name, repo.Name, err)
-				}
-			}
-			audit.Record(ctx, audit_model.RepositoryUnarchive, repo)
-			log.Trace("Repository was un-archived: %s/%s", ctx.Repo.Owner.Name, repo.Name)
+		if err := repo_service.SetRepositoryArchived(ctx, repo, *opts.Archived); err != nil {
+			ctx.APIErrorInternal(err)
+			return err
 		}
 	}
 	return nil
@@ -1068,7 +1047,9 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 			authPassword = authToken
 		}
 
-		composedAddress, err := git.ParseRemoteAddr(repo.OriginalURL, authUsername, authPassword)
+		remoteURL.User = nil
+		mirror.RemoteAddress = remoteURL.String()
+		composedAddress, err := git.ParseRemoteAddr(mirror.RemoteAddress, authUsername, authPassword)
 		if err == nil {
 			err = migrations.IsMigrateURLAllowed(composedAddress, ctx.Doer)
 		}
@@ -1080,10 +1061,6 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 		if err := mirror_service.UpdateAddress(ctx, mirror, composedAddress); err != nil {
 			ctx.APIErrorInternal(err)
 			return err
-		}
-
-		if sanitized, err := util.SanitizeURL(repo.OriginalURL); err == nil {
-			mirror.RemoteAddress = sanitized
 		}
 	}
 

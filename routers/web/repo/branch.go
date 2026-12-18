@@ -6,7 +6,6 @@ package repo
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -125,8 +124,9 @@ func RestoreBranchPost(ctx *context.Context) {
 	}
 
 	if err := git.PushManaged(ctx, ctx.Repo.Repository, ctx.Repo.Repository, git.PushOptions{
-		Branch: fmt.Sprintf("%s:%s%s", deletedBranch.CommitID, git.BranchPrefix, deletedBranch.Name),
-		Env:    repo_module.PushingEnvironment(ctx.Doer, ctx.Repo.Repository),
+		FromCommit: deletedBranch.CommitID,
+		ToRefName:  git.BranchPrefix + deletedBranch.Name,
+		Env:        repo_module.PushingEnvironment(ctx.Doer, ctx.Repo.Repository),
 	}); err != nil {
 		if strings.Contains(err.Error(), "already exists") {
 			log.Debug("RestoreBranch: Can't restore branch '%s', since one with same name already exist", deletedBranch.Name)

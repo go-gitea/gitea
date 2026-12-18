@@ -69,7 +69,7 @@ func unmergedPullRequestsByHead(ctx context.Context, repoID int64, branch string
 // GetUnmergedPullRequestsByHeadInfo returns all pull requests that are open and has not been merged
 func GetUnmergedPullRequestsByHeadInfo(ctx context.Context, repoID int64, branch string) (PullRequestList, error) {
 	prs := make([]*PullRequest, 0, 2)
-	return prs, unmergedPullRequestsByHead(ctx, repoID, branch).Find(&prs)
+	return prs, unmergedPullRequestsByHead(ctx, repoID, branch).OrderBy("pull_request.id").Find(&prs) // a stable order, AddTestPullRequestTask locks them in it
 }
 
 // CanMaintainerWriteToBranch check whether user is a maintainer and could write to the branch

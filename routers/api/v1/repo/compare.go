@@ -54,7 +54,7 @@ func CompareDiff(ctx *context.APIContext) {
 	//   type: boolean
 	// - name: files
 	//   in: query
-	//   description: include a list of affected files for every commit (disable for speedup, default 'true')
+	//   description: include a list of affected files for every commit in `commits` (disable for speedup, default 'true')
 	//   type: boolean
 	// responses:
 	//   "200":
@@ -93,6 +93,20 @@ func CompareDiff(ctx *context.APIContext) {
 	apiCommits := make([]*api.Commit, 0, len(compareInfo.Commits))
 	userCache := make(map[string]*user_model.User)
 
+	var mergeBaseCommit *api.Commit
+	if compareInfo.MergeBase != "" {
+		commit, err := compareInfo.HeadGitRepo.GetCommit(ctx, compareInfo.MergeBase)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		mergeBaseCommit, err = convert.ToCommit(ctx, compareInfo.BaseRepo, compareInfo.BaseGitRepo, commit, userCache, convert.ToCommitOptions{Verification: verification})
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	}
+
 	for i := 0; i < len(compareInfo.Commits); i++ {
 		apiCommit, err := convert.ToCommit(
 			ctx,
@@ -114,8 +128,9 @@ func CompareDiff(ctx *context.APIContext) {
 	}
 
 	ctx.JSON(http.StatusOK, &api.Compare{
-		TotalCommits: len(compareInfo.Commits),
-		Commits:      apiCommits,
+		TotalCommits:    len(compareInfo.Commits),
+		Commits:         apiCommits,
+		MergeBaseCommit: mergeBaseCommit,
 	})
 }
 
