@@ -121,7 +121,6 @@ func composeAndSendActionsWorkflowRunStatusEmail(ctx context.Context, repo *repo
 	case actions_model.StatusCancelled:
 		runStatusTrString = "mail.repo.actions.jobs.all_cancelled"
 	}
-	subject := fmt.Sprintf("[%s] %s: %s (%s - %s)", repo.FullName(), run.Status.LocaleString(locale), run.WorkflowID, run.PrettyRef(), base.ShortSha(run.CommitSHA))
 	mailMeta := map[string]any{
 		"Repo":          repo,
 		"Run":           run,
@@ -129,7 +128,7 @@ func composeAndSendActionsWorkflowRunStatusEmail(ctx context.Context, repo *repo
 		"Jobs":          mailJobs,
 		"locale":        locale,
 	}
-	subject = renderMailSubject(tplWorkflowRun, mailMeta, subject)
+	subject := renderMailSubject(tplWorkflowRun, mailMeta, fmt.Sprintf("[%s] %s: %s (%s - %s)", repo.FullName(), run.Status.LocaleString(locale), run.WorkflowID, run.PrettyRef(), base.ShortSha(run.CommitSHA)))
 	var mailBody bytes.Buffer
 	if err := LoadedTemplates().BodyTemplates.ExecuteTemplate(&mailBody, string(tplWorkflowRun), mailMeta); err != nil {
 		return err

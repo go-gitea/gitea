@@ -55,12 +55,10 @@ func sanitizeSubject(subject string) string {
 	if len(runes) > mailMaxSubjectRunes {
 		runes = runes[:mailMaxSubjectRunes]
 	}
-	// Encode non-ASCII characters
-	return mime.QEncoding.Encode("utf-8", string(runes))
+	return string(runes) // go-mail encodes headers, pre-encoding would leak into the body's .Subject
 }
 
-// renderMailSubject renders the subject part of the mail template, falling back when it is empty,
-// and exposes the result to the body template as "Subject"
+// renderMailSubject also sets "Subject" and "FallbackSubject" in data for the body template
 func renderMailSubject(tplName templates.TplName, data map[string]any, fallback string) string {
 	data["FallbackSubject"] = fallback
 	subject := fallback

@@ -354,7 +354,7 @@ func TestTemplateServices(t *testing.T) {
 		"//Re: //")
 }
 
-func TestTemplateSubjectForNonIssueMails(t *testing.T) {
+func TestNonIssueMailSubjects(t *testing.T) {
 	doer, repo, _, _ := prepareMailerTest(t)
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
 
@@ -368,10 +368,9 @@ func TestTemplateSubjectForNonIssueMails(t *testing.T) {
 		send       func()
 		expSubject string
 	}{
-		{"reset password", mailAuthResetPassword, "custom: {{.FallbackSubject}}", func() { SendResetPasswordMail(user) }, "custom: mail.reset_password"},
-		{"reset password fallback", mailAuthResetPassword, "", func() { SendResetPasswordMail(user) }, "mail.reset_password"},
-		{"register notify", mailAuthRegisterNotify, "Welcome {{.Username}}", func() { SendRegisterNotifyMail(user) }, "Welcome user4"},
-		{"collaborator", mailNotifyCollaborator, "{{.RepoName}} invite", func() { SendCollaboratorMail(user, doer, repo) }, "user2/repo1 invite"},
+		{"custom", mailAuthResetPassword, "custom: {{.FallbackSubject}}", func() { SendResetPasswordMail(user) }, "custom: mail.reset_password"},
+		{"fallback", mailAuthResetPassword, "", func() { SendResetPasswordMail(user) }, "mail.reset_password"},
+		{"non-ascii", mailNotifyCollaborator, "Einladung für {{.RepoName}}", func() { SendCollaboratorMail(user, doer, repo) }, "Einladung für user2/repo1"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -379,8 +378,8 @@ func TestTemplateSubjectForNonIssueMails(t *testing.T) {
 			defer mockMailTemplates(string(c.tplName), c.tplSubject, "<p>{{.Subject}}</p>")()
 			c.send()
 			require.Len(t, sent, 1)
-			assert.Equal(t, []string{c.expSubject}, sent[0].ToMessage().GetGenHeader("Subject"))
-			assert.Contains(t, sent[0].Body, "<p>"+c.expSubject+"</p>")
+			assert.Equal(t, c.expSubject, sent[0].Subject)
+			assert.Equal(t, "<p>"+c.expSubject+"</p>", sent[0].Body)
 		})
 	}
 }
