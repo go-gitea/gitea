@@ -112,8 +112,10 @@ func (a *azureBlobObject) Seek(offset int64, whence int) (int64, error) {
 	if offset < 0 || offset > a.info.size {
 		return 0, errors.New("seek: invalid offset")
 	}
-	a.resetRespBody()
-	a.offset = offset
+	if offset != a.offset {
+		a.resetRespBody()
+		a.offset = offset
+	}
 	return a.offset, nil
 }
 
