@@ -11,6 +11,7 @@ import (
 
 	composer_module "gitea.dev/modules/packages/composer"
 	"gitea.dev/services/context"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -33,11 +34,11 @@ func TestWriteDeterministicJSONPackageMetadata(t *testing.T) {
 							"symfony/cli": "^7.0",
 						},
 						Extra: map[string]any{
-							"supportLink":            "https://example.com/support",
-							"description":            "example",
-							"shopware-plugin-class":  "ExamplePlugin",
-							"label":                  "Example",
-							"manufacturerLink":       "https://example.com",
+							"supportLink":           "https://example.com/support",
+							"description":           "example",
+							"shopware-plugin-class": "ExamplePlugin",
+							"label":                 "Example",
+							"manufacturerLink":      "https://example.com",
 							"patches": map[string]any{
 								"z-last":  "https://example.com/z.patch",
 								"a-first": "https://example.com/a.patch",
@@ -56,7 +57,7 @@ func TestWriteDeterministicJSONPackageMetadata(t *testing.T) {
 				Resp: context.WrapResponseWriter(rec),
 			},
 		}
-		writeDeterministicJSON(ctx, http.StatusOK, resp)
+		writeDeterministicJSON(ctx, resp)
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, "application/json;charset=utf-8", rec.Header().Get("Content-Type"))
 		return rec.Body.String()

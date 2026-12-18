@@ -25,14 +25,14 @@ import (
 	packages_service "gitea.dev/services/packages"
 )
 
-func writeDeterministicJSON(ctx *context.Context, status int, obj any) {
+func writeDeterministicJSON(ctx *context.Context, obj any) {
 	body, err := json.MarshalDeterministic(obj)
 	if err != nil {
 		apiError(ctx, http.StatusInternalServerError, err)
 		return
 	}
 	ctx.Resp.Header().Set("Content-Type", "application/json;charset=utf-8")
-	ctx.Resp.WriteHeader(status)
+	ctx.Resp.WriteHeader(http.StatusOK)
 	if _, err := ctx.Resp.Write(body); err != nil {
 		log.Error("Render JSON failed: %v", err)
 	}
@@ -57,7 +57,7 @@ func apiError(ctx *context.Context, status int, obj any) {
 func ServiceIndex(ctx *context.Context) {
 	resp := createServiceIndexResponse(httplib.GuessCurrentAppURL(ctx) + "api/packages/" + ctx.Package.Owner.Name + "/composer")
 
-	writeDeterministicJSON(ctx, http.StatusOK, resp)
+	writeDeterministicJSON(ctx, resp)
 }
 
 // SearchPackages searches packages, only "q" is supported
@@ -116,7 +116,7 @@ func SearchPackages(ctx *context.Context) {
 
 	resp := createSearchResultResponse(total, pds, nextLink)
 
-	writeDeterministicJSON(ctx, http.StatusOK, resp)
+	writeDeterministicJSON(ctx, resp)
 }
 
 // EnumeratePackages lists all package names
@@ -166,7 +166,7 @@ func PackageMetadata(ctx *context.Context) {
 		pds,
 	)
 
-	writeDeterministicJSON(ctx, http.StatusOK, resp)
+	writeDeterministicJSON(ctx, resp)
 }
 
 // DownloadPackageFile serves the content of a package
