@@ -19,7 +19,6 @@ import (
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
-	giturl "gitea.dev/modules/git/url"
 	"gitea.dev/modules/indexer/code"
 	"gitea.dev/modules/indexer/stats"
 	"gitea.dev/modules/log"
@@ -278,7 +277,7 @@ func handleSettingsPostMirror(ctx *context.Context) {
 	storedAddr := *u.URL
 	storedAddr.User = nil
 	// the stored credentials are write-only, never let a changed address receive them
-	if u.User != nil && u.Scheme != "ssh" && !giturl.IsSSH(form.MirrorAddress) && strings.TrimSpace(form.MirrorAddress) == storedAddr.String() {
+	if u.User != nil && u.Scheme != "ssh" && strings.TrimSpace(form.MirrorAddress) == storedAddr.String() {
 		if form.MirrorUsername == "" {
 			form.MirrorUsername = u.User.Username()
 		}
@@ -468,16 +467,7 @@ func handleSettingsPostPushMirrorAdd(ctx *context.Context) {
 		return
 	}
 
-	remoteSuffix := util.CryptoRandomString(10)
-
-	remoteAddress, err := util.SanitizeURL(address)
-	if err != nil {
-		handleSettingRemoteAddrError(ctx, err, "PushMirrorAddress")
-		return
-	}
-
-	useOwnerSSHKey, err := repo_service.UseOwnerSSHKey(ctx, ctx.Doer, ctx.Repo.Owner, address)
-	if err != nil {
+	if _, err := mirror_service.CreatePushMirror(ctx, ctx.Doer, repo, address, interval, form.PushMirrorSyncOnCommit); err != nil {
 		if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
 			ctx.JSONErrorWithField(msg, "PushMirrorAddress")
 			return
@@ -485,27 +475,6 @@ func handleSettingsPostPushMirrorAdd(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	m := &repo_model.PushMirror{
-		RepoID:         repo.ID,
-		Repo:           repo,
-		RemoteName:     "remote_mirror_" + remoteSuffix,
-		SyncOnCommit:   form.PushMirrorSyncOnCommit,
-		Interval:       interval,
-		RemoteAddress:  remoteAddress,
-		UseOwnerSSHKey: useOwnerSSHKey,
-	}
-	if err := db.Insert(ctx, m); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	if err := mirror_service.AddPushMirrorRemote(ctx, m, address); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	audit.Record(ctx, audit_model.RepositoryMirrorPushAdd, repo, "mirror_id", m.ID, "remote_address", m.RemoteAddress)
 
 	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
 	ctx.JSONRedirect(repo.Link() + "/settings")

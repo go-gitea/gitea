@@ -1037,9 +1037,9 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 					m.Post("/initialize", web.Bind[*forms.InitializeLabelsForm](), org.InitializeLabels)
 				})
 
-				m.Group("/ssh_keys", func() {
-					m.Get("", org.SSHKeys)
-					m.Post("/regenerate", org.RegenerateSSHKey)
+				m.Group("/managed_ssh_key", func() {
+					m.Get("", org.ManagedSSHKey)
+					m.Post("/regenerate", org.RegenerateManagedSSHKey)
 				})
 
 				m.Group("/actions", addOwnerActionsRoutes, actions.MustEnableActions)

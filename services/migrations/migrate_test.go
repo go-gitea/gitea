@@ -81,10 +81,10 @@ func TestMigrateWhiteBlocklist(t *testing.T) {
 	setting.ImportLocalPaths = old
 }
 
-func TestIsMigrateURLAllowedForServiceLocalPath(t *testing.T) {
+func TestIsMigrateURLAllowedForService(t *testing.T) {
 	defer test.MockVariableValue(&setting.ImportLocalPaths, true)()
 	admin := &user_model.User{IsAdmin: true}
-	for _, addr := range []string{"/tmp", "file:///tmp"} {
+	for _, addr := range []string{"/tmp", "file:///tmp", "git@8.8.8.8:owner/repo.git"} {
 		assert.NoError(t, IsMigrateURLAllowedForService(addr, structs.PlainGitService, admin))
 		for _, svc := range []structs.GitServiceType{structs.GithubService, structs.GiteaService, structs.GitlabService, structs.BitbucketServerService} {
 			err := IsMigrateURLAllowedForService(addr, svc, admin)

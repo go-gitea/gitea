@@ -38,23 +38,20 @@ func UpdateAddress(ctx context.Context, doer *user_model.User, m *repo_model.Mir
 	}
 	util.RemoveURLCredentials(u.URL)
 
-	// a running sync must not fetch the new address with the old key
-	releaser, err := globallock.Lock(ctx, getRepoPullMirrorLockKey(m.RepoID))
-	if err != nil {
-		return err
-	}
-	defer releaser()
-
 	remoteName := m.GetRemoteName()
 	repo := m.GetRepository(ctx)
 
-	// a key stays bound to the address it was chosen for, a new or unbound SSH address takes it only from a doer who may use it
+	// a key binds to the address it was chosen for, only through a doer who may use it and never under a running sync
 	oldURL, err := git.ParseRemoteAddressURL(ctx, repo, remoteName)
 	if err == nil {
 		util.RemoveURLCredentials(oldURL.URL)
 	}
-	changed := err != nil || oldURL.String() != u.String()
-	if changed && m.UseOwnerSSHKey || u.Scheme == "ssh" && (changed || !m.UseOwnerSSHKey) {
+	if err != nil || oldURL.String() != u.String() || u.Scheme == "ssh" && !m.UseOwnerSSHKey {
+		releaser, err := globallock.Lock(ctx, getRepoPullMirrorLockKey(m.RepoID))
+		if err != nil {
+			return err
+		}
+		defer releaser()
 		if err := repo.LoadOwner(ctx); err != nil {
 			return err
 		}

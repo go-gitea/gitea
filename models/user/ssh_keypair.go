@@ -16,14 +16,12 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// SSHKeypair is a Gitea-managed SSH keypair that authenticates SSH mirrors and migrations
 type SSHKeypair struct {
 	PublicKey           string `json:"public_key"`
 	PrivateKeyEncrypted string `json:"private_key_encrypted"`
 	Fingerprint         string `json:"-"`
 }
 
-// GetSSHKeypairByOwner returns the owner's managed SSH keypair, a NotExist error if it was never generated
 func GetSSHKeypairByOwner(ctx context.Context, ownerID int64) (*SSHKeypair, error) {
 	keypair, err := GetUserSettingJSON(ctx, ownerID, SettingsKeyManagedSSHKey, &SSHKeypair{})
 	if err != nil {
@@ -39,7 +37,6 @@ func GetSSHKeypairByOwner(ctx context.Context, ownerID int64) (*SSHKeypair, erro
 	return keypair, nil
 }
 
-// CreateSSHKeypair generates the owner's managed SSH keypair, replacing the existing one
 func CreateSSHKeypair(ctx context.Context, ownerID int64) (*SSHKeypair, error) {
 	publicKey, privateKeyPEM, err := generate.NewSSHKey(generate.SSHKeyED25519, 0)
 	if err != nil {
@@ -55,7 +52,6 @@ func CreateSSHKeypair(ctx context.Context, ownerID int64) (*SSHKeypair, error) {
 	return keypair, SetUserSettingJSON(ctx, ownerID, SettingsKeyManagedSSHKey, keypair)
 }
 
-// PrivateKey returns the private key in OpenSSH format
 func (k *SSHKeypair) PrivateKey() ([]byte, error) {
 	privateKey, err := secret.DecryptSecret(setting.SecretKey, k.PrivateKeyEncrypted)
 	return []byte(privateKey), err

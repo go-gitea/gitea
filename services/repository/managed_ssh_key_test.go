@@ -6,16 +6,20 @@ package repository
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/gitproxy"
 
+	"github.com/kballard/go-shellquote"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
@@ -65,31 +69,38 @@ func TestManagedSSHEnv(t *testing.T) {
 	_, _, err = ManagedSSHEnv(t.Context(), org3Repo, false, sshAddr)
 	assert.ErrorIs(t, err, util.ErrPermissionDenied)
 	_, _, err = ManagedSSHEnv(t.Context(), org3Repo, true, sshAddr)
+	assert.ErrorContains(t, err, "git proxy")
+	t.Cleanup(func() { gitcmd.SetExtraEnvs(nil) })
+	require.NoError(t, gitproxy.Run(t.Context()))
+	_, _, err = ManagedSSHEnv(t.Context(), org3Repo, true, sshAddr)
 	assert.ErrorIs(t, err, util.ErrNotExist)
 
-	ownerKey, err := user_model.CreateSSHKeypair(t.Context(), 3)
+	ownerKey, err := user_model.CreateSSHKeypair(t.Context(), org3Repo.OwnerID)
 	require.NoError(t, err)
 	envs, cleanup, err = ManagedSSHEnv(t.Context(), org3Repo, true, sshAddr)
 	require.NoError(t, err)
+	t.Cleanup(cleanup)
 	sshCommand, ok := strings.CutPrefix(envs[len(envs)-1], "GIT_SSH_COMMAND=")
 	require.True(t, ok)
-	keyFiles, _ := filepath.Glob(filepath.Join(setting.AppDataTempDir("ssh").JoinPath(), "key-*", "id"))
-	require.Len(t, keyFiles, 1)
+	args, err := shellquote.Split(sshCommand)
+	require.NoError(t, err)
+	require.Contains(t, args, "-i")
+	keyFile := args[slices.Index(args, "-i")+1]
 	knownHosts := filepath.Join(setting.Git.HomePath, ".ssh", "known_hosts")
-	for _, option := range []string{"-o BatchMode=yes", "-o IdentitiesOnly=yes", "-i " + keyFiles[0], "-o StrictHostKeyChecking=accept-new", `-o "UserKnownHostsFile=\"` + knownHosts + `\""`} {
+	for _, option := range []string{"-F none", "-o BatchMode=yes", "-o IdentitiesOnly=yes", "ProxyCommand=", "-o StrictHostKeyChecking=accept-new", `-o "UserKnownHostsFile=\"` + knownHosts + `\""`} {
 		assert.Contains(t, sshCommand, option)
 	}
-	privateKey, err := os.ReadFile(keyFiles[0])
+	privateKey, err := os.ReadFile(keyFile)
 	require.NoError(t, err)
 	signer, err := ssh.ParsePrivateKey(privateKey)
 	require.NoError(t, err)
 	assert.Equal(t, ownerKey.Fingerprint, ssh.FingerprintSHA256(signer.PublicKey()))
 	cleanup()
-	assert.NoFileExists(t, keyFiles[0])
+	assert.NoFileExists(t, keyFile)
 
 	defer test.MockVariableValue(&setting.Migrations.SSHHostKeyChecking, "no")()
-	assert.Contains(t, managedSSHCommand("id", knownHosts), `-o StrictHostKeyChecking=no -o "UserKnownHostsFile=\"`+os.DevNull+`\""`)
-
 	defer test.MockVariableValue(&setting.Migrations.SSHCommand, "/opt/ssh")()
-	assert.True(t, strings.HasPrefix(managedSSHCommand("id", knownHosts), util.ShellEscape("/opt/ssh")+" "))
+	sshCommand = managedSSHCommand("id", knownHosts, "")
+	assert.True(t, strings.HasPrefix(sshCommand, "/opt/ssh "))
+	assert.Contains(t, sshCommand, `-o StrictHostKeyChecking=no -o "UserKnownHostsFile=\"`+os.DevNull+`\""`)
 }

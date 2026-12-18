@@ -16,7 +16,6 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
-	giturl "gitea.dev/modules/git/url"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -155,18 +154,6 @@ func MigratePost(ctx *context.Context) {
 		return
 	}
 	originalURL, _ := util.SanitizeURL(remoteAddr)
-
-	// forge migrations authenticate with a token, which must not end up in an SSH remote
-	if giturl.IsSSH(remoteAddr) {
-		if form.Service != structs.PlainGitService {
-			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.ssh_not_supported_for_forge"), "clone_addr")
-			return
-		}
-		if form.AuthToken != "" {
-			ctx.JSONError(ctx.Tr("repo.migrate.ssh_token_not_supported"))
-			return
-		}
-	}
 
 	useOwnerSSHKey, err := repo_service.UseOwnerSSHKey(ctx, ctx.Doer, ctxUser, remoteAddr)
 	if err != nil {

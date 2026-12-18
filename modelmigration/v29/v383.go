@@ -15,9 +15,7 @@ func AddUseOwnerSSHKeyToMirrors(_ context.Context, x base.EngineMigration) error
 	type Mirror struct {
 		UseOwnerSSHKey bool `xorm:"NOT NULL DEFAULT false"`
 	}
-	type PushMirror struct {
-		UseOwnerSSHKey bool `xorm:"NOT NULL DEFAULT false"`
-	}
+	type PushMirror Mirror
 	_, err := x.SyncWithOptions(xorm.SyncOptions{
 		IgnoreConstrains:  true,
 		IgnoreDropIndices: true,

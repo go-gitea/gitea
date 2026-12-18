@@ -95,6 +95,7 @@ func TestRepoMigrateMirrorOverSSH(t *testing.T) {
 			RepoName:  "ssh-mirror",
 			Mirror:    true,
 			Service:   "git",
+			AuthToken: "unused",
 		}).AddTokenAuth(token)
 		MakeRequest(t, req, http.StatusCreated)
 		mirrorRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: user2.ID, Name: "ssh-mirror"})
@@ -111,9 +112,9 @@ func TestRepoMigrateMirrorOverSSH(t *testing.T) {
 		assert.True(t, pushMirrors[0].UseOwnerSSHKey)
 		require.True(t, mirror_service.SyncPushMirror(t.Context(), pushMirrors[0].ID))
 
-		srcCommitID, err := git.GetBranchCommitID(t.Context(), srcRepo, "master")
+		srcCommitID, err := git.GetBranchCommitID(t.Context(), srcRepo, srcRepo.DefaultBranch)
 		require.NoError(t, err)
-		targetCommitID, err := git.GetBranchCommitID(t.Context(), target, "master")
+		targetCommitID, err := git.GetBranchCommitID(t.Context(), target, srcRepo.DefaultBranch)
 		require.NoError(t, err)
 		assert.Equal(t, srcCommitID, targetCommitID)
 	})

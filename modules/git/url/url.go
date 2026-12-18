@@ -44,7 +44,6 @@ func (u *GitURL) String() string {
 	}
 }
 
-// IsSSH reports whether remote is an ssh:// URL or SCP short syntax
 func IsSSH(remote string) bool {
 	u, err := ParseGitURL(remote)
 	return err == nil && u.Scheme == "ssh"

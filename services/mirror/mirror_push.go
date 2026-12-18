@@ -17,6 +17,7 @@ import (
 	git_model "gitea.dev/models/git"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/lfs"
@@ -35,8 +36,38 @@ var stripExitStatus = sync.OnceValue(func() *regexp.Regexp {
 	return regexp.MustCompile(`exit status \d+ - `)
 })
 
-// AddPushMirrorRemote registers the push mirror remote.
-func AddPushMirrorRemote(ctx context.Context, m *repo_model.PushMirror, addr string) (retErr error) {
+func CreatePushMirror(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, addr string, interval time.Duration, syncOnCommit bool) (*repo_model.PushMirror, error) {
+	remoteAddress, err := util.SanitizeURL(addr)
+	if err != nil {
+		return nil, err
+	}
+	if err := repo.LoadOwner(ctx); err != nil {
+		return nil, err
+	}
+	useOwnerSSHKey, err := repo_service.UseOwnerSSHKey(ctx, doer, repo.Owner, addr)
+	if err != nil {
+		return nil, err
+	}
+	m := &repo_model.PushMirror{
+		RepoID:         repo.ID,
+		Repo:           repo,
+		RemoteName:     "remote_mirror_" + util.CryptoRandomString(10),
+		Interval:       interval,
+		SyncOnCommit:   syncOnCommit,
+		RemoteAddress:  remoteAddress,
+		UseOwnerSSHKey: useOwnerSSHKey,
+	}
+	if err := db.Insert(ctx, m); err != nil {
+		return nil, err
+	}
+	if err := addPushMirrorRemote(ctx, m, addr); err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit_model.RepositoryMirrorPushAdd, repo, "mirror_id", m.ID, "remote_address", m.RemoteAddress)
+	return m, nil
+}
+
+func addPushMirrorRemote(ctx context.Context, m *repo_model.PushMirror, addr string) (retErr error) {
 	defer func() {
 		if retErr != nil {
 			if err := repo_model.DeleteRepoPushMirrorByID(ctx, m.RepoID, m.ID); err != nil {

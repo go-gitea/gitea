@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -38,11 +37,11 @@ func RegisterDownloaderFactory(factory base.DownloaderFactory) {
 	factories = append(factories, factory)
 }
 
-// IsMigrateURLAllowedForService checks the URL like IsMigrateURLAllowed, and additionally rejects local paths
+// IsMigrateURLAllowedForService checks the URL like IsMigrateURLAllowed, and additionally rejects local paths and SSH
 // unless it is a plain git migration, because other services are accessed by their remote API.
 func IsMigrateURLAllowedForService(remoteURL string, serviceType structs.GitServiceType, doer *user_model.User) error {
 	if serviceType != structs.PlainGitService {
-		if u, err := url.Parse(remoteURL); err == nil && (u.Scheme == "file" || u.Scheme == "") {
+		if u, err := giturl.ParseGitURL(remoteURL); err == nil && (u.Scheme == "file" || u.Scheme == "ssh") {
 			return &git.ErrInvalidCloneAddr{Host: remoteURL, IsProtocolInvalid: true}
 		}
 	}

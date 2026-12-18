@@ -74,6 +74,8 @@ func IsRemoteNotExistError(err error) bool {
 	return gitcmd.IsErrorExitCode(err, 2)
 }
 
+const sshAddrChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._~:/@[]+-"
+
 // ParseRemoteAddr checks if given remote address is valid,
 // and returns composed URL with needed username and password.
 func ParseRemoteAddr(remoteAddr, authUsername, authPassword string) (string, error) {
@@ -91,13 +93,12 @@ func ParseRemoteAddr(remoteAddr, authUsername, authPassword string) (string, err
 		}
 		return u.URL.String(), nil
 	case "ssh":
-		// managed keys authenticate SSH, a password would be stored in the remote
 		_, urlHasPassword := u.User.Password()
 		if len(authUsername)+len(authPassword) > 0 || urlHasPassword {
 			return "", &ErrInvalidCloneAddr{IsAuthNotSupported: true, Host: remoteAddr}
 		}
-		// git decodes the user and ends the host only at "/", so a decoded separator, "?" or "#" would connect elsewhere than checked
-		if strings.ContainsAny(u.User.Username(), "@:/") || strings.ContainsAny(remoteAddr, "?#") {
+		// ssh's ProxyCommand puts the host in a shell command
+		if decoded, err := url.PathUnescape(remoteAddr); err != nil || strings.ContainsFunc(decoded, func(r rune) bool { return !strings.ContainsRune(sshAddrChars, r) }) {
 			return "", &ErrInvalidCloneAddr{IsURLError: true, Host: remoteAddr}
 		}
 		return remoteAddr, nil

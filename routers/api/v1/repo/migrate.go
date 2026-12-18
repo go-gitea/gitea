@@ -17,7 +17,6 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
-	giturl "gitea.dev/modules/git/url"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
 	base "gitea.dev/modules/migration"
@@ -110,18 +109,6 @@ func Migrate(ctx *context.APIContext) {
 	if err != nil {
 		ctx.APIErrorAuto(err)
 		return
-	}
-
-	if giturl.IsSSH(remoteAddr) {
-		// forge migrations authenticate with a token, which must not end up in an SSH remote
-		if gitServiceType != api.PlainGitService {
-			ctx.APIError(http.StatusUnprocessableEntity, "SSH clone addresses are only supported for the plain Git migration")
-			return
-		}
-		if form.AuthToken != "" {
-			ctx.APIError(http.StatusUnprocessableEntity, "token authentication is not supported for SSH addresses, authentication uses the managed SSH key")
-			return
-		}
 	}
 
 	if form.Mirror && setting.Mirror.DisableNewPull {
@@ -267,6 +254,8 @@ func handleMigrateError(ctx *context.APIContext, repoOwner *user_model.User, err
 func handleRemoteAddrError(ctx *context.APIContext, err error) {
 	if addrErr, ok := err.(*git.ErrInvalidCloneAddr); ok {
 		switch {
+		case addrErr.IsProtocolInvalid:
+			ctx.APIError(http.StatusUnprocessableEntity, "The provided URL protocol is not supported for this service.")
 		case addrErr.IsAuthNotSupported:
 			ctx.APIError(http.StatusUnprocessableEntity, "Username and password are not supported for SSH addresses, authentication uses the managed SSH key.")
 		case addrErr.IsURLError:

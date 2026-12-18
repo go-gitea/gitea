@@ -11,16 +11,16 @@ import (
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
 	shared_user "gitea.dev/routers/web/shared/user"
-	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
+	repo_service "gitea.dev/services/repository"
 )
 
-const tplSettingsSSHKeys templates.TplName = "org/settings/ssh_keys"
+const tplSettingsManagedSSHKey templates.TplName = "org/settings/managed_ssh_key"
 
-func SSHKeys(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("org.settings.ssh_keys")
+func ManagedSSHKey(ctx *context.Context) {
+	ctx.Data["Title"] = ctx.Tr("settings.managed_ssh_title")
 	ctx.Data["PageIsOrgSettings"] = true
-	ctx.Data["PageIsOrgSettingsSSHKeys"] = true
+	ctx.Data["PageIsOrgSettingsManagedSSHKey"] = true
 
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -33,16 +33,14 @@ func SSHKeys(ctx *context.Context) {
 		return
 	}
 	ctx.Data["ManagedSSHKey"] = keypair
-	ctx.HTML(http.StatusOK, tplSettingsSSHKeys)
+	ctx.HTML(http.StatusOK, tplSettingsManagedSSHKey)
 }
 
-func RegenerateSSHKey(ctx *context.Context) {
-	keypair, err := user_model.CreateSSHKeypair(ctx, ctx.Org.Organization.ID)
-	if err != nil {
+func RegenerateManagedSSHKey(ctx *context.Context) {
+	if _, err := repo_service.RegenerateManagedSSHKey(ctx, ctx.Org.Organization.AsUser()); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	audit.RecordScoped(ctx, ctx.Org.Organization.AsUser(), nil, audit.ManagedSSHKeyGenerate, "fingerprint", keypair.Fingerprint)
 	ctx.Flash.Success(ctx.Tr("settings.managed_ssh_generated"))
-	ctx.JSONRedirect(ctx.Org.OrgLink + "/settings/ssh_keys")
+	ctx.JSONRedirect(ctx.Org.OrgLink + "/settings/managed_ssh_key")
 }

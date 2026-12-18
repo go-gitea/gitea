@@ -20,6 +20,7 @@ import (
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
+	repo_service "gitea.dev/services/repository"
 )
 
 const (
@@ -375,12 +376,10 @@ func loadKeysData(ctx *context.Context) {
 }
 
 func RegenerateSSHKeypair(ctx *context.Context) {
-	keypair, err := user_model.CreateSSHKeypair(ctx, ctx.Doer.ID)
-	if err != nil {
+	if _, err := repo_service.RegenerateManagedSSHKey(ctx, ctx.Doer); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	audit.RecordScoped(ctx, ctx.Doer, nil, audit.ManagedSSHKeyGenerate, "fingerprint", keypair.Fingerprint)
 	ctx.Flash.Success(ctx.Tr("settings.managed_ssh_generated"))
 	ctx.JSONRedirect(setting.AppSubURL + "/user/settings/keys")
 }

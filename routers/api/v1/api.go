@@ -1248,8 +1248,8 @@ func Routes() *web.Router {
 			}, rejectPublicOnly())
 
 			m.Group("/managed-ssh-key", func() {
-				m.Get("", user.GetManagedSSHKey)
-				m.Post("/regenerate", user.RegenerateManagedSSHKey)
+				m.Get("", shared.GetManagedSSHKey)
+				m.Post("/regenerate", shared.RegenerateManagedSSHKey)
 			}, rejectPublicOnly())
 		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryUser), reqToken(), contextRealDoerUser)
 
@@ -1848,8 +1848,8 @@ func Routes() *web.Router {
 			}, reqToken(), reqOrgOwnership())
 
 			m.Group("/managed-ssh-key", func() {
-				m.Get("", org.GetManagedSSHKey)
-				m.Post("/regenerate", org.RegenerateManagedSSHKey)
+				m.Get("", shared.GetManagedSSHKey)
+				m.Post("/regenerate", shared.RegenerateManagedSSHKey)
 			}, reqToken(), reqOrgOwnership())
 		}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryOrganization), orgAssignment(true))
 		m.Group("/teams/{teamid}", func() {

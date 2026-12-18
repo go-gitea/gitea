@@ -35,7 +35,7 @@ func TestParseRemoteAddr(t *testing.T) {
 		assert.True(t, addrErr.IsAuthNotSupported)
 	}
 
-	for _, addr := range []string{"ssh://git%40127.0.0.1%3A2222%2Fx@example.com/repo.git", "ssh://git@example.com?@127.0.0.1/repo.git", "ssh://git@example.com#@127.0.0.1/repo.git"} {
+	for _, addr := range []string{"git@example$(id).com:repo.git", "ssh://git@example%3Bid.com/repo.git", "ssh://git@example.com?@127.0.0.1/repo.git", "ssh://git@example.com#@127.0.0.1/repo.git"} {
 		_, err := ParseRemoteAddr(addr, "", "")
 		var addrErr *ErrInvalidCloneAddr
 		require.ErrorAs(t, err, &addrErr)
