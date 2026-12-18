@@ -82,6 +82,11 @@ func TestAPIPrivateServ(t *testing.T) {
 			}
 		}
 
+		require.NoError(t, repo_model.NewRedirect(ctx, 15, 19, "old_private", "big_test_private_1"))
+		_, extra := private.ServCommand(ctx, 1, "user15", "old_private", perm.AccessModeRead, "git-upload-pack", "")
+		assert.Contains(t, extra.UserMsg, "user15/old_private")
+		assert.NotContains(t, extra.UserMsg, "big_test_private_1")
+
 		// Add reading deploy key
 		testContent := "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBGXEEzWmm1dxb+57RoK5KVCL0w2eNv9cqJX2AGGVlkFsVDhOXHzsadS3LTK4VlEbbrDMJdoti9yM8vclA8IeRacAAAAEc3NoOg== nocomment"
 		deployKey, err := deploykey_model.AddDeployKeySSH(ctx, 19 /* repo id */, "test-deploy", testContent, perm.AccessModeRead)

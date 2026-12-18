@@ -29,35 +29,17 @@ type BatchChecker struct {
 
 // NewBatchChecker creates a check attribute reader for the current repository and provided commit ID
 // If treeish is empty, then it will use current working directory, otherwise it will use the provided treeish on the bare repo
-func NewBatchChecker(ctx context.Context, repo *git.Repository, treeish string, attributes []string) (checker *BatchChecker, returnedErr error) {
+func NewBatchChecker(ctx context.Context, repo *git.Repository, treeish string, attributes []string) *BatchChecker {
 	ctx, cancel := context.WithCancel(ctx)
-	defer func() {
-		if returnedErr != nil {
-			cancel()
-		}
-	}()
 
-	cmd, envs, cleanup, err := checkAttrCommand(ctx, repo, treeish, nil, attributes)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if returnedErr != nil {
-			cleanup()
-		}
-	}()
+	cmd := checkAttrCommand(treeish, nil, attributes).AddArguments("--stdin")
 
-	cmd.AddArguments("--stdin")
-
-	checker = &BatchChecker{
+	checker := &BatchChecker{
 		attributesNum: len(attributes),
 		repo:          repo,
 		ctx:           ctx,
 		cmd:           cmd,
-		cancel: func() {
-			cancel()
-			cleanup()
-		},
+		cancel:        cancel,
 	}
 
 	stdinWriter, stdinWriterClose := cmd.MakeStdinPipe()
@@ -68,7 +50,7 @@ func NewBatchChecker(ctx context.Context, repo *git.Repository, treeish string, 
 	lw.closed = make(chan struct{})
 	checker.stdOut = lw
 
-	cmd.WithEnv(envs).
+	cmd.WithEnv([]string{"GIT_FLUSH=1"}).
 		WithRepo(repo).
 		WithStdoutCopy(lw)
 
@@ -83,7 +65,7 @@ func NewBatchChecker(ctx context.Context, repo *git.Repository, treeish string, 
 		}
 	}()
 
-	return checker, nil
+	return checker
 }
 
 // CheckPath check attr for given path

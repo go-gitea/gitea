@@ -7,7 +7,33 @@ import (
 	"bytes"
 	"html/template"
 	"io"
+
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 )
+
+// ErrRenderedContentTooLarge uses 422 because 413 is reserved for oversized request bodies.
+var ErrRenderedContentTooLarge = util.ErrorWrapTranslatable(util.ErrorWrap(util.ErrUnprocessableContent, "rendered content is too large"), "repo.file_too_large")
+
+func MaxRenderedContentSize() int64 {
+	return setting.UI.MaxDisplayFileSize * 3 // Keep Markdown's allowance for HTML expansion (8 MiB to 24 MiB by default).
+}
+
+type LimitWriter struct {
+	Writer   io.Writer
+	size     int64
+	exceeded bool
+}
+
+func (w *LimitWriter) Write(data []byte) (int, error) {
+	if w.exceeded || int64(len(data)) > MaxRenderedContentSize()-w.size {
+		w.exceeded = true
+		return 0, ErrRenderedContentTooLarge
+	}
+	n, err := w.Writer.Write(data)
+	w.size += int64(n)
+	return n, err
+}
 
 type finalProcessor struct {
 	renderInternal *RenderInternal
@@ -18,8 +44,10 @@ type finalProcessor struct {
 }
 
 func (p *finalProcessor) Write(data []byte) (int, error) {
-	p.buf.Write(data)
-	return len(data), nil
+	if int64(p.buf.Len()+len(data)) > MaxRenderedContentSize() {
+		return 0, ErrRenderedContentTooLarge
+	}
+	return p.buf.Write(data)
 }
 
 func (p *finalProcessor) Close() error {
