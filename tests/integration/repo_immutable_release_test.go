@@ -36,8 +36,7 @@ func TestImmutableRelease(t *testing.T) {
 		rel := createNewReleaseUsingAPI(t, token, owner, repo, "imm-1", "master", "imm-1", "")
 		assert.True(t, rel.IsImmutable)
 
-		req := NewRequest(t, "GET", fmt.Sprintf("/%s/%s/releases/edit/imm-1", owner.Name, repo.Name))
-		htmlDoc := NewHTMLParser(t, session.MakeRequest(t, req, http.StatusOK).Body)
+		htmlDoc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/%s/%s/releases/edit/imm-1", owner.Name, repo.Name)), http.StatusOK).Body)
 		assert.Contains(t, htmlDoc.Find(".ui.info.message").Text(), "You cannot change the tag, target or assets")
 		AssertHTMLElement(t, htmlDoc, ".dropzone", 0)
 
@@ -58,7 +57,7 @@ func TestImmutableRelease(t *testing.T) {
 		MakeRequest(t, NewRequest(t, "DELETE", relURL).AddTokenAuth(token), http.StatusNoContent)
 		assert.NoError(t, push(":refs/tags/imm-1", "HEAD:refs/tags/draft-release"))
 		assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Release{ID: 4}).IsDraft)
-		assert.ErrorContains(t, push("origin/DefaultBranch:refs/heads/imm-1"), "Branch name imm-1 is reserved")
+		assert.ErrorContains(t, push("origin/DefaultBranch:refs/heads/imm-1"), "Ref refs/heads/imm-1 is reserved")
 		assert.ErrorContains(t, push("origin/DefaultBranch:refs/imm-1"), "Ref refs/imm-1 is reserved")
 		MakeRequest(t, NewRequestWithJSON(t, "PATCH", base+"/branches/DefaultBranch", &api.RenameBranchRepoOption{Name: "imm-1"}).AddTokenAuth(token), http.StatusUnprocessableEntity)
 

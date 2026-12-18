@@ -20,7 +20,7 @@ import (
 	"gitea.dev/services/convert"
 )
 
-func checkReleaseMatchRepo(ctx *context.APIContext, releaseID int64, immutableMsg string) bool {
+func checkReleaseMatchRepo(ctx *context.APIContext, releaseID int64, changesAssets bool) bool {
 	release, err := repo_model.GetReleaseByID(ctx, releaseID)
 	if err != nil {
 		if repo_model.IsErrReleaseNotExist(err) {
@@ -38,8 +38,8 @@ func checkReleaseMatchRepo(ctx *context.APIContext, releaseID int64, immutableMs
 		ctx.APIErrorNotFound()
 		return false
 	}
-	if immutableMsg != "" && release.IsImmutable {
-		ctx.APIError(http.StatusUnprocessableEntity, immutableMsg)
+	if changesAssets && release.IsImmutable {
+		ctx.APIError(http.StatusUnprocessableEntity, "assets cannot be changed when release is immutable")
 		return false
 	}
 	return true
@@ -82,7 +82,7 @@ func GetReleaseAttachment(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 
 	releaseID := ctx.PathParamInt64("id")
-	if !checkReleaseMatchRepo(ctx, releaseID, "") {
+	if !checkReleaseMatchRepo(ctx, releaseID, false) {
 		return
 	}
 
@@ -210,7 +210,7 @@ func CreateReleaseAttachment(ctx *context.APIContext) {
 	}
 
 	releaseID := ctx.PathParamInt64("id")
-	if !checkReleaseMatchRepo(ctx, releaseID, "Cannot upload assets to an immutable release.") {
+	if !checkReleaseMatchRepo(ctx, releaseID, true) {
 		return
 	}
 
@@ -310,7 +310,7 @@ func EditReleaseAttachment(ctx *context.APIContext) {
 	form := web.GetForm[*api.EditAttachmentOptions](ctx)
 
 	releaseID := ctx.PathParamInt64("id")
-	if !checkReleaseMatchRepo(ctx, releaseID, "name cannot be changed when release is immutable") {
+	if !checkReleaseMatchRepo(ctx, releaseID, true) {
 		return
 	}
 
@@ -382,7 +382,7 @@ func DeleteReleaseAttachment(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 
 	releaseID := ctx.PathParamInt64("id")
-	if !checkReleaseMatchRepo(ctx, releaseID, "Cannot delete asset from an immutable release") {
+	if !checkReleaseMatchRepo(ctx, releaseID, true) {
 		return
 	}
 

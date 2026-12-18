@@ -501,7 +501,8 @@ func TestRelease_Immutable(t *testing.T) {
 	assertLocked("assets", []string{"uuid"}, func(_rel *repo_model.Release) {})
 
 	assert.NoError(t, DeleteReleaseByID(t.Context(), repo, rel, user, false))
-	tag := unittest.AssertExistsAndLoadBean(t, &repo_model.Release{ID: rel.ID, IsTag: true, IsImmutable: true})
+	tag := unittest.AssertExistsAndLoadBean(t, &repo_model.Release{ID: rel.ID})
+	assert.True(t, tag.IsTag && tag.IsImmutable)
 	rel.IsTag = false
 	assert.ErrorIs(t, updateRelease(rel, nil), repo_model.ErrImmutableTag)
 	assert.NoError(t, DeleteReleaseByID(t.Context(), repo, tag, user, true))

@@ -385,13 +385,12 @@ func pushUpdateAddTagsChunk(ctx context.Context, repo *repo_model.Repository, gi
 				rel.Title = title
 				rel.Note = note
 				rel.PublishedUnix = publishedUnix
+				rel.PublisherID = pusher.ID
 			} else if !rel.IsDraft || !repo.IsImmutableReleasesEnabled(ctx) { // with immutability a tag push does not publish a draft, like on GitHub
 				rel.IsDraft = false
 				if rel.PublishedUnix.IsZero() {
 					rel.PublishedUnix = timeutil.TimeStampNow()
 				}
-			}
-			if !rel.IsDraft {
 				rel.PublisherID = pusher.ID
 			}
 			if err = repo_model.UpdateRelease(ctx, rel); err != nil {
