@@ -232,6 +232,10 @@ func TestRepository_EditWikiPage(t *testing.T) {
 		}
 		gitRepo.Close()
 	}
+
+	unittest.PrepareTestEnv(t)
+	err := EditWikiPage(t.Context(), doer, repo, "Home", "Page-With-Image", newWikiContent, commitMsg)
+	assert.True(t, repo_model.IsErrWikiAlreadyExist(err))
 }
 
 func TestRepository_DeleteWikiPage(t *testing.T) {

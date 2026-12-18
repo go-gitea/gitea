@@ -70,9 +70,7 @@ func NewWikiPage(ctx *context.APIContext) {
 	form.ContentBase64 = string(content)
 
 	if err := wiki_service.AddWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, wikiName, form.ContentBase64, form.Message); err != nil {
-		if repo_model.IsErrWikiReservedName(err) {
-			ctx.APIError(http.StatusBadRequest, err.Error())
-		} else if repo_model.IsErrWikiAlreadyExist(err) {
+		if repo_model.IsErrWikiReservedName(err) || repo_model.IsErrWikiAlreadyExist(err) {
 			ctx.APIError(http.StatusBadRequest, err.Error())
 		} else {
 			ctx.APIErrorInternal(err)
@@ -141,7 +139,11 @@ func EditWikiPage(ctx *context.APIContext) {
 	form.ContentBase64 = string(content)
 
 	if err := wiki_service.EditWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, oldWikiName, newWikiName, form.ContentBase64, form.Message); err != nil {
-		ctx.APIErrorInternal(err)
+		if repo_model.IsErrWikiReservedName(err) || repo_model.IsErrWikiAlreadyExist(err) {
+			ctx.APIError(http.StatusBadRequest, err.Error())
+		} else {
+			ctx.APIErrorInternal(err)
+		}
 		return
 	}
 
