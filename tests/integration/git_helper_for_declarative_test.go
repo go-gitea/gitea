@@ -269,15 +269,14 @@ func doGitPull(dstPath string, args ...string) func(*testing.T) {
 	}
 }
 
-// doGitRemoteArchive runs a git archive command against remote and passes its output to check
 func doGitRemoteArchive(remote string, check func(*testing.T, string), args ...string) func(*testing.T) {
 	return func(t *testing.T) {
 		if !git.DefaultFeatures().CheckVersionAtLeast("2.44") {
 			t.Skip("git archive --remote over smart HTTP needs a git 2.44 client")
 		}
-		stdout, stderr, err := gitcmd.NewCommand("archive").AddOptionValues("--remote", remote).AddArguments(gitcmd.ToTrustedCmdArgs(args)...).
+		stdout, _, err := gitcmd.NewCommand("archive").AddOptionValues("--remote", remote).AddArguments(gitcmd.ToTrustedCmdArgs(args)...).
 			RunStdString(t.Context())
-		require.NoError(t, err, stderr)
+		require.NoError(t, err)
 		check(t, stdout)
 	}
 }

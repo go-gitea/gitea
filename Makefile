@@ -68,8 +68,10 @@ endif
 
 # GOTEST_FLAGS is for unit test and integration test
 GOTEST_FLAGS ?= -timeout 40m
-# disable race detection for the packages that slow down the tests
-GOTEST_FLAGS := -gcflags=modernc.org/sqlite/lib=-race=false $(GOTEST_FLAGS)
+# disable race detection for the packages that slow down the tests, only with -race so other builds share the gitea binary's build cache
+ifneq ($(filter -race,$(GOTEST_FLAGS)),)
+	GOTEST_FLAGS := -gcflags=modernc.org/sqlite/lib=-race=false $(GOTEST_FLAGS)
+endif
 
 STORED_VERSION_FILE := VERSION
 
