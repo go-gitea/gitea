@@ -188,6 +188,9 @@ func TestPullCreate(t *testing.T) {
 		errorMessage = session.GetCookieFlashMessage().ErrorMsg
 		assert.Contains(t, errorMessage, `<a href="`+newURL+`">#`+path.Base(newURL)+`</a>`)
 		assert.NotContains(t, errorMessage, "%!")
+
+		req = NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1/pulls/"+path.Base(url), &api.EditPullRequestOption{State: new("open")}).AddTokenAuth(getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository))
+		MakeRequest(t, req, http.StatusConflict)
 	})
 }
 
