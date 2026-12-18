@@ -357,6 +357,7 @@ func TestPullCleanUpAfterClose(t *testing.T) {
 			htmlDoc := NewHTMLParser(t, resp.Body)
 			resultMsg := strings.TrimSpace(htmlDoc.doc.Find(".ui.message.flash-message").Text())
 			assert.Equal(t, `Branch "user1/repo1:feature/test" has been deleted.`, resultMsg)
+			AssertHTMLElement(t, htmlDoc, `.pull-desc code button[data-clipboard-text="user1/repo1:feature/test"]`, 1)
 
 			// the "delete branch" button should be gone since the PR has been merged
 			link = getDeleteBranchLink(t, session, "user2", "repo1", pullNumStr)

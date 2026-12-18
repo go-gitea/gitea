@@ -236,7 +236,7 @@ func LoadSettings() {
 	LoadQueueSettings()
 	loadProjectFrom(CfgProvider)
 	loadMimeTypeMapFrom(CfgProvider)
-	loadFederationFrom(CfgProvider)
+	removedSection(CfgProvider, "federation", "the unfinished federation feature has been removed")
 	loadTrustedX509From(CfgProvider)
 }
 

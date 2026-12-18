@@ -90,4 +90,11 @@ func TestActionRunListData(t *testing.T) {
 		}
 		assert.Equal(t, []int64{792, 791, 793}, runIDs)
 	})
+	t.Run("RefreshLinkIgnoresRepeatedSlashes", func(t *testing.T) {
+		ctx, _ := contexttest.MockContext(t, "/user5/repo4/actions?workflow=test.yaml")
+		ctx.Req.RequestURI = "//user5/repo4/actions?workflow=test.yaml"
+		data := &actionRunListData{ActionRuns: []*actions_model.ActionRun{{ID: 791}}}
+		data.fillRefreshMeta(ctx)
+		assert.EqualValues(t, "/user5/repo4/actions?workflow=test.yaml&run_ids=791", data.RefreshLink)
+	})
 }
