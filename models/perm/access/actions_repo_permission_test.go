@@ -4,6 +4,7 @@
 package access
 
 import (
+	"slices"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -37,6 +38,7 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 			Config: &repo_model.ActionsConfig{},
 		}))
 	}
+	require.NoError(t, db.Insert(ctx, &repo_model.RepoUnit{RepoID: repo15.ID, Type: unit.TypeCode}))
 
 	t.Run("SameRepo_Public", func(t *testing.T) {
 		task47 := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionTask{ID: 47})
@@ -83,11 +85,29 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 		assert.False(t, perm.CanRead(unit.TypeCode))
 	})
 
-	t.Run("CrossRepo_Public_NoIssuesOrPulls", func(t *testing.T) {
+	t.Run("CrossRepo_Public", func(t *testing.T) {
 		perm, err := GetActionsUserRepoPermission(ctx, repo4, actionsUser, 53)
 		require.NoError(t, err)
+		assert.True(t, perm.CanRead(unit.TypeCode))
 		assert.False(t, perm.CanRead(unit.TypeIssues))
 		assert.False(t, perm.CanRead(unit.TypePullRequests))
+
+		run := &actions_model.ActionRun{RepoID: repo2.ID, Repo: repo2}
+		allowed, err := CanReadWorkflowCrossRepo(ctx, repo4, run)
+		require.NoError(t, err)
+		assert.True(t, allowed)
+
+		withoutCodeOrPackages := *repo4
+		withoutCodeOrPackages.Units = slices.DeleteFunc(slices.Clone(repo4.Units), func(u *repo_model.RepoUnit) bool {
+			return u.Type == unit.TypeCode || u.Type == unit.TypePackages
+		})
+		perm, err = GetActionsUserRepoPermission(ctx, &withoutCodeOrPackages, actionsUser, 53)
+		require.NoError(t, err)
+		assert.False(t, perm.CanRead(unit.TypeCode))
+		assert.True(t, perm.CanRead(unit.TypePackages))
+		allowed, err = CanReadWorkflowCrossRepo(ctx, &withoutCodeOrPackages, run)
+		require.NoError(t, err)
+		assert.False(t, allowed)
 	})
 
 	t.Run("ForkPR_NoCrossRepo", func(t *testing.T) {
