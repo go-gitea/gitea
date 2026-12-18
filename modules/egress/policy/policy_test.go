@@ -4,8 +4,12 @@
 package policy
 
 import (
+	"context"
+	"errors"
+	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -393,18 +397,22 @@ func TestNewDialContext(t *testing.T) {
 	t.Cleanup(func() { _ = ln.Close() })
 	addr := ln.Addr().String()
 
-	dial := func(proxy string, allowProxies bool) error {
-		policy := NewPolicy("test", Lax, WithBlockRules(ruleList(t, "loopback"), ""), WithProxy(http.ProxyURL(&url.URL{Scheme: "http", Host: proxy})))
-		_, _ = policy.Proxy(&http.Request{})
-		conn, err := policy.dialContext(allowProxies)(t.Context(), "tcp", addr)
-		if err == nil {
-			_ = conn.Close()
-		}
-		return err
-	}
-	assert.NoError(t, dial(addr, true))
-	assert.ErrorIs(t, dial(addr, false), ErrDenied)
-	assert.ErrorIs(t, dial("127.0.0.1:1", true), ErrDenied)
+	p := NewPolicy("test", Lax, WithBlockRules(ruleList(t, "loopback"), ""))
+	// a direct dial is checked at connect time: loopback is block-listed
+	_, err = p.NewDialContext()(t.Context(), "tcp", addr)
+	assert.ErrorIs(t, err, ErrDenied)
+	// the request-scoped annotation exempts exactly that request's proxy dial
+	ctx := context.WithValue(t.Context(), proxyContextKey{}, proxySelection{addr: addr})
+	conn, err := p.dialContext(ctx, "tcp", addr)
+	require.NoError(t, err)
+	_ = conn.Close()
+	// another request without the annotation dialing the same address is still checked
+	_, err = p.dialContext(t.Context(), "tcp", addr)
+	assert.ErrorIs(t, err, ErrDenied)
+	// an annotation for a different address does not exempt this dial
+	ctxOther := context.WithValue(t.Context(), proxyContextKey{}, proxySelection{addr: "127.0.0.1:1"})
+	_, err = p.dialContext(ctxOther, "tcp", addr)
+	assert.ErrorIs(t, err, ErrDenied)
 }
 
 func TestProxy(t *testing.T) {
@@ -422,24 +430,197 @@ func TestProxy(t *testing.T) {
 	assert.ErrorContains(t, err, "unsupported proxy scheme")
 }
 
-func TestWithProxyTargetCheck(t *testing.T) {
-	fixed := &url.URL{Scheme: "http", Host: "proxy.corp:8080"}
-	blocked := NewPolicy("test", Lax,
-		WithBlockRules(ruleList(t, "evil.com"), "k"),
-		WithProxy(http.ProxyURL(fixed)),
-		WithProxyTargetCheck(fixed))
-	_, err := blocked.Proxy(&http.Request{URL: hostURL(t, "http://evil.com/")})
-	assert.ErrorIs(t, err, ErrDenied, "the fixed proxy resolves the target itself, so the name is pre-screened")
-	u, err := blocked.Proxy(&http.Request{URL: hostURL(t, "http://example.com/")})
-	assert.NoError(t, err)
-	assert.Equal(t, fixed, u)
+type roundTripFunc func(*http.Request) (*http.Response, error)
 
-	other := &url.URL{Scheme: "http", Host: "other.corp:8080"}
-	unfixed := NewPolicy("test", Lax,
-		WithBlockRules(ruleList(t, "evil.com"), "k"),
-		WithProxy(http.ProxyURL(other)),
-		WithProxyTargetCheck(fixed))
-	u, err = unfixed.Proxy(&http.Request{URL: hostURL(t, "http://evil.com/")})
-	assert.NoError(t, err, "only the fixed proxy's targets are pre-screened")
-	assert.Equal(t, other, u)
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func okResponse(req *http.Request) *http.Response {
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     make(http.Header),
+		Body:       io.NopCloser(strings.NewReader("ok")),
+		Request:    req,
+	}
+}
+
+// expectDenied round-trips req, asserts the policy denied it and closes any response
+func expectDenied(t *testing.T, tr *Transport, req *http.Request) {
+	t.Helper()
+	resp, err := tr.RoundTrip(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	assert.ErrorIs(t, err, ErrDenied)
+}
+
+func TestTransportRoundTrip(t *testing.T) {
+	proxyURL := &url.URL{Scheme: "http", Host: "proxy.corp:8080"}
+	fixedProxy := func(*http.Request) (*url.URL, error) { return proxyURL, nil }
+	noProxy := func(*http.Request) (*url.URL, error) { return nil, nil } //nolint:nilnil // a nil URL selects a direct connection, per the http.Transport.Proxy contract
+	publicIPs := func(string) ([]net.IP, error) { return []net.IP{net.ParseIP("93.184.216.34")}, nil }
+	noDNS := func(string) ([]net.IP, error) { return nil, errors.New("no resolver") }
+	get := func(host string) *http.Request {
+		return &http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: "http", Host: host}}
+	}
+
+	t.Run("proxied target is prechecked and the selection is annotated", func(t *testing.T) {
+		p := NewPolicy("test", Lax, WithProxy(fixedProxy))
+		p.lookupIP = publicIPs
+		var got *http.Request
+		tr := p.NewHTTPTransport()
+		tr.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			got = req
+			return okResponse(req), nil
+		})
+		resp, err := tr.RoundTrip(get("example.com"))
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		require.NotNil(t, got)
+		sel, ok := got.Context().Value(proxyContextKey{}).(proxySelection)
+		require.True(t, ok, "the wrapper annotates the request with the selected proxy")
+		assert.Equal(t, proxyURL, sel.url)
+		assert.Equal(t, "proxy.corp:8080", sel.addr)
+	})
+
+	t.Run("proxied target denied by name never reaches the transport", func(t *testing.T) {
+		p := NewPolicy("test", Lax, WithBlockRules(ruleList(t, "evil.com"), ""), WithProxy(fixedProxy))
+		p.lookupIP = publicIPs
+		called := false
+		tr := p.NewHTTPTransport()
+		tr.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			called = true
+			return okResponse(req), nil
+		})
+		expectDenied(t, tr, get("evil.com"))
+		assert.False(t, called, "the precheck denies before the hand-off")
+	})
+
+	t.Run("proxied internal IP literal is denied in lax without any resolver", func(t *testing.T) {
+		p := NewPolicy("test", Lax, WithProxy(fixedProxy))
+		p.lookupIP = noDNS // IP literals need no resolver: CheckHost parses them
+		tr := p.NewHTTPTransport()
+		tr.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return nil, errors.New("must not be reached")
+		})
+		expectDenied(t, tr, get("10.0.0.5"))
+	})
+
+	t.Run("direct requests are not prechecked", func(t *testing.T) {
+		p := NewPolicy("test", Lax, WithBlockRules(ruleList(t, "evil.com"), ""), WithProxy(noProxy))
+		p.lookupIP = noDNS
+		called := false
+		tr := p.NewHTTPTransport()
+		tr.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			called = true
+			return okResponse(req), nil
+		})
+		resp, err := tr.RoundTrip(get("evil.com"))
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		assert.True(t, called, "direct requests rely on the connect-time check, not a precheck")
+	})
+
+	t.Run("unresolvable proxied name falls back to the name-only screen", func(t *testing.T) {
+		// lax: an unlisted unresolvable name passes as public
+		p := NewPolicy("test", Lax, WithProxy(fixedProxy))
+		p.lookupIP = noDNS
+		tr := p.NewHTTPTransport()
+		called := false
+		tr.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			called = true
+			return okResponse(req), nil
+		})
+		resp, err := tr.RoundTrip(get("unresolvable.invalid"))
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		assert.True(t, called)
+
+		// a deny entry still applies by name
+		p2 := NewPolicy("test", Lax, WithBlockRules(ruleList(t, "unresolvable.invalid"), ""), WithProxy(fixedProxy))
+		p2.lookupIP = noDNS
+		tr2 := p2.NewHTTPTransport()
+		tr2.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return nil, errors.New("must not be reached")
+		})
+		expectDenied(t, tr2, get("unresolvable.invalid"))
+
+		// strict requires an allow entry even for the name-only screen
+		p3 := NewPolicy("test", Strict, WithProxy(fixedProxy))
+		p3.lookupIP = noDNS
+		tr3 := p3.NewHTTPTransport()
+		tr3.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return nil, errors.New("must not be reached")
+		})
+		expectDenied(t, tr3, get("unresolvable.invalid"))
+
+		// and passes with a matching allow entry
+		p4 := NewPolicy("test", Strict, WithAllowRules(ruleList(t, "unresolvable.invalid"), ""), WithProxy(fixedProxy))
+		p4.lookupIP = noDNS
+		tr4 := p4.NewHTTPTransport()
+		called4 := false
+		tr4.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			called4 = true
+			return okResponse(req), nil
+		})
+		resp4, err := tr4.RoundTrip(get("unresolvable.invalid"))
+		require.NoError(t, err)
+		_ = resp4.Body.Close()
+		assert.True(t, called4)
+	})
+}
+
+func TestTransportRedirectHopPrechecked(t *testing.T) {
+	proxyURL := &url.URL{Scheme: "http", Host: "proxy.corp:8080"}
+	p := NewPolicy("test", Lax, WithBlockRules(ruleList(t, "evil.com"), ""), WithProxy(func(*http.Request) (*url.URL, error) { return proxyURL, nil }))
+	p.lookupIP = func(string) ([]net.IP, error) { return []net.IP{net.ParseIP("93.184.216.34")}, nil }
+	calls := 0
+	tr := p.NewHTTPTransport()
+	tr.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{
+			StatusCode: http.StatusFound,
+			Header:     http.Header{"Location": []string{"http://evil.com/hook"}},
+			Body:       io.NopCloser(strings.NewReader("")),
+			Request:    req,
+		}, nil
+	})
+	client := &http.Client{Transport: tr}
+	resp, err := client.Get("http://example.com/start")
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	assert.ErrorIs(t, err, ErrDenied, "the redirect hop is prechecked like the first request")
+	assert.Equal(t, 1, calls, "the denied hop never reaches the transport")
+}
+
+func TestTransportProxyDialExemption(t *testing.T) {
+	// the operator's proxy lives on a block-listed loopback address: only the
+	// selecting request's dial to it is exempt from the lists
+	operator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("proxied:" + r.URL.String()))
+	}))
+	defer operator.Close()
+	opURL, err := url.Parse(operator.URL)
+	require.NoError(t, err)
+
+	p := NewPolicy("test", Lax,
+		WithBlockRules(ruleList(t, "loopback"), ""),
+		WithProxy(func(*http.Request) (*url.URL, error) { return opURL, nil }))
+	p.lookupIP = func(string) ([]net.IP, error) { return nil, errors.New("no resolver") } // IP literals need no resolver
+	tr := p.NewHTTPTransport()
+
+	// a public IP-literal target passes the precheck and rides the exempted proxy dial
+	req, err := http.NewRequest(http.MethodGet, "http://93.184.216.34/", nil)
+	require.NoError(t, err)
+	resp, err := tr.RoundTrip(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, "proxied:http://93.184.216.34/", string(body))
+
+	// a block-listed target is denied by the precheck before any dial
+	req2, err := http.NewRequest(http.MethodGet, "http://127.0.0.1/", nil)
+	require.NoError(t, err)
+	expectDenied(t, tr, req2)
 }

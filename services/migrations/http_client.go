@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gitea.dev/modules/egress"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 )
@@ -28,12 +29,12 @@ func newMigrationHTTPClient(baseURL, authorization string) *http.Client {
 	return &http.Client{Transport: authTransport(getMigrationHTTPClient().Transport, baseURL, authorization)}
 }
 
-// NewMigrationHTTPTransport returns a HTTP transport for migration, enforcing the migration policy on its direct dials.
+// NewMigrationHTTPTransport returns a HTTP transport for migration, enforcing the migration policy on its direct dials and prechecking proxied targets.
 func NewMigrationHTTPTransport() http.RoundTripper {
 	return retryAfterTransport{RoundTripper: newMigrationTransport()}
 }
 
-func newMigrationTransport() *http.Transport {
+func newMigrationTransport() *policy.Transport {
 	t := egress.NewMigrationPolicy().NewHTTPTransport()
 	t.TLSClientConfig = &tls.Config{InsecureSkipVerify: setting.Migrations.SkipTLSVerify}
 	return t

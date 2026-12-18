@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"sync"
 	"syscall"
 	"time"
 )
@@ -46,7 +45,7 @@ type Policy struct {
 	block              BlockList
 	allowKey, blockKey string // the settings the lists were read from, named in rejections
 	proxyFunc          func(*http.Request) (*url.URL, error)
-	proxyAddrs         sync.Map // dial addresses proxyFunc returned, the operator's proxies are exempt from the lists
+	lookupIP           func(string) ([]net.IP, error) // resolvable in tests, net.LookupIP in production
 }
 
 type Option func(*Policy)
@@ -84,29 +83,10 @@ func WithProxy(proxyFunc func(*http.Request) (*url.URL, error)) Option {
 	}
 }
 
-// WithProxyTargetCheck wraps the proxy selector so that selecting fixedProxy also
-// pre-screens the request target by name — for a proxy that resolves the target
-// itself, where the dial-time check only ever sees the proxy. Apply after WithProxy.
-func WithProxyTargetCheck(fixedProxy *url.URL) Option {
-	return func(p *Policy) {
-		next := p.proxyFunc
-		if next == nil {
-			next = func(*http.Request) (*url.URL, error) { return nil, nil }
-		}
-		p.proxyFunc = func(req *http.Request) (*url.URL, error) {
-			u, err := next(req)
-			if err == nil && u != nil && u.String() == fixedProxy.String() { // by value: a selector may return an equal copy
-				err = p.CheckHost(req.URL)
-			}
-			return u, err
-		}
-	}
-}
-
 // NewPolicy compiles a policy enforced on every outbound dial, usage names the caller in rejections.
 // The mode sets the policy posture and the default ports of portless allow entries.
 func NewPolicy(usage string, mode Mode, opts ...Option) *Policy {
-	p := &Policy{usage: usage, mode: mode} // the zero lists are valid and behave as empty ones
+	p := &Policy{usage: usage, mode: mode, lookupIP: net.LookupIP} // the zero lists are valid and behave as empty ones
 	for _, opt := range opts {
 		opt(p)
 	}
@@ -209,7 +189,7 @@ func (p *Policy) CheckHost(u *url.URL) error {
 // TODO: resolve with a context timeout — a hung resolver currently stalls the caller (the migration submission).
 func (p *Policy) CheckHostIPs(u *url.URL) error {
 	// hosts behind a proxy may have no DNS resolver, the name-only CheckHost screen still applies
-	ips, _ := net.LookupIP(u.Hostname())
+	ips, _ := p.lookupIP(u.Hostname())
 	return p.checkHostIPs(u, ips)
 }
 
@@ -230,34 +210,35 @@ func (p *Policy) checkHostIPs(u *url.URL, ips []net.IP) error {
 
 // NewDialContext returns a dial function that checks the resolved address at connect time, so DNS rebinding can't bypass it.
 func (p *Policy) NewDialContext() func(ctx context.Context, network, addr string) (net.Conn, error) {
-	return p.dialContext(false)
+	return p.dialContext
 }
 
-// dialContext can let through the proxies the selector returned, for a transport dialing proxies and targets alike
-func (p *Policy) dialContext(allowProxies bool) func(ctx context.Context, network, addr string) (net.Conn, error) {
-	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		dialer := net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
-		if _, isProxy := p.proxyAddrs.Load(addr); !allowProxies || !isProxy {
-			host, _, err := net.SplitHostPort(addr) // the requested host, also on redirects where the request's Host is empty
-			if err != nil {
-				return nil, err
-			}
-			dialer.Control = func(_, ipAddr string, _ syscall.RawConn) error {
-				addrPort, err := netip.ParseAddrPort(ipAddr)
-				if err != nil {
-					return fmt.Errorf("%w: %s can only call HTTP servers via TCP, deny '%s(%s)': %w", ErrDenied, p.usage, host, ipAddr, err)
-				}
-				if err := p.checkAddr(host, addrPort); err != nil {
-					return err // checkAddr already wraps the refusal with ErrDenied
-				}
-				return nil
-			}
+// dialContext checks the resolved address at connect time, unless the request
+// context annotates this dial as the exempted proxy dial of the selecting request.
+func (p *Policy) dialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	dialer := net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	sel, _ := ctx.Value(proxyContextKey{}).(proxySelection)
+	if sel.addr == "" || sel.addr != addr {
+		host, _, err := net.SplitHostPort(addr) // the requested host, also on redirects where the request's Host is empty
+		if err != nil {
+			return nil, err
 		}
-		return dialer.DialContext(ctx, network, addr)
+		dialer.Control = func(_, ipAddr string, _ syscall.RawConn) error {
+			addrPort, err := netip.ParseAddrPort(ipAddr)
+			if err != nil {
+				return fmt.Errorf("%w: %s can only call HTTP servers via TCP, deny '%s(%s)': %w", ErrDenied, p.usage, host, ipAddr, err)
+			}
+			if err := p.checkAddr(host, addrPort); err != nil {
+				return err // checkAddr already wraps the refusal with ErrDenied
+			}
+			return nil
+		}
 	}
+	return dialer.DialContext(ctx, network, addr)
 }
 
-// Proxy selects the proxy for req and lets the dialer reach it.
+// Proxy selects the proxy for req. The transport wrapper prechecks the target
+// and scopes the dial exemption to the selecting request, so this only selects.
 func (p *Policy) Proxy(req *http.Request) (proxyURL *url.URL, err error) {
 	if p.proxyFunc != nil {
 		proxyURL, err = p.proxyFunc(req)
@@ -266,21 +247,75 @@ func (p *Policy) Proxy(req *http.Request) (proxyURL *url.URL, err error) {
 		if _, ok := proxyPorts[proxyURL.Scheme]; !ok {
 			return nil, fmt.Errorf("unsupported proxy scheme %q, use http, https or socks5", proxyURL.Scheme)
 		}
-		if err == nil { // a failed selection is not dialed, no need to exempt its address
-			p.proxyAddrs.LoadOrStore(ProxyDialAddr(proxyURL), struct{}{})
-		}
 	}
 	return proxyURL, err
 }
 
-func (p *Policy) NewHTTPTransport() *http.Transport {
-	return &http.Transport{
-		Proxy:                 p.Proxy,
-		DialContext:           p.dialContext(true),
+// proxyContextKey annotates a request with the proxy the wrapper selected for
+// it, so the transport exempts exactly that request's proxy dial from the lists.
+type proxyContextKey struct{}
+
+// proxySelection is the request-scoped proxy annotation: the selected proxy URL
+// and the dial address the transport will use for it.
+type proxySelection struct {
+	url  *url.URL
+	addr string
+}
+
+// proxyFromContext is the transport's Proxy func: the proxy the wrapper selected
+// for this request, nil for direct requests.
+func (p *Policy) proxyFromContext(req *http.Request) (*url.URL, error) {
+	sel, _ := req.Context().Value(proxyContextKey{}).(proxySelection)
+	return sel.url, nil
+}
+
+// Transport is the policy-enforcing http.RoundTripper: it prechecks the target
+// of every proxied request before hand-off (a proxy resolves the target itself,
+// so the dial-time check only ever sees the proxy) and scopes the proxy dial
+// exemption to the request that selected it. It embeds the inner transport so
+// callers can still tune TLSClientConfig and friends.
+type Transport struct {
+	*http.Transport
+	policy *Policy
+	next   http.RoundTripper // the inner transport, swappable in tests
+}
+
+// RoundTrip prechecks proxied targets and annotates the request with the selected
+// proxy before delegating. Direct requests need no precheck: the dial-time check
+// enforces them at connect time. Redirect hops are separate RoundTrips, so every
+// hop is prechecked.
+func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
+	proxyURL, err := t.policy.Proxy(req)
+	if err != nil {
+		return nil, err
+	}
+	if proxyURL != nil {
+		// hosts behind a proxy may have no DNS resolver: CheckHostIPs falls back
+		// to the name-only CheckHost screen when resolution fails
+		if err := t.policy.CheckHostIPs(req.URL); err != nil {
+			return nil, err
+		}
+		req = req.WithContext(context.WithValue(req.Context(), proxyContextKey{}, proxySelection{url: proxyURL, addr: ProxyDialAddr(proxyURL)}))
+	}
+	next := t.next
+	if next == nil {
+		next = t.Transport
+	}
+	return next.RoundTrip(req)
+}
+
+// NewHTTPTransport returns a Transport enforcing the policy on every outbound
+// request: direct dials are checked at connect time, proxied targets are
+// prechecked before hand-off.
+func (p *Policy) NewHTTPTransport() *Transport {
+	t := &http.Transport{
+		Proxy:                 p.proxyFromContext,
+		DialContext:           p.dialContext,
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          100,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
+	return &Transport{Transport: t, policy: p, next: t}
 }

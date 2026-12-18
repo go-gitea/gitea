@@ -18,7 +18,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
-	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -62,7 +61,6 @@ type server struct {
 func newServer(p *policy.Policy, auth string, proxyTLS *tls.Config) *server {
 	s := &server{auth: auth, policy: p, dial: p.NewDialContext(), proxyTLS: cmp.Or(proxyTLS, &tls.Config{})}
 	transport := p.NewHTTPTransport()
-	transport.Proxy = s.upstreamProxy
 	transport.TLSClientConfig = s.proxyTLS.Clone() // the transport adds its ALPN protocols to the config it gets
 	transport.ReadBufferSize = 64 * 1024
 	s.reverseProxy = &httputil.ReverseProxy{
@@ -224,31 +222,22 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	relay(withBuffered(client, buffered.Reader), upstream)
 }
 
-// upstreamProxy selects the operator's proxy for req, local targets are dialed directly as they would name the proxy's own host
-func (s *server) upstreamProxy(req *http.Request) (proxyURL *url.URL, err error) {
-	if !isLocalHost(req.URL.Hostname()) {
-		proxyURL, err = s.policy.Proxy(req)
-	}
-	return proxyURL, err
-}
-
-func isLocalHost(host string) bool {
-	host = strings.TrimSuffix(strings.ToLower(host), ".")
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
-		return true
-	}
-	ip, err := netip.ParseAddr(host)
-	return err == nil && (ip.Unmap().IsLoopback() || ip.IsUnspecified())
-}
-
+// dialUpstream dials the CONNECT target directly or through the operator's proxy.
+// A proxied target is resolved by the proxy itself, so it is prechecked here before
+// hand-off; a direct target is enforced by the connect-time check in s.dial.
 func (s *server) dialUpstream(ctx context.Context, target string) (net.Conn, error) {
-	proxyURL, err := s.upstreamProxy(&http.Request{URL: &url.URL{Scheme: "https", Host: strings.TrimSuffix(target, ":443")}})
+	proxyURL, err := s.policy.Proxy(&http.Request{URL: &url.URL{Scheme: "https", Host: strings.TrimSuffix(target, ":443")}})
 	switch {
 	case err != nil:
 		return nil, err
 	case proxyURL == nil:
 		return s.dial(ctx, "tcp", target)
-	case proxyURL.Scheme == "socks5" || proxyURL.Scheme == "socks5h":
+	}
+	if err := s.policy.CheckHostIPs(&url.URL{Scheme: "https", Host: target}); err != nil {
+		return nil, err
+	}
+	switch proxyURL.Scheme {
+	case "socks5", "socks5h":
 		dialer, err := proxy.FromURL(proxyURL, proxyDialer)
 		if err != nil {
 			return nil, err

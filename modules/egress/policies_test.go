@@ -63,7 +63,7 @@ func TestWebhookPolicyProxy(t *testing.T) {
 	setting.Egress.Webhook = setting.EgressPolicy{Mode: policy.Lax, Allow: []policy.Rule{
 		mustRule(t, policy.RuleSpec{Domains: []string{"discordapp.com", "s.discordapp.com"}}),
 	}}
-	selectProxy := NewWebhookPolicy().NewHTTPTransport().Proxy
+	selectProxy := NewWebhookPolicy().Proxy
 
 	for target, want := range map[string]string{
 		"https://discordapp.com/api/webhooks/xxxxxxxxx/xxxxxxxxxxxxxxxxxxx": proxyURL.String(),
@@ -82,13 +82,9 @@ func TestWebhookPolicyProxy(t *testing.T) {
 			assert.Equal(t, want, u.String(), target)
 		}
 	}
-
-	// the fixed webhook proxy resolves the target itself, so proxied targets are still name-checked
-	setting.Egress.Webhook.Deny = []policy.Rule{mustRule(t, policy.RuleSpec{Domains: []string{"blocked.discordapp.com"}})}
-	req, err := http.NewRequest(http.MethodPost, "https://blocked.discordapp.com/hook", nil)
-	require.NoError(t, err)
-	_, err = NewWebhookPolicy().NewHTTPTransport().Proxy(req)
-	assert.ErrorIs(t, err, policy.ErrDenied)
+	// proxied targets are prechecked by the transport wrapper (policy.TestTransportRoundTrip),
+	// not by the selector, so NewHTTPTransport returns the wrapper
+	assert.IsType(t, &policy.Transport{}, NewWebhookPolicy().NewHTTPTransport())
 }
 
 func TestWebhookPolicyNeedsIPAllow(t *testing.T) {
@@ -138,6 +134,13 @@ func TestNewGitPolicy(t *testing.T) {
 	selected, err := gitPolicy.Proxy(&http.Request{URL: &url.URL{Scheme: "https", Host: "git.example.com"}})
 	require.NoError(t, err)
 	assert.Equal(t, "http://proxy.corp:1080", selected.String())
+
+	// local targets are dialed directly: through the operator proxy they would name the proxy's own host
+	for _, host := range []string{"localhost", "git.localhost.", "127.0.0.2", "::1", "::ffff:127.0.0.1", "0.0.0.0", "::"} {
+		selected, err := gitPolicy.Proxy(&http.Request{URL: &url.URL{Scheme: "https", Host: net.JoinHostPort(host, "443")}})
+		require.NoError(t, err, host)
+		assert.Nil(t, selected, host)
+	}
 
 	gitConfig["http.proxy"] = "http://user:secret@[::1"
 	_, err = NewGitPolicy()

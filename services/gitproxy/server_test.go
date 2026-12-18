@@ -146,7 +146,17 @@ func startSOCKS5(t *testing.T) string {
 			return
 		}
 		_, _ = conn.Write([]byte{1, 0})
-		_ = read(int(read(5)[4]) + 2)
+		// connect request: ver, cmd, rsv, atyp, address, port — the address form depends on atyp
+		head := read(4)
+		switch head[3] {
+		case 1: // IPv4
+			_ = read(4)
+		case 3: // domain name
+			_ = read(int(read(1)[0]))
+		case 4: // IPv6
+			_ = read(16)
+		}
+		_ = read(2) // port
 		_, _ = conn.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
 		_, _ = io.Copy(conn, br)
 	})
@@ -165,12 +175,7 @@ func TestUpstreamProxy(t *testing.T) {
 		assert.ErrorIs(t, err, errStop)
 	}
 	assert.Equal(t, []string{"github.com", "github.com:8443", "[2001:db8::1]"}, seen)
-
-	for _, host := range []string{"localhost", "git.localhost.", "127.0.0.2", "::1", "::ffff:127.0.0.1", "0.0.0.0", "::"} {
-		u, err := s.upstreamProxy(&http.Request{URL: &url.URL{Host: net.JoinHostPort(host, "80")}})
-		assert.NoError(t, err, host)
-		assert.Nil(t, u, host)
-	}
+	// the local-target bypass lives in the policy selector now, tested in egress.TestNewGitPolicy
 }
 
 func TestWriteUpstreamError(t *testing.T) {
@@ -225,7 +230,9 @@ func TestProxyCONNECT(t *testing.T) {
 
 func TestProxyCONNECTOperator(t *testing.T) {
 	t.Parallel()
-	const target = "git.example.com:443"
+	// a loopback literal keeps the precheck deterministic: viaProxy allows loopback,
+	// and IP literals need no DNS resolution
+	const target = "127.0.0.1:9443"
 
 	t.Run("HTTP", func(t *testing.T) {
 		t.Parallel()
@@ -352,6 +359,30 @@ func TestProxyCONNECTOperator(t *testing.T) {
 	})
 }
 
+func TestProxyCONNECTPrecheck(t *testing.T) {
+	t.Parallel()
+	echo := startEcho(t)
+	operatorHits := make(chan struct{}, 1)
+	operator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		operatorHits <- struct{}{}
+	}))
+	defer operator.Close()
+	opURL, err := url.Parse(operator.URL)
+	require.NoError(t, err)
+	// loopback is block-listed, so the precheck denies the CONNECT target before
+	// the operator proxy is ever contacted
+	p := policy.NewPolicy("test", policy.Lax,
+		policy.WithBlockRules(mustRules(policy.RuleSpec{CIDRs: []string{"loopback"}}), ""),
+		policy.WithProxy(http.ProxyURL(opURL)))
+	rec := serve(newServer(p, testAuth, nil), http.MethodConnect, echo, testAuth)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	select {
+	case <-operatorHits:
+		t.Fatal("the operator must not be contacted for a denied target")
+	default:
+	}
+}
+
 func TestProxyHTTP(t *testing.T) {
 	t.Parallel()
 
@@ -399,8 +430,8 @@ func TestProxyHTTP(t *testing.T) {
 		opURL, err := url.Parse(operator.URL)
 		require.NoError(t, err)
 
-		rec := serve(newServer(viaProxy(opURL), "", nil), http.MethodGet, "http://git.example.com/repo.git", "")
-		assert.Equal(t, "http://git.example.com/repo.git", rec.Body.String())
+		rec := serve(newServer(viaProxy(opURL), "", nil), http.MethodGet, "http://127.0.0.1:9443/repo.git", "")
+		assert.Equal(t, "http://127.0.0.1:9443/repo.git", rec.Body.String())
 	})
 
 	t.Run("Denied", func(t *testing.T) {

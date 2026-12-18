@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -30,7 +31,24 @@ func NewGitPolicy() (*policy.Policy, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newMigrationPolicy(selectProxy), nil
+	// local targets are dialed directly: through an operator proxy they would name the proxy's own host
+	return newMigrationPolicy(func(req *http.Request) (*url.URL, error) {
+		if isLocalHost(req.URL.Hostname()) {
+			return nil, nil //nolint:nilnil // a nil URL selects a direct connection, per the http.Transport.Proxy contract
+		}
+		return selectProxy(req)
+	}), nil
+}
+
+// isLocalHost reports whether host names the local machine: loopback names and
+// addresses, which an operator proxy would resolve as its own host
+func isLocalHost(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && (ip.Unmap().IsLoopback() || ip.IsUnspecified())
 }
 
 // gitProxySelector picks proxies like git did: [git.config] http.proxy, else a [proxy] PROXY_URL, else the environment incl. ALL_PROXY
@@ -85,16 +103,10 @@ func newMigrationPolicy(selectProxy func(*http.Request) (*url.URL, error)) *poli
 
 func NewWebhookPolicy() *policy.Policy {
 	hook := setting.Egress.Webhook
-	opts := []policy.Option{
+	return policy.NewPolicy("webhook", hook.Mode,
 		policy.WithAllowRules(hook.Allow, "egress.scopes.webhook"),
 		policy.WithBlockRules(hook.Deny, "egress.scopes.webhook"),
-		policy.WithProxy(proxy.WebHookProxy()),
-	}
-	if webhookProxy := setting.Webhook.ProxyURLFixed; webhookProxy != nil {
-		// the webhook proxy resolves the target itself, so only its name can be checked
-		opts = append(opts, policy.WithProxyTargetCheck(webhookProxy))
-	}
-	return policy.NewPolicy("webhook", hook.Mode, opts...)
+		policy.WithProxy(proxy.WebHookProxy()))
 }
 
 func NewSecurityPolicy(usage string) *policy.Policy {
