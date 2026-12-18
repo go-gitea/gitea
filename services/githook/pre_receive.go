@@ -24,8 +24,8 @@ import (
 	pull_service "gitea.dev/services/pull"
 )
 
-// PreReceiveOptions are the pushed refs and the pusher with its loaded permission
-type PreReceiveOptions struct {
+// ReceiveOptions are the pushed refs and the pusher with its loaded permission, for the pre-receive and post-receive hooks
+type ReceiveOptions struct {
 	private.HookOptions
 
 	Repo       *repo_model.Repository
@@ -36,7 +36,7 @@ type PreReceiveOptions struct {
 
 type preReceiveContext struct {
 	context.Context
-	*PreReceiveOptions
+	*ReceiveOptions
 	env []string
 
 	// this context should only contain shared variables, mutable variables like "current branch name" shouldn't be put here
@@ -84,11 +84,11 @@ func CheckCanCreatePullRequest(doer *user_model.User, perm access_model.Permissi
 }
 
 // PreReceive checks whether the pushed refs are acceptable
-func PreReceive(ctx context.Context, opts *PreReceiveOptions) error {
+func PreReceive(ctx context.Context, opts *ReceiveOptions) error {
 	ourCtx := &preReceiveContext{
-		Context:           ctx,
-		PreReceiveOptions: opts,
-		env:               generateGitEnv(&opts.HookOptions), // Generate git environment for checking commits
+		Context:        ctx,
+		ReceiveOptions: opts,
+		env:            generateGitEnv(&opts.HookOptions), // Generate git environment for checking commits
 	}
 
 	// Iterate across the provided old commit IDs

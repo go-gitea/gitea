@@ -49,8 +49,8 @@ func newTestPreReceiveContext(t *testing.T, repo *repo_model.Repository, doer *u
 	permission, err := access_model.GetDoerRepoPermission(t.Context(), repo, doer)
 	require.NoError(t, err)
 	return &preReceiveContext{
-		Context:           t.Context(),
-		PreReceiveOptions: &PreReceiveOptions{HookOptions: opts, Repo: repo, GitRepo: gitRepo, Doer: doer, Permission: permission},
+		Context:        t.Context(),
+		ReceiveOptions: &ReceiveOptions{HookOptions: opts, Repo: repo, GitRepo: gitRepo, Doer: doer, Permission: permission},
 	}
 }
 
@@ -83,7 +83,7 @@ func testPreReceiveQueuedMergeProtectsFiles(t *testing.T) {
 	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
 	permission, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
 	require.NoError(t, err)
-	err = PreReceive(ctx, &PreReceiveOptions{
+	err = PreReceive(ctx, &ReceiveOptions{
 		HookOptions: private.HookOptions{
 			UserID: repo.OwnerID, PullRequestID: pr.ID, RefFullNames: []git.RefName{git.RefNameFromBranch(pr.BaseBranch)},
 			OldCommitIDs: []string{baseSHA}, NewCommitIDs: []string{groupSHA},
