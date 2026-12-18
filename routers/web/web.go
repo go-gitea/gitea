@@ -160,7 +160,9 @@ func newWebAuthMiddleware() *AuthMiddleware {
 		ar, err := common.AuthShared(ctx.Base, ctx.Session, group)
 		if err != nil {
 			log.Error("Failed to verify user: %v", err)
-			ctx.HTTPError(http.StatusUnauthorized, "Failed to authenticate user")
+			if !ctx.Written() { // SSPI renders its own sign-in page
+				ctx.HTTPError(http.StatusUnauthorized, "Failed to authenticate user")
+			}
 			return
 		}
 		ctx.Doer = ar.Doer
