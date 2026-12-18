@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 
 	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/json"
@@ -31,9 +32,17 @@ type (
 	}
 )
 
+// PackagistHookURL returns the URL a Packagist webhook sends its updates to
+func PackagistHookURL(username, apiToken string) string {
+	return fmt.Sprintf("https://packagist.org/api/update-package?username=%s&apiToken=%s", url.QueryEscape(username), url.QueryEscape(apiToken))
+}
+
 // GetPackagistHook returns packagist metadata
 func GetPackagistHook(w *webhook_model.Webhook) *PackagistMeta {
 	s := &PackagistMeta{}
+	if w.Meta == "" { // hooks created through the API used to have no meta
+		return s
+	}
 	if err := json.Unmarshal([]byte(w.Meta), s); err != nil {
 		log.Error("webhook.GetPackagistHook(%d): %v", w.ID, err)
 	}

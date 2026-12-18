@@ -4,7 +4,9 @@
 package utils
 
 import (
+	"cmp"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -127,7 +129,8 @@ func checkCreateHookOption(ctx *context.APIContext, form *api.CreateHookOption) 
 		ctx.APIError(http.StatusUnprocessableEntity, "Invalid hook type: "+form.Type)
 		return false
 	}
-	for _, name := range []string{"url", "content_type"} {
+	_, derivedURL := derivedURLHookKeys[form.Type]
+	for _, name := range util.Iif(derivedURL, []string{"content_type"}, []string{"url", "content_type"}) {
 		if _, ok := form.Config[name]; !ok {
 			ctx.APIError(http.StatusUnprocessableEntity, "Missing config option: "+name)
 			return false
@@ -137,11 +140,67 @@ func checkCreateHookOption(ctx *context.APIContext, form *api.CreateHookOption) 
 		ctx.APIError(http.StatusUnprocessableEntity, "Invalid content type")
 		return false
 	}
-	if !validation.IsValidURL(form.Config["url"]) {
+	if !derivedURL && !validation.IsValidURL(form.Config["url"]) {
 		ctx.APIError(http.StatusUnprocessableEntity, "Invalid url")
 		return false
 	}
 	return true
+}
+
+// derivedURLHookKeys are the config keys of the hook types whose url is built from them, like the web form does
+var derivedURLHookKeys = map[string][]string{
+	webhook_module.MATRIX:    {"homeserver_url", "room_id", "message_type"},
+	webhook_module.PACKAGIST: {"username", "api_token", "package_url"},
+}
+
+// applyDerivedURLHookConfig updates the meta and method of a Matrix or Packagist hook from config and returns its url
+func applyDerivedURLHookConfig(w *webhook.Webhook, config map[string]string) (string, error) {
+	var hookURL string
+	var meta any
+	switch w.Type {
+	case webhook_module.MATRIX:
+		m := webhook_service.GetMatrixHook(w)
+		m.HomeserverURL = cmp.Or(config["homeserver_url"], m.HomeserverURL)
+		m.Room = cmp.Or(config["room_id"], m.Room)
+		if name := config["message_type"]; name != "" {
+			if m.MessageType = webhook_service.MatrixMessageType(name); m.MessageType == 0 {
+				return "", util.ErrorWrap(util.ErrUnprocessableContent, "Invalid message_type")
+			}
+		}
+		m.MessageType = cmp.Or(m.MessageType, 1) // m.notice, preselected in the web form
+		switch {
+		case m.HomeserverURL == "":
+			return "", util.ErrorWrap(util.ErrUnprocessableContent, "Missing config option: homeserver_url")
+		case m.Room == "":
+			return "", util.ErrorWrap(util.ErrUnprocessableContent, "Missing config option: room_id")
+		case !validation.IsValidURL(m.HomeserverURL):
+			return "", util.ErrorWrap(util.ErrUnprocessableContent, "Invalid homeserver_url")
+		}
+		hookURL, meta = webhook_service.MatrixHookURL(m.HomeserverURL, m.Room), m
+		w.HTTPMethod = http.MethodPut
+	case webhook_module.PACKAGIST:
+		p := webhook_service.GetPackagistHook(w)
+		p.Username = cmp.Or(config["username"], p.Username)
+		p.APIToken = cmp.Or(config["api_token"], p.APIToken)
+		p.PackageURL = cmp.Or(config["package_url"], p.PackageURL)
+		switch {
+		case p.Username == "":
+			return "", util.ErrorWrap(util.ErrUnprocessableContent, "Missing config option: username")
+		case p.APIToken == "":
+			return "", util.ErrorWrap(util.ErrUnprocessableContent, "Missing config option: api_token")
+		case p.PackageURL == "":
+			return "", util.ErrorWrap(util.ErrUnprocessableContent, "Missing config option: package_url")
+		case !validation.IsValidURL(p.PackageURL):
+			return "", util.ErrorWrap(util.ErrUnprocessableContent, "Invalid package_url")
+		}
+		hookURL, meta = webhook_service.PackagistHookURL(p.Username, p.APIToken), p
+	}
+	metaJSON, err := json.Marshal(meta)
+	if err != nil {
+		return "", err
+	}
+	w.Meta = string(metaJSON)
+	return hookURL, nil
 }
 
 // AddSystemHook add a system hook
@@ -306,6 +365,23 @@ func addHook(ctx *context.APIContext, form *api.CreateHookOption, ownerID, repoI
 		}
 		w.Meta = string(meta)
 	}
+	if w.Type == webhook_module.DISCORD {
+		meta, err := json.Marshal(&webhook_service.DiscordMeta{
+			Username: form.Config["username"],
+			IconURL:  form.Config["icon_url"],
+		})
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return nil, false
+		}
+		w.Meta = string(meta)
+	}
+	if _, ok := derivedURLHookKeys[w.Type]; ok {
+		if w.URL, err = applyDerivedURLHookConfig(w, form.Config); err != nil {
+			ctx.APIErrorAuto(err)
+			return nil, false
+		}
+	}
 
 	if err := w.UpdateEvent(); err != nil {
 		ctx.APIErrorInternal(err)
@@ -388,7 +464,18 @@ func EditRepoHook(ctx *context.APIContext, form *api.EditHookOption, hookID int6
 // to `ctx` accordingly and return the error. Return whether successful
 func editHook(ctx *context.APIContext, form *api.EditHookOption, w *webhook.Webhook) bool {
 	if form.Config != nil {
-		if url, ok := form.Config["url"]; ok {
+		url, ok := form.Config["url"]
+		if keys, derivedURL := derivedURLHookKeys[w.Type]; derivedURL {
+			ok = slices.ContainsFunc(keys, func(key string) bool { return form.Config[key] != "" })
+			if ok {
+				var err error
+				if url, err = applyDerivedURLHookConfig(w, form.Config); err != nil {
+					ctx.APIErrorAuto(err)
+					return false
+				}
+			}
+		}
+		if ok {
 			if !validation.IsValidURL(url) {
 				ctx.APIError(http.StatusUnprocessableEntity, "Invalid url")
 				return false
@@ -420,6 +507,21 @@ func editHook(ctx *context.APIContext, form *api.EditHookOption, w *webhook.Webh
 				}
 				w.Meta = string(meta)
 			}
+		}
+		if w.Type == webhook_module.DISCORD {
+			meta := webhook_service.GetDiscordHook(w)
+			if username, ok := form.Config["username"]; ok {
+				meta.Username = username
+			}
+			if iconURL, ok := form.Config["icon_url"]; ok {
+				meta.IconURL = iconURL
+			}
+			m, err := json.Marshal(meta)
+			if err != nil {
+				ctx.APIErrorInternal(err)
+				return false
+			}
+			w.Meta = string(m)
 		}
 	}
 

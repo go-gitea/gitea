@@ -480,6 +480,22 @@ func ToHook(repoLink string, w *webhook_model.Webhook) (*api.Hook, error) {
 		config["icon_url"] = s.IconURL
 		config["color"] = s.Color
 	}
+	if w.Type == webhook_module.DISCORD {
+		d := GetDiscordHook(w)
+		config["username"] = d.Username
+		config["icon_url"] = d.IconURL
+	}
+	if w.Type == webhook_module.MATRIX {
+		m := GetMatrixHook(w)
+		config["homeserver_url"] = m.HomeserverURL
+		config["room_id"] = m.Room
+		config["message_type"] = messageTypeText[m.MessageType]
+	}
+	if w.Type == webhook_module.PACKAGIST {
+		p := GetPackagistHook(w)
+		config["username"] = p.Username
+		config["package_url"] = p.PackageURL
+	}
 
 	return &api.Hook{
 		ID:     w.ID,

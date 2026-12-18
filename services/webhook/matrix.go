@@ -75,9 +75,36 @@ var messageTypeText = map[int]string{
 	2: "m.text",
 }
 
+// MatrixMessageType returns the stored message type of a Matrix msgtype name, 0 if unknown
+func MatrixMessageType(name string) int {
+	for messageType, text := range messageTypeText {
+		if text == name {
+			return messageType
+		}
+	}
+	return 0
+}
+
+func matrixRoomIDEncode(roomID string) string {
+	// See https://spec.matrix.org/latest/appendices/#room-ids
+	// Some (unrelated) demo links: https://spec.matrix.org/latest/appendices/#matrixto-navigation
+	// API spec: https://spec.matrix.org/v1.18/client-server-api/#sending-events-to-a-room
+	// Some of their examples show links like: "PUT /rooms/!roomid:domain/state/m.example.event"
+	return strings.NewReplacer("%21", "!", "%3A", ":").Replace(url.PathEscape(roomID))
+}
+
+// MatrixHookURL returns the URL a Matrix webhook sends its messages to
+func MatrixHookURL(homeserverURL, roomID string) string {
+	// TODO: need to migrate to the latest (v3) API: https://spec.matrix.org/v1.18/client-server-api/
+	return fmt.Sprintf("%s/_matrix/client/r0/rooms/%s/send/m.room.message", homeserverURL, matrixRoomIDEncode(roomID))
+}
+
 // GetMatrixHook returns Matrix metadata
 func GetMatrixHook(w *webhook_model.Webhook) *MatrixMeta {
 	s := &MatrixMeta{}
+	if w.Meta == "" { // hooks created through the API used to have no meta
+		return s
+	}
 	if err := json.Unmarshal([]byte(w.Meta), s); err != nil {
 		log.Error("webhook.GetMatrixHook(%d): %v", w.ID, err)
 	}

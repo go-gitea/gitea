@@ -11,6 +11,7 @@ import (
 	"gitea.dev/models/unittest"
 	"gitea.dev/models/webhook"
 	"gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	webhook_module "gitea.dev/modules/webhook"
 	"gitea.dev/services/contexttest"
 
@@ -48,6 +49,14 @@ func TestTestHookValidation(t *testing.T) {
 	}
 }
 
+func TestApplyDerivedURLHookConfig(t *testing.T) {
+	_, err := applyDerivedURLHookConfig(&webhook.Webhook{Type: webhook_module.MATRIX}, map[string]string{"homeserver_url": "https://matrix.example.com"})
+	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
+	assert.EqualError(t, err, "Missing config option: room_id")
+	_, err = applyDerivedURLHookConfig(&webhook.Webhook{Type: webhook_module.PACKAGIST}, map[string]string{"username": "u", "api_token": "t"})
+	assert.EqualError(t, err, "Missing config option: package_url")
+}
+
 func TestEditHook(t *testing.T) {
 	unittest.PrepareTestEnv(t)
 
@@ -82,6 +91,18 @@ func TestEditHook(t *testing.T) {
 		header, err := updated.HeaderAuthorization()
 		require.NoError(t, err)
 		assert.Equal(t, "Bearer secret", header)
+	})
+
+	t.Run("KeepsHookWithoutMeta", func(t *testing.T) {
+		legacy := &webhook.Webhook{RepoID: 1, Type: webhook_module.PACKAGIST, URL: "https://example.com/webhook", ContentType: webhook.ContentTypeJSON, IsActive: true, HookEvent: &webhook_module.HookEvent{}}
+		require.NoError(t, legacy.UpdateEvent())
+		require.NoError(t, db.Insert(t.Context(), legacy))
+		ctx, _ := contexttest.MockAPIContext(t, "user2/repo1/hooks")
+		assert.True(t, editHook(ctx, &structs.EditHookOption{
+			Active: new(false),
+			Config: map[string]string{"url": legacy.URL, "username": "", "package_url": ""}, // tea sends back the config it read
+		}, legacy))
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &webhook.Webhook{ID: legacy.ID}).IsActive)
 	})
 
 	t.Run("NewURLClearsAuthorizationHeader", func(t *testing.T) {

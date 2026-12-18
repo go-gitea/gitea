@@ -4539,7 +4539,8 @@
               "telegram",
               "feishu",
               "wechatwork",
-              "packagist"
+              "packagist",
+              "matrix"
             ],
             "type": "string",
             "x-go-name": "Type"
@@ -4556,7 +4557,7 @@
         "additionalProperties": {
           "type": "string"
         },
-        "description": "CreateHookOptionConfig has all config options in it\nrequired are \"content_type\" and \"url\" Required",
+        "description": "CreateHookOptionConfig has all config options in it\nrequired are \"content_type\" and \"url\"; instead of \"url\", matrix takes \"homeserver_url\", \"room_id\" and optionally \"message_type\", and packagist takes \"username\", \"api_token\" and \"package_url\"",
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
