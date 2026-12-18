@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -121,6 +122,9 @@ func TestPullMergeQueue(t *testing.T) {
 	flushMergeQueue(t)
 
 	entry := unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{PullID: pr.ID})
+	assert.True(t, DecodeJSON(t, mergeQueueAPI(t, "GET", "/issues/3", nil, http.StatusOK), &api.Issue{}).PullRequest.InMergeQueue)
+	pulls := NewHTMLParser(t, MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls"), http.StatusOK).Body)
+	assert.Equal(t, 1, pulls.Find("#issue-list .octicon-git-merge-queue").Length())
 	seedMergeQueueGroup(t, repo, entry, pr.Index, baseSHA)
 	require.NoError(t, pull_model.UpdateMergeQueueEntry(ctx, entry))
 	setMergeQueueStatus(t, entry.GroupHeadSHA, commitstatus.CommitStatusSuccess)
@@ -129,8 +133,22 @@ func TestPullMergeQueue(t *testing.T) {
 	merged, err := git.GetBranchCommitID(ctx, repo, pr.BaseBranch)
 	require.NoError(t, err)
 	assert.Equal(t, entry.GroupHeadSHA, merged)
-	unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID, HasMerged: true})
+	mergedPR := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID, HasMerged: true})
 	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueEntry{PullID: pr.ID})
+
+	for commentType, ago := range map[issues_model.CommentType]timeutil.TimeStamp{issues_model.CommentTypePRAddedToMergeQueue: 90, issues_model.CommentTypePRRemovedFromMergeQueue: 200} {
+		_, err = db.GetEngine(ctx).Where("issue_id = ? AND type = ?", pr.IssueID, commentType).
+			Cols("created_unix").NoAutoTime().Update(&issues_model.Comment{CreatedUnix: mergedPR.MergedUnix - ago})
+		require.NoError(t, err)
+	}
+	queueStats := func() string {
+		page := NewHTMLParser(t, MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/queue/master"), http.StatusOK).Body)
+		return strings.Join(strings.Fields(page.Find(".flex-container").Text()), " ")
+	}
+	assert.Contains(t, queueStats(), "Estimated time to merge 1m 30s 30 day merge count 1")
+	_, err = db.GetEngine(ctx).NoAutoTime().Insert(&issues_model.Comment{Type: issues_model.CommentTypePRRemovedFromMergeQueue, IssueID: pr.IssueID, CreatedUnix: mergedPR.MergedUnix - 30})
+	require.NoError(t, err)
+	assert.Contains(t, queueStats(), "30 day merge count 0")
 }
 
 func TestPullMergeQueueInvalidationAndBranchProtection(t *testing.T) {

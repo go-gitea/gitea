@@ -3,7 +3,6 @@
 <div id="issue-list" class="flex-divided-list items-with-main">
 	{{$approvalCounts := $root.ApprovalCounts}}
 	{{range $issue := $root.Issues}}
-		{{$queued := and $issue.IsPull $root.QueuedPulls ($root.QueuedPulls.Contains $issue.PullRequest.ID)}}
 		<div class="item">
 
 			<div class="item-leading">
@@ -12,7 +11,7 @@
 					{{if $root.CanWriteIssuesOrPulls}}
 						<input type="checkbox" autocomplete="off" class="issue-checkbox tw-mr-[14px]" data-issue-id="{{$issue.ID}}" aria-label="{{ctx.Locale.Tr "repo.issues.action_check"}}: {{$issue.Title}}">
 					{{end}}
-					{{if $queued}}<span data-tooltip-content="{{ctx.Locale.Tr "repo.pulls.merge_queue.state.queued"}}">{{svg "octicon-git-merge-queue" 16 "tw-text-yellow"}}</span>{{else}}{{template "shared/issueicon" $issue}}{{end}}
+					{{template "shared/issueicon" (dict "Issue" $issue)}}
 				</div>
 			</div>
 
@@ -38,7 +37,7 @@
 					</div>
 					{{end}}
 				</div>
-				<div class="item-body tw-gap-2">
+				<div class="item-body">
 					<a class="index flex-text-inline" href="{{if $issue.Link}}{{$issue.Link}}{{else}}{{$root.Link}}/{{$issue.Index}}{{end}}">
 						{{if eq $listType "dashboard"}}
 							{{$issue.Repo.FullName}}#{{$issue.Index}}
@@ -57,8 +56,8 @@
 						{{ctx.Locale.Tr $issue.GetLastEventLabelFake $timeStr $issue.Poster.GetDisplayName}}
 					{{end}}
 					</div>
-					{{if $queued}}
-						<a class="flex-text-inline muted" href="{{$issue.PullRequest.BaseRepo.Link}}/queue/{{PathEscapeSegments $issue.PullRequest.BaseBranch}}" aria-label="{{ctx.Locale.Tr "repo.pulls.merge_queue.view_queued"}}">{{svg "octicon-git-merge-queue" 14}}{{ctx.Locale.Tr "repo.pulls.merge_queue.state.queued"}}</a>
+					{{if and $issue.PullRequest ($issue.PullRequest.InMergeQueue ctx)}}
+						<a class="muted" href="{{$issue.PullRequest.BaseRepo.Link}}/queue/{{PathEscapeSegments $issue.PullRequest.BaseBranch}}" aria-label="{{ctx.Locale.Tr "repo.pulls.merge_queue.view_queued"}}">{{ctx.Locale.Tr "repo.pulls.merge_queue.state.queued"}}</a>
 					{{end}}
 
 					{{if $issue.IsPull}}

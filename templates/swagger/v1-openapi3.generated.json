@@ -9834,6 +9834,10 @@
             "type": "string",
             "x-go-name": "HTMLURL"
           },
+          "in_merge_queue": {
+            "type": "boolean",
+            "x-go-name": "InMergeQueue"
+          },
           "merged": {
             "type": "boolean",
             "x-go-name": "HasMerged"

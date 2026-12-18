@@ -154,11 +154,13 @@ func CountMergeQueueEntries(ctx context.Context, repoID int64) (map[string]int, 
 }
 
 func GetQueuedPullIDs(ctx context.Context, pullIDs []int64) (container.Set[int64], error) {
-	if len(pullIDs) == 0 {
-		return container.Set[int64]{}, nil
-	}
-	ids, err := db.FindIDs(ctx, MergeQueueEntry{}.TableName(), "pull_id", builder.In("pull_id", pullIDs))
-	return container.SetOf(ids...), err
+	queued := container.Set[int64]{}
+	return queued, db.QueryAndProcessByChunk(pullIDs, func(chunk []int64) ([]int64, error) {
+		return db.FindIDs(ctx, MergeQueueEntry{}.TableName(), "pull_id", builder.In("pull_id", chunk))
+	}, func(id int64) error {
+		queued.Add(id)
+		return nil
+	})
 }
 
 func HasMergeQueueEntries(ctx context.Context, repoID int64, baseBranch string) (bool, error) {
