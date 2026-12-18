@@ -29686,7 +29686,7 @@
           "x-go-name": "ContentVersion"
         },
         "due_date": {
-          "description": "Deadline is the updated due date for the issue, use null or empty string to remove the deadline",
+          "description": "Deadline is the updated due date for the issue, use an empty string or unset_due_date to remove the deadline",
           "type": "string",
           "format": "date-time",
           "x-go-name": "Deadline"
@@ -29943,7 +29943,7 @@
           "x-go-name": "ContentVersion"
         },
         "due_date": {
-          "description": "Deadline is the updated due date for the pull request, use null or empty string to remove the deadline",
+          "description": "Deadline is the updated due date for the pull request, use an empty string or unset_due_date to remove the deadline",
           "type": "string",
           "format": "date-time",
           "x-go-name": "Deadline"

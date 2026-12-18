@@ -118,10 +118,10 @@ type EditIssueOption struct {
 	// list of project ids to set (replaces existing projects)
 	Projects *[]int64 `json:"projects"`
 	State    *string  `json:"state"`
-	// Deadline is the updated due date for the issue, use null or empty string to remove the deadline
+	// Deadline is the updated due date for the issue, use an empty string or unset_due_date to remove the deadline
 	// swagger:strfmt date-time
-	Deadline       optional.Option[*string] `json:"due_date,omitzero"`
-	RemoveDeadline *bool                    `json:"unset_due_date"`
+	Deadline       *string `json:"due_date,omitempty"`
+	RemoveDeadline *bool   `json:"unset_due_date"`
 	// The current version of the issue content to detect conflicts during editing
 	ContentVersion *int `json:"content_version"`
 }

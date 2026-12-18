@@ -183,9 +183,9 @@ type EditPullRequestOption struct {
 	Labels []int64 `json:"labels"`
 	// The new state for the pull request
 	State *string `json:"state"`
-	// Deadline is the updated due date for the pull request, use null or empty string to remove the deadline
+	// Deadline is the updated due date for the pull request, use an empty string or unset_due_date to remove the deadline
 	// swagger:strfmt date-time
-	Deadline optional.Option[*string] `json:"due_date,omitzero"`
+	Deadline *string `json:"due_date,omitempty"`
 	// Whether to remove the current deadline
 	RemoveDeadline *bool `json:"unset_due_date"`
 	// Whether to allow maintainer edits

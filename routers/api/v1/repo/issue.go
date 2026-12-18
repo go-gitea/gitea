@@ -850,9 +850,9 @@ func DeleteIssue(ctx *context.APIContext) {
 	ctx.Status(http.StatusNoContent)
 }
 
-func editIssueDeadline(ctx *context.APIContext, issue *issues_model.Issue, deadline optional.Option[*string], removeDeadline *bool) bool {
+func editIssueDeadline(ctx *context.APIContext, issue *issues_model.Issue, deadline *string, removeDeadline *bool) bool {
 	newDeadlineUnix := issue.DeadlineUnix
-	changed, err := common.ApplyAPIDeadlineTimestamp(&newDeadlineUnix, deadline, removeDeadline)
+	changed, err := common.ApplyAPIDeadlineTimestamp(&newDeadlineUnix, optional.FromNonDefault(deadline), removeDeadline) // null keeps the deadline, the Go SDK sends it for every unset one
 	if err != nil {
 		ctx.APIErrorAuto(err)
 		return false
