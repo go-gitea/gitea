@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -165,9 +166,11 @@ func testRenamedRepo(t *testing.T, u *url.URL) {
 
 func testGitArchiveRemote(t *testing.T, u *url.URL) {
 	u = u.JoinPath("user27/repo49.git")
-	t.Run("Fetch HEAD archive", doGitRemoteArchive(u.String(), "HEAD"))
-	t.Run("Fetch HEAD archive subpath", doGitRemoteArchive(u.String(), "HEAD", "test"))
-	t.Run("list compression options", doGitRemoteArchive(u.String(), "--list"))
+	t.Run("Fetch HEAD archive", doGitRemoteArchive(u.String(), assertTarArchive, "HEAD"))
+	t.Run("Fetch HEAD archive subpath", doGitRemoteArchive(u.String(), assertTarArchive, "HEAD", "test"))
+	t.Run("list compression options", doGitRemoteArchive(u.String(), func(t *testing.T, formats string) {
+		assert.Contains(t, strings.Fields(formats), "tar")
+	}, "--list"))
 }
 
 // testGitSmartHTTPPrivateRepoAnonymousAccess tests that a private repo with
