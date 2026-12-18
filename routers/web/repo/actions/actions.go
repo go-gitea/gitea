@@ -100,7 +100,7 @@ func List(ctx *context.Context) {
 		return
 	}
 
-	data := prepareWorkflowList(ctx, ctx.FormString("workflow"))
+	data := prepareWorkflowList(ctx)
 	if data.partialRefresh {
 		workflows, err := loadRunListWorkflows(ctx, commit)
 		if err != nil {
@@ -659,7 +659,7 @@ func (data *actionRunListData) fillWorkflowNames(workflowNames map[string]string
 	return true
 }
 
-func prepareWorkflowList(ctx *context.Context, curWorkflowID string) *actionRunListData {
+func prepareWorkflowList(ctx *context.Context) *actionRunListData {
 	data := &actionRunListData{}
 	data.actorID = ctx.FormInt64("actor")
 	data.status = actions_model.Status(ctx.FormInt("status"))
@@ -670,7 +670,7 @@ func prepareWorkflowList(ctx *context.Context, curWorkflowID string) *actionRunL
 	data.partialRefresh = ctx.Req.Form.Has("run_ids")
 
 	data.IsFiltered = data.actorID > 0 || data.status != actions_model.StatusUnknown || data.branch != ""
-	data.CurWorkflow = curWorkflowID
+	data.CurWorkflow = data.workflowID
 	data.CanWriteRepoUnitActions = ctx.Repo.Permission.CanWrite(unit.TypeActions)
 	return data
 }
