@@ -2,6 +2,6 @@
 	<label>{{ctx.Locale.Tr "repo.migrate.clone_address"}}</label>
 	<input name="clone_addr" autofocus required>
 	<span class="help">
-		{{ctx.Locale.Tr "repo.migrate.clone_address_desc"}}
+		{{ctx.Locale.Tr (Iif $.AllowSSH "repo.migrate.clone_address_ssh_desc" "repo.migrate.clone_address_desc")}}
 	</span>
 </div>

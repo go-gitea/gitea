@@ -97,13 +97,19 @@ func Migrate(ctx *context.APIContext) {
 
 	remoteAddr, err := git.ParseRemoteAddr(form.CloneAddr, form.AuthUsername, form.AuthPassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowed(remoteAddr)
+		err = migrations.IsMigrateURLAllowedForService(remoteAddr, gitServiceType)
 	}
 	if err != nil {
 		handleRemoteAddrError(ctx, err)
 		return
 	}
 	originalURL, _ := util.SanitizeURL(remoteAddr)
+
+	useOwnerSSHKey, err := repo_service.UseOwnerSSHKey(ctx, ctx.Doer, repoOwner, remoteAddr)
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
 
 	if form.Mirror && setting.Mirror.DisableNewPull {
 		ctx.APIError(http.StatusForbidden, "the site administrator has disabled the creation of new pull mirrors")
@@ -136,6 +142,7 @@ func Migrate(ctx *context.APIContext) {
 		AuthUsername:   form.AuthUsername,
 		AuthPassword:   form.AuthPassword,
 		AuthToken:      form.AuthToken,
+		UseOwnerSSHKey: useOwnerSSHKey,
 		Wiki:           form.Wiki,
 		Issues:         form.Issues,
 		Milestones:     form.Milestones,
@@ -248,7 +255,9 @@ func handleRemoteAddrError(ctx *context.APIContext, err error) {
 	if addrErr, ok := err.(*git.ErrInvalidCloneAddr); ok {
 		switch {
 		case addrErr.IsProtocolInvalid:
-			ctx.APIError(http.StatusUnprocessableEntity, "The provided URL protocol is not allowed, local paths are not supported.")
+			ctx.APIError(http.StatusUnprocessableEntity, "The provided URL protocol is not supported for this service, local paths are not supported.")
+		case addrErr.IsAuthNotSupported:
+			ctx.APIError(http.StatusUnprocessableEntity, "Username and password are not supported for SSH addresses, authentication uses the managed SSH key.")
 		case addrErr.IsURLError:
 			ctx.APIError(http.StatusUnprocessableEntity, "The provided URL is invalid.")
 		case addrErr.IsPermissionDenied:

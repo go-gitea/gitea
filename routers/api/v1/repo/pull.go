@@ -819,6 +819,7 @@ func IsPullRequestMerged(ctx *context.APIContext) {
 
 	if pr.HasMerged {
 		ctx.Status(http.StatusNoContent)
+		return
 	}
 	ctx.APIErrorNotFound()
 }

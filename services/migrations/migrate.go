@@ -6,6 +6,7 @@ package migrations
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -17,10 +18,12 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/egress"
 	"gitea.dev/modules/git"
+	giturl "gitea.dev/modules/git/url"
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 )
 
@@ -34,10 +37,24 @@ func RegisterDownloaderFactory(factory base.DownloaderFactory) {
 	factories = append(factories, factory)
 }
 
+// IsMigrateURLAllowedForService checks the URL like IsMigrateURLAllowed, and additionally rejects SSH
+// unless it is a plain git migration, because other services are accessed by their remote API.
+func IsMigrateURLAllowedForService(remoteURL string, serviceType structs.GitServiceType) error {
+	if serviceType != structs.PlainGitService {
+		if u, err := giturl.ParseGitURL(remoteURL); err == nil && u.Scheme == "ssh" {
+			return &git.ErrInvalidCloneAddr{Host: remoteURL, IsProtocolInvalid: true}
+		}
+	}
+	return IsMigrateURLAllowed(remoteURL)
+}
+
 // IsMigrateURLAllowed checks if an URL is allowed to be migrated from
 func IsMigrateURLAllowed(remoteURL string) error {
-	// Only HTTP/HTTPS/Git URLs are allowed, local paths are not supported.
+	// Remote address can be HTTP/HTTPS/Git/SSH URL or SCP syntax, local paths are not supported.
 	u, err := url.Parse(remoteURL)
+	if gitURL, gitErr := giturl.ParseGitURL(remoteURL); gitErr == nil && gitURL.Scheme == "ssh" {
+		u, err = gitURL.URL, nil // url.Parse rejects SCP syntax
+	}
 	if err != nil {
 		return &git.ErrInvalidCloneAddr{IsURLError: true, Host: remoteURL}
 	}
@@ -50,7 +67,7 @@ func IsMigrateURLAllowed(remoteURL string) error {
 		return &git.ErrInvalidCloneAddr{Host: u.Host, IsURLError: true}
 	}
 
-	if u.Opaque != "" || u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "git" {
+	if u.Opaque != "" || u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "git" && u.Scheme != "ssh" {
 		return &git.ErrInvalidCloneAddr{Host: u.Host, IsProtocolInvalid: true, IsPermissionDenied: true, IsURLError: true}
 	}
 
@@ -66,9 +83,6 @@ func IsMigrateURLAllowed(remoteURL string) error {
 }
 
 func IsLFSEndpointAllowed(endpoint string) error {
-	if lfs.IsLocalEndpoint(endpoint) {
-		return &git.ErrInvalidCloneAddr{Host: "<LOCAL_FILESYSTEM>", IsProtocolInvalid: true}
-	}
 	ep := lfs.DetermineEndpoint("", endpoint)
 	if ep == nil {
 		return util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "repo.migrate.invalid_lfs_endpoint")
@@ -78,7 +92,7 @@ func IsLFSEndpointAllowed(endpoint string) error {
 
 // MigrateRepository migrate repository according MigrateOptions
 func MigrateRepository(ctx context.Context, doer *user_model.User, ownerName string, opts base.MigrateOptions, messenger base.Messenger) (*repo_model.Repository, error) {
-	err := IsMigrateURLAllowed(opts.CloneAddr)
+	err := IsMigrateURLAllowedForService(opts.CloneAddr, opts.GitServiceType)
 	if err != nil {
 		return nil, err
 	}
@@ -169,6 +183,14 @@ func migrateRepository(ctx context.Context, downloader base.Downloader, uploader
 		// Now the clone URL can be rewritten by the downloader so we must recheck
 		if err := IsMigrateURLAllowed(repo.CloneURL); err != nil {
 			return err
+		}
+
+		// Now we know all of these must parse
+		cloneURL, _ := giturl.ParseGitURL(repo.CloneURL)
+
+		// SECURITY: an SSH clone authenticates with a managed key, so it must be the address the doer chose it for
+		if cloneURL.Scheme == "ssh" && repo.CloneURL != opts.CloneAddr {
+			return errors.New("repo info has changed to an SSH address")
 		}
 
 		// We don't actually need to check the OriginalURL as it isn't used anywhere

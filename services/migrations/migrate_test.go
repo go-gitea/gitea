@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/git/gitcmd"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 
@@ -47,9 +48,11 @@ func TestIsAuthenticationError(t *testing.T) {
 
 func TestMigrateWhiteBlocklist(t *testing.T) {
 	defer test.MockVariableValue(&setting.Migrations.AllowedHostList, "")()
-	defer test.MockVariableValue(&setting.Migrations.BlockedHostList, "8.8.4.4")()
+	defer test.MockVariableValue(&setting.Migrations.BlockedHostList, "8.8.4.4, 8.8.8.8:22")()
 	assert.NoError(t, IsMigrateURLAllowed("https://8.8.8.8/go-gitea/gitea.git"))
 	assert.Error(t, IsMigrateURLAllowed("https://8.8.4.4/go-gitea/gitea.git"))
+	assert.Error(t, IsMigrateURLAllowed("git@8.8.8.8:go-gitea/gitea.git"))
+	assert.NoError(t, IsMigrateURLAllowed("ssh://git@8.8.8.8:2222/go-gitea/gitea.git"))
 	assert.Error(t, IsMigrateURLAllowed("https://[64:ff9b::a9fe:a9fe]/go-gitea/gitea.git"))
 	assert.Error(t, IsMigrateURLAllowed("https:/8.8.8.8/go-gitea/gitea.git"))
 	assert.Equal(t, &git.ErrInvalidCloneAddr{Host: "https://:443/repo.git", IsURLError: true},
@@ -57,6 +60,14 @@ func TestMigrateWhiteBlocklist(t *testing.T) {
 
 	for _, addr := range []string{"/tmp", "file:///tmp", "relative/path"} {
 		assert.ErrorAs(t, IsMigrateURLAllowed(addr), new(*git.ErrInvalidCloneAddr), addr)
+	}
+}
+
+func TestIsMigrateURLAllowedForService(t *testing.T) {
+	addr := "git@8.8.8.8:owner/repo.git"
+	assert.NoError(t, IsMigrateURLAllowedForService(addr, structs.PlainGitService))
+	for _, svc := range []structs.GitServiceType{structs.GithubService, structs.GiteaService, structs.GitlabService, structs.BitbucketServerService} {
+		assert.ErrorAs(t, IsMigrateURLAllowedForService(addr, svc), new(*git.ErrInvalidCloneAddr), "%d", svc)
 	}
 }
 

@@ -458,7 +458,9 @@ func prepareMigrationTasks() []*migration {
 		newMigration(379, "Move protected tag fields into one json column", v29.MoveTagProtectionConfigToJSON),
 		newMigration(380, "Rename the misspelled CRAN package property cran.rvserion", v29.RenameCranRVersionProperty),
 		newMigration(381, "Add group_id to action_runner_token", v29.AddGroupIDToActionRunnerToken),
-		newMigration(382, "Drop allow_import_local column from user", v29.DropUserAllowImportLocal),
+		newMigration(382, "Delete unused ActivityPub key pairs from user settings", v29.DeleteActivityPubKeyPairs),
+		newMigration(383, "Add use_owner_ssh_key column to mirror and push_mirror", v29.AddUseOwnerSSHKeyToMirrors),
+		newMigration(384, "Drop allow_import_local column from user", v29.DropUserAllowImportLocal),
 	}
 	return preparedMigrations
 }

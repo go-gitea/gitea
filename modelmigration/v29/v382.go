@@ -9,13 +9,7 @@ import (
 	"gitea.dev/modelmigration/base"
 )
 
-func DropUserAllowImportLocal(ctx context.Context, x base.EngineMigration) error {
-	exists, err := x.Dialect().IsColumnExist(x.DB(), ctx, "user", "allow_import_local")
-	if err != nil || !exists {
-		return err
-	}
-
-	return base.EngineTransaction(x, func(sess base.Session) error {
-		return base.DropTableColumns(sess, "user", "allow_import_local")
-	})
+func DeleteActivityPubKeyPairs(_ context.Context, x base.EngineMigration) error {
+	_, err := x.Exec("DELETE FROM user_setting WHERE setting_key IN (?, ?)", "activitypub.priv_pem", "activitypub.pub_pem")
+	return err
 }

@@ -4,11 +4,14 @@
 package migrations
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/uri"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -42,17 +45,17 @@ func TestRepositoryRestorer_GetReleases_LocalFileInclusion(t *testing.T) {
 
 	// the in-dump asset keeps a file:// URL pointing inside baseDir
 	assets := releases[0].Assets
-	assert.Equal(t, "file://"+filepath.Join(baseDir, "good.txt"), optional.FromPtr(assets[0].DownloadURL).Value())
-	assert.Equal(t, "file://"+filepath.Join(baseDir, "etc/passwd"), optional.FromPtr(assets[1].DownloadURL).Value())
+	assert.Equal(t, util.FilePathToURL(filepath.Join(baseDir, "good.txt")).String(), optional.FromPtr(assets[0].DownloadURL).Value())
+	assert.Equal(t, util.FilePathToURL(filepath.Join(baseDir, "etc/passwd")).String(), optional.FromPtr(assets[1].DownloadURL).Value())
 }
 
 func TestRepositoryRestorer_GetPullRequestsStripsUnsafeCloneURL(t *testing.T) {
 	baseDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(baseDir, "change.patch"), []byte("patch"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(baseDir, "change#1.patch"), []byte("patch"), 0o644))
 
 	pullRequestYML := `
 - number: 1
-  patch_url: change.patch
+  patch_url: change#1.patch
   head:
     clone_url: http://127.0.0.1/private.git
     ref: feature
@@ -68,7 +71,12 @@ func TestRepositoryRestorer_GetPullRequestsStripsUnsafeCloneURL(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pulls, 1)
 
-	assert.Equal(t, "file://"+filepath.Join(baseDir, "change.patch"), pulls[0].PatchURL)
+	patch, err := uri.Open(pulls[0].PatchURL)
+	require.NoError(t, err)
+	defer patch.Close()
+	content, err := io.ReadAll(patch)
+	require.NoError(t, err)
+	assert.Equal(t, "patch", string(content))
 	assert.Empty(t, pulls[0].Head.CloneURL)
 	assert.True(t, pulls[0].EnsuredSafe)
 }

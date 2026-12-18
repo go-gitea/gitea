@@ -8,13 +8,32 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 
+	"gitea.dev/modules/consts"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/process"
 	"gitea.dev/modules/util"
 )
+
+// defaultGnupgHome is "~" on Windows, gnupg expands it with the HOME git and gpg commands get, Git for Windows' MSYS2 gpg can't read native paths
+func defaultGnupgHome() string {
+	if consts.IsWindows {
+		return "~/.gnupg"
+	}
+	return filepath.Join(gitcmd.HomeDir(), ".gnupg")
+}
+
+// NewGPGCommand runs a GnuPG tool so it uses the keyring git signs with
+func NewGPGCommand(ctx context.Context, name string, args ...string) *process.Cmd {
+	cmd := process.CommandContext(ctx, name, args...)
+	if consts.IsWindows {
+		cmd.Env = append(os.Environ(), "HOME="+gitcmd.HomeDir())
+	}
+	return cmd
+}
 
 type CommitSignSettings struct {
 	Sign  bool
@@ -43,7 +62,7 @@ func (css *CommitSignSettings) PublicKeyContent(ctx context.Context) (string, er
 		return s, nil
 	}
 
-	content, stderr, err := process.CommandContext(ctx, "gpg", "-a", "--export", css.KeyID).OutputString()
+	content, stderr, err := NewGPGCommand(ctx, "gpg", "-a", "--export", css.KeyID).OutputString()
 	if err != nil {
 		return "", fmt.Errorf("unable to get default signing key: %s, %s, %w", css.KeyID, stderr, err)
 	}
