@@ -61,6 +61,9 @@ type exitCoder interface {
 }
 
 func IsErrorExitCode(err error, code int) bool {
+	if _, ok := UnwrapPipelineError(err); ok {
+		return false // the pipeline function failed and killed git, Windows reports such kills as exit code 1
+	}
 	if exitError, ok := errors.AsType[exitCoder](err); ok {
 		return exitError.ExitCode() == code
 	}

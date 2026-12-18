@@ -39,7 +39,7 @@ func GrepSearch(ctx context.Context, repo *Repository, patterns []string, refNam
 	if err := ctx.Err(); err != nil {
 		return incomplete, err
 	}
-	if _, hasPipelineError := gitcmd.UnwrapPipelineError(runErr); gitcmd.IsErrorExitCode(runErr, 1) && runErr.Stderr() == "" && !hasPipelineError {
+	if gitcmd.IsErrorExitCode(runErr, 1) && runErr.Stderr() == "" {
 		return incomplete, nil
 	}
 	if runErr != nil {

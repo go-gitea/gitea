@@ -56,7 +56,7 @@ func cleanRepoLocation(loc string) string {
 	return filepath.ToSlash(filepath.Clean(loc))
 }
 
-func repoLogNameByLocation(loc string) string {
+func LogNameByLocation(loc string) string {
 	t := filepath.FromSlash(loc)
 	// hide the parent paths, then the name should be safe for end users
 	return ".../" + filepath.Base(filepath.Dir(t)) + "/" + filepath.Base(t)
@@ -70,7 +70,7 @@ type repositoryUnmanaged struct {
 func (r *repositoryUnmanaged) LogString() string {
 	s := r.logName.Load()
 	if s == nil {
-		s = new(repoLogNameByLocation(r.loc))
+		s = new(LogNameByLocation(r.loc))
 		r.logName.Store(s)
 	}
 	return *s
@@ -100,7 +100,7 @@ type repositoryManaged struct {
 func (r *repositoryManaged) LogString() string {
 	s := r.logName.Load()
 	if s == nil {
-		s = new(repoLogNameByLocation(r.loc))
+		s = new(LogNameByLocation(r.loc))
 		r.logName.Store(s)
 	}
 	return *s

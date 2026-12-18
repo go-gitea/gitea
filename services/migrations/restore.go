@@ -235,11 +235,12 @@ func (r *RepositoryRestorer) GetPullRequests(_ context.Context, page, perPage in
 	if err != nil {
 		return nil, false, err
 	}
+	baseURL := util.FilePathToURL(r.baseDir).String()
 	for _, pr := range pulls {
 		if pr.PatchURL != "" {
 			pr.PatchURL = util.FilePathToURL(util.FilePathJoinAbs(r.baseDir, pr.PatchURL)).String()
 		}
-		CheckAndEnsureSafePR(pr, util.FilePathToURL(r.baseDir).String(), r)
+		CheckAndEnsureSafePR(pr, baseURL, r)
 	}
 	return pulls, true, nil
 }

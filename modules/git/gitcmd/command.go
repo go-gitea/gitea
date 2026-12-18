@@ -73,9 +73,7 @@ type Command struct {
 
 func logArgSanitize(arg string) string {
 	if filepath.IsAbs(arg) {
-		base := filepath.Base(arg)
-		dir := filepath.Dir(arg)
-		return ".../" + filepath.Base(dir) + "/" + base
+		return gitrepo.LogNameByLocation(arg)
 	}
 	return util.SanitizeCredentialURLs(arg)
 }
