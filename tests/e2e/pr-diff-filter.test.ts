@@ -6,19 +6,21 @@ test('diff sidebar filtering and folded file navigation', async ({page, request}
   await apiCreateUser(request, user);
   const headers = apiUserHeaders(user);
   const repo = `e2e-difffilter-${randomString(8)}`;
-  await apiCreateRepo(request, {name: repo, headers});
-
-  await apiCreateFiles(request, user, repo, [
-    {path: 'src/a.ts', content: 'a\n'},
-    {path: 'src/b.ts', content: 'b\n'},
-    {path: 'src/.eslintrc', content: 'e\n'}, // dotfiles count as "No extension"
-    {path: 'styles/x.css', content: 'x\n'.repeat(150)},
-    {path: 'docs/intro.md', content: 'r\n'},
-    {path: 'Makefile', content: 'm\n'},
-  ], {branch: 'main', newBranch: 'feat', headers});
-  const prIndex = await apiCreatePR(request, user, repo, 'feat', 'main', 'diff filter test', {headers});
-
-  await loginUser(page, user);
+  const [prIndex] = await Promise.all([
+    (async () => {
+      await apiCreateRepo(request, {name: repo, headers});
+      await apiCreateFiles(request, user, repo, [
+        {path: 'src/a.ts', content: 'a\n'},
+        {path: 'src/b.ts', content: 'b\n'},
+        {path: 'src/.eslintrc', content: 'e\n'}, // dotfiles count as "No extension"
+        {path: 'styles/x.css', content: 'x\n'.repeat(150)},
+        {path: 'docs/intro.md', content: 'r\n'},
+        {path: 'Makefile', content: 'm\n'},
+      ], {branch: 'main', newBranch: 'feat', headers});
+      return apiCreatePR(request, user, repo, 'feat', 'main', 'diff filter test', {headers});
+    })(),
+    loginUser(page, user),
+  ]);
   await page.goto(`/${user}/${repo}/pulls/${prIndex}/files`);
 
   const tree = page.locator('#diff-file-tree');
@@ -97,15 +99,18 @@ test('diff file tree clicks go back one file at a time', async ({page, request})
   await apiCreateUser(request, user);
   const headers = apiUserHeaders(user);
   const repo = `e2e-diffhistory-${randomString(8)}`;
-  await apiCreateRepo(request, {name: repo, headers});
-  await apiCreateFiles(request, user, repo, [
-    {path: 'a.txt', content: 'a\n'.repeat(80)},
-    {path: 'b.txt', content: 'b\n'.repeat(80)},
-    {path: 'c.txt', content: 'c\n'.repeat(80)},
-  ], {branch: 'main', newBranch: 'feat', headers});
-  const prIndex = await apiCreatePR(request, user, repo, 'feat', 'main', 'diff history test', {headers});
-
-  await loginUser(page, user);
+  const [prIndex] = await Promise.all([
+    (async () => {
+      await apiCreateRepo(request, {name: repo, headers});
+      await apiCreateFiles(request, user, repo, [
+        {path: 'a.txt', content: 'a\n'.repeat(80)},
+        {path: 'b.txt', content: 'b\n'.repeat(80)},
+        {path: 'c.txt', content: 'c\n'.repeat(80)},
+      ], {branch: 'main', newBranch: 'feat', headers});
+      return apiCreatePR(request, user, repo, 'feat', 'main', 'diff history test', {headers});
+    })(),
+    loginUser(page, user),
+  ]);
   await page.goto(`/${user}/${repo}/pulls/${prIndex}/files`);
   const tree = page.locator('#diff-file-tree');
   const target = page.locator('.diff-file-box:target');
