@@ -1016,7 +1016,7 @@
   "repo.mirror_address": "Clone From URL",
   "repo.mirror_address_desc": "Put any required credentials in the Authorization section.",
   "repo.mirror_address_url_invalid": "The provided URL is invalid. Make sure all components of the URL are escaped correctly.",
-  "repo.mirror_address_protocol_invalid": "The provided URL is invalid. Only http(s):// or git:// locations can be used for mirroring.",
+  "repo.mirror_address_protocol_invalid": "The provided URL is invalid. Only http(s)://, git:// or ssh:// locations can be used, local paths are not supported.",
   "repo.mirror_lfs": "Large File Storage (LFS)",
   "repo.mirror_lfs_desc": "Activate mirroring of LFS data.",
   "repo.mirror_lfs_endpoint": "LFS Endpoint",
