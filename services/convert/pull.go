@@ -10,6 +10,7 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
@@ -176,12 +177,12 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 		apiPullRequest.Closed = pr.Issue.ClosedUnix.AsTimePtr()
 	}
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		log.Error("OpenRepository[%s]: %v", pr.BaseRepo.FullName(), err)
 		return nil
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	exist, err := git_model.IsBranchExist(ctx, pr.BaseRepoID, pr.BaseBranch)
 	if err != nil {
@@ -203,7 +204,7 @@ func toAPIPullRequest(ctx context.Context, pr *issues_model.PullRequest, doer *u
 
 	if pr.Flow == issues_model.PullRequestFlowAGit {
 		apiPullRequest.Head.Sha, err = gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
-		if err != nil {
+		if err != nil && !git.IsErrNotExist(err) { // a migrated pull request may have no head
 			log.Error("GetRefCommitID[%s]: %v", pr.GetGitHeadRefName(), err)
 			return nil
 		}
@@ -363,12 +364,25 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 	if err = reviews.LoadReviewers(ctx); err != nil {
 		return nil, err
 	}
+	if err = reviews.LoadReviewersTeams(ctx); err != nil {
+		return nil, err
+	}
 
 	reviewersMap := make(map[int64][]*user_model.User)
+	reviewerTeamsMap := make(map[int64][]*organization.Team)
 	for _, review := range reviews {
 		if review.Reviewer != nil {
 			reviewersMap[review.IssueID] = append(reviewersMap[review.IssueID], review.Reviewer)
+		} else if review.ReviewerTeam != nil {
+			reviewerTeamsMap[review.IssueID] = append(reviewerTeamsMap[review.IssueID], review.ReviewerTeam)
 		}
+	}
+
+	mergers, err := user_model.GetUsersMapByIDs(ctx, container.FilterSlice(prs, func(pr *issues_model.PullRequest) (int64, bool) {
+		return pr.MergerID, pr.HasMerged && pr.MergerID > 0
+	}))
+	if err != nil {
+		return nil, err
 	}
 
 	reviewCounts, err := prs.LoadReviewCommentsCounts(ctx)
@@ -376,11 +390,11 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 		return nil, err
 	}
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, baseRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, baseRepo)
 	if err != nil {
 		return nil, err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	apiRepo := ToRepo(ctx, baseRepo, baseRepoPerm)
 
@@ -392,6 +406,7 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 	}
 
 	baseBranchCache := make(map[string]*git_model.Branch)
+	apiTeamCache := make(map[int64]*api.Team)
 	headSHAs := container.Set[string]{}
 	apiPullRequests := make([]*api.PullRequest, 0, len(prs))
 	for _, pr := range prs {
@@ -445,11 +460,16 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 			apiPullRequest.RequestedReviewers = append(apiPullRequest.RequestedReviewers, ToUser(ctx, reviewer, nil))
 		}
 
+		pr.RequestedReviewersTeams = reviewerTeamsMap[pr.IssueID]
 		for _, reviewerTeam := range pr.RequestedReviewersTeams {
-			convertedTeam, err := ToTeam(ctx, reviewerTeam, true)
-			if err != nil {
-				log.Error("LoadRequestedReviewersTeams[%d]: %v", pr.ID, err)
-				return nil, err
+			convertedTeam, ok := apiTeamCache[reviewerTeam.ID]
+			if !ok {
+				convertedTeam, err = ToTeam(ctx, reviewerTeam, true)
+				if err != nil {
+					log.Error("LoadRequestedReviewersTeams[%d]: %v", pr.ID, err)
+					return nil, err
+				}
+				apiTeamCache[reviewerTeam.ID] = convertedTeam
 			}
 
 			apiPullRequest.RequestedReviewersTeams = append(apiPullRequest.RequestedReviewersTeams, convertedTeam)
@@ -483,21 +503,18 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 		}
 		if apiPullRequest.Head.Repository != nil {
 			apiPullRequest.Head.RepoID = pr.HeadRepo.ID
+		}
+		if pr.IsAgitFlow() {
+			apiPullRequest.Head.Name = ""
+		} else if apiPullRequest.Head.Repository != nil {
 			exist, err := git_model.IsBranchExist(ctx, pr.HeadRepo.ID, pr.HeadBranch)
 			if err != nil {
 				log.Error("IsBranchExist[%d]: %v", pr.HeadRepo.ID, err)
 				return nil, err
 			}
-			if exist {
+			if exist && pr.HeadBranch != "" {
 				apiPullRequest.Head.Ref = pr.HeadBranch
 			}
-		}
-		if apiPullRequest.Head.Ref == "" {
-			apiPullRequest.Head.Ref = pr.GetGitHeadRefName()
-		}
-
-		if pr.Flow == issues_model.PullRequestFlowAGit {
-			apiPullRequest.Head.Name = ""
 		}
 		apiPullRequest.Head.Sha, err = gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 		if err != nil {
@@ -522,7 +539,7 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 		if pr.HasMerged {
 			apiPullRequest.Merged = pr.MergedUnix.AsTimePtr()
 			apiPullRequest.MergedCommitID = &pr.MergedCommitID
-			apiPullRequest.MergedBy = ToUser(ctx, pr.Merger, nil)
+			apiPullRequest.MergedBy = ToUser(ctx, user_model.GetPossibleUserFromMap(pr.MergerID, mergers), nil)
 		} else if autoMerge := autoMerges[pr.ID]; autoMerge != nil {
 			apiPullRequest.AutoMerge = toAPIAutoMerge(ctx, autoMerge)
 		}

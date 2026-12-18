@@ -15,7 +15,9 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/lfs"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -100,14 +102,21 @@ func TestLFSRender(t *testing.T) {
 
 		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user2", Name: "lfs"})
-		pointer := lfs.Pointer{Oid: "7b6b2c88dba9f760a1a58469b67fee2b698ef7e9399c4ca4f34a14ccbe39f623", Size: 27}
-		_, err := createFileInBranch(user2, repo, createFileInBranchOptions{}, map[string]string{"model.stl": pointer.StringContent()})
-		require.NoError(t, err)
+		large := lfs.Pointer{Oid: "2eccdb43825d2a49d99d542daa20075cff1d97d9d2349a8977efe9c03661737c", Size: 2048}
+		testCreateFileInBranch(t, user2, repo, createFileInBranchOptions{}, map[string]string{
+			"model.stl": lfs.Pointer{Oid: "7b6b2c88dba9f760a1a58469b67fee2b698ef7e9399c4ca4f34a14ccbe39f623", Size: 27}.StringContent(),
+			"large.stl": large.StringContent(),
+		})
 
+		defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, large.Size)()
 		req := NewRequest(t, "GET", "/user2/lfs/render/branch/master/model.stl")
 		resp := session.MakeRequest(t, req, http.StatusOK)
 		content := NewHTMLParser(t, resp.Body).Find("#frontend-render-data").Text()
 		assert.Contains(t, content, "Testing documents in LFS")
+
+		req = NewRequest(t, "GET", "/user2/lfs/render/branch/master/large.stl").SetHeader("Accept", "text/html")
+		resp = session.MakeRequest(t, req, http.StatusUnprocessableEntity)
+		assert.Contains(t, resp.Body.String(), "The file is too large to be shown.")
 	})
 
 	// check that an invalid lfs entry defaults to plaintext

@@ -205,7 +205,9 @@ func GetPullRequest(ctx *context.APIContext) {
 	// Consider API access a view for delayed checking.
 	pull_service.StartPullRequestCheckOnView(ctx, pr)
 
-	ctx.JSON(http.StatusOK, convert.ToAPIPullRequest(ctx, pr, ctx.Doer))
+	apiPullRequest := convert.ToAPIPullRequest(ctx, pr, ctx.Doer)
+	apiPullRequest.MergeableState = pull_service.MergeableState(ctx, pr)
+	ctx.JSON(http.StatusOK, apiPullRequest)
 }
 
 // GetPullRequest returns a single PR based on index
@@ -294,7 +296,9 @@ func GetPullRequestByBaseHead(ctx *context.APIContext) {
 	// Consider API access a view for delayed checking.
 	pull_service.StartPullRequestCheckOnView(ctx, pr)
 
-	ctx.JSON(http.StatusOK, convert.ToAPIPullRequest(ctx, pr, ctx.Doer))
+	apiPullRequest := convert.ToAPIPullRequest(ctx, pr, ctx.Doer)
+	apiPullRequest.MergeableState = pull_service.MergeableState(ctx, pr)
+	ctx.JSON(http.StatusOK, apiPullRequest)
 }
 
 // DownloadPullDiffOrPatch render a pull's raw diff or patch
@@ -603,7 +607,7 @@ func EditPullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if !issue.IsPoster(ctx.Doer.ID) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
+	if !issue.CanActAsPoster(ctx.Doer, ctx.Repo.Permission) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -815,6 +819,7 @@ func IsPullRequestMerged(ctx *context.APIContext) {
 
 	if pr.HasMerged {
 		ctx.Status(http.StatusNoContent)
+		return
 	}
 	ctx.APIErrorNotFound()
 }
@@ -1328,12 +1333,12 @@ func GetPullRequestCommits(ctx *context.APIContext) {
 		return
 	}
 
-	baseGitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	baseGitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	defer closer.Close()
+	defer baseGitRepo.Close()
 
 	baseRef := git.RefNameFromBranch(pr.BaseBranch)
 	if pr.HasMerged {
