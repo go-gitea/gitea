@@ -23,7 +23,6 @@ type CodeActivityStats struct {
 	Additions                int64
 	Deletions                int64
 	CommitCountInAllBranches int64
-	Authors                  []*CodeActivityAuthor
 	AuthorsInAllBranches     []*CodeActivityAuthor
 }
 
@@ -63,7 +62,7 @@ func (repo *Repository) GetCodeActivityStats(ctx context.Context, fromTime time.
 		stats.CommitCount += tallyCodeActivityCommit(authors, commit)
 		baseCommitID = commit.firstParentID
 	}
-	stats.Authors, stats.AuthorCount = sortedCodeActivityAuthors(authors), int64(len(authors))
+	stats.AuthorCount = int64(len(authors))
 	if baseCommitID == headCommitID {
 		return stats, nil
 	}

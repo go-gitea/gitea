@@ -29,7 +29,6 @@ func TestRepository_GetCodeActivityStats(t *testing.T) {
 	assert.EqualValues(t, 3, code.AuthorCount)
 	assert.EqualValues(t, 10, code.CommitCountInAllBranches)
 	assert.EqualValues(t, 7, code.ChangedFiles)
-	assert.Len(t, code.Authors, 3)
 
 	authors, err := GetCodeActivityAuthors(t.Context(), bareRepo1, timeFrom)
 	assert.NoError(t, err)
@@ -56,7 +55,6 @@ func TestRepository_GetCodeActivityStats(t *testing.T) {
 		ChangedFiles:             3,
 		Additions:                2,
 		Deletions:                2,
-		Authors:                  []*CodeActivityAuthor{},
 		AuthorsInAllBranches:     []*CodeActivityAuthor{{Name: "test", Email: "test@test.test", Commits: 3}},
 	}, code)
 }

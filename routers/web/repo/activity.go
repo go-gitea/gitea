@@ -72,9 +72,11 @@ func Activity(ctx *context.Context) {
 	}
 
 	ctx.Data["Activity"] = activity
-	if ctx.PageData["repoActivityTopAuthors"], err = activities_model.RankActivityAuthors(ctx, activity.Code.AuthorsInAllBranches, 10); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+	if canReadCode {
+		if ctx.PageData["repoActivityTopAuthors"], err = activities_model.RankActivityAuthors(ctx, activity.Code.AuthorsInAllBranches, 10); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
 	}
 
 	ctx.HTML(http.StatusOK, tplActivity)

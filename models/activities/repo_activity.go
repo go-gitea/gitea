@@ -93,9 +93,6 @@ func GetActivityStatsTopAuthors(ctx context.Context, repo *repo_model.Repository
 
 // RankActivityAuthors combines commits by account before ranking the authors.
 func RankActivityAuthors(ctx context.Context, authors []*git.CodeActivityAuthor, count int) ([]*ActivityAuthorData, error) {
-	if authors == nil {
-		return nil, nil
-	}
 	emails := make([]string, len(authors))
 	for i, author := range authors {
 		emails[i] = author.Email
@@ -117,19 +114,13 @@ func RankActivityAuthors(ctx context.Context, authors []*git.CodeActivityAuthor,
 			top = append(top, &ActivityAuthorData{Name: author.Name, AvatarLink: unknownUserAvatarLink, Commits: author.Commits})
 			continue
 		}
-		if existing := byUser[u.ID]; existing != nil {
-			existing.Commits += author.Commits
-			continue
+		entry := byUser[u.ID]
+		if entry == nil {
+			entry = &ActivityAuthorData{Name: u.DisplayName(), Login: u.LowerName, AvatarLink: u.AvatarLink(ctx), HomeLink: u.HomeLink()}
+			byUser[u.ID] = entry
+			top = append(top, entry)
 		}
-		entry := &ActivityAuthorData{
-			Name:       u.DisplayName(),
-			Login:      u.LowerName,
-			AvatarLink: u.AvatarLink(ctx),
-			HomeLink:   u.HomeLink(),
-			Commits:    author.Commits,
-		}
-		byUser[u.ID] = entry
-		top = append(top, entry)
+		entry.Commits += author.Commits
 	}
 
 	slices.SortFunc(top, func(a, b *ActivityAuthorData) int { return cmp.Compare(b.Commits, a.Commits) })
