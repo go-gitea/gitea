@@ -568,12 +568,14 @@ func TestMarkdownLink(t *testing.T) {
 	defer test.MockVariableValue(&markup.RenderBehaviorForTesting.DisableAdditionalAttributes, true)()
 	input := `<a href=foo>link1</a>
 <a href='/foo'>link2</a>
-<a href="#foo">link3</a>`
+<a href="#foo">link3</a>
+<a href="#user-content-foo">link4</a>`
 	result, err := markdown.RenderString(markup.NewTestRenderContext("/base", localMetas), input)
 	assert.NoError(t, err)
 	assert.Equal(t, `<p><a href="/base/foo" rel="nofollow">link1</a>
 <a href="/base/foo" rel="nofollow">link2</a>
-<a href="#user-content-foo" rel="nofollow">link3</a></p>
+<a href="#user-content-foo" rel="nofollow">link3</a>
+<a href="#user-content-foo" rel="nofollow">link4</a></p>
 `, string(result))
 
 	input = "https://example.com/__init__.py"
