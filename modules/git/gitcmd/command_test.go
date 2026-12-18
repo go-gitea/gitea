@@ -136,7 +136,7 @@ func TestCommandString(t *testing.T) {
 }
 
 func TestRunStdError(t *testing.T) {
-	err := NewRunStdError(assert.AnError, "some error") // TODO: a nil err makes Error() fault, which crashes Go on Windows AMX runners until https://github.com/golang/go/issues/81238 is fixed
+	err := NewRunStdError(assert.AnError, "some error")
 
 	var asErr RunStdError
 	require.ErrorAs(t, err, &asErr)
