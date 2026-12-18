@@ -137,10 +137,9 @@ func GetLFSMetaObjectByOid(ctx context.Context, repoID int64, oid string) (*LFSM
 	return m, nil
 }
 
-// GetLFSMetaObjectsByOids returns the repository's LFSMetaObjects keyed by OID. Unknown and empty OIDs are skipped.
+// GetLFSMetaObjectsByOids returns the repository's LFSMetaObjects keyed by OID. Unknown OIDs are skipped.
 func GetLFSMetaObjectsByOids(ctx context.Context, repoID int64, oids []string) (map[string]*LFSMetaObject, error) {
 	uniqueOids := container.SetOf(oids...)
-	uniqueOids.Remove("")
 	result := make(map[string]*LFSMetaObject, len(uniqueOids))
 	for chunk := range slices.Chunk(uniqueOids.Values(), db.DefaultMaxInSize) {
 		var metas []*LFSMetaObject

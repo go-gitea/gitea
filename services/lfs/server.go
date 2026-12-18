@@ -229,13 +229,6 @@ func BatchHandler(ctx *context.Context) {
 			continue
 		}
 
-		exists, err := contentStore.Exists(p)
-		if err != nil {
-			log.Error("Unable to check if LFS object with ID '%s' exists for %s/%s. Error: %v", p.Oid, rc.User, rc.Repo, err)
-			writeStatus(ctx, http.StatusInternalServerError)
-			return
-		}
-
 		meta := metasByOid[p.Oid]
 
 		if meta != nil && p.Size != meta.Size {
@@ -246,19 +239,17 @@ func BatchHandler(ctx *context.Context) {
 			continue
 		}
 
+		var exists bool // objects not linked to this repo need a hash-verified upload as proof of possession, cross-repo access is not trusted
+		if meta != nil {
+			if exists, err = contentStore.Exists(p); err != nil {
+				log.Error("Unable to check if LFS object with ID '%s' exists for %s/%s. Error: %v", p.Oid, rc.User, rc.Repo, err)
+				writeStatus(ctx, http.StatusInternalServerError)
+				return
+			}
+		}
+
 		var responseObject *lfs_module.ObjectResponse
 		if isUpload {
-			if exists && meta == nil {
-				// The object exists in the content store but is not linked to this
-				// repo. Do not auto-link it based on cross-repo access: the token
-				// only authorizes this repo, and for deploy keys ctx.Doer is the
-				// repo owner, so trusting it here would let a single-repo key pull
-				// objects from any repo the owner can see. Require proof of
-				// possession by making the client upload the (hash-verified) bytes,
-				// and treat it as a new upload for size-limit enforcement below.
-				exists = false
-			}
-
 			var err *lfs_module.ObjectError
 			if !exists && setting.LFS.MaxFileSize > 0 && p.Size > setting.LFS.MaxFileSize {
 				err = &lfs_module.ObjectError{
@@ -270,7 +261,7 @@ func BatchHandler(ctx *context.Context) {
 			responseObject = buildObjectResponse(rc, p, false, !exists, err)
 		} else {
 			var err *lfs_module.ObjectError
-			if !exists || meta == nil {
+			if !exists {
 				err = &lfs_module.ObjectError{
 					Code:    http.StatusNotFound,
 					Message: http.StatusText(http.StatusNotFound),
