@@ -233,6 +233,7 @@ func SearchRepoIssuesJSON(ctx *context.Context) {
 				continue
 			}
 			ctx.HTTPError(http.StatusInternalServerError, err.Error())
+			return
 		}
 	}
 

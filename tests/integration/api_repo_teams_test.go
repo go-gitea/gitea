@@ -31,10 +31,13 @@ func TestAPIRepoTeams(t *testing.T) {
 	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
 
 	// ListTeams
+	ownerToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository)
 	req := NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams", publicOrgRepo.FullName())).
-		AddTokenAuth(token)
+		AddTokenAuth(ownerToken)
 	res := MakeRequest(t, req, http.StatusOK)
+	body := res.Body.String()
 	teams := DecodeJSON(t, res, []*api.Team{})
+	assert.NotContains(t, body, `"organization"`)
 	if assert.Len(t, teams, 2) {
 		assert.Equal(t, "Owners", teams[0].Name)
 		assert.True(t, teams[0].CanCreateOrgRepo)
@@ -49,14 +52,29 @@ func TestAPIRepoTeams(t *testing.T) {
 
 	// IsTeam
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "Test_Team")).
-		AddTokenAuth(token)
+		AddTokenAuth(ownerToken)
 	res = MakeRequest(t, req, http.StatusOK)
 	team := DecodeJSON(t, res, &api.Team{})
 	assert.Equal(t, teams[1], team)
 
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "NonExistingTeam")).
 		AddTokenAuth(token)
-	MakeRequest(t, req, http.StatusNotFound)
+	notFound := MakeRequest(t, req, http.StatusNotFound)
+
+	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "Test_Team")).
+		AddTokenAuth(token)
+	res = MakeRequest(t, req, http.StatusNotFound)
+	assert.Equal(t, notFound.Body.String(), res.Body.String())
+	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams", publicOrgRepo.FullName())).
+		AddTokenAuth(token)
+	assert.Empty(t, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []*api.Team{}))
+
+	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/teams", publicOrgRepo.FullName())).
+		AddTokenAuth(getUserToken(t, "user15", auth_model.AccessTokenScopeReadRepository))
+	memberTeams := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []*api.Team{})
+	if assert.Len(t, memberTeams, 1) {
+		assert.Equal(t, "test_team", memberTeams[0].Name)
+	}
 
 	// AddTeam with user4
 	req = NewRequest(t, "PUT", fmt.Sprintf("/api/v1/repos/%s/teams/%s", publicOrgRepo.FullName(), "team1")).

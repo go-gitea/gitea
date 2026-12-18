@@ -314,6 +314,9 @@ func prepareMockDataUnicodeEscape(ctx *context.Context) {
 
 func TmplCommon(ctx *context.Context) {
 	prepareMockData(ctx)
+	if ctx.Written() {
+		return
+	}
 	if ctx.Req.Method == http.MethodPost && ctx.FormBool("mock_response_delay") {
 		ctx.Flash.Info(buildMockResponse("Form Submit: ", ctx), true)
 		time.Sleep(2 * time.Second)

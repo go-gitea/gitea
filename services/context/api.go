@@ -15,7 +15,6 @@ import (
 
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/cache"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/httpcache"
 	"gitea.dev/modules/httplib"
@@ -34,8 +33,6 @@ import (
 // If it is abused, it would cause strange bugs like panic/resource-leak.
 type APIContext struct {
 	*Base
-
-	Cache cache.StringCache
 
 	Doer        *user_model.User // current signed-in user
 	IsSigned    bool
@@ -185,10 +182,9 @@ func APIContexter() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			base := NewBaseContext(w, req)
 			ctx := &APIContext{
-				Base:  base,
-				Cache: cache.GetCache(),
-				Repo:  &Repository{},
-				Org:   &APIOrganization{},
+				Base: base,
+				Repo: &Repository{},
+				Org:  &APIOrganization{},
 			}
 			ctx.SetContextValue(apiContextKey, ctx)
 			httplib.MarkRequestSupportPublicURL(ctx)
@@ -210,7 +206,7 @@ func ReferencesGitRepo(allowEmpty ...bool) func(ctx *APIContext) {
 		// For API calls.
 		if ctx.Repo.GitRepo == nil {
 			var err error
-			ctx.Repo.GitRepo, err = git.RepositoryFromRequestContextOrOpen(ctx, ctx.Repo.Repository)
+			ctx.Repo.GitRepo, err = git.RepositoryFromRequestContext(ctx, ctx.Repo.Repository)
 			if err != nil {
 				ctx.APIErrorInternal(err)
 				return

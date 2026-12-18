@@ -4,12 +4,15 @@
 package markup
 
 import (
+	"context"
 	"fmt"
 	"html/template"
+	"maps"
 	"strconv"
 	"strings"
 	"testing"
 
+	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
 	testModule "gitea.dev/modules/test"
 	"gitea.dev/modules/util"
@@ -162,6 +165,10 @@ func TestRender_IssueIndexPattern2(t *testing.T) {
 	test("修复#1。见（#2）", "修复%s。见（%s）", "#", 1, 2)
 	test("「#3」と“#4”、#5～#6🎉", "「%s」と“%s”、%s～%s🎉", "#", 3, 4, 5, 6)
 	test("见 #7修复，#8", "见 #7修复，%s", "#", 8)
+
+	metas := maps.Clone(numericMetas)
+	metas["externalTrackerLinkFormat"] = "https://someurl.com/{user}/{repo}/{index}/{externalTrackerLinkFormat}"
+	testRenderIssueIndexPattern(t, "#1", link("https://someurl.com/someUser/someRepo/1/{externalTrackerLinkFormat}", "ref-issue ref-external-issue", "#1"), NewTestRenderContext(metas))
 }
 
 func TestRender_IssueIndexPattern3(t *testing.T) {
@@ -247,6 +254,9 @@ func TestRender_IssueIndexPattern5(t *testing.T) {
 	)
 
 	testRenderIssueIndexPattern(t, "will not match", "will not match", NewTestRenderContext(regexpMetas))
+
+	test("reopens closes 123", "reopens %s", `closes (\d+)`, []string{"123"}, []string{"closes 123"})
+	test("abc 123", "abc 123", `(\d*)`, nil, nil)
 }
 
 func TestRender_IssueIndexPattern_NoShortPattern(t *testing.T) {
@@ -271,6 +281,31 @@ func testRenderIssueIndexPattern(t *testing.T, input, expected string, ctx *Rend
 	err := postProcess(ctx, []processor{issueIndexPatternProcessor}, strings.NewReader(input), &buf)
 	assert.NoError(t, err)
 	assert.Equal(t, expected, buf.String(), "input=%q", input)
+}
+
+func TestRender_MentionLookups(t *testing.T) {
+	defer testModule.MockVariableValue(&maxMentionLookups, 2)()
+	lookups := 0
+	defer testModule.MockVariableValue(&DefaultRenderHelperFuncs, &RenderHelperFuncs{
+		IsUsernameMentionable: func(_ctx context.Context, username string) bool {
+			lookups++
+			return !strings.EqualFold(username, "missing")
+		},
+	})()
+	render := func(ctx context.Context, input string) string {
+		var buf strings.Builder
+		assert.NoError(t, postProcess(NewRenderContext(ctx), []processor{mentionProcessor}, strings.NewReader(input), &buf))
+		return buf.String()
+	}
+
+	reqCtx := reqctx.NewRequestContextForTest(t)
+	render(reqCtx, "@user1 @User1 @missing")
+	assert.Equal(t, maxMentionLookups, lookups)
+	assert.Equal(t, "@Missing "+link("/User1", "user-mention", "@User1")+" @another", render(reqCtx, "@Missing @User1 @another"))
+	assert.Equal(t, maxMentionLookups, lookups)
+
+	assert.Equal(t, link("/another", "user-mention", "@another"), render(t.Context(), "@another"))
+	assert.Equal(t, maxMentionLookups+1, lookups)
 }
 
 func TestRender_AutoLink(t *testing.T) {
@@ -382,4 +417,42 @@ func TestRegExp_shortLinkPattern(t *testing.T) {
 	for _, testCase := range falseTestCases {
 		assert.False(t, globalVars().shortLinkPattern.MatchString(testCase))
 	}
+}
+
+type countingRenderHelper struct {
+	RenderHelper
+	calls int
+}
+
+func (h *countingRenderHelper) ResolveLink(link, preferLinkType string) string {
+	h.calls++
+	return h.RenderHelper.ResolveLink(link, preferLinkType)
+}
+
+func TestPostProcessSizeLimit(t *testing.T) {
+	defer testModule.MockVariableValue(&setting.UI.MaxDisplayFileSize, 100)()
+	var out strings.Builder
+
+	ctx := NewTestRenderContext("/" + strings.Repeat("d", 100))
+	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat(`<a href="a"></a>`, 5)), &out), ErrRenderedContentTooLarge)
+	helper := &countingRenderHelper{RenderHelper: ctx.RenderHelper}
+	ctx.WithHelper(helper)
+	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(`<source srcset="`+strings.Repeat("a 1x, ", 40)+`">`), &out), ErrRenderedContentTooLarge)
+	assert.Less(t, helper.calls, 40)
+	assert.ErrorIs(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat(">", 100)), &out), ErrRenderedContentTooLarge)
+	input := strings.NewReader(strings.Repeat("a", 302))
+	assert.ErrorIs(t, postProcess(ctx, nil, input, &out), ErrRenderedContentTooLarge)
+	assert.Equal(t, 1, input.Len())
+	assert.Empty(t, out.String())
+	assert.NoError(t, postProcess(ctx, nil, strings.NewReader(strings.Repeat("<br>", 60)), &out))
+	assert.Equal(t, strings.Repeat("<br/>", 60), out.String())
+	out.Reset()
+	assert.NoError(t, postProcess(ctx, nil, strings.NewReader(`<picture><source srcset="a 1x, b 2x"></picture>`), &out))
+	assert.Contains(t, out.String(), `d/a 1x, /`)
+
+	metas := maps.Clone(numericMetas)
+	metas["externalTrackerLinkFormat"] = strings.Repeat("{index}", 30)
+	_, err := ExpandExternalTrackerLinkFormat(metas["externalTrackerLinkFormat"], "", "", "12345678901")
+	assert.ErrorIs(t, err, ErrRenderedContentTooLarge) // refused before it is expanded
+	assert.ErrorIs(t, postProcess(NewTestRenderContext(metas), []processor{issueIndexPatternProcessor}, strings.NewReader("#12345678901"), &out), ErrRenderedContentTooLarge)
 }

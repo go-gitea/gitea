@@ -214,6 +214,7 @@ func VerifyUserGPGKey(ctx *context.APIContext) {
 			return
 		}
 		ctx.APIErrorInternal(err)
+		return
 	}
 
 	keys, err := db.Find[asymkey_model.GPGKey](ctx, asymkey_model.FindGPGKeyOptions{

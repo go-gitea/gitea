@@ -13,6 +13,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/automergequeue"
 	issue_service "gitea.dev/services/issue"
 	notify_service "gitea.dev/services/notify"
@@ -79,4 +80,8 @@ func TestAutoMergeDisabledOrCanceled(t *testing.T) {
 	poster := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: pr.Issue.PosterID})
 	require.NoError(t, CancelScheduledAutoMerge(t.Context(), poster, pr, access_model.Permission{}))
 	unittest.AssertNotExistsBean(t, &pull_model.AutoMerge{PullID: pr.ID})
+
+	actionsUser := user_model.NewActionsUser()
+	require.NoError(t, ScheduleAutoMerge(t.Context(), actionsUser, pr, repo_model.MergeStyleMerge, "title", false))
+	require.ErrorIs(t, CancelScheduledAutoMerge(t.Context(), actionsUser, pr, access_model.Permission{}), util.ErrPermissionDenied)
 }

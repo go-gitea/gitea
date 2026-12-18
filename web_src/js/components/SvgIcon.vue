@@ -13,7 +13,7 @@ const props = withDefaults(defineProps<{
 });
 
 const icon = computed(() => {
-  let {svgOuter, svgInnerHtml} = svgParseOuterInner(props.name);
+  let {svgOuter, svgInnerHtml} = svgParseOuterInner(props.name, props.size);
   const attrs: Record<string, string | number> = {};
   for (const attr of svgOuter.attributes) {
     if (attr.name === 'class') continue;
