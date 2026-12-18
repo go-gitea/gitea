@@ -142,7 +142,7 @@ func runCreateUser(ctx context.Context, c *cli.Command) error {
 
 	if userType == user_model.UserTypeIndividual {
 		if len(passwords) != 1 {
-			return errors.New("must set either --password, --password-file or --random-password flag")
+			return errors.New("must set exactly one of --password, --password-file or --random-password")
 		}
 	} else {
 		// Some other commands like "change-password" also only support regular user accounts.

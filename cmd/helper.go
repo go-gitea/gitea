@@ -171,6 +171,9 @@ func cliReadSecret(c *cli.Command, argFile, argInline string) (ret string, has b
 					return "", false, err
 				}
 			}
+			if len(line) == 0 && b[0] != '\n' {
+				return "", false, errors.New("no input on stdin")
+			}
 			return strings.TrimRight(string(line), "\r"), true, nil
 		}
 		data, err := os.ReadFile(fn)
