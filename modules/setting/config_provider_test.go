@@ -151,12 +151,15 @@ hour = 1h
 }
 
 func TestRemovedSection(t *testing.T) {
-	cfg, err := NewConfigProviderFromData("[federation]\nENABLED = true\n")
+	savedProblems := StartupProblems
+	defer func() { StartupProblems = savedProblems }()
+
+	cfg, err := NewConfigProviderFromData("[federation]\nENABLED = true\n[empty]\n;KEY = 1\n")
 	assert.NoError(t, err)
 	StartupProblems = nil
 	removedSection(cfg, "other", "x")
 	assert.Empty(t, StartupProblems)
 	removedSection(cfg, "federation", "x")
-	assert.Len(t, StartupProblems, 1)
-	StartupProblems = nil
+	removedSection(cfg, "empty", "x")
+	assert.Len(t, StartupProblems, 2)
 }
