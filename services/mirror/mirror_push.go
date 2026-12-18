@@ -14,6 +14,7 @@ import (
 
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
@@ -185,7 +186,7 @@ func runPushSync(ctx context.Context, m *repo_model.PushMirror) error {
 			if err != nil {
 				return fmt.Errorf("NewClientFromEndpoint failed: %w", err)
 			}
-			if err := pushAllLFSObjects(ctx, gitRepo, lfsClient); err != nil {
+			if err := pushAllLFSObjects(ctx, m.RepoID, gitRepo, lfsClient); err != nil {
 				return fmt.Errorf("pushAllLFSObjects failed: %w", err)
 			}
 		}
@@ -230,7 +231,9 @@ func runPushSync(ctx context.Context, m *repo_model.PushMirror) error {
 	return nil
 }
 
-func pushAllLFSObjects(ctx context.Context, gitRepo *git.Repository, lfsClient lfs.Client) error {
+func pushAllLFSObjects(ctx context.Context, repoID int64, gitRepo *git.Repository, lfsClient lfs.Client) error {
+	ctx, cancel := context.WithCancel(ctx) // stops the pointer scan on an early return
+	defer cancel()
 	contentStore := lfs.NewContentStore()
 
 	pointerChan := make(chan lfs.PointerBlob)
@@ -263,6 +266,14 @@ func pushAllLFSObjects(ctx context.Context, gitRepo *git.Repository, lfsClient l
 
 	var batch []lfs.Pointer
 	for pointerBlob := range pointerChan {
+		// the content store is shared by all repositories, only push the objects of this one
+		if _, err := git_model.GetLFSMetaObjectByOid(ctx, repoID, pointerBlob.Oid); err != nil {
+			if errors.Is(err, git_model.ErrLFSObjectNotExist) {
+				continue
+			}
+			return err
+		}
+
 		exists, err := contentStore.Exists(pointerBlob.Pointer)
 		if err != nil {
 			log.Error("Error checking if LFS object %v exists: %v", pointerBlob.Pointer, err)

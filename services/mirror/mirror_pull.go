@@ -96,8 +96,12 @@ func UpdateAddress(ctx context.Context, doer *user_model.User, m *repo_model.Mir
 		}
 	}
 
+	remoteAddress := u.String()
+	if remoteAddress == m.RemoteAddress { // A credential change must preserve a distinct migration source URL.
+		return nil
+	}
 	oldOriginalURL := m.Repo.OriginalURL
-	m.Repo.OriginalURL = u.String()
+	m.Repo.OriginalURL = remoteAddress
 	if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, m.Repo, "original_url"); err != nil {
 		return err
 	}

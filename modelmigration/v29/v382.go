@@ -7,20 +7,9 @@ import (
 	"context"
 
 	"gitea.dev/modelmigration/base"
-
-	"xorm.io/xorm"
 )
 
-func AddUseOwnerSSHKeyToMirrors(_ context.Context, x base.EngineMigration) error {
-	type Mirror struct {
-		UseOwnerSSHKey bool `xorm:"NOT NULL DEFAULT false"`
-	}
-	type PushMirror struct {
-		UseOwnerSSHKey bool `xorm:"NOT NULL DEFAULT false"`
-	}
-	_, err := x.SyncWithOptions(xorm.SyncOptions{
-		IgnoreConstrains:  true,
-		IgnoreDropIndices: true,
-	}, new(Mirror), new(PushMirror))
+func DeleteActivityPubKeyPairs(_ context.Context, x base.EngineMigration) error {
+	_, err := x.Exec("DELETE FROM user_setting WHERE setting_key IN (?, ?)", "activitypub.priv_pem", "activitypub.pub_pem")
 	return err
 }

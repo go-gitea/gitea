@@ -18,7 +18,6 @@ import (
 	"gitea.dev/modules/git/gitcmd"
 	giturl "gitea.dev/modules/git/url"
 	"gitea.dev/modules/json"
-	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
@@ -98,7 +97,9 @@ func handleMigrateError(ctx *context.Context, owner *user_model.User, err error)
 }
 
 func handleMigrateRemoteAddrError(ctx *context.Context, err error, field string) {
-	if addrErr, ok := err.(*git.ErrInvalidCloneAddr); ok {
+	if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+		ctx.JSONErrorWithField(msg, field)
+	} else if addrErr, ok := err.(*git.ErrInvalidCloneAddr); ok {
 		switch {
 		case addrErr.IsProtocolInvalid:
 			ctx.JSONErrorWithField(ctx.Tr("repo.mirror_address_protocol_invalid"), field)
@@ -153,6 +154,7 @@ func MigratePost(ctx *context.Context) {
 		handleMigrateRemoteAddrError(ctx, err, "clone_addr")
 		return
 	}
+	originalURL, _ := util.SanitizeURL(remoteAddr)
 
 	// forge migrations authenticate with a token, which must not end up in an SSH remote
 	if giturl.IsSSH(remoteAddr) {
@@ -175,20 +177,14 @@ func MigratePost(ctx *context.Context) {
 	form.LFS = form.LFS && setting.LFS.StartServer
 
 	if form.LFS && len(form.LFSEndpoint) > 0 {
-		ep := lfs.DetermineEndpoint("", form.LFSEndpoint)
-		if ep == nil {
-			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.invalid_lfs_endpoint"), "lfs_endpoint")
-			return
-		}
-		err = migrations.IsMigrateURLAllowed(ep.String(), ctx.Doer)
-		if err != nil {
+		if err := migrations.IsLFSEndpointAllowed(form.LFSEndpoint, ctx.Doer); err != nil {
 			handleMigrateRemoteAddrError(ctx, err, "lfs_endpoint")
 			return
 		}
 	}
 
 	opts := migrations.MigrateOptions{
-		OriginalURL:    form.CloneAddr,
+		OriginalURL:    originalURL,
 		GitServiceType: form.Service,
 		CloneAddr:      remoteAddr,
 		RepoName:       form.RepoName,

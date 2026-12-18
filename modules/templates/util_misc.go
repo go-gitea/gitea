@@ -136,9 +136,8 @@ func migrationIcon(hostname string) string {
 }
 
 type remoteAddress struct {
-	Address  string
-	Username string
-	Password string
+	Address        string
+	HasCredentials bool // the credentials themselves must not reach the template
 }
 
 func mirrorRemoteAddress(ctx context.Context, m *repo_model.Repository, remoteName string) remoteAddress {
@@ -150,10 +149,7 @@ func mirrorRemoteAddress(ctx context.Context, m *repo_model.Repository, remoteNa
 	}
 
 	if u.Scheme != "ssh" && u.Scheme != "file" {
-		if u.User != nil {
-			ret.Username = u.User.Username()
-			ret.Password, _ = u.User.Password()
-		}
+		ret.HasCredentials = u.User != nil
 	}
 
 	// The URL stored in the git repo could contain authentication,

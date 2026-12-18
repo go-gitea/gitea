@@ -59,6 +59,9 @@ func TestMigrateWhiteBlocklist(t *testing.T) {
 	assert.Error(t, IsMigrateURLAllowed("git@8.8.8.8:go-gitea/gitea.git", nonAdminUser))
 	assert.NoError(t, IsMigrateURLAllowed("ssh://git@8.8.8.8:2222/go-gitea/gitea.git", nonAdminUser))
 	assert.Error(t, IsMigrateURLAllowed("https://[64:ff9b::a9fe:a9fe]/go-gitea/gitea.git", nonAdminUser))
+	assert.Error(t, IsMigrateURLAllowed("https:/8.8.8.8/go-gitea/gitea.git", nonAdminUser))
+	assert.Equal(t, &git.ErrInvalidCloneAddr{Host: "https://:443/repo.git", IsURLError: true},
+		IsMigrateURLAllowed("https://user@:443/repo.git", nonAdminUser))
 
 	old := setting.ImportLocalPaths
 	setting.ImportLocalPaths = false
