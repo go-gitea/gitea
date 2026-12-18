@@ -34,22 +34,6 @@
   }
 }
 
-#issue-list .item-body {
-  gap: 8px 12px;
-}
-
-#issue-list .item-body > * + * {
-  position: relative;
-}
-
-#issue-list .item-body > * + *::before {
-  content: "·";
-  position: absolute;
-  left: -6px;
-  transform: translateX(-50%);
-  color: var(--color-text-light-2);
-}
-
 #issue-list .branches {
   display: inline-flex;
 }
