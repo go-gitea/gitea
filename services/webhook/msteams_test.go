@@ -97,6 +97,7 @@ func TestMSTeamsPayload(t *testing.T) {
 
 	t.Run("Issue", func(t *testing.T) {
 		p := issueTestPayload()
+		p.Issue.ID = 20 // must not be shown as the issue number
 
 		p.Action = api.HookIssueOpened
 		pl, err := mc.Issue(p)
@@ -121,6 +122,7 @@ func TestMSTeamsPayload(t *testing.T) {
 
 	t.Run("IssueComment", func(t *testing.T) {
 		p := issueCommentTestPayload()
+		p.Issue.ID = 20
 
 		pl, err := mc.IssueComment(p)
 		require.NoError(t, err)

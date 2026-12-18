@@ -24,8 +24,8 @@ import (
 	pull_service "gitea.dev/services/pull"
 )
 
-// PreReceiveOptions are the pushed refs and the pusher with its loaded permission
-type PreReceiveOptions struct {
+// ReceiveOptions are the pushed refs and the pusher with its loaded permission, for the pre-receive and post-receive hooks
+type ReceiveOptions struct {
 	private.HookOptions
 
 	Repo       *repo_model.Repository
@@ -36,7 +36,7 @@ type PreReceiveOptions struct {
 
 type preReceiveContext struct {
 	context.Context
-	*PreReceiveOptions
+	*ReceiveOptions
 	env []string
 
 	// this context should only contain shared variables, mutable variables like "current branch name" shouldn't be put here
@@ -71,20 +71,24 @@ func (ctx *preReceiveContext) checkCanWriteRef(refFullName git.RefName) error {
 }
 
 // CheckCanCreatePullRequest checks whether the pusher may create a pull request by pushing to refs/for/
-func CheckCanCreatePullRequest(perm access_model.Permission, isWiki bool) error {
+func CheckCanCreatePullRequest(doer *user_model.User, perm access_model.Permission, isWiki bool) error {
 	canReadPullRequests := perm.CanRead(unit.TypePullRequests)
 	if !canReadPullRequests || isWiki {
 		return util.NewPermissionDeniedErrorf("%s", util.Iif(canReadPullRequests, "Pull requests are not supported on the wiki.", "User permission denied for creating pull-request."))
+	}
+	// a push updates the pusher's pull request of the same topic, but system users are shared, so they need write access
+	if doer.ID <= 0 && !perm.CanWrite(unit.TypePullRequests) && !perm.CanWrite(unit.TypeCode) {
+		return util.NewPermissionDeniedErrorf("User permission denied for writing to pull-request.")
 	}
 	return nil
 }
 
 // PreReceive checks whether the pushed refs are acceptable
-func PreReceive(ctx context.Context, opts *PreReceiveOptions) error {
+func PreReceive(ctx context.Context, opts *ReceiveOptions) error {
 	ourCtx := &preReceiveContext{
-		Context:           ctx,
-		PreReceiveOptions: opts,
-		env:               generateGitEnv(&opts.HookOptions), // Generate git environment for checking commits
+		Context:        ctx,
+		ReceiveOptions: opts,
+		env:            generateGitEnv(&opts.HookOptions), // Generate git environment for checking commits
 	}
 
 	// Iterate across the provided old commit IDs
@@ -372,7 +376,7 @@ func preReceiveTag(ctx *preReceiveContext, refFullName git.RefName) error {
 }
 
 func preReceiveFor(ctx *preReceiveContext, refFullName git.RefName) error {
-	if err := CheckCanCreatePullRequest(ctx.Permission, ctx.IsWiki); err != nil {
+	if err := CheckCanCreatePullRequest(ctx.Doer, ctx.Permission, ctx.IsWiki); err != nil {
 		return err
 	} else if ctx.Repo.IsEmpty {
 		return util.NewPermissionDeniedErrorf("Can't create pull request for an empty repository.")

@@ -4,6 +4,7 @@
 package markup
 
 import (
+	"context"
 	"fmt"
 	"html/template"
 	"maps"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
 	testModule "gitea.dev/modules/test"
 	"gitea.dev/modules/util"
@@ -252,6 +254,9 @@ func TestRender_IssueIndexPattern5(t *testing.T) {
 	)
 
 	testRenderIssueIndexPattern(t, "will not match", "will not match", NewTestRenderContext(regexpMetas))
+
+	test("reopens closes 123", "reopens %s", `closes (\d+)`, []string{"123"}, []string{"closes 123"})
+	test("abc 123", "abc 123", `(\d*)`, nil, nil)
 }
 
 func TestRender_IssueIndexPattern_NoShortPattern(t *testing.T) {
@@ -276,6 +281,31 @@ func testRenderIssueIndexPattern(t *testing.T, input, expected string, ctx *Rend
 	err := postProcess(ctx, []processor{issueIndexPatternProcessor}, strings.NewReader(input), &buf)
 	assert.NoError(t, err)
 	assert.Equal(t, expected, buf.String(), "input=%q", input)
+}
+
+func TestRender_MentionLookups(t *testing.T) {
+	defer testModule.MockVariableValue(&maxMentionLookups, 2)()
+	lookups := 0
+	defer testModule.MockVariableValue(&DefaultRenderHelperFuncs, &RenderHelperFuncs{
+		IsUsernameMentionable: func(_ctx context.Context, username string) bool {
+			lookups++
+			return !strings.EqualFold(username, "missing")
+		},
+	})()
+	render := func(ctx context.Context, input string) string {
+		var buf strings.Builder
+		assert.NoError(t, postProcess(NewRenderContext(ctx), []processor{mentionProcessor}, strings.NewReader(input), &buf))
+		return buf.String()
+	}
+
+	reqCtx := reqctx.NewRequestContextForTest(t)
+	render(reqCtx, "@user1 @User1 @missing")
+	assert.Equal(t, maxMentionLookups, lookups)
+	assert.Equal(t, "@Missing "+link("/User1", "user-mention", "@User1")+" @another", render(reqCtx, "@Missing @User1 @another"))
+	assert.Equal(t, maxMentionLookups, lookups)
+
+	assert.Equal(t, link("/another", "user-mention", "@another"), render(t.Context(), "@another"))
+	assert.Equal(t, maxMentionLookups+1, lookups)
 }
 
 func TestRender_AutoLink(t *testing.T) {

@@ -469,7 +469,9 @@ func TestAPIRepoEdit(t *testing.T) {
 		mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
 		newPassword := "updated-password"
 
-		require.NoError(t, mirror_service.UpdateAddress(ctx, mirror, "https://existing-user:existing-password@127.0.0.1/user2/repo1.git"))
+		require.NoError(t, mirror_service.UpdateAddress(ctx, user2, mirror, "https://existing-user:existing-password@127.0.0.1/user2/repo1.git"))
+		mirrorRepo.OriginalURL = "https://localhost/user2/repo1"
+		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, mirrorRepo, "original_url"))
 
 		req = NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/%s/%s", mirrorRepo.OwnerName, mirrorRepo.Name), &api.EditRepoOption{
 			MirrorPassword: &newPassword,
@@ -480,10 +482,11 @@ func TestAPIRepoEdit(t *testing.T) {
 		assert.Equal(t, "https://127.0.0.1/user2/repo1.git", updatedMirror.RemoteAddress)
 
 		updatedRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID})
-		assert.Equal(t, "https://127.0.0.1/user2/repo1.git", updatedRepo.OriginalURL)
+		assert.Equal(t, mirrorRepo.OriginalURL, updatedRepo.OriginalURL)
 
 		remoteURL, err := git.ParseRemoteAddressURL(ctx, updatedRepo, updatedMirror.GetRemoteName())
 		require.NoError(t, err)
+		assert.Equal(t, "127.0.0.1", remoteURL.Host)
 		require.NotNil(t, remoteURL.User)
 		assert.Equal(t, "existing-user", remoteURL.User.Username())
 		password, ok := remoteURL.User.Password()
@@ -493,7 +496,7 @@ func TestAPIRepoEdit(t *testing.T) {
 		// Test updating mirror token without guessing a username
 		token := "mirror-token-value"
 
-		require.NoError(t, mirror_service.UpdateAddress(ctx, mirror, "https://127.0.0.1/user2/repo1.git"))
+		require.NoError(t, mirror_service.UpdateAddress(ctx, user2, mirror, "https://127.0.0.1/user2/repo1.git"))
 
 		req = NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/%s/%s", mirrorRepo.OwnerName, mirrorRepo.Name), &api.EditRepoOption{
 			MirrorToken: &token,

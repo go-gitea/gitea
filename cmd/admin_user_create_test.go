@@ -92,7 +92,7 @@ func TestAdminUserCreate(t *testing.T) {
 		assert.ErrorContains(t, createUser("u", "--user-type", "bot", "--password-file", passwordFile), "can only be set for user accounts")
 		assert.ErrorContains(t, createUser("u", "--password", "foobar", "--password-file", passwordFile), "only one of --password-file or --password can be set")
 		assert.ErrorContains(t, createUser("u", "--password-file", passwordFile, "--random-password"), "must set either --password, --password-file or --random-password flag")
-		assert.ErrorContains(t, createUser("u", "--password-file", filepath.Join(t.TempDir(), "missing")), "no such file")
+		assert.ErrorIs(t, createUser("u", "--password-file", filepath.Join(t.TempDir(), "missing")), os.ErrNotExist)
 		assert.Equal(t, 0, unittest.GetCount(t, &user_model.User{}))
 	})
 

@@ -187,8 +187,7 @@ func visitNodeImg(ctx *RenderContext, img *html.Node) (next *html.Node) {
 	return next
 }
 
-func visitNodeVideo(ctx *RenderContext, node *html.Node) (next *html.Node) {
-	next = node.NextSibling
+func visitNodeVideo(ctx *RenderContext, node *html.Node) {
 	for i, attr := range node.Attr {
 		if attr.Key != "src" {
 			continue
@@ -196,7 +195,6 @@ func visitNodeVideo(ctx *RenderContext, node *html.Node) (next *html.Node) {
 		attr.Val = resolveMediaLinkWithCamo(ctx, attr.Val)
 		node.Attr[i] = attr
 	}
-	return next
 }
 
 func visitNodePictureSource(ctx *RenderContext, node *html.Node) (next *html.Node) {

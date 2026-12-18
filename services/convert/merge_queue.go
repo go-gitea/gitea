@@ -39,11 +39,11 @@ func ToMergeQueueRemovalReason(reason issues_model.MergeQueueRemovalReason) stri
 }
 
 func ToMergeGroupPayload(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, action api.HookMergeGroupAction, reason string) (*api.MergeGroupPayload, *git.Commit, error) {
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	group := &api.MergeGroup{
 		HeadSHA: entry.GroupHeadSHA,

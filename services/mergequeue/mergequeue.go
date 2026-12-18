@@ -116,11 +116,11 @@ func processQueue(ctx context.Context, repoID int64, branch string) error {
 	if err != nil {
 		return err
 	}
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
 	if err != nil {
 		return err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 	entries, err := loadEntries(ctx, rows, repo)
 	if err != nil {
 		return err

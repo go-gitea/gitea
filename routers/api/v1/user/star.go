@@ -37,7 +37,7 @@ func getStarredRepos(ctx *context.APIContext, user *user_model.User, private boo
 
 	repos := make([]*api.Repository, 0, len(starredRepos))
 	for _, starred := range starredRepos {
-		permission, err := access_model.GetIndividualUserRepoPermission(ctx, starred, user)
+		permission, err := access_model.GetDoerRepoPermission(ctx, starred, ctx.Doer)
 		if err != nil {
 			return nil, err
 		}

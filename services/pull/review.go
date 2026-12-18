@@ -222,11 +222,11 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 	if err := pr.LoadBaseRepo(ctx); err != nil {
 		return nil, fmt.Errorf("LoadBaseRepo: %w", err)
 	}
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
-		return nil, fmt.Errorf("RepositoryFromContextOrOpen: %w", err)
+		return nil, fmt.Errorf("OpenRepositoryFromContext: %w", err)
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	invalidated := false
 	headRef := pr.GetGitHeadRefName()
@@ -268,7 +268,7 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 			// Get latest commit referencing the commented line, error can be ignored then the head commit will be used as fallback
 			commitID, err = git.LineBlameCommitID(ctx, pr.BaseRepo, headRef, treePath, uint(line))
 			// Preserve attribution to the reviewed revision, falling back to the PR head if blame fails.
-			if err != nil && headRef != pr.GetGitHeadRefName() {
+			if err != nil && !errors.Is(err, context.DeadlineExceeded) && headRef != pr.GetGitHeadRefName() { // no second wait after a timeout
 				commitID, err = git.LineBlameCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName(), treePath, uint(line))
 			}
 			if err != nil {
