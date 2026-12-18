@@ -83,7 +83,7 @@ func TestCheckSigningRequirementsHeadCommits(t *testing.T) {
 	require.NoError(t, pr.LoadHeadRepo(ctx))
 
 	check := func() error {
-		return checkSigningRequirements(ctx, pr, nil, repo_model.MergeStyleFastForwardOnly)
+		return checkSigningRequirements(ctx, pr, nil, repo_model.MergeStyleFastForwardOnly, false)
 	}
 
 	// No protected branch rule on the base branch: the check must pass.
@@ -144,4 +144,28 @@ func TestMarkPullRequestAsMergeable(t *testing.T) {
 	case <-time.After(1 * time.Second):
 		assert.FailNow(t, "Timeout: nothing was added to automergequeue")
 	}
+}
+
+func TestMergeableState(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	assert.Equal(t, "clean", MergeableState(t.Context(), pr))
+
+	for status, expected := range map[issues_model.PullRequestStatus]string{
+		issues_model.PullRequestStatusChecking:  "unknown",
+		issues_model.PullRequestStatusConflict:  "dirty",
+		issues_model.PullRequestStatusUnrelated: "dirty",
+		issues_model.PullRequestStatusAncestor:  "blocked",
+	} {
+		pr.Status = status
+		assert.Equal(t, expected, MergeableState(t.Context(), pr), status)
+	}
+	pr.Status = issues_model.PullRequestStatusMergeable
+
+	restoreTitle := test.MockVariableValue(&pr.Issue.Title, "WIP: "+pr.Issue.Title)
+	assert.Equal(t, "blocked", MergeableState(t.Context(), pr))
+	restoreTitle()
+
+	require.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch, RequiredApprovals: 1}))
+	assert.Equal(t, "blocked", MergeableState(t.Context(), pr))
 }

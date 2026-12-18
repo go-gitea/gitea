@@ -103,7 +103,7 @@ type ObjectStorage interface {
 	// end user (browser) will use this URL to access the file directly from the object storage, bypassing Gitea server.
 	// Usually the link is time-limited (a few minutes) and contains a signature to ensure security.
 	// The generated URL must NOT use the same origin as Gitea server, otherwise it will cause security issues.
-	// * method defines which HTTP method is permitted for certain storage providers (e.g., MinIO).
+	// * method defines which HTTP method is permitted for certain storage providers (e.g., S3).
 	// * opt allows customizing the Content-Type and Content-Disposition headers.
 	// TODO: need to merge "ServeDirect()" check into this function, avoid duplicate code and potential inconsistency.
 	ServeDirectURL(path, name, method string, opt *ServeDirectOptions) (*url.URL, error)
@@ -184,9 +184,6 @@ var (
 	// RepoAvatars represents repository avatars storage
 	RepoAvatars ObjectStorage = uninitializedStorage
 
-	// RepoArchives represents repository archives storage
-	RepoArchives ObjectStorage = uninitializedStorage
-
 	// Packages represents packages storage
 	Packages ObjectStorage = uninitializedStorage
 
@@ -203,7 +200,6 @@ func Init() error {
 		initAvatars,
 		initRepoAvatars,
 		initLFS,
-		initRepoArchives,
 		initPackages,
 		initActions,
 	} {
@@ -256,12 +252,6 @@ func initLFS() (err error) {
 func initRepoAvatars() (err error) {
 	log.Info("Initialising Repository Avatar storage with type: %s", setting.RepoAvatar.Storage.Type)
 	RepoAvatars, err = NewStorage(setting.RepoAvatar.Storage.Type, setting.RepoAvatar.Storage)
-	return err
-}
-
-func initRepoArchives() (err error) {
-	log.Info("Initialising Repository Archive storage with type: %s", setting.RepoArchive.Storage.Type)
-	RepoArchives, err = NewStorage(setting.RepoArchive.Storage.Type, setting.RepoArchive.Storage)
 	return err
 }
 

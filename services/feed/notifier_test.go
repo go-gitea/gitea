@@ -155,3 +155,17 @@ func TestPushCommits_FeedMaxCommitNum(t *testing.T) {
 	assert.Len(t, storedSyncCommits.Commits, 5)
 	assert.Equal(t, 7, storedSyncCommits.Len)
 }
+
+func TestPullReviewDismissAction(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: 1})
+	assert.NoError(t, review.LoadIssue(t.Context()))
+	assert.NoError(t, review.Issue.LoadRepo(t.Context()))
+	comment := &issues_model.Comment{ID: 1000, Content: "outdated"}
+
+	NewNotifier().PullReviewDismiss(t.Context(), doer, review, comment)
+
+	unittest.AssertExistsAndLoadBean(t, &activities_model.Action{OpType: activities_model.ActionPullReviewDismissed, ActUserID: doer.ID, CommentID: comment.ID, Content: "2|user1|outdated"})
+}

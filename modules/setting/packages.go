@@ -16,8 +16,11 @@ var (
 		Storage *Storage
 		Enabled bool
 
-		LimitTotalOwnerCount     int64
-		LimitTotalOwnerSize      int64
+		MaxDecompressionRatio int64
+
+		LimitTotalOwnerCount int64
+		LimitTotalOwnerSize  int64
+
 		LimitSizeAlpine          int64
 		LimitSizeArch            int64
 		LimitSizeCargo           int64
@@ -43,10 +46,12 @@ var (
 		LimitSizeTerraformState  int64
 		LimitSizeVagrant         int64
 
-		DefaultRPMSignEnabled bool
+		DefaultRPMSignEnabled     bool
+		RetainMavenSnapshotBuilds int
 	}{
-		Enabled:              true,
-		LimitTotalOwnerCount: -1,
+		Enabled:               true,
+		LimitTotalOwnerCount:  -1,
+		MaxDecompressionRatio: 200,
 	}
 )
 
@@ -92,6 +97,7 @@ func loadPackagesFrom(rootCfg ConfigProvider) (err error) {
 	Packages.LimitSizeTerraformState = mustBytes(sec, "LIMIT_SIZE_TERRAFORM_STATE")
 	Packages.LimitSizeVagrant = mustBytes(sec, "LIMIT_SIZE_VAGRANT")
 	Packages.DefaultRPMSignEnabled = sec.Key("DEFAULT_RPM_SIGN_ENABLED").MustBool(false)
+	Packages.RetainMavenSnapshotBuilds = sec.Key("RETAIN_MAVEN_SNAPSHOT_BUILDS").MustInt(-1)
 	return nil
 }
 

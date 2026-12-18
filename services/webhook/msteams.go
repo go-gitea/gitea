@@ -164,7 +164,7 @@ func (m msteamsConvertor) Issue(p *api.IssuePayload) (MSTeamsPayload, error) {
 		extraMarkdown,
 		p.Issue.HTMLURL,
 		color,
-		&MSTeamsFact{"Issue #:", strconv.FormatInt(p.Issue.ID, 10)},
+		&MSTeamsFact{"Issue #:", strconv.FormatInt(p.Issue.Index, 10)},
 	), nil
 }
 
@@ -179,7 +179,7 @@ func (m msteamsConvertor) IssueComment(p *api.IssueCommentPayload) (MSTeamsPaylo
 		p.Comment.Body,
 		p.Comment.HTMLURL,
 		color,
-		&MSTeamsFact{"Issue #:", strconv.FormatInt(p.Issue.ID, 10)},
+		&MSTeamsFact{"Issue #:", strconv.FormatInt(p.Issue.Index, 10)},
 	), nil
 }
 
@@ -345,6 +345,12 @@ func (msteamsConvertor) WorkflowRun(p *api.WorkflowRunPayload) (MSTeamsPayload, 
 		color,
 		&MSTeamsFact{"WorkflowRun:", p.WorkflowRun.DisplayTitle},
 	), nil
+}
+
+func (msteamsConvertor) MergeGroup(payload *api.MergeGroupPayload) (MSTeamsPayload, error) {
+	title, color, commitURL := getMergeGroupPayloadInfo(payload, noneLinkFormatter, false)
+	return createMSTeamsPayload(payload.Repo, payload.Sender, title, "", commitURL, color,
+		&MSTeamsFact{"MergeGroup:", git.RefName(payload.MergeGroup.HeadRef).ShortName()}), nil
 }
 
 func (msteamsConvertor) WorkflowJob(p *api.WorkflowJobPayload) (MSTeamsPayload, error) {
