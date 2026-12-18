@@ -80,11 +80,9 @@ func TestSSHGit(t *testing.T) {
 
 func testGitSigning(t *testing.T) {
 	username := "user2"
-	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: username})
-	baseAPITestContext := NewAPITestContext(t, username, "repo1")
-
 	onGiteaRun(t, func(t *testing.T, u *url.URL) {
-		u.Path = baseAPITestContext.GitPath()
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: username})
+		u.Path = username + "/repo1.git"
 
 		t.Run("Unsigned-Initial", func(t *testing.T) {
 			defer tests.PrintCurrentTest(t)()
