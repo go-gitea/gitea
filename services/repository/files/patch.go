@@ -159,7 +159,7 @@ func gitPatchPrepare(ctx context.Context, repo *repo_model.Repository, gitRepo *
 		if commit.ID.String() != opts.LastCommitID {
 			return nil, ErrCommitIDDoesNotMatch{
 				GivenCommitID:   opts.LastCommitID,
-				CurrentCommitID: opts.LastCommitID,
+				CurrentCommitID: commit.ID.String(),
 			}
 		}
 	}

@@ -157,6 +157,9 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 				return err
 			}
 		}
+		if isWikiExist && isOldWikiExist && newWikiPath != oldWikiPath {
+			return repo_model.ErrWikiAlreadyExist{Title: newWikiPath}
+		}
 
 		if isOldWikiExist {
 			err := gitRepo.RemoveFilesFromIndex(ctx, oldWikiPath)
