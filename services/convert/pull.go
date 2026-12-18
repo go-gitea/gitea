@@ -5,6 +5,7 @@ package convert
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"gitea.dev/models/db"
@@ -29,7 +30,7 @@ import (
 )
 
 func toHeadCommitStatus(statuses []*git_model.CommitStatus) *commitstatus.CommitStatusState {
-	combined := git_model.CalcCommitStatus(statuses)
+	combined := git_model.CalcCommitStatus(slices.DeleteFunc(statuses, git_model.IsWorkflowDispatchStatus))
 	if combined == nil {
 		return nil
 	}
@@ -407,7 +408,6 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 
 	baseBranchCache := make(map[string]*git_model.Branch)
 	apiTeamCache := make(map[int64]*api.Team)
-	headSHAs := container.Set[string]{}
 	apiPullRequests := make([]*api.PullRequest, 0, len(prs))
 	for _, pr := range prs {
 		apiIssue := ToAPIIssue(ctx, doer, pr.Issue)
@@ -532,9 +532,6 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 				apiPullRequest.Head.Sha = refs[0].Object.String()
 			}
 		}
-		if apiPullRequest.Head.Sha != "" {
-			headSHAs.Add(apiPullRequest.Head.Sha)
-		}
 
 		if pr.HasMerged {
 			apiPullRequest.Merged = pr.MergedUnix.AsTimePtr()
@@ -553,8 +550,11 @@ func ToAPIPullRequests(ctx context.Context, baseRepo *repo_model.Repository, bas
 		apiPullRequests = append(apiPullRequests, apiPullRequest)
 	}
 
+	headSHAs := container.FilterSlice(apiPullRequests, func(apiPullRequest *api.PullRequest) (string, bool) {
+		return apiPullRequest.Head.Sha, apiPullRequest.Head.Sha != ""
+	})
 	if len(headSHAs) > 0 {
-		statusMap, err := git_model.GetLatestCommitStatusForRepoCommitIDs(ctx, baseRepo.ID, headSHAs.Values())
+		statusMap, err := git_model.GetLatestCommitStatusForRepoCommitIDs(ctx, baseRepo.ID, headSHAs)
 		if err != nil {
 			return nil, err
 		}

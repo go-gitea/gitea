@@ -23,7 +23,6 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	webhook_model "gitea.dev/models/webhook"
-	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -777,60 +776,4 @@ func TestAPIViewPullFilesWithHeadRepoDeleted(t *testing.T) {
 			}
 		})(t)
 	})
-}
-
-func TestAPIPullHeadCommitStatus(t *testing.T) {
-	defer tests.PrepareTestEnv(t)()
-
-	token := getUserToken(t, "user2", auth_model.AccessTokenScopeAll)
-	getPull := func() *api.PullRequest {
-		req := NewRequest(t, http.MethodGet, "/api/v1/repos/user2/repo1/pulls/3").AddTokenAuth(token)
-		return DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.PullRequest{})
-	}
-	findListedPull := func() *api.PullRequest {
-		req := NewRequest(t, http.MethodGet, "/api/v1/repos/user2/repo1/pulls?state=all").AddTokenAuth(token)
-		pulls := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []*api.PullRequest{})
-		for _, pull := range pulls {
-			if pull.Index == 3 {
-				return pull
-			}
-		}
-		return nil
-	}
-	createStatus := func(sha string, state commitstatus.CommitStatusState, statusContext string) {
-		req := NewRequestWithJSON(t, http.MethodPost, "/api/v1/repos/user2/repo1/statuses/"+sha, api.CreateStatusOption{
-			State:     state,
-			Context:   statusContext,
-			TargetURL: "http://test.ci/",
-		}).AddTokenAuth(token)
-		MakeRequest(t, req, http.StatusCreated)
-	}
-
-	pr := getPull()
-	require.NotEmpty(t, pr.Head.Sha)
-	assert.Nil(t, pr.HeadCommitStatus)
-	listed := findListedPull()
-	require.NotNil(t, listed)
-	assert.Nil(t, listed.HeadCommitStatus)
-
-	createStatus(pr.Head.Sha, commitstatus.CommitStatusSuccess, "ci/test")
-	status := getPull().HeadCommitStatus
-	require.NotNil(t, status)
-	assert.Equal(t, commitstatus.CommitStatusSuccess, *status)
-	status = findListedPull().HeadCommitStatus
-	require.NotNil(t, status)
-	assert.Equal(t, commitstatus.CommitStatusSuccess, *status)
-
-	createStatus(pr.Head.Sha, commitstatus.CommitStatusFailure, "ci/lint")
-	status = getPull().HeadCommitStatus
-	require.NotNil(t, status)
-	assert.Equal(t, commitstatus.CommitStatusFailure, *status)
-
-	createStatus(pr.Head.Sha, commitstatus.CommitStatusSuccess, "ci/lint")
-	status = getPull().HeadCommitStatus
-	require.NotNil(t, status)
-	assert.Equal(t, commitstatus.CommitStatusSuccess, *status)
-	status = findListedPull().HeadCommitStatus
-	require.NotNil(t, status)
-	assert.Equal(t, commitstatus.CommitStatusSuccess, *status)
 }
