@@ -851,7 +851,7 @@ func checkPullMergeable(ctx *context.APIContext, pr *issues_model.PullRequest, c
 	case errors.Is(err, pull_service.ErrNotReadyToMerge), asymkey_service.IsErrWontSign(err), errors.Is(err, pull_service.ErrHeadCommitsNotAllVerified):
 		ctx.APIError(http.StatusMethodNotAllowed, err.Error())
 	default:
-		ctx.APIErrorInternal(err)
+		writeMergeError(ctx, err)
 	}
 	return false
 }
@@ -859,6 +859,8 @@ func checkPullMergeable(ctx *context.APIContext, pr *issues_model.PullRequest, c
 func writeMergeError(ctx *context.APIContext, err error) {
 	if pull_service.IsErrSHADoesNotMatch(err) {
 		ctx.APIError(http.StatusConflict, "head out of date")
+	} else if styleErr, ok := errors.AsType[pull_service.ErrInvalidMergeStyle](err); ok {
+		ctx.APIError(http.StatusMethodNotAllowed, fmt.Sprintf("%s is not an allowed merge style for this repository", styleErr.Style))
 	} else {
 		ctx.APIErrorAuto(err)
 	}
@@ -996,9 +998,7 @@ func MergePullRequest(ctx *context.APIContext) {
 	}
 
 	if err := pull_service.Merge(ctx, pr.ID, ctx.Doer, repo_model.MergeStyle(form.Do), form.HeadCommitID, message, false); err != nil {
-		if pull_service.IsErrInvalidMergeStyle(err) {
-			ctx.APIError(http.StatusMethodNotAllowed, fmt.Sprintf("%s is not allowed an allowed merge style for this repository", repo_model.MergeStyle(form.Do)))
-		} else if conflictError, ok := err.(pull_service.ErrMergeConflicts); ok {
+		if conflictError, ok := err.(pull_service.ErrMergeConflicts); ok {
 			ctx.JSON(http.StatusConflict, conflictError)
 		} else if conflictError, ok := err.(pull_service.ErrRebaseConflicts); ok {
 			ctx.JSON(http.StatusConflict, conflictError)

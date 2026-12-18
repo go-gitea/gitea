@@ -1050,6 +1050,8 @@ func MergePullRequest(ctx *context.Context) {
 			ctx.JSONError(ctx.Tr("repo.pulls.require_signed_head_commits_unverified"))
 		case errors.Is(err, pull_service.ErrDependenciesLeft):
 			ctx.JSONError(ctx.Tr("repo.issues.dependency.pr_close_blocked"))
+		case pull_service.IsErrInvalidMergeStyle(err):
+			ctx.JSONError(ctx.Tr("repo.pulls.invalid_merge_option"))
 		default:
 			ctx.ServerErrorAuto(err)
 		}
