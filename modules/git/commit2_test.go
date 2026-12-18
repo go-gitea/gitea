@@ -43,6 +43,9 @@ func TestCommitsCount(t *testing.T) {
 func TestPathsWithSpecialCharacters(t *testing.T) {
 	// as patterns, most of these paths would match "a.txt"
 	paths := []string{"*.txt", "?.txt", "[a].txt", ":a.txt", "-a.txt"}
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "core.protectNTFS")
+	t.Setenv("GIT_CONFIG_VALUE_0", "false")
 	files := make([]FastImportFile, len(paths))
 	for i, path := range paths {
 		files[i] = FastImportFile{Path: path, Content: path}

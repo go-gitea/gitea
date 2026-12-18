@@ -296,8 +296,9 @@ func (pr *PullRequest) LoadRequestedReviewersTeams(ctx context.Context) error {
 		return err
 	}
 
+	pr.RequestedReviewersTeams = nil
 	for _, review := range reviews {
-		if review.ReviewerTeamID != 0 {
+		if review.ReviewerTeam != nil { // nil if the team has been deleted
 			pr.RequestedReviewersTeams = append(pr.RequestedReviewersTeams, review.ReviewerTeam)
 		}
 	}

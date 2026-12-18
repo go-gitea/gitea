@@ -357,6 +357,7 @@ func TestPullCleanUpAfterClose(t *testing.T) {
 			htmlDoc := NewHTMLParser(t, resp.Body)
 			resultMsg := strings.TrimSpace(htmlDoc.doc.Find(".ui.message.flash-message").Text())
 			assert.Equal(t, `Branch "user1/repo1:feature/test" has been deleted.`, resultMsg)
+			AssertHTMLElement(t, htmlDoc, `.pull-desc code button[data-clipboard-text="user1/repo1:feature/test"]`, 1)
 
 			// the "delete branch" button should be gone since the PR has been merged
 			link = getDeleteBranchLink(t, session, "user2", "repo1", pullNumStr)
@@ -1030,8 +1031,13 @@ func TestPullAutoMergeAfterReviewRequestRemoved(t *testing.T) {
 		}
 		requestTeam := func(isAdd bool) func(pr *issues_model.PullRequest) {
 			return func(pr *issues_model.PullRequest) {
-				_, err := issue_service.TeamReviewRequest(t.Context(), pr.Issue, user2, ownersTeam, isAdd)
-				require.NoError(t, err)
+				if isAdd {
+					require.NoError(t, issue_service.CheckReviewerTeams(t.Context(), pr.Issue, user2, ownersTeam))
+					_, err := issue_service.AddTeamReviewRequests(t.Context(), pr.Issue, user2, ownersTeam)
+					require.NoError(t, err)
+				} else {
+					require.NoError(t, issue_service.RemoveTeamReviewRequests(t.Context(), pr.Issue, user2, ownersTeam))
+				}
 			}
 		}
 		commentAsUser4 := func(pr *issues_model.PullRequest) {

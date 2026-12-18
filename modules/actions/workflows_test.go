@@ -4,6 +4,7 @@
 package actions
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 	webhook_module "gitea.dev/modules/webhook"
 
 	"github.com/stretchr/testify/assert"
@@ -63,6 +65,62 @@ func TestReadWorkflowEventsStaticErrors(t *testing.T) {
 		_, _, err := readWorkflowEvents([]byte(content))
 		assert.NoError(t, err, content)
 	}
+}
+
+func TestListWorkflowsInDirsLimits(t *testing.T) {
+	mixed := []git.FastImportFile{
+		{Path: ".gitea/workflows/dir.yml/README.md"},
+		{Path: ".gitea/workflows/submodule.yml", Mode: git.EntryModeCommit, Content: strings.Repeat("1", 40)},
+		{Path: ".gitea/workflows/symlink.yml", Mode: git.EntryModeSymlink, Content: "workflow.yaml"},
+		{Path: ".gitea/workflows/workflow.yaml"},
+	}
+	workflows := make([]git.FastImportFile, maxWorkflowFiles)
+	workflowContent := strings.Repeat("x", maxWorkflowFilesTotalSize/maxWorkflowFiles)
+	for i := range workflows {
+		workflows[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.yml", i), Content: workflowContent}
+	}
+	otherFiles := make([]git.FastImportFile, maxWorkflowTreeEntries+1)
+	for i := range otherFiles {
+		otherFiles[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.txt", i)}
+	}
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+		{Ref: "refs/heads/mixed", Files: append(mixed, otherFiles[:maxWorkflowFiles]...)},
+		{Ref: "refs/heads/limit", Files: workflows},
+		{Ref: "refs/heads/too-many", Parent: ":2", Files: []git.FastImportFile{{Path: ".gitea/workflows/extra.yml"}}},
+		{Ref: "refs/heads/too-large", Parent: ":2", Files: []git.FastImportFile{{Path: workflows[0].Path, Content: workflowContent + "x"}}},
+		{Ref: "refs/heads/truncated", Files: otherFiles},
+	})
+	require.NoError(t, err)
+	gitRepo, err := git.OpenRepository(t.Context(), repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+	list := func(branch string) (git.Entries, error) {
+		commit, err := gitRepo.GetBranchCommit(t.Context(), branch)
+		require.NoError(t, err)
+		_, entries, err := listWorkflowsInDirs(t.Context(), gitRepo, commit, []string{".gitea/workflows"})
+		return entries, err
+	}
+
+	entries, err := list("mixed")
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	assert.Equal(t, "symlink.yml", entries[0].Name())
+	content, err := GetContentFromEntry(t.Context(), gitRepo, entries[0])
+	require.NoError(t, err)
+	assert.Equal(t, "workflow.yaml", string(content))
+	assert.Equal(t, "workflow.yaml", entries[1].Name())
+
+	entries, err = list("limit")
+	require.NoError(t, err)
+	assert.Len(t, entries, maxWorkflowFiles)
+	_, err = list("too-many")
+	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
+	_, err = list("too-large")
+	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
+
+	_, err = list("truncated")
+	assert.ErrorIs(t, err, util.ErrUnprocessableContent)
+	assert.ErrorContains(t, err, "too many entries")
 }
 
 func TestPathFilterBudget(t *testing.T) {

@@ -130,6 +130,30 @@ const (
 	MergeCheckTypeAuto                           // Auto Merge (Scheduled Merge) After Checks Succeed
 )
 
+func MergeableState(ctx context.Context, pr *issues_model.PullRequest) string {
+	if err := pr.LoadIssue(ctx); err != nil {
+		log.Error("MergeableState: LoadIssue: %v", err)
+		return "unknown"
+	}
+	switch {
+	case pr.Issue.IsClosed || pr.IsChecking() || pr.Status == issues_model.PullRequestStatusError:
+		return "unknown"
+	case pr.IsFilesConflicted() || pr.IsUnrelated():
+		return "dirty"
+	case pr.IsWorkInProgress(ctx) || !pr.IsStatusMergeable():
+		return "blocked"
+	}
+	err := CheckPullBranchProtections(ctx, pr, false)
+	if errors.Is(err, ErrNotReadyToMerge) {
+		return "blocked"
+	}
+	if err != nil {
+		log.Error("MergeableState: CheckPullBranchProtections: %v", err)
+		return "unknown"
+	}
+	return "clean"
+}
+
 // CheckPullMergeable check if the pull mergeable based on all conditions (branch protection, merge options, ...)
 // mergeStyle tailors the "require signed commits" prechecks:
 //   - fast-forward-only: no Gitea commit is produced, so Gitea's merge-signing check is skipped;
@@ -240,11 +264,11 @@ func checkSigningRequirements(ctx context.Context, pr *issues_model.PullRequest,
 		mergeStyle = pb.MergeQueue.MergeMethod
 	}
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		return err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	if mergeStyle == repo_model.MergeStyleFastForwardOnly || mergeStyle == repo_model.MergeStyleMerge {
 		verified, err := asymkey_service.AllHeadCommitsVerified(ctx, pr, gitRepo)

@@ -106,11 +106,11 @@ func ChangeRepoFiles(ctx context.Context, repo *repo_model.Repository, doer *use
 		opts.NewBranch = opts.OldBranch
 	}
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
 	if err != nil {
 		return nil, err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	// oldBranch must exist for this operation
 	if exist, err := git_model.IsBranchExist(ctx, repo.ID, opts.OldBranch); err != nil {

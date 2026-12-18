@@ -4,11 +4,20 @@
 package git
 
 import (
+	"bufio"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestLineBlameCommitID(t *testing.T) {
@@ -21,6 +30,10 @@ func TestLineBlameCommitID(t *testing.T) {
 	commitID, err = LineBlameCommitID(t.Context(), storage, revision, "missing.txt", 1)
 	assert.Error(t, err)
 	assert.Empty(t, commitID)
+
+	defer test.MockVariableValue(&BlameTimeout, time.Nanosecond)()
+	_, err = LineBlameCommitID(t.Context(), storage, revision, "README.md", 1)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
 func TestReadingBlameOutput(t *testing.T) {
@@ -54,6 +67,15 @@ func TestReadingBlameOutput(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			setting.AppDataPath = t.TempDir()
 			ctx := t.Context()
+
+			t.Run("TruncatedPreviousHeader", func(t *testing.T) {
+				reader := &BlameReader{
+					bufferedReader: bufio.NewReader(strings.NewReader(scenario.readmeCommit + " 1 1 1\nprevious " + scenario.readmePrevious)),
+					objectFormat:   MustIDFromString(scenario.readmeCommit).Type(),
+				}
+				_, err := reader.NextPart()
+				assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			})
 
 			t.Run("Without .git-blame-ignore-revs", func(t *testing.T) {
 				storage := mockRepository("repo5_pulls" + scenario.repositorySuffix)
@@ -185,4 +207,26 @@ func TestReadingBlameOutput(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestCreateBlameReaderIgnoreRevsFile(t *testing.T) {
+	storage := mockRepository("repo6_blame")
+	repo, err := OpenRepository(t.Context(), storage)
+	require.NoError(t, err)
+	defer repo.Close()
+	commit, err := repo.GetCommit(t.Context(), "544d8f7a3b15927cddf2299b4b562d6ebd71b6a7")
+	require.NoError(t, err)
+
+	t.Run("TooLargeFileIsNotUsed", func(t *testing.T) {
+		defer test.MockVariableValue(&maxBlameIgnoreRevsFileSize, 1)()
+		filename, _, err := tryCreateBlameIgnoreRevsFile(t.Context(), repo, commit)
+		require.NoError(t, err)
+		assert.Empty(t, filename)
+	})
+
+	t.Run("TempFileCreationFails", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.AppDataPath, filepath.Join(t.TempDir(), "missing"))()
+		_, err := CreateBlameReader(t.Context(), Sha1ObjectFormat, storage, repo, commit, "blame.txt", false)
+		assert.ErrorIs(t, err, os.ErrNotExist)
+	})
 }

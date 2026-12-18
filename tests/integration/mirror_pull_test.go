@@ -126,8 +126,8 @@ func TestMirrorPull(t *testing.T) {
 	mirror = unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID})
 	lastMirrorSync := mirror.LastSyncUnix
 	defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
-	assert.NoError(t, mirror_service.UpdateAddress(ctx, mirror, repoPath+"-missing"))
-	assert.NoError(t, mirror_service.UpdateAddress(ctx, mirror, repoPath+"-missing"))
+	assert.NoError(t, mirror_service.UpdateAddress(ctx, user, mirror, repoPath+"-missing"))
+	assert.NoError(t, mirror_service.UpdateAddress(ctx, user, mirror, repoPath+"-missing"))
 	unittest.AssertCount(t, &audit_model.Event{Action: audit_model.RepositoryMirrorPullUpdate}, 1)
 
 	ok = mirror_service.SyncPullMirror(ctx, mirrorRepo.ID)
@@ -149,13 +149,30 @@ func TestMirrorPull(t *testing.T) {
 		defer server.Close()
 
 		mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
-		require.NoError(t, mirror_service.UpdateAddress(ctx, mirror, server.URL+"/repo.git"))
+		require.NoError(t, mirror_service.UpdateAddress(ctx, user, mirror, server.URL+"/repo.git"))
 		assert.False(t, mirror_service.SyncPullMirror(ctx, mirror.RepoID))
 		assert.EqualValues(t, 1, requests.Load(), "the git proxy must deny the redirect to a reserved address")
 
 		defer test.MockVariableValue(&setting.Migrations.AllowedHostList, "")()
 		assert.False(t, mirror_service.SyncPullMirror(ctx, mirror.RepoID))
 		assert.EqualValues(t, 1, requests.Load(), "the disallowed internal remote must not be reached")
+	})
+
+	t.Run("SettingsHideCredentials", func(t *testing.T) {
+		mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
+		require.NoError(t, mirror_service.UpdateAddress(t.Context(), user, mirror, "https://mirror-user:mirror-password@example.com/repo.git"))
+		mirror.LFSEndpoint = "https://lfs-user:lfs-password@lfs.example.com/store"
+		require.NoError(t, repo_model.UpdateMirror(t.Context(), mirror))
+
+		session := loginUser(t, "user2")
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/org3/repo5/settings"), http.StatusOK)
+		for _, credential := range []string{"mirror-user", "mirror-password", "lfs-user", "lfs-password"} {
+			assert.NotContains(t, resp.Body.String(), credential)
+		}
+		html := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "https://example.com/repo.git", html.GetInputValueByName("mirror_address"))
+		assert.Equal(t, "(Unchanged)", html.Find("#mirror_username").AttrOr("placeholder", ""), "stored credentials are only indicated")
+		assert.Equal(t, "https://lfs.example.com/store", html.GetInputValueByName("mirror_lfs_endpoint"))
 	})
 }
 

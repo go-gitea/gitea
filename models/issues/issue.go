@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"gitea.dev/models/db"
+	access_model "gitea.dev/models/perm/access"
 	project_model "gitea.dev/models/project"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
@@ -465,6 +466,11 @@ func (issue *Issue) HashTag() string {
 // IsPoster returns true if given user by ID is the poster.
 func (issue *Issue) IsPoster(uid int64) bool {
 	return issue.OriginalAuthorID == 0 && issue.PosterID == uid
+}
+
+// CanActAsPoster returns true if the doer is the poster and may use the poster's rights, nobody can for a migrated issue.
+func (issue *Issue) CanActAsPoster(doer *user_model.User, doerPerm access_model.Permission) bool {
+	return issue.OriginalAuthorID == 0 && doerPerm.CanActAsAuthorOf(doer, issue.PosterID, issue.IsPull)
 }
 
 // GetTasks returns the amount of tasks in the issues content
