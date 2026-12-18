@@ -514,8 +514,8 @@ func EditTeamPost(ctx *context.Context) {
 	includesAllRepositories := form.RepoAccess == "all"
 
 	oldTeamAccessMode := t.AccessMode
+	t.Name = form.TeamName
 	if !t.IsOwnerTeam() {
-		t.Name = form.TeamName
 		t.AccessMode = teamPermission
 		if t.IncludesAllRepositories != includesAllRepositories {
 			isIncludeAllChanged = true
