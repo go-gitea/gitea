@@ -115,7 +115,7 @@ func (repo *Repository) Close() error {
 	return nil
 }
 
-func (repo *Repository) HijackClose() func() {
+func (repo *Repository) hijackClose() func() {
 	ret := repo.closeFunc
 	repo.closeFunc = nil
 	return ret

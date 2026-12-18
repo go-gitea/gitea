@@ -37,7 +37,7 @@ func RepositoryFromRequestContext(ctx reqctx.RequestContext, repo RepositoryFaca
 		return nil, err
 	}
 
-	ctx.AddCleanUp(gitRepo.HijackClose())
+	ctx.AddCleanUp(gitRepo.hijackClose())
 	ctx.SetContextValue(ck, gitRepo)
 	return gitRepo, nil
 }

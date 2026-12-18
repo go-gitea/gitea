@@ -99,11 +99,6 @@ func Transfer(ctx *context.APIContext) {
 		}
 	}
 
-	if ctx.Repo.GitRepo != nil {
-		_ = ctx.Repo.GitRepo.Close()
-		ctx.Repo.GitRepo = nil
-	}
-
 	oldFullname := ctx.Repo.Repository.FullName()
 
 	if err := repo_service.StartRepositoryTransfer(ctx, ctx.Doer, newOwner, ctx.Repo.Repository, teams); err != nil {
