@@ -5,6 +5,7 @@ package lfs
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/proxy"
 	"gitea.dev/modules/setting"
@@ -68,6 +70,8 @@ func (c *HTTPClient) transferNames() []string {
 	return keys
 }
 
+const maxBatchResponseSizePerObject = 64 * 1024 // allow for signed action URLs and headers
+
 func (c *HTTPClient) batch(ctx context.Context, operation, ref string, objects []Pointer) (*BatchResponse, error) {
 	log.Trace("BATCH operation with objects: %v", objects)
 
@@ -100,10 +104,13 @@ func (c *HTTPClient) batch(ctx context.Context, operation, ref string, objects [
 	defer res.Body.Close()
 
 	var response BatchResponse
-	err = json.NewDecoder(res.Body).Decode(&response)
+	err = jsonlimit.DecodeWithLimit(res.Body, min(100*1024*1024, int64(len(objects))*maxBatchResponseSizePerObject), &response)
 	if err != nil {
 		log.Error("Error decoding json: %v", err)
 		return nil, err
+	}
+	if len(response.Objects) > len(objects) {
+		return nil, fmt.Errorf("invalid batch response: got %d objects but only %d were requested", len(response.Objects), len(objects))
 	}
 
 	if len(response.Transfer) == 0 {
@@ -137,6 +144,21 @@ func (c *HTTPClient) performOperation(ctx context.Context, ref string, objects [
 	result, err := c.batch(ctx, operation, ref, objects)
 	if err != nil {
 		return err
+	}
+
+	requested := make(map[string]Pointer, len(objects))
+	for _, p := range objects {
+		requested[p.Oid] = p
+	}
+	for _, object := range result.Objects {
+		if object == nil {
+			return errors.New("invalid object in batch response")
+		}
+		p, ok := requested[object.Oid]
+		if !ok {
+			return errors.New("unrequested object in batch response")
+		}
+		object.Pointer = p // callbacks need the originally requested size
 	}
 
 	transferAdapter, ok := c.transfers[result.Transfer]
@@ -187,8 +209,8 @@ func performSingleOperation(ctx context.Context, object *ObjectResponse, dc Down
 			return nil
 		}
 
-		link, ok := object.Actions["upload"]
-		if !ok {
+		link := object.Actions["upload"]
+		if link == nil {
 			return errors.New("missing action 'upload'")
 		}
 
@@ -202,19 +224,14 @@ func performSingleOperation(ctx context.Context, object *ObjectResponse, dc Down
 			return err
 		}
 
-		link, ok = object.Actions["verify"]
-		if ok {
+		if link := object.Actions["verify"]; link != nil {
 			if err := transferAdapter.Verify(ctx, link, object.Pointer); err != nil {
 				return err
 			}
 		}
 	} else {
-		link, ok := object.Actions["download"]
-		if !ok {
-			// no actions block in response, try legacy response schema
-			link, ok = object.Links["download"]
-		}
-		if !ok {
+		link := cmp.Or(object.Actions["download"], object.Links["download"]) // Links is the legacy response field
+		if link == nil {
 			log.Debug("%+v", object)
 			return errors.New("missing action 'download'")
 		}
@@ -253,7 +270,6 @@ func createRequest(ctx context.Context, method, url string, headers map[string]s
 // If the status code is in the 2xx range, the response is returned, and it will contain a non-nil Body.
 // Otherwise, it will return an error, and the Body will be nil or closed.
 func performRequest(ctx context.Context, client *http.Client, req *http.Request) (*http.Response, error) {
-	log.Trace("performRequest: %s", req.URL)
 	res, err := client.Do(req)
 	if err != nil {
 		select {
@@ -261,6 +277,7 @@ func performRequest(ctx context.Context, client *http.Client, req *http.Request)
 			return res, ctx.Err()
 		default:
 		}
+		err = util.SanitizeErrorCredentialURLs(err)
 		log.Error("Error while processing request: %v", err)
 		return res, err
 	}
@@ -281,9 +298,13 @@ func handleErrorResponse(resp *http.Response) error {
 		return fmt.Errorf("LFS server returned error, status: %d, err: %w", resp.StatusCode, err)
 	}
 
-	var er ErrorResponse
-	if err := json.Unmarshal(body, &er); err == nil && er.Message != "" {
-		return fmt.Errorf("LFS server error: %s", util.TruncateRunes(er.Message, 1000))
+	var er struct {
+		ErrorResponse
+		LegacyMessage string `json:"Message"` // older Gitea servers
+	}
+	err = json.Unmarshal(body, &er)
+	if message := cmp.Or(er.Message, er.LegacyMessage); err == nil && message != "" {
+		return fmt.Errorf("LFS server error: %s", util.TruncateRunes(message, 1000))
 	}
 	return fmt.Errorf("LFS server returned error, status: %d, body: %q", resp.StatusCode, util.TruncateRunes(string(body), 1000))
 }

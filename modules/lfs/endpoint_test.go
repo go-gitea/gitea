@@ -5,9 +5,11 @@ package lfs
 
 import (
 	"net/url"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func str2url(raw string) *url.URL {
@@ -82,6 +84,11 @@ func TestDetermineEndpoint(t *testing.T) {
 			lfsurl:   "ssh://git@gitlfs.com/owner/repo.git/info/lfs",
 			expected: str2url("https://gitlfs.com/owner/repo.git/info/lfs"),
 		},
+		{
+			cloneurl: "https:/git.com/repo",
+			lfsurl:   "",
+			expected: nil,
+		},
 	}
 
 	for n, c := range cases {
@@ -89,4 +96,11 @@ func TestDetermineEndpoint(t *testing.T) {
 
 		assert.Equal(t, c.expected, ep, "case %d: error should match", n)
 	}
+}
+
+func TestLocalEndpointFilesystemClient(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "user@example.com")
+	endpoint := DetermineEndpoint(filepath.ToSlash(dir), "")
+	require.NotNil(t, endpoint)
+	assert.Equal(t, filepath.Join(dir, "lfs", "objects"), newFilesystemClient(endpoint).lfsDir)
 }

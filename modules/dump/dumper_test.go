@@ -76,16 +76,14 @@ func TestDumperIntegration(t *testing.T) {
 	dumper, err := NewDumper(t.Context(), "zip", &buf)
 	require.NoError(t, err)
 
-	tmpDir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(tmpDir, "test.txt"), nil, 0o644)
-	f, _ := os.Open(filepath.Join(tmpDir, "test.txt"))
-
-	fi, _ := f.Stat()
-	err = dumper.AddFileByReader(f, fi, "test.txt")
+	f, err := os.Create(filepath.Join(t.TempDir(), "test.txt"))
 	require.NoError(t, err)
+	defer f.Close()
 
-	err = dumper.Close()
+	fi, err := f.Stat()
 	require.NoError(t, err)
+	require.NoError(t, dumper.AddFileByReader(f, fi, "test.txt"))
+	require.NoError(t, dumper.Close())
 
 	assert.Positive(t, buf.Len())
 }

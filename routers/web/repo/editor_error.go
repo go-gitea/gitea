@@ -75,6 +75,8 @@ func editorHandleFileOperationError(ctx *context_service.Context, targetBranchNa
 		}
 	} else if errors.Is(err, util.ErrNotExist) {
 		ctx.JSONError(ctx.Tr("error.not_found"))
+	} else if errors.Is(err, util.ErrContentTooLarge) {
+		ctx.JSONError(err.Error())
 	} else {
 		setting.PanicInDevOrTesting("unclear err %T: %v", err, err)
 		editorHandleFileOperationErrorRender(ctx, ctx.Locale.TrString("repo.editor.failed_to_commit"), ctx.Locale.TrString("repo.editor.failed_to_commit_summary"), err.Error())

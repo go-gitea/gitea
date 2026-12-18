@@ -39,10 +39,10 @@ func TestCreateComment(t *testing.T) {
 		require.NoError(t, prepareErr)
 
 		first := &issues_model.Comment{
-			ID: 1, PosterID: 1, IssueID: 1, LabelID: 1, MilestoneID: 1, OldMilestoneID: 1, AssigneeID: 1, DependentIssueID: 2,
+			ID: 1, PosterID: 1, IssueID: 1, LabelID: 1, MilestoneID: 1, OldMilestoneID: 2, AssigneeID: 1, DependentIssueID: 2,
 		}
 		last := &issues_model.Comment{
-			ID: 2, PosterID: 2, IssueID: 4, LabelID: 2, MilestoneID: 3, OldMilestoneID: 3, AssigneeID: 2, DependentIssueID: 1,
+			ID: 2, PosterID: 2, IssueID: 4, LabelID: 2, MilestoneID: 3, OldMilestoneID: 1, AssigneeID: 2, DependentIssueID: 1,
 		}
 		comments := issues_model.CommentList{
 			{AssigneeTeamID: 8},

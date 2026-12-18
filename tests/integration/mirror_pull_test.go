@@ -18,6 +18,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/migration"
 	"gitea.dev/modules/setting"
@@ -102,6 +103,7 @@ func TestMirrorPull(t *testing.T) {
 
 	mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID})
 	assert.Equal(t, mirror.UpdatedUnix, mirror.LastSyncUnix)
+	assert.Equal(t, mirror.LastSyncUnix, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID}).UpdatedUnix)
 
 	// actually there is a tag in the source repo, so after "sync", that tag will also come into the mirror
 	initCount++
@@ -124,8 +126,8 @@ func TestMirrorPull(t *testing.T) {
 	mirror = unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID})
 	lastMirrorSync := mirror.LastSyncUnix
 	defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
-	assert.NoError(t, mirror_service.UpdateAddress(ctx, mirror, repoPath+"-missing"))
-	assert.NoError(t, mirror_service.UpdateAddress(ctx, mirror, repoPath+"-missing"))
+	assert.NoError(t, mirror_service.UpdateAddress(ctx, user, mirror, repoPath+"-missing"))
+	assert.NoError(t, mirror_service.UpdateAddress(ctx, user, mirror, repoPath+"-missing"))
 	unittest.AssertCount(t, &audit_model.Event{Action: audit_model.RepositoryMirrorPullUpdate}, 1)
 
 	ok = mirror_service.SyncPullMirror(ctx, mirrorRepo.ID)
@@ -147,7 +149,7 @@ func TestMirrorPull(t *testing.T) {
 		defer server.Close()
 
 		mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
-		require.NoError(t, mirror_service.UpdateAddress(ctx, mirror, server.URL+"/repo.git"))
+		require.NoError(t, mirror_service.UpdateAddress(ctx, user, mirror, server.URL+"/repo.git"))
 		assert.False(t, mirror_service.SyncPullMirror(ctx, mirror.RepoID))
 		assert.EqualValues(t, 1, requests.Load(), "the git proxy must deny the redirect to a reserved address")
 
@@ -155,4 +157,51 @@ func TestMirrorPull(t *testing.T) {
 		assert.False(t, mirror_service.SyncPullMirror(ctx, mirror.RepoID))
 		assert.EqualValues(t, 1, requests.Load(), "the disallowed internal remote must not be reached")
 	})
+
+	t.Run("SettingsHideCredentials", func(t *testing.T) {
+		mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
+		require.NoError(t, mirror_service.UpdateAddress(t.Context(), user, mirror, "https://mirror-user:mirror-password@example.com/repo.git"))
+		mirror.LFSEndpoint = "https://lfs-user:lfs-password@lfs.example.com/store"
+		require.NoError(t, repo_model.UpdateMirror(t.Context(), mirror))
+
+		session := loginUser(t, "user2")
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/org3/repo5/settings"), http.StatusOK)
+		for _, credential := range []string{"mirror-user", "mirror-password", "lfs-user", "lfs-password"} {
+			assert.NotContains(t, resp.Body.String(), credential)
+		}
+		html := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "https://example.com/repo.git", html.GetInputValueByName("mirror_address"))
+		assert.Equal(t, "(Unchanged)", html.Find("#mirror_username").AttrOr("placeholder", ""), "stored credentials are only indicated")
+		assert.Equal(t, "https://lfs.example.com/store", html.GetInputValueByName("mirror_lfs_endpoint"))
+	})
+}
+
+func TestMirrorPullUpstreamDefaultBranchRenamed(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	ctx := t.Context()
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	repoPath := gitrepo.RepoLocalPath(repo)
+
+	opts := migration.MigrateOptions{RepoName: "test_mirror_rename", Mirror: true, CloneAddr: repoPath}
+	mirrorRepo, err := repo_service.CreateRepositoryDirectly(ctx, user, user, repo_service.CreateRepoOptions{Name: opts.RepoName, IsMirror: true}, false)
+	require.NoError(t, err)
+	mirrorRepo, err = repo_service.MigrateRepositoryGitData(ctx, user, mirrorRepo, opts, nil)
+	require.NoError(t, err)
+	require.Equal(t, "master", mirrorRepo.DefaultBranch)
+
+	require.NoError(t, gitcmd.NewCommand("branch", "-m", "master", "main").WithDir(repoPath).Run(ctx))
+	require.NoError(t, gitcmd.NewCommand("symbolic-ref", "HEAD", "refs/heads/main").WithDir(repoPath).Run(ctx))
+
+	require.True(t, mirror_service.SyncPullMirror(ctx, mirrorRepo.ID))
+
+	mirrorRepo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID})
+	assert.Equal(t, "main", mirrorRepo.DefaultBranch)
+	gitDefault, err := git.GetDefaultBranch(ctx, mirrorRepo)
+	require.NoError(t, err)
+	assert.Equal(t, "main", gitDefault)
+
+	require.True(t, mirror_service.SyncPullMirror(ctx, mirrorRepo.ID))
+	assert.Equal(t, "main", unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID}).DefaultBranch)
 }
