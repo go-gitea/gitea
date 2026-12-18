@@ -2286,7 +2286,7 @@
   "repo.settings.transfer_notices_3": "- プライベートリポジトリを個人ユーザーに移譲した場合は、最低限そのユーザーが読み取り権限を持つよう設定されます (必要に応じて権限が変更されます)。",
   "repo.settings.transfer_notices_4": "- リポジトリが組織に属しており、それを他の組織や個人に移譲した場合、そのリポジトリのイシューと組織のプロジェクトボードとのリンクが失われます。",
   "repo.settings.transfer_owner": "新しいオーナー",
-  "repo.settings.transfer_perform": "転送を実行",
+  "repo.settings.transfer_perform": "移譲を実行",
   "repo.settings.transfer_started": "このリポジトリは移譲のためにマークされており、「%s」からの確認を待っています",
   "repo.settings.transfer_succeed": "リポジトリを移譲しました。",
   "repo.settings.signing_settings": "署名検証の設定",
