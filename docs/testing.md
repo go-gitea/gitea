@@ -156,8 +156,7 @@ make test-migration
 ## Continuous integration
 
 CI runs the unit tests, runs the integration tests against every supported database,
-and tests migration from several recent Gitea versions. The unit tests and the SQLite
-integration tests also run on Windows. Please submit your pull
+and tests migration from several recent Gitea versions. Please submit your pull
 request with additional unit and integration tests as appropriate. Prefer unit tests
 when the logic can be tested in isolation, and keep local integration and e2e tests
 fast (aim for sub-2s runtime).
