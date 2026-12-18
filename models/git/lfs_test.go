@@ -81,7 +81,7 @@ func TestGetLFSMetaObjectsByOids(t *testing.T) {
 
 	// Insert more than db.DefaultMaxInSize objects into repo1 to exercise chunked IN queries.
 	total := db.DefaultMaxInSize + 5
-	oids := make([]string, 0, total+3)
+	oids := make([]string, 0, total+4)
 	expectedSizes := make(map[string]int64, total)
 	for i := range total {
 		content := []byte("gitea-lfs-batch-" + strconv.Itoa(i))
@@ -101,8 +101,8 @@ func TestGetLFSMetaObjectsByOids(t *testing.T) {
 	require.NoError(t, err)
 
 	// Include duplicate, missing, blank, and other-repo OIDs in the request.
-	queryOids := append(oids, oids[0], "", "0000000000000000000000000000000000000000000000000000000000000000", otherMeta.Oid)
-	got, err := git_model.GetLFSMetaObjectsByOids(ctx, repo1.ID, queryOids)
+	oids = append(oids, oids[0], "", "0000000000000000000000000000000000000000000000000000000000000000", otherMeta.Oid)
+	got, err := git_model.GetLFSMetaObjectsByOids(ctx, repo1.ID, oids)
 	require.NoError(t, err)
 	require.Len(t, got, total)
 	for oid, size := range expectedSizes {

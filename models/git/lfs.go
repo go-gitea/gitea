@@ -12,6 +12,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -138,24 +139,14 @@ func GetLFSMetaObjectByOid(ctx context.Context, repoID int64, oid string) (*LFSM
 
 // GetLFSMetaObjectsByOids selects LFSMetaObject entries for a repository matching the given OIDs.
 func GetLFSMetaObjectsByOids(ctx context.Context, repoID int64, oids []string) (map[string]*LFSMetaObject, error) {
-	result := make(map[string]*LFSMetaObject, len(oids))
-	uniqueOids := make([]string, 0, len(oids))
-	seen := make(map[string]struct{}, len(oids))
-	for _, oid := range oids {
-		if len(oid) == 0 {
-			continue
-		}
-		if _, ok := seen[oid]; ok {
-			continue
-		}
-		seen[oid] = struct{}{}
-		uniqueOids = append(uniqueOids, oid)
-	}
+	uniqueOids := container.SetOf(oids...)
+	uniqueOids.Remove("")
+	result := make(map[string]*LFSMetaObject, len(uniqueOids))
 	if len(uniqueOids) == 0 {
 		return result, nil
 	}
 
-	for chunk := range slices.Chunk(uniqueOids, db.DefaultMaxInSize) {
+	for chunk := range slices.Chunk(uniqueOids.Values(), db.DefaultMaxInSize) {
 		var metas []*LFSMetaObject
 		if err := db.GetEngine(ctx).Where(builder.Eq{"repository_id": repoID}.And(builder.In("oid", chunk))).Find(&metas); err != nil {
 			return nil, err
