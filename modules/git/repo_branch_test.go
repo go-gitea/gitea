@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gitea.dev/modules/git/gitcmd"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -38,6 +40,36 @@ func TestRepository_GetBranches(t *testing.T) {
 	assert.Empty(t, branches)
 	assert.Equal(t, 3, countAll)
 	assert.ElementsMatch(t, []string{}, branches)
+}
+
+func TestBranchOrderAcrossUnixEpoch(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	require.NoError(t, gitcmd.NewCommand("init", "-b", "main").WithDir(dir).RunWithStderr(ctx))
+
+	// The first commit is after the epoch in UTC but before it in the committer's time zone.
+	t.Setenv("GIT_COMMITTER_DATE", "@300 -0700")
+	require.NoError(t, gitcmd.NewCommand("commit", "-q", "--allow-empty", "-m", "early").WithDir(dir).RunWithStderr(ctx))
+	require.NoError(t, gitcmd.NewCommand("branch", "early").WithDir(dir).RunWithStderr(ctx))
+	t.Setenv("GIT_COMMITTER_DATE", "@1700000000 +0000")
+	require.NoError(t, gitcmd.NewCommand("commit", "-q", "--allow-empty", "-m", "recent").WithDir(dir).RunWithStderr(ctx))
+
+	repo, err := OpenRepositoryLocal(ctx, dir)
+	require.NoError(t, err)
+	defer repo.Close()
+
+	branches, total, err := repo.GetBranchNames(ctx, 0, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	assert.Equal(t, []string{"main", "early"}, branches)
+
+	var refs []string
+	_, err = repo.WalkReferences(ctx, ObjectBranch, 0, 1, func(_, ref string) error {
+		refs = append(refs, ref)
+		return nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"refs/heads/main"}, refs)
 }
 
 func BenchmarkRepository_GetBranches(b *testing.B) {
