@@ -13,12 +13,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/consts"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -33,15 +33,16 @@ import (
 )
 
 func TestGPGGit(t *testing.T) {
-	gnupgHome := t.TempDir()
-	if consts.IsWindows {
-		gnupgHome = "~/gnupg-test"
-		require.NoError(t, os.MkdirAll(filepath.Join(setting.Git.HomePath, "gnupg-test"), 0o700))
-	}
-	t.Setenv("GNUPGHOME", gnupgHome)
-	defer git.NewGPGCommand(t.Context(), "gpgconf", "--kill", "all").Run()
+	cmd := git.NewGPGCommand(t.Context(), "gpgconf", "--homedir", "~", "--list-dirs", "homedir")
+	cmd.Env = append(cmd.Env, "HOME="+t.TempDir())
+	home, stderr, err := cmd.OutputString()
+	require.NoError(t, err, stderr)
+	t.Setenv("GNUPGHOME", strings.TrimSpace(home))
+	defer func() {
+		_, stderr, err := git.NewGPGCommand(t.Context(), "gpgconf", "--kill", "all").OutputString()
+		assert.NoError(t, err, stderr)
+	}()
 
-	// Need to create a root key
 	rootKeyPair, err := importTestingKey(t)
 	require.NoError(t, err, "importTestingKey")
 

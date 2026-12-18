@@ -164,8 +164,8 @@ func InitFull() (err error) {
 		return err
 	}
 	// remove keyboxd's stale lock, gpg times out on it after a hostname change, like on container restarts
-	if os.Getenv("GNUPGHOME") == defaultGnupgHome {
-		_ = os.Remove(filepath.Join(gitcmd.HomeDir(), ".gnupg", "public-keys.d", "pubring.db.lock"))
+	if gnupgHome := filepath.Join(gitcmd.HomeDir(), ".gnupg"); os.Getenv("GNUPGHOME") == defaultGnupgHome || os.Getenv("GNUPGHOME") == gnupgHome {
+		_ = os.Remove(filepath.Join(gnupgHome, "public-keys.d", "pubring.db.lock"))
 	}
 	return syncGitConfig(context.Background())
 }

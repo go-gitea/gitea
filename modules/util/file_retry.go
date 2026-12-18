@@ -28,13 +28,14 @@ func retryWhenFileBusyInternal(count int, delay time.Duration, f func() error) (
 	// Error code 32: The process cannot access the file because it is being used by another process.
 	// Also, Error code 16 (EBUSY) happens to be "The directory cannot be removed" (the directory is used as a current directory by a process)
 	const errWindowsSharingViolationError = syscall.Errno(32)
+	const errWindowsCurrentDirectoryError = syscall.Errno(16) // Go's syscall.EBUSY is a different, synthetic value on Windows
 	for range count {
 		err = f()
 		if err == nil {
 			break
 		}
 		isErrBusy := errors.Is(err, syscall.EBUSY)
-		isErrBusy = isErrBusy || (consts.IsWindows && errors.Is(err, errWindowsSharingViolationError))
+		isErrBusy = isErrBusy || (consts.IsWindows && (errors.Is(err, errWindowsSharingViolationError) || errors.Is(err, errWindowsCurrentDirectoryError)))
 		if !isErrBusy {
 			break
 		}

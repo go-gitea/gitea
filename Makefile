@@ -57,6 +57,12 @@ else
 	EXECUTABLE ?= gitea
 endif
 
+ifeq ($(OS),Windows_NT)
+	DEVNULL := NUL
+else
+	DEVNULL := /dev/null
+endif
+
 # EXTRA_GOFLAGS is for the 'go build' command only
 EXTRA_GOFLAGS ?=
 
@@ -442,7 +448,7 @@ test-integration: $(EXECUTABLE)
 
 .PHONY: test-integration-compile
 test-integration-compile:
-	$(GO) test -ldflags=-w $(GOTEST_FLAGS) -tags '$(TAGS)' -c -o /dev/null gitea.dev/tests/integration
+	$(GO) test -ldflags=-w $(GOTEST_FLAGS) -tags '$(TAGS)' -c -o $(DEVNULL) gitea.dev/tests/integration
 
 TEST_INTEGRATION_GOALS := $(filter test-integration$(HASH)%,$(MAKECMDGOALS))
 .PHONY: $(TEST_INTEGRATION_GOALS)

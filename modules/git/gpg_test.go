@@ -40,7 +40,10 @@ func TestGPGHome(t *testing.T) {
 	defer test.MockVariableValue(&setting.Git.HomePath, t.TempDir())()
 	require.NoError(t, os.Mkdir(filepath.Join(setting.Git.HomePath, "gnupg"), 0o700))
 	t.Setenv("GNUPGHOME", "~/gnupg")
-	defer NewGPGCommand(t.Context(), "gpgconf", "--kill", "all").Run()
+	defer func() {
+		_, stderr, err := NewGPGCommand(t.Context(), "gpgconf", "--kill", "all").OutputString()
+		assert.NoError(t, err, stderr)
+	}()
 
 	_, stderr, err := NewGPGCommand(t.Context(), "gpg", "--batch", "--passphrase", "", "--quick-gen-key", "gitea <gitea@example.com>", "ed25519", "sign", "never").OutputString()
 	require.NoError(t, err, stderr)

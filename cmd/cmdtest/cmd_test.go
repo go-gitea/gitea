@@ -192,8 +192,10 @@ func TestCliCmdError(t *testing.T) {
 func TestCliCmdBefore(t *testing.T) {
 	ctxNew := context.WithValue(context.Background(), any("key"), "value")
 	configValues := map[string]string{}
-	previousConfig := setting.CustomConf
-	config := filepath.Join(t.TempDir(), "app.ini")
+	configDir := t.TempDir()
+	previousConfig := filepath.Join(configDir, "before.ini")
+	defer test.MockVariableValue(&setting.CustomConf, previousConfig)()
+	config := filepath.Join(configDir, "app.ini")
 	var actionCtx context.Context
 	app := newTestApp(cli.Command{
 		Before: func(context.Context, *cli.Command) (context.Context, error) {
