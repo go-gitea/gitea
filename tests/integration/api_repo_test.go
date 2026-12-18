@@ -483,6 +483,16 @@ func TestAPIRepoMigrate(t *testing.T) {
 				assert.Equal(t, "You can not import from disallowed hosts.", DecodeJSON(t, resp, map[string]string{})["message"])
 			}
 		})
+
+		t.Run("LocalPathForService", func(t *testing.T) {
+			req := NewRequestWithJSON(t, "POST", "/api/v1/repos/migrate", &api.MigrateRepoOptions{
+				CloneAddr: setting.RepoRootPath,
+				Service:   "github",
+				RepoName:  "local-path",
+			}).AddBasicAuth("user2")
+			resp := MakeRequest(t, req, http.StatusUnprocessableEntity)
+			assert.Equal(t, "The provided URL is invalid.", DecodeJSON(t, resp, map[string]string{})["message"])
+		})
 	})
 }
 

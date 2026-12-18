@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"path"
 	"path/filepath"
 	"testing"
 
@@ -76,16 +78,18 @@ func TestMigrateWhiteBlocklist(t *testing.T) {
 	setting.ImportLocalPaths = old
 }
 
-func TestIsMigrateURLAllowedForServiceLocalPath(t *testing.T) {
+func TestMigrateLocalPathChecks(t *testing.T) {
 	defer test.MockVariableValue(&setting.ImportLocalPaths, true)()
 	admin := &user_model.User{IsAdmin: true}
 	tmpDir := t.TempDir()
-	for _, addr := range []string{tmpDir, "file://" + filepath.ToSlash(tmpDir)} {
+	for _, addr := range []string{tmpDir, (&url.URL{Scheme: "file", Path: path.Join("/", filepath.ToSlash(tmpDir))}).String()} {
 		assert.NoError(t, IsMigrateURLAllowedForService(addr, structs.PlainGitService, admin))
 		for _, svc := range []structs.GitServiceType{structs.GithubService, structs.GiteaService, structs.GitlabService, structs.BitbucketServerService} {
 			err := IsMigrateURLAllowedForService(addr, svc, admin)
 			assert.ErrorAs(t, err, new(*git.ErrInvalidCloneAddr), "%s %d", addr, svc)
 		}
+		err := migrateRepository(t.Context(), admin, NewPlainGitDownloader("", "", addr), nil, base.MigrateOptions{CloneAddr: "https://example.com/repo.git"}, nil)
+		assert.ErrorContains(t, err, "external to local filesystem")
 	}
 }
 
