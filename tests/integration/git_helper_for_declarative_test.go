@@ -4,6 +4,7 @@
 package integration
 
 import (
+	"archive/tar"
 	"context"
 	"fmt"
 	"net"
@@ -12,10 +13,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
-	"gitea.dev/modules/consts"
 	"gitea.dev/modules/generate"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
@@ -269,7 +270,7 @@ func doGitPull(dstPath string, args ...string) func(*testing.T) {
 }
 
 // doGitRemoteArchive runs a git archive command requesting an archive from remote
-// and verifies that the command did not error out and returned only normal output
+// and verifies that the command did not error out and returned a tar archive
 func doGitRemoteArchive(remote string, args ...string) func(*testing.T) {
 	return func(t *testing.T) {
 		if !git.DefaultFeatures().CheckVersionAtLeast("2.44") {
@@ -277,10 +278,8 @@ func doGitRemoteArchive(remote string, args ...string) func(*testing.T) {
 		}
 		stdout, stderr, err := gitcmd.NewCommand("archive").AddOptionValues("--remote", remote).AddArguments(gitcmd.ToTrustedCmdArgs(args)...).
 			RunStdString(t.Context())
-		require.NoError(t, err)
-		if !consts.IsWindows || stderr != "fatal: unable to write response end packet: Broken pipe\n" {
-			assert.Empty(t, stderr)
-		}
-		assert.NotEmpty(t, stdout)
+		require.NoError(t, err, stderr)
+		_, tarErr := tar.NewReader(strings.NewReader(stdout)).Next()
+		assert.NoError(t, tarErr, stderr)
 	}
 }

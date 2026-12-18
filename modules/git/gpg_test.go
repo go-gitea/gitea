@@ -38,10 +38,11 @@ func TestGPGHome(t *testing.T) {
 		t.Skip("gpg is not installed")
 	}
 	defer test.MockVariableValue(&setting.Git.HomePath, t.TempDir())()
-	t.Setenv("GNUPGHOME", defaultGnupgHome)
+	require.NoError(t, os.Mkdir(filepath.Join(setting.Git.HomePath, "gnupg"), 0o700))
+	t.Setenv("GNUPGHOME", "~/gnupg")
 	defer NewGPGCommand(t.Context(), "gpgconf", "--kill", "all").Run()
 
 	_, stderr, err := NewGPGCommand(t.Context(), "gpg", "--batch", "--passphrase", "", "--quick-gen-key", "gitea <gitea@example.com>", "ed25519", "sign", "never").OutputString()
 	require.NoError(t, err, stderr)
-	assert.DirExists(t, filepath.Join(setting.Git.HomePath, ".gnupg", "private-keys-v1.d"))
+	assert.DirExists(t, filepath.Join(setting.Git.HomePath, "gnupg", "openpgp-revocs.d"))
 }

@@ -18,6 +18,7 @@ import (
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/consts"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -32,12 +33,12 @@ import (
 )
 
 func TestGPGGit(t *testing.T) {
-	gitHome := t.TempDir()
-	gitConfig, err := os.ReadFile(filepath.Join(setting.Git.HomePath, ".gitconfig"))
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(gitHome, ".gitconfig"), gitConfig, 0o600))
-	defer test.MockVariableValue(&setting.Git.HomePath, gitHome)()
-	t.Setenv("GNUPGHOME", "~/.gnupg")
+	gnupgHome := t.TempDir()
+	if consts.IsWindows {
+		gnupgHome = "~/gnupg-test"
+		require.NoError(t, os.MkdirAll(filepath.Join(setting.Git.HomePath, "gnupg-test"), 0o700))
+	}
+	t.Setenv("GNUPGHOME", gnupgHome)
 	defer git.NewGPGCommand(t.Context(), "gpgconf", "--kill", "all").Run()
 
 	// Need to create a root key
