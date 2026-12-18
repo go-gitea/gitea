@@ -27,6 +27,9 @@ type PushCommit struct {
 	Timestamp      time.Time
 }
 
+// PushCommitsMaxNum caps push notifier commits like GitLab does, as each payload commit costs a git call
+const PushCommitsMaxNum = 20
+
 // PushCommits represents list of commits in a push operation.
 // This struct is marshaled as JSON (see ActionContent2Commits)
 type PushCommits struct {
