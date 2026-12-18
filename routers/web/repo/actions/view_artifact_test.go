@@ -4,15 +4,21 @@
 package actions
 
 import (
+	"archive/zip"
+	"bytes"
 	"strconv"
 	"strings"
 	"testing"
 
+	actions_model "gitea.dev/models/actions"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/storage"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/typesniffer"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewArtifactPreviewList(t *testing.T) {
@@ -99,4 +105,51 @@ func TestInsertArtifactPreviewHelperScript(t *testing.T) {
 			assert.True(t, strings.HasSuffix(out, "</script>"))
 		})
 	}
+}
+
+type countedPreviewStorage struct {
+	storage.ObjectStorage
+	opens int
+}
+
+func (s *countedPreviewStorage) Open(path string) (storage.Object, error) {
+	s.opens++
+	return s.ObjectStorage.Open(path)
+}
+
+func TestArtifactPreviewCacheReplacementSameSecond(t *testing.T) {
+	st, err := storage.NewStorage(setting.LocalStorageType, &setting.Storage{Path: t.TempDir()})
+	require.NoError(t, err)
+	counted := &countedPreviewStorage{ObjectStorage: st}
+	defer test.MockVariableValue(&storage.ActionsArtifacts, storage.ObjectStorage(counted))()
+	makeZip := func(path, name string) int64 {
+		var buf bytes.Buffer
+		w := zip.NewWriter(&buf)
+		f, err := w.Create(name)
+		require.NoError(t, err)
+		_, err = f.Write([]byte("same size content"))
+		require.NoError(t, err)
+		require.NoError(t, w.Close())
+		n, err := st.Save(path, bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+		require.NoError(t, err)
+		return n
+	}
+	oldSize := makeZip("old-generation", "old.txt")
+	newSize := makeZip("new-generation", "new.txt")
+	require.Equal(t, oldSize, newSize)
+	art := &actions_model.ActionArtifact{ID: 87654321, StoragePath: "old-generation", ArtifactPath: "archive.zip", FileSize: oldSize, UpdatedUnix: timeutil.TimeStamp(1000000000)}
+	first, err := listPreviewForV4Artifact(art)
+	require.NoError(t, err)
+	require.Equal(t, []string{"old.txt"}, first.paths)
+	_, err = listPreviewForV4Artifact(art)
+	require.NoError(t, err)
+	require.Equal(t, 1, counted.opens)
+	art.StoragePath = "new-generation"
+	art.FileSize = newSize
+	second, err := listPreviewForV4Artifact(art)
+	require.NoError(t, err)
+	require.Equal(t, []string{"new.txt"}, second.paths)
+	_, err = listPreviewForV4Artifact(art)
+	require.NoError(t, err)
+	require.Equal(t, 2, counted.opens)
 }
