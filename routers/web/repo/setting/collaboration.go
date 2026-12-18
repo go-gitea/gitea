@@ -56,7 +56,7 @@ func CollaborationPost(ctx *context.Context) {
 		return
 	}
 
-	u, err := user_model.GetUserByName(ctx, name)
+	u, isCollaborator, err := repo_service.GetUserForCollaboration(ctx, ctx.Repo.Repository, ctx.Doer, name)
 	if err != nil {
 		if user_model.IsErrUserNotExist(err) {
 			ctx.Flash.Error(ctx.Tr("form.user_not_exist"))
@@ -80,7 +80,7 @@ func CollaborationPost(ctx *context.Context) {
 		return
 	}
 
-	if got, err := repo_model.IsCollaborator(ctx, ctx.Repo.Repository.ID, u.ID); err == nil && got {
+	if isCollaborator {
 		ctx.Flash.Error(ctx.Tr("repo.settings.add_collaborator_duplicate"))
 		ctx.Redirect(ctx.Repo.RepoLink + "/settings/collaboration")
 		return
@@ -122,6 +122,11 @@ func ChangeCollaborationAccessMode(ctx *context.Context) {
 	// the frontend initRepoSettingsCollaboration logic: it only checks "resp.ok"
 	u, err := user_model.GetUserByID(ctx, ctx.FormInt64("uid"))
 	if err != nil {
+		ctx.Status(http.StatusBadRequest)
+		return
+	}
+	// only CollaborationPost adds collaborators, it checks that the user is visible
+	if isCollaborator, err := repo_model.IsCollaborator(ctx, ctx.Repo.Repository.ID, u.ID); err != nil || !isCollaborator {
 		ctx.Status(http.StatusBadRequest)
 		return
 	}

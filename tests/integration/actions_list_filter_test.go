@@ -65,4 +65,17 @@ func TestActionsListFilters(t *testing.T) {
 			assert.Equal(t, "master", u.Query().Get("branch"), "pagination link must preserve branch filter")
 		})
 	})
+
+	t.Run("PartialRefreshWorkflowNames", func(t *testing.T) {
+		runName := func(link string) string {
+			htmlDoc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body)
+			return htmlDoc.doc.Find("#action-run-item-791 .item-body b").Text()
+		}
+		for _, name := range []string{"Artifact", "Renamed"} {
+			content := "name: " + name + "\non: workflow_dispatch\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n"
+			require.NoError(t, createOrReplaceFileInBranch(user5, repo, ".gitea/workflows/artifact.yaml", repo.DefaultBranch, content))
+			assert.Equal(t, name+" #187", runName(actionsURL))
+			assert.Equal(t, name+" #187", runName(actionsURL+"?run_ids=791"))
+		}
+	})
 }

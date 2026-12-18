@@ -36,6 +36,8 @@
 				{{template "shared/filetoolarge" dict "RawFileLink" .RawFileLink}}
 			{{else if not .FileSize}}
 				{{template "shared/fileisempty"}}
+			{{else if .IsBlameTimeout}}
+				<div class="file-not-rendered-prompt">{{ctx.Locale.Tr "repo.blame.timeout"}}</div>
 			{{else}}
 			<table data-paste-markdown-skip>
 				<tbody>
@@ -47,8 +49,9 @@
 										<div class="blame-avatar">
 											{{if $row.AvatarStackData}}{{ctx.RenderUtils.AvatarStack $row.AvatarStackData}}{{end}}
 										</div>
-										<div class="blame-message muted-links" title="{{$row.CommitMessage}}">
-											{{ctx.RenderUtils.RenderCommitMessageLinkSubject $row.CommitMessage $row.CommitURL $.Repository}}
+										{{$title := ctx.RenderUtils.CommitDisplayTitle $row.CommitMessage}}
+										<div class="blame-message muted-links" title="{{$title}}">
+											{{ctx.RenderUtils.RenderCommitMessageLinkSubject $title $row.CommitURL $.Repository}}
 										</div>
 										<div class="blame-time not-mobile">
 											{{$row.CommitSince}}

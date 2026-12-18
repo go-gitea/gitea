@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gitea.dev/modules/consts"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -19,16 +21,20 @@ func TestCreateDelegateHooksPermissions(t *testing.T) {
 
 	require.NoError(t, createDelegateHooks(hookDir))
 
+	fileMode, dirMode := os.FileMode(0o755), os.FileMode(0o755)
+	if consts.IsWindows {
+		fileMode, dirMode = 0o666, 0o777
+	}
 	hookNames, _, _ := getHookTemplates()
 	for _, hookName := range hookNames {
-		for _, path := range []string{
-			filepath.Join(hookDir, hookName),
-			filepath.Join(hookDir, hookName+".d"),
-			filepath.Join(hookDir, hookName+".d", "gitea"),
+		for path, mode := range map[string]os.FileMode{
+			filepath.Join(hookDir, hookName):               fileMode,
+			filepath.Join(hookDir, hookName+".d"):          dirMode,
+			filepath.Join(hookDir, hookName+".d", "gitea"): fileMode,
 		} {
 			info, err := os.Stat(path)
 			require.NoError(t, err)
-			require.Equal(t, os.FileMode(0o755), info.Mode().Perm(), path)
+			require.Equal(t, mode, info.Mode().Perm(), path)
 		}
 	}
 }

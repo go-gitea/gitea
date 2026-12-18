@@ -30,7 +30,9 @@ func TestAdminViewUsers(t *testing.T) {
 	t.Run("List", func(t *testing.T) {
 		session := loginUser(t, "user1")
 		req := NewRequest(t, "GET", "/-/admin/users")
-		session.MakeRequest(t, req, http.StatusOK)
+		resp := session.MakeRequest(t, req, http.StatusOK)
+		doc := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "(User One)", doc.Find(`a[href$="/user1"] + .username-fullname`).Text())
 
 		session = loginUser(t, "user2")
 		req = NewRequest(t, "GET", "/-/admin/users")
@@ -169,17 +171,19 @@ func TestAdminImpersonatedUser(t *testing.T) {
 	currentUsername := func(doc *HTMLDoc) string {
 		return doc.Find("[data-signed-in-username]").AttrOr("data-signed-in-username", "")
 	}
+	const impersonationBanner = `.site-banner-container:has(a[href$="/user/logout"])`
 
 	// user1 is admin, can visit admin pages
-	assert.Equal(t, "user1", currentUsername(homeDoc(t)))
-	assert.Equal(t, 0, homeDoc(t).Find(".site-banner-container").Length())
+	doc := homeDoc(t)
+	assert.Equal(t, "user1", currentUsername(doc))
+	AssertHTMLElement(t, doc, impersonationBanner, false)
 	session.MakeRequest(t, NewRequest(t, "GET", "/-/admin/users/2"), http.StatusOK)
 
 	// impersonate to user2, user2 can't visit admin pages
 	session.MakeRequest(t, NewRequest(t, "POST", "/-/admin/users/2/impersonate"), http.StatusOK)
-	doc := homeDoc(t)
+	doc = homeDoc(t)
 	assert.Equal(t, "user2", currentUsername(doc))
-	assert.Contains(t, doc.Find(".site-banner-container").Text(), "user2")
+	assert.Contains(t, doc.Find(impersonationBanner).Text(), "user2")
 	session.MakeRequest(t, NewRequest(t, "GET", "/-/admin/users/2"), http.StatusForbidden)
 	// the impersonating admin must not set the password of the impersonated user
 	session.MakeRequest(t, NewRequest(t, "GET", "/user/settings/change_password"), http.StatusSeeOther)

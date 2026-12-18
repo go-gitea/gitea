@@ -25,9 +25,9 @@
 							<a class="muted issue-dependency-title gt-ellipsis" href="{{.Issue.Link}}" data-tooltip-content="#{{.Issue.Index}} {{.Issue.Title | ctx.RenderUtils.RenderEmoji}}">
 								#{{.Issue.Index}} {{.Issue.Title | ctx.RenderUtils.RenderEmoji}}
 							</a>
-							<div class="tw-text-xs gt-ellipsis" data-tooltip-content="{{.Repository.OwnerName}}/{{.Repository.Name}}">
+							<a class="muted tw-text-xs gt-ellipsis" href="{{.Repository.Link}}" data-tooltip-content="{{.Repository.OwnerName}}/{{.Repository.Name}}">
 								{{.Repository.OwnerName}}/{{.Repository.Name}}
-							</div>
+							</a>
 						</div>
 						<div class="item-right">
 							{{if and $.CanCreateIssueDependencies (not $.Repository.IsArchived)}}
@@ -59,9 +59,9 @@
 							<a class="muted issue-dependency-title gt-ellipsis" href="{{.Issue.Link}}" data-tooltip-content="#{{.Issue.Index}} {{.Issue.Title | ctx.RenderUtils.RenderEmoji}}">
 								#{{.Issue.Index}} {{.Issue.Title | ctx.RenderUtils.RenderEmoji}}
 							</a>
-							<div class="tw-text-xs gt-ellipsis" data-tooltip-content="{{.Repository.OwnerName}}/{{.Repository.Name}}">
+							<a class="muted tw-text-xs gt-ellipsis" href="{{.Repository.Link}}" data-tooltip-content="{{.Repository.OwnerName}}/{{.Repository.Name}}">
 								{{.Repository.OwnerName}}/{{.Repository.Name}}
-							</div>
+							</a>
 						</div>
 						<div class="item-right">
 							{{if and $.CanCreateIssueDependencies (not $.Repository.IsArchived)}}
