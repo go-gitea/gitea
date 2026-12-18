@@ -179,6 +179,7 @@ func EditUser(ctx *context.APIContext) {
 	form := web.GetForm[*api.EditUserOption](ctx)
 
 	var userType optional.Option[user_model.UserType]
+	var userTypeOption optional.Option[user_service.UpdateOptionField[user_model.UserType]]
 	if form.Type != "" && form.Type != convert.UserTypeToString(ctx.ContextUser.Type) {
 		newType, err := convert.UserTypeFromString(form.Type)
 		if err != nil {
@@ -186,6 +187,7 @@ func EditUser(ctx *context.APIContext) {
 			return
 		}
 		userType = optional.Some(newType)
+		userTypeOption = user_service.UpdateOptionFieldFromValue(newType)
 	}
 
 	authOpts := &user_service.UpdateAuthOptions{
@@ -233,7 +235,7 @@ func EditUser(ctx *context.APIContext) {
 		MaxRepoCreation:         optional.FromPtr(form.MaxRepoCreation),
 		AllowCreateOrganization: optional.FromPtr(form.AllowCreateOrganization),
 		IsRestricted:            optional.FromPtr(form.Restricted),
-		UserType:                userType,
+		UserType:                userTypeOption,
 	}
 
 	if err := user_service.UpdateUser(ctx, ctx.ContextUser, opts); err != nil {
