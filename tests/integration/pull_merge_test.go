@@ -1585,7 +1585,7 @@ Co-authored-by: user4 <user4@example.com>
 				repo_model.SquashMergeMessageBlank:  "",
 				repo_model.SquashMergeMessagePRBody: "PR description",
 			} {
-				prUnit.PullRequestsConfig().DefaultSquashMergeMessage = style
+				repo.MustGetUnit(t.Context(), unit_model.TypePullRequests).PullRequestsConfig().DefaultSquashMergeMessage = style
 				msg, err := pull_service.GetSquashMergeCommitMessages(t.Context(), pullRequest)
 				require.NoError(t, err)
 				assert.Equal(t, expected, msg, style)
