@@ -12,7 +12,7 @@
 					{{if $root.CanWriteIssuesOrPulls}}
 						<input type="checkbox" autocomplete="off" class="issue-checkbox tw-mr-[14px]" data-issue-id="{{$issue.ID}}" aria-label="{{ctx.Locale.Tr "repo.issues.action_check"}}: {{$issue.Title}}">
 					{{end}}
-					{{if $queued}}<span data-tooltip-content="{{ctx.Locale.Tr "repo.pulls.merge_queue.state.queued"}}">{{svg "octicon-git-merge-queue" 16 "tw-text-yellow"}}</span>{{else}}{{template "shared/issueicon" $issue}}{{end}}
+					{{if $queued}}<span data-tooltip-content="{{ctx.Locale.Tr "repo.pulls.merge_queue.state.queued"}}">{{svg "octicon-git-merge-queue" 16 "tw-text-yellow"}}</span>{{else}}{{$issue.IconHTML ctx}}{{end}}
 				</div>
 			</div>
 
