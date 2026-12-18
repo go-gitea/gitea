@@ -59,7 +59,7 @@
 						{{ctx.Locale.PrettyNumber .NumClosedIssues}}&nbsp;{{ctx.Locale.Tr "repo.issues.closed_title"}}
 					</div>
 				</div>
-				{{if and $.CanWriteProjects (not $.Repository.IsArchived)}}
+				{{if and $.CanWriteProjects (not $.Repository.IsArchived) (or (not $.Repository) .IsRepositoryProject)}}
 				<div class="flex-text-block tw-flex-wrap">
 					<a class="flex-text-inline" href="{{.Link ctx}}/edit">{{svg "octicon-pencil" 14}}{{ctx.Locale.Tr "repo.issues.label_edit"}}</a>
 					{{if .IsClosed}}
