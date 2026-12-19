@@ -246,6 +246,13 @@ func UpdateIssueIndexer(ctx context.Context, issueID int64) {
 	}
 }
 
+// DeleteIssueIndexer removes an issue from the index.
+func DeleteIssueIndexer(ctx context.Context, issueID int64) {
+	if err := deleteIssueIndexer(ctx, issueID); err != nil {
+		log.Error("Unable to push deleted issue %d to issue indexer: %v", issueID, err)
+	}
+}
+
 // DeleteRepoIssueIndexer deletes repo's all issues indexes
 func DeleteRepoIssueIndexer(ctx context.Context, repoID int64) {
 	if err := deleteRepoIssueIndexer(ctx, repoID); err != nil {
