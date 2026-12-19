@@ -324,6 +324,7 @@ func TestCodespaceTokenAPIRoutePolicy(t *testing.T) {
 		MakeRequest(t, NewRequest(t, http.MethodGet, "/api/v1/repos/user2/repo2/releases").AddTokenAuth(token), http.StatusForbidden)
 		MakeRequest(t, NewRequest(t, http.MethodGet, "/api/v1/repos/user2/old_private").AddTokenAuth(token), http.StatusMovedPermanently)
 		MakeRequest(t, NewRequest(t, http.MethodGet, "/user2/repo2.git/info/lfs/locks").AddBasicAuth("codespace", token).SetHeader("Accept", lfs.MediaType), http.StatusOK)
+		MakeRequest(t, NewRequest(t, http.MethodGet, "/user2/repo2.wiki.git/info/refs?service=git-upload-pack").AddBasicAuth("codespace", token), http.StatusForbidden)
 		verify := NewRequestWithJSON(t, http.MethodPost, "/user2/repo2.git/info/lfs/locks/verify", map[string]string{}).AddBasicAuth("codespace", token)
 		MakeRequest(t, verify.SetHeader("Accept", lfs.MediaType).SetHeader("Content-Type", lfs.MediaType), http.StatusForbidden)
 		require.NoError(t, codespace_service.RevokePermissionAuthorization(t.Context(), 2, authorization.ID))

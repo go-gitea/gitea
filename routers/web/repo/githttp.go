@@ -173,7 +173,7 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 			return nil
 		}
 
-		if !ctx.CheckRepoTokenAccess(repo, unit.TypeCode, accessMode) {
+		if !ctx.CheckRepoTokenAccess(repo, unitType, accessMode) {
 			return nil
 		}
 
