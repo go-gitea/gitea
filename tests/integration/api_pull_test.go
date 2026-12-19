@@ -19,6 +19,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
@@ -788,4 +789,55 @@ func TestAPIViewPullFilesWithHeadRepoDeleted(t *testing.T) {
 			}
 		})(t)
 	})
+}
+
+func TestAPIPullViewedFiles(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	pr, err := issues_model.GetPullRequestByIndex(t.Context(), 1, 3)
+	require.NoError(t, err)
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
+	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
+	url := "/api/v1/repos/user2/repo1/pulls/3/viewed-files"
+
+	viewed := DecodeJSON(t, MakeRequest(t, NewRequest(t, http.MethodGet, url).AddTokenAuth(token), http.StatusOK), &api.PullRequestViewedFiles{})
+	assert.Empty(t, viewed.CommitSHA)
+	assert.Empty(t, viewed.Files)
+
+	req := NewRequestWithJSON(t, http.MethodPut, url, &api.UpdatePullRequestViewedFilesOption{
+		Files: map[string]bool{"README.md": true, "src/main.go": true},
+	}).AddTokenAuth(token)
+	viewed = DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.PullRequestViewedFiles{})
+	headCommitSHA := viewed.CommitSHA
+	require.NotEmpty(t, headCommitSHA)
+	assert.Equal(t, map[string]string{"README.md": "viewed", "src/main.go": "viewed"}, viewed.Files)
+
+	viewed = DecodeJSON(t, MakeRequest(t, NewRequest(t, http.MethodGet, url).AddTokenAuth(token), http.StatusOK), &api.PullRequestViewedFiles{})
+	assert.Equal(t, map[string]string{"README.md": "viewed", "src/main.go": "viewed"}, viewed.Files)
+
+	req = NewRequestWithJSON(t, http.MethodPut, url, &api.UpdatePullRequestViewedFilesOption{
+		Files: map[string]bool{"src/main.go": false},
+	}).AddTokenAuth(token)
+	viewed = DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.PullRequestViewedFiles{})
+	assert.Equal(t, map[string]string{"README.md": "viewed"}, viewed.Files)
+
+	// has-changed is returned even though it cannot be set through the API
+	_, err = pull_model.UpdateReviewState(t.Context(), user2.ID, pr.ID, headCommitSHA, map[string]pull_model.ViewedState{
+		"changed.go":  pull_model.HasChanged,
+		"unviewed.go": pull_model.Unviewed,
+	})
+	require.NoError(t, err)
+	viewed = DecodeJSON(t, MakeRequest(t, NewRequest(t, http.MethodGet, url).AddTokenAuth(token), http.StatusOK), &api.PullRequestViewedFiles{})
+	assert.Equal(t, headCommitSHA, viewed.CommitSHA)
+	assert.Equal(t, map[string]string{"README.md": "viewed", "changed.go": "has-changed"}, viewed.Files)
+
+	// explicit head_commit_sha is respected
+	otherCommit := strings.Repeat("c", 40)
+	req = NewRequestWithJSON(t, http.MethodPut, url, &api.UpdatePullRequestViewedFilesOption{
+		Files:         map[string]bool{"other.go": true},
+		HeadCommitSHA: otherCommit,
+	}).AddTokenAuth(token)
+	viewed = DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.PullRequestViewedFiles{})
+	assert.Equal(t, otherCommit, viewed.CommitSHA)
+	assert.Equal(t, "viewed", viewed.Files["other.go"])
 }

@@ -18596,6 +18596,103 @@
         }
       }
     },
+    "/repos/{owner}/{repo}/pulls/{index}/viewed-files": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Get the viewed files of a pull request for the authenticated user",
+        "operationId": "repoGetPullRequestViewedFiles",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the pull request",
+            "name": "index",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/PullRequestViewedFiles"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Update the viewed files of a pull request for the authenticated user",
+        "operationId": "repoUpdatePullRequestViewedFiles",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the pull request",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UpdatePullRequestViewedFilesOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/PullRequestViewedFiles"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/repos/{owner}/{repo}/push_mirrors": {
       "get": {
         "produces": [
@@ -33599,6 +33696,26 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "PullRequestViewedFiles": {
+      "description": "PullRequestViewedFiles represents the files of a pull request marked as viewed by the authenticated user",
+      "type": "object",
+      "properties": {
+        "commit_sha": {
+          "description": "The head commit SHA the viewed state was recorded against",
+          "type": "string",
+          "x-go-name": "CommitSHA"
+        },
+        "files": {
+          "description": "The viewed state of each file, keyed by filename; unviewed files are omitted",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-go-name": "Files"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "PullReview": {
       "description": "PullReview represents a pull request review",
       "type": "object",
@@ -35108,6 +35225,26 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "UpdatePullRequestViewedFilesOption": {
+      "description": "UpdatePullRequestViewedFilesOption options when updating the viewed files of a pull request",
+      "type": "object",
+      "properties": {
+        "files": {
+          "description": "The viewed state of each file, keyed by filename; true marks the file as viewed and false as unviewed",
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "x-go-name": "Files"
+        },
+        "head_commit_sha": {
+          "description": "The head commit SHA to record the viewed state against, defaults to the pull request head commit",
+          "type": "string",
+          "x-go-name": "HeadCommitSHA"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "UpdatePullReviewOptions": {
       "description": "UpdatePullReviewOptions are options to update the body of a submitted pull request review",
       "type": "object",
@@ -36339,6 +36476,12 @@
         "items": {
           "$ref": "#/definitions/PullRequest"
         }
+      }
+    },
+    "PullRequestViewedFiles": {
+      "description": "PullRequestViewedFiles",
+      "schema": {
+        "$ref": "#/definitions/PullRequestViewedFiles"
       }
     },
     "PullReview": {
