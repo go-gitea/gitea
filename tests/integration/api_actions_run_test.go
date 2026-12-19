@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,6 +38,7 @@ import (
 func TestAPIActionsWorkflowRun(t *testing.T) {
 	defer prepareTestEnvActionsArtifacts(t)()
 	t.Run("GetWorkflowRun", testAPIActionsGetWorkflowRun)
+	t.Run("EditWorkflowRun", testAPIActionsEditWorkflowRun)
 	t.Run("GetWorkflowJob", testAPIActionsGetWorkflowJob)
 	t.Run("ListUserWorkflows", testAPIActionsListUserWorkflows)
 	t.Run("ListRepoWorkflows", testAPIActionsListRepoWorkflows)
@@ -101,6 +103,56 @@ func testAPIActionsGetWorkflowRun(t *testing.T) {
 		require.NotEmpty(t, job198.Steps, "job must return at least one step when task has steps")
 		assert.Equal(t, "main", job198.Steps[0].Name, "first step name")
 	})
+}
+
+func testAPIActionsEditWorkflowRun(t *testing.T) {
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
+	session := loginUser(t, user.Name)
+	writeToken := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
+	readToken := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadRepository)
+
+	run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: 803})
+	originalTitle := run.Title
+	defer func() {
+		restored := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: run.ID})
+		restored.Title = originalTitle
+		assert.NoError(t, actions_model.UpdateRun(t.Context(), restored, "title"))
+	}()
+
+	runURL := fmt.Sprintf("/api/v1/repos/%s/actions/runs/%d", repo.FullName(), run.ID)
+	editRun := func(token, title string, expectedStatus int) *api.ActionWorkflowRun {
+		req := NewRequestWithJSON(t, "PATCH", runURL, &api.EditActionWorkflowRunOption{DisplayTitle: &title}).AddTokenAuth(token)
+		resp := MakeRequest(t, req, expectedStatus)
+		if expectedStatus != http.StatusOK {
+			return nil
+		}
+		return DecodeJSON(t, resp, &api.ActionWorkflowRun{})
+	}
+
+	updated := editRun(writeToken, "  CI: project-a, project-b  ", http.StatusOK)
+	require.NotNil(t, updated)
+	assert.Equal(t, "CI: project-a, project-b", updated.DisplayTitle)
+
+	req := NewRequest(t, "GET", runURL).AddTokenAuth(readToken)
+	persisted := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.ActionWorkflowRun{})
+	assert.Equal(t, "CI: project-a, project-b", persisted.DisplayTitle)
+
+	editRun(readToken, "read-only update", http.StatusForbidden)
+	editRun(writeToken, "   ", http.StatusUnprocessableEntity)
+
+	req = NewRequestWithJSON(t, "PATCH", runURL, &api.EditActionWorkflowRunOption{}).AddTokenAuth(writeToken)
+	unchanged := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.ActionWorkflowRun{})
+	assert.Equal(t, "CI: project-a, project-b", unchanged.DisplayTitle)
+
+	missingReq := NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/%s/actions/runs/%d", repo.FullName(), run.ID+100000), &api.EditActionWorkflowRunOption{}).AddTokenAuth(writeToken)
+	MakeRequest(t, missingReq, http.StatusNotFound)
+
+	longTitle := strings.Repeat("a", 300)
+	truncated := editRun(writeToken, longTitle, http.StatusOK)
+	require.NotNil(t, truncated)
+	assert.LessOrEqual(t, len(truncated.DisplayTitle), 255)
+	assert.True(t, strings.HasSuffix(truncated.DisplayTitle, "…"))
 }
 
 func testAPIActionsGetWorkflowJob(t *testing.T) {

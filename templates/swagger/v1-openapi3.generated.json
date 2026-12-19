@@ -5747,6 +5747,18 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "EditActionWorkflowRunOption": {
+        "description": "EditActionWorkflowRunOption options for editing a workflow run",
+        "properties": {
+          "display_title": {
+            "description": "The new display title of the workflow run",
+            "type": "string",
+            "x-go-name": "DisplayTitle"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "EditAttachmentOptions": {
         "description": "EditAttachmentOptions options for editing attachments",
         "properties": {
@@ -19376,6 +19388,60 @@
           }
         },
         "summary": "Gets a specific workflow run",
+        "tags": [
+          "repository"
+        ]
+      },
+      "patch": {
+        "operationId": "editWorkflowRun",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repository",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "id of the run",
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditActionWorkflowRunOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/WorkflowRun"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Update a workflow run",
         "tags": [
           "repository"
         ]
