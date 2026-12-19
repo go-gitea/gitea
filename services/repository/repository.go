@@ -131,31 +131,6 @@ func Init(ctx context.Context) error {
 	return initBranchSyncQueue(graceful.GetManager().ShutdownContext())
 }
 
-// SetArchiveRepoState updates the repository and closes its Pages site in one transaction.
-func SetArchiveRepoState(ctx context.Context, repo *repo_model.Repository, isArchived bool) error {
-	if !isArchived {
-		return repo_model.SetArchiveRepoState(ctx, repo, false)
-	}
-	pagesUpdated, releasePagesState, err := pages_service.LockLifecycleState(ctx)
-	if err != nil {
-		return fmt.Errorf("SetArchiveRepoState: lock Pages state: %w", err)
-	}
-	defer releasePagesState()
-
-	wasArchived, archivedUnix := repo.IsArchived, repo.ArchivedUnix
-	err = db.WithTx(ctx, func(ctx context.Context) error {
-		if err := pages_service.DisableRepositoryInTransaction(ctx, repo.ID, pagesUpdated); err != nil {
-			return err
-		}
-		return repo_model.SetArchiveRepoState(ctx, repo, true)
-	})
-	if err != nil {
-		repo.IsArchived, repo.ArchivedUnix = wasArchived, archivedUnix
-		return fmt.Errorf("SetArchiveRepoState: %w", err)
-	}
-	return nil
-}
-
 type UpdateRepositoryOptions struct {
 	VisibilityChanged bool
 	PathChanged       bool
@@ -329,7 +304,7 @@ func updateRepository(ctx context.Context, repo *repo_model.Repository, opts Upd
 
 	e := db.GetEngine(ctx)
 
-	if _, err = e.ID(repo.ID).NoAutoTime().AllCols().Omit("latest_release_id").Update(repo); err != nil { // the pin has its own writers, a stale snapshot must not revert it
+	if _, err = e.ID(repo.ID).NoAutoTime().AllCols().Update(repo); err != nil {
 		return fmt.Errorf("update: %w", err)
 	}
 	if opts.PathChanged {

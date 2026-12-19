@@ -453,7 +453,15 @@ func prepareMigrationTasks() []*migration {
 		newMigration(374, "Add pull_merge_queue_entry table", v29.AddPullMergeQueueEntryTable),
 		newMigration(375, "Update OwnerID as zero for repository level runner tokens", v29.UpdateOwnerIDOfRepoLevelRunnerTokens),
 		newMigration(376, "Drop repo_archiver table", v29.DropRepoArchiverTable),
-		newMigration(377, "Add Pages support", v29.AddPagesTables),
+		newMigration(377, "Add OAuth2 device flow support", v29.AddOAuth2DeviceFlowSupport),
+		newMigration(378, "Add runner groups", v29.AddRunnerGroups),
+		newMigration(379, "Move protected tag fields into one json column", v29.MoveTagProtectionConfigToJSON),
+		newMigration(380, "Rename the misspelled CRAN package property cran.rvserion", v29.RenameCranRVersionProperty),
+		newMigration(381, "Add group_id to action_runner_token", v29.AddGroupIDToActionRunnerToken),
+		newMigration(382, "Delete unused ActivityPub key pairs from user settings", v29.DeleteActivityPubKeyPairs),
+		newMigration(383, "Add use_owner_ssh_key column to mirror and push_mirror", v29.AddUseOwnerSSHKeyToMirrors),
+		newMigration(384, "Move latest_release_id into the releases unit config", v29.MoveLatestReleaseIDToReleasesUnit),
+		newMigration(385, "Add Pages support", v29.AddPagesTables),
 	}
 	return preparedMigrations
 }

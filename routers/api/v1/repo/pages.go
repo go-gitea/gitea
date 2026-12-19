@@ -129,22 +129,22 @@ func versionToAPI(version *pages_model.Version, current bool) *api.PagesVersion 
 	}
 }
 
-func getEnabledPagesCurrentVersion(ctx *context.APIContext, repoID int64) (api.PagesVersion, bool, error) {
-	site, has, err := pages_model.GetSiteByRepoID(ctx, repoID)
+func loadPagesCurrentVersion(ctx *context.APIContext, repo *api.Repository) error {
+	site, has, err := pages_model.GetSiteByRepoID(ctx, repo.ID)
 	if err != nil {
-		return api.PagesVersion{}, false, fmt.Errorf("getEnabledPagesCurrentVersion: get site: %w", err)
+		return fmt.Errorf("loadPagesCurrentVersion: get site: %w", err)
 	}
-	if !has || site.Deleted || !site.Enabled || site.CurrentVersionID == 0 {
-		return api.PagesVersion{}, false, nil
+	if !has || site.Deleted || !site.Enabled {
+		return nil
 	}
 	version, has, err := pages_model.GetCurrentVersion(ctx, site)
 	if err != nil {
-		return api.PagesVersion{}, false, fmt.Errorf("getEnabledPagesCurrentVersion: get current version: %w", err)
+		return fmt.Errorf("loadPagesCurrentVersion: get current version: %w", err)
 	}
-	if !has {
-		return api.PagesVersion{}, false, nil
+	if has {
+		repo.PagesCurrentVersion = versionToAPI(version, true)
 	}
-	return *versionToAPI(version, true), true, nil
+	return nil
 }
 
 // EditPagesVersion changes mutable metadata for one retained version.

@@ -62,25 +62,23 @@ func TestUpdateRepositoryVisibilityChanged(t *testing.T) {
 	assert.True(t, act.IsPrivate)
 }
 
-func TestSetArchiveRepoStateDisablesPages(t *testing.T) {
+func TestSetRepositoryArchivedDisablesPages(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	require.NoError(t, pages_model.InsertSite(t.Context(), &pages_model.Site{
 		RepoID: 1, Enabled: true, SourceType: pages_model.PublishSourceArtifact, PagesUpdatedUnixNano: 1,
 	}))
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 
-	require.NoError(t, SetArchiveRepoState(t.Context(), repo, true))
-	archived := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	assert.True(t, archived.IsArchived)
-	site, has, err := pages_model.GetSiteByRepoID(t.Context(), 1)
-	require.NoError(t, err)
-	require.True(t, has)
-	assert.False(t, site.Enabled)
-	assert.Greater(t, site.PagesUpdatedUnixNano, int64(1))
-
-	require.NoError(t, SetArchiveRepoState(t.Context(), repo, false))
-	unarchived := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	assert.False(t, unarchived.IsArchived)
+	for _, archived := range []bool{true, false} {
+		require.NoError(t, SetRepositoryArchived(t.Context(), repo, archived))
+		stored := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})
+		assert.Equal(t, archived, stored.IsArchived)
+		site, has, err := pages_model.GetSiteByRepoID(t.Context(), repo.ID)
+		require.NoError(t, err)
+		require.True(t, has)
+		assert.False(t, site.Enabled)
+		assert.Greater(t, site.PagesUpdatedUnixNano, int64(1))
+	}
 }
 
 func TestRepository_HasWiki(t *testing.T) {
@@ -100,7 +98,7 @@ func TestMakeRepoPrivateClearsWatches(t *testing.T) {
 			repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 			assert.False(t, repo.IsPrivate)
 
-			watchers, err := repo_model.GetRepoWatchers(t.Context(), repo.ID, db.ListOptions{Page: 1})
+			watchers, _, err := repo_model.GetRepoWatchers(t.Context(), repo.ID, nil, db.ListOptions{Page: 1})
 			require.NoError(t, err)
 			require.NotEmpty(t, watchers)
 
@@ -111,7 +109,7 @@ func TestMakeRepoPrivateClearsWatches(t *testing.T) {
 				require.NoError(t, UpdateRepository(t.Context(), repo, UpdateRepositoryOptions{VisibilityChanged: true}))
 			}
 
-			watchers, err = repo_model.GetRepoWatchers(t.Context(), repo.ID, db.ListOptions{Page: 1})
+			watchers, _, err = repo_model.GetRepoWatchers(t.Context(), repo.ID, nil, db.ListOptions{Page: 1})
 			assert.NoError(t, err)
 			assert.Empty(t, watchers)
 

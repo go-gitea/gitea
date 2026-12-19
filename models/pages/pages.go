@@ -135,10 +135,10 @@ func (Instance) TableName() string { return "pages_instance" }
 // Domain stores a custom host and its Gitea TXT verification state.
 type Domain struct {
 	ID                     int64                  `xorm:"pk autoincr"`
-	RepoID                 int64                  `xorm:"NOT NULL INDEX(repo_state) INDEX(state_repo)"`
+	RepoID                 int64                  `xorm:"NOT NULL INDEX(repo_state)"`
 	Host                   string                 `xorm:"VARCHAR(253) NOT NULL UNIQUE"`
 	TXTToken               string                 `xorm:"VARCHAR(64) NOT NULL"`
-	State                  DomainState            `xorm:"VARCHAR(16) NOT NULL INDEX(repo_state) INDEX(state_repo)"`
+	State                  DomainState            `xorm:"VARCHAR(16) NOT NULL INDEX(repo_state) INDEX"`
 	TXTResult              TXTResult              `xorm:"VARCHAR(32) NOT NULL"`
 	TXTLastSuccessUnixNano timeutil.TimeStampNano `xorm:"NOT NULL DEFAULT 0"`
 	TXTLastCheckUnix       timeutil.TimeStamp     `xorm:"NOT NULL DEFAULT 0 INDEX(txt_last_check)"`
@@ -152,13 +152,13 @@ func (d *Domain) TXTName() string { return "_gitea-pages." + d.Host }
 
 // InstanceResult stores the latest accepted deployment result for one instance and repository.
 type InstanceResult struct {
-	InstanceID                   int64             `xorm:"pk INDEX(repo_instance)"`
-	RepoID                       int64             `xorm:"pk INDEX(repo_instance)"`
+	InstanceID                   int64             `xorm:"pk"`
+	RepoID                       int64             `xorm:"pk INDEX"`
 	AppliedPagesUpdatedUnixNano  int64             `xorm:"NOT NULL DEFAULT 0"`
 	AppliedRootUpdatedUnixNano   int64             `xorm:"NOT NULL DEFAULT 0"`
 	AppliedRequireGiteaTXTRecord bool              `xorm:"NOT NULL DEFAULT false"`
 	ConfigApplied                bool              `xorm:"NOT NULL DEFAULT false"`
-	ActualTarGzSHA256            string            `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"`
+	ActualTarGzSHA256            string            `xorm:"'actual_tar_gz_sha256' VARCHAR(64) NOT NULL DEFAULT ''"`
 	DefaultPublished             bool              `xorm:"NOT NULL DEFAULT false"`
 	CustomPublished              bool              `xorm:"NOT NULL DEFAULT false"`
 	ErrorCode                    InstanceErrorCode `xorm:"VARCHAR(64) NOT NULL DEFAULT ''"`

@@ -8,6 +8,7 @@ import (
 
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/markup/common"
+	"gitea.dev/modules/markup/internal"
 
 	"golang.org/x/net/html"
 )
@@ -72,6 +73,11 @@ func processNodeHeadingAndID(ctx *RenderContext, node *html.Node) {
 
 	if !isHeadingTag(node) || !ctx.RenderOptions.EnableHeadingIDGeneration {
 		return
+	}
+	for parent := range node.Ancestors() {
+		if isHeadingTag(parent) {
+			return // Avoid copying the same text into IDs and TOC entries at every nesting level.
+		}
 	}
 
 	// For heading tags (h1-h6) without an id attribute, generate one from the text content.
@@ -170,6 +176,7 @@ func visitNodeImg(ctx *RenderContext, img *html.Node) (next *html.Node) {
 			parent.RemoveChild(linkNode)
 			parent.InsertBefore(wrapper, linkNext)
 			wrapper.AppendChild(linkNode)
+			ctx.postProcessSize += approxNodeSize(wrapper)
 		}
 		imgAttr.Val = resolveMediaLinkWithCamo(ctx, imgSrcOrigin)
 		img.Attr[i] = imgAttr
@@ -180,8 +187,7 @@ func visitNodeImg(ctx *RenderContext, img *html.Node) (next *html.Node) {
 	return next
 }
 
-func visitNodeVideo(ctx *RenderContext, node *html.Node) (next *html.Node) {
-	next = node.NextSibling
+func visitNodeVideo(ctx *RenderContext, node *html.Node) {
 	for i, attr := range node.Attr {
 		if attr.Key != "src" {
 			continue
@@ -189,11 +195,11 @@ func visitNodeVideo(ctx *RenderContext, node *html.Node) (next *html.Node) {
 		attr.Val = resolveMediaLinkWithCamo(ctx, attr.Val)
 		node.Attr[i] = attr
 	}
-	return next
 }
 
 func visitNodePictureSource(ctx *RenderContext, node *html.Node) (next *html.Node) {
 	next = node.NextSibling
+	estimatedSize, limit := ctx.postProcessSize, internal.MaxRenderedContentSize()
 	for attrIdx, attr := range node.Attr {
 		if attr.Key != "srcset" {
 			continue
@@ -201,6 +207,10 @@ func visitNodePictureSource(ctx *RenderContext, node *html.Node) (next *html.Nod
 		srcsetCandidates := htmlutil.ParseSrcset(attr.Val)
 		for i, candidate := range srcsetCandidates {
 			srcsetCandidates[i].SrcLink = resolveMediaLinkWithCamo(ctx, candidate.SrcLink)
+			if estimatedSize += int64(len(srcsetCandidates[i].SrcLink)); estimatedSize > limit {
+				ctx.postProcessSize = estimatedSize
+				return next
+			}
 		}
 		attr.Val = htmlutil.EncodeSrcset(srcsetCandidates)
 		node.Attr[attrIdx] = attr

@@ -191,7 +191,8 @@ func LoadGitRepo(t *testing.T, ctx gocontext.Context) {
 	assert.NoError(t, repo.Repository.LoadOwner(ctx))
 	var err error
 	repo.GitRepo, err = git_module.OpenRepository(ctx, repo.Repository)
-	assert.NoError(t, err)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = repo.GitRepo.Close() })
 }
 
 type MockRender struct{}

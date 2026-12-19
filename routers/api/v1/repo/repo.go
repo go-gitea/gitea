@@ -215,6 +215,7 @@ func Search(ctx *context.APIContext) {
 				OK:    false,
 				Error: err.Error(),
 			})
+			return
 		}
 		results[i] = convert.ToRepo(ctx, repo, permission)
 	}
@@ -261,6 +262,7 @@ func CreateUserRepo(ctx *context.APIContext, owner *user_model.User, opt api.Cre
 	repo, err = repo_model.GetRepositoryByID(ctx, repo.ID)
 	if err != nil {
 		ctx.APIErrorInternal(err)
+		return
 	}
 
 	ctx.JSON(http.StatusCreated, convert.ToRepo(ctx, repo, access_model.Permission{AccessMode: perm.AccessModeOwner}))
@@ -495,18 +497,7 @@ func Get(ctx *context.APIContext) {
 		return
 	}
 
-	repository := convert.ToRepo(ctx, ctx.Repo.Repository, ctx.Repo.Permission)
-	if ctx.Repo.Permission.CanRead(unit_model.TypeCode) || ctx.IsUserRepoAdmin() || ctx.IsUserSiteAdmin() {
-		currentVersion, hasCurrentVersion, err := getEnabledPagesCurrentVersion(ctx, ctx.Repo.Repository.ID)
-		if err != nil {
-			ctx.APIErrorInternal(fmt.Errorf("Get: load Pages current version: %w", err))
-			return
-		}
-		if hasCurrentVersion {
-			repository.PagesCurrentVersion = &currentVersion
-		}
-	}
-	ctx.JSON(http.StatusOK, repository)
+	respondRepository(ctx, ctx.Repo.Repository, ctx.Repo.Permission)
 }
 
 // GetByID returns a single Repository
@@ -546,15 +537,19 @@ func GetByID(ctx *context.APIContext) {
 		ctx.APIErrorNotFound()
 		return
 	}
+	respondRepository(ctx, repo, permission)
+}
+
+func respondRepository(ctx *context.APIContext, repo *repo_model.Repository, permission access_model.Permission) {
 	repository := convert.ToRepo(ctx, repo, permission)
+	if repository == nil {
+		ctx.APIErrorInternal(fmt.Errorf("respondRepository: failed to convert repository %d", repo.ID))
+		return
+	}
 	if permission.CanRead(unit_model.TypeCode) || permission.IsAdmin() || ctx.IsUserSiteAdmin() {
-		currentVersion, hasCurrentVersion, err := getEnabledPagesCurrentVersion(ctx, repo.ID)
-		if err != nil {
-			ctx.APIErrorInternal(fmt.Errorf("GetByID: load Pages current version: %w", err))
+		if err := loadPagesCurrentVersion(ctx, repository); err != nil {
+			ctx.APIErrorInternal(err)
 			return
-		}
-		if hasCurrentVersion {
-			repository.PagesCurrentVersion = &currentVersion
 		}
 	}
 	ctx.JSON(http.StatusOK, repository)
@@ -634,8 +629,7 @@ func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) err
 		newRepoName = *opts.Name
 	}
 	pathChanged := !strings.EqualFold(repo.LowerName, newRepoName)
-	// Check if repository name has been changed and not just a case change
-	if !strings.EqualFold(repo.LowerName, newRepoName) {
+	if pathChanged {
 		if err := repo_service.ChangeRepositoryName(ctx, ctx.Doer, repo, newRepoName); err != nil {
 			switch {
 			case repo_model.IsErrRepoAlreadyExist(err):
@@ -692,7 +686,7 @@ func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) err
 
 	if ctx.Repo.GitRepo == nil && !repo.IsEmpty {
 		var err error
-		ctx.Repo.GitRepo, err = git.RepositoryFromRequestContextOrOpen(ctx, repo)
+		ctx.Repo.GitRepo, err = git.RepositoryFromRequestContext(ctx, repo)
 		if err != nil {
 			ctx.APIErrorInternal(err)
 			return err
@@ -983,30 +977,9 @@ func updateRepoArchivedState(ctx *context.APIContext, opts api.EditRepoOption) e
 		if *opts.Archived == repo.IsArchived {
 			return nil
 		}
-		if *opts.Archived {
-			if err := repo_service.SetArchiveRepoState(ctx, repo, true); err != nil {
-				log.Error("Tried to archive a repo: %s", err)
-				ctx.APIErrorInternal(err)
-				return err
-			}
-			if err := actions_service.CleanRepoScheduleTasks(ctx, repo); err != nil {
-				log.Error("CleanRepoScheduleTasks for archived repo %s/%s: %v", ctx.Repo.Owner.Name, repo.Name, err)
-			}
-			audit.Record(ctx, audit_model.RepositoryArchive, repo)
-			log.Trace("Repository was archived: %s/%s", ctx.Repo.Owner.Name, repo.Name)
-		} else {
-			if err := repo_service.SetArchiveRepoState(ctx, repo, false); err != nil {
-				log.Error("Tried to un-archive a repo: %s", err)
-				ctx.APIErrorInternal(err)
-				return err
-			}
-			if ctx.Repo.Repository.UnitEnabled(ctx, unit_model.TypeActions) {
-				if err := actions_service.DetectAndHandleSchedules(ctx, repo); err != nil {
-					log.Error("DetectAndHandleSchedules for un-archived repo %s/%s: %v", ctx.Repo.Owner.Name, repo.Name, err)
-				}
-			}
-			audit.Record(ctx, audit_model.RepositoryUnarchive, repo)
-			log.Trace("Repository was un-archived: %s/%s", ctx.Repo.Owner.Name, repo.Name)
+		if err := repo_service.SetRepositoryArchived(ctx, repo, *opts.Archived); err != nil {
+			ctx.APIErrorInternal(err)
+			return err
 		}
 	}
 	return nil
@@ -1091,7 +1064,9 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 			authPassword = authToken
 		}
 
-		composedAddress, err := git.ParseRemoteAddr(repo.OriginalURL, authUsername, authPassword)
+		util.RemoveURLCredentials(remoteURL.URL)
+		mirror.RemoteAddress = remoteURL.String()
+		composedAddress, err := git.ParseRemoteAddr(mirror.RemoteAddress, authUsername, authPassword)
 		if err == nil {
 			err = migrations.IsMigrateURLAllowed(composedAddress, ctx.Doer)
 		}
@@ -1100,13 +1075,9 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 			return err
 		}
 
-		if err := mirror_service.UpdateAddress(ctx, mirror, composedAddress); err != nil {
-			ctx.APIErrorInternal(err)
+		if err := mirror_service.UpdateAddress(ctx, ctx.Doer, mirror, composedAddress); err != nil {
+			ctx.APIErrorAuto(err)
 			return err
-		}
-
-		if sanitized, err := util.SanitizeURL(repo.OriginalURL); err == nil {
-			mirror.RemoteAddress = sanitized
 		}
 	}
 
@@ -1147,9 +1118,8 @@ func Delete(ctx *context.APIContext) {
 	owner := ctx.Repo.Owner
 	repo := ctx.Repo.Repository
 
-	if ctx.Repo.GitRepo != nil {
-		ctx.Repo.GitRepo.Close()
-	}
+	ctx.Repo.GitRepo.MustClose()
+	ctx.Repo.GitRepo = nil
 
 	if err := repo_service.DeleteRepository(ctx, ctx.Doer, repo, true); err != nil {
 		ctx.APIErrorInternal(err)

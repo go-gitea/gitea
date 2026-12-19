@@ -9,6 +9,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	activities_model "gitea.dev/models/activities"
+	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	pages_model "gitea.dev/models/pages"
 	"gitea.dev/models/perm"
@@ -48,13 +49,27 @@ func TestTransferOwnership(t *testing.T) {
 	require.NoError(t, pages_model.InsertSite(t.Context(), pagesSite))
 	repoTransfer := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoTransfer{ID: 1})
 	assert.NoError(t, repoTransfer.LoadAttributes(t.Context()))
+	require.NoError(t, repo_model.InsertMirror(t.Context(), &repo_model.Mirror{RepoID: 3, UseOwnerSSHKey: true}))
+	require.NoError(t, db.Insert(t.Context(), &repo_model.PushMirror{RepoID: 3, RemoteName: "ssh", UseOwnerSSHKey: true}))
+	oldOwnerGroup, groupErr := actions_model.CreateRunnerGroup(t.Context(), sourceRepo.OwnerID, "gpu")
+	require.NoError(t, groupErr)
+	globalGroup, groupErr := actions_model.CreateRunnerGroup(t.Context(), 0, "global")
+	require.NoError(t, groupErr)
+	require.NoError(t, db.Insert(t.Context(),
+		&actions_model.ActionRunnerAccess{GroupID: oldOwnerGroup.ID, RepoID: sourceRepo.ID},
+		&actions_model.ActionRunnerAccess{GroupID: globalGroup.ID, RepoID: sourceRepo.ID},
+	))
 	for _, ownerID := range []int64{0, sourceRepo.OwnerID, 1} {
 		require.NoError(t, actions_model.AddScopedWorkflowSource(t.Context(), ownerID, sourceRepo.ID))
 	}
 	assert.NoError(t, AcceptTransferOwnership(t.Context(), sourceRepo, doer))
+	unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: oldOwnerGroup.ID, RepoID: sourceRepo.ID})
+	unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerAccess{GroupID: globalGroup.ID, RepoID: sourceRepo.ID})
 
 	transferredRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
 	assert.EqualValues(t, 1, transferredRepo.OwnerID) // repo_transfer.yml id=1
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 3}).UseOwnerSSHKey)
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.PushMirror{RepoID: 3, RemoteName: "ssh"}).UseOwnerSSHKey)
 	unittest.AssertNotExistsBean(t, &repo_model.RepoTransfer{ID: 1})
 	transferredSite, has, err := pages_model.GetSiteByRepoID(t.Context(), transferredRepo.ID)
 	require.NoError(t, err)
