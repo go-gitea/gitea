@@ -144,7 +144,7 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 	canAnonymousPull := false
 	if isPull && repoExist && !setting.Service.RequireSignInViewStrict {
 		// allow anonymous pulls if owner is public and repo is public (not private)
-		if owner.Visibility == structs.VisibleTypePublic && !repo.IsPrivate {
+		if owner.Visibility == structs.VisibleTypePublic && !repo.IsPrivate && repo.UnitEnabled(ctx, unitType) {
 			canAnonymousPull = true
 		}
 		// then check "public anonymous access" permission
