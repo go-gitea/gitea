@@ -54,13 +54,15 @@ export function initRepoIssueSidebarDependency(elSidebar: HTMLElement) {
   if (!elDropdown) return;
 
   const issuePageInfo = parseIssuePageInfo();
-  const issueSearchUrl = elDropdown.getAttribute('data-issue-cross-repo-search') === 'true' ?
-    `${appSubUrl}/issues/search?priority_repo_id=${issuePageInfo.repoId}&type=${issuePageInfo.issueDependencySearchType}` :
-    `${issuePageInfo.repoLink}/issues/search?type=${issuePageInfo.issueDependencySearchType}`;
+  const crossRepoSearch = elDropdown.getAttribute('data-issue-cross-repo-search');
+  let issueSearchUrl = `${issuePageInfo.repoLink}/issues/search?q={query}&type=${issuePageInfo.issueDependencySearchType}`;
+  if (crossRepoSearch === 'true') {
+    issueSearchUrl = `${appSubUrl}/issues/search?q={query}&priority_repo_id=${issuePageInfo.repoId}&type=${issuePageInfo.issueDependencySearchType}`;
+  }
   const currIssueId = elDropdown.getAttribute('data-issue-id');
   initDropdown(elDropdown, {
     remote: {
-      url: (query) => `${issueSearchUrl}&q=${encodeURIComponent(query)}`,
+      url: (query) => issueSearchUrl.replace('{query}', () => encodeURIComponent(query)),
       // Don't list current issue in the dependency list.
       items: (issues: Issue[]) => issues.filter((issue) => String(issue.id) !== currIssueId).map((issue) => createElementFromHTML(html`
         <div class="item" data-value="${issue.id}">

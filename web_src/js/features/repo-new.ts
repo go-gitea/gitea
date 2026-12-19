@@ -8,6 +8,8 @@ const {appSubUrl} = window.config;
 function initRepoNewTemplateSearch(form: HTMLFormElement) {
   const elSubmitButton = querySingleVisibleElem<HTMLInputElement>(form, '.ui.primary.button')!;
   const elCreateRepoErrorMessage = form.querySelector('#create-repo-error-message')!;
+  const elRepoOwnerDropdown = form.querySelector<HTMLElement>('#repo_owner_dropdown')!;
+  const elRepoTemplateDropdown = form.querySelector<HTMLInputElement>('#repo_template_search')!;
   const inputRepoTemplate = form.querySelector<HTMLInputElement>('#repo_template')!;
   const elTemplateUnits = form.querySelector('#template_units')!;
   const elNonTemplate = form.querySelector('#non_template')!;
@@ -19,8 +21,8 @@ function initRepoNewTemplateSearch(form: HTMLFormElement) {
   inputRepoTemplate.addEventListener('change', checkTemplate);
   checkTemplate();
 
-  const repoOwnerDropdown = initDropdown(form.querySelector('#repo_owner_dropdown')!);
-  initDropdown(form.querySelector('#repo_template_search')!, {
+  const repoOwnerDropdown = initDropdown(elRepoOwnerDropdown);
+  initDropdown(elRepoTemplateDropdown, {
     remote: {
       url: (query) => `${appSubUrl}/repo/search?q=${encodeURIComponent(query)}&template=true&priority_owner_id=${repoOwnerDropdown.input!.value}`,
       items: (data: RepoSearchResponse) => [
@@ -30,10 +32,15 @@ function initRepoNewTemplateSearch(form: HTMLFormElement) {
     },
   });
   const onChangeOwner = function () {
-    const prompt = repoOwnerDropdown.findItem(repoOwnerDropdown.input!.value)?.getAttribute('data-create-repo-disallowed-prompt') ?? '';
-    elCreateRepoErrorMessage.textContent = prompt;
-    toggleElem(elCreateRepoErrorMessage, Boolean(prompt));
-    elSubmitButton.disabled = Boolean(prompt);
+    const elOwnerItem = repoOwnerDropdown.findItem(repoOwnerDropdown.input!.value);
+    hideElem(elCreateRepoErrorMessage);
+    elSubmitButton.disabled = false;
+    if (elOwnerItem) {
+      elCreateRepoErrorMessage.textContent = elOwnerItem.getAttribute('data-create-repo-disallowed-prompt') ?? '';
+      const hasError = Boolean(elCreateRepoErrorMessage.textContent);
+      toggleElem(elCreateRepoErrorMessage, hasError);
+      elSubmitButton.disabled = hasError;
+    }
   };
   repoOwnerDropdown.input!.addEventListener('change', onChangeOwner);
   onChangeOwner();

@@ -19,13 +19,17 @@ export function initRepoSwitcher(el: HTMLElement) {
   initDropdown(el, {
     remote: {
       url: (query) => el.getAttribute('data-query-url')!.replace('{query}', () => encodeURIComponent(query)),
-      items: (data: RepoSearchResponse) => data.data.map(({repository: repo}) => createElementFromHTML(html`
-        <a class="item" href="${repo.html_url}">
-          <span class="tw-w-[16px]">${htmlRaw(repo.full_name === currentFullName ? svg('octicon-check', 16) : '')}</span>
-          <span>${htmlRaw(repoIcon(repo))}</span>
-          <span class="gt-ellipsis">${repo.full_name.split('/')[1]}</span>
-        </a>
-      `)),
+      items: (data: RepoSearchResponse) => data.data.map(({repository: repo}) => {
+        const svgCheck = repo.full_name === currentFullName ? svg('octicon-check', 16) : '';
+        const svgRepoIcon = repoIcon(repo);
+        return createElementFromHTML(html`
+          <a class="item" href="${repo.html_url}">
+            <span class="tw-w-[16px]">${htmlRaw(svgCheck)}</span>
+            <span>${htmlRaw(svgRepoIcon)}</span>
+            <span class="gt-ellipsis">${repo.full_name.split('/')[1]}</span>
+          </a>
+        `);
+      }),
     },
   });
 }

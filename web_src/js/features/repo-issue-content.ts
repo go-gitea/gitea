@@ -90,8 +90,9 @@ function showContentHistoryMenu(issueBaseUrl: string, elCommentItem: Element, co
   `;
 
   elHeaderLeft.querySelector(`.ui.dropdown.content-history-menu`)?.remove(); // remove the old one if exists
-  const elDropdown = createElementFromHTML<HTMLElement>(menuHtml);
-  elHeaderLeft.append(elDropdown);
+  elHeaderLeft.append(createElementFromHTML(menuHtml));
+
+  const elDropdown = elHeaderLeft.querySelector<HTMLElement>('.ui.dropdown.content-history-menu')!;
   initDropdown(elDropdown, {
     remote: {
       url: () => `${issueBaseUrl}/content-history/list?comment_id=${commentId}`,

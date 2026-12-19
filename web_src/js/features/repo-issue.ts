@@ -297,13 +297,14 @@ export function initRepoPullRequestReview() {
 export function initRepoIssueReferenceIssue() {
   const elDropdown = document.querySelector<HTMLElement>('.issue_reference_repository_search');
   if (!elDropdown) return;
+  const form = elDropdown.closest('form')!;
   const dropdown = initDropdown(elDropdown, {
     remote: {
       url: (query) => `${appSubUrl}/repo/search?q=${encodeURIComponent(query)}&limit=20`,
       items: (data: RepoSearchResponse) => data.data.map(({repository}) => createElementFromAttrs('div', {class: 'item', 'data-value': repository.full_name}, repository.full_name)),
     },
   });
-  dropdown.input!.addEventListener('change', () => dropdown.input!.form!.setAttribute('action', `${appSubUrl}/${dropdown.input!.value}/issues/new`));
+  dropdown.input!.addEventListener('change', () => form.setAttribute('action', `${appSubUrl}/${dropdown.input!.value}/issues/new`));
 
   // Reference issue
   addDelegatedEventListener(document, 'click', '.reference-issue', (el, e) => {

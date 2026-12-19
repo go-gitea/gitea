@@ -110,7 +110,9 @@ let xAxisEnd: number | null = null;
 const xAxisMin = shallowRef<number | null>(null);
 const xAxisMax = shallowRef<number | null>(null);
 
-onMounted(fetchGraphData);
+onMounted(() => {
+  fetchGraphData();
+});
 
 function changeType(val: ContributionType) {
   xAxisMin.value = xAxisStart;

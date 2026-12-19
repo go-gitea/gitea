@@ -76,9 +76,9 @@ function initRepoIssueListCheckboxes(issueSelectAll: HTMLInputElement) {
 function initDropdownUserRemoteSearch(el: HTMLElement) {
   let searchUrl = el.getAttribute('data-search-url');
   const actionJumpUrl = el.getAttribute('data-action-jump-url')!;
+  let selectedUsername = el.getAttribute('data-selected-username') || '';
   const elMenu = el.querySelector('.menu')!;
   const elSearchInput = el.querySelector<HTMLInputElement>('.ui.search input')!;
-  let selectedUsername = elSearchInput.defaultValue;
   const elItemFromInput = el.querySelector('.menu > .item-from-input')!;
 
   addDelegatedEventListener(elMenu, 'click', '.item', (item) => {
@@ -110,7 +110,7 @@ function initDropdownUserRemoteSearch(el: HTMLElement) {
   if (!searchUrl.includes('?')) searchUrl += '?';
   initDropdown(el, {
     onHide: syncItemFromInput,
-    onMenuUpdated: syncItemFromInput,
+    onMenuUpdated: () => syncItemFromInput(),
     remote: {
       url: (query) => `${searchUrl}&q=${encodeURIComponent(query)}`,
       items: (resp: IssuePosterResponse) => {
