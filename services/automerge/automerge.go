@@ -69,7 +69,13 @@ func populateRecentAutoMergeItems(ctx context.Context) {
 	}
 }
 
-func ScheduleAutoMerge(ctx context.Context, doer *user_model.User, pull *issues_model.PullRequest, style repo_model.MergeStyle, message string, deleteBranchAfterMerge bool) error {
+func ScheduleAutoMerge(ctx context.Context, doer *user_model.User, pull *issues_model.PullRequest, style repo_model.MergeStyle, expectedHeadCommitID, message string, deleteBranchAfterMerge bool) error {
+	if expectedHeadCommitID != "" {
+		if _, err := pull_service.ResolveHeadCommitID(ctx, pull, expectedHeadCommitID); err != nil {
+			return err
+		}
+	}
+
 	err := db.WithTx(ctx, func(ctx context.Context) error {
 		if err := pull_model.ScheduleAutoMerge(ctx, doer, pull.ID, style, message, deleteBranchAfterMerge); err != nil {
 			return err
