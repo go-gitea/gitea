@@ -15,6 +15,7 @@ var UI = struct {
 	ExplorePagingNum        int
 	SitemapPagingNum        int
 	IssuePagingNum          int
+	IssueCommentPagingNum   int
 	RepoSearchPagingNum     int
 	MembersPagingNum        int
 	FeedMaxCommitNum        int
@@ -87,6 +88,7 @@ var UI = struct {
 	ExplorePagingNum:        20,
 	SitemapPagingNum:        20,
 	IssuePagingNum:          20,
+	IssueCommentPagingNum:   30,
 	RepoSearchPagingNum:     20,
 	MembersPagingNum:        20,
 	FeedMaxCommitNum:        5,

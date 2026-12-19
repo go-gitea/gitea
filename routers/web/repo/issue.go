@@ -39,10 +39,11 @@ import (
 const (
 	tplAttachment templates.TplName = "repo/issue/view_content/attachments"
 
-	tplIssues      templates.TplName = "repo/issue/list"
-	tplIssueNew    templates.TplName = "repo/issue/new"
-	tplIssueChoose templates.TplName = "repo/issue/choose"
-	tplIssueView   templates.TplName = "repo/issue/view"
+	tplIssues            templates.TplName = "repo/issue/list"
+	tplIssueNew          templates.TplName = "repo/issue/new"
+	tplIssueChoose       templates.TplName = "repo/issue/choose"
+	tplIssueView         templates.TplName = "repo/issue/view"
+	tplIssueViewComments templates.TplName = "repo/issue/view_content/comments"
 
 	tplPullMergeBox templates.TplName = "repo/issue/view_content/pull_merge_box"
 	tplReactions    templates.TplName = "shared/reactions"
