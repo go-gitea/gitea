@@ -36,7 +36,7 @@ func NewRule(spec RuleSpec) (Rule, error) {
 		Name: spec.Name,
 	}
 	for _, domain := range spec.Domains {
-		domain = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
+		domain = strings.ToLower(strings.TrimRight(strings.TrimSpace(domain), "."))
 		if domain == "*" {
 			return Rule{}, errors.New("catch all domain is not allowed")
 		}
@@ -50,8 +50,19 @@ func NewRule(spec RuleSpec) (Rule, error) {
 		if strings.HasPrefix(domain, ".") {
 			return Rule{}, fmt.Errorf("domain %q: a leading dot is legacy list syntax and would never match, use a \"*.\" or \"**.\" prefix", domain)
 		}
-		if strings.Contains(domain, "*") && !strings.HasPrefix(domain, "*.") && !strings.HasPrefix(domain, "**.") {
-			return Rule{}, fmt.Errorf("domain %q: a wildcard is only allowed as a \"*.\" or \"**.\" prefix", domain)
+		if strings.Contains(domain, "..") {
+			return Rule{}, fmt.Errorf("domain %q has an empty label, which can never match a resolved host name", domain)
+		}
+		if strings.Contains(domain, "*") {
+			// the only legal wildcards are the "*." and "**." prefixes; a "*"
+			// anywhere else can never match a resolved host name
+			rest, ok := strings.CutPrefix(domain, "**.")
+			if !ok {
+				rest, ok = strings.CutPrefix(domain, "*.")
+			}
+			if !ok || strings.Contains(rest, "*") {
+				return Rule{}, fmt.Errorf("domain %q: a wildcard is only allowed as a \"*.\" or \"**.\" prefix", domain)
+			}
 		}
 		if !validDomainChars(domain) {
 			return Rule{}, fmt.Errorf("domain %q: glob metacharacters, spaces and non-ASCII runes can never match a resolved host name, use punycode for IDN names", domain)

@@ -24,6 +24,12 @@ func TestNewRule(t *testing.T) {
 		assert.Empty(t, rule.Ports, "portless rule: the caller fills the default ports")
 	})
 
+	t.Run("trailing dots normalize", func(t *testing.T) {
+		rule, err := NewRule(RuleSpec{Domains: []string{"example.com.."}})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"example.com"}, rule.Domains)
+	})
+
 	t.Run("cidrs and named range", func(t *testing.T) {
 		rule, err := NewRule(RuleSpec{CIDRs: []string{"10.0.0.0/8", "loopback"}})
 		require.NoError(t, err)
@@ -85,6 +91,11 @@ func TestNewRule(t *testing.T) {
 			{name: "domain with slash", spec: RuleSpec{Domains: []string{"example.com/24"}}},
 			{name: "wildcard mid-domain", spec: RuleSpec{Domains: []string{"ex*ample.com"}}},
 			{name: "wildcard without dot", spec: RuleSpec{Domains: []string{"*example.com"}}},
+			{name: "wildcard after prefix", spec: RuleSpec{Domains: []string{"*.ex*ample.com"}}},
+			{name: "wildcard after double prefix", spec: RuleSpec{Domains: []string{"**.ex*ample.com"}}},
+			{name: "second wildcard label", spec: RuleSpec{Domains: []string{"*.*.com"}}},
+			{name: "empty label after wildcard", spec: RuleSpec{Domains: []string{"*..com"}}},
+			{name: "empty label", spec: RuleSpec{Domains: []string{"example..com"}}},
 			{name: "leading-dot domain", spec: RuleSpec{Domains: []string{".example.com"}}},
 			{name: "glob metacharacter in domain", spec: RuleSpec{Domains: []string{"exa?mple.com"}}},
 			{name: "character class in domain", spec: RuleSpec{Domains: []string{"exa[m]ple.com"}}},
