@@ -192,23 +192,33 @@ func warnEgressProxy(rootCfg ConfigProvider) {
 	LogStartupProblem(1, log.WARN, "egress: outbound requests go through a proxy (%s): targets are prechecked before every hand-off, but the proxy resolves the target name itself, so DNS rebinding between the two resolutions is the proxy's responsibility", strings.Join(sources, ", "))
 }
 
-// warnDeadAllowRules reports allow rules that can never match: in lax mode a
-// DOMAINS-only rule never covers anything (public targets pass anyway,
-// non-public ones need CIDRS or RESOLVE_CIDRS), and CIDRS inside the reserved
-// floor are denied before the allow gate. warned dedupes by rule content, so an
-// inherited rule shared between the default policy and its scopes warns once,
-// while distinct entries of one legacy list (which share a name) each warn
+// warnDeadAllowRules reports allow rules that can never match. A branch without
+// entries is dead; a CIDRS branch lying entirely in the reserved floor is denied
+// before the allow gate; a DOMAINS branch is dead in lax mode without a pin
+// (public targets pass anyway, restricted ones need IP-level coverage) and with
+// a pin lying entirely in the reserved floor (unsatisfiable for the same reason
+// as the CIDRS floor). warned dedupes by rule content, so an inherited rule
+// shared between the default policy and its scopes warns once, while distinct
+// entries of one legacy list (which share a name) each warn
 func warnDeadAllowRules(section string, p EgressPolicy, warned map[string]bool) {
 	for _, rule := range p.Allow {
+		cidrsDead := len(rule.CIDRs) == 0 || policy.AllReserved(rule.CIDRs)
+		domainsDead := len(rule.Domains) == 0 ||
+			(len(rule.ResolveCIDRs) > 0 && policy.AllReserved(rule.ResolveCIDRs)) ||
+			(p.Mode == policy.Lax && len(rule.ResolveCIDRs) == 0)
+		if !cidrsDead || !domainsDead {
+			continue
+		}
 		var dead string
 		switch {
 		case p.Mode == policy.Lax && len(rule.Domains) > 0 && len(rule.CIDRs) == 0 && len(rule.ResolveCIDRs) == 0:
 			dead = "has only DOMAINS and never matches in lax mode, use CIDRS or RESOLVE_CIDRS"
-		case policy.AllReserved(rule.CIDRs):
+		case len(rule.Domains) == 0:
 			dead = "has only reserved-floor CIDRS and never matches"
-		}
-		if dead == "" {
-			continue
+		case len(rule.ResolveCIDRs) > 0:
+			dead = "has only reserved-floor RESOLVE_CIDRS and never matches"
+		default:
+			dead = "never matches in lax mode: a DOMAINS entry alone never allows and the CIDRS lie in the reserved floor"
 		}
 		key := rule.Name + "|" + fmt.Sprint(rule.Domains, rule.CIDRs, rule.ResolveCIDRs, rule.Ports)
 		if warned[key] {

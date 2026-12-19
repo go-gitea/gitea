@@ -590,6 +590,52 @@ func TestLoadEgressLegacyWarnsOnDeadAllowRules(t *testing.T) {
 	assert.Contains(t, problems, "224.0.0.0/4", "the reserved-floor legacy entry warns")
 }
 
+func TestLoadEgressDeadAllowRuleWarningsAreExact(t *testing.T) {
+	t.Run("strict DOMAINS branch keeps a reserved-CIDRS rule alive", func(t *testing.T) {
+		defer test.MockVariableValue(&Egress)()
+		defer test.MockVariableValue(&StartupProblems, nil)()
+		clearProxyEnv(t)
+		cfg, err := NewConfigProviderFromData(`
+[egress]
+MODE = strict
+[egress.allow.mixed]
+DOMAINS = example.com
+CIDRS = 224.0.0.0/4
+`)
+		require.NoError(t, err)
+		loadEgressFrom(cfg)
+		assert.Empty(t, StartupProblems, "in strict mode the DOMAINS branch can still allow, no warning")
+	})
+
+	t.Run("reserved-floor pin never matches in either mode", func(t *testing.T) {
+		defer test.MockVariableValue(&Egress)()
+		defer test.MockVariableValue(&StartupProblems, nil)()
+		clearProxyEnv(t)
+		cfg, err := NewConfigProviderFromData(`
+[egress.allow.pinned]
+DOMAINS = example.com
+RESOLVE_CIDRS = 224.0.0.0/4
+`)
+		require.NoError(t, err)
+		loadEgressFrom(cfg)
+		assert.Contains(t, strings.Join(StartupProblems, "\n"), "reserved-floor RESOLVE_CIDRS", "a pin inside the reserved floor is unsatisfiable, reserved is denied before the gate")
+	})
+
+	t.Run("lax mixed rule is dead on both branches", func(t *testing.T) {
+		defer test.MockVariableValue(&Egress)()
+		defer test.MockVariableValue(&StartupProblems, nil)()
+		clearProxyEnv(t)
+		cfg, err := NewConfigProviderFromData(`
+[egress.allow.mixedlax]
+DOMAINS = example.com
+CIDRS = 224.0.0.0/4
+`)
+		require.NoError(t, err)
+		loadEgressFrom(cfg)
+		assert.Contains(t, strings.Join(StartupProblems, "\n"), "never matches in lax mode", "lax kills the DOMAINS branch and the reserved floor kills the CIDRS branch")
+	})
+}
+
 func TestLoadEgressStrictHostnameOnlyAllowDoesNotWarn(t *testing.T) {
 	defer test.MockVariableValue(&Egress)()
 	defer test.MockVariableValue(&StartupProblems, nil)()
