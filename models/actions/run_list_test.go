@@ -67,6 +67,22 @@ func TestGetRepoRunWorkflowIDs(t *testing.T) {
 	assert.NotContains(t, ids, scopedWorkflowID)
 }
 
+func TestGetLatestWorkflowRuns(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+	require.NoError(t, db.Insert(t.Context(), &ActionRun{
+		ID: 99811, Index: 99811, RepoID: 4, OwnerID: 1, TriggerUserID: 1,
+		WorkflowID: "test.yaml", Ref: "refs/heads/master", WorkflowRepoID: 111, IsScopedRun: true,
+	}))
+
+	runs, err := GetLatestWorkflowRuns(t.Context(), 4, "refs/heads/master")
+	require.NoError(t, err)
+	ids := make([]int64, 0, len(runs))
+	for _, run := range runs {
+		ids = append(ids, run.ID)
+	}
+	assert.Equal(t, []int64{792, 793, 99811}, ids) // 791 is older than 792, 794 is on another branch
+}
+
 func TestGetStatusInfoList(t *testing.T) {
 	statusInfoList := GetStatusInfoList(t.Context(), translation.MockLocale{})
 
