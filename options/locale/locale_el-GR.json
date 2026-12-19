@@ -719,7 +719,6 @@
   "repo.mirror_sync_on_commit": "Συγχρονισμός κατά την ώθηση",
   "repo.mirror_address": "Κλωνοποίηση Από Το URL",
   "repo.mirror_address_desc": "Τοποθετήστε όλα τα απαιτούμενα διαπιστευτήρια στην ενότητα Εξουσιοδότηση.",
-  "repo.mirror_address_protocol_invalid": "Η παρεχόμενη διεύθυνση URL δεν είναι έγκυρη. Μόνο οι τοποθεσίες http(s):// ή git:// μπορούν να χρησιμοποιηθούν για τη δημιουργία ειδώλου.",
   "repo.mirror_lfs_desc": "Ενεργοποίηση αντικατοπτρισμού δεδομένων LFS.",
   "repo.mirror_lfs_endpoint": "Άκρο LFS",
   "repo.mirror_last_synced": "Τελευταίος Συγχρονισμός",
