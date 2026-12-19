@@ -4,7 +4,7 @@
 package terraform
 
 import (
-	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -353,12 +353,13 @@ func UnlockState(ctx *context.Context) {
 	}
 
 	var reqLockInfo *terraform_module.LockInfo
-	body := bufio.NewReader(ctx.Req.Body)
-	if _, err := body.Peek(1); !errors.Is(err, io.EOF) { // terraform force-unlock sends no lock info
-		if reqLockInfo, err = terraform_module.ParseLockInfo(body); err != nil {
-			apiError(ctx, http.StatusBadRequest, err)
-			return
-		}
+	body, err := io.ReadAll(io.LimitReader(ctx.Req.Body, terraform_module.MaxLockInfoSize+1))
+	if err == nil && len(body) > 0 { // terraform force-unlock sends no lock info
+		reqLockInfo, err = terraform_module.ParseLockInfo(bytes.NewReader(body))
+	}
+	if err != nil {
+		apiError(ctx, http.StatusBadRequest, err)
+		return
 	}
 
 	lockKey := getLockKey(ctx)
