@@ -6,36 +6,23 @@ package pages
 
 import (
 	"archive/tar"
+	"bufio"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
-	"math"
-	"os"
 	"path"
-	"path/filepath"
-	"sort"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"gitea.dev/modules/setting"
+
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
-)
-
-const (
-	DefaultMaxCompressedSize int64 = 100 * 1024 * 1024
-	DefaultMaxSiteSize       int64 = 512 * 1024 * 1024
-	DefaultMaxFileSize       int64 = 100 * 1024 * 1024
-	DefaultMaxEntries              = 10_000
-	DefaultMaxPathBytes            = 1024
-	DefaultMaxPathDepth            = 32
-	DefaultMaxSymlinkDepth         = 32
 )
 
 var (
@@ -49,9 +36,13 @@ var (
 	ErrArchiveEntry = errors.New("invalid pages archive entry")
 	// ErrArchiveSymlink reports an unsafe relative symlink.
 	ErrArchiveSymlink = errors.New("invalid pages archive symlink")
-	// ErrArchiveSource reports an unreadable source directory.
-	ErrArchiveSource = errors.New("invalid pages source directory")
 )
+
+// IsArchiveValidationError distinguishes rejected content from storage failures.
+func IsArchiveValidationError(err error) bool {
+	return errors.Is(err, ErrInvalidArchive) || errors.Is(err, ErrArchiveTooLarge) || errors.Is(err, ErrArchivePath) ||
+		errors.Is(err, ErrArchiveEntry) || errors.Is(err, ErrArchiveSymlink)
+}
 
 // Limits contains the resource and path safety bounds for Pages content.
 type Limits struct {
@@ -65,30 +56,18 @@ type Limits struct {
 	MaxSymlinkDepth    int
 }
 
-// DefaultLimits returns the default Pages archive limits.
-func DefaultLimits() Limits {
-	limits, _ := NewLimits(DefaultMaxCompressedSize, DefaultMaxSiteSize, DefaultMaxFileSize, DefaultMaxEntries)
-	return limits
-}
-
-// NewLimits combines configurable content limits with fixed archive safety rules.
-func NewLimits(maxCompressedBytes, maxSiteBytes, maxFileBytes int64, maxEntries int) (Limits, error) {
-	const archiveOverhead = int64(1024 * 1024)
-	if maxCompressedBytes <= 0 || maxCompressedBytes > math.MaxInt64-archiveOverhead ||
-		maxSiteBytes <= 0 || maxFileBytes <= 0 || maxFileBytes > maxSiteBytes || maxEntries <= 0 ||
-		maxSiteBytes > math.MaxInt64-archiveOverhead || int64(maxEntries) > (math.MaxInt64-maxSiteBytes-archiveOverhead)/4096 {
-		return Limits{}, errors.New("invalid Pages archive limits")
-	}
+// ConfiguredLimits includes space for TAR headers and padding in addition to file data.
+func ConfiguredLimits() Limits {
 	return Limits{
-		MaxCompressedBytes: maxCompressedBytes,
-		MaxTarBytes:        maxSiteBytes + int64(maxEntries)*4096 + archiveOverhead,
-		MaxSiteBytes:       maxSiteBytes,
-		MaxFileBytes:       maxFileBytes,
-		MaxEntries:         maxEntries,
-		MaxPathBytes:       DefaultMaxPathBytes,
-		MaxPathDepth:       DefaultMaxPathDepth,
-		MaxSymlinkDepth:    DefaultMaxSymlinkDepth,
-	}, nil
+		MaxCompressedBytes: setting.Pages.MaxTarGzSize,
+		MaxTarBytes:        setting.Pages.MaxSiteSize + int64(setting.Pages.MaxEntries)*4096 + 1024*1024,
+		MaxSiteBytes:       setting.Pages.MaxSiteSize,
+		MaxFileBytes:       setting.Pages.MaxFileSize,
+		MaxEntries:         setting.Pages.MaxEntries,
+		MaxPathBytes:       1024,
+		MaxPathDepth:       32,
+		MaxSymlinkDepth:    32,
+	}
 }
 
 func (l Limits) valid() bool {
@@ -96,36 +75,37 @@ func (l Limits) valid() bool {
 		l.MaxEntries > 0 && l.MaxPathBytes > 0 && l.MaxPathDepth > 0 && l.MaxSymlinkDepth > 0
 }
 
-type archiveError struct{ kind, err error }
-
-func (e *archiveError) Error() string { return fmt.Sprintf("%s: %v", e.kind, e.err) }
-func (e *archiveError) Unwrap() error { return e.kind }
-func archiveErrorf(kind error, format string, args ...any) error {
-	return &archiveError{kind: kind, err: fmt.Errorf(format, args...)}
+func archiveReadError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(err, ErrArchiveTooLarge) {
+		return ErrArchiveTooLarge
+	}
+	return fmt.Errorf("%w: %w", ErrInvalidArchive, err)
 }
 
 // ValidateArchive checks one complete gzip stream containing one TAR archive and returns its lowercase SHA-256 digest.
 func ValidateArchive(ctx context.Context, r io.Reader, limits Limits) (string, error) {
 	if !limits.valid() || r == nil {
-		return "", archiveErrorf(ErrInvalidArchive, "invalid limits or reader")
+		return "", fmt.Errorf("%w: invalid limits or reader", ErrInvalidArchive)
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	hashReader := &hashLimitReader{ctx: ctx, r: r, hash: sha256.New(), limit: limits.MaxCompressedBytes}
-	gz, err := gzip.NewReader(hashReader)
+	digest := sha256.New()
+	compressed := bufio.NewReader(&boundedReader{ctx: ctx, r: io.TeeReader(r, digest), remaining: limits.MaxCompressedBytes})
+	gz, err := gzip.NewReader(compressed)
 	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return "", ctxErr
-		}
-		return "", archiveErrorf(ErrInvalidArchive, "gzip header: %w", err)
+		return "", archiveReadError(ctx, fmt.Errorf("gzip header: %w", err))
 	}
 	defer gz.Close()
 	gz.Multistream(false)
-	tarBody := &boundedReader{ctx: ctx, r: gz, limit: limits.MaxTarBytes + 1}
+	tarBody := &boundedReader{ctx: ctx, r: gz, remaining: limits.MaxTarBytes}
 	tr := tar.NewReader(tarBody)
 	entries := make(map[string]archiveEntry)
 	folded := make(map[string]string)
+	fold := cases.Fold()
 	var siteBytes int64
 	hasRegularFile := false
 	count := 0
@@ -138,17 +118,11 @@ func ValidateArchive(ctx context.Context, r io.Reader, limits Limits) (string, e
 			break
 		}
 		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return "", ctxErr
-			}
-			if errors.Is(err, errReaderLimit) {
-				return "", archiveErrorf(ErrArchiveTooLarge, "TAR data exceeds %d bytes", limits.MaxTarBytes)
-			}
-			return "", archiveErrorf(ErrInvalidArchive, "TAR: %w", err)
+			return "", archiveReadError(ctx, fmt.Errorf("TAR: %w", err))
 		}
 		count++
 		if count > limits.MaxEntries {
-			return "", archiveErrorf(ErrArchiveTooLarge, "more than %d entries", limits.MaxEntries)
+			return "", fmt.Errorf("%w: more than %d entries", ErrArchiveTooLarge, limits.MaxEntries)
 		}
 		name, ignored, err := normalizePath(hdr.Name, limits)
 		if err != nil {
@@ -156,22 +130,19 @@ func ValidateArchive(ctx context.Context, r io.Reader, limits Limits) (string, e
 		}
 		if ignored {
 			if _, err := io.Copy(io.Discard, tr); err != nil {
-				if ctxErr := ctx.Err(); ctxErr != nil {
-					return "", ctxErr
-				}
-				return "", archiveErrorf(ErrInvalidArchive, "root entry: %w", err)
+				return "", archiveReadError(ctx, fmt.Errorf("root entry: %w", err))
 			}
 			continue
 		}
 		if strings.HasSuffix(hdr.Name, "/") && hdr.Typeflag != tar.TypeDir {
-			return "", archiveErrorf(ErrArchiveEntry, "non-directory %q has a trailing slash", name)
+			return "", fmt.Errorf("%w: non-directory %q has a trailing slash", ErrArchiveEntry, name)
 		}
-		if reservedPath(name) {
-			return "", archiveErrorf(ErrArchivePath, "reserved platform path %q", name)
+		if name == ".gitea-pages-probe" || strings.HasPrefix(name, ".gitea-pages-probe/") {
+			return "", fmt.Errorf("%w: reserved platform path %q", ErrArchivePath, name)
 		}
-		key := canonicalPathKey(name)
+		key := fold.String(norm.NFC.String(name))
 		if old, ok := folded[key]; ok {
-			return "", archiveErrorf(ErrArchivePath, "path %q conflicts with %q", name, old)
+			return "", fmt.Errorf("%w: path %q conflicts with %q", ErrArchivePath, name, old)
 		}
 		folded[key] = name
 		kind := entryRegular
@@ -179,41 +150,32 @@ func ValidateArchive(ctx context.Context, r io.Reader, limits Limits) (string, e
 		case tar.TypeReg:
 			hasRegularFile = true
 			if hdr.Size < 0 || hdr.Size > limits.MaxFileBytes || siteBytes > limits.MaxSiteBytes-hdr.Size {
-				return "", archiveErrorf(ErrArchiveTooLarge, "file %q exceeds content limits", name)
+				return "", fmt.Errorf("%w: file %q exceeds content limits", ErrArchiveTooLarge, name)
 			}
 			siteBytes += hdr.Size
 		case tar.TypeDir:
 			kind = entryDirectory
 			if hdr.Size != 0 {
-				return "", archiveErrorf(ErrArchiveEntry, "directory %q has data", name)
+				return "", fmt.Errorf("%w: directory %q has data", ErrArchiveEntry, name)
 			}
 		case tar.TypeSymlink:
 			kind = entrySymlink
 			if hdr.Size != 0 {
-				return "", archiveErrorf(ErrArchiveEntry, "symlink %q has data", name)
+				return "", fmt.Errorf("%w: symlink %q has data", ErrArchiveEntry, name)
 			}
 			if err := validateLinkTarget(hdr.Linkname, name, limits); err != nil {
 				return "", err
 			}
 		default:
-			return "", archiveErrorf(ErrArchiveEntry, "unsupported TAR type %d at %q", hdr.Typeflag, name)
-		}
-		if _, ok := entries[name]; ok {
-			return "", archiveErrorf(ErrArchiveEntry, "duplicate path %q", name)
+			return "", fmt.Errorf("%w: unsupported TAR type %d at %q", ErrArchiveEntry, hdr.Typeflag, name)
 		}
 		entries[name] = archiveEntry{kind: kind, target: hdr.Linkname}
 		if _, err := io.Copy(io.Discard, tr); err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return "", ctxErr
-			}
-			if errors.Is(err, errReaderLimit) {
-				return "", archiveErrorf(ErrArchiveTooLarge, "TAR data exceeds %d bytes", limits.MaxTarBytes)
-			}
-			return "", archiveErrorf(ErrInvalidArchive, "TAR entry %q: %w", name, err)
+			return "", archiveReadError(ctx, fmt.Errorf("TAR entry %q: %w", name, err))
 		}
 	}
 	if !hasRegularFile {
-		return "", archiveErrorf(ErrArchiveEntry, "archive has no website files")
+		return "", fmt.Errorf("%w: archive has no website files", ErrArchiveEntry)
 	}
 	if err := validateParentsAndLinks(entries, limits); err != nil {
 		return "", err
@@ -223,37 +185,22 @@ func ValidateArchive(ctx context.Context, r io.Reader, limits Limits) (string, e
 		n, readErr := tarBody.Read(tail[:])
 		for _, b := range tail[:n] {
 			if b != 0 {
-				return "", archiveErrorf(ErrInvalidArchive, "non-zero data after TAR end")
+				return "", fmt.Errorf("%w: non-zero data after TAR end", ErrInvalidArchive)
 			}
 		}
 		if readErr == io.EOF {
 			break
 		}
 		if readErr != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return "", ctxErr
-			}
-			return "", archiveErrorf(ErrInvalidArchive, "gzip body: %w", readErr)
+			return "", archiveReadError(ctx, fmt.Errorf("gzip body: %w", readErr))
 		}
 	}
-	if tarBody.n > limits.MaxTarBytes {
-		return "", archiveErrorf(ErrArchiveTooLarge, "TAR data exceeds %d bytes", limits.MaxTarBytes)
+	if _, err := compressed.ReadByte(); err == nil {
+		return "", fmt.Errorf("%w: data after gzip stream", ErrInvalidArchive)
+	} else if !errors.Is(err, io.EOF) {
+		return "", archiveReadError(ctx, fmt.Errorf("reading after gzip stream: %w", err))
 	}
-	if hashReader.n > limits.MaxCompressedBytes {
-		return "", archiveErrorf(ErrArchiveTooLarge, "compressed data exceeds %d bytes", limits.MaxCompressedBytes)
-	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	var extra [1]byte
-	n, extraErr := hashReader.r.Read(extra[:])
-	if n != 0 || extraErr == nil {
-		return "", archiveErrorf(ErrInvalidArchive, "data after gzip stream")
-	}
-	if !errors.Is(extraErr, io.EOF) {
-		return "", archiveErrorf(ErrInvalidArchive, "reading after gzip stream: %w", extraErr)
-	}
-	return hex.EncodeToString(hashReader.hash.Sum(nil)), nil
+	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
 type entryKind uint8
@@ -269,20 +216,12 @@ type archiveEntry struct {
 	target string
 }
 
-func reservedPath(name string) bool {
-	return name == ".gitea-pages-probe" || strings.HasPrefix(name, ".gitea-pages-probe/")
-}
-
-func canonicalPathKey(name string) string {
-	return cases.Fold().String(norm.NFC.String(name))
-}
-
 func normalizePath(raw string, limits Limits) (string, bool, error) {
 	if raw == "" {
-		return "", false, archiveErrorf(ErrArchivePath, "empty path")
+		return "", false, fmt.Errorf("%w: empty path", ErrArchivePath)
 	}
-	if !utf8.ValidString(raw) || strings.ContainsRune(raw, '\x00') || strings.ContainsRune(raw, '\\') || len(raw) > limits.MaxPathBytes || strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || windowsVolume(raw) {
-		return "", false, archiveErrorf(ErrArchivePath, "path %q is not a relative POSIX path", raw)
+	if !utf8.ValidString(raw) || strings.ContainsRune(raw, '\x00') || strings.ContainsRune(raw, '\\') || len(raw) > limits.MaxPathBytes || strings.HasPrefix(raw, "/") || windowsVolume(raw) {
+		return "", false, fmt.Errorf("%w: path %q is not a relative POSIX path", ErrArchivePath, raw)
 	}
 	trimmed := strings.TrimRight(raw, "/")
 	if trimmed == "" || trimmed == "." {
@@ -297,17 +236,13 @@ func normalizePath(raw string, limits Limits) (string, bool, error) {
 	}
 	for _, part := range parts {
 		if part == "" || part == "." || part == ".." || hasControl(part) {
-			return "", false, archiveErrorf(ErrArchivePath, "invalid component in %q", raw)
+			return "", false, fmt.Errorf("%w: invalid component in %q", ErrArchivePath, raw)
 		}
 	}
 	if len(parts) > limits.MaxPathDepth {
-		return "", false, archiveErrorf(ErrArchivePath, "path %q is too deep", raw)
+		return "", false, fmt.Errorf("%w: path %q is too deep", ErrArchivePath, raw)
 	}
-	name := strings.Join(parts, "/")
-	if len(name) > limits.MaxPathBytes {
-		return "", false, archiveErrorf(ErrArchivePath, "path %q is too long", raw)
-	}
-	return name, false, nil
+	return strings.Join(parts, "/"), false, nil
 }
 
 func windowsVolume(s string) bool {
@@ -324,18 +259,17 @@ func hasControl(s string) bool {
 }
 
 func validateLinkTarget(target, name string, limits Limits) error {
-	if !utf8.ValidString(target) || target == "" || len(target) > limits.MaxPathBytes || strings.ContainsRune(target, '\x00') || strings.ContainsRune(target, '\\') || hasControl(target) || strings.HasPrefix(target, "/") || strings.HasPrefix(target, "//") || windowsVolume(target) {
-		return archiveErrorf(ErrArchiveSymlink, "invalid target %q for %q", target, name)
+	if !utf8.ValidString(target) || target == "" || len(target) > limits.MaxPathBytes || strings.ContainsRune(target, '\x00') || strings.ContainsRune(target, '\\') || hasControl(target) || strings.HasPrefix(target, "/") || windowsVolume(target) {
+		return fmt.Errorf("%w: invalid target %q for %q", ErrArchiveSymlink, target, name)
 	}
 	return nil
 }
 
 func validateParentsAndLinks(entries map[string]archiveEntry, limits Limits) error {
 	for name, entry := range entries {
-		parts := strings.Split(name, "/")
-		for i := 1; i < len(parts); i++ {
-			if p, ok := entries[strings.Join(parts[:i], "/")]; ok && p.kind != entryDirectory {
-				return archiveErrorf(ErrArchiveEntry, "path %q has non-directory parent", name)
+		for i := strings.LastIndexByte(name, '/'); i >= 0; i = strings.LastIndexByte(name[:i], '/') {
+			if p, ok := entries[name[:i]]; ok && p.kind != entryDirectory {
+				return fmt.Errorf("%w: path %q has non-directory parent", ErrArchiveEntry, name)
 			}
 		}
 		if entry.kind == entrySymlink {
@@ -365,7 +299,7 @@ func resolveLink(name string, entries map[string]archiveEntry, limits Limits) er
 			continue
 		case "..":
 			if len(resolved) == 0 {
-				return archiveErrorf(ErrArchiveSymlink, "symlink %q leaves root", name)
+				return fmt.Errorf("%w: symlink %q leaves root", ErrArchiveSymlink, name)
 			}
 			resolved = resolved[:len(resolved)-1]
 			continue
@@ -373,7 +307,7 @@ func resolveLink(name string, entries map[string]archiveEntry, limits Limits) er
 			resolved = append(resolved, part)
 		}
 		if len(resolved) > limits.MaxPathDepth {
-			return archiveErrorf(ErrArchiveSymlink, "symlink %q is too deep", name)
+			return fmt.Errorf("%w: symlink %q is too deep", ErrArchiveSymlink, name)
 		}
 		current := strings.Join(resolved, "/")
 		entry, ok := entries[current]
@@ -381,14 +315,14 @@ func resolveLink(name string, entries map[string]archiveEntry, limits Limits) er
 			continue
 		}
 		if entry.kind == entryRegular && len(pending) > 0 {
-			return archiveErrorf(ErrArchiveSymlink, "symlink %q enters a file", name)
+			return fmt.Errorf("%w: symlink %q enters a file", ErrArchiveSymlink, name)
 		}
 		if entry.kind != entrySymlink {
 			continue
 		}
 		depth++
 		if depth > limits.MaxSymlinkDepth || seen[current] {
-			return archiveErrorf(ErrArchiveSymlink, "symlink %q loops or exceeds depth", name)
+			return fmt.Errorf("%w: symlink %q loops or exceeds depth", ErrArchiveSymlink, name)
 		}
 		seen[current] = true
 		resolved = resolved[:len(resolved)-1]
@@ -397,248 +331,88 @@ func resolveLink(name string, entries map[string]archiveEntry, limits Limits) er
 	return nil
 }
 
-type hashLimitReader struct {
-	ctx      context.Context
-	r        io.Reader
-	hash     hash.Hash
-	limit, n int64
-}
-
-func (r *hashLimitReader) Read(p []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	if r.n >= r.limit {
-		return 0, errReaderLimit
-	}
-	if int64(len(p)) > r.limit-r.n {
-		p = p[:r.limit-r.n]
-	}
-	n, err := r.r.Read(p)
-	if n > 0 {
-		r.n += int64(n)
-		_, _ = r.hash.Write(p[:n])
-	}
-	return n, err
-}
-
-func (r *hashLimitReader) ReadByte() (byte, error) {
-	var b [1]byte
-	n, err := r.Read(b[:])
-	if n == 1 {
-		return b[0], nil
-	}
-	return 0, err
-}
-
-var errReaderLimit = errors.New("reader limit reached")
-
 type boundedReader struct {
-	ctx      context.Context
-	r        io.Reader
-	limit, n int64
+	ctx       context.Context
+	r         io.Reader
+	remaining int64
 }
 
 func (r *boundedReader) Read(p []byte) (int, error) {
 	if err := r.ctx.Err(); err != nil {
 		return 0, err
 	}
-	if r.n >= r.limit {
-		return 0, errReaderLimit
-	}
-	if int64(len(p)) > r.limit-r.n {
-		p = p[:r.limit-r.n]
+	if int64(len(p)) > r.remaining {
+		p = p[:r.remaining+1] // distinguish an exact fit from truncated input
 	}
 	n, err := r.r.Read(p)
-	r.n += int64(n)
+	if int64(n) > r.remaining {
+		return 0, ErrArchiveTooLarge
+	}
+	r.remaining -= int64(n)
 	return n, err
 }
 
-// PackDirectory writes a deterministic TAR.GZ from a local website directory.
-// Callers should run Validate on the completed temporary file before storage.
-func PackDirectory(ctx context.Context, root string, dst io.Writer, limits Limits) error {
-	if !limits.valid() {
-		return archiveErrorf(ErrArchiveSource, "invalid limits")
+// WriteGitArchive makes the selected directory the site root. Only content and
+// paths contribute to the output, not the commit ID, timestamps or file owners.
+func WriteGitArchive(ctx context.Context, dst io.Writer, src io.Reader, directory string, limits Limits) error {
+	prefix := ""
+	if directory != "" && directory != "." {
+		prefix = directory + "/"
 	}
-	info, err := os.Stat(root)
-	if err != nil || !info.IsDir() {
-		return archiveErrorf(ErrArchiveSource, "source root is not a directory")
-	}
-	type sourceEntry struct {
-		name, full, link string
-		info             os.FileInfo
-	}
-	var source []sourceEntry
-	var siteBytes int64
-	hasRegularFile := false
-	folded := make(map[string]string)
-	err = filepath.Walk(root, func(full string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if full == root {
-			return nil
-		}
-		rel, err := filepath.Rel(root, full)
-		if err != nil {
-			return err
-		}
-		name, ignored, err := normalizePath(filepath.ToSlash(rel), limits)
-		if err != nil {
-			return err
-		}
-		if ignored || reservedPath(name) {
-			return archiveErrorf(ErrArchivePath, "reserved source path %q", rel)
-		}
-		item := sourceEntry{name: name, full: full, info: info}
-		if info.Mode()&os.ModeSymlink != 0 {
-			item.link, err = os.Readlink(full)
-			if err != nil {
-				return err
-			}
-			if err := validateLinkTarget(filepath.ToSlash(item.link), name, limits); err != nil {
-				return err
-			}
-		} else if !info.IsDir() && !info.Mode().IsRegular() {
-			return archiveErrorf(ErrArchiveEntry, "unsupported source entry %q", name)
-		}
-		key := canonicalPathKey(name)
-		if previous, exists := folded[key]; exists {
-			return archiveErrorf(ErrArchivePath, "path %q conflicts with %q", name, previous)
-		}
-		folded[key] = name
-		if info.Mode().IsRegular() {
-			hasRegularFile = true
-			if info.Size() < 0 || info.Size() > limits.MaxFileBytes || siteBytes > limits.MaxSiteBytes-info.Size() {
-				return archiveErrorf(ErrArchiveTooLarge, "file %q exceeds content limits", name)
-			}
-			siteBytes += info.Size()
-		}
-		source = append(source, item)
-		if len(source) > limits.MaxEntries {
-			return archiveErrorf(ErrArchiveTooLarge, "more than %d entries", limits.MaxEntries)
-		}
-		return nil
-	})
-	if err != nil {
-		return archiveErrorf(ErrArchiveSource, "%w", err)
-	}
-	sort.Slice(source, func(i, j int) bool { return source[i].name < source[j].name })
-	entries := make(map[string]archiveEntry, len(source))
-	for _, item := range source {
-		kind := entryRegular
-		if item.info.IsDir() {
-			kind = entryDirectory
-		} else if item.info.Mode()&os.ModeSymlink != 0 {
-			kind = entrySymlink
-		}
-		if _, ok := entries[item.name]; ok {
-			return archiveErrorf(ErrArchivePath, "duplicate source path %q", item.name)
-		}
-		entries[item.name] = archiveEntry{kind: kind, target: item.link}
-	}
-	if !hasRegularFile {
-		return archiveErrorf(ErrArchiveSource, "source directory is empty")
-	}
-	if err := validateParentsAndLinks(entries, limits); err != nil {
-		return err
-	}
-	limitedDst := &writeLimit{w: dst, limit: limits.MaxCompressedBytes}
-	gz, err := gzip.NewWriterLevel(limitedDst, 6)
-	if err != nil {
-		return err
-	}
+	input := &boundedReader{ctx: ctx, r: src, remaining: limits.MaxTarBytes}
+	tr := tar.NewReader(input)
+	gz := gzip.NewWriter(dst)
 	tw := tar.NewWriter(gz)
-	for _, item := range source {
-		if err := ctx.Err(); err != nil {
-			_ = tw.Close()
-			_ = gz.Close()
+	buf := make([]byte, 32*1024)
+	var count int
+	var size int64
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
 			return err
 		}
-		hdr := &tar.Header{Name: item.name, ModTime: time.Time{}, Uid: 0, Gid: 0, Uname: "", Gname: "", Format: tar.FormatPAX}
-		switch {
-		case item.info.IsDir():
-			hdr.Typeflag, hdr.Mode = tar.TypeDir, 0o755
-		case item.info.Mode()&os.ModeSymlink != 0:
-			hdr.Typeflag, hdr.Mode, hdr.Linkname = tar.TypeSymlink, 0o644, filepath.ToSlash(item.link)
-		case item.info.Mode().IsRegular():
-			hdr.Typeflag, hdr.Mode, hdr.Size = tar.TypeReg, 0o644, item.info.Size()
-			if hdr.Size > limits.MaxFileBytes {
-				_ = tw.Close()
-				_ = gz.Close()
-				return archiveErrorf(ErrArchiveTooLarge, "file %q exceeds limit", item.name)
-			}
+		if h.Typeflag == tar.TypeXGlobalHeader {
+			continue
+		}
+		name := strings.TrimSuffix(h.Name, "/")
+		if h.Typeflag == tar.TypeDir && strings.HasPrefix(prefix, name+"/") {
+			continue // git archive includes the ancestors of the selected directory
+		}
+		name, found := strings.CutPrefix(name, prefix)
+		if !found || name == "" {
+			return ErrArchivePath
+		}
+		count++
+		if count > limits.MaxEntries || h.Size > limits.MaxFileBytes || size > limits.MaxSiteBytes-h.Size {
+			return ErrArchiveTooLarge
+		}
+		size += h.Size
+		header := &tar.Header{Name: name, Typeflag: h.Typeflag, Mode: 0o644, Format: tar.FormatPAX}
+		switch h.Typeflag {
+		case tar.TypeReg:
+			header.Size = h.Size
+		case tar.TypeDir:
+			header.Mode = 0o755
+		case tar.TypeSymlink:
+			header.Linkname = h.Linkname
 		default:
-			_ = tw.Close()
-			_ = gz.Close()
-			return archiveErrorf(ErrArchiveEntry, "unsupported source entry %q", item.name)
+			return fmt.Errorf("%w: unsupported Git archive type %d at %q", ErrArchiveEntry, h.Typeflag, name)
 		}
-		if err := tw.WriteHeader(hdr); err != nil {
-			_ = gz.Close()
+		if err := tw.WriteHeader(header); err != nil {
 			return err
 		}
-		if hdr.Typeflag == tar.TypeReg {
-			f, err := os.Open(item.full)
-			if err != nil {
-				_ = tw.Close()
-				_ = gz.Close()
+		if header.Size > 0 {
+			if _, err := io.CopyBuffer(tw, tr, buf); err != nil {
 				return err
 			}
-			_, copyErr := io.CopyN(tw, f, hdr.Size)
-			closeErr := f.Close()
-			if copyErr != nil {
-				_ = tw.Close()
-				_ = gz.Close()
-				return copyErr
-			}
-			if closeErr != nil {
-				_ = tw.Close()
-				_ = gz.Close()
-				return closeErr
-			}
 		}
 	}
-	if err := tw.Close(); err != nil {
-		_ = gz.Close()
-		if errors.Is(err, errWriterLimit) {
-			return archiveErrorf(ErrArchiveTooLarge, "compressed data exceeds %d bytes", limits.MaxCompressedBytes)
-		}
+	// Drain Git's block padding before waiting for the command to exit.
+	if _, err := io.Copy(io.Discard, input); err != nil {
 		return err
 	}
-	if err := gz.Close(); err != nil {
-		if errors.Is(err, errWriterLimit) {
-			return archiveErrorf(ErrArchiveTooLarge, "compressed data exceeds %d bytes", limits.MaxCompressedBytes)
-		}
-		return err
-	}
-	return nil
-}
-
-var errWriterLimit = errors.New("writer limit reached")
-
-type writeLimit struct {
-	w     io.Writer
-	limit int64
-	n     int64
-}
-
-func (w *writeLimit) Write(p []byte) (int, error) {
-	if w.n >= w.limit {
-		return 0, errWriterLimit
-	}
-	if int64(len(p)) > w.limit-w.n {
-		p = p[:w.limit-w.n]
-	}
-	n, err := w.w.Write(p)
-	w.n += int64(n)
-	if err == nil && n < len(p) {
-		return n, io.ErrShortWrite
-	}
-	if err != nil {
-		return n, err
-	}
-	return n, nil
+	return errors.Join(tw.Close(), gz.Close())
 }

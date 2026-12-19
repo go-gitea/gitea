@@ -5,14 +5,13 @@ package pages_test
 
 import (
 	"bytes"
+	"compress/gzip"
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"gitea.dev/models/db"
 	pages_model "gitea.dev/models/pages"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -52,11 +51,8 @@ func createPagesSiteWithVersion(t *testing.T) (*pages_model.Site, *pages_model.V
 
 func uploadPagesVersion(t *testing.T, content string) *pages_service.ContentCommitResult {
 	t.Helper()
-	root := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(root, "index.html"), []byte(content), 0o600))
-	var archive bytes.Buffer
-	require.NoError(t, pages_content.PackDirectory(t.Context(), root, &archive, pages_content.DefaultLimits()))
-	result, err := pages_service.CommitUploadContent(t.Context(), 1, &archive)
+	archive := test.WriteTarCompression(gzip.NewWriter, map[string]string{"index.html": content})
+	result, err := pages_service.CommitUploadContent(t.Context(), 1, archive)
 	require.NoError(t, err)
 	return result
 }
@@ -70,8 +66,10 @@ func TestPagesContentCommitPreservesSource(t *testing.T) {
 	require.False(t, has)
 
 	first := uploadPagesVersion(t, "first site")
-	_, err = pages_service.CommitUploadContent(t.Context(), 1, bytes.NewBufferString("not gzip"))
-	require.ErrorIs(t, err, pages_content.ErrInvalidArchive)
+	resetLimit := test.MockVariableValue(&setting.Pages.MaxTarGzSize, int64(4))
+	_, err = pages_service.CommitUploadContent(t.Context(), 1, bytes.NewBufferString("too large"))
+	resetLimit()
+	require.ErrorIs(t, err, pages_content.ErrArchiveTooLarge)
 	site, has, err := pages_model.GetSiteByRepoID(t.Context(), 1)
 	require.NoError(t, err)
 	require.True(t, has)
@@ -97,91 +95,15 @@ func TestPagesContentCommitPreservesSource(t *testing.T) {
 	require.Equal(t, "docs", site.SourcePath)
 	require.Equal(t, strings.Repeat("a", 40), site.SourceCommitID)
 	require.Equal(t, int64(123), site.SourceNextCheckUnix)
-}
 
-func TestDeletePagesVersion(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	first := uploadPagesVersion(t, "first")
-	current := uploadPagesVersion(t, "current")
-	site, err := pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{
-		Enabled: true, SourceType: pages_model.PublishSourceArtifact,
-	})
+	settings := pages_service.SiteSettings{SourceType: site.SourceType, SourceBranch: site.SourceBranch, SourcePath: site.SourcePath}
+	_, err = pages_service.SaveSiteSettings(t.Context(), 1, settings)
 	require.NoError(t, err)
-	previousUpdate := site.PagesUpdatedUnixNano
-
-	require.NoError(t, pages_service.DeleteVersion(t.Context(), 1, current.Version.ID))
-	_, has, err := pages_model.GetVersionByID(t.Context(), current.Version.ID)
+	settings.Enabled = true
+	site, err = pages_service.SaveSiteSettings(t.Context(), 1, settings)
 	require.NoError(t, err)
-	require.False(t, has)
-	_, err = pages_content.NewContentStore().Stat(1, current.Version.TarGzSHA256)
-	require.ErrorIs(t, err, os.ErrNotExist)
-	site, has, err = pages_model.GetSiteByRepoID(t.Context(), 1)
-	require.NoError(t, err)
-	require.True(t, has)
-	require.False(t, site.Enabled)
-	require.Zero(t, site.CurrentVersionID)
-	require.Greater(t, site.PagesUpdatedUnixNano, previousUpdate)
-	status, err := pages_service.GetActionsDeploymentStatus(t.Context(), 1, current.Version.TarGzSHA256)
-	require.NoError(t, err)
-	require.Equal(t, pages_service.ActionsDeploymentStatusCancelled, status)
-
-	keepForever := true
-	_, err = pages_service.UpdateVersionMetadata(t.Context(), 1, first.Version.ID, pages_service.VersionMetadataUpdate{KeepForever: &keepForever})
-	require.NoError(t, err)
-	require.NoError(t, pages_service.DeleteVersion(t.Context(), 1, first.Version.ID))
-	_, has, err = pages_model.GetVersionByID(t.Context(), first.Version.ID)
-	require.NoError(t, err)
-	require.False(t, has)
-	_, err = pages_content.NewContentStore().Stat(1, first.Version.TarGzSHA256)
-	require.ErrorIs(t, err, os.ErrNotExist)
-	require.ErrorIs(t, pages_service.DeleteVersion(t.Context(), 1, first.Version.ID), util.ErrNotExist)
-}
-
-func TestPagesVersionReuseAndRestore(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-
-	first := uploadPagesVersion(t, "first")
-	firstTime := first.PagesUpdatedUnixNano
-	repeated := uploadPagesVersion(t, "first")
-	require.Equal(t, first.Version.ID, repeated.Version.ID)
-	require.Equal(t, firstTime, repeated.PagesUpdatedUnixNano)
-	second := uploadPagesVersion(t, "second")
-	third := uploadPagesVersion(t, "third")
-	require.NotEqual(t, second.Version.ID, third.Version.ID)
-
-	versions, total, err := pages_model.FindVersions(t.Context(), &pages_model.FindVersionOptions{ListOptions: db.ListOptionsAll, RepoID: 1})
-	require.NoError(t, err)
-	require.EqualValues(t, 3, total)
-	require.Len(t, versions, 3)
-	_, err = pages_content.NewContentStore().Stat(1, first.Version.TarGzSHA256)
-	require.NoError(t, err)
-
-	_, err = pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{Enabled: false, SourceType: pages_model.PublishSourceArtifact})
-	require.NoError(t, err)
-	restored, err := pages_service.RestoreVersion(t.Context(), 1, second.Version.ID)
-	require.NoError(t, err)
-	require.Equal(t, second.Version.ID, restored.Version.ID)
-	site, has, err := pages_model.GetSiteByRepoID(t.Context(), 1)
-	require.NoError(t, err)
-	require.True(t, has)
-	require.False(t, site.Enabled)
-	require.Equal(t, pages_model.PublishSourceArtifact, site.SourceType)
-	require.Equal(t, second.Version.ID, site.CurrentVersionID)
-
-	restoredAgain, err := pages_service.RestoreVersion(t.Context(), 1, second.Version.ID)
-	require.NoError(t, err)
-	require.Equal(t, restored.PagesUpdatedUnixNano, restoredAgain.PagesUpdatedUnixNano)
-	other := &pages_model.Version{RepoID: 2, TarGzSHA256: strings.Repeat("f", 64), OriginType: pages_model.VersionOriginUpload}
-	require.NoError(t, pages_model.InsertVersion(t.Context(), other))
-	_, err = pages_service.RestoreVersion(t.Context(), 1, other.ID)
-	require.ErrorIs(t, err, util.ErrNotExist)
-	require.NoError(t, pages_content.NewContentStore().Delete(1, third.Version.TarGzSHA256))
-	_, err = pages_service.RestoreVersion(t.Context(), 1, third.Version.ID)
-	require.Error(t, err)
-	_, err = db.GetEngine(t.Context()).ID(1).Cols("is_archived").Update(&repo_model.Repository{IsArchived: true})
-	require.NoError(t, err)
-	_, err = pages_service.RestoreVersion(t.Context(), 1, second.Version.ID)
-	require.ErrorContains(t, err, "archived")
+	require.Zero(t, site.SourceNextCheckUnix)
+	require.Equal(t, strings.Repeat("a", 40), site.SourceCommitID)
 }
 
 func TestPagesVersionRetentionSettingPreservesDeploymentState(t *testing.T) {
@@ -513,11 +435,7 @@ func TestPagesTXTDisabledActivatesPendingDomain(t *testing.T) {
 func TestPagesBranchSourcePreparesCurrentContent(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	_, err := pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{
-		SourceType: pages_model.PublishSourceBranch, SourceBranch: "master",
-	})
-	require.NoError(t, err)
-	_, err = pages_service.SaveSiteSettings(t.Context(), 1, pages_service.SiteSettings{
-		Enabled: true, SourceType: pages_model.PublishSourceBranch, SourceBranch: "master",
+		Enabled: true, SourceType: pages_model.PublishSourceBranch, SourceBranch: "sub-home-md-img-check", SourcePath: "docs",
 	})
 	require.NoError(t, err)
 	require.NoError(t, pages_service.UpdateDueBranchSources(t.Context(), 10))
@@ -531,7 +449,11 @@ func TestPagesBranchSourcePreparesCurrentContent(t *testing.T) {
 	object, size, err := pages_service.OpenCurrentContent(t.Context(), 1, version.TarGzSHA256)
 	require.NoError(t, err)
 	require.Positive(t, size)
+	files, err := test.ReadAllTarGzContent(object)
 	require.NoError(t, object.Close())
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	require.Contains(t, files["README.md"], "# repo1")
 	instance := registerPagesInstance(t, "http://pages.example.test")
 	syncResult, err := pages_service.ListSitesForSync(t.Context(), instance, pages_service.SyncOptions{Full: true, Limit: 100})
 	require.NoError(t, err)

@@ -5,17 +5,15 @@ package pages
 
 import (
 	"archive/zip"
+	"compress/flate"
 	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
-	"time"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
@@ -84,15 +82,12 @@ func CommitActionsArtifact(ctx context.Context, repoID int64, task *actions_mode
 	if artifact.CommitSHA != req.PagesBuildVersion {
 		return nil, ErrActionsArtifact
 	}
-	candidate, cleanup, err := convertPagesArtifact(artifact)
-	if err != nil {
-		return nil, err
-	}
-	defer cleanup()
-	defer candidate.Close()
-	result, err := commitContent(ctx, repoID, candidate, contentCommitOptions{
+	result, err := commitContent(ctx, repoID, contentCommitOptions{
 		Origin: pages_model.VersionOriginActions, RequiredSource: pages_model.PublishSourceArtifact,
 		ActionRunID: task.Job.RunID,
+		WriteArchive: func(dst io.Writer, limits pages_content.Limits) error {
+			return writeActionsArchive(dst, artifact.StoragePath, limits)
+		},
 		ValidateSource: func(_ context.Context, site *pages_model.Site) error {
 			if !isActionsRefAllowed(site, claims) {
 				return ErrActionsDeploymentAuth
@@ -193,81 +188,62 @@ func getPagesArtifactForTask(ctx context.Context, task *actions_model.ActionTask
 	return artifact, nil
 }
 
-func convertPagesArtifact(artifact *actions_model.ActionArtifact) (*os.File, func(), error) {
-	limits := configuredArchiveLimits()
-	maxArtifactZipSize := limits.MaxCompressedBytes + 1024*1024
-	object, err := storage.ActionsArtifacts.Open(artifact.StoragePath)
+func artifactZIPError(err error) error {
+	_, corrupt := errors.AsType[flate.CorruptInputError](err)
+	if corrupt || errors.Is(err, zip.ErrFormat) || errors.Is(err, zip.ErrAlgorithm) || errors.Is(err, zip.ErrChecksum) ||
+		errors.Is(err, zip.ErrInsecurePath) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return ErrActionsArtifact
+	}
+	return err
+}
+
+func writeActionsArchive(dst io.Writer, storagePath string, limits pages_content.Limits) error {
+	maxZipSize := limits.MaxCompressedBytes + 1024*1024
+	object, err := storage.ActionsArtifacts.Open(storagePath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("convertPagesArtifact: open Actions artifact: %w", err)
+		return fmt.Errorf("writeActionsArchive: open artifact: %w", err)
 	}
 	defer object.Close()
 	info, err := object.Stat()
-	if err != nil || info.Size() < 0 || info.Size() > maxArtifactZipSize {
-		return nil, nil, ErrActionsArtifact
-	}
-	work, cleanup, err := setting.AppDataTempDir("pages").MkdirTempRandom("actions-*")
 	if err != nil {
-		return nil, nil, err
+		return fmt.Errorf("writeActionsArchive: stat artifact: %w", err)
 	}
-	complete := false
-	defer func() {
-		if !complete {
-			cleanup()
-		}
-	}()
-	zipPath := filepath.Join(work, "artifact.zip")
-	zipFile, err := os.OpenFile(zipPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if info.Size() > maxZipSize {
+		return pages_content.ErrArchiveTooLarge
+	}
+
+	// ZIP needs random access, which remote storage objects need not provide.
+	file, cleanup, err := setting.AppDataTempDir("pages").CreateTempFileRandom("artifact-*.zip")
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
-	zipBytes, copyErr := io.Copy(zipFile, io.LimitReader(object, maxArtifactZipSize+1))
-	closeErr := zipFile.Close()
-	if copyErr != nil || closeErr != nil {
-		return nil, nil, errors.Join(copyErr, closeErr)
-	}
-	if zipBytes > maxArtifactZipSize {
-		return nil, nil, pages_content.ErrArchiveTooLarge
-	}
-	zipReader, err := zip.OpenReader(zipPath)
+	defer cleanup()
+	size, err := io.Copy(file, io.LimitReader(object, maxZipSize+1))
 	if err != nil {
-		return nil, nil, fmt.Errorf("convertPagesArtifact: read Actions artifact ZIP: %w", err)
+		return err
 	}
-	defer zipReader.Close()
-	if len(zipReader.File) != 1 || zipReader.File[0].Name != "artifact.tar" || !zipReader.File[0].FileInfo().Mode().IsRegular() {
-		return nil, nil, ErrActionsArtifact
+	if size > maxZipSize {
+		return pages_content.ErrArchiveTooLarge
 	}
-	entry := zipReader.File[0]
+	archive, err := zip.NewReader(file, size)
+	if err != nil {
+		return artifactZIPError(err)
+	}
+	if len(archive.File) != 1 || archive.File[0].Name != "artifact.tar" || !archive.File[0].Mode().IsRegular() {
+		return ErrActionsArtifact
+	}
+	entry := archive.File[0]
 	if entry.UncompressedSize64 > uint64(limits.MaxTarBytes) {
-		return nil, nil, pages_content.ErrArchiveTooLarge
+		return pages_content.ErrArchiveTooLarge
 	}
 	in, err := entry.Open()
 	if err != nil {
-		return nil, nil, err
+		return artifactZIPError(err)
 	}
 	defer in.Close()
-	candidatePath := filepath.Join(work, "pages.tar.gz")
-	candidate, err := os.OpenFile(candidatePath, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, nil, err
-	}
-	gz := gzip.NewWriter(candidate)
-	gz.Header.ModTime = time.Unix(0, 0)
-	written, copyErr := io.Copy(gz, io.LimitReader(in, limits.MaxTarBytes+1))
-	gzCloseErr := gz.Close()
-	if copyErr != nil || gzCloseErr != nil {
-		_ = candidate.Close()
-		return nil, nil, errors.Join(copyErr, gzCloseErr)
-	}
-	if written != int64(entry.UncompressedSize64) || written > limits.MaxTarBytes {
-		_ = candidate.Close()
-		return nil, nil, pages_content.ErrArchiveTooLarge
-	}
-	if _, err := candidate.Seek(0, io.SeekStart); err != nil {
-		_ = candidate.Close()
-		return nil, nil, err
-	}
-	complete = true
-	return candidate, cleanup, nil
+	gz := gzip.NewWriter(dst)
+	_, err = io.Copy(gz, in)
+	return errors.Join(artifactZIPError(err), gz.Close())
 }
 
 func verifyActionsOIDC(ctx context.Context, raw string, repo *repo_model.Repository, task *actions_model.ActionTask) (*actionsOIDCClaims, error) {

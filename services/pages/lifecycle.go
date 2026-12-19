@@ -9,6 +9,8 @@ import (
 
 	"gitea.dev/models/db"
 	pages_model "gitea.dev/models/pages"
+
+	"xorm.io/builder"
 )
 
 // LockLifecycleState reserves the next Pages state timestamp until the
@@ -90,14 +92,6 @@ func MarkRepositoryDeletedInTransaction(ctx context.Context, repoID, updated int
 	if !has || site.Deleted {
 		return nil, nil
 	}
-	versions, _, err := pages_model.FindVersions(ctx, &pages_model.FindVersionOptions{ListOptions: db.ListOptionsAll, RepoID: repoID})
-	if err != nil {
-		return nil, fmt.Errorf("MarkRepositoryDeletedInTransaction: list versions for repository %d: %w", repoID, err)
-	}
-	digests := make([]string, 0, len(versions))
-	for _, version := range versions {
-		digests = append(digests, version.TarGzSHA256)
-	}
 	site.Deleted = true
 	site.Enabled = false
 	site.SourceType = ""
@@ -111,7 +105,8 @@ func MarkRepositoryDeletedInTransaction(ctx context.Context, repoID, updated int
 	if _, err := db.GetEngine(ctx).ID(repoID).NoAutoCondition().AllCols().Update(site); err != nil {
 		return nil, fmt.Errorf("MarkRepositoryDeletedInTransaction: repository %d: %w", repoID, err)
 	}
-	if _, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Delete(new(pages_model.Version)); err != nil {
+	digests, err := pages_model.DeleteVersionsByRepoID(ctx, repoID, builder.NewCond())
+	if err != nil {
 		return nil, fmt.Errorf("MarkRepositoryDeletedInTransaction: remove versions for repository %d: %w", repoID, err)
 	}
 	// Pending domains were never served, so only active bindings need an

@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -37,6 +38,10 @@ var stateClock struct {
 
 const instanceCommunicationWriteInterval = time.Minute
 
+func lockSiteState(ctx context.Context, repoID int64) (globallock.ReleaseFunc, error) {
+	return globallock.Lock(ctx, "pages_site_"+strconv.FormatInt(repoID, 10))
+}
+
 func withDomainLock(ctx context.Context, change func(context.Context) error) error {
 	return globallock.LockAndDo(ctx, "pages_domain_state", change)
 }
@@ -60,13 +65,12 @@ func nextStateTime(ctx context.Context) (int64, error) {
 }
 
 func withStateChange(ctx context.Context, change func(context.Context, int64) error) error {
-	stateClock.Lock()
-	defer stateClock.Unlock()
+	updated, release, err := LockLifecycleState(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	return db.WithTx(ctx, func(ctx context.Context) error {
-		updated, err := nextStateTime(ctx)
-		if err != nil {
-			return err
-		}
 		return change(ctx, updated)
 	})
 }

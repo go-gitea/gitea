@@ -24,21 +24,21 @@ type SiteSettings struct {
 	VersionRetentionCount *int
 }
 
-// SaveSiteSettings creates the initially closed site or updates its automatic
-// source and enabled state in one serialized state change.
+func checkRepositoryWritable(ctx context.Context, repoID int64) error {
+	repo, err := repo_model.GetRepositoryByID(ctx, repoID)
+	if err != nil {
+		return err
+	}
+	return repo.MustNotBeArchived()
+}
+
+// SaveSiteSettings updates the automatic source and enabled state together.
 func SaveSiteSettings(ctx context.Context, repoID int64, settings SiteSettings) (*pages_model.Site, error) {
 	if repoID <= 0 {
 		return nil, errors.New("SaveSiteSettings: invalid repository")
 	}
 	if err := validateSiteSettings(settings); err != nil {
 		return nil, fmt.Errorf("SaveSiteSettings: %w", err)
-	}
-	repo, err := repo_model.GetRepositoryByID(ctx, repoID)
-	if err != nil {
-		return nil, fmt.Errorf("SaveSiteSettings: repository: %w", err)
-	}
-	if repo.IsArchived {
-		return nil, errors.New("SaveSiteSettings: archived repository")
 	}
 	release, err := lockSiteState(ctx, repoID)
 	if err != nil {
@@ -47,6 +47,9 @@ func SaveSiteSettings(ctx context.Context, repoID int64, settings SiteSettings) 
 	defer release()
 	var updatedSite *pages_model.Site
 	err = withStateChange(ctx, func(ctx context.Context, updated int64) error {
+		if err := checkRepositoryWritable(ctx, repoID); err != nil {
+			return err
+		}
 		current, has, err := pages_model.GetSiteByRepoID(ctx, repoID)
 		if err != nil {
 			return err
@@ -58,6 +61,7 @@ func SaveSiteSettings(ctx context.Context, repoID int64, settings SiteSettings) 
 			return ErrStateChanged
 		}
 		sourceChanged := current.SourceType != settings.SourceType || current.SourceBranch != settings.SourceBranch || current.SourcePath != settings.SourcePath
+		enabling := settings.Enabled && !current.Enabled
 		targetChanged := !has || current.Enabled != settings.Enabled || sourceChanged
 		current.Enabled = settings.Enabled
 		current.SourceType, current.SourceBranch, current.SourcePath = settings.SourceType, settings.SourceBranch, settings.SourcePath
@@ -66,8 +70,10 @@ func SaveSiteSettings(ctx context.Context, repoID int64, settings SiteSettings) 
 		}
 		if sourceChanged {
 			current.SourceCommitID = ""
-			current.SourceNextCheckUnix = 0
 			current.SourceErrorCode = ""
+		}
+		if sourceChanged || enabling {
+			current.SourceNextCheckUnix = 0
 		}
 		if targetChanged {
 			current.PagesUpdatedUnixNano = updated

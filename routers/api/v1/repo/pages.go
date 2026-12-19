@@ -68,8 +68,7 @@ func UploadPagesContent(ctx *context.APIContext) {
 			ctx.APIError(http.StatusConflict, "Pages state changed while uploading")
 		case errors.Is(err, pages_content.ErrArchiveTooLarge):
 			ctx.APIError(http.StatusRequestEntityTooLarge, "Pages archive exceeds a size limit")
-		case errors.Is(err, pages_content.ErrInvalidArchive), errors.Is(err, pages_content.ErrArchivePath),
-			errors.Is(err, pages_content.ErrArchiveEntry), errors.Is(err, pages_content.ErrArchiveSymlink):
+		case pages_content.IsArchiveValidationError(err):
 			ctx.APIError(http.StatusBadRequest, "Invalid Pages archive")
 		default:
 			ctx.APIErrorInternal(err)
@@ -110,12 +109,7 @@ func DeletePagesVersion(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 	err := pages_service.DeleteVersion(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("id"))
 	if err != nil {
-		switch {
-		case errors.Is(err, util.ErrNotExist):
-			ctx.APIErrorNotFound("PagesVersion")
-		default:
-			ctx.APIErrorInternal(err)
-		}
+		pagesVersionError(ctx, err)
 		return
 	}
 	ctx.Status(http.StatusNoContent)
@@ -187,13 +181,21 @@ func EditPagesVersion(ctx *context.APIContext) {
 		Comment: option.Comment, KeepForever: option.KeepForever,
 	})
 	if err != nil {
-		if errors.Is(err, util.ErrNotExist) {
-			ctx.APIErrorNotFound("PagesVersion")
-		} else {
-			ctx.APIErrorAuto(err)
-		}
+		pagesVersionError(ctx, err)
 		return
 	}
+	respondPagesVersion(ctx, version)
+}
+
+func pagesVersionError(ctx *context.APIContext, err error) {
+	if errors.Is(err, util.ErrNotExist) {
+		ctx.APIErrorNotFound("PagesVersion")
+	} else {
+		ctx.APIErrorAuto(err)
+	}
+}
+
+func respondPagesVersion(ctx *context.APIContext, version *pages_model.Version) {
 	site, has, err := pages_model.GetSiteByRepoID(ctx, ctx.Repo.Repository.ID)
 	if err != nil {
 		ctx.APIErrorInternal(err)
@@ -289,21 +291,12 @@ func GetPagesVersion(ctx *context.APIContext) {
 	//     "$ref": "#/responses/PagesVersion"
 	//   default:
 	//     "$ref": "#/responses/error"
-	version, has, err := pages_model.GetVersionByID(ctx, ctx.PathParamInt64("id"))
+	version, err := pages_model.GetVersionByRepoAndID(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("id"))
 	if err != nil {
-		ctx.APIErrorInternal(err)
+		pagesVersionError(ctx, err)
 		return
 	}
-	if !has || version.RepoID != ctx.Repo.Repository.ID {
-		ctx.APIErrorNotFound("PagesVersion")
-		return
-	}
-	site, has, err := pages_model.GetSiteByRepoID(ctx, ctx.Repo.Repository.ID)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	ctx.JSON(http.StatusOK, versionToAPI(version, has && site.CurrentVersionID == version.ID))
+	respondPagesVersion(ctx, version)
 }
 
 // RestorePagesVersion makes one retained version current.
@@ -337,11 +330,7 @@ func RestorePagesVersion(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 	result, err := pages_service.RestoreVersion(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("id"))
 	if err != nil {
-		if errors.Is(err, util.ErrNotExist) {
-			ctx.APIErrorNotFound("PagesVersion")
-		} else {
-			ctx.APIErrorInternal(err)
-		}
+		pagesVersionError(ctx, err)
 		return
 	}
 	ctx.JSON(http.StatusOK, api.PagesContentCommit{

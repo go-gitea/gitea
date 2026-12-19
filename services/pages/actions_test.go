@@ -4,7 +4,6 @@
 package pages
 
 import (
-	"archive/tar"
 	"archive/zip"
 	"bytes"
 	"io"
@@ -39,60 +38,41 @@ func TestActionsRefMatchesSite(t *testing.T) {
 	assert.True(t, isActionsRefAllowed(site, &actionsOIDCClaims{Ref: "refs/tags/main", RefType: "tag"}))
 }
 
-func TestConvertPagesArtifactUsesCommonArchiveValidation(t *testing.T) {
+func TestWriteActionsArchiveChecksZIPMembers(t *testing.T) {
 	backend, err := storage.NewLocalStorage(t.Context(), &setting.Storage{Path: t.TempDir()})
 	require.NoError(t, err)
 	defer test.MockVariableValue(&storage.ActionsArtifacts, backend)()
 
-	valid := storePagesArtifact(t, "valid.zip", []archiveTestEntry{{name: "index.html", body: "page"}})
-	candidate, cleanup, err := convertPagesArtifact(valid)
+	limits := pages_content.ConfiguredLimits()
+	extra := test.WriteZipArchive(map[string]string{"artifact.tar": "data", "extra.txt": "data"})
+	_, err = backend.Save("extra.zip", extra, int64(extra.Len()))
 	require.NoError(t, err)
-	defer cleanup()
-	defer candidate.Close()
-	_, err = pages_content.ValidateArchive(t.Context(), candidate, pages_content.DefaultLimits())
-	require.NoError(t, err)
+	require.ErrorIs(t, writeActionsArchive(io.Discard, "extra.zip", limits), ErrActionsArtifact)
 
-	unsafe := storePagesArtifact(t, "unsafe.zip", []archiveTestEntry{{name: "../index.html", body: "page"}})
-	candidate, cleanup, err = convertPagesArtifact(unsafe)
-	require.NoError(t, err, "ZIP conversion only extracts the Actions artifact.tar member")
-	defer cleanup()
-	defer candidate.Close()
-	_, err = pages_content.ValidateArchive(t.Context(), candidate, pages_content.DefaultLimits())
-	require.ErrorIs(t, err, pages_content.ErrArchivePath, "the common content commit must enforce the Gitea archive boundary")
-}
-
-func TestConvertPagesArtifactRejectsUnexpectedZIPMembers(t *testing.T) {
-	backend, err := storage.NewLocalStorage(t.Context(), &setting.Storage{Path: t.TempDir()})
-	require.NoError(t, err)
-	defer test.MockVariableValue(&storage.ActionsArtifacts, backend)()
-
-	var payload bytes.Buffer
-	zw := zip.NewWriter(&payload)
-	for _, name := range []string{"artifact.tar", "extra.txt"} {
-		entry, err := zw.Create(name)
-		require.NoError(t, err)
-		_, err = io.WriteString(entry, "data")
-		require.NoError(t, err)
+	for _, tt := range []struct {
+		name string
+		size uint64
+		want error
+	}{
+		{"oversized.zip", uint64(limits.MaxTarBytes + 1), pages_content.ErrArchiveTooLarge},
+		{"bad-checksum.zip", 4, ErrActionsArtifact},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var payload bytes.Buffer
+			zw := zip.NewWriter(&payload)
+			w, err := zw.CreateRaw(&zip.FileHeader{
+				Name: "artifact.tar", Method: zip.Store, CRC32: 1,
+				CompressedSize64: 4, UncompressedSize64: tt.size,
+			})
+			require.NoError(t, err)
+			_, err = io.WriteString(w, "data")
+			require.NoError(t, err)
+			require.NoError(t, zw.Close())
+			_, err = backend.Save(tt.name, &payload, int64(payload.Len()))
+			require.NoError(t, err)
+			require.ErrorIs(t, writeActionsArchive(io.Discard, tt.name, limits), tt.want)
+		})
 	}
-	require.NoError(t, zw.Close())
-	_, err = backend.Save("extra.zip", bytes.NewReader(payload.Bytes()), int64(payload.Len()))
-	require.NoError(t, err)
-
-	_, _, err = convertPagesArtifact(&actions_model.ActionArtifact{StoragePath: "extra.zip"})
-	require.ErrorIs(t, err, ErrActionsArtifact)
-
-	payload.Reset()
-	zw = zip.NewWriter(&payload)
-	_, err = zw.CreateRaw(&zip.FileHeader{
-		Name: "artifact.tar", Method: zip.Store,
-		CompressedSize64: 0, UncompressedSize64: uint64(pages_content.DefaultLimits().MaxTarBytes + 1),
-	})
-	require.NoError(t, err)
-	require.NoError(t, zw.Close())
-	_, err = backend.Save("oversized.zip", bytes.NewReader(payload.Bytes()), int64(payload.Len()))
-	require.NoError(t, err)
-	_, _, err = convertPagesArtifact(&actions_model.ActionArtifact{StoragePath: "oversized.zip"})
-	require.ErrorIs(t, err, pages_content.ErrArchiveTooLarge)
 }
 
 func TestCommitActionsArtifactPublishesValidatedContent(t *testing.T) {
@@ -117,7 +97,7 @@ func TestCommitActionsArtifactPublishesValidatedContent(t *testing.T) {
 	task.Job.RunAttemptID = attempt.ID
 	task.Job.Attempt = attempt.Attempt
 
-	artifact := storePagesArtifact(t, "pages-success.zip", []archiveTestEntry{{name: "index.html", body: "published"}})
+	artifact := &actions_model.ActionArtifact{StoragePath: "pages.zip"}
 	artifact.RunID = task.Job.RunID
 	artifact.RunAttemptID = attempt.ID
 	artifact.RunnerID = task.RunnerID
@@ -142,6 +122,17 @@ func TestCommitActionsArtifactPublishesValidatedContent(t *testing.T) {
 	require.ErrorIs(t, err, ErrActionsDeploymentRequest)
 
 	request.PagesBuildVersion = task.Job.CommitSHA
+	storeArtifact := func(name string) {
+		t.Helper()
+		site := test.WriteTarArchive(map[string]string{name: "published"})
+		payload := test.WriteZipArchive(map[string]string{"artifact.tar": site.String()})
+		_, err := actionsBackend.Save(artifact.StoragePath, payload, int64(payload.Len()))
+		require.NoError(t, err)
+	}
+	storeArtifact("../index.html")
+	_, err = CommitActionsArtifact(t.Context(), task.RepoID, task, request)
+	require.ErrorIs(t, err, pages_content.ErrArchivePath)
+	storeArtifact("index.html")
 	result, err := CommitActionsArtifact(t.Context(), task.RepoID, task, request)
 	require.NoError(t, err)
 	require.NotEmpty(t, result.Digest)
@@ -158,11 +149,10 @@ func TestCommitActionsArtifactPublishesValidatedContent(t *testing.T) {
 	assert.Equal(t, task.Job.RunID, version.OriginActionRunID)
 
 	// Reusing the same content in another run keeps the first run as its origin.
-	input, cleanup, err := convertPagesArtifact(artifact)
-	require.NoError(t, err)
-	defer cleanup()
-	defer input.Close()
-	repeated, err := commitContent(t.Context(), task.RepoID, input, contentCommitOptions{
+	repeated, err := commitContent(t.Context(), task.RepoID, contentCommitOptions{
+		WriteArchive: func(dst io.Writer, limits pages_content.Limits) error {
+			return writeActionsArchive(dst, artifact.StoragePath, limits)
+		},
 		Origin: pages_model.VersionOriginActions, RequiredSource: pages_model.PublishSourceArtifact,
 		ActionRunID: task.Job.RunID + 1,
 	})
@@ -174,34 +164,6 @@ func TestCommitActionsArtifactPublishesValidatedContent(t *testing.T) {
 	require.NoError(t, err)
 	_, err = CommitActionsArtifact(t.Context(), task.RepoID, task, request)
 	require.ErrorIs(t, err, ErrSourceChanged)
-}
-
-type archiveTestEntry struct {
-	name string
-	body string
-}
-
-func storePagesArtifact(t *testing.T, storagePath string, entries []archiveTestEntry) *actions_model.ActionArtifact {
-	t.Helper()
-	var tarPayload bytes.Buffer
-	tw := tar.NewWriter(&tarPayload)
-	for _, entry := range entries {
-		require.NoError(t, tw.WriteHeader(&tar.Header{Name: entry.name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(entry.body))}))
-		_, err := io.WriteString(tw, entry.body)
-		require.NoError(t, err)
-	}
-	require.NoError(t, tw.Close())
-
-	var payload bytes.Buffer
-	zw := zip.NewWriter(&payload)
-	artifact, err := zw.Create("artifact.tar")
-	require.NoError(t, err)
-	_, err = artifact.Write(tarPayload.Bytes())
-	require.NoError(t, err)
-	require.NoError(t, zw.Close())
-	_, err = storage.ActionsArtifacts.Save(storagePath, bytes.NewReader(payload.Bytes()), int64(payload.Len()))
-	require.NoError(t, err)
-	return &actions_model.ActionArtifact{StoragePath: storagePath}
 }
 
 func signPagesOIDCToken(t *testing.T, repo *repo_model.Repository, task *actions_model.ActionTask, attempt int64) string {

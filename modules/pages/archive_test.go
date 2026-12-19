@@ -11,8 +11,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -54,21 +52,15 @@ func testHeader(header *tar.Header) testArchiveEntry {
 	return testArchiveEntry{header: header}
 }
 
-func TestValidateAcceptsMissingInRootSymlink(t *testing.T) {
+func TestValidateArchiveWithAssetsAndRelativeSymlink(t *testing.T) {
 	data := testArchive(t,
-		testFile("index.html", "page"),
+		testFile("assets/app.js", "page"),
 		testHeader(&tar.Header{Name: "latest", Typeflag: tar.TypeSymlink, Linkname: "releases/current"}),
 	)
 	digest, err := ValidateArchive(t.Context(), bytes.NewReader(data), testLimits())
 	require.NoError(t, err)
 	want := sha256.Sum256(data)
 	assert.Equal(t, hex.EncodeToString(want[:]), digest)
-}
-
-func TestValidateAcceptsIndexlessWebsite(t *testing.T) {
-	data := testArchive(t, testFile("assets/app.js", "page"))
-	_, err := ValidateArchive(t.Context(), bytes.NewReader(data), testLimits())
-	require.NoError(t, err)
 }
 
 func TestValidateRejectsUnsafePathsAndTypes(t *testing.T) {
@@ -173,6 +165,22 @@ func TestValidateRejectsArchiveTrailingData(t *testing.T) {
 }
 
 func TestValidateArchiveLimitsIncludeBoundary(t *testing.T) {
+	t.Run("compressed and uncompressed streams", func(t *testing.T) {
+		data := testArchive(t, testFile("file", "data"))
+		limits := testLimits()
+		limits.MaxCompressedBytes = int64(len(data))
+		limits.MaxTarBytes = 4 * 512 // header, padded file and two end blocks
+		_, err := ValidateArchive(t.Context(), bytes.NewReader(data), limits)
+		require.NoError(t, err)
+		limits.MaxCompressedBytes--
+		_, err = ValidateArchive(t.Context(), bytes.NewReader(data), limits)
+		require.ErrorIs(t, err, ErrArchiveTooLarge)
+		limits.MaxCompressedBytes++
+		limits.MaxTarBytes--
+		_, err = ValidateArchive(t.Context(), bytes.NewReader(data), limits)
+		require.ErrorIs(t, err, ErrArchiveTooLarge)
+	})
+
 	t.Run("file size", func(t *testing.T) {
 		limits := testLimits()
 		limits.MaxFileBytes = 4
@@ -268,29 +276,36 @@ func (r *cancelAfterReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func TestPackDirectoryProducesSafeDeterministicArchive(t *testing.T) {
-	root := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(root, "index.html"), []byte("page"), 0o755))
-	require.NoError(t, os.Symlink("missing/page", filepath.Join(root, "latest")))
-	var first, second bytes.Buffer
-	require.NoError(t, PackDirectory(context.Background(), root, &first, testLimits()))
-	require.NoError(t, PackDirectory(context.Background(), root, &second, testLimits()))
-	assert.Equal(t, first.Bytes(), second.Bytes())
-
-	_, err := ValidateArchive(t.Context(), bytes.NewReader(first.Bytes()), testLimits())
-	require.NoError(t, err)
-
-	gz, err := gzip.NewReader(bytes.NewReader(first.Bytes()))
-	require.NoError(t, err)
-	tr := tar.NewReader(gz)
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
+func TestWriteGitArchiveUsesSelectedDirectory(t *testing.T) {
+	pack := func(uid int) []byte {
+		t.Helper()
+		var input, output bytes.Buffer
+		tw := tar.NewWriter(&input)
+		for _, dir := range []string{"docs/", "docs/public/"} {
+			require.NoError(t, tw.WriteHeader(&tar.Header{Name: dir, Typeflag: tar.TypeDir}))
 		}
+		require.NoError(t, tw.WriteHeader(&tar.Header{Name: "docs/public/index.html", Size: 4, Uid: uid, Mode: 0o755}))
+		_, err := io.WriteString(tw, "page")
 		require.NoError(t, err)
-		if hdr.Typeflag == tar.TypeReg && hdr.Name == "index.html" {
-			assert.Zero(t, hdr.Mode&0o111, "regular file retained execute bits")
-		}
+		require.NoError(t, tw.WriteHeader(&tar.Header{Name: "docs/public/latest", Typeflag: tar.TypeSymlink, Linkname: "missing/page"}))
+		require.NoError(t, tw.Close())
+		require.NoError(t, WriteGitArchive(t.Context(), &output, &input, "docs/public", testLimits()))
+		return output.Bytes()
 	}
+	data := pack(1)
+	require.Equal(t, data, pack(2))
+	_, err := ValidateArchive(t.Context(), bytes.NewReader(data), testLimits())
+	require.NoError(t, err)
+	gz, err := gzip.NewReader(bytes.NewReader(data))
+	require.NoError(t, err)
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	file, err := tr.Next()
+	require.NoError(t, err)
+	assert.Equal(t, "index.html", file.Name)
+	assert.Zero(t, file.Mode&0o111)
+	link, err := tr.Next()
+	require.NoError(t, err)
+	assert.Equal(t, "latest", link.Name)
+	assert.Equal(t, "missing/page", link.Linkname)
 }

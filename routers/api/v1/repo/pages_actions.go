@@ -87,8 +87,7 @@ func CreatePagesDeployment(ctx *context.APIContext) {
 			ctx.APIError(http.StatusConflict, "Pages source changed while deploying")
 		case errors.Is(err, pages_content.ErrArchiveTooLarge):
 			ctx.APIError(http.StatusRequestEntityTooLarge, "Pages artifact exceeds a size limit")
-		case errors.Is(err, pages_content.ErrInvalidArchive), errors.Is(err, pages_content.ErrArchivePath),
-			errors.Is(err, pages_content.ErrArchiveEntry), errors.Is(err, pages_content.ErrArchiveSymlink):
+		case pages_content.IsArchiveValidationError(err):
 			ctx.APIError(http.StatusBadRequest, "Invalid Pages artifact")
 		default:
 			ctx.APIErrorInternal(err)

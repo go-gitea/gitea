@@ -5,15 +5,13 @@ package setting
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
-	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -67,16 +65,11 @@ func postPagesVersion(t *testing.T, data url.Values) {
 
 func TestPagesUploadArchiveStagesAndCommits(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	root := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(root, "index.html"), []byte("Pages upload"), 0o600))
-	var archive bytes.Buffer
-	require.NoError(t, pages_content.PackDirectory(t.Context(), root, &archive, pages_content.DefaultLimits()))
-
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	file, err := form.CreateFormFile("file", "site.tar.gz")
 	require.NoError(t, err)
-	_, err = io.Copy(file, &archive)
+	_, err = test.WriteTarCompression(gzip.NewWriter, map[string]string{"index.html": "Pages upload"}).WriteTo(file)
 	require.NoError(t, err)
 	require.NoError(t, form.Close())
 
@@ -122,7 +115,7 @@ func TestPagesVersionOperations(t *testing.T) {
 		"action": {"update-version"}, "version_id": {strconv.FormatInt(versions[1].ID, 10)},
 		"comment": {" release candidate "}, "keep_forever": {"true"},
 	})
-	current, _, err := pages_model.GetVersionByID(t.Context(), versions[1].ID)
+	current, _, err := db.GetByID[pages_model.Version](t.Context(), versions[1].ID)
 	require.NoError(t, err)
 	require.Equal(t, "release candidate", current.Comment)
 	require.True(t, current.KeepForever)
@@ -136,7 +129,7 @@ func TestPagesVersionOperations(t *testing.T) {
 	require.Equal(t, versions[0].ID, site.CurrentVersionID)
 
 	postPagesVersion(t, url.Values{"action": {"delete-version"}, "version_id": {strconv.FormatInt(versions[1].ID, 10)}})
-	_, has, err := pages_model.GetVersionByID(t.Context(), versions[1].ID)
+	_, has, err := db.GetByID[pages_model.Version](t.Context(), versions[1].ID)
 	require.NoError(t, err)
 	require.False(t, has)
 }
