@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
@@ -23,6 +24,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/indexer/issues"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -457,6 +459,42 @@ func TestIssueIDsReviewRequestedDirectTeamAndSuperseded(t *testing.T) {
 		assert.ElementsMatch(t, expectedIDs, issueIDs, "user %d", userID)
 		assert.EqualValues(t, len(expectedIDs), total, "user %d", userID)
 	}
+}
+
+func TestIssueSearchFollowsReviewsAndDeletion(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	user8 := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user8"}) // has no review on pull 3 in the fixtures
+	token2 := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteIssue)
+	token8 := getUserToken(t, "user8", auth_model.AccessTokenScopeWriteRepository)
+	assertSearch := func(t *testing.T, opts issues.SearchOptions, issueID int64, found bool) {
+		t.Helper()
+		opts.RepoIDs = []int64{1}
+		assert.EventuallyWithT(t, func(c *assert.CollectT) {
+			ids, _, err := issues.SearchIssues(t.Context(), &opts)
+			assert.NoError(c, err)
+			assert.Equal(c, found, slices.Contains(ids, issueID))
+		}, 10*time.Second, 10*time.Millisecond)
+	}
+
+	t.Run("ReviewRequest", func(t *testing.T) {
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/requested_reviewers", &api.PullReviewRequestOptions{Reviewers: []string{"user8"}}).AddTokenAuth(token2), http.StatusCreated)
+		assertSearch(t, issues.SearchOptions{Keyword: "third", ReviewRequestedID: optional.Some(user8.ID)}, 3, true)
+	})
+
+	t.Run("Review", func(t *testing.T) {
+		resp := MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/reviews", &api.CreatePullReviewOptions{Event: api.ReviewStateComment, Body: "looks fine"}).AddTokenAuth(token8), http.StatusOK)
+		assertSearch(t, issues.SearchOptions{Keyword: "third", ReviewedID: optional.Some(user8.ID)}, 3, true)
+		MakeRequest(t, NewRequestf(t, "DELETE", "/api/v1/repos/user2/repo1/pulls/3/reviews/%d", DecodeJSON(t, resp, &api.PullReview{}).ID).AddTokenAuth(token8), http.StatusNoContent)
+		assertSearch(t, issues.SearchOptions{Keyword: "third", ReviewedID: optional.Some(user8.ID)}, 3, false)
+	})
+
+	t.Run("Delete", func(t *testing.T) {
+		resp := MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues", &api.CreateIssueOption{Title: "doomed"}).AddTokenAuth(token2), http.StatusCreated)
+		issue := DecodeJSON(t, resp, &api.Issue{})
+		assertSearch(t, issues.SearchOptions{Keyword: "doomed"}, issue.ID, true)
+		MakeRequest(t, NewRequestf(t, "DELETE", "/api/v1/repos/user2/repo1/issues/%d", issue.Index).AddTokenAuth(token2), http.StatusNoContent)
+		assertSearch(t, issues.SearchOptions{Keyword: "doomed"}, issue.ID, false)
+	})
 }
 
 func testNewIssue(t *testing.T, session *TestSession, user, repo, title, content string) string {
