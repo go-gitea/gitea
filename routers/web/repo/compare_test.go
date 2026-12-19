@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -11,8 +12,12 @@ import (
 	git_model "gitea.dev/models/git"
 	"gitea.dev/models/gituser"
 	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
+	"gitea.dev/services/contexttest"
 	git_service "gitea.dev/services/git"
 	"gitea.dev/services/gitdiff"
 
@@ -127,4 +132,45 @@ func TestAutoTitleFromBranchName(t *testing.T) {
 	for _, c := range cases {
 		assert.Equal(t, c.want, autoTitleFromBranchName(c.branch), "branch: %q", c.branch)
 	}
+}
+
+func TestPullsNewRedirect(t *testing.T) {
+	defer test.MockVariableValue(&setting.Repository.AllowForkIntoSameOwner, false)()
+
+	run := func(t *testing.T, baseRepo *repo_model.Repository) (int, string) {
+		t.Helper()
+		headRepo := &repo_model.Repository{
+			ID:            11,
+			OwnerID:       101,
+			OwnerName:     "fork-owner",
+			Name:          "fork-repo",
+			DefaultBranch: "main",
+			IsFork:        true,
+			ForkID:        baseRepo.ID,
+			BaseRepo:      baseRepo,
+			Units:         []*repo_model.RepoUnit{{Type: unit.TypePullRequests}},
+		}
+		ctx, resp := contexttest.MockContext(t, "/fork-owner/fork-repo/pulls/new/feature")
+		ctx.Repo.Repository = headRepo
+		ctx.SetPathParam("*", "feature")
+		PullsNewRedirect(ctx)
+		return resp.Code, resp.Header().Get("Location")
+	}
+
+	baseRepo := &repo_model.Repository{
+		ID:            10,
+		OwnerID:       100,
+		OwnerName:     "base-owner",
+		Name:          "base-repo",
+		DefaultBranch: "main",
+		Units:         []*repo_model.RepoUnit{{Type: unit.TypePullRequests}},
+	}
+	code, loc := run(t, baseRepo)
+	assert.Equal(t, http.StatusSeeOther, code)
+	assert.Equal(t, "/base-owner/base-repo/compare/main...fork-owner:feature?expand=1", loc)
+
+	baseRepo.IsArchived = true
+	code, loc = run(t, baseRepo)
+	assert.Equal(t, http.StatusSeeOther, code)
+	assert.Equal(t, "/fork-owner/fork-repo/compare/main...feature?expand=1", loc)
 }
