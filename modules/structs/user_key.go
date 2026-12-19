@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// SSHKeyUsage is what a user's SSH key may be used for
+//
+// swagger:enum SSHKeyUsage
+type SSHKeyUsage string
+
+const (
+	SSHKeyUsageAuthentication           SSHKeyUsage = "authentication"
+	SSHKeyUsageSigning                  SSHKeyUsage = "signing"
+	SSHKeyUsageAuthenticationAndSigning SSHKeyUsage = "authentication_and_signing"
+)
+
 // PublicKey publickey is a user key to push code to repository
 type PublicKey struct {
 	// ID is the unique identifier for the public key
@@ -30,6 +41,8 @@ type PublicKey struct {
 	ReadOnly bool `json:"read_only,omitempty"`
 	// KeyType indicates the type of the SSH key
 	KeyType string `json:"key_type,omitempty"`
+	// Usage is what the key may be used for
+	Usage SSHKeyUsage `json:"usage"`
 }
 
 // ManagedSSHKey is the public half of a Gitea-managed SSH keypair used for SSH mirrors and migrations

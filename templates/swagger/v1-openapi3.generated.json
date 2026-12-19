@@ -4661,6 +4661,14 @@
             "type": "string",
             "uniqueItems": true,
             "x-go-name": "Title"
+          },
+          "usage": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SSHKeyUsage"
+              }
+            ],
+            "description": "What a user key may be used for, defaults to authentication_and_signing, ignored for deploy keys"
           }
         },
         "required": [
@@ -9561,6 +9569,14 @@
             "type": "string",
             "x-go-name": "URL"
           },
+          "usage": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SSHKeyUsage"
+              }
+            ],
+            "description": "Usage is what the key may be used for"
+          },
           "user": {
             "$ref": "#/components/schemas/User"
           }
@@ -10781,6 +10797,14 @@
         },
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
+      },
+      "SSHKeyUsage": {
+        "enum": [
+          "authentication",
+          "signing",
+          "authentication_and_signing"
+        ],
+        "type": "string"
       },
       "SearchResults": {
         "description": "SearchResults results of a successful search",

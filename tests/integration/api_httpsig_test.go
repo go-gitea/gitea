@@ -9,7 +9,9 @@ import (
 	"net/url"
 	"testing"
 
+	asymkey_model "gitea.dev/models/asymkey"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -91,6 +93,12 @@ func TestHTTPSig(t *testing.T) {
 
 		// make the request
 		MakeRequest(t, req, http.StatusOK)
+
+		_, err = db.GetEngine(t.Context()).Where("fingerprint = ?", keyID).Cols("usage").Update(&asymkey_model.PublicKey{Usage: asymkey_model.KeyUsageSign})
+		require.NoError(t, err)
+		req = NewRequest(t, "GET", "/api/v1/admin/users")
+		require.NoError(t, signer.SignRequest(keyID, req.Request, nil))
+		MakeRequest(t, req, http.StatusUnauthorized)
 	})
 	t.Run("cert", func(t *testing.T) {
 		// Add our public key to user1

@@ -17,6 +17,23 @@
 				<label for="ssh-key-content">{{ctx.Locale.Tr "settings.key_content"}}</label>
 				<textarea id="ssh-key-content" name="content" placeholder="{{ctx.Locale.Tr "settings.key_content_ssh_placeholder"}}" required>{{.content}}</textarea>
 			</div>
+			<div class="field">
+				<label>{{ctx.Locale.Tr "settings.ssh_key_usage"}}</label>
+				<div class="flex-text-block tw-flex-wrap tw-gap-4">
+					<div class="ui radio checkbox">
+						<input name="usage" type="radio" value="authentication_and_signing" {{if and (ne .usage "authentication") (ne .usage "signing")}}checked{{end}}>
+						<label>{{ctx.Locale.Tr "settings.ssh_key_usage_authentication_and_signing"}}</label>
+					</div>
+					<div class="ui radio checkbox">
+						<input name="usage" type="radio" value="authentication" {{if eq .usage "authentication"}}checked{{end}}>
+						<label>{{ctx.Locale.Tr "settings.ssh_key_usage_authentication"}}</label>
+					</div>
+					<div class="ui radio checkbox">
+						<input name="usage" type="radio" value="signing" {{if eq .usage "signing"}}checked{{end}}>
+						<label>{{ctx.Locale.Tr "settings.ssh_key_usage_signing"}}</label>
+					</div>
+				</div>
+			</div>
 			<input name="type" type="hidden" value="ssh">
 			<button type="submit" class="ui primary button">
 				{{ctx.Locale.Tr "settings.add_key"}}
@@ -44,10 +61,10 @@
 					<span class="{{if .HasRecentActivity}}tw-text-green{{end}}" {{if .HasRecentActivity}}data-tooltip-content="{{ctx.Locale.Tr "settings.key_state_desc"}}"{{end}}>{{svg "octicon-key" 32}}</span>
 				</div>
 				<div class="item-main">
-						{{if .Verified}}
+						{{if and .Verified .CanSign}}
 							<div class="item-title flex-text-block" data-tooltip-content="{{ctx.Locale.Tr "settings.ssh_key_verified_long"}}">{{svg "octicon-verified"}}{{ctx.Locale.Tr "settings.ssh_key_verified"}}</div>
 						{{end}}
-						<div class="item-title">{{.Name}}</div>
+						<div class="item-title flex-text-block">{{.Name}} <span class="ui basic label">{{ctx.Locale.Tr (printf "settings.ssh_key_usage_%s" .Usage)}}</span></div>
 						<div class="item-body">
 								{{.Fingerprint}}
 						</div>
@@ -59,12 +76,12 @@
 					<button type="button" class="ui red tiny button link-action{{if index $.ExternalKeys $index}} disabled{{end}}" data-modal-confirm="#delete-ssh" data-url="{{$.Link}}/delete?type=ssh&id={{.ID}}"{{if index $.ExternalKeys $index}} title="{{ctx.Locale.Tr "settings.ssh_externally_managed"}}"{{end}}>
 						{{ctx.Locale.Tr "remove"}}
 					</button>
-					{{if and (not .Verified) (ne $.VerifyingFingerprint .Fingerprint)}}
+					{{if and .CanSign (not .Verified) (ne $.VerifyingFingerprint .Fingerprint)}}
 						<a class="ui primary tiny button" href="?verify_ssh={{.Fingerprint}}">{{ctx.Locale.Tr "settings.ssh_key_verify"}}</a>
 					{{end}}
 				</div>
 			</div>
-			{{if and (not .Verified) (eq $.VerifyingFingerprint .Fingerprint)}}
+			{{if and .CanSign (not .Verified) (eq $.VerifyingFingerprint .Fingerprint)}}
 				<div class="ui segment">
 					<h4>{{ctx.Locale.Tr "settings.ssh_token_required"}}</h4>
 					<form class="ui form{{if $.HasSSHVerifyError}} error{{end}}" action="{{$.Link}}" method="post">

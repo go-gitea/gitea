@@ -228,6 +228,7 @@ type AddKeyForm struct {
 	Signature   string
 	KeyID       string
 	Fingerprint string
+	Usage       string `binding:"In(,authentication,signing,authentication_and_signing)"`
 	IsWritable  bool
 }
 

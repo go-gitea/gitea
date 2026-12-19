@@ -63,7 +63,7 @@ func AddPublicKeysBySource(ctx context.Context, usr *user_model.User, s *auth_mo
 			marshalled = marshalled[:len(marshalled)-1]
 			sshKeyName := fmt.Sprintf("%s-%s", s.Name, ssh.FingerprintSHA256(out))
 
-			key, addErr := asymkey_model.AddPublicKey(ctx, usr.ID, sshKeyName, marshalled, s.ID, verified)
+			key, addErr := asymkey_model.AddPublicKey(ctx, usr.ID, sshKeyName, marshalled, s.ID, verified, asymkey_model.DefaultKeyUsage)
 			if addErr != nil {
 				if asymkey_model.IsErrKeyAlreadyExist(addErr) {
 					log.Trace("AddPublicKeysBySource[%s]: Public SSH Key %s already exists for user", sshKeyName, usr.Name)

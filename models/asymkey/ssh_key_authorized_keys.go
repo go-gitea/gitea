@@ -72,8 +72,11 @@ var globalVars = sync.OnceValue(func() (ret struct {
 func writeAuthorizedStringForKey(key *PublicKey, w io.Writer) (keyValid bool, err error) {
 	const tpl = AuthorizedStringCommentPrefix + "\n" + `command=%s,no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty,no-user-rc,restrict %s` + "\n"
 
-	var sshKey string
+	if key.Usage == KeyUsageSign {
+		return false, nil
+	}
 
+	var sshKey string
 	if key.Type == KeyTypePrincipal {
 		// TODO: actually using PublicKey to store "principal" is an abuse
 		if !globalVars().principalRegexp.MatchString(key.Content) {

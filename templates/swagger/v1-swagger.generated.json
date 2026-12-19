@@ -28347,6 +28347,17 @@
           "type": "string",
           "uniqueItems": true,
           "x-go-name": "Title"
+        },
+        "usage": {
+          "description": "What a user key may be used for, defaults to authentication_and_signing, ignored for deploy keys",
+          "type": "string",
+          "enum": [
+            "authentication",
+            "signing",
+            "authentication_and_signing"
+          ],
+          "x-go-enum-desc": "authentication SSHKeyUsageAuthentication\nsigning SSHKeyUsageSigning\nauthentication_and_signing SSHKeyUsageAuthenticationAndSigning",
+          "x-go-name": "Usage"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -33253,6 +33264,17 @@
           "description": "URL is the API URL for this key",
           "type": "string",
           "x-go-name": "URL"
+        },
+        "usage": {
+          "description": "Usage is what the key may be used for",
+          "type": "string",
+          "enum": [
+            "authentication",
+            "signing",
+            "authentication_and_signing"
+          ],
+          "x-go-enum-desc": "authentication SSHKeyUsageAuthentication\nsigning SSHKeyUsageSigning\nauthentication_and_signing SSHKeyUsageAuthenticationAndSigning",
+          "x-go-name": "Usage"
         },
         "user": {
           "$ref": "#/definitions/User"

@@ -639,7 +639,8 @@ func buildIssueOverview(ctx *context.Context, unitType unit.Type) {
 // ShowSSHKeys output all the ssh keys of user by uid
 func ShowSSHKeys(ctx *context.Context) {
 	keys, err := db.Find[asymkey_model.PublicKey](ctx, asymkey_model.FindPublicKeyOptions{
-		OwnerID: ctx.ContextUser.ID,
+		OwnerID:  ctx.ContextUser.ID,
+		NotUsage: asymkey_model.KeyUsageSign, // the keys are commonly copied into authorized_keys files
 	})
 	if err != nil {
 		ctx.ServerErrorAuto(err)

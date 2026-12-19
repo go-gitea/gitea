@@ -45,6 +45,8 @@ type CreateKeyOption struct {
 	// required: true
 	// unique: true
 	Key string `json:"key" binding:"Required"`
+	// What a user key may be used for, defaults to authentication_and_signing, ignored for deploy keys
+	Usage SSHKeyUsage `json:"usage" binding:"In(,authentication,signing,authentication_and_signing)"`
 	// Describe if the key has only read access or read/write
 	ReadOnly bool `json:"read_only"`
 }
