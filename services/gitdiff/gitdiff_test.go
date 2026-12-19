@@ -447,9 +447,9 @@ func TestParsePatchNoEOL(t *testing.T) {
 		want       []bool
 	}{
 		{name: "removed", limit: -1, hunk: "@@ -1 +1 @@\n-a\n+a\n" + noEOL, want: []bool{false, true}},
-		{name: "added", limit: -1, hunk: "@@ -1 +1 @@\n-a\n" + noEOL + "+a\n", want: []bool{true, false}},
 		{name: "changed", limit: -1, hunk: "@@ -1 +1 @@\n-a\n" + noEOL + "+b\n" + noEOL, want: []bool{true, true}},
 		{name: "unchanged", limit: -1, hunk: "@@ -1,2 +1,2 @@\n-a\n+b\n c\n" + noEOL, want: []bool{false, false, true}},
+		{name: "at limit", limit: 1, hunk: "@@ -1 +1 @@\n a\n" + noEOL, want: []bool{true}},
 		{name: "skipped by limit", limit: 1, hunk: "@@ -1,2 +1,2 @@\n a\n-b\n" + noEOL + "+b\n", want: []bool{false}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

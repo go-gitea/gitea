@@ -1,6 +1,7 @@
 {{$file := $.file -}}
 {{$diffBlobExcerptData := ctx.RootData.DiffBlobExcerptData -}}
 {{$canAddComment := and ctx.RootData.SignedUserID $diffBlobExcerptData.PullIssueIndex -}}
+{{$showAllWhitespace := eq ctx.RootData.WhitespaceBehavior "show-all" -}}{{/* else git prints unchanged lines from the new file only */ -}}
 <colgroup>
 	<col width="50">
 	<col width="10">
@@ -67,7 +68,7 @@
 							</button>
 						{{- end -}}
 						{{- if $line.LeftIdx -}}
-							{{- template "repo/diff/section_code" dict "diff" $inlineDiff "noEOL" $line.NoEOL -}}
+							{{- template "repo/diff/section_code" dict "diff" $inlineDiff "noEOL" (and $line.NoEOL (or $showAllWhitespace $line.IsDiffLineDel)) -}}
 						{{- else -}}
 							<code class="code-inner"></code>
 						{{- end -}}

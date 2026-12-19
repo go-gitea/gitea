@@ -1055,7 +1055,6 @@ func parseHunks(ctx context.Context, curFile *DiffFile, maxLines, maxLineCharact
 
 	lastLeftIdx := -1
 	leftLine, rightLine := 1, 1
-	var lastLine *DiffLine // nil if the previous line was not added, e.g. skipped by the limit
 
 	curFileLinesCount := 0
 	curFileLineReachesLimit := func() bool {
@@ -1071,8 +1070,6 @@ func parseHunks(ctx context.Context, curFile *DiffFile, maxLines, maxLineCharact
 			return lineBytes, err
 		}
 
-		prevLine := lastLine
-		lastLine = nil
 		switch lineBytes[0] {
 		case '@':
 			if curFileLineReachesLimit() {
@@ -1105,8 +1102,8 @@ func parseHunks(ctx context.Context, curFile *DiffFile, maxLines, maxLineCharact
 				return nil, fmt.Errorf("unexpected line in hunk: %s", string(lineBytes))
 			}
 			// Technically this should be the end the file!
-			if prevLine != nil {
-				prevLine.NoEOL = true
+			if !curFile.IsIncomplete && curSection != nil && len(curSection.Lines) > 0 { // once a line is skipped, all later ones are too
+				curSection.Lines[len(curSection.Lines)-1].NoEOL = true
 			}
 			continue
 		case '+':
@@ -1193,7 +1190,6 @@ func parseHunks(ctx context.Context, curFile *DiffFile, maxLines, maxLineCharact
 
 		curLine := curSection.Lines[len(curSection.Lines)-1]
 		curLine.IsTruncated = truncated
-		lastLine = curLine
 
 		line := string(lineBytes)
 		curFile.HasTruncatedLines = curFile.HasTruncatedLines || truncated
