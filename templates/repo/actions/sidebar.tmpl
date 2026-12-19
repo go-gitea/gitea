@@ -11,6 +11,8 @@
 
 				{{if $.ActionsConfig.IsWorkflowDisabled .EntryName}}
 					<div class="ui red label tw-shrink-0">{{ctx.Locale.Tr "disabled"}}</div>
+				{{else if $schedule := index $.WorkflowSchedules .EntryName}}
+					<span class="flex-text-inline tw-shrink-0 tw-ml-auto tw-text-text-light-2" data-tooltip-content="{{printf "%s" (ctx.Locale.Tr "actions.workflow.scheduled" (StringUtils.Join $schedule.Specs ", ") (DateUtils.FullTime $schedule.Next))}}" data-tooltip-render="html">{{svg "octicon-clock"}}</span>
 				{{end}}
 			</a>
 		{{end}}{{end}}
