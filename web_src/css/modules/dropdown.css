@@ -341,10 +341,6 @@ select.ui.dropdown {
   pointer-events: none;
 }
 
-.ui.active.search.dropdown input.search:focus + .text i.icon {
-  opacity: var(--opacity-disabled);
-}
-
 .ui.active.search.dropdown input.search:focus + .text {
   color: var(--color-placeholder-text) !important;
 }
