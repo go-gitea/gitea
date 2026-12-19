@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"html"
 	"html/template"
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -87,6 +88,11 @@ func RegisterGothProvider(provider GothProvider) {
 		log.Fatal("Duplicate oauth2provider type provided: %s", provider.Name())
 	}
 	gothProviders[provider.Name()] = provider
+}
+
+// GothProviderNames returns the sorted names of all registered providers, as stored in Source.Provider
+func GothProviderNames() []string {
+	return slices.Sorted(maps.Keys(gothProviders))
 }
 
 // getExistingAzureADAuthSources returns a list of Azure AD provider names that are already configured
