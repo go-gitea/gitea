@@ -45,19 +45,32 @@ func TestRepository_GetBranches(t *testing.T) {
 func TestRefsBeforeUnixEpoch(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
-	runGit := func(args ...string) {
-		require.NoError(t, gitcmd.NewCommand(gitcmd.ToTrustedCmdArgs(args)...).WithDir(dir).RunWithStderr(ctx))
-	}
-	runGit("init", "-b", "main")
-	t.Setenv("GIT_COMMITTER_DATE", "@300 -0700")
-	runGit("commit", "-q", "--allow-empty", "-m", "early")
-	runGit("branch", "early")
-	runGit("tag", "-a", "-m", "early", "v1")
-	t.Setenv("GIT_COMMITTER_DATE", "@2000 +0000")
-	runGit("commit", "-q", "--allow-empty", "-m", "mid")
-	runGit("branch", "mid")
-	t.Setenv("GIT_COMMITTER_DATE", "@1700000000 +0000")
-	runGit("commit", "-q", "--allow-empty", "-m", "recent")
+	require.NoError(t, InitRepositoryLocal(ctx, dir, true, "sha1", "main"))
+
+	// 300 -0700 falls in 1969 locally. The three timestamps also expose lexicographic sorting.
+	const input = `commit refs/heads/early
+mark :1
+committer Test <test@example.com> 300 -0700
+data 0
+
+commit refs/heads/mid
+mark :2
+committer Test <test@example.com> 2000 +0000
+data 0
+from :1
+
+commit refs/heads/main
+committer Test <test@example.com> 1700000000 +0000
+data 0
+from :2
+
+tag v1
+from :1
+tagger Test <test@example.com> 300 -0700
+data 0
+done
+`
+	require.NoError(t, gitcmd.NewCommand("fast-import", "--done").WithDir(dir).WithStdinBytes(input).RunWithStderr(ctx))
 
 	repo, err := OpenRepositoryLocal(ctx, dir)
 	require.NoError(t, err)
