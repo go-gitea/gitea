@@ -24,6 +24,14 @@ func BuildCaseInsensitiveLike(key, value string) builder.Cond {
 	return builder.Like{"LOWER(" + key + ")", strings.ToLower(value)}
 }
 
+// BuildWildcardLike builds a LIKE condition where only "*" is a wildcard
+func BuildWildcardLike(key, pattern string) builder.Cond {
+	if !strings.HasPrefix(pattern, "*") && !strings.HasSuffix(pattern, "*") {
+		pattern = "*" + pattern + "*"
+	}
+	return builder.Expr(key+" LIKE ? ESCAPE '!'", strings.NewReplacer("!", "!!", "%", "!%", "_", "!_", "*", "%").Replace(pattern))
+}
+
 // BuildCaseInsensitiveIn returns a condition to check if the given value is in the given values case-insensitively.
 // See BuildCaseInsensitiveLike for more details
 func BuildCaseInsensitiveIn(key string, values []string) builder.Cond {

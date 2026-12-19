@@ -324,12 +324,7 @@ func (opts ReleaseListOptions) cond() builder.Cond {
 		cond = cond.And(builder.Eq{"is_prerelease": opts.IsPreRelease.Value()})
 	}
 	if opts.TagFilter != "" {
-		pattern := strings.ToLower(opts.TagFilter)
-		pattern = strings.ReplaceAll(pattern, "\\", "\\\\")
-		pattern = strings.ReplaceAll(pattern, "_", "\\_")
-		pattern = strings.ReplaceAll(pattern, "%", "\\%")
-		pattern = strings.ReplaceAll(pattern, "*", "%")
-		cond = cond.And(builder.Like{"lower_tag_name", pattern})
+		cond = cond.And(db.BuildWildcardLike("lower_tag_name", strings.ToLower(opts.TagFilter)))
 	}
 	return cond
 }
