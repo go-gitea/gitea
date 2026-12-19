@@ -103,6 +103,9 @@ func parseDomainPattern(pattern string) (string, error) {
 	if strings.ContainsAny(domain, ":/") {
 		return "", fmt.Errorf("domain %q contains '/' or ':', addresses and ports belong in CIDRS/PORTS", domain)
 	}
+	if _, err := netip.ParseAddr(domain); err == nil {
+		return "", fmt.Errorf("domain %q is an IP address, use CIDRS instead", domain)
+	}
 	if strings.HasPrefix(domain, ".") {
 		return "", fmt.Errorf("domain %q: a leading dot is legacy list syntax and would never match, use a \"*.\" or \"**.\" prefix", domain)
 	}

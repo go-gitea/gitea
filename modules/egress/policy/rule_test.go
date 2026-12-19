@@ -89,6 +89,7 @@ func TestNewRule(t *testing.T) {
 			{name: "catch-all domain", spec: RuleSpec{Domains: []string{"*"}}},
 			{name: "domain with port", spec: RuleSpec{Domains: []string{"example.com:80"}}},
 			{name: "domain with slash", spec: RuleSpec{Domains: []string{"example.com/24"}}},
+			{name: "IP literal domain", spec: RuleSpec{Domains: []string{"8.8.8.8"}}},
 			{name: "wildcard mid-domain", spec: RuleSpec{Domains: []string{"ex*ample.com"}}},
 			{name: "wildcard without dot", spec: RuleSpec{Domains: []string{"*example.com"}}},
 			{name: "wildcard after prefix", spec: RuleSpec{Domains: []string{"*.ex*ample.com"}}},
