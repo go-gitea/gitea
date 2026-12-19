@@ -1006,7 +1006,6 @@
   "repo.mirror_address": "クローンするURL",
   "repo.mirror_address_desc": "必要な資格情報は「認証」セクションに設定してください。",
   "repo.mirror_address_url_invalid": "入力したURLは無効です。 URLの構成要素はすべて正しくエスケープしてください。",
-  "repo.mirror_address_protocol_invalid": "入力したURLは無効です。 ミラーできるのは、http(s):// または git:// からだけです。",
   "repo.mirror_lfs": "Large File Storage (LFS)",
   "repo.mirror_lfs_desc": "LFS データのミラーリングを有効にする。",
   "repo.mirror_lfs_endpoint": "LFS エンドポイント",

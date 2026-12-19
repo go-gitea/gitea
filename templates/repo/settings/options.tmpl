@@ -124,7 +124,12 @@
 							<tr>
 								<td>{{.PullMirror.RemoteAddress}}</td>
 								<td>{{ctx.Locale.Tr "repo.settings.mirror_settings.direction.pull"}}</td>
-								<td>{{DateUtils.FullTime .PullMirror.UpdatedUnix}}</td>
+								<td>
+									<span class="flex-text-block">
+										{{DateUtils.FullTime .PullMirror.UpdatedUnix}}
+										{{if and .PullMirror.IsSSHRemoteAddress (not .PullMirror.UseOwnerSSHKey)}}<span class="ui red label" data-tooltip-content="{{ctx.Locale.Tr "repo.settings.mirror_ssh_key_unbound"}}">{{ctx.Locale.Tr "error_title"}}</span>{{end}}
+									</span>
+								</td>
 								<td class="tw-text-right">
 									<form method="post" class="form-fetch-action tw-inline-block">
 										<input type="hidden" name="action" value="mirror-sync">

@@ -215,6 +215,7 @@ func Search(ctx *context.APIContext) {
 				OK:    false,
 				Error: err.Error(),
 			})
+			return
 		}
 		results[i] = convert.ToRepo(ctx, repo, permission)
 	}
@@ -261,6 +262,7 @@ func CreateUserRepo(ctx *context.APIContext, owner *user_model.User, opt api.Cre
 	repo, err = repo_model.GetRepositoryByID(ctx, repo.ID)
 	if err != nil {
 		ctx.APIErrorInternal(err)
+		return
 	}
 
 	ctx.JSON(http.StatusCreated, convert.ToRepo(ctx, repo, access_model.Permission{AccessMode: perm.AccessModeOwner}))
@@ -669,7 +671,7 @@ func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) err
 
 	if ctx.Repo.GitRepo == nil && !repo.IsEmpty {
 		var err error
-		ctx.Repo.GitRepo, err = git.RepositoryFromRequestContextOrOpen(ctx, repo)
+		ctx.Repo.GitRepo, err = git.RepositoryFromRequestContext(ctx, repo)
 		if err != nil {
 			ctx.APIErrorInternal(err)
 			return err
@@ -1045,7 +1047,7 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 			authPassword = authToken
 		}
 
-		remoteURL.User = nil
+		util.RemoveURLCredentials(remoteURL.URL)
 		mirror.RemoteAddress = remoteURL.String()
 		composedAddress, err := git.ParseRemoteAddr(mirror.RemoteAddress, authUsername, authPassword)
 		if err == nil {
@@ -1056,8 +1058,8 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 			return err
 		}
 
-		if err := mirror_service.UpdateAddress(ctx, mirror, composedAddress); err != nil {
-			ctx.APIErrorInternal(err)
+		if err := mirror_service.UpdateAddress(ctx, ctx.Doer, mirror, composedAddress); err != nil {
+			ctx.APIErrorAuto(err)
 			return err
 		}
 	}
@@ -1099,9 +1101,8 @@ func Delete(ctx *context.APIContext) {
 	owner := ctx.Repo.Owner
 	repo := ctx.Repo.Repository
 
-	if ctx.Repo.GitRepo != nil {
-		ctx.Repo.GitRepo.Close()
-	}
+	ctx.Repo.GitRepo.MustClose()
+	ctx.Repo.GitRepo = nil
 
 	if err := repo_service.DeleteRepository(ctx, ctx.Doer, repo, true); err != nil {
 		ctx.APIErrorInternal(err)

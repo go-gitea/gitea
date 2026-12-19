@@ -160,7 +160,9 @@ func newWebAuthMiddleware() *AuthMiddleware {
 		ar, err := common.AuthShared(ctx.Base, ctx.Session, group)
 		if err != nil {
 			log.Error("Failed to verify user: %v", err)
-			ctx.HTTPError(http.StatusUnauthorized, "Failed to authenticate user")
+			if !ctx.Written() { // SSPI renders its own sign-in page
+				ctx.HTTPError(http.StatusUnauthorized, "Failed to authenticate user")
+			}
 			return
 		}
 		ctx.Doer = ar.Doer
@@ -688,6 +690,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Combo("/keys").Get(user_setting.Keys).
 			Post(web.Bind[*forms.AddKeyForm](), user_setting.KeysPost)
 		m.Post("/keys/delete", user_setting.DeleteKey)
+		m.Post("/keys/managed-ssh/regenerate", user_setting.RegenerateSSHKeypair)
 		m.Group("/packages", func() {
 			m.Get("", user_setting.Packages)
 			m.Group("/rules", func() {
@@ -1034,6 +1037,11 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 					m.Post("/edit", web.Bind[*forms.CreateLabelForm](), org.UpdateLabel)
 					m.Post("/delete", org.DeleteLabel)
 					m.Post("/initialize", web.Bind[*forms.InitializeLabelsForm](), org.InitializeLabels)
+				})
+
+				m.Group("/managed_ssh_key", func() {
+					m.Get("", org.ManagedSSHKey)
+					m.Post("/regenerate", org.RegenerateManagedSSHKey)
 				})
 
 				m.Group("/actions", addOwnerActionsRoutes, actions.MustEnableActions)

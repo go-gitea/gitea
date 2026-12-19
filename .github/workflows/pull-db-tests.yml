@@ -167,6 +167,39 @@ jobs:
           GITHUB_READ_TOKEN: ${{ secrets.GITHUB_READ_TOKEN }}
       - run: make test-check
 
+  test-windows-unit:
+    if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
+    needs: files-changed
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/go-setup
+      - run: make test-backend
+        shell: bash
+        env:
+          GITEA_TEST_CI_SKIP_EXTERNAL: true
+          GOTEST_FLAGS: -timeout=20m
+
+  test-windows-sqlite:
+    if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
+    needs: files-changed
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/go-setup
+      - run: make test-integration
+        shell: bash
+        env:
+          GITEA_TEST_DATABASE: sqlite
+          TEST_SHARD: ${{ matrix.shard }}
+          TEST_TOTAL_SHARDS: ${{ strategy.job-total }}
+
   test-mysql:
     if: needs.files-changed.outputs.backend == 'true'
     needs: files-changed

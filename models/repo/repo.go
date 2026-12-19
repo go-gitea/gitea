@@ -209,7 +209,6 @@ type Repository struct {
 	CloseIssuesViaCommitInAnyBranch bool               `xorm:"NOT NULL DEFAULT false"`
 	Topics                          []string           `xorm:"TEXT JSON"`
 	ObjectFormatName                string             `xorm:"VARCHAR(6) NOT NULL DEFAULT 'sha1'"`
-	LatestReleaseID                 int64              `xorm:"NOT NULL DEFAULT 0"` // 0 selects the latest release by date
 
 	TrustModel TrustModelType
 
@@ -227,7 +226,7 @@ func init() {
 
 // SanitizedOriginalURL returns a sanitized OriginalURL
 func (repo *Repository) SanitizedOriginalURL() string {
-	if repo.OriginalURL == "" {
+	if !strings.Contains(repo.OriginalURL, "://") {
 		return ""
 	}
 	u, _ := util.SanitizeURL(strings.TrimSpace(repo.OriginalURL))

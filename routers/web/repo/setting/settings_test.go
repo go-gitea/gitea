@@ -192,7 +192,7 @@ func TestDeleteTeam(t *testing.T) {
 	assert.False(t, repo_service.HasRepository(t.Context(), team, repo.ID))
 }
 
-func TestHandleSettingsPostMirrorReusesCredentialsOnlyForSameAddress(t *testing.T) {
+func TestHandleSettingsPostMirror(t *testing.T) {
 	defer test.MockVariableValue(&setting.Mirror.Enabled, true)()
 
 	unittest.PrepareTestEnv(t)
@@ -201,13 +201,14 @@ func TestHandleSettingsPostMirrorReusesCredentialsOnlyForSameAddress(t *testing.
 	mirrorRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 5})
 	mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
 
-	require.NoError(t, mirror_service.UpdateAddress(t.Context(), mirror, "https://existing-user:existing-password@example.com/user2/repo1.git"))
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	require.NoError(t, mirror_service.UpdateAddress(t.Context(), user, mirror, "https://existing-user:existing-password@example.com/user2/repo1.git"))
 	mirror.LFSEndpoint = "https://lfs-user:lfs-password@lfs.example.com/store"
 	require.NoError(t, repo_model.UpdateMirror(t.Context(), mirror))
 
 	postMirrorSettings := func(form *forms.RepoSettingForm, expectedStatus int) string {
 		ctx, resp := contexttest.MockContext(t, mirrorRepo.Link()+"/settings")
-		contexttest.LoadUser(t, ctx, 2)
+		contexttest.LoadUser(t, ctx, user.ID)
 		contexttest.LoadRepo(t, ctx, mirrorRepo.ID)
 		ctx.Req.Form = url.Values{
 			"interval":            {"8h"},
@@ -244,4 +245,15 @@ func TestHandleSettingsPostMirrorReusesCredentialsOnlyForSameAddress(t *testing.
 		MirrorUsername: "existing-user",
 	}, http.StatusOK))
 	assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).LFSEndpoint)
+
+	_, err := user_model.CreateSSHKeypair(t.Context(), mirrorRepo.OwnerID)
+	require.NoError(t, err)
+	const sshAddr = "git@example.com:user2/repo1.git"
+	assert.Equal(t, "git", postMirrorSettings(&forms.RepoSettingForm{MirrorAddress: sshAddr}, http.StatusOK))
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID}).UseOwnerSSHKey)
+	require.NoError(t, repo_model.UnbindOwnerSSHKey(t.Context(), mirrorRepo.ID))
+	assert.Equal(t, "git", postMirrorSettings(&forms.RepoSettingForm{MirrorAddress: sshAddr}, http.StatusOK))
+	updatedMirror = unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: mirrorRepo.ID})
+	assert.Equal(t, sshAddr, updatedMirror.RemoteAddress)
+	assert.True(t, updatedMirror.UseOwnerSSHKey)
 }

@@ -891,7 +891,6 @@
   "repo.mirror_address": "Clonar de URL",
   "repo.mirror_address_desc": "Coloque todas as credenciais necessárias na seção de autorização.",
   "repo.mirror_address_url_invalid": "O URL fornecido é inválido. Você deve escapar todos os componentes do URL corretamente.",
-  "repo.mirror_address_protocol_invalid": "O URL fornecido é inválido. Somente locais http(s):// ou git:// podem ser usados para espelhamento.",
   "repo.mirror_lfs": "Armazenamento de Arquivo Grande (LFS)",
   "repo.mirror_lfs_desc": "Ativar espelhamento de dados LFS.",
   "repo.mirror_lfs_endpoint": "Destino LFS",

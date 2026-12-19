@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -126,16 +127,16 @@ func TestCommandString(t *testing.T) {
 	cmd := NewCommand("a", "-m msg", "it's a test", `say "hello"`)
 	assert.Equal(t, cmd.prog+` a "-m msg" "it's a test" "say \"hello\""`, cmd.LogString())
 
-	cmd = NewCommand("url: https://a:b@c/", "/root/dir-a/dir-b")
+	absDir := filepath.Join(HomeDir(), "dir-a", "dir-b")
+	cmd = NewCommand("url: https://a:b@c/").AddDynamicArguments(absDir)
 	assert.Equal(t, cmd.prog+` "url: https://(masked)@c/" .../dir-a/dir-b`, cmd.LogString())
 
-	cmd = NewCommand("url: a:b@c/", "/root/dir-a/dir-b")
+	cmd = NewCommand("url: a:b@c/").AddDynamicArguments(absDir)
 	assert.Equal(t, cmd.prog+` "url: (masked)@c/" .../dir-a/dir-b`, cmd.LogString())
 }
 
 func TestRunStdError(t *testing.T) {
-	e := &runStdError{stderr: "some error"}
-	var err RunStdError = e
+	err := NewRunStdError(assert.AnError, "some error")
 
 	var asErr RunStdError
 	require.ErrorAs(t, err, &asErr)

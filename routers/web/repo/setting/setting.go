@@ -204,11 +204,9 @@ func handleSettingsPostUpdate(ctx *context.Context) {
 	newRepoName := form.RepoName
 	// Check if repository name has been changed.
 	if !strings.EqualFold(repo.LowerName, newRepoName) {
-		// Close the GitRepo if open
-		if ctx.Repo.GitRepo != nil {
-			ctx.Repo.GitRepo.Close()
-			ctx.Repo.GitRepo = nil
-		}
+		ctx.Repo.GitRepo.MustClose()
+		ctx.Repo.GitRepo = nil
+
 		if err := repo_service.ChangeRepositoryName(ctx, ctx.Doer, repo, newRepoName); err != nil {
 			var errNameReserved db.ErrNameReserved
 			var errNamePatternNotAllowed db.ErrNamePatternNotAllowed
@@ -277,7 +275,7 @@ func handleSettingsPostMirror(ctx *context.Context) {
 	storedAddr := *u.URL
 	storedAddr.User = nil
 	// the stored credentials are write-only, never let a changed address receive them
-	if u.User != nil && strings.TrimSpace(form.MirrorAddress) == storedAddr.String() {
+	if u.User != nil && u.Scheme != "ssh" && strings.TrimSpace(form.MirrorAddress) == storedAddr.String() {
 		if form.MirrorUsername == "" {
 			form.MirrorUsername = u.User.Username()
 		}
@@ -295,7 +293,7 @@ func handleSettingsPostMirror(ctx *context.Context) {
 		return
 	}
 
-	remoteAddress, err := util.SanitizeURL(form.MirrorAddress)
+	remoteAddress, err := util.SanitizeURL(address)
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "MirrorAddress")
 		return
@@ -311,7 +309,11 @@ func handleSettingsPostMirror(ctx *context.Context) {
 		}
 	}
 
-	if err := mirror_service.UpdateAddress(ctx, pullMirror, address); err != nil {
+	if err := mirror_service.UpdateAddress(ctx, ctx.Doer, pullMirror, address); err != nil {
+		if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+			ctx.JSONErrorWithField(msg, "MirrorAddress")
+			return
+		}
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -463,33 +465,14 @@ func handleSettingsPostPushMirrorAdd(ctx *context.Context) {
 		return
 	}
 
-	remoteSuffix := util.CryptoRandomString(10)
-
-	remoteAddress, err := util.SanitizeURL(form.PushMirrorAddress)
-	if err != nil {
-		handleSettingRemoteAddrError(ctx, err, "PushMirrorAddress")
-		return
-	}
-
-	m := &repo_model.PushMirror{
-		RepoID:        repo.ID,
-		Repo:          repo,
-		RemoteName:    "remote_mirror_" + remoteSuffix,
-		SyncOnCommit:  form.PushMirrorSyncOnCommit,
-		Interval:      interval,
-		RemoteAddress: remoteAddress,
-	}
-	if err := db.Insert(ctx, m); err != nil {
+	if _, err := mirror_service.CreatePushMirror(ctx, ctx.Doer, repo, address, interval, form.PushMirrorSyncOnCommit); err != nil {
+		if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+			ctx.JSONErrorWithField(msg, "PushMirrorAddress")
+			return
+		}
 		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	if err := mirror_service.AddPushMirrorRemote(ctx, m, address); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	audit.Record(ctx, audit_model.RepositoryMirrorPushAdd, repo, "mirror_id", m.ID, "remote_address", m.RemoteAddress)
 
 	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
 	ctx.JSONRedirect(repo.Link() + "/settings")
@@ -599,9 +582,9 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 	}
 
 	if form.EnableReleases && !unit_model.TypeReleases.UnitGlobalDisabled() {
-		units = append(units, newRepoUnit(repo, unit_model.TypeReleases, &repo_model.ReleasesConfig{
-			ImmutableReleases: form.EnableImmutableReleases && !repo.IsMirror,
-		}))
+		config := *repo.MustGetUnit(ctx, unit_model.TypeReleases).ReleasesConfig()
+		config.ImmutableReleases = form.EnableImmutableReleases && !repo.IsMirror
+		units = append(units, newRepoUnit(repo, unit_model.TypeReleases, &config))
 	} else if !unit_model.TypeReleases.UnitGlobalDisabled() {
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeReleases)
 	}
@@ -850,11 +833,8 @@ func handleSettingsPostTransfer(ctx *context.Context) {
 		return
 	}
 
-	// Close the GitRepo if open
-	if ctx.Repo.GitRepo != nil {
-		ctx.Repo.GitRepo.Close()
-		ctx.Repo.GitRepo = nil
-	}
+	ctx.Repo.GitRepo.MustClose()
+	ctx.Repo.GitRepo = nil
 
 	oldFullname := repo.FullName()
 	if err := repo_service.StartRepositoryTransfer(ctx, ctx.Doer, newOwner, repo, nil); err != nil {
@@ -922,10 +902,8 @@ func handleSettingsPostDelete(ctx *context.Context) {
 		return
 	}
 
-	// Close the gitrepository before doing this.
-	if ctx.Repo.GitRepo != nil {
-		ctx.Repo.GitRepo.Close()
-	}
+	ctx.Repo.GitRepo.MustClose()
+	ctx.Repo.GitRepo = nil
 
 	if err := repo_service.DeleteRepository(ctx, ctx.Doer, ctx.Repo.Repository, true); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -1038,6 +1016,8 @@ func handleSettingRemoteAddrError(ctx *context.Context, err error, field string)
 		switch {
 		case addrErr.IsProtocolInvalid:
 			ctx.JSONErrorWithField(ctx.Tr("repo.mirror_address_protocol_invalid"), field)
+		case addrErr.IsAuthNotSupported:
+			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.ssh_auth_not_supported"), field)
 		case addrErr.IsURLError:
 			ctx.JSONErrorWithField(ctx.Tr("form.url_error", addrErr.Host), field)
 		case addrErr.IsPermissionDenied:

@@ -93,10 +93,16 @@ conditional `UPDATE` or a lock.
 
 ### Git
 
-- Pass already opened repositories down or use `git.RepositoryFromContextOrOpen`
+- Pass already opened repositories down or use `git.OpenRepositoryFromContext`
   rather than reopening them or spawning extra `git` processes.
 - If git command stderr output is not handled by the caller, then it needs to use RunWithStderr
   to make sure the git error message is included in the returned error and displayed in the logs.
+
+### Repository units
+
+Unit-specific settings and state live in the unit's JSON `repo_unit.config`, typed in
+`models/repo/repo_unit.go`, not in `repository` columns, so they need no migration and go away
+with the unit. Data queried across repositories or growing with use belongs in its own table.
 
 ## Dependencies
 

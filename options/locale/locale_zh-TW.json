@@ -802,7 +802,6 @@
   "repo.mirror_sync_on_commit": "推送提交後進行同步",
   "repo.mirror_address": "從 URL Clone",
   "repo.mirror_address_desc": "在授權資訊中填入必要的資料。",
-  "repo.mirror_address_protocol_invalid": "提供的 URL 無效。僅可使用 http(s):// 或 git:// 位置進行鏡像。",
   "repo.mirror_lfs": "大型檔案存儲 (LFS)",
   "repo.mirror_lfs_desc": "啟動 LFS 檔案的鏡像功能。",
   "repo.mirror_lfs_endpoint": "LFS 端點",
