@@ -1066,7 +1066,7 @@ func TestPullRequestCommitStatusEvent(t *testing.T) {
 					ContentReader: strings.NewReader(`name: test
 on:
   pull_request:
-    types: [assigned, unassigned, labeled, unlabeled, opened, edited, closed, reopened, synchronize, milestoned, demilestoned, review_requested, review_request_removed]
+    types: [assigned, unassigned, labeled, unlabeled, opened, edited, closed, reopened, synchronize, milestoned, demilestoned, review_requested, review_request_removed, locked, unlocked]
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -1243,6 +1243,14 @@ jobs:
 		// review_request_removed
 		_, err = issue_service.ReviewRequest(t.Context(), pullIssue, user2, nil, user4, false)
 		assert.NoError(t, err)
+		checkCommitStatusAndInsertFakeStatus(t, repo, sha)
+
+		// locked
+		require.NoError(t, issue_service.LockIssue(t.Context(), &issues_model.IssueLockOptions{Doer: user2, Issue: pullIssue}))
+		checkCommitStatusAndInsertFakeStatus(t, repo, sha)
+
+		// unlocked
+		require.NoError(t, issue_service.UnlockIssue(t.Context(), &issues_model.IssueLockOptions{Doer: user2, Issue: pullIssue}))
 		checkCommitStatusAndInsertFakeStatus(t, repo, sha)
 
 		mergeRefCommitID := func() string {

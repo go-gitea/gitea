@@ -365,6 +365,32 @@ func (m *webhookNotifier) DeleteIssue(ctx context.Context, doer *user_model.User
 	}
 }
 
+func (m *webhookNotifier) IssueChangeLock(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) {
+	action := util.Iif(issue.IsLocked, api.HookIssueLocked, api.HookIssueUnlocked)
+	if issue.IsPull {
+		if err := issue.LoadPullRequest(ctx); err != nil {
+			log.Error("LoadPullRequest: %v", err)
+			return
+		}
+		notifyPullRequestChange(ctx, doer, issue.PullRequest, webhook_module.HookEventPullRequest, &api.PullRequestPayload{Action: action})
+		return
+	}
+	if err := issue.LoadRepo(ctx); err != nil {
+		log.Error("LoadRepo: %v", err)
+		return
+	}
+	permission, _ := access_model.GetDoerRepoPermission(ctx, issue.Repo, doer)
+	if err := PrepareWebhooks(ctx, EventSource{Repository: issue.Repo}, webhook_module.HookEventIssues, &api.IssuePayload{
+		Action:     action,
+		Index:      issue.Index,
+		Issue:      convert.ToAPIIssue(ctx, doer, issue),
+		Repository: convert.ToRepo(ctx, issue.Repo, permission),
+		Sender:     convert.ToUser(ctx, doer, nil),
+	}); err != nil {
+		log.Error("PrepareWebhooks: %v", err)
+	}
+}
+
 func (m *webhookNotifier) NewPullRequest(ctx context.Context, pull *issues_model.PullRequest, mentions []*user_model.User) {
 	if err := pull.LoadIssue(ctx); err != nil {
 		log.Error("pull.LoadIssue: %v", err)
