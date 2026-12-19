@@ -14,16 +14,20 @@ import (
 	"gitea.dev/modules/util"
 
 	"github.com/blevesearch/bleve/v2"
+	"github.com/blevesearch/bleve/v2/analysis"
 	"github.com/blevesearch/bleve/v2/analysis/analyzer/custom"
+	"github.com/blevesearch/bleve/v2/analysis/token/camelcase"
 	"github.com/blevesearch/bleve/v2/analysis/token/lowercase"
 	"github.com/blevesearch/bleve/v2/analysis/token/unicodenorm"
 	"github.com/blevesearch/bleve/v2/analysis/tokenizer/unicode"
 	"github.com/blevesearch/bleve/v2/mapping"
+	"github.com/blevesearch/bleve/v2/registry"
 	"github.com/blevesearch/bleve/v2/search/query"
 )
 
 const (
 	issueIndexerAnalyzer      = "issueIndexer"
+	issuePhraseQueryAnalyzer  = "issuePhraseQuery"
 	issueIndexerDocType       = "issueIndexerDocType"
 	issueIndexerLatestVersion = 8
 )
@@ -115,6 +119,23 @@ func generateIssueIndexMapping() (mapping.IndexMapping, error) {
 	return mapping, nil
 }
 
+// issuePhraseQueryAnalyzerConstructor builds issueIndexerAnalyzer without the whole-word copies, which make phrase search
+// branch per word. It is registered globally rather than in the mapping, so existing indexes can use it without a rebuild.
+func issuePhraseQueryAnalyzerConstructor(_ map[string]any, _ *registry.Cache) (analysis.Analyzer, error) {
+	return &analysis.DefaultAnalyzer{
+		Tokenizer: unicode.NewUnicodeTokenizer(),
+		TokenFilters: []analysis.TokenFilter{
+			unicodenorm.MustNewUnicodeNormalizeFilter(unicodenorm.NFC),
+			camelcase.NewCamelCaseFilter(),
+			lowercase.NewLowerCaseFilter(),
+		},
+	}, nil
+}
+
+func init() {
+	util.MustNoError(registry.RegisterAnalyzer(issuePhraseQueryAnalyzer, issuePhraseQueryAnalyzerConstructor))
+}
+
 var _ internal.Indexer = &Indexer{}
 
 // Indexer implements Indexer interface
@@ -177,9 +198,9 @@ func (b *Indexer) Search(ctx context.Context, options *internal.SearchOptions) (
 			}...))
 		} else /* exact */ {
 			queries = append(queries, bleve.NewDisjunctionQuery([]query.Query{
-				inner_bleve.MatchPhraseQuery(options.Keyword, "title", issueIndexerAnalyzer, 0),
-				inner_bleve.MatchPhraseQuery(options.Keyword, "content", issueIndexerAnalyzer, 0),
-				inner_bleve.MatchPhraseQuery(options.Keyword, "comments", issueIndexerAnalyzer, 0),
+				inner_bleve.MatchPhraseQuery(options.Keyword, "title", issuePhraseQueryAnalyzer, 0),
+				inner_bleve.MatchPhraseQuery(options.Keyword, "content", issuePhraseQueryAnalyzer, 0),
+				inner_bleve.MatchPhraseQuery(options.Keyword, "comments", issuePhraseQueryAnalyzer, 0),
 			}...))
 		}
 	}
