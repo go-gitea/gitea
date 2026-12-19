@@ -205,4 +205,47 @@ func TestAPIListAndGetHookDeliveries(t *testing.T) {
 			MakeRequest(t, NewRequest(t, "GET", url).AddTokenAuth(orgToken), http.StatusNotFound)
 		}
 	})
+
+	t.Run("UserAndAdmin", func(t *testing.T) {
+		userToken := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteUser)
+		adminToken := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteAdmin)
+		createHook := func(url, token string, config api.CreateHookOptionConfig) *api.Hook {
+			config["content_type"] = "json"
+			config["url"] = "http://example.com/"
+			return DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", url, api.CreateHookOption{Type: "gitea", Config: config}).AddTokenAuth(token), http.StatusCreated), &api.Hook{})
+		}
+		userHook := createHook("/api/v1/user/hooks", userToken, api.CreateHookOptionConfig{})
+		systemHook := createHook("/api/v1/admin/hooks", adminToken, api.CreateHookOptionConfig{"is_system_webhook": "true"})
+
+		for _, c := range []struct {
+			baseURL, token string
+			hookID         int64
+		}{
+			{"/api/v1/user/hooks", userToken, userHook.ID},
+			{"/api/v1/admin/hooks", adminToken, systemHook.ID},
+		} {
+			task, err := webhook_model.CreateHookTask(t.Context(), &webhook_model.HookTask{
+				HookID:         c.hookID,
+				EventType:      webhook_module.HookEventPush,
+				PayloadVersion: 2,
+			})
+			require.NoError(t, err)
+
+			deliveriesURL := fmt.Sprintf("%s/%d/deliveries", c.baseURL, c.hookID)
+			deliveries := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", deliveriesURL).AddTokenAuth(c.token), http.StatusOK), &api.HookDeliveryList{})
+			require.Len(t, *deliveries, 1)
+			assert.Equal(t, task.UUID, (*deliveries)[0].UUID)
+			delivery := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", deliveriesURL+"/"+task.UUID).AddTokenAuth(c.token), http.StatusOK), &api.HookDelivery{})
+			assert.Equal(t, task.UUID, delivery.UUID)
+		}
+
+		for url, token := range map[string]string{
+			fmt.Sprintf("/api/v1/user/hooks/%d/deliveries", systemHook.ID):              userToken,
+			fmt.Sprintf("/api/v1/user/hooks/%d/deliveries/%s", hook.ID, tasks[0].UUID):  userToken,
+			fmt.Sprintf("/api/v1/admin/hooks/%d/deliveries", userHook.ID):               adminToken,
+			fmt.Sprintf("/api/v1/admin/hooks/%d/deliveries/%s", hook.ID, tasks[0].UUID): adminToken,
+		} {
+			MakeRequest(t, NewRequest(t, "GET", url).AddTokenAuth(token), http.StatusNotFound)
+		}
+	})
 }
