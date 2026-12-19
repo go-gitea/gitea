@@ -705,7 +705,6 @@
   "repo.mirror_sync_on_commit": "Sincronizar cuando los commits sean subidos",
   "repo.mirror_address": "Clonar desde URL",
   "repo.mirror_address_desc": "Ponga cualquier credencial requerida en la sección de Autorización.",
-  "repo.mirror_address_protocol_invalid": "La URL proporcionada no es válida. Sólo http(s):// o git:// se puede utilizar para ser replicadas.",
   "repo.mirror_lfs": "Almacenamiento de archivos grande (LFS)",
   "repo.mirror_lfs_desc": "Activar la reproducción de datos LFS.",
   "repo.mirror_lfs_endpoint": "Punto final de LFS",

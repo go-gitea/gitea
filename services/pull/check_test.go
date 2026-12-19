@@ -11,8 +11,10 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	access_model "gitea.dev/models/perm/access"
 	"gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/graceful"
@@ -83,7 +85,9 @@ func TestCheckSigningRequirementsHeadCommits(t *testing.T) {
 	require.NoError(t, pr.LoadHeadRepo(ctx))
 
 	check := func() error {
-		return checkSigningRequirements(ctx, pr, nil, repo_model.MergeStyleFastForwardOnly, false)
+		pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
+		require.NoError(t, err)
+		return checkSigningRequirements(ctx, pr, pb, nil, repo_model.MergeStyleFastForwardOnly)
 	}
 
 	// No protected branch rule on the base branch: the check must pass.
@@ -105,6 +109,26 @@ func TestCheckSigningRequirementsHeadCommits(t *testing.T) {
 	pb.RequireSignedCommits = true
 	require.NoError(t, git_model.UpdateProtectBranch(ctx, pr.BaseRepo, pb, git_model.WhitelistOptions{}))
 	require.ErrorIs(t, check(), ErrHeadCommitsNotAllVerified)
+}
+
+func TestCheckPullMergeableStyle(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	prUnit := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: pr.BaseRepoID, Type: unit.TypePullRequests})
+	prUnit.PullRequestsConfig().AllowMerge = false
+	require.NoError(t, repo_model.UpdateRepoUnitConfig(ctx, prUnit))
+	require.NoError(t, pr.LoadBaseRepo(ctx))
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	perm, err := access_model.GetDoerRepoPermission(ctx, pr.BaseRepo, doer)
+	require.NoError(t, err)
+
+	check := func() error {
+		return CheckPullMergeable(ctx, doer, &perm, pr, MergeCheckTypeAuto, repo_model.MergeStyleMerge, false)
+	}
+	require.ErrorAs(t, check(), &ErrInvalidMergeStyle{})
+	require.NoError(t, db.Insert(ctx, &git_model.ProtectedBranch{RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch, ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequireMergeQueue: true}}))
+	require.NoError(t, check())
 }
 
 func TestMarkPullRequestAsMergeable(t *testing.T) {

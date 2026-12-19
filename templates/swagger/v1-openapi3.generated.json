@@ -8312,6 +8312,7 @@
             "x-go-name": "DeleteBranchAfterMerge"
           },
           "do": {
+            "description": "The merge style, defaults to the default merge style of the repository",
             "enum": [
               "merge",
               "rebase",
@@ -8349,9 +8350,6 @@
             "x-go-name": "MergeWhenChecksSucceed"
           }
         },
-        "required": [
-          "do"
-        ],
         "type": "object",
         "x-go-name": "MergePullRequestForm",
         "x-go-package": "gitea.dev/services/forms"
