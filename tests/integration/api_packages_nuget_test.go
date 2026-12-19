@@ -55,6 +55,9 @@ func TestPackageNuGet(t *testing.T) {
 		DownloadCount            nuget.TypedValue[int64]     `xml:"DownloadCount"`
 		ID                       string                      `xml:"Id"`
 		IconURL                  string                      `xml:"IconUrl,omitempty"`
+		IsAbsoluteLatestVersion  nuget.TypedValue[bool]      `xml:"IsAbsoluteLatestVersion"`
+		IsLatestVersion          nuget.TypedValue[bool]      `xml:"IsLatestVersion"`
+		IsPrerelease             nuget.TypedValue[bool]      `xml:"IsPrerelease"`
 		Language                 string                      `xml:"Language,omitempty"`
 		LastUpdated              nuget.TypedValue[time.Time] `xml:"LastUpdated"`
 		LicenseURL               string                      `xml:"LicenseUrl,omitempty"`
@@ -709,6 +712,8 @@ AAAjQmxvYgAAAGm7ENm9SGxMtAFVvPUsPJTF6PbtAAAAAFcVogEJAAAAAQAAAA==`)
 				assert.Equal(t, packageRequireLicenseAcceptance, result.Properties.RequireLicenseAcceptance.Value)
 				assert.Equal(t, packageTags, result.Properties.Tags)
 				assert.Equal(t, packageTitle, result.Properties.Title)
+				assert.True(t, result.Properties.IsLatestVersion.Value)
+				assert.True(t, result.Properties.IsAbsoluteLatestVersion.Value)
 
 				packageVersion := strings.Join([]string{dependencyID, dependencyVersion, dependencyTargetFramework}, ":")
 				assert.Equal(t, packageVersion, result.Properties.Dependencies)
@@ -772,6 +777,39 @@ AAAjQmxvYgAAAGm7ENm9SGxMtAFVvPUsPJTF6PbtAAAAAFcVogEJAAAAAQAAAA==`)
 			resp = MakeRequest(t, req, http.StatusOK)
 
 			assert.Equal(t, "1", resp.Body.String())
+		})
+
+		t.Run("v2LatestVersion", func(t *testing.T) {
+			defer tests.PrintCurrentTest(t)()
+
+			// version: IsLatestVersion, IsAbsoluteLatestVersion, IsPrerelease
+			expected := map[string][3]bool{
+				packageVersion: {true, false, false},
+				"1.1.0-beta":   {false, true, true},
+				"1.0.2":        {false, false, false},
+			}
+			for _, version := range []string{"1.1.0-beta", "1.0.2"} {
+				req := NewRequestWithBody(t, "PUT", url, createPackage(packageName, version)).
+					AddBasicAuth(user.Name)
+				MakeRequest(t, req, http.StatusCreated)
+				defer MakeRequest(t, NewRequest(t, "DELETE", fmt.Sprintf("%s/%s/%s", url, packageName, version)).AddBasicAuth(user.Name), http.StatusNoContent)
+			}
+
+			for _, top := range []int{1, 3} {
+				req := NewRequest(t, "GET", fmt.Sprintf("%s/FindPackagesById()?id='%s'&$top=%d", url, packageName, top)).
+					AddBasicAuth(user.Name)
+				resp := MakeRequest(t, req, http.StatusOK)
+
+				var result FeedResponse
+				decodeXML(t, resp, &result)
+
+				assert.Len(t, result.Entries, top)
+				for _, entry := range result.Entries {
+					p := entry.Properties
+					flags := [3]bool{p.IsLatestVersion.Value, p.IsAbsoluteLatestVersion.Value, p.IsPrerelease.Value}
+					assert.Equal(t, expected[p.Version], flags, p.Version)
+				}
+			}
 		})
 
 		t.Run("v3", func(t *testing.T) {

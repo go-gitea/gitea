@@ -11,6 +11,7 @@ import (
 	"time"
 
 	packages_model "gitea.dev/models/packages"
+	nuget_model "gitea.dev/models/packages/nuget"
 	nuget_module "gitea.dev/modules/packages/nuget"
 )
 
@@ -153,6 +154,18 @@ var Metadata = &EdmxMetadata{
 							Type: "Edm.Int64",
 						},
 						{
+							Name: "IsAbsoluteLatestVersion",
+							Type: "Edm.Boolean",
+						},
+						{
+							Name: "IsLatestVersion",
+							Type: "Edm.Boolean",
+						},
+						{
+							Name: "IsPrerelease",
+							Type: "Edm.Boolean",
+						},
+						{
 							Name: "LastUpdated",
 							Type: "Edm.DateTime",
 						},
@@ -257,6 +270,9 @@ type FeedEntryProperties struct {
 	DownloadCount            TypedValue[int64]     `xml:"d:DownloadCount"`
 	ID                       string                `xml:"d:Id"`
 	IconURL                  string                `xml:"d:IconUrl,omitempty"`
+	IsAbsoluteLatestVersion  TypedValue[bool]      `xml:"d:IsAbsoluteLatestVersion"`
+	IsLatestVersion          TypedValue[bool]      `xml:"d:IsLatestVersion"`
+	IsPrerelease             TypedValue[bool]      `xml:"d:IsPrerelease"`
 	Language                 string                `xml:"d:Language,omitempty"`
 	LastUpdated              TypedValue[time.Time] `xml:"d:LastUpdated"`
 	LicenseURL               string                `xml:"d:LicenseUrl,omitempty"`
@@ -305,10 +321,10 @@ type FeedResponse struct {
 	Count   int64              `xml:"m:count"`
 }
 
-func createFeedResponse(l *linkBuilder, totalEntries int64, pds []*packages_model.PackageDescriptor) *FeedResponse {
+func createFeedResponse(l *linkBuilder, totalEntries int64, pds []*packages_model.PackageDescriptor, latest map[int64]nuget_model.LatestVersionIDs) *FeedResponse {
 	entries := make([]*FeedEntry, 0, len(pds))
 	for _, pd := range pds {
-		entries = append(entries, createEntry(l, pd, false))
+		entries = append(entries, createEntry(l, pd, latest[pd.Package.ID], false))
 	}
 
 	links := []FeedEntryLink{
@@ -334,7 +350,7 @@ func createFeedResponse(l *linkBuilder, totalEntries int64, pds []*packages_mode
 	}
 }
 
-func createEntry(l *linkBuilder, pd *packages_model.PackageDescriptor, withNamespace bool) *FeedEntry {
+func createEntry(l *linkBuilder, pd *packages_model.PackageDescriptor, latest nuget_model.LatestVersionIDs, withNamespace bool) *FeedEntry {
 	metadata := packages_model.DescriptorMetadata[*nuget_module.Metadata](pd)
 
 	id := l.GetPackageMetadataURL(pd.Package.Name, pd.Version.Version)
@@ -369,6 +385,9 @@ func createEntry(l *linkBuilder, pd *packages_model.PackageDescriptor, withNames
 			DownloadCount:            TypedValue[int64]{Type: "Edm.Int64", Value: pd.Version.DownloadCount},
 			ID:                       pd.Package.Name,
 			IconURL:                  metadata.IconURL,
+			IsAbsoluteLatestVersion:  TypedValue[bool]{Type: "Edm.Boolean", Value: pd.Version.ID == latest.Absolute},
+			IsLatestVersion:          TypedValue[bool]{Type: "Edm.Boolean", Value: pd.Version.ID == latest.Stable},
+			IsPrerelease:             TypedValue[bool]{Type: "Edm.Boolean", Value: pd.Version.IsPrerelease()},
 			Language:                 metadata.Language,
 			LastUpdated:              createdValue,
 			LicenseURL:               metadata.LicenseURL,
