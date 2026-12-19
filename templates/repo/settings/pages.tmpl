@@ -1,0 +1,125 @@
+{{template "repo/settings/layout_head" (dict "pageClass" "repository settings pages")}}
+<div class="repo-setting-content" data-global-init="initRepoPagesSettings">
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.pages.build.title"}}</h4>
+	<div class="ui attached segment">
+		{{if .Repository.IsPrivate}}
+			<div class="ui warning message tw-break-anywhere">{{ctx.Locale.Tr "repo.settings.pages.private_source_public_site"}}</div>
+		{{end}}
+		{{if .PagesSourceError}}
+			<div class="ui warning message tw-break-anywhere">
+				<div class="header">{{ctx.Locale.Tr "repo.settings.pages.build.source_error"}}</div>
+				<p>{{.PagesSourceError}}</p>
+			</div>
+		{{end}}
+
+		<form class="ui form" method="post">
+			<input type="hidden" name="action" value="save">
+			<div class="inline field">
+				<label>{{ctx.Locale.Tr "repo.settings.pages.enabled"}}</label>
+				<div class="ui checkbox">
+					<input type="checkbox" name="enabled" value="true" {{if .PagesSite.Enabled}}checked{{end}}>
+					<label>{{ctx.Locale.Tr "repo.settings.pages.enabled.description"}}</label>
+				</div>
+			</div>
+			<div class="field">
+				<label for="pages-source-type">{{ctx.Locale.Tr "repo.settings.pages.source"}}</label>
+				<select class="ui selection dropdown" id="pages-source-type" name="source_type" required>
+					<option value="" disabled {{if not .PagesHasSite}}selected{{end}}>{{ctx.Locale.Tr "repo.settings.pages.source.choose"}}</option>
+					<option value="artifact" {{if eq .PagesSite.SourceType "artifact"}}selected{{end}}>{{ctx.Locale.Tr "repo.settings.pages.source.artifact"}}</option>
+					<option value="branch" {{if eq .PagesSite.SourceType "branch"}}selected{{end}}>{{ctx.Locale.Tr "repo.settings.pages.source.branch"}}</option>
+				</select>
+			</div>
+
+			<fieldset class="tw-mx-0 tw-mt-0 tw-mb-4 tw-min-w-0 tw-border-0 tw-p-0 {{if ne .PagesSite.SourceType "artifact"}}tw-hidden{{end}}" data-pages-source-panel="artifact" {{if ne .PagesSite.SourceType "artifact"}}disabled{{end}}>
+				<div class="field">
+					<label for="pages-actions-branch">{{ctx.Locale.Tr "repo.settings.pages.actions.branch"}}</label>
+					<input id="pages-actions-branch" name="source_branch" value="{{if eq .PagesSite.SourceType "artifact"}}{{.PagesSite.SourceBranch}}{{end}}" placeholder="main">
+					<p class="help">{{ctx.Locale.Tr "repo.settings.pages.actions.help"}} <a href="{{.RepoLink}}/actions">{{ctx.Locale.Tr "repo.settings.pages.actions.link"}}</a></p>
+				</div>
+			</fieldset>
+			<fieldset class="tw-mx-0 tw-mt-0 tw-mb-4 tw-min-w-0 tw-border-0 tw-p-0 {{if ne .PagesSite.SourceType "branch"}}tw-hidden{{end}}" data-pages-source-panel="branch" {{if ne .PagesSite.SourceType "branch"}}disabled{{end}}>
+				<div class="field">
+					<label>{{ctx.Locale.Tr "repo.settings.pages.branch"}}</label>
+					{{$pagesSourceBranch := .Repository.DefaultBranch}}
+					{{if and (eq .PagesSite.SourceType "branch") .PagesSite.SourceBranch}}{{$pagesSourceBranch = .PagesSite.SourceBranch}}{{end}}
+					<input type="hidden" id="pages-source-branch" name="source_branch" value="{{$pagesSourceBranch}}">
+					{{template "repo/branch_dropdown" dict
+						"Repository" .Repository
+						"CurrentRefType" "branch"
+						"CurrentRefShortName" $pagesSourceBranch
+						"RefInputID" "pages-source-branch"
+						"ShowTabBranches" true
+					}}
+				</div>
+				<div class="field">
+					<label for="pages-source-path">{{ctx.Locale.Tr "repo.settings.pages.path"}}</label>
+					<input id="pages-source-path" name="source_path" value="{{if eq .PagesSite.SourceType "branch"}}{{.PagesSite.SourcePath}}{{end}}" placeholder="docs">
+					<p class="help">{{ctx.Locale.Tr "repo.settings.pages.path.help"}}</p>
+				</div>
+			</fieldset>
+			<div class="field">
+				<label for="pages-version-retention-count">{{ctx.Locale.Tr "repo.settings.pages.retention"}}</label>
+				<input class="tw-w-auto" id="pages-version-retention-count" name="version_retention_count" type="number" min="{{.PagesMinVersionRetentionCount}}" max="{{.PagesMaxVersionRetentionCount}}" value="{{.PagesSite.VersionRetentionCount}}" required>
+				<p class="help">{{ctx.Locale.Tr "repo.settings.pages.retention.help"}}</p>
+			</div>
+			<button class="ui primary button" type="submit">{{ctx.Locale.Tr "repo.settings.pages.save"}}</button>
+		</form>
+	</div>
+
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.pages.domain.title"}}</h4>
+	<div class="ui attached segment">
+		{{if not .PagesHasSite}}
+			<div class="ui message">{{ctx.Locale.Tr "repo.settings.pages.domain.configure_source"}}</div>
+		{{else if .PagesPendingDomain}}
+			<div class="ui warning message tw-break-anywhere">
+				<div class="header">{{ctx.Locale.Tr "repo.settings.pages.domain.pending" .PagesPendingDomain.Host}}</div>
+				<p>{{ctx.Locale.Tr "repo.settings.pages.domain.pending.description"}}</p>
+				{{if .PagesActiveDomain}}<p>{{ctx.Locale.Tr "repo.settings.pages.domain.pending.current" .PagesActiveDomain.Host}}</p>{{end}}
+				{{template "repo/settings/pages_txt" .PagesPendingDomain}}
+			</div>
+			<button type="button" class="ui red button link-action" data-url="{{.RepoLink}}/settings/pages?action=remove-domain&amp;domain_id={{.PagesPendingDomain.ID}}" data-fetch-sync="$body" data-modal-confirm-header="{{ctx.Locale.Tr "repo.settings.pages.domain.remove_confirm"}}" data-modal-confirm-content="{{ctx.Locale.Tr "repo.settings.pages.domain.remove_confirm_desc" .PagesPendingDomain.Host}}">{{ctx.Locale.Tr "repo.settings.pages.domain.remove"}}</button>
+		{{else if not .PagesReleasingDomains}}
+			<form class="ui form" method="post">
+				<input type="hidden" name="action" value="add-domain">
+				<div class="field">
+					<label for="pages-domain">{{ctx.Locale.Tr "repo.settings.pages.domain"}}</label>
+					<input id="pages-domain" name="host" value="{{if .PagesActiveDomain}}{{.PagesActiveDomain.Host}}{{end}}" placeholder="www.example.com" required>
+				</div>
+				<button class="ui primary button" type="submit">{{if .PagesActiveDomain}}{{ctx.Locale.Tr "repo.settings.pages.domain.change"}}{{else}}{{ctx.Locale.Tr "repo.settings.pages.domain.add"}}{{end}}</button>
+			</form>
+		{{end}}
+
+		{{range $domain := .PagesReleasingDomains}}
+			<div class="ui info message tw-break-anywhere">
+				<div class="header">{{ctx.Locale.Tr "repo.settings.pages.domain.releasing" $domain.Host}}</div>
+				<p>{{ctx.Locale.Tr "repo.settings.pages.domain.releasing.description"}}</p>
+			</div>
+		{{end}}
+
+		{{if .PagesActiveDomain}}
+			<div class="ui divider"></div>
+			<div class="flex-divided-list items-with-main">
+				<div class="item">
+					<div class="item-main">
+						<div class="item-title tw-break-anywhere">
+							{{.PagesActiveDomain.Host}}
+							<span class="ui basic label">{{ctx.Locale.Tr "repo.settings.pages.domain.state.active"}}</span>
+						</div>
+					</div>
+					<div class="item-trailing">
+						<button type="button" class="ui red tiny button link-action" data-url="{{.RepoLink}}/settings/pages?action=remove-domain&amp;domain_id={{.PagesActiveDomain.ID}}" data-fetch-sync="$body" data-modal-confirm-header="{{ctx.Locale.Tr "repo.settings.pages.domain.remove_confirm"}}" data-modal-confirm-content="{{ctx.Locale.Tr "repo.settings.pages.domain.remove_confirm_desc" .PagesActiveDomain.Host}}">{{ctx.Locale.Tr "repo.settings.pages.domain.remove"}}</button>
+					</div>
+				</div>
+			</div>
+
+			{{if not .PagesRequireGiteaTXTRecord}}
+				<div class="ui info message tw-break-anywhere">{{ctx.Locale.Tr "repo.settings.pages.domain.policy_disabled"}}</div>
+			{{else}}
+				<div class="ui {{if eq .PagesActiveDomain.TXTResult "valid"}}positive{{else}}warning{{end}} message tw-break-anywhere">
+					{{template "repo/settings/pages_txt" .PagesActiveDomain}}
+				</div>
+			{{end}}
+		{{end}}
+	</div>
+</div>
+{{template "repo/settings/layout_footer" .}}

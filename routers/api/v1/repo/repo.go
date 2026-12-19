@@ -497,7 +497,7 @@ func Get(ctx *context.APIContext) {
 		return
 	}
 
-	ctx.JSON(http.StatusOK, convert.ToRepo(ctx, ctx.Repo.Repository, ctx.Repo.Permission))
+	respondRepository(ctx, ctx.Repo.Repository, ctx.Repo.Permission)
 }
 
 // GetByID returns a single Repository
@@ -537,7 +537,22 @@ func GetByID(ctx *context.APIContext) {
 		ctx.APIErrorNotFound()
 		return
 	}
-	ctx.JSON(http.StatusOK, convert.ToRepo(ctx, repo, permission))
+	respondRepository(ctx, repo, permission)
+}
+
+func respondRepository(ctx *context.APIContext, repo *repo_model.Repository, permission access_model.Permission) {
+	repository := convert.ToRepo(ctx, repo, permission)
+	if repository == nil {
+		ctx.APIErrorInternal(fmt.Errorf("respondRepository: failed to convert repository %d", repo.ID))
+		return
+	}
+	if permission.CanRead(unit_model.TypeCode) || permission.IsAdmin() || ctx.IsUserSiteAdmin() {
+		if err := loadPagesCurrentVersion(ctx, repository); err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	}
+	ctx.JSON(http.StatusOK, repository)
 }
 
 // Edit edit repository properties
@@ -613,8 +628,8 @@ func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) err
 	if opts.Name != nil {
 		newRepoName = *opts.Name
 	}
-	// Check if repository name has been changed and not just a case change
-	if !strings.EqualFold(repo.LowerName, newRepoName) {
+	pathChanged := !strings.EqualFold(repo.LowerName, newRepoName)
+	if pathChanged {
 		if err := repo_service.ChangeRepositoryName(ctx, ctx.Doer, repo, newRepoName); err != nil {
 			switch {
 			case repo_model.IsErrRepoAlreadyExist(err):
@@ -693,7 +708,10 @@ func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) err
 		}
 	}
 
-	if err := repo_service.UpdateRepository(ctx, repo, visibilityChanged); err != nil {
+	if err := repo_service.UpdateRepository(ctx, repo, repo_service.UpdateRepositoryOptions{
+		VisibilityChanged: visibilityChanged,
+		PathChanged:       pathChanged,
+	}); err != nil {
 		ctx.APIErrorInternal(err)
 		return err
 	}

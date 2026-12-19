@@ -202,8 +202,8 @@ func handleSettingsPostUpdate(ctx *context.Context) {
 	}
 
 	newRepoName := form.RepoName
-	// Check if repository name has been changed.
-	if !strings.EqualFold(repo.LowerName, newRepoName) {
+	pathChanged := !strings.EqualFold(repo.LowerName, newRepoName)
+	if pathChanged {
 		ctx.Repo.GitRepo.MustClose()
 		ctx.Repo.GitRepo = nil
 
@@ -234,7 +234,7 @@ func handleSettingsPostUpdate(ctx *context.Context) {
 	repo.Website = form.Website
 	repo.IsTemplate = form.Template
 
-	if err := repo_service.UpdateRepository(ctx, repo, false); err != nil {
+	if err := repo_service.UpdateRepository(ctx, repo, repo_service.UpdateRepositoryOptions{PathChanged: pathChanged}); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -637,7 +637,7 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 		return
 	}
 	if repoChanged {
-		if err := repo_service.UpdateRepository(ctx, repo, false); err != nil {
+		if err := repo_service.UpdateRepository(ctx, repo, repo_service.UpdateRepositoryOptions{}); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}

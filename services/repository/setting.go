@@ -16,6 +16,7 @@ import (
 	"gitea.dev/modules/util"
 	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/audit"
+	pages_service "gitea.dev/services/pages"
 )
 
 // UpdateRepositoryUnits updates a repository's units
@@ -65,9 +66,32 @@ func UpdateRepositoryUnits(ctx context.Context, repo *repo_model.Repository, uni
 	return nil
 }
 
+func archiveRepository(ctx context.Context, repo *repo_model.Repository) error {
+	updated, release, err := pages_service.LockLifecycleState(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		if err := pages_service.DisableRepositoryInTransaction(ctx, repo.ID, updated); err != nil {
+			return err
+		}
+		return repo_model.SetArchiveRepoState(ctx, repo, true)
+	})
+}
+
 // SetRepositoryArchived archives or unarchives a repository
 func SetRepositoryArchived(ctx context.Context, repo *repo_model.Repository, archived bool) error {
-	if err := repo_model.SetArchiveRepoState(ctx, repo, archived); err != nil {
+	wasArchived, archivedUnix := repo.IsArchived, repo.ArchivedUnix
+	var err error
+	if archived {
+		err = archiveRepository(ctx, repo)
+	} else {
+		err = repo_model.SetArchiveRepoState(ctx, repo, false)
+	}
+	if err != nil {
+		repo.IsArchived, repo.ArchivedUnix = wasArchived, archivedUnix
 		log.Error("Failed to %s repository %s: %v", util.Iif(archived, "archive", "unarchive"), repo.FullName(), err)
 		return err
 	}
