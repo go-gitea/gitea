@@ -421,15 +421,25 @@ func TeamRepositories(ctx *context.Context) {
 	ctx.Data["PageIsOrgTeams"] = true
 	ctx.Data["PageIsOrgTeamRepos"] = true
 
-	repos, err := repo_model.GetTeamRepositories(ctx, &repo_model.SearchTeamRepoOptions{
-		TeamID: ctx.Org.Team.ID,
-	})
+	page := max(ctx.FormInt("page"), 1)
+	pageSize := setting.UI.User.RepoPagingNum
+	opts := &repo_model.SearchTeamRepoOptions{
+		ListOptions: db.ListOptions{Page: page, PageSize: pageSize},
+		TeamID:      ctx.Org.Team.ID,
+	}
+	repos, err := repo_model.GetTeamRepositories(ctx, opts)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	count, err := repo_model.CountTeamRepositories(ctx, opts)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["Units"] = unit_model.Units
 	ctx.Data["TeamRepos"] = repos
+	ctx.Data["Page"] = context.NewPagerBuilder(ctx).TotalCount(count).PerPageLimit(pageSize).CurPage(page).Build()
 	ctx.HTML(http.StatusOK, tplTeamRepositories)
 }
 
