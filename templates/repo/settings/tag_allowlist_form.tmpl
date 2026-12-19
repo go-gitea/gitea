@@ -1,0 +1,18 @@
+{{$ctx := .Ctx}}
+<div class="field">
+	<div class="ui checkbox">
+		<input name="{{.WritersName}}" type="checkbox" value="true" {{if .Writers}}checked{{end}}>
+		<label>{{ctx.Locale.Tr "repo.settings.tags.protection.writers"}}</label>
+		<p class="help">{{ctx.Locale.Tr "repo.settings.tags.protection.writers.help"}}</p>
+	</div>
+</div>
+<div class="field">
+	<label>{{ctx.Locale.Tr "repo.settings.tags.protection.allowed.users"}}</label>
+	{{template "repo/settings/user_dropdown" (dict "Name" .UsersName "Value" .Users "Users" $ctx.PushUsers)}}
+</div>
+{{if $ctx.Owner.IsOrganization}}
+	<div class="field">
+		<label>{{ctx.Locale.Tr "repo.settings.tags.protection.allowed.teams"}}</label>
+		{{template "repo/settings/team_dropdown" (dict "Name" .TeamsName "Value" .Teams "Teams" $ctx.PushTeams)}}
+	</div>
+{{end}}

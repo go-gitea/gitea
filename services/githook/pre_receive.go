@@ -102,7 +102,7 @@ func PreReceive(ctx context.Context, opts *ReceiveOptions) error {
 		case refFullName.IsBranch():
 			err = preReceiveBranch(ourCtx, oldCommitID, newCommitID, refFullName)
 		case refFullName.IsTag():
-			err = preReceiveTag(ourCtx, refFullName)
+			err = preReceiveTag(ourCtx, oldCommitID, newCommitID, refFullName)
 		case refFullName.IsFor():
 			err = preReceiveFor(ourCtx, refFullName)
 		default:
@@ -349,7 +349,7 @@ func checkSignedCommits(ctx *preReceiveContext, protectBranch *git_model.Protect
 	return nil
 }
 
-func preReceiveTag(ctx *preReceiveContext, refFullName git.RefName) error {
+func preReceiveTag(ctx *preReceiveContext, oldCommitID, newCommitID string, refFullName git.RefName) error {
 	if err := ctx.checkCanWriteRef(refFullName); err != nil {
 		return err
 	}
@@ -365,12 +365,26 @@ func preReceiveTag(ctx *preReceiveContext, refFullName git.RefName) error {
 		ctx.protectedTags = util.SliceNilAsEmpty(ctx.protectedTags)
 	}
 
-	isAllowed, err := git_model.IsUserAllowedToControlTag(ctx, ctx.protectedTags, tagName, ctx.Doer.ID)
-	if err != nil {
-		return fmt.Errorf("unable to check allowed tags: %v", err)
+	// creating needs the create permission, deleting the delete permission, moving an existing tag needs both
+	emptyID := git.ObjectFormatFromName(ctx.Repo.ObjectFormatName).EmptyObjectID().String()
+	canWrite := ctx.canWriteCodeUnit()
+	if newCommitID != emptyID {
+		isAllowed, err := git_model.IsUserAllowedToCreateTag(ctx, ctx.protectedTags, tagName, ctx.Doer.ID, canWrite)
+		if err != nil {
+			return fmt.Errorf("unable to check allowed tags: %v", err)
+		}
+		if !isAllowed {
+			return util.NewPermissionDeniedErrorf("Tag %s is protected", tagName)
+		}
 	}
-	if !isAllowed {
-		return util.NewPermissionDeniedErrorf("Tag %s is protected", tagName)
+	if oldCommitID != emptyID {
+		isAllowed, err := git_model.IsUserAllowedToDeleteTag(ctx, ctx.protectedTags, tagName, ctx.Doer.ID, canWrite)
+		if err != nil {
+			return fmt.Errorf("unable to check allowed tags: %v", err)
+		}
+		if !isAllowed {
+			return util.NewPermissionDeniedErrorf("Tag %s is protected", tagName)
+		}
 	}
 	return nil
 }

@@ -32,9 +32,37 @@ type ProtectedTag struct {
 
 // ProtectedTagConfig stores protection settings in a single JSON column.
 type ProtectedTagConfig struct {
+	// AllowlistUserIDs and AllowlistTeamIDs are allowed to create matching tags
+	AllowlistUserIDs   []int64 `json:"allowlist_user_ids,omitzero"`
+	AllowlistTeamIDs   []int64 `json:"allowlist_team_ids,omitzero"`
+	AllowCreateWriters bool    `json:"allow_create_writers,omitzero"` // everyone with write access may create
+
+	// Delete is nil for rules saved before deleting had its own permission, they use the create permission for deleting
+	Delete *ProtectedTagDeleteConfig `json:"delete,omitempty"`
+}
+
+// ProtectedTagDeleteConfig is the permission to delete matching tags.
+type ProtectedTagDeleteConfig struct {
 	AllowlistUserIDs []int64 `json:"allowlist_user_ids,omitzero"`
 	AllowlistTeamIDs []int64 `json:"allowlist_team_ids,omitzero"`
+	AllowWriters     bool    `json:"allow_writers,omitzero"` // everyone with write access may delete
 }
+
+// EffectiveDelete returns the permission used for deleting tags.
+func (c *ProtectedTagConfig) EffectiveDelete() ProtectedTagDeleteConfig {
+	if c.Delete == nil {
+		return ProtectedTagDeleteConfig{AllowlistUserIDs: c.AllowlistUserIDs, AllowlistTeamIDs: c.AllowlistTeamIDs, AllowWriters: c.AllowCreateWriters}
+	}
+	return *c.Delete
+}
+
+// TagOperation is the kind of change a user wants to make to a protected tag
+type TagOperation int
+
+const (
+	TagOperationCreate TagOperation = iota
+	TagOperationDelete
+)
 
 func init() {
 	db.RegisterModel(new(ProtectedTag))
@@ -80,21 +108,23 @@ func DeleteProtectedTag(ctx context.Context, pt *ProtectedTag) error {
 	return err
 }
 
-// IsUserAllowedModifyTag returns true if the user is allowed to modify the tag
-func IsUserAllowedModifyTag(ctx context.Context, pt *ProtectedTag, userID int64) (bool, error) {
-	if slices.Contains(pt.AllowlistUserIDs, userID) {
+// IsUserAllowedModifyTag returns true if the user is allowed to perform the operation on tags matching the rule.
+// canWrite tells whether the user has write access to the repository.
+func IsUserAllowedModifyTag(ctx context.Context, pt *ProtectedTag, op TagOperation, userID int64, canWrite bool) (bool, error) {
+	userIDs, teamIDs, writers := pt.AllowlistUserIDs, pt.AllowlistTeamIDs, pt.AllowCreateWriters
+	if op == TagOperationDelete {
+		del := pt.EffectiveDelete()
+		userIDs, teamIDs, writers = del.AllowlistUserIDs, del.AllowlistTeamIDs, del.AllowWriters
+	}
+
+	if (writers && canWrite) || slices.Contains(userIDs, userID) {
 		return true, nil
 	}
 
-	if len(pt.AllowlistTeamIDs) == 0 {
+	if len(teamIDs) == 0 {
 		return false, nil
 	}
-
-	in, err := organization.IsUserInTeams(ctx, userID, pt.AllowlistTeamIDs)
-	if err != nil {
-		return false, err
-	}
-	return in, nil
+	return organization.IsUserInTeams(ctx, userID, teamIDs)
 }
 
 // GetProtectedTags gets all protected tags of the repository
@@ -128,9 +158,19 @@ func GetProtectedTagByNamePattern(ctx context.Context, repoID int64, pattern str
 	return tag, nil
 }
 
-// IsUserAllowedToControlTag checks if a user can control the specific tag.
-// It returns true if the tag name is not protected or the user is allowed to control it.
-func IsUserAllowedToControlTag(ctx context.Context, tags []*ProtectedTag, tagName string, userID int64) (bool, error) {
+// IsUserAllowedToCreateTag checks if a user can create the specific tag.
+// It returns true if the tag name is not protected or the user is allowed to create it.
+func IsUserAllowedToCreateTag(ctx context.Context, tags []*ProtectedTag, tagName string, userID int64, canWrite bool) (bool, error) {
+	return isUserAllowedToControlTag(ctx, tags, tagName, TagOperationCreate, userID, canWrite)
+}
+
+// IsUserAllowedToDeleteTag checks if a user can delete the specific tag.
+// It returns true if the tag name is not protected or the user is allowed to delete it.
+func IsUserAllowedToDeleteTag(ctx context.Context, tags []*ProtectedTag, tagName string, userID int64, canWrite bool) (bool, error) {
+	return isUserAllowedToControlTag(ctx, tags, tagName, TagOperationDelete, userID, canWrite)
+}
+
+func isUserAllowedToControlTag(ctx context.Context, tags []*ProtectedTag, tagName string, op TagOperation, userID int64, canWrite bool) (bool, error) {
 	isAllowed := true
 	for _, tag := range tags {
 		err := tag.EnsureCompiledPattern()
@@ -142,7 +182,7 @@ func IsUserAllowedToControlTag(ctx context.Context, tags []*ProtectedTag, tagNam
 			continue
 		}
 
-		isAllowed, err = IsUserAllowedModifyTag(ctx, tag, userID)
+		isAllowed, err = IsUserAllowedModifyTag(ctx, tag, op, userID, canWrite)
 		if err != nil {
 			return false, err
 		}

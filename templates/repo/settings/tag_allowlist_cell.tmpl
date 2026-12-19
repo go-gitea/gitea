@@ -1,0 +1,20 @@
+{{$ctx := .Ctx}}
+{{if or .Writers .UserIDs (and $ctx.Owner.IsOrganization .TeamIDs)}}
+	{{if .Writers}}<span class="ui basic label">{{ctx.Locale.Tr "repo.settings.tags.protection.allowed.writers"}}</span>{{end}}
+	{{$userIDs := .UserIDs}}
+	{{range $user := $ctx.PushUsers}}
+		{{if SliceUtils.Contains $userIDs $user.ID}}
+			<a class="ui basic label" {{if gt $user.ID 0}}href="{{$user.HomeLink}}"{{end}}>{{ctx.AvatarUtils.Avatar $user 20}} {{$user.GetDisplayName}}</a>
+		{{end}}
+	{{end}}
+	{{if $ctx.Owner.IsOrganization}}
+		{{$teamIDs := .TeamIDs}}
+		{{range $team := $ctx.PushTeams}}
+			{{if SliceUtils.Contains $teamIDs $team.ID}}
+				<a class="ui basic label" href="{{$ctx.Owner.OrganisationLink}}/teams/{{PathEscape $team.LowerName}}">{{$team.Name}}</a>
+			{{end}}
+		{{end}}
+	{{end}}
+{{else}}
+	{{ctx.Locale.Tr "repo.settings.tags.protection.allowed.noone"}}
+{{end}}

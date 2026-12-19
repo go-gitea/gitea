@@ -16,9 +16,11 @@ func TestIsUserAllowed(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 
 	checkAllowed := func(pt *git_model.ProtectedTag, userID int64, check assert.BoolAssertionFunc) {
-		allowed, err := git_model.IsUserAllowedModifyTag(t.Context(), pt, userID)
-		assert.NoError(t, err)
-		check(t, allowed)
+		for _, op := range []git_model.TagOperation{git_model.TagOperationCreate, git_model.TagOperationDelete} {
+			allowed, err := git_model.IsUserAllowedModifyTag(t.Context(), pt, op, userID, false)
+			assert.NoError(t, err)
+			check(t, allowed)
+		}
 	}
 	checkAllowed(&git_model.ProtectedTag{}, 1, assert.False)
 
@@ -40,6 +42,41 @@ func TestIsUserAllowed(t *testing.T) {
 	}}
 	checkAllowed(pt, 1, assert.True)
 	checkAllowed(pt, 2, assert.True)
+}
+
+func TestIsUserAllowedCreateAndDeleteSeparately(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	check := func(pt *git_model.ProtectedTag, op git_model.TagOperation, userID int64, canWrite, expected bool) {
+		allowed, err := git_model.IsUserAllowedModifyTag(t.Context(), pt, op, userID, canWrite)
+		assert.NoError(t, err)
+		assert.Equal(t, expected, allowed, "op %d user %d write %v", op, userID, canWrite)
+	}
+
+	pt := &git_model.ProtectedTag{ProtectedTagConfig: git_model.ProtectedTagConfig{
+		AllowlistUserIDs: []int64{1},
+		Delete:           &git_model.ProtectedTagDeleteConfig{AllowlistUserIDs: []int64{2}},
+	}}
+	check(pt, git_model.TagOperationCreate, 1, false, true)
+	check(pt, git_model.TagOperationDelete, 1, false, false)
+	check(pt, git_model.TagOperationCreate, 2, false, false)
+	check(pt, git_model.TagOperationDelete, 2, false, true)
+
+	// team 1 contains user 2
+	pt = &git_model.ProtectedTag{ProtectedTagConfig: git_model.ProtectedTagConfig{Delete: &git_model.ProtectedTagDeleteConfig{AllowlistTeamIDs: []int64{1}}}}
+	check(pt, git_model.TagOperationCreate, 2, false, false)
+	check(pt, git_model.TagOperationDelete, 2, false, true)
+
+	// an explicit delete permission does not inherit the create permission
+	pt = &git_model.ProtectedTag{ProtectedTagConfig: git_model.ProtectedTagConfig{AllowCreateWriters: true, Delete: &git_model.ProtectedTagDeleteConfig{}}}
+	check(pt, git_model.TagOperationCreate, 5, true, true)
+	check(pt, git_model.TagOperationCreate, 5, false, false)
+	check(pt, git_model.TagOperationDelete, 5, true, false)
+
+	pt = &git_model.ProtectedTag{ProtectedTagConfig: git_model.ProtectedTagConfig{Delete: &git_model.ProtectedTagDeleteConfig{AllowWriters: true}}}
+	check(pt, git_model.TagOperationDelete, 5, true, true)
+	check(pt, git_model.TagOperationDelete, 5, false, false)
+	check(pt, git_model.TagOperationCreate, 5, true, false)
 }
 
 func TestIsUserAllowedToControlTag(t *testing.T) {
@@ -128,9 +165,12 @@ func TestIsUserAllowedToControlTag(t *testing.T) {
 			}
 
 			for n, c := range cases {
-				isAllowed, err := git_model.IsUserAllowedToControlTag(t.Context(), protectedTags, c.name, c.userid)
+				isAllowed, err := git_model.IsUserAllowedToCreateTag(t.Context(), protectedTags, c.name, c.userid, false)
 				assert.NoError(t, err)
 				assert.Equal(t, c.allowed, isAllowed, "case %d: error should match", n)
+				isAllowed, err = git_model.IsUserAllowedToDeleteTag(t.Context(), protectedTags, c.name, c.userid, false)
+				assert.NoError(t, err)
+				assert.Equal(t, c.allowed, isAllowed, "case %d: delete should match", n)
 			}
 		})
 	}
