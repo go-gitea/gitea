@@ -306,7 +306,12 @@ func TestAPIMergePull(t *testing.T) {
 		t.Run("Normal", func(t *testing.T) {
 			newBranch := "test-pull-1"
 			prDTO := createTestBranchPR(t, newBranch)
+			issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Index: prDTO.Index})
+			_, err := issues_model.CreateIssueStopwatch(t.Context(), owner, issue)
+			require.NoError(t, err)
 			performMerge(t, prDTO.Index, map[string]any{"do": "merge", "delete_branch_after_merge": false})
+			unittest.AssertNotExistsBean(t, &issues_model.Stopwatch{IssueID: issue.ID, UserID: owner.ID})
+			unittest.AssertExistsAndLoadBean(t, &issues_model.TrackedTime{IssueID: issue.ID, UserID: owner.ID})
 			checkBranchExists(t, newBranch, http.StatusOK)
 			// try to merge again, make sure we cannot perform a merge on the same PR
 			performMerge(t, prDTO.Index, map[string]any{"do": "merge"}, http.StatusMethodNotAllowed)
