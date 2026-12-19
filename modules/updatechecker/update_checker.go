@@ -24,6 +24,15 @@ func (CheckerState) StateName() string {
 	return "update-checker"
 }
 
+// EmailNotificationState stores the last version for which an email notification was sent
+type EmailNotificationState struct {
+	LastEmailedVersion string
+}
+
+func (EmailNotificationState) StateName() string {
+	return "update-checker-email"
+}
+
 // GiteaUpdateChecker returns error when new version of Gitea is available
 func GiteaUpdateChecker(httpEndpoint string) error {
 	httpClient := &http.Client{
@@ -88,4 +97,27 @@ func GetNeedUpdate(ctx context.Context) bool {
 		return false
 	}
 	return curVer.LessThan(remoteVer)
+}
+
+// UpdateLastEmailedVersion updates the last version for which an email notification was sent
+func UpdateLastEmailedVersion(ctx context.Context, version string) error {
+	return system.AppState.Set(ctx, &EmailNotificationState{LastEmailedVersion: version})
+}
+
+// GetNeedEmailNotification returns whether a newer version is available that has not been emailed about yet,
+// together with the current and the new version.
+func GetNeedEmailNotification(ctx context.Context) (need bool, currentVersion, newVersion string) {
+	if !GetNeedUpdate(ctx) {
+		return false, "", ""
+	}
+	remoteVersion := GetRemoteVersion(ctx)
+	state := new(EmailNotificationState)
+	if err := system.AppState.Get(ctx, state); err != nil {
+		// do not risk sending the same email on every run while the state can't be read
+		return false, "", ""
+	}
+	if state.LastEmailedVersion == remoteVersion {
+		return false, "", ""
+	}
+	return true, setting.AppVer, remoteVersion
 }
