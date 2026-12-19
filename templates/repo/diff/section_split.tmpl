@@ -35,7 +35,7 @@
 							</button>
 						{{- end -}}
 						{{- if $line.LeftIdx -}}
-							{{- template "repo/diff/section_code" dict "diff" $leftDiff -}}
+							{{- template "repo/diff/section_code" dict "diff" $leftDiff "noEOL" $line.NoEOL -}}
 						{{- else -}}
 							<code class="code-inner"></code>
 						{{- end -}}
@@ -50,7 +50,7 @@
 							</button>
 						{{- end -}}
 						{{- if $match.RightIdx -}}
-							{{- template "repo/diff/section_code" dict "diff" $rightDiff -}}
+							{{- template "repo/diff/section_code" dict "diff" $rightDiff "noEOL" $match.NoEOL -}}
 						{{- else -}}
 							<code class="code-inner"></code>
 						{{- end -}}
@@ -67,7 +67,7 @@
 							</button>
 						{{- end -}}
 						{{- if $line.LeftIdx -}}
-							{{- template "repo/diff/section_code" dict "diff" $inlineDiff -}}
+							{{- template "repo/diff/section_code" dict "diff" $inlineDiff "noEOL" $line.NoEOL -}}
 						{{- else -}}
 							<code class="code-inner"></code>
 						{{- end -}}
@@ -82,7 +82,7 @@
 							</button>
 						{{- end -}}
 						{{- if $line.RightIdx -}}
-							{{- template "repo/diff/section_code" dict "diff" $inlineDiff -}}
+							{{- template "repo/diff/section_code" dict "diff" $inlineDiff "noEOL" $line.NoEOL -}}
 						{{- else -}}
 							<code class="code-inner"></code>
 						{{- end -}}

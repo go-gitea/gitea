@@ -81,6 +81,7 @@ type DiffLine struct {
 	Comments    issues_model.CommentList // related PR code comments
 	SectionInfo *DiffLineSectionInfo
 	IsTruncated bool
+	NoEOL       bool // followed by "\ No newline at end of file"
 
 	cachedDiffInline *DiffInlineComputed
 }
@@ -1054,6 +1055,7 @@ func parseHunks(ctx context.Context, curFile *DiffFile, maxLines, maxLineCharact
 
 	lastLeftIdx := -1
 	leftLine, rightLine := 1, 1
+	var lastLine *DiffLine // nil if the previous line was not added, e.g. skipped by the limit
 
 	curFileLinesCount := 0
 	curFileLineReachesLimit := func() bool {
@@ -1069,6 +1071,8 @@ func parseHunks(ctx context.Context, curFile *DiffFile, maxLines, maxLineCharact
 			return lineBytes, err
 		}
 
+		prevLine := lastLine
+		lastLine = nil
 		switch lineBytes[0] {
 		case '@':
 			if curFileLineReachesLimit() {
@@ -1101,7 +1105,9 @@ func parseHunks(ctx context.Context, curFile *DiffFile, maxLines, maxLineCharact
 				return nil, fmt.Errorf("unexpected line in hunk: %s", string(lineBytes))
 			}
 			// Technically this should be the end the file!
-			// FIXME: we should be putting a marker at the end of the file if there is no terminal new line
+			if prevLine != nil {
+				prevLine.NoEOL = true
+			}
 			continue
 		case '+':
 			curFile.Addition++
@@ -1187,6 +1193,7 @@ func parseHunks(ctx context.Context, curFile *DiffFile, maxLines, maxLineCharact
 
 		curLine := curSection.Lines[len(curSection.Lines)-1]
 		curLine.IsTruncated = truncated
+		lastLine = curLine
 
 		line := string(lineBytes)
 		curFile.HasTruncatedLines = curFile.HasTruncatedLines || truncated
@@ -1591,6 +1598,9 @@ func CommentAsDiff(ctx context.Context, c *issues_model.Comment) (*Diff, error) 
 	secs := diff.Files[0].Sections
 	if len(secs) == 0 {
 		return nil, fmt.Errorf("no sections found for comment ID: %d", c.ID)
+	}
+	for _, line := range secs[0].Lines {
+		line.NoEOL = false // the patch ends at the commented line, so that line's marker is never in it
 	}
 	return diff, nil
 }
