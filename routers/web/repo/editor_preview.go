@@ -33,6 +33,7 @@ func DiffPreviewPost(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	newContent = editorContentWithLineEnding(newContent, oldContent, getEditorconfigEndOfLine(ctx, treePath))
 	diff, err := files_service.GetDiffPreview(ctx, ctx.Repo.Repository, ctx.Repo.BranchName, treePath, oldContent, newContent)
 	if err != nil {
 		ctx.ServerErrorAuto(err)

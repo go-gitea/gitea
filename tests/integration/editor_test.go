@@ -51,6 +51,18 @@ func TestEditor(t *testing.T) {
 				AssertHTMLElement(t, NewHTMLParser(t, resp.Body), ".tab-size-2", true)
 			}
 		})
+		t.Run("KeepLineEndings", func(t *testing.T) {
+			testCreateFile(t, sessionUser2, "user2", "repo1", "master", "eol", ".editorconfig", "[*]\nend_of_line = crlf\n")
+			testCreateFile(t, sessionUser2, "user2", "repo1", "eol", "eol", "crlf.txt", "a\r\nb\r\n")
+
+			req := NewRequestWithValues(t, "POST", "/user2/repo1/_preview/eol/crlf.txt", map[string]string{"content": "a\nb\nc\n"})
+			resp := sessionUser2.MakeRequest(t, req, http.StatusOK)
+			assert.NotContains(t, resp.Body.String(), "del-code")
+
+			testEditorActionPostRequest(t, sessionUser2, "/user2/repo1/_edit/eol/README.md", map[string]string{"tree_path": "README.md", "content": "x\r\ny\r\n", "commit_choice": "direct"})
+			resp = sessionUser2.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/raw/branch/eol/README.md"), http.StatusOK)
+			assert.Equal(t, "x\ny\n", resp.Body.String())
+		})
 		t.Run("PatchFile", testEditorPatchFile)
 		t.Run("DeleteFile", func(t *testing.T) {
 			viewLink := "/user2/repo1/src/branch/branch2/README.md"
@@ -495,6 +507,13 @@ func testForkToEditFile(t *testing.T, session *TestSession, user, owner, repo, b
 		req = NewRequest(t, "GET", fmt.Sprintf("/%s/%s-1/src/branch/%s/%s", user, repo, newBranchName, filePath))
 		resp = session.MakeRequest(t, req, http.StatusOK)
 		assert.Contains(t, resp.Body.String(), "new content in fork")
+
+		// the fork has only its default branch, the edited file is read from the pushed base branch
+		maps.Copy(editRequestForm, map[string]string{"last_commit": "", "tree_path": "crlf.txt", "content": "a\nb\nc\n", "new_branch_name": "eol-in-fork"})
+		req = NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s-1/_edit/%s/crlf.txt?from_base_branch=eol", user, repo, branch), editRequestForm)
+		session.MakeRequest(t, req, http.StatusOK)
+		resp = session.MakeRequest(t, NewRequestf(t, "GET", "/%s/%s-1/raw/branch/eol-in-fork/crlf.txt", user, repo), http.StatusOK)
+		assert.Equal(t, "a\r\nb\r\nc\r\n", resp.Body.String())
 	})
 }
 
