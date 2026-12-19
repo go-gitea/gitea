@@ -4,6 +4,7 @@
 package setting
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -332,7 +333,7 @@ func (p *iniConfigProvider) Save() error {
 			return fmt.Errorf("failed to create %q: %v", filename, err)
 		}
 	}
-	if err := p.ini.SaveTo(filename); err != nil {
+	if err := writeIniFile(p.ini, filename); err != nil {
 		return fmt.Errorf("failed to save %q: %v", filename, err)
 	}
 
@@ -354,7 +355,18 @@ func (p *iniConfigProvider) SaveTo(filename string) error {
 	if p.disableSaving {
 		return errDisableSaving
 	}
-	return p.ini.SaveTo(filename)
+	return writeIniFile(p.ini, filename)
+}
+
+// writeIniFile keeps a newly created config file readable by its owner only, it holds
+// SECRET_KEY, INTERNAL_TOKEN and the database and mailer passwords. An existing file keeps
+// the permissions the site admin gave it.
+func writeIniFile(cfg *ini.File, filename string) error {
+	var buf bytes.Buffer
+	if _, err := cfg.WriteTo(&buf); err != nil {
+		return err
+	}
+	return os.WriteFile(filename, buf.Bytes(), 0o600)
 }
 
 // DisableSaving disables the saving function, use PrepareSaving to get clear config options.
