@@ -262,7 +262,7 @@ func handlePullRequestAutoMerge(ctx context.Context, pr *issues_model.PullReques
 		return errors.Join(errSkipAutoMerge, errors.New("pull request is not mergeable"))
 	}
 
-	if queued, err := mergequeue.EnqueueIfRequired(ctx, doer, pr, expectedHeadCommitID, false); pull_service.IsErrSHADoesNotMatch(err) {
+	if queued, err := mergequeue.EnqueueIfRequired(ctx, doer, pr, expectedHeadCommitID, false, scheduledPRM.DeleteBranchAfterMerge); pull_service.IsErrSHADoesNotMatch(err) {
 		return errors.Join(errSkipAutoMerge, err)
 	} else if err != nil {
 		return fmt.Errorf("failed to add PR:%d to the merge queue: %w", pr.ID, err)

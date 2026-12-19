@@ -115,7 +115,7 @@ func TestMergeQueueCheckRerunsAndHeadGreen(t *testing.T) {
 func TestMergeQueueAllGreen(t *testing.T) {
 	state := queueWithPendingChecks(t)
 	first, next := state.entries[0], state.entries[1]
-	state.rule.MergeQueue = git_model.DefaultMergeQueueConfig()
+	state.rule.MergeQueue = git_model.DefaultMergeQueueConfig(repo_model.DefaultPullRequestsConfig())
 	state.rule.MergeQueue.CheckResponseTimeoutMinutes = 180
 
 	require.NoError(t, db.Insert(t.Context(), &actions_model.ActionScopedWorkflowSource{
@@ -135,7 +135,7 @@ func prepareQueuePulls(t *testing.T, branch string, minEntries int) (*git_model.
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	rule := &git_model.ProtectedBranch{
 		Repo: repo, RepoID: repo.ID, RuleName: branch,
-		ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequireMergeQueue: true, MergeQueue: git_model.DefaultMergeQueueConfig()},
+		ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequireMergeQueue: true, MergeQueue: git_model.DefaultMergeQueueConfig(repo_model.DefaultPullRequestsConfig())},
 	}
 	rule.MergeQueue.MinEntriesToMerge = minEntries
 	require.NoError(t, db.Insert(ctx, rule))
@@ -150,7 +150,7 @@ func prepareQueuePulls(t *testing.T, branch string, minEntries int) (*git_model.
 
 func enqueuePull(t *testing.T, pr *issues_model.PullRequest, jump bool) *pull_model.MergeQueueEntry {
 	t.Helper()
-	entry, _, err := Enqueue(t.Context(), pr.BaseRepo.MustOwner(t.Context()), pr, jump, "")
+	entry, _, err := Enqueue(t.Context(), pr.BaseRepo.MustOwner(t.Context()), pr, jump, "", false)
 	require.NoError(t, err)
 	return entry
 }
@@ -233,7 +233,7 @@ func TestProcessQueueRestoresInterruptedMerge(t *testing.T) {
 	enqueuePull(t, priorityPR, true)
 	queued := enqueuePull(t, regularPR, false)
 	unittest.AssertNotExistsBean(t, &pull_model.AutoMerge{PullID: regularPR.ID})
-	_, _, err := Enqueue(ctx, owner, regularPR, false, "")
+	_, _, err := Enqueue(ctx, owner, regularPR, false, "", false)
 	require.ErrorIs(t, err, pull_model.ErrAlreadyInMergeQueue)
 	assert.Equal(t, queued.ID, enqueuePull(t, regularPR, true).ID)
 	require.NoError(t, processQueue(ctx, repo.ID, branch))
