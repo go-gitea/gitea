@@ -127,9 +127,9 @@ func isInternalLFSURL(s string) bool {
 	return true
 }
 
-func newInternalRequestLFS(ctx context.Context, internalURL, method string, headers map[string]string, body any) *httplib.ClientRequest {
+func newInternalRequestLFS(ctx context.Context, internalURL, method string, headers map[string]string, body any) (*httplib.ClientRequest, error) {
 	if !isInternalLFSURL(internalURL) {
-		return nil
+		return nil, fmt.Errorf("URL %q is not an internal LFS URL", internalURL)
 	}
 	req := private.NewInternalRequest(ctx, internalURL, method)
 	req.SetReadWriteTimeout(0)
@@ -145,5 +145,5 @@ func newInternalRequestLFS(ctx context.Context, internalURL, method string, head
 	default:
 		panic(fmt.Sprintf("unsupported request body type %T", body))
 	}
-	return req
+	return req, nil
 }
