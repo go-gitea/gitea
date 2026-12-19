@@ -17,10 +17,6 @@ import (
 // BranchPrefix base dir of the branch information file store on git
 const BranchPrefix = "refs/heads/"
 
-// Unix seconds avoid converting early timestamps to a date before the epoch.
-// Git sorts formatted dates as strings, so use version sort to compare the digits numerically.
-const branchDateSort = "--sort=-version:committerdate:unix"
-
 // AddRemote adds a new remote to repository.
 func (repo *Repository) AddRemote(ctx context.Context, name, url string, fetch bool) error {
 	cmd := gitcmd.NewCommand("remote", "add")
@@ -82,7 +78,7 @@ func (repo *Repository) IsBranchExist(ctx context.Context, name string) bool {
 // GetBranchNames returns branches from the repository, skipping "skip" initial branches and
 // returning at most "limit" branches, or all branches if "limit" is 0.
 func (repo *Repository) GetBranchNames(ctx context.Context, skip, limit int) ([]string, int, error) {
-	return callShowRef(ctx, repo, BranchPrefix, gitcmd.TrustedCmdArgs{BranchPrefix, branchDateSort}, skip, limit)
+	return callShowRef(ctx, repo, BranchPrefix, gitcmd.TrustedCmdArgs{BranchPrefix, "--sort=-version:committerdate:unix"}, skip, limit) // ":unix" avoids git dying on pre-epoch local dates, "version:" keeps the sort numeric
 }
 
 // WalkReferences walks all the references from the repository
@@ -91,9 +87,9 @@ func (repo *Repository) WalkReferences(ctx context.Context, refType ObjectType, 
 	var args gitcmd.TrustedCmdArgs
 	switch refType {
 	case ObjectTag:
-		args = gitcmd.TrustedCmdArgs{TagPrefix, "--sort=-taggerdate"}
+		args = gitcmd.TrustedCmdArgs{TagPrefix, "--sort=-version:taggerdate:unix"}
 	case ObjectBranch:
-		args = gitcmd.TrustedCmdArgs{BranchPrefix, branchDateSort}
+		args = gitcmd.TrustedCmdArgs{BranchPrefix, "--sort=-version:committerdate:unix"}
 	}
 
 	return WalkShowRef(ctx, repo, args, skip, limit, walkfn)

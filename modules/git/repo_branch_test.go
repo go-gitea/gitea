@@ -42,17 +42,22 @@ func TestRepository_GetBranches(t *testing.T) {
 	assert.ElementsMatch(t, []string{}, branches)
 }
 
-func TestBranchOrderAcrossUnixEpoch(t *testing.T) {
+func TestRefsBeforeUnixEpoch(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
-	require.NoError(t, gitcmd.NewCommand("init", "-b", "main").WithDir(dir).RunWithStderr(ctx))
-
-	// The first commit is after the epoch in UTC but before it in the committer's time zone.
+	runGit := func(args ...string) {
+		require.NoError(t, gitcmd.NewCommand(gitcmd.ToTrustedCmdArgs(args)...).WithDir(dir).RunWithStderr(ctx))
+	}
+	runGit("init", "-b", "main")
 	t.Setenv("GIT_COMMITTER_DATE", "@300 -0700")
-	require.NoError(t, gitcmd.NewCommand("commit", "-q", "--allow-empty", "-m", "early").WithDir(dir).RunWithStderr(ctx))
-	require.NoError(t, gitcmd.NewCommand("branch", "early").WithDir(dir).RunWithStderr(ctx))
+	runGit("commit", "-q", "--allow-empty", "-m", "early")
+	runGit("branch", "early")
+	runGit("tag", "-a", "-m", "early", "v1")
+	t.Setenv("GIT_COMMITTER_DATE", "@2000 +0000")
+	runGit("commit", "-q", "--allow-empty", "-m", "mid")
+	runGit("branch", "mid")
 	t.Setenv("GIT_COMMITTER_DATE", "@1700000000 +0000")
-	require.NoError(t, gitcmd.NewCommand("commit", "-q", "--allow-empty", "-m", "recent").WithDir(dir).RunWithStderr(ctx))
+	runGit("commit", "-q", "--allow-empty", "-m", "recent")
 
 	repo, err := OpenRepositoryLocal(ctx, dir)
 	require.NoError(t, err)
@@ -60,15 +65,36 @@ func TestBranchOrderAcrossUnixEpoch(t *testing.T) {
 
 	branches, total, err := repo.GetBranchNames(ctx, 0, 0)
 	require.NoError(t, err)
-	assert.Equal(t, 2, total)
-	assert.Equal(t, []string{"main", "early"}, branches)
+	assert.Equal(t, 3, total)
+	assert.Equal(t, []string{"main", "mid", "early"}, branches)
+
+	occurrences, err := repo.ListOccurrences(ctx, "branch", "early")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"main", "mid", "early"}, occurrences)
+
+	occurrences, err = repo.ListOccurrences(ctx, "tag", "early")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"v1"}, occurrences)
+
+	tags, _, err := repo.GetTagInfos(ctx, 0, 0)
+	require.NoError(t, err)
+	assert.Len(t, tags, 1)
 
 	var refs []string
-	_, err = repo.WalkReferences(ctx, ObjectBranch, 0, 1, func(_, ref string) error {
+	collectRef := func(_, ref string) error {
 		refs = append(refs, ref)
 		return nil
-	})
+	}
+	for _, refType := range []ObjectType{ObjectBranch, ObjectTag} {
+		_, err = repo.WalkReferences(ctx, refType, 0, 0, collectRef)
+		require.NoError(t, err)
+	}
+	assert.Equal(t, []string{"refs/heads/main", "refs/heads/mid", "refs/heads/early", "refs/tags/v1"}, refs)
+
+	refs = nil
+	total, err = repo.WalkReferences(ctx, ObjectBranch, 0, 1, collectRef)
 	require.NoError(t, err)
+	assert.Equal(t, 3, total)
 	assert.Equal(t, []string{"refs/heads/main"}, refs)
 }
 
