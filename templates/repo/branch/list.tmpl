@@ -151,7 +151,7 @@
 									{{end}}
 								{{else}}
 									<a href="{{.LatestPullRequest.Issue.Link}}" class="tw-align-middle ref-issue">{{if not .LatestPullRequest.IsSameRepo}}{{.LatestPullRequest.BaseRepo.FullName}}{{end}}#{{.LatestPullRequest.Issue.Index}}</a>
-									<a href="{{.LatestPullRequest.Issue.Link}}">{{template "shared/issueicon" (dict "Issue" .LatestPullRequest.Issue "Label" true)}}</a>
+									<a href="{{.LatestPullRequest.Issue.Link}}">{{template "shared/issueicon" (dict "Issue" .LatestPullRequest.Issue "AsLabel" true)}}</a>
 								{{end}}
 							</td>
 							<td class="three wide">

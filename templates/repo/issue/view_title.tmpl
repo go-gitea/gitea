@@ -39,7 +39,7 @@
 	</form>
 	{{end}}
 	<div class="issue-title-meta flex-text-block">
-		{{template "shared/issueicon" (dict "Issue" .Issue "Label" true)}}
+		{{template "shared/issueicon" (dict "Issue" .Issue "AsLabel" true)}}
 		<div class="flex-text-block">
 			{{if .Issue.IsPull}}
 				{{$headHref := .HeadTarget}}

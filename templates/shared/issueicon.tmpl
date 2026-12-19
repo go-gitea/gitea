@@ -1,4 +1,8 @@
-{{/* Issue, Label: render a state label instead of the icon. Keep in sync with getIssueIcon/getIssueColorClass in JS */}}
+{{/* Template Attributes:
+* Issue: the issue or pull request
+* AsLabel: render a state label instead of the icon
+Keep in sync with getIssueIcon/getIssueColorClass in JS
+*/}}
 {{- $issue := .Issue -}}
 {{- $icon := "octicon-issue-opened" -}}{{- $color := "green" -}}{{- $iconClass := "tw-text-green" -}}{{- $text := "repo.issues.open_title" -}}
 {{- if $issue.PullRequest -}}
@@ -15,7 +19,7 @@
 {{- else if $issue.IsClosed -}}
 	{{- $icon = "octicon-issue-closed" -}}{{- $color = "red" -}}{{- $iconClass = "tw-text-red" -}}{{- $text = "repo.issues.closed_title" -}}
 {{- end -}}
-{{- if .Label -}}
+{{- if .AsLabel -}}
 	<span class="ui {{$color}} label issue-state-label">{{svg $icon}} {{ctx.Locale.Tr $text}}</span>
 {{- else -}}
 	{{- svg $icon 16 $iconClass -}}
