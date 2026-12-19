@@ -25,7 +25,7 @@ func NewMigrationPolicy() *policy.Policy {
 	return newMigrationPolicy(proxy.Proxy())
 }
 
-// NewGitPolicy is the migration policy for the git proxy, which keeps git's own proxy choice
+// NewGitPolicy returns the migrations policy for the git proxy, keeping git's own proxy choice
 func NewGitPolicy() (*policy.Policy, error) {
 	selectProxy, err := gitProxySelector()
 	if err != nil {

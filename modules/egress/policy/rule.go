@@ -36,7 +36,7 @@ func NewRule(spec RuleSpec) (Rule, error) {
 		Name: spec.Name,
 	}
 	for _, domain := range spec.Domains {
-		domain = strings.ToLower(strings.TrimRight(strings.TrimSpace(domain), "."))
+		domain = canonicalName(domain)
 		if domain == "*" {
 			return Rule{}, errors.New("catch all domain is not allowed")
 		}
@@ -94,7 +94,7 @@ func NewRule(spec RuleSpec) (Rule, error) {
 		if portRange == "" {
 			continue
 		}
-		p, err := parsePortRange(portRange)
+		p, err := ParsePortRange(portRange)
 		if err != nil {
 			return Rule{}, err
 		}
@@ -259,8 +259,20 @@ func parseCIDROrAlias(cidrOrAlias string) ([]netip.Prefix, error) {
 	return []netip.Prefix{p}, nil
 }
 
+// canonicalName returns the one canonical form of a host name or domain
+// pattern: lowercase, no surrounding spaces, no trailing dots
+func canonicalName(s string) string {
+	return strings.ToLower(strings.TrimRight(strings.TrimSpace(s), "."))
+}
+
 // ParsePortRange parses one port item: "*", a port, or a "lo-hi" range
-func ParsePortRange(port string) (PortRange, error) { return parsePortRange(port) }
+func ParsePortRange(port string) (PortRange, error) {
+	port = strings.TrimSpace(port)
+	if port == "*" {
+		return PortRange{start: 0, end: 65535}, nil
+	}
+	return parsePortItem(port)
+}
 
 // AllReserved reports whether every prefix lies inside the reserved floor, which
 // the policy denies before the allow gate — an allow rule made only of such
@@ -278,12 +290,4 @@ func AllReserved(prefixes []netip.Prefix) bool {
 		}
 	}
 	return true
-}
-
-func parsePortRange(port string) (PortRange, error) {
-	port = strings.TrimSpace(port)
-	if port == "*" {
-		return PortRange{start: 0, end: 65535}, nil
-	}
-	return parsePortItem(port)
 }

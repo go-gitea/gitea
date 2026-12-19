@@ -325,6 +325,7 @@ func TestNormalizeHost(t *testing.T) {
 	assert.Equal(t, "example.com", normalizeHost(" Example.COM. "))
 	assert.Equal(t, "example.com", normalizeHost("example.com:443"))
 	assert.Equal(t, "10.0.0.5", normalizeHost("10.0.0.5"))
+	assert.Equal(t, "example.com", normalizeHost("example.com.."), "trailing dots normalize like domain patterns do")
 }
 
 // when both branches of a rule miss with the same reason, the denial says it once

@@ -178,10 +178,7 @@ func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, 
 		if err != nil {
 			return policy.Rule{}, err
 		}
-		if rule.Ports == nil {
-			rule.Ports = policy.DefaultPorts(mode, isDeny)
-		}
-		return rule, nil
+		return withDefaultPorts(rule, mode, isDeny), nil
 	}
 
 	if prefix, err := netip.ParsePrefix(target); err == nil {
@@ -209,18 +206,22 @@ func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, 
 	if err != nil {
 		return policy.Rule{}, err
 	}
+	return withDefaultPorts(rule, mode, isDeny), nil
+}
+
+// withDefaultPorts fills the ports of a portless rule with the mode default
+func withDefaultPorts(rule policy.Rule, mode policy.Mode, isDeny bool) policy.Rule {
 	if rule.Ports == nil {
 		rule.Ports = policy.DefaultPorts(mode, isDeny)
 	}
-	return rule, nil
+	return rule
 }
 
 // legacyCIDRRule fills the ports of a CIDR rule built outside NewRule, keeping
 // the loose legacy CIDR grammar (host bits and zones are accepted).
 func legacyCIDRRule(rule policy.Rule, portItems []string, mode policy.Mode, isDeny bool) (policy.Rule, error) {
 	if len(portItems) == 0 {
-		rule.Ports = policy.DefaultPorts(mode, isDeny)
-		return rule, nil
+		return withDefaultPorts(rule, mode, isDeny), nil
 	}
 	for _, item := range portItems {
 		pr, err := policy.ParsePortRange(item)

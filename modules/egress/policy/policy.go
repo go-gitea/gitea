@@ -218,7 +218,7 @@ func (p *Policy) NewDialContext() func(ctx context.Context, network, addr string
 func (p *Policy) dialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	dialer := net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 	sel, _ := ctx.Value(proxyContextKey{}).(proxySelection)
-	if sel.addr == "" || sel.addr != addr {
+	if sel.addr != addr {
 		host, _, err := net.SplitHostPort(addr) // the requested host, also on redirects where the request's Host is empty
 		if err != nil {
 			return nil, err

@@ -72,14 +72,13 @@ func renderList[E fmt.Stringer](items []E) string {
 	return strings.Join(parts, ",")
 }
 
-// normalizeHost canonicalizes a host for matching: case, spaces, a port
-// suffix and a trailing dot
+// normalizeHost canonicalizes a host for matching: a port suffix, then the
+// shared canonicalName form (case, spaces, trailing dots)
 func normalizeHost(host string) string {
-	host = strings.ToLower(strings.TrimSpace(host))
-	if hostname, _, err := net.SplitHostPort(host); err == nil {
+	if hostname, _, err := net.SplitHostPort(strings.TrimSpace(host)); err == nil {
 		host = hostname
 	}
-	return strings.TrimSuffix(host, ".")
+	return canonicalName(host)
 }
 
 // missError joins a rule's branch misses into one denial line, dropping the
@@ -288,7 +287,7 @@ func restrictedHint(ip netip.Addr) string {
 	}
 }
 
-// unmap drops nat64wkp wrapping and unmaps 4in6 addresses
+// unmap drops NAT64 WKP wrapping and unmaps 4in6 addresses
 func unmap(ip netip.Addr) netip.Addr {
 	if nat64WKP.Contains(ip) {
 		b := ip.As16()
