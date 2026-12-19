@@ -5,10 +5,12 @@ package issues_test
 
 import (
 	"testing"
+	"time"
 
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/timeutil"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -83,4 +85,23 @@ func TestCreateOrStopIssueStopwatch(t *testing.T) {
 	ok, err = issues_model.FinishIssueStopwatch(t.Context(), user2, issue2)
 	assert.NoError(t, err)
 	assert.False(t, ok)
+}
+
+func TestFinishStopwatchAfterClockStepsBack(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	issue2 := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 2})
+	sw := unittest.AssertExistsAndLoadBean(t, &issues_model.Stopwatch{UserID: user2.ID, IssueID: issue2.ID})
+
+	// the server clock was set back by a minute after the stopwatch started
+	defer timeutil.MockSet(sw.CreatedUnix.AsTime().Add(-time.Minute))()
+	assert.Zero(t, sw.Seconds())
+
+	ok, err := issues_model.FinishIssueStopwatch(t.Context(), user2, issue2)
+	assert.NoError(t, err)
+	assert.True(t, ok)
+	comment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{Type: issues_model.CommentTypeStopTracking, PosterID: user2.ID, IssueID: issue2.ID})
+	tt := unittest.AssertExistsAndLoadBean(t, &issues_model.TrackedTime{ID: comment.TimeID})
+	assert.Zero(t, tt.Time)
 }
