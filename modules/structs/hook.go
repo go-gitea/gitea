@@ -433,6 +433,8 @@ const (
 	HookIssueReviewRequestRemoved HookIssueAction = "review_request_removed"
 	HookIssueEnqueued             HookIssueAction = "enqueued"
 	HookIssueDequeued             HookIssueAction = "dequeued"
+	HookIssueLocked               HookIssueAction = "locked"
+	HookIssueUnlocked             HookIssueAction = "unlocked"
 )
 
 // IssuePayload represents the payload information that is sent along with an issue event.

@@ -550,10 +550,10 @@ func matchIssuesEvent(issuePayload *api.IssuePayload, evt *jobparser.Event) bool
 		case "types":
 			// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#issues
 			// Actions with the same name:
-			// opened, edited, closed, reopened, assigned, unassigned, milestoned, demilestoned
+			// opened, edited, closed, reopened, assigned, unassigned, locked, unlocked, milestoned, demilestoned
 			// Actions need to be converted: see toActivityTypes
 			// Unsupported activity types:
-			// deleted, transferred, pinned, unpinned, locked, unlocked
+			// deleted, transferred, pinned, unpinned
 
 			actions := toActivityTypes(issuePayload.Action, issuePayload.Changes)
 			for _, val := range vals {
@@ -581,10 +581,10 @@ func matchPullRequestEvent(ctx context.Context, gitRepo *git.Repository, prPaylo
 	} else {
 		// See https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request
 		// Actions with the same name:
-		// opened, edited, closed, reopened, assigned, unassigned, review_requested, review_request_removed, milestoned, demilestoned
+		// opened, edited, closed, reopened, assigned, unassigned, locked, unlocked, review_requested, review_request_removed, milestoned, demilestoned
 		// Actions need to be converted: see toActivityTypes
 		// Unsupported activity types:
-		// converted_to_draft, ready_for_review, locked, unlocked, auto_merge_enabled, auto_merge_disabled
+		// converted_to_draft, ready_for_review, auto_merge_enabled, auto_merge_disabled
 
 		actions := toActivityTypes(prPayload.Action, prPayload.Changes)
 		log.Trace("matching pull_request %v with %v", actions, vals)

@@ -38,6 +38,9 @@ func (*NullNotifier) IssueChangeStatus(ctx context.Context, doer *user_model.Use
 func (*NullNotifier) DeleteIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) {
 }
 
+func (*NullNotifier) IssueChangeLock(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) {
+}
+
 func (*NullNotifier) NewPullRequest(ctx context.Context, pr *issues_model.PullRequest, mentions []*user_model.User) {
 }
 
