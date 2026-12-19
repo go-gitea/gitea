@@ -64,7 +64,6 @@ func createSearchResultResponse(total int64, pds []*packages_model.PackageDescri
 
 // PackageMetadataResponse contains packages metadata
 type PackageMetadataResponse struct {
-	Minified string                               `json:"minified"`
 	Packages map[string][]*PackageVersionMetadata `json:"packages"`
 }
 
@@ -135,7 +134,6 @@ func createPackageMetadataResponse(ctx *context.Context, registryURL string, pds
 	}
 
 	return &PackageMetadataResponse{
-		Minified: "composer/2.0",
 		Packages: map[string][]*PackageVersionMetadata{
 			pds[0].Package.Name: versions,
 		},
