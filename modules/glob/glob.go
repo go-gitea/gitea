@@ -122,7 +122,11 @@ func (g *globCompiler) compile() error {
 						rightRune = g.globPattern[g.pos+1]
 					}
 					if slices.Contains(g.separators, rightRune) {
-						matchRightSep = g.pos-2 < 0 || g.globPattern[g.pos-2] == rightRune
+						start := 0
+						if g.negativeFlip {
+							start = 1 // the leading "!" of a negative pattern
+						}
+						matchRightSep = g.pos-2 < start || g.globPattern[g.pos-2] == rightRune
 					}
 				}
 				if matchRightSep {
