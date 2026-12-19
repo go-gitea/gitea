@@ -16,7 +16,7 @@ func Open(ctx *context.Context) {
 	openEndpoint(ctx, "workspace")
 }
 
-// OpenEndpoint redirects an authenticated user to a specific Endpoint Gateway open-code exchange.
+// OpenEndpoint redirects to a public port or starts a private Gateway session.
 func OpenEndpoint(ctx *context.Context) {
 	endpointID := ctx.PathParam("endpoint_id")
 	if endpointID == "workspace" {
@@ -35,7 +35,7 @@ func openEndpoint(ctx *context.Context, endpointID string) {
 	if !ok {
 		return
 	}
-	result, err := codespace_service.OpenEndpoint(ctx, codespace_service.OpenEndpointOptions{
+	redirectURL, err := codespace_service.OpenEndpoint(ctx, codespace_service.OpenEndpointOptions{
 		UserID:      ctx.Doer.ID,
 		CodespaceID: codespaceID,
 		EndpointID:  endpointID,
@@ -55,5 +55,5 @@ func openEndpoint(ctx *context.Context, endpointID string) {
 	}
 	ctx.RespHeader().Set("Cache-Control", "no-store")
 	ctx.RespHeader().Set("Referrer-Policy", "no-referrer")
-	ctx.Redirect(result.RedirectURL, http.StatusSeeOther)
+	ctx.Redirect(redirectURL, http.StatusSeeOther)
 }

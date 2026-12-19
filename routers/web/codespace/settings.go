@@ -21,105 +21,92 @@ const (
 	tplUserCodespaceManagerDetail  templates.TplName = "codespace/user_manager_detail"
 )
 
+const (
+	adminManagerSettingsPath = "/-/admin/codespaces/managers"
+	userManagerSettingsPath  = "/user/settings/codespaces/managers"
+)
+
 // AdminManagers renders site-wide Manager settings.
 func AdminManagers(ctx *context.Context) {
-	renderManagerSettings(ctx, managerSettingsRenderOptions{
-		Scope:      codespace_service.ManagerSettingsScopeSite,
-		ActionBase: setting.AppSubURL + "/-/admin/codespaces/managers",
-		Template:   tplAdminCodespaceManagers,
-		PageFlag:   "PageIsAdminCodespaceManagers",
-	})
+	renderManagerSettings(ctx, adminManagerSettings(), tplAdminCodespaceManagers)
 }
 
 // AdminManager renders one site-visible Manager and its bound Codespaces.
 func AdminManager(ctx *context.Context) {
-	renderManagerDetail(ctx, managerSettingsRenderOptions{
-		Scope:      codespace_service.ManagerSettingsScopeSite,
-		ActionBase: setting.AppSubURL + "/-/admin/codespaces/managers",
-		Template:   tplAdminCodespaceManagerDetail,
-		PageFlag:   "PageIsAdminCodespaceManagers",
-	})
+	renderManagerDetail(ctx, adminManagerSettings(), tplAdminCodespaceManagerDetail)
 }
 
 // AdminManagerDelete removes one site-visible Manager from its management page.
 func AdminManagerDelete(ctx *context.Context) {
-	handleManagerDelete(ctx, managerSettingsRenderOptions{
-		Scope:      codespace_service.ManagerSettingsScopeSite,
-		ActionBase: setting.AppSubURL + "/-/admin/codespaces/managers",
-	})
+	handleManagerDelete(ctx, adminManagerSettings())
 }
 
 func AdminManagerUpdate(ctx *context.Context) {
-	handleManagerUpdate(ctx, codespace_service.ManagerSettingsOptions{Scope: codespace_service.ManagerSettingsScopeSite})
+	handleManagerUpdate(ctx, adminManagerSettings().ManagerSettingsOptions)
 }
 
 // AdminRegistrationTokenReset rotates the site-wide registration token.
 func AdminRegistrationTokenReset(ctx *context.Context) {
-	handleRegistrationTokenReset(ctx, managerSettingsRenderOptions{Scope: codespace_service.ManagerSettingsScopeSite, ActionBase: setting.AppSubURL + "/-/admin/codespaces/managers"})
+	handleRegistrationTokenReset(ctx, adminManagerSettings())
 }
 
 // UserSettings renders current user's Manager settings.
 func UserSettings(ctx *context.Context) {
-	renderManagerSettings(ctx, managerSettingsRenderOptions{
-		Scope:      codespace_service.ManagerSettingsScopeUser,
-		UserID:     ctx.Doer.ID,
-		ActionBase: setting.AppSubURL + "/user/settings/codespaces/managers",
-		Template:   tplUserCodespaceSettings,
-		PageFlag:   "PageIsCodespaceSettings",
-	})
+	renderManagerSettings(ctx, userManagerSettings(ctx), tplUserCodespaceSettings)
 }
 
 // UserManager renders one Manager owned by the current user and its bound Codespaces.
 func UserManager(ctx *context.Context) {
-	renderManagerDetail(ctx, managerSettingsRenderOptions{
-		Scope:      codespace_service.ManagerSettingsScopeUser,
-		UserID:     ctx.Doer.ID,
-		ActionBase: setting.AppSubURL + "/user/settings/codespaces/managers",
-		Template:   tplUserCodespaceManagerDetail,
-		PageFlag:   "PageIsCodespaceSettings",
-	})
+	renderManagerDetail(ctx, userManagerSettings(ctx), tplUserCodespaceManagerDetail)
 }
 
 // UserManagerDelete removes one Manager owned by the current user.
 func UserManagerDelete(ctx *context.Context) {
-	handleManagerDelete(ctx, managerSettingsRenderOptions{
-		Scope:      codespace_service.ManagerSettingsScopeUser,
-		UserID:     ctx.Doer.ID,
-		ActionBase: setting.AppSubURL + "/user/settings/codespaces/managers",
-	})
+	handleManagerDelete(ctx, userManagerSettings(ctx))
 }
 
 func UserManagerUpdate(ctx *context.Context) {
-	handleManagerUpdate(ctx, codespace_service.ManagerSettingsOptions{Scope: codespace_service.ManagerSettingsScopeUser, UserID: ctx.Doer.ID})
+	handleManagerUpdate(ctx, userManagerSettings(ctx).ManagerSettingsOptions)
 }
 
 // UserRegistrationTokenReset rotates the current user's registration token.
 func UserRegistrationTokenReset(ctx *context.Context) {
-	handleRegistrationTokenReset(ctx, managerSettingsRenderOptions{Scope: codespace_service.ManagerSettingsScopeUser, UserID: ctx.Doer.ID, ActionBase: setting.AppSubURL + "/user/settings/codespaces/managers"})
+	handleRegistrationTokenReset(ctx, userManagerSettings(ctx))
 }
 
-type managerSettingsRenderOptions struct {
-	Scope      string
-	UserID     int64
-	ActionBase string
-	Template   templates.TplName
-	PageFlag   string
+type managerSettingsPage struct {
+	codespace_service.ManagerSettingsOptions
+	actionBase string
+	pageFlag   string
 }
 
-func renderManagerSettings(ctx *context.Context, opts managerSettingsRenderOptions) {
-	settingsView, err := codespace_service.ListManagerSettings(ctx, codespace_service.ManagerSettingsOptions{
-		Scope:  opts.Scope,
-		UserID: opts.UserID,
-	})
+func adminManagerSettings() managerSettingsPage {
+	return managerSettingsPage{
+		ManagerSettingsOptions: codespace_service.ManagerSettingsOptions{Scope: codespace_service.ManagerSettingsScopeSite},
+		actionBase:             setting.AppSubURL + adminManagerSettingsPath,
+		pageFlag:               "PageIsAdminCodespaceManagers",
+	}
+}
+
+func userManagerSettings(ctx *context.Context) managerSettingsPage {
+	return managerSettingsPage{
+		ManagerSettingsOptions: codespace_service.ManagerSettingsOptions{Scope: codespace_service.ManagerSettingsScopeUser, UserID: ctx.Doer.ID},
+		actionBase:             setting.AppSubURL + userManagerSettingsPath,
+		pageFlag:               "PageIsCodespaceSettings",
+	}
+}
+
+func renderManagerSettings(ctx *context.Context, opts managerSettingsPage, template templates.TplName) {
+	settingsView, err := codespace_service.ListManagerSettings(ctx, opts.ManagerSettingsOptions)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["Title"] = ctx.Tr("codespace.managers")
-	ctx.Data[opts.PageFlag] = true
+	ctx.Data[opts.pageFlag] = true
 	ctx.Data["ManagerSettings"] = settingsView
 	ctx.Data["ManagerTotal"] = len(settingsView.Managers)
-	ctx.Data["ActionBase"] = opts.ActionBase
+	ctx.Data["ActionBase"] = opts.actionBase
 	ctx.Data["IsSiteManagerSettings"] = opts.Scope == codespace_service.ManagerSettingsScopeSite
 	if opts.Scope == codespace_service.ManagerSettingsScopeSite {
 		page := max(ctx.FormInt("page"), 1)
@@ -135,16 +122,16 @@ func renderManagerSettings(ctx *context.Context, opts managerSettingsRenderOptio
 		ctx.Data["Codespaces"] = unassigned.Rows
 		ctx.Data["CodespaceTotal"] = unassigned.Total
 		ctx.Data["CodespaceEmptyMessage"] = ctx.Tr("codespace.no_unassigned_codespaces")
-		ctx.Data["CodespaceActionBase"] = opts.ActionBase + "/unassigned"
+		ctx.Data["CodespaceActionBase"] = opts.actionBase + "/unassigned"
 		ctx.Data["Page"] = context.NewPagerBuilder(ctx).TotalCount(unassigned.Total).PerPageLimit(setting.UI.Admin.UserPagingNum).CurPage(page).Build()
 	}
-	ctx.HTML(http.StatusOK, opts.Template)
+	ctx.HTML(http.StatusOK, template)
 }
 
-func renderManagerDetail(ctx *context.Context, opts managerSettingsRenderOptions) {
+func renderManagerDetail(ctx *context.Context, opts managerSettingsPage, template templates.TplName) {
 	page := max(ctx.FormInt("page"), 1)
 	detail, err := codespace_service.GetManagerDetail(ctx, codespace_service.ManagerDetailOptions{
-		ManagerSettingsOptions: codespace_service.ManagerSettingsOptions{Scope: opts.Scope, UserID: opts.UserID},
+		ManagerSettingsOptions: opts.ManagerSettingsOptions,
 		ManagerID:              ctx.PathParamInt64("manager_id"),
 		Page:                   page,
 		PageSize:               setting.UI.Admin.UserPagingNum,
@@ -158,19 +145,19 @@ func renderManagerDetail(ctx *context.Context, opts managerSettingsRenderOptions
 		return
 	}
 	ctx.Data["Title"] = detail.Manager.Name
-	ctx.Data[opts.PageFlag] = true
+	ctx.Data[opts.pageFlag] = true
 	ctx.Data["Manager"] = detail.Manager
 	ctx.Data["Codespaces"] = detail.Codespaces
 	ctx.Data["CodespaceTotal"] = detail.Total
 	ctx.Data["CodespaceEmptyMessage"] = ctx.Tr("codespace.no_bound_codespaces")
-	ctx.Data["ActionBase"] = opts.ActionBase
+	ctx.Data["ActionBase"] = opts.actionBase
 	ctx.Data["IsSiteManagerSettings"] = opts.Scope == codespace_service.ManagerSettingsScopeSite
-	ctx.Data["CodespaceActionBase"] = opts.ActionBase + "/" + strconv.FormatInt(detail.Manager.ID, 10) + "/codespaces"
+	ctx.Data["CodespaceActionBase"] = opts.actionBase + "/" + strconv.FormatInt(detail.Manager.ID, 10) + "/codespaces"
 	ctx.Data["Page"] = context.NewPagerBuilder(ctx).TotalCount(detail.Total).PerPageLimit(setting.UI.Admin.UserPagingNum).CurPage(page).Build()
-	ctx.HTML(http.StatusOK, opts.Template)
+	ctx.HTML(http.StatusOK, template)
 }
 
-func handleManagerDelete(ctx *context.Context, opts managerSettingsRenderOptions) {
+func handleManagerDelete(ctx *context.Context, opts managerSettingsPage) {
 	err := codespace_service.DeleteManager(ctx, codespace_service.DeleteManagerOptions{
 		Scope:     opts.Scope,
 		UserID:    opts.UserID,
@@ -181,17 +168,17 @@ func handleManagerDelete(ctx *context.Context, opts managerSettingsRenderOptions
 		handleManagerActionError(ctx, err)
 		return
 	}
-	ctx.JSONRedirect(opts.ActionBase)
+	ctx.JSONRedirect(opts.actionBase)
 }
 
-func handleRegistrationTokenReset(ctx *context.Context, opts managerSettingsRenderOptions) {
-	_, err := codespace_service.RotateManagerRegistrationToken(ctx, codespace_service.ManagerSettingsOptions{Scope: opts.Scope, UserID: opts.UserID})
+func handleRegistrationTokenReset(ctx *context.Context, opts managerSettingsPage) {
+	_, err := codespace_service.RotateManagerRegistrationToken(ctx, opts.ManagerSettingsOptions)
 	if err != nil {
 		handleManagerActionError(ctx, err)
 		return
 	}
 	ctx.Flash.Success(ctx.Tr("codespace.registration_token_reset_success"))
-	ctx.JSONRedirect(opts.ActionBase)
+	ctx.JSONRedirect(opts.actionBase)
 }
 
 func handleManagerUpdate(ctx *context.Context, opts codespace_service.ManagerSettingsOptions) {

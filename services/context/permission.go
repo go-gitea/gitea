@@ -23,7 +23,6 @@ func isPublicRepository(ctx context.Context, repo *repo_model.Repository) bool {
 }
 
 type codespaceTokenRepoSnapshot interface {
-	CodespaceTokenRepoID() int64
 	CodespaceTokenAllowsAnyRepository(repoID int64) bool
 	CodespaceTokenAllowsRepository(repoID int64, unitType unit.Type, mode perm.AccessMode) bool
 }

@@ -4,6 +4,7 @@
 package codespace
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -11,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -189,85 +189,75 @@ func CreateCodespace(ctx context.Context, opts CreateCodespaceOptions) (*CreateC
 		return nil, errors.New("repository is required")
 	}
 
-	var result *CreateCodespaceResult
-	// Rebuild the reviewed plan under both locks so ref, configuration, permissions, and secrets cannot change before the transaction commits.
-	err := globallock.LockAndDo(ctx, codespaceUserRelationLockKey(opts.User.ID), func(ctx context.Context) error {
-		return globallock.LockAndDo(ctx, repository_service.WorkingLockKey(opts.Repo.ID), func(ctx context.Context) error {
-			prepared, err := prepareCodespace(ctx, opts)
-			if err != nil {
-				return err
-			}
-			if subtle.ConstantTimeCompare([]byte(prepared.requestHash), []byte(opts.RequestHash)) != 1 {
-				return ErrCreateRequestChanged
-			}
-			grantedModes, err := normalizePermissionGrants(prepared.devContainer.Permissions, opts.PermissionGrants)
-			if err != nil {
-				return err
-			}
-			return db.WithTx(ctx, func(ctx context.Context) error {
-				user, err := user_model.GetUserByID(ctx, opts.User.ID)
-				if err != nil {
-					return err
-				}
-				if err := validateCreateUser(user); err != nil {
-					return err
-				}
-				repo, err := repo_model.GetRepositoryByID(ctx, opts.Repo.ID)
-				if err != nil {
-					return err
-				}
-				if err := validateCreateRepository(repo); err != nil {
-					return err
-				}
-				canRead, err := access_model.HasAccessUnit(ctx, user, repo, unit_model.TypeCode, perm_model.AccessModeRead)
-				if err != nil {
-					return err
-				}
-				if !canRead {
-					return ErrCreatePermissionDenied
-				}
-				environmentTag := opts.EnvironmentTag
-				if !environmentTagPattern.MatchString(environmentTag) {
-					return ErrCreateEnvironmentUnavailable
-				}
-				environments, err := listVisibleCreateEnvironments(ctx, user.ID, environmentTag)
-				if err != nil {
-					return err
-				}
-				available := false
-				for _, environment := range environments {
-					if environment.Tag == environmentTag {
-						available = true
-						break
-					}
-				}
-				if !available {
-					return ErrCreateEnvironmentUnavailable
-				}
-				authorizationID, err := ensurePermissionAuthorization(ctx, user.ID, repo.ID, permissionRequestHash(repo.ID, prepared.devContainer.Permissions), prepared.devContainer.Permissions, grantedModes)
-				if err != nil {
-					return err
-				}
-				secretsEncrypted, err := encryptCreateSecrets(ctx, user.ID, prepared.savedSecretsAllowed, opts.Secrets)
-				if err != nil {
-					return err
-				}
-				codespace := newCreateCodespaceRow(user.ID, repo.ID, environmentTag, prepared.sourceRef, prepared.devContainer, authorizationID)
-				codespace.SecretsEncrypted = secretsEncrypted
-				if err := codespace_model.ValidateCodespace(codespace); err != nil {
-					return err
-				}
-				if _, err := db.GetEngine(ctx).Table(codespace).Insert(codespace); err != nil {
-					return err
-				}
-				result = &CreateCodespaceResult{
-					CodespaceID:    codespace.ID,
-					Status:         codespace.Status,
-					EnvironmentTag: codespace.EnvironmentTag,
-				}
-				return nil
-			})
-		})
+	userRelease, err := globallock.Lock(ctx, codespaceUserRelationLockKey(opts.User.ID))
+	if err != nil {
+		return nil, err
+	}
+	defer userRelease()
+	repositoryRelease, err := globallock.Lock(ctx, repository_service.WorkingLockKey(opts.Repo.ID))
+	if err != nil {
+		return nil, err
+	}
+	defer repositoryRelease()
+
+	// Rebuild the plan under both locks to check that it still matches the user's confirmation.
+	prepared, err := prepareCodespace(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	if subtle.ConstantTimeCompare([]byte(prepared.requestHash), []byte(opts.RequestHash)) != 1 {
+		return nil, ErrCreateRequestChanged
+	}
+	grantedModes, err := normalizePermissionGrants(prepared.devContainer.Permissions, opts.PermissionGrants)
+	if err != nil {
+		return nil, err
+	}
+	result, err := db.WithTx2(ctx, func(ctx context.Context) (*CreateCodespaceResult, error) {
+		user, err := user_model.GetUserByID(ctx, opts.User.ID)
+		if err != nil {
+			return nil, err
+		}
+		repo, err := repo_model.GetRepositoryByID(ctx, opts.Repo.ID)
+		if err != nil {
+			return nil, err
+		}
+		access, err := createRepositoryAccess(ctx, user, repo)
+		if err != nil {
+			return nil, err
+		}
+		environmentTag := opts.EnvironmentTag
+		if !environmentTagPattern.MatchString(environmentTag) {
+			return nil, ErrCreateEnvironmentUnavailable
+		}
+		environments, err := listVisibleCreateEnvironments(ctx, user.ID, environmentTag)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(environments, func(env CreateEnvironmentOption) bool { return env.Selected }) {
+			return nil, ErrCreateEnvironmentUnavailable
+		}
+		authorizationID, err := ensurePermissionAuthorization(ctx, user.ID, repo.ID, prepared.devContainer.Permissions, grantedModes)
+		if err != nil {
+			return nil, err
+		}
+		allowSaved := prepared.savedSecretsAllowed && access >= perm_model.AccessModeWrite
+		secretsEncrypted, err := encryptCreateSecrets(ctx, user.ID, allowSaved, opts.Secrets)
+		if err != nil {
+			return nil, err
+		}
+		codespace := newCreateCodespaceRow(user.ID, repo.ID, environmentTag, prepared.sourceRef, prepared.devContainer, authorizationID)
+		codespace.SecretsEncrypted = secretsEncrypted
+		if err := codespace_model.ValidateCodespace(codespace); err != nil {
+			return nil, err
+		}
+		if _, err := db.GetEngine(ctx).Insert(codespace); err != nil {
+			return nil, err
+		}
+		return &CreateCodespaceResult{
+			CodespaceID:    codespace.ID,
+			Status:         codespace.Status,
+			EnvironmentTag: codespace.EnvironmentTag,
+		}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -279,30 +269,11 @@ func prepareCodespace(ctx context.Context, opts CreateCodespaceOptions) (*prepar
 	if !setting.Codespace.Enabled {
 		return nil, ErrCreateStateUnavailable
 	}
-	if opts.User == nil || opts.User.ID <= 0 {
-		return nil, errors.New("user is required")
-	}
-	if opts.Repo == nil || opts.Repo.ID <= 0 {
-		return nil, errors.New("repository is required")
-	}
-	if err := validateCreateUser(opts.User); err != nil {
-		return nil, err
-	}
-	if err := validateCreateRepository(opts.Repo); err != nil {
-		return nil, err
-	}
-	canRead, err := access_model.HasAccessUnit(ctx, opts.User, opts.Repo, unit_model.TypeCode, perm_model.AccessModeRead)
+	access, err := createRepositoryAccess(ctx, opts.User, opts.Repo)
 	if err != nil {
 		return nil, err
 	}
-	if !canRead {
-		return nil, ErrCreatePermissionDenied
-	}
-	gitProtocol, err := createGitProtocol()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := resolveGitTransportCapabilities(gitProtocol); err != nil {
+	if _, err := resolveGitTransports(); err != nil {
 		return nil, err
 	}
 	gitRepo, err := git.OpenRepositoryFromContext(ctx, opts.Repo)
@@ -322,14 +293,9 @@ func prepareCodespace(ctx context.Context, opts CreateCodespaceOptions) (*prepar
 		return nil, err
 	}
 	// Fork code may receive explicitly entered values, but cannot reuse saved secrets.
-	savedSecretsAllowed := sourceRef.PullRequest == nil || !sourceRef.PullRequest.IsFork
-	if savedSecretsAllowed {
-		savedSecretsAllowed, err = access_model.HasAccessUnit(ctx, opts.User, opts.Repo, unit_model.TypeCode, perm_model.AccessModeWrite)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if pull := sourceRef.PullRequest; pull != nil && !pull.SnapshotOnly && pull.HeadRepoFullName != opts.Repo.FullName() {
+	pull := sourceRef.PullRequest
+	savedSecretsAllowed := access >= perm_model.AccessModeWrite && (pull == nil || !pull.IsFork)
+	if pull != nil && pull.IsFork && !pull.SnapshotOnly {
 		required := CreatePermissionRequest{
 			RepositoryID:       sourceRef.pullHeadRepositoryID,
 			RepositoryFullName: pull.HeadRepoFullName,
@@ -340,24 +306,18 @@ func prepareCodespace(ctx context.Context, opts CreateCodespaceOptions) (*prepar
 			FormName:           fmt.Sprintf("permission_%d_%d", sourceRef.pullHeadRepositoryID, unit_model.TypeCode),
 			Required:           true,
 		}
-		replaced := false
-		for i, permission := range devContainer.Permissions {
-			if permission.RepositoryID == required.RepositoryID && permission.UnitType == required.UnitType {
-				devContainer.Permissions[i] = required
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
+		i := slices.IndexFunc(devContainer.Permissions, func(p CreatePermissionRequest) bool {
+			return p.RepositoryID == required.RepositoryID && p.UnitType == required.UnitType
+		})
+		if i >= 0 {
+			devContainer.Permissions[i] = required
+		} else {
 			devContainer.Permissions = append(devContainer.Permissions, required)
 		}
-		sort.Slice(devContainer.Permissions, func(i, j int) bool {
-			if devContainer.Permissions[i].RepositoryID != devContainer.Permissions[j].RepositoryID {
-				return devContainer.Permissions[i].RepositoryID < devContainer.Permissions[j].RepositoryID
-			}
-			return devContainer.Permissions[i].UnitType < devContainer.Permissions[j].UnitType
-		})
 	}
+	slices.SortFunc(devContainer.Permissions, func(a, b CreatePermissionRequest) int {
+		return cmp.Or(cmp.Compare(a.RepositoryID, b.RepositoryID), cmp.Compare(a.UnitType, b.UnitType))
+	})
 	return &preparedCodespace{
 		sourceRef:           sourceRef,
 		devContainer:        devContainer,
@@ -367,14 +327,24 @@ func prepareCodespace(ctx context.Context, opts CreateCodespaceOptions) (*prepar
 	}, nil
 }
 
-func validateCreateUser(user *user_model.User) error {
+func createRepositoryAccess(ctx context.Context, user *user_model.User, repo *repo_model.Repository) (perm_model.AccessMode, error) {
 	if user == nil || user.ID <= 0 {
-		return errors.New("user is required")
+		return perm_model.AccessModeNone, errors.New("user is required")
 	}
 	if !user.IsActive || user.ProhibitLogin || user.MustChangePassword {
-		return ErrCreatePermissionDenied
+		return perm_model.AccessModeNone, ErrCreatePermissionDenied
 	}
-	return nil
+	if err := validateCreateRepository(repo); err != nil {
+		return perm_model.AccessModeNone, err
+	}
+	access, err := access_model.AccessLevelUnit(ctx, user, repo, unit_model.TypeCode)
+	if err != nil {
+		return perm_model.AccessModeNone, err
+	}
+	if access < perm_model.AccessModeRead {
+		return perm_model.AccessModeNone, ErrCreatePermissionDenied
+	}
+	return access, nil
 }
 
 func validateCreateRepository(repo *repo_model.Repository) error {
@@ -470,30 +440,11 @@ func resolveCreatePull(ctx context.Context, user *user_model.User, repo *repo_mo
 		IsFork:       pr.HeadRepoID != pr.BaseRepoID,
 	}
 	if !pullSource.SnapshotOnly {
-		if err := pr.LoadHeadRepo(ctx); err != nil {
-			return nil, err
-		}
-		if pr.HeadRepo == nil {
-			return nil, errors.New("pull request head repository not found")
-		}
-		if err := validateCreateRepository(pr.HeadRepo); err != nil {
-			return nil, err
-		}
-		exists, err := git_model.IsBranchExist(ctx, pr.HeadRepo.ID, pr.HeadBranch)
+		headRepo, err := loadPullRequestHeadRepository(ctx, user, pr)
 		if err != nil {
 			return nil, err
 		}
-		if !exists {
-			return nil, errors.New("pull request head branch not found")
-		}
-		canRead, err := access_model.HasAccessUnit(ctx, user, pr.HeadRepo, unit_model.TypeCode, perm_model.AccessModeRead)
-		if err != nil {
-			return nil, err
-		}
-		if !canRead {
-			return nil, ErrCreatePermissionDenied
-		}
-		pullSource.HeadRepoFullName = pr.HeadRepo.FullName()
+		pullSource.HeadRepoFullName = headRepo.FullName()
 	} else {
 		pullSource.HeadRepoFullName = repo.FullName()
 	}
@@ -510,6 +461,33 @@ func resolveCreatePull(ctx context.Context, user *user_model.User, repo *repo_mo
 		PullRequest:          pullSource,
 		pullHeadRepositoryID: pr.HeadRepoID,
 	}, nil
+}
+
+func loadPullRequestHeadRepository(ctx context.Context, user *user_model.User, pr *issues_model.PullRequest) (*repo_model.Repository, error) {
+	if err := pr.LoadHeadRepo(ctx); err != nil {
+		return nil, err
+	}
+	if pr.HeadRepo == nil {
+		return nil, errors.New("pull request head repository not found")
+	}
+	if err := validateCreateRepository(pr.HeadRepo); err != nil {
+		return nil, err
+	}
+	exists, err := git_model.IsBranchExist(ctx, pr.HeadRepo.ID, pr.HeadBranch)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, errors.New("pull request head branch not found")
+	}
+	canRead, err := access_model.HasAccessUnit(ctx, user, pr.HeadRepo, unit_model.TypeCode, perm_model.AccessModeRead)
+	if err != nil {
+		return nil, err
+	}
+	if !canRead {
+		return nil, ErrCreatePermissionDenied
+	}
+	return pr.HeadRepo, nil
 }
 
 func resolveCreatePermissions(ctx context.Context, user *user_model.User, sourceRepo *repo_model.Repository, requested map[string]map[string]string) ([]CreatePermissionRequest, error) {
@@ -546,12 +524,6 @@ func resolveCreatePermissions(ctx context.Context, user *user_model.User, source
 			})
 		}
 	}
-	sort.Slice(permissions, func(i, j int) bool {
-		if permissions[i].RepositoryID != permissions[j].RepositoryID {
-			return permissions[i].RepositoryID < permissions[j].RepositoryID
-		}
-		return permissions[i].UnitType < permissions[j].UnitType
-	})
 	return permissions, nil
 }
 
@@ -575,18 +547,6 @@ func permissionRequestHash(repoID int64, permissions []CreatePermissionRequest) 
 		fmt.Fprintf(hash, "\x00%d\x00%d\x00%d", permission.RepositoryID, permission.UnitType, permission.Mode)
 	}
 	return hex.EncodeToString(hash.Sum(nil))
-}
-
-func createGitProtocol() (string, error) {
-	protocol := strings.ToLower(strings.TrimSpace(setting.Codespace.GitProtocol))
-	switch protocol {
-	case "":
-		return codespace_model.GitProtocolHTTP, nil
-	case codespace_model.GitProtocolHTTP, codespace_model.GitProtocolSSH:
-		return protocol, nil
-	default:
-		return "", fmt.Errorf("invalid codespace git protocol %q", setting.Codespace.GitProtocol)
-	}
 }
 
 func listVisibleCreateEnvironments(ctx context.Context, userID int64, selectedTag string) ([]CreateEnvironmentOption, error) {
@@ -640,9 +600,7 @@ func listVisibleCreateEnvironments(ctx context.Context, userID int64, selectedTa
 		item.option.Selected = item.option.Tag == selectedTag
 		result = append(result, item.option)
 	}
-	sort.Slice(result, func(i, j int) bool {
-		return result[i].Tag < result[j].Tag
-	})
+	slices.SortFunc(result, func(a, b CreateEnvironmentOption) int { return cmp.Compare(a.Tag, b.Tag) })
 	return result, nil
 }
 
@@ -675,10 +633,11 @@ func normalizePermissionGrants(permissions []CreatePermissionRequest, submitted 
 	return grants, nil
 }
 
-func ensurePermissionAuthorization(ctx context.Context, userID, sourceRepoID int64, requestHash string, permissions []CreatePermissionRequest, grantedModes []perm_model.AccessMode) (int64, error) {
+func ensurePermissionAuthorization(ctx context.Context, userID, sourceRepoID int64, permissions []CreatePermissionRequest, grantedModes []perm_model.AccessMode) (int64, error) {
 	if len(permissions) == 0 {
 		return 0, nil
 	}
+	requestHash := permissionRequestHash(sourceRepoID, permissions)
 	var authorizationIDs []int64
 	err := db.GetEngine(ctx).Table(new(codespace_model.PermissionAuthorization)).
 		Where("user_id = ? AND source_repo_id = ? AND request_hash = ? AND revoked_unix = 0", userID, sourceRepoID, requestHash).

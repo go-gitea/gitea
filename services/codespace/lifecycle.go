@@ -73,11 +73,11 @@ func FinalizeOperation(ctx context.Context, manager *codespace_model.Manager, op
 		}
 		if opts.FinalStatus == codespacev1.FinalStatus_FINAL_STATUS_DONE &&
 			(operationType == codespace_model.OperationCreate || operationType == codespace_model.OperationResume) {
-			hasToken, err := hasValidCurrentGiteaToken(ctx, codespace.ID)
+			token, _, err := readCurrentGiteaToken(ctx, codespace.ID)
 			if err != nil {
 				return err
 			}
-			if !hasToken {
+			if token == "" {
 				return ErrFinalizeGiteaTokenRequired
 			}
 		}
@@ -106,6 +106,10 @@ func hasActiveOperation(codespace *codespace_model.Codespace) bool {
 func hasActiveStartup(codespace *codespace_model.Codespace, now int64) bool {
 	operation := codespace_model.ActiveOperationType(codespace)
 	return (operation == codespace_model.OperationCreate || operation == codespace_model.OperationResume) && codespace_model.IsOperationRunning(codespace) && codespace.OperationDeadlineUnix > now
+}
+
+func gitAccessAllowed(codespace *codespace_model.Codespace, now int64) bool {
+	return codespace.Status == codespace_model.StatusRunning || (codespace.OperationRVersion > 0 && hasActiveStartup(codespace, now))
 }
 
 func applyFinalOperation(ctx context.Context, codespace *codespace_model.Codespace, operationType string, finalStatus codespacev1.FinalStatus, now int64) error {

@@ -13,25 +13,6 @@ import (
 	"gitea.dev/modules/util"
 )
 
-const (
-	// PublicEndpointDeniedInvalidEndpoint means the endpoint id is not a public endpoint id.
-	PublicEndpointDeniedInvalidEndpoint = "invalid_endpoint"
-	// PublicEndpointDeniedCodespaceNotFound means the Codespace no longer exists.
-	PublicEndpointDeniedCodespaceNotFound = "codespace_not_found"
-	// PublicEndpointDeniedManagerMismatch means the Codespace is bound to another Manager.
-	PublicEndpointDeniedManagerMismatch = "manager_mismatch"
-	// PublicEndpointDeniedManagerOffline means the Manager is not online.
-	PublicEndpointDeniedManagerOffline = "manager_offline"
-	// PublicEndpointDeniedStateUnavailable means the lifecycle state cannot serve public traffic.
-	PublicEndpointDeniedStateUnavailable = "state_unavailable"
-	// PublicEndpointDeniedActiveOperation means a lifecycle operation is active.
-	PublicEndpointDeniedActiveOperation = "active_operation"
-	// PublicEndpointDeniedMetadataRebuilding means Runtime Metadata is absent or not ready.
-	PublicEndpointDeniedMetadataRebuilding = "metadata_rebuilding"
-	// PublicEndpointDeniedEndpointNotPublic means the endpoint is absent or private.
-	PublicEndpointDeniedEndpointNotPublic = "endpoint_not_public"
-)
-
 // ValidatePublicEndpointOptions identifies one public Endpoint authorization request.
 type ValidatePublicEndpointOptions struct {
 	CodespaceID int64
@@ -44,35 +25,27 @@ func ValidatePublicEndpoint(ctx context.Context, manager *codespace_model.Manage
 		return nil, errors.New("manager is required")
 	}
 	if !setting.Codespace.Enabled {
-		return denyPublicEndpoint(PublicEndpointDeniedStateUnavailable), nil
+		return denyPublicEndpoint(gatewayStateUnavailable), nil
 	}
 	if opts.CodespaceID <= 0 {
 		return nil, util.NewInvalidArgumentErrorf("codespace_id must be positive")
 	}
 	if opts.EndpointID == workspaceEndpointID || !endpointIDPattern.MatchString(opts.EndpointID) {
-		return denyPublicEndpoint(PublicEndpointDeniedInvalidEndpoint), nil
+		return denyPublicEndpoint("invalid_endpoint"), nil
 	}
 	access, failure, err := loadGatewayRuntimeAccess(ctx, manager.ID, opts.CodespaceID, false)
 	if err != nil {
 		return nil, err
 	}
-	switch failure {
-	case gatewayAccessManagerOffline:
-		return denyPublicEndpoint(PublicEndpointDeniedManagerOffline), nil
-	case gatewayAccessCodespaceNotFound:
-		return denyPublicEndpoint(PublicEndpointDeniedCodespaceNotFound), nil
-	case gatewayAccessManagerMismatch:
-		return denyPublicEndpoint(PublicEndpointDeniedManagerMismatch), nil
-	case gatewayAccessCodespaceNotRunning:
-		return denyPublicEndpoint(PublicEndpointDeniedStateUnavailable), nil
-	case gatewayAccessActiveOperation:
-		return denyPublicEndpoint(PublicEndpointDeniedActiveOperation), nil
-	case gatewayAccessMetadataRebuilding:
-		return denyPublicEndpoint(PublicEndpointDeniedMetadataRebuilding), nil
+	if failure != "" {
+		if failure == gatewayCodespaceNotRunning {
+			failure = gatewayStateUnavailable
+		}
+		return denyPublicEndpoint(failure), nil
 	}
 	endpoint, found := access.metadata.endpointByID(opts.EndpointID)
 	if !found || !endpoint.Public {
-		return denyPublicEndpoint(PublicEndpointDeniedEndpointNotPublic), nil
+		return denyPublicEndpoint("endpoint_not_public"), nil
 	}
 	return &codespacev1.ValidatePublicEndpointResponse{
 		Outcome: &codespacev1.ValidatePublicEndpointResponse_Allowed{Allowed: &codespacev1.PublicEndpointAllowed{}},

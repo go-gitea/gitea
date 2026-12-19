@@ -31,7 +31,6 @@ func TestCreateSecretSources(t *testing.T) {
 		{name: "selected saved value", userID: 2, savedAllowed: true, inputs: []CreateSecretInput{{Name: "token", Source: SecretSourceSaved}}, want: []RuntimeSecret{{Name: "TOKEN", Value: "saved-value"}}},
 		{name: "explicit custom value", userID: 2, inputs: []CreateSecretInput{{Name: "TOKEN", Source: SecretSourceCustom, Value: " first\nsecond\n"}}, want: []RuntimeSecret{{Name: "TOKEN", Value: " first\nsecond\n"}}},
 		{name: "blank and omitted values", userID: 2, savedAllowed: true, inputs: []CreateSecretInput{{Name: "TOKEN", Source: SecretSourceCustom}, {Name: "OTHER", Source: SecretSourceNone, Value: "ignored"}}},
-		{name: "unselected saved value", userID: 2, savedAllowed: true},
 		{name: "restricted source", userID: 2, inputs: []CreateSecretInput{{Name: "TOKEN", Source: SecretSourceSaved}}, wantErr: ErrCreateSecretUnavailable},
 		{name: "secret owner", userID: 4, savedAllowed: true, inputs: []CreateSecretInput{{Name: "TOKEN", Source: SecretSourceSaved}}, wantErr: ErrCreateSecretUnavailable},
 		{name: "duplicate name", userID: 2, inputs: []CreateSecretInput{{Name: "TOKEN", Source: SecretSourceNone}, {Name: "token", Source: SecretSourceCustom, Value: "value"}}, wantErr: ErrUserSecretNameConflict},

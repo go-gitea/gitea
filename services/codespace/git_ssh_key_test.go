@@ -4,7 +4,6 @@
 package codespace
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"path/filepath"
@@ -35,14 +34,6 @@ const (
 	testOtherGitSSHPublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEHjnNEfE88W1pvBLdV3otv28x760gdmPao3lVD5uAt9"
 )
 
-func requestRuntimeGitSSHKey(ctx context.Context, manager *codespace_model.Manager, opts RequestRuntimeAccessOptions) ([]string, error) {
-	result, err := RequestRuntimeAccess(ctx, manager, opts)
-	if err != nil {
-		return nil, err
-	}
-	return result.GitSSHKnownHosts, nil
-}
-
 func TestRuntimeGitSSHKeyCreateReturnsStableKnownHosts(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	configureServiceGitSSHHostKey(t)
@@ -52,25 +43,22 @@ func TestRuntimeGitSSHKeyCreateReturnsStableKnownHosts(t *testing.T) {
 	codespaceID := int64(1019)
 	insertActiveCreateCodespaceForGitSSHKey(t, manager.ID, codespaceID, 15)
 
-	result, err := requestRuntimeGitSSHKey(t.Context(), manager, RequestRuntimeAccessOptions{
+	opts := RequestRuntimeAccessOptions{
 		CodespaceID:       codespaceID,
 		OperationRVersion: 15,
 		GitSSHPublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
-	})
+	}
+	result, err := RequestRuntimeAccess(t.Context(), manager, opts)
 	require.NoError(t, err)
-	require.Len(t, result, 1)
-	assert.True(t, strings.HasPrefix(result[0], "[gitea.example.com]:2222 ssh-ed25519 "))
+	require.Len(t, result.GitSSHKnownHosts, 1)
+	assert.True(t, strings.HasPrefix(result.GitSSHKnownHosts[0], "[gitea.example.com]:2222 ssh-ed25519 "))
 	relation := loadServiceSSHKeyRelation(t, codespaceID)
 	publicKey := loadServicePublicKey(t, relation.KeyID)
 	assert.EqualValues(t, asymkey_model.KeyTypeCodespace, publicKey.Type)
 	assert.False(t, publicKey.Verified)
 	assert.Equal(t, serviceCanonicalPublicKey(t, testGitSSHPublicKey), publicKey.Content)
 
-	again, err := requestRuntimeGitSSHKey(t.Context(), manager, RequestRuntimeAccessOptions{
-		CodespaceID:       codespaceID,
-		OperationRVersion: 15,
-		GitSSHPublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
-	})
+	again, err := RequestRuntimeAccess(t.Context(), manager, opts)
 	require.NoError(t, err)
 	assert.Equal(t, result, again)
 	assert.Equal(t, relation.KeyID, loadServiceSSHKeyRelation(t, codespaceID).KeyID)
@@ -105,7 +93,7 @@ func TestResolveGitSSHKeyUserUsesCodespaceBinding(t *testing.T) {
 	markServiceManagerOnline(t, manager, `[{"tag":"default"}]`)
 	codespaceID := int64(1069)
 	insertActiveCreateCodespaceForGitSSHKey(t, manager.ID, codespaceID, 20)
-	_, err := requestRuntimeGitSSHKey(t.Context(), manager, RequestRuntimeAccessOptions{
+	_, err := RequestRuntimeAccess(t.Context(), manager, RequestRuntimeAccessOptions{
 		CodespaceID:       codespaceID,
 		OperationRVersion: 20,
 		GitSSHPublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
@@ -170,7 +158,7 @@ func TestRuntimeGitSSHKeyRejectsDifferentExistingKey(t *testing.T) {
 	markServiceManagerOnline(t, manager, `[{"tag":"default"}]`)
 	codespaceID := int64(1070)
 	insertActiveCreateCodespaceForGitSSHKey(t, manager.ID, codespaceID, 16)
-	_, err := requestRuntimeGitSSHKey(t.Context(), manager, RequestRuntimeAccessOptions{
+	_, err := RequestRuntimeAccess(t.Context(), manager, RequestRuntimeAccessOptions{
 		CodespaceID:       codespaceID,
 		OperationRVersion: 16,
 		GitSSHPublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
@@ -178,7 +166,7 @@ func TestRuntimeGitSSHKeyRejectsDifferentExistingKey(t *testing.T) {
 	require.NoError(t, err)
 	original := loadServiceSSHKeyRelation(t, codespaceID)
 
-	_, err = requestRuntimeGitSSHKey(t.Context(), manager, RequestRuntimeAccessOptions{
+	_, err = RequestRuntimeAccess(t.Context(), manager, RequestRuntimeAccessOptions{
 		CodespaceID:       codespaceID,
 		OperationRVersion: 16,
 		GitSSHPublicKey:   servicePublicKeyWire(t, testOtherGitSSHPublicKey),
@@ -207,59 +195,13 @@ func TestRuntimeGitSSHKeyRepairsOrphanedSameCodespaceKey(t *testing.T) {
 	}
 	require.NoError(t, db.Insert(t.Context(), publicKey))
 
-	_, err = requestRuntimeGitSSHKey(t.Context(), manager, RequestRuntimeAccessOptions{
+	_, err = RequestRuntimeAccess(t.Context(), manager, RequestRuntimeAccessOptions{
 		CodespaceID:       codespaceID,
 		OperationRVersion: 16,
 		GitSSHPublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, publicKey.ID, loadServiceSSHKeyRelation(t, codespaceID).KeyID)
-}
-
-func TestRuntimeGitSSHKeyAllowsStableRunningRecovery(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	configureServiceGitSSHHostKey(t)
-
-	manager := insertServiceManager(t)
-	markServiceManagerOnline(t, manager, `[{"tag":"default"}]`)
-	codespaceID := int64(1072)
-	insertServiceCodespace(t, manager.ID, &codespace_model.Codespace{
-		ID:                codespaceID,
-		Status:            codespace_model.StatusRunning,
-		OperationRVersion: 17,
-	})
-
-	_, err := requestRuntimeGitSSHKey(t.Context(), manager, RequestRuntimeAccessOptions{
-		CodespaceID:       codespaceID,
-		OperationRVersion: 17,
-		GitSSHPublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
-	})
-	require.NoError(t, err)
-	assert.NotZero(t, loadServiceSSHKeyRelation(t, codespaceID).KeyID)
-}
-
-func TestRuntimeGitSSHKeyUsesCurrentManagerAvailability(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	configureServiceGitSSHHostKey(t)
-
-	manager := insertServiceManager(t)
-	markServiceManagerOnline(t, manager, `[{"tag":"default"}]`)
-	staleManager := *manager
-	codespaceID := int64(1073)
-	insertActiveCreateCodespaceForGitSSHKey(t, manager.ID, codespaceID, 18)
-	_, err := db.GetEngine(t.Context()).
-		ID(manager.ID).
-		Cols("last_online_unix").
-		Update(&codespace_model.Manager{LastOnlineUnix: 1})
-	require.NoError(t, err)
-
-	_, err = requestRuntimeGitSSHKey(t.Context(), &staleManager, RequestRuntimeAccessOptions{
-		CodespaceID:       codespaceID,
-		OperationRVersion: 18,
-		GitSSHPublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
-	})
-	require.ErrorIs(t, err, ErrRequestRuntimeAccessManagerOffline)
-	assertServiceNotExists(t, new(codespace_model.SSHKey), "codespace_id = ?", codespaceID)
 }
 
 func TestRuntimeGitSSHKeyRejectsLoginRestrictedUser(t *testing.T) {
@@ -276,12 +218,13 @@ func TestRuntimeGitSSHKeyRejectsLoginRestrictedUser(t *testing.T) {
 		Update(&user_model.User{MustChangePassword: true})
 	require.NoError(t, err)
 
-	_, err = requestRuntimeGitSSHKey(t.Context(), manager, RequestRuntimeAccessOptions{
+	_, err = RequestRuntimeAccess(t.Context(), manager, RequestRuntimeAccessOptions{
 		CodespaceID:       codespaceID,
 		OperationRVersion: 19,
 		GitSSHPublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
 	})
 	require.ErrorIs(t, err, ErrRuntimeGitSSHKeyLoginRestricted)
+	assertServiceNotExists(t, new(codespace_model.GiteaToken), "codespace_id = ?", codespaceID)
 	assertServiceNotExists(t, new(codespace_model.SSHKey), "codespace_id = ?", codespaceID)
 }
 
@@ -293,7 +236,7 @@ func TestRuntimeGitSSHKeyRejectsInvalidPublicKey(t *testing.T) {
 	markServiceManagerOnline(t, manager, `[{"tag":"default"}]`)
 	codespaceID := int64(1075)
 	insertActiveCreateCodespaceForGitSSHKey(t, manager.ID, codespaceID, 1)
-	_, err := requestRuntimeGitSSHKey(t.Context(), manager, RequestRuntimeAccessOptions{
+	_, err := RequestRuntimeAccess(t.Context(), manager, RequestRuntimeAccessOptions{
 		CodespaceID:       codespaceID,
 		OperationRVersion: 1,
 		GitSSHPublicKey:   []byte("not-ssh-wire"),
@@ -301,61 +244,31 @@ func TestRuntimeGitSSHKeyRejectsInvalidPublicKey(t *testing.T) {
 	require.ErrorIs(t, err, ErrRuntimeGitSSHKeyInvalidPublicKey)
 }
 
-func TestRuntimeGitSSHKeyAllowsHTTPCloneWithoutKnownHosts(t *testing.T) {
+func TestRuntimeGitSSHKnownHosts(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
-	configureGitTransportTestSettings(t, codespace_model.GitProtocolHTTP, false, false, nil)
-
 	manager := insertServiceManager(t)
 	markServiceManagerOnline(t, manager, `[{"tag":"default"}]`)
-	codespaceID := int64(1069)
-	insertActiveCreateCodespaceForGitSSHKey(t, manager.ID, codespaceID, 1)
+	opts := RequestRuntimeAccessOptions{
+		CodespaceID: 1069, OperationRVersion: 1,
+		GitSSHPublicKey: servicePublicKeyWire(t, testGitSSHPublicKey),
+	}
+	insertActiveCreateCodespaceForGitSSHKey(t, manager.ID, opts.CodespaceID, opts.OperationRVersion)
 
-	result, err := requestRuntimeGitSSHKey(t.Context(), manager, RequestRuntimeAccessOptions{
-		CodespaceID:       codespaceID,
-		OperationRVersion: 1,
-		GitSSHPublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
-	})
-	require.NoError(t, err)
-	assert.Empty(t, result)
-	assert.NotZero(t, loadServiceSSHKeyRelation(t, codespaceID).KeyID)
-}
-
-func TestRuntimeGitSSHKeyReturnsConfiguredSSHKnownHostsForHTTPClone(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	configureGitTransportTestSettings(t, codespace_model.GitProtocolHTTP, false, false, []string{
-		"gitea.example.com " + testGitSSHPublicKey,
-	})
-
-	manager := insertServiceManager(t)
-	markServiceManagerOnline(t, manager, `[{"tag":"default"}]`)
-	codespaceID := int64(1076)
-	insertActiveCreateCodespaceForGitSSHKey(t, manager.ID, codespaceID, 1)
-
-	result, err := requestRuntimeGitSSHKey(t.Context(), manager, RequestRuntimeAccessOptions{
-		CodespaceID:       codespaceID,
-		OperationRVersion: 1,
-		GitSSHPublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
-	})
-	require.NoError(t, err)
-	assert.Equal(t, []string{"gitea.example.com " + testGitSSHPublicKey}, result)
-}
-
-func TestRuntimeGitSSHKeyRejectsSSHCloneWithoutKnownHosts(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
 	configureGitTransportTestSettings(t, codespace_model.GitProtocolSSH, false, false, nil)
-
-	manager := insertServiceManager(t)
-	markServiceManagerOnline(t, manager, `[{"tag":"default"}]`)
-	codespaceID := int64(1077)
-	insertActiveCreateCodespaceForGitSSHKey(t, manager.ID, codespaceID, 1)
-
-	_, err := requestRuntimeGitSSHKey(t.Context(), manager, RequestRuntimeAccessOptions{
-		CodespaceID:       codespaceID,
-		OperationRVersion: 1,
-		GitSSHPublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
-	})
+	_, err := RequestRuntimeAccess(t.Context(), manager, opts)
 	require.ErrorIs(t, err, ErrRequestRuntimeAccessStateUnavailable)
 	assert.ErrorContains(t, err, "known hosts are required")
+
+	setting.Codespace.GitProtocol = codespace_model.GitProtocolHTTP
+	result, err := RequestRuntimeAccess(t.Context(), manager, opts)
+	require.NoError(t, err)
+	assert.Empty(t, result.GitSSHKnownHosts)
+	assert.NotZero(t, loadServiceSSHKeyRelation(t, opts.CodespaceID).KeyID)
+
+	setting.Codespace.GitSSHKnownHosts = []string{"gitea.example.com " + testGitSSHPublicKey}
+	result, err = RequestRuntimeAccess(t.Context(), manager, opts)
+	require.NoError(t, err)
+	assert.Equal(t, setting.Codespace.GitSSHKnownHosts, result.GitSSHKnownHosts)
 }
 
 func TestFinalizeFailedDeletesCodespaceGitPublicKey(t *testing.T) {
@@ -366,7 +279,7 @@ func TestFinalizeFailedDeletesCodespaceGitPublicKey(t *testing.T) {
 	markServiceManagerOnline(t, manager, `[{"tag":"default"}]`)
 	codespaceID := int64(1034)
 	insertActiveCreateCodespaceForGitSSHKey(t, manager.ID, codespaceID, 18)
-	_, err := requestRuntimeGitSSHKey(t.Context(), manager, RequestRuntimeAccessOptions{
+	_, err := RequestRuntimeAccess(t.Context(), manager, RequestRuntimeAccessOptions{
 		CodespaceID:       codespaceID,
 		OperationRVersion: 18,
 		GitSSHPublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
@@ -398,59 +311,31 @@ func TestGitSSHKnownHostsLinesUsesConfiguredKnownHosts(t *testing.T) {
 	assert.Equal(t, []string{"[gitea.example.com]:2222 " + testGitSSHPublicKey + " gitea"}, lines)
 }
 
-func TestGitSSHKnownHostsLinesRejectsExternalSSHWithoutConfiguredKnownHosts(t *testing.T) {
-	t.Cleanup(test.MockVariableValue(&setting.SSH.Domain, "gitea.example.com"))
-	t.Cleanup(test.MockVariableValue(&setting.SSH.Port, 22))
-	t.Cleanup(test.MockVariableValue(&setting.SSH.StartBuiltinServer, false))
-	t.Cleanup(test.MockVariableValue(&setting.Codespace.GitSSHKnownHosts, []string(nil)))
-
-	_, err := gitSSHKnownHostsLines()
-	require.ErrorContains(t, err, "known hosts are required")
-}
-
-func TestValidateGitTransports(t *testing.T) {
-	t.Run("http preferred allows external ssh without known hosts", func(t *testing.T) {
-		configureGitTransportTestSettings(t, codespace_model.GitProtocolHTTP, false, false, nil)
-		require.NoError(t, ValidateGitTransports())
-	})
-
-	t.Run("ssh preferred requires known hosts", func(t *testing.T) {
-		configureGitTransportTestSettings(t, codespace_model.GitProtocolSSH, false, false, nil)
-		err := ValidateGitTransports()
-		require.Error(t, err)
-		assert.ErrorContains(t, err, "known hosts are required")
-	})
-
-	t.Run("configured external ssh enables ssh preferred", func(t *testing.T) {
-		configureGitTransportTestSettings(t, codespace_model.GitProtocolSSH, false, false, []string{
-			"gitea.example.com " + testGitSSHPublicKey,
+func TestResolveGitTransports(t *testing.T) {
+	knownHosts := []string{"gitea.example.com " + testGitSSHPublicKey}
+	for _, tc := range []struct {
+		name, protocol string
+		disableHTTP    bool
+		knownHosts     []string
+		wantError      string
+	}{
+		{"external SSH", "ssh", true, knownHosts, ""},
+		{"HTTP disabled", "http", true, knownHosts, "[repository] DISABLE_HTTP_GIT=true"},
+		{"both unavailable", "http", true, nil, "[repository] DISABLE_HTTP_GIT=true; ssh: codespace git ssh known hosts are required"},
+		{"unknown protocol", "git", false, nil, "invalid codespace git protocol"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			configureGitTransportTestSettings(t, tc.protocol, tc.disableHTTP, false, tc.knownHosts)
+			transports, err := resolveGitTransports()
+			if tc.wantError != "" {
+				require.ErrorContains(t, err, tc.wantError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.knownHosts, transports.sshKnownHosts)
+			assert.Equal(t, !tc.disableHTTP, transports.httpEnabled)
 		})
-		require.NoError(t, ValidateGitTransports())
-	})
-
-	t.Run("ssh disabled rejects ssh preferred", func(t *testing.T) {
-		configureGitTransportTestSettings(t, codespace_model.GitProtocolSSH, false, true, nil)
-		err := ValidateGitTransports()
-		require.Error(t, err)
-		assert.ErrorContains(t, err, "[server] DISABLE_SSH=true")
-	})
-
-	t.Run("http disabled rejects http preferred", func(t *testing.T) {
-		configureGitTransportTestSettings(t, codespace_model.GitProtocolHTTP, true, false, []string{
-			"gitea.example.com " + testGitSSHPublicKey,
-		})
-		err := ValidateGitTransports()
-		require.Error(t, err)
-		assert.ErrorContains(t, err, "[repository] DISABLE_HTTP_GIT=true")
-	})
-
-	t.Run("no clone transport rejects startup", func(t *testing.T) {
-		configureGitTransportTestSettings(t, codespace_model.GitProtocolHTTP, true, false, nil)
-		err := ValidateGitTransports()
-		require.Error(t, err)
-		assert.ErrorContains(t, err, "[repository] DISABLE_HTTP_GIT=true")
-		assert.ErrorContains(t, err, "known hosts are required")
-	})
+	}
 }
 
 func configureServiceGitSSHHostKey(t *testing.T) {

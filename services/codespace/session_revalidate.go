@@ -9,28 +9,8 @@ import (
 
 	codespacev1 "gitea.dev/codespace-proto-go/codespace/v1"
 	codespace_model "gitea.dev/models/codespace"
-	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
-)
-
-const (
-	// SessionDeniedCodespaceNotFound means the Codespace no longer exists.
-	SessionDeniedCodespaceNotFound = "codespace_not_found"
-	// SessionDeniedCodespaceNotRunning means the Codespace is not running.
-	SessionDeniedCodespaceNotRunning = "codespace_not_running"
-	// SessionDeniedManagerMismatch means the Codespace is bound to another Manager.
-	SessionDeniedManagerMismatch = "manager_mismatch"
-	// SessionDeniedPermissionDenied means the session user does not match the Codespace creator.
-	SessionDeniedPermissionDenied = "permission_denied"
-	// SessionDeniedLoginRestricted means the Codespace creator cannot currently log in.
-	SessionDeniedLoginRestricted = "login_restricted"
-	// SessionDeniedStateUnavailable means the lifecycle state cannot keep the session.
-	SessionDeniedStateUnavailable = "state_unavailable"
-	// SessionDeniedMetadataRebuilding means Runtime Metadata is absent or not ready.
-	SessionDeniedMetadataRebuilding = "metadata_rebuilding"
-	// SessionDeniedEndpointNotFound means the authenticated Endpoint binding is no longer private.
-	SessionDeniedEndpointNotFound = "endpoint_not_found"
 )
 
 // RevalidateGatewaySession checks whether an existing Gateway session remains authorized.
@@ -39,7 +19,7 @@ func RevalidateGatewaySession(ctx context.Context, manager *codespace_model.Mana
 		return nil, errors.New("manager is required")
 	}
 	if !setting.Codespace.Enabled {
-		return denyGatewaySession(SessionDeniedStateUnavailable), nil
+		return denyGatewaySession(gatewayStateUnavailable), nil
 	}
 	var userID int64
 	var codespaceID int64
@@ -47,7 +27,7 @@ func RevalidateGatewaySession(ctx context.Context, manager *codespace_model.Mana
 	sshSession := false
 	if endpoint := request.GetEndpoint(); endpoint != nil {
 		userID, codespaceID, endpointID = endpoint.UserId, endpoint.CodespaceId, endpoint.EndpointId
-		if endpointID != workspaceEndpointID && !endpointIDPattern.MatchString(endpointID) {
+		if !endpointIDPattern.MatchString(endpointID) {
 			return nil, util.NewInvalidArgumentErrorf("invalid endpoint_id")
 		}
 	} else if ssh := request.GetSsh(); ssh != nil {
@@ -66,35 +46,19 @@ func RevalidateGatewaySession(ctx context.Context, manager *codespace_model.Mana
 	if err != nil {
 		return nil, err
 	}
-	switch failure {
-	case gatewayAccessCodespaceNotFound:
-		return denyGatewaySession(SessionDeniedCodespaceNotFound), nil
-	case gatewayAccessManagerMismatch:
-		return denyGatewaySession(SessionDeniedManagerMismatch), nil
-	case gatewayAccessCodespaceNotRunning:
-		return denyGatewaySession(SessionDeniedCodespaceNotRunning), nil
-	case gatewayAccessManagerOffline, gatewayAccessActiveOperation:
-		return denyGatewaySession(SessionDeniedStateUnavailable), nil
-	case gatewayAccessMetadataRebuilding:
-		return denyGatewaySession(SessionDeniedMetadataRebuilding), nil
+	if failure != "" {
+		return denyGatewaySession(privateGatewayFailure(failure)), nil
 	}
 	if userID != access.codespace.UserID {
-		return denyGatewaySession(SessionDeniedPermissionDenied), nil
+		return denyGatewaySession(gatewayPermissionDenied), nil
 	}
 
-	user, err := user_model.GetUserByID(ctx, access.codespace.UserID)
-	if err != nil {
-		if user_model.IsErrUserNotExist(err) {
-			return denyGatewaySession(SessionDeniedLoginRestricted), nil
-		}
-		return nil, err
-	}
-	canUseGateway, err := codespaceUserCanLogIn(ctx, user)
+	canUseGateway, err := gatewayUserCanLogIn(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 	if !canUseGateway {
-		return denyGatewaySession(SessionDeniedLoginRestricted), nil
+		return denyGatewaySession(gatewayLoginRestricted), nil
 	}
 
 	endpoint, endpointFound := access.metadata.endpointByID(endpointID)
@@ -103,7 +67,7 @@ func RevalidateGatewaySession(ctx context.Context, manager *codespace_model.Mana
 			Outcome: &codespacev1.RevalidateGatewaySessionResponse_Allowed{Allowed: &codespacev1.SessionAllowed{}},
 		}, nil
 	}
-	return denyGatewaySession(SessionDeniedEndpointNotFound), nil
+	return denyGatewaySession(gatewayEndpointNotFound), nil
 }
 
 func denyGatewaySession(category string) *codespacev1.RevalidateGatewaySessionResponse {

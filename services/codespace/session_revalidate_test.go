@@ -83,7 +83,7 @@ func TestRevalidateGatewaySessionDeniesChangedEndpointAndState(t *testing.T) {
 		}},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, SessionDeniedEndpointNotFound, publicEndpoint.GetDenied().GetCategory())
+	assert.Equal(t, "endpoint_not_found", publicEndpoint.GetDenied().GetCategory())
 
 	wrongUser, err := RevalidateGatewaySession(t.Context(), manager, &codespacev1.RevalidateGatewaySessionRequest{
 		Session: &codespacev1.RevalidateGatewaySessionRequest_Ssh{Ssh: &codespacev1.SSHSessionBinding{
@@ -91,7 +91,7 @@ func TestRevalidateGatewaySessionDeniesChangedEndpointAndState(t *testing.T) {
 		}},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, SessionDeniedPermissionDenied, wrongUser.GetDenied().GetCategory())
+	assert.Equal(t, "permission_denied", wrongUser.GetDenied().GetCategory())
 
 	activeID := int64(1116)
 	insertServiceCodespace(t, manager.ID, &codespace_model.Codespace{
@@ -108,5 +108,5 @@ func TestRevalidateGatewaySessionDeniesChangedEndpointAndState(t *testing.T) {
 		}},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, SessionDeniedStateUnavailable, active.GetDenied().GetCategory())
+	assert.Equal(t, "state_unavailable", active.GetDenied().GetCategory())
 }

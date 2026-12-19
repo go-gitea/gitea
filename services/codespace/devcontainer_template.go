@@ -55,10 +55,10 @@ func UpsertDevContainerTemplate(ctx context.Context, opts DevContainerTemplateUp
 	if name == "" || len(name) > 255 {
 		return ErrDevContainerTemplateNameInvalid
 	}
-	template := &codespace_model.DevContainerTemplate{Name: name, Content: content}
-	if _, err := loadTemplateDevContainer(template); err != nil {
+	if _, err := parseDevContainerPlan([]byte(content), name); err != nil {
 		return errors.Join(ErrCreateConfigurationInvalid, err)
 	}
+	template := &codespace_model.DevContainerTemplate{Name: name, Content: content}
 	now := time.Now().Unix()
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		if opts.ID > 0 {

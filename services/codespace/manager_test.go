@@ -186,43 +186,17 @@ func TestWarnManagerGatewayAddressConflicts(t *testing.T) {
 	require.NoError(t, WarnManagerGatewayAddressConflicts(t.Context()))
 }
 
-func TestCodespaceInitSkipsGatewayAddressValidationWhenDisabled(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	mockGatewayScopeSettings(t, "https://gitea.example.com/", "", false)
-	t.Cleanup(test.MockVariableValue(&setting.Codespace.Enabled, false))
-
-	manager := insertServiceManager(t)
-	setServiceManagerGatewayURL(t, manager, "https://workspace.example.com")
-
-	require.NoError(t, Init(t.Context()))
-}
-
-func TestCodespaceInitAllowsHTTPWhenSSHCloneDisabled(t *testing.T) {
+func TestCodespaceInitGitProtocol(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	mockGatewayScopeSettings(t, "https://gitea.example.com/", "", false)
 	t.Cleanup(test.MockVariableValue(&setting.Codespace.Enabled, true))
-	t.Cleanup(test.MockVariableValue(&setting.Codespace.GitProtocol, codespace_model.GitProtocolHTTP))
-	t.Cleanup(test.MockVariableValue(&setting.Repository.DisableHTTPGit, false))
-	t.Cleanup(test.MockVariableValue(&setting.SSH.Disabled, true))
-	t.Cleanup(test.MockVariableValue(&setting.SSH.StartBuiltinServer, false))
-	t.Cleanup(test.MockVariableValue(&setting.Codespace.GitSSHKnownHosts, []string(nil)))
-
+	configureGitTransportTestSettings(t, codespace_model.GitProtocolHTTP, false, true, nil)
 	require.NoError(t, Init(t.Context()))
-}
 
-func TestCodespaceInitRequiresSSHForSSHPreferred(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-	mockGatewayScopeSettings(t, "https://gitea.example.com/", "", false)
-	t.Cleanup(test.MockVariableValue(&setting.Codespace.Enabled, true))
-	t.Cleanup(test.MockVariableValue(&setting.Codespace.GitProtocol, codespace_model.GitProtocolSSH))
-	t.Cleanup(test.MockVariableValue(&setting.Repository.DisableHTTPGit, false))
-	t.Cleanup(test.MockVariableValue(&setting.SSH.Disabled, true))
-	t.Cleanup(test.MockVariableValue(&setting.SSH.StartBuiltinServer, false))
-	t.Cleanup(test.MockVariableValue(&setting.Codespace.GitSSHKnownHosts, []string(nil)))
-
-	err := Init(t.Context())
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "[server] DISABLE_SSH=true")
+	setting.Codespace.GitProtocol = codespace_model.GitProtocolSSH
+	require.ErrorContains(t, Init(t.Context()), "[server] DISABLE_SSH=true")
+	setting.Codespace.Enabled = false
+	require.NoError(t, Init(t.Context()))
 }
 
 func TestValidateCodespaceConfig(t *testing.T) {
@@ -232,11 +206,17 @@ func TestValidateCodespaceConfig(t *testing.T) {
 	t.Cleanup(test.MockVariableValue(&setting.Codespace.AutoStopMinTimeout, 3*time.Minute))
 	t.Cleanup(test.MockVariableValue(&setting.Codespace.AutoStopMaxTimeout, 24*time.Hour))
 
-	require.NoError(t, ValidateCodespaceConfig())
+	require.NoError(t, validateCodespaceConfig())
 	for _, duration := range []time.Duration{0, -time.Second, 1500 * time.Millisecond} {
 		setting.Codespace.OperationMaxDuration = duration
-		require.ErrorContains(t, ValidateCodespaceConfig(), "OPERATION_MAX_DURATION")
+		require.ErrorContains(t, validateCodespaceConfig(), "OPERATION_MAX_DURATION")
 	}
+	setting.Codespace.OperationMaxDuration = time.Minute
+	setting.Codespace.LogMaxSize = LogReadMaxBytes
+	require.ErrorContains(t, validateCodespaceConfig(), "LOG_MAX_SIZE")
+	setting.Codespace.LogMaxSize = LogReadMaxBytes + 1
+	setting.Codespace.AutoStopDefaultTimeout = 25 * time.Hour
+	require.ErrorContains(t, validateCodespaceConfig(), "AUTO_STOP_DEFAULT_TIMEOUT")
 }
 
 func TestDeclareManagerRejectsDeletedManager(t *testing.T) {

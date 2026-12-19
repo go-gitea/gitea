@@ -5,6 +5,7 @@ package codespace
 
 import (
 	"math"
+	"net/url"
 	"testing"
 	"time"
 
@@ -41,34 +42,32 @@ func TestOpenEndpointTokenAllowsAndConsumes(t *testing.T) {
 	_, err := db.GetEngine(t.Context()).ID(manager.ID).Cols("gateway_ssh_addr").Update(manager)
 	require.NoError(t, err)
 
-	issued, err := openEndpoint(t.Context(), OpenEndpointOptions{
+	redirect, err := OpenEndpoint(t.Context(), OpenEndpointOptions{
 		CodespaceID: codespaceID,
 		UserID:      1,
 		EndpointID:  "app-3000",
 	})
 	require.NoError(t, err)
-	require.Len(t, issued.code, 64)
-	assert.Equal(t, manager.ID, issued.managerID)
-	assert.EqualValues(t, 6, issued.interactionGeneration)
-	assert.Regexp(t, `^https://app-3000\.gateway\.example\.com/\.gitea-codespace/open\?code=[0-9a-f]{64}$`, issued.redirectURL)
-	assertOpenTokenExists(t, issued.code, true)
+	code := openCodeFromRedirect(t, redirect)
+	assert.Regexp(t, `^https://app-3000\.gateway\.example\.com/\.gitea-codespace/open\?code=[0-9a-f]{64}$`, redirect)
+	assertOpenTokenExists(t, code, true)
 
 	row := loadServiceCodespace(t, codespaceID)
 	assert.EqualValues(t, 6, row.InteractionGeneration)
 	assert.False(t, hasActiveOperation(row))
 
-	validated, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: issued.code})
+	validated, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: code})
 	require.NoError(t, err)
 	require.NotNil(t, validated.GetAllowed())
 	assert.EqualValues(t, 1, validated.GetAllowed().GetUserId())
 	assert.Equal(t, codespaceID, validated.GetAllowed().GetCodespaceId())
 	assert.Equal(t, "app-3000", validated.GetAllowed().GetEndpointId())
 	assert.EqualValues(t, 7, validated.GetAllowed().GetInteractionGeneration())
-	assertOpenTokenExists(t, issued.code, false)
+	assertOpenTokenExists(t, code, false)
 
-	again, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: issued.code})
+	again, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: code})
 	require.NoError(t, err)
-	assert.Equal(t, OpenTokenDeniedInvalidCredentials, again.GetDenied().GetCategory())
+	assert.Equal(t, "invalid_credentials", again.GetDenied().GetCategory())
 
 	setServiceManagerGatewayURL(t, manager, "https://new-gateway.example.com")
 	_, err = OpenEndpoint(t.Context(), OpenEndpointOptions{CodespaceID: codespaceID, UserID: 1, EndpointID: "app-3000"})
@@ -111,12 +110,13 @@ func TestOpenEndpointDuringInitialization(t *testing.T) {
 			insertServiceCodespace(t, manager.ID, cs)
 			opts := OpenEndpointOptions{UserID: cs.UserID, CodespaceID: cs.ID, EndpointID: workspaceEndpointID}
 			require.NoError(t, putRuntimeMetadataEntry(cs.ID, serviceRuntimeMetadataEntry(t, 80, nil)))
-			_, err := openEndpoint(t.Context(), opts)
+			_, err := OpenEndpoint(t.Context(), opts)
 			require.ErrorIs(t, err, ErrOpenEndpointUnavailable)
 			require.NoError(t, putRuntimeMetadataEntry(cs.ID, serviceRuntimeMetadataEntry(t, 81, nil)))
-			issued, err := openEndpoint(t.Context(), opts)
+			redirect, err := OpenEndpoint(t.Context(), opts)
 			require.NoError(t, err)
-			validated, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: issued.code})
+			code := openCodeFromRedirect(t, redirect)
+			validated, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: code})
 			require.NoError(t, err)
 			require.NotNil(t, validated.GetAllowed())
 			_, failure, err := loadGatewayRuntimeAccess(t.Context(), manager.ID, cs.ID, false)
@@ -129,7 +129,7 @@ func TestOpenEndpointDuringInitialization(t *testing.T) {
 			require.Contains(t, []string{DisplayBooting, DisplayResuming}, view.DisplayStatus)
 			_, err = db.GetEngine(t.Context()).ID(cs.ID).Cols("operation_deadline_unix").Update(&codespace_model.Codespace{OperationDeadlineUnix: time.Now().Add(-time.Second).Unix()})
 			require.NoError(t, err)
-			_, err = openEndpoint(t.Context(), opts)
+			_, err = OpenEndpoint(t.Context(), opts)
 			require.ErrorIs(t, err, ErrOpenEndpointUnavailable)
 		})
 	}
@@ -148,21 +148,22 @@ func TestValidateOpenTokenDeniesAndPreservesTemporarilyInvalidCode(t *testing.T)
 		OperationRVersion: 82,
 	})
 	require.NoError(t, putRuntimeMetadataEntry(codespaceID, serviceRuntimeMetadataEntry(t, 82, nil)))
-	issued, err := openEndpoint(t.Context(), OpenEndpointOptions{
+	redirect, err := OpenEndpoint(t.Context(), OpenEndpointOptions{
 		CodespaceID: codespaceID,
 		UserID:      1,
 		EndpointID:  "workspace",
 	})
 	require.NoError(t, err)
+	code := openCodeFromRedirect(t, redirect)
 
 	_, err = db.GetEngine(t.Context()).Where("id = ?", codespaceID).Cols("status").Update(&codespace_model.Codespace{
 		Status: codespace_model.StatusStopped,
 	})
 	require.NoError(t, err)
-	result, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: issued.code})
+	result, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: code})
 	require.NoError(t, err)
-	assert.Equal(t, OpenTokenDeniedCodespaceNotRunning, result.GetDenied().GetCategory())
-	assertOpenTokenExists(t, issued.code, true)
+	assert.Equal(t, "codespace_not_running", result.GetDenied().GetCategory())
+	assertOpenTokenExists(t, code, true)
 }
 
 func TestValidateOpenTokenDeletesExpiredCode(t *testing.T) {
@@ -183,7 +184,7 @@ func TestValidateOpenTokenDeletesExpiredCode(t *testing.T) {
 	insertOpenToken(t, expiredCode, codespaceID, "workspace", manager.ID, time.Now().Unix()-1)
 	expired, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: expiredCode})
 	require.NoError(t, err)
-	assert.Equal(t, OpenTokenDeniedInvalidCredentials, expired.GetDenied().GetCategory())
+	assert.Equal(t, "invalid_credentials", expired.GetDenied().GetCategory())
 	assertOpenTokenExists(t, expiredCode, false)
 }
 
@@ -202,20 +203,21 @@ func TestValidateOpenTokenEndpointMustRemainPrivate(t *testing.T) {
 	require.NoError(t, putRuntimeMetadataEntry(codespaceID, serviceRuntimeMetadataEntry(t, 84, []*codespacev1.RuntimeEndpoint{
 		{EndpointId: "app-3000", Label: "App", Public: false},
 	})))
-	issued, err := openEndpoint(t.Context(), OpenEndpointOptions{
+	redirect, err := OpenEndpoint(t.Context(), OpenEndpointOptions{
 		CodespaceID: codespaceID,
 		UserID:      1,
 		EndpointID:  "app-3000",
 	})
 	require.NoError(t, err)
+	code := openCodeFromRedirect(t, redirect)
 	require.NoError(t, putRuntimeMetadataEntry(codespaceID, serviceRuntimeMetadataEntry(t, 84, []*codespacev1.RuntimeEndpoint{
 		{EndpointId: "app-3000", Label: "App", Public: true},
 	})))
 
-	result, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: issued.code})
+	result, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: code})
 	require.NoError(t, err)
-	assert.Equal(t, OpenTokenDeniedEndpointNotFound, result.GetDenied().GetCategory())
-	assertOpenTokenExists(t, issued.code, true)
+	assert.Equal(t, "endpoint_not_found", result.GetDenied().GetCategory())
+	assertOpenTokenExists(t, code, true)
 }
 
 func TestValidateOpenTokenVersionExhaustedConsumesCode(t *testing.T) {
@@ -238,7 +240,7 @@ func TestValidateOpenTokenVersionExhaustedConsumesCode(t *testing.T) {
 	insertOpenToken(t, code, codespaceID, "workspace", manager.ID, now+int64(openTokenExpire/time.Second))
 	result, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: code})
 	require.NoError(t, err)
-	assert.Equal(t, OpenTokenDeniedVersionExhausted, result.GetDenied().GetCategory())
+	assert.Equal(t, "version_exhausted", result.GetDenied().GetCategory())
 	assertOpenTokenExists(t, code, false)
 }
 
@@ -265,11 +267,19 @@ func TestOpenEndpointPublicRedirectDoesNotIssueCodeOrAdvance(t *testing.T) {
 		EndpointID:  "app-3000",
 	})
 	require.NoError(t, err)
-	require.True(t, result.Public)
-	assert.Equal(t, "https://app-3000.gateway.example.com/", result.RedirectURL)
+	assert.Equal(t, "https://app-3000.gateway.example.com/", result)
 	row := loadServiceCodespace(t, codespaceID)
 	assert.EqualValues(t, 11, row.InteractionGeneration)
 	assert.Zero(t, row.LastActiveUnix)
+}
+
+func openCodeFromRedirect(t *testing.T, redirect string) string {
+	t.Helper()
+	u, err := url.Parse(redirect)
+	require.NoError(t, err)
+	code := u.Query().Get("code")
+	require.NotEmpty(t, code)
+	return code
 }
 
 func setServiceManagerGatewayURL(t *testing.T, manager *codespace_model.Manager, gatewayURL string) {

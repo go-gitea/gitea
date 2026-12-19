@@ -15,12 +15,8 @@ import (
 	codespacev1 "gitea.dev/codespace-proto-go/codespace/v1"
 	codespace_model "gitea.dev/models/codespace"
 	"gitea.dev/models/db"
-	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
-	perm_model "gitea.dev/models/perm"
-	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
-	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/json"
@@ -541,7 +537,7 @@ func buildCreatePayload(ctx context.Context, codespace *codespace_model.Codespac
 	if err != nil {
 		return nil, err
 	}
-	gitProtocol, err := createGitProtocol()
+	transports, err := resolveGitTransports()
 	if err != nil {
 		return nil, err
 	}
@@ -563,46 +559,23 @@ func buildCreatePayload(ctx context.Context, codespace *codespace_model.Codespac
 			return nil, errors.New("persisted pull request base repository mismatch")
 		}
 		if !pr.IsAgitFlow() {
-			if err := pr.LoadHeadRepo(ctx); err != nil {
-				return nil, err
-			}
-			if pr.HeadRepo == nil {
-				return nil, errors.New("pull request head repository not found")
-			}
-			if err := validateCreateRepository(pr.HeadRepo); err != nil {
-				return nil, err
-			}
-			exists, err := git_model.IsBranchExist(ctx, pr.HeadRepo.ID, pr.HeadBranch)
+			headRepo, err := loadPullRequestHeadRepository(ctx, codespaceOwner, pr)
 			if err != nil {
 				return nil, err
 			}
-			if !exists {
-				return nil, errors.New("pull request head branch not found")
-			}
-			canRead, err := access_model.HasAccessUnit(ctx, codespaceOwner, pr.HeadRepo, unit_model.TypeCode, perm_model.AccessModeRead)
-			if err != nil {
-				return nil, err
-			}
-			if !canRead {
-				return nil, ErrCreatePermissionDenied
-			}
-			cloneRepository = pr.HeadRepo
+			cloneRepository = headRepo
 			startRef = "refs/heads/" + pr.HeadBranch
 		}
 	}
 	cloneLink := cloneRepository.CloneLinkGeneral(ctx)
-	capabilities, err := resolveGitTransportCapabilities(gitProtocol)
-	if err != nil {
-		return nil, err
-	}
 	cloneURLs := make([]string, 0, 2)
-	if capabilities.HTTPEnabled && cloneLink.HTTPS != "" {
+	if transports.httpEnabled && cloneLink.HTTPS != "" {
 		cloneURLs = append(cloneURLs, cloneLink.HTTPS)
 	}
-	if capabilities.SSHEnabled && cloneLink.SSH != "" {
+	if len(transports.sshKnownHosts) > 0 && cloneLink.SSH != "" {
 		cloneURLs = append(cloneURLs, cloneLink.SSH)
 	}
-	if gitProtocol == codespace_model.GitProtocolSSH {
+	if transports.preferred == codespace_model.GitProtocolSSH {
 		slices.Reverse(cloneURLs)
 	}
 	if len(cloneURLs) == 0 {

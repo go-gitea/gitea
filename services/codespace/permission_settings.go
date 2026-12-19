@@ -49,6 +49,15 @@ type PermissionRepositoryView struct {
 	CanRevoke       bool
 }
 
+func activePermissionAuthorization(codespace *codespace_model.Codespace) *builder.Builder {
+	return builder.Select("id").From("codespace_permission_authorization").Where(builder.Eq{
+		"id":             codespace.PermissionAuthorizationID,
+		"user_id":        codespace.UserID,
+		"source_repo_id": codespace.RepoID,
+		"revoked_unix":   0,
+	})
+}
+
 // ListPermissionAuthorizations returns the current user's remembered Codespace grants.
 func ListPermissionAuthorizations(ctx context.Context, userID int64) ([]*PermissionAuthorizationView, error) {
 	var authorizations []*codespace_model.PermissionAuthorization

@@ -27,17 +27,6 @@ func IsCodespaceTokenForbidden(err error) bool {
 	return errors.Is(err, ErrCodespaceTokenForbidden)
 }
 
-func codespaceTokenAuthError(err error) error {
-	// Once a credential uses the Codespace prefix, reject it terminally so another auth method cannot reinterpret it with broader authority.
-	if err == nil || errors.Is(err, codespace_service.ErrResolveGiteaTokenUnmatched) {
-		return nil
-	}
-	if errors.Is(err, codespace_service.ErrResolveGiteaTokenForbidden) {
-		return errors.Join(ErrAuthMethodTerminal, ErrCodespaceTokenForbidden)
-	}
-	return errors.Join(ErrAuthMethodTerminal, err)
-}
-
 // CodespaceToken recognizes Codespace Tokens on routes that do not otherwise allow token auth.
 type CodespaceToken struct {
 	RejectValid bool
@@ -53,22 +42,22 @@ func (m *CodespaceToken) Verify(req *http.Request, w http.ResponseWriter, store 
 		return nil, nil //nolint:nilnil // the auth method is not applicable
 	}
 	codespaceToken, err := codespace_service.ResolveGiteaToken(req.Context(), token)
-	if err != nil {
-		return nil, codespaceTokenAuthError(err)
-	}
-	if m.RejectValid {
+	if errors.Is(err, codespace_service.ErrResolveGiteaTokenForbidden) || err == nil && m.RejectValid {
 		return nil, errors.Join(ErrAuthMethodTerminal, ErrCodespaceTokenForbidden)
 	}
-	storeCodespaceTokenAuth(store, codespaceToken)
+	if err != nil {
+		// A recognized Codespace credential must not fall through to a broader auth method.
+		return nil, errors.Join(ErrAuthMethodTerminal, err)
+	}
+	data := store.GetData()
+	data["LoginMethod"] = CodespaceTokenMethodName
+	data["IsApiToken"] = true
+	data[module_auth.CodespaceTokenAuthDataKey] = codespaceToken
 	return codespaceToken.User, nil
 }
 
 func parseCodespaceAuthHeaderToken(req *http.Request) string {
-	authHeader := req.Header.Get("Authorization")
-	if authHeader == "" {
-		return ""
-	}
-	parsed, ok := httpauth.ParseAuthorizationHeader(authHeader)
+	parsed, ok := httpauth.ParseAuthorizationHeader(req.Header.Get("Authorization"))
 	if !ok {
 		return ""
 	}
@@ -85,12 +74,6 @@ func parseCodespaceAuthHeaderToken(req *http.Request) string {
 		}
 	}
 	return ""
-}
-
-func storeCodespaceTokenAuth(store DataStore, codespaceToken *codespace_service.GiteaTokenAuthSnapshot) {
-	store.GetData()["LoginMethod"] = CodespaceTokenMethodName
-	store.GetData()["IsApiToken"] = true
-	store.GetData()[module_auth.CodespaceTokenAuthDataKey] = codespaceToken
 }
 
 var _ Method = &CodespaceToken{}

@@ -140,19 +140,7 @@ func acceptInventoryGeneration(ctx context.Context, managerID, inventoryGenerati
 		if affected == 1 {
 			return nil
 		}
-
-		manager := new(codespace_model.Manager)
-		has, err := db.GetEngine(ctx).ID(managerID).Cols("inventory_generation").Get(manager)
-		if err != nil {
-			return err
-		}
-		if !has {
-			return ErrReportInstancesManagerUnavailable
-		}
-		if manager.InventoryGeneration == inventoryGeneration {
-			return nil
-		}
-		return &StaleGenerationError{CurrentGeneration: manager.InventoryGeneration}
+		return ensureInventoryGenerationCurrent(ctx, managerID, inventoryGeneration)
 	})
 }
 
@@ -173,15 +161,7 @@ func ensureInventoryGenerationCurrent(ctx context.Context, managerID, inventoryG
 
 func processReportedRuntimeInstance(ctx context.Context, managerID, inventoryGeneration int64, instance *codespacev1.RuntimeInstanceRef, codespace *codespace_model.Codespace) (*codespacev1.RuntimeInstanceResult, error) {
 	result := &codespacev1.RuntimeInstanceResult{CodespaceId: instance.GetCodespaceId()}
-	if codespace == nil {
-		result.Action = codespacev1.RuntimeReconcileAction_RUNTIME_RECONCILE_ACTION_CLEANUP_LOCAL_RUNTIME
-		return result, nil
-	}
-	if codespace.ManagerID != managerID {
-		result.Action = codespacev1.RuntimeReconcileAction_RUNTIME_RECONCILE_ACTION_CLEANUP_LOCAL_RUNTIME
-		return result, nil
-	}
-	if codespace.Status == codespace_model.StatusFailed {
+	if codespace == nil || codespace.ManagerID != managerID || codespace.Status == codespace_model.StatusFailed {
 		result.Action = codespacev1.RuntimeReconcileAction_RUNTIME_RECONCILE_ACTION_CLEANUP_LOCAL_RUNTIME
 		return result, nil
 	}

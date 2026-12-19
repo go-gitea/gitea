@@ -7,13 +7,12 @@ import (
 	"net/http"
 	"testing"
 
-	"gitea.dev/models/perm"
-	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	module_auth "gitea.dev/modules/auth"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/routers/common"
+	codespace_service "gitea.dev/services/codespace"
 	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
@@ -45,7 +44,7 @@ func TestSudoRejectsCodespaceToken(t *testing.T) {
 			}
 			ctx.IsSigned = true
 			ctx.Doer = &user_model.User{ID: 1, Name: "admin", IsAdmin: true}
-			ctx.GetData()[module_auth.CodespaceTokenAuthDataKey] = testCodespaceTokenSnapshot{repoID: 1}
+			ctx.GetData()[module_auth.CodespaceTokenAuthDataKey] = &codespace_service.GiteaTokenAuthSnapshot{RepoID: 1}
 
 			sudo()(ctx)
 
@@ -57,47 +56,23 @@ func TestSudoRejectsCodespaceToken(t *testing.T) {
 
 func TestCodespaceTokenRouteGuard(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
 		policy     string
 		wantStatus int
 	}{
-		{
-			name:   "self",
-			policy: codespaceTokenRoutePolicySelf,
-		},
-		{
-			name:   "public-info",
-			policy: codespaceTokenRoutePolicyPublicInfo,
-		},
-		{
-			name:   "signed-artifact",
-			policy: codespaceTokenRoutePolicySignedArtifact,
-		},
-		{
-			name:       "unmarked-route",
-			wantStatus: http.StatusForbidden,
-		},
+		{codespaceTokenRoutePolicySelf, 0},
+		{codespaceTokenRoutePolicyPublicInfo, 0},
+		{codespaceTokenRoutePolicySignedArtifact, 0},
+		{codespaceTokenRoutePolicyRepository, 0},
+		{"", http.StatusForbidden},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx, _ := contexttest.MockAPIContext(t, "GET /api/v1/repos/user2/repo1")
-			ctx.GetData()[module_auth.CodespaceTokenAuthDataKey] = testCodespaceTokenSnapshot{repoID: 1}
-			if tc.policy != "" {
-				ctx.GetData()[codespaceTokenRoutePolicyDataKey] = tc.policy
-			}
-
-			codespaceTokenRouteGuard(ctx)
-
-			assert.Equal(t, tc.wantStatus, ctx.Resp.WrittenStatus())
-		})
-	}
-
-	t.Run("repository-route", func(t *testing.T) {
 		ctx, _ := contexttest.MockAPIContext(t, "GET /api/v1/repos/user2/repo1")
-		ctx.GetData()[module_auth.CodespaceTokenAuthDataKey] = testCodespaceTokenSnapshot{repoID: 1}
-		ctx.GetData()[codespaceTokenRepositoryRouteDataKey] = true
+		ctx.Data[module_auth.CodespaceTokenAuthDataKey] = &codespace_service.GiteaTokenAuthSnapshot{RepoID: 1}
+		if tc.policy != "" {
+			ctx.Data[codespaceTokenRoutePolicyDataKey] = tc.policy
+		}
 		codespaceTokenRouteGuard(ctx)
-		assert.Equal(t, 0, ctx.Resp.WrittenStatus())
-	})
+		assert.Equal(t, tc.wantStatus, ctx.Resp.WrittenStatus(), "policy %q", tc.policy)
+	}
 }
 
 func TestSignedArtifactRouteSkipsRegularAPIAuth(t *testing.T) {
@@ -111,22 +86,6 @@ func TestSignedArtifactRouteSkipsRegularAPIAuth(t *testing.T) {
 
 	verifyAuthWithOptionsAPI(&common.VerifyOptions{SignInRequired: true})(ctx)
 	assert.Equal(t, 0, ctx.Resp.WrittenStatus())
-}
-
-type testCodespaceTokenSnapshot struct {
-	repoID int64
-}
-
-func (s testCodespaceTokenSnapshot) CodespaceTokenRepoID() int64 {
-	return s.repoID
-}
-
-func (s testCodespaceTokenSnapshot) CodespaceTokenAllowsAnyRepository(repoID int64) bool {
-	return repoID == s.repoID
-}
-
-func (s testCodespaceTokenSnapshot) CodespaceTokenAllowsRepository(repoID int64, _ unit.Type, _ perm.AccessMode) bool {
-	return repoID == s.repoID
 }
 
 func TestDoerNeedTwoFactorAuth(t *testing.T) {

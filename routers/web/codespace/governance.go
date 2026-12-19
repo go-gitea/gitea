@@ -54,7 +54,7 @@ func governanceAction(ctx *context.Context, fn governanceActionFunc) {
 
 func governanceTarget(ctx *context.Context) (codespace_service.GovernanceActionOptions, string) {
 	managerID := ctx.PathParamInt64("manager_id")
-	base := setting.AppSubURL + "/-/admin/codespaces/managers"
+	base := setting.AppSubURL + adminManagerSettingsPath
 	if managerID > 0 {
 		return codespace_service.GovernanceActionOptions{
 			CodespaceID: ctx.PathParamInt64("id"),

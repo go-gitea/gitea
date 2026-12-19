@@ -59,9 +59,9 @@ func TestValidatePublicEndpointDeniesPrivateMissingAndWorkspace(t *testing.T) {
 		endpointID string
 		category   string
 	}{
-		{"private-api", PublicEndpointDeniedEndpointNotPublic},
-		{"missing", PublicEndpointDeniedEndpointNotPublic},
-		{"workspace", PublicEndpointDeniedInvalidEndpoint},
+		{"private-api", "endpoint_not_public"},
+		{"missing", "endpoint_not_public"},
+		{"workspace", "invalid_endpoint"},
 	} {
 		result, err := ValidatePublicEndpoint(t.Context(), manager, ValidatePublicEndpointOptions{
 			CodespaceID: codespaceID,
@@ -96,7 +96,7 @@ func TestValidatePublicEndpointDeniesStateAndMetadata(t *testing.T) {
 		EndpointID:  "app-3000",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, PublicEndpointDeniedActiveOperation, result.GetDenied().GetCategory())
+	assert.Equal(t, "active_operation", result.GetDenied().GetCategory())
 
 	missingMetadataID := int64(1118)
 	insertServiceCodespace(t, manager.ID, &codespace_model.Codespace{
@@ -109,14 +109,14 @@ func TestValidatePublicEndpointDeniesStateAndMetadata(t *testing.T) {
 		EndpointID:  "app-3000",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, PublicEndpointDeniedMetadataRebuilding, result.GetDenied().GetCategory())
+	assert.Equal(t, "metadata_rebuilding", result.GetDenied().GetCategory())
 
 	result, err = ValidatePublicEndpoint(t.Context(), otherManager, ValidatePublicEndpointOptions{
 		CodespaceID: missingMetadataID,
 		EndpointID:  "app-3000",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, PublicEndpointDeniedManagerMismatch, result.GetDenied().GetCategory())
+	assert.Equal(t, "manager_mismatch", result.GetDenied().GetCategory())
 
 	manager.RuntimeState = codespace_model.ManagerRuntimeStateRecovering
 	_, err = db.GetEngine(t.Context()).ID(manager.ID).Cols("runtime_state").Update(manager)
@@ -126,5 +126,5 @@ func TestValidatePublicEndpointDeniesStateAndMetadata(t *testing.T) {
 		EndpointID:  "app-3000",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, PublicEndpointDeniedManagerOffline, result.GetDenied().GetCategory())
+	assert.Equal(t, "manager_offline", result.GetDenied().GetCategory())
 }

@@ -79,18 +79,10 @@ func ResolveGitSSHKeyUser(ctx context.Context, key *asymkey_model.PublicKey, rep
 		return nil, ErrResolveGitSSHKeyRepoMismatch
 	}
 	if codespace.RepoID != repoID {
-		authorization := new(codespace_model.PermissionAuthorization)
-		has, err := db.GetEngine(ctx).ID(codespace.PermissionAuthorizationID).Where("user_id = ? AND source_repo_id = ? AND revoked_unix = 0", codespace.UserID, codespace.RepoID).Get(authorization)
-		if err != nil {
-			return nil, err
-		}
-		if !has {
-			return nil, ErrResolveGitSSHKeyRepoMismatch
-		}
-		rule := new(codespace_model.PermissionRepository)
-		has, err = db.GetEngine(ctx).
-			Where("authorization_id = ? AND target_repo_id = ? AND unit_type = ? AND granted_mode >= ?", authorization.ID, repoID, unitType, mode).
-			Get(rule)
+		has, err := db.GetEngine(ctx).
+			In("authorization_id", activePermissionAuthorization(codespace)).
+			Where("target_repo_id = ? AND unit_type = ? AND granted_mode >= ?", repoID, unitType, mode).
+			Exist(new(codespace_model.PermissionRepository))
 		if err != nil {
 			return nil, err
 		}
@@ -98,7 +90,7 @@ func ResolveGitSSHKeyUser(ctx context.Context, key *asymkey_model.PublicKey, rep
 			return nil, ErrResolveGitSSHKeyRepoMismatch
 		}
 	}
-	if !codespaceGitSSHCommandAllowed(codespace, time.Now().Unix()) {
+	if !gitAccessAllowed(codespace, time.Now().Unix()) {
 		return nil, ErrResolveGitSSHKeyStateUnavailable
 	}
 
@@ -115,53 +107,34 @@ func ResolveGitSSHKeyUser(ctx context.Context, key *asymkey_model.PublicKey, rep
 	return user, nil
 }
 
-func codespaceGitSSHCommandAllowed(codespace *codespace_model.Codespace, now int64) bool {
-	switch codespace.Status {
-	case codespace_model.StatusCreating:
-		return codespace_model.ActiveOperationType(codespace) == codespace_model.OperationCreate &&
-			codespace.OperationRVersion > 0 &&
-			codespace.OperationDeadlineUnix > now
-	case codespace_model.StatusRunning:
-		return true
-	case codespace_model.StatusStopped:
-		return codespace_model.ActiveOperationType(codespace) == codespace_model.OperationResume &&
-			codespace.OperationRVersion > 0 &&
-			codespace.OperationDeadlineUnix > now
-	default:
-		return false
-	}
-}
-
 func ensureGitSSHKeyBinding(ctx context.Context, codespace *codespace_model.Codespace, key normalizedGitSSHKey) error {
-	return db.WithTx(ctx, func(ctx context.Context) error {
-		relation := new(codespace_model.SSHKey)
-		hasRelation, err := db.GetEngine(ctx).ID(codespace.ID).Get(relation)
-		if err != nil {
-			return err
-		}
-		if hasRelation {
-			return ensureExistingGitSSHKey(ctx, relation, key)
-		}
+	relation := new(codespace_model.SSHKey)
+	hasRelation, err := db.GetEngine(ctx).ID(codespace.ID).Get(relation)
+	if err != nil {
+		return err
+	}
+	if hasRelation {
+		return ensureExistingGitSSHKey(ctx, relation, key)
+	}
 
-		keys, err := db.Find[asymkey_model.PublicKey](ctx, asymkey_model.FindPublicKeyOptions{
-			Fingerprint: key.Fingerprint,
-		})
-		if err != nil {
-			return err
-		}
-		if len(keys) > 1 {
-			return ErrRuntimeGitSSHKeyIntegrity
-		}
-		if len(keys) == 1 {
-			return ensureOrphanedGitSSHKeyBinding(ctx, codespace, keys[0], key)
-		}
-
-		publicKey := newCodespaceGitPublicKey(codespace, key)
-		if _, err := db.GetEngine(ctx).Insert(publicKey); err != nil {
-			return err
-		}
-		return insertCodespaceGitSSHKeyBinding(ctx, codespace.ID, publicKey.ID)
+	keys, err := db.Find[asymkey_model.PublicKey](ctx, asymkey_model.FindPublicKeyOptions{
+		Fingerprint: key.Fingerprint,
 	})
+	if err != nil {
+		return err
+	}
+	if len(keys) > 1 {
+		return ErrRuntimeGitSSHKeyIntegrity
+	}
+	if len(keys) == 1 {
+		return ensureOrphanedGitSSHKeyBinding(ctx, codespace, keys[0], key)
+	}
+
+	publicKey := newCodespaceGitPublicKey(codespace, key)
+	if _, err := db.GetEngine(ctx).Insert(publicKey); err != nil {
+		return err
+	}
+	return insertCodespaceGitSSHKeyBinding(ctx, codespace.ID, publicKey.ID)
 }
 
 func newCodespaceGitPublicKey(codespace *codespace_model.Codespace, key normalizedGitSSHKey) *asymkey_model.PublicKey {
@@ -260,6 +233,9 @@ func validateGitSSHPublicKeyType(publicKey ssh.PublicKey) error {
 }
 
 func gitSSHKnownHostsLines() ([]string, error) {
+	if setting.SSH.Disabled {
+		return nil, errors.New("[server] DISABLE_SSH=true")
+	}
 	if len(setting.Codespace.GitSSHKnownHosts) > 0 {
 		return configuredGitSSHKnownHostsLines(setting.Codespace.GitSSHKnownHosts)
 	}
@@ -267,42 +243,6 @@ func gitSSHKnownHostsLines() ([]string, error) {
 		return nil, errors.New("codespace git ssh known hosts are required when builtin ssh server is disabled")
 	}
 	return builtinGitSSHKnownHostsLines()
-}
-
-func gitSSHCloneKnownHostsLines() ([]string, error) {
-	if setting.SSH.Disabled {
-		return nil, fmt.Errorf("%w: [server] DISABLE_SSH=true", ErrRequestRuntimeAccessStateUnavailable)
-	}
-	lines, err := gitSSHKnownHostsLines()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s", ErrRequestRuntimeAccessStateUnavailable, err.Error())
-	}
-	return lines, nil
-}
-
-func availableGitSSHKnownHostsLines() ([]string, error) {
-	protocol, err := createGitProtocol()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRequestRuntimeAccessStateUnavailable, err)
-	}
-	capabilities, err := resolveGitTransportCapabilities(protocol)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRequestRuntimeAccessStateUnavailable, err)
-	}
-	if !capabilities.SSHEnabled {
-		return nil, nil
-	}
-	return gitSSHCloneKnownHostsLines()
-}
-
-func gitSSHCloneDisabledReason() string {
-	if setting.SSH.Disabled {
-		return "[server] DISABLE_SSH=true"
-	}
-	if _, err := gitSSHKnownHostsLines(); err != nil {
-		return err.Error()
-	}
-	return ""
 }
 
 func configuredGitSSHKnownHostsLines(configured []string) ([]string, error) {

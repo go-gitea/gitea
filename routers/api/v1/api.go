@@ -113,10 +113,10 @@ import (
 
 const (
 	codespaceTokenRoutePolicyDataKey        = "CodespaceTokenRoutePolicy"
-	codespaceTokenRepositoryRouteDataKey    = "CodespaceTokenRepositoryRoute"
 	codespaceTokenRoutePolicySelf           = "self"
 	codespaceTokenRoutePolicyPublicInfo     = "public_info"
 	codespaceTokenRoutePolicySignedArtifact = "signed_artifact"
+	codespaceTokenRoutePolicyRepository     = "repository"
 )
 
 func sudo() func(ctx *context.APIContext) {
@@ -127,7 +127,7 @@ func sudo() func(ctx *context.APIContext) {
 		}
 
 		if len(sudo) > 0 {
-			if _, ok := ctx.CodespaceTokenRepoID(); ok {
+			if ctx.HasCodespaceToken() {
 				ctx.APIError(http.StatusForbidden, "codespace token cannot use sudo")
 				return
 			}
@@ -314,27 +314,17 @@ func codespaceTokenRoute(policy string) web_types.PreMiddlewareProvider {
 	}
 }
 
-var codespaceTokenRepositoryRoute web_types.PreMiddlewareProvider = func(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if store := reqctx.GetRequestDataStore(req.Context()); store != nil {
-			store.GetData()[codespaceTokenRepositoryRouteDataKey] = true
-		}
-		next.ServeHTTP(w, req)
-	})
-}
+var codespaceTokenRepositoryRoute = codespaceTokenRoute(codespaceTokenRoutePolicyRepository)
 
 func codespaceTokenRouteGuard(ctx *context.APIContext) {
-	if _, ok := ctx.CodespaceTokenRepoID(); !ok {
+	if !ctx.HasCodespaceToken() {
 		return
 	}
-	if ctx.GetData()[codespaceTokenRepositoryRouteDataKey] == true {
-		return
-	}
-	policy, _ := ctx.GetData()[codespaceTokenRoutePolicyDataKey].(string)
-	switch policy {
+	switch codespaceTokenRoutePolicy(ctx) {
 	case codespaceTokenRoutePolicySelf,
 		codespaceTokenRoutePolicyPublicInfo,
-		codespaceTokenRoutePolicySignedArtifact:
+		codespaceTokenRoutePolicySignedArtifact,
+		codespaceTokenRoutePolicyRepository:
 		return
 	default:
 		ctx.APIError(http.StatusForbidden, "codespace token is not allowed for this API route")
@@ -515,7 +505,7 @@ func reqRepoReader(unitType unit.Type) func(ctx *context.APIContext) {
 }
 
 func codespaceTokenAllowsRepositoryUnit(ctx *context.APIContext, mode perm.AccessMode, unitTypes ...unit.Type) bool {
-	if _, ok := ctx.CodespaceTokenRepoID(); !ok {
+	if !ctx.HasCodespaceToken() {
 		return true
 	}
 	return slices.ContainsFunc(unitTypes, func(unitType unit.Type) bool {
@@ -524,17 +514,11 @@ func codespaceTokenAllowsRepositoryUnit(ctx *context.APIContext, mode perm.Acces
 }
 
 func requireCodespaceTokenRepositoryPermission(ctx *context.APIContext, mode perm.AccessMode, unitTypes ...unit.Type) {
-	if _, ok := ctx.CodespaceTokenRepoID(); !ok {
+	if !ctx.HasCodespaceToken() {
 		return
 	}
 	if !slices.ContainsFunc(unitTypes, func(unitType unit.Type) bool {
-		if !ctx.CodespaceTokenAllowsRepository(unitType, mode) {
-			return false
-		}
-		if mode == perm.AccessModeWrite {
-			return ctx.Repo.Permission.CanWrite(unitType)
-		}
-		return ctx.Repo.Permission.CanRead(unitType)
+		return ctx.CodespaceTokenAllowsRepository(unitType, mode) && ctx.Repo.Permission.CanAccess(mode, unitType)
 	}) {
 		ctx.APIError(http.StatusForbidden, "codespace token does not have the required repository permission")
 	}

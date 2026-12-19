@@ -91,14 +91,13 @@ type ManagerSettingsView struct {
 
 // ListManagerSettings returns Manager summaries for one settings page.
 func ListManagerSettings(ctx context.Context, opts ManagerSettingsOptions) (*ManagerSettings, error) {
-	userID, err := managerSettingsUserID(ctx, opts)
-	if err != nil {
+	if err := validateManagerSettingsScope(ctx, opts); err != nil {
 		return nil, err
 	}
 	var registrationToken *codespace_model.ManagerRegistrationToken
-	err = globallock.LockAndDo(ctx, codespaceUserRelationLockKey(userID), func(ctx context.Context) error {
+	err := globallock.LockAndDo(ctx, codespaceUserRelationLockKey(opts.UserID), func(ctx context.Context) error {
 		var err error
-		registrationToken, err = codespace_model.GetOrCreateActiveManagerRegistrationToken(ctx, userID)
+		registrationToken, err = codespace_model.GetOrCreateActiveManagerRegistrationToken(ctx, opts.UserID)
 		return err
 	})
 	if err != nil {
@@ -171,14 +170,13 @@ func UpdateManagerName(ctx context.Context, opts ManagerSettingsOptions, manager
 
 // RotateManagerRegistrationToken invalidates the scope token without changing registered Managers.
 func RotateManagerRegistrationToken(ctx context.Context, opts ManagerSettingsOptions) (string, error) {
-	userID, err := managerSettingsUserID(ctx, opts)
-	if err != nil {
+	if err := validateManagerSettingsScope(ctx, opts); err != nil {
 		return "", err
 	}
 	var token *codespace_model.ManagerRegistrationToken
-	err = globallock.LockAndDo(ctx, codespaceUserRelationLockKey(userID), func(ctx context.Context) error {
+	err := globallock.LockAndDo(ctx, codespaceUserRelationLockKey(opts.UserID), func(ctx context.Context) error {
 		var err error
-		token, err = codespace_model.NewManagerRegistrationToken(ctx, userID)
+		token, err = codespace_model.NewManagerRegistrationToken(ctx, opts.UserID)
 		return err
 	})
 	if err != nil {
@@ -462,16 +460,6 @@ func validateManagerSettingsScope(ctx context.Context, opts ManagerSettingsOptio
 	default:
 		return fmt.Errorf("unsupported manager settings scope %q", opts.Scope)
 	}
-}
-
-func managerSettingsUserID(ctx context.Context, opts ManagerSettingsOptions) (int64, error) {
-	if err := validateManagerSettingsScope(ctx, opts); err != nil {
-		return 0, err
-	}
-	if opts.Scope == ManagerSettingsScopeSite {
-		return 0, nil
-	}
-	return opts.UserID, nil
 }
 
 func loadSettingsManager(ctx context.Context, managerID int64) (*codespace_model.Manager, error) {

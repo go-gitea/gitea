@@ -32,3 +32,29 @@ func TestCodespaceTokenAllowsRepository(t *testing.T) {
 	assert.False(t, ctx.CodespaceTokenAllowsRepository(public, unit.TypeCode, perm.AccessModeWrite))
 	assert.False(t, ctx.CodespaceTokenAllowsRepository(nil, unit.TypeCode, perm.AccessModeWrite))
 }
+
+func TestCodespaceTokenPublicAPIRead(t *testing.T) {
+	public := &repo_model.Repository{ID: 2, Owner: &user_model.User{}}
+	private := &repo_model.Repository{ID: 3, IsPrivate: true}
+	for _, method := range []string{"GET", "HEAD", "POST"} {
+		t.Run(method, func(t *testing.T) {
+			ctx, _ := contexttest.MockAPIContext(t, method+" /api/v1/repos/public/repo")
+			ctx.Doer = &user_model.User{ID: 2}
+			ctx.IsSigned = true
+			ctx.Data[module_auth.CodespaceTokenAuthDataKey] = &codespace_service.GiteaTokenAuthSnapshot{RepoID: 1}
+			ctx.Repo.Repository = public
+
+			assert.True(t, ctx.CodespaceTokenCanAccessRepo(&repo_model.Repository{ID: 1}))
+			assert.False(t, ctx.UsePublicPermissionForCodespaceRead(private))
+			assert.False(t, ctx.CodespaceTokenCanAccessRepo(public))
+			read := method != "POST"
+			assert.Equal(t, read, ctx.UsePublicPermissionForCodespaceRead(public))
+			assert.Equal(t, read, ctx.CodespaceTokenCanAccessRepo(public))
+			assert.Equal(t, read, ctx.CodespaceTokenAllowsRepository(unit.TypeCode, perm.AccessModeRead))
+			assert.False(t, ctx.CodespaceTokenAllowsRepository(unit.TypeCode, perm.AccessModeWrite))
+			assert.False(t, ctx.CodespaceTokenAllowsRepositoryID(private.ID, unit.TypeCode, perm.AccessModeRead))
+			assert.EqualValues(t, 2, ctx.Doer.ID)
+			assert.True(t, ctx.IsSigned)
+		})
+	}
+}

@@ -37,12 +37,13 @@ func TestGatewayAndRuntimeRPCsRejectDisabledCodespace(t *testing.T) {
 		{EndpointId: "app-3000", Label: "App", Public: true},
 		{EndpointId: "private-api", Label: "API", Public: false},
 	})))
-	issued, err := openEndpoint(t.Context(), OpenEndpointOptions{
+	redirect, err := OpenEndpoint(t.Context(), OpenEndpointOptions{
 		CodespaceID: runningID,
 		UserID:      1,
 		EndpointID:  "private-api",
 	})
 	require.NoError(t, err)
+	code := openCodeFromRedirect(t, redirect)
 	assert.EqualValues(t, 6, loadServiceCodespace(t, runningID).InteractionGeneration)
 
 	restoreEnabled := test.MockVariableValue(&setting.Codespace.Enabled, false)
@@ -52,7 +53,7 @@ func TestGatewayAndRuntimeRPCsRejectDisabledCodespace(t *testing.T) {
 		EndpointID:  "app-3000",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, PublicEndpointDeniedStateUnavailable, publicResult.GetDenied().GetCategory())
+	assert.Equal(t, "state_unavailable", publicResult.GetDenied().GetCategory())
 
 	sessionResult, err := RevalidateGatewaySession(t.Context(), manager, &codespacev1.RevalidateGatewaySessionRequest{
 		Session: &codespacev1.RevalidateGatewaySessionRequest_Endpoint{Endpoint: &codespacev1.EndpointSessionBinding{
@@ -60,14 +61,14 @@ func TestGatewayAndRuntimeRPCsRejectDisabledCodespace(t *testing.T) {
 		}},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, SessionDeniedStateUnavailable, sessionResult.GetDenied().GetCategory())
+	assert.Equal(t, "state_unavailable", sessionResult.GetDenied().GetCategory())
 
 	sshResult, err := VerifySSHPublicKey(t.Context(), manager, VerifySSHPublicKeyOptions{
 		CodespaceID: runningID,
 		PublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
 	})
 	require.NoError(t, err)
-	assert.Equal(t, SSHAuthDeniedStateUnavailable, sshResult.GetDenied().GetCategory())
+	assert.Equal(t, "state_unavailable", sshResult.GetDenied().GetCategory())
 
 	_, err = OpenEndpoint(t.Context(), OpenEndpointOptions{
 		CodespaceID: runningID,
@@ -76,9 +77,9 @@ func TestGatewayAndRuntimeRPCsRejectDisabledCodespace(t *testing.T) {
 	})
 	require.ErrorIs(t, err, ErrOpenEndpointUnavailable)
 
-	openResult, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: issued.code})
+	openResult, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: code})
 	require.NoError(t, err)
-	assert.Equal(t, OpenTokenDeniedStateUnavailable, openResult.GetDenied().GetCategory())
+	assert.Equal(t, "state_unavailable", openResult.GetDenied().GetCategory())
 	assert.EqualValues(t, 6, loadServiceCodespace(t, runningID).InteractionGeneration)
 
 	creatingID := int64(1121)
@@ -101,17 +102,18 @@ func TestGatewayAndRuntimeRPCsRejectDisabledCodespace(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, hasReady)
 
-	_, err = requestRuntimeGitSSHKey(t.Context(), manager, RequestRuntimeAccessOptions{
+	_, err = RequestRuntimeAccess(t.Context(), manager, RequestRuntimeAccessOptions{
 		CodespaceID:       creatingID,
 		OperationRVersion: 92,
 		GitSSHPublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
 	})
 	require.ErrorIs(t, err, ErrRequestRuntimeAccessStateUnavailable)
 	assertServiceNotExists(t, new(codespace_model.SSHKey), "codespace_id = ?", creatingID)
+	assertServiceNotExists(t, new(codespace_model.GiteaToken), "codespace_id = ?", creatingID)
 
 	restoreEnabled()
 
-	allowedOpen, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: issued.code})
+	allowedOpen, err := ValidateOpenToken(t.Context(), manager, ValidateOpenTokenOptions{Code: code})
 	require.NoError(t, err)
 	assert.NotNil(t, allowedOpen.GetAllowed())
 	assert.EqualValues(t, 7, allowedOpen.GetAllowed().GetInteractionGeneration())

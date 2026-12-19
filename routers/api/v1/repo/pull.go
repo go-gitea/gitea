@@ -1147,10 +1147,7 @@ func parseCompareInfo(ctx *context.APIContext, compareParam string) (result *git
 }
 
 func requireCodespacePullHeadPermission(ctx *context.APIContext, baseRepo, headRepo *repo_model.Repository, mode perm.AccessMode) (*access_model.Permission, bool) {
-	if baseRepo.ID == headRepo.ID {
-		return nil, true
-	}
-	if _, ok := ctx.CodespaceTokenRepoID(); !ok {
+	if baseRepo.ID == headRepo.ID || !ctx.HasCodespaceToken() {
 		return nil, true
 	}
 	if !ctx.CodespaceTokenAllowsRepositoryID(headRepo.ID, unit.TypeCode, mode) {
@@ -1162,11 +1159,7 @@ func requireCodespacePullHeadPermission(ctx *context.APIContext, baseRepo, headR
 		ctx.APIErrorInternal(err)
 		return nil, false
 	}
-	allowed := permission.CanRead(unit.TypeCode)
-	if mode == perm.AccessModeWrite {
-		allowed = permission.CanWrite(unit.TypeCode)
-	}
-	if !allowed {
+	if !permission.CanAccess(mode, unit.TypeCode) {
 		ctx.APIError(http.StatusForbidden, "user does not have access to the pull request head repository")
 		return nil, false
 	}

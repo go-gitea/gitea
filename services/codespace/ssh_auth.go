@@ -11,33 +11,12 @@ import (
 
 	codespacev1 "gitea.dev/codespace-proto-go/codespace/v1"
 	asymkey_model "gitea.dev/models/asymkey"
-	auth_model "gitea.dev/models/auth"
 	codespace_model "gitea.dev/models/codespace"
 	"gitea.dev/models/db"
-	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 
 	"golang.org/x/crypto/ssh"
-)
-
-const (
-	// SSHAuthDeniedInvalidCredentials means the submitted public key is not an allowed user key.
-	SSHAuthDeniedInvalidCredentials = "invalid_credentials"
-	// SSHAuthDeniedLoginRestricted means the Codespace creator cannot currently log in.
-	SSHAuthDeniedLoginRestricted = "login_restricted"
-	// SSHAuthDeniedCodespaceNotFound means the Codespace no longer exists.
-	SSHAuthDeniedCodespaceNotFound = "codespace_not_found"
-	// SSHAuthDeniedCodespaceNotRunning means the Codespace is not running.
-	SSHAuthDeniedCodespaceNotRunning = "codespace_not_running"
-	// SSHAuthDeniedManagerMismatch means the Codespace is bound to another Manager.
-	SSHAuthDeniedManagerMismatch = "manager_mismatch"
-	// SSHAuthDeniedStateUnavailable means the lifecycle state cannot accept a new SSH connection.
-	SSHAuthDeniedStateUnavailable = "state_unavailable"
-	// SSHAuthDeniedMetadataRebuilding means Runtime Metadata is absent or not ready for SSH.
-	SSHAuthDeniedMetadataRebuilding = "metadata_rebuilding"
-	// SSHAuthDeniedVersionExhausted means interaction_generation cannot advance.
-	SSHAuthDeniedVersionExhausted = "version_exhausted"
 )
 
 // VerifySSHPublicKeyOptions contains one Gateway SSH public key authentication request.
@@ -52,14 +31,14 @@ func VerifySSHPublicKey(ctx context.Context, manager *codespace_model.Manager, o
 		return nil, errors.New("manager is required")
 	}
 	if !setting.Codespace.Enabled {
-		return denySSHAuth(SSHAuthDeniedStateUnavailable), nil
+		return denySSHAuth(gatewayStateUnavailable), nil
 	}
 	if opts.CodespaceID <= 0 {
 		return nil, util.NewInvalidArgumentErrorf("codespace_id must be positive")
 	}
 	key, err := ssh.ParsePublicKey(opts.PublicKey)
 	if err != nil {
-		return denySSHAuth(SSHAuthDeniedInvalidCredentials), nil
+		return denySSHAuth(gatewayInvalidCredentials), nil
 	}
 
 	var result *codespacev1.VerifySSHPublicKeyResponse
@@ -68,39 +47,18 @@ func VerifySSHPublicKey(ctx context.Context, manager *codespace_model.Manager, o
 		if err != nil {
 			return err
 		}
-		switch failure {
-		case gatewayAccessCodespaceNotFound:
-			result = denySSHAuth(SSHAuthDeniedCodespaceNotFound)
-			return nil
-		case gatewayAccessManagerMismatch:
-			result = denySSHAuth(SSHAuthDeniedManagerMismatch)
-			return nil
-		case gatewayAccessCodespaceNotRunning:
-			result = denySSHAuth(SSHAuthDeniedCodespaceNotRunning)
-			return nil
-		case gatewayAccessManagerOffline, gatewayAccessActiveOperation:
-			result = denySSHAuth(SSHAuthDeniedStateUnavailable)
-			return nil
-		case gatewayAccessMetadataRebuilding:
-			result = denySSHAuth(SSHAuthDeniedMetadataRebuilding)
+		if failure != "" {
+			result = denySSHAuth(privateGatewayFailure(failure))
 			return nil
 		}
 		codespace := access.codespace
 
-		user, err := user_model.GetUserByID(ctx, codespace.UserID)
-		if err != nil {
-			if user_model.IsErrUserNotExist(err) {
-				result = denySSHAuth(SSHAuthDeniedLoginRestricted)
-				return nil
-			}
-			return err
-		}
-		canUseGateway, err := codespaceUserCanLogIn(ctx, user)
+		canUseGateway, err := gatewayUserCanLogIn(ctx, codespace.UserID)
 		if err != nil {
 			return err
 		}
 		if !canUseGateway {
-			result = denySSHAuth(SSHAuthDeniedLoginRestricted)
+			result = denySSHAuth(gatewayLoginRestricted)
 			return nil
 		}
 		verified, err := userOwnsSSHKey(ctx, codespace.UserID, key)
@@ -108,7 +66,7 @@ func VerifySSHPublicKey(ctx context.Context, manager *codespace_model.Manager, o
 			return err
 		}
 		if !verified {
-			result = denySSHAuth(SSHAuthDeniedInvalidCredentials)
+			result = denySSHAuth(gatewayInvalidCredentials)
 			return nil
 		}
 
@@ -116,7 +74,7 @@ func VerifySSHPublicKey(ctx context.Context, manager *codespace_model.Manager, o
 		nextGeneration, err := advanceCodespaceInteraction(ctx, codespace, now)
 		if err != nil {
 			if err == errInteractionVersionExhausted {
-				result = denySSHAuth(SSHAuthDeniedVersionExhausted)
+				result = denySSHAuth(gatewayVersionExhausted)
 				return nil
 			}
 			return err
@@ -133,25 +91,11 @@ func VerifySSHPublicKey(ctx context.Context, manager *codespace_model.Manager, o
 	})
 	if err != nil {
 		if errors.Is(err, errCodespaceStateChanged) {
-			return denySSHAuth(SSHAuthDeniedStateUnavailable), nil
+			return denySSHAuth(gatewayStateUnavailable), nil
 		}
 		return nil, err
 	}
 	return result, nil
-}
-
-func codespaceUserCanLogIn(ctx context.Context, user *user_model.User) (bool, error) {
-	if user == nil || !user.IsActive || user.ProhibitLogin || user.MustChangePassword {
-		return false, nil
-	}
-	if !setting.TwoFactorAuthEnforced {
-		return true, nil
-	}
-	has, err := auth_model.HasTwoFactorOrWebAuthn(ctx, user.ID)
-	if err != nil {
-		return false, err
-	}
-	return has, nil
 }
 
 func userOwnsSSHKey(ctx context.Context, ownerID int64, submitted ssh.PublicKey) (bool, error) {

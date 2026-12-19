@@ -25,10 +25,10 @@ import (
 	asymkey_service "gitea.dev/services/asymkey"
 )
 
-const codespaceTokenPrefix = "gcs_"
-
-// GiteaTokenScope is the fixed PAT category scope represented by a Codespace Token.
-const GiteaTokenScope = "write:issue,write:repository,read:user"
+const (
+	codespaceTokenPrefix                             = "gcs_"
+	giteaTokenScope      auth_model.AccessTokenScope = "write:issue,write:repository,read:user"
+)
 
 var (
 	// ErrRequestRuntimeAccessNotFound is returned when the Codespace no longer exists.
@@ -41,8 +41,6 @@ var (
 	ErrRequestRuntimeAccessManagerOffline = errors.New("manager is not online")
 	// ErrRequestRuntimeAccessUserNotFound is returned when the Codespace creator row is missing.
 	ErrRequestRuntimeAccessUserNotFound = errors.New("codespace user not found")
-	// ErrResolveGiteaTokenUnmatched is returned when the plaintext token is not a Codespace Token.
-	ErrResolveGiteaTokenUnmatched = errors.New("codespace gitea token unmatched")
 	// ErrResolveGiteaTokenRejected is returned when the Codespace Token is malformed or not current.
 	ErrResolveGiteaTokenRejected = errors.New("codespace gitea token rejected")
 	// ErrResolveGiteaTokenForbidden is returned when a current Codespace Token cannot be used now.
@@ -64,29 +62,11 @@ type RequestRuntimeAccessResult struct {
 	GitSSHKnownHosts []string
 }
 
-type requestRuntimeCredentialsOptions struct {
-	CodespaceID       int64
-	OperationRVersion int64
-}
-
-type requestRuntimeCredentialsResult struct {
-	Token     string
-	ServerURL string
-	Secrets   []RuntimeSecret
-}
-
-type runtimeAccessPreparation struct {
-	credentials *requestRuntimeCredentialsResult
-	codespace   *codespace_model.Codespace
-	user        *user_model.User
-}
-
 // GiteaTokenAuthSnapshot contains the current Codespace Token authentication result for one request.
 type GiteaTokenAuthSnapshot struct {
 	User                  *user_model.User
 	CodespaceID           int64
 	RepoID                int64
-	Scope                 auth_model.AccessTokenScope
 	RepositoryPermissions map[int64]map[unit_model.Type]perm_model.AccessMode
 }
 
@@ -115,154 +95,93 @@ type giteaTokenAuthCandidate struct {
 	User      *user_model.User            `xorm:"extends"`
 }
 
-// CodespaceTokenRepoID returns the repository bound to this Codespace Token snapshot.
-func (s *GiteaTokenAuthSnapshot) CodespaceTokenRepoID() int64 {
-	if s == nil {
-		return 0
-	}
-	return s.RepoID
-}
-
 // RequestRuntimeAccess returns the current token, instance secrets, and Git SSH trust material.
 func RequestRuntimeAccess(ctx context.Context, manager *codespace_model.Manager, opts RequestRuntimeAccessOptions) (*RequestRuntimeAccessResult, error) {
-	if err := validateRuntimeAccessRequest(manager, opts.CodespaceID, opts.OperationRVersion); err != nil {
-		return nil, err
+	if !setting.Codespace.Enabled {
+		return nil, ErrRequestRuntimeAccessStateUnavailable
+	}
+	if manager == nil || manager.ID <= 0 {
+		return nil, errors.New("manager is required")
+	}
+	if opts.CodespaceID <= 0 {
+		return nil, util.NewInvalidArgumentErrorf("codespace_id must be positive")
+	}
+	if opts.OperationRVersion <= 0 {
+		return nil, util.NewInvalidArgumentErrorf("operation_rversion must be positive")
 	}
 
-	var (
-		prepared   *runtimeAccessPreparation
-		knownHosts []string
-	)
-	err := globallock.LockAndDo(ctx, runtimeAccessLockKey(opts.CodespaceID), func(ctx context.Context) error {
-		var err error
-		prepared, err = prepareRuntimeAccessLocked(ctx, manager, requestRuntimeCredentialsOptions{
-			CodespaceID:       opts.CodespaceID,
-			OperationRVersion: opts.OperationRVersion,
-		})
-		if err != nil {
-			return err
-		}
-		key, err := normalizeGitSSHPublicKey(opts.GitSSHPublicKey)
-		if err != nil {
-			return err
-		}
-		knownHosts, err = availableGitSSHKnownHostsLines()
-		if err != nil {
-			return err
-		}
-		canUseCodespace, err := codespaceUserCanLogIn(ctx, prepared.user)
-		if err != nil {
-			return err
-		}
-		if !canUseCodespace {
-			return ErrRuntimeGitSSHKeyLoginRestricted
-		}
-		return ensureGitSSHKeyBinding(ctx, prepared.codespace, key)
-	})
+	transports, err := resolveGitTransports()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrRequestRuntimeAccessStateUnavailable, err)
+	}
+	result, err := issueRuntimeCredentials(ctx, manager.ID, opts)
 	if err != nil {
 		return nil, err
 	}
 	if err := asymkey_service.RewriteAllPublicKeys(ctx); err != nil {
 		return nil, fmt.Errorf("%w: rewrite authorized keys: %v", ErrRuntimeGitSSHKeyIntegrity, err)
 	}
-	return &RequestRuntimeAccessResult{
-		Token:            prepared.credentials.Token,
-		ServerURL:        prepared.credentials.ServerURL,
-		Secrets:          prepared.credentials.Secrets,
-		GitSSHKnownHosts: knownHosts,
-	}, nil
+	result.ServerURL = setting.AppURL
+	result.GitSSHKnownHosts = transports.sshKnownHosts
+	return result, nil
 }
 
-func prepareRuntimeAccessLocked(ctx context.Context, manager *codespace_model.Manager, opts requestRuntimeCredentialsOptions) (*runtimeAccessPreparation, error) {
-	var (
-		token     string
-		secrets   []RuntimeSecret
-		codespace *codespace_model.Codespace
-		user      *user_model.User
-	)
-	err := db.WithTx(ctx, func(ctx context.Context) error {
-		allowed, err := currentManagerAllowsOnlineOrRecovering(ctx, manager.ID)
-		if err != nil {
-			return err
-		}
-		if !allowed {
-			return ErrRequestRuntimeAccessManagerOffline
-		}
-		codespace, err = loadRuntimeAccessCodespace(ctx, manager.ID, opts.CodespaceID, opts.OperationRVersion)
-		if err != nil {
-			return err
-		}
-		user, err = user_model.GetUserByID(ctx, codespace.UserID)
-		if err != nil {
-			if user_model.IsErrUserNotExist(err) {
-				return ErrRequestRuntimeAccessUserNotFound
-			}
-			return err
-		}
-
-		secrets, err = decryptCodespaceSecrets(codespace)
-		if err != nil {
-			return err
-		}
-
-		existingToken, ok, err := readCurrentGiteaToken(ctx, codespace.ID)
-		if err != nil {
-			return err
-		}
-		if ok {
-			token = existingToken
-			return nil
-		}
-		generatedToken, err := insertNewGiteaToken(ctx, codespace.ID)
-		if err != nil {
-			return err
-		}
-		token = generatedToken
-		return nil
-	})
+// Commit the token and the key binding together so a rejected key can't leave a usable token.
+func issueRuntimeCredentials(ctx context.Context, managerID int64, opts RequestRuntimeAccessOptions) (*RequestRuntimeAccessResult, error) {
+	release, err := globallock.Lock(ctx, fmt.Sprintf("codespace_runtime_access_%d", opts.CodespaceID))
 	if err != nil {
 		return nil, err
 	}
-	return &runtimeAccessPreparation{
-		credentials: &requestRuntimeCredentialsResult{
-			Token:     token,
-			ServerURL: setting.AppURL,
-			Secrets:   secrets,
-		},
-		codespace: codespace,
-		user:      user,
-	}, nil
+	defer release()
+
+	return db.WithTx2(ctx, func(ctx context.Context) (*RequestRuntimeAccessResult, error) {
+		codespace, err := loadRuntimeAccessCodespace(ctx, managerID, opts)
+		if err != nil {
+			return nil, err
+		}
+		user, err := user_model.GetUserByID(ctx, codespace.UserID)
+		if user_model.IsErrUserNotExist(err) {
+			return nil, ErrRequestRuntimeAccessUserNotFound
+		}
+		if err != nil {
+			return nil, err
+		}
+		key, err := normalizeGitSSHPublicKey(opts.GitSSHPublicKey)
+		if err != nil {
+			return nil, err
+		}
+		allowed, err := codespaceUserCanLogIn(ctx, user)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return nil, ErrRuntimeGitSSHKeyLoginRestricted
+		}
+		secrets, err := decryptCodespaceSecrets(codespace)
+		if err != nil {
+			return nil, err
+		}
+		if err := ensureGitSSHKeyBinding(ctx, codespace, key); err != nil {
+			return nil, err
+		}
+		token, err := getOrCreateGiteaToken(ctx, codespace.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &RequestRuntimeAccessResult{Token: token, Secrets: secrets}, nil
+	})
 }
 
-func validateRuntimeAccessRequest(manager *codespace_model.Manager, codespaceID, operationRVersion int64) error {
-	if !setting.Codespace.Enabled {
-		return ErrRequestRuntimeAccessStateUnavailable
+func loadRuntimeAccessCodespace(ctx context.Context, managerID int64, opts RequestRuntimeAccessOptions) (*codespace_model.Codespace, error) {
+	allowed, err := currentManagerAllowsOnlineOrRecovering(ctx, managerID)
+	if err != nil {
+		return nil, err
 	}
-	if manager == nil || manager.ID <= 0 {
-		return errors.New("manager is required")
+	if !allowed {
+		return nil, ErrRequestRuntimeAccessManagerOffline
 	}
-	if codespaceID <= 0 {
-		return util.NewInvalidArgumentErrorf("codespace_id must be positive")
-	}
-	if operationRVersion <= 0 {
-		return util.NewInvalidArgumentErrorf("operation_rversion must be positive")
-	}
-	return nil
-}
-
-func runtimeAccessLifecycleAllows(codespace *codespace_model.Codespace, operationRVersion, now int64) bool {
-	if codespace.OperationRVersion != operationRVersion {
-		return false
-	}
-	if codespace.Status == codespace_model.StatusRunning {
-		return !hasActiveOperation(codespace)
-	}
-	return hasActiveStartup(codespace, now)
-}
-
-func loadRuntimeAccessCodespace(ctx context.Context, managerID, codespaceID, operationRVersion int64) (*codespace_model.Codespace, error) {
 	codespace := new(codespace_model.Codespace)
-	has, err := db.GetEngine(ctx).ID(codespaceID).Get(codespace)
+	has, err := db.GetEngine(ctx).ID(opts.CodespaceID).Get(codespace)
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +191,8 @@ func loadRuntimeAccessCodespace(ctx context.Context, managerID, codespaceID, ope
 	if codespace.ManagerID != managerID {
 		return nil, ErrRequestRuntimeAccessManagerMismatch
 	}
-	if !runtimeAccessLifecycleAllows(codespace, operationRVersion, time.Now().Unix()) {
+	running := codespace.Status == codespace_model.StatusRunning && !hasActiveOperation(codespace)
+	if codespace.OperationRVersion != opts.OperationRVersion || (!running && !hasActiveStartup(codespace, time.Now().Unix())) {
 		return nil, ErrRequestRuntimeAccessStateUnavailable
 	}
 	return codespace, nil
@@ -280,10 +200,7 @@ func loadRuntimeAccessCodespace(ctx context.Context, managerID, codespaceID, ope
 
 // ResolveGiteaToken authenticates a plaintext Codespace Token and returns the request snapshot.
 func ResolveGiteaToken(ctx context.Context, token string) (*GiteaTokenAuthSnapshot, error) {
-	if !strings.HasPrefix(token, codespaceTokenPrefix) {
-		return nil, ErrResolveGiteaTokenUnmatched
-	}
-	if !IsGiteaTokenPlaintext(token) {
+	if !isGiteaTokenPlaintext(token) {
 		return nil, ErrResolveGiteaTokenRejected
 	}
 	if !setting.Codespace.Enabled {
@@ -295,14 +212,14 @@ func ResolveGiteaToken(ctx context.Context, token string) (*GiteaTokenAuthSnapsh
 		return nil, err
 	}
 	for _, candidate := range candidates {
-		if candidate.Token == nil || !verifyCodespaceGiteaToken(candidate.Token, token) {
+		if !verifyCodespaceGiteaToken(candidate.Token, token) {
 			continue
 		}
 		codespace := candidate.Codespace
 		if codespace == nil {
 			return nil, ErrResolveGiteaTokenRejected
 		}
-		if !giteaTokenLifecycleAllows(codespace, time.Now().Unix()) {
+		if !gitAccessAllowed(codespace, time.Now().Unix()) {
 			return nil, fmt.Errorf("%w: codespace_not_running", ErrResolveGiteaTokenForbidden)
 		}
 		user := candidate.User
@@ -316,7 +233,7 @@ func ResolveGiteaToken(ctx context.Context, token string) (*GiteaTokenAuthSnapsh
 		if !allowed {
 			return nil, fmt.Errorf("%w: login_restricted", ErrResolveGiteaTokenForbidden)
 		}
-		scope, err := auth_model.AccessTokenScope(GiteaTokenScope).Normalize()
+		scope, err := giteaTokenScope.Normalize()
 		if err != nil {
 			return nil, err
 		}
@@ -329,7 +246,6 @@ func ResolveGiteaToken(ctx context.Context, token string) (*GiteaTokenAuthSnapsh
 			User:                  user,
 			CodespaceID:           codespace.ID,
 			RepoID:                codespace.RepoID,
-			Scope:                 scope,
 			RepositoryPermissions: permissions,
 		}, nil
 	}
@@ -341,16 +257,8 @@ func loadTokenRepositoryPermissions(ctx context.Context, codespace *codespace_mo
 	if codespace.PermissionAuthorizationID == 0 {
 		return permissions, nil
 	}
-	authorization := new(codespace_model.PermissionAuthorization)
-	has, err := db.GetEngine(ctx).ID(codespace.PermissionAuthorizationID).Get(authorization)
-	if err != nil {
-		return nil, err
-	}
-	if !has || authorization.UserID != codespace.UserID || authorization.SourceRepoID != codespace.RepoID || authorization.RevokedUnix != 0 {
-		return permissions, nil
-	}
 	var rules []*codespace_model.PermissionRepository
-	if err := db.GetEngine(ctx).Where("authorization_id = ?", authorization.ID).Find(&rules); err != nil {
+	if err := db.GetEngine(ctx).In("authorization_id", activePermissionAuthorization(codespace)).Find(&rules); err != nil {
 		return nil, err
 	}
 	for _, rule := range rules {
@@ -366,64 +274,43 @@ func loadTokenRepositoryPermissions(ctx context.Context, codespace *codespace_mo
 }
 
 func findGiteaTokenAuthCandidates(ctx context.Context, tokenLastEight string) ([]*giteaTokenAuthCandidate, error) {
-	rows, err := db.GetEngine(ctx).
+	var candidates []*giteaTokenAuthCandidate
+	err := db.GetEngine(ctx).
 		Table("codespace_gitea_token").
 		Select("codespace_gitea_token.codespace_id, codespace_gitea_token.token_hash, codespace_gitea_token.token_salt, codespace_gitea_token.token_last_eight, "+codespaceStateColumns+", `user`.*").
 		Where("codespace_gitea_token.token_last_eight = ?", tokenLastEight).
 		Join("INNER", "codespace", "codespace.id = codespace_gitea_token.codespace_id").
 		Join("INNER", "`user`", "`user`.id = codespace.user_id").
 		Limit(20).
-		Rows(new(giteaTokenAuthCandidate))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	candidates := make([]*giteaTokenAuthCandidate, 0, 1)
-	for rows.Next() {
-		candidate := new(giteaTokenAuthCandidate)
-		if err := rows.Scan(candidate); err != nil {
-			return nil, err
-		}
-		candidates = append(candidates, candidate)
-	}
-	return candidates, rows.Err()
+		Find(&candidates)
+	return candidates, err
 }
 
-func giteaTokenLifecycleAllows(codespace *codespace_model.Codespace, now int64) bool {
-	if codespace.Status == codespace_model.StatusRunning {
-		return true
-	}
-	return hasActiveStartup(codespace, now)
-}
-
-func readCurrentGiteaToken(ctx context.Context, codespaceID int64) (string, bool, error) {
+// A damaged row still exists, but only credential issuance may replace it.
+func readCurrentGiteaToken(ctx context.Context, codespaceID int64) (token string, found bool, err error) {
 	row := new(codespace_model.GiteaToken)
-	has, err := db.GetEngine(ctx).ID(codespaceID).Get(row)
-	if err != nil || !has {
+	found, err = db.GetEngine(ctx).ID(codespaceID).Get(row)
+	if err != nil || !found {
 		return "", false, err
 	}
-	token, err := secret_module.DecryptSecret(setting.SecretKey, row.TokenEncrypted)
+	token, err = secret_module.DecryptSecret(setting.SecretKey, row.TokenEncrypted)
 	if err != nil || !verifyCodespaceGiteaToken(row, token) {
-		if _, deleteErr := db.GetEngine(ctx).ID(codespaceID).Delete(new(codespace_model.GiteaToken)); deleteErr != nil {
-			return "", false, deleteErr
-		}
-		return "", false, nil
+		return "", true, nil
 	}
 	return token, true, nil
 }
 
-func hasValidCurrentGiteaToken(ctx context.Context, codespaceID int64) (bool, error) {
-	row := new(codespace_model.GiteaToken)
-	has, err := db.GetEngine(ctx).ID(codespaceID).Get(row)
-	if err != nil || !has {
-		return false, err
+func getOrCreateGiteaToken(ctx context.Context, codespaceID int64) (string, error) {
+	token, found, err := readCurrentGiteaToken(ctx, codespaceID)
+	if err != nil || token != "" {
+		return token, err
 	}
-	token, err := secret_module.DecryptSecret(setting.SecretKey, row.TokenEncrypted)
-	if err != nil {
-		return false, nil
+	if found {
+		if _, err := db.GetEngine(ctx).ID(codespaceID).Delete(new(codespace_model.GiteaToken)); err != nil {
+			return "", err
+		}
 	}
-	return verifyCodespaceGiteaToken(row, token), nil
+	return insertNewGiteaToken(ctx, codespaceID)
 }
 
 func insertNewGiteaToken(ctx context.Context, codespaceID int64) (string, error) {
@@ -441,13 +328,6 @@ func insertNewGiteaToken(ctx context.Context, codespaceID int64) (string, error)
 		TokenEncrypted: encrypted,
 	}
 	if _, err := db.GetEngine(ctx).Insert(row); err != nil {
-		existing, ok, readErr := readCurrentGiteaToken(ctx, codespaceID)
-		if readErr != nil {
-			return "", readErr
-		}
-		if ok {
-			return existing, nil
-		}
 		return "", err
 	}
 	return token, nil
@@ -457,20 +337,16 @@ func verifyCodespaceGiteaToken(row *codespace_model.GiteaToken, token string) bo
 	if row == nil || row.TokenHash == "" || row.TokenSalt == "" {
 		return false
 	}
-	if !IsGiteaTokenPlaintext(token) || row.TokenLastEight != token[len(token)-8:] {
+	if !isGiteaTokenPlaintext(token) || row.TokenLastEight != token[len(token)-8:] {
 		return false
 	}
 	hash := auth_model.HashToken(token, row.TokenSalt)
 	return subtle.ConstantTimeCompare([]byte(row.TokenHash), []byte(hash)) == 1
 }
 
-// IsGiteaTokenPlaintext reports whether token has the Codespace Token plaintext format.
-func IsGiteaTokenPlaintext(token string) bool {
-	if !IsGiteaTokenCandidate(token) {
-		return false
-	}
-	raw := strings.TrimPrefix(token, codespaceTokenPrefix)
-	if len(raw) != 64 {
+func isGiteaTokenPlaintext(token string) bool {
+	raw, ok := strings.CutPrefix(token, codespaceTokenPrefix)
+	if !ok || len(raw) != 64 {
 		return false
 	}
 	_, err := hex.DecodeString(raw)
@@ -480,8 +356,4 @@ func IsGiteaTokenPlaintext(token string) bool {
 // IsGiteaTokenCandidate reports whether token uses the Codespace Token prefix.
 func IsGiteaTokenCandidate(token string) bool {
 	return strings.HasPrefix(token, codespaceTokenPrefix)
-}
-
-func runtimeAccessLockKey(codespaceID int64) string {
-	return fmt.Sprintf("codespace_runtime_access_%d", codespaceID)
 }

@@ -104,7 +104,7 @@ func TestVerifySSHPublicKeyDeniesInvalidCredentials(t *testing.T) {
 		PublicKey:   servicePublicKeyWire(t, testOtherGitSSHPublicKey),
 	})
 	require.NoError(t, err)
-	assert.Equal(t, SSHAuthDeniedInvalidCredentials, result.GetDenied().GetCategory())
+	assert.Equal(t, "invalid_credentials", result.GetDenied().GetCategory())
 	assert.EqualValues(t, 3, loadServiceCodespace(t, codespaceID).InteractionGeneration)
 
 	result, err = VerifySSHPublicKey(t.Context(), manager, VerifySSHPublicKeyOptions{
@@ -112,7 +112,7 @@ func TestVerifySSHPublicKeyDeniesInvalidCredentials(t *testing.T) {
 		PublicKey:   []byte("not-ssh-wire"),
 	})
 	require.NoError(t, err)
-	assert.Equal(t, SSHAuthDeniedInvalidCredentials, result.GetDenied().GetCategory())
+	assert.Equal(t, "invalid_credentials", result.GetDenied().GetCategory())
 }
 
 func TestVerifySSHPublicKeyDeniesStateAndMetadata(t *testing.T) {
@@ -136,7 +136,7 @@ func TestVerifySSHPublicKeyDeniesStateAndMetadata(t *testing.T) {
 		PublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
 	})
 	require.NoError(t, err)
-	assert.Equal(t, SSHAuthDeniedStateUnavailable, result.GetDenied().GetCategory())
+	assert.Equal(t, "state_unavailable", result.GetDenied().GetCategory())
 
 	missingMetadataID := int64(1090)
 	insertServiceCodespace(t, manager.ID, &codespace_model.Codespace{
@@ -149,7 +149,7 @@ func TestVerifySSHPublicKeyDeniesStateAndMetadata(t *testing.T) {
 		PublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
 	})
 	require.NoError(t, err)
-	assert.Equal(t, SSHAuthDeniedMetadataRebuilding, result.GetDenied().GetCategory())
+	assert.Equal(t, "metadata_rebuilding", result.GetDenied().GetCategory())
 }
 
 func TestVerifySSHPublicKeyUsesUnifiedLoginRestrictions(t *testing.T) {
@@ -178,7 +178,7 @@ func TestVerifySSHPublicKeyUsesUnifiedLoginRestrictions(t *testing.T) {
 		PublicKey:   servicePublicKeyWire(t, testGitSSHPublicKey),
 	})
 	require.NoError(t, err)
-	assert.Equal(t, SSHAuthDeniedLoginRestricted, result.GetDenied().GetCategory())
+	assert.Equal(t, "login_restricted", result.GetDenied().GetCategory())
 	assert.EqualValues(t, 4, loadServiceCodespace(t, restrictedID).InteractionGeneration)
 
 	insertServiceUserSSHKey(t, 32, testOtherGitSSHPublicKey)
