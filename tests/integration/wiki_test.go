@@ -12,23 +12,34 @@ import (
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	repo_service "gitea.dev/services/repository"
+	wiki_service "gitea.dev/services/wiki"
 	"gitea.dev/tests"
+
+	_ "gitea.dev/modules/markup/orgmode"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestRepoWikiPages(t *testing.T) {
+func TestRepoWiki(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
+	t.Run("Pages", testRepoWikiPages)
+	t.Run("DefaultBranch", testRepoWikiDefaultBranch)
+}
+
+func testRepoWikiPages(t *testing.T) {
 	req := NewRequest(t, "GET", "/user2/repo1/wiki/?action=_pages")
 	resp := MakeRequest(t, req, http.StatusOK)
 
 	doc := NewHTMLParser(t, resp.Body)
 	expectedPagePaths := []string{
-		"Home", "Page-With-Image", "Page-With-Spaced-Name", "Unescaped-File",
+		"files?action=_pages", "images?action=_pages", "Home", "Page-With-Image", "Page-With-Spaced-Name", "Unescaped-File",
 	}
 	doc.Find("tr").Each(func(i int, s *goquery.Selection) {
 		firstAnchor := s.Find("a").First()
@@ -40,6 +51,50 @@ func TestRepoWikiPages(t *testing.T) {
 
 	req = NewRequest(t, "GET", "/user2/repo1/wiki/blob_excerpt/a5bbc0fd39a696feabed2d4cccaf05abbcaf3b02?last_left=0&last_right=0&left=2&right=2&left_hunk_size=2&right_hunk_size=2&path=Home.md&style=split&direction=up")
 	MakeRequest(t, req, http.StatusOK)
+}
+
+func testRepoWikiDefaultBranch(t *testing.T) {
+	t.Run("RepoWithNoWiki", func(t *testing.T) {
+		repoWithNoWiki := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
+		assert.False(t, repo_service.HasWiki(t.Context(), repoWithNoWiki))
+		assert.NoError(t, wiki_service.ChangeDefaultWikiBranch(t.Context(), repoWithNoWiki, "main"))
+	})
+
+	t.Run("WrongBranchName", func(t *testing.T) {
+		// repo with wiki
+		assert.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(
+			t.Context(),
+			&repo_model.Repository{ID: 1, DefaultWikiBranch: "wrong-branch"},
+			"default_wiki_branch",
+		),
+		)
+
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		assert.Equal(t, "wrong-branch", repo.DefaultWikiBranch)
+		// after the visiting, the out-of-sync database record will update the branch name to "master"
+		req := NewRequest(t, "GET", "/user2/repo1/wiki/?action=_pages")
+		MakeRequest(t, req, http.StatusOK)
+		repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		assert.Equal(t, "master", repo.DefaultWikiBranch)
+	})
+
+	t.Run("ChangeDefaultWikiBranch", func(t *testing.T) {
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		// invalid branch name should fail
+		assert.Error(t, wiki_service.ChangeDefaultWikiBranch(t.Context(), repo, "the bad name"))
+		repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		assert.Equal(t, "master", repo.DefaultWikiBranch)
+
+		// the same branch name, should succeed (actually a no-op)
+		assert.NoError(t, wiki_service.ChangeDefaultWikiBranch(t.Context(), repo, "master"))
+		repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		assert.Equal(t, "master", repo.DefaultWikiBranch)
+
+		// change to another name
+		assert.NoError(t, wiki_service.ChangeDefaultWikiBranch(t.Context(), repo, "main"))
+		repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		assert.Equal(t, "main", repo.DefaultWikiBranch)
+	})
 }
 
 func testRepoWikiCloneHTTP(t *testing.T, u *url.URL) {

@@ -47,7 +47,7 @@
 						<button type="button" class="ui small button unescape-button tw-hidden" data-unicode-content-selector=".wiki-content-parts">{{ctx.Locale.Tr "repo.unescape_control_characters"}}</button>
 						<button type="button" class="ui small button escape-button" data-unicode-content-selector=".wiki-content-parts">{{ctx.Locale.Tr "repo.escape_control_characters"}}</button>
 					{{end}}
-					{{if and .CanWriteWiki (not .Repository.IsMirror)}}
+					{{if .CanWriteWiki}}
 						<a class="ui small button" href="{{.RepoLink}}/wiki/{{.PageURL}}?action=_edit">{{ctx.Locale.Tr "repo.wiki.edit_page_button"}}</a>
 						<a class="ui small primary button" href="{{.RepoLink}}/wiki?action=_new">{{ctx.Locale.Tr "repo.wiki.new_page_button"}}</a>
 						<a class="ui small red button link-action" href data-modal-confirm="#repo-wiki-delete-page-modal" data-url="{{.RepoLink}}/wiki/{{.PageURL}}?action=_delete">{{ctx.Locale.Tr "repo.wiki.delete_page_button"}}</a>
@@ -55,9 +55,14 @@
 				</div>
 			</div>
 		</div>
-		{{if .FormatWarning}}
-			<div class="ui negative message">
-				<p>{{.FormatWarning}}</p>
+		{{if .WikiMatches}}
+			<div class="ui warning message">
+				<p>{{ctx.Locale.Tr "repo.wiki.other_matching_pages"}}</p>
+				<ul>
+					{{range $page := .WikiMatches}}
+						<li><a href="{{$.RepoLink}}/wiki/{{$page.SubURL}}">{{$page.Name}}</a></li>
+					{{end}}
+				</ul>
 			</div>
 		{{end}}
 
@@ -75,7 +80,7 @@
 
 			{{if .WikiSidebarHTML}}
 			<div class="render-content markup wiki-content-sidebar">
-				{{if and .CanWriteWiki (not .Repository.IsMirror)}}
+				{{if .CanWriteWiki}}
 					<a class="tw-float-right muted" href="{{.RepoLink}}/wiki/_Sidebar?action=_edit" aria-label="{{ctx.Locale.Tr "repo.wiki.edit_page_button"}}">{{svg "octicon-pencil"}}</a>
 				{{end}}
 				{{.WikiSidebarHTML}}
@@ -86,7 +91,7 @@
 
 			{{if .WikiFooterHTML}}
 			<div class="render-content markup wiki-content-footer">
-				{{if and .CanWriteWiki (not .Repository.IsMirror)}}
+				{{if .CanWriteWiki}}
 					<a class="tw-float-right muted" href="{{.RepoLink}}/wiki/_Footer?action=_edit" aria-label="{{ctx.Locale.Tr "repo.wiki.edit_page_button"}}">{{svg "octicon-pencil"}}</a>
 				{{end}}
 				{{.WikiFooterHTML}}
