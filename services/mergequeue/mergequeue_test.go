@@ -150,7 +150,7 @@ func prepareQueuePulls(t *testing.T, branch string, minEntries int) (*git_model.
 
 func enqueuePull(t *testing.T, pr *issues_model.PullRequest, jump bool) *pull_model.MergeQueueEntry {
 	t.Helper()
-	entry, _, err := Enqueue(t.Context(), pr.BaseRepo.MustOwner(t.Context()), pr, jump, "")
+	entry, _, err := Enqueue(t.Context(), pr.BaseRepo.MustOwner(t.Context()), pr, jump, "", false)
 	require.NoError(t, err)
 	return entry
 }
@@ -233,7 +233,7 @@ func TestProcessQueueRestoresInterruptedMerge(t *testing.T) {
 	enqueuePull(t, priorityPR, true)
 	queued := enqueuePull(t, regularPR, false)
 	unittest.AssertNotExistsBean(t, &pull_model.AutoMerge{PullID: regularPR.ID})
-	_, _, err := Enqueue(ctx, owner, regularPR, false, "")
+	_, _, err := Enqueue(ctx, owner, regularPR, false, "", false)
 	require.ErrorIs(t, err, pull_model.ErrAlreadyInMergeQueue)
 	assert.Equal(t, queued.ID, enqueuePull(t, regularPR, true).ID)
 	require.NoError(t, processQueue(ctx, repo.ID, branch))

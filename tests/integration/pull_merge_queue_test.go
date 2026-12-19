@@ -118,7 +118,7 @@ func TestPullMergeQueue(t *testing.T) {
 	mergeQueueAPI(t, "GET", pullURL+"/merge-queue", nil, http.StatusNotFound)
 	assert.True(t, DecodeJSON(t, mergeQueueAPI(t, "POST", pullURL+"/merge-queue", api.AddToMergeQueueOption{Jump: true}, http.StatusCreated), &api.MergeQueueEntry{}).Jump)
 	mergeQueueAPI(t, "DELETE", pullURL+"/merge-queue", nil, http.StatusNoContent)
-	mergeQueueAPI(t, "POST", pullURL+"/merge", forms.MergePullRequestForm{Do: "merge", HeadCommitID: headSHA}, http.StatusCreated)
+	mergeQueueAPI(t, "POST", pullURL+"/merge", forms.MergePullRequestForm{Do: "merge", HeadCommitID: headSHA, DeleteBranchAfterMerge: new(false)}, http.StatusCreated)
 	flushMergeQueue(t)
 
 	entry := unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{PullID: pr.ID})
@@ -135,6 +135,7 @@ func TestPullMergeQueue(t *testing.T) {
 	assert.Equal(t, entry.GroupHeadSHA, merged)
 	mergedPR := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID, HasMerged: true})
 	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueEntry{PullID: pr.ID})
+	assert.True(t, git.IsBranchExist(ctx, repo, pr.HeadBranch))
 
 	for commentType, ago := range map[issues_model.CommentType]timeutil.TimeStamp{issues_model.CommentTypePRAddedToMergeQueue: 90, issues_model.CommentTypePRRemovedFromMergeQueue: 200} {
 		_, err = db.GetEngine(ctx).Where("issue_id = ? AND type = ?", pr.IssueID, commentType).
