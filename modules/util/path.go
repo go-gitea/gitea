@@ -294,28 +294,6 @@ func FileURLToPath(u *url.URL) (string, error) {
 	return fileURLToPathInternal(u, consts.IsWindows)
 }
 
-// HomeDir returns path of '~'(in Linux) on Windows,
-// it returns error when the variable does not exist.
-func HomeDir() (home string, err error) {
-	// TODO: some users run Gitea with mismatched uid  and "HOME=xxx" (they set HOME=xxx by environment manually)
-	// TODO: when running gitea as a sub command inside git, the HOME directory is not the user's home directory
-	// so at the moment we can not use `user.Current().HomeDir`
-	if consts.IsWindows {
-		home = os.Getenv("USERPROFILE")
-		if home == "" {
-			home = os.Getenv("HOMEDRIVE") + os.Getenv("HOMEPATH")
-		}
-	} else {
-		home = os.Getenv("HOME")
-	}
-
-	if home == "" {
-		return "", errors.New("cannot get home directory")
-	}
-
-	return home, nil
-}
-
 // IsCommonHiddenFileName will check a provided name to see if it represents file or directory that should not be watched
 func IsCommonHiddenFileName(name string) bool {
 	if name == "" {

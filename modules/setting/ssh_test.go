@@ -11,11 +11,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestGetSSHRootPath(t *testing.T) {
-	loadSection := func(t *testing.T, iniStr string) ConfigSection {
+func TestLoadSSHRootPath(t *testing.T) {
+	oldSSH := SSH
+	t.Cleanup(func() { SSH = oldSSH })
+
+	loadSSH := func(t *testing.T, iniStr string) {
 		cfg, err := NewConfigProviderFromData(iniStr)
 		require.NoError(t, err)
-		return cfg.Section("server")
+		loadSSHFrom(cfg)
 	}
 	unsetHome := func(t *testing.T) {
 		t.Setenv("HOME", "")
@@ -26,15 +29,8 @@ func TestGetSSHRootPath(t *testing.T) {
 
 	t.Run("ConfiguredWithoutHome", func(t *testing.T) {
 		unsetHome(t)
-		p, err := getSSHRootPath(loadSection(t, "[server]\nSSH_ROOT_PATH = /data/ssh"))
-		require.NoError(t, err)
-		assert.Equal(t, "/data/ssh", p)
-	})
-
-	t.Run("DefaultWithoutHome", func(t *testing.T) {
-		unsetHome(t)
-		_, err := getSSHRootPath(loadSection(t, "[server]\n"))
-		assert.ErrorContains(t, err, "SSH_ROOT_PATH")
+		loadSSH(t, "[server]\nSSH_ROOT_PATH = /data/ssh")
+		assert.Equal(t, "/data/ssh", SSH.RootPath)
 	})
 
 	t.Run("DefaultWithHome", func(t *testing.T) {
@@ -42,8 +38,7 @@ func TestGetSSHRootPath(t *testing.T) {
 		home := t.TempDir()
 		t.Setenv("HOME", home)
 		t.Setenv("USERPROFILE", home)
-		p, err := getSSHRootPath(loadSection(t, "[server]\n"))
-		require.NoError(t, err)
-		assert.Equal(t, filepath.Join(filepath.ToSlash(home), ".ssh"), p)
+		loadSSH(t, "[server]\n")
+		assert.Equal(t, filepath.Join(filepath.ToSlash(home), ".ssh"), SSH.RootPath)
 	})
 }
