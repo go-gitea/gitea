@@ -127,6 +127,7 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 				LoginName:   su.Username,
 				Email:       su.Mail,
 				IsAdmin:     su.IsAdmin,
+				Type:        su.userType(),
 			}
 			overwriteDefault := &user_model.CreateUserOverwriteOptions{
 				IsRestricted: optional.Some(su.IsRestricted),
@@ -156,8 +157,11 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 				sshKeysNeedUpdate = true
 			}
 
+			changeType := source.hasBotSettings() && usr.IsTypeBot() != su.IsBot
+
 			// Check if user data has changed
-			if (source.AdminFilter != "" && usr.IsAdmin != su.IsAdmin) ||
+			if changeType ||
+				(source.AdminFilter != "" && usr.IsAdmin != su.IsAdmin) ||
 				(source.RestrictedFilter != "" && usr.IsRestricted != su.IsRestricted) ||
 				!strings.EqualFold(usr.Email, su.Mail) ||
 				usr.FullName != fullName ||
@@ -168,16 +172,23 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 					FullName: optional.Some(fullName),
 					IsActive: optional.Some(true),
 				}
-				if source.AdminFilter != "" {
+				// a bot left over from removed bot settings stays one and cannot be made administrator
+				keepsBot := usr.IsTypeBot() && !source.hasBotSettings()
+				if source.AdminFilter != "" && !(su.IsAdmin && keepsBot) {
 					opts.IsAdmin = user_service.UpdateOptionFieldFromSync(su.IsAdmin)
 				}
 				// Change existing restricted flag only if RestrictedFilter option is set
 				if !su.IsAdmin && source.RestrictedFilter != "" {
 					opts.IsRestricted = optional.Some(su.IsRestricted)
 				}
+				if changeType {
+					opts.UserType = user_service.UpdateOptionFieldFromSync(su.userType())
+				}
 
 				if err := user_service.UpdateUser(ctx, usr, opts); err != nil {
 					log.Error("SyncExternalUsers[%s]: Error updating user %s: %v", source.AuthSource.Name, usr.Name, err)
+				} else if su.IsBot && usr.IsAdmin {
+					log.Warn("SyncExternalUsers[%s]: %s stays a user because an administrator cannot be a bot", source.AuthSource.Name, usr.Name)
 				}
 
 				if err := user_service.ReplacePrimaryEmailAddress(ctx, usr, su.Mail); err != nil {
