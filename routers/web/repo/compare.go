@@ -199,7 +199,7 @@ func (cpi *comparePageInfoType) parseCompareInfo(ctx *context.Context, comparePa
 	if err != nil {
 		return err
 	}
-	headGitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, headRepo)
+	headGitRepo, err := git.RepositoryFromRequestContext(ctx, headRepo)
 	if err != nil {
 		return err
 	}
@@ -731,7 +731,7 @@ func ExcerptBlob(ctx *context.Context) {
 
 	if ctx.Data["PageIsWiki"] == true {
 		var err error
-		gitRepo, err = git.RepositoryFromRequestContextOrOpen(ctx, ctx.Repo.Repository.WikiStorageRepo())
+		gitRepo, err = git.RepositoryFromRequestContext(ctx, ctx.Repo.Repository.WikiStorageRepo())
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return

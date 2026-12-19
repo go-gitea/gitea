@@ -30,10 +30,7 @@ type codespaceTokenRepoSnapshot interface {
 
 func codespaceTokenSnapshotFromData(data reqctx.ContextData) (codespaceTokenRepoSnapshot, bool) {
 	snapshot, ok := data[module_auth.CodespaceTokenAuthDataKey].(codespaceTokenRepoSnapshot)
-	if !ok {
-		return nil, false
-	}
-	return snapshot, true
+	return snapshot, ok
 }
 
 // CheckTokenScopes checks whether the authenticated API token contains any of the given scopes.
@@ -100,20 +97,28 @@ func RequireUnitReader(unitTypes ...unit.Type) func(ctx *Context) {
 }
 
 // CheckRepoScopedToken checks whether the authenticated API token has repo scope.
-func CheckRepoScopedToken(ctx *Context, repo *repo_model.Repository, unitType unit.Type, level auth_model.AccessTokenScopeLevel) {
-	if snapshot, ok := codespaceTokenSnapshotFromData(ctx.Data); ok {
-		mode := perm.AccessModeRead
-		if level == auth_model.Write {
-			mode = perm.AccessModeWrite
-		}
-		allowed := repo != nil && snapshot.CodespaceTokenAllowsRepository(repo.ID, unitType, mode)
-		if !allowed && mode == perm.AccessModeRead && repo != nil {
-			allowed = isPublicRepository(ctx, repo)
-		}
-		if !allowed {
-			ctx.HTTPError(http.StatusForbidden)
-			return
-		}
-	}
+func CheckRepoScopedToken(ctx *Context, level auth_model.AccessTokenScopeLevel) {
 	CheckTokenScopes(ctx, auth_model.GetRequiredScopes(level, auth_model.AccessTokenScopeCategoryRepository)...)
+}
+
+// CodespaceTokenAllowsRepository checks the grant for a resolved repository and unit.
+func (ctx *Context) CodespaceTokenAllowsRepository(repo *repo_model.Repository, unitType unit.Type, mode perm.AccessMode) bool {
+	snapshot, ok := codespaceTokenSnapshotFromData(ctx.Data)
+	if !ok {
+		return true
+	}
+	return repo != nil && (snapshot.CodespaceTokenAllowsRepository(repo.ID, unitType, mode) || mode == perm.AccessModeRead && isPublicRepository(ctx, repo))
+}
+
+// CheckRepoTokenAccess checks both the token scope and the Codespace grant, writing the error on denial.
+func (ctx *Context) CheckRepoTokenAccess(repo *repo_model.Repository, unitType unit.Type, mode perm.AccessMode) bool {
+	CheckRepoScopedToken(ctx, auth_model.GetScopeLevelFromAccessMode(mode))
+	if ctx.Written() {
+		return false
+	}
+	if !ctx.CodespaceTokenAllowsRepository(repo, unitType, mode) {
+		ctx.HTTPError(http.StatusForbidden)
+		return false
+	}
+	return true
 }

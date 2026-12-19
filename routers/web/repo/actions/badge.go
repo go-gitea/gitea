@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	actions_model "gitea.dev/models/actions"
-	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/perm"
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/badge"
 	"gitea.dev/modules/git"
@@ -19,8 +19,7 @@ import (
 )
 
 func GetWorkflowBadge(ctx *context.Context) {
-	context.CheckRepoScopedToken(ctx, ctx.Repo.Repository, unit.TypeActions, auth_model.Read)
-	if ctx.Written() {
+	if !ctx.CheckRepoTokenAccess(ctx.Repo.Repository, unit.TypeActions, perm.AccessModeRead) {
 		return
 	}
 

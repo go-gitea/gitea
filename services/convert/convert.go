@@ -99,7 +99,7 @@ func ToBranch(ctx context.Context, repo *repo_model.Repository, branchName strin
 	}
 
 	if user != nil {
-		permission, err := access_model.GetIndividualUserRepoPermission(ctx, repo, user)
+		permission, err := access_model.GetDoerRepoPermission(ctx, repo, user)
 		if err != nil {
 			return nil, err
 		}
@@ -489,6 +489,7 @@ func ToOAuth2Application(app *auth.OAuth2Application) *api.OAuth2Application {
 		ClientSecret:               app.ClientSecret,
 		ConfidentialClient:         app.ConfidentialClient,
 		SkipSecondaryAuthorization: app.SkipSecondaryAuthorization,
+		EnableDeviceFlow:           app.EnableDeviceFlow,
 		RedirectURIs:               app.RedirectURIs,
 		Created:                    app.CreatedUnix.AsTime(),
 	}

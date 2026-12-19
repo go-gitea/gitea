@@ -213,7 +213,6 @@ type FindPublicKeyOptions struct {
 	OwnerID       int64
 	Fingerprint   string
 	KeyTypes      []KeyType
-	NotKeytype    KeyType
 	LoginSourceID int64
 }
 
@@ -231,9 +230,6 @@ func (opts FindPublicKeyOptions) ToConds() builder.Cond {
 	}
 	if len(opts.KeyTypes) > 0 {
 		cond = cond.And(builder.In("`type`", opts.KeyTypes))
-	}
-	if opts.NotKeytype > 0 {
-		cond = cond.And(builder.Neq{"`type`": opts.NotKeytype})
 	}
 	if opts.LoginSourceID > 0 {
 		cond = cond.And(builder.Eq{"login_source_id": opts.LoginSourceID})

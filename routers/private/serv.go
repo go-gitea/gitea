@@ -88,7 +88,7 @@ func ServCommand(ctx *context.PrivateContext) {
 		RepoName:    reqRepoName,  // it might be changed if there is "renamed repo redirection", or the repo is a wiki
 		PublicKeyID: keyID,
 	}
-	repoLogName := reqOwnerName + "/" + reqRepoName
+	repoLogName := reqOwnerName + "/" + reqRepoName // as requested: error messages must not tell the name a redirect leads to
 
 	if reqWikiRepoName, ok := strings.CutSuffix(reqRepoName, ".wiki"); ok {
 		// in which case we need to look at the wiki, trim the ".wiki" suffix, only use the main repo name
@@ -143,7 +143,6 @@ func ServCommand(ctx *context.PrivateContext) {
 				owner = repo.Owner
 				results.RepoName = redirectedRepo.Name
 				results.OwnerName = redirectedRepo.OwnerName
-				repoLogName = results.OwnerName + "/" + results.RepoName + util.Iif(results.IsWiki, ".wiki", "")
 			} else {
 				log.Warn("Repo %s has a redirect to repo with ID %d, but no repo with this ID could be found. Trying without redirect...", repoLogName, redirectedRepoID)
 			}

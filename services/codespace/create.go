@@ -305,11 +305,11 @@ func prepareCodespace(ctx context.Context, opts CreateCodespaceOptions) (*prepar
 	if _, err := resolveGitTransportCapabilities(gitProtocol); err != nil {
 		return nil, err
 	}
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, opts.Repo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, opts.Repo)
 	if err != nil {
 		return nil, err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 	sourceRef, err := resolveCreateSourceRef(ctx, opts.User, opts.Repo, gitRepo, opts.RefType, opts.RefName)
 	if err != nil {
 		return nil, err

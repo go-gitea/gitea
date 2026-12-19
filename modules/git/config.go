@@ -7,7 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"regexp"
+	"strconv"
 	"strings"
 
 	"gitea.dev/modules/consts"
@@ -85,7 +85,6 @@ func syncGitConfig(ctx context.Context) (err error) {
 	// See issue: https://github.com/go-gitea/gitea/issues/19455
 	// As Gitea now always use its internal git config file, and access to the git repositories is managed through Gitea,
 	// it is now safe to set "safe.directory=*" for internal usage only.
-	// Although this setting is only supported by some new git versions, it is also tolerated by earlier versions
 	if err := configAddNonExist(ctx, "safe.directory", "*"); err != nil {
 		return err
 	}
@@ -106,6 +105,10 @@ func syncGitConfig(ctx context.Context) (err error) {
 
 	if !setting.Git.DisablePartialClone {
 		if err = configSet(ctx, "uploadpack.allowfilter", "true"); err != nil {
+			return err
+		}
+		// "sparse:oid" matches the patterns of a client-chosen blob against every path, crafted patterns take exponential time
+		if err = configSet(ctx, "uploadpackfilter.sparse:oid.allow", strconv.FormatBool(setting.Git.EnablePartialCloneSparseOid)); err != nil {
 			return err
 		}
 		err = configSet(ctx, "uploadpack.allowAnySHA1InWant", "true")
@@ -193,7 +196,7 @@ func configSetNonExist(ctx context.Context, key, value string) error {
 }
 
 func configAddNonExist(ctx context.Context, key, value string) error {
-	_, _, err := gitcmd.NewCommand("config", "--global", "--get").AddDynamicArguments(key, "^"+regexp.QuoteMeta(value)+"$").RunStdString(ctx)
+	_, _, err := gitcmd.NewCommand("config", "--global", "--fixed-value", "--get").AddDynamicArguments(key, value).RunStdString(ctx)
 	if err == nil {
 		// already exist
 		return nil
@@ -210,7 +213,7 @@ func configAddNonExist(ctx context.Context, key, value string) error {
 }
 
 func configUnsetAll(ctx context.Context, key, value string) error {
-	_, _, err := gitcmd.NewCommand("config", "--global", "--unset-all").AddDynamicArguments(key, "^"+regexp.QuoteMeta(value)+"$").RunStdString(ctx)
+	_, _, err := gitcmd.NewCommand("config", "--global", "--fixed-value", "--unset-all").AddDynamicArguments(key, value).RunStdString(ctx)
 	if err != nil && !gitcmd.IsErrorExitCode(err, 5) { // 5: no such key or no matching value
 		return fmt.Errorf("failed to unset git global config %s, err: %w", key, err)
 	}

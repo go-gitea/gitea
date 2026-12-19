@@ -8,6 +8,7 @@ import {initAvatarUploader} from './comp/Cropper.ts';
 import {initCompSearchRepoBox} from './comp/SearchRepoBox.ts';
 import {initCodespaceTemplateEditor} from './comp/CodespaceSettings.ts';
 import {initRepoSwitcher} from './repo-switcher.ts';
+import {initRunnerGroupForm} from './comp/RunnerGroupForm.ts';
 import {initScopedWorkflowRequired} from './comp/ScopedWorkflows.ts';
 
 const {appUrl, appSubUrl} = window.config;
@@ -106,6 +107,7 @@ export function initGlobalComponent() {
   registerGlobalInitFunc('initSearchRepoBox', initCompSearchRepoBox);
   registerGlobalInitFunc('initCodespaceTemplateEditor', initCodespaceTemplateEditor);
   registerGlobalInitFunc('initRepoSwitcher', initRepoSwitcher);
+  registerGlobalInitFunc('initRunnerGroupForm', initRunnerGroupForm);
   registerGlobalInitFunc('initScopedWorkflowRequired', initScopedWorkflowRequired);
 }
 

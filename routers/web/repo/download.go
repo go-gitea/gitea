@@ -7,8 +7,8 @@ package repo
 import (
 	"time"
 
-	auth_model "gitea.dev/models/auth"
 	git_model "gitea.dev/models/git"
+	"gitea.dev/models/perm"
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/httpcache"
@@ -21,8 +21,7 @@ import (
 )
 
 func checkDownloadTokenScope(ctx *context.Context) bool {
-	context.CheckRepoScopedToken(ctx, ctx.Repo.Repository, unit.TypeCode, auth_model.Read)
-	return !ctx.Written()
+	return ctx.CheckRepoTokenAccess(ctx.Repo.Repository, unit.TypeCode, perm.AccessModeRead)
 }
 
 // ServeBlobOrLFS download a git.Blob redirecting to LFS if necessary

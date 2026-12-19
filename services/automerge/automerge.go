@@ -69,7 +69,13 @@ func populateRecentAutoMergeItems(ctx context.Context) {
 	}
 }
 
-func ScheduleAutoMerge(ctx context.Context, doer *user_model.User, pull *issues_model.PullRequest, style repo_model.MergeStyle, message string, deleteBranchAfterMerge bool) error {
+func ScheduleAutoMerge(ctx context.Context, doer *user_model.User, pull *issues_model.PullRequest, style repo_model.MergeStyle, expectedHeadCommitID, message string, deleteBranchAfterMerge bool) error {
+	if expectedHeadCommitID != "" {
+		if _, err := pull_service.ResolveHeadCommitID(ctx, pull, expectedHeadCommitID); err != nil {
+			return err
+		}
+	}
+
 	err := db.WithTx(ctx, func(ctx context.Context) error {
 		if err := pull_model.ScheduleAutoMerge(ctx, doer, pull.ID, style, message, deleteBranchAfterMerge); err != nil {
 			return err
@@ -97,7 +103,7 @@ func CancelScheduledAutoMerge(ctx context.Context, doer *user_model.User, pull *
 	if err := pull.LoadIssue(ctx); err != nil {
 		return err
 	}
-	if doer.ID != autoMerge.DoerID && !pull.Issue.IsPoster(doer.ID) {
+	if !perm.CanActAsAuthorOf(doer, autoMerge.DoerID, pull.Issue.IsPull) && !pull.Issue.CanActAsPoster(doer, perm) {
 		if allowed, err := pull_service.IsUserAllowedToMerge(ctx, pull, perm, doer); err != nil {
 			return err
 		} else if !allowed {
@@ -105,6 +111,33 @@ func CancelScheduledAutoMerge(ctx context.Context, doer *user_model.User, pull *
 		}
 	}
 	return pull_service.RemoveScheduledAutoMerge(ctx, doer, pull, "")
+}
+
+func disableAutoMergeIfHookRejected(ctx context.Context, pr *issues_model.PullRequest, autoMerge *pull_model.AutoMerge, perm *access_model.Permission, headCommitID string, mergeErr error) error {
+	message, declined := pull_service.HookDeclinedMessage(mergeErr)
+	if !declined {
+		return nil
+	}
+	if currentHeadCommitID, err := git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName()); err != nil || currentHeadCommitID != headCommitID {
+		return err
+	}
+	if pull_service.CheckPullMergeable(ctx, autoMerge.Doer, perm, pr, pull_service.MergeCheckTypeGeneral, autoMerge.MergeStyle, false) != nil {
+		return nil // Gitea's own protection check declined it, retry
+	}
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		if deleted, err := db.DeleteByID[pull_model.AutoMerge](ctx, autoMerge.ID); err != nil || deleted == 0 {
+			return err
+		}
+		_, err := issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
+			Type:                issues_model.CommentTypePRUnScheduledToAutoMerge,
+			Doer:                autoMerge.Doer,
+			Repo:                pr.BaseRepo,
+			Issue:               pr.Issue,
+			Content:             "push_rejected",
+			MergeFailureMessage: message,
+		})
+		return err
+	})
 }
 
 var errSkipAutoMerge = errors.New("skip auto merge")
@@ -244,9 +277,9 @@ func handlePullRequestAutoMerge(ctx context.Context, pr *issues_model.PullReques
 		if pull_service.IsErrSHADoesNotMatch(err) {
 			return errors.Join(errSkipAutoMerge, err)
 		}
-		// FIXME: if merge failed, we should display some error message to the pull request page, or retry later.
-		// The resolution is add a new column on automerge table named `error_message` to store the error message and displayed
-		// on the pull request page. But this should not be finished in a bug fix PR which will be backport to release branch.
+		if disableErr := disableAutoMergeIfHookRejected(ctx, pr, scheduledPRM, &perm, expectedHeadCommitID, err); disableErr != nil {
+			log.Error("disableAutoMergeIfHookRejected[%d]: %v", pr.ID, disableErr)
+		}
 		return fmt.Errorf("failed to merge PR:%d: %w", pr.ID, err)
 	}
 

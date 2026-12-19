@@ -37,7 +37,7 @@ func (*mergeRefNotifier) IssueChangeStatus(ctx context.Context, _doer *user_mode
 	}
 }
 
-// UpdateMergeRef refreshes refs/pull/<index>/merge and returns its commit, empty when closed, conflicting or git lacks merge-tree
+// UpdateMergeRef refreshes refs/pull/<index>/merge and returns its commit, empty when closed or conflicting
 func UpdateMergeRef(ctx context.Context, pr *issues_model.PullRequest, baseCommitID, headCommitID string) (string, error) {
 	commitID, err := CreateTestMerge(ctx, pr, baseCommitID, headCommitID)
 	if commitID == "" || err != nil {
@@ -48,9 +48,6 @@ func UpdateMergeRef(ctx context.Context, pr *issues_model.PullRequest, baseCommi
 
 // CreateTestMerge is UpdateMergeRef without moving refs/pull/<index>/merge
 func CreateTestMerge(ctx context.Context, pr *issues_model.PullRequest, baseCommitID, headCommitID string) (string, error) {
-	if !git.DefaultFeatures().SupportGitMergeTree {
-		return "", nil
-	}
 	treeID, conflicted, _, err := git.MergeTree(ctx, pr.BaseRepo, baseCommitID, headCommitID, "")
 	if err != nil || conflicted {
 		return "", err

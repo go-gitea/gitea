@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"unicode/utf8"
 
 	asymkey_model "gitea.dev/models/asymkey"
 	"gitea.dev/models/db"
@@ -31,6 +32,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	repo_module "gitea.dev/modules/repository"
+	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	asymkey_service "gitea.dev/services/asymkey"
@@ -225,11 +227,11 @@ func PrepareCommitFormOptions(ctx *Context, doer *user_model.User, targetRepo *r
 		}
 	}
 
-	targetGitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, targetRepo)
+	targetGitRepo, err := git.OpenRepositoryFromContext(ctx, targetRepo)
 	if err != nil {
 		return nil, err
 	}
-	defer closer.Close()
+	defer targetGitRepo.Close()
 
 	willSign, signKey, _, err := asymkey_service.SignCRUDAction(ctx, doer, targetGitRepo, refName.String())
 	wontSignReason := ""
@@ -294,7 +296,7 @@ func (r *Repository) CanUseTimetracker(ctx context.Context, issue *issues_model.
 	// 2. Is the user a contributor, admin, poster or assignee and do the repository policies require this?
 	isAssigned, _ := issues_model.IsUserAssignedToIssue(ctx, issue, user.ID)
 	return r.Repository.IsTimetrackerEnabled(ctx) && (!r.Repository.AllowOnlyContributorsToTrackTime(ctx) ||
-		r.Permission.CanWriteIssuesOrPulls(issue.IsPull) || issue.IsPoster(user.ID) || isAssigned)
+		r.Permission.CanWriteIssuesOrPulls(issue.IsPull) || issue.CanActAsPoster(user, r.Permission) || isAssigned)
 }
 
 // CanCreateIssueDependencies returns whether or not a user can create dependencies.
@@ -433,6 +435,28 @@ func EarlyResponseForGoGetMeta(ctx *Context) {
 	ctx.PlainText(http.StatusOK, htmlMeta)
 }
 
+// LookupRedirectRepo returns the ID of the repository an old name redirects to, if the doer can access it.
+func LookupRedirectRepo(ctx reqctx.RequestContext, doer *user_model.User, ownerID int64, repoName string) (int64, error) {
+	redirectRepoID, err := repo_model.LookupRedirect(ctx, ownerID, repoName)
+	if err != nil {
+		return 0, err
+	}
+	repo, err := repo_model.GetRepositoryByID(ctx, redirectRepoID)
+	if err != nil {
+		return 0, err
+	}
+	if snapshot, ok := codespaceTokenSnapshotFromData(ctx.GetData()); ok && !snapshot.CodespaceTokenAllowsAnyRepository(repo.ID) {
+		doer = nil // An old name may only reveal an ungranted repository if it is public.
+	}
+	perm, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
+	if err != nil {
+		return 0, err
+	} else if !perm.HasAnyUnitAccessOrPublicAccess() {
+		return 0, repo_model.ErrRedirectNotExist{OwnerID: ownerID, RepoName: repoName}
+	}
+	return redirectRepoID, nil
+}
+
 // RedirectToRepo redirect to a differently-named repository
 func RedirectToRepo(ctx *Base, redirectRepoID int64) {
 	ownerName := ctx.PathParam("username")
@@ -519,17 +543,6 @@ type repoAssignmentPrepareDataStruct struct {
 	repo      *repo_model.Repository
 }
 
-func repoAssignmentPreCheck(ctx *Context) {
-	if ctx.Data["Repository"] != nil {
-		setting.PanicInDevOrTesting("RepoAssignment should not be executed twice")
-	}
-	if ctx.Repo.GitRepo != nil {
-		setting.PanicInDevOrTesting("RepoAssignment: GitRepo should be nil")
-		_ = ctx.Repo.GitRepo.Close()
-		ctx.Repo.GitRepo = nil
-	}
-}
-
 func repoAssignmentPrepareData(ctx *Context) *repoAssignmentPrepareDataStruct {
 	// HINT: here it doesn't handle ".wiki" extension, it is handled in repoAssignmentAutoRedirectWiki, need to be refactored in the future
 	userName := ctx.PathParam("username")
@@ -604,7 +617,7 @@ func repoAssignmentPrepareRepo(ctx *Context, data *repoAssignmentPrepareDataStru
 	repo, err := repo_model.GetRepositoryByName(ctx, ctx.Repo.Owner.ID, repoName)
 	if err != nil {
 		if repo_model.IsErrRepoNotExist(err) {
-			redirectRepoID, err := repo_model.LookupRedirect(ctx, ctx.Repo.Owner.ID, repoName)
+			redirectRepoID, err := LookupRedirectRepo(ctx, ctx.Doer, ctx.Repo.Owner.ID, repoName)
 			if err == nil {
 				RedirectToRepo(ctx.Base, redirectRepoID)
 			} else if repo_model.IsErrRedirectNotExist(err) {
@@ -657,14 +670,18 @@ func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepare
 		return
 	}
 
-	ctx.Data["Title"] = repo.Owner.Name + "/" + repo.Name
-	ctx.Data["PageTitleCommon"] = repo.Name + " - " + setting.AppName
+	if ctx.Data["Repository"] != nil {
+		setting.PanicInDevOrTesting(`ctx.Data["Repository"] is already set`)
+	}
 	ctx.Data["Repository"] = repo
 	ctx.Data["Owner"] = ctx.Repo.Repository.Owner
 	ctx.Data["CanWriteCode"] = ctx.Repo.Permission.CanWrite(unit_model.TypeCode)
 	ctx.Data["CanWriteIssues"] = ctx.Repo.Permission.CanWrite(unit_model.TypeIssues)
 	ctx.Data["CanWritePulls"] = ctx.Repo.Permission.CanWrite(unit_model.TypePullRequests)
 	ctx.Data["CanWriteActions"] = ctx.Repo.Permission.CanWrite(unit_model.TypeActions)
+
+	ctx.Data["Title"] = repo.Owner.Name + "/" + repo.Name
+	ctx.Data["PageTitleCommon"] = repo.Name + " - " + setting.AppName
 
 	canSignedUserFork, err := repo_module.CanUserForkRepo(ctx, ctx.Doer, ctx.Repo.Repository)
 	if err != nil {
@@ -735,7 +752,10 @@ func repoAssignmentAutoRedirectNotReady(ctx *Context, data *repoAssignmentPrepar
 func repoAssignmentPrepareGitRepo(ctx *Context, data *repoAssignmentPrepareDataStruct) {
 	var err error
 	repo := data.repo
-	ctx.Repo.GitRepo, err = git.RepositoryFromRequestContextOrOpen(ctx, repo)
+	if ctx.Repo.GitRepo != nil {
+		setting.PanicInDevOrTesting("ctx.Repo.GitRepo is already set")
+	}
+	ctx.Repo.GitRepo, err = git.RepositoryFromRequestContext(ctx, repo)
 	if err != nil {
 		if strings.Contains(err.Error(), "repository does not exist") || strings.Contains(err.Error(), "no such file or directory") {
 			// A repository that is still being created (migrated or forked) does not have its
@@ -821,8 +841,6 @@ func repoAssignmentPrepareRepoTransfer(ctx *Context, data *repoAssignmentPrepare
 
 // RepoAssignment returns a middleware to handle repository assignment
 func RepoAssignment(ctx *Context) {
-	repoAssignmentPreCheck(ctx)
-
 	prepareData := repoAssignmentPrepareData(ctx)
 	funcs := []func(ctx *Context, data *repoAssignmentPrepareDataStruct){
 		repoAssignmentPrepareOwner,
@@ -846,11 +864,16 @@ func RepoAssignment(ctx *Context) {
 
 const headRefName = "HEAD"
 
+const maxRefNameLengthInPath = 255 // the width of the branch and tag name columns, in characters
+
 func getRefNameFromPath(repo *Repository, path string, isExist func(string) bool) string {
 	refName := ""
-	parts := strings.Split(path, "/")
+	parts := strings.Split(strings.TrimLeft(path, "/"), "/") // leading slashes would only add lookups of an empty name
 	for i, part := range parts {
 		refName = strings.TrimPrefix(refName+"/"+part, "/")
+		if utf8.RuneCountInString(refName) > maxRefNameLengthInPath {
+			break
+		}
 		if isExist(refName) {
 			repo.TreePath = strings.Join(parts[i+1:], "/")
 			return refName
@@ -959,7 +982,7 @@ func RepoRefByDefaultBranch() func(*Context) {
 		ctx.Repo.RefFullName = git.RefNameFromBranch(ctx.Repo.Repository.DefaultBranch)
 		ctx.Repo.BranchName = ctx.Repo.Repository.DefaultBranch
 		ctx.Repo.Commit, _ = ctx.Repo.GitRepo.GetBranchCommit(ctx, ctx.Repo.BranchName)
-		ctx.Repo.CommitsCount, _ = git.GetCommitsCountCache(ctx, ctx.Repo.Repository, ctx.Repo.RefFullName, ctx.Repo.Commit)
+		ctx.Repo.CommitsCount, _ = git.GetCommitsCountCache(ctx, ctx.Repo.Repository, ctx.Repo.Commit)
 		ctx.Data["RefFullName"] = ctx.Repo.RefFullName
 		ctx.Data["BranchName"] = ctx.Repo.BranchName
 		ctx.Data["CommitsCount"] = ctx.Repo.CommitsCount
@@ -1102,7 +1125,7 @@ func RepoRefByType(detectRefType git.RefType) func(*Context) {
 
 		ctx.Data["CanCreateBranch"] = ctx.Repo.CanCreateBranch() // only used by the branch selector dropdown: AllowCreateNewRef
 
-		ctx.Repo.CommitsCount, err = git.GetCommitsCountCache(ctx, ctx.Repo.Repository, ctx.Repo.RefFullName, ctx.Repo.Commit)
+		ctx.Repo.CommitsCount, err = git.GetCommitsCountCache(ctx, ctx.Repo.Repository, ctx.Repo.Commit)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
@@ -1132,6 +1155,9 @@ func GitHookService() func(ctx *Context) {
 
 // canWriteAsMaintainer check if the doer can write to a branch as a maintainer
 func canWriteAsMaintainer(ctx *Context) bool {
+	if ctx.Doer == nil {
+		return false // an anonymous user can never write, no need to look up branches
+	}
 	branchName := getRefNameFromPath(ctx.Repo, ctx.PathParam("*"), func(branchName string) bool {
 		return issues_model.CanMaintainerWriteToBranch(ctx, ctx.Repo.Permission, branchName, ctx.Doer)
 	})
