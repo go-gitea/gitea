@@ -264,14 +264,16 @@ func TestStopTaskCancellingKeepsReportTime(t *testing.T) {
 // while assembling the runner response cannot strand the job in running state.
 func TestReleaseTaskForRunner(t *testing.T) {
 	for _, tt := range []struct {
-		name      string
-		runTitle  string
-		runIndex  int64
-		jobName   string
-		batchSize int
+		name         string
+		runTitle     string
+		runIndex     int64
+		jobName      string
+		batchSize    int
+		forkDisabled bool
 	}{
-		{"release", "release-task-test-run", 9902, "release-job", 0},
-		{"pagination", "pagination-test-run", 9903, "target-job", 2},
+		{"release", "release-task-test-run", 9902, "release-job", 0, false},
+		{"pagination", "pagination-test-run", 9903, "target-job", 2, false},
+		{"fork disabled", "fork-disabled-run", 9904, "fork-disabled-job", 0, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			require.NoError(t, unittest.PrepareTestDatabase())
@@ -296,6 +298,10 @@ func TestReleaseTaskForRunner(t *testing.T) {
 			require.NoError(t, db.Insert(t.Context(), run))
 
 			disabledRun := &ActionRun{RepoID: 2, TriggerUserID: 2}
+			if tt.forkDisabled {
+				disabledRun.IsForkPullRequest, disabledRun.TriggerEvent = true, "pull_request"
+				require.NoError(t, db.Insert(t.Context(), &repo_model.RepoUnit{RepoID: 2, Type: unit.TypeActions, Config: &repo_model.ActionsConfig{OverrideForkPullRequestConfig: true, ForkPullRequestConfig: repo_model.ForkPullRequestConfig{DisableForkPullRequestWorkflows: true}}}))
+			}
 			require.NoError(t, db.Insert(t.Context(), disabledRun))
 			disabledJob := &ActionRunJob{RunID: disabledRun.ID, RepoID: 2, Status: StatusWaiting, RunsOn: []string{"ubuntu-latest"}}
 			require.NoError(t, db.Insert(t.Context(), disabledJob))

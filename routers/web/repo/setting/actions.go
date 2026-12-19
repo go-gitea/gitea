@@ -36,6 +36,17 @@ func ActionsGeneralSettings(ctx *context.Context) {
 	}
 
 	actionsCfg := actionsUnit.ActionsConfig()
+	ctx.Data["ActionsConfig"] = actionsCfg
+	ownerActionsConfig, err := actions.GetOwnerActionsConfig(ctx, ctx.Repo.Repository.OwnerID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	isOrg := ctx.Repo.Owner.IsOrganization()
+	ctx.Data["ForkPullRequestConfig"] = ownerActionsConfig.EffectiveForkPullRequestConfig(actionsCfg, isOrg)
+	if isOrg {
+		ctx.Data["OrgForkPullRequestConfig"] = ownerActionsConfig.ForkPullRequests
+	}
 
 	// Token permission settings
 	ctx.Data["TokenPermissionModePermissive"] = repo_model.ActionsTokenPermissionModePermissive
@@ -48,11 +59,6 @@ func ActionsGeneralSettings(ctx *context.Context) {
 		ctx.Data["TokenPermissionMode"] = actionsCfg.TokenPermissionMode
 		ctx.Data["EnableMaxTokenPermissions"] = actionsCfg.MaxTokenPermissions != nil
 	} else {
-		ownerActionsConfig, err := actions.GetOwnerActionsConfig(ctx, ctx.Repo.Repository.OwnerID)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
 		ctx.Data["MaxTokenPermissions"] = ownerActionsConfig.GetMaxTokenPermissions()
 		ctx.Data["TokenPermissionMode"] = ownerActionsConfig.TokenPermissionMode
 		ctx.Data["EnableMaxTokenPermissions"] = ownerActionsConfig.MaxTokenPermissions != nil
@@ -139,6 +145,37 @@ func DeleteCollaborativeOwner(ctx *context.Context) {
 	}
 
 	ctx.JSONOK()
+}
+
+func UpdateForkPullRequestSettings(ctx *context.Context) {
+	if !ctx.Repo.Repository.IsPrivate {
+		ctx.NotFound()
+		return
+	}
+	actionsUnit, err := ctx.Repo.Repository.GetUnit(ctx, unit_model.TypeActions)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	cfg := actionsUnit.ActionsConfig()
+	cfg.OverrideForkPullRequestConfig = ctx.FormBool("override_fork_pull_request_config")
+	if cfg.OverrideForkPullRequestConfig {
+		cfg.ForkPullRequestConfig = shared_actions.ParseForkPullRequestConfig(ctx)
+		if ctx.Repo.Owner.IsOrganization() {
+			ownerCfg, err := actions.GetOwnerActionsConfig(ctx, ctx.Repo.Repository.OwnerID)
+			if err != nil {
+				ctx.ServerErrorAuto(err)
+				return
+			}
+			cfg.ForkPullRequestConfig = ownerCfg.EffectiveForkPullRequestConfig(cfg, true)
+		}
+	}
+	if err := repo_model.UpdateRepoUnitConfig(ctx, actionsUnit); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
+	ctx.Redirect(ctx.Repo.RepoLink + "/settings/actions/general")
 }
 
 // UpdateTokenPermissions updates the token permission settings for the repository
