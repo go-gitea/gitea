@@ -183,6 +183,12 @@ func ListIssueCommentsAndTimeline(ctx *context.APIContext) {
 		return
 	}
 
+	totalCount, err := issues_model.CountComments(ctx, opts)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+
 	if err := comments.LoadPosters(ctx); err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -198,7 +204,7 @@ func ListIssueCommentsAndTimeline(ctx *context.APIContext) {
 		apiComments = append(apiComments, convert.ToTimelineComment(ctx, issue.Repo, comment, ctx.Doer))
 	}
 
-	ctx.SetTotalCountHeader(int64(len(apiComments)))
+	ctx.SetTotalCountHeader(totalCount)
 	ctx.JSON(http.StatusOK, &apiComments)
 }
 
