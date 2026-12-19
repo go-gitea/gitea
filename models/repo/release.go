@@ -18,6 +18,7 @@ import (
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
@@ -167,6 +168,18 @@ func IsReleaseExist(ctx context.Context, repoID int64, tagName string) (bool, er
 	return db.GetEngine(ctx).Exist(&Release{RepoID: repoID, TagName: tagName})
 }
 
+// seen collects lowercased names, only a case variant reaches IsReleaseExist, which folds case on case-insensitive collations
+func IsTagNameTakenByCaseVariant(ctx context.Context, repo *Repository, seen container.Set[string], tagName string) (bool, error) {
+	if seen.Add(strings.ToLower(tagName)) {
+		return false, nil
+	}
+	exist, err := IsReleaseExist(ctx, repo.ID, tagName)
+	if exist {
+		log.Warn("Skipping tag %q of %s, a case variant holds its name in the case-insensitive database collation", tagName, repo.FullName())
+	}
+	return exist, err
+}
+
 // UpdateRelease updates all columns of a release
 func UpdateRelease(ctx context.Context, rel *Release) error {
 	rel.Title = util.EllipsisDisplayString(rel.Title, 255)
@@ -222,7 +235,7 @@ func GetRelease(ctx context.Context, repoID int64, tagName string) (*Release, er
 	rel, has, err := db.Get[Release](ctx, builder.Eq{"repo_id": repoID, "tag_name": tagName})
 	if err != nil {
 		return nil, err
-	} else if !has {
+	} else if !has || rel.TagName != tagName { // case-insensitive collations also match case variants
 		return nil, ErrReleaseNotExist{0, tagName}
 	}
 	return rel, nil
@@ -416,7 +429,8 @@ func UnsetLatestReleaseID(ctx context.Context, repo *Repository, releaseID int64
 	if releaseID == 0 {
 		return nil
 	}
-	return setLatestReleaseID(ctx, repo, 0, builder.Like{"config", fmt.Sprintf(`"LatestReleaseID":%d}`, releaseID)})
+	pin := fmt.Sprintf(`"LatestReleaseID":%d`, releaseID)
+	return setLatestReleaseID(ctx, repo, 0, builder.Or(builder.Like{"config", pin + ","}, builder.Like{"config", pin + "}"}))
 }
 
 func setLatestReleaseID(ctx context.Context, repo *Repository, releaseID int64, cond builder.Cond) error {
@@ -545,23 +559,36 @@ func PushUpdateDeleteTags(ctx context.Context, repo *Repository, tags []string) 
 }
 
 func pushUpdateDeleteTags(ctx context.Context, repo *Repository, tags []string) error {
-	if _, err := db.GetEngine(ctx).
-		Where("repo_id = ? AND is_tag = ?", repo.ID, true).
-		In("tag_name", tags).
-		Delete(new(Release)); err != nil {
-		return fmt.Errorf("Delete: %w", err)
+	rels, err := db.Find[Release](ctx, FindReleasesOptions{RepoID: repo.ID, TagNames: tags, IncludeDrafts: true, IncludeTags: true})
+	if err != nil {
+		return fmt.Errorf("pushUpdateDeleteTags: %w", err)
+	}
+	var ids []int64
+	for _, rel := range rels {
+		if slices.Contains(tags, rel.TagName) { // case-insensitive collations also match case variants
+			ids = append(ids, rel.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
 	}
 
 	if _, err := db.GetEngine(ctx).
-		Where("repo_id = ? AND is_tag = ? AND is_immutable = ?", repo.ID, false, false).
-		In("tag_name", tags).
+		Where("is_tag = ?", true).
+		In("id", ids).
+		Delete(new(Release)); err != nil {
+		return fmt.Errorf("pushUpdateDeleteTags: %w", err)
+	}
+
+	if _, err := db.GetEngine(ctx).
+		Where("is_tag = ? AND is_immutable = ?", false, false).
+		In("id", ids).
 		Cols("is_draft", "num_commits", "sha1", "published_unix").
 		Update(&Release{
 			IsDraft: true,
 		}); err != nil {
-		return fmt.Errorf("Update: %w", err)
+		return fmt.Errorf("pushUpdateDeleteTags: %w", err)
 	}
-
 	return nil
 }
 

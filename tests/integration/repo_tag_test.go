@@ -191,6 +191,7 @@ func TestRepushTag(t *testing.T) {
 			assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Release{ID: 4}).IsDraft)
 			assert.ErrorContains(t, push("origin/DefaultBranch:refs/heads/imm-1"), "Ref refs/heads/imm-1 is reserved")
 			assert.ErrorContains(t, push("origin/DefaultBranch:refs/imm-1"), "Ref refs/imm-1 is reserved")
+			assert.ErrorContains(t, push("origin/DefaultBranch:refs/remotes/imm-1/HEAD"), "Ref refs/remotes/imm-1/HEAD is reserved")
 			testAPIRenameBranch(t, owner.Name, owner.Name, repo.Name, "DefaultBranch", "imm-1", http.StatusUnprocessableEntity)
 
 			doAPIEditRepository(httpContext, &api.EditRepoOption{HasReleases: new(false)})(t)

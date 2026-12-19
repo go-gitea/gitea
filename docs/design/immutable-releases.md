@@ -18,7 +18,7 @@ A published immutable release keeps its tag, target, draft state and assets, and
 
 - The tag cannot be moved or deleted while the release exists.
 - Once the release is deleted, the tag can be deleted, but the name can never be a release or tag again.
-- Reserved names are also rejected as branches and `refs/<name>`, since short refs like `@v1` resolve to them.
+- Reserved names are also rejected as branches, `refs/<name>` and `refs/remotes/<name>`, since short refs like `@v1` resolve to them.
 - Renames and transfers keep reservations.
 
 ## Storage
@@ -34,4 +34,5 @@ A published immutable release keeps its tag, target, draft state and assets, and
 - Retrying a failed migration replaces its git data, including immutable tags.
 - A branch created before its name was reserved wins in legacy short-name URLs (`/raw/<name>`, `/src/<name>`), the API `raw` endpoint's `ref`, and all short refs once the tag is deleted.
 - On case- or normalization-insensitive filesystems, `refs/tags/V1` or `refs/TAGS/v1` share the ref file of `refs/tags/v1` and can change or delete it.
+- On case-insensitive database collations, `V1` gets no release or tag row while `v1` has one, and a reservation of `v1` also covers `V1`.
 - Release attestations.

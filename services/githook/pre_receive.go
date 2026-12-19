@@ -17,7 +17,6 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/private"
@@ -44,7 +43,7 @@ type preReceiveContext struct {
 	// this context should only contain shared variables, mutable variables like "current branch name" shouldn't be put here
 	canWriteCodeUnitCached *bool
 	protectedTags          []*git_model.ProtectedTag
-	immutableTags          container.Set[string]
+	hasImmutableTagsCached *bool
 }
 
 func (ctx *preReceiveContext) canWriteCodeUnit() bool {
@@ -54,14 +53,22 @@ func (ctx *preReceiveContext) canWriteCodeUnit() bool {
 	return *ctx.canWriteCodeUnitCached
 }
 
+// compared in the database like the other reservation checks, so case-insensitive collations reserve case variants everywhere
 func (ctx *preReceiveContext) isImmutableTagName(name string) (bool, error) {
-	if ctx.immutableTags == nil {
-		var err error
-		if ctx.immutableTags, err = repo_model.GetImmutableTagNames(ctx, ctx.Repo.ID); err != nil {
+	if ctx.hasImmutableTagsCached == nil {
+		has, err := repo_model.HasImmutableTags(ctx, ctx.Repo.ID)
+		if err != nil {
 			return false, fmt.Errorf("Unable to get immutable tags: %v", err)
 		}
+		ctx.hasImmutableTagsCached = &has
 	}
-	return ctx.immutableTags.Contains(name), nil
+	if !*ctx.hasImmutableTagsCached {
+		return false, nil
+	}
+	if err := repo_model.CheckTagMutable(ctx, ctx.Repo.ID, name); !errors.Is(err, repo_model.ErrImmutableTag) {
+		return false, err
+	}
+	return true, nil
 }
 
 // checkNameNotReserved rejects creating a ref whose short name is reserved, since short refs like "@v1" resolve to it
@@ -130,6 +137,9 @@ func PreReceive(ctx context.Context, opts *ReceiveOptions) error {
 			err = ourCtx.checkCanWriteRef(refFullName)
 			if err == nil && !git.IsEmptyObjectID(newCommitID) {
 				err = ourCtx.checkNameNotReserved(strings.TrimPrefix(refFullName.String(), "refs/"), refFullName)
+				if err == nil && refFullName.IsRemote() {
+					err = ourCtx.checkNameNotReserved(strings.TrimSuffix(refFullName.RemoteName(), "/HEAD"), refFullName) // short names also resolve to refs/remotes/<name>[/HEAD]
+				}
 			}
 		}
 		if err != nil {

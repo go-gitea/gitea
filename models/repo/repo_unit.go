@@ -134,8 +134,8 @@ func (cfg *IssuesConfig) ToDB() ([]byte, error) {
 }
 
 type ReleasesConfig struct {
+	LatestReleaseID   int64 // 0 selects the newest stable release by date
 	ImmutableReleases bool
-	LatestReleaseID   int64 // 0 selects the newest stable release by date, last so UnsetLatestReleaseID can match the JSON suffix
 }
 
 func (cfg *ReleasesConfig) FromDB(bs []byte) error {

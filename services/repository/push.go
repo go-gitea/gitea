@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
@@ -335,13 +337,24 @@ func pushUpdateAddTagsChunk(ctx context.Context, repo *repo_model.Repository, gi
 		return fmt.Errorf("db.Find[repo_model.Release]: %w", err)
 	}
 	relMap := make(map[string]*repo_model.Release)
+	lowerTagNames := make(container.Set[string], len(releases))
 	for _, rel := range releases {
 		relMap[rel.TagName] = rel
+		lowerTagNames.Add(strings.ToLower(rel.TagName))
 	}
 
 	newReleases := make([]*repo_model.Release, 0, len(tags)-len(relMap))
 
 	for _, tagName := range tags {
+		rel, has := relMap[tagName]
+		if !has {
+			if taken, err := repo_model.IsTagNameTakenByCaseVariant(ctx, repo, lowerTagNames, tagName); err != nil {
+				return err
+			} else if taken {
+				continue
+			}
+		}
+
 		tag, err := gitRepo.GetTag(ctx, tagName)
 		if err != nil {
 			return fmt.Errorf("GetTag: %w", err)
@@ -357,7 +370,6 @@ func pushUpdateAddTagsChunk(ctx context.Context, repo *repo_model.Repository, gi
 			publishedUnix = timeutil.TimeStamp(tag.Tagger.When.Unix())
 		}
 
-		rel, has := relMap[tagName]
 		title, note := git.SplitCommitTitleBody(tag.MessageUTF8(), 255)
 		if !has {
 			rel = &repo_model.Release{

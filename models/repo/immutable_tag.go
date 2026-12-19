@@ -8,7 +8,6 @@ import (
 
 	"gitea.dev/models/db"
 	"gitea.dev/models/unit"
-	"gitea.dev/modules/container"
 	"gitea.dev/modules/util"
 
 	"xorm.io/builder"
@@ -52,10 +51,6 @@ func IsImmutableReleaseTag(ctx context.Context, repoID int64, tagName string) (b
 	return db.Exist[Release](ctx, builder.Eq{"repo_id": repoID, "tag_name": tagName, "is_immutable": true, "is_tag": false})
 }
 
-func GetImmutableTagNames(ctx context.Context, repoID int64) (container.Set[string], error) {
-	var names []string
-	if err := db.GetEngine(ctx).Table("immutable_tag").Where("repo_id = ?", repoID).Cols("tag_name").Find(&names); err != nil {
-		return nil, err
-	}
-	return container.SetOf(names...), nil
+func HasImmutableTags(ctx context.Context, repoID int64) (bool, error) {
+	return db.Exist[ImmutableTag](ctx, builder.Eq{"repo_id": repoID})
 }
