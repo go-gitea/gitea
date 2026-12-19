@@ -326,15 +326,29 @@ func TestDetectMatched(t *testing.T) {
 		{
 			desc:         "HookEventRelease(release) `published` action matches GithubEventRelease(release) with `published` activity type",
 			triggedEvent: webhook_module.HookEventRelease,
-			payload:      &api.ReleasePayload{Action: api.HookReleasePublished},
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{}},
 			yamlOn:       "on:\n  release:\n    types: [published]",
 			expected:     detectMatched,
 		},
 		{
 			desc:         "HookEventRelease(release) doesn't match an invalid activity type pattern",
 			triggedEvent: webhook_module.HookEventRelease,
-			payload:      &api.ReleasePayload{Action: api.HookReleasePublished},
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{}},
 			yamlOn:       "on:\n  release:\n    types: [\"[\"]",
+			expected:     detectNotApplicable,
+		},
+		{
+			desc:         "HookEventRelease(release) `published` action of a release matches GithubEventRelease(release) with `released` activity type",
+			triggedEvent: webhook_module.HookEventRelease,
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{}},
+			yamlOn:       "on:\n  release:\n    types: [released]",
+			expected:     detectMatched,
+		},
+		{
+			desc:         "HookEventRelease(release) `published` action of a pre-release doesn't match GithubEventRelease(release) with `released` activity type",
+			triggedEvent: webhook_module.HookEventRelease,
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{IsPrerelease: true}},
+			yamlOn:       "on:\n  release:\n    types: [released]",
 			expected:     detectNotApplicable,
 		},
 		{
