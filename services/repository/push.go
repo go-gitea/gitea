@@ -405,8 +405,10 @@ func pushUpdateAddTagsChunk(ctx context.Context, repo *repo_model.Repository, gi
 				}
 				rel.PublisherID = pusher.ID
 			}
-			if err = repo_model.UpdateRelease(ctx, rel); err != nil {
+			if updated, err := db.GetEngine(ctx).ID(rel.ID).Where("is_immutable = ?", false).AllCols().Update(rel); err != nil {
 				return fmt.Errorf("Update: %w", err)
+			} else if updated == 0 { // a concurrent publish locked it after it was read
+				continue
 			}
 			if err = release_service.UpdateLatestRelease(ctx, repo, rel, wasLatestCandidate, ""); err != nil {
 				return fmt.Errorf("pushUpdateAddTags: %w", err)
