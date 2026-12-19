@@ -12975,6 +12975,90 @@
         ]
       }
     },
+    "/admin/hooks/{id}/deliveries": {
+      "get": {
+        "description": "Default hooks are only copied to new repositories and never deliver, so their list is always empty.",
+        "operationId": "adminListHookDeliveries",
+        "parameters": [
+          {
+            "description": "id of the hook",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page number of results to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of results",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HookDeliveryList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the deliveries of a system hook",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/hooks/{id}/deliveries/{uuid}": {
+      "get": {
+        "operationId": "adminGetHookDelivery",
+        "parameters": [
+          {
+            "description": "id of the hook",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "uuid of the delivery",
+            "in": "path",
+            "name": "uuid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HookDelivery"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Get a delivery of a system hook",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/admin/orgs": {
       "get": {
         "operationId": "adminGetAllOrgs",
@@ -37055,6 +37139,89 @@
           }
         },
         "summary": "Update a hook",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/hooks/{id}/deliveries": {
+      "get": {
+        "operationId": "userListHookDeliveries",
+        "parameters": [
+          {
+            "description": "id of the hook",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page number of results to return (1-based)",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "page size of results",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HookDeliveryList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the deliveries of the authenticated user's hook",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/hooks/{id}/deliveries/{uuid}": {
+      "get": {
+        "operationId": "userGetHookDelivery",
+        "parameters": [
+          {
+            "description": "id of the hook",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "uuid of the delivery",
+            "in": "path",
+            "name": "uuid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/HookDelivery"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Get a delivery of the authenticated user's hook",
         "tags": [
           "user"
         ]
