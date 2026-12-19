@@ -153,6 +153,10 @@ func TestMirrorPull(t *testing.T) {
 			assert.False(t, mirror_service.SyncPullMirror(ctx, mirror.RepoID))
 			assert.EqualValues(t, 1, requests.Load(), "the git proxy must deny the redirect to a reserved address")
 
+			require.NoError(t, mirror_service.UpdateAddress(ctx, user, mirror, gitrepo.RepoLocalPath(repo)))
+			assert.False(t, mirror_service.SyncPullMirror(ctx, mirror.RepoID), "a local path remote must be refused")
+			require.NoError(t, mirror_service.UpdateAddress(ctx, user, mirror, server.URL+"/repo.git"))
+
 			defer test.MockVariableValue(&setting.Migrations.AllowedHostList, "")()
 			assert.False(t, mirror_service.SyncPullMirror(ctx, mirror.RepoID))
 			assert.EqualValues(t, 1, requests.Load(), "the disallowed internal remote must not be reached")
