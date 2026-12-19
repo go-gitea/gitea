@@ -332,7 +332,7 @@
 }
 
 .issue-state-label {
-  display: flex !important;
+  display: inline-flex !important;
   align-items: center !important;
   font-size: 14px !important;
   padding: 7px 10px !important;

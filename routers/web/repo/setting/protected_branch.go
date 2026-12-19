@@ -5,8 +5,8 @@ package setting
 
 import (
 	"errors"
-	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -106,15 +106,15 @@ func SettingsProtectedBranch(c *context.Context) {
 	c.Data["bypass_allowlist_users"] = strings.Join(base.Int64sToStrings(rule.BypassAllowlistUserIDs), ",")
 	c.Data["approvals_whitelist_users"] = strings.Join(base.Int64sToStrings(rule.ApprovalsWhitelistUserIDs), ",")
 	c.Data["status_check_contexts"] = strings.Join(rule.StatusCheckContexts, "\n")
-	queueMethods := map[repo_model.MergeStyle]string{
+	prConfig := c.Repo.Repository.MustGetUnit(c, unit.TypePullRequests).PullRequestsConfig()
+	c.Data["MergeQueue"] = rule.MergeQueue.WithDefaults(prConfig)
+	c.Data["MergeQueueMethods"] = slices.DeleteFunc(slices.Clone(git_model.MergeQueueMethods), func(style repo_model.MergeStyle) bool { return !prConfig.IsMergeStyleAllowed(style) })
+	c.Data["MergeQueueMethodLabels"] = map[repo_model.MergeStyle]string{
 		repo_model.MergeStyleMerge:       "repo.pulls.merge_pull_request",
 		repo_model.MergeStyleRebase:      "repo.pulls.rebase_merge_pull_request",
 		repo_model.MergeStyleRebaseMerge: "repo.pulls.rebase_merge_commit_pull_request",
 		repo_model.MergeStyleSquash:      "repo.pulls.squash_merge_pull_request",
 	}
-	prConfig := c.Repo.Repository.MustGetUnit(c, unit.TypePullRequests).PullRequestsConfig()
-	maps.DeleteFunc(queueMethods, func(style repo_model.MergeStyle, _label string) bool { return !prConfig.IsMergeStyleAllowed(style) })
-	c.Data["MergeQueueMethods"] = queueMethods
 	c.Data["MergeQueueBranchPrefix"] = setting.Repository.PullRequest.MergeQueueBranchPrefix
 	contexts, err := git_model.FindRepoRecentCommitStatusContexts(c, c.Repo.Repository.ID, 7*24*time.Hour) // Find last week status check contexts
 	if err != nil {

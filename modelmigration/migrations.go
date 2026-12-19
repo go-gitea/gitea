@@ -461,7 +461,8 @@ func prepareMigrationTasks() []*migration {
 		newMigration(382, "Delete unused ActivityPub key pairs from user settings", v29.DeleteActivityPubKeyPairs),
 		newMigration(383, "Add use_owner_ssh_key column to mirror and push_mirror", v29.AddUseOwnerSSHKeyToMirrors),
 		newMigration(384, "Move latest_release_id into the releases unit config", v29.MoveLatestReleaseIDToReleasesUnit),
-		newMigration(385, "Add release.is_immutable and immutable_tag, drop release.lower_tag_name", v29.AddImmutableReleases),
+		newMigration(385, "Add delete_branch_after_merge column to pull_merge_queue_entry", v29.AddDeleteBranchAfterMergeToPullMergeQueueEntry),
+		newMigration(386, "Add release.is_immutable and immutable_tag, drop release.lower_tag_name", v29.AddImmutableReleases),
 	}
 	return preparedMigrations
 }
