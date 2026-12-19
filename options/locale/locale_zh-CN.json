@@ -1010,7 +1010,6 @@
   "repo.mirror_address": "从 URL 克隆",
   "repo.mirror_address_desc": "在授权框中输入必要的凭据。",
   "repo.mirror_address_url_invalid": "提供的 URL 无效。请确保 URL 的所有组成部分均已正确转义。",
-  "repo.mirror_address_protocol_invalid": "提供的URL无效。只能使用http(s)://或git://地址进行镜像操作。",
   "repo.mirror_lfs": "大文件存储 (LFS)",
   "repo.mirror_lfs_desc": "镜像 LFS 数据。",
   "repo.mirror_lfs_endpoint": "LFS 网址",

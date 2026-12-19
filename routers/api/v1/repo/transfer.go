@@ -99,10 +99,8 @@ func Transfer(ctx *context.APIContext) {
 		}
 	}
 
-	if ctx.Repo.GitRepo != nil {
-		_ = ctx.Repo.GitRepo.Close()
-		ctx.Repo.GitRepo = nil
-	}
+	ctx.Repo.GitRepo.MustClose()
+	ctx.Repo.GitRepo = nil
 
 	oldFullname := ctx.Repo.Repository.FullName()
 

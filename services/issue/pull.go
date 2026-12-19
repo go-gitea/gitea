@@ -132,11 +132,11 @@ func getMatchingCodeOwnerRules(ctx context.Context, pr *issues_model.PullRequest
 	if err := pr.LoadBaseRepo(ctx); err != nil {
 		return nil, false, err
 	}
-	repo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	repo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		return nil, false, err
 	}
-	defer closer.Close()
+	defer repo.Close()
 
 	rules, _, err := getCodeOwnerRules(ctx, repo, pr)
 	if err != nil {

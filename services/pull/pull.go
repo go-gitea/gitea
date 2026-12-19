@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"time"
@@ -848,11 +847,11 @@ func GetSquashMergeCommitMessages(ctx context.Context, pr *issues_model.PullRequ
 		}
 	}
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.HeadRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.HeadRepo)
 	if err != nil {
 		return "", err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	var headCommitRef git.RefName
 	if pr.Flow == issues_model.PullRequestFlowGithub {
@@ -1064,11 +1063,11 @@ func IsHeadEqualWithBranch(ctx context.Context, pr *issues_model.PullRequest, br
 	if err = pr.LoadBaseRepo(ctx); err != nil {
 		return false, err
 	}
-	baseGitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	baseGitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		return false, err
 	}
-	defer closer.Close()
+	defer baseGitRepo.Close()
 
 	baseCommit, err := baseGitRepo.GetBranchCommit(ctx, branchName)
 	if err != nil {
@@ -1082,13 +1081,11 @@ func IsHeadEqualWithBranch(ctx context.Context, pr *issues_model.PullRequest, br
 	if pr.HeadRepoID == pr.BaseRepoID {
 		headGitRepo = baseGitRepo
 	} else {
-		var closer io.Closer
-
-		headGitRepo, closer, err = git.RepositoryFromContextOrOpen(ctx, pr.HeadRepo)
+		headGitRepo, err = git.OpenRepositoryFromContext(ctx, pr.HeadRepo)
 		if err != nil {
 			return false, err
 		}
-		defer closer.Close()
+		defer headGitRepo.Close()
 	}
 
 	var headCommit *git.Commit

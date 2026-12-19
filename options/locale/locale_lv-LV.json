@@ -728,7 +728,6 @@
   "repo.mirror_sync_on_commit": "Sinhronizēt, kad revīzijas tiek iesūtītas",
   "repo.mirror_address": "Spoguļa adrese",
   "repo.mirror_address_desc": "Pieslēgšanās rekvizītus norādiet autorizācijas sadaļā.",
-  "repo.mirror_address_protocol_invalid": "Norādītais URL ir nederīgs. Var spoguļot tikai no http(s):// vai git:// adresēm.",
   "repo.mirror_lfs": "Lielu failu glabātuve (LFS)",
   "repo.mirror_lfs_desc": "Aktivizēt LFS datu spoguļošanu.",
   "repo.mirror_lfs_endpoint": "LFS galapunkts",

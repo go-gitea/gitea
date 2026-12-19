@@ -1010,7 +1010,6 @@
   "repo.mirror_address": "Clonar a partir do URL",
   "repo.mirror_address_desc": "Coloque, na secção de autorização, as credenciais que, eventualmente, sejam necessárias.",
   "repo.mirror_address_url_invalid": "O URL fornecido é inválido. Certifique-se que codifica adequadamente todos os componentes do URL.",
-  "repo.mirror_address_protocol_invalid": "O URL fornecido é inválido. Só se pode replicar a partir de endereços http(s):// ou git://.",
   "repo.mirror_lfs": "Armazenamento de Ficheiros Grandes (LFS)",
   "repo.mirror_lfs_desc": "Habilitar a réplica de dados LFS.",
   "repo.mirror_lfs_endpoint": "Destino LFS",
