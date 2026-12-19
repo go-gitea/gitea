@@ -245,7 +245,7 @@ func (p *Policy) Proxy(req *http.Request) (proxyURL *url.URL, err error) {
 	}
 	if proxyURL != nil {
 		if _, ok := proxyPorts[proxyURL.Scheme]; !ok {
-			return nil, fmt.Errorf("unsupported proxy scheme %q, use http, https or socks5", proxyURL.Scheme)
+			return nil, fmt.Errorf("unsupported proxy scheme %q, use http, https, socks5 or socks5h", proxyURL.Scheme)
 		}
 	}
 	return proxyURL, err
