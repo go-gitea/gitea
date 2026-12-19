@@ -572,6 +572,41 @@ ALLOW_LOCALNETWORKS = true
 	assert.Equal(t, []string{"example.net", "**.example.net"}, Egress.Migrations.Deny[0].Domains, "BLOCKED_HOST_LIST wins over BLOCKED_DOMAINS")
 }
 
+func TestLoadEgressLegacyAllowLocalnetworksAlone(t *testing.T) {
+	// v28.5.0 defaulted ALLOW_LOCALNETWORKS to false; explicit true added the
+	// private and loopback ranges on any port, without forcing strict (that
+	// forcing came from ALLOWED_DOMAINS hosts alone)
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	cfg, err := NewConfigProviderFromData("[migrations]\nALLOW_LOCALNETWORKS = true\n")
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+	assert.Equal(t, policy.Lax, Egress.Migrations.Mode, "no ALLOWED_DOMAINS hosts, so no strict forcing")
+	require.Len(t, Egress.Migrations.Allow, 2, "the private and loopback ranges")
+	assert.True(t, portsContain(Egress.Migrations.Allow[0].Ports, 8080), "local ranges mapped on any port, as v28.5.0 did")
+	assert.True(t, portsContain(Egress.Migrations.Allow[1].Ports, 8080))
+	assert.Empty(t, Egress.Migrations.Deny)
+	assert.Contains(t, strings.Join(StartupProblems, "\n"), "ALLOW_LOCALNETWORKS is deprecated")
+}
+
+func TestLoadEgressLegacyAllowedDomainsWithExplicitMode(t *testing.T) {
+	// an explicit EGRESS_MODE skips the ALLOWED_DOMAINS strict forcing, but the
+	// entries still map, on any port as v28.5.0 did
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	cfg, err := NewConfigProviderFromData(`
+[migrations]
+EGRESS_MODE = lax
+ALLOWED_DOMAINS = github.com
+`)
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+	assert.Equal(t, policy.Lax, Egress.Migrations.Mode, "an explicit EGRESS_MODE skips the strict forcing")
+	require.Len(t, Egress.Migrations.Allow, 1)
+	assert.Equal(t, []string{"github.com", "**.github.com"}, Egress.Migrations.Allow[0].Domains)
+	assert.True(t, portsContain(Egress.Migrations.Allow[0].Ports, 8080), "ALLOWED_DOMAINS entries mapped on any port")
+}
+
 func TestLoadEgressWarnsOnDeadAllowRules(t *testing.T) {
 	defer test.MockVariableValue(&Egress)()
 	defer test.MockVariableValue(&StartupProblems, nil)()
