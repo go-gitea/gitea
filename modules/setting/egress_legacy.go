@@ -34,12 +34,16 @@ var legacyEgressKeys = []struct{ section, key, replacement string }{
 	{"migrations", "BLOCKED_HOST_LIST", "[egress.scopes.migrations.deny.<name>] DOMAINS"},
 }
 
-// deadLegacyEgressKeys were removed entirely: they never map into rules, so warn
-// whenever they are set, whatever [egress] is defined
-var deadLegacyEgressKeys = []struct{ section, key, replacement string }{
-	{"migrations", "ALLOWED_DOMAINS", "[egress.scopes.migrations.allow.<name>] DOMAINS"},
-	{"migrations", "BLOCKED_DOMAINS", "[egress.scopes.migrations.deny.<name>] DOMAINS"},
-	{"migrations", "ALLOW_LOCALNETWORKS", "[egress.scopes.migrations.allow.<name>] CIDRS = private, loopback"},
+// legacyFallbackKeys are deprecated [migrations] keys v28.5.0 still honored as
+// fallbacks while their replacement key was unset: ALLOWED_DOMAINS built the
+// allow list with every entry on any port and forced strict mode when
+// EGRESS_MODE was unset, ALLOW_LOCALNETWORKS added the local ranges, and
+// BLOCKED_DOMAINS served as the BLOCKED_HOST_LIST default. They map the same
+// way here and warn as deprecated, like v28.5.0 did.
+var legacyFallbackKeys = []struct{ key, replacement string }{
+	{"ALLOWED_DOMAINS", "[egress.scopes.migrations.allow.<name>] DOMAINS"},
+	{"BLOCKED_DOMAINS", "[egress.scopes.migrations.deny.<name>] DOMAINS"},
+	{"ALLOW_LOCALNETWORKS", "[egress.scopes.migrations.allow.<name>] CIDRS = private, loopback"},
 }
 
 // loadEgressLegacyFrom maps the pre-[egress] host lists into rules, only when no
@@ -47,26 +51,52 @@ var deadLegacyEgressKeys = []struct{ section, key, replacement string }{
 // legacy key then gets a warning that it will not work. One list entry becomes one
 // rule, so embedded ports survive the mapping.
 func loadEgressLegacyFrom(rootCfg ConfigProvider) {
-	for _, k := range deadLegacyEgressKeys {
-		if ConfigSectionKeyString(rootCfg.Section(k.section), k.key) != "" {
-			LogStartupProblem(1, log.ERROR, "[%s] %s is deprecated and ignored, use %s instead", k.section, k.key, k.replacement)
-		}
-	}
 	if egressSectionDefined(rootCfg) {
 		for _, k := range legacyEgressKeys {
 			if ConfigSectionKeyString(rootCfg.Section(k.section), k.key) != "" {
 				LogStartupProblem(1, log.ERROR, "[%s] %s is set but will not work because [egress] is defined, use %s instead", k.section, k.key, k.replacement)
 			}
 		}
+		for _, k := range legacyFallbackKeys {
+			if ConfigSectionKeyString(rootCfg.Section("migrations"), k.key) != "" {
+				LogStartupProblem(1, log.ERROR, "[migrations] %s is set but will not work because [egress] is defined, use %s instead", k.key, k.replacement)
+			}
+		}
 		return
+	}
+	for _, k := range legacyFallbackKeys {
+		if ConfigSectionKeyString(rootCfg.Section("migrations"), k.key) != "" {
+			LogStartupProblem(1, log.ERROR, "[migrations] %s is deprecated, use %s instead", k.key, k.replacement)
+		}
 	}
 
 	secMode := ConfigSectionKeyString(rootCfg.Section("security"), "EGRESS_MODE")
 	secAllow := ConfigSectionKeyString(rootCfg.Section("security"), "ALLOWED_HOST_LIST")
 	hookAllow := ConfigSectionKeyString(rootCfg.Section("webhook"), "ALLOWED_HOST_LIST")
-	migMode := ConfigSectionKeyString(rootCfg.Section("migrations"), "EGRESS_MODE")
-	migAllow := ConfigSectionKeyString(rootCfg.Section("migrations"), "ALLOWED_HOST_LIST")
-	migBlock := ConfigSectionKeyString(rootCfg.Section("migrations"), "BLOCKED_HOST_LIST")
+	migSec := rootCfg.Section("migrations")
+	migMode := ConfigSectionKeyString(migSec, "EGRESS_MODE")
+	migAllow := ConfigSectionKeyString(migSec, "ALLOWED_HOST_LIST")
+	migBlock := ConfigSectionKeyString(migSec, "BLOCKED_HOST_LIST")
+
+	// the v28.5.0 fallbacks, honored only while the replacement key is unset
+	if migAllow == "" {
+		var hosts []string
+		for entry := range strings.SplitSeq(ConfigSectionKeyString(migSec, "ALLOWED_DOMAINS"), ",") {
+			if entry = strings.TrimSpace(entry); entry != "" {
+				hosts = append(hosts, entry+":*") // v28.5.0 allowed ALLOWED_DOMAINS hosts on any port
+			}
+		}
+		if len(hosts) > 0 && ConfigSectionKey(migSec, "EGRESS_MODE") == nil {
+			migMode = "strict" // v28.5.0 forced strict: ALLOWED_DOMAINS allowed only its hosts
+		}
+		if ConfigSectionKeyBool(migSec, "ALLOW_LOCALNETWORKS", false) {
+			hosts = append(hosts, "private:*", "loopback:*")
+		}
+		migAllow = strings.Join(hosts, ",")
+	}
+	if migBlock == "" {
+		migBlock = ConfigSectionKeyString(migSec, "BLOCKED_DOMAINS")
+	}
 
 	def := Egress.Default
 	if secMode != "" {

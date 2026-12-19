@@ -507,7 +507,9 @@ func TestLoadEgressLegacyFromEmpty(t *testing.T) {
 	assert.Empty(t, Egress.Migrations.Allow)
 }
 
-func TestLoadEgressLegacyWarnsOnDeadKeys(t *testing.T) {
+func TestLoadEgressLegacyMapsFallbackKeys(t *testing.T) {
+	// the deprecated [migrations] fallback keys still map the way v28.5.0
+	// honored them, and warn as deprecated like v28.5.0 did
 	defer test.MockVariableValue(&Egress)()
 	defer test.MockVariableValue(&StartupProblems, nil)()
 	cfg, err := NewConfigProviderFromData(`
@@ -518,8 +520,37 @@ ALLOW_LOCALNETWORKS = true
 `)
 	require.NoError(t, err)
 	loadEgressFrom(cfg)
-	assert.Equal(t, 3, strings.Count(strings.Join(StartupProblems, "\n"), "deprecated and ignored"), "each removed legacy key warns that it is ignored")
-	assert.Empty(t, Egress.Migrations.Allow, "the dead keys map to nothing")
+	problems := strings.Join(StartupProblems, "\n")
+	assert.Equal(t, 3, strings.Count(problems, "is deprecated"), "each fallback key warns as deprecated")
+	assert.Equal(t, policy.Strict, Egress.Migrations.Mode, "ALLOWED_DOMAINS without EGRESS_MODE forced strict in v28.5.0")
+	require.Len(t, Egress.Migrations.Allow, 3, "the ALLOWED_DOMAINS host and the two local ranges")
+	assert.Equal(t, []string{"github.com", "**.github.com"}, Egress.Migrations.Allow[0].Domains)
+	assert.True(t, portsContain(Egress.Migrations.Allow[0].Ports, 8080), "ALLOWED_DOMAINS entries mapped on any port, not the mode default")
+	assert.Equal(t, "migrations.ALLOWED_HOST_LIST", Egress.Migrations.Allow[0].Name)
+	require.Len(t, Egress.Migrations.Deny, 1)
+	assert.Equal(t, []string{"gitlab.com", "**.gitlab.com"}, Egress.Migrations.Deny[0].Domains)
+}
+
+func TestLoadEgressLegacyFallbackYieldsToReplacement(t *testing.T) {
+	// the fallbacks apply only while the replacement key is unset, as in v28.5.0
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	cfg, err := NewConfigProviderFromData(`
+[migrations]
+EGRESS_MODE = lax
+ALLOWED_HOST_LIST = example.org
+ALLOWED_DOMAINS = github.com
+BLOCKED_HOST_LIST = example.net
+BLOCKED_DOMAINS = gitlab.com
+ALLOW_LOCALNETWORKS = true
+`)
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+	assert.Equal(t, policy.Lax, Egress.Migrations.Mode, "an explicit EGRESS_MODE wins over the ALLOWED_DOMAINS strict forcing")
+	require.Len(t, Egress.Migrations.Allow, 1)
+	assert.Equal(t, []string{"example.org", "**.example.org"}, Egress.Migrations.Allow[0].Domains, "ALLOWED_HOST_LIST wins over ALLOWED_DOMAINS and ALLOW_LOCALNETWORKS")
+	require.Len(t, Egress.Migrations.Deny, 1)
+	assert.Equal(t, []string{"example.net", "**.example.net"}, Egress.Migrations.Deny[0].Domains, "BLOCKED_HOST_LIST wins over BLOCKED_DOMAINS")
 }
 
 func TestLoadEgressWarnsOnDeadAllowRules(t *testing.T) {
