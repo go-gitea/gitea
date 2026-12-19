@@ -68,6 +68,13 @@ command="/tmp/gitea --config=/tmp/app.ini serv key-0",no-port-forwarding,no-X11-
 		})
 	})
 
+	t.Run("PublicKeySigningOnly", func(t *testing.T) {
+		valid, content, err := writeKey(t, &PublicKey{Content: validKeyContent, Type: KeyTypeUser, Usage: KeyUsageSign})
+		assert.False(t, valid)
+		assert.Empty(t, content)
+		assert.NoError(t, err)
+	})
+
 	t.Run("Principal", func(t *testing.T) {
 		testValid(t, &PublicKey{
 			OwnerID: 123,

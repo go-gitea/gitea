@@ -92,6 +92,7 @@ func VerifyPubKey(r *http.Request) (*asymkey_model.PublicKey, error) {
 
 	publicKeys, err := db.Find[asymkey_model.PublicKey](r.Context(), asymkey_model.FindPublicKeyOptions{
 		Fingerprint: keyID,
+		NotUsage:    asymkey_model.KeyUsageSign,
 	})
 	if err != nil {
 		return nil, err

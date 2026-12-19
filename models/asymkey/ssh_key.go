@@ -32,6 +32,36 @@ const (
 	KeyTypePrincipal
 )
 
+// KeyUsage specifies what a user's SSH key may be used for
+type KeyUsage int
+
+const (
+	KeyUsageAuth KeyUsage = 1 << iota
+	KeyUsageSign
+	DefaultKeyUsage = KeyUsageAuth | KeyUsageSign
+)
+
+// ParseKeyUsage parses a usage name validated by the form binding, empty means the default usage
+func ParseKeyUsage(name string) KeyUsage {
+	switch name {
+	case "authentication":
+		return KeyUsageAuth
+	case "signing":
+		return KeyUsageSign
+	}
+	return DefaultKeyUsage
+}
+
+func (usage KeyUsage) String() string {
+	switch usage {
+	case KeyUsageAuth:
+		return "authentication"
+	case KeyUsageSign:
+		return "signing"
+	}
+	return "authentication_and_signing"
+}
+
 // PublicKey represents a user or deploy SSH public key.
 type PublicKey struct {
 	ID            int64           `xorm:"pk autoincr"`
@@ -41,6 +71,7 @@ type PublicKey struct {
 	Content       string          `xorm:"MEDIUMTEXT NOT NULL"`
 	Mode          perm.AccessMode `xorm:"NOT NULL DEFAULT 2"`
 	Type          KeyType         `xorm:"NOT NULL DEFAULT 1"`
+	Usage         KeyUsage        `xorm:"NOT NULL DEFAULT 3"`
 	LoginSourceID int64           `xorm:"NOT NULL DEFAULT 0"`
 
 	CreatedUnix       timeutil.TimeStamp `xorm:"created"`
@@ -58,6 +89,10 @@ func init() {
 func (key *PublicKey) AfterLoad() {
 	key.HasUsed = key.UpdatedUnix > key.CreatedUnix
 	key.HasRecentActivity = key.UpdatedUnix.AddDuration(7*24*time.Hour) > timeutil.TimeStampNow()
+}
+
+func (key *PublicKey) CanSign() bool {
+	return key.Usage != KeyUsageAuth
 }
 
 // OmitEmail returns content of public key without email address.
@@ -106,6 +141,7 @@ func FindOrAddDeployPublicKey(ctx context.Context, content string) (*PublicKey, 
 	pkey = &PublicKey{
 		Mode:        perm.AccessModeNone,
 		Type:        KeyTypeDeploy,
+		Usage:       DefaultKeyUsage,
 		Name:        "(DeployKey)",
 		Content:     content,
 		Fingerprint: fingerprint,
@@ -117,7 +153,7 @@ func FindOrAddDeployPublicKey(ctx context.Context, content string) (*PublicKey, 
 }
 
 // AddPublicKey adds new public key to database and authorized_keys file.
-func AddPublicKey(ctx context.Context, ownerID int64, name, content string, authSourceID int64, verified bool) (*PublicKey, error) {
+func AddPublicKey(ctx context.Context, ownerID int64, name, content string, authSourceID int64, verified bool, usage KeyUsage) (*PublicKey, error) {
 	log.Trace(content)
 
 	fingerprint, err := CalcFingerprint(content)
@@ -147,6 +183,7 @@ func AddPublicKey(ctx context.Context, ownerID int64, name, content string, auth
 			Content:       content,
 			Mode:          perm.AccessModeWrite,
 			Type:          KeyTypeUser,
+			Usage:         usage,
 			LoginSourceID: authSourceID,
 			Verified:      verified,
 		}
@@ -181,7 +218,7 @@ func SearchPublicKeyForSSH(ctx context.Context, sshPubKey string) (*PublicKey, e
 	}
 	key := new(PublicKey)
 	has, err := db.GetEngine(ctx).
-		Where("fingerprint = ?", fingerprint).
+		Where(builder.Eq{"fingerprint": fingerprint}.And(builder.Neq{"`usage`": KeyUsageSign})).
 		Get(key)
 	if err != nil {
 		return nil, err
@@ -212,6 +249,7 @@ type FindPublicKeyOptions struct {
 	Fingerprint   string
 	KeyTypes      []KeyType
 	NotKeytype    KeyType
+	NotUsage      KeyUsage
 	LoginSourceID int64
 }
 
@@ -232,6 +270,9 @@ func (opts FindPublicKeyOptions) ToConds() builder.Cond {
 	}
 	if opts.NotKeytype > 0 {
 		cond = cond.And(builder.Neq{"`type`": opts.NotKeytype})
+	}
+	if opts.NotUsage > 0 {
+		cond = cond.And(builder.Neq{"`usage`": opts.NotUsage})
 	}
 	if opts.LoginSourceID > 0 {
 		cond = cond.And(builder.Eq{"login_source_id": opts.LoginSourceID})

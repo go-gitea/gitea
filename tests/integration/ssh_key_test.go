@@ -153,8 +153,19 @@ func testKeyOnlyOneType(t *testing.T, u *url.URL) {
 
 			t.Run("FailToClone", doGitCloneFail(sshURL))
 
+			t.Run("SigningOnlyKeyFailsToClone", func(t *testing.T) {
+				pubKey, err := os.ReadFile(keyFile + ".pub")
+				require.NoError(t, err)
+				req := NewRequestWithJSON(t, "POST", "/api/v1/user/keys", &api.CreateKeyOption{Title: keyname, Key: string(pubKey), Usage: api.SSHKeyUsageSigning}).AddTokenAuth(ctx.Token)
+				signingKey := DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &api.PublicKey{})
+				assert.Equal(t, api.SSHKeyUsageSigning, signingKey.Usage)
+				doGitCloneFail(sshURL)(t)
+				doAPIDeleteUserKey(ctx, signingKey.ID)(t)
+			})
+
 			t.Run("CreateUserKey", doAPICreateUserKey(ctx, keyname, keyFile, func(t *testing.T, publicKey api.PublicKey) {
 				userKeyPublicKeyID = publicKey.ID
+				assert.Equal(t, api.SSHKeyUsageAuthenticationAndSigning, publicKey.Usage)
 			}))
 
 			t.Run("FailToAddReadOnlyDeployKey", doAPICreateDeployKey(failCtx, keyname, keyFile, true))
