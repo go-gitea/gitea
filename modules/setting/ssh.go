@@ -4,6 +4,7 @@
 package setting
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"text/template"
@@ -92,16 +93,27 @@ func parseAuthorizedPrincipalsAllow(values []string) ([]string, bool) {
 	return authorizedPrincipalsAllow, true
 }
 
-func loadSSHFrom(rootCfg ConfigProvider) {
+// getSSHRootPath returns the configured SSH_ROOT_PATH, the home directory is only required for the default value "~/.ssh"
+func getSSHRootPath(sec ConfigSection) (string, error) {
+	if rootPath := sec.Key("SSH_ROOT_PATH").String(); rootPath != "" {
+		return rootPath, nil
+	}
 	homeDir, err := util.HomeDir()
 	if err != nil {
-		log.Fatal("Failed to get home directory: %v", err)
+		return "", fmt.Errorf("failed to get home directory for the default SSH_ROOT_PATH, please set SSH_ROOT_PATH explicitly: %w", err)
 	}
-	homeDir = strings.ReplaceAll(homeDir, "\\", "/")
-	SSH.RootPath = filepath.Join(homeDir, ".ssh")
+	return filepath.Join(strings.ReplaceAll(homeDir, "\\", "/"), ".ssh"), nil
+}
+
+func loadSSHFrom(rootCfg ConfigProvider) {
+	sec := rootCfg.Section("server")
+	sshRootPath, err := getSSHRootPath(sec)
+	if err != nil {
+		log.Fatal("%v", err)
+	}
+	SSH.RootPath = sshRootPath
 	SSH.Domain = AppDomain
 
-	sec := rootCfg.Section("server")
 	if err = sec.MapTo(&SSH); err != nil {
 		log.Fatal("Failed to map SSH settings: %v", err)
 	}
