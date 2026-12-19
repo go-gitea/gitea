@@ -1031,6 +1031,27 @@ jobs:
 			})
 			assert.NotNil(t, run)
 		})
+
+		t.Run("GenerateFromTemplate", func(t *testing.T) {
+			user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+			token := getUserToken(t, user2.Name, auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser)
+			apiTemplate := createActionsTestRepo(t, token, "push-workflow-template", false)
+			template := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: apiTemplate.ID})
+			createRepoWorkflowFile(t, user2, token, template, ".gitea/workflows/push.yml", `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo helloworld
+`)
+
+			repo, err := repo_service.GenerateRepository(t.Context(), user2, user2, template, repo_service.GenerateRepoOptions{Name: "generated-from-push-workflow-template", GitContent: true})
+			require.NoError(t, err)
+			branch, err := git_model.GetBranchExisting(t.Context(), repo.ID, "main")
+			require.NoError(t, err)
+			run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: repo.ID, Event: webhook_module.HookEventPush, Ref: "refs/heads/main", CommitSHA: branch.CommitID})
+			assert.Equal(t, user2.ID, run.TriggerUserID)
+		})
 	})
 }
 
