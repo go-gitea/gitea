@@ -264,11 +264,11 @@ func checkSigningRequirements(ctx context.Context, pr *issues_model.PullRequest,
 		mergeStyle = pb.MergeQueue.MergeMethod
 	}
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		return err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	if mergeStyle == repo_model.MergeStyleFastForwardOnly || mergeStyle == repo_model.MergeStyleMerge {
 		verified, err := asymkey_service.AllHeadCommitsVerified(ctx, pr, gitRepo)

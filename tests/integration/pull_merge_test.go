@@ -49,6 +49,7 @@ import (
 	pull_service "gitea.dev/services/pull"
 	repo_service "gitea.dev/services/repository"
 	commitstatus_service "gitea.dev/services/repository/commitstatus"
+	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1585,7 +1586,7 @@ Co-authored-by: user4 <user4@example.com>
 				repo_model.SquashMergeMessageBlank:  "",
 				repo_model.SquashMergeMessagePRBody: "PR description",
 			} {
-				prUnit.PullRequestsConfig().DefaultSquashMergeMessage = style
+				repo.MustGetUnit(t.Context(), unit_model.TypePullRequests).PullRequestsConfig().DefaultSquashMergeMessage = style
 				msg, err := pull_service.GetSquashMergeCommitMessages(t.Context(), pullRequest)
 				require.NoError(t, err)
 				assert.Equal(t, expected, msg, style)
@@ -1607,4 +1608,19 @@ Co-authored-by: user4 <user4@example.com>
 			assert.Contains(t, commit.CommitMessage.MessageRaw, "\nReviewed-on: ")
 		})
 	})
+}
+
+func TestPullMergeFailureMessageVisibility(t *testing.T) {
+	defer tests.PrintCurrentTest(t)()
+	prepareMergeQueueRepo(t)
+	require.NoError(t, db.Insert(t.Context(), &issues_model.Comment{
+		Type: issues_model.CommentTypePRUnScheduledToAutoMerge, IssueID: 3, PosterID: 2, Content: "push_rejected",
+		CommentMetaData: &issues_model.CommentMetaData{MergeFailureMessage: "output of the declining hook"},
+	}))
+
+	merger := loginUser(t, "user2").MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3"), http.StatusOK)
+	assert.Contains(t, merger.Body.String(), "output of the declining hook")
+	anonymous := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3"), http.StatusOK)
+	assert.Contains(t, anonymous.Body.String(), "Merge was rejected by a Git hook")
+	assert.NotContains(t, anonymous.Body.String(), "output of the declining hook")
 }

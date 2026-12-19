@@ -1333,12 +1333,12 @@ func GetPullRequestCommits(ctx *context.APIContext) {
 		return
 	}
 
-	baseGitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	baseGitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	defer closer.Close()
+	defer baseGitRepo.Close()
 
 	baseRef := git.RefNameFromBranch(pr.BaseBranch)
 	if pr.HasMerged {

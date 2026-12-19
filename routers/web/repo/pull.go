@@ -285,6 +285,14 @@ type pullMergeBoxData struct {
 	WorkInProgressSection *pullMergeBoxSection
 }
 
+// MergeFailureMessage is hook output, shown only to those who could merge
+func (d *pullMergeBoxData) MergeFailureMessage(comment *issues_model.Comment) string {
+	if !d.hasPermToMerge || comment.CommentMetaData == nil {
+		return ""
+	}
+	return comment.CommentMetaData.MergeFailureMessage
+}
+
 func (d *pullMergeBoxData) addOverridableBlocker(info template.HTML) {
 	d.hasOverridableBlockers = true
 	d.mergeBlockers = append(d.mergeBlockers, info)
@@ -467,13 +475,13 @@ func getViewPullHeadBranchCommitID(ctx *context.Context, pull *issues_model.Pull
 		if pull.HeadRepo == nil {
 			return "", util.ErrNotExist
 		}
-		headGitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, pull.HeadRepo)
+		headGitRepo, err := git.RepositoryFromRequestContext(ctx, pull.HeadRepo)
 		if err != nil {
 			return "", err
 		}
 		return headGitRepo.GetRefCommitID(ctx, git.RefNameFromBranch(pull.HeadBranch).String())
 	case issues_model.PullRequestFlowAGit:
-		baseGitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, pull.BaseRepo)
+		baseGitRepo, err := git.RepositoryFromRequestContext(ctx, pull.BaseRepo)
 		if err != nil {
 			return "", err
 		}
