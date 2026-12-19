@@ -271,11 +271,6 @@ select.ui.dropdown {
   box-shadow: none;
 }
 
-.ui.selection.dropdown:focus .menu {
-  border-color: var(--color-primary);
-  box-shadow: 0 6px 18px var(--color-shadow);
-}
-
 .ui.selection.visible.dropdown > .text:not(.default) {
   font-weight: var(--font-weight-normal);
   color: var(--color-text);
