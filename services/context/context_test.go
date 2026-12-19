@@ -4,6 +4,7 @@
 package context
 
 import (
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -11,11 +12,13 @@ import (
 	"strings"
 	"testing"
 
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestServerErrorFetchActionRespondsJSON(t *testing.T) {
@@ -64,6 +67,20 @@ func TestAppFullLink(t *testing.T) {
 	assert.Equal(t, "https://gitea.example.com/sub", string(tmplCtx.AppFullLink()))
 	assert.Equal(t, "https://gitea.example.com/sub/user/repo", string(tmplCtx.AppFullLink("user/repo")))
 	assert.Equal(t, "https://gitea.example.com/sub/user/repo", string(tmplCtx.AppFullLink("/user/repo")))
+}
+
+func TestSiteManifestURL(t *testing.T) {
+	tmplCtx := NewTemplateContext(reqctx.NewRequestContextForTest(t), nil)
+	encoded, ok := strings.CutPrefix(string(tmplCtx.SiteManifestURL()), "data:application/manifest+json;base64,")
+	require.True(t, ok)
+	manifestJSON, err := base64.StdEncoding.DecodeString(encoded)
+	require.NoError(t, err)
+
+	var manifest struct {
+		Display string `json:"display"`
+	}
+	require.NoError(t, json.Unmarshal(manifestJSON, &manifest))
+	assert.Equal(t, "standalone", manifest.Display)
 }
 
 func TestHeadMetaContentSecurityPolicy(t *testing.T) {
