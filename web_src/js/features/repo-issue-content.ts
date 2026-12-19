@@ -18,12 +18,11 @@ function showContentHistoryDetail(issueBaseUrl: string, commentId: string, histo
     <dialog class="modal-dialog content-history-detail-dialog">
       <div class="header flex-left-right">
         <div>${htmlRaw(itemTitleHtml)}</div>
-        <div class="dropdown-container dialog-header-options tw-mx-4 tw-hidden">
-          <button type="button" class="dropdown-trigger btn">
-            ${i18nTextOptions} ${svgRaw('octicon-triangle-down', 14)}
-          </button>
-          <div class="dropdown-popup">
-            <button type="button" class="dropdown-item tw-text-red">${i18nTextDeleteFromHistory}</button>
+        <div class="ui dropdown dialog-header-options tw-mx-4 tw-hidden">
+          ${i18nTextOptions}
+          ${svgRaw('octicon-triangle-down', 14, 'dropdown icon')}
+          <div class="menu">
+            <div class="item tw-text-red" data-option-item="delete">${i18nTextDeleteFromHistory}</div>
           </div>
         </div>
         <button type="button" class="close-modal"></button>
@@ -31,14 +30,17 @@ function showContentHistoryDetail(issueBaseUrl: string, commentId: string, histo
       <div class="comment-diff-data is-loading"></div>
     </dialog>
   `);
-  const params = new URLSearchParams({comment_id: commentId, history_id: historyId});
-  const optionsDropdown = initDropdown(elDetailDialog.querySelector('.dialog-header-options')!);
-  optionsDropdown.popup.querySelector('.dropdown-item')!.addEventListener('click', async (e) => {
-    e.preventDefault();
+  const elOptionsDropdown = elDetailDialog.querySelector('.ui.dropdown.dialog-header-options')!;
+  addDelegatedEventListener(elOptionsDropdown, 'click', '.menu > .item[data-option-item="delete"]', async () => {
     if (!await confirmModal({content: i18nTextDeleteFromHistoryConfirm, confirmButtonColor: 'red'})) return;
     try {
-      const response = await POST(`${issueBaseUrl}/content-history/soft-delete?${params}`);
+      const params = new URLSearchParams();
+      params.append('comment_id', commentId);
+      params.append('history_id', historyId);
+
+      const response = await POST(`${issueBaseUrl}/content-history/soft-delete?${params.toString()}`);
       const resp = await response.json();
+
       if (resp.ok) {
         hideModal(elDetailDialog);
       } else {
@@ -52,14 +54,20 @@ function showContentHistoryDetail(issueBaseUrl: string, commentId: string, histo
   showModal(elDetailDialog, {
     async onShow() {
       try {
-        const response = await GET(`${issueBaseUrl}/content-history/detail?${params}`);
+        const params = new URLSearchParams();
+        params.append('comment_id', commentId);
+        params.append('history_id', historyId);
+
+        const url = `${issueBaseUrl}/content-history/detail?${params.toString()}`;
+        const response = await GET(url);
         const resp = await response.json();
 
         const commentDiffData = elDetailDialog.querySelector('.comment-diff-data')!;
         commentDiffData.classList.remove('is-loading');
         commentDiffData.innerHTML = resp.diffHtml;
+        // there is only one option "item[data-option-item=delete]", so the dropdown can be entirely shown/hidden.
         if (resp.canSoftDelete) {
-          showElem(optionsDropdown.container);
+          showElem(elOptionsDropdown);
         }
       } catch (error) {
         console.error('Error:', error);
@@ -73,29 +81,27 @@ function showContentHistoryDetail(issueBaseUrl: string, commentId: string, histo
 
 function showContentHistoryMenu(issueBaseUrl: string, elCommentItem: Element, commentId: string) {
   const elHeaderLeft = elCommentItem.querySelector('.comment-header-left')!;
-  const elDropdown = createElementFromHTML<HTMLElement>(html`
-    <div class="dropdown-container content-history-menu tw-flex-shrink-0">
-      <button type="button" class="dropdown-trigger btn interact-fg">
-        &bull; ${i18nTextEdited} ${svgRaw('octicon-triangle-down', 14)}
-      </button>
-      <div class="dropdown-popup"></div>
+  const menuHtml = html`
+    <div class="ui dropdown interact-fg content-history-menu tw-flex-shrink-0" data-comment-id="${commentId}">
+      &bull; ${i18nTextEdited}${svgRaw('octicon-triangle-down', 14, 'dropdown icon')}
+      <div class="menu">
+      </div>
     </div>
-  `);
-  elHeaderLeft.querySelector('.content-history-menu')?.remove();
+  `;
+
+  elHeaderLeft.querySelector(`.ui.dropdown.content-history-menu`)?.remove(); // remove the old one if exists
+  const elDropdown = createElementFromHTML<HTMLElement>(menuHtml);
   elHeaderLeft.append(elDropdown);
-  const dropdown = initDropdown(elDropdown, {
-    async loadItems(_query, signal) {
-      const response = await GET(`${issueBaseUrl}/content-history/list?comment_id=${commentId}`, {signal});
-      const {results} = await response.json() as {results: Array<{name: string, value: number}>};
-      return results.map(({name, value}) => {
-        const item = createElementFromHTML(html`<div class="dropdown-item" data-value="${value}">${htmlRaw(name)}</div>`);
-        if (item.querySelector('[data-history-is-deleted="1"]')) item.setAttribute('aria-disabled', 'true');
-        return item;
-      });
+  initDropdown(elDropdown, {
+    remote: {
+      url: () => `${issueBaseUrl}/content-history/list?comment_id=${commentId}`,
+      items: (data: {results: Array<{name: string, value: number}>}) => data.results.map((item) => createElementFromHTML(html`<div class="item" data-value="${item.value}">${htmlRaw(item.name)}</div>`)),
     },
   });
-  addDelegatedEventListener(dropdown.popup, 'click', '.dropdown-item', (item) => {
-    showContentHistoryDetail(issueBaseUrl, commentId, item.getAttribute('data-value')!, item.innerHTML);
+  addDelegatedEventListener(elDropdown, 'click', '.menu > .item', (item) => {
+    if (!item.querySelector('[data-history-is-deleted="1"]')) {
+      showContentHistoryDetail(issueBaseUrl, commentId, item.getAttribute('data-value')!, item.innerHTML);
+    }
   });
 }
 

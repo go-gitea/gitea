@@ -112,10 +112,10 @@ const xAxisMax = shallowRef<number | null>(null);
 
 onMounted(fetchGraphData);
 
-function changeContributionType(contributionType: ContributionType) {
-  type.value = contributionType;
+function changeType(val: ContributionType) {
   xAxisMin.value = xAxisStart;
   xAxisMax.value = xAxisEnd;
+  type.value = val;
   sortContributors();
 }
 
@@ -371,18 +371,24 @@ const contributorCharts = computed(() => sortedContributors.value.map((contribut
           {{ new Date(xAxisMax) }}
         </relative-time>
       </div>
-      <div class="dropdown-container" data-placement="bottom-end">
-        <button type="button" class="dropdown-trigger ui basic compact button">
-          <span class="not-mobile">{{ locale.filterLabel }}</span> <strong>{{ locale.contributionType[type] }}</strong>
-          <SvgIcon name="octicon-triangle-down" :size="14"/>
-        </button>
-        <div class="dropdown-popup">
-          <button
-            v-for="contributionType in (['commits', 'additions', 'deletions'] as const)" :key="contributionType"
-            type="button" class="dropdown-item" :class="{active: type === contributionType}" @click="changeContributionType(contributionType)"
-          >
-            {{ locale.contributionType[contributionType] }}
-          </button>
+      <div>
+        <!-- Contribution type -->
+        <div class="ui floating dropdown jump">
+          <div class="ui basic compact button">
+            <span class="not-mobile">{{ locale.filterLabel }}</span> <strong>{{ locale.contributionType[type] }}</strong>
+            <svg-icon name="octicon-triangle-down" :size="14"/>
+          </div>
+          <div class="left menu">
+            <div :class="['item', {'selected': type === 'commits'}]" @click="changeType('commits')">
+              {{ locale.contributionType.commits }}
+            </div>
+            <div :class="['item', {'selected': type === 'additions'}]" @click="changeType('additions')">
+              {{ locale.contributionType.additions }}
+            </div>
+            <div :class="['item', {'selected': type === 'deletions'}]" @click="changeType('deletions')">
+              {{ locale.contributionType.deletions }}
+            </div>
+          </div>
         </div>
       </div>
     </div>

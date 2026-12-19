@@ -15,7 +15,11 @@
 
 .list-header-search > .ui.input {
   flex: 1;
-  min-width: 100px;
+  min-width: 100px !important;
+}
+
+.list-header-search > .ui.input .ui.dropdown {
+  min-width: auto !important;
 }
 
 .list-header-filters {
@@ -23,7 +27,7 @@
   align-items: center;
 }
 
-.list-header-filters > .dropdown-container > .dropdown-trigger {
+.list-header-filters > .item {
   padding: 5px 0 5px 10px;
 }
 

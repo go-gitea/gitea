@@ -1,3 +1,0 @@
-{{$label := ctx.Locale.Tr .LabelTrKey}}
-<input class="dropdown-trigger" name="{{.Name}}"{{if ne .Value nil}} value="{{.Value}}"{{end}} aria-label="{{$label}}" placeholder="{{$label}}" autocomplete="off"{{if .Autofocus}} autofocus{{end}}{{if not .Optional}} required{{end}}>
-<div class="dropdown-popup"></div>

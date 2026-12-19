@@ -71,7 +71,7 @@ export function initRepoWiki() {
     const collapseWikiTocForMobile = (collapse: boolean) => {
       if (collapse) el.querySelector('details')?.removeAttribute('open');
     };
-    const mobileScreen = window.matchMedia('(max-width: 767.98px)');
+    const mobileScreen = window.matchMedia('only screen and (max-width: 767.98px)');
     mobileScreen.addEventListener('change', (e) => collapseWikiTocForMobile(e.matches));
     collapseWikiTocForMobile(mobileScreen.matches);
   });

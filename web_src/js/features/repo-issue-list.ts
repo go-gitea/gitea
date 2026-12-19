@@ -1,14 +1,15 @@
-import {createElementFromAttrs, createElementFromHTML, toggleElem, queryElems} from '../utils/dom.ts';
+import {addDelegatedEventListener, createElementFromHTML, toggleElem, queryElems} from '../utils/dom.ts';
 import {html, htmlRaw} from '../utils/html.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
 import {createSortable} from '../modules/sortable.ts';
-import {DELETE, GET, POST} from '../modules/fetch.ts';
+import {DELETE, POST} from '../modules/fetch.ts';
 import {initDropdown} from '../modules/dropdown.ts';
 import {performFetchAction} from '../modules/fetch-action.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
 import type {SortableEvent} from 'sortablejs';
 
 type IssuePoster = {avatar_link: string, full_name: string, username: string};
+type IssuePosterResponse = {results: IssuePoster[]};
 
 function initRepoIssueListCheckboxes(issueSelectAll: HTMLInputElement) {
   const container = issueSelectAll.closest('.page-content')!;
@@ -73,47 +74,58 @@ function initRepoIssueListCheckboxes(issueSelectAll: HTMLInputElement) {
 }
 
 function initDropdownUserRemoteSearch(el: HTMLElement) {
-  const searchUrl = el.getAttribute('data-search-url');
+  let searchUrl = el.getAttribute('data-search-url');
   const actionJumpUrl = el.getAttribute('data-action-jump-url')!;
-  const getUserUrl = (username: string) => actionJumpUrl.replace('{username}', () => encodeURIComponent(username));
-  const filterInput = el.querySelector<HTMLInputElement>('.dropdown-filter')!;
-  const selectedUsername = filterInput.value;
-  const clearItem = el.querySelector<HTMLElement>('.dropdown-item[data-value=""]')!;
-  clearItem.setAttribute('href', getUserUrl(''));
-  clearItem.classList.toggle('active', !selectedUsername);
+  const elMenu = el.querySelector('.menu')!;
+  const elSearchInput = el.querySelector<HTMLInputElement>('.ui.search input')!;
+  let selectedUsername = elSearchInput.defaultValue;
+  const elItemFromInput = el.querySelector('.menu > .item-from-input')!;
+
+  addDelegatedEventListener(elMenu, 'click', '.item', (item) => {
+    window.location.assign(actionJumpUrl.replace('{username}', () => encodeURIComponent(item.getAttribute('data-value')!)));
+  });
+
+  const selectUsername = (username: string) => {
+    queryElems(elMenu, '.item.active, .item.selected', (el) => el.classList.remove('active', 'selected'));
+    elMenu.querySelector(`.item[data-value="${CSS.escape(username)}"]`)?.classList.add('active');
+  };
+
+  const processedResults: Element[] = []; // to be used by dropdown to generate menu items
+  const syncItemFromInput = () => {
+    const inputVal = elSearchInput.value.trim();
+    elItemFromInput.setAttribute('data-value', inputVal);
+    elItemFromInput.textContent = inputVal;
+    const showItemFromInput = !processedResults.length && inputVal !== '';
+    toggleElem(elItemFromInput, showItemFromInput);
+    selectUsername(showItemFromInput ? inputVal : selectedUsername);
+  };
+
   if (!searchUrl) {
-    const typedItem = createElementFromAttrs('a', {class: 'dropdown-item'});
-    clearItem.after(typedItem);
-    const syncTypedItem = () => {
-      const username = filterInput.value.trim();
-      typedItem.textContent = username;
-      typedItem.setAttribute('href', getUserUrl(username));
-      typedItem.classList.toggle('tw-hidden', !username);
-    };
-    syncTypedItem();
-    filterInput.addEventListener('input', syncTypedItem); // before the dropdown's own listener, which filters by the new text
-    el.addEventListener('ce-dropdown-show', syncTypedItem);
-    initDropdown(el);
+    elSearchInput.addEventListener('input', syncItemFromInput); // before the dropdown's listener filters the items
+    initDropdown(el, {onHide: syncItemFromInput});
+    syncItemFromInput();
     return;
   }
+
+  if (!searchUrl.includes('?')) searchUrl += '?';
   initDropdown(el, {
-    async loadItems(query, signal) {
-      const posters: IssuePoster[] = (await (await GET(`${searchUrl}${searchUrl.includes('?') ? '' : '?'}&q=${encodeURIComponent(query)}`, {signal})).json()).results;
-      const items = posters.map((poster) => {
-        const item = createElementFromHTML(html`
-          <a class="dropdown-item" href="${getUserUrl(poster.username)}">
-            <span class="username-display">
-              <img class="ui avatar tw-align-middle" src="${poster.avatar_link}" aria-hidden="true" alt width="20" height="20">
-              <span>${poster.username}</span>
-              ${poster.full_name ? htmlRaw(html`<span class="username-fullname">(${poster.full_name})</span>`) : ''}
-            </span>
-          </a>
-        `);
-        item.classList.toggle('active', selectedUsername.toLowerCase() === poster.username.toLowerCase());
-        return item;
-      });
-      if (query && !items.length) items.push(createElementFromAttrs('a', {class: 'dropdown-item active', href: getUserUrl(query)}, query));
-      return query && query !== selectedUsername ? items : [clearItem, ...items];
+    onHide: syncItemFromInput,
+    onMenuUpdated: syncItemFromInput,
+    remote: {
+      url: (query) => `${searchUrl}&q=${encodeURIComponent(query)}`,
+      items: (resp: IssuePosterResponse) => {
+        // the content is provided by backend IssuePosters handler
+        processedResults.length = 0;
+        for (const item of resp.results) {
+          const htmlAvatar = html`<img class="ui avatar tw-align-middle" src="${item.avatar_link}" aria-hidden="true" alt width="20" height="20">`;
+          const htmlFullName = item.full_name ? html`<span class="username-fullname">(${item.full_name})</span>` : '';
+          const htmlItemInner = html`<span class="username-display">${htmlRaw(htmlAvatar)}<span>${item.username}</span>${htmlRaw(htmlFullName)}</span>`;
+          if (selectedUsername.toLowerCase() === item.username.toLowerCase()) selectedUsername = item.username;
+          const htmlItem = html`<div class="item" data-value="${item.username}">${htmlRaw(htmlItemInner)}</div>`;
+          processedResults.push(createElementFromHTML(htmlItem));
+        }
+        return processedResults;
+      },
     },
   });
 }

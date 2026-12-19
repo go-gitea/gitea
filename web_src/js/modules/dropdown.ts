@@ -1,520 +1,466 @@
-import {createTippy} from './tippy.ts';
-import {
-  addDelegatedEventListener, createElementFromAttrs, createElementFromHTML, generateElemId, isElemVisible, onInputDebounce,
-} from '../utils/dom.ts';
-import {svg} from '../svg.ts';
+import {ExclusiveFetch} from './fetch.ts';
 import {trString} from './i18n.ts';
-import type {Instance, Placement} from 'tippy.js';
-
-type DropdownKind = 'menu' | 'select' | 'multiselect';
+import {svg} from '../svg.ts';
+import {createElementFromAttrs, createElementFromHTML, generateElemId, isElemVisible, onInputDebounce, queryElemChildren, queryElems} from '../utils/dom.ts';
 
 type DropdownOptions = {
-  loadItems?: (query: string, signal: AbortSignal) => Promise<Element[]>,
+  keepOpen?: boolean, // the caller handles the item clicks and hides the menu itself
+  onHide?: () => void,
+  onMenuUpdated?: () => void,
+  remote?: {
+    url: (query: string) => string,
+    items: (data: any, query: string) => Element[],
+  },
 };
 
-const instances = new WeakMap<Element, Dropdown>();
-const shownDropdowns = new Set<Dropdown>();
+const dropdowns = new WeakMap<HTMLElement, Dropdown>();
+let shownDropdownEl: HTMLElement | null = null;
 
-const removalObserver = new MutationObserver(() => {
-  for (const dropdown of shownDropdowns) {
-    if (!dropdown.container.isConnected) dropdown.hide();
-  }
+document.addEventListener('pointerdown', (e) => {
+  if (shownDropdownEl && !shownDropdownEl.contains(e.target as Node)) dropdowns.get(shownDropdownEl)!.hide();
 });
 
-const isItemEnabled = (item: Element) => item.getAttribute('aria-disabled') !== 'true';
-const isShown = (el: HTMLElement) => !el.hidden && !el.classList.contains('tw-hidden');
+function isItemVisible(item: HTMLElement) {
+  return !item.classList.contains('filtered') && isElemVisible(item);
+}
+
+function itemValue(item: Element): string {
+  return item.getAttribute('data-value') ?? item.textContent.trim();
+}
+
+function setItemContent(el: Element, item: Element) {
+  const text = item.getAttribute('data-text');
+  if (text === null) {
+    el.innerHTML = item.innerHTML;
+  } else {
+    el.textContent = text;
+  }
+}
 
 export class Dropdown {
-  container: HTMLElement;
-  trigger: HTMLElement & {disabled?: boolean};
-  popup: HTMLElement;
-  valueInput: HTMLInputElement | null;
-  filterInput: HTMLInputElement | null;
-  combobox: HTMLElement;
-  kind: DropdownKind;
-  delimiter: string;
-  loadItems: DropdownOptions['loadItems'];
-  tippy: Instance | null = null;
+  el: HTMLElement;
+  menu: HTMLElement;
+  input: HTMLInputElement | HTMLSelectElement | null;
+  search: HTMLInputElement | null;
+  text: HTMLElement | null;
+  focusable: HTMLElement;
+  multiple: boolean;
+  itemRole: 'option' | 'menuitem';
+  placeholder: string | null;
+  autoDirection: boolean;
+  autoLeftward: boolean;
+  opts: DropdownOptions = {};
   highlighted: HTMLElement | null = null;
-  highlightDelta = 0;
-  userNavigated = false;
-  loadAbort: AbortController | null = null;
-  reloadDebounced = onInputDebounce(() => this.reload());
+  remoteFetch = new ExclusiveFetch();
+  remoteLoadDebounced = onInputDebounce(() => this.loadRemoteItems());
 
-  constructor(container: HTMLElement, opts: DropdownOptions) {
-    this.container = container;
-    this.trigger = container.querySelector(':scope > .dropdown-trigger')!;
-    this.popup = container.querySelector(':scope > .dropdown-popup')!;
-    const input = this.trigger instanceof HTMLInputElement && this.trigger.name ? this.trigger : null;
-    this.valueInput = input ?? container.querySelector(':scope > .dropdown-value');
-    this.filterInput = input ?? container.querySelector('.dropdown-filter');
-    this.combobox = this.trigger.contains(this.filterInput) ? this.filterInput! : this.trigger;
-    this.kind = container.getAttribute('data-kind') === 'multiselect' ? 'multiselect' : (this.valueInput ? 'select' : 'menu');
-    this.delimiter = container.getAttribute('data-delimiter') || ',';
-    this.loadItems = opts.loadItems;
-    instances.set(container, this);
-    instances.set(this.popup, this);
+  constructor(el: HTMLElement) {
+    this.el = el;
+    // some "multiple selection" dropdowns don't have a static menu element in HTML, we need to pre-create it to make it have correct aria attributes
+    this.menu = el.querySelector(':scope > .menu') ?? createElementFromAttrs('div', {class: 'menu'});
+    if (!this.menu.parentElement) el.append(this.menu);
+    this.input = el.querySelector(':scope > input[type="hidden"], :scope > select');
+    this.text = el.querySelector(':scope > .text');
+    // TODO: multiple selection is only partially supported. Check and test them one by one in the future.
+    this.multiple = el.classList.contains('multiple');
+    const triggerSearch = el.querySelector<HTMLInputElement>(':scope > input.search') ??
+      (el.classList.contains('search') ? createElementFromAttrs('input', {class: 'search'}) : null);
+    if (triggerSearch && !triggerSearch.parentElement) (this.text ?? this.menu).before(triggerSearch);
+    this.search = triggerSearch ?? this.menu.querySelector(':scope > .search > input, input.search');
+    // the search input or the dropdown itself holds the focus, "aria-activedescendant" points to the highlighted item
+    this.focusable = triggerSearch ?? el;
+    if (!triggerSearch) el.tabIndex = el.classList.contains('disabled') ? -1 : 0;
+    this.placeholder = this.text?.classList.contains('default') ? this.text.innerHTML : null;
+    this.autoDirection = !el.matches('.upward, .downward');
+    this.autoLeftward = !this.menu.classList.contains('left');
 
-    const isMenu = this.kind === 'menu';
-    this.popup.id ||= generateElemId('_dropdown_popup_');
-    this.popup.tabIndex = -1;
-    if (!this.popup.hasAttribute('role')) this.popup.setAttribute('role', isMenu ? 'menu' : 'listbox');
-    if (this.kind === 'multiselect') this.popup.setAttribute('aria-multiselectable', 'true');
-    if (input) this.popup.classList.add('dropdown-popup-autocomplete');
-    else if (this.valueInput) this.renderLabel();
-    const combobox = this.combobox;
-    combobox.setAttribute('aria-haspopup', isMenu ? 'menu' : 'listbox');
-    combobox.setAttribute('aria-controls', this.popup.id);
-    combobox.setAttribute('aria-expanded', 'false');
-    this.trigger.id ||= generateElemId('_dropdown_trigger_');
-    const fieldLabel = container.parentElement!.querySelector(':scope.field > label');
-    if (fieldLabel) {
-      fieldLabel.id ||= generateElemId('_dropdown_label_');
-      const valueEl = input ?? this.trigger.querySelector('.dropdown-text') ?? this.trigger;
-      valueEl.id ||= generateElemId('_dropdown_text_');
-      combobox.setAttribute('aria-labelledby', input ? fieldLabel.id : `${fieldLabel.id} ${valueEl.id}`);
-    }
-    this.popup.setAttribute('aria-labelledby', combobox.getAttribute('aria-labelledby') ?? this.trigger.id);
-    if (this.filterInput) {
-      this.filterInput.autocomplete = 'off';
-      this.filterInput.setAttribute('aria-controls', this.popup.id);
-      if (!isMenu) {
-        this.filterInput.setAttribute('role', 'combobox');
-        this.filterInput.setAttribute('aria-autocomplete', 'list');
-        if (this.filterInput !== combobox) this.filterInput.setAttribute('aria-expanded', 'true');
+    // if there is an input, then it's a combobox, otherwise it's a menu
+    const isComboBox = Boolean(el.querySelector('input, select'));
+    this.itemRole = isComboBox ? 'option' : 'menuitem';
+    this.initAria(isComboBox);
+    if (this.input) this.setValue(this.input.value);
+
+    el.addEventListener('click', (e) => this.onClick(e));
+    el.addEventListener('keydown', (e) => this.onKeyDown(e));
+    el.addEventListener('mousedown', (e) => {
+      el.classList.remove('keyboard-nav'); // stands in for ":focus-visible", menu items never receive focus
+      // keep the focus on the focusable element, clicking the menu or the text around a search input would move it away
+      const target = e.target as Element;
+      if ((this.menu.contains(target) || this.focusable !== el) && !target.matches('input, textarea, select')) e.preventDefault();
+    });
+    el.addEventListener('focusout', (e) => {
+      // the active element stays when the page loses focus, then the menu stays too
+      if (document.activeElement !== e.target && !el.contains(e.relatedTarget as Node | null)) this.hide();
+    });
+    this.search?.addEventListener('input', () => this.onSearchInput());
+  }
+
+  initAria(isComboBox: boolean) {
+    this.menu.id ||= generateElemId('_aria_dropdown_menu_');
+    this.refreshItems();
+    // this role could only be changed after its content is ready, otherwise some browsers+readers (like Chrome+AppleVoice) crash
+    if (isComboBox) this.menu.setAttribute('role', 'listbox');
+
+    const focusable = this.focusable;
+    if (!focusable.hasAttribute('role')) focusable.setAttribute('role', isComboBox ? 'combobox' : 'menu');
+    if (isComboBox) focusable.setAttribute('aria-haspopup', 'listbox');
+    focusable.setAttribute('aria-controls', this.menu.id);
+    focusable.setAttribute('aria-expanded', 'false');
+    this.search?.setAttribute('autocomplete', 'off'); // as a combobox, the input should not have autocomplete by default
+
+    // a selection dropdown's text is its value, other dropdowns are button-like and named by their visible text
+    if (!this.el.classList.contains('selection') && !focusable.hasAttribute('aria-label') && !focusable.hasAttribute('aria-labelledby')) {
+      const textElem = this.el.querySelector(':scope > .text, :scope > span');
+      if (textElem) {
+        textElem.id ||= generateElemId('_aria_dropdown_text_');
+        focusable.setAttribute('aria-labelledby', textElem.id);
       }
     }
-
-    if (!input) {
-      this.trigger.addEventListener('click', (e) => {
-        const target = e.target as Element;
-        const label = target.closest<HTMLElement>('.ui.label[data-value]');
-        if (label) {
-          if (target.closest('.delete.icon')) {
-            this.pick(label.getAttribute('data-value')!);
-            this.combobox.focus();
-          }
-        } else if (!this.tippy) {
-          this.show(e.detail === 0 ? 1 : 0);
-        } else if (target !== this.filterInput) {
-          this.hide();
-        }
-      });
-    }
-    this.trigger.addEventListener('keydown', (e) => {
-      if (e.isComposing) return;
-      if (this.tippy) return this.onPopupKeyDown(e);
-      if (e.key === 'Escape') return this.hide();
-      if (!input && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || (e.key === 'Enter' && e.target === this.filterInput))) {
-        e.preventDefault();
-        this.show(e.key === 'ArrowUp' ? -1 : 1);
-      }
-    });
-    this.popup.addEventListener('keydown', (e) => this.onPopupKeyDown(e));
-    addDelegatedEventListener(this.popup, 'click', '.dropdown-item', (item: HTMLElement, e: MouseEvent) => this.onItemClick(item, e), {capture: true}); // close before item handlers run, so they see the popup in its container
-    this.popup.addEventListener('mousedown', (e) => {
-      this.popup.removeAttribute('data-keyboard-nav');
-      if (!(e.target as Element).closest('input, textarea, select')) e.preventDefault();
-    });
-    this.filterInput?.addEventListener('input', () => this.onFilterInput());
-    if (this.kind === 'multiselect' && this.filterInput) {
-      this.filterInput.addEventListener('keydown', (e) => {
-        if (e.key !== 'Backspace' || e.isComposing || this.filterInput!.value) return;
-        const lastValue = this.values().at(-1);
-        if (lastValue) this.pick(lastValue);
-      });
-    }
-    for (const el of [this.container, this.popup]) {
-      el.addEventListener('focusout', (e) => {
-        const related = e.relatedTarget as Node | null;
-        if (input && e.target === input) this.hide();
-        else if (related && !this.container.contains(related) && !this.popup.contains(related)) this.leave();
-      });
-    }
-  }
-
-  private get editable(): boolean {
-    return this.valueInput === this.trigger;
-  }
-
-  get keyboardOwner(): HTMLElement {
-    return this.filterInput ?? this.popup;
-  }
-
-  get value(): string {
-    return this.valueInput!.value;
-  }
-
-  values(): string[] {
-    const value = this.value;
-    if (this.kind !== 'multiselect') return [value];
-    return value ? value.split(this.delimiter) : [];
   }
 
   items(): HTMLElement[] {
-    return Array.from(this.popup.querySelectorAll<HTMLElement>('.dropdown-item'));
-  }
-
-  navigableItems(): HTMLElement[] {
-    if (this.popup.hasAttribute('aria-busy')) return []; // rows of a superseded query must not be picked
-    return this.items().filter((item) => isItemEnabled(item) && isElemVisible(item));
+    return Array.from(this.menu.querySelectorAll<HTMLElement>('.menu > .item'));
   }
 
   findItem(value: string): HTMLElement | null {
-    return this.popup.querySelector<HTMLElement>(`.dropdown-item[data-value="${CSS.escape(value)}"]`);
+    return this.items().find((item) => itemValue(item) === value) ?? null;
   }
 
-  show(highlightDelta = 0) {
-    if (this.tippy || this.trigger.disabled) return;
-    this.container.dispatchEvent(new CustomEvent('ce-dropdown-show'));
-    for (const control of this.popup.querySelectorAll('input:not(.dropdown-filter), button, select, textarea')) {
-      const form = control.closest('form');
-      if (!form || control.hasAttribute('form')) continue;
-      form.id ||= generateElemId('_dropdown_form_');
-      control.setAttribute('form', form.id);
-    }
-    this.highlightDelta = highlightDelta;
-    if (highlightDelta) this.popup.setAttribute('data-keyboard-nav', '');
-    this.tippy = createTippy(this.container, {
-      content: this.popup,
-      theme: 'dropdown',
-      role: 'presentation',
-      aria: {content: null, expanded: false},
-      trigger: 'manual',
-      interactive: true,
-      arrow: false,
-      maxWidth: 'none',
-      placement: (this.container.getAttribute('data-placement') || 'bottom-start') as Placement,
-      appendTo: this.container.closest('.modal-backdrop') ?? document.body, // outside the backdrop, the page is inert
-      zIndex: 1000,
-      limitSizeToViewport: true,
-      onMount: () => this.onMount(),
-      onClickOutside: () => this.leave(),
-      onHide: () => {
-        if (this.popup.contains(document.activeElement)) this.combobox.focus();
-      },
-      onHidden: (instance) => this.onHidden(instance),
-    });
-    if (!shownDropdowns.size) removalObserver.observe(document, {subtree: true, childList: true});
-    shownDropdowns.add(this);
-    this.container.setAttribute('data-shown', '');
-    this.combobox.setAttribute('aria-expanded', 'true');
-    this.trigger._tippy?.hide();
-    this.trigger._tippy?.disable();
-    this.popup.style[this.trigger.matches('.dropdown-field') ? 'width' : 'minWidth'] = `min(${this.trigger.offsetWidth}px, 100vw - 32px)`;
-    this.refreshItems();
-    this.tippy.show();
+  values(): string[] {
+    const value = this.input!.value;
+    if (!this.multiple) return [value];
+    return value ? value.split(',') : [];
   }
 
-  onMount() {
-    if (this.editable) return;
-    this.keyboardOwner.focus();
-    if (!this.loadItems && this.filterInput) {
-      if (this.filterInput.value) return this.applyFilter();
-      this.filterItems('');
-    }
-    const selected = this.kind === 'select' ? this.findItem(this.value) : null;
-    if (selected) {
-      this.highlight(selected);
-    } else if (this.kind === 'multiselect') {
-      this.moveHighlight(this.highlightDelta || 1);
-    }
-    if (this.loadItems) this.reload();
-    this.updateState();
+  isShown(): boolean {
+    return this.menu.classList.contains('visible');
+  }
+
+  show() {
+    if (this.isShown() || this.el.classList.contains('disabled')) return;
+    if (shownDropdownEl) dropdowns.get(shownDropdownEl)!.hide();
+    shownDropdownEl = this.el;
+    this.el.classList.add('active', 'visible');
+    this.menu.classList.add('transition', 'visible');
+    this.focusable.setAttribute('aria-expanded', 'true');
+    this.el._tippy?.hide();
+    this.el._tippy?.disable();
+    (this.search ?? this.focusable).focus();
+    if (this.opts.remote) this.loadRemoteItems();
+    this.updateDirection();
+    this.updateItems();
   }
 
   hide() {
-    if (this.tippy) this.tippy.hide();
-    else this.cancelLoad();
-  }
-
-  private cancelLoad() {
-    this.reloadDebounced.cancel();
-    this.loadAbort?.abort();
-    this.popup.removeAttribute('aria-busy');
-  }
-
-  leave() { // a search field keeps what the user typed or arrowed to like an autocomplete, popup pickers cancel
-    if (this.kind === 'select' && !this.editable && this.combobox === this.filterInput && this.userNavigated && this.highlighted) {
-      this.pick(this.highlighted.getAttribute('data-value')!);
-    }
-    this.hide();
-  }
-
-  onHidden(instance: Instance) {
-    this.container.append(this.popup);
-    instance.destroy();
-    this.tippy = null;
-    this.userNavigated = false;
-    shownDropdowns.delete(this);
-    this.container.removeAttribute('data-shown');
-    if (!shownDropdowns.size) removalObserver.disconnect();
-    this.combobox.setAttribute('aria-expanded', 'false');
-    this.trigger._tippy?.enable();
+    if (!this.isShown()) return;
+    if (shownDropdownEl === this.el) shownDropdownEl = null;
+    if (this.menu.contains(document.activeElement)) this.focusable.focus({preventScroll: true}); // the search input in the menu is hidden
+    this.el.classList.remove('active', 'visible', 'keyboard-nav');
+    this.menu.classList.remove('visible');
+    if (this.autoDirection) this.el.classList.remove('upward');
+    if (this.autoLeftward) this.menu.classList.remove('left'); // ".ui.menu .left.menu" would show it
+    this.focusable.setAttribute('aria-expanded', 'false');
     this.highlight(null);
-    this.popup.removeAttribute('data-keyboard-nav');
-    this.cancelLoad();
-    if (this.filterInput && !this.editable) {
-      this.filterInput.value = this.filterInput.defaultValue;
-      this.trigger.classList.remove('filtering');
-      if (!this.loadItems) this.applyFilter();
+    this.el._tippy?.enable();
+    for (const el of this.menu.querySelectorAll('[data-tooltip-content]')) {
+      el._tippy?.clearDelayTimeouts();
+      el._tippy?.hide();
     }
-    this.container.dispatchEvent(new CustomEvent('ce-dropdown-hide'));
+    this.remoteLoadDebounced.cancel();
+    this.remoteFetch.currentController?.abort();
+    if (this.search && this.search.value !== this.search.defaultValue) {
+      this.search.value = this.search.defaultValue;
+      this.updateItems();
+    }
+    this.opts.onHide?.();
   }
 
-  onPopupKeyDown(e: KeyboardEvent) {
-    if (e.isComposing) return;
-    const onOwner = e.target === this.keyboardOwner;
-    if (e.key === 'Escape') {
+  updateDirection() {
+    if (this.autoDirection) {
+      this.el.classList.remove('upward');
+      const menuRect = this.menu.getBoundingClientRect();
+      if (menuRect.bottom > window.innerHeight && this.el.getBoundingClientRect().top > menuRect.height) this.el.classList.add('upward');
+    }
+    if (this.autoLeftward) {
+      this.menu.classList.remove('left');
+      if (this.menu.getBoundingClientRect().right > document.documentElement.clientWidth) this.menu.classList.add('left');
+    }
+  }
+
+  onClick(e: MouseEvent) {
+    const target = e.target as Element;
+    if (this.menu.contains(target)) {
+      const item = target.closest<HTMLElement>('.menu > .item');
+      if (item && this.menu.contains(item)) this.onItemClick(item);
+    } else if (target.closest('.ui.label > .delete.icon')) {
+      const removed = target.closest('.ui.label')!.getAttribute('data-value');
+      this.pickValue(this.values().filter((value) => value !== removed).join(','));
+    } else if (target.closest('.remove.icon')) {
+      this.pickValue('');
+    } else if (this.isShown() && this.focusable === this.el) {
       this.hide();
-    } else if (e.key === 'Tab') {
-      this.onTab(e);
-      return;
-    } else if (onOwner && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-      this.popup.setAttribute('data-keyboard-nav', '');
-      this.userNavigated = true;
+    } else {
+      this.show();
+    }
+  }
+
+  onItemClick(item: HTMLElement) {
+    if (item.classList.contains('disabled')) return;
+    const value = itemValue(item);
+    if (this.input) this.pickValue(this.multiple ? [...this.values(), value].join(',') : value);
+    if (!this.multiple) {
+      if (!this.opts.keepOpen) this.hide();
+    } else if (this.search?.value) {
+      this.search.value = '';
+      this.onSearchInput();
+    }
+  }
+
+  onKeyDown(e: KeyboardEvent) {
+    if (e.isComposing || (e.target !== this.el && e.target !== this.search)) return;
+    const shown = this.isShown();
+    if (e.key === 'Escape' && shown) {
+      this.hide();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      this.el.classList.add('keyboard-nav');
+      this.show();
+      if (!shown && this.highlighted) return e.preventDefault();
       this.moveHighlight(e.key === 'ArrowDown' ? 1 : -1);
-    } else if (onOwner && (e.key === 'Enter' || (e.key === ' ' && !this.filterInput))) {
-      if (this.editable && !this.highlighted) return;
-      if (this.highlighted) {
-        this.highlighted.dispatchEvent(new MouseEvent('click', {
-          bubbles: true, cancelable: true, view: window,
-          altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey,
-        }));
+    } else if (e.key === 'Enter' || (e.key === ' ' && e.target === this.el)) {
+      if (!shown) {
+        this.show();
+      } else if (this.highlighted) {
+        this.highlighted.click();
+      } else if (e.key === ' ') {
+        this.hide();
       }
+    } else if (e.key === 'Tab') {
+      return this.hide();
+    } else if (e.key === 'Backspace' && this.multiple && !this.search?.value) {
+      return this.pickValue(this.values().slice(0, -1).join(','));
     } else {
       return;
     }
     e.preventDefault();
   }
 
-  onTab(e: KeyboardEvent) {
-    const target = e.target as HTMLElement;
-    if (!this.popup.contains(target)) return;
-    const radioName = target instanceof HTMLInputElement && target.type === 'radio' ? target.name : '';
-    const tabbables = Array.from(this.popup.querySelectorAll<HTMLElement>('input, button, select, textarea, a[href], [tabindex]'))
-      .filter((el) => el.tabIndex >= 0 && !el.matches(':disabled, .dropdown-item') && isElemVisible(el))
-      .filter((el) => el === target || !radioName || (el as HTMLInputElement).name !== radioName); // a radio group is a single tab stop
-    const index = tabbables.indexOf(target);
-    if (e.shiftKey ? index > 0 : index < tabbables.length - 1) return;
-    this.combobox.focus();
-    this.leave();
-    if (e.shiftKey && target !== this.popup) e.preventDefault();
-  }
-
-  onItemClick(item: HTMLElement, e: MouseEvent) {
-    if (!isItemEnabled(item)) {
-      e.preventDefault();
-      e.stopPropagation();
-      return;
-    }
-    if (this.kind !== 'menu') this.pick(item.getAttribute('data-value')!);
-    if (this.kind === 'multiselect') {
-      if (this.filterInput?.value) {
-        this.filterInput.value = '';
-        this.onFilterInput();
-      }
-    } else if (!this.container.hasAttribute('data-keep-open')) {
-      this.hide();
+  onSearchInput() {
+    if (!this.isShown()) return this.show();
+    if (this.opts.remote) {
+      this.highlight(null); // the items are from the previous query until the new ones are loaded
+      this.remoteFetch.currentController?.abort();
+      this.remoteLoadDebounced();
+    } else {
+      this.updateItems();
     }
   }
 
-  onFilterInput() {
-    if (!this.editable) {
-      this.userNavigated = Boolean(this.filterInput!.value.trim());
-      this.trigger.classList.toggle('filtering', Boolean(this.filterInput!.value));
-      if (!this.tippy) return this.show(); // onMount filters, highlighting earlier would scroll the page to the unpositioned popup
-      if (!this.loadItems) return this.applyFilter();
-    } else if (this.value.length < 2) {
-      return this.hide();
-    }
-    this.loadAbort?.abort();
-    this.highlight(null);
-    this.popup.setAttribute('aria-busy', 'true');
-    this.reloadDebounced();
+  async loadRemoteItems() {
+    const query = this.search?.value.trim() ?? '';
+    const resp = this.remoteFetch.request(this.opts.remote!.url(query));
+    resp.onResponseError(() => this.showMessage(window.config.i18n.error_occurred));
+    const items = await resp.fetchJson((data) => this.opts.remote!.items(data, query));
+    if (items) this.setItems(items);
   }
 
-  applyFilter() {
-    const query = this.filterInput!.value.trim().toLowerCase();
-    this.filterItems(query);
-    if (!this.tippy) return;
-    this.tippy.popper.style.removeProperty('--tippy-max-height'); // flip by the uncapped height of the remaining items
-    const items = this.navigableItems();
-    const selected = this.kind === 'select' ? items.find((item) => item.getAttribute('aria-selected') === 'true') : undefined;
-    this.highlight(query ? selected ?? items[0] ?? null : null);
-    this.updateState();
+  // replace the previously loaded items, the items from the HTML stay
+  setItems(items: Element[]) {
+    queryElems(this.menu, '[data-item-dynamic]', (el) => el.remove());
+    for (const item of items) item.setAttribute('data-item-dynamic', '');
+    this.menu.append(...items);
+    this.refreshItems();
+    this.opts.onMenuUpdated?.();
+    this.updateItems();
+    if (this.isShown()) this.updateDirection();
   }
 
-  filterItems(query: string) {
-    let groupHasMatch = false;
-    let belowIsItem = true;
-    const elements = this.popup.querySelectorAll<HTMLElement>('.dropdown-item, .dropdown-header, .dropdown-divider');
-    for (const el of Array.from(elements).reverse()) { // reversed, so each header and divider knows whether the items below it match
-      const isItem = el.classList.contains('dropdown-item');
-      if (isItem) {
-        el.hidden = Boolean(query) && !(el.getAttribute('data-text') ?? el.textContent).toLowerCase().includes(query);
-        groupHasMatch = (belowIsItem && groupHasMatch) || isShown(el);
-      } else {
-        el.hidden = !groupHasMatch;
-      }
-      belowIsItem = isItem;
+  // make the items have correct aria attributes, the elements inside the items should not be focusable either
+  refreshItems() {
+    for (const item of this.items()) {
+      item.id ||= generateElemId('_aria_dropdown_item_');
+      item.setAttribute('role', this.itemRole);
+      item.tabIndex = -1;
+      for (const el of item.querySelectorAll<HTMLElement>('a, input, button')) el.tabIndex = -1;
     }
-    for (const divider of this.popup.querySelectorAll<HTMLElement>('.dropdown-divider')) {
-      let previous = divider.previousElementSibling as HTMLElement | null;
-      while (previous && !isShown(previous)) previous = previous.previousElementSibling as HTMLElement | null;
-      if (!previous) divider.hidden = true; // nothing above it to separate from
+  }
+
+  updateItems() {
+    const values = this.input ? this.values() : [];
+    const query = this.search?.value.trim().toLowerCase() ?? '';
+    const items = this.items();
+    for (const item of items) {
+      const selected = values.includes(itemValue(item));
+      if (this.input) item.classList.toggle('active', selected);
+      const text = item.getAttribute('data-text') ?? item.textContent;
+      item.classList.toggle('filtered', (this.multiple && selected) || (!this.opts.remote && !text.toLowerCase().includes(query))); // remote items are filtered by the server
     }
+    if (this.search === this.focusable) this.text?.classList.toggle('filtered', query !== '');
+    hideScopedEmptyDividers(this.menu.querySelector('.scrolling.menu') ?? this.menu);
+    if (!this.isShown()) return;
+    const visibleItems = items.filter(isItemVisible);
+    this.showMessage(visibleItems.length || this.remoteFetch.isInFlight() ? '' : window.config.i18n.no_results_found);
+    const navigableItems = visibleItems.filter((item) => !item.classList.contains('disabled'));
+    this.highlight(navigableItems.find((item) => item.matches('.active, .selected')) ?? (query ? navigableItems[0] : null) ?? null);
+  }
+
+  showMessage(message: string) {
+    this.menu.querySelector(':scope > .message')?.remove();
+    if (message) this.menu.append(createElementFromAttrs('div', {class: 'message'}, message));
   }
 
   highlight(item: HTMLElement | null) {
-    this.highlighted?.removeAttribute('data-highlighted');
+    this.highlighted?.classList.remove('selected');
     this.highlighted = item;
-    if (!item) {
-      this.keyboardOwner.removeAttribute('aria-activedescendant');
-      return;
-    }
-    item.id ||= generateElemId('_dropdown_item_');
-    item.setAttribute('data-highlighted', '');
-    this.keyboardOwner.setAttribute('aria-activedescendant', item.id);
+    const keyboardOwner = this.search ?? this.el;
+    if (!item) return keyboardOwner.removeAttribute('aria-activedescendant');
+    item.classList.add('selected');
+    keyboardOwner.setAttribute('aria-activedescendant', item.id);
     item.scrollIntoView({block: 'nearest'});
   }
 
-  moveHighlight(delta: number, items = this.navigableItems()) {
+  moveHighlight(delta: number) {
+    const items = this.items().filter((item) => isItemVisible(item) && !item.classList.contains('disabled'));
     if (!items.length) return;
     const index = this.highlighted ? items.indexOf(this.highlighted) : -1;
     const next = index === -1 ? (delta > 0 ? 0 : items.length - 1) : Math.min(Math.max(index + delta, 0), items.length - 1);
     this.highlight(items[next]);
   }
 
-  pick(value: string) {
-    let newValue = value;
-    if (this.kind === 'multiselect') {
-      const values = this.values();
-      newValue = (values.includes(value) ? values.filter((selected) => selected !== value) : [...values, value]).join(this.delimiter);
-    }
-    if (newValue === this.value) return;
-    this.setValue(newValue);
-    this.valueInput!.dispatchEvent(new Event('change', {bubbles: true}));
+  pickValue(value: string) {
+    if (value === this.input!.value) return;
+    this.setValue(value);
+    this.input!.dispatchEvent(new Event('change', {bubbles: true}));
   }
 
   setValue(value: string) {
-    this.valueInput!.value = value;
-    if (this.editable) return;
-    if (this.tippy) {
-      this.refreshItems();
-      this.updateState();
-    }
-    this.renderLabel();
-  }
-
-  setActiveItem(item: HTMLElement) {
-    for (const option of this.items()) option.classList.toggle('active', option === item);
-    this.renderLabel(item);
-  }
-
-  renderLabel(item = this.findItem(this.value)) {
-    const textEl = this.trigger.querySelector('.dropdown-text');
-    if (!textEl) return;
-    const placeholder = textEl.getAttribute('data-placeholder') ?? '';
-    if (this.kind === 'multiselect') {
-      for (const label of this.trigger.querySelectorAll(':scope > .ui.label[data-value]')) label.remove();
-      this.trigger.prepend(...this.values().map((value) => this.createValueLabel(value)));
-      textEl.textContent = placeholder;
-      return;
-    }
-    const itemText = item?.getAttribute('data-text');
-    if ((item?.getAttribute('data-value') === '' && textEl.hasAttribute('data-placeholder')) || (!item && !this.value)) {
-      textEl.textContent = placeholder;
-    } else if (itemText) {
-      textEl.textContent = itemText;
-    } else if (item) {
-      textEl.innerHTML = item.innerHTML;
-    }
-  }
-
-  createValueLabel(value: string): HTMLElement {
-    const item = this.findItem(value);
-    const label = createElementFromAttrs('span', {class: 'ui label', 'data-value': value});
+    this.input!.value = value;
+    this.updateItems();
+    if (this.multiple) return this.renderLabels();
+    if (!this.text) return;
+    const item = this.menu.querySelector('.menu > .item.active');
     if (item) {
-      label.innerHTML = item.innerHTML;
-    } else {
-      label.textContent = value;
+      this.text.classList.remove('default');
+      setItemContent(this.text, item);
+    } else if (!this.input!.value && this.placeholder !== null) {
+      this.text.classList.add('default');
+      this.text.innerHTML = this.placeholder;
+    } // else keep the rendered text, the item might be loaded remotely later
+  }
+
+  // keep the existing labels, their items might have been replaced by remote items
+  renderLabels() {
+    const labels = new Map(Array.from(queryElemChildren<HTMLElement>(this.el, '.ui.label'), (label) => [label.getAttribute('data-value')!, label]));
+    const anchor = (this.search === this.focusable ? this.search : this.text) ?? this.menu;
+    for (const value of this.values()) {
+      const label = labels.get(value) ?? this.createLabel(value);
+      labels.delete(value);
+      anchor.before(label);
+      // make the label item and its "delete icon" have correct aria attributes
+      label.id ||= generateElemId('_aria_dropdown_label_');
+      label.tabIndex = -1;
+      const deleteIcon = label.querySelector('.delete.icon');
+      deleteIcon?.setAttribute('aria-hidden', 'false');
+      deleteIcon?.setAttribute('role', 'button');
+      deleteIcon?.setAttribute('aria-label', trString(window.config.i18n.remove_label_str, label.textContent.trim()));
     }
-    label.append(createElementFromAttrs('button', {
-      type: 'button', class: 'delete icon btn',
-      'aria-label': trString(window.config.i18n.remove_label_str, label.textContent.trim()),
-    }, createElementFromHTML(svg('octicon-x', 16))));
+    for (const label of labels.values()) label.remove();
+  }
+
+  createLabel(value: string): HTMLElement {
+    const label = createElementFromAttrs('a', {class: 'ui label tw-cursor-default', 'data-value': value}, value);
+    const item = this.findItem(value);
+    if (item) setItemContent(label, item);
+    label.append(createElementFromHTML(svg('octicon-x', 16, 'delete icon')));
     return label;
   }
-
-  refreshItems() {
-    const isMenu = this.kind === 'menu';
-    const values = new Set(isMenu ? [] : this.values());
-    for (const item of this.items()) {
-      item.tabIndex = -1;
-      if (!item.hasAttribute('role')) item.setAttribute('role', isMenu ? 'menuitem' : 'option');
-      if (!isMenu) item.setAttribute('aria-selected', String(values.has(item.getAttribute('data-value')!)));
-    }
-  }
-
-  setItems(items: Element[]) {
-    this.highlight(null);
-    for (const item of this.popup.querySelectorAll(':scope > .dropdown-item')) item.remove();
-    this.popup.append(...items);
-    if (!this.tippy) return this.show();
-    if (this.kind === 'select' && !this.editable) this.renderLabel();
-    this.tippy.popper.style.removeProperty('--tippy-max-height'); // flip by the uncapped height of the new items
-    this.refreshItems();
-    if (this.editable) this.tippy.popperInstance!.update();
-    else this.updateState();
-  }
-
-  async reload() {
-    this.reloadDebounced.cancel();
-    this.loadAbort?.abort();
-    const abort = new AbortController();
-    this.loadAbort = abort;
-    this.popup.setAttribute('aria-busy', 'true');
-    try {
-      const items = await this.loadItems!(this.filterInput?.value.trim() ?? '', abort.signal);
-      if (abort.signal.aborted) return;
-      this.popup.removeAttribute('aria-busy');
-      if (this.editable && !items.length) return this.hide();
-      this.setItems(items);
-    } catch (err) {
-      if (abort.signal.aborted) return;
-      console.error(err);
-      if (this.editable) return this.hide();
-      this.popup.removeAttribute('aria-busy');
-      this.updateState(window.config.i18n.error_occurred);
-    }
-  }
-
-  updateState(message = '') {
-    if (!this.tippy) return;
-    const isBusy = this.popup.hasAttribute('aria-busy');
-    const visibleItems = this.items().filter(isElemVisible);
-    const items = visibleItems.filter(isItemEnabled);
-    this.popup.querySelector(':scope > .dropdown-message')?.remove(); // after the visibility reads, to not force another layout
-    if (this.highlighted && !items.includes(this.highlighted)) this.highlight(null);
-    if (!this.highlighted && !isBusy && (this.highlightDelta || this.loadItems)) {
-      const active = items.find((item) => item.matches('.active, [aria-selected="true"]'));
-      if (active) this.highlight(active);
-      else this.moveHighlight(this.highlightDelta || 1, items);
-    }
-    if (!message && !isBusy && !visibleItems.length) message = window.config.i18n.no_results_found;
-    if (message) this.popup.append(createElementFromAttrs('div', {class: 'dropdown-message'}, message));
-    this.tippy.popperInstance!.update();
-  }
 }
 
-export function initDropdown(container: HTMLElement, opts?: DropdownOptions): Dropdown {
-  const dropdown = instances.get(container);
-  if (dropdown && opts) throw new Error('initDropdown: options must be passed on the first call');
-  return dropdown ?? new Dropdown(container, opts ?? {});
+// '<select class="ui dropdown">' becomes '<div class="ui selection dropdown"><select (hidden)></select><div class="menu">...</div></div>',
+// an option with empty value is the placeholder
+function convertSelect(select: HTMLSelectElement): HTMLElement {
+  const options = Array.from(select.options);
+  const placeholder = options[0]?.value === '' ? options.shift()!.text : '';
+  const el = createElementFromAttrs('div', {class: select.className},
+    createElementFromAttrs('div', {class: 'default text'}, placeholder),
+    createElementFromHTML(svg('octicon-triangle-down', 14, 'dropdown icon')),
+    createElementFromAttrs('div', {class: 'menu'}, ...options.map((option) => createElementFromAttrs('div', {class: 'item', 'data-value': option.value}, option.text))),
+  );
+  el.classList.add('selection');
+  select.replaceWith(el);
+  select.removeAttribute('class');
+  el.prepend(select);
+  return el;
 }
 
-export function closestDropdown(el: Element): Dropdown | null {
-  const elDropdown = el.closest('.dropdown-popup, .dropdown-container');
-  return elDropdown ? instances.get(elDropdown) ?? null : null;
+export function initDropdown(el: HTMLElement, opts?: DropdownOptions): Dropdown {
+  const dropdown = dropdowns.get(el) ?? new Dropdown(el instanceof HTMLSelectElement ? convertSelect(el) : el);
+  dropdowns.set(el, dropdown).set(dropdown.el, dropdown);
+  Object.assign(dropdown.opts, opts);
+  return dropdown;
+}
+
+// At the moment, "label dropdown items" use scopes, a sample case is:
+// * a-label
+// * divider
+// * scope/1
+// * scope/2
+// * divider
+// * z-label
+// when the "scope/*" are filtered out, we'd like to see "a-label" and "z-label" without the divider.
+export function hideScopedEmptyDividers(container: Element) {
+  const visibleItems: Element[] = [];
+  const curScopeVisibleItems: Element[] = [];
+  let curScope: string = '', lastVisibleScope: string = '';
+  const isDivider = (item: Element) => item.classList.contains('divider');
+  const isScopedDivider = (item: Element) => isDivider(item) && item.hasAttribute('data-scope');
+  const hideDivider = (item: Element) => item.classList.add('hidden'); // dropdown has its own classes to hide items
+  const showDivider = (item: Element) => item.classList.remove('hidden');
+  const isHidden = (item: Element) => item.classList.contains('filtered') || item.classList.contains('tw-hidden');
+  const handleScopeSwitch = (itemScope: string) => {
+    if (curScopeVisibleItems.length === 1 && isScopedDivider(curScopeVisibleItems[0])) {
+      hideDivider(curScopeVisibleItems[0]);
+    } else if (curScopeVisibleItems.length) {
+      if (isScopedDivider(curScopeVisibleItems[0]) && lastVisibleScope === curScope) {
+        hideDivider(curScopeVisibleItems[0]);
+        curScopeVisibleItems.shift();
+      }
+      visibleItems.push(...curScopeVisibleItems);
+      lastVisibleScope = curScope;
+    }
+    curScope = itemScope;
+    curScopeVisibleItems.length = 0;
+  };
+
+  // reset hidden dividers
+  queryElems(container, '.divider', showDivider);
+
+  // hide the scope dividers if the scope items are empty
+  for (const item of container.children) {
+    const itemScope = item.getAttribute('data-scope') || '';
+    if (itemScope !== curScope) {
+      handleScopeSwitch(itemScope);
+    }
+    if (!isHidden(item)) {
+      curScopeVisibleItems.push(item);
+    }
+  }
+  handleScopeSwitch('');
+
+  // hide all leading and trailing dividers
+  while (visibleItems.length) {
+    if (!isDivider(visibleItems[0])) break;
+    hideDivider(visibleItems[0]);
+    visibleItems.shift();
+  }
+  while (visibleItems.length) {
+    if (!isDivider(visibleItems[visibleItems.length - 1])) break;
+    hideDivider(visibleItems[visibleItems.length - 1]);
+    visibleItems.pop();
+  }
+  // hide all duplicate dividers, hide current divider if next sibling is still divider
+  // no need to update "visibleItems" array since this is the last loop
+  for (let i = 0; i < visibleItems.length - 1; i++) {
+    if (!visibleItems[i].matches('.divider')) continue;
+    if (visibleItems[i + 1].matches('.divider')) hideDivider(visibleItems[i]);
+  }
 }

@@ -14,7 +14,8 @@ import {setFileFolding} from './file-fold.ts';
 import {ComboMarkdownEditor, getComboMarkdownEditor, initComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
 import {GET, POST} from '../modules/fetch.ts';
 import {showErrorToast} from '../modules/toast.ts';
-import {closestDropdown, initDropdown} from '../modules/dropdown.ts';
+import {initDropdown} from '../modules/dropdown.ts';
+import type {RepoSearchResponse} from './comp/SearchRepoBox.ts';
 import {showModal} from '../modules/modal.ts';
 import {ignoreAreYouSure} from '../modules/are-you-sure.ts';
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
@@ -24,7 +25,6 @@ import {confirmModal} from './comp/ConfirmModal.ts';
 const {appSubUrl} = window.config;
 
 function initRepoIssueLabelFilter(elDropdown: HTMLElement) {
-  const dropdown = initDropdown(elDropdown);
   const url = new URL(window.location.href);
   const showArchivedLabels = url.searchParams.get('archived_labels') === 'true';
   const queryLabels = url.searchParams.get('labels') || '';
@@ -33,7 +33,7 @@ function initRepoIssueLabelFilter(elDropdown: HTMLElement) {
     selectedLabelIds.add(String(Math.abs(parseInt(id)))); // "labels" contains negative ids, which are excluded
   }
 
-  const excludeLabel = (e: MouseEvent, item: Element) => {
+  const excludeLabel = (e: MouseEvent | KeyboardEvent, item: Element) => {
     e.preventDefault();
     e.stopPropagation();
     const labelId = item.getAttribute('data-label-id')!;
@@ -45,22 +45,30 @@ function initRepoIssueLabelFilter(elDropdown: HTMLElement) {
   };
 
   // alt(or option) + click to exclude label
-  queryElems(dropdown.popup, '.label-filter-query-item', (el) => {
+  queryElems(elDropdown, '.label-filter-query-item', (el) => {
     el.addEventListener('click', (e: MouseEvent) => {
       if (e.altKey) excludeLabel(e, el);
     });
   });
+  // alt(or option) + enter to exclude selected label
+  elDropdown.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.isComposing) return;
+    if (e.altKey && e.key === 'Enter') {
+      const selectedItem = elDropdown.querySelector('.label-filter-query-item.selected');
+      if (selectedItem) excludeLabel(e, selectedItem);
+    }
+  });
   // no "labels" query parameter means "all issues"
-  dropdown.popup.querySelector('.label-filter-query-default')!.classList.toggle('active', queryLabels === '');
+  elDropdown.querySelector('.label-filter-query-default')!.classList.toggle('selected', queryLabels === '');
   // "labels=0" query parameter means "issues without label"
-  dropdown.popup.querySelector('.label-filter-query-not-set')!.classList.toggle('active', queryLabels === '0');
+  elDropdown.querySelector('.label-filter-query-not-set')!.classList.toggle('selected', queryLabels === '0');
 
   // prepare to process "archived" labels
-  const elShowArchivedLabel = dropdown.popup.querySelector('.label-filter-archived-toggle');
+  const elShowArchivedLabel = elDropdown.querySelector('.label-filter-archived-toggle');
   if (!elShowArchivedLabel) return;
   const elShowArchivedInput = elShowArchivedLabel.querySelector<HTMLInputElement>('input')!;
   elShowArchivedInput.checked = showArchivedLabels;
-  const archivedLabels = dropdown.popup.querySelectorAll('.dropdown-item[data-is-archived]');
+  const archivedLabels = elDropdown.querySelectorAll('.item[data-is-archived]');
   // if no archived labels, hide the toggle and return
   if (!archivedLabels.length) {
     hideElem(elShowArchivedLabel);
@@ -84,7 +92,7 @@ function initRepoIssueLabelFilter(elDropdown: HTMLElement) {
 
 export function initRepoIssueFilterItemLabel() {
   // the "label-filter" is used in 2 templates: projects/view, issue/filter_list (issue list page including the milestone page)
-  queryElems(document, '.dropdown-container.label-filter', initRepoIssueLabelFilter);
+  queryElems(document, '.ui.dropdown.label-filter', initRepoIssueLabelFilter);
 }
 
 export function initRepoIssueCommentDelete() {
@@ -289,17 +297,13 @@ export function initRepoPullRequestReview() {
 export function initRepoIssueReferenceIssue() {
   const elDropdown = document.querySelector<HTMLElement>('.issue_reference_repository_search');
   if (!elDropdown) return;
-  const form = elDropdown.closest('form')!;
   const dropdown = initDropdown(elDropdown, {
-    async loadItems(query, signal) {
-      const response = await GET(`${appSubUrl}/repo/search?${new URLSearchParams({q: query, limit: '20'})}`, {signal});
-      const {data} = await response.json() as {data: Array<{repository: {full_name: string}}>};
-      return data.map(({repository}) => createElementFromAttrs('div', {class: 'dropdown-item', 'data-value': repository.full_name}, repository.full_name));
+    remote: {
+      url: (query) => `${appSubUrl}/repo/search?q=${encodeURIComponent(query)}&limit=20`,
+      items: (data: RepoSearchResponse) => data.data.map(({repository}) => createElementFromAttrs('div', {class: 'item', 'data-value': repository.full_name}, repository.full_name)),
     },
   });
-  dropdown.valueInput!.addEventListener('change', () => {
-    form.setAttribute('action', `${appSubUrl}/${dropdown.value}/issues/new`);
-  });
+  dropdown.input!.addEventListener('change', () => dropdown.input!.form!.setAttribute('action', `${appSubUrl}/${dropdown.input!.value}/issues/new`));
 
   // Reference issue
   addDelegatedEventListener(document, 'click', '.reference-issue', (el, e) => {
@@ -376,7 +380,7 @@ export function initRepoIssueTitleEdit() {
   const prTargetUpdateUrl = pullDescEditor?.getAttribute('data-target-update-url');
 
   pullDescEditor?.querySelector('#branch-select')?.addEventListener('click', (e: Event) => {
-    const el = (e.target as HTMLElement).closest<HTMLElement>('.dropdown-item[data-branch]');
+    const el = (e.target as HTMLElement).closest('.item[data-branch]');
     if (!el) return;
     if (!pullTargetBranch) throw new Error('pullTargetBranch not found');
     const textCompareBase = pullTargetBranch.getAttribute('data-text-compare-base')!;
@@ -384,7 +388,6 @@ export function initRepoIssueTitleEdit() {
     const branchNameNew = el.getAttribute('data-branch')!;
     pullTargetBranch.textContent = `${textCompareBase}: ${baseUserName}:${branchNameNew}`;
     pullTargetBranch.setAttribute('data-branch', branchNameNew);
-    closestDropdown(el)!.setActiveItem(el);
   });
 
   const editSaveButton = issueTitleEditor.querySelector('.ui.primary.button')!;

@@ -1,4 +1,4 @@
-import {GET, POST} from '../modules/fetch.ts';
+import {POST} from '../modules/fetch.ts';
 import {createElementFromHTML, queryElems, toggleElem} from '../utils/dom.ts';
 import {IssueSidebarComboList} from './repo-issue-sidebar-combolist.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
@@ -11,19 +11,29 @@ import type {Issue} from '../types.ts';
 const {appSubUrl} = window.config;
 
 function initRepoIssueBranchSelector(elSidebar: HTMLElement) {
-  const elSelectBranch = elSidebar.querySelector<HTMLElement>('.dropdown-container.select-branch');
+  // TODO: ISSUE-SIDEBAR-REF-SELECTOR: see "repo/issue/branch_selector_field.tmpl"
+  const elSelectBranch = elSidebar.querySelector('.ui.dropdown.select-branch.branch-selector-dropdown');
   if (!elSelectBranch) return;
-  const dropdown = initDropdown(elSelectBranch);
   const urlUpdateIssueRef = elSelectBranch.getAttribute('data-url-update-issueref');
-  if (!urlUpdateIssueRef) return;
-  dropdown.valueInput!.addEventListener('change', async () => {
-    try {
-      await POST(urlUpdateIssueRef, {data: new URLSearchParams({ref: dropdown.value})});
-      window.location.reload();
-    } catch (error) {
-      console.error(error);
+  queryElems(elSelectBranch, '.reference-list-menu .item:not(.no-select)', (el) => el.addEventListener('click', async function (e) {
+    e.preventDefault();
+    const selectedValue = this.getAttribute('data-id')!; // eg: "refs/heads/my-branch"
+    const selectedText = this.getAttribute('data-name'); // eg: "my-branch"
+    if (urlUpdateIssueRef) {
+      // for existing issue, send request to update issue ref, and reload page
+      try {
+        await POST(urlUpdateIssueRef, {data: new URLSearchParams({ref: selectedValue})});
+        window.location.reload();
+      } catch (error) {
+        console.error(error);
+      }
+    } else {
+      // for new issue, only update UI&form, do not send request/reload
+      const selectedHiddenSelector = this.getAttribute('data-id-selector')!;
+      document.querySelector<HTMLInputElement>(selectedHiddenSelector)!.value = selectedValue;
+      elSelectBranch.querySelector('.text-branch-name')!.textContent = selectedText;
     }
-  });
+  }));
 }
 
 function initRepoIssueDue(elSidebar: HTMLElement) {
@@ -47,16 +57,17 @@ export function initRepoIssueSidebarDependency(elSidebar: HTMLElement) {
   const issueSearchUrl = elDropdown.getAttribute('data-issue-cross-repo-search') === 'true' ?
     `${appSubUrl}/issues/search?priority_repo_id=${issuePageInfo.repoId}&type=${issuePageInfo.issueDependencySearchType}` :
     `${issuePageInfo.repoLink}/issues/search?type=${issuePageInfo.issueDependencySearchType}`;
+  const currIssueId = elDropdown.getAttribute('data-issue-id');
   initDropdown(elDropdown, {
-    async loadItems(query, signal) {
-      const response = await GET(`${issueSearchUrl}&q=${encodeURIComponent(query)}`, {signal});
-      const issues = await response.json() as Issue[];
-      return issues.filter((issue) => String(issue.id) !== elDropdown.getAttribute('data-issue-id')).map((issue) => createElementFromHTML(html`
-        <div class="dropdown-item" data-value="${issue.id}" data-text="${issue.repository.full_name}#${issue.number} ${issue.title}">
-          <div class="gt-ellipsis tw-w-full">#${issue.number} ${issue.title}</div>
+    remote: {
+      url: (query) => `${issueSearchUrl}&q=${encodeURIComponent(query)}`,
+      // Don't list current issue in the dependency list.
+      items: (issues: Issue[]) => issues.filter((issue) => String(issue.id) !== currIssueId).map((issue) => createElementFromHTML(html`
+        <div class="item" data-value="${issue.id}">
+          <div class="gt-ellipsis">#${issue.number} ${issue.title}</div>
           <div class="text small tw-break-anywhere">${issue.repository.full_name}</div>
         </div>
-      `));
+      `)),
     },
   });
 }

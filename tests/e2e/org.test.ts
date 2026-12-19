@@ -27,9 +27,10 @@ test('add team member search', async ({page, request}) => {
   ]);
 
   await page.goto(`/org/${orgName}/teams/${teamName}`);
-  const input = page.getByRole('combobox', {name: 'Search users…'});
+  const input = page.locator('#search-user-box input.prompt');
   await input.fill(userName.slice(-6));
-  await expect(page.getByRole('option', {name: userName})).toBeVisible();
+  const result = page.locator('#search-user-box .results .result').first();
+  await expect(result).toContainText(userName);
 });
 
 test('delete team via confirm modal', async ({page, request}) => {

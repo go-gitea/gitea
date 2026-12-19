@@ -1,12 +1,12 @@
 import {GET, POST} from '../modules/fetch.ts';
 import {showGlobalErrorMessage} from '../modules/errors.ts';
 import {initDropdown} from '../modules/dropdown.ts';
-import {initTabSwitcher} from '../modules/tab.ts';
+import {initTabSwitcher} from '../modules/fomantic/tab.ts';
 import {addDelegatedEventListener, createElementFromHTML} from '../utils/dom.ts';
+import {html, htmlRaw} from '../utils/html.ts';
 import {registerGlobalInitFunc, registerGlobalSelectorFunc} from '../modules/observer.ts';
 import {initAvatarUploader} from './comp/Cropper.ts';
 import {initCompSearchRepoBox} from './comp/SearchRepoBox.ts';
-import {initCompSearchUserBox} from './comp/SearchUserBox.ts';
 import {initRepoSwitcher} from './repo-switcher.ts';
 import {initRunnerGroupForm} from './comp/RunnerGroupForm.ts';
 import {initScopedWorkflowRequired} from './comp/ScopedWorkflows.ts';
@@ -26,8 +26,11 @@ function initHeadNavbarContentToggle() {
 }
 
 function initFooterLanguageMenu() {
-  addDelegatedEventListener(document, 'click', '.footer-language-menu .dropdown-item', async (el) => {
-    await GET(el.getAttribute('data-url')!);
+  document.querySelector('.ui.dropdown .menu.language-menu')?.addEventListener('click', async (e) => {
+    const item = (e.target as HTMLElement).closest('.item');
+    if (!item) return;
+    e.preventDefault();
+    await GET(item.getAttribute('data-url')!);
     window.location.reload();
   });
 }
@@ -35,21 +38,15 @@ function initFooterLanguageMenu() {
 function initFooterThemeSelector() {
   const elDropdown = document.querySelector<HTMLElement>('#footer-theme-selector');
   if (!elDropdown) return; // some pages don't have footer, for example: 500.tmpl
-  const dropdown = initDropdown(elDropdown, {
-    async loadItems(_query, signal) {
-      const resp = await GET(`${appSubUrl}/-/web-theme/list`, {signal});
-      const {results} = await resp.json() as {results: Array<{name: string, value: string, active: boolean}>};
-      return results.map(({name, value, active}) => {
-        const item = createElementFromHTML(name);
-        item.classList.add('dropdown-item');
-        item.classList.toggle('active', active);
-        item.setAttribute('data-value', value);
-        return item;
-      });
+  initDropdown(elDropdown, {
+    remote: {
+      url: () => `${appSubUrl}/-/web-theme/list`,
+      items: (data: {results: Array<{name: string, value: string, class: string}>}) => data.results.map((theme) => createElementFromHTML(html`<div class="${theme.class}" data-value="${theme.value}">${htmlRaw(theme.name)}</div>`)),
     },
   });
-  addDelegatedEventListener(dropdown.popup, 'click', '.dropdown-item', async (el) => {
-    await POST(`${appSubUrl}/-/web-theme/apply?theme=${encodeURIComponent(el.getAttribute('data-value')!)}`);
+  addDelegatedEventListener(elDropdown, 'click', '.menu > .item', async (el) => {
+    const themeName = el.getAttribute('data-value')!;
+    await POST(`${appSubUrl}/-/web-theme/apply?theme=${encodeURIComponent(themeName)}`);
     window.location.reload();
   });
 }
@@ -61,14 +58,14 @@ export function initCommmPageComponents() {
 }
 
 export function initGlobalDropdown() {
-  registerGlobalSelectorFunc('.dropdown-container', (el: HTMLElement) => initDropdown(el));
+  // do not init "custom" dropdowns, "custom" dropdowns are managed by their own code.
+  registerGlobalSelectorFunc<HTMLElement>('.ui.dropdown:not(.custom)', (el) => initDropdown(el));
 }
 
 export function initGlobalComponent() {
   registerGlobalInitFunc('initTabSwitcher', initTabSwitcher);
   registerGlobalInitFunc('initAvatarUploader', initAvatarUploader);
   registerGlobalInitFunc('initSearchRepoBox', initCompSearchRepoBox);
-  registerGlobalInitFunc('initSearchUserBox', initCompSearchUserBox);
   registerGlobalInitFunc('initRepoSwitcher', initRepoSwitcher);
   registerGlobalInitFunc('initRunnerGroupForm', initRunnerGroupForm);
   registerGlobalInitFunc('initScopedWorkflowRequired', initScopedWorkflowRequired);

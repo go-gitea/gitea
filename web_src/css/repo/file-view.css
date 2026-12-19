@@ -52,23 +52,16 @@
   color: var(--color-text-dark);
 }
 
-.file-view > .code-line-menu {
-  display: none;
-}
-
-.code-line-menu {
+.file-view.code-view .ui.button.code-line-button {
+  border: 1px solid var(--color-secondary);
+  padding: 1px 4px;
+  margin: 0;
+  min-height: 0;
   position: absolute;
-  top: 0;
   left: 6px;
 }
 
-.code-line-menu > .dropdown-trigger {
-  background: var(--color-button);
-  border: 1px solid var(--color-secondary);
-  padding: 1px 4px;
-}
-
-.code-line-menu > .dropdown-trigger:hover {
+.file-view.code-view .ui.button.code-line-button:hover {
   background: var(--color-secondary);
 }
 

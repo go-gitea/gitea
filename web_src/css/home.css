@@ -73,10 +73,27 @@
   padding-left: 1em;
 }
 
-.theme-menu-item {
+/* the theme item is also used for the menu's "default text" display */
+.page-footer .ui.dropdown .theme-menu-item {
   display: flex;
   align-items: center;
   gap: 0.5em;
+}
+
+/* the inner "theme-menu-item" carries the tooltip, so it gets the padding instead of the "item" */
+.page-footer .menu.theme-menu > .item {
+  padding: 0 !important;
+}
+
+.page-footer .menu.theme-menu > .item > .theme-menu-item {
+  padding: 11px 16px;
+}
+
+.page-footer .ui.dropdown .menu.language-menu,
+.page-footer .ui.dropdown .menu.theme-menu {
+  max-height: min(500px, calc(100vh - 60px));
+  overflow-y: auto;
+  margin-bottom: 10px;
 }
 
 @media (max-width: 880px) {

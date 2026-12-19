@@ -1,7 +1,7 @@
 import {POST} from '../modules/fetch.ts';
 import {hideToastsAll, showErrorToast} from '../modules/toast.ts';
 import {getComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
-import {hideElem} from '../utils/dom.ts';
+import {createElementFromAttrs, hideElem} from '../utils/dom.ts';
 import {initDropdown} from '../modules/dropdown.ts';
 import {hideModal, showModal} from '../modules/modal.ts';
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
@@ -15,16 +15,20 @@ export function initRepoReleaseNew() {
     hideElem(`#attachment-${id}`);
   });
   registerGlobalInitFunc('initReleaseEditForm', (elForm: HTMLFormElement) => {
-    const existingTags = Array.from(document.querySelectorAll('#generate-release-notes-modal .dropdown-item'), (el) => el.getAttribute('data-value')!);
-    initTagNameEditor(elForm, existingTags);
-    initGenerateReleaseNotes(elForm, existingTags);
+    initTagNameEditor(elForm);
+    initGenerateReleaseNotes(elForm);
   });
 }
 
-function initTagNameEditor(elForm: HTMLFormElement, existingTags: string[]) {
+function getReleaseFormExistingTags(elForm: HTMLFormElement): Array<string> {
+  return JSON.parse(elForm.getAttribute('data-existing-tags')!);
+}
+
+function initTagNameEditor(elForm: HTMLFormElement) {
   const tagNameInput = elForm.querySelector<HTMLInputElement>('input[type=text][name=tag_name]');
   if (!tagNameInput) return; // only init if tag name input exists (the tag name is editable)
 
+  const existingTags = getReleaseFormExistingTags(elForm);
   const defaultTagHelperText = elForm.getAttribute('data-tag-helper');
   const newTagHelperText = elForm.getAttribute('data-tag-helper-new');
   const existingTagHelperText = elForm.getAttribute('data-tag-helper-existing');
@@ -71,16 +75,16 @@ export function guessPreviousReleaseTag(tagName: string, existingTags: Array<str
   return guessedPreviousTag;
 }
 
-function initGenerateReleaseNotes(elForm: HTMLFormElement, existingTags: string[]) {
+function initGenerateReleaseNotes(elForm: HTMLFormElement) {
   const buttonShowModal = elForm.querySelector<HTMLButtonElement>('.button.generate-release-notes')!;
   const tagNameInput = elForm.querySelector<HTMLInputElement>('input[name=tag_name]')!;
-  const targetInput = elForm.querySelector<HTMLInputElement | HTMLSelectElement>('[name=tag_target]')!;
+  const targetInput = elForm.querySelector<HTMLInputElement>('input[name=tag_target]')!;
 
   const textMissingTag = buttonShowModal.getAttribute('data-text-missing-tag')!;
   const generateUrl = buttonShowModal.getAttribute('data-generate-url')!;
 
   const elModal = document.querySelector<HTMLDialogElement>('#generate-release-notes-modal')!;
-  const previousTagDropdown = initDropdown(elModal.querySelector<HTMLElement>('.dropdown-container')!);
+  const previousTagDropdown = initDropdown(elModal.querySelector('.ui.dropdown')!);
 
   const doSubmit = async (tagName: string) => {
     const comboEditor = getComboMarkdownEditor(elForm.querySelector<HTMLElement>('.combo-markdown-editor'))!;
@@ -88,7 +92,7 @@ function initGenerateReleaseNotes(elForm: HTMLFormElement, existingTags: string[
     const form = new URLSearchParams();
     form.set('tag_name', tagName);
     form.set('tag_target', targetInput.value);
-    form.set('previous_tag', previousTagDropdown.value);
+    form.set('previous_tag', previousTagDropdown.input!.value);
 
     elModal.classList.add('loading', 'disabled');
     try {
@@ -122,8 +126,9 @@ function initGenerateReleaseNotes(elForm: HTMLFormElement, existingTags: string[
       return;
     }
 
-    const guessedTag = guessPreviousReleaseTag(tagName, existingTags);
-    if (guessedTag) previousTagDropdown.setValue(guessedTag);
+    const existingTags = getReleaseFormExistingTags(elForm);
+    previousTagDropdown.setItems(existingTags.map((tagName) => createElementFromAttrs('div', {class: 'item', 'data-value': tagName}, tagName)));
+    previousTagDropdown.setValue(guessPreviousReleaseTag(tagName, existingTags));
 
     showModal(elModal, {
       onApprove: () => {

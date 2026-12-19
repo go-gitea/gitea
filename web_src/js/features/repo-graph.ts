@@ -54,9 +54,9 @@ export function initRepoGraphGit() {
     dropdownSelected.unshift('...flow-hide-pr-refs');
   }
 
-  const dropdown = initDropdown(document.querySelector<HTMLElement>('#flow-select-refs-dropdown')!);
-  dropdown.setValue(dropdownSelected.join(dropdown.delimiter));
-  dropdown.valueInput!.addEventListener('change', () => {
+  const dropdown = initDropdown(document.querySelector('#flow-select-refs-dropdown')!);
+  dropdown.setValue(dropdownSelected.join(','));
+  dropdown.input!.addEventListener('change', () => {
     params.delete('branch');
     params.delete('hide-pr-refs');
     for (const value of dropdown.values()) {

@@ -185,14 +185,12 @@ onBeforeUnmount(() => {
               <button class="ui basic small compact button link-action" :data-url="`${run.link}/rerun-failed`">
                 {{ locale.rerun_failed }}
               </button>
-              <div class="dropdown-container" data-placement="bottom-end">
-                <button type="button" class="dropdown-trigger ui basic small compact icon button" :aria-label="locale.rerun">
-                  <SvgIcon name="octicon-triangle-down" :size="14"/>
-                </button>
-                <div class="dropdown-popup">
-                  <button type="button" class="dropdown-item link-action" :data-url="`${run.link}/rerun`">
+              <div class="ui basic small compact dropdown icon button">
+                <SvgIcon name="octicon-triangle-down" :size="14"/>
+                <div class="menu">
+                  <div class="item link-action" :data-url="`${run.link}/rerun`">
                     {{ locale.rerun_all }}
-                  </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -200,18 +198,18 @@ onBeforeUnmount(() => {
               {{ locale.rerun_all }}
             </button>
           </template>
-          <div v-if="run.attempts.length > 1" class="dropdown-container">
-            <button type="button" class="dropdown-trigger ui basic small compact button">
+          <div v-if="run.attempts.length > 1" class="ui dropdown basic small compact button">
+            <div class="flex-text-inline">
               <SvgIcon name="octicon-history" :size="14"/>
               <span>{{ formatCurrentAttemptTitle(run.attempts.find((attempt) => attempt.current)!) }}</span>
-              <SvgIcon name="octicon-triangle-down" :size="14"/>
-            </button>
-            <div class="dropdown-popup">
+            </div>
+            <SvgIcon name="octicon-triangle-down" :size="14" class="dropdown icon"/>
+            <div class="menu">
               <a
                 v-for="attempt in run.attempts"
                 :key="attempt.attempt"
-                class="dropdown-item tw-flex tw-flex-col tw-items-start tw-gap-2"
-                :class="{active: attempt.current}"
+                class="item tw-flex tw-flex-col tw-gap-2"
+                :class="attempt.current ? 'selected' : ''"
                 :href="attempt.link"
               >
                 <div class="flex-text-block">

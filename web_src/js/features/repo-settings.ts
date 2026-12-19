@@ -1,47 +1,45 @@
 import {createCodeEditor} from '../modules/codeeditor/main.ts';
-import {
-  addDelegatedEventListener, createElementFromAttrs, onInputDebounce, queryElems, toggleElem,
-} from '../utils/dom.ts';
+import {addDelegatedEventListener, onInputDebounce, queryElems, toggleElem} from '../utils/dom.ts';
 import {POST} from '../modules/fetch.ts';
 import {initRepoSettingsBranchesDrag} from './repo-settings-branches.ts';
 import {initDropdown} from '../modules/dropdown.ts';
+import {attachSearchBox} from '../modules/search.ts';
 import {globMatch} from '../utils/glob.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
-import {fetchSearchResults} from './comp/SearchUserBox.ts';
+
+const {appSubUrl} = window.config;
 
 function initRepoSettingsCollaboration() {
-  for (const dropdownEl of queryElems(document, '.page-content.repository .dropdown-container.access-mode')) {
-    const dropdown = initDropdown(dropdownEl);
-    const textEl = dropdown.trigger.querySelector('.dropdown-text')!;
-    addDelegatedEventListener(dropdown.popup, 'click', '.dropdown-item', async (item) => {
-      if (dropdown.trigger.classList.contains('is-loading')) return;
-      dropdown.trigger.classList.add('is-loading', 'loading-icon-2px');
+  // Change collaborator access mode
+  for (const dropdownEl of queryElems(document, '.page-content.repository .ui.dropdown.access-mode')) {
+    const textEl = dropdownEl.querySelector(':scope > .text')!;
+    initDropdown(dropdownEl);
+    addDelegatedEventListener(dropdownEl, 'click', '.menu > .item', async (item) => {
+      dropdownEl.classList.add('is-loading', 'loading-icon-2px');
       let respOk = false;
       try {
         const uid = dropdownEl.getAttribute('data-uid')!;
-        const value = item.getAttribute('data-value')!;
-        const resp = await POST(dropdownEl.getAttribute('data-url')!, {data: new URLSearchParams({uid, mode: value})});
+        const resp = await POST(dropdownEl.getAttribute('data-url')!, {data: new URLSearchParams({uid, 'mode': item.getAttribute('data-value')!})});
         respOk = resp.ok;
-        if (respOk) dropdown.setActiveItem(item);
       } finally {
-        dropdown.trigger.classList.remove('is-loading', 'loading-icon-2px');
-        if (!respOk) textEl.textContent = '(error)';
+        dropdownEl.classList.remove('is-loading');
+        textEl.textContent = respOk ? item.textContent : '(error)'; // prevent from misleading users when error occurs
       }
     });
   }
 }
 
-type TeamSearchResult = {name: string; permission: string};
+type TeamSearchResponse = {data: Array<{name: string; permission: string}>};
 
-function initRepoSettingsSearchTeamBox(box: HTMLElement) {
-  const orgName = box.getAttribute('data-org-name')!;
-  initDropdown(box, {
-    async loadItems(query, signal) {
-      const data = await fetchSearchResults<TeamSearchResult>(`/org/${orgName}/teams/-/search`, {q: query}, signal);
-      return data?.map(({name, permission}) => createElementFromAttrs('div', {class: 'dropdown-item', 'data-value': name},
-        name, createElementFromAttrs('span', {class: 'dropdown-item-detail'}, `${permission} access`))) ?? []; // TODO: translate this string
-    },
-  });
+function initRepoSettingsSearchTeamBox() {
+  const box = document.querySelector<HTMLElement>('#search-team-box');
+  if (!box) return;
+
+  const url = `${appSubUrl}/org/${box.getAttribute('data-org-name')}/teams/-/search?q={query}`;
+  attachSearchBox(box, url, (response: TeamSearchResponse) => response.data.map((item) => ({
+    title: item.name,
+    description: `${item.permission} access`, // TODO: translate this string
+  })));
 }
 
 function initRepoSettingsGitHook(form: HTMLFormElement) {
@@ -122,10 +120,10 @@ function initRepoSettingsOptions() {
 
 export function initRepoSettings() {
   registerGlobalInitFunc('initRepoSettingsGitHook', initRepoSettingsGitHook);
-  registerGlobalInitFunc('initRepoSettingsSearchTeamBox', initRepoSettingsSearchTeamBox);
   if (!document.querySelector('.page-content.repository.settings')) return;
   initRepoSettingsOptions();
   initRepoSettingsBranches();
   initRepoSettingsCollaboration();
+  initRepoSettingsSearchTeamBox();
   initRepoSettingsBranchesDrag();
 }

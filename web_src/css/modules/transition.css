@@ -1,0 +1,6 @@
+/* dropdown menu visibility */
+
+.ui.dropdown > .menu.transition.visible {
+  display: block;
+  visibility: visible;
+}

@@ -16,8 +16,7 @@ export function initAdminUserListSearchForm(): void {
     }
   }
 
-  const radios = form.querySelectorAll<HTMLInputElement>('input[type=radio]');
-  for (const radio of radios) {
+  for (const radio of form.querySelectorAll<HTMLInputElement>('input[type=radio]')) {
     radio.addEventListener('click', () => {
       form.submit();
     });
@@ -27,7 +26,7 @@ export function initAdminUserListSearchForm(): void {
   for (const button of resetButtons) {
     button.addEventListener('click', (e) => {
       e.preventDefault();
-      for (const input of radios) {
+      for (const input of form.querySelectorAll<HTMLInputElement>('input[type=radio]')) {
         if (input.name.startsWith('status_filter[')) {
           input.checked = false;
         }
