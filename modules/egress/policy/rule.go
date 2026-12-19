@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -35,37 +36,13 @@ func NewRule(spec RuleSpec) (Rule, error) {
 	rule := Rule{
 		Name: spec.Name,
 	}
-	for _, domain := range spec.Domains {
-		domain = canonicalName(domain)
-		if domain == "*" {
-			return Rule{}, errors.New("catch all domain is not allowed")
+	for _, pattern := range spec.Domains {
+		domain, err := parseDomainPattern(pattern)
+		if err != nil {
+			return Rule{}, err
 		}
 		if domain == "" {
-			continue
-		}
-		// a host name never contains these: they mark an address or a port spec in the wrong key, or a dead pattern
-		if strings.ContainsAny(domain, ":/") {
-			return Rule{}, fmt.Errorf("domain %q contains '/' or ':', addresses and ports belong in CIDRS/PORTS", domain)
-		}
-		if strings.HasPrefix(domain, ".") {
-			return Rule{}, fmt.Errorf("domain %q: a leading dot is legacy list syntax and would never match, use a \"*.\" or \"**.\" prefix", domain)
-		}
-		if strings.Contains(domain, "..") {
-			return Rule{}, fmt.Errorf("domain %q has an empty label, which can never match a resolved host name", domain)
-		}
-		if strings.Contains(domain, "*") {
-			// the only legal wildcards are the "*." and "**." prefixes; a "*"
-			// anywhere else can never match a resolved host name
-			rest, ok := strings.CutPrefix(domain, "**.")
-			if !ok {
-				rest, ok = strings.CutPrefix(domain, "*.")
-			}
-			if !ok || strings.Contains(rest, "*") {
-				return Rule{}, fmt.Errorf("domain %q: a wildcard is only allowed as a \"*.\" or \"**.\" prefix", domain)
-			}
-		}
-		if !validDomainChars(domain) {
-			return Rule{}, fmt.Errorf("domain %q: glob metacharacters, spaces and non-ASCII runes can never match a resolved host name, use punycode for IDN names", domain)
+			continue // blank entries from trailing commas
 		}
 		rule.Domains = append(rule.Domains, domain)
 	}
@@ -108,6 +85,45 @@ func NewRule(spec RuleSpec) (Rule, error) {
 		return Rule{}, errors.New("rule contains no actionable rules")
 	}
 	return rule, nil
+}
+
+// parseDomainPattern canonicalizes and validates one DOMAINS entry. A blank
+// entry (from a trailing comma) yields "" and no error; anything that can
+// never match a resolved host name is rejected instead of silently never
+// matching.
+func parseDomainPattern(pattern string) (string, error) {
+	domain := canonicalName(pattern)
+	if domain == "" {
+		return "", nil
+	}
+	if domain == "*" {
+		return "", errors.New("catch all domain is not allowed")
+	}
+	// a host name never contains these: they mark an address or a port spec in the wrong key, or a dead pattern
+	if strings.ContainsAny(domain, ":/") {
+		return "", fmt.Errorf("domain %q contains '/' or ':', addresses and ports belong in CIDRS/PORTS", domain)
+	}
+	if strings.HasPrefix(domain, ".") {
+		return "", fmt.Errorf("domain %q: a leading dot is legacy list syntax and would never match, use a \"*.\" or \"**.\" prefix", domain)
+	}
+	if strings.Contains(domain, "..") {
+		return "", fmt.Errorf("domain %q has an empty label, which can never match a resolved host name", domain)
+	}
+	if strings.Contains(domain, "*") {
+		// the only legal wildcards are the "*." and "**." prefixes; a "*"
+		// anywhere else can never match a resolved host name
+		rest, ok := strings.CutPrefix(domain, "**.")
+		if !ok {
+			rest, ok = strings.CutPrefix(domain, "*.")
+		}
+		if !ok || strings.Contains(rest, "*") {
+			return "", fmt.Errorf("domain %q: a wildcard is only allowed as a \"*.\" or \"**.\" prefix", domain)
+		}
+	}
+	if !validDomainChars(domain) {
+		return "", fmt.Errorf("domain %q: glob metacharacters, spaces and non-ASCII runes can never match a resolved host name, use punycode for IDN names", domain)
+	}
+	return domain, nil
 }
 
 // Miss sentinels: each leaf wraps errMiss, so errors.Is answers both "is it a
@@ -263,6 +279,64 @@ func parseCIDROrAlias(cidrOrAlias string) ([]netip.Prefix, error) {
 // pattern: lowercase, no surrounding spaces, no trailing dots
 func canonicalName(s string) string {
 	return strings.ToLower(strings.TrimRight(strings.TrimSpace(s), "."))
+}
+
+type PortRange struct {
+	start uint16
+	end   uint16
+}
+
+func (p PortRange) String() string {
+	switch {
+	case p.start == 0 && p.end == 65535:
+		return "*"
+	case p.start == p.end:
+		return strconv.Itoa(int(p.start))
+	default:
+		return fmt.Sprintf("%d-%d", p.start, p.end)
+	}
+}
+
+func (p PortRange) Contains(port uint16) bool {
+	return port >= p.start && port <= p.end
+}
+
+// parsePortItem parses "p" or "lo-hi" with 1 <= lo <= hi <= 65535. The parts
+// are trimmed, so a bracketed set may be spaced ("[80 | 443]").
+func parsePortItem(item string) (PortRange, error) {
+	lo, hi, isRange := strings.Cut(item, "-")
+	start, err := parsePort(strings.TrimSpace(lo))
+	if err != nil {
+		return PortRange{}, err
+	}
+	end := start
+	if isRange {
+		end, err = parsePort(strings.TrimSpace(hi))
+		if err != nil {
+			return PortRange{}, err
+		}
+	}
+	if start > end {
+		return PortRange{}, fmt.Errorf("reversed port range %q", item)
+	}
+	return PortRange{start: start, end: end}, nil
+}
+
+func parsePort(s string) (uint16, error) {
+	p, err := strconv.ParseUint(s, 10, 16)
+	if err != nil || p == 0 {
+		return 0, fmt.Errorf("invalid port %q", s)
+	}
+	return uint16(p), nil
+}
+
+// DefaultPorts returns the ports a portless rule covers: every port for deny
+// rules and lax-mode allow rules, the web ports 80/443 for strict-mode allow rules
+func DefaultPorts(mode Mode, isDeny bool) []PortRange {
+	if isDeny || mode == Lax {
+		return []PortRange{{start: 0, end: 65535}}
+	}
+	return []PortRange{{start: 80, end: 80}, {start: 443, end: 443}}
 }
 
 // ParsePortRange parses one port item: "*", a port, or a "lo-hi" range
