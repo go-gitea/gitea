@@ -809,7 +809,6 @@
   "repo.mirror_sync_on_commit": "Синхронізувати, коли надсилаються коміти",
   "repo.mirror_address": "Клонувати з URL-адреси",
   "repo.mirror_address_desc": "Введіть необхідні облікові дані в розділі Авторизація.",
-  "repo.mirror_address_protocol_invalid": "URL-адреса недійсна. Допустимі лише адреси http(s):// або git://.",
   "repo.mirror_lfs": "Сховище великих файлів (LFS)",
   "repo.mirror_lfs_desc": "Активувати дзеркалювання даних LFS.",
   "repo.mirror_lfs_endpoint": "Кінцева точка LFS",

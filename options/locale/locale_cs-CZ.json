@@ -796,7 +796,6 @@
   "repo.mirror_sync_on_commit": "Synchronizovat při nahrávání revizí",
   "repo.mirror_address": "Klonovat z URL",
   "repo.mirror_address_desc": "Zadejte požadované přístupové údaje do sekce Ověření.",
-  "repo.mirror_address_protocol_invalid": "Zadaná URL je neplatná. Mohou být zrcadleny pouze umístění http(s):// nebo git://.",
   "repo.mirror_lfs": "Úložiště velkých souborů (LFS)",
   "repo.mirror_lfs_desc": "Aktivovat zrcadlení dat LFS.",
   "repo.mirror_lfs_endpoint": "Koncový bod LFS",

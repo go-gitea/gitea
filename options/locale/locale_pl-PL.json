@@ -965,7 +965,6 @@
   "repo.mirror_address": "Sklonuj z adresu URL",
   "repo.mirror_address_desc": "Wpisz wymagane dane uwierzytelnienia w sekcji Autoryzacja.",
   "repo.mirror_address_url_invalid": "Podany adres URL jest nieprawidłowy. Upewnij się, że wszystkie elementy adresu URL zostały poprawnie zakodowane.",
-  "repo.mirror_address_protocol_invalid": "Podany adres URL jest nieprawidłowy. Kopie lustrzane można utworzyć tylko z lokalizacji http(s):// lub git://.",
   "repo.mirror_lfs": "Duże przechowywanie plików (LFS)",
   "repo.mirror_lfs_desc": "Aktywuj kopie lustrzane danych LFS.",
   "repo.mirror_lfs_endpoint": "Punkt końcowy LFS",

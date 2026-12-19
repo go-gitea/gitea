@@ -14,11 +14,13 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
+	repo_service "gitea.dev/services/repository"
 )
 
 const (
@@ -394,4 +396,20 @@ func loadKeysData(ctx *context.Context) {
 
 	ctx.Data["VerifyingID"] = ctx.FormString("verify_gpg")
 	ctx.Data["VerifyingFingerprint"] = ctx.FormString("verify_ssh")
+
+	managedKeypair, err := user_model.GetSSHKeypairByOwner(ctx, ctx.Doer.ID)
+	if err != nil && !errors.Is(err, util.ErrNotExist) {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["ManagedSSHKey"] = managedKeypair
+}
+
+func RegenerateSSHKeypair(ctx *context.Context) {
+	if _, err := repo_service.RegenerateManagedSSHKey(ctx, ctx.Doer); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("settings.managed_ssh_generated"))
+	ctx.JSONRedirect(setting.AppSubURL + "/user/settings/keys")
 }
