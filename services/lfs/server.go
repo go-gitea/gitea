@@ -522,6 +522,10 @@ func writeStatusMessage(ctx *context.Context, status int, message string) {
 // authenticate uses the authorization string to determine whether
 // to proceed. This server assumes an HTTP Basic auth format.
 func authenticate(ctx *context.Context, repository *repo_model.Repository, authorization string, requireSigned bool, accessMode perm_model.AccessMode) bool {
+	if !ctx.CodespaceTokenAllowsRepository(repository, unit.TypeCode, accessMode) {
+		return false
+	}
+
 	// it works for both anonymous request and signed-in user, then perm.CanAccess will do the permission check
 	perm, err := access_model.GetDoerRepoPermission(ctx, repository, ctx.Doer)
 	if err != nil {

@@ -4,7 +4,8 @@
 package feed
 
 import (
-	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/perm"
+	"gitea.dev/models/unit"
 	"gitea.dev/services/context"
 )
 
@@ -12,8 +13,7 @@ import (
 // feed serves private repository content, mirroring checkDownloadTokenScope for
 // downloads. Returns false (and writes the response) when the token is denied.
 func checkRepoFeedTokenScope(ctx *context.Context) bool {
-	context.CheckRepoScopedToken(ctx, auth_model.Read)
-	return !ctx.Written()
+	return ctx.CheckRepoTokenAccess(ctx.Repo.Repository, unit.TypeCode, perm.AccessModeRead)
 }
 
 // RenderBranchFeed render format for branch or file

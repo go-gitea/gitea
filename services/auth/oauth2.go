@@ -19,6 +19,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/actions"
+	codespace_service "gitea.dev/services/codespace"
 	"gitea.dev/services/oauth2_provider"
 )
 
@@ -85,10 +86,10 @@ func parseToken(req *http.Request) (string, bool) {
 		// only parse the legacy query parameters if the query parameters contain "token=" (also includes "access_token=")
 		queryParams := req.URL.Query()
 		if !setting.DisableQueryAuthToken {
-			if token := queryParams.Get("token"); token != "" {
+			if token := queryParams.Get("token"); token != "" && !codespace_service.IsGiteaTokenCandidate(token) {
 				return token, true
 			}
-			if token := queryParams.Get("access_token"); token != "" {
+			if token := queryParams.Get("access_token"); token != "" && !codespace_service.IsGiteaTokenCandidate(token) {
 				return token, true
 			}
 		} else if queryParams.Get("token") != "" || queryParams.Get("access_token") != "" {

@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 
+	"gitea.dev/models/perm"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
@@ -43,6 +45,60 @@ type APIContext struct {
 	Repo    *Repository
 	Org     *APIOrganization
 	Package *Package
+
+	codespacePublicReadRepoID int64 // this repository uses anonymous public-read permissions while retaining the authenticated actor
+}
+
+// CodespaceTokenCanAccessRepo reports whether the Codespace Token is allowed to access the repository.
+// Codespace Tokens use their binding for authenticated repo operations, while public read
+// requests still follow Gitea's public visibility rules.
+func (ctx *APIContext) CodespaceTokenCanAccessRepo(repo *repo_model.Repository) bool {
+	if repo != nil && repo.ID > 0 && ctx.codespacePublicReadRepoID == repo.ID {
+		return true
+	}
+	if snapshot, ok := codespaceTokenSnapshotFromData(ctx.GetData()); ok {
+		return repo != nil && snapshot.CodespaceTokenAllowsAnyRepository(repo.ID)
+	}
+	return true
+}
+
+// HasCodespaceToken reports whether the request authenticated with a Codespace token.
+func (ctx *APIContext) HasCodespaceToken() bool {
+	_, ok := codespaceTokenSnapshotFromData(ctx.GetData())
+	return ok
+}
+
+// CodespaceTokenAllowsRepository checks the grant for the current repository and unit.
+func (ctx *APIContext) CodespaceTokenAllowsRepository(unitType unit.Type, mode perm.AccessMode) bool {
+	if ctx.Repo == nil || ctx.Repo.Repository == nil {
+		return !ctx.HasCodespaceToken()
+	}
+	return ctx.CodespaceTokenAllowsRepositoryID(ctx.Repo.Repository.ID, unitType, mode)
+}
+
+// CodespaceTokenAllowsRepositoryID reports whether the current Codespace Token grants a unit permission for a repository ID.
+func (ctx *APIContext) CodespaceTokenAllowsRepositoryID(repoID int64, unitType unit.Type, mode perm.AccessMode) bool {
+	if repoID > 0 && ctx.codespacePublicReadRepoID == repoID {
+		return mode == perm.AccessModeRead
+	}
+	snapshot, ok := codespaceTokenSnapshotFromData(ctx.GetData())
+	return !ok || snapshot.CodespaceTokenAllowsRepository(repoID, unitType, mode)
+}
+
+// UsePublicPermissionForCodespaceRead selects anonymous repository permissions for an ungranted public read.
+func (ctx *APIContext) UsePublicPermissionForCodespaceRead(repo *repo_model.Repository) bool {
+	snapshot, ok := codespaceTokenSnapshotFromData(ctx.GetData())
+	if !ok || repo == nil || snapshot.CodespaceTokenAllowsAnyRepository(repo.ID) || ctx.Req == nil {
+		return false
+	}
+	if ctx.Req.Method != http.MethodGet && ctx.Req.Method != http.MethodHead {
+		return false
+	}
+	if !isPublicRepository(ctx, repo) {
+		return false
+	}
+	ctx.codespacePublicReadRepoID = repo.ID
+	return true
 }
 
 func init() {

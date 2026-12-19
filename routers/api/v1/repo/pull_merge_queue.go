@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	git_model "gitea.dev/models/git"
+	"gitea.dev/models/perm"
 	pull_model "gitea.dev/models/pull"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
@@ -99,6 +100,13 @@ func AddPullRequestToMergeQueue(ctx *context.APIContext) {
 	form := web.GetForm[*api.AddToMergeQueueOption](ctx)
 	pr := getPullRequestToMerge(ctx)
 	if pr == nil {
+		return
+	}
+	if err := pr.LoadHeadRepo(ctx); err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	if _, ok := requireCodespacePullHeadPermission(ctx, ctx.Repo.Repository, pr.HeadRepo, perm.AccessModeRead); !ok {
 		return
 	}
 	if form.Jump && !ctx.Repo.Permission.IsAdmin() {

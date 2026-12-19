@@ -4,13 +4,33 @@
 package context
 
 import (
+	"context"
 	"net/http"
 	"slices"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/perm"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	module_auth "gitea.dev/modules/auth"
+	"gitea.dev/modules/reqctx"
 )
+
+// isPublicRepository applies anonymous visibility to ungranted Codespace reads.
+func isPublicRepository(ctx context.Context, repo *repo_model.Repository) bool {
+	return repo != nil && !repo.IsPrivate && repo.LoadOwner(ctx) == nil && repo.Owner != nil && repo.Owner.Visibility.IsPublic()
+}
+
+type codespaceTokenRepoSnapshot interface {
+	CodespaceTokenAllowsAnyRepository(repoID int64) bool
+	CodespaceTokenAllowsRepository(repoID int64, unitType unit.Type, mode perm.AccessMode) bool
+}
+
+func codespaceTokenSnapshotFromData(data reqctx.ContextData) (codespaceTokenRepoSnapshot, bool) {
+	snapshot, ok := data[module_auth.CodespaceTokenAuthDataKey].(codespaceTokenRepoSnapshot)
+	return snapshot, ok
+}
 
 // CheckTokenScopes checks whether the authenticated API token contains any of the given scopes.
 func CheckTokenScopes(ctx *Context, scopes ...auth_model.AccessTokenScope) {
@@ -78,4 +98,26 @@ func RequireUnitReader(unitTypes ...unit.Type) func(ctx *Context) {
 // CheckRepoScopedToken checks whether the authenticated API token has repo scope.
 func CheckRepoScopedToken(ctx *Context, level auth_model.AccessTokenScopeLevel) {
 	CheckTokenScopes(ctx, auth_model.GetRequiredScopes(level, auth_model.AccessTokenScopeCategoryRepository)...)
+}
+
+// CodespaceTokenAllowsRepository checks the grant for a resolved repository and unit.
+func (ctx *Context) CodespaceTokenAllowsRepository(repo *repo_model.Repository, unitType unit.Type, mode perm.AccessMode) bool {
+	snapshot, ok := codespaceTokenSnapshotFromData(ctx.Data)
+	if !ok {
+		return true
+	}
+	return repo != nil && (snapshot.CodespaceTokenAllowsRepository(repo.ID, unitType, mode) || mode == perm.AccessModeRead && isPublicRepository(ctx, repo))
+}
+
+// CheckRepoTokenAccess checks both the token scope and the Codespace grant, writing the error on denial.
+func (ctx *Context) CheckRepoTokenAccess(repo *repo_model.Repository, unitType unit.Type, mode perm.AccessMode) bool {
+	CheckRepoScopedToken(ctx, auth_model.GetScopeLevelFromAccessMode(mode))
+	if ctx.Written() {
+		return false
+	}
+	if !ctx.CodespaceTokenAllowsRepository(repo, unitType, mode) {
+		ctx.HTTPError(http.StatusForbidden)
+		return false
+	}
+	return true
 }

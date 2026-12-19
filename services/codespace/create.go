@@ -1,0 +1,724 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package codespace
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	codespace_model "gitea.dev/models/codespace"
+	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
+	issues_model "gitea.dev/models/issues"
+	perm_model "gitea.dev/models/perm"
+	access_model "gitea.dev/models/perm/access"
+	repo_model "gitea.dev/models/repo"
+	unit_model "gitea.dev/models/unit"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/globallock"
+	"gitea.dev/modules/setting"
+	repository_service "gitea.dev/services/repository"
+)
+
+var (
+	// ErrCreatePermissionDenied is returned when the user cannot create a Codespace for the repository.
+	ErrCreatePermissionDenied = errors.New("codespace create permission denied")
+	// ErrCreateStateUnavailable is returned when Codespace is not accepting new creates.
+	ErrCreateStateUnavailable = errors.New("codespace create state unavailable")
+	// ErrCreateEnvironmentUnavailable is returned when the selected environment is not available to the user.
+	ErrCreateEnvironmentUnavailable = errors.New("codespace create environment unavailable")
+	// ErrCreateRequestChanged is returned when the reviewed repository configuration is no longer current.
+	ErrCreateRequestChanged = errors.New("codespace create request changed")
+)
+
+// CreateCodespaceOptions contains a creator request from a repository page.
+type CreateCodespaceOptions struct {
+	User                  *user_model.User
+	Repo                  *repo_model.Repository
+	RefType               string
+	RefName               string
+	RequestHash           string
+	DevContainerSelection string
+	EnvironmentTag        string
+	PermissionGrants      map[string]string
+	Secrets               []CreateSecretInput
+}
+
+// CreateCodespaceResult contains the new object identity and initial state.
+type CreateCodespaceResult struct {
+	CodespaceID    int64
+	Status         string
+	EnvironmentTag string
+}
+
+// CreateCodespacePlan is a side-effect-free description presented for user confirmation.
+type CreateCodespacePlan struct {
+	RequestHash         string
+	RefType             string
+	RefName             string
+	PullRequest         *CreatePullRequestSource
+	DevContainerOptions []CreateDevContainerOption
+	Environments        []CreateEnvironmentOption
+	Permissions         []CreatePermissionRequest
+	RecommendedSecrets  []CreateRecommendedSecret
+	AvailableSecrets    []string
+	SavedSecretsAllowed bool
+}
+
+// CreateEnvironmentOption describes one visible Manager environment on the confirmation page.
+type CreateEnvironmentOption struct {
+	Tag         string
+	Description string
+	Site        bool
+	Personal    bool
+	Online      bool
+	Selected    bool
+}
+
+// CreateRecommendedSecret describes one Dev Container recommended secret without exposing its value.
+type CreateRecommendedSecret struct {
+	Name        string
+	Description string
+}
+
+// CreatePermissionRequest describes one repository permission used by the Codespace.
+type CreatePermissionRequest struct {
+	RepositoryID       int64
+	RepositoryFullName string
+	UnitType           unit_model.Type
+	UnitName           string
+	Mode               perm_model.AccessMode
+	ModeName           string
+	FormName           string
+	Required           bool
+}
+
+// CreatePullRequestSource describes the pull request shown on the confirmation page.
+type CreatePullRequestSource struct {
+	Index            int64
+	HeadRepoFullName string
+	HeadBranch       string
+	BaseBranch       string
+	SnapshotOnly     bool
+	IsFork           bool
+}
+
+type createSourceRef struct {
+	Type                 string
+	StoredName           string
+	FormName             string
+	CommitSHA            string
+	PullRequest          *CreatePullRequestSource
+	pullHeadRepositoryID int64
+}
+
+type preparedCodespace struct {
+	sourceRef           *createSourceRef
+	devContainer        *createDevContainerPlan
+	devContainerOptions []CreateDevContainerOption
+	requestHash         string
+	savedSecretsAllowed bool
+}
+
+var codespacePermissionUnits = map[string]unit_model.Type{
+	"code":     unit_model.TypeCode,
+	"issues":   unit_model.TypeIssues,
+	"pulls":    unit_model.TypePullRequests,
+	"wiki":     unit_model.TypeWiki,
+	"releases": unit_model.TypeReleases,
+	"actions":  unit_model.TypeActions,
+}
+
+// PrepareCodespace validates a creation request without changing persistent state.
+// Invalid configurations return a reviewable plan without a creation hash alongside the error.
+func PrepareCodespace(ctx context.Context, opts CreateCodespaceOptions) (*CreateCodespacePlan, error) {
+	prepared, err := prepareCodespace(ctx, opts)
+	if err != nil && !errors.Is(err, ErrCreateConfigurationInvalid) {
+		return nil, err
+	}
+	configurationErr := err
+	selectedTag := opts.EnvironmentTag
+	if selectedTag == "" {
+		selectedTag = prepared.devContainer.EnvironmentTag
+	}
+	environments, err := listVisibleCreateEnvironments(ctx, opts.User.ID, selectedTag)
+	if err != nil {
+		return nil, err
+	}
+	var availableSecrets []string
+	if prepared.savedSecretsAllowed {
+		availableSecrets, err = listUserSecretNames(ctx, opts.User.ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &CreateCodespacePlan{
+		RequestHash:         prepared.requestHash,
+		RefType:             prepared.sourceRef.Type,
+		RefName:             prepared.sourceRef.FormName,
+		PullRequest:         prepared.sourceRef.PullRequest,
+		DevContainerOptions: prepared.devContainerOptions,
+		Environments:        environments,
+		Permissions:         prepared.devContainer.Permissions,
+		RecommendedSecrets:  prepared.devContainer.RecommendedSecrets,
+		AvailableSecrets:    availableSecrets,
+		SavedSecretsAllowed: prepared.savedSecretsAllowed,
+	}, configurationErr
+}
+
+// CreateCodespace validates repository input and creates the initial Codespace row.
+func CreateCodespace(ctx context.Context, opts CreateCodespaceOptions) (*CreateCodespaceResult, error) {
+	if strings.TrimSpace(opts.RequestHash) == "" {
+		return nil, errors.New("codespace create confirmation is required")
+	}
+	if opts.User == nil || opts.User.ID <= 0 {
+		return nil, errors.New("user is required")
+	}
+	if opts.Repo == nil || opts.Repo.ID <= 0 {
+		return nil, errors.New("repository is required")
+	}
+
+	userRelease, err := globallock.Lock(ctx, codespaceUserRelationLockKey(opts.User.ID))
+	if err != nil {
+		return nil, err
+	}
+	defer userRelease()
+	repositoryRelease, err := globallock.Lock(ctx, repository_service.WorkingLockKey(opts.Repo.ID))
+	if err != nil {
+		return nil, err
+	}
+	defer repositoryRelease()
+
+	// Rebuild the plan under both locks to check that it still matches the user's confirmation.
+	prepared, err := prepareCodespace(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	if subtle.ConstantTimeCompare([]byte(prepared.requestHash), []byte(opts.RequestHash)) != 1 {
+		return nil, ErrCreateRequestChanged
+	}
+	grantedModes, err := normalizePermissionGrants(prepared.devContainer.Permissions, opts.PermissionGrants)
+	if err != nil {
+		return nil, err
+	}
+	result, err := db.WithTx2(ctx, func(ctx context.Context) (*CreateCodespaceResult, error) {
+		user, err := user_model.GetUserByID(ctx, opts.User.ID)
+		if err != nil {
+			return nil, err
+		}
+		repo, err := repo_model.GetRepositoryByID(ctx, opts.Repo.ID)
+		if err != nil {
+			return nil, err
+		}
+		access, err := createRepositoryAccess(ctx, user, repo)
+		if err != nil {
+			return nil, err
+		}
+		environmentTag := opts.EnvironmentTag
+		if !environmentTagPattern.MatchString(environmentTag) {
+			return nil, ErrCreateEnvironmentUnavailable
+		}
+		environments, err := listVisibleCreateEnvironments(ctx, user.ID, environmentTag)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(environments, func(env CreateEnvironmentOption) bool { return env.Selected }) {
+			return nil, ErrCreateEnvironmentUnavailable
+		}
+		authorizationID, err := ensurePermissionAuthorization(ctx, user.ID, repo.ID, prepared.devContainer.Permissions, grantedModes)
+		if err != nil {
+			return nil, err
+		}
+		allowSaved := prepared.savedSecretsAllowed && access >= perm_model.AccessModeWrite
+		secretsEncrypted, err := encryptCreateSecrets(ctx, user.ID, allowSaved, opts.Secrets)
+		if err != nil {
+			return nil, err
+		}
+		codespace := newCreateCodespaceRow(user.ID, repo.ID, environmentTag, prepared.sourceRef, prepared.devContainer, authorizationID)
+		codespace.SecretsEncrypted = secretsEncrypted
+		if err := codespace_model.ValidateCodespace(codespace); err != nil {
+			return nil, err
+		}
+		if _, err := db.GetEngine(ctx).Insert(codespace); err != nil {
+			return nil, err
+		}
+		return &CreateCodespaceResult{
+			CodespaceID:    codespace.ID,
+			Status:         codespace.Status,
+			EnvironmentTag: codespace.EnvironmentTag,
+		}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func prepareCodespace(ctx context.Context, opts CreateCodespaceOptions) (*preparedCodespace, error) {
+	if !setting.Codespace.Enabled {
+		return nil, ErrCreateStateUnavailable
+	}
+	access, err := createRepositoryAccess(ctx, opts.User, opts.Repo)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := resolveGitTransports(); err != nil {
+		return nil, err
+	}
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, opts.Repo)
+	if err != nil {
+		return nil, err
+	}
+	defer gitRepo.Close()
+	sourceRef, err := resolveCreateSourceRef(ctx, opts.User, opts.Repo, gitRepo, opts.RefType, opts.RefName)
+	if err != nil {
+		return nil, err
+	}
+	devContainer, options, err := prepareCreateDevContainer(ctx, opts.User, opts.Repo, gitRepo, sourceRef, opts.DevContainerSelection)
+	if err != nil {
+		if errors.Is(err, ErrCreateConfigurationInvalid) {
+			return &preparedCodespace{sourceRef: sourceRef, devContainer: &createDevContainerPlan{}, devContainerOptions: options}, err
+		}
+		return nil, err
+	}
+	// Fork code may receive explicitly entered values, but cannot reuse saved secrets.
+	pull := sourceRef.PullRequest
+	savedSecretsAllowed := access >= perm_model.AccessModeWrite && (pull == nil || !pull.IsFork)
+	if pull != nil && pull.IsFork && !pull.SnapshotOnly {
+		required := CreatePermissionRequest{
+			RepositoryID:       sourceRef.pullHeadRepositoryID,
+			RepositoryFullName: pull.HeadRepoFullName,
+			UnitType:           unit_model.TypeCode,
+			UnitName:           "code",
+			Mode:               perm_model.AccessModeWrite,
+			ModeName:           "write",
+			FormName:           fmt.Sprintf("permission_%d_%d", sourceRef.pullHeadRepositoryID, unit_model.TypeCode),
+			Required:           true,
+		}
+		i := slices.IndexFunc(devContainer.Permissions, func(p CreatePermissionRequest) bool {
+			return p.RepositoryID == required.RepositoryID && p.UnitType == required.UnitType
+		})
+		if i >= 0 {
+			devContainer.Permissions[i] = required
+		} else {
+			devContainer.Permissions = append(devContainer.Permissions, required)
+		}
+	}
+	slices.SortFunc(devContainer.Permissions, func(a, b CreatePermissionRequest) int {
+		return cmp.Or(cmp.Compare(a.RepositoryID, b.RepositoryID), cmp.Compare(a.UnitType, b.UnitType))
+	})
+	return &preparedCodespace{
+		sourceRef:           sourceRef,
+		devContainer:        devContainer,
+		devContainerOptions: options,
+		requestHash:         createPlanHash(opts.Repo.ID, sourceRef, devContainer),
+		savedSecretsAllowed: savedSecretsAllowed,
+	}, nil
+}
+
+func createRepositoryAccess(ctx context.Context, user *user_model.User, repo *repo_model.Repository) (perm_model.AccessMode, error) {
+	if user == nil || user.ID <= 0 {
+		return perm_model.AccessModeNone, errors.New("user is required")
+	}
+	if !user.IsActive || user.ProhibitLogin || user.MustChangePassword {
+		return perm_model.AccessModeNone, ErrCreatePermissionDenied
+	}
+	if err := validateCreateRepository(repo); err != nil {
+		return perm_model.AccessModeNone, err
+	}
+	access, err := access_model.AccessLevelUnit(ctx, user, repo, unit_model.TypeCode)
+	if err != nil {
+		return perm_model.AccessModeNone, err
+	}
+	if access < perm_model.AccessModeRead {
+		return perm_model.AccessModeNone, ErrCreatePermissionDenied
+	}
+	return access, nil
+}
+
+func validateCreateRepository(repo *repo_model.Repository) error {
+	if repo == nil || repo.ID <= 0 {
+		return errors.New("repository is required")
+	}
+	if repo.IsEmpty {
+		return errors.New("repository is empty")
+	}
+	if repo.IsArchived || repo.IsBeingCreated() || repo.IsBroken() {
+		return errors.New("repository state does not allow codespace creation")
+	}
+	return nil
+}
+
+func resolveCreateSourceRef(ctx context.Context, user *user_model.User, repo *repo_model.Repository, gitRepo *git.Repository, refType, rawRef string) (*createSourceRef, error) {
+	refType = strings.ToLower(strings.TrimSpace(refType))
+	ref := strings.TrimSpace(rawRef)
+	if refType == "" {
+		refType = "branch"
+	}
+	switch refType {
+	case "branch":
+		if ref == "" {
+			ref = repo.DefaultBranch
+		}
+		if branch, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+			ref = branch
+		}
+		if ref == "" {
+			return nil, errors.New("branch is required")
+		}
+		commit, err := gitRepo.GetBranchCommit(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		return &createSourceRef{Type: "branch", StoredName: ref, FormName: ref, CommitSHA: commit.ID.String()}, nil
+	case "tag":
+		if tag, ok := strings.CutPrefix(ref, "refs/tags/"); ok {
+			ref = tag
+		}
+		if ref == "" {
+			return nil, errors.New("tag is required")
+		}
+		commit, err := gitRepo.GetTagCommit(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		return &createSourceRef{Type: "tag", StoredName: ref, FormName: ref, CommitSHA: commit.ID.String()}, nil
+	case "commit":
+		if ref == "" {
+			return nil, errors.New("commit is required")
+		}
+		objectFormat := git.ObjectFormatFromName(repo.ObjectFormatName)
+		if !git.IsStringValidObjectID(objectFormat, ref) {
+			return nil, fmt.Errorf("invalid commit: %s", ref)
+		}
+		commit, err := gitRepo.GetCommit(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		return &createSourceRef{Type: "commit", StoredName: commit.ID.String(), FormName: commit.ID.String(), CommitSHA: commit.ID.String()}, nil
+	case "pull":
+		return resolveCreatePull(ctx, user, repo, gitRepo, ref)
+	default:
+		return nil, fmt.Errorf("unsupported ref type: %s", refType)
+	}
+}
+
+func resolveCreatePull(ctx context.Context, user *user_model.User, repo *repo_model.Repository, gitRepo *git.Repository, rawIndex string) (*createSourceRef, error) {
+	index, err := strconv.ParseInt(strings.TrimSpace(rawIndex), 10, 64)
+	if err != nil || index <= 0 {
+		return nil, errors.New("pull request index is required")
+	}
+	pr, err := issues_model.GetPullRequestByIndex(ctx, repo.ID, index)
+	if err != nil {
+		return nil, err
+	}
+	if pr.BaseRepoID != repo.ID {
+		return nil, errors.New("pull request base repository mismatch")
+	}
+	if err := pr.LoadIssue(ctx); err != nil {
+		return nil, err
+	}
+	if pr.Issue.IsClosed {
+		return nil, errors.New("pull request is closed")
+	}
+	pullSource := &CreatePullRequestSource{
+		Index:        index,
+		HeadBranch:   pr.HeadBranch,
+		BaseBranch:   pr.BaseBranch,
+		SnapshotOnly: pr.IsAgitFlow(),
+		IsFork:       pr.HeadRepoID != pr.BaseRepoID,
+	}
+	if !pullSource.SnapshotOnly {
+		headRepo, err := loadPullRequestHeadRepository(ctx, user, pr)
+		if err != nil {
+			return nil, err
+		}
+		pullSource.HeadRepoFullName = headRepo.FullName()
+	} else {
+		pullSource.HeadRepoFullName = repo.FullName()
+	}
+	refName := pr.GetGitHeadRefName()
+	commitSHA, err := gitRepo.GetRefCommitID(ctx, refName)
+	if err != nil {
+		return nil, err
+	}
+	return &createSourceRef{
+		Type:                 "pull",
+		StoredName:           refName,
+		FormName:             strconv.FormatInt(index, 10),
+		CommitSHA:            commitSHA,
+		PullRequest:          pullSource,
+		pullHeadRepositoryID: pr.HeadRepoID,
+	}, nil
+}
+
+func loadPullRequestHeadRepository(ctx context.Context, user *user_model.User, pr *issues_model.PullRequest) (*repo_model.Repository, error) {
+	if err := pr.LoadHeadRepo(ctx); err != nil {
+		return nil, err
+	}
+	if pr.HeadRepo == nil {
+		return nil, errors.New("pull request head repository not found")
+	}
+	if err := validateCreateRepository(pr.HeadRepo); err != nil {
+		return nil, err
+	}
+	exists, err := git_model.IsBranchExist(ctx, pr.HeadRepo.ID, pr.HeadBranch)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, errors.New("pull request head branch not found")
+	}
+	canRead, err := access_model.HasAccessUnit(ctx, user, pr.HeadRepo, unit_model.TypeCode, perm_model.AccessModeRead)
+	if err != nil {
+		return nil, err
+	}
+	if !canRead {
+		return nil, ErrCreatePermissionDenied
+	}
+	return pr.HeadRepo, nil
+}
+
+func resolveCreatePermissions(ctx context.Context, user *user_model.User, sourceRepo *repo_model.Repository, requested map[string]map[string]string) ([]CreatePermissionRequest, error) {
+	permissions := make([]CreatePermissionRequest, 0)
+	for fullName, units := range requested {
+		ownerName, repoName, _ := strings.Cut(fullName, "/")
+		target, err := repo_model.GetRepositoryByOwnerAndName(ctx, ownerName, repoName)
+		if err != nil {
+			if repo_model.IsErrRepoNotExist(err) || user_model.IsErrUserNotExist(err) {
+				return nil, errors.Join(ErrCreateConfigurationInvalid, err)
+			}
+			return nil, fmt.Errorf("resolve codespace permission repository %q: %w", fullName, err)
+		}
+		if target.ID == sourceRepo.ID {
+			return nil, fmt.Errorf("%w: permission repository %q is the source repository", ErrCreateConfigurationInvalid, fullName)
+		}
+		for unitName, modeName := range units {
+			unitType := codespacePermissionUnits[unitName]
+			if !target.UnitEnabled(ctx, unitType) {
+				return nil, fmt.Errorf("%w: permission unit %q is not enabled for %q", ErrCreateConfigurationInvalid, unitName, fullName)
+			}
+			mode := perm_model.ParseAccessMode(modeName, perm_model.AccessModeRead, perm_model.AccessModeWrite)
+			allowed, err := access_model.HasAccessUnit(ctx, user, target, unitType, mode)
+			if err != nil {
+				return nil, err
+			}
+			if !allowed {
+				return nil, fmt.Errorf("%w: user cannot grant %s access to %s for %q", ErrCreateConfigurationInvalid, modeName, unitName, fullName)
+			}
+			permissions = append(permissions, CreatePermissionRequest{
+				RepositoryID: target.ID, RepositoryFullName: target.FullName(), UnitType: unitType,
+				UnitName: unitName, Mode: mode, ModeName: modeName,
+				FormName: fmt.Sprintf("permission_%d_%d", target.ID, unitType),
+			})
+		}
+	}
+	return permissions, nil
+}
+
+func createPlanHash(repoID int64, sourceRef *createSourceRef, devContainer *createDevContainerPlan) string {
+	// The environment tag is a final form choice revalidated by CreateCodespace; the hash covers repository-derived inputs that require renewed review.
+	hash := sha256.New()
+	fmt.Fprintf(hash, "%d\x00%s\x00%s\x00%s\x00%s\x00%s", repoID, sourceRef.Type, sourceRef.StoredName, sourceRef.CommitSHA, devContainer.Path, devContainer.Content)
+	if pull := sourceRef.PullRequest; pull != nil {
+		fmt.Fprintf(hash, "\x00%d\x00%s\x00%s\x00%s\x00%t", pull.Index, pull.HeadRepoFullName, pull.HeadBranch, pull.BaseBranch, pull.SnapshotOnly)
+	}
+	for _, permission := range devContainer.Permissions {
+		fmt.Fprintf(hash, "\x00%d\x00%d\x00%d\x00%t", permission.RepositoryID, permission.UnitType, permission.Mode, permission.Required)
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+func permissionRequestHash(repoID int64, permissions []CreatePermissionRequest) string {
+	hash := sha256.New()
+	fmt.Fprintf(hash, "%d", repoID)
+	for _, permission := range permissions {
+		fmt.Fprintf(hash, "\x00%d\x00%d\x00%d", permission.RepositoryID, permission.UnitType, permission.Mode)
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+func listVisibleCreateEnvironments(ctx context.Context, userID int64, selectedTag string) ([]CreateEnvironmentOption, error) {
+	var managers []*codespace_model.Manager
+	if err := db.GetEngine(ctx).
+		In("user_id", []int64{0, userID}).
+		Where("last_online_unix > 0").
+		Asc("user_id", "id").
+		Find(&managers); err != nil {
+		return nil, err
+	}
+	type aggregate struct {
+		option       CreateEnvironmentOption
+		descriptions map[string]struct{}
+	}
+	byTag := make(map[string]*aggregate)
+	for _, manager := range managers {
+		environments, err := decodeManagerEnvironments(manager)
+		if err != nil {
+			return nil, err
+		}
+		for _, environment := range environments {
+			item := byTag[environment.Tag]
+			if item == nil {
+				item = &aggregate{
+					option:       CreateEnvironmentOption{Tag: environment.Tag},
+					descriptions: make(map[string]struct{}),
+				}
+				byTag[environment.Tag] = item
+			}
+			if manager.UserID == 0 {
+				item.option.Site = true
+			} else {
+				item.option.Personal = true
+			}
+			if managerAllowsOnlineOrRecovering(manager) {
+				item.option.Online = true
+			}
+			if environment.Description != "" {
+				item.descriptions[environment.Description] = struct{}{}
+			}
+		}
+	}
+	result := make([]CreateEnvironmentOption, 0, len(byTag))
+	for _, item := range byTag {
+		if len(item.descriptions) == 1 {
+			for description := range item.descriptions {
+				item.option.Description = description
+			}
+		}
+		item.option.Selected = item.option.Tag == selectedTag
+		result = append(result, item.option)
+	}
+	slices.SortFunc(result, func(a, b CreateEnvironmentOption) int { return cmp.Compare(a.Tag, b.Tag) })
+	return result, nil
+}
+
+func normalizePermissionGrants(permissions []CreatePermissionRequest, submitted map[string]string) ([]perm_model.AccessMode, error) {
+	if len(permissions) == 0 {
+		return nil, nil
+	}
+	grants := make([]perm_model.AccessMode, len(permissions))
+	for i, permission := range permissions {
+		if permission.Required {
+			grants[i] = permission.Mode
+			continue
+		}
+		var mode perm_model.AccessMode
+		switch submitted[permission.FormName] {
+		case "none":
+			mode = perm_model.AccessModeNone
+		case "read":
+			mode = perm_model.AccessModeRead
+		case "write":
+			mode = perm_model.AccessModeWrite
+		default:
+			return nil, fmt.Errorf("codespace permission confirmation is missing for %s %s", permission.RepositoryFullName, permission.UnitName)
+		}
+		if mode > permission.Mode {
+			return nil, fmt.Errorf("codespace permission confirmation exceeds the requested %s access for %s %s", permission.ModeName, permission.RepositoryFullName, permission.UnitName)
+		}
+		grants[i] = mode
+	}
+	return grants, nil
+}
+
+func ensurePermissionAuthorization(ctx context.Context, userID, sourceRepoID int64, permissions []CreatePermissionRequest, grantedModes []perm_model.AccessMode) (int64, error) {
+	if len(permissions) == 0 {
+		return 0, nil
+	}
+	requestHash := permissionRequestHash(sourceRepoID, permissions)
+	var authorizationIDs []int64
+	err := db.GetEngine(ctx).Table(new(codespace_model.PermissionAuthorization)).
+		Where("user_id = ? AND source_repo_id = ? AND request_hash = ? AND revoked_unix = 0", userID, sourceRepoID, requestHash).
+		Cols("id").Find(&authorizationIDs)
+	if err != nil {
+		return 0, err
+	}
+	rulesByAuthorization := make(map[int64][]*codespace_model.PermissionRepository, len(authorizationIDs))
+	for ids := range slices.Chunk(authorizationIDs, db.DefaultMaxInSize) {
+		var rules []*codespace_model.PermissionRepository
+		if err := db.GetEngine(ctx).In("authorization_id", ids).Asc("target_repo_id", "unit_type").Find(&rules); err != nil {
+			return 0, err
+		}
+		for _, rule := range rules {
+			rulesByAuthorization[rule.AuthorizationID] = append(rulesByAuthorization[rule.AuthorizationID], rule)
+		}
+	}
+	for _, authorizationID := range authorizationIDs {
+		rules := rulesByAuthorization[authorizationID]
+		if len(rules) != len(permissions) {
+			continue
+		}
+		matches := true
+		for i, rule := range rules {
+			permission := permissions[i]
+			if rule.TargetRepoID != permission.RepositoryID || rule.UnitType != permission.UnitType || rule.RequestedMode != permission.Mode || rule.GrantedMode != grantedModes[i] {
+				matches = false
+				break
+			}
+		}
+		if matches {
+			return authorizationID, nil
+		}
+	}
+	now := time.Now().Unix()
+	authorization := &codespace_model.PermissionAuthorization{
+		UserID: userID, SourceRepoID: sourceRepoID, RequestHash: requestHash,
+		CreatedUnix: now, UpdatedUnix: now,
+	}
+	if _, err := db.GetEngine(ctx).Insert(authorization); err != nil {
+		return 0, err
+	}
+	rules := make([]*codespace_model.PermissionRepository, 0, len(permissions))
+	for i, permission := range permissions {
+		rules = append(rules, &codespace_model.PermissionRepository{
+			AuthorizationID: authorization.ID,
+			TargetRepoID:    permission.RepositoryID,
+			UnitType:        permission.UnitType,
+			RequestedMode:   permission.Mode,
+			GrantedMode:     grantedModes[i],
+		})
+	}
+	if _, err := db.GetEngine(ctx).Insert(rules); err != nil {
+		return 0, err
+	}
+	return authorization.ID, nil
+}
+
+func newCreateCodespaceRow(userID, repoID int64, environmentTag string, sourceRef *createSourceRef, devContainer *createDevContainerPlan, authorizationID int64) *codespace_model.Codespace {
+	now := time.Now().Unix()
+	codespace := &codespace_model.Codespace{
+		UserID:                    userID,
+		RepoID:                    repoID,
+		RefType:                   sourceRef.Type,
+		RefName:                   sourceRef.StoredName,
+		EnvironmentTag:            environmentTag,
+		CommitSHA:                 sourceRef.CommitSHA,
+		DevContainerPath:          devContainer.Path,
+		DevContainerContent:       devContainer.Content,
+		PermissionAuthorizationID: authorizationID,
+		Status:                    codespace_model.StatusCreating,
+		AutoStopMode:              codespace_model.AutoStopModeDefault,
+		CreatedUnix:               now,
+		UpdatedUnix:               now,
+	}
+	codespace.OperationRVersion = 1
+	codespace.OperationTrigger = codespace_model.OperationTriggerUser
+	codespace.OperationCreatedUnix = now
+	return codespace
+}
+
+func codespaceUserRelationLockKey(userID int64) string {
+	return fmt.Sprintf("codespace_user_%d", userID)
+}

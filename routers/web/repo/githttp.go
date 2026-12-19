@@ -173,8 +173,7 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 			return nil
 		}
 
-		context.CheckRepoScopedToken(ctx, auth_model.GetScopeLevelFromAccessMode(accessMode))
-		if ctx.Written() {
+		if !ctx.CheckRepoTokenAccess(repo, unitType, accessMode) {
 			return nil
 		}
 

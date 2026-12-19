@@ -32,6 +32,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	repo_module "gitea.dev/modules/repository"
+	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	asymkey_service "gitea.dev/services/asymkey"
@@ -435,7 +436,7 @@ func EarlyResponseForGoGetMeta(ctx *Context) {
 }
 
 // LookupRedirectRepo returns the ID of the repository an old name redirects to, if the doer can access it.
-func LookupRedirectRepo(ctx context.Context, doer *user_model.User, ownerID int64, repoName string) (int64, error) {
+func LookupRedirectRepo(ctx reqctx.RequestContext, doer *user_model.User, ownerID int64, repoName string) (int64, error) {
 	redirectRepoID, err := repo_model.LookupRedirect(ctx, ownerID, repoName)
 	if err != nil {
 		return 0, err
@@ -443,6 +444,9 @@ func LookupRedirectRepo(ctx context.Context, doer *user_model.User, ownerID int6
 	repo, err := repo_model.GetRepositoryByID(ctx, redirectRepoID)
 	if err != nil {
 		return 0, err
+	}
+	if snapshot, ok := codespaceTokenSnapshotFromData(ctx.GetData()); ok && !snapshot.CodespaceTokenAllowsAnyRepository(repo.ID) {
+		doer = nil // An old name may only reveal an ungranted repository if it is public.
 	}
 	perm, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
 	if err != nil {

@@ -14,6 +14,8 @@ gitea.com/xorm/sqlfiddle v0.0.0-20180821085327-62ce714f951a h1:lSA0F4e9A2NcQSqGq
 gitea.com/xorm/sqlfiddle v0.0.0-20180821085327-62ce714f951a/go.mod h1:EXuID2Zs0pAQhH8yz+DNjUbjppKQzKFAn28TMYPB6IU=
 gitea.dev/actionslib v1.7.2 h1:3PKtGQodwr+HiVW2z5Bt8gKGHU/ZgLHB1YwjQIb0nRY=
 gitea.dev/actionslib v1.7.2/go.mod h1:zeotN77ToDj/03j6zI2KKqMjSoDhlG8RHtOnC1zcOKE=
+gitea.dev/codespace-proto-go v0.0.0-20261118070609-3efecf8a2275 h1:Gn+WaE8rC1k+bb1qC7jBwZOtqCwXfl8qAdW6Hv8Z/ts=
+gitea.dev/codespace-proto-go v0.0.0-20261118070609-3efecf8a2275/go.mod h1:5GZ4tQu7uX+lORKzpCFOXvZKbIui9hved2lFSaAcV1Y=
 gitea.dev/sdk v1.5.2 h1:QSLGE23EuSLpo3x+OWiWNY17j950eQqEQOl7iO1peXc=
 gitea.dev/sdk v1.5.2/go.mod h1:DGZe3Iha8Mm8ek0WvuBJI+6y6sa+EA2JeGWjTyPPajk=
 github.com/42wim/httpsig v1.3.0 h1:HK2bieeZ99X9IvOoc1ST6yrhLek0f4MqlEGES2JCP3g=
@@ -529,6 +531,8 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/stvp/tempredis v0.0.0-20181119212430-b82af8480203 h1:QVqDTf3h2WHt08YuiTGPZLls0Wq99X9bWd0Q5ZSBesM=
 github.com/stvp/tempredis v0.0.0-20181119212430-b82af8480203/go.mod h1:oqN97ltKNihBbwlX8dLpwxCl3+HnXKV/R0e+sRLd9C8=
+github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f h1:9hiVElpCmKzsBKQHkBqZ8LGzt82iLfM8egxr4sew+Ys=
+github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f/go.mod h1:8/zr1Tv0+cKpVtGCEB/7YfRXr2TszsMxMXLaT8YuBgU=
 github.com/syndtr/goleveldb v1.0.0 h1:fBdIW9lB4Iz0n9khmH8w27SJ3QEJ7+IgjPEwGSZiFdE=
 github.com/syndtr/goleveldb v1.0.0/go.mod h1:ZVVdQEZoIme9iO1Ch2Jdy24qqXrMMOU6lpPAyBWyWuQ=
 github.com/tinylib/msgp v1.6.4 h1:mOwYbyYDLPj35mkA2BjjYejgJk9BuHxDdvRnb6v2ZcQ=

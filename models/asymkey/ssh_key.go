@@ -30,9 +30,11 @@ const (
 	KeyTypeDeploy
 	// KeyTypePrincipal specifies the authorized principal key
 	KeyTypePrincipal
+	// KeyTypeCodespace specifies a Codespace Git SSH key
+	KeyTypeCodespace
 )
 
-// PublicKey represents a user or deploy SSH public key.
+// PublicKey represents a user, deploy, principal, or Codespace SSH public key.
 type PublicKey struct {
 	ID            int64           `xorm:"pk autoincr"`
 	OwnerID       int64           `xorm:"INDEX NOT NULL"` // deploy-key doesn't have owner
@@ -211,7 +213,6 @@ type FindPublicKeyOptions struct {
 	OwnerID       int64
 	Fingerprint   string
 	KeyTypes      []KeyType
-	NotKeytype    KeyType
 	LoginSourceID int64
 }
 
@@ -229,9 +230,6 @@ func (opts FindPublicKeyOptions) ToConds() builder.Cond {
 	}
 	if len(opts.KeyTypes) > 0 {
 		cond = cond.And(builder.In("`type`", opts.KeyTypes))
-	}
-	if opts.NotKeytype > 0 {
-		cond = cond.And(builder.Neq{"`type`": opts.NotKeytype})
 	}
 	if opts.LoginSourceID > 0 {
 		cond = cond.And(builder.Eq{"login_source_id": opts.LoginSourceID})
