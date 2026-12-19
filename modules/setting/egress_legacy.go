@@ -113,29 +113,29 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 		Egress.Webhook = def.Clone() // an unset [webhook] list already fell back to [security]
 	}
 
-	if migAllow != "" || migBlock != "" || migMode != "" {
-		mode := def.Mode
-		if migMode != "" {
-			mode = parseEgressMode(migMode)
-		}
-		Egress.Migrations = EgressPolicy{
-			Mode:  mode,
-			Allow: legacyEgressRules("migrations.ALLOWED_HOST_LIST", migAllow, mode, false),
-			Deny:  legacyEgressRules("migrations.BLOCKED_HOST_LIST", migBlock, mode, true),
-		}
-	} else {
-		Egress.Migrations = def.Clone()
+	// v28.5.0 took the migrations mode only from [migrations] EGRESS_MODE
+	// (default lax) and never inherited the [security] list or mode, unlike
+	// webhooks which fell back to [security]
+	mode := policy.Lax
+	if migMode != "" {
+		mode = parseEgressMode(migMode)
+	}
+	Egress.Migrations = EgressPolicy{
+		Mode:  mode,
+		Allow: legacyEgressRules("migrations.ALLOWED_HOST_LIST", migAllow, mode, false),
+		Deny:  legacyEgressRules("migrations.BLOCKED_HOST_LIST", migBlock, mode, true),
 	}
 }
 
 // legacyEgressRules converts one legacy comma separated host list into rules, one
-// entry per rule; origin names the list in denial messages. The CIDR grammar stays
-// loose (host bits and zones are accepted), domain patterns get the new-syntax
-// validation, but an entry that fails to parse — or that could only map to a
-// catch-all or never-matching rule — stops the startup on deny lists, as a dropped
-// block entry would allow a blocked host.
+// entry per rule; origin names the list in denial messages. CIDR and address
+// entries get the same validation as the new syntax (no catch-alls, host bits
+// or zones — v28.5.0 rejected those too), domain patterns get the new-syntax
+// validation via NewRule, but an entry that fails to parse — or that could only
+// map to a catch-all or never-matching rule — stops the startup on deny lists,
+// as a dropped block entry would allow a blocked host.
 func legacyEgressRules(origin, hostList string, mode policy.Mode, isDeny bool) []policy.Rule {
-	var rules []policy.Rule
+	rules := []policy.Rule{}
 	for entry := range strings.SplitSeq(hostList, ",") {
 		if entry = strings.TrimSpace(entry); entry == "" {
 			continue
@@ -185,10 +185,16 @@ func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, 
 		if prefix.Bits() == 0 {
 			return policy.Rule{}, fmt.Errorf("catch-all CIDR %q covers every address and is not allowed", target)
 		}
+		if masked := prefix.Masked(); masked != prefix {
+			return policy.Rule{}, fmt.Errorf("invalid CIDR %q: host bits must be zero, use %q", target, masked)
+		}
 		return legacyCIDRRule(policy.Rule{CIDRs: []netip.Prefix{prefix}}, portItems, mode, isDeny)
 	}
 	if addr, err := netip.ParseAddr(target); err == nil {
-		addr = addr.WithZone("") // a zone is not dialable, drop it
+		if addr.Zone() != "" {
+			return policy.Rule{}, fmt.Errorf("invalid address %q: address zone is not dialable", target)
+		}
+		addr = addr.Unmap() // a 4in6 literal maps to its IPv4 form, as v28.5.0 did
 		return legacyCIDRRule(policy.Rule{CIDRs: []netip.Prefix{netip.PrefixFrom(addr, addr.BitLen())}}, portItems, mode, isDeny)
 	}
 	switch target {

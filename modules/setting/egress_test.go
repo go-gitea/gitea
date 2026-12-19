@@ -399,27 +399,29 @@ ALLOWED_HOST_LIST = old.example.com
 	assert.Equal(t, 2, strings.Count(strings.Join(StartupProblems, "\n"), "will not work"), "each set legacy key warns that it will not work")
 }
 
-// The legacy mapping keeps the old entry grammar but stays loose only where
-// v28 was loose: CIDR host bits and address zones are accepted, while domain
-// patterns get the new-syntax validation (dead patterns are rejected, fatal on
-// deny lists). These tests lock that in so it stays a decision.
-func TestLegacyEntryRuleIsLooserThanTheLegacyLoader(t *testing.T) {
+// The legacy mapping keeps the old entry grammar: embedded ports survive, one
+// entry becomes one rule, and domain patterns keep their v28 meaning. CIDR and
+// address entries get the same validation as the new syntax — v28.5.0 rejected
+// host bits and zones too — and domain patterns are validated by NewRule; on
+// deny lists an invalid entry is fatal, as a dropped block entry would allow a
+// blocked host. These tests lock that in so it stays a decision.
+func TestLegacyEntryRuleMapsEntries(t *testing.T) {
 	for _, tc := range []struct {
 		entry   string
 		domains []string
 		cidrs   []string
 	}{
-		{entry: "10.0.0.1/8", cidrs: []string{"10.0.0.1/8"}}, // host bits are accepted, Contains masks them
-		{entry: "fe80::1%eth0", cidrs: []string{"fe80::1/128"}},
 		{entry: "192.168.1", domains: []string{"192.168.1", "**.192.168.1"}},       // not a valid IP, maps as a bare name
 		{entry: "example.com", domains: []string{"example.com", "**.example.com"}}, // v28 bare name: host + subdomains at any depth
 		{entry: "*.example.com", domains: []string{"**.example.com"}},              // v28 wildcard: subdomains at any depth, apex excluded
 		{entry: ".example.com", domains: []string{"**.example.com"}},               // legacy leading dot: subdomains at any depth, apex excluded
 		{entry: "**.example.com", domains: []string{"**.example.com"}},             // rejected in v28, supported by the new matcher
+		{entry: "10.0.0.0/8", cidrs: []string{"10.0.0.0/8"}},
+		{entry: "::ffff:8.8.8.8", cidrs: []string{"8.8.8.8/32"}}, // a 4in6 literal maps to its IPv4 form, as v28.5.0 did
 	} {
 		t.Run(tc.entry, func(t *testing.T) {
 			rule, err := legacyEntryRule(tc.entry, policy.Lax, false)
-			require.NoError(t, err, "the legacy mapping accepts %q without full target validation", tc.entry)
+			require.NoError(t, err, "the legacy mapping accepts %q", tc.entry)
 			if tc.domains != nil {
 				assert.Equal(t, tc.domains, rule.Domains, tc.entry)
 			}
@@ -429,20 +431,15 @@ func TestLegacyEntryRuleIsLooserThanTheLegacyLoader(t *testing.T) {
 			}
 		})
 	}
-	// the zone is silently dropped, so the rule covers fe80::1 on any
-	// interface; the legacy loader rejected zoned addresses as "not dialable"
-	rule, err := legacyEntryRule("fe80::1%eth0", policy.Lax, false)
-	require.NoError(t, err)
-	assert.Equal(t, "", rule.CIDRs[0].Addr().Zone())
 }
 
-// entries that would map to a catch-all or to a rule that can never match a
-// dialed host are rejected: on a deny list a dead entry would let a blocked
-// host through, on an allow list a catch-all would allow everything. Domain
-// patterns get the new-syntax validation, so glob metacharacters and non-ASCII
-// runes are rejected here too.
-func TestLegacyEntryRuleRejectsDeadEntries(t *testing.T) {
-	for _, entry := range []string{"*", "0.0.0.0/0", "::/0", "external", "[]", "[]:8080", "example.com:80:90", "exa*mple.com", "foo/bar", "exa?mple.com", "münich.com", "exa mple.com"} {
+// entries with invalid grammar (host bits, zones) or that would map to a
+// catch-all or to a rule that can never match a dialed host are rejected: on a
+// deny list a dead entry would let a blocked host through, on an allow list a
+// catch-all would allow everything. Domain patterns get the new-syntax
+// validation, so glob metacharacters and non-ASCII runes are rejected here too.
+func TestLegacyEntryRuleRejectsInvalidEntries(t *testing.T) {
+	for _, entry := range []string{"*", "0.0.0.0/0", "::/0", "external", "[]", "[]:8080", "example.com:80:90", "exa*mple.com", "foo/bar", "exa?mple.com", "münich.com", "exa mple.com", "10.0.0.1/8", "fe80::1%eth0"} {
 		t.Run(entry, func(t *testing.T) {
 			_, err := legacyEntryRule(entry, policy.Lax, false)
 			assert.Error(t, err)
@@ -452,18 +449,18 @@ func TestLegacyEntryRuleRejectsDeadEntries(t *testing.T) {
 	}
 }
 
-func TestLoadEgressLegacyDenyListAcceptsOldInvalidEntries(t *testing.T) {
-	// entries the old checkHostList dropped but that still parse map to rules
-	// (loose CIDR grammar, v28 domain pattern mapping), without a fatal
+func TestLoadEgressLegacyDenyListMapsIPShapedNames(t *testing.T) {
+	// an IP-shaped entry that is not a valid IP maps as a bare name, as v28 did
 	defer test.MockVariableValue(&Egress)()
-	cfg, err := NewConfigProviderFromData("[migrations]\nBLOCKED_HOST_LIST = 192.168.1, 10.0.0.1/8, fe80::1%eth0\n")
+	cfg, err := NewConfigProviderFromData("[migrations]\nBLOCKED_HOST_LIST = 192.168.1\n")
 	require.NoError(t, err)
 	loadEgressFrom(cfg)
-	require.Len(t, Egress.Migrations.Deny, 3, "every entry maps to a rule without a fatal")
+	require.Len(t, Egress.Migrations.Deny, 1, "the entry maps to a rule without a fatal")
+	assert.Equal(t, []string{"192.168.1", "**.192.168.1"}, Egress.Migrations.Deny[0].Domains)
 }
 
-func TestLoadEgressLegacyDenyListDeadEntryIsFatal(t *testing.T) {
-	for _, entry := range []string{"0.0.0.0/0", "*", "example.com:80:90", "exa*mple.com", "foo/bar"} {
+func TestLoadEgressLegacyDenyListInvalidEntryIsFatal(t *testing.T) {
+	for _, entry := range []string{"0.0.0.0/0", "*", "example.com:80:90", "exa*mple.com", "foo/bar", "10.0.0.1/8", "fe80::1%eth0"} {
 		t.Run(entry, func(t *testing.T) {
 			defer test.MockVariableValue(&Egress)()
 			defer test.MockVariableValue(&log.OsExiter, func(int) { panic("log.Fatal") })()
@@ -505,6 +502,28 @@ func TestLoadEgressLegacyFromEmpty(t *testing.T) {
 	assert.Empty(t, Egress.Webhook.Allow)
 	assert.Equal(t, Egress.Default.Mode, Egress.Migrations.Mode)
 	assert.Empty(t, Egress.Migrations.Allow)
+}
+
+func TestLoadEgressLegacyMigrationsDoNotInheritSecurity(t *testing.T) {
+	// v28.5.0 took the migrations policy only from [migrations] keys: webhooks
+	// fell back to [security], migrations did not
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	clearProxyEnv(t)
+	cfg, err := NewConfigProviderFromData(`
+[security]
+EGRESS_MODE = strict
+ALLOWED_HOST_LIST = internal.corp
+`)
+	require.NoError(t, err)
+	loadEgressFrom(cfg)
+	assert.Equal(t, policy.Strict, Egress.Default.Mode)
+	assert.Equal(t, policy.Strict, Egress.Webhook.Mode, "webhooks fell back to [security] in v28.5.0")
+	require.Len(t, Egress.Webhook.Allow, 1)
+	assert.Equal(t, policy.Lax, Egress.Migrations.Mode, "migrations kept their own lax default in v28.5.0")
+	assert.Empty(t, Egress.Migrations.Allow, "migrations did not inherit the [security] list in v28.5.0")
+	assert.Empty(t, Egress.Migrations.Deny)
+	assert.Empty(t, StartupProblems)
 }
 
 func TestLoadEgressLegacyMapsFallbackKeys(t *testing.T) {
