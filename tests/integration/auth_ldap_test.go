@@ -55,6 +55,7 @@ func TestAuthLDAP(t *testing.T) {
 	t.Run("PreventInvalidGroupTeamMap", testLDAPPreventInvalidGroupTeamMap)
 	t.Run("AuthChange", testLDAPAuthChange)
 	t.Run("EmailSignin", testLDAPEmailSignin)
+	t.Run("EmailSigninStoresDirectoryLoginName", testLDAPEmailSigninStoresDirectoryLoginName)
 
 	hasRealServer, _ := strconv.ParseBool(os.Getenv("TEST_LDAP"))
 	if hasRealServer {
@@ -547,4 +548,49 @@ func testLDAPEmailSignin(t *testing.T) {
 	assert.Equal(t, u.UserName, htmlDoc.GetInputValueByName("name"))
 	assert.Equal(t, u.FullName, htmlDoc.GetInputValueByName("full_name"))
 	assert.Equal(t, u.Email, htmlDoc.Find("#signed-user-email").Text())
+
+	// the directory only accepts the email as sign-in name, so it must be kept as the login name
+	dbUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: strings.ToLower(u.UserName)})
+	assert.Equal(t, u.Email, dbUser.LoginName)
+}
+
+func testLDAPEmailSigninStoresDirectoryLoginName(t *testing.T) {
+	defer tests.PrintCurrentTest(t)()
+	te := ldapTestEnv{
+		gitLDAPUsers: []ldapUser{
+			{
+				UserName: "u2",
+				Password: "xx",
+				FullName: "user 2",
+				Email:    "u2-old@gitea.com",
+			},
+		},
+		serverHost: "mock-host",
+	}
+	// simulate a user filter like "(|(mail=%[1]s)(uid=%[1]s))"
+	defer test.MockVariableValue(&ldap.MockedSearchEntry, func(source *ldap.Source, name, passwd string, directBind bool) *ldap.SearchResult {
+		for _, u := range te.gitLDAPUsers {
+			if (u.Email == name || u.UserName == name) && u.Password == passwd {
+				return &ldap.SearchResult{
+					Username:  u.UserName,
+					Mail:      u.Email,
+					LowerName: strings.ToLower(u.UserName),
+				}
+			}
+		}
+		return nil
+	})()
+	defer tests.PrepareTestEnv(t)()
+	te.setupAuthSource(t, te.buildAuthSourcePayload(nil))
+
+	u := &te.gitLDAPUsers[0]
+
+	// the first sign-in uses the email, the login name must be the directory username
+	loginUserWithPassword(t, u.Email, u.Password)
+	dbUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: strings.ToLower(u.UserName)})
+	assert.Equal(t, u.UserName, dbUser.LoginName)
+
+	// after the email has been changed in the directory, the user can still sign in
+	u.Email = "u2-new@gitea.com"
+	loginUserWithPassword(t, u.UserName, u.Password)
 }

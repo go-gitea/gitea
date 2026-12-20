@@ -24,11 +24,12 @@ import (
 func (source *Source) Authenticate(ctx context.Context, user *user_model.User, userName, password string) (*user_model.User, error) {
 	ctx = audit.WithDoer(ctx, user_model.NewAuthSourceUser())
 
+	directBind := source.AuthSource.Type == auth.DLDAP
 	loginName := userName
 	if user != nil {
 		loginName = user.LoginName
 	}
-	sr := source.SearchEntry(loginName, password, source.AuthSource.Type == auth.DLDAP)
+	sr := source.SearchEntry(loginName, password, directBind)
 	if sr == nil {
 		// User is not in LDAP database, or password is invalid (direct bind)
 		return nil, user_model.ErrUserNotExist{Name: loginName, ExtraMsg: "not in LDAP database or invalid password"}
@@ -89,7 +90,7 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 			Email:       sr.Mail,
 			LoginType:   source.AuthSource.Type,
 			LoginSource: source.AuthSource.ID,
-			LoginName:   userName,
+			LoginName:   source.resolveLoginName(userName, sr.Username, password, directBind),
 			IsAdmin:     sr.IsAdmin,
 		}
 		overwriteDefault := &user_model.CreateUserOverwriteOptions{
@@ -125,4 +126,20 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 	}
 
 	return user, nil
+}
+
+// resolveLoginName returns the sign-in name to store for a newly created user.
+// The name typed by the user may be a mutable attribute (e.g. the email when the
+// user filter is "(|(mail=%[1]s)(uid=%[1]s))"), which would make future logins fail
+// once that attribute changes in the directory. So prefer the username retrieved from
+// the directory, as the user synchronization does, but only if the directory also
+// accepts it as a sign-in name; otherwise keep the typed name.
+func (source *Source) resolveLoginName(typedName, dirUsername, password string, directBind bool) string {
+	if dirUsername == "" || dirUsername == typedName {
+		return typedName
+	}
+	if source.SearchEntry(dirUsername, password, directBind) == nil {
+		return typedName
+	}
+	return dirUsername
 }
