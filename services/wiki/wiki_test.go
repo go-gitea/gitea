@@ -38,3 +38,9 @@ func TestRepository_InitWiki(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "wiki-main", branch)
 }
+
+func TestEntryMetaWebDirLink(t *testing.T) {
+	assert.Equal(t, "", (&EntryMeta{WebLink: "Home"}).WebDirLink())
+	assert.Equal(t, "dir/sub", (&EntryMeta{WebLink: "dir/sub/Page"}).WebDirLink())
+	assert.Equal(t, "dir/sub", (&EntryMeta{WebLink: "dir/sub", IsDir: true}).WebDirLink())
+}

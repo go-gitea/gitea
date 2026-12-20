@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/util"
 )
 
 // Legacy URLs and Git filenames (v1)
@@ -63,6 +64,6 @@ func (e *EntryMeta) WebDirLink() string {
 	if e.IsDir {
 		return e.WebLink
 	}
-	dir, _, _ := strings.CutLast(e.WebLink, "/")
-	return dir
+	dir, _, found := strings.CutLast(e.WebLink, "/")
+	return util.Iif(found, dir, "") // CutLast returns the whole string if there is no separator
 }
