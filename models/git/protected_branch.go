@@ -99,9 +99,21 @@ type MergeQueueConfig struct {
 	CheckResponseTimeoutMinutes  int                        `json:"check_response_timeout_minutes,omitzero"`
 }
 
-func DefaultMergeQueueConfig() MergeQueueConfig {
+var MergeQueueMethods = []repo_model.MergeStyle{repo_model.MergeStyleMerge, repo_model.MergeStyleRebase, repo_model.MergeStyleRebaseMerge, repo_model.MergeStyleSquash}
+
+// defaultMergeQueueMethod picks the method the pull request merge box preselects
+func defaultMergeQueueMethod(prConfig *repo_model.PullRequestsConfig) repo_model.MergeStyle {
+	for _, style := range append([]repo_model.MergeStyle{prConfig.DefaultMergeStyle}, MergeQueueMethods...) {
+		if slices.Contains(MergeQueueMethods, style) && prConfig.IsMergeStyleAllowed(style) {
+			return style
+		}
+	}
+	return repo_model.MergeStyleMerge
+}
+
+func DefaultMergeQueueConfig(prConfig *repo_model.PullRequestsConfig) MergeQueueConfig {
 	return MergeQueueConfig{
-		MergeMethod:                  repo_model.MergeStyleMerge,
+		MergeMethod:                  defaultMergeQueueMethod(prConfig),
 		MaxEntriesToBuild:            5,
 		MinEntriesToMerge:            1,
 		MaxEntriesToMerge:            5,
@@ -111,8 +123,8 @@ func DefaultMergeQueueConfig() MergeQueueConfig {
 	}
 }
 
-func (c MergeQueueConfig) WithDefaults() MergeQueueConfig {
-	return util.IfZero(c, DefaultMergeQueueConfig())
+func (c MergeQueueConfig) WithDefaults(prConfig *repo_model.PullRequestsConfig) MergeQueueConfig {
+	return util.IfZero(c, DefaultMergeQueueConfig(prConfig))
 }
 
 var ErrMergeQueueMethodNotAllowed = util.NewInvalidArgumentErrorf("the merge queue merge method is not allowed in the pull request settings")
@@ -122,7 +134,7 @@ func (protectBranch *ProtectedBranch) SetMergeQueue(require bool, cfg MergeQueue
 	switch {
 	case require && !prConfig.IsMergeStyleAllowed(cfg.MergeMethod):
 		return ErrMergeQueueMethodNotAllowed
-	case !slices.Contains([]repo_model.MergeStyle{repo_model.MergeStyleMerge, repo_model.MergeStyleRebase, repo_model.MergeStyleRebaseMerge, repo_model.MergeStyleSquash}, cfg.MergeMethod):
+	case !slices.Contains(MergeQueueMethods, cfg.MergeMethod):
 		return util.NewInvalidArgumentErrorf("merge queue merge method %q is not supported", cfg.MergeMethod)
 	case outOfRange(cfg.MaxEntriesToBuild, 0, 100):
 		return util.NewInvalidArgumentErrorf("merge queue build concurrency must be between 0 and 100")
@@ -278,12 +290,11 @@ func (protectBranch *ProtectedBranch) CanUserDelete(ctx context.Context, user *u
 
 // IsUserMergeWhitelisted checks if some user is whitelisted to merge to this branch
 func IsUserMergeWhitelisted(ctx context.Context, protectBranch *ProtectedBranch, userID int64, permissionInRepo access_model.Permission) bool {
-	if !protectBranch.EnableMergeWhitelist {
-		// Then we need to fall back on whether the user has write permission
-		return permissionInRepo.CanWrite(unit.TypeCode)
+	if !permissionInRepo.CanWrite(unit.TypeCode) {
+		return false
 	}
 
-	if slices.Contains(protectBranch.MergeWhitelistUserIDs, userID) {
+	if !protectBranch.EnableMergeWhitelist || slices.Contains(protectBranch.MergeWhitelistUserIDs, userID) {
 		return true
 	}
 
@@ -324,30 +335,36 @@ func CanBypassBranchProtection(ctx context.Context, protectBranch *ProtectedBran
 
 // IsUserOfficialReviewer check if user is official reviewer for the branch (counts towards required approvals)
 func IsUserOfficialReviewer(ctx context.Context, protectBranch *ProtectedBranch, user *user_model.User) (bool, error) {
-	repo, err := repo_model.GetRepositoryByID(ctx, protectBranch.RepoID)
-	if err != nil {
+	if err := protectBranch.LoadRepo(ctx); err != nil {
 		return false, err
 	}
+	repo := protectBranch.Repo
 
 	if !protectBranch.EnableApprovalsWhitelist {
 		// Anyone with write access is considered official reviewer
-		writeAccess, err := access_model.HasAccessUnit(ctx, user, repo, unit.TypeCode, perm.AccessModeWrite)
-		if err != nil {
-			return false, err
-		}
-		return writeAccess, nil
+		return access_model.HasAccessUnit(ctx, user, repo, unit.TypeCode, perm.AccessModeWrite)
 	}
 
-	if slices.Contains(protectBranch.ApprovalsWhitelistUserIDs, user.ID) {
-		return true, nil
-	}
-
-	inTeam, err := organization.IsUserInTeams(ctx, user.ID, protectBranch.ApprovalsWhitelistTeamIDs)
+	// saved allowlists can outlive repo access, so the reviewer must still belong to the repo
+	teams, err := organization.GetUserRepoTeams(ctx, repo.OwnerID, user.ID, repo.ID)
 	if err != nil {
 		return false, err
 	}
-
-	return inTeam, nil
+	teams = slices.DeleteFunc(teams, func(team *organization.Team) bool {
+		return team.UnitAccessMode(ctx, unit.TypePullRequests) < perm.AccessModeRead
+	})
+	if slices.ContainsFunc(teams, func(team *organization.Team) bool {
+		return slices.Contains(protectBranch.ApprovalsWhitelistTeamIDs, team.ID)
+	}) {
+		return true, nil
+	}
+	if !slices.Contains(protectBranch.ApprovalsWhitelistUserIDs, user.ID) {
+		return false, nil
+	}
+	if len(teams) > 0 || user.ID == repo.OwnerID {
+		return true, nil
+	}
+	return repo_model.IsCollaborator(ctx, repo.ID, user.ID)
 }
 
 // GetProtectedFilePatterns parses a semicolon separated list of protected file patterns and returns a glob.Glob slice

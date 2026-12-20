@@ -16,6 +16,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/panicx"
 	"gitea.dev/modules/repository"
 	api "gitea.dev/modules/structs"
 )
@@ -23,9 +24,7 @@ import (
 var notifiers []Notifier
 
 func recoverPanic() {
-	if err := recover(); err != nil {
-		log.Error("PANIC while notifying: %v\n%s", err, log.Stack(2))
-	}
+	_ = panicx.GuardRecovered(recover(), "panic when notifying")
 }
 
 // RegisterNotifier providers method to receive notify messages

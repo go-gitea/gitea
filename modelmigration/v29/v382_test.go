@@ -12,27 +12,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestAddStoragePathToRepository(t *testing.T) {
-	type Repository struct {
-		ID        int64 `xorm:"pk autoincr"`
-		OwnerName string
-		LowerName string
+func TestDeleteActivityPubKeyPairs(t *testing.T) {
+	type UserSetting struct {
+		SettingKey string
 	}
 
-	x, deferrable := migrationtest.PrepareTestEnv(t, 0, new(Repository))
-	defer deferrable()
+	x, cleanup := migrationtest.PrepareTestEnv(t, 0, new(UserSetting))
+	defer cleanup()
 	if x == nil || t.Failed() {
 		return
 	}
 
-	_, err := x.Insert(
-		&Repository{OwnerName: "User2", LowerName: "repo1"},
-		&Repository{OwnerName: "org3", LowerName: "repo3"},
-	)
+	_, err := x.Insert([]UserSetting{
+		{SettingKey: "activitypub.priv_pem"},
+		{SettingKey: "activitypub.pub_pem"},
+		{SettingKey: "issue.hidden_comment_types"},
+	})
 	require.NoError(t, err)
-	require.NoError(t, AddStoragePathToRepository(t.Context(), x))
 
-	var paths []string
-	require.NoError(t, x.Table("repository").Asc("id").Cols("storage_path").Find(&paths))
-	assert.Equal(t, []string{"user2/repo1", "org3/repo3"}, paths)
+	require.NoError(t, DeleteActivityPubKeyPairs(t.Context(), x))
+
+	var rows []UserSetting
+	require.NoError(t, x.Find(&rows))
+	assert.Equal(t, []UserSetting{{SettingKey: "issue.hidden_comment_types"}}, rows)
 }

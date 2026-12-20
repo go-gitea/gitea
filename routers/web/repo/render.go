@@ -11,8 +11,8 @@ import (
 
 	"gitea.dev/models/renderhelper"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
+	"gitea.dev/modules/setting"
 	"gitea.dev/services/context"
 )
 
@@ -30,12 +30,16 @@ func RenderFile(ctx *context.Context) {
 		return
 	}
 
-	buf, dataRc, _, err := getFileReader(ctx, ctx.Repo.Repository.ID, blob)
+	buf, dataRc, fInfo, err := getFileReader(ctx, ctx.Repo.Repository.ID, blob)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 	defer dataRc.Close()
+	if fInfo.blobOrLfsSize >= setting.UI.MaxDisplayFileSize {
+		ctx.PlainText(http.StatusUnprocessableEntity, ctx.Locale.TrString("repo.file_too_large"))
+		return
+	}
 
 	rctx := renderhelper.NewRenderContextRepoFile(ctx, ctx.Repo.Repository, renderhelper.RepoFileOptions{
 		CurrentRefSubURL: ctx.Repo.RefTypeNameSubURL(),
@@ -67,10 +71,7 @@ func RenderFile(ctx *context.Context) {
 		ctx.SetHeaderContentSecurityPolicyGeneral()
 	}
 
-	err = markup.RenderWithRenderer(rctx, renderer, rendererInput, ctx.Resp)
-	if err != nil {
-		log.Error("Failed to render file %q: %v", ctx.Repo.TreePath, err)
-		http.Error(ctx.Resp, "Failed to render file", http.StatusInternalServerError)
-		return
+	if err := markup.RenderWithRenderer(rctx, renderer, rendererInput, ctx.Resp); err != nil {
+		ctx.ServerErrorAuto(err)
 	}
 }

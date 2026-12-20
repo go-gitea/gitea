@@ -49,3 +49,21 @@
 .markup.rich-diff .code-copy {
   display: none;
 }
+
+.rich-diff-expander {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  padding: 0;
+  border: none;
+  color: var(--color-text-light-2);
+  background: none;
+}
+
+.rich-diff-expander:hover {
+  color: var(--color-text);
+}
+
+.markup.rich-diff > .rich-diff-expander {
+  margin-bottom: 16px;
+}
