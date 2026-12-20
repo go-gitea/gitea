@@ -104,6 +104,10 @@ func DeleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams 
 	}
 	needRewriteKeysFile := deleted > 0
 
+	if err := issues_model.DeleteCommitCommentsByRepoID(ctx, repoID); err != nil {
+		return err
+	}
+
 	if err := deleteDBRepository(ctx, repoID); err != nil {
 		return err
 	}

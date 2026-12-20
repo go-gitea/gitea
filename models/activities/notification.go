@@ -281,7 +281,11 @@ func (n *Notification) HTMLURL(ctx context.Context) string {
 		}
 		return n.Issue.HTMLURL(ctx)
 	case NotificationSourceCommit:
-		return n.Repository.HTMLURL(ctx) + "/commit/" + url.PathEscape(n.CommitID)
+		base := n.Repository.HTMLURL(ctx) + "/commit/" + url.PathEscape(n.CommitID)
+		if n.CommentID > 0 {
+			return base + "#" + issues_model.CommitCommentHashTag(n.CommentID)
+		}
+		return base
 	case NotificationSourceRepository:
 		return n.Repository.HTMLURL(ctx)
 	}
@@ -297,7 +301,11 @@ func (n *Notification) Link(ctx context.Context) string {
 		}
 		return n.Issue.Link()
 	case NotificationSourceCommit:
-		return n.Repository.Link() + "/commit/" + url.PathEscape(n.CommitID)
+		base := n.Repository.Link() + "/commit/" + url.PathEscape(n.CommitID)
+		if n.CommentID > 0 {
+			return base + "#" + issues_model.CommitCommentHashTag(n.CommentID)
+		}
+		return base
 	case NotificationSourceRepository:
 		return n.Repository.Link()
 	}

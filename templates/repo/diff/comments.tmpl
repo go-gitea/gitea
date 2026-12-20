@@ -2,7 +2,7 @@
 {{$repo := $root.Repository -}}
 {{$repoLink := $root.RepoLink -}}
 {{$issue := $root.Issue -}}
-{{$canWrite := or $root.Permission.IsAdmin $root.HasIssuesOrPullsWritePermission -}}
+{{$canWrite := or $root.Permission.IsAdmin $root.HasIssuesOrPullsWritePermission (and $root.IsCommitCommentPage $root.CanWriteCode) -}}
 {{$signedUserID := or $root.SignedUserID NIL -}}
 {{range $comment := $.comments}}
 {{$createdStr:= DateUtils.TimeSince $comment.CreatedUnix}}
@@ -55,7 +55,7 @@
 						</div>
 					{{end}}
 				{{end}}
-				{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "issue_comment" "ConvContentPage" "pr-files" "ConvContentItem" $comment}}
+				{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "issue_comment" "ConvContentPage" (Iif $root.IsCommitCommentPage "commit" "pr-files") "ConvContentItem" $comment}}
 			</div>
 		</div>
 		<div class="ui attached segment comment-body">

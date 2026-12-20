@@ -26,6 +26,9 @@ var _ Notifier = &NullNotifier{}
 
 func (*NullNotifier) Run() {}
 
+func (*NullNotifier) CreateCommitComment(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, commitSHA string, comment *issues_model.Comment, mentions []*user_model.User) {
+}
+
 func (*NullNotifier) CreateIssueComment(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, issue *issues_model.Issue, comment *issues_model.Comment, mentions []*user_model.User) {
 }
 

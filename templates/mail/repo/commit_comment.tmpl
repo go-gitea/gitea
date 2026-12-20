@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html>
+<head>
+	{{template "mail/base/head" .Subject}}
+</head>
+<body>
+	{{if .IsMention}}<p>{{.locale.Tr "mail.issue.x_mentioned_you" .Doer.Name}}</p>{{end}}
+	<p>
+		<strong>{{.Doer.DisplayNameWithFullName}}</strong> commented on commit
+		<a href="{{.Link}}"><code>{{.ShortSHA}}</code></a>
+		{{- if .TreePath}} in <code>{{.TreePath}}</code>{{if .Line}} (line {{.Line}}){{end}}{{end}}:
+	</p>
+	<div>{{.Body}}</div>
+	<p><a href="{{.Link}}">View comment on commit {{.ShortSHA}}</a></p>
+	{{template "mail/base/footer"}}
+</body>
+</html>

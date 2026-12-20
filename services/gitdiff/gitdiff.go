@@ -22,6 +22,7 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
 	pull_model "gitea.dev/models/pull"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/analyze"
@@ -707,6 +708,21 @@ func (diff *Diff) LoadComments(ctx context.Context, issue *issues_model.Issue, c
 	if err != nil {
 		return err
 	}
+	diff.populateComments(allComments)
+	return nil
+}
+
+// LoadCommitComments loads inline commit comments into diff lines and returns general commit comments.
+func (diff *Diff) LoadCommitComments(ctx context.Context, repo *repo_model.Repository, commitSHA string) ([]*issues_model.Comment, error) {
+	inlineComments, generalComments, err := issues_model.FetchCommitCodeComments(ctx, repo, commitSHA)
+	if err != nil {
+		return nil, err
+	}
+	diff.populateComments(inlineComments)
+	return generalComments, nil
+}
+
+func (diff *Diff) populateComments(allComments map[string]map[int64][]*issues_model.Comment) {
 	for _, file := range diff.Files {
 		if lineCommits, ok := allComments[file.Name]; ok {
 			for _, section := range file.Sections {
@@ -726,7 +742,35 @@ func (diff *Diff) LoadComments(ctx context.Context, issue *issues_model.Issue, c
 			}
 		}
 	}
-	return nil
+}
+
+// ValidateCommitCommentTarget verifies that the given file path, side, and line number exist in the diff,
+// and returns the signed line number (< 0 for previous/left, > 0 for proposed/right).
+func (diff *Diff) ValidateCommitCommentTarget(treePath, side string, line int64) (int64, bool) {
+	if treePath == "" || line <= 0 {
+		return 0, false
+	}
+	isLeft := side == "previous" || side == "left"
+	isRight := side == "proposed" || side == "right"
+	if !isLeft && !isRight {
+		return 0, false
+	}
+	for _, file := range diff.Files {
+		if file.Name != treePath {
+			continue
+		}
+		for _, section := range file.Sections {
+			for _, dl := range section.Lines {
+				if isLeft && int64(dl.LeftIdx) == line {
+					return -line, true
+				}
+				if isRight && int64(dl.RightIdx) == line {
+					return line, true
+				}
+			}
+		}
+	}
+	return 0, false
 }
 
 const cmdDiffHead = "diff --git "

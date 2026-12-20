@@ -57,6 +57,7 @@ var (
 		PrefixArchiveFiles                      bool
 		DisableMigrations                       bool
 		DisableStars                            bool `ini:"DISABLE_STARS"`
+		DisableCommitComments                   bool `ini:"DISABLE_COMMIT_COMMENTS"`
 		DefaultBranch                           string
 		DefaultObjectFormat                     string
 		DisableDownloadSourceArchives           bool

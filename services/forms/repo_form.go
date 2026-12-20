@@ -477,6 +477,16 @@ func (f *MergePullRequestForm) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// CommitCommentForm form for adding inline or general comments on commits
+type CommitCommentForm struct {
+	middleware.FormDefaultValidator
+	Content  string   `form:"content"`
+	Side     string   `form:"side"`
+	Line     int64    `form:"line"`
+	TreePath string   `form:"path"`
+	Files    []string `form:"files"`
+}
+
 // CodeCommentForm form for adding code comments for PRs
 type CodeCommentForm struct {
 	middleware.FormDefaultValidator

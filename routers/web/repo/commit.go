@@ -425,6 +425,10 @@ func Diff(ctx *context.Context) {
 		ctx.Data["MergedPRIssueNumber"] = pr.Index
 	}
 
+	if ctx.Data["PageIsWiki"] == nil {
+		prepareCommitCommentPageContext(ctx, commitID, diff)
+	}
+
 	ctx.HTML(http.StatusOK, tplCommitPage)
 }
 
