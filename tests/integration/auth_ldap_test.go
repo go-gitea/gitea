@@ -66,6 +66,7 @@ func TestAuthLDAP(t *testing.T) {
 
 		t.Run("GroupTeamSyncAddMember", testLDAPGroupTeamSyncAddMember)
 		t.Run("GroupTeamSyncRemoveMember", testLDAPGroupTeamSyncRemoveMember)
+		t.Run("GroupTeamSyncRemoveDeactivatedMember", testLDAPGroupTeamSyncRemoveDeactivatedMember)
 	}
 }
 
@@ -485,6 +486,54 @@ func testLDAPGroupTeamSyncRemoveMember(t *testing.T) {
 	isMember, err = organization.IsTeamMember(t.Context(), org.ID, team.ID, user.ID)
 	assert.NoError(t, err)
 	assert.False(t, isMember, "User membership should have been removed from team")
+}
+
+func testLDAPGroupTeamSyncRemoveDeactivatedMember(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	te := prepareLdapTestServerEnv()
+	te.setupAuthSource(t, te.buildAuthSourcePayload(map[string]string{
+		"group_team_map":         `{"cn=ship_crew,ou=people,dc=planetexpress,dc=com": {"org26": ["team11"]}}`,
+		"group_team_map_removal": "on",
+	}))
+
+	org, err := organization.GetOrgByName(t.Context(), "org26")
+	require.NoError(t, err)
+	team, err := organization.GetTeam(t.Context(), org.ID, "team11")
+	require.NoError(t, err)
+
+	// members of LDAP group "cn=ship_crew" are added to the mapped team
+	require.NoError(t, auth.SyncExternalUsers(t.Context(), true))
+	for _, name := range []string{"fry", "leela"} {
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: name})
+		isMember, err := organization.IsTeamMember(t.Context(), org.ID, team.ID, user.ID)
+		require.NoError(t, err)
+		require.True(t, isMember, "User %s should be member of the mapped team", name)
+	}
+
+	// "fry" disappears from LDAP (no longer matched by the user filter)
+	ldapSource := unittest.AssertExistsAndLoadBean(t, &auth_model.Source{Name: "ldap"})
+	ldapConfig, ok := ldapSource.Cfg.(*ldap.Source)
+	require.True(t, ok)
+	ldapConfig.Filter = "(&(objectClass=inetOrgPerson)(memberOf=cn=git,ou=people,dc=planetexpress,dc=com)(!(uid=fry))(uid=%s))"
+	require.NoError(t, auth_model.UpdateSource(t.Context(), ldapSource))
+	require.NoError(t, auth.SyncExternalUsers(t.Context(), true))
+
+	// "fry" is deactivated and removed from the synchronized team and organization
+	fry := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "fry"})
+	assert.False(t, fry.IsActive, "User fry should be inactive")
+	isMember, err := organization.IsTeamMember(t.Context(), org.ID, team.ID, fry.ID)
+	assert.NoError(t, err)
+	assert.False(t, isMember, "User fry should have been removed from the mapped team")
+	isMember, err = organization.IsOrganizationMember(t.Context(), org.ID, fry.ID)
+	assert.NoError(t, err)
+	assert.False(t, isMember, "User fry should have been removed from the organization")
+
+	// other members of "cn=ship_crew" keep their membership
+	leela := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "leela"})
+	assert.True(t, leela.IsActive, "User leela should be active")
+	isMember, err = organization.IsTeamMember(t.Context(), org.ID, team.ID, leela.ID)
+	assert.NoError(t, err)
+	assert.True(t, isMember, "User leela should still be member of the mapped team")
 }
 
 func testLDAPPreventInvalidGroupTeamMap(t *testing.T) {

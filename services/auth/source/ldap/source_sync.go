@@ -230,6 +230,14 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 			if err := user_service.UpdateUser(ctx, usr, opts); err != nil {
 				log.Error("SyncExternalUsers[%s]: Error deactivating user %s: %v", source.AuthSource.Name, usr.Name, err)
 			}
+
+			// A user no longer present in LDAP belongs to none of the mapped LDAP groups,
+			// so remove them from the synchronized teams if removal is enabled
+			if source.GroupsEnabled && source.GroupTeamMapRemoval && len(groupTeamMapping) > 0 {
+				if err := source_service.SyncGroupsToTeamsCached(ctx, usr, nil, groupTeamMapping, true, orgCache, teamCache); err != nil {
+					log.Error("SyncExternalUsers[%s]: Error removing user %s from synchronized teams: %v", source.AuthSource.Name, usr.Name, err)
+				}
+			}
 		}
 	}
 	return nil
