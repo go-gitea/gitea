@@ -286,7 +286,7 @@ func handleSettingsPostMirror(ctx *context.Context) {
 
 	address, err := git.ParseRemoteAddr(form.MirrorAddress, form.MirrorUsername, form.MirrorPassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowed(address, ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(address)
 	}
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "MirrorAddress")
@@ -303,7 +303,7 @@ func handleSettingsPostMirror(ctx *context.Context) {
 		form.LFSEndpoint = pullMirror.LFSEndpoint // the form shows the endpoint without its login
 	}
 	if len(form.LFSEndpoint) > 0 {
-		if err := migrations.IsLFSEndpointAllowed(form.LFSEndpoint, ctx.Doer); err != nil {
+		if err := migrations.IsLFSEndpointAllowed(form.LFSEndpoint); err != nil {
 			handleSettingRemoteAddrError(ctx, err, "mirror_lfs_endpoint")
 			return
 		}
@@ -458,7 +458,7 @@ func handleSettingsPostPushMirrorAdd(ctx *context.Context) {
 
 	address, err := git.ParseRemoteAddr(form.PushMirrorAddress, form.PushMirrorUsername, form.PushMirrorPassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowed(address, ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(address)
 	}
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "PushMirrorAddress")
@@ -1021,13 +1021,7 @@ func handleSettingRemoteAddrError(ctx *context.Context, err error, field string)
 		case addrErr.IsURLError:
 			ctx.JSONErrorWithField(ctx.Tr("form.url_error", addrErr.Host), field)
 		case addrErr.IsPermissionDenied:
-			if addrErr.LocalPath {
-				ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied"), field)
-			} else {
-				ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied_blocked"), field)
-			}
-		case addrErr.IsInvalidPath:
-			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.invalid_local_path"), field)
+			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied_blocked"), field)
 		default:
 			ctx.ServerErrorAuto(err)
 		}

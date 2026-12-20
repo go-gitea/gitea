@@ -1848,6 +1848,7 @@
   "repo.pulls.cmd_instruction_merge_title": "머지",
   "repo.pulls.cmd_instruction_merge_desc": "변경 사항을 머지하고 Gitea에 갱신하십시오.",
   "repo.pulls.cmd_instruction_merge_warning": "경고: \"자동 감지 수동 머지\"가 활성화되지 않아 이 작업은 풀 리퀘스트를 머지할 수 없음.",
+  "repo.pulls.merge_queue.state.waiting": "대기 중",
   "repo.pulls.merge_queue.empty": "병합 대기 중인 풀 리퀘스트가 없습니다.",
   "repo.pulls.merge_queue.empty_desc": "풀 리퀘스트의 \"준비되면 병합\" 버튼을 사용하여 대기열에 추가하세요.",
   "repo.pulls.delete.title": "이 풀 리퀘스트를 삭제하겠습니까?",

@@ -1731,6 +1731,7 @@
   "repo.pulls.cmd_instruction_merge_title": "Birleştir",
   "repo.pulls.cmd_instruction_merge_desc": "Değişiklikleri birleştirin ve Gitea'da güncelleyin.",
   "repo.pulls.cmd_instruction_merge_warning": "Uyarı: Bu işlem değişiklik isteğini birleştiremez, çünkü \"kendiliğinden algılamalı elle birleştirme \" etkin değil",
+  "repo.pulls.merge_queue.state.waiting": "Bekleniyor",
   "repo.pulls.delete.title": "Bu değişiklik isteği silinsin mi?",
   "repo.pulls.delete.text": "Bu değişiklik isteğini gerçekten silmek istiyor musunuz? (Bu işlem tüm içeriği kalıcı olarak silecektir. Arşivde tutma niyetiniz varsa silmek yerine kapatmayı düşünün)",
   "repo.pulls.recently_pushed_new_branches": "<strong>%[1]s</strong> dalına ittiniz %[2]s",

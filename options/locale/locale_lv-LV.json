@@ -1395,6 +1395,7 @@
   "repo.pulls.cmd_instruction_checkout_desc": "Projekta repozitorijā jāizveido jauns atzars un jāpārbauda izmaiņas.",
   "repo.pulls.cmd_instruction_merge_title": "Sapludināt",
   "repo.pulls.cmd_instruction_merge_desc": "Sapludināt izmaiņas un atjaunot tās Gitea.",
+  "repo.pulls.merge_queue.state.waiting": "Gaida",
   "repo.pulls.delete.title": "Dzēst šo izmaiņu pieprasījumu?",
   "repo.pulls.delete.text": "Vai patiešām vēlaties dzēst šo izmaiņu pieprasījumu? (Neatgriezeniski tiks izdzēsts viss saturs. Apsveriet iespēju to aizvērt, ja vēlaties informāciju saglabāt vēsturei)",
   "repo.pulls.recently_pushed_new_branches": "Tu iesūtīji izmaiņas atzarā <strong>%[1]s</strong> %[2]s",
