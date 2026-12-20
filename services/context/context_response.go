@@ -127,6 +127,11 @@ func (ctx *Context) NotFound() {
 	ctx.renderError4xx(1, http.StatusNotFound, "")
 }
 
+// Forbidden displays a 403 (Forbidden) page.
+func (ctx *Context) Forbidden() {
+	ctx.renderError4xx(1, http.StatusForbidden, "")
+}
+
 func (ctx *Context) renderError4xx(skip, status int, msg string) {
 	if !httplib.ClientAcceptHTML(ctx.Req) {
 		msg = util.IfZero(msg, http.StatusText(status))
