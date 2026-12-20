@@ -124,15 +124,14 @@ func (s *egressScope) policy(def EgressPolicy) EgressPolicy {
 func loadEgressFrom(rootCfg ConfigProvider) {
 	children := classifyEgressSections(rootCfg.Section("egress"))
 
-	// the default policy is kept unresolved (portless rules) as the inheritance
-	// base for the scopes, Egress.Default gets its own copy resolved
+	// the default policy stays portless as the scopes' inheritance base, so their
+	// inherited rules resolve ports with the scope's own MODE; Egress.Default gets
+	// a resolved clone (fresh backing array, so resolving it leaves def portless)
 	def := EgressPolicy{
 		Mode:  egressMode(rootCfg.Section("egress"), policy.Lax),
 		Allow: loadRules(sortSectionsByName(children.allow)),
 		Deny:  loadRules(sortSectionsByName(children.deny)),
 	}
-	// slices.Clone gives the copy a fresh backing array, so resolving the copy's
-	// ports leaves def's rules portless for the scopes to resolve with their own MODE
 	Egress.Default = def.Clone()
 	fillEgressPorts(&Egress.Default)
 
@@ -245,10 +244,7 @@ func fillEgressPorts(p *EgressPolicy) {
 	}
 }
 
-// loadRules parses rule sections ([egress.allow.<name>]/[egress.deny.<name>]).
-// The [egress] section is new config, so invalid rules stop the startup — unlike
-// the legacy host lists, which only fatal on block entries. All invalid rules are
-// reported first, so one startup shows every broken rule, not just the first.
+// loadRules parses named egress rule sections under allow or deny lists
 func loadRules(sections []ConfigSection) []policy.Rule {
 	rules := make([]policy.Rule, 0, len(sections))
 	invalid := 0

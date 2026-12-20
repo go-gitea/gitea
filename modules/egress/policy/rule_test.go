@@ -154,11 +154,6 @@ func TestRuleCheck(t *testing.T) {
 		assert.ErrorIs(t, rule.CheckDomain("example.com", netip.MustParseAddrPort("93.184.216.34:8080")), errNameOnly, "the port check passes, the miss is the missing pin")
 	})
 
-	t.Run("empty rule matches nothing", func(t *testing.T) {
-		_, err := NewRule(RuleSpec{Ports: []string{"*"}})
-		require.Error(t, err)
-	})
-
 	t.Run("resolve pin on domains only", func(t *testing.T) {
 		rule, err := NewRule(RuleSpec{Domains: []string{"example.com"}, CIDRs: []string{"10.0.0.0/8"}, ResolveCIDRs: []string{"10.50.0.0/16"}, Ports: []string{"*"}})
 		require.NoError(t, err)

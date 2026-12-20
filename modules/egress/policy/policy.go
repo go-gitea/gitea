@@ -45,7 +45,7 @@ type Policy struct {
 	block              BlockList
 	allowKey, blockKey string // the settings the lists were read from, named in rejections
 	proxyFunc          func(*http.Request) (*url.URL, error)
-	lookupIP           func(ctx context.Context, host string) ([]net.IP, error) // stubbable in tests, resolveIP in production
+	lookupIP           func(ctx context.Context, host string) ([]net.IP, error) // stub for tests
 }
 
 type Option func(*Policy)
@@ -192,8 +192,7 @@ func (p *Policy) CheckHost(u *url.URL) error {
 	return p.checkAddr(host, addrPort) // invalid ip doesn't match anything
 }
 
-// CheckHostIPs reports whether u's host may be called, it resolves the host and every address must pass as the dialer may pick any.
-// TODO: no caller bounds ctx with a deadline yet — a hung resolver still stalls the migration submission.
+// CheckHostIPs reports whether u's host may be called, it attempts to resolve the host and every address must pass as the dialer may pick any.
 func (p *Policy) CheckHostIPs(ctx context.Context, u *url.URL) error {
 	// hosts behind a proxy may have no DNS resolver, the name-only CheckHost screen still applies
 	ips, _ := p.lookupIP(ctx, u.Hostname())
@@ -300,7 +299,7 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if proxyURL != nil {
 		// hosts behind a proxy may have no DNS resolver: CheckHostIPs falls back
 		// to the name-only CheckHost screen when resolution fails
-		if err := t.policy.CheckHostIPs(req.Context(), req.URL); err != nil {
+		if err = t.policy.CheckHostIPs(req.Context(), req.URL); err != nil {
 			return nil, err
 		}
 		req = req.WithContext(context.WithValue(req.Context(), proxyContextKey{}, proxySelection{url: proxyURL, addr: ProxyDialAddr(proxyURL)}))
@@ -321,12 +320,7 @@ func DefaultHTTPTransport() *http.Transport {
 	}
 }
 
-// WrapTransport returns a RoundTripper enforcing the policy on every request made
-// with t's configuration: direct dials are checked at connect time, proxied
-// targets are prechecked before hand-off. t is cloned first, so it may be shared
-// or already in use and is left untouched; the clone's Proxy and DialContext are
-// replaced with the policy's own — values set for them on t are discarded, the
-// dial-time check needs its own dialer.
+// WrapTransport returns a RoundTripper enforcing the policy on requests
 func (p *Policy) WrapTransport(t *http.Transport) http.RoundTripper {
 	clone := t.Clone()
 	clone.Proxy = p.proxyFromContext

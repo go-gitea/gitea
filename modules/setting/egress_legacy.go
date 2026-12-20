@@ -128,12 +128,10 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 }
 
 // legacyEgressRules converts one legacy comma separated host list into rules, one
-// entry per rule; origin names the list in denial messages. CIDR and address
-// entries get the same validation as the new syntax (no catch-alls, host bits
-// or zones — v28.5.0 rejected those too), domain patterns get the new-syntax
-// validation via NewRule, but an entry that fails to parse — or that could only
-// map to a catch-all or never-matching rule — stops the startup on deny lists,
-// as a dropped block entry would allow a blocked host.
+// entry per rule; origin names the list in denial messages. Entries get the new-syntax
+// validation (no catch-alls, host bits or zones — v28.5.0 rejected those too), but an
+// invalid entry stops the startup on deny lists: a dropped block entry would allow a
+// blocked host. On allow lists it is reported and skipped.
 func legacyEgressRules(origin, hostList string, mode policy.Mode, isDeny bool) []policy.Rule {
 	rules := []policy.Rule{}
 	for entry := range strings.SplitSeq(hostList, ",") {
@@ -155,10 +153,8 @@ func legacyEgressRules(origin, hostList string, mode policy.Mode, isDeny bool) [
 }
 
 // legacyEntryRule parses one legacy host-list entry into exactly one rule: embedded
-// port syntax survives, a portless entry gets the mode's default ports, named range
-// aliases are unwrapped by the rule itself. Domain patterns keep their v28 meaning
-// (legacyDomainPatterns) and are validated by NewRule; catch-alls and targets that
-// could never match a dialed host are rejected, like the new rule syntax does.
+// ports survive, portless entries get the mode default, domain patterns keep their
+// v28 meaning via legacyDomainPatterns and NewRule's validation.
 func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, error) {
 	target, portSpec, err := splitLegacyEntry(entry)
 	if err != nil {
@@ -223,8 +219,8 @@ func withDefaultPorts(rule policy.Rule, mode policy.Mode, isDeny bool) policy.Ru
 	return rule
 }
 
-// legacyCIDRRule fills the ports of a CIDR rule built outside NewRule, keeping
-// the loose legacy CIDR grammar (host bits and zones are accepted).
+// legacyCIDRRule fills the ports of a CIDR rule built outside NewRule; host bits
+// and zones were already rejected by legacyEntryRule
 func legacyCIDRRule(rule policy.Rule, portItems []string, mode policy.Mode, isDeny bool) (policy.Rule, error) {
 	if len(portItems) == 0 {
 		return withDefaultPorts(rule, mode, isDeny), nil
