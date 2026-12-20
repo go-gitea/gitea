@@ -36,6 +36,7 @@ func TestOrg(t *testing.T) {
 	t.Run("TeamSearch", testTeamSearch)
 	t.Run("TeamsPage", testTeamsPage)
 	t.Run("OrgSettings", testOrgSettings)
+	t.Run("OrgSettingsLabels", testOrgSettingsLabels)
 }
 
 func testOrgRepos(t *testing.T) {
@@ -344,4 +345,22 @@ func testOrgSettings(t *testing.T) {
 	org = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 3})
 	assert.Equal(t, "org3 new full name", org.FullName)
 	assert.Empty(t, org.Email)
+}
+
+func testOrgSettingsLabels(t *testing.T) {
+	session := loginUser(t, "user2")
+	req := NewRequest(t, "GET", "/org/org3/settings/labels")
+	resp := session.MakeRequest(t, req, http.StatusOK)
+	htmlDoc := NewHTMLParser(t, resp.Body)
+
+	// the issue links of org labels must point to the organization's issue list, not the global dashboard
+	links := htmlDoc.Find(".issue-label-list .label-issues a.open-issues")
+	require.Equal(t, 2, links.Length())
+	hrefs := links.Map(func(_ int, s *goquery.Selection) string {
+		return s.AttrOr("href", "")
+	})
+	assert.ElementsMatch(t, []string{"/org/org3/issues?labels=3", "/org/org3/issues?labels=4"}, hrefs)
+
+	// the linked page must be accessible and filter by the org label
+	session.MakeRequest(t, NewRequest(t, "GET", "/org/org3/issues?labels=4"), http.StatusOK)
 }
