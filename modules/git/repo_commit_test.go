@@ -56,6 +56,8 @@ func TestRepository_CommitQueries(t *testing.T) {
 			assert.Nil(t, commit)
 			assert.Error(t, err)
 			assert.True(t, IsErrNotExist(err))
+			_, err = bareRepo1.GetCommit(t.Context(), "master^{/.}")
+			assert.True(t, IsErrNotExist(err))
 		}},
 		{"TestIsCommitInRepo", func(t *testing.T, bareRepo1 *Repository) {
 			exist, err := IsCommitInRepo(t.Context(), bareRepo1, "2839944139e0de9737a044f78b0e4b40d989a9e3")
@@ -97,6 +99,25 @@ func TestRepository_CommitQueries(t *testing.T) {
 					assert.Equal(t, testCase.ExpectedCommitID, commitID)
 				}
 			}
+		}},
+		{"TestSearchCommits", func(t *testing.T, bareRepo1 *Repository) {
+			commit, err := bareRepo1.GetCommit(t.Context(), "master")
+			require.NoError(t, err)
+			search := func(query string) []*Commit {
+				commits, err := commit.SearchCommits(t.Context(), bareRepo1, NewSearchCommitsOptions(query, false))
+				require.NoError(t, err)
+				return commits
+			}
+			// commit 8006ff9a is authored and committed by "Tris Forster" on 2018-04-18, its parent is committed by "Example User"
+			matches := search("8006ff9a nonexistent-keyword")
+			require.Len(t, matches, 1)
+			assert.Equal(t, "8006ff9adbf0cb94da7dad9e537e53817f9fa5c0", matches[0].ID.String())
+			assert.Empty(t, search("author:tr.s 8006ff9a"), "the author is not a regular expression")
+			assert.Empty(t, search("committer:example 8006ff9a"), "a commit ID doesn't match its ancestors")
+			assert.Empty(t, search("after:2018-04-19 8006ff9a"))
+			assert.Len(t, search("file2.txt"), 1)
+			assert.Empty(t, search(`\E.*`), `git with PCRE ends its "--fixed-strings" quoting at \E`)
+			assert.Len(t, NewSearchCommitsOptions(strings.Repeat("a ", 2*maxSearchCommitsTerms), false).Keywords, maxSearchCommitsTerms)
 		}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -148,6 +169,13 @@ func TestCommitsByFileAndRange(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, commits, 1)
 	assert.False(t, hasMore)
+
+	commits, _, err = bareRepo1.CommitsByFileAndRange(t.Context(), CommitsByFileAndRangeOptions{Revision: "master", File: ":(glob)**/hello", Page: 1})
+	require.NoError(t, err)
+	assert.Empty(t, commits)
+
+	_, err = bareRepo1.GetCommitByPath(t.Context(), "*.txt")
+	assert.True(t, IsErrNotExist(err))
 
 	repoFollowRenameDir := filepath.Join(t.TempDir(), "repo.git")
 	require.NoError(t, gitcmd.NewCommand("init").AddDynamicArguments(repoFollowRenameDir).RunWithStderr(t.Context()))

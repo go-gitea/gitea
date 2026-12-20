@@ -18,8 +18,10 @@ import (
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
@@ -162,7 +164,8 @@ type PullRequest struct {
 	Merger         *user_model.User   `xorm:"-"`
 	MergedUnix     timeutil.TimeStamp `xorm:"updated INDEX"`
 
-	isHeadRepoLoaded bool `xorm:"-"`
+	isHeadRepoLoaded bool                  `xorm:"-"`
+	isInMergeQueue   optional.Option[bool] `xorm:"-"`
 
 	Flow PullRequestFlow `xorm:"NOT NULL DEFAULT 0"`
 }
@@ -295,8 +298,9 @@ func (pr *PullRequest) LoadRequestedReviewersTeams(ctx context.Context) error {
 		return err
 	}
 
+	pr.RequestedReviewersTeams = nil
 	for _, review := range reviews {
-		if review.ReviewerTeamID != 0 {
+		if review.ReviewerTeam != nil { // nil if the team has been deleted
 			pr.RequestedReviewersTeams = append(pr.RequestedReviewersTeams, review.ReviewerTeam)
 		}
 	}
@@ -673,6 +677,18 @@ func (pr *PullRequest) IsWorkInProgress(ctx context.Context) bool {
 	return HasWorkInProgressPrefix(pr.Issue.Title)
 }
 
+func (pr *PullRequest) InMergeQueue(ctx context.Context) bool {
+	if !pr.isInMergeQueue.Has() {
+		queued, err := pull_model.GetQueuedPullIDs(ctx, []int64{pr.ID})
+		if err != nil {
+			log.Error("GetQueuedPullIDs: %v", err)
+			return false
+		}
+		pr.isInMergeQueue = optional.Some(queued.Contains(pr.ID))
+	}
+	return pr.isInMergeQueue.Value()
+}
+
 // HasWorkInProgressPrefix determines if the given PR title has a Work In Progress prefix
 func HasWorkInProgressPrefix(title string) bool {
 	_, ok := CutWorkInProgressPrefix(title)
@@ -782,7 +798,7 @@ func HasEnoughApprovals(ctx context.Context, protectBranch *git_model.ProtectedB
 	return GetGrantedApprovalsCount(ctx, protectBranch, pr) >= protectBranch.RequiredApprovals
 }
 
-// GetGrantedApprovalsCount returns the number of granted approvals for pr. A granted approval must be authored by a user in an approval whitelist.
+// GetGrantedApprovalsCount returns the number of granted approvals for pr.
 func GetGrantedApprovalsCount(ctx context.Context, protectBranch *git_model.ProtectedBranch, pr *PullRequest) int64 {
 	sess := db.GetEngine(ctx).Where("issue_id = ?", pr.IssueID).
 		And("type = ?", ReviewTypeApprove).
@@ -791,13 +807,41 @@ func GetGrantedApprovalsCount(ctx context.Context, protectBranch *git_model.Prot
 	if protectBranch.IgnoreStaleApprovals {
 		sess = sess.And("stale = ?", false)
 	}
-	approvals, err := sess.Count(new(Review))
+	var approvals []struct {
+		ReviewerID       int64
+		OriginalAuthorID int64
+	}
+	if err := sess.Table("review").Cols("reviewer_id", "original_author_id").Find(&approvals); err != nil {
+		log.Error("GetGrantedApprovalsCount: %v", err)
+		return 0
+	}
+
+	reviewerIDs := make(container.Set[int64], len(approvals))
+	for _, approval := range approvals {
+		if approval.OriginalAuthorID == 0 {
+			reviewerIDs.Add(approval.ReviewerID)
+		}
+	}
+	reviewers, err := user_model.GetUsersMapByIDs(ctx, reviewerIDs.Values())
 	if err != nil {
 		log.Error("GetGrantedApprovalsCount: %v", err)
 		return 0
 	}
 
-	return approvals
+	var count int64
+	for _, approval := range approvals {
+		official := approval.OriginalAuthorID != 0
+		if reviewer := reviewers[approval.ReviewerID]; !official && reviewer != nil {
+			if official, err = git_model.IsUserOfficialReviewer(ctx, protectBranch, reviewer); err != nil {
+				log.Error("GetGrantedApprovalsCount: %v", err)
+				return 0
+			}
+		}
+		if official {
+			count++
+		}
+	}
+	return count
 }
 
 // MergeBlockedByRejectedReview returns true if merge is blocked by rejected reviews

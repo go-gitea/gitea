@@ -14,7 +14,6 @@ import (
 	"gitea.dev/models/auth"
 	git_model "gitea.dev/models/git"
 	repo_model "gitea.dev/models/repo"
-	"gitea.dev/modules/json"
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
@@ -173,14 +172,14 @@ func testGetLFSRange(t *testing.T) {
 		{"bytes=1-1", "2", http.StatusPartialContent},
 		{"bytes=1-3", "234", http.StatusPartialContent},
 		{"bytes=1-", "23456789\n", http.StatusPartialContent},
-		// end-range smaller than start-range is ignored
-		{"bytes=1-0", "23456789\n", http.StatusPartialContent},
+		{"bytes=-3", "89\n", http.StatusPartialContent},
 		{"bytes=0-10", "123456789\n", http.StatusPartialContent},
 		// end-range bigger than length-1 is ignored
 		{"bytes=0-11", "123456789\n", http.StatusPartialContent},
 		{"bytes=11-", "Requested Range Not Satisfiable", http.StatusRequestedRangeNotSatisfiable},
 		// incorrect header value cause whole header to be ignored
 		{"bytes=-", "123456789\n", http.StatusOK},
+		{"bytes=1-0", "123456789\n", http.StatusOK},
 		{"foobar", "123456789\n", http.StatusOK},
 	}
 
@@ -193,10 +192,7 @@ func testGetLFSRange(t *testing.T) {
 			if tt.status == http.StatusPartialContent || tt.status == http.StatusOK {
 				assert.Equal(t, tt.out, resp.Body.String())
 			} else {
-				var er lfs.ErrorResponse
-				err := json.Unmarshal(resp.Body.Bytes(), &er)
-				assert.NoError(t, err)
-				assert.Equal(t, tt.out, er.Message)
+				assert.JSONEq(t, `{"message":"`+tt.out+`"}`, resp.Body.String())
 			}
 		})
 	}

@@ -20,7 +20,6 @@
   is_admin: true
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -57,7 +56,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -95,7 +93,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -132,7 +129,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -169,7 +165,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: false
   prohibit_login: false
   avatar: ""
@@ -206,7 +201,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -243,7 +237,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -280,7 +273,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -317,7 +309,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -355,7 +346,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -392,7 +382,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -429,7 +418,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -466,7 +454,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -503,7 +490,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -540,7 +526,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -577,7 +562,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -614,7 +598,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -651,7 +634,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -688,7 +670,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -725,7 +706,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -762,7 +742,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -799,7 +778,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -836,7 +814,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -873,7 +850,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -910,7 +886,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -947,7 +922,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -984,7 +958,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -1021,7 +994,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -1058,7 +1030,6 @@
   is_admin: false
   is_restricted: true
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -1095,7 +1066,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -1132,7 +1102,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -1169,7 +1138,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -1206,7 +1174,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -1244,7 +1211,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: false
   prohibit_login: false
   avatar: ""
@@ -1281,7 +1247,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -1318,7 +1283,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -1355,7 +1319,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: true
   avatar: ""
@@ -1392,7 +1355,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -1429,7 +1391,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -1466,7 +1427,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -1503,7 +1463,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""
@@ -1540,7 +1499,6 @@
   is_admin: false
   is_restricted: false
   allow_git_hook: false
-  allow_import_local: false
   allow_create_organization: true
   prohibit_login: false
   avatar: ""

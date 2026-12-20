@@ -4,6 +4,7 @@
 package asymkey
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -38,12 +39,14 @@ func TestWriteAuthorizedStringForKey(t *testing.T) {
 	}
 
 	t.Run("PublicKey", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.AppPath, filepath.FromSlash("C:/Program Files/Gitea/gitea.exe"))()
+		defer test.MockVariableValue(&setting.CustomConf, filepath.FromSlash("C:/Program Data/Gitea/app.ini"))()
 		testValid(t, &PublicKey{
 			OwnerID: 123,
 			Content: validKeyContent + " any-comment",
 			Type:    KeyTypeUser,
 		}, `# gitea public key
-command="/tmp/gitea --config=/tmp/app.ini serv key-0",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty,no-user-rc,restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICV0MGX/W9IvLA4FXpIuUcdDcbj5KX4syHgsTy7soVgf user-123
+command="\"C:/Program Files/Gitea/gitea.exe\" --config=\"C:/Program Data/Gitea/app.ini\" serv key-0",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty,no-user-rc,restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICV0MGX/W9IvLA4FXpIuUcdDcbj5KX4syHgsTy7soVgf user-123
 `)
 	})
 
