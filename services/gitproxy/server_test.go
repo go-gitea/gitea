@@ -304,9 +304,9 @@ func TestProxyCONNECT(t *testing.T) {
 
 func TestProxyCONNECTOperator(t *testing.T) {
 	t.Parallel()
-	// a loopback literal keeps the precheck deterministic: viaProxy allows loopback,
-	// and IP literals need no DNS resolution
-	const target = "127.0.0.1:9443"
+	// domain target: the precheck's lookup gets NXDOMAIN and the name-only
+	// fallback applies; wildcard DNS resolving it to a private address would deny
+	const target = "git.example.com:443"
 
 	t.Run("HTTP", func(t *testing.T) {
 		t.Parallel()
@@ -504,8 +504,8 @@ func TestProxyHTTP(t *testing.T) {
 		opURL, err := url.Parse(operator.URL)
 		require.NoError(t, err)
 
-		rec := serve(newServer(viaProxy(opURL), "", nil), http.MethodGet, "http://127.0.0.1:9443/repo.git", "")
-		assert.Equal(t, "http://127.0.0.1:9443/repo.git", rec.Body.String())
+		rec := serve(newServer(viaProxy(opURL), "", nil), http.MethodGet, "http://git.example.com/repo.git", "")
+		assert.Equal(t, "http://git.example.com/repo.git", rec.Body.String())
 	})
 
 	t.Run("Denied", func(t *testing.T) {
