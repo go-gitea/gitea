@@ -431,6 +431,11 @@ func serviceRPC(ctx *context.Context, service string) {
 		RunWithStderr(ctx)
 	if err != nil && !gitcmd.IsErrorCanceledOrKilled(err) && !httplib.IsClientOrNetworkError(ctx, err) {
 		log.Error("Fail to serve RPC(%s) for repo %s: %v", service, h.getStorageRepo().LogString(), err)
+		// If git failed before producing any output (e.g. invalid request body), the response
+		// has not been started yet: report the failure instead of an empty "200 OK" response.
+		if ctx.Resp.WrittenStatus() == 0 {
+			ctx.PlainText(http.StatusInternalServerError, fmt.Sprintf("Failed to serve git-%s request", service))
+		}
 	}
 }
 

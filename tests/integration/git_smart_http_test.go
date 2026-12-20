@@ -30,6 +30,7 @@ func TestGitSmartHTTP(t *testing.T) {
 		testGitSmartHTTPTokenScopes(t)
 		testRenamedRepo(t, u)
 		testGitArchiveRemote(t, u)
+		t.Run("InvalidRPCRequest", testGitSmartHTTPInvalidRPCRequest)
 		t.Run("AnonymousAccess-Repo", func(t *testing.T) { testGitSmartHTTPPrivateRepoAnonymousAccess(t, false) })
 		t.Run("AnonymousAccess-Wiki", func(t *testing.T) { testGitSmartHTTPPrivateRepoAnonymousAccess(t, true) })
 		t.Run("BeingCreated", func(t *testing.T) {
@@ -162,6 +163,25 @@ func testRenamedRepo(t *testing.T, u *url.URL) {
 	defer test.MockVariableValue(&setting.Service.RequireSignInViewStrict, true)()
 	MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs"), http.StatusUnauthorized)
 	MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs").AddBasicAuth("user2"), http.StatusOK)
+}
+
+// testGitSmartHTTPInvalidRPCRequest checks that a git command failure on invalid input is
+// reported with an error status instead of "200 OK" with an empty body.
+func testGitSmartHTTPInvalidRPCRequest(t *testing.T) {
+	// wrong content type is rejected before running git
+	req := NewRequestWithBody(t, "POST", "/user2/repo1.git/git-upload-pack", strings.NewReader("0000")).AddBasicAuth("user2")
+	MakeRequest(t, req, http.StatusBadRequest)
+
+	// an invalid pkt-line body makes "git upload-pack" fail without writing any output
+	req = NewRequestWithBody(t, "POST", "/user2/repo1.git/git-upload-pack", strings.NewReader("invalid pkt-line data")).AddBasicAuth("user2")
+	req.Header.Set("Content-Type", "application/x-git-upload-pack-request")
+	resp := MakeRequest(t, req, http.StatusInternalServerError)
+	assert.NotEmpty(t, resp.Body.String())
+
+	// a valid (empty) request still succeeds
+	req = NewRequestWithBody(t, "POST", "/user2/repo1.git/git-upload-pack", strings.NewReader("0000")).AddBasicAuth("user2")
+	req.Header.Set("Content-Type", "application/x-git-upload-pack-request")
+	MakeRequest(t, req, http.StatusOK)
 }
 
 func testGitArchiveRemote(t *testing.T, u *url.URL) {
