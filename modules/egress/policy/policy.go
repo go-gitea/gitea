@@ -6,6 +6,7 @@ package policy
 import (
 	"cmp"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -272,13 +273,21 @@ func (p *Policy) proxyFromContext(req *http.Request) (*url.URL, error) {
 // Transport is the policy-enforcing http.RoundTripper: it prechecks the target
 // of every proxied request before hand-off (a proxy resolves the target itself,
 // so the dial-time check only ever sees the proxy) and scopes the proxy dial
-// exemption to the request that selected it. It embeds the inner transport so
-// callers can still tune TLSClientConfig and friends.
+// exemption to the request that selected it — neither is possible inside
+// http.Transport's own hooks. The inner transport is unexported so callers can
+// not replace its Proxy and DialContext and silently drop the checks; the
+// setters expose the tunables callers actually need.
 type Transport struct {
-	*http.Transport
+	inner  *http.Transport
 	policy *Policy
 	next   http.RoundTripper // the inner transport, swappable in tests
 }
+
+// SetTLSClientConfig sets the TLS config of the inner transport
+func (t *Transport) SetTLSClientConfig(cfg *tls.Config) { t.inner.TLSClientConfig = cfg }
+
+// SetReadBufferSize sets the read buffer size of the inner transport
+func (t *Transport) SetReadBufferSize(n int) { t.inner.ReadBufferSize = n }
 
 // RoundTrip prechecks proxied targets and annotates the request with the selected
 // proxy before delegating. Direct requests need no precheck: the dial-time check
@@ -299,7 +308,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	next := t.next
 	if next == nil {
-		next = t.Transport
+		next = t.inner
 	}
 	return next.RoundTrip(req)
 }
@@ -317,5 +326,5 @@ func (p *Policy) NewHTTPTransport() *Transport {
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
-	return &Transport{Transport: t, policy: p, next: t}
+	return &Transport{inner: t, policy: p, next: t}
 }

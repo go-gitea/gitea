@@ -36,7 +36,7 @@ func NewMigrationHTTPTransport() http.RoundTripper {
 
 func newMigrationTransport() *policy.Transport {
 	t := egress.NewMigrationPolicy().NewHTTPTransport()
-	t.TLSClientConfig = &tls.Config{InsecureSkipVerify: setting.Migrations.SkipTLSVerify}
+	t.SetTLSClientConfig(&tls.Config{InsecureSkipVerify: setting.Migrations.SkipTLSVerify})
 	return t
 }
 
