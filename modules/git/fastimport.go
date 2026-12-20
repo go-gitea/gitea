@@ -6,6 +6,7 @@ package git
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -13,8 +14,6 @@ import (
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/util"
-
-	"github.com/syndtr/goleveldb/leveldb/errors"
 )
 
 type FastImportInit struct {
