@@ -145,10 +145,10 @@ export async function apiCreateProject(requestContext: APIRequestContext, owner:
   return (await response.json()).id;
 }
 
-export async function apiCreateLabel(requestContext: APIRequestContext, owner: string, repo: string, name: string, color: string) {
+export async function apiCreateLabel(requestContext: APIRequestContext, owner: string, repo: string, name: string, color: string, {description}: {description?: string} = {}) {
   await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/labels`, {
     headers: apiHeaders(),
-    data: {name, color},
+    data: {name, color, description},
   }), 'apiCreateLabel');
 }
 
