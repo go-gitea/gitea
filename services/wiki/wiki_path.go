@@ -130,12 +130,24 @@ func (ctx *WikiContext) gitDirectoryTitle(segment string) string {
 	return title
 }
 
-func (ctx *WikiContext) gitDirToWebPath(gitDir string) string {
+func (ctx *WikiContext) gitDirectoryTitles(gitDir string) []string {
 	segments := strings.Split(gitDir, "/")
 	for i, segment := range segments {
-		segments[i] = titleToWebPath(ctx.gitDirectoryTitle(segment))
+		segments[i] = ctx.gitDirectoryTitle(segment)
 	}
-	return strings.Join(segments, "/")
+	return segments
+}
+
+func (ctx *WikiContext) WebDirectoryTitle(gitDir string) string {
+	return strings.Join(ctx.gitDirectoryTitles(gitDir), " / ")
+}
+
+func (ctx *WikiContext) gitDirToWebPath(gitDir string) string {
+	titles := ctx.gitDirectoryTitles(gitDir)
+	for i, title := range titles {
+		titles[i] = titleToWebPath(title)
+	}
+	return strings.Join(titles, "/")
 }
 
 func joinPath(parent, child string) string {

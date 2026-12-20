@@ -36,7 +36,7 @@
 						{{if .CommitCount}}<span>{{.CommitCount}}</span> {{end}}{{svg "octicon-history"}}
 					</a>
 					<div class="tw-flex-1 gt-ellipsis">
-						{{$.CurrentWikiPage.WebTitle}}
+						{{if .WikiDirectory}}{{.WikiDirectory}} / {{end}}{{$.CurrentWikiPage.WebTitle}}
 						<div class="ui sub header gt-ellipsis">
 							{{$committer := $.CurrentWikiPage.LastCommit.Committer}}
 							{{ctx.Locale.Tr "repo.wiki.last_commit_info" $committer.Name (DateUtils.TimeSince $committer.When)}}

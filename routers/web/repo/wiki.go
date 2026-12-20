@@ -266,6 +266,7 @@ func wikiView(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 	}
 	ctx.Data["WikiPages"] = pages
 	ctx.Data["CurrentWikiPage"] = curPage
+	ctx.Data["WikiDirectory"] = ctxWiki.WebDirectoryTitle(curPage.GitDir)
 	ctx.Data["WikiMatches"] = slices.DeleteFunc(ret.matchedEntries, func(entry *wiki_service.EntryMeta) bool {
 		return !entry.IsPage() || entry.GitPath == curPage.GitPath
 	})
@@ -379,6 +380,7 @@ func wikiPages(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 		return base.NaturalSortCompare(a.WebTitle, b.WebTitle)
 	})
 	ctx.Data["WikiPages"] = pages
+	ctx.Data["WikiDirectory"] = ctxWiki.WebDirectoryTitle(curPage.GitPath)
 
 	ctx.HTML(http.StatusOK, tplWikiPages)
 }

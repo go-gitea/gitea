@@ -72,6 +72,7 @@ func testRepoWikiPages(t *testing.T) {
 		resp := MakeRequest(t, req, http.StatusOK)
 
 		doc := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "Pages", doc.Find(".wiki.pages h2 > span").First().Text())
 		expectedPagePaths := []string{
 			"files", "images", "Home", "jpeg.jpg", "Page-With-Image", "Page-With-Spaced-Name", "Unescaped-File",
 		}
@@ -100,7 +101,14 @@ func testRepoWikiPages(t *testing.T) {
 		content, err := blob.GetBlobContent(t.Context(), 1)
 		require.NoError(t, err)
 		assert.Empty(t, content)
-		MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/wiki/files/New-folder-100%25"), http.StatusOK)
+		const dirURL = "/user2/repo1/wiki/files/New-folder-100%25"
+		resp := MakeRequest(t, NewRequest(t, "GET", dirURL), http.StatusOK)
+		doc := NewHTMLParser(t, resp.Body)
+		assert.Contains(t, doc.Find(".wiki .dividing.header .gt-ellipsis").First().Text(), "files / New folder 100% / Home")
+
+		resp = MakeRequest(t, NewRequest(t, "GET", dirURL+"?action=_pages"), http.StatusOK)
+		doc = NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "Pages / files / New folder 100%", doc.Find(".wiki.pages h2 > span").First().Text())
 	})
 }
 
