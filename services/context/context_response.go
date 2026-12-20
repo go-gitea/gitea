@@ -24,6 +24,30 @@ import (
 	"gitea.dev/modules/web/middleware"
 )
 
+// redirectToCanonicalPathPrefix redirects a GET or HEAD request whose path starts with requestPrefix,
+// which was matched case-insensitively, to the same URL with canonicalPrefix (the real letter casing of the names).
+// The prefixes are escaped paths without AppSubURL, e.g. "/owner/repo". It returns true if a redirect was written.
+// A temporary redirect is used, so a later rename that only changes the letter casing can't cause a cached redirect loop.
+func redirectToCanonicalPathPrefix(ctx *Base, requestPrefix, canonicalPrefix string) bool {
+	if requestPrefix == canonicalPrefix || (ctx.Req.Method != http.MethodGet && ctx.Req.Method != http.MethodHead) {
+		return false
+	}
+	// go-get does not support redirects: https://github.com/golang/go/issues/19760
+	if ctx.FormString("go-get") == "1" {
+		return false
+	}
+	rest, ok := strings.CutPrefix(ctx.Req.URL.EscapedPath(), requestPrefix)
+	if !ok || (rest != "" && rest[0] != '/') {
+		return false
+	}
+	redirectPath := canonicalPrefix + rest
+	if ctx.Req.URL.RawQuery != "" {
+		redirectPath += "?" + ctx.Req.URL.RawQuery
+	}
+	ctx.Redirect(setting.AppSubURL+redirectPath, http.StatusTemporaryRedirect)
+	return true
+}
+
 // RedirectToUser redirect to a differently-named user
 func RedirectToUser(ctx *Base, doer *user_model.User, userName string, redirectUserID int64) {
 	user, err := user_model.GetUserByID(ctx, redirectUserID)

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"gitea.dev/models/organization"
@@ -36,6 +37,12 @@ func UserAssignmentWeb() func(ctx *Context) {
 	return func(ctx *Context) {
 		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, ctx.ServerErrorAuto)
 		ctx.Data["ContextUser"] = ctx.ContextUser
+		// redirect user/org pages like "/{username}" and "/{username}/-/..." to the canonical letter casing,
+		// requests with a repository name are handled by RepoAssignment or are git requests which shouldn't be redirected
+		if username := ctx.PathParam("username"); ctx.ContextUser != nil && ctx.PathParam("reponame") == "" &&
+			username != ctx.ContextUser.Name && isProfileVisibleToDoer(ctx, ctx.ContextUser, ctx.Doer) {
+			redirectToCanonicalPathPrefix(ctx.Base, "/"+url.PathEscape(username), "/"+url.PathEscape(ctx.ContextUser.Name))
+		}
 	}
 }
 

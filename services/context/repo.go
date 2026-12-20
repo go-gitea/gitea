@@ -634,6 +634,20 @@ func repoAssignmentPrepareRepo(ctx *Context, data *repoAssignmentPrepareDataStru
 	data.repo = repo
 }
 
+// repoAssignmentRedirectCanonicalName redirects requests using a different letter casing of the owner or repository name
+// to the canonical names, it must be called after the permission check to not reveal inaccessible repositories.
+func repoAssignmentRedirectCanonicalName(ctx *Context, data *repoAssignmentPrepareDataStruct) {
+	rawOwnerName, rawRepoName := ctx.PathParam("username"), ctx.PathParam("reponame")
+	if rawOwnerName == ctx.Repo.Owner.Name && data.repoName == data.repo.Name {
+		return
+	}
+	suffix := rawRepoName[len(data.repoName):] // keep suffixes like ".git", ".rss" or ".atom"
+	redirectToCanonicalPathPrefix(ctx.Base,
+		"/"+url.PathEscape(rawOwnerName)+"/"+url.PathEscape(rawRepoName),
+		"/"+url.PathEscape(ctx.Repo.Owner.Name)+"/"+url.PathEscape(data.repo.Name+suffix),
+	)
+}
+
 func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepareDataStruct) {
 	repo := data.repo
 	ctx.Repo.RepoLink = repo.Link()
@@ -843,6 +857,7 @@ func RepoAssignment(ctx *Context) {
 		repoAssignmentAutoRedirectWiki,
 		repoAssignmentPrepareRepo,
 		repoAssignmentLegacy,
+		repoAssignmentRedirectCanonicalName,
 		repoAssignmentPrepareTemplateData,
 		repoAssignmentAutoRedirectNotReady,
 		repoAssignmentPrepareGitRepo,

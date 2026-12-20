@@ -5,6 +5,7 @@
 package context
 
 import (
+	"net/url"
 	"strings"
 
 	"gitea.dev/models/organization"
@@ -142,6 +143,12 @@ func OrgAssignment(orgAssignmentOpts OrgAssignmentOptions) func(ctx *Context) {
 		if (opts.RequireMember && !ctx.Org.IsMember) || (opts.RequireOwner && !ctx.Org.IsOwner) {
 			ctx.NotFound()
 			return
+		}
+		if orgName := ctx.PathParam("org"); orgName != "" && orgName != org.Name {
+			// redirect "/org/{org}/..." pages to the canonical letter casing of the organization name
+			if redirectToCanonicalPathPrefix(ctx.Base, "/org/"+url.PathEscape(orgName), "/org/"+url.PathEscape(org.Name)) {
+				return
+			}
 		}
 		ctx.Data["IsOrganizationOwner"] = ctx.Org.IsOwner
 		ctx.Data["IsOrganizationMember"] = ctx.Org.IsMember
