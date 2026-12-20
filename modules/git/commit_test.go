@@ -247,10 +247,10 @@ func Test_GetCommitBranchStart(t *testing.T) {
 	assert.Equal(t, "95bb4d39648ee7e325106df01a621c530863a653", startCommitID)
 
 	t.Run("SkewedCommitDates", func(t *testing.T) {
-		commitAt := func(ref, parent string, unix int64) FastImportCommit {
-			return FastImportCommit{Ref: ref, Parent: parent, Committer: &Signature{Name: "a", Email: "a@example.com", When: time.Unix(unix, 0)}}
+		commitAt := func(ref, parent string, unix int64) FastImportCommand {
+			return FastImportCommand{Ref: ref, From: parent, Committer: &Signature{Name: "a", Email: "a@example.com", When: time.Unix(unix, 0)}}
 		}
-		commits := []FastImportCommit{
+		commits := []FastImportCommand{
 			commitAt("refs/heads/main", "", 1500000000),
 			commitAt("refs/heads/main", ":1", 1500000001),
 			commitAt("refs/heads/new", ":2", 1500000002),
