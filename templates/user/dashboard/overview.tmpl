@@ -10,7 +10,7 @@
 				<div class="flex-divided-list items-with-main items-px-default dashboard-overview-list">
 					{{range $issue := $list.Issues}}
 						<div class="item">
-							<div class="item-leading">{{template "shared/issueicon" $issue}}</div>
+							<div class="item-leading">{{template "shared/issueicon" (dict "Issue" $issue)}}</div>
 							<div class="item-main">
 								<div class="flex-text-inline dashboard-overview-title">
 									<a class="silenced tw-truncate" href="{{$issue.Link}}">{{$issue.Title | ctx.RenderUtils.RenderIssueSimpleTitle}}</a>
