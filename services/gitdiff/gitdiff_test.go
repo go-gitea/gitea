@@ -25,7 +25,7 @@ import (
 )
 
 func TestGetDiffSkipTo(t *testing.T) {
-	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{{Ref: "refs/heads/main", Files: []git.FastImportFile{
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{{Ref: "refs/heads/main", Files: []git.FastImportFile{
 		{Path: "a.txt", Content: "a\n"}, {Path: "b.txt", Content: "b\n"}, {Path: "c.txt", Content: "c\n"},
 	}}})
 	require.NoError(t, err)
@@ -1132,7 +1132,7 @@ D test10.txt`
 }
 
 func TestGetDiffShortStatWithOptions(t *testing.T) {
-	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
 		{Ref: "refs/heads/base", Files: []git.FastImportFile{
 			{Path: "real.txt", Content: "a1\na2\n"},
 			{Path: "whitespace.txt", Content: "b\n"},
