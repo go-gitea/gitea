@@ -4,9 +4,8 @@
 package mirror
 
 import (
+	"context"
 	"io"
-	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -56,6 +55,42 @@ func Test_checkRecoverableSyncError(t *testing.T) {
 	}
 }
 
+// memoryLFSClient is an in-memory remote LFS store
+type memoryLFSClient struct {
+	objects map[string][]byte
+}
+
+func (c *memoryLFSClient) BatchSize() int { return 1 }
+
+func (c *memoryLFSClient) Download(_ context.Context, _ string, objects []lfs.Pointer, callback lfs.DownloadCallback) error {
+	for _, p := range objects {
+		content, ok := c.objects[p.Oid]
+		if !ok {
+			return io.ErrUnexpectedEOF
+		}
+		if err := callback(p, io.NopCloser(strings.NewReader(string(content))), nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *memoryLFSClient) Upload(_ context.Context, objects []lfs.Pointer, callback lfs.UploadCallback) error {
+	for _, p := range objects {
+		content, err := callback(p, nil)
+		if err != nil {
+			return err
+		}
+		data, err := io.ReadAll(content)
+		_ = content.Close()
+		if err != nil {
+			return err
+		}
+		c.objects[p.Oid] = data
+	}
+	return nil
+}
+
 func TestMirrorLFSRequiresRepoAssociation(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	lfsStorage, err := storage.NewLocalStorage(t.Context(), &setting.Storage{Path: t.TempDir()})
@@ -78,15 +113,12 @@ func TestMirrorLFSRequiresRepoAssociation(t *testing.T) {
 	require.NoError(t, err)
 	defer gitRepo.Close()
 
-	remoteDir := t.TempDir()
-	remoteURL := &url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(remoteDir), "/")}
-	client, err := lfs.NewClientFromEndpoint(remoteURL.String(), "", nil)
-	require.NoError(t, err)
+	client := &memoryLFSClient{objects: map[string][]byte{}}
 	repo2 := &repo_model.Repository{ID: 2, DefaultBranch: "main"}
 
 	// a push mirror does not push it
 	require.NoError(t, pushAllLFSObjects(t.Context(), 2, gitRepo, client))
-	require.NoDirExists(t, filepath.Join(remoteDir, "lfs"))
+	require.Empty(t, client.objects)
 
 	// a pull mirror does not link it when the remote has other content
 	require.NoError(t, client.Upload(t.Context(), []lfs.Pointer{pointer}, func(lfs.Pointer, error) (io.ReadCloser, error) {
