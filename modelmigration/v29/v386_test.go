@@ -36,13 +36,11 @@ func TestSetLegacyWikiFileTitleFormat(t *testing.T) {
 	}
 	defer test.MockVariableValue(&setting.RepoRootPath, t.TempDir())()
 
-	_, err := x.Insert([]Repository{
-		{ID: 1, OwnerName: "owner", Name: "legacy"},
-		{ID: 2, OwnerName: "owner", Name: "no-wiki"},
-		{ID: 3, OwnerName: "owner", Name: "configured"},
-	})
-	require.NoError(t, err)
-	_, err = x.Insert([]RepoUnit{
+	migrationtest.InsertBeansWithExplicitIDs(t, "repository",
+		Repository{ID: 1, OwnerName: "owner", Name: "legacy"},
+		Repository{ID: 2, OwnerName: "owner", Name: "no-wiki"},
+		Repository{ID: 3, OwnerName: "owner", Name: "configured"})
+	_, err := x.Insert([]RepoUnit{
 		{RepoID: 1, Type: 5, Config: "{}"},
 		{RepoID: 1, Type: 1, Config: "{}"},
 		{RepoID: 2, Type: 5},

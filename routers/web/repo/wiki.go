@@ -215,7 +215,7 @@ func wikiView(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 		if ret.targetEntry == nil {
 			ctx.Redirect(ctx.Repo.RepoLink + "/wiki/?action=_pages")
 		} else if ret.webPathIsDir {
-			ctx.Redirect("?action=_pages")
+			ctx.Redirect(ctx.Repo.RepoLink + "/wiki/" + ret.targetEntry.WebLink + "?action=_pages")
 		} else {
 			ctx.Redirect(ctx.Repo.RepoLink + "/wiki/raw/" + ret.targetEntry.WebLink)
 		}
@@ -280,12 +280,11 @@ func wikiRevision(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 	ctx.Data["CommitCount"] = commitsCount
 
 	page := max(ctx.FormInt("page"), 1)
-	commitsHistory, _, err := ctxWiki.MustGitRepo().CommitsByFileAndRange(ctx,
-		git.CommitsByFileAndRangeOptions{
-			Revision: ctx.Repo.Repository.DefaultWikiBranch,
-			File:     curEntry.GitPath,
-			Page:     page,
-		})
+	commitsHistory, _, err := ctxWiki.MustGitRepo().CommitsByFileAndRange(ctx, git.CommitsByFileAndRangeOptions{
+		Revision: ctx.Repo.Repository.DefaultWikiBranch,
+		File:     curEntry.GitPath,
+		Page:     page,
+	})
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -305,6 +304,7 @@ func wikiRevision(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	ctx.Data["CurrentWikiPage"] = curEntry
 	ctx.HTML(http.StatusOK, tplWikiRevision)
 }
 
