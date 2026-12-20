@@ -389,23 +389,19 @@ func wikiPages(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 // WikiRaw outputs raw blob requested by user (image for example)
 func WikiRaw(ctx *context.Context) {
 	ctxWiki := wiki_service.NewWikiContext(ctx, ctx.Repo.Repository, ctx.Locale)
-	ret, ok := findWikiEntryByWebPath(ctx, ctxWiki)
-	if !ok {
-		return
-	}
-
-	if ret.targetEntry == nil || ret.targetEntry.IsDir {
-		ctx.NotFound()
-		return
-	}
-
-	wikiGitRepo, commit, _ := ctxWiki.HeadCommit()
-	gitEntry, err := commit.GetTreeEntryByPath(ctx, wikiGitRepo, ret.targetEntry.GitPath)
+	entries, _, err := wiki_service.MatchGitPaths(ctxWiki, "", ctx.PathParamRaw("*"))
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	if err = common.ServeBlob(ctx.Base, ctx.Repo.Repository, gitEntry.Name(), gitEntry.Blob(wikiGitRepo), nil); err != nil {
+
+	if len(entries) == 0 || entries[0].IsDir {
+		ctx.NotFound()
+		return
+	}
+
+	gitEntry := entries[0].GitEntry
+	if err := common.ServeBlob(ctx.Base, ctx.Repo.Repository, gitEntry.Name(), gitEntry.Blob(ctxWiki.MustGitRepo()), nil); err != nil {
 		ctx.ServerErrorAuto(err)
 	}
 }

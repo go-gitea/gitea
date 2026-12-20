@@ -234,6 +234,19 @@ func TestAPINewWikiPage(t *testing.T) {
 	assert.Equal(t, repo_model.WikiFileTitleFormatV2, wikiUnit.WikiConfig().FileTitleFormat)
 
 	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
+	t.Run("ExactPathTakesPrecedence", func(t *testing.T) {
+		const wikiAPI = "/api/v1/repos/user2/repo1/wiki"
+		req := NewRequestWithJSON(t, "POST", wikiAPI+"/new", &api.CreateWikiPageOptions{
+			Title:         "Home.md",
+			ContentBase64: base64.StdEncoding.EncodeToString([]byte("Another page")),
+		}).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusCreated)
+
+		resp := MakeRequest(t, NewRequest(t, "GET", wikiAPI+"/page/Home.md"), http.StatusOK)
+		page := DecodeJSON(t, resp, &api.WikiPage{})
+		assert.Equal(t, "Home", page.Title)
+	})
+
 	for _, test := range []struct {
 		format   string
 		title    string

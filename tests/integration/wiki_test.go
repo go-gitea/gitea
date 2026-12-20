@@ -86,6 +86,12 @@ func testRepoWikiPages(t *testing.T) {
 		MakeRequest(t, req, http.StatusOK)
 	})
 
+	t.Run("RawFile", func(t *testing.T) {
+		const rawURL = "/user2/repo1/wiki/raw/"
+		MakeRequest(t, NewRequest(t, "GET", rawURL+"jpeg.jpg"), http.StatusOK)
+		MakeRequest(t, NewRequest(t, "GET", rawURL+"missing.png"), http.StatusNotFound)
+	})
+
 	t.Run("CreateDirectory", func(t *testing.T) {
 		session := loginUser(t, "user2")
 		req := NewRequestWithValues(t, "POST", "/user2/repo1/wiki/files?action=_mkdir", map[string]string{"name": "New folder 100%"})
@@ -108,6 +114,7 @@ func testRepoWikiPages(t *testing.T) {
 			resp := MakeRequest(t, NewRequest(t, "GET", dirURL), http.StatusOK)
 			doc := NewHTMLParser(t, resp.Body)
 			assert.Contains(t, doc.Find(".wiki .dividing.header .gt-ellipsis").First().Text(), "files / New folder 100% / Home")
+			MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/wiki/raw/files/New-folder-100%25"), http.StatusNotFound)
 		})
 
 		t.Run("CreatePage", func(t *testing.T) {
@@ -130,9 +137,9 @@ func testRepoWikiPages(t *testing.T) {
 			})
 			session.MakeRequest(t, req, http.StatusOK)
 
+			const pageURL = dirURL + "/Notes-+-plans"
+			resp = session.MakeRequest(t, NewRequest(t, "GET", pageURL), http.StatusOK)
 			t.Run("DeletePage", func(t *testing.T) {
-				const pageURL = dirURL + "/Notes-+-plans"
-				resp := session.MakeRequest(t, NewRequest(t, "GET", pageURL), http.StatusOK)
 				doc := NewHTMLParser(t, resp.Body)
 				deleteURL, found := doc.Find("a[data-modal-confirm='#repo-wiki-delete-page-modal']").Attr("data-url")
 				require.True(t, found)

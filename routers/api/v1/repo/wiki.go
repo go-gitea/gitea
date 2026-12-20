@@ -39,9 +39,12 @@ func singlePageEntryByWebPath(ctx *context.APIContext) (*wiki_service.WikiContex
 		return !entry.IsPage() || !entry.GitEntry.IsRegular()
 	}
 	// Exact Git paths take precedence over title matches, even when they point to a non-page entry.
-	if len(entries) > 0 && isNonPage(entries[0]) && entries[0].MatchesExactGitPath(wikiWebPath) {
-		ctx.APIError(http.StatusBadRequest, "Wiki path does not refer to a page")
-		return ctxWiki, nil
+	if len(entries) > 0 && entries[0].MatchesExactGitPath(wikiWebPath) {
+		if isNonPage(entries[0]) {
+			ctx.APIError(http.StatusBadRequest, "Wiki path does not refer to a page")
+			return ctxWiki, nil
+		}
+		return ctxWiki, entries[0]
 	}
 
 	pages := slices.DeleteFunc(entries, isNonPage)
