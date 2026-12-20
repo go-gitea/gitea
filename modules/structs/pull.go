@@ -177,8 +177,8 @@ type EditPullRequestOption struct {
 	Assignee string `json:"assignee"`
 	// The new list of assignee usernames
 	Assignees []string `json:"assignees"`
-	// The new milestone ID for the pull request
-	Milestone int64 `json:"milestone"`
+	// The new milestone ID for the pull request, use 0 to remove the milestone
+	Milestone *int64 `json:"milestone"`
 	// The new list of label IDs for the pull request
 	Labels []int64 `json:"labels"`
 	// The new state for the pull request

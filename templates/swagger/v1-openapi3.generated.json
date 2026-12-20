@@ -6334,7 +6334,7 @@
             "x-go-name": "Labels"
           },
           "milestone": {
-            "description": "The new milestone ID for the pull request",
+            "description": "The new milestone ID for the pull request, use 0 to remove the milestone",
             "format": "int64",
             "type": "integer",
             "x-go-name": "Milestone"

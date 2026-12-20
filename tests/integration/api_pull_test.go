@@ -610,6 +610,21 @@ func TestAPIEditPull(t *testing.T) {
 	issue = unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pull.IssueID})
 	assert.Zero(t, issue.DeadlineUnix)
 
+	// milestone: absent keeps it, an id sets it, 0 clears it
+	patchPull := func(body any) {
+		req := NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner10.Name, repo10.Name, pull.Index), body).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusCreated)
+	}
+	patchPull(&api.EditPullRequestOption{Milestone: new(int64(5))})
+	issue = unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pull.IssueID})
+	assert.EqualValues(t, 5, issue.MilestoneID)
+	patchPull(map[string]any{"title": "keep milestone"})
+	issue = unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pull.IssueID})
+	assert.EqualValues(t, 5, issue.MilestoneID)
+	patchPull(map[string]any{"milestone": 0})
+	issue = unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pull.IssueID})
+	assert.Zero(t, issue.MilestoneID)
+
 	require.NoError(t, db.Insert(t.Context(), &webhook_model.Webhook{
 		RepoID:      repo10.ID,
 		URL:         "http://localhost/gitea-test-webhook-pull-label",
