@@ -334,7 +334,7 @@ func SyncBranchesToDB(ctx context.Context, repo *repo_model.Repository, pusherID
 
 	wasEmpty, oldDefaultBranch := repo.IsEmpty, repo.DefaultBranch
 	err = db.WithTx(ctx, func(ctx context.Context) error {
-		if err := syncDefaultBranch(ctx, repo, gitRepo); err != nil {
+		if err := SyncDefaultBranch(ctx, repo, gitRepo); err != nil {
 			return err
 		}
 		dbBranches, err := git_model.GetBranches(ctx, repo.ID, branchNames, true)
@@ -420,8 +420,10 @@ func SyncBranchesToDB(ctx context.Context, repo *repo_model.Repository, pusherID
 	return nil
 }
 
-func syncDefaultBranch(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository) error {
-	freshRepo, err := repo_model.GetRepositoryByID(ctx, repo.ID) // read under the lock, another push may have changed it meanwhile
+// SyncDefaultBranch picks a new default branch when the current one no longer exists in git.
+// The caller must keep other branch syncs of the repository out, like SyncBranchesToDB does with its lock.
+func SyncDefaultBranch(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository) error {
+	freshRepo, err := repo_model.GetRepositoryByID(ctx, repo.ID) // read under the caller's lock, the passed repo may be stale
 	if err != nil {
 		return err
 	}
@@ -868,7 +870,7 @@ func GetBranchDivergingInfo(ctx reqctx.RequestContext, baseRepo *repo_model.Repo
 			return info, nil
 		}
 		// if the base's update time is before the fork, check whether the base's head is in the fork
-		headGitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, headRepo)
+		headGitRepo, err := git.RepositoryFromRequestContext(ctx, headRepo)
 		if err != nil {
 			return nil, err
 		}
@@ -952,17 +954,17 @@ func DeleteBranchAfterMerge(ctx context.Context, doer *user_model.User, prID int
 		return err
 	}
 
-	gitBaseRepo, gitBaseCloser, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	gitBaseRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		return err
 	}
-	defer gitBaseCloser.Close()
+	defer gitBaseRepo.Close()
 
-	gitHeadRepo, gitHeadCloser, err := git.RepositoryFromContextOrOpen(ctx, pr.HeadRepo)
+	gitHeadRepo, err := git.OpenRepositoryFromContext(ctx, pr.HeadRepo)
 	if err != nil {
 		return err
 	}
-	defer gitHeadCloser.Close()
+	defer gitHeadRepo.Close()
 
 	// Check if branch has no new commits
 	headCommitID, err := gitBaseRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
