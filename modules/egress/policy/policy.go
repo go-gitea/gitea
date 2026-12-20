@@ -277,9 +277,8 @@ func (p *Policy) proxyFromContext(req *http.Request) (*url.URL, error) {
 // it as http.RoundTripper, so callers can not reach the inner transport and
 // replace its Proxy and DialContext to silently drop the checks.
 type transport struct {
-	inner  *http.Transport
 	policy *Policy
-	next   http.RoundTripper // the inner transport, swappable in tests
+	next   http.RoundTripper // the secured inner transport, swappable in tests
 }
 
 // RoundTrip prechecks proxied targets and annotates the request with the selected
@@ -299,11 +298,7 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		req = req.WithContext(context.WithValue(req.Context(), proxyContextKey{}, proxySelection{url: proxyURL, addr: ProxyDialAddr(proxyURL)}))
 	}
-	next := t.next
-	if next == nil {
-		next = t.inner
-	}
-	return next.RoundTrip(req)
+	return t.next.RoundTrip(req)
 }
 
 // DefaultHTTPTransport returns the base transport callers adjust (TLS config,
@@ -326,8 +321,8 @@ func DefaultHTTPTransport() *http.Transport {
 // replaced with the policy's own — values set for them on t are discarded, the
 // dial-time check needs its own dialer.
 func (p *Policy) WrapTransport(t *http.Transport) http.RoundTripper {
-	inner := t.Clone()
-	inner.Proxy = p.proxyFromContext
-	inner.DialContext = p.dialContext
-	return &transport{inner: inner, policy: p, next: inner}
+	clone := t.Clone()
+	clone.Proxy = p.proxyFromContext
+	clone.DialContext = p.dialContext
+	return &transport{policy: p, next: clone}
 }
