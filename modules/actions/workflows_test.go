@@ -83,7 +83,7 @@ func TestListWorkflowsInDirsLimits(t *testing.T) {
 	for i := range otherFiles {
 		otherFiles[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.txt", i)}
 	}
-	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
 		{Ref: "refs/heads/mixed", Files: append(mixed, otherFiles[:maxWorkflowFiles]...)},
 		{Ref: "refs/heads/limit", Files: workflows},
 		{Ref: "refs/heads/too-many", From: ":2", Files: []git.FastImportFile{{Path: ".gitea/workflows/extra.yml"}}},
@@ -128,7 +128,7 @@ func TestPathFilterBudget(t *testing.T) {
 	workflow := func(path, on string) git.FastImportFile {
 		return git.FastImportFile{Path: ".gitea/workflows/" + path, Content: string(fullWorkflowContent("on: {push: {" + on + "}}"))}
 	}
-	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
 		{Ref: "refs/heads/main", Files: []git.FastImportFile{
 			workflow("branch.yml", "branches: [other], paths: ['**']"),
 			workflow("disabled.yml", "paths: ['**']"),

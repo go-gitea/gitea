@@ -161,7 +161,7 @@ func TestMergeQueueWorkflowEvents(t *testing.T) {
 
 	const groupRef = "refs/heads/gitea-merge-queue/master/pr-1"
 	const touchingRef, laterRef = "refs/heads/gitea-merge-queue/master/pr-2", "refs/heads/gitea-merge-queue/master/pr-3"
-	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommit{
+	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommand{
 		{
 			Ref: groupRef,
 			Files: []git.FastImportFile{{Path: ".gitea/workflows/queue.yml", Content: `

@@ -28,8 +28,7 @@ type FastImportFile struct {
 	Content string
 }
 
-// FastImportCommit TODO: can rename it to FastImportBlock in the future
-type FastImportCommit struct {
+type FastImportCommand struct {
 	Ref string
 
 	AnnotatedTag string
@@ -44,7 +43,7 @@ type FastImportCommit struct {
 }
 
 // ForceFastImportWithInit is for mainly for testing purpose
-func ForceFastImportWithInit(ctx context.Context, repoLocalPath string, commits []FastImportCommit, initOpts ...FastImportInit) (RepositoryFacade, error) {
+func ForceFastImportWithInit(ctx context.Context, repoLocalPath string, commits []FastImportCommand, initOpts ...FastImportInit) (RepositoryFacade, error) {
 	repo := gitrepo.RepositoryUnmanaged(repoLocalPath)
 	initOpt := util.OptionalArg(initOpts, FastImportInit{Bare: true})
 	dirEntries, err := os.ReadDir(repoLocalPath)
@@ -59,7 +58,7 @@ func ForceFastImportWithInit(ctx context.Context, repoLocalPath string, commits 
 }
 
 // ForceFastImport is for mainly for testing purpose
-func ForceFastImport(ctx context.Context, repo RepositoryFacade, commits []FastImportCommit) error {
+func ForceFastImport(ctx context.Context, repo RepositoryFacade, commits []FastImportCommand) error {
 	buf := &bytes.Buffer{}
 
 	emitFrom := func(from string) {
@@ -96,9 +95,9 @@ func ForceFastImport(ctx context.Context, repo RepositoryFacade, commits []FastI
 				mode := util.IfZero(f.Mode, EntryModeBlob)
 				if mode == EntryModeCommit {
 					_, _ = fmt.Fprintf(buf, "M %s %s %s\n", mode.String(), f.Content, f.Path) // a submodule's content is its commit ID
-					continue
+				} else {
+					_, _ = fmt.Fprintf(buf, "M %s inline %s\ndata %d\n%s\n", mode.String(), f.Path, len(f.Content), f.Content)
 				}
-				_, _ = fmt.Fprintf(buf, "M %s inline %s\ndata %d\n%s\n", mode.String(), f.Path, len(f.Content), f.Content)
 			}
 		} else {
 			return errors.New("empty ref is not supported")
