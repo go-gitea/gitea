@@ -26,4 +26,6 @@ const (
 	SettingsKeyManagedSSHKey = "managed_ssh.key"
 
 	SettingsKeyActionsConfig = "actions.config"
+
+	SettingsKeyDashboardHiddenFeedRepos = "dashboard.hidden_feed_repos"
 )
