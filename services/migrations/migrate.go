@@ -59,15 +59,11 @@ func IsMigrateURLAllowed(remoteURL string) error {
 		return &git.ErrInvalidCloneAddr{IsURLError: true, Host: remoteURL}
 	}
 
-	if u.Scheme == "file" || u.Scheme == "" {
-		return &git.ErrInvalidCloneAddr{Host: "<LOCAL_FILESYSTEM>", IsProtocolInvalid: true}
-	}
-
 	if u.Scheme == "git" && u.Port() != "" && (strings.Contains(remoteURL, "%0d") || strings.Contains(remoteURL, "%0a")) {
 		return &git.ErrInvalidCloneAddr{Host: u.Host, IsURLError: true}
 	}
 
-	if u.Opaque != "" || u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "git" && u.Scheme != "ssh" {
+	if u.Opaque != "" || u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "git" && u.Scheme != "ssh" {
 		return &git.ErrInvalidCloneAddr{Host: u.Host, IsProtocolInvalid: true, IsPermissionDenied: true, IsURLError: true}
 	}
 

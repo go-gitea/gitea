@@ -255,7 +255,7 @@ func handleRemoteAddrError(ctx *context.APIContext, err error) {
 	if addrErr, ok := err.(*git.ErrInvalidCloneAddr); ok {
 		switch {
 		case addrErr.IsProtocolInvalid:
-			ctx.APIError(http.StatusUnprocessableEntity, "The provided URL protocol is not supported for this service, local paths are not supported.")
+			ctx.APIError(http.StatusUnprocessableEntity, "The provided URL protocol is not supported for this service.")
 		case addrErr.IsAuthNotSupported:
 			ctx.APIError(http.StatusUnprocessableEntity, "Username and password are not supported for SSH addresses, authentication uses the managed SSH key.")
 		case addrErr.IsURLError:
