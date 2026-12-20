@@ -23,6 +23,14 @@ func DetermineEndpoint(cloneurl, lfsurl string) *url.URL {
 	return endpointFromCloneURL(cloneurl)
 }
 
+func IsLocalEndpoint(rawurl string) bool {
+	if strings.HasPrefix(rawurl, "/") || filepath.IsAbs(rawurl) {
+		return true
+	}
+	gitURL, err := giturl.ParseGitURL(rawurl)
+	return err == nil && gitURL.Scheme == "file"
+}
+
 func endpointFromCloneURL(rawurl string) *url.URL {
 	ep := endpointFromURL(rawurl)
 	if ep == nil {
@@ -49,7 +57,7 @@ func endpointFromURL(rawurl string) *url.URL {
 		return nil
 	}
 
-	if strings.HasPrefix(rawurl, "/") {
+	if strings.HasPrefix(rawurl, "/") || filepath.IsAbs(rawurl) {
 		return endpointFromLocalPath(rawurl)
 	}
 
@@ -67,29 +75,25 @@ func endpointFromURL(rawurl string) *url.URL {
 		u.Scheme = "https"
 		return u
 	case "ssh", "git+ssh":
-		u.Scheme = "https"    // is it possible http?
-		u.Host = u.Hostname() // remove ssh port if any
+		u.Scheme = "https"                                // is it possible http?
+		u.Host = strings.TrimSuffix(u.Host, ":"+u.Port()) // remove ssh port if any, keeping IPv6 brackets
 		u.Path = "/" + strings.TrimPrefix(u.Path, "/")
 		u.User = nil
 		return u
 	case "file":
+		if !strings.HasPrefix(u.Path, "/") && !filepath.IsAbs(u.Path) {
+			return nil // a relative path would resolve against the server's working directory
+		}
 		return u
 	default:
-		if _, err := os.Stat(rawurl); err == nil {
-			return endpointFromLocalPath(rawurl)
-		}
-
 		log.Error("lfs.endpointFromUrl: unknown url")
 		return nil
 	}
 }
 
+// endpointFromLocalPath also resolves paths that do not exist: failing for them would tell users without the local import permission which paths exist
 func endpointFromLocalPath(path string) *url.URL {
-	var slash string
 	if abs, err := filepath.Abs(path); err == nil {
-		if !strings.HasPrefix(abs, "/") {
-			slash = "/"
-		}
 		path = abs
 	}
 
@@ -103,13 +107,7 @@ func endpointFromLocalPath(path string) *url.URL {
 
 	if _, err := os.Stat(gitpath); err == nil {
 		path = gitpath
-	} else if _, err := os.Stat(path); err != nil {
-		return nil
 	}
 
-	path = "file://" + slash + util.PathEscapeSegments(filepath.ToSlash(path))
-
-	u, _ := url.Parse(path)
-
-	return u
+	return util.FilePathToURL(path)
 }

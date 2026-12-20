@@ -25,7 +25,7 @@ import (
 )
 
 func TestGetDiffSkipTo(t *testing.T) {
-	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{{Ref: "refs/heads/main", Files: []git.FastImportFile{
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{{Ref: "refs/heads/main", Files: []git.FastImportFile{
 		{Path: "a.txt", Content: "a\n"}, {Path: "b.txt", Content: "b\n"}, {Path: "c.txt", Content: "c\n"},
 	}}})
 	require.NoError(t, err)
@@ -33,16 +33,22 @@ func TestGetDiffSkipTo(t *testing.T) {
 	require.NoError(t, err)
 	defer gitRepo.Close()
 
-	diff, err := GetDiffForAPI(t.Context(), gitRepo, &DiffOptions{
+	opts := &DiffOptions{
 		AfterCommitID:     "main",
 		SkipTo:            "b.txt",
 		MaxLines:          setting.Git.MaxGitDiffLines,
 		MaxLineCharacters: setting.Git.MaxGitDiffLineCharacters,
 		MaxFiles:          setting.Git.MaxGitDiffFiles,
-	})
+	}
+	diff, err := GetDiffForAPI(t.Context(), gitRepo, opts)
 	require.NoError(t, err)
 	require.Len(t, diff.Files, 2)
 	assert.Equal(t, "b.txt", diff.Files[0].Name)
+
+	opts.SkipTo = ""
+	diff, err = GetDiffForAPI(t.Context(), gitRepo, opts, "*.txt")
+	require.NoError(t, err)
+	assert.Empty(t, diff.Files)
 }
 
 func TestParsePatch_singlefile(t *testing.T) {
@@ -1126,7 +1132,7 @@ D test10.txt`
 }
 
 func TestGetDiffShortStatWithOptions(t *testing.T) {
-	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
 		{Ref: "refs/heads/base", Files: []git.FastImportFile{
 			{Path: "real.txt", Content: "a1\na2\n"},
 			{Path: "whitespace.txt", Content: "b\n"},

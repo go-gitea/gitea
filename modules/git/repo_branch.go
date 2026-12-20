@@ -52,7 +52,7 @@ func (repo *Repository) IsObjectExist(ctx context.Context, name string) bool {
 
 // IsReferenceExist returns true if given reference exists in the repository.
 func (repo *Repository) IsReferenceExist(ctx context.Context, name string) bool {
-	if name == "" {
+	if name == "" || !IsValidRefPattern(name) {
 		return false
 	}
 

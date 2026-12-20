@@ -2077,6 +2077,12 @@
         "operationId": "orgGetAll",
         "parameters": [
           {
+            "type": "string",
+            "description": "keyword",
+            "name": "q",
+            "in": "query"
+          },
+          {
             "type": "integer",
             "description": "page number of results to return (1-based)",
             "name": "page",
@@ -3577,6 +3583,99 @@
         }
       }
     },
+    "/orgs/{org}/hooks/{id}/deliveries": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "List the deliveries of an organization's hook",
+        "operationId": "orgListHookDeliveries",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the hook",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "page number of results to return (1-based)",
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "type": "integer",
+            "description": "page size of results",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/HookDeliveryList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/hooks/{id}/deliveries/{uuid}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Get a delivery of an organization's hook",
+        "operationId": "orgGetHookDelivery",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the hook",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "uuid of the delivery",
+            "name": "uuid",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/HookDelivery"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/orgs/{org}/labels": {
       "get": {
         "produces": [
@@ -3759,6 +3858,64 @@
         "responses": {
           "200": {
             "$ref": "#/responses/Label"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/managed-ssh-key": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Get the managed SSH key that authenticates the organization's SSH migrations and mirrors",
+        "operationId": "orgGetManagedSSHKey",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ManagedSSHKey"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/orgs/{org}/managed-ssh-key/regenerate": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "organization"
+        ],
+        "summary": "Generate a new managed SSH key for the organization, replacing the current one",
+        "operationId": "orgRegenerateManagedSSHKey",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "name of the organization",
+            "name": "org",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ManagedSSHKey"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -10585,13 +10742,13 @@
           },
           {
             "type": "boolean",
-            "description": "show all directories and files",
+            "description": "list files and directories recursively, limited to 100,000 entries or 7 MiB of git ls-tree output before pagination. Fetch omitted subtrees separately.",
             "name": "recursive",
             "in": "query"
           },
           {
             "type": "integer",
-            "description": "page number; the 'truncated' field in the response will be true if there are still more items after this page, false if the last page",
+            "description": "page number, starting at 1. An empty page ends pagination.",
             "name": "page",
             "in": "query"
           },
@@ -23289,6 +23446,46 @@
         }
       }
     },
+    "/user/managed-ssh-key": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Get the managed SSH key that authenticates the user's SSH migrations and mirrors",
+        "operationId": "userGetManagedSSHKey",
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ManagedSSHKey"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/user/managed-ssh-key/regenerate": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Generate a new managed SSH key for the user, replacing the current one",
+        "operationId": "userRegenerateManagedSSHKey",
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ManagedSSHKey"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/user/orgs": {
       "get": {
         "produces": [
@@ -27578,7 +27775,6 @@
           "x-go-name": "Scopes",
           "example": [
             "all",
-            "read:activitypub",
             "write:commitstatus",
             "read:issue",
             "write:misc",
@@ -31036,7 +31232,7 @@
           "x-go-name": "SHA"
         },
         "total_count": {
-          "description": "TotalCount is the total number of entries in the tree",
+          "description": "TotalCount is the number of entries available across all pages",
           "type": "integer",
           "format": "int64",
           "x-go-name": "TotalCount"
@@ -31050,7 +31246,7 @@
           "x-go-name": "Entries"
         },
         "truncated": {
-          "description": "Truncated indicates if the response was truncated due to size",
+          "description": "Truncated is true if more entries follow this page or a limit cut the recursive listing short",
           "type": "boolean",
           "x-go-name": "Truncated"
         },
@@ -31759,6 +31955,21 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "ManagedSSHKey": {
+      "description": "ManagedSSHKey is the public half of a Gitea-managed SSH keypair used for SSH mirrors and migrations",
+      "type": "object",
+      "properties": {
+        "fingerprint": {
+          "type": "string",
+          "x-go-name": "Fingerprint"
+        },
+        "public_key": {
+          "type": "string",
+          "x-go-name": "PublicKey"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "MarkdownOption": {
       "description": "MarkdownOption markdown options",
       "type": "object",
@@ -31814,15 +32025,13 @@
     "MergePullRequestOption": {
       "description": "MergePullRequestForm form for merging Pull Request",
       "type": "object",
-      "required": [
-        "do"
-      ],
       "properties": {
         "delete_branch_after_merge": {
           "type": "boolean",
           "x-go-name": "DeleteBranchAfterMerge"
         },
         "do": {
+          "description": "The merge style, defaults to the default merge style of the repository",
           "type": "string",
           "enum": [
             "merge",
@@ -33175,9 +33384,20 @@
           "x-go-name": "MergedCommitID"
         },
         "mergeable": {
-          "description": "Whether the pull request can be merged",
+          "description": "Whether the conflict check passed and the pull request is not a draft",
           "type": "boolean",
           "x-go-name": "Mergeable"
+        },
+        "mergeable_state": {
+          "description": "Whether the pull request can be merged now, omitted in lists",
+          "type": "string",
+          "enum": [
+            "clean",
+            "dirty",
+            "blocked",
+            "unknown"
+          ],
+          "x-go-name": "MergeableState"
         },
         "merged": {
           "description": "Whether the pull request has been merged",
@@ -33301,6 +33521,10 @@
         "html_url": {
           "type": "string",
           "x-go-name": "HTMLURL"
+        },
+        "in_merge_queue": {
+          "type": "boolean",
+          "x-go-name": "InMergeQueue"
         },
         "merged": {
           "type": "boolean",
@@ -35903,6 +36127,12 @@
         "items": {
           "type": "string"
         }
+      }
+    },
+    "ManagedSSHKey": {
+      "description": "",
+      "schema": {
+        "$ref": "#/definitions/ManagedSSHKey"
       }
     },
     "MarkdownRender": {

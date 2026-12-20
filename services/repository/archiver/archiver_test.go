@@ -29,7 +29,6 @@ func TestArchive_Basic(t *testing.T) {
 
 	contexttest.LoadRepo(t, ctx, 49)
 	contexttest.LoadGitRepo(t, ctx)
-	defer ctx.Repo.GitRepo.Close()
 
 	bogusReq, err := NewRequest(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, firstCommit+".zip", nil)
 	assert.NoError(t, err)
