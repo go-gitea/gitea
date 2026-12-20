@@ -18,10 +18,12 @@
 							<input name="search" placeholder="{{ctx.Locale.Tr "repo.wiki.filter_page"}}...">
 						</div>
 						<div class="scrolling menu">
-							<a class="item" href="{{.RepoLink}}/wiki/?action=_pages">{{ctx.Locale.Tr "repo.wiki.pages"}}</a>
+							<a class="item" href="{{.RepoLink}}/wiki/{{.CurrentWikiPage.WebDirLink}}?action=_pages">{{ctx.Locale.Tr "repo.wiki.pages"}}</a>
 							<div class="divider"></div>
 							{{range $page := .WikiPages}}
-								<a class="item {{if eq $.CurrentWikiPage.GitPath $page.GitPath}}selected{{end}}" href="{{$.RepoLink}}/wiki/{{$page.WebLink}}">{{$page.WebTitle}}</a>
+								<a class="item {{if eq $.CurrentWikiPage.GitPath $page.GitPath}}selected{{end}}" href="{{$.RepoLink}}/wiki/{{if $page.IsDir}}{{$page.GitPath | PathEscapeSegments}}{{else}}{{$page.WebLink}}{{end}}">
+									{{svg (Iif $page.IsDir "octicon-file-directory" "octicon-file")}} {{$page.WebTitle}}
+								</a>
 							{{end}}
 						</div>
 					</div>

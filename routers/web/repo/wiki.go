@@ -258,12 +258,14 @@ func wikiView(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 	curPage := ret.targetEntry
 	pages, err := wiki_service.ListDirectory(ctxWiki, path.Dir(curPage.GitPath), wiki_service.ListDirectoryOptions{
 		IncludePage:   true,
+		IncludeDir:    true,
 		ExcludeTitles: container.SetOf("_Sidebar", "_Footer"),
 	})
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	slices.SortStableFunc(pages, compareWikiEntries)
 	ctx.Data["WikiPages"] = pages
 	ctx.Data["CurrentWikiPage"] = curPage
 	ctx.Data["WikiDirectory"] = ctxWiki.WebDirectoryTitle(curPage.GitDir)
@@ -373,17 +375,19 @@ func wikiPages(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 		return
 	}
 
-	slices.SortStableFunc(pages, func(a, b *wiki_service.EntryMeta) int {
-		if a.IsDir != b.IsDir {
-			return util.Iif(a.IsDir, -1, 1)
-		}
-		return base.NaturalSortCompare(a.WebTitle, b.WebTitle)
-	})
+	slices.SortStableFunc(pages, compareWikiEntries)
 	ctx.Data["WikiPages"] = pages
 	ctx.Data["WikiDirectory"] = ctxWiki.WebDirectoryTitle(curPage.GitPath)
 	ctx.Data["WikiDirectoryGitPath"] = curPage.GitPath
 
 	ctx.HTML(http.StatusOK, tplWikiPages)
+}
+
+func compareWikiEntries(a, b *wiki_service.EntryMeta) int {
+	if a.IsDir != b.IsDir {
+		return util.Iif(a.IsDir, -1, 1)
+	}
+	return base.NaturalSortCompare(a.WebTitle, b.WebTitle)
 }
 
 // WikiRaw outputs raw blob requested by user (image for example)
