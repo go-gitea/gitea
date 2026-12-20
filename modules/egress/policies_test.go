@@ -49,7 +49,7 @@ func TestNewMigrationPolicy(t *testing.T) {
 		setting.Egress.Migrations = setting.EgressPolicy{Mode: tc.mode, Allow: tc.allow, Deny: tc.block}
 		u, err := url.Parse(tc.target)
 		require.NoError(t, err)
-		err = NewMigrationPolicy().CheckHostIPs(u)
+		err = NewMigrationPolicy().CheckHostIPs(t.Context(), u)
 		assert.Equal(t, tc.want, err == nil, "%+v: %v", tc, err)
 	}
 }

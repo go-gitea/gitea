@@ -45,7 +45,7 @@ type Policy struct {
 	block              BlockList
 	allowKey, blockKey string // the settings the lists were read from, named in rejections
 	proxyFunc          func(*http.Request) (*url.URL, error)
-	lookupIP           func(string) ([]net.IP, error) // resolvable in tests, net.LookupIP in production
+	lookupIP           func(ctx context.Context, host string) ([]net.IP, error) // stubbable in tests, resolveIP in production
 }
 
 type Option func(*Policy)
@@ -83,10 +83,17 @@ func WithProxy(proxyFunc func(*http.Request) (*url.URL, error)) Option {
 	}
 }
 
+// resolveIP is the production resolver behind Policy.lookupIP: the default
+// resolver, dual-stack like net.LookupIP, but honoring the context so callers
+// can bound the lookup with a deadline.
+func resolveIP(ctx context.Context, host string) ([]net.IP, error) {
+	return net.DefaultResolver.LookupIP(ctx, "ip", host)
+}
+
 // NewPolicy compiles a policy enforced on every outbound dial, usage names the caller in rejections.
 // The mode sets the policy posture and the default ports of portless allow entries.
 func NewPolicy(usage string, mode Mode, opts ...Option) *Policy {
-	p := &Policy{usage: usage, mode: mode, lookupIP: net.LookupIP} // the zero lists are valid and behave as empty ones
+	p := &Policy{usage: usage, mode: mode, lookupIP: resolveIP} // the zero lists are valid and behave as empty ones
 	for _, opt := range opts {
 		opt(p)
 	}
@@ -186,10 +193,10 @@ func (p *Policy) CheckHost(u *url.URL) error {
 }
 
 // CheckHostIPs reports whether u's host may be called, it resolves the host and every address must pass as the dialer may pick any.
-// TODO: resolve with a context timeout — a hung resolver currently stalls the caller (the migration submission).
-func (p *Policy) CheckHostIPs(u *url.URL) error {
+// TODO: no caller bounds ctx with a deadline yet — a hung resolver still stalls the migration submission.
+func (p *Policy) CheckHostIPs(ctx context.Context, u *url.URL) error {
 	// hosts behind a proxy may have no DNS resolver, the name-only CheckHost screen still applies
-	ips, _ := p.lookupIP(u.Hostname())
+	ips, _ := p.lookupIP(ctx, u.Hostname())
 	return p.checkHostIPs(u, ips)
 }
 
@@ -293,7 +300,7 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if proxyURL != nil {
 		// hosts behind a proxy may have no DNS resolver: CheckHostIPs falls back
 		// to the name-only CheckHost screen when resolution fails
-		if err := t.policy.CheckHostIPs(req.URL); err != nil {
+		if err := t.policy.CheckHostIPs(req.Context(), req.URL); err != nil {
 			return nil, err
 		}
 		req = req.WithContext(context.WithValue(req.Context(), proxyContextKey{}, proxySelection{url: proxyURL, addr: ProxyDialAddr(proxyURL)}))

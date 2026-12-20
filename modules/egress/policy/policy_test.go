@@ -466,8 +466,8 @@ func TestTransportRoundTrip(t *testing.T) {
 	proxyURL := &url.URL{Scheme: "http", Host: "proxy.corp:8080"}
 	fixedProxy := func(*http.Request) (*url.URL, error) { return proxyURL, nil }
 	noProxy := func(*http.Request) (*url.URL, error) { return nil, nil } //nolint:nilnil // a nil URL selects a direct connection, per the http.Transport.Proxy contract
-	publicIPs := func(string) ([]net.IP, error) { return []net.IP{net.ParseIP("93.184.216.34")}, nil }
-	noDNS := func(string) ([]net.IP, error) { return nil, errors.New("no resolver") }
+	publicIPs := func(context.Context, string) ([]net.IP, error) { return []net.IP{net.ParseIP("93.184.216.34")}, nil }
+	noDNS := func(context.Context, string) ([]net.IP, error) { return nil, errors.New("no resolver") }
 	get := func(host string) *http.Request {
 		return &http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: "http", Host: host}}
 	}
@@ -581,7 +581,7 @@ func TestTransportRoundTrip(t *testing.T) {
 func TestTransportRedirectHopPrechecked(t *testing.T) {
 	proxyURL := &url.URL{Scheme: "http", Host: "proxy.corp:8080"}
 	p := NewPolicy("test", Lax, WithBlockRules(ruleList(t, "evil.com"), ""), WithProxy(func(*http.Request) (*url.URL, error) { return proxyURL, nil }))
-	p.lookupIP = func(string) ([]net.IP, error) { return []net.IP{net.ParseIP("93.184.216.34")}, nil }
+	p.lookupIP = func(context.Context, string) ([]net.IP, error) { return []net.IP{net.ParseIP("93.184.216.34")}, nil }
 	calls := 0
 	tr := newTestTransport(t, p)
 	tr.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -615,7 +615,7 @@ func TestTransportProxyDialExemption(t *testing.T) {
 	p := NewPolicy("test", Lax,
 		WithBlockRules(ruleList(t, "loopback"), ""),
 		WithProxy(func(*http.Request) (*url.URL, error) { return opURL, nil }))
-	p.lookupIP = func(string) ([]net.IP, error) { return nil, errors.New("no resolver") } // IP literals need no resolver
+	p.lookupIP = func(context.Context, string) ([]net.IP, error) { return nil, errors.New("no resolver") } // IP literals need no resolver
 	tr := newTestTransport(t, p)
 
 	// a public IP-literal target passes the precheck and rides the exempted proxy dial
