@@ -262,6 +262,12 @@ func MigrateStatus(ctx *context.Context) {
 	task, err := admin_model.GetMigratingTask(ctx, ctx.Repo.Repository.ID)
 	if err != nil {
 		if admin_model.IsErrTaskDoesNotExist(err) {
+			if !ctx.Repo.Repository.IsBeingCreated() {
+				// the repository was created without a migration task (e.g. by "gitea restore-repo") and it is ready now,
+				// report it as finished so the "migrating" page can reload itself
+				ctx.JSON(http.StatusOK, map[string]any{"status": structs.TaskStatusFinished})
+				return
+			}
 			ctx.JSON(http.StatusNotFound, map[string]any{
 				"err": "task does not exist or you do not have access to this task",
 			})

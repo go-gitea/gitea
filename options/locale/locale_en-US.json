@@ -1119,6 +1119,7 @@
   "repo.migrated_from_fake": "Migrated From %[1]s",
   "repo.migrate.migrate": "Migrate From %s",
   "repo.migrate.migrating": "Migrating from <b>%s</b>…",
+  "repo.migrate.migrating_no_addr": "This repository is being migrated…",
   "repo.migrate.migrating_failed": "Migrating from <b>%s</b> failed.",
   "repo.migrate.migrating_failed.error": "Failed to migrate: %s",
   "repo.migrate.migrating_failed_no_addr": "Migration failed.",

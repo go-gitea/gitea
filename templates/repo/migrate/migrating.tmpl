@@ -21,7 +21,11 @@
 					<div class="ui stackable middle very relaxed page grid">
 						<div class="sixteen wide tw-text-center centered column">
 							<div id="repo_migrating_progress">
-								<p>{{ctx.Locale.Tr "repo.migrate.migrating" .CloneAddr}}</p>
+								{{if .CloneAddr}}
+									<p>{{ctx.Locale.Tr "repo.migrate.migrating" .CloneAddr}}</p>
+								{{else}}
+									<p>{{ctx.Locale.Tr "repo.migrate.migrating_no_addr"}}</p>
+								{{end}}
 								<p id="repo_migrating_progress_message"></p>
 							</div>
 							<div id="repo_migrating_failed" class="tw-hidden">
@@ -32,7 +36,7 @@
 								{{end}}
 								<p id="repo_migrating_failed_error"></p>
 							</div>
-							{{if .Permission.IsAdmin}}
+							{{if and .Permission.IsAdmin .MigrateTask}}
 								<div class="divider"></div>
 								<div class="item">
 									{{if .Failed}}
