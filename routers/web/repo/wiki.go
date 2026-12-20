@@ -232,7 +232,14 @@ func renderViewPage(ctx *context.Context) (*git.Repository, *git.TreeEntry) {
 	// lookup filename in wiki - get gitTree entry , real filename
 	entry, pageFilename, noEntry, isRaw := wikiEntryByName(ctx, wikiGitRepo, commit, pageName)
 	if noEntry {
-		ctx.Redirect(ctx.Repo.RepoLink + "/wiki/?action=_pages")
+		// For a missing page (e.g. a link to a page which hasn't been written yet), let users who can
+		// write the wiki create it directly. The "Home" page is excluded because "/wiki/" is also the
+		// landing page after a page has been deleted, it shouldn't jump to the editor.
+		if pageName != "Home" && ctx.Repo.Permission.CanWrite(unit.TypeWiki) && !ctx.Repo.Repository.IsArchived {
+			ctx.Redirect(ctx.Repo.RepoLink + "/wiki/?action=_new&title=" + url.QueryEscape(displayName))
+		} else {
+			ctx.Redirect(ctx.Repo.RepoLink + "/wiki/?action=_pages")
+		}
 	}
 	if isRaw {
 		ctx.Redirect(ctx.Repo.RepoLink + "/wiki/raw/" + string(pageName))
