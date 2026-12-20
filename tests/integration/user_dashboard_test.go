@@ -38,6 +38,20 @@ func TestUserDashboardTabs(t *testing.T) {
 	assert.Equal(t, "/", setTab("overview", "https://example.com/", http.StatusSeeOther))
 	assert.Contains(t, overviewText("/org/org3/dashboard"), "pull6")
 
+	setDefaultTab := func(tab string, expectedStatus int) {
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/appearance/dashboard_tab", map[string]string{"tab": tab}), expectedStatus)
+	}
+	setDefaultTab("invalid", http.StatusBadRequest)
+	setDefaultTab("overview", http.StatusSeeOther)
+	assert.Equal(t, "overview", page("/user/settings/appearance").Find(`form[action$="/dashboard_tab"] input[name=tab]`).AttrOr("value", ""))
+	setTab("activity", "/", http.StatusSeeOther)
+	assert.Empty(t, overviewText("/"))
+	session = loginUser(t, "user2")
+	assert.Contains(t, overviewText("/"), "pull6")
+	setDefaultTab("", http.StatusSeeOther)
+	session = loginUser(t, "user2")
+	assert.Empty(t, overviewText("/"))
+
 	assert.Equal(t, "/org/org3/pulls/team1", page("/org/org3/pulls/team1").Find(".dashboard-navbar a.active").AttrOr("href", ""))
 	assert.Zero(t, page("/pulls").Find(".dashboard-navbar").Length())
 }

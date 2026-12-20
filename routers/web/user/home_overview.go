@@ -13,6 +13,7 @@ import (
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers/web/shared/issue"
@@ -34,7 +35,12 @@ func dashboardTab(ctx *context.Context) string {
 	if (unit.TypeIssues.UnitGlobalDisabled() && unit.TypePullRequests.UnitGlobalDisabled()) || ctx.FormString("date") != "" || ctx.FormString("page") != "" { // Overview needs issues or pulls, feed filters and pagination only exist on Activity
 		return user_model.DashboardTabActivity
 	}
-	tab, _ := user_model.GetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardTab)
+	tab, _ := user_model.GetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardDefaultTab)
+	if tab == "" {
+		tab, _ = user_model.GetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardTab)
+	} else if sessionTab, _ := ctx.Session.Get(session.KeyDashboardTab).(string); sessionTab != "" {
+		tab = sessionTab // a default tab only applies to new sessions
+	}
 	return util.Iif(tab == user_model.DashboardTabActivity, tab, user_model.DashboardTabOverview)
 }
 

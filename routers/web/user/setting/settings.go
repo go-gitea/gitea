@@ -8,6 +8,7 @@ import (
 
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/jsonlimit"
+	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/services/context"
 )
@@ -42,5 +43,6 @@ func UpdateDashboardTab(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	_ = ctx.Session.Set(session.KeyDashboardTab, tab)
 	ctx.RedirectToCurrentSite(ctx.FormString("redirect_to"))
 }

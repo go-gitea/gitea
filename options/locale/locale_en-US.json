@@ -688,6 +688,8 @@
   "settings.language": "Language",
   "settings.ui": "Theme",
   "settings.hidden_comment_types": "Hidden comment types",
+  "settings.dashboard_default_tab": "Default dashboard tab",
+  "settings.dashboard_default_tab_last_viewed": "Last viewed",
   "settings.hidden_comment_types_description": "Comment types checked here will not be shown on issue pages. Checking \"Label\", for example, removes all \"{user} added/removed {label}\" comments.",
   "settings.hidden_comment_types.ref_tooltip": "Comments where this issue was referenced from another issue/commit/…",
   "settings.hidden_comment_types.issue_ref_tooltip": "Comments where the user changes the branch/tag associated with the issue",

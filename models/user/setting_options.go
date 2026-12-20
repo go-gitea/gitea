@@ -18,9 +18,10 @@ const (
 
 	SettingsKeyCodeViewShowFileTree = "code_view.show_file_tree"
 
-	SettingsKeyDashboardTab = "dashboard.tab"
-	DashboardTabOverview    = "overview"
-	DashboardTabActivity    = "activity"
+	SettingsKeyDashboardTab        = "dashboard.tab" // last viewed tab
+	SettingsKeyDashboardDefaultTab = "dashboard.default_tab"
+	DashboardTabOverview           = "overview"
+	DashboardTabActivity           = "activity"
 
 	SettingsKeyEmailNotificationGiteaActions        = "email_notification.gitea_actions"
 	SettingEmailNotificationGiteaActionsAll         = "all"
