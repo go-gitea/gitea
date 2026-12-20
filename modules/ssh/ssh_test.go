@@ -130,4 +130,8 @@ func TestInitKeys(t *testing.T) {
 			assert.Equal(t, content[pubKeyPath], dataPub)
 		}
 	}
+
+	require.NoError(t, createHostKeys([]string{filepath.Join(tempDir, "rsa"), filepath.Join(tempDir, "gitea.dsa")}))
+	assert.NoFileExists(t, filepath.Join(tempDir, "rsa"))
+	assert.NoFileExists(t, filepath.Join(tempDir, "gitea.dsa"))
 }
