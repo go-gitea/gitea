@@ -79,9 +79,10 @@ func NewSecretKey() (string, error) {
 type SSHKeyType string
 
 const (
-	SSHKeyRSA     SSHKeyType = "rsa"
-	SSHKeyECDSA   SSHKeyType = "ecdsa"
-	SSHKeyED25519 SSHKeyType = "ed25519"
+	SSHKeyRSA            SSHKeyType = "rsa"
+	SSHKeyECDSA          SSHKeyType = "ecdsa"
+	SSHKeyED25519        SSHKeyType = "ed25519"
+	SSHKeyMLDSA44Ed25519 SSHKeyType = "mldsa44-ed25519"
 )
 
 func NewSSHKey(keyType SSHKeyType, bits int) (ssh.PublicKey, *pem.Block, error) {
@@ -101,7 +102,7 @@ func NewSSHKey(keyType SSHKeyType, bits int) (ssh.PublicKey, *pem.Block, error) 
 	return sshPub, pemPriv, nil
 }
 
-// commonKeyGen is an abstraction over rsa, ecdsa, and ed25519 generating functions
+// commonKeyGen is an abstraction over rsa, ecdsa, ed25519 and mldsa44-ed25519 generating functions
 func commonKeyGen(keyType SSHKeyType, bits int) (crypto.PublicKey, crypto.PrivateKey, error) {
 	switch keyType {
 	case SSHKeyRSA:
@@ -116,6 +117,12 @@ func commonKeyGen(keyType SSHKeyType, bits int) (crypto.PublicKey, crypto.Privat
 		return &privateKey.PublicKey, privateKey, nil
 	case SSHKeyED25519:
 		return ed25519.GenerateKey(rand.Reader)
+	case SSHKeyMLDSA44Ed25519:
+		privateKey, err := ssh.GenerateCompositeKey(ssh.KeyAlgoMLDSA44Ed25519)
+		if err != nil {
+			return nil, nil, err
+		}
+		return privateKey.Public(), privateKey, nil
 	case SSHKeyECDSA:
 		bits = util.IfZero(bits, consts.AsymKeyDefaultBitsEcdsa)
 		if bits < consts.AsymKeyMinBitsEC {

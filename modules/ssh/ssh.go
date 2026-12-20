@@ -332,12 +332,16 @@ func InitDefaultHostKeys(path string) (keyFiles []string, _ error) {
 		return nil, err
 	}
 	var errs []error
-	keyTypes := []generate.SSHKeyType{generate.SSHKeyRSA, generate.SSHKeyECDSA, generate.SSHKeyED25519}
+	keyTypes := []generate.SSHKeyType{generate.SSHKeyRSA, generate.SSHKeyECDSA, generate.SSHKeyED25519, generate.SSHKeyMLDSA44Ed25519}
 	for _, keyType := range keyTypes {
 		keyPath := filepath.Join(path, "gitea."+string(keyType))
 		_, errStatPriv := os.Stat(keyPath)
 		if errStatPriv != nil {
 			err := GenKeyPair(keyPath, keyType, 0)
+			if errors.Is(err, errors.ErrUnsupported) { // ML-DSA is unavailable in FIPS 140-3 v1.0.0 builds
+				log.Warn("Skipping SSH host key %s: %v", keyPath, err)
+				continue
+			}
 			if err != nil {
 				errs = append(errs, err)
 				continue

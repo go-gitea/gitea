@@ -36,6 +36,10 @@ func TestGenKeyPair(t *testing.T) {
 			keyType:      generate.SSHKeyECDSA,
 			expectedType: &ecdsa.PrivateKey{},
 		},
+		{
+			keyType:      generate.SSHKeyMLDSA44Ed25519,
+			expectedType: &gossh.CompositePrivateKey{},
+		},
 	}
 	tmpDir := t.TempDir()
 	for _, tc := range testCases {
@@ -50,6 +54,13 @@ func TestGenKeyPair(t *testing.T) {
 			privateKey, err := gossh.ParseRawPrivateKey(bytes)
 			require.NoError(t, err)
 			assert.IsType(t, tc.expectedType, privateKey)
+
+			// the built-in server loads host keys with ParsePrivateKey
+			signer, err := gossh.ParsePrivateKey(bytes)
+			require.NoError(t, err)
+			pubBytes, err := os.ReadFile(fn + ".pub")
+			require.NoError(t, err)
+			assert.Equal(t, string(gossh.MarshalAuthorizedKey(signer.PublicKey())), string(pubBytes))
 		})
 	}
 	t.Run("Generate unknown key type", func(t *testing.T) {
@@ -61,7 +72,7 @@ func TestGenKeyPair(t *testing.T) {
 func TestInitKeys(t *testing.T) {
 	tempDir := filepath.Join(t.TempDir(), "ssh")
 
-	keyTypes := []string{"rsa", "ecdsa", "ed25519"}
+	keyTypes := []string{"rsa", "ecdsa", "ed25519", "mldsa44-ed25519"}
 	for _, keyType := range keyTypes {
 		privKeyPath := filepath.Join(tempDir, "gitea."+keyType)
 		pubKeyPath := filepath.Join(tempDir, "gitea."+keyType+".pub")
@@ -109,8 +120,8 @@ func TestInitKeys(t *testing.T) {
 		require.NoError(t, err)
 
 		switch keyType {
-		case "rsa":
-			// No modification to RSA key
+		case "rsa", "mldsa44-ed25519":
+			// No modification to existing keys
 			dataPub, err := os.ReadFile(pubKeyPath)
 			require.NoError(t, err)
 			assert.Equal(t, content[privKeyPath], dataPriv)
