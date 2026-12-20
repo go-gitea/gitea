@@ -24,6 +24,7 @@ import (
 //     are supplied separately: directory "parent directory" and title "a/b"
 //     become "parent directory/a%2Fb.md" and URL "parent-directory/a%2Fb".
 //
+// Samples:
 //   - "Home Page" => "/wiki/Home-Page" => "/.wiki.git/Home Page.md"
 //   - "100% Free" => "/wiki/100%25-Free" => "/.wiki.git/100%25 Free.md"
 //   - "2000-01-02 meeting" => "/wiki/2000-01-02-meeting" => "/.wiki.git/2000-01-02 meeting.md"
@@ -35,6 +36,11 @@ import (
 //
 // When a directory is visited, if it contains a "Home" page, it will be shown as the default page for that directory.
 // Otherwise, a list of pages in that directory will be shown.
+//
+// Still not implemented yet (can be done in the future):
+// - full API support
+// - full directory management (e.g.: rename, move, delete)
+// - better UI for directory listing
 
 type EntryMeta struct {
 	IsDir   bool
