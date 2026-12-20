@@ -496,6 +496,15 @@ func oAuth2UserLoginCallback(ctx *context.Context, authSource *auth.Source, requ
 		}
 	}
 
+	// The external user ID is the only identity used to match the external account to a local user.
+	// If the provider doesn't return it (e.g. a misconfigured profile URL, or a provider whose user info response
+	// uses a non-standard field), every external user would share the same empty ID and could sign in as the
+	// user who was linked first, so refuse to continue.
+	if gothUser.UserID == "" {
+		log.Error("OAuth2 provider %q didn't return a user ID for the signed-in user, check the authentication source's configuration", authSource.Name)
+		return nil, goth.User{}, errCallback{Code: "missing_user_id", Description: "the OAuth2 provider didn't return a user ID"}
+	}
+
 	user, hasUser, err := user_model.GetIndividualUserByLoginSource(ctx, auth.OAuth2, authSource.ID, gothUser.UserID)
 	if err != nil {
 		return nil, goth.User{}, err
