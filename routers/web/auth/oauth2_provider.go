@@ -210,7 +210,12 @@ func IntrospectOAuth(ctx *context.Context) {
 }
 
 func oauthDoerAuthorizePreCheck(ctx *context.Context, formState string) bool {
-	if ctx.DoerNeedTwoFactorAuth() {
+	needTwoFactorAuth, err := ctx.DoerNeedTwoFactorAuth()
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return false
+	}
+	if needTwoFactorAuth {
 		handleAuthorizeError(ctx, AuthorizeError{
 			ErrorCode:        ErrorCodeAccessDenied,
 			ErrorDescription: "two-factor authentication is required",
