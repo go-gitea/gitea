@@ -13,6 +13,7 @@ import (
 	user_model "gitea.dev/models/user"
 	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/base"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
@@ -163,6 +164,9 @@ func getIssuesPayloadInfo(p *api.IssuePayload, linkFormatter linkFormatter, with
 			linkFormatter(mileStoneLink, p.Issue.Milestone.Title), titleLink)
 	case api.HookIssueDemilestoned:
 		text = fmt.Sprintf("[%s] Issue milestone cleared: %s", repoLink, titleLink)
+	case api.HookIssueDeleted:
+		text = fmt.Sprintf("[%s] Issue deleted: %s", repoLink, titleLink)
+		color = redColor
 	}
 	if withSender {
 		text += " by " + linkFormatter(setting.AppURL+url.PathEscape(p.Sender.UserName), p.Sender.UserName)
@@ -229,6 +233,13 @@ func getPullRequestPayloadInfo(p *api.PullRequestPayload, linkFormatter linkForm
 		text = fmt.Sprintf("[%s] Pull request review requested: %s", repoLink, titleLink)
 	case api.HookIssueReviewRequestRemoved:
 		text = fmt.Sprintf("[%s] Pull request review request removed: %s", repoLink, titleLink)
+	case api.HookIssueEnqueued:
+		text = fmt.Sprintf("[%s] Pull request added to merge queue: %s", repoLink, titleLink)
+	case api.HookIssueDequeued:
+		text = fmt.Sprintf("[%s] Pull request removed from merge queue: %s", repoLink, titleLink)
+	case api.HookIssueDeleted:
+		text = fmt.Sprintf("[%s] Pull request deleted: %s", repoLink, titleLink)
+		color = redColor
 	}
 	if withSender {
 		text += " by " + linkFormatter(setting.AppURL+p.Sender.UserName, p.Sender.UserName)
@@ -373,6 +384,24 @@ func getStatusPayloadInfo(p *api.CommitStatusPayload, linkFormatter linkFormatte
 	}
 
 	return text, color
+}
+
+func getMergeGroupPayloadInfo(payload *api.MergeGroupPayload, linkFormatter linkFormatter, withSender bool) (text string, color int, commitURL string) {
+	commitURL = payload.Repo.HTMLURL + "/commit/" + payload.MergeGroup.HeadSHA
+	repoLink := linkFormatter(payload.Repo.HTMLURL, payload.Repo.FullName)
+	commitLink := linkFormatter(commitURL, base.ShortSha(payload.MergeGroup.HeadSHA))
+	baseRef := git.RefName(payload.MergeGroup.BaseRef)
+	branchLink := linkFormatter(payload.Repo.HTMLURL+"/src/"+baseRef.RefWebLinkPath(), baseRef.ShortName())
+	description := payload.Reason
+	color = util.Iif(description == "merged", greenColor, greyColor)
+	if payload.Action == api.HookMergeGroupChecksRequested {
+		description, color = "checks requested", orangeColor
+	}
+	text = fmt.Sprintf("[%s:%s] Merge group %s: %s", repoLink, branchLink, description, commitLink)
+	if withSender {
+		text += " by " + linkFormatter(setting.AppURL+url.PathEscape(payload.Sender.UserName), payload.Sender.UserName)
+	}
+	return text, color, commitURL
 }
 
 func getWorkflowRunPayloadInfo(p *api.WorkflowRunPayload, linkFormatter linkFormatter, withSender bool) (text string, color int) {

@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"html/template"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"gitea.dev/models/db"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/optional"
@@ -263,11 +265,9 @@ type FindReleasesOptions struct {
 	IncludeDrafts bool
 	IncludeTags   bool
 	IsPreRelease  optional.Option[bool]
-	IsDraft       optional.Option[bool]
 	TagNames      []string
 	HasSha1       optional.Option[bool] // useful to find draft releases which are created with existing tags
 	NamePattern   optional.Option[string]
-	TagFilter     string
 }
 
 func (opts FindReleasesOptions) ToConds() builder.Cond {
@@ -285,9 +285,6 @@ func (opts FindReleasesOptions) ToConds() builder.Cond {
 	if opts.IsPreRelease.Has() {
 		cond = cond.And(builder.Eq{"is_prerelease": opts.IsPreRelease.Value()})
 	}
-	if opts.IsDraft.Has() {
-		cond = cond.And(builder.Eq{"is_draft": opts.IsDraft.Value()})
-	}
 	if opts.HasSha1.Has() {
 		if opts.HasSha1.Value() {
 			cond = cond.And(builder.Neq{"sha1": ""})
@@ -298,6 +295,33 @@ func (opts FindReleasesOptions) ToConds() builder.Cond {
 
 	if opts.NamePattern.Has() && opts.NamePattern.Value() != "" {
 		cond = cond.And(builder.Like{"lower_tag_name", strings.ToLower(opts.NamePattern.Value())})
+	}
+	return cond
+}
+
+func (opts FindReleasesOptions) ToOrders() string {
+	return "created_unix DESC, id DESC"
+}
+
+type ReleaseListOptions struct {
+	db.ListOptions
+	RepoID        int64
+	IncludeDrafts bool
+	IsDraft       optional.Option[bool]
+	IsPreRelease  optional.Option[bool]
+	TagFilter     string
+}
+
+func (opts ReleaseListOptions) cond() builder.Cond {
+	var cond builder.Cond = builder.Eq{"repo_id": opts.RepoID, "is_tag": false}
+	if !opts.IncludeDrafts {
+		cond = cond.And(builder.Eq{"is_draft": false})
+	}
+	if opts.IsDraft.Has() {
+		cond = cond.And(builder.Eq{"is_draft": opts.IsDraft.Value()})
+	}
+	if opts.IsPreRelease.Has() {
+		cond = cond.And(builder.Eq{"is_prerelease": opts.IsPreRelease.Value()})
 	}
 	if opts.TagFilter != "" {
 		pattern := strings.ToLower(opts.TagFilter)
@@ -310,8 +334,19 @@ func (opts FindReleasesOptions) ToConds() builder.Cond {
 	return cond
 }
 
-func (opts FindReleasesOptions) ToOrders() string {
-	return "created_unix DESC, id DESC"
+// FindReleaseList sorts like GitHub, since a patch tagged on an old branch can predate the commits of earlier releases
+func FindReleaseList(ctx context.Context, opts ReleaseListOptions) ([]*Release, error) {
+	sess := db.GetEngine(ctx).Where(opts.cond()).Desc("is_draft", "published_unix", "created_unix", "id")
+	if opts.PageSize > 0 {
+		sess.Limit(opts.PageSize, (max(opts.Page, 1)-1)*opts.PageSize)
+	}
+	var rels []*Release
+	err := sess.Find(&rels)
+	return rels, err
+}
+
+func CountReleaseList(ctx context.Context, opts ReleaseListOptions) (int64, error) {
+	return db.GetEngine(ctx).Where(opts.cond()).Count(new(Release))
 }
 
 // GetTagNamesByRepoID returns a list of release tag names of repository.
@@ -342,9 +377,13 @@ func latestReleaseCond(repoID int64) builder.Cond {
 	return FindReleasesOptions{RepoID: repoID, IsPreRelease: optional.Some(false)}.ToConds()
 }
 
+func GetLatestReleaseID(ctx context.Context, repo *Repository) int64 {
+	return repo.MustGetUnit(ctx, unit.TypeReleases).ReleasesConfig().LatestReleaseID
+}
+
 func GetLatestRelease(ctx context.Context, repo *Repository) (*Release, error) {
-	if repo.LatestReleaseID != 0 {
-		rel, has, err := db.Get[Release](ctx, latestReleaseCond(repo.ID).And(builder.Eq{"id": repo.LatestReleaseID}))
+	if latestReleaseID := GetLatestReleaseID(ctx, repo); latestReleaseID != 0 {
+		rel, has, err := db.Get[Release](ctx, latestReleaseCond(repo.ID).And(builder.Eq{"id": latestReleaseID}))
 		if err != nil {
 			return nil, err
 		} else if has {
@@ -371,24 +410,21 @@ func GetLatestReleaseByRepoID(ctx context.Context, repoID int64) (*Release, erro
 }
 
 func SetLatestReleaseID(ctx context.Context, repo *Repository, releaseID int64) error {
-	repo.LatestReleaseID = releaseID
-	_, err := db.GetEngine(ctx).ID(repo.ID).Where(builder.Neq{"latest_release_id": releaseID}).
-		Cols("latest_release_id").NoAutoTime().Update(repo)
-	return err
+	return setLatestReleaseID(ctx, repo, releaseID, builder.NewCond())
 }
 
 func UnsetLatestReleaseID(ctx context.Context, repo *Repository, releaseID int64) error {
 	if releaseID == 0 {
 		return nil
 	}
-	if _, err := db.GetEngine(ctx).Where(builder.Eq{"id": repo.ID, "latest_release_id": releaseID}).
-		Cols("latest_release_id").NoAutoTime().Update(&Repository{LatestReleaseID: 0}); err != nil {
-		return err
-	}
-	if repo.LatestReleaseID == releaseID {
-		repo.LatestReleaseID = 0
-	}
-	return nil
+	return setLatestReleaseID(ctx, repo, 0, builder.Like{"config", fmt.Sprintf(`"LatestReleaseID":%d}`, releaseID)})
+}
+
+func setLatestReleaseID(ctx context.Context, repo *Repository, releaseID int64, cond builder.Cond) error {
+	repo.Units = nil
+	_, err := db.GetEngine(ctx).Where(builder.Eq{"repo_id": repo.ID, "type": unit.TypeReleases}.And(cond)).
+		Cols("config").Update(&RepoUnit{Config: &ReleasesConfig{LatestReleaseID: releaseID}}) // the config holds only the pin, so it is written whole
+	return err
 }
 
 type releaseMetaSearch struct {
@@ -498,9 +534,16 @@ func UpdateReleasesMigrationsByType(ctx context.Context, gitServiceType structs.
 
 // PushUpdateDeleteTags updates a number of delete tags with context
 func PushUpdateDeleteTags(ctx context.Context, repo *Repository, tags []string) error {
-	if len(tags) == 0 {
-		return nil
+	// chunk to stay within the DB's max query parameters (e.g. 2100 for MSSQL)
+	for chunk := range slices.Chunk(tags, db.DefaultMaxInSize) {
+		if err := pushUpdateDeleteTags(ctx, repo, chunk); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+func pushUpdateDeleteTags(ctx context.Context, repo *Repository, tags []string) error {
 	lowerTags := make([]string, 0, len(tags))
 	for _, tag := range tags {
 		lowerTags = append(lowerTags, strings.ToLower(tag))

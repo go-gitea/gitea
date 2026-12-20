@@ -26,8 +26,8 @@
 						{{ctx.Locale.Tr "repo.issues.commented_at" $comment.HashTag $createdStr}}
 					</span>
 					<span class="text migrate">
-						{{if $repo.OriginalURL}}
-							({{ctx.Locale.Tr "repo.migrated_from" $repo.OriginalURL $repo.GetOriginalURLHostname}})
+						{{if $repo.SanitizedOriginalURL}}
+							({{ctx.Locale.Tr "repo.migrated_from" $repo.SanitizedOriginalURL $repo.GetOriginalURLHostname}})
 						{{end}}
 					</span>
 				{{else}}

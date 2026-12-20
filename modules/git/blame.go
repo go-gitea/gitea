@@ -10,16 +10,20 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/setting"
 )
+
+var BlameTimeout = 55 * time.Second // below the 60 s default read timeout of reverse proxies
 
 func LineBlameCommitID(ctx context.Context, repo RepositoryFacade, revision, file string, line uint) (string, error) {
 	stdout, _, err := gitcmd.NewCommand("blame").WithRepo(repo).
 		AddOptionFormat("-L %d,%d", line, line).
 		AddOptionValues("-p", revision).
 		AddDashesAndList(file).
+		WithTimeout(BlameTimeout).
 		RunStdString(ctx)
 	if err != nil {
 		return "", err
@@ -112,6 +116,9 @@ func (r *BlameReader) NextPart() (*BlamePart, error) {
 		} else if bytes.HasPrefix(lineBytes, []byte(previousHeader)) {
 			objectFormatLength := r.objectFormat.FullLength()
 			offset := len(previousHeader) // already includes a space
+			if len(lineBytes) < offset+objectFormatLength+1 {
+				return nil, io.ErrUnexpectedEOF
+			}
 			blamePart.PreviousSha = string(lineBytes[offset : offset+objectFormatLength])
 			offset += objectFormatLength + 1 // +1 for space
 			blamePart.PreviousPath = string(lineBytes[offset:])
@@ -150,29 +157,18 @@ func (r *BlameReader) cleanup() {
 }
 
 // CreateBlameReader creates reader for given git.RepositoryFacade, commit and file
-func CreateBlameReader(ctx context.Context, objectFormat ObjectFormat, repo RepositoryFacade, gitRepo *Repository, commit *Commit, file string, bypassBlameIgnore bool) (rd *BlameReader, retErr error) {
-	defer func() {
-		if retErr != nil {
-			rd.cleanup()
-		}
-	}()
-
-	rd = &BlameReader{
+func CreateBlameReader(ctx context.Context, objectFormat ObjectFormat, repo RepositoryFacade, gitRepo *Repository, commit *Commit, file string, bypassBlameIgnore bool) (*BlameReader, error) {
+	rd := &BlameReader{
 		done:         make(chan error, 1),
 		objectFormat: objectFormat,
 	}
-
 	cmd := gitcmd.NewCommand("blame", "--porcelain")
-
-	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
-	rd.bufferedReader = bufio.NewReader(stdoutReader)
-	rd.cleanupFuncs = append(rd.cleanupFuncs, stdoutReaderClose)
 
 	if !bypassBlameIgnore {
 		ignoreRevsFileName, ignoreRevsFileCleanup, err := tryCreateBlameIgnoreRevsFile(ctx, gitRepo, commit)
 		if err != nil && !IsErrNotExist(err) {
 			return nil, err
-		} else if err == nil {
+		} else if ignoreRevsFileName != "" {
 			rd.ignoreRevsFile = ignoreRevsFileName
 			rd.cleanupFuncs = append(rd.cleanupFuncs, ignoreRevsFileCleanup)
 			// Possible improvement: use --ignore-revs-file /dev/stdin on unix
@@ -183,21 +179,31 @@ func CreateBlameReader(ctx context.Context, objectFormat ObjectFormat, repo Repo
 
 	cmd.AddDynamicArguments(commit.ID.String()).AddDashesAndList(file)
 
+	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe() // after the last step that can fail, nothing closes the pipe of a command that never starts
+	rd.bufferedReader = bufio.NewReader(stdoutReader)
+	rd.cleanupFuncs = append(rd.cleanupFuncs, stdoutReaderClose)
+
 	go func() {
 		// TODO: it doesn't work for directories (the directories shouldn't be "blamed"), and the "err" should be returned by "Read" but not by "Close"
-		rd.done <- cmd.WithRepo(repo).RunWithStderr(ctx)
+		rd.done <- cmd.WithRepo(repo).WithTimeout(BlameTimeout).RunWithStderr(ctx)
 	}()
 
 	return rd, nil
 }
 
+var maxBlameIgnoreRevsFileSize int64 = 1024 * 1024 // fits over 16000 SHA-256 IDs, one per line with LF
+
 func tryCreateBlameIgnoreRevsFile(ctx context.Context, gitRepo *Repository, commit *Commit) (string, func(), error) {
-	entry, err := commit.GetTreeEntryByPath(ctx, gitRepo, ".git-blame-ignore-revs")
+	blob, err := commit.GetBlobByPath(ctx, gitRepo, ".git-blame-ignore-revs")
 	if err != nil {
 		return "", nil, err
 	}
 
-	r, err := entry.Blob(gitRepo).DataAsync(ctx)
+	if blob.Size(ctx) > maxBlameIgnoreRevsFileSize {
+		return "", nil, nil
+	}
+
+	r, err := blob.DataAsync(ctx)
 	if err != nil {
 		return "", nil, err
 	}

@@ -215,6 +215,7 @@ func Search(ctx *context.APIContext) {
 				OK:    false,
 				Error: err.Error(),
 			})
+			return
 		}
 		results[i] = convert.ToRepo(ctx, repo, permission)
 	}
@@ -261,6 +262,7 @@ func CreateUserRepo(ctx *context.APIContext, owner *user_model.User, opt api.Cre
 	repo, err = repo_model.GetRepositoryByID(ctx, repo.ID)
 	if err != nil {
 		ctx.APIErrorInternal(err)
+		return
 	}
 
 	ctx.JSON(http.StatusCreated, convert.ToRepo(ctx, repo, access_model.Permission{AccessMode: perm.AccessModeOwner}))
@@ -669,7 +671,7 @@ func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) err
 
 	if ctx.Repo.GitRepo == nil && !repo.IsEmpty {
 		var err error
-		ctx.Repo.GitRepo, err = git.RepositoryFromRequestContextOrOpen(ctx, repo)
+		ctx.Repo.GitRepo, err = git.RepositoryFromRequestContext(ctx, repo)
 		if err != nil {
 			ctx.APIErrorInternal(err)
 			return err
@@ -698,6 +700,7 @@ func updateBasicProperties(ctx *context.APIContext, opts api.EditRepoOption) err
 
 	if oldDefaultBranch != "" {
 		actions_service.SwitchSchedulesToDefaultBranch(ctx, repo, oldDefaultBranch)
+		audit.Record(ctx, audit_model.RepositoryBranchDefault, repo, "default_branch", repo.DefaultBranch)
 	}
 
 	if visibilityChanged {
@@ -953,28 +956,12 @@ func updateRepoArchivedState(ctx *context.APIContext, opts api.EditRepoOption) e
 			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
 			return err
 		}
-		if *opts.Archived {
-			if err := repo_model.SetArchiveRepoState(ctx, repo, *opts.Archived); err != nil {
-				log.Error("Tried to archive a repo: %s", err)
-				ctx.APIErrorInternal(err)
-				return err
-			}
-			if err := actions_service.CleanRepoScheduleTasks(ctx, repo); err != nil {
-				log.Error("CleanRepoScheduleTasks for archived repo %s/%s: %v", ctx.Repo.Owner.Name, repo.Name, err)
-			}
-			log.Trace("Repository was archived: %s/%s", ctx.Repo.Owner.Name, repo.Name)
-		} else {
-			if err := repo_model.SetArchiveRepoState(ctx, repo, *opts.Archived); err != nil {
-				log.Error("Tried to un-archive a repo: %s", err)
-				ctx.APIErrorInternal(err)
-				return err
-			}
-			if ctx.Repo.Repository.UnitEnabled(ctx, unit_model.TypeActions) {
-				if err := actions_service.DetectAndHandleSchedules(ctx, repo); err != nil {
-					log.Error("DetectAndHandleSchedules for un-archived repo %s/%s: %v", ctx.Repo.Owner.Name, repo.Name, err)
-				}
-			}
-			log.Trace("Repository was un-archived: %s/%s", ctx.Repo.Owner.Name, repo.Name)
+		if *opts.Archived == repo.IsArchived {
+			return nil
+		}
+		if err := repo_service.SetRepositoryArchived(ctx, repo, *opts.Archived); err != nil {
+			ctx.APIErrorInternal(err)
+			return err
 		}
 	}
 	return nil
@@ -1059,22 +1046,20 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 			authPassword = authToken
 		}
 
-		composedAddress, err := git.ParseRemoteAddr(repo.OriginalURL, authUsername, authPassword)
+		util.RemoveURLCredentials(remoteURL.URL)
+		mirror.RemoteAddress = remoteURL.String()
+		composedAddress, err := git.ParseRemoteAddr(mirror.RemoteAddress, authUsername, authPassword)
 		if err == nil {
-			err = migrations.IsMigrateURLAllowed(composedAddress, ctx.Doer)
+			err = migrations.IsMigrateURLAllowed(composedAddress)
 		}
 		if err != nil {
 			handleRemoteAddrError(ctx, err)
 			return err
 		}
 
-		if err := mirror_service.UpdateAddress(ctx, mirror, composedAddress); err != nil {
-			ctx.APIErrorInternal(err)
+		if err := mirror_service.UpdateAddress(ctx, ctx.Doer, mirror, composedAddress); err != nil {
+			ctx.APIErrorAuto(err)
 			return err
-		}
-
-		if sanitized, err := util.SanitizeURL(repo.OriginalURL); err == nil {
-			mirror.RemoteAddress = sanitized
 		}
 	}
 
@@ -1115,9 +1100,8 @@ func Delete(ctx *context.APIContext) {
 	owner := ctx.Repo.Owner
 	repo := ctx.Repo.Repository
 
-	if ctx.Repo.GitRepo != nil {
-		ctx.Repo.GitRepo.Close()
-	}
+	ctx.Repo.GitRepo.MustClose()
+	ctx.Repo.GitRepo = nil
 
 	if err := repo_service.DeleteRepository(ctx, ctx.Doer, repo, true); err != nil {
 		ctx.APIErrorInternal(err)

@@ -55,6 +55,7 @@ func TestEditHook(t *testing.T) {
 		RepoID:      1,
 		URL:         "https://example.com/webhook",
 		ContentType: webhook.ContentTypeJSON,
+		Secret:      "old",
 		IsActive:    true,
 		HookEvent: &webhook_module.HookEvent{
 			BranchFilter: "main",
@@ -82,11 +83,37 @@ func TestEditHook(t *testing.T) {
 		header, err := updated.HeaderAuthorization()
 		require.NoError(t, err)
 		assert.Equal(t, "Bearer secret", header)
+		assert.Equal(t, "old", updated.Secret)
 	})
 
-	t.Run("NewURLClearsAuthorizationHeader", func(t *testing.T) {
+	t.Run("NewURLClearsOnlyAuthorizationHeader", func(t *testing.T) {
 		ctx, _ := contexttest.MockAPIContext(t, "user2/repo1/hooks")
 		assert.True(t, editHook(ctx, &structs.EditHookOption{Config: map[string]string{"url": "https://example.org/webhook"}}, hook))
-		assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &webhook.Webhook{ID: hook.ID}).HeaderAuthorizationEncrypted)
+		updated := unittest.AssertExistsAndLoadBean(t, &webhook.Webhook{ID: hook.ID})
+		assert.Empty(t, updated.HeaderAuthorizationEncrypted)
+		assert.Equal(t, "old", updated.Secret)
+	})
+
+	t.Run("Config", func(t *testing.T) {
+		ctx, _ := contexttest.MockAPIContext(t, "user2/repo1/hooks")
+		assert.True(t, editHook(ctx, &structs.EditHookOption{Config: map[string]string{
+			"url":          "https://example.net/webhook",
+			"content_type": "form",
+			"secret":       "new",
+		}}, hook))
+		updated := unittest.AssertExistsAndLoadBean(t, &webhook.Webhook{ID: hook.ID})
+		assert.Equal(t, "https://example.net/webhook", updated.URL)
+		assert.Equal(t, webhook.ContentTypeForm, updated.ContentType)
+		assert.Equal(t, "new", updated.Secret)
+
+		slack := &webhook.Webhook{RepoID: 1, Type: webhook_module.SLACK}
+		require.NoError(t, db.Insert(t.Context(), slack))
+		assert.True(t, editHook(ctx, &structs.EditHookOption{Config: map[string]string{
+			"channel":  "#general",
+			"username": "gitea",
+			"icon_url": "https://example.com/icon.png",
+			"color":    "#ff0000",
+		}}, slack))
+		assert.JSONEq(t, `{"channel":"#general","username":"gitea","icon_url":"https://example.com/icon.png","color":"#ff0000"}`, unittest.AssertExistsAndLoadBean(t, &webhook.Webhook{ID: slack.ID}).Meta)
 	})
 }

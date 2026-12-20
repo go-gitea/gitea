@@ -78,6 +78,7 @@ func TestExpandShellLike(t *testing.T) {
 	}{
 		{tmpl: "$key ${key} $other ${other}", data: map[string]string{"key": "val"}, out: "val val $other ${other}"},
 		{tmpl: "$ key ${key }", data: map[string]string{"key": "val"}, out: "$ key ${key }"},
+		{tmpl: "$$key $${key} $$$key $$ $GITHUB_ENV ${{ github.sha }}", data: map[string]string{"key": "val"}, out: "$key ${key} $val $ $GITHUB_ENV ${{ github.sha }}"},
 	}
 
 	for _, c := range cases {
