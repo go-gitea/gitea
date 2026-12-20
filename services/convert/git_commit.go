@@ -82,7 +82,7 @@ func ToPushPayload(ctx context.Context, repo *repo_model.Repository, pusher *use
 	if err != nil {
 		return nil, err
 	}
-	sender := ToUser(ctx, pusher, nil)
+	sender := ToPusher(ctx, pusher)
 	return &api.PushPayload{
 		Ref:          opts.RefFullName.String(),
 		Before:       opts.OldCommitID,
