@@ -18,4 +18,4 @@ command -v pnpm >/dev/null 2>&1 || npm install -g pnpm
 TAGS="bindata pam" make build
 
 install -D gitea "${SNAPCRAFT_PART_INSTALL}/gitea"
-cp -r options "${SNAPCRAFT_PART_INSTALL}/"
+cp -R options "${SNAPCRAFT_PART_INSTALL}/"

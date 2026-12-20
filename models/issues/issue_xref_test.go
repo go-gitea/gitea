@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/references"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -25,7 +26,7 @@ func TestXRef_AddCrossReferences(t *testing.T) {
 	itarget := testCreateIssue(t, 1, 2, "title1", "content1", false)
 
 	// PR to close issue #1
-	content := fmt.Sprintf("content2, closes #%d, fixes #2", itarget.Index)
+	content := fmt.Sprintf("closes #%[1]d, reopens #%[1]d, closes #%[1]d, fixes #2", itarget.Index)
 	pr := testCreateIssue(t, 1, 2, "title2", content, true)
 	ref := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: itarget.ID, RefIssueID: pr.ID, RefCommentID: 0})
 	assert.Equal(t, issues_model.CommentTypePullRef, ref.Type)
@@ -43,8 +44,20 @@ func TestXRef_AddCrossReferences(t *testing.T) {
 	assert.Equal(t, pr.RepoID, ref.RefRepoID)
 	assert.True(t, ref.RefIsPull)
 	assert.Equal(t, references.XRefActionReopens, ref.RefAction)
+	reopenRefID := ref.ID
 	ref = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: 2, RefIssueID: pr.ID, RefCommentID: c.ID})
 	assert.Equal(t, references.XRefActionNone, ref.RefAction)
+
+	t.Run("LookupLimit", func(t *testing.T) {
+		defer test.MockVariableValue(&issues_model.MaxCrossReferenceLookups, 3)()
+		c.Content = fmt.Sprintf("#999 @1m #999 @2m #1 #2 #3 closes #%d", itarget.Index)
+		assert.NoError(t, issues_model.UpdateComment(t.Context(), c, c.ContentVersion, c.Poster))
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: reopenRefID, RefAction: references.XRefActionNeutered})
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: itarget.ID, RefCommentID: c.ID, RefAction: references.XRefActionCloses})
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: 1, RefCommentID: c.ID})
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: ref.ID, RefAction: references.XRefActionNeutered})
+		unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: 3, RefCommentID: c.ID})
+	})
 
 	// Issue mentioning issue #1
 	content = fmt.Sprintf("content3, mentions #%d", itarget.Index)

@@ -347,6 +347,10 @@ func TestIssueViews(t *testing.T) {
 
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: issue.RepoID})
+		enableRepoDependencies(t, repo.ID)
+		assert.NoError(t, issues_model.CreateIssueDependency(t.Context(),
+			unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), issue,
+			unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 5})))
 
 		req := NewRequest(t, "GET", fmt.Sprintf("%s/issues/%d", repo.Link(), issue.Index))
 		resp := session.MakeRequest(t, req, http.StatusOK)
@@ -357,6 +361,13 @@ func TestIssueViews(t *testing.T) {
 
 		ref, _ = htmlDoc.Find(`.timeline-item.comment:not(.issue-content-comment) .reference-issue`).Attr("data-reference")
 		assert.Equal(t, setting.AppURL+"user2/repo1/issues/1#issuecomment-2", ref)
+
+		sidebarReference := htmlDoc.Find(`[data-tooltip-content="user2/repo1#1"]`)
+		assert.Equal(t, "/user2/repo1/issues/1", sidebarReference.Find("a").AttrOr("href", ""))
+		assert.Equal(t, "user2/repo1#1", sidebarReference.Find("button").AttrOr("data-clipboard-text", ""))
+
+		dependencyItem := htmlDoc.Find(`.issue-dependency-title[href="/user2/repo1/issues/4"]`).Parent()
+		assert.Equal(t, "/user2/repo1", dependencyItem.Find(`a[data-tooltip-content="user2/repo1"]`).AttrOr("href", ""))
 	})
 
 	t.Run("UpdateIssueDeadline", func(t *testing.T) {

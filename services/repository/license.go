@@ -28,6 +28,8 @@ const (
 	// LicenseReuseDir is for REUSE license spec - see https://reuse.software/spec-3.3/
 	// TODO: Surface this version in repo creation
 	LicenseReuseDir = "LICENSES"
+
+	maxLicenseFileSize = 128 * 1024 // GitLab's limit, about three times the longest bundled license, LGPL-3.0
 )
 
 var (
@@ -174,11 +176,12 @@ func resolveLicenses(ctx context.Context, gitRepo *git.Repository, commit *git.C
 		return nil, fmt.Errorf("ListEntries: %w", err)
 	}
 	licenses := make([]repo_model.DetectedLicense, 0)
+	names := make(container.Set[string])
 	for _, entry := range entries {
 		if !entry.IsRegular() {
 			continue
 		}
-		if !isLicenseFile(entry.Name()) {
+		if !isLicenseFile(entry.Name()) || !names.Add(strings.ToLower(entry.Name())) {
 			continue
 		}
 		r, err := entry.Blob(gitRepo).DataAsync(ctx)
@@ -212,7 +215,7 @@ func UpdateRepoLicenses(ctx context.Context, repo *repo_model.Repository, gitRep
 
 // detectLicense returns the licenses detected by the given content buff
 func detectLicense(r io.Reader) ([]string, error) {
-	matches, err := classifier.MatchFrom(r)
+	matches, err := classifier.MatchFrom(io.LimitReader(r, maxLicenseFileSize))
 	if err != nil {
 		return nil, err
 	}
