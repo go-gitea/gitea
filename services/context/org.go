@@ -227,7 +227,8 @@ func OrgAssignment(orgAssignmentOpts OrgAssignmentOptions) func(ctx *Context) {
 				}
 			}
 			ctx.Data["IsTeamMember"] = ctx.Org.IsTeamMember
-			if opts.RequireTeamMember && !ctx.Org.IsTeamMember {
+			// a private team is only for its members and the org's owners, even for one who sees all teams, as in the API
+			if (opts.RequireTeamMember || ctx.Org.Team.Visibility == structs.VisibleTypePrivate) && !ctx.Org.IsTeamMember {
 				ctx.NotFound()
 				return
 			}
