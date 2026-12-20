@@ -161,7 +161,7 @@ func TestProcessQueueBuildFailuresAndDisabledPulls(t *testing.T) {
 	rule, emptyPR, conflictingPR := prepareQueuePulls(t, branch, 1)
 	repo := rule.Repo
 	require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommit{{
-		Ref: git.BranchPrefix + branch, Parent: git.BranchPrefix + emptyPR.HeadBranch,
+		Ref: git.BranchPrefix + branch, From: git.BranchPrefix + emptyPR.HeadBranch,
 		Files: []git.FastImportFile{{Path: "File-WoW", Content: "conflicting change"}},
 	}}))
 	defer func() { require.NoError(t, git.RemoveRef(ctx, repo, git.BranchPrefix+branch)) }()

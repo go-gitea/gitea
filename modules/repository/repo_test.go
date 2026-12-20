@@ -23,7 +23,7 @@ func TestSyncReleasesWithTagsWithoutDate(t *testing.T) {
 	facade, err := git.ForceFastImportWithInit(ctx, repoPath, []git.FastImportCommit{{Ref: "refs/heads/main"}})
 	require.NoError(t, err)
 	// like "v2.6.11-tree" in the Linux kernel: an annotated tag without a tagger line that points to a tree
-	require.NoError(t, git.ForceFastImport(ctx, facade, nil, git.FastImportTag{Name: "v1.0-tree", From: "refs/heads/main^{tree}"}))
+	require.NoError(t, git.ForceFastImport(ctx, facade, []git.FastImportCommit{{AnnotatedTag: "v1.0-tree", From: "refs/heads/main^{tree}"}}))
 
 	gitRepo, err := git.OpenRepositoryLocal(ctx, repoPath)
 	require.NoError(t, err)

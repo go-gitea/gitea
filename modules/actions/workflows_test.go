@@ -86,8 +86,8 @@ func TestListWorkflowsInDirsLimits(t *testing.T) {
 	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
 		{Ref: "refs/heads/mixed", Files: append(mixed, otherFiles[:maxWorkflowFiles]...)},
 		{Ref: "refs/heads/limit", Files: workflows},
-		{Ref: "refs/heads/too-many", Parent: ":2", Files: []git.FastImportFile{{Path: ".gitea/workflows/extra.yml"}}},
-		{Ref: "refs/heads/too-large", Parent: ":2", Files: []git.FastImportFile{{Path: workflows[0].Path, Content: workflowContent + "x"}}},
+		{Ref: "refs/heads/too-many", From: ":2", Files: []git.FastImportFile{{Path: ".gitea/workflows/extra.yml"}}},
+		{Ref: "refs/heads/too-large", From: ":2", Files: []git.FastImportFile{{Path: workflows[0].Path, Content: workflowContent + "x"}}},
 		{Ref: "refs/heads/truncated", Files: otherFiles},
 	})
 	require.NoError(t, err)
@@ -134,7 +134,7 @@ func TestPathFilterBudget(t *testing.T) {
 			workflow("disabled.yml", "paths: ['**']"),
 			workflow("prefix.yml", "paths: ['src/**', '!**/*.md']"),
 		}},
-		{Ref: "refs/heads/main", Parent: ":1", Files: []git.FastImportFile{{Path: "README.md"}}},
+		{Ref: "refs/heads/main", From: ":1", Files: []git.FastImportFile{{Path: "README.md"}}},
 	})
 	require.NoError(t, err)
 	gitRepo, err := git.OpenRepository(t.Context(), repo)

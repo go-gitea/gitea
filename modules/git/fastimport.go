@@ -8,10 +8,13 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/util"
+
+	"github.com/syndtr/goleveldb/leveldb/errors"
 )
 
 type FastImportInit struct {
@@ -25,21 +28,19 @@ type FastImportFile struct {
 	Content string
 }
 
+// FastImportCommit TODO: can rename it to FastImportBlock in the future
 type FastImportCommit struct {
-	Ref     string
-	Parent  string
+	Ref string
+
+	AnnotatedTag string
+
+	From    string
 	Message string
-	Files   []FastImportFile
 
 	Author, Committer *Signature
-}
+	Tagger            *Signature
 
-type FastImportTag struct {
-	Name    string // without the "refs/tags/" prefix
-	From    string // the object to tag: a mark like ":1", a ref, an object ID or an expression like "refs/heads/main^{tree}"
-	Message string
-
-	Tagger *Signature // nil writes a tag without a "tagger" line
+	Files []FastImportFile
 }
 
 // ForceFastImportWithInit is for mainly for testing purpose
@@ -58,52 +59,50 @@ func ForceFastImportWithInit(ctx context.Context, repoLocalPath string, commits 
 }
 
 // ForceFastImport is for mainly for testing purpose
-func ForceFastImport(ctx context.Context, repo RepositoryFacade, commits []FastImportCommit, tags ...FastImportTag) error {
+func ForceFastImport(ctx context.Context, repo RepositoryFacade, commits []FastImportCommit) error {
 	buf := &bytes.Buffer{}
-	for i, c := range commits {
-		_, _ = fmt.Fprintf(buf, "reset %s\n", c.Ref)
-		_, _ = fmt.Fprintf(buf, "commit %s\n", c.Ref)
-		_, _ = fmt.Fprintf(buf, "mark :%d\n", i+1)
 
-		if c.Author != nil {
-			buf.WriteString("author ")
-			_ = c.Author.Encode(buf)
-			buf.WriteByte('\n')
-		}
-		if c.Committer != nil {
-			buf.WriteString("committer ")
-			_ = c.Committer.Encode(buf)
-			buf.WriteByte('\n')
-		} else {
-			// "committer" is required, so we use a default one if not provided
-			buf.WriteString("committer Gitea <gitea@example.com> 1500000000 +0000\n")
-		}
-
-		msg := util.IfZero(c.Message, fmt.Sprintf("test commit %d", i+1))
-		_, _ = fmt.Fprintf(buf, "data %d\n%s\n", len(msg), msg)
-		if c.Parent != "" {
-			_, _ = fmt.Fprintf(buf, "from %s\n", c.Parent)
-		}
-
-		for _, f := range c.Files {
-			mode := util.IfZero(f.Mode, EntryModeBlob)
-			if mode == EntryModeCommit {
-				_, _ = fmt.Fprintf(buf, "M %s %s %s\n", mode.String(), f.Content, f.Path) // a gitlink's content is its commit ID
-				continue
-			}
-			_, _ = fmt.Fprintf(buf, "M %s inline %s\ndata %d\n%s\n", mode.String(), f.Path, len(f.Content), f.Content)
+	emitFrom := func(from string) {
+		if from != "" {
+			_, _ = fmt.Fprintf(buf, "from %s\n", from)
 		}
 	}
-	for i, tag := range tags {
-		_, _ = fmt.Fprintf(buf, "tag %s\n", tag.Name)
-		_, _ = fmt.Fprintf(buf, "from %s\n", tag.From)
-		if tag.Tagger != nil {
-			buf.WriteString("tagger ")
-			_ = tag.Tagger.Encode(buf)
+	emitData := func(data string) {
+		_, _ = fmt.Fprintf(buf, "data %d\n%s\n", len(data), data)
+	}
+	dummyDoer := &Signature{Name: "Gitea", Email: "gitea@example.com", When: time.Unix(1500000000, 0)}
+	emitDoer := func(cmd string, doer *Signature) {
+		if doer != nil {
+			buf.WriteString(cmd + " ")
+			_ = doer.Encode(buf)
 			buf.WriteByte('\n')
 		}
-		msg := util.IfZero(tag.Message, fmt.Sprintf("test tag %d", i+1))
-		_, _ = fmt.Fprintf(buf, "data %d\n%s\n", len(msg), msg)
+	}
+
+	for i, c := range commits {
+		if c.AnnotatedTag != "" {
+			_, _ = fmt.Fprintf(buf, "tag %s\n", c.AnnotatedTag)
+			emitFrom(c.From)
+			emitDoer("tagger", c.Tagger)
+			emitData(util.IfZero(c.Message, fmt.Sprintf("test tag %d", i+1)))
+		} else if c.Ref != "" {
+			_, _ = fmt.Fprintf(buf, "commit %s\n", c.Ref)
+			_, _ = fmt.Fprintf(buf, "mark :%d\n", i+1)
+			emitDoer("author", c.Author)
+			emitDoer("committer", util.IfZero(c.Committer, dummyDoer))
+			emitData(util.IfZero(c.Message, fmt.Sprintf("test commit %d", i+1)))
+			emitFrom(c.From)
+			for _, f := range c.Files {
+				mode := util.IfZero(f.Mode, EntryModeBlob)
+				if mode == EntryModeCommit {
+					_, _ = fmt.Fprintf(buf, "M %s %s %s\n", mode.String(), f.Content, f.Path) // a submodule's content is its commit ID
+					continue
+				}
+				_, _ = fmt.Fprintf(buf, "M %s inline %s\ndata %d\n%s\n", mode.String(), f.Path, len(f.Content), f.Content)
+			}
+		} else {
+			return errors.New("empty ref is not supported")
+		}
 	}
 	buf.WriteString("done\n")
 	_, _, err := gitcmd.NewCommand("fast-import").AddArguments("--force", "--done").

@@ -68,8 +68,8 @@ func TestCreateCodeCommentContextOfUnchangedLine(t *testing.T) {
 	headRef := pr.GetGitHeadRefName()
 	require.NoError(t, git.ForceFastImport(ctx, pr.BaseRepo, []git.FastImportCommit{
 		{Ref: headRef, Files: []git.FastImportFile{{Path: treePath, Content: oldLines}}},
-		{Ref: headRef, Parent: ":1", Files: []git.FastImportFile{{Path: treePath, Content: baseLines}}},
-		{Ref: headRef, Parent: ":2", Files: []git.FastImportFile{{Path: treePath, Content: headLines}}},
+		{Ref: headRef, From: ":1", Files: []git.FastImportFile{{Path: treePath, Content: baseLines}}},
+		{Ref: headRef, From: ":2", Files: []git.FastImportFile{{Path: treePath, Content: headLines}}},
 	}))
 
 	gitRepo, err := git.OpenRepository(ctx, pr.BaseRepo)

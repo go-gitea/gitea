@@ -52,8 +52,8 @@ func TestPathsWithSpecialCharacters(t *testing.T) {
 	}
 	repoFacade, err := ForceFastImportWithInit(t.Context(), t.TempDir(), []FastImportCommit{
 		{Ref: "refs/heads/main", Files: []FastImportFile{{Path: "a.txt", Content: "1"}}},
-		{Ref: "refs/heads/main", Parent: ":1", Files: files},
-		{Ref: "refs/heads/main", Parent: ":2", Files: []FastImportFile{{Path: "a.txt", Content: "2"}}},
+		{Ref: "refs/heads/main", From: ":1", Files: files},
+		{Ref: "refs/heads/main", From: ":2", Files: []FastImportFile{{Path: "a.txt", Content: "2"}}},
 	})
 	require.NoError(t, err)
 	repo, err := OpenRepository(t.Context(), repoFacade)
