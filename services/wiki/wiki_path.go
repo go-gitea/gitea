@@ -49,13 +49,19 @@ func (ctx *WikiContext) titleToGitPath(gitDir, title, ext string) (string, error
 		return "", util.NewInvalidArgumentErrorf("wiki title is empty")
 	}
 
-	titleToGitSegment := util.Iif(ctx.isFileTitleFormatV2(), titleToGitSegmentV2, titleToGitSegmentV1)
-	stem := titleToGitSegment(title)
+	stem := ctx.titleToGitSegment(title)
 	gitPath := joinPath(gitDir, stem+ext)
 	if err := validateWikiGitPath(gitPath, title); err != nil {
 		return "", err
 	}
 	return gitPath, nil
+}
+
+func (ctx *WikiContext) titleToGitSegment(title string) string {
+	if ctx.isFileTitleFormatV2() {
+		return titleToGitSegmentV2(title)
+	}
+	return titleToGitSegmentV1(title)
 }
 
 func legacyTitleToWebPath(title string, forceDashMarker bool) string {
@@ -116,10 +122,18 @@ func titleToWebPath(wikiTitle string) string {
 	return url.PathEscape(wikiTitle)
 }
 
-func gitDirToWebPath(gitDir string) string {
+func (ctx *WikiContext) gitDirectoryTitle(segment string) string {
+	if ctx.isFileTitleFormatV2() {
+		return decodeRawName(segment)
+	}
+	title, _ := ctx.gitPageTitle(segment, "")
+	return title
+}
+
+func (ctx *WikiContext) gitDirToWebPath(gitDir string) string {
 	segments := strings.Split(gitDir, "/")
 	for i, segment := range segments {
-		segments[i] = titleToWebPath(decodeRawName(segment))
+		segments[i] = titleToWebPath(ctx.gitDirectoryTitle(segment))
 	}
 	return strings.Join(segments, "/")
 }
@@ -172,7 +186,9 @@ func (ctx *WikiContext) matchGitPathSegment(wps decodedWebPathSegment, entry *gi
 	}
 
 	gitTitle := decodeRawName(name)
-	if !entry.IsDir() {
+	if entry.IsDir() {
+		gitTitle = ctx.gitDirectoryTitle(name)
+	} else {
 		if _, ext := markup.DetectRendererTypeByFilenameExtractExt(name); ext != "" {
 			title, hasDashMarker := ctx.gitPageTitle(name, ext)
 			if !ctx.isFileTitleFormatV2() && webTitle == decodeRawName(legacyTitleToWebPath(title, hasDashMarker)) {
@@ -311,13 +327,15 @@ func (ctx *WikiContext) gitEntryToMeta(gitDir string, entry *git.TreeEntry) *Ent
 	gitPath := joinPath(gitDir, entry.Name())
 	webTitle := decodeRawName(entry.Name())
 	var pageExt string
-	if !entry.IsDir() {
+	if entry.IsDir() {
+		webTitle = ctx.gitDirectoryTitle(entry.Name())
+	} else {
 		_, pageExt = markup.DetectRendererTypeByFilenameExtractExt(entry.Name())
 		if pageExt != "" {
 			webTitle, _ = ctx.gitPageTitle(entry.Name(), pageExt)
 		}
 	}
-	webLink := joinPath(gitDirToWebPath(gitDir), titleToWebPath(webTitle))
+	webLink := joinPath(ctx.gitDirToWebPath(gitDir), titleToWebPath(webTitle))
 	return &EntryMeta{
 		IsDir:    entry.IsDir(),
 		PageExt:  pageExt,

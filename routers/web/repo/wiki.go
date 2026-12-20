@@ -142,8 +142,42 @@ func WikiGeneralPost(ctx *context.Context) {
 	switch ctx.FormString("action") {
 	case "_delete":
 		WikiDeletePost(ctx, ctxWiki)
+	case "_mkdir":
+		wikiMkdirPost(ctx, ctxWiki)
 	default:
 		WikiEditPost(ctx, ctxWiki)
+	}
+}
+
+type wikiMkdirForm struct {
+	middleware.FormDefaultValidator
+	Name string `binding:"TrimSpace;Required"`
+}
+
+func wikiMkdirPost(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
+	form := context.GetFetchActionForm[*wikiMkdirForm](ctx)
+	if form == nil {
+		return
+	}
+	entries, _, err := wiki_service.MatchGitPaths(ctxWiki, "", ctx.PathParamRaw("*"))
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if len(entries) == 0 || !entries[0].IsDir {
+		ctx.NotFound()
+		return
+	}
+	dir, err := wiki_service.CreateWikiDirectory(ctxWiki, ctx.Doer, entries[0].GitPath, form.Name)
+	switch {
+	case repo_model.IsErrWikiAlreadyExist(err):
+		ctx.JSONErrorWithField(ctx.Tr("repo.wiki.directory_already_exists"), "name")
+	case errors.Is(err, util.ErrInvalidArgument):
+		ctx.JSONErrorWithField(ctx.Tr("repo.wiki.invalid_directory_name"), "name")
+	case err != nil:
+		ctx.ServerErrorAuto(err)
+	default:
+		ctx.JSONRedirect(ctx.Repo.RepoLink + "/wiki/" + util.PathEscapeSegments(dir))
 	}
 }
 

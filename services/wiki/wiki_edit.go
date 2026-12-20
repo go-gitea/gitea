@@ -29,10 +29,26 @@ type EditWikiPageOptions struct {
 	OldGitPath string // OldGitPath is the old git path of the wiki page: "/foo-bar/page.md"
 	NewGitDir  string // NewGitDir is the new git directory of the wiki page: "/new-dir"
 
-	WikiTitle     string
-	WikiContent   string
-	FileExt       string
-	CommitMessage string
+	WikiTitle       string
+	WikiContent     string
+	FileExt         string
+	CommitMessage   string
+	createDirectory bool
+}
+
+func CreateWikiDirectory(ctx *WikiContext, doer *user_model.User, parent, webTitle string) (string, error) {
+	webTitle = strings.TrimSpace(webTitle)
+	segment := ctx.titleToGitSegment(webTitle)
+	gitDir := joinPath(parent, segment)
+	if validateWikiGitPath(gitDir, webTitle) != nil {
+		return "", repo_model.ErrWikiAlreadyExist{Title: gitDir}
+	}
+	_, err := EditWikiPage(ctx, doer, EditWikiPageOptions{
+		NewGitDir: gitDir, WikiTitle: "Home", FileExt: ".md",
+		CommitMessage:   fmt.Sprintf("Create wiki directory %q", gitDir),
+		createDirectory: true,
+	})
+	return gitDir, err
 }
 
 type wikiTempRepo struct {
@@ -245,7 +261,7 @@ func (ctx *WikiContext) checkEditPaths(gitCtx context.Context, gitRepo *git.Repo
 		if err != nil {
 			return err
 		}
-		if !entry.IsDir() {
+		if !entry.IsDir() || (opts.createDirectory && dir == newDir) {
 			return repo_model.ErrWikiAlreadyExist{Title: dir}
 		}
 		break

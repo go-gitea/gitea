@@ -49,6 +49,22 @@ func testRepoWikiPages(t *testing.T) {
 
 	req = NewRequest(t, "GET", "/user2/repo1/wiki/blob_excerpt/a5bbc0fd39a696feabed2d4cccaf05abbcaf3b02?last_left=0&last_right=0&left=2&right=2&left_hunk_size=2&right_hunk_size=2&path=Home.md&style=split&direction=up")
 	MakeRequest(t, req, http.StatusOK)
+
+	session := loginUser(t, "user2")
+	req = NewRequestWithValues(t, "POST", "/user2/repo1/wiki/files?action=_mkdir", map[string]string{"name": "New folder 100%"})
+	session.MakeRequest(t, req, http.StatusOK)
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	wikiRepo, err := git.OpenRepository(t.Context(), repo.WikiStorageRepo())
+	require.NoError(t, err)
+	defer wikiRepo.Close()
+	commit, err := wikiRepo.GetCommit(t.Context(), "HEAD")
+	require.NoError(t, err)
+	blob, err := commit.GetBlobByPath(t.Context(), wikiRepo, "files/New folder 100%25/Home.md")
+	require.NoError(t, err)
+	content, err := blob.GetBlobContent(t.Context(), 1)
+	require.NoError(t, err)
+	assert.Empty(t, content)
+	MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/wiki/files/New-folder-100%25"), http.StatusOK)
 }
 
 func testRepoWikiDefaultBranch(t *testing.T) {

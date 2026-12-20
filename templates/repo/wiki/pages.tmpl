@@ -6,6 +6,7 @@
 			<span>{{ctx.Locale.Tr "repo.wiki.pages"}}{{if .WikiDirectory}} / {{.WikiDirectory}}{{end}}</span>
 			<span>
 				{{if .CanWriteWiki}}
+					<button type="button" class="ui small button show-modal" data-modal="#wiki-new-directory-modal">{{ctx.Locale.Tr "repo.wiki.new_directory"}}</button>
 					<a class="ui small primary button" href="{{.RepoLink}}/wiki?action=_new">{{ctx.Locale.Tr "repo.wiki.new_page_button"}}</a>
 				{{end}}
 			</span>
@@ -33,4 +34,18 @@
 		</table>
 	</div>
 </div>
+{{if .CanWriteWiki}}
+	<dialog class="modal-dialog" id="wiki-new-directory-modal">
+		<div class="header">{{ctx.Locale.Tr "repo.wiki.new_directory"}}</div>
+		<form class="ui form form-fetch-action" method="post" action="?action=_mkdir">
+			<div class="content">
+				<div class="required field">
+					<label>{{ctx.Locale.Tr "repo.wiki.directory_name"}}</label>
+					<input name="name" required autofocus>
+				</div>
+			</div>
+			{{template "base/modal_actions_confirm" dict "ModalButtonTypes" "confirm"}}
+		</form>
+	</dialog>
+{{end}}
 {{template "base/footer" .}}
