@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -249,24 +250,9 @@ func publicKeyHandler(ctx context.Context, conn gossh.ConnMetadata, key gossh.Pu
 
 // Listen starts an SSH server listening on given port.
 func Listen(host string, port int, ciphers, keyExchanges, macs []string) {
-	hostKeyFiles := make([]string, 0, len(setting.SSH.ServerHostKeys))
-	for _, key := range setting.SSH.ServerHostKeys {
-		_, err := os.Stat(key)
-		if err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
-				log.Fatal("Unable to check if %s exists. Error: %v", setting.SSH.ServerHostKeys, err)
-			}
-			continue
-		}
-		hostKeyFiles = append(hostKeyFiles, key)
-	}
-
-	if len(hostKeyFiles) == 0 {
-		var err error
-		hostKeyFiles, err = InitDefaultHostKeys(filepath.Dir(setting.SSH.ServerHostKeys[0]))
-		if err != nil {
-			log.Fatal("Failed to initialize host keys: %v", err)
-		}
+	hostKeyFiles, err := initHostKeyFiles(setting.SSH.ServerHostKeys)
+	if err != nil {
+		log.Fatal("Failed to initialize host keys: %v", err)
 	}
 
 	var hostSigners []gossh.Signer
@@ -324,6 +310,59 @@ func GenKeyPair(keyPath string, keyType generate.SSHKeyType, bits int) error {
 	return os.WriteFile(keyPath+".pub", public, 0o644)
 }
 
+var defaultHostKeyTypes = []generate.SSHKeyType{generate.SSHKeyRSA, generate.SSHKeyECDSA, generate.SSHKeyED25519, generate.SSHKeyMLDSA44Ed25519}
+
+// initHostKeyFiles returns the existing configured host keys, generating missing gitea.{KeyType} ones like ssh-keygen -A,
+// so upgraded instances also get host keys of newly added default types
+func initHostKeyFiles(hostKeys []string) (keyFiles []string, _ error) {
+	for _, keyPath := range hostKeys {
+		_, err := os.Stat(keyPath)
+		if errors.Is(err, os.ErrNotExist) {
+			keyType := generate.SSHKeyType(strings.TrimPrefix(filepath.Base(keyPath), "gitea."))
+			if !strings.HasPrefix(filepath.Base(keyPath), "gitea.") || !slices.Contains(defaultHostKeyTypes, keyType) {
+				continue
+			}
+			if err = initHostKey(keyPath, keyType); err != nil {
+				log.Warn("Skipping SSH host key %s: %v", keyPath, err)
+				continue
+			}
+		} else if err != nil {
+			return nil, err
+		}
+		keyFiles = append(keyFiles, keyPath)
+	}
+	if len(keyFiles) == 0 {
+		return InitDefaultHostKeys(filepath.Dir(hostKeys[0]))
+	}
+	return keyFiles, nil
+}
+
+// initHostKey creates the host key unless it exists, O_EXCL keeps the key of another instance sharing the directory
+func initHostKey(keyPath string, keyType generate.SSHKeyType) error {
+	publicKey, privateKeyPEM, err := generate.NewSSHKey(keyType, 0)
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Dir(keyPath), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(keyPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	err = pem.Encode(f, privateKeyPEM)
+	if errClose := f.Close(); err == nil {
+		err = errClose
+	}
+	if err != nil {
+		return err
+	}
+	log.Info("Generated SSH host key %s", keyPath)
+	return os.WriteFile(keyPath+".pub", gossh.MarshalAuthorizedKey(publicKey), 0o644)
+}
+
 // InitDefaultHostKeys mirrors how ssh-keygen -A operates
 // it runs checks if public and private keys are already defined and creates new ones if not present
 // key naming does not follow the OpenSSH convention due to existing settings being gitea.{KeyType} so generation follows gitea convention
@@ -332,12 +371,11 @@ func InitDefaultHostKeys(path string) (keyFiles []string, _ error) {
 		return nil, err
 	}
 	var errs []error
-	keyTypes := []generate.SSHKeyType{generate.SSHKeyRSA, generate.SSHKeyECDSA, generate.SSHKeyED25519, generate.SSHKeyMLDSA44Ed25519}
-	for _, keyType := range keyTypes {
+	for _, keyType := range defaultHostKeyTypes {
 		keyPath := filepath.Join(path, "gitea."+string(keyType))
 		_, errStatPriv := os.Stat(keyPath)
 		if errStatPriv != nil {
-			err := GenKeyPair(keyPath, keyType, 0)
+			err := initHostKey(keyPath, keyType)
 			if errors.Is(err, errors.ErrUnsupported) { // ML-DSA is unavailable in FIPS 140-3 v1.0.0 builds
 				log.Warn("Skipping SSH host key %s: %v", keyPath, err)
 				continue

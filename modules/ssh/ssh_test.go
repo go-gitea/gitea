@@ -139,3 +139,34 @@ func TestInitKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestInitHostKeyFiles(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "ssh")
+	keyPath := func(name string) string { return filepath.Join(dir, name) }
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, GenKeyPair(keyPath("gitea.rsa"), generate.SSHKeyRSA, 0))
+	rsaKey, err := os.ReadFile(keyPath("gitea.rsa"))
+	require.NoError(t, err)
+
+	// an upgraded instance gets missing gitea.{KeyType} keys, other missing keys are skipped
+	keyFiles, err := initHostKeyFiles([]string{keyPath("gitea.rsa"), keyPath("gitea.mldsa44-ed25519"), keyPath("gogs.rsa"), keyPath("gitea.unknown")})
+	require.NoError(t, err)
+	assert.Equal(t, []string{keyPath("gitea.rsa"), keyPath("gitea.mldsa44-ed25519")}, keyFiles)
+	data, err := os.ReadFile(keyPath("gitea.rsa"))
+	require.NoError(t, err)
+	assert.Equal(t, rsaKey, data)
+	assert.FileExists(t, keyPath("gitea.mldsa44-ed25519.pub"))
+	assert.NoFileExists(t, keyPath("gogs.rsa"))
+
+	// a key created meanwhile by another instance sharing the directory is kept
+	require.NoError(t, initHostKey(keyPath("gitea.rsa"), generate.SSHKeyRSA))
+	data, err = os.ReadFile(keyPath("gitea.rsa"))
+	require.NoError(t, err)
+	assert.Equal(t, rsaKey, data)
+
+	// without any usable configured key, all default keys are generated next to the first one
+	otherDir := filepath.Join(t.TempDir(), "ssh")
+	keyFiles, err = initHostKeyFiles([]string{filepath.Join(otherDir, "custom.key")})
+	require.NoError(t, err)
+	assert.Len(t, keyFiles, len(defaultHostKeyTypes))
+}
