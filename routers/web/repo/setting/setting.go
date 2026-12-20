@@ -521,7 +521,20 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 		}))
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeWiki)
 	} else if form.EnableWiki && !form.EnableExternalWiki && !unit_model.TypeWiki.UnitGlobalDisabled() {
-		units = append(units, newRepoUnit(repo, unit_model.TypeWiki, nil))
+		wikiUnit := newRepoUnit(repo, unit_model.TypeWiki, nil)
+		switch form.WikiFileTitleFormat {
+		case "":
+		case repo_model.WikiFileTitleFormatV1, repo_model.WikiFileTitleFormatV2:
+			config := *repo.MustGetUnit(ctx, unit_model.TypeWiki).WikiConfig()
+			if config.FileTitleFormat != form.WikiFileTitleFormat {
+				config.FileTitleFormat = form.WikiFileTitleFormat
+				wikiUnit.Config = &config
+			}
+		default:
+			ctx.JSONErrorWithField(ctx.Tr("repo.settings.wiki_file_title_format_error"), "WikiFileTitleFormat")
+			return
+		}
+		units = append(units, wikiUnit)
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeExternalWiki)
 	} else {
 		if !unit_model.TypeExternalWiki.UnitGlobalDisabled() {

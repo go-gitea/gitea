@@ -100,10 +100,11 @@ type RepoSettingForm struct {
 	// Advanced settings
 	EnableCode bool
 
-	EnableWiki         bool
-	EnableExternalWiki bool
-	DefaultWikiBranch  string
-	ExternalWikiURL    string
+	EnableWiki          bool
+	EnableExternalWiki  bool
+	DefaultWikiBranch   string
+	WikiFileTitleFormat string
+	ExternalWikiURL     string
 
 	EnableInternalTracker                 bool
 	EnableExternalTracker                 bool

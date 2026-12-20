@@ -31,40 +31,77 @@ func TestRepoWiki(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	t.Run("Pages", testRepoWikiPages)
 	t.Run("DefaultBranch", testRepoWikiDefaultBranch)
+	t.Run("FileTitleFormat", testRepoWikiFileTitleFormat)
+}
+
+func testRepoWikiFileTitleFormat(t *testing.T) {
+	session := loginUser(t, "user2")
+	const settingsURL = "/user2/repo1/settings"
+	assertSelectedFormat := func(expected string) {
+		t.Helper()
+		resp := session.MakeRequest(t, NewRequest(t, "GET", settingsURL), http.StatusOK)
+		doc := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, expected, doc.Find(`select[name="wiki_file_title_format"] option[selected]`).AttrOr("value", ""))
+	}
+	saveFormat := func(format string, status int) {
+		t.Helper()
+		values := map[string]string{
+			"action":      "advanced",
+			"enable_code": "true",
+			"enable_wiki": "true",
+		}
+		if format != "" {
+			values["wiki_file_title_format"] = format
+		}
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", settingsURL, values), status)
+	}
+
+	assertSelectedFormat(repo_model.WikiFileTitleFormatV2)
+	saveFormat(repo_model.WikiFileTitleFormatV1, http.StatusOK)
+	assertSelectedFormat(repo_model.WikiFileTitleFormatV1)
+	saveFormat("", http.StatusOK)
+	saveFormat("invalid", http.StatusBadRequest)
+	assertSelectedFormat(repo_model.WikiFileTitleFormatV1)
+	saveFormat(repo_model.WikiFileTitleFormatV2, http.StatusOK)
+	assertSelectedFormat(repo_model.WikiFileTitleFormatV2)
 }
 
 func testRepoWikiPages(t *testing.T) {
-	req := NewRequest(t, "GET", "/user2/repo1/wiki/?action=_pages")
-	resp := MakeRequest(t, req, http.StatusOK)
+	t.Run("ListPages", func(t *testing.T) {
+		req := NewRequest(t, "GET", "/user2/repo1/wiki/?action=_pages")
+		resp := MakeRequest(t, req, http.StatusOK)
 
-	doc := NewHTMLParser(t, resp.Body)
-	expectedPagePaths := []string{
-		"files", "images", "Home", "jpeg.jpg", "Page-With-Image", "Page-With-Spaced-Name", "Unescaped-File",
-	}
-	actualPagePaths := doc.Find(".wiki-pages-list tbody tr").Map(func(_ int, row *goquery.Selection) string {
-		href, _ := row.Find("a").First().Attr("href")
-		return strings.TrimPrefix(href, "/user2/repo1/wiki/")
+		doc := NewHTMLParser(t, resp.Body)
+		expectedPagePaths := []string{
+			"files", "images", "Home", "jpeg.jpg", "Page-With-Image", "Page-With-Spaced-Name", "Unescaped-File",
+		}
+		actualPagePaths := doc.Find(".wiki-pages-list tbody tr").Map(func(_ int, row *goquery.Selection) string {
+			href, _ := row.Find("a").First().Attr("href")
+			return strings.TrimPrefix(href, "/user2/repo1/wiki/")
+		})
+		assert.Equal(t, expectedPagePaths, actualPagePaths)
+
+		req = NewRequest(t, "GET", "/user2/repo1/wiki/blob_excerpt/a5bbc0fd39a696feabed2d4cccaf05abbcaf3b02?last_left=0&last_right=0&left=2&right=2&left_hunk_size=2&right_hunk_size=2&path=Home.md&style=split&direction=up")
+		MakeRequest(t, req, http.StatusOK)
 	})
-	assert.Equal(t, expectedPagePaths, actualPagePaths)
 
-	req = NewRequest(t, "GET", "/user2/repo1/wiki/blob_excerpt/a5bbc0fd39a696feabed2d4cccaf05abbcaf3b02?last_left=0&last_right=0&left=2&right=2&left_hunk_size=2&right_hunk_size=2&path=Home.md&style=split&direction=up")
-	MakeRequest(t, req, http.StatusOK)
-
-	session := loginUser(t, "user2")
-	req = NewRequestWithValues(t, "POST", "/user2/repo1/wiki/files?action=_mkdir", map[string]string{"name": "New folder 100%"})
-	session.MakeRequest(t, req, http.StatusOK)
-	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	wikiRepo, err := git.OpenRepository(t.Context(), repo.WikiStorageRepo())
-	require.NoError(t, err)
-	defer wikiRepo.Close()
-	commit, err := wikiRepo.GetCommit(t.Context(), "HEAD")
-	require.NoError(t, err)
-	blob, err := commit.GetBlobByPath(t.Context(), wikiRepo, "files/New folder 100%25/Home.md")
-	require.NoError(t, err)
-	content, err := blob.GetBlobContent(t.Context(), 1)
-	require.NoError(t, err)
-	assert.Empty(t, content)
-	MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/wiki/files/New-folder-100%25"), http.StatusOK)
+	t.Run("CreateDirectory", func(t *testing.T) {
+		session := loginUser(t, "user2")
+		req := NewRequestWithValues(t, "POST", "/user2/repo1/wiki/files?action=_mkdir", map[string]string{"name": "New folder 100%"})
+		session.MakeRequest(t, req, http.StatusOK)
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		wikiRepo, err := git.OpenRepository(t.Context(), repo.WikiStorageRepo())
+		require.NoError(t, err)
+		defer wikiRepo.Close()
+		commit, err := wikiRepo.GetCommit(t.Context(), "HEAD")
+		require.NoError(t, err)
+		blob, err := commit.GetBlobByPath(t.Context(), wikiRepo, "files/New folder 100%25/Home.md")
+		require.NoError(t, err)
+		content, err := blob.GetBlobContent(t.Context(), 1)
+		require.NoError(t, err)
+		assert.Empty(t, content)
+		MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/wiki/files/New-folder-100%25"), http.StatusOK)
+	})
 }
 
 func testRepoWikiDefaultBranch(t *testing.T) {

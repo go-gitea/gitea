@@ -216,6 +216,8 @@ func (ctx *WikiContext) matchGitPathSegment(wps decodedWebPathSegment, entry *gi
 	return true, ambiguousChars // TODO: ambiguousChars can be used to rank the match
 }
 
+// MatchedGitParentDir is designed for future use,
+// we could show the user a list of parent directories when the target doesn't exist
 type MatchedGitParentDir struct {
 	GitPath string
 }
