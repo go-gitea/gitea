@@ -78,6 +78,15 @@ func AddGPGKey(ctx context.Context, ownerID int64, content, token, signature str
 		verified := false
 		// Handle provided signature
 		if signature != "" {
+			// Parse the signature first: openpgp.CheckArmoredDetachedSignature silently skips signature packets
+			// it does not support (e.g. RIPEMD160 digests) and then only reports an "unknown issuer" error.
+			if _, err := ExtractSignature(signature); err != nil {
+				log.Debug("AddGPGKey ExtractSignature failed: %v", err)
+				return nil, ErrGPGInvalidTokenSignature{
+					ID:      ekeys[0].PrimaryKey.KeyIdString(),
+					Wrapped: err,
+				}
+			}
 			signer, err := openpgp.CheckArmoredDetachedSignature(ekeys, strings.NewReader(token), strings.NewReader(signature), nil)
 			if err != nil {
 				signer, err = openpgp.CheckArmoredDetachedSignature(ekeys, strings.NewReader(token+"\n"), strings.NewReader(signature), nil)

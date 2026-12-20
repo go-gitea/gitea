@@ -405,3 +405,63 @@ func TestParseGPGKey(t *testing.T) {
 	assert.NotEmpty(t, k.KeyID)
 	assert.Empty(t, k.Emails) // the key is revoked, matches no email
 }
+
+// testRIPEMD160Ed25519Key and testRIPEMD160Signature come from https://github.com/go-gitea/gitea/issues/34569:
+// the signature is made by GnuPG with the legacy RIPEMD160 digest algorithm, which is not supported by go-crypto.
+const testRIPEMD160Ed25519Key = `-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mDMEZ9BP8xYJKwYBBAHaRw8BAQdAm8S9Moj1sWDZ3tPp+8kvEy5YjNHLKFtCCQbN
+Z9iWbQC0HUNocmlzdG9waCBCYWR1cmEgPGJhZEBic2QuZGU+iJwEExYKAEQCGwMF
+CQWjmoAFCwkIBwICIgIGFQoJCAsCBBYCAwECHgcCF4AWIQTNPOD4a/kq85eO00ff
+5Bxlv0iEBwUCZ9BQKAIZAQAKCRDf5Bxlv0iEB8NpAQDP3W744EmgQoun5Dt6kiSX
+DAe+OBjMrDUbcw5PFwNohwD+MtUGfROWu6TjixlRpkTkU7UnlN0MRrsdlvQMT4kY
+0gu4OARn0E/zEgorBgEEAZdVAQUBAQdA8xCeotGJO4Mu96vD8xSW2H/diEp2i36M
+lc5mvLn6eVsDAQgHiH4EGBYKACYWIQTNPOD4a/kq85eO00ff5Bxlv0iEBwUCZ9BP
+8wIbDAUJBaOagAAKCRDf5Bxlv0iEB9dLAP4pEUyxwIrsEJpp5Qm8JaXwtBB7Gg4Y
+JpXYqu2iNU0tRAD/e4oAv6TH0uZfywiUBOk9WhreGhDxy72dNkxe85IfWQk=
+=w8Zv
+-----END PGP PUBLIC KEY BLOCK-----`
+
+const testRIPEMD160Signature = `-----BEGIN PGP SIGNATURE-----
+
+iHUEABYDAB0WIQTNPOD4a/kq85eO00ff5Bxlv0iEBwUCaDn0/AAKCRDf5Bxlv0iE
+BxkHAQCTSja1L9iLLSHFxkd7EjB8somyI1/qhbdqyfiBdbqzWQEAi96+ucn91JL0
+TmRiJFIF2dblOFF5pnZRqbGbnoA2Qwg=
+=e2NI
+-----END PGP SIGNATURE-----`
+
+func TestGPGUnsupportedSignature(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	t.Run("ExtractSignature", func(t *testing.T) {
+		_, err := ExtractSignature(testRIPEMD160Signature)
+		require.Error(t, err)
+		feature, ok := GetGPGUnsupportedSignatureFeature(err)
+		assert.True(t, ok)
+		assert.Equal(t, "hash function 3", feature)
+	})
+
+	t.Run("NotUnsupported", func(t *testing.T) {
+		_, ok := GetGPGUnsupportedSignatureFeature(ErrGPGInvalidTokenSignature{ID: "DFE41C65BF488407"})
+		assert.False(t, ok)
+	})
+
+	t.Run("AddGPGKey", func(t *testing.T) {
+		_, err := AddGPGKey(t.Context(), 1, testRIPEMD160Ed25519Key, "token", testRIPEMD160Signature)
+		require.Error(t, err)
+		assert.True(t, IsErrGPGInvalidTokenSignature(err))
+		feature, ok := GetGPGUnsupportedSignatureFeature(err)
+		assert.True(t, ok)
+		assert.Equal(t, "hash function 3", feature)
+	})
+
+	t.Run("VerifyGPGKey", func(t *testing.T) {
+		require.NoError(t, db.Insert(t.Context(), &GPGKey{OwnerID: 1, KeyID: "DFE41C65BF488407", Content: "unused", CanSign: true}))
+		_, err := VerifyGPGKey(t.Context(), 1, "DFE41C65BF488407", "token", testRIPEMD160Signature)
+		require.Error(t, err)
+		assert.True(t, IsErrGPGInvalidTokenSignature(err))
+		feature, ok := GetGPGUnsupportedSignatureFeature(err)
+		assert.True(t, ok)
+		assert.Equal(t, "hash function 3", feature)
+	})
+}

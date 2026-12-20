@@ -210,7 +210,7 @@ func VerifyUserGPGKey(ctx *context.APIContext) {
 
 	if err != nil {
 		if asymkey_model.IsErrGPGInvalidTokenSignature(err) {
-			ctx.APIError(http.StatusUnprocessableEntity, "The provided GPG key, signature and token do not match or token is out of date. Provide a valid signature for the token: "+token)
+			ctx.APIError(http.StatusUnprocessableEntity, gpgInvalidTokenSignatureMessage(err, token))
 			return
 		}
 		ctx.APIErrorInternal(err)
@@ -308,8 +308,15 @@ func HandleAddGPGKeyError(ctx *context.APIContext, err error, token string) {
 	case asymkey_model.IsErrGPGNoEmailFound(err):
 		ctx.APIError(http.StatusNotFound, "None of the emails attached to the GPG key could be found. It may still be added if you provide a valid signature for the token: "+token)
 	case asymkey_model.IsErrGPGInvalidTokenSignature(err):
-		ctx.APIError(http.StatusUnprocessableEntity, "The provided GPG key, signature and token do not match or token is out of date. Provide a valid signature for the token: "+token)
+		ctx.APIError(http.StatusUnprocessableEntity, gpgInvalidTokenSignatureMessage(err, token))
 	default:
 		ctx.APIErrorInternal(err)
 	}
+}
+
+func gpgInvalidTokenSignatureMessage(err error, token string) string {
+	if feature, ok := asymkey_model.GetGPGUnsupportedSignatureFeature(err); ok {
+		return "The provided GPG signature uses an unsupported algorithm (" + feature + "). Regenerate the signature with a supported digest algorithm, e.g. by adding \"--digest-algo SHA256\" to the gpg command, for the token: " + token
+	}
+	return "The provided GPG key, signature and token do not match or token is out of date. Provide a valid signature for the token: " + token
 }

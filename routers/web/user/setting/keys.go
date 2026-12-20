@@ -6,6 +6,7 @@ package setting
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 
 	asymkey_model "gitea.dev/models/asymkey"
@@ -138,7 +139,7 @@ func KeysPost(ctx *context.Context) {
 				keyID := errInvalidTokenSignature.ID
 				ctx.Data["KeyID"] = keyID
 				ctx.Data["PaddedKeyID"] = asymkey_model.PaddedKeyID(keyID)
-				ctx.RenderWithErrDeprecated(ctx.Tr("settings.gpg_invalid_token_signature"), tplSettingsKeys, &form)
+				ctx.RenderWithErrDeprecated(gpgInvalidTokenSignatureMessage(ctx, err), tplSettingsKeys, &form)
 			case errors.As(err, &errNoEmailFound):
 				loadKeysData(ctx)
 				if ctx.Written() {
@@ -190,7 +191,7 @@ func KeysPost(ctx *context.Context) {
 				keyID := errInvalidTokenSignature.ID
 				ctx.Data["KeyID"] = keyID
 				ctx.Data["PaddedKeyID"] = asymkey_model.PaddedKeyID(keyID)
-				ctx.RenderWithErrDeprecated(ctx.Tr("settings.gpg_invalid_token_signature"), tplSettingsKeys, &form)
+				ctx.RenderWithErrDeprecated(gpgInvalidTokenSignatureMessage(ctx, err), tplSettingsKeys, &form)
 			default:
 				ctx.ServerErrorAuto(err)
 			}
@@ -412,4 +413,11 @@ func RegenerateSSHKeypair(ctx *context.Context) {
 	}
 	ctx.Flash.Success(ctx.Tr("settings.managed_ssh_generated"))
 	ctx.JSONRedirect(setting.AppSubURL + "/user/settings/keys")
+}
+
+func gpgInvalidTokenSignatureMessage(ctx *context.Context, err error) template.HTML {
+	if feature, ok := asymkey_model.GetGPGUnsupportedSignatureFeature(err); ok {
+		return ctx.Tr("settings.gpg_unsupported_signature", feature)
+	}
+	return ctx.Tr("settings.gpg_invalid_token_signature")
 }

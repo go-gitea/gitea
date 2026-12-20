@@ -782,6 +782,7 @@
   "settings.gpg_key_verified_long": "Key has been verified with a token and can be used to verify commits matching any activated email addresses for this user in addition to any matched identities for this key.",
   "settings.gpg_key_verify": "Verify",
   "settings.gpg_invalid_token_signature": "The provided GPG key, signature and token do not match, or the token is out-of-date.",
+  "settings.gpg_unsupported_signature": "The provided GPG signature uses an unsupported algorithm (%s). This usually means GnuPG is configured to use a legacy digest algorithm such as RIPEMD160. Please regenerate the signature with a supported digest algorithm, e.g. by adding \"--digest-algo SHA256\" to the gpg command.",
   "settings.gpg_token_required": "You must provide a signature for the below token",
   "settings.gpg_token": "Token",
   "settings.gpg_token_help": "You can generate a signature using:",
