@@ -5,9 +5,11 @@ package integration
 
 import (
 	"bytes"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -16,6 +18,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/storage"
 	"gitea.dev/modules/test"
 	"gitea.dev/routers/web"
 	"gitea.dev/tests"
@@ -110,6 +113,52 @@ func TestLFSGetObject(t *testing.T) {
 	t.Run("GetLFSZip", testGetLFSZip)
 	t.Run("GetLFSRangeNo", testGetLFSRangeNo)
 	t.Run("GetLFSRange", testGetLFSRange)
+	t.Run("GetLFSServeDirect", testGetLFSServeDirect)
+}
+
+// serveDirectLFSStorage wraps the real LFS storage and pretends to support signed direct URLs
+type serveDirectLFSStorage struct {
+	storage.ObjectStorage
+}
+
+func (s serveDirectLFSStorage) ServeDirectURL(path, name, method string, _ *storage.ServeDirectOptions) (*url.URL, error) {
+	return &url.URL{Scheme: "https", Host: "object-storage.example.com", Path: "/" + path, RawQuery: url.Values{"name": {name}, "method": {method}}.Encode()}, nil
+}
+
+func testGetLFSServeDirect(t *testing.T) {
+	serveDirectSetting := *setting.LFS.Storage
+	serveDirectSetting.Type = setting.S3StorageType
+	serveDirectSetting.S3Config.ServeDirect = true
+	defer test.MockVariableValue(&setting.LFS.Storage, &serveDirectSetting)()
+	defer test.MockVariableValue(&storage.LFS, storage.ObjectStorage(serveDirectLFSStorage{storage.LFS}))()
+
+	repo, err := repo_model.GetRepositoryByOwnerAndName(t.Context(), "user2", "repo1")
+	assert.NoError(t, err)
+	content := "A file served directly from the object storage\n"
+	oid := storeObjectInRepo(t, repo.ID, content)
+	defer git_model.RemoveLFSMetaObjectByOid(t.Context(), repo.ID, oid)
+	relativePath := lfs.Pointer{Oid: oid}.RelativePath()
+
+	session := loginUser(t, "user2")
+
+	t.Run("WithoutFilename", func(t *testing.T) {
+		req := NewRequest(t, "GET", "/user2/repo1.git/info/lfs/objects/"+oid)
+		resp := session.MakeRequest(t, req, http.StatusSeeOther)
+		u, err := url.Parse(resp.Header().Get("Location"))
+		assert.NoError(t, err)
+		assert.Equal(t, "object-storage.example.com", u.Host)
+		assert.Equal(t, "/"+relativePath, u.Path)
+		assert.Equal(t, oid, u.Query().Get("name"))
+		assert.Equal(t, http.MethodGet, u.Query().Get("method"))
+	})
+
+	t.Run("WithFilename", func(t *testing.T) {
+		req := NewRequest(t, "GET", "/user2/repo1.git/info/lfs/objects/"+oid+"/"+base64.RawURLEncoding.EncodeToString([]byte("file.bin")))
+		resp := session.MakeRequest(t, req, http.StatusSeeOther)
+		u, err := url.Parse(resp.Header().Get("Location"))
+		assert.NoError(t, err)
+		assert.Equal(t, "file.bin", u.Query().Get("name"))
+	})
 }
 
 func testGetLFSSmall(t *testing.T) {

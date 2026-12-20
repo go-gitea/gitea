@@ -119,6 +119,23 @@ func DownloadHandler(ctx *context.Context) {
 		return
 	}
 
+	var downloadFilename string
+	if filename := ctx.PathParam("filename"); len(filename) > 0 {
+		if decodedFilename, err := base64.RawURLEncoding.DecodeString(filename); err == nil {
+			downloadFilename = string(decodedFilename)
+		}
+	}
+
+	if setting.LFS.Storage.ServeDirect() {
+		// If we have a signed url (S3, object storage, blob storage), redirect to this directly.
+		// The client re-sends any "Range" header to the object storage, which supports it natively.
+		u, err := storage.LFS.ServeDirectURL(meta.RelativePath(), util.IfZero(downloadFilename, meta.Oid), ctx.Req.Method, nil)
+		if u != nil && err == nil {
+			ctx.Redirect(u.String())
+			return
+		}
+	}
+
 	// Support resume download using Range header
 	fromByte, contentLength, statusCode := httplib.EvaluateRange(ctx.Req, ctx.Resp, meta.Size)
 	switch statusCode {
@@ -151,13 +168,9 @@ func DownloadHandler(ctx *context.Context) {
 	ctx.Resp.Header().Set("X-Gitea-LFS-Content-Length", contentLengthStr) // we need this header to make sure it won't be affected by reverse proxy or compression
 	ctx.Resp.Header().Set("Content-Type", "application/octet-stream")
 
-	filename := ctx.PathParam("filename")
-	if len(filename) > 0 {
-		decodedFilename, err := base64.RawURLEncoding.DecodeString(filename)
-		if err == nil {
-			ctx.Resp.Header().Set("Content-Disposition", httplib.EncodeContentDispositionAttachment(string(decodedFilename)))
-			ctx.AppendAccessControlExposeHeaders("Content-Disposition")
-		}
+	if downloadFilename != "" {
+		ctx.Resp.Header().Set("Content-Disposition", httplib.EncodeContentDispositionAttachment(downloadFilename))
+		ctx.AppendAccessControlExposeHeaders("Content-Disposition")
 	}
 
 	ctx.Resp.WriteHeader(statusCode)
