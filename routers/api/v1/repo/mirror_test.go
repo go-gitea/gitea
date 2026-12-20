@@ -27,7 +27,7 @@ func TestCreatePushMirrorUsesCallerPermission(t *testing.T) {
 
 	CreatePushMirror(ctx, &api.CreatePushMirrorOption{RemoteAddress: "local-mirror", Interval: "0"})
 
-	assert.Equal(t, http.StatusUnauthorized, resp.Code)
+	assert.Equal(t, http.StatusForbidden, resp.Code)
 }
 
 func TestAddPushMirrorDisabled(t *testing.T) {
