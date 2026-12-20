@@ -164,7 +164,7 @@ func innerToRepo(ctx context.Context, repo *repo_model.Repository, permissionInR
 	mirrorInterval := ""
 	var mirrorUpdated time.Time
 	var lastSync time.Time
-	if repo.IsMirror {
+	if repo.IsMirror() {
 		pullMirror, err := repo_model.GetMirrorByRepoID(ctx, repo.ID)
 		if err == nil {
 			mirrorInterval = pullMirror.Interval.String()
@@ -212,7 +212,7 @@ func innerToRepo(ctx context.Context, repo *repo_model.Repository, permissionInR
 		Size:                            int(repo.Size / 1024),
 		Fork:                            repo.IsFork,
 		Parent:                          parent,
-		Mirror:                          repo.IsMirror,
+		Mirror:                          repo.IsMirror(),
 		HTMLURL:                         repo.HTMLURL(ctx),
 		URL:                             repoAPIURL,
 		SSHURL:                          cloneLink.SSH,

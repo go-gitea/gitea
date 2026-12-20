@@ -951,7 +951,7 @@ func updateRepoArchivedState(ctx *context.APIContext, opts api.EditRepoOption) e
 	repo := ctx.Repo.Repository
 	// archive / un-archive
 	if opts.Archived != nil {
-		if repo.IsMirror {
+		if repo.IsMirror() {
 			err := errors.New("repo is a mirror, cannot archive/un-archive")
 			ctx.APIError(http.StatusUnprocessableEntity, err.Error())
 			return err
@@ -973,7 +973,7 @@ func updateMirror(ctx *context.APIContext, opts api.EditRepoOption) error {
 
 	// Skip this update if the repo is not a mirror, do not return error.
 	// Because reporting errors only makes the logic more complex&fragile, it doesn't really help end users.
-	if !repo.IsMirror {
+	if !repo.IsMirror() {
 		return nil
 	}
 

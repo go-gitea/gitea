@@ -138,6 +138,28 @@ func ToTrustModel(model string) TrustModelType {
 	return DefaultTrustModel
 }
 
+// Type defines what kind of repository it is, the values are persisted and must not be changed
+type Type int
+
+const (
+	TypeNormal Type = iota // a regular repository
+	TypeMirror             // a pull mirror repository
+)
+
+// IsMirror returns true if the repository is a pull mirror
+func (repo *Repository) IsMirror() bool {
+	return repo.RepoType == TypeMirror
+}
+
+// SetIsMirror switches the repository between a pull mirror and a regular repository
+func (repo *Repository) SetIsMirror(isMirror bool) {
+	if isMirror {
+		repo.RepoType = TypeMirror
+	} else {
+		repo.RepoType = TypeNormal
+	}
+}
+
 // RepositoryStatus defines the status of repository
 type RepositoryStatus int
 
@@ -186,7 +208,8 @@ type Repository struct {
 	IsPrivate  bool `xorm:"INDEX"`
 	IsEmpty    bool `xorm:"INDEX"`
 	IsArchived bool `xorm:"INDEX"`
-	IsMirror   bool `xorm:"INDEX"`
+
+	RepoType Type `xorm:"INDEX NOT NULL DEFAULT 0"`
 
 	Status RepositoryStatus `xorm:"NOT NULL DEFAULT 0"`
 
@@ -586,7 +609,7 @@ func (repo *Repository) CanEnablePulls() bool {
 }
 
 func (repo *Repository) CanContentChange() bool {
-	return !repo.IsMirror && !repo.IsArchived
+	return !repo.IsMirror() && !repo.IsArchived
 }
 
 // AllowsPulls returns true if repository meets the requirements of accepting pulls and has them enabled.

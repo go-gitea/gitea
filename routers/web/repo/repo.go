@@ -464,7 +464,7 @@ func SearchRepo(ctx *context.Context) {
 				Fork:     repo.IsFork,
 				Private:  repo.IsPrivate,
 				Template: repo.IsTemplate,
-				Mirror:   repo.IsMirror,
+				Mirror:   repo.IsMirror(),
 				Stars:    repo.NumStars,
 				HTMLURL:  repo.HTMLURL(ctx),
 				Link:     repo.Link(),

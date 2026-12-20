@@ -507,7 +507,11 @@ func SearchRepositoryCondition(opts SearchRepoOptions) builder.Cond {
 	}
 
 	if opts.Mirror.Has() {
-		cond = cond.And(builder.Eq{"is_mirror": opts.Mirror.Value()})
+		if opts.Mirror.Value() {
+			cond = cond.And(builder.Eq{"repo_type": TypeMirror})
+		} else {
+			cond = cond.And(builder.Neq{"repo_type": TypeMirror})
+		}
 	}
 
 	if opts.Actor != nil && opts.Actor.IsRestricted {

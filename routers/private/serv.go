@@ -168,7 +168,7 @@ func ServCommand(ctx *context.PrivateContext) {
 		}
 
 		// We can shortcut at this point if the repo is a mirror
-		if mode > perm.AccessModeRead && repo.IsMirror {
+		if mode > perm.AccessModeRead && repo.IsMirror() {
 			ctx.PrivateUserErrorf(http.StatusForbidden, "Mirror Repository %s is read-only", repoLogName)
 			return
 		}

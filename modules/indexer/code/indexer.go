@@ -60,7 +60,7 @@ func index(ctx context.Context, indexer internal.Indexer, repoID int64) error {
 	}
 
 	// skip mirrors from being indexed if unit is not present
-	if !slices.Contains(repoTypes, "mirrors") && repo.IsMirror {
+	if !slices.Contains(repoTypes, "mirrors") && repo.IsMirror() {
 		return nil
 	}
 
@@ -70,7 +70,7 @@ func index(ctx context.Context, indexer internal.Indexer, repoID int64) error {
 	}
 
 	// skip regular repos from being indexed if unit is not present
-	if !slices.Contains(repoTypes, "sources") && !repo.IsFork && !repo.IsMirror && !repo.IsTemplate {
+	if !slices.Contains(repoTypes, "sources") && !repo.IsFork && !repo.IsMirror() && !repo.IsTemplate {
 		return nil
 	}
 

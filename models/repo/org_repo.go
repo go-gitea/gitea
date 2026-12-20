@@ -165,7 +165,7 @@ func (env *accessibleReposEnv) MirrorRepoIDs(ctx context.Context) ([]int64, erro
 	repoIDs := make([]int64, 0, 10)
 	return repoIDs, db.GetEngine(ctx).
 		Table("repository").
-		Join("INNER", "team_repo", "`team_repo`.repo_id=`repository`.id AND `repository`.is_mirror=?", true).
+		Join("INNER", "team_repo", "`team_repo`.repo_id=`repository`.id AND `repository`.repo_type=?", TypeMirror).
 		Where(env.cond()).
 		GroupBy("`repository`.id, `repository`.updated_unix").
 		OrderBy(string(env.orderBy)).

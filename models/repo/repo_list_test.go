@@ -429,14 +429,14 @@ func testSearchRepositoryCases(t *testing.T) {
 					}
 
 					if testCase.opts.Fork.Value() && testCase.opts.Mirror.Value() {
-						assert.True(t, repo.IsFork && repo.IsMirror)
+						assert.True(t, repo.IsFork && repo.IsMirror())
 					} else {
 						if testCase.opts.Fork.Has() {
 							assert.Equal(t, testCase.opts.Fork.Value(), repo.IsFork)
 						}
 
 						if testCase.opts.Mirror.Has() {
-							assert.Equal(t, testCase.opts.Mirror.Value(), repo.IsMirror)
+							assert.Equal(t, testCase.opts.Mirror.Value(), repo.IsMirror())
 						}
 					}
 

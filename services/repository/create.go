@@ -209,6 +209,10 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 		return nil, fmt.Errorf("unsupported object format: %s", opts.ObjectFormatName)
 	}
 
+	repoType := repo_model.TypeNormal
+	if opts.IsMirror {
+		repoType = repo_model.TypeMirror
+	}
 	repo := &repo_model.Repository{
 		OwnerID:                         owner.ID,
 		Owner:                           owner,
@@ -226,7 +230,7 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 		Status:                          repo_model.RepositoryBeingMigrated,
 		IsEmpty:                         !opts.AutoInit,
 		TrustModel:                      opts.TrustModel,
-		IsMirror:                        opts.IsMirror,
+		RepoType:                        repoType,
 		DefaultBranch:                   opts.DefaultBranch,
 		DefaultWikiBranch:               setting.Repository.DefaultBranch,
 		ObjectFormatName:                opts.ObjectFormatName,
@@ -342,7 +346,7 @@ func createRepositoryInDB(ctx context.Context, doer, u *user_model.User, repo *r
 	switch {
 	case isFork:
 		defaultUnits = unit.DefaultForkRepoUnits
-	case repo.IsMirror:
+	case repo.IsMirror():
 		defaultUnits = unit.DefaultMirrorRepoUnits
 	case repo.IsTemplate:
 		defaultUnits = unit.DefaultTemplateRepoUnits

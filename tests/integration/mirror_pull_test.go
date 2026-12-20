@@ -57,7 +57,7 @@ func TestMirrorPull(t *testing.T) {
 			IsMirror:    opts.Mirror,
 		}, false)
 		assert.NoError(t, err)
-		assert.True(t, mirrorRepo.IsMirror, "expected pull-mirror repo to be marked as a mirror immediately after its creation")
+		assert.True(t, mirrorRepo.IsMirror(), "expected pull-mirror repo to be marked as a mirror immediately after its creation")
 
 		mirrorRepo, err = repo_service.MigrateRepositoryGitData(ctx, user, mirrorRepo, opts, nil)
 		assert.NoError(t, err)

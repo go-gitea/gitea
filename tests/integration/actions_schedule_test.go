@@ -166,7 +166,7 @@ func testScheduleUpdateMirrorSync(t *testing.T) {
 			DefaultBranch: repo.DefaultBranch,
 		}, false)
 		assert.NoError(t, err)
-		assert.True(t, mirrorRepo.IsMirror)
+		assert.True(t, mirrorRepo.IsMirror())
 		mirrorRepo, err = repo_service.MigrateRepositoryGitData(t.Context(), user, mirrorRepo, opts, nil)
 		assert.NoError(t, err)
 		mirrorContext := NewAPITestContext(t, user.Name, mirrorRepo.Name, auth_model.AccessTokenScopeWriteRepository)

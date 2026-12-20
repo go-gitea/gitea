@@ -212,7 +212,7 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 				return nil
 			}
 
-			if !isPull && repo.IsMirror {
+			if !isPull && repo.IsMirror() {
 				ctx.PlainText(http.StatusForbidden, "mirror repository is read-only")
 				return nil
 			}

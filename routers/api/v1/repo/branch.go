@@ -125,7 +125,7 @@ func DeleteBranch(ctx *context.APIContext) {
 		return
 	}
 
-	if ctx.Repo.Repository.IsMirror {
+	if ctx.Repo.Repository.IsMirror() {
 		ctx.APIError(http.StatusForbidden, "Git Repository is a mirror.")
 		return
 	}
@@ -201,7 +201,7 @@ func CreateBranch(ctx *context.APIContext) {
 		return
 	}
 
-	if ctx.Repo.Repository.IsMirror {
+	if ctx.Repo.Repository.IsMirror() {
 		ctx.APIError(http.StatusForbidden, "Git Repository is a mirror.")
 		return
 	}
@@ -421,7 +421,7 @@ func UpdateBranch(ctx *context.APIContext) {
 		return
 	}
 
-	if repo.IsMirror {
+	if repo.IsMirror() {
 		ctx.APIError(http.StatusForbidden, "Git Repository is a mirror.")
 		return
 	}
@@ -490,7 +490,7 @@ func RenameBranch(ctx *context.APIContext) {
 		return
 	}
 
-	if repo.IsMirror {
+	if repo.IsMirror() {
 		ctx.APIError(http.StatusForbidden, "Git Repository is a mirror.")
 		return
 	}

@@ -512,7 +512,7 @@ func repoAssignmentLegacy(ctx *Context, data *repoAssignmentPrepareDataStruct) {
 	}
 	ctx.Data["Permission"] = &ctx.Repo.Permission
 
-	if repo.IsMirror {
+	if repo.IsMirror() {
 		pullMirror, err := repo_model.GetMirrorByRepoID(ctx, repo.ID)
 		if err == nil {
 			ctx.Data["PullMirror"] = pullMirror

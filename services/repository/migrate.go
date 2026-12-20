@@ -159,7 +159,7 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 		// if releases migration are not requested, we will sync all tags here
 		// otherwise, the releases sync will be done out of this function
 		if !opts.Releases {
-			repo.IsMirror = opts.Mirror
+			repo.SetIsMirror(opts.Mirror)
 			if _, err = repo_module.SyncReleasesWithTags(ctx, repo, gitRepo); err != nil {
 				log.Error("Failed to synchronize tags to releases for repository: %v", err)
 			}
@@ -224,8 +224,8 @@ func MigrateRepositoryGitData(ctx context.Context, u *user_model.User,
 				return repo, fmt.Errorf("InsertOne: %w", err)
 			}
 
-			repo.IsMirror = true
-			if err = repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "num_watches", "is_empty", "default_branch", "default_wiki_branch", "is_mirror"); err != nil {
+			repo.SetIsMirror(true)
+			if err = repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "num_watches", "is_empty", "default_branch", "default_wiki_branch", "repo_type"); err != nil {
 				return nil, err
 			}
 

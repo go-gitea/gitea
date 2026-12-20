@@ -250,7 +250,7 @@ func handleSettingsPostMirror(ctx *context.Context) {
 		return
 	}
 	repo := ctx.Repo.Repository
-	if !setting.Mirror.Enabled || !repo.IsMirror || repo.IsArchived {
+	if !setting.Mirror.Enabled || !repo.IsMirror() || repo.IsArchived {
 		ctx.NotFound()
 		return
 	}
@@ -335,7 +335,7 @@ func handleSettingsPostMirror(ctx *context.Context) {
 
 func handleSettingsPostMirrorSync(ctx *context.Context) {
 	repo := ctx.Repo.Repository
-	if !setting.Mirror.Enabled || !repo.IsMirror || repo.IsArchived {
+	if !setting.Mirror.Enabled || !repo.IsMirror() || repo.IsArchived {
 		ctx.NotFound()
 		return
 	}
@@ -739,11 +739,11 @@ func handleSettingsPostConvert(ctx *context.Context) {
 		return
 	}
 
-	if !repo.IsMirror {
+	if !repo.IsMirror() {
 		ctx.JSONErrorNotFound()
 		return
 	}
-	repo.IsMirror = false
+	repo.SetIsMirror(false)
 
 	if _, err := repo_service.CleanUpMigrateInfo(ctx, repo); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -939,7 +939,7 @@ func handleSettingsPostArchive(ctx *context.Context) {
 	}
 
 	repo := ctx.Repo.Repository
-	if repo.IsMirror {
+	if repo.IsMirror() {
 		ctx.Flash.Error(ctx.Tr("repo.settings.archive.error_ismirror"))
 		ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings")
 		return
