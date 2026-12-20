@@ -19,6 +19,11 @@ if [ ! -f /data/ssh/ssh_host_ecdsa_key ]; then
     ssh-keygen -t ecdsa -b 256 -f /data/ssh/ssh_host_ecdsa_key -N "" > /dev/null
 fi
 
+if [ ! -f /data/ssh/ssh_host_mldsa44_ed25519_key ]; then
+    echo "Generating /data/ssh/ssh_host_mldsa44_ed25519_key..."
+    ssh-keygen -t mldsa44-ed25519 -f /data/ssh/ssh_host_mldsa44_ed25519_key -N "" > /dev/null
+fi
+
 if [ -e /data/ssh/ssh_host_ed25519_cert ]; then
   SSH_ED25519_CERT=${SSH_ED25519_CERT:-"/data/ssh/ssh_host_ed25519_cert"}
 fi
@@ -29,6 +34,10 @@ fi
 
 if [ -e /data/ssh/ssh_host_ecdsa_cert ]; then
   SSH_ECDSA_CERT=${SSH_ECDSA_CERT:-"/data/ssh/ssh_host_ecdsa_cert"}
+fi
+
+if [ -e /data/ssh/ssh_host_mldsa44_ed25519_cert ]; then
+  SSH_MLDSA44_ED25519_CERT=${SSH_MLDSA44_ED25519_CERT:-"/data/ssh/ssh_host_mldsa44_ed25519_cert"}
 fi
 
 # In case someone wants to sign the `{keyname}.pub` key by `ssh-keygen -s ca -I identity ...` to
@@ -46,12 +55,17 @@ if [ -e /data/ssh/ssh_host_ecdsa_key-cert.pub ]; then
   SSH_ECDSA_CERT=${SSH_ECDSA_CERT:-"/data/ssh/ssh_host_ecdsa_key-cert.pub"}
 fi
 
+if [ -e /data/ssh/ssh_host_mldsa44_ed25519_key-cert.pub ]; then
+  SSH_MLDSA44_ED25519_CERT=${SSH_MLDSA44_ED25519_CERT:-"/data/ssh/ssh_host_mldsa44_ed25519_key-cert.pub"}
+fi
+
 if [ -d /etc/ssh ]; then
     SSH_PORT=${SSH_PORT:-"22"} \
     SSH_LISTEN_PORT=${SSH_LISTEN_PORT:-"${SSH_PORT}"} \
     SSH_ED25519_CERT="${SSH_ED25519_CERT:+"HostCertificate "}${SSH_ED25519_CERT}" \
     SSH_RSA_CERT="${SSH_RSA_CERT:+"HostCertificate "}${SSH_RSA_CERT}" \
     SSH_ECDSA_CERT="${SSH_ECDSA_CERT:+"HostCertificate "}${SSH_ECDSA_CERT}" \
+    SSH_MLDSA44_ED25519_CERT="${SSH_MLDSA44_ED25519_CERT:+"HostCertificate "}${SSH_MLDSA44_ED25519_CERT}" \
     SSH_MAX_STARTUPS="${SSH_MAX_STARTUPS:+"MaxStartups "}${SSH_MAX_STARTUPS}" \
     SSH_MAX_SESSIONS="${SSH_MAX_SESSIONS:+"MaxSessions "}${SSH_MAX_SESSIONS}" \
     SSH_INCLUDE_FILE="${SSH_INCLUDE_FILE:+"Include "}${SSH_INCLUDE_FILE}" \
