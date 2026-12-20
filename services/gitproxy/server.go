@@ -60,9 +60,10 @@ type server struct {
 
 func newServer(p *policy.Policy, auth string, proxyTLS *tls.Config) *server {
 	s := &server{auth: auth, policy: p, dial: p.NewDialContext(), proxyTLS: cmp.Or(proxyTLS, &tls.Config{})}
-	transport := p.NewHTTPTransport()
-	transport.SetTLSClientConfig(s.proxyTLS.Clone()) // the transport adds its ALPN protocols to the config it gets
-	transport.SetReadBufferSize(64 * 1024)
+	base := policy.DefaultHTTPTransport()
+	base.TLSClientConfig = s.proxyTLS.Clone() // the transport adds its ALPN protocols to the config it gets
+	base.ReadBufferSize = 64 * 1024
+	transport := p.WrapTransport(base)
 	s.reverseProxy = &httputil.ReverseProxy{
 		Rewrite:       func(*httputil.ProxyRequest) {},
 		Transport:     transport,

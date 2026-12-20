@@ -444,8 +444,16 @@ func okResponse(req *http.Request) *http.Response {
 	}
 }
 
+// newTestTransport returns the enforcing wrapper with its hand-off swappable
+func newTestTransport(t *testing.T, p *Policy) *transport {
+	t.Helper()
+	tr, ok := p.WrapTransport(DefaultHTTPTransport()).(*transport)
+	require.True(t, ok, "WrapTransport returns the unexported wrapper")
+	return tr
+}
+
 // expectDenied round-trips req, asserts the policy denied it and closes any response
-func expectDenied(t *testing.T, tr *Transport, req *http.Request) {
+func expectDenied(t *testing.T, tr http.RoundTripper, req *http.Request) {
 	t.Helper()
 	resp, err := tr.RoundTrip(req)
 	if resp != nil {
@@ -468,7 +476,7 @@ func TestTransportRoundTrip(t *testing.T) {
 		p := NewPolicy("test", Lax, WithProxy(fixedProxy))
 		p.lookupIP = publicIPs
 		var got *http.Request
-		tr := p.NewHTTPTransport()
+		tr := newTestTransport(t, p)
 		tr.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			got = req
 			return okResponse(req), nil
@@ -487,7 +495,7 @@ func TestTransportRoundTrip(t *testing.T) {
 		p := NewPolicy("test", Lax, WithBlockRules(ruleList(t, "evil.com"), ""), WithProxy(fixedProxy))
 		p.lookupIP = publicIPs
 		called := false
-		tr := p.NewHTTPTransport()
+		tr := newTestTransport(t, p)
 		tr.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			called = true
 			return okResponse(req), nil
@@ -499,7 +507,7 @@ func TestTransportRoundTrip(t *testing.T) {
 	t.Run("proxied internal IP literal is denied in lax without any resolver", func(t *testing.T) {
 		p := NewPolicy("test", Lax, WithProxy(fixedProxy))
 		p.lookupIP = noDNS // IP literals need no resolver: CheckHost parses them
-		tr := p.NewHTTPTransport()
+		tr := newTestTransport(t, p)
 		tr.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			return nil, errors.New("must not be reached")
 		})
@@ -510,7 +518,7 @@ func TestTransportRoundTrip(t *testing.T) {
 		p := NewPolicy("test", Lax, WithBlockRules(ruleList(t, "evil.com"), ""), WithProxy(noProxy))
 		p.lookupIP = noDNS
 		called := false
-		tr := p.NewHTTPTransport()
+		tr := newTestTransport(t, p)
 		tr.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			called = true
 			return okResponse(req), nil
@@ -525,7 +533,7 @@ func TestTransportRoundTrip(t *testing.T) {
 		// lax: an unlisted unresolvable name passes as public
 		p := NewPolicy("test", Lax, WithProxy(fixedProxy))
 		p.lookupIP = noDNS
-		tr := p.NewHTTPTransport()
+		tr := newTestTransport(t, p)
 		called := false
 		tr.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			called = true
@@ -539,7 +547,7 @@ func TestTransportRoundTrip(t *testing.T) {
 		// a deny entry still applies by name
 		p2 := NewPolicy("test", Lax, WithBlockRules(ruleList(t, "unresolvable.invalid"), ""), WithProxy(fixedProxy))
 		p2.lookupIP = noDNS
-		tr2 := p2.NewHTTPTransport()
+		tr2 := newTestTransport(t, p2)
 		tr2.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			return nil, errors.New("must not be reached")
 		})
@@ -548,7 +556,7 @@ func TestTransportRoundTrip(t *testing.T) {
 		// strict requires an allow entry even for the name-only screen
 		p3 := NewPolicy("test", Strict, WithProxy(fixedProxy))
 		p3.lookupIP = noDNS
-		tr3 := p3.NewHTTPTransport()
+		tr3 := newTestTransport(t, p3)
 		tr3.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			return nil, errors.New("must not be reached")
 		})
@@ -557,7 +565,7 @@ func TestTransportRoundTrip(t *testing.T) {
 		// and passes with a matching allow entry
 		p4 := NewPolicy("test", Strict, WithAllowRules(ruleList(t, "unresolvable.invalid"), ""), WithProxy(fixedProxy))
 		p4.lookupIP = noDNS
-		tr4 := p4.NewHTTPTransport()
+		tr4 := newTestTransport(t, p4)
 		called4 := false
 		tr4.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			called4 = true
@@ -575,7 +583,7 @@ func TestTransportRedirectHopPrechecked(t *testing.T) {
 	p := NewPolicy("test", Lax, WithBlockRules(ruleList(t, "evil.com"), ""), WithProxy(func(*http.Request) (*url.URL, error) { return proxyURL, nil }))
 	p.lookupIP = func(string) ([]net.IP, error) { return []net.IP{net.ParseIP("93.184.216.34")}, nil }
 	calls := 0
-	tr := p.NewHTTPTransport()
+	tr := newTestTransport(t, p)
 	tr.next = roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		calls++
 		return &http.Response{
@@ -608,7 +616,7 @@ func TestTransportProxyDialExemption(t *testing.T) {
 		WithBlockRules(ruleList(t, "loopback"), ""),
 		WithProxy(func(*http.Request) (*url.URL, error) { return opURL, nil }))
 	p.lookupIP = func(string) ([]net.IP, error) { return nil, errors.New("no resolver") } // IP literals need no resolver
-	tr := p.NewHTTPTransport()
+	tr := newTestTransport(t, p)
 
 	// a public IP-literal target passes the precheck and rides the exempted proxy dial
 	req, err := http.NewRequest(http.MethodGet, "http://93.184.216.34/", nil)

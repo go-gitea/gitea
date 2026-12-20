@@ -209,7 +209,7 @@ func TestWebhookDeliveryErrorType(t *testing.T) {
 	timeoutClient.Timeout = 50 * time.Millisecond
 	restoreEgress := test.MockVariableValue(&setting.Egress, setting.Egress)
 	setting.Egress.Webhook = setting.EgressPolicy{Mode: policy.Lax}
-	blockedClient := &http.Client{Transport: egress.NewWebhookPolicy().NewHTTPTransport()}
+	blockedClient := &http.Client{Transport: egress.NewWebhookPolicy().WrapTransport(policy.DefaultHTTPTransport())}
 	restoreEgress()
 
 	for _, tc := range []struct {

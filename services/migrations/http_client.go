@@ -34,10 +34,10 @@ func NewMigrationHTTPTransport() http.RoundTripper {
 	return retryAfterTransport{RoundTripper: newMigrationTransport()}
 }
 
-func newMigrationTransport() *policy.Transport {
-	t := egress.NewMigrationPolicy().NewHTTPTransport()
-	t.SetTLSClientConfig(&tls.Config{InsecureSkipVerify: setting.Migrations.SkipTLSVerify})
-	return t
+func newMigrationTransport() http.RoundTripper {
+	t := policy.DefaultHTTPTransport()
+	t.TLSClientConfig = &tls.Config{InsecureSkipVerify: setting.Migrations.SkipTLSVerify}
+	return egress.NewMigrationPolicy().WrapTransport(t)
 }
 
 type retryAfterTransport struct {

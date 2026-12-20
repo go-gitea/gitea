@@ -83,8 +83,8 @@ func TestWebhookPolicyProxy(t *testing.T) {
 		}
 	}
 	// proxied targets are prechecked by the transport wrapper (policy.TestTransportRoundTrip),
-	// not by the selector, so NewHTTPTransport returns the wrapper
-	assert.IsType(t, &policy.Transport{}, NewWebhookPolicy().NewHTTPTransport())
+	// not by the selector, so WrapTransport returns the wrapper, not a bare *http.Transport
+	assert.IsNotType(t, &http.Transport{}, NewWebhookPolicy().WrapTransport(policy.DefaultHTTPTransport()))
 }
 
 func TestWebhookPolicyNeedsIPAllow(t *testing.T) {

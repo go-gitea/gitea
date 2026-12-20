@@ -6,7 +6,6 @@ package policy
 import (
 	"cmp"
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -270,30 +269,24 @@ func (p *Policy) proxyFromContext(req *http.Request) (*url.URL, error) {
 	return sel.url, nil
 }
 
-// Transport is the policy-enforcing http.RoundTripper: it prechecks the target
+// transport is the policy-enforcing http.RoundTripper: it prechecks the target
 // of every proxied request before hand-off (a proxy resolves the target itself,
 // so the dial-time check only ever sees the proxy) and scopes the proxy dial
 // exemption to the request that selected it — neither is possible inside
-// http.Transport's own hooks. The inner transport is unexported so callers can
-// not replace its Proxy and DialContext and silently drop the checks; the
-// setters expose the tunables callers actually need.
-type Transport struct {
+// http.Transport's own hooks. The type is unexported and WrapTransport returns
+// it as http.RoundTripper, so callers can not reach the inner transport and
+// replace its Proxy and DialContext to silently drop the checks.
+type transport struct {
 	inner  *http.Transport
 	policy *Policy
 	next   http.RoundTripper // the inner transport, swappable in tests
 }
 
-// SetTLSClientConfig sets the TLS config of the inner transport
-func (t *Transport) SetTLSClientConfig(cfg *tls.Config) { t.inner.TLSClientConfig = cfg }
-
-// SetReadBufferSize sets the read buffer size of the inner transport
-func (t *Transport) SetReadBufferSize(n int) { t.inner.ReadBufferSize = n }
-
 // RoundTrip prechecks proxied targets and annotates the request with the selected
 // proxy before delegating. Direct requests need no precheck: the dial-time check
 // enforces them at connect time. Redirect hops are separate RoundTrips, so every
 // hop is prechecked.
-func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	proxyURL, err := t.policy.Proxy(req)
 	if err != nil {
 		return nil, err
@@ -313,18 +306,28 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return next.RoundTrip(req)
 }
 
-// NewHTTPTransport returns a Transport enforcing the policy on every outbound
-// request: direct dials are checked at connect time, proxied targets are
-// prechecked before hand-off.
-func (p *Policy) NewHTTPTransport() *Transport {
-	t := &http.Transport{
-		Proxy:                 p.proxyFromContext,
-		DialContext:           p.dialContext,
+// DefaultHTTPTransport returns the base transport callers adjust (TLS config,
+// buffer sizes, timeouts) and hand to WrapTransport, which replaces its Proxy
+// and DialContext. The defaults mirror http.DefaultTransport.
+func DefaultHTTPTransport() *http.Transport {
+	return &http.Transport{
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          100,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
-	return &Transport{inner: t, policy: p, next: t}
+}
+
+// WrapTransport returns a RoundTripper enforcing the policy on every request made
+// with t's configuration: direct dials are checked at connect time, proxied
+// targets are prechecked before hand-off. t is cloned first, so it may be shared
+// or already in use and is left untouched; the clone's Proxy and DialContext are
+// replaced with the policy's own — values set for them on t are discarded, the
+// dial-time check needs its own dialer.
+func (p *Policy) WrapTransport(t *http.Transport) http.RoundTripper {
+	inner := t.Clone()
+	inner.Proxy = p.proxyFromContext
+	inner.DialContext = p.dialContext
+	return &transport{inner: inner, policy: p, next: inner}
 }
