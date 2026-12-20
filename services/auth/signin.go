@@ -5,7 +5,6 @@ package auth
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"gitea.dev/models/auth"
@@ -13,7 +12,6 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
-	"gitea.dev/modules/util"
 	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/services/auth/source/smtp"
 
@@ -80,12 +78,12 @@ func UserSignIn(ctx context.Context, username, password string) (*user_model.Use
 			}
 
 			if !source.IsActive {
-				return nil, nil, fmt.Errorf("%w: %w", util.ErrInvalidArgument, oauth2.ErrAuthSourceNotActivated)
+				return nil, nil, oauth2.ErrAuthSourceNotActivated
 			}
 
 			authenticator, ok := source.Cfg.(PasswordAuthenticator)
 			if !ok {
-				return nil, nil, fmt.Errorf("%w: %w", util.ErrInvalidArgument, smtp.ErrUnsupportedLoginType)
+				return nil, nil, smtp.ErrUnsupportedLoginType
 			}
 
 			user, err := authenticator.Authenticate(ctx, user, user.LoginName, password)
