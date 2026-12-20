@@ -54,6 +54,7 @@ func TestAuthLDAP(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	t.Run("PreventInvalidGroupTeamMap", testLDAPPreventInvalidGroupTeamMap)
 	t.Run("AuthChange", testLDAPAuthChange)
+	t.Run("TrimInputs", testLDAPTrimInputs)
 	t.Run("EmailSignin", testLDAPEmailSignin)
 
 	hasRealServer, _ := strconv.ParseBool(os.Getenv("TEST_LDAP"))
@@ -238,6 +239,46 @@ func testLDAPAuthChange(t *testing.T) {
 	assert.Equal(t, te.serverHost, host)
 	bindDN, _ = doc.Find(`input[name="bind_dn"]`).Attr("value")
 	assert.Equal(t, "uid=gitea,ou=service,dc=planetexpress,dc=com", bindDN)
+}
+
+func testLDAPTrimInputs(t *testing.T) {
+	defer tests.PrintCurrentTest(t)()
+	te := prepareLdapTestServerEnv()
+	session := loginUser(t, "user1")
+
+	assertTrimmed := func(t *testing.T, sourceName, host string) {
+		source := unittest.AssertExistsAndLoadBean(t, &auth_model.Source{Name: sourceName})
+		cfg := source.Cfg.(*ldap.Source)
+		assert.Equal(t, host, cfg.Host)
+		assert.Equal(t, "uid=gitea,ou=service,dc=planetexpress,dc=com", cfg.BindDN)
+		assert.Equal(t, "ou=people,dc=planetexpress,dc=com", cfg.UserBase)
+		assert.Equal(t, "(uid=%s)", cfg.Filter)
+		assert.Equal(t, "uid", cfg.AttributeUsername)
+		assert.Equal(t, "mail", cfg.AttributeMail)
+		// passwords are kept as-is
+		assert.Equal(t, " password ", cfg.BindPassword)
+	}
+
+	payload := te.buildAuthSourcePayload(map[string]string{
+		"name":               " ldap-trim ",
+		"host":               " ldap-trim-host\t",
+		"bind_dn":            " uid=gitea,ou=service,dc=planetexpress,dc=com ",
+		"bind_password":      " password ",
+		"user_base":          "\tou=people,dc=planetexpress,dc=com\n",
+		"filter":             " (uid=%s) ",
+		"attribute_username": " uid ",
+		"attribute_mail":     " mail ",
+	})
+	req := NewRequestWithValues(t, "POST", "/-/admin/auths/new", payload)
+	session.MakeRequest(t, req, http.StatusOK)
+	assertTrimmed(t, "ldap-trim", "ldap-trim-host")
+
+	// editing an existing source must trim the inputs as well
+	source := unittest.AssertExistsAndLoadBean(t, &auth_model.Source{Name: "ldap-trim"})
+	payload["host"] = "  ldap-trim-host-edited  "
+	req = NewRequestWithValues(t, "POST", fmt.Sprintf("/-/admin/auths/%d", source.ID), payload)
+	session.MakeRequest(t, req, http.StatusOK)
+	assertTrimmed(t, "ldap-trim", "ldap-trim-host-edited")
 }
 
 func testLDAPUserSyncWithAttributeUsername(t *testing.T) {
