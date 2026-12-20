@@ -555,6 +555,17 @@ func DeletePackageV1(ctx *context.Context) {
 		apiError(ctx, http.StatusBadRequest, err)
 		return
 	}
+	if ids == nil {
+		apiError(ctx, http.StatusBadRequest, "invalid package deletion request")
+		return
+	}
+
+	for _, reference := range ids.References {
+		if _, err := conan_module.NewPackageReference(rref, reference, conan_module.DefaultRevision); err != nil {
+			apiError(ctx, http.StatusBadRequest, err)
+			return
+		}
+	}
 
 	revisions, err := conan_model.GetRecipeRevisions(ctx, ctx.Package.Owner.ID, rref)
 	if err != nil {
@@ -577,7 +588,11 @@ func DeletePackageV1(ctx *context.Context) {
 		}
 
 		for _, reference := range references {
-			pref, _ := conan_module.NewPackageReference(currentRref, reference.Value, conan_module.DefaultRevision)
+			pref, err := conan_module.NewPackageReference(currentRref, reference.Value, conan_module.DefaultRevision)
+			if err != nil {
+				apiError(ctx, http.StatusInternalServerError, err)
+				return
+			}
 			if err := deleteRecipeOrPackage(ctx, currentRref, true, pref, true); err != nil {
 				if errors.Is(err, packages_model.ErrPackageNotExist) || errors.Is(err, conan_model.ErrPackageReferenceNotExist) {
 					apiError(ctx, http.StatusNotFound, err)
