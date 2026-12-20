@@ -2,12 +2,13 @@
 * Value - value of the search field (for search results page)
 * Disabled (optional) - if search field/button has to be disabled
 * Placeholder (optional) - placeholder text to be used
-* Tooltip (optional) - a tooltip to be displayed on button hover
+* Tooltip (optional) - a tooltip to be displayed on search field and button hover
+* ButtonTooltip (optional) - a tooltip to be displayed on button hover only, takes precedence over Tooltip for the button
 * SearchModes - a list of search modes to be displayed in the dropdown
 * SelectedSearchMode - the currently selected search mode
 */}}
 <div class="ui small fluid action input">
-	{{template "shared/search/input" dict "Value" .Value "Disabled" .Disabled "Placeholder" .Placeholder}}
+	{{template "shared/search/input" dict "Value" .Value "Disabled" .Disabled "Placeholder" .Placeholder "Tooltip" .Tooltip}}
 	{{if .SearchModes}}
 		{{$selected := index .SearchModes 0}}
 		{{range $mode := .SearchModes}}
@@ -25,5 +26,5 @@
 			</div>
 		</div>
 	{{end}}
-	{{template "shared/search/button" dict "Disabled" .Disabled "Tooltip" .Tooltip}}
+	{{template "shared/search/button" dict "Disabled" .Disabled "Tooltip" (or .ButtonTooltip .Tooltip)}}
 </div>

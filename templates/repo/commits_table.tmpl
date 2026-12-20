@@ -30,7 +30,7 @@
 	<div class="ui attached segment">
 		<form class="ignore-dirty" action="{{.RepoLink}}/commits/{{.RefTypeNameSubURL}}/search">
 			<div class="ui small fluid action input">
-				{{template "shared/search/input" dict "Value" .Keyword "Placeholder" (ctx.Locale.Tr "search.commit_kind")}}
+				{{template "shared/search/input" dict "Value" .Keyword "Placeholder" (ctx.Locale.Tr "search.commit_kind") "Tooltip" (ctx.Locale.Tr "repo.commits.search.tooltip")}}
 				{{template "repo/commits_search_dropdown" .}}
 				{{template "shared/search/button" dict "Tooltip" (ctx.Locale.Tr "repo.commits.search.tooltip")}}
 			</div>
