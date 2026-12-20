@@ -274,16 +274,14 @@ func TeamsRepoAction(ctx *context.Context) {
 	}
 
 	var err error
-	action := ctx.PathParam("action")
-	switch action {
+	switch ctx.PathParam("action") {
 	case "add":
 		repoName := path.Base(ctx.FormString("repo_name"))
 		var repo *repo_model.Repository
 		repo, err = repo_model.GetRepositoryByName(ctx, ctx.Org.Organization.ID, repoName)
 		if err != nil {
 			if repo_model.IsErrRepoNotExist(err) {
-				ctx.Flash.Error(ctx.Tr("org.teams.add_nonexistent_repo"))
-				ctx.Redirect(ctx.Org.OrgLink + "/teams/" + url.PathEscape(ctx.Org.Team.LowerName) + "/repositories")
+				ctx.JSONError(ctx.Tr("org.teams.add_nonexistent_repo"))
 				return
 			}
 			ctx.ServerErrorAuto(err)
@@ -304,11 +302,7 @@ func TeamsRepoAction(ctx *context.Context) {
 		return
 	}
 
-	if action == "addall" || action == "removeall" {
-		ctx.JSONRedirect(ctx.Org.OrgLink + "/teams/" + url.PathEscape(ctx.Org.Team.LowerName) + "/repositories")
-		return
-	}
-	ctx.Redirect(ctx.Org.OrgLink + "/teams/" + url.PathEscape(ctx.Org.Team.LowerName) + "/repositories")
+	ctx.JSONOK()
 }
 
 // NewTeam render create new team page
@@ -418,25 +412,22 @@ func TeamRepositories(ctx *context.Context) {
 	ctx.Data["PageIsOrgTeams"] = true
 	ctx.Data["PageIsOrgTeamRepos"] = true
 
-	page := max(ctx.FormInt("page"), 1)
-	pageSize := setting.UI.User.RepoPagingNum
-	opts := &repo_model.SearchTeamRepoOptions{
-		ListOptions: db.ListOptions{Page: page, PageSize: pageSize},
-		TeamID:      ctx.Org.Team.ID,
-	}
-	repos, err := repo_model.GetTeamRepositories(ctx, opts)
+	opts := &repo_model.SearchTeamRepoOptions{TeamID: ctx.Org.Team.ID}
+	count, err := repo_model.CountTeamRepositories(ctx, opts)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	count, err := repo_model.CountTeamRepositories(ctx, opts)
+	pager := context.NewPagerBuilder(ctx).TotalCount(count).PerPageLimit(setting.UI.User.RepoPagingNum).CurPage(ctx.FormInt("page")).Build()
+	opts.ListOptions = db.ListOptions{Page: pager.Paginator.Current(), PageSize: pager.Paginator.PagingNum()}
+	repos, err := repo_model.GetTeamRepositories(ctx, opts)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["Units"] = unit_model.Units
 	ctx.Data["TeamRepos"] = repos
-	ctx.Data["Page"] = context.NewPagerBuilder(ctx).TotalCount(count).PerPageLimit(pageSize).CurPage(page).Build()
+	ctx.Data["Page"] = pager
 	ctx.HTML(http.StatusOK, tplTeamRepositories)
 }
 
