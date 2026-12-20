@@ -309,7 +309,28 @@ func (source *Source) getUserAttributeListedInGroup(entry *ldap.Entry) string {
 		return entry.DN
 	}
 
-	return entry.GetAttributeValue(source.UserUID)
+	return entry.GetEqualFoldAttributeValue(source.UserUID)
+}
+
+// newSearchResultFromEntry reads the user attributes configured for this source from an LDAP entry.
+// LDAP attribute names are case-insensitive (RFC 4512), so the configured names must be matched
+// case-insensitively: otherwise e.g. "samaccountname" would never match the "sAMAccountName" attribute
+// returned by the server, the username would be empty and the sync would deactivate the user.
+func (source *Source) newSearchResultFromEntry(entry *ldap.Entry) *SearchResult {
+	sr := &SearchResult{
+		Username: entry.GetEqualFoldAttributeValue(source.AttributeUsername),
+		Name:     entry.GetEqualFoldAttributeValue(source.AttributeName),
+		Surname:  entry.GetEqualFoldAttributeValue(source.AttributeSurname),
+		Mail:     entry.GetEqualFoldAttributeValue(source.AttributeMail),
+	}
+	sr.LowerName = strings.ToLower(sr.Username)
+	if strings.TrimSpace(source.AttributeSSHPublicKey) != "" {
+		sr.SSHPublicKey = entry.GetEqualFoldAttributeValues(source.AttributeSSHPublicKey)
+	}
+	if strings.TrimSpace(source.AttributeAvatar) != "" {
+		sr.Avatar = entry.GetEqualFoldRawAttributeValue(source.AttributeAvatar)
+	}
+	return sr
 }
 
 // SearchEntry : search an LDAP source if an entry (name, passwd) is valid and in the specific filter
@@ -429,27 +450,11 @@ func realSearchEntry(source *Source, name, passwd string, directBind bool) *Sear
 		return nil
 	}
 
-	var sshPublicKey []string
-	var Avatar []byte
+	result := source.newSearchResultFromEntry(sr.Entries[0])
 
-	username := sr.Entries[0].GetAttributeValue(source.AttributeUsername)
-	firstname := sr.Entries[0].GetAttributeValue(source.AttributeName)
-	surname := sr.Entries[0].GetAttributeValue(source.AttributeSurname)
-	mail := sr.Entries[0].GetAttributeValue(source.AttributeMail)
-
-	if isAttributeSSHPublicKeySet {
-		sshPublicKey = sr.Entries[0].GetAttributeValues(source.AttributeSSHPublicKey)
-	}
-
-	isAdmin := checkAdmin(l, source, userDN)
-
-	var isRestricted bool
-	if !isAdmin {
-		isRestricted = checkRestricted(l, source, userDN)
-	}
-
-	if isAttributeAvatarSet {
-		Avatar = sr.Entries[0].GetRawAttributeValue(source.AttributeAvatar)
+	result.IsAdmin = checkAdmin(l, source, userDN)
+	if !result.IsAdmin {
+		result.IsRestricted = checkRestricted(l, source, userDN)
 	}
 
 	// Check group membership
@@ -471,18 +476,8 @@ func realSearchEntry(source *Source, name, passwd string, directBind bool) *Sear
 		}
 	}
 
-	return &SearchResult{
-		LowerName:    strings.ToLower(username),
-		Username:     username,
-		Name:         firstname,
-		Surname:      surname,
-		Mail:         mail,
-		SSHPublicKey: sshPublicKey,
-		IsAdmin:      isAdmin,
-		IsRestricted: isRestricted,
-		Avatar:       Avatar,
-		Groups:       usersLdapGroups,
-	}
+	result.Groups = usersLdapGroups
+	return result
 }
 
 // UsePagedSearch returns if need to use paged search
@@ -559,28 +554,12 @@ func (source *Source) SearchEntries() ([]*SearchResult, error) {
 			}
 		}
 
-		user := &SearchResult{
-			Username: v.GetAttributeValue(source.AttributeUsername),
-			Name:     v.GetAttributeValue(source.AttributeName),
-			Surname:  v.GetAttributeValue(source.AttributeSurname),
-			Mail:     v.GetAttributeValue(source.AttributeMail),
-			IsAdmin:  checkAdmin(l, source, v.DN),
-			Groups:   usersLdapGroups,
-		}
-
+		user := source.newSearchResultFromEntry(v)
+		user.IsAdmin = checkAdmin(l, source, v.DN)
 		if !user.IsAdmin {
 			user.IsRestricted = checkRestricted(l, source, v.DN)
 		}
-
-		if isAttributeSSHPublicKeySet {
-			user.SSHPublicKey = v.GetAttributeValues(source.AttributeSSHPublicKey)
-		}
-
-		if isAttributeAvatarSet {
-			user.Avatar = v.GetRawAttributeValue(source.AttributeAvatar)
-		}
-
-		user.LowerName = strings.ToLower(user.Username)
+		user.Groups = usersLdapGroups
 
 		result = append(result, user)
 	}
