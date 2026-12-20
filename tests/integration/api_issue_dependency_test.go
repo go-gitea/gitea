@@ -151,6 +151,54 @@ func TestAPICreateIssueDependencyCrossRepoPermission(t *testing.T) {
 	})
 }
 
+func TestAPIIssueDependencyErrorResponses(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	enableRepoDependencies(t, 1)
+	issue1 := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: 1, Index: 1})
+	issue2 := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: 1, Index: 2})
+	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteIssue)
+
+	postDependency := func(issueIndex, depIndex int64, expectedStatus int) {
+		t.Helper()
+		req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/dependencies", issueIndex), &api.IssueMeta{
+			Owner: "user2",
+			Name:  "repo1",
+			Index: depIndex,
+		}).AddTokenAuth(token)
+		MakeRequest(t, req, expectedStatus)
+	}
+
+	// an issue cannot depend on itself
+	postDependency(issue1.Index, issue1.Index, http.StatusBadRequest)
+	unittest.AssertNotExistsBean(t, &issues_model.IssueDependency{IssueID: issue1.ID, DependencyID: issue1.ID})
+
+	// a valid dependency can be created once, but not twice
+	postDependency(issue1.Index, issue2.Index, http.StatusCreated)
+	unittest.AssertExistsAndLoadBean(t, &issues_model.IssueDependency{IssueID: issue1.ID, DependencyID: issue2.ID})
+	postDependency(issue1.Index, issue2.Index, http.StatusConflict)
+
+	// the reverse dependency would be circular
+	postDependency(issue2.Index, issue1.Index, http.StatusBadRequest)
+	unittest.AssertNotExistsBean(t, &issues_model.IssueDependency{IssueID: issue2.ID, DependencyID: issue1.ID})
+
+	// removing a dependency that does not exist is a 404, removing an existing one works
+	req := NewRequestWithJSON(t, "DELETE", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/dependencies", issue2.Index), &api.IssueMeta{
+		Owner: "user2",
+		Name:  "repo1",
+		Index: issue1.Index,
+	}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusNotFound)
+
+	req = NewRequestWithJSON(t, "DELETE", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/dependencies", issue1.Index), &api.IssueMeta{
+		Owner: "user2",
+		Name:  "repo1",
+		Index: issue2.Index,
+	}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusCreated)
+	unittest.AssertNotExistsBean(t, &issues_model.IssueDependency{IssueID: issue1.ID, DependencyID: issue2.ID})
+}
+
 func TestIssueTimelineDependencyCrossRepoPermission(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
