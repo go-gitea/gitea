@@ -9,6 +9,7 @@ import (
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/contexttest"
 
@@ -19,7 +20,7 @@ func TestRenderHelperCodePreview(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 
 	ctx, _ := contexttest.MockContext(t, "/", contexttest.MockContextOption{Render: templates.PageRenderer()})
-	htm, err := renderRepoFileCodePreview(ctx, markup.RenderCodePreviewOptions{
+	opts := markup.RenderCodePreviewOptions{
 		FullURL:   "http://full",
 		OwnerName: "user2",
 		RepoName:  "repo1",
@@ -27,7 +28,8 @@ func TestRenderHelperCodePreview(t *testing.T) {
 		FilePath:  "README.md",
 		LineStart: 1,
 		LineStop:  2,
-	})
+	}
+	htm, err := renderRepoFileCodePreview(ctx, opts)
 	assert.NoError(t, err)
 	assert.Equal(t, `<div class="code-preview-container file-content">
 	<div class="code-preview-header">
@@ -48,15 +50,9 @@ func TestRenderHelperCodePreview(t *testing.T) {
 </div>
 `, string(htm))
 
-	ctx, _ = contexttest.MockContext(t, "/", contexttest.MockContextOption{Render: templates.PageRenderer()})
-	htm, err = renderRepoFileCodePreview(ctx, markup.RenderCodePreviewOptions{
-		FullURL:   "http://full",
-		OwnerName: "user2",
-		RepoName:  "repo1",
-		CommitID:  "65f1bf27bc3bf70f64657658635e66094edbcb4d",
-		FilePath:  "README.md",
-		LineStart: 1,
-	})
+	oneLine := opts
+	oneLine.LineStop = 0
+	oneLineHTML, err := renderRepoFileCodePreview(ctx, oneLine)
 	assert.NoError(t, err)
 	assert.Equal(t, `<div class="code-preview-container file-content">
 	<div class="code-preview-header">
@@ -71,17 +67,31 @@ func TestRenderHelperCodePreview(t *testing.T) {
 			</tr></tbody>
 	</table>
 </div>
-`, string(htm))
+`, string(oneLineHTML))
 
-	ctx, _ = contexttest.MockContext(t, "/", contexttest.MockContextOption{Render: templates.PageRenderer()})
-	_, err = renderRepoFileCodePreview(ctx, markup.RenderCodePreviewOptions{
-		FullURL:   "http://full",
-		OwnerName: "user15",
-		RepoName:  "big_test_private_1",
-		CommitID:  "65f1bf27bc3bf70f64657658635e66094edbcb4d",
-		FilePath:  "README.md",
-		LineStart: 1,
-		LineStop:  10,
+	t.Run("DeniedPreviewCounts", func(t *testing.T) {
+		defer test.MockVariableValue(&maxCodePreviewsPerRequest, 1)()
+		ctx, _ := contexttest.MockContext(t, "/", contexttest.MockContextOption{Render: templates.PageRenderer()})
+		private := opts
+		private.OwnerName, private.RepoName = "user15", "big_test_private_1"
+		_, err := renderRepoFileCodePreview(ctx, private)
+		assert.ErrorIs(t, err, util.ErrPermissionDenied)
+		htm, err := renderRepoFileCodePreview(ctx, opts)
+		assert.NoError(t, err)
+		assert.Empty(t, htm)
 	})
-	assert.ErrorIs(t, err, util.ErrPermissionDenied)
+
+	t.Run("SourceTooLarge", func(t *testing.T) {
+		defer test.MockVariableValue(&maxCodePreviewSize, len("# repo1\n"))()
+		htm, err := renderRepoFileCodePreview(ctx, opts)
+		assert.NoError(t, err)
+		assert.Empty(t, htm)
+	})
+
+	t.Run("OutputTooLarge", func(t *testing.T) {
+		defer test.MockVariableValue(&maxCodePreviewOutputSize, len(oneLineHTML)-1)()
+		htm, err := renderRepoFileCodePreview(ctx, oneLine)
+		assert.NoError(t, err)
+		assert.Empty(t, htm)
+	})
 }

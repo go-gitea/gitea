@@ -337,6 +337,7 @@ func DeleteMember(ctx *context.APIContext) {
 	}
 	if err := org_service.RemoveOrgUser(ctx, ctx.Org.Organization, member); err != nil {
 		ctx.APIErrorInternal(err)
+		return
 	}
 	ctx.Status(http.StatusNoContent)
 }

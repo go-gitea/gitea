@@ -4,7 +4,6 @@
 package lfs
 
 import (
-	"bytes"
 	"io"
 	"net/http"
 	"strings"
@@ -54,13 +53,7 @@ func TestBasicTransferAdapter(t *testing.T) {
 
 			return &http.Response{StatusCode: http.StatusOK}
 		} else if strings.Contains(url, "error-response") {
-			er := &ErrorResponse{
-				Message: "Object not found",
-			}
-			payload := new(bytes.Buffer)
-			json.NewEncoder(payload).Encode(er)
-
-			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(payload)}
+			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(`{"message":"Object not found"}`))}
 		}
 		t.Errorf("Unknown test case: %s", url)
 		return nil
@@ -88,7 +81,7 @@ func TestBasicTransferAdapter(t *testing.T) {
 					Href:   "https://error-response.io",
 					Header: map[string]string{"test-header": "test-value"},
 				},
-				expectederror: "Object not found",
+				expectederror: "LFS server error: Object not found",
 			},
 		}
 

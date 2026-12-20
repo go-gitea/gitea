@@ -20,6 +20,7 @@ import (
 	"gitea.dev/modules/markup/common"
 	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/markup/markdown/math"
+	"gitea.dev/modules/panicx"
 	"gitea.dev/modules/setting"
 	giteautil "gitea.dev/modules/util"
 
@@ -37,28 +38,6 @@ var (
 	renderContextKey = parser.NewContextKey()
 	renderConfigKey  = parser.NewContextKey()
 )
-
-type limitWriter struct {
-	w     io.Writer
-	sum   int64
-	limit int64
-}
-
-// Write implements the standard Write interface:
-func (l *limitWriter) Write(data []byte) (int, error) {
-	leftToWrite := l.limit - l.sum
-	if leftToWrite < int64(len(data)) {
-		n, err := l.w.Write(data[:leftToWrite])
-		l.sum += int64(n)
-		if err != nil {
-			return n, err
-		}
-		return n, errors.New("rendered content too large - truncating render")
-	}
-	n, err := l.w.Write(data)
-	l.sum += int64(n)
-	return n, err
-}
 
 // newParserContext creates a parser.Context with the render context set
 func newParserContext(ctx *markup.RenderContext) parser.Context {
@@ -80,7 +59,7 @@ func (s *goldmarkEmphasisParser) Parse(parent ast.Node, block text.Reader, pc pa
 	if len(line) > 1 && line[0] == '_' {
 		// a special trick to avoid parsing emphasis in filenames like "module/__init__.py"
 		end := bytes.IndexByte(line[1:], '_')
-		mark := bytes.Index(line, []byte("_.py"))
+		mark := bytes.Index(line[:min(len(line), end+5)], []byte("_.py")) // only as far as the check below can match, not the whole line for every "_"
 		// check whether the "end" matches "_.py" or "__.py"
 		if mark != -1 && (end == mark || end == mark-1) {
 			return nil
@@ -163,11 +142,6 @@ func render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error 
 	defer release()
 
 	converter := sharedRender.converter
-	lw := &limitWriter{
-		w:     output,
-		limit: setting.UI.MaxDisplayFileSize * 3,
-	}
-
 	buf, err := io.ReadAll(input) // no streaming by design, link reference definitions may follow their use
 	if err != nil {
 		log.Error("Unable to ReadAll: %v", err)
@@ -177,14 +151,10 @@ func render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error 
 
 	// FIXME: should we include a timeout to abort the renderer if it takes too long?
 	defer func() {
-		err := recover()
-		if err == nil {
-			return
+		if panicx.GuardRecovered(recover(), "panic in markdown render") != nil {
+			escapedHTML := template.HTMLEscapeString(giteautil.UnsafeBytesToString(buf))
+			_, _ = output.Write(giteautil.UnsafeStringToBytes(escapedHTML))
 		}
-
-		log.Error("Panic in markdown: %v\n%s", err, log.Stack(2))
-		escapedHTML := template.HTMLEscapeString(giteautil.UnsafeBytesToString(buf))
-		_, _ = output.Write(giteautil.UnsafeStringToBytes(escapedHTML))
 	}()
 
 	pc := newParserContext(ctx)
@@ -200,8 +170,10 @@ func render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error 
 
 	pc.Set(renderConfigKey, rc)
 
-	if err := converter.Convert(buf, lw, parser.WithContext(pc)); err != nil {
-		log.Error("Unable to render: %v", err)
+	if err := converter.Convert(buf, &internal.LimitWriter{Writer: output}, parser.WithContext(pc)); err != nil {
+		if !errors.Is(err, internal.ErrRenderedContentTooLarge) {
+			log.Error("Unable to render: %v", err)
+		}
 		return err
 	}
 
@@ -299,22 +271,18 @@ func FeedExcerpt(ctx context.Context, content string) string {
 }
 
 // RenderRaw renders Markdown to HTML without handling special links.
-func RenderRaw(ctx *markup.RenderContext, input io.Reader, output io.Writer) error {
+func RenderRaw(ctx *markup.RenderContext, input io.Reader, output io.Writer) (err error) {
 	rd, wr := io.Pipe()
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		_ = wr.CloseWithError(render(ctx, input, wr))
+	})
 	defer func() {
-		_ = rd.Close()
-		_ = wr.Close()
+		_ = rd.CloseWithError(err)
+		wg.Wait()
 	}()
 
-	go func() {
-		if err := render(ctx, input, wr); err != nil {
-			_ = wr.CloseWithError(err)
-			return
-		}
-		_ = wr.Close()
-	}()
-
-	return markup.SanitizeReader(rd, "", output)
+	return markup.SanitizeReader(rd, "", &internal.LimitWriter{Writer: output})
 }
 
 // RenderRawString renders Markdown to HTML without handling special links and return string
