@@ -24,6 +24,7 @@ func TestUserRepo(t *testing.T) {
 	t.Run("GetIssuePostersWithSearch", testUserRepoGetIssuePostersWithSearch)
 	t.Run("Assignees", testUserRepoAssignees)
 	t.Run("AssigneesNoTeamUnit", testRepoAssigneesNoTeamUnit)
+	t.Run("AssigneesReadCollaborator", testRepoAssigneesReadCollaborator)
 }
 
 func testUserRepoAssignees(t *testing.T) {
@@ -69,6 +70,36 @@ func testRepoAssigneesNoTeamUnit(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, users, 1)
 	assert.ElementsMatch(t, []int64{4}, []int64{users[0].ID})
+}
+
+func testRepoAssigneesReadCollaborator(t *testing.T) {
+	ctx := t.Context()
+	const repoID, readUserID = 21, 4
+
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repoID})
+	require.NoError(t, db.Insert(ctx, &repo_model.Collaboration{RepoID: repoID, UserID: readUserID, Mode: perm_model.AccessModeRead}))
+
+	assigneeIDs := func(repo *repo_model.Repository) []int64 {
+		users, err := repo_model.GetRepoAssignees(ctx, repo)
+		require.NoError(t, err)
+		ids := make([]int64, len(users))
+		for i, u := range users {
+			ids[i] = u.ID
+		}
+		return ids
+	}
+
+	// without the pull-request unit a read-only collaborator can not be assigned
+	require.NoError(t, db.DeleteBeans(ctx, &repo_model.RepoUnit{RepoID: repoID, Type: unit.TypePullRequests}))
+	repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repoID})
+	assert.NotContains(t, assigneeIDs(repo), int64(readUserID))
+
+	// with the pull-request unit enabled, the read-only collaborator is listed, like CanBeAssigned accepts them
+	require.NoError(t, db.Insert(ctx, &repo_model.RepoUnit{RepoID: repoID, Type: unit.TypePullRequests, Config: new(repo_model.PullRequestsConfig)}))
+	repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repoID})
+	assert.Contains(t, assigneeIDs(repo), int64(readUserID))
+	// the users that were already listed stay listed
+	assert.Subset(t, assigneeIDs(repo), []int64{10, 15, 16, 18})
 }
 
 func testUserRepoGetIssuePostersWithSearch(t *testing.T) {
