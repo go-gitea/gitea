@@ -1508,6 +1508,7 @@
   "repo.pulls.reopened_at": "повторно відкрив цей запит на злиття <a id=\"%[1]s\" href=\"#%[1]s\">%[2]s</a>",
   "repo.pulls.cmd_instruction_merge_title": "Об'єднати",
   "repo.pulls.cmd_instruction_merge_desc": "Об'єднати зміни і оновити на Gitea.",
+  "repo.pulls.merge_queue.state.waiting": "Очікування",
   "repo.pulls.delete.title": "Видалити цей запит на злиття?",
   "repo.pulls.upstream_diverging_prompt_behind_1": "Ця гілка на %[1]d коміт позаду %[2]s",
   "repo.pulls.upstream_diverging_prompt_behind_n": "Ця гілка на %[1]d комітів позаду %[2]s",

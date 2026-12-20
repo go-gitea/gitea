@@ -1651,6 +1651,7 @@
   "repo.pulls.cmd_instruction_checkout_desc": "No repositório do seu projeto, faça checkout de um novo branch e teste as alterações.",
   "repo.pulls.cmd_instruction_merge_title": "Merge",
   "repo.pulls.cmd_instruction_merge_desc": "Faça merge das alterações e atualize no Gitea.",
+  "repo.pulls.merge_queue.state.waiting": "Em espera",
   "repo.pulls.delete.title": "Excluir este pull request?",
   "repo.pulls.delete.text": "Você realmente deseja excluir este pull request? (Isto irá remover permanentemente todo o conteúdo. Considere fechá-la em vez disso, se você pretende mantê-la arquivado)",
   "repo.pulls.recently_pushed_new_branches": "Você fez push no branch <strong>%[1]s</strong> %[2]s",

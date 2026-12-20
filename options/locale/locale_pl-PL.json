@@ -1824,6 +1824,7 @@
   "repo.pulls.cmd_instruction_merge_title": "Scal",
   "repo.pulls.cmd_instruction_merge_desc": "Scal zmiany i zaktualizuj na Gitea.",
   "repo.pulls.cmd_instruction_merge_warning": "Ostrzeżenie: Ta operacja nie może scalić propozycji zmian, ponieważ \"samowykrycie ręcznego scalenia\" nie jest włączone.",
+  "repo.pulls.merge_queue.state.waiting": "Oczekuje",
   "repo.pulls.delete.title": "Usunąć tą propozycję zmian?",
   "repo.pulls.delete.text": "Na pewno chcesz usunąć tę propozycję zmian? (Usunie to permanentnie całą zawartość. Rozważ zamiast tego zamknięcie, jeśli chcesz zachować to zarchiwizowane)",
   "repo.pulls.recently_pushed_new_branches": "Wypchnąłeś na gałąź <strong>%[1]s</strong>%[2]s",

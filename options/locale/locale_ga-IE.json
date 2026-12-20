@@ -1951,7 +1951,7 @@
   "repo.pulls.merge_queue.opened_by_enqueued_by": "oscailte ag %[1]s agus curtha sa scuaine ag %[2]s",
   "repo.pulls.merge_queue.enqueued_at": "curtha sa scuaine %s",
   "repo.pulls.merge_queue.state.queued": "Sa scuaine",
-  "repo.pulls.merge_queue.waiting_for": "Ag fanacht le %s",
+  "repo.pulls.merge_queue.state.waiting": "Ag fanacht",
   "repo.pulls.merge_queue.empty": "Níl aon iarratais tarraingthe i scuaine le haghaidh cumasc.",
   "repo.pulls.merge_queue.empty_desc": "Úsáid an cnaipe \"Cumaisc nuair a bheidh sé réidh\" ar iarratas tarraingthe chun é a chur leis an scuaine.",
   "repo.pulls.merge_queue.branch_queued_1": "Tá %d iarratas tarraingthe sa scuaine chumasc",

@@ -1999,7 +1999,7 @@
   "repo.pulls.merge_queue.opened_by_enqueued_by": "由 %[1]s 创建，由 %[2]s 加入队列",
   "repo.pulls.merge_queue.enqueued_at": "于 %s 加入队列",
   "repo.pulls.merge_queue.state.queued": "已排队",
-  "repo.pulls.merge_queue.waiting_for": "正在等待 %s",
+  "repo.pulls.merge_queue.state.waiting": "等待中",
   "repo.pulls.merge_queue.empty": "没有合并请求在排队等待合并。",
   "repo.pulls.merge_queue.empty_desc": "在合并请求中点击“就绪后合并”即可将其加入队列。",
   "repo.pulls.merge_queue.branch_queued_1": "合并队列中有 %d 个合并请求",
