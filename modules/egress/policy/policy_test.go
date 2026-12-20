@@ -151,19 +151,19 @@ func TestDenialMessages(t *testing.T) {
 			policy: NewPolicy("webhook", Lax, WithAllowRules(ruleList(t, "example.com"), "")),
 			host:   "example.com",
 			ip:     "10.0.0.5",
-			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = private), deny 'example.com(10.0.0.5:80)': rule test on example.com(10.0.0.5:80): not covered: matched by name only, a non-public address needs a CIDRS or RESOLVE_CIDRS entry",
+			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = 10.0.0.5/32), deny 'example.com(10.0.0.5:80)': rule test on example.com(10.0.0.5:80): not covered: matched by name only, a non-public address needs a CIDRS or RESOLVE_CIDRS entry",
 		},
 		{
 			name:   "private address no rule comes close",
 			policy: NewPolicy("webhook", Lax, WithAllowRules(ruleList(t, "other.com"), "")),
 			ip:     "10.0.0.5",
-			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = private), deny '10.0.0.5:80': rule test on 10.0.0.5:80: not covered: no DOMAINS or CIDRS entry matches",
+			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = 10.0.0.5/32), deny '10.0.0.5:80': rule test on 10.0.0.5:80: not covered: no DOMAINS or CIDRS entry matches",
 		},
 		{
 			name:   "empty allow list",
 			policy: NewPolicy("webhook", Lax),
 			ip:     "10.0.0.5",
-			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = private), deny '10.0.0.5:80': not covered: no DOMAINS or CIDRS entry matches 10.0.0.5:80",
+			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = 10.0.0.5/32), deny '10.0.0.5:80': not covered: no DOMAINS or CIDRS entry matches 10.0.0.5:80",
 		},
 		{
 			name:   "strict rejects an unlisted public target",
@@ -176,14 +176,14 @@ func TestDenialMessages(t *testing.T) {
 			name:   "port outside PORTS",
 			policy: NewPolicy("webhook", Lax, WithAllowRules([]Rule{portRule}, "")),
 			ip:     "10.0.0.5",
-			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = private), deny '10.0.0.5:80': rule gitlab on 10.0.0.5:80: not covered: wrong port: 80 is not in PORTS 443",
+			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = 10.0.0.5/32), deny '10.0.0.5:80': rule gitlab on 10.0.0.5:80: not covered: wrong port: 80 is not in PORTS 443",
 		},
 		{
 			name:   "resolved address outside RESOLVE_CIDRS",
 			policy: NewPolicy("webhook", Lax, WithAllowRules([]Rule{pinRule}, "")),
 			host:   "example.com",
 			ip:     "10.0.0.5",
-			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = private), deny 'example.com(10.0.0.5:80)': rule hosts on example.com(10.0.0.5:80): not covered: wrong resolve pin: resolved 10.0.0.5 is outside RESOLVE_CIDRS 10.50.0.0/16",
+			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = 10.0.0.5/32), deny 'example.com(10.0.0.5:80)': rule hosts on example.com(10.0.0.5:80): not covered: wrong resolve pin: resolved 10.0.0.5 is outside RESOLVE_CIDRS 10.50.0.0/16",
 		},
 		{
 			name:   "unresolved name fails closed with a pin",
@@ -305,8 +305,8 @@ func TestCheckAddrZone(t *testing.T) {
 
 func TestRestrictedHint(t *testing.T) {
 	assert.Equal(t, "a loopback address, allow it with CIDRS = loopback", restrictedHint(netip.MustParseAddr("127.0.0.1")))
-	assert.Equal(t, "a private address, allow it with CIDRS = private", restrictedHint(netip.MustParseAddr("10.0.0.1")))
-	assert.Equal(t, "a private address, allow it with CIDRS = private", restrictedHint(netip.MustParseAddr("100.64.0.1")), "CGNAT maps to the private alias")
+	assert.Equal(t, "a private address, allow it with CIDRS = 10.0.0.1/32", restrictedHint(netip.MustParseAddr("10.0.0.1")), "the hint suggests the host route, not the broad private alias")
+	assert.Equal(t, "a CGNAT address, allow it with CIDRS = 100.64.0.1/32", restrictedHint(netip.MustParseAddr("100.64.0.1")))
 	assert.Equal(t, "a link-local address, allow it with an explicit CIDR", restrictedHint(netip.MustParseAddr("169.254.1.1")))
 	assert.Equal(t, "an IPv6 link-local address, always denied: dialing it needs a zone and zoned addresses are not allow-listable", restrictedHint(netip.MustParseAddr("fe80::1")))
 	assert.Equal(t, "a restricted address, allow it with an explicit CIDR", restrictedHint(netip.MustParseAddr("192.0.2.1")))

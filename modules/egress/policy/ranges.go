@@ -4,6 +4,7 @@
 package policy
 
 import (
+	"fmt"
 	"net/netip"
 	"slices"
 	"sync"
@@ -111,15 +112,17 @@ func inRange(p []netip.Prefix, ip netip.Addr) bool {
 	return slices.ContainsFunc(p, func(p netip.Prefix) bool { return p.Contains(ip) })
 }
 
-// restrictedHint names the address flavor for denial messages and the built-in
-// alias that would allow it, the operator's shortest fix; flavors without an
-// alias point at an explicit CIDR
+// restrictedHint names the address flavor for denial messages and suggests the
+// allow fix; private ranges get the address itself as a host route rather than
+// the broad private alias, which would allow every private range at once
 func restrictedHint(ip netip.Addr) string {
 	switch {
 	case ip.IsLoopback():
 		return "a loopback address, allow it with CIDRS = " + AliasLoopback
-	case ip.IsPrivate() || cgnatRange.Contains(ip):
-		return "a private address, allow it with CIDRS = " + AliasPrivate
+	case ip.IsPrivate():
+		return fmt.Sprintf("a private address, allow it with CIDRS = %s", netip.PrefixFrom(ip, ip.BitLen()))
+	case cgnatRange.Contains(ip):
+		return fmt.Sprintf("a CGNAT address, allow it with CIDRS = %s", netip.PrefixFrom(ip, ip.BitLen()))
 	case ip.IsLinkLocalUnicast() && ip.Is4():
 		return "a link-local address, allow it with an explicit CIDR"
 	case ip.IsLinkLocalUnicast():
