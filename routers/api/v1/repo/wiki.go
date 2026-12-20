@@ -46,8 +46,11 @@ func singlePageEntryByWebPath(ctx *context.APIContext) (*wiki_service.WikiContex
 
 	pages := slices.DeleteFunc(entries, isNonPage)
 	// The API currently requires an unambiguous path to a page.
-	if len(pages) != 1 {
-		ctx.APIError(http.StatusBadRequest, "Wiki page not found")
+	if len(pages) == 0 {
+		ctx.APIError(http.StatusNotFound, "Wiki page not found")
+		return ctxWiki, nil
+	} else if len(pages) > 1 {
+		ctx.APIError(http.StatusBadRequest, "Wiki path is ambiguous")
 		return ctxWiki, nil
 	}
 	return ctxWiki, pages[0]
@@ -193,7 +196,7 @@ func getWikiPage(ctx *context.APIContext, ctxWiki *wiki_service.WikiContext, git
 		ctx.APIErrorAuto(err)
 		return nil
 	}
-	content, err := blob.GetBlobContent(ctx, setting.UI.MaxDisplayFileSize)
+	content, err := blob.GetBlobContent(ctx, setting.UI.MaxDisplayFileSize) // use the same limit as the web UI for consistency
 	if err != nil {
 		ctx.APIErrorAuto(err)
 		return nil

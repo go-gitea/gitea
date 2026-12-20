@@ -276,6 +276,7 @@ func (ctx *WikiContext) checkEditPaths(gitCtx context.Context, gitRepo *git.Repo
 	}
 
 	// Re-encoding can consolidate same-title pages in one directory. The overwritten content remains in Git history.
+	// To keep things simple, allow to overwrite another page with the same title.
 	if oldEntry != nil && path.Dir(opts.OldGitPath) == newDir && target.IsRegular() {
 		title := strings.TrimSpace(opts.WikiTitle)
 		oldTitle := ctx.gitEntryToMeta(newDir, oldEntry).WebTitle

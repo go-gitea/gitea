@@ -381,6 +381,7 @@ func wikiPages(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 	})
 	ctx.Data["WikiPages"] = pages
 	ctx.Data["WikiDirectory"] = ctxWiki.WebDirectoryTitle(curPage.GitPath)
+	ctx.Data["WikiDirectoryGitPath"] = curPage.GitPath
 
 	ctx.HTML(http.StatusOK, tplWikiPages)
 }
@@ -518,6 +519,10 @@ func WikiEditPost(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 
 func WikiDeletePost(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 	gitPath := ctx.FormString("git_path")
+	if gitPath == "" {
+		ctx.ServerErrorAuto(util.NewInvalidArgumentErrorf("wiki file path is required"))
+		return
+	}
 	meta, err := wiki_service.GetEntryMetaWithLastCommit(ctxWiki, gitPath)
 	if err != nil {
 		ctx.ServerErrorAuto(err)

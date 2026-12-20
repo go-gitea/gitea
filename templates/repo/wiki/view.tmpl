@@ -51,7 +51,7 @@
 					{{if .CanWriteWiki}}
 						<a class="ui small button" href="?action=_edit">{{ctx.Locale.Tr "repo.wiki.edit_page_button"}}</a>
 						<a class="ui small primary button" href="{{$.RepoLink}}/wiki/{{$.CurrentWikiPage.WebDirLink}}?action=_new">{{ctx.Locale.Tr "repo.wiki.new_page_button"}}</a>
-						<a class="ui small red button link-action" href data-modal-confirm="#repo-wiki-delete-page-modal" data-url="?action=_delete">{{ctx.Locale.Tr "repo.wiki.delete_page_button"}}</a>
+						<a class="ui small red button link-action" href data-modal-confirm="#repo-wiki-delete-page-modal" data-url="?action=_delete&git_path={{.CurrentWikiPage.GitPath}}">{{ctx.Locale.Tr "repo.wiki.delete_page_button"}}</a>
 					{{end}}
 				</div>
 			</div>
