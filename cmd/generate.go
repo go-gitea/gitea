@@ -91,7 +91,7 @@ func newGenerateSSHKeyCommand() *cli.Command {
 func newGenerateSSHHostKeysCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "host-keys",
-		Usage: "Generate host keys of all default key types (rsa, ecdsa, ed25519, and mldsa44-ed25519) if they do not already exist.",
+		Usage: "Generate host keys of all default key types if they do not already exist.",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "dir", Aliases: []string{"d"}, Usage: "Specifies the base directory for the key files", Required: true},
 		},
