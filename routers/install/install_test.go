@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 	"gitea.dev/services/contexttest"
 	"gitea.dev/services/forms"
 
@@ -71,4 +72,17 @@ func TestFillInstallConfig(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, `foo   bar`, ini.Section("").Key("APP_NAME").String())
 	})
+}
+
+func TestPostInstallTargetURL(t *testing.T) {
+	defer test.MockVariableValue(&setting.AppURL, "http://gitea.example.com:8080/sub/")()
+	defer test.MockVariableValue(&setting.AppSubURL, "/sub")()
+
+	// listen port unchanged: stay on the current origin
+	assert.Equal(t, "/sub/user/login", postInstallTargetURL(true, false))
+	assert.Equal(t, "/sub/user/sign_up", postInstallTargetURL(false, false))
+
+	// listen port changed: the install server's origin won't serve Gitea anymore, use ROOT_URL
+	assert.Equal(t, "http://gitea.example.com:8080/sub/user/login", postInstallTargetURL(true, true))
+	assert.Equal(t, "http://gitea.example.com:8080/sub/user/sign_up", postInstallTargetURL(false, true))
 }

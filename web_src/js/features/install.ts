@@ -66,6 +66,19 @@ function initPreInstall() {
   });
 }
 
+// Check whether the new Gitea server is ready to serve the target URL after installation.
+// If the target is on another origin (e.g.: the HTTP port has been changed during installation),
+// the response can't be read due to CORS, so use a "no-cors" request: it only succeeds when the server is reachable.
+export async function isPostInstallTargetReady(targetUrl: string): Promise<boolean> {
+  const target = new URL(targetUrl, window.location.href);
+  if (target.origin !== window.location.origin) {
+    await GET(target.href, {mode: 'no-cors', cache: 'no-store'}); // throws on network errors
+    return true;
+  }
+  const resp = await GET(targetUrl);
+  return resp.status === 200;
+}
+
 function initPostInstall() {
   const el = document.querySelector('#goto-after-install');
   if (!el) return;
@@ -73,8 +86,7 @@ function initPostInstall() {
   const targetUrl = el.getAttribute('href')!;
   let tid: ReturnType<typeof setInterval> | null = setInterval(async () => {
     try {
-      const resp = await GET(targetUrl);
-      if (tid && resp.status === 200) {
+      if (tid && await isPostInstallTargetReady(targetUrl)) {
         clearInterval(tid);
         tid = null;
         window.location.assign(targetUrl);
