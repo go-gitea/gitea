@@ -37,7 +37,7 @@
   opacity: 1;
 }
 
-.ui.button.add-code-comment:focus {
+.ui.button.add-code-comment:focus-visible {
   opacity: 1;
 }
 
