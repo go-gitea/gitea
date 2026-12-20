@@ -30483,11 +30483,6 @@
           "type": "boolean",
           "x-go-name": "AllowGitHook"
         },
-        "allow_import_local": {
-          "description": "Whether the user can import local repositories",
-          "type": "boolean",
-          "x-go-name": "AllowImportLocal"
-        },
         "description": {
           "description": "The user's personal description or bio",
           "type": "string",
