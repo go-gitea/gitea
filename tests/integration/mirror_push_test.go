@@ -69,7 +69,40 @@ func TestMirrorPush(t *testing.T) {
 		t.Run("WikiDefaultBranchMismatch", func(t *testing.T) {
 			testMirrorPushWikiDefaultBranchMismatch(t, serverURL)
 		})
+		t.Run("RepoBeingMigrated", func(t *testing.T) {
+			testMirrorPushRepoBeingMigrated(t, serverURL)
+		})
 	})
+}
+
+// testMirrorPushRepoBeingMigrated checks that push mirrors can't be added while the repository is still
+// being migrated: the migration (re)writes the git data, so the push mirror remote would get lost (#20319).
+func testMirrorPushRepoBeingMigrated(t *testing.T, u *url.URL) {
+	_ = db.TruncateBeans(t.Context(), &repo_model.PushMirror{})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), &repo_model.Repository{ID: repo.ID, Status: repo_model.RepositoryBeingMigrated}, "status"))
+	defer func() {
+		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), &repo_model.Repository{ID: repo.ID, Status: repo.Status}, "status"))
+	}()
+
+	session := loginUser(t, "user2")
+	req := NewRequestWithValues(t, "POST", "/user2/repo1/settings", map[string]string{
+		"action":               "push-mirror-add",
+		"push_mirror_address":  "https://127.0.0.1/user1/repo1.git",
+		"push_mirror_interval": "24h",
+	})
+	resp := session.MakeRequest(t, req, http.StatusBadRequest)
+	assert.Contains(t, resp.Body.String(), "being migrated")
+
+	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
+	req = NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/push_mirrors", &api.CreatePushMirrorOption{
+		RemoteAddress: u.String() + "user2/repo2.git",
+		Interval:      "0",
+	}).AddTokenAuth(token)
+	resp = MakeRequest(t, req, http.StatusUnprocessableEntity)
+	assert.Contains(t, resp.Body.String(), "being migrated")
+
+	unittest.AssertCount(t, &repo_model.PushMirror{RepoID: repo.ID}, 0)
 }
 
 func testMirrorPushAPIDelete(t *testing.T, u *url.URL) {
