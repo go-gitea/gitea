@@ -28,6 +28,14 @@ func NewNotifier() notify_service.Notifier {
 	return &mailNotifier{}
 }
 
+func (m *mailNotifier) CreateCommitComment(ctx context.Context, doer *user_model.User, repo *repo_model.Repository,
+	commitSHA string, comment *issues_model.Comment, mentions []*user_model.User,
+) {
+	if err := MailCommitComment(ctx, doer, repo, commitSHA, comment, mentions); err != nil {
+		log.Error("MailCommitComment: %v", err)
+	}
+}
+
 func (m *mailNotifier) CreateIssueComment(ctx context.Context, doer *user_model.User, repo *repo_model.Repository,
 	issue *issues_model.Issue, comment *issues_model.Comment, mentions []*user_model.User,
 ) {

@@ -1,6 +1,6 @@
 {{$file := $.file -}}
 {{$diffBlobExcerptData := ctx.RootData.DiffBlobExcerptData -}}
-{{$canAddComment := and ctx.RootData.SignedUserID $diffBlobExcerptData.PullIssueIndex -}}
+{{$canAddComment := or (and ctx.RootData.SignedUserID $diffBlobExcerptData.PullIssueIndex) ctx.RootData.CanAddCommitComment -}}
 <colgroup>
 	<col width="50">
 	<col width="10">

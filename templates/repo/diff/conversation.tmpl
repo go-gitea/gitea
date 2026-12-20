@@ -7,9 +7,9 @@
 	{{$resolveDoer := $firstComment.ResolveDoer}}
 	{{$hasReview := and $firstComment.Review}}
 	{{$isReviewPending := and $hasReview (eq $firstComment.Review.Type 0)}}
-	{{$referenceUrl := printf "%s#%s" $root.Issue.Link $firstComment.HashTag}}
-	{{$canAddComment := and $root.SignedUserID (not $root.Repository.IsArchived)}}
-	{{$canMarkAsResolved := and $root.CanMarkConversation $hasReview (not $isReviewPending)}}
+	{{$referenceUrl := ""}}{{if $root.Issue}}{{$referenceUrl = printf "%s#%s" $root.Issue.Link $firstComment.HashTag}}{{else}}{{$referenceUrl = printf "%s/commit/%s#%s" $root.RepoLink $root.CommitID $firstComment.HashTag}}{{end}}
+	{{$canAddComment := and $root.SignedUserID (not $root.Repository.IsArchived) (or (not $root.IsCommitCommentPage) $root.CanAddCommitComment)}}
+	{{$canMarkAsResolved := and (not $root.IsCommitCommentPage) $root.CanMarkConversation $hasReview (not $isReviewPending)}}
 	{{$repoLink := $root.RepoLink}}
 	<div class="conversation-holder" data-path="{{$firstComment.TreePath}}" data-side="{{if lt $firstComment.Line 0}}left{{else}}right{{end}}" data-idx="{{$firstComment.UnsignedLine}}">
 		{{if $resolved}}

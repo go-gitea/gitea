@@ -214,7 +214,7 @@ async function diffLoadFileBody(el: Element) {
 async function onLocationHashChange() {
   // try to scroll to the target element by the current hash
   const currentHash = window.location.hash;
-  if (!currentHash.startsWith('#diff-') && !currentHash.startsWith('#issuecomment-')) return;
+  if (!currentHash.startsWith('#diff-') && !currentHash.startsWith('#issuecomment-') && !currentHash.startsWith('#commitcomment-')) return;
 
   // avoid reentrance when we are changing the hash to scroll and trigger ":target" selection
   const attrAutoScrollRunning = 'data-auto-scroll-running';

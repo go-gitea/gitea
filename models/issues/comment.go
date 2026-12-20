@@ -124,6 +124,7 @@ const (
 
 	CommentTypePRAddedToMergeQueue
 	CommentTypePRRemovedFromMergeQueue
+	CommentTypeCommitComment
 )
 
 var commentStrings = []string{
@@ -168,6 +169,7 @@ var commentStrings = []string{
 	"change_time_estimate",
 	"added_to_merge_queue",
 	"removed_from_merge_queue",
+	"commit_comment",
 }
 
 func (t CommentType) String() string {
@@ -185,7 +187,7 @@ func AsCommentType(typeName string) CommentType {
 
 func (t CommentType) HasContentSupport() bool {
 	switch t {
-	case CommentTypeComment, CommentTypeCode, CommentTypeReview, CommentTypeDismissReview:
+	case CommentTypeComment, CommentTypeCode, CommentTypeReview, CommentTypeDismissReview, CommentTypeCommitComment:
 		return true
 	}
 	return false
@@ -193,7 +195,7 @@ func (t CommentType) HasContentSupport() bool {
 
 func (t CommentType) HasAttachmentSupport() bool {
 	switch t {
-	case CommentTypeComment, CommentTypeCode, CommentTypeReview:
+	case CommentTypeComment, CommentTypeCode, CommentTypeReview, CommentTypeCommitComment:
 		return true
 	}
 	return false
@@ -399,7 +401,7 @@ func (c *Comment) GetPushActionContent() (*PushActionContent, error) {
 
 // LoadIssue loads the issue reference for the comment
 func (c *Comment) LoadIssue(ctx context.Context) (err error) {
-	if c.Issue != nil {
+	if c.Issue != nil || c.Type == CommentTypeCommitComment {
 		return nil
 	}
 	c.Issue, err = GetIssueByID(ctx, c.IssueID)
@@ -465,6 +467,19 @@ func (c *Comment) AfterDelete(ctx context.Context) {
 
 // HTMLURL formats a URL-string to the issue-comment
 func (c *Comment) HTMLURL(ctx context.Context) string {
+	if c.Type == CommentTypeCommitComment {
+		ref, err := GetCommitCommentByCommentID(ctx, c.ID)
+		if err != nil {
+			log.Error("GetCommitCommentByCommentID(%d): %v", c.ID, err)
+			return ""
+		}
+		repo, err := repo_model.GetRepositoryByID(ctx, ref.RepoID)
+		if err != nil {
+			log.Error("GetRepositoryByID(%d): %v", ref.RepoID, err)
+			return ""
+		}
+		return fmt.Sprintf("%s/commit/%s#%s", repo.HTMLURL(ctx), ref.CommitSHA, c.HashTag())
+	}
 	err := c.LoadIssue(ctx)
 	if err != nil { // Silently dropping errors :unamused:
 		log.Error("LoadIssue(%d): %v", c.IssueID, err)
@@ -480,6 +495,19 @@ func (c *Comment) HTMLURL(ctx context.Context) string {
 
 // Link formats a relative URL-string to the issue-comment
 func (c *Comment) Link(ctx context.Context) string {
+	if c.Type == CommentTypeCommitComment {
+		ref, err := GetCommitCommentByCommentID(ctx, c.ID)
+		if err != nil {
+			log.Error("GetCommitCommentByCommentID(%d): %v", c.ID, err)
+			return ""
+		}
+		repo, err := repo_model.GetRepositoryByID(ctx, ref.RepoID)
+		if err != nil {
+			log.Error("GetRepositoryByID(%d): %v", ref.RepoID, err)
+			return ""
+		}
+		return fmt.Sprintf("%s/commit/%s#%s", repo.Link(), ref.CommitSHA, c.HashTag())
+	}
 	err := c.LoadIssue(ctx)
 	if err != nil { // Silently dropping errors :unamused:
 		log.Error("LoadIssue(%d): %v", c.IssueID, err)
@@ -574,6 +602,9 @@ func CommentHashTag(id int64) string {
 
 // HashTag returns unique hash tag for comment.
 func (c *Comment) HashTag() string {
+	if c.Type == CommentTypeCommitComment {
+		return CommitCommentHashTag(c.ID)
+	}
 	return CommentHashTag(c.ID)
 }
 
@@ -1103,6 +1134,16 @@ func GetCommentWithRepoID(ctx context.Context, repoID, commentID int64) (*Commen
 	c, err := GetCommentByID(ctx, commentID)
 	if err != nil {
 		return nil, err
+	}
+	if c.Type == CommentTypeCommitComment {
+		ref, err := GetCommitCommentByCommentID(ctx, c.ID)
+		if err != nil {
+			return nil, err
+		}
+		if ref.RepoID != repoID {
+			return nil, ErrCommentNotExist{commentID, 0}
+		}
+		return c, nil
 	}
 	if err := c.LoadIssue(ctx); err != nil {
 		return nil, err

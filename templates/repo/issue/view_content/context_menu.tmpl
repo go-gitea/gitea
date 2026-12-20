@@ -4,11 +4,11 @@
 
 {{$supportDelete := eq $type "issue_comment" -}}
 {{$isPagePrFiles := eq $page "pr-files" -}}
-{{$issueHTMLURL := ctx.RootData.Issue.HTMLURL ctx -}}
-{{$referenceHTMLURL := printf "%s%s#%s" $issueHTMLURL (Iif $isPagePrFiles "/files" "") $item.HashTag -}}
+{{$isPageCommit := eq $page "commit" -}}
+{{$referenceHTMLURL := ""}}{{if $isPageCommit}}{{$referenceHTMLURL = printf "%s/commit/%s#%s" (ctx.RootData.Repository.HTMLURL ctx) ctx.RootData.CommitID $item.HashTag}}{{else if ctx.RootData.Issue}}{{$referenceHTMLURL = printf "%s%s#%s" (ctx.RootData.Issue.HTMLURL ctx) (Iif $isPagePrFiles "/files" "") $item.HashTag}}{{end}}
 
 {{$isCommentPoster := and ctx.RootData.IsSigned (eq ctx.RootData.SignedUserID $item.PosterID) -}}
-{{$canEditContent := or ctx.RootData.Permission.IsAdmin ctx.RootData.HasIssuesOrPullsWritePermission $isCommentPoster -}}
+{{$canEditContent := or ctx.RootData.Permission.IsAdmin ctx.RootData.HasIssuesOrPullsWritePermission (and $isPageCommit ctx.RootData.CanWriteCode) $isCommentPoster -}}
 
 <div class="item action ui dropdown jump pointing top right">
 	{{svg "octicon-kebab-horizontal"}}

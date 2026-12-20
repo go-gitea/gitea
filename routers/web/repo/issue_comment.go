@@ -14,6 +14,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/renderhelper"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
@@ -27,6 +28,7 @@ import (
 	"gitea.dev/services/forms"
 	issue_service "gitea.dev/services/issue"
 	pull_service "gitea.dev/services/pull"
+	repo_service "gitea.dev/services/repository"
 )
 
 // NewComment create a comment for issue
@@ -146,6 +148,13 @@ func getRepoIssueComment(ctx *context.Context, commentID int64) *issues_model.Co
 		ctx.ServerErrorAuto(err)
 		return nil
 	}
+	if comment.Type == issues_model.CommentTypeCommitComment {
+		if !ctx.Repo.Permission.CanRead(unit.TypeCode) {
+			ctx.NotFound()
+			return nil
+		}
+		return comment
+	}
 	if !ctx.Repo.Permission.CanReadIssuesOrPulls(comment.Issue.IsPull) {
 		ctx.NotFound()
 		return nil
@@ -157,6 +166,13 @@ func getRepoIssueCommentForSelfWriteOrAccess(ctx *context.Context, commentID int
 	comment := getRepoIssueComment(ctx, commentID)
 	if comment == nil {
 		return nil
+	}
+	if comment.Type == issues_model.CommentTypeCommitComment {
+		if !ctx.IsSigned || (comment.PosterID != ctx.Doer.ID && !ctx.Repo.Permission.CanAccess(accessMode, unit.TypeCode)) {
+			ctx.HTTPError(http.StatusForbidden)
+			return nil
+		}
+		return comment
 	}
 	if !canSelfChangeOrAccessContent(ctx, comment.Issue, comment.PosterID, accessMode) {
 		return nil
@@ -187,7 +203,13 @@ func UpdateCommentContent(ctx *context.Context) {
 		oldContent := comment.Content
 		comment.Content = newContent
 
-		if err := issue_service.UpdateComment(ctx, comment, contentVersion, ctx.Doer, oldContent); err != nil {
+		var updateErr error
+		if comment.Type == issues_model.CommentTypeCommitComment {
+			updateErr = repo_service.UpdateCommitComment(ctx, ctx.Doer, ctx.Repo.Repository, comment, contentVersion, oldContent)
+		} else {
+			updateErr = issue_service.UpdateComment(ctx, comment, contentVersion, ctx.Doer, oldContent)
+		}
+		if err := updateErr; err != nil {
 			if errors.Is(err, user_model.ErrBlockedUser) {
 				ctx.JSONError(ctx.Tr("repo.issues.comment.blocked_user"))
 			} else if errors.Is(err, issues_model.ErrCommentAlreadyChanged) {
@@ -239,7 +261,13 @@ func DeleteComment(ctx *context.Context) {
 		return
 	}
 
-	if err := issue_service.DeleteComment(ctx, ctx.Doer, comment); err != nil {
+	var delErr error
+	if comment.Type == issues_model.CommentTypeCommitComment {
+		delErr = repo_service.DeleteCommitComment(ctx, ctx.Doer, ctx.Repo.Repository, comment)
+	} else {
+		delErr = issue_service.DeleteComment(ctx, ctx.Doer, comment)
+	}
+	if err := delErr; err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}

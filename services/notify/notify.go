@@ -71,6 +71,15 @@ func shouldSendCommentChangeNotification(ctx context.Context, comment *issues_mo
 	return true
 }
 
+// CreateCommitComment notifies commit comment related message to notifiers
+func CreateCommitComment(ctx context.Context, doer *user_model.User, repo *repo_model.Repository,
+	commitSHA string, comment *issues_model.Comment, mentions []*user_model.User,
+) {
+	for _, notifier := range notifiers {
+		notifier.CreateCommitComment(ctx, doer, repo, commitSHA, comment, mentions)
+	}
+}
+
 // CreateIssueComment notifies issue comment related message to notifiers
 func CreateIssueComment(ctx context.Context, doer *user_model.User, repo *repo_model.Repository,
 	issue *issues_model.Issue, comment *issues_model.Comment, mentions []*user_model.User,
