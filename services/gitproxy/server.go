@@ -200,8 +200,11 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
+	// X-Gitea-Direct marks the git:// helper's tunnels — curl, the only other client,
+	// never sets it — which skip the operator's proxy
+	gitHelper := r.Header.Get(directHeader) != ""
 	dial := s.dialUpstream
-	if r.Header.Get(directHeader) != "" {
+	if gitHelper {
 		dial = func(ctx context.Context, target string) (net.Conn, error) { return s.dial(ctx, "tcp", target) }
 	}
 	upstream, err := dial(ctx, r.URL.Host)
@@ -220,7 +223,7 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		_ = upstream.Close()
 		return
 	}
-	relay(withBuffered(client, buffered.Reader), upstream)
+	relay(withBuffered(client, buffered.Reader), upstream, gitHelper)
 }
 
 // dialUpstream dials the CONNECT target directly or through the operator's proxy.
@@ -363,12 +366,20 @@ func withBuffered(conn net.Conn, r *bufio.Reader) net.Conn {
 	return &bufferedConn{Conn: conn, r: r}
 }
 
-// relay copies both ways and passes each end of stream on, the git:// protocol needs the half-close
-func relay(client, upstream net.Conn) {
+// relay copies both ways and passes each end of stream on. In a git:// helper tunnel
+// (halfClose) the client half-closes at end of request and still reads the response,
+// so the upstream only gets a half-close as well. curl closes the socket only after
+// the framed response is complete, so its stream ending means the tunnel is done:
+// the upstream is closed outright and a remote that stays silent can not hold it open.
+func relay(client, upstream net.Conn, halfClose bool) {
 	done := make(chan struct{})
 	go func() {
 		_ = copyConn(upstream, client)
-		closeWrite(upstream)
+		if halfClose {
+			closeWrite(upstream)
+		} else {
+			_ = upstream.Close()
+		}
 		close(done)
 	}()
 	_ = copyConn(client, upstream)

@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 
 	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/git/gitcmd"
@@ -203,7 +204,7 @@ func TestRelay(t *testing.T) {
 	upstreamEnd, upstream := net.Pipe()
 	done := make(chan struct{})
 	go func() {
-		relay(spliceFailConn{clientEnd}, upstreamEnd)
+		relay(spliceFailConn{clientEnd}, upstreamEnd, false)
 		close(done)
 	}()
 	go func() { _, _ = io.Copy(upstream, upstream) }()
@@ -212,6 +213,79 @@ func TestRelay(t *testing.T) {
 	_, err := client.Read(make([]byte, 1))
 	assert.ErrorIs(t, err, io.EOF)
 	<-done
+}
+
+// tcpPair returns the two ends of a loopback TCP connection
+func tcpPair(t *testing.T) (a, b net.Conn) {
+	t.Helper()
+	ln := listen(t)
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err == nil {
+			accepted <- conn
+		}
+	}()
+	a, err := net.Dial("tcp", ln.Addr().String())
+	require.NoError(t, err)
+	b = <-accepted
+	t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
+	return a, b
+}
+
+func TestRelayClientCloseEndsTunnel(t *testing.T) {
+	t.Parallel()
+	client, relayClient := tcpPair(t)
+	relayUpstream, remote := tcpPair(t)
+	returned := make(chan struct{})
+	go func() {
+		relay(relayClient, relayUpstream, false)
+		close(returned)
+	}()
+
+	// curl closes the socket once the framed response is complete; the remote
+	// stays open and silent, holding its end of the tunnel
+	require.NoError(t, client.Close())
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the tunnel outlived the client: the silent remote holds it open")
+	}
+	_ = remote.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, err := remote.Read(make([]byte, 1))
+	assert.ErrorIs(t, err, io.EOF, "the upstream was closed outright")
+}
+
+func TestRelayHelperHalfClose(t *testing.T) {
+	t.Parallel()
+	client, relayClient := tcpPair(t)
+	relayUpstream, remote := tcpPair(t)
+	returned := make(chan struct{})
+	go func() {
+		relay(relayClient, relayUpstream, true)
+		close(returned)
+	}()
+
+	// the git:// helper half-closes at end of request and still reads the response
+	tcpClient, ok := client.(*net.TCPConn)
+	require.True(t, ok, "tcpPair dials TCP")
+	require.NoError(t, tcpClient.CloseWrite())
+	_ = remote.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, err := remote.Read(make([]byte, 1))
+	assert.ErrorIs(t, err, io.EOF, "the half-close is passed on to the upstream")
+
+	select {
+	case <-returned:
+		t.Fatal("the tunnel ended on a half-close")
+	default:
+	}
+	_, err = remote.Write([]byte("response"))
+	require.NoError(t, err, "the upstream still writes after the half-close")
+	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, len("response"))
+	_, err = io.ReadFull(client, buf)
+	require.NoError(t, err)
+	assert.Equal(t, "response", string(buf))
 }
 
 func TestProxyCONNECT(t *testing.T) {
