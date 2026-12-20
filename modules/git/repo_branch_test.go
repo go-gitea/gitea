@@ -7,8 +7,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
-
-	"gitea.dev/modules/git/gitcmd"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,35 +43,19 @@ func TestRepository_GetBranches(t *testing.T) {
 
 func TestRefsBeforeUnixEpoch(t *testing.T) {
 	ctx := t.Context()
-	dir := t.TempDir()
-	require.NoError(t, InitRepositoryLocal(ctx, dir, true, "sha1", "main"))
-
-	// 300 -0700 falls in 1969 locally. The three timestamps also expose lexicographic sorting.
-	const input = `commit refs/heads/early
-mark :1
-committer Test <test@example.com> 300 -0700
-data 0
-
-commit refs/heads/mid
-mark :2
-committer Test <test@example.com> 2000 +0000
-data 0
-from :1
-
-commit refs/heads/main
-committer Test <test@example.com> 1700000000 +0000
-data 0
-from :2
-
-tag v1
-from :1
-tagger Test <test@example.com> 300 -0700
-data 0
-done
-`
-	require.NoError(t, gitcmd.NewCommand("fast-import", "--done").WithDir(dir).WithStdinBytes(input).RunWithStderr(ctx))
-
-	repo, err := OpenRepositoryLocal(ctx, dir)
+	signature := func(when time.Time) *Signature {
+		return &Signature{Name: "Test", Email: "test@example.com", When: when}
+	}
+	// The first timestamp falls in 1969 at UTC-7. The three timestamps also expose lexicographic sorting.
+	early := signature(time.Unix(300, 0).In(time.FixedZone("", -7*60*60)))
+	facade, err := ForceFastImportWithInit(ctx, t.TempDir(), []FastImportCommand{
+		{Ref: "refs/heads/early", Committer: early},
+		{Ref: "refs/heads/mid", From: ":1", Committer: signature(time.Unix(2000, 0).UTC())},
+		{Ref: "refs/heads/main", From: ":2", Committer: signature(time.Unix(1700000000, 0).UTC())},
+		{AnnotatedTag: "v1", From: ":1", Tagger: early},
+	})
+	require.NoError(t, err)
+	repo, err := OpenRepository(ctx, facade)
 	require.NoError(t, err)
 	defer repo.Close()
 
