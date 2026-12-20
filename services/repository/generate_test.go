@@ -324,7 +324,7 @@ func TestGenerateRepoCommitAttributes(t *testing.T) {
 	templateRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	generateRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
 	require.NoError(t, generateRepo.LoadOwner(ctx))
-	require.NoError(t, git.ForceFastImport(ctx, templateRepo, []git.FastImportCommit{{Ref: "refs/heads/master", Files: []git.FastImportFile{
+	require.NoError(t, git.ForceFastImport(ctx, templateRepo, []git.FastImportCommand{{Ref: "refs/heads/master", Files: []git.FastImportFile{
 		{Path: ".gitattributes", Content: "a.txt working-tree-encoding=UTF-16LE\n"}, {Path: "a.txt", Content: "a\n"},
 	}}}))
 

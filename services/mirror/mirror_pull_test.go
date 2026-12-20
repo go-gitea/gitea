@@ -69,7 +69,7 @@ func TestMirrorLFSRequiresRepoAssociation(t *testing.T) {
 	_, err = git_model.NewLFSMetaObject(t.Context(), 1, pointer)
 	require.NoError(t, err)
 
-	source, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{{
+	source, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{{
 		Ref:   "refs/heads/main",
 		Files: []git.FastImportFile{{Path: "file.bin", Content: pointer.StringContent()}},
 	}})

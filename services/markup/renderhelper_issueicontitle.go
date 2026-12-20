@@ -59,7 +59,7 @@ func renderRepoIssueIconTitle(ctx context.Context, opts markup.RenderIssueIconTi
 		}
 	}
 
-	htmlIcon, err := webCtx.RenderToHTML("shared/issueicon", issue)
+	htmlIcon, err := webCtx.RenderToHTML("shared/issueicon", map[string]any{"Issue": issue})
 	if err != nil {
 		return "", err
 	}
