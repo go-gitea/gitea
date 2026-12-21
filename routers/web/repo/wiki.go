@@ -517,7 +517,11 @@ func WikiEditPost(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	notify_service.EditWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, meta.WebLink, form.Message)
+	if form.OldGitPath == "" {
+		notify_service.NewWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, meta.WebLink, form.Message)
+	} else {
+		notify_service.EditWikiPage(ctx, ctx.Doer, ctx.Repo.Repository, meta.WebLink, form.Message)
+	}
 	ctx.JSONRedirect(ctx.Repo.RepoLink + "/wiki/" + meta.WebLink)
 }
 
