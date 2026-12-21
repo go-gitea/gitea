@@ -75,12 +75,13 @@ func UpdateRefWithHooks(ctx context.Context, opts *repo_module.UpdateRefOptions)
 	}
 
 	// the refs are updated, so the failures below cannot undo it, like the post-receive hook of a push
-	PostReceive(ctx, receiveOpts)
+	if err := git.UpdateServerInfo(ctx, opts.Repo); err != nil {
+		log.Error("Failed to update server info of %-v: %v", opts.Repo, err)
+	} else {
+		PostReceive(ctx, receiveOpts)
+	}
 	if _, err := git.RunCustomHooks(ctx, opts.Repo, "post-receive", nil, refLines.String(), opts.Env); err != nil {
 		log.Error("Failed to run post-receive hooks of %-v: %v", opts.Repo, err)
-	}
-	if err := gitcmd.NewCommand("update-server-info").WithRepo(opts.Repo).RunWithStderr(ctx); err != nil {
-		log.Error("Failed to update server info of %-v: %v", opts.Repo, err)
 	}
 	if err := git.RunAutoMaintenance(ctx, opts.Repo); err != nil {
 		log.Error("Failed to run auto maintenance of %-v: %v", opts.Repo, err)
