@@ -52,7 +52,7 @@ func (repo *Repository) IsObjectExist(ctx context.Context, name string) bool {
 
 // IsReferenceExist returns true if given reference exists in the repository.
 func (repo *Repository) IsReferenceExist(ctx context.Context, name string) bool {
-	if name == "" {
+	if name == "" || !IsValidRefPattern(name) {
 		return false
 	}
 
@@ -78,7 +78,7 @@ func (repo *Repository) IsBranchExist(ctx context.Context, name string) bool {
 // GetBranchNames returns branches from the repository, skipping "skip" initial branches and
 // returning at most "limit" branches, or all branches if "limit" is 0.
 func (repo *Repository) GetBranchNames(ctx context.Context, skip, limit int) ([]string, int, error) {
-	return callShowRef(ctx, repo, BranchPrefix, gitcmd.TrustedCmdArgs{BranchPrefix, "--sort=-committerdate"}, skip, limit)
+	return callShowRef(ctx, repo, BranchPrefix, gitcmd.TrustedCmdArgs{BranchPrefix, "--sort=-version:committerdate:unix"}, skip, limit) // ":unix" avoids git dying on pre-epoch local dates, "version:" keeps the sort numeric
 }
 
 // WalkReferences walks all the references from the repository
@@ -87,9 +87,9 @@ func (repo *Repository) WalkReferences(ctx context.Context, refType ObjectType, 
 	var args gitcmd.TrustedCmdArgs
 	switch refType {
 	case ObjectTag:
-		args = gitcmd.TrustedCmdArgs{TagPrefix, "--sort=-taggerdate"}
+		args = gitcmd.TrustedCmdArgs{TagPrefix, "--sort=-version:taggerdate:unix"}
 	case ObjectBranch:
-		args = gitcmd.TrustedCmdArgs{BranchPrefix, "--sort=-committerdate"}
+		args = gitcmd.TrustedCmdArgs{BranchPrefix, "--sort=-version:committerdate:unix"}
 	}
 
 	return WalkShowRef(ctx, repo, args, skip, limit, walkfn)

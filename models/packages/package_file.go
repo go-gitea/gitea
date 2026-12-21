@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/timeutil"
@@ -58,6 +59,9 @@ func TryInsertFile(ctx context.Context, pf *PackageFile) (*PackageFile, error) {
 	}
 	if has {
 		return existing, ErrDuplicatePackageFile
+	}
+	if utf8.RuneCountInString(pf.Name) > maxNameLength {
+		return nil, ErrNameTooLong
 	}
 	if _, err = e.Insert(pf); err != nil {
 		return nil, err

@@ -13,12 +13,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/process"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -32,13 +33,16 @@ import (
 )
 
 func TestGPGGit(t *testing.T) {
-	tmpDir := t.TempDir() // use a temp dir to avoid messing with the user's GPG keyring
-	err := os.Chmod(tmpDir, 0o700)
-	assert.NoError(t, err)
+	cmd := git.NewGPGCommand(t.Context(), "gpgconf", "--homedir", "~", "--list-dirs", "homedir")
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	home, stderr, err := cmd.OutputString()
+	require.NoError(t, err, stderr)
+	t.Setenv("GNUPGHOME", strings.TrimSpace(home))
+	defer func() {
+		_, stderr, err := git.NewGPGCommand(t.Context(), "gpgconf", "--kill", "all").OutputString()
+		assert.NoError(t, err, stderr)
+	}()
 
-	t.Setenv("GNUPGHOME", tmpDir)
-
-	// Need to create a root key
 	rootKeyPair, err := importTestingKey(t)
 	require.NoError(t, err, "importTestingKey")
 
@@ -79,12 +83,9 @@ func TestSSHGit(t *testing.T) {
 }
 
 func testGitSigning(t *testing.T) {
-	username := "user2"
-	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: username})
-	baseAPITestContext := NewAPITestContext(t, username, "repo1")
-
-	onGiteaRun(t, func(t *testing.T, u *url.URL) {
-		u.Path = baseAPITestContext.GitPath()
+	onGiteaRun(t, func(t *testing.T, _u *url.URL) {
+		username := "user2"
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: username})
 
 		t.Run("Unsigned-Initial", func(t *testing.T) {
 			defer tests.PrintCurrentTest(t)()
@@ -405,8 +406,8 @@ func crudActionCreateFile(_ *testing.T, ctx APITestContext, user *user_model.Use
 
 func importTestingKey(t *testing.T) (*openpgp.Entity, error) {
 	keyPath := filepath.Join(setting.GetGiteaTestSourceRoot(), "tests/integration/private-testing.key")
-	if _, _, err := process.CommandContext(t.Context(), "gpg", "--import", keyPath).OutputString(); err != nil {
-		return nil, err
+	if _, stderr, err := git.NewGPGCommand(t.Context(), "gpg", "--import", keyPath).OutputString(); err != nil {
+		return nil, fmt.Errorf("gpg --import: %w: %s", err, stderr)
 	}
 	keyringFile, err := os.Open(keyPath)
 	if err != nil {

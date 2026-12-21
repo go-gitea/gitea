@@ -5,6 +5,7 @@ package repo
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"io"
@@ -79,12 +80,16 @@ func handleFileViewRenderMarkup(ctx *context.Context, prefetchBuf []byte, utf8Re
 		return false
 	}
 
-	var err error
-	ctx.Data["EscapeStatus"], ctx.Data["FileContent"], err = markupRenderToHTML(ctx, rctx, renderer, utf8Reader)
+	escapeStatus, fileContent, err := markupRenderToHTML(ctx, rctx, renderer, utf8Reader)
+	if errors.Is(err, markup.ErrRenderedContentTooLarge) {
+		ctx.Data["IsFileTooLarge"] = true
+		return true
+	}
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return true
 	}
+	ctx.Data["EscapeStatus"], ctx.Data["FileContent"] = escapeStatus, fileContent
 
 	opts, ok := markup.GetExternalRendererOptions(renderer)
 	usingIframe := ok && opts.DisplayInIframe
