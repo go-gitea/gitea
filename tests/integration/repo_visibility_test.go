@@ -9,15 +9,18 @@ import (
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/test"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRepositoryVisibilityChange(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	session := loginUser(t, "user2")
+	const marker = "git-daemon-export-ok"
 
 	t.Run("MakePrivateRequiresCorrectName", func(t *testing.T) {
 		// Wrong name should be rejected with a JSON error
@@ -31,6 +34,9 @@ func TestRepositoryVisibilityChange(t *testing.T) {
 
 		repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 		assert.False(t, repo1.IsPrivate)
+		f, err := git.CreateRepoFile(t.Context(), repo1, marker)
+		require.NoError(t, err)
+		require.NoError(t, f.Close())
 
 		// Correct full name (owner/repo) should succeed with a JSON redirect
 		req = NewRequestWithValues(t, "POST", "/user2/repo1/settings", map[string]string{
@@ -43,6 +49,9 @@ func TestRepositoryVisibilityChange(t *testing.T) {
 
 		repo1 = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 		assert.True(t, repo1.IsPrivate)
+		exists, err := git.IsRepoFileExist(t.Context(), repo1, marker)
+		require.NoError(t, err)
+		assert.False(t, exists)
 	})
 
 	t.Run("MakePublicDoesNotRequireName", func(t *testing.T) {
@@ -55,5 +64,8 @@ func TestRepositoryVisibilityChange(t *testing.T) {
 
 		repo2 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
 		assert.False(t, repo2.IsPrivate)
+		exists, err := git.IsRepoFileExist(t.Context(), repo2, marker)
+		require.NoError(t, err)
+		assert.False(t, exists)
 	})
 }

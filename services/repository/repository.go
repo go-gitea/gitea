@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	activities_model "gitea.dev/models/activities"
@@ -150,6 +151,15 @@ func MakeRepoPrivate(ctx context.Context, repo *repo_model.Repository, private b
 	return nil
 }
 
+// RemoveLegacyDaemonExport revokes anonymous access granted by older Gitea versions.
+func RemoveLegacyDaemonExport(ctx context.Context, repo git.RepositoryFacade) error {
+	err := git.RemoveRepoFileOrDir(ctx, repo, "git-daemon-export-ok")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private bool) (err error) {
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		repo.IsPrivate = private
@@ -169,6 +179,9 @@ func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private
 
 		// If repo has become private, we need to set its actions to private, and clear stars and watches.
 		if private {
+			if err := RemoveLegacyDaemonExport(ctx, repo); err != nil {
+				return err
+			}
 			_, err = db.GetEngine(ctx).
 				Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{IsPrivate: true})
 			if err != nil {
@@ -256,6 +269,9 @@ func updateRepository(ctx context.Context, repo *repo_model.Repository, visibili
 
 		// If repo has become private, we need to set its actions to private.
 		if repo.IsPrivate {
+			if err := RemoveLegacyDaemonExport(ctx, repo); err != nil {
+				return err
+			}
 			_, err = e.Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{
 				IsPrivate: true,
 			})

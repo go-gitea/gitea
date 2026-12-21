@@ -8,9 +8,11 @@ import (
 
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	password_module "gitea.dev/modules/auth/password"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
@@ -18,6 +20,7 @@ import (
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestUpdateUser(t *testing.T) {
@@ -144,6 +147,21 @@ func TestUpdateUserVisibility(t *testing.T) {
 	assert.Error(t, UpdateUser(t.Context(), user, &UpdateOptions{
 		Visibility: optional.Some(structs.VisibleTypePublic),
 	}))
+}
+
+func TestLimitUserVisibilityRevokesLegacyExport(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&setting.RepoRootPath, t.TempDir())()
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1, OwnerID: user.ID})
+	f, err := git.CreateRepoFile(t.Context(), repo, "git-daemon-export-ok")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+
+	require.NoError(t, UpdateUser(t.Context(), user, &UpdateOptions{Visibility: optional.Some(structs.VisibleTypeLimited)}))
+	exists, err := git.IsRepoFileExist(t.Context(), repo, "git-daemon-export-ok")
+	require.NoError(t, err)
+	assert.False(t, exists)
 }
 
 func TestConvertUserType(t *testing.T) {

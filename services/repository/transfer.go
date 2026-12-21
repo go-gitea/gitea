@@ -321,6 +321,11 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 	// Rename remote repository to new path and delete local copy.
 	oldCodeRepo := gitrepo.CodeRepoByName(oldOwner.Name, repo.Name)
 	newCodeRepo := gitrepo.CodeRepoByName(newOwner.Name, repo.Name)
+	if !repo.IsPrivate && oldOwner.Visibility.IsPublic() && !newOwner.Visibility.IsPublic() {
+		if err := RemoveLegacyDaemonExport(ctx, oldCodeRepo); err != nil {
+			return err
+		}
+	}
 	if err := git.RenameRepository(ctx, oldCodeRepo, newCodeRepo); err != nil {
 		return fmt.Errorf("rename repository directory: %w", err)
 	}
