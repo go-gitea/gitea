@@ -202,9 +202,15 @@ func (t *Team) UnitAccessMode(ctx context.Context, tp unit.Type) perm.AccessMode
 }
 
 func (t *Team) UnitAccessModeEx(ctx context.Context, tp unit.Type) (mode perm.AccessMode, exist bool) {
-	if err := t.LoadUnits(ctx); err != nil {
+	mode, exist, err := t.UnitAccessModeWithError(ctx, tp)
+	if err != nil {
 		log.Error("Error loading team (ID: %d) units: %v", t.ID, err)
 	}
+	return mode, exist
+}
+
+func (t *Team) UnitAccessModeWithError(ctx context.Context, tp unit.Type) (mode perm.AccessMode, exist bool, err error) {
+	err = t.LoadUnits(ctx)
 	for _, u := range t.Units {
 		if u.Type == tp {
 			mode, exist = u.AccessMode, true
@@ -215,7 +221,7 @@ func (t *Team) UnitAccessModeEx(ctx context.Context, tp unit.Type) (mode perm.Ac
 	if unitDef, ok := unit.Units[tp]; ok {
 		mode = min(mode, unitDef.MaxPerm())
 	}
-	return mode, exist || t.AccessMode > perm.AccessModeNone
+	return mode, exist || t.AccessMode > perm.AccessModeNone, err
 }
 
 // IsUsableTeamName tests if a name could be as team name

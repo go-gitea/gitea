@@ -34,7 +34,12 @@ func ReqContextUserVisibleToDoer() func(ctx *Context) {
 // UserAssignmentWeb returns a middleware to handle context-user assignment for web routes
 func UserAssignmentWeb() func(ctx *Context) {
 	return func(ctx *Context) {
-		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, ctx.ServerErrorAuto)
+		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, func(err error) {
+			if ctx.HandleRequestContextError() {
+				return
+			}
+			ctx.ServerErrorAuto(err)
+		})
 		ctx.Data["ContextUser"] = ctx.ContextUser
 	}
 }
@@ -42,7 +47,12 @@ func UserAssignmentWeb() func(ctx *Context) {
 // UserAssignmentAPI returns a middleware to handle context-user assignment for api routes
 func UserAssignmentAPI() func(ctx *APIContext) {
 	return func(ctx *APIContext) {
-		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, ctx.APIErrorAuto)
+		ctx.ContextUser = userAssignment(ctx.Base, ctx.Doer, func(err error) {
+			if ctx.HandleRequestContextError() {
+				return
+			}
+			ctx.APIErrorAuto(err)
+		})
 	}
 }
 

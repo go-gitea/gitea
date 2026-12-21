@@ -38,7 +38,12 @@ func PackageAssignment() func(ctx *Context) {
 func PackageAssignmentForType(packageType packages_model.Type) func(ctx *Context) {
 	return func(ctx *Context) {
 		paCtx := &packageAssignmentCtx{Base: ctx.Base, Doer: ctx.Doer, ContextUser: ctx.ContextUser}
-		ctx.Package = packageAssignment(paCtx, packageType, ctx.ServerErrorAuto)
+		ctx.Package = packageAssignment(paCtx, packageType, func(err error) {
+			if ctx.HandleRequestContextError() {
+				return
+			}
+			ctx.ServerErrorAuto(err)
+		})
 	}
 }
 
@@ -46,7 +51,12 @@ func PackageAssignmentForType(packageType packages_model.Type) func(ctx *Context
 func PackageAssignmentAPI() func(ctx *APIContext) {
 	return func(ctx *APIContext) {
 		paCtx := &packageAssignmentCtx{Base: ctx.Base, Doer: ctx.Doer, ContextUser: ctx.ContextUser}
-		ctx.Package = packageAssignment(paCtx, "", ctx.APIErrorAuto)
+		ctx.Package = packageAssignment(paCtx, "", func(err error) {
+			if ctx.HandleRequestContextError() {
+				return
+			}
+			ctx.APIErrorAuto(err)
+		})
 	}
 }
 
@@ -134,12 +144,19 @@ func determineAccessMode(ctx *Base, pkgOwner, doer *user_model.User) (accessMode
 				return accessMode, false, err
 			}
 			for _, team := range teams {
-				accessMode = max(accessMode, team.UnitAccessMode(ctx, unit.TypePackages))
+				teamAccessMode, _, err := team.UnitAccessModeWithError(ctx, unit.TypePackages)
+				if err != nil {
+					return accessMode, false, err
+				}
+				accessMode = max(accessMode, teamAccessMode)
 			}
 		}
 	}
 	if accessMode == perm.AccessModeNone && organization.HasOrgOrUserVisible(ctx, pkgOwner, doer) {
 		return perm.AccessModeRead, true, nil
+	}
+	if ctx.Req != nil && ctx.Req.Context().Err() != nil {
+		return accessMode, false, ctx.Req.Context().Err()
 	}
 
 	return accessMode, false, nil

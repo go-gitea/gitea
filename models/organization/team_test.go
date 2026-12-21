@@ -4,6 +4,7 @@
 package organization_test
 
 import (
+	stdctx "context"
 	"testing"
 
 	"gitea.dev/models/db"
@@ -304,4 +305,14 @@ func TestTeam_UnitAccessModeEx(t *testing.T) {
 	mode, exist = team.UnitAccessModeEx(t.Context(), unit.TypeActions)
 	assert.False(t, exist)
 	assert.Equal(t, perm.AccessModeNone, mode)
+}
+
+func TestTeam_UnitAccessModeWithError(t *testing.T) {
+	ctx, cancel := stdctx.WithCancel(t.Context())
+	cancel()
+	team := &organization.Team{ID: 1, AccessMode: perm.AccessModeRead}
+	mode, exist, err := team.UnitAccessModeWithError(ctx, unit.TypePackages)
+	assert.ErrorIs(t, err, stdctx.Canceled)
+	assert.True(t, exist)
+	assert.Equal(t, perm.AccessModeRead, mode)
 }
