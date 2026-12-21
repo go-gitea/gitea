@@ -595,7 +595,9 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 	}
 
 	if form.EnableReleases && !unit_model.TypeReleases.UnitGlobalDisabled() {
-		units = append(units, newRepoUnit(repo, unit_model.TypeReleases, nil))
+		config := *repo.MustGetUnit(ctx, unit_model.TypeReleases).ReleasesConfig()
+		config.ImmutableReleases = form.EnableImmutableReleases && !repo.IsMirror
+		units = append(units, newRepoUnit(repo, unit_model.TypeReleases, &config))
 	} else if !unit_model.TypeReleases.UnitGlobalDisabled() {
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeReleases)
 	}
