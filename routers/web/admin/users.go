@@ -19,6 +19,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/auth/password"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
@@ -390,13 +391,9 @@ func EditUser(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	var otherEmails []string
-	for _, email := range emails {
-		if !email.IsPrimary {
-			otherEmails = append(otherEmails, email.Email)
-		}
-	}
-	ctx.Data["OtherEmails"] = otherEmails
+	ctx.Data["OtherEmails"] = container.FilterSlice(emails, func(email *user_model.EmailAddress) (string, bool) {
+		return email.Email, !email.IsPrimary
+	})
 
 	ctx.HTML(http.StatusOK, tplUserEdit)
 }

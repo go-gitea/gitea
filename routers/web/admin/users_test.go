@@ -79,7 +79,6 @@ func TestNewUserPost(t *testing.T) {
 func TestEditUser(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 	ctx, resp := contexttest.MockContext(t, "GET /-/admin/users/2/edit")
-	ctx.Doer = unittest.AssertExistsAndLoadBean(t, &user_model.User{IsAdmin: true, ID: 1})
 	ctx.SetPathParam("userid", "2")
 
 	EditUser(ctx)
