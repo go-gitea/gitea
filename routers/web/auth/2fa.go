@@ -14,8 +14,10 @@ import (
 	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
+	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
 )
@@ -53,6 +55,10 @@ func TwoFactorPost(ctx *context.Context) {
 	id, hasSession := ctx.Session.Get("twofaUid").(int64)
 	if !hasSession {
 		ctx.ServerErrorAuto(errors.New("not in 2FA session"))
+		return
+	}
+
+	if rejectExpiredPendingOAuth2(ctx) {
 		return
 	}
 
@@ -122,6 +128,10 @@ func TwoFactorScratchPost(ctx *context.Context) {
 		return
 	}
 
+	if rejectExpiredPendingOAuth2(ctx) {
+		return
+	}
+
 	twofa, err := auth.GetTwoFactorByUID(ctx, id)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -160,6 +170,18 @@ func TwoFactorScratchPost(ctx *context.Context) {
 		audit.RecordAs(ctx, u, audit_model.UserAuthenticationFailTwoFactor, u)
 	}
 	ctx.JSONError(ctx.Tr("auth.twofa_scratch_token_incorrect"))
+}
+
+// must run before the second factor is consumed, a scratch code would be used up without signing in otherwise
+func rejectExpiredPendingOAuth2(ctx *context.Context) bool {
+	pending, ok := ctx.Session.Get(session.KeyOAuth2PendingSignIn).(pendingOAuth2)
+	if !ok || pending.CreatedUnix.AddDuration(pendingOAuth2MaxAge) >= timeutil.TimeStampNow() {
+		return false
+	}
+	auth_service.ClearSessionKeysForSignIn(ctx.Session)
+	ctx.Flash.Error(ctx.Tr("auth.oauth.signin.error.expired"))
+	ctx.JSONRedirect(setting.AppSubURL + "/user/login")
+	return true
 }
 
 func finishTwoFactorSignIn(ctx *context.Context, user *user_model.User, remember bool) bool {

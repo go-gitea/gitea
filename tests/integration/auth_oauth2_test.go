@@ -19,6 +19,7 @@ import (
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/tests"
 
@@ -396,21 +397,37 @@ func TestAuthOAuth2Flows(t *testing.T) {
 				require.NoError(t, err)
 				tfa := &auth_model.TwoFactor{UID: localUser.ID}
 				require.NoError(t, tfa.SetSecret(otpKey.Secret()))
+				scratchToken, err := tfa.GenerateScratchToken()
+				require.NoError(t, err)
 				require.NoError(t, auth_model.NewTwoFactor(t.Context(), tfa))
 
-				session := emptyTestSession(t)
-				resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
-				u, err := url.Parse(resp.Header().Get("Location"))
-				require.NoError(t, err)
-				callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(u.Query().Get("state")))
-				resp = session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
-				assert.Contains(t, resp.Header().Get("Location"), "/user/two_factor")
+				firstFactor := func() *TestSession {
+					session := emptyTestSession(t)
+					resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
+					u, err := url.Parse(resp.Header().Get("Location"))
+					require.NoError(t, err)
+					callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(u.Query().Get("state")))
+					resp = session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
+					assert.Contains(t, resp.Header().Get("Location"), "/user/two_factor")
+					return session
+				}
+
+				session := firstFactor()
 				assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: localUser.ID}).IsAdmin)
 				externalLink := &user_model.ExternalLoginUser{ExternalID: sub, LoginSourceID: authSource.ID}
 				if !linked {
 					unittest.AssertCount(t, externalLink, 0)
 				}
 
+				// a second factor answered too late applies nothing and keeps the scratch code
+				unmockTime := timeutil.MockSet(time.Now().Add(time.Hour))
+				resp := session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/two_factor/scratch", map[string]string{"token": scratchToken}), http.StatusOK)
+				unmockTime()
+				assert.Equal(t, "/user/login", test.RedirectURL(resp))
+				assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: localUser.ID}).IsAdmin)
+				assert.True(t, unittest.AssertExistsAndLoadBean(t, &auth_model.TwoFactor{UID: localUser.ID}).VerifyScratchToken(scratchToken))
+
+				session = firstFactor()
 				passcode, err := totp.GenerateCode(otpKey.Secret(), time.Now())
 				require.NoError(t, err)
 				session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/two_factor", map[string]string{"passcode": passcode}), http.StatusSeeOther)

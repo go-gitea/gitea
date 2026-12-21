@@ -348,6 +348,7 @@ func SignInPost(ctx *context.Context) {
 func handleTwoFactorRequired(ctx *context.Context, u *user_model.User, remember bool, pending *pendingOAuth2) {
 	updates := map[string]any{"twofaUid": u.ID, "twofaRemember": remember}
 	if pending != nil {
+		pending.CreatedUnix = timeutil.TimeStampNow()
 		updates[session.KeyOAuth2PendingSignIn] = *pending
 	}
 	if err := regenerateSession(ctx, updates); err != nil {

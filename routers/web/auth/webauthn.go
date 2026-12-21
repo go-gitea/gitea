@@ -211,6 +211,10 @@ func WebAuthnLoginAssertionPost(ctx *context.Context) {
 		_ = ctx.Session.Delete("webauthnAssertion")
 	}()
 
+	if rejectExpiredPendingOAuth2(ctx) {
+		return
+	}
+
 	// Load the user from the db
 	user, err := user_model.GetUserByID(ctx, idSess)
 	if err != nil {

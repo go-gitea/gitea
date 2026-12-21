@@ -25,6 +25,7 @@ import (
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/services/audit"
 	source_service "gitea.dev/services/auth/source"
 	"gitea.dev/services/auth/source/oauth2"
@@ -277,8 +278,11 @@ type LinkAccountData struct {
 
 type pendingOAuth2 struct {
 	LinkAccountData
-	Link bool
+	Link        bool
+	CreatedUnix timeutil.TimeStamp
 }
+
+const pendingOAuth2MaxAge = 10 * time.Minute
 
 func init() {
 	gob.Register(LinkAccountData{}) // TODO: CHI-SESSION-GOB-REGISTER
