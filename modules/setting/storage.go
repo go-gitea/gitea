@@ -179,14 +179,14 @@ func getStorage(rootCfg ConfigProvider, name, typ string, sec ConfigSection) (*S
 	targetType := targetSec.Key("STORAGE_TYPE").String()
 	switch targetType {
 	case string(LocalStorageType):
-		return getStorageForLocal(targetSec, overrideSec, tp, name)
+		return getStorageForLocal(targetSec, overrideSec, tp, name), nil
 	case string(legacyMinioStorageType):
 		LogStartupProblem(1, log.WARN, "Deprecation: storage type `%s` for `%s` is deprecated, please use `%s` instead", legacyMinioStorageType, name, S3StorageType)
 		fallthrough
 	case string(S3StorageType):
-		return getStorageForS3(targetSec, overrideSec, tp, name)
+		return getStorageForS3(targetSec, overrideSec, tp, name), nil
 	case string(AzureBlobStorageType):
-		return getStorageForAzureBlob(targetSec, overrideSec, tp, name)
+		return getStorageForAzureBlob(targetSec, overrideSec, tp, name), nil
 	default:
 		return nil, fmt.Errorf("unsupported storage type %q", targetType)
 	}
@@ -295,7 +295,7 @@ func getStorageOverrideSection(rootConfig ConfigProvider, sec ConfigSection, tar
 	return nil
 }
 
-func getStorageForLocal(targetSec, overrideSec ConfigSection, tp targetSecType, name string) (*Storage, error) {
+func getStorageForLocal(targetSec, overrideSec ConfigSection, tp targetSecType, name string) *Storage {
 	storage := Storage{
 		Type: StorageType(targetSec.Key("STORAGE_TYPE").String()),
 	}
@@ -332,14 +332,12 @@ func getStorageForLocal(targetSec, overrideSec ConfigSection, tp targetSecType, 
 
 	checkOverlappedPath("[storage."+name+"].PATH", storage.Path)
 
-	return &storage, nil
+	return &storage
 }
 
-func getStorageForS3(targetSec, overrideSec ConfigSection, tp targetSecType, name string) (*Storage, error) {
+func getStorageForS3(targetSec, overrideSec ConfigSection, tp targetSecType, name string) *Storage {
 	storage := Storage{Type: S3StorageType}
-	if err := targetSec.MapTo(&storage.S3Config); err != nil {
-		return nil, fmt.Errorf("map S3 config failed: %v", err)
-	}
+	targetSec.MapTo(&storage.S3Config)
 
 	var defaultPath string
 	if storage.S3Config.BasePath != "" {
@@ -360,15 +358,13 @@ func getStorageForS3(targetSec, overrideSec ConfigSection, tp targetSecType, nam
 	} else {
 		storage.S3Config.BasePath = defaultPath
 	}
-	return &storage, nil
+	return &storage
 }
 
-func getStorageForAzureBlob(targetSec, overrideSec ConfigSection, tp targetSecType, name string) (*Storage, error) {
+func getStorageForAzureBlob(targetSec, overrideSec ConfigSection, tp targetSecType, name string) *Storage {
 	var storage Storage
 	storage.Type = StorageType(targetSec.Key("STORAGE_TYPE").String())
-	if err := targetSec.MapTo(&storage.AzureBlobConfig); err != nil {
-		return nil, fmt.Errorf("map azure blob config failed: %v", err)
-	}
+	targetSec.MapTo(&storage.AzureBlobConfig)
 
 	var defaultPath string
 	if storage.AzureBlobConfig.BasePath != "" {
@@ -389,5 +385,5 @@ func getStorageForAzureBlob(targetSec, overrideSec ConfigSection, tp targetSecTy
 	} else {
 		storage.AzureBlobConfig.BasePath = defaultPath
 	}
-	return &storage, nil
+	return &storage
 }

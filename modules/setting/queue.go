@@ -39,21 +39,15 @@ func defaultQueueSettings() QueueSettings {
 	}
 }
 
-func GetQueueSettings(rootCfg ConfigProvider, name string) (QueueSettings, error) {
+func GetQueueSettings(rootCfg ConfigProvider, name string) QueueSettings {
 	queueSettingsDefault := defaultQueueSettings()
 	cfg := queueSettingsDefault
 	cfg.Name = name
 	if sec, err := rootCfg.GetSection("queue"); err == nil {
-		if err = sec.MapTo(&cfg); err != nil {
-			log.Error("Failed to map queue common config for %q: %v", name, err)
-			return cfg, nil
-		}
+		sec.MapTo(&cfg)
 	}
 	if sec, err := rootCfg.GetSection("queue." + name); err == nil {
-		if err = sec.MapTo(&cfg); err != nil {
-			log.Error("Failed to map queue spec config for %q: %v", name, err)
-			return cfg, nil
-		}
+		sec.MapTo(&cfg)
 		cfg.ConnStr = sec.Key("CONN_STR").String() // an empty value overrides the one of [queue]
 	}
 
@@ -81,7 +75,7 @@ func GetQueueSettings(rootCfg ConfigProvider, name string) (QueueSettings, error
 		cfg.BatchLength = queueSettingsDefault.BatchLength
 	}
 
-	return cfg, nil
+	return cfg
 }
 
 func LoadQueueSettings() {

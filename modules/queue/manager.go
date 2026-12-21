@@ -100,12 +100,7 @@ func CreateUniqueQueue[T any](ctx context.Context, name string, handler HandlerF
 }
 
 func createWorkerPoolQueue[T any](ctx context.Context, name string, cfgProvider setting.ConfigProvider, handler HandlerFuncT[T], unique bool) *WorkerPoolQueue[T] {
-	queueSetting, err := setting.GetQueueSettings(cfgProvider, name)
-	if err != nil {
-		log.Error("Failed to get queue settings for %q: %v", name, err)
-		return nil
-	}
-	w, err := NewWorkerPoolQueueWithContext(ctx, name, queueSetting, handler, unique)
+	w, err := NewWorkerPoolQueueWithContext(ctx, name, setting.GetQueueSettings(cfgProvider, name), handler, unique)
 	if err != nil {
 		log.Error("Failed to create queue %q: %v", name, err)
 		return nil

@@ -16,9 +16,9 @@ var Migrations = struct {
 	EgressMode         string
 	AllowedHostList    string
 	BlockedHostList    string
-	SkipTLSVerify      bool   `ini:"SKIP_TLS_VERIFY"`
-	SSHHostKeyChecking string `ini:"SSH_HOST_KEY_CHECKING" enum:"accept-new,yes,no"`
-	SSHCommand         string `ini:"SSH_COMMAND"`
+	SkipTLSVerify      bool
+	SSHHostKeyChecking string `enum:"accept-new,yes,no"`
+	SSHCommand         string
 }{
 	MaxAttempts:        3,
 	RetryBackoff:       3,

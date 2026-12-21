@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/util"
 )
@@ -57,11 +58,11 @@ func parseConfigDuration(s string) (time.Duration, error) {
 //   - enum: comma separated list of the valid values
 //   - type:"bytes": the number is a size like "10 MiB"
 //   - zero:"allowed": durations which are not positive are valid, otherwise they are replaced by the default value
-func (s *iniConfigSection) MapTo(v any) error {
-	return s.mapToStruct(reflect.ValueOf(v).Elem(), true)
+func (s *iniConfigSection) MapTo(v any) {
+	s.mapToStruct(reflect.ValueOf(v).Elem(), true)
 }
 
-func (s *iniConfigSection) mapToStruct(val reflect.Value, exists bool) error {
+func (s *iniConfigSection) mapToStruct(val reflect.Value, exists bool) {
 	type option struct {
 		key   *iniConfigKey
 		field reflect.Value
@@ -74,22 +75,18 @@ func (s *iniConfigSection) mapToStruct(val reflect.Value, exists bool) error {
 			continue
 		}
 		if tpField.Anonymous && field.Kind() == reflect.Struct && tpField.Tag.Get("ini") == "" {
-			if err := s.mapToStruct(field, exists); err != nil {
-				return err
-			}
+			s.mapToStruct(field, exists)
 			continue
 		}
 		if field.Kind() == reflect.Struct {
 			// the options of a missing section aren't inherited from its parent section
 			sub := &iniConfigSection{cfg: s.cfg, name: name}
-			if err := sub.mapToStruct(field, s.cfg.ini.Section(name) != nil); err != nil {
-				return err
-			}
+			sub.mapToStruct(field, s.cfg.ini.Section(name) != nil)
 			continue
 		}
 		key := &iniConfigKey{sec: s, name: name}
 		if _, err := decodeConfigValue(field.Type(), "", nil, ""); errors.Is(err, errUnsupportedType) {
-			return fmt.Errorf("[%s].%s: %w %s", s.name, name, err, field.Type())
+			panic(fmt.Sprintf("[%s].%s: %v %s", s.name, name, err, field.Type())) // a mistake in the code, not in app.ini
 		}
 		def, hasDefault := formatConfigValue(field)
 		s.cfg.registerOption(s.name, name, def, hasDefault)
@@ -99,7 +96,7 @@ func (s *iniConfigSection) mapToStruct(val reflect.Value, exists bool) error {
 		options = append(options, option{key, field, tpField.Tag})
 	}
 	if !exists {
-		return nil
+		return
 	}
 	for _, opt := range options {
 		if opt.key.String() == "" {
@@ -120,7 +117,6 @@ func (s *iniConfigSection) mapToStruct(val reflect.Value, exists bool) error {
 		}
 		opt.field.Set(v)
 	}
-	return nil
 }
 
 var errUnsupportedType = errors.New("unsupported type")
@@ -160,6 +156,14 @@ func decodeConfigValue(tp reflect.Type, str string, items []string, tag reflect.
 			return val, errors.New("is not a positive duration")
 		}
 		val.SetInt(int64(d))
+		return val, nil
+	}
+	if tp == reflect.TypeFor[log.Level]() {
+		level, ok := log.ParseLevel(str)
+		if !ok {
+			return val, errors.New("is not a valid log level")
+		}
+		val.Set(reflect.ValueOf(level))
 		return val, nil
 	}
 	switch tp.Kind() {

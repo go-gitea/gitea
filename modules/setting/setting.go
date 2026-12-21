@@ -229,10 +229,10 @@ func LoadSettings() {
 // Like at startup, a fatal problem exits the process.
 func ValidateSettings() {
 	LoadCommonSettings()
-	prepareLoggerConfig(CfgProvider)
+	validateLogSettings(CfgProvider)
 	loadSettings()
 	for _, sec := range CfgProvider.Section("queue").ChildSections() {
-		_, _ = GetQueueSettings(CfgProvider, strings.TrimPrefix(sec.Name(), "queue."))
+		_ = GetQueueSettings(CfgProvider, strings.TrimPrefix(sec.Name(), "queue."))
 	}
 }
 

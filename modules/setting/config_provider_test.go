@@ -120,7 +120,7 @@ func TestMapToDuration(t *testing.T) {
 	opts := struct {
 		Neg, Zero, Hour, Missing time.Duration `zero:"allowed"`
 	}{1, 2, 3, 4}
-	assert.NoError(t, cfg.Section("").MapTo(&opts))
+	cfg.Section("").MapTo(&opts)
 	assert.Equal(t, []time.Duration{-time.Second, 0, time.Hour, 4}, []time.Duration{opts.Neg, opts.Zero, opts.Hour, opts.Missing})
 }
 
@@ -134,7 +134,7 @@ func TestMapToBytes(t *testing.T) {
 		opts := struct {
 			Value int64 `type:"bytes"`
 		}{-1}
-		assert.NoError(t, sec.MapTo(&opts))
+		sec.MapTo(&opts)
 		return opts.Value
 	}
 
@@ -177,7 +177,7 @@ func TestInvalidValues(t *testing.T) {
 			Dur   time.Duration
 			Float float64
 		}{Dur: time.Minute}
-		assert.NoError(t, sec.MapTo(&mapped))
+		sec.MapTo(&mapped)
 		assert.Equal(t, time.Minute, mapped.Dur)
 	}
 	assert.False(t, ConfigSectionKeyBool(cfg.Section("a"), "YES"))

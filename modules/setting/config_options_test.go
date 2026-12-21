@@ -32,7 +32,7 @@ func TestExampleConfig(t *testing.T) {
 		CfgProvider, err = NewConfigProviderFromData(content)
 		require.NoError(t, err)
 		require.NoError(t, loadCommonSettingsFrom(CfgProvider))
-		prepareLoggerConfig(CfgProvider)
+		validateLogSettings(CfgProvider)
 		loadSettings()
 		p, ok := CfgProvider.(*iniConfigProvider)
 		require.True(t, ok)
@@ -101,8 +101,7 @@ sche_dule = x
 	p, ok := cfg.(*iniConfigProvider)
 	require.True(t, ok)
 	p.reportUnknownOptions()
-	_, err = getCronSettings(cfg, "task", &struct{ Schedule string }{})
-	require.NoError(t, err)
+	getCronSettings(cfg, "task", &struct{ Schedule string }{})
 
 	var messages []string
 	for _, problem := range StartupProblems {

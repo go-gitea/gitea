@@ -36,18 +36,18 @@ type sshSettings struct {
 	AuthorizedPrincipalsBackup            bool               `ini:"SSH_AUTHORIZED_PRINCIPALS_BACKUP"`
 	AuthorizedKeysCommandTemplate         string             `ini:"SSH_AUTHORIZED_KEYS_COMMAND_TEMPLATE"`
 	AuthorizedKeysCommandTemplateTemplate *template.Template `ini:"-"`
-	MinimumKeySizeCheck                   bool               `ini:"MINIMUM_KEY_SIZE_CHECK"`
-	MinimumKeySizes                       map[string]int     `ini:"-"`
-	CreateAuthorizedKeysFile              bool               `ini:"SSH_CREATE_AUTHORIZED_KEYS_FILE"`
-	CreateAuthorizedPrincipalsFile        bool               `ini:"SSH_CREATE_AUTHORIZED_PRINCIPALS_FILE"`
-	ExposeAnonymous                       bool               `ini:"SSH_EXPOSE_ANONYMOUS"`
-	AuthorizedPrincipalsAllow             []string           `ini:"SSH_AUTHORIZED_PRINCIPALS_ALLOW"`
-	AuthorizedPrincipalsEnabled           bool               `ini:"-"`
-	TrustedUserCAKeys                     []string           `ini:"SSH_TRUSTED_USER_CA_KEYS"`
-	TrustedUserCAKeysFile                 string             `ini:"SSH_TRUSTED_USER_CA_KEYS_FILENAME"`
-	TrustedUserCAKeysParsed               []gossh.PublicKey  `ini:"-"`
-	PerWriteTimeout                       time.Duration      `ini:"SSH_PER_WRITE_TIMEOUT" zero:"allowed"`
-	PerWritePerKbTimeout                  time.Duration      `ini:"SSH_PER_WRITE_PER_KB_TIMEOUT" zero:"allowed"`
+	MinimumKeySizeCheck                   bool
+	MinimumKeySizes                       map[string]int    `ini:"-"`
+	CreateAuthorizedKeysFile              bool              `ini:"SSH_CREATE_AUTHORIZED_KEYS_FILE"`
+	CreateAuthorizedPrincipalsFile        bool              `ini:"SSH_CREATE_AUTHORIZED_PRINCIPALS_FILE"`
+	ExposeAnonymous                       bool              `ini:"SSH_EXPOSE_ANONYMOUS"`
+	AuthorizedPrincipalsAllow             []string          `ini:"SSH_AUTHORIZED_PRINCIPALS_ALLOW"`
+	AuthorizedPrincipalsEnabled           bool              `ini:"-"`
+	TrustedUserCAKeys                     []string          `ini:"SSH_TRUSTED_USER_CA_KEYS"`
+	TrustedUserCAKeysFile                 string            `ini:"SSH_TRUSTED_USER_CA_KEYS_FILENAME"`
+	TrustedUserCAKeysParsed               []gossh.PublicKey `ini:"-"`
+	PerWriteTimeout                       time.Duration     `ini:"SSH_PER_WRITE_TIMEOUT" zero:"allowed"`
+	PerWritePerKbTimeout                  time.Duration     `ini:"SSH_PER_WRITE_PER_KB_TIMEOUT" zero:"allowed"`
 }
 
 var SSH = defaultSSHSettings()

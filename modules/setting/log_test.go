@@ -4,11 +4,14 @@
 package setting
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -153,21 +156,41 @@ ACCESS = file
 	require.JSONEq(t, writerDump, toJSON(dump))
 }
 
-func TestLogConfigLegacyModeDisable(t *testing.T) {
-	manager, managerClose := initLoggersByConfig(t, `
-[log]
-ROUTER = file
-ACCESS = file
-DISABLE_ROUTER_LOG = true
-ENABLE_ACCESS_LOG = false
-`)
-	defer managerClose()
+func TestLogConfigLoggerModes(t *testing.T) {
+	for _, tt := range []struct {
+		config                       string
+		access, router, xorm, normal []string // names of the writers
+	}{
+		{"", nil, []string{"console"}, []string{"console"}, []string{"console"}},
+		{"ENABLE_ACCESS_LOG = true\nDISABLE_ROUTER_LOG = false\nENABLE_XORM_LOG = true", nil, []string{"console"}, []string{"console"}, []string{"console"}},
+		{"ENABLE_ACCESS_LOG = false\nDISABLE_ROUTER_LOG = true\nENABLE_XORM_LOG = false", nil, nil, nil, []string{"console"}},
+		{"ACCESS = console\nROUTER = console\nXORM = console\nENABLE_ACCESS_LOG = false\nDISABLE_ROUTER_LOG = true\nENABLE_XORM_LOG = false", nil, nil, nil, []string{"console"}},
+		{"ACCESS = console\nROUTER =\nXORM = c1\n[log.c1]\nMODE = console", []string{"console.access"}, []string{"console"}, []string{"c1"}, []string{"console"}},
+		// the new option has precedence over the old mode unless it is empty, but not over the old switch
+		{"ACCESS = c1\nlogger.access.MODE = console\nROUTER = c1\nlogger.router.MODE =\nENABLE_XORM_LOG = false\nlogger.xorm.MODE = console\n[log.c1]\nMODE = console", []string{"console.access"}, []string{"c1"}, nil, []string{"console"}},
+		{"logger.access.MODE = ,\nlogger.router.MODE =\nlogger.xorm.MODE = ,\nlogger.default.MODE =", []string{"console.access"}, nil, []string{"console"}, nil},
+	} {
+		manager, managerClose := initLoggersByConfig(t, "[log]\n"+tt.config)
+		for name, expected := range map[string][]string{"access": tt.access, "router": tt.router, "xorm": tt.xorm, log.DEFAULT: tt.normal} {
+			assert.ElementsMatch(t, expected, slices.Collect(maps.Keys(manager.GetLogger(name).DumpWriters())), "logger %s with %s", name, tt.config)
+		}
+		managerClose()
+	}
+}
 
-	dump := manager.GetLogger("access").DumpWriters()
-	require.JSONEq(t, "{}", toJSON(dump))
+func TestValidateLogSettings(t *testing.T) {
+	defer test.MockVariableValue(&StartupProblems, nil)()
+	defer test.MockVariableValue(&Log)()
 
-	dump = manager.GetLogger("router").DumpWriters()
-	require.JSONEq(t, "{}", toJSON(dump))
+	cfg, err := NewConfigProviderFromData("[log]\nLEVEL = Warning\nSTACKTRACE_LEVEL = eror\n[log.file]\nLEVEL = wran\n[log.unused]\nLEVEL = Trace\nLOG_ROTATE = x\n")
+	require.NoError(t, err)
+	validateLogSettings(cfg)
+	assert.Equal(t, log.WARN, Log.Level)
+	assert.Equal(t, []StartupProblem{
+		{log.ERROR, "Invalid config option `[log].STACKTRACE_LEVEL`: \"eror\" is not a valid log level, using \"none\" instead"},
+		{log.ERROR, "Invalid config option `[log.file].LEVEL`: \"wran\" is not a valid log level, using \"warn\" instead"},
+		{log.ERROR, "Invalid config option `[log.unused].LOG_ROTATE`: \"x\" is not a valid bool, using \"true\" instead"},
+	}, StartupProblems)
 }
 
 func TestLogConfigNewConfig(t *testing.T) {

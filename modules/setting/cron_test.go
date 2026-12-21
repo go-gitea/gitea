@@ -27,7 +27,6 @@ func TestGetCronSettings(t *testing.T) {
 	cfg, err := NewConfigProviderFromData("[cron.test]\nENABLED = true\nOLDER_THAN = 365\n")
 	assert.NoError(t, err)
 	config := &Config{OlderThan: OlderThan{Base{Schedule: "@midnight"}, time.Hour}, NumberToKeep: 10}
-	_, err = getCronSettings(cfg, "test", config)
-	assert.NoError(t, err)
+	getCronSettings(cfg, "test", config)
 	assert.Equal(t, &Config{OlderThan: OlderThan{Base{true, "@midnight"}, 365 * time.Second}, NumberToKeep: 10}, config)
 }

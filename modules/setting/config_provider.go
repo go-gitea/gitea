@@ -35,7 +35,7 @@ type ConfigKey interface {
 
 type ConfigSection interface {
 	Name() string
-	MapTo(any) error
+	MapTo(any)
 	HasKey(key string) bool
 	NewKey(name, value string) (ConfigKey, error)
 	Key(key string) ConfigKey
@@ -406,9 +406,7 @@ func (p *iniConfigProvider) checkCutOffValues() {
 }
 
 func mustMapSetting(rootCfg ConfigProvider, sectionName string, setting any) {
-	if err := rootCfg.Section(sectionName).MapTo(setting); err != nil {
-		log.Fatal("Failed to map %s settings: %v", sectionName, err)
-	}
+	rootCfg.Section(sectionName).MapTo(setting)
 }
 
 type StartupProblem struct {

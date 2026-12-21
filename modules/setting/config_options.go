@@ -37,9 +37,7 @@ func declareOptions(sec ConfigSection, keys ...string) {
 // declareOptionsOf declares the options of a struct which could be passed to ConfigSection.MapTo
 func declareOptionsOf(sec ConfigSection, setting any) {
 	if s, ok := sec.(*iniConfigSection); ok {
-		if err := s.mapToStruct(reflect.ValueOf(setting).Elem(), false); err != nil {
-			log.Fatal("Failed to declare %s settings: %v", sec.Name(), err)
-		}
+		s.mapToStruct(reflect.ValueOf(setting).Elem(), false)
 	}
 }
 

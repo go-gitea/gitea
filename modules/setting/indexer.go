@@ -14,19 +14,19 @@ import (
 
 // Indexer settings
 var Indexer = struct {
-	IssueType        string        `ini:"ISSUE_INDEXER_TYPE"`
-	IssuePath        string        `ini:"ISSUE_INDEXER_PATH"`
-	IssueConnStr     string        `ini:"ISSUE_INDEXER_CONN_STR"`
-	IssueConnAuth    string        `ini:"-"`
-	IssueIndexerName string        `ini:"ISSUE_INDEXER_NAME"`
+	IssueType        string `ini:"ISSUE_INDEXER_TYPE"`
+	IssuePath        string `ini:"ISSUE_INDEXER_PATH"`
+	IssueConnStr     string `ini:"ISSUE_INDEXER_CONN_STR"`
+	IssueConnAuth    string `ini:"-"`
+	IssueIndexerName string
 	StartupTimeout   time.Duration `zero:"allowed"`
 
 	RepoIndexerEnabled   bool
 	RepoIndexerRepoTypes []string
-	RepoType             string         `ini:"REPO_INDEXER_TYPE"`
-	RepoPath             string         `ini:"REPO_INDEXER_PATH"`
-	RepoConnStr          string         `ini:"REPO_INDEXER_CONN_STR"`
-	RepoIndexerName      string         `ini:"REPO_INDEXER_NAME"`
+	RepoType             string `ini:"REPO_INDEXER_TYPE"`
+	RepoPath             string `ini:"REPO_INDEXER_PATH"`
+	RepoConnStr          string `ini:"REPO_INDEXER_CONN_STR"`
+	RepoIndexerName      string
 	MaxIndexerFileSize   int64          `ini:"MAX_FILE_SIZE"`
 	IncludePatterns      []*GlobMatcher `ini:"-"`
 	ExcludePatterns      []*GlobMatcher `ini:"-"`

@@ -261,9 +261,7 @@ func newMarkupRenderer(name string, sec ConfigSection) {
 		RenderContentMode:    RenderContentModeSanitized,
 		RenderContentSandbox: MarkupRenderDefaultSandbox,
 	}
-	if err := sec.MapTo(&opts); err != nil {
-		log.Fatal("Failed to map [%s] settings: %v", sec.Name(), err)
-	}
+	sec.MapTo(&opts)
 	if !opts.Enabled {
 		return
 	}

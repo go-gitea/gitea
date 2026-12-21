@@ -105,10 +105,7 @@ var defaultActions = Actions
 func loadActionsFrom(rootCfg ConfigProvider) error {
 	Actions = defaultActions
 	sec := rootCfg.Section("actions")
-	err := sec.MapTo(&Actions)
-	if err != nil {
-		return fmt.Errorf("failed to map Actions settings: %v", err)
-	}
+	sec.MapTo(&Actions)
 	if !Actions.Enabled {
 		Repository.DisabledRepoUnits = append(Repository.DisabledRepoUnits, "repo.actions")
 	}
@@ -127,6 +124,7 @@ func loadActionsFrom(rootCfg ConfigProvider) error {
 	}
 
 	// don't support to read configuration from [actions]
+	var err error
 	Actions.LogStorage, err = getStorage(rootCfg, "actions_log", "", nil)
 	if err != nil {
 		return err

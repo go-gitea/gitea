@@ -13,11 +13,11 @@ import (
 var Webhook = struct {
 	QueueLength     int
 	DeliverTimeout  int
-	SkipTLSVerify   bool `ini:"SKIP_TLS_VERIFY"`
+	SkipTLSVerify   bool
 	AllowedHostList string
 	Types           []string `ini:"-"`
 	PagingNum       int
-	ProxyURL        string   `ini:"PROXY_URL"`
+	ProxyURL        string
 	ProxyURLFixed   *url.URL `ini:"-"`
 	ProxyHosts      []string
 }{

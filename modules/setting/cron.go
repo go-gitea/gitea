@@ -4,15 +4,12 @@
 package setting
 
 // GetCronSettings maps the cron subsection to the provided config
-func GetCronSettings(name string, config any) (any, error) {
-	return getCronSettings(CfgProvider, name, config)
+func GetCronSettings(name string, config any) {
+	getCronSettings(CfgProvider, name, config)
 }
 
-func getCronSettings(rootCfg ConfigProvider, name string, config any) (any, error) {
+func getCronSettings(rootCfg ConfigProvider, name string, config any) {
 	sec := rootCfg.Section("cron." + name)
-	if err := sec.MapTo(config); err != nil {
-		return config, err
-	}
+	sec.MapTo(config)
 	reportUnknownKeys(sec)
-	return config, nil
 }

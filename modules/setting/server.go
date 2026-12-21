@@ -120,16 +120,16 @@ var (
 
 type serverOptions struct {
 	Protocol           string
-	HTTPAddr           string `ini:"HTTP_ADDR"`
-	HTTPPort           string `ini:"HTTP_PORT"`
+	HTTPAddr           string
+	HTTPPort           string
 	RootURL            string `ini:"ROOT_URL"`
-	PublicURLDetection string `ini:"PUBLIC_URL_DETECTION"`
-	UseSubURLPath      bool   `ini:"USE_SUB_URL_PATH"`
-	StaticURLPrefix    string `ini:"STATIC_URL_PREFIX"`
+	PublicURLDetection string
+	UseSubURLPath      bool
+	StaticURLPrefix    string
 	LocalRootURL       string `ini:"LOCAL_ROOT_URL"`
 
 	UseProxyProtocol           bool
-	ProxyProtocolTLSBridging   bool          `ini:"PROXY_PROTOCOL_TLS_BRIDGING"`
+	ProxyProtocolTLSBridging   bool
 	ProxyProtocolHeaderTimeout time.Duration `zero:"allowed"`
 	ProxyProtocolAcceptUnknown bool
 	LocalUseProxyProtocol      optional.Option[bool]
@@ -140,17 +140,17 @@ type serverOptions struct {
 
 	CertFile            string
 	KeyFile             string
-	SSLMinVersion       string   `ini:"SSL_MIN_VERSION"`
-	SSLMaxVersion       string   `ini:"SSL_MAX_VERSION"`
-	SSLCurvePreferences []string `ini:"SSL_CURVE_PREFERENCES"`
-	SSLCipherSuites     []string `ini:"SSL_CIPHER_SUITES"`
+	SSLMinVersion       string
+	SSLMaxVersion       string
+	SSLCurvePreferences []string
+	SSLCipherSuites     []string
 
 	EnableAcme    bool
-	AcmeURL       string `ini:"ACME_URL"`
+	AcmeURL       string
 	AcmeProfile   string
 	AcmeEABKID    string `ini:"ACME_EAB_KID"`
-	AcmeCARoot    string `ini:"ACME_CA_ROOT"`
-	AcmeAcceptTOS bool   `ini:"ACME_ACCEPTTOS"`
+	AcmeCARoot    string
+	AcmeAcceptTOS bool `ini:"ACME_ACCEPTTOS"`
 	AcmeDirectory string
 	AcmeEmail     string
 

@@ -13,32 +13,32 @@ type packagesSettings struct {
 	LimitTotalOwnerCount int64
 	LimitTotalOwnerSize  int64 `type:"bytes"`
 
-	LimitSizeAlpine          int64 `ini:"LIMIT_SIZE_ALPINE" type:"bytes"`
-	LimitSizeArch            int64 `ini:"LIMIT_SIZE_ARCH" type:"bytes"`
-	LimitSizeCargo           int64 `ini:"LIMIT_SIZE_CARGO" type:"bytes"`
-	LimitSizeChef            int64 `ini:"LIMIT_SIZE_CHEF" type:"bytes"`
-	LimitSizeComposer        int64 `ini:"LIMIT_SIZE_COMPOSER" type:"bytes"`
-	LimitSizeConan           int64 `ini:"LIMIT_SIZE_CONAN" type:"bytes"`
-	LimitSizeConda           int64 `ini:"LIMIT_SIZE_CONDA" type:"bytes"`
-	LimitSizeContainer       int64 `ini:"LIMIT_SIZE_CONTAINER" type:"bytes"`
-	LimitSizeCran            int64 `ini:"LIMIT_SIZE_CRAN" type:"bytes"`
-	LimitSizeDebian          int64 `ini:"LIMIT_SIZE_DEBIAN" type:"bytes"`
-	LimitSizeGeneric         int64 `ini:"LIMIT_SIZE_GENERIC" type:"bytes"`
-	LimitSizeGo              int64 `ini:"LIMIT_SIZE_GO" type:"bytes"`
-	LimitSizeHelm            int64 `ini:"LIMIT_SIZE_HELM" type:"bytes"`
-	LimitSizeMaven           int64 `ini:"LIMIT_SIZE_MAVEN" type:"bytes"`
-	LimitSizeNpm             int64 `ini:"LIMIT_SIZE_NPM" type:"bytes"`
+	LimitSizeAlpine          int64 `type:"bytes"`
+	LimitSizeArch            int64 `type:"bytes"`
+	LimitSizeCargo           int64 `type:"bytes"`
+	LimitSizeChef            int64 `type:"bytes"`
+	LimitSizeComposer        int64 `type:"bytes"`
+	LimitSizeConan           int64 `type:"bytes"`
+	LimitSizeConda           int64 `type:"bytes"`
+	LimitSizeContainer       int64 `type:"bytes"`
+	LimitSizeCran            int64 `type:"bytes"`
+	LimitSizeDebian          int64 `type:"bytes"`
+	LimitSizeGeneric         int64 `type:"bytes"`
+	LimitSizeGo              int64 `type:"bytes"`
+	LimitSizeHelm            int64 `type:"bytes"`
+	LimitSizeMaven           int64 `type:"bytes"`
+	LimitSizeNpm             int64 `type:"bytes"`
 	LimitSizeNuGet           int64 `ini:"LIMIT_SIZE_NUGET" type:"bytes"`
-	LimitSizePub             int64 `ini:"LIMIT_SIZE_PUB" type:"bytes"`
+	LimitSizePub             int64 `type:"bytes"`
 	LimitSizePyPI            int64 `ini:"LIMIT_SIZE_PYPI" type:"bytes"`
-	LimitSizeRpm             int64 `ini:"LIMIT_SIZE_RPM" type:"bytes"`
+	LimitSizeRpm             int64 `type:"bytes"`
 	LimitSizeRubyGems        int64 `ini:"LIMIT_SIZE_RUBYGEMS" type:"bytes"`
-	LimitSizeSwift           int64 `ini:"LIMIT_SIZE_SWIFT" type:"bytes"`
-	LimitSizeTerraformModule int64 `ini:"LIMIT_SIZE_TERRAFORM_MODULE" type:"bytes"`
-	LimitSizeTerraformState  int64 `ini:"LIMIT_SIZE_TERRAFORM_STATE" type:"bytes"`
-	LimitSizeVagrant         int64 `ini:"LIMIT_SIZE_VAGRANT" type:"bytes"`
+	LimitSizeSwift           int64 `type:"bytes"`
+	LimitSizeTerraformModule int64 `type:"bytes"`
+	LimitSizeTerraformState  int64 `type:"bytes"`
+	LimitSizeVagrant         int64 `type:"bytes"`
 
-	DefaultRPMSignEnabled     bool `ini:"DEFAULT_RPM_SIGN_ENABLED"`
+	DefaultRPMSignEnabled     bool
 	RetainMavenSnapshotBuilds int
 }
 

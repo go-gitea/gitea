@@ -169,11 +169,7 @@ func GetTask(name string) *Task {
 func RegisterTask[T Config](name string, config T, fun func(context.Context, *user_model.User, T) error) error {
 	log.Debug("Registering task: %s", name)
 
-	_, err := setting.GetCronSettings(name, config)
-	if err != nil {
-		log.Error("Unable to register cron task with name: %s Error: %v", name, err)
-		return err
-	}
+	setting.GetCronSettings(name, config)
 
 	task := &Task{
 		Name:   name,

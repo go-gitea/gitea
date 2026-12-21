@@ -58,14 +58,14 @@ type serviceSettings struct {
 	CaptchaType                         string
 	RecaptchaSecret                     string
 	RecaptchaSitekey                    string
-	RecaptchaURL                        string `ini:"RECAPTCHA_URL"`
+	RecaptchaURL                        string
 	CfTurnstileSecret                   string
 	CfTurnstileSitekey                  string
 	HcaptchaSecret                      string
 	HcaptchaSitekey                     string
 	McaptchaSecret                      string
 	McaptchaSitekey                     string
-	McaptchaURL                         string `ini:"MCAPTCHA_URL"`
+	McaptchaURL                         string
 
 	DefaultKeepEmailPrivate                 bool
 	ForceUserActivityVisibility             string `enum:"public,private"`
@@ -77,13 +77,13 @@ type serviceSettings struct {
 	AllowCrossRepositoryDependencies        bool
 	DefaultAllowOnlyContributorsToTrackTime bool
 	NoReplyAddress                          string
-	UserLocationMapURL                      string `ini:"USER_LOCATION_MAP_URL"`
+	UserLocationMapURL                      string
 	EnableUserHeatmap                       bool
 	AutoWatchNewRepos                       bool
 	AutoWatchOnChanges                      bool
 	DefaultOrgMemberVisible                 bool
 	UserDeleteWithCommentsMaxTime           time.Duration `zero:"allowed"`
-	ValidSiteURLSchemes                     []string      `ini:"VALID_SITE_URL_SCHEMES"`
+	ValidSiteURLSchemes                     []string
 
 	// Explore page settings
 	Explore struct {

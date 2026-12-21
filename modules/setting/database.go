@@ -27,13 +27,13 @@ type databaseSettings struct {
 	User    string
 	Passwd  string
 	Schema  string
-	SSLMode string `ini:"SSL_MODE"`
+	SSLMode string
 	Path    string
 
 	SQLiteBusyTimeout int    `ini:"SQLITE_TIMEOUT"`
 	SQLiteJournalMode string `ini:"SQLITE_JOURNAL_MODE"`
 
-	LogSQL             bool `ini:"LOG_SQL"`
+	LogSQL             bool
 	CharsetCollation   string
 	DBConnectRetries   int           `ini:"DB_RETRIES"`
 	DBConnectBackoff   time.Duration `ini:"DB_RETRY_BACKOFF" zero:"allowed"`

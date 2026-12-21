@@ -39,8 +39,8 @@ func TestPullRequest_AddToTaskQueue(t *testing.T) {
 		return nil
 	}
 
-	cfg, err := setting.GetQueueSettings(setting.CfgProvider, "pr_patch_checker")
-	assert.NoError(t, err)
+	cfg := setting.GetQueueSettings(setting.CfgProvider, "pr_patch_checker")
+	var err error
 	prPatchCheckerQueue, err = queue.NewWorkerPoolQueueWithContext(t.Context(), "pr_patch_checker", cfg, testHandler, true)
 	assert.NoError(t, err)
 

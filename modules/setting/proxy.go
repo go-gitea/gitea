@@ -11,8 +11,8 @@ import (
 
 // Proxy settings
 var Proxy = struct {
-	Enabled       bool     `ini:"PROXY_ENABLED"`
-	ProxyURL      string   `ini:"PROXY_URL"`
+	Enabled       bool `ini:"PROXY_ENABLED"`
+	ProxyURL      string
 	ProxyURLFixed *url.URL `ini:"-"`
 	ProxyHosts    []string
 }{

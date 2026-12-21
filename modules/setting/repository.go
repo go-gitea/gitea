@@ -41,10 +41,10 @@ var (
 		UserMaxCreationLimit                    int
 		OrgMaxCreationLimit                     int
 		PreferredLicenses                       []string
-		DisableHTTPGit                          bool `ini:"DISABLE_HTTP_GIT"`
+		DisableHTTPGit                          bool
 		AccessControlAllowOrigin                string
-		UseCompatSSHURI                         bool   `ini:"USE_COMPAT_SSH_URI"`
-		GoGetCloneURLProtocol                   string `ini:"GO_GET_CLONE_URL_PROTOCOL"`
+		UseCompatSSHURI                         bool `ini:"USE_COMPAT_SSH_URI"`
+		GoGetCloneURLProtocol                   string
 		DefaultCloseIssuesViaCommitsInAnyBranch bool
 		EnablePushCreateUser                    bool
 		EnablePushCreateOrg                     bool
