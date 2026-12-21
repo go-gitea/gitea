@@ -6,6 +6,8 @@ package queue
 import (
 	"context"
 	"time"
+
+	"gitea.dev/modules/log"
 )
 
 var pushBlockTime = 5 * time.Second
@@ -19,26 +21,22 @@ type baseQueue interface {
 	RemoveAll(ctx context.Context) error
 }
 
-func popItemByChan(ctx context.Context, popItemFn func(ctx context.Context) ([]byte, error)) (chanItem chan []byte, chanErr chan error) {
-	chanItem = make(chan []byte)
-	chanErr = make(chan error)
+func popItemByChan(ctx context.Context, queueName string, popItemFn func(ctx context.Context) ([]byte, error)) chan []byte {
+	chanItem := make(chan []byte)
 	go func() {
+		defer close(chanItem)
 		for {
 			it, err := popItemFn(ctx)
-			if err != nil {
-				close(chanItem)
-				chanErr <- err
-				return
+			if err != nil && ctx.Err() == nil {
+				log.Error("Failed to pop item from queue %q, it stops running: %v", queueName, err)
 			}
-			if it == nil {
-				close(chanItem)
-				close(chanErr)
+			if err != nil || it == nil {
 				return
 			}
 			chanItem <- it
 		}
 	}()
-	return chanItem, chanErr
+	return chanItem
 }
 
 type baseQueueNotifiableInterface interface {
