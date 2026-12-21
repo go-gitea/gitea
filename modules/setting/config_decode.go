@@ -63,7 +63,8 @@ func configKeyName(fieldName string) string {
 }
 
 // MapTo sets the fields of a struct to the values of the section. Fields without a valid value keep their current value,
-// which is the default value of the option. These field tags are supported:
+// which is the default value of the option. The fields of embedded
+// structs belong to the same section. These field tags are supported:
 //   - ini: name of the option, or name of the section if the field is a struct, "-" skips the field
 //   - delim: separator of a list, "," by default
 //   - enum: comma separated list of the valid values
@@ -82,7 +83,13 @@ func (s *iniConfigSection) mapToStruct(val reflect.Value, exists bool) error {
 	var options []option
 	for tpField, field := range val.Fields() {
 		name := util.IfZero(tpField.Tag.Get("ini"), configKeyName(tpField.Name))
-		if name == "-" || !field.CanSet() || tpField.Anonymous && tpField.Tag.Get("ini") == "" {
+		if name == "-" || !field.CanSet() {
+			continue
+		}
+		if tpField.Anonymous && field.Kind() == reflect.Struct && tpField.Tag.Get("ini") == "" {
+			if err := s.mapToStruct(field, exists); err != nil {
+				return err
+			}
 			continue
 		}
 		if field.Kind() == reflect.Struct {

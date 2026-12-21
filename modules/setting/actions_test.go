@@ -4,7 +4,6 @@
 package setting
 
 import (
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -13,60 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func Test_getStorageInheritNameSectionTypeForActions(t *testing.T) {
-	for _, tc := range []struct {
-		iniStr, logType, artifactType string
-	}{
-		{`
-	[storage]
-	STORAGE_TYPE = s3
-	`, "s3", "s3"},
-		{`
-[storage.actions_log]
-STORAGE_TYPE = s3
-`, "s3", "local"},
-		{`
-[storage.actions_log]
-STORAGE_TYPE = my_storage
-
-[storage.my_storage]
-STORAGE_TYPE = s3
-`, "s3", "local"},
-		{`
-[storage.actions_artifacts]
-STORAGE_TYPE = my_storage
-
-[storage.my_storage]
-STORAGE_TYPE = s3
-`, "local", "s3"},
-		{`
-[storage.actions_artifacts]
-STORAGE_TYPE = my_storage
-
-[storage.my_storage]
-STORAGE_TYPE = s3
-`, "local", "s3"},
-		{``, "local", "local"},
-	} {
-		cfg, err := NewConfigProviderFromData(tc.iniStr)
-		assert.NoError(t, err)
-		assert.NoError(t, loadActionsFrom(cfg))
-
-		assert.EqualValues(t, tc.logType, Actions.LogStorage.Type)
-		if tc.logType == "s3" {
-			assert.Equal(t, "actions_log/", Actions.LogStorage.S3Config.BasePath)
-		} else {
-			assert.Equal(t, "actions_log", filepath.Base(Actions.LogStorage.Path))
-		}
-		assert.EqualValues(t, tc.artifactType, Actions.ArtifactStorage.Type)
-		if tc.artifactType == "s3" {
-			assert.Equal(t, "actions_artifacts/", Actions.ArtifactStorage.S3Config.BasePath)
-		} else {
-			assert.Equal(t, "actions_artifacts", filepath.Base(Actions.ArtifactStorage.Path))
-		}
-	}
-}
 
 func Test_WorkflowDirs(t *testing.T) {
 	oldActions := Actions

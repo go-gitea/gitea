@@ -12,493 +12,167 @@ import (
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func Test_getStorageMultipleName(t *testing.T) {
-	iniStr := `
-[lfs]
-S3_BUCKET = gitea-lfs
-
-[attachment]
-S3_BUCKET = gitea-attachment
-
-[storage]
-STORAGE_TYPE = s3
-S3_BUCKET = gitea-storage
-`
-	cfg, err := NewConfigProviderFromData(iniStr)
-	assert.NoError(t, err)
-
-	assert.NoError(t, loadAttachmentFrom(cfg))
-	assert.Equal(t, "gitea-attachment", Attachment.Storage.S3Config.Bucket)
-	assert.Equal(t, "attachments/", Attachment.Storage.S3Config.BasePath)
-
-	assert.NoError(t, loadLFSFrom(cfg))
-	assert.Equal(t, "gitea-lfs", LFS.Storage.S3Config.Bucket)
-	assert.Equal(t, "lfs/", LFS.Storage.S3Config.BasePath)
-
-	assert.NoError(t, loadAvatarsFrom(cfg))
-	assert.Equal(t, "gitea-storage", Avatar.Storage.S3Config.Bucket)
-	assert.Equal(t, "avatars/", Avatar.Storage.S3Config.BasePath)
-}
-
-func Test_getStorageUseOtherNameAsType(t *testing.T) {
-	iniStr := `
-[attachment]
-STORAGE_TYPE = lfs
-
-[storage.lfs]
-STORAGE_TYPE = s3
-S3_BUCKET = gitea-storage
-`
-	cfg, err := NewConfigProviderFromData(iniStr)
-	assert.NoError(t, err)
-
-	assert.NoError(t, loadAttachmentFrom(cfg))
-	assert.Equal(t, "gitea-storage", Attachment.Storage.S3Config.Bucket)
-	assert.Equal(t, "attachments/", Attachment.Storage.S3Config.BasePath)
-
-	assert.NoError(t, loadLFSFrom(cfg))
-	assert.Equal(t, "gitea-storage", LFS.Storage.S3Config.Bucket)
-	assert.Equal(t, "lfs/", LFS.Storage.S3Config.BasePath)
-}
-
-func Test_getStorageInheritStorageType(t *testing.T) {
-	iniStr := `
-[storage]
-STORAGE_TYPE = s3
-`
-	cfg, err := NewConfigProviderFromData(iniStr)
-	assert.NoError(t, err)
-
-	assert.NoError(t, loadPackagesFrom(cfg))
-	assert.EqualValues(t, "s3", Packages.Storage.Type)
-	assert.Equal(t, "gitea", Packages.Storage.S3Config.Bucket)
-	assert.Equal(t, "packages/", Packages.Storage.S3Config.BasePath)
-
-	assert.NoError(t, loadLFSFrom(cfg))
-	assert.EqualValues(t, "s3", LFS.Storage.Type)
-	assert.Equal(t, "gitea", LFS.Storage.S3Config.Bucket)
-	assert.Equal(t, "lfs/", LFS.Storage.S3Config.BasePath)
-
-	assert.NoError(t, loadActionsFrom(cfg))
-	assert.EqualValues(t, "s3", Actions.LogStorage.Type)
-	assert.Equal(t, "gitea", Actions.LogStorage.S3Config.Bucket)
-	assert.Equal(t, "actions_log/", Actions.LogStorage.S3Config.BasePath)
-
-	assert.EqualValues(t, "s3", Actions.ArtifactStorage.Type)
-	assert.Equal(t, "gitea", Actions.ArtifactStorage.S3Config.Bucket)
-	assert.Equal(t, "actions_artifacts/", Actions.ArtifactStorage.S3Config.BasePath)
-
-	assert.NoError(t, loadAvatarsFrom(cfg))
-	assert.EqualValues(t, "s3", Avatar.Storage.Type)
-	assert.Equal(t, "gitea", Avatar.Storage.S3Config.Bucket)
-	assert.Equal(t, "avatars/", Avatar.Storage.S3Config.BasePath)
-
-	assert.NoError(t, loadRepoAvatarFrom(cfg))
-	assert.EqualValues(t, "s3", RepoAvatar.Storage.Type)
-	assert.Equal(t, "gitea", RepoAvatar.Storage.S3Config.Bucket)
-	assert.Equal(t, "repo-avatars/", RepoAvatar.Storage.S3Config.BasePath)
-}
-
-func Test_getStorageInheritStorageTypeAzureBlob(t *testing.T) {
-	iniStr := `
-[storage]
-STORAGE_TYPE = azureblob
-`
-	cfg, err := NewConfigProviderFromData(iniStr)
-	assert.NoError(t, err)
-
-	assert.NoError(t, loadPackagesFrom(cfg))
-	assert.EqualValues(t, "azureblob", Packages.Storage.Type)
-	assert.Equal(t, "gitea", Packages.Storage.AzureBlobConfig.Container)
-	assert.Equal(t, "packages/", Packages.Storage.AzureBlobConfig.BasePath)
-
-	assert.NoError(t, loadLFSFrom(cfg))
-	assert.EqualValues(t, "azureblob", LFS.Storage.Type)
-	assert.Equal(t, "gitea", LFS.Storage.AzureBlobConfig.Container)
-	assert.Equal(t, "lfs/", LFS.Storage.AzureBlobConfig.BasePath)
-
-	assert.NoError(t, loadActionsFrom(cfg))
-	assert.EqualValues(t, "azureblob", Actions.LogStorage.Type)
-	assert.Equal(t, "gitea", Actions.LogStorage.AzureBlobConfig.Container)
-	assert.Equal(t, "actions_log/", Actions.LogStorage.AzureBlobConfig.BasePath)
-
-	assert.EqualValues(t, "azureblob", Actions.ArtifactStorage.Type)
-	assert.Equal(t, "gitea", Actions.ArtifactStorage.AzureBlobConfig.Container)
-	assert.Equal(t, "actions_artifacts/", Actions.ArtifactStorage.AzureBlobConfig.BasePath)
-
-	assert.NoError(t, loadAvatarsFrom(cfg))
-	assert.EqualValues(t, "azureblob", Avatar.Storage.Type)
-	assert.Equal(t, "gitea", Avatar.Storage.AzureBlobConfig.Container)
-	assert.Equal(t, "avatars/", Avatar.Storage.AzureBlobConfig.BasePath)
-
-	assert.NoError(t, loadRepoAvatarFrom(cfg))
-	assert.EqualValues(t, "azureblob", RepoAvatar.Storage.Type)
-	assert.Equal(t, "gitea", RepoAvatar.Storage.AzureBlobConfig.Container)
-	assert.Equal(t, "repo-avatars/", RepoAvatar.Storage.AzureBlobConfig.BasePath)
-}
-
-type testLocalStoragePathCase struct {
-	loader       func(rootCfg ConfigProvider) error
-	storagePtr   **Storage
-	expectedPath string
-}
-
-func testLocalStoragePath(t *testing.T, appDataPath, iniStr string, cases []testLocalStoragePathCase) {
-	cfg, err := NewConfigProviderFromData(iniStr)
-	assert.NoError(t, err)
+// loadTestStorages returns "type path" or "type bucket base-path" of all storages, "{root}" in the config is replaced by
+// a temporary directory. The local paths are relative to it, APP_DATA_PATH is "{root}/appdata".
+func loadTestStorages(t *testing.T, content string) (map[string]string, error) {
 	root := t.TempDir()
-	defer test.MockVariableValue(&AppDataPath, filepath.Join(root, appDataPath))()
-	for _, sec := range cfg.Sections() {
-		if key := ConfigSectionKey(sec, "PATH"); key != nil && strings.HasPrefix(key.String(), "/") {
-			key.SetValue(filepath.Join(root, key.String()))
+	defer test.MockVariableValue(&AppDataPath, filepath.Join(root, "appdata"))()
+	defer test.MockVariableValue(&StartupProblems)()
+	defer test.MockVariableValue(&Attachment)()
+	defer test.MockVariableValue(&LFS)()
+	defer test.MockVariableValue(&Avatar)()
+	defer test.MockVariableValue(&RepoAvatar)()
+	defer test.MockVariableValue(&Packages)()
+	defer test.MockVariableValue(&Actions)()
+
+	cfg, err := NewConfigProviderFromData(strings.ReplaceAll(content, "{root}", root))
+	require.NoError(t, err)
+	applyDeprecatedKeys(cfg)
+	for _, load := range []func(ConfigProvider) error{loadAttachmentFrom, loadLFSFrom, loadPackagesFrom, loadActionsFrom, loadAvatarsFrom, loadRepoAvatarFrom} {
+		if err := load(cfg); err != nil {
+			return nil, err
 		}
 	}
-	for _, c := range cases {
-		assert.NoError(t, c.loader(cfg))
-		storage := *c.storagePtr
 
-		assert.EqualValues(t, "local", storage.Type)
-		assert.True(t, filepath.IsAbs(storage.Path))
-		assert.Equal(t, filepath.Join(root, c.expectedPath), filepath.Clean(storage.Path))
+	storages := map[string]string{}
+	for name, storage := range map[string]*Storage{
+		"attachments": Attachment.Storage, "lfs": LFS.Storage, "packages": Packages.Storage, "actions_log": Actions.LogStorage,
+		"actions_artifacts": Actions.ArtifactStorage, "avatars": Avatar.Storage, "repo-avatars": RepoAvatar.Storage,
+	} {
+		switch storage.Type {
+		case LocalStorageType:
+			path, err := filepath.Rel(root, storage.Path)
+			require.NoError(t, err)
+			storages[name] = "local " + filepath.ToSlash(path)
+		case S3StorageType:
+			storages[name] = "s3 " + storage.S3Config.Bucket + " " + storage.S3Config.BasePath
+		case AzureBlobStorageType:
+			storages[name] = "azureblob " + storage.AzureBlobConfig.Container + " " + storage.AzureBlobConfig.BasePath
+		}
+		if storage.ServeDirect() {
+			storages[name] += " direct"
+		}
 	}
+	return storages, nil
 }
 
-func Test_getStorageInheritStorageTypeLocal(t *testing.T) {
-	for _, tc := range []struct {
-		name, ini, basePath, lfsPath string
+func TestStorage(t *testing.T) {
+	for _, tt := range []struct {
+		name, config string
+		others       string // the storages which are not in "want", "*" is the name of the storage
+		want         map[string]string
 	}{
-		{"Default", `
-[storage]
-STORAGE_TYPE = local
-`, "/appdata", "/appdata/lfs"},
-		{"Path", `
-[storage]
-STORAGE_TYPE = local
-PATH = /data/gitea
-`, "/data/gitea", "/data/gitea/lfs"},
-		{"RelativePath", `
-[storage]
-STORAGE_TYPE = local
-PATH = storages
-`, "/appdata/storages", "/appdata/storages/lfs"},
-		{"PathOverride", `
-[storage]
-STORAGE_TYPE = local
-PATH = /data/gitea
+		{"Default", "", "local appdata/*", nil},
+		{"Local", "[storage]\nPATH = {root}/data", "local data/*", nil},
+		{"LocalRelative", "[storage]\nSTORAGE_TYPE = local\nPATH = storages", "local appdata/storages/*", nil},
+		{"LocalOverride", "[storage]\nPATH = {root}/data\n[lfs]\nPATH = {root}/lfs-dir\n[attachment]", "local data/*", map[string]string{"lfs": "local lfs-dir"}},
+		{"LocalOverrideRelative", "[storage]\nPATH = {root}/data\n[lfs]\nPATH = lfs-dir", "local data/*", map[string]string{"lfs": "local data/lfs-dir"}},
+		{"LocalByName", "[storage.lfs]\nSTORAGE_TYPE = local\nPATH = {root}/lfs-dir\n[lfs]", "local appdata/*", map[string]string{"lfs": "local lfs-dir"}},
+		{"LocalByNameRelative", "[storage.lfs]\nSTORAGE_TYPE = local\nPATH = lfs-dir", "local appdata/*", map[string]string{"lfs": "local appdata/lfs-dir"}},
+		{"LocalByNameWithoutType", "[storage.lfs]\nPATH = lfs-dir", "local appdata/*", map[string]string{"lfs": "local appdata/lfs-dir"}},
+		{"LocalByNameEmpty", "[storage.attachments]\n[storage.lfs]", "local appdata/*", nil},
+		{"LocalFirstByNameWithoutType", "[storage.attachments]\nPATH = att-dir", "local appdata/*", map[string]string{"attachments": "local appdata/att-dir"}},
+		{"LocalByNameOverride", "[storage.lfs]\nSTORAGE_TYPE = local\nPATH = {root}/lfs-dir\n[lfs]\nPATH = {root}/other", "local appdata/*", map[string]string{"lfs": "local other"}},
+		{"LocalOwnSection", "[lfs]\nSTORAGE_TYPE = local\nPATH = lfs-dir", "local appdata/*", map[string]string{"lfs": "local appdata/lfs-dir"}},
+		{"LocalCustomTypeWithoutType", "[lfs]\nSTORAGE_TYPE = my_storage\n[storage.my_storage]\nPATH = lfs-dir", "local appdata/*", map[string]string{"lfs": "local appdata/lfs-dir"}},
+		{"DeprecatedPath", "[server]\nLFS_CONTENT_PATH = old", "local appdata/*", map[string]string{"lfs": "local appdata/old"}},
+		{"DeprecatedPathIgnored", "[server]\nLFS_CONTENT_PATH = old\n[lfs]\nPATH = new", "local appdata/*", map[string]string{"lfs": "local appdata/new"}},
 
-[lfs]
-PATH = /data/gitea/the-archives-dir
-`, "/data/gitea", "/data/gitea/the-archives-dir"},
-		{"PathOverrideEmpty", `
-[storage]
-STORAGE_TYPE = local
-PATH = /data/gitea
+		{"S3", "[storage]\nSTORAGE_TYPE = s3", "s3 gitea */", nil},
+		{"S3BasePath", "[storage]\nSTORAGE_TYPE = s3\nS3_BASE_PATH = /prefix", "s3 gitea /prefix/*/", nil},
+		{
+			"S3Override", "[storage]\nSTORAGE_TYPE = s3\nS3_BUCKET = shared\nS3_BASE_PATH = /prefix\n[lfs]\nS3_BUCKET = own\nS3_BASE_PATH = /lfs\n[storage.attachments]\nS3_BASE_PATH = /att",
+			"s3 shared /prefix/*/",
+			map[string]string{"lfs": "s3 own /lfs", "attachments": "s3 shared /att"},
+		},
+		{
+			"S3ByName", "[storage]\nS3_BUCKET = shared\n[storage.attachments]\nSTORAGE_TYPE = s3\n[storage.packages]\nSTORAGE_TYPE = s3\n[storage.actions_log]\nSTORAGE_TYPE = s3",
+			"local appdata/*",
+			map[string]string{"attachments": "s3 shared attachments/", "packages": "s3 shared packages/", "actions_log": "s3 shared actions_log/"},
+		},
+		{
+			"S3SharedSection", "[storage]\nS3_BUCKET = unused\n[storage.s3]\nS3_BUCKET = shared\n[attachment]\nSTORAGE_TYPE = s3\n[lfs]\nSTORAGE_TYPE = s3\nS3_BUCKET = own\n[storage.lfs]\nS3_BUCKET = unused",
+			"local appdata/*",
+			map[string]string{"attachments": "s3 shared attachments/", "lfs": "s3 own lfs/"},
+		},
+		{
+			"CustomType", "[storage.my_s3]\nSTORAGE_TYPE = s3\nS3_BUCKET = shared\n[attachment]\nSTORAGE_TYPE = my_s3\nS3_BUCKET = own\n[lfs]\nSTORAGE_TYPE = my_s3\nS3_BASE_PATH = my_lfs/\n[storage.actions_artifacts]\nSTORAGE_TYPE = my_s3",
+			"local appdata/*",
+			map[string]string{"attachments": "s3 own attachments/", "lfs": "s3 shared my_lfs/", "actions_artifacts": "s3 shared actions_artifacts/"},
+		},
+		{
+			"OtherNameAsType", "[attachment]\nSTORAGE_TYPE = lfs\n[storage.lfs]\nSTORAGE_TYPE = s3\nS3_BUCKET = shared",
+			"local appdata/*",
+			map[string]string{"attachments": "s3 shared attachments/", "lfs": "s3 shared lfs/"},
+		},
+		{"ServeDirect", "[storage]\nSTORAGE_TYPE = s3\n[packages]\nSERVE_DIRECT = true", "s3 gitea */", map[string]string{"packages": "s3 gitea packages/ direct"}},
+		{"ServeDirectByName", "[storage]\nSTORAGE_TYPE = s3\n[storage.packages]\nSERVE_DIRECT = true", "s3 gitea */", map[string]string{"packages": "s3 gitea packages/ direct"}},
+		{
+			"ServeDirectCustomType", "[storage.my_s3]\nSTORAGE_TYPE = s3\n[packages]\nSTORAGE_TYPE = my_s3\nS3_BASE_PATH = my_packages/\nSERVE_DIRECT = true",
+			"local appdata/*",
+			map[string]string{"packages": "s3 gitea my_packages/ direct"},
+		},
+		{ // FIXME: unlike the other storages, packages ignore the overrides here, but changing the path would lose the existing files
+			"PackagesIgnoreOverride", "[storage.my_s3]\nSTORAGE_TYPE = s3\n[storage.packages]\nSTORAGE_TYPE = my_s3\nS3_BASE_PATH = my_packages/\nSERVE_DIRECT = true",
+			"local appdata/*",
+			map[string]string{"packages": "s3 gitea packages/"},
+		},
 
-[lfs]
-`, "/data/gitea", "/data/gitea/lfs"},
-		{"RelativePathOverride", `
-[storage]
-STORAGE_TYPE = local
-PATH = /data/gitea
-
-[lfs]
-PATH = the-archives-dir
-`, "/data/gitea", "/data/gitea/the-archives-dir"},
-		{"PathOverride3", `
-[storage.lfs]
-STORAGE_TYPE = local
-PATH = /data/gitea/archives
-`, "/appdata", "/data/gitea/archives"},
-		{"PathOverride3_5", `
-[storage.lfs]
-STORAGE_TYPE = local
-PATH = a-relative-path
-`, "/appdata", "/appdata/a-relative-path"},
-		{"PathOverride4", `
-[storage.lfs]
-STORAGE_TYPE = local
-PATH = /data/gitea/archives
-
-[lfs]
-PATH = /tmp/gitea/archives
-`, "/appdata", "/tmp/gitea/archives"},
-		{"PathOverride5", `
-[storage.lfs]
-STORAGE_TYPE = local
-PATH = /data/gitea/archives
-
-[lfs]
-`, "/appdata", "/data/gitea/archives"},
+		{"AzureBlob", "[storage]\nSTORAGE_TYPE = azureblob", "azureblob gitea */", nil},
+		{
+			"AzureBlobOverride", "[storage]\nSTORAGE_TYPE = azureblob\nAZURE_BLOB_CONTAINER = shared\nAZURE_BLOB_BASE_PATH = /prefix\n[lfs]\nAZURE_BLOB_BASE_PATH = /lfs\n[storage.attachments]\nAZURE_BLOB_BASE_PATH = /att",
+			"azureblob shared /prefix/*/",
+			map[string]string{"lfs": "azureblob shared /lfs", "attachments": "azureblob shared /att"},
+		},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			testLocalStoragePath(t, "/appdata", tc.ini, []testLocalStoragePathCase{
-				{loadAttachmentFrom, &Attachment.Storage, tc.basePath + "/attachments"},
-				{loadActionsFrom, &Actions.ArtifactStorage, tc.basePath + "/actions_artifacts"},
-				{loadPackagesFrom, &Packages.Storage, tc.basePath + "/packages"},
-				{loadLFSFrom, &LFS.Storage, tc.lfsPath},
-				{loadActionsFrom, &Actions.LogStorage, tc.basePath + "/actions_log"},
-				{loadAvatarsFrom, &Avatar.Storage, tc.basePath + "/avatars"},
-				{loadRepoAvatarFrom, &RepoAvatar.Storage, tc.basePath + "/repo-avatars"},
-			})
+		t.Run(tt.name, func(t *testing.T) {
+			storages, err := loadTestStorages(t, tt.config)
+			require.NoError(t, err)
+			for name, storage := range storages {
+				want, ok := tt.want[name]
+				if !ok {
+					want = strings.ReplaceAll(tt.others, "*", name)
+				}
+				assert.Equal(t, want, storage, name)
+			}
+		})
+	}
+
+	for name, config := range map[string]string{
+		"MissingSection":      "[lfs]\nSTORAGE_TYPE = my_storage\nPATH = archives",
+		"FirstWithoutType":    "[attachment]\nSTORAGE_TYPE = my_storage\n[storage.my_storage]\nPATH = archives",
+		"UnknownType":         "[lfs]\nSTORAGE_TYPE = my_storage\n[storage.my_storage]\nSTORAGE_TYPE = unknown",
+		"UnknownTypeForLocal": "[lfs]\nSTORAGE_TYPE = local\n[storage.local]\nSTORAGE_TYPE = unknown",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := loadTestStorages(t, config)
+			assert.Error(t, err)
 		})
 	}
 }
 
-func Test_getStorageInheritStorageTypeLocalPathOverride72(t *testing.T) {
-	testLocalStoragePath(t, "/appdata", `
-[lfs]
-STORAGE_TYPE = local
-PATH = archives
-`, []testLocalStoragePathCase{
-		{loadLFSFrom, &LFS.Storage, "/appdata/archives"},
-	})
-}
-
-func Test_getStorageConfiguration20(t *testing.T) {
-	cfg, err := NewConfigProviderFromData(`
-[lfs]
-STORAGE_TYPE = my_storage
-PATH = archives
-`)
-	assert.NoError(t, err)
-
-	assert.Error(t, loadLFSFrom(cfg))
-}
-
-func Test_getStorageConfiguration21(t *testing.T) {
-	testLocalStoragePath(t, "/appdata", `
-[storage.lfs]
-`, []testLocalStoragePathCase{
-		{loadLFSFrom, &LFS.Storage, "/appdata/lfs"},
-	})
-}
-
-func Test_getStorageConfiguration22(t *testing.T) {
-	testLocalStoragePath(t, "/appdata", `
-[storage.lfs]
-PATH = archives
-`, []testLocalStoragePathCase{
-		{loadLFSFrom, &LFS.Storage, "/appdata/archives"},
-	})
-}
-
-func Test_getStorageConfiguration23(t *testing.T) {
-	cfg, err := NewConfigProviderFromData(`
-[lfs]
-STORAGE_TYPE = s3
-S3_ACCESS_KEY_ID = my_access_key
-S3_SECRET_ACCESS_KEY = my_secret_key
-`)
-	assert.NoError(t, err)
-
-	_, err = getStorage(cfg, "", "", nil)
-	assert.Error(t, err)
-
-	assert.NoError(t, loadLFSFrom(cfg))
-	cp := LFS.Storage.ToShadowCopy()
-	assert.Equal(t, "******", cp.S3Config.AccessKeyID)
-	assert.Equal(t, "******", cp.S3Config.SecretAccessKey)
-}
-
-func Test_getStorageConfiguration24(t *testing.T) {
-	cfg, err := NewConfigProviderFromData(`
-[lfs]
-STORAGE_TYPE = my_archive
-
-[storage.my_archive]
-; unsupported, storage type should be defined explicitly
-PATH = archives
-`)
-	assert.NoError(t, err)
-	assert.Error(t, loadLFSFrom(cfg))
-}
-
-func Test_getStorageConfiguration25(t *testing.T) {
-	for _, storageType := range []string{"my_archive", "local"} {
-		cfg, err := NewConfigProviderFromData(`
-[lfs]
-STORAGE_TYPE = ` + storageType + `
-
-[storage.` + storageType + `]
-STORAGE_TYPE = unknown
-PATH = archives
-`)
+func TestStorageCredentials(t *testing.T) {
+	defer test.MockVariableValue(&LFS)()
+	for _, section := range []string{"lfs", "storage.lfs", "storage"} {
+		cfg, err := NewConfigProviderFromData("[" + section + "]\nSTORAGE_TYPE = s3\nS3_ACCESS_KEY_ID = id\nS3_SECRET_ACCESS_KEY = key\nS3_IAM_ENDPOINT = iam\nS3_USE_SSL = true")
 		assert.NoError(t, err)
-		assert.Error(t, loadLFSFrom(cfg), storageType)
+		assert.NoError(t, loadLFSFrom(cfg))
+		s3 := LFS.Storage.S3Config
+		assert.Equal(t, []any{"id", "key", "iam", true}, []any{s3.AccessKeyID, s3.SecretAccessKey, s3.IamEndpoint, s3.UseSSL}, section)
+		s3 = LFS.Storage.ToShadowCopy().S3Config
+		assert.Equal(t, []string{"******", "******"}, []string{s3.AccessKeyID, s3.SecretAccessKey})
+
+		cfg, err = NewConfigProviderFromData("[" + section + "]\nSTORAGE_TYPE = azureblob\nAZURE_BLOB_ACCOUNT_NAME = name\nAZURE_BLOB_ACCOUNT_KEY = key")
+		assert.NoError(t, err)
+		assert.NoError(t, loadLFSFrom(cfg))
+		azure := LFS.Storage.AzureBlobConfig
+		assert.Equal(t, []string{"name", "key"}, []string{azure.AccountName, azure.AccountKey}, section)
+		azure = LFS.Storage.ToShadowCopy().AzureBlobConfig
+		assert.Equal(t, "******", azure.AccountKey)
 	}
-}
-
-func Test_getStorageConfiguration26(t *testing.T) {
-	cfg, err := NewConfigProviderFromData(`
-[lfs]
-STORAGE_TYPE = s3
-S3_ACCESS_KEY_ID = my_access_key
-S3_SECRET_ACCESS_KEY = my_secret_key
-; wrong configuration
-S3_USE_SSL = abc
-`)
-	assert.NoError(t, err)
-	// assert.Error(t, loadLFSFrom(cfg))
-	// FIXME: this should return error but now ini package's MapTo() doesn't check type
-	assert.NoError(t, loadLFSFrom(cfg))
-}
-
-func Test_getStorageConfiguration27(t *testing.T) {
-	cfg, err := NewConfigProviderFromData(`
-[storage.lfs]
-STORAGE_TYPE = s3
-S3_ACCESS_KEY_ID = my_access_key
-S3_SECRET_ACCESS_KEY = my_secret_key
-S3_USE_SSL = true
-`)
-	assert.NoError(t, err)
-	assert.NoError(t, loadLFSFrom(cfg))
-	assert.Equal(t, "my_access_key", LFS.Storage.S3Config.AccessKeyID)
-	assert.Equal(t, "my_secret_key", LFS.Storage.S3Config.SecretAccessKey)
-	assert.True(t, LFS.Storage.S3Config.UseSSL)
-	assert.Equal(t, "lfs/", LFS.Storage.S3Config.BasePath)
-}
-
-func Test_getStorageConfiguration28(t *testing.T) {
-	cfg, err := NewConfigProviderFromData(`
-[storage]
-STORAGE_TYPE = s3
-S3_ACCESS_KEY_ID = my_access_key
-S3_SECRET_ACCESS_KEY = my_secret_key
-S3_USE_SSL = true
-S3_BASE_PATH = /prefix
-`)
-	assert.NoError(t, err)
-	assert.NoError(t, loadLFSFrom(cfg))
-	assert.Equal(t, "my_access_key", LFS.Storage.S3Config.AccessKeyID)
-	assert.Equal(t, "my_secret_key", LFS.Storage.S3Config.SecretAccessKey)
-	assert.True(t, LFS.Storage.S3Config.UseSSL)
-	assert.Equal(t, "/prefix/lfs/", LFS.Storage.S3Config.BasePath)
-
-	cfg, err = NewConfigProviderFromData(`
-[storage]
-STORAGE_TYPE = s3
-S3_IAM_ENDPOINT = 127.0.0.1
-S3_USE_SSL = true
-S3_BASE_PATH = /prefix
-`)
-	assert.NoError(t, err)
-	assert.NoError(t, loadLFSFrom(cfg))
-	assert.Equal(t, "127.0.0.1", LFS.Storage.S3Config.IamEndpoint)
-	assert.True(t, LFS.Storage.S3Config.UseSSL)
-	assert.Equal(t, "/prefix/lfs/", LFS.Storage.S3Config.BasePath)
-
-	cfg, err = NewConfigProviderFromData(`
-[storage]
-STORAGE_TYPE = s3
-S3_ACCESS_KEY_ID = my_access_key
-S3_SECRET_ACCESS_KEY = my_secret_key
-S3_USE_SSL = true
-S3_BASE_PATH = /prefix
-
-[lfs]
-S3_BASE_PATH = /lfs
-`)
-	assert.NoError(t, err)
-	assert.NoError(t, loadLFSFrom(cfg))
-	assert.Equal(t, "my_access_key", LFS.Storage.S3Config.AccessKeyID)
-	assert.Equal(t, "my_secret_key", LFS.Storage.S3Config.SecretAccessKey)
-	assert.True(t, LFS.Storage.S3Config.UseSSL)
-	assert.Equal(t, "/lfs", LFS.Storage.S3Config.BasePath)
-
-	cfg, err = NewConfigProviderFromData(`
-[storage]
-STORAGE_TYPE = s3
-S3_ACCESS_KEY_ID = my_access_key
-S3_SECRET_ACCESS_KEY = my_secret_key
-S3_USE_SSL = true
-S3_BASE_PATH = /prefix
-
-[storage.lfs]
-S3_BASE_PATH = /lfs
-`)
-	assert.NoError(t, err)
-	assert.NoError(t, loadLFSFrom(cfg))
-	assert.Equal(t, "my_access_key", LFS.Storage.S3Config.AccessKeyID)
-	assert.Equal(t, "my_secret_key", LFS.Storage.S3Config.SecretAccessKey)
-	assert.True(t, LFS.Storage.S3Config.UseSSL)
-	assert.Equal(t, "/lfs", LFS.Storage.S3Config.BasePath)
-}
-
-func Test_getStorageConfiguration29(t *testing.T) {
-	cfg, err := NewConfigProviderFromData(`
-[lfs]
-STORAGE_TYPE = azureblob
-AZURE_BLOB_ACCOUNT_NAME = my_account_name
-AZURE_BLOB_ACCOUNT_KEY = my_account_key
-`)
-	assert.NoError(t, err)
-	// assert.Error(t, loadLFSFrom(cfg))
-	// FIXME: this should return error but now ini package's MapTo() doesn't check type
-	assert.NoError(t, loadLFSFrom(cfg))
-}
-
-func Test_getStorageConfiguration30(t *testing.T) {
-	cfg, err := NewConfigProviderFromData(`
-[storage.lfs]
-STORAGE_TYPE = azureblob
-AZURE_BLOB_ACCOUNT_NAME = my_account_name
-AZURE_BLOB_ACCOUNT_KEY = my_account_key
-`)
-	assert.NoError(t, err)
-	assert.NoError(t, loadLFSFrom(cfg))
-	assert.Equal(t, "my_account_name", LFS.Storage.AzureBlobConfig.AccountName)
-	assert.Equal(t, "my_account_key", LFS.Storage.AzureBlobConfig.AccountKey)
-	assert.Equal(t, "lfs/", LFS.Storage.AzureBlobConfig.BasePath)
-}
-
-func Test_getStorageConfiguration31(t *testing.T) {
-	cfg, err := NewConfigProviderFromData(`
-[storage]
-STORAGE_TYPE = azureblob
-AZURE_BLOB_ACCOUNT_NAME = my_account_name
-AZURE_BLOB_ACCOUNT_KEY = my_account_key
-AZURE_BLOB_BASE_PATH = /prefix
-`)
-	assert.NoError(t, err)
-	assert.NoError(t, loadLFSFrom(cfg))
-	assert.Equal(t, "my_account_name", LFS.Storage.AzureBlobConfig.AccountName)
-	assert.Equal(t, "my_account_key", LFS.Storage.AzureBlobConfig.AccountKey)
-	assert.Equal(t, "/prefix/lfs/", LFS.Storage.AzureBlobConfig.BasePath)
-
-	cfg, err = NewConfigProviderFromData(`
-[storage]
-STORAGE_TYPE = azureblob
-AZURE_BLOB_ACCOUNT_NAME = my_account_name
-AZURE_BLOB_ACCOUNT_KEY = my_account_key
-AZURE_BLOB_BASE_PATH = /prefix
-
-[lfs]
-AZURE_BLOB_BASE_PATH = /lfs
-`)
-	assert.NoError(t, err)
-	assert.NoError(t, loadLFSFrom(cfg))
-	assert.Equal(t, "my_account_name", LFS.Storage.AzureBlobConfig.AccountName)
-	assert.Equal(t, "my_account_key", LFS.Storage.AzureBlobConfig.AccountKey)
-	assert.Equal(t, "/lfs", LFS.Storage.AzureBlobConfig.BasePath)
-
-	cfg, err = NewConfigProviderFromData(`
-[storage]
-STORAGE_TYPE = azureblob
-AZURE_BLOB_ACCOUNT_NAME = my_account_name
-AZURE_BLOB_ACCOUNT_KEY = my_account_key
-AZURE_BLOB_BASE_PATH = /prefix
-
-[storage.lfs]
-AZURE_BLOB_BASE_PATH = /lfs
-`)
-	assert.NoError(t, err)
-	assert.NoError(t, loadLFSFrom(cfg))
-	assert.Equal(t, "my_account_name", LFS.Storage.AzureBlobConfig.AccountName)
-	assert.Equal(t, "my_account_key", LFS.Storage.AzureBlobConfig.AccountKey)
-	assert.Equal(t, "/lfs", LFS.Storage.AzureBlobConfig.BasePath)
 }
 
 func Test_getStorageDeprecatedMinioKeys(t *testing.T) {
