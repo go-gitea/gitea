@@ -77,7 +77,7 @@ func TwoFactorPost(ctx *context.Context) {
 			return
 		}
 
-		if err = completePendingLinks(ctx, u); err != nil {
+		if err = completePendingOAuth2(ctx, u); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}
@@ -152,7 +152,7 @@ func TwoFactorScratchPost(ctx *context.Context) {
 			return
 		}
 
-		if err = completePendingLinks(ctx, u); err != nil {
+		if err = completePendingOAuth2(ctx, u); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}

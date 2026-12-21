@@ -347,7 +347,8 @@ func SignInPost(ctx *context.Context) {
 }
 
 func handleTwoFactorRequired(ctx *context.Context, u *user_model.User, remember bool, extra map[string]any) {
-	updates := map[string]any{"twofaUid": u.ID, "twofaRemember": remember}
+	// pending OAuth2 data of an earlier, abandoned attempt must not be applied to this user
+	updates := map[string]any{"twofaUid": u.ID, "twofaRemember": remember, "linkAccount": nil, sessionKeyOAuth2PendingSignIn: nil}
 	maps.Copy(updates, extra)
 	if err := regenerateSession(ctx, updates); err != nil {
 		ctx.ServerErrorAuto(err)

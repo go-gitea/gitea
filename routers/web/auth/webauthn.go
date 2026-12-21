@@ -151,7 +151,7 @@ func WebAuthnPasskeyLogin(ctx *context.Context) {
 		return
 	}
 
-	if err := completePendingLinks(ctx, user); err != nil {
+	if err := completePendingOAuth2(ctx, user); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -269,7 +269,7 @@ func WebAuthnLoginAssertionPost(ctx *context.Context) {
 		return
 	}
 
-	if err := completePendingLinks(ctx, user); err != nil {
+	if err := completePendingOAuth2(ctx, user); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}

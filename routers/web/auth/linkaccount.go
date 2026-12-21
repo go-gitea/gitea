@@ -142,11 +142,6 @@ func LinkAccountPostSignIn(ctx *context.Context) {
 }
 
 func oauth2LinkAccount(ctx *context.Context, u *user_model.User, linkAccountData *LinkAccountData, remember bool) {
-	oauth2SignInSync(ctx, linkAccountData.AuthSourceID, u, linkAccountData.GothUser)
-	if ctx.Written() {
-		return
-	}
-
 	// If this user is enrolled in 2FA, we can't sign the user in just yet.
 	// Instead, redirect them to the 2FA authentication page.
 	// We deliberately ignore the skip local 2fa setting here because we are linking to a previous user here
@@ -156,7 +151,7 @@ func oauth2LinkAccount(ctx *context.Context, u *user_model.User, linkAccountData
 		return
 	}
 	if !hasTwoFactor {
-		if err := externalaccount.LinkAccountToUser(ctx, linkAccountData.AuthSourceID, u, linkAccountData.GothUser); err != nil {
+		if err := oauth2LinkAccountApply(ctx, u, linkAccountData); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}
@@ -245,8 +240,8 @@ func LinkAccountPostRegister(ctx *context.Context) {
 		return
 	}
 
-	oauth2SignInSync(ctx, linkAccountData.AuthSourceID, u, linkAccountData.GothUser)
-	if ctx.Written() {
+	if err := oauth2SignInSync(ctx, linkAccountData.AuthSourceID, u, linkAccountData.GothUser); err != nil {
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -264,14 +259,30 @@ func LinkAccountPostRegister(ctx *context.Context) {
 	handleSignIn(ctx, u, false)
 }
 
-func completePendingLinks(ctx *context.Context, user *user_model.User) error {
-	if ctx.Session.Get("linkAccount") == nil {
-		return nil
+func oauth2LinkAccountApply(ctx *context.Context, u *user_model.User, linkAccountData *LinkAccountData) error {
+	if err := externalaccount.LinkAccountToUser(ctx, linkAccountData.AuthSourceID, u, linkAccountData.GothUser); err != nil {
+		return err
 	}
+	return oauth2SignInSync(ctx, linkAccountData.AuthSourceID, u, linkAccountData.GothUser)
+}
 
-	linkAccountData := oauth2GetLinkAccountData(ctx)
-	if linkAccountData == nil {
-		return errors.New("not in LinkAccount session")
+// completePendingOAuth2 finishes what an OAuth2 sign-in or account link had to leave until the second factor passed
+func completePendingOAuth2(ctx *context.Context, user *user_model.User) error {
+	if ctx.Session.Get("linkAccount") != nil {
+		linkAccountData := oauth2GetLinkAccountData(ctx)
+		if linkAccountData == nil {
+			return errors.New("not in LinkAccount session")
+		}
+		return oauth2LinkAccountApply(ctx, user, linkAccountData)
 	}
-	return externalaccount.LinkAccountToUser(ctx, linkAccountData.AuthSourceID, user, linkAccountData.GothUser)
+	// a passkey sign-in can be a different user than the one who started the OAuth2 sign-in
+	twofaUID, _ := ctx.Session.Get("twofaUid").(int64)
+	if pending, ok := ctx.Session.Get(sessionKeyOAuth2PendingSignIn).(LinkAccountData); ok && twofaUID == user.ID {
+		authSource, err := auth.GetSourceByID(ctx, pending.AuthSourceID)
+		if err != nil {
+			return err
+		}
+		return oauth2SignInApply(ctx, authSource, user, pending.GothUser)
+	}
+	return nil
 }

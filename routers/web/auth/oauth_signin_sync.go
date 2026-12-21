@@ -19,19 +19,18 @@ import (
 	"github.com/markbates/goth"
 )
 
-func oauth2SignInSync(ctx *context.Context, authSourceID int64, u *user_model.User, gothUser goth.User) {
-	oauth2UpdateAvatarIfNeed(ctx, gothUser.AvatarURL, u)
-
+// oauth2SignInSync writes the provider's claims to the user, so it must only run once the user has fully signed in, second factor included
+func oauth2SignInSync(ctx *context.Context, authSourceID int64, u *user_model.User, gothUser goth.User) error {
 	authSource, err := auth.GetSourceByID(ctx, authSourceID)
 	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+		return err
 	}
 	oauth2Source, _ := authSource.Cfg.(*oauth2.Source)
 	if !authSource.IsOAuth2() || oauth2Source == nil {
-		ctx.ServerErrorAuto(fmt.Errorf("source %s is not an OAuth2 source", gothUser.Provider))
-		return
+		return fmt.Errorf("oauth2SignInSync: source %s is not an OAuth2 source", gothUser.Provider)
 	}
+
+	oauth2UpdateAvatarIfNeed(ctx, gothUser.AvatarURL, u)
 
 	// sync full name
 	fullNameKey := util.IfZero(oauth2Source.FullNameClaimName, "name")
@@ -63,6 +62,7 @@ func oauth2SignInSync(ctx *context.Context, authSourceID int64, u *user_model.Us
 	if err != nil {
 		log.Error("Unable to sync OAuth2 SSH public key %s: %v", gothUser.Provider, err)
 	}
+	return nil
 }
 
 func oauth2SyncGetSSHKeys(source *oauth2.Source, gothUser *goth.User) ([]string, error) {
