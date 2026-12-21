@@ -87,6 +87,13 @@ export async function initMarkupCodeMermaid(elMarkup: HTMLElement): Promise<void
     themeVariables: {dropShadow: 'none', useGradient: false}, // hide ugly shadows and gradients from neo
     themeCSS: '[filter] { filter: none; }', // sequence diagrams hardcode the neo drop shadow as an attribute
     securityLevel: 'strict',
+    // labels are drawn in this document and shown in a same-origin iframe: no hooks for global handlers, no form controls
+    dompurifyConfig: {
+      FORBID_TAGS: ['style', 'form', 'input', 'button', 'select', 'textarea'],
+      FORBID_ATTR: ['class', 'id', 'name'],
+      ALLOW_DATA_ATTR: false,
+      ADD_ATTR: ['target'], // mermaid keeps a link's target in a data attribute while sanitizing
+    },
     suppressErrorRendering: true,
   });
 
@@ -110,7 +117,7 @@ export async function initMarkupCodeMermaid(elMarkup: HTMLElement): Promise<void
       // create an iframe to sandbox the svg with styles, and set correct height by reading svg's viewBox height
       const iframe = document.createElement('iframe');
       iframe.classList.add('markup-content-iframe', 'tw-invisible');
-      iframe.srcdoc = html`<style>body { margin: 0; overflow: hidden; } #mermaid { display: block; margin: 0 auto; }</style>`;
+      iframe.srcdoc = html`<meta http-equiv="Content-Security-Policy" content="form-action 'none'"><style>body { margin: 0; overflow: hidden; } #mermaid { display: block; margin: 0 auto; }</style>`;
       const viewBox = svgNode.viewBox.baseVal;
       if (viewBox?.height) {
         iframe.style.height = `${Math.ceil(viewBox.height)}px`;
