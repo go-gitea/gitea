@@ -384,7 +384,7 @@ func (n *actionsNotifier) notifyGeneratedRepoPush(ctx context.Context, doer *use
 		return
 	}
 	commits := repository.GitToPushCommits([]*git.Commit{commit})
-	commits.HeadCommit = repository.CommitToPushCommit(commit)
+	commits.HeadCommit = commits.Commits[0]
 	n.PushCommits(ctx, doer, repo, &repository.PushUpdateOptions{
 		RefFullName: git.RefNameFromBranch(repo.DefaultBranch),
 		OldCommitID: commit.ID.Type().EmptyObjectID().String(),
