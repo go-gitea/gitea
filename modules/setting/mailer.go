@@ -20,6 +20,7 @@ import (
 // Mailer represents mail service.
 type Mailer struct {
 	// Mailer
+	Name                 string              `ini:"NAME"` // only shown on the admin config page
 	From                 string              `ini:"FROM"`
 	EnvelopeFrom         string              `ini:"ENVELOPE_FROM"`
 	OverrideEnvelopeFrom bool                `ini:"-"`
@@ -69,6 +70,7 @@ func loadMailsFrom(rootCfg ConfigProvider) {
 func loadMailerFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("mailer")
 	mailService := &Mailer{
+		Name:                AppName,
 		EnableHelo:          true,
 		SendmailPath:        "sendmail",
 		SendmailTimeout:     5 * time.Minute,
