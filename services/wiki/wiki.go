@@ -192,11 +192,11 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 
 	committer := doer.NewGitSig()
 
-	originalGitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo.WikiStorageRepo())
+	originalGitRepo, err := git.OpenRepositoryFromContext(ctx, repo.WikiStorageRepo())
 	if err != nil {
 		return fmt.Errorf("unable to open wiki repository: %w", err)
 	}
-	defer closer.Close()
+	defer originalGitRepo.Close()
 
 	sign, signingKey, signer, _ := asymkey_service.SignWikiCommit(ctx, repo, originalGitRepo, doer)
 	if sign {
@@ -218,7 +218,8 @@ func updateWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 	}
 
 	if err := git.PushFromLocal(ctx, basePath, repo.WikiStorageRepo(), git.PushOptions{
-		Branch: fmt.Sprintf("%s:%s%s", commitHash.String(), git.BranchPrefix, repo.DefaultWikiBranch),
+		FromCommit: commitHash.String(),
+		ToRefName:  git.BranchPrefix + repo.DefaultWikiBranch,
 		Env: repo_module.FullPushingEnvironment(
 			doer,
 			doer,
@@ -320,11 +321,11 @@ func DeleteWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 
 	committer := doer.NewGitSig()
 
-	originalGitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo.WikiStorageRepo())
+	originalGitRepo, err := git.OpenRepositoryFromContext(ctx, repo.WikiStorageRepo())
 	if err != nil {
 		return fmt.Errorf("unable to open wiki repository: %w", err)
 	}
-	defer closer.Close()
+	defer originalGitRepo.Close()
 
 	sign, signingKey, signer, _ := asymkey_service.SignWikiCommit(ctx, repo, originalGitRepo, doer)
 	if sign {
@@ -342,7 +343,8 @@ func DeleteWikiPage(ctx context.Context, doer *user_model.User, repo *repo_model
 	}
 
 	if err := git.PushFromLocal(ctx, basePath, repo.WikiStorageRepo(), git.PushOptions{
-		Branch: fmt.Sprintf("%s:%s%s", commitHash.String(), git.BranchPrefix, repo.DefaultWikiBranch),
+		FromCommit: commitHash.String(),
+		ToRefName:  git.BranchPrefix + repo.DefaultWikiBranch,
 		Env: repo_module.FullPushingEnvironment(
 			doer,
 			doer,
