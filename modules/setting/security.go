@@ -55,27 +55,26 @@ func checkHostList(key, hostList string, isBlockList bool) {
 }
 
 var (
-	InstallLock                        bool
-	SecretKey                          string
-	InternalToken                      string // internal access token
-	LogInRememberDays                  int
-	CookieRememberName                 string
-	ReverseProxyAuthUser               string
-	ReverseProxyAuthEmail              string
-	ReverseProxyAuthFullName           string
-	ReverseProxyLimit                  int
-	ReverseProxyLogoutRedirect         string
-	ReverseProxyTrustedProxies         []string
-	MinPasswordLength                  int
-	DisableGitHooks                    = true
-	DisableWebhooks                    bool
-	OnlyAllowPushIfGiteaEnvironmentSet bool
-	PasswordComplexity                 []string
-	PasswordHashAlgo                   string
-	PasswordCheckPwn                   bool
-	DisableQueryAuthToken              bool
-	RecordUserSignupMetadata           = false
-	TwoFactorAuthEnforced              = false
+	InstallLock                bool
+	SecretKey                  string
+	InternalToken              string // internal access token
+	LogInRememberDays          int
+	CookieRememberName         string
+	ReverseProxyAuthUser       string
+	ReverseProxyAuthEmail      string
+	ReverseProxyAuthFullName   string
+	ReverseProxyLimit          int
+	ReverseProxyLogoutRedirect string
+	ReverseProxyTrustedProxies []string
+	MinPasswordLength          int
+	DisableGitHooks            = true
+	DisableWebhooks            bool
+	PasswordComplexity         []string
+	PasswordHashAlgo           string
+	PasswordCheckPwn           bool
+	DisableQueryAuthToken      bool
+	RecordUserSignupMetadata   = false
+	TwoFactorAuthEnforced      = false
 )
 
 // loadSecret load the secret from ini by uriKey or verbatimKey, only one of them could be set
@@ -165,7 +164,9 @@ func loadSecurityFrom(rootCfg ConfigProvider) {
 	MinPasswordLength = sec.Key("MIN_PASSWORD_LENGTH").MustInt(8)
 	DisableGitHooks = sec.Key("DISABLE_GIT_HOOKS").MustBool(true)
 	DisableWebhooks = sec.Key("DISABLE_WEBHOOKS").MustBool(false)
-	OnlyAllowPushIfGiteaEnvironmentSet = sec.Key("ONLY_ALLOW_PUSH_IF_GITEA_ENVIRONMENT_SET").MustBool(true)
+	if sec.HasKey("ONLY_ALLOW_PUSH_IF_GITEA_ENVIRONMENT_SET") && !sec.Key("ONLY_ALLOW_PUSH_IF_GITEA_ENVIRONMENT_SET").MustBool(true) {
+		LogStartupProblem(1, log.WARN, "Removed: `[security].ONLY_ALLOW_PUSH_IF_GITEA_ENVIRONMENT_SET` no longer has any effect. Pushes now require the Gitea environment. Remove this setting from app.ini.")
+	}
 
 	// Ensure that the provided default hash algorithm is a valid hash algorithm
 	var algorithm *hash.PasswordHashAlgorithm
