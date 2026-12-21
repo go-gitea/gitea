@@ -14,6 +14,26 @@ import (
 	"golang.org/x/net/html"
 )
 
+var maxMentionLookups = 500 // Allow 100 comments to mention five new users each.
+
+type mentionLookupsKey struct{}
+
+func isUsernameMentionable(ctx *RenderContext, username string) bool {
+	if DefaultRenderHelperFuncs == nil {
+		return false
+	}
+	if ctx.mentionLookups == nil {
+		ctx.mentionLookups = RequestLookupCache[string](ctx, mentionLookupsKey{})
+	}
+	lowerName := strings.ToLower(username)
+	mentionable, ok := ctx.mentionLookups[lowerName]
+	if !ok && len(ctx.mentionLookups) < maxMentionLookups {
+		mentionable = DefaultRenderHelperFuncs.IsUsernameMentionable(ctx, username)
+		ctx.mentionLookups[lowerName] = mentionable
+	}
+	return mentionable
+}
+
 func mentionProcessor(ctx *RenderContext, node *html.Node) {
 	start := 0
 	nodeStop := node.NextSibling
@@ -44,7 +64,7 @@ func mentionProcessor(ctx *RenderContext, node *html.Node) {
 		}
 		mentionedUsername := mention[1:]
 
-		if DefaultRenderHelperFuncs != nil && DefaultRenderHelperFuncs.IsUsernameMentionable(ctx, mentionedUsername) {
+		if isUsernameMentionable(ctx, mentionedUsername) {
 			link := "/:root/" + url.PathEscape(mentionedUsername)
 			isCurrentUser := DefaultRenderHelperFuncs.IsCurrentUsername != nil && DefaultRenderHelperFuncs.IsCurrentUsername(ctx, mentionedUsername)
 			replaceContent(node, loc.Start, loc.End, createLink(ctx, link, mention, "user-mention"+util.Iif(isCurrentUser, " current-user", "")))

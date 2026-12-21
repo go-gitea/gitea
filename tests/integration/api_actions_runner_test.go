@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"testing"
 
+	runnerv1 "gitea.dev/actionslib/runner/v1"
 	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/perm"
@@ -18,6 +19,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/routers/api/actions/runner"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
@@ -51,10 +53,10 @@ func testActionsRunnerGroups(t *testing.T) {
 
 	global, err := actions_model.CreateRunnerGroup(t.Context(), 0, "global-gpu")
 	require.NoError(t, err)
-	require.NoError(t, actions_model.UpdateRunnerGroup(t.Context(), global, false, []int64{3}, []int64{34349}))
+	require.NoError(t, actions_model.UpdateRunnerGroup(t.Context(), global, false, []int64{3}, []int64{34349}, nil))
 	unused, err := actions_model.CreateRunnerGroup(t.Context(), 0, "unused")
 	require.NoError(t, err)
-	_, err = actions_model.CreateRunnerGroup(t.Context(), 3, "org-gpu")
+	orgGroup, err := actions_model.CreateRunnerGroup(t.Context(), 3, "org-gpu")
 	require.NoError(t, err)
 	assert.Equal(t, map[int64]int64{34349: global.ID}, groupRunners(orgGroupsURL, token, global.ID))
 
@@ -81,6 +83,24 @@ func testActionsRunnerGroups(t *testing.T) {
 	}, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.ActionRunnerGroup{}))
 	MakeRequest(t, NewRequestf(t, "GET", "%s/%d", orgGroupsURL, unused.ID).AddTokenAuth(token), http.StatusNotFound)
 	MakeRequest(t, NewRequest(t, "GET", orgGroupsURL+"/global-gpu").AddTokenAuth(token), http.StatusNotFound)
+
+	writeToken := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteOrganization)
+	registrationToken := func(url, token string) string {
+		resp := MakeRequest(t, NewRequest(t, "POST", url).AddTokenAuth(token), http.StatusOK)
+		return DecodeJSON(t, resp, &struct {
+			Token string `json:"token"`
+		}{}).Token
+	}
+	registered, err := (&runner.Service{}).Register(t.Context(), &runnerv1.RegisterRequest{
+		Name:  "org-gpu-runner",
+		Token: registrationToken(fmt.Sprintf("%s/%d/registration-token", orgGroupsURL, orgGroup.ID), writeToken),
+	})
+	require.NoError(t, err)
+	unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: registered.Runner.Id, OwnerID: 3, GroupID: orgGroup.ID})
+	assert.Equal(t, registrationToken("/api/v1/orgs/org3/actions/runners/registration-token", writeToken), registrationToken(orgGroupsURL+"/0/registration-token", writeToken))
+	MakeRequest(t, NewRequestf(t, "POST", "%s/%d/registration-token", orgGroupsURL, global.ID).AddTokenAuth(writeToken), http.StatusNotFound)
+	MakeRequest(t, NewRequest(t, "POST", orgGroupsURL+"/org-gpu/registration-token").AddTokenAuth(writeToken), http.StatusNotFound) // not the regular token of ID 0
+	assert.NotEmpty(t, registrationToken(fmt.Sprintf("%s/%d/registration-token", adminGroupsURL, global.ID), getUserToken(t, "user1", auth_model.AccessTokenScopeWriteAdmin)))
 }
 
 func loginRepoAdmin(t *testing.T, repo *repo_model.Repository) *TestSession {

@@ -64,6 +64,11 @@ var (
 		User: audit_model.UserOAuth2ApplicationRevoke,
 	}
 
+	ManagedSSHKeyGenerate = ScopedActions{
+		User: audit_model.UserManagedSSHKeyGenerate,
+		Org:  audit_model.OrganizationManagedSSHKeyGenerate,
+	}
+
 	WebhookAdd = ScopedActions{
 		Repo:   audit_model.RepositoryWebhookAdd,
 		Org:    audit_model.OrganizationWebhookAdd,
@@ -134,6 +139,11 @@ var (
 		Org:    audit_model.OrganizationRunnerGroupRemove,
 		User:   audit_model.UserRunnerGroupRemove,
 		System: audit_model.SystemRunnerGroupRemove,
+	}
+	RunnerGroupToken = ScopedActions{
+		Org:    audit_model.OrganizationRunnerGroupToken,
+		User:   audit_model.UserRunnerGroupToken,
+		System: audit_model.SystemRunnerGroupToken,
 	}
 
 	VariableAdd = ScopedActions{

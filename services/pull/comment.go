@@ -97,14 +97,14 @@ func CreatePushPullComment(ctx context.Context, pusher *user_model.User, pr *iss
 		return nil, false, nil
 	}
 
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		return nil, false, err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	oldCommitID := oldRef
-	if !git.IsEmptyCommitID(oldRef) {
+	if !git.IsEmptyObjectID(oldRef) {
 		oldCommitID, err = gitRepo.GetRefCommitID(ctx, oldRef)
 		if err != nil {
 			return nil, false, err

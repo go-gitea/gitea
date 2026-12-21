@@ -233,9 +233,9 @@ func TestActionsRunnerModify(t *testing.T) {
 		assert.Contains(t, resp.Body.String(), fmt.Sprintf(`href="%s/%d"`, adminGroupsURL, group.ID))
 		assert.NotContains(t, resp.Body.String(), fmt.Sprintf(`href="%s/%d"`, adminGroupsURL, orgGroup.ID))
 
-		updateGroup := func(t *testing.T, baseURL string, groupID int64, runners string, expected int) {
+		updateGroup := func(t *testing.T, baseURL string, groupID int64, oldRunners, runners string, expected int) {
 			req := NewRequestWithValues(t, "POST", fmt.Sprintf("%s/%d", baseURL, groupID), map[string]string{
-				"repos": strconv.FormatInt(repo1.ID, 10), "runners": runners,
+				"repos": strconv.FormatInt(repo1.ID, 10), "old_runners": oldRunners, "runners": runners,
 			})
 			sessionAdmin.MakeRequest(t, req, expected)
 		}
@@ -243,22 +243,26 @@ func TestActionsRunnerModify(t *testing.T) {
 		require.NoError(t, actions_model.CreateRunner(ctx, runner))
 		resp = sessionAdmin.MakeRequest(t, NewRequestf(t, "GET", "%s/%d", adminGroupsURL, group.ID), http.StatusOK)
 		assert.Contains(t, resp.Body.String(), "grouped-runner")
+		groupToken := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerToken{GroupID: group.ID})
+		assert.Contains(t, resp.Body.String(), groupToken.Token)
+		doAction(t, sessionAdmin, adminGroupsURL, group.ID, "reset_registration_token", http.StatusOK)
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerToken{ID: groupToken.ID}).IsActive)
 
-		updateGroup(t, orgGroupsURL, orgGroup.ID, "", http.StatusBadRequest)
+		updateGroup(t, orgGroupsURL, orgGroup.ID, "", "", http.StatusBadRequest)
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: orgGroup.ID})
-		updateGroup(t, orgGroupsURL, group.ID, "", http.StatusNotFound)
+		updateGroup(t, orgGroupsURL, group.ID, "", "", http.StatusNotFound)
 
-		updateGroup(t, adminGroupsURL, group.ID, strconv.FormatInt(runner.ID, 10), http.StatusOK)
+		updateGroup(t, adminGroupsURL, group.ID, "", strconv.FormatInt(runner.ID, 10), http.StatusOK)
 		assert.Equal(t, group.ID, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: runner.ID}).GroupID)
 		unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerAccess{GroupID: group.ID, RepoID: repo1.ID})
 
-		updateGroup(t, adminGroupsURL, group.ID, "", http.StatusOK)
+		updateGroup(t, adminGroupsURL, group.ID, strconv.FormatInt(runner.ID, 10), "", http.StatusOK)
 		assert.Zero(t, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: runner.ID}).GroupID)
 		doAction(t, sessionAdmin, adminGroupsURL, group.ID, "delete", http.StatusOK)
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerGroup{ID: group.ID})
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: group.ID})
 		for action, count := range map[audit_model.Action]int{
-			audit_model.SystemRunnerGroupAdd: 1, audit_model.SystemRunnerGroupUpdate: 2, audit_model.SystemRunnerGroupRemove: 1,
+			audit_model.SystemRunnerGroupAdd: 1, audit_model.SystemRunnerGroupUpdate: 2, audit_model.SystemRunnerGroupRemove: 1, audit_model.SystemRunnerGroupToken: 1,
 			audit_model.OrganizationRunnerGroupAdd: 1, audit_model.OrganizationRunnerGroupUpdate: 0,
 		} {
 			unittest.AssertCount(t, &audit_model.Event{Action: action}, count)
