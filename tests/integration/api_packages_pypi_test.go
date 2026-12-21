@@ -68,6 +68,8 @@ func TestPackagePyPI(t *testing.T) {
 
 		writer.WriteField("project_urls", "DOCUMENTATION , https://readthedocs.org")
 		writer.WriteField("project_urls", "Home-page, "+projectURL)
+		writer.WriteField("license", "MIT License")
+		writer.WriteField("license_expression", "MIT")
 
 		_ = closeFunc()
 
@@ -98,6 +100,7 @@ func TestPackagePyPI(t *testing.T) {
 				metadata, ok := pd.Metadata.(*pypi.Metadata)
 				require.True(t, ok)
 				assert.Equal(t, projectURL, metadata.ProjectURL)
+				assert.Equal(t, "MIT", metadata.License)
 			} else {
 				assert.IsType(t, &pypi.Metadata{}, pd.Metadata)
 			}
@@ -180,26 +183,6 @@ func TestPackagePyPI(t *testing.T) {
 		metadata, ok := pd.Metadata.(*pypi.Metadata)
 		require.True(t, ok)
 		assert.Empty(t, metadata.ProjectURL)
-	})
-
-	t.Run("UploadWithLicenseExpression", func(t *testing.T) {
-		defer tests.PrintCurrentTest(t)()
-
-		pkgName := "license-expression-package"
-		body, writer, closeFunc := createBasicMultipartFile("test.whl", pkgName, content)
-		writer.WriteField("license_expression", "MIT")
-		_ = closeFunc()
-
-		uploadHelper(t, body, writer.FormDataContentType(), http.StatusCreated)
-
-		pvs, err := packages.GetVersionsByPackageName(t.Context(), user.ID, packages.TypePyPI, pkgName)
-		require.NoError(t, err)
-		require.Len(t, pvs, 1)
-		pd, err := packages.GetPackageDescriptor(t.Context(), pvs[0])
-		require.NoError(t, err)
-		metadata, ok := pd.Metadata.(*pypi.Metadata)
-		require.True(t, ok)
-		assert.Equal(t, "MIT", metadata.License)
 	})
 
 	t.Run("Download", func(t *testing.T) {
