@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -38,53 +37,33 @@ func RegisterDownloaderFactory(factory base.DownloaderFactory) {
 	factories = append(factories, factory)
 }
 
-// IsMigrateURLAllowedForService checks the URL like IsMigrateURLAllowed, and additionally rejects local paths and SSH
+// IsMigrateURLAllowedForService checks the URL like IsMigrateURLAllowed, and additionally rejects SSH
 // unless it is a plain git migration, because other services are accessed by their remote API.
-func IsMigrateURLAllowedForService(remoteURL string, serviceType structs.GitServiceType, doer *user_model.User) error {
+func IsMigrateURLAllowedForService(remoteURL string, serviceType structs.GitServiceType) error {
 	if serviceType != structs.PlainGitService {
-		if u, err := giturl.ParseGitURL(remoteURL); err == nil && (u.Scheme == "file" || u.Scheme == "ssh") {
+		if u, err := giturl.ParseGitURL(remoteURL); err == nil && u.Scheme == "ssh" {
 			return &git.ErrInvalidCloneAddr{Host: remoteURL, IsProtocolInvalid: true}
 		}
 	}
-	return IsMigrateURLAllowed(remoteURL, doer)
+	return IsMigrateURLAllowed(remoteURL)
 }
 
 // IsMigrateURLAllowed checks if an URL is allowed to be migrated from
-func IsMigrateURLAllowed(remoteURL string, doer *user_model.User) error {
-	// Remote address can be HTTP/HTTPS/Git/SSH URL, SCP syntax or local path.
+func IsMigrateURLAllowed(remoteURL string) error {
+	// Remote address can be HTTP/HTTPS/Git/SSH URL or SCP syntax, local paths are not supported.
 	u, err := url.Parse(remoteURL)
 	if gitURL, gitErr := giturl.ParseGitURL(remoteURL); gitErr == nil && gitURL.Scheme == "ssh" {
-		u, err = gitURL.URL, nil // url.Parse rejects SCP syntax, but local paths must keep its Windows volume handling
+		u, err = gitURL.URL, nil // url.Parse rejects SCP syntax
 	}
 	if err != nil {
 		return &git.ErrInvalidCloneAddr{IsURLError: true, Host: remoteURL}
-	}
-
-	if u.Scheme == "file" || u.Scheme == "" {
-		if !doer.CanImportLocal() {
-			return &git.ErrInvalidCloneAddr{Host: "<LOCAL_FILESYSTEM>", IsPermissionDenied: true, LocalPath: true}
-		}
-		isAbs := filepath.IsAbs(u.Host + u.Path)
-		if !isAbs {
-			return &git.ErrInvalidCloneAddr{Host: "<LOCAL_FILESYSTEM>", IsInvalidPath: true, LocalPath: true}
-		}
-		isDir, err := util.IsDir(u.Host + u.Path)
-		if err != nil {
-			log.Error("Unable to check if %s is a directory: %v", u.Host+u.Path, err)
-			return err
-		}
-		if !isDir {
-			return &git.ErrInvalidCloneAddr{Host: "<LOCAL_FILESYSTEM>", IsInvalidPath: true, LocalPath: true}
-		}
-
-		return nil
 	}
 
 	if u.Scheme == "git" && u.Port() != "" && (strings.Contains(remoteURL, "%0d") || strings.Contains(remoteURL, "%0a")) {
 		return &git.ErrInvalidCloneAddr{Host: u.Host, IsURLError: true}
 	}
 
-	if u.Opaque != "" || u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "git" && u.Scheme != "ssh" {
+	if u.Opaque != "" || u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "git" && u.Scheme != "ssh" {
 		return &git.ErrInvalidCloneAddr{Host: u.Host, IsProtocolInvalid: true, IsPermissionDenied: true, IsURLError: true}
 	}
 
@@ -94,30 +73,28 @@ func IsMigrateURLAllowed(remoteURL string, doer *user_model.User) error {
 	}
 
 	if err := egress.NewMigrationPolicy().CheckHostIPs(u); err != nil {
-		return &git.ErrInvalidCloneAddr{Host: u.Hostname(), IsPermissionDenied: true}
+		log.Warn("IsMigrateURLAllowed: %v", err)
+		return &git.ErrInvalidCloneAddr{Host: u.Hostname(), IsPermissionDenied: true, Reason: err}
 	}
 	return nil
 }
 
-func IsLFSEndpointAllowed(endpoint string, doer *user_model.User) error {
-	if !doer.CanImportLocal() && lfs.IsLocalEndpoint(endpoint) { // DetermineEndpoint checks whether local paths exist
-		return &git.ErrInvalidCloneAddr{Host: "<LOCAL_FILESYSTEM>", IsPermissionDenied: true, LocalPath: true}
-	}
+func IsLFSEndpointAllowed(endpoint string) error {
 	ep := lfs.DetermineEndpoint("", endpoint)
 	if ep == nil {
 		return util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "repo.migrate.invalid_lfs_endpoint")
 	}
-	return IsMigrateURLAllowed(ep.String(), doer)
+	return IsMigrateURLAllowed(ep.String())
 }
 
 // MigrateRepository migrate repository according MigrateOptions
 func MigrateRepository(ctx context.Context, doer *user_model.User, ownerName string, opts base.MigrateOptions, messenger base.Messenger) (*repo_model.Repository, error) {
-	err := IsMigrateURLAllowedForService(opts.CloneAddr, opts.GitServiceType, doer)
+	err := IsMigrateURLAllowedForService(opts.CloneAddr, opts.GitServiceType)
 	if err != nil {
 		return nil, err
 	}
 	if opts.LFS && len(opts.LFSEndpoint) > 0 {
-		err := IsMigrateURLAllowed(opts.LFSEndpoint, doer)
+		err := IsMigrateURLAllowed(opts.LFSEndpoint)
 		if err != nil {
 			return nil, err
 		}
@@ -130,7 +107,7 @@ func MigrateRepository(ctx context.Context, doer *user_model.User, ownerName str
 	uploader := NewGiteaLocalUploader(ctx, doer, ownerName, opts.RepoName)
 	uploader.gitServiceType = opts.GitServiceType
 
-	if err := migrateRepository(ctx, doer, downloader, wrapGithubIssueRecoveryUploader(uploader, downloader), opts, messenger); err != nil {
+	if err := migrateRepository(ctx, downloader, wrapGithubIssueRecoveryUploader(uploader, downloader), opts, messenger); err != nil {
 		if err1 := uploader.Rollback(); err1 != nil {
 			log.Error("rollback failed: %v", err1)
 		}
@@ -177,7 +154,7 @@ func newDownloader(ctx context.Context, ownerName string, opts base.MigrateOptio
 	return downloader, nil
 }
 
-func migrateRepository(ctx context.Context, doer *user_model.User, downloader base.Downloader, uploader base.Uploader, opts base.MigrateOptions, messenger base.Messenger) error {
+func migrateRepository(ctx context.Context, downloader base.Downloader, uploader base.Uploader, opts base.MigrateOptions, messenger base.Messenger) error {
 	if messenger == nil {
 		messenger = base.NilMessenger
 	}
@@ -201,20 +178,12 @@ func migrateRepository(ctx context.Context, doer *user_model.User, downloader ba
 	// SECURITY: If the downloader is not a RepositoryRestorer then we need to recheck the CloneURL
 	if _, ok := downloader.(*RepositoryRestorer); !ok {
 		// Now the clone URL can be rewritten by the downloader so we must recheck
-		if err := IsMigrateURLAllowed(repo.CloneURL, doer); err != nil {
+		if err := IsMigrateURLAllowed(repo.CloneURL); err != nil {
 			return err
 		}
 
-		// SECURITY: Ensure that we haven't been redirected from an external to a local filesystem
 		// Now we know all of these must parse
-		cloneAddrURL, _ := giturl.ParseGitURL(opts.CloneAddr)
 		cloneURL, _ := giturl.ParseGitURL(repo.CloneURL)
-
-		if cloneURL.Scheme == "file" || cloneURL.Scheme == "" {
-			if cloneAddrURL.Scheme != "file" && cloneAddrURL.Scheme != "" {
-				return errors.New("repo info has changed from external to local filesystem")
-			}
-		}
 
 		// SECURITY: an SSH clone authenticates with a managed key, so it must be the address the doer chose it for
 		if cloneURL.Scheme == "ssh" && repo.CloneURL != opts.CloneAddr {

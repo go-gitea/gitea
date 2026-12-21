@@ -37,7 +37,7 @@ func TestDisableMergeQueueKeepsSettings(t *testing.T) {
 	contexttest.LoadRepo(t, ctx, 1)
 	rule := &git_model.ProtectedBranch{RepoID: 1, RuleName: "release"}
 	rule.RequireMergeQueue = true
-	rule.MergeQueue = git_model.DefaultMergeQueueConfig()
+	rule.MergeQueue = git_model.DefaultMergeQueueConfig(repo_model.DefaultPullRequestsConfig())
 	rule.MergeQueue.MinEntriesToMerge = 2
 	require.NoError(t, db.Insert(ctx, rule))
 	contexttest.MockRequestPostForm(ctx.Req, url.Values{

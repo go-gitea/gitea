@@ -108,8 +108,8 @@ func TestLongLineDiffRendering(t *testing.T) {
 	const suffix = "DISCARDED_SUFFIX"
 	const short = "following short line"
 	contextLine := strings.Repeat("context ", 8) + suffix + "\n"
-	before := git.FastImportCommit{Ref: "refs/heads/long-line-before"}
-	after := git.FastImportCommit{Ref: "refs/heads/long-line-after"}
+	before := git.FastImportCommand{Ref: "refs/heads/long-line-before"}
+	after := git.FastImportCommand{Ref: "refs/heads/long-line-after"}
 	for _, name := range []string{"long.txt", "long.csv"} {
 		before.Files = append(before.Files, git.FastImportFile{Path: name, Content: strings.Repeat("old ", 16) + suffix + "\n" + contextLine + short + "\n"})
 		after.Files = append(after.Files, git.FastImportFile{Path: name, Content: strings.Repeat("new ", 16) + suffix + "\n" + contextLine + short + "\n"})
@@ -117,7 +117,7 @@ func TestLongLineDiffRendering(t *testing.T) {
 	outsideHunk := "header\n" + contextLine + strings.Repeat("unchanged\n", 6)
 	before.Files = append(before.Files, git.FastImportFile{Path: "outside.csv", Content: outsideHunk + "old\n"})
 	after.Files = append(after.Files, git.FastImportFile{Path: "outside.csv", Content: outsideHunk + "new\n"})
-	require.NoError(t, git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommit{before, after}))
+	require.NoError(t, git.ForceFastImport(t.Context(), repo.CodeStorageRepo(), []git.FastImportCommand{before, after}))
 
 	oldPrefix := strings.Repeat("old ", 8)[:31]
 	newPrefix := strings.Repeat("new ", 8)[:31]
