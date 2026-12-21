@@ -86,6 +86,9 @@ func AddGPGKey(ctx context.Context, ownerID int64, content, token, signature str
 				signer, err = openpgp.CheckArmoredDetachedSignature(ekeys, strings.NewReader(token+"\r\n"), strings.NewReader(signature), nil)
 			}
 			if err != nil {
+				if _, errSig := ExtractSignature(signature); errSig != nil { // CheckArmoredDetachedSignature hides unsupported-algorithm errors
+					err = errSig
+				}
 				log.Debug("AddGPGKey CheckArmoredDetachedSignature failed: %v", err)
 				return nil, ErrGPGInvalidTokenSignature{
 					ID:      ekeys[0].PrimaryKey.KeyIdString(),

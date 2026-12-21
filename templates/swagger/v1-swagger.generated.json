@@ -5989,6 +5989,12 @@
           },
           {
             "type": "string",
+            "description": "Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.",
+            "name": "exclude_labels",
+            "in": "query"
+          },
+          {
+            "type": "string",
             "description": "Comma-separated list of milestone names. Fetch only issues that have any of these milestones. Non existent milestones are discarded.",
             "name": "milestones",
             "in": "query"
@@ -11549,6 +11555,12 @@
             "type": "string",
             "description": "comma separated list of label names. Fetch only issues that have all of these labels. Non-existent labels are discarded.",
             "name": "labels",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.",
+            "name": "exclude_labels",
             "in": "query"
           },
           {
@@ -29117,7 +29129,7 @@
           "x-go-name": "State"
         },
         "target_url": {
-          "description": "TargetURL is the URL to link to for more details",
+          "description": "TargetURL is the http(s) or relative URL to link to for more details",
           "type": "string",
           "x-go-name": "TargetURL"
         }
@@ -30438,6 +30450,11 @@
           "type": "boolean",
           "x-go-name": "IgnoreWhitespaceConflicts"
         },
+        "immutable_releases": {
+          "description": "Whether newly published releases are immutable, existing ones lock when next saved as published",
+          "type": "boolean",
+          "x-go-name": "ImmutableReleases"
+        },
         "internal_tracker": {
           "$ref": "#/definitions/InternalTracker"
         },
@@ -30641,11 +30658,6 @@
           "description": "Whether the user can use Git hooks",
           "type": "boolean",
           "x-go-name": "AllowGitHook"
-        },
-        "allow_import_local": {
-          "description": "Whether the user can import local repositories",
-          "type": "boolean",
-          "x-go-name": "AllowImportLocal"
         },
         "description": {
           "description": "The user's personal description or bio",
@@ -33681,6 +33693,10 @@
           "type": "string",
           "x-go-name": "HTMLURL"
         },
+        "in_merge_queue": {
+          "type": "boolean",
+          "x-go-name": "InMergeQueue"
+        },
         "merged": {
           "type": "boolean",
           "x-go-name": "HasMerged"
@@ -34054,6 +34070,11 @@
           "format": "int64",
           "x-go-name": "ID"
         },
+        "immutable": {
+          "description": "Whether the tag, target and assets are locked",
+          "type": "boolean",
+          "x-go-name": "IsImmutable"
+        },
         "name": {
           "description": "The display title of the release",
           "type": "string",
@@ -34404,6 +34425,11 @@
         "ignore_whitespace_conflicts": {
           "type": "boolean",
           "x-go-name": "IgnoreWhitespaceConflicts"
+        },
+        "immutable_releases": {
+          "description": "Whether newly published releases are immutable",
+          "type": "boolean",
+          "x-go-name": "ImmutableReleases"
         },
         "internal": {
           "type": "boolean",
