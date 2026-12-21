@@ -183,7 +183,7 @@
 			{{end}}
 			{{if .HasPullRequest}}
 				<div class="ui segment flex-text-block tw-gap-4">
-					{{template "shared/issueicon" .}}
+					{{template "shared/issueicon" (dict "Issue" .PullRequest.Issue)}}
 					<div class="issue-title tw-break-anywhere">
 						{{ctx.RenderUtils.RenderIssueTitle .PullRequest.Issue.Title $.Repository}}
 						<span class="index">#{{.PullRequest.Issue.Index}}</span>
@@ -203,7 +203,7 @@
 			{{else if .CanCreatePullRequest}}
 				<div class="ui info message flex-text-block pullrequest-form-toggle {{if .ExpandNewPrForm}}tw-hidden{{end}}">
 					<span class="tw-flex-1">{{ctx.Locale.Tr "repo.pulls.new.description"}}</span>
-					<a class="ui button primary show-panel toggle" data-panel=".pullrequest-form-toggle, .pullrequest-form">{{ctx.Locale.Tr "repo.pulls.new"}}</a>
+					<button type="button" class="ui button primary show-panel toggle" data-panel=".pullrequest-form-toggle, .pullrequest-form">{{ctx.Locale.Tr "repo.pulls.new"}}</button>
 				</div>
 				<div class="pullrequest-form {{if not .ExpandNewPrForm}}tw-hidden{{end}}">
 					{{template "repo/issue/new_form" .}}

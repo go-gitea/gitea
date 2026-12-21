@@ -14,11 +14,13 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
+	repo_service "gitea.dev/services/repository"
 )
 
 const (
@@ -32,21 +34,23 @@ func Keys(ctx *context.Context) {
 		return
 	}
 
-	ctx.Data["Title"] = ctx.Tr("settings.ssh_gpg_keys")
 	ctx.Data["PageIsSettingsKeys"] = true
 	ctx.Data["DisableSSH"] = setting.SSH.Disabled
 	ctx.Data["BuiltinSSH"] = setting.SSH.StartBuiltinServer
 	ctx.Data["AllowPrincipals"] = setting.SSH.AuthorizedPrincipalsEnabled
 
 	loadKeysData(ctx)
+	if ctx.Written() {
+		return
+	}
 
 	ctx.HTML(http.StatusOK, tplSettingsKeys)
 }
 
 // KeysPost response for change user's SSH/GPG keys
 func KeysPost(ctx *context.Context) {
+	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action cannot just show a JSON error: GPG errors must reveal signing instructions and a signature input.
 	form := web.GetForm[*forms.AddKeyForm](ctx)
-	ctx.Data["Title"] = ctx.Tr("settings_title")
 	ctx.Data["PageIsSettingsKeys"] = true
 	ctx.Data["DisableSSH"] = setting.SSH.Disabled
 	ctx.Data["BuiltinSSH"] = setting.SSH.StartBuiltinServer
@@ -54,6 +58,9 @@ func KeysPost(ctx *context.Context) {
 
 	if ctx.HasError() {
 		loadKeysData(ctx)
+		if ctx.Written() {
+			return
+		}
 
 		ctx.HTML(http.StatusOK, tplSettingsKeys)
 		return
@@ -76,6 +83,9 @@ func KeysPost(ctx *context.Context) {
 			switch {
 			case asymkey_model.IsErrKeyAlreadyExist(err), asymkey_model.IsErrKeyNameAlreadyUsed(err):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Content"] = true
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.ssh_principal_been_used"), tplSettingsKeys, &form)
@@ -112,11 +122,17 @@ func KeysPost(ctx *context.Context) {
 				ctx.Redirect(setting.AppSubURL + "/user/settings/keys")
 			case asymkey_model.IsErrGPGKeyIDAlreadyUsed(err):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Content"] = true
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.gpg_key_id_used"), tplSettingsKeys, &form)
 			case errors.As(err, &errInvalidTokenSignature):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 				ctx.Data["Err_Content"] = true
 				ctx.Data["Err_Signature"] = true
 				keyID := errInvalidTokenSignature.ID
@@ -125,6 +141,9 @@ func KeysPost(ctx *context.Context) {
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.gpg_invalid_token_signature"), tplSettingsKeys, &form)
 			case errors.As(err, &errNoEmailFound):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Content"] = true
 				ctx.Data["Err_Signature"] = true
@@ -163,6 +182,9 @@ func KeysPost(ctx *context.Context) {
 			switch {
 			case errors.As(err, &errInvalidTokenSignature):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 				ctx.Data["VerifyingID"] = form.KeyID
 				ctx.Data["Err_Signature"] = true
 				keyID := errInvalidTokenSignature.ID
@@ -203,11 +225,17 @@ func KeysPost(ctx *context.Context) {
 			switch {
 			case asymkey_model.IsErrKeyAlreadyExist(err):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Content"] = true
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.ssh_key_been_used"), tplSettingsKeys, &form)
 			case asymkey_model.IsErrKeyNameAlreadyUsed(err):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Title"] = true
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.ssh_key_name_used"), tplSettingsKeys, &form)
@@ -243,6 +271,9 @@ func KeysPost(ctx *context.Context) {
 			switch {
 			case errors.As(err, &errInvalidTokenSignature):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 				ctx.Data["Err_Signature"] = true
 				ctx.Data["Fingerprint"] = errInvalidTokenSignature.Fingerprint
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.ssh_invalid_token_signature"), tplSettingsKeys, &form)
@@ -316,6 +347,7 @@ func DeleteKey(ctx *context.Context) {
 }
 
 func loadKeysData(ctx *context.Context) {
+	ctx.Data["Title"] = ctx.Tr("settings.ssh_gpg_keys")
 	keys, err := db.Find[asymkey_model.PublicKey](ctx, asymkey_model.FindPublicKeyOptions{
 		OwnerID:    ctx.Doer.ID,
 		NotKeytype: asymkey_model.KeyTypePrincipal,
@@ -364,4 +396,20 @@ func loadKeysData(ctx *context.Context) {
 
 	ctx.Data["VerifyingID"] = ctx.FormString("verify_gpg")
 	ctx.Data["VerifyingFingerprint"] = ctx.FormString("verify_ssh")
+
+	managedKeypair, err := user_model.GetSSHKeypairByOwner(ctx, ctx.Doer.ID)
+	if err != nil && !errors.Is(err, util.ErrNotExist) {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["ManagedSSHKey"] = managedKeypair
+}
+
+func RegenerateSSHKeypair(ctx *context.Context) {
+	if _, err := repo_service.RegenerateManagedSSHKey(ctx, ctx.Doer); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("settings.managed_ssh_generated"))
+	ctx.JSONRedirect(setting.AppSubURL + "/user/settings/keys")
 }

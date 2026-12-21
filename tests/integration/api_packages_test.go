@@ -129,6 +129,8 @@ func TestPackageAPI(t *testing.T) {
 			}
 
 			url := fmt.Sprintf("/api/v1/packages/%s/generic/%s", user.Name, c.packageName) + c.suffix
+			MakeRequest(t, NewRequest(t, "DELETE", url), http.StatusUnauthorized)
+
 			req := NewRequest(t, "DELETE", url).
 				AddTokenAuth(tokenWritePackage)
 			MakeRequest(t, req, http.StatusNoContent)
@@ -231,6 +233,10 @@ func TestPackageAPI(t *testing.T) {
 		ap4 := DecodeJSON(t, resp, &api.Package{})
 		assert.Nil(t, ap4.Repository)
 
+		req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/packages/%s/generic/%s/%s", user.Name, packageName, packageVersion))
+		resp = MakeRequest(t, req, http.StatusOK)
+		assert.Nil(t, DecodeJSON(t, resp, &api.Package{}).Repository)
+
 		assert.NoError(t, packages_model.UnlinkRepositoryFromAllPackages(t.Context(), privateRepoID))
 	})
 
@@ -321,6 +327,19 @@ func TestPackageAccess(t *testing.T) {
 		{limitedOrgNoMember, http.StatusUnauthorized},
 		{publicOrgNoMember, http.StatusUnauthorized},
 	}
+	anonymousTargets := []Target{
+		{admin, http.StatusOK},
+		{inactive, http.StatusOK},
+		{user, http.StatusOK},
+		{limitedUser, http.StatusUnauthorized},
+		{privateUser, http.StatusUnauthorized},
+		{privateOrgMember, http.StatusUnauthorized},
+		{limitedOrgMember, http.StatusUnauthorized},
+		{publicOrgMember, http.StatusOK},
+		{privateOrgNoMember, http.StatusUnauthorized},
+		{limitedOrgNoMember, http.StatusUnauthorized},
+		{publicOrgNoMember, http.StatusOK},
+	}
 
 	t.Run("Upload", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
@@ -410,20 +429,8 @@ func TestPackageAccess(t *testing.T) {
 				},
 			},
 			{ // Without credentials only public owners are accessible
-				Doer: nil,
-				Targets: []Target{
-					{admin, http.StatusOK},
-					{inactive, http.StatusOK},
-					{user, http.StatusOK},
-					{limitedUser, http.StatusUnauthorized},
-					{privateUser, http.StatusUnauthorized},
-					{privateOrgMember, http.StatusUnauthorized},
-					{limitedOrgMember, http.StatusUnauthorized},
-					{publicOrgMember, http.StatusOK},
-					{privateOrgNoMember, http.StatusUnauthorized},
-					{limitedOrgNoMember, http.StatusUnauthorized},
-					{publicOrgNoMember, http.StatusOK},
-				},
+				Doer:    nil,
+				Targets: anonymousTargets,
 			},
 			{ // Inactive users have no access
 				Doer:    inactive,
@@ -477,6 +484,16 @@ func TestPackageAccess(t *testing.T) {
 				AddTokenAuth(tokenReadPackage)
 			MakeRequest(t, req, target.ExpectedStatus)
 		}
+
+		for _, target := range anonymousTargets {
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/"+target.Owner.Name), target.ExpectedStatus)
+		}
+	})
+
+	t.Run("DisabledAdmin", func(t *testing.T) {
+		admin.IsActive = false
+		assert.NoError(t, user_model.UpdateUserCols(t.Context(), admin, "is_active"))
+		MakeRequest(t, NewRequest(t, "GET", setting.AppURL+"v2/_catalog").AddBasicAuth(admin.Name), http.StatusUnauthorized)
 	})
 }
 

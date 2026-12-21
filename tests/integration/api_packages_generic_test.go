@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	neturl "net/url"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -95,9 +96,11 @@ func TestPackageGeneric(t *testing.T) {
 				AddBasicAuth(user.Name)
 			MakeRequest(t, req, http.StatusBadRequest)
 
-			req = NewRequestWithBody(t, "PUT", fmt.Sprintf("/api/packages/%s/generic/%s/%s/%s", user.Name, packageName, packageVersion, "inva|id.name"), bytes.NewReader(content)).
-				AddBasicAuth(user.Name)
-			MakeRequest(t, req, http.StatusBadRequest)
+			for _, invalidFilename := range []string{"inva|id.name", strings.Repeat("a", 256)} {
+				req := NewRequestWithBody(t, "PUT", url+"/"+invalidFilename, bytes.NewReader(content)).
+					AddBasicAuth(user.Name)
+				MakeRequest(t, req, http.StatusBadRequest)
+			}
 		})
 	})
 
@@ -144,12 +147,12 @@ func TestPackageGeneric(t *testing.T) {
 			defer tests.PrintCurrentTest(t)()
 
 			switch setting.Packages.Storage.Type {
-			case setting.MinioStorageType:
-				defer test.MockVariableValue(&setting.Packages.Storage.MinioConfig.ServeDirect, true)()
+			case setting.S3StorageType:
+				defer test.MockVariableValue(&setting.Packages.Storage.S3Config.ServeDirect, true)()
 			case setting.AzureBlobStorageType:
 				defer test.MockVariableValue(&setting.Packages.Storage.AzureBlobConfig.ServeDirect, true)()
 			default:
-				t.Skip("Test skipped for non-Minio-storage and non-AzureBlob-storage.")
+				t.Skip("Test skipped for non-S3-storage and non-AzureBlob-storage.")
 			}
 
 			req = NewRequest(t, "HEAD", url+"/"+filename)

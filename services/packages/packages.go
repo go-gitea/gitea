@@ -84,7 +84,7 @@ func CreatePackageAndAddFile(ctx context.Context, pvci *PackageCreationInfo, pfc
 
 // CreatePackageOrAddFileToExisting creates a package with a file or adds the file if the package exists already
 func CreatePackageOrAddFileToExisting(ctx context.Context, pvci *PackageCreationInfo, pfci *PackageFileCreationInfo) (pv *packages_model.PackageVersion, pf *packages_model.PackageFile, err error) {
-	lockKey := fmt.Sprintf("pkg-upsert-%v-%v-%v", pvci.PackageType, pvci.Name, pvci.Version)
+	lockKey := fmt.Sprintf("pkg-upsert-%d-%v-%v-%v", pvci.Owner.ID, pvci.PackageType, pvci.Name, pvci.Version)
 	err = globallock.LockAndDo(ctx, lockKey, func(ctx context.Context) error {
 		pv, pf, err = createPackageAndAddFile(ctx, pvci, pfci, true)
 		return err

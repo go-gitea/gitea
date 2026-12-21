@@ -22,13 +22,17 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"time"
 
+	"gitea.dev/modules/consts"
 	"gitea.dev/modules/egress"
 	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 
 	"github.com/Azure/go-ntlmssp"
 	"golang.org/x/net/proxy"
@@ -94,14 +98,31 @@ func Run(ctx context.Context) error {
 	handler := newServer(gitPolicy, basicAuth(user), proxyTLS)
 	handler.proxyNTLM = strings.EqualFold(gitOption("http.proxyAuthMethod", "GIT_HTTP_PROXY_AUTHMETHOD"), "ntlm")
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	context.AfterFunc(ctx, func() { _ = srv.Close() })
+	context.AfterFunc(ctx, func() {
+		running.Store(false)
+		_ = srv.Close()
+	})
 	go func() {
 		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 			log.Error("git proxy: %v", err)
 		}
 	}()
 	gitcmd.SetExtraEnvs(gitEnvs((&url.URL{Scheme: "http", User: user, Host: ln.Addr().String()}).String()))
+	running.Store(true)
 	return nil
+}
+
+var running atomic.Bool
+
+// SSHProxyCommand tunnels ssh like git:// remotes, empty while the proxy isn't running
+func SSHProxyCommand() string {
+	if !running.Load() {
+		return ""
+	}
+	if consts.IsWindows { // Win32-OpenSSH runs it without a POSIX shell
+		return `"` + setting.AppPath + `" %h %p`
+	}
+	return util.ShellEscape(setting.AppPath) + " %h %p"
 }
 
 // gitEnvs route git's http(s) remotes through proxyURL and its git:// remotes through MaybeTunnel, command scope config beats every config file and keeps the credentials out of process listings
@@ -110,9 +131,10 @@ func gitEnvs(proxyURL string) []string {
 		"GIT_CONFIG_PARAMETERS=" + strings.TrimSpace(os.Getenv("GIT_CONFIG_PARAMETERS")+" 'http.proxy="+proxyURL+"'"),
 		"GIT_HTTP_PROXY_AUTHMETHOD=basic",
 		"no_proxy=", "NO_PROXY=", // git honors no_proxy even for a configured proxy
+		proxyURLEnv + "=" + proxyURL,
 	}
 	if setting.GitConfig.GetOption("core.gitProxy") == "" { // the operator's own git:// proxy command stays in charge
-		envs = append(envs, "GIT_PROXY_COMMAND="+setting.AppPath, proxyURLEnv+"="+proxyURL)
+		envs = append(envs, "GIT_PROXY_COMMAND="+setting.AppPath)
 	}
 	return envs
 }
@@ -146,8 +168,7 @@ func tunnel(proxyURL, target string) error {
 		_, _ = io.Copy(conn, os.Stdin)
 		closeWrite(conn)
 	}()
-	_, err = io.Copy(os.Stdout, conn)
-	return err
+	return copyConn(os.Stdout, conn)
 }
 
 // proxyTLSConfig loads the files of git's http.proxySSL* options, like curl the CA file replaces the system roots
@@ -377,15 +398,25 @@ func withBuffered(conn net.Conn, r *bufio.Reader) net.Conn {
 func relay(client, upstream net.Conn) {
 	done := make(chan struct{})
 	go func() {
-		_, _ = io.Copy(upstream, client)
+		_ = copyConn(upstream, client)
 		closeWrite(upstream)
 		close(done)
 	}()
-	_, _ = io.Copy(client, upstream)
+	_ = copyConn(client, upstream)
 	closeWrite(client)
 	<-done
 	_ = client.Close()
 	_ = upstream.Close()
+}
+
+// copyConn falls back to a plain copy as some vendor kernels fail splice with EBADF, Go only does so on EINVAL
+// needed because of https://github.com/go-gitea/gitea/issues/40367
+func copyConn(dst io.Writer, src io.Reader) error {
+	n, err := io.Copy(dst, src)
+	if n == 0 && errors.Is(err, syscall.EBADF) {
+		_, err = io.Copy(struct{ io.Writer }{dst}, struct{ io.Reader }{src})
+	}
+	return err
 }
 
 func closeWrite(conn net.Conn) {

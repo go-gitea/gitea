@@ -69,6 +69,10 @@ func (err ErrCircularDependency) Error() string {
 	return fmt.Sprintf("circular dependencies exists (two issues blocking each other) [issue id: %d, dependency id: %d]", err.IssueID, err.DependencyID)
 }
 
+func (err ErrCircularDependency) Unwrap() error {
+	return util.ErrInvalidArgument
+}
+
 // ErrDependenciesLeft represents an error where the issue you're trying to close still has dependencies left.
 type ErrDependenciesLeft struct {
 	IssueID int64
@@ -122,6 +126,9 @@ const (
 
 // CreateIssueDependency creates a new dependency for an issue
 func CreateIssueDependency(ctx context.Context, user *user_model.User, issue, dep *Issue) error {
+	if issue.ID == dep.ID {
+		return util.NewInvalidArgumentErrorf("issue cannot depend on itself")
+	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		// Check if it already exists
 		exists, err := issueDepExists(ctx, issue.ID, dep.ID)
