@@ -114,7 +114,7 @@ func testAPIListReleasesWithWriteToken(t *testing.T) {
 	testAPIListReleasesTagNames(t, link+"?draft=false&pre-release=false", token, []string{"v1.1"}, "exclude drafts and pre-releases")
 	testAPIListReleasesTagNames(t, link+"?pre-release=true", token, []string{"v1.0"}, "only get pre-release")
 	testAPIListReleasesTagNames(t, link+"?draft=true&pre-release=true", token, nil, "there is no pre-release draft")
-	testAPIListReleasesTagNames(t, link+"?tag_filter=v1*", token, []string{"v1.0", "v1.1"}, "prefix tag filter")
+	testAPIListReleasesTagNames(t, link+"?tag_filter=V1*", token, []string{"v1.0", "v1.1"}, "case insensitive prefix tag filter")
 	testAPIListReleasesTagNames(t, link+"?tag_filter=*1.0", token, []string{"v1.0"}, "suffix tag filter")
 	testAPIListReleasesTagNames(t, link+"?tag_filter=*raft*", token, []string{"draft-release"}, "substring tag filter")
 	testAPIListReleasesTagNames(t, link+"?tag_filter=v1._", token, nil, "underscore is not a wildcard")
@@ -249,8 +249,10 @@ func TestAPICreateAndUpdateRelease(t *testing.T) {
 	}
 	unittest.AssertExistsAndLoadBean(t, rel)
 	assert.Equal(t, rel.Note, newRelease.Note)
-	MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/%s/%s", owner.Name, repo.Name), &api.EditRepoOption{HasReleases: new(true)}).AddTokenAuth(token), http.StatusOK)
+	MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/%s/%s", owner.Name, repo.Name), &api.EditRepoOption{HasReleases: new(true), ImmutableReleases: new(true)}).AddTokenAuth(token), http.StatusOK)
 	assert.Equal(t, rel.ID, repo_model.GetLatestReleaseID(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})))
+	MakeRequest(t, NewRequestWithJSON(t, "PATCH", urlStr, &api.EditReleaseOption{MakeLatest: "true"}).AddTokenAuth(token), http.StatusOK)
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID}).IsImmutableReleasesEnabled(t.Context()))
 }
 
 func TestAPICreateRelease(t *testing.T) {

@@ -79,13 +79,14 @@ func NewSecretKey() (string, error) {
 type SSHKeyType string
 
 const (
-	SSHKeyRSA     SSHKeyType = "rsa"
-	SSHKeyECDSA   SSHKeyType = "ecdsa"
-	SSHKeyED25519 SSHKeyType = "ed25519"
+	SSHKeyRSA            SSHKeyType = "rsa"
+	SSHKeyECDSA          SSHKeyType = "ecdsa"
+	SSHKeyED25519        SSHKeyType = "ed25519"
+	SSHKeyMLDSA44Ed25519 SSHKeyType = "mldsa44-ed25519"
 )
 
 func NewSSHKey(keyType SSHKeyType, bits int) (ssh.PublicKey, *pem.Block, error) {
-	pub, priv, err := commonKeyGen(keyType, bits)
+	priv, err := commonKeyGen(keyType, bits)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -93,7 +94,7 @@ func NewSSHKey(keyType SSHKeyType, bits int) (ssh.PublicKey, *pem.Block, error) 
 	if err != nil {
 		return nil, nil, err
 	}
-	sshPub, err := ssh.NewPublicKey(pub)
+	sshPub, err := ssh.NewPublicKey(priv.Public())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -101,37 +102,31 @@ func NewSSHKey(keyType SSHKeyType, bits int) (ssh.PublicKey, *pem.Block, error) 
 	return sshPub, pemPriv, nil
 }
 
-// commonKeyGen is an abstraction over rsa, ecdsa, and ed25519 generating functions
-func commonKeyGen(keyType SSHKeyType, bits int) (crypto.PublicKey, crypto.PrivateKey, error) {
+func commonKeyGen(keyType SSHKeyType, bits int) (crypto.Signer, error) {
 	switch keyType {
 	case SSHKeyRSA:
 		bits = util.IfZero(bits, consts.AsymKeyDefaultBitsRsa)
 		if bits < consts.AsymKeyMinBitsRsa {
-			return nil, nil, util.NewInvalidArgumentErrorf("invalid rsa bits: %d", bits)
+			return nil, util.NewInvalidArgumentErrorf("invalid rsa bits: %d", bits)
 		}
-		privateKey, err := rsa.GenerateKey(rand.Reader, bits)
-		if err != nil {
-			return nil, nil, err
-		}
-		return &privateKey.PublicKey, privateKey, nil
+		return rsa.GenerateKey(rand.Reader, bits)
 	case SSHKeyED25519:
-		return ed25519.GenerateKey(rand.Reader)
+		_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+		return privateKey, err
+	case SSHKeyMLDSA44Ed25519:
+		return ssh.GenerateCompositeKey(ssh.KeyAlgoMLDSA44Ed25519)
 	case SSHKeyECDSA:
 		bits = util.IfZero(bits, consts.AsymKeyDefaultBitsEcdsa)
 		if bits < consts.AsymKeyMinBitsEC {
-			return nil, nil, util.NewInvalidArgumentErrorf("invalid elliptic-curve bits: %d", bits)
+			return nil, util.NewInvalidArgumentErrorf("invalid elliptic-curve bits: %d", bits)
 		}
 		curve, err := getEllipticCurve(bits)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		privateKey, err := ecdsa.GenerateKey(curve, rand.Reader)
-		if err != nil {
-			return nil, nil, err
-		}
-		return &privateKey.PublicKey, privateKey, nil
+		return ecdsa.GenerateKey(curve, rand.Reader)
 	default:
-		return nil, nil, util.NewInvalidArgumentErrorf("unknown key type: %s", keyType)
+		return nil, util.NewInvalidArgumentErrorf("unknown key type: %s", keyType)
 	}
 }
 
