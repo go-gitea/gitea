@@ -144,24 +144,14 @@ func waitForUpdates(ctx context.Context, c *client.Client) error {
 	}
 }
 
-// searchMessages runs an IMAP SEARCH without a CHARSET argument.
-// client.Search always sends "CHARSET UTF-8" and only falls back if the server answers with
-// a BADCHARSET response code, but some servers (e.g. Aliyun Mail) reject the CHARSET argument
-// with a plain BAD response. The criteria used here only contain ASCII, so the charset can be
-// omitted (it defaults to US-ASCII per RFC 3501), which every server has to support.
+// searchMessages omits CHARSET, which Aliyun Mail rejects without the BADCHARSET code client.Search needs to fall back
 func searchMessages(c *client.Client, criteria *imap.SearchCriteria) ([]uint32, error) {
-	if c.State() != imap.SelectedState {
-		return nil, client.ErrNoMailboxSelected
-	}
 	res := new(responses.Search)
 	status, err := c.Execute(&commands.Search{Criteria: criteria}, res)
 	if err != nil {
 		return nil, err
 	}
-	if err := status.Err(); err != nil {
-		return nil, err
-	}
-	return res.Ids, nil
+	return res.Ids, status.Err()
 }
 
 // processMessages searches unread mails and processes them.
