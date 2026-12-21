@@ -275,7 +275,7 @@ const (
 	SortByDeadlineAsc  = internal.SortByDeadlineAsc
 )
 
-var stateReasonQualifier = regexp.MustCompile(`(?i)(?:^|\s)reason:("not planned"|not[-_]planned|completed|duplicate|reopened)(?:\s|$)`)
+var stateReasonQualifier = regexp.MustCompile(`(?i)(?:^|\s)reason:"?(not[ _-]planned|completed|duplicate|reopened)"?(?:\s|$)`)
 
 // ParseStateReasonQualifier splits GitHub's "reason:" qualifier off a keyword like `crash reason:"not planned"`
 func ParseStateReasonQualifier(keyword string) (string, api.IssueStateReason) {
@@ -283,7 +283,7 @@ func ParseStateReasonQualifier(keyword string) (string, api.IssueStateReason) {
 	if match == nil {
 		return keyword, ""
 	}
-	reason := strings.NewReplacer(`"`, "", " ", "_", "-", "_").Replace(strings.ToLower(keyword[match[2]:match[3]]))
+	reason := strings.NewReplacer(" ", "_", "-", "_").Replace(strings.ToLower(keyword[match[2]:match[3]]))
 	return strings.TrimSpace(keyword[:match[0]] + " " + keyword[match[1]:]), api.IssueStateReason(reason)
 }
 
@@ -291,10 +291,8 @@ func ParseStateReasonQualifier(keyword string) (string, api.IssueStateReason) {
 func SearchIssues(ctx context.Context, opts *SearchOptions) ([]int64, int64, error) {
 	ix := *globalIndexer.Load()
 
-	if opts.StateReason == "" {
-		if keyword, reason := ParseStateReasonQualifier(opts.Keyword); reason != "" {
-			opts = opts.Copy(func(options *SearchOptions) { options.Keyword, options.StateReason = keyword, reason })
-		}
+	if keyword, reason := ParseStateReasonQualifier(opts.Keyword); reason != "" {
+		opts = opts.Copy(func(options *SearchOptions) { options.Keyword, options.StateReason = keyword, reason })
 	}
 	if opts.Keyword == "" || opts.IsKeywordNumeric() {
 		// This is a conservative shortcut.

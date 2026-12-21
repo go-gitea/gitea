@@ -63,8 +63,8 @@ func LoadDuplicateIssues(ctx context.Context, doer *user_model.User, issue *issu
 	}
 	issue.DuplicateIssue = load(issue.DuplicateIssueID)
 	for _, comment := range issue.Comments {
-		if comment.CommentMetaData != nil {
-			comment.DuplicateIssue = load(comment.CommentMetaData.DuplicateIssueID)
+		if comment.CloseReason() == api.IssueStateReasonDuplicate {
+			comment.DuplicateIssue = load(util.IfZero(comment.CommentMetaData.DuplicateIssueID, issue.DuplicateIssueID)) // imported events have no target
 		}
 	}
 	return err

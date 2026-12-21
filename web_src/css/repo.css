@@ -371,7 +371,7 @@
 }
 
 #duplicate-issue-modal > .content {
-  min-height: 320px; /* room for the opened list, otherwise it covers the buttons */
+  min-height: 380px; /* room for the opened list, otherwise it covers the buttons */
 }
 
 .repository.view.issue .pull-desc code {
@@ -550,7 +550,7 @@
 
 @media (max-width: 767.98px) {
   .repository.view.issue .comment-list .comment .content .form .button {
-    width: 100%;
+    flex: auto;
     margin: 0;
   }
 }

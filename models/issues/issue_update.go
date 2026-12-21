@@ -79,9 +79,9 @@ func SetIssueAsClosed(ctx context.Context, issue *Issue, doer *user_model.User, 
 
 	issue.IsClosed = true
 	issue.ClosedUnix = timeutil.TimeStampNow()
-	if !issue.IsPull {
-		closeOpts := util.OptionalArg(opts, CloseIssueOptions{StateReason: api.IssueStateReasonCompleted})
-		issue.StateReason, issue.DuplicateIssueID = closeOpts.StateReason, closeOpts.DuplicateIssueID
+	closeOpts := util.OptionalArg(opts, CloseIssueOptions{StateReason: api.IssueStateReasonCompleted})
+	if err := setStateReason(ctx, issue, doer, closeOpts.StateReason, closeOpts.DuplicateIssueID); err != nil {
+		return nil, err
 	}
 
 	if cnt, err := db.GetEngine(ctx).ID(issue.ID).Cols("is_closed", "closed_unix", "state_reason", "duplicate_issue_id").
@@ -119,9 +119,8 @@ func setIssueAsReopen(ctx context.Context, issue *Issue, doer *user_model.User) 
 
 	issue.IsClosed = false
 	issue.ClosedUnix = 0
-	issue.DuplicateIssueID = 0
-	if !issue.IsPull {
-		issue.StateReason = api.IssueStateReasonReopened
+	if err := setStateReason(ctx, issue, doer, api.IssueStateReasonReopened, 0); err != nil {
+		return nil, err
 	}
 
 	if cnt, err := db.GetEngine(ctx).ID(issue.ID).Cols("is_closed", "closed_unix", "state_reason", "duplicate_issue_id").
@@ -169,10 +168,6 @@ func updateIssueNumbers(ctx context.Context, issue *Issue, doer *user_model.User
 		return nil, fmt.Errorf("invalid comment type: %d", cmtType)
 	}
 
-	return createStatusComment(ctx, issue, doer, cmtType)
-}
-
-func createStatusComment(ctx context.Context, issue *Issue, doer *user_model.User, cmtType CommentType) (*Comment, error) {
 	return CreateComment(ctx, &CreateCommentOptions{
 		Type:  cmtType,
 		Doer:  doer,
@@ -181,9 +176,41 @@ func createStatusComment(ctx context.Context, issue *Issue, doer *user_model.Use
 	})
 }
 
+// setStateReason also records the change in the timeline of the old and the new original issue, like on GitHub
+func setStateReason(ctx context.Context, issue *Issue, doer *user_model.User, reason api.IssueStateReason, originalIssueID int64) error {
+	if issue.IsPull {
+		return nil
+	}
+	if err := createDuplicateComment(ctx, issue, doer, issue.DuplicateIssueID, CommentTypeUnmarkedAsDuplicate); err != nil {
+		return err
+	}
+	issue.StateReason, issue.DuplicateIssueID = reason, originalIssueID
+	return createDuplicateComment(ctx, issue, doer, originalIssueID, CommentTypeMarkedAsDuplicate)
+}
+
+func createDuplicateComment(ctx context.Context, issue *Issue, doer *user_model.User, originalIssueID int64, cmtType CommentType) error {
+	if originalIssueID == 0 {
+		return nil
+	}
+	original, exist, err := db.GetByID[Issue](ctx, originalIssueID)
+	if err != nil || !exist {
+		return err
+	}
+	if err := original.LoadRepo(ctx); err != nil {
+		return err
+	}
+	if user_model.IsUserBlockedBy(ctx, doer, original.PosterID, original.Repo.OwnerID) {
+		return nil
+	}
+	_, err = CreateComment(ctx, &CreateCommentOptions{Type: cmtType, Doer: doer, Repo: original.Repo, Issue: original, DependentIssueID: issue.ID})
+	return err
+}
+
 func changeCloseReason(ctx context.Context, issue *Issue, doer *user_model.User, opts CloseIssueOptions) (*Comment, error) {
 	oldReason := issue.StateReason
-	issue.StateReason, issue.DuplicateIssueID = opts.StateReason, opts.DuplicateIssueID
+	if err := setStateReason(ctx, issue, doer, opts.StateReason, opts.DuplicateIssueID); err != nil {
+		return nil, err
+	}
 	if cnt, err := db.GetEngine(ctx).ID(issue.ID).Cols("state_reason", "duplicate_issue_id").
 		Where("is_closed = ? AND state_reason = ?", true, oldReason).
 		Update(issue); err != nil {
@@ -191,7 +218,7 @@ func changeCloseReason(ctx context.Context, issue *Issue, doer *user_model.User,
 	} else if cnt != 1 {
 		return nil, ErrIssueAlreadyChanged
 	}
-	return createStatusComment(ctx, issue, doer, CommentTypeClose)
+	return CreateComment(ctx, &CreateCommentOptions{Type: CommentTypeClose, Doer: doer, Repo: issue.Repo, Issue: issue})
 }
 
 // CloseIssue changes issue status to closed. A closed issue is closed again if opts has another reason, like on GitHub.

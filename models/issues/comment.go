@@ -124,6 +124,9 @@ const (
 
 	CommentTypePRAddedToMergeQueue
 	CommentTypePRRemovedFromMergeQueue
+
+	CommentTypeMarkedAsDuplicate   // 41 another issue was closed as a duplicate of this one
+	CommentTypeUnmarkedAsDuplicate // 42
 )
 
 var commentStrings = []string{
@@ -168,6 +171,8 @@ var commentStrings = []string{
 	"change_time_estimate",
 	"added_to_merge_queue",
 	"removed_from_merge_queue",
+	"marked_as_duplicate",
+	"unmarked_as_duplicate",
 }
 
 func (t CommentType) String() string {

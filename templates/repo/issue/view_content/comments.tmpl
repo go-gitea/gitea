@@ -13,7 +13,8 @@
 		29 = PULL_PUSH_EVENT, 30 = PROJECT_CHANGED, 31 = PROJECT_BOARD_CHANGED
 		32 = DISMISSED_REVIEW, 33 = COMMENT_TYPE_CHANGE_ISSUE_REF, 34 = PR_SCHEDULE_TO_AUTO_MERGE,
 		35 = CANCEL_SCHEDULED_AUTO_MERGE_PR, 36 = PIN_ISSUE, 37 = UNPIN_ISSUE,
-		38 = COMMENT_TYPE_CHANGE_TIME_ESTIMATE, 39 = PR_ADDED_TO_MERGE_QUEUE, 40 = PR_REMOVED_FROM_MERGE_QUEUE -->
+		38 = COMMENT_TYPE_CHANGE_TIME_ESTIMATE, 39 = PR_ADDED_TO_MERGE_QUEUE, 40 = PR_REMOVED_FROM_MERGE_QUEUE,
+		41 = MARKED_AS_DUPLICATE, 42 = UNMARKED_AS_DUPLICATE -->
 		{{if eq .Type 0}}
 			<div class="timeline-item comment" id="{{.HashTag}}">
 			{{if .OriginalAuthor}}
@@ -704,6 +705,16 @@
 					{{else}}{{ctx.Locale.Tr (printf "repo.pulls.merge_queue.removed_comment.%s" .Content) $queueLink $createdStr}}{{end}}
 				</span>
 				{{with $.PullMergeBoxData.MergeFailureMessage $comment}}<pre class="detail commit-body">{{.}}</pre>{{end}}
+			</div>
+		{{else if and (eq .Type 41 42) .DependentIssue}}
+			<div class="timeline-item event" id="{{.HashTag}}">
+				<span class="badge">{{svg "octicon-duplicate"}}</span>
+				{{template "repo/issue/view_content/comments_avatarlink" dict "comment" .}}
+				<span class="comment-text-line">
+					{{template "repo/issue/view_content/comments_authorlink" dict "comment" .}}
+					{{$duplicate := ctx.RenderToHTML "shared/issue_reference" (dict "Issue" .DependentIssue "RepoID" .Issue.RepoID "WithTitle" true)}}
+					{{ctx.Locale.Tr (Iif (eq .Type 41) "repo.issues.marked_as_duplicate_at" "repo.issues.unmarked_as_duplicate_at") .EventTag $createdStr $duplicate}}
+				</span>
 			</div>
 		{{else if or (eq .Type 36) (eq .Type 37)}}
 			<div class="timeline-item event" id="{{.HashTag}}">

@@ -59,7 +59,7 @@ func TestDBSearchIssues(t *testing.T) {
 }
 
 func TestParseStateReasonQualifier(t *testing.T) {
-	for _, qualifier := range []string{`ReAsOn:"Not Planned"`, "reason:not_planned", "reason:not-planned"} {
+	for _, qualifier := range []string{`ReAsOn:"Not Planned"`, `reason:"not_planned"`, "reason:not-planned"} {
 		keyword, reason := ParseStateReasonQualifier("startup " + qualifier + " crash")
 		assert.Equal(t, "startup crash", keyword, qualifier)
 		assert.Equal(t, api.IssueStateReasonNotPlanned, reason, qualifier)

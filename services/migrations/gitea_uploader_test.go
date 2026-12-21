@@ -242,7 +242,7 @@ func TestGiteaUploadRemapLocalUser(t *testing.T) {
 		defer dumper.Close()
 		require.NoError(t, dumper.CreateIssues(ctx,
 			&base.Issue{Number: 101, State: "closed", StateReason: "duplicate", DuplicateOf: 102},
-			&base.Issue{Number: 102},
+			&base.Issue{Number: 102, State: "closed", StateReason: "reopened"},
 		))
 		require.NoError(t, dumper.CreateComments(ctx, &base.Comment{IssueIndex: 101, CommentType: "close", StateReason: "not_planned"}))
 
@@ -263,6 +263,7 @@ func TestGiteaUploadRemapLocalUser(t *testing.T) {
 		duplicate := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: uploader.repo.ID, Index: 101})
 		assert.Equal(t, structs.IssueStateReasonDuplicate, duplicate.StateReason)
 		assert.Equal(t, uploader.issues[102].ID, duplicate.DuplicateIssueID)
+		assert.Equal(t, structs.IssueStateReasonCompleted, uploader.issues[102].EffectiveStateReason())
 		closeEvent := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: duplicate.ID, Type: issues_model.CommentTypeClose})
 		assert.Equal(t, structs.IssueStateReasonNotPlanned, closeEvent.CloseReason())
 	})

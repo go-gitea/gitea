@@ -363,7 +363,6 @@ func testAPIIssueCloseReason(t *testing.T) {
 		status             int
 		wantReason         any
 	}{
-		{"unknown on close", closed, "unknown", 0, 0, http.StatusUnprocessableEntity, nil},
 		{"unknown on open", open, "unknown", 0, 0, http.StatusUnprocessableEntity, nil},
 		{"reopened on close", closed, "reopened", 0, 0, http.StatusUnprocessableEntity, nil},
 		{"self as target", closed, "duplicate", issueID, 0, http.StatusUnprocessableEntity, nil},

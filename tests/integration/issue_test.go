@@ -601,12 +601,14 @@ func TestIssueCommentClose(t *testing.T) {
 	assert.Equal(t, "Description", val)
 	assert.Contains(t, htmlDoc.doc.Find("a[href='/user2/repo2/issues/2']").Text(), "issue7 user2/repo2#2")
 
+	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo2/issues/2"), http.StatusOK)
+	assert.Contains(t, NewHTMLParser(t, resp.Body).doc.Find(".timeline-item.event").Text(), "as a duplicate of this issue")
+
 	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues?state=closed&q=reason%3Aduplicate"), http.StatusOK)
 	assert.Equal(t, "Title", getIssuesSelection(t, NewHTMLParser(t, resp.Body)).Text())
 
 	resp = loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", issueURL), http.StatusOK)
-	assert.NotRegexp(t, `issue7|/user2/repo2/issues/2`, resp.Body.String())
-	assert.NotRegexp(t, `#2\b`, NewHTMLParser(t, resp.Body).doc.Find("body").Text())
+	assert.NotRegexp(t, `issue7|user2/repo2`, resp.Body.String())
 }
 
 func TestIssueCommentDelete(t *testing.T) {

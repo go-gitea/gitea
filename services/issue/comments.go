@@ -220,6 +220,9 @@ func FilterReadableComments(ctx context.Context, doer *user_model.User, perm acc
 		})
 	}
 
+	if err := comments.LoadDependentIssues(ctx); err != nil {
+		return nil, err
+	}
 	readable := comments[:0]
 	for _, c := range comments {
 		var refRepoID int64
@@ -229,13 +232,8 @@ func FilterReadableComments(ctx context.Context, doer *user_model.User, perm acc
 			refRepoID, refUnit = c.RefRepoID, util.Iif(c.RefIsPull, unit.TypePullRequests, unit.TypeIssues)
 		case c.Type == issues_model.CommentTypeCommitRef:
 			refRepoID, refUnit = c.RefRepoID, unit.TypeCode
-		case c.Type == issues_model.CommentTypeAddDependency || c.Type == issues_model.CommentTypeRemoveDependency:
-			if err := c.LoadDepIssueDetails(ctx); err != nil && !issues_model.IsErrIssueNotExist(err) {
-				return nil, err
-			}
-			if c.DependentIssue != nil {
-				refRepoID, refUnit = c.DependentIssue.RepoID, util.Iif(c.DependentIssue.IsPull, unit.TypePullRequests, unit.TypeIssues)
-			}
+		case c.DependentIssue != nil:
+			refRepoID, refUnit = c.DependentIssue.RepoID, util.Iif(c.DependentIssue.IsPull, unit.TypePullRequests, unit.TypeIssues)
 		}
 		if refRepoID != 0 {
 			target, err := getRepoPerm(refRepoID)

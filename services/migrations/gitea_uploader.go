@@ -393,8 +393,10 @@ func (g *GiteaLocalUploader) SyncTags(ctx context.Context) error {
 	return repo_model.SetLatestReleaseID(ctx, g.repo, g.latestRelease.ID)
 }
 
-func migrationStateReason(reason string) structs.IssueStateReason {
-	return util.Iif(structs.IssueStateReason(reason).IsValid(), structs.IssueStateReason(reason), "")
+func migrationStateReason(issue *base.Issue) structs.IssueStateReason {
+	reason := structs.IssueStateReason(issue.StateReason)
+	isReopened := reason == structs.IssueStateReasonReopened // GitHub also returns it for some closed issues
+	return util.Iif(reason.IsValid() && isReopened != (issue.State == "closed"), reason, "")
 }
 
 // CreateIssues creates issues
@@ -440,7 +442,7 @@ func (g *GiteaLocalUploader) CreateIssues(ctx context.Context, issues ...*base.I
 			Content:     issue.Content,
 			Ref:         issue.Ref,
 			IsClosed:    issue.State == "closed",
-			StateReason: migrationStateReason(issue.StateReason),
+			StateReason: migrationStateReason(issue),
 			IsLocked:    issue.IsLocked,
 			MilestoneID: milestoneID,
 			Labels:      labels,
@@ -518,7 +520,7 @@ func (g *GiteaLocalUploader) CreateComments(ctx context.Context, comments ...*ba
 			cm.Content = ""
 		case issues_model.CommentTypeClose:
 			cm.Content = ""
-			if reason := migrationStateReason(comment.StateReason); !issue.IsPull && reason != "" && reason != structs.IssueStateReasonCompleted {
+			if reason := structs.IssueStateReason(comment.StateReason); !issue.IsPull && (reason == structs.IssueStateReasonNotPlanned || reason == structs.IssueStateReasonDuplicate) {
 				cm.CommentMetaData = &issues_model.CommentMetaData{StateReason: reason}
 			}
 		case issues_model.CommentTypeAssignees:
@@ -995,17 +997,12 @@ func (g *GiteaLocalUploader) Finish(ctx context.Context) error {
 		return ErrRepoNotCreated
 	}
 
-	if err := db.WithTx(ctx, func(ctx context.Context) error {
-		for issueID, targetNumber := range g.duplicates {
-			if target := g.issues[targetNumber]; target != nil {
-				if _, err := db.GetEngine(ctx).ID(issueID).NoAutoTime().Cols("duplicate_issue_id").Update(&issues_model.Issue{DuplicateIssueID: target.ID}); err != nil {
-					return err
-				}
+	for issueID, targetNumber := range g.duplicates {
+		if target := g.issues[targetNumber]; target != nil {
+			if _, err := db.GetEngine(ctx).ID(issueID).NoAutoTime().Cols("duplicate_issue_id").Update(&issues_model.Issue{DuplicateIssueID: target.ID}); err != nil {
+				return err
 			}
 		}
-		return nil
-	}); err != nil {
-		return err
 	}
 
 	// update issue_index
