@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -247,9 +248,9 @@ func processGiteaTemplateFile(ctx context.Context, tmpDir string, templateRepo, 
 		if err != nil || !expand {
 			return err
 		}
-		err = substGiteaTemplateFile(tmpDir, relPath, expansionMap, maxValueLen, &budget)
+		err = substGiteaTemplateFile(tmpDir, treePath, expansionMap, maxValueLen, &budget)
 		if errors.Is(err, util.ErrNotRegularPathFile) {
-			skippedFiles = append(skippedFiles, relPath)
+			skippedFiles = append(skippedFiles, treePath)
 			return nil
 		}
 		return err
@@ -377,7 +378,7 @@ func (gro GenerateRepoOptions) IsValid() bool {
 }
 
 func filePathSanitize(s string) string {
-	fields := strings.Split(filepath.ToSlash(s), "/")
+	fields := strings.Split(s, "/")
 	for i, field := range fields {
 		field = util.PathNameValidator().InvalidChars.ReplaceAllString(field, "_")
 		field = util.PathNameValidator().InvalidNames.ReplaceAllString(field, "_")
@@ -390,5 +391,5 @@ func filePathSanitize(s string) string {
 		}
 		fields[i] = field
 	}
-	return filepath.Clean(filepath.FromSlash(strings.Trim(strings.Join(fields, "/"), "/")))
+	return path.Clean(strings.Trim(strings.Join(fields, "/"), "/"))
 }

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -23,7 +22,6 @@ import (
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/private"
 	"gitea.dev/modules/process"
 	"gitea.dev/modules/queue"
 	api "gitea.dev/modules/structs"
@@ -116,11 +114,11 @@ func processQueue(ctx context.Context, repoID int64, branch string) error {
 	if err != nil {
 		return err
 	}
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
 	if err != nil {
 		return err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 	entries, err := loadEntries(ctx, rows, repo)
 	if err != nil {
 		return err
@@ -253,7 +251,7 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 	}
 	group := built[:min(ready, cfg.MaxEntriesToMerge)]
 	if failureReason != "" {
-		return group, s.dropEntry(ctx, failedAt, failureReason)
+		return group, s.dropEntry(ctx, failedAt, failureReason, "")
 	}
 	return group, nil
 }
@@ -273,8 +271,9 @@ func (s *queueState) invalidateFrom(ctx context.Context, index int) error {
 	return nil
 }
 
-func (s *queueState) dropEntry(ctx context.Context, index int, reason issues_model.MergeQueueRemovalReason) error {
-	if err := s.removeEntries(ctx, reason, s.entries[index]); err != nil {
+func (s *queueState) dropEntry(ctx context.Context, index int, reason issues_model.MergeQueueRemovalReason, failureMessage string) error {
+	entry := s.entries[index]
+	if err := removeEntry(ctx, s.repo, entry.MergeQueueEntry, entry.PullRequest, entry.Enqueuer, reason, failureMessage); err != nil {
 		return err
 	}
 	s.entries = slices.Delete(s.entries, index, index+1)
@@ -292,24 +291,35 @@ func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, 
 	}
 	cfg := s.rule.MergeQueue
 	cutoff := timeutil.TimeStampNow().AddDuration(-time.Duration(cfg.MinEntriesToMergeWaitMinutes) * time.Minute)
-	if len(group) < cfg.MinEntriesToMerge && !slices.ContainsFunc(group, func(entry *QueueEntry) bool {
-		return entry.CreatedUnix <= cutoff
-	}) {
+	canMerge := func(entries []*QueueEntry) bool {
+		return len(entries) >= cfg.MinEntriesToMerge || slices.ContainsFunc(entries, func(entry *QueueEntry) bool { return entry.CreatedUnix <= cutoff })
+	}
+	if !canMerge(group) {
 		return false, nil
 	}
 	for i, entry := range group {
 		if blocked, err := entry.IsBlocked(ctx, s.gitRepo, s.rule); err != nil {
 			return false, err
 		} else if blocked {
-			return false, s.dropEntry(ctx, i, issues_model.MergeQueueRemovedNotMergeable)
+			return false, s.dropEntry(ctx, i, issues_model.MergeQueueRemovedNotMergeable, "")
 		}
 	}
-	if err := pull_service.MergeQueuePullRequests(ctx, group); err != nil {
-		if rejected, ok := errors.AsType[*git.ErrPushRejected](err); ok && !strings.Contains(rejected.Message, private.InternalServerConnectionError) {
-			last := len(group) - 1
-			log.Warn("Merge queue push of %-v rejected: %v", group[last].PullRequest, err)
-			return false, s.dropEntry(ctx, last, issues_model.MergeQueueRemovedNotMergeable)
+	err = pull_service.MergeQueuePullRequests(ctx, group)
+	message, declined := pull_service.HookDeclinedMessage(err)
+	// retry only the first green prefix, the next pass re-checks the rest
+	if prefix := group[:1+slices.IndexFunc(group, func(entry *QueueEntry) bool { return entry.State == pull_model.MergeQueueStateMergeable })]; declined && len(prefix) < len(group) {
+		if !canMerge(prefix) {
+			return false, nil
 		}
+		group = prefix
+		err = pull_service.MergeQueuePullRequests(ctx, group)
+		message, declined = pull_service.HookDeclinedMessage(err)
+	}
+	if declined {
+		last := len(group) - 1
+		log.Warn("Merge queue push of %-v declined by a hook: %s", group[last].PullRequest, message)
+		return false, s.dropEntry(ctx, last, issues_model.MergeQueueRemovedPushRejected, message)
+	} else if err != nil {
 		return false, err
 	}
 	for _, entry := range group {
@@ -367,20 +377,30 @@ func destroyGroup(ctx context.Context, repo *repo_model.Repository, doer *user_m
 
 func (s *queueState) removeEntries(ctx context.Context, reason issues_model.MergeQueueRemovalReason, entries ...*QueueEntry) error {
 	for _, entry := range entries {
-		if err := removeEntry(ctx, s.repo, entry.MergeQueueEntry, entry.PullRequest, entry.Enqueuer, reason); err != nil {
+		if err := removeEntry(ctx, s.repo, entry.MergeQueueEntry, entry.PullRequest, entry.Enqueuer, reason, ""); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, pr *issues_model.PullRequest, doer *user_model.User, reason issues_model.MergeQueueRemovalReason) error {
+func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, pr *issues_model.PullRequest, doer *user_model.User, reason issues_model.MergeQueueRemovalReason, failureMessage string) error {
 	deleted, err := db.WithTx2(ctx, func(ctx context.Context) (bool, error) {
 		deleted, err := pull_model.DeleteMergeQueueEntry(ctx, entry.PullID)
 		if err != nil || !deleted || pr == nil || reason == issues_model.MergeQueueRemovedMerged || reason == issues_model.MergeQueueRemovedAlreadyMerged {
 			return deleted, err
 		}
-		_, err = issues_model.CreatePullRequestComment(ctx, issues_model.CommentTypePRRemovedFromMergeQueue, pr, doer, string(reason))
+		if err := pr.LoadIssue(ctx); err != nil {
+			return true, err
+		}
+		_, err = issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
+			Type:                issues_model.CommentTypePRRemovedFromMergeQueue,
+			Doer:                doer,
+			Repo:                repo,
+			Issue:               pr.Issue,
+			Content:             string(reason),
+			MergeFailureMessage: failureMessage,
+		})
 		return true, err
 	})
 	if err != nil || !deleted {
@@ -393,7 +413,7 @@ func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_m
 		notify_service.PullRequestMergeQueueChanged(ctx, doer, pr, api.HookIssueDequeued, reason)
 	}
 	if reason == issues_model.MergeQueueRemovedMerged {
-		repo_service.DeleteBranchAfterMergeIfNeeded(ctx, doer, repo, pr, nil)
+		repo_service.DeleteBranchAfterMergeIfNeeded(ctx, doer, repo, pr, &entry.DeleteBranchAfterMerge)
 	}
 	return nil
 }
