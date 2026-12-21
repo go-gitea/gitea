@@ -107,6 +107,11 @@ export class Dropdown {
     focusable.setAttribute('aria-controls', this.menu.id);
     focusable.setAttribute('aria-expanded', 'false');
     this.search?.setAttribute('autocomplete', 'off'); // as a combobox, the input should not have autocomplete by default
+    if (this.search && this.search !== focusable) { // a search input in the menu is only shown, and focused, while the menu is open
+      this.search.setAttribute('role', 'combobox');
+      this.search.setAttribute('aria-controls', this.menu.id);
+      this.search.setAttribute('aria-expanded', 'true');
+    }
 
     // a selection dropdown's text is its value, other dropdowns are button-like and named by their visible text
     if (!this.el.classList.contains('selection') && !focusable.hasAttribute('aria-label') && !focusable.hasAttribute('aria-labelledby')) {
