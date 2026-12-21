@@ -22,6 +22,7 @@ func runWorkerPoolQueue[T any](q *WorkerPoolQueue[T]) func() {
 	go q.Run()
 	return func() {
 		q.ShutdownWait(1 * time.Second)
+		_ = q.baseQueue.Close()
 	}
 }
 
@@ -225,6 +226,7 @@ func TestWorkerPoolQueueShutdown(t *testing.T) {
 
 	// no item was ever handled, so we still get all of them again
 	q, _ = newWorkerPoolQueueForTest("test-workpoolqueue", qs, handler, false)
+	defer q.baseQueue.Close()
 	assert.Equal(t, 20, q.GetQueueItemNumber())
 }
 

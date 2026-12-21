@@ -1547,6 +1547,7 @@ func testOAuthGrantScopesClaimAllGroups(t *testing.T) {
 func testOAuth2WellKnown(t *testing.T) {
 	defer test.MockVariableValue(&setting.AppURL, "https://try.gitea.io/")()
 	urlOpenidConfiguration := "/.well-known/openid-configuration"
+	urlWebfinger := "/.well-known/webfinger?resource=acct:user1@example.com"
 
 	t.Run("WellKnown", func(t *testing.T) {
 		req := NewRequest(t, "GET", urlOpenidConfiguration)
@@ -1572,8 +1573,19 @@ func testOAuth2WellKnown(t *testing.T) {
 		assert.Equal(t, "https://try.gitea.io/login/oauth/authorize", respMap["authorization_endpoint"])
 	})
 
+	t.Run("Webfinger", func(t *testing.T) {
+		resp := MakeRequest(t, NewRequest(t, "GET", urlWebfinger), http.StatusOK)
+		// only the issuer of openid-configuration, nothing about the user
+		assert.Equal(t, map[string]any{
+			"subject": "acct:user1@example.com",
+			"links":   []any{map[string]any{"rel": "http://openid.net/specs/connect/1.0/issuer", "href": "https://try.gitea.io"}},
+		}, DecodeJSON(t, resp, map[string]any{}))
+		MakeRequest(t, NewRequest(t, "GET", "/.well-known/webfinger"), http.StatusBadRequest)
+	})
+
 	defer test.MockVariableValue(&setting.OAuth2.Enabled, false)()
 	MakeRequest(t, NewRequest(t, "GET", urlOpenidConfiguration), http.StatusNotFound)
+	MakeRequest(t, NewRequest(t, "GET", urlWebfinger), http.StatusNotFound)
 }
 
 func addOAuth2Source(t *testing.T, authName string, cfg oauth2.Source) {

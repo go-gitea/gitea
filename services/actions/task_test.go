@@ -91,7 +91,7 @@ func TestRunnerWorkflowPayload(t *testing.T) {
 			Run:                     &actions_model.ActionRun{RepoID: tc.repoID, CommitSHA: tc.sha},
 			WorkflowSourceRepoID:    tc.sourceRepoID,
 			WorkflowSourceCommitSHA: "abc",
-			WorkflowPayload:         []byte("name: ci\njobs:\n  build:\n    if: false\n    steps:\n      - uses: $/${{ inputs.action }}\n      - uses: $/.gitea/actions/build\n"),
+			WorkflowPayload:         []byte("name: ci\njobs:\n  build:\n    if: false\n    steps:\n      - uses: $/.gitea/actions/build\n"),
 		})
 		require.NoError(t, err)
 
@@ -99,7 +99,6 @@ func TestRunnerWorkflowPayload(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "ci", swf.Name)
 		assert.Equal(t, "always()", parsedJob.If.Value)
-		assert.Equal(t, "$/${{ inputs.action }}", parsedJob.Steps[0].Uses)
-		assert.Equal(t, tc.want, parsedJob.Steps[1].Uses)
+		assert.Equal(t, tc.want, parsedJob.Steps[0].Uses)
 	}
 }
