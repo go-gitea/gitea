@@ -22,7 +22,7 @@ func loadCamoFrom(rootCfg ConfigProvider) {
 	Camo = defaultCamo
 	mustMapSetting(rootCfg, "camo", &Camo)
 	if Camo.Enabled {
-		oldValue := rootCfg.Section("camo").Key("ALLWAYS").MustString("")
+		oldValue := rootCfg.Section("camo").Key("ALLWAYS").String()
 		if oldValue != "" {
 			LogStartupProblem(1, log.WARN, "camo.ALLWAYS is deprecated, use camo.ALWAYS instead")
 			Camo.Always, _ = strconv.ParseBool(oldValue)

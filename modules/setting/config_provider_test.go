@@ -75,8 +75,6 @@ key = 123
 	assert.Equal(t, "123", ConfigSectionKeyString(sec, "key"))
 	assert.Empty(t, ConfigSectionKeyString(secSub, "key"))
 	assert.Equal(t, "def", ConfigSectionKeyString(secSub, "key", "def"))
-
-	assert.Equal(t, "123", ConfigInheritedKeyString(secSub, "key"))
 }
 
 func TestNewConfigProviderFromFile(t *testing.T) {
@@ -167,7 +165,7 @@ func TestConfigReferenceToDefault(t *testing.T) {
 func TestInvalidValues(t *testing.T) {
 	defer test.MockVariableValue(&StartupProblems, nil)()
 
-	cfg, err := NewConfigProviderFromData("[a]\nBOOL = ture\nINT = 1x\nEMPTY =\nIN = x\nDUR = 0\nFLOAT = 1.5\nYES = yes\n[a.b]\n")
+	cfg, err := NewConfigProviderFromData("[a]\nBOOL = ture\nINT = 1x\nEMPTY =\nDUR = 0\nFLOAT = 1.5\nYES = yes\n[a.b]\n")
 	assert.NoError(t, err)
 	for _, name := range []string{"a", "a.b"} { // each option is reported once
 		sec := cfg.Section(name)
@@ -175,7 +173,6 @@ func TestInvalidValues(t *testing.T) {
 		assert.Equal(t, 3, sec.Key("INT").MustInt(3))
 		assert.Equal(t, 4, sec.Key("EMPTY").MustInt(4))
 		assert.Equal(t, 5, sec.Key("MISSING").MustInt(5))
-		assert.Equal(t, "y", sec.Key("IN").In("y", []string{"y", "z"}))
 		mapped := struct {
 			Dur   time.Duration
 			Float float64
@@ -187,7 +184,6 @@ func TestInvalidValues(t *testing.T) {
 	assert.Equal(t, []StartupProblem{
 		{log.ERROR, "Invalid config option `[a].BOOL`: \"ture\" is not a valid bool, using \"true\" instead"},
 		{log.ERROR, "Invalid config option `[a].INT`: \"1x\" is not a valid number, using \"3\" instead"},
-		{log.ERROR, "Invalid config option `[a].IN`: \"x\" is not one of [\"y\" \"z\"], using \"y\" instead"},
 		{log.ERROR, "Invalid config option `[a].DUR`: \"0\" is not a positive duration, using \"1m0s\" instead"},
 		{log.ERROR, "Invalid config option `[a].YES`: \"yes\" must be \"true\" or \"false\", using \"false\" instead"},
 	}, StartupProblems)

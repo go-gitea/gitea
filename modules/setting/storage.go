@@ -139,22 +139,21 @@ func (storage *Storage) ServeDirect() bool {
 
 const storageSectionName = "storage"
 
+func declareStorageOptions(sec ConfigSection) {
+	declareOptions(sec, "STORAGE_TYPE", "PATH")
+	declareOptionsOf(sec, &S3StorageConfig{})
+	declareOptionsOf(sec, &AzureBlobStorageConfig{})
+}
+
 func getDefaultStorageSection(rootCfg ConfigProvider) ConfigSection {
 	storageSec := rootCfg.Section(storageSectionName)
 	// all [storage.*] sections inherit these defaults, but only the storages which are loaded after the first one using [storage]
 	setKeyDefault(storageSec, "STORAGE_TYPE", "local")
 	setKeyDefault(storageSec, "S3_ENDPOINT", "localhost:9000")
-	setKeyDefault(storageSec, "S3_ACCESS_KEY_ID", "")
-	setKeyDefault(storageSec, "S3_SECRET_ACCESS_KEY", "")
 	setKeyDefault(storageSec, "S3_BUCKET", "gitea")
 	setKeyDefault(storageSec, "S3_LOCATION", "us-east-1")
-	setKeyDefault(storageSec, "S3_USE_SSL", "false")
-	setKeyDefault(storageSec, "S3_INSECURE_SKIP_VERIFY", "false")
 	setKeyDefault(storageSec, "S3_CHECKSUM_ALGORITHM", "default")
 	setKeyDefault(storageSec, "S3_BUCKET_LOOKUP_TYPE", "auto")
-	setKeyDefault(storageSec, "AZURE_BLOB_ENDPOINT", "")
-	setKeyDefault(storageSec, "AZURE_BLOB_ACCOUNT_NAME", "")
-	setKeyDefault(storageSec, "AZURE_BLOB_ACCOUNT_KEY", "")
 	setKeyDefault(storageSec, "AZURE_BLOB_CONTAINER", "gitea")
 	return storageSec
 }
@@ -166,6 +165,9 @@ func getStorage(rootCfg ConfigProvider, name, typ string, sec ConfigSection) (*S
 		return nil, errors.New("no name for storage")
 	}
 
+	if sec != nil {
+		declareStorageOptions(sec)
+	}
 	migrateDeprecatedStorageKeys(rootCfg)
 	targetSec, tp, err := getStorageTargetSection(rootCfg, name, typ, sec)
 	if err != nil {

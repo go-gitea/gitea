@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,8 +27,6 @@ type ConfigKey interface {
 	String() string
 	Strings(delim string) []string
 	Bool() (bool, error)
-
-	In(defaultVal string, candidates []string) string
 
 	MustString(defaultVal string) string
 	MustBool(defaultVal ...bool) bool
@@ -121,7 +118,11 @@ func (k *iniConfigKey) Strings(delim string) []string {
 func (k *iniConfigKey) Bool() (bool, error) { return parseConfigBool(k.String()) }
 
 func (k *iniConfigKey) MustString(defaultVal string) string {
-	return mustParse(k, func(s string) (string, error) { return s, util.Iif(s == "", errEmptyValue, nil) }, []string{defaultVal})
+	if val := k.String(); val != "" {
+		return val
+	}
+	k.setReferenceDefault(defaultVal)
+	return defaultVal
 }
 
 func (k *iniConfigKey) MustBool(defaultVal ...bool) bool {
@@ -134,17 +135,6 @@ func (k *iniConfigKey) MustInt(defaultVal ...int) int {
 		return int(v), err
 	}, defaultVal)
 }
-
-func (k *iniConfigKey) In(defaultVal string, candidates []string) string {
-	val := k.String()
-	if slices.Contains(candidates, val) {
-		return val
-	}
-	k.reportInvalid(fmt.Sprintf("is not one of %q", candidates), defaultVal)
-	return defaultVal
-}
-
-var errEmptyValue = errors.New("empty value")
 
 // mustParse returns the default value if the key has no valid value, references to the key use the default value, too
 func mustParse[T any](k *iniConfigKey, parse func(string) (T, error), defaultVal []T) T {
@@ -166,7 +156,7 @@ func (k *iniConfigKey) reportInvalid(reason string, usedValue any) {
 	if key == nil || key.String() == "" {
 		return
 	}
-	name := fmt.Sprintf("[%s].%s", key.Section().Name(), key.Name())
+	name := optionName{key.Section().Name(), key.Name()}
 	if _, reported := k.sec.cfg.reported.LoadOrStore(name, true); !reported {
 		LogStartupProblem(1, log.ERROR, "Invalid config option `%s`: %q %s, using %q instead", name, key.String(), reason, fmt.Sprint(usedValue))
 	}
@@ -222,17 +212,6 @@ func ConfigSectionKeyBool(sec ConfigSection, key string, def ...bool) bool {
 		return def[0]
 	}
 	return false
-}
-
-func ConfigInheritedKeyString(sec ConfigSection, key string, def ...string) string {
-	k := sec.Key(key)
-	if k != nil && k.String() != "" {
-		return k.String()
-	}
-	if len(def) > 0 {
-		return def[0]
-	}
-	return ""
 }
 
 // setKeyDefault sets the value of a missing or empty key, for options which are also read later through a subsection or another loader

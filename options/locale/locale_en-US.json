@@ -314,7 +314,6 @@
   "install.invalid_db_setting": "The database settings are invalid: %v",
   "install.invalid_db_table": "The database table \"%s\" is invalid: %v",
   "install.invalid_app_data_path": "The app data path is invalid: %v",
-  "install.internal_token_failed": "Failed to generate internal token: %v",
   "install.secret_key_failed": "Failed to generate secret key: %v",
   "install.save_config_failed": "Failed to save configuration: %v",
   "install.invalid_admin_setting": "Administrator account setting is invalid: %v",

@@ -144,8 +144,8 @@ func loadSSHFrom(rootCfg ConfigProvider) {
 
 	minimumKeySizes := rootCfg.Section("ssh.minimum_key_sizes").Keys()
 	for _, key := range minimumKeySizes {
-		if key.MustInt() != -1 {
-			SSH.MinimumKeySizes[strings.ToLower(key.Name())] = key.MustInt()
+		if size := key.MustInt(); size != -1 {
+			SSH.MinimumKeySizes[strings.ToLower(key.Name())] = size
 		} else {
 			delete(SSH.MinimumKeySizes, strings.ToLower(key.Name()))
 		}

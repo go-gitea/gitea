@@ -34,7 +34,7 @@ var deprecatedKeys = []deprecatedKey{
 	{"mailer", "KEY_FILE", "mailer", "CLIENT_KEY_FILE", nil},
 	{"mailer", "ENABLE_HTML_ALTERNATIVE", "mailer", "SEND_AS_PLAIN_TEXT", invertBool},
 	{"repository", "DISABLE_MIRRORS", "mirror", "DISABLE_NEW_PULL", nil},
-	{"git.reflog", "ENABLED", "git.config", "core.logAllRefUpdates", func(old ConfigKey) string { return old.In("true", []string{"true", "false"}) }},
+	{"git.reflog", "ENABLED", "git.config", "core.logAllRefUpdates", func(old ConfigKey) string { return util.Iif(old.String() == "false", "false", "true") }},
 	{"git.reflog", "EXPIRATION", "git.config", "gc.reflogExpire", func(old ConfigKey) string { return old.String() + ".days" }},
 	{"oauth2", "ENABLE", "oauth2", "ENABLED", nil},
 	{"cors", "X_FRAME_OPTIONS", "security", "X_FRAME_OPTIONS", nil},

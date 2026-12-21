@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 
+	"gitea.dev/modules/ini" //nolint:depguard // wrapper for this package
 	"gitea.dev/modules/log"
 )
 
@@ -44,12 +45,8 @@ func declareOptionsOf(sec ConfigSection, setting any) {
 
 // declareSubsystemOptions declares the options which are read after the settings have been loaded, or only if they are used
 func declareSubsystemOptions(rootCfg ConfigProvider) {
-	for _, sec := range append(rootCfg.Section("storage").ChildSections(), rootCfg.Section("storage"), rootCfg.Section("attachment"),
-		rootCfg.Section("lfs"), rootCfg.Section("avatar"), rootCfg.Section("repo-avatar"), rootCfg.Section("packages"),
-		rootCfg.Section("actions.artifacts"), rootCfg.Section("repo-archive")) {
-		declareOptions(sec, "STORAGE_TYPE", "PATH")
-		declareOptionsOf(sec, &S3StorageConfig{})
-		declareOptionsOf(sec, &AzureBlobStorageConfig{})
+	for _, sec := range append(rootCfg.Section("storage").ChildSections(), rootCfg.Section("storage")) {
+		declareStorageOptions(sec)
 	}
 	for _, sec := range append(rootCfg.Section("log").ChildSections(), rootCfg.Section("log.console")) {
 		opts := defaultLogWriterOptions()
@@ -72,63 +69,51 @@ func declareSubsystemOptions(rootCfg ConfigProvider) {
 	declareOptions(rootCfg.Section("server"), "OFFLINE_MODE")
 }
 
-// reportUnknownOptions finds typos and options in the wrong section, it must be called after the settings have been loaded
-func (p *iniConfigProvider) reportUnknownOptions() {
-	declareSubsystemOptions(p)
-	known := map[optionName]bool{}
-	knownSections := map[string]bool{}
-	sectionsByKey := map[string][]string{}
-	similarKeys := map[optionName]string{}
+type knownOptions struct {
+	options       map[optionName]bool
+	sections      map[string]bool
+	sectionsByKey map[string][]string   // for keys in the wrong section
+	similarKeys   map[optionName]string // for typos
+	values        string                // of all options, they can refer to a key which isn't an option
+}
+
+func (p *iniConfigProvider) knownOptions() *knownOptions {
+	known := &knownOptions{map[optionName]bool{}, map[string]bool{}, map[string][]string{}, map[optionName]string{}, ""}
 	for k, defaultVal := range p.options.Range {
 		name := k.(optionName) //nolint:forcetypeassert // the map has only this type
 		section, key := name[0], name[1]
 		if defaultVal != nil {
-			sectionsByKey[key] = append(sectionsByKey[key], section)
-			similarKeys[optionName{section, normalizeKeyName(key)}] = key
+			known.sectionsByKey[key] = append(known.sectionsByKey[key], section)
+			known.similarKeys[optionName{section, normalizeKeyName(key)}] = key
 		}
-		for { // subsections inherit the options of their parent sections, so an option is also valid there
-			known[optionName{section, key}] = true
-			knownSections[section] = true
-			i := strings.LastIndexByte(section, '.')
-			if i < 0 {
-				break
-			}
-			section = section[:i]
+		for section := range ini.SectionAndParents(section) { // subsections inherit the options, so they are also valid in the parents
+			known.options[optionName{section, key}] = true
+			known.sections[section] = true
 		}
 	}
-
 	var values strings.Builder
 	for _, sec := range p.ini.Sections() {
 		for _, key := range sec.Keys() {
 			values.WriteString(key.Value() + "\n")
 		}
 	}
-	isReferenced := func(key string) bool { return strings.Contains(values.String(), "%("+key+")s") }
+	known.values = values.String()
+	return known
+}
 
-	for _, sec := range p.ini.Sections() {
-		section := sec.Name()
-		switch {
-		case section == "cron", strings.HasPrefix(section, "cron."): // see getCronSettings
-			continue
-		case section == "highlight.mapping", section == "federation": // the former may have any key, the latter is reported by removedSection
-			continue
-		case !knownSections[section] && len(sec.Keys()) > 0:
-			LogStartupProblem(1, log.WARN, "Unknown config section `[%s]`, it has no effect", section)
+func (known *knownOptions) reportUnknownKeys(sec *ini.Section) {
+	for _, key := range sec.Keys() {
+		name := optionName{sec.Name(), key.Name()}
+		if known.options[name] || strings.Contains(known.values, "%("+key.Name()+")s") {
 			continue
 		}
-		for _, key := range sec.Keys() {
-			name := optionName{section, key.Name()}
-			if known[name] || isReferenced(key.Name()) {
-				continue
-			}
-			hint := ""
-			if similar := similarKeys[optionName{section, normalizeKeyName(key.Name())}]; similar != "" {
-				hint = fmt.Sprintf(", did you mean `%s`?", optionName{section, similar})
-			} else if sections := sectionsByKey[key.Name()]; len(sections) == 1 {
-				hint = fmt.Sprintf(", did you mean `%s`?", optionName{sections[0], key.Name()})
-			}
-			LogStartupProblem(1, log.WARN, "Unknown config option `%s` in line %d, it has no effect%s", name, key.Line(), hint)
+		hint := ""
+		if similar := known.similarKeys[optionName{sec.Name(), normalizeKeyName(key.Name())}]; similar != "" {
+			hint = fmt.Sprintf(", did you mean `%s`?", optionName{sec.Name(), similar})
+		} else if sections := known.sectionsByKey[key.Name()]; len(sections) == 1 {
+			hint = fmt.Sprintf(", did you mean `%s`?", optionName{sections[0], key.Name()})
 		}
+		LogStartupProblem(1, log.WARN, "Unknown config option `%s` in line %d, it has no effect%s", name, key.Line(), hint)
 	}
 }
 
@@ -136,20 +121,28 @@ func normalizeKeyName(key string) string {
 	return strings.ReplaceAll(strings.ToUpper(key), "_", "")
 }
 
+// reportUnknownOptions finds typos and options in the wrong section, it must be called after the settings have been loaded
+func (p *iniConfigProvider) reportUnknownOptions() {
+	declareSubsystemOptions(p)
+	known := p.knownOptions()
+	for _, sec := range p.ini.Sections() {
+		name := sec.Name()
+		switch {
+		case name == "cron", strings.HasPrefix(name, "cron."): // see getCronSettings
+		case name == "highlight.mapping", name == "federation": // the former may have any key, the latter is reported by removedSection
+		case !known.sections[name] && len(sec.Keys()) > 0:
+			LogStartupProblem(1, log.WARN, "Unknown config section `[%s]`, it has no effect", name)
+		default:
+			known.reportUnknownKeys(sec)
+		}
+	}
+}
+
 // reportUnknownKeys is for a section whose options are read completely at once
 func reportUnknownKeys(sec ConfigSection) {
-	s, ok := sec.(*iniConfigSection)
-	if !ok {
-		return
-	}
-	iniSec := s.cfg.ini.Section(s.name)
-	if iniSec == nil {
-		return
-	}
-	for _, key := range iniSec.Keys() {
-		name := optionName{s.name, key.Name()}
-		if _, ok := s.cfg.options.Load(name); !ok {
-			LogStartupProblem(1, log.WARN, "Unknown config option `%s` in line %d, it has no effect", name, key.Line())
+	if s, ok := sec.(*iniConfigSection); ok {
+		if iniSec := s.cfg.ini.Section(s.name); iniSec != nil {
+			s.cfg.knownOptions().reportUnknownKeys(iniSec)
 		}
 	}
 }

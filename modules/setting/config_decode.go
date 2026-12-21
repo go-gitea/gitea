@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/util"
@@ -50,21 +49,9 @@ func parseConfigDuration(s string) (time.Duration, error) {
 	return d, nil
 }
 
-// configKeyName is the option name of a struct field without "ini" tag: MaxFiles => MAX_FILES
-func configKeyName(fieldName string) string {
-	var sb strings.Builder
-	for i, r := range fieldName {
-		if i > 0 && unicode.IsUpper(r) {
-			sb.WriteByte('_')
-		}
-		sb.WriteRune(unicode.ToUpper(r))
-	}
-	return sb.String()
-}
-
 // MapTo sets the fields of a struct to the values of the section. Fields without a valid value keep their current value,
-// which is the default value of the option. The fields of embedded
-// structs belong to the same section. These field tags are supported:
+// which is the default value of the option. The fields of embedded structs belong to the same section.
+// These field tags are supported:
 //   - ini: name of the option, or name of the section if the field is a struct, "-" skips the field
 //   - delim: separator of a list, "," by default
 //   - enum: comma separated list of the valid values
@@ -82,7 +69,7 @@ func (s *iniConfigSection) mapToStruct(val reflect.Value, exists bool) error {
 	}
 	var options []option
 	for tpField, field := range val.Fields() {
-		name := util.IfZero(tpField.Tag.Get("ini"), configKeyName(tpField.Name))
+		name := util.IfZero(tpField.Tag.Get("ini"), strings.ToUpper(util.ToSnakeCase(tpField.Name)))
 		if name == "-" || !field.CanSet() {
 			continue
 		}

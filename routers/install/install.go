@@ -330,10 +330,6 @@ func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallF
 	cfg.Section("server").Key("ROOT_URL").SetValue(form.AppURL)
 	cfg.Section("server").Key("APP_DATA_PATH").SetValue(form.AppDataPath)
 	cfg.Section("server").Key("LFS_START_SERVER").SetValue("true")
-	if !cfg.Section("server").HasKey("LFS_JWT_SECRET_URI") {
-		_, lfsJwtSecret := generate.NewJwtSecretWithBase64()
-		cfg.Section("server").Key("LFS_JWT_SECRET").SetValue(lfsJwtSecret)
-	}
 
 	if form.SSHPort == 0 {
 		cfg.Section("server").Key("DISABLE_SSH").SetValue("true")
@@ -370,24 +366,6 @@ func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallF
 	cfg.Section("cron.update_checker").Key("ENABLED").SetValue(strconv.FormatBool(form.EnableUpdateChecker))
 
 	cfg.Section("repository.signing").Key("DEFAULT_TRUST_MODEL").SetValue("committer")
-
-	// the internal token could be read from INTERNAL_TOKEN or INTERNAL_TOKEN_URI (the file is guaranteed to be non-empty)
-	// if there is no InternalToken, generate one and save to security.INTERNAL_TOKEN
-	if setting.InternalToken == "" {
-		var internalToken string
-		if internalToken, err = generate.NewInternalToken(); err != nil {
-			ctx.RenderWithErrDeprecated(ctx.Tr("install.internal_token_failed", err), tplInstall, form)
-			return nil
-		}
-		cfg.Section("security").Key("INTERNAL_TOKEN").SetValue(internalToken)
-	}
-
-	// FIXME: at the moment, no matter oauth2 is enabled or not, it must generate a "oauth2 JWT_SECRET"
-	// see "setting.EnsureSecrets"
-	if !cfg.Section("oauth2").HasKey("JWT_SECRET") && !cfg.Section("oauth2").HasKey("JWT_SECRET_URI") {
-		_, jwtSecretBase64 := generate.NewJwtSecretWithBase64()
-		cfg.Section("oauth2").Key("JWT_SECRET").SetValue(jwtSecretBase64)
-	}
 
 	// if there is already a SECRET_KEY, we should not overwrite it, otherwise the encrypted data will not be able to be decrypted
 	if setting.SecretKey == "" {

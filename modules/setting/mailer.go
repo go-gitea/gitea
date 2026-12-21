@@ -97,13 +97,12 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 		mailService.SMTPAddr = util.IfZero(mailService.SMTPAddr, "127.0.0.1")
 	}
 
-	if sec.HasKey("PROTOCOL") && sec.Key("PROTOCOL").String() == "smtp+startls" {
-		LogStartupProblem(1, log.ERROR, "Deprecated fallback `[mailer]` `PROTOCOL = smtp+startls` present. Use `[mailer]` `PROTOCOL = smtp+starttls` instead.")
-		sec.Key("PROTOCOL").SetValue("smtp+starttls")
-	}
-
 	MailService = mailService
 	mustMapSetting(rootCfg, "mailer", MailService)
+	if MailService.Protocol == "smtp+startls" {
+		LogStartupProblem(1, log.ERROR, "Deprecated fallback `[mailer]` `PROTOCOL = smtp+startls` present. Use `[mailer]` `PROTOCOL = smtp+starttls` instead.")
+		MailService.Protocol = "smtp+starttls"
+	}
 	MailService.From = util.IfZero(MailService.From, MailService.User)
 
 	MailService.OverrideHeader = make(map[string][]string)

@@ -58,7 +58,6 @@ func TestFillInstallConfig(t *testing.T) {
 		f := &forms.InstallForm{AppName: "TestAppName"}
 		cfg := fillInstallConfig(ctx, []string{}, f)
 		assert.Equal(t, "TestAppName", cfg.Section("").Key("APP_NAME").String())
-		assert.NotEmpty(t, cfg.Section("oauth2").Key("JWT_SECRET").String())
 		assert.Empty(t, cfg.Section("oauth2").Key("JWT_SECRET_URI").String())
 	})
 	t.Run("SpecialChars", func(t *testing.T) {

@@ -199,9 +199,7 @@ func loadServiceFrom(rootCfg ConfigProvider) {
 	if opts.RegisterEmailConfirm {
 		Service.RegisterManualConfirm = false
 	}
-	if sec.HasKey("EMAIL_DOMAIN_WHITELIST") {
-		deprecatedSetting(rootCfg, "service", "EMAIL_DOMAIN_WHITELIST", "service", "EMAIL_DOMAIN_ALLOWLIST")
-	}
+	deprecatedSetting(rootCfg, "service", "EMAIL_DOMAIN_WHITELIST", "service", "EMAIL_DOMAIN_ALLOWLIST")
 	Service.EmailDomainAllowList = CompileEmailGlobList(sec, "EMAIL_DOMAIN_WHITELIST", "EMAIL_DOMAIN_ALLOWLIST")
 	Service.EmailDomainBlockList = CompileEmailGlobList(sec, "EMAIL_DOMAIN_BLOCKLIST")
 	Service.ShowRegistrationButton = opts.ShowRegistrationButton.ValueOrDefault(!(Service.DisableRegistration || Service.AllowOnlyExternalRegistration))

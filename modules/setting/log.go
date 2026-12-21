@@ -19,14 +19,14 @@ type LogGlobalConfig struct {
 	RootPath string
 
 	Mode               string
-	Level              log.Level
-	StacktraceLogLevel log.Level
+	Level              log.Level `ini:"-"`
+	StacktraceLogLevel log.Level `ini:"-"`
 	BufferLen          int
 
-	EnableSSHLog bool
+	EnableSSHLog bool `ini:"ENABLE_SSH_LOG"`
 
 	AccessLogTemplate string
-	RequestIDHeaders  []string
+	RequestIDHeaders  []string `ini:"REQUEST_ID_HEADERS"`
 }
 
 var Log LogGlobalConfig
@@ -35,79 +35,54 @@ const accessLogTemplateDefault = `{{.Ctx.RemoteHost}} - {{.Identity}} {{.Start.F
 
 func loadLogGlobalFrom(rootCfg ConfigProvider) {
 	opts := struct {
-		RootPath          string
-		Mode              string
-		Level             string
-		StacktraceLevel   string
-		BufferLen         int
-		EnableSSHLog      bool `ini:"ENABLE_SSH_LOG"`
-		AccessLogTemplate string
-		RequestIDHeaders  []string `ini:"REQUEST_ID_HEADERS"`
+		LogGlobalConfig
+		Level, StacktraceLevel string
 	}{
-		RootPath:          filepath.Join(AppWorkPath, "log"),
-		Mode:              "console",
-		Level:             log.INFO.String(),
-		StacktraceLevel:   log.NONE.String(),
-		BufferLen:         10000,
-		AccessLogTemplate: accessLogTemplateDefault,
+		LogGlobalConfig: LogGlobalConfig{
+			RootPath:          filepath.Join(AppWorkPath, "log"),
+			Mode:              "console",
+			BufferLen:         10000,
+			AccessLogTemplate: accessLogTemplateDefault,
+		},
+		Level:           log.INFO.String(),
+		StacktraceLevel: log.NONE.String(),
 	}
 	mustMapSetting(rootCfg, "log", &opts)
 
-	if !filepath.IsAbs(opts.RootPath) {
-		opts.RootPath = filepath.Join(AppWorkPath, opts.RootPath)
+	Log = opts.LogGlobalConfig
+	Log.Level = log.LevelFromString(opts.Level)
+	Log.StacktraceLogLevel = log.LevelFromString(opts.StacktraceLevel)
+	if !filepath.IsAbs(Log.RootPath) {
+		Log.RootPath = filepath.Join(AppWorkPath, Log.RootPath)
 	}
-	Log = LogGlobalConfig{
-		RootPath:           util.FilePathJoinAbs(opts.RootPath),
-		Mode:               opts.Mode,
-		Level:              log.LevelFromString(opts.Level),
-		StacktraceLogLevel: log.LevelFromString(opts.StacktraceLevel),
-		BufferLen:          opts.BufferLen,
-		EnableSSHLog:       opts.EnableSSHLog,
-		AccessLogTemplate:  opts.AccessLogTemplate,
-		RequestIDHeaders:   opts.RequestIDHeaders,
-	}
+	Log.RootPath = util.FilePathJoinAbs(Log.RootPath)
 }
 
 func prepareLoggerConfig(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("log")
-
-	if !sec.HasKey("logger.default.MODE") {
-		setKeyDefault(sec, "logger.default.MODE", ",")
-	}
-
-	deprecatedSetting(rootCfg, "log", "ACCESS", "log", "logger.access.MODE")
-	deprecatedSetting(rootCfg, "log", "ENABLE_ACCESS_LOG", "log", "logger.access.MODE")
-	if val := sec.Key("ACCESS").String(); val != "" {
-		setKeyDefault(sec, "logger.access.MODE", val)
-	}
-	if sec.HasKey("ENABLE_ACCESS_LOG") && !sec.Key("ENABLE_ACCESS_LOG").MustBool() {
-		sec.Key("logger.access.MODE").SetValue("")
-	}
-
-	deprecatedSetting(rootCfg, "log", "ROUTER", "log", "logger.router.MODE")
-	deprecatedSetting(rootCfg, "log", "DISABLE_ROUTER_LOG", "log", "logger.router.MODE")
-	if val := sec.Key("ROUTER").String(); val != "" {
-		setKeyDefault(sec, "logger.router.MODE", val)
-	}
-	if !sec.HasKey("logger.router.MODE") {
-		// Use the default logger.
-		setKeyDefault(sec, "logger.router.MODE", ",")
-	}
-	if sec.HasKey("DISABLE_ROUTER_LOG") && sec.Key("DISABLE_ROUTER_LOG").MustBool() {
-		sec.Key("logger.router.MODE").SetValue("")
-	}
-
-	deprecatedSetting(rootCfg, "log", "XORM", "log", "logger.xorm.MODE")
-	deprecatedSetting(rootCfg, "log", "ENABLE_XORM_LOG", "log", "logger.xorm.MODE")
-	if val := sec.Key("XORM").String(); val != "" {
-		setKeyDefault(sec, "logger.xorm.MODE", val)
-	}
-	if !sec.HasKey("logger.xorm.MODE") {
-		// Use the default logger.
-		setKeyDefault(sec, "logger.xorm.MODE", ",")
-	}
-	if sec.HasKey("ENABLE_XORM_LOG") && !sec.Key("ENABLE_XORM_LOG").MustBool() {
-		sec.Key("logger.xorm.MODE").SetValue("")
+	for _, logger := range []struct {
+		modeKey, defaultMode     string
+		oldModeKey, oldSwitchKey string
+		disabledValue            bool
+	}{
+		{"logger.default.MODE", ",", "", "", false},
+		{"logger.access.MODE", "", "ACCESS", "ENABLE_ACCESS_LOG", false},
+		{"logger.router.MODE", ",", "ROUTER", "DISABLE_ROUTER_LOG", true},
+		{"logger.xorm.MODE", ",", "XORM", "ENABLE_XORM_LOG", false},
+	} {
+		if logger.oldModeKey != "" {
+			deprecatedSetting(rootCfg, "log", logger.oldModeKey, "log", logger.modeKey)
+			deprecatedSetting(rootCfg, "log", logger.oldSwitchKey, "log", logger.modeKey)
+			if val := sec.Key(logger.oldModeKey).String(); val != "" {
+				setKeyDefault(sec, logger.modeKey, val)
+			}
+		}
+		if logger.defaultMode != "" && !sec.HasKey(logger.modeKey) {
+			sec.Key(logger.modeKey).SetValue(logger.defaultMode)
+		}
+		if logger.oldSwitchKey != "" && sec.HasKey(logger.oldSwitchKey) && sec.Key(logger.oldSwitchKey).MustBool() == logger.disabledValue {
+			sec.Key(logger.modeKey).SetValue("")
+		}
 	}
 }
 

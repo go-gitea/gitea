@@ -8,6 +8,7 @@ package ini
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"regexp"
 	"slices"
 	"strconv"
@@ -257,21 +258,30 @@ func (f *File) DeleteSection(name string) {
 	f.sections = slices.DeleteFunc(f.sections, func(s *Section) bool { return s == sec })
 }
 
+// SectionAndParents yields "a.b.c", "a.b" and "a"
+func SectionAndParents(name string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for yield(name) {
+			parentEnd := strings.LastIndexByte(name, '.')
+			if parentEnd < 0 {
+				return
+			}
+			name = name[:parentEnd]
+		}
+	}
+}
+
 // Lookup finds the key in the section or in the nearest parent section ("a" is the parent of "a.b"), it returns nil if there is none.
 // The section doesn't need to exist.
 func (f *File) Lookup(section, key string) *Key {
-	for {
-		if sec := f.Section(section); sec != nil {
+	for name := range SectionAndParents(section) {
+		if sec := f.Section(name); sec != nil {
 			if k := sec.Key(key); k != nil {
 				return k
 			}
 		}
-		parentEnd := strings.LastIndexByte(section, '.')
-		if parentEnd < 0 {
-			return nil
-		}
-		section = section[:parentEnd]
 	}
+	return nil
 }
 
 // SetReferenceDefault sets the value for references to a key without a usable value, for example "http://localhost:%(HTTP_PORT)s/".
@@ -281,20 +291,16 @@ func (f *File) SetReferenceDefault(section, key, value string) {
 }
 
 func (f *File) lookupReference(section, key string) *Key {
-	for {
-		v, _ := f.defaults.Load([2]string{section, key})
+	for name := range SectionAndParents(section) {
+		v, _ := f.defaults.Load([2]string{name, key})
 		if k, ok := v.(*Key); ok {
 			return k
 		}
-		if sec := f.Section(section); sec != nil && sec.Key(key) != nil {
+		if sec := f.Section(name); sec != nil && sec.Key(key) != nil {
 			return sec.Key(key)
 		}
-		parentEnd := strings.LastIndexByte(section, '.')
-		if parentEnd < 0 {
-			return nil
-		}
-		section = section[:parentEnd]
 	}
+	return nil
 }
 
 // Encode returns the content of the file, everything except the changed keys is the same as in the parsed content

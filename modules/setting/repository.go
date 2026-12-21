@@ -298,14 +298,15 @@ var defaultRepository = Repository
 func loadRepositoryFrom(rootCfg ConfigProvider) {
 	Repository = defaultRepository
 	// Determine and create root git repository path.
-	sec := rootCfg.Section("repository")
 	// MAX_CREATION_LIMIT is a shortcut that sets the default for the two per-type limits below.
 	// USER_/ORG_MAX_CREATION_LIMIT take precedence when explicitly set.
-	Repository.UserMaxCreationLimit = sec.Key("MAX_CREATION_LIMIT").MustInt(-1)
-	Repository.OrgMaxCreationLimit = Repository.UserMaxCreationLimit
-
-	opts := struct{ Root, ScriptType string }{filepath.Join(AppDataPath, "gitea-repositories"), "bash"}
+	opts := struct {
+		Root, ScriptType string
+		MaxCreationLimit int
+	}{filepath.Join(AppDataPath, "gitea-repositories"), "bash", -1}
 	mustMapSetting(rootCfg, "repository", &opts)
+	Repository.UserMaxCreationLimit = opts.MaxCreationLimit
+	Repository.OrgMaxCreationLimit = opts.MaxCreationLimit
 	RepoRootPath, ScriptType = opts.Root, opts.ScriptType
 	if !filepath.IsAbs(RepoRootPath) {
 		RepoRootPath = filepath.Join(AppWorkPath, RepoRootPath)
@@ -334,11 +335,11 @@ func loadRepositoryFrom(rootCfg ConfigProvider) {
 	}
 	Repository.PullRequest.MergeQueueBranchPrefix = strings.Trim(Repository.PullRequest.MergeQueueBranchPrefix, "/") + "/" // validated in mergequeue.Init
 
-	if !rootCfg.Section("packages").Key("ENABLED").MustBool(Packages.Enabled) {
+	if !rootCfg.Section("packages").Key("ENABLED").MustBool(true) {
 		Repository.DisabledRepoUnits = append(Repository.DisabledRepoUnits, "repo.packages")
 	}
 
-	if !rootCfg.Section("actions").Key("ENABLED").MustBool(Actions.Enabled) {
+	if !rootCfg.Section("actions").Key("ENABLED").MustBool(true) {
 		Repository.DisabledRepoUnits = append(Repository.DisabledRepoUnits, "repo.actions")
 	}
 
