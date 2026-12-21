@@ -3639,6 +3639,8 @@
   "admin.notices.delete_success": "The system notices have been deleted.",
   "admin.self_check.no_problem_found": "No problem found yet.",
   "admin.self_check.startup_warnings": "Startup warnings:",
+  "admin.self_check.startup_problems_1": "%d problem was found at startup, see the self check for details.",
+  "admin.self_check.startup_problems_n": "%d problems were found at startup, see the self check for details.",
   "admin.self_check.database_collation_mismatch": "Expect database to use collation: %s",
   "admin.self_check.database_collation_case_insensitive": "Database is using collation %s, which is a case-insensitive collation. Although Gitea could work with it, there might be some rare cases which don't work as expected.",
   "admin.self_check.database_inconsistent_collation_columns": "Database is using collation %s, but these columns are using mismatched collations. This might cause some unexpected problems.",

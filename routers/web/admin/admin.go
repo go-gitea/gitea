@@ -122,16 +122,6 @@ func updateSystemStatus() {
 	sysStatus.NumGC = m.NumGC
 }
 
-func prepareStartupProblemsAlert(ctx *context.Context) {
-	if len(setting.StartupProblems) > 0 {
-		content := setting.StartupProblems[0].Message
-		if len(setting.StartupProblems) > 1 {
-			content += fmt.Sprintf(" (and %d more)", len(setting.StartupProblems)-1)
-		}
-		ctx.Flash.Error(content, true)
-	}
-}
-
 // Dashboard show admin panel dashboard
 func Dashboard(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("admin.dashboard")
@@ -141,7 +131,7 @@ func Dashboard(ctx *context.Context) {
 	updateSystemStatus()
 	ctx.Data["SysStatus"] = sysStatus
 	ctx.Data["SSH"] = setting.SSH
-	prepareStartupProblemsAlert(ctx)
+	ctx.Data["StartupProblemCount"] = len(setting.StartupProblems)
 	ctx.HTML(http.StatusOK, tplDashboard)
 }
 
