@@ -8,11 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"path/filepath"
 	"testing"
 
-	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	base "gitea.dev/modules/migration"
@@ -49,56 +46,30 @@ func TestIsAuthenticationError(t *testing.T) {
 	}
 }
 
-func localMigrationURL(t *testing.T) *url.URL {
-	dir := t.TempDir()
-	volume := filepath.VolumeName(dir)
-	return &url.URL{Host: volume, Path: filepath.ToSlash(dir[len(volume):])}
-}
-
 func TestMigrateWhiteBlocklist(t *testing.T) {
-	adminUser := &user_model.User{IsAdmin: true}
-	nonAdminUser := &user_model.User{}
-
 	defer test.MockVariableValue(&setting.Migrations.AllowedHostList, "")()
 	defer test.MockVariableValue(&setting.Migrations.BlockedHostList, "8.8.4.4, 8.8.8.8:22")()
-	assert.NoError(t, IsMigrateURLAllowed("https://8.8.8.8/go-gitea/gitea.git", nonAdminUser))
+	assert.NoError(t, IsMigrateURLAllowed("https://8.8.8.8/go-gitea/gitea.git"))
 	var addrErr *git.ErrInvalidCloneAddr
-	assert.ErrorAs(t, IsMigrateURLAllowed("https://8.8.4.4/go-gitea/gitea.git", nonAdminUser), &addrErr)
-	assert.NoError(t, addrErr.Reason)
-	assert.ErrorAs(t, IsMigrateURLAllowed("https://8.8.4.4/go-gitea/gitea.git", adminUser), &addrErr)
+	assert.ErrorAs(t, IsMigrateURLAllowed("https://8.8.4.4/go-gitea/gitea.git"), &addrErr)
 	assert.ErrorContains(t, addrErr.Reason, "migrations.BLOCKED_HOST_LIST")
-	assert.Error(t, IsMigrateURLAllowed("git@8.8.8.8:go-gitea/gitea.git", nonAdminUser))
-	assert.NoError(t, IsMigrateURLAllowed("ssh://git@8.8.8.8:2222/go-gitea/gitea.git", nonAdminUser))
-	assert.Error(t, IsMigrateURLAllowed("https://[64:ff9b::a9fe:a9fe]/go-gitea/gitea.git", nonAdminUser))
-	assert.Error(t, IsMigrateURLAllowed("https:/8.8.8.8/go-gitea/gitea.git", nonAdminUser))
+	assert.Error(t, IsMigrateURLAllowed("git@8.8.8.8:go-gitea/gitea.git"))
+	assert.NoError(t, IsMigrateURLAllowed("ssh://git@8.8.8.8:2222/go-gitea/gitea.git"))
+	assert.Error(t, IsMigrateURLAllowed("https://[64:ff9b::a9fe:a9fe]/go-gitea/gitea.git"))
+	assert.Error(t, IsMigrateURLAllowed("https:/8.8.8.8/go-gitea/gitea.git"))
 	assert.Equal(t, &git.ErrInvalidCloneAddr{Host: "https://:443/repo.git", IsURLError: true},
-		IsMigrateURLAllowed("https://user@:443/repo.git", nonAdminUser))
+		IsMigrateURLAllowed("https://user@:443/repo.git"))
 
-	addr := localMigrationURL(t).String()
-	defer test.MockVariableValue(&setting.ImportLocalPaths, false)()
-	assert.Error(t, IsMigrateURLAllowed(addr, adminUser))
-
-	setting.ImportLocalPaths = true
-	assert.NoError(t, IsMigrateURLAllowed(addr, adminUser))
-	assert.Error(t, IsMigrateURLAllowed(addr, nonAdminUser))
-
-	nonAdminUser.AllowImportLocal = true
-	assert.NoError(t, IsMigrateURLAllowed(addr, nonAdminUser))
+	for _, addr := range []string{"/tmp", "file:///tmp", "relative/path"} {
+		assert.ErrorAs(t, IsMigrateURLAllowed(addr), new(*git.ErrInvalidCloneAddr), addr)
+	}
 }
 
 func TestIsMigrateURLAllowedForService(t *testing.T) {
-	defer test.MockVariableValue(&setting.ImportLocalPaths, true)()
-	admin := &user_model.User{IsAdmin: true}
-	localURL := localMigrationURL(t)
-	addrs := []string{localURL.String(), "git@8.8.8.8:owner/repo.git"}
-	localURL.Scheme = "file"
-	addrs = append(addrs, localURL.String())
-	for _, addr := range addrs {
-		assert.NoError(t, IsMigrateURLAllowedForService(addr, structs.PlainGitService, admin))
-		for _, svc := range []structs.GitServiceType{structs.GithubService, structs.GiteaService, structs.GitlabService, structs.BitbucketServerService} {
-			err := IsMigrateURLAllowedForService(addr, svc, admin)
-			assert.ErrorAs(t, err, new(*git.ErrInvalidCloneAddr), "%s %d", addr, svc)
-		}
+	addr := "git@8.8.8.8:owner/repo.git"
+	assert.NoError(t, IsMigrateURLAllowedForService(addr, structs.PlainGitService))
+	for _, svc := range []structs.GitServiceType{structs.GithubService, structs.GiteaService, structs.GitlabService, structs.BitbucketServerService} {
+		assert.ErrorAs(t, IsMigrateURLAllowedForService(addr, svc), new(*git.ErrInvalidCloneAddr), "%d", svc)
 	}
 }
 

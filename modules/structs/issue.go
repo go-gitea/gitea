@@ -35,6 +35,7 @@ type PullRequestMeta struct {
 	HasMerged        bool       `json:"merged"`
 	Merged           *time.Time `json:"merged_at"`
 	IsWorkInProgress bool       `json:"draft"`
+	InMergeQueue     bool       `json:"in_merge_queue"`
 	HTMLURL          string     `json:"html_url"`
 }
 

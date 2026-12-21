@@ -413,7 +413,7 @@ func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_m
 		notify_service.PullRequestMergeQueueChanged(ctx, doer, pr, api.HookIssueDequeued, reason)
 	}
 	if reason == issues_model.MergeQueueRemovedMerged {
-		repo_service.DeleteBranchAfterMergeIfNeeded(ctx, doer, repo, pr, nil)
+		repo_service.DeleteBranchAfterMergeIfNeeded(ctx, doer, repo, pr, &entry.DeleteBranchAfterMerge)
 	}
 	return nil
 }

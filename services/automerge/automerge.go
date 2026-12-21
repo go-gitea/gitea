@@ -69,7 +69,13 @@ func populateRecentAutoMergeItems(ctx context.Context) {
 	}
 }
 
-func ScheduleAutoMerge(ctx context.Context, doer *user_model.User, pull *issues_model.PullRequest, style repo_model.MergeStyle, message string, deleteBranchAfterMerge bool) error {
+func ScheduleAutoMerge(ctx context.Context, doer *user_model.User, pull *issues_model.PullRequest, style repo_model.MergeStyle, expectedHeadCommitID, message string, deleteBranchAfterMerge bool) error {
+	if expectedHeadCommitID != "" {
+		if _, err := pull_service.ResolveHeadCommitID(ctx, pull, expectedHeadCommitID); err != nil {
+			return err
+		}
+	}
+
 	err := db.WithTx(ctx, func(ctx context.Context) error {
 		if err := pull_model.ScheduleAutoMerge(ctx, doer, pull.ID, style, message, deleteBranchAfterMerge); err != nil {
 			return err
@@ -256,7 +262,7 @@ func handlePullRequestAutoMerge(ctx context.Context, pr *issues_model.PullReques
 		return errors.Join(errSkipAutoMerge, errors.New("pull request is not mergeable"))
 	}
 
-	if queued, err := mergequeue.EnqueueIfRequired(ctx, doer, pr, expectedHeadCommitID, false); pull_service.IsErrSHADoesNotMatch(err) {
+	if queued, err := mergequeue.EnqueueIfRequired(ctx, doer, pr, expectedHeadCommitID, false, scheduledPRM.DeleteBranchAfterMerge); pull_service.IsErrSHADoesNotMatch(err) {
 		return errors.Join(errSkipAutoMerge, err)
 	} else if err != nil {
 		return fmt.Errorf("failed to add PR:%d to the merge queue: %w", pr.ID, err)

@@ -200,7 +200,7 @@ func (err ErrInvalidMergeStyle) Error() string {
 }
 
 func (err ErrInvalidMergeStyle) Unwrap() error {
-	return util.ErrInvalidArgument
+	return util.ErrorWrapTranslatable(util.ErrInvalidArgument, "repo.pulls.invalid_merge_option")
 }
 
 // HookDeclinedMessage excludes Gitea's own hook failures, which pass on retry
