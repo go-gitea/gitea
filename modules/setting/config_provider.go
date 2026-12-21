@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gitea.dev/modules/ini" //nolint:depguard // wrapper for this package
@@ -61,6 +62,7 @@ type ConfigProvider interface {
 
 	DisableSaving()
 	PrepareSaving() (ConfigProvider, error)
+	SetDryRun()
 	IsLoadedFromEmpty() bool
 }
 
@@ -68,14 +70,17 @@ type iniConfigProvider struct {
 	file string
 	ini  *ini.File
 
-	disableSaving   bool // disable the "Save" method because the config options could be polluted
-	loadedFromEmpty bool // whether the file has not existed previously
+	disableSaving   bool     // disable the "Save" method because the config options could be polluted
+	dryRun          bool     // saving succeeds but doesn't write the file
+	loadedFromEmpty bool     // whether the file has not existed previously
+	reported        sync.Map // names of the options which have been reported as invalid
 }
 
 // iniConfigSection doesn't need to exist in the file, it is created by the first write
 type iniConfigSection struct {
-	ini  *ini.File
-	name string
+	ini      *ini.File
+	reported *sync.Map
+	name     string
 }
 
 type iniConfigKey struct {
@@ -142,9 +147,11 @@ func (k *iniConfigKey) MustDuration(defaultVal ...time.Duration) time.Duration {
 }
 
 func (k *iniConfigKey) In(defaultVal string, candidates []string) string {
-	if val := k.String(); slices.Contains(candidates, val) {
+	val := k.String()
+	if slices.Contains(candidates, val) {
 		return val
 	}
+	k.reportInvalid(fmt.Sprintf("is not one of %q", candidates), defaultVal)
 	return defaultVal
 }
 
@@ -157,10 +164,23 @@ func mustParse[T any](k *iniConfigKey, parse func(string) (T, error), defaultVal
 		return val
 	}
 	val = util.OptionalArg(defaultVal)
+	k.reportInvalid(fmt.Sprintf("can't be used as %T", val), val)
 	if len(defaultVal) > 0 {
 		k.setReferenceDefault(fmt.Sprint(val))
 	}
 	return val
+}
+
+// reportInvalid reports each option only once, some are read multiple times or by multiple subsections
+func (k *iniConfigKey) reportInvalid(reason string, usedValue any) {
+	key := k.find()
+	if key == nil || key.String() == "" {
+		return
+	}
+	name := fmt.Sprintf("[%s].%s", key.Section().Name(), key.Name())
+	if _, reported := k.sec.reported.LoadOrStore(name, true); !reported {
+		LogStartupProblem(1, log.ERROR, "Invalid config option `%s`: %q %s, using %q instead", name, key.String(), reason, fmt.Sprint(usedValue))
+	}
 }
 
 func (k *iniConfigKey) setReferenceDefault(val string) {
@@ -275,7 +295,7 @@ func (s *iniConfigSection) DeleteKey(key string) {
 func (s *iniConfigSection) ChildSections() (sections []ConfigSection) {
 	for _, sec := range s.ini.Sections() {
 		if strings.HasPrefix(sec.Name(), s.name+".") {
-			sections = append(sections, &iniConfigSection{ini: s.ini, name: sec.Name()})
+			sections = append(sections, &iniConfigSection{ini: s.ini, reported: s.reported, name: sec.Name()})
 		}
 	}
 	return sections
@@ -326,7 +346,7 @@ func NewConfigProviderFromFile(file string) (ConfigProvider, error) {
 }
 
 func (p *iniConfigProvider) Section(section string) ConfigSection {
-	return &iniConfigSection{ini: p.ini, name: util.IfZero(section, ini.DefaultSection)}
+	return &iniConfigSection{ini: p.ini, reported: &p.reported, name: util.IfZero(section, ini.DefaultSection)}
 }
 
 func (p *iniConfigProvider) Sections() (sections []ConfigSection) {
@@ -364,6 +384,9 @@ func (p *iniConfigProvider) Save() error {
 	filename := p.file
 	if filename == "" {
 		return errors.New("config file path must not be empty")
+	}
+	if p.dryRun {
+		return nil
 	}
 	if p.loadedFromEmpty {
 		if err := os.MkdirAll(filepath.Dir(filename), os.ModePerm); err != nil {
@@ -414,11 +437,31 @@ func (p *iniConfigProvider) PrepareSaving() (ConfigProvider, error) {
 	if p.file == "" {
 		return nil, errors.New("no config file to save")
 	}
-	return NewConfigProviderFromFile(p.file)
+	cfg, err := NewConfigProviderFromFile(p.file)
+	if err == nil && p.dryRun {
+		cfg.SetDryRun()
+	}
+	return cfg, err
+}
+
+// SetDryRun prevents that loading the settings writes generated secrets into the file
+func (p *iniConfigProvider) SetDryRun() {
+	p.dryRun = true
 }
 
 func (p *iniConfigProvider) IsLoadedFromEmpty() bool {
 	return p.loadedFromEmpty
+}
+
+// checkCutOffValues reports values like "PASSWD = ab#cd", the value itself might be a secret
+func (p *iniConfigProvider) checkCutOffValues() {
+	for _, sec := range p.ini.Sections() {
+		for _, key := range sec.Keys() {
+			if key.IsCutOff() {
+				LogStartupProblem(1, log.WARN, "The value of config option `[%s].%s` ends before the \"#\" or \";\" in line %d, put it in backticks if it is not a comment", sec.Name(), key.Name(), key.Line())
+			}
+		}
+	}
 }
 
 func mustMapSetting(rootCfg ConfigProvider, sectionName string, setting any) {
@@ -427,25 +470,30 @@ func mustMapSetting(rootCfg ConfigProvider, sectionName string, setting any) {
 	}
 }
 
-// StartupProblems contains the messages for various startup problems, including: setting option, file/folder, etc
-var StartupProblems []string
+type StartupProblem struct {
+	Level   log.Level
+	Message string
+}
+
+// StartupProblems contains various startup problems, including: setting option, file/folder, etc
+var StartupProblems []StartupProblem
 
 func LogStartupProblem(skip int, level log.Level, format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	log.Log(skip+1, level, "%s", msg)
-	StartupProblems = append(StartupProblems, msg)
+	StartupProblems = append(StartupProblems, StartupProblem{level, msg})
 }
 
 func deprecatedSetting(rootCfg ConfigProvider, oldSection, oldKey, newSection, newKey string) {
 	if rootCfg.Section(oldSection).HasKey(oldKey) {
-		LogStartupProblem(1, log.ERROR, "Deprecation: config option `[%s].%s` present, please use `[%s].%s` instead", oldSection, oldKey, newSection, newKey)
+		LogStartupProblem(1, log.WARN, "Deprecation: config option `[%s].%s` present, please use `[%s].%s` instead", oldSection, oldKey, newSection, newKey)
 	}
 }
 
 // deprecatedSettingDB adds a hint that the option has been moved to the database, app.ini is only its fallback
 func deprecatedSettingDB(rootCfg ConfigProvider, oldSection, oldKey string) {
 	if rootCfg.Section(oldSection).HasKey(oldKey) {
-		LogStartupProblem(1, log.ERROR, "Deprecation: config option `[%s].%s` present but it only takes effect until the option is saved in admin panel -> config setting", oldSection, oldKey)
+		LogStartupProblem(1, log.WARN, "Deprecation: config option `[%s].%s` present but it only takes effect until the option is saved in admin panel -> config setting", oldSection, oldKey)
 	}
 }
 

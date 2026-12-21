@@ -98,6 +98,9 @@ func InitCfgProvider(file string) {
 	if CfgProvider, err = NewConfigProviderFromFile(file); err != nil {
 		log.Fatal("Unable to init config provider from %q: %v", file, err)
 	}
+	if p, ok := CfgProvider.(*iniConfigProvider); ok {
+		p.checkCutOffValues()
+	}
 	CfgProvider.DisableSaving() // do not allow saving the CfgProvider into file, it will be polluted by the "MustXxx" calls
 }
 
@@ -219,7 +222,21 @@ func mustCurrentRunUserMatch(rootCfg ConfigProvider) {
 // LoadSettings initializes the settings for normal start up
 func LoadSettings() {
 	initAllLoggers()
+	loadSettings()
+}
 
+// ValidateSettings loads the settings like at startup but doesn't write anything, the problems are in StartupProblems.
+// Like at startup, a fatal problem exits the process.
+func ValidateSettings() {
+	CfgProvider.SetDryRun()
+	LoadCommonSettings()
+	loadSettings()
+	for _, sec := range CfgProvider.Section("queue").ChildSections() {
+		_, _ = GetQueueSettings(CfgProvider, strings.TrimPrefix(sec.Name(), "queue."))
+	}
+}
+
+func loadSettings() {
 	loadDBSetting(CfgProvider)
 	loadServiceFrom(CfgProvider)
 	loadOAuth2ClientFrom(CfgProvider)

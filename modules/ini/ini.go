@@ -50,6 +50,7 @@ type Key struct {
 	line    int
 	prefix  string // everything before the value
 	comment string // the comment after the value
+	cutOff  bool
 	changed bool
 }
 
@@ -113,6 +114,8 @@ func Parse(content string) (*File, error) {
 		if strings.HasSuffix(key.prefix, " =") {
 			key.prefix += " " // an empty value has no space which could be kept
 		}
+		beforeComment, _ := strings.CutSuffix(strings.TrimSpace(texts[first]), comment)
+		key.cutOff = comment != "" && value != "" && strings.HasSuffix(beforeComment, value)
 		f.lines = append(f.lines, &line{text: strings.Join(texts[first:last+1], ""), sec: sec, key: key})
 	}
 	return f, nil
@@ -417,6 +420,9 @@ func (k *Key) Name() string {
 func (k *Key) Section() *Section {
 	return k.sec
 }
+
+// IsCutOff returns whether a comment starts directly after the value, for example the value of "PASSWD = ab#cd" is only "ab"
+func (k *Key) IsCutOff() bool { return k.cutOff }
 
 // Line is the line number of the key in the parsed content, or 0 if the key was added later
 func (k *Key) Line() int {

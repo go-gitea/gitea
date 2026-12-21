@@ -4,6 +4,7 @@
 package setting
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -528,7 +529,7 @@ MINIO_USE_SSL = true
 		assert.True(t, LFS.Storage.S3Config.UseSSL)
 		assert.Equal(t, "/old-prefix/lfs/", LFS.Storage.S3Config.BasePath)
 
-		joined := strings.Join(StartupProblems, "\n")
+		joined := fmt.Sprint(StartupProblems)
 		assert.Contains(t, joined, "storage type `minio`")
 		for _, k := range legacyKeys {
 			assert.Contains(t, joined, k, "expected deprecation warning for %s", k)

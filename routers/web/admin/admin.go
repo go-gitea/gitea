@@ -124,7 +124,7 @@ func updateSystemStatus() {
 
 func prepareStartupProblemsAlert(ctx *context.Context) {
 	if len(setting.StartupProblems) > 0 {
-		content := setting.StartupProblems[0]
+		content := setting.StartupProblems[0].Message
 		if len(setting.StartupProblems) > 1 {
 			content += fmt.Sprintf(" (and %d more)", len(setting.StartupProblems)-1)
 		}
@@ -200,7 +200,7 @@ func SelfCheck(ctx *context.Context) {
 	ctx.Data["StartupProblems"] = setting.StartupProblems
 	if len(setting.StartupProblems) == 0 && !setting.IsProd {
 		if time.Now().Unix()%2 == 0 {
-			ctx.Data["StartupProblems"] = []string{"This is a test warning message in dev mode"}
+			ctx.Data["StartupProblems"] = []setting.StartupProblem{{Level: log.WARN, Message: "This is a test warning message in dev mode"}}
 		}
 	}
 

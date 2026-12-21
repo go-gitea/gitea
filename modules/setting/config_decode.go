@@ -61,7 +61,7 @@ func (s *iniConfigSection) mapToStruct(val reflect.Value) error {
 		}
 		if field.Kind() == reflect.Struct {
 			if s.ini.Section(name) != nil { // the name of a struct is the name of its section
-				if err := (&iniConfigSection{ini: s.ini, name: name}).mapToStruct(field); err != nil {
+				if err := (&iniConfigSection{ini: s.ini, reported: s.reported, name: name}).mapToStruct(field); err != nil {
 					return err
 				}
 			}
@@ -75,6 +75,7 @@ func (s *iniConfigSection) mapToStruct(val reflect.Value) error {
 			} else if used {
 				continue
 			}
+			key.reportInvalid("can't be used as "+field.Type().String(), field.Interface())
 		}
 		if field.Kind() != reflect.Slice && field.Kind() != reflect.Pointer {
 			key.setReferenceDefault(fmt.Sprint(field.Interface()))

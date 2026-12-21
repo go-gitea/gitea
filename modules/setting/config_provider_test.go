@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
@@ -162,6 +163,33 @@ func TestConfigReferenceToDefault(t *testing.T) {
 	assert.False(t, sec.HasKey("HTTP_PORT"))
 	sec.Key("HTTP_PORT").SetValue("3001")
 	assert.Equal(t, "http://localhost:3001/", sec.Key("ROOT_URL").String())
+}
+
+func TestInvalidValues(t *testing.T) {
+	defer test.MockVariableValue(&StartupProblems, nil)()
+
+	cfg, err := NewConfigProviderFromData("[a]\nBOOL = ture\nINT = 1x\nEMPTY =\nIN = x\nDUR = 0\nFLOAT = 1.5\n[a.b]\n")
+	assert.NoError(t, err)
+	for _, name := range []string{"a", "a.b"} { // each option is reported once
+		sec := cfg.Section(name)
+		assert.True(t, sec.Key("BOOL").MustBool(true))
+		assert.Equal(t, 3, sec.Key("INT").MustInt(3))
+		assert.Equal(t, 4, sec.Key("EMPTY").MustInt(4))
+		assert.Equal(t, 5, sec.Key("MISSING").MustInt(5))
+		assert.Equal(t, "y", sec.Key("IN").In("y", []string{"y", "z"}))
+		mapped := struct {
+			Dur   time.Duration
+			Float float64
+		}{Dur: time.Minute}
+		assert.NoError(t, sec.MapTo(&mapped))
+		assert.Equal(t, time.Minute, mapped.Dur)
+	}
+	assert.Equal(t, []StartupProblem{
+		{log.ERROR, "Invalid config option `[a].BOOL`: \"ture\" can't be used as bool, using \"true\" instead"},
+		{log.ERROR, "Invalid config option `[a].INT`: \"1x\" can't be used as int, using \"3\" instead"},
+		{log.ERROR, "Invalid config option `[a].IN`: \"x\" is not one of [\"y\" \"z\"], using \"y\" instead"},
+		{log.ERROR, "Invalid config option `[a].DUR`: \"0\" can't be used as time.Duration, using \"1m0s\" instead"},
+	}, StartupProblems)
 }
 
 func TestRemovedSection(t *testing.T) {

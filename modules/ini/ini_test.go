@@ -57,6 +57,9 @@ list = x, y\, z,, \n ,
 		assert.Equal(t, want, f.Section("").Key(name).String(), name)
 	}
 	assert.Equal(t, 5, f.Section("").Key("backtick").Line())
+	assert.True(t, f.Section("").Key("PASSWD").IsCutOff())
+	assert.False(t, f.Section("").Key("APP_NAME").IsCutOff())
+	assert.False(t, f.Section("").Key("quoted").IsCutOff())
 
 	assert.NotNil(t, f.Section("sec] ; the brackets of "))
 	assert.Equal(t, "Gitea: Git and parent and %(missing)s", f.Lookup("a", "ref").String())

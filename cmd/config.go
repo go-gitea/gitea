@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 
 	"github.com/urfave/cli/v3"
@@ -79,11 +80,30 @@ $ ./gitea config edit-ini --config app.ini --config-keep-keys app-keys.ini --app
 		Action: runConfigEditIni,
 	}
 
+	subcmdConfigValidate := &cli.Command{
+		Name:  "validate",
+		Usage: "Check the configuration file for problems without starting Gitea or changing the file.",
+		Description: `
+Invalid values, deprecated and removed options are reported, unknown options are not detected yet.
+The command fails if there is an error. A problem which prevents Gitea from starting ends the check.
+
+$ ./gitea config validate --config app.ini
+`,
+		Flags: []cli.Flag{
+			&cli.BoolFlag{
+				Name:  "strict",
+				Usage: "Also fail if there are only warnings, for example deprecated options.",
+			},
+		},
+		Action: runConfigValidate,
+	}
+
 	return &cli.Command{
 		Name:  "config",
 		Usage: "Manage Gitea configuration",
 		Commands: []*cli.Command{
 			subcmdConfigEditIni,
+			subcmdConfigValidate,
 		},
 	}
 }
@@ -152,5 +172,37 @@ func runConfigEditIni(_ context.Context, c *cli.Command) error {
 			return err
 		}
 	}
+	return nil
+}
+
+func runConfigValidate(_ context.Context, c *cli.Command) error {
+	log.SetupStderrLogger(log.DEFAULT, "console-stderr", log.FATAL) // the other problems are printed below
+	printProblems := func() (errorCount int) {
+		for _, problem := range setting.StartupProblems {
+			_, _ = fmt.Fprintf(c.Root().Writer, "%s: %s\n", problem.Level, problem.Message)
+			if problem.Level >= log.ERROR {
+				errorCount++
+			}
+		}
+		return errorCount
+	}
+	oldExiter := log.OsExiter
+	defer func() { log.OsExiter = oldExiter }()
+	log.OsExiter = func(code int) {
+		printProblems()
+		oldExiter(code)
+	}
+
+	setting.InitWorkPathAndCfgProvider(os.Getenv, argWorkPathAndCustomConf(c))
+	if setting.CfgProvider.IsLoadedFromEmpty() {
+		return fmt.Errorf("config file %q doesn't exist", setting.CustomConf)
+	}
+	setting.ValidateSettings()
+
+	errorCount := printProblems()
+	if errorCount > 0 || c.Bool("strict") && len(setting.StartupProblems) > 0 {
+		return fmt.Errorf("%q has %d errors and %d warnings", setting.CustomConf, errorCount, len(setting.StartupProblems)-errorCount)
+	}
+	_, _ = fmt.Fprintf(c.Root().Writer, "%q is valid\n", setting.CustomConf)
 	return nil
 }

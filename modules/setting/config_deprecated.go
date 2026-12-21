@@ -25,7 +25,7 @@ var deprecatedKeys = []deprecatedKey{
 	{"server", "LETSENCRYPT_ACCEPTTOS", "server", "ACME_ACCEPTTOS", nil},
 	{"server", "LETSENCRYPT_DIRECTORY", "server", "ACME_DIRECTORY", nil},
 	{"server", "LETSENCRYPT_EMAIL", "server", "ACME_EMAIL", nil},
-	{"mailer", "MAILER_TYPE", "mailer", "PROTOCOL", func(old ConfigKey) string { return old.In("", []string{"sendmail"}) }},
+	{"mailer", "MAILER_TYPE", "mailer", "PROTOCOL", func(old ConfigKey) string { return util.Iif(old.String() == "sendmail", "sendmail", "") }},
 	{"mailer", "IS_TLS_ENABLED", "mailer", "PROTOCOL", func(old ConfigKey) string { return util.Iif(old.MustBool(), "smtps", "smtp+starttls") }},
 	{"mailer", "DISABLE_HELO", "mailer", "ENABLE_HELO", invertBool},
 	{"mailer", "SKIP_VERIFY", "mailer", "FORCE_TRUST_SERVER_CERT", nil},
