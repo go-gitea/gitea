@@ -1,0 +1,19 @@
+name: windows-sqlite-shard
+description: Run one Windows sqlite integration test shard
+
+inputs:
+  shard:
+    description: Shard index
+    required: true
+  total-shards:
+    description: Total shard count
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: GITEA_TEST_DATABASE=sqlite make test-integration
+      env:
+        TEST_SHARD: ${{ inputs.shard }}
+        TEST_TOTAL_SHARDS: ${{ inputs.total-shards }}
