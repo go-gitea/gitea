@@ -446,8 +446,8 @@ func TestAuthOAuth2Flows(t *testing.T) {
 
 		for _, linked := range []bool{true, false} {
 			t.Run(fmt.Sprintf("linked=%v", linked), func(t *testing.T) {
-				userName := fmt.Sprintf("oidc-sync-2fa-%v", linked)
-				sourceName, sub, email := "source-"+userName, "sub-"+userName, userName+"@example.com"
+				userName := fmt.Sprintf("sync-2fa-%v", linked)
+				sourceName, sub, email := "src-"+userName, "sub-"+userName, userName+"@example.com" // the source name is stored as the link's provider, which holds 25 characters
 
 				srv := newFakeOIDCServer(t, FakeOIDCConfig{Sub: sub, Email: email, Groups: []string{"admins"}})
 				addOAuth2Source(t, sourceName, newOIDCSource(srv, true, false))
