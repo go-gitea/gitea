@@ -42,7 +42,7 @@ import (
 	"gitea.dev/modules/typesniffer"
 	"gitea.dev/modules/util"
 
-	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v3"
 	"github.com/sergi/go-diff/diffmatchpatch"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/transform"
@@ -81,6 +81,7 @@ type DiffLine struct {
 	Comments    issues_model.CommentList // related PR code comments
 	SectionInfo *DiffLineSectionInfo
 	IsTruncated bool
+	NoEOL       bool // followed by "\ No newline at end of file"
 
 	cachedDiffInline *DiffInlineComputed
 }
@@ -617,6 +618,15 @@ func (diffFile *DiffFile) GetDiffFileBaseName() string {
 	return path.Base(diffFile.Name)
 }
 
+// BinarySizeChange returns the signed size change of a binary file, empty if the sizes are equal or not loaded
+func (diffFile *DiffFile) BinarySizeChange() string {
+	delta := diffFile.RightBlobSize - diffFile.LeftBlobSize
+	if !diffFile.IsBin || delta == 0 {
+		return ""
+	}
+	return util.Iif(delta > 0, "+", "-") + util.FormatByteSize(max(delta, -delta))
+}
+
 func (diffFile *DiffFile) ShouldBeHidden() bool {
 	return diffFile.IsGenerated || diffFile.IsViewed
 }
@@ -1092,7 +1102,9 @@ func parseHunks(ctx context.Context, curFile *DiffFile, maxLines, maxLineCharact
 				return nil, fmt.Errorf("unexpected line in hunk: %s", string(lineBytes))
 			}
 			// Technically this should be the end the file!
-			// FIXME: we should be putting a marker at the end of the file if there is no terminal new line
+			if !curFile.IsIncomplete && curSection != nil && len(curSection.Lines) > 0 { // once a line is skipped, all later ones are too
+				curSection.Lines[len(curSection.Lines)-1].NoEOL = true
+			}
 			continue
 		case '+':
 			curFile.Addition++
@@ -1357,7 +1369,7 @@ func getDiffBasic(ctx context.Context, gitRepo *git.Repository, opts *DiffOption
 	}
 
 	cmdDiff.AddDynamicArguments(beforeCommitID.String(), opts.AfterCommitID)
-	cmdDiff.AddDashesAndList(files...)
+	cmdDiff.AddDashesAndLiteralPaths(files...)
 
 	cmdCtx, cmdCancel := context.WithCancel(ctx)
 	defer cmdCancel()
@@ -1395,10 +1407,7 @@ func GetDiffForRender(ctx context.Context, repoLink string, gitRepo *git.Reposit
 
 	startTime := time.Now()
 
-	checker, err := attribute.NewBatchChecker(ctx, gitRepo, opts.AfterCommitID, []string{attribute.LinguistVendored, attribute.LinguistGenerated, attribute.LinguistLanguage, attribute.GitlabLanguage, attribute.Diff})
-	if err != nil {
-		return nil, err
-	}
+	checker := attribute.NewBatchChecker(ctx, gitRepo, opts.AfterCommitID, []string{attribute.LinguistVendored, attribute.LinguistGenerated, attribute.LinguistLanguage, attribute.GitlabLanguage, attribute.Diff})
 	defer checker.Close()
 
 	for _, diffFile := range diff.Files {
@@ -1475,25 +1484,19 @@ func highlightCodeLines(name, lang string, sections []*DiffSection, isLeft bool,
 		content = strings.ReplaceAll(content, "\r", "␍")
 	}
 	lexer := highlight.DetectChromaLexerByFileName(name, lang)
-	highlightedNewContent := highlight.RenderCodeByLexer(lexer, content)
-	unsafeLines := highlight.UnsafeSplitHighlightedLines(highlightedNewContent)
-	lines := make(map[int]template.HTML, len(unsafeLines))
-	// only save the highlighted lines we need, but not the whole file, to save memory
+	var lineNumbers []int
 	for _, sec := range sections {
 		for _, ln := range sec.Lines {
 			lineIdx := ln.LeftIdx
 			if !isLeft {
 				lineIdx = ln.RightIdx
 			}
-			if lineIdx >= 1 {
-				idx := lineIdx - 1
-				if idx < len(unsafeLines) && !ln.IsTruncated {
-					lines[idx] = template.HTML(util.UnsafeBytesToString(unsafeLines[idx]))
-				}
+			if lineIdx >= 1 && !ln.IsTruncated {
+				lineNumbers = append(lineNumbers, lineIdx-1)
 			}
 		}
 	}
-	return lines
+	return highlight.RenderCodeLinesByLexer(lexer, content, lineNumbers)
 }
 
 type DiffShortStat = git.DiffShortStat
@@ -1591,6 +1594,9 @@ func CommentAsDiff(ctx context.Context, c *issues_model.Comment) (*Diff, error) 
 	secs := diff.Files[0].Sections
 	if len(secs) == 0 {
 		return nil, fmt.Errorf("no sections found for comment ID: %d", c.ID)
+	}
+	for _, line := range secs[0].Lines {
+		line.NoEOL = false // the patch ends at the commented line, so that line's marker is never in it
 	}
 	return diff, nil
 }

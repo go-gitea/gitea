@@ -263,12 +263,30 @@ func TestPackageContainer(t *testing.T) {
 				uuid := resp.Header().Get("Docker-Upload-Uuid")
 				assert.NotEmpty(t, uuid)
 
-				pbu, err := packages_model.GetBlobUploadByID(t.Context(), uuid)
+				pbu, err := packages_model.GetBlobUploadByID(t.Context(), uuid, user.ID)
 				assert.NoError(t, err)
 				assert.EqualValues(t, 0, pbu.BytesReceived)
 
 				uploadURL := resp.Header().Get("Location")
 				assert.NotEmpty(t, uploadURL)
+
+				attackerUploadURL := fmt.Sprintf("%sv2/%s/%s/blobs/uploads/%s", setting.AppURL, privateUser.Name, image, uuid)
+
+				req = NewRequest(t, "GET", attackerUploadURL).
+					AddBasicAuth(privateUser.Name)
+				MakeRequest(t, req, http.StatusNotFound)
+
+				req = NewRequestWithBody(t, "PATCH", attackerUploadURL, bytes.NewReader([]byte("x"))).
+					AddBasicAuth(privateUser.Name)
+				MakeRequest(t, req, http.StatusNotFound)
+
+				req = NewRequest(t, "PUT", fmt.Sprintf("%s?digest=%s", attackerUploadURL, blobDigest)).
+					AddBasicAuth(privateUser.Name)
+				MakeRequest(t, req, http.StatusNotFound)
+
+				req = NewRequest(t, "DELETE", attackerUploadURL).
+					AddBasicAuth(privateUser.Name)
+				MakeRequest(t, req, http.StatusNotFound)
 
 				req = NewRequestWithBody(t, "PATCH", setting.AppURL+uploadURL[1:]+"000", bytes.NewReader(blobContent)).
 					AddTokenAuth(userToken)
@@ -307,7 +325,7 @@ func TestPackageContainer(t *testing.T) {
 				assert.Equal(t, uploadURL, resp.Header().Get("Location"))
 				assert.Equal(t, contentRange, resp.Header().Get("Range"))
 
-				pbu, err = packages_model.GetBlobUploadByID(t.Context(), uuid)
+				pbu, err = packages_model.GetBlobUploadByID(t.Context(), uuid, user.ID)
 				assert.NoError(t, err)
 				assert.EqualValues(t, len(blobContent), pbu.BytesReceived)
 
@@ -584,6 +602,8 @@ func TestPackageContainer(t *testing.T) {
 				assert.Equal(t, oci.MediaTypeImageIndex, pd.Files[0].Properties.GetByName(container_module.PropertyMediaType))
 				assert.Equal(t, indexManifestDigest, pd.Files[0].Properties.GetByName(container_module.PropertyDigest))
 
+				MakeRequest(t, NewRequest(t, "GET", pd.VersionWebLink()+"/"+indexManifestDigest), http.StatusNotFound)
+
 				lastPackageVersionID := pv.ID
 				t.Run("UploadAgain", func(t *testing.T) {
 					req := NewRequestWithBody(t, "PUT", fmt.Sprintf("%s/manifests/%s", url, multiTag), strings.NewReader(indexManifestContent)).
@@ -716,6 +736,7 @@ func TestPackageContainer(t *testing.T) {
 						req := NewRequest(t, "DELETE", c.url).
 							AddTokenAuth(userToken)
 						MakeRequest(t, req, http.StatusAccepted)
+						MakeRequest(t, req, http.StatusNotFound)
 
 						req = NewRequest(t, "HEAD", c.url).
 							AddTokenAuth(userToken)

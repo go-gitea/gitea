@@ -15,13 +15,17 @@ import (
 	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
 	org_model "gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/lfs"
+	"gitea.dev/modules/private"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/tests"
@@ -42,6 +46,8 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 		repoMaxPerms map[unit_model.Type]perm.AccessMode
 
 		expectGitAccess perm.AccessMode
+
+		checkReadOnlyJob bool
 	}{
 		{
 			name:            "OwnerConfig-Permissive",
@@ -80,6 +86,13 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 			name:            "SameRepo-Restricted",
 			repoPermMode:    repo_model.ActionsTokenPermissionModeRestricted,
 			expectGitAccess: perm.AccessModeRead,
+		},
+		{
+			name:             "SameRepo-Permissive-ReadOnly",
+			repoPermMode:     repo_model.ActionsTokenPermissionModePermissive,
+			repoMaxPerms:     repo_model.MakeActionsTokenPermissions(perm.AccessModeRead).UnitAccessModes,
+			expectGitAccess:  perm.AccessModeRead,
+			checkReadOnlyJob: true,
 		},
 
 		// forks should be always restricted to max read access for code
@@ -152,8 +165,8 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 				testURL.User = url.UserPassword("gitea-actions", task.Token)
 
 				t.Run("ReadGitContent", func(t *testing.T) {
-					testURL.Path = "/user5/repo4.git/HEAD"
-					resp := MakeRequest(t, NewRequest(t, "GET", testURL.String()), NoExpectedStatus)
+					testURL.Path = "/user5/repo4.git/info/refs"
+					resp := MakeRequest(t, NewRequest(t, "GET", testURL.String()+"?service=git-upload-pack"), NoExpectedStatus)
 					assertRespCodeForSuccess(t, resp, tt.expectGitAccess != perm.AccessModeNone)
 
 					testURL.Path = "/user5/repo4.git/info/lfs/locks"
@@ -181,6 +194,30 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 					resp := MakeRequest(t, req, NoExpectedStatus)
 					assertRespCodeForSuccess(t, resp, false)
 				})
+
+				if tt.checkReadOnlyJob {
+					t.Run("ReadOnlyAGit", func(t *testing.T) {
+						doer := user_model.NewActionsUserWithTaskID(task.ID)
+						req := NewRequestWithJSON(t, "POST", "/api/internal/hook/proc-receive/"+repo.FullName(), private.HookOptions{
+							UserID: doer.ID, UserExtDoerData: doer.ExtDoerData.EncodeToString(),
+							RefFullNames: []git.RefName{git.RefName(git.ForPrefix + repo.DefaultBranch + "/topic")},
+							OldCommitIDs: []string{git.ObjectFormatFromName(repo.ObjectFormatName).EmptyObjectID().String()}, NewCommitIDs: []string{task.CommitSHA},
+						}).SetHeader("X-Gitea-Internal-Auth", "Bearer "+setting.InternalToken)
+						assert.Contains(t, MakeRequest(t, req, http.StatusForbidden).Body.String(), "User permission denied for writing to pull-request.")
+					})
+					t.Run("ReadOnlyAuthor", func(t *testing.T) { // all jobs are the same user, so a read-only one must not change what another job posted
+						issue := &issues_model.Issue{RepoID: repo.ID, Index: 1, PosterID: user_model.ActionsUserID, Title: "by a job", IsPull: true}
+						require.NoError(t, db.Insert(t.Context(), issue))
+						review := &issues_model.Review{Type: issues_model.ReviewTypeComment, ReviewerID: user_model.ActionsUserID, IssueID: issue.ID}
+						require.NoError(t, db.Insert(t.Context(), &issues_model.PullRequest{IssueID: issue.ID, Index: issue.Index, BaseRepoID: repo.ID, HeadRepoID: repo.ID}, review))
+						issueURL := fmt.Sprintf("/api/v1/repos/%s/issues/%d", repo.FullName(), issue.Index)
+						pullURL := fmt.Sprintf("/api/v1/repos/%s/pulls/%d", repo.FullName(), issue.Index)
+						MakeRequest(t, NewRequestWithJSON(t, "PATCH", issueURL, structs.EditIssueOption{Title: "edited"}).AddTokenAuth(task.Token), http.StatusForbidden)
+						MakeRequest(t, NewRequestWithJSON(t, "POST", issueURL+"/comments", structs.CreateIssueCommentOption{Body: "by a job"}).AddTokenAuth(task.Token), http.StatusForbidden)
+						MakeRequest(t, NewRequestWithJSON(t, "PATCH", pullURL, structs.EditPullRequestOption{Title: "edited"}).AddTokenAuth(task.Token), http.StatusForbidden)
+						MakeRequest(t, NewRequest(t, "DELETE", fmt.Sprintf("%s/reviews/%d", pullURL, review.ID)).AddTokenAuth(task.Token), http.StatusForbidden)
+					})
+				}
 			})
 		}
 
@@ -360,7 +397,7 @@ jobs:
 			req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/%s/%s.git/info/lfs/objects/batch", user2.Name, repo2.Name), lfs.BatchRequest{Operation: "upload"}).
 				SetHeader("Accept", lfs.MediaType).
 				AddBasicAuth("gitea-actions", task1Token)
-			MakeRequest(t, req, http.StatusUnauthorized)
+			MakeRequest(t, req, http.StatusForbidden)
 
 			// set repo1&repo2 max permission to "write" so that the actions token can access code
 			req = NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s/settings/actions/general/token_permissions", user2.Name, repo1.Name), map[string]string{
@@ -386,7 +423,7 @@ jobs:
 			req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/%s/%s.git/info/lfs/objects/batch", user2.Name, repo2.Name), lfs.BatchRequest{Operation: "upload"}).
 				SetHeader("Accept", lfs.MediaType).
 				AddBasicAuth("gitea-actions", task1Token)
-			MakeRequest(t, req, http.StatusUnauthorized)
+			MakeRequest(t, req, http.StatusForbidden)
 		})
 	})
 }
