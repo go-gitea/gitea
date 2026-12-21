@@ -6,11 +6,10 @@ package setting
 import (
 	"math"
 	"path/filepath"
-	"slices"
 	"sync/atomic"
 
 	"gitea.dev/modules/generate"
-	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 )
 
 // OAuth2UsernameType is enum describing the way gitea generates its 'username' from oauth2 data
@@ -22,14 +21,6 @@ const (
 	OAuth2UsernameEmail             OAuth2UsernameType = "email"              // use email field
 	OAuth2UsernamePreferredUsername OAuth2UsernameType = "preferred_username" // use preferred_username field
 )
-
-func (username OAuth2UsernameType) isValid() bool {
-	switch username {
-	case OAuth2UsernameUserid, OAuth2UsernameNickname, OAuth2UsernameEmail, OAuth2UsernamePreferredUsername:
-		return true
-	}
-	return false
-}
 
 // OAuth2AccountLinkingType is enum describing behaviour of linking with existing account
 type OAuth2AccountLinkingType string
@@ -43,22 +34,14 @@ const (
 	OAuth2AccountLinkingAuto OAuth2AccountLinkingType = "auto"
 )
 
-func (accountLinking OAuth2AccountLinkingType) isValid() bool {
-	switch accountLinking {
-	case OAuth2AccountLinkingDisabled, OAuth2AccountLinkingLogin, OAuth2AccountLinkingAuto:
-		return true
-	}
-	return false
-}
-
 // OAuth2Client settings
 var OAuth2Client = struct {
 	RegisterEmailConfirm   bool
 	OpenIDConnectScopes    []string `ini:"OPENID_CONNECT_SCOPES" delim:" "`
 	EnableAutoRegistration bool
-	Username               OAuth2UsernameType
+	Username               OAuth2UsernameType `enum:"userid,nickname,email,preferred_username"`
 	UpdateAvatar           bool
-	AccountLinking         OAuth2AccountLinkingType
+	AccountLinking         OAuth2AccountLinkingType `enum:"disabled,login,auto"`
 }{
 	Username:       OAuth2UsernameNickname,
 	AccountLinking: OAuth2AccountLinkingLogin,
@@ -70,15 +53,7 @@ func loadOAuth2ClientFrom(rootCfg ConfigProvider) {
 	OAuth2Client = defaultOAuth2Client
 	OAuth2Client.RegisterEmailConfirm = Service.RegisterEmailConfirm
 	mustMapSetting(rootCfg, "oauth2_client", &OAuth2Client)
-	OAuth2Client.OpenIDConnectScopes = slices.DeleteFunc(OAuth2Client.OpenIDConnectScopes, func(scope string) bool { return scope == "" })
-	if !OAuth2Client.Username.isValid() {
-		OAuth2Client.Username = OAuth2UsernameNickname
-		LogStartupProblem(1, log.WARN, "[oauth2_client].USERNAME setting is invalid, falls back to %q", OAuth2Client.Username)
-	}
-	if !OAuth2Client.AccountLinking.isValid() {
-		LogStartupProblem(1, log.WARN, "Account linking setting is not valid: '%s', will fallback to '%s'", OAuth2Client.AccountLinking, OAuth2AccountLinkingLogin)
-		OAuth2Client.AccountLinking = OAuth2AccountLinkingLogin
-	}
+	OAuth2Client.OpenIDConnectScopes = util.SliceRemoveAll(OAuth2Client.OpenIDConnectScopes, "")
 }
 
 var OAuth2 = struct {

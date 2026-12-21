@@ -12,7 +12,6 @@ import (
 )
 
 func TestLoadRepositoryCreationLimits(t *testing.T) {
-	defer test.MockVariableValue(&Repository.MaxCreationLimit)()
 	defer test.MockVariableValue(&Repository.UserMaxCreationLimit)()
 	defer test.MockVariableValue(&Repository.OrgMaxCreationLimit)()
 
@@ -23,7 +22,6 @@ MAX_CREATION_LIMIT = 5
 `)
 		assert.NoError(t, err)
 		loadRepositoryFrom(cfg)
-		assert.Equal(t, 5, Repository.MaxCreationLimit)
 		assert.Equal(t, 5, Repository.UserMaxCreationLimit)
 		assert.Equal(t, 5, Repository.OrgMaxCreationLimit)
 	})
@@ -59,7 +57,6 @@ ORG_MAX_CREATION_LIMIT = -1
 `)
 		assert.NoError(t, err)
 		loadRepositoryFrom(cfg)
-		assert.Equal(t, -1, Repository.MaxCreationLimit)
 		assert.Equal(t, -1, Repository.UserMaxCreationLimit)
 		assert.Equal(t, -1, Repository.OrgMaxCreationLimit)
 	})

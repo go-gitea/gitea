@@ -55,15 +55,15 @@ func loadLFSFrom(rootCfg ConfigProvider) error {
 
 	// Rest of LFS service settings
 	if LFS.LocksPagingNum < 1 {
-		LFS.LocksPagingNum = 50
+		LFS.LocksPagingNum = defaultLFS.LocksPagingNum
 	}
 
 	if LFSClient.BatchSize < 1 {
-		LFSClient.BatchSize = 20
+		LFSClient.BatchSize = defaultLFSClient.BatchSize
 	}
 
 	if LFSClient.BatchOperationConcurrency < 1 {
-		LFSClient.BatchOperationConcurrency = 8
+		LFSClient.BatchOperationConcurrency = defaultLFSClient.BatchOperationConcurrency
 	}
 
 	return nil

@@ -184,10 +184,7 @@ func CompileEmailGlobList(sec ConfigSection, keys ...string) (globs []glob.Glob)
 
 func loadServiceFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("service")
-	// these are set by loadMailsFrom
-	registerEmailConfirm, enableNotifyMail := Service.RegisterEmailConfirm, Service.EnableNotifyMail
 	Service = defaultServiceSettings()
-	Service.RegisterEmailConfirm, Service.EnableNotifyMail = registerEmailConfirm, enableNotifyMail
 	mustMapSetting(rootCfg, "service", &Service)
 	opts := serviceOptions{DefaultOrgVisibility: "public", DefaultTeamVisibility: "private"}
 	mustMapSetting(rootCfg, "service", &opts)

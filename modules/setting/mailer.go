@@ -74,8 +74,8 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 		SendmailTimeout:     5 * time.Minute,
 		SendmailConvertCRLF: true,
 	}
-	declareOptionsOf(rootCfg.Section("mailer"), mailService)
-	declareOptions(rootCfg.Section("mailer"), "HOST", "SENDMAIL_ARGS")
+	declareOptionsOf(sec, mailService)
+	declareOptions(sec, "HOST", "SENDMAIL_ARGS")
 	overrideHeader := rootCfg.Section("mailer.override_header").Keys()
 	if !sec.Key("ENABLED").MustBool() {
 		return

@@ -86,10 +86,7 @@ func prepareLoggerConfig(rootCfg ConfigProvider) {
 	}
 }
 
-func LogPrepareFilenameForWriter(fileName, defaultFileName string) string {
-	if fileName == "" {
-		fileName = defaultFileName
-	}
+func LogPrepareFilenameForWriter(fileName string) string {
 	if !filepath.IsAbs(fileName) {
 		fileName = filepath.Join(Log.RootPath, fileName)
 	} else {
@@ -133,6 +130,7 @@ func defaultLogWriterOptions() logWriterOptions {
 		Level:            Log.Level.String(),
 		StacktraceLevel:  Log.StacktraceLogLevel.String(),
 		Flags:            "stdflags",
+		FileName:         "gitea.log",
 		LogRotate:        true,
 		MaxSizeShift:     28,
 		DailyRotate:      true,
@@ -155,13 +153,12 @@ func loadLogModeByName(rootCfg ConfigProvider, loggerName, modeName string) (wri
 
 	writerName = modeName
 	opts := defaultLogWriterOptions()
-	defaultFilaName := "gitea.log"
 	if loggerName == "access" {
 		// "access" logger is special, by default it doesn't have output flags, so it also needs a new writer name to avoid conflicting with other writers.
 		// so "access" logger's writer name is usually "file.access" or "console.access"
 		writerName += ".access"
 		opts.Flags = "none"
-		defaultFilaName = "access.log"
+		opts.FileName = "access.log"
 	}
 
 	if err := sec.MapTo(&opts); err != nil {
@@ -178,7 +175,7 @@ func loadLogModeByName(rootCfg ConfigProvider, loggerName, modeName string) (wri
 		writerMode.Colorize = opts.Colorize.ValueOrDefault(util.Iif(opts.Stderr, log.CanColorStderr, log.CanColorStdout))
 		writerMode.WriterOption = log.WriterConsoleOption{Stderr: opts.Stderr}
 	case "file":
-		fileName := LogPrepareFilenameForWriter(opts.FileName, defaultFilaName)
+		fileName := LogPrepareFilenameForWriter(opts.FileName)
 		writerOption := log.WriterFileOption{}
 		writerOption.FileName = fileName + filenameSuffix // FIXME: the suffix doesn't seem right, see its related comments
 		writerOption.LogRotate = opts.LogRotate

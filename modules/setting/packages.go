@@ -84,6 +84,9 @@ func defaultPackagesSettings() packagesSettings {
 func loadPackagesFrom(rootCfg ConfigProvider) (err error) {
 	Packages = defaultPackagesSettings()
 	mustMapSetting(rootCfg, "packages", &Packages)
+	if !Packages.Enabled {
+		Repository.DisabledRepoUnits = append(Repository.DisabledRepoUnits, "repo.packages")
+	}
 	Packages.Storage, err = getStorage(rootCfg, "packages", "", rootCfg.Section("packages"))
 	return err
 }

@@ -54,7 +54,7 @@ func GetQueueSettings(rootCfg ConfigProvider, name string) (QueueSettings, error
 			log.Error("Failed to map queue spec config for %q: %v", name, err)
 			return cfg, nil
 		}
-		cfg.ConnStr = sec.Key("CONN_STR").String()
+		cfg.ConnStr = sec.Key("CONN_STR").String() // an empty value overrides the one of [queue]
 	}
 
 	if cfg.Datadir == "" {

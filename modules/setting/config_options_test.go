@@ -25,7 +25,7 @@ func TestExampleConfig(t *testing.T) {
 
 	content, err := os.ReadFile("../../custom/conf/app.example.ini")
 	require.NoError(t, err)
-	example := regexp.MustCompile(`(?m)^; ?(\[[\w.-]+\]|[A-Za-z][\w.-]* *=)`).ReplaceAllString(string(content), "$1")
+	example := test.UncommentExampleConfig(content)
 	example = regexp.MustCompile(`(?m)^\w+_URI *= *file:.*$`).ReplaceAllString(example, "") // the files don't exist
 
 	load := func(content string) *iniConfigProvider {

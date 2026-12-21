@@ -5,7 +5,6 @@ package cron
 
 import (
 	"os"
-	"regexp"
 	"testing"
 
 	"gitea.dev/modules/setting"
@@ -44,7 +43,7 @@ func TestExampleConfig(t *testing.T) {
 
 	content, err := os.ReadFile("../../custom/conf/app.example.ini")
 	require.NoError(t, err)
-	example := regexp.MustCompile(`(?m)^; ?(\[[\w.-]+\]|[A-Za-z][\w.-]* *=)`).ReplaceAllString(string(content), "$1")
+	example := test.UncommentExampleConfig(content)
 	documented := load(example)
 	assert.Empty(t, setting.StartupProblems)
 	exampleCfg := setting.CfgProvider

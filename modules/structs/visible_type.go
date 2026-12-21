@@ -49,14 +49,6 @@ func (vt VisibleType) String() string {
 	return ""
 }
 
-// VisibilityModeKeys returns the visibility mode names (public, limited, private)
-func VisibilityModeKeys() (keys []string) {
-	for k := range VisibilityModes {
-		keys = append(keys, string(k))
-	}
-	return keys
-}
-
 // VisibilityString defines the visibility level of a user/organization/team as
 // rendered in API and config payloads. The DB representation is VisibleType (int).
 // swagger:enum VisibilityString

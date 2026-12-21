@@ -250,3 +250,10 @@ func NormalizeHTMLAttributes(t TestingT, s string) string {
 	}
 	return sb.String()
 }
+
+var exampleConfigOption = regexp.MustCompile(`(?m)^; ?(\[[\w.-]+\]|[A-Za-z][\w.-]* *=)`)
+
+// UncommentExampleConfig activates all sections and options in the content of app.example.ini
+func UncommentExampleConfig(content []byte) string {
+	return exampleConfigOption.ReplaceAllString(string(content), "$1")
+}

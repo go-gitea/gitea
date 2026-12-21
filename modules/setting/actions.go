@@ -109,6 +109,9 @@ func loadActionsFrom(rootCfg ConfigProvider) error {
 	if err != nil {
 		return fmt.Errorf("failed to map Actions settings: %v", err)
 	}
+	if !Actions.Enabled {
+		Repository.DisabledRepoUnits = append(Repository.DisabledRepoUnits, "repo.actions")
+	}
 
 	if urls := string(Actions.DefaultActionsURL); urls != defaultActionsURLGitHub && urls != defaultActionsURLSelf {
 		url, _, _ := strings.Cut(urls, ",")

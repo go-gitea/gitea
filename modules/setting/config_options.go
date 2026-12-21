@@ -59,6 +59,7 @@ func declareSubsystemOptions(rootCfg ConfigProvider) {
 	}
 	declareOptions(rootCfg.Section("log"), "logger.default.MODE", "logger.access.MODE", "logger.router.MODE", "logger.xorm.MODE")
 	declareOptions(rootCfg.Section(""), "WORK_PATH", "I_AM_BEING_UNSAFE_RUNNING_AS_ROOT")
+	rootCfg.Section("highlight.mapping").Keys() // any key is valid there
 
 	// these had been written by Gitea's install page or docker images, they have no effect but aren't a mistake of the user
 	declareOptions(rootCfg.Section("database"), "CHARSET")
@@ -129,7 +130,6 @@ func (p *iniConfigProvider) reportUnknownOptions() {
 		name := sec.Name()
 		switch {
 		case name == "cron", strings.HasPrefix(name, "cron."): // see getCronSettings
-		case name == "highlight.mapping", name == "federation": // the former may have any key, the latter is reported by removedSection
 		case !known.sections[name] && len(sec.Keys()) > 0:
 			LogStartupProblem(1, log.WARN, "Unknown config section `[%s]`, it has no effect", name)
 		default:

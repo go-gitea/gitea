@@ -364,7 +364,7 @@ func (p *iniConfigProvider) Save() error {
 			return fmt.Errorf("failed to create %q: %v", filename, err)
 		}
 	}
-	if err := p.writeFile(filename); err != nil {
+	if err := p.SaveTo(filename); err != nil {
 		return fmt.Errorf("failed to save %q: %w", filename, err)
 	}
 
@@ -383,10 +383,6 @@ func (p *iniConfigProvider) Save() error {
 }
 
 func (p *iniConfigProvider) SaveTo(filename string) error {
-	return p.writeFile(filename)
-}
-
-func (p *iniConfigProvider) writeFile(filename string) error {
 	content, err := p.ini.Encode()
 	if err != nil {
 		return err
@@ -444,7 +440,8 @@ func deprecatedSettingDB(rootCfg ConfigProvider, oldSection, oldKey string) {
 
 // removedSection warns that a whole config section no longer has any effect
 func removedSection(rootCfg ConfigProvider, section, reason string) {
-	if _, err := rootCfg.GetSection(section); err == nil { // also catches a section whose keys are all commented out
+	if sec, err := rootCfg.GetSection(section); err == nil { // also catches a section whose keys are all commented out
+		sec.Keys() // declares them, otherwise they would also be reported as unknown
 		LogStartupProblem(1, log.ERROR, "Removed: config section `[%s]` present but it won't take effect because %s, please remove it from app.ini", section, reason)
 	}
 }

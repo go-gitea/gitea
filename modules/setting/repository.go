@@ -38,7 +38,6 @@ var (
 		ForcePrivate                            bool
 		DefaultPrivate                          string
 		DefaultPushCreatePrivate                bool
-		MaxCreationLimit                        int
 		UserMaxCreationLimit                    int
 		OrgMaxCreationLimit                     int
 		PreferredLicenses                       []string
@@ -128,7 +127,6 @@ var (
 		ForcePrivate:                            false,
 		DefaultPrivate:                          RepoCreatingLastUserVisibility,
 		DefaultPushCreatePrivate:                true,
-		MaxCreationLimit:                        -1,
 		UserMaxCreationLimit:                    -1,
 		OrgMaxCreationLimit:                     -1,
 		PreferredLicenses:                       []string{"Apache License 2.0", "MIT License"},
@@ -334,14 +332,6 @@ func loadRepositoryFrom(rootCfg ConfigProvider) {
 		log.Fatal("Invalid repository.pull-request.DEFAULT_SQUASH_MERGE_MESSAGE: %s", Repository.PullRequest.DefaultSquashMergeMessage)
 	}
 	Repository.PullRequest.MergeQueueBranchPrefix = strings.Trim(Repository.PullRequest.MergeQueueBranchPrefix, "/") + "/" // validated in mergequeue.Init
-
-	if !rootCfg.Section("packages").Key("ENABLED").MustBool(true) {
-		Repository.DisabledRepoUnits = append(Repository.DisabledRepoUnits, "repo.packages")
-	}
-
-	if !rootCfg.Section("actions").Key("ENABLED").MustBool(true) {
-		Repository.DisabledRepoUnits = append(Repository.DisabledRepoUnits, "repo.actions")
-	}
 
 	// Handle default trustmodel settings
 	Repository.Signing.DefaultTrustModel = strings.ToLower(strings.TrimSpace(Repository.Signing.DefaultTrustModel))

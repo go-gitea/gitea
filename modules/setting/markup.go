@@ -253,7 +253,7 @@ func newMarkupRenderer(name string, sec ConfigSection) {
 		Enabled              bool
 		FileExtensions       []string
 		RenderCommand        string
-		RenderContentMode    string
+		RenderContentMode    string `enum:"sanitized,no-sanitizer,iframe"`
 		RenderContentSandbox string
 		IsInputFile          bool
 		NeedPostProcess      optional.Option[bool]
@@ -284,14 +284,6 @@ func newMarkupRenderer(name string, sec ConfigSection) {
 		LogStartupProblem(1, log.ERROR, "Removed: config option `[%s].DISABLE_SANITIZER` present but it has no effect, please use `RENDER_CONTENT_MODE = %s` instead", sec.Name(), RenderContentModeNoSanitizer)
 	}
 
-	renderContentMode := opts.RenderContentMode
-	if renderContentMode != RenderContentModeSanitized &&
-		renderContentMode != RenderContentModeNoSanitizer &&
-		renderContentMode != RenderContentModeIframe {
-		LogStartupProblem(1, log.ERROR, "invalid RENDER_CONTENT_MODE: %q, default to %q", renderContentMode, RenderContentModeSanitized)
-		renderContentMode = RenderContentModeSanitized
-	}
-
 	renderContentSandbox := util.Iif(opts.RenderContentSandbox == "disabled", "", opts.RenderContentSandbox)
 
 	ExternalMarkupRenderers = append(ExternalMarkupRenderers, &MarkupRenderer{
@@ -300,10 +292,10 @@ func newMarkupRenderer(name string, sec ConfigSection) {
 		Command:      opts.RenderCommand,
 		IsInputFile:  opts.IsInputFile,
 
-		RenderContentMode:    renderContentMode,
+		RenderContentMode:    opts.RenderContentMode,
 		RenderContentSandbox: renderContentSandbox,
 
 		// if no sanitizer is needed, no post process is needed
-		NeedPostProcess: opts.NeedPostProcess.ValueOrDefault(renderContentMode == RenderContentModeSanitized),
+		NeedPostProcess: opts.NeedPostProcess.ValueOrDefault(opts.RenderContentMode == RenderContentModeSanitized),
 	})
 }
