@@ -256,6 +256,7 @@ func wikiView(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 		return
 	}
 	curPage := ret.targetEntry
+	ctx.Data["Title"] = curPage.WebTitle
 	pages, err := wiki_service.ListDirectory(ctxWiki, path.Dir(curPage.GitPath), wiki_service.ListDirectoryOptions{
 		IncludePage:   true,
 		IncludeDir:    true,
@@ -313,6 +314,7 @@ func wikiRevision(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 	}
 
 	curEntry := ret.targetEntry
+	ctx.Data["Title"] = curEntry.WebTitle
 	commitsCount, _ := git.FileCommitsCount(ctx, ctxWiki.MustGitRepo(), ctx.Repo.Repository.DefaultWikiBranch, curEntry.GitPath)
 	ctx.Data["CommitCount"] = commitsCount
 
@@ -444,6 +446,7 @@ func wikiEdit(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 		// edit exising page
 		var err error
 		curPage := ret.targetEntry
+		ctx.Data["Title"] = curPage.WebTitle
 		editPageData.OldGitPath = curPage.GitPath
 		editPageData.NewGitDir = path.Dir(curPage.GitPath)
 		editPageData.PageExt = curPage.PageExt
