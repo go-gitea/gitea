@@ -300,7 +300,7 @@ func serveUploadURLs(ctx *context.Context, fileFilter container.Set[string], upl
 
 	var files map[string]int64
 	if err := jsonlimit.DecodeFromRequest(ctx.Resp, ctx.Req, 10*1024*1024, &files); err != nil {
-		apiError(ctx, helper.PackageErrorStatus(err), err)
+		apiError(ctx, http.StatusBadRequest, err)
 		return
 	}
 
