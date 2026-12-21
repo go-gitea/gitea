@@ -11,9 +11,11 @@ import (
 	"gitea.dev/modules/fileicon"
 	"gitea.dev/modules/git"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
 	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGetTreeBySHA(t *testing.T) {
@@ -23,7 +25,6 @@ func TestGetTreeBySHA(t *testing.T) {
 	contexttest.LoadRepoCommit(t, ctx)
 	contexttest.LoadUser(t, ctx, 2)
 	contexttest.LoadGitRepo(t, ctx)
-	defer ctx.Repo.GitRepo.Close()
 
 	page := 1
 	perPage := 10
@@ -50,6 +51,18 @@ func TestGetTreeBySHA(t *testing.T) {
 	}
 
 	assert.Equal(t, expectedTree, tree)
+
+	t.Run("PageBehindTruncatedListingIsNotTruncated", func(t *testing.T) {
+		defer test.MockVariableValue(&maxRecursiveTreeEntries, 1)()
+		tree, err := GetTreeBySHA(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, "sub-home-md-img-check", 1, perPage, true)
+		require.NoError(t, err)
+		assert.Len(t, tree.Entries, 1)
+		assert.True(t, tree.Truncated)
+		tree, err = GetTreeBySHA(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, "sub-home-md-img-check", 2, perPage, true)
+		require.NoError(t, err)
+		assert.Empty(t, tree.Entries)
+		assert.False(t, tree.Truncated)
+	})
 }
 
 func TestGetTreeViewNodes(t *testing.T) {
@@ -61,7 +74,6 @@ func TestGetTreeViewNodes(t *testing.T) {
 	contexttest.LoadRepoCommit(t, ctx)
 	contexttest.LoadUser(t, ctx, 2)
 	contexttest.LoadGitRepo(t, ctx)
-	defer ctx.Repo.GitRepo.Close()
 
 	curRepoLink := "/any/repo-link"
 	renderedIconPool := fileicon.NewRenderedIconPool()

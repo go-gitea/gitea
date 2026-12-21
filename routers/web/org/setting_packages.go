@@ -30,13 +30,10 @@ func Packages(ctx *context.Context) {
 		return
 	}
 
-	shared.SetPackagesContext(ctx, ctx.ContextUser)
-
-	ctx.HTML(http.StatusOK, tplSettingsPackages)
+	shared.RenderPackages(ctx, ctx.ContextUser, tplSettingsPackages)
 }
 
 func PackagesRuleAdd(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("packages.title")
 	ctx.Data["PageIsOrgSettings"] = true
 	ctx.Data["PageIsSettingsPackages"] = true
 
@@ -51,7 +48,6 @@ func PackagesRuleAdd(ctx *context.Context) {
 }
 
 func PackagesRuleEdit(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("packages.title")
 	ctx.Data["PageIsOrgSettings"] = true
 	ctx.Data["PageIsSettingsPackages"] = true
 
@@ -60,13 +56,10 @@ func PackagesRuleEdit(ctx *context.Context) {
 		return
 	}
 
-	shared.SetRuleEditContext(ctx, ctx.ContextUser)
-
-	ctx.HTML(http.StatusOK, tplSettingsPackagesRuleEdit)
+	shared.RenderRuleEdit(ctx, ctx.ContextUser, tplSettingsPackagesRuleEdit)
 }
 
 func PackagesRuleAddPost(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("packages.title")
 	ctx.Data["PageIsOrgSettings"] = true
 	ctx.Data["PageIsSettingsPackages"] = true
 
@@ -79,7 +72,6 @@ func PackagesRuleAddPost(ctx *context.Context) {
 }
 
 func PackagesRuleEditPost(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("packages.title")
 	ctx.Data["PageIsOrgSettings"] = true
 	ctx.Data["PageIsSettingsPackages"] = true
 
@@ -92,7 +84,6 @@ func PackagesRuleEditPost(ctx *context.Context) {
 }
 
 func PackagesRulePreview(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("packages.title")
 	ctx.Data["PageIsOrgSettings"] = true
 	ctx.Data["PageIsSettingsPackages"] = true
 
@@ -101,9 +92,7 @@ func PackagesRulePreview(ctx *context.Context) {
 		return
 	}
 
-	shared.SetRulePreviewContext(ctx, ctx.ContextUser)
-
-	ctx.HTML(http.StatusOK, tplSettingsPackagesRulePreview)
+	shared.RenderRulePreview(ctx, ctx.ContextUser, tplSettingsPackagesRulePreview)
 }
 
 func InitializeCargoIndex(ctx *context.Context) {

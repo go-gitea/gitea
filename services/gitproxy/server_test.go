@@ -21,6 +21,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 
 	"gitea.dev/modules/egress/policy"
@@ -186,15 +188,22 @@ func TestWriteUpstreamError(t *testing.T) {
 	}
 }
 
+type spliceFailConn struct{ net.Conn }
+
+func (spliceFailConn) WriteTo(io.Writer) (int64, error)  { return 0, syscall.EBADF }
+func (spliceFailConn) ReadFrom(io.Reader) (int64, error) { return 0, syscall.EBADF }
+
 func TestRelay(t *testing.T) {
 	t.Parallel()
 	client, clientEnd := net.Pipe()
 	upstreamEnd, upstream := net.Pipe()
 	done := make(chan struct{})
 	go func() {
-		relay(clientEnd, upstreamEnd)
+		relay(spliceFailConn{clientEnd}, upstreamEnd)
 		close(done)
 	}()
+	go func() { _, _ = io.Copy(upstream, upstream) }()
+	assertEcho(t, client, bufio.NewReader(client))
 	require.NoError(t, upstream.Close())
 	_, err := client.Read(make([]byte, 1))
 	assert.ErrorIs(t, err, io.EOF)
@@ -430,6 +439,8 @@ func TestRun(t *testing.T) {
 	stdout, _, runErr := gitcmd.NewCommand("config", "--get", "http.proxy").RunStdString(t.Context())
 	require.NoError(t, runErr)
 	assert.Contains(t, stdout, "http://gitea:")
+	assert.Contains(t, SSHProxyCommand(), exe)
+	assert.True(t, strings.HasSuffix(SSHProxyCommand(), " %h %p"))
 
 	_, port, err := net.SplitHostPort(serveConns(t, func(conn net.Conn) {
 		daemon := exec.Command("git", "daemon", "--inetd", "--export-all", "--base-path="+repos)

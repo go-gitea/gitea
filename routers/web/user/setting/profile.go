@@ -17,6 +17,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
@@ -44,6 +45,7 @@ func Profile(ctx *context.Context) {
 	ctx.Data["PageIsSettingsProfile"] = true
 	ctx.Data["AllowedUserVisibilityModes"] = setting.Service.AllowedUserVisibilityModesSlice.ToVisibleTypeSlice()
 	ctx.Data["DisableGravatar"] = setting.Config().Picture.DisableGravatar.Value(ctx)
+	ctx.Data["ForceUserActivityVisibility"] = setting.Service.ForceUserActivityVisibility
 
 	ctx.HTML(http.StatusOK, tplSettingsProfile)
 }
@@ -91,7 +93,7 @@ func ProfilePost(ctx *context.Context) {
 		Website:             optional.Some(form.Website),
 		Location:            optional.Some(form.Location),
 		Visibility:          optional.Some(form.Visibility),
-		KeepActivityPrivate: optional.Some(form.KeepActivityPrivate),
+		KeepActivityPrivate: util.Iif(setting.Service.ForceUserActivityVisibility == "", optional.Some(form.KeepActivityPrivate), nil),
 	}); err != nil {
 		ctx.JSONErrorAuto(err)
 		return
@@ -245,6 +247,12 @@ func Appearance(ctx *context.Context) {
 	}
 	hiddenCommentTypes, _ = new(big.Int).SetString(val, 10) // we can safely ignore the failed conversion here
 
+	ctx.Data["DashboardDefaultTab"], err = user_model.GetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardDefaultTab)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+
 	ctx.Data["IsCommentTypeGroupChecked"] = func(commentTypeGroup string) bool {
 		return forms.IsUserHiddenCommentTypeGroupChecked(commentTypeGroup, hiddenCommentTypes)
 	}
@@ -309,6 +317,21 @@ func UpdateUserLang(ctx *context.Context) {
 
 	log.Trace("User settings updated: %s", ctx.Doer.Name)
 	ctx.Flash.Success(translation.NewLocale(ctx.Doer.Language).TrString("settings.update_language_success"))
+	ctx.Redirect(setting.AppSubURL + "/user/settings/appearance")
+}
+
+func UpdateDashboardDefaultTab(ctx *context.Context) {
+	tab := ctx.FormString("tab")
+	if tab != "" && tab != user_model.DashboardTabOverview && tab != user_model.DashboardTabActivity {
+		ctx.HTTPError(http.StatusBadRequest)
+		return
+	}
+	if err := user_model.SetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardDefaultTab, tab); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	_ = ctx.Session.Delete(session.KeyDashboardTab)
+	ctx.Flash.Success(ctx.Tr("settings.saved_successfully"))
 	ctx.Redirect(setting.AppSubURL + "/user/settings/appearance")
 }
 

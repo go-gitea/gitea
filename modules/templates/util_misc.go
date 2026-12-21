@@ -22,6 +22,7 @@ import (
 	"gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/svg"
+	"gitea.dev/modules/util"
 
 	"github.com/editorconfig/editorconfig-core-go/v2"
 )
@@ -135,9 +136,8 @@ func migrationIcon(hostname string) string {
 }
 
 type remoteAddress struct {
-	Address  string
-	Username string
-	Password string
+	Address        string
+	HasCredentials bool // the credentials themselves must not reach the template
 }
 
 func mirrorRemoteAddress(ctx context.Context, m *repo_model.Repository, remoteName string) remoteAddress {
@@ -149,15 +149,12 @@ func mirrorRemoteAddress(ctx context.Context, m *repo_model.Repository, remoteNa
 	}
 
 	if u.Scheme != "ssh" && u.Scheme != "file" {
-		if u.User != nil {
-			ret.Username = u.User.Username()
-			ret.Password, _ = u.User.Password()
-		}
+		ret.HasCredentials = u.User != nil
 	}
 
 	// The URL stored in the git repo could contain authentication,
 	// erase it, or it will be shown in the UI.
-	u.User = nil
+	util.RemoveURLCredentials(u.URL)
 	ret.Address = u.String()
 	// Why not use m.OriginalURL to set ret.Address?
 	// It should be OK to use it, since m.OriginalURL should be the same as the authentication-erased URL from the Git repository.

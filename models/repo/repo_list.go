@@ -521,6 +521,14 @@ func SearchRepositoryCondition(opts SearchRepoOptions) builder.Cond {
 	if opts.HasMilestones.Has() {
 		if opts.HasMilestones.Value() {
 			cond = cond.And(builder.Gt{"num_milestones": 0})
+			if opts.Actor != nil && !opts.Actor.IsAdmin {
+				cond = cond.And(builder.Or(
+					AccessibleRepositoryCondition(opts.Actor, unit.TypeIssues),
+					AccessibleRepositoryCondition(opts.Actor, unit.TypePullRequests),
+				))
+			} else {
+				cond = cond.And(HasAnyEnabledUnit(unit.TypeIssues, unit.TypePullRequests))
+			}
 		} else {
 			cond = cond.And(builder.Eq{"num_milestones": 0}.Or(builder.IsNull{"num_milestones"}))
 		}
@@ -656,12 +664,18 @@ func userAllPublicRepoCond(cond builder.Cond, ownerVisibilityLimit []structs.Vis
 		))))
 }
 
+func HasAnyEnabledUnit(unitTypes ...unit.Type) builder.Cond {
+	return builder.Exists(builder.Select("id").From("repo_unit").
+		Where(builder.Expr("repo_unit.repo_id = `repository`.id")).
+		And(builder.In("repo_unit.type", unitTypes)).
+		And(builder.NotIn("repo_unit.type", unit.DisabledRepoUnitsGet())))
+}
+
 // AccessibleRepositoryCondition takes a user a returns a condition for checking if a repository is accessible
 func AccessibleRepositoryCondition(user *user_model.User, unitType unit.Type) builder.Cond {
 	unitCond := builder.NewCond()
 	if unitType != unit.TypeInvalid {
-		unitCond = builder.Exists(builder.Select("id").From("repo_unit").Where(builder.Expr("repo_unit.repo_id = `repository`.id").
-			And(builder.Eq{"repo_unit.type": unitType}, builder.NotIn("repo_unit.type", unit.DisabledRepoUnitsGet()))))
+		unitCond = HasAnyEnabledUnit(unitType)
 	}
 	if user_model.IsPublicOnlyDoer(user) && !user.IsRestricted {
 		return PublicRepoUnderPublicOwnerCond().And(unitCond)
@@ -704,6 +718,18 @@ func AccessibleRepositoryCondition(user *user_model.User, unitType unit.Type) bu
 		}
 	}
 	return cond.And(DoerTokenRepoCond(user), unitCond)
+}
+
+// UnitReadableRepositoryCondition extends AccessibleRepositoryCondition with the repositories
+// whose unit has public access (see RepoUnit.EveryoneAccessMode and AnonymousAccessMode).
+func UnitReadableRepositoryCondition(user *user_model.User, unitType unit.Type) builder.Cond {
+	cond := AccessibleRepositoryCondition(user, unitType)
+	if user == nil || user.ID <= 0 || setting.Repository.ForcePrivate || unitType.UnitGlobalDisabled() {
+		return cond
+	}
+	return cond.Or(builder.In("`repository`.id", builder.Select("repo_id").From("repo_unit").Where(builder.Eq{"repo_unit.type": unitType}.And(
+		builder.Gte{"repo_unit.everyone_access_mode": int(perm.AccessModeRead)}.Or(builder.Gte{"repo_unit.anonymous_access_mode": int(perm.AccessModeRead)}),
+	))).And(DoerTokenRepoCond(user)))
 }
 
 // SearchRepositoryByName takes keyword and part of repository name to search,

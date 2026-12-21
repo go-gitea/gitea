@@ -13,6 +13,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
@@ -20,7 +21,7 @@ import (
 	container_service "gitea.dev/services/packages/container"
 )
 
-func SetPackagesContext(ctx *context.Context, owner *user_model.User) {
+func RenderPackages(ctx *context.Context, owner *user_model.User, template templates.TplName) {
 	pcrs, err := packages_model.GetCleanupRulesByOwner(ctx, owner.ID)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -28,27 +29,27 @@ func SetPackagesContext(ctx *context.Context, owner *user_model.User) {
 	}
 
 	ctx.Data["CleanupRules"] = pcrs
+	ctx.HTML(http.StatusOK, template)
 }
 
 func SetRuleAddContext(ctx *context.Context) {
-	setRuleEditContext(ctx, nil)
+	setRuleEditContext(ctx, &packages_model.PackageCleanupRule{})
 }
 
-func SetRuleEditContext(ctx *context.Context, owner *user_model.User) {
+func RenderRuleEdit(ctx *context.Context, owner *user_model.User, template templates.TplName) {
 	pcr := getCleanupRuleByContext(ctx, owner)
 	if pcr == nil {
 		return
 	}
 
 	setRuleEditContext(ctx, pcr)
+	ctx.HTML(http.StatusOK, template)
 }
 
 func setRuleEditContext(ctx *context.Context, pcr *packages_model.PackageCleanupRule) {
-	ctx.Data["IsEditRule"] = pcr != nil
-
-	if pcr == nil {
-		pcr = &packages_model.PackageCleanupRule{}
-	}
+	isEditRule := pcr.ID != 0
+	ctx.Data["Title"] = util.Iif(isEditRule, ctx.Tr("packages.owner.settings.cleanuprules.edit"), ctx.Tr("packages.owner.settings.cleanuprules.add"))
+	ctx.Data["IsEditRule"] = isEditRule
 	ctx.Data["CleanupRule"] = pcr
 	ctx.Data["AvailableTypes"] = packages_model.TypeList
 }
@@ -95,9 +96,7 @@ func performRuleEditPost(ctx *context.Context, owner *user_model.User, pcr *pack
 	pcr.RemovePattern = form.RemovePattern
 	pcr.MatchFullName = form.MatchFullName
 
-	ctx.Data["IsEditRule"] = isEditRule
-	ctx.Data["CleanupRule"] = pcr
-	ctx.Data["AvailableTypes"] = packages_model.TypeList
+	setRuleEditContext(ctx, pcr)
 
 	if ctx.HasError() {
 		ctx.HTML(http.StatusOK, template)
@@ -133,7 +132,9 @@ func performRuleEditPost(ctx *context.Context, owner *user_model.User, pcr *pack
 	ctx.Redirect(fmt.Sprintf("%s/rules/%d", redirectURL, pcr.ID))
 }
 
-func SetRulePreviewContext(ctx *context.Context, owner *user_model.User) {
+func RenderRulePreview(ctx *context.Context, owner *user_model.User, template templates.TplName) {
+	ctx.Data["Title"] = ctx.Tr("packages.owner.settings.cleanuprules.preview")
+
 	pcr := getCleanupRuleByContext(ctx, owner)
 	if pcr == nil {
 		return
@@ -204,6 +205,7 @@ func SetRulePreviewContext(ctx *context.Context, owner *user_model.User) {
 
 	ctx.Data["CleanupRule"] = pcr
 	ctx.Data["VersionsToRemove"] = versionsToRemove
+	ctx.HTML(http.StatusOK, template)
 }
 
 func getCleanupRuleByContext(ctx *context.Context, owner *user_model.User) *packages_model.PackageCleanupRule {
