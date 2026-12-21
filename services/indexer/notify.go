@@ -156,7 +156,7 @@ func (r *indexerNotifier) IssueClearLabels(ctx context.Context, doer *user_model
 }
 
 func (r *indexerNotifier) DeleteIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) {
-	issue_indexer.DeleteIssueIndexer(ctx, issue.ID)
+	issue_indexer.UpdateIssueIndexer(ctx, issue.ID) // the indexer removes issues that no longer exist
 }
 
 func (r *indexerNotifier) PullRequestReview(ctx context.Context, pr *issues_model.PullRequest, review *issues_model.Review, comment *issues_model.Comment, mentions []*user_model.User) {

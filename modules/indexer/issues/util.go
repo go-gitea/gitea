@@ -148,14 +148,12 @@ func updateIssueIndexer(ctx context.Context, issueID int64) error {
 }
 
 func deleteRepoIssueIndexer(ctx context.Context, repoID int64) error {
+	var ids []int64
 	ids, err := issue_model.GetIssueIDsByRepoID(ctx, repoID)
 	if err != nil {
 		return fmt.Errorf("issue_model.GetIssueIDsByRepoID: %w", err)
 	}
-	return deleteIssueIndexer(ctx, ids...)
-}
 
-func deleteIssueIndexer(ctx context.Context, ids ...int64) error {
 	if len(ids) == 0 {
 		return nil
 	}
