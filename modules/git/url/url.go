@@ -10,9 +10,9 @@ import (
 	stdurl "net/url"
 	"strings"
 
-	"code.gitea.io/gitea/modules/httplib"
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/modules/util"
+	"gitea.dev/modules/httplib"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 )
 
 // ErrWrongURLFormat represents an error with wrong url format
@@ -44,6 +44,11 @@ func (u *GitURL) String() string {
 	}
 }
 
+func IsSSH(remote string) bool {
+	u, err := ParseGitURL(remote)
+	return err == nil && u.Scheme == "ssh"
+}
+
 // ParseGitURL parse all kinds of git URL:
 // * Full URL: http://git@host/path, http://git@host:port/path
 // * SCP short syntax: git@host:/path
@@ -55,7 +60,7 @@ func ParseGitURL(remote string) (*GitURL, error) {
 			return nil, err
 		}
 		return &GitURL{URL: u}, nil
-	} else if strings.Contains(remote, "@") && strings.Contains(remote, ":") {
+	} else if at, colon := strings.Index(remote, "@"), strings.Index(remote, ":"); at != -1 && colon > at && !strings.Contains(remote[:colon], "/") { // like git, a slash before the colon makes a path
 		url := stdurl.URL{
 			Scheme: "ssh",
 		}
@@ -171,11 +176,15 @@ func MakeRepositoryWebLink(repoURL *RepositoryURL) string {
 	case "http", "https":
 		return strings.TrimSuffix(repoURL.GitURL.String(), ".git")
 	case "ssh", "git+ssh":
-		hostname, _, _ := net.SplitHostPort(repoURL.GitURL.Host)
-		hostname = util.IfZero(hostname, repoURL.GitURL.Host)
+		// only get the hostname part (with IPv6 square brackets)
+		host, _, _ := net.SplitHostPort(repoURL.GitURL.Host)
+		host = strings.TrimSuffix(net.JoinHostPort(host, "dummy-port"), ":dummy-port")
+		// if failed to parse the host, use it as is
+		host = util.IfZero(host, repoURL.GitURL.Host)
+
 		urlPath := strings.TrimSuffix(repoURL.GitURL.Path, ".git")
 		urlPath = strings.TrimPrefix(urlPath, "/")
-		urlFull := fmt.Sprintf("https://%s/%s", hostname, urlPath)
+		urlFull := fmt.Sprintf("https://%s/%s", host, urlPath)
 		urlFull = strings.TrimSuffix(urlFull, "/")
 		return urlFull
 	}

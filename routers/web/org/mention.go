@@ -6,10 +6,10 @@ package org
 import (
 	"net/http"
 
-	"code.gitea.io/gitea/models/organization"
-	"code.gitea.io/gitea/modules/util"
-	shared_mention "code.gitea.io/gitea/routers/web/shared/mention"
-	"code.gitea.io/gitea/services/context"
+	"gitea.dev/models/organization"
+	"gitea.dev/modules/util"
+	shared_mention "gitea.dev/routers/web/shared/mention"
+	"gitea.dev/services/context"
 )
 
 // GetMentionsInOwner returns JSON data for mention autocomplete on owner-level pages.
@@ -27,14 +27,14 @@ func GetMentionsInOwner(ctx *context.Context) {
 	// Get org members
 	members, _, err := org.GetMembers(ctx, ctx.Doer)
 	if err != nil {
-		ctx.ServerError("GetMembers", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	c.AddUsers(ctx, members)
 
 	// Get mentionable teams
 	if err := c.AddMentionableTeams(ctx, ctx.Doer, ctx.ContextUser); err != nil {
-		ctx.ServerError("AddMentionableTeams", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 

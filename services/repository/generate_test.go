@@ -4,12 +4,18 @@
 package repository
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 
-	repo_model "code.gitea.io/gitea/models/repo"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,29 +33,40 @@ text/*.txt
 
 # All files in modules folders
 **/modules/*
+
+# Exclude some files
+[exclude]
+**/modules/*.tmp
 `)
 
 	gt := newGiteaTemplateFileMatcher("", giteaTemplate)
-	assert.Len(t, gt.globs, 3)
+	assert.Len(t, gt.globsExpand, 3)
 
 	tt := []struct {
-		Path  string
-		Match bool
+		Path    string
+		Expand  bool
+		Exclude bool
 	}{
-		{Path: "main.go", Match: true},
-		{Path: "sub/sub/foo.go", Match: true},
+		{Path: "main.go", Expand: true},
+		{Path: "sub/sub/foo.go", Expand: true},
 
-		{Path: "a.txt", Match: false},
-		{Path: "text/a.txt", Match: true},
-		{Path: "sub/text/a.txt", Match: false},
-		{Path: "text/a.json", Match: false},
+		{Path: "a.txt"},
+		{Path: "text/a.txt", Expand: true},
+		{Path: "sub/text/a.txt"},
+		{Path: "text/a.json"},
 
-		{Path: "a/b/c/modules/README.md", Match: true},
-		{Path: "a/b/c/modules/d/README.md", Match: false},
+		{Path: "a/b/c/modules/README.md", Expand: true},
+		{Path: "a/b/c/modules/README.md.tmp", Expand: true, Exclude: true},
+		{Path: "a/b/c/modules/d/README.md"},
 	}
 
 	for _, tc := range tt {
-		assert.Equal(t, tc.Match, gt.Match(tc.Path), "path: %s", tc.Path)
+		expand, err := gt.matchRules(gt.globsExpand, tc.Path)
+		require.NoError(t, err)
+		assert.Equal(t, tc.Expand, expand, "should expand: %s", tc.Path)
+		exclude, err := gt.matchRules(gt.globsExclude, tc.Path)
+		require.NoError(t, err)
+		assert.Equal(t, tc.Exclude, exclude, "should exclude: %s", tc.Path)
 	}
 }
 
@@ -76,26 +93,7 @@ func TestFilePathSanitize(t *testing.T) {
 
 func TestProcessGiteaTemplateFileGenerate(t *testing.T) {
 	tmpDir := filepath.Join(t.TempDir(), "gitea-template-test")
-
-	assertFileContent := func(path, expected string) {
-		data, err := os.ReadFile(filepath.Join(tmpDir, path))
-		if expected == "" {
-			assert.ErrorIs(t, err, os.ErrNotExist)
-			return
-		}
-		require.NoError(t, err)
-		assert.Equal(t, expected, string(data), "file content mismatch for %s", path)
-	}
-
-	assertSymLink := func(path, expected string) {
-		link, err := os.Readlink(filepath.Join(tmpDir, path))
-		if expected == "" {
-			assert.ErrorIs(t, err, os.ErrNotExist)
-			return
-		}
-		require.NoError(t, err)
-		assert.Equal(t, expected, link, "symlink target mismatch for %s", path)
-	}
+	fh := test.NewFileHelper(tmpDir)
 
 	require.NoError(t, os.MkdirAll(tmpDir+"/.git", 0o755))
 	require.NoError(t, os.WriteFile(tmpDir+"/.git/config", []byte("git-config-dummy"), 0o644))
@@ -125,9 +123,10 @@ func TestProcessGiteaTemplateFileGenerate(t *testing.T) {
 
 	// case-4
 	assertSubstTemplateName := func(normalContent, toLinkContent, fromLinkContent string) {
-		assertFileContent("subst-${TEMPLATE_NAME}-normal", normalContent)
-		assertFileContent("subst-${TEMPLATE_NAME}-to-link", toLinkContent)
-		assertFileContent("subst-${TEMPLATE_NAME}-from-link", fromLinkContent)
+		// empty as non-existing
+		fh.AssertFileExists(t, "subst-${TEMPLATE_NAME}-normal", util.Iif(normalContent == "", nil, new(normalContent)))
+		fh.AssertFileExists(t, "subst-${TEMPLATE_NAME}-to-link", util.Iif(toLinkContent == "", nil, new(toLinkContent)))
+		fh.AssertFileExists(t, "subst-${TEMPLATE_NAME}-from-link", util.Iif(fromLinkContent == "", nil, new(fromLinkContent)))
 	}
 
 	// case-5
@@ -155,7 +154,7 @@ func TestProcessGiteaTemplateFileGenerate(t *testing.T) {
 	{
 		templateRepo := &repo_model.Repository{Name: "TemplateRepoName"}
 		generatedRepo := &repo_model.Repository{Name: "/../.gIt/name"}
-		assertFileContent(".git/config", "git-config-dummy")
+		fh.AssertFileContent(t, ".git/config", "git-config-dummy")
 		fileMatcher, _ := readGiteaTemplateFile(tmpDir)
 		skippedFiles, err := processGiteaTemplateFile(t.Context(), tmpDir, templateRepo, generatedRepo, fileMatcher)
 		require.NoError(t, err)
@@ -167,47 +166,47 @@ func TestProcessGiteaTemplateFileGenerate(t *testing.T) {
 			"subst-${TEMPLATE_NAME}-to-link",
 			"subst-TemplateRepoName-to-link",
 		}, skippedFiles)
-		assertFileContent(".git/config", "")
-		assertFileContent(".gitea/template", "")
-		assertFileContent("include/foo/bar/test.txt", "include subdir TemplateRepoName")
+		fh.AssertExists(t, ".git/config", false)
+		fh.AssertExists(t, ".gitea/template", false)
+		fh.AssertFileContent(t, "include/foo/bar/test.txt", "include subdir TemplateRepoName")
 	}
 
 	// the lin target should never be modified, and since it is in a subdirectory, it is not affected by the template either
-	assertFileContent("sub/link-target", "link target content from ${TEMPLATE_NAME}")
+	fh.AssertFileContent(t, "sub/link-target", "link target content from ${TEMPLATE_NAME}")
 
 	// case-1
 	{
-		assertFileContent("no-such", "")
-		assertFileContent("normal", "normal content")
-		assertFileContent("template", "template from TemplateRepoName")
+		fh.AssertExists(t, "no-such", false)
+		fh.AssertFileContent(t, "normal", "normal content")
+		fh.AssertFileContent(t, "template", "template from TemplateRepoName")
 	}
 
 	// case-2
 	{
 		// symlink with templates should be preserved (not read or write)
-		assertSymLink("link", tmpDir+"/sub/link-target")
+		fh.AssertSymLink(t, "link", "sub/link-target")
 	}
 
 	// case-3
 	{
-		assertFileContent("subst-${REPO_NAME}", "")
-		assertFileContent("subst-/__/_gIt/name", "dummy subst repo name")
+		fh.AssertExists(t, "subst-${REPO_NAME}", false)
+		fh.AssertFileContent(t, "subst-/__/_gIt/name", "dummy subst repo name")
 	}
 
 	// case-4
 	{
 		// the paths with templates should have been removed, subst to a regular file, succeed, the link is preserved
 		assertSubstTemplateName("", "", "link target content from ${TEMPLATE_NAME}")
-		assertFileContent("subst-TemplateRepoName-normal", "dummy subst template name normal")
+		fh.AssertFileContent(t, "subst-TemplateRepoName-normal", "dummy subst template name normal")
 		// subst to a link, skip, and the target is unchanged
-		assertSymLink("subst-TemplateRepoName-to-link", tmpDir+"/sub/link-target")
+		fh.AssertSymLink(t, "subst-TemplateRepoName-to-link", "sub/link-target")
 		// subst from a link, skip, and the target is unchanged
-		assertSymLink("subst-${TEMPLATE_NAME}-from-link", tmpDir+"/sub/link-target")
+		fh.AssertSymLink(t, "subst-${TEMPLATE_NAME}-from-link", "sub/link-target")
 	}
 
 	// case-5
 	{
-		assertFileContent("real-dir/real-file", "origin content")
+		fh.AssertFileContent(t, "real-dir/real-file", "origin content")
 	}
 }
 
@@ -234,7 +233,66 @@ func TestProcessGiteaTemplateFileRead(t *testing.T) {
 	require.Equal(t, "test-data-regular", string(content))
 	fm, err := readGiteaTemplateFile(tmpDir) // regular template file
 	require.NoError(t, err)
-	assert.Len(t, fm.globs, 1)
+	assert.Len(t, fm.globsExpand, 1)
+}
+
+func TestProcessGiteaTemplateFileExclusion(t *testing.T) {
+	tmpDir := t.TempDir()
+	fh := test.NewFileHelper(tmpDir)
+
+	require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, ".gitea"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".gitea", "template"), []byte(`
+[expand]
+*.md
+*.txt
+
+[exclude]
+*.log
+`), 0o644))
+	fh.WriteFile(t, "test.md", "from ${TEMPLATE_NAME}")
+	fh.WriteFile(t, "test.go", "package test")
+	fh.WriteFile(t, "test.log", "log-content")
+	fh.MkdirAll(t, "subdir")
+	fh.WriteFile(t, "subdir/foo", "bar")
+	fh.Symlink(t, "test.go", "symlink.go")
+	fh.Symlink(t, "test.log", "symlink.log")
+	fh.Symlink(t, "subdir", "symlink-dir.log")
+
+	templateRepo := &repo_model.Repository{Name: "MyTemplate"}
+	generatedRepo := &repo_model.Repository{Name: "MyRepo"}
+
+	fm, err := readGiteaTemplateFile(tmpDir)
+	require.NoError(t, err)
+	require.Len(t, fm.globsExpand, 2)
+	require.Len(t, fm.globsExclude, 1)
+
+	_, err = processGiteaTemplateFile(t.Context(), tmpDir, templateRepo, generatedRepo, fm)
+	require.NoError(t, err)
+
+	fh.AssertFileContent(t, "test.md", "from MyTemplate")
+	fh.AssertFileContent(t, "test.go", "package test")
+	fh.AssertExists(t, "test.log", false)
+	fh.AssertFileContent(t, "subdir/foo", "bar")
+	fh.AssertSymLink(t, "symlink.go", "test.go")
+	fh.AssertExists(t, "symlink.log", false)
+	fh.AssertExists(t, "symlink-dir.log", false)
+
+	defer test.MockVariableValue(&git.TemplateMaxSize, 10)() // less than test.md expands to
+	fh.WriteFile(t, ".gitea/template", "")
+	_, err = processGiteaTemplateFile(t.Context(), tmpDir, templateRepo, generatedRepo, newGiteaTemplateFileMatcher(".gitea/template", []byte("*.md")))
+	require.ErrorIs(t, err, git.ErrTemplateTooLarge)
+
+	fh.WriteFile(t, ".gitea/template", "")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = processGiteaTemplateFile(ctx, tmpDir, templateRepo, generatedRepo, fm)
+	require.ErrorIs(t, err, context.Canceled)
+
+	fh.WriteFile(t, ".gitea/template", "")
+	fm.matchBudget = 1
+	_, err = processGiteaTemplateFile(t.Context(), tmpDir, templateRepo, generatedRepo, fm)
+	require.ErrorContains(t, err, "template globs exceed the matching limit")
+	require.ErrorIs(t, err, util.ErrUnprocessableContent)
 }
 
 func TestTransformers(t *testing.T) {
@@ -258,4 +316,22 @@ func TestTransformers(t *testing.T) {
 		require.Equal(t, c.name, tf.Name)
 		assert.Equal(t, c.expected, tf.Transform(input), "case %s", c.name)
 	}
+}
+
+func TestGenerateRepoCommitAttributes(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+	ctx := t.Context()
+	templateRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	generateRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
+	require.NoError(t, generateRepo.LoadOwner(ctx))
+	require.NoError(t, git.ForceFastImport(ctx, templateRepo, []git.FastImportCommand{{Ref: "refs/heads/master", Files: []git.FastImportFile{
+		{Path: ".gitattributes", Content: "a.txt working-tree-encoding=UTF-16LE\n"}, {Path: "a.txt", Content: "a\n"},
+	}}}))
+
+	tmpDir := t.TempDir()
+	require.NoError(t, generateRepoCommit(ctx, generateRepo, templateRepo, generateRepo, tmpDir))
+	test.NewFileHelper(tmpDir).AssertFileContent(t, "a.txt", "a\n")
+	generated, _, err := gitcmd.NewCommand("cat-file", "blob", "HEAD:a.txt").WithDir(tmpDir).RunStdString(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "a\n", generated)
 }

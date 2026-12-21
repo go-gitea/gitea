@@ -8,18 +8,16 @@ import (
 	"net/http"
 	"strings"
 
-	"code.gitea.io/gitea/models/auth"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/log"
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/modules/templates"
-	"code.gitea.io/gitea/modules/util"
-	"code.gitea.io/gitea/modules/web"
-	auth_service "code.gitea.io/gitea/services/auth"
-	"code.gitea.io/gitea/services/auth/source/oauth2"
-	"code.gitea.io/gitea/services/context"
-	"code.gitea.io/gitea/services/externalaccount"
-	"code.gitea.io/gitea/services/forms"
+	"gitea.dev/models/auth"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
+	"gitea.dev/modules/web"
+	auth_service "gitea.dev/services/auth"
+	"gitea.dev/services/context"
+	"gitea.dev/services/forms"
 )
 
 var tplLinkAccount templates.TplName = "user/auth/link_account"
@@ -37,6 +35,7 @@ func prepareLinkAccountPageData(ctx *context.Context) {
 	ctx.Data["ShowRegistrationButton"] = false
 	ctx.Data["DisableRegistration"] = setting.Service.DisableRegistration
 
+	// FIXME: this logic is not right: captcha is enabled, but LinkAccountPostSignIn never checks for captcha
 	prepareCommonAuthPageData(ctx, CommonAuthOptions{
 		EnableCaptcha: setting.Service.EnableCaptcha && setting.Service.RequireExternalRegistrationCaptcha,
 	})
@@ -64,7 +63,7 @@ func LinkAccount(ctx *context.Context) {
 
 	uname, err := extractUserNameFromOAuth2(&linkAccountData.GothUser)
 	if err != nil {
-		ctx.ServerError("UserSignIn", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	email := linkAccountData.GothUser.Email
@@ -74,7 +73,7 @@ func LinkAccount(ctx *context.Context) {
 	if email != "" {
 		u, err := user_model.GetUserByEmail(ctx, email)
 		if err != nil && !user_model.IsErrUserNotExist(err) {
-			ctx.ServerError("UserSignIn", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		if u != nil {
@@ -83,7 +82,7 @@ func LinkAccount(ctx *context.Context) {
 	} else if uname != "" {
 		u, err := user_model.GetUserByName(ctx, uname)
 		if err != nil && !user_model.IsErrUserNotExist(err) {
-			ctx.ServerError("UserSignIn", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		if u != nil {
@@ -94,7 +93,7 @@ func LinkAccount(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplLinkAccount)
 }
 
-func handleSignInError(ctx *context.Context, userName string, ptrForm any, tmpl templates.TplName, invoker string, err error) {
+func handleSignInError(ctx *context.Context, userName string, ptrForm any, tmpl templates.TplName, err error) {
 	if errors.Is(err, util.ErrNotExist) {
 		ctx.RenderWithErrDeprecated(ctx.Tr("form.username_password_incorrect"), tmpl, ptrForm)
 	} else if errors.Is(err, util.ErrInvalidArgument) {
@@ -105,24 +104,15 @@ func handleSignInError(ctx *context.Context, userName string, ptrForm any, tmpl 
 		log.Info("Failed authentication attempt for %s from %s: %v", userName, ctx.RemoteAddr(), err)
 		ctx.Data["Title"] = ctx.Tr("auth.prohibit_login")
 		ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
-	} else if user_model.IsErrUserInactive(err) {
-		ctx.Data["user_exists"] = true
-		if setting.Service.RegisterEmailConfirm {
-			ctx.Data["Title"] = ctx.Tr("auth.active_your_account")
-			ctx.HTML(http.StatusOK, TplActivate)
-		} else {
-			log.Info("Failed authentication attempt for %s from %s: %v", userName, ctx.RemoteAddr(), err)
-			ctx.Data["Title"] = ctx.Tr("auth.prohibit_login")
-			ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
-		}
 	} else {
-		ctx.ServerError(invoker, err)
+		ctx.ServerErrorAuto(err)
 	}
 }
 
 // LinkAccountPostSignIn handle the coupling of external account with another account using signIn
 func LinkAccountPostSignIn(ctx *context.Context) {
-	signInForm := web.GetForm(ctx).(*forms.SignInForm)
+	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action needs navigation for the prohibited-login page rendered by handleSignInError.
+	signInForm := web.GetForm[*forms.SignInForm](ctx)
 
 	ctx.Data["LinkAccountModeSignIn"] = true
 
@@ -130,7 +120,7 @@ func LinkAccountPostSignIn(ctx *context.Context) {
 
 	linkAccountData := oauth2GetLinkAccountData(ctx)
 	if linkAccountData == nil {
-		ctx.ServerError("UserSignIn", errors.New("not in LinkAccount session"))
+		ctx.ServerErrorAuto(errors.New("not in LinkAccount session"))
 		return
 	}
 
@@ -141,7 +131,7 @@ func LinkAccountPostSignIn(ctx *context.Context) {
 
 	u, _, err := auth_service.UserSignIn(ctx, signInForm.UserName, signInForm.Password)
 	if err != nil {
-		handleSignInError(ctx, signInForm.UserName, &signInForm, tplLinkAccount, "UserLinkAccount", err)
+		handleSignInError(ctx, signInForm.UserName, &signInForm, tplLinkAccount, err)
 		return
 	}
 
@@ -149,54 +139,31 @@ func LinkAccountPostSignIn(ctx *context.Context) {
 }
 
 func oauth2LinkAccount(ctx *context.Context, u *user_model.User, linkAccountData *LinkAccountData, remember bool) {
-	oauth2SignInSync(ctx, linkAccountData.AuthSourceID, u, linkAccountData.GothUser)
-	if ctx.Written() {
-		return
-	}
-
 	// If this user is enrolled in 2FA, we can't sign the user in just yet.
 	// Instead, redirect them to the 2FA authentication page.
 	// We deliberately ignore the skip local 2fa setting here because we are linking to a previous user here
-	_, err := auth.GetTwoFactorByUID(ctx, u.ID)
+	hasTwoFactor, err := auth.HasTwoFactorOrWebAuthn(ctx, u.ID)
 	if err != nil {
-		if !auth.IsErrTwoFactorNotEnrolled(err) {
-			ctx.ServerError("UserLinkAccount", err)
-			return
-		}
-
-		err = externalaccount.LinkAccountToUser(ctx, linkAccountData.AuthSourceID, u, linkAccountData.GothUser)
-		if err != nil {
-			ctx.ServerError("UserLinkAccount", err)
-			return
-		}
-
-		handleSignIn(ctx, u, remember)
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	pending := &pendingOAuth2{LinkAccountData: *linkAccountData, Link: true}
+	if hasTwoFactor {
+		handleTwoFactorRequired(ctx, u, remember, pending)
 		return
 	}
 
-	if err := updateSession(ctx, nil, map[string]any{
-		// User needs to use 2FA, save data and redirect to 2FA page.
-		"twofaUid":      u.ID,
-		"twofaRemember": remember,
-		"linkAccount":   true,
-	}); err != nil {
-		ctx.ServerError("RegenerateSession", err)
+	if err := pending.apply(ctx, u); err != nil {
+		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	// If WebAuthn is enrolled -> Redirect to WebAuthn instead
-	regs, err := auth.GetWebAuthnCredentialsByUID(ctx, u.ID)
-	if err == nil && len(regs) > 0 {
-		ctx.Redirect(setting.AppSubURL + "/user/webauthn")
-		return
-	}
-
-	ctx.Redirect(setting.AppSubURL + "/user/two_factor")
+	handleSignIn(ctx, u, remember)
 }
 
 // LinkAccountPostRegister handle the creation of a new account for an external account using signUp
 func LinkAccountPostRegister(ctx *context.Context) {
-	form := web.GetForm(ctx).(*forms.RegisterForm)
+	// TODO: REFACTOR-RENDER-WITH-ERR: form-fetch-action needs the shared CAPTCHA and account-activation helpers to stop rendering HTML first.
+	form := web.GetForm[*forms.RegisterForm](ctx)
 
 	ctx.Data["LinkAccountModeRegister"] = true
 
@@ -204,7 +171,7 @@ func LinkAccountPostRegister(ctx *context.Context) {
 
 	linkAccountData := oauth2GetLinkAccountData(ctx)
 	if linkAccountData == nil {
-		ctx.ServerError("UserSignUp", errors.New("not in LinkAccount session"))
+		ctx.ServerErrorAuto(errors.New("not in LinkAccount session"))
 		return
 	}
 	if ctx.HasError() {
@@ -218,8 +185,7 @@ func LinkAccountPostRegister(ctx *context.Context) {
 	}
 
 	if setting.Service.EnableCaptcha && setting.Service.RequireExternalRegistrationCaptcha {
-		context.VerifyCaptcha(ctx, tplLinkAccount, form)
-		if ctx.Written() {
+		if !context.VerifyCaptcha(ctx, tplLinkAccount, form) {
 			return
 		}
 	}
@@ -263,24 +229,16 @@ func LinkAccountPostRegister(ctx *context.Context) {
 		return
 	}
 
-	authSource, err := auth.GetSourceByID(ctx, linkAccountData.AuthSourceID)
+	source, err := linkAccountData.oauth2Source(ctx)
 	if err != nil {
-		ctx.ServerError("GetSourceByID", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
-	source := authSource.Cfg.(*oauth2.Source)
+	oauth2SignInSync(ctx, source, u, &linkAccountData.GothUser)
 	if err := syncGroupsToTeams(ctx, source, &linkAccountData.GothUser, u); err != nil {
-		ctx.ServerError("SyncGroupsToTeams", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	handleSignIn(ctx, u, false)
-}
-
-func linkAccountFromContext(ctx *context.Context, user *user_model.User) error {
-	linkAccountData := oauth2GetLinkAccountData(ctx)
-	if linkAccountData == nil {
-		return errors.New("not in LinkAccount session")
-	}
-	return externalaccount.LinkAccountToUser(ctx, linkAccountData.AuthSourceID, user, linkAccountData.GothUser)
 }

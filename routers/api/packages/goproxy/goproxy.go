@@ -11,14 +11,16 @@ import (
 	"sort"
 	"time"
 
-	packages_model "code.gitea.io/gitea/models/packages"
-	"code.gitea.io/gitea/modules/optional"
-	packages_module "code.gitea.io/gitea/modules/packages"
-	goproxy_module "code.gitea.io/gitea/modules/packages/goproxy"
-	"code.gitea.io/gitea/modules/util"
-	"code.gitea.io/gitea/routers/api/packages/helper"
-	"code.gitea.io/gitea/services/context"
-	packages_service "code.gitea.io/gitea/services/packages"
+	packages_model "gitea.dev/models/packages"
+	"gitea.dev/modules/optional"
+	packages_module "gitea.dev/modules/packages"
+	goproxy_module "gitea.dev/modules/packages/goproxy"
+	"gitea.dev/modules/util"
+	"gitea.dev/routers/api/packages/helper"
+	"gitea.dev/services/context"
+	packages_service "gitea.dev/services/packages"
+
+	"golang.org/x/mod/module"
 )
 
 func apiError(ctx *context.Context, status int, obj any) {
@@ -26,8 +28,17 @@ func apiError(ctx *context.Context, status int, obj any) {
 	ctx.PlainText(status, message)
 }
 
+// the go command case-encodes "A" as "!a", other clients may send the raw value
+func unescapePathParam(ctx *context.Context, name string, unescape func(string) (string, error)) string {
+	value := ctx.PathParam(name)
+	if unescaped, err := unescape(value); err == nil {
+		return unescaped
+	}
+	return value
+}
+
 func EnumeratePackageVersions(ctx *context.Context) {
-	pvs, err := packages_model.GetVersionsByPackageName(ctx, ctx.Package.Owner.ID, packages_model.TypeGo, ctx.PathParam("name"))
+	pvs, err := packages_model.GetVersionsByPackageName(ctx, ctx.Package.Owner.ID, packages_model.TypeGo, unescapePathParam(ctx, "name", module.UnescapePath))
 	if err != nil {
 		apiError(ctx, http.StatusInternalServerError, err)
 		return
@@ -49,7 +60,7 @@ func EnumeratePackageVersions(ctx *context.Context) {
 }
 
 func PackageVersionMetadata(ctx *context.Context) {
-	pv, err := resolvePackage(ctx, ctx.Package.Owner.ID, ctx.PathParam("name"), ctx.PathParam("version"))
+	pv, err := resolvePackage(ctx, ctx.Package.Owner.ID, unescapePathParam(ctx, "name", module.UnescapePath), unescapePathParam(ctx, "version", module.UnescapeVersion))
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) {
 			apiError(ctx, http.StatusNotFound, err)
@@ -69,7 +80,7 @@ func PackageVersionMetadata(ctx *context.Context) {
 }
 
 func PackageVersionGoModContent(ctx *context.Context) {
-	pv, err := resolvePackage(ctx, ctx.Package.Owner.ID, ctx.PathParam("name"), ctx.PathParam("version"))
+	pv, err := resolvePackage(ctx, ctx.Package.Owner.ID, unescapePathParam(ctx, "name", module.UnescapePath), unescapePathParam(ctx, "version", module.UnescapeVersion))
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) {
 			apiError(ctx, http.StatusNotFound, err)
@@ -89,7 +100,7 @@ func PackageVersionGoModContent(ctx *context.Context) {
 }
 
 func DownloadPackageFile(ctx *context.Context) {
-	pv, err := resolvePackage(ctx, ctx.Package.Owner.ID, ctx.PathParam("name"), ctx.PathParam("version"))
+	pv, err := resolvePackage(ctx, ctx.Package.Owner.ID, unescapePathParam(ctx, "name", module.UnescapePath), unescapePathParam(ctx, "version", module.UnescapeVersion))
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) {
 			apiError(ctx, http.StatusNotFound, err)

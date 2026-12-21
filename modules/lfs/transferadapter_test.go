@@ -4,13 +4,12 @@
 package lfs
 
 import (
-	"bytes"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 
-	"code.gitea.io/gitea/modules/json"
+	"gitea.dev/modules/json"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -54,13 +53,7 @@ func TestBasicTransferAdapter(t *testing.T) {
 
 			return &http.Response{StatusCode: http.StatusOK}
 		} else if strings.Contains(url, "error-response") {
-			er := &ErrorResponse{
-				Message: "Object not found",
-			}
-			payload := new(bytes.Buffer)
-			json.NewEncoder(payload).Encode(er)
-
-			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(payload)}
+			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(`{"message":"Object not found"}`))}
 		}
 		t.Errorf("Unknown test case: %s", url)
 		return nil
@@ -69,7 +62,7 @@ func TestBasicTransferAdapter(t *testing.T) {
 	hc := &http.Client{Transport: RoundTripFunc(roundTripHandler)}
 	a := &BasicTransferAdapter{hc}
 
-	t.Run("Download", func(t *testing.T) {
+	testOperation := func(t *testing.T, endpoint string, transfer func(*Link) error) {
 		cases := []struct {
 			link          *Link
 			expectederror string
@@ -77,7 +70,7 @@ func TestBasicTransferAdapter(t *testing.T) {
 			// case 0
 			{
 				link: &Link{
-					Href:   "https://download-request.io",
+					Href:   endpoint,
 					Header: map[string]string{"test-header": "test-value"},
 				},
 				expectederror: "",
@@ -88,83 +81,45 @@ func TestBasicTransferAdapter(t *testing.T) {
 					Href:   "https://error-response.io",
 					Header: map[string]string{"test-header": "test-value"},
 				},
-				expectederror: "Object not found",
+				expectederror: "LFS server error: Object not found",
 			},
 		}
 
 		for n, c := range cases {
-			_, err := a.Download(t.Context(), c.link)
+			err := transfer(c.link)
 			if len(c.expectederror) > 0 {
 				assert.Contains(t, err.Error(), c.expectederror, "case %d: '%s' should contain '%s'", n, err.Error(), c.expectederror)
 			} else {
 				assert.NoError(t, err, "case %d", n)
 			}
 		}
+	}
+
+	t.Run("Download", func(t *testing.T) {
+		testOperation(t, "https://download-request.io", func(link *Link) error {
+			_, err := a.Download(t.Context(), link)
+			return err
+		})
 	})
 
 	t.Run("Upload", func(t *testing.T) {
-		cases := []struct {
-			link          *Link
-			expectederror string
-		}{
-			// case 0
-			{
-				link: &Link{
-					Href:   "https://upload-request.io",
-					Header: map[string]string{"test-header": "test-value"},
-				},
-				expectederror: "",
-			},
-			// case 1
-			{
-				link: &Link{
-					Href:   "https://error-response.io",
-					Header: map[string]string{"test-header": "test-value"},
-				},
-				expectederror: "Object not found",
-			},
-		}
+		testOperation(t, "https://upload-request.io", func(link *Link) error {
+			return a.Upload(t.Context(), link, p, strings.NewReader("dummy"))
+		})
+	})
 
-		for n, c := range cases {
-			err := a.Upload(t.Context(), c.link, p, strings.NewReader("dummy"))
-			if len(c.expectederror) > 0 {
-				assert.Contains(t, err.Error(), c.expectederror, "case %d: '%s' should contain '%s'", n, err.Error(), c.expectederror)
-			} else {
-				assert.NoError(t, err, "case %d", n)
-			}
-		}
+	t.Run("Upload created", func(t *testing.T) {
+		client := &http.Client{Transport: RoundTripFunc(func(req *http.Request) *http.Response {
+			return &http.Response{StatusCode: http.StatusCreated, Body: io.NopCloser(strings.NewReader(""))}
+		})}
+		adapter := &BasicTransferAdapter{client: client}
+		err := adapter.Upload(t.Context(), &Link{Href: "https://upload-created-request.io"}, p, strings.NewReader("dummy"))
+		assert.NoError(t, err)
 	})
 
 	t.Run("Verify", func(t *testing.T) {
-		cases := []struct {
-			link          *Link
-			expectederror string
-		}{
-			// case 0
-			{
-				link: &Link{
-					Href:   "https://verify-request.io",
-					Header: map[string]string{"test-header": "test-value"},
-				},
-				expectederror: "",
-			},
-			// case 1
-			{
-				link: &Link{
-					Href:   "https://error-response.io",
-					Header: map[string]string{"test-header": "test-value"},
-				},
-				expectederror: "Object not found",
-			},
-		}
-
-		for n, c := range cases {
-			err := a.Verify(t.Context(), c.link, p)
-			if len(c.expectederror) > 0 {
-				assert.Contains(t, err.Error(), c.expectederror, "case %d: '%s' should contain '%s'", n, err.Error(), c.expectederror)
-			} else {
-				assert.NoError(t, err, "case %d", n)
-			}
-		}
+		testOperation(t, "https://verify-request.io", func(link *Link) error {
+			return a.Verify(t.Context(), link, p)
+		})
 	})
 }

@@ -9,16 +9,17 @@ import (
 	"net/url"
 	"testing"
 
-	auth_model "code.gitea.io/gitea/models/auth"
-	"code.gitea.io/gitea/models/db"
-	git_model "code.gitea.io/gitea/models/git"
-	repo_model "code.gitea.io/gitea/models/repo"
-	"code.gitea.io/gitea/models/unittest"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/git/gitcmd"
-	api "code.gitea.io/gitea/modules/structs"
-	"code.gitea.io/gitea/services/release"
-	"code.gitea.io/gitea/tests"
+	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
+	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git/gitcmd"
+	api "gitea.dev/modules/structs"
+	"gitea.dev/services/release"
+	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -157,8 +158,7 @@ func TestRepushTag(t *testing.T) {
 		// query the release by API and it should be a draft
 		req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/releases/tags/%s", owner.Name, repo.Name, "v2.0")).AddTokenAuth(token)
 		resp := MakeRequest(t, req, http.StatusOK)
-		var respRelease *api.Release
-		DecodeJSON(t, resp, &respRelease)
+		respRelease := DecodeJSON(t, resp, &api.Release{})
 		assert.True(t, respRelease.IsDraft)
 
 		// re-push the tag
@@ -167,7 +167,75 @@ func TestRepushTag(t *testing.T) {
 		// query the release by API and it should not be a draft
 		req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/releases/tags/%s", owner.Name, repo.Name, "v2.0"))
 		resp = MakeRequest(t, req, http.StatusOK)
-		DecodeJSON(t, resp, &respRelease)
+		respRelease = DecodeJSON(t, resp, &api.Release{})
 		assert.False(t, respRelease.IsDraft)
+
+		t.Run("Immutable", func(t *testing.T) {
+			doAPIEditRepository(httpContext, &api.EditRepoOption{ImmutableReleases: new(true)})(t)
+			rel := createNewReleaseUsingAPI(t, token, owner, repo, "imm-1", "master", "imm-1", "")
+			assert.True(t, rel.IsImmutable)
+
+			htmlDoc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", repo.Link()+"/releases/edit/imm-1"), http.StatusOK).Body)
+			assert.Contains(t, htmlDoc.Find(".ui.info.message").Text(), "You cannot change the tag, target or assets")
+			AssertHTMLElement(t, htmlDoc, ".dropzone", 0)
+			MakeRequest(t, NewRequest(t, "POST", rel.UploadURL+"?name=a.txt").AddTokenAuth(token), http.StatusUnprocessableEntity)
+
+			push := func(refspecs ...string) error {
+				return gitcmd.NewCommand("push", "origin").AddDynamicArguments(refspecs...).WithDir(dstPath).RunWithStderr(t.Context())
+			}
+			assert.ErrorContains(t, push("+origin/DefaultBranch:refs/tags/imm-1"), "Tag imm-1 is immutable")
+			assert.ErrorContains(t, push(":refs/tags/imm-1"), "Tag imm-1 is immutable")
+
+			MakeRequest(t, NewRequest(t, "DELETE", rel.URL).AddTokenAuth(token), http.StatusNoContent)
+			assert.NoError(t, push(":refs/tags/imm-1", "HEAD:refs/tags/draft-release"))
+			assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Release{ID: 4}).IsDraft)
+			assert.ErrorContains(t, push("origin/DefaultBranch:refs/heads/imm-1"), "Ref refs/heads/imm-1 is reserved")
+			assert.ErrorContains(t, push("origin/DefaultBranch:refs/imm-1"), "Ref refs/imm-1 is reserved")
+			assert.ErrorContains(t, push("origin/DefaultBranch:refs/remotes/imm-1/HEAD"), "Ref refs/remotes/imm-1/HEAD is reserved")
+			testAPIRenameBranch(t, owner.Name, owner.Name, repo.Name, "DefaultBranch", "imm-1", http.StatusUnprocessableEntity)
+
+			doAPIEditRepository(httpContext, &api.EditRepoOption{HasReleases: new(false)})(t)
+			doAPIEditRepository(httpContext, &api.EditRepoOption{ImmutableReleases: new(true)}, func(t *testing.T, apiRepo api.Repository) {
+				assert.False(t, apiRepo.HasReleases)
+			})(t)
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/repos/org3/repo5", &api.EditRepoOption{ImmutableReleases: new(true)}).AddTokenAuth(token), http.StatusOK)
+			assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: 5, Type: unit.TypeReleases}).ReleasesConfig().ImmutableReleases)
+		})
+	})
+}
+
+func TestProtectedTagSystemUsers(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
+	path := "/api/v1/repos/user2/repo1/tag_protections"
+
+	t.Run("API", func(t *testing.T) {
+		resp := MakeRequest(t, NewRequestWithJSON(t, "POST", path, &api.CreateTagProtectionOption{
+			NamePattern: "sys-*", WhitelistUsernames: []string{"user2", "gitea-actions", "gitea:deploy-key"},
+		}).AddTokenAuth(token), http.StatusCreated)
+		pt := DecodeJSON(t, resp, &api.TagProtection{})
+		assert.Equal(t, []string{"user2", "gitea-actions", "gitea:deploy-key"}, pt.WhitelistUsernames)
+
+		resp = MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("%s/%d", path, pt.ID), &api.EditTagProtectionOption{
+			WhitelistUsernames: []string{"gitea-actions"},
+		}).AddTokenAuth(token), http.StatusOK)
+		pt = DecodeJSON(t, resp, &api.TagProtection{})
+		assert.Equal(t, []string{"gitea-actions"}, pt.WhitelistUsernames)
+
+		MakeRequest(t, NewRequestWithJSON(t, "POST", path, &api.CreateTagProtectionOption{
+			NamePattern: "missing-*", WhitelistUsernames: []string{"no-such-user"},
+		}).AddTokenAuth(token), http.StatusUnprocessableEntity)
+	})
+
+	t.Run("Web", func(t *testing.T) {
+		session := loginUser(t, "user2")
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/settings/tags"), http.StatusOK)
+		htmlDoc := NewHTMLParser(t, resp.Body)
+		menu := htmlDoc.Find(`input[name="allowlist_users"] ~ .menu`)
+		assert.Equal(t, 1, menu.Find(fmt.Sprintf(`.item[data-value="%d"]`, user_model.ActionsUserID)).Length())
+		assert.Equal(t, 1, menu.Find(fmt.Sprintf(`.item[data-value="%d"]`, user_model.DeployKeyUserID)).Length())
+		assert.Contains(t, htmlDoc.Find("table").Text(), "gitea-actions")
+		assert.Zero(t, htmlDoc.Find(`table a[href$="/gitea-actions"]`).Length())
 	})
 }

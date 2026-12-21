@@ -18,20 +18,23 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
-	packages_model "code.gitea.io/gitea/models/packages"
-	"code.gitea.io/gitea/modules/globallock"
-	"code.gitea.io/gitea/modules/json"
-	packages_module "code.gitea.io/gitea/modules/packages"
-	maven_module "code.gitea.io/gitea/modules/packages/maven"
-	"code.gitea.io/gitea/modules/util"
-	"code.gitea.io/gitea/routers/api/packages/helper"
-	"code.gitea.io/gitea/services/context"
-	packages_service "code.gitea.io/gitea/services/packages"
+	packages_model "gitea.dev/models/packages"
+	"gitea.dev/modules/globallock"
+	"gitea.dev/modules/json"
+	packages_module "gitea.dev/modules/packages"
+	maven_module "gitea.dev/modules/packages/maven"
+	"gitea.dev/modules/util"
+	"gitea.dev/routers/api/packages/helper"
+	"gitea.dev/services/context"
+	packages_service "gitea.dev/services/packages"
 )
 
+const maxChecksumSize = sha512.Size*2 + 1
+
 const (
-	mavenMetadataFile = "maven-metadata.xml"
+	mavenMetadataFile = maven_module.MetadataFileName
 	extensionMD5      = ".md5"
 	extensionSHA1     = ".sha1"
 	extensionSHA256   = ".sha256"
@@ -42,10 +45,9 @@ const (
 	contentTypeXML    = "text/xml"
 )
 
-var (
-	errInvalidParameters = errors.New("request parameters are invalid")
-	illegalCharacters    = regexp.MustCompile(`[\\/:"<>|?*]`)
-)
+var illegalCharacters = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`[\\/:"<>|?*]`)
+})
 
 func apiError(ctx *context.Context, status int, obj any) {
 	message := helper.ProcessErrorForUser(ctx, status, obj)
@@ -66,7 +68,7 @@ func ProvidePackageFileHeader(ctx *context.Context) {
 func handlePackageFile(ctx *context.Context, serveContent bool) {
 	params, err := extractPathParameters(ctx)
 	if err != nil {
-		apiError(ctx, http.StatusBadRequest, err)
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 		return
 	}
 
@@ -228,8 +230,8 @@ func servePackageFile(ctx *context.Context, params parameters, serveContent bool
 	helper.ServePackageFile(ctx, s, u, pf, opts)
 }
 
-func mavenPkgNameKey(packageName string) string {
-	return "pkg_maven_" + packageName
+func mavenPkgNameKey(ownerID int64, packageName string) string {
+	return "pkg_maven_" + strconv.FormatInt(ownerID, 10) + "_" + packageName
 }
 
 // UploadPackageFile adds a file to the package. If the package does not exist, it gets created.
@@ -252,20 +254,29 @@ func UploadPackageFile(ctx *context.Context) {
 		packageName = params.toInternalPackageNameLegacy()
 	}
 
-	// for the same package, only one upload at a time
-	releaser, err := globallock.Lock(ctx, mavenPkgNameKey(packageName))
-	if err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
-		return
+	ext := path.Ext(params.Filename)
+	reader := io.Reader(ctx.Req.Body)
+	if isChecksumExtension(ext) {
+		reader = io.LimitReader(reader, maxChecksumSize+1)
 	}
-	defer releaser()
-
-	buf, err := packages_module.CreateHashedBufferFromReader(ctx.Req.Body)
+	buf, err := packages_module.CreateHashedBufferFromReader(reader)
 	if err != nil {
 		apiError(ctx, http.StatusInternalServerError, err)
 		return
 	}
 	defer buf.Close()
+	if isChecksumExtension(ext) && !isChecksumSizeAllowed(buf.Size()) {
+		apiError(ctx, http.StatusRequestEntityTooLarge, "checksum is too large")
+		return
+	}
+
+	// for the same package, only one upload at a time
+	releaser, err := globallock.Lock(ctx, mavenPkgNameKey(ctx.Package.Owner.ID, packageName))
+	if err != nil {
+		apiError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+	defer releaser()
 
 	pvci := &packages_service.PackageCreationInfo{
 		PackageInfo: packages_service.PackageInfo{
@@ -290,8 +301,6 @@ func UploadPackageFile(ctx *context.Context) {
 			return
 		}
 	}
-
-	ext := path.Ext(params.Filename)
 
 	// Do not upload checksum files but compare the hashes.
 	if isChecksumExtension(ext) {
@@ -404,6 +413,10 @@ func UploadPackageFile(ctx *context.Context) {
 	ctx.Status(http.StatusCreated)
 }
 
+func isChecksumSizeAllowed(size int64) bool {
+	return size <= maxChecksumSize
+}
+
 func isChecksumExtension(ext string) bool {
 	return ext == extensionMD5 || ext == extensionSHA1 || ext == extensionSHA256 || ext == extensionSHA512
 }
@@ -448,7 +461,7 @@ func extractPathParameters(ctx *context.Context) (parameters, error) {
 
 	parts = parts[:len(parts)-1]
 	if len(parts) == 0 {
-		return p, errInvalidParameters
+		return p, util.NewNotExistErrorf("path not found")
 	}
 
 	p.Version = parts[len(parts)-1]
@@ -458,19 +471,19 @@ func extractPathParameters(ctx *context.Context) (parameters, error) {
 		parts = parts[:len(parts)-1]
 	}
 
-	if illegalCharacters.MatchString(p.Version) {
-		return p, errInvalidParameters
+	if illegalCharacters().MatchString(p.Version) {
+		return p, util.NewInvalidArgumentErrorf("version contains illegal characters")
 	}
 
 	if len(parts) < 2 {
-		return p, errInvalidParameters
+		return p, util.NewNotExistErrorf("path not found")
 	}
 
 	p.ArtifactID = parts[len(parts)-1]
 	p.GroupID = strings.Join(parts[:len(parts)-1], ".")
 
-	if illegalCharacters.MatchString(p.GroupID) || illegalCharacters.MatchString(p.ArtifactID) {
-		return p, errInvalidParameters
+	if illegalCharacters().MatchString(p.GroupID) || illegalCharacters().MatchString(p.ArtifactID) {
+		return p, util.NewInvalidArgumentErrorf("group id or artifact id contains illegal characters")
 	}
 
 	return p, nil

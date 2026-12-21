@@ -9,12 +9,13 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
-	"code.gitea.io/gitea/models/db"
-	repo_model "code.gitea.io/gitea/models/repo"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/modules/util"
+	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 )
 
 // LFSLock represents a git lfs lock of repository.
@@ -67,6 +68,10 @@ func (l *LFSLock) LoadOwner(ctx context.Context) error {
 
 // CreateLFSLock creates a new lock.
 func CreateLFSLock(ctx context.Context, repo *repo_model.Repository, lock *LFSLock) (*LFSLock, error) {
+	const maxPathSize = 4096 // PATH_MAX on Linux
+	if len(lock.Path) > maxPathSize {
+		return nil, util.NewInvalidArgumentErrorf("lock path is longer than %d bytes", maxPathSize)
+	}
 	return db.WithTx2(ctx, func(ctx context.Context) (*LFSLock, error) {
 		lock.Path = util.PathJoinRel(lock.Path)
 		lock.RepoID = repo.ID
@@ -124,21 +129,28 @@ func GetLFSLockByRepoID(ctx context.Context, repoID int64, page, pageSize int) (
 		e.Limit(pageSize, start)
 	}
 	lfsLocks := make(LFSLockList, 0, pageSize)
-	return lfsLocks, e.Find(&lfsLocks, &LFSLock{RepoID: repoID})
+	return lfsLocks, e.OrderBy("id").Find(&lfsLocks, &LFSLock{RepoID: repoID})
+}
+
+func ListLFSLocksAfter(ctx context.Context, repoID, afterID int64, limit int) (LFSLockList, error) {
+	var locks LFSLockList
+	err := db.GetEngine(ctx).Where("repo_id = ? AND id > ?", repoID, afterID).
+		OrderBy("id").Limit(limit).Find(&locks)
+	return locks, err
 }
 
 // GetTreePathLock returns LSF lock for the treePath
 func GetTreePathLock(ctx context.Context, repoID int64, treePath string) (*LFSLock, error) {
-	if !setting.LFS.StartServer {
-		return nil, nil //nolint:nilnil // return nil when LFS is not started
+	if !setting.LFS.StartServer || !utf8.ValidString(treePath) {
+		return nil, nil //nolint:nilnil // return nil when LFS is not started or PostgreSQL would reject the Git path
 	}
 
-	locks, err := GetLFSLockByRepoID(ctx, repoID, 0, 0)
-	if err != nil {
+	var locks LFSLockList
+	if err := db.GetEngine(ctx).Where("path = ?", treePath).OrderBy("id").Find(&locks, &LFSLock{RepoID: repoID}); err != nil {
 		return nil, err
 	}
 	for _, lock := range locks {
-		if lock.Path == treePath {
+		if lock.Path == treePath { // the database collation can be case-insensitive
 			return lock, nil
 		}
 	}

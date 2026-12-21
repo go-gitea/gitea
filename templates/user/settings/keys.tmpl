@@ -1,4 +1,4 @@
-{{template "user/settings/layout_head" (dict "ctxData" . "pageClass" "user settings sshkeys")}}
+{{template "user/settings/layout_head" (dict "pageClass" "user settings sshkeys")}}
 	<div class="user-setting-content">
 		{{if not ($.UserDisabledFeatures.Contains "manage_ssh_keys")}}
 			{{template "user/settings/keys_ssh" .}}
@@ -7,5 +7,6 @@
 		{{if not ($.UserDisabledFeatures.Contains "manage_gpg_keys")}}
 		{{template "user/settings/keys_gpg" .}}
 		{{end}}
+		{{template "user/settings/keys_managed_ssh" (dict "ManagedSSHKey" .ManagedSSHKey "Link" (print .Link "/managed-ssh/regenerate"))}}
 	</div>
 {{template "user/settings/layout_footer" .}}

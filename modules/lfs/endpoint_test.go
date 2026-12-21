@@ -64,11 +64,41 @@ func TestDetermineEndpoint(t *testing.T) {
 			lfsurl:   "git://gitlfs.com/repo",
 			expected: str2url("https://gitlfs.com/repo"),
 		},
+		// case 7
+		{
+			cloneurl: "ssh://git@git.com/owner/repo.git",
+			lfsurl:   "",
+			expected: str2url("https://git.com/owner/repo.git/info/lfs"),
+		},
+		// case 8
+		{
+			cloneurl: "git@git.com:owner/repo.git",
+			lfsurl:   "",
+			expected: str2url("https://git.com/owner/repo.git/info/lfs"),
+		},
+		// case 9
+		{
+			cloneurl: "",
+			lfsurl:   "ssh://git@gitlfs.com/owner/repo.git/info/lfs",
+			expected: str2url("https://gitlfs.com/owner/repo.git/info/lfs"),
+		},
+		{
+			cloneurl: "https:/git.com/repo",
+			lfsurl:   "",
+			expected: nil,
+		},
 	}
 
 	for n, c := range cases {
 		ep := DetermineEndpoint(c.cloneurl, c.lfsurl)
 
 		assert.Equal(t, c.expected, ep, "case %d: error should match", n)
+	}
+}
+
+func TestDetermineEndpointRejectsLocalPath(t *testing.T) {
+	for _, raw := range []string{"/tmp", "file:///tmp"} {
+		assert.Nil(t, DetermineEndpoint("", raw), raw)
+		assert.Nil(t, DetermineEndpoint(raw, ""), raw)
 	}
 }

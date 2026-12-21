@@ -8,12 +8,12 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"path/filepath"
 	"time"
 
-	"code.gitea.io/gitea/modules/git"
-	"code.gitea.io/gitea/modules/git/gitcmd"
-	"code.gitea.io/gitea/modules/log"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/setting"
 )
 
 // BatchChecker provides a reader for check-attribute content that can be long running
@@ -29,35 +29,17 @@ type BatchChecker struct {
 
 // NewBatchChecker creates a check attribute reader for the current repository and provided commit ID
 // If treeish is empty, then it will use current working directory, otherwise it will use the provided treeish on the bare repo
-func NewBatchChecker(repo *git.Repository, treeish string, attributes []string) (checker *BatchChecker, returnedErr error) {
-	ctx, cancel := context.WithCancel(repo.Ctx)
-	defer func() {
-		if returnedErr != nil {
-			cancel()
-		}
-	}()
+func NewBatchChecker(ctx context.Context, repo *git.Repository, treeish string, attributes []string) *BatchChecker {
+	ctx, cancel := context.WithCancel(ctx)
 
-	cmd, envs, cleanup, err := checkAttrCommand(repo, treeish, nil, attributes)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if returnedErr != nil {
-			cleanup()
-		}
-	}()
+	cmd := checkAttrCommand(treeish, nil, attributes).AddArguments("--stdin")
 
-	cmd.AddArguments("--stdin")
-
-	checker = &BatchChecker{
+	checker := &BatchChecker{
 		attributesNum: len(attributes),
 		repo:          repo,
 		ctx:           ctx,
 		cmd:           cmd,
-		cancel: func() {
-			cancel()
-			cleanup()
-		},
+		cancel:        cancel,
 	}
 
 	stdinWriter, stdinWriterClose := cmd.MakeStdinPipe()
@@ -68,8 +50,8 @@ func NewBatchChecker(repo *git.Repository, treeish string, attributes []string) 
 	lw.closed = make(chan struct{})
 	checker.stdOut = lw
 
-	cmd.WithEnv(envs).
-		WithDir(repo.Path).
+	cmd.WithEnv([]string{"GIT_FLUSH=1"}).
+		WithRepo(repo).
 		WithStdoutCopy(lw)
 
 	go func() {
@@ -83,14 +65,14 @@ func NewBatchChecker(repo *git.Repository, treeish string, attributes []string) 
 		}
 	}()
 
-	return checker, nil
+	return checker
 }
 
 // CheckPath check attr for given path
 func (c *BatchChecker) CheckPath(path string) (rs *Attributes, err error) {
 	defer func() {
 		if err != nil && err != c.ctx.Err() {
-			log.Error("Unexpected error when checking path %s in %s, error: %v", path, filepath.Base(c.repo.Path), err)
+			log.Error("Unexpected error when checking path %s in %s, error: %v", path, c.repo.LogString(), err)
 		}
 	}()
 
@@ -112,7 +94,7 @@ func (c *BatchChecker) CheckPath(path string) (rs *Attributes, err error) {
 			stdOutClosed = true
 		default:
 		}
-		debugMsg := fmt.Sprintf("check path %q in repo %q", path, filepath.Base(c.repo.Path))
+		debugMsg := fmt.Sprintf("check path %q in repo %q", path, c.repo.LogString())
 		debugMsg += fmt.Sprintf(", stdOut: tmp=%q, pos=%d, closed=%v", string(c.stdOut.tmp), c.stdOut.pos, stdOutClosed)
 		if c.cmd != nil {
 			debugMsg += fmt.Sprintf(", process state: %q", c.cmd.ProcessState())
@@ -121,12 +103,17 @@ func (c *BatchChecker) CheckPath(path string) (rs *Attributes, err error) {
 		return fmt.Errorf("CheckPath timeout: %s", debugMsg)
 	}
 
+	timeout := time.NewTimer(5 * time.Second)
+	defer timeout.Stop()
+
 	rs = NewAttributes()
 	for i := 0; i < c.attributesNum; i++ {
 		select {
-		case <-time.After(5 * time.Second):
+		case <-timeout.C:
 			// there is no "hang" problem now. This code is just used to catch other potential problems.
-			return nil, reportTimeout()
+			err = reportTimeout()
+			setting.PanicInDevOrTesting("Unexpected timeout, need to investigate: %v", err)
+			return nil, err
 		case attr, ok := <-c.stdOut.ReadAttribute():
 			if !ok {
 				return nil, c.ctx.Err()

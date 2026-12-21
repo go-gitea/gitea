@@ -3,20 +3,13 @@
 
 package swagger
 
-import api "code.gitea.io/gitea/modules/structs"
+import api "gitea.dev/modules/structs"
 
 // SecretList
 // swagger:response SecretList
 type swaggerResponseSecretList struct {
 	// in:body
 	Body []api.Secret `json:"body"`
-}
-
-// Secret
-// swagger:response Secret
-type swaggerResponseSecret struct {
-	// in:body
-	Body api.Secret `json:"body"`
 }
 
 // ActionVariable
@@ -45,6 +38,13 @@ type swaggerResponseActionWorkflow struct {
 type swaggerResponseActionWorkflowList struct {
 	// in:body
 	Body api.ActionWorkflowResponse `json:"body"`
+}
+
+// ScopedWorkflowSourceList
+// swagger:response ScopedWorkflowSourceList
+type swaggerResponseScopedWorkflowSourceList struct {
+	// in:body
+	Body api.ActionScopedWorkflowSourcesResponse `json:"body"`
 }
 
 // RunDetails

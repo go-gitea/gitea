@@ -5,49 +5,68 @@ package renderhelper
 
 import (
 	"context"
-	"io"
 
-	"code.gitea.io/gitea/modules/git"
-	"code.gitea.io/gitea/modules/gitrepo"
-	"code.gitea.io/gitea/modules/log"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/markup"
 )
 
-type commitChecker struct {
-	ctx           context.Context
-	commitCache   map[string]bool
-	gitRepoFacade gitrepo.Repository
+var maxCommitIDChecks = 200 // Allow one ID per commit on two default commit graph pages.
 
-	gitRepo       *git.Repository
-	gitRepoCloser io.Closer
+type commitCacheKey struct{}
+
+type commitLookup struct {
+	repoID   int64
+	commitID string
 }
 
-func newCommitChecker(ctx context.Context, gitRepo gitrepo.Repository) *commitChecker {
-	return &commitChecker{ctx: ctx, commitCache: make(map[string]bool), gitRepoFacade: gitRepo}
+type commitChecker struct {
+	ctx          context.Context
+	commitCache  map[commitLookup]bool
+	repoOptional *repo_model.Repository
+
+	gitRepo *git.Repository
+}
+
+func newCommitChecker(ctx context.Context, repo *repo_model.Repository) *commitChecker {
+	return &commitChecker{
+		ctx:          ctx,
+		commitCache:  markup.RequestLookupCache[commitLookup](ctx, commitCacheKey{}),
+		repoOptional: repo,
+	}
 }
 
 func (c *commitChecker) Close() error {
-	if c != nil && c.gitRepoCloser != nil {
-		return c.gitRepoCloser.Close()
+	if c.gitRepo != nil {
+		return c.gitRepo.Close()
 	}
 	return nil
 }
 
 func (c *commitChecker) IsCommitIDExisting(commitID string) bool {
-	exist, inCache := c.commitCache[commitID]
-	if inCache {
+	if c.repoOptional == nil {
+		return false
+	}
+	key := commitLookup{c.repoOptional.ID, commitID}
+	if exist, ok := c.commitCache[key]; ok {
 		return exist
+	}
+	if len(c.commitCache) >= maxCommitIDChecks {
+		return false
 	}
 
 	if c.gitRepo == nil {
-		r, closer, err := gitrepo.RepositoryFromContextOrOpen(c.ctx, c.gitRepoFacade)
+		r, err := git.OpenRepositoryFromContext(c.ctx, c.repoOptional)
 		if err != nil {
-			log.Error("unable to open repository: %s Error: %v", gitrepo.RepoGitURL(c.gitRepoFacade), err)
+			log.Error("Unable to open repository: %s, error: %v", c.repoOptional.FullName(), err)
+			c.commitCache[key] = false
 			return false
 		}
-		c.gitRepo, c.gitRepoCloser = r, closer
+		c.gitRepo = r
 	}
 
-	exist = c.gitRepo.IsReferenceExist(commitID) // Don't use IsObjectExist since it doesn't support short hashes with gogit edition.
-	c.commitCache[commitID] = exist
+	exist := c.gitRepo.IsReferenceExist(c.ctx, commitID)
+	c.commitCache[key] = exist
 	return exist
 }

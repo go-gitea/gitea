@@ -10,20 +10,19 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
-	packages_model "code.gitea.io/gitea/models/packages"
-	rpm_model "code.gitea.io/gitea/models/packages/rpm"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/json"
-	packages_module "code.gitea.io/gitea/modules/packages"
-	rpm_module "code.gitea.io/gitea/modules/packages/rpm"
-	"code.gitea.io/gitea/modules/util"
-	packages_service "code.gitea.io/gitea/services/packages"
+	packages_model "gitea.dev/models/packages"
+	rpm_model "gitea.dev/models/packages/rpm"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/json"
+	packages_module "gitea.dev/modules/packages"
+	rpm_module "gitea.dev/modules/packages/rpm"
+	packages_service "gitea.dev/services/packages"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
@@ -38,32 +37,7 @@ func GetOrCreateRepositoryVersion(ctx context.Context, ownerID int64) (*packages
 
 // GetOrCreateKeyPair gets or creates the PGP keys used to sign repository metadata files
 func GetOrCreateKeyPair(ctx context.Context, ownerID int64) (string, string, error) {
-	priv, err := user_model.GetSetting(ctx, ownerID, rpm_module.SettingKeyPrivate)
-	if err != nil && !errors.Is(err, util.ErrNotExist) {
-		return "", "", err
-	}
-
-	pub, err := user_model.GetSetting(ctx, ownerID, rpm_module.SettingKeyPublic)
-	if err != nil && !errors.Is(err, util.ErrNotExist) {
-		return "", "", err
-	}
-
-	if priv == "" || pub == "" {
-		priv, pub, err = generateKeypair()
-		if err != nil {
-			return "", "", err
-		}
-
-		if err := user_model.SetUserSetting(ctx, ownerID, rpm_module.SettingKeyPrivate, priv); err != nil {
-			return "", "", err
-		}
-
-		if err := user_model.SetUserSetting(ctx, ownerID, rpm_module.SettingKeyPublic, pub); err != nil {
-			return "", "", err
-		}
-	}
-
-	return priv, pub, nil
+	return packages_service.GetOrCreateKeyPair(ctx, ownerID, rpm_module.SettingKeyPrivate, rpm_module.SettingKeyPublic, generateKeypair)
 }
 
 func generateKeypair() (string, string, error) {
@@ -182,6 +156,9 @@ func BuildSpecificRepositoryFiles(ctx context.Context, ownerID int64, group stri
 			return err
 		}
 		for _, pf := range pfs {
+			if pf.CompositeKey != group {
+				continue
+			}
 			if err := packages_service.DeletePackageFile(ctx, pf); err != nil {
 				return err
 			}
@@ -241,15 +218,22 @@ func BuildSpecificRepositoryFiles(ctx context.Context, ownerID int64, group stri
 		return err
 	}
 
+	data := []*repoData{primary, filelists, other}
+
+	updates := collectUpdateInfoUpdates(pfs, cache)
+	if len(updates) > 0 {
+		updateInfo, err := buildUpdateInfo(ctx, pv, updates, group)
+		if err != nil {
+			return err
+		}
+		data = append(data, updateInfo)
+	}
+
 	return buildRepomd(
 		ctx,
 		pv,
 		ownerID,
-		[]*repoData{
-			primary,
-			filelists,
-			other,
-		},
+		data,
 		group,
 	)
 }
@@ -361,16 +345,27 @@ func buildPrimary(ctx context.Context, pv *packages_model.PackageVersion, pfs []
 	}
 
 	type Format struct {
-		License   string             `xml:"rpm:license"`
-		Vendor    string             `xml:"rpm:vendor"`
-		Group     string             `xml:"rpm:group"`
-		Buildhost string             `xml:"rpm:buildhost"`
-		Sourcerpm string             `xml:"rpm:sourcerpm"`
-		Provides  EntryList          `xml:"rpm:provides"`
-		Requires  EntryList          `xml:"rpm:requires"`
-		Conflicts EntryList          `xml:"rpm:conflicts"`
-		Obsoletes EntryList          `xml:"rpm:obsoletes"`
-		Files     []*rpm_module.File `xml:"file"`
+		License     string             `xml:"rpm:license"`
+		Vendor      string             `xml:"rpm:vendor"`
+		Group       string             `xml:"rpm:group"`
+		Buildhost   string             `xml:"rpm:buildhost"`
+		Sourcerpm   string             `xml:"rpm:sourcerpm"`
+		Provides    EntryList          `xml:"rpm:provides"`
+		Requires    EntryList          `xml:"rpm:requires"`
+		Conflicts   EntryList          `xml:"rpm:conflicts"`
+		Obsoletes   EntryList          `xml:"rpm:obsoletes"`
+		Suggests    *EntryList         `xml:"rpm:suggests"`
+		Enhances    *EntryList         `xml:"rpm:enhances"`
+		Recommends  *EntryList         `xml:"rpm:recommends"`
+		Supplements *EntryList         `xml:"rpm:supplements"`
+		Files       []*rpm_module.File `xml:"file"`
+	}
+
+	optionalEntryList := func(entries []*rpm_module.Entry) *EntryList {
+		if len(entries) == 0 {
+			return nil
+		}
+		return &EntryList{Entries: entries}
 	}
 
 	type Package struct {
@@ -456,7 +451,11 @@ func buildPrimary(ctx context.Context, pv *packages_model.PackageVersion, pfs []
 				Obsoletes: EntryList{
 					Entries: pd.FileMetadata.Obsoletes,
 				},
-				Files: files,
+				Suggests:    optionalEntryList(pd.FileMetadata.Suggests),
+				Enhances:    optionalEntryList(pd.FileMetadata.Enhances),
+				Recommends:  optionalEntryList(pd.FileMetadata.Recommends),
+				Supplements: optionalEntryList(pd.FileMetadata.Supplements),
+				Files:       files,
 			},
 		})
 	}
@@ -560,6 +559,50 @@ func buildOther(ctx context.Context, pv *packages_model.PackageVersion, pfs []*p
 		Xmlns:        "http://linux.duke.edu/metadata/other",
 		PackageCount: len(pfs),
 		Packages:     packages,
+	}, group)
+}
+
+func collectUpdateInfoUpdates(pfs []*packages_model.PackageFile, c packageCache) (updates []*rpm_module.Update) {
+	seenVersions := make(map[int64]bool)
+	for _, pf := range pfs {
+		pd := c[pf]
+		if pd.Version != nil && !seenVersions[pd.Version.ID] && pd.VersionMetadata.Updates != nil {
+			updates = append(updates, pd.VersionMetadata.Updates...)
+			seenVersions[pd.Version.ID] = true
+		}
+	}
+	return updates
+}
+
+// buildUpdateInfo builds the updateinfo.xml file
+func buildUpdateInfo(ctx context.Context, pv *packages_model.PackageVersion, updates []*rpm_module.Update, group string) (*repoData, error) {
+	// Group updates by ID to merge package lists
+	updateMap := make(map[string]*rpm_module.UpdateMerger)
+	var mergedUpdates []*rpm_module.Update
+
+	for _, u := range updates {
+		if existing, ok := updateMap[u.ID]; ok {
+			existing.MergePkgList(u.PkgList)
+		} else {
+			// This is the last use of the cache, so the update and its collections need no copies.
+			updateMap[u.ID] = &rpm_module.UpdateMerger{Update: u}
+			mergedUpdates = append(mergedUpdates, u)
+		}
+	}
+
+	slices.SortFunc(mergedUpdates, func(a, b *rpm_module.Update) int {
+		return strings.Compare(a.ID, b.ID)
+	})
+
+	type updateInfo struct {
+		XMLName xml.Name             `xml:"updates"`
+		Xmlns   string               `xml:"xmlns,attr"`
+		Updates []*rpm_module.Update `xml:"update"`
+	}
+
+	return addDataAsFileToRepo(ctx, pv, "updateinfo", &updateInfo{
+		Xmlns:   "http://linux.duke.edu/metadata/updateinfo",
+		Updates: mergedUpdates,
 	}, group)
 }
 

@@ -6,6 +6,7 @@ package markup
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -14,12 +15,15 @@ import (
 	"strings"
 	"time"
 
-	"code.gitea.io/gitea/modules/htmlutil"
-	"code.gitea.io/gitea/modules/markup/internal"
-	"code.gitea.io/gitea/modules/public"
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/modules/typesniffer"
-	"code.gitea.io/gitea/modules/util"
+	"gitea.dev/modules/htmlutil"
+	"gitea.dev/modules/markup/common"
+	"gitea.dev/modules/markup/internal"
+	"gitea.dev/modules/panicx"
+	"gitea.dev/modules/public"
+	"gitea.dev/modules/reqctx"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/typesniffer"
+	"gitea.dev/modules/util"
 
 	"golang.org/x/sync/errgroup"
 )
@@ -32,14 +36,26 @@ const (
 	RenderMetaAsTable   RenderMetaMode = "table"
 )
 
+var ErrRenderedContentTooLarge = internal.ErrRenderedContentTooLarge
+
 var RenderBehaviorForTesting struct {
 	// Gitea will emit some additional attributes for various purposes, these attributes don't affect rendering.
 	// But there are too many hard-coded test cases, to avoid changing all of them again and again, we can disable emitting these internal attributes.
 	DisableAdditionalAttributes bool
 }
 
+type WebThemeInterface interface {
+	PublicAssetURI() string
+}
+
+type StandalonePageOptions struct {
+	CurrentWebTheme   WebThemeInterface
+	RenderQueryString string
+}
+
 type RenderOptions struct {
 	UseAbsoluteLink bool
+	FeedExcerpt     bool
 
 	// relative path from tree root of the branch
 	RelativePath string
@@ -55,7 +71,7 @@ type RenderOptions struct {
 	Metas map[string]string
 
 	// used by external render. the router "/org/repo/render/..." will output the rendered content in a standalone page
-	InStandalonePage bool
+	StandalonePageOptions *StandalonePageOptions
 
 	// EnableHeadingIDGeneration controls whether to auto-generate IDs for HTML headings without id attribute.
 	// This should be enabled for repository files and wiki pages, but disabled for comments to avoid duplicate IDs.
@@ -82,12 +98,27 @@ type RenderContext struct {
 	// the context might be used by the "render" function, but it might also be used by "postProcess" function
 	usedByRender bool
 
+	postProcessSize  int64
 	TocShowInSection TocShowInSectionType
 	TocHeadingItems  []*TocHeadingItem
 
 	RenderHelper   RenderHelper
 	RenderOptions  RenderOptions
 	RenderInternal internal.RenderInternal
+
+	mentionLookups map[string]bool
+}
+
+// RequestLookupCache shares results across renders of one request and falls back to a local map outside requests.
+func RequestLookupCache[K comparable](ctx context.Context, key any) map[K]bool {
+	if cache, ok := ctx.Value(key).(map[K]bool); ok {
+		return cache
+	}
+	cache := make(map[K]bool)
+	if store := reqctx.GetRequestDataStore(ctx); store != nil {
+		store.SetContextValue(key, cache)
+	}
+	return cache
 }
 
 func (ctx *RenderContext) Deadline() (deadline time.Time, ok bool) {
@@ -127,8 +158,8 @@ func (ctx *RenderContext) WithMetas(metas map[string]string) *RenderContext {
 	return ctx
 }
 
-func (ctx *RenderContext) WithInStandalonePage(v bool) *RenderContext {
-	ctx.RenderOptions.InStandalonePage = v
+func (ctx *RenderContext) WithStandalonePage(opts StandalonePageOptions) *RenderContext {
+	ctx.RenderOptions.StandalonePageOptions = &opts
 	return ctx
 }
 
@@ -188,33 +219,28 @@ func Render(rctx *RenderContext, origInput io.Reader, output io.Writer) error {
 	return RenderWithRenderer(rctx, renderer, input, output)
 }
 
-// RenderString renders Markup string to HTML with all specific handling stuff and return string
-func RenderString(ctx *RenderContext, content string) (string, error) {
-	var buf strings.Builder
-	if err := Render(ctx, strings.NewReader(content), &buf); err != nil {
-		return "", err
+func RenderIFrame(ctx *RenderContext, opts *ExternalRendererOptions, output io.Writer) error {
+	ownerName, repoName := ctx.RenderOptions.Metas["user"], ctx.RenderOptions.Metas["repo"]
+	refSubURL := ctx.RenderOptions.Metas["RefTypeNameSubURL"]
+	if ownerName == "" || repoName == "" || refSubURL == "" {
+		setting.PanicInDevOrTesting("RenderIFrame requires user, repo and RefTypeNameSubURL metas")
+		return errors.New("RenderIFrame requires user, repo and RefTypeNameSubURL metas")
 	}
-	return buf.String(), nil
-}
-
-func renderIFrame(ctx *RenderContext, sandbox string, output io.Writer) error {
 	src := fmt.Sprintf("%s/%s/%s/render/%s/%s", setting.AppSubURL,
-		url.PathEscape(ctx.RenderOptions.Metas["user"]),
-		url.PathEscape(ctx.RenderOptions.Metas["repo"]),
-		util.PathEscapeSegments(ctx.RenderOptions.Metas["RefTypeNameSubURL"]),
+		url.PathEscape(ownerName),
+		url.PathEscape(repoName),
+		ctx.RenderOptions.Metas["RefTypeNameSubURL"],
 		util.PathEscapeSegments(ctx.RenderOptions.RelativePath),
 	)
 
-	var sandboxAttrValue template.HTML
-	if sandbox != "" {
-		sandboxAttrValue = htmlutil.HTMLFormat(`sandbox="%s"`, sandbox)
-	}
-	iframe := htmlutil.HTMLFormat(`<iframe data-src="%s" class="external-render-iframe" %s></iframe>`, src, sandboxAttrValue)
-	_, err := io.WriteString(output, string(iframe))
+	// The render response should always have correct "sandbox" limits (no same-origin),
+	// otherwise the "render link" direct access can still cause XSS without iframe.
+	// So here we do not need to set sandbox attribute on the iframe.
+	_, err := htmlutil.HTMLPrintf(output, `<iframe data-src="%s" data-global-init="initExternalRenderIframe" class="external-render-iframe"></iframe>`, src)
 	return err
 }
 
-func pipes() (io.ReadCloser, io.WriteCloser, func()) {
+func pipes() (*io.PipeReader, *io.PipeWriter, func()) {
 	pr, pw := io.Pipe()
 	return pr, pw, func() {
 		_ = pr.Close()
@@ -222,7 +248,7 @@ func pipes() (io.ReadCloser, io.WriteCloser, func()) {
 	}
 }
 
-func getExternalRendererOptions(renderer Renderer) (ret ExternalRendererOptions, _ bool) {
+func GetExternalRendererOptions(renderer Renderer) (ret ExternalRendererOptions, _ bool) {
 	if externalRender, ok := renderer.(ExternalRenderer); ok {
 		return externalRender.GetExternalRendererOptions(), true
 	}
@@ -231,17 +257,23 @@ func getExternalRendererOptions(renderer Renderer) (ret ExternalRendererOptions,
 
 func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, output io.Writer) error {
 	var extraHeadHTML template.HTML
-	if extOpts, ok := getExternalRendererOptions(renderer); ok && extOpts.DisplayInIframe {
-		if !ctx.RenderOptions.InStandalonePage {
+	if extOpts, ok := GetExternalRendererOptions(renderer); ok && extOpts.DisplayInIframe {
+		if ctx.RenderOptions.StandalonePageOptions == nil {
 			// for an external "DisplayInIFrame" render, it could only output its content in a standalone page
 			// otherwise, a <iframe> should be outputted to embed the external rendered page
-			return renderIFrame(ctx, extOpts.ContentSandbox, output)
+			return RenderIFrame(ctx, &extOpts, output)
 		}
 		// else: this is a standalone page, fallthrough to the real rendering, and add extra JS/CSS
-		extraStyleHref := public.AssetURI("css/external-render-iframe.css")
-		extraScriptSrc := public.AssetURI("js/external-render-iframe.js")
+		extraScriptSrc := public.AssetURI("web_src/js/external-render-helper.ts")
+		extraLinkHref := ctx.RenderOptions.StandalonePageOptions.CurrentWebTheme.PublicAssetURI()
 		// "<script>" must go before "<link>", to make Golang's http.DetectContentType() can still recognize the content as "text/html"
-		extraHeadHTML = htmlutil.HTMLFormat(`<script type="module" src="%s"></script><link rel="stylesheet" href="%s">`, extraScriptSrc, extraStyleHref)
+		// DO NOT use "type=module", the script must run as early as possible, to set up the environment in the iframe
+		extraHeadHTML = htmlutil.HTMLFormat(
+			`<script nonce crossorigin src="%s" id="gitea-external-render-helper" data-render-query-string="%s"></script>`+
+				`<link rel="stylesheet" href="%s">`,
+			extraScriptSrc, ctx.RenderOptions.StandalonePageOptions.RenderQueryString,
+			extraLinkHref,
+		)
 	}
 
 	ctx.usedByRender = true
@@ -250,7 +282,6 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 	}
 
 	finalProcessor := ctx.RenderInternal.Init(output, extraHeadHTML)
-	defer finalProcessor.Close()
 
 	// input -> (pw1=pr1) -> renderer -> (pw2=pr2) -> SanitizeReader -> finalProcessor -> output
 	// no sanitizer: input -> (pw1=pr1) -> renderer -> pw2(finalProcessor) -> output
@@ -261,40 +292,47 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 	var pw2 io.WriteCloser = util.NopCloser{Writer: finalProcessor}
 
 	if r, ok := renderer.(ExternalRenderer); !ok || !r.GetExternalRendererOptions().SanitizerDisabled {
-		var pr2 io.ReadCloser
+		var pr2 *io.PipeReader
 		var close2 func()
 		pr2, pw2, close2 = pipes()
 		defer close2()
 		eg.Go(func() error {
-			defer pr2.Close()
-			return SanitizeReader(pr2, renderer.Name(), finalProcessor)
+			err := SanitizeReader(pr2, renderer.Name(), finalProcessor)
+			_ = pr2.CloseWithError(err) // the writing side must fail with this error, not with a closed pipe
+			return err
 		})
 	}
 
 	eg.Go(func() (err error) {
+		defer func() {
+			recovered := panicx.GuardRecovered(recover(), "RenderWithRenderer: panic in post-processing")
+			if recovered != nil {
+				err = recovered
+			}
+			_, _ = pr1.Close(), pw2.Close()
+		}()
 		if RendererNeedPostProcess(renderer) {
-			err = PostProcessDefault(ctx, pr1, pw2)
-		} else {
-			_, err = io.Copy(pw2, pr1)
+			return PostProcessDefault(ctx, pr1, pw2)
 		}
-		_, _ = pr1.Close(), pw2.Close()
+		_, err = io.Copy(pw2, pr1)
 		return err
 	})
 
-	if err := renderer.Render(ctx, input, pw1); err != nil {
-		return err
+	renderErr := renderer.Render(ctx, input, pw1)
+	_ = pw1.CloseWithError(renderErr)
+	if err := eg.Wait(); err != nil {
+		return err // it is the cause when the renderer only failed to write to the closed pipe
 	}
-	_ = pw1.Close()
-
-	return eg.Wait()
+	if renderErr != nil {
+		return renderErr
+	}
+	return finalProcessor.Close() // nothing is written to the output on error
 }
 
 // Init initializes the render global variables
 func Init(renderHelpFuncs *RenderHelperFuncs) {
 	DefaultRenderHelperFuncs = renderHelpFuncs
-	if len(setting.Markdown.CustomURLSchemes) > 0 {
-		CustomLinkURLSchemes(setting.Markdown.CustomURLSchemes)
-	}
+	common.InitLinkURLSchemes(setting.Markdown.CustomURLSchemes)
 
 	// since setting maybe changed extensions, this will reload all renderer extensions mapping
 	fileNameRenderers = make(map[string]Renderer)

@@ -5,13 +5,34 @@ package markup
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
-	"code.gitea.io/gitea/modules/references"
-	"code.gitea.io/gitea/modules/util"
+	"gitea.dev/modules/references"
+	"gitea.dev/modules/util"
 
 	"golang.org/x/net/html"
 )
+
+var maxMentionLookups = 500 // Allow 100 comments to mention five new users each.
+
+type mentionLookupsKey struct{}
+
+func isUsernameMentionable(ctx *RenderContext, username string) bool {
+	if DefaultRenderHelperFuncs == nil {
+		return false
+	}
+	if ctx.mentionLookups == nil {
+		ctx.mentionLookups = RequestLookupCache[string](ctx, mentionLookupsKey{})
+	}
+	lowerName := strings.ToLower(username)
+	mentionable, ok := ctx.mentionLookups[lowerName]
+	if !ok && len(ctx.mentionLookups) < maxMentionLookups {
+		mentionable = DefaultRenderHelperFuncs.IsUsernameMentionable(ctx, username)
+		ctx.mentionLookups[lowerName] = mentionable
+	}
+	return mentionable
+}
 
 func mentionProcessor(ctx *RenderContext, node *html.Node) {
 	start := 0
@@ -26,12 +47,13 @@ func mentionProcessor(ctx *RenderContext, node *html.Node) {
 		loc.Start += start
 		loc.End += start
 		mention := node.Data[loc.Start:loc.End]
-		teams, ok := ctx.RenderOptions.Metas["teams"]
+		orgLowerTeams, checkOrgTeams := ctx.RenderOptions.Metas["teams"] // in format ",team1,team2,...,team-n,", always lowercase
 
-		if ok && strings.Contains(mention, "/") {
-			mentionOrgAndTeam := strings.Split(mention, "/")
-			if mentionOrgAndTeam[0][1:] == ctx.RenderOptions.Metas["org"] && strings.Contains(teams, ","+strings.ToLower(mentionOrgAndTeam[1])+",") {
-				link := fmt.Sprintf("/:root/org/%s/teams/%s", ctx.RenderOptions.Metas["org"], mentionOrgAndTeam[1])
+		if checkOrgTeams && strings.Contains(mention, "/") {
+			mentionOrg, teamName, _ := strings.Cut(mention, "/")
+			orgName := mentionOrg[1:] // remove the '@' prefix
+			if strings.EqualFold(orgName, ctx.RenderOptions.Metas["org"]) && strings.Contains(orgLowerTeams, ","+strings.ToLower(teamName)+",") {
+				link := fmt.Sprintf("/:root/org/%s/teams/%s", url.PathEscape(orgName), url.PathEscape(teamName))
 				replaceContent(node, loc.Start, loc.End, createLink(ctx, link, mention, "" /*mention*/))
 				node = node.NextSibling.NextSibling
 				start = 0
@@ -42,9 +64,10 @@ func mentionProcessor(ctx *RenderContext, node *html.Node) {
 		}
 		mentionedUsername := mention[1:]
 
-		if DefaultRenderHelperFuncs != nil && DefaultRenderHelperFuncs.IsUsernameMentionable(ctx, mentionedUsername) {
-			link := "/:root/" + mentionedUsername
-			replaceContent(node, loc.Start, loc.End, createLink(ctx, link, mention, "" /*mention*/))
+		if isUsernameMentionable(ctx, mentionedUsername) {
+			link := "/:root/" + url.PathEscape(mentionedUsername)
+			isCurrentUser := DefaultRenderHelperFuncs.IsCurrentUsername != nil && DefaultRenderHelperFuncs.IsCurrentUsername(ctx, mentionedUsername)
+			replaceContent(node, loc.Start, loc.End, createLink(ctx, link, mention, "user-mention"+util.Iif(isCurrentUser, " current-user", "")))
 			node = node.NextSibling.NextSibling
 			start = 0
 		} else {

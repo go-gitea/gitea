@@ -6,10 +6,11 @@ package integration
 import (
 	"net/http"
 	"slices"
+	"strconv"
 	"testing"
 
-	unit_model "code.gitea.io/gitea/models/unit"
-	"code.gitea.io/gitea/tests"
+	unit_model "gitea.dev/models/unit"
+	"gitea.dev/tests"
 )
 
 func TestOrgProjectAccess(t *testing.T) {
@@ -33,11 +34,11 @@ func TestOrgProjectAccess(t *testing.T) {
 
 	// change the org's visibility to private
 	session := loginUser(t, "user2")
-	req = NewRequestWithValues(t, "POST", "/org/org3/settings", map[string]string{
-		"name":       "org3",
-		"visibility": "2",
+	req = NewRequestWithValues(t, "POST", "/org/org3/settings/visibility", map[string]string{
+		"visibility": "private",
 	})
-	session.MakeRequest(t, req, http.StatusSeeOther)
+	session.MakeRequest(t, req, http.StatusOK)
+	MakeRequest(t, NewRequest(t, "GET", "/org3/-/projects"), http.StatusNotFound)
 
 	// user4 can still access the org's project because its team(team1) has the permission
 	session = loginUser(t, "user4")
@@ -50,9 +51,9 @@ func TestOrgProjectAccess(t *testing.T) {
 		"team_name":   "team1",
 		"repo_access": "specific",
 		"permission":  "read",
-		"unit_8":      "0",
+		"unit_" + strconv.Itoa(unit_model.TypeProjects.Value()): "0",
 	})
-	session.MakeRequest(t, req, http.StatusSeeOther)
+	session.MakeRequest(t, req, http.StatusOK)
 
 	// user4 can no longer access the org's project
 	session = loginUser(t, "user4")

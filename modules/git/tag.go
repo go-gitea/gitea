@@ -5,20 +5,25 @@ package git
 
 import (
 	"bytes"
+	"context"
 	"sort"
+	"time"
 
-	"code.gitea.io/gitea/modules/util"
+	"gitea.dev/modules/util"
 )
 
 // Tag represents a Git tag.
 type Tag struct {
+	CommitMessage
+
 	Name      string
 	ID        ObjectID
 	Object    ObjectID // The id of this commit object
 	Type      string
 	Tagger    *Signature
-	Message   string
 	Signature *CommitSignature
+
+	CommitDate time.Time // committer date of Object, only GetTagInfos resolves it
 }
 
 func parsePayloadSignature(data []byte, messageStart int) (payload, msg, sign string) {
@@ -49,6 +54,20 @@ func parsePayloadSignature(data []byte, messageStart int) (payload, msg, sign st
 		return string(data[:msgEnd]), string(data[messageStart:msgEnd]), string(data[signStart:signEnd])
 	}
 	return string(data), string(data[messageStart:]), ""
+}
+
+// cutTruncatedSignature cuts a tag message at the start of its last signature.
+// It is for a message whose end was not read: parsePayloadSignature keeps a signature that has no end line.
+func cutTruncatedSignature(msg []byte) []byte {
+	msgEnd, pos := len(msg), 0
+	for line := range bytes.Lines(msg) {
+		signLine := bytes.TrimSuffix(line, []byte("\n"))
+		if bytes.HasPrefix(signLine, []byte("-----BEGIN ")) && bytes.HasSuffix(signLine, []byte(" SIGNATURE-----")) {
+			msgEnd = max(0, pos-1)
+		}
+		pos += len(line)
+	}
+	return msg[:msgEnd]
 }
 
 // Parse commit information from the (uncompressed) raw
@@ -87,7 +106,7 @@ func parseTagData(objectFormat ObjectFormat, data []byte) (*Tag, error) {
 		pos += eol + 1
 	}
 	payload, msg, sign := parsePayloadSignature(data, pos)
-	tag.Message = msg
+	tag.MessageRaw = msg
 	if len(sign) > 0 {
 		tag.Signature = &CommitSignature{Signature: sign, Payload: payload}
 	}
@@ -112,4 +131,9 @@ func (ts tagSorter) Swap(i, j int) {
 func sortTagsByTime(tags []*Tag) {
 	sorter := tagSorter(tags)
 	sort.Sort(sorter)
+}
+
+// IsTagExist returns true if given tag exists in the repository.
+func IsTagExist(ctx context.Context, repo RepositoryFacade, name string) bool {
+	return IsReferenceExist(ctx, repo, TagPrefix+name)
 }

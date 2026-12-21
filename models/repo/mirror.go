@@ -6,12 +6,16 @@ package repo
 
 import (
 	"context"
+	"net/url"
 	"time"
 
-	"code.gitea.io/gitea/models/db"
-	"code.gitea.io/gitea/modules/log"
-	"code.gitea.io/gitea/modules/timeutil"
-	"code.gitea.io/gitea/modules/util"
+	"gitea.dev/models/db"
+	giturl "gitea.dev/modules/git/url"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
+
+	"xorm.io/builder"
 )
 
 // ErrMirrorNotExist mirror does not exist error
@@ -27,11 +31,18 @@ type Mirror struct {
 
 	UpdatedUnix    timeutil.TimeStamp `xorm:"INDEX"`
 	NextUpdateUnix timeutil.TimeStamp `xorm:"INDEX"`
+	LastSyncUnix   timeutil.TimeStamp `xorm:"INDEX"`
 
 	LFS         bool   `xorm:"lfs_enabled NOT NULL DEFAULT false"`
 	LFSEndpoint string `xorm:"lfs_endpoint TEXT"`
 
 	RemoteAddress string `xorm:"VARCHAR(2048)"`
+
+	UseOwnerSSHKey bool `xorm:"NOT NULL DEFAULT false"`
+}
+
+func (m *Mirror) IsSSHRemoteAddress() bool {
+	return giturl.IsSSH(m.RemoteAddress)
 }
 
 func init() {
@@ -64,6 +75,16 @@ func (m *Mirror) GetRemoteName() string {
 	return "origin"
 }
 
+// SanitizedLFSEndpoint returns the LFS endpoint without its login
+func (m *Mirror) SanitizedLFSEndpoint() string {
+	u, err := url.Parse(m.LFSEndpoint)
+	if err != nil || u.User == nil {
+		return m.LFSEndpoint // no login, or a local path or scp-like address that is no URL
+	}
+	u.User = nil
+	return u.String()
+}
+
 // ScheduleNextUpdate calculates and sets next update time.
 func (m *Mirror) ScheduleNextUpdate() {
 	if m.Interval != 0 {
@@ -75,8 +96,7 @@ func (m *Mirror) ScheduleNextUpdate() {
 
 // GetMirrorByRepoID returns mirror information of a repository.
 func GetMirrorByRepoID(ctx context.Context, repoID int64) (*Mirror, error) {
-	m := &Mirror{RepoID: repoID}
-	has, err := db.GetEngine(ctx).Get(m)
+	m, has, err := db.Get[Mirror](ctx, builder.Eq{"repo_id": repoID})
 	if err != nil {
 		return nil, err
 	} else if !has {
@@ -87,7 +107,7 @@ func GetMirrorByRepoID(ctx context.Context, repoID int64) (*Mirror, error) {
 
 // UpdateMirror updates the mirror
 func UpdateMirror(ctx context.Context, m *Mirror) error {
-	_, err := db.GetEngine(ctx).ID(m.ID).AllCols().Update(m)
+	_, err := db.GetEngine(ctx).ID(m.ID).AllCols().Omit("use_owner_ssh_key").Update(m) // a stale struct must not undo a transfer's unbind
 	return err
 }
 
@@ -98,9 +118,27 @@ func TouchMirror(ctx context.Context, m *Mirror) error {
 	return err
 }
 
-// DeleteMirrorByRepoID deletes a mirror by repoID
-func DeleteMirrorByRepoID(ctx context.Context, repoID int64) error {
-	_, err := db.GetEngine(ctx).Delete(&Mirror{RepoID: repoID})
+func UpdateMirrorSyncStatus(ctx context.Context, m *Mirror) error {
+	_, err := db.GetEngine(ctx).ID(m.ID).Cols("updated_unix", "next_update_unix", "last_sync_unix").Update(m)
+	return err
+}
+
+func UpdateMirrorUseOwnerSSHKey(ctx context.Context, m *Mirror) error {
+	_, err := db.GetEngine(ctx).ID(m.ID).Cols("use_owner_ssh_key").Update(m)
+	return err
+}
+
+func UnbindOwnerSSHKey(ctx context.Context, repoID int64) error {
+	if _, err := db.GetEngine(ctx).Where("repo_id=?", repoID).Cols("use_owner_ssh_key").Update(&Mirror{}); err != nil {
+		return err
+	}
+	_, err := db.GetEngine(ctx).Where("repo_id=?", repoID).Cols("use_owner_ssh_key").Update(&PushMirror{})
+	return err
+}
+
+// DeleteRepoPullMirror deletes the repo's mirror (pull mirror)
+func DeleteRepoPullMirror(ctx context.Context, repoID int64) error {
+	_, err := db.GetEngine(ctx).Where("repo_id=?", repoID).Delete(&Mirror{})
 	return err
 }
 

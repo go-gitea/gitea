@@ -5,20 +5,18 @@ package doctor
 
 import (
 	"context"
-	"errors"
 	"io/fs"
 	"strings"
 
-	"code.gitea.io/gitea/models/git"
-	"code.gitea.io/gitea/models/packages"
-	"code.gitea.io/gitea/models/repo"
-	"code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/base"
-	"code.gitea.io/gitea/modules/log"
-	packages_module "code.gitea.io/gitea/modules/packages"
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/modules/storage"
-	"code.gitea.io/gitea/modules/util"
+	"gitea.dev/models/git"
+	"gitea.dev/models/packages"
+	"gitea.dev/models/repo"
+	"gitea.dev/models/user"
+	"gitea.dev/modules/log"
+	packages_module "gitea.dev/modules/packages"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/storage"
+	"gitea.dev/modules/util"
 )
 
 type commonStorageCheckOptions struct {
@@ -71,22 +69,21 @@ func commonCheckStorage(logger log.Logger, autofix bool, opts *commonStorageChec
 			}
 			logger.Info("Deleted %d/%d orphaned %s(s)", deletedNum, orphanedCount, opts.name)
 		} else {
-			logger.Warn("Found %d/%d (%s/%s) orphaned %s(s)", orphanedCount, totalCount, base.FileSize(orphanedSize), base.FileSize(totalSize), opts.name)
+			logger.Warn("Found %d/%d (%s/%s) orphaned %s(s)", orphanedCount, totalCount, util.FormatByteSize(orphanedSize), util.FormatByteSize(totalSize), opts.name)
 		}
 	} else {
-		logger.Info("Found %d (%s) %s(s)", totalCount, base.FileSize(totalSize), opts.name)
+		logger.Info("Found %d (%s) %s(s)", totalCount, util.FormatByteSize(totalSize), opts.name)
 	}
 	return nil
 }
 
 type checkStorageOptions struct {
-	All          bool
-	Attachments  bool
-	LFS          bool
-	Avatars      bool
-	RepoAvatars  bool
-	RepoArchives bool
-	Packages     bool
+	All         bool
+	Attachments bool
+	LFS         bool
+	Avatars     bool
+	RepoAvatars bool
+	Packages    bool
 }
 
 // checkStorage will return a doctor check function to check the requested storage types for "orphaned" stored object/files and optionally delete them
@@ -120,6 +117,7 @@ func checkStorage(opts *checkStorageOptions) func(ctx context.Context, logger lo
 				&commonStorageCheckOptions{
 					storer: storage.LFS,
 					isOrphaned: func(path string, obj storage.Object, stat fs.FileInfo) (bool, error) {
+						// HINT: LFS-INTERNAL-PATH-PATTERN
 						// The oid of an LFS stored object is the name but with all the path.Separators removed
 						oid := strings.ReplaceAll(strings.ReplaceAll(path, "\\", ""), "/", "")
 						exists, err := git.ExistsLFSObject(ctx, oid)
@@ -154,24 +152,6 @@ func checkStorage(opts *checkStorageOptions) func(ctx context.Context, logger lo
 						return !exists, err
 					},
 					name: "repo avatar",
-				}); err != nil {
-				return err
-			}
-		}
-
-		if opts.RepoArchives || opts.All {
-			if err := commonCheckStorage(logger, autofix,
-				&commonStorageCheckOptions{
-					storer: storage.RepoArchives,
-					isOrphaned: func(path string, obj storage.Object, stat fs.FileInfo) (bool, error) {
-						exists, err := repo.ExistsRepoArchiverWithStoragePath(ctx, path)
-						if err == nil || errors.Is(err, util.ErrInvalidArgument) {
-							// invalid arguments mean that the object is not a valid repo archiver and it should be removed
-							return !exists, nil
-						}
-						return !exists, err
-					},
-					name: "repo archive",
 				}); err != nil {
 				return err
 			}
@@ -243,16 +223,6 @@ func init() {
 		Name:                       "storage-avatars",
 		IsDefault:                  false,
 		Run:                        checkStorage(&checkStorageOptions{Avatars: true, RepoAvatars: true}),
-		AbortIfFailed:              false,
-		SkipDatabaseInitialization: false,
-		Priority:                   1,
-	})
-
-	Register(&Check{
-		Title:                      "Check if there are orphaned archives in storage",
-		Name:                       "storage-archives",
-		IsDefault:                  false,
-		Run:                        checkStorage(&checkStorageOptions{RepoArchives: true}),
 		AbortIfFailed:              false,
 		SkipDatabaseInitialization: false,
 		Priority:                   1,

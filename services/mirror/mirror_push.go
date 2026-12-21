@@ -9,44 +9,93 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"sync"
 	"time"
 
-	"code.gitea.io/gitea/models/db"
-	repo_model "code.gitea.io/gitea/models/repo"
-	"code.gitea.io/gitea/modules/git"
-	"code.gitea.io/gitea/modules/gitrepo"
-	"code.gitea.io/gitea/modules/lfs"
-	"code.gitea.io/gitea/modules/log"
-	"code.gitea.io/gitea/modules/process"
-	"code.gitea.io/gitea/modules/proxy"
-	"code.gitea.io/gitea/modules/repository"
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/modules/timeutil"
-	"code.gitea.io/gitea/modules/util"
-	"code.gitea.io/gitea/services/migrations"
-	repo_service "code.gitea.io/gitea/services/repository"
+	audit_model "gitea.dev/models/audit"
+	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
+	pull_model "gitea.dev/models/pull"
+	repo_model "gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitrepo"
+	"gitea.dev/modules/lfs"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/process"
+	"gitea.dev/modules/repository"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
+	"gitea.dev/services/migrations"
+	repo_service "gitea.dev/services/repository"
 )
 
-var stripExitStatus = regexp.MustCompile(`exit status \d+ - `)
+var stripExitStatus = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`exit status \d+ - `)
+})
 
-// AddPushMirrorRemote registers the push mirror remote.
-func AddPushMirrorRemote(ctx context.Context, m *repo_model.PushMirror, addr string) error {
-	addRemoteAndConfig := func(storageRepo gitrepo.Repository, addr string) error {
-		if err := gitrepo.GitRemoteAdd(ctx, storageRepo, m.RemoteName, addr, gitrepo.RemoteOptionMirrorPush); err != nil {
+func CreatePushMirror(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, addr string, interval time.Duration, syncOnCommit bool) (*repo_model.PushMirror, error) {
+	remoteAddress, err := util.SanitizeURL(addr)
+	if err != nil {
+		return nil, err
+	}
+	if err := repo.LoadOwner(ctx); err != nil {
+		return nil, err
+	}
+	useOwnerSSHKey, err := repo_service.UseOwnerSSHKey(ctx, doer, repo.Owner, addr)
+	if err != nil {
+		return nil, err
+	}
+	m := &repo_model.PushMirror{
+		RepoID:         repo.ID,
+		Repo:           repo,
+		RemoteName:     "remote_mirror_" + util.CryptoRandomString(10),
+		Interval:       interval,
+		SyncOnCommit:   syncOnCommit,
+		RemoteAddress:  remoteAddress,
+		UseOwnerSSHKey: useOwnerSSHKey,
+	}
+	if err := db.Insert(ctx, m); err != nil {
+		return nil, err
+	}
+	if err := addPushMirrorRemote(ctx, m, addr); err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit_model.RepositoryMirrorPushAdd, repo, "mirror_id", m.ID, "remote_address", m.RemoteAddress)
+	return m, nil
+}
+
+func addPushMirrorRemote(ctx context.Context, m *repo_model.PushMirror, addr string) (retErr error) {
+	defer func() {
+		if retErr != nil {
+			if err := repo_model.DeleteRepoPushMirrorByID(ctx, m.RepoID, m.ID); err != nil {
+				log.Error("DeletePushMirrorByID %v", err)
+			}
+		}
+	}()
+	addRemoteAndConfig := func(storageRepo git.RepositoryFacade, addr string) error {
+		if err := git.ManagedRemoteAdd(ctx, storageRepo, m.RemoteName, addr, git.RemoteOptionMirrorPush); err != nil {
 			return err
 		}
-		if err := gitrepo.GitConfigAdd(ctx, storageRepo, "remote."+m.RemoteName+".push", "+refs/heads/*:refs/heads/*"); err != nil {
+		if err := git.ManagedConfigAdd(ctx, storageRepo, "remote."+m.RemoteName+".push", "+refs/heads/*:refs/heads/*"); err != nil {
 			return err
 		}
-		return gitrepo.GitConfigAdd(ctx, storageRepo, "remote."+m.RemoteName+".push", "+refs/tags/*:refs/tags/*")
+		return git.ManagedConfigAdd(ctx, storageRepo, "remote."+m.RemoteName+".push", "+refs/tags/*:refs/tags/*")
 	}
 
-	if err := addRemoteAndConfig(m.Repo, addr); err != nil {
+	if err := addRemoteAndConfig(m.Repo.CodeStorageRepo(), addr); err != nil {
 		return err
 	}
 
 	if repo_service.HasWiki(ctx, m.Repo) {
-		wikiRemoteURL := repository.WikiRemoteURL(ctx, addr)
+		envs, cleanup, err := repo_service.ManagedSSHEnv(ctx, m.Repo, m.UseOwnerSSHKey, addr)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		wikiRemoteURL := repository.WikiRemoteURL(ctx, addr, envs)
 		if len(wikiRemoteURL) > 0 {
 			if err := addRemoteAndConfig(m.Repo.WikiStorageRepo(), wikiRemoteURL); err != nil {
 				return err
@@ -60,17 +109,36 @@ func AddPushMirrorRemote(ctx context.Context, m *repo_model.PushMirror, addr str
 // RemovePushMirrorRemote removes the push mirror remote.
 func RemovePushMirrorRemote(ctx context.Context, m *repo_model.PushMirror) error {
 	_ = m.GetRepository(ctx)
-	if err := gitrepo.GitRemoteRemove(ctx, m.Repo, m.RemoteName); err != nil {
+	if err := git.ManagedRemoteRemove(ctx, m.Repo, m.RemoteName); err != nil && !git.IsRemoteNotExistError(err) {
 		return err
 	}
 
 	if repo_service.HasWiki(ctx, m.Repo) {
-		if err := gitrepo.GitRemoteRemove(ctx, m.Repo.WikiStorageRepo(), m.RemoteName); err != nil {
+		if err := git.ManagedRemoteRemove(ctx, m.Repo.WikiStorageRepo(), m.RemoteName); err != nil {
 			// The wiki remote may not exist
 			log.Warn("Wiki Remote[%d] could not be removed: %v", m.ID, err)
 		}
 	}
 
+	return nil
+}
+
+// DeleteRepoPushMirrorByID removes the push mirror's git remotes, deletes the push mirror record
+// and records the audit event. The web UI and the API share it.
+func DeleteRepoPushMirrorByID(ctx context.Context, repoID, pushMirrorID int64) error {
+	pushMirror, err := repo_model.GetPushMirrorByRepoID(ctx, repoID, pushMirrorID)
+	if err != nil {
+		return err
+	}
+	if err := RemovePushMirrorRemote(ctx, pushMirror); err != nil {
+		return fmt.Errorf("RemovePushMirrorRemote: %w", err)
+	}
+
+	if err := repo_model.DeleteRepoPushMirrorByID(ctx, pushMirror.RepoID, pushMirror.ID); err != nil {
+		return fmt.Errorf("DeletePushMirrors: %w", err)
+	}
+
+	audit.Record(ctx, audit_model.RepositoryMirrorPushRemove, pushMirror.GetRepository(ctx), "mirror_id", pushMirror.ID, "remote_address", pushMirror.RemoteAddress)
 	return nil
 }
 
@@ -103,15 +171,15 @@ func SyncPushMirror(ctx context.Context, mirrorID int64) bool {
 	log.Trace("SyncPushMirror [mirror: %d][repo: %-v]: Running Sync", m.ID, m.Repo)
 	err = runPushSync(ctx, m)
 	if err != nil {
+		err = util.SanitizeErrorCredentialURLs(err)
 		log.Error("SyncPushMirror [mirror: %d][repo: %-v]: %v", m.ID, m.Repo, err)
-		m.LastError = stripExitStatus.ReplaceAllLiteralString(err.Error(), "")
+		m.LastError = stripExitStatus().ReplaceAllLiteralString(err.Error(), "")
 	}
 
 	m.LastUpdateUnix = timeutil.TimeStampNow()
 
-	if err := repo_model.UpdatePushMirror(ctx, m); err != nil {
-		log.Error("UpdatePushMirror [%d]: %v", m.ID, err)
-
+	if err := repo_model.UpdatePushMirrorSyncStatus(ctx, m); err != nil {
+		log.Error("UpdatePushMirrorSyncStatus [%d]: %v", m.ID, err)
 		return false
 	}
 
@@ -123,72 +191,77 @@ func SyncPushMirror(ctx context.Context, mirrorID int64) bool {
 func runPushSync(ctx context.Context, m *repo_model.PushMirror) error {
 	timeout := time.Duration(setting.Git.Timeout.Mirror) * time.Second
 
-	performPush := func(repo *repo_model.Repository, isWiki bool) error {
-		var storageRepo gitrepo.Repository = repo
-		if isWiki {
-			storageRepo = repo.WikiStorageRepo()
-		}
-		remoteURL, err := gitrepo.GitRemoteGetURL(ctx, storageRepo, m.RemoteName)
+	performPush := func(storageRepo gitrepo.RepositoryFacade, excludeRefs []string) error {
+		remoteURL, err := git.ParseRemoteAddressURL(ctx, storageRepo, m.RemoteName)
 		if err != nil {
-			log.Error("GetRemoteURL(%s) Error %v", storageRepo.RelativePath(), err)
-			return errors.New("Unexpected error")
+			return fmt.Errorf("ParseRemoteAddressURL failed: %w", err)
+		}
+		// re-validate every sync, the allow/block lists may have changed since the mirror was added
+		if err := migrations.IsMigrateURLAllowed(remoteURL.String()); err != nil {
+			return fmt.Errorf("remote address is not allowed: %w", err)
 		}
 
-		if setting.LFS.StartServer {
+		if setting.LFS.StartServer && remoteURL.Scheme != "ssh" { // an SSH remote's derived HTTPS LFS endpoint has no credentials to upload with
 			log.Trace("SyncMirrors [repo: %-v]: syncing LFS objects...", m.Repo)
 
-			gitRepo, err := gitrepo.OpenRepository(ctx, storageRepo)
+			gitRepo, err := git.OpenRepository(ctx, storageRepo)
 			if err != nil {
-				log.Error("OpenRepository: %v", err)
-				return errors.New("Unexpected error")
+				return fmt.Errorf("OpenRepository failed: %w", err)
 			}
 			defer gitRepo.Close()
 
-			endpoint := lfs.DetermineEndpoint(remoteURL.String(), "")
-			lfsClient := lfs.NewClient(endpoint, migrations.NewMigrationHTTPTransport())
-			if err := pushAllLFSObjects(ctx, gitRepo, lfsClient); err != nil {
-				return util.SanitizeErrorCredentialURLs(err)
+			lfsClient, err := lfs.NewClientFromEndpoint(remoteURL.String(), "", migrations.NewMigrationHTTPTransport())
+			if err != nil {
+				return fmt.Errorf("NewClientFromEndpoint failed: %w", err)
+			}
+			if err := pushAllLFSObjects(ctx, m.RepoID, gitRepo, lfsClient); err != nil {
+				return fmt.Errorf("pushAllLFSObjects failed: %w", err)
 			}
 		}
 
-		log.Trace("Pushing %s mirror[%d] remote %s", storageRepo.RelativePath(), m.ID, m.RemoteName)
+		log.Trace("Pushing mirror %d repo %s to remote %s", m.ID, storageRepo.LogString(), m.RemoteName)
 
-		envs := proxy.EnvWithProxy(remoteURL.URL)
-		if err := gitrepo.PushToExternal(ctx, storageRepo, git.PushOptions{
-			Remote:  m.RemoteName,
-			Force:   true,
-			Mirror:  true,
-			Timeout: timeout,
-			Env:     envs,
+		envs, cleanup, err := repo_service.ManagedSSHEnv(ctx, m.Repo, m.UseOwnerSSHKey, remoteURL.String())
+		if err != nil {
+			return fmt.Errorf("managed SSH key: %w", err)
+		}
+		defer cleanup()
+
+		if err := git.Push(ctx, storageRepo, git.PushOptions{
+			Remote:        m.RemoteName,
+			Force:         true,
+			Mirror:        true,
+			MirrorExclude: excludeRefs,
+			Timeout:       timeout,
+			Env:           envs,
 		}); err != nil {
-			log.Error("Error pushing %s mirror[%d] remote %s: %v", storageRepo.RelativePath(), m.ID, m.RemoteName, err)
-
-			return util.SanitizeErrorCredentialURLs(err)
+			return fmt.Errorf("PushToExternal failed: %w", err)
 		}
 
 		return nil
 	}
 
-	err := performPush(m.Repo, false)
+	queueRefs, err := pull_model.GetMergeQueueGroupRefs(ctx, m.Repo.ID)
 	if err != nil {
-		return err
+		return fmt.Errorf("GetMergeQueueGroupRefs failed: %w", err)
+	}
+	if err := performPush(m.Repo.CodeStorageRepo(), queueRefs); err != nil {
+		return fmt.Errorf("performPush(code) failed: %w", err)
 	}
 
 	if repo_service.HasWiki(ctx, m.Repo) {
-		if _, err := gitrepo.GitRemoteGetURL(ctx, m.Repo.WikiStorageRepo(), m.RemoteName); err == nil {
-			err := performPush(m.Repo, true)
-			if err != nil {
-				return err
-			}
-		} else if !errors.Is(err, util.ErrNotExist) {
-			log.Error("GetRemote of wiki failed: %v", err)
+		err := performPush(m.Repo.WikiStorageRepo(), nil)
+		if err != nil && !errors.Is(err, util.ErrNotExist) {
+			return fmt.Errorf("performPush(wiki) failed: %w", err)
 		}
 	}
 
 	return nil
 }
 
-func pushAllLFSObjects(ctx context.Context, gitRepo *git.Repository, lfsClient lfs.Client) error {
+func pushAllLFSObjects(ctx context.Context, repoID int64, gitRepo *git.Repository, lfsClient lfs.Client) error {
+	ctx, cancel := context.WithCancel(ctx) // stops the pointer scan on an early return
+	defer cancel()
 	contentStore := lfs.NewContentStore()
 
 	pointerChan := make(chan lfs.PointerBlob)
@@ -221,6 +294,14 @@ func pushAllLFSObjects(ctx context.Context, gitRepo *git.Repository, lfsClient l
 
 	var batch []lfs.Pointer
 	for pointerBlob := range pointerChan {
+		// the content store is shared by all repositories, only push the objects of this one
+		if _, err := git_model.GetLFSMetaObjectByOid(ctx, repoID, pointerBlob.Oid); err != nil {
+			if errors.Is(err, git_model.ErrLFSObjectNotExist) {
+				continue
+			}
+			return err
+		}
+
 		exists, err := contentStore.Exists(pointerBlob.Pointer)
 		if err != nil {
 			log.Error("Error checking if LFS object %v exists: %v", pointerBlob.Pointer, err)

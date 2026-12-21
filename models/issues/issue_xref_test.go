@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"testing"
 
-	"code.gitea.io/gitea/models/db"
-	issues_model "code.gitea.io/gitea/models/issues"
-	repo_model "code.gitea.io/gitea/models/repo"
-	"code.gitea.io/gitea/models/unittest"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/references"
+	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
+	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/references"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -24,22 +26,38 @@ func TestXRef_AddCrossReferences(t *testing.T) {
 	itarget := testCreateIssue(t, 1, 2, "title1", "content1", false)
 
 	// PR to close issue #1
-	content := fmt.Sprintf("content2, closes #%d", itarget.Index)
+	content := fmt.Sprintf("closes #%[1]d, reopens #%[1]d, closes #%[1]d, fixes #2", itarget.Index)
 	pr := testCreateIssue(t, 1, 2, "title2", content, true)
 	ref := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: itarget.ID, RefIssueID: pr.ID, RefCommentID: 0})
 	assert.Equal(t, issues_model.CommentTypePullRef, ref.Type)
 	assert.Equal(t, pr.RepoID, ref.RefRepoID)
 	assert.True(t, ref.RefIsPull)
 	assert.Equal(t, references.XRefActionCloses, ref.RefAction)
+	ref = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: 2, RefIssueID: pr.ID, RefCommentID: 0})
+	assert.Equal(t, references.XRefActionCloses, ref.RefAction)
 
 	// Comment on PR to reopen issue #1
-	content = fmt.Sprintf("content2, reopens #%d", itarget.Index)
+	content = fmt.Sprintf("content2, reopens #%d, reopens #2", itarget.Index)
 	c := testCreateComment(t, 2, pr.ID, content)
 	ref = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: itarget.ID, RefIssueID: pr.ID, RefCommentID: c.ID})
 	assert.Equal(t, issues_model.CommentTypeCommentRef, ref.Type)
 	assert.Equal(t, pr.RepoID, ref.RefRepoID)
 	assert.True(t, ref.RefIsPull)
 	assert.Equal(t, references.XRefActionReopens, ref.RefAction)
+	reopenRefID := ref.ID
+	ref = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: 2, RefIssueID: pr.ID, RefCommentID: c.ID})
+	assert.Equal(t, references.XRefActionNone, ref.RefAction)
+
+	t.Run("LookupLimit", func(t *testing.T) {
+		defer test.MockVariableValue(&issues_model.MaxCrossReferenceLookups, 3)()
+		c.Content = fmt.Sprintf("#999 @1m #999 @2m #1 #2 #3 closes #%d", itarget.Index)
+		assert.NoError(t, issues_model.UpdateComment(t.Context(), c, c.ContentVersion, c.Poster))
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: reopenRefID, RefAction: references.XRefActionNeutered})
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: itarget.ID, RefCommentID: c.ID, RefAction: references.XRefActionCloses})
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: 1, RefCommentID: c.ID})
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: ref.ID, RefAction: references.XRefActionNeutered})
+		unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: 3, RefCommentID: c.ID})
+	})
 
 	// Issue mentioning issue #1
 	content = fmt.Sprintf("content3, mentions #%d", itarget.Index)
@@ -66,6 +84,14 @@ func TestXRef_AddCrossReferences(t *testing.T) {
 	content = fmt.Sprintf("content6, mentions org3/repo3#%d", itarget.Index)
 	i = testCreateIssue(t, 4, 5, "title6", content, false)
 	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: itarget.ID, RefIssueID: i.ID, RefCommentID: 0})
+
+	assert.NoError(t, db.DeleteBeans(t.Context(), &repo_model.RepoUnit{RepoID: 1, Type: unit.TypeIssues}))
+	assert.NoError(t, db.Insert(t.Context(), &repo_model.RepoUnit{RepoID: 1, Type: unit.TypeExternalTracker, Config: &repo_model.ExternalTrackerConfig{}}))
+	c = testCreateComment(t, 2, pr.ID, "fixes #2, fixes !3")
+	ref = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: 2, RefIssueID: pr.ID, RefCommentID: c.ID})
+	assert.Equal(t, references.XRefActionNone, ref.RefAction)
+	ref = unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: 3, RefIssueID: pr.ID, RefCommentID: c.ID})
+	assert.Equal(t, references.XRefActionCloses, ref.RefAction)
 }
 
 func TestXRef_NeuterCrossReferences(t *testing.T) {
@@ -98,7 +124,7 @@ func TestXRef_ResolveCrossReferences(t *testing.T) {
 	i1 := testCreateIssue(t, 1, 2, "title1", "content1", false)
 	i2 := testCreateIssue(t, 1, 2, "title2", "content2", false)
 	i3 := testCreateIssue(t, 1, 2, "title3", "content3", false)
-	_, err := issues_model.CloseIssue(t.Context(), i3, d, issues_model.IssueCloseOptions{})
+	_, err := issues_model.CloseIssue(t.Context(), i3, d)
 	assert.NoError(t, err)
 
 	pr := testCreatePR(t, 1, 2, "titlepr", fmt.Sprintf("closes #%d", i1.Index))

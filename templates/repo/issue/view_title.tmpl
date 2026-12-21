@@ -18,7 +18,7 @@
 		</h1>
 		<div class="issue-title-buttons">
 			{{if $canEditIssueTitle}}
-			<button id="issue-title-edit-show" class="ui small basic button">{{ctx.Locale.Tr "repo.issues.edit"}}</button>
+			<button type="button" id="issue-title-edit-show" class="ui small basic button">{{ctx.Locale.Tr "repo.issues.edit"}}</button>
 			{{end}}
 			{{if not .Issue.IsPull}}
 			<a role="button" class="ui small primary button" href="{{.RepoLink}}/issues/new{{if .NewIssueChooseTemplate}}/choose{{end}}">{{ctx.Locale.Tr "repo.issues.new"}}</a>
@@ -38,80 +38,22 @@
 		</div>
 	</form>
 	{{end}}
-	<div class="issue-title-meta">
-		{{if .HasMerged}}
-			<div class="ui purple label issue-state-label">{{svg "octicon-git-merge" 16 "tw-mr-1"}} {{if eq .Issue.PullRequest.Status 3}}{{ctx.Locale.Tr "repo.pulls.manually_merged"}}{{else}}{{ctx.Locale.Tr "repo.pulls.merged"}}{{end}}</div>
-		{{else if .Issue.IsClosed}}
-			{{$statusText := ctx.Locale.Tr "repo.issues.closed_title"}}
-			{{$statusIcon := Iif .Issue.IsPull "octicon-git-pull-request-closed" "octicon-issue-closed"}}
-			{{$statusLabelClass := "ui red label issue-state-label"}}
-			{{if not .Issue.IsPull}}
-				{{$reasonText := ""}}
-				{{$closeReason := .Issue.CloseReasonForDisplay}}
-				{{if eq $closeReason "completed"}}
-					{{$reasonText = ctx.Locale.Tr "repo.issues.close_reason.closed_as_completed"}}
-				{{else if eq $closeReason "not_planned"}}
-					{{$statusIcon = "octicon-skip"}}
-					{{$reasonText = ctx.Locale.Tr "repo.issues.close_reason.closed_as_not_planned"}}
-				{{else if eq $closeReason "duplicate"}}
-					{{$statusIcon = "octicon-skip"}}
-					{{$dupIdx := .Issue.CloseReasonDuplicateIssueIndex}}
-					{{if gt $dupIdx 0}}
-						{{$dupLink := HTMLFormat `<a href="%s/issues/%d">#%d</a>` $.RepoLink $dupIdx $dupIdx}}
-						{{$reasonText = ctx.Locale.Tr "repo.issues.close_reason.closed_as_duplicate" $dupLink}}
-					{{else}}
-						{{$reasonText = ctx.Locale.Tr "repo.issues.close_reason.closed_as_duplicate_generic"}}
-					{{end}}
-				{{else if eq $closeReason "answered"}}
-					{{$commentID := .Issue.CloseReasonAnsweredCommentID}}
-					{{if gt $commentID 0}}
-						{{$answerLink := HTMLFormat `<a href="#issuecomment-%d">comment #%d</a>` $commentID $commentID}}
-						{{$reasonText = ctx.Locale.Tr "repo.issues.close_reason.closed_as_answered_by_comment" $answerLink}}
-					{{else}}
-						{{$reasonText = ctx.Locale.Tr "repo.issues.close_reason.closed_as_answered"}}
-					{{end}}
-				{{else if eq $closeReason "completed_by_commit"}}
-					{{$hash := .Issue.CloseReasonCommitHash}}
-					{{if $hash}}
-						{{$commitLink := HTMLFormat `<a class="ui sha" href="%[1]s/commit/%[2]s"><b>%[3]s</b></a>` $.RepoLink $hash (ShortSha $hash)}}
-						{{$reasonText = ctx.Locale.Tr "repo.issues.close_reason.closed_by_commit" $commitLink}}
-					{{else}}
-						{{$reasonText = ctx.Locale.Tr "repo.issues.close_reason.closed_as_completed"}}
-					{{end}}
-				{{else if eq $closeReason "completed_by_pull"}}
-					{{$pullIdx := .Issue.CloseReasonPullIndex}}
-					{{if gt $pullIdx 0}}
-						{{$pullLink := HTMLFormat `<a href="%s/pulls/%d">#%d</a>` $.RepoLink $pullIdx $pullIdx}}
-						{{$reasonText = ctx.Locale.Tr "repo.issues.close_reason.closed_by_pull" $pullLink}}
-					{{else}}
-						{{$reasonText = ctx.Locale.Tr "repo.issues.close_reason.closed_as_completed"}}
-					{{end}}
-				{{end}}
-				{{if $reasonText}}
-					{{$statusText = $reasonText}}
-				{{end}}
-			{{end}}
-			<div class="{{$statusLabelClass}}">{{svg $statusIcon}} {{$statusText}}</div>
-		{{else if .Issue.IsPull}}
-			{{if .IsPullWorkInProgress}}
-				<div class="ui grey label issue-state-label">{{svg "octicon-git-pull-request-draft"}} {{ctx.Locale.Tr "repo.issues.draft_title"}}</div>
-			{{else}}
-				<div class="ui green label issue-state-label">{{svg "octicon-git-pull-request"}} {{ctx.Locale.Tr "repo.issues.open_title"}}</div>
-			{{end}}
-		{{else}}
-			<div class="ui green label issue-state-label">{{svg "octicon-issue-opened"}} {{ctx.Locale.Tr "repo.issues.open_title"}}</div>
-		{{end}}
-		<div class="tw-ml-2 tw-flex-1 tw-break-anywhere">
+	<div class="issue-title-meta flex-text-block">
+		{{template "shared/issueicon" (dict "Issue" .Issue "AsLabel" true)}}
+		<div class="flex-text-block">
 			{{if .Issue.IsPull}}
 				{{$headHref := .HeadTarget}}
 				{{if .HeadBranchLink}}
-					{{$headHref = HTMLFormat `<a href="%s">%s</a> <button class="btn interact-fg" data-tooltip-content="%s" data-clipboard-text="%s">%s</button>` .HeadBranchLink $headHref (ctx.Locale.Tr "copy_branch") .HeadTarget (svg "octicon-copy" 14)}}
+					{{$headHref = HTMLFormat `<a href="%s">%s</a>` .HeadBranchLink $headHref}}
 				{{else}}
 					{{if .Issue.PullRequest.IsAgitFlow}}
 						{{$headHref = HTMLFormat `%s <a href="%s" target="_blank"><span class="ui label basic tiny" data-tooltip-content="%s">AGit</span></a>` $headHref "https://docs.gitea.com/usage/agit" (ctx.Locale.Tr "repo.pull.agit_documentation")}}
 					{{else}}
 						{{$headHref = HTMLFormat `<span class="tw-line-through" data-tooltip-content="%s">%s</span>` (ctx.Locale.Tr "form.target_branch_not_exist") $headHref}}
 					{{end}}
+				{{end}}
+				{{if .HeadBranchCopyText}}
+					{{$headHref = HTMLFormat `%s <button type="button" class="btn interact-fg tw-align-[calc(0.5cap-7px)]" data-tooltip-content="%s" data-clipboard-text="%s">%s</button>` $headHref (ctx.Locale.Tr "copy_branch") .HeadBranchCopyText (svg "octicon-copy" 14)}}
 				{{end}}
 				{{$baseHref := .BaseTarget}}
 				{{if .BaseBranchLink}}
@@ -127,7 +69,7 @@
 						{{.Issue.OriginalAuthor}}
 						<span class="pull-desc">{{ctx.Locale.Tr "repo.pulls.merged_title_desc" .NumCommits $headHref $baseHref $mergedStr}}</span>
 					{{else}}
-						<a {{if gt .Issue.PullRequest.Merger.ID 0}}href="{{.Issue.PullRequest.Merger.HomeLink}}"{{end}}>{{.Issue.PullRequest.Merger.GetDisplayName}}</a>
+						{{template "shared/user/namelink" .Issue.PullRequest.Merger}}
 						<span class="pull-desc">{{ctx.Locale.Tr "repo.pulls.merged_title_desc" .NumCommits $headHref $baseHref $mergedStr}}</span>
 					{{end}}
 				{{else}}
@@ -135,20 +77,26 @@
 						<span id="pull-desc-display" class="pull-desc">{{.Issue.OriginalAuthor}} {{ctx.Locale.Tr "repo.pulls.title_desc" .NumCommits $headHref $baseHref}}</span>
 					{{else}}
 						<span id="pull-desc-display" class="pull-desc">
-							<a {{if gt .Issue.Poster.ID 0}}href="{{.Issue.Poster.HomeLink}}"{{end}}>{{.Issue.Poster.GetDisplayName}}</a>
+							{{template "shared/user/namelink" .Issue.Poster}}
 							{{ctx.Locale.Tr "repo.pulls.title_desc" .NumCommits $headHref $baseHref}}
 						</span>
 					{{end}}
-					<span id="pull-desc-editor" class="tw-hidden flex-text-block" data-target-update-url="{{$.RepoLink}}/pull/{{.Issue.Index}}/target_branch">
-						<div class="ui floating filter dropdown">
-							<div class="ui basic small button tw-mr-0">
-								<span class="text">{{ctx.Locale.Tr "repo.pulls.compare_compare"}}: {{$.HeadTarget}}</span>
-							</div>
+					{{if and (not (.Issue.PullRequest.InMergeQueue ctx)) (.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
+					<div id="pull-desc-editor" class="tw-hidden flex-text-block tw-flex-wrap" data-target-update-url="{{$.RepoLink}}/pull/{{.Issue.Index}}/target_branch">
+						{{$pr := .Issue.PullRequest}}
+						{{$baseBranch := $pr.BaseBranch}}
+						{{$headBranch := $pr.HeadBranch}}
+						{{$baseUserName := $pr.BaseRepo.OwnerName}}
+						{{$headUserName := $pr.OptionalHeadUserName ctx}}
+						<div class="ui basic small button tw-pointer-events-none">
+							<span class="gt-ellipsis">{{ctx.Locale.Tr "repo.pulls.compare_compare"}}: {{$.HeadTarget}}</span>
 						</div>
 						{{svg "octicon-arrow-right"}}
-						<div class="ui floating filter dropdown" data-no-results="{{ctx.Locale.Tr "no_results_found"}}">
+						<div class="ui floating dropdown" data-no-results="{{ctx.Locale.Tr "no_results_found"}}">
 							<div class="ui basic small button">
-								<span class="text" id="pull-target-branch" data-basename="{{$.BaseName}}" data-branch="{{$.BaseBranch}}">{{ctx.Locale.Tr "repo.pulls.compare_base"}}: {{$.BaseName}}:{{$.BaseBranch}}</span>
+								<span id="pull-target-branch" class="gt-ellipsis" data-base-user-name="{{$baseUserName}}" data-old-target-branch="{{$baseBranch}}" data-branch="{{$baseBranch}}" data-text-compare-base="{{ctx.Locale.Tr "repo.pulls.compare_base"}}">
+									{{ctx.Locale.Tr "repo.pulls.compare_base"}}: {{$baseUserName}}:{{$baseBranch}}
+								</span>
 								{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 							</div>
 							<div class="menu">
@@ -157,17 +105,18 @@
 									<input name="search" placeholder="{{ctx.Locale.Tr "repo.pulls.filter_branch"}}...">
 								</div>
 								<div class="scrolling menu" id="branch-select">
-									{{range .Branches}}
-										{{$sameBase := ne $.BaseName $.HeadUserName}}
-										{{$differentBranch := ne . $.HeadBranch}}
-										{{if or $sameBase $differentBranch}}
-											<div class="item {{if eq $.BaseBranch .}}selected{{end}}" data-branch="{{.}}">{{$.BaseName}}:{{.}}</div>
+									{{$differentOwner := ne $baseUserName $headUserName}}
+									{{range $branch := $.Branches}}
+										{{$differentBranch := ne $branch $headBranch}}
+										{{if or $differentOwner $differentBranch}}
+											<div class="item {{if eq $baseBranch $branch}}selected{{end}}" data-branch="{{$branch}}">{{$baseUserName}}:{{$branch}}</div>
 										{{end}}
 									{{end}}
 								</div>
 							</div>
 						</div>
-					</span>
+					</div>
+					{{end}}
 				{{end}}
 			{{else}}
 				{{$createdStr:= DateUtils.TimeSince .Issue.CreatedUnix}}

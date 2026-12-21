@@ -5,6 +5,8 @@ package repo
 
 import (
 	"bytes"
+	gocontext "context"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -12,29 +14,28 @@ import (
 	"path"
 	"strconv"
 
-	repo_model "code.gitea.io/gitea/models/repo"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/charset"
-	"code.gitea.io/gitea/modules/git"
-	"code.gitea.io/gitea/modules/git/languagestats"
-	"code.gitea.io/gitea/modules/gitrepo"
-	"code.gitea.io/gitea/modules/highlight"
-	"code.gitea.io/gitea/modules/log"
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/modules/templates"
-	"code.gitea.io/gitea/modules/util"
-	"code.gitea.io/gitea/services/context"
+	"gitea.dev/models/gituser"
+	"gitea.dev/modules/charset"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/languagestats"
+	"gitea.dev/modules/highlight"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
+	"gitea.dev/services/context"
 )
 
 type blameRow struct {
 	RowNumber int
 
-	Avatar         template.HTML
 	PreviousSha    string
 	PreviousShaURL string
 	CommitURL      string
 	CommitMessage  string
 	CommitSince    template.HTML
+
+	AvatarStackData *gituser.AvatarStackData
 
 	Code         template.HTML
 	EscapeStatus *charset.EscapeStatus
@@ -47,19 +48,25 @@ func RefBlame(ctx *context.Context) {
 
 	// Get current entry user currently looking at.
 	if ctx.Repo.TreePath == "" {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
-	entry, err := ctx.Repo.Commit.GetTreeEntryByPath(ctx.Repo.TreePath)
+	entry, err := ctx.Repo.Commit.GetTreeEntryByPath(ctx, ctx.Repo.GitRepo, ctx.Repo.TreePath)
 	if err != nil {
-		HandleGitError(ctx, "Repo.Commit.GetTreeEntryByPath", err)
+		HandleGitError(ctx, err)
+		return
+	}
+	if entry.IsDir() { // a directory has no blame, show its tree instead
+		ctx.Redirect(ctx.Repo.RepoLink + "/src/" + ctx.Repo.RefTypeNameSubURL() + "/" + util.PathEscapeSegments(ctx.Repo.TreePath))
 		return
 	}
 
-	blob := entry.Blob()
-	fileSize := blob.Size()
+	blob := entry.Blob(ctx.Repo.GitRepo)
+	fileSize := blob.Size(ctx)
 	ctx.Data["FileSize"] = fileSize
 	ctx.Data["FileTreePath"] = ctx.Repo.TreePath
+	ctx.Data["FileIsSymlink"] = entry.IsLink()
+	ctx.Data["IsExecutable"] = entry.IsExecutable()
 
 	tplName := tplRepoViewContent
 	if !ctx.FormBool("only_content") {
@@ -73,16 +80,22 @@ func RefBlame(ctx *context.Context) {
 		return
 	}
 
-	ctx.Data["NumLines"], err = blob.GetBlobLineCount(nil)
+	_, ctx.Data["NumLines"], err = blob.GetBlobLineCount(ctx, nil)
 	if err != nil {
-		ctx.NotFound(err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	bypassBlameIgnore, _ := strconv.ParseBool(ctx.FormString("bypass-blame-ignore"))
-	result, err := performBlame(ctx, ctx.Repo.Repository, ctx.Repo.Commit, ctx.Repo.TreePath, bypassBlameIgnore)
+	result, err := performBlame(ctx, bypassBlameIgnore)
+	if errors.Is(err, gocontext.DeadlineExceeded) {
+		ctx.Data["IsBlameTimeout"] = true
+		ctx.Data["UsesIgnoreRevs"] = result != nil && result.UsesIgnoreRevs // keeps the link to retry without the ignored revisions
+		ctx.HTML(http.StatusOK, tplName)
+		return
+	}
 	if err != nil {
-		ctx.NotFound(err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -95,36 +108,41 @@ func RefBlame(ctx *context.Context) {
 	}
 
 	renderBlame(ctx, result.Parts, commitNames)
+	SetEditorconfigIfExists(ctx)
 
 	ctx.HTML(http.StatusOK, tplName)
 }
 
 type blameResult struct {
-	Parts                []*gitrepo.BlamePart
+	Parts                []*git.BlamePart
 	UsesIgnoreRevs       bool
 	FaultyIgnoreRevsFile bool
 }
 
-func performBlame(ctx *context.Context, repo *repo_model.Repository, commit *git.Commit, file string, bypassBlameIgnore bool) (*blameResult, error) {
+// performBlame also returns the result of a failed blame, the timeout page needs its UsesIgnoreRevs
+func performBlame(ctx *context.Context, bypassBlameIgnore bool) (*blameResult, error) {
+	repo := ctx.Repo.Repository
+	gitRepo := ctx.Repo.GitRepo
+	commit := ctx.Repo.Commit
+	file := ctx.Repo.TreePath
 	objectFormat := ctx.Repo.GetObjectFormat()
 
-	blameReader, err := gitrepo.CreateBlameReader(ctx, objectFormat, repo, commit, file, bypassBlameIgnore)
+	blameReader, err := git.CreateBlameReader(ctx, objectFormat, repo, gitRepo, commit, file, bypassBlameIgnore)
 	if err != nil {
 		return nil, err
 	}
 
 	r := &blameResult{}
 	if err := fillBlameResult(blameReader, r); err != nil {
-		_ = blameReader.Close()
-		return nil, err
+		return r, errors.Join(err, blameReader.Close()) // only Close reports why git stopped writing, like the timeout
 	}
 
 	err = blameReader.Close()
 	if err != nil {
-		if len(r.Parts) == 0 && r.UsesIgnoreRevs {
+		if len(r.Parts) == 0 && r.UsesIgnoreRevs && !errors.Is(err, gocontext.DeadlineExceeded) {
 			// try again without ignored revs
 
-			blameReader, err = gitrepo.CreateBlameReader(ctx, objectFormat, repo, commit, file, true)
+			blameReader, err = git.CreateBlameReader(ctx, objectFormat, repo, gitRepo, commit, file, true)
 			if err != nil {
 				return nil, err
 			}
@@ -133,23 +151,22 @@ func performBlame(ctx *context.Context, repo *repo_model.Repository, commit *git
 				FaultyIgnoreRevsFile: true,
 			}
 			if err := fillBlameResult(blameReader, r); err != nil {
-				_ = blameReader.Close()
-				return nil, err
+				return r, errors.Join(err, blameReader.Close())
 			}
 
 			return r, blameReader.Close()
 		}
-		return nil, err
+		return r, err
 	}
 	return r, nil
 }
 
-func fillBlameResult(br *gitrepo.BlameReader, r *blameResult) error {
+func fillBlameResult(br *git.BlameReader, r *blameResult) error {
 	r.UsesIgnoreRevs = br.UsesIgnoreRevs()
 
-	previousHelper := make(map[string]*gitrepo.BlamePart)
+	previousHelper := make(map[string]*git.BlamePart)
 
-	r.Parts = make([]*gitrepo.BlamePart, 0, 5)
+	r.Parts = make([]*git.BlamePart, 0, 5)
 	for {
 		blamePart, err := br.NextPart()
 		if err != nil {
@@ -174,14 +191,13 @@ func fillBlameResult(br *gitrepo.BlameReader, r *blameResult) error {
 	return nil
 }
 
-func processBlameParts(ctx *context.Context, blameParts []*gitrepo.BlamePart) map[string]*user_model.UserCommit {
+func processBlameParts(ctx *context.Context, blameParts []*git.BlamePart) map[string]*gituser.UserCommit {
 	// store commit data by SHA to look up avatar info etc
-	commitNames := make(map[string]*user_model.UserCommit)
+	commitNames := make(map[string]*gituser.UserCommit)
 	// and as blameParts can reference the same commits multiple
 	// times, we cache the lookup work locally
-	commits := make([]*git.Commit, 0, len(blameParts))
-	commitCache := map[string]*git.Commit{}
-	commitCache[ctx.Repo.Commit.ID.String()] = ctx.Repo.Commit
+	var commits []*git.Commit
+	currentSHA := ctx.Repo.Commit.ID.String()
 
 	for _, part := range blameParts {
 		sha := part.Sha
@@ -190,52 +206,43 @@ func processBlameParts(ctx *context.Context, blameParts []*gitrepo.BlamePart) ma
 		}
 
 		// find the blamePart commit, to look up parent & email address for avatars
-		commit, ok := commitCache[sha]
-		var err error
-		if !ok {
-			commit, err = ctx.Repo.GitRepo.GetCommit(sha)
+		commit := ctx.Repo.Commit
+		if sha != currentSHA {
+			var err error
+			commit, err = ctx.Repo.GitRepo.GetCommit(ctx, sha)
 			if err != nil {
-				if git.IsErrNotExist(err) {
-					ctx.NotFound(err)
-				} else {
-					ctx.ServerError("Repo.GitRepo.GetCommit", err)
-				}
+				ctx.ServerErrorAuto(err)
 				return nil
 			}
-			commitCache[sha] = commit
 		}
 
+		commitNames[sha] = nil
 		commits = append(commits, commit)
 	}
 
 	// populate commit email addresses to later look up avatars.
-	validatedCommits, err := user_model.ValidateCommitsWithEmails(ctx, commits)
+	userCommits, err := gituser.GetUserCommitsByGitCommits(ctx, commits, ctx.Repo.RepoLink, "") // no ref: the avatars link to the user, not to a commit search
 	if err != nil {
-		ctx.ServerError("ValidateCommitsWithEmails", err)
+		ctx.ServerErrorAuto(err)
 		return nil
 	}
-	for _, c := range validatedCommits {
-		commitNames[c.ID.String()] = c
+	for _, c := range userCommits {
+		commitNames[c.GitCommit.ID.String()] = c
 	}
 
 	return commitNames
 }
 
-func renderBlameFillFirstBlameRow(repoLink string, avatarUtils *templates.AvatarUtils, part *gitrepo.BlamePart, commit *user_model.UserCommit, br *blameRow) {
-	if commit.User != nil {
-		br.Avatar = avatarUtils.Avatar(commit.User, 18)
-	} else {
-		br.Avatar = avatarUtils.AvatarByEmail(commit.Author.Email, commit.Author.Name, 18)
-	}
-
+func renderBlameFillFirstBlameRow(repoLink string, part *git.BlamePart, commit *gituser.UserCommit, br *blameRow) {
+	br.AvatarStackData = commit.AvatarStackData
 	br.PreviousSha = part.PreviousSha
 	br.PreviousShaURL = fmt.Sprintf("%s/blame/commit/%s/%s", repoLink, url.PathEscape(part.PreviousSha), util.PathEscapeSegments(part.PreviousPath))
 	br.CommitURL = fmt.Sprintf("%s/commit/%s", repoLink, url.PathEscape(part.Sha))
-	br.CommitMessage = commit.CommitMessage
-	br.CommitSince = templates.TimeSince(commit.Author.When)
+	br.CommitMessage = util.EllipsisDisplayString(commit.GitCommit.MessageUTF8(), 1024) // every blame part repeats it in a tooltip
+	br.CommitSince = templates.TimeSince(commit.GitCommit.Author.When)
 }
 
-func renderBlame(ctx *context.Context, blameParts []*gitrepo.BlamePart, commitNames map[string]*user_model.UserCommit) {
+func renderBlame(ctx *context.Context, blameParts []*git.BlamePart, commitNames map[string]*gituser.UserCommit) {
 	language, err := languagestats.GetFileLanguage(ctx, ctx.Repo.GitRepo, ctx.Repo.CommitID, ctx.Repo.TreePath)
 	if err != nil {
 		log.Error("Unable to get file language for %-v:%s. Error: %v", ctx.Repo.Repository, ctx.Repo.TreePath, err)
@@ -243,7 +250,6 @@ func renderBlame(ctx *context.Context, blameParts []*gitrepo.BlamePart, commitNa
 
 	buf := &bytes.Buffer{}
 	rows := make([]*blameRow, 0)
-	avatarUtils := templates.NewAvatarUtils(ctx)
 	rowNumber := 0 // will be 1-based
 	for _, part := range blameParts {
 		for partLineIdx, line := range part.Lines {
@@ -258,7 +264,7 @@ func renderBlame(ctx *context.Context, blameParts []*gitrepo.BlamePart, commitNa
 			}
 
 			if partLineIdx == 0 {
-				renderBlameFillFirstBlameRow(ctx.Repo.RepoLink, avatarUtils, part, commitNames[part.Sha], br)
+				renderBlameFillFirstBlameRow(ctx.Repo.RepoLink, part, commitNames[part.Sha], br)
 			}
 		}
 	}
@@ -275,7 +281,7 @@ func renderBlame(ctx *context.Context, blameParts []*gitrepo.BlamePart, commitNa
 			line = template.HTML(util.UnsafeBytesToString(unsafeLines[i]))
 		}
 		br.EscapeStatus, br.Code = charset.EscapeControlHTML(line, ctx.Locale)
-		escapeStatus = escapeStatus.Or(br.EscapeStatus)
+		escapeStatus.Combine(br.EscapeStatus)
 	}
 
 	ctx.Data["EscapeStatus"] = escapeStatus

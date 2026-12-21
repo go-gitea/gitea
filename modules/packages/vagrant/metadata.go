@@ -5,12 +5,12 @@ package vagrant
 
 import (
 	"archive/tar"
-	"compress/gzip"
 	"io"
 	"strings"
 
-	"code.gitea.io/gitea/modules/json"
-	"code.gitea.io/gitea/modules/validation"
+	"gitea.dev/modules/jsonlimit"
+	"gitea.dev/modules/packages"
+	"gitea.dev/modules/validation"
 )
 
 const (
@@ -26,14 +26,11 @@ type Metadata struct {
 }
 
 // ParseMetadataFromBox parses the metadata of a box file
-func ParseMetadataFromBox(r io.Reader) (*Metadata, error) {
-	gzr, err := gzip.NewReader(r)
+func ParseMetadataFromBox(r packages.SizedReader) (*Metadata, error) {
+	tr, err := packages.NewArchiveTarGzReader(r, r.Size())
 	if err != nil {
 		return nil, err
 	}
-	defer gzr.Close()
-
-	tr := tar.NewReader(gzr)
 	for {
 		hd, err := tr.Next()
 		if err == io.EOF {
@@ -58,7 +55,7 @@ func ParseMetadataFromBox(r io.Reader) (*Metadata, error) {
 // ParseInfoFile parses a info.json file to retrieve the metadata of a Vagrant package
 func ParseInfoFile(r io.Reader) (*Metadata, error) {
 	var values map[string]string
-	if err := json.NewDecoder(r).Decode(&values); err != nil {
+	if err := jsonlimit.DecodeWithLimit(r, packages.MaxMetadataSize, &values); err != nil {
 		return nil, err
 	}
 

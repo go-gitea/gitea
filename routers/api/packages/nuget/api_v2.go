@@ -5,11 +5,13 @@ package nuget
 
 import (
 	"encoding/xml"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
-	packages_model "code.gitea.io/gitea/models/packages"
-	nuget_module "code.gitea.io/gitea/modules/packages/nuget"
+	packages_model "gitea.dev/models/packages"
+	nuget_module "gitea.dev/modules/packages/nuget"
 )
 
 type AtomTitle struct {
@@ -332,12 +334,8 @@ func createFeedResponse(l *linkBuilder, totalEntries int64, pds []*packages_mode
 	}
 }
 
-func createEntryResponse(l *linkBuilder, pd *packages_model.PackageDescriptor) *FeedEntry {
-	return createEntry(l, pd, true)
-}
-
 func createEntry(l *linkBuilder, pd *packages_model.PackageDescriptor, withNamespace bool) *FeedEntry {
-	metadata := pd.Metadata.(*nuget_module.Metadata)
+	metadata := packages_model.DescriptorMetadata[*nuget_module.Metadata](pd)
 
 	id := l.GetPackageMetadataURL(pd.Package.Name, pd.Version.Version)
 
@@ -401,19 +399,20 @@ func createEntry(l *linkBuilder, pd *packages_model.PackageDescriptor, withNames
 
 func buildDependencyString(metadata *nuget_module.Metadata) string {
 	var b strings.Builder
-	first := true
-	for group, deps := range metadata.Dependencies {
-		for _, dep := range deps {
-			if !first {
-				b.WriteByte('|')
+	separator := ""
+	for _, group := range slices.Sorted(maps.Keys(metadata.Dependencies)) {
+		for _, dep := range metadata.Dependencies[group] {
+			if b.Len()+len(separator)+len(dep.ID)+len(dep.Version)+len(group)+2 > 2*nuget_module.MaxNuspecFileSize {
+				return b.String()
 			}
-			first = false
 
+			b.WriteString(separator)
 			b.WriteString(dep.ID)
 			b.WriteByte(':')
 			b.WriteString(dep.Version)
 			b.WriteByte(':')
 			b.WriteString(group)
+			separator = "|"
 		}
 	}
 	return b.String()

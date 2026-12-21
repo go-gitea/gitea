@@ -5,16 +5,18 @@ package pub
 
 import (
 	"archive/tar"
-	"compress/gzip"
 	"io"
 	"regexp"
 	"strings"
+	"sync"
 
-	"code.gitea.io/gitea/modules/util"
-	"code.gitea.io/gitea/modules/validation"
+	"gitea.dev/modules/packages"
+	"gitea.dev/modules/util"
+	"gitea.dev/modules/validation"
+	"gitea.dev/modules/yamllimit"
 
 	"github.com/hashicorp/go-version"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 var (
@@ -24,7 +26,9 @@ var (
 	ErrInvalidVersion      = util.NewInvalidArgumentErrorf("package version is invalid")
 )
 
-var namePattern = regexp.MustCompile(`\A[a-zA-Z_][a-zA-Z0-9_]*\z`)
+var namePattern = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`\A[a-zA-Z_][a-zA-Z0-9_]*\z`)
+})
 
 // https://github.com/dart-lang/pub-dev/blob/4d582302a8d10152a5cd6129f65bf4f4dbca239d/pkg/pub_package_reader/lib/pub_package_reader.dart#L143
 const maxPubspecFileSize = 128 * 1024
@@ -56,17 +60,15 @@ type pubspecPackage struct {
 }
 
 // ParsePackage parses the Pub package file
-func ParsePackage(r io.Reader) (*Package, error) {
-	gzr, err := gzip.NewReader(r)
+func ParsePackage(r packages.SizedReader) (*Package, error) {
+	tr, err := packages.NewArchiveTarGzReader(r, r.Size())
 	if err != nil {
 		return nil, err
 	}
-	defer gzr.Close()
 
 	var p *Package
 	var readme string
 
-	tr := tar.NewReader(gzr)
 	for {
 		hd, err := tr.Next()
 		if err == io.EOF {
@@ -80,7 +82,7 @@ func ParsePackage(r io.Reader) (*Package, error) {
 			continue
 		}
 
-		if hd.Name == "pubspec.yaml" {
+		if p == nil && hd.Name == "pubspec.yaml" {
 			if hd.Size > maxPubspecFileSize {
 				return nil, ErrPubspecFileTooLarge
 			}
@@ -108,17 +110,16 @@ func ParsePackage(r io.Reader) (*Package, error) {
 
 // ParsePubspecMetadata parses a Pubspec file to retrieve the metadata of a Pub package
 func ParsePubspecMetadata(r io.Reader) (*Package, error) {
-	buf, err := io.ReadAll(io.LimitReader(r, maxPubspecFileSize))
-	if err != nil {
+	var node yaml.Node
+	if err := yamllimit.Decode(io.LimitReader(r, maxPubspecFileSize), 0, &node); err != nil { // storing the entire pubspec as JSON would expand every alias
 		return nil, err
 	}
-
 	var p pubspecPackage
-	if err := yaml.Unmarshal(buf, &p); err != nil {
+	if err := node.Decode(&p); err != nil {
 		return nil, err
 	}
 
-	if !namePattern.MatchString(p.Name) {
+	if !namePattern().MatchString(p.Name) {
 		return nil, ErrInvalidName
 	}
 
@@ -135,7 +136,7 @@ func ParsePubspecMetadata(r io.Reader) (*Package, error) {
 	}
 
 	var pubspec any
-	if err := yaml.Unmarshal(buf, &pubspec); err != nil {
+	if err := node.Decode(&pubspec); err != nil {
 		return nil, err
 	}
 

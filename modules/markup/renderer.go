@@ -8,8 +8,8 @@ import (
 	"path"
 	"strings"
 
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/modules/typesniffer"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/typesniffer"
 )
 
 // Renderer defines an interface for rendering markup file to HTML
@@ -61,6 +61,13 @@ func RefreshFileNamePatterns() {
 			fileNameRenderers[strings.ToLower(ext)] = renderer
 		}
 	}
+}
+
+// IsInlineRenderedFile reports whether the file renders to sanitized HTML shown inline
+func IsInlineRenderedFile(filename string) bool {
+	renderer := DetectRendererTypeByFilename(filename)
+	opts, _ := GetExternalRendererOptions(renderer)
+	return RendererNeedPostProcess(renderer) && !opts.SanitizerDisabled
 }
 
 func DetectRendererTypeByFilename(filename string) Renderer {

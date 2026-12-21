@@ -4,20 +4,19 @@
 package activities
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"sort"
+	"slices"
 	"time"
 
-	"code.gitea.io/gitea/models/db"
-	issues_model "code.gitea.io/gitea/models/issues"
-	repo_model "code.gitea.io/gitea/models/repo"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/git"
-	"code.gitea.io/gitea/modules/gitrepo"
+	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 
 	"xorm.io/builder"
-	"xorm.io/xorm"
 )
 
 // ActivityAuthorData represents statistical git commit count data
@@ -68,13 +67,13 @@ func GetActivityStats(ctx context.Context, repo *repo_model.Repository, timeFrom
 		return nil, fmt.Errorf("FillUnresolvedIssues: %w", err)
 	}
 	if code {
-		gitRepo, closer, err := gitrepo.RepositoryFromContextOrOpen(ctx, repo)
+		gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
 		if err != nil {
 			return nil, fmt.Errorf("OpenRepository: %w", err)
 		}
-		defer closer.Close()
+		defer gitRepo.Close()
 
-		code, err := gitRepo.GetCodeActivityStats(timeFrom, repo.DefaultBranch)
+		code, err := gitRepo.GetCodeActivityStats(ctx, timeFrom, repo.DefaultBranch)
 		if err != nil {
 			return nil, fmt.Errorf("FillFromGit: %w", err)
 		}
@@ -85,63 +84,47 @@ func GetActivityStats(ctx context.Context, repo *repo_model.Repository, timeFrom
 
 // GetActivityStatsTopAuthors returns top author stats for git commits for all branches
 func GetActivityStatsTopAuthors(ctx context.Context, repo *repo_model.Repository, timeFrom time.Time, count int) ([]*ActivityAuthorData, error) {
-	gitRepo, closer, err := gitrepo.RepositoryFromContextOrOpen(ctx, repo)
-	if err != nil {
-		return nil, fmt.Errorf("OpenRepository: %w", err)
-	}
-	defer closer.Close()
-
-	code, err := gitRepo.GetCodeActivityStats(timeFrom, "")
+	authors, err := git.GetCodeActivityAuthors(ctx, repo, timeFrom)
 	if err != nil {
 		return nil, fmt.Errorf("FillFromGit: %w", err)
 	}
-	if code.Authors == nil {
-		return nil, nil
+	return RankActivityAuthors(ctx, authors, count)
+}
+
+// RankActivityAuthors combines commits by account before ranking the authors.
+func RankActivityAuthors(ctx context.Context, authors []*git.CodeActivityAuthor, count int) ([]*ActivityAuthorData, error) {
+	emails := make([]string, len(authors))
+	for i, author := range authors {
+		emails[i] = author.Email
 	}
-	users := make(map[int64]*ActivityAuthorData)
-	var unknownUserID int64
+	users, err := user_model.GetUsersByEmails(ctx, emails)
+	if err != nil {
+		return nil, err
+	}
+
+	byUser := make(map[int64]*ActivityAuthorData)
+	top := make([]*ActivityAuthorData, 0, len(authors))
 	unknownUserAvatarLink := user_model.NewGhostUser().AvatarLink(ctx)
-	for _, v := range code.Authors {
-		if len(v.Email) == 0 {
+	for _, author := range authors {
+		if author.Email == "" {
 			continue
 		}
-		u, err := user_model.GetUserByEmail(ctx, v.Email)
-		if u == nil || user_model.IsErrUserNotExist(err) {
-			unknownUserID--
-			users[unknownUserID] = &ActivityAuthorData{
-				Name:       v.Name,
-				AvatarLink: unknownUserAvatarLink,
-				Commits:    v.Commits,
-			}
+		u := users.GetByEmail(author.Email)
+		if u == nil || (!u.IsIndividual() && !u.IsTypeBot()) {
+			top = append(top, &ActivityAuthorData{Name: author.Name, AvatarLink: unknownUserAvatarLink, Commits: author.Commits})
 			continue
 		}
-		if err != nil {
-			return nil, err
+		entry := byUser[u.ID]
+		if entry == nil {
+			entry = &ActivityAuthorData{Name: u.DisplayName(), Login: u.LowerName, AvatarLink: u.AvatarLink(ctx), HomeLink: u.HomeLink()}
+			byUser[u.ID] = entry
+			top = append(top, entry)
 		}
-		if user, ok := users[u.ID]; !ok {
-			users[u.ID] = &ActivityAuthorData{
-				Name:       u.DisplayName(),
-				Login:      u.LowerName,
-				AvatarLink: u.AvatarLink(ctx),
-				HomeLink:   u.HomeLink(),
-				Commits:    v.Commits,
-			}
-		} else {
-			user.Commits += v.Commits
-		}
-	}
-	v := make([]*ActivityAuthorData, 0, len(users))
-	for _, u := range users {
-		v = append(v, u)
+		entry.Commits += author.Commits
 	}
 
-	sort.Slice(v, func(i, j int) bool {
-		return v[i].Commits > v[j].Commits
-	})
-
-	cnt := min(count, len(v))
-
-	return v[:cnt], nil
+	slices.SortFunc(top, func(a, b *ActivityAuthorData) int { return cmp.Compare(b.Commits, a.Commits) })
+	return top[:min(count, len(top))], nil
 }
 
 // ActivePRCount returns total active pull request count
@@ -248,7 +231,7 @@ func (stats *ActivityStats) FillPullRequests(ctx context.Context, repoID int64, 
 	return nil
 }
 
-func pullRequestsForActivityStatement(ctx context.Context, repoID int64, fromTime time.Time, merged bool) *xorm.Session {
+func pullRequestsForActivityStatement(ctx context.Context, repoID int64, fromTime time.Time, merged bool) db.Session {
 	sess := db.GetEngine(ctx).Where("pull_request.base_repo_id=?", repoID).
 		Join("INNER", "issue", "pull_request.issue_id = issue.id")
 
@@ -324,7 +307,7 @@ func (stats *ActivityStats) FillUnresolvedIssues(ctx context.Context, repoID int
 	return sess.Find(&stats.UnresolvedIssues)
 }
 
-func newlyCreatedIssues(ctx context.Context, repoID int64, fromTime time.Time) *xorm.Session {
+func newlyCreatedIssues(ctx context.Context, repoID int64, fromTime time.Time) db.Session {
 	sess := db.GetEngine(ctx).Where("issue.repo_id = ?", repoID).
 		And("issue.is_pull = ?", false).                // Retain the is_pull check to exclude pull requests
 		And("issue.created_unix >= ?", fromTime.Unix()) // Include all issues created after fromTime
@@ -332,7 +315,7 @@ func newlyCreatedIssues(ctx context.Context, repoID int64, fromTime time.Time) *
 	return sess
 }
 
-func activeIssues(ctx context.Context, repoID int64, fromTime time.Time) *xorm.Session {
+func activeIssues(ctx context.Context, repoID int64, fromTime time.Time) db.Session {
 	sess := db.GetEngine(ctx).Where("issue.repo_id = ?", repoID).
 		And("issue.is_pull = ?", false).
 		And(builder.Or(
@@ -343,7 +326,7 @@ func activeIssues(ctx context.Context, repoID int64, fromTime time.Time) *xorm.S
 	return sess
 }
 
-func issuesForActivityStatement(ctx context.Context, repoID int64, fromTime time.Time, closed, unresolved bool) *xorm.Session {
+func issuesForActivityStatement(ctx context.Context, repoID int64, fromTime time.Time, closed, unresolved bool) db.Session {
 	sess := db.GetEngine(ctx).Where("issue.repo_id = ?", repoID).
 		And("issue.is_closed = ?", closed)
 
@@ -369,7 +352,7 @@ func (stats *ActivityStats) FillReleases(ctx context.Context, repoID int64, from
 
 	// Published releases list
 	sess := releasesForActivityStatement(ctx, repoID, fromTime)
-	sess.OrderBy("`release`.created_unix DESC")
+	sess.OrderBy("`release`.published_unix DESC")
 	stats.PublishedReleases = make([]*repo_model.Release, 0)
 	if err = sess.Find(&stats.PublishedReleases); err != nil {
 		return err
@@ -385,8 +368,8 @@ func (stats *ActivityStats) FillReleases(ctx context.Context, repoID int64, from
 	return nil
 }
 
-func releasesForActivityStatement(ctx context.Context, repoID int64, fromTime time.Time) *xorm.Session {
+func releasesForActivityStatement(ctx context.Context, repoID int64, fromTime time.Time) db.Session {
 	return db.GetEngine(ctx).Where("`release`.repo_id = ?", repoID).
 		And("`release`.is_draft = ?", false).
-		And("`release`.created_unix >= ?", fromTime.Unix())
+		And("`release`.published_unix >= ?", fromTime.Unix())
 }

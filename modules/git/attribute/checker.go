@@ -10,36 +10,18 @@ import (
 	"fmt"
 	"os"
 
-	"code.gitea.io/gitea/modules/git"
-	"code.gitea.io/gitea/modules/git/gitcmd"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 )
 
-func checkAttrCommand(gitRepo *git.Repository, treeish string, filenames, attributes []string) (*gitcmd.Command, []string, func(), error) {
-	cancel := func() {}
-	envs := []string{"GIT_FLUSH=1"}
+func checkAttrCommand(treeish string, filenames, attributes []string) *gitcmd.Command {
 	cmd := gitcmd.NewCommand("check-attr", "-z")
 	if len(attributes) == 0 {
 		cmd.AddArguments("--all")
 	}
 
-	// there is treeish, read from bare repo or temp index created by "read-tree"
 	if treeish != "" {
-		if git.DefaultFeatures().SupportCheckAttrOnBare {
-			cmd.AddArguments("--source")
-			cmd.AddDynamicArguments(treeish)
-		} else {
-			indexFilename, worktree, deleteTemporaryFile, err := gitRepo.ReadTreeToTemporaryIndex(treeish)
-			if err != nil {
-				return nil, nil, nil, err
-			}
-
-			cmd.AddArguments("--cached")
-			envs = append(envs,
-				"GIT_INDEX_FILE="+indexFilename,
-				"GIT_WORK_TREE="+worktree,
-			)
-			cancel = deleteTemporaryFile
-		}
+		cmd.AddOptionValues("--source", treeish)
 	} else {
 		// Read from existing index, in cases where the repo is bare and has an index,
 		// or the work tree contains unstaged changes that shouldn't affect the attribute check.
@@ -51,7 +33,7 @@ func checkAttrCommand(gitRepo *git.Repository, treeish string, filenames, attrib
 	if len(filenames) > 0 {
 		cmd.AddDashesAndList(filenames...)
 	}
-	return cmd, envs, cancel, nil
+	return cmd
 }
 
 type CheckAttributeOpts struct {
@@ -62,14 +44,9 @@ type CheckAttributeOpts struct {
 // CheckAttributes return the attributes of the given filenames and attributes in the given treeish.
 // If treeish is empty, then it will use current working directory, otherwise it will use the provided treeish on the bare repo
 func CheckAttributes(ctx context.Context, gitRepo *git.Repository, treeish string, opts CheckAttributeOpts) (map[string]*Attributes, error) {
-	cmd, envs, cancel, err := checkAttrCommand(gitRepo, treeish, opts.Filenames, opts.Attributes)
-	if err != nil {
-		return nil, err
-	}
-	defer cancel()
-
-	stdout, _, err := cmd.WithEnv(append(os.Environ(), envs...)).
-		WithDir(gitRepo.Path).
+	stdout, _, err := checkAttrCommand(treeish, opts.Filenames, opts.Attributes).
+		WithEnv(append(os.Environ(), "GIT_FLUSH=1")).
+		WithRepo(gitRepo).
 		RunStdBytes(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to run check-attr: %w", err)

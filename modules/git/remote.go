@@ -9,20 +9,15 @@ import (
 	"net/url"
 	"strings"
 
-	"code.gitea.io/gitea/modules/git/gitcmd"
-	"code.gitea.io/gitea/modules/util"
+	"gitea.dev/modules/git/gitcmd"
+	giturl "gitea.dev/modules/git/url"
+	"gitea.dev/modules/util"
 )
 
 // GetRemoteAddress returns remote url of git repository in the repoPath with special remote name
-func GetRemoteAddress(ctx context.Context, repoPath, remoteName string) (string, error) {
-	var cmd *gitcmd.Command
-	if DefaultFeatures().CheckVersionAtLeast("2.7") {
-		cmd = gitcmd.NewCommand("remote", "get-url").AddDynamicArguments(remoteName)
-	} else {
-		cmd = gitcmd.NewCommand("config", "--get").AddDynamicArguments("remote." + remoteName + ".url")
-	}
-
-	result, _, err := cmd.WithDir(repoPath).RunStdString(ctx)
+func GetRemoteAddress(ctx context.Context, repo RepositoryFacade, remoteName string) (string, error) {
+	cmd := gitcmd.NewCommand("remote", "get-url").AddDynamicArguments(remoteName)
+	result, _, err := cmd.WithRepo(repo).RunStdString(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -37,10 +32,9 @@ func GetRemoteAddress(ctx context.Context, repoPath, remoteName string) (string,
 type ErrInvalidCloneAddr struct {
 	Host               string
 	IsURLError         bool
-	IsInvalidPath      bool
 	IsProtocolInvalid  bool
 	IsPermissionDenied bool
-	LocalPath          bool
+	IsAuthNotSupported bool
 }
 
 // IsErrInvalidCloneAddr checks if an error is a ErrInvalidCloneAddr.
@@ -50,14 +44,14 @@ func IsErrInvalidCloneAddr(err error) bool {
 }
 
 func (err *ErrInvalidCloneAddr) Error() string {
-	if err.IsInvalidPath {
-		return fmt.Sprintf("migration/cloning from '%s' is not allowed: the provided path is invalid", err.Host)
-	}
 	if err.IsProtocolInvalid {
 		return fmt.Sprintf("migration/cloning from '%s' is not allowed: the provided url protocol is not allowed", err.Host)
 	}
 	if err.IsPermissionDenied {
 		return fmt.Sprintf("migration/cloning from '%s' is not allowed.", err.Host)
+	}
+	if err.IsAuthNotSupported {
+		return fmt.Sprintf("migration/cloning from '%s' is not allowed: username and password are not supported for SSH addresses", err.Host)
 	}
 	if err.IsURLError {
 		return fmt.Sprintf("migration/cloning from '%s' is not allowed: the provided url is invalid", err.Host)
@@ -70,32 +64,40 @@ func (err *ErrInvalidCloneAddr) Unwrap() error {
 	return util.ErrInvalidArgument
 }
 
-// IsRemoteNotExistError checks the prefix of the error message to see whether a remote does not exist.
+// IsRemoteNotExistError checks whether a "git remote" subcommand failed because the remote does not exist
 func IsRemoteNotExistError(err error) bool {
-	// see: https://github.com/go-gitea/gitea/issues/32889#issuecomment-2571848216
-	// Should not add space in the end, sometimes git will add a `:`
-	prefix1 := "fatal: No such remote" // git < 2.30, exit status 128
-	prefix2 := "error: No such remote" // git >= 2.30. exit status 2
-	return gitcmd.StderrHasPrefix(err, prefix1) || gitcmd.StderrHasPrefix(err, prefix2)
+	return gitcmd.IsErrorExitCode(err, 2)
 }
+
+const sshAddrChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._~:/@[]+-"
 
 // ParseRemoteAddr checks if given remote address is valid,
 // and returns composed URL with needed username and password.
 func ParseRemoteAddr(remoteAddr, authUsername, authPassword string) (string, error) {
 	remoteAddr = strings.TrimSpace(remoteAddr)
-	// Remote address can be HTTP/HTTPS/Git URL or local path.
-	if strings.HasPrefix(remoteAddr, "http://") ||
-		strings.HasPrefix(remoteAddr, "https://") ||
-		strings.HasPrefix(remoteAddr, "git://") {
-		u, err := url.Parse(remoteAddr)
-		if err != nil {
-			return "", &ErrInvalidCloneAddr{IsURLError: true, Host: remoteAddr}
-		}
+
+	u, err := giturl.ParseGitURL(remoteAddr)
+	if err != nil {
+		return "", &ErrInvalidCloneAddr{IsURLError: true, Host: remoteAddr}
+	}
+
+	switch u.Scheme {
+	case "http", "https", "git":
 		if len(authUsername)+len(authPassword) > 0 {
 			u.User = url.UserPassword(authUsername, authPassword)
 		}
-		remoteAddr = u.String()
+		return u.URL.String(), nil
+	case "ssh":
+		_, urlHasPassword := u.User.Password()
+		if len(authUsername)+len(authPassword) > 0 || urlHasPassword {
+			return "", &ErrInvalidCloneAddr{IsAuthNotSupported: true, Host: remoteAddr}
+		}
+		// ssh's ProxyCommand puts the host in a shell command
+		if decoded, err := url.PathUnescape(remoteAddr); err != nil || strings.ContainsFunc(decoded, func(r rune) bool { return !strings.ContainsRune(sshAddrChars, r) }) {
+			return "", &ErrInvalidCloneAddr{IsURLError: true, Host: remoteAddr}
+		}
+		return remoteAddr, nil
+	default:
+		return remoteAddr, nil
 	}
-
-	return remoteAddr, nil
 }

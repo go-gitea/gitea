@@ -6,17 +6,16 @@ package setting
 import (
 	"errors"
 	"net/http"
-	"strings"
 
-	"code.gitea.io/gitea/models/actions"
-	repo_model "code.gitea.io/gitea/models/repo"
-	unit_model "code.gitea.io/gitea/models/unit"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/templates"
-	"code.gitea.io/gitea/modules/util"
-	shared_actions "code.gitea.io/gitea/routers/web/shared/actions"
-	"code.gitea.io/gitea/services/context"
-	repo_service "code.gitea.io/gitea/services/repository"
+	"gitea.dev/models/actions"
+	repo_model "gitea.dev/models/repo"
+	unit_model "gitea.dev/models/unit"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
+	shared_actions "gitea.dev/routers/web/shared/actions"
+	"gitea.dev/services/context"
+	repo_service "gitea.dev/services/repository"
 )
 
 const tplRepoActionsGeneralSettings templates.TplName = "repo/settings/actions"
@@ -28,7 +27,7 @@ func ActionsGeneralSettings(ctx *context.Context) {
 
 	actionsUnit, err := ctx.Repo.Repository.GetUnit(ctx, unit_model.TypeActions)
 	if err != nil && !repo_model.IsErrUnitTypeNotExist(err) {
-		ctx.ServerError("GetUnit", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if actionsUnit == nil { // no actions unit
@@ -51,7 +50,7 @@ func ActionsGeneralSettings(ctx *context.Context) {
 	} else {
 		ownerActionsConfig, err := actions.GetOwnerActionsConfig(ctx, ctx.Repo.Repository.OwnerID)
 		if err != nil {
-			ctx.ServerError("GetOwnerActionsConfig", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		ctx.Data["MaxTokenPermissions"] = ownerActionsConfig.GetMaxTokenPermissions()
@@ -63,7 +62,7 @@ func ActionsGeneralSettings(ctx *context.Context) {
 		collaborativeOwnerIDs := actionsCfg.CollaborativeOwnerIDs
 		collaborativeOwners, err := user_model.GetUsersByIDs(ctx, collaborativeOwnerIDs)
 		if err != nil {
-			ctx.ServerError("GetUsersByIDs", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		ctx.Data["CollaborativeOwners"] = collaborativeOwners
@@ -85,7 +84,7 @@ func ActionsUnitPost(ctx *context.Context) {
 	}
 
 	if err != nil {
-		ctx.ServerError("UpdateRepositoryUnits", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -94,28 +93,25 @@ func ActionsUnitPost(ctx *context.Context) {
 }
 
 func AddCollaborativeOwner(ctx *context.Context) {
-	name := strings.ToLower(ctx.FormString("collaborative_owner"))
-
-	ownerID, err := user_model.GetUserOrOrgIDByName(ctx, name)
+	collUser, err := user_model.GetUserByName(ctx, ctx.FormString("collaborative_owner"))
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) {
-			ctx.Flash.Error(ctx.Tr("form.user_not_exist"))
-			ctx.JSONErrorNotFound()
+			ctx.JSONError(ctx.Tr("form.user_not_exist"))
 		} else {
-			ctx.ServerError("GetUserOrOrgIDByName", err)
+			ctx.ServerErrorAuto(err)
 		}
 		return
 	}
 
 	actionsUnit, err := ctx.Repo.Repository.GetUnit(ctx, unit_model.TypeActions)
 	if err != nil {
-		ctx.ServerError("GetUnit", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	actionsCfg := actionsUnit.ActionsConfig()
-	actionsCfg.AddCollaborativeOwner(ownerID)
+	actionsCfg.AddCollaborativeOwner(collUser.ID)
 	if err := repo_model.UpdateRepoUnitConfig(ctx, actionsUnit); err != nil {
-		ctx.ServerError("UpdateRepoUnitConfig", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -127,7 +123,7 @@ func DeleteCollaborativeOwner(ctx *context.Context) {
 
 	actionsUnit, err := ctx.Repo.Repository.GetUnit(ctx, unit_model.TypeActions)
 	if err != nil {
-		ctx.ServerError("GetUnit", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	actionsCfg := actionsUnit.ActionsConfig()
@@ -138,7 +134,7 @@ func DeleteCollaborativeOwner(ctx *context.Context) {
 	}
 	actionsCfg.RemoveCollaborativeOwner(ownerID)
 	if err := repo_model.UpdateRepoUnitConfig(ctx, actionsUnit); err != nil {
-		ctx.ServerError("UpdateRepoUnitConfig", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -151,7 +147,7 @@ func UpdateTokenPermissions(ctx *context.Context) {
 
 	actionsUnit, err := ctx.Repo.Repository.GetUnit(ctx, unit_model.TypeActions)
 	if err != nil {
-		ctx.ServerError("GetUnit", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -186,7 +182,7 @@ func UpdateTokenPermissions(ctx *context.Context) {
 	}
 
 	if err := repo_model.UpdateRepoUnitConfig(ctx, actionsUnit); err != nil {
-		ctx.ServerError("UpdateRepoUnitConfig", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 

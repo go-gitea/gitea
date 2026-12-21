@@ -4,13 +4,13 @@
 package setting
 
 import (
-	"net/http"
 	"strconv"
 
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/json"
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/services/context"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/jsonlimit"
+	"gitea.dev/modules/session"
+	"gitea.dev/modules/setting"
+	"gitea.dev/services/context"
 )
 
 func SettingsCtxData(ctx *context.Context) {
@@ -25,10 +25,24 @@ func UpdatePreferences(ctx *context.Context) {
 		CodeViewShowFileTree bool `json:"codeViewShowFileTree"`
 	}
 	form := &preferencesForm{}
-	if err := json.NewDecoder(ctx.Req.Body).Decode(&form); err != nil {
-		ctx.HTTPError(http.StatusBadRequest, "json decode failed")
+	if err := jsonlimit.DecodeFromRequest(ctx.Resp, ctx.Req, 10*1024*1024, &form); err != nil {
+		ctx.JSONError("invalid request body")
 		return
 	}
 	_ = user_model.SetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyCodeViewShowFileTree, strconv.FormatBool(form.CodeViewShowFileTree))
 	ctx.JSONOK()
+}
+
+func UpdateDashboardTab(ctx *context.Context) {
+	tab := ctx.FormString("tab")
+	if tab != user_model.DashboardTabOverview && tab != user_model.DashboardTabActivity {
+		ctx.JSONError("invalid dashboard tab")
+		return
+	}
+	if err := user_model.SetUserSetting(ctx, ctx.Doer.ID, user_model.SettingsKeyDashboardTab, tab); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	_ = ctx.Session.Set(session.KeyDashboardTab, tab)
+	ctx.RedirectToCurrentSite(ctx.FormString("redirect_to"))
 }

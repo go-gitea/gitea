@@ -12,17 +12,17 @@ import (
 	neturl "net/url"
 	"testing"
 
-	"code.gitea.io/gitea/models/packages"
-	repo_model "code.gitea.io/gitea/models/repo"
-	"code.gitea.io/gitea/models/unittest"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/gitrepo"
-	"code.gitea.io/gitea/modules/json"
-	cargo_module "code.gitea.io/gitea/modules/packages/cargo"
-	"code.gitea.io/gitea/modules/setting"
-	cargo_router "code.gitea.io/gitea/routers/api/packages/cargo"
-	cargo_service "code.gitea.io/gitea/services/packages/cargo"
-	"code.gitea.io/gitea/tests"
+	"gitea.dev/models/packages"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/json"
+	cargo_module "gitea.dev/modules/packages/cargo"
+	"gitea.dev/modules/setting"
+	cargo_router "gitea.dev/routers/api/packages/cargo"
+	cargo_service "gitea.dev/services/packages/cargo"
+	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -57,7 +57,8 @@ func testPackageCargo(t *testing.T, _ *neturl.URL) {
       }
    ],
    "homepage":"` + packageHomepage + `",
-   "license":"` + packageLicense + `"
+   "license":"` + packageLicense + `",
+   "rust_version":"1.70"
 }`
 
 		var buf bytes.Buffer
@@ -76,17 +77,17 @@ func testPackageCargo(t *testing.T, _ *neturl.URL) {
 	assert.NoError(t, err)
 
 	readGitContent := func(t *testing.T, path string) string {
-		gitRepo, err := gitrepo.OpenRepository(t.Context(), repo)
+		gitRepo, err := git.OpenRepository(t.Context(), repo)
 		assert.NoError(t, err)
 		defer gitRepo.Close()
 
-		commit, err := gitRepo.GetBranchCommit(repo.DefaultBranch)
+		commit, err := gitRepo.GetBranchCommit(t.Context(), repo.DefaultBranch)
 		assert.NoError(t, err)
 
-		blob, err := commit.GetBlobByPath(path)
+		blob, err := commit.GetBlobByPath(t.Context(), gitRepo, path)
 		assert.NoError(t, err)
 
-		content, err := blob.GetBlobContent(1024)
+		content, err := blob.GetBlobContent(t.Context(), 1024)
 		assert.NoError(t, err)
 
 		return content
@@ -134,8 +135,7 @@ func testPackageCargo(t *testing.T, _ *neturl.URL) {
 				AddBasicAuth(user.Name)
 			resp := MakeRequest(t, req, http.StatusBadRequest)
 
-			var status cargo_router.StatusResponse
-			DecodeJSON(t, resp, &status)
+			status := DecodeJSON(t, resp, &cargo_router.StatusResponse{})
 			assert.False(t, status.OK)
 
 			content = createPackage("test", "-1.0.0")
@@ -144,7 +144,7 @@ func testPackageCargo(t *testing.T, _ *neturl.URL) {
 				AddBasicAuth(user.Name)
 			resp = MakeRequest(t, req, http.StatusBadRequest)
 
-			DecodeJSON(t, resp, &status)
+			status = DecodeJSON(t, resp, &cargo_router.StatusResponse{})
 			assert.False(t, status.OK)
 		})
 
@@ -174,8 +174,7 @@ func testPackageCargo(t *testing.T, _ *neturl.URL) {
 				AddBasicAuth(user.Name)
 			resp := MakeRequest(t, req, http.StatusOK)
 
-			var status cargo_router.StatusResponse
-			DecodeJSON(t, resp, &status)
+			status := DecodeJSON(t, resp, &cargo_router.StatusResponse{})
 			assert.True(t, status.OK)
 
 			pvs, err := packages.GetVersionsByPackageType(t.Context(), user.ID, packages.TypeCargo)
@@ -269,6 +268,7 @@ func testPackageCargo(t *testing.T, _ *neturl.URL) {
 						assert.NotNil(t, dep.Registry)
 						assert.Equal(t, "https://gitea.io/user/_cargo-index", *dep.Registry)
 						assert.Nil(t, dep.Package)
+						assert.Equal(t, "1.70", entry.RustVersion)
 					})
 				})
 			})
@@ -320,8 +320,7 @@ func testPackageCargo(t *testing.T, _ *neturl.URL) {
 				AddBasicAuth(user.Name)
 			resp := MakeRequest(t, req, http.StatusOK)
 
-			var result cargo_router.SearchResult
-			DecodeJSON(t, resp, &result)
+			result := DecodeJSON(t, resp, &cargo_router.SearchResult{})
 
 			assert.Equal(t, c.ExpectedTotal, result.Meta.Total, "case %d: unexpected total hits", i)
 			assert.Len(t, result.Crates, c.ExpectedResults, "case %d: unexpected result count", i)
@@ -335,8 +334,7 @@ func testPackageCargo(t *testing.T, _ *neturl.URL) {
 			AddBasicAuth(user.Name)
 		resp := MakeRequest(t, req, http.StatusOK)
 
-		var status cargo_router.StatusResponse
-		DecodeJSON(t, resp, &status)
+		status := DecodeJSON(t, resp, &cargo_router.StatusResponse{})
 		assert.True(t, status.OK)
 
 		content := readGitContent(t, cargo_service.BuildPackagePath(packageName))
@@ -355,8 +353,7 @@ func testPackageCargo(t *testing.T, _ *neturl.URL) {
 			AddBasicAuth(user.Name)
 		resp := MakeRequest(t, req, http.StatusOK)
 
-		var status cargo_router.StatusResponse
-		DecodeJSON(t, resp, &status)
+		status := DecodeJSON(t, resp, &cargo_router.StatusResponse{})
 		assert.True(t, status.OK)
 
 		content := readGitContent(t, cargo_service.BuildPackagePath(packageName))
@@ -374,8 +371,7 @@ func testPackageCargo(t *testing.T, _ *neturl.URL) {
 		req := NewRequest(t, "GET", fmt.Sprintf("%s/%s/owners", url, neturl.PathEscape(packageName)))
 		resp := MakeRequest(t, req, http.StatusOK)
 
-		var owners cargo_router.Owners
-		DecodeJSON(t, resp, &owners)
+		owners := DecodeJSON(t, resp, &cargo_router.Owners{})
 
 		assert.Len(t, owners.Users, 1)
 		assert.Equal(t, user.ID, owners.Users[0].ID)

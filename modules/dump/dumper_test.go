@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"code.gitea.io/gitea/modules/timeutil"
+	"gitea.dev/modules/timeutil"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -47,9 +47,11 @@ func TestPrepareFileNameAndType(t *testing.T) {
 	test("a.zip", "tar.gz", "a.zip", "tar.gz")
 	test("a.zip", "no-such", "", "")
 
-	test("a.tar.gz", "", "a.tar.gz", "zip")
+	test("a.tar.gz", "", "a.tar.gz", "tar.gz")
 	test("a.tar.gz", "tar.gz", "a.tar.gz", "tar.gz")
 	test("a.tar.gz", "no-such", "", "")
+
+	test("a.b", "", "a.b", "zip")
 }
 
 func TestIsSubDir(t *testing.T) {
@@ -74,16 +76,14 @@ func TestDumperIntegration(t *testing.T) {
 	dumper, err := NewDumper(t.Context(), "zip", &buf)
 	require.NoError(t, err)
 
-	tmpDir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(tmpDir, "test.txt"), nil, 0o644)
-	f, _ := os.Open(filepath.Join(tmpDir, "test.txt"))
-
-	fi, _ := f.Stat()
-	err = dumper.AddFileByReader(f, fi, "test.txt")
+	f, err := os.Create(filepath.Join(t.TempDir(), "test.txt"))
 	require.NoError(t, err)
+	defer f.Close()
 
-	err = dumper.Close()
+	fi, err := f.Stat()
 	require.NoError(t, err)
+	require.NoError(t, dumper.AddFileByReader(f, fi, "test.txt"))
+	require.NoError(t, dumper.Close())
 
 	assert.Positive(t, buf.Len())
 }

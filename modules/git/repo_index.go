@@ -6,83 +6,20 @@ package git
 import (
 	"bytes"
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 
-	"code.gitea.io/gitea/modules/git/gitcmd"
-	"code.gitea.io/gitea/modules/setting"
+	"gitea.dev/modules/git/gitcmd"
 )
 
 // ReadTreeToIndex reads a treeish to the index
-func (repo *Repository) ReadTreeToIndex(treeish string, indexFilename ...string) error {
-	objectFormat, err := repo.GetObjectFormat()
-	if err != nil {
-		return err
-	}
-
-	if len(treeish) != objectFormat.FullLength() {
-		res, _, err := gitcmd.NewCommand("rev-parse", "--verify").AddDynamicArguments(treeish).WithDir(repo.Path).RunStdString(repo.Ctx)
-		if err != nil {
-			return err
-		}
-		if len(res) > 0 {
-			treeish = res[:len(res)-1]
-		}
-	}
-	id, err := NewIDFromString(treeish)
-	if err != nil {
-		return err
-	}
-	return repo.readTreeToIndex(id, indexFilename...)
-}
-
-func (repo *Repository) readTreeToIndex(id ObjectID, indexFilename ...string) error {
-	var env []string
-	if len(indexFilename) > 0 {
-		env = append(os.Environ(), "GIT_INDEX_FILE="+indexFilename[0])
-	}
-	_, _, err := gitcmd.NewCommand("read-tree").AddDynamicArguments(id.String()).WithDir(repo.Path).WithEnv(env).RunStdString(repo.Ctx)
-	if err != nil {
-		return err
-	}
-	return nil
-}
-
-// ReadTreeToTemporaryIndex reads a treeish to a temporary index file
-func (repo *Repository) ReadTreeToTemporaryIndex(treeish string) (tmpIndexFilename, tmpDir string, cancel context.CancelFunc, err error) {
-	defer func() {
-		// if error happens and there is a cancel function, do clean up
-		if err != nil && cancel != nil {
-			cancel()
-			cancel = nil
-		}
-	}()
-
-	tmpDir, cancel, err = setting.AppDataTempDir("git-repo-content").MkdirTempRandom("index")
-	if err != nil {
-		return "", "", nil, err
-	}
-
-	tmpIndexFilename = filepath.Join(tmpDir, ".tmp-index")
-
-	err = repo.ReadTreeToIndex(treeish, tmpIndexFilename)
-	if err != nil {
-		return "", "", cancel, err
-	}
-	return tmpIndexFilename, tmpDir, cancel, nil
-}
-
-// EmptyIndex empties the index
-func (repo *Repository) EmptyIndex() error {
-	_, _, err := gitcmd.NewCommand("read-tree", "--empty").WithDir(repo.Path).RunStdString(repo.Ctx)
-	return err
+func (repo *Repository) ReadTreeToIndex(ctx context.Context, treeish string) error {
+	return gitcmd.NewCommand("read-tree").AddDynamicArguments(treeish).WithRepo(repo).RunWithStderr(ctx)
 }
 
 // LsFiles checks if the given filenames are in the index
-func (repo *Repository) LsFiles(filenames ...string) ([]string, error) {
-	cmd := gitcmd.NewCommand("ls-files", "-z").AddDashesAndList(filenames...)
-	res, _, err := cmd.WithDir(repo.Path).RunStdBytes(repo.Ctx)
+func (repo *Repository) LsFiles(ctx context.Context, filenames ...string) ([]string, error) {
+	cmd := gitcmd.NewCommand("ls-files", "-z").AddDashesAndLiteralPaths(filenames...)
+	res, _, err := cmd.WithRepo(repo).RunStdBytes(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -95,8 +32,8 @@ func (repo *Repository) LsFiles(filenames ...string) ([]string, error) {
 }
 
 // RemoveFilesFromIndex removes given filenames from the index - it does not check whether they are present.
-func (repo *Repository) RemoveFilesFromIndex(filenames ...string) error {
-	objectFormat, err := repo.GetObjectFormat()
+func (repo *Repository) RemoveFilesFromIndex(ctx context.Context, filenames ...string) error {
+	objectFormat, err := repo.GetObjectFormat(ctx)
 	if err != nil {
 		return err
 	}
@@ -109,9 +46,9 @@ func (repo *Repository) RemoveFilesFromIndex(filenames ...string) error {
 		}
 	}
 	return cmd.
-		WithDir(repo.Path).
+		WithRepo(repo).
 		WithStdinBytes(input.Bytes()).
-		RunWithStderr(repo.Ctx)
+		RunWithStderr(ctx)
 }
 
 type IndexObjectInfo struct {
@@ -121,7 +58,7 @@ type IndexObjectInfo struct {
 }
 
 // AddObjectsToIndex adds the provided object hashes to the index at the provided filenames
-func (repo *Repository) AddObjectsToIndex(objects ...IndexObjectInfo) error {
+func (repo *Repository) AddObjectsToIndex(ctx context.Context, objects ...IndexObjectInfo) error {
 	cmd := gitcmd.NewCommand("update-index", "--add", "--replace", "-z", "--index-info")
 	input := new(bytes.Buffer)
 	for _, object := range objects {
@@ -129,19 +66,19 @@ func (repo *Repository) AddObjectsToIndex(objects ...IndexObjectInfo) error {
 		input.WriteString(object.Mode + " blob " + object.Object.String() + "\t" + object.Filename + "\000")
 	}
 	return cmd.
-		WithDir(repo.Path).
+		WithRepo(repo).
 		WithStdinBytes(input.Bytes()).
-		RunWithStderr(repo.Ctx)
+		RunWithStderr(ctx)
 }
 
 // AddObjectToIndex adds the provided object hash to the index at the provided filename
-func (repo *Repository) AddObjectToIndex(mode string, object ObjectID, filename string) error {
-	return repo.AddObjectsToIndex(IndexObjectInfo{Mode: mode, Object: object, Filename: filename})
+func (repo *Repository) AddObjectToIndex(ctx context.Context, mode string, object ObjectID, filename string) error {
+	return repo.AddObjectsToIndex(ctx, IndexObjectInfo{Mode: mode, Object: object, Filename: filename})
 }
 
 // WriteTree writes the current index as a tree to the object db and returns its hash
-func (repo *Repository) WriteTree() (*Tree, error) {
-	stdout, _, runErr := gitcmd.NewCommand("write-tree").WithDir(repo.Path).RunStdString(repo.Ctx)
+func (repo *Repository) WriteTree(ctx context.Context) (*Tree, error) {
+	stdout, _, runErr := gitcmd.NewCommand("write-tree").WithRepo(repo).RunStdString(ctx)
 	if runErr != nil {
 		return nil, runErr
 	}
@@ -149,5 +86,5 @@ func (repo *Repository) WriteTree() (*Tree, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewTree(repo, id), nil
+	return newTree(id), nil
 }

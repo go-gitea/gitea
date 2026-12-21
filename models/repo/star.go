@@ -6,12 +6,14 @@ package repo
 import (
 	"context"
 
-	"code.gitea.io/gitea/models/db"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/timeutil"
+	"gitea.dev/models/db"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/timeutil"
+
+	"xorm.io/builder"
 )
 
-// Star represents a starred repo by an user.
+// Star represents a starred repo by a user.
 type Star struct {
 	ID          int64              `xorm:"pk autoincr"`
 	UID         int64              `xorm:"UNIQUE(s)"`
@@ -68,23 +70,15 @@ func StarRepo(ctx context.Context, doer *user_model.User, repo *Repository, star
 
 // IsStaring checks if user has starred given repository.
 func IsStaring(ctx context.Context, userID, repoID int64) bool {
-	has, _ := db.GetEngine(ctx).Get(&Star{UID: userID, RepoID: repoID})
+	has, _ := db.Exist[Star](ctx, builder.Eq{"uid": userID, "repo_id": repoID})
 	return has
 }
 
 // GetStargazers returns the users that starred the repo.
-func GetStargazers(ctx context.Context, repo *Repository, opts db.ListOptions) ([]*user_model.User, error) {
+func GetStargazers(ctx context.Context, repo *Repository, viewer *user_model.User, opts db.ListOptions) ([]*user_model.User, int64, error) {
 	sess := db.GetEngine(ctx).Where("star.repo_id = ?", repo.ID).
 		Join("LEFT", "star", "`user`.id = star.uid")
-	if opts.Page > 0 {
-		sess = db.SetSessionPagination(sess, &opts)
-
-		users := make([]*user_model.User, 0, opts.PageSize)
-		return users, sess.Find(&users)
-	}
-
-	users := make([]*user_model.User, 0, 8)
-	return users, sess.Find(&users)
+	return user_model.FindVisibleUsers(sess, viewer, opts)
 }
 
 // ClearRepoStars clears all stars for a repository and from the user that starred it.

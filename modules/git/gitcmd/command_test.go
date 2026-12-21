@@ -4,16 +4,18 @@
 package gitcmd
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/modules/tempdir"
-	"code.gitea.io/gitea/modules/testlogger"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/tempdir"
+	"gitea.dev/modules/testlogger"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,7 +26,7 @@ func testMain(m *testing.M) int {
 	// "setting.Git.HomePath" is initialized in "git" package but really used in "gitcmd" package
 	gitHomePath, cleanup, err := tempdir.OsTempDir("gitea-test").MkdirTempRandom("git-home")
 	if err != nil {
-		testlogger.Panicf("failed to create temp dir: %v", err)
+		return testlogger.MainErrorf("failed to create temp dir: %v", err)
 	}
 	defer cleanup()
 
@@ -77,10 +79,27 @@ func TestRunWithContextStd(t *testing.T) {
 		cmd := NewCommand()
 		cmd.AddDynamicArguments("-test")
 		assert.ErrorIs(t, cmd.Run(t.Context()), ErrBrokenCommand)
+		assert.Empty(t, cmd.args)
 
 		cmd = NewCommand()
 		cmd.AddDynamicArguments("--test")
 		assert.ErrorIs(t, cmd.Run(t.Context()), ErrBrokenCommand)
+		assert.Empty(t, cmd.args)
+
+		cmd = NewCommand()
+		cmd.AddOptionGrepExpr("-x")
+		assert.ErrorIs(t, cmd.Run(t.Context()), ErrBrokenCommand)
+		assert.Empty(t, cmd.args)
+
+		cmd = NewCommand("any")
+		cmd.AddOptionGrepExpr("-x")
+		assert.ErrorIs(t, cmd.Run(t.Context()), ErrBrokenCommand)
+		assert.Equal(t, []string{"any"}, cmd.args)
+
+		cmd = NewCommand("grep")
+		cmd.AddOptionGrepExpr("-x")
+		assert.NoError(t, cmd.RunWithStderr(t.Context()))
+		assert.Equal(t, []string{"grep", "-e", "-x"}, cmd.args)
 	}
 
 	{
@@ -108,13 +127,16 @@ func TestCommandString(t *testing.T) {
 	cmd := NewCommand("a", "-m msg", "it's a test", `say "hello"`)
 	assert.Equal(t, cmd.prog+` a "-m msg" "it's a test" "say \"hello\""`, cmd.LogString())
 
-	cmd = NewCommand("url: https://a:b@c/", "/root/dir-a/dir-b")
-	assert.Equal(t, cmd.prog+` "url: https://sanitized-credential@c/" .../dir-a/dir-b`, cmd.LogString())
+	absDir := filepath.Join(HomeDir(), "dir-a", "dir-b")
+	cmd = NewCommand("url: https://a:b@c/").AddDynamicArguments(absDir)
+	assert.Equal(t, cmd.prog+` "url: https://(masked)@c/" .../dir-a/dir-b`, cmd.LogString())
+
+	cmd = NewCommand("url: a:b@c/").AddDynamicArguments(absDir)
+	assert.Equal(t, cmd.prog+` "url: (masked)@c/" .../dir-a/dir-b`, cmd.LogString())
 }
 
 func TestRunStdError(t *testing.T) {
-	e := &runStdError{stderr: "some error"}
-	var err RunStdError = e
+	err := NewRunStdError(assert.AnError, "some error")
 
 	var asErr RunStdError
 	require.ErrorAs(t, err, &asErr)
@@ -136,4 +158,16 @@ func TestRunWithContextTimeout(t *testing.T) {
 		err := cmd.WithTimeout(1 * time.Millisecond).Run(t.Context())
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 	})
+}
+
+func TestRunWithScannerSplitError(t *testing.T) {
+	cmd := NewCommand("--version")
+	err := RunWithScannerSplit(t.Context(), cmd, func([]byte, bool) (int, []byte, error) { return 0, nil, assert.AnError }, nil)
+	require.ErrorIs(t, err, assert.AnError)
+	assert.ErrorIs(t, context.Cause(cmd.cmdCtx), assert.AnError)
+
+	cmd = NewCommand("--version")
+	err = RunWithScannerSplit(t.Context(), cmd, bufio.ScanLines, func(Context, []byte) error { return assert.AnError })
+	require.ErrorIs(t, err, assert.AnError)
+	assert.ErrorIs(t, context.Cause(cmd.cmdCtx), assert.AnError)
 }

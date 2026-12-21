@@ -4,12 +4,11 @@
 package repo
 
 import (
-	git_model "code.gitea.io/gitea/models/git"
-	access_model "code.gitea.io/gitea/models/perm/access"
-	unit_model "code.gitea.io/gitea/models/unit"
-	"code.gitea.io/gitea/modules/log"
-	"code.gitea.io/gitea/services/context"
-	repo_service "code.gitea.io/gitea/services/repository"
+	git_model "gitea.dev/models/git"
+	unit_model "gitea.dev/models/unit"
+	"gitea.dev/modules/log"
+	"gitea.dev/services/context"
+	repo_service "gitea.dev/services/repository"
 )
 
 type RecentBranchesPromptDataStruct struct {
@@ -18,10 +17,6 @@ type RecentBranchesPromptDataStruct struct {
 
 func prepareRecentlyPushedNewBranches(ctx *context.Context) {
 	if ctx.Doer == nil {
-		return
-	}
-	if err := ctx.Repo.Repository.GetBaseRepo(ctx); err != nil {
-		log.Error("GetBaseRepo: %v", err)
 		return
 	}
 
@@ -33,7 +28,7 @@ func prepareRecentlyPushedNewBranches(ctx *context.Context) {
 		opts.BaseRepo = ctx.Repo.Repository.BaseRepo
 	}
 
-	baseRepoPerm, err := access_model.GetDoerRepoPermission(ctx, opts.BaseRepo, ctx.Doer)
+	baseRepoPerm, err := ctx.DoerRepoPermission(opts.BaseRepo)
 	if err != nil {
 		log.Error("GetDoerRepoPermission: %v", err)
 		return

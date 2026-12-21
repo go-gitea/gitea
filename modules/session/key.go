@@ -4,8 +4,19 @@
 package session
 
 const (
-	KeyUID   = "uid"
-	KeyUname = "uname"
+	KeyUID = "uid"
+
+	KeyImpersonatorData = "impersonatorData"
 
 	KeyUserHasTwoFactorAuth = "userHasTwoFactorAuth"
+
+	KeyDashboardTab = "dashboardTab"
+
+	KeyOAuth2PendingSignIn = "oauth2PendingSignIn"
+
+	// KeySignInMethod records how the current session was authenticated so logout
+	// can decide whether RP-initiated OIDC logout is appropriate.
+	KeySignInMethod = "signInMethod"
+
+	SignInMethodOAuth2 = "oauth2"
 )

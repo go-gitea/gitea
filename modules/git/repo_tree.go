@@ -5,12 +5,12 @@
 package git
 
 import (
-	"bytes"
+	"context"
 	"os"
 	"strings"
 	"time"
 
-	"code.gitea.io/gitea/modules/git/gitcmd"
+	"gitea.dev/modules/git/gitcmd"
 )
 
 // CommitTreeOpts represents the possible options to CommitTree
@@ -23,7 +23,11 @@ type CommitTreeOpts struct {
 }
 
 // CommitTree creates a commit from a given tree id for the user with provided message
-func (repo *Repository) CommitTree(author, committer *Signature, tree *Tree, opts CommitTreeOpts) (ObjectID, error) {
+func CommitTree(ctx context.Context, repo RepositoryFacade, author, committer *Signature, treeID string, opts CommitTreeOpts) (ObjectID, error) {
+	message, err := PrepareObjectMessage(ObjectCommit, opts.Message)
+	if err != nil {
+		return nil, err
+	}
 	commitTimeStr := time.Now().Format(time.RFC3339)
 
 	// Because this may call hooks we should pass in the environment
@@ -35,15 +39,11 @@ func (repo *Repository) CommitTree(author, committer *Signature, tree *Tree, opt
 		"GIT_COMMITTER_EMAIL="+committer.Email,
 		"GIT_COMMITTER_DATE="+commitTimeStr,
 	)
-	cmd := gitcmd.NewCommand("commit-tree").AddDynamicArguments(tree.ID.String())
+	cmd := gitcmd.NewCommand("commit-tree").AddDynamicArguments(treeID)
 
 	for _, parent := range opts.Parents {
 		cmd.AddArguments("-p").AddDynamicArguments(parent)
 	}
-
-	messageBytes := new(bytes.Buffer)
-	_, _ = messageBytes.WriteString(opts.Message)
-	_, _ = messageBytes.WriteString("\n")
 
 	if opts.Key != nil {
 		if opts.Key.Format != "" {
@@ -59,11 +59,35 @@ func (repo *Repository) CommitTree(author, committer *Signature, tree *Tree, opt
 	}
 
 	stdout, _, err := cmd.WithEnv(env).
-		WithDir(repo.Path).
-		WithStdinBytes(messageBytes.Bytes()).
-		RunStdString(repo.Ctx)
+		WithRepo(repo).
+		WithStdinBytes(message).
+		RunStdString(ctx)
 	if err != nil {
 		return nil, err
 	}
 	return NewIDFromString(strings.TrimSpace(stdout))
+}
+
+// GetTree resolves a revision to its tree.
+func (repo *Repository) GetTree(_ctx context.Context, idStr string) (*Tree, error) {
+	if !IsValidRevision(idStr) {
+		return nil, ErrNotExist{ID: idStr}
+	}
+	batch, cancel, err := repo.CatFileBatch()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+
+	info, err := batch.QueryInfo(idStr + "^{tree}")
+	if IsErrNotExist(err) {
+		return nil, ErrNotExist{ID: idStr}
+	} else if err != nil {
+		return nil, err
+	}
+	treeID, err := NewIDFromString(info.ID)
+	if err != nil {
+		return nil, err
+	}
+	return newTree(treeID), nil
 }

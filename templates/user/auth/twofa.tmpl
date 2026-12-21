@@ -2,7 +2,7 @@
 <div role="main" aria-label="{{.Title}}" class="page-content user signin">
 	<div class="ui middle very relaxed page grid">
 		<div class="column">
-			<form class="ui form tw-max-w-2xl tw-m-auto" action="{{.Link}}" method="post">
+			<form class="ui form tw-max-w-2xl tw-m-auto form-fetch-action" action="{{.Link}}" method="post">
 				<h3 class="ui top attached header">
 					{{ctx.Locale.Tr "twofa"}}
 				</h3>
@@ -14,7 +14,7 @@
 					</div>
 
 					<div class="inline field">
-						<button class="ui primary button">{{ctx.Locale.Tr "auth.verify"}}</button>
+						<button type="submit" class="ui primary button">{{ctx.Locale.Tr "auth.verify"}}</button>
 						<a href="{{AppSubUrl}}/user/two_factor/scratch">{{ctx.Locale.Tr "auth.use_scratch_code"}}</a>
 					</div>
 				</div>

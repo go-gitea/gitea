@@ -5,9 +5,8 @@ package auth
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base32"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -15,23 +14,26 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"uuid"
 
-	"code.gitea.io/gitea/models/db"
-	"code.gitea.io/gitea/modules/container"
-	"code.gitea.io/gitea/modules/setting"
-	"code.gitea.io/gitea/modules/timeutil"
-	"code.gitea.io/gitea/modules/util"
+	"gitea.dev/models/db"
+	"gitea.dev/modules/container"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 
-	uuid "github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
+	"golang.org/x/oauth2"
 	"xorm.io/builder"
-	"xorm.io/xorm"
 )
 
 // Authorization codes should expire within 10 minutes per https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.2
 const oauth2AuthorizationCodeValidity = 10 * time.Minute
 
-var ErrOAuth2AuthorizationCodeInvalidated = errors.New("oauth2 authorization code already invalidated")
+var (
+	ErrOAuth2AuthorizationCodeInvalidated = errors.New("oauth2 authorization code already invalidated")
+	ErrOAuth2GrantStaleCounter            = errors.New("oauth2 grant state changed during token refresh")
+)
 
 // OAuth2Application represents an OAuth2 client (RFC 6749)
 type OAuth2Application struct {
@@ -46,6 +48,7 @@ type OAuth2Application struct {
 	// https://datatracker.ietf.org/doc/html/rfc8252#section-8.4
 	ConfidentialClient         bool               `xorm:"NOT NULL DEFAULT TRUE"`
 	SkipSecondaryAuthorization bool               `xorm:"NOT NULL DEFAULT FALSE"`
+	EnableDeviceFlow           bool               `xorm:"NOT NULL DEFAULT FALSE"`
 	RedirectURIs               []string           `xorm:"redirect_uris JSON TEXT"`
 	CreatedUnix                timeutil.TimeStamp `xorm:"INDEX created"`
 	UpdatedUnix                timeutil.TimeStamp `xorm:"INDEX updated"`
@@ -61,6 +64,7 @@ type BuiltinOAuth2Application struct {
 	ConfigName   string
 	DisplayName  string
 	RedirectURIs []string
+	deviceFlow   bool
 }
 
 func BuiltinApplications() map[string]*BuiltinOAuth2Application {
@@ -69,16 +73,34 @@ func BuiltinApplications() map[string]*BuiltinOAuth2Application {
 		ConfigName:   "git-credential-oauth",
 		DisplayName:  "git-credential-oauth",
 		RedirectURIs: []string{"http://127.0.0.1", "https://127.0.0.1"},
+		deviceFlow:   true,
 	}
 	m["e90ee53c-94e2-48ac-9358-a874fb9e0662"] = &BuiltinOAuth2Application{
 		ConfigName:   "git-credential-manager",
 		DisplayName:  "Git Credential Manager",
 		RedirectURIs: []string{"http://127.0.0.1", "https://127.0.0.1"},
+		deviceFlow:   true,
 	}
 	m["d57cb8c4-630c-4168-8324-ec79935e18d4"] = &BuiltinOAuth2Application{
-		ConfigName:   "tea",
-		DisplayName:  "tea",
+		ConfigName:   "gitea-cli",
+		DisplayName:  "gitea-cli",
 		RedirectURIs: []string{"http://127.0.0.1", "https://127.0.0.1"},
+		deviceFlow:   true,
+	}
+	m["b757811a-05c8-4c76-8d74-a5ee3d2073f2"] = &BuiltinOAuth2Application{
+		ConfigName:   "gitea-app",
+		DisplayName:  "Gitea App",
+		RedirectURIs: []string{"com.gitea.app://oauth/callback"},
+	}
+	m["75a9ec3e-42b5-40cb-9144-9ea96ecd56a6"] = &BuiltinOAuth2Application{
+		ConfigName:  "gitea-vscode",
+		DisplayName: "gitea-vscode",
+		RedirectURIs: []string{
+			"http://127.0.0.1",
+			"https://127.0.0.1",
+			"vscode://gitea.gitea-for-vscode/auth/callback",
+			"vscode-insiders://gitea.gitea-for-vscode/auth/callback",
+		},
 	}
 	return m
 }
@@ -123,14 +145,20 @@ func Init(ctx context.Context) error {
 			if err := deleteOAuth2Application(ctx, app.ID, 0); err != nil {
 				return err
 			}
+		} else if enable := builtinApps[app.ClientID].deviceFlow; app.EnableDeviceFlow != enable { // built-in apps are locked, their settings follow the code
+			app.EnableDeviceFlow = enable
+			if _, err := db.GetEngine(ctx).ID(app.ID).Cols("enable_device_flow").Update(app); err != nil {
+				return err
+			}
 		}
 	}
 	for clientID := range clientIDsToAdd {
 		builtinApp := builtinApps[clientID]
 		if err := db.Insert(ctx, &OAuth2Application{
-			Name:         builtinApp.DisplayName,
-			ClientID:     clientID,
-			RedirectURIs: builtinApp.RedirectURIs,
+			Name:             builtinApp.DisplayName,
+			ClientID:         clientID,
+			RedirectURIs:     builtinApp.RedirectURIs,
+			EnableDeviceFlow: builtinApp.deviceFlow,
 		}); err != nil {
 			return err
 		}
@@ -151,30 +179,40 @@ func (app *OAuth2Application) ContainsRedirectURI(redirectURI string) bool {
 	// https://www.rfc-editor.org/rfc/rfc6819#section-5.2.3.3
 	// https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
 	// https://datatracker.ietf.org/doc/html/draft-ietf-oauth-security-topics-12#section-3.1
-	contains := func(s string) bool {
-		s = strings.TrimSuffix(strings.ToLower(s), "/")
-		for _, u := range app.RedirectURIs {
-			if strings.TrimSuffix(strings.ToLower(u), "/") == s {
+	redirectCandidates := []string{redirectURI}
+	if !app.ConfidentialClient {
+		loopbackRedirect, ok := normalizePublicClientRedirectURI(redirectURI)
+		if ok {
+			redirectCandidates = append(redirectCandidates, loopbackRedirect)
+		}
+	}
+
+	for _, candidate := range redirectCandidates {
+		normalizedCandidate := normalizeRedirectURIForComparison(candidate)
+		for _, registeredURI := range app.RedirectURIs {
+			if normalizeRedirectURIForComparison(registeredURI) == normalizedCandidate {
 				return true
 			}
 		}
-		return false
 	}
-	if !app.ConfidentialClient {
-		uri, err := url.Parse(redirectURI)
-		// ignore port for http loopback uris following https://datatracker.ietf.org/doc/html/rfc8252#section-7.3
-		if err == nil && uri.Scheme == "http" && uri.Port() != "" {
-			ip := net.ParseIP(uri.Hostname())
-			if ip != nil && ip.IsLoopback() {
-				// strip port
-				uri.Host = uri.Hostname()
-				if contains(uri.String()) {
-					return true
-				}
-			}
-		}
+
+	return false
+}
+
+func normalizeRedirectURIForComparison(redirectURI string) string {
+	return strings.TrimSuffix(util.ToLowerASCII(redirectURI), "/")
+}
+
+func normalizePublicClientRedirectURI(redirectURI string) (string, bool) {
+	parsedURI, err := url.Parse(redirectURI)
+	if err != nil || parsedURI.Scheme != "http" || parsedURI.Port() == "" {
+		return "", false
 	}
-	return contains(redirectURI)
+	if ip := net.ParseIP(parsedURI.Hostname()); ip == nil || !ip.IsLoopback() {
+		return "", false
+	}
+	parsedURI.Host = parsedURI.Hostname()
+	return parsedURI.String(), true
 }
 
 // Base32 characters, but lowercased.
@@ -185,15 +223,12 @@ var base32Lower = base32.NewEncoding(lowerBase32Chars).WithPadding(base32.NoPadd
 
 // GenerateClientSecret will generate the client secret and returns the plaintext and saves the hash at the database
 func (app *OAuth2Application) GenerateClientSecret(ctx context.Context) (string, error) {
-	rBytes, err := util.CryptoRandomBytes(32)
-	if err != nil {
-		return "", err
-	}
+	rBytes := util.CryptoRandomBytes(32)
 	// Add a prefix to the base32, this is in order to make it easier
 	// for code scanners to grab sensitive tokens.
 	clientSecret := "gto_" + base32Lower.EncodeToString(rBytes)
 
-	hashedSecret, err := bcrypt.GenerateFromPassword([]byte(clientSecret), bcrypt.DefaultCost)
+	hashedSecret, err := bcrypt.GenerateFromPassword([]byte(clientSecret), util.Iif(setting.IsInTesting, bcrypt.MinCost, bcrypt.DefaultCost))
 	if err != nil {
 		return "", err
 	}
@@ -209,10 +244,10 @@ func (app *OAuth2Application) ValidateClientSecret(secret []byte) bool {
 	return bcrypt.CompareHashAndPassword([]byte(app.ClientSecret), secret) == nil
 }
 
-// GetGrantByUserID returns a OAuth2Grant by its user and application ID
+// GetGrantByUserID returns the user's browser flow grant for the application, device flow grants are separate
 func (app *OAuth2Application) GetGrantByUserID(ctx context.Context, userID int64) (grant *OAuth2Grant, err error) {
 	grant = new(OAuth2Grant)
-	if has, err := db.GetEngine(ctx).Where("user_id = ? AND application_id = ?", userID, app.ID).Get(grant); err != nil {
+	if has, err := db.GetEngine(ctx).Where("user_id = ? AND application_id = ? AND device_code_hash = ''", userID, app.ID).Get(grant); err != nil {
 		return nil, err
 	} else if !has {
 		return nil, nil //nolint:nilnil // return nil to indicate that the object does not exist
@@ -220,7 +255,7 @@ func (app *OAuth2Application) GetGrantByUserID(ctx context.Context, userID int64
 	return grant, nil
 }
 
-// CreateGrant generates a grant for an user
+// CreateGrant generates a grant for a user
 func (app *OAuth2Application) CreateGrant(ctx context.Context, userID int64, scope string) (*OAuth2Grant, error) {
 	grant := &OAuth2Grant{
 		ApplicationID: app.ID,
@@ -263,6 +298,7 @@ type CreateOAuth2ApplicationOptions struct {
 	UserID                     int64
 	ConfidentialClient         bool
 	SkipSecondaryAuthorization bool
+	EnableDeviceFlow           bool
 	RedirectURIs               []string
 }
 
@@ -276,6 +312,7 @@ func CreateOAuth2Application(ctx context.Context, opts CreateOAuth2ApplicationOp
 		RedirectURIs:               opts.RedirectURIs,
 		ConfidentialClient:         opts.ConfidentialClient,
 		SkipSecondaryAuthorization: opts.SkipSecondaryAuthorization,
+		EnableDeviceFlow:           opts.EnableDeviceFlow && !opts.ConfidentialClient,
 	}
 	if err := db.Insert(ctx, app); err != nil {
 		return nil, err
@@ -290,6 +327,7 @@ type UpdateOAuth2ApplicationOptions struct {
 	UserID                     int64
 	ConfidentialClient         bool
 	SkipSecondaryAuthorization bool
+	EnableDeviceFlow           bool
 	RedirectURIs               []string
 }
 
@@ -312,6 +350,7 @@ func UpdateOAuth2Application(ctx context.Context, opts UpdateOAuth2ApplicationOp
 		app.RedirectURIs = opts.RedirectURIs
 		app.ConfidentialClient = opts.ConfidentialClient
 		app.SkipSecondaryAuthorization = opts.SkipSecondaryAuthorization
+		app.EnableDeviceFlow = opts.EnableDeviceFlow && !opts.ConfidentialClient
 
 		if err = updateOAuth2Application(ctx, app); err != nil {
 			return nil, err
@@ -323,7 +362,7 @@ func UpdateOAuth2Application(ctx context.Context, opts UpdateOAuth2ApplicationOp
 }
 
 func updateOAuth2Application(ctx context.Context, app *OAuth2Application) error {
-	if _, err := db.GetEngine(ctx).ID(app.ID).UseBool("confidential_client", "skip_secondary_authorization").Update(app); err != nil {
+	if _, err := db.GetEngine(ctx).ID(app.ID).UseBool("confidential_client", "skip_secondary_authorization", "enable_device_flow").Update(app); err != nil {
 		return err
 	}
 	return nil
@@ -352,10 +391,7 @@ func deleteOAuth2Application(ctx context.Context, id, userid int64) error {
 		return err
 	}
 
-	if _, err := sess.Where("application_id = ?", id).Delete(new(OAuth2Grant)); err != nil {
-		return err
-	}
-	return nil
+	return db.DeleteBeans(ctx, &OAuth2DeviceAuthorization{ApplicationID: id}, &OAuth2Grant{ApplicationID: id})
 }
 
 // DeleteOAuth2Application deletes the application with the given id and the grants and auth codes related to it. It checks if the userid was the creator of the app.
@@ -427,22 +463,34 @@ func (code *OAuth2AuthorizationCode) Invalidate(ctx context.Context) error {
 	return nil
 }
 
+func (code *OAuth2AuthorizationCode) requiresCodeVerifier() bool {
+	return code.CodeChallengeMethod != "" || code.CodeChallenge != ""
+}
+
+func deriveCodeChallenge(method, verifier string) (string, bool) {
+	switch method {
+	case "S256":
+		return oauth2.S256ChallengeFromVerifier(verifier), true
+	case "plain":
+		return verifier, true
+	default:
+		return "", false
+	}
+}
+
 // ValidateCodeChallenge validates the given verifier against the saved code challenge. This is part of the PKCE implementation.
 func (code *OAuth2AuthorizationCode) ValidateCodeChallenge(verifier string) bool {
-	switch code.CodeChallengeMethod {
-	case "S256":
-		// base64url(SHA256(verifier)) see https://tools.ietf.org/html/rfc7636#section-4.6
-		h := sha256.Sum256([]byte(verifier))
-		hashedVerifier := base64.RawURLEncoding.EncodeToString(h[:])
-		return hashedVerifier == code.CodeChallenge
-	case "plain":
-		return verifier == code.CodeChallenge
-	case "":
+	if !code.requiresCodeVerifier() {
 		return true
-	default:
-		// unsupported method -> return false
+	}
+	if verifier == "" || code.CodeChallengeMethod == "" {
 		return false
 	}
+	expectedChallenge, ok := deriveCodeChallenge(code.CodeChallengeMethod, verifier)
+	if !ok {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(expectedChallenge), []byte(code.CodeChallenge)) == 1
 }
 
 // GetOAuth2AuthorizationByCode returns an authorization by its code
@@ -464,17 +512,19 @@ func GetOAuth2AuthorizationByCode(ctx context.Context, code string) (auth *OAuth
 
 //////////////////////////////////////////////////////
 
-// OAuth2Grant represents the permission of an user for a specific application to access resources
+// OAuth2Grant represents the permission of a user for a specific application to access resources
 type OAuth2Grant struct {
 	ID            int64              `xorm:"pk autoincr"`
-	UserID        int64              `xorm:"INDEX unique(user_application)"`
+	UserID        int64              `xorm:"INDEX unique(user_application_device)"`
 	Application   *OAuth2Application `xorm:"-"`
-	ApplicationID int64              `xorm:"INDEX unique(user_application)"`
+	ApplicationID int64              `xorm:"INDEX unique(user_application_device)"`
 	Counter       int64              `xorm:"NOT NULL DEFAULT 1"`
 	Scope         string             `xorm:"TEXT"`
 	Nonce         string             `xorm:"TEXT"`
 	CreatedUnix   timeutil.TimeStamp `xorm:"created"`
 	UpdatedUnix   timeutil.TimeStamp `xorm:"updated"`
+	// DeviceCodeHash is empty for the browser flow's grant, each device sign-in gets a grant of its own
+	DeviceCodeHash string `xorm:"unique(user_application_device) NOT NULL DEFAULT ''"`
 }
 
 // TableName sets the table name to `oauth2_grant`
@@ -484,10 +534,7 @@ func (grant *OAuth2Grant) TableName() string {
 
 // GenerateNewAuthorizationCode generates a new authorization code for a grant and saves it to the database
 func (grant *OAuth2Grant) GenerateNewAuthorizationCode(ctx context.Context, redirectURI, codeChallenge, codeChallengeMethod string) (code *OAuth2AuthorizationCode, err error) {
-	rBytes, err := util.CryptoRandomBytes(32)
-	if err != nil {
-		return &OAuth2AuthorizationCode{}, err
-	}
+	rBytes := util.CryptoRandomBytes(32)
 	// Add a prefix to the base32, this is in order to make it easier
 	// for code scanners to grab sensitive tokens.
 	codeSecret := "gta_" + base32Lower.EncodeToString(rBytes)
@@ -510,16 +557,24 @@ func (grant *OAuth2Grant) GenerateNewAuthorizationCode(ctx context.Context, redi
 
 // IncreaseCounter increases the counter and updates the grant
 func (grant *OAuth2Grant) IncreaseCounter(ctx context.Context) error {
-	_, err := db.GetEngine(ctx).ID(grant.ID).Incr("counter").Update(new(OAuth2Grant))
+	affected, err := db.GetEngine(ctx).
+		Where("id = ?", grant.ID).
+		And("counter = ?", grant.Counter).
+		Incr("counter").
+		Update(new(OAuth2Grant))
 	if err != nil {
 		return err
 	}
-	updatedGrant, err := GetOAuth2GrantByID(ctx, grant.ID)
-	if err != nil {
-		return err
+	if affected == 0 {
+		return ErrOAuth2GrantStaleCounter
 	}
-	grant.Counter = updatedGrant.Counter
+	grant.Counter++
 	return nil
+}
+
+func (grant *OAuth2Grant) RevokeRefreshTokens(ctx context.Context) error {
+	_, err := db.GetEngine(ctx).ID(grant.ID).Incr("counter").Update(new(OAuth2Grant))
+	return err
 }
 
 // ScopeContains returns true if the grant scope contains the specified scope
@@ -535,6 +590,12 @@ func (grant *OAuth2Grant) SetNonce(ctx context.Context, nonce string) error {
 		return err
 	}
 	return nil
+}
+
+func UpdateGrantScope(ctx context.Context, grant *OAuth2Grant, newScope string) error {
+	grant.Scope = newScope
+	_, err := db.GetEngine(ctx).ID(grant.ID).Cols("scope").Update(grant)
+	return err
 }
 
 // GetOAuth2GrantByID returns the grant with the given ID
@@ -554,22 +615,18 @@ func GetOAuth2GrantsByUserID(ctx context.Context, uid int64) ([]*OAuth2Grant, er
 		Grant       *OAuth2Grant       `xorm:"extends"`
 		Application *OAuth2Application `xorm:"extends"`
 	}
-	var results *xorm.Rows
-	var err error
-	if results, err = db.GetEngine(ctx).
+	var joinedOAuth2Grants []*joinedOAuth2Grant
+	err := db.GetEngine(ctx).
 		Table("oauth2_grant").
 		Where("user_id = ?", uid).
 		Join("INNER", "oauth2_application", "application_id = oauth2_application.id").
-		Rows(new(joinedOAuth2Grant)); err != nil {
+		OrderBy("oauth2_grant.application_id, oauth2_grant.id").
+		Find(&joinedOAuth2Grants)
+	if err != nil {
 		return nil, err
 	}
-	defer results.Close()
 	grants := make([]*OAuth2Grant, 0)
-	for results.Next() {
-		joinedGrant := new(joinedOAuth2Grant)
-		if err := results.Scan(joinedGrant); err != nil {
-			return nil, err
-		}
+	for _, joinedGrant := range joinedOAuth2Grants {
 		joinedGrant.Grant.Application = joinedGrant.Application
 		grants = append(grants, joinedGrant.Grant)
 	}
@@ -633,24 +690,30 @@ func GetActiveOAuth2SourceByAuthName(ctx context.Context, name string) (*Source,
 	}
 
 	if !has {
-		return nil, fmt.Errorf("oauth2 source not found, name: %q", name)
+		return nil, util.NewNotExistErrorf("oauth2 source not found, name: %q", name)
 	}
 
 	return authSource, nil
 }
 
 func DeleteOAuth2RelictsByUserID(ctx context.Context, userID int64) error {
-	deleteCond := builder.Select("id").From("oauth2_grant").Where(builder.Eq{"oauth2_grant.user_id": userID})
+	// access tokens are validated against the grant alone, so the grants given to the user's applications are deleted too
+	cond := builder.Eq{"user_id": userID}.Or(builder.In("application_id", builder.Select("id").From("oauth2_application").Where(builder.Eq{"uid": userID})))
 
-	if _, err := db.GetEngine(ctx).In("grant_id", deleteCond).
+	if _, err := db.GetEngine(ctx).In("grant_id", builder.Select("id").From("oauth2_grant").Where(cond)).
 		Delete(&OAuth2AuthorizationCode{}); err != nil {
 		return err
 	}
 
-	if err := db.DeleteBeans(ctx,
-		&OAuth2Application{UID: userID},
-		&OAuth2Grant{UserID: userID},
-	); err != nil {
+	if _, err := db.GetEngine(ctx).Where(cond).Delete(&OAuth2DeviceAuthorization{}); err != nil {
+		return err
+	}
+
+	if _, err := db.GetEngine(ctx).Where(cond).Delete(&OAuth2Grant{}); err != nil {
+		return err
+	}
+
+	if err := db.DeleteBeans(ctx, &OAuth2Application{UID: userID}); err != nil {
 		return fmt.Errorf("DeleteBeans: %w", err)
 	}
 

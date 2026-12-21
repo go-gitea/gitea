@@ -4,105 +4,121 @@
 package httplib
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"gitea.dev/modules/typesniffer"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestServeUserContentByReader(t *testing.T) {
-	data := "0123456789abcdef"
-
-	test := func(t *testing.T, expectedStatusCode int, expectedContent string) {
-		_, rangeStr, _ := strings.Cut(t.Name(), "_range_")
-		r := &http.Request{Header: http.Header{}, Form: url.Values{}}
-		if rangeStr != "" {
-			r.Header.Set("Range", "bytes="+rangeStr)
-		}
-		reader := strings.NewReader(data)
-		w := httptest.NewRecorder()
-		ServeUserContentByReader(r, w, int64(len(data)), reader, ServeHeaderOptions{})
-		assert.Equal(t, expectedStatusCode, w.Code)
-		if expectedStatusCode == http.StatusPartialContent || expectedStatusCode == http.StatusOK {
-			assert.Equal(t, strconv.Itoa(len(expectedContent)), w.Header().Get("Content-Length"))
-			assert.Equal(t, expectedContent, w.Body.String())
-		}
+func TestServeUserContent(t *testing.T) {
+	data := "0123" + strings.Repeat("x", mimeDetectionBufferLen) + "end"
+	size := strconv.Itoa(len(data))
+	lastModified := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	for _, source := range []string{"reader", "file"} {
+		t.Run(source, func(t *testing.T) {
+			var tmpFile string
+			if source == "file" {
+				tmpFile = t.TempDir() + "/test"
+				assert.NoError(t, os.WriteFile(tmpFile, []byte(data), 0o644))
+				assert.NoError(t, os.Chtimes(tmpFile, lastModified, lastModified))
+			}
+			for _, tc := range []struct {
+				rangeHeader        string
+				ifRange            string
+				expectedStatusCode int
+				expectedContent    string
+			}{
+				{"", "", http.StatusOK, data},
+				{"Bytes=0-", "", http.StatusPartialContent, data},
+				{"bytes=0-15", "", http.StatusPartialContent, data[:16]},
+				{"bytes=1-", "", http.StatusPartialContent, data[1:]},
+				{"bytes=1-3", "", http.StatusPartialContent, "123"},
+				{"bytes=" + size + "-", "", http.StatusRequestedRangeNotSatisfiable, ""},
+				{"bytes=1-99999", "", http.StatusPartialContent, data[1:]},
+				{"bytes=3-1", "", http.StatusOK, data},
+				{"bytes=0-1,3-4", "", http.StatusOK, data},
+				{"bytes=-99999", "", http.StatusPartialContent, data},
+				{"bytes=-0", "", http.StatusRequestedRangeNotSatisfiable, ""},
+				{"bytes=-3", `"blob-1"`, http.StatusPartialContent, "end"},
+				{"bytes=-3", `"blob-0"`, http.StatusOK, data},
+				{"bytes=-3", `W/"blob-1"`, http.StatusOK, data},
+				{"bytes=1-3", lastModified.Format(http.TimeFormat), http.StatusPartialContent, "123"},
+				{"bytes=1-3", lastModified.Add(-time.Hour).Format(http.TimeFormat), http.StatusOK, data},
+			} {
+				t.Run(tc.rangeHeader+"_if_"+tc.ifRange, func(t *testing.T) {
+					r := &http.Request{Method: http.MethodGet, Header: http.Header{"Range": {tc.rangeHeader}, "If-Range": {tc.ifRange}}}
+					w := httptest.NewRecorder()
+					w.Header().Set("ETag", `"blob-1"`)
+					if source == "file" {
+						seekReader, err := os.OpenFile(tmpFile, os.O_RDONLY, 0o644)
+						require.NoError(t, err)
+						defer seekReader.Close()
+						ServeUserContentByFile(r, w, seekReader, ServeHeaderOptions{})
+					} else {
+						ServeUserContentByReader(r, w, int64(len(data)), bytes.NewBufferString(data), ServeHeaderOptions{LastModified: lastModified})
+					}
+					assert.Equal(t, tc.expectedStatusCode, w.Code)
+					if tc.expectedStatusCode == http.StatusRequestedRangeNotSatisfiable {
+						assert.Equal(t, "bytes */"+size, w.Header().Get("Content-Range"))
+					} else {
+						assert.Equal(t, strconv.Itoa(len(tc.expectedContent)), w.Header().Get("Content-Length"))
+						assert.Equal(t, tc.expectedContent, w.Body.String())
+					}
+				})
+			}
+		})
 	}
-
-	t.Run("_range_", func(t *testing.T) {
-		test(t, http.StatusOK, data)
-	})
-	t.Run("_range_0-", func(t *testing.T) {
-		test(t, http.StatusPartialContent, data)
-	})
-	t.Run("_range_0-15", func(t *testing.T) {
-		test(t, http.StatusPartialContent, data)
-	})
-	t.Run("_range_1-", func(t *testing.T) {
-		test(t, http.StatusPartialContent, data[1:])
-	})
-	t.Run("_range_1-3", func(t *testing.T) {
-		test(t, http.StatusPartialContent, data[1:3+1])
-	})
-	t.Run("_range_16-", func(t *testing.T) {
-		test(t, http.StatusRequestedRangeNotSatisfiable, "")
-	})
-	t.Run("_range_1-99999", func(t *testing.T) {
-		test(t, http.StatusPartialContent, data[1:])
+	t.Run("head", func(t *testing.T) {
+		r := &http.Request{Method: http.MethodHead, Header: http.Header{"Range": {"bytes=1-3"}}}
+		w := httptest.NewRecorder()
+		ServeUserContentByReader(r, w, int64(len(data)), bytes.NewBufferString(data), ServeHeaderOptions{})
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, size, w.Header().Get("Content-Length"))
+		assert.Equal(t, "bytes", w.Header().Get("Accept-Ranges"))
+		assert.Empty(t, w.Body.String())
 	})
 }
 
-func TestServeUserContentByFile(t *testing.T) {
-	data := "0123456789abcdef"
-	tmpFile := t.TempDir() + "/test"
-	err := os.WriteFile(tmpFile, []byte(data), 0o644)
-	assert.NoError(t, err)
-
-	test := func(t *testing.T, expectedStatusCode int, expectedContent string) {
-		_, rangeStr, _ := strings.Cut(t.Name(), "_range_")
-		r := &http.Request{Header: http.Header{}, Form: url.Values{}}
-		if rangeStr != "" {
-			r.Header.Set("Range", "bytes="+rangeStr)
-		}
-
-		seekReader, err := os.OpenFile(tmpFile, os.O_RDONLY, 0o644)
-		require.NoError(t, err)
-		defer seekReader.Close()
-
+func TestServeSetHeaderContentRelated(t *testing.T) {
+	cases := []struct {
+		contentType string
+		csp         string
+	}{
+		{"", serveHeaderCspDefault},
+		{"any", serveHeaderCspDefault},
+		{"application/pdf", serveHeaderCspPdf},
+		{"application/pdf; charset=binary", serveHeaderCspPdf},
+		{"audio/mp4", serveHeaderCspAudioVideo},
+		{"video/ogg; codecs=theora", serveHeaderCspAudioVideo},
+		{"video/mp4;,text/html", serveHeaderCspDefault},
+		{typesniffer.MimeTypeImageSvg, serveHeaderCspDefault},
+	}
+	for _, c := range cases {
 		w := httptest.NewRecorder()
-		ServeUserContentByFile(r, w, seekReader, ServeHeaderOptions{})
-		assert.Equal(t, expectedStatusCode, w.Code)
-		if expectedStatusCode == http.StatusPartialContent || expectedStatusCode == http.StatusOK {
-			assert.Equal(t, strconv.Itoa(len(expectedContent)), w.Header().Get("Content-Length"))
-			assert.Equal(t, expectedContent, w.Body.String())
-		}
+		serveSetHeaderContentRelated(w, c.contentType)
+		csp := w.Header().Get("Content-Security-Policy")
+		assert.Equal(t, c.csp, csp, "content-type: %s", c.contentType)
+		assert.Equal(t, "nosniff", w.Header().Get("X-Content-Type-Options")) // it should always be there
 	}
 
-	t.Run("_range_", func(t *testing.T) {
-		test(t, http.StatusOK, data)
-	})
-	t.Run("_range_0-", func(t *testing.T) {
-		test(t, http.StatusPartialContent, data)
-	})
-	t.Run("_range_0-15", func(t *testing.T) {
-		test(t, http.StatusPartialContent, data)
-	})
-	t.Run("_range_1-", func(t *testing.T) {
-		test(t, http.StatusPartialContent, data[1:])
-	})
-	t.Run("_range_1-3", func(t *testing.T) {
-		test(t, http.StatusPartialContent, data[1:3+1])
-	})
-	t.Run("_range_16-", func(t *testing.T) {
-		test(t, http.StatusRequestedRangeNotSatisfiable, "")
-	})
-	t.Run("_range_1-99999", func(t *testing.T) {
-		test(t, http.StatusPartialContent, data[1:])
-	})
+	// make sure sandboxed
+	require.Contains(t, serveHeaderCspDefault, "sandbox")
+	require.NotContains(t, serveHeaderCspDefault, "allow-same-origin")
+}
+
+func TestServeSetHeaders(t *testing.T) {
+	w := httptest.NewRecorder()
+	ServeSetHeaders(w, ServeHeaderOptions{Filename: "foo.zip"})
+	assert.Equal(t, "attachment; filename=foo.zip", w.Header().Get("Content-Disposition"))
+	ServeSetHeaders(w, ServeHeaderOptions{Filename: "foo.zip", ContentDisposition: ContentDispositionInline})
+	assert.Equal(t, "inline; filename=foo.zip", w.Header().Get("Content-Disposition"))
 }

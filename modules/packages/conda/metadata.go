@@ -10,10 +10,11 @@ import (
 	"io"
 	"strings"
 
-	"code.gitea.io/gitea/modules/json"
-	"code.gitea.io/gitea/modules/util"
-	"code.gitea.io/gitea/modules/validation"
-	"code.gitea.io/gitea/modules/zstd"
+	"gitea.dev/modules/jsonlimit"
+	"gitea.dev/modules/packages"
+	"gitea.dev/modules/util"
+	"gitea.dev/modules/validation"
+	"gitea.dev/modules/zstd"
 )
 
 var (
@@ -57,6 +58,7 @@ type FileMetadata struct {
 	Build          string   `json:"build,omitempty"`
 	BuildNumber    int64    `json:"build_number,omitempty"`
 	Dependencies   []string `json:"dependencies,omitempty"`
+	Constrains     []string `json:"constrains,omitempty"`
 	Platform       string   `json:"platform,omitempty"`
 	Timestamp      int64    `json:"timestamp,omitempty"`
 }
@@ -69,6 +71,7 @@ type index struct {
 	Build         string   `json:"build"`
 	BuildNumber   int64    `json:"build_number"`
 	Dependencies  []string `json:"depends"`
+	Constrains    []string `json:"constrains"`
 	License       string   `json:"license"`
 	LicenseFamily string   `json:"license_family"`
 	Platform      string   `json:"platform"`
@@ -90,10 +93,8 @@ type ReaderAndReaderAt interface {
 }
 
 // ParsePackageBZ2 parses the Conda package file compressed with bzip2
-func ParsePackageBZ2(r io.Reader) (*Package, error) {
-	gzr := bzip2.NewReader(r)
-
-	return parsePackageTar(gzr)
+func ParsePackageBZ2(r packages.SizedReader) (*Package, error) {
+	return parsePackageTar(packages.NewArchiveLimitedReader(bzip2.NewReader(r), r.Size()))
 }
 
 // ParsePackageConda parses the Conda package file compressed with zip and zstd
@@ -117,7 +118,7 @@ func ParsePackageConda(r io.ReaderAt, size int64) (*Package, error) {
 			}
 			defer dec.Close()
 
-			p, err := parsePackageTar(dec)
+			p, err := parsePackageTar(packages.NewArchiveLimitedReader(dec, size))
 			if p != nil {
 				p.FileMetadata.IsCondaPackage = true
 			}
@@ -133,7 +134,7 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 	var a *about
 
 	tr := tar.NewReader(r)
-	for {
+	for i == nil || a == nil { // stop loop if both files were found
 		hdr, err := tr.Next()
 		if err == io.EOF {
 			break
@@ -146,8 +147,8 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 			continue
 		}
 
-		if hdr.Name == "info/index.json" {
-			if err := json.NewDecoder(tr).Decode(&i); err != nil {
+		if i == nil && hdr.Name == "info/index.json" {
+			if err := jsonlimit.DecodeWithLimit(tr, packages.MaxMetadataSize, &i); err != nil {
 				return nil, err
 			}
 
@@ -158,12 +159,8 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 			if !checkVersion(i.Version) {
 				return nil, ErrInvalidVersion
 			}
-
-			if a != nil {
-				break // stop loop if both files were found
-			}
-		} else if hdr.Name == "info/about.json" {
-			if err := json.NewDecoder(tr).Decode(&a); err != nil {
+		} else if a == nil && hdr.Name == "info/about.json" {
+			if err := jsonlimit.DecodeWithLimit(tr, packages.MaxMetadataSize, &a); err != nil {
 				return nil, err
 			}
 
@@ -175,10 +172,6 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 			}
 			if !validation.IsValidURL(a.DocumentationURL) {
 				a.DocumentationURL = ""
-			}
-
-			if i != nil {
-				break // stop loop if both files were found
 			}
 		}
 	}
@@ -209,6 +202,7 @@ func parsePackageTar(r io.Reader) (*Package, error) {
 			Build:        i.Build,
 			BuildNumber:  i.BuildNumber,
 			Dependencies: i.Dependencies,
+			Constrains:   i.Constrains,
 			Platform:     i.Platform,
 			Timestamp:    i.Timestamp,
 		},

@@ -6,30 +6,32 @@ package lfstransfer
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/url"
 	"os"
 
-	"code.gitea.io/gitea/modules/lfstransfer/backend"
+	"gitea.dev/modules/lfstransfer/backend"
 
 	"github.com/charmbracelet/git-lfs-transfer/transfer"
 )
 
-func Main(ctx context.Context, repo, verb, token string) error {
+func Main(ctx context.Context, ownerName, repoName, verb, token string) error {
 	logger := newLogger()
-	pktline := transfer.NewPktline(os.Stdin, os.Stdout, logger)
-	giteaBackend, err := backend.New(ctx, repo, verb, token, logger)
+	backendReqPath := fmt.Sprintf("api/internal/repo/%s/%s.git/info/lfs", url.PathEscape(ownerName), url.PathEscape(repoName))
+	giteaBackend, err := backend.New(ctx, backendReqPath, verb, token, logger)
 	if err != nil {
 		return err
 	}
 
+	pktLine, p := newProcessor(os.Stdin, os.Stdout, giteaBackend, logger)
 	for _, cap := range backend.Capabilities {
-		if err := pktline.WritePacketText(cap); err != nil {
+		if err := pktLine.WritePacketText(cap); err != nil {
 			logger.Log("error sending capability due to error:", err)
 		}
 	}
-	if err := pktline.WriteFlush(); err != nil {
+	if err := pktLine.WriteFlush(); err != nil {
 		logger.Log("error flushing capabilities:", err)
 	}
-	p := transfer.NewProcessor(pktline, giteaBackend, logger)
 	defer logger.Log("done processing commands")
 	switch verb {
 	case "upload":
@@ -39,4 +41,10 @@ func Main(ctx context.Context, repo, verb, token string) error {
 	default:
 		return fmt.Errorf("unknown operation %q", verb)
 	}
+}
+
+func newProcessor(r io.Reader, w io.Writer, b transfer.Backend, logger transfer.Logger) (*transfer.Pktline, *transfer.Processor) {
+	limiter := &commandLimiter{Backend: b, r: r, w: w}
+	pktLine := transfer.NewPktline(limiter, limiter, logger)
+	return pktLine, transfer.NewProcessor(pktLine, limiter, logger)
 }

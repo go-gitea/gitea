@@ -4,15 +4,23 @@
 package storage
 
 import (
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
-	"code.gitea.io/gitea/modules/setting"
+	"gitea.dev/modules/setting"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestLocalStorage(t *testing.T) {
+	objStore, err := NewStorage(setting.LocalStorageType, &setting.Storage{Path: t.TempDir()})
+	require.NoError(t, err)
+	testStorageGeneral(t, objStore)
+}
 
 func TestBuildLocalPath(t *testing.T) {
 	kases := []struct {
@@ -47,11 +55,11 @@ func TestBuildLocalPath(t *testing.T) {
 		},
 	}
 
+	root := t.TempDir()
 	for _, k := range kases {
 		t.Run(k.path, func(t *testing.T) {
-			l := LocalStorage{dir: k.localDir}
-
-			assert.Equal(t, k.expected, l.buildLocalPath(k.path))
+			storage := LocalStorage{dir: filepath.Join(root, k.localDir)}
+			assert.Equal(t, filepath.Join(root, k.expected), storage.buildLocalPath(k.path))
 		})
 	}
 }
@@ -66,7 +74,7 @@ func TestLocalStorageDelete(t *testing.T) {
 		if exists {
 			require.NoError(t, err)
 		} else {
-			require.ErrorIs(t, err, os.ErrNotExist)
+			require.ErrorIs(t, err, fs.ErrNotExist)
 		}
 	}
 
@@ -97,8 +105,4 @@ func TestLocalStorageDelete(t *testing.T) {
 	require.NoError(t, st.Delete("dir/sub2/2-a.txt"))
 	assertExists(t, ".", true)
 	assertExists(t, "dir", false)
-}
-
-func TestLocalStorageIterator(t *testing.T) {
-	testStorageIterator(t, setting.LocalStorageType, &setting.Storage{Path: t.TempDir()})
 }

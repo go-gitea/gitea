@@ -8,13 +8,13 @@ import (
 	"slices"
 	"strconv"
 
-	actions_model "code.gitea.io/gitea/models/actions"
-	"code.gitea.io/gitea/models/perm"
-	repo_model "code.gitea.io/gitea/models/repo"
-	"code.gitea.io/gitea/models/unit"
-	"code.gitea.io/gitea/modules/templates"
-	"code.gitea.io/gitea/modules/util"
-	"code.gitea.io/gitea/services/context"
+	actions_model "gitea.dev/models/actions"
+	"gitea.dev/models/perm"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
+	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
+	"gitea.dev/services/context"
 )
 
 const (
@@ -39,34 +39,36 @@ func ParseMaxTokenPermissions(ctx *context.Context) *repo_model.ActionsTokenPerm
 	for _, ut := range repo_model.ActionsTokenUnitTypes {
 		ret.UnitAccessModes[ut] = parseMaxPerm(ut)
 	}
+	ret.IDToken = ctx.FormString("max_id_token") == "write"
 	return ret
 }
 
 // GeneralSettings renders the actions general settings page
 func GeneralSettings(ctx *context.Context) {
-	ctx.Data["Title"] = ctx.Tr("actions.actions")
+	ctx.Data["Title"] = ctx.Tr("actions.general")
 
 	rCtx, err := getRunnersCtx(ctx)
 	if err != nil {
-		ctx.ServerError("getRunnersCtx", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	if rCtx.IsOrg {
+	switch rCtx.Kind {
+	case settingsScopeOrg:
 		ctx.Data["PageIsOrgSettings"] = true
 		ctx.Data["PageIsOrgSettingsActionsGeneral"] = true
-	} else if rCtx.IsUser {
+	case settingsScopeUser:
 		ctx.Data["PageIsUserSettings"] = true
 		ctx.Data["PageIsUserSettingsActionsGeneral"] = true
-	} else {
-		ctx.NotFound(nil)
+	default:
+		ctx.NotFound()
 		return
 	}
 
 	// Load User/Org Actions Config
 	actionsCfg, err := actions_model.GetOwnerActionsConfig(ctx, rCtx.OwnerID)
 	if err != nil {
-		ctx.ServerError("GetOwnerActionsConfig", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -82,14 +84,14 @@ func GeneralSettings(ctx *context.Context) {
 	// Load Allowed Repositories
 	allowedRepos, err := repo_model.GetOwnerRepositoriesByIDs(ctx, rCtx.OwnerID, actionsCfg.AllowedCrossRepoIDs)
 	if err != nil {
-		ctx.ServerError("GetOwnerRepositoriesByIDs", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	ctx.Data["AllowedRepos"] = allowedRepos
 	ctx.Data["OwnerID"] = rCtx.OwnerID
 
-	if rCtx.IsOrg {
+	if rCtx.Kind == settingsScopeOrg {
 		ctx.HTML(http.StatusOK, tplOrgSettingsActionsGeneral)
 	} else {
 		ctx.HTML(http.StatusOK, tplUserSettingsActionsGeneral)
@@ -100,18 +102,18 @@ func GeneralSettings(ctx *context.Context) {
 func UpdateGeneralSettings(ctx *context.Context) {
 	rCtx, err := getRunnersCtx(ctx)
 	if err != nil {
-		ctx.ServerError("getRunnersCtx", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	if !rCtx.IsOrg && !rCtx.IsUser {
-		ctx.NotFound(nil)
+	if rCtx.Kind != settingsScopeOrg && rCtx.Kind != settingsScopeUser {
+		ctx.NotFound()
 		return
 	}
 
 	actionsCfg, err := actions_model.GetOwnerActionsConfig(ctx, rCtx.OwnerID)
 	if err != nil {
-		ctx.ServerError("GetOwnerActionsConfig", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -124,7 +126,7 @@ func UpdateGeneralSettings(ctx *context.Context) {
 					ctx.JSONError("Repository doesn't exist")
 					return
 				}
-				ctx.ServerError("GetRepositoryByName", err)
+				ctx.ServerErrorAuto(err)
 				return
 			}
 			if !slices.Contains(actionsCfg.AllowedCrossRepoIDs, targetRepo.ID) {
@@ -151,7 +153,7 @@ func UpdateGeneralSettings(ctx *context.Context) {
 	}
 
 	if err := actions_model.SetOwnerActionsConfig(ctx, rCtx.OwnerID, actionsCfg); err != nil {
-		ctx.ServerError("SetOwnerActionsConfig", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 

@@ -8,9 +8,14 @@ import (
 	"io"
 	"net/http"
 
-	"code.gitea.io/gitea/modules/httplib"
-	"code.gitea.io/gitea/modules/json"
+	"gitea.dev/modules/httplib"
+	"gitea.dev/modules/jsonlimit"
 )
+
+// InternalServerErrorPrefix starts user messages of failures on Gitea's side
+const InternalServerErrorPrefix = "Internal Server"
+
+const InternalServerConnectionError = InternalServerErrorPrefix + " Connection Error"
 
 // ResponseText is used to get the response as text, instead of parsing it as JSON.
 type ResponseText struct {
@@ -52,10 +57,10 @@ func (re responseError) Error() string {
 // * If the "res" is a struct pointer, the response will be parsed as JSON
 // * If the "res" is ResponseText pointer, the response will be stored as text in it
 // * If the "res" is responseCallback pointer, the callback function should set the ResponseExtra fields accordingly
-func requestJSONResp[T any](req *httplib.Request, res *T) (ret *T, extra ResponseExtra) {
+func requestJSONResp[T any](req *httplib.ClientRequest, res *T) (ret *T, extra ResponseExtra) {
 	resp, err := req.Response()
 	if err != nil {
-		extra.UserMsg = "Internal Server Connection Error"
+		extra.UserMsg = InternalServerConnectionError
 		extra.Error = fmt.Errorf("unable to contact gitea %q: %w", req.GoString(), err)
 		return nil, extra
 	}
@@ -66,14 +71,14 @@ func requestJSONResp[T any](req *httplib.Request, res *T) (ret *T, extra Respons
 	// if the status code is not 2xx, try to parse the error response
 	if resp.StatusCode/100 != 2 {
 		var respErr Response
-		if err := json.NewDecoder(resp.Body).Decode(&respErr); err != nil {
-			extra.UserMsg = "Internal Server Error Decoding Failed"
+		if err := jsonlimit.DecodeWithLimit(resp.Body, 100*1024*1024, &respErr); err != nil {
+			extra.UserMsg = InternalServerErrorPrefix + " Error Decoding Failed"
 			extra.Error = fmt.Errorf("unable to decode error response %q: %w", req.GoString(), err)
 			return nil, extra
 		}
 		extra.UserMsg = respErr.UserMsg
 		if extra.UserMsg == "" {
-			extra.UserMsg = "Internal Server Error (no message for end users)"
+			extra.UserMsg = InternalServerErrorPrefix + " Error (no message for end users)"
 		}
 		extra.Error = responseError{statusCode: resp.StatusCode, errorString: respErr.Err}
 		return res, extra
@@ -85,7 +90,7 @@ func requestJSONResp[T any](req *httplib.Request, res *T) (ret *T, extra Respons
 		// get the whole response as a text string
 		bs, err := io.ReadAll(resp.Body)
 		if err != nil {
-			extra.UserMsg = "Internal Server Response Reading Failed"
+			extra.UserMsg = InternalServerErrorPrefix + " Response Reading Failed"
 			extra.Error = fmt.Errorf("unable to read response %q: %w", req.GoString(), err)
 			return nil, extra
 		}
@@ -96,9 +101,9 @@ func requestJSONResp[T any](req *httplib.Request, res *T) (ret *T, extra Respons
 		extra.StatusCode = resp.StatusCode
 		cb.Callback(resp, &extra)
 		return nil, extra
-	} else if err := json.NewDecoder(resp.Body).Decode(res); err != nil {
+	} else if err := jsonlimit.DecodeWithLimit(resp.Body, 100*1024*1024, res); err != nil {
 		// decode the response into the given struct
-		extra.UserMsg = "Internal Server Response Decoding Failed"
+		extra.UserMsg = InternalServerErrorPrefix + " Response Decoding Failed"
 		extra.Error = fmt.Errorf("unable to decode response %q: %w", req.GoString(), err)
 		return nil, extra
 	}
@@ -118,7 +123,7 @@ func requestJSONResp[T any](req *httplib.Request, res *T) (ret *T, extra Respons
 
 // requestJSONClientMsg sends a request to the gitea server, server only responds text message status=200 with "success" body
 // If the request succeeds (200), the argument clientSuccessMsg will be used as ResponseExtra.UserMsg.
-func requestJSONClientMsg(req *httplib.Request, clientSuccessMsg string) ResponseExtra {
+func requestJSONClientMsg(req *httplib.ClientRequest, clientSuccessMsg string) ResponseExtra {
 	_, extra := requestJSONResp(req, &ResponseText{})
 	if extra.HasError() {
 		return extra

@@ -9,24 +9,31 @@ import (
 	"slices"
 	"strings"
 
-	"code.gitea.io/gitea/models/db"
-	"code.gitea.io/gitea/models/organization"
-	"code.gitea.io/gitea/modules/glob"
-	"code.gitea.io/gitea/modules/timeutil"
+	"gitea.dev/models/db"
+	"gitea.dev/models/organization"
+	"gitea.dev/modules/glob"
+	"gitea.dev/modules/timeutil"
+
+	"xorm.io/builder"
 )
 
 // ProtectedTag struct
 type ProtectedTag struct {
-	ID               int64 `xorm:"pk autoincr"`
-	RepoID           int64
-	NamePattern      string
-	RegexPattern     *regexp.Regexp `xorm:"-"`
-	GlobPattern      glob.Glob      `xorm:"-"`
-	AllowlistUserIDs []int64        `xorm:"JSON TEXT"`
-	AllowlistTeamIDs []int64        `xorm:"JSON TEXT"`
+	ID                 int64 `xorm:"pk autoincr"`
+	RepoID             int64
+	NamePattern        string
+	RegexPattern       *regexp.Regexp `xorm:"-"`
+	GlobPattern        glob.Glob      `xorm:"-"`
+	ProtectedTagConfig `xorm:"'config' JSON LONGTEXT"`
 
 	CreatedUnix timeutil.TimeStamp `xorm:"created"`
 	UpdatedUnix timeutil.TimeStamp `xorm:"updated"`
+}
+
+// ProtectedTagConfig stores protection settings in a single JSON column.
+type ProtectedTagConfig struct {
+	AllowlistUserIDs []int64 `json:"allowlist_user_ids,omitzero"`
+	AllowlistTeamIDs []int64 `json:"allowlist_team_ids,omitzero"`
 }
 
 func init() {
@@ -111,8 +118,7 @@ func GetProtectedTagByID(ctx context.Context, id int64) (*ProtectedTag, error) {
 
 // GetProtectedTagByNamePattern gets protected tag by name_pattern
 func GetProtectedTagByNamePattern(ctx context.Context, repoID int64, pattern string) (*ProtectedTag, error) {
-	tag := &ProtectedTag{NamePattern: pattern, RepoID: repoID}
-	has, err := db.GetEngine(ctx).Get(tag)
+	tag, has, err := db.Get[ProtectedTag](ctx, builder.Eq{"name_pattern": pattern, "repo_id": repoID})
 	if err != nil {
 		return nil, err
 	}

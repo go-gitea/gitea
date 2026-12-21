@@ -1,9 +1,7 @@
 import {GET} from '../modules/fetch.ts';
 import {matchEmoji, matchMention} from './match.ts';
 
-vi.mock('../modules/fetch.ts', () => ({
-  GET: vi.fn(),
-}));
+vi.mock('../modules/fetch.ts', () => ({GET: vi.fn()}));
 
 const testMentions = [
   {key: 'user1 User 1', value: 'user1', name: 'user1', fullname: 'User 1', avatar: 'https://avatar1.com'},
@@ -69,6 +67,17 @@ test('matchEmoji', () => {
       "jellyfish",
     ]
   `);
+
+  expect(matchEmoji('boat')).toMatchInlineSnapshot(`
+    [
+      "boat",
+      "rowboat",
+      "speedboat",
+      "motor_boat",
+    ]
+  `);
+
+  expect(['uk', 'raised_hand'].map((query) => matchEmoji(query)[0])).toEqual(['gb', 'hand']);
 });
 
 test('matchMention', async () => {

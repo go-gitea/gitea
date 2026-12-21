@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"net/url"
 
-	auth_model "code.gitea.io/gitea/models/auth"
-	"code.gitea.io/gitea/modules/util"
-	"code.gitea.io/gitea/services/auth/source/oauth2"
+	auth_model "gitea.dev/models/auth"
+	"gitea.dev/modules/util"
+	"gitea.dev/services/auth/source/oauth2"
 
 	"github.com/urfave/cli/v3"
 )
@@ -37,6 +37,10 @@ func oauthCLIFlags() []cli.Flag {
 			Name:  "secret",
 			Value: "",
 			Usage: "Client Secret",
+		},
+		&cli.StringFlag{
+			Name:  "secret-file",
+			Usage: "Read the Client Secret from file or stdin '-'",
 		},
 		&cli.StringFlag{
 			Name:  "auto-discover-url",
@@ -157,7 +161,7 @@ func microcmdAuthUpdateOauth() *cli.Command {
 	}
 }
 
-func parseOAuth2Config(c *cli.Command) *oauth2.Source {
+func parseOAuth2Config(c *cli.Command) (*oauth2.Source, error) {
 	var customURLMapping *oauth2.CustomURLMapping
 	if c.IsSet("use-custom-urls") {
 		customURLMapping = &oauth2.CustomURLMapping{
@@ -170,10 +174,14 @@ func parseOAuth2Config(c *cli.Command) *oauth2.Source {
 	} else {
 		customURLMapping = nil
 	}
+	clientSecret, _, err := cliReadSecret(c, "secret-file", "secret")
+	if err != nil {
+		return nil, err
+	}
 	return &oauth2.Source{
 		Provider:                      c.String("provider"),
 		ClientID:                      c.String("key"),
-		ClientSecret:                  c.String("secret"),
+		ClientSecret:                  clientSecret,
 		OpenIDConnectAutoDiscoveryURL: c.String("auto-discover-url"),
 		CustomURLMapping:              customURLMapping,
 		IconURL:                       c.String("icon-url"),
@@ -187,7 +195,7 @@ func parseOAuth2Config(c *cli.Command) *oauth2.Source {
 		GroupTeamMapRemoval:           c.Bool("group-team-map-removal"),
 		SSHPublicKeyClaimName:         c.String("ssh-public-key-claim-name"),
 		FullNameClaimName:             c.String("full-name-claim-name"),
-	}
+	}, nil
 }
 
 func (a *authService) runAddOauth(ctx context.Context, c *cli.Command) error {
@@ -195,7 +203,10 @@ func (a *authService) runAddOauth(ctx context.Context, c *cli.Command) error {
 		return err
 	}
 
-	config := parseOAuth2Config(c)
+	config, err := parseOAuth2Config(c)
+	if err != nil {
+		return err
+	}
 	if config.Provider == "openidConnect" {
 		discoveryURL, err := url.Parse(config.OpenIDConnectAutoDiscoveryURL)
 		if err != nil || (discoveryURL.Scheme != "http" && discoveryURL.Scheme != "https") {
@@ -221,12 +232,11 @@ func (a *authService) runUpdateOauth(ctx context.Context, c *cli.Command) error 
 		return err
 	}
 
-	source, err := a.getAuthSourceByID(ctx, c.Int64("id"))
+	source, err := a.getAuthSourceOfType(ctx, c.Int64("id"), auth_model.OAuth2)
 	if err != nil {
 		return err
 	}
-
-	oAuth2Config := source.Cfg.(*oauth2.Source)
+	oAuth2Config := auth_model.MustSourceCfg[*oauth2.Source](source)
 
 	if c.IsSet("name") {
 		source.Name = c.String("name")
@@ -240,8 +250,10 @@ func (a *authService) runUpdateOauth(ctx context.Context, c *cli.Command) error 
 		oAuth2Config.ClientID = c.String("key")
 	}
 
-	if c.IsSet("secret") {
-		oAuth2Config.ClientSecret = c.String("secret")
+	if clientSecret, has, err := cliReadSecret(c, "secret-file", "secret"); err != nil {
+		return err
+	} else if has {
+		oAuth2Config.ClientSecret = clientSecret
 	}
 
 	if c.IsSet("auto-discover-url") {
@@ -317,6 +329,8 @@ func (a *authService) runUpdateOauth(ctx context.Context, c *cli.Command) error 
 
 	oAuth2Config.CustomURLMapping = customURLMapping
 	source.Cfg = oAuth2Config
-	source.TwoFactorPolicy = util.Iif(c.Bool("skip-local-2fa"), "skip", "")
+	if c.IsSet("skip-local-2fa") {
+		source.TwoFactorPolicy = util.Iif(c.Bool("skip-local-2fa"), "skip", "")
+	}
 	return a.updateAuthSource(ctx, source)
 }

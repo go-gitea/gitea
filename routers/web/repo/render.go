@@ -4,14 +4,16 @@
 package repo
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"path"
 
-	"code.gitea.io/gitea/models/renderhelper"
-	"code.gitea.io/gitea/modules/git"
-	"code.gitea.io/gitea/modules/log"
-	"code.gitea.io/gitea/modules/markup"
-	"code.gitea.io/gitea/services/context"
+	"gitea.dev/models/renderhelper"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/markup"
+	"gitea.dev/modules/setting"
+	"gitea.dev/services/context"
 )
 
 // RenderFile renders a file by repos path
@@ -19,31 +21,34 @@ func RenderFile(ctx *context.Context) {
 	var blob *git.Blob
 	var err error
 	if ctx.Repo.TreePath != "" {
-		blob, err = ctx.Repo.Commit.GetBlobByPath(ctx.Repo.TreePath)
+		blob, err = ctx.Repo.Commit.GetBlobByPath(ctx, ctx.Repo.GitRepo, ctx.Repo.TreePath)
 	} else {
 		blob, err = ctx.Repo.GitRepo.GetBlob(ctx.PathParam("sha"))
 	}
 	if err != nil {
-		if git.IsErrNotExist(err) {
-			ctx.NotFound(err)
-		} else {
-			ctx.ServerError("GetBlobByPath", err)
-		}
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	blobReader, err := blob.DataAsync()
+	buf, dataRc, fInfo, err := getFileReader(ctx, ctx.Repo.Repository.ID, blob)
 	if err != nil {
-		ctx.ServerError("DataAsync", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
-	defer blobReader.Close()
+	defer dataRc.Close()
+	if fInfo.blobOrLfsSize >= setting.UI.MaxDisplayFileSize {
+		ctx.PlainText(http.StatusUnprocessableEntity, ctx.Locale.TrString("repo.file_too_large"))
+		return
+	}
 
 	rctx := renderhelper.NewRenderContextRepoFile(ctx, ctx.Repo.Repository, renderhelper.RepoFileOptions{
-		CurrentRefPath:  ctx.Repo.RefTypeNameSubURL(),
-		CurrentTreePath: path.Dir(ctx.Repo.TreePath),
-	}).WithRelativePath(ctx.Repo.TreePath).WithInStandalonePage(true)
-	renderer, rendererInput, err := rctx.DetectMarkupRendererByReader(blobReader)
+		CurrentRefSubURL: ctx.Repo.RefTypeNameSubURL(),
+		CurrentTreePath:  path.Dir(ctx.Repo.TreePath),
+	}).WithRelativePath(ctx.Repo.TreePath).WithStandalonePage(markup.StandalonePageOptions{
+		CurrentWebTheme:   ctx.TemplateContext.CurrentWebTheme(),
+		RenderQueryString: ctx.Req.URL.RawQuery,
+	})
+	renderer, rendererInput, err := rctx.DetectMarkupRendererByReader(io.MultiReader(bytes.NewReader(buf), dataRc))
 	if err != nil {
 		http.Error(ctx.Resp, "Unable to find renderer", http.StatusBadRequest)
 		return
@@ -60,15 +65,13 @@ func RenderFile(ctx *context.Context) {
 	// HINT: PDF-RENDER-SANDBOX: PDF won't render in sandboxed context
 	extRendererOpts := extRenderer.GetExternalRendererOptions()
 	if extRendererOpts.ContentSandbox != "" {
-		ctx.Resp.Header().Add("Content-Security-Policy", "frame-src 'self'; sandbox "+extRendererOpts.ContentSandbox)
+		ctx.Resp.Header().Add("Content-Security-Policy", "sandbox "+extRendererOpts.ContentSandbox)
 	} else {
-		ctx.Resp.Header().Add("Content-Security-Policy", "frame-src 'self'")
+		// if no sandbox, just apply the same CSP as a general Gitea web page
+		ctx.SetHeaderContentSecurityPolicyGeneral()
 	}
 
-	err = markup.RenderWithRenderer(rctx, renderer, rendererInput, ctx.Resp)
-	if err != nil {
-		log.Error("Failed to render file %q: %v", ctx.Repo.TreePath, err)
-		http.Error(ctx.Resp, "Failed to render file", http.StatusInternalServerError)
-		return
+	if err := markup.RenderWithRenderer(rctx, renderer, rendererInput, ctx.Resp); err != nil {
+		ctx.ServerErrorAuto(err)
 	}
 }

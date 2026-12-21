@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"code.gitea.io/gitea/modules/test"
-
 	"github.com/stretchr/testify/assert"
 )
 
@@ -25,7 +23,7 @@ func TestWithCacheContext(t *testing.T) {
 	c.Put(field, "my_config1", 1)
 	v, _ = c.Get(field, "my_config1")
 	assert.NotNil(t, v)
-	assert.Equal(t, 1, v.(int))
+	assert.Equal(t, 1, v)
 
 	c.Delete(field, "my_config1")
 	c.Delete(field, "my_config2") // remove a non-exist key
@@ -42,9 +40,7 @@ func TestWithCacheContext(t *testing.T) {
 	v, _ = c.Get(field, "my_config1")
 	assert.EqualValues(t, 1, v)
 
-	defer test.MockVariableValue(&timeNow, func() time.Time {
-		return time.Now().Add(5 * time.Minute)
-	})()
+	c.created = c.created.Add(-contextCacheLifetime - time.Nanosecond)
 	v, _ = c.Get(field, "my_config1")
 	assert.Nil(t, v)
 }

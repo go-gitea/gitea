@@ -1,10 +1,8 @@
-import {readFile} from 'node:fs/promises';
-import * as path from 'node:path';
-import {globCompile} from './glob.ts';
+import globTestData from './glob.test.txt';
+import {globCompile, globMatch} from './glob.ts';
 
-async function loadGlobTestData(): Promise<{caseNames: string[], caseDataMap: Record<string, string>}> {
-  const fileContent = await readFile(path.join(import.meta.dirname, 'glob.test.txt'), 'utf8');
-  const fileLines = fileContent.split('\n');
+function loadGlobTestData(): {caseNames: string[], caseDataMap: Record<string, string>} {
+  const fileLines = globTestData.split('\n');
   const caseDataMap: Record<string, string> = {};
   const caseNameMap: Record<string, boolean> = {};
   for (let line of fileLines) {
@@ -103,8 +101,8 @@ function loadGlobGolangCases() {
   ];
 }
 
-test('GlobCompiler', async () => {
-  const {caseNames, caseDataMap} = await loadGlobTestData();
+test('GlobCompiler', () => {
+  const {caseNames, caseDataMap} = loadGlobTestData();
   expect(caseNames.length).toBe(10); // should have 10 test cases
   for (const caseName of caseNames) {
     const pattern = caseDataMap[`pattern_${caseName}`];
@@ -125,4 +123,29 @@ test('GlobCompiler', async () => {
   expect(globCompile('*/**/x', '/').regexpPattern).toBe('^[^/]*/.*/x$');
   expect(globCompile('[a-b][^-\\]]', '/').regexpPattern).toBe('^[a-b][^-\\]]$');
   expect(globCompile('.+^$()|', '/').regexpPattern).toBe('^\\.\\+\\^\\$\\(\\)\\|$');
+});
+
+test('GlobCompiler character class escapes', () => {
+  for (const {pattern, matches, misses} of [
+    {pattern: 'ci[\\-_]linux', matches: ['ci-linux', 'ci_linux'], misses: ['cixlinux']},
+    {pattern: 'ci[!\\-_]linux', matches: ['cixlinux'], misses: ['ci-linux', 'ci_linux']},
+    {pattern: '[a\\-c]', matches: ['a', '-', 'c'], misses: ['b']},
+    {pattern: '[a\\-]', matches: ['a', '-'], misses: [']']},
+    {pattern: '[\\\\x]', matches: ['\\', 'x'], misses: ['/']},
+    {pattern: '[\\]x]', matches: [']', 'x'], misses: ['[']},
+  ]) {
+    const compiled = globCompile(pattern, '/');
+    for (const input of matches) {
+      expect(compiled.regexp.test(input), `${pattern}: ${input}`).toBe(true);
+      expect(globMatch(input, pattern, '/'), `${pattern}: ${input}`).toBe(true);
+    }
+    for (const input of misses) {
+      expect(compiled.regexp.test(input), `${pattern}: ${input}`).toBe(false);
+      expect(globMatch(input, pattern, '/'), `${pattern}: ${input}`).toBe(false);
+    }
+  }
+  for (const pattern of ['[\\', '[a\\', '[\\]']) {
+    expect(() => globCompile(pattern)).toThrow();
+    expect(globMatch('a', pattern)).toBe(false);
+  }
 });

@@ -7,13 +7,18 @@ import (
 	"context"
 	"fmt"
 
-	"code.gitea.io/gitea/models/db"
-	access_model "code.gitea.io/gitea/models/perm/access"
-	repo_model "code.gitea.io/gitea/models/repo"
-	user_model "code.gitea.io/gitea/models/user"
-	"code.gitea.io/gitea/modules/log"
-	"code.gitea.io/gitea/modules/references"
+	"gitea.dev/models/db"
+	access_model "gitea.dev/models/perm/access"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/references"
+
+	"xorm.io/builder"
 )
+
+var MaxCrossReferenceLookups = 150 // Match GitLab's limit on cross-reference checks per save.
 
 type crossReference struct {
 	Issue  *Issue
@@ -138,8 +143,21 @@ func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferen
 		err       error
 	)
 
-	allrefs := append(references.FindAllIssueReferences(plaincontent), references.FindAllIssueReferencesMarkdown(mdcontent)...)
-	for _, ref := range allrefs {
+	refs := append(references.FindAllIssueReferences(plaincontent), references.FindAllIssueReferencesMarkdown(mdcontent)...)
+	references.PrioritizeActions(refs)
+	lookups := make(map[references.IssueReference]crossReference)
+	for _, ref := range refs {
+		ref = ref.LookupKey()
+		if xref, ok := lookups[ref]; ok {
+			if xref.Issue != nil {
+				xreflist = ctx.OrigIssue.updateCrossReferenceList(xreflist, &xref)
+			}
+			continue
+		}
+		if len(lookups) >= MaxCrossReferenceLookups {
+			continue
+		}
+		lookups[ref] = crossReference{}
 		if ref.Owner == "" && ref.Name == "" {
 			// Issues in the same repository
 			if err := ctx.OrigIssue.LoadRepo(stdCtx); err != nil {
@@ -160,10 +178,9 @@ func (issue *Issue) getCrossReferences(stdCtx context.Context, ctx *crossReferen
 			return nil, err
 		}
 		if refIssue != nil {
-			xreflist = ctx.OrigIssue.updateCrossReferenceList(xreflist, &crossReference{
-				Issue:  refIssue,
-				Action: refAction,
-			})
+			xref := crossReference{Issue: refIssue, Action: refAction}
+			lookups[ref] = xref
+			xreflist = ctx.OrigIssue.updateCrossReferenceList(xreflist, &xref)
 		}
 	}
 
@@ -189,19 +206,24 @@ func (issue *Issue) updateCrossReferenceList(list []*crossReference, xref *cross
 func (issue *Issue) verifyReferencedIssue(stdCtx context.Context, ctx *crossReferencesContext, repo *repo_model.Repository,
 	ref references.IssueReference,
 ) (*Issue, references.XRefAction, error) {
-	refIssue := &Issue{RepoID: repo.ID, Index: ref.Index}
 	refAction := ref.Action
-	e := db.GetEngine(stdCtx)
-
-	if has, _ := e.Get(refIssue); !has {
+	refIssue, has, err := db.Get[Issue](stdCtx, builder.Eq{"repo_id": repo.ID, "`index`": ref.Index})
+	if err != nil {
+		return nil, references.XRefActionNone, err
+	} else if !has {
 		return nil, references.XRefActionNone, nil
 	}
 	if err := refIssue.LoadRepo(stdCtx); err != nil {
 		return nil, references.XRefActionNone, err
 	}
 
-	// Close/reopen actions can only be set from pull requests to issues
-	if refIssue.IsPull || !issue.IsPull {
+	// Close/reopen actions can only be set from pull requests, reopen only to issues
+	if !issue.IsPull || (refIssue.IsPull && refAction == references.XRefActionReopens) {
+		refAction = references.XRefActionNone
+	}
+
+	// With an external tracker, pull requests are referenced as "!N"
+	if refAction != references.XRefActionNone && !ref.IsPull && refIssue.IsPull && refIssue.Repo.UnitEnabled(stdCtx, unit.TypeExternalTracker) {
 		refAction = references.XRefActionNone
 	}
 
@@ -223,7 +245,7 @@ func (issue *Issue) verifyReferencedIssue(stdCtx context.Context, ctx *crossRefe
 		// the poster of a new PR referencing an issue on the same repo: then the merger
 		// should be responsible for checking whether the reference should resolve.
 		if ref.Action != references.XRefActionNone &&
-			ctx.Doer.ID != refIssue.PosterID &&
+			!perm.CanActAsAuthorOf(ctx.Doer, refIssue.PosterID, refIssue.IsPull) &&
 			!perm.CanWriteIssuesOrPulls(refIssue.IsPull) &&
 			(refIssue.RepoID != ctx.OrigIssue.RepoID || ctx.OrigComment != nil) {
 			refAction = references.XRefActionNone

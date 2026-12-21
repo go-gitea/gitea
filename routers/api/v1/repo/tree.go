@@ -6,8 +6,8 @@ package repo
 import (
 	"net/http"
 
-	"code.gitea.io/gitea/services/context"
-	files_service "code.gitea.io/gitea/services/repository/files"
+	"gitea.dev/services/context"
+	files_service "gitea.dev/services/repository/files"
 )
 
 // GetTree get the tree of a repository.
@@ -35,12 +35,12 @@ func GetTree(ctx *context.APIContext) {
 	//   required: true
 	// - name: recursive
 	//   in: query
-	//   description: show all directories and files
+	//   description: list files and directories recursively, limited to 100,000 entries or 7 MiB of git ls-tree output before pagination. Fetch omitted subtrees separately.
 	//   required: false
 	//   type: boolean
 	// - name: page
 	//   in: query
-	//   description: page number; the 'truncated' field in the response will be true if there are still more items after this page, false if the last page
+	//   description: page number, starting at 1. An empty page ends pagination.
 	//   required: false
 	//   type: integer
 	// - name: per_page
@@ -51,10 +51,8 @@ func GetTree(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/GitTreeResponse"
-	//   "400":
+	//   default:
 	//     "$ref": "#/responses/error"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
 
 	sha := ctx.PathParam("sha")
 	if len(sha) == 0 {
@@ -62,7 +60,7 @@ func GetTree(ctx *context.APIContext) {
 		return
 	}
 	if tree, err := files_service.GetTreeBySHA(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, sha, ctx.FormInt("page"), ctx.FormInt("per_page"), ctx.FormBool("recursive")); err != nil {
-		ctx.APIError(http.StatusBadRequest, err.Error())
+		ctx.APIErrorAuto(err)
 	} else {
 		ctx.SetTotalCountHeader(int64(tree.TotalCount))
 		ctx.JSON(http.StatusOK, tree)

@@ -4,7 +4,7 @@
 package swagger
 
 import (
-	api "code.gitea.io/gitea/modules/structs"
+	api "gitea.dev/modules/structs"
 )
 
 // PublicKey
@@ -47,4 +47,10 @@ type swaggerResponseDeployKey struct {
 type swaggerResponseDeployKeyList struct {
 	// in:body
 	Body []api.DeployKey `json:"body"`
+}
+
+// swagger:response ManagedSSHKey
+type swaggerResponseManagedSSHKey struct {
+	// in:body
+	Body api.ManagedSSHKey `json:"body"`
 }
