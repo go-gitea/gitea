@@ -5,6 +5,7 @@ package setting
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -47,7 +48,7 @@ func TestExampleConfig(t *testing.T) {
 		if d, err := time.ParseDuration(val); err == nil {
 			return d.String()
 		}
-		return strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(val, AppWorkPath+"/"), ", ", ","))
+		return strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(filepath.ToSlash(val), filepath.ToSlash(AppWorkPath)+"/"), ", ", ","))
 	}
 	undocumented := regexp.MustCompile(`^\[(storage|attachment|lfs|avatar|repo-avatar|packages|actions\.artifacts|log\.console|queue\.task)\b` + // all of them have the same options
 		`|^\[picture\]\.(REPOSITORY_)?AVATAR_STORAGE_TYPE$|^\[webhook\]\.ALLOWED_HOST_LIST$`) // replaced by other options
