@@ -4,7 +4,7 @@
 	<div class="ui container">
 		<div class="ui dividing header flex-left-right">
 			<div class="flex-text-block">
-				<a class="ui basic button tw-px-3" title="{{ctx.Locale.Tr "repo.wiki.back_to_wiki"}}" href="{{.RepoLink}}/wiki/{{.PageURL}}">{{svg "octicon-home"}}</a>
+				<a class="ui basic button tw-px-3" title="{{ctx.Locale.Tr "repo.wiki.back_to_wiki"}}" href="{{.RepoLink}}/wiki/{{$.CurrentWikiPage.WebLink}}">{{svg "octicon-home"}}</a>
 				<div class="tw-flex-1 gt-ellipsis">
 					{{$.CurrentWikiPage.WebTitle}}
 					<div class="ui sub header gt-ellipsis">

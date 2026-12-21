@@ -7,16 +7,16 @@
 			<span>
 				{{if .CanWriteWiki}}
 					<button type="button" class="ui small button show-modal" data-modal="#wiki-new-directory-modal">{{ctx.Locale.Tr "repo.wiki.new_directory"}}</button>
-					<a class="ui small primary button" href="{{.RepoLink}}/wiki/{{.WikiDirectoryGitPath | PathEscapeSegments}}?action=_new">{{ctx.Locale.Tr "repo.wiki.new_page_button"}}</a>
+					<a class="ui small primary button" href="{{.RepoLink}}/wiki/{{.WikiDirectoryWebLink}}?action=_new">{{ctx.Locale.Tr "repo.wiki.new_page_button"}}</a>
 				{{end}}
 			</span>
 		</h2>
 		{{if $.Permission.IsAdmin}}<div>{{ctx.Locale.Tr "repo.default_branch"}}: {{.Repository.DefaultWikiBranch}}</div>{{end}}
 		<table class="ui table selectable wiki-pages-list">
 			<tbody>
-				{{if .WikiParentURL}}
+				{{if $.WikiDirectory}}
 					<tr>
-						<td colspan="2"><a class="parent-link" href="{{.WikiParentURL}}">{{svg "octicon-arrow-up"}} ..</a></td>
+						<td colspan="2"><a class="parent-link" href="{{$.RepoLink}}/wiki/{{.WikiParentWebLink}}?action=_pages">{{svg "octicon-arrow-up"}} ..</a></td>
 					</tr>
 				{{end}}
 				{{range $page := .WikiPages}}
@@ -24,7 +24,7 @@
 						<td>
 							{{svg (Iif $page.IsDir "octicon-file-directory" "octicon-file")}}
 							<a href="{{$.RepoLink}}/wiki/{{$page.WebLink}}">{{$page.WebTitle}}</a>
-							<a class="wiki-git-entry" href="{{$.RepoLink}}/wiki/{{.GitPath | PathEscapeSegments}}" data-tooltip-content="{{ctx.Locale.Tr "repo.wiki.original_git_entry_tooltip"}}">{{svg "octicon-chevron-right"}}</a>
+							<a class="wiki-git-entry" href="{{$.RepoLink}}/wiki/{{$page.GitPath | PathEscapeSegments}}" data-tooltip-content="{{ctx.Locale.Tr "repo.wiki.original_git_entry_tooltip"}}">{{svg "octicon-chevron-right"}}</a>
 						</td>
 						{{$timeSince := DateUtils.TimeSince $page.LastCommit.Committer.When}}
 						<td class="tw-text-right">{{ctx.Locale.Tr "repo.wiki.last_updated" $timeSince}}</td>

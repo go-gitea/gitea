@@ -73,6 +73,7 @@ func testRepoWikiPages(t *testing.T) {
 
 		doc := NewHTMLParser(t, resp.Body)
 		assert.Equal(t, "Pages", doc.Find(".wiki.pages h2 > span").First().Text())
+		assert.Zero(t, doc.Find(".wiki-pages-list .parent-link").Length())
 		expectedPagePaths := []string{
 			"files", "images", "Home", "jpeg.jpg", "Page-With-Image", "Page-With-Spaced-Name", "Unescaped-File",
 		}
@@ -115,6 +116,18 @@ func testRepoWikiPages(t *testing.T) {
 			doc := NewHTMLParser(t, resp.Body)
 			assert.Contains(t, doc.Find(".wiki .dividing.header .gt-ellipsis").First().Text(), "files / New folder 100% / Home")
 			MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/wiki/raw/files/New-folder-100%25"), http.StatusNotFound)
+		})
+
+		t.Run("ParentDirectory", func(t *testing.T) {
+			resp := MakeRequest(t, NewRequest(t, "GET", dirURL+"?action=_pages"), http.StatusOK)
+			doc := NewHTMLParser(t, resp.Body)
+			parentURL := doc.Find(".wiki-pages-list .parent-link").AttrOr("href", "")
+			require.Equal(t, "/user2/repo1/wiki/files?action=_pages", parentURL)
+
+			resp = MakeRequest(t, NewRequest(t, "GET", parentURL), http.StatusOK)
+			doc = NewHTMLParser(t, resp.Body)
+			assert.Equal(t, "Pages / files", doc.Find(".wiki.pages h2 > span").First().Text())
+			assert.Equal(t, "/user2/repo1/wiki/?action=_pages", doc.Find(".wiki-pages-list .parent-link").AttrOr("href", ""))
 		})
 
 		t.Run("CreatePage", func(t *testing.T) {

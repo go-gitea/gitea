@@ -34,6 +34,8 @@ import (
 // The file name (path) in the git repo is the source of truth for a page's title.
 // When a user visits a page, the web link will be used to find the git entries.
 // If multiple git entries match the web link, a prompt will be shown to the user to show all the matching pages.
+// The assumption is that there should not be too many conflicts in a real wiki repo,
+// and it's fine to tolerate the mismatched pages caused by conflicting names (and users can fix them by renaming some pages).
 //
 // When a directory is visited, if it contains a "Home" page, it will be shown as the default page for that directory.
 // Otherwise, a list of pages in that directory will be shown.
@@ -42,6 +44,9 @@ import (
 // - full API support
 // - full directory management (e.g.: rename, move, delete)
 // - better UI for directory listing and navigation (including page&dir name conflict handling)
+// - at the moment, WebLink is used as much as possible for better user experience, to handle name conflicts better in the future:
+//   - find the entries which have conflicting names
+//   - if a page has a conflicting name, then use GitPath, otherwise use WebLink
 
 type EntryMeta struct {
 	IsDir   bool

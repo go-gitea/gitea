@@ -349,7 +349,8 @@ func wikiRevision(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 
 func wikiPages(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 	ctx.Data["Title"] = ctx.Tr("repo.wiki.pages")
-	entries, _, err := wiki_service.MatchGitPaths(ctxWiki, "", ctx.PathParamRaw("*"))
+	curWebLink := ctx.PathParamRaw("*")
+	entries, _, err := wiki_service.MatchGitPaths(ctxWiki, "", curWebLink)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -378,10 +379,13 @@ func wikiPages(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 	}
 
 	slices.SortStableFunc(pages, compareWikiEntries)
+	parentWebLink := path.Dir(curPage.WebLink)
+	parentWebLink = util.Iif(parentWebLink == ".", "", parentWebLink)
+
 	ctx.Data["WikiPages"] = pages
 	ctx.Data["WikiDirectory"] = ctxWiki.WebDirectoryTitle(curPage.GitPath)
-	ctx.Data["WikiDirectoryGitPath"] = curPage.GitPath
-
+	ctx.Data["WikiDirectoryWebLink"] = curWebLink
+	ctx.Data["WikiParentWebLink"] = parentWebLink
 	ctx.HTML(http.StatusOK, tplWikiPages)
 }
 
