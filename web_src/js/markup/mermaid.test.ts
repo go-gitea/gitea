@@ -1,54 +1,36 @@
 import {renderMermaid} from './mermaid.ts';
 
-// renders a diagram, and also returns every element mermaid added to the current document while drawing it
-async function renderAndCollect(source: string) {
+test('sanitizes labels and blocks forms', async () => {
+  const host = document.createElement('div');
   const target = document.createElement('pre');
-  document.body.append(target);
-
-  const drawnElements = new Set<Element>();
-  const collect = (mutations: MutationRecord[]) => {
-    for (const node of mutations.flatMap((mutation) => [...mutation.addedNodes])) {
-      if (!(node instanceof Element)) continue;
-      drawnElements.add(node);
-      for (const el of node.querySelectorAll('*')) drawnElements.add(el);
+  host.append(target);
+  document.body.append(host);
+  const drawn: Element[] = [];
+  const observer = new MutationObserver((records) => {
+    for (const node of records.flatMap((record) => [...record.addedNodes])) {
+      if (node instanceof Element) drawn.push(node, ...node.querySelectorAll('*'));
     }
-  };
-  const observer = new MutationObserver(collect);
+  });
   observer.observe(document, {subtree: true, childList: true});
-  const iframe = await renderMermaid(source, target);
-  collect(observer.takeRecords());
-  observer.disconnect();
+  onTestFinished(() => {
+    observer.disconnect();
+    host.remove();
+  });
 
-  await vi.waitFor(() => expect(iframe.contentDocument!.querySelector('svg')).toBeTruthy());
-  return {iframe, drawnElements: [...drawnElements]};
-}
-
-test('mermaid labels carry no hooks for global handlers', async () => {
-  const {iframe, drawnElements} = await renderAndCollect(`flowchart LR
-    A["<a href='/link' target='_blank' class='link-action' id='label-id' name='label-name' data-fetch-url='/fetch' data-fetch-trigger='load'>label</a>"] --> B["<b data-global-init='initRepoFileView' data-fetch-url='/fetch' data-fetch-trigger='load'>db</b>"]`);
-  // mermaid draws the labels in the current document, where the global observer would act on them
-  expect(drawnElements.filter((el) => el.matches('[data-fetch-url], [data-global-init], .link-action, [name], #label-id'))).toEqual([]);
-  const link = drawnElements.find((el) => el.matches('a[href="/link"]'))!;
-  expect(link.getAttributeNames().sort()).toEqual(['href', 'rel', 'target']);
-  iframe.closest('.mermaid-block')!.remove();
-});
-
-test('mermaid iframe can not submit forms', async () => {
-  const {iframe} = await renderAndCollect(`flowchart LR
-    A["<form action='/submit?a=b' method='post'><input type='hidden' name='k' value='v'><button type='submit'>details</button></form>"]`);
+  const iframe = await renderMermaid(`flowchart LR
+    A["<a href='/link' target='_blank' class='link-action' id='label-id' name='label-name' data-fetch-url='/fetch'>label</a>"] --> B["<form><input><button>go</button></form>"]
+    click B "https://example.com" "#lt;b data-fetch-url=/fetch#gt;tip"`, target);
+  await expect.poll(() => iframe.contentDocument!.querySelector('svg')).toBeTruthy();
   const iframeDoc = iframe.contentDocument!;
   expect(iframeDoc.querySelector('form, input, button, select, textarea')).toBeNull();
+  for (const el of iframeDoc.querySelectorAll('[title]')) el.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
 
-  // even if a form reaches the same-origin iframe, it must not be submitted
   const violations: string[] = [];
   iframeDoc.addEventListener('securitypolicyviolation', (e) => { violations.push(e.effectiveDirective) });
-  const form = iframeDoc.createElement('form');
-  form.method = 'post';
-  form.action = '/submit';
-  iframeDoc.body.append(form);
-  try {
-    form.submit();
-  } catch {} // Firefox also throws when the policy blocks the submission
-  await vi.waitFor(() => expect(violations).toEqual(['form-action']));
-  iframe.closest('.mermaid-block')!.remove();
+  iframeDoc.body.insertAdjacentHTML('beforeend', '<form method="post" action="/submit"><button></button></form>');
+  iframeDoc.querySelector('button')!.click();
+  await expect.poll(() => violations).toEqual(['form-action']);
+
+  expect(drawn.filter((el) => el.matches('[data-fetch-url], .link-action, [name], #label-id, form, input, textarea'))).toEqual([]);
+  expect(drawn.find((el) => el.matches('a[href="/link"]'))!.getAttributeNames().sort()).toEqual(['href', 'rel', 'target']);
 });

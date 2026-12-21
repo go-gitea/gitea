@@ -62,7 +62,6 @@ function initMermaidViewController(viewController: Element, dragElement: SVGSVGE
   dragElement.addEventListener('pointercancel', endDrag);
 }
 
-/** Renders the mermaid source to a diagram in an iframe, replaces the target with it, and returns the iframe (its content is filled when it loads). */
 export async function renderMermaid(source: string, target: Element): Promise<HTMLIFrameElement> {
   const {default: mermaid} = await import('mermaid');
   mermaid.initialize({
@@ -72,18 +71,17 @@ export async function renderMermaid(source: string, target: Element): Promise<HT
     themeVariables: {dropShadow: 'none', useGradient: false}, // hide ugly shadows and gradients from neo
     themeCSS: '[filter] { filter: none; }', // sequence diagrams hardcode the neo drop shadow as an attribute
     securityLevel: 'strict',
-    // labels are drawn in this document and shown in a same-origin iframe: no hooks for global handlers, no form controls
     dompurifyConfig: {
       FORBID_TAGS: ['style', 'form', 'input', 'button', 'select', 'textarea'],
       FORBID_ATTR: ['class', 'id', 'name'],
       ALLOW_DATA_ATTR: false,
-      ADD_ATTR: ['target'], // mermaid keeps a link's target in a data attribute while sanitizing
+      ADD_ATTR: ['target'],
     },
     suppressErrorRendering: true,
   });
 
   // render the mermaid diagram to svg text, and parse it to a DOM node
-  const {svg: svgText, bindFunctions} = await mermaid.render('mermaid', source, target);
+  const {svg: svgText} = await mermaid.render('mermaid', source, target); // no bindFunctions, its tooltips bypass dompurifyConfig
   const svgNode = createElementFromHTML<SVGSVGElement>(svgText);
 
   const viewControllerHtml = html`
@@ -113,9 +111,7 @@ export async function renderMermaid(source: string, target: Element): Promise<HT
   // the iframe will be fully reloaded if its DOM context is changed (e.g.: moved in the DOM tree).
   // to avoid unnecessary reloading, we should insert the iframe to its final position only once.
   iframe.addEventListener('load', () => {
-    const iframeBody = iframe.contentDocument!.body;
-    iframeBody.append(svgNode);
-    bindFunctions?.(iframeBody); // follow "mermaid.render" doc, attach event handlers to the svg's container
+    iframe.contentDocument!.body.append(svgNode);
     iframe.classList.remove('tw-invisible');
     initMermaidViewController(viewController, svgNode);
   });
@@ -126,6 +122,7 @@ export async function renderMermaid(source: string, target: Element): Promise<HT
 
 export async function initMarkupCodeMermaid(elMarkup: HTMLElement): Promise<void> {
   // .markup code.language-mermaid
+  const mermaidBlocks: Array<{source: string, parentContainer: Element}> = [];
   const attrMermaidRendered = 'data-markup-mermaid-rendered';
   for (const elCodeBlock of queryElems(elMarkup, 'code.language-mermaid')) {
     const parentContainer = elCodeBlock.closest('pre.code-block')!; // it must exist, if no, there must be a bug
@@ -136,8 +133,12 @@ export async function initMarkupCodeMermaid(elMarkup: HTMLElement): Promise<void
       displayError(parentContainer, new Error(`Mermaid source of ${source.length} characters exceeds the maximum allowed length of ${mermaidMaxSourceCharacters}.`));
       continue;
     }
-    // mermaid is a globally shared instance, its document also says "Multiple calls to this function will be enqueued to run serially."
-    // so here we just simply render the mermaid blocks one by one, no need to do "Promise.all" concurrently
+    mermaidBlocks.push({source, parentContainer});
+  }
+
+  // mermaid is a globally shared instance, its document also says "Multiple calls to this function will be enqueued to run serially."
+  // so here we just simply render the mermaid blocks one by one, no need to do "Promise.all" concurrently
+  for (const {source, parentContainer} of mermaidBlocks) {
     try {
       await renderMermaid(source, parentContainer);
     } catch (err) {
