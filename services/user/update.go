@@ -47,7 +47,6 @@ type UpdateOptions struct {
 	Location                     optional.Option[string]
 	Description                  optional.Option[string]
 	AllowGitHook                 optional.Option[bool]
-	AllowImportLocal             optional.Option[bool]
 	MaxRepoCreation              optional.Option[int]
 	IsRestricted                 optional.Option[bool]
 	Visibility                   optional.Option[structs.VisibleType]
@@ -68,6 +67,7 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 	cols := make([]string, 0, 20)
 
 	oldIsActive, oldIsRestricted, oldIsAdmin, oldVisibility, oldType := u.IsActive, u.IsRestricted, u.IsAdmin, u.Visibility, u.Type
+	oldRepoAdminChangeTeamAccess := u.RepoAdminChangeTeamAccess
 
 	if opts.KeepEmailPrivate.Has() {
 		u.KeepEmailPrivate = opts.KeepEmailPrivate.Value()
@@ -115,11 +115,6 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		u.AllowGitHook = opts.AllowGitHook.Value()
 
 		cols = append(cols, "allow_git_hook")
-	}
-	if opts.AllowImportLocal.Has() {
-		u.AllowImportLocal = opts.AllowImportLocal.Value()
-
-		cols = append(cols, "allow_import_local")
 	}
 
 	if opts.MaxRepoCreation.Has() {
@@ -221,6 +216,9 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 	if u.Type != oldType {
 		audit.Record(ctx, audit_model.UserType, u, "user_type", u.Type.DisplayName())
 	}
+	if u.RepoAdminChangeTeamAccess != oldRepoAdminChangeTeamAccess {
+		audit.Record(ctx, audit_model.OrganizationTeamAccess, u, "repo_admin_change_team_access", u.RepoAdminChangeTeamAccess)
+	}
 
 	return nil
 }
@@ -279,6 +277,7 @@ func UpdateAuth(ctx context.Context, u *user_model.User, opts *UpdateAuthOptions
 	if opts.MustChangePassword.Has() {
 		u.MustChangePassword = opts.MustChangePassword.Value()
 	}
+	oldProhibitLogin := u.ProhibitLogin
 	if opts.ProhibitLogin.Has() {
 		u.ProhibitLogin = opts.ProhibitLogin.Value()
 	}
@@ -296,6 +295,9 @@ func UpdateAuth(ctx context.Context, u *user_model.User, opts *UpdateAuthOptions
 	}
 	if loginSourceChanged {
 		audit.Record(ctx, audit_model.UserAuthenticationSource, u, "auth_source", authSourceName)
+	}
+	if u.ProhibitLogin != oldProhibitLogin {
+		audit.Record(ctx, audit_model.UserProhibitLogin, u, "prohibit_login", u.ProhibitLogin)
 	}
 
 	return nil

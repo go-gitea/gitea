@@ -296,7 +296,7 @@ func testTeamsPage(t *testing.T) {
 		"unit_9":      "1",
 		"unit_10":     "1",
 	})
-	ownerSession.MakeRequest(t, req, http.StatusSeeOther)
+	ownerSession.MakeRequest(t, req, http.StatusOK)
 	assert.Equal(t, []string{"Owners", "review_team", "test_team"}, listTeams(t, memberSession, ""))
 
 	// Non-member is denied
@@ -304,10 +304,24 @@ func testTeamsPage(t *testing.T) {
 	req = NewRequestf(t, "GET", "/org/%s/teams", org.Name)
 	nonMemberSession.MakeRequest(t, req, http.StatusNotFound)
 
+	t.Run("NewTeamDefaultVisibility", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Service.DefaultTeamVisibilityMode, api.VisibleTypeLimited)()
+		req := NewRequestf(t, "GET", "/org/%s/teams/new", org.Name)
+		checked := NewHTMLParser(t, ownerSession.MakeRequest(t, req, http.StatusOK).Body).Find(`input[name="visibility"][checked]`)
+		assert.Equal(t, 1, checked.Length())
+		assert.Equal(t, "limited", checked.AttrOr("value", ""))
+	})
+
 	t.Run("Pagination", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.UI.MembersPagingNum, 2)()
 		assert.Len(t, listTeams(t, ownerSession, "?page=1"), 2)
 		assert.Equal(t, []string{"test_team"}, listTeams(t, ownerSession, "?page=2"))
+
+		defer test.MockVariableValue(&setting.UI.User.RepoPagingNum, 1)()
+		req := NewRequestf(t, "GET", "/org/%s/teams/owners/repositories?page=3", org.Name)
+		doc := NewHTMLParser(t, ownerSession.MakeRequest(t, req, http.StatusOK).Body)
+		assert.Equal(t, "org17/big_test_public_4", strings.TrimSpace(doc.Find(".item-title").Text()))
+		assert.Equal(t, "2", doc.Find(`.pagination [aria-current="page"]`).Text())
 	})
 }
 
@@ -318,7 +332,7 @@ func testOrgSettings(t *testing.T) {
 		"full_name": "org3 new full name",
 		"email":     "org3-new-email@example.com",
 	})
-	session.MakeRequest(t, req, http.StatusSeeOther)
+	session.MakeRequest(t, req, http.StatusOK)
 	org := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 3})
 	assert.Equal(t, "org3 new full name", org.FullName)
 	assert.Equal(t, "org3-new-email@example.com", org.Email)
@@ -326,7 +340,7 @@ func testOrgSettings(t *testing.T) {
 	req = NewRequestWithValues(t, "POST", "/org/org3/settings", map[string]string{
 		"email": "", // empty email means "clear email"
 	})
-	session.MakeRequest(t, req, http.StatusSeeOther)
+	session.MakeRequest(t, req, http.StatusOK)
 	org = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 3})
 	assert.Equal(t, "org3 new full name", org.FullName)
 	assert.Empty(t, org.Email)

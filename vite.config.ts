@@ -45,7 +45,7 @@ function failOnWarningsPlugin(): Rolldown.Plugin {
 
 const commonRolldownOptions: Rolldown.RolldownOptions = {
   checks: {
-    pluginTimings: false,
+    bundlerTimings: false,
   },
   ...(env.CI && {plugins: [failOnWarningsPlugin()]}),
 };

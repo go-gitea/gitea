@@ -4,6 +4,7 @@
 package asymkey
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -148,9 +149,9 @@ Unknown GPG key with good email
 	assert.NoError(t, err, "Could not parse a valid GPG armored signature", testBadSigArmor)
 
 	// Generating hash of commit
-	goodHash, err := populateHash(goodSig.Hash, []byte(testGoodPayload))
+	goodHash, err := populateHash(goodSig, []byte(testGoodPayload))
 	assert.NoError(t, err, "Could not generate a valid hash of payload", testGoodPayload)
-	badHash, err := populateHash(badSig.Hash, []byte(testBadPayload))
+	badHash, err := populateHash(badSig, []byte(testBadPayload))
 	assert.NoError(t, err, "Could not generate a valid hash of payload", testBadPayload)
 
 	// Verify
@@ -160,6 +161,18 @@ Unknown GPG key with good email
 	assert.Error(t, err, "Validate a bad signature")
 	err = verifySign(goodSig, goodHash, cannotsignkey)
 	assert.Error(t, err, "Validate a bad signature with a kay that can not sign")
+
+	v6Entity, err := openpgp.NewEntity("v6", "", "v6@example.com", &packet.Config{V6Keys: true, Algorithm: packet.PubKeyAlgoMldsa65Ed25519})
+	require.NoError(t, err)
+	var v6SigArmor strings.Builder
+	require.NoError(t, openpgp.ArmoredDetachSign(&v6SigArmor, v6Entity, strings.NewReader(testGoodPayload), nil))
+	v6Sig, err := ExtractSignature(v6SigArmor.String())
+	require.NoError(t, err)
+	v6Content, err := Base64EncPubKey(v6Entity.PrimaryKey)
+	require.NoError(t, err)
+	v6Hash, err := populateHash(v6Sig, []byte(testGoodPayload))
+	require.NoError(t, err)
+	assert.NoError(t, verifySign(v6Sig, v6Hash, &GPGKey{Content: v6Content, CanSign: true}))
 }
 
 func TestCheckGPGUserEmail(t *testing.T) {
