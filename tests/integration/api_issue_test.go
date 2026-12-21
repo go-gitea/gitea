@@ -117,6 +117,28 @@ func testAPIListIssues(t *testing.T) {
 		assert.EqualValues(t, 1, apiIssues[1].Milestone.ID)
 	}
 
+	// test labels filter, it matches all labels: label1 is on issues 1 and 2, label2 on issues 1 and 5
+	issueLabel := &issues_model.IssueLabel{IssueID: 1, LabelID: 2}
+	assert.NoError(t, db.Insert(t.Context(), issueLabel))
+	defer func() {
+		_, err := db.DeleteByBean(t.Context(), issueLabel)
+		assert.NoError(t, err)
+	}()
+	link.RawQuery = url.Values{"state": {"all"}, "labels": {"label1,label2"}}.Encode()
+	resp = MakeRequest(t, NewRequest(t, "GET", link.String()).AddTokenAuth(token), http.StatusOK)
+	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
+	if assert.Len(t, apiIssues, 1) {
+		assert.EqualValues(t, 1, apiIssues[0].ID)
+	}
+
+	link.RawQuery = url.Values{"state": {"all"}, "exclude_labels": {"label1,nonexistent"}}.Encode()
+	resp = MakeRequest(t, NewRequest(t, "GET", link.String()).AddTokenAuth(token), http.StatusOK)
+	var issueIDs []int64
+	for _, apiIssue := range DecodeJSON(t, resp, []*api.Issue{}) {
+		issueIDs = append(issueIDs, apiIssue.ID)
+	}
+	assert.ElementsMatch(t, []int64{3, 5, 11}, issueIDs)
+
 	link.RawQuery = url.Values{"state": {"all"}, "created_by": {"user2"}}.Encode()
 	resp = MakeRequest(t, NewRequest(t, "GET", link.String()).AddTokenAuth(token), http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
@@ -502,6 +524,13 @@ func testAPISearchIssuesWithLabels(t *testing.T) {
 	resp = MakeRequest(t, req, http.StatusOK)
 	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
 	assert.Len(t, apiIssues, 2)
+
+	query.Set("exclude_labels", "label1")
+	link.RawQuery = query.Encode()
+	req = NewRequest(t, "GET", link.String()).AddTokenAuth(token)
+	resp = MakeRequest(t, req, http.StatusOK)
+	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
+	assert.Empty(t, apiIssues)
 }
 
 func testAPIIssueContentVersion(t *testing.T) {

@@ -5,6 +5,7 @@ package git
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,6 +46,45 @@ func TestTreeListEntriesResolvesTagAndRejectsBlob(t *testing.T) {
 	assert.True(t, IsErrNotExist(err))
 }
 
+type infoOnlyBatch struct{ CatFileBatchCloser }
+
+func (infoOnlyBatch) QueryContent(_obj string) (*CatFileObject, BufferedReader, error) {
+	return nil, nil, assert.AnError
+}
+
+func TestGetTreeWithoutReadingContent(t *testing.T) {
+	repo, err := OpenRepository(t.Context(), mockRepository("repo1_bare"))
+	require.NoError(t, err)
+	defer repo.Close()
+
+	batch, err := NewBatch(t.Context(), repo)
+	require.NoError(t, err)
+	repo.catFileBatchCloser = infoOnlyBatch{batch}
+	for ref, want := range map[string]string{
+		"branch1":        "7e3b688f3369ca28ebafbda9f8ef39713dd12fc8",
+		"refs/tags/test": "f1a6cb52b2d16773290cefe49ad0684b50a4f930",
+	} {
+		tree, err := repo.GetTree(t.Context(), ref)
+		require.NoError(t, err)
+		assert.Equal(t, want, tree.ID.String(), ref)
+	}
+	_, err = repo.GetTree(t.Context(), "master^{tree}")
+	assert.True(t, IsErrNotExist(err))
+}
+
+func TestGetTreeHashLengthBranch(t *testing.T) {
+	branch := strings.Repeat("x", Sha1ObjectFormat.FullLength())
+	fixture, err := ForceFastImportWithInit(t.Context(), t.TempDir(), []FastImportCommand{{Ref: BranchPrefix + branch}})
+	require.NoError(t, err)
+	repo, err := OpenRepository(t.Context(), fixture)
+	require.NoError(t, err)
+	defer repo.Close()
+
+	tree, err := repo.GetTree(t.Context(), branch)
+	require.NoError(t, err)
+	assert.Equal(t, Sha1ObjectFormat.EmptyTree(), tree.ID)
+}
+
 func Test_GetTreePathLatestCommit(t *testing.T) {
 	repo, err := OpenRepositoryLocal(t.Context(), filepath.Join(testReposDir, "repo6_blame"))
 	assert.NoError(t, err)
@@ -58,4 +98,37 @@ func Test_GetTreePathLatestCommit(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotNil(t, commit)
 	assert.Equal(t, "45fb6cbc12f970b04eacd5cd4165edd11c8d7376", commit.ID.String())
+}
+
+func TestTreeListEntriesRecursiveLimit(t *testing.T) {
+	repo, err := OpenRepository(t.Context(), mockRepository("repo1_bare"))
+	require.NoError(t, err)
+	defer repo.Close()
+	tree, err := repo.GetTree(t.Context(), "master")
+	require.NoError(t, err)
+
+	entries, truncated, err := tree.ListEntriesRecursiveFast(t.Context(), repo)
+	require.NoError(t, err)
+	assert.False(t, truncated)
+	require.Len(t, entries, 10)
+	assert.False(t, entries[0].sized)
+	assert.True(t, entries[3].IsDir())
+	assert.Equal(t, "foo/bar", entries[3].Name())
+
+	entries, truncated, err = tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, 10, 4096)
+	require.NoError(t, err)
+	assert.False(t, truncated)
+	require.Len(t, entries, 10)
+	assert.True(t, entries[0].sized)
+	assert.EqualValues(t, 6, entries[0].size)
+
+	entries, truncated, err = tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, 9, 4096)
+	require.NoError(t, err)
+	assert.True(t, truncated)
+	assert.Len(t, entries, 9)
+
+	entries, truncated, err = tree.ListEntriesRecursiveWithSizeLimit(t.Context(), repo, 10, 100)
+	require.NoError(t, err)
+	assert.True(t, truncated)
+	assert.Len(t, entries, 1)
 }

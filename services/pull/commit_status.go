@@ -110,11 +110,11 @@ func GetPullRequestCommitStatusState(ctx context.Context, pr *issues_model.PullR
 	}
 
 	// check if all required status checks are successful
-	headGitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.HeadRepo)
+	headGitRepo, err := git.OpenRepositoryFromContext(ctx, pr.HeadRepo)
 	if err != nil {
 		return "", fmt.Errorf("OpenRepository: %w", err)
 	}
-	defer closer.Close()
+	defer headGitRepo.Close()
 
 	if pr.Flow == issues_model.PullRequestFlowGithub {
 		if exist, err := git_model.IsBranchExist(ctx, pr.HeadRepo.ID, pr.HeadBranch); err != nil {

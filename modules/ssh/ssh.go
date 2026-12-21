@@ -5,6 +5,7 @@ package ssh
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/pem"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -249,6 +251,9 @@ func publicKeyHandler(ctx context.Context, conn gossh.ConnMetadata, key gossh.Pu
 
 // Listen starts an SSH server listening on given port.
 func Listen(host string, port int, ciphers, keyExchanges, macs []string) {
+	if err := createHostKeys(setting.SSH.ServerHostKeys); err != nil {
+		log.Warn("Failed to create SSH host keys: %v", err)
+	}
 	hostKeyFiles := make([]string, 0, len(setting.SSH.ServerHostKeys))
 	for _, key := range setting.SSH.ServerHostKeys {
 		_, err := os.Stat(key)
@@ -308,42 +313,69 @@ func GenKeyPair(keyPath string, keyType generate.SSHKeyType, bits int) error {
 	if err != nil {
 		return err
 	}
-
-	public := gossh.MarshalAuthorizedKey(publicKey)
-	privateKeyBuf := &bytes.Buffer{}
-	err = pem.Encode(privateKeyBuf, privateKeyPEM)
-	if err != nil {
-		return err
-	}
-
-	err = os.WriteFile(keyPath, privateKeyBuf.Bytes(), 0o600)
-	if err != nil {
-		return err
-	}
-
-	return os.WriteFile(keyPath+".pub", public, 0o644)
+	return writeKeyPair(keyPath, publicKey, privateKeyPEM, os.O_TRUNC)
 }
+
+func writeKeyPair(keyPath string, publicKey gossh.PublicKey, privateKeyPEM *pem.Block, flag int) error {
+	f, err := os.OpenFile(keyPath, os.O_WRONLY|os.O_CREATE|flag, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(pem.EncodeToMemory(privateKeyPEM))
+	if err = cmp.Or(err, f.Close()); err != nil {
+		return err
+	}
+	return os.WriteFile(keyPath+".pub", gossh.MarshalAuthorizedKey(publicKey), 0o644)
+}
+
+var defaultHostKeyTypes = []generate.SSHKeyType{generate.SSHKeyRSA, generate.SSHKeyECDSA, generate.SSHKeyED25519, generate.SSHKeyMLDSA44Ed25519}
 
 // InitDefaultHostKeys mirrors how ssh-keygen -A operates
 // it runs checks if public and private keys are already defined and creates new ones if not present
 // key naming does not follow the OpenSSH convention due to existing settings being gitea.{KeyType} so generation follows gitea convention
 func InitDefaultHostKeys(path string) (keyFiles []string, _ error) {
-	if err := os.MkdirAll(path, 0o700); err != nil {
+	for _, keyType := range defaultHostKeyTypes {
+		keyFiles = append(keyFiles, filepath.Join(path, "gitea."+string(keyType)))
+	}
+	if err := createHostKeys(keyFiles); err != nil {
 		return nil, err
 	}
+	return slices.DeleteFunc(keyFiles, func(keyPath string) bool {
+		_, err := os.Stat(keyPath)
+		return err != nil
+	}), nil
+}
+
+func createHostKeys(keyPaths []string) error {
 	var errs []error
-	keyTypes := []generate.SSHKeyType{generate.SSHKeyRSA, generate.SSHKeyECDSA, generate.SSHKeyED25519}
-	for _, keyType := range keyTypes {
-		keyPath := filepath.Join(path, "gitea."+string(keyType))
-		_, errStatPriv := os.Stat(keyPath)
-		if errStatPriv != nil {
-			err := GenKeyPair(keyPath, keyType, 0)
-			if err != nil {
-				errs = append(errs, err)
-				continue
-			}
+	for _, keyPath := range keyPaths {
+		keyType, isGitea := strings.CutPrefix(filepath.Base(keyPath), "gitea.")
+		if !isGitea || !slices.Contains(defaultHostKeyTypes, generate.SSHKeyType(keyType)) {
+			continue
 		}
-		keyFiles = append(keyFiles, keyPath)
+		if _, err := os.Stat(keyPath); errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, createHostKey(keyPath, generate.SSHKeyType(keyType)))
+		}
 	}
-	return keyFiles, errors.Join(errs...)
+	return errors.Join(errs...)
+}
+
+func createHostKey(keyPath string, keyType generate.SSHKeyType) error {
+	if err := os.MkdirAll(filepath.Dir(keyPath), 0o700); err != nil {
+		return err
+	}
+	publicKey, privateKeyPEM, err := generate.NewSSHKey(keyType, 0)
+	if errors.Is(err, errors.ErrUnsupported) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	err = writeKeyPair(keyPath, publicKey, privateKeyPEM, os.O_EXCL)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err == nil {
+		log.Info("Generated SSH host key %s", keyPath)
+	}
+	return err
 }

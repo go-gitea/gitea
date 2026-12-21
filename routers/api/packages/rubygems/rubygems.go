@@ -270,13 +270,12 @@ func UploadPackageFile(ctx *context.Context) {
 
 // DeletePackage deletes a package
 func DeletePackage(ctx *context.Context) {
-	// Go populates the form only for POST, PUT and PATCH requests
-	if err := ctx.Req.ParseMultipartForm(32 << 20); err != nil {
-		apiError(ctx, http.StatusInternalServerError, err)
-		return
-	}
 	packageName := ctx.FormString("gem_name")
 	packageVersion := ctx.FormString("version")
+	if packageName == "" || packageVersion == "" { // an empty value would match any package or version
+		apiError(ctx, http.StatusBadRequest, "invalid name or version")
+		return
+	}
 
 	err := packages_service.RemovePackageVersionByNameAndVersion(
 		ctx,
@@ -289,11 +288,7 @@ func DeletePackage(ctx *context.Context) {
 		},
 	)
 	if err != nil {
-		if errors.Is(err, packages_model.ErrPackageNotExist) {
-			apiError(ctx, http.StatusNotFound, err)
-			return
-		}
-		apiError(ctx, http.StatusInternalServerError, err)
+		apiError(ctx, helper.PackageErrorStatus(err), err)
 	}
 }
 

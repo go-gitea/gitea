@@ -1131,7 +1131,7 @@ func EditBranchProtection(ctx *context.APIContext) {
 	} else {
 		if !isPlainRule {
 			if ctx.Repo.GitRepo == nil {
-				ctx.Repo.GitRepo, err = git.RepositoryFromRequestContextOrOpen(ctx, ctx.Repo.Repository)
+				ctx.Repo.GitRepo, err = git.RepositoryFromRequestContext(ctx, ctx.Repo.Repository)
 				if err != nil {
 					ctx.APIErrorInternal(err)
 					return
@@ -1309,7 +1309,8 @@ func applyMergeQueueOption(ctx *context.APIContext, pb *git_model.ProtectedBranc
 	if require == nil && opt == nil {
 		return nil
 	}
-	cfg := pb.MergeQueue.WithDefaults()
+	prConfig := ctx.Repo.Repository.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig()
+	cfg := pb.MergeQueue.WithDefaults(prConfig)
 	if opt != nil {
 		cfg.MergeMethod = repo_model.MergeStyle(string(optional.FromPtr(opt.MergeMethod).ValueOrDefault(api.MergeQueueMergeMethod(cfg.MergeMethod))))
 		cfg.MaxEntriesToBuild = optional.FromPtr(opt.MaxEntriesToBuild).ValueOrDefault(cfg.MaxEntriesToBuild)
@@ -1319,5 +1320,5 @@ func applyMergeQueueOption(ctx *context.APIContext, pb *git_model.ProtectedBranc
 		cfg.GroupingStrategy = git_model.MergeQueueGroupingStrategy(string(optional.FromPtr(opt.GroupingStrategy).ValueOrDefault(api.MergeQueueGroupingStrategy(cfg.GroupingStrategy))))
 		cfg.CheckResponseTimeoutMinutes = optional.FromPtr(opt.CheckResponseTimeoutMinutes).ValueOrDefault(cfg.CheckResponseTimeoutMinutes)
 	}
-	return pb.SetMergeQueue(optional.FromPtr(require).ValueOrDefault(pb.RequireMergeQueue), cfg, ctx.Repo.Repository.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig())
+	return pb.SetMergeQueue(optional.FromPtr(require).ValueOrDefault(pb.RequireMergeQueue), cfg, prConfig)
 }

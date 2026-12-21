@@ -22,22 +22,22 @@ func TestIsUserAllowed(t *testing.T) {
 	}
 	checkAllowed(&git_model.ProtectedTag{}, 1, assert.False)
 
-	pt := &git_model.ProtectedTag{
+	pt := &git_model.ProtectedTag{ProtectedTagConfig: git_model.ProtectedTagConfig{
 		AllowlistUserIDs: []int64{1},
-	}
+	}}
 	checkAllowed(pt, 1, assert.True)
 	checkAllowed(pt, 2, assert.False)
 
-	pt = &git_model.ProtectedTag{
+	pt = &git_model.ProtectedTag{ProtectedTagConfig: git_model.ProtectedTagConfig{
 		AllowlistTeamIDs: []int64{1},
-	}
+	}}
 	checkAllowed(pt, 1, assert.False)
 	checkAllowed(pt, 2, assert.True)
 
-	pt = &git_model.ProtectedTag{
+	pt = &git_model.ProtectedTag{ProtectedTagConfig: git_model.ProtectedTagConfig{
 		AllowlistUserIDs: []int64{1},
 		AllowlistTeamIDs: []int64{1},
-	}
+	}}
 	checkAllowed(pt, 1, assert.True)
 	checkAllowed(pt, 2, assert.True)
 }
@@ -115,12 +115,12 @@ func TestIsUserAllowedToControlTag(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			protectedTags := []*git_model.ProtectedTag{
 				{
-					NamePattern:      tc.patterns[0],
-					AllowlistUserIDs: []int64{1},
+					NamePattern:        tc.patterns[0],
+					ProtectedTagConfig: git_model.ProtectedTagConfig{AllowlistUserIDs: []int64{1}},
 				},
 				{
-					NamePattern:      tc.patterns[1],
-					AllowlistUserIDs: []int64{2},
+					NamePattern:        tc.patterns[1],
+					ProtectedTagConfig: git_model.ProtectedTagConfig{AllowlistUserIDs: []int64{2}},
 				},
 				{
 					NamePattern: tc.patterns[2],

@@ -10,6 +10,7 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read # paths-filter lists PR files via the API
 
 jobs:
   files-changed:
@@ -22,7 +23,7 @@ jobs:
     timeout-minutes: 50
     services:
       pgsql:
-        image: postgres:15@sha256:91b9edc40277faf94bc1e3d7ae621b185fa70f3099b94309c4731a8296114870
+        image: postgres:15@sha256:868b5ee219026c0f34c99d696d4494ccb3705cf1a18bed1e0b9de64d9c011ccd
         env:
           POSTGRES_DB: test
           POSTGRES_PASSWORD: postgres
@@ -36,7 +37,7 @@ jobs:
           - "389:389"
           - "636:636"
       s3:
-        image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
         env:
           RUSTFS_ACCESS_KEY: 123456
           RUSTFS_SECRET_KEY: 12345678
@@ -58,7 +59,7 @@ jobs:
     timeout-minutes: 50
     services:
       pgsql:
-        image: postgres:15@sha256:91b9edc40277faf94bc1e3d7ae621b185fa70f3099b94309c4731a8296114870
+        image: postgres:15@sha256:868b5ee219026c0f34c99d696d4494ccb3705cf1a18bed1e0b9de64d9c011ccd
         env:
           POSTGRES_DB: test
           POSTGRES_PASSWORD: postgres
@@ -72,7 +73,7 @@ jobs:
           - "389:389"
           - "636:636"
       s3:
-        image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
         env:
           RUSTFS_ACCESS_KEY: 123456
           RUSTFS_SECRET_KEY: 12345678
@@ -114,7 +115,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       elasticsearch:
-        image: elasticsearch:8.19.25@sha256:d609f45c5b8ac4f97090d4029520a256581c8f0b70b6cc28aa82255aa98b9bec
+        image: elasticsearch:8.19.26@sha256:7c241dfffb830f9603c8734dbc8d93e6e010e28bd75fececdf609736c7daeefe
         env:
           discovery.type: single-node
           xpack.security.enabled: false
@@ -139,7 +140,7 @@ jobs:
         ports:
           - 6379:6379
       s3:
-        image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+        image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
         env:
           RUSTFS_ACCESS_KEY: 123456
           RUSTFS_SECRET_KEY: 12345678
@@ -166,6 +167,59 @@ jobs:
           GITHUB_READ_TOKEN: ${{ secrets.GITHUB_READ_TOKEN }}
       - run: make test-check
 
+  test-windows-unit:
+    if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
+    needs: files-changed
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/go-setup
+      - run: make test-backend
+        shell: bash
+        env:
+          GITEA_TEST_CI_SKIP_EXTERNAL: true
+          GOTEST_FLAGS: -timeout=20m
+
+  test-windows-sqlite-shard-1:
+    if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
+    needs: files-changed
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/go-setup
+      - uses: ./.github/actions/windows-sqlite-shard
+        with:
+          shard: 1
+          total-shards: 3
+
+  test-windows-sqlite-shard-2:
+    if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
+    needs: files-changed
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/go-setup
+      - uses: ./.github/actions/windows-sqlite-shard
+        with:
+          shard: 2
+          total-shards: 3
+
+  test-windows-sqlite-shard-3:
+    if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
+    needs: files-changed
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/go-setup
+      - uses: ./.github/actions/windows-sqlite-shard
+        with:
+          shard: 3
+          total-shards: 3
+
   test-mysql:
     if: needs.files-changed.outputs.backend == 'true'
     needs: files-changed
@@ -182,7 +236,7 @@ jobs:
         options: >-
           --mount type=tmpfs,destination=/bitnami/mysql/data
       elasticsearch:
-        image: elasticsearch:8.19.25@sha256:d609f45c5b8ac4f97090d4029520a256581c8f0b70b6cc28aa82255aa98b9bec
+        image: elasticsearch:8.19.26@sha256:7c241dfffb830f9603c8734dbc8d93e6e010e28bd75fececdf609736c7daeefe
         env:
           discovery.type: single-node
           xpack.security.enabled: false
@@ -219,7 +273,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       mssql:
-        image: mcr.microsoft.com/mssql/server:2019-latest@sha256:debdc21628cddd1a4433371c601c8dee9bad3533ae8b18fe9dc8c5596368b10d
+        image: mcr.microsoft.com/mssql/server:2019-latest@sha256:e3c2c8911e8f28802fc739927755be889bb28576442a639275f2cf6c4a3dce5e
         env:
           ACCEPT_EULA: Y
           MSSQL_PID: Standard
