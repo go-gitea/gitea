@@ -25,13 +25,14 @@ import (
 	packages_module "gitea.dev/modules/packages"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/storage"
+	"gitea.dev/modules/util"
 	notify_service "gitea.dev/services/notify"
 )
 
 var (
-	ErrQuotaTypeSize   = errors.New("maximum allowed package type size exceeded")
-	ErrQuotaTotalSize  = errors.New("maximum allowed package storage quota exceeded")
-	ErrQuotaTotalCount = errors.New("maximum allowed package count exceeded")
+	ErrQuotaTypeSize   = util.NewPermissionDeniedErrorf("maximum allowed package type size exceeded")
+	ErrQuotaTotalSize  = util.NewPermissionDeniedErrorf("maximum allowed package storage quota exceeded")
+	ErrQuotaTotalCount = util.NewPermissionDeniedErrorf("maximum allowed package count exceeded")
 )
 
 type Specialization interface {
