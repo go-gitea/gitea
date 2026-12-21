@@ -4,8 +4,6 @@
 package queue
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -200,21 +198,15 @@ func TestWorkerPoolQueueActiveWorkers(t *testing.T) {
 	}
 }
 
-type failingPopQueue struct{ baseQueue }
-
-func (failingPopQueue) PopItem(context.Context) ([]byte, error) {
-	return nil, errors.New("pop-error")
-}
-
 func TestWorkerPoolQueuePopError(t *testing.T) {
-	logChecker, cleanup := test.NewLogChecker(log.DEFAULT)
-	defer cleanup()
-	logChecker.StopMark("pop-error")
+	logChecker, flushLogs := test.NewLogChecker(log.DEFAULT)
+	logChecker.StopMark(errChannelClosed.Error())
 
 	q, _ := newWorkerPoolQueueForTest("test-workpoolqueue", setting.QueueSettings{Type: "channel"}, func(...int) []int { return nil }, false)
-	q.baseQueue = failingPopQueue{q.baseQueue}
+	assert.NoError(t, q.baseQueue.Close())
 	q.Run()
-	_, logged := logChecker.Check(time.Second)
+	flushLogs()
+	_, logged := logChecker.Check(0)
 	assert.True(t, logged)
 }
 
