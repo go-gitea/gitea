@@ -4,12 +4,14 @@
 package markup
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/markup/internal"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/regexplru"
 	"gitea.dev/modules/templates/vars"
@@ -19,6 +21,20 @@ import (
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
+
+func ExpandExternalTrackerLinkFormat(format, ownerName, repoName, index string) (string, error) {
+	values := map[string]string{"user": ownerName, "repo": repoName, "index": index}
+	size := int64(len(format))
+	for key, value := range values {
+		if placeholder := "{" + key + "}"; len(value) > len(placeholder) {
+			size += int64(strings.Count(format, placeholder)) * int64(len(value)-len(placeholder))
+		}
+	}
+	if size > internal.MaxRenderedContentSize() {
+		return "", ErrRenderedContentTooLarge
+	}
+	return vars.ExpandCurlyBrace(format, values)
+}
 
 type RenderIssueIconTitleOptions struct {
 	OwnerName  string
@@ -31,24 +47,35 @@ func fullIssuePatternProcessor(ctx *RenderContext, node *html.Node) {
 	if ctx.RenderOptions.Metas == nil {
 		return
 	}
+	start := 0
 	next := node.NextSibling
-	for node != nil && node != next {
-		m := globalVars().issueFullPattern.FindStringSubmatchIndex(node.Data)
+	for node != nil && node != next && start < len(node.Data) {
+		m := globalVars().issueFullPattern.FindStringSubmatchIndex(node.Data[start:])
 		if m == nil {
 			return
 		}
+		for idx := range m {
+			if m[idx] != -1 {
+				m[idx] += start
+			}
+		}
+		start = m[1]
 
-		mDiffView := globalVars().filesChangedFullPattern.FindStringSubmatchIndex(node.Data)
-		// leave it as it is if the link is from "Files Changed" tab in PR Diff View https://domain/org/repo/pulls/27/files
-		if mDiffView != nil {
-			return
+		// leave links to sub-pages like https://domain/org/repo/pulls/27/files or .../pulls/27/commits/{sha} to the other processors
+		if m[1] < len(node.Data) && node.Data[m[1]] == '/' {
+			continue
 		}
 
 		link := node.Data[m[0]:m[1]]
-		if !httplib.IsCurrentGiteaSiteURL(ctx, link) {
-			return
+		siteURL := httplib.ParseGiteaSiteURL(ctx, link)
+		if siteURL == nil {
+			continue
 		}
-		text := "#" + node.Data[m[2]:m[3]]
+		isSameRepo := siteURL.OwnerName == ctx.RenderOptions.Metas["user"] && siteURL.RepoName == ctx.RenderOptions.Metas["repo"]
+
+		// external trackers reference local pull requests as "!N", like merge messages
+		_, hasExternalTracker := ctx.RenderOptions.Metas["externalTrackerLinkFormat"]
+		text := util.Iif(isSameRepo && hasExternalTracker && strings.HasPrefix(siteURL.RepoSubPath, "/pulls/"), "!", "#") + node.Data[m[2]:m[3]]
 		// if m[4] and m[5] is not -1, then link is to a comment
 		// indicate that in the text by appending (comment)
 		if m[4] != -1 && m[5] != -1 {
@@ -59,18 +86,11 @@ func fullIssuePatternProcessor(ctx *RenderContext, node *html.Node) {
 			}
 		}
 
-		// extract repo and org name from matched link like
-		// http://localhost:3000/gituser/myrepo/issues/1
-		linkParts := strings.Split(link, "/")
-		matchOrg := linkParts[len(linkParts)-4]
-		matchRepo := linkParts[len(linkParts)-3]
-
-		if matchOrg == ctx.RenderOptions.Metas["user"] && matchRepo == ctx.RenderOptions.Metas["repo"] {
-			replaceContent(node, m[0], m[1], createLink(ctx, link, text, "ref-issue"))
-		} else {
-			text = matchOrg + "/" + matchRepo + text
-			replaceContent(node, m[0], m[1], createLink(ctx, link, text, "ref-issue"))
+		if !isSameRepo {
+			text = siteURL.OwnerName + "/" + siteURL.RepoName + text
 		}
+		replaceContent(node, m[0], m[1], createLink(ctx, link, text, "ref-issue"))
+		start = 0
 		node = node.NextSibling.NextSibling
 	}
 }
@@ -107,9 +127,12 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 	crossLinkOnly := ctx.RenderOptions.Metas["markupAllowShortIssuePattern"] != "true"
 
 	var ref *references.RenderizableReference
+	var refFinder references.RenderizableReferenceFinder
 
 	next := node.NextSibling
+	content := node.Data
 	for node != nil && node != next {
+		start := len(content) - len(node.Data) // node.Data is what is left of the content after the previous reference
 		_, hasExternalTracker := ctx.RenderOptions.Metas["externalTrackerLinkFormat"]
 		hasInternalTracker := ctx.RenderOptions.Metas["internalTrackerEnabled"] == "true"
 		if !hasExternalTracker && !hasInternalTracker {
@@ -119,7 +142,7 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 		// We need to concern with the first one that shows up in the text, whichever it is
 		isNumericStyle := ctx.RenderOptions.Metas["style"] == "" || ctx.RenderOptions.Metas["style"] == IssueNameStyleNumeric
 		prOnly := hasExternalTracker && !isNumericStyle
-		refNumeric := references.FindRenderizableReferenceNumeric(node.Data, prOnly, crossLinkOnly)
+		refNumeric := refFinder.FindNumeric(content, start, prOnly, crossLinkOnly)
 
 		useExtTrackerLink := true
 		switch ctx.RenderOptions.Metas["style"] {
@@ -128,13 +151,13 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 			// when internal tracker is enabled, Numeric (#123) style should only be use for internal tracker
 			useExtTrackerLink = !hasInternalTracker
 		case IssueNameStyleAlphanumeric:
-			ref = references.FindRenderizableReferenceAlphanumeric(node.Data)
+			ref = refFinder.FindAlphanumeric(content, start)
 		case IssueNameStyleRegexp:
 			pattern, err := regexplru.UserCache().GetCompiled(ctx.RenderOptions.Metas["regexp"])
 			if err != nil {
 				return
 			}
-			ref = references.FindRenderizableReferenceRegexp(node.Data, pattern)
+			ref = refFinder.FindRegexp(content, start, pattern)
 		}
 
 		// Repos with external issue trackers might still need to reference local PRs
@@ -154,12 +177,17 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 		var link *html.Node
 		refText := node.Data[ref.RefLocation.Start:ref.RefLocation.End]
 		if useExtTrackerLink && !ref.IsPull {
-			ctx.RenderOptions.Metas["index"] = ref.Issue
-
-			res, err := vars.ExpandCurlyBrace(ctx.RenderOptions.Metas["externalTrackerLinkFormat"], ctx.RenderOptions.Metas)
+			res, err := ExpandExternalTrackerLinkFormat(ctx.RenderOptions.Metas["externalTrackerLinkFormat"], ctx.RenderOptions.Metas["user"], ctx.RenderOptions.Metas["repo"], ref.Issue)
+			if errors.Is(err, ErrRenderedContentTooLarge) {
+				ctx.postProcessSize = internal.MaxRenderedContentSize() + 1 // stops the traversal, postProcess reports the error
+				return
+			}
 			if err != nil {
 				// here we could just log the error and continue the rendering
 				log.Error("unable to expand template vars for ref %s, err: %v", ref.Issue, err)
+			}
+			if ctx.postProcessSize += int64(len(res)); ctx.postProcessSize > internal.MaxRenderedContentSize() {
+				return
 			}
 
 			link = createLink(ctx, res, refText, "ref-issue ref-external-issue")

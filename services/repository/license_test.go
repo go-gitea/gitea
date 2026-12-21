@@ -10,6 +10,7 @@ import (
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 	repo_module "gitea.dev/modules/repository"
 
 	"github.com/stretchr/testify/assert"
@@ -106,50 +107,39 @@ func Test_resolveLicenses(t *testing.T) {
 	gitRepo, err := git.OpenRepositoryLocal(t.Context(), repoDir)
 	require.NoError(t, err)
 	defer gitRepo.Close()
+	require.NoError(t, gitcmd.NewCommand("config", "core.ignorecase", "false").WithRepo(gitRepo).RunWithStderr(t.Context()))
+
+	resolve := func(message string, files ...git.FastImportFile) ([]repo_model.DetectedLicense, error) {
+		require.NoError(t, git.ForceFastImport(t.Context(), gitRepo, []git.FastImportCommand{{
+			Ref:     "refs/heads/master",
+			Message: message,
+			Files:   files,
+		}}))
+		commit, err := gitRepo.GetBranchCommit(t.Context(), "master")
+		require.NoError(t, err)
+		return resolveLicenses(t.Context(), gitRepo, commit)
+	}
 
 	// 1. repo with no license at all
-	require.NoError(t, git.ForceFastImport(t.Context(), gitRepo, []git.FastImportCommit{{
-		Ref:     "refs/heads/master",
-		Message: "empty",
-	}}))
-	commit, err := gitRepo.GetBranchCommit(t.Context(), "master")
-	require.NoError(t, err)
-
-	licenses, err := resolveLicenses(t.Context(), gitRepo, commit)
+	licenses, err := resolve("empty")
 	assert.Empty(t, licenses)
 	assert.NoError(t, err)
 
 	// 2. repo with a plain LICENSE file — classifier should detect MIT
-	require.NoError(t, git.ForceFastImport(t.Context(), gitRepo, []git.FastImportCommit{{
-		Ref:     "refs/heads/master",
-		Message: "add LICENSE",
-		Files: []git.FastImportFile{
-			{Mode: git.EntryModeBlob, Path: "LICENSE", Content: string(mitLicense)},
-		},
-	}}))
-	commit, err = gitRepo.GetBranchCommit(t.Context(), "master")
-	require.NoError(t, err)
-
-	licenses, err = resolveLicenses(t.Context(), gitRepo, commit)
+	licenses, err = resolve("add LICENSE",
+		git.FastImportFile{Mode: git.EntryModeBlob, Path: "LICENSE", Content: string(mitLicense)},
+	)
 	assert.NoError(t, err)
 	assert.Len(t, licenses, 1)
 	assert.Equal(t, "MIT", licenses[0].SPDXID)
 	assert.Equal(t, "LICENSE", licenses[0].LicensePath)
 
 	// 3. repo with REUSE LICENSES/ dir — should take priority over root LICENSE
-	require.NoError(t, git.ForceFastImport(t.Context(), gitRepo, []git.FastImportCommit{{
-		Ref:     "refs/heads/master",
-		Message: "add LICENSES dir",
-		Files: []git.FastImportFile{
-			{Mode: git.EntryModeBlob, Path: "LICENSE", Content: string(mitLicense)},
-			{Mode: git.EntryModeBlob, Path: "LICENSES/MIT.txt", Content: "MIT license text"},
-			{Mode: git.EntryModeBlob, Path: "LICENSES/Apache-2.0.txt", Content: "Apache license text"},
-		},
-	}}))
-	commit, err = gitRepo.GetBranchCommit(t.Context(), "master")
-	require.NoError(t, err)
-
-	licenses, err = resolveLicenses(t.Context(), gitRepo, commit)
+	licenses, err = resolve("add LICENSES dir",
+		git.FastImportFile{Mode: git.EntryModeBlob, Path: "LICENSE", Content: string(mitLicense)},
+		git.FastImportFile{Mode: git.EntryModeBlob, Path: "LICENSES/MIT.txt", Content: "MIT license text"},
+		git.FastImportFile{Mode: git.EntryModeBlob, Path: "LICENSES/Apache-2.0.txt", Content: "Apache license text"},
+	)
 	assert.NoError(t, err)
 	assert.Len(t, licenses, 2)
 
@@ -161,16 +151,19 @@ func Test_resolveLicenses(t *testing.T) {
 	}
 
 	// 4. remove all licenses — should return not exist
-	require.NoError(t, git.ForceFastImport(t.Context(), gitRepo, []git.FastImportCommit{{
-		Ref:     "refs/heads/master",
-		Message: "remove licenses",
-	}}))
-	commit, err = gitRepo.GetBranchCommit(t.Context(), "master")
-	require.NoError(t, err)
-
-	licenses, err = resolveLicenses(t.Context(), gitRepo, commit)
+	licenses, err = resolve("remove licenses")
 	assert.Empty(t, licenses)
 	assert.NoError(t, err)
+
+	padding := strings.Repeat(" ", maxLicenseFileSize)
+	licenses, err = resolve("case variants and oversized license files",
+		git.FastImportFile{Path: "LICENSE", Content: string(mitLicense)},
+		git.FastImportFile{Path: "License", Content: string(mitLicense)},
+		git.FastImportFile{Path: "copying", Content: padding + string(mitLicense)},
+		git.FastImportFile{Path: "license.md", Content: string(mitLicense) + padding},
+	)
+	assert.NoError(t, err)
+	assert.Equal(t, []repo_model.DetectedLicense{{SPDXID: "MIT", LicensePath: "LICENSE"}, {SPDXID: "MIT", LicensePath: "license.md"}}, licenses)
 }
 
 func Test_isLicenseFile(t *testing.T) {

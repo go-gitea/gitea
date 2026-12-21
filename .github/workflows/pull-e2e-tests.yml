@@ -2,6 +2,7 @@ name: e2e-tests
 
 on:
   pull_request:
+  merge_group:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
@@ -9,6 +10,7 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read # paths-filter lists PR files via the API
 
 jobs:
   files-changed:

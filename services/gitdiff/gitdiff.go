@@ -15,7 +15,6 @@ import (
 	"path"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -35,6 +34,7 @@ import (
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/markup"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/svg"
@@ -42,7 +42,7 @@ import (
 	"gitea.dev/modules/typesniffer"
 	"gitea.dev/modules/util"
 
-	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v3"
 	"github.com/sergi/go-diff/diffmatchpatch"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/transform"
@@ -81,6 +81,7 @@ type DiffLine struct {
 	Comments    issues_model.CommentList // related PR code comments
 	SectionInfo *DiffLineSectionInfo
 	IsTruncated bool
+	NoEOL       bool // followed by "\ No newline at end of file"
 
 	cachedDiffInline *DiffInlineComputed
 }
@@ -339,12 +340,11 @@ type DiffInlineComputed struct {
 
 // computeDiffInline makes a DiffInline with computed content, e.g.: Unicode escaping, truncation hint, etc
 func computeDiffInline(s template.HTML, isTruncated bool, locale translation.Locale) DiffInlineComputed {
-	sb, w := htmlutil.NewHTMLStringWriter()
-	status, _ := charset.EscapeControlReader(strings.NewReader(string(s)), w, locale)
+	status, content := charset.EscapeControlHTML(s, locale)
 	if isTruncated {
-		w.WriteFormatf(`<span class="ui label diff-line-truncated">%s</span>`, locale.Tr("repo.diff.line_truncated"))
+		content += htmlutil.HTMLFormat(`<span class="ui label diff-line-truncated">%s</span>`, locale.Tr("repo.diff.line_truncated"))
 	}
-	return DiffInlineComputed{EscapeStatus: status, IsTruncated: isTruncated, Content: template.HTML(sb.String())}
+	return DiffInlineComputed{EscapeStatus: status, IsTruncated: isTruncated, Content: content}
 }
 
 func (diffSection *DiffSection) getLineContentForRender(lineIdx int, diffLine *DiffLine, fileLanguage string, highlightLines map[int]template.HTML) template.HTML {
@@ -495,6 +495,7 @@ type DiffFile struct {
 
 	IsBlobTypeImage bool
 	IsBlobTypeCsv   bool
+	RichDiffLink    string
 }
 
 // GetType returns type of diff file.
@@ -503,7 +504,7 @@ func (diffFile *DiffFile) GetType() int {
 }
 
 func (diffFile *DiffFile) CanShowFileViewToggle() bool {
-	return diffFile.IsBlobTypeImage || (diffFile.IsBlobTypeCsv && !diffFile.IsIncomplete && !diffFile.HasTruncatedLines)
+	return diffFile.IsBlobTypeImage || (diffFile.IsBlobTypeCsv && !diffFile.IsIncomplete && !diffFile.HasTruncatedLines) || diffFile.RichDiffLink != ""
 }
 
 type DiffRenderDetail struct {
@@ -522,13 +523,13 @@ func (diffFile *DiffFile) prepareDiffRenderDetail(ctx context.Context, gitRepo *
 	// * for "text" type: need to read up to "highlight limit size" to do full-file-highlighting
 	contentLimit := util.Iif(diffFile.IsBin, typesniffer.SniffContentSize, MaxFullFileHighlightSizeLimit)
 	var leftBlobType, rightBlobType typesniffer.SniffedType
-	if (diffFile.Type == DiffFileDel || diffFile.Type == DiffFileChange) && leftCommit != nil {
+	if diffFile.Type != DiffFileAdd && leftCommit != nil {
 		c := getCommitFileBlobAndLimitedContent(ctx, gitRepo, leftCommit, diffFile.OldName, contentLimit)
 		diffFile.LeftBlob, diffFile.LeftBlobSize, ret.leftLineCount, ret.leftContent = c.gitBlob, c.blobSize, c.lineCount, c.limitedContent
 		leftBlobType = typesniffer.DetectContentType(ret.leftContent.buf.Bytes())
 	}
-	if (diffFile.Type == DiffFileAdd || diffFile.Type == DiffFileChange) && rightCommit != nil {
-		c := getCommitFileBlobAndLimitedContent(ctx, gitRepo, rightCommit, diffFile.OldName, contentLimit)
+	if diffFile.Type != DiffFileDel && rightCommit != nil {
+		c := getCommitFileBlobAndLimitedContent(ctx, gitRepo, rightCommit, diffFile.Name, contentLimit)
 		diffFile.RightBlob, diffFile.RightBlobSize, ret.rightLineCount, ret.rightContent = c.gitBlob, c.blobSize, c.lineCount, c.limitedContent
 		rightBlobType = typesniffer.DetectContentType(ret.rightContent.buf.Bytes())
 	}
@@ -556,6 +557,29 @@ func (diffFile *DiffFile) prepareDiffRenderDetail(ctx context.Context, gitRepo *
 	}
 	ret.needTailSection = true
 	return ret
+}
+
+// richDiffLink needs a markup name on both sides of a rename
+func (diffFile *DiffFile) richDiffLink(repoLink string, leftCommit, rightCommit *git.Commit) string {
+	if diffFile.IsBin || diffFile.IsSubmodule || diffFile.IsBlobTypeImage || max(diffFile.LeftBlobSize, diffFile.RightBlobSize) >= setting.UI.MaxDisplayFileSize {
+		return ""
+	}
+	query := url.Values{}
+	if diffFile.Type != DiffFileAdd {
+		if !markup.IsInlineRenderedFile(diffFile.OldName) {
+			return ""
+		}
+		query.Set("before", leftCommit.ID.String())
+		query.Set("old_path", diffFile.OldName)
+	}
+	if diffFile.Type != DiffFileDel {
+		if !markup.IsInlineRenderedFile(diffFile.Name) {
+			return ""
+		}
+		query.Set("after", rightCommit.ID.String())
+		query.Set("path", diffFile.Name)
+	}
+	return repoLink + "/rich_diff?" + query.Encode()
 }
 
 func (diffFile *DiffFile) addTailSection(detail DiffRenderDetail) {
@@ -592,6 +616,15 @@ func (diffFile *DiffFile) GetDiffFileBaseName() string {
 		return path.Base(diffFile.OldName)
 	}
 	return path.Base(diffFile.Name)
+}
+
+// BinarySizeChange returns the signed size change of a binary file, empty if the sizes are equal or not loaded
+func (diffFile *DiffFile) BinarySizeChange() string {
+	delta := diffFile.RightBlobSize - diffFile.LeftBlobSize
+	if !diffFile.IsBin || delta == 0 {
+		return ""
+	}
+	return util.Iif(delta > 0, "+", "-") + util.FormatByteSize(max(delta, -delta))
 }
 
 func (diffFile *DiffFile) ShouldBeHidden() bool {
@@ -1069,7 +1102,9 @@ func parseHunks(ctx context.Context, curFile *DiffFile, maxLines, maxLineCharact
 				return nil, fmt.Errorf("unexpected line in hunk: %s", string(lineBytes))
 			}
 			// Technically this should be the end the file!
-			// FIXME: we should be putting a marker at the end of the file if there is no terminal new line
+			if !curFile.IsIncomplete && curSection != nil && len(curSection.Lines) > 0 { // once a line is skipped, all later ones are too
+				curSection.Lines[len(curSection.Lines)-1].NoEOL = true
+			}
 			continue
 		case '+':
 			curFile.Addition++
@@ -1282,6 +1317,7 @@ type DiffOptions struct {
 	MaxLines          int
 	MaxLineCharacters int
 	MaxFiles          int
+	EnableRichDiff    bool
 }
 
 // prepareDiffCommits prepares the before and after commits for a diff operation based on the provided options.
@@ -1333,7 +1369,7 @@ func getDiffBasic(ctx context.Context, gitRepo *git.Repository, opts *DiffOption
 	}
 
 	cmdDiff.AddDynamicArguments(beforeCommitID.String(), opts.AfterCommitID)
-	cmdDiff.AddDashesAndList(files...)
+	cmdDiff.AddDashesAndLiteralPaths(files...)
 
 	cmdCtx, cmdCancel := context.WithCancel(ctx)
 	defer cmdCancel()
@@ -1371,10 +1407,7 @@ func GetDiffForRender(ctx context.Context, repoLink string, gitRepo *git.Reposit
 
 	startTime := time.Now()
 
-	checker, err := attribute.NewBatchChecker(ctx, gitRepo, opts.AfterCommitID, []string{attribute.LinguistVendored, attribute.LinguistGenerated, attribute.LinguistLanguage, attribute.GitlabLanguage, attribute.Diff})
-	if err != nil {
-		return nil, err
-	}
+	checker := attribute.NewBatchChecker(ctx, gitRepo, opts.AfterCommitID, []string{attribute.LinguistVendored, attribute.LinguistGenerated, attribute.LinguistLanguage, attribute.GitlabLanguage, attribute.Diff})
 	defer checker.Close()
 
 	for _, diffFile := range diff.Files {
@@ -1410,6 +1443,9 @@ func GetDiffForRender(ctx context.Context, repoLink string, gitRepo *git.Reposit
 		renderDetail := diffFile.prepareDiffRenderDetail(ctx, gitRepo, beforeCommit, afterCommit)
 		if renderDetail.needTailSection {
 			diffFile.addTailSection(renderDetail)
+		}
+		if opts.EnableRichDiff {
+			diffFile.RichDiffLink = diffFile.richDiffLink(repoLink, beforeCommit, afterCommit)
 		}
 
 		// only do highlight for text files which have no custom diff command
@@ -1448,63 +1484,29 @@ func highlightCodeLines(name, lang string, sections []*DiffSection, isLeft bool,
 		content = strings.ReplaceAll(content, "\r", "␍")
 	}
 	lexer := highlight.DetectChromaLexerByFileName(name, lang)
-	highlightedNewContent := highlight.RenderCodeByLexer(lexer, content)
-	unsafeLines := highlight.UnsafeSplitHighlightedLines(highlightedNewContent)
-	lines := make(map[int]template.HTML, len(unsafeLines))
-	// only save the highlighted lines we need, but not the whole file, to save memory
+	var lineNumbers []int
 	for _, sec := range sections {
 		for _, ln := range sec.Lines {
 			lineIdx := ln.LeftIdx
 			if !isLeft {
 				lineIdx = ln.RightIdx
 			}
-			if lineIdx >= 1 {
-				idx := lineIdx - 1
-				if idx < len(unsafeLines) && !ln.IsTruncated {
-					lines[idx] = template.HTML(util.UnsafeBytesToString(unsafeLines[idx]))
-				}
+			if lineIdx >= 1 && !ln.IsTruncated {
+				lineNumbers = append(lineNumbers, lineIdx-1)
 			}
 		}
 	}
-	return lines
+	return highlight.RenderCodeLinesByLexer(lexer, content, lineNumbers)
 }
 
-type DiffShortStat struct {
-	NumFiles, TotalAddition, TotalDeletion int // these fields are used in templates directly
-}
+type DiffShortStat = git.DiffShortStat
 
 func GetDiffShortStat(ctx context.Context, gitRepo *git.Repository, opts *DiffCommonOptions) (*DiffShortStat, error) {
 	_, actualBeforeCommitID, afterCommit, err := prepareDiffCommits(ctx, gitRepo, opts)
 	if err != nil {
 		return nil, err
 	}
-
-	stat := &DiffShortStat{}
-	cmd := gitcmd.NewCommand("diff", "--shortstat").
-		AddArguments(opts.WhitespaceBehavior...).
-		AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold).
-		AddDynamicArguments(actualBeforeCommitID.String(), afterCommit.ID.String())
-	// output: "  9902 files changed, 2034198 insertions(+), 298800 deletions(-)\n"
-	stdout, _, err := cmd.WithRepo(gitRepo).RunStdString(ctx)
-	if err != nil {
-		return nil, err
-	}
-	stdout = strings.TrimSpace(stdout)
-	for field := range strings.SplitSeq(stdout, ",") {
-		field = strings.TrimSpace(field)
-		num, suffix, ok := strings.Cut(field, " ")
-		switch {
-		case strings.Contains(suffix, "file") && strings.Contains(suffix, "change"):
-			stat.NumFiles, _ = strconv.Atoi(num)
-		case strings.Contains(suffix, "insertion"):
-			stat.TotalAddition, _ = strconv.Atoi(num)
-		case strings.Contains(suffix, "deletion"):
-			stat.TotalDeletion, _ = strconv.Atoi(num)
-		case ok:
-			setting.PanicInDevOrTesting("unexpected diff shortstat output: %s", stdout)
-		}
-	}
-	return stat, nil
+	return git.GetDiffShortStat(ctx, gitRepo, actualBeforeCommitID.String(), afterCommit.ID.String(), opts.WhitespaceBehavior)
 }
 
 // SyncUserSpecificDiff inserts user-specific data such as which files the user has already viewed on the given diff
@@ -1592,6 +1594,9 @@ func CommentAsDiff(ctx context.Context, c *issues_model.Comment) (*Diff, error) 
 	secs := diff.Files[0].Sections
 	if len(secs) == 0 {
 		return nil, fmt.Errorf("no sections found for comment ID: %d", c.ID)
+	}
+	for _, line := range secs[0].Lines {
+		line.NoEOL = false // the patch ends at the commented line, so that line's marker is never in it
 	}
 	return diff, nil
 }

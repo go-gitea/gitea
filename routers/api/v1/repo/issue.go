@@ -19,7 +19,6 @@ import (
 	"gitea.dev/modules/container"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/optional"
-	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
@@ -47,6 +46,10 @@ func SearchIssues(ctx *context.APIContext) {
 	// - name: labels
 	//   in: query
 	//   description: Comma-separated list of label names. Fetch only issues that have any of these labels. Non existent labels are discarded.
+	//   type: string
+	// - name: exclude_labels
+	//   in: query
+	//   description: Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.
 	//   type: string
 	// - name: milestones
 	//   in: query
@@ -122,10 +125,8 @@ func SearchIssues(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/IssueList"
-	//   "400":
+	//   default:
 	//     "$ref": "#/responses/error"
-	//   "422":
-	//     "$ref": "#/responses/validationError"
 
 	before, since, err := context.GetQueryBeforeSince(ctx.Base)
 	if err != nil {
@@ -166,6 +167,15 @@ func SearchIssues(ctx *context.APIContext) {
 		}
 	}
 
+	var excludedLabels []int64
+	if names := ctx.FormTrim("exclude_labels"); names != "" {
+		excludedLabels, err = issues_model.GetLabelIDsByNames(ctx, strings.Split(names, ","))
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	}
+
 	var includedMilestones []int64
 	{
 		milestones := ctx.FormTrim("milestones")
@@ -180,7 +190,7 @@ func SearchIssues(ctx *context.APIContext) {
 		}
 	}
 
-	limit := util.IfZero(ctx.FormInt("limit"), setting.API.DefaultPagingNum)
+	limit := convert.ToCorrectPageSize(ctx.FormInt("limit"))
 
 	searchOpt := &issue_indexer.SearchOptions{
 		Paginator: &db.ListOptions{
@@ -193,6 +203,7 @@ func SearchIssues(ctx *context.APIContext) {
 		IsPull:              isPull,
 		IsClosed:            isClosed,
 		IncludedAnyLabelIDs: includedAnyLabels,
+		ExcludedLabelIDs:    excludedLabels,
 		MilestoneIDs:        includedMilestones,
 		SortBy:              issue_indexer.SortByCreatedDesc,
 	}
@@ -272,7 +283,11 @@ func ListIssues(ctx *context.APIContext) {
 	//   enum: [closed, open, all]
 	// - name: labels
 	//   in: query
-	//   description: comma separated list of label names. Fetch only issues that have any of this label names. Non existent labels are discarded.
+	//   description: comma separated list of label names. Fetch only issues that have all of these labels. Non-existent labels are discarded.
+	//   type: string
+	// - name: exclude_labels
+	//   in: query
+	//   description: Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.
 	//   type: string
 	// - name: q
 	//   in: query
@@ -322,8 +337,8 @@ func ListIssues(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/IssueList"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 	before, since, err := context.GetQueryBeforeSince(ctx.Base)
 	if err != nil {
 		ctx.APIError(http.StatusUnprocessableEntity, err.Error())
@@ -336,6 +351,21 @@ func ListIssues(ctx *context.APIContext) {
 	var labelIDs []int64
 	if labelsParam := ctx.FormTrim("labels"); labelsParam != "" {
 		labelIDs, err = issues_model.GetLabelIDsInRepoByNames(ctx, ctx.Repo.Repository.ID, strings.Split(labelsParam, ","))
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	}
+
+	var excludedLabelIDs []int64
+	if names := ctx.FormTrim("exclude_labels"); names != "" {
+		excludedLabelNames := strings.Split(names, ",")
+		excludedLabelIDs, err = issues_model.GetLabelIDsInRepoByNames(ctx, ctx.Repo.Repository.ID, excludedLabelNames)
+		if err == nil && ctx.Repo.Owner.IsOrganization() {
+			var orgLabelIDs []int64
+			orgLabelIDs, err = issues_model.GetLabelIDsInOrgByNames(ctx, ctx.Repo.Owner.ID, excludedLabelNames)
+			excludedLabelIDs = append(excludedLabelIDs, orgLabelIDs...)
+		}
 		if err != nil {
 			ctx.APIErrorInternal(err)
 			return
@@ -369,29 +399,16 @@ func ListIssues(ctx *context.APIContext) {
 				continue
 			}
 			ctx.APIErrorInternal(err)
+			return
 		}
 	}
 
 	listOptions := utils.GetListOptions(ctx)
 
-	isPull := common.ParseIssueFilterTypeIsPull(ctx.FormString("type"))
-
-	if isPull.Has() && !ctx.Repo.Permission.CanReadIssuesOrPulls(isPull.Value()) {
-		ctx.APIErrorNotFound()
+	isPull, ok := common.ParseIssueFilterTypeIsPullWithPermission(ctx.Repo.Permission, ctx.FormString("type"))
+	if !ok {
+		ctx.APIError(http.StatusForbidden, "no permission to read issues or pulls")
 		return
-	}
-
-	if !isPull.Has() {
-		canReadIssues := ctx.Repo.Permission.CanRead(unit.TypeIssues)
-		canReadPulls := ctx.Repo.Permission.CanRead(unit.TypePullRequests)
-		if !canReadIssues && !canReadPulls {
-			ctx.APIErrorNotFound()
-			return
-		} else if !canReadIssues {
-			isPull = optional.Some(true)
-		} else if !canReadPulls {
-			isPull = optional.Some(false)
-		}
 	}
 
 	// FIXME: we should be more efficient here
@@ -432,6 +449,7 @@ func ListIssues(ctx *context.APIContext) {
 				searchOpt.ExcludedLabelIDs = append(searchOpt.ExcludedLabelIDs, -labelID)
 			}
 		}
+		searchOpt.ExcludedLabelIDs = append(searchOpt.ExcludedLabelIDs, excludedLabelIDs...)
 	}
 
 	if len(mileIDs) == 1 && mileIDs[0] == db.NoConditionID {
@@ -507,8 +525,8 @@ func GetIssue(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/Issue"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	issue := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
 	if issue == nil {
@@ -528,7 +546,7 @@ func loadAssigneeUserIDs(ctx *context.APIContext, oneAssignee string, multipleAs
 		assigneeNames.Add(strings.ToLower(assignee))
 	}
 	assigneeNames.Remove("")
-	assignees, err := user_model.GetDoerUsersByNames(ctx, assigneeNames.Values())
+	assignees, err := user_model.GetRealDoerUsersByNames(ctx, assigneeNames.Values())
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) {
 			ctx.APIError(http.StatusUnprocessableEntity, fmt.Sprintf("Assignee does not exist: %s", err))
@@ -581,16 +599,8 @@ func CreateIssue(ctx *context.APIContext) {
 	// responses:
 	//   "201":
 	//     "$ref": "#/responses/Issue"
-	//   "403":
-	//     "$ref": "#/responses/forbidden"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
-	//   "412":
+	//   default:
 	//     "$ref": "#/responses/error"
-	//   "422":
-	//     "$ref": "#/responses/validationError"
-	//   "423":
-	//     "$ref": "#/responses/repoArchivedError"
 
 	form := web.GetForm[*api.CreateIssueOption](ctx)
 	issue := &issues_model.Issue{
@@ -621,14 +631,8 @@ func CreateIssue(ctx *context.APIContext) {
 		form.Projects = nil
 	}
 
-	if err := issue_service.NewIssue(ctx, ctx.Repo.Repository, issue, form.Labels, nil, assigneeIDs, form.Projects); err != nil {
-		if errors.Is(err, user_model.ErrBlockedUser) {
-			ctx.APIError(http.StatusForbidden, err.Error())
-		} else if errors.Is(err, util.ErrPermissionDenied) || errors.Is(err, util.ErrNotExist) {
-			ctx.APIError(http.StatusBadRequest, err.Error())
-		} else {
-			ctx.APIErrorInternal(err)
-		}
+	if err := issue_service.NewIssue(ctx, ctx.Repo.Repository, ctx.Repo.Permission, issue, form.Labels, nil, assigneeIDs, form.Projects); err != nil {
+		ctx.APIErrorAuto(err)
 		return
 	}
 
@@ -689,14 +693,8 @@ func EditIssue(ctx *context.APIContext) {
 	// responses:
 	//   "201":
 	//     "$ref": "#/responses/Issue"
-	//   "403":
-	//     "$ref": "#/responses/forbidden"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
-	//   "412":
+	//   default:
 	//     "$ref": "#/responses/error"
-	//   "423":
-	//     "$ref": "#/responses/repoArchivedError"
 
 	form := web.GetForm[*api.EditIssueOption](ctx)
 	issue := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
@@ -711,7 +709,7 @@ func EditIssue(ctx *context.APIContext) {
 		return
 	}
 
-	if !issue.IsPoster(ctx.Doer.ID) && !canWrite {
+	if !issue.CanActAsPoster(ctx.Doer, ctx.Repo.Permission) && !canWrite {
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -872,12 +870,8 @@ func DeleteIssue(ctx *context.APIContext) {
 	// responses:
 	//   "204":
 	//     "$ref": "#/responses/empty"
-	//   "403":
-	//     "$ref": "#/responses/forbidden"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
-	//   "423":
-	//     "$ref": "#/responses/repoArchivedError"
+	//   default:
+	//     "$ref": "#/responses/error"
 	issue := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
 	if issue == nil {
 		return
@@ -941,10 +935,8 @@ func UpdateIssueDeadline(ctx *context.APIContext) {
 	// responses:
 	//   "201":
 	//     "$ref": "#/responses/IssueDeadline"
-	//   "403":
-	//     "$ref": "#/responses/forbidden"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 	form := web.GetForm[*api.EditDeadlineOption](ctx)
 	issue := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
 	if issue == nil {
@@ -997,7 +989,10 @@ func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, stat
 
 func getRepoIssueByIndexForDoer(ctx *context.APIContext, index int64) *issues_model.Issue {
 	issue, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, index)
-	if err != nil {
+	if issues_model.IsErrIssueNotExist(err) {
+		ctx.APIErrorNotFound() // the same answer as for an issue the doer cannot read
+		return nil
+	} else if err != nil {
 		ctx.APIErrorAuto(err)
 		return nil
 	}

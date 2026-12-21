@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -89,21 +90,6 @@ func testAPIDeleteBranch(t *testing.T, branchName string, expectedHTTPStatus int
 	req := NewRequestf(t, "DELETE", "/api/v1/repos/user2/repo1/branches/%s", branchName).
 		AddTokenAuth(token)
 	MakeRequest(t, req, expectedHTTPStatus)
-}
-
-func TestAPIGetBranch(t *testing.T) {
-	defer tests.PrepareTestEnv(t)()
-	for _, test := range []struct {
-		BranchName string
-		Exists     bool
-	}{
-		{"master", true},
-		{"master/doesnotexist", false},
-		{"feature/1", true},
-		{"feature/1/doesnotexist", false},
-	} {
-		testAPIGetBranch(t, test.BranchName, test.Exists)
-	}
 }
 
 func TestAPICreateBranch(t *testing.T) {
@@ -275,8 +261,6 @@ func TestAPIRenameBranch(t *testing.T) {
 }
 
 func TestAPIUpdateBranchReference(t *testing.T) {
-	defer tests.PrepareTestEnv(t)()
-
 	onGiteaRun(t, func(t *testing.T, giteaURL *url.URL) {
 		ctx := NewAPITestContext(t, "user2", "update-branch", auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser)
 		giteaURL.Path = ctx.GitPath()
@@ -312,34 +296,23 @@ func TestAPIUpdateBranchReference(t *testing.T) {
 			assert.NotEmpty(t, newCommit)
 		})(t)
 
-		updateReq := NewRequestWithJSON(t, "PUT", fmt.Sprintf("/api/v1/repos/%s/%s/branches/%s", ctx.Username, ctx.Reponame, "feature"), &api.UpdateBranchRepoOption{
-			NewCommitID: newCommit,
-			OldCommitID: featureInitialCommit,
-		}).AddTokenAuth(ctx.Token)
-		ctx.Session.MakeRequest(t, updateReq, http.StatusNoContent)
+		updateBranch := func(newCommitID, oldCommitID string, force bool, expectedStatus int) {
+			req := NewRequestWithJSON(t, "PUT", fmt.Sprintf("/api/v1/repos/%s/%s/branches/%s", ctx.Username, ctx.Reponame, "feature"), &api.UpdateBranchRepoOption{
+				NewCommitID: newCommitID,
+				OldCommitID: oldCommitID,
+				Force:       force,
+			}).AddTokenAuth(ctx.Token)
+			ctx.Session.MakeRequest(t, req, expectedStatus)
+		}
+		updateBranch(newCommit, featureInitialCommit, false, http.StatusNoContent)
 
 		t.Run("FastForwardApplied", doAPIGetBranch(ctx, "feature", func(t *testing.T, branch api.Branch) {
 			assert.Equal(t, newCommit, branch.Commit.ID)
 		}))
 
-		staleReq := NewRequestWithJSON(t, "PUT", fmt.Sprintf("/api/v1/repos/%s/%s/branches/%s", ctx.Username, ctx.Reponame, "feature"), &api.UpdateBranchRepoOption{
-			NewCommitID: newCommit,
-			OldCommitID: featureInitialCommit,
-		}).AddTokenAuth(ctx.Token)
-		ctx.Session.MakeRequest(t, staleReq, http.StatusUnprocessableEntity)
-
-		nonFFReq := NewRequestWithJSON(t, "PUT", fmt.Sprintf("/api/v1/repos/%s/%s/branches/%s", ctx.Username, ctx.Reponame, "feature"), &api.UpdateBranchRepoOption{
-			NewCommitID: featureInitialCommit,
-			OldCommitID: newCommit,
-		}).AddTokenAuth(ctx.Token)
-		ctx.Session.MakeRequest(t, nonFFReq, http.StatusUnprocessableEntity)
-
-		forceReq := NewRequestWithJSON(t, "PUT", fmt.Sprintf("/api/v1/repos/%s/%s/branches/%s", ctx.Username, ctx.Reponame, "feature"), &api.UpdateBranchRepoOption{
-			NewCommitID: featureInitialCommit,
-			OldCommitID: newCommit,
-			Force:       true,
-		}).AddTokenAuth(ctx.Token)
-		ctx.Session.MakeRequest(t, forceReq, http.StatusNoContent)
+		updateBranch(newCommit, featureInitialCommit, false, http.StatusUnprocessableEntity)
+		updateBranch(featureInitialCommit, newCommit, false, http.StatusUnprocessableEntity)
+		updateBranch(featureInitialCommit, newCommit, true, http.StatusNoContent)
 
 		t.Run("ForceApplied", doAPIGetBranch(ctx, "feature", func(t *testing.T, branch api.Branch) {
 			assert.Equal(t, featureInitialCommit, branch.Commit.ID)
@@ -357,6 +330,19 @@ func testAPIRenameBranch(t *testing.T, doerName, ownerName, repoName, from, to s
 
 func TestAPIBranchProtection(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
+	t.Run("GetBranch", func(t *testing.T) {
+		for _, test := range []struct {
+			BranchName string
+			Exists     bool
+		}{
+			{"master", true},
+			{"master/doesnotexist", false},
+			{"feature/1", true},
+			{"feature/1/doesnotexist", false},
+		} {
+			testAPIGetBranch(t, test.BranchName, test.Exists)
+		}
+	})
 	t.Run("Basic", testAPIBranchProtectionBasic)
 	t.Run("BypassAllowlistValidation", testAPIBranchProtectionBypassAllowlistValidation)
 }
@@ -375,23 +361,33 @@ func testAPIBranchProtectionBasic(t *testing.T) {
 	testAPICreateBranchProtection(t, "master", 0, http.StatusForbidden)
 
 	testAPICreateBranchProtection(t, "other-branch", 2, http.StatusCreated)
+	testAPICreateBranchProtection(t, strings.Repeat("a", 256), 0, http.StatusUnprocessableEntity)
 
 	// Can't delete a protected branch
 	testAPIDeleteBranch(t, "master", http.StatusForbidden)
 
 	testAPIGetBranchProtection(t, "master", http.StatusOK)
-	testAPIEditBranchProtection(t, "master", &api.BranchProtection{
-		EnablePush: true,
+	testAPIEditBranchProtection(t, "master", &api.EditBranchProtectionOption{
+		EnablePush: new(true),
+		MergeQueue: &api.BranchProtectionMergeQueueOption{CheckResponseTimeoutMinutes: new(90)},
 	}, http.StatusOK)
 
 	// enable status checks, require the "test1" check to pass
-	testAPIEditBranchProtection(t, "master", &api.BranchProtection{
-		EnableStatusCheck:   true,
+	testAPIEditBranchProtection(t, "master", &api.EditBranchProtectionOption{
+		RequireMergeQueue:   new(true),
+		MergeQueue:          &api.BranchProtectionMergeQueueOption{MinEntriesToMergeWaitMinutes: new(0)},
+		EnableStatusCheck:   new(true),
 		StatusCheckContexts: []string{"test1"},
 	}, http.StatusOK)
 	bp := testAPIGetBranchProtection(t, "master", http.StatusOK)
 	assert.True(t, bp.EnableStatusCheck)
 	assert.Equal(t, []string{"test1"}, bp.StatusCheckContexts)
+	require.NotNil(t, bp.MergeQueue)
+	assert.Equal(t, 0, bp.MergeQueue.MinEntriesToMergeWaitMinutes)
+	assert.Equal(t, 90, bp.MergeQueue.CheckResponseTimeoutMinutes)
+	testAPIEditBranchProtection(t, "master", &api.EditBranchProtectionOption{
+		MergeQueue: &api.BranchProtectionMergeQueueOption{CheckResponseTimeoutMinutes: new(0)},
+	}, http.StatusUnprocessableEntity)
 
 	// disable status checks, clear the list of required checks
 	testAPIEditBranchProtection(t, "master", &api.BranchProtection{
@@ -517,8 +513,7 @@ func TestAPIBranchProtectionDeployKeyAllowlists(t *testing.T) {
 	t.Run("LegacyFlagsDisableDeployKeys", func(t *testing.T) {
 		createProtection(t, "disable-deploy-keys", true)
 		resp := MakeRequest(t, NewRequestWithJSON(t, "PATCH", path+"/disable-deploy-keys", map[string]any{
-			"enable_push": true, "enable_push_whitelist": true, "push_whitelist_deploy_keys": false,
-			"enable_force_push": true, "enable_force_push_allowlist": true, "force_push_allowlist_deploy_keys": false,
+			"push_whitelist_deploy_keys": false, "force_push_allowlist_deploy_keys": false,
 			"push_whitelist_usernames": []string{"user2", "gitea:deploy-key"}, "force_push_allowlist_usernames": []string{"gitea:deploy-key"},
 		}).AddTokenAuth(token), http.StatusOK)
 		bp := DecodeJSON(t, resp, &api.BranchProtection{})
@@ -542,6 +537,41 @@ func TestAPIBranchProtectionDeployKeyAllowlists(t *testing.T) {
 		assert.True(t, bp.ForcePushAllowlistDeployKeys)
 		assert.Equal(t, []string{"user2", "gitea:deploy-key"}, bp.PushWhitelistUsernames)
 		assert.Equal(t, []string{"gitea:deploy-key"}, bp.ForcePushAllowlistUsernames)
+	})
+
+	t.Run("ChildFieldsFollowEffectiveParents", func(t *testing.T) {
+		protectionFlags := func(resp *httptest.ResponseRecorder) api.BranchProtection {
+			bp := DecodeJSON(t, resp, &api.BranchProtection{})
+			return api.BranchProtection{
+				EnablePush: bp.EnablePush, EnablePushWhitelist: bp.EnablePushWhitelist, PushWhitelistDeployKeys: bp.PushWhitelistDeployKeys,
+				EnableForcePush: bp.EnableForcePush, EnableForcePushAllowlist: bp.EnableForcePushAllowlist, ForcePushAllowlistDeployKeys: bp.ForcePushAllowlistDeployKeys,
+			}
+		}
+		resp := MakeRequest(t, NewRequestWithJSON(t, "POST", path, &api.CreateBranchProtectionOption{
+			RuleName: "child-fields", EnablePushWhitelist: true, PushWhitelistDeployKeys: true,
+			EnableForcePush: true, EnableForcePushAllowlist: true, ForcePushAllowlistDeployKeys: true,
+		}).AddTokenAuth(token), http.StatusCreated)
+		assert.Equal(t, api.BranchProtection{EnableForcePush: true, EnableForcePushAllowlist: true, ForcePushAllowlistDeployKeys: true}, protectionFlags(resp))
+
+		children := map[string]any{
+			"enable_push_whitelist": true, "push_whitelist_deploy_keys": true,
+			"enable_force_push_allowlist": true, "force_push_allowlist_deploy_keys": true,
+		}
+		for _, testCase := range []struct {
+			body     map[string]any
+			expected api.BranchProtection
+		}{
+			{map[string]any{"enable_push": true, "enable_force_push_allowlist": false}, api.BranchProtection{EnablePush: true, EnableForcePush: true}},
+			{children, api.BranchProtection{
+				EnablePush: true, EnablePushWhitelist: true, PushWhitelistDeployKeys: true,
+				EnableForcePush: true, EnableForcePushAllowlist: true, ForcePushAllowlistDeployKeys: true,
+			}},
+			{map[string]any{"enable_push": false, "enable_force_push": false}, api.BranchProtection{}},
+			{children, api.BranchProtection{}},
+		} {
+			resp := MakeRequest(t, NewRequestWithJSON(t, "PATCH", path+"/child-fields", testCase.body).AddTokenAuth(token), http.StatusOK)
+			assert.Equal(t, testCase.expected, protectionFlags(resp))
+		}
 	})
 
 	t.Run("CreateWithDeployKeyUsernames", func(t *testing.T) {

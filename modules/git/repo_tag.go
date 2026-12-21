@@ -5,6 +5,7 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -114,11 +115,15 @@ func (repo *Repository) GetTagWithID(ctx context.Context, idStr, name string) (*
 	return tag, nil
 }
 
-// GetTagInfos returns all tag infos of the repository.
+// maxTagInfoObjectSize is how much of each tag's object GetTagInfos reads to get the message
+const maxTagInfoObjectSize = 10 * 1024
+
+// GetTagInfos returns all tag infos of the repository, or one page of them, and their total count.
+// Only a page of tags (page > 0) gets its messages, they are truncated if the object exceeds maxTagInfoObjectSize.
 func (repo *Repository) GetTagInfos(ctx context.Context, page, pageSize int) ([]*Tag, int, error) {
 	// Generally, refname:short should be equal to refname:lstrip=2 except core.warnAmbiguousRefs is used to select the strict abbreviation mode.
 	// https://git-scm.com/docs/git-for-each-ref#Documentation/git-for-each-ref.txt-refname
-	forEachRefFmt := foreachref.NewFormat("objecttype", "refname:lstrip=2", "object", "objectname", "creator", "contents", "contents:signature", "committerdate:unix", "*committerdate:unix")
+	forEachRefFmt := foreachref.NewFormat("objecttype", "refname:lstrip=2", "object", "objectname", "creator", "committerdate:unix", "*committerdate:unix")
 
 	var tags []*Tag
 	var tagsTotal int
@@ -126,7 +131,7 @@ func (repo *Repository) GetTagInfos(ctx context.Context, page, pageSize int) ([]
 	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
 	defer stdoutReaderClose()
 	err := cmd.AddOptionFormat("--format=%s", forEachRefFmt.Flag()).
-		AddArguments("--sort", "-*creatordate", "refs/tags").
+		AddArguments("--sort=-version:*creatordate:unix", "refs/tags").
 		WithRepo(repo).
 		WithPipelineFunc(func(context gitcmd.Context) error {
 			parser := forEachRefFmt.Parser(stdoutReader)
@@ -154,8 +159,42 @@ func (repo *Repository) GetTagInfos(ctx context.Context, page, pageSize int) ([]
 			return nil
 		}).
 		RunWithStderr(ctx)
+	if err != nil || page == 0 || len(tags) == 0 {
+		return tags, tagsTotal, err
+	}
+	return tags, tagsTotal, repo.loadTagInfoMessages(tags)
+}
 
-	return tags, tagsTotal, err
+func (repo *Repository) loadTagInfoMessages(tags []*Tag) error {
+	batch, cancel, err := repo.CatFileBatch()
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	for _, tag := range tags {
+		info, rd, err := batch.QueryContent(tag.ID.String())
+		if err != nil {
+			return err
+		}
+		limitReader, limitDiscard := limitDiscardReader(rd, info.Size, maxTagInfoObjectSize)
+		data, err := io.ReadAll(limitReader)
+		if err != nil {
+			return err
+		}
+		if err = limitDiscard(); err != nil {
+			return err
+		}
+		if _, err = rd.Discard(1); err != nil {
+			return err
+		}
+		_, message, _ := bytes.Cut(data, []byte("\n\n")) // the message follows the headers
+		if tag.Type == "tag" && info.Size > maxTagInfoObjectSize {
+			message = cutTruncatedSignature(message)
+		}
+		// strip any signature if present in the message
+		_, tag.MessageRaw, _ = parsePayloadSignature(message, 0)
+	}
+	return nil
 }
 
 // parseTagRef parses a tag from a 'git for-each-ref'-produced reference.
@@ -182,7 +221,6 @@ func parseTagRef(ref map[string]string) (tag *Tag, err error) {
 	}
 
 	tag.Tagger = parseSignatureFromCommitLine(ref["creator"])
-	tag.MessageRaw = ref["contents"]
 
 	// a lightweight tag reports the commit date directly, an annotated one only behind the dereferencing "*"
 	if committerDate := util.IfZero(ref["*committerdate:unix"], ref["committerdate:unix"]); committerDate != "" {
@@ -191,18 +229,6 @@ func parseTagRef(ref map[string]string) (tag *Tag, err error) {
 			return nil, fmt.Errorf("parse committerdate '%s': %w", committerDate, err)
 		}
 		tag.CommitDate = time.Unix(seconds, 0)
-	}
-
-	// strip any signature if present in contents field
-	_, tag.MessageRaw, _ = parsePayloadSignature(util.UnsafeStringToBytes(tag.MessageRaw), 0)
-
-	// annotated tag with GPG signature
-	if tag.Type == "tag" && ref["contents:signature"] != "" {
-		payload := fmt.Sprintf("object %s\ntype commit\ntag %s\ntagger %s\n\n%s", tag.Object, tag.Name, ref["creator"], tag.MessageRaw)
-		tag.Signature = &CommitSignature{
-			Signature: ref["contents:signature"],
-			Payload:   payload,
-		}
 	}
 
 	return tag, nil

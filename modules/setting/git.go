@@ -26,10 +26,10 @@ var Git = struct {
 	VerbosePush                   bool
 	VerbosePushDelay              time.Duration
 	GCArgs                        []string `ini:"GC_ARGS" delim:" "`
-	EnableAutoGitWireProtocol     bool
 	PullRequestPushMessage        bool
 	DisableCoreProtectNTFS        bool
 	DisablePartialClone           bool
+	EnablePartialCloneSparseOid   bool
 	DiffRenameSimilarityThreshold string
 	Timeout                       struct {
 		Migrate int
@@ -46,7 +46,6 @@ var Git = struct {
 	VerbosePush:                   true,
 	VerbosePushDelay:              5 * time.Second,
 	GCArgs:                        []string{},
-	EnableAutoGitWireProtocol:     true,
 	PullRequestPushMessage:        true,
 	DisablePartialClone:           false,
 	DiffRenameSimilarityThreshold: "50%",
@@ -87,6 +86,7 @@ func loadGitFrom(rootCfg ConfigProvider) {
 	GitConfig.Options = make(map[string]string)
 	GitConfig.SetOption("diff.algorithm", "histogram")
 	GitConfig.SetOption("core.logAllRefUpdates", "true")
+	GitConfig.SetOption("maintenance.strategy", "gc") // git 2.54's push-time default "geometric" delays pushes and repacks concurrently with other writes
 
 	for _, key := range secGitConfig.Keys() {
 		GitConfig.SetOption(key.Name(), key.String())

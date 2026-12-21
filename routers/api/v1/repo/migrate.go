@@ -18,7 +18,6 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/graceful"
-	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/setting"
@@ -49,12 +48,8 @@ func Migrate(ctx *context.APIContext) {
 	// responses:
 	//   "201":
 	//     "$ref": "#/responses/Repository"
-	//   "403":
-	//     "$ref": "#/responses/forbidden"
-	//   "409":
-	//     description: The repository with the same name already exists.
-	//   "422":
-	//     "$ref": "#/responses/validationError"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	form := web.GetForm[*api.MigrateRepoOptions](ctx)
 
@@ -98,16 +93,23 @@ func Migrate(ctx *context.APIContext) {
 		}
 	}
 
+	gitServiceType := convert.ToGitServiceType(form.Service)
+
 	remoteAddr, err := git.ParseRemoteAddr(form.CloneAddr, form.AuthUsername, form.AuthPassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowed(remoteAddr, ctx.Doer)
+		err = migrations.IsMigrateURLAllowedForService(remoteAddr, gitServiceType)
 	}
 	if err != nil {
 		handleRemoteAddrError(ctx, err)
 		return
 	}
+	originalURL, _ := util.SanitizeURL(remoteAddr)
 
-	gitServiceType := convert.ToGitServiceType(form.Service)
+	useOwnerSSHKey, err := repo_service.UseOwnerSSHKey(ctx, ctx.Doer, repoOwner, remoteAddr)
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
 
 	if form.Mirror && setting.Mirror.DisableNewPull {
 		ctx.APIError(http.StatusForbidden, "the site administrator has disabled the creation of new pull mirrors")
@@ -122,20 +124,14 @@ func Migrate(ctx *context.APIContext) {
 	form.LFS = form.LFS && setting.LFS.StartServer
 
 	if form.LFS && len(form.LFSEndpoint) > 0 {
-		ep := lfs.DetermineEndpoint("", form.LFSEndpoint)
-		if ep == nil {
-			ctx.APIErrorInternal(errors.New("the LFS endpoint is not valid"))
-			return
-		}
-		err = migrations.IsMigrateURLAllowed(ep.String(), ctx.Doer)
-		if err != nil {
+		if err := migrations.IsLFSEndpointAllowed(form.LFSEndpoint); err != nil {
 			handleRemoteAddrError(ctx, err)
 			return
 		}
 	}
 
 	opts := migrations.MigrateOptions{
-		OriginalURL:    form.CloneAddr,
+		OriginalURL:    originalURL,
 		CloneAddr:      remoteAddr,
 		RepoName:       form.RepoName,
 		Description:    form.Description,
@@ -146,6 +142,7 @@ func Migrate(ctx *context.APIContext) {
 		AuthUsername:   form.AuthUsername,
 		AuthPassword:   form.AuthPassword,
 		AuthToken:      form.AuthToken,
+		UseOwnerSSHKey: useOwnerSSHKey,
 		Wiki:           form.Wiki,
 		Issues:         form.Issues,
 		Milestones:     form.Milestones,
@@ -172,11 +169,10 @@ func Migrate(ctx *context.APIContext) {
 	createdRepo, err := repo_service.CreateRepositoryDirectly(ctx, ctx.Doer, repoOwner, repo_service.CreateRepoOptions{
 		Name:           opts.RepoName,
 		Description:    opts.Description,
-		OriginalURL:    form.CloneAddr,
+		OriginalURL:    opts.OriginalURL,
 		GitServiceType: gitServiceType,
 		IsPrivate:      opts.Private || setting.Repository.ForcePrivate,
 		IsMirror:       opts.Mirror,
-		Status:         repo_model.RepositoryBeingMigrated,
 	}, false)
 	if err != nil {
 		handleMigrateError(ctx, repoOwner, err)
@@ -226,7 +222,7 @@ func handleMigrateError(ctx *context.APIContext, repoOwner *user_model.User, err
 	case repo_model.IsErrRepoAlreadyExist(err):
 		ctx.APIError(http.StatusConflict, "The repository with the same name already exists.")
 	case repo_model.IsErrRepoFilesAlreadyExist(err):
-		ctx.APIError(http.StatusConflict, "Files already exist for this repository. Adopt them or delete them.")
+		ctx.APIError(http.StatusConflict, "Files already exist for this repository.")
 	case migrations.IsRateLimitError(err):
 		ctx.APIError(http.StatusUnprocessableEntity, "Remote visit addressed rate limitation.")
 	case migrations.IsTwoFactorAuthError(err):
@@ -258,20 +254,18 @@ func handleMigrateError(ctx *context.APIContext, repoOwner *user_model.User, err
 func handleRemoteAddrError(ctx *context.APIContext, err error) {
 	if addrErr, ok := err.(*git.ErrInvalidCloneAddr); ok {
 		switch {
+		case addrErr.IsProtocolInvalid:
+			ctx.APIError(http.StatusUnprocessableEntity, "The provided URL protocol is not supported for this service.")
+		case addrErr.IsAuthNotSupported:
+			ctx.APIError(http.StatusUnprocessableEntity, "Username and password are not supported for SSH addresses, authentication uses the managed SSH key.")
 		case addrErr.IsURLError:
 			ctx.APIError(http.StatusUnprocessableEntity, "The provided URL is invalid.")
 		case addrErr.IsPermissionDenied:
-			if addrErr.LocalPath {
-				ctx.APIError(http.StatusUnprocessableEntity, "You are not allowed to import local repositories.")
-			} else {
-				ctx.APIError(http.StatusUnprocessableEntity, "You can not import from disallowed hosts.")
-			}
-		case addrErr.IsInvalidPath:
-			ctx.APIError(http.StatusUnprocessableEntity, "Invalid local path, it does not exist or not a directory.")
+			ctx.APIError(http.StatusUnprocessableEntity, "You can not import from disallowed hosts.")
 		default:
 			ctx.APIErrorInternal(fmt.Errorf("unknown error type (ErrInvalidCloneAddr): %w", err))
 		}
 	} else {
-		ctx.APIErrorInternal(err)
+		ctx.APIErrorAuto(err)
 	}
 }

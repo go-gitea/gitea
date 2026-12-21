@@ -19,7 +19,7 @@ async function processAssetsSvgFile(path: string, {prefix, fullName}: Opts = {})
   if (!name) {
     name = parse(path).name;
     if (prefix) name = `${prefix}-${name}`;
-    if (prefix === 'octicon') name = name.replace(/-[0-9]+$/, ''); // chop of '-16' on octicons
+    if (prefix === 'octicon') name = name.replace(/-16$/, ''); // chop off '-16' on octicons, 24px variants keep '-24'
   }
   // Set the `xmlns` attribute so that the files are displayable in standalone documents
   // The svg backend module will strip the attribute during startup for inline display
@@ -29,7 +29,7 @@ async function processAssetsSvgFile(path: string, {prefix, fullName}: Opts = {})
       {name: 'removeDimensions'},
       {name: 'removeTitle'},
       {name: 'prefixIds', params: {prefix: () => name}},
-      {name: 'addClassesToSVGElement', params: {classNames: ['svg', name]}},
+      {name: 'addClassesToSVGElement', params: {classNames: ['svg', name.replace(/-24$/, '')]}},
       {
         name: 'addAttributesToSVGElement', params: {
           attributes: [
@@ -115,7 +115,7 @@ async function processMaterialFileIcons() {
 async function main() {
   await mkdir(fileURLToPath(new URL('../public/assets/img/svg', import.meta.url)), {recursive: true});
   await Promise.all([
-    ...processAssetsSvgFiles('node_modules/@primer/octicons/build/svg/*-16.svg', {prefix: 'octicon'}),
+    ...processAssetsSvgFiles('node_modules/@primer/octicons/build/svg/*-{16,24}.svg', {prefix: 'octicon'}),
     ...processAssetsSvgFiles('web_src/svg/*.svg'),
     ...processAssetsSvgFiles('public/assets/img/gitea.svg', {fullName: 'gitea-gitea'}),
     processMaterialFileIcons(),

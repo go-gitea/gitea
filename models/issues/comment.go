@@ -34,6 +34,7 @@ import (
 	"gitea.dev/modules/util"
 
 	"xorm.io/builder"
+	"xorm.io/xorm"
 )
 
 // ErrCommentNotExist represents a "CommentNotExist" kind of error.
@@ -120,6 +121,9 @@ const (
 	CommentTypeUnpin // 37 unpin Issue/PullRequest
 
 	CommentTypeChangeTimeEstimate // 38 Change time estimate
+
+	CommentTypePRAddedToMergeQueue
+	CommentTypePRRemovedFromMergeQueue
 )
 
 var commentStrings = []string{
@@ -162,6 +166,8 @@ var commentStrings = []string{
 	"pin",
 	"unpin",
 	"change_time_estimate",
+	"added_to_merge_queue",
+	"removed_from_merge_queue",
 }
 
 func (t CommentType) String() string {
@@ -254,6 +260,8 @@ type CommentMetaData struct {
 	ProjectWorkflowEvent project_model.WorkflowEvent `json:"project_workflow_event,omitempty"`
 
 	SpecialDoerName SpecialDoerNameType `json:"special_doer_name,omitempty"` // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
+
+	MergeFailureMessage string `json:"merge_failure_message,omitempty"`
 }
 
 type projectWorkflowContextKey struct{}
@@ -398,12 +406,19 @@ func (c *Comment) LoadIssue(ctx context.Context) (err error) {
 	return err
 }
 
+var (
+	_ xorm.BeforeInsertProcessor = (*Comment)(nil)
+	_ xorm.BeforeUpdateProcessor = (*Comment)(nil)
+)
+
 // BeforeInsert will be invoked by XORM before inserting a record
 func (c *Comment) BeforeInsert() {
 	c.PatchQuoted = c.Patch
 	if !utf8.ValidString(c.Patch) {
 		c.PatchQuoted = strconv.Quote(c.Patch)
 	}
+
+	sanitizeDatabaseStringContent(&c.Content)
 }
 
 // BeforeUpdate will be invoked by XORM before updating a record
@@ -412,6 +427,8 @@ func (c *Comment) BeforeUpdate() {
 	if !utf8.ValidString(c.Patch) {
 		c.PatchQuoted = strconv.Quote(c.Patch)
 	}
+
+	sanitizeDatabaseStringContent(&c.Content)
 }
 
 // AfterLoad is invoked from XORM after setting the values of all fields of this object.
@@ -857,6 +874,7 @@ func buildCreateCommentMetaData(ctx context.Context, opts *CreateCommentOptions)
 	if opts.SpecialDoerName != "" {
 		meta.SpecialDoerName = opts.SpecialDoerName
 	}
+	meta.MergeFailureMessage = opts.MergeFailureMessage
 	if meta == (CommentMetaData{}) {
 		return nil
 	}
@@ -1065,6 +1083,8 @@ type CreateCommentOptions struct {
 	IsForcePush        bool
 	Invalidated        bool
 	SpecialDoerName    SpecialDoerNameType // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
+
+	MergeFailureMessage string
 }
 
 // GetCommentByID returns the comment by given ID.
@@ -1096,17 +1116,18 @@ func GetCommentWithRepoID(ctx context.Context, repoID, commentID int64) (*Commen
 // FindCommentsOptions describes the conditions to Find comments
 type FindCommentsOptions struct {
 	db.ListOptions
-	RepoID      int64
-	IssueID     int64
-	ReviewID    int64
-	Since       int64
-	Before      int64
-	Line        int64
-	TreePath    string
-	Type        CommentType
-	IssueIDs    []int64
-	Invalidated optional.Option[bool]
-	IsPull      optional.Option[bool]
+	RepoID       int64
+	IssueID      int64
+	ReviewID     int64
+	Since        int64
+	Before       int64
+	Line         int64
+	TreePath     string
+	Type         CommentType
+	ExcludeTypes []CommentType
+	IssueIDs     []int64
+	Invalidated  optional.Option[bool]
+	IsPull       optional.Option[bool]
 }
 
 func (opts FindCommentsOptions) ToOrders() string {
@@ -1135,6 +1156,9 @@ func (opts FindCommentsOptions) ToConds() builder.Cond {
 	}
 	if opts.Type != CommentTypeUndefined {
 		cond = cond.And(builder.Eq{"comment.type": opts.Type})
+	}
+	if len(opts.ExcludeTypes) > 0 {
+		cond = cond.And(builder.NotIn("comment.type", opts.ExcludeTypes))
 	}
 	if opts.Line != 0 {
 		cond = cond.And(builder.Eq{"comment.line": opts.Line})
@@ -1198,6 +1222,11 @@ func UpdateComment(ctx context.Context, c *Comment, contentVersion int, doer *us
 		if affected == 0 {
 			return ErrCommentAlreadyChanged
 		}
+		if c.Type == CommentTypeReview {
+			if _, err := db.GetEngine(ctx).ID(c.ReviewID).Cols("content").NoAutoTime().Update(&Review{Content: c.Content}); err != nil { // updated_unix picks a reviewer's latest review
+				return err
+			}
+		}
 		if err := c.LoadIssue(ctx); err != nil {
 			return err
 		}
@@ -1253,27 +1282,42 @@ func UpdateCommentsMigrationsByType(ctx context.Context, tp structs.GitServiceTy
 	return err
 }
 
-// CreateAutoMergeComment is a internal function, only use it for CommentTypePRScheduledToAutoMerge and CommentTypePRUnScheduledToAutoMerge CommentTypes
-func CreateAutoMergeComment(ctx context.Context, typ CommentType, pr *PullRequest, doer *user_model.User) (comment *Comment, err error) {
-	if typ != CommentTypePRScheduledToAutoMerge && typ != CommentTypePRUnScheduledToAutoMerge {
-		return nil, fmt.Errorf("comment type %d cannot be used to create an auto merge comment", typ)
-	}
-	if err = pr.LoadIssue(ctx); err != nil {
+func CreatePullRequestComment(ctx context.Context, typ CommentType, pr *PullRequest, doer *user_model.User, content string) (*Comment, error) {
+	if err := pr.LoadIssue(ctx); err != nil {
 		return nil, err
 	}
 
-	if err = pr.LoadBaseRepo(ctx); err != nil {
+	if err := pr.LoadBaseRepo(ctx); err != nil {
 		return nil, err
 	}
 
-	comment, err = CreateComment(ctx, &CreateCommentOptions{
+	return CreateComment(ctx, &CreateCommentOptions{
 		Type:  typ,
 		Doer:  doer,
 		Repo:  pr.BaseRepo,
 		Issue: pr.Issue,
+
+		Content: content,
 	})
-	return comment, err
 }
+
+type MergeQueueRemovalReason string
+
+const (
+	MergeQueueRemovedByUser        MergeQueueRemovalReason = "dequeued"
+	MergeQueueRemovedChecksFailed  MergeQueueRemovalReason = "checks_failed"
+	MergeQueueRemovedChecksTimeout MergeQueueRemovalReason = "checks_timeout"
+	MergeQueueRemovedConflict      MergeQueueRemovalReason = "conflict"
+	MergeQueueRemovedHeadChanged   MergeQueueRemovalReason = "head_changed"
+	MergeQueueRemovedNotMergeable  MergeQueueRemovalReason = "not_mergeable"
+	MergeQueueRemovedPushRejected  MergeQueueRemovalReason = "push_rejected"
+	MergeQueueRemovedClosed        MergeQueueRemovalReason = "closed"
+	MergeQueueRemovedMerged        MergeQueueRemovalReason = "merged"
+	MergeQueueRemovedAlreadyMerged MergeQueueRemovalReason = "already_merged"
+	MergeQueueRemovedBaseChanged   MergeQueueRemovalReason = "base_changed"
+	MergeQueueRemovedBaseDeleted   MergeQueueRemovalReason = "base_deleted"
+	MergeQueueRemovedCleared       MergeQueueRemovalReason = "queue_cleared"
+)
 
 // RemapExternalUser ExternalUserRemappable interface
 func (c *Comment) RemapExternalUser(externalName string, externalID, userID int64) error {

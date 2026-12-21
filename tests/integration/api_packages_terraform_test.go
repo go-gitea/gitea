@@ -10,6 +10,7 @@ import (
 	"testing"
 	"uuid"
 
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/packages"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -236,6 +237,12 @@ func TestPackageTerraform(t *testing.T) {
 			req = NewRequestWithBody(t, "DELETE", lockURL, strings.NewReader(lockInfo1)).AddBasicAuth(user.Name)
 			MakeRequest(t, req, http.StatusOK)
 
+			// Unlock without lock info (force-unlock)
+			req = NewRequestWithBody(t, "POST", lockURL, strings.NewReader(lockInfo1)).AddBasicAuth(user.Name)
+			MakeRequest(t, req, http.StatusOK)
+			req = NewRequestWithBody(t, "DELETE", lockURL, strings.NewReader("")).AddBasicAuth(user.Name)
+			MakeRequest(t, req, http.StatusOK)
+
 			// Clean up
 			req = NewRequest(t, "DELETE", url).AddBasicAuth(user.Name)
 			MakeRequest(t, req, http.StatusOK)
@@ -298,5 +305,78 @@ func TestPackageTerraform(t *testing.T) {
 			req := NewRequestWithBody(t, "POST", url, strings.NewReader("null")).AddBasicAuth(user.Name)
 			MakeRequest(t, req, http.StatusBadRequest)
 		})
+	})
+
+	// The generic package API must enforce the same rules as the terraform state API
+	t.Run("GenericPackageAPI", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		token := getUserToken(t, user.Name, auth_model.AccessTokenScopeWritePackage)
+		packageURL := fmt.Sprintf("/api/v1/packages/%s/terraform/%s", user.Name, packageName)
+
+		for i := range 3 {
+			req := NewRequestWithBody(t, "POST", url, strings.NewReader(genState(i+1))).AddBasicAuth(user.Name)
+			MakeRequest(t, req, http.StatusCreated)
+		}
+
+		// Deleting an older version is allowed
+		req := NewRequest(t, "DELETE", packageURL+"/2").AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusNoContent)
+		_, err := packages.GetVersionByNameAndVersion(t.Context(), user.ID, packages.TypeTerraformState, packageName, "2")
+		assert.ErrorIs(t, err, packages.ErrPackageNotExist)
+
+		// Deleting the latest version is forbidden
+		req = NewRequest(t, "DELETE", packageURL+"/3").AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusUnprocessableEntity)
+		_, err = packages.GetVersionByNameAndVersion(t.Context(), user.ID, packages.TypeTerraformState, packageName, "3")
+		require.NoError(t, err)
+
+		lockInfo := genLock(uuid.New().String())
+		req = NewRequestWithBody(t, "POST", lockURL, strings.NewReader(lockInfo)).AddBasicAuth(user.Name)
+		MakeRequest(t, req, http.StatusOK)
+
+		// Deleting a locked state is forbidden
+		req = NewRequest(t, "DELETE", packageURL).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusUnprocessableEntity)
+		_, err = packages.GetPackageByName(t.Context(), user.ID, packages.TypeTerraformState, packageName)
+		require.NoError(t, err)
+
+		req = NewRequestWithBody(t, "DELETE", lockURL, strings.NewReader(lockInfo)).AddBasicAuth(user.Name)
+		MakeRequest(t, req, http.StatusOK)
+
+		// Deleting an unlocked state is allowed
+		req = NewRequest(t, "DELETE", packageURL).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusNoContent)
+		_, err = packages.GetPackageByName(t.Context(), user.ID, packages.TypeTerraformState, packageName)
+		assert.ErrorIs(t, err, packages.ErrPackageNotExist)
+	})
+
+	t.Run("StateAccess", func(t *testing.T) {
+		orgURL := "/api/packages/org17/terraform/state/org_state"
+		MakeRequest(t, NewRequestWithBody(t, "POST", orgURL, strings.NewReader(genState(1))).AddBasicAuth(user.Name), http.StatusCreated)
+		MakeRequest(t, NewRequest(t, "GET", orgURL), http.StatusUnauthorized)
+
+		apiURL := "/api/v1/packages/org17/all/org_state/1"
+		session := loginUser(t, "user20")
+		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadPackage)
+		MakeRequest(t, NewRequest(t, "GET", apiURL).AddTokenAuth(token), http.StatusOK)
+		publicOnly := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopePublicOnly, auth_model.AccessTokenScopeReadPackage)
+		MakeRequest(t, NewRequest(t, "GET", orgURL+"/versions/1").AddTokenAuth(publicOnly), http.StatusUnauthorized)
+		MakeRequest(t, NewRequest(t, "GET", apiURL).AddTokenAuth(publicOnly), http.StatusForbidden)
+
+		org := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "org17"})
+		pv, err := packages.GetVersionByNameAndVersion(t.Context(), org.ID, packages.TypeTerraformState, "org_state", "1")
+		require.NoError(t, err)
+		pfs, err := packages.GetFilesByVersionID(t.Context(), pv.ID)
+		require.NoError(t, err)
+		webURL := fmt.Sprintf("/org17/-/packages/terraform/org_state/1/files/%d", pfs[0].ID)
+		session.MakeRequest(t, NewRequest(t, "GET", webURL), http.StatusOK)
+
+		nonMemberSession := loginUser(t, "user4")
+		nonMember := getTokenForLoggedInUser(t, nonMemberSession, auth_model.AccessTokenScopeReadPackage)
+		MakeRequest(t, NewRequest(t, "GET", orgURL).AddTokenAuth(nonMember), http.StatusUnauthorized)
+		MakeRequest(t, NewRequest(t, "GET", apiURL).AddTokenAuth(nonMember), http.StatusForbidden)
+		MakeRequest(t, NewRequest(t, "GET", apiURL), http.StatusUnauthorized)
+		nonMemberSession.MakeRequest(t, NewRequest(t, "GET", webURL), http.StatusNotFound)
 	})
 }

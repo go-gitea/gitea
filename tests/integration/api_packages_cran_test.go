@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	cran_module "gitea.dev/modules/packages/cran"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/tests"
 
@@ -43,6 +44,24 @@ func TestPackageCran(t *testing.T) {
 	}
 
 	url := fmt.Sprintf("/api/packages/%s/cran", user.Name)
+
+	enumerate := func(t *testing.T, indexURL string) {
+		req := NewRequest(t, "GET", indexURL).
+			AddBasicAuth(user.Name)
+		resp := MakeRequest(t, req, http.StatusOK)
+
+		assert.Contains(t, resp.Header().Get("Content-Type"), "text/plain")
+
+		body := resp.Body.String()
+		assert.Contains(t, body, "Package: "+packageName)
+		assert.Contains(t, body, "Version: "+packageVersion)
+
+		req = NewRequest(t, "GET", indexURL+".gz").
+			AddBasicAuth(user.Name)
+		resp = MakeRequest(t, req, http.StatusOK)
+
+		assert.Contains(t, resp.Header().Get("Content-Type"), "application/x-gzip")
+	}
 
 	t.Run("Source", func(t *testing.T) {
 		t.Run("Upload", func(t *testing.T) {
@@ -105,21 +124,7 @@ func TestPackageCran(t *testing.T) {
 		t.Run("Enumerate", func(t *testing.T) {
 			defer tests.PrintCurrentTest(t)()
 
-			req := NewRequest(t, "GET", url+"/src/contrib/PACKAGES").
-				AddBasicAuth(user.Name)
-			resp := MakeRequest(t, req, http.StatusOK)
-
-			assert.Contains(t, resp.Header().Get("Content-Type"), "text/plain")
-
-			body := resp.Body.String()
-			assert.Contains(t, body, "Package: "+packageName)
-			assert.Contains(t, body, "Version: "+packageVersion)
-
-			req = NewRequest(t, "GET", url+"/src/contrib/PACKAGES.gz").
-				AddBasicAuth(user.Name)
-			resp = MakeRequest(t, req, http.StatusOK)
-
-			assert.Contains(t, resp.Header().Get("Content-Type"), "application/x-gzip")
+			enumerate(t, url+"/src/contrib/PACKAGES")
 		})
 	})
 
@@ -157,6 +162,26 @@ func TestPackageCran(t *testing.T) {
 			assert.NoError(t, err)
 			assert.Len(t, pfs, 2)
 
+			// the files API tells the source package from the binary and where the binary belongs
+			req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/packages/%s/cran/%s/%s/files", user.Name, packageName, packageVersion)).
+				AddBasicAuth(user.Name)
+			apiFiles := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []*api.PackageFile{})
+			assert.Len(t, apiFiles, 2)
+			for _, f := range apiFiles {
+				switch f.Name {
+				case fmt.Sprintf("%s_%s.tar.gz", packageName, packageVersion):
+					assert.Equal(t, map[string]string{cran_module.PropertyType: cran_module.TypeSource}, f.Properties)
+				case fmt.Sprintf("%s_%s.zip", packageName, packageVersion):
+					assert.Equal(t, map[string]string{
+						cran_module.PropertyType:     cran_module.TypeBinary,
+						cran_module.PropertyPlatform: "windows",
+						cran_module.PropertyRVersion: "4.2",
+					}, f.Properties)
+				default:
+					assert.Fail(t, "unexpected file", f.Name)
+				}
+			}
+
 			req = NewRequestWithBody(t, "PUT", uploadURL, test.WriteZipArchive(map[string]string{
 				"package/DESCRIPTION": string(createDescription(packageName, packageVersion)),
 			})).AddBasicAuth(user.Name)
@@ -189,21 +214,7 @@ func TestPackageCran(t *testing.T) {
 			req := NewRequest(t, "GET", url+"/bin/windows/contrib/4.1/PACKAGES")
 			MakeRequest(t, req, http.StatusNotFound)
 
-			req = NewRequest(t, "GET", url+"/bin/windows/contrib/4.2/PACKAGES").
-				AddBasicAuth(user.Name)
-			resp := MakeRequest(t, req, http.StatusOK)
-
-			assert.Contains(t, resp.Header().Get("Content-Type"), "text/plain")
-
-			body := resp.Body.String()
-			assert.Contains(t, body, "Package: "+packageName)
-			assert.Contains(t, body, "Version: "+packageVersion)
-
-			req = NewRequest(t, "GET", url+"/bin/windows/contrib/4.2/PACKAGES.gz").
-				AddBasicAuth(user.Name)
-			resp = MakeRequest(t, req, http.StatusOK)
-
-			assert.Contains(t, resp.Header().Get("Content-Type"), "application/x-gzip")
+			enumerate(t, url+"/bin/windows/contrib/4.2/PACKAGES")
 		})
 	})
 

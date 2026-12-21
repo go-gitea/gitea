@@ -42,12 +42,16 @@ func (a *DummyTransferAdapter) Verify(ctx context.Context, l *Link, p Pointer) e
 	return nil
 }
 
-func lfsTestRoundtripHandler(req *http.Request) *http.Response {
+func lfsTestRoundtripHandler(req *http.Request, p Pointer) *http.Response {
 	var batchResponse *BatchResponse
 	url := req.URL.String()
 
 	if strings.Contains(url, "status-not-ok") {
 		return &http.Response{StatusCode: http.StatusBadRequest}
+	} else if strings.Contains(url, "plaintext-error") {
+		return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Body: io.NopCloser(strings.NewReader("Not Found"))}
+	} else if strings.Contains(url, "legacy-error-response") {
+		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(`{"Message":"Object not found"}`))}
 	} else if strings.Contains(url, "invalid-json-response") {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("invalid json"))}
 	} else if strings.Contains(url, "valid-batch-request-download") {
@@ -55,6 +59,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Actions: map[string]*Link{
 						"download": {},
 					},
@@ -66,6 +71,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Links: map[string]*Link{
 						"download": {},
 					},
@@ -77,6 +83,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Actions: map[string]*Link{
 						"upload": {},
 					},
@@ -92,6 +99,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Error: &ObjectError{
 						Code:    http.StatusNotFound,
 						Message: "Object not found",
@@ -104,6 +112,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Actions: map[string]*Link{},
 				},
 			},
@@ -113,6 +122,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Actions: map[string]*Link{
 						"download": {},
 					},
@@ -124,6 +134,7 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Actions: map[string]*Link{
 						"upload": {},
 					},
@@ -135,22 +146,53 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Actions: map[string]*Link{
 						"verify": {},
 					},
 				},
 			},
 		}
+	} else if strings.Contains(url, "too-many-objects") {
+		object := &ObjectResponse{Pointer: p, Actions: map[string]*Link{"download": {}}}
+		batchResponse = &BatchResponse{Transfer: "dummy", Objects: []*ObjectResponse{object, object}}
+	} else if strings.Contains(url, "oversized-response") {
+		batchResponse = &BatchResponse{
+			Transfer: "dummy",
+			Objects:  []*ObjectResponse{{Pointer: p, Actions: map[string]*Link{"download": {Href: strings.Repeat("a", 64*1024)}}}},
+		}
 	} else if strings.Contains(url, "unknown-actions-map") {
 		batchResponse = &BatchResponse{
 			Transfer: "dummy",
 			Objects: []*ObjectResponse{
 				{
+					Pointer: p,
 					Actions: map[string]*Link{
 						"unknown": {},
 					},
 				},
 			},
+		}
+	} else if strings.Contains(url, "null-object") {
+		batchResponse = &BatchResponse{Transfer: "dummy", Objects: []*ObjectResponse{nil}}
+	} else if strings.Contains(url, "unrequested-object") {
+		batchResponse = &BatchResponse{
+			Transfer: "dummy",
+			Objects:  []*ObjectResponse{{Pointer: Pointer{Oid: "a"}, Actions: map[string]*Link{"download": {}}}},
+		}
+	} else if strings.Contains(url, "mismatched-size") {
+		batchResponse = &BatchResponse{
+			Transfer: "dummy",
+			Objects:  []*ObjectResponse{{Pointer: Pointer{Oid: p.Oid, Size: 999}, Actions: map[string]*Link{"download": {}}}},
+		}
+	} else if strings.Contains(url, "null-download-action") {
+		batchResponse = &BatchResponse{
+			Transfer: "dummy",
+			Objects:  []*ObjectResponse{{Pointer: p, Actions: map[string]*Link{"download": nil}}},
+		}
+	} else if strings.Contains(url, "null-verify-action") {
+		batchResponse = &BatchResponse{ // no transfer: the "basic" adapter dereferences the links
+			Objects: []*ObjectResponse{{Pointer: p, Actions: map[string]*Link{"upload": {Href: "https://lfs.io/upload"}, "verify": nil}}},
 		}
 	} else {
 		return nil
@@ -162,209 +204,128 @@ func lfsTestRoundtripHandler(req *http.Request) *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(payload)}
 }
 
-func TestHTTPClientDownload(t *testing.T) {
-	p := Pointer{Oid: "fb8f7d8435968c4f82a726a92395be4d16f2f63116caf36c8ad35c60831ab041", Size: 6}
-
-	hc := &http.Client{Transport: RoundTripFunc(func(req *http.Request) *http.Response {
-		assert.Equal(t, "POST", req.Method)
-		assert.Equal(t, MediaType, req.Header.Get("Content-type"))
-		assert.Equal(t, AcceptHeader, req.Header.Get("Accept"))
-
-		var batchRequest BatchRequest
-		err := json.NewDecoder(req.Body).Decode(&batchRequest)
-		assert.NoError(t, err)
-
-		assert.Equal(t, "download", batchRequest.Operation)
-		assert.Equal(t, &Reference{Name: "refs/heads/main"}, batchRequest.Ref)
-		assert.Len(t, batchRequest.Objects, 1)
-		assert.Equal(t, p.Oid, batchRequest.Objects[0].Oid)
-		assert.Equal(t, p.Size, batchRequest.Objects[0].Size)
-
-		return lfsTestRoundtripHandler(req)
-	})}
-	dummy := &DummyTransferAdapter{}
-
-	cases := []struct {
+func TestHTTPClientTransfers(t *testing.T) {
+	type clientCase struct {
 		endpoint      string
 		expectedError string
+	}
+	for _, operation := range []struct {
+		name  string
+		cases []clientCase
 	}{
 		{
-			endpoint:      "https://status-not-ok.io",
-			expectedError: io.ErrUnexpectedEOF.Error(),
+			name: "download",
+			cases: []clientCase{
+				{"https://stored-user:password@unavailable.io", "https://(masked)@unavailable.io/objects/batch"},
+				{"https://status-not-ok.io", `LFS server returned error, status: 400, body: ""`},
+				{"https://plaintext-error.io", `LFS server returned error, status: 404, body: "Not Found"`},
+				{"https://legacy-error-response.io", "LFS server error: Object not found"},
+				{"https://invalid-json-response.io", "/(invalid json|invalid character)/"},
+				{"https://valid-batch-request-download.io", ""},
+				{"https://response-no-objects.io", ""},
+				{"https://unknown-transfer-adapter.io", "TransferAdapter not found: "},
+				{"https://error-in-response-objects.io", "Object not found"},
+				{"https://null-object.io", "invalid object in batch response"},
+				{"https://unrequested-object.io", "unrequested object in batch response"},
+				{"https://mismatched-size.io", ""},
+				{"https://null-download-action.io", "missing action 'download'"},
+				{"https://empty-actions-map.io", "missing action 'download'"},
+				{"https://download-actions-map.io", ""},
+				{"https://upload-actions-map.io", "missing action 'download'"},
+				{"https://verify-actions-map.io", "missing action 'download'"},
+				{"https://unknown-actions-map.io", "missing action 'download'"},
+				{"https://legacy-batch-request-download.io", ""},
+				{"https://too-many-objects.io", "got 2 objects but only 1 were requested"},
+				{"https://oversized-response.io", "exceeds the size limit"},
+			},
 		},
 		{
-			endpoint:      "https://invalid-json-response.io",
-			expectedError: "/(invalid json|invalid character)/",
+			name: "upload",
+			cases: []clientCase{
+				{"https://status-not-ok.io", `LFS server returned error, status: 400, body: ""`},
+				{"https://plaintext-error.io", `LFS server returned error, status: 404, body: "Not Found"`},
+				{"https://invalid-json-response.io", "/(invalid json|invalid character)/"},
+				{"https://valid-batch-request-upload.io", ""},
+				{"https://response-no-objects.io", ""},
+				{"https://unknown-transfer-adapter.io", "TransferAdapter not found: "},
+				{"https://error-in-response-objects.io", "Object not found"},
+				{"https://empty-actions-map.io", ""},
+				{"https://download-actions-map.io", "missing action 'upload'"},
+				{"https://upload-actions-map.io", ""},
+				{"https://verify-actions-map.io", "missing action 'upload'"},
+				{"https://unknown-actions-map.io", "missing action 'upload'"},
+				{"https://null-verify-action.io", ""},
+			},
 		},
-		{
-			endpoint:      "https://valid-batch-request-download.io",
-			expectedError: "",
-		},
-		{
-			endpoint:      "https://response-no-objects.io",
-			expectedError: "",
-		},
-		{
-			endpoint:      "https://unknown-transfer-adapter.io",
-			expectedError: "TransferAdapter not found: ",
-		},
-		{
-			endpoint:      "https://error-in-response-objects.io",
-			expectedError: "Object not found",
-		},
-		{
-			endpoint:      "https://empty-actions-map.io",
-			expectedError: "missing action 'download'",
-		},
-		{
-			endpoint:      "https://download-actions-map.io",
-			expectedError: "",
-		},
-		{
-			endpoint:      "https://upload-actions-map.io",
-			expectedError: "missing action 'download'",
-		},
-		{
-			endpoint:      "https://verify-actions-map.io",
-			expectedError: "missing action 'download'",
-		},
-		{
-			endpoint:      "https://unknown-actions-map.io",
-			expectedError: "missing action 'download'",
-		},
-		{
-			endpoint:      "https://legacy-batch-request-download.io",
-			expectedError: "",
-		},
-	}
+	} {
+		t.Run(operation.name, func(t *testing.T) {
+			p := Pointer{Oid: "fb8f7d8435968c4f82a726a92395be4d16f2f63116caf36c8ad35c60831ab041", Size: 6}
 
-	defer test.MockVariableValue(&setting.LFSClient.BatchOperationConcurrency, 8)()
-	for _, c := range cases {
-		t.Run(c.endpoint, func(t *testing.T) {
-			client := &HTTPClient{
-				client:   hc,
-				endpoint: c.endpoint,
-				transfers: map[string]TransferAdapter{
-					"dummy": dummy,
-				},
-			}
-
-			err := client.Download(t.Context(), "refs/heads/main", []Pointer{p}, func(p Pointer, content io.ReadCloser, objectError error) error {
-				if objectError != nil {
-					return objectError
+			hc := &http.Client{Transport: RoundTripFunc(func(req *http.Request) *http.Response {
+				if req.URL.Host == "lfs.io" {
+					return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}
 				}
-				b, err := io.ReadAll(content)
+				assert.Equal(t, "POST", req.Method)
+				assert.Equal(t, MediaType, req.Header.Get("Content-type"))
+				assert.Equal(t, AcceptHeader, req.Header.Get("Accept"))
+
+				var batchRequest BatchRequest
+				err := json.NewDecoder(req.Body).Decode(&batchRequest)
 				assert.NoError(t, err)
-				assert.Equal(t, []byte("dummy"), b)
-				return nil
-			})
-			if c.expectedError != "" {
-				if strings.HasPrefix(c.expectedError, "/") && strings.HasSuffix(c.expectedError, "/") {
-					assert.Regexp(t, strings.Trim(c.expectedError, "/"), err.Error())
+
+				assert.Equal(t, operation.name, batchRequest.Operation)
+				if operation.name == "download" {
+					assert.Equal(t, &Reference{Name: "refs/heads/main"}, batchRequest.Ref)
 				} else {
-					assert.ErrorContains(t, err, c.expectedError)
+					assert.Nil(t, batchRequest.Ref)
 				}
-			} else {
-				assert.NoError(t, err)
-			}
-		})
-	}
-}
+				assert.Len(t, batchRequest.Objects, 1)
+				assert.Equal(t, p.Oid, batchRequest.Objects[0].Oid)
+				assert.Equal(t, p.Size, batchRequest.Objects[0].Size)
 
-func TestHTTPClientUpload(t *testing.T) {
-	p := Pointer{Oid: "fb8f7d8435968c4f82a726a92395be4d16f2f63116caf36c8ad35c60831ab041", Size: 6}
+				return lfsTestRoundtripHandler(req, p)
+			})}
+			dummy := &DummyTransferAdapter{}
 
-	hc := &http.Client{Transport: RoundTripFunc(func(req *http.Request) *http.Response {
-		assert.Equal(t, "POST", req.Method)
-		assert.Equal(t, MediaType, req.Header.Get("Content-type"))
-		assert.Equal(t, AcceptHeader, req.Header.Get("Accept"))
+			defer test.MockVariableValue(&setting.LFSClient.BatchOperationConcurrency, 8)()
+			for _, testCase := range operation.cases {
+				t.Run(testCase.endpoint, func(t *testing.T) {
+					client := &HTTPClient{
+						client:   hc,
+						endpoint: testCase.endpoint,
+						transfers: map[string]TransferAdapter{
+							"dummy": dummy,
+							"basic": &BasicTransferAdapter{hc},
+						},
+					}
 
-		var batchRequest BatchRequest
-		err := json.NewDecoder(req.Body).Decode(&batchRequest)
-		assert.NoError(t, err)
-
-		assert.Equal(t, "upload", batchRequest.Operation)
-		assert.Nil(t, batchRequest.Ref)
-		assert.Len(t, batchRequest.Objects, 1)
-		assert.Equal(t, p.Oid, batchRequest.Objects[0].Oid)
-		assert.Equal(t, p.Size, batchRequest.Objects[0].Size)
-
-		return lfsTestRoundtripHandler(req)
-	})}
-	dummy := &DummyTransferAdapter{}
-
-	cases := []struct {
-		endpoint      string
-		expectedError string
-	}{
-		{
-			endpoint:      "https://status-not-ok.io",
-			expectedError: io.ErrUnexpectedEOF.Error(),
-		},
-		{
-			endpoint:      "https://invalid-json-response.io",
-			expectedError: "/(invalid json|invalid character)/",
-		},
-		{
-			endpoint:      "https://valid-batch-request-upload.io",
-			expectedError: "",
-		},
-		{
-			endpoint:      "https://response-no-objects.io",
-			expectedError: "",
-		},
-		{
-			endpoint:      "https://unknown-transfer-adapter.io",
-			expectedError: "TransferAdapter not found: ",
-		},
-		{
-			endpoint:      "https://error-in-response-objects.io",
-			expectedError: "Object not found",
-		},
-		{
-			endpoint:      "https://empty-actions-map.io",
-			expectedError: "",
-		},
-		{
-			endpoint:      "https://download-actions-map.io",
-			expectedError: "missing action 'upload'",
-		},
-		{
-			endpoint:      "https://upload-actions-map.io",
-			expectedError: "",
-		},
-		{
-			endpoint:      "https://verify-actions-map.io",
-			expectedError: "missing action 'upload'",
-		},
-		{
-			endpoint:      "https://unknown-actions-map.io",
-			expectedError: "missing action 'upload'",
-		},
-	}
-
-	defer test.MockVariableValue(&setting.LFSClient.BatchOperationConcurrency, 8)()
-	for _, c := range cases {
-		t.Run(c.endpoint, func(t *testing.T) {
-			client := &HTTPClient{
-				client:   hc,
-				endpoint: c.endpoint,
-				transfers: map[string]TransferAdapter{
-					"dummy": dummy,
-				},
-			}
-
-			err := client.Upload(t.Context(), []Pointer{p}, func(p Pointer, objectError error) (io.ReadCloser, error) {
-				return io.NopCloser(new(bytes.Buffer)), objectError
-			})
-			if c.expectedError != "" {
-				if strings.HasPrefix(c.expectedError, "/") && strings.HasSuffix(c.expectedError, "/") {
-					assert.Regexp(t, strings.Trim(c.expectedError, "/"), err.Error())
-				} else {
-					assert.ErrorContains(t, err, c.expectedError)
-				}
-			} else {
-				assert.NoError(t, err)
+					var err error
+					if operation.name == "download" {
+						err = client.Download(t.Context(), "refs/heads/main", []Pointer{p}, func(downloaded Pointer, content io.ReadCloser, objectError error) error {
+							assert.Equal(t, p, downloaded) // not the size the server answered with
+							if objectError != nil {
+								return objectError
+							}
+							b, err := io.ReadAll(content)
+							assert.NoError(t, err)
+							assert.Equal(t, []byte("dummy"), b)
+							return nil
+						})
+					} else {
+						err = client.Upload(t.Context(), []Pointer{p}, func(p Pointer, objectError error) (io.ReadCloser, error) {
+							return io.NopCloser(new(bytes.Buffer)), objectError
+						})
+					}
+					if testCase.expectedError != "" {
+						if strings.HasPrefix(testCase.expectedError, "/") && strings.HasSuffix(testCase.expectedError, "/") {
+							assert.Regexp(t, strings.Trim(testCase.expectedError, "/"), err.Error())
+						} else {
+							assert.ErrorContains(t, err, testCase.expectedError)
+						}
+					} else {
+						assert.NoError(t, err)
+					}
+				})
 			}
 		})
 	}

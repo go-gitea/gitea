@@ -23,13 +23,18 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/base"
+	"gitea.dev/modules/cache"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	"gitea.dev/modules/web"
+	"gitea.dev/routers/web/auth"
 	"gitea.dev/services/auth/source/oauth2"
+	"gitea.dev/services/context"
 	"gitea.dev/services/oauth2_provider"
 	"gitea.dev/tests"
 
@@ -40,6 +45,120 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestOAuth2AvatarFromPicture(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	defer test.MockVariableValue(&setting.OAuth2Client.UpdateAvatar, true)()
+	// the SSRF-protected avatar client blocks loopback by default; allow the loopback mock server here
+	defer test.MockVariableValue(&setting.Security.AllowedHostList, "loopback,external")()
+
+	mockServer := createOAuth2MockProvider()
+	defer mockServer.Close()
+	addOAuth2Source(t, "test-oidc-avatar", oauth2.Source{
+		Provider:                      "openidConnect",
+		ClientID:                      "test-client-id",
+		OpenIDConnectAutoDiscoveryURL: mockServer.URL + "/.well-known/openid-configuration",
+	})
+	authSource, err := auth_model.GetActiveOAuth2SourceByAuthName(t.Context(), "test-oidc-avatar")
+	require.NoError(t, err)
+	oauth2Source, ok := authSource.Cfg.(*oauth2.Source)
+	require.True(t, ok)
+	providerName := oauth2Source.Provider
+
+	t.Run("AutoRegister", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.OAuth2Client.Username, "")()
+		defer test.MockVariableValue(&setting.OAuth2Client.EnableAutoRegistration, true)()
+		defer test.MockVariableValue(&gothic.CompleteUserAuth, func(res http.ResponseWriter, req *http.Request) (goth.User, error) {
+			return goth.User{
+				Provider:  providerName,
+				UserID:    "oidc-user-ua-pic",
+				Email:     "oidc-user-ua-pic@example.com",
+				Name:      "OIDC UA Pic",
+				AvatarURL: mockServer.URL + "/avatar.png",
+			}, nil
+		})()
+
+		req := NewRequest(t, "GET", "/user/oauth2/test-oidc-avatar/callback?code=XYZ&state=XYZ")
+		emptyTestSession(t).MakeRequest(t, req, http.StatusSeeOther)
+
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{LoginName: "oidc-user-ua-pic"})
+		assert.True(t, user.UseCustomAvatar, "avatar must sync (requires Gitea UA)")
+		assert.NotEmpty(t, user.Avatar)
+	})
+
+	t.Run("LinkAccountRegister", func(t *testing.T) {
+		const newUserName = "oidc-link-register"
+		defer web.RouteMockReset()
+		web.RouteMock(web.MockAfterMiddlewares, func(ctx *context.Context) {
+			require.NoError(t, auth.Oauth2SetLinkAccountData(ctx, auth.LinkAccountData{
+				AuthSourceID: authSource.ID,
+				GothUser: goth.User{
+					Provider:  providerName,
+					UserID:    "oidc-link-register-sub",
+					Email:     "oidc-link-register-a@example.com",
+					Name:      "OIDC Link Register",
+					AvatarURL: mockServer.URL + "/avatar.png",
+				},
+			}))
+		})
+
+		req := NewRequestWithValues(t, "POST", "/user/link_account_signup", map[string]string{
+			"user_name": newUserName,
+			"email":     "oidc-link-register-b@example.com",
+			"password":  "AVeryStrongPassword!1",
+			"retype":    "AVeryStrongPassword!1",
+		})
+		emptyTestSession(t).MakeRequest(t, req, http.StatusSeeOther)
+
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: newUserName})
+		require.Equal(t, auth_model.OAuth2, user.LoginType)
+		assert.True(t, user.UseCustomAvatar, "register-link flow must sync avatar from `picture` claim")
+		assert.NotEmpty(t, user.Avatar)
+	})
+}
+
+func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingAuto)()
+	defer test.MockVariableValue(&setting.Service.RequireExternalRegistrationPassword, false)()
+
+	addOAuth2Source(t, "test-link-signup", oauth2.Source{})
+	authSource, err := auth_model.GetActiveOAuth2SourceByAuthName(t.Context(), "test-link-signup")
+	require.NoError(t, err)
+
+	signUp := func(t *testing.T, gothUser goth.User, userName, email string, expectedStatus int) (*TestSession, *httptest.ResponseRecorder) {
+		defer web.RouteMockReset()
+		web.RouteMock(web.MockAfterMiddlewares, func(ctx *context.Context) {
+			require.NoError(t, auth.Oauth2SetLinkAccountData(ctx, auth.LinkAccountData{AuthSourceID: authSource.ID, GothUser: gothUser}))
+		})
+		session := emptyTestSession(t)
+		req := NewRequestWithValues(t, "POST", "/user/link_account_signup", map[string]string{
+			"user_name": userName,
+			"email":     email,
+		})
+		return session, session.MakeRequest(t, req, expectedStatus)
+	}
+
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	for _, form := range []struct{ name, userName, email, errMsg string }{
+		{"FormNamesOtherUser", user2.Name, "new-user@example.com", "The username is already taken."},
+		{"FormUsesOtherUsersEmail", "new-user", user2.Email, "The email address is already used."},
+	} {
+		t.Run(form.name, func(t *testing.T) {
+			gothUser := goth.User{UserID: form.name, Email: "external@example.com"}
+			_, resp := signUp(t, gothUser, form.userName, form.email, http.StatusOK)
+			assert.Contains(t, resp.Body.String(), form.errMsg)
+			unittest.AssertNotExistsBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID}, unittest.OrderBy("external_id"))
+		})
+	}
+
+	t.Run("ExternalIdentityMatchesUser", func(t *testing.T) {
+		gothUser := goth.User{UserID: "user2-sub", Email: user2.Email}
+		session, _ := signUp(t, gothUser, user2.Name, user2.Email, http.StatusSeeOther)
+		unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: user2.ID}, unittest.OrderBy("external_id"))
+		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+	})
+}
 
 func testOAuth2PrepareTestCode(t *testing.T) {
 	require.NoError(t, db.TruncateBeans(t.Context(), &auth_model.OAuth2AuthorizationCode{}))
@@ -104,6 +223,42 @@ func issueOAuthAuthorizationCode(t *testing.T, user *user_model.User, app *api.O
 func TestOAuth2(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
+	// TestOAuthUserInfoTokenScope verifies the OIDC userinfo endpoint enforces the
+	// read:user token scope, so a restrictively-scoped token cannot read identity claims.
+	t.Run("UserInfoTokenScope", func(t *testing.T) {
+		// a token without the user scope must be rejected
+		miscToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadMisc)
+		req := NewRequest(t, "GET", "/login/oauth/userinfo")
+		req.SetHeader("Authorization", "Bearer "+miscToken)
+		MakeRequest(t, req, http.StatusForbidden)
+
+		// a token with read:user is allowed and returns the identity claims
+		userToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadUser)
+		req = NewRequest(t, "GET", "/login/oauth/userinfo")
+		req.SetHeader("Authorization", "Bearer "+userToken)
+		resp := MakeRequest(t, req, http.StatusOK)
+		assert.Contains(t, resp.Body.String(), "user2@example.com")
+
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		for _, tc := range []struct {
+			scope, wantScope string
+			status           int
+		}{
+			{"invalid:scope", "no-token-scope", http.StatusForbidden},
+			{"openid invalid:scope", "openid no-token-scope", http.StatusForbidden},
+			{"no-token-scope", "no-token-scope", http.StatusForbidden},
+			{"openid read:user invalid:scope", "openid read:user", http.StatusOK},
+		} {
+			t.Run(tc.scope, func(t *testing.T) {
+				response := issueOAuthAccessTokenResponseForScope(t, user, tc.scope)
+				assert.Equal(t, tc.wantScope, response.Scope)
+				req := NewRequest(t, "GET", "/login/oauth/userinfo")
+				req.SetHeader("Authorization", "Bearer "+response.AccessToken)
+				MakeRequest(t, req, tc.status)
+			})
+		}
+	})
+
 	t.Run("Provider", func(t *testing.T) {
 		t.Run("AuthorizeNoClientID", testAuthorizeNoClientID)
 		t.Run("AuthorizeUnregisteredRedirect", testAuthorizeUnregisteredRedirect)
@@ -132,6 +287,7 @@ func TestOAuth2(t *testing.T) {
 		t.Run("OAuthGrantScopesClaimPublicOnlyGroups", testOAuthGrantScopesClaimPublicOnlyGroups)
 		t.Run("OAuthGrantScopesClaimAllGroups", testOAuthGrantScopesClaimAllGroups)
 		t.Run("OAuth2WellKnown", testOAuth2WellKnown)
+		t.Run("DeviceAuthorization", testDeviceAuthorization)
 	})
 	t.Run("Client", func(t *testing.T) {
 		t.Run("OAuthSourceSpecialChars", testOAuthSourceSpecialChars)
@@ -451,7 +607,149 @@ func testAccessTokenExchangeWithInvalidCredentials(t *testing.T) {
 	parsedError = new(oauth2_provider.AccessTokenError)
 	assert.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedError))
 	assert.Equal(t, "unsupported_grant_type", string(parsedError.ErrorCode))
-	assert.Equal(t, "Only refresh_token or authorization_code grant type is supported", parsedError.ErrorDescription)
+	assert.Equal(t, "unsupported grant type", parsedError.ErrorDescription)
+}
+
+func testDeviceAuthorization(t *testing.T) {
+	const publicClientID = "ce5a1322-42a7-11ed-b878-0242ac120002"
+	session := loginUser(t, "user1")
+
+	authorize := func(t *testing.T, clientID, scope string) *RequestWrapper {
+		t.Helper()
+		return NewRequestWithValues(t, "POST", "/login/oauth/device_authorization", map[string]string{"client_id": clientID, "scope": scope})
+	}
+	start := func(t *testing.T, clientID, scope string) oauth2_provider.DeviceAuthorizationResponse {
+		t.Helper()
+		return DecodeJSON(t, MakeRequest(t, authorize(t, clientID, scope), http.StatusOK), oauth2_provider.DeviceAuthorizationResponse{})
+	}
+	poll := func(t *testing.T, clientID, deviceCode string) *RequestWrapper {
+		t.Helper()
+		return NewRequestWithValues(t, "POST", "/login/oauth/access_token", map[string]string{
+			"grant_type":  "urn:ietf:params:oauth:grant-type:device_code",
+			"client_id":   clientID,
+			"device_code": deviceCode,
+		})
+	}
+	oauthError := func(t *testing.T, req *RequestWrapper) oauth2_provider.AccessTokenError {
+		t.Helper()
+		return DecodeJSON(t, MakeRequest(t, req, http.StatusBadRequest), oauth2_provider.AccessTokenError{})
+	}
+	confirm := func(t *testing.T, userCode, granted string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		return session.MakeRequest(t, NewRequestWithValues(t, "POST", "/login/oauth/device/confirm", map[string]string{"user_code": userCode, "granted": granted}), status)
+	}
+
+	assertOAuthError := func(t *testing.T, req *RequestWrapper, code oauth2_provider.AccessTokenErrorCode, description string) {
+		t.Helper()
+		assert.Equal(t, oauth2_provider.AccessTokenError{ErrorCode: code, ErrorDescription: description}, oauthError(t, req))
+	}
+
+	t.Run("Flow", func(t *testing.T) {
+		const lifetime int64 = 120
+		const scope = "openid profile"
+		defer test.MockVariableValue(&setting.OAuth2.DeviceFlowExpirationTime, lifetime)()
+		req := NewRequestWithJSON(t, "POST", "/api/v1/user/applications/oauth2", &api.CreateOAuth2ApplicationOptions{
+			Name:                       "device-consent",
+			RedirectURIs:               []string{"http://127.0.0.1"},
+			SkipSecondaryAuthorization: true,
+			EnableDeviceFlow:           true,
+		}).AddBasicAuth("user1")
+		app := DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), api.OAuth2Application{})
+		require.True(t, app.SkipSecondaryAuthorization)
+		require.NoError(t, db.Insert(t.Context(), &auth_model.OAuth2Grant{ApplicationID: app.ID, UserID: 1, Scope: scope}))
+
+		device := start(t, app.ClientID, scope)
+		require.NotEmpty(t, device.DeviceCode)
+		assert.Equal(t, lifetime, device.ExpiresIn)
+		assert.EqualValues(t, 5, device.Interval)
+		assert.Equal(t, setting.AppURL+"login/oauth/device", device.VerificationURI)
+		assert.Equal(t, device.VerificationURI+"?user_code="+device.UserCode, device.VerificationURIComplete)
+
+		invalidGrant := oauth2_provider.AccessTokenError{ErrorCode: "invalid_grant", ErrorDescription: "device code is invalid"}
+		assert.Equal(t, invalidGrant, oauthError(t, poll(t, publicClientID, device.DeviceCode)))
+		assert.EqualValues(t, "authorization_pending", oauthError(t, poll(t, app.ClientID, device.DeviceCode)).ErrorCode)
+		assert.EqualValues(t, "slow_down", oauthError(t, poll(t, app.ClientID, device.DeviceCode)).ErrorCode)
+
+		resp := session.MakeRequest(t, NewRequest(t, "GET", device.VerificationURIComplete), http.StatusOK)
+		assert.Equal(t, device.UserCode, NewHTMLParser(t, resp.Body).GetInputValueByName("user_code"))
+		req = NewRequestWithValues(t, "POST", "/login/oauth/device", map[string]string{"user_code": device.UserCode})
+		resp = session.MakeRequest(t, req, http.StatusOK)
+		AssertHTMLElement(t, NewHTMLParser(t, resp.Body), "#authorize-device-app", true)
+		resp = confirm(t, device.UserCode, "invalid", http.StatusBadRequest)
+		assert.Equal(t, "Granted is invalid: Value could not be parsed as boolean", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+		confirm(t, device.UserCode, "true", http.StatusOK)
+
+		token := DecodeJSON(t, MakeRequest(t, poll(t, app.ClientID, device.DeviceCode), http.StatusOK), oauth2_provider.AccessTokenResponse{})
+		assert.NotEmpty(t, token.AccessToken)
+		assert.NotEmpty(t, token.RefreshToken)
+		assert.Equal(t, scope, token.Scope)
+		assert.Equal(t, invalidGrant, oauthError(t, poll(t, app.ClientID, device.DeviceCode)))
+
+		grant := unittest.AssertExistsAndLoadBean(t, &auth_model.OAuth2Grant{DeviceCodeHash: base.EncodeSha256(device.DeviceCode), ApplicationID: app.ID, UserID: 1})
+		resp = session.MakeRequest(t, NewRequest(t, "GET", "/user/settings/applications"), http.StatusOK)
+		revokeURL := fmt.Sprintf("/user/settings/applications/oauth2/%d/revoke/%d", app.ID, grant.ID)
+		AssertHTMLElement(t, NewHTMLParser(t, resp.Body), fmt.Sprintf(".item:has(.oauth2-device-grant) button[data-url=%q]", revokeURL), 1)
+		session.MakeRequest(t, NewRequest(t, "POST", revokeURL), http.StatusOK)
+		unittest.AssertNotExistsBean(t, &auth_model.OAuth2Grant{ID: grant.ID})
+	})
+
+	t.Run("Denied", func(t *testing.T) {
+		device := start(t, publicClientID, "")
+		confirm(t, device.UserCode, "false", http.StatusOK)
+		resp := confirm(t, device.UserCode, "true", http.StatusBadRequest)
+		assert.Equal(t, "This device code has already been approved or denied.", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+		assertOAuthError(t, poll(t, publicClientID, device.DeviceCode), "access_denied", "device authorization denied")
+	})
+
+	t.Run("Expired", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.OAuth2.DeviceFlowExpirationTime, 0)()
+		assertOAuthError(t, poll(t, publicClientID, start(t, publicClientID, "").DeviceCode), "expired_token", "device code expired")
+	})
+
+	t.Run("ClientRestrictions", func(t *testing.T) {
+		assert.EqualValues(t, "invalid_request", oauthError(t, authorize(t, "", "")).ErrorCode)
+		assertOAuthError(t, authorize(t, "da7da3ba-9a13-4167-856f-3899de0b0138", ""), "unauthorized_client", "device authorization is only supported for public clients")
+
+		opts := api.CreateOAuth2ApplicationOptions{Name: "device-opt-in", RedirectURIs: []string{"http://127.0.0.1"}}
+		req := NewRequestWithJSON(t, "POST", "/api/v1/user/applications/oauth2", &opts).AddBasicAuth("user1")
+		app := DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), api.OAuth2Application{})
+		assert.False(t, app.EnableDeviceFlow)
+		assertOAuthError(t, authorize(t, app.ClientID, ""), "unauthorized_client", "device authorization is not enabled for this client")
+
+		opts.EnableDeviceFlow = true
+		req = NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/user/applications/oauth2/%d", app.ID), &opts).AddBasicAuth("user1")
+		assert.True(t, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), api.OAuth2Application{}).EnableDeviceFlow)
+		device := start(t, app.ClientID, "")
+		confirm(t, device.UserCode, "true", http.StatusOK)
+
+		t.Run("InstanceDisabled", func(t *testing.T) {
+			defer test.MockVariableValue(&setting.OAuth2.EnableDeviceFlow, false)()
+			MakeRequest(t, authorize(t, app.ClientID, ""), http.StatusForbidden)
+			assert.EqualValues(t, "unsupported_grant_type", oauthError(t, poll(t, app.ClientID, device.DeviceCode)).ErrorCode)
+			session.MakeRequest(t, NewRequest(t, "GET", "/login/oauth/device"), http.StatusForbidden)
+			discovery := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/.well-known/openid-configuration"), http.StatusOK), map[string]any{})
+			assert.NotContains(t, discovery, "device_authorization_endpoint")
+			assert.ElementsMatch(t, []string{"authorization_code", "refresh_token"}, discovery["grant_types_supported"])
+		})
+
+		resp := MakeRequest(t, poll(t, app.ClientID, device.DeviceCode), http.StatusOK)
+		assert.NotEmpty(t, DecodeJSON(t, resp, oauth2_provider.AccessTokenResponse{}).AccessToken)
+	})
+
+	t.Run("UserCodeRateLimit", func(t *testing.T) {
+		const failuresKey = "oauth2_device_user_code_failures:1"
+		require.NoError(t, cache.GetCache().Put(failuresKey, "8", 0))
+		defer func() { assert.NoError(t, cache.GetCache().Delete(failuresKey)) }()
+		device := start(t, publicClientID, "")
+		for _, path := range []string{"/login/oauth/device", "/login/oauth/device/confirm"} {
+			req := NewRequestWithValues(t, "POST", path, map[string]string{"user_code": "INVALID"})
+			resp := session.MakeRequest(t, req, http.StatusBadRequest)
+			assert.Equal(t, "The device code is invalid or has expired.", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+		}
+		req := NewRequestWithValues(t, "POST", "/login/oauth/device", map[string]string{"user_code": device.UserCode})
+		resp := session.MakeRequest(t, req, http.StatusBadRequest)
+		assert.Equal(t, "Too many invalid device codes were entered. Please wait a few minutes and try again.", test.ParseJSONError(resp.Body.Bytes()).ErrorMessage)
+	})
 }
 
 func testAccessTokenExchangeWithBasicAuth(t *testing.T) {
@@ -611,7 +909,8 @@ func testRefreshTokenInvalidation(t *testing.T) {
 	// test with invalidation
 	setting.OAuth2.InvalidateRefreshTokens = true
 	req.Body = io.NopCloser(bytes.NewReader(bs))
-	MakeRequest(t, req, http.StatusOK)
+	active := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &response{})
+	assert.NotEmpty(t, active.RefreshToken)
 
 	// repeat request should fail
 	req.Body = io.NopCloser(bytes.NewReader(bs))
@@ -620,6 +919,10 @@ func testRefreshTokenInvalidation(t *testing.T) {
 	assert.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedError))
 	assert.Equal(t, "unauthorized_client", string(parsedError.ErrorCode))
 	assert.Equal(t, "token was already used", parsedError.ErrorDescription)
+
+	req = NewRequestWithValues(t, "POST", "/login/oauth/introspect", map[string]string{"token": active.RefreshToken}).
+		AddBasicAuth("da7da3ba-9a13-4167-856f-3899de0b0138", "4MK8Na6R55smdCY0WuCCumZ6hjRPnGY5saWVRHHjJiA=")
+	assert.JSONEq(t, `{"active":false}`, MakeRequest(t, req, http.StatusOK).Body.String())
 }
 
 func testRefreshTokenCrossClientUsage(t *testing.T) {
@@ -726,6 +1029,16 @@ func testOAuthIntrospection(t *testing.T) {
 	req.Header.Add("Authorization", "Basic ZGE3ZGEzYmEtOWExMy00MTY3LTg1NmYtMzg5OWRlMGIwMTM4OjRNSzhOYTZSNTVzbWRDWTBXdUNDdW1aNmhqUlBuR1k1c2FXVlJISGpK")
 	resp = MakeRequest(t, req, http.StatusUnauthorized)
 	assert.Contains(t, resp.Body.String(), "no valid authorization")
+
+	require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 1, ProhibitLogin: true}, "prohibit_login"))
+	defer func() {
+		require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 1}, "prohibit_login"))
+	}()
+	for _, token := range []string{parsed.AccessToken, parsed.RefreshToken} {
+		req = NewRequestWithValues(t, "POST", "/login/oauth/introspect", map[string]string{"token": token}).
+			AddBasicAuth("da7da3ba-9a13-4167-856f-3899de0b0138", "4MK8Na6R55smdCY0WuCCumZ6hjRPnGY5saWVRHHjJiA=")
+		assert.JSONEq(t, `{"active":false}`, MakeRequest(t, req, http.StatusOK).Body.String())
+	}
 }
 
 func testOAuthIntrospectionCrossClientIsolation(t *testing.T) {
@@ -1234,6 +1547,7 @@ func testOAuthGrantScopesClaimAllGroups(t *testing.T) {
 func testOAuth2WellKnown(t *testing.T) {
 	defer test.MockVariableValue(&setting.AppURL, "https://try.gitea.io/")()
 	urlOpenidConfiguration := "/.well-known/openid-configuration"
+	urlWebfinger := "/.well-known/webfinger?resource=acct:user1@example.com"
 
 	t.Run("WellKnown", func(t *testing.T) {
 		req := NewRequest(t, "GET", urlOpenidConfiguration)
@@ -1242,10 +1556,12 @@ func testOAuth2WellKnown(t *testing.T) {
 		assert.Equal(t, "https://try.gitea.io", respMap["issuer"])
 		assert.Equal(t, "https://try.gitea.io/login/oauth/authorize", respMap["authorization_endpoint"])
 		assert.Equal(t, "https://try.gitea.io/login/oauth/access_token", respMap["token_endpoint"])
+		assert.Equal(t, "https://try.gitea.io/login/oauth/device_authorization", respMap["device_authorization_endpoint"])
 		assert.Equal(t, "https://try.gitea.io/login/oauth/keys", respMap["jwks_uri"])
 		assert.Equal(t, "https://try.gitea.io/login/oauth/userinfo", respMap["userinfo_endpoint"])
 		assert.Equal(t, "https://try.gitea.io/login/oauth/introspect", respMap["introspection_endpoint"])
 		assert.Equal(t, []any{"RS256"}, respMap["id_token_signing_alg_values_supported"])
+		assert.Contains(t, respMap["grant_types_supported"], "urn:ietf:params:oauth:grant-type:device_code")
 	})
 
 	t.Run("WellKnownWithIssuer", func(t *testing.T) {
@@ -1257,8 +1573,19 @@ func testOAuth2WellKnown(t *testing.T) {
 		assert.Equal(t, "https://try.gitea.io/login/oauth/authorize", respMap["authorization_endpoint"])
 	})
 
+	t.Run("Webfinger", func(t *testing.T) {
+		resp := MakeRequest(t, NewRequest(t, "GET", urlWebfinger), http.StatusOK)
+		// only the issuer of openid-configuration, nothing about the user
+		assert.Equal(t, map[string]any{
+			"subject": "acct:user1@example.com",
+			"links":   []any{map[string]any{"rel": "http://openid.net/specs/connect/1.0/issuer", "href": "https://try.gitea.io"}},
+		}, DecodeJSON(t, resp, map[string]any{}))
+		MakeRequest(t, NewRequest(t, "GET", "/.well-known/webfinger"), http.StatusBadRequest)
+	})
+
 	defer test.MockVariableValue(&setting.OAuth2.Enabled, false)()
 	MakeRequest(t, NewRequest(t, "GET", urlOpenidConfiguration), http.StatusNotFound)
+	MakeRequest(t, NewRequest(t, "GET", urlWebfinger), http.StatusNotFound)
 }
 
 func addOAuth2Source(t *testing.T, authName string, cfg oauth2.Source) {
@@ -1420,42 +1747,4 @@ func testOAuthSourceSpecialChars(t *testing.T) {
 	testOAuth2(t, "/user/oauth2/test+plus", http.StatusTemporaryRedirect)
 	testOAuth2(t, "/user/oauth2/test%2Bplus", http.StatusTemporaryRedirect)
 	testOAuth2(t, "/user/oauth2/test%20plus", http.StatusNotFound)
-}
-
-// TestOAuthUserInfoTokenScope verifies the OIDC userinfo endpoint enforces the
-// read:user token scope, so a restrictively-scoped token cannot read identity claims.
-func TestOAuthUserInfoTokenScope(t *testing.T) {
-	defer tests.PrepareTestEnv(t)()
-
-	// a token without the user scope must be rejected
-	miscToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadMisc)
-	req := NewRequest(t, "GET", "/login/oauth/userinfo")
-	req.SetHeader("Authorization", "Bearer "+miscToken)
-	MakeRequest(t, req, http.StatusForbidden)
-
-	// a token with read:user is allowed and returns the identity claims
-	userToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadUser)
-	req = NewRequest(t, "GET", "/login/oauth/userinfo")
-	req.SetHeader("Authorization", "Bearer "+userToken)
-	resp := MakeRequest(t, req, http.StatusOK)
-	assert.Contains(t, resp.Body.String(), "user2@example.com")
-
-	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	for _, tc := range []struct {
-		scope, wantScope string
-		status           int
-	}{
-		{"invalid:scope", "no-token-scope", http.StatusForbidden},
-		{"openid invalid:scope", "openid no-token-scope", http.StatusForbidden},
-		{"no-token-scope", "no-token-scope", http.StatusForbidden},
-		{"openid read:user invalid:scope", "openid read:user", http.StatusOK},
-	} {
-		t.Run(tc.scope, func(t *testing.T) {
-			response := issueOAuthAccessTokenResponseForScope(t, user, tc.scope)
-			assert.Equal(t, tc.wantScope, response.Scope)
-			req := NewRequest(t, "GET", "/login/oauth/userinfo")
-			req.SetHeader("Authorization", "Bearer "+response.AccessToken)
-			MakeRequest(t, req, tc.status)
-		})
-	}
 }
