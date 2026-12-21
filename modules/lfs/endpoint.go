@@ -5,14 +5,11 @@ package lfs
 
 import (
 	"net/url"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 
 	giturl "gitea.dev/modules/git/url"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/util"
 )
 
 // DetermineEndpoint determines an endpoint from the clone url or uses the specified LFS url.
@@ -23,14 +20,6 @@ func DetermineEndpoint(cloneurl, lfsurl string) *url.URL {
 	return endpointFromCloneURL(cloneurl)
 }
 
-func IsLocalEndpoint(rawurl string) bool {
-	if strings.HasPrefix(rawurl, "/") || filepath.IsAbs(rawurl) {
-		return true
-	}
-	gitURL, err := giturl.ParseGitURL(rawurl)
-	return err == nil && gitURL.Scheme == "file"
-}
-
 func endpointFromCloneURL(rawurl string) *url.URL {
 	ep := endpointFromURL(rawurl)
 	if ep == nil {
@@ -38,10 +27,6 @@ func endpointFromCloneURL(rawurl string) *url.URL {
 	}
 
 	ep.Path = strings.TrimSuffix(ep.Path, "/")
-
-	if ep.Scheme == "file" {
-		return ep
-	}
 
 	if path.Ext(ep.Path) == ".git" {
 		ep.Path += "/info/lfs"
@@ -55,10 +40,6 @@ func endpointFromCloneURL(rawurl string) *url.URL {
 func endpointFromURL(rawurl string) *url.URL {
 	if rawurl == "" {
 		return nil
-	}
-
-	if strings.HasPrefix(rawurl, "/") || filepath.IsAbs(rawurl) {
-		return endpointFromLocalPath(rawurl)
 	}
 
 	gitURL, err := giturl.ParseGitURL(rawurl)
@@ -80,34 +61,8 @@ func endpointFromURL(rawurl string) *url.URL {
 		u.Path = "/" + strings.TrimPrefix(u.Path, "/")
 		u.User = nil
 		return u
-	case "file":
-		if !strings.HasPrefix(u.Path, "/") && !filepath.IsAbs(u.Path) {
-			return nil // a relative path would resolve against the server's working directory
-		}
-		return u
 	default:
 		log.Error("lfs.endpointFromUrl: unknown url")
 		return nil
 	}
-}
-
-// endpointFromLocalPath also resolves paths that do not exist: failing for them would tell users without the local import permission which paths exist
-func endpointFromLocalPath(path string) *url.URL {
-	if abs, err := filepath.Abs(path); err == nil {
-		path = abs
-	}
-
-	var gitpath string
-	if filepath.Base(path) == ".git" {
-		gitpath = path
-		path = filepath.Dir(path)
-	} else {
-		gitpath = filepath.Join(path, ".git")
-	}
-
-	if _, err := os.Stat(gitpath); err == nil {
-		path = gitpath
-	}
-
-	return util.FilePathToURL(path)
 }
