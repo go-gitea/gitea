@@ -41,7 +41,7 @@ import (
 // Still not implemented yet (can be done in the future):
 // - full API support
 // - full directory management (e.g.: rename, move, delete)
-// - better UI for directory listing and navigation
+// - better UI for directory listing and navigation (including page&dir name conflict handling)
 
 type EntryMeta struct {
 	IsDir   bool

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	audit_model "gitea.dev/models/audit"
@@ -59,7 +60,7 @@ type wikiTempRepo struct {
 }
 
 func (tmp *wikiTempRepo) Close() error {
-	for _, f := range tmp.cleanup {
+	for _, f := range slices.Backward(tmp.cleanup) {
 		f()
 	}
 	return nil
