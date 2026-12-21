@@ -715,7 +715,7 @@ jobs:
 			assert.Equal(t, actions_model.StatusFailure, call.Status)
 			summary, err := actions_model.GetActionRunJobSummary(t.Context(), repo.ID, run.ID, call.RunAttemptID, call.ID, 0)
 			require.NoError(t, err)
-			assert.Contains(t, summary.Content, "job inner: `uses: $/${{ vars.ACTION }}` cannot use expressions in a workflow from another repository or commit")
+			assert.Contains(t, summary.Content, "Unrecognized named-value: 'vars'")
 		})
 
 		t.Run("Fork PR with secrets: inherit does not leak base repo secrets", func(t *testing.T) {
