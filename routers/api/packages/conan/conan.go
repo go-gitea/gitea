@@ -346,7 +346,7 @@ func uploadFile(ctx *context.Context, fileFilter container.Set[string], fileKey 
 
 	upload, needToClose, err := ctx.UploadStream()
 	if err != nil {
-		apiError(ctx, helper.PackageErrorStatus(err), err)
+		apiError(ctx, http.StatusBadRequest, err)
 		return
 	}
 	if needToClose {
@@ -529,7 +529,7 @@ func DeletePackageV1(ctx *context.Context) {
 
 	var ids *PackageReferences
 	if err := jsonlimit.DecodeFromRequest(ctx.Resp, ctx.Req, 10*1024*1024, &ids); err != nil {
-		apiError(ctx, helper.PackageErrorStatus(err), err)
+		apiError(ctx, http.StatusBadRequest, err)
 		return
 	}
 	if ids == nil {
