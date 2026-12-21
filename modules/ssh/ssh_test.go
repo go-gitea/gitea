@@ -36,6 +36,10 @@ func TestGenKeyPair(t *testing.T) {
 			keyType:      generate.SSHKeyECDSA,
 			expectedType: &ecdsa.PrivateKey{},
 		},
+		{
+			keyType:      generate.SSHKeyMLDSA44Ed25519,
+			expectedType: &gossh.CompositePrivateKey{},
+		},
 	}
 	tmpDir := t.TempDir()
 	for _, tc := range testCases {
@@ -61,7 +65,7 @@ func TestGenKeyPair(t *testing.T) {
 func TestInitKeys(t *testing.T) {
 	tempDir := filepath.Join(t.TempDir(), "ssh")
 
-	keyTypes := []string{"rsa", "ecdsa", "ed25519"}
+	keyTypes := []string{"rsa", "ecdsa", "ed25519", "mldsa44-ed25519"}
 	for _, keyType := range keyTypes {
 		privKeyPath := filepath.Join(tempDir, "gitea."+keyType)
 		pubKeyPath := filepath.Join(tempDir, "gitea."+keyType+".pub")
@@ -109,12 +113,6 @@ func TestInitKeys(t *testing.T) {
 		require.NoError(t, err)
 
 		switch keyType {
-		case "rsa":
-			// No modification to RSA key
-			dataPub, err := os.ReadFile(pubKeyPath)
-			require.NoError(t, err)
-			assert.Equal(t, content[privKeyPath], dataPriv)
-			assert.Equal(t, content[pubKeyPath], dataPub)
 		case "ecdsa":
 			// ECDSA public key should be missing, private unchanged
 			assert.Equal(t, content[privKeyPath], dataPriv)
@@ -125,6 +123,15 @@ func TestInitKeys(t *testing.T) {
 			require.NoError(t, err)
 			assert.NotEqual(t, content[privKeyPath], dataPriv)
 			assert.NotEqual(t, content[pubKeyPath], dataPub)
+		default:
+			dataPub, err := os.ReadFile(pubKeyPath)
+			require.NoError(t, err)
+			assert.Equal(t, content[privKeyPath], dataPriv)
+			assert.Equal(t, content[pubKeyPath], dataPub)
 		}
 	}
+
+	require.NoError(t, createHostKeys([]string{filepath.Join(tempDir, "rsa"), filepath.Join(tempDir, "gitea.dsa")}))
+	assert.NoFileExists(t, filepath.Join(tempDir, "rsa"))
+	assert.NoFileExists(t, filepath.Join(tempDir, "gitea.dsa"))
 }

@@ -311,7 +311,7 @@ func GetIssueBlocks(ctx *context.APIContext) {
 	repoPerms := make(map[int64]access_model.Permission)
 	repoPerms[ctx.Repo.Repository.ID] = ctx.Repo.Permission
 
-	for _, depMeta := range util.PaginateSlice(deps, opts.Page, opts.PageSize) {
+	for _, depMeta := range deps {
 		// Get the permissions for this repository
 		// If the repo ID exists in the map, return the exist permissions
 		// else get the permission and add it to the map
@@ -337,7 +337,9 @@ func GetIssueBlocks(ctx *context.APIContext) {
 		issues = append(issues, &depMeta.Issue)
 	}
 
-	ctx.JSON(http.StatusOK, convert.ToAPIIssueList(ctx, ctx.Doer, issues))
+	ctx.SetLinkHeader(int64(len(issues)), opts.PageSize)
+	ctx.SetTotalCountHeader(int64(len(issues)))
+	ctx.JSON(http.StatusOK, convert.ToAPIIssueList(ctx, ctx.Doer, util.PaginateSlice(issues, opts.Page, opts.PageSize)))
 }
 
 // CreateIssueBlocking block the issue given in the body by the issue in path
