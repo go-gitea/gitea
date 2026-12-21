@@ -431,7 +431,7 @@ var reservedRanges = func() (ranges []netip.Prefix) {
 var restrictedRanges = func() (ranges []netip.Prefix) {
 	for _, cidr := range []string{
 		"100.64.0.0/10", // CGNAT
-		"192.0.0.0/24",  // IETF protocol assignments, incl. Oracle Cloud metadata
+		"192.0.0.0/24",  // IETF protocol assignments
 		"fec0::/10",     // site-local
 	} {
 		ranges = append(ranges, netip.MustParsePrefix(cidr))
