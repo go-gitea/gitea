@@ -28970,7 +28970,7 @@
           "x-go-name": "State"
         },
         "target_url": {
-          "description": "TargetURL is the URL to link to for more details",
+          "description": "TargetURL is the http(s) or relative URL to link to for more details",
           "type": "string",
           "x-go-name": "TargetURL"
         }
