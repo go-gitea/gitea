@@ -805,6 +805,16 @@
         },
         "description": "LicensesList"
       },
+      "ManagedSSHKey": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ManagedSSHKey"
+            }
+          }
+        },
+        "description": ""
+      },
       "MarkdownRender": {
         "content": {
           "application/json": {
@@ -4074,7 +4084,6 @@
           "scopes": {
             "example": [
               "all",
-              "read:activitypub",
               "write:commitstatus",
               "read:issue",
               "write:misc",
@@ -5242,7 +5251,7 @@
             "description": "State represents the status state to set (pending, running, success, error, failure, warning, skipped)"
           },
           "target_url": {
-            "description": "TargetURL is the URL to link to for more details",
+            "description": "TargetURL is the http(s) or relative URL to link to for more details",
             "format": "uri",
             "type": "string",
             "x-go-name": "TargetURL"
@@ -6545,6 +6554,11 @@
             "type": "boolean",
             "x-go-name": "IgnoreWhitespaceConflicts"
           },
+          "immutable_releases": {
+            "description": "Whether newly published releases are immutable, existing ones lock when next saved as published",
+            "type": "boolean",
+            "x-go-name": "ImmutableReleases"
+          },
           "internal_tracker": {
             "$ref": "#/components/schemas/InternalTracker"
           },
@@ -6740,11 +6754,6 @@
             "description": "Whether the user can use Git hooks",
             "type": "boolean",
             "x-go-name": "AllowGitHook"
-          },
-          "allow_import_local": {
-            "description": "Whether the user can import local repositories",
-            "type": "boolean",
-            "x-go-name": "AllowImportLocal"
           },
           "description": {
             "description": "The user's personal description or bio",
@@ -8228,6 +8237,21 @@
         ],
         "type": "string"
       },
+      "ManagedSSHKey": {
+        "description": "ManagedSSHKey is the public half of a Gitea-managed SSH keypair used for SSH mirrors and migrations",
+        "properties": {
+          "fingerprint": {
+            "type": "string",
+            "x-go-name": "Fingerprint"
+          },
+          "public_key": {
+            "type": "string",
+            "x-go-name": "PublicKey"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "MarkdownOption": {
         "description": "MarkdownOption markdown options",
         "properties": {
@@ -8288,6 +8312,7 @@
             "x-go-name": "DeleteBranchAfterMerge"
           },
           "do": {
+            "description": "The merge style, defaults to the default merge style of the repository",
             "enum": [
               "merge",
               "rebase",
@@ -8325,9 +8350,6 @@
             "x-go-name": "MergeWhenChecksSucceed"
           }
         },
-        "required": [
-          "do"
-        ],
         "type": "object",
         "x-go-name": "MergePullRequestForm",
         "x-go-package": "gitea.dev/services/forms"
@@ -9810,6 +9832,10 @@
             "type": "string",
             "x-go-name": "HTMLURL"
           },
+          "in_merge_queue": {
+            "type": "boolean",
+            "x-go-name": "InMergeQueue"
+          },
           "merged": {
             "type": "boolean",
             "x-go-name": "HasMerged"
@@ -10182,6 +10208,11 @@
             "type": "integer",
             "x-go-name": "ID"
           },
+          "immutable": {
+            "description": "Whether the tag, target and assets are locked",
+            "type": "boolean",
+            "x-go-name": "IsImmutable"
+          },
           "name": {
             "description": "The display title of the release",
             "type": "string",
@@ -10543,6 +10574,11 @@
           "ignore_whitespace_conflicts": {
             "type": "boolean",
             "x-go-name": "IgnoreWhitespaceConflicts"
+          },
+          "immutable_releases": {
+            "description": "Whether newly published releases are immutable",
+            "type": "boolean",
+            "x-go-name": "ImmutableReleases"
           },
           "internal": {
             "type": "boolean",
@@ -15932,6 +15968,62 @@
         ]
       }
     },
+    "/orgs/{org}/managed-ssh-key": {
+      "get": {
+        "operationId": "orgGetManagedSSHKey",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ManagedSSHKey"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Get the managed SSH key that authenticates the organization's SSH migrations and mirrors",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/orgs/{org}/managed-ssh-key/regenerate": {
+      "post": {
+        "operationId": "orgRegenerateManagedSSHKey",
+        "parameters": [
+          {
+            "description": "name of the organization",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ManagedSSHKey"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Generate a new managed SSH key for the organization, replacing the current one",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
     "/orgs/{org}/members": {
       "get": {
         "operationId": "orgListMembers",
@@ -18082,6 +18174,14 @@
             "description": "Comma-separated list of label names. Fetch only issues that have any of these labels. Non existent labels are discarded.",
             "in": "query",
             "name": "labels",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.",
+            "in": "query",
+            "name": "exclude_labels",
             "schema": {
               "type": "string"
             }
@@ -24195,6 +24295,14 @@
             "description": "comma separated list of label names. Fetch only issues that have all of these labels. Non-existent labels are discarded.",
             "in": "query",
             "name": "labels",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.",
+            "in": "query",
+            "name": "exclude_labels",
             "schema": {
               "type": "string"
             }
@@ -37101,6 +37209,40 @@
           }
         },
         "summary": "Get a public key",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/managed-ssh-key": {
+      "get": {
+        "operationId": "userGetManagedSSHKey",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ManagedSSHKey"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Get the managed SSH key that authenticates the user's SSH migrations and mirrors",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/managed-ssh-key/regenerate": {
+      "post": {
+        "operationId": "userRegenerateManagedSSHKey",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ManagedSSHKey"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Generate a new managed SSH key for the user, replacing the current one",
         "tags": [
           "user"
         ]
