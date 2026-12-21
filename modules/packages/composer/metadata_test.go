@@ -75,6 +75,15 @@ func TestCommentsUnmarshal(t *testing.T) {
 	assert.Equal(t, "comment", c[0])
 }
 
+func TestBinariesUnmarshal(t *testing.T) {
+	for _, bin := range []string{`["bin/script"]`, `"bin/script"`} {
+		data := test.WriteZipArchive(map[string]string{"composer.json": `{"name": "gitea/composer-package", "bin": ` + bin + `}`}).Bytes()
+		cp, err := ParsePackage(bytes.NewReader(data))
+		require.NoError(t, err)
+		assert.Equal(t, Binaries{"bin/script"}, cp.Metadata.Bin)
+	}
+}
+
 func TestParsePackage(t *testing.T) {
 	for _, tc := range []struct {
 		name, filename, content string
