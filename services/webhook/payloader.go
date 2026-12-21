@@ -34,6 +34,31 @@ type payloadConvertor[T any] interface {
 	MergeGroup(*api.MergeGroupPayload) (T, error)
 }
 
+// normalizePullRequestPayload fills in a missing pull request, which can be
+// stored as null for a deleted pull request; the convertors dereference it.
+func normalizePullRequestPayload(p *api.PullRequestPayload) *api.PullRequestPayload {
+	if p.Repository == nil {
+		p.Repository = &api.Repository{}
+	}
+	if p.Sender == nil {
+		p.Sender = &api.User{}
+	}
+	if p.PullRequest == nil {
+		url := fmt.Sprintf("%s/pulls/%d", p.Repository.HTMLURL, p.Index)
+		p.PullRequest = &api.PullRequest{Index: p.Index, URL: url, HTMLURL: url}
+	}
+	if p.PullRequest.Poster == nil {
+		p.PullRequest.Poster = p.Sender
+	}
+	if p.PullRequest.Poster == nil {
+		p.PullRequest.Poster = &api.User{}
+	}
+	if p.PullRequest.Milestone == nil {
+		p.PullRequest.Milestone = &api.Milestone{}
+	}
+	return p
+}
+
 func convertUnmarshalledJSON[T, P any](convert func(P) (T, error), data []byte) (t T, err error) {
 	var p P
 	if err = json.Unmarshal(data, &p); err != nil {
@@ -68,10 +93,12 @@ func newPayload[T any](rc payloadConvertor[T], data []byte, event webhook_module
 		return convertUnmarshalledJSON(rc.Push, data)
 	case webhook_module.HookEventPullRequest, webhook_module.HookEventPullRequestAssign, webhook_module.HookEventPullRequestLabel,
 		webhook_module.HookEventPullRequestMilestone, webhook_module.HookEventPullRequestSync, webhook_module.HookEventPullRequestReviewRequest:
-		return convertUnmarshalledJSON(rc.PullRequest, data)
+		return convertUnmarshalledJSON(func(p *api.PullRequestPayload) (T, error) {
+			return rc.PullRequest(normalizePullRequestPayload(p))
+		}, data)
 	case webhook_module.HookEventPullRequestReviewApproved, webhook_module.HookEventPullRequestReviewRejected, webhook_module.HookEventPullRequestReviewComment:
 		return convertUnmarshalledJSON(func(p *api.PullRequestPayload) (T, error) {
-			return rc.Review(p, event)
+			return rc.Review(normalizePullRequestPayload(p), event)
 		}, data)
 	case webhook_module.HookEventRepository:
 		return convertUnmarshalledJSON(rc.Repository, data)
