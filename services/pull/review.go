@@ -399,7 +399,8 @@ func MarkReviewsAsStale(ctx context.Context, doer *user_model.User, pr *issues_m
 		return errors.Join(markErr, err)
 	}
 
-	return errors.Join(markErr, db.WithTx(ctx, func(ctx context.Context) error {
+	comments := make([]*issues_model.Comment, 0, len(reviews))
+	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		for _, review := range reviews {
 			if err := issues_model.DismissReview(ctx, review, true); err != nil {
 				return err
@@ -420,11 +421,17 @@ func MarkReviewsAsStale(ctx context.Context, doer *user_model.User, pr *issues_m
 			comment.Review = review
 			comment.Poster = doer
 			comment.Issue = review.Issue
-
-			notify_service.PullReviewDismiss(ctx, doer, review, comment)
+			comments = append(comments, comment)
 		}
 		return nil
-	}))
+	}); err != nil {
+		return errors.Join(markErr, err)
+	}
+
+	for _, comment := range comments {
+		notify_service.PullReviewDismiss(ctx, doer, comment.Review, comment)
+	}
+	return markErr
 }
 
 // DismissReview dismissing stale review by repo admin

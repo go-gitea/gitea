@@ -2471,7 +2471,7 @@
   "repo.settings.event_pull_request_comment": "Pull Request Comment",
   "repo.settings.event_pull_request_comment_desc": "Pull request comment created, edited, or deleted.",
   "repo.settings.event_pull_request_review": "Pull Request Reviewed",
-  "repo.settings.event_pull_request_review_desc": "Pull request approved, rejected, or review comment.",
+  "repo.settings.event_pull_request_review_desc": "Pull request approved, rejected, review comment, or review dismissed.",
   "repo.settings.event_pull_request_sync": "Pull Request Synchronized",
   "repo.settings.event_pull_request_sync_desc": "Pull request synchronized.",
   "repo.settings.event_pull_request_review_request": "Pull Request Review Requested",

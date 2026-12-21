@@ -31,6 +31,7 @@ func TestWebhookService(t *testing.T) {
 	t.Run("PrepareWebhooks", testWebhookPrepare)
 	t.Run("MergeGroup", testWebhookMergeGroup)
 	t.Run("AssigneeChanges", testWebhookAssigneeChanges)
+	t.Run("PullReviewDismiss", testWebhookPullReviewDismiss)
 	t.Run("PrepareBranchFilterMatch", testWebhookPrepareBranchFilterMatch)
 	t.Run("PrepareBranchFilterNoMatch", testWebhookPrepareBranchFilterNoMatch)
 	t.Run("WebhookUserMail", testWebhookUserMail)
@@ -85,6 +86,32 @@ func testWebhookAssigneeChanges(t *testing.T) {
 			}
 		})
 	}
+}
+
+func testWebhookPullReviewDismiss(t *testing.T) {
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: 1})
+	require.NoError(t, review.LoadIssue(t.Context()))
+	require.NoError(t, review.Issue.LoadRepo(t.Context()))
+	hook := &webhook_model.Webhook{
+		RepoID:      review.Issue.RepoID,
+		URL:         "http://localhost/gitea-webhook-test-review-dismiss",
+		ContentType: webhook_model.ContentTypeJSON,
+		Events:      `{"choose_events":true,"events":{"pull_request_review":true}}`,
+		IsActive:    true,
+	}
+	require.NoError(t, db.Insert(t.Context(), hook))
+
+	(&webhookNotifier{}).PullReviewDismiss(t.Context(), doer, review, &issues_model.Comment{Content: "outdated"})
+
+	task := unittest.AssertExistsAndLoadBean(t, &webhook_model.HookTask{HookID: hook.ID, EventType: webhook_module.HookEventPullRequestReviewDismissed})
+	var payload api.PullRequestPayload
+	require.NoError(t, json.Unmarshal([]byte(task.PayloadContent), &payload))
+	assert.Equal(t, api.HookIssueReviewDismissed, payload.Action)
+	assert.Equal(t, doer.ID, payload.Sender.ID)
+	assert.Equal(t, review.ReviewerID, payload.RequestedReviewer.ID)
+	assert.Equal(t, string(webhook_module.HookEventPullRequestReviewApproved), payload.Review.Type)
+	assert.Equal(t, "outdated", payload.Review.Content)
 }
 
 func testWebhookGetSlackHook(t *testing.T) {
