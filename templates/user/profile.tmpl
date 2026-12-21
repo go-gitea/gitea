@@ -6,18 +6,20 @@
 				{{template "shared/user/profile_big_avatar" .}}
 			</div>
 			<div class="ui twelve wide column tw-mb-4">
-				<div class="profile-activity-nav">
-					{{template "user/overview/header" .}}
-					{{if .EnableHeatmap}}<div id="heatmap-year-nav" class="flex-text-block"></div>{{end}}
-				</div>
+				{{template "user/overview/header" .}}
 				{{if eq .TabName "activity"}}
 					{{if .ContextUser.KeepActivityPrivate}}
 						<div class="ui info message">
 							<p>{{ctx.Locale.Tr "user.disabled_public_activity"}}</p>
 						</div>
 					{{end}}
-					{{template "user/heatmap" .}}
-					{{template "user/dashboard/feeds" .}}
+					<div class="profile-activity">
+						{{if .EnableHeatmap}}<div id="heatmap-year-nav" class="ui secondary menu"></div>{{end}}
+						<div class="flex-container-main">
+							{{template "user/heatmap" .}}
+							{{template "user/dashboard/feeds" .}}
+						</div>
+					</div>
 				{{else if eq .TabName "stars"}}
 					<div class="stars">
 						{{template "shared/repo/search" .}}

@@ -204,7 +204,6 @@
   "heatmap.less": "Less",
   "heatmap.more": "More",
   "heatmap.last_12_months": "Last 12 months",
-  "heatmap.time_range": "Time range",
   "editor.buttons.heading.tooltip": "Add heading",
   "editor.buttons.bold.tooltip": "Add bold text",
   "editor.buttons.italic.tooltip": "Add italic text",

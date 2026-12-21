@@ -5,27 +5,23 @@ import type {CreateSingletonInstance, Instance} from 'tippy.js';
 import {getCurrentLocale, parseDom} from '../utils.ts';
 import {html} from '../utils/html.ts';
 import {GET} from '../modules/fetch.ts';
-import {trString} from '../modules/i18n.ts';
 import {showErrorToast} from '../modules/toast.ts';
 import SvgIcon from './SvgIcon.vue';
 
-type HeatmapData = {values: Array<{date: Date; count: number}>; total: number};
+type HeatmapData = {year: number; values: Array<{date: Date; count: number}>; textTotalContributions: string};
 type HeatmapCell = {date: Date; colorIndex: number; ariaLabel: string; tooltip: string};
 type MonthLabel = {monthIdx: number; weekIdx: number};
 type DayLabel = {dayIdx: number; rowIdx: number};
 
 const props = defineProps<{
   years: number[];
-  initialYear: number;
   initialData: HeatmapData;
   loadData: (year: number) => Promise<HeatmapData>;
   locale: {
-    textTotalContributions: string;
     heatMapLocale: {months: string[]; days: string[]; on: string; more: string; less: string};
     noDataText: string;
     tooltipUnit: string;
     last12Months: string;
-    timeRange: string;
     previous: string;
     next: string;
   };
@@ -49,8 +45,8 @@ const gridLeft = Math.ceil(squareSize * 2.5);
 const gridTop = squareSize + squareSize / 2;
 
 const now = new Date();
-const year = ref(props.initialYear);
 const data = shallowRef(props.initialData);
+const year = computed(() => data.value.year);
 const isLoading = ref(false);
 
 const container = document.querySelector('#user-heatmap')!;
@@ -81,7 +77,6 @@ async function applyFilter(params: URLSearchParams, newYear: number) {
     if (filterId !== latestFilterId) return;
     elFeed.replaceWith(elNewFeed);
     data.value = newData;
-    year.value = newYear;
     window.history.replaceState(null, '', `?${params}`);
   } catch (err) {
     if (filterId === latestFilterId) showErrorToast(String(err));
@@ -93,9 +88,7 @@ async function applyFilter(params: URLSearchParams, newYear: number) {
   }
 }
 
-async function onYearChange(event: Event) {
-  const elSelect = event.target as HTMLSelectElement;
-  const newYear = Number(elSelect.value);
+function changeYear(newYear: number) {
   const params = new URLSearchParams(window.location.search);
   if (newYear) {
     params.set('year', String(newYear));
@@ -103,8 +96,7 @@ async function onYearChange(event: Event) {
     params.delete('year');
   }
   params.delete('date');
-  await applyFilter(params, newYear);
-  elSelect.value = String(year.value); // reverts a failed or superseded change
+  applyFilter(params, newYear);
 }
 
 function dateKey(d: Date): string {
@@ -224,6 +216,8 @@ onMounted(() => {
     onTrigger: (instance, event) => instance.setContent((event.currentTarget as Element).getAttribute('data-tooltip')!), // cells are reused for other days
   });
   resizeObserver.observe(container);
+  const elActiveYear = document.querySelector<HTMLElement>('#heatmap-year-nav > .active');
+  if (elActiveYear) elActiveYear.parentElement!.scrollLeft = elActiveYear.offsetLeft;
 });
 
 onBeforeUnmount(() => {
@@ -256,12 +250,20 @@ function handleDayClick(date: Date) {
 </script>
 <template>
   <Teleport to="#heatmap-year-nav">
-    <span class="heatmap-year-select">
-      <select class="interact-bg" :value="year" :aria-label="locale.timeRange" @change="onYearChange">
-        <option v-for="optionYear in years" :key="optionYear" :value="optionYear">{{ optionYear || locale.last12Months }}</option>
-      </select>
-      <SvgIcon name="octicon-triangle-down" :size="12"/>
-    </span>
+    <template v-if="container.closest('.user.profile')">
+      <a v-for="optionYear in years" :key="optionYear" class="item" :class="{'active': optionYear === year}" :href="`?tab=activity&year=${optionYear}`" @click.exact.prevent="changeYear(optionYear)">
+        {{ optionYear || locale.last12Months }}
+      </a>
+    </template>
+    <div v-else class="ui scrolling dropdown jump item">
+      <span>{{ year || locale.last12Months }}</span>
+      <SvgIcon name="octicon-triangle-down" :size="14" class="dropdown icon"/>
+      <div class="menu">
+        <div v-for="optionYear in years" :key="optionYear" class="item js-aria-clickable" :class="{'selected': optionYear === year}" @click="changeYear(optionYear)">
+          {{ optionYear || locale.last12Months }}
+        </div>
+      </div>
+    </div>
   </Teleport>
   <div :class="{'is-loading': isLoading}">
     <svg class="heatmap-svg" :width="grid.width" :height="grid.height" :viewBox="`0 0 ${grid.width} ${grid.height}`">
@@ -311,7 +313,7 @@ function handleDayClick(date: Date) {
       </g>
     </svg>
     <div class="heatmap-footer">
-      <div>{{ trString(locale.textTotalContributions, data.total.toLocaleString()) }}</div>
+      <div>{{ data.textTotalContributions }}</div>
       <div v-if="weekCount > weeksPerPage" class="heatmap-pager">
         <button class="btn interact-bg" type="button" :aria-label="locale.previous" :data-tooltip-content="locale.previous" :disabled="pageStart === 0" @click="weeksBack += weeksPerPage">
           <SvgIcon name="octicon-chevron-left" :size="12"/>

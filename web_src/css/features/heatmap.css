@@ -32,37 +32,24 @@
   justify-content: space-between;
 }
 
-.profile-activity-nav {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  margin-bottom: 1rem;
+.profile-activity > #heatmap-year-nav {
+  overflow-x: auto;
 }
 
-.profile-activity-nav > overflow-menu.ui.menu {
-  margin-bottom: 0;
-}
-
-.profile-activity-nav > #heatmap-year-nav {
-  border-bottom: 1px solid var(--color-secondary);
-}
-
-.heatmap-year-select {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.heatmap-year-select select {
-  appearance: none;
-  field-sizing: content;
-  padding: 4px 20px 4px 6px;
-  border-radius: var(--border-radius);
-}
-
-.heatmap-year-select svg {
-  position: absolute;
-  right: 6px;
-  pointer-events: none;
+@media (min-width: 992px) {
+  .profile-activity {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: flex-start;
+    gap: var(--page-spacing);
+  }
+  .profile-activity > #heatmap-year-nav {
+    position: sticky;
+    top: var(--page-spacing);
+    display: grid;
+    min-width: 124px; /* avoids a layout shift when the years are rendered */
+    margin: 0;
+  }
 }
 
 /* "Less [colors] More" scale */

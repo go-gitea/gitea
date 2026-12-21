@@ -12,17 +12,23 @@ test('heatmap tooltip shows on hover', async ({page}) => {
   await expect(page.locator('.tippy-box[data-state="visible"]')).toBeVisible();
 });
 
-test('heatmap year selector filters activity from the navigation', async ({page}) => {
+test('heatmap year selector filters activity', async ({page}) => {
   await login(page);
   await page.setViewportSize({width: 390, height: 844});
-
   const year = String(new Date().getFullYear());
-  for (const path of ['/?page=1', `/${env.GITEA_TEST_E2E_USER}?tab=activity`]) {
-    await page.goto(path);
-    const selector = page.locator('#heatmap-year-nav').getByRole('combobox', {name: 'Time range'});
-    await expect(selector).toBeInViewport();
-    await selector.selectOption(year);
-    await expect(page).toHaveURL(new RegExp(`[?&]year=${year}(?:&|$)`));
-    await expect(selector).toHaveValue(year);
-  }
+  const urlPattern = new RegExp(`[?&]year=${year}(?:&|$)`);
+
+  await page.goto('/?page=1');
+  const dropdown = page.locator('#heatmap-year-nav').getByRole('menu');
+  await expect(dropdown).toBeInViewport();
+  await dropdown.click();
+  await dropdown.getByRole('menuitem', {name: year}).click();
+  await expect(page).toHaveURL(urlPattern);
+  await expect(dropdown).toHaveAccessibleName(year);
+
+  await page.goto(`/${env.GITEA_TEST_E2E_USER}?tab=activity`);
+  const yearLink = page.locator('#heatmap-year-nav').getByRole('link', {name: year});
+  await yearLink.click();
+  await expect(page).toHaveURL(urlPattern);
+  await expect(yearLink).toHaveClass(/active/);
 });
