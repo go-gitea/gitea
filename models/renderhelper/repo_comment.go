@@ -17,6 +17,7 @@ type RepoComment struct {
 	opts RepoCommentOptions
 
 	commitChecker *commitChecker
+	issueChecker  *issueChecker
 	repoLink      string
 }
 
@@ -26,6 +27,10 @@ func (r *RepoComment) CleanUp() {
 
 func (r *RepoComment) IsCommitIDExisting(commitID string) bool {
 	return r.commitChecker.IsCommitIDExisting(commitID)
+}
+
+func (r *RepoComment) IsIssueIndexExisting(index int64) bool {
+	return r.issueChecker.IsIssueIndexExisting(index)
 }
 
 func (r *RepoComment) ResolveLink(link, preferLinkType string) string {
@@ -52,6 +57,7 @@ func NewRenderContextRepoComment(ctx context.Context, repo *repo_model.Repositor
 	rctx := markup.NewRenderContext(ctx)
 	helper.ctx = rctx
 	helper.commitChecker = newCommitChecker(ctx, repo)
+	helper.issueChecker = newIssueChecker(ctx, repo)
 	var metas map[string]string
 	if repo != nil {
 		helper.repoLink = repo.Link()

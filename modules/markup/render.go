@@ -361,6 +361,10 @@ func (r *TestRenderHelper) IsCommitIDExisting(commitID string) bool {
 	return strings.HasPrefix(commitID, "65f1bf2") //|| strings.HasPrefix(commitID, "88fc37a")
 }
 
+func (r *TestRenderHelper) IsIssueIndexExisting(index int64) bool {
+	return true
+}
+
 func (r *TestRenderHelper) ResolveLink(link, preferLinkType string) string {
 	linkType, link := ParseRenderedLink(link, preferLinkType)
 	switch linkType {

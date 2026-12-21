@@ -131,8 +131,9 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 
 	next := node.NextSibling
 	content := node.Data
+	skip := 0 // length of node.Data passed over without a replacement, a new text node would be processed again
 	for node != nil && node != next {
-		start := len(content) - len(node.Data) // node.Data is what is left of the content after the previous reference
+		start := len(content) - len(node.Data) + skip // node.Data is what is left of the content after the previous reference
 		_, hasExternalTracker := ctx.RenderOptions.Metas["externalTrackerLinkFormat"]
 		hasInternalTracker := ctx.RenderOptions.Metas["internalTrackerEnabled"] == "true"
 		if !hasExternalTracker && !hasInternalTracker {
@@ -173,6 +174,12 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 		if ref == nil {
 			return
 		}
+		ref.RefLocation.Start += skip
+		ref.RefLocation.End += skip
+		if ref.ActionLocation != nil {
+			ref.ActionLocation.Start += skip
+			ref.ActionLocation.End += skip
+		}
 
 		var link *html.Node
 		refText := node.Data[ref.RefLocation.Start:ref.RefLocation.End]
@@ -192,6 +199,14 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 
 			link = createLink(ctx, res, refText, "ref-issue ref-external-issue")
 		} else {
+			// only the current repo is checked: checking another repo would reveal whether its private issues exist
+			if ref.Owner == "" {
+				if index, err := strconv.ParseInt(ref.Issue, 10, 64); err != nil || !ctx.RenderHelper.IsIssueIndexExisting(index) {
+					skip = ref.RefLocation.End
+					continue
+				}
+			}
+
 			// Path determines the type of link that will be rendered. It's unknown at this point whether
 			// the linked item is actually a PR or an issue. Luckily it's of no real consequence because
 			// Gitea will redirect on click as appropriate.
@@ -213,6 +228,7 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 		if ref.Action == references.XRefActionNone {
 			replaceContent(node, ref.RefLocation.Start, ref.RefLocation.End, link)
 			node = node.NextSibling.NextSibling
+			skip = 0
 			continue
 		}
 
@@ -232,5 +248,6 @@ func issueIndexPatternProcessor(ctx *RenderContext, node *html.Node) {
 		}
 		replaceContentList(node, ref.ActionLocation.Start, ref.RefLocation.End, []*html.Node{keyword, spaces, link})
 		node = node.NextSibling.NextSibling.NextSibling.NextSibling
+		skip = 0
 	}
 }

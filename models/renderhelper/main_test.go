@@ -27,6 +27,9 @@ func TestMain(m *testing.M) {
 				IsUsernameMentionable: func(ctx context.Context, username string) bool {
 					return username == "user2"
 				},
+				IsRepoIssueIndexExisting: func(ctx context.Context, repoID, index int64) bool {
+					return index != 999
+				},
 			})
 			return nil
 		},

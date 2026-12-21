@@ -7,15 +7,28 @@ import (
 	"context"
 	"strings"
 
+	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/user"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
 	gitea_context "gitea.dev/services/context"
+
+	"xorm.io/builder"
 )
 
 func FormalRenderHelperFuncs() *markup.RenderHelperFuncs {
 	return &markup.RenderHelperFuncs{
 		RenderRepoFileCodePreview: renderRepoFileCodePreview,
 		RenderRepoIssueIconTitle:  renderRepoIssueIconTitle,
+		IsRepoIssueIndexExisting: func(ctx context.Context, repoID, index int64) bool {
+			exist, err := db.Exist[issues_model.Issue](ctx, builder.Eq{"repo_id": repoID, "`index`": index})
+			if err != nil {
+				log.Error("IsRepoIssueIndexExisting: %v", err)
+				return true // keep the link when it can't be checked
+			}
+			return exist
+		},
 		IsUsernameMentionable: func(ctx context.Context, username string) bool {
 			mentionedUser, err := user.GetUserByName(ctx, username)
 			if err != nil {
