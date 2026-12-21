@@ -127,14 +127,9 @@ func (err ErrGPGInvalidTokenSignature) Unwrap() error {
 	return err.Wrapped
 }
 
-// GetGPGUnsupportedSignatureFeature checks if an error is caused by a signature which uses an algorithm
-// that is not supported (e.g. a signature made with the legacy RIPEMD160 digest algorithm),
-// and returns the unsupported feature (e.g. "hash function 3")
 func GetGPGUnsupportedSignatureFeature(err error) (string, bool) {
-	if errUnsupported, ok := errors.AsType[pgperrors.UnsupportedError](err); ok {
-		return string(errUnsupported), true
-	}
-	return "", false
+	feature, ok := errors.AsType[pgperrors.UnsupportedError](err)
+	return string(feature), ok
 }
 
 // ErrGPGKeyParsing represents a "ErrGPGKeyParsing" kind of error.

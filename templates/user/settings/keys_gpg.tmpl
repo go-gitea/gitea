@@ -21,14 +21,14 @@
 					<input readonly="" value="{{.TokenToSign}}">
 					<div class="help">
 						{{ctx.Locale.Tr "settings.gpg_token_help"}}
-						<pre class="command-block">echo {{.TokenToSign}} | gpg -a --default-key {{.PaddedKeyID}} --digest-algo SHA256 --detach-sig</pre>
+						<pre class="command-block">echo {{.TokenToSign}} | gpg -a --default-key {{.PaddedKeyID}} --detach-sig</pre>
 						<details>
 							<summary>Windows PowerShell</summary>
-							<pre class="command-block">'{{.TokenToSign}}' | gpg -a --default-key {{.PaddedKeyID}} --digest-algo SHA256 --detach-sig</pre>
+							<pre class="command-block">'{{.TokenToSign}}' | gpg -a --default-key {{.PaddedKeyID}} --detach-sig</pre>
 						</details>
 						<details>
 							<summary>Windows CMD</summary>
-							<pre class="command-block">echo {{.TokenToSign}}| gpg -a --default-key {{.PaddedKeyID}} --digest-algo SHA256 --detach-sig</pre>
+							<pre class="command-block">echo {{.TokenToSign}}| gpg -a --default-key {{.PaddedKeyID}} --detach-sig</pre>
 						</details>
 					</div>
 				</div>
@@ -96,14 +96,14 @@
 							<input readonly="" value="{{$.TokenToSign}}">
 							<div class="help">
 								{{ctx.Locale.Tr "settings.gpg_token_help"}}
-								<pre class="command-block">echo {{$.TokenToSign}} | gpg -a --default-key {{.PaddedKeyID}} --digest-algo SHA256 --detach-sig</pre>
+								<pre class="command-block">echo {{$.TokenToSign}} | gpg -a --default-key {{.PaddedKeyID}} --detach-sig</pre>
 								<details>
 									<summary>Windows PowerShell</summary>
-									<pre class="command-block">'{{$.TokenToSign}}' | gpg -a --default-key {{.PaddedKeyID}} --digest-algo SHA256 --detach-sig</pre>
+									<pre class="command-block">'{{$.TokenToSign}}' | gpg -a --default-key {{.PaddedKeyID}} --detach-sig</pre>
 								</details>
 								<details>
 									<summary>Windows CMD</summary>
-									<pre class="command-block">echo {{$.TokenToSign}}| gpg -a --default-key {{.PaddedKeyID}} --digest-algo SHA256 --detach-sig</pre>
+									<pre class="command-block">echo {{$.TokenToSign}}| gpg -a --default-key {{.PaddedKeyID}} --detach-sig</pre>
 								</details>
 							</div>
 						</div>
