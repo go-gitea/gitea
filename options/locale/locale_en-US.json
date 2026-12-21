@@ -824,6 +824,7 @@
   "settings.can_write_info": "Write",
   "settings.key_state_desc": "This key has been used in the last 7 days",
   "settings.token_state_desc": "This token has been used in the last 7 days",
+  "settings.token_last_eight_desc": "Last 8 characters of this token",
   "settings.principal_state_desc": "This principal has been used in the last 7 days",
   "settings.ssh_disabled": "SSH Disabled",
   "settings.ssh_signonly": "SSH is currently disabled so these keys are only used for commit signature verification.",
