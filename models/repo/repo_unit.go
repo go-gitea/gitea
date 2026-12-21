@@ -134,7 +134,8 @@ func (cfg *IssuesConfig) ToDB() ([]byte, error) {
 }
 
 type ReleasesConfig struct {
-	LatestReleaseID int64 // 0 selects the newest stable release by date
+	LatestReleaseID   int64 // 0 selects the newest stable release by date
+	ImmutableReleases bool
 }
 
 func (cfg *ReleasesConfig) FromDB(bs []byte) error {

@@ -184,7 +184,7 @@ func testPreReceiveSystemUserTag(t *testing.T) {
 				require.NoError(t, git_model.DeleteProtectedTag(t.Context(), protectedTag))
 			}()
 
-			err := preReceiveTag(ctx, git.RefNameFromTag("v1.0.0"))
+			err := preReceiveTag(ctx, git.RefNameFromTag("v1.0.0"), false)
 			if tc.allowed {
 				assert.NoError(t, err)
 			} else {
