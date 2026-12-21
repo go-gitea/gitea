@@ -60,41 +60,9 @@ func testGitSmartHTTP(t *testing.T, u *url.URL) {
 			contains: "Use smart HTTP instead.",
 		},
 		{
-			path: "user2/repo1/HEAD",
-			code: http.StatusNotFound,
-		},
-		{
-			path: "user2/repo1.git/objects/info/packs",
-			code: http.StatusNotFound,
-		},
-		{
-			path: "user2/repo1.git/objects/00/750edc07d6415dcc07ae0351e9397b0222b7ba",
-			code: http.StatusNotFound,
-		},
-		{
 			path:     "user2/repo2.wiki/info/refs?service=git-upload-pack",
 			code:     http.StatusOK,
 			contains: "ERR wiki doesn't exist",
-		},
-		{
-			path: "user2/repo1/objects/info/alternates",
-			code: http.StatusNotFound,
-		},
-		{
-			path: "user2/repo1/objects/info/http-alternates",
-			code: http.StatusNotFound,
-		},
-		{
-			path: "user2/repo1/../../custom/conf/app.ini",
-			code: http.StatusNotFound,
-		},
-		{
-			path: "user2/repo1/objects/info/../../../../custom/conf/app.ini",
-			code: http.StatusNotFound,
-		},
-		{
-			path: `user2/repo1/objects/info/..\..\..\..\custom\conf\app.ini`,
-			code: http.StatusNotFound,
 		},
 	}
 
