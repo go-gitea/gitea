@@ -30,9 +30,7 @@ type ConfigKey interface {
 	Strings(delim string) []string
 	Bool() (bool, error)
 
-	// FIXME: INI-MUST-SIDE-EFFECT: ini package's In/MustXxx functions have bad side-effects:
-	// they will change the origin config content and write the key with default value if the key didn't exist.
-	// Need to completely refactor the ini package to remove this side-effect.
+	// FIXME: ini package's MustXxx functions write the default value into the config if the key didn't exist, don't depend on it
 
 	In(defaultVal string, candidates []string) string
 
@@ -196,6 +194,13 @@ func ConfigInheritedKeyString(sec ConfigSection, key string, def ...string) stri
 		return def[0]
 	}
 	return ""
+}
+
+// setKeyDefault sets the value of a missing or empty key, for options which are also read later through a subsection or another loader
+func setKeyDefault(sec ConfigSection, key, def string) {
+	if k := sec.Key(key); k.String() == "" {
+		k.SetValue(def)
+	}
 }
 
 func (s *iniConfigSection) Name() string {

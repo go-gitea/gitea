@@ -11,6 +11,7 @@ import (
 	"gitea.dev/modules/glob"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 )
 
 // enumerates all the types of captchas
@@ -243,8 +244,7 @@ func loadServiceFrom(rootCfg ConfigProvider) {
 	Service.DefaultTeamVisibilityMode = structs.VisibilityModes[defaultTeamVisibility]
 
 	Service.UserDeleteWithCommentsMaxTime = sec.Key("USER_DELETE_WITH_COMMENTS_MAX_TIME").MustDuration(0)
-	sec.Key("VALID_SITE_URL_SCHEMES").MustString("http,https") // FIXME: INI-MUST-SIDE-EFFECT
-	Service.ValidSiteURLSchemes = sec.Key("VALID_SITE_URL_SCHEMES").Strings(",")
+	Service.ValidSiteURLSchemes = util.IfEmpty(sec.Key("VALID_SITE_URL_SCHEMES").Strings(","), []string{"http", "https"})
 	schemes := make([]string, 0, len(Service.ValidSiteURLSchemes))
 	for _, scheme := range Service.ValidSiteURLSchemes {
 		scheme = strings.ToLower(strings.TrimSpace(scheme))

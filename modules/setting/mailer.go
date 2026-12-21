@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 
 	"github.com/kballard/go-shellquote"
 )
@@ -77,19 +78,17 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 	// DEPRECATED should not be removed because users maybe upgrade from lower version to the latest version
 	// if these are removed, the warning will not be shown
 	deprecatedSetting(rootCfg, "mailer", "HOST", "mailer", "SMTP_ADDR")
+	var legacyAddr, legacyPort string
 	if sec.HasKey("HOST") && !sec.HasKey("SMTP_ADDR") {
 		givenHost := sec.Key("HOST").String()
-		addr, port, err := net.SplitHostPort(givenHost)
+		var err error
+		legacyAddr, legacyPort, err = net.SplitHostPort(givenHost)
 		if err != nil && strings.Contains(err.Error(), "missing port in address") {
-			addr = givenHost
+			legacyAddr = givenHost
 		} else if err != nil {
 			log.Fatal("Invalid mailer.HOST (%s): %v", givenHost, err)
 		}
-		if addr == "" {
-			addr = "127.0.0.1"
-		}
-		sec.Key("SMTP_ADDR").MustString(addr) // FIXME: INI-MUST-SIDE-EFFECT
-		sec.Key("SMTP_PORT").MustString(port) // FIXME: INI-MUST-SIDE-EFFECT
+		legacyAddr = util.IfZero(legacyAddr, "127.0.0.1")
 	}
 
 	if sec.HasKey("PROTOCOL") && sec.Key("PROTOCOL").String() == "smtp+startls" {
@@ -97,22 +96,19 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 		sec.Key("PROTOCOL").SetValue("smtp+starttls")
 	}
 
-	// Set default values & validate
-	sec.Key("NAME").MustString(AppName) // FIXME: INI-MUST-SIDE-EFFECT
-	sec.Key("PROTOCOL").In("", []string{"smtp", "smtps", "smtp+starttls", "smtp+unix", "sendmail", "dummy"})
-	sec.Key("ENABLE_HELO").MustBool(true)                     // FIXME: INI-MUST-SIDE-EFFECT
-	sec.Key("FORCE_TRUST_SERVER_CERT").MustBool(false)        // FIXME: INI-MUST-SIDE-EFFECT
-	sec.Key("USE_CLIENT_CERT").MustBool(false)                // FIXME: INI-MUST-SIDE-EFFECT
-	sec.Key("SENDMAIL_PATH").MustString("sendmail")           // FIXME: INI-MUST-SIDE-EFFECT
-	sec.Key("SENDMAIL_TIMEOUT").MustDuration(5 * time.Minute) // FIXME: INI-MUST-SIDE-EFFECT
-	sec.Key("SENDMAIL_CONVERT_CRLF").MustBool(true)           // FIXME: INI-MUST-SIDE-EFFECT
-	sec.Key("FROM").MustString(sec.Key("USER").String())      // FIXME: INI-MUST-SIDE-EFFECT
-
-	// Now map the values on to the MailService
-	MailService = &Mailer{}
+	MailService = &Mailer{
+		Name:                AppName,
+		SMTPAddr:            legacyAddr,
+		SMTPPort:            legacyPort,
+		EnableHelo:          true,
+		SendmailPath:        "sendmail",
+		SendmailConvertCRLF: true,
+	}
 	if err := sec.MapTo(MailService); err != nil {
 		log.Fatal("Unable to map [mailer] section on to MailService. Error: %v", err)
 	}
+	MailService.SendmailTimeout = sec.Key("SENDMAIL_TIMEOUT").MustDuration(5 * time.Minute)
+	MailService.From = util.IfZero(MailService.From, MailService.User)
 
 	overrideHeader := rootCfg.Section("mailer.override_header").Keys()
 	MailService.OverrideHeader = make(map[string][]string)
