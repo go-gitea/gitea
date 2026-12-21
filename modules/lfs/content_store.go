@@ -51,6 +51,12 @@ func (s *ContentStore) Put(pointer Pointer, r io.Reader) error {
 	// Wrap the provided reader with an inline hashing and size checker
 	wrappedRd := newHashingReader(pointer.Size, pointer.Oid, r)
 
+	if pointer.Size == 0 { // the S3 client sends an empty object without reading it, so the hash would never be checked
+		if _, err := io.Copy(io.Discard, wrappedRd); err != nil {
+			return err
+		}
+	}
+
 	// now pass the wrapped reader to Save - if there is a size mismatch or hash mismatch then
 	// the errors returned by the newHashingReader should percolate up to here
 	written, err := s.ObjectStorage.Save(p, wrappedRd, pointer.Size)
@@ -67,8 +73,8 @@ func (s *ContentStore) Put(pointer Pointer, r io.Reader) error {
 		err = ErrSizeMismatch
 	}
 
-	// if the upload failed, try to delete the file
-	if err != nil {
+	// if the upload failed, try to delete the file, unless it is complete and verified: other repositories share it
+	if err != nil && !(wrappedRd.verified && written == pointer.Size) {
 		if errDel := s.ObjectStorage.Delete(p); errDel != nil {
 			log.Error("Cleaning the LFS OID[%s] failed: %v", pointer.Oid, errDel)
 		}
@@ -105,6 +111,12 @@ func (s *ContentStore) Verify(pointer Pointer) (bool, error) {
 	return true, nil
 }
 
+// VerifyContent checks the size and hash, stopping if the stream exceeds the pointer size.
+func VerifyContent(pointer Pointer, reader io.Reader) error {
+	_, err := io.Copy(io.Discard, newHashingReader(pointer.Size, pointer.Oid, reader))
+	return err
+}
+
 // ReadMetaObject will read a git_model.LFSMetaObject and return a reader
 func ReadMetaObject(pointer Pointer) (storage.Object, error) {
 	contentStore := NewContentStore()
@@ -118,6 +130,7 @@ type hashingReader struct {
 	hash         hash.Hash
 	expectedHash string
 	lastError    error
+	verified     bool
 }
 
 // recordError records the last error during the Save operation
@@ -142,14 +155,16 @@ func (r *hashingReader) Read(b []byte) (int, error) {
 	}
 
 	if errors.Is(err, io.EOF) || r.currentSize >= r.expectedSize {
+		// a mismatch returns no bytes: the S3 client stores the object once it has all of them and ignores the error
 		if r.currentSize != r.expectedSize {
-			return n, r.recordError(ErrSizeMismatch)
+			return 0, r.recordError(ErrSizeMismatch)
 		}
 
 		shaStr := hex.EncodeToString(r.hash.Sum(nil))
 		if shaStr != r.expectedHash {
-			return n, r.recordError(ErrHashMismatch)
+			return 0, r.recordError(ErrHashMismatch)
 		}
+		r.verified = true
 	}
 
 	return n, r.recordError(err)

@@ -28,6 +28,12 @@ func IsValidRefPattern(name string) bool {
 	return !globalVars().refNamePatternInvalid.MatchString(name)
 }
 
+// IsValidRevision accepts ref names and object IDs with optional ancestry suffixes.
+func IsValidRevision(rev string) bool {
+	refName, refSuffix := ParseRefSuffix(rev)
+	return !strings.HasPrefix(refName, "-") && IsValidRefPattern(refName) && strings.TrimLeft(refSuffix, "^~0123456789") == ""
+}
+
 func SanitizeRefPattern(name string) string {
 	return globalVars().refNamePatternInvalid.ReplaceAllString(name, "_")
 }

@@ -59,6 +59,31 @@
 			</form>
 		</div>
 
+		{{if not (and ctx.Consts.RepoUnitTypeIssues.UnitGlobalDisabled ctx.Consts.RepoUnitTypePullRequests.UnitGlobalDisabled)}}
+		<h4 class="ui top attached header">
+			{{ctx.Locale.Tr "settings.dashboard_default_tab"}}
+		</h4>
+		<div class="ui attached segment">
+			<form class="ui form" action="{{.Link}}/dashboard_tab" method="post">
+				<div class="field">
+					<div class="ui selection dropdown">
+						<input name="tab" type="hidden" value="{{.DashboardDefaultTab}}">
+						{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+						<div class="text">{{if eq .DashboardDefaultTab "overview"}}{{ctx.Locale.Tr "home.dashboard_tab_overview"}}{{else if eq .DashboardDefaultTab "activity"}}{{ctx.Locale.Tr "home.dashboard_tab_activity"}}{{else}}{{ctx.Locale.Tr "settings.dashboard_default_tab_last_viewed"}}{{end}}</div>
+						<div class="menu">
+							<div class="item" data-value="">{{ctx.Locale.Tr "settings.dashboard_default_tab_last_viewed"}}</div>
+							<div class="item" data-value="overview">{{ctx.Locale.Tr "home.dashboard_tab_overview"}}</div>
+							<div class="item" data-value="activity">{{ctx.Locale.Tr "home.dashboard_tab_activity"}}</div>
+						</div>
+					</div>
+				</div>
+				<div class="field">
+					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "save"}}</button>
+				</div>
+			</form>
+		</div>
+		{{end}}
+
 		<!-- Shown comment event types -->
 		<h4 class="ui top attached header">
 			{{ctx.Locale.Tr "settings.hidden_comment_types"}}

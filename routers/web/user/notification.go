@@ -23,6 +23,7 @@ import (
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
+	"gitea.dev/routers/web/shared/issue"
 	"gitea.dev/services/context"
 	issue_service "gitea.dev/services/issue"
 	"gitea.dev/services/notifications"
@@ -51,7 +52,7 @@ func Notifications(ctx *context.Context) {
 func prepareUserNotificationsData(ctx *context.Context) {
 	pageType := ctx.FormString("type", ctx.FormString("q")) // "q" is the legacy query parameter for "page type"
 	page := max(1, ctx.FormInt("page"))
-	perPage := util.IfZero(ctx.FormInt("perPage"), 20) // this value is never used or exposed ....
+	const perPage = 20
 	queryStatus := util.Iif(pageType == "read", activities_model.NotificationStatusRead, activities_model.NotificationStatusUnread)
 
 	total, err := db.Count[activities_model.Notification](ctx, activities_model.FindNotificationOptions{
@@ -262,27 +263,24 @@ func NotificationSubscriptions(ctx *context.Context) {
 		}
 	}
 
-	count, err := issues_model.CountIssues(ctx, &issues_model.IssuesOptions{
-		SubscriberID: ctx.Doer.ID,
-		IsClosed:     showClosed,
-		IsPull:       issueTypeBool,
-		LabelIDs:     labelIDs,
-	})
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	issues, err := issues_model.Issues(ctx, &issues_model.IssuesOptions{
+	opts := &issues_model.IssuesOptions{
 		Paginator: &db.ListOptions{
 			PageSize: setting.UI.IssuePagingNum,
 			Page:     page,
 		},
+		RepoCond:     issues_model.ReadableRepoCond(ctx.Doer), // subscriptions can outlive access to the repository
 		SubscriberID: ctx.Doer.ID,
 		SortType:     sortType,
 		IsClosed:     showClosed,
 		IsPull:       issueTypeBool,
 		LabelIDs:     labelIDs,
-	})
+	}
+	count, err := issues_model.CountIssues(ctx, opts)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	issues, err := issues_model.Issues(ctx, opts)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -303,25 +301,7 @@ func NotificationSubscriptions(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Data["ApprovalCounts"] = func(issueID int64, typ string) int64 {
-		counts, ok := approvalCounts[issueID]
-		if !ok || len(counts) == 0 {
-			return 0
-		}
-		reviewTyp := issues_model.ReviewTypeApprove
-		switch typ {
-		case "reject":
-			reviewTyp = issues_model.ReviewTypeReject
-		case "waiting":
-			reviewTyp = issues_model.ReviewTypeRequest
-		}
-		for _, count := range counts {
-			if count.Type == reviewTyp {
-				return count.Count
-			}
-		}
-		return 0
-	}
+	ctx.Data["ApprovalCounts"] = issue.ApprovalCountsFunc(approvalCounts)
 
 	ctx.Data["Status"] = 1
 	ctx.Data["Title"] = ctx.Tr("notification.subscriptions")

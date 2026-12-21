@@ -67,7 +67,7 @@ func Commits(ctx *context.Context) {
 	page := max(ctx.FormInt("page"), 1)
 
 	pageSize := ctx.FormInt("limit")
-	if pageSize <= 0 {
+	if pageSize <= 0 || pageSize > setting.Git.CommitsRangeSize {
 		pageSize = setting.Git.CommitsRangeSize
 	}
 
@@ -117,6 +117,10 @@ func Graph(ctx *context.Context) {
 
 	branchRefs := make([]string, 0, len(branches))
 	for _, branchName := range branches {
+		if !git.IsValidRefPattern(branchName) {
+			ctx.ServerErrorAuto(util.NewInvalidArgumentErrorf("invalid branch %q", branchName))
+			return
+		}
 		branchRef := branchName
 		if !strings.HasPrefix(branchRef, "refs/") {
 			branchRef = git.BranchPrefix + branchRef
@@ -287,7 +291,7 @@ func Diff(ctx *context.Context) {
 
 	if ctx.Data["PageIsWiki"] != nil {
 		var err error
-		gitRepo, err = git.RepositoryFromRequestContextOrOpen(ctx, ctx.Repo.Repository.WikiStorageRepo())
+		gitRepo, err = git.RepositoryFromRequestContext(ctx, ctx.Repo.Repository.WikiStorageRepo())
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
@@ -321,6 +325,7 @@ func Diff(ctx *context.Context) {
 		MaxLines:          maxLines,
 		MaxLineCharacters: setting.Git.MaxGitDiffLineCharacters,
 		MaxFiles:          maxFiles,
+		EnableRichDiff:    ctx.Data["PageIsWiki"] == nil,
 	}, files...)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -357,7 +362,9 @@ func Diff(ctx *context.Context) {
 		parentCommitID = parentCommit.ID.String()
 	}
 	setCompareContext(ctx, parentCommit, commit, userName, repoName)
-	ctx.Data["Title"] = commit.MessageTitle() + " · " + base.ShortSha(commitID)
+	title := templates.NewRenderUtils(ctx).CommitDisplayTitle(commit.MessageUTF8())
+	ctx.Data["Title"] = title + " · " + base.ShortSha(commitID)
+	ctx.Data["CommitTitle"] = title
 	ctx.Data["Commit"] = commit
 	ctx.Data["Diff"] = diff
 	ctx.Data["DiffBlobExcerptData"] = diffBlobExcerptData
@@ -405,8 +412,8 @@ func Diff(ctx *context.Context) {
 		ctx.Data["NoteCommit"] = noteLastCommit
 		ctx.Data["NoteAuthor"] = user_model.GetUserByGitAuthor(ctx, noteLastCommit)
 		rctx := renderhelper.NewRenderContextRepoComment(ctx, ctx.Repo.Repository, renderhelper.RepoCommentOptions{CurrentRefSubURL: "commit/" + util.PathEscapeSegments(commitID)})
-		htmlMessage := htmlutil.EscapeString(note.BlobMessage.MessageUTF8())
-		ctx.Data["NoteRendered"] = markup.PostProcessCommitMessage(rctx, htmlMessage)
+		body := templates.TruncateCommitBody(note.BlobMessage.MessageUTF8(), templates.CommitMessageBodyDisplayLimit)
+		ctx.Data["NoteRendered"] = markup.PostProcessCommitMessage(rctx, htmlutil.EscapeString(body))
 	} else if !git.IsErrNotExist(err) {
 		log.Error("GetNote: %v", err)
 	}

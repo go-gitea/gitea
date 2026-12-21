@@ -5,16 +5,21 @@ package cmd
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/services/auth/source/oauth2"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
 
 func TestAddOauth(t *testing.T) {
+	secretFile := filepath.Join(t.TempDir(), "secret")
+	require.NoError(t, os.WriteFile(secretFile, []byte("file_secret\n"), 0o600))
 	testCases := []struct {
 		name            string
 		args            []string
@@ -35,6 +40,21 @@ func TestAddOauth(t *testing.T) {
 				Provider:     "github",
 				ClientID:     "some_key",
 				ClientSecret: "some_secret",
+			},
+		},
+		{
+			name: "secret from file",
+			args: []string{
+				"--name", "test",
+				"--provider", "github",
+				"--key", "some_key",
+				"--secret-file", secretFile,
+			},
+			config: &oauth2.Source{
+				Scopes:       []string{},
+				Provider:     "github",
+				ClientID:     "some_key",
+				ClientSecret: "file_secret",
 			},
 		},
 		{
@@ -178,6 +198,23 @@ func TestUpdateOauth(t *testing.T) {
 					Provider:         "gitlab",
 					ClientID:         "new_key",
 					ClientSecret:     "new_secret",
+					CustomURLMapping: &oauth2.CustomURLMapping{},
+				},
+				TwoFactorPolicy: "skip",
+			},
+		},
+		{
+			name: "unset two-factor policy",
+			args: []string{
+				"--id", "1",
+				"--skip-local-2fa=false",
+			},
+			authSource: &auth_model.Source{
+				ID:       1,
+				Type:     auth_model.OAuth2,
+				Name:     "test",
+				IsActive: true,
+				Cfg: &oauth2.Source{
 					CustomURLMapping: &oauth2.CustomURLMapping{},
 				},
 				TwoFactorPolicy: "",

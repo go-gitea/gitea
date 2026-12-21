@@ -30,8 +30,7 @@
   line-height: 24px;
 }
 
-.merge-section:has(form) > .item:not(.merge-box-footer),
-.merge-section:has(form) .merge-box-command-link {
+.merge-section:has(form) > .item:not(.merge-box-footer) {
   display: none;
 }
 
@@ -77,12 +76,16 @@
 }
 
 .merge-box-checks-group > .btn {
-  margin: 3px 0;
   padding: 4px 8px;
 }
 
 .merge-box-checks .commit-status-item {
+  height: 37px;
   padding-inline: 8px;
+}
+
+.merge-box-checks .ui.label {
+  line-height: 14px;
 }
 
 .merge-box-checks .commit-status-item:hover {
@@ -99,8 +102,18 @@
   transform: rotate(90deg);
 }
 
-.merge-box-auto-merge-desc {
-  flex: 1 1 240px; /* wrap below the button on narrow screens */
+.merge-box-footer-text {
+  flex: 1 1 0; /* beside the buttons, wrapping within itself */
+}
+
+@media (max-width: 767.98px) {
+  .merge-box-footer-text {
+    flex-basis: 100%;
+  }
+}
+
+.merge-box-blocked {
+  opacity: var(--opacity-disabled);
 }
 
 .merge-box-menu .item > .svg {

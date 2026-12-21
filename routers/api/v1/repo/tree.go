@@ -35,12 +35,12 @@ func GetTree(ctx *context.APIContext) {
 	//   required: true
 	// - name: recursive
 	//   in: query
-	//   description: show all directories and files
+	//   description: list files and directories recursively, limited to 100,000 entries or 7 MiB of git ls-tree output before pagination. Fetch omitted subtrees separately.
 	//   required: false
 	//   type: boolean
 	// - name: page
 	//   in: query
-	//   description: page number; the 'truncated' field in the response will be true if there are still more items after this page, false if the last page
+	//   description: page number, starting at 1. An empty page ends pagination.
 	//   required: false
 	//   type: integer
 	// - name: per_page

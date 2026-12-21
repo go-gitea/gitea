@@ -89,9 +89,6 @@ func NewIDFromString(hexHash string) (ObjectID, error) {
 	return theObjectFormat.MustID(b), nil
 }
 
-// TODO: remove this function, only use IsEmptyObjectID
-var IsEmptyCommitID = IsEmptyObjectID
-
 func IsEmptyObjectID(objectID string) bool {
 	return objectID == "" ||
 		len(objectID) == Sha1ObjectFormat.FullLength() && objectID == emptySha1ObjectIDHex ||

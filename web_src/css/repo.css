@@ -97,8 +97,7 @@
 }
 
 /* make all issue filter dropdown (user dashboard, repo issue list) menus popup leftward, to avoid go out the viewport (right side) */
-.list-header-filters .ui.dropdown .menu,
-.issue-list-toolbar .ui.dropdown .menu {
+.list-header-filters .ui.dropdown .menu {
   max-height: 500px;
   max-width: 300px;
   overflow-x: hidden;
@@ -107,8 +106,7 @@
 }
 
 /* the label-filter is the first dropdown, it shouldn't be shown leftward, otherwise it may go out the viewport (left side) */
-.list-header-filters .ui.dropdown.label-filter .menu,
-.issue-list-toolbar .ui.dropdown.label-filter .menu {
+.list-header-filters .ui.dropdown.label-filter .menu {
   min-width: max-content;
   right: unset;
   left: 0;
@@ -332,7 +330,7 @@
 }
 
 .issue-state-label {
-  display: flex !important;
+  display: inline-flex !important;
   align-items: center !important;
   font-size: 14px !important;
   padding: 7px 10px !important;
@@ -907,13 +905,6 @@
   color: inherit;
 }
 
-.repository .activity-header {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 /* if the element is for a checkbox, then it should have a padding-left to align to the checkbox's text */
 .repository.settings.branches .branch-protection .ui.checkbox .help,
 .repository.settings.branches .branch-protection .checkbox-sub-item {
@@ -996,6 +987,7 @@
   list-style: none;
   display: flex;
   gap: var(--gap-block);
+  overflow-wrap: anywhere;
 }
 
 #search-user-box .results .result .image {
@@ -1206,6 +1198,16 @@ tbody.commit-list {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: initial;
+}
+
+.single-commit-title {
+  flex: 1 1 0;
+}
+
+@media (max-width: 767.98px) {
+  .single-commit-title {
+    flex-basis: 100%;
+  }
 }
 
 .commit-body a.commit code,
@@ -1677,8 +1679,21 @@ tbody.commit-list {
   margin-top: 4px;
 }
 
-.ui.dropdown.branch-selector-dropdown .scrolling.menu {
+.ui.dropdown.branch-selector-dropdown > .menu > .scrolling.menu {
   max-width: min(400px, 90vw);
+  border-top: none;
+  padding-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-inline);
+}
+
+.ui.dropdown.branch-selector-dropdown .menu .item {
+  min-height: 30px;
+  padding: 0 10px !important;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-inline);
 }
 
 .branch-selector-dropdown .ui.button.branch-dropdown-button {
@@ -1726,13 +1741,7 @@ tbody.commit-list {
   border-top: 1px solid var(--color-secondary);
 }
 
-.branch-selector-dropdown .scrolling.menu {
-  border-top: none !important;
-}
-
 .branch-selector-dropdown .menu .item .rss-icon {
-  position: absolute;
-  right: 4px;
   visibility: hidden; /* only show RSS icon on hover */
 }
 

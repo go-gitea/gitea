@@ -37,6 +37,7 @@ var autoMergeDisabledReasonTrKeys = map[string]string{
 	"pushed_by_non_writer": "repo.pulls.auto_merge_disabled_reason.pushed_by_non_writer",
 	"base_changed":         "repo.pulls.auto_merge_disabled_reason.base_changed",
 	"work_in_progress":     "repo.pulls.auto_merge_disabled_reason.work_in_progress",
+	"push_rejected":        "repo.pulls.auto_merge_disabled_reason.push_rejected",
 }
 
 func trAutoMergeDisabledReason(locale translation.Locale, reason string) template.HTML {
@@ -170,16 +171,29 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxFormProps(ctx *context.Context
 		"textMergeCommitId":    ctx.Locale.Tr("repo.pulls.merge_commit_id"),
 		"textSelectMergeStyle": ctx.Locale.Tr("repo.pulls.select_merge_style"),
 		"textMergeTitle":       ctx.Locale.Tr("form.CommitMessage"),
-		"textMergeBlocked":     ctx.Locale.Tr("repo.pulls.merging_is_blocked"),
+		"textMergeBlocked":     ctx.Locale.Tr("repo.pulls.merging_is_blocked_desc"),
 
 		"isMergeStateClean":            data.IsMergeStateClean,
 		"canMergeNow":                  canMergeNow,
 		"showAutoMerge":                canAutoMerge && (!canMergeNow || data.hasOverridableBlockers),
-		"canBypassMerge":               canMergeNow && data.hasOverridableBlockers,
+		"canBypassMerge":               canMergeNow && (data.hasOverridableBlockers || data.MergeQueueLink != "" && data.canBypassProtection),
 		"textBypassRules":              ctx.Locale.Tr("repo.pulls.merge_bypass_rules"),
 		"pullHeadCommitID":             prInfo.CompareInfo.HeadCommitID,
 		"defaultMergeStyle":            mergeStyle,
 		"mergeStyles":                  mergeStyles,
 		"mergeMessageFieldPlaceHolder": ctx.Locale.Tr("repo.editor.commit_message_desc"),
+		"textCmdMergeHint":             util.Iif(data.ShowMergeInstructions, ctx.Locale.Tr("repo.pulls.cmd_instruction_merge_hint"), ""),
+		"textCmdInstructions":          util.Iif(data.ShowPullCommands, ctx.Locale.Tr("repo.pulls.cmd_instruction_hint"), ""),
+	}
+	if data.MergeQueueLink != "" {
+		data.MergeFormProps["queue"] = map[string]any{
+			"style":    prInfo.ProtectedBranchRule.MergeQueue.MergeMethod,
+			"button":   ctx.Tr("repo.pulls.merge_queue.merge_when_ready"),
+			"confirm":  ctx.Tr("repo.pulls.merge_queue.confirm_merge_when_ready"),
+			"help":     ctx.Locale.TrString("repo.pulls.merge_queue.help"),
+			"linkText": ctx.Locale.TrString("repo.pulls.merge_queue.link_text"),
+			"link":     data.MergeQueueLink,
+			"branch":   pull.BaseBranch,
+		}
 	}
 }

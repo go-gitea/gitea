@@ -59,7 +59,8 @@ func TestHeatmapEndpoints(t *testing.T) {
 	t.Run("FeedDivOnly", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 		for link, hasItems := range map[string]bool{
-			"/?div-only=true": true,
+			"/?div-only=true":                             true,
+			"/?div-only=true&year=2019":                   false,
 			"/user2?tab=activity&div-only=true&year=2020": true,
 			"/user2?tab=activity&div-only=true&year=2019": false,
 		} {
