@@ -5,6 +5,7 @@ package setting
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -93,4 +94,32 @@ THIRD = white rabbit
 	assert.False(t, extended.Enabled)
 	assert.False(t, extended.RunAtStart)
 	assert.Equal(t, "@every 72h", extended.Schedule)
+}
+
+func Test_getCronSettingsDuration(t *testing.T) {
+	type Base struct {
+		Enabled bool
+		Timeout time.Duration
+	}
+	type Config struct {
+		Base
+		OlderThan time.Duration
+	}
+
+	for value, want := range map[string]time.Duration{
+		"365":  365 * time.Second,
+		"-1":   -1 * time.Second,
+		"365s": 365 * time.Second,
+		"0":    time.Hour,
+		"365d": time.Hour,
+		"":     time.Hour,
+	} {
+		cfg, err := NewConfigProviderFromData("[cron.test]\nTIMEOUT = " + value + "\nOLDER_THAN = " + value)
+		assert.NoError(t, err)
+		config := &Config{Base: Base{Timeout: time.Hour}, OlderThan: time.Hour}
+		_, err = getCronSettings(cfg, "test", config)
+		assert.NoError(t, err)
+		assert.Equal(t, want, config.OlderThan, "value %q", value)
+		assert.Equal(t, want, config.Timeout, "value %q", value)
+	}
 }

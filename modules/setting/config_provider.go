@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -77,6 +78,7 @@ type iniConfigProvider struct {
 }
 
 type iniConfigSection struct {
+	ini *ini.File
 	sec *ini.Section
 }
 
@@ -201,7 +203,34 @@ func (s *iniConfigSection) Name() string {
 }
 
 func (s *iniConfigSection) MapTo(v any) error {
-	return s.sec.MapTo(v)
+	if err := s.sec.MapTo(v); err != nil {
+		return err
+	}
+	fixBareDurations(s.ini, s.sec, reflect.ValueOf(v).Elem())
+	return nil
+}
+
+// fixBareDurations makes MapTo read a duration without unit as seconds like MustDuration does, ini.v1 reads it as nanoseconds
+func fixBareDurations(file *ini.File, sec *ini.Section, val reflect.Value) {
+	for tpField, field := range val.Fields() {
+		name, _, _ := strings.Cut(tpField.Tag.Get("ini"), ",")
+		if name == "-" || !field.CanSet() {
+			continue
+		}
+		name = util.IfZero(name, file.NameMapper(tpField.Name))
+		if field.Kind() == reflect.Struct {
+			if fieldSec, err := file.GetSection(name); err == nil {
+				fixBareDurations(file, fieldSec, field)
+			}
+			continue
+		}
+		if field.Type() != reflect.TypeFor[time.Duration]() || !sec.HasKey(name) {
+			continue
+		}
+		if seconds, err := sec.Key(name).Int64(); err == nil && seconds != 0 { // ini.v1 keeps the default for 0
+			field.SetInt(int64(time.Duration(seconds) * time.Second))
+		}
+	}
 }
 
 func (s *iniConfigSection) HasKey(key string) bool {
@@ -232,8 +261,8 @@ func (s *iniConfigSection) DeleteKey(key string) {
 }
 
 func (s *iniConfigSection) ChildSections() (sections []ConfigSection) {
-	for _, s := range s.sec.ChildSections() {
-		sections = append(sections, &iniConfigSection{s})
+	for _, child := range s.sec.ChildSections() {
+		sections = append(sections, &iniConfigSection{ini: s.ini, sec: child})
 	}
 	return sections
 }
@@ -286,12 +315,12 @@ func NewConfigProviderFromFile(file string) (ConfigProvider, error) {
 }
 
 func (p *iniConfigProvider) Section(section string) ConfigSection {
-	return &iniConfigSection{sec: p.ini.Section(section)}
+	return &iniConfigSection{ini: p.ini, sec: p.ini.Section(section)}
 }
 
 func (p *iniConfigProvider) Sections() (sections []ConfigSection) {
 	for _, s := range p.ini.Sections() {
-		sections = append(sections, &iniConfigSection{s})
+		sections = append(sections, &iniConfigSection{ini: p.ini, sec: s})
 	}
 	return sections
 }
@@ -301,7 +330,7 @@ func (p *iniConfigProvider) NewSection(name string) (ConfigSection, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &iniConfigSection{sec: sec}, nil
+	return &iniConfigSection{ini: p.ini, sec: sec}, nil
 }
 
 func (p *iniConfigProvider) GetSection(name string) (ConfigSection, error) {
@@ -309,7 +338,7 @@ func (p *iniConfigProvider) GetSection(name string) (ConfigSection, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &iniConfigSection{sec: sec}, nil
+	return &iniConfigSection{ini: p.ini, sec: sec}, nil
 }
 
 func (p *iniConfigProvider) DeleteSection(name string) {
@@ -398,10 +427,10 @@ func deprecatedSetting(rootCfg ConfigProvider, oldSection, oldKey, newSection, n
 	}
 }
 
-// deprecatedSettingDB add a hint that the configuration has been moved to database but still kept in app.ini
+// deprecatedSettingDB adds a hint that the option has been moved to the database, app.ini is only its fallback
 func deprecatedSettingDB(rootCfg ConfigProvider, oldSection, oldKey string) {
 	if rootCfg.Section(oldSection).HasKey(oldKey) {
-		LogStartupProblem(1, log.ERROR, "Deprecation: config option `[%s].%s` present but it won't take effect because it has been moved to admin panel -> config setting", oldSection, oldKey)
+		LogStartupProblem(1, log.ERROR, "Deprecation: config option `[%s].%s` present but it only takes effect until the option is saved in admin panel -> config setting", oldSection, oldKey)
 	}
 }
 
