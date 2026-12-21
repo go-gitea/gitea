@@ -76,10 +76,6 @@
   -webkit-touch-callout: none;
 }
 
-.ui.dropdown .menu > .item:first-child {
-  border-top-width: 0;
-}
-
 .ui.dropdown .menu .hidden { /* for hidden dividers */
   display: none;
 }
@@ -202,7 +198,7 @@ select.ui.dropdown {
   overflow-y: auto;
   backface-visibility: hidden;
   outline: none;
-  margin: 3px -1px 0;
+  margin: 4px -1px 0;
   padding: 0;
   min-width: calc(100% + 2px);
   width: calc(100% + 2px);
@@ -254,10 +250,6 @@ select.ui.dropdown {
   overflow-wrap: normal;
 }
 
-.ui.selection.dropdown:hover {
-  box-shadow: none;
-}
-
 .ui.selection.active.dropdown {
   border-color: var(--color-primary);
 }
@@ -268,16 +260,11 @@ select.ui.dropdown {
 
 .ui.selection.dropdown:focus {
   border-color: var(--color-primary);
-  box-shadow: none;
 }
 
 .ui.selection.visible.dropdown > .text:not(.default) {
   font-weight: var(--font-weight-normal);
   color: var(--color-text);
-}
-
-.ui.selection.active.dropdown:hover {
-  border-color: var(--color-primary);
 }
 
 .ui.active.selection.dropdown > .dropdown.icon,
@@ -512,7 +499,7 @@ select.ui.dropdown {
 }
 
 .ui.upward.selection.dropdown .menu {
-  margin: 0 -1px 3px;
+  margin: 0 -1px 4px;
   border-radius: 0.28571429rem;
 }
 
@@ -754,7 +741,7 @@ select.ui.dropdown {
 }
 
 /* to override Fomantic's default display: block for ".menu .item", and use a slightly larger gap for menu item content
-the "!important" is necessary to override Fomantic UI menu item styles, meanwhile we should keep the "hidden" items still hidden
+the "!important" is necessary to override Fomantic UI menu item styles, meanwhile we should keep the "filtered" and "tw-hidden" items still hidden
 TODO: rename it to "flex-items-dropdown" in the future since it is only used for dropdown menu items, not for other menu items */
 .ui.dropdown .menu.flex-items-menu > .item:not(.filtered, .tw-hidden) {
   display: flex !important;

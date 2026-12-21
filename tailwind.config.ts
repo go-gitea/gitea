@@ -97,7 +97,7 @@ export default {
         // * inline style="display: none": it's difficult to tweak
         // only use:
         // * this ".tw-hidden" class
-        // * showElem/hideElem/toggleElem functions in "utils/dom.js"
+        // * showElem/hideElem/toggleElem functions in "utils/dom.ts"
         '.hidden.hidden': {
           'display': 'none',
         },

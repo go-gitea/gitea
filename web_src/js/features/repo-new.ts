@@ -22,17 +22,9 @@ function initRepoNewTemplateSearch(form: HTMLFormElement) {
   checkTemplate();
 
   const repoOwnerDropdown = initDropdown(elRepoOwnerDropdown);
-  initDropdown(elRepoTemplateDropdown, {
-    remote: {
-      url: (query) => `${appSubUrl}/repo/search?q=${encodeURIComponent(query)}&template=true&priority_owner_id=${repoOwnerDropdown.input!.value}`,
-      items: (data: RepoSearchResponse) => [
-        createElementFromAttrs('div', {class: 'item', 'data-value': ''}), // empty item means not using template
-        ...data.data.map(({repository}) => createElementFromAttrs('div', {class: 'item', 'data-value': repository.id}, repository.full_name)),
-      ],
-    },
-  });
   const onChangeOwner = function () {
-    const elOwnerItem = repoOwnerDropdown.findItem(repoOwnerDropdown.input!.value);
+    const ownerId = repoOwnerDropdown.input!.value;
+    const elOwnerItem = repoOwnerDropdown.findItem(ownerId);
     hideElem(elCreateRepoErrorMessage);
     elSubmitButton.disabled = false;
     if (elOwnerItem) {
@@ -41,6 +33,15 @@ function initRepoNewTemplateSearch(form: HTMLFormElement) {
       toggleElem(elCreateRepoErrorMessage, hasError);
       elSubmitButton.disabled = hasError;
     }
+    initDropdown(elRepoTemplateDropdown, {
+      remote: {
+        url: `${appSubUrl}/repo/search?q={query}&template=true&priority_owner_id=${ownerId}`,
+        items: (data: RepoSearchResponse) => [
+          createElementFromAttrs('div', {class: 'item', 'data-value': ''}), // empty item means not using template
+          ...data.data.map(({repository}) => createElementFromAttrs('div', {class: 'item', 'data-value': repository.id}, repository.full_name)),
+        ],
+      },
+    });
   };
   repoOwnerDropdown.input!.addEventListener('change', onChangeOwner);
   onChangeOwner();

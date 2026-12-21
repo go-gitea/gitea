@@ -300,7 +300,7 @@ export function initRepoIssueReferenceIssue() {
   const form = elDropdown.closest('form')!;
   const dropdown = initDropdown(elDropdown, {
     remote: {
-      url: (query) => `${appSubUrl}/repo/search?q=${encodeURIComponent(query)}&limit=20`,
+      url: `${appSubUrl}/repo/search?q={query}&limit=20`,
       items: (data: RepoSearchResponse) => data.data.map(({repository}) => createElementFromAttrs('div', {class: 'item', 'data-value': repository.full_name}, repository.full_name)),
     },
   });

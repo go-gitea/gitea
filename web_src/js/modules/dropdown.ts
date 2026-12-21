@@ -1,14 +1,22 @@
 import {ExclusiveFetch} from './fetch.ts';
 import {trString} from './i18n.ts';
 import {svg} from '../svg.ts';
-import {createElementFromAttrs, createElementFromHTML, generateElemId, isElemVisible, onInputDebounce, queryElemChildren, queryElems} from '../utils/dom.ts';
+import {
+  createElementFromAttrs,
+  createElementFromHTML,
+  generateElemId,
+  isElemVisible,
+  onInputDebounce,
+  queryElemChildren,
+  queryElems,
+} from '../utils/dom.ts';
 
 type DropdownOptions = {
   keepOpen?: boolean, // the caller handles the item clicks and hides the menu itself
   onHide?: () => void,
   onMenuUpdated?: () => void,
   remote?: {
-    url: (query: string) => string,
+    url: string, // "{query}" is replaced with the search text
     items: (data: any, query: string) => Element[],
   },
 };
@@ -64,14 +72,13 @@ export class Dropdown {
     // TODO: multiple selection is only partially supported. Check and test them one by one in the future.
     this.multiple = el.classList.contains('multiple');
     const triggerSearch = el.querySelector<HTMLInputElement>(':scope > input.search') ??
-      (el.classList.contains('search') ? createElementFromAttrs('input', {class: 'search'}) : null);
-    if (triggerSearch && !triggerSearch.parentElement) (this.text ?? this.menu).before(triggerSearch);
+      (el.classList.contains('search') ? el.insertBefore(createElementFromAttrs('input', {class: 'search'}), this.text ?? this.menu) : null);
     this.search = triggerSearch ?? this.menu.querySelector(':scope > .search > input, input.search');
     // the search input or the dropdown itself holds the focus, "aria-activedescendant" points to the highlighted item
     this.focusable = triggerSearch ?? el;
     if (!triggerSearch) el.tabIndex = el.classList.contains('disabled') ? -1 : 0;
     this.placeholder = this.text?.classList.contains('default') ? this.text.innerHTML : null;
-    this.autoDirection = !el.matches('.upward, .downward');
+    this.autoDirection = !el.matches('.upward, .downward'); // special popup-directions, prevent guessing the popup direction
     this.autoLeftward = !this.menu.classList.contains('left');
 
     // if there is an input, then it's a combobox, otherwise it's a menu
@@ -106,7 +113,8 @@ export class Dropdown {
     if (isComboBox) focusable.setAttribute('aria-haspopup', 'listbox');
     focusable.setAttribute('aria-controls', this.menu.id);
     focusable.setAttribute('aria-expanded', 'false');
-    this.search?.setAttribute('autocomplete', 'off'); // as a combobox, the input should not have autocomplete by default
+    // as a combobox, the input should not have autocomplete by default
+    if (this.search && !this.search.getAttribute('autocomplete')) this.search.setAttribute('autocomplete', 'off');
     if (this.search && this.search !== focusable) { // a search input in the menu is only shown, and focused, while the menu is open
       this.search.setAttribute('role', 'combobox');
       this.search.setAttribute('aria-controls', this.menu.id);
@@ -114,21 +122,19 @@ export class Dropdown {
     }
 
     // a selection dropdown's text is its value, other dropdowns are button-like and named by their visible text
-    if (!this.el.classList.contains('selection') && !focusable.hasAttribute('aria-label') && !focusable.hasAttribute('aria-labelledby')) {
-      const textElem = this.el.querySelector(':scope > .text, :scope > span');
-      if (textElem) {
-        textElem.id ||= generateElemId('_aria_dropdown_text_');
-        focusable.setAttribute('aria-labelledby', textElem.id);
-      }
-    }
+    if (this.el.classList.contains('selection') || focusable.matches('[aria-label], [aria-labelledby]')) return;
+    const textElem = this.el.querySelector(':scope > .text, :scope > span');
+    if (!textElem) return;
+    textElem.id ||= generateElemId('_aria_dropdown_text_');
+    focusable.setAttribute('aria-labelledby', textElem.id);
   }
 
   items(): HTMLElement[] {
     return Array.from(this.menu.querySelectorAll<HTMLElement>('.menu > .item'));
   }
 
-  findItem(value: string): HTMLElement | null {
-    return this.items().find((item) => itemValue(item) === value) ?? null;
+  findItem(value: string) {
+    return this.items().find((item) => itemValue(item) === value);
   }
 
   values(): string[] {
@@ -148,7 +154,7 @@ export class Dropdown {
     this.el.classList.add('active', 'visible');
     this.menu.classList.add('transition', 'visible');
     this.focusable.setAttribute('aria-expanded', 'true');
-    this.el._tippy?.hide();
+    this.el._tippy?.hide(); // hide associated tooltip while dropdown is open
     this.el._tippy?.disable();
     (this.search ?? this.focusable).focus();
     if (this.opts.remote) this.loadRemoteItems();
@@ -158,8 +164,8 @@ export class Dropdown {
 
   hide() {
     if (!this.isShown()) return;
-    if (shownDropdownEl === this.el) shownDropdownEl = null;
-    if (this.menu.contains(document.activeElement)) this.focusable.focus({preventScroll: true}); // the search input in the menu is hidden
+    shownDropdownEl = null;
+    if (this.menu.contains(document.activeElement)) this.focusable.focus({preventScroll: true}); // the search input in the menu is about to be hidden
     this.el.classList.remove('active', 'visible', 'keyboard-nav');
     this.menu.classList.remove('visible');
     if (this.autoDirection) this.el.classList.remove('upward');
@@ -167,6 +173,7 @@ export class Dropdown {
     this.focusable.setAttribute('aria-expanded', 'false');
     this.highlight(null);
     this.el._tippy?.enable();
+    // hide all tippy elements of items, in case some items have tooltip popup
     for (const el of this.menu.querySelectorAll('[data-tooltip-content]')) {
       el._tippy?.clearDelayTimeouts();
       el._tippy?.hide();
@@ -180,6 +187,7 @@ export class Dropdown {
     this.opts.onHide?.();
   }
 
+  // detect whether the menu is outside the viewport, and adjust the position
   updateDirection() {
     if (this.autoDirection) {
       this.el.classList.remove('upward');
@@ -262,7 +270,7 @@ export class Dropdown {
 
   async loadRemoteItems() {
     const query = this.search?.value.trim() ?? '';
-    const resp = this.remoteFetch.request(this.opts.remote!.url(query));
+    const resp = this.remoteFetch.request(this.opts.remote!.url.replace('{query}', () => encodeURIComponent(query)));
     resp.onResponseError(() => this.showMessage(window.config.i18n.error_occurred));
     const items = await resp.fetchJson((data) => this.opts.remote!.items(data, query));
     if (items) this.setItems(items);
@@ -279,7 +287,7 @@ export class Dropdown {
     if (this.isShown()) this.updateDirection();
   }
 
-  // make the items have correct aria attributes, the elements inside the items should not be focusable either
+  // make the items have correct aria attributes, the elements inside the items should not be focusable either, the focus stays on the dropdown primary element
   refreshItems() {
     for (const item of this.items()) {
       item.id ||= generateElemId('_aria_dropdown_item_');
@@ -327,8 +335,7 @@ export class Dropdown {
     const items = this.items().filter((item) => isItemVisible(item) && !item.classList.contains('disabled'));
     if (!items.length) return;
     const index = this.highlighted ? items.indexOf(this.highlighted) : -1;
-    const next = index === -1 ? (delta > 0 ? 0 : items.length - 1) : Math.min(Math.max(index + delta, 0), items.length - 1);
-    this.highlight(items[next]);
+    this.highlight(items[index === -1 && delta < 0 ? items.length - 1 : Math.min(Math.max(index + delta, 0), items.length - 1)]);
   }
 
   pickValue(value: string) {
@@ -342,7 +349,7 @@ export class Dropdown {
     this.updateItems();
     if (this.multiple) return this.renderLabels();
     if (!this.text) return;
-    const item = this.menu.querySelector('.menu > .item.active');
+    const item = this.findItem(this.input!.value);
     if (item) {
       this.text.classList.remove('default');
       setItemContent(this.text, item);
@@ -361,7 +368,6 @@ export class Dropdown {
       labels.delete(value);
       anchor.before(label);
       // make the label item and its "delete icon" have correct aria attributes
-      label.id ||= generateElemId('_aria_dropdown_label_');
       label.tabIndex = -1;
       const deleteIcon = label.querySelector('.delete.icon');
       deleteIcon?.setAttribute('aria-hidden', 'false');

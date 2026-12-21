@@ -81,7 +81,7 @@ function initDropdownUserRemoteSearch(el: HTMLElement) {
   const elSearchInput = el.querySelector<HTMLInputElement>('.ui.search input')!;
   const elItemFromInput = el.querySelector('.menu > .item-from-input')!;
 
-  addDelegatedEventListener(elMenu, 'click', '.item', (item) => {
+  addDelegatedEventListener(elMenu, 'click', '.menu > .item', (item) => {
     window.location.assign(actionJumpUrl.replace('{username}', () => encodeURIComponent(item.getAttribute('data-value')!)));
   });
 
@@ -112,7 +112,7 @@ function initDropdownUserRemoteSearch(el: HTMLElement) {
     onHide: syncItemFromInput,
     onMenuUpdated: () => syncItemFromInput(),
     remote: {
-      url: (query) => `${searchUrl}&q=${encodeURIComponent(query)}`,
+      url: `${searchUrl}&q={query}`,
       items: (resp: IssuePosterResponse) => {
         // the content is provided by backend IssuePosters handler
         processedResults.length = 0;

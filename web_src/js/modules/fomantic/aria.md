@@ -2,8 +2,8 @@
 
 This document is used as aria/accessibility(a11y) reference for future developers.
 
-There are a lot of a11y problems in the Fomantic UI library. Files in 
-`web_src/js/modules/fomantic/` are used as a workaround to make the UI more accessible.
+The templates use Fomantic UI style markup, which has a lot of a11y problems. Files in
+`web_src/js/modules/fomantic/` and `web_src/js/modules/dropdown.ts` work around them to make the UI more accessible.
 
 To test the aria/accessibility with screen readers, developers can use the following steps:
 
@@ -65,6 +65,12 @@ The dropdown (`web_src/js/modules/dropdown.ts`, with the Fomantic UI dropdown ma
 * More complex usages, like the Issue Label selector
 
 The focus stays on the dropdown or its search input, the menu hides when the focus leaves.
+
+Expected keyboard interactions:
+
+* Tab moves the focus to the next focusable element (not a menu item) and hides the menu
+* ArrowUp/ArrowDown open the menu and move between the items
+* Enter opens the menu or clicks the highlighted item, Escape hides the menu
 
 At the moment, the aria-related code only tries to partially resolve the a11y problems for dropdowns with items.
 

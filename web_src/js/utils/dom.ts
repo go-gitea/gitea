@@ -15,6 +15,7 @@ function elementsCall(el: ElementArg, func: ElementsCallbackWithArgs, ...args: a
     func(el, ...args);
     return [el];
   } else if (el.length !== undefined) {
+    // this works for: NodeList, HTMLCollection, Array
     for (const elem of el) func(elem, ...args);
     return el;
   }

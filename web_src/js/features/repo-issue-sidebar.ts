@@ -62,7 +62,7 @@ export function initRepoIssueSidebarDependency(elSidebar: HTMLElement) {
   const currIssueId = elDropdown.getAttribute('data-issue-id');
   initDropdown(elDropdown, {
     remote: {
-      url: (query) => issueSearchUrl.replace('{query}', () => encodeURIComponent(query)),
+      url: issueSearchUrl,
       // Don't list current issue in the dependency list.
       items: (issues: Issue[]) => issues.filter((issue) => String(issue.id) !== currIssueId).map((issue) => createElementFromHTML(html`
         <div class="item" data-value="${issue.id}">

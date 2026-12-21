@@ -40,7 +40,7 @@ function initFooterThemeSelector() {
   if (!elDropdown) return; // some pages don't have footer, for example: 500.tmpl
   initDropdown(elDropdown, {
     remote: {
-      url: () => `${appSubUrl}/-/web-theme/list`,
+      url: `${appSubUrl}/-/web-theme/list`,
       items: (data: {results: Array<{name: string, value: string, class: string}>}) => data.results.map((theme) => createElementFromHTML(html`<div class="${theme.class}" data-value="${theme.value}">${htmlRaw(theme.name)}</div>`)),
     },
   });

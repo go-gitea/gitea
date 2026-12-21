@@ -31,24 +31,30 @@ function showContentHistoryDetail(issueBaseUrl: string, commentId: string, histo
     </dialog>
   `);
   const elOptionsDropdown = elDetailDialog.querySelector('.ui.dropdown.dialog-header-options')!;
-  addDelegatedEventListener(elOptionsDropdown, 'click', '.menu > .item[data-option-item="delete"]', async () => {
-    if (!await confirmModal({content: i18nTextDeleteFromHistoryConfirm, confirmButtonColor: 'red'})) return;
-    try {
-      const params = new URLSearchParams();
-      params.append('comment_id', commentId);
-      params.append('history_id', historyId);
+  addDelegatedEventListener(elOptionsDropdown, 'click', '.menu > .item', async (item) => {
+    const optionItem = item.getAttribute('data-option-item');
+    if (optionItem === 'delete') {
+      if (await confirmModal({content: i18nTextDeleteFromHistoryConfirm, confirmButtonColor: 'red'})) {
+        try {
+          const params = new URLSearchParams();
+          params.append('comment_id', commentId);
+          params.append('history_id', historyId);
 
-      const response = await POST(`${issueBaseUrl}/content-history/soft-delete?${params.toString()}`);
-      const resp = await response.json();
+          const response = await POST(`${issueBaseUrl}/content-history/soft-delete?${params.toString()}`);
+          const resp = await response.json();
 
-      if (resp.ok) {
-        hideModal(elDetailDialog);
-      } else {
-        showErrorToast(resp.message);
+          if (resp.ok) {
+            hideModal(elDetailDialog);
+          } else {
+            showErrorToast(resp.message);
+          }
+        } catch (error) {
+          console.error('Error:', error);
+          showErrorToast('An error occurred while deleting the history.');
+        }
       }
-    } catch (error) {
-      console.error('Error:', error);
-      showErrorToast('An error occurred while deleting the history.');
+    } else { // required by eslint
+      showErrorToast(`unknown option item: ${optionItem}`);
     }
   });
   showModal(elDetailDialog, {
@@ -95,7 +101,7 @@ function showContentHistoryMenu(issueBaseUrl: string, elCommentItem: Element, co
   const elDropdown = elHeaderLeft.querySelector<HTMLElement>('.ui.dropdown.content-history-menu')!;
   initDropdown(elDropdown, {
     remote: {
-      url: () => `${issueBaseUrl}/content-history/list?comment_id=${commentId}`,
+      url: `${issueBaseUrl}/content-history/list?comment_id=${commentId}`,
       items: (data: {results: Array<{name: string, value: number}>}) => data.results.map((item) => createElementFromHTML(html`<div class="item" data-value="${item.value}">${htmlRaw(item.name)}</div>`)),
     },
   });

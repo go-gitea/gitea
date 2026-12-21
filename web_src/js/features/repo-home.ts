@@ -16,7 +16,7 @@ export function initRepoTopicBar() {
   const topicDropdown = editDiv.querySelector<HTMLElement>('.ui.dropdown')!;
   const dropdown = initDropdown(topicDropdown, {
     remote: {
-      url: (query) => `${appSubUrl}/explore/topics/search?q=${encodeURIComponent(query)}`,
+      url: `${appSubUrl}/explore/topics/search?q={query}`,
       items: (data: TopicSearchResponse, query) => {
         const topics = data.topics.map((topic) => topic.topic_name).filter((topic) => topic !== query.toLowerCase());
         if (query && !query.includes(',')) topics.unshift(query.toLowerCase()); // a new topic can be added by the typed text
@@ -24,9 +24,9 @@ export function initRepoTopicBar() {
       },
     },
   });
-  dropdown.search!.addEventListener('keydown', (e) => {
+  dropdown.search!.addEventListener('keydown', (e) => { // Enter adds the typed topic before its search results arrive
     const topic = dropdown.search!.value.trim().toLowerCase();
-    if (e.key !== 'Enter' || dropdown.highlighted || !topic || topic.includes(',')) return; // the typed topic before its search results arrive
+    if (e.key !== 'Enter' || dropdown.highlighted || !topic || topic.includes(',')) return;
     if (!dropdown.values().includes(topic)) dropdown.pickValue([...dropdown.values(), topic].join(','));
     dropdown.search!.value = '';
     dropdown.onSearchInput();

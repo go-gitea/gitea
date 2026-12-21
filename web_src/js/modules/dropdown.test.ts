@@ -16,7 +16,8 @@ test('dropdown-select', () => {
   let changes = 0;
   select.addEventListener('change', () => changes++);
   dropdown.el.click();
-  expect(dropdown.isShown()).toBe(true);
+  dropdown.el.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp'}));
+  expect([dropdown.isShown(), dropdown.highlighted!.textContent]).toEqual([true, '1']);
   dropdown.findItem('1')!.click();
   expect([dropdown.isShown(), select.value, dropdown.text!.textContent, changes]).toEqual([false, '1', '1', 1]);
   dropdown.setValue('');
@@ -27,7 +28,6 @@ test('dropdown-multiple-search', () => {
   window.config.i18n = {remove_label_str: 'Remove "%s"'};
   const el = createElementFromHTML<HTMLElement>(`<div class="ui multiple search selection dropdown">
     <input type="hidden" value="a">
-    <div class="default text">pick</div>
     <div class="menu">
       <div class="item" data-value="a">Apple</div>
       <div class="item" data-value="b">Banana</div>
@@ -39,15 +39,29 @@ test('dropdown-multiple-search', () => {
   const labelTexts = () => Array.from(el.querySelectorAll(':scope > .ui.label'), (label) => label.textContent.trim());
   expect(labelTexts()).toEqual(['Apple']);
 
-  dropdown.search!.value = 'an';
+  dropdown.search!.value = 'a';
   dropdown.search!.dispatchEvent(new Event('input'));
   expect(dropdown.items().filter((item) => !item.classList.contains('filtered')).map((item) => item.textContent)).toEqual(['Banana']);
   dropdown.search!.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
-  expect([dropdown.input!.value, dropdown.search!.value, dropdown.isShown()]).toEqual(['a,b', '', true]);
-  expect(labelTexts()).toEqual(['Apple', 'Banana']);
+  expect([dropdown.input!.value, dropdown.search!.value, dropdown.isShown(), labelTexts()]).toEqual(['a,b', '', true, ['Apple', 'Banana']]);
 
   el.querySelector('.ui.label[data-value="a"] > .delete.icon')!.dispatchEvent(new MouseEvent('click', {bubbles: true}));
-  expect([dropdown.input!.value, labelTexts()]).toEqual(['b', ['Banana']]);
+  dropdown.search!.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+  expect([dropdown.input!.value, labelTexts(), dropdown.isShown()]).toEqual(['b', ['Banana'], false]);
+
+  dropdown.setItems([createElementFromHTML('<div class="item" data-value="d">Date</div>')]);
+  dropdown.setItems([createElementFromHTML('<div class="item" data-value="e">Elder</div>')]);
+  dropdown.setValue('b,e');
+  expect([dropdown.items().map((item) => item.textContent), labelTexts()]).toEqual([['Apple', 'Banana', 'Cherry', 'Elder'], ['Banana', 'Elder']]);
+});
+
+test('dropdown-menu-search', () => {
+  const el = createElementFromHTML<HTMLElement>(`<div class="ui dropdown"><div class="menu"><input class="search"><div class="item">a</div></div></div>`);
+  document.body.append(el);
+  const dropdown = initDropdown(el);
+  dropdown.el.click();
+  dropdown.search!.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
+  expect([document.activeElement === dropdown.search, dropdown.search!.role, dropdown.search!.getAttribute('aria-activedescendant')]).toEqual([true, 'combobox', dropdown.items()[0].id]);
 });
 
 test('hideScopedEmptyDividers-simple', () => {

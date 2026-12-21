@@ -10,7 +10,7 @@ export function initRunnerGroupForm(form: HTMLFormElement) {
   });
   initDropdown(repoDropdown, {
     remote: {
-      url: (query) => repoDropdown.getAttribute('data-query-url')!.replace('{query}', () => encodeURIComponent(query)),
+      url: repoDropdown.getAttribute('data-query-url')!,
       items: (data: RepoSearchResponse) => data.data.map(({repository}) => createElementFromAttrs('div', {class: 'item', 'data-value': repository.id}, repository.full_name)),
     },
   });

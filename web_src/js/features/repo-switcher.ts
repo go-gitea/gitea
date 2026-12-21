@@ -18,7 +18,7 @@ export function initRepoSwitcher(el: HTMLElement) {
   const currentFullName = el.getAttribute('data-current-full-name');
   initDropdown(el, {
     remote: {
-      url: (query) => el.getAttribute('data-query-url')!.replace('{query}', () => encodeURIComponent(query)),
+      url: el.getAttribute('data-query-url')!,
       items: (data: RepoSearchResponse) => data.data.map(({repository: repo}) => {
         const svgCheck = repo.full_name === currentFullName ? svg('octicon-check', 16) : '';
         const svgRepoIcon = repoIcon(repo);
