@@ -65,6 +65,7 @@ func TestTransferOwnership(t *testing.T) {
 
 	transferredRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
 	assert.EqualValues(t, 1, transferredRepo.OwnerID) // repo_transfer.yml id=1
+	assert.Equal(t, "user1/repo3", transferredRepo.StoragePath)
 	assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 3}).UseOwnerSSHKey)
 	assert.False(t, unittest.AssertExistsAndLoadBean(t, &repo_model.PushMirror{RepoID: 3, RemoteName: "ssh"}).UseOwnerSSHKey)
 	unittest.AssertNotExistsBean(t, &repo_model.RepoTransfer{ID: 1})
@@ -227,4 +228,19 @@ func TestRepositoryTransferRejection(t *testing.T) {
 	err = AcceptTransferOwnership(t.Context(), repo, doer)
 	assert.Error(t, err)
 	assert.True(t, IsRepositoryLimitReached(err))
+}
+
+func TestChangeRepositoryNameUpdatesStoragePath(t *testing.T) {
+	registerNotifier()
+	assert.NoError(t, unittest.PrepareTestDatabase())
+
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	require.NoError(t, ChangeRepositoryName(t.Context(), doer, repo, "Repo1-Renamed"))
+
+	renamed := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	assert.Equal(t, "user2/repo1-renamed", renamed.StoragePath)
+	exist, err := git.IsRepositoryExist(t.Context(), renamed)
+	assert.NoError(t, err)
+	assert.True(t, exist)
 }
