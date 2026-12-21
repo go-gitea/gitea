@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -76,7 +75,7 @@ type iniConfigProvider struct {
 	dryRun          bool     // saving succeeds but doesn't write the file
 	loadedFromEmpty bool     // whether the file has not existed previously
 	reported        sync.Map // names of the options which have been reported as invalid
-	options         sync.Map // [2]string{section, key} => default value (string or nil) of the options Gitea knows
+	options         sync.Map // optionName => default value (string or nil) of the options Gitea knows
 }
 
 // iniConfigSection doesn't need to exist in the file, it is created by the first write
@@ -469,35 +468,6 @@ func (p *iniConfigProvider) checkCutOffValues() {
 			if key.IsCutOff() {
 				LogStartupProblem(1, log.WARN, "The value of config option `[%s].%s` ends before the \"#\" or \";\" in line %d, put it in backticks if it is not a comment", sec.Name(), key.Name(), key.Line())
 			}
-		}
-	}
-}
-
-// registerOption remembers which options Gitea knows, to report the unknown ones in app.ini
-func (p *iniConfigProvider) registerOption(section, key, defaultVal string, hasDefault bool) {
-	name := [2]string{section, key}
-	if hasDefault {
-		p.options.LoadOrStore(name, defaultVal)
-		if old, _ := p.options.Load(name); old == nil {
-			p.options.Store(name, defaultVal)
-		}
-		return
-	}
-	p.options.LoadOrStore(name, nil)
-}
-
-// declareOptions is for options which are only read under some condition, otherwise they would be reported as unknown
-func declareOptions(rootCfg ConfigProvider, section string, keys ...string) {
-	for _, key := range keys {
-		rootCfg.Section(section).HasKey(key)
-	}
-}
-
-// declareOptionsOf declares the options of a struct which could be passed to mustMapSetting
-func declareOptionsOf(rootCfg ConfigProvider, section string, setting any) {
-	if sec, ok := rootCfg.Section(section).(*iniConfigSection); ok {
-		if err := sec.mapToStruct(reflect.ValueOf(setting).Elem(), false); err != nil {
-			log.Fatal("Failed to declare %s settings: %v", section, err)
 		}
 	}
 }

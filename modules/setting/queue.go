@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/util"
 )
@@ -27,8 +26,8 @@ type QueueSettings struct {
 	MaxWorkers  int
 }
 
-func GetQueueSettings(rootCfg ConfigProvider, name string) (QueueSettings, error) {
-	queueSettingsDefault := QueueSettings{
+func defaultQueueSettings() QueueSettings {
+	return QueueSettings{
 		Type:    "level",         // dummy, channel, level, redis
 		Datadir: "queues/common", // relative to AppDataPath
 		Length:  100000,          // queue length before a channel queue will block
@@ -36,23 +35,13 @@ func GetQueueSettings(rootCfg ConfigProvider, name string) (QueueSettings, error
 		QueueName:   "_queue",
 		SetName:     "_unique",
 		BatchLength: 20,
-		MaxWorkers:  runtime.NumCPU() / 2,
+		MaxWorkers:  min(max(runtime.NumCPU()/2, 1), 10),
 	}
-	if queueSettingsDefault.MaxWorkers < 1 {
-		queueSettingsDefault.MaxWorkers = 1
-	}
-	if queueSettingsDefault.MaxWorkers > 10 {
-		queueSettingsDefault.MaxWorkers = 10
-	}
+}
 
-	// deep copy default settings
-	cfg := QueueSettings{}
-	if cfgBs, err := json.Marshal(queueSettingsDefault); err != nil {
-		return cfg, err
-	} else if err = json.Unmarshal(cfgBs, &cfg); err != nil {
-		return cfg, err
-	}
-
+func GetQueueSettings(rootCfg ConfigProvider, name string) (QueueSettings, error) {
+	queueSettingsDefault := defaultQueueSettings()
+	cfg := queueSettingsDefault
 	cfg.Name = name
 	if sec, err := rootCfg.GetSection("queue"); err == nil {
 		if err = sec.MapTo(&cfg); err != nil {

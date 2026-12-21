@@ -24,7 +24,10 @@ var Mirror = struct {
 	DefaultInterval: 8 * time.Hour,
 }
 
+var defaultMirror = Mirror
+
 func loadMirrorFrom(rootCfg ConfigProvider) {
+	Mirror = defaultMirror
 	mustMapSetting(rootCfg, "mirror", &Mirror)
 
 	if !Mirror.Enabled {

@@ -116,6 +116,11 @@ func TestConfigValidate(t *testing.T) {
 	_, err = validate(deprecated, "--strict")
 	require.ErrorContains(t, err, "has 0 errors and 1 warnings")
 
+	out, err = validate("[service]\nDISABLE_REGISTRATOIN = true\nHTTP_PORT = 1\n")
+	require.NoError(t, err)
+	require.Contains(t, out, "warn: Unknown config option `[service].DISABLE_REGISTRATOIN` in line 2")
+	require.Contains(t, out, "did you mean `[server].HTTP_PORT`?")
+
 	// the missing secrets aren't generated
 	_, err = validate("[server]\nLFS_START_SERVER = true\n[security]\nINSTALL_LOCK = true\n")
 	require.NoError(t, err)

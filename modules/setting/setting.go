@@ -230,6 +230,7 @@ func LoadSettings() {
 func ValidateSettings() {
 	CfgProvider.SetDryRun()
 	LoadCommonSettings()
+	prepareLoggerConfig(CfgProvider)
 	loadSettings()
 	for _, sec := range CfgProvider.Section("queue").ChildSections() {
 		_, _ = GetQueueSettings(CfgProvider, strings.TrimPrefix(sec.Name(), "queue."))
@@ -254,6 +255,9 @@ func loadSettings() {
 	loadProjectFrom(CfgProvider)
 	loadMimeTypeMapFrom(CfgProvider)
 	removedSection(CfgProvider, "federation", "the unfinished federation feature has been removed")
+	if p, ok := CfgProvider.(*iniConfigProvider); ok {
+		p.reportUnknownOptions()
+	}
 }
 
 // LoadSettingsForInstall initializes the settings for install

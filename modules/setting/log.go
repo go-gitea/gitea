@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/util"
 )
 
@@ -33,23 +34,38 @@ var Log LogGlobalConfig
 const accessLogTemplateDefault = `{{.Ctx.RemoteHost}} - {{.Identity}} {{.Start.Format "[02/Jan/2006:15:04:05 -0700]" }} "{{.Ctx.Req.Method}} {{.Ctx.Req.URL.RequestURI}} {{.Ctx.Req.Proto}}" {{.ResponseWriter.Status}} {{.ResponseWriter.Size}} "{{.Ctx.Req.Referer}}" "{{.Ctx.Req.UserAgent}}"`
 
 func loadLogGlobalFrom(rootCfg ConfigProvider) {
-	sec := rootCfg.Section("log")
-
-	Log.Level = log.LevelFromString(sec.Key("LEVEL").MustString(log.INFO.String()))
-	Log.StacktraceLogLevel = log.LevelFromString(sec.Key("STACKTRACE_LEVEL").MustString(log.NONE.String()))
-	Log.BufferLen = sec.Key("BUFFER_LEN").MustInt(10000)
-	Log.Mode = sec.Key("MODE").MustString("console")
-
-	Log.RootPath = sec.Key("ROOT_PATH").MustString(filepath.Join(AppWorkPath, "log"))
-	if !filepath.IsAbs(Log.RootPath) {
-		Log.RootPath = filepath.Join(AppWorkPath, Log.RootPath)
+	opts := struct {
+		RootPath          string
+		Mode              string
+		Level             string
+		StacktraceLevel   string
+		BufferLen         int
+		EnableSSHLog      bool `ini:"ENABLE_SSH_LOG"`
+		AccessLogTemplate string
+		RequestIDHeaders  []string `ini:"REQUEST_ID_HEADERS"`
+	}{
+		RootPath:          filepath.Join(AppWorkPath, "log"),
+		Mode:              "console",
+		Level:             log.INFO.String(),
+		StacktraceLevel:   log.NONE.String(),
+		BufferLen:         10000,
+		AccessLogTemplate: accessLogTemplateDefault,
 	}
-	Log.RootPath = util.FilePathJoinAbs(Log.RootPath)
+	mustMapSetting(rootCfg, "log", &opts)
 
-	Log.EnableSSHLog = sec.Key("ENABLE_SSH_LOG").MustBool(false)
-
-	Log.AccessLogTemplate = sec.Key("ACCESS_LOG_TEMPLATE").MustString(accessLogTemplateDefault)
-	Log.RequestIDHeaders = sec.Key("REQUEST_ID_HEADERS").Strings(",")
+	if !filepath.IsAbs(opts.RootPath) {
+		opts.RootPath = filepath.Join(AppWorkPath, opts.RootPath)
+	}
+	Log = LogGlobalConfig{
+		RootPath:           util.FilePathJoinAbs(opts.RootPath),
+		Mode:               opts.Mode,
+		Level:              log.LevelFromString(opts.Level),
+		StacktraceLogLevel: log.LevelFromString(opts.StacktraceLevel),
+		BufferLen:          opts.BufferLen,
+		EnableSSHLog:       opts.EnableSSHLog,
+		AccessLogTemplate:  opts.AccessLogTemplate,
+		RequestIDHeaders:   opts.RequestIDHeaders,
+	}
 }
 
 func prepareLoggerConfig(rootCfg ConfigProvider) {
@@ -110,6 +126,49 @@ func LogPrepareFilenameForWriter(fileName, defaultFileName string) string {
 	return fileName
 }
 
+type logWriterOptions struct {
+	Level           string
+	StacktraceLevel string
+	Prefix          string
+	Expression      string
+	Flags           string
+
+	// console
+	Stderr   bool
+	Colorize optional.Option[bool]
+
+	// file
+	FileName         string
+	LogRotate        bool
+	MaxSizeShift     int
+	DailyRotate      bool
+	MaxDays          int
+	Compress         bool
+	CompressionLevel int
+
+	// conn
+	ReconnectOnMsg bool
+	Reconnect      bool
+	Protocol       string `enum:"tcp,unix,udp"`
+	Addr           string
+}
+
+func defaultLogWriterOptions() logWriterOptions {
+	return logWriterOptions{
+		Level:            Log.Level.String(),
+		StacktraceLevel:  Log.StacktraceLogLevel.String(),
+		Flags:            "stdflags",
+		LogRotate:        true,
+		MaxSizeShift:     28,
+		DailyRotate:      true,
+		MaxDays:          7,
+		Compress:         true,
+		CompressionLevel: -1,
+		Protocol:         "tcp",
+		Addr:             ":7020",
+	}
+}
+
 func loadLogModeByName(rootCfg ConfigProvider, loggerName, modeName string) (writerName, writerType string, writerMode log.WriterMode, err error) {
 	sec := rootCfg.Section("log." + modeName)
 
@@ -120,50 +179,47 @@ func loadLogModeByName(rootCfg ConfigProvider, loggerName, modeName string) (wri
 	}
 
 	writerName = modeName
-	defaultFlags := "stdflags"
+	opts := defaultLogWriterOptions()
 	defaultFilaName := "gitea.log"
 	if loggerName == "access" {
 		// "access" logger is special, by default it doesn't have output flags, so it also needs a new writer name to avoid conflicting with other writers.
 		// so "access" logger's writer name is usually "file.access" or "console.access"
 		writerName += ".access"
-		defaultFlags = "none"
+		opts.Flags = "none"
 		defaultFilaName = "access.log"
 	}
 
-	writerMode.Level = log.LevelFromString(ConfigInheritedKeyString(sec, "LEVEL", Log.Level.String()))
-	writerMode.StacktraceLevel = log.LevelFromString(ConfigInheritedKeyString(sec, "STACKTRACE_LEVEL", Log.StacktraceLogLevel.String()))
-	writerMode.Prefix = ConfigInheritedKeyString(sec, "PREFIX")
-	writerMode.Expression = ConfigInheritedKeyString(sec, "EXPRESSION")
-	writerMode.Flags = log.FlagsFromString(ConfigInheritedKeyString(sec, "FLAGS", defaultFlags))
+	if err := sec.MapTo(&opts); err != nil {
+		return "", "", writerMode, err
+	}
+	writerMode.Level = log.LevelFromString(opts.Level)
+	writerMode.StacktraceLevel = log.LevelFromString(opts.StacktraceLevel)
+	writerMode.Prefix = opts.Prefix
+	writerMode.Expression = opts.Expression
+	writerMode.Flags = log.FlagsFromString(opts.Flags)
 
 	switch writerType {
 	case "console":
-		useStderr := sec.Key("STDERR").MustBool(false)
-		defaultCanColor := log.CanColorStdout
-		if useStderr {
-			defaultCanColor = log.CanColorStderr
-		}
-		writerOption := log.WriterConsoleOption{Stderr: useStderr}
-		writerMode.Colorize = sec.Key("COLORIZE").MustBool(defaultCanColor)
-		writerMode.WriterOption = writerOption
+		writerMode.Colorize = opts.Colorize.ValueOrDefault(util.Iif(opts.Stderr, log.CanColorStderr, log.CanColorStdout))
+		writerMode.WriterOption = log.WriterConsoleOption{Stderr: opts.Stderr}
 	case "file":
-		fileName := LogPrepareFilenameForWriter(sec.Key("FILE_NAME").String(), defaultFilaName)
+		fileName := LogPrepareFilenameForWriter(opts.FileName, defaultFilaName)
 		writerOption := log.WriterFileOption{}
 		writerOption.FileName = fileName + filenameSuffix // FIXME: the suffix doesn't seem right, see its related comments
-		writerOption.LogRotate = sec.Key("LOG_ROTATE").MustBool(true)
-		writerOption.MaxSize = 1 << uint(sec.Key("MAX_SIZE_SHIFT").MustInt(28))
-		writerOption.DailyRotate = sec.Key("DAILY_ROTATE").MustBool(true)
-		writerOption.MaxDays = sec.Key("MAX_DAYS").MustInt(7)
-		writerOption.Compress = sec.Key("COMPRESS").MustBool(true)
-		writerOption.CompressionLevel = sec.Key("COMPRESSION_LEVEL").MustInt(-1)
+		writerOption.LogRotate = opts.LogRotate
+		writerOption.MaxSize = 1 << uint(opts.MaxSizeShift)
+		writerOption.DailyRotate = opts.DailyRotate
+		writerOption.MaxDays = opts.MaxDays
+		writerOption.Compress = opts.Compress
+		writerOption.CompressionLevel = opts.CompressionLevel
 		writerMode.WriterOption = writerOption
 	case "conn":
-		writerOption := log.WriterConnOption{}
-		writerOption.ReconnectOnMsg = sec.Key("RECONNECT_ON_MSG").MustBool()
-		writerOption.Reconnect = sec.Key("RECONNECT").MustBool()
-		writerOption.Protocol = sec.Key("PROTOCOL").In("tcp", []string{"tcp", "unix", "udp"})
-		writerOption.Addr = sec.Key("ADDR").MustString(":7020")
-		writerMode.WriterOption = writerOption
+		writerMode.WriterOption = log.WriterConnOption{
+			ReconnectOnMsg: opts.ReconnectOnMsg,
+			Reconnect:      opts.Reconnect,
+			Protocol:       opts.Protocol,
+			Addr:           opts.Addr,
+		}
 	default:
 		if !log.HasEventWriter(writerType) {
 			return "", "", writerMode, fmt.Errorf("invalid log writer type (mode): %s, maybe it needs something like 'MODE=file' in [log.%s] section", writerType, modeName)

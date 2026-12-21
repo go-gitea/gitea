@@ -16,6 +16,9 @@ var Metrics = struct {
 	EnabledIssueByRepository: false,
 }
 
+var defaultMetrics = Metrics
+
 func loadMetricsFrom(rootCfg ConfigProvider) {
+	Metrics = defaultMetrics
 	mustMapSetting(rootCfg, "metrics", &Metrics)
 }

@@ -191,7 +191,7 @@ func loadServerOptions(rootCfg ConfigProvider) serverOptions {
 		LandingPage:                "home",
 	}
 	mustMapSetting(rootCfg, "server", &opts)
-	declareOptions(rootCfg, "server", "DOMAIN", "ACME_EAB_HMAC", "ACME_EAB_HMAC_URI") // DOMAIN is only used by references in other options
+	declareOptions(rootCfg.Section("server"), "DOMAIN", "ACME_EAB_HMAC", "ACME_EAB_HMAC_URI") // DOMAIN is only used by references in other options
 	return opts
 }
 

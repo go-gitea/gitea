@@ -25,7 +25,10 @@ var Audit = struct {
 	RetentionDays: 30,
 }
 
+var defaultAudit = Audit
+
 func loadAuditFrom(rootCfg ConfigProvider) {
+	Audit = defaultAudit
 	mustMapSetting(rootCfg, "audit", &Audit)
 
 	Audit.RecordOutput = AuditRecordOutput(strings.ToLower(strings.TrimSpace(string(Audit.RecordOutput))))

@@ -19,6 +19,9 @@ var Other = OtherConfig{
 	EnableFeed:                 true,
 }
 
+var defaultOther = Other
+
 func loadOtherFrom(rootCfg ConfigProvider) {
+	Other = defaultOther
 	mustMapSetting(rootCfg, "other", &Other)
 }

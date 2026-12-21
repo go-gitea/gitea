@@ -20,7 +20,6 @@ import (
 // Mailer represents mail service.
 type Mailer struct {
 	// Mailer
-	Name                 string              `ini:"NAME"`
 	From                 string              `ini:"FROM"`
 	EnvelopeFrom         string              `ini:"ENVELOPE_FROM"`
 	OverrideEnvelopeFrom bool                `ini:"-"`
@@ -70,14 +69,13 @@ func loadMailsFrom(rootCfg ConfigProvider) {
 func loadMailerFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("mailer")
 	mailService := &Mailer{
-		Name:                AppName,
 		EnableHelo:          true,
 		SendmailPath:        "sendmail",
 		SendmailTimeout:     5 * time.Minute,
 		SendmailConvertCRLF: true,
 	}
-	declareOptionsOf(rootCfg, "mailer", mailService)
-	declareOptions(rootCfg, "mailer", "HOST", "SENDMAIL_ARGS")
+	declareOptionsOf(rootCfg.Section("mailer"), mailService)
+	declareOptions(rootCfg.Section("mailer"), "HOST", "SENDMAIL_ARGS")
 	overrideHeader := rootCfg.Section("mailer.override_header").Keys()
 	if !sec.Key("ENABLED").MustBool() {
 		return

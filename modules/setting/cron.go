@@ -28,5 +28,6 @@ func getCronSettings(rootCfg ConfigProvider, name string, config any) (any, erro
 		}
 	}
 
+	reportUnknownKeys(rootCfg.Section("cron." + name))
 	return config, nil
 }

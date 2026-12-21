@@ -84,7 +84,7 @@ $ ./gitea config edit-ini --config app.ini --config-keep-keys app-keys.ini --app
 		Name:  "validate",
 		Usage: "Check the configuration file for problems without starting Gitea or changing the file.",
 		Description: `
-Invalid values, deprecated and removed options are reported, unknown options are not detected yet.
+Invalid values and unknown, deprecated or removed options are reported.
 The command fails if there is an error. A problem which prevents Gitea from starting ends the check.
 
 $ ./gitea config validate --config app.ini
@@ -92,7 +92,7 @@ $ ./gitea config validate --config app.ini
 		Flags: []cli.Flag{
 			&cli.BoolFlag{
 				Name:  "strict",
-				Usage: "Also fail if there are only warnings, for example deprecated options.",
+				Usage: "Also fail if there are only warnings, for example unknown or deprecated options.",
 			},
 		},
 		Action: runConfigValidate,

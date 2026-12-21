@@ -16,7 +16,10 @@ var Camo = struct {
 	Always    bool
 }{}
 
+var defaultCamo = Camo
+
 func loadCamoFrom(rootCfg ConfigProvider) {
+	Camo = defaultCamo
 	mustMapSetting(rootCfg, "camo", &Camo)
 	if Camo.Enabled {
 		oldValue := rootCfg.Section("camo").Key("ALLWAYS").MustString("")

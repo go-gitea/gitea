@@ -48,7 +48,7 @@ func loadLFSFrom(rootCfg ConfigProvider) error {
 	mustMapSetting(rootCfg, "lfs_client", &LFSClient)
 
 	mustMapSetting(rootCfg, "server", &LFS)
-	declareOptions(rootCfg, "server", "LFS_JWT_SECRET", "LFS_JWT_SECRET_URI")
+	declareOptions(rootCfg.Section("server"), "LFS_JWT_SECRET", "LFS_JWT_SECRET_URI")
 
 	lfsSec, _ := rootCfg.GetSection("lfs")
 

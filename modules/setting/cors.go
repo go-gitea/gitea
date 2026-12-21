@@ -22,6 +22,9 @@ var CORSConfig = struct {
 	MaxAge:      10 * time.Minute,
 }
 
+var defaultCORSConfig = CORSConfig
+
 func loadCorsFrom(rootCfg ConfigProvider) {
+	CORSConfig = defaultCORSConfig
 	mustMapSetting(rootCfg, "cors", &CORSConfig)
 }

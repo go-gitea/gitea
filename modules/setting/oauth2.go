@@ -107,7 +107,10 @@ var OAuth2 = struct {
 	DefaultApplications:        []string{"git-credential-oauth", "git-credential-manager", "gitea-cli", "gitea-app", "gitea-vscode"},
 }
 
+var defaultOAuth2 = OAuth2
+
 func loadOAuth2From(rootCfg ConfigProvider) {
+	OAuth2 = defaultOAuth2
 	sec := rootCfg.Section("oauth2")
 	mustMapSetting(rootCfg, "oauth2", &OAuth2)
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/util"
 )
 
@@ -74,23 +75,30 @@ type MarkupSanitizerRule struct {
 	AllowDataURIImages bool
 }
 
-func loadMarkupFrom(rootCfg ConfigProvider) {
-	mustMapSetting(rootCfg, "markdown", &Markdown)
+var defaultMarkdown = Markdown
 
-	markdownFileExtensions := rootCfg.Section("markdown").Key("FILE_EXTENSIONS").Strings(",")
-	if len(markdownFileExtensions) == 0 || len(markdownFileExtensions) == 1 && markdownFileExtensions[0] == "" {
-		markdownFileExtensions = []string{".md", ".markdown", ".mdown", ".mkd", ".livemd"}
-	}
-	Markdown.FileNamePatterns = fileExtensionsToPatterns("markdown", markdownFileExtensions)
+func loadMarkupFrom(rootCfg ConfigProvider) {
+	Markdown = defaultMarkdown
+	mustMapSetting(rootCfg, "markdown", &Markdown)
 
 	const none = "none"
 
 	const renderOptionShortIssuePattern = "short-issue-pattern"
 	const renderOptionNewLineHardBreak = "new-line-hard-break"
-	cfgMarkdown := rootCfg.Section("markdown")
-	parseMarkdownRenderOptions := func(key string, defaults []string) (ret MarkdownRenderOptions) {
-		options := cfgMarkdown.Key(key).Strings(",")
-		options = util.IfEmpty(options, defaults)
+	opts := struct {
+		FileExtensions        []string
+		RenderOptionsComment  []string
+		RenderOptionsWiki     []string
+		RenderOptionsRepoFile []string
+	}{
+		FileExtensions:       []string{".md", ".markdown", ".mdown", ".mkd", ".livemd"},
+		RenderOptionsComment: []string{renderOptionShortIssuePattern, renderOptionNewLineHardBreak},
+		RenderOptionsWiki:    []string{renderOptionShortIssuePattern},
+	}
+	mustMapSetting(rootCfg, "markdown", &opts)
+	Markdown.FileNamePatterns = fileExtensionsToPatterns("markdown", opts.FileExtensions)
+
+	parseMarkdownRenderOptions := func(key string, options []string) (ret MarkdownRenderOptions) {
 		for _, opt := range options {
 			switch opt {
 			case renderOptionShortIssuePattern:
@@ -106,9 +114,9 @@ func loadMarkupFrom(rootCfg ConfigProvider) {
 		}
 		return ret
 	}
-	Markdown.RenderOptionsComment = parseMarkdownRenderOptions("RENDER_OPTIONS_COMMENT", []string{renderOptionShortIssuePattern, renderOptionNewLineHardBreak})
-	Markdown.RenderOptionsWiki = parseMarkdownRenderOptions("RENDER_OPTIONS_WIKI", []string{renderOptionShortIssuePattern})
-	Markdown.RenderOptionsRepoFile = parseMarkdownRenderOptions("RENDER_OPTIONS_REPO_FILE", nil)
+	Markdown.RenderOptionsComment = parseMarkdownRenderOptions("RENDER_OPTIONS_COMMENT", opts.RenderOptionsComment)
+	Markdown.RenderOptionsWiki = parseMarkdownRenderOptions("RENDER_OPTIONS_WIKI", opts.RenderOptionsWiki)
+	Markdown.RenderOptionsRepoFile = parseMarkdownRenderOptions("RENDER_OPTIONS_REPO_FILE", opts.RenderOptionsRepoFile)
 
 	const mathCodeInlineDollar = "inline-dollar"
 	const mathCodeInlineParentheses = "inline-parentheses"
@@ -134,7 +142,9 @@ func loadMarkupFrom(rootCfg ConfigProvider) {
 		}
 	}
 
-	MermaidMaxSourceCharacters = rootCfg.Section("markup").Key("MERMAID_MAX_SOURCE_CHARACTERS").MustInt(50000)
+	markupOpts := struct{ MermaidMaxSourceCharacters int }{50000}
+	mustMapSetting(rootCfg, "markup", &markupOpts)
+	MermaidMaxSourceCharacters = markupOpts.MermaidMaxSourceCharacters
 	ExternalMarkupRenderers = make([]*MarkupRenderer, 0, 10)
 	ExternalSanitizerRules = make([]MarkupSanitizerRule, 0, 10)
 
@@ -154,6 +164,7 @@ func loadMarkupFrom(rootCfg ConfigProvider) {
 }
 
 func newMarkupSanitizer(name string, sec ConfigSection) {
+	declareOptions(sec, "ALLOW_DATA_URI_IMAGES", "ELEMENT", "ALLOW_ATTR", "REGEXP")
 	rule, ok := createMarkupSanitizerRule(name, sec)
 	if ok {
 		if after, found := strings.CutPrefix(name, "sanitizer."); found {
@@ -238,18 +249,33 @@ func fileExtensionsToPatterns(sectionName string, extensions []string) []string 
 const MarkupRenderDefaultSandbox = "allow-scripts allow-forms allow-modals allow-popups allow-downloads"
 
 func newMarkupRenderer(name string, sec ConfigSection) {
-	if !sec.Key("ENABLED").MustBool(false) {
+	opts := struct {
+		Enabled              bool
+		FileExtensions       []string
+		RenderCommand        string
+		RenderContentMode    string
+		RenderContentSandbox string
+		IsInputFile          bool
+		NeedPostProcess      optional.Option[bool]
+		DisableSanitizer     bool // deprecated
+	}{
+		RenderContentMode:    RenderContentModeSanitized,
+		RenderContentSandbox: MarkupRenderDefaultSandbox,
+	}
+	if err := sec.MapTo(&opts); err != nil {
+		log.Fatal("Failed to map [%s] settings: %v", sec.Name(), err)
+	}
+	if !opts.Enabled {
 		return
 	}
 
-	fileNamePatterns := fileExtensionsToPatterns(name, sec.Key("FILE_EXTENSIONS").Strings(","))
+	fileNamePatterns := fileExtensionsToPatterns(name, opts.FileExtensions)
 	if len(fileNamePatterns) == 0 {
 		log.Warn("Config section %s file extension is empty, markup render is ignored", name)
 		return
 	}
 
-	command := sec.Key("RENDER_COMMAND").MustString("")
-	if command == "" {
+	if opts.RenderCommand == "" {
 		log.Warn(" RENDER_COMMAND is empty, markup " + name + " ignored")
 		return
 	}
@@ -258,8 +284,8 @@ func newMarkupRenderer(name string, sec ConfigSection) {
 		log.Error("Deprecated setting `[markup.*]` `DISABLE_SANITIZER` present. This fallback will be removed in v1.18.0")
 	}
 
-	renderContentMode := sec.Key("RENDER_CONTENT_MODE").MustString(RenderContentModeSanitized)
-	if !sec.HasKey("RENDER_CONTENT_MODE") && sec.Key("DISABLE_SANITIZER").MustBool(false) {
+	renderContentMode := opts.RenderContentMode
+	if !sec.HasKey("RENDER_CONTENT_MODE") && opts.DisableSanitizer {
 		renderContentMode = RenderContentModeNoSanitizer // if only the legacy DISABLE_SANITIZER exists, use it
 	}
 	if renderContentMode != RenderContentModeSanitized &&
@@ -269,21 +295,18 @@ func newMarkupRenderer(name string, sec ConfigSection) {
 		renderContentMode = RenderContentModeSanitized
 	}
 
-	renderContentSandbox := sec.Key("RENDER_CONTENT_SANDBOX").MustString(MarkupRenderDefaultSandbox)
-	if renderContentSandbox == "disabled" {
-		renderContentSandbox = ""
-	}
+	renderContentSandbox := util.Iif(opts.RenderContentSandbox == "disabled", "", opts.RenderContentSandbox)
 
 	ExternalMarkupRenderers = append(ExternalMarkupRenderers, &MarkupRenderer{
 		MarkupName:   name,
 		FilePatterns: fileNamePatterns,
-		Command:      command,
-		IsInputFile:  sec.Key("IS_INPUT_FILE").MustBool(false),
+		Command:      opts.RenderCommand,
+		IsInputFile:  opts.IsInputFile,
 
 		RenderContentMode:    renderContentMode,
 		RenderContentSandbox: renderContentSandbox,
 
 		// if no sanitizer is needed, no post process is needed
-		NeedPostProcess: sec.Key("NEED_POST_PROCESS").MustBool(renderContentMode == RenderContentModeSanitized),
+		NeedPostProcess: opts.NeedPostProcess.ValueOrDefault(renderContentMode == RenderContentModeSanitized),
 	})
 }

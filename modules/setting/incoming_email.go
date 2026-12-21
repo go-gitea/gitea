@@ -32,7 +32,10 @@ var IncomingEmail = struct {
 	MaximumMessageSize:   10485760,
 }
 
+var defaultIncomingEmail = IncomingEmail
+
 func loadIncomingEmailFrom(rootCfg ConfigProvider) {
+	IncomingEmail = defaultIncomingEmail
 	mustMapSetting(rootCfg, "email.incoming", &IncomingEmail)
 
 	if !IncomingEmail.Enabled {
