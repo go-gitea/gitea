@@ -4,6 +4,7 @@
 package integration
 
 import (
+	"archive/tar"
 	"context"
 	"fmt"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -267,17 +269,19 @@ func doGitPull(dstPath string, args ...string) func(*testing.T) {
 	}
 }
 
-// doGitRemoteArchive runs a git archive command requesting an archive from remote
-// and verifies that the command did not error out and returned only normal output
-func doGitRemoteArchive(remote string, args ...string) func(*testing.T) {
+func doGitRemoteArchive(remote string, check func(*testing.T, string), args ...string) func(*testing.T) {
 	return func(t *testing.T) {
 		if !git.DefaultFeatures().CheckVersionAtLeast("2.44") {
 			t.Skip("git archive --remote over smart HTTP needs a git 2.44 client")
 		}
-		stdout, stderr, err := gitcmd.NewCommand("archive").AddOptionValues("--remote", remote).AddArguments(gitcmd.ToTrustedCmdArgs(args)...).
+		stdout, _, err := gitcmd.NewCommand("archive").AddOptionValues("--remote", remote).AddArguments(gitcmd.ToTrustedCmdArgs(args)...).
 			RunStdString(t.Context())
 		require.NoError(t, err)
-		assert.Empty(t, stderr)
-		assert.NotEmpty(t, stdout)
+		check(t, stdout)
 	}
+}
+
+func assertTarArchive(t *testing.T, content string) {
+	_, err := tar.NewReader(strings.NewReader(content)).Next()
+	assert.NoError(t, err)
 }

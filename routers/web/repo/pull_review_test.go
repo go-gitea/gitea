@@ -35,7 +35,6 @@ func TestRenderConversation(t *testing.T) {
 			contexttest.LoadUser(t, ctx, pr.Issue.PosterID)
 			contexttest.LoadRepo(t, ctx, pr.BaseRepoID)
 			contexttest.LoadGitRepo(t, ctx)
-			defer ctx.Repo.GitRepo.Close()
 			cb(t, ctx, resp)
 		})
 	}

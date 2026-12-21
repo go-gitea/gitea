@@ -57,6 +57,7 @@ export type Issue = {
   pull_request?: {
     draft: boolean;
     merged: boolean;
+    in_merge_queue: boolean;
   },
   repository: {
     id: number,

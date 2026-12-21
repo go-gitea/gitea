@@ -5,12 +5,15 @@ package setting
 
 // Migrations settings
 var Migrations = struct {
-	MaxAttempts   int
-	RetryBackoff  int
-	SkipTLSVerify bool
+	MaxAttempts        int
+	RetryBackoff       int
+	SkipTLSVerify      bool
+	SSHHostKeyChecking string
+	SSHCommand         string
 }{
-	MaxAttempts:  3,
-	RetryBackoff: 3,
+	MaxAttempts:        3,
+	RetryBackoff:       3,
+	SSHHostKeyChecking: "accept-new",
 }
 
 func loadMigrationsFrom(rootCfg ConfigProvider) {
@@ -19,4 +22,6 @@ func loadMigrationsFrom(rootCfg ConfigProvider) {
 	Migrations.RetryBackoff = sec.Key("RETRY_BACKOFF").MustInt(Migrations.RetryBackoff)
 
 	Migrations.SkipTLSVerify = sec.Key("SKIP_TLS_VERIFY").MustBool(false)
+	Migrations.SSHHostKeyChecking = sec.Key("SSH_HOST_KEY_CHECKING").In("accept-new", []string{"accept-new", "yes", "no"})
+	Migrations.SSHCommand = sec.Key("SSH_COMMAND").String()
 }

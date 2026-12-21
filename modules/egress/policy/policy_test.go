@@ -405,6 +405,10 @@ func TestNewDialContext(t *testing.T) {
 	ctxOther := context.WithValue(t.Context(), proxyContextKey{}, proxySelection{addr: "127.0.0.1:1"})
 	_, err = p.dialContext(ctxOther, "tcp", addr)
 	assert.ErrorIs(t, err, ErrDenied)
+	// Windows dials wildcard addresses as loopback, so Control never sees them: pre-checked before dialing
+	_, port, _ := net.SplitHostPort(addr)
+	_, err = NewPolicy("test", Lax, WithAllowRules(ruleList(t, "loopback"), "")).NewDialContext()(t.Context(), "tcp", net.JoinHostPort("0.0.0.0", port))
+	assert.ErrorIs(t, err, ErrDenied)
 }
 
 func TestProxy(t *testing.T) {
