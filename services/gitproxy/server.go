@@ -230,6 +230,10 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 // A proxied target is resolved by the proxy itself, so it is prechecked here before
 // hand-off; a direct target is enforced by the connect-time check in s.dial.
 func (s *server) dialUpstream(ctx context.Context, target string) (net.Conn, error) {
+	// hostsProxy matches PROXY_HOSTS globs against URL.Host (with port), so the
+	// default HTTPS port is stripped for proxy selection; the policy check below
+	// needs the full host:port to evaluate PORTS rules. hostsProxy should match
+	// against Hostname() instead — see modules/proxy/proxy.go.
 	proxyURL, err := s.policy.Proxy(&http.Request{URL: &url.URL{Scheme: "https", Host: strings.TrimSuffix(target, ":443")}})
 	switch {
 	case err != nil:
