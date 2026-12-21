@@ -463,6 +463,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(384, "Move latest_release_id into the releases unit config", v29.MoveLatestReleaseIDToReleasesUnit),
 		newMigration(385, "Add delete_branch_after_merge column to pull_merge_queue_entry", v29.AddDeleteBranchAfterMergeToPullMergeQueueEntry),
 		newMigration(386, "Drop allow_import_local column from user", v29.DropUserAllowImportLocal),
+		newMigration(387, "Remove git-daemon-export-ok files from repositories", v29.RemoveGitDaemonExportOK),
 	}
 	return preparedMigrations
 }

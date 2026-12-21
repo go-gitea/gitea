@@ -167,11 +167,6 @@ func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private
 			}
 		}
 
-		// Create/Remove git-daemon-export-ok for git-daemon...
-		if err := CheckDaemonExportOK(ctx, repo); err != nil {
-			return err
-		}
-
 		// If repo has become private, we need to set its actions to private, and clear stars and watches.
 		if private {
 			_, err = db.GetEngine(ctx).
@@ -234,36 +229,6 @@ func GetAttachmentLinkedTypeAndRepoID(ctx context.Context, a *repo_model.Attachm
 	return unit.TypeInvalid, 0, nil
 }
 
-// CheckDaemonExportOK creates/removes git-daemon-export-ok for git-daemon...
-func CheckDaemonExportOK(ctx context.Context, repo *repo_model.Repository) error {
-	if err := repo.LoadOwner(ctx); err != nil {
-		return err
-	}
-
-	// Create/Remove git-daemon-export-ok for git-daemon...
-	daemonExportFile := `git-daemon-export-ok`
-	isExist, err := git.IsRepoFileExist(ctx, repo, daemonExportFile)
-	if err != nil {
-		log.Error("Unable to check if %s exists. Error: %v", daemonExportFile, err)
-		return err
-	}
-
-	isPublic := !repo.IsPrivate && repo.Owner.Visibility == structs.VisibleTypePublic
-	if !isPublic && isExist {
-		if err = git.RemoveRepoFileOrDir(ctx, repo, daemonExportFile); err != nil {
-			log.Error("Failed to remove %s: %v", daemonExportFile, err)
-		}
-	} else if isPublic && !isExist {
-		if f, err := git.CreateRepoFile(ctx, repo, daemonExportFile); err != nil {
-			log.Error("Failed to create %s: %v", daemonExportFile, err)
-		} else {
-			f.Close()
-		}
-	}
-
-	return nil
-}
-
 // updateRepository updates a repository with db context
 func updateRepository(ctx context.Context, repo *repo_model.Repository, visibilityChanged bool) (err error) {
 	repo.LowerName = strings.ToLower(repo.Name)
@@ -306,11 +271,6 @@ func updateRepository(ctx context.Context, repo *repo_model.Repository, visibili
 			if err = repo_model.ClearRepoWatches(ctx, repo.ID); err != nil {
 				return err
 			}
-		}
-
-		// Create/Remove git-daemon-export-ok for git-daemon...
-		if err := CheckDaemonExportOK(ctx, repo); err != nil {
-			return err
 		}
 
 		forkRepos, err := repo_model.GetRepositoriesByForkID(ctx, repo.ID)

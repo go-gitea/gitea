@@ -436,10 +436,6 @@ func cleanupRepository(repo *repo_model.Repository) {
 }
 
 func updateGitRepoAfterCreate(ctx context.Context, repo *repo_model.Repository) error {
-	if err := CheckDaemonExportOK(ctx, repo); err != nil {
-		return fmt.Errorf("checkDaemonExportOK: %w", err)
-	}
-
 	stdout, _, err := gitcmd.NewCommand("update-server-info").WithRepo(repo).RunStdString(ctx)
 	if err != nil {
 		log.Error("CreateRepository(git update-server-info) in %v: Stdout: %s\nError: %v", repo, stdout, err)
