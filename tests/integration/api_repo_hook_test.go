@@ -6,6 +6,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -173,79 +174,41 @@ func TestAPIListAndGetHookDeliveries(t *testing.T) {
 			AddTokenAuth(token), http.StatusNotFound)
 	}
 
-	t.Run("Org", func(t *testing.T) {
-		orgToken := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteOrganization)
-		orgHook := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/orgs/org3/hooks", api.CreateHookOption{
-			Type: "gitea",
-			Config: api.CreateHookOptionConfig{
-				"content_type": "json",
-				"url":          "http://example.com/",
-			},
-		}).AddTokenAuth(orgToken), http.StatusCreated), &api.Hook{})
-		task, err := webhook_model.CreateHookTask(t.Context(), &webhook_model.HookTask{
-			HookID:         orgHook.ID,
-			EventType:      webhook_module.HookEventPush,
-			PayloadVersion: 2,
-		})
-		require.NoError(t, err)
-
-		orgDeliveriesURL := fmt.Sprintf("/api/v1/orgs/org3/hooks/%d/deliveries", orgHook.ID)
-		deliveries := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", orgDeliveriesURL).AddTokenAuth(orgToken), http.StatusOK), &api.HookDeliveryList{})
-		require.Len(t, *deliveries, 1)
-		assert.Equal(t, task.UUID, (*deliveries)[0].UUID)
-
-		delivery := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", orgDeliveriesURL+"/"+task.UUID).AddTokenAuth(orgToken), http.StatusOK), &api.HookDelivery{})
-		assert.Equal(t, task.UUID, delivery.UUID)
-
-		for _, url := range []string{
-			fmt.Sprintf("/api/v1/orgs/org6/hooks/%d/deliveries", orgHook.ID),
-			fmt.Sprintf("/api/v1/orgs/org6/hooks/%d/deliveries/%s", orgHook.ID, task.UUID),
-			fmt.Sprintf("/api/v1/orgs/org3/hooks/%d/deliveries", hook.ID),
-		} {
-			MakeRequest(t, NewRequest(t, "GET", url).AddTokenAuth(orgToken), http.StatusNotFound)
-		}
-	})
-
-	t.Run("UserAndAdmin", func(t *testing.T) {
-		userToken := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteUser)
-		adminToken := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteAdmin)
-		createHook := func(url, token string, config api.CreateHookOptionConfig) *api.Hook {
-			config["content_type"] = "json"
-			config["url"] = "http://example.com/"
-			return DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", url, api.CreateHookOption{Type: "gitea", Config: config}).AddTokenAuth(token), http.StatusCreated), &api.Hook{})
-		}
-		userHook := createHook("/api/v1/user/hooks", userToken, api.CreateHookOptionConfig{})
-		systemHook := createHook("/api/v1/admin/hooks", adminToken, api.CreateHookOptionConfig{"is_system_webhook": "true"})
-
-		for _, c := range []struct {
-			baseURL, token string
-			hookID         int64
-		}{
-			{"/api/v1/user/hooks", userToken, userHook.ID},
-			{"/api/v1/admin/hooks", adminToken, systemHook.ID},
-		} {
+	scopesToken := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteOrganization, auth_model.AccessTokenScopeWriteUser, auth_model.AccessTokenScopeWriteAdmin)
+	hooksURLs := []string{"/api/v1/orgs/org3/hooks", "/api/v1/orgs/org6/hooks", "/api/v1/user/hooks", "/api/v1/admin/hooks"}
+	for _, hooksURL := range hooksURLs {
+		t.Run(hooksURL, func(t *testing.T) {
+			scopeHook := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", hooksURL, api.CreateHookOption{
+				Type: "gitea",
+				Config: api.CreateHookOptionConfig{
+					"content_type":      "json",
+					"url":               "http://example.com/",
+					"is_system_webhook": strconv.FormatBool(hooksURL == "/api/v1/admin/hooks"),
+				},
+			}).AddTokenAuth(scopesToken), http.StatusCreated), &api.Hook{})
 			task, err := webhook_model.CreateHookTask(t.Context(), &webhook_model.HookTask{
-				HookID:         c.hookID,
+				HookID:         scopeHook.ID,
 				EventType:      webhook_module.HookEventPush,
 				PayloadVersion: 2,
 			})
 			require.NoError(t, err)
 
-			deliveriesURL := fmt.Sprintf("%s/%d/deliveries", c.baseURL, c.hookID)
-			deliveries := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", deliveriesURL).AddTokenAuth(c.token), http.StatusOK), &api.HookDeliveryList{})
+			deliveriesURL := fmt.Sprintf("%s/%d/deliveries", hooksURL, scopeHook.ID)
+			deliveries := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", deliveriesURL).AddTokenAuth(scopesToken), http.StatusOK), &api.HookDeliveryList{})
 			require.Len(t, *deliveries, 1)
 			assert.Equal(t, task.UUID, (*deliveries)[0].UUID)
-			delivery := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", deliveriesURL+"/"+task.UUID).AddTokenAuth(c.token), http.StatusOK), &api.HookDelivery{})
+			delivery := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", deliveriesURL+"/"+task.UUID).AddTokenAuth(scopesToken), http.StatusOK), &api.HookDelivery{})
 			assert.Equal(t, task.UUID, delivery.UUID)
-		}
 
-		for url, token := range map[string]string{
-			fmt.Sprintf("/api/v1/user/hooks/%d/deliveries", systemHook.ID):              userToken,
-			fmt.Sprintf("/api/v1/user/hooks/%d/deliveries/%s", hook.ID, tasks[0].UUID):  userToken,
-			fmt.Sprintf("/api/v1/admin/hooks/%d/deliveries", userHook.ID):               adminToken,
-			fmt.Sprintf("/api/v1/admin/hooks/%d/deliveries/%s", hook.ID, tasks[0].UUID): adminToken,
-		} {
-			MakeRequest(t, NewRequest(t, "GET", url).AddTokenAuth(token), http.StatusNotFound)
-		}
-	})
+			notFoundURLs := []string{fmt.Sprintf("%s/%d/deliveries", hooksURL, hook.ID), fmt.Sprintf("%s/%d/deliveries/%s", hooksURL, hook.ID, tasks[0].UUID)}
+			for _, otherURL := range hooksURLs {
+				if otherURL != hooksURL {
+					notFoundURLs = append(notFoundURLs, fmt.Sprintf("%s/%d/deliveries", otherURL, scopeHook.ID), fmt.Sprintf("%s/%d/deliveries/%s", otherURL, scopeHook.ID, task.UUID))
+				}
+			}
+			for _, url := range notFoundURLs {
+				MakeRequest(t, NewRequest(t, "GET", url).AddTokenAuth(scopesToken), http.StatusNotFound)
+			}
+		})
+	}
 }
