@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -253,7 +252,7 @@ func (d discordConvertor) Repository(p *api.RepositoryPayload) (DiscordPayload, 
 // Wiki implements PayloadConvertor Wiki method
 func (d discordConvertor) Wiki(p *api.WikiPayload) (DiscordPayload, error) {
 	text, color, _ := getWikiPayloadInfo(p, noneLinkFormatter, false)
-	htmlLink := p.Repository.HTMLURL + "/wiki/" + url.PathEscape(p.Page)
+	htmlLink := p.Repository.HTMLURL + "/wiki/" + p.Page
 
 	var description string
 	if p.Action != api.HookWikiDeleted {
