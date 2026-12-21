@@ -22,11 +22,6 @@ type DropdownOptions = {
 };
 
 const dropdowns = new WeakMap<HTMLElement, Dropdown>();
-let shownDropdownEl: HTMLElement | null = null;
-
-document.addEventListener('pointerdown', (e) => {
-  if (shownDropdownEl && !shownDropdownEl.contains(e.target as Node)) dropdowns.get(shownDropdownEl)!.hide();
-});
 
 function isItemVisible(item: HTMLElement) {
   return !item.classList.contains('filtered') && isElemVisible(item);
@@ -46,6 +41,7 @@ function setItemContent(el: Element, item: Element) {
 }
 
 export class Dropdown {
+  static shown: Dropdown | null = null;
   el: HTMLElement;
   menu: HTMLElement;
   input: HTMLInputElement | HTMLSelectElement | null;
@@ -53,7 +49,7 @@ export class Dropdown {
   text: HTMLElement | null;
   focusable: HTMLElement;
   multiple: boolean;
-  itemRole: 'option' | 'menuitem';
+  isComboBox: boolean;
   placeholder: string | null;
   autoDirection: boolean;
   autoLeftward: boolean;
@@ -82,9 +78,8 @@ export class Dropdown {
     this.autoLeftward = !this.menu.classList.contains('left');
 
     // if there is an input, then it's a combobox, otherwise it's a menu
-    const isComboBox = Boolean(el.querySelector('input, select'));
-    this.itemRole = isComboBox ? 'option' : 'menuitem';
-    this.initAria(isComboBox);
+    this.isComboBox = Boolean(el.querySelector('input, select'));
+    this.initAria();
     if (this.input) this.setValue(this.input.value);
 
     el.addEventListener('click', (e) => this.onClick(e));
@@ -102,15 +97,15 @@ export class Dropdown {
     this.search?.addEventListener('input', () => this.onSearchInput());
   }
 
-  initAria(isComboBox: boolean) {
+  initAria() {
     this.menu.id ||= generateElemId('_aria_dropdown_menu_');
     this.refreshItems();
     // this role could only be changed after its content is ready, otherwise some browsers+readers (like Chrome+AppleVoice) crash
-    if (isComboBox) this.menu.setAttribute('role', 'listbox');
+    if (this.isComboBox) this.menu.setAttribute('role', 'listbox');
 
     const focusable = this.focusable;
-    if (!focusable.hasAttribute('role')) focusable.setAttribute('role', isComboBox ? 'combobox' : 'menu');
-    if (isComboBox) focusable.setAttribute('aria-haspopup', 'listbox');
+    if (!focusable.hasAttribute('role')) focusable.setAttribute('role', this.isComboBox ? 'combobox' : 'menu');
+    if (this.isComboBox) focusable.setAttribute('aria-haspopup', 'listbox');
     focusable.setAttribute('aria-controls', this.menu.id);
     focusable.setAttribute('aria-expanded', 'false');
     // as a combobox, the input should not have autocomplete by default
@@ -144,13 +139,13 @@ export class Dropdown {
   }
 
   isShown(): boolean {
-    return this.menu.classList.contains('visible');
+    return Dropdown.shown === this;
   }
 
   show() {
     if (this.isShown() || this.el.classList.contains('disabled')) return;
-    if (shownDropdownEl) dropdowns.get(shownDropdownEl)!.hide();
-    shownDropdownEl = this.el;
+    Dropdown.shown?.hide();
+    Dropdown.shown = this;
     this.el.classList.add('active', 'visible');
     this.menu.classList.add('transition', 'visible');
     this.focusable.setAttribute('aria-expanded', 'true');
@@ -164,7 +159,7 @@ export class Dropdown {
 
   hide() {
     if (!this.isShown()) return;
-    shownDropdownEl = null;
+    Dropdown.shown = null;
     if (this.menu.contains(document.activeElement)) this.focusable.focus({preventScroll: true}); // the search input in the menu is about to be hidden
     this.el.classList.remove('active', 'visible', 'keyboard-nav');
     this.menu.classList.remove('visible');
@@ -237,8 +232,7 @@ export class Dropdown {
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       this.el.classList.add('keyboard-nav');
       this.show();
-      if (!shown && this.highlighted) return e.preventDefault();
-      this.moveHighlight(e.key === 'ArrowDown' ? 1 : -1);
+      if (shown || !this.highlighted) this.moveHighlight(e.key === 'ArrowDown' ? 1 : -1);
     } else if (e.key === 'Enter' || (e.key === ' ' && e.target === this.el)) {
       if (!shown) {
         this.show();
@@ -291,7 +285,7 @@ export class Dropdown {
   refreshItems() {
     for (const item of this.items()) {
       item.id ||= generateElemId('_aria_dropdown_item_');
-      item.setAttribute('role', this.itemRole);
+      item.setAttribute('role', this.isComboBox ? 'option' : 'menuitem');
       item.tabIndex = -1;
       for (const el of item.querySelectorAll<HTMLElement>('a, input, button')) el.tabIndex = -1;
     }
@@ -305,7 +299,8 @@ export class Dropdown {
       const selected = values.includes(itemValue(item));
       if (this.input) item.classList.toggle('active', selected);
       const text = item.getAttribute('data-text') ?? item.textContent;
-      item.classList.toggle('filtered', (this.multiple && selected) || (!this.opts.remote && !text.toLowerCase().includes(query))); // remote items are filtered by the server
+      const matched = this.opts.remote || text.toLowerCase().includes(query); // remote items are filtered by the server
+      item.classList.toggle('filtered', (this.multiple && selected) || !matched);
     }
     if (this.search === this.focusable) this.text?.classList.toggle('filtered', query !== '');
     hideScopedEmptyDividers(this.menu.querySelector('.scrolling.menu') ?? this.menu);
@@ -335,7 +330,8 @@ export class Dropdown {
     const items = this.items().filter((item) => isItemVisible(item) && !item.classList.contains('disabled'));
     if (!items.length) return;
     const index = this.highlighted ? items.indexOf(this.highlighted) : -1;
-    this.highlight(items[index === -1 && delta < 0 ? items.length - 1 : Math.min(Math.max(index + delta, 0), items.length - 1)]);
+    const next = index === -1 && delta < 0 ? items.length - 1 : index + delta;
+    this.highlight(items[Math.min(Math.max(next, 0), items.length - 1)]);
   }
 
   pickValue(value: string) {
@@ -385,6 +381,10 @@ export class Dropdown {
     return label;
   }
 }
+
+document.addEventListener('pointerdown', (e) => {
+  if (Dropdown.shown && !Dropdown.shown.el.contains(e.target as Node)) Dropdown.shown.hide();
+});
 
 // '<select class="ui dropdown">' becomes '<div class="ui selection dropdown"><select (hidden)></select><div class="menu">...</div></div>',
 // an option with empty value is the placeholder
