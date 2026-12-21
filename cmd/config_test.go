@@ -121,6 +121,10 @@ func TestConfigValidate(t *testing.T) {
 	require.Contains(t, out, "warn: Unknown config option `[service].DISABLE_REGISTRATOIN` in line 2")
 	require.Contains(t, out, "did you mean `[server].HTTP_PORT`?")
 
+	out, err = validate("[cron.update_mirrors]\nSCHEDUEL = @daily\n")
+	require.NoError(t, err)
+	require.Contains(t, out, "warn: Unknown config option `[cron.update_mirrors].SCHEDUEL`")
+
 	// the missing secrets aren't generated
 	_, err = validate("[server]\nLFS_START_SERVER = true\n[security]\nINSTALL_LOCK = true\n")
 	require.NoError(t, err)

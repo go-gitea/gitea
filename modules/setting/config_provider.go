@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"gitea.dev/modules/ini" //nolint:depguard // wrapper for this package
 	"gitea.dev/modules/log"
@@ -35,8 +34,6 @@ type ConfigKey interface {
 	MustString(defaultVal string) string
 	MustBool(defaultVal ...bool) bool
 	MustInt(defaultVal ...int) int
-	MustInt64(defaultVal ...int64) int64
-	MustDuration(defaultVal ...time.Duration) time.Duration
 }
 
 type ConfigSection interface {
@@ -58,21 +55,20 @@ type ConfigProvider interface {
 	NewSection(name string) (ConfigSection, error)
 	GetSection(name string) (ConfigSection, error)
 	DeleteSection(name string)
+	IsLoadedFromEmpty() bool
+}
+
+// ConfigFile can be saved. The CfgProvider can't, because loading the settings changes some of its values, see SaveConfigOptions
+type ConfigFile interface {
+	ConfigProvider
 	Save() error
 	SaveTo(filename string) error
-
-	DisableSaving()
-	PrepareSaving() (ConfigProvider, error)
-	SetDryRun()
-	IsLoadedFromEmpty() bool
 }
 
 type iniConfigProvider struct {
 	file string
 	ini  *ini.File
 
-	disableSaving   bool     // disable the "Save" method because the config options could be polluted
-	dryRun          bool     // saving succeeds but doesn't write the file
 	loadedFromEmpty bool     // whether the file has not existed previously
 	reported        sync.Map // names of the options which have been reported as invalid
 	options         sync.Map // optionName => default value (string or nil) of the options Gitea knows
@@ -137,14 +133,6 @@ func (k *iniConfigKey) MustInt(defaultVal ...int) int {
 		v, err := parseConfigInt(s)
 		return int(v), err
 	}, defaultVal)
-}
-
-func (k *iniConfigKey) MustInt64(defaultVal ...int64) int64 {
-	return mustParse(k, parseConfigInt, defaultVal)
-}
-
-func (k *iniConfigKey) MustDuration(defaultVal ...time.Duration) time.Duration {
-	return mustParse(k, parseConfigDuration, defaultVal)
 }
 
 func (k *iniConfigKey) In(defaultVal string, candidates []string) string {
@@ -335,7 +323,7 @@ func parseConfig(content string) (*ini.File, error) {
 
 // NewConfigProviderFromFile load configuration from file.
 // NOTE: do not print any log except error.
-func NewConfigProviderFromFile(file string) (ConfigProvider, error) {
+func NewConfigProviderFromFile(file string) (ConfigFile, error) {
 	var content []byte
 	loadedFromEmpty := true
 	if file != "" {
@@ -382,19 +370,11 @@ func (p *iniConfigProvider) DeleteSection(name string) {
 	p.ini.DeleteSection(name)
 }
 
-var errDisableSaving = errors.New("this config can't be saved, developers should prepare a new config to save")
-
 // Save saves the content into file
 func (p *iniConfigProvider) Save() error {
-	if p.disableSaving {
-		return errDisableSaving
-	}
 	filename := p.file
 	if filename == "" {
 		return errors.New("config file path must not be empty")
-	}
-	if p.dryRun {
-		return nil
 	}
 	if p.loadedFromEmpty {
 		if err := os.MkdirAll(filepath.Dir(filename), os.ModePerm); err != nil {
@@ -420,9 +400,6 @@ func (p *iniConfigProvider) Save() error {
 }
 
 func (p *iniConfigProvider) SaveTo(filename string) error {
-	if p.disableSaving {
-		return errDisableSaving
-	}
 	return p.writeFile(filename)
 }
 
@@ -432,29 +409,6 @@ func (p *iniConfigProvider) writeFile(filename string) error {
 		return err
 	}
 	return os.WriteFile(filename, []byte(content), 0o666)
-}
-
-// DisableSaving disables the saving function, use PrepareSaving to get clear config options.
-func (p *iniConfigProvider) DisableSaving() {
-	p.disableSaving = true
-}
-
-// PrepareSaving loads the ini from file again to get clear config options.
-// Otherwise, the values which are set while loading the settings (e.g. by applyDeprecatedKeys) would be saved, too.
-func (p *iniConfigProvider) PrepareSaving() (ConfigProvider, error) {
-	if p.file == "" {
-		return nil, errors.New("no config file to save")
-	}
-	cfg, err := NewConfigProviderFromFile(p.file)
-	if err == nil && p.dryRun {
-		cfg.SetDryRun()
-	}
-	return cfg, err
-}
-
-// SetDryRun prevents that loading the settings writes generated secrets into the file
-func (p *iniConfigProvider) SetDryRun() {
-	p.dryRun = true
 }
 
 func (p *iniConfigProvider) IsLoadedFromEmpty() bool {

@@ -62,6 +62,9 @@ type AuthTokenOptions struct {
 }
 
 func GetLFSAuthTokenWithBearer(opts AuthTokenOptions) (string, error) {
+	if len(setting.LFS.JWTSecretBytes) == 0 {
+		return "", errors.New("LFS_JWT_SECRET is missing, it is generated when the Gitea server starts") // never sign with an empty key
+	}
 	now := time.Now()
 	claims := Claims{
 		RegisteredClaims: jwt.RegisteredClaims{

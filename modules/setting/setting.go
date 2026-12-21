@@ -101,7 +101,6 @@ func InitCfgProvider(file string) {
 	if p, ok := CfgProvider.(*iniConfigProvider); ok {
 		p.checkCutOffValues()
 	}
-	CfgProvider.DisableSaving() // do not allow saving the CfgProvider into file, it will be polluted by the "MustXxx" calls
 }
 
 func MustInstalled() {
@@ -165,6 +164,7 @@ func loadCommonSettingsFrom(cfg ConfigProvider) error {
 	loadRedisFrom(cfg)
 	loadGlobalLockFrom(cfg)
 	loadOtherFrom(cfg)
+	loadSecretsFrom(cfg)
 	return nil
 }
 
@@ -228,7 +228,6 @@ func LoadSettings() {
 // ValidateSettings loads the settings like at startup but doesn't write anything, the problems are in StartupProblems.
 // Like at startup, a fatal problem exits the process.
 func ValidateSettings() {
-	CfgProvider.SetDryRun()
 	LoadCommonSettings()
 	prepareLoggerConfig(CfgProvider)
 	loadSettings()

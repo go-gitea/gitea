@@ -4,7 +4,6 @@
 package setting
 
 import (
-	"os"
 	"testing"
 
 	"gitea.dev/modules/generate"
@@ -27,36 +26,11 @@ func TestGetGeneralSigningSecret(t *testing.T) {
 JWT_SECRET = BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
 `)
 	defer test.MockVariableValue(&InstallLock, true)()
-	loadOAuth2From(cfg)
+	loadSecretsFrom(cfg)
 	actual := GetGeneralTokenSigningSecret()
 	expected, _ := generate.DecodeJwtSecretBase64("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB")
 	assert.Len(t, actual, 32)
 	assert.Equal(t, expected, actual)
-}
-
-func TestGetGeneralSigningSecretSave(t *testing.T) {
-	defer test.MockVariableValue(&InstallLock, true)()
-
-	old := GetGeneralTokenSigningSecret()
-	assert.Len(t, old, 32)
-
-	tmpFile := t.TempDir() + "/app.ini"
-	_ = os.WriteFile(tmpFile, nil, 0o644)
-	cfg, _ := NewConfigProviderFromFile(tmpFile)
-	loadOAuth2From(cfg)
-	generated := GetGeneralTokenSigningSecret()
-	assert.Len(t, generated, 32)
-	assert.NotEqual(t, old, generated)
-
-	generalSigningSecret.Store(nil)
-	cfg, _ = NewConfigProviderFromFile(tmpFile)
-	loadOAuth2From(cfg)
-	again := GetGeneralTokenSigningSecret()
-	assert.Equal(t, generated, again)
-
-	iniContent, err := os.ReadFile(tmpFile)
-	assert.NoError(t, err)
-	assert.Contains(t, string(iniContent), "JWT_SECRET = ")
 }
 
 func TestOauth2DefaultApplications(t *testing.T) {

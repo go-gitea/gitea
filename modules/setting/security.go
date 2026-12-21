@@ -10,7 +10,6 @@ import (
 
 	"gitea.dev/modules/auth/password/hash"
 	"gitea.dev/modules/egress/policy"
-	"gitea.dev/modules/generate"
 	"gitea.dev/modules/log"
 )
 
@@ -120,25 +119,6 @@ func loadSecret(sec ConfigSection, uriKey, verbatimKey string) string {
 	}
 }
 
-// generateSaveInternalToken generates and saves the internal token to app.ini
-func generateSaveInternalToken(rootCfg ConfigProvider) {
-	token, err := generate.NewInternalToken()
-	if err != nil {
-		log.Fatal("Error generate internal token: %v", err)
-	}
-
-	InternalToken = token
-	saveCfg, err := rootCfg.PrepareSaving()
-	if err != nil {
-		log.Fatal("Error saving internal token: %v", err)
-	}
-	rootCfg.Section("security").Key("INTERNAL_TOKEN").SetValue(token)
-	saveCfg.Section("security").Key("INTERNAL_TOKEN").SetValue(token)
-	if err = saveCfg.Save(); err != nil {
-		log.Fatal("Error saving internal token: %v", err)
-	}
-}
-
 type securityOptions struct {
 	LoginRememberDays          int
 	CookieRememberName         string
@@ -231,13 +211,6 @@ func loadSecurityFrom(rootCfg ConfigProvider) {
 		TwoFactorAuthEnforced = true
 	default:
 		log.Fatal("Invalid two-factor auth option: %s", opts.TwoFactorAuth)
-	}
-
-	InternalToken = loadSecret(sec, "INTERNAL_TOKEN_URI", "INTERNAL_TOKEN")
-	if InstallLock && InternalToken == "" {
-		// if Gitea has been installed but the InternalToken hasn't been generated (upgrade from an old release), we should generate
-		// some users do cluster deployment, they still depend on this auto-generating behavior.
-		generateSaveInternalToken(rootCfg)
 	}
 
 	PasswordComplexity = make([]string, 0, len(opts.PasswordComplexity))

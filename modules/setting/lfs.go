@@ -3,12 +3,7 @@
 
 package setting
 
-import (
-	"fmt"
-	"time"
-
-	"gitea.dev/modules/generate"
-)
+import "time"
 
 // LFS represents the server-side configuration for Git LFS.
 // Ideally these options should be in a section like "[lfs_server]",
@@ -69,27 +64,6 @@ func loadLFSFrom(rootCfg ConfigProvider) error {
 
 	if LFSClient.BatchOperationConcurrency < 1 {
 		LFSClient.BatchOperationConcurrency = 8
-	}
-
-	if !LFS.StartServer || !InstallLock {
-		return nil
-	}
-
-	jwtSecretBase64 := loadSecret(rootCfg.Section("server"), "LFS_JWT_SECRET_URI", "LFS_JWT_SECRET")
-	LFS.JWTSecretBytes, err = generate.DecodeJwtSecretBase64(jwtSecretBase64)
-	if err != nil {
-		LFS.JWTSecretBytes, jwtSecretBase64 = generate.NewJwtSecretWithBase64()
-
-		// Save secret
-		saveCfg, err := rootCfg.PrepareSaving()
-		if err != nil {
-			return fmt.Errorf("error saving JWT Secret for custom config: %v", err)
-		}
-		rootCfg.Section("server").Key("LFS_JWT_SECRET").SetValue(jwtSecretBase64)
-		saveCfg.Section("server").Key("LFS_JWT_SECRET").SetValue(jwtSecretBase64)
-		if err := saveCfg.Save(); err != nil {
-			return fmt.Errorf("error saving JWT Secret for custom config: %v", err)
-		}
 	}
 
 	return nil

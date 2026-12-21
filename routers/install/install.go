@@ -301,7 +301,7 @@ func SubmitInstall(ctx *context.Context) {
 	restartServer(ctx)
 }
 
-func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallForm) setting.ConfigProvider {
+func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallForm) setting.ConfigFile {
 	// Some logic also depends on the config values, so EnvironmentToConfig should also be applied first.
 	// EnvironmentToConfig is applied on each start up, so it also must override the "install form", so it must be applied after (twice).
 	cfg, err := setting.NewConfigProviderFromFile(setting.CustomConf)
@@ -383,7 +383,7 @@ func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallF
 	}
 
 	// FIXME: at the moment, no matter oauth2 is enabled or not, it must generate a "oauth2 JWT_SECRET"
-	// see the "loadOAuth2From" in "setting/oauth2.go"
+	// see "setting.EnsureSecrets"
 	if !cfg.Section("oauth2").HasKey("JWT_SECRET") && !cfg.Section("oauth2").HasKey("JWT_SECRET_URI") {
 		_, jwtSecretBase64 := generate.NewJwtSecretWithBase64()
 		cfg.Section("oauth2").Key("JWT_SECRET").SetValue(jwtSecretBase64)
@@ -403,7 +403,7 @@ func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallF
 	return cfg
 }
 
-func saveConfigReinitDB(ctx *context.Context, cfg setting.ConfigProvider, form *forms.InstallForm) bool {
+func saveConfigReinitDB(ctx *context.Context, cfg setting.ConfigFile, form *forms.InstallForm) bool {
 	log.Info("Save settings to custom config file %s", setting.CustomConf)
 
 	err := os.MkdirAll(filepath.Dir(setting.CustomConf), os.ModePerm)
@@ -424,6 +424,9 @@ func saveConfigReinitDB(ctx *context.Context, cfg setting.ConfigProvider, form *
 	setting.InitCfgProvider(setting.CustomConf)
 	setting.LoadCommonSettings()
 	setting.MustInstalled()
+	if err := setting.EnsureSecrets(); err != nil {
+		log.Fatal("Unable to initialize the secrets: %v", err)
+	}
 	setting.LoadDBSetting()
 	if err := common.InitDBEngine(ctx); err != nil {
 		log.Fatal("ORM engine initialization failed: %v", err)

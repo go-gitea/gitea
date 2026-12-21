@@ -35,6 +35,7 @@ func TestMain(m *testing.M) {
 
 func TestAuthenticate(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&setting.LFS.JWTSecretBytes, []byte("test-secret"))()
 	ctx, _ := contexttest.MockContext(t, "/")
 
 	repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})

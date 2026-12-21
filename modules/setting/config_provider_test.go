@@ -116,40 +116,14 @@ func TestNewConfigProviderFromFile(t *testing.T) {
 	assert.Equal(t, "[foo]\nk1 = a\n\n[bar]\nk1 = b\n", string(bs))
 }
 
-func TestDisableSaving(t *testing.T) {
-	testFile := t.TempDir() + "/test.ini"
-	_ = os.WriteFile(testFile, []byte("k1=a\nk2=b"), 0o644)
-	cfg, err := NewConfigProviderFromFile(testFile)
+func TestMapToDuration(t *testing.T) {
+	cfg, err := NewConfigProviderFromData("NEG = -1\nZERO = 0\nHOUR = 1h\n")
 	assert.NoError(t, err)
-
-	cfg.DisableSaving()
-	err = cfg.Save()
-	assert.ErrorIs(t, err, errDisableSaving)
-
-	saveCfg, err := cfg.PrepareSaving()
-	assert.NoError(t, err)
-
-	saveCfg.Section("").Key("k1").MustString("x")
-	saveCfg.Section("").Key("k2").SetValue("y")
-	saveCfg.Section("").Key("k3").SetValue("z")
-	err = saveCfg.Save()
-	assert.NoError(t, err)
-
-	bs, err := os.ReadFile(testFile)
-	assert.NoError(t, err)
-	assert.Equal(t, "k1=a\nk2=y\nk3 = z\n", string(bs))
-}
-
-func TestConfigValueRead(t *testing.T) {
-	cfg, _ := NewConfigProviderFromData(`
-neg = -1
-zero = 0
-hour = 1h
-`)
-	assert.Equal(t, -1*time.Second, cfg.Section("").Key("neg").MustDuration(9999))
-	assert.EqualValues(t, 0, cfg.Section("").Key("zero").MustDuration(9999))
-	assert.Equal(t, time.Hour, cfg.Section("").Key("hour").MustDuration(9999))
-	assert.Equal(t, time.Duration(9999), cfg.Section("").Key("def").MustDuration(9999))
+	opts := struct {
+		Neg, Zero, Hour, Missing time.Duration `zero:"allowed"`
+	}{1, 2, 3, 4}
+	assert.NoError(t, cfg.Section("").MapTo(&opts))
+	assert.Equal(t, []time.Duration{-time.Second, 0, time.Hour, 4}, []time.Duration{opts.Neg, opts.Zero, opts.Hour, opts.Missing})
 }
 
 func TestConfigReferenceToDefault(t *testing.T) {

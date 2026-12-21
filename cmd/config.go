@@ -11,6 +11,7 @@ import (
 
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
+	"gitea.dev/services/cron"
 
 	"github.com/urfave/cli/v3"
 )
@@ -198,6 +199,7 @@ func runConfigValidate(_ context.Context, c *cli.Command) error {
 		return fmt.Errorf("config file %q doesn't exist", setting.CustomConf)
 	}
 	setting.ValidateSettings()
+	cron.CheckConfig()
 
 	errorCount := printProblems()
 	if errorCount > 0 || c.Bool("strict") && len(setting.StartupProblems) > 0 {
