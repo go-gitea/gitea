@@ -12,11 +12,14 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/require"
 )
 
 func TestAdminUserDelete(t *testing.T) {
+	defer test.MockVariableValue(&setting.SSH.RootPath, t.TempDir())()
 	ctx := t.Context()
 	defer func() {
 		require.NoError(t, db.TruncateBeans(t.Context(), &user_model.User{}))

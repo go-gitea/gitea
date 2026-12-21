@@ -25,7 +25,7 @@ import (
 )
 
 func TestGetDiffSkipTo(t *testing.T) {
-	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{{Ref: "refs/heads/main", Files: []git.FastImportFile{
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{{Ref: "refs/heads/main", Files: []git.FastImportFile{
 		{Path: "a.txt", Content: "a\n"}, {Path: "b.txt", Content: "b\n"}, {Path: "c.txt", Content: "c\n"},
 	}}})
 	require.NoError(t, err)
@@ -33,16 +33,22 @@ func TestGetDiffSkipTo(t *testing.T) {
 	require.NoError(t, err)
 	defer gitRepo.Close()
 
-	diff, err := GetDiffForAPI(t.Context(), gitRepo, &DiffOptions{
+	opts := &DiffOptions{
 		AfterCommitID:     "main",
 		SkipTo:            "b.txt",
 		MaxLines:          setting.Git.MaxGitDiffLines,
 		MaxLineCharacters: setting.Git.MaxGitDiffLineCharacters,
 		MaxFiles:          setting.Git.MaxGitDiffFiles,
-	})
+	}
+	diff, err := GetDiffForAPI(t.Context(), gitRepo, opts)
 	require.NoError(t, err)
 	require.Len(t, diff.Files, 2)
 	assert.Equal(t, "b.txt", diff.Files[0].Name)
+
+	opts.SkipTo = ""
+	diff, err = GetDiffForAPI(t.Context(), gitRepo, opts, "*.txt")
+	require.NoError(t, err)
+	assert.Empty(t, diff.Files)
 }
 
 func TestParsePatch_singlefile(t *testing.T) {
@@ -429,6 +435,32 @@ func TestParsePatchExactLineLimit(t *testing.T) {
 				require.Len(t, diffFile.Sections, 1)
 				assert.Len(t, diffFile.Sections[0].Lines, test.lines+1) // lines with a section
 			}
+		})
+	}
+}
+
+func TestParsePatchNoEOL(t *testing.T) {
+	const noEOL = "\\ No newline at end of file\n"
+	for _, test := range []struct {
+		name, hunk string
+		limit      int
+		want       []bool
+	}{
+		{name: "removed", limit: -1, hunk: "@@ -1 +1 @@\n-a\n+a\n" + noEOL, want: []bool{false, true}},
+		{name: "changed", limit: -1, hunk: "@@ -1 +1 @@\n-a\n" + noEOL + "+b\n" + noEOL, want: []bool{true, true}},
+		{name: "unchanged", limit: -1, hunk: "@@ -1,2 +1,2 @@\n-a\n+b\n c\n" + noEOL, want: []bool{false, false, true}},
+		{name: "at limit", limit: 1, hunk: "@@ -1 +1 @@\n a\n" + noEOL, want: []bool{true}},
+		{name: "skipped by limit", limit: 1, hunk: "@@ -1,2 +1,2 @@\n a\n-b\n" + noEOL + "+b\n", want: []bool{false}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			patch := "diff --git a/file b/file\n--- a/file\n+++ b/file\n" + test.hunk
+			diff, err := ParsePatch(t.Context(), test.limit, 5000, 10, strings.NewReader(patch))
+			require.NoError(t, err)
+			var got []bool
+			for _, line := range diff.Files[0].Sections[0].Lines[1:] {
+				got = append(got, line.NoEOL)
+			}
+			assert.Equal(t, test.want, got)
 		})
 	}
 }
@@ -1126,7 +1158,7 @@ D test10.txt`
 }
 
 func TestGetDiffShortStatWithOptions(t *testing.T) {
-	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
 		{Ref: "refs/heads/base", Files: []git.FastImportFile{
 			{Path: "real.txt", Content: "a1\na2\n"},
 			{Path: "whitespace.txt", Content: "b\n"},

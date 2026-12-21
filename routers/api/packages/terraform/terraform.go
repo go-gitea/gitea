@@ -4,6 +4,7 @@
 package terraform
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -351,7 +352,11 @@ func UnlockState(ctx *context.Context) {
 		return
 	}
 
-	reqLockInfo, err := terraform_module.ParseLockInfo(ctx.Req.Body)
+	var reqLockInfo *terraform_module.LockInfo
+	body, err := io.ReadAll(io.LimitReader(ctx.Req.Body, terraform_module.MaxLockInfoSize+1))
+	if err == nil && len(body) > 0 { // terraform force-unlock sends no lock info
+		reqLockInfo, err = terraform_module.ParseLockInfo(bytes.NewReader(body))
+	}
 	if err != nil {
 		apiError(ctx, http.StatusBadRequest, err)
 		return
@@ -388,7 +393,7 @@ func UnlockState(ctx *context.Context) {
 	}
 
 	// Unlocking ID must be the same as locker one.
-	if existingLock.ID != reqLockInfo.ID {
+	if reqLockInfo != nil && existingLock.ID != reqLockInfo.ID {
 		apiError(ctx, http.StatusLocked, errors.New("lock ID mismatch"))
 		return
 	}

@@ -150,7 +150,7 @@ func CreateUserGPGKey(ctx *context.APIContext, form api.CreateGPGKeyOption, uid 
 		keys, err = asymkey_model.AddGPGKey(ctx, uid, form.ArmoredKey, lastToken, form.Signature)
 	}
 	if err != nil {
-		HandleAddGPGKeyError(ctx, err, token)
+		handleGPGKeyError(ctx, err, token)
 		return
 	}
 	owner := audit.ScopeFromUserID(ctx, uid)
@@ -209,11 +209,8 @@ func VerifyUserGPGKey(ctx *context.APIContext) {
 	}
 
 	if err != nil {
-		if asymkey_model.IsErrGPGInvalidTokenSignature(err) {
-			ctx.APIError(http.StatusUnprocessableEntity, "The provided GPG key, signature and token do not match or token is out of date. Provide a valid signature for the token: "+token)
-			return
-		}
-		ctx.APIErrorInternal(err)
+		handleGPGKeyError(ctx, err, token)
+		return
 	}
 
 	keys, err := db.Find[asymkey_model.GPGKey](ctx, asymkey_model.FindGPGKeyOptions{
@@ -297,8 +294,7 @@ func DeleteGPGKey(ctx *context.APIContext) {
 	ctx.Status(http.StatusNoContent)
 }
 
-// HandleAddGPGKeyError handle add GPGKey error
-func HandleAddGPGKeyError(ctx *context.APIContext, err error, token string) {
+func handleGPGKeyError(ctx *context.APIContext, err error, token string) {
 	switch {
 	case asymkey_model.IsErrGPGKeyIDAlreadyUsed(err):
 		ctx.APIError(http.StatusUnprocessableEntity, "A key with the same id already exists")
@@ -307,7 +303,11 @@ func HandleAddGPGKeyError(ctx *context.APIContext, err error, token string) {
 	case asymkey_model.IsErrGPGNoEmailFound(err):
 		ctx.APIError(http.StatusNotFound, "None of the emails attached to the GPG key could be found. It may still be added if you provide a valid signature for the token: "+token)
 	case asymkey_model.IsErrGPGInvalidTokenSignature(err):
-		ctx.APIError(http.StatusUnprocessableEntity, "The provided GPG key, signature and token do not match or token is out of date. Provide a valid signature for the token: "+token)
+		if feature, ok := asymkey_model.GetGPGUnsupportedSignatureFeature(err); ok {
+			ctx.APIError(http.StatusUnprocessableEntity, "The GPG signature uses an unsupported algorithm ("+feature+"). Remove legacy digest algorithms from your gpg.conf and sign the token again: "+token)
+		} else {
+			ctx.APIError(http.StatusUnprocessableEntity, "The provided GPG key, signature and token do not match or token is out of date. Provide a valid signature for the token: "+token)
+		}
 	default:
 		ctx.APIErrorInternal(err)
 	}
