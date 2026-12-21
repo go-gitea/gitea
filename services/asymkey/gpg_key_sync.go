@@ -46,19 +46,12 @@ func SynchronizeGPGKeys(ctx context.Context, user *user_model.User, sourceID int
 			if err != nil {
 				return err
 			}
-			actor := user_model.NewAuthSourceUser()
-			remove := func(key *asymkey_model.GPGKey) error {
-				if err := asymkey_model.DeleteGPGKey(ctx, key); err != nil {
-					return err
-				}
-				audit.RecordAs(ctx, actor, audit_model.UserKeyGPGRemove, user, "gpg_key_id", key.KeyID)
-				return nil
-			}
+			ctx = audit.WithDoer(ctx, user_model.NewAuthSourceUser())
 			kept := make(map[string]*asymkey_model.GPGKey, len(managed))
 			for _, key := range managed {
 				if _, present := entities[key.KeyID]; present {
 					kept[key.KeyID] = key
-				} else if err := remove(key); err != nil {
+				} else if err := removeGPGKey(ctx, user, key); err != nil {
 					return err
 				}
 			}
@@ -69,7 +62,7 @@ func SynchronizeGPGKeys(ctx context.Context, user *user_model.User, sourceID int
 				if asymkey_model.IsErrGPGNoEmailFound(err) || asymkey_model.IsErrGPGKeyIDAlreadyUsed(err) {
 					log.Warn("SynchronizeGPGKeys: skipping GPG key %s of user %s: %v", id, user.Name, err)
 					if existing != nil {
-						if err := remove(existing); err != nil {
+						if err := removeGPGKey(ctx, user, existing); err != nil {
 							return err
 						}
 					}
@@ -82,9 +75,9 @@ func SynchronizeGPGKeys(ctx context.Context, user *user_model.User, sourceID int
 					continue
 				}
 				if existing != nil {
-					audit.RecordAs(ctx, actor, audit_model.UserKeyGPGRemove, user, "gpg_key_id", id)
+					audit.Record(ctx, audit_model.UserKeyGPGRemove, user, "gpg_key_id", id)
 				}
-				audit.RecordAs(ctx, actor, audit_model.UserKeyGPGAdd, user, "gpg_key_id", id)
+				audit.Record(ctx, audit_model.UserKeyGPGAdd, user, "gpg_key_id", id)
 			}
 			return nil
 		})

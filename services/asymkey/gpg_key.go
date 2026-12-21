@@ -46,6 +46,10 @@ func DeleteGPGKey(ctx context.Context, user *user_model.User, id int64) error {
 	if key.IsManagedBy(managedSourceID) {
 		return ErrGPGKeyExternallyManaged
 	}
+	return removeGPGKey(ctx, user, key)
+}
+
+func removeGPGKey(ctx context.Context, user *user_model.User, key *asymkey_model.GPGKey) error {
 	if err := asymkey_model.DeleteGPGKey(ctx, key); err != nil {
 		return err
 	}
