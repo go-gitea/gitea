@@ -234,6 +234,9 @@ func getPullRequestPayloadInfo(p *api.PullRequestPayload, linkFormatter linkForm
 		text = fmt.Sprintf("[%s] Pull request added to merge queue: %s", repoLink, titleLink)
 	case api.HookIssueDequeued:
 		text = fmt.Sprintf("[%s] Pull request removed from merge queue: %s", repoLink, titleLink)
+	case api.HookIssueDeleted:
+		text = fmt.Sprintf("[%s] Pull request deleted: %s", repoLink, titleLink)
+		color = redColor
 	}
 	if withSender {
 		text += " by " + linkFormatter(setting.AppURL+p.Sender.UserName, p.Sender.UserName)
