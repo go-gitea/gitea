@@ -206,7 +206,7 @@ func (err ErrInvalidMergeStyle) Unwrap() error {
 // HookDeclinedMessage excludes Gitea's own hook failures, which pass on retry
 func HookDeclinedMessage(err error) (string, bool) {
 	rejected, ok := errors.AsType[*git.ErrPushRejected](err)
-	if !ok || !strings.Contains(rejected.StdErr, "hook declined") {
+	if !ok || !rejected.HookDeclined() {
 		return "", false
 	}
 	for line := range strings.Lines(rejected.Message) {

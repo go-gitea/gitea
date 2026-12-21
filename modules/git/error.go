@@ -73,10 +73,15 @@ func (err *ErrPushOutOfDate) Unwrap() error {
 
 // ErrPushRejected represents an error if merging fails due to rejection from a hook
 type ErrPushRejected struct {
-	Message string
-	StdOut  string
-	StdErr  string
-	Err     error
+	hookDeclined bool
+	Message      string
+	StdOut       string
+	StdErr       string
+	Err          error
+}
+
+func (err *ErrPushRejected) HookDeclined() bool {
+	return err.hookDeclined || strings.Contains(err.StdErr, "hook declined")
 }
 
 // IsErrPushRejected checks if an error is a ErrPushRejected.
@@ -118,13 +123,13 @@ func (err *ErrPushRejected) GenerateMessage() {
 	err.Message = hookOutputMessage(remoteLines)
 }
 
-// NewErrPushRejectedByHook returns the error of a server hook rejecting a ref update, with the message a pusher would see
-func NewErrPushRejectedByHook(output string, err error) *ErrPushRejected {
+// newErrPushRejectedByHook returns the error of a server hook rejecting a ref update, with the message a pusher would see
+func newErrPushRejectedByHook(output string, err error) *ErrPushRejected {
 	message := hookOutputMessage(strings.Split(output, "\n"))
 	if message == "" {
 		message = "push is rejected"
 	}
-	return &ErrPushRejected{Message: message, StdErr: output, Err: err}
+	return &ErrPushRejected{hookDeclined: true, Message: message, StdErr: output, Err: err}
 }
 
 func hookOutputMessage(lines []string) string {

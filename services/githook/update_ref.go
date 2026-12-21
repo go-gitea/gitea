@@ -61,12 +61,12 @@ func UpdateRefWithHooks(ctx context.Context, opts *repo_module.UpdateRefOptions)
 		}
 		return err
 	}
-	if output, err := git.RunCustomHooks(ctx, opts.Repo, "pre-receive", nil, refLines.String(), opts.Env); err != nil {
-		return git.NewErrPushRejectedByHook(output, err)
+	if err := git.RunCustomHooks(ctx, opts.Repo, "pre-receive", nil, refLines.String(), opts.Env); err != nil {
+		return err
 	}
 	for _, update := range opts.Updates {
-		if output, err := git.RunCustomHooks(ctx, opts.Repo, "update", []string{update.RefName.String(), update.OldCommitID, update.NewCommitID}, "", opts.Env); err != nil {
-			return git.NewErrPushRejectedByHook(output, err)
+		if err := git.RunCustomHooks(ctx, opts.Repo, "update", []string{update.RefName.String(), update.OldCommitID, update.NewCommitID}, "", opts.Env); err != nil {
+			return err
 		}
 	}
 
@@ -75,12 +75,8 @@ func UpdateRefWithHooks(ctx context.Context, opts *repo_module.UpdateRefOptions)
 	}
 
 	// the refs are updated, so the failures below cannot undo it, like the post-receive hook of a push
-	if err := git.UpdateServerInfo(ctx, opts.Repo); err != nil {
-		log.Error("Failed to update server info of %-v: %v", opts.Repo, err)
-	} else {
-		PostReceive(ctx, receiveOpts)
-	}
-	if _, err := git.RunCustomHooks(ctx, opts.Repo, "post-receive", nil, refLines.String(), opts.Env); err != nil {
+	PostReceive(ctx, receiveOpts)
+	if err := git.RunCustomHooks(ctx, opts.Repo, "post-receive", nil, refLines.String(), opts.Env); err != nil {
 		log.Error("Failed to run post-receive hooks of %-v: %v", opts.Repo, err)
 	}
 	if err := git.RunAutoMaintenance(ctx, opts.Repo); err != nil {

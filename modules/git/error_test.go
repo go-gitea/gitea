@@ -18,6 +18,6 @@ func TestErrPushRejectedMessage(t *testing.T) {
 	err.GenerateMessage()
 	assert.Equal(t, "push is rejected", err.Message)
 
-	assert.Equal(t, "refused\nsee the policy", NewErrPushRejectedByHook("refused\nerror: see the policy\n", nil).Message)
-	assert.Equal(t, "push is rejected", NewErrPushRejectedByHook("", nil).Message)
+	assert.Equal(t, "refused\nsee the policy", newErrPushRejectedByHook("refused\nerror: see the policy\n", nil).Message)
+	assert.Equal(t, "push is rejected", newErrPushRejectedByHook("", nil).Message)
 }
