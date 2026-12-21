@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -296,10 +297,10 @@ func TestAPIMergePull(t *testing.T) {
 			return &prDTO
 		}
 
-		performMerge := func(t *testing.T, prIndex int64, params map[string]any, optExpectedStatus ...int) {
+		performMerge := func(t *testing.T, prIndex int64, params map[string]any, optExpectedStatus ...int) *httptest.ResponseRecorder {
 			req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", owner.Name, repo.Name, prIndex), params).AddTokenAuth(apiCtx.Token)
 			expectedStatus := util.OptionalArg(optExpectedStatus, http.StatusOK)
-			MakeRequest(t, req, expectedStatus)
+			return MakeRequest(t, req, expectedStatus)
 		}
 
 		t.Run("Normal", func(t *testing.T) {
@@ -346,6 +347,17 @@ func TestAPIMergePull(t *testing.T) {
 
 			req = NewRequestf(t, http.MethodGet, "/api/v1/repos/%s/%s/git/commits/%s", owner.Name, repo.Name, repo.DefaultBranch).AddTokenAuth(apiCtx.Token)
 			assert.Contains(t, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.Commit{}).RepoCommit.Message, "\n\ncustom squash message")
+		})
+
+		t.Run("MergeStyleValidationAndDefault", func(t *testing.T) {
+			prUnit := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: repo.ID, Type: unit_model.TypePullRequests})
+			prUnit.PullRequestsConfig().AllowMerge = false
+			prUnit.PullRequestsConfig().DefaultMergeStyle = repo_model.MergeStyleSquash
+			require.NoError(t, repo_model.UpdateRepoUnitConfig(t.Context(), prUnit))
+
+			resp := performMerge(t, createTestBranchPR(t, "test-pull-invalid-style").Index, map[string]any{"do": "merge", "merge_when_checks_succeed": true}, http.StatusBadRequest)
+			assert.Equal(t, "You cannot use this merge option for this pull request.", DecodeJSON(t, resp, &api.APIError{}).Message)
+			performMerge(t, createTestBranchPR(t, "test-pull-default-style").Index, map[string]any{})
 		})
 	})
 }

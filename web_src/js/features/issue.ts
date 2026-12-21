@@ -5,6 +5,9 @@ import type {Issue} from '../types.ts';
 export function getIssueIcon(issue: Issue) {
   if (issue.pull_request) {
     if (issue.state === 'open') {
+      if (issue.pull_request.in_merge_queue) {
+        return 'octicon-git-merge-queue';
+      }
       if (issue.pull_request.draft) {
         return 'octicon-git-pull-request-draft'; // WIP PR
       }
@@ -24,6 +27,9 @@ export function getIssueIcon(issue: Issue) {
 export function getIssueColorClass(issue: Issue) {
   if (issue.pull_request) {
     if (issue.state === 'open') {
+      if (issue.pull_request.in_merge_queue) {
+        return 'tw-text-yellow';
+      }
       if (issue.pull_request.draft) {
         return 'tw-text-text-light'; // WIP PR
       }
