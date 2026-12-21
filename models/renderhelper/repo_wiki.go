@@ -31,6 +31,7 @@ func (r *RepoWiki) IsCommitIDExisting(commitID string) bool {
 }
 
 func (r *RepoWiki) ResolveLink(link, preferLinkType string) (finalLink string) {
+	// FIXME: need to refactor to make wiki support subdirectories
 	linkType, link := markup.ParseRenderedLink(link, preferLinkType)
 	escapedTreePath := util.PathEscapeSegments(util.IfZero(r.opts.currentTreePath, path.Dir(r.ctx.RenderOptions.RelativePath)))
 	switch linkType {
