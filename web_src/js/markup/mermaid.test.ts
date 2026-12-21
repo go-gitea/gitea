@@ -1,10 +1,9 @@
-import {initMarkupCodeMermaid} from './mermaid.ts';
-import {createElementFromHTML} from '../utils/dom.ts';
+import {renderMermaid} from './mermaid.ts';
 
-async function renderMermaid(source: string) {
-  const elMarkup = createElementFromHTML<HTMLElement>('<div class="markup"><pre class="code-block"><code class="language-mermaid"></code></pre></div>');
-  elMarkup.querySelector('code')!.textContent = source;
-  document.body.append(elMarkup);
+// renders a diagram, and also returns every element mermaid added to the current document while drawing it
+async function renderAndCollect(source: string) {
+  const target = document.createElement('pre');
+  document.body.append(target);
 
   const drawnElements = new Set<Element>();
   const collect = (mutations: MutationRecord[]) => {
@@ -16,27 +15,26 @@ async function renderMermaid(source: string) {
   };
   const observer = new MutationObserver(collect);
   observer.observe(document, {subtree: true, childList: true});
-  await initMarkupCodeMermaid(elMarkup);
+  const iframe = await renderMermaid(source, target);
   collect(observer.takeRecords());
   observer.disconnect();
 
-  const iframe = elMarkup.querySelector<HTMLIFrameElement>('.mermaid-block iframe')!;
   await vi.waitFor(() => expect(iframe.contentDocument!.querySelector('svg')).toBeTruthy());
-  return {elMarkup, iframe, drawnElements: [...drawnElements]};
+  return {iframe, drawnElements: [...drawnElements]};
 }
 
 test('mermaid labels carry no hooks for global handlers', async () => {
-  const {elMarkup, drawnElements} = await renderMermaid(`flowchart LR
+  const {iframe, drawnElements} = await renderAndCollect(`flowchart LR
     A["<a href='/link' target='_blank' class='link-action' id='label-id' name='label-name' data-fetch-url='/fetch' data-fetch-trigger='load'>label</a>"] --> B["<b data-global-init='initRepoFileView' data-fetch-url='/fetch' data-fetch-trigger='load'>db</b>"]`);
   // mermaid draws the labels in the current document, where the global observer would act on them
   expect(drawnElements.filter((el) => el.matches('[data-fetch-url], [data-global-init], .link-action, [name], #label-id'))).toEqual([]);
   const link = drawnElements.find((el) => el.matches('a[href="/link"]'))!;
   expect(link.getAttributeNames().sort()).toEqual(['href', 'rel', 'target']);
-  elMarkup.remove();
+  iframe.closest('.mermaid-block')!.remove();
 });
 
 test('mermaid iframe can not submit forms', async () => {
-  const {elMarkup, iframe} = await renderMermaid(`flowchart LR
+  const {iframe} = await renderAndCollect(`flowchart LR
     A["<form action='/submit?a=b' method='post'><input type='hidden' name='k' value='v'><button type='submit'>details</button></form>"]`);
   const iframeDoc = iframe.contentDocument!;
   expect(iframeDoc.querySelector('form, input, button, select, textarea')).toBeNull();
@@ -52,5 +50,5 @@ test('mermaid iframe can not submit forms', async () => {
     form.submit();
   } catch {} // Firefox also throws when the policy blocks the submission
   await vi.waitFor(() => expect(violations).toEqual(['form-action']));
-  elMarkup.remove();
+  iframe.closest('.mermaid-block')!.remove();
 });
