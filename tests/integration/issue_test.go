@@ -566,7 +566,8 @@ func TestEditIssue(t *testing.T) {
 		"content_version": "1",
 		"context":         fmt.Sprintf("/%s/%s", "user2", "repo1"),
 	})
-	session.MakeRequest(t, req, http.StatusOK)
+	resp := session.MakeRequest(t, req, http.StatusOK)
+	assert.EqualValues(t, 1, DecodeJSON(t, resp, map[string]any{})["contentVersion"]) // unchanged content is not saved again
 }
 
 func TestIssueCommentClose(t *testing.T) {
