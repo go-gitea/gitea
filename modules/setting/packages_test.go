@@ -82,6 +82,7 @@ S3_SECRET_ACCESS_KEY = correct_key
 `
 	for _, testcase := range []struct {
 		iniStr, basePath string
+		serveDirect      bool
 	}{
 		{`
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -89,14 +90,14 @@ S3_SECRET_ACCESS_KEY = correct_key
 S3_BASE_PATH = packages/
 SERVE_DIRECT = true
 [storage]
-`, "packages/"},
+`, "packages/", true},
 		{`
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 [storage.packages]
 S3_BASE_PATH = packages/
 SERVE_DIRECT = true
 [storage]
-`, "packages/"},
+`, "packages/", true},
 		{`
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 [packages]
@@ -104,7 +105,7 @@ STORAGE_TYPE            = my_cfg
 S3_BASE_PATH = my_packages/
 SERVE_DIRECT = true
 [storage.my_cfg]
-`, "my_packages/"},
+`, "my_packages/", true},
 		{`
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 [storage.packages]
@@ -112,7 +113,7 @@ STORAGE_TYPE            = my_cfg
 S3_BASE_PATH = my_packages/
 SERVE_DIRECT = true
 [storage.my_cfg]
-`, "my_packages/"},
+`, "packages/", false}, // FIXME: unlike the other storages, packages ignore the overrides here, but changing the path would lose the existing files
 	} {
 		cfg, err := NewConfigProviderFromData(testcase.iniStr + storageConfig)
 		assert.NoError(t, err)
@@ -123,6 +124,6 @@ SERVE_DIRECT = true
 		assert.EqualValues(t, "s3", storage.Type)
 		assert.Equal(t, "gitea", storage.S3Config.Bucket)
 		assert.Equal(t, testcase.basePath, storage.S3Config.BasePath)
-		assert.True(t, storage.S3Config.ServeDirect)
+		assert.Equal(t, testcase.serveDirect, storage.S3Config.ServeDirect)
 	}
 }

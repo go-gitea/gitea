@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -401,21 +400,7 @@ func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallF
 	}
 
 	setting.EnvironmentToConfig(cfg, envs)
-	fillInstallConfigCleanUp(cfg)
 	return cfg
-}
-
-func fillInstallConfigCleanUp(cfg setting.ConfigProvider) {
-	// this is just a quick patch to avoid generating a corrupted ini file,
-	// if there would be no bug for ini handling (e.g.: we write our package), this patch is not needed.
-	re := regexp.MustCompile(`[\x00-\x1F\x7F]`)
-	for _, sec := range cfg.Sections() {
-		for _, key := range sec.Keys() {
-			s := key.String()
-			s = re.ReplaceAllString(s, " ")
-			key.SetValue(s)
-		}
-	}
 }
 
 func saveConfigReinitDB(ctx *context.Context, cfg setting.ConfigProvider, form *forms.InstallForm) bool {

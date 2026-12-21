@@ -129,7 +129,8 @@ key = some
 	assert.NoError(t, err)
 	bs, err := os.ReadFile(tmpFile)
 	assert.NoError(t, err)
-	assert.Equal(t, `[sec]
+	assert.Equal(t, `
+[sec]
 key = some
 
 [sec.sub]

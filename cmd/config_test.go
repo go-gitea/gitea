@@ -46,8 +46,9 @@ k3=v3
 		// "k3" isn't in new config because it isn't in the old config
 		// [env] is applied from environment variable
 		data, _ := os.ReadFile(configNew)
-		require.Equal(t, `[sec]
-k1 = v1
+		require.Equal(t, `
+[sec]
+k1=v1
 
 [env]
 KeY = val
@@ -74,9 +75,10 @@ KeY = val
 		require.NoError(t, err)
 
 		data, _ := os.ReadFile(configOld)
-		require.Equal(t, `[sec]
-k1 = v1
-k2 = v2
+		require.Equal(t, `
+[sec]
+k1=v1
+k2=v2
 
 [env]
 KeY = val

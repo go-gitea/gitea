@@ -61,7 +61,7 @@ func TestFillInstallConfig(t *testing.T) {
 		assert.NotEmpty(t, cfg.Section("oauth2").Key("JWT_SECRET").String())
 		assert.Empty(t, cfg.Section("oauth2").Key("JWT_SECRET_URI").String())
 	})
-	t.Run("CleanUp", func(t *testing.T) {
+	t.Run("SpecialChars", func(t *testing.T) {
 		tmpFile := t.TempDir() + "/test.ini"
 		f := &forms.InstallForm{AppName: "foo\x00\r\nbar"}
 		cfg := fillInstallConfig(ctx, []string{}, f)
@@ -69,6 +69,6 @@ func TestFillInstallConfig(t *testing.T) {
 		assert.NoError(t, err)
 		ini, err := setting.NewConfigProviderFromFile(tmpFile)
 		assert.NoError(t, err)
-		assert.Equal(t, `foo   bar`, ini.Section("").Key("APP_NAME").String())
+		assert.Equal(t, f.AppName, ini.Section("").Key("APP_NAME").String())
 	})
 }

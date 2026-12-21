@@ -14,15 +14,22 @@ import (
 )
 
 func TestConfigProviderBehaviors(t *testing.T) {
-	t.Run("BuggyKeyOverwritten", func(t *testing.T) {
+	t.Run("ReadHasNoSideEffect", func(t *testing.T) {
 		cfg, _ := NewConfigProviderFromData(`
 [foo]
 key =
 `)
 		sec := cfg.Section("foo")
 		secSub := cfg.Section("foo.bar")
-		secSub.Key("key").MustString("1")             // try to read a key from subsection
-		assert.Equal(t, "1", sec.Key("key").String()) // TODO: BUGGY! the key in [foo] is overwritten
+		assert.Equal(t, "1", secSub.Key("key").MustString("1"))
+		assert.Empty(t, sec.Key("key").String())
+		assert.False(t, sec.HasKey("other"))
+		assert.Equal(t, 2, sec.Key("other").MustInt(2))
+		assert.False(t, sec.HasKey("other"))
+
+		secSub.Key("key").SetValue("sub")
+		assert.Equal(t, "sub", secSub.Key("key").String())
+		assert.Empty(t, sec.Key("key").String())
 	})
 
 	t.Run("SubsectionSeeParentKeys", func(t *testing.T) {
@@ -69,14 +76,6 @@ key = 123
 	assert.Equal(t, "def", ConfigSectionKeyString(secSub, "key", "def"))
 
 	assert.Equal(t, "123", ConfigInheritedKeyString(secSub, "key"))
-
-	// Workaround for ini package's BuggyKeyOverwritten behavior
-	assert.Empty(t, ConfigSectionKeyString(sec, "empty"))
-	assert.Empty(t, ConfigSectionKeyString(secSub, "empty"))
-	assert.Equal(t, "def", ConfigInheritedKey(secSub, "empty").MustString("def"))
-	assert.Equal(t, "def", ConfigInheritedKey(secSub, "empty").MustString("xyz"))
-	assert.Empty(t, ConfigSectionKeyString(sec, "empty"))
-	assert.Equal(t, "def", ConfigSectionKeyString(secSub, "empty"))
 }
 
 func TestNewConfigProviderFromFile(t *testing.T) {
@@ -137,7 +136,7 @@ func TestDisableSaving(t *testing.T) {
 
 	bs, err := os.ReadFile(testFile)
 	assert.NoError(t, err)
-	assert.Equal(t, "k1 = a\nk2 = y\nk3 = z\n", string(bs))
+	assert.Equal(t, "k1=a\nk2=y\nk3 = z\n", string(bs))
 }
 
 func TestConfigValueRead(t *testing.T) {
@@ -150,6 +149,19 @@ hour = 1h
 	assert.EqualValues(t, 0, cfg.Section("").Key("zero").MustDuration(9999))
 	assert.Equal(t, time.Hour, cfg.Section("").Key("hour").MustDuration(9999))
 	assert.Equal(t, time.Duration(9999), cfg.Section("").Key("def").MustDuration(9999))
+}
+
+func TestConfigReferenceToDefault(t *testing.T) {
+	cfg, err := NewConfigProviderFromData("[server]\nROOT_URL = http://%(DOMAIN)s:%(HTTP_PORT)s/\nDOMAIN = localhost\n[server.sub]\nURL = %(HTTP_PORT)s")
+	assert.NoError(t, err)
+	sec := cfg.Section("server")
+	assert.Equal(t, "http://localhost:%(HTTP_PORT)s/", sec.Key("ROOT_URL").String())
+	assert.Equal(t, "3000", sec.Key("HTTP_PORT").MustString("3000"))
+	assert.Equal(t, "http://localhost:3000/", sec.Key("ROOT_URL").String())
+	assert.Equal(t, "3000", cfg.Section("server.sub").Key("URL").String())
+	assert.False(t, sec.HasKey("HTTP_PORT"))
+	sec.Key("HTTP_PORT").SetValue("3001")
+	assert.Equal(t, "http://localhost:3001/", sec.Key("ROOT_URL").String())
 }
 
 func TestRemovedSection(t *testing.T) {

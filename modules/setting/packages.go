@@ -56,12 +56,7 @@ var (
 )
 
 func loadPackagesFrom(rootCfg ConfigProvider) (err error) {
-	sec, _ := rootCfg.GetSection("packages")
-	if sec == nil {
-		Packages.Storage, err = getStorage(rootCfg, "packages", "", nil)
-		return err
-	}
-
+	sec := rootCfg.Section("packages")
 	if err = sec.MapTo(&Packages); err != nil {
 		return fmt.Errorf("failed to map Packages settings: %v", err)
 	}

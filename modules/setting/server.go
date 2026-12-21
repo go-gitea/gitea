@@ -155,13 +155,13 @@ func loadServerFrom(rootCfg ConfigProvider) {
 
 	EnableAcme = sec.Key("ENABLE_ACME").MustBool(false)
 
-	protocolCfg := sec.Key("PROTOCOL").String()
+	protocolCfg := sec.Key("PROTOCOL").MustString("http")
 	if protocolCfg != "https" && EnableAcme {
 		log.Fatal("ACME could only be used with HTTPS protocol")
 	}
 
 	switch protocolCfg {
-	case "", "http":
+	case "http":
 		Protocol = HTTP
 	case "https":
 		Protocol = HTTPS
