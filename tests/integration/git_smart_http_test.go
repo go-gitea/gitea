@@ -40,15 +40,21 @@ func TestGitSmartHTTP(t *testing.T) {
 }
 
 func testGitSmartHTTP(t *testing.T, u *url.URL) {
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	for _, file := range []string{"objects/info/packs", "info/refs"} {
+		require.NoError(t, git.RemoveRepoFileOrDir(t.Context(), repo, file))
+		resp := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/"+file), http.StatusOK)
+		assert.Contains(t, resp.Header().Get("Cache-Control"), "no-cache")
+		if file == "info/refs" {
+			assert.Contains(t, resp.Body.String(), "\trefs/heads/master\n")
+		}
+	}
+
 	cases := []struct {
 		method, path string
 		code         int
 		contains     string
 	}{
-		{
-			path: "user2/repo1/info/refs",
-			code: http.StatusOK,
-		},
 		{
 			method: "HEAD",
 			path:   "user2/repo1/info/refs",

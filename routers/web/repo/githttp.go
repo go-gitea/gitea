@@ -476,7 +476,15 @@ func pktLineWriteFlush(w io.Writer) error {
 	return err
 }
 
-// GetInfoRefs implements Git dumb HTTP
+func (h *serviceHandler) sendServerInfo(ctx *context.Context, file string) {
+	if err := git.UpdateServerInfo(ctx, h.getStorageRepo()); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	h.sendFile(ctx, "text/plain; charset=utf-8", file)
+}
+
+// GetInfoRefs implements Git smart and dumb HTTP
 // ref: https://git-scm.com/docs/gitprotocol-http , https://git-scm.com/docs/gitprotocol-v2
 func GetInfoRefs(ctx *context.Context) {
 	h := httpBase(ctx, ctx.FormString("service")) // git http protocol: "?service=git-<service>"
@@ -484,20 +492,13 @@ func GetInfoRefs(ctx *context.Context) {
 		return
 	}
 
-	repo := h.getStorageRepo()
 	setHeaderNoCache(ctx)
-
 	if h.serviceType == "" {
-		// it's said that some legacy git clients will send requests to "/info/refs" without "service" parameter,
-		// although there should be no such case client in the modern days. TODO: not quite sure why we need this UpdateServerInfo logic
-		if err := git.UpdateServerInfo(ctx, repo); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		h.sendFile(ctx, "text/plain; charset=utf-8", "info/refs")
+		h.sendServerInfo(ctx, "info/refs")
 		return
 	}
 
+	repo := h.getStorageRepo()
 	gitCmdEnvs := prepareGitCmdEnvs(ctx, h)
 	cmd := prepareGitCmdWithAllowedService(h.serviceType, []string{ServiceTypeUploadPack, ServiceTypeReceivePack})
 	if cmd == nil {
@@ -558,8 +559,8 @@ func GetTextFile(p string) func(*context.Context) {
 func GetInfoPacks(ctx *context.Context) {
 	h := httpBase(ctx)
 	if h != nil {
-		setHeaderCacheForever(ctx)
-		h.sendFile(ctx, "text/plain; charset=utf-8", "objects/info/packs")
+		setHeaderNoCache(ctx)
+		h.sendServerInfo(ctx, "objects/info/packs")
 	}
 }
 
