@@ -157,7 +157,7 @@ func TestDenialMessages(t *testing.T) {
 			name:   "private address no rule comes close",
 			policy: NewPolicy("webhook", Lax, WithAllowRules(ruleList(t, "other.com"), "")),
 			ip:     "10.0.0.5",
-			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = 10.0.0.5/32), deny '10.0.0.5:80': rule test on 10.0.0.5:80: not covered: no DOMAINS or CIDRS entry matches",
+			want:   "denied by egress policy: webhook needs an explicit IP allow entry (a private address, allow it with CIDRS = 10.0.0.5/32), deny '10.0.0.5:80': not covered: no DOMAINS or CIDRS entry matches 10.0.0.5:80",
 		},
 		{
 			name:   "empty allow list",
@@ -170,7 +170,7 @@ func TestDenialMessages(t *testing.T) {
 			policy: NewPolicy("webhook", Strict, WithAllowRules(ruleList(t, "example.com"), "security.ALLOWED_HOST_LIST")),
 			host:   "other.com",
 			ip:     "8.8.8.8",
-			want:   "denied by egress policy: webhook can only call allowed HTTP servers (check your security.ALLOWED_HOST_LIST setting), deny 'other.com(8.8.8.8:80)': rule test on other.com(8.8.8.8:80): not covered: no DOMAINS or CIDRS entry matches",
+			want:   "denied by egress policy: webhook can only call allowed HTTP servers (check your security.ALLOWED_HOST_LIST setting), deny 'other.com(8.8.8.8:80)': not covered: no DOMAINS or CIDRS entry matches other.com(8.8.8.8:80)",
 		},
 		{
 			name:   "port outside PORTS",
@@ -326,15 +326,6 @@ func TestNormalizeHost(t *testing.T) {
 	assert.Equal(t, "example.com", normalizeHost("example.com:443"))
 	assert.Equal(t, "10.0.0.5", normalizeHost("10.0.0.5"))
 	assert.Equal(t, "example.com", normalizeHost("example.com.."), "trailing dots normalize like domain patterns do")
-}
-
-// when both branches of a rule miss with the same reason, the denial says it once
-func TestMissErrorDedup(t *testing.T) {
-	rule, err := NewRule(RuleSpec{Name: "both", Domains: []string{"example.com"}, CIDRs: []string{"10.0.0.0/8"}, Ports: []string{"*"}})
-	require.NoError(t, err)
-	err = NewPolicy("t", Strict, WithAllowRules([]Rule{rule}, "k")).checkAddr("other.com", netip.MustParseAddrPort("8.8.8.8:80"))
-	require.Error(t, err)
-	assert.Equal(t, 1, strings.Count(err.Error(), "no DOMAINS or CIDRS entry matches"))
 }
 
 func TestDenialNamesSetting(t *testing.T) {

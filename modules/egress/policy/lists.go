@@ -37,56 +37,36 @@ func normalizeHost(host string) string {
 	return canonicalName(host)
 }
 
-// missError joins a rule's branch misses into one denial line, dropping the
-// branches without entries
-func missError(r Rule, host string, ip netip.AddrPort, errIP, errDom error) error {
-	if errors.Is(errIP, errNoEntries) { // a branch without entries can not miss, drop it from the report
-		errIP = nil
-	}
-	if errors.Is(errDom, errNoEntries) {
-		errDom = nil
-	}
-	miss := errors.Join(errIP, errDom)
-	if miss == nil { // degenerate rule without DOMAINS and CIDRS
-		miss = errMissNone
-	} else if errors.Is(errIP, errMissNone) && errors.Is(errDom, errMissNone) {
-		miss = errMissNone // both branches missed with the same reason, one line says it
-	}
-	return fmt.Errorf("rule %s on %s: %w", r.Name, renderTarget(host, ip), miss)
-}
-
-// check reports nil when a rule covers the target, else the miss for the denial
-// message. A name-only match counts for public and unresolved targets; a
-// restricted address needs IP-level coverage (CIDRS, or DOMAINS pinned by
-// RESOLVE_CIDRS), so a rebound or internal address can't ride in on a host name.
-// A rule that matched by name only is the most informative miss: it names the
-// entry to extend, so it outranks the misses of rules that did not match at all.
+// check reports nil when a rule covers the target, else the denial reason.
+// A name-only match counts for public and unresolved targets; a restricted
+// address needs IP-level coverage (CIDRS, or DOMAINS pinned by RESOLVE_CIDRS),
+// so a rebound or internal address can't ride in on a host name.
+// The denial names the first specific rejection (a port, pin or name-only
+// mismatch — a rule that almost matched); when every rule missed entirely,
+// a generic message is returned.
 func (l AllowList) check(host string, ip netip.AddrPort, class addrClass) error {
-	var miss error
-	nameRule := -1 // the rule that matched by name only, -1 when none did
-	for i, r := range l.rules {
+	var specific error
+	for _, r := range l.rules {
 		errIP, errDom := r.CheckIP(ip), r.CheckDomain(host, ip)
-		switch {
-		case errIP == nil, errDom == nil:
+		if errIP == nil || errDom == nil {
 			return nil // covered at IP level: a CIDRS entry, or a name pinned by RESOLVE_CIDRS
-		case errors.Is(errDom, errNameOnly):
-			if class != classRestricted {
-				return nil
-			}
-			nameRule = i
-		default:
-			if miss == nil {
-				miss = missError(r, host, ip, errIP, errDom)
+		}
+		if errors.Is(errDom, errNameOnly) && class != classRestricted {
+			return nil // a name match suffices for public and unresolved targets
+		}
+		if specific == nil {
+			for _, err := range []error{errIP, errDom} {
+				if err != nil && !errors.Is(err, errNoEntries) && !errors.Is(err, errMissNone) {
+					specific = fmt.Errorf("rule %s on %s: %w", r.Name, renderTarget(host, ip), err)
+					break
+				}
 			}
 		}
 	}
-	if nameRule >= 0 {
-		return fmt.Errorf("rule %s on %s: %w", l.rules[nameRule].Name, renderTarget(host, ip), errNameOnly)
+	if specific != nil {
+		return specific
 	}
-	if miss == nil { // an empty allow list covers nothing
-		return fmt.Errorf("%w %s", errMissNone, renderTarget(host, ip))
-	}
-	return miss
+	return fmt.Errorf("%w %s", errMissNone, renderTarget(host, ip))
 }
 
 // match returns the deny rule covering the target, nil when none does, so a
