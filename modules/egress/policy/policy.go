@@ -68,9 +68,8 @@ func WithBlockRules(rules []Rule, key string) Option {
 	}
 }
 
-// normalizeRules clones the rules and fills the ports of portless ones with the mode
-// default; rules from the setting layer are already resolved by fillEgressPorts, this
-// is the fallback for programmatically built rules
+// normalizeRules clones rules and fills ports of portless ones with the mode default.
+// Rules from the setting layer are already resolved by fillEgressPorts.
 func normalizeRules(rules []Rule, mode Mode, isDeny bool) []Rule {
 	rules = slices.Clone(rules)
 	for i := range rules {
@@ -87,9 +86,7 @@ func WithProxy(proxyFunc func(*http.Request) (*url.URL, error)) Option {
 	}
 }
 
-// resolveIP is the production resolver behind Policy.lookupIP: the default
-// resolver, dual-stack like net.LookupIP, but honoring the context so callers
-// can bound the lookup with a deadline.
+// resolveIP is the production resolver behind Policy.lookupIP, honoring the context.
 func resolveIP(ctx context.Context, host string) ([]net.IP, error) {
 	return net.DefaultResolver.LookupIP(ctx, "ip", host)
 }
@@ -127,10 +124,8 @@ func (p *Policy) checkAddr(host string, ip netip.AddrPort) error {
 	host = normalizeHost(host) // one canonical form for the lists and every denial message
 	addr := ip.Addr()
 	if addr.Zone() != "" {
-		// Prefix floors and the NAT64 decode never match zoned addresses, and a
-		// zone only selects the interface for link-local dials: strip it for
-		// classification. Zoned link-local stays hard-denied either way —
-		// allow rules can not scope a zone to one interface.
+		// A zone only selects the interface for link-local dials; strip it for
+		// classification. Zoned link-local stays hard-denied either way.
 		if addr.IsLinkLocalUnicast() {
 			return fmt.Errorf("%w: %s can not call reserved addresses, deny '%s'", ErrDenied, p.usage, renderTarget(host, ip))
 		}
@@ -148,8 +143,8 @@ func (p *Policy) checkAddr(host string, ip netip.AddrPort) error {
 	return nil
 }
 
-// gate enforces the deny list, also on the raw address before decoding so a rule can cover all of NAT64,
-// then the allow list, lax mode exempts public and unresolved targets, the dial-time check classifies the resolved address
+// gate enforces the deny list (also on the raw pre-decode address for NAT64)
+// then the allow list; lax mode exempts public targets.
 func (p *Policy) gate(host string, raw, ip netip.AddrPort, class addrClass) error {
 	if r := cmp.Or(p.block.match(host, ip), p.block.match("", raw)); r != nil {
 		return fmt.Errorf("%s can not call blocked HTTP servers%s, deny '%s', matched by rule %q", p.usage, settingHint(p.blockKey), renderTarget(host, ip), r.Name)
@@ -167,8 +162,6 @@ func (p *Policy) gate(host string, raw, ip netip.AddrPort, class addrClass) erro
 	return nil
 }
 
-// renderTarget renders the checked target for denial messages: "host(ip:port)",
-// a bare "ip:port" for an IP literal (empty host), a bare host for an unresolved name
 func renderTarget(host string, ip netip.AddrPort) string {
 	if !ip.Addr().IsValid() {
 		return host
@@ -187,7 +180,7 @@ func settingHint(key string) string {
 	return fmt.Sprintf(" (check your %s setting)", key)
 }
 
-// targetHost returns u's host as net/http hands it to a proxy: IDNA mapping turns look-alikes like "①⑥⑨.②⑤④.①⑥⑨.②⑤④" into an IP
+// targetHost returns u's host IDNA-mapped as net/http hands it to a proxy.
 func (p *Policy) targetHost(u *url.URL) (string, error) {
 	host := u.Hostname()
 	if strings.ContainsFunc(host, func(r rune) bool { return r >= utf8.RuneSelf }) {
@@ -221,7 +214,7 @@ func (p *Policy) CheckHost(u *url.URL) error {
 // lookupTimeout keeps an unresponsive resolver from using up the request's own timeout, webhooks have 5s by default
 const lookupTimeout = 2 * time.Second
 
-// CheckHostIPs reports whether u's host may be called, it attempts to resolve the host and every address must pass as the dialer may pick any.
+// CheckHostIPs resolves the host and requires every address to pass.
 func (p *Policy) CheckHostIPs(ctx context.Context, u *url.URL) error {
 	host, err := p.targetHost(u)
 	if err != nil {
@@ -285,8 +278,6 @@ func (p *Policy) dialContext(ctx context.Context, network, addr string) (net.Con
 	return dialer.DialContext(ctx, network, addr)
 }
 
-// Proxy selects the proxy for req. The transport wrapper prechecks the target
-// and scopes the dial exemption to the selecting request, so this only selects.
 func (p *Policy) Proxy(req *http.Request) (proxyURL *url.URL, err error) {
 	if p.proxyFunc != nil {
 		proxyURL, err = p.proxyFunc(req)
@@ -299,40 +290,27 @@ func (p *Policy) Proxy(req *http.Request) (proxyURL *url.URL, err error) {
 	return proxyURL, err
 }
 
-// proxyContextKey annotates a request with the proxy the wrapper selected for
-// it, so the transport exempts exactly that request's proxy dial from the lists.
 type proxyContextKey struct{}
 
-// proxySelection is the request-scoped proxy annotation: the selected proxy URL
-// and the dial address the transport will use for it.
 type proxySelection struct {
 	url  *url.URL
 	addr string
 }
 
-// proxyFromContext is the transport's Proxy func: the proxy the wrapper selected
-// for this request, nil for direct requests.
 func (p *Policy) proxyFromContext(req *http.Request) (*url.URL, error) {
 	sel, _ := req.Context().Value(proxyContextKey{}).(proxySelection)
 	return sel.url, nil
 }
 
-// transport is the policy-enforcing http.RoundTripper: it prechecks the target
-// of every proxied request before hand-off (a proxy resolves the target itself,
-// so the dial-time check only ever sees the proxy) and scopes the proxy dial
-// exemption to the request that selected it — neither is possible inside
-// http.Transport's own hooks. The type is unexported and WrapTransport returns
-// it as http.RoundTripper, so callers can not reach the inner transport and
-// replace its Proxy and DialContext to silently drop the checks.
+// transport prechecks proxied targets (a proxy resolves the target itself) and is
+// unexported so callers can't swap out Proxy/DialContext to drop the checks.
 type transport struct {
 	policy *Policy
 	next   http.RoundTripper // the secured inner transport, swappable in tests
 }
 
 // RoundTrip prechecks proxied targets and annotates the request with the selected
-// proxy before delegating. Direct requests need no precheck: the dial-time check
-// enforces them at connect time. Redirect hops are separate RoundTrips, so every
-// hop is prechecked.
+// proxy. Direct requests are enforced by the dial-time check.
 func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	proxyURL, err := t.policy.Proxy(req)
 	if err != nil {
@@ -358,9 +336,8 @@ func closeBody(req *http.Request) {
 	}
 }
 
-// DefaultHTTPTransport returns the base transport callers adjust (TLS config,
-// buffer sizes, timeouts) and hand to WrapTransport, which replaces its Proxy
-// and DialContext. The defaults mirror http.DefaultTransport.
+// DefaultHTTPTransport returns the base transport callers adjust and hand to
+// WrapTransport. The defaults mirror http.DefaultTransport.
 func DefaultHTTPTransport() *http.Transport {
 	return &http.Transport{
 		ForceAttemptHTTP2:     true,

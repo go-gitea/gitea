@@ -18,8 +18,6 @@ type (
 	BlockList struct{ rules }
 )
 
-// renderList renders items comma-separated in config syntax, so messages can
-// quote the entries back the way they are written
 func renderList[E fmt.Stringer](items []E) string {
 	parts := make([]string, len(items))
 	for i := range items {
@@ -28,8 +26,6 @@ func renderList[E fmt.Stringer](items []E) string {
 	return strings.Join(parts, ",")
 }
 
-// normalizeHost canonicalizes a host for matching: a port suffix, then the
-// shared canonicalName form (case, spaces, trailing dots)
 func normalizeHost(host string) string {
 	if hostname, _, err := net.SplitHostPort(strings.TrimSpace(host)); err == nil {
 		host = hostname
@@ -37,13 +33,8 @@ func normalizeHost(host string) string {
 	return canonicalName(host)
 }
 
-// check reports nil when a rule covers the target, else the denial reason.
-// A name-only match counts for public and unresolved targets; a restricted
-// address needs IP-level coverage (CIDRS, or DOMAINS pinned by RESOLVE_CIDRS),
-// so a rebound or internal address can't ride in on a host name.
-// The denial names the first specific rejection (a port, pin or name-only
-// mismatch — a rule that almost matched); when every rule missed entirely,
-// a generic message is returned.
+// check reports nil when a rule covers the target. Restricted addresses need
+// IP-level coverage; the denial names the first specific rejection.
 func (l AllowList) check(host string, ip netip.AddrPort, class addrClass) error {
 	var specific error
 	for _, r := range l.rules {
@@ -69,11 +60,8 @@ func (l AllowList) check(host string, ip netip.AddrPort, class addrClass) error 
 	return fmt.Errorf("%w %s", errMissNone, renderTarget(host, ip))
 }
 
-// match returns the deny rule covering the target, nil when none does, so a
-// denial can name the rule that tripped. A deny by name applies at any address
-// class and regardless of where the name resolves, unlike an allow by name:
-// errMissPin is only produced after the name matched, so a RESOLVE_CIDRS pin
-// never weakens a deny (the setting layer warns when a deny rule carries one).
+// match returns the deny rule covering the target, so a denial can name it.
+// A deny by name applies regardless of where the name resolves.
 func (l BlockList) match(host string, ip netip.AddrPort) *Rule {
 	for i := range l.rules {
 		if err := l.rules[i].CheckIP(ip); err == nil {

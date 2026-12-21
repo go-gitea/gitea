@@ -42,8 +42,6 @@ func egressScopeFields() map[string]*EgressPolicy {
 	}
 }
 
-// egressScope is one [egress.scopes.<name>] section plus its own rule sections;
-// sec is nil when only rule sections exist
 type egressScope struct {
 	sec         ConfigSection
 	allow, deny []ConfigSection
@@ -104,9 +102,8 @@ func sortSectionsByName(secs []ConfigSection) []ConfigSection {
 	return secs
 }
 
-// policy builds the scope's effective policy: the global allow/deny base and
-// MODE inherited (unresolved, so portless inherited rules resolve with the
-// scope's own MODE), the scope's own MODE and rules added
+// policy builds the scope's effective policy from the inherited base and the
+// scope's own MODE and rules.
 func (s *egressScope) policy(def EgressPolicy) EgressPolicy {
 	p := EgressPolicy{Mode: def.Mode, Allow: slices.Clone(def.Allow), Deny: slices.Clone(def.Deny)}
 	if s.sec != nil {
@@ -118,15 +115,13 @@ func (s *egressScope) policy(def EgressPolicy) EgressPolicy {
 	return p
 }
 
-// loadEgressFrom reads the [egress] section, its [egress.allow.<name>]/[egress.deny.<name>]
-// rules and the [egress.scopes.<name>] overrides with their own rule sections.
+// loadEgressFrom reads the [egress] section, its rule sections, and scope overrides.
 // Consumers without a scope fall back to the default policy.
 func loadEgressFrom(rootCfg ConfigProvider) {
 	children := classifyEgressSections(rootCfg.Section("egress"))
 
-	// the default policy stays portless as the scopes' inheritance base, so their
-	// inherited rules resolve ports with the scope's own MODE; Egress.Default gets
-	// a resolved clone (fresh backing array, so resolving it leaves def portless)
+	// the default policy stays portless as the scopes' inheritance base; Egress.Default
+	// gets a resolved clone so resolving it leaves def portless.
 	def := EgressPolicy{
 		Mode:  egressMode(rootCfg.Section("egress"), policy.Lax),
 		Allow: loadRules(sortSectionsByName(children.allow), false),
@@ -161,11 +156,8 @@ func loadEgressFrom(rootCfg ConfigProvider) {
 	warnEgressProxy(rootCfg)
 }
 
-// warnEgressProxy reports the proxy sources that put outbound requests behind a
-// proxy, read from the raw config and environment because the proxy sections load
-// after this one. Proxied targets are prechecked before every hand-off, but the
-// proxy resolves the target name itself, so rebinding across the two resolutions
-// is the proxy's responsibility.
+// warnEgressProxy reports proxy sources putting outbound requests behind a proxy,
+// read from raw config since proxy sections load after this one.
 func warnEgressProxy(rootCfg ConfigProvider) {
 	var sources []string
 	if ConfigSectionKeyBool(rootCfg.Section("proxy"), "PROXY_ENABLED", false) {
@@ -190,14 +182,8 @@ func warnEgressProxy(rootCfg ConfigProvider) {
 	LogStartupProblem(1, log.WARN, "egress: outbound requests go through a proxy (%s): targets are prechecked before every hand-off, but the proxy resolves the target name itself, so DNS rebinding between the two resolutions is the proxy's responsibility", strings.Join(sources, ", "))
 }
 
-// warnDeadAllowRules reports allow rules that can never match. A branch without
-// entries is dead; a CIDRS branch lying entirely in the reserved floor is denied
-// before the allow gate; a DOMAINS branch is dead in lax mode without a pin
-// (public targets pass anyway, restricted ones need IP-level coverage) and with
-// a pin lying entirely in the reserved floor (unsatisfiable for the same reason
-// as the CIDRS floor). warned dedupes by rule content, so an inherited rule
-// shared between the default policy and its scopes warns once, while distinct
-// entries of one legacy list (which share a name) each warn
+// warnDeadAllowRules reports allow rules that can never match: empty branches,
+// reserved-floor CIDRS/pins, or DOMAINS-only rules in lax mode without a pin.
 func warnDeadAllowRules(section string, p EgressPolicy, warned map[string]bool) {
 	for _, rule := range p.Allow {
 		cidrsDead := len(rule.CIDRs) == 0 || policy.AllReserved(rule.CIDRs)
@@ -228,8 +214,6 @@ func warnDeadAllowRules(section string, p EgressPolicy, warned map[string]bool) 
 	}
 }
 
-// fillEgressPorts fills the ports of the portless rules of one policy: every
-// port for deny rules, the mode default for allow rules
 func fillEgressPorts(p *EgressPolicy) {
 	for i := range p.Allow {
 		if len(p.Allow[i].Ports) == 0 {

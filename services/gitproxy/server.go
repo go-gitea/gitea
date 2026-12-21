@@ -45,7 +45,7 @@ const (
 // proxyDialer reaches the operator's proxies, which are configuration rather than user input
 var proxyDialer = &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 
-// copyBuffers beats the reverse proxy's 32 KiB default as it flushes every write, the transport's ReadBufferSize lets a read span chunks
+// copyBuffers uses a 256 KiB buffer, flushing every write.
 type copyBuffers struct{}
 
 func (copyBuffers) Get() []byte { return make([]byte, 256*1024) }
@@ -124,7 +124,7 @@ func SSHProxyCommand() string {
 	return util.ShellEscape(setting.AppPath) + " %h %p"
 }
 
-// gitEnvs route git's http(s) remotes through proxyURL and its git:// remotes through MaybeTunnel, command scope config beats every config file and keeps the credentials out of process listings
+// gitEnvs routes git remotes through the proxy, keeping credentials out of process listings.
 func gitEnvs(proxyURL string) []string {
 	envs := []string{
 		"GIT_CONFIG_PARAMETERS=" + strings.TrimSpace(os.Getenv("GIT_CONFIG_PARAMETERS")+" 'http.proxy="+proxyURL+"'"),
@@ -248,13 +248,10 @@ func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
 }
 
 // dialUpstream dials the CONNECT target directly or through the operator's proxy.
-// A proxied target is resolved by the proxy itself, so it is prechecked here before
-// hand-off; a direct target is enforced by the connect-time check in s.dial.
+// Proxied targets are prechecked here; direct targets by the connect-time check.
 func (s *server) dialUpstream(ctx context.Context, target string) (net.Conn, error) {
-	// hostsProxy matches PROXY_HOSTS globs against URL.Host (with port), so the
-	// default HTTPS port is stripped for proxy selection; the policy check below
-	// needs the full host:port to evaluate PORTS rules. hostsProxy should match
-	// against Hostname() instead — see modules/proxy/proxy.go.
+	// hostsProxy matches against URL.Host with port, so the default HTTPS port is
+	// stripped here; it should match Hostname() instead — see modules/proxy/proxy.go.
 	proxyURL, err := s.policy.Proxy(&http.Request{URL: &url.URL{Scheme: "https", Host: strings.TrimSuffix(target, ":443")}})
 	switch {
 	case err != nil:
@@ -391,11 +388,8 @@ func withBuffered(conn net.Conn, r *bufio.Reader) net.Conn {
 	return &bufferedConn{Conn: conn, r: r}
 }
 
-// relay copies both ways and passes each end of stream on. In a git:// helper tunnel
-// (halfClose) the client half-closes at end of request and still reads the response,
-// so the upstream only gets a half-close as well. curl closes the socket only after
-// the framed response is complete, so its stream ending means the tunnel is done:
-// the upstream is closed outright and a remote that stays silent can not hold it open.
+// relay copies both ways, passing half-closes through for git:// helper tunnels
+// but closing the upstream outright when curl's stream ends.
 func relay(client, upstream net.Conn, halfClose bool) {
 	done := make(chan struct{})
 	go func() {
@@ -414,8 +408,7 @@ func relay(client, upstream net.Conn, halfClose bool) {
 	_ = upstream.Close()
 }
 
-// copyConn falls back to a plain copy as some vendor kernels fail splice with EBADF, Go only does so on EINVAL
-// needed because of https://github.com/go-gitea/gitea/issues/40367
+// copyConn falls back to a plain copy on EBADF — https://github.com/go-gitea/gitea/issues/40367
 func copyConn(dst io.Writer, src io.Reader) error {
 	n, err := io.Copy(dst, src)
 	if n == 0 && errors.Is(err, syscall.EBADF) {

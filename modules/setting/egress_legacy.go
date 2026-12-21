@@ -13,8 +13,6 @@ import (
 	"gitea.dev/modules/log"
 )
 
-// egressSectionDefined reports whether the config has a real [egress] section:
-// its own MODE key or any allow/deny/scopes child sections
 func egressSectionDefined(rootCfg ConfigProvider) bool {
 	sec, err := rootCfg.GetSection("egress")
 	if err != nil {
@@ -23,8 +21,6 @@ func egressSectionDefined(rootCfg ConfigProvider) bool {
 	return ConfigSectionKey(sec, "MODE") != nil || len(sec.ChildSections()) > 0
 }
 
-// legacyEgressKeys are the pre-[egress] keys the legacy mapping reads, with the
-// [egress] replacement each one moves to
 var legacyEgressKeys = []struct{ section, key, replacement string }{
 	{"security", "EGRESS_MODE", "[egress] MODE"},
 	{"security", "ALLOWED_HOST_LIST", "[egress.allow.<name>] DOMAINS"},
@@ -34,22 +30,16 @@ var legacyEgressKeys = []struct{ section, key, replacement string }{
 	{"migrations", "BLOCKED_HOST_LIST", "[egress.scopes.migrations.deny.<name>] DOMAINS"},
 }
 
-// legacyFallbackKeys are deprecated [migrations] keys v28.5.0 still honored as
-// fallbacks while their replacement key was unset: ALLOWED_DOMAINS built the
-// allow list with every entry on any port and forced strict mode when
-// EGRESS_MODE was unset, ALLOW_LOCALNETWORKS added the local ranges, and
-// BLOCKED_DOMAINS served as the BLOCKED_HOST_LIST default. They map the same
-// way here and warn as deprecated, like v28.5.0 did.
+// legacyFallbackKeys are deprecated [migrations] keys v28.5.0 honored as fallbacks;
+// they map the same way here and warn as deprecated.
 var legacyFallbackKeys = []struct{ key, replacement string }{
 	{"ALLOWED_DOMAINS", "[egress.scopes.migrations.allow.<name>] DOMAINS"},
 	{"BLOCKED_DOMAINS", "[egress.scopes.migrations.deny.<name>] DOMAINS"},
 	{"ALLOW_LOCALNETWORKS", "[egress.scopes.migrations.allow.<name>] CIDRS = private, loopback"},
 }
 
-// loadEgressLegacyFrom maps the pre-[egress] host lists into rules, only when no
-// [egress] section is defined — explicit new config wins wholesale, and every set
-// legacy key then gets a warning that it will not work. One list entry becomes one
-// rule, so embedded ports survive the mapping.
+// loadEgressLegacyFrom maps pre-[egress] host lists into rules when no [egress]
+// section is defined; one entry becomes one rule so embedded ports survive.
 func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 	if egressSectionDefined(rootCfg) {
 		for _, k := range legacyEgressKeys {
@@ -113,9 +103,8 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 		Egress.Webhook = def.Clone() // an unset [webhook] list already fell back to [security]
 	}
 
-	// v28.5.0 took the migrations mode only from [migrations] EGRESS_MODE
-	// (default lax) and never inherited the [security] list or mode, unlike
-	// webhooks which fell back to [security]
+	// v28.5.0 took the migrations mode only from [migrations] EGRESS_MODE and never
+	// inherited [security], unlike webhooks.
 	mode := policy.Lax
 	if migMode != "" {
 		mode = parseEgressMode(migMode)
@@ -127,11 +116,8 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 	}
 }
 
-// legacyEgressRules converts one legacy comma separated host list into rules, one
-// entry per rule; origin names the list in denial messages. Entries get the new-syntax
-// validation (no catch-alls, host bits or zones — v28.5.0 rejected those too), but an
-// invalid entry stops the startup on deny lists: a dropped block entry would allow a
-// blocked host. On allow lists it is reported and skipped.
+// legacyEgressRules converts one legacy host list into rules, one entry per rule.
+// An invalid entry is fatal on deny lists, reported and skipped on allow lists.
 func legacyEgressRules(origin, hostList string, mode policy.Mode, isDeny bool) []policy.Rule {
 	rules := []policy.Rule{}
 	for entry := range strings.SplitSeq(hostList, ",") {
@@ -152,9 +138,8 @@ func legacyEgressRules(origin, hostList string, mode policy.Mode, isDeny bool) [
 	return rules
 }
 
-// legacyEntryRule parses one legacy host-list entry into exactly one rule: embedded
-// ports survive, portless entries get the mode default, domain patterns keep their
-// v28 meaning via legacyDomainPatterns and NewRule's validation.
+// legacyEntryRule parses one legacy entry into a rule: embedded ports survive,
+// portless entries get the mode default.
 func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, error) {
 	target, portSpec, err := splitLegacyEntry(entry)
 	if err != nil {
@@ -209,11 +194,8 @@ func withDefaultPorts(rule policy.Rule, mode policy.Mode, isDeny bool) policy.Ru
 	return rule
 }
 
-// legacyDomainPatterns maps one legacy host-list pattern to new-syntax domain
-// patterns with v28 semantics: a bare name covered the host and subdomains at
-// any depth, "*.x" covered subdomains at any depth with the apex excluded (the
-// leading-dot form is rewritten to "**" before this runs). "**.x" itself was
-// rejected in v28; the new matcher supports it, so it passes through.
+// legacyDomainPatterns maps legacy patterns to new-syntax with v28 semantics:
+// a bare name covers the host and all subdomains, "*.x" covers subdomains only.
 func legacyDomainPatterns(target string) []string {
 	switch {
 	case strings.HasPrefix(target, "**."):
@@ -225,9 +207,8 @@ func legacyDomainPatterns(target string) []string {
 	}
 }
 
-// legacyPortItems converts a legacy port spec into new-syntax port items: ""
-// (portless) stays nil, "[a|b|...]" expands to its items, anything else passes
-// through for ParsePortRange to validate
+// legacyPortItems converts a legacy port spec: "" stays nil, "[a|b|...]" expands
+// to its items, anything else passes through for ParsePortRange to validate.
 func legacyPortItems(spec string) ([]string, error) {
 	spec = strings.TrimSpace(spec)
 	if spec == "" {
@@ -243,8 +224,6 @@ func legacyPortItems(spec string) ([]string, error) {
 	return []string{spec}, nil
 }
 
-// splitLegacyEntry splits one legacy entry into target and port spec: "host:port",
-// "[v6]:port", "[v6]", or a portless target
 func splitLegacyEntry(entry string) (target, portSpec string, err error) {
 	if strings.HasPrefix(entry, "[") {
 		end := strings.IndexByte(entry, ']')
