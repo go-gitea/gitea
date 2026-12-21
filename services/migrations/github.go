@@ -525,6 +525,7 @@ func (g *GithubDownloaderV3) convertGithubIssue(ctx context.Context, issue *gith
 		Content:      issue.GetBody(),
 		Milestone:    issue.GetMilestone().GetTitle(),
 		State:        issue.GetState(),
+		StateReason:  issue.GetStateReason(),
 		Created:      issue.GetCreatedAt().Time,
 		Updated:      issue.GetUpdatedAt().Time,
 		Labels:       labels,

@@ -343,6 +343,10 @@ func ViewIssue(ctx *context.Context) {
 		return
 	}
 	combineXRefComments(issue)
+	if err = issue_service.LoadDuplicateIssues(ctx, ctx.Doer, issue); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 
 	ctx.Data["Title"] = fmt.Sprintf("#%d - %s", issue.Index, emoji.ReplaceAliases(issue.Title))
 

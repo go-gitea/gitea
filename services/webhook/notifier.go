@@ -264,6 +264,11 @@ func (m *webhookNotifier) IssueChangeTitle(ctx context.Context, doer *user_model
 	}
 }
 
+// IssueChangeCloseReason sends "closed" again, like GitHub
+func (m *webhookNotifier) IssueChangeCloseReason(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) {
+	m.IssueChangeStatus(ctx, doer, "", issue, nil, true)
+}
+
 func (m *webhookNotifier) IssueChangeStatus(ctx context.Context, doer *user_model.User, commitID string, issue *issues_model.Issue, actionComment *issues_model.Comment, isClosed bool) {
 	permission, _ := access_model.GetIndividualUserRepoPermission(ctx, issue.Repo, issue.Poster)
 	var err error

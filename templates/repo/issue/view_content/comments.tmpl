@@ -92,14 +92,28 @@
 			</div>
 		{{else if eq .Type 2}}
 			<div class="timeline-item event" id="{{.HashTag}}">
-				<span class="badge tw-bg-red tw-text-white">{{svg "octicon-issue-closed"}}</span>
+				{{$closeReason := .CloseReason}}
+				{{if .Issue.IsPull}}
+					<span class="badge tw-bg-red tw-text-white">{{svg "octicon-issue-closed"}}</span>
+				{{else if eq $closeReason "completed"}}
+					<span class="badge tw-bg-purple tw-text-white">{{svg "octicon-issue-closed"}}</span>
+				{{else}}
+					<span class="badge tw-bg-grey tw-text-white">{{svg "octicon-skip"}}</span>
+				{{end}}
 				{{template "repo/issue/view_content/comments_avatarlink" dict "comment" .}}
 				<span class="comment-text-line">
 					{{template "repo/issue/view_content/comments_authorlink" dict "comment" .}}
 					{{if .Issue.IsPull}}
 						{{ctx.Locale.Tr "repo.pulls.closed_at" .EventTag $createdStr}}
 					{{else}}
-						{{ctx.Locale.Tr "repo.issues.closed_at" .EventTag $createdStr}}
+						{{$reasonLink := QueryBuild (print $.RepoLink "/issues") "state" "closed" "q" (print "reason:" $closeReason)}}
+						{{if .DuplicateIssue}}
+							{{$targetRepo := Iif (eq .DuplicateIssue.RepoID .Issue.RepoID) "" .DuplicateIssue.Repo.FullName}}
+							{{$target := HTMLFormat `%s <a href="%s">%s %s#%d</a>` (ctx.RenderToHTML "shared/issueicon" (dict "Issue" .DuplicateIssue)) .DuplicateIssue.Link (ctx.RenderUtils.RenderIssueSimpleTitle .DuplicateIssue.Title) $targetRepo .DuplicateIssue.Index}}
+							{{ctx.Locale.Tr "repo.issues.closed_as_duplicate_of_at" .EventTag $createdStr $reasonLink $target}}
+						{{else}}
+							{{ctx.Locale.Tr (printf "repo.issues.closed_as_%s_at" $closeReason) .EventTag $createdStr $reasonLink}}
+						{{end}}
 					{{end}}
 				</span>
 			</div>

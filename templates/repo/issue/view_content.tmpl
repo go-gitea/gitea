@@ -102,15 +102,23 @@
 												{{$btnTextWithComment = ctx.Locale.Tr "repo.issues.reopen_comment_issue"}}{{/* general: Reopen with Comment */}}
 											{{else}}
 												{{$btnValue = "close"}}
-												{{$btnIconColor = "tw-text-red"}}
+												{{$btnIconColor = Iif .Issue.IsPull "tw-text-red" "tw-text-purple"}}
 												{{$btnIcon = Iif .Issue.IsPull "octicon-git-pull-request-closed" "octicon-issue-closed"}}
 												{{$btnTextNoComment = ctx.Locale.Tr (Iif .Issue.IsPull "repo.pulls.close" "repo.issues.close")}}
 												{{$btnTextWithComment = ctx.Locale.Tr "repo.issues.close_comment_issue"}}{{/* general: Close with Comment */}}
 											{{end}}
-											<button type="submit" id="status-button" class="ui button" data-status="{{$btnTextNoComment}}" data-status-and-comment="{{$btnTextWithComment}}" name="status" value="{{$btnValue}}">
-												<span class="status-button-icon {{$btnIconColor}}">{{svg $btnIcon}}</span>
-												<span class="status-button-text">{{$btnTextNoComment}}</span>
-											</button>
+											<div class="ui buttons">
+												<button type="submit" id="status-button" class="ui button" data-status="{{$btnTextNoComment}}" data-status-and-comment="{{$btnTextWithComment}}" name="status" value="{{$btnValue}}">
+													<span class="status-button-icon {{$btnIconColor}}">{{svg $btnIcon}}</span>
+													<span class="status-button-text">{{$btnTextNoComment}}</span>
+												</button>
+												{{if not .Issue.IsPull}}
+													<button type="button" id="status-menu-button" class="ui icon button" aria-label="{{ctx.Locale.Tr "repo.issues.close_reason.select"}}">{{svg "octicon-triangle-down" 14}}</button>
+												{{end}}
+											</div>
+											{{if not .Issue.IsPull}}
+												{{template "repo/issue/view_content/status_menu" .}}
+											{{end}}
 										{{end}}
 										<button type="submit" id="comment-button" class="ui primary button">
 											{{ctx.Locale.Tr "repo.issues.create_comment"}}

@@ -49,7 +49,7 @@
 			{{if gt .Activity.ActiveIssueCount 0}}
 			<div class="stats-table">
 				{{if gt .Activity.ClosedIssuePerc 0}}
-					<a href="#closed-issues" class="table-cell tiny tw-bg-red" style="width: {{.Activity.ClosedIssuePerc}}%"></a>
+					<a href="#closed-issues" class="table-cell tiny tw-bg-purple" style="width: {{.Activity.ClosedIssuePerc}}%"></a>
 				{{end}}
 				<a href="#new-issues" class="table-cell tiny tw-bg-green"></a>
 			</div>
@@ -75,7 +75,7 @@
 	{{end}}
 	{{if .Permission.CanRead ctx.Consts.RepoUnitTypeIssues}}
 		<a href="#closed-issues" class="ui attached segment text center">
-			<span class="tw-text-red">{{svg "octicon-issue-closed"}}</span> <strong>{{.Activity.ClosedIssueCount}}</strong><br>
+			<span class="tw-text-purple">{{svg "octicon-issue-closed"}}</span> <strong>{{.Activity.ClosedIssueCount}}</strong><br>
 			{{ctx.Locale.TrN .Activity.ClosedIssueCount "repo.activity.closed_issues_count_1" "repo.activity.closed_issues_count_n"}}
 		</a>
 		<a href="#new-issues" class="ui attached segment text center">
@@ -188,7 +188,7 @@
 	<div class="list">
 		{{range .Activity.ClosedIssues}}
 			<p class="desc">
-				<span class="ui red label">{{ctx.Locale.Tr "repo.activity.closed_issue_label"}}</span>
+				<span class="ui {{Iif (eq .EffectiveStateReason "completed") "purple" "grey"}} label">{{ctx.Locale.Tr "repo.activity.closed_issue_label"}}</span>
 				#{{.Index}} <a class="title" href="{{$.RepoLink}}/issues/{{.Index}}">{{.Title | ctx.RenderUtils.RenderIssueSimpleTitle}}</a>
 				{{DateUtils.TimeSince .ClosedUnix}}
 			</p>

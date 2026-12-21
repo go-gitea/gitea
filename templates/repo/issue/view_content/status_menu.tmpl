@@ -1,0 +1,45 @@
+{{/* The menu only changes what #status-button submits, see initIssueStatusMenu */}}
+{{$currentReason := .Issue.EffectiveStateReason}}
+<input type="hidden" name="state_reason" autocomplete="off">
+<input type="hidden" name="duplicate_issue_id" autocomplete="off">
+<div class="tippy-target split-button-menu" id="status-menu">
+	{{if .Issue.IsClosed}}
+		<button type="button" class="item" role="menuitemradio" aria-checked="true" data-status="reopen"
+			data-text="{{ctx.Locale.Tr "repo.issues.reopen_issue"}}" data-text-with-comment="{{ctx.Locale.Tr "repo.issues.reopen_comment_issue"}}">
+			{{svg "octicon-check"}}
+			<span class="status-button-icon tw-text-green">{{svg "octicon-issue-reopened"}}</span>
+			<div><strong>{{ctx.Locale.Tr "repo.issues.reopen_issue"}}</strong></div>
+		</button>
+	{{end}}
+	{{range $reason := StringUtils.Split "completed,not_planned,duplicate" ","}}
+		{{if eq $currentReason $reason}}{{continue}}{{end}}
+		{{$title := ctx.Locale.Tr (print "repo.issues.close_reason." $reason)}}
+		{{$hasOwnText := or $.Issue.IsClosed (eq $reason "duplicate")}}
+		<button type="button" class="item" role="menuitemradio" aria-checked="{{and (not $.Issue.IsClosed) (eq $reason "completed")}}" data-status="close" data-state-reason="{{$reason}}"
+			data-text="{{if $hasOwnText}}{{$title}}{{else}}{{ctx.Locale.Tr "repo.issues.close"}}{{end}}" data-text-with-comment="{{if $hasOwnText}}{{$title}}{{else}}{{ctx.Locale.Tr "repo.issues.close_comment_issue"}}{{end}}">
+			{{svg "octicon-check"}}
+			{{if eq $reason "completed"}}
+				<span class="status-button-icon tw-text-purple">{{svg "octicon-issue-closed"}}</span>
+			{{else}}
+				<span class="status-button-icon tw-text-text-light">{{svg "octicon-skip"}}</span>
+			{{end}}
+			<div><strong>{{$title}}</strong><small>{{ctx.Locale.Tr (print "repo.issues.close_reason." $reason "_desc")}}</small></div>
+			{{if eq $reason "duplicate"}}{{svg "octicon-arrow-right"}}{{end}}
+		</button>
+	{{end}}
+</div>
+<dialog class="modal-dialog" id="duplicate-issue-modal" data-button-text="{{ctx.Locale.Tr "repo.issues.close_reason.duplicate_of" "{issue}"}}">
+	<div class="header">{{ctx.Locale.Tr "repo.issues.close_reason.duplicate"}}</div>
+	<div class="content">
+		<div class="ui fluid search selection dropdown custom" data-issue-id="{{.Issue.ID}}">
+			<input type="hidden">
+			{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+			<input type="text" class="search" aria-label="{{ctx.Locale.Tr "repo.issues.close_reason.duplicate_select"}}">
+			<div class="default text">{{ctx.Locale.Tr "repo.issues.close_reason.duplicate_select"}}</div>
+		</div>
+	</div>
+	<div class="actions">
+		<button type="button" class="ui cancel button">{{ctx.Locale.Tr "modal.cancel"}}</button>
+		<button type="button" class="ui ok button">{{ctx.Locale.Tr "repo.issues.close_reason.duplicate_skip"}}</button>
+	</div>
+</dialog>

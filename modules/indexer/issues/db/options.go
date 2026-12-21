@@ -68,6 +68,7 @@ func ToDBOptions(ctx context.Context, options *internal.SearchOptions) (*issue_m
 		SubscriberID:       convertID(options.SubscriberID),
 		ProjectIDs:         util.Iif(options.NoProjectOnly, []int64{db.NoConditionID}, options.ProjectIDs),
 		IsClosed:           options.IsClosed,
+		StateReason:        options.StateReason,
 		IsPull:             options.IsPull,
 		IncludedLabelNames: nil,
 		ExcludedLabelNames: nil,

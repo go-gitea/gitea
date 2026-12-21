@@ -104,6 +104,15 @@ func IssueChangeStatus(ctx context.Context, doer *user_model.User, commitID stri
 	}
 }
 
+// IssueChangeCloseReason notifies that the reason of an already closed issue changed
+func IssueChangeCloseReason(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) {
+	defer recoverPanic()
+
+	for _, notifier := range notifiers {
+		notifier.IssueChangeCloseReason(ctx, doer, issue)
+	}
+}
+
 // DeleteIssue notify when some issue deleted
 func DeleteIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) {
 	defer recoverPanic()

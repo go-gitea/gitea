@@ -116,6 +116,30 @@
   margin: 4px 0; /* fit the menu's vertical padding */
 }
 
+/* "menu" theme content which selects what the main part of a split button does */
+.split-button-menu .item > .svg,
+.split-button-menu .item > .status-button-icon {
+  display: flex;
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.split-button-menu .item[aria-checked="false"] > .svg:first-child {
+  visibility: hidden;
+}
+
+.split-button-menu .item > div {
+  flex: 1;
+}
+
+.split-button-menu .item small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text-light-2);
+}
+
 /* box-with-header theme to look like .ui.attached.segment. can contain .ui.attached.header */
 
 .tippy-box[data-theme="box-with-header"] {

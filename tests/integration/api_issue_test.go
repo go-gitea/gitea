@@ -26,6 +26,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPIIssueTemplateList(t *testing.T) {
@@ -90,6 +91,7 @@ func TestAPIIssue(t *testing.T) {
 	t.Run("CreateIssueParallel", testAPICreateIssueParallel)
 	t.Run("IssueAssignees", testAPIIssueAssignees)
 	t.Run("IssueProjects", testAPIIssueProjects)
+	t.Run("IssueCloseReason", testAPIIssueCloseReason)
 }
 
 func testAPIListIssues(t *testing.T) {
@@ -341,6 +343,106 @@ func testAPIEditIssue(t *testing.T) {
 	req = NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user30/repo51/issues/1", api.EditIssueOption{Title: title}).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusLocked)
 	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 14, Title: "issue in archived repo"})
+}
+
+func testAPIIssueCloseReason(t *testing.T) {
+	const issueURL = "/api/v1/repos/user30/repo50/issues/1"
+	const pullURL = "/api/v1/repos/user2/repo1/issues/3"
+	token := getUserToken(t, "user30", auth_model.AccessTokenScopeWriteIssue)
+	issueBefore := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 13})
+	privateTarget := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 7})
+	pullTarget := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 3, IsPull: true})
+	commentQuery := &issues_model.Comment{IssueID: issueBefore.ID}
+	commentCount := unittest.GetCount(t, commentQuery)
+	const missingID = 99999
+	const duplicate = api.IssueStateReasonDuplicate
+	closed := new(string(api.StateClosed))
+
+	var missingError string
+	for _, invalid := range []struct {
+		name   string
+		reason api.IssueStateReason
+		target int64
+	}{
+		{"unknown reason", "unknown", 0},
+		{"reopened while closing", api.IssueStateReasonReopened, 0},
+		{"self as target", duplicate, issueBefore.ID},
+		{"missing target", duplicate, missingID},
+		{"unreadable target", duplicate, privateTarget.ID},
+	} {
+		t.Run(invalid.name, func(t *testing.T) {
+			req := NewRequestWithJSON(t, "PATCH", issueURL, api.EditIssueOption{
+				Title: "rejected title", State: closed, StateReason: invalid.reason, DuplicateIssueID: invalid.target,
+			}).AddTokenAuth(token)
+			resp := MakeRequest(t, req, http.StatusUnprocessableEntity)
+			message := DecodeJSON(t, resp, &api.APIError{}).Message
+			require.NotEmpty(t, message)
+			switch invalid.target {
+			case missingID:
+				missingError = message
+			case privateTarget.ID:
+				assert.Equal(t, missingError, message)
+			}
+			assert.Equal(t, issueBefore, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issueBefore.ID}))
+			unittest.AssertCount(t, commentQuery, commentCount)
+		})
+	}
+
+	for _, edit := range []struct {
+		name   string
+		option api.EditIssueOption
+		reason api.IssueStateReason
+		target int64
+	}{
+		{"reason without state", api.EditIssueOption{StateReason: duplicate, DuplicateIssueID: missingID}, "", 0},
+		{"close by default", api.EditIssueOption{State: closed}, api.IssueStateReasonCompleted, 0},
+		{"change reason", api.EditIssueOption{State: closed, StateReason: api.IssueStateReasonNotPlanned, DuplicateIssueID: missingID}, api.IssueStateReasonNotPlanned, 0},
+		{"same reason", api.EditIssueOption{State: closed, StateReason: api.IssueStateReasonNotPlanned}, api.IssueStateReasonNotPlanned, 0},
+		{"reset reason", api.EditIssueOption{State: closed}, api.IssueStateReasonCompleted, 0},
+		{"duplicate of a pull request", api.EditIssueOption{State: closed, StateReason: duplicate, DuplicateIssueID: pullTarget.ID}, api.IssueStateReasonDuplicate, pullTarget.ID},
+		{"reopen", api.EditIssueOption{State: new(string(api.StateOpen))}, api.IssueStateReasonReopened, 0},
+		{"duplicate without target", api.EditIssueOption{State: closed, StateReason: duplicate}, api.IssueStateReasonDuplicate, 0},
+	} {
+		t.Run(edit.name, func(t *testing.T) {
+			req := NewRequestWithJSON(t, "PATCH", issueURL, edit.option).AddTokenAuth(token)
+			resp := MakeRequest(t, req, http.StatusCreated)
+			result := DecodeJSON(t, resp, &api.Issue{})
+			stored := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issueBefore.ID})
+			assert.Equal(t, edit.reason, stored.StateReason)
+			assert.Equal(t, edit.target, stored.DuplicateIssueID)
+			assert.Equal(t, edit.reason != "" && edit.reason != api.IssueStateReasonReopened, stored.IsClosed)
+			assert.Equal(t, stored.State(), result.State)
+			assert.Equal(t, edit.reason, optional.FromPtr(result.StateReason).Value())
+		})
+	}
+
+	resp := MakeRequest(t, NewRequest(t, "GET", issueURL+"/timeline").AddTokenAuth(token), http.StatusOK)
+	type statusEvent struct {
+		Type        string
+		StateReason any `json:"state_reason"`
+	}
+	assert.Equal(t, []statusEvent{
+		{"close", nil},
+		{"close", "not_planned"},
+		{"close", nil},
+		{"close", "duplicate"},
+		{"reopen", "reopened"},
+		{"close", "duplicate"},
+	}, DecodeJSON(t, resp, []statusEvent{}))
+
+	req := NewRequestWithJSON(t, "PATCH", issueURL, api.EditIssueOption{
+		Title: "rejected title", State: new(string(api.StateOpen)), StateReason: "unknown",
+	}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusUnprocessableEntity)
+	assert.Equal(t, issueBefore.Title, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issueBefore.ID}).Title)
+
+	pullToken := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteIssue)
+	req = NewRequestWithJSON(t, "PATCH", pullURL, api.EditIssueOption{State: closed, StateReason: duplicate}).AddTokenAuth(pullToken)
+	resp = MakeRequest(t, req, http.StatusCreated)
+	pull := DecodeJSON(t, resp, map[string]any{})
+	assert.Equal(t, string(api.StateClosed), pull["state"])
+	assert.Contains(t, pull, "state_reason")
+	assert.Nil(t, pull["state_reason"])
 }
 
 func testAPISearchIssues(t *testing.T) {

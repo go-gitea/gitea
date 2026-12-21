@@ -21,8 +21,7 @@ const (
 	prTimelineItemTypes    = issueTimelineItemTypes + ",MERGED_EVENT,HEAD_REF_DELETED_EVENT,AUTO_MERGE_ENABLED_EVENT,AUTO_MERGE_DISABLED_EVENT"
 )
 
-const issueTimelineFragments = `
-        ... on ClosedEvent{id createdAt actor{` + gqlActorFields + `}}
+const sharedTimelineFragments = `
         ... on ReopenedEvent{id createdAt actor{` + gqlActorFields + `}}
         ... on LockedEvent{id createdAt lockReason actor{` + gqlActorFields + `}}
         ... on UnlockedEvent{id createdAt actor{` + gqlActorFields + `}}
@@ -34,7 +33,11 @@ const issueTimelineFragments = `
         ... on PinnedEvent{id createdAt actor{` + gqlActorFields + `}}
         ... on UnpinnedEvent{id createdAt actor{` + gqlActorFields + `}}`
 
-const prTimelineFragments = issueTimelineFragments + `
+const issueTimelineFragments = sharedTimelineFragments + `
+        ... on ClosedEvent{id createdAt stateReason actor{` + gqlActorFields + `}}`
+
+const prTimelineFragments = sharedTimelineFragments + `
+        ... on ClosedEvent{id createdAt actor{` + gqlActorFields + `}}
         ... on MergedEvent{id createdAt actor{` + gqlActorFields + `}}
         ... on HeadRefDeletedEvent{id createdAt headRefName actor{` + gqlActorFields + `}}
         ... on AutoMergeEnabledEvent{id createdAt actor{` + gqlActorFields + `}}
@@ -85,6 +88,7 @@ type gqlTimelineItem struct {
 	MilestoneTitle string `json:"milestoneTitle"`
 	HeadRefName    string `json:"headRefName"`
 	LockReason     string `json:"lockReason"`
+	StateReason    string `json:"stateReason"`
 }
 
 func convertTimelineItem(it *gqlTimelineItem) *base.Comment {
@@ -97,6 +101,7 @@ func convertTimelineItem(it *gqlTimelineItem) *base.Comment {
 	switch it.Typename {
 	case "ClosedEvent":
 		comment.CommentType = issues_model.CommentTypeClose.String()
+		comment.StateReason = strings.ToLower(it.StateReason)
 	case "ReopenedEvent":
 		comment.CommentType = issues_model.CommentTypeReopen.String()
 	case "LockedEvent":

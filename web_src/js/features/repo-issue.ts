@@ -20,6 +20,7 @@ import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observ
 import type {FomanticApiResponse} from '../types.ts';
 import {performFetchActionRequest} from '../modules/fetch-action.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
+import {initIssueStatusMenu} from './repo-issue-status.ts';
 
 const {appSubUrl} = window.config;
 
@@ -452,6 +453,7 @@ async function initSingleCommentEditor(commentForm: HTMLFormElement) {
       commentButton.disabled = !editorText || isUploading;
     }
   };
+  initIssueStatusMenu(commentForm, syncUiState);
   editor.container.addEventListener(ComboMarkdownEditor.EventUploadStateChanged, syncUiState);
   editor.container.addEventListener(ComboMarkdownEditor.EventEditorContentChanged, syncUiState);
   syncUiState();

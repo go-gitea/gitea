@@ -239,6 +239,8 @@ func TestGraphQLQueryGating(t *testing.T) {
 					assert.Equal(t, !skipComments && name == "pullRequests", strings.Contains(query, "reviews("))
 					assert.Equal(t, !skipComments && name == "pullRequests", strings.Contains(query, "reviewRequests("))
 					assert.Equal(t, !skipReactions, strings.Contains(query, "reactions("))
+					assert.Equal(t, name == "issues", strings.Contains(query, "stateReason"))
+					assert.Equal(t, name == "issues", strings.Contains(query, "duplicateOf{number repository{id}}"))
 					assert.LessOrEqual(t, strings.Count(query, "reactions("), 1)
 					assert.Contains(t, query, "id number title")
 					assert.Contains(t, query, "orderBy:{field:CREATED_AT,direction:ASC}")
@@ -361,6 +363,7 @@ func TestGraphQLIssuesResponseParsing(t *testing.T) {
 	var response gqlIssuesResponse
 	require.NoError(t, json.Unmarshal([]byte(`{"repository":{"issues":{"nodes":[{
 		"id":"I_42","number":42,"title":"a bug","body":"it broke","state":"CLOSED","locked":true,
+		"stateReason":"DUPLICATE","repository":{"id":"R_source"},"duplicateOf":{"number":99,"repository":{"id":"R_source"}},
 		"createdAt":"2024-01-02T03:04:05Z","updatedAt":"2024-02-03T04:05:06Z","closedAt":"2024-02-03T04:05:06Z",
 		"author":{"__typename":"Bot","login":"reporter","databaseId":11},"milestone":{"title":"v1.0"},
 		"labels":{"nodes":[{"name":"bug","color":"d73a4a","description":"defect"}]},
@@ -374,6 +377,7 @@ func TestGraphQLIssuesResponseParsing(t *testing.T) {
 	updated := time.Date(2024, 2, 3, 4, 5, 6, 0, time.UTC)
 	assert.Equal(t, &base.Issue{
 		Number: 42, Title: "a bug", Content: "it broke", State: "closed", IsLocked: true,
+		StateReason: "duplicate", DuplicateIssueNumber: 99,
 		PosterName: "reporter[bot]", PosterID: 11, Milestone: "v1.0", ForeignIndex: 42,
 		Created: time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC), Updated: updated, Closed: &updated,
 		Labels: []*base.Label{{Name: "bug", Color: "d73a4a", Description: "defect"}}, Assignees: []string{"maintainer"},
@@ -383,6 +387,12 @@ func TestGraphQLIssuesResponseParsing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []*base.Comment{{IssueIndex: 42, Index: 900, Content: "same here", PosterName: "ghost"}}, comments)
 	assert.False(t, downloader.SupportGetRepoComments())
+
+	node := &response.Repository.Issues.Nodes[0]
+	node.DuplicateOf.Repository.ID = "R_other"
+	issue, err = downloader.convertGraphQLIssue(t.Context(), node, map[string]*gqlPrefetched{})
+	require.NoError(t, err)
+	assert.Zero(t, issue.DuplicateIssueNumber)
 }
 
 func TestGraphQLKeepsCursorOnPageError(t *testing.T) {

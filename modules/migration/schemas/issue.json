@@ -46,6 +46,14 @@
 		    "open"
 		]
 	    },
+	    "state_reason": {
+		"description": "Reason for the issue's current state.",
+		"type": "string"
+	    },
+	    "duplicate_issue_number": {
+		"description": "Number of the original issue in the same repository.",
+		"type": "integer"
+	    },
 	    "is_locked": {
 		"description": "A locked issue can only be modified by privileged users.",
 		"type": "boolean"

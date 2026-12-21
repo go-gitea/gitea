@@ -17,10 +17,21 @@ Keep in sync with getIssueIcon/getIssueColorClass in JS
 		{{- $icon = "octicon-git-pull-request-draft" -}}{{- $color = "grey" -}}{{- $iconClass = "tw-text-text-light" -}}{{- $text = "repo.issues.draft_title" -}}
 	{{- end -}}
 {{- else if $issue.IsClosed -}}
-	{{- $icon = "octicon-issue-closed" -}}{{- $color = "red" -}}{{- $iconClass = "tw-text-red" -}}{{- $text = "repo.issues.closed_title" -}}
+	{{- if eq $issue.EffectiveStateReason "completed" -}}
+		{{- $icon = "octicon-issue-closed" -}}{{- $color = "purple" -}}{{- $iconClass = "tw-text-purple" -}}{{- $text = "repo.issues.closed_title" -}}
+	{{- else -}}
+		{{- $icon = "octicon-skip" -}}{{- $color = "grey" -}}{{- $iconClass = "tw-text-text-light" -}}{{- $text = Iif (eq $issue.EffectiveStateReason "duplicate") "repo.issues.duplicate_title" "repo.issues.not_planned_title" -}}
+	{{- end -}}
 {{- end -}}
 {{- if .AsLabel -}}
-	<span class="ui {{$color}} label issue-state-label">{{svg $icon}} {{ctx.Locale.Tr $text}}</span>
+	<span class="ui {{$color}} label issue-state-label">
+		{{- svg $icon}} {{if $issue.DuplicateIssue -}}
+			{{- $target := $issue.DuplicateIssue -}}
+			<span>{{ctx.Locale.Tr "repo.issues.duplicate_of_title" (HTMLFormat `<a href="%s">%s#%d</a>` $target.Link (Iif (eq $target.RepoID $issue.RepoID) "" $target.Repo.FullName) $target.Index)}}</span>
+		{{- else -}}
+			{{- ctx.Locale.Tr $text -}}
+		{{- end -}}
+	</span>
 {{- else -}}
 	{{- svg $icon 16 $iconClass -}}
 {{- end -}}

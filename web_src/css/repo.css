@@ -342,6 +342,47 @@
   margin-right: 4px;
 }
 
+.issue-state-label a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+#status-menu .item {
+  position: relative;
+}
+
+#status-menu .item + .item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 66px; /* where the item texts start */
+  right: 14px;
+  border-top: 1px solid var(--color-secondary);
+}
+
+.issue-search-result {
+  display: flex;
+  gap: 8px;
+  line-height: 16px;
+}
+
+.issue-search-result > div {
+  flex: 1;
+}
+
+.issue-search-result small {
+  color: var(--color-text-light-2);
+}
+
+.issue-search-result div > small {
+  display: block;
+  margin-top: 4px;
+}
+
+#duplicate-issue-modal > .content {
+  min-height: 320px; /* room for the opened list, otherwise it covers the buttons */
+}
+
 .repository.view.issue .pull-desc code {
   color: var(--color-primary);
   background: transparent;

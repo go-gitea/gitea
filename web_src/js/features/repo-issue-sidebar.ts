@@ -3,7 +3,9 @@ import {queryElems, toggleElem} from '../utils/dom.ts';
 import {IssueSidebarComboList} from './repo-issue-sidebar-combolist.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
 import {parseIssuePageInfo} from '../utils.ts';
-import {html} from '../utils/html.ts';
+import {html, htmlRaw} from '../utils/html.ts';
+import {svg} from '../svg.ts';
+import {getIssueIcon} from './issue.ts';
 import {fomanticQuery} from '../modules/fomantic/base.ts';
 import {showTemporaryTooltip} from '../modules/tippy.ts';
 import type {FomanticApiResponse, Issue} from '../types.ts';
@@ -49,6 +51,45 @@ function initRepoIssueDue(elSidebar: HTMLElement) {
   });
 }
 
+type IssueSearchDropdownOpts = {
+  onSelect?: (issue: Issue) => void,
+  selectOnKeydown?: boolean,
+  forceSelection?: boolean,
+};
+
+export function initIssueSearchDropdown(elDropdown: Element, url: string, {onSelect, ...dropdownSettings}: IssueSearchDropdownOpts = {}) {
+  const {repoId} = parseIssuePageInfo();
+  const issuesById = new Map<string, Issue>(); // fomantic shows cached results without another onResponse
+  fomanticQuery(elDropdown).dropdown({
+    fullTextSearch: true,
+    ...dropdownSettings,
+    onChange(value: string) {
+      const issue = issuesById.get(value);
+      if (issue) onSelect?.(issue);
+    },
+    apiSettings: {
+      url,
+      rawResponse: true, // backend responds an array, prevent fomantic api from converting it to an object
+      onResponse(response: Issue[]): FomanticApiResponse<{value: number, name: string}> {
+        const currentIssueId = elDropdown.getAttribute('data-issue-id');
+        const issues = response.filter((issue) => String(issue.id) !== currentIssueId);
+        for (const issue of issues) issuesById.set(String(issue.id), issue);
+        return {success: true, results: issues.map((issue) => {
+          const icon = getIssueIcon(issue);
+          return {
+            value: issue.id,
+            name: html`<div class="issue-search-result">
+              ${htmlRaw(svg(icon.name, 16, [icon.class]))}
+              <div class="gt-ellipsis">${issue.title}${htmlRaw(issue.repository.id === repoId ? '' : html`<small>${issue.repository.full_name}</small>`)}</div>
+              <small>#${issue.number}</small>
+            </div>`,
+          };
+        })};
+      },
+    },
+  });
+}
+
 export function initRepoIssueSidebarDependency(elSidebar: HTMLElement) {
   const elDropdown = elSidebar.querySelector('#new-dependency-drop-list');
   if (!elDropdown) return;
@@ -59,27 +100,7 @@ export function initRepoIssueSidebarDependency(elSidebar: HTMLElement) {
   if (crossRepoSearch === 'true') {
     issueSearchUrl = `${appSubUrl}/issues/search?q={query}&priority_repo_id=${issuePageInfo.repoId}&type=${issuePageInfo.issueDependencySearchType}`;
   }
-  fomanticQuery(elDropdown).dropdown({
-    fullTextSearch: true,
-    apiSettings: {
-      url: issueSearchUrl,
-      rawResponse: true, // backend responds an array, prevent fomantic api from converting it to an object
-      onResponse(response: Issue[]) {
-        const filteredResponse: FomanticApiResponse<{value: number, name: string}> = {success: true, results: []};
-        const currIssueId = elDropdown.getAttribute('data-issue-id');
-        // Parse the response from the api to work with our dropdown
-        for (const issue of response) {
-          // Don't list current issue in the dependency list.
-          if (String(issue.id) === currIssueId) continue;
-          filteredResponse.results.push({
-            value: issue.id,
-            name: html`<div class="gt-ellipsis">#${issue.number} ${issue.title}</div><div class="text small tw-break-anywhere">${issue.repository.full_name}</div>`,
-          });
-        }
-        return filteredResponse;
-      },
-    },
-  });
+  initIssueSearchDropdown(elDropdown, issueSearchUrl);
 }
 
 export function initRepoPullRequestAllowMaintainerEdit(elSidebar: HTMLElement) {

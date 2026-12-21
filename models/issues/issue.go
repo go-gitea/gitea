@@ -112,6 +112,18 @@ type Issue struct {
 
 	// Time estimate
 	TimeEstimate int64 `xorm:"NOT NULL DEFAULT 0"`
+
+	StateReason      api.IssueStateReason `xorm:"VARCHAR(20) NOT NULL DEFAULT ''"` // use EffectiveStateReason to read it
+	DuplicateIssueID int64                `xorm:"NOT NULL DEFAULT 0"`              // the target may be deleted or not readable by the viewer
+	DuplicateIssue   *Issue               `xorm:"-"`
+}
+
+// EffectiveStateReason also covers issues which were closed before reasons were recorded
+func (issue *Issue) EffectiveStateReason() api.IssueStateReason {
+	if issue.IsClosed && !issue.IsPull && issue.StateReason == "" {
+		return api.IssueStateReasonCompleted
+	}
+	return issue.StateReason
 }
 
 var globalVars = sync.OnceValue(func() (ret struct {

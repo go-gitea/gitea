@@ -48,7 +48,20 @@ func (err ErrIssueIsClosed) Error() string {
 	return fmt.Sprintf("%s [id: %d, repo_id: %d, index: %d] is already closed", util.Iif(err.IsPull, "Pull Request", "Issue"), err.ID, err.RepoID, err.Index)
 }
 
-func SetIssueAsClosed(ctx context.Context, issue *Issue, doer *user_model.User, isMergePull bool) (*Comment, error) {
+// CloseIssueOptions holds why an issue is closed, the zero value means completed. Pull requests have no reason.
+type CloseIssueOptions struct {
+	StateReason      api.IssueStateReason
+	DuplicateIssueID int64
+}
+
+func (issue *Issue) setCloseReason(opts CloseIssueOptions) {
+	if !issue.IsPull {
+		issue.StateReason = util.IfZero(opts.StateReason, api.IssueStateReasonCompleted)
+		issue.DuplicateIssueID = opts.DuplicateIssueID
+	}
+}
+
+func SetIssueAsClosed(ctx context.Context, issue *Issue, doer *user_model.User, isMergePull bool, opts ...CloseIssueOptions) (*Comment, error) {
 	if issue.IsClosed {
 		return nil, ErrIssueIsClosed{
 			ID:     issue.ID,
@@ -73,8 +86,9 @@ func SetIssueAsClosed(ctx context.Context, issue *Issue, doer *user_model.User, 
 
 	issue.IsClosed = true
 	issue.ClosedUnix = timeutil.TimeStampNow()
+	issue.setCloseReason(util.OptionalArg(opts))
 
-	if cnt, err := db.GetEngine(ctx).ID(issue.ID).Cols("is_closed", "closed_unix").
+	if cnt, err := db.GetEngine(ctx).ID(issue.ID).Cols("is_closed", "closed_unix", "state_reason", "duplicate_issue_id").
 		Where("is_closed = ?", false).
 		Update(issue); err != nil {
 		return nil, err
@@ -109,8 +123,12 @@ func setIssueAsReopen(ctx context.Context, issue *Issue, doer *user_model.User) 
 
 	issue.IsClosed = false
 	issue.ClosedUnix = 0
+	issue.DuplicateIssueID = 0
+	if !issue.IsPull {
+		issue.StateReason = api.IssueStateReasonReopened
+	}
 
-	if cnt, err := db.GetEngine(ctx).ID(issue.ID).Cols("is_closed", "closed_unix").
+	if cnt, err := db.GetEngine(ctx).ID(issue.ID).Cols("is_closed", "closed_unix", "state_reason", "duplicate_issue_id").
 		Where("is_closed = ?", true).
 		Update(issue); err != nil {
 		return nil, err
@@ -155,6 +173,10 @@ func updateIssueNumbers(ctx context.Context, issue *Issue, doer *user_model.User
 		return nil, fmt.Errorf("invalid comment type: %d", cmtType)
 	}
 
+	return createStatusComment(ctx, issue, doer, cmtType)
+}
+
+func createStatusComment(ctx context.Context, issue *Issue, doer *user_model.User, cmtType CommentType) (*Comment, error) {
 	return CreateComment(ctx, &CreateCommentOptions{
 		Type:  cmtType,
 		Doer:  doer,
@@ -163,8 +185,29 @@ func updateIssueNumbers(ctx context.Context, issue *Issue, doer *user_model.User
 	})
 }
 
+// ChangeCloseReason changes the reason of a closed issue, it adds another close event and keeps the closing time
+func ChangeCloseReason(ctx context.Context, issue *Issue, doer *user_model.User, opts CloseIssueOptions) error {
+	if err := issue.LoadRepo(ctx); err != nil {
+		return err
+	}
+
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		oldReason := issue.StateReason
+		issue.setCloseReason(opts)
+		if cnt, err := db.GetEngine(ctx).ID(issue.ID).Cols("state_reason", "duplicate_issue_id").
+			Where("is_closed = ? AND is_pull = ? AND state_reason = ?", true, false, oldReason).
+			Update(issue); err != nil {
+			return err
+		} else if cnt != 1 {
+			return ErrIssueAlreadyChanged
+		}
+		_, err := createStatusComment(ctx, issue, doer, CommentTypeClose)
+		return err
+	})
+}
+
 // CloseIssue changes issue status to closed.
-func CloseIssue(ctx context.Context, issue *Issue, doer *user_model.User) (*Comment, error) {
+func CloseIssue(ctx context.Context, issue *Issue, doer *user_model.User, opts ...CloseIssueOptions) (*Comment, error) {
 	if err := issue.LoadRepo(ctx); err != nil {
 		return nil, err
 	}
@@ -173,7 +216,7 @@ func CloseIssue(ctx context.Context, issue *Issue, doer *user_model.User) (*Comm
 	}
 
 	return db.WithTx2(ctx, func(ctx context.Context) (*Comment, error) {
-		return SetIssueAsClosed(ctx, issue, doer, false)
+		return SetIssueAsClosed(ctx, issue, doer, false, opts...)
 	})
 }
 

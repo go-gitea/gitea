@@ -723,6 +723,19 @@ func EditIssue(ctx *context.APIContext) {
 		return
 	}
 
+	if form.StateReason != "" && !form.StateReason.IsValid() {
+		ctx.APIError(http.StatusUnprocessableEntity, fmt.Sprintf("unknown state reason: %s", form.StateReason))
+		return
+	}
+	var closeOpts issues_model.CloseIssueOptions
+	if form.State != nil && api.StateType(*form.State) == api.StateClosed {
+		closeOpts, err = issue_service.NewCloseIssueOptions(ctx, ctx.Doer, issue, form.StateReason, form.DuplicateIssueID)
+		if err != nil {
+			ctx.APIErrorAuto(err)
+			return
+		}
+	}
+
 	if len(form.Title) > 0 {
 		err = issue_service.ChangeTitle(ctx, issue, ctx.Doer, form.Title)
 		if err != nil {
@@ -815,7 +828,7 @@ func EditIssue(ctx *context.APIContext) {
 		}
 
 		state := api.StateType(*form.State)
-		closeOrReopenIssue(ctx, issue, state)
+		closeOrReopenIssue(ctx, issue, state, closeOpts)
 		if ctx.Written() {
 			return
 		}
@@ -964,19 +977,24 @@ func UpdateIssueDeadline(ctx *context.APIContext) {
 	ctx.JSON(http.StatusCreated, api.IssueDeadline{Deadline: issue.DeadlineUnix.AsTimePtr()})
 }
 
-func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, state api.StateType) {
+func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, state api.StateType, closeOpts ...issues_model.CloseIssueOptions) {
 	if state != api.StateOpen && state != api.StateClosed {
 		ctx.APIError(http.StatusPreconditionFailed, fmt.Sprintf("unknown state: %s", state))
 		return
 	}
 
 	if state == api.StateClosed && !issue.IsClosed {
-		if err := issue_service.CloseIssue(ctx, issue, ctx.Doer, ""); err != nil {
+		if err := issue_service.CloseIssue(ctx, issue, ctx.Doer, "", closeOpts...); err != nil {
 			if issues_model.IsErrDependenciesLeft(err) {
 				ctx.APIError(http.StatusPreconditionFailed, "cannot close this issue or pull request because it still has open dependencies")
 				return
 			}
 			ctx.APIErrorInternal(err)
+			return
+		}
+	} else if state == api.StateClosed {
+		if err := issue_service.ChangeCloseReason(ctx, issue, ctx.Doer, util.OptionalArg(closeOpts)); err != nil {
+			ctx.APIErrorAuto(err)
 			return
 		}
 	} else if state == api.StateOpen && issue.IsClosed {

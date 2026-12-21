@@ -369,8 +369,7 @@ func graphQLRateResetWait(header http.Header) time.Duration {
 }
 
 // graphQLContentQuery orders by creation since a mutable sort key skips rows, nested comment reactions exceed GitHub's node limit
-func (g *GithubGraphQLDownloader) graphQLContentQuery(connection, prFields, prDiscussion string) string {
-	fields := prFields
+func (g *GithubGraphQLDownloader) graphQLContentQuery(connection, fields, prDiscussion string) string {
 	if !g.SkipReactions {
 		fields += " reactions(first:100){" + gqlPageInfoFields + " nodes{" + gqlReactionFields + "}}"
 	}
@@ -396,7 +395,7 @@ query($owner:String!,$name:String!,$cursor:String,$first:Int!){
 }
 
 func (g *GithubGraphQLDownloader) graphQLIssuesQuery() string {
-	return g.graphQLContentQuery("issues", "", "")
+	return g.graphQLContentQuery("issues", "stateReason repository{id} duplicateOf{number repository{id}}", "")
 }
 
 func nodeConnQuery(onType, connection, nodeFields string) string {
@@ -468,11 +467,17 @@ type gqlLabel struct {
 }
 
 type gqlIssue struct {
-	ID        string     `json:"id"`
-	Number    int64      `json:"number"`
-	Title     string     `json:"title"`
-	Body      string     `json:"body"`
-	State     string     `json:"state"`
+	ID          string     `json:"id"`
+	Number      int64      `json:"number"`
+	Title       string     `json:"title"`
+	Body        string     `json:"body"`
+	State       string     `json:"state"`
+	StateReason string     `json:"stateReason"`
+	Repository  gqlRepoRef `json:"repository"`
+	DuplicateOf *struct {
+		Number     int64      `json:"number"`
+		Repository gqlRepoRef `json:"repository"`
+	} `json:"duplicateOf"`
 	CreatedAt time.Time  `json:"createdAt"`
 	UpdatedAt time.Time  `json:"updatedAt"`
 	ClosedAt  *time.Time `json:"closedAt"`
@@ -545,6 +550,7 @@ func (g *GithubGraphQLDownloader) convertGraphQLIssue(ctx context.Context, node 
 		PosterID:     node.Author.DatabaseID,
 		PosterName:   node.Author.Login,
 		State:        strings.ToLower(node.State),
+		StateReason:  strings.ToLower(node.StateReason),
 		Created:      node.CreatedAt,
 		Updated:      node.UpdatedAt,
 		Closed:       node.ClosedAt,
@@ -552,6 +558,9 @@ func (g *GithubGraphQLDownloader) convertGraphQLIssue(ctx context.Context, node 
 		Labels:       make([]*base.Label, 0, len(labels)),
 		Reactions:    reactions,
 		ForeignIndex: node.Number,
+	}
+	if node.DuplicateOf != nil && node.Repository.ID != "" && node.DuplicateOf.Repository.ID == node.Repository.ID {
+		issue.DuplicateIssueNumber = node.DuplicateOf.Number
 	}
 	if node.Milestone != nil {
 		issue.Milestone = node.Milestone.Title

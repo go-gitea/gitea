@@ -367,6 +367,9 @@ type CreateCommentForm struct {
 	Content string
 	Status  string `binding:"In(reopen,close)"`
 	Files   []string
+
+	StateReason      structs.IssueStateReason // for closing an issue, or for changing the reason of a closed one
+	DuplicateIssueID int64
 }
 
 // ReactionForm form for adding and removing reaction
