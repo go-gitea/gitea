@@ -283,12 +283,7 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 		}
 	}
 
-	// 5 - Update the git repository
-	if err = updateGitRepoAfterCreate(ctx, repo); err != nil {
-		return nil, fmt.Errorf("updateGitRepoAfterCreate: %w", err)
-	}
-
-	// 6 - update licenses
+	// 5 - update licenses
 	if len(opts.License) > 0 {
 		licenses := make([]repo_model.DetectedLicense, 0, 1)
 		var stdout string
@@ -303,7 +298,7 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 		}
 	}
 
-	// 7 - update repository status to be ready
+	// 6 - update repository status to be ready
 	if needsUpdateToReady {
 		repo.Status = repo_model.RepositoryReady
 		if err = repo_model.UpdateRepositoryColsWithAutoTime(ctx, repo, "status"); err != nil {
@@ -433,13 +428,4 @@ func cleanupRepository(repo *repo_model.Repository) {
 			log.Error("CreateRepositoryNotice: %v", err)
 		}
 	}
-}
-
-func updateGitRepoAfterCreate(ctx context.Context, repo *repo_model.Repository) error {
-	stdout, _, err := gitcmd.NewCommand("update-server-info").WithRepo(repo).RunStdString(ctx)
-	if err != nil {
-		log.Error("CreateRepository(git update-server-info) in %v: Stdout: %s\nError: %v", repo, stdout, err)
-		return fmt.Errorf("CreateRepository(git update-server-info): %w", err)
-	}
-	return nil
 }
