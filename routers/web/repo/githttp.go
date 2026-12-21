@@ -30,7 +30,6 @@ import (
 	"gitea.dev/modules/log"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 	repo_service "gitea.dev/services/repository"
@@ -143,19 +142,13 @@ func httpBase(ctx *context.Context, optGitService ...string) *serviceHandler {
 	// Only public pulls don't need auth: repo must exist, not require-sign-in
 	canAnonymousPull := false
 	if isPull && repoExist && !setting.Service.RequireSignInViewStrict {
-		// allow anonymous pulls if owner is public and repo is public (not private)
-		if owner.Visibility == structs.VisibleTypePublic && !repo.IsPrivate && repo.UnitEnabled(ctx, unitType) {
-			canAnonymousPull = true
+		// the anonymous permission already covers owner visibility, repo visibility, the unit and "public anonymous access"
+		anonPerm, err := access_model.GetDoerRepoPermission(ctx, repo, nil)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return nil
 		}
-		// then check "public anonymous access" permission
-		if !canAnonymousPull && ctx.Doer == nil {
-			anonPerm, err := access_model.GetDoerRepoPermission(ctx, repo, nil)
-			if err != nil {
-				ctx.ServerErrorAuto(err)
-				return nil
-			}
-			canAnonymousPull = anonPerm.CanAccess(accessMode, unitType)
-		}
+		canAnonymousPull = anonPerm.CanAccess(accessMode, unitType)
 	}
 
 	// check access
