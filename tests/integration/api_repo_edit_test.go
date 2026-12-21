@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	auth_model "gitea.dev/models/auth"
 	repo_model "gitea.dev/models/repo"
@@ -16,6 +19,8 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	issue_indexer "gitea.dev/modules/indexer/issues"
+	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
 	mirror_service "gitea.dev/services/mirror"
 	"gitea.dev/tests"
@@ -316,6 +321,11 @@ func TestAPIRepoEdit(t *testing.T) {
 		req = NewRequestWithJSON(t, "PATCH", url, &repoEditOption).
 			AddTokenAuth(token2)
 		MakeRequest(t, req, http.StatusUnprocessableEntity)
+		repoEditOption.ExternalTracker.ExternalTrackerFormat = "http://www.somewebsite.com/" + strings.Repeat("{index}", 40)
+		req = NewRequestWithJSON(t, "PATCH", url, &repoEditOption).
+			AddTokenAuth(token2)
+		resp = MakeRequest(t, req, http.StatusUnprocessableEntity)
+		assert.Equal(t, "[ExternalTrackerFormat]: MaxSize", DecodeJSON(t, resp, &api.APIError{}).Message)
 		repoEditOption.ExternalTracker.ExternalTrackerFormat = "http://www.somewebsite.com/{user}/{repo}?issue={index}"
 		repoEditOption.ExternalWiki.ExternalWikiURL = "htp://www.somewebsite.com"
 		req = NewRequestWithJSON(t, "PATCH", url, &repoEditOption).
@@ -459,7 +469,9 @@ func TestAPIRepoEdit(t *testing.T) {
 		mirror := unittest.AssertExistsAndLoadBean(t, &repo_model.Mirror{RepoID: 5})
 		newPassword := "updated-password"
 
-		require.NoError(t, mirror_service.UpdateAddress(ctx, mirror, "https://existing-user:existing-password@127.0.0.1/user2/repo1.git"))
+		require.NoError(t, mirror_service.UpdateAddress(ctx, user2, mirror, "https://existing-user:existing-password@127.0.0.1/user2/repo1.git"))
+		mirrorRepo.OriginalURL = "https://localhost/user2/repo1"
+		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, mirrorRepo, "original_url"))
 
 		req = NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/%s/%s", mirrorRepo.OwnerName, mirrorRepo.Name), &api.EditRepoOption{
 			MirrorPassword: &newPassword,
@@ -470,10 +482,11 @@ func TestAPIRepoEdit(t *testing.T) {
 		assert.Equal(t, "https://127.0.0.1/user2/repo1.git", updatedMirror.RemoteAddress)
 
 		updatedRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: mirrorRepo.ID})
-		assert.Equal(t, "https://127.0.0.1/user2/repo1.git", updatedRepo.OriginalURL)
+		assert.Equal(t, mirrorRepo.OriginalURL, updatedRepo.OriginalURL)
 
 		remoteURL, err := git.ParseRemoteAddressURL(ctx, updatedRepo, updatedMirror.GetRemoteName())
 		require.NoError(t, err)
+		assert.Equal(t, "127.0.0.1", remoteURL.Host)
 		require.NotNil(t, remoteURL.User)
 		assert.Equal(t, "existing-user", remoteURL.User.Username())
 		password, ok := remoteURL.User.Password()
@@ -483,7 +496,7 @@ func TestAPIRepoEdit(t *testing.T) {
 		// Test updating mirror token without guessing a username
 		token := "mirror-token-value"
 
-		require.NoError(t, mirror_service.UpdateAddress(ctx, mirror, "https://127.0.0.1/user2/repo1.git"))
+		require.NoError(t, mirror_service.UpdateAddress(ctx, user2, mirror, "https://127.0.0.1/user2/repo1.git"))
 
 		req = NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/%s/%s", mirrorRepo.OwnerName, mirrorRepo.Name), &api.EditRepoOption{
 			MirrorToken: &token,
@@ -504,6 +517,18 @@ func TestAPIRepoEdit(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, token, password)
 	})
+}
+
+func TestAPIRepoEditArchivedIssueIndexer(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
+	for _, archived := range []bool{true, false} {
+		MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1", &api.EditRepoOption{Archived: new(archived)}).AddTokenAuth(token), http.StatusOK)
+		require.Eventually(t, func() bool {
+			ids, _, err := issue_indexer.SearchIssues(t.Context(), &issue_indexer.SearchOptions{Keyword: "issue1", RepoIDs: []int64{1}, IsArchived: optional.Some(archived)})
+			return err == nil && slices.Contains(ids, 1)
+		}, 10*time.Second, 10*time.Millisecond)
+	}
 }
 
 func TestAPIRepoEditPullSettings(t *testing.T) {

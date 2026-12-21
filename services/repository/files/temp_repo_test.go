@@ -30,6 +30,11 @@ func TestTemporaryUploadRepository(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, tmpGitRepo.AddObjectToIndex(t.Context(), "100644", objID, "any-file-name"))
 		require.NoError(t, tmpGitRepo.AddObjectToIndex(t.Context(), "100644", objID, "--any-file-name"))
+		require.NoError(t, tmpGitRepo.AddObjectToIndex(t.Context(), "100644", objID, "[a]ny-file-name"))
+		require.NoError(t, tmpGitRepo.RemoveRecursivelyFromIndex(t.Context(), "[a]ny-file-name"))
+		files, err := tmpGitRepo.LsFiles(t.Context(), "any-file-name", "[a]ny-file-name", "*-file-name")
+		require.NoError(t, err)
+		require.Equal(t, []string{"any-file-name", ""}, files)
 	}
 
 	t.Run("sha1", func(t *testing.T) {
@@ -37,9 +42,6 @@ func TestTemporaryUploadRepository(t *testing.T) {
 	})
 
 	t.Run("sha256", func(t *testing.T) {
-		if !git.DefaultFeatures().SupportHashSha256 {
-			t.Skip("sha256 is not supported")
-		}
 		doTest(t, git.Sha256ObjectFormat.Name())
 	})
 }
