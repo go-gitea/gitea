@@ -181,24 +181,44 @@ jobs:
           GITEA_TEST_CI_SKIP_EXTERNAL: true
           GOTEST_FLAGS: -timeout=20m
 
-  test-windows-sqlite:
+  test-windows-sqlite-shard-1:
     if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
     needs: files-changed
     runs-on: windows-latest
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/go-setup
-      - run: make test-integration
-        shell: bash
-        env:
-          GITEA_TEST_DATABASE: sqlite
-          TEST_SHARD: ${{ matrix.shard }}
-          TEST_TOTAL_SHARDS: ${{ strategy.job-total }}
+      - uses: ./.github/actions/windows-sqlite-shard
+        with:
+          shard: 1
+          total-shards: 3
+
+  test-windows-sqlite-shard-2:
+    if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
+    needs: files-changed
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/go-setup
+      - uses: ./.github/actions/windows-sqlite-shard
+        with:
+          shard: 2
+          total-shards: 3
+
+  test-windows-sqlite-shard-3:
+    if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
+    needs: files-changed
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/go-setup
+      - uses: ./.github/actions/windows-sqlite-shard
+        with:
+          shard: 3
+          total-shards: 3
 
   test-mysql:
     if: needs.files-changed.outputs.backend == 'true'
