@@ -351,7 +351,7 @@ func parseHostSigner(pemBytes []byte) (gossh.Signer, error) {
 	}
 	algSigner, ok := signer.(gossh.AlgorithmSigner)
 	if !ok {
-		return nil, errors.New("RSA host key does not implement AlgorithmSigner")
+		return nil, errors.New("parseHostSigner: RSA host key does not implement AlgorithmSigner")
 	}
 	return gossh.NewSignerWithAlgorithms(algSigner, []string{gossh.KeyAlgoRSASHA256, gossh.KeyAlgoRSASHA512})
 }
