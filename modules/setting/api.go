@@ -6,7 +6,7 @@ package setting
 // API settings
 var API = struct {
 	EnableSwagger          bool
-	SwaggerURL             string
+	SwaggerURL             string `ini:"-"`
 	MaxResponseItems       int
 	DefaultPagingNum       int
 	DefaultGitTreesPerPage int

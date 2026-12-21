@@ -14,7 +14,7 @@ import (
 
 // QueueSettings represent the settings for a queue from the ini
 type QueueSettings struct {
-	Name string // not an INI option, it is the name for [queue.the-name] section
+	Name string `ini:"-"` // not an INI option, it is the name for [queue.the-name] section
 
 	Type    string
 	Datadir string

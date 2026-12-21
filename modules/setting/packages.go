@@ -3,109 +3,87 @@
 
 package setting
 
-import (
-	"fmt"
-	"math"
-
-	"gitea.dev/modules/util"
-)
-
 // Package registry settings
-var (
-	Packages = struct {
-		Storage *Storage
-		Enabled bool
+type packagesSettings struct {
+	Storage *Storage `ini:"-"`
+	Enabled bool
 
-		MaxDecompressionRatio int64
+	MaxDecompressionRatio int64
 
-		LimitTotalOwnerCount int64
-		LimitTotalOwnerSize  int64
+	LimitTotalOwnerCount int64
+	LimitTotalOwnerSize  int64 `type:"bytes"`
 
-		LimitSizeAlpine          int64
-		LimitSizeArch            int64
-		LimitSizeCargo           int64
-		LimitSizeChef            int64
-		LimitSizeComposer        int64
-		LimitSizeConan           int64
-		LimitSizeConda           int64
-		LimitSizeContainer       int64
-		LimitSizeCran            int64
-		LimitSizeDebian          int64
-		LimitSizeGeneric         int64
-		LimitSizeGo              int64
-		LimitSizeHelm            int64
-		LimitSizeMaven           int64
-		LimitSizeNpm             int64
-		LimitSizeNuGet           int64
-		LimitSizePub             int64
-		LimitSizePyPI            int64
-		LimitSizeRpm             int64
-		LimitSizeRubyGems        int64
-		LimitSizeSwift           int64
-		LimitSizeTerraformModule int64
-		LimitSizeTerraformState  int64
-		LimitSizeVagrant         int64
+	LimitSizeAlpine          int64 `ini:"LIMIT_SIZE_ALPINE" type:"bytes"`
+	LimitSizeArch            int64 `ini:"LIMIT_SIZE_ARCH" type:"bytes"`
+	LimitSizeCargo           int64 `ini:"LIMIT_SIZE_CARGO" type:"bytes"`
+	LimitSizeChef            int64 `ini:"LIMIT_SIZE_CHEF" type:"bytes"`
+	LimitSizeComposer        int64 `ini:"LIMIT_SIZE_COMPOSER" type:"bytes"`
+	LimitSizeConan           int64 `ini:"LIMIT_SIZE_CONAN" type:"bytes"`
+	LimitSizeConda           int64 `ini:"LIMIT_SIZE_CONDA" type:"bytes"`
+	LimitSizeContainer       int64 `ini:"LIMIT_SIZE_CONTAINER" type:"bytes"`
+	LimitSizeCran            int64 `ini:"LIMIT_SIZE_CRAN" type:"bytes"`
+	LimitSizeDebian          int64 `ini:"LIMIT_SIZE_DEBIAN" type:"bytes"`
+	LimitSizeGeneric         int64 `ini:"LIMIT_SIZE_GENERIC" type:"bytes"`
+	LimitSizeGo              int64 `ini:"LIMIT_SIZE_GO" type:"bytes"`
+	LimitSizeHelm            int64 `ini:"LIMIT_SIZE_HELM" type:"bytes"`
+	LimitSizeMaven           int64 `ini:"LIMIT_SIZE_MAVEN" type:"bytes"`
+	LimitSizeNpm             int64 `ini:"LIMIT_SIZE_NPM" type:"bytes"`
+	LimitSizeNuGet           int64 `ini:"LIMIT_SIZE_NUGET" type:"bytes"`
+	LimitSizePub             int64 `ini:"LIMIT_SIZE_PUB" type:"bytes"`
+	LimitSizePyPI            int64 `ini:"LIMIT_SIZE_PYPI" type:"bytes"`
+	LimitSizeRpm             int64 `ini:"LIMIT_SIZE_RPM" type:"bytes"`
+	LimitSizeRubyGems        int64 `ini:"LIMIT_SIZE_RUBYGEMS" type:"bytes"`
+	LimitSizeSwift           int64 `ini:"LIMIT_SIZE_SWIFT" type:"bytes"`
+	LimitSizeTerraformModule int64 `ini:"LIMIT_SIZE_TERRAFORM_MODULE" type:"bytes"`
+	LimitSizeTerraformState  int64 `ini:"LIMIT_SIZE_TERRAFORM_STATE" type:"bytes"`
+	LimitSizeVagrant         int64 `ini:"LIMIT_SIZE_VAGRANT" type:"bytes"`
 
-		DefaultRPMSignEnabled     bool
-		RetainMavenSnapshotBuilds int
-	}{
-		Enabled:               true,
-		LimitTotalOwnerCount:  -1,
-		MaxDecompressionRatio: 200,
-	}
-)
-
-func loadPackagesFrom(rootCfg ConfigProvider) (err error) {
-	sec := rootCfg.Section("packages")
-	if err = sec.MapTo(&Packages); err != nil {
-		return fmt.Errorf("failed to map Packages settings: %v", err)
-	}
-
-	Packages.Storage, err = getStorage(rootCfg, "packages", "", sec)
-	if err != nil {
-		return err
-	}
-
-	Packages.LimitTotalOwnerSize = mustBytes(sec, "LIMIT_TOTAL_OWNER_SIZE")
-	Packages.LimitSizeAlpine = mustBytes(sec, "LIMIT_SIZE_ALPINE")
-	Packages.LimitSizeArch = mustBytes(sec, "LIMIT_SIZE_ARCH")
-	Packages.LimitSizeCargo = mustBytes(sec, "LIMIT_SIZE_CARGO")
-	Packages.LimitSizeChef = mustBytes(sec, "LIMIT_SIZE_CHEF")
-	Packages.LimitSizeComposer = mustBytes(sec, "LIMIT_SIZE_COMPOSER")
-	Packages.LimitSizeConan = mustBytes(sec, "LIMIT_SIZE_CONAN")
-	Packages.LimitSizeConda = mustBytes(sec, "LIMIT_SIZE_CONDA")
-	Packages.LimitSizeContainer = mustBytes(sec, "LIMIT_SIZE_CONTAINER")
-	Packages.LimitSizeCran = mustBytes(sec, "LIMIT_SIZE_CRAN")
-	Packages.LimitSizeDebian = mustBytes(sec, "LIMIT_SIZE_DEBIAN")
-	Packages.LimitSizeGeneric = mustBytes(sec, "LIMIT_SIZE_GENERIC")
-	Packages.LimitSizeGo = mustBytes(sec, "LIMIT_SIZE_GO")
-	Packages.LimitSizeHelm = mustBytes(sec, "LIMIT_SIZE_HELM")
-	Packages.LimitSizeMaven = mustBytes(sec, "LIMIT_SIZE_MAVEN")
-	Packages.LimitSizeNpm = mustBytes(sec, "LIMIT_SIZE_NPM")
-	Packages.LimitSizeNuGet = mustBytes(sec, "LIMIT_SIZE_NUGET")
-	Packages.LimitSizePub = mustBytes(sec, "LIMIT_SIZE_PUB")
-	Packages.LimitSizePyPI = mustBytes(sec, "LIMIT_SIZE_PYPI")
-	Packages.LimitSizeRpm = mustBytes(sec, "LIMIT_SIZE_RPM")
-	Packages.LimitSizeRubyGems = mustBytes(sec, "LIMIT_SIZE_RUBYGEMS")
-	Packages.LimitSizeSwift = mustBytes(sec, "LIMIT_SIZE_SWIFT")
-	Packages.LimitSizeTerraformModule = mustBytes(sec, "LIMIT_SIZE_TERRAFORM_MODULE")
-	Packages.LimitSizeTerraformState = mustBytes(sec, "LIMIT_SIZE_TERRAFORM_STATE")
-	Packages.LimitSizeVagrant = mustBytes(sec, "LIMIT_SIZE_VAGRANT")
-	Packages.DefaultRPMSignEnabled = sec.Key("DEFAULT_RPM_SIGN_ENABLED").MustBool(false)
-	Packages.RetainMavenSnapshotBuilds = sec.Key("RETAIN_MAVEN_SNAPSHOT_BUILDS").MustInt(-1)
-	return nil
+	DefaultRPMSignEnabled     bool `ini:"DEFAULT_RPM_SIGN_ENABLED"`
+	RetainMavenSnapshotBuilds int
 }
 
-func mustBytes(section ConfigSection, key string) int64 {
-	const noLimit = "-1"
+var Packages = defaultPackagesSettings()
 
-	value := section.Key(key).MustString(noLimit)
-	if value == noLimit {
-		return -1
+func defaultPackagesSettings() packagesSettings {
+	return packagesSettings{
+		Enabled:               true,
+		MaxDecompressionRatio: 200,
+
+		LimitTotalOwnerCount: -1,
+		LimitTotalOwnerSize:  -1,
+
+		LimitSizeAlpine:          -1,
+		LimitSizeArch:            -1,
+		LimitSizeCargo:           -1,
+		LimitSizeChef:            -1,
+		LimitSizeComposer:        -1,
+		LimitSizeConan:           -1,
+		LimitSizeConda:           -1,
+		LimitSizeContainer:       -1,
+		LimitSizeCran:            -1,
+		LimitSizeDebian:          -1,
+		LimitSizeGeneric:         -1,
+		LimitSizeGo:              -1,
+		LimitSizeHelm:            -1,
+		LimitSizeMaven:           -1,
+		LimitSizeNpm:             -1,
+		LimitSizeNuGet:           -1,
+		LimitSizePub:             -1,
+		LimitSizePyPI:            -1,
+		LimitSizeRpm:             -1,
+		LimitSizeRubyGems:        -1,
+		LimitSizeSwift:           -1,
+		LimitSizeTerraformModule: -1,
+		LimitSizeTerraformState:  -1,
+		LimitSizeVagrant:         -1,
+
+		RetainMavenSnapshotBuilds: -1,
 	}
-	bytes, err := util.ParseByteSize(value)
-	if err != nil || bytes > math.MaxInt64 {
-		return -1
-	}
-	return int64(bytes)
+}
+
+func loadPackagesFrom(rootCfg ConfigProvider) (err error) {
+	Packages = defaultPackagesSettings()
+	mustMapSetting(rootCfg, "packages", &Packages)
+	Packages.Storage, err = getStorage(rootCfg, "packages", "", rootCfg.Section("packages"))
+	return err
 }

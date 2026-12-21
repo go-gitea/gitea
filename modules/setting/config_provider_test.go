@@ -185,10 +185,10 @@ func TestInvalidValues(t *testing.T) {
 		assert.Equal(t, time.Minute, mapped.Dur)
 	}
 	assert.Equal(t, []StartupProblem{
-		{log.ERROR, "Invalid config option `[a].BOOL`: \"ture\" can't be used as bool, using \"true\" instead"},
-		{log.ERROR, "Invalid config option `[a].INT`: \"1x\" can't be used as int, using \"3\" instead"},
+		{log.ERROR, "Invalid config option `[a].BOOL`: \"ture\" is not a valid bool, using \"true\" instead"},
+		{log.ERROR, "Invalid config option `[a].INT`: \"1x\" is not a valid number, using \"3\" instead"},
 		{log.ERROR, "Invalid config option `[a].IN`: \"x\" is not one of [\"y\" \"z\"], using \"y\" instead"},
-		{log.ERROR, "Invalid config option `[a].DUR`: \"0\" can't be used as time.Duration, using \"1m0s\" instead"},
+		{log.ERROR, "Invalid config option `[a].DUR`: \"0\" is not a positive duration, using \"1m0s\" instead"},
 	}, StartupProblems)
 }
 

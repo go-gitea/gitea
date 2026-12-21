@@ -6,6 +6,7 @@ package setting
 import (
 	"math"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 
 	"gitea.dev/modules/generate"
@@ -51,42 +52,33 @@ func (accountLinking OAuth2AccountLinkingType) isValid() bool {
 }
 
 // OAuth2Client settings
-var OAuth2Client struct {
+var OAuth2Client = struct {
 	RegisterEmailConfirm   bool
-	OpenIDConnectScopes    []string
+	OpenIDConnectScopes    []string `ini:"OPENID_CONNECT_SCOPES" delim:" "`
 	EnableAutoRegistration bool
 	Username               OAuth2UsernameType
 	UpdateAvatar           bool
 	AccountLinking         OAuth2AccountLinkingType
+}{
+	Username:       OAuth2UsernameNickname,
+	AccountLinking: OAuth2AccountLinkingLogin,
 }
 
+var defaultOAuth2Client = OAuth2Client
+
 func loadOAuth2ClientFrom(rootCfg ConfigProvider) {
-	sec := rootCfg.Section("oauth2_client")
-	OAuth2Client.RegisterEmailConfirm = sec.Key("REGISTER_EMAIL_CONFIRM").MustBool(Service.RegisterEmailConfirm)
-	OAuth2Client.OpenIDConnectScopes = parseScopes(sec, "OPENID_CONNECT_SCOPES")
-	OAuth2Client.EnableAutoRegistration = sec.Key("ENABLE_AUTO_REGISTRATION").MustBool()
-	OAuth2Client.Username = OAuth2UsernameType(sec.Key("USERNAME").MustString(string(OAuth2UsernameNickname)))
+	OAuth2Client = defaultOAuth2Client
+	OAuth2Client.RegisterEmailConfirm = Service.RegisterEmailConfirm
+	mustMapSetting(rootCfg, "oauth2_client", &OAuth2Client)
+	OAuth2Client.OpenIDConnectScopes = slices.DeleteFunc(OAuth2Client.OpenIDConnectScopes, func(scope string) bool { return scope == "" })
 	if !OAuth2Client.Username.isValid() {
 		OAuth2Client.Username = OAuth2UsernameNickname
 		log.Warn("[oauth2_client].USERNAME setting is invalid, falls back to %q", OAuth2Client.Username)
 	}
-	OAuth2Client.UpdateAvatar = sec.Key("UPDATE_AVATAR").MustBool()
-	OAuth2Client.AccountLinking = OAuth2AccountLinkingType(sec.Key("ACCOUNT_LINKING").MustString(string(OAuth2AccountLinkingLogin)))
 	if !OAuth2Client.AccountLinking.isValid() {
 		log.Warn("Account linking setting is not valid: '%s', will fallback to '%s'", OAuth2Client.AccountLinking, OAuth2AccountLinkingLogin)
 		OAuth2Client.AccountLinking = OAuth2AccountLinkingLogin
 	}
-}
-
-func parseScopes(sec ConfigSection, name string) []string {
-	parts := sec.Key(name).Strings(" ")
-	scopes := make([]string, 0, len(parts))
-	for _, scope := range parts {
-		if scope != "" {
-			scopes = append(scopes, scope)
-		}
-	}
-	return scopes
 }
 
 var OAuth2 = struct {
@@ -117,10 +109,7 @@ var OAuth2 = struct {
 
 func loadOAuth2From(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("oauth2")
-	if err := sec.MapTo(&OAuth2); err != nil {
-		log.Fatal("Failed to map OAuth2 settings: %v", err)
-		return
-	}
+	mustMapSetting(rootCfg, "oauth2", &OAuth2)
 
 	if sec.HasKey("DEFAULT_APPLICATIONS") && sec.Key("DEFAULT_APPLICATIONS").String() == "" {
 		OAuth2.DefaultApplications = nil

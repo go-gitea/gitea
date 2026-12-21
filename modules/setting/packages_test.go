@@ -9,14 +9,18 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestMustBytes(t *testing.T) {
+func TestMapToBytes(t *testing.T) {
 	test := func(value string) int64 {
 		cfg, err := NewConfigProviderFromData("[test]")
 		assert.NoError(t, err)
 		sec := cfg.Section("test")
 		sec.NewKey("VALUE", value)
 
-		return mustBytes(sec, "VALUE")
+		opts := struct {
+			Value int64 `type:"bytes"`
+		}{-1}
+		assert.NoError(t, sec.MapTo(&opts))
+		return opts.Value
 	}
 
 	assert.EqualValues(t, -1, test(""))

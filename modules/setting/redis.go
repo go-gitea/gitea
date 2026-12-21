@@ -14,5 +14,5 @@ var Redis *RedisType
 
 func loadRedisFrom(rootCfg ConfigProvider) {
 	Redis = &RedisType{} // make sure the Redis config is correctly loaded before it is accessed by other subsystems
-	Redis.ConnStr = rootCfg.Section("redis").Key("CONN_STR").String()
+	mustMapSetting(rootCfg, "redis", Redis)
 }

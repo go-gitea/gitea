@@ -49,7 +49,7 @@ type Mailer struct {
 	// Sendmail sender
 	SendmailPath        string        `ini:"SENDMAIL_PATH"`
 	SendmailArgs        []string      `ini:"-"`
-	SendmailTimeout     time.Duration `ini:"SENDMAIL_TIMEOUT"`
+	SendmailTimeout     time.Duration `ini:"SENDMAIL_TIMEOUT" zero:"allowed"`
 	SendmailConvertCRLF bool          `ini:"SENDMAIL_CONVERT_CRLF"`
 
 	// Customization
@@ -69,7 +69,16 @@ func loadMailsFrom(rootCfg ConfigProvider) {
 
 func loadMailerFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("mailer")
-	// Check mailer setting.
+	mailService := &Mailer{
+		Name:                AppName,
+		EnableHelo:          true,
+		SendmailPath:        "sendmail",
+		SendmailTimeout:     5 * time.Minute,
+		SendmailConvertCRLF: true,
+	}
+	declareOptionsOf(rootCfg, "mailer", mailService)
+	declareOptions(rootCfg, "mailer", "HOST", "SENDMAIL_ARGS")
+	overrideHeader := rootCfg.Section("mailer.override_header").Keys()
 	if !sec.Key("ENABLED").MustBool() {
 		return
 	}
@@ -78,17 +87,16 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 	// DEPRECATED should not be removed because users maybe upgrade from lower version to the latest version
 	// if these are removed, the warning will not be shown
 	deprecatedSetting(rootCfg, "mailer", "HOST", "mailer", "SMTP_ADDR")
-	var legacyAddr, legacyPort string
 	if sec.HasKey("HOST") && !sec.HasKey("SMTP_ADDR") {
 		givenHost := sec.Key("HOST").String()
 		var err error
-		legacyAddr, legacyPort, err = net.SplitHostPort(givenHost)
+		mailService.SMTPAddr, mailService.SMTPPort, err = net.SplitHostPort(givenHost)
 		if err != nil && strings.Contains(err.Error(), "missing port in address") {
-			legacyAddr = givenHost
+			mailService.SMTPAddr = givenHost
 		} else if err != nil {
 			log.Fatal("Invalid mailer.HOST (%s): %v", givenHost, err)
 		}
-		legacyAddr = util.IfZero(legacyAddr, "127.0.0.1")
+		mailService.SMTPAddr = util.IfZero(mailService.SMTPAddr, "127.0.0.1")
 	}
 
 	if sec.HasKey("PROTOCOL") && sec.Key("PROTOCOL").String() == "smtp+startls" {
@@ -96,21 +104,10 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 		sec.Key("PROTOCOL").SetValue("smtp+starttls")
 	}
 
-	MailService = &Mailer{
-		Name:                AppName,
-		SMTPAddr:            legacyAddr,
-		SMTPPort:            legacyPort,
-		EnableHelo:          true,
-		SendmailPath:        "sendmail",
-		SendmailConvertCRLF: true,
-	}
-	if err := sec.MapTo(MailService); err != nil {
-		log.Fatal("Unable to map [mailer] section on to MailService. Error: %v", err)
-	}
-	MailService.SendmailTimeout = sec.Key("SENDMAIL_TIMEOUT").MustDuration(5 * time.Minute)
+	MailService = mailService
+	mustMapSetting(rootCfg, "mailer", MailService)
 	MailService.From = util.IfZero(MailService.From, MailService.User)
 
-	overrideHeader := rootCfg.Section("mailer.override_header").Keys()
 	MailService.OverrideHeader = make(map[string][]string)
 	for _, key := range overrideHeader {
 		MailService.OverrideHeader[key.Name()] = key.Strings(",")

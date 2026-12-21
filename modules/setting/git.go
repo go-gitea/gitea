@@ -37,6 +37,7 @@ var Git = struct {
 		GC      int `ini:"GC"`
 	} `ini:"git.timeout"`
 }{
+	HomePath:                      "home",
 	DisableDiffHighlight:          false,
 	MaxGitDiffLines:               1000,
 	MaxGitDiffLineCharacters:      5000,
@@ -76,11 +77,11 @@ var GitConfig = GitConfigType{
 	Options: make(map[string]string),
 }
 
+var defaultGit = Git
+
 func loadGitFrom(rootCfg ConfigProvider) {
-	sec := rootCfg.Section("git")
-	if err := sec.MapTo(&Git); err != nil {
-		log.Fatal("Failed to map Git settings: %v", err)
-	}
+	Git = defaultGit
+	mustMapSetting(rootCfg, "git", &Git)
 
 	secGitConfig := rootCfg.Section("git.config")
 	GitConfig.Options = make(map[string]string)
@@ -92,7 +93,6 @@ func loadGitFrom(rootCfg ConfigProvider) {
 		GitConfig.SetOption(key.Name(), key.String())
 	}
 
-	Git.HomePath = sec.Key("HOME_PATH").MustString("home")
 	if !filepath.IsAbs(Git.HomePath) {
 		Git.HomePath = filepath.Join(AppDataPath, Git.HomePath)
 	} else {

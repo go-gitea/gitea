@@ -42,10 +42,10 @@ var (
 		UserMaxCreationLimit                    int
 		OrgMaxCreationLimit                     int
 		PreferredLicenses                       []string
-		DisableHTTPGit                          bool
+		DisableHTTPGit                          bool `ini:"DISABLE_HTTP_GIT"`
 		AccessControlAllowOrigin                string
-		UseCompatSSHURI                         bool
-		GoGetCloneURLProtocol                   string
+		UseCompatSSHURI                         bool   `ini:"USE_COMPAT_SSH_URI"`
+		GoGetCloneURLProtocol                   string `ini:"GO_GET_CLONE_URL_PROTOCOL"`
 		DefaultCloseIssuesViaCommitsInAnyBranch bool
 		EnablePushCreateUser                    bool
 		EnablePushCreateOrg                     bool
@@ -293,20 +293,20 @@ func DefaultDetectedCharsetsOrder() []string {
 	}
 }
 
+var defaultRepository = Repository
+
 func loadRepositoryFrom(rootCfg ConfigProvider) {
-	var err error
+	Repository = defaultRepository
 	// Determine and create root git repository path.
 	sec := rootCfg.Section("repository")
-	Repository.DisableHTTPGit = sec.Key("DISABLE_HTTP_GIT").MustBool()
-	Repository.UseCompatSSHURI = sec.Key("USE_COMPAT_SSH_URI").MustBool()
-	Repository.GoGetCloneURLProtocol = sec.Key("GO_GET_CLONE_URL_PROTOCOL").String()
 	// MAX_CREATION_LIMIT is a shortcut that sets the default for the two per-type limits below.
 	// USER_/ORG_MAX_CREATION_LIMIT take precedence when explicitly set.
-	Repository.MaxCreationLimit = sec.Key("MAX_CREATION_LIMIT").MustInt(-1)
-	Repository.UserMaxCreationLimit = sec.Key("USER_MAX_CREATION_LIMIT").MustInt(Repository.MaxCreationLimit)
-	Repository.OrgMaxCreationLimit = sec.Key("ORG_MAX_CREATION_LIMIT").MustInt(Repository.MaxCreationLimit)
-	Repository.DefaultBranch = sec.Key("DEFAULT_BRANCH").MustString(Repository.DefaultBranch)
-	RepoRootPath = sec.Key("ROOT").MustString(filepath.Join(AppDataPath, "gitea-repositories"))
+	Repository.UserMaxCreationLimit = sec.Key("MAX_CREATION_LIMIT").MustInt(-1)
+	Repository.OrgMaxCreationLimit = Repository.UserMaxCreationLimit
+
+	opts := struct{ Root, ScriptType string }{filepath.Join(AppDataPath, "gitea-repositories"), "bash"}
+	mustMapSetting(rootCfg, "repository", &opts)
+	RepoRootPath, ScriptType = opts.Root, opts.ScriptType
 	if !filepath.IsAbs(RepoRootPath) {
 		RepoRootPath = filepath.Join(AppWorkPath, RepoRootPath)
 	} else {
@@ -319,21 +319,15 @@ func loadRepositoryFrom(rootCfg ConfigProvider) {
 	for _, charset := range Repository.DetectedCharsetsOrder {
 		defaultDetectedCharsetsOrder = append(defaultDetectedCharsetsOrder, strings.ToLower(strings.TrimSpace(charset)))
 	}
-	ScriptType = sec.Key("SCRIPT_TYPE").MustString("bash")
 
 	if _, err := exec.LookPath(ScriptType); err != nil {
 		log.Warn("SCRIPT_TYPE %q is not on the current PATH. Are you sure that this is the correct SCRIPT_TYPE?", ScriptType)
 	}
 
-	if err = sec.MapTo(&Repository); err != nil {
-		log.Fatal("Failed to map Repository settings: %v", err)
-	} else if err = rootCfg.Section("repository.editor").MapTo(&Repository.Editor); err != nil {
-		log.Fatal("Failed to map Repository.Editor settings: %v", err)
-	} else if err = rootCfg.Section("repository.upload").MapTo(&Repository.Upload); err != nil {
-		log.Fatal("Failed to map Repository.Upload settings: %v", err)
-	} else if err = rootCfg.Section("repository.pull-request").MapTo(&Repository.PullRequest); err != nil {
-		log.Fatal("Failed to map Repository.PullRequest settings: %v", err)
-	}
+	mustMapSetting(rootCfg, "repository", &Repository)
+	mustMapSetting(rootCfg, "repository.editor", &Repository.Editor)
+	mustMapSetting(rootCfg, "repository.upload", &Repository.Upload)
+	mustMapSetting(rootCfg, "repository.pull-request", &Repository.PullRequest)
 
 	if !slices.Contains([]string{"BLANK", "COMMIT_MESSAGES", "PR_BODY"}, Repository.PullRequest.DefaultSquashMergeMessage) { // uppercase unlike other config values, to match GitHub's squash_merge_commit_message which the API also uses
 		log.Fatal("Invalid repository.pull-request.DEFAULT_SQUASH_MERGE_MESSAGE: %s", Repository.PullRequest.DefaultSquashMergeMessage)

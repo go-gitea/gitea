@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,6 +47,7 @@ type ConfigSection interface {
 	NewKey(name, value string) (ConfigKey, error)
 	Key(key string) ConfigKey
 	DeleteKey(key string)
+	OwnKey(key string) ConfigKey
 	Keys() []ConfigKey
 	ChildSections() []ConfigSection
 }
@@ -74,13 +76,13 @@ type iniConfigProvider struct {
 	dryRun          bool     // saving succeeds but doesn't write the file
 	loadedFromEmpty bool     // whether the file has not existed previously
 	reported        sync.Map // names of the options which have been reported as invalid
+	options         sync.Map // [2]string{section, key} => default value (string or nil) of the options Gitea knows
 }
 
 // iniConfigSection doesn't need to exist in the file, it is created by the first write
 type iniConfigSection struct {
-	ini      *ini.File
-	reported *sync.Map
-	name     string
+	cfg  *iniConfigProvider
+	name string
 }
 
 type iniConfigKey struct {
@@ -90,7 +92,7 @@ type iniConfigKey struct {
 
 func (k *iniConfigKey) internal() {}
 
-func (k *iniConfigKey) find() *ini.Key { return k.sec.ini.Lookup(k.sec.name, k.name) }
+func (k *iniConfigKey) find() *ini.Key { return k.sec.cfg.ini.Lookup(k.sec.name, k.name) }
 
 func (k *iniConfigKey) Name() string { return k.name }
 
@@ -164,7 +166,7 @@ func mustParse[T any](k *iniConfigKey, parse func(string) (T, error), defaultVal
 		return val
 	}
 	val = util.OptionalArg(defaultVal)
-	k.reportInvalid(fmt.Sprintf("can't be used as %T", val), val)
+	k.reportInvalid(err.Error(), val)
 	if len(defaultVal) > 0 {
 		k.setReferenceDefault(fmt.Sprint(val))
 	}
@@ -178,7 +180,7 @@ func (k *iniConfigKey) reportInvalid(reason string, usedValue any) {
 		return
 	}
 	name := fmt.Sprintf("[%s].%s", key.Section().Name(), key.Name())
-	if _, reported := k.sec.reported.LoadOrStore(name, true); !reported {
+	if _, reported := k.sec.cfg.reported.LoadOrStore(name, true); !reported {
 		LogStartupProblem(1, log.ERROR, "Invalid config option `%s`: %q %s, using %q instead", name, key.String(), reason, fmt.Sprint(usedValue))
 	}
 }
@@ -188,7 +190,7 @@ func (k *iniConfigKey) setReferenceDefault(val string) {
 	if key := k.find(); key != nil {
 		section = key.Section().Name()
 	}
-	k.sec.ini.SetReferenceDefault(section, k.name, val)
+	k.sec.cfg.ini.SetReferenceDefault(section, k.name, val)
 }
 
 var (
@@ -197,7 +199,7 @@ var (
 	_ ConfigKey      = (*iniConfigKey)(nil)
 )
 
-// ConfigSectionKey only searches the keys in the given section, but it is O(n).
+// ConfigSectionKey only searches the keys in the given section.
 // ini package has a special behavior:  with "[sec] a=1" and an empty "[sec.sub]",
 // then in "[sec.sub]", Key()/HasKey() can always see "a=1" because it always tries parent sections.
 // It returns nil if the key doesn't exist.
@@ -205,12 +207,7 @@ func ConfigSectionKey(sec ConfigSection, key string) ConfigKey {
 	if sec == nil {
 		return nil
 	}
-	for _, k := range sec.Keys() {
-		if k.Name() == key {
-			return k
-		}
-	}
-	return nil
+	return sec.OwnKey(key)
 }
 
 func ConfigSectionKeyString(sec ConfigSection, key string, def ...string) string {
@@ -259,11 +256,12 @@ func (s *iniConfigSection) Name() string {
 }
 
 func (s *iniConfigSection) HasKey(key string) bool {
-	return s.ini.Lookup(s.name, key) != nil
+	s.cfg.registerOption(s.name, key, "", false)
+	return s.cfg.ini.Lookup(s.name, key) != nil
 }
 
 func (s *iniConfigSection) NewKey(name, value string) (ConfigKey, error) {
-	sec, err := s.ini.AddSection(s.name)
+	sec, err := s.cfg.ini.AddSection(s.name)
 	if err != nil {
 		return nil, err
 	}
@@ -274,11 +272,22 @@ func (s *iniConfigSection) NewKey(name, value string) (ConfigKey, error) {
 }
 
 func (s *iniConfigSection) Key(key string) ConfigKey {
+	s.cfg.registerOption(s.name, key, "", false)
 	return &iniConfigKey{sec: s, name: key}
 }
 
+// OwnKey returns nil if the key isn't in this section, parent sections are ignored
+func (s *iniConfigSection) OwnKey(key string) ConfigKey {
+	s.cfg.registerOption(s.name, key, "", false)
+	if sec := s.cfg.ini.Section(s.name); sec != nil && sec.Key(key) != nil {
+		return s.Key(key)
+	}
+	return nil
+}
+
+// Keys returns the keys of the section, any key is valid in a section which is read this way
 func (s *iniConfigSection) Keys() (keys []ConfigKey) {
-	if sec := s.ini.Section(s.name); sec != nil {
+	if sec := s.cfg.ini.Section(s.name); sec != nil {
 		for _, k := range sec.Keys() {
 			keys = append(keys, s.Key(k.Name()))
 		}
@@ -287,15 +296,15 @@ func (s *iniConfigSection) Keys() (keys []ConfigKey) {
 }
 
 func (s *iniConfigSection) DeleteKey(key string) {
-	if sec := s.ini.Section(s.name); sec != nil {
+	if sec := s.cfg.ini.Section(s.name); sec != nil {
 		sec.DeleteKey(key)
 	}
 }
 
 func (s *iniConfigSection) ChildSections() (sections []ConfigSection) {
-	for _, sec := range s.ini.Sections() {
+	for _, sec := range s.cfg.ini.Sections() {
 		if strings.HasPrefix(sec.Name(), s.name+".") {
-			sections = append(sections, &iniConfigSection{ini: s.ini, reported: s.reported, name: sec.Name()})
+			sections = append(sections, &iniConfigSection{cfg: s.cfg, name: sec.Name()})
 		}
 	}
 	return sections
@@ -346,7 +355,7 @@ func NewConfigProviderFromFile(file string) (ConfigProvider, error) {
 }
 
 func (p *iniConfigProvider) Section(section string) ConfigSection {
-	return &iniConfigSection{ini: p.ini, reported: &p.reported, name: util.IfZero(section, ini.DefaultSection)}
+	return &iniConfigSection{cfg: p, name: util.IfZero(section, ini.DefaultSection)}
 }
 
 func (p *iniConfigProvider) Sections() (sections []ConfigSection) {
@@ -460,6 +469,35 @@ func (p *iniConfigProvider) checkCutOffValues() {
 			if key.IsCutOff() {
 				LogStartupProblem(1, log.WARN, "The value of config option `[%s].%s` ends before the \"#\" or \";\" in line %d, put it in backticks if it is not a comment", sec.Name(), key.Name(), key.Line())
 			}
+		}
+	}
+}
+
+// registerOption remembers which options Gitea knows, to report the unknown ones in app.ini
+func (p *iniConfigProvider) registerOption(section, key, defaultVal string, hasDefault bool) {
+	name := [2]string{section, key}
+	if hasDefault {
+		p.options.LoadOrStore(name, defaultVal)
+		if old, _ := p.options.Load(name); old == nil {
+			p.options.Store(name, defaultVal)
+		}
+		return
+	}
+	p.options.LoadOrStore(name, nil)
+}
+
+// declareOptions is for options which are only read under some condition, otherwise they would be reported as unknown
+func declareOptions(rootCfg ConfigProvider, section string, keys ...string) {
+	for _, key := range keys {
+		rootCfg.Section(section).HasKey(key)
+	}
+}
+
+// declareOptionsOf declares the options of a struct which could be passed to mustMapSetting
+func declareOptionsOf(rootCfg ConfigProvider, section string, setting any) {
+	if sec, ok := rootCfg.Section(section).(*iniConfigSection); ok {
+		if err := sec.mapToStruct(reflect.ValueOf(setting).Elem(), false); err != nil {
+			log.Fatal("Failed to declare %s settings: %v", section, err)
 		}
 	}
 }

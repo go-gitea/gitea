@@ -7,13 +7,13 @@ package setting
 
 var (
 	Avatar = struct {
-		Storage *Storage
+		Storage *Storage `ini:"-"`
 
-		MaxWidth           int
-		MaxHeight          int
-		MaxFileSize        int64
-		MaxOriginSize      int64
-		RenderedSizeFactor int
+		MaxWidth           int   `ini:"AVATAR_MAX_WIDTH"`
+		MaxHeight          int   `ini:"AVATAR_MAX_HEIGHT"`
+		MaxFileSize        int64 `ini:"AVATAR_MAX_FILE_SIZE"`
+		MaxOriginSize      int64 `ini:"AVATAR_MAX_ORIGIN_SIZE"`
+		RenderedSizeFactor int   `ini:"AVATAR_RENDERED_SIZE_FACTOR"`
 	}{
 		MaxWidth:           4096,
 		MaxHeight:          4096,
@@ -25,40 +25,44 @@ var (
 	GravatarSource string
 
 	RepoAvatar = struct {
-		Storage *Storage
+		Storage *Storage `ini:"-"`
 
-		Fallback      string
-		FallbackImage string
-	}{}
+		Fallback      string `ini:"REPOSITORY_AVATAR_FALLBACK"`
+		FallbackImage string `ini:"REPOSITORY_AVATAR_FALLBACK_IMAGE"`
+	}{
+		Fallback: "none",
+	}
 )
 
+var defaultAvatar = Avatar
+
 func loadAvatarsFrom(rootCfg ConfigProvider) error {
-	sec := rootCfg.Section("picture")
+	Avatar = defaultAvatar
+	mustMapSetting(rootCfg, "picture", &Avatar)
+	opts := struct {
+		AvatarStorageType string
+		AvatarUploadPath  string
+		GravatarSource    string
+	}{GravatarSource: "gravatar"}
+	mustMapSetting(rootCfg, "picture", &opts)
 
 	avatarSec := rootCfg.Section("avatar")
-	storageType := sec.Key("AVATAR_STORAGE_TYPE").MustString("")
 	// Specifically default PATH to AVATAR_UPLOAD_PATH
-	setKeyDefault(avatarSec, "PATH", sec.Key("AVATAR_UPLOAD_PATH").String())
+	setKeyDefault(avatarSec, "PATH", opts.AvatarUploadPath)
 
 	var err error
-	Avatar.Storage, err = getStorage(rootCfg, "avatars", storageType, avatarSec)
+	Avatar.Storage, err = getStorage(rootCfg, "avatars", opts.AvatarStorageType, avatarSec)
 	if err != nil {
 		return err
 	}
 
-	Avatar.MaxWidth = sec.Key("AVATAR_MAX_WIDTH").MustInt(4096)
-	Avatar.MaxHeight = sec.Key("AVATAR_MAX_HEIGHT").MustInt(4096)
-	Avatar.MaxFileSize = sec.Key("AVATAR_MAX_FILE_SIZE").MustInt64(1048576)
-	Avatar.MaxOriginSize = sec.Key("AVATAR_MAX_ORIGIN_SIZE").MustInt64(262144)
-	Avatar.RenderedSizeFactor = sec.Key("AVATAR_RENDERED_SIZE_FACTOR").MustInt(2)
-
-	switch source := sec.Key("GRAVATAR_SOURCE").MustString("gravatar"); source {
+	switch opts.GravatarSource {
 	case "gravatar":
 		GravatarSource = "https://secure.gravatar.com/avatar/"
 	case "libravatar":
 		GravatarSource = "https://seccdn.libravatar.org/avatar/"
 	default:
-		GravatarSource = source
+		GravatarSource = opts.GravatarSource
 	}
 
 	deprecatedSettingDB(rootCfg, "picture", "DISABLE_GRAVATAR")
@@ -67,22 +71,27 @@ func loadAvatarsFrom(rootCfg ConfigProvider) error {
 	return nil
 }
 
+var defaultRepoAvatar = RepoAvatar
+
 func loadRepoAvatarFrom(rootCfg ConfigProvider) error {
-	sec := rootCfg.Section("picture")
+	RepoAvatar = defaultRepoAvatar
+	RepoAvatar.FallbackImage = AppSubURL + "/assets/img/repo_default.png"
+	mustMapSetting(rootCfg, "picture", &RepoAvatar)
+	var opts struct {
+		StorageType string `ini:"REPOSITORY_AVATAR_STORAGE_TYPE"`
+		UploadPath  string `ini:"REPOSITORY_AVATAR_UPLOAD_PATH"`
+	}
+	mustMapSetting(rootCfg, "picture", &opts)
 
 	repoAvatarSec := rootCfg.Section("repo-avatar")
-	storageType := sec.Key("REPOSITORY_AVATAR_STORAGE_TYPE").MustString("")
-	// Specifically default PATH to AVATAR_UPLOAD_PATH
-	setKeyDefault(repoAvatarSec, "PATH", sec.Key("REPOSITORY_AVATAR_UPLOAD_PATH").String())
+	// Specifically default PATH to REPOSITORY_AVATAR_UPLOAD_PATH
+	setKeyDefault(repoAvatarSec, "PATH", opts.UploadPath)
 
 	var err error
-	RepoAvatar.Storage, err = getStorage(rootCfg, "repo-avatars", storageType, repoAvatarSec)
+	RepoAvatar.Storage, err = getStorage(rootCfg, "repo-avatars", opts.StorageType, repoAvatarSec)
 	if err != nil {
 		return err
 	}
-
-	RepoAvatar.Fallback = sec.Key("REPOSITORY_AVATAR_FALLBACK").MustString("none")
-	RepoAvatar.FallbackImage = sec.Key("REPOSITORY_AVATAR_FALLBACK_IMAGE").MustString(AppSubURL + "/assets/img/repo_default.png")
 
 	return nil
 }

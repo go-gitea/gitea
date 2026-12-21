@@ -14,31 +14,32 @@ import (
 
 // Indexer settings
 var Indexer = struct {
-	IssueType        string
-	IssuePath        string
-	IssueConnStr     string
-	IssueConnAuth    string
-	IssueIndexerName string
-	StartupTimeout   time.Duration
+	IssueType        string        `ini:"ISSUE_INDEXER_TYPE"`
+	IssuePath        string        `ini:"ISSUE_INDEXER_PATH"`
+	IssueConnStr     string        `ini:"ISSUE_INDEXER_CONN_STR"`
+	IssueConnAuth    string        `ini:"-"`
+	IssueIndexerName string        `ini:"ISSUE_INDEXER_NAME"`
+	StartupTimeout   time.Duration `zero:"allowed"`
 
 	RepoIndexerEnabled   bool
 	RepoIndexerRepoTypes []string
-	RepoType             string
-	RepoPath             string
-	RepoConnStr          string
-	RepoIndexerName      string
-	MaxIndexerFileSize   int64
-	IncludePatterns      []*GlobMatcher
-	ExcludePatterns      []*GlobMatcher
-	ExcludeVendored      bool
+	RepoType             string         `ini:"REPO_INDEXER_TYPE"`
+	RepoPath             string         `ini:"REPO_INDEXER_PATH"`
+	RepoConnStr          string         `ini:"REPO_INDEXER_CONN_STR"`
+	RepoIndexerName      string         `ini:"REPO_INDEXER_NAME"`
+	MaxIndexerFileSize   int64          `ini:"MAX_FILE_SIZE"`
+	IncludePatterns      []*GlobMatcher `ini:"-"`
+	ExcludePatterns      []*GlobMatcher `ini:"-"`
+	ExcludeVendored      bool           `ini:"REPO_INDEXER_EXCLUDE_VENDORED"`
 
-	TypeBleveMaxFuzzniess int
+	TypeBleveMaxFuzzniess int `ini:"TYPE_BLEVE_MAX_FUZZINESS"`
 }{
 	IssueType:        "bleve",
 	IssuePath:        "indexers/issues.bleve",
 	IssueConnStr:     "",
 	IssueConnAuth:    "",
 	IssueIndexerName: "gitea_issues",
+	StartupTimeout:   30 * time.Second,
 
 	RepoIndexerEnabled:   false,
 	RepoIndexerRepoTypes: []string{"sources", "forks", "mirrors", "templates"},
@@ -50,47 +51,44 @@ var Indexer = struct {
 	ExcludeVendored:      true,
 }
 
+var defaultIndexer = Indexer
+
 func loadIndexerFrom(rootCfg ConfigProvider) {
-	sec := rootCfg.Section("indexer")
-	Indexer.IssueType = sec.Key("ISSUE_INDEXER_TYPE").MustString("bleve")
-	if Indexer.IssueType == "bleve" {
-		Indexer.IssuePath = filepath.ToSlash(sec.Key("ISSUE_INDEXER_PATH").MustString(filepath.ToSlash(filepath.Join(AppDataPath, "indexers/issues.bleve"))))
+	Indexer = defaultIndexer
+	Indexer.IssuePath = filepath.ToSlash(filepath.Join(AppDataPath, "indexers/issues.bleve"))
+	Indexer.RepoPath = filepath.ToSlash(filepath.Join(AppDataPath, "indexers/repos.bleve"))
+	mustMapSetting(rootCfg, "indexer", &Indexer)
+	switch Indexer.IssueType {
+	case "bleve":
+		Indexer.IssueConnStr = ""
 		if !filepath.IsAbs(Indexer.IssuePath) {
-			Indexer.IssuePath = filepath.ToSlash(filepath.Join(AppWorkPath, Indexer.IssuePath))
+			Indexer.IssuePath = filepath.Join(AppWorkPath, Indexer.IssuePath)
 		}
+		Indexer.IssuePath = filepath.ToSlash(Indexer.IssuePath)
 		checkOverlappedPath("[indexer].ISSUE_INDEXER_PATH", Indexer.IssuePath)
-	} else {
-		Indexer.IssueConnStr = sec.Key("ISSUE_INDEXER_CONN_STR").MustString(Indexer.IssueConnStr)
-		if Indexer.IssueType == "meilisearch" {
-			u, err := url.Parse(Indexer.IssueConnStr)
-			if err != nil {
-				log.Warn("Failed to parse ISSUE_INDEXER_CONN_STR: %v", err)
-				u = &url.URL{}
-			}
-			Indexer.IssueConnAuth, _ = u.User.Password()
-			u.User = nil
-			Indexer.IssueConnStr = u.String()
+	case "meilisearch":
+		u, err := url.Parse(Indexer.IssueConnStr)
+		if err != nil {
+			log.Warn("Failed to parse ISSUE_INDEXER_CONN_STR: %v", err)
+			u = &url.URL{}
 		}
+		Indexer.IssueConnAuth, _ = u.User.Password()
+		u.User = nil
+		Indexer.IssueConnStr = u.String()
 	}
 
-	Indexer.IssueIndexerName = sec.Key("ISSUE_INDEXER_NAME").MustString(Indexer.IssueIndexerName)
-
-	Indexer.RepoIndexerEnabled = sec.Key("REPO_INDEXER_ENABLED").MustBool(false)
-	Indexer.RepoIndexerRepoTypes = strings.Split(sec.Key("REPO_INDEXER_REPO_TYPES").MustString("sources,forks,mirrors,templates"), ",")
-	Indexer.RepoType = sec.Key("REPO_INDEXER_TYPE").MustString("bleve")
-	Indexer.RepoPath = filepath.ToSlash(sec.Key("REPO_INDEXER_PATH").MustString(filepath.ToSlash(filepath.Join(AppDataPath, "indexers/repos.bleve"))))
 	if !filepath.IsAbs(Indexer.RepoPath) {
-		Indexer.RepoPath = filepath.ToSlash(filepath.Join(AppWorkPath, Indexer.RepoPath))
+		Indexer.RepoPath = filepath.Join(AppWorkPath, Indexer.RepoPath)
 	}
-	Indexer.RepoConnStr = sec.Key("REPO_INDEXER_CONN_STR").MustString("")
-	Indexer.RepoIndexerName = sec.Key("REPO_INDEXER_NAME").MustString("gitea_codes")
+	Indexer.RepoPath = filepath.ToSlash(Indexer.RepoPath)
 
-	Indexer.IncludePatterns = IndexerGlobFromString(sec.Key("REPO_INDEXER_INCLUDE").MustString(""))
-	Indexer.ExcludePatterns = IndexerGlobFromString(sec.Key("REPO_INDEXER_EXCLUDE").MustString(""))
-	Indexer.ExcludeVendored = sec.Key("REPO_INDEXER_EXCLUDE_VENDORED").MustBool(true)
-	Indexer.MaxIndexerFileSize = sec.Key("MAX_FILE_SIZE").MustInt64(1024 * 1024)
-	Indexer.StartupTimeout = sec.Key("STARTUP_TIMEOUT").MustDuration(30 * time.Second)
-	Indexer.TypeBleveMaxFuzzniess = sec.Key("TYPE_BLEVE_MAX_FUZZINESS").MustInt(0)
+	var patterns struct {
+		Include string `ini:"REPO_INDEXER_INCLUDE"`
+		Exclude string `ini:"REPO_INDEXER_EXCLUDE"`
+	}
+	mustMapSetting(rootCfg, "indexer", &patterns)
+	Indexer.IncludePatterns = IndexerGlobFromString(patterns.Include)
+	Indexer.ExcludePatterns = IndexerGlobFromString(patterns.Exclude)
 }
 
 // IndexerGlobFromString parses a comma separated list of patterns and returns a glob.Glob slice suited for repo indexing

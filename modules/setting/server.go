@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/util"
 )
 
@@ -117,10 +118,86 @@ var (
 	StaticURLPrefix            string // no trailing slash, defaults to AppSubURL, the URL can be relative or absolute
 )
 
-func loadServerDomainAndURL(sec ConfigSection, protocol string) {
-	defaultAppURL := protocol + "://localhost:" + HTTPPort
-	AppURL = sec.Key("ROOT_URL").MustString(defaultAppURL)
-	PublicURLDetection = sec.Key("PUBLIC_URL_DETECTION").MustString(PublicURLAuto)
+type serverOptions struct {
+	Protocol           string
+	HTTPAddr           string `ini:"HTTP_ADDR"`
+	HTTPPort           string `ini:"HTTP_PORT"`
+	RootURL            string `ini:"ROOT_URL"`
+	PublicURLDetection string `ini:"PUBLIC_URL_DETECTION"`
+	UseSubURLPath      bool   `ini:"USE_SUB_URL_PATH"`
+	StaticURLPrefix    string `ini:"STATIC_URL_PREFIX"`
+	LocalRootURL       string `ini:"LOCAL_ROOT_URL"`
+
+	UseProxyProtocol           bool
+	ProxyProtocolTLSBridging   bool          `ini:"PROXY_PROTOCOL_TLS_BRIDGING"`
+	ProxyProtocolHeaderTimeout time.Duration `zero:"allowed"`
+	ProxyProtocolAcceptUnknown bool
+	LocalUseProxyProtocol      optional.Option[bool]
+	RedirectOtherPort          bool
+	RedirectorUseProxyProtocol optional.Option[bool]
+	PortToRedirect             string
+	UnixSocketPermission       string
+
+	CertFile            string
+	KeyFile             string
+	SSLMinVersion       string   `ini:"SSL_MIN_VERSION"`
+	SSLMaxVersion       string   `ini:"SSL_MAX_VERSION"`
+	SSLCurvePreferences []string `ini:"SSL_CURVE_PREFERENCES"`
+	SSLCipherSuites     []string `ini:"SSL_CIPHER_SUITES"`
+
+	EnableAcme    bool
+	AcmeURL       string `ini:"ACME_URL"`
+	AcmeProfile   string
+	AcmeEABKID    string `ini:"ACME_EAB_KID"`
+	AcmeCARoot    string `ini:"ACME_CA_ROOT"`
+	AcmeAcceptTOS bool   `ini:"ACME_ACCEPTTOS"`
+	AcmeDirectory string
+	AcmeEmail     string
+
+	AllowGracefulRestarts bool
+	GracefulHammerTime    time.Duration `zero:"allowed"`
+	StartupTimeout        time.Duration `zero:"allowed"`
+	PerWriteTimeout       time.Duration `zero:"allowed"`
+	PerWritePerKbTimeout  time.Duration `zero:"allowed"`
+
+	StaticRootPath  string
+	StaticCacheTime time.Duration `zero:"allowed"`
+	AppDataPath     string
+	AppTempPath     string
+	EnableGzip      bool
+	EnablePprof     bool
+	PprofDataPath   string
+	LandingPage     string
+}
+
+func loadServerOptions(rootCfg ConfigProvider) serverOptions {
+	opts := serverOptions{
+		Protocol:                   "http",
+		HTTPAddr:                   "0.0.0.0",
+		HTTPPort:                   "3000",
+		PublicURLDetection:         PublicURLAuto,
+		ProxyProtocolHeaderTimeout: 5 * time.Second,
+		PortToRedirect:             "80",
+		UnixSocketPermission:       "666",
+		AcmeDirectory:              "https",
+		AllowGracefulRestarts:      true,
+		GracefulHammerTime:         60 * time.Second,
+		PerWriteTimeout:            30 * time.Second,
+		PerWritePerKbTimeout:       10 * time.Second,
+		StaticRootPath:             util.IfZero(StaticRootPath, AppWorkPath),
+		StaticCacheTime:            6 * time.Hour,
+		AppDataPath:                filepath.Join(AppWorkPath, "data"),
+		PprofDataPath:              filepath.Join(AppWorkPath, "data/tmp/pprof"),
+		LandingPage:                "home",
+	}
+	mustMapSetting(rootCfg, "server", &opts)
+	declareOptions(rootCfg, "server", "DOMAIN", "ACME_EAB_HMAC", "ACME_EAB_HMAC_URI") // DOMAIN is only used by references in other options
+	return opts
+}
+
+func loadServerDomainAndURL(opts *serverOptions, protocol string) {
+	AppURL = util.IfZero(opts.RootURL, protocol+"://localhost:"+HTTPPort)
+	PublicURLDetection = opts.PublicURLDetection
 	if PublicURLDetection != PublicURLAuto && PublicURLDetection != PublicURLLegacy && PublicURLDetection != PublicURLNever {
 		log.Fatal("Invalid PUBLIC_URL_DETECTION value: %s", PublicURLDetection)
 	}
@@ -141,8 +218,8 @@ func loadServerDomainAndURL(sec ConfigSection, protocol string) {
 	// AppSubURL should start with '/' and end without '/', such as '/{subpath}'.
 	// This value is empty if site does not have sub-url.
 	AppSubURL = strings.TrimSuffix(appURL.Path, "/")
-	UseSubURLPath = sec.Key("USE_SUB_URL_PATH").MustBool(false)
-	StaticURLPrefix = strings.TrimSuffix(sec.Key("STATIC_URL_PREFIX").MustString(AppSubURL), "/")
+	UseSubURLPath = opts.UseSubURLPath
+	StaticURLPrefix = strings.TrimSuffix(util.IfZero(opts.StaticURLPrefix, AppSubURL), "/")
 	AppDomain = appURL.Hostname()
 }
 
@@ -150,40 +227,38 @@ func loadServerFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("server")
 	AppName = rootCfg.Section("").Key("APP_NAME").MustString("Gitea: Git with a cup of tea")
 
-	HTTPAddr = sec.Key("HTTP_ADDR").MustString("0.0.0.0")
-	HTTPPort = sec.Key("HTTP_PORT").MustString("3000")
-
-	EnableAcme = sec.Key("ENABLE_ACME").MustBool(false)
-
-	protocolCfg := sec.Key("PROTOCOL").MustString("http")
-	if protocolCfg != "https" && EnableAcme {
+	opts := loadServerOptions(rootCfg)
+	HTTPAddr = opts.HTTPAddr
+	HTTPPort = opts.HTTPPort
+	EnableAcme = opts.EnableAcme
+	if opts.Protocol != "https" && EnableAcme {
 		log.Fatal("ACME could only be used with HTTPS protocol")
 	}
 
-	switch protocolCfg {
+	switch opts.Protocol {
 	case "http":
 		Protocol = HTTP
 	case "https":
 		Protocol = HTTPS
 		if EnableAcme {
-			AcmeURL = sec.Key("ACME_URL").MustString("")
-			AcmeProfile = sec.Key("ACME_PROFILE").MustString("")
-			AcmeEABKID = sec.Key("ACME_EAB_KID").String()
+			AcmeURL = opts.AcmeURL
+			AcmeProfile = opts.AcmeProfile
+			AcmeEABKID = opts.AcmeEABKID
 			AcmeEABHMAC = strings.TrimRight(loadSecret(sec, "ACME_EAB_HMAC_URI", "ACME_EAB_HMAC"), "=")
 			if (AcmeEABKID == "") != (AcmeEABHMAC == "") {
 				log.Fatal("ACME_EAB_KID and ACME_EAB_HMAC (or ACME_EAB_HMAC_URI) must be set together")
 			}
-			AcmeCARoot = sec.Key("ACME_CA_ROOT").MustString("")
+			AcmeCARoot = opts.AcmeCARoot
 
-			AcmeTOS = sec.Key("ACME_ACCEPTTOS").MustBool(false)
+			AcmeTOS = opts.AcmeAcceptTOS
 			if !AcmeTOS {
 				log.Fatal("ACME TOS is not accepted (ACME_ACCEPTTOS).")
 			}
-			AcmeLiveDirectory = sec.Key("ACME_DIRECTORY").MustString("https")
-			AcmeEmail = sec.Key("ACME_EMAIL").MustString("")
+			AcmeLiveDirectory = opts.AcmeDirectory
+			AcmeEmail = opts.AcmeEmail
 		} else {
-			CertFile = sec.Key("CERT_FILE").String()
-			KeyFile = sec.Key("KEY_FILE").String()
+			CertFile = opts.CertFile
+			KeyFile = opts.KeyFile
 			if len(CertFile) > 0 && !filepath.IsAbs(CertFile) {
 				CertFile = filepath.Join(CustomPath, CertFile)
 			}
@@ -191,14 +266,14 @@ func loadServerFrom(rootCfg ConfigProvider) {
 				KeyFile = filepath.Join(CustomPath, KeyFile)
 			}
 		}
-		SSLMinimumVersion = sec.Key("SSL_MIN_VERSION").MustString("")
-		SSLMaximumVersion = sec.Key("SSL_MAX_VERSION").MustString("")
-		SSLCurvePreferences = sec.Key("SSL_CURVE_PREFERENCES").Strings(",")
-		SSLCipherSuites = sec.Key("SSL_CIPHER_SUITES").Strings(",")
+		SSLMinimumVersion = opts.SSLMinVersion
+		SSLMaximumVersion = opts.SSLMaxVersion
+		SSLCurvePreferences = opts.SSLCurvePreferences
+		SSLCipherSuites = opts.SSLCipherSuites
 	case "fcgi":
 		Protocol = FCGI
 	case "fcgi+unix", "unix", "http+unix":
-		switch protocolCfg {
+		switch opts.Protocol {
 		case "fcgi+unix":
 			Protocol = FCGIUnix
 		case "unix":
@@ -207,30 +282,29 @@ func loadServerFrom(rootCfg ConfigProvider) {
 		default: // "http+unix"
 			Protocol = HTTPUnix
 		}
-		UnixSocketPermissionRaw := sec.Key("UNIX_SOCKET_PERMISSION").MustString("666")
-		UnixSocketPermissionParsed, err := strconv.ParseUint(UnixSocketPermissionRaw, 8, 32)
-		if err != nil || UnixSocketPermissionParsed > 0o777 {
-			log.Fatal("Failed to parse unixSocketPermission: %s", UnixSocketPermissionRaw)
+		permission, err := strconv.ParseUint(opts.UnixSocketPermission, 8, 32)
+		if err != nil || permission > 0o777 {
+			log.Fatal("Failed to parse unixSocketPermission: %s", opts.UnixSocketPermission)
 		}
 
-		UnixSocketPermission = uint32(UnixSocketPermissionParsed)
+		UnixSocketPermission = uint32(permission)
 		if !filepath.IsAbs(HTTPAddr) {
 			HTTPAddr = filepath.Join(AppWorkPath, HTTPAddr)
 		}
 	default:
-		log.Fatal("Invalid PROTOCOL %q", protocolCfg)
+		log.Fatal("Invalid PROTOCOL %q", opts.Protocol)
 	}
-	UseProxyProtocol = sec.Key("USE_PROXY_PROTOCOL").MustBool(false)
-	ProxyProtocolTLSBridging = sec.Key("PROXY_PROTOCOL_TLS_BRIDGING").MustBool(false)
-	ProxyProtocolHeaderTimeout = sec.Key("PROXY_PROTOCOL_HEADER_TIMEOUT").MustDuration(5 * time.Second)
-	ProxyProtocolAcceptUnknown = sec.Key("PROXY_PROTOCOL_ACCEPT_UNKNOWN").MustBool(false)
-	GracefulRestartable = sec.Key("ALLOW_GRACEFUL_RESTARTS").MustBool(true)
-	GracefulHammerTime = sec.Key("GRACEFUL_HAMMER_TIME").MustDuration(60 * time.Second)
-	StartupTimeout = sec.Key("STARTUP_TIMEOUT").MustDuration(0 * time.Second)
-	PerWriteTimeout = sec.Key("PER_WRITE_TIMEOUT").MustDuration(PerWriteTimeout)
-	PerWritePerKbTimeout = sec.Key("PER_WRITE_PER_KB_TIMEOUT").MustDuration(PerWritePerKbTimeout)
+	UseProxyProtocol = opts.UseProxyProtocol
+	ProxyProtocolTLSBridging = opts.ProxyProtocolTLSBridging
+	ProxyProtocolHeaderTimeout = opts.ProxyProtocolHeaderTimeout
+	ProxyProtocolAcceptUnknown = opts.ProxyProtocolAcceptUnknown
+	GracefulRestartable = opts.AllowGracefulRestarts
+	GracefulHammerTime = opts.GracefulHammerTime
+	StartupTimeout = opts.StartupTimeout
+	PerWriteTimeout = opts.PerWriteTimeout
+	PerWritePerKbTimeout = opts.PerWritePerKbTimeout
 
-	loadServerDomainAndURL(sec, string(Protocol))
+	loadServerDomainAndURL(&opts, string(Protocol))
 
 	var defaultLocalURL string
 	switch Protocol {
@@ -250,16 +324,15 @@ func loadServerFrom(rootCfg ConfigProvider) {
 	default:
 		log.Fatal("Invalid PROTOCOL %q", Protocol)
 	}
-	LocalURL = sec.Key("LOCAL_ROOT_URL").MustString(defaultLocalURL)
+	LocalURL = util.IfZero(opts.LocalRootURL, defaultLocalURL)
 	LocalURL = strings.TrimRight(LocalURL, "/") + "/"
-	LocalUseProxyProtocol = sec.Key("LOCAL_USE_PROXY_PROTOCOL").MustBool(UseProxyProtocol)
-	RedirectOtherPort = sec.Key("REDIRECT_OTHER_PORT").MustBool(false)
-	PortToRedirect = sec.Key("PORT_TO_REDIRECT").MustString("80")
-	RedirectorUseProxyProtocol = sec.Key("REDIRECTOR_USE_PROXY_PROTOCOL").MustBool(UseProxyProtocol)
-	StaticRootPath = util.IfZero(StaticRootPath, AppWorkPath)
-	StaticRootPath = sec.Key("STATIC_ROOT_PATH").MustString(StaticRootPath)
-	StaticCacheTime = sec.Key("STATIC_CACHE_TIME").MustDuration(6 * time.Hour)
-	AppDataPath = sec.Key("APP_DATA_PATH").MustString(filepath.Join(AppWorkPath, "data"))
+	LocalUseProxyProtocol = opts.LocalUseProxyProtocol.ValueOrDefault(UseProxyProtocol)
+	RedirectOtherPort = opts.RedirectOtherPort
+	PortToRedirect = opts.PortToRedirect
+	RedirectorUseProxyProtocol = opts.RedirectorUseProxyProtocol.ValueOrDefault(UseProxyProtocol)
+	StaticRootPath = opts.StaticRootPath
+	StaticCacheTime = opts.StaticCacheTime
+	AppDataPath = opts.AppDataPath
 	if !filepath.IsAbs(AppDataPath) {
 		AppDataPath = filepath.ToSlash(filepath.Join(AppWorkPath, AppDataPath))
 	}
@@ -270,7 +343,7 @@ func loadServerFrom(rootCfg ConfigProvider) {
 		}
 	}
 
-	appTempPathInternal = sec.Key("APP_TEMP_PATH").String()
+	appTempPathInternal = opts.AppTempPath
 	if appTempPathInternal != "" {
 		if !filepath.IsAbs(appTempPathInternal) {
 			appTempPathInternal = filepath.Join(AppDataPath, appTempPathInternal)
@@ -285,25 +358,24 @@ func loadServerFrom(rootCfg ConfigProvider) {
 	// So ideally we should set the TMPDIR environment variable to make them use our managed temp directory.
 	// But there is no clear place to set it currently, for example: when running "install" page, the AppDataPath is not ready yet, then AppDataTempDir won't work
 
-	EnableGzip = sec.Key("ENABLE_GZIP").MustBool()
-	EnablePprof = sec.Key("ENABLE_PPROF").MustBool(false)
-	PprofDataPath = sec.Key("PPROF_DATA_PATH").MustString(filepath.Join(AppWorkPath, "data/tmp/pprof"))
+	EnableGzip = opts.EnableGzip
+	EnablePprof = opts.EnablePprof
+	PprofDataPath = opts.PprofDataPath
 	if !filepath.IsAbs(PprofDataPath) {
 		PprofDataPath = filepath.Join(AppWorkPath, PprofDataPath)
 	}
 	checkOverlappedPath("[server].PPROF_DATA_PATH", PprofDataPath)
 
-	landingPage := sec.Key("LANDING_PAGE").MustString("home")
-	switch landingPage {
+	switch opts.LandingPage {
 	case "explore":
 		LandingPageURL = LandingPageExplore
 	case "organizations":
 		LandingPageURL = LandingPageOrganizations
 	case "login":
 		LandingPageURL = LandingPageLogin
-	case "", "home":
+	case "home":
 		LandingPageURL = LandingPageHome
 	default:
-		LandingPageURL = LandingPage(landingPage)
+		LandingPageURL = LandingPage(opts.LandingPage)
 	}
 }
