@@ -5,6 +5,7 @@ package context
 
 import (
 	"mime/multipart"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -31,6 +32,13 @@ func (b *Base) FormStrings(key string) []string {
 }
 
 func (b *Base) FormValues() url.Values {
+	if b.Req.PostForm == nil && strings.HasPrefix(b.Req.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		// Go parses a urlencoded body only for POST, PUT and PATCH, but other requests can have one, e.g. DELETE from "gem yank"
+		method := b.Req.Method
+		b.Req.Method = http.MethodPost
+		_ = b.Req.ParseForm()
+		b.Req.Method = method
+	}
 	_ = b.Req.ParseMultipartForm(binding.ParseMultipartFormMaxMemory) // the same logic as http.Request.FormValue
 	return b.Req.Form
 }

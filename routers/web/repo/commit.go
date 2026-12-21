@@ -293,7 +293,7 @@ func Diff(ctx *context.Context) {
 
 	if ctx.Data["PageIsWiki"] != nil {
 		var err error
-		gitRepo, err = git.RepositoryFromRequestContextOrOpen(ctx, ctx.Repo.Repository.WikiStorageRepo())
+		gitRepo, err = git.RepositoryFromRequestContext(ctx, ctx.Repo.Repository.WikiStorageRepo())
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return

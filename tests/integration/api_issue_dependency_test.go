@@ -151,7 +151,7 @@ func TestAPICreateIssueDependencyCrossRepoPermission(t *testing.T) {
 	})
 }
 
-func TestIssueTimelineDependencyCrossRepoPermission(t *testing.T) {
+func TestIssueDependencyCrossRepoVisibility(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	targetIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: 1, Index: 1})
@@ -161,16 +161,25 @@ func TestIssueTimelineDependencyCrossRepoPermission(t *testing.T) {
 	enableRepoDependencies(t, targetIssue.RepoID)
 	enableRepoDependencies(t, dependencyRepo.ID)
 	user1 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
-	assert.NoError(t, issues_model.CreateIssueDependency(t.Context(), user1, targetIssue, dependencyIssue))
+	assert.NoError(t, issues_model.CreateIssueDependency(t.Context(), user1, dependencyIssue, targetIssue))
 
 	session := loginUser(t, "user40")
 	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadIssue)
 	assertDependencyVisible := func(visible bool) {
 		t.Helper()
 		req := NewRequest(t, "GET", "/api/v1/repos/user2/repo1/issues/1/timeline").AddTokenAuth(token)
-		comments := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []*api.TimelineComment{})
+		resp := MakeRequest(t, req, http.StatusOK)
+		comments := DecodeJSON(t, resp, []*api.TimelineComment{})
 		assert.Equal(t, visible, slices.ContainsFunc(comments, func(c *api.TimelineComment) bool { return c.Type == "add_dependency" }))
-		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues/1"), http.StatusOK)
+		assert.Equal(t, strconv.Itoa(len(comments)), resp.Header().Get("X-Total-Count"))
+
+		req = NewRequest(t, "GET", "/api/v1/repos/user2/repo1/issues/1/blocks").AddTokenAuth(token)
+		resp = MakeRequest(t, req, http.StatusOK)
+		blocked := DecodeJSON(t, resp, []*api.Issue{})
+		assert.Equal(t, visible, len(blocked) == 1)
+		assert.Equal(t, strconv.Itoa(len(blocked)), resp.Header().Get("X-Total-Count"))
+
+		resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues/1"), http.StatusOK)
 		assert.Equal(t, visible, NewHTMLParser(t, resp.Body).Find(`.timeline-item a[href$="/org3/repo3/issues/1"]`).Length() > 0)
 	}
 
