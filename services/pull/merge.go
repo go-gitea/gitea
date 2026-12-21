@@ -6,6 +6,7 @@ package pull
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -31,6 +32,7 @@ import (
 	"gitea.dev/modules/gtprof"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/private"
 	"gitea.dev/modules/references"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
@@ -198,7 +200,21 @@ func (err ErrInvalidMergeStyle) Error() string {
 }
 
 func (err ErrInvalidMergeStyle) Unwrap() error {
-	return util.ErrInvalidArgument
+	return util.ErrorWrapTranslatable(util.ErrInvalidArgument, "repo.pulls.invalid_merge_option")
+}
+
+// HookDeclinedMessage excludes Gitea's own hook failures, which pass on retry
+func HookDeclinedMessage(err error) (string, bool) {
+	rejected, ok := errors.AsType[*git.ErrPushRejected](err)
+	if !ok || !strings.Contains(rejected.StdErr, "hook declined") {
+		return "", false
+	}
+	for line := range strings.Lines(rejected.Message) {
+		if strings.HasPrefix(line, private.InternalServerErrorPrefix) {
+			return "", false
+		}
+	}
+	return util.TruncateRunes(rejected.Message, 4096), true
 }
 
 func addTestPullRequestTaskAfterWebOperation(pr *issues_model.PullRequest, doer *user_model.User) {
@@ -374,8 +390,6 @@ func markAsMergedPostProcess(ctx context.Context, prID int64, doer *user_model.U
 		notify_service.MergePullRequest(ctx, doer, pr)
 	}
 
-	// Reset cached commit count
-	git.RemoveCommitsCountCache(pr.Issue.Repo, git.RefNameFromBranch(pr.BaseBranch))
 	return handleCloseCrossReferences(ctx, pr, doer)
 }
 
@@ -417,7 +431,7 @@ type mergeAndPushOptions struct {
 
 // doMergeAndPush performs the merge operation without changing any pull information in database and pushes it up to the base repository
 func doMergeAndPush(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, mergeStyle repo_model.MergeStyle, message string, opts mergeAndPushOptions) (string, error) { //nolint:unparam // non-error result is never used
-	if git.DefaultFeatures().SupportGitMergeTree && (mergeStyle == repo_model.MergeStyleMerge || mergeStyle == repo_model.MergeStyleSquash) {
+	if mergeStyle == repo_model.MergeStyleMerge || mergeStyle == repo_model.MergeStyleSquash {
 		return doMergeTreeAndPush(ctx, pr, doer, mergeStyle, message, opts)
 	}
 
