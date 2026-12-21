@@ -269,10 +269,6 @@ func sanitizeTargetURL(targetURL *string) {
 	}
 }
 
-func (status *CommitStatus) BeforeInsert() {
-	sanitizeTargetURL(&status.TargetURL)
-}
-
 func (status *CommitStatus) AfterLoad() {
 	sanitizeTargetURL(&status.TargetURL)
 }

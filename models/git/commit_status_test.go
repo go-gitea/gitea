@@ -222,10 +222,6 @@ func TestCommitStatusUnsafeTargetURL(t *testing.T) {
 
 	status := &git_model.CommitStatus{RepoID: 1, SHA: "1234123412341234123412341234123412341234", Index: 6, State: commitstatus.CommitStatusSuccess, TargetURL: "javascript:alert(1)"}
 	require.NoError(t, db.Insert(t.Context(), status))
-	assert.Empty(t, status.TargetURL)
-
-	_, err := db.GetEngine(t.Context()).Exec("UPDATE commit_status SET target_url = ? WHERE id = ?", "javascript:alert(1)", status.ID)
-	require.NoError(t, err)
 	assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &git_model.CommitStatus{ID: status.ID}).TargetURL)
 
 	summary := &git_model.CommitStatusSummary{RepoID: 1, SHA: status.SHA, State: status.State, TargetURL: "javascript:alert(1)"}
