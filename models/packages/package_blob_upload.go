@@ -23,7 +23,7 @@ func init() {
 // PackageBlobUpload represents a package blob upload
 type PackageBlobUpload struct {
 	ID             string             `xorm:"pk"`
-	CreatorID      int64              `xorm:"INDEX NOT NULL DEFAULT 0"`
+	CreatorID      int64              `xorm:"NOT NULL DEFAULT 0"`
 	BytesReceived  int64              `xorm:"NOT NULL DEFAULT 0"`
 	HashStateBytes []byte             `xorm:"BLOB"`
 	CreatedUnix    timeutil.TimeStamp `xorm:"created NOT NULL"`

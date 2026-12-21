@@ -15,7 +15,7 @@ import (
 // created them so other authenticated users cannot reuse a leaked UUID.
 func AddCreatorIDToPackageBlobUpload(_ context.Context, x base.EngineMigration) error {
 	type PackageBlobUpload struct {
-		CreatorID int64 `xorm:"INDEX NOT NULL DEFAULT 0"`
+		CreatorID int64 `xorm:"NOT NULL DEFAULT 0"`
 	}
 
 	_, err := x.SyncWithOptions(xorm.SyncOptions{
