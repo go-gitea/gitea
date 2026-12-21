@@ -43,12 +43,12 @@ func loadAdminFrom(rootCfg ConfigProvider) {
 
 	for feature := range Admin.UserDisabledFeatures {
 		if !validUserFeatures.Contains(feature) {
-			log.Warn("USER_DISABLED_FEATURES contains unknown feature %q", feature)
+			LogStartupProblem(1, log.WARN, "USER_DISABLED_FEATURES contains unknown feature %q", feature)
 		}
 	}
 	for feature := range Admin.ExternalUserDisableFeatures {
 		if !validUserFeatures.Contains(feature) && !Admin.UserDisabledFeatures.Contains(feature) {
-			log.Warn("EXTERNAL_USER_DISABLE_FEATURES contains unknown feature %q", feature)
+			LogStartupProblem(1, log.WARN, "EXTERNAL_USER_DISABLE_FEATURES contains unknown feature %q", feature)
 		}
 	}
 }

@@ -58,6 +58,7 @@ type Key struct {
 func Parse(content string) (*File, error) {
 	f := &File{newline: "\n"}
 	sec := f.addSection(DefaultSection)
+	content = strings.TrimLeft(content, "\ufeff") // otherwise a key which is added at the top would move it into the file
 	texts := strings.SplitAfter(content, "\n")
 	if strings.HasSuffix(texts[0], "\r\n") {
 		f.newline = "\r\n"
@@ -65,9 +66,6 @@ func Parse(content string) (*File, error) {
 	autoIncrement := 1
 	for i := 0; i < len(texts); i++ {
 		first, text := i, texts[i]
-		if i == 0 {
-			text = strings.TrimLeft(text, "\ufeff")
-		}
 		trimmed := strings.TrimLeftFunc(text, unicode.IsSpace)
 		if trimmed == "" || trimmed[0] == '#' || trimmed[0] == ';' {
 			f.lines = append(f.lines, &line{text: texts[i], sec: sec})

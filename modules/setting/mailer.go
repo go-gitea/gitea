@@ -98,7 +98,7 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 	}
 
 	if sec.HasKey("PROTOCOL") && sec.Key("PROTOCOL").String() == "smtp+startls" {
-		log.Error("Deprecated fallback `[mailer]` `PROTOCOL = smtp+startls` present. Use `[mailer]` `PROTOCOL = smtp+starttls` instead.")
+		LogStartupProblem(1, log.ERROR, "Deprecated fallback `[mailer]` `PROTOCOL = smtp+startls` present. Use `[mailer]` `PROTOCOL = smtp+starttls` instead.")
 		sec.Key("PROTOCOL").SetValue("smtp+starttls")
 	}
 
@@ -136,7 +136,7 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 			case "587":
 				MailService.Protocol = "smtp+starttls"
 			default:
-				log.Error("unable to infer unspecified mailer.PROTOCOL from mailer.SMTP_PORT = %q, assume using smtps", MailService.SMTPPort)
+				LogStartupProblem(1, log.ERROR, "unable to infer unspecified mailer.PROTOCOL from mailer.SMTP_PORT = %q, assume using smtps", MailService.SMTPPort)
 				MailService.Protocol = "smtps"
 				if MailService.SMTPPort == "" {
 					MailService.SMTPPort = "465"
@@ -153,7 +153,7 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 		var err error
 		MailService.SendmailArgs, err = shellquote.Split(sec.Key("SENDMAIL_ARGS").String())
 		if err != nil {
-			log.Error("Failed to parse Sendmail args: '%s' with error %v", sec.Key("SENDMAIL_ARGS").String(), err)
+			LogStartupProblem(1, log.ERROR, "Failed to parse Sendmail args: '%s' with error %v", sec.Key("SENDMAIL_ARGS").String(), err)
 		}
 	case "smtp", "smtps", "smtp+starttls", "smtp+unix":
 		ips := tryResolveAddr(MailService.SMTPAddr)
@@ -176,14 +176,14 @@ func loadMailerFrom(rootCfg ConfigProvider) {
 		MailService.FromName = parsed.Name
 		MailService.FromEmail = parsed.Address
 	} else {
-		log.Error("no mailer.FROM provided, email system may not work.")
+		LogStartupProblem(1, log.ERROR, "no mailer.FROM provided, email system may not work.")
 	}
 
 	MailService.FromDisplayNameFormatTemplate, _ = template.New("mailFrom").Parse("{{ .DisplayName }}")
 	if MailService.FromDisplayNameFormat != "" {
 		template, err := template.New("mailFrom").Parse(MailService.FromDisplayNameFormat)
 		if err != nil {
-			log.Error("mailer.FROM_DISPLAY_NAME_FORMAT is no valid template: %v", err)
+			LogStartupProblem(1, log.ERROR, "mailer.FROM_DISPLAY_NAME_FORMAT is no valid template: %v", err)
 		} else {
 			MailService.FromDisplayNameFormatTemplate = template
 		}
@@ -209,7 +209,7 @@ func loadRegisterMailFrom(rootCfg ConfigProvider) {
 	if !rootCfg.Section("service").Key("REGISTER_EMAIL_CONFIRM").MustBool() {
 		return
 	} else if MailService == nil {
-		log.Warn("Register Mail Service: Mail Service is not enabled")
+		LogStartupProblem(1, log.WARN, "Register Mail Service: Mail Service is not enabled")
 		return
 	}
 	Service.RegisterEmailConfirm = true
@@ -219,7 +219,7 @@ func loadNotifyMailFrom(rootCfg ConfigProvider) {
 	if !rootCfg.Section("service").Key("ENABLE_NOTIFY_MAIL").MustBool() {
 		return
 	} else if MailService == nil {
-		log.Warn("Notify Mail Service: Mail Service is not enabled")
+		LogStartupProblem(1, log.WARN, "Notify Mail Service: Mail Service is not enabled")
 		return
 	}
 	Service.EnableNotifyMail = true

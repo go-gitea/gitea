@@ -109,6 +109,10 @@ func TestConfigValidate(t *testing.T) {
 	require.ErrorContains(t, err, "has 1 errors and 0 warnings")
 	require.Contains(t, out, "error: Invalid config option `[service].DISABLE_REGISTRATION`: \"ture\"")
 
+	out, err = validate("[audit]\nRECORD_OUTPUT = databse\n")
+	require.ErrorContains(t, err, "has 1 errors and 0 warnings")
+	require.Contains(t, out, "error: Invalid [audit].RECORD_OUTPUT")
+
 	deprecated := "[server]\nLFS_CONTENT_PATH = x\n"
 	out, err = validate(deprecated)
 	require.NoError(t, err)

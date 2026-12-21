@@ -95,7 +95,7 @@ func loadQueueFrom(rootCfg ConfigProvider) {
 	handleOldLengthConfiguration := func(rootCfg ConfigProvider, newQueueName, oldSection, oldKey string) {
 		if rootCfg.Section(oldSection).HasKey(oldKey) {
 			hasOld = true
-			log.Error("Removed queue option: `[%s].%s`. Use new options in `[queue.%s]`", oldSection, oldKey, newQueueName)
+			LogStartupProblem(1, log.ERROR, "Removed queue option: `[%s].%s`. Use new options in `[queue.%s]`", oldSection, oldKey, newQueueName)
 		}
 	}
 	handleOldLengthConfiguration(rootCfg, "issue_indexer", "indexer", "ISSUE_INDEXER_QUEUE_TYPE")

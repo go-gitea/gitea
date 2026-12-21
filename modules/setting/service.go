@@ -175,7 +175,7 @@ func CompileEmailGlobList(sec ConfigSection, keys ...string) (globs []glob.Glob)
 			if g, err := glob.Compile(s); err == nil {
 				globs = append(globs, g)
 			} else {
-				log.Error("Skip invalid email allow/block list expression %q: %v", s, err)
+				LogStartupProblem(1, log.ERROR, "Skip invalid email allow/block list expression %q: %v", s, err)
 			}
 		}
 	}
@@ -193,7 +193,7 @@ func loadServiceFrom(rootCfg ConfigProvider) {
 	mustMapSetting(rootCfg, "service", &opts)
 
 	if Service.AllowOnlyExternalRegistration && Service.AllowOnlyInternalRegistration {
-		log.Warn("ALLOW_ONLY_INTERNAL_REGISTRATION and ALLOW_ONLY_EXTERNAL_REGISTRATION are true - disabling registration")
+		LogStartupProblem(1, log.WARN, "ALLOW_ONLY_INTERNAL_REGISTRATION and ALLOW_ONLY_EXTERNAL_REGISTRATION are true - disabling registration")
 		Service.DisableRegistration = true
 	}
 	if opts.RegisterEmailConfirm {
@@ -227,7 +227,7 @@ func loadServiceFrom(rootCfg ConfigProvider) {
 			allowedUserVisibilityModes = append(allowedUserVisibilityModes, structs.VisibilityString(allowedMode))
 			Service.AllowedUserVisibilityModesSlice[tp] = true
 		} else {
-			log.Warn("ALLOWED_USER_VISIBILITY_MODES %s is unsupported", allowedMode)
+			LogStartupProblem(1, log.WARN, "ALLOWED_USER_VISIBILITY_MODES %s is unsupported", allowedMode)
 		}
 	}
 	if len(allowedUserVisibilityModes) == 0 {
@@ -239,7 +239,7 @@ func loadServiceFrom(rootCfg ConfigProvider) {
 	if defaultUserVisibility == "" {
 		defaultUserVisibility = allowedUserVisibilityModes[0]
 	} else if vt, ok := structs.VisibilityModes[defaultUserVisibility]; !ok || !Service.AllowedUserVisibilityModesSlice[vt] {
-		log.Warn("DEFAULT_USER_VISIBILITY %s is wrong or not in ALLOWED_USER_VISIBILITY_MODES, using first allowed", defaultUserVisibility)
+		LogStartupProblem(1, log.WARN, "DEFAULT_USER_VISIBILITY %s is wrong or not in ALLOWED_USER_VISIBILITY_MODES, using first allowed", defaultUserVisibility)
 		defaultUserVisibility = allowedUserVisibilityModes[0]
 	}
 	Service.DefaultUserVisibilityMode = structs.VisibilityModes[defaultUserVisibility]

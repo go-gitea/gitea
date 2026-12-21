@@ -46,7 +46,7 @@ func loadWebhookFrom(rootCfg ConfigProvider) {
 		var err error
 		Webhook.ProxyURLFixed, err = url.Parse(Webhook.ProxyURL)
 		if err != nil {
-			log.Error("Webhook PROXY_URL is not valid")
+			LogStartupProblem(1, log.ERROR, "Webhook PROXY_URL is not valid")
 			Webhook.ProxyURL = ""
 		}
 	}

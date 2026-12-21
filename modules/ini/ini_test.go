@@ -169,8 +169,8 @@ multi = `+"`a\n`b``"+`
 	assert.EqualError(t, err, `invalid section name "a\nb"`)
 	assert.EqualError(t, f.Section("").SetKey("", "x"), `invalid key name ""`)
 
-	// a file without sections and with Windows line breaks
-	f, err = Parse("[a]\r\nk = 1")
+	// a file with a byte order mark and Windows line breaks, the added key becomes the first line
+	f, err = Parse("\ufeff[a]\r\nk = 1")
 	require.NoError(t, err)
 	set("", "root", "1")
 	set("a", "l", "2")

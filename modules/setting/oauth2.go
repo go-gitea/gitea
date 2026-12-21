@@ -73,10 +73,10 @@ func loadOAuth2ClientFrom(rootCfg ConfigProvider) {
 	OAuth2Client.OpenIDConnectScopes = slices.DeleteFunc(OAuth2Client.OpenIDConnectScopes, func(scope string) bool { return scope == "" })
 	if !OAuth2Client.Username.isValid() {
 		OAuth2Client.Username = OAuth2UsernameNickname
-		log.Warn("[oauth2_client].USERNAME setting is invalid, falls back to %q", OAuth2Client.Username)
+		LogStartupProblem(1, log.WARN, "[oauth2_client].USERNAME setting is invalid, falls back to %q", OAuth2Client.Username)
 	}
 	if !OAuth2Client.AccountLinking.isValid() {
-		log.Warn("Account linking setting is not valid: '%s', will fallback to '%s'", OAuth2Client.AccountLinking, OAuth2AccountLinkingLogin)
+		LogStartupProblem(1, log.WARN, "Account linking setting is not valid: '%s', will fallback to '%s'", OAuth2Client.AccountLinking, OAuth2AccountLinkingLogin)
 		OAuth2Client.AccountLinking = OAuth2AccountLinkingLogin
 	}
 }

@@ -69,7 +69,7 @@ func loadIndexerFrom(rootCfg ConfigProvider) {
 	case "meilisearch":
 		u, err := url.Parse(Indexer.IssueConnStr)
 		if err != nil {
-			log.Warn("Failed to parse ISSUE_INDEXER_CONN_STR: %v", err)
+			LogStartupProblem(1, log.WARN, "[indexer].ISSUE_INDEXER_CONN_STR is not a valid URL") // the error would contain the password
 			u = &url.URL{}
 		}
 		Indexer.IssueConnAuth, _ = u.User.Password()
@@ -98,7 +98,7 @@ func IndexerGlobFromString(globstr string) []*GlobMatcher {
 		expr = strings.TrimSpace(expr)
 		if expr != "" {
 			if g, err := GlobMatcherCompile(expr, '.', '/'); err != nil {
-				log.Warn("Invalid glob expression '%s' (skipped): %v", expr, err)
+				LogStartupProblem(1, log.WARN, "Invalid glob expression '%s' (skipped): %v", expr, err)
 			} else {
 				extarr = append(extarr, g)
 			}

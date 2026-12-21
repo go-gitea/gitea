@@ -211,7 +211,11 @@ func ConfigSectionKeyString(sec ConfigSection, key string, def ...string) string
 func ConfigSectionKeyBool(sec ConfigSection, key string, def ...bool) bool {
 	k := ConfigSectionKey(sec, key)
 	if k != nil && k.String() != "" {
-		b, _ := strconv.ParseBool(k.String())
+		b, err := strconv.ParseBool(k.String())
+		if iniKey, ok := k.(*iniConfigKey); ok && err != nil {
+			// values like "yes" never worked here, accepting them now could disable a protection by an upgrade
+			iniKey.reportInvalid(`must be "true" or "false"`, false)
+		}
 		return b
 	}
 	if len(def) > 0 {

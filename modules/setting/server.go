@@ -277,7 +277,7 @@ func loadServerFrom(rootCfg ConfigProvider) {
 		case "fcgi+unix":
 			Protocol = FCGIUnix
 		case "unix":
-			log.Warn("unix PROTOCOL value is deprecated, please use http+unix")
+			LogStartupProblem(1, log.WARN, "unix PROTOCOL value is deprecated, please use http+unix")
 			fallthrough
 		default: // "http+unix"
 			Protocol = HTTPUnix

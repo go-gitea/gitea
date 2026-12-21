@@ -109,7 +109,7 @@ func loadMarkupFrom(rootCfg ConfigProvider) {
 				ret = MarkdownRenderOptions{}
 			case "":
 			default:
-				log.Error("Unknown markdown render option in %s: %s", key, opt)
+				LogStartupProblem(1, log.ERROR, "Unknown markdown render option in %s: %s", key, opt)
 			}
 		}
 		return ret
@@ -138,7 +138,7 @@ func loadMarkupFrom(rootCfg ConfigProvider) {
 			Markdown.MathCodeBlockOptions = MarkdownMathCodeBlockOptions{}
 		case "":
 		default:
-			log.Error("Unknown math code block detection option: %s", s)
+			LogStartupProblem(1, log.ERROR, "Unknown math code block detection option: %s", s)
 		}
 	}
 
@@ -151,7 +151,7 @@ func loadMarkupFrom(rootCfg ConfigProvider) {
 	for _, sec := range rootCfg.Section("markup").ChildSections() {
 		name := strings.TrimPrefix(sec.Name(), "markup.")
 		if name == "" {
-			log.Warn("name is empty, markup " + sec.Name() + "ignored")
+			LogStartupProblem(1, log.WARN, "name is empty, markup %s ignored", sec.Name())
 			continue
 		}
 
@@ -195,7 +195,7 @@ func createMarkupSanitizerRule(name string, sec ConfigSection) (MarkupSanitizerR
 		rule.AllowAttr = sec.Key("ALLOW_ATTR").Value()
 
 		if rule.Element == "" || rule.AllowAttr == "" {
-			log.Error("Missing required values from markup.%s. Must have ELEMENT and ALLOW_ATTR defined!", name)
+			LogStartupProblem(1, log.ERROR, "Missing required values from markup.%s. Must have ELEMENT and ALLOW_ATTR defined!", name)
 			return rule, false
 		}
 
@@ -204,7 +204,7 @@ func createMarkupSanitizerRule(name string, sec ConfigSection) (MarkupSanitizerR
 			hasPrefix := strings.HasPrefix(regexpStr, "^")
 			hasSuffix := strings.HasSuffix(regexpStr, "$")
 			if !hasPrefix || !hasSuffix {
-				log.Error("In markup.%s: REGEXP must start with ^ and end with $ to be strict", name)
+				LogStartupProblem(1, log.ERROR, "In markup.%s: REGEXP must start with ^ and end with $ to be strict", name)
 				// to avoid breaking existing user configurations and satisfy the strict requirement in addSanitizerRules
 				if !hasPrefix {
 					regexpStr = "^.*" + regexpStr
@@ -215,7 +215,7 @@ func createMarkupSanitizerRule(name string, sec ConfigSection) (MarkupSanitizerR
 			}
 			_, err := regexp.Compile(regexpStr)
 			if err != nil {
-				log.Error("In markup.%s: REGEXP (%s) failed to compile: %v", name, regexpStr, err)
+				LogStartupProblem(1, log.ERROR, "In markup.%s: REGEXP (%s) failed to compile: %v", name, regexpStr, err)
 				return rule, false
 			}
 			rule.Regexp = regexpStr
@@ -225,7 +225,7 @@ func createMarkupSanitizerRule(name string, sec ConfigSection) (MarkupSanitizerR
 	}
 
 	if !ok {
-		log.Error("Missing required keys from markup.%s. Must have ELEMENT and ALLOW_ATTR or ALLOW_DATA_URI_IMAGES defined!", name)
+		LogStartupProblem(1, log.ERROR, "Missing required keys from markup.%s. Must have ELEMENT and ALLOW_ATTR or ALLOW_DATA_URI_IMAGES defined!", name)
 		return rule, false
 	}
 
@@ -236,7 +236,7 @@ func fileExtensionsToPatterns(sectionName string, extensions []string) []string 
 	patterns := make([]string, 0, len(extensions))
 	for _, extension := range extensions {
 		if !globalVars().extensionReg.MatchString(extension) {
-			log.Warn("Config section %s file extension %s is invalid. Extension ignored", sectionName, extension)
+			LogStartupProblem(1, log.WARN, "Config section %s file extension %s is invalid. Extension ignored", sectionName, extension)
 		} else {
 			patterns = append(patterns, "*"+extension)
 		}
@@ -257,7 +257,6 @@ func newMarkupRenderer(name string, sec ConfigSection) {
 		RenderContentSandbox string
 		IsInputFile          bool
 		NeedPostProcess      optional.Option[bool]
-		DisableSanitizer     bool // deprecated
 	}{
 		RenderContentMode:    RenderContentModeSanitized,
 		RenderContentSandbox: MarkupRenderDefaultSandbox,
@@ -271,27 +270,25 @@ func newMarkupRenderer(name string, sec ConfigSection) {
 
 	fileNamePatterns := fileExtensionsToPatterns(name, opts.FileExtensions)
 	if len(fileNamePatterns) == 0 {
-		log.Warn("Config section %s file extension is empty, markup render is ignored", name)
+		LogStartupProblem(1, log.WARN, "Config section %s file extension is empty, markup render is ignored", name)
 		return
 	}
 
 	if opts.RenderCommand == "" {
-		log.Warn(" RENDER_COMMAND is empty, markup " + name + " ignored")
+		LogStartupProblem(1, log.WARN, "RENDER_COMMAND is empty, markup %s ignored", name)
 		return
 	}
 
 	if sec.HasKey("DISABLE_SANITIZER") {
-		log.Error("Deprecated setting `[markup.*]` `DISABLE_SANITIZER` present. This fallback will be removed in v1.18.0")
+		// don't apply it, otherwise the output of the renderer would become unsafe by an upgrade
+		LogStartupProblem(1, log.ERROR, "Removed: config option `[%s].DISABLE_SANITIZER` present but it has no effect, please use `RENDER_CONTENT_MODE = %s` instead", sec.Name(), RenderContentModeNoSanitizer)
 	}
 
 	renderContentMode := opts.RenderContentMode
-	if !sec.HasKey("RENDER_CONTENT_MODE") && opts.DisableSanitizer {
-		renderContentMode = RenderContentModeNoSanitizer // if only the legacy DISABLE_SANITIZER exists, use it
-	}
 	if renderContentMode != RenderContentModeSanitized &&
 		renderContentMode != RenderContentModeNoSanitizer &&
 		renderContentMode != RenderContentModeIframe {
-		log.Error("invalid RENDER_CONTENT_MODE: %q, default to %q", renderContentMode, RenderContentModeSanitized)
+		LogStartupProblem(1, log.ERROR, "invalid RENDER_CONTENT_MODE: %q, default to %q", renderContentMode, RenderContentModeSanitized)
 		renderContentMode = RenderContentModeSanitized
 	}
 

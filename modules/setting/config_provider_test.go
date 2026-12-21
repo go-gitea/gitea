@@ -167,7 +167,7 @@ func TestConfigReferenceToDefault(t *testing.T) {
 func TestInvalidValues(t *testing.T) {
 	defer test.MockVariableValue(&StartupProblems, nil)()
 
-	cfg, err := NewConfigProviderFromData("[a]\nBOOL = ture\nINT = 1x\nEMPTY =\nIN = x\nDUR = 0\nFLOAT = 1.5\n[a.b]\n")
+	cfg, err := NewConfigProviderFromData("[a]\nBOOL = ture\nINT = 1x\nEMPTY =\nIN = x\nDUR = 0\nFLOAT = 1.5\nYES = yes\n[a.b]\n")
 	assert.NoError(t, err)
 	for _, name := range []string{"a", "a.b"} { // each option is reported once
 		sec := cfg.Section(name)
@@ -183,11 +183,13 @@ func TestInvalidValues(t *testing.T) {
 		assert.NoError(t, sec.MapTo(&mapped))
 		assert.Equal(t, time.Minute, mapped.Dur)
 	}
+	assert.False(t, ConfigSectionKeyBool(cfg.Section("a"), "YES"))
 	assert.Equal(t, []StartupProblem{
 		{log.ERROR, "Invalid config option `[a].BOOL`: \"ture\" is not a valid bool, using \"true\" instead"},
 		{log.ERROR, "Invalid config option `[a].INT`: \"1x\" is not a valid number, using \"3\" instead"},
 		{log.ERROR, "Invalid config option `[a].IN`: \"x\" is not one of [\"y\" \"z\"], using \"y\" instead"},
 		{log.ERROR, "Invalid config option `[a].DUR`: \"0\" is not a positive duration, using \"1m0s\" instead"},
+		{log.ERROR, "Invalid config option `[a].YES`: \"yes\" must be \"true\" or \"false\", using \"false\" instead"},
 	}, StartupProblems)
 }
 

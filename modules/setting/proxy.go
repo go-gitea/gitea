@@ -30,7 +30,7 @@ func loadProxyFrom(rootCfg ConfigProvider) {
 		var err error
 		Proxy.ProxyURLFixed, err = url.Parse(Proxy.ProxyURL)
 		if err != nil {
-			log.Error("Global PROXY_URL is not valid")
+			LogStartupProblem(1, log.ERROR, "Global PROXY_URL is not valid")
 			Proxy.ProxyURL = ""
 		}
 	}
