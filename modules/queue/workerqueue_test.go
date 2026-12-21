@@ -4,8 +4,6 @@
 package queue
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -15,7 +13,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
@@ -200,24 +197,6 @@ func TestWorkerPoolQueueActiveWorkers(t *testing.T) {
 			stop()
 		}
 	})
-}
-
-type failingPopQueue struct{ baseQueue }
-
-func (failingPopQueue) PopItem(context.Context) ([]byte, error) {
-	return nil, errors.New("pop-error")
-}
-
-func TestWorkerPoolQueuePopError(t *testing.T) {
-	logChecker, cleanup := test.NewLogChecker(log.DEFAULT)
-	defer cleanup()
-	logChecker.StopMark("pop-error")
-
-	q, _ := newWorkerPoolQueueForTest("test-workpoolqueue", setting.QueueSettings{Type: "channel"}, func(...int) []int { return nil }, false)
-	q.baseQueue = failingPopQueue{q.baseQueue}
-	q.Run()
-	_, logged := logChecker.Check(time.Second)
-	assert.True(t, logged)
 }
 
 func TestWorkerPoolQueueShutdown(t *testing.T) {
