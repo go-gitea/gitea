@@ -1,9 +1,10 @@
 {{template "base/head" .}}
 <div role="main" aria-label="{{.Title}}" class="page-content dashboard issues repository milestones">
-	{{template "user/dashboard/navbar" .}}
+	{{if .ContextUser.IsOrganization}}{{template "user/dashboard/navbar" .}}{{end}}
 	<div class="ui container">
 		<div class="flex-container">
 			<div class="flex-container-nav">
+				{{if not .ContextUser.IsOrganization}}<div class="ui secondary menu dashboard-context">{{template "user/dashboard/context_selectors" .}}</div>{{end}}
 				<div class="ui secondary vertical filter menu tw-bg-transparent">
 					<div class="item">
 						{{ctx.Locale.Tr "home.issues.in_your_repos"}}

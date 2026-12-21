@@ -237,6 +237,12 @@ func TestPackageTerraform(t *testing.T) {
 			req = NewRequestWithBody(t, "DELETE", lockURL, strings.NewReader(lockInfo1)).AddBasicAuth(user.Name)
 			MakeRequest(t, req, http.StatusOK)
 
+			// Unlock without lock info (force-unlock)
+			req = NewRequestWithBody(t, "POST", lockURL, strings.NewReader(lockInfo1)).AddBasicAuth(user.Name)
+			MakeRequest(t, req, http.StatusOK)
+			req = NewRequestWithBody(t, "DELETE", lockURL, strings.NewReader("")).AddBasicAuth(user.Name)
+			MakeRequest(t, req, http.StatusOK)
+
 			// Clean up
 			req = NewRequest(t, "DELETE", url).AddBasicAuth(user.Name)
 			MakeRequest(t, req, http.StatusOK)

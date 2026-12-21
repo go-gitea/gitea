@@ -115,7 +115,7 @@ func TestRepoCommits(t *testing.T) {
 
 	t.Run("CommitPage", func(t *testing.T) {
 		repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-		err := git.ForceFastImport(t.Context(), repo1, []git.FastImportCommit{
+		err := git.ForceFastImport(t.Context(), repo1, []git.FastImportCommand{
 			{
 				Ref:       "refs/heads/test-branch-committer",
 				Message:   "subject " + strings.Repeat("a", 500) + "\nbody",
@@ -128,7 +128,7 @@ func TestRepoCommits(t *testing.T) {
 		commitID, err := git.GetBranchCommitID(t.Context(), repo1, "test-branch-committer")
 		require.NoError(t, err)
 		noteLine := strings.Repeat("é", 16*1024)
-		require.NoError(t, git.ForceFastImport(t.Context(), repo1, []git.FastImportCommit{{
+		require.NoError(t, git.ForceFastImport(t.Context(), repo1, []git.FastImportCommand{{
 			Ref:   git.NotesRef,
 			Files: []git.FastImportFile{{Path: commitID, Content: noteLine + "\n" + noteLine}},
 		}}))
