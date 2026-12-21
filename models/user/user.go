@@ -145,7 +145,6 @@ type User struct {
 	IsRestricted bool `xorm:"NOT NULL DEFAULT false"`
 
 	AllowGitHook            bool
-	AllowImportLocal        bool // Allow migrate repository by local path
 	AllowCreateOrganization bool `xorm:"DEFAULT true"`
 
 	// true: the user is not allowed to log in Web UI. Git/SSH access could still be allowed (please refer to Git/SSH access related code/documents)
@@ -320,14 +319,6 @@ func (u *User) CanForkRepoIn(owner *User) bool {
 		return u.ID > 0 && owner.ID > 0
 	}
 	return u.CanCreateRepoIn(owner)
-}
-
-// CanImportLocal returns true if user can migrate repository by local path.
-func (u *User) CanImportLocal() bool {
-	if !setting.ImportLocalPaths || u == nil {
-		return false
-	}
-	return u.IsAdmin || u.AllowImportLocal
 }
 
 // DashboardLink returns the user dashboard page link.
@@ -871,9 +862,8 @@ func IsLastAdminUser(ctx context.Context, user *User) bool {
 
 // CountUserFilter represent optional filters for CountUsers
 type CountUserFilter struct {
-	LastLoginSince *int64
-	IsAdmin        optional.Option[bool]
-	IsActive       optional.Option[bool]
+	IsAdmin  optional.Option[bool]
+	IsActive optional.Option[bool]
 }
 
 // HasUsers checks whether there are any users in the database, or only one user exists.
@@ -901,10 +891,6 @@ func countUsers(ctx context.Context, opts *CountUserFilter) int64 {
 	cond = cond.And(builder.Eq{"type": UserTypeIndividual})
 
 	if opts != nil {
-		if opts.LastLoginSince != nil {
-			cond = cond.And(builder.Gte{"last_login_unix": *opts.LastLoginSince})
-		}
-
 		if opts.IsAdmin.Has() {
 			cond = cond.And(builder.Eq{"is_admin": opts.IsAdmin.Value()})
 		}
@@ -953,6 +939,13 @@ type TimeLimitCodeOptions struct {
 	NewEmail string
 }
 
+func (opts *TimeLimitCodeOptions) liveMinutes() int {
+	if opts.Purpose == TimeLimitCodeResetPassword {
+		return setting.Service.ResetPwdCodeLives
+	}
+	return setting.Service.ActiveCodeLives
+}
+
 func makeTimeLimitCodeHashData(opts *TimeLimitCodeOptions, u *User) string {
 	return fmt.Sprintf("%s|%d|%s|%s|%s|%s", opts.Purpose, u.ID, strings.ToLower(util.IfZero(opts.NewEmail, u.Email)), u.LowerName, u.Passwd, u.Rands)
 }
@@ -961,7 +954,7 @@ func makeTimeLimitCodeHashData(opts *TimeLimitCodeOptions, u *User) string {
 // TODO: need to use cache or db to store it to make sure a code can only be consumed once
 func GenerateUserTimeLimitCode(opts *TimeLimitCodeOptions, u *User) string {
 	data := makeTimeLimitCodeHashData(opts, u)
-	code := base.CreateTimeLimitCode(data, setting.Service.ActiveCodeLives, time.Now(), nil)
+	code := base.CreateTimeLimitCode(data, opts.liveMinutes(), time.Now(), nil)
 	code += hex.EncodeToString([]byte(u.LowerName)) // Add tail hex username
 	return code
 }
@@ -972,7 +965,7 @@ func VerifyUserTimeLimitCode(ctx context.Context, opts *TimeLimitCodeOptions, co
 		// time limit code
 		prefix := code[:base.TimeLimitCodeLength]
 		data := makeTimeLimitCodeHashData(opts, user)
-		if base.VerifyTimeLimitCode(time.Now(), data, setting.Service.ActiveCodeLives, prefix) {
+		if base.VerifyTimeLimitCode(time.Now(), data, opts.liveMinutes(), prefix) {
 			return user
 		}
 	}

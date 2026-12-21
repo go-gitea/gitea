@@ -354,7 +354,6 @@ func TestChangeRepoFilesForCreate(t *testing.T) {
 		contexttest.LoadRepoCommit(t, ctx)
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadGitRepo(t, ctx)
-		defer ctx.Repo.GitRepo.Close()
 
 		repo := ctx.Repo.Repository
 		doer := ctx.Doer
@@ -393,7 +392,6 @@ func TestChangeRepoFilesForUpdate(t *testing.T) {
 				contexttest.LoadRepoCommit(t, ctx)
 				contexttest.LoadUser(t, ctx, 2)
 				contexttest.LoadGitRepo(t, ctx)
-				defer ctx.Repo.GitRepo.Close()
 
 				repo := ctx.Repo.Repository
 				doer := ctx.Doer
@@ -460,7 +458,6 @@ func TestChangeRepoFilesForUpdateWithFileRename(t *testing.T) {
 		contexttest.LoadRepoCommit(t, ctx)
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadGitRepo(t, ctx)
-		defer ctx.Repo.GitRepo.Close()
 
 		repo := ctx.Repo.Repository
 		opts := getUpdateRepoFilesRenameOptions(repo)
@@ -503,7 +500,7 @@ func TestChangeRepoFilesForDelete(t *testing.T) {
 		contexttest.LoadRepoCommit(t, ctx)
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadGitRepo(t, ctx)
-		defer ctx.Repo.GitRepo.Close()
+
 		repo := ctx.Repo.Repository
 		doer := ctx.Doer
 
@@ -591,7 +588,6 @@ func TestChangeRepoFilesErrors(t *testing.T) {
 		contexttest.LoadRepoCommit(t, ctx)
 		contexttest.LoadUser(t, ctx, 2)
 		contexttest.LoadGitRepo(t, ctx)
-		defer ctx.Repo.GitRepo.Close()
 
 		repo := ctx.Repo.Repository
 		doer := ctx.Doer

@@ -74,7 +74,7 @@ func TestGetTreeWithoutReadingContent(t *testing.T) {
 
 func TestGetTreeHashLengthBranch(t *testing.T) {
 	branch := strings.Repeat("x", Sha1ObjectFormat.FullLength())
-	fixture, err := ForceFastImportWithInit(t.Context(), t.TempDir(), []FastImportCommit{{Ref: BranchPrefix + branch}})
+	fixture, err := ForceFastImportWithInit(t.Context(), t.TempDir(), []FastImportCommand{{Ref: BranchPrefix + branch}})
 	require.NoError(t, err)
 	repo, err := OpenRepository(t.Context(), fixture)
 	require.NoError(t, err)
