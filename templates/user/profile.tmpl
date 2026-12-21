@@ -6,7 +6,10 @@
 				{{template "shared/user/profile_big_avatar" .}}
 			</div>
 			<div class="ui twelve wide column tw-mb-4">
-				{{template "user/overview/header" .}}
+				<div class="profile-activity-nav">
+					{{template "user/overview/header" .}}
+					{{if .EnableHeatmap}}<div id="heatmap-year-nav" class="flex-text-block"></div>{{end}}
+				</div>
 				{{if eq .TabName "activity"}}
 					{{if .ContextUser.KeepActivityPrivate}}
 						<div class="ui info message">

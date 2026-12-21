@@ -1,7 +1,5 @@
 #user-heatmap {
   width: 100%;
-  min-width: 0;
-  overflow: hidden; /* its width decides how many weeks fit, so the weeks must not widen it */
   font-size: 10px;
   position: relative;
 }
@@ -11,29 +9,7 @@
 }
 
 #user-heatmap.is-loading {
-  height: calc(39px + 7 * (100cqw - 27px) / 53); /* the cells of 53 weeks fill the width */
-}
-
-@container (width < 663px) { /* narrower than 53 weeks of 12px cells, the pager is shown */
-  #user-heatmap.is-loading {
-    height: 123px;
-  }
-}
-
-@container (width < 400px) { /* the footer wraps */
-  #user-heatmap.is-loading {
-    height: 147px;
-  }
-}
-
-#user-heatmap > div {
-  width: fit-content;
-  max-width: 100%;
-  margin: 0 auto;
-}
-
-#user-heatmap .heatmap-svg {
-  display: block;
+  height: max(125px, 41px + 7 * (100cqw - 27px) / 53); /* 53 weeks fill the width, cells are at least 12px */
 }
 
 #user-heatmap text {
@@ -42,37 +18,32 @@
 
 #user-heatmap .heatmap-pager {
   display: flex;
+  margin-left: auto;
 }
 
-#user-heatmap .heatmap-pager-button {
+#user-heatmap .heatmap-pager > button {
   padding: 4px;
 }
 
-#user-heatmap .heatmap-pager-button:disabled {
-  opacity: var(--opacity-disabled);
-  pointer-events: none;
-}
-
-#user-heatmap .heatmap-footer,
-#user-heatmap .heatmap-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-}
-
 #user-heatmap .heatmap-footer {
-  justify-content: space-between;
-  margin-top: 4px;
+  display: flex;
+  align-items: center;
   font-size: 11px;
+  justify-content: space-between;
 }
 
-.profile-activity-nav.ui.menu {
-  gap: 0;
+.profile-activity-nav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-bottom: 1rem;
 }
 
-.profile-activity-nav > .overflow-menu-items {
-  min-width: 0;
+.profile-activity-nav > overflow-menu.ui.menu {
+  margin-bottom: 0;
+}
+
+.profile-activity-nav > #heatmap-year-nav {
+  border-bottom: 1px solid var(--color-secondary);
 }
 
 .heatmap-year-select {
@@ -84,12 +55,8 @@
 .heatmap-year-select select {
   appearance: none;
   field-sizing: content;
-  min-height: 28px;
-  padding: 0 20px 0 6px;
-  border: none;
+  padding: 4px 20px 4px 6px;
   border-radius: var(--border-radius);
-  color: inherit;
-  cursor: pointer;
 }
 
 .heatmap-year-select svg {
@@ -102,6 +69,7 @@
 #user-heatmap .heatmap-legend {
   display: flex;
   align-items: center;
+  justify-content: right;
 }
 
 #user-heatmap .heatmap-legend-svg {

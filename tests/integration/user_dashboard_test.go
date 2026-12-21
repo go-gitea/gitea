@@ -31,9 +31,8 @@ func TestUserDashboardTabs(t *testing.T) {
 	assert.Contains(t, overviewText("/"), "pull6")
 	assert.Contains(t, overviewText("/org/org3/dashboard/team1"), "pull6")
 	assert.Empty(t, overviewText("/?page=1"))
-	assert.Empty(t, overviewText("/?year=2020"))
-	assert.Equal(t, 1, page("/?year=2020").Find(".dashboard-navbar #heatmap-year-nav").Length())
-	assert.Zero(t, page("/").Find("#heatmap-year-nav").Length())
+	assert.Contains(t, page("/?year=2019").Find("#activity-feed").Text(), "No Activity")
+	assert.Zero(t, page("/user2?tab=activity&year=2019").Find("#activity-feed > .item").Length())
 
 	assert.Equal(t, "/org/org3/dashboard", setTab("activity", "/org/org3/dashboard", http.StatusSeeOther))
 	setTab("invalid", "", http.StatusBadRequest)

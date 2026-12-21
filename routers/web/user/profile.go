@@ -50,10 +50,6 @@ func userProfile(ctx *context.Context) {
 	if ctx.Written() {
 		return
 	}
-	if ctx.FormBool("div-only") && ctx.Data["TabName"] == "activity" {
-		ctx.HTML(http.StatusOK, tplFeeds)
-		return
-	}
 
 	// prepare the user nav header data after "prepareUserProfileTabData" to avoid re-querying the NumFollowers & NumFollowing
 	// because ctx.Data["NumFollowers"] and "NumFollowing" logic duplicates in both of them

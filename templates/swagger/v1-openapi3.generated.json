@@ -38860,14 +38860,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "description": "year of the heatmap, the last 12 months if omitted",
-            "in": "query",
-            "name": "year",
-            "schema": {
-              "type": "integer"
-            }
           }
         ],
         "responses": {

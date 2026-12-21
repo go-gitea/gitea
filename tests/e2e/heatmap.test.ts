@@ -21,7 +21,6 @@ test('heatmap year selector filters activity from the navigation', async ({page}
     await page.goto(path);
     const selector = page.locator('#heatmap-year-nav').getByRole('combobox', {name: 'Time range'});
     await expect(selector).toBeInViewport();
-    await expect(page.locator('#user-heatmap select')).toHaveCount(0);
     await selector.selectOption(year);
     await expect(page).toHaveURL(new RegExp(`[?&]year=${year}(?:&|$)`));
     await expect(selector).toHaveValue(year);
