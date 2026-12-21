@@ -112,8 +112,8 @@ func (s *egressScope) policy(def EgressPolicy) EgressPolicy {
 	if s.sec != nil {
 		p.Mode = egressMode(s.sec, def.Mode)
 	}
-	p.Allow = append(p.Allow, loadRules(sortSectionsByName(s.allow))...)
-	p.Deny = append(p.Deny, loadRules(sortSectionsByName(s.deny))...)
+	p.Allow = append(p.Allow, loadRules(sortSectionsByName(s.allow), false)...)
+	p.Deny = append(p.Deny, loadRules(sortSectionsByName(s.deny), true)...)
 	fillEgressPorts(&p)
 	return p
 }
@@ -129,8 +129,8 @@ func loadEgressFrom(rootCfg ConfigProvider) {
 	// a resolved clone (fresh backing array, so resolving it leaves def portless)
 	def := EgressPolicy{
 		Mode:  egressMode(rootCfg.Section("egress"), policy.Lax),
-		Allow: loadRules(sortSectionsByName(children.allow)),
-		Deny:  loadRules(sortSectionsByName(children.deny)),
+		Allow: loadRules(sortSectionsByName(children.allow), false),
+		Deny:  loadRules(sortSectionsByName(children.deny), true),
 	}
 	Egress.Default = def.Clone()
 	fillEgressPorts(&Egress.Default)
@@ -245,7 +245,7 @@ func fillEgressPorts(p *EgressPolicy) {
 }
 
 // loadRules parses named egress rule sections under allow or deny lists
-func loadRules(sections []ConfigSection) []policy.Rule {
+func loadRules(sections []ConfigSection, isDeny bool) []policy.Rule {
 	rules := make([]policy.Rule, 0, len(sections))
 	invalid := 0
 	for _, section := range sections {
@@ -269,7 +269,7 @@ func loadRules(sections []ConfigSection) []policy.Rule {
 			invalid++
 			continue
 		}
-		if len(rule.ResolveCIDRs) > 0 && isDenySection(section.Name()) {
+		if len(rule.ResolveCIDRs) > 0 && isDeny {
 			LogStartupProblem(1, log.WARN, "[%s] RESOLVE_CIDRS is ignored on deny rules: a DOMAINS match denies regardless of where the name resolves", section.Name())
 		}
 
@@ -279,12 +279,4 @@ func loadRules(sections []ConfigSection) []policy.Rule {
 		log.Fatal("%d invalid [egress] rule(s), fix them so the configured policy applies", invalid)
 	}
 	return rules
-}
-
-// isDenySection reports whether a rule section name carries a deny component:
-// [egress.deny.<name>] and [egress.scopes.<scope>.deny.<name>], but not a scope
-// or rule merely named "deny".
-func isDenySection(sectionName string) bool {
-	parts := strings.Split(strings.TrimPrefix(sectionName, "egress."), ".")
-	return len(parts) >= 2 && parts[len(parts)-2] == "deny"
 }

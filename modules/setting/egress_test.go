@@ -38,7 +38,7 @@ func ruleSections(t *testing.T, cfg ConfigProvider, names ...string) []ConfigSec
 }
 
 func TestLoadRulesEmpty(t *testing.T) {
-	rules := loadRules(nil)
+	rules := loadRules(nil, false)
 	assert.NotNil(t, rules)
 	assert.Empty(t, rules)
 }
@@ -50,7 +50,7 @@ DOMAINS = *.partner.com, oauth.provider.com
 `)
 	require.NoError(t, err)
 
-	rules := loadRules(ruleSections(t, cfg, "egress.allow.partners"))
+	rules := loadRules(ruleSections(t, cfg, "egress.allow.partners"), false)
 	require.Len(t, rules, 1)
 	assert.Equal(t, "partners", rules[0].Name, "the rule name is the <name> part of [egress.allow.partners]")
 	assert.Equal(t, []string{"*.partner.com", "oauth.provider.com"}, rules[0].Domains)
@@ -69,7 +69,7 @@ PORTS = 80, 443
 `)
 	require.NoError(t, err)
 
-	rules := loadRules(ruleSections(t, cfg, "egress.deny.metadata"))
+	rules := loadRules(ruleSections(t, cfg, "egress.deny.metadata"), true)
 	require.Len(t, rules, 1)
 	rule := rules[0]
 	assert.Equal(t, "metadata", rule.Name, "the rule name is the <name> part of [egress.deny.metadata]")
@@ -98,7 +98,7 @@ func TestLoadRulesPorts(t *testing.T) {
 	} {
 		cfg, err := NewConfigProviderFromData("[egress.allow.a]\nDOMAINS = a.example.com\nPORTS = " + tc.ports + "\n")
 		require.NoError(t, err)
-		rules := loadRules(ruleSections(t, cfg, "egress.allow.a"))
+		rules := loadRules(ruleSections(t, cfg, "egress.allow.a"), false)
 		require.Len(t, rules, 1, "PORTS = %q", tc.ports)
 		for _, p := range tc.covered {
 			assert.Truef(t, portsContain(rules[0].Ports, p), "PORTS = %q should cover %d", tc.ports, p)
@@ -120,7 +120,7 @@ CIDRS = 192.168.0.0/16
 `)
 	require.NoError(t, err)
 
-	rules := loadRules(ruleSections(t, cfg, "egress.allow.b", "egress.deny.a", "egress.allow.c"))
+	rules := loadRules(ruleSections(t, cfg, "egress.allow.b", "egress.deny.a", "egress.allow.c"), false)
 	require.Len(t, rules, 3)
 	assert.Equal(t, "b", rules[0].Name)
 	assert.Equal(t, "a", rules[1].Name)
@@ -140,7 +140,7 @@ CIDRS = 10.0.0.0/8
 	require.NoError(t, err)
 	// section.Key() walks up to the parent sections by design, loadRules must
 	// use ConfigSectionKey (own keys only) so they do not leak into the rule
-	rules := loadRules(ruleSections(t, cfg, "egress.allow.child"))
+	rules := loadRules(ruleSections(t, cfg, "egress.allow.child"), false)
 	require.Len(t, rules, 1)
 	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, rules[0].CIDRs)
 	assert.Empty(t, rules[0].Domains, "DOMAINS of the parent [egress] section must not leak into the rule")
@@ -163,7 +163,7 @@ DOMAINS = good.example.com
 `)
 	require.NoError(t, err)
 	assert.PanicsWithValue(t, "log.Fatal", func() {
-		loadRules(ruleSections(t, cfg, "egress.allow.bad1", "egress.deny.bad2", "egress.allow.good"))
+		loadRules(ruleSections(t, cfg, "egress.allow.bad1", "egress.deny.bad2", "egress.allow.good"), false)
 	})
 	assert.Len(t, StartupProblems, 2, "each invalid rule is reported before the fatal")
 }
@@ -179,7 +179,7 @@ PORTS = 8080
 `)
 	require.NoError(t, err)
 
-	rules := loadRules(ruleSections(t, cfg, "egress.allow.mixed"))
+	rules := loadRules(ruleSections(t, cfg, "egress.allow.mixed"), false)
 	require.Len(t, rules, 1)
 	rule := rules[0]
 	assert.Equal(t, []string{"domains.example.com"}, rule.Domains)
