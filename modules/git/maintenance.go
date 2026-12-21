@@ -34,10 +34,10 @@ const (
 	fullRepackTimestampFile = ".gitea-full-repack-timestamp"
 )
 
-func MaintainRepository(ctx context.Context, repo RepositoryFacade) (changed bool, _ error) {
+func MaintainRepository(ctx context.Context, repo RepositoryFacade, eager bool) (changed bool, _ error) {
 	repoPath := gitrepo.RepoLocalPath(repo)
 	stats, changed, err := scanRepository(repoPath)
-	if err != nil {
+	if err = errors.Join(err, ctx.Err()); err != nil {
 		return changed, err
 	}
 
@@ -48,7 +48,7 @@ func MaintainRepository(ctx context.Context, repo RepositoryFacade) (changed boo
 		}
 		return nil
 	}
-	if stats.needsFullRepack() {
+	if eager || stats.needsFullRepack() {
 		timestampErr := os.WriteFile(filepath.Join(repoPath, fullRepackTimestampFile), nil, 0o644) // before "git gc" runs, so a failing one waits for the next period like in Gitaly
 		return true, errors.Join(timestampErr, run(gitcmd.NewCommand("gc").AddArguments(gitcmd.ToTrustedCmdArgs(setting.Git.GCArgs)...)))
 	}
@@ -93,7 +93,7 @@ func scanRepository(repoPath string) (stats maintenanceStats, removed bool, _ er
 		}
 	}
 
-	for _, name := range []string{"HEAD.lock", "config.lock", "packed-refs.lock", "packed-refs.new", "objects/info/commit-graph.lock", "objects/info/commit-graphs/commit-graph-chain.lock", "objects/pack/multi-pack-index.lock", "reftable/tables.list.lock"} {
+	for _, name := range []string{"HEAD.lock", "config.lock", "gc.pid.lock", "packed-refs.lock", "packed-refs.new", "objects/info/commit-graph.lock", "objects/info/commit-graphs/commit-graph-chain.lock", "objects/pack/multi-pack-index.lock", "reftable/tables.list.lock"} {
 		removeFileIfOlder(filepath.Join(repoPath, name), staleLockAge)
 	}
 	if info, err := os.Lstat(filepath.Join(repoPath, "packed-refs")); !failed(err) {

@@ -66,8 +66,8 @@ func registerRepoMaintenance() {
 		Enabled:    true,
 		RunAtStart: false,
 		Schedule:   "@hourly",
-	}, func(ctx context.Context, _doer *user_model.User, _config *BaseConfig) error {
-		return repo_service.MaintainRepositories(ctx)
+	}, func(ctx context.Context, doer *user_model.User, _config *BaseConfig) error {
+		return repo_service.MaintainRepositories(ctx, isManualRun(doer))
 	})
 }
 

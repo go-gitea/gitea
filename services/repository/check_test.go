@@ -4,6 +4,7 @@
 package repository
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,31 +19,30 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMaintainRepositoryRemovesStaleLocksInRepoAndWiki(t *testing.T) {
-	repo := &repo_model.Repository{OwnerName: "owner", Name: t.Name()}
-	mtime := time.Now().Add(-2 * time.Hour)
-	var locks []string
-	for _, gitRepo := range []gitrepo.RepositoryFacade{repo, repo.WikiStorageRepo()} {
-		lock := filepath.Join(gitrepo.RepoLocalPath(gitRepo), "HEAD.lock")
-		require.NoError(t, os.MkdirAll(filepath.Dir(lock), 0o755))
-		require.NoError(t, os.WriteFile(lock, nil, 0o644))
-		require.NoError(t, os.Chtimes(lock, mtime, mtime))
-		locks = append(locks, lock)
-	}
-
-	require.NoError(t, maintainRepository(t.Context(), repo))
-	for _, lock := range locks {
-		assert.NoFileExists(t, lock)
-	}
-}
-
-func TestMaintainRepositoryReportsFailure(t *testing.T) {
+func TestMaintainRepository(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	repo := &repo_model.Repository{OwnerName: "owner", Name: t.Name()}
 	repoPath := gitrepo.RepoLocalPath(repo)
-	require.NoError(t, os.MkdirAll(repoPath, 0o755))
+	mtime := time.Now().Add(-2 * time.Hour)
+	locks := []string{filepath.Join(repoPath, "HEAD.lock"), filepath.Join(gitrepo.RepoLocalPath(repo.WikiStorageRepo()), "HEAD.lock")}
+	for _, lock := range locks {
+		require.NoError(t, os.MkdirAll(filepath.Dir(lock), 0o755))
+		require.NoError(t, os.WriteFile(lock, nil, 0o644))
+		require.NoError(t, os.Chtimes(lock, mtime, mtime))
+	}
 	require.NoError(t, os.WriteFile(filepath.Join(repoPath, "objects"), nil, 0o644))
 
-	require.NoError(t, maintainRepository(t.Context(), repo))
-	unittest.AssertExistsAndLoadBean(t, &system_model.Notice{Type: system_model.NoticeRepository}, unittest.Cond("description LIKE ?", "Failed to maintain "+repo.LogString()+":%"))
+	notice := &system_model.Notice{Type: system_model.NoticeRepository}
+	failed := unittest.Cond("description LIKE ?", "Failed to maintain "+repo.LogString()+":%")
+
+	cancelledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	assert.False(t, maintainGitRepository(cancelledCtx, repo, false))
+	unittest.AssertNotExistsBean(t, notice, failed)
+
+	require.NoError(t, maintainRepository(t.Context(), repo, false))
+	for _, lock := range locks {
+		assert.NoFileExists(t, lock)
+	}
+	unittest.AssertExistsAndLoadBean(t, notice, failed)
 }

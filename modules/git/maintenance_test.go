@@ -4,6 +4,7 @@
 package git
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,7 +32,7 @@ func TestRemoveStaleFiles(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(quarantinePath, "pack"), 0o755))
 	require.NoError(t, os.Chtimes(quarantinePath, time.Now().Add(-4*day), time.Now().Add(-4*day)))
 	stale := []string{
-		writeFile("HEAD.lock", "", 2*time.Hour),
+		writeFile("gc.pid.lock", "", 2*time.Hour),
 		writeFile("packed-refs.new", "", 2*time.Hour),
 		writeFile("objects/info/commit-graphs/commit-graph-chain.lock", "", 2*time.Hour),
 		writeFile("reftable/tables.list.lock", "", 2*time.Hour),
@@ -77,8 +78,8 @@ func TestMaintainRepository(t *testing.T) {
 		}
 		require.NoError(t, ForceFastImport(t.Context(), repo, commits))
 	}
-	maintain := func() maintenanceStats {
-		changed, err := MaintainRepository(t.Context(), repo)
+	maintain := func(eager bool) maintenanceStats {
+		changed, err := MaintainRepository(t.Context(), repo, eager)
 		require.NoError(t, err)
 		assert.True(t, changed)
 		stats, _, err := scanRepository(repoPath)
@@ -88,7 +89,14 @@ func TestMaintainRepository(t *testing.T) {
 	importPack("a", 1)
 	importPack("b", 1)
 	require.NoError(t, util.WriteRegularPathFile(repoPath, "objects/17/tmp_obj_a", nil, 0o755, 0o644))
-	stats := maintain()
+	timestampPath := filepath.Join(repoPath, fullRepackTimestampFile)
+	cancelledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := MaintainRepository(cancelledCtx, repo, true)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.NoFileExists(t, timestampPath)
+
+	stats := maintain(false)
 	assert.Equal(t, 1, stats.collectablePacks)
 	assert.Zero(t, stats.looseObjects)
 	assert.Zero(t, stats.looseRefs)
@@ -96,16 +104,18 @@ func TestMaintainRepository(t *testing.T) {
 
 	importPack("c", 1)
 	importPack("d", 1)
-	stats = maintain()
+	stats = maintain(false)
 	assert.Zero(t, stats.untrackedPacks)
 	assert.FileExists(t, filepath.Join(repoPath, "objects/info/commit-graphs/commit-graph-chain"))
 
 	importPack("r", 20)
-	assert.Zero(t, maintain().looseRefs)
+	assert.Zero(t, maintain(false).looseRefs)
 
-	mtime := time.Now().Add(-fullRepackPeriod - time.Hour)
-	require.NoError(t, os.Chtimes(filepath.Join(repoPath, fullRepackTimestampFile), mtime, mtime))
-	assert.Equal(t, 1, maintain().collectablePacks)
+	mtime := time.Now().Add(-time.Hour)
+	require.NoError(t, os.Chtimes(timestampPath, mtime, mtime))
+	stats = maintain(true)
+	assert.Equal(t, 1, stats.collectablePacks)
+	assert.WithinDuration(t, time.Now(), stats.lastFullRepack, time.Minute)
 }
 
 func TestMaintenanceStatsThresholds(t *testing.T) {
@@ -120,7 +130,7 @@ func TestMaintenanceStatsThresholds(t *testing.T) {
 	assert.False(t, maintenanceStats{looseRefs: 66, packedRefsSize: mib}.needsRefPacking())
 	assert.True(t, maintenanceStats{looseRefs: 67, packedRefsSize: mib}.needsRefPacking())
 	assert.False(t, maintenanceStats{collectablePacks: 1}.needsFullRepack())
-	assert.True(t, maintenanceStats{collectablePacks: 2}.needsFullRepack())
+	assert.True(t, maintenanceStats{collectablePacks: 2, lastFullRepack: time.Now().Add(-fullRepackPeriod - time.Hour)}.needsFullRepack())
 	assert.False(t, maintenanceStats{collectablePacks: 2, lastFullRepack: time.Now()}.needsFullRepack())
 	assert.True(t, maintenanceStats{looseObjects: 1280}.needsFullRepack())
 }

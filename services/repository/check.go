@@ -59,16 +59,18 @@ func GitFsckRepo(ctx context.Context, repo *repo_model.Repository, timeout time.
 	return nil
 }
 
-func MaintainRepositories(ctx context.Context) error {
-	return db.Iterate(ctx, nil, maintainRepository)
+func MaintainRepositories(ctx context.Context, eager bool) error {
+	return db.Iterate(ctx, nil, func(ctx context.Context, repo *repo_model.Repository) error {
+		return maintainRepository(ctx, repo, eager)
+	})
 }
 
-func maintainRepository(ctx context.Context, repo *repo_model.Repository) error {
+func maintainRepository(ctx context.Context, repo *repo_model.Repository, eager bool) error {
 	if ctx.Err() != nil {
 		return db.ErrCancelledf("before maintenance of %s", repo.FullName())
 	}
-	maintainGitRepository(ctx, repo.WikiStorageRepo())
-	if maintainGitRepository(ctx, repo) {
+	maintainGitRepository(ctx, repo.WikiStorageRepo(), eager)
+	if maintainGitRepository(ctx, repo, eager) {
 		if err := repo_module.UpdateRepoSize(ctx, repo); err != nil {
 			reportMaintenanceFailure("Failed to update the size of %s: %v", repo.LogString(), err)
 		}
@@ -76,14 +78,17 @@ func maintainRepository(ctx context.Context, repo *repo_model.Repository) error 
 	return nil
 }
 
-func maintainGitRepository(ctx context.Context, gitRepo git.RepositoryFacade) (changed bool) {
+func maintainGitRepository(ctx context.Context, gitRepo git.RepositoryFacade, eager bool) (changed bool) {
 	if exist, err := git.IsRepositoryExist(ctx, gitRepo); !exist {
 		if err != nil {
 			log.Error("Failed to check %s: %v", gitRepo.LogString(), err)
 		}
 		return false
 	}
-	changed, err := git.MaintainRepository(ctx, gitRepo)
+	changed, err := git.MaintainRepository(ctx, gitRepo, eager)
+	if ctx.Err() != nil {
+		return false
+	}
 	if err != nil {
 		reportMaintenanceFailure("Failed to maintain %s: %v", gitRepo.LogString(), err)
 	}
