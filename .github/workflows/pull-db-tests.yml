@@ -10,6 +10,7 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read # paths-filter lists PR files via the API
 
 jobs:
   files-changed:
@@ -166,6 +167,59 @@ jobs:
           GITHUB_READ_TOKEN: ${{ secrets.GITHUB_READ_TOKEN }}
       - run: make test-check
 
+  test-windows-unit:
+    if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
+    needs: files-changed
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/go-setup
+      - run: make test-backend
+        shell: bash
+        env:
+          GITEA_TEST_CI_SKIP_EXTERNAL: true
+          GOTEST_FLAGS: -timeout=20m
+
+  test-windows-sqlite-shard-1:
+    if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
+    needs: files-changed
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/go-setup
+      - uses: ./.github/actions/windows-sqlite-shard
+        with:
+          shard: 1
+          total-shards: 3
+
+  test-windows-sqlite-shard-2:
+    if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
+    needs: files-changed
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/go-setup
+      - uses: ./.github/actions/windows-sqlite-shard
+        with:
+          shard: 2
+          total-shards: 3
+
+  test-windows-sqlite-shard-3:
+    if: needs.files-changed.outputs.backend == 'true' || needs.files-changed.outputs.actions == 'true'
+    needs: files-changed
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/go-setup
+      - uses: ./.github/actions/windows-sqlite-shard
+        with:
+          shard: 3
+          total-shards: 3
+
   test-mysql:
     if: needs.files-changed.outputs.backend == 'true'
     needs: files-changed
@@ -219,7 +273,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       mssql:
-        image: mcr.microsoft.com/mssql/server:2019-latest@sha256:debdc21628cddd1a4433371c601c8dee9bad3533ae8b18fe9dc8c5596368b10d
+        image: mcr.microsoft.com/mssql/server:2019-latest@sha256:e3c2c8911e8f28802fc739927755be889bb28576442a639275f2cf6c4a3dce5e
         env:
           ACCEPT_EULA: Y
           MSSQL_PID: Standard

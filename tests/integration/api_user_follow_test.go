@@ -37,6 +37,7 @@ func TestAPIFollow(t *testing.T) {
 		req := NewRequest(t, "PUT", "/api/v1/user/following/"+user1).
 			AddTokenAuth(token2)
 		MakeRequest(t, req, http.StatusNoContent)
+		MakeRequest(t, NewRequest(t, "PUT", "/api/v1/user/following/user31").AddTokenAuth(getUserToken(t, "user2", auth_model.AccessTokenScopeWriteUser)), http.StatusNotFound)
 
 		// blocked user can't follow blocker
 		user34 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 34})

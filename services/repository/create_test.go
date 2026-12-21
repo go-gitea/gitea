@@ -41,7 +41,7 @@ func TestCreateRepositoryDirectly(t *testing.T) {
 
 		unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: user2.Name, Name: createdRepo.Name})
 
-		assert.NoError(t, git.ForceFastImport(t.Context(), createdRepo, []git.FastImportCommit{{
+		assert.NoError(t, git.ForceFastImport(t.Context(), createdRepo, []git.FastImportCommand{{
 			Ref:   git.BranchPrefix + createdRepo.DefaultBranch,
 			Files: []git.FastImportFile{{Path: "existing.txt"}},
 		}}))

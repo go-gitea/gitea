@@ -210,3 +210,20 @@ OvSXaRmpzyTLHvsXg/M9EcwbAAA=`
 		assert.ErrorIs(t, err, ErrInvalidPackage)
 	})
 }
+
+func TestUpdateMerger(t *testing.T) {
+	collection := func(short string, packageNames ...string) *Collection {
+		coll := &Collection{Short: short}
+		for _, name := range packageNames {
+			coll.Packages = append(coll.Packages, &UpdatePackage{Name: name, Version: "1.0", Release: "1", Arch: "x86_64"})
+		}
+		return coll
+	}
+
+	update := &Update{PkgList: []*Collection{collection("el9", "a")}}
+	merger := UpdateMerger{Update: update}
+	merger.MergePkgList([]*Collection{collection("el9", "a", "b"), collection("el8", "a")})
+	merger.MergePkgList([]*Collection{collection("el8", "a", "c")})
+
+	assert.Equal(t, []*Collection{collection("el9", "a", "b"), collection("el8", "a", "c")}, update.PkgList)
+}
