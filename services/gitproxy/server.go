@@ -22,14 +22,17 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
+	"gitea.dev/modules/consts"
 	"gitea.dev/modules/egress"
 	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 
 	"github.com/Azure/go-ntlmssp"
 	"golang.org/x/net/proxy"
@@ -95,14 +98,31 @@ func Run(ctx context.Context) error {
 	handler := newServer(gitPolicy, basicAuth(user), proxyTLS)
 	handler.proxyNTLM = strings.EqualFold(gitOption("http.proxyAuthMethod", "GIT_HTTP_PROXY_AUTHMETHOD"), "ntlm")
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-	context.AfterFunc(ctx, func() { _ = srv.Close() })
+	context.AfterFunc(ctx, func() {
+		running.Store(false)
+		_ = srv.Close()
+	})
 	go func() {
 		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 			log.Error("git proxy: %v", err)
 		}
 	}()
 	gitcmd.SetExtraEnvs(gitEnvs((&url.URL{Scheme: "http", User: user, Host: ln.Addr().String()}).String()))
+	running.Store(true)
 	return nil
+}
+
+var running atomic.Bool
+
+// SSHProxyCommand tunnels ssh like git:// remotes, empty while the proxy isn't running
+func SSHProxyCommand() string {
+	if !running.Load() {
+		return ""
+	}
+	if consts.IsWindows { // Win32-OpenSSH runs it without a POSIX shell
+		return `"` + setting.AppPath + `" %h %p`
+	}
+	return util.ShellEscape(setting.AppPath) + " %h %p"
 }
 
 // gitEnvs route git's http(s) remotes through proxyURL and its git:// remotes through MaybeTunnel, command scope config beats every config file and keeps the credentials out of process listings
@@ -111,9 +131,10 @@ func gitEnvs(proxyURL string) []string {
 		"GIT_CONFIG_PARAMETERS=" + strings.TrimSpace(os.Getenv("GIT_CONFIG_PARAMETERS")+" 'http.proxy="+proxyURL+"'"),
 		"GIT_HTTP_PROXY_AUTHMETHOD=basic",
 		"no_proxy=", "NO_PROXY=", // git honors no_proxy even for a configured proxy
+		proxyURLEnv + "=" + proxyURL,
 	}
 	if setting.GitConfig.GetOption("core.gitProxy") == "" { // the operator's own git:// proxy command stays in charge
-		envs = append(envs, "GIT_PROXY_COMMAND="+setting.AppPath, proxyURLEnv+"="+proxyURL)
+		envs = append(envs, "GIT_PROXY_COMMAND="+setting.AppPath)
 	}
 	return envs
 }

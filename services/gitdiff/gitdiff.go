@@ -81,6 +81,7 @@ type DiffLine struct {
 	Comments    issues_model.CommentList // related PR code comments
 	SectionInfo *DiffLineSectionInfo
 	IsTruncated bool
+	NoEOL       bool // followed by "\ No newline at end of file"
 
 	cachedDiffInline *DiffInlineComputed
 }
@@ -1101,7 +1102,9 @@ func parseHunks(ctx context.Context, curFile *DiffFile, maxLines, maxLineCharact
 				return nil, fmt.Errorf("unexpected line in hunk: %s", string(lineBytes))
 			}
 			// Technically this should be the end the file!
-			// FIXME: we should be putting a marker at the end of the file if there is no terminal new line
+			if !curFile.IsIncomplete && curSection != nil && len(curSection.Lines) > 0 { // once a line is skipped, all later ones are too
+				curSection.Lines[len(curSection.Lines)-1].NoEOL = true
+			}
 			continue
 		case '+':
 			curFile.Addition++
@@ -1366,7 +1369,7 @@ func getDiffBasic(ctx context.Context, gitRepo *git.Repository, opts *DiffOption
 	}
 
 	cmdDiff.AddDynamicArguments(beforeCommitID.String(), opts.AfterCommitID)
-	cmdDiff.AddDashesAndList(files...)
+	cmdDiff.AddDashesAndLiteralPaths(files...)
 
 	cmdCtx, cmdCancel := context.WithCancel(ctx)
 	defer cmdCancel()
@@ -1404,10 +1407,7 @@ func GetDiffForRender(ctx context.Context, repoLink string, gitRepo *git.Reposit
 
 	startTime := time.Now()
 
-	checker, err := attribute.NewBatchChecker(ctx, gitRepo, opts.AfterCommitID, []string{attribute.LinguistVendored, attribute.LinguistGenerated, attribute.LinguistLanguage, attribute.GitlabLanguage, attribute.Diff})
-	if err != nil {
-		return nil, err
-	}
+	checker := attribute.NewBatchChecker(ctx, gitRepo, opts.AfterCommitID, []string{attribute.LinguistVendored, attribute.LinguistGenerated, attribute.LinguistLanguage, attribute.GitlabLanguage, attribute.Diff})
 	defer checker.Close()
 
 	for _, diffFile := range diff.Files {
@@ -1594,6 +1594,9 @@ func CommentAsDiff(ctx context.Context, c *issues_model.Comment) (*Diff, error) 
 	secs := diff.Files[0].Sections
 	if len(secs) == 0 {
 		return nil, fmt.Errorf("no sections found for comment ID: %d", c.ID)
+	}
+	for _, line := range secs[0].Lines {
+		line.NoEOL = false // the patch ends at the commented line, so that line's marker is never in it
 	}
 	return diff, nil
 }

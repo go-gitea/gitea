@@ -10,10 +10,12 @@ import (
 
 	deploykey_model "gitea.dev/models/deploykey"
 	"gitea.dev/models/perm"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/user"
 	"gitea.dev/modules/private"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPIPrivateNoServ(t *testing.T) {
@@ -76,6 +78,11 @@ func TestAPIPrivateServ(t *testing.T) {
 				assert.Equal(t, testCase.repoID, results.RepoID)
 			}
 		}
+
+		require.NoError(t, repo_model.NewRedirect(ctx, 15, 19, "old_private", "big_test_private_1"))
+		_, extra := private.ServCommand(ctx, 1, "user15", "old_private", perm.AccessModeRead, "git-upload-pack", "")
+		assert.Contains(t, extra.UserMsg, "user15/old_private")
+		assert.NotContains(t, extra.UserMsg, "big_test_private_1")
 
 		// Add reading deploy key
 		testContent := "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBGXEEzWmm1dxb+57RoK5KVCL0w2eNv9cqJX2AGGVlkFsVDhOXHzsadS3LTK4VlEbbrDMJdoti9yM8vclA8IeRacAAAAEc3NoOg== nocomment"

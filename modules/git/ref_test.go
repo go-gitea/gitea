@@ -58,3 +58,16 @@ func TestParseRefSuffix(t *testing.T) {
 		assert.Equal(t, c.suffix, suffix, "ref: %s", c.ref)
 	}
 }
+
+func TestIsValidRevision(t *testing.T) {
+	for _, rev := range []string{"main", "refs/heads/feat/x", "v1.0", "c0ffee", "user@host", "HEAD~3", "main^2", "main~2^"} {
+		assert.True(t, IsValidRevision(rev), "rev: %s", rev)
+	}
+	for _, rev := range []string{
+		"-main", "^main", "main x", "main..dev", "main...dev",
+		":/fix", "main^{/fix}", "main^{}", "main^{tree}", "main:path", ":path",
+		"@", "@{-1}", "main@{1}", "main@{upstream}", "main^!", "main^@", "main^-",
+	} {
+		assert.False(t, IsValidRevision(rev), "rev: %s", rev)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type testQueueBasicOptions struct {
@@ -22,7 +23,8 @@ func testQueueBasic(t *testing.T, newFn func(cfg *BaseConfig) (baseQueue, error)
 	isUnique := opts.UniqueQueue
 	t.Run(fmt.Sprintf("testQueueBasic-%s-unique:%v", cfg.ManagedName, isUnique), func(t *testing.T) {
 		q, err := newFn(cfg)
-		assert.NoError(t, err)
+		require.NoError(t, err)
+		defer q.Close()
 
 		ctx := t.Context()
 		assert.NoError(t, q.RemoveAll(ctx))

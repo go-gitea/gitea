@@ -5,14 +5,11 @@ package lfs
 
 import (
 	"net/url"
-	"os"
 	"path"
-	"path/filepath"
 	"strings"
 
 	giturl "gitea.dev/modules/git/url"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/util"
 )
 
 // DetermineEndpoint determines an endpoint from the clone url or uses the specified LFS url.
@@ -31,10 +28,6 @@ func endpointFromCloneURL(rawurl string) *url.URL {
 
 	ep.Path = strings.TrimSuffix(ep.Path, "/")
 
-	if ep.Scheme == "file" {
-		return ep
-	}
-
 	if path.Ext(ep.Path) == ".git" {
 		ep.Path += "/info/lfs"
 	} else {
@@ -47,10 +40,6 @@ func endpointFromCloneURL(rawurl string) *url.URL {
 func endpointFromURL(rawurl string) *url.URL {
 	if rawurl == "" {
 		return nil
-	}
-
-	if strings.HasPrefix(rawurl, "/") {
-		return endpointFromLocalPath(rawurl)
 	}
 
 	gitURL, err := giturl.ParseGitURL(rawurl)
@@ -67,49 +56,13 @@ func endpointFromURL(rawurl string) *url.URL {
 		u.Scheme = "https"
 		return u
 	case "ssh", "git+ssh":
-		u.Scheme = "https"    // is it possible http?
-		u.Host = u.Hostname() // remove ssh port if any
+		u.Scheme = "https"                                // is it possible http?
+		u.Host = strings.TrimSuffix(u.Host, ":"+u.Port()) // remove ssh port if any, keeping IPv6 brackets
 		u.Path = "/" + strings.TrimPrefix(u.Path, "/")
 		u.User = nil
 		return u
-	case "file":
-		return u
 	default:
-		if _, err := os.Stat(rawurl); err == nil {
-			return endpointFromLocalPath(rawurl)
-		}
-
 		log.Error("lfs.endpointFromUrl: unknown url")
 		return nil
 	}
-}
-
-func endpointFromLocalPath(path string) *url.URL {
-	var slash string
-	if abs, err := filepath.Abs(path); err == nil {
-		if !strings.HasPrefix(abs, "/") {
-			slash = "/"
-		}
-		path = abs
-	}
-
-	var gitpath string
-	if filepath.Base(path) == ".git" {
-		gitpath = path
-		path = filepath.Dir(path)
-	} else {
-		gitpath = filepath.Join(path, ".git")
-	}
-
-	if _, err := os.Stat(gitpath); err == nil {
-		path = gitpath
-	} else if _, err := os.Stat(path); err != nil {
-		return nil
-	}
-
-	path = "file://" + slash + util.PathEscapeSegments(filepath.ToSlash(path))
-
-	u, _ := url.Parse(path)
-
-	return u
 }
