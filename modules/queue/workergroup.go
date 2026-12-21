@@ -38,7 +38,6 @@ type workerGroup[T any] struct {
 
 	batchBuffer []T
 	popItemChan chan []byte
-	popItemErr  chan error
 }
 
 func (wg *workerGroup[T]) doPrepareWorkerContext() {
@@ -216,12 +215,10 @@ func (q *WorkerPoolQueue[T]) doFlush(wg *workerGroup[T], flush flushType) {
 		wg.batchBuffer = nil
 		for {
 			select {
-			case <-wg.popItemChan:
-			case err := <-wg.popItemErr:
-				if !q.isCtxRunCanceled() {
-					log.Error("Failed to pop item from queue %q (doFlush): %v", q.GetName(), err)
+			case _, dataOk := <-wg.popItemChan:
+				if !dataOk {
+					return
 				}
-				return
 			case <-q.batchChan:
 			case <-q.ctxRun.Done():
 				return
@@ -259,11 +256,6 @@ loop:
 			} else {
 				q.doWorkerHandle([]T{v})
 			}
-		case err := <-wg.popItemErr:
-			if !q.isCtxRunCanceled() {
-				log.Error("Failed to pop item from queue %q (doFlush): %v", q.GetName(), err)
-			}
-			return
 		case <-time.After(20 * time.Millisecond):
 			// There is no reliable way to make sure all queue items are consumed by the Flush, there always might be some items stored in some buffers/temp variables.
 			// If we run Gitea in a cluster, we can even not guarantee all items are consumed in a deterministic instance.
@@ -278,15 +270,6 @@ loop:
 	}
 }
 
-func (q *WorkerPoolQueue[T]) isCtxRunCanceled() bool {
-	select {
-	case <-q.ctxRun.Done():
-		return true
-	default:
-		return false
-	}
-}
-
 var skipFlushChan = make(chan flushType) // an empty flush chan, used to skip reading other flush requests
 
 // doRun is the main loop of the queue. All related "doXxx" functions are executed in its context.
@@ -298,7 +281,7 @@ func (q *WorkerPoolQueue[T]) doRun() {
 
 	wg := &workerGroup[T]{q: q}
 	wg.doPrepareWorkerContext()
-	wg.popItemChan, wg.popItemErr = popItemByChan(q.ctxRun, q.baseQueue.PopItem)
+	wg.popItemChan = popItemByChan(q.ctxRun, q.GetName(), q.baseQueue.PopItem)
 
 	defer func() {
 		q.ctxRunCancel()
@@ -368,11 +351,6 @@ func (q *WorkerPoolQueue[T]) doRun() {
 		case <-batchDispatchC:
 			batchDispatchC = infiniteTimerC
 			q.doDispatchBatchToWorker(wg, q.flushChan)
-		case err := <-wg.popItemErr:
-			if !q.isCtxRunCanceled() {
-				log.Error("Failed to pop item from queue %q (doRun): %v", q.GetName(), err)
-			}
-			return
 		}
 	}
 }
