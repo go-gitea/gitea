@@ -1114,6 +1114,7 @@
   "repo.migrate.ssh_key_not_allowed": "Only the repository owner, or an owner of the organization, can authenticate with its managed SSH key.",
   "repo.migrate.ssh_key_missing": "The managed SSH key to authenticate with doesn't exist yet, generate it in the key settings first.",
   "repo.migrate.permission_denied_blocked": "You cannot import from disallowed hosts. Please ask the admin to check the ALLOWED_HOST_LIST/BLOCKED_HOST_LIST settings in the [migrations] section.",
+  "repo.migrate.permission_denied_blocked_reason": "You cannot import from disallowed hosts: %s",
   "repo.migrate.invalid_lfs_endpoint": "The LFS endpoint is not valid.",
   "repo.migrate.failed": "Migration failed: %v",
   "repo.migrate.migrate_items_options": "Access Token is required to migrate additional items",
