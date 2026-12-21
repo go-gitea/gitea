@@ -146,13 +146,20 @@ func (t *Team) LogString() string {
 }
 
 // LoadUnits load a list of available units for a team
-func (t *Team) LoadUnits(ctx context.Context) (err error) {
+func (t *Team) LoadUnits(ctx context.Context) error {
 	if t.Units != nil {
 		return nil
 	}
 
-	t.Units, err = getUnitsByTeamID(ctx, t.ID)
-	return err
+	units, err := getUnitsByTeamID(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	if units == nil {
+		units = []*TeamUnit{}
+	}
+	t.Units = units
+	return nil
 }
 
 // GetUnitsMap returns the team units permissions
@@ -202,15 +209,9 @@ func (t *Team) UnitAccessMode(ctx context.Context, tp unit.Type) perm.AccessMode
 }
 
 func (t *Team) UnitAccessModeEx(ctx context.Context, tp unit.Type) (mode perm.AccessMode, exist bool) {
-	mode, exist, err := t.UnitAccessModeWithError(ctx, tp)
-	if err != nil {
+	if err := t.LoadUnits(ctx); err != nil {
 		log.Error("Error loading team (ID: %d) units: %v", t.ID, err)
 	}
-	return mode, exist
-}
-
-func (t *Team) UnitAccessModeWithError(ctx context.Context, tp unit.Type) (mode perm.AccessMode, exist bool, err error) {
-	err = t.LoadUnits(ctx)
 	for _, u := range t.Units {
 		if u.Type == tp {
 			mode, exist = u.AccessMode, true
@@ -221,7 +222,7 @@ func (t *Team) UnitAccessModeWithError(ctx context.Context, tp unit.Type) (mode 
 	if unitDef, ok := unit.Units[tp]; ok {
 		mode = min(mode, unitDef.MaxPerm())
 	}
-	return mode, exist || t.AccessMode > perm.AccessModeNone, err
+	return mode, exist || t.AccessMode > perm.AccessModeNone
 }
 
 // IsUsableTeamName tests if a name could be as team name

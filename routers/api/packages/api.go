@@ -46,9 +46,6 @@ import (
 
 func reqPackageAccess(accessMode perm.AccessMode) func(ctx *context.Context) {
 	return func(ctx *context.Context) {
-		if ctx.HandleRequestContextError() {
-			return
-		}
 		if scope, ok := user_model.GetDoerTokenScope(ctx.Doer); ok {
 			scopeMatched, err := scope.HasScope(auth_model.GetRequiredScopes(auth_model.GetScopeLevelFromAccessMode(accessMode), auth_model.AccessTokenScopeCategoryPackage)...)
 			if err != nil {
@@ -91,39 +88,9 @@ func verifyAuth(r *web.Router, authMethods []auth.Method, opts verifyAuthOptions
 		if opts.afterAuthCallback != nil {
 			opts.afterAuthCallback(ctx, err)
 		} else if err != nil {
-			handleAuthError(ctx, err, func() {
-				log.Error("Failed to verify user: %v", err)
-				ctx.HTTPError(http.StatusUnauthorized, "Failed to authenticate user")
-			})
+			log.Error("Failed to verify user: %v", err)
+			ctx.HTTPError(http.StatusUnauthorized, "Failed to authenticate user")
 		}
-	})
-}
-
-func handleAuthError(ctx *context.Context, err error, onUnauthorized func()) {
-	if err == nil {
-		return
-	}
-	if ctx.HandleRequestContextError() {
-		log.Debug("Failed to verify user because request context ended: %v", err)
-		return
-	}
-	if errors.Is(err, stdctx.DeadlineExceeded) {
-		log.Error("Failed to verify user due to timeout: %v", err)
-		ctx.Status(http.StatusServiceUnavailable)
-		return
-	}
-	if errors.Is(err, stdctx.Canceled) {
-		log.Error("Failed to verify user due to canceled lookup: %v", err)
-		ctx.Status(http.StatusInternalServerError)
-		return
-	}
-	onUnauthorized()
-}
-
-func containerAuthErrorCallback(ctx *context.Context, err error) {
-	handleAuthError(ctx, err, func() {
-		log.Error("Failed to verify container user: %v", err)
-		container.APIUnauthorizedError(ctx)
 	})
 }
 
@@ -571,7 +538,21 @@ func ContainerRoutes() *web.Router {
 		// container auth requires token, so container.Authenticate issues a Ghost user token for anonymous access
 		&Auth{AllowGhostUser: true},
 	}, verifyAuthOptions{
-		afterAuthCallback: containerAuthErrorCallback,
+		afterAuthCallback: func(ctx *context.Context, err error) {
+			if err == nil {
+				return
+			}
+			log.Error("Failed to verify container user: %v", err)
+			reqErr := ctx.Req.Context().Err()
+			switch {
+			case errors.Is(err, stdctx.DeadlineExceeded) || reqErr == stdctx.DeadlineExceeded:
+				ctx.HTTPError(http.StatusServiceUnavailable, "Failed to authenticate user")
+			case errors.Is(err, stdctx.Canceled) || reqErr == stdctx.Canceled || errors.Is(err, errPackageAuthUserLookup):
+				ctx.HTTPError(http.StatusInternalServerError, "Failed to authenticate user")
+			default:
+				container.APIUnauthorizedError(ctx)
+			}
+		},
 	})
 
 	// TODO: Content Discovery / References (not implemented yet)

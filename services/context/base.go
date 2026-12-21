@@ -4,8 +4,6 @@
 package context
 
 import (
-	stdctx "context"
-	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -68,24 +66,6 @@ func (b *Base) Written() bool {
 
 func (b *Base) WrittenStatus() int {
 	return b.Resp.WrittenStatus()
-}
-
-const StatusClientClosedRequest = 499
-
-// HandleRequestContextError writes a response for an ended request context and reports whether it handled it.
-func (b *Base) HandleRequestContextError() bool {
-	err := b.Req.Context().Err()
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, stdctx.DeadlineExceeded) {
-		log.Debug("Request context deadline exceeded: %v", err)
-		b.Status(http.StatusServiceUnavailable)
-	} else {
-		log.Debug("Request context canceled: %v", err)
-		b.Status(StatusClientClosedRequest)
-	}
-	return true
 }
 
 // Status writes status code
