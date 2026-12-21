@@ -547,7 +547,7 @@ func ContainerRoutes() *web.Router {
 			switch {
 			case errors.Is(err, stdctx.DeadlineExceeded) || reqErr == stdctx.DeadlineExceeded:
 				ctx.HTTPError(http.StatusServiceUnavailable, "Failed to authenticate user")
-			case errors.Is(err, stdctx.Canceled) || reqErr == stdctx.Canceled || errors.Is(err, errPackageAuthUserLookup):
+			case errors.Is(err, stdctx.Canceled) || reqErr == stdctx.Canceled || errors.Is(err, auth.ErrTokenUserLookup):
 				ctx.HTTPError(http.StatusInternalServerError, "Failed to authenticate user")
 			default:
 				container.APIUnauthorizedError(ctx)

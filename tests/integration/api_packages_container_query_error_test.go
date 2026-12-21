@@ -18,6 +18,7 @@ import (
 	package_service "gitea.dev/services/packages"
 	"gitea.dev/tests"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"xorm.io/xorm/contexts"
@@ -98,6 +99,8 @@ func TestPackageContainerUploadQueryError(t *testing.T) {
 	}{
 		{"BasicAuthTimeout", context.DeadlineExceeded, http.StatusServiceUnavailable},
 		{"BasicAuthCanceled", context.Canceled, http.StatusInternalServerError},
+		{"BasicAuthPostgresTimeout", &pq.Error{Code: "57014", Message: "canceling statement due to statement timeout"}, http.StatusInternalServerError},
+		{"BasicAuthUserMissing", user_model.ErrUserNotExist{UID: user.ID}, http.StatusUnauthorized},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			failure := &containerQueryError{match: "lower_name", argument: user.ID, err: testCase.err}
@@ -105,7 +108,11 @@ func TestPackageContainerUploadQueryError(t *testing.T) {
 			req.Request = req.Request.WithContext(context.WithValue(req.Request.Context(), containerQueryErrorKey{}, failure))
 			resp := MakeRequest(t, req, testCase.status)
 			assert.True(t, failure.hit)
-			assert.Empty(t, resp.Header().Values("WWW-Authenticate"))
+			if testCase.status == http.StatusUnauthorized {
+				assert.NotEmpty(t, resp.Header().Values("WWW-Authenticate"))
+			} else {
+				assert.Empty(t, resp.Header().Values("WWW-Authenticate"))
+			}
 		})
 	}
 }

@@ -4,8 +4,6 @@
 package packages
 
 import (
-	"errors"
-	"fmt"
 	"net/http"
 
 	user_model "gitea.dev/models/user"
@@ -15,8 +13,6 @@ import (
 )
 
 var _ auth.Method = &Auth{}
-
-var errPackageAuthUserLookup = errors.New("load package token user")
 
 // Auth is for conan and container
 type Auth struct {
@@ -49,11 +45,8 @@ func (a *Auth) Verify(req *http.Request, w http.ResponseWriter, _ auth.DataStore
 	case user_model.ActionsUserID:
 		u = user_model.NewActionsUserWithTaskID(packageMeta.ActionsUserTaskID)
 	default:
-		u, err = user_model.GetUserByID(req.Context(), packageMeta.UserID)
+		u, err = auth.LookupTokenUser(req.Context(), packageMeta.UserID)
 		if err != nil {
-			if !user_model.IsErrUserNotExist(err) {
-				err = fmt.Errorf("%w: %w", errPackageAuthUserLookup, err)
-			}
 			return nil, err
 		}
 		if packageMeta.Scope != "" {
