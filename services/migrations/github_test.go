@@ -299,16 +299,15 @@ func TestGitHubDownloadRepo(t *testing.T) {
 	assert.False(t, isEnd)
 	assertIssuesEqual(t, []*base.Issue{
 		{
-			Number:      1,
-			Title:       "Please add an animated gif icon to the merge button",
-			Content:     "I just want the merge button to hurt my eyes a little. \xF0\x9F\x98\x9D ",
-			Milestone:   "1.0.0",
-			PosterID:    18600385,
-			PosterName:  "guillep2k",
-			State:       "closed",
-			StateReason: "completed",
-			Created:     time.Date(2019, 11, 9, 17, 0, 29, 0, time.UTC),
-			Updated:     time.Date(2019, 11, 12, 20, 29, 53, 0, time.UTC),
+			Number:     1,
+			Title:      "Please add an animated gif icon to the merge button",
+			Content:    "I just want the merge button to hurt my eyes a little. \xF0\x9F\x98\x9D ",
+			Milestone:  "1.0.0",
+			PosterID:   18600385,
+			PosterName: "guillep2k",
+			State:      "closed",
+			Created:    time.Date(2019, 11, 9, 17, 0, 29, 0, time.UTC),
+			Updated:    time.Date(2019, 11, 12, 20, 29, 53, 0, time.UTC),
 			Labels: []*base.Label{
 				{
 					Name:        "bug",
@@ -331,16 +330,15 @@ func TestGitHubDownloadRepo(t *testing.T) {
 			Closed: new(time.Date(2019, 11, 12, 20, 22, 22, 0, time.UTC)),
 		},
 		{
-			Number:      2,
-			Title:       "Test issue",
-			Content:     "This is test issue 2, do not touch!",
-			Milestone:   "1.1.0",
-			PosterID:    1669571,
-			PosterName:  "mrsdizzie",
-			State:       "closed",
-			StateReason: "completed",
-			Created:     time.Date(2019, 11, 12, 21, 0, 6, 0, time.UTC),
-			Updated:     time.Date(2019, 11, 12, 22, 7, 14, 0, time.UTC),
+			Number:     2,
+			Title:      "Test issue",
+			Content:    "This is test issue 2, do not touch!",
+			Milestone:  "1.1.0",
+			PosterID:   1669571,
+			PosterName: "mrsdizzie",
+			State:      "closed",
+			Created:    time.Date(2019, 11, 12, 21, 0, 6, 0, time.UTC),
+			Updated:    time.Date(2019, 11, 12, 22, 7, 14, 0, time.UTC),
 			Labels: []*base.Label{
 				{
 					Name:        "duplicate",
@@ -383,6 +381,9 @@ func TestGitHubDownloadRepo(t *testing.T) {
 			Closed: new(time.Date(2019, 11, 12, 21, 1, 31, 0, time.UTC)),
 		},
 	}, issues)
+	for _, issue := range issues {
+		assert.Equal(t, "completed", issue.StateReason)
+	}
 
 	// downloader.GetComments()
 	comments, _, err := downloader.GetComments(ctx, &base.Issue{Number: 2, ForeignIndex: 2})

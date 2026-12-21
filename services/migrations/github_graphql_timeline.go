@@ -21,7 +21,8 @@ const (
 	prTimelineItemTypes    = issueTimelineItemTypes + ",MERGED_EVENT,HEAD_REF_DELETED_EVENT,AUTO_MERGE_ENABLED_EVENT,AUTO_MERGE_DISABLED_EVENT"
 )
 
-const sharedTimelineFragments = `
+const issueTimelineFragments = `
+        ... on ClosedEvent{id createdAt stateReason actor{` + gqlActorFields + `}}
         ... on ReopenedEvent{id createdAt actor{` + gqlActorFields + `}}
         ... on LockedEvent{id createdAt lockReason actor{` + gqlActorFields + `}}
         ... on UnlockedEvent{id createdAt actor{` + gqlActorFields + `}}
@@ -33,11 +34,7 @@ const sharedTimelineFragments = `
         ... on PinnedEvent{id createdAt actor{` + gqlActorFields + `}}
         ... on UnpinnedEvent{id createdAt actor{` + gqlActorFields + `}}`
 
-const issueTimelineFragments = sharedTimelineFragments + `
-        ... on ClosedEvent{id createdAt stateReason actor{` + gqlActorFields + `}}`
-
-const prTimelineFragments = sharedTimelineFragments + `
-        ... on ClosedEvent{id createdAt actor{` + gqlActorFields + `}}
+const prTimelineFragments = issueTimelineFragments + `
         ... on MergedEvent{id createdAt actor{` + gqlActorFields + `}}
         ... on HeadRefDeletedEvent{id createdAt headRefName actor{` + gqlActorFields + `}}
         ... on AutoMergeEnabledEvent{id createdAt actor{` + gqlActorFields + `}}

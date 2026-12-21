@@ -74,11 +74,6 @@ func notifyIssueEdited(ctx context.Context, doer *user_model.User, issue *issues
 	notifyIssueChange(ctx, doer, issue, util.Iif(issue.IsPull, webhook_module.HookEventPullRequest, webhook_module.HookEventIssues), api.HookIssueEdited, changes)
 }
 
-// IssueChangeCloseReason triggers "closed" again, like GitHub
-func (n *actionsNotifier) IssueChangeCloseReason(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) {
-	n.IssueChangeStatus(ctx, doer, "", issue, nil, true)
-}
-
 // IssueChangeStatus notifies close or reopen issue to notifiers
 func (n *actionsNotifier) IssueChangeStatus(ctx context.Context, doer *user_model.User, commitID string, issue *issues_model.Issue, _ *issues_model.Comment, isClosed bool) {
 	ctx = withMethod(ctx, "IssueChangeStatus")

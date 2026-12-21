@@ -17,7 +17,6 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/modules/indexer/issues/internal"
 	"gitea.dev/modules/optional"
-	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 
 	"github.com/stretchr/testify/assert"
@@ -249,10 +248,7 @@ var cases = []*testIndexerCase{
 			{ID: 1000, Title: "reason-marker", StateReason: "completed"},
 			{ID: 1001, Title: "reason-marker", StateReason: "not_planned"},
 		},
-		SearchOptions: &internal.SearchOptions{
-			Keyword:     "reason-marker",
-			StateReason: api.IssueStateReasonNotPlanned,
-		},
+		SearchOptions: &internal.SearchOptions{Keyword: "reason-marker", StateReason: "not_planned"},
 		ExpectedIDs:   []int64{1001},
 		ExpectedTotal: 1,
 	},

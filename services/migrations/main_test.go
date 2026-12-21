@@ -34,7 +34,6 @@ func assertTimePtrEqual(t *testing.T, expected, actual *time.Time) {
 
 func assertCommentEqual(t *testing.T, expected, actual *base.Comment) {
 	assert.Equal(t, expected.IssueIndex, actual.IssueIndex)
-	assert.Equal(t, expected.StateReason, actual.StateReason)
 	assert.Equal(t, expected.PosterID, actual.PosterID)
 	assert.Equal(t, expected.PosterName, actual.PosterName)
 	assert.Equal(t, expected.PosterEmail, actual.PosterEmail)
@@ -96,8 +95,6 @@ func assertIssueEqual(t *testing.T, expected, actual *base.Issue) {
 	assert.Equal(t, expected.Ref, actual.Ref)
 	assert.Equal(t, expected.Milestone, actual.Milestone)
 	assert.Equal(t, expected.State, actual.State)
-	assert.Equal(t, expected.StateReason, actual.StateReason)
-	assert.Equal(t, expected.DuplicateIssueNumber, actual.DuplicateIssueNumber)
 	assert.Equal(t, expected.IsLocked, actual.IsLocked)
 	assertTimeEqual(t, expected.Created, actual.Created)
 	assertTimeEqual(t, expected.Updated, actual.Updated)

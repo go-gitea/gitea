@@ -1,7 +1,7 @@
 {{/* Template Attributes:
 * Issue: the issue or pull request
 * AsLabel: render a state label instead of the icon
-Keep in sync with getIssueIcon/getIssueColorClass in JS
+Keep in sync with getIssueIcon in JS
 */}}
 {{- $issue := .Issue -}}
 {{- $icon := "octicon-issue-opened" -}}{{- $color := "green" -}}{{- $iconClass := "tw-text-green" -}}{{- $text := "repo.issues.open_title" -}}
@@ -16,22 +16,18 @@ Keep in sync with getIssueIcon/getIssueColorClass in JS
 	{{- else if $issue.PullRequest.IsWorkInProgress ctx -}}
 		{{- $icon = "octicon-git-pull-request-draft" -}}{{- $color = "grey" -}}{{- $iconClass = "tw-text-text-light" -}}{{- $text = "repo.issues.draft_title" -}}
 	{{- end -}}
+{{- else if and $issue.IsClosed (eq $issue.EffectiveStateReason "completed") -}}
+	{{- $icon = "octicon-issue-closed" -}}{{- $color = "purple" -}}{{- $iconClass = "tw-text-purple" -}}{{- $text = "repo.issues.closed_title" -}}
 {{- else if $issue.IsClosed -}}
-	{{- if eq $issue.EffectiveStateReason "completed" -}}
-		{{- $icon = "octicon-issue-closed" -}}{{- $color = "purple" -}}{{- $iconClass = "tw-text-purple" -}}{{- $text = "repo.issues.closed_title" -}}
-	{{- else -}}
-		{{- $icon = "octicon-skip" -}}{{- $color = "grey" -}}{{- $iconClass = "tw-text-text-light" -}}{{- $text = Iif (eq $issue.EffectiveStateReason "duplicate") "repo.issues.duplicate_title" "repo.issues.not_planned_title" -}}
-	{{- end -}}
+	{{- $icon = "octicon-skip" -}}{{- $color = "grey" -}}{{- $iconClass = "tw-text-text-light" -}}{{- $text = Iif (eq $issue.EffectiveStateReason "duplicate") "repo.issues.duplicate_title" "repo.issues.not_planned_title" -}}
 {{- end -}}
 {{- if .AsLabel -}}
-	<span class="ui {{$color}} label issue-state-label">
-		{{- svg $icon}} {{if $issue.DuplicateIssue -}}
-			{{- $target := $issue.DuplicateIssue -}}
-			<span>{{ctx.Locale.Tr "repo.issues.duplicate_of_title" (HTMLFormat `<a href="%s">%s#%d</a>` $target.Link (Iif (eq $target.RepoID $issue.RepoID) "" $target.Repo.FullName) $target.Index)}}</span>
-		{{- else -}}
-			{{- ctx.Locale.Tr $text -}}
-		{{- end -}}
-	</span>
+	{{- with $issue.DuplicateIssue -}}
+		{{- $reference := ctx.RenderToHTML "shared/issue_reference" (dict "Issue" . "RepoID" $issue.RepoID) -}}
+		<span class="ui {{$color}} label issue-state-label">{{svg $icon}} <span>{{ctx.Locale.Tr "repo.issues.duplicate_of_title" $reference}}</span></span>
+	{{- else -}}
+		<span class="ui {{$color}} label issue-state-label">{{svg $icon}} {{ctx.Locale.Tr $text}}</span>
+	{{- end -}}
 {{- else -}}
 	{{- svg $icon 16 $iconClass -}}
 {{- end -}}

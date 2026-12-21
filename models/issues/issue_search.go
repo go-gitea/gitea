@@ -239,11 +239,9 @@ func ReadableUnitRepoCond(doer *user_model.User, repoOpts repo_model.SearchRepoO
 }
 
 func applyStateReasonCondition(sess db.Session, reason api.IssueStateReason) {
-	switch reason {
-	case "":
-	case api.IssueStateReasonCompleted: // see EffectiveStateReason
+	if reason == api.IssueStateReasonCompleted {
 		sess.And(builder.Eq{"issue.is_closed": true, "issue.is_pull": false}).In("issue.state_reason", "", reason)
-	default:
+	} else if reason != "" {
 		sess.And("issue.state_reason=?", reason)
 	}
 }

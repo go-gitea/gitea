@@ -24,6 +24,9 @@ func getReadableIssue(ctx context.Context, doer *user_model.User, issueID int64)
 	if err := issue.LoadRepo(ctx); err != nil {
 		return nil, err
 	}
+	if err := issue.LoadPullRequest(ctx); err != nil {
+		return nil, err
+	}
 	perm, err := access_model.GetDoerRepoPermission(ctx, issue.Repo, doer)
 	if err != nil || !perm.CanReadIssuesOrPulls(issue.IsPull) {
 		return nil, err
@@ -33,73 +36,38 @@ func getReadableIssue(ctx context.Context, doer *user_model.User, issueID int64)
 
 // NewCloseIssueOptions validates the close reason requested by doer
 func NewCloseIssueOptions(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, reason api.IssueStateReason, duplicateIssueID int64) (opts issues_model.CloseIssueOptions, _ error) {
-	if issue.IsPull {
-		return opts, nil
-	}
-	switch reason {
-	case "", api.IssueStateReasonCompleted, api.IssueStateReasonNotPlanned:
-		return issues_model.CloseIssueOptions{StateReason: reason}, nil
-	case api.IssueStateReasonDuplicate:
-	default:
+	opts.StateReason = util.IfZero(reason, api.IssueStateReasonCompleted)
+	if opts.StateReason == api.IssueStateReasonReopened || !opts.StateReason.IsValid() {
 		return opts, util.ErrorWrap(util.ErrUnprocessableContent, "invalid state reason %q for a closed issue", reason)
 	}
-
-	if duplicateIssueID == issue.ID {
-		return opts, util.ErrorWrapTranslatable(util.ErrorWrap(util.ErrUnprocessableContent, "an issue cannot be a duplicate of itself"), "repo.issues.close_reason.duplicate_of_itself")
-	}
-	if duplicateIssueID != 0 {
+	if opts.StateReason == api.IssueStateReasonDuplicate && duplicateIssueID != 0 {
 		target, err := getReadableIssue(ctx, doer, duplicateIssueID)
 		if err != nil {
 			return opts, err
+		} else if target == nil || target.ID == issue.ID {
+			return opts, util.ErrorWrapTranslatable(util.ErrorWrap(util.ErrUnprocessableContent, "invalid duplicate_issue_id"), "repo.issues.close_reason.duplicate_invalid")
 		}
-		if target == nil {
-			return opts, util.ErrorWrapTranslatable(util.ErrorWrap(util.ErrUnprocessableContent, "issue not found for duplicate_issue_id"), "repo.issues.close_reason.duplicate_not_found")
-		}
+		opts.DuplicateIssueID = duplicateIssueID
 	}
-	return issues_model.CloseIssueOptions{StateReason: reason, DuplicateIssueID: duplicateIssueID}, nil
+	return opts, nil
 }
 
 // LoadDuplicateIssues loads the issues which issue was closed as a duplicate of, now and in its timeline, except those doer cannot read
 func LoadDuplicateIssues(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) (err error) {
 	targets := map[int64]*issues_model.Issue{0: nil}
-	loadTarget := func(issueID int64) (*issues_model.Issue, error) {
-		if _, loaded := targets[issueID]; !loaded {
-			target, err := getReadableIssue(ctx, doer, issueID)
-			if err != nil {
-				return nil, err
-			}
-			if target != nil {
-				if err := target.LoadPullRequest(ctx); err != nil {
-					return nil, err
-				}
-			}
-			targets[issueID] = target
+	load := func(issueID int64) *issues_model.Issue {
+		if _, loaded := targets[issueID]; !loaded && err == nil {
+			targets[issueID], err = getReadableIssue(ctx, doer, issueID)
 		}
-		return targets[issueID], nil
+		return targets[issueID]
 	}
-	if issue.DuplicateIssue, err = loadTarget(issue.DuplicateIssueID); err != nil {
-		return err
-	}
+	issue.DuplicateIssue = load(issue.DuplicateIssueID)
 	for _, comment := range issue.Comments {
-		if comment.Type == issues_model.CommentTypeClose && comment.CommentMetaData != nil {
-			if comment.DuplicateIssue, err = loadTarget(comment.CommentMetaData.DuplicateIssueID); err != nil {
-				return err
-			}
+		if comment.CommentMetaData != nil {
+			comment.DuplicateIssue = load(comment.CommentMetaData.DuplicateIssueID)
 		}
 	}
-	return nil
-}
-
-// ChangeCloseReason changes the reason of a closed issue, it does nothing if the issue is already closed for that reason
-func ChangeCloseReason(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, opts issues_model.CloseIssueOptions) error {
-	if issue.IsPull || issue.EffectiveStateReason() == util.IfZero(opts.StateReason, api.IssueStateReasonCompleted) {
-		return nil
-	}
-	if err := issues_model.ChangeCloseReason(ctx, issue, doer, opts); err != nil {
-		return err
-	}
-	notify_service.IssueChangeCloseReason(ctx, doer, issue)
-	return nil
+	return err
 }
 
 // CloseIssue close an issue.

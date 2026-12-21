@@ -50,7 +50,7 @@
 		"description": "Reason for the issue's current state.",
 		"type": "string"
 	    },
-	    "duplicate_issue_number": {
+	    "duplicate_of": {
 		"description": "Number of the original issue in the same repository.",
 		"type": "integer"
 	    },

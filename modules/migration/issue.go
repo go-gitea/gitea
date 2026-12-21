@@ -8,26 +8,26 @@ import "time"
 
 // Issue is a standard issue information
 type Issue struct {
-	Number               int64             `json:"number"`
-	PosterID             int64             `yaml:"poster_id" json:"poster_id"`
-	PosterName           string            `yaml:"poster_name" json:"poster_name"`
-	PosterEmail          string            `yaml:"poster_email" json:"poster_email"`
-	Title                string            `json:"title"`
-	Content              string            `json:"content"`
-	Ref                  string            `json:"ref"`
-	Milestone            string            `json:"milestone"`
-	State                string            `json:"state"` // closed, open
-	StateReason          string            `yaml:"state_reason,omitempty" json:"state_reason,omitempty"`
-	DuplicateIssueNumber int64             `yaml:"duplicate_issue_number,omitempty" json:"duplicate_issue_number,omitempty"`
-	IsLocked             bool              `yaml:"is_locked" json:"is_locked"`
-	Created              time.Time         `json:"created"`
-	Updated              time.Time         `json:"updated"`
-	Closed               *time.Time        `json:"closed"`
-	Labels               []*Label          `json:"labels"`
-	Reactions            []*Reaction       `json:"reactions"`
-	Assignees            []string          `json:"assignees"`
-	ForeignIndex         int64             `json:"foreign_id"`
-	Context              DownloaderContext `yaml:"-"`
+	Number       int64             `json:"number"`
+	PosterID     int64             `yaml:"poster_id" json:"poster_id"`
+	PosterName   string            `yaml:"poster_name" json:"poster_name"`
+	PosterEmail  string            `yaml:"poster_email" json:"poster_email"`
+	Title        string            `json:"title"`
+	Content      string            `json:"content"`
+	Ref          string            `json:"ref"`
+	Milestone    string            `json:"milestone"`
+	State        string            `json:"state"` // closed, open
+	StateReason  string            `yaml:"state_reason,omitempty" json:"state_reason,omitempty"`
+	DuplicateOf  int64             `yaml:"duplicate_of,omitempty" json:"duplicate_of,omitempty"`
+	IsLocked     bool              `yaml:"is_locked" json:"is_locked"`
+	Created      time.Time         `json:"created"`
+	Updated      time.Time         `json:"updated"`
+	Closed       *time.Time        `json:"closed"`
+	Labels       []*Label          `json:"labels"`
+	Reactions    []*Reaction       `json:"reactions"`
+	Assignees    []string          `json:"assignees"`
+	ForeignIndex int64             `json:"foreign_id"`
+	Context      DownloaderContext `yaml:"-"`
 }
 
 // GetExternalName ExternalUserMigrated interface

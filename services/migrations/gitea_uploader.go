@@ -43,35 +43,35 @@ var _ base.Uploader = &GiteaLocalUploader{}
 
 // GiteaLocalUploader implements an Uploader to gitea sites
 type GiteaLocalUploader struct {
-	doer             *user_model.User
-	repoOwner        string
-	repoName         string
-	cloneURL         string // clone address of the source, may carry credentials
-	repo             *repo_model.Repository
-	labels           map[string]*issues_model.Label
-	milestones       map[string]int64
-	issues           map[int64]*issues_model.Issue
-	duplicateTargets map[int64]int64
-	gitRepo          *git.Repository
-	sameApp          bool
-	userMap          map[int64]int64 // external user id mapping to user id
-	prCache          map[int64]*issues_model.PullRequest
-	gitServiceType   structs.GitServiceType
-	latestRelease    *repo_model.Release
+	doer           *user_model.User
+	repoOwner      string
+	repoName       string
+	cloneURL       string // clone address of the source, may carry credentials
+	repo           *repo_model.Repository
+	labels         map[string]*issues_model.Label
+	milestones     map[string]int64
+	issues         map[int64]*issues_model.Issue
+	duplicates     map[int64]int64 // issue id to the number of the original issue, which may be imported later
+	gitRepo        *git.Repository
+	sameApp        bool
+	userMap        map[int64]int64 // external user id mapping to user id
+	prCache        map[int64]*issues_model.PullRequest
+	gitServiceType structs.GitServiceType
+	latestRelease  *repo_model.Release
 }
 
 // NewGiteaLocalUploader creates a gitea Uploader via gitea API v1
 func NewGiteaLocalUploader(_ context.Context, doer *user_model.User, repoOwner, repoName string) *GiteaLocalUploader {
 	return &GiteaLocalUploader{
-		doer:             doer,
-		repoOwner:        repoOwner,
-		repoName:         repoName,
-		labels:           make(map[string]*issues_model.Label),
-		milestones:       make(map[string]int64),
-		issues:           make(map[int64]*issues_model.Issue),
-		duplicateTargets: make(map[int64]int64),
-		userMap:          make(map[int64]int64),
-		prCache:          make(map[int64]*issues_model.PullRequest),
+		doer:       doer,
+		repoOwner:  repoOwner,
+		repoName:   repoName,
+		labels:     make(map[string]*issues_model.Label),
+		milestones: make(map[string]int64),
+		issues:     make(map[int64]*issues_model.Issue),
+		duplicates: make(map[int64]int64),
+		userMap:    make(map[int64]int64),
+		prCache:    make(map[int64]*issues_model.PullRequest),
 	}
 }
 
@@ -474,10 +474,10 @@ func (g *GiteaLocalUploader) CreateIssues(ctx context.Context, issues ...*base.I
 			return err
 		}
 
-		for i, imported := range iss {
-			g.issues[imported.Index] = imported
-			if target := issues[i].DuplicateIssueNumber; imported.StateReason == structs.IssueStateReasonDuplicate && target > 0 && target != imported.Index {
-				g.duplicateTargets[imported.ID] = target
+		for i, is := range iss {
+			g.issues[is.Index] = is
+			if is.StateReason == structs.IssueStateReasonDuplicate && issues[i].DuplicateOf != 0 {
+				g.duplicates[is.ID] = issues[i].DuplicateOf
 			}
 		}
 	}
@@ -994,7 +994,17 @@ func (g *GiteaLocalUploader) Finish(ctx context.Context) error {
 	if g.repo == nil || g.repo.ID <= 0 {
 		return ErrRepoNotCreated
 	}
-	if err := g.resolveDuplicateIssues(ctx); err != nil {
+
+	if err := db.WithTx(ctx, func(ctx context.Context) error {
+		for issueID, targetNumber := range g.duplicates {
+			if target := g.issues[targetNumber]; target != nil {
+				if _, err := db.GetEngine(ctx).ID(issueID).NoAutoTime().Cols("duplicate_issue_id").Update(&issues_model.Issue{DuplicateIssueID: target.ID}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 
@@ -1009,23 +1019,6 @@ func (g *GiteaLocalUploader) Finish(ctx context.Context) error {
 
 	g.repo.Status = repo_model.RepositoryReady
 	return repo_model.UpdateRepositoryColsWithAutoTime(ctx, g.repo, "status")
-}
-
-func (g *GiteaLocalUploader) resolveDuplicateIssues(ctx context.Context) error {
-	if len(g.duplicateTargets) == 0 {
-		return nil
-	}
-	return db.WithTx(ctx, func(ctx context.Context) error {
-		for issueID, targetNumber := range g.duplicateTargets {
-			if target := g.issues[targetNumber]; target != nil {
-				if _, err := db.GetEngine(ctx).ID(issueID).NoAutoTime().Cols("duplicate_issue_id").
-					Update(&issues_model.Issue{DuplicateIssueID: target.ID}); err != nil {
-					return fmt.Errorf("resolveDuplicateIssues: %w", err)
-				}
-			}
-		}
-		return nil
-	})
 }
 
 func (g *GiteaLocalUploader) remapUser(ctx context.Context, source user_model.ExternalUserMigrated, target user_model.ExternalUserRemappable) error {

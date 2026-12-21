@@ -467,17 +467,11 @@ type gqlLabel struct {
 }
 
 type gqlIssue struct {
-	ID          string     `json:"id"`
-	Number      int64      `json:"number"`
-	Title       string     `json:"title"`
-	Body        string     `json:"body"`
-	State       string     `json:"state"`
-	StateReason string     `json:"stateReason"`
-	Repository  gqlRepoRef `json:"repository"`
-	DuplicateOf *struct {
-		Number     int64      `json:"number"`
-		Repository gqlRepoRef `json:"repository"`
-	} `json:"duplicateOf"`
+	ID        string     `json:"id"`
+	Number    int64      `json:"number"`
+	Title     string     `json:"title"`
+	Body      string     `json:"body"`
+	State     string     `json:"state"`
 	CreatedAt time.Time  `json:"createdAt"`
 	UpdatedAt time.Time  `json:"updatedAt"`
 	ClosedAt  *time.Time `json:"closedAt"`
@@ -490,6 +484,13 @@ type gqlIssue struct {
 	Assignees gqlConn[gqlActor]    `json:"assignees"`
 	Reactions gqlConn[gqlReaction] `json:"reactions"`
 	Comments  gqlConn[gqlComment]  `json:"comments"`
+
+	StateReason string     `json:"stateReason"`
+	Repository  gqlRepoRef `json:"repository"`
+	DuplicateOf *struct {
+		Number     int64      `json:"number"`
+		Repository gqlRepoRef `json:"repository"`
+	} `json:"duplicateOf"`
 }
 
 type gqlIssuesResponse struct {
@@ -559,8 +560,8 @@ func (g *GithubGraphQLDownloader) convertGraphQLIssue(ctx context.Context, node 
 		Reactions:    reactions,
 		ForeignIndex: node.Number,
 	}
-	if node.DuplicateOf != nil && node.Repository.ID != "" && node.DuplicateOf.Repository.ID == node.Repository.ID {
-		issue.DuplicateIssueNumber = node.DuplicateOf.Number
+	if node.DuplicateOf != nil && node.DuplicateOf.Repository.ID == node.Repository.ID {
+		issue.DuplicateOf = node.DuplicateOf.Number
 	}
 	if node.Milestone != nil {
 		issue.Milestone = node.Milestone.Title

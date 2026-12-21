@@ -141,7 +141,7 @@ func (b *Indexer) Search(ctx context.Context, options *internal.SearchOptions) (
 		query.Must(es.TermQuery("is_archived", options.IsArchived.Value()))
 	}
 	if options.StateReason != "" {
-		query.Must(es.TermQuery("state_reason", string(options.StateReason)))
+		query.Must(es.TermQuery("state_reason", options.StateReason))
 	}
 
 	if options.NoLabelOnly {

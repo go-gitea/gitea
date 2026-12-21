@@ -983,18 +983,13 @@ func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, stat
 		return
 	}
 
-	if state == api.StateClosed && !issue.IsClosed {
-		if err := issue_service.CloseIssue(ctx, issue, ctx.Doer, "", closeOpts...); err != nil {
+	if state == api.StateClosed {
+		if err := issue_service.CloseIssue(ctx, issue, ctx.Doer, "", closeOpts...); err != nil && !issues_model.IsErrIssueIsClosed(err) {
 			if issues_model.IsErrDependenciesLeft(err) {
 				ctx.APIError(http.StatusPreconditionFailed, "cannot close this issue or pull request because it still has open dependencies")
 				return
 			}
 			ctx.APIErrorInternal(err)
-			return
-		}
-	} else if state == api.StateClosed {
-		if err := issue_service.ChangeCloseReason(ctx, issue, ctx.Doer, util.OptionalArg(closeOpts)); err != nil {
-			ctx.APIErrorAuto(err)
 			return
 		}
 	} else if state == api.StateOpen && issue.IsClosed {

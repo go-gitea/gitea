@@ -347,27 +347,18 @@
   text-decoration: underline;
 }
 
-#status-menu .item {
-  position: relative;
-}
-
-#status-menu .item + .item::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 66px; /* where the item texts start */
-  right: 14px;
-  border-top: 1px solid var(--color-secondary);
+#status-menu .item + .item {
+  background-image: linear-gradient(var(--color-secondary), var(--color-secondary));
+  background-position: 66px top; /* align with the item text */
+  background-repeat: no-repeat;
+  background-size: calc(100% - 80px) 1px;
 }
 
 .issue-search-result {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 8px;
   line-height: 16px;
-}
-
-.issue-search-result > div {
-  flex: 1;
 }
 
 .issue-search-result small {

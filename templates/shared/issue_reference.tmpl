@@ -1,0 +1,3 @@
+{{- $issue := .Issue -}}
+{{if .WithTitle}}{{template "shared/issueicon" .}} {{end -}}
+<a href="{{$issue.Link}}">{{if .WithTitle}}{{ctx.RenderUtils.RenderIssueSimpleTitle $issue.Title}} {{end}}{{if ne $issue.RepoID .RepoID}}{{$issue.Repo.FullName}}{{end}}#{{$issue.Index}}</a>

@@ -122,7 +122,7 @@ func NewComment(ctx *context.Context) {
 			}
 		}
 
-		if form.Status == "close" && !issue.IsClosed {
+		if form.Status == "close" && (!issue.IsClosed || form.StateReason != "") { // without a reason, the page was loaded before the issue got closed
 			if err := issue_service.CloseIssue(ctx, issue, ctx.Doer, "", closeOpts); err != nil {
 				log.Error("CloseIssue: %v", err)
 				if issues_model.IsErrDependenciesLeft(err) {
@@ -138,13 +138,6 @@ func NewComment(ctx *context.Context) {
 					return
 				}
 				log.Trace("Issue [%d] status changed to closed: %v", issue.ID, issue.IsClosed)
-			}
-		} else if form.Status == "close" && form.StateReason != "" { // without a reason, the page was loaded before the issue got closed
-			if err := issue_service.ChangeCloseReason(ctx, issue, ctx.Doer, closeOpts); errors.Is(err, issues_model.ErrIssueAlreadyChanged) {
-				ctx.Flash.Error(ctx.Tr("repo.issues.edit.already_changed")) // the comment is already saved
-			} else if err != nil {
-				ctx.ServerErrorAuto(err)
-				return
 			}
 		} else if form.Status == "reopen" && issue.IsClosed && branchOtherUnmergedPR == nil {
 			if err := issue_service.ReopenIssue(ctx, issue, ctx.Doer, ""); err != nil {

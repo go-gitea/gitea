@@ -91,7 +91,7 @@ type SearchOptions struct {
 	IsClosed   optional.Option[bool] // if the issues is closed
 	IsArchived optional.Option[bool] // if the repo is archived
 
-	StateReason api.IssueStateReason // why the issues are in their state, see EffectiveStateReason
+	StateReason api.IssueStateReason
 
 	IncludedLabelIDs    []int64 // labels the issues have
 	ExcludedLabelIDs    []int64 // labels the issues don't have
@@ -119,6 +119,8 @@ type SearchOptions struct {
 	Paginator *db.ListOptions
 
 	SortBy SortBy // sort by field
+
+	PriorityRepoID int64 // list the issues of this repo first, only supported by the db indexer
 }
 
 // Copy returns a copy of the options.

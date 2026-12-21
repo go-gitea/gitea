@@ -16,7 +16,6 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
-	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
@@ -106,7 +105,7 @@ func SearchGlobalIssues(ctx *context.Context) {
 	// this api is also used in UI,
 	// so the default limit is set to fit UI needs
 	limit := ctx.FormInt("limit")
-	if limit <= 0 {
+	if limit == 0 {
 		limit = setting.UI.IssuePagingNum
 	} else if limit > setting.API.MaxResponseItems {
 		limit = setting.API.MaxResponseItems
@@ -154,20 +153,14 @@ func SearchGlobalIssues(ctx *context.Context) {
 		}
 	}
 
+	// FIXME: It's unsupported to sort by priority repo when searching by indexer,
+	//        it's indeed an regression, but I think it is worth to support filtering by indexer first.
+	searchOpt.PriorityRepoID = ctx.FormInt64("priority_repo_id")
+
 	ids, total, err := issue_indexer.SearchIssues(ctx, searchOpt)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
-	}
-	if priorityRepoID := ctx.FormInt64("priority_repo_id"); priorityRepoID != 0 && allPublic && searchOpt.Paginator.Page <= 1 {
-		priorityIDs, err := searchPriorityRepoIssues(ctx, searchOpt, priorityRepoID)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		ids = slices.DeleteFunc(ids, func(id int64) bool { return slices.Contains(priorityIDs, id) })
-		ids = append(priorityIDs, ids...)
-		ids = ids[:min(limit, len(ids))]
 	}
 	issues, err := issues_model.GetIssuesByIDs(ctx, ids, true)
 	if err != nil {
@@ -177,26 +170,6 @@ func SearchGlobalIssues(ctx *context.Context) {
 
 	ctx.SetTotalCountHeader(total)
 	ctx.JSON(http.StatusOK, convert.ToIssueList(ctx, ctx.Doer, issues))
-}
-
-// searchPriorityRepoIssues returns the matches in the repo which should be listed first, the indexers cannot sort by repo
-func searchPriorityRepoIssues(ctx *context.Context, opts *issue_indexer.SearchOptions, repoID int64) ([]int64, error) {
-	repo, exist, err := db.GetByID[repo_model.Repository](ctx, repoID)
-	if err != nil || !exist {
-		return nil, err
-	}
-	perm, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
-	if err != nil {
-		return nil, err
-	}
-	searchesIssues, searchesPulls := !opts.IsPull.ValueOrDefault(false), opts.IsPull.ValueOrDefault(true)
-	if searchesIssues && !perm.CanRead(unit_model.TypeIssues) || searchesPulls && !perm.CanRead(unit_model.TypePullRequests) {
-		return nil, nil
-	}
-	ids, _, err := issue_indexer.SearchIssues(ctx, opts.Copy(func(o *issue_indexer.SearchOptions) {
-		o.RepoIDs, o.AllPublic = []int64{repoID}, false
-	}))
-	return ids, err
 }
 
 func getUserIDForFilter(ctx *context.Context, queryName string) int64 {
@@ -465,8 +438,6 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		keyword = ""
 	}
 
-	searchKeyword, stateReason := issue_indexer.ParseStateReasonQualifier(keyword)
-
 	var mileIDs []int64
 	if milestoneID > 0 || milestoneID == db.NoConditionID { // -1 to get those issues which have no any milestone assigned
 		mileIDs = []int64{milestoneID}
@@ -492,12 +463,13 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		ReviewRequestedID: reviewRequestedID,
 		ReviewedID:        reviewedID,
 		IsPull:            isPullOption,
-		StateReason:       stateReason,
 		IssueIDs:          nil,
 	}
 
-	if searchKeyword != "" {
-		keywordMatchedIssueIDs, _, err = issue_indexer.SearchIssues(ctx, issue_indexer.ToSearchOptions(searchKeyword, statsOpts))
+	ctx.Data["Keyword"] = keyword
+	keyword, statsOpts.StateReason = issue_indexer.ParseStateReasonQualifier(keyword)
+	if keyword != "" {
+		keywordMatchedIssueIDs, _, err = issue_indexer.SearchIssues(ctx, issue_indexer.ToSearchOptions(keyword, statsOpts))
 		if err != nil {
 			if issue_indexer.IsAvailable(ctx) {
 				ctx.ServerErrorAuto(err)
@@ -555,11 +527,26 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		// Either it did search with the keyword, and found some issues, then keywordMatchedIssueIDs is not null, it needs to use db indexer.
 		// Or the keyword is empty, it also needs to usd db indexer.
 		// In either case, no need to use keyword anymore
-		searchResult, err := db_indexer.GetIndexer().FindWithIssueOptions(ctx, statsOpts.Copy(func(opts *issues_model.IssuesOptions) {
-			opts.Paginator = &db.ListOptions{Page: pager.Paginator.Current(), PageSize: setting.UI.IssuePagingNum}
-			opts.IsClosed = isShowClosed
-			opts.SortType = sortType
-		}))
+		searchResult, err := db_indexer.GetIndexer().FindWithIssueOptions(ctx, &issues_model.IssuesOptions{
+			Paginator: &db.ListOptions{
+				Page:     pager.Paginator.Current(),
+				PageSize: setting.UI.IssuePagingNum,
+			},
+			RepoIDs:           []int64{repo.ID},
+			AssigneeID:        assigneeID,
+			PosterID:          posterUserID,
+			MentionedID:       mentionedID,
+			ReviewRequestedID: reviewRequestedID,
+			ReviewedID:        reviewedID,
+			MilestoneIDs:      mileIDs,
+			ProjectIDs:        projectIDs,
+			IsClosed:          isShowClosed,
+			StateReason:       statsOpts.StateReason,
+			IsPull:            isPullOption,
+			LabelIDs:          preparedLabelFilter.SelectedLabelIDs,
+			SortType:          sortType,
+			IssueIDs:          keywordMatchedIssueIDs,
+		})
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
@@ -641,7 +628,6 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 	ctx.Data["ProjectIDs"] = projectIDs
 	ctx.Data["AssigneeID"] = assigneeID
 	ctx.Data["PosterUsername"] = posterUsername
-	ctx.Data["Keyword"] = keyword
 	ctx.Data["IsShowClosed"] = isShowClosed
 	switch {
 	case isShowClosed.Value():

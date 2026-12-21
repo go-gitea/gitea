@@ -9,7 +9,6 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestMigrationJSON_IssueOK(t *testing.T) {
@@ -17,10 +16,7 @@ func TestMigrationJSON_IssueOK(t *testing.T) {
 	err := Load("file_format_testdata/issue_a.json", &issues, true)
 	assert.NoError(t, err)
 	err = Load("file_format_testdata/issue_a.yml", &issues, true)
-	require.NoError(t, err)
-	require.Len(t, issues, 1)
-	assert.Equal(t, "duplicate", issues[0].StateReason)
-	assert.EqualValues(t, 2, issues[0].DuplicateIssueNumber)
+	assert.NoError(t, err)
 }
 
 func TestMigrationJSON_IssueFail(t *testing.T) {

@@ -131,10 +131,6 @@ func (r *indexerNotifier) IssueChangeStatus(ctx context.Context, doer *user_mode
 	issue_indexer.UpdateIssueIndexer(ctx, issue.ID)
 }
 
-func (r *indexerNotifier) IssueChangeCloseReason(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) {
-	issue_indexer.UpdateIssueIndexer(ctx, issue.ID)
-}
-
 func (r *indexerNotifier) IssueChangeAssignee(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, assignee *user_model.User, removed bool, comment *issues_model.Comment) {
 	issue_indexer.UpdateIssueIndexer(ctx, issue.ID)
 }

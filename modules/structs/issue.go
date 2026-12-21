@@ -40,12 +40,7 @@ const (
 )
 
 func (reason IssueStateReason) IsValid() bool {
-	switch reason {
-	case IssueStateReasonCompleted, IssueStateReasonNotPlanned, IssueStateReasonDuplicate, IssueStateReasonReopened:
-		return true
-	default:
-		return false
-	}
+	return slices.Contains([]IssueStateReason{IssueStateReasonCompleted, IssueStateReasonNotPlanned, IssueStateReasonDuplicate, IssueStateReasonReopened}, reason)
 }
 
 // StateAll is a query parameter filter value, not a valid object state.
@@ -87,10 +82,10 @@ type Issue struct {
 	Assignee  *User     `json:"assignee"`
 	Assignees []*User   `json:"assignees"`
 	State     StateType `json:"state"`
+	IsLocked  bool      `json:"is_locked"`
+	Comments  int       `json:"comments"`
 	// null for pull requests and for issues that were never closed
 	StateReason *IssueStateReason `json:"state_reason"`
-	IsLocked    bool              `json:"is_locked"`
-	Comments    int               `json:"comments"`
 	// swagger:strfmt date-time
 	Created time.Time `json:"created_at"`
 	// swagger:strfmt date-time

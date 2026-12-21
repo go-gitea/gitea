@@ -109,16 +109,14 @@
 											{{end}}
 											<div class="ui buttons">
 												<button type="submit" id="status-button" class="ui button" data-status="{{$btnTextNoComment}}" data-status-and-comment="{{$btnTextWithComment}}" name="status" value="{{$btnValue}}">
-													<span class="status-button-icon {{$btnIconColor}}">{{svg $btnIcon}}</span>
+													{{svg $btnIcon 16 (print "status-button-icon " $btnIconColor)}}
 													<span class="status-button-text">{{$btnTextNoComment}}</span>
 												</button>
 												{{if not .Issue.IsPull}}
 													<button type="button" id="status-menu-button" class="ui icon button" aria-label="{{ctx.Locale.Tr "repo.issues.close_reason.select"}}">{{svg "octicon-triangle-down" 14}}</button>
 												{{end}}
 											</div>
-											{{if not .Issue.IsPull}}
-												{{template "repo/issue/view_content/status_menu" .}}
-											{{end}}
+											{{if not .Issue.IsPull}}{{template "repo/issue/view_content/status_menu" .Issue}}{{end}}
 										{{end}}
 										<button type="submit" id="comment-button" class="ui primary button">
 											{{ctx.Locale.Tr "repo.issues.create_comment"}}

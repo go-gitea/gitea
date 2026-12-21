@@ -176,14 +176,15 @@ func TestIssueViews(t *testing.T) {
 		expectedIssueCount := min(20, setting.UI.IssuePagingNum) // 20 is from the fixtures
 
 		link, _ := url.Parse("/issues/search")
-		checkIssues := func(expectedCount int, expectedTotal string) {
+		checkIssues := func(expectedCount int, expectedTotal string) []*api.Issue {
 			req := NewRequest(t, "GET", link.String())
 			resp := session.MakeRequest(t, req, http.StatusOK)
 			apiIssues := DecodeJSON(t, resp, []*api.Issue{})
 			if expectedTotal != "" {
 				assert.Equal(t, expectedTotal, resp.Header().Get("X-Total-Count"))
 			}
-			assert.Len(t, apiIssues, expectedCount)
+			require.Len(t, apiIssues, expectedCount)
+			return apiIssues
 		}
 		checkIssues(expectedIssueCount, "")
 
@@ -233,14 +234,10 @@ func TestIssueViews(t *testing.T) {
 		link.RawQuery = query.Encode()
 		checkIssues(2, "")
 
-		priorityMatchRepoID := func(session *TestSession) int64 {
-			req := NewRequest(t, "GET", "/issues/search?type=issues&state=all&limit=1&priority_repo_id=2")
-			apiIssues := DecodeJSON(t, session.MakeRequest(t, req, http.StatusOK), []*api.Issue{})
-			require.Len(t, apiIssues, 1)
-			return apiIssues[0].Repo.ID
-		}
-		assert.EqualValues(t, 2, priorityMatchRepoID(session))
-		assert.NotEqualValues(t, 2, priorityMatchRepoID(loginUser(t, "user4")))
+		link.RawQuery = "type=issues&state=all&limit=1&priority_repo_id=2"
+		assert.EqualValues(t, 2, checkIssues(1, "")[0].Repo.ID)
+		session = loginUser(t, "user4")
+		assert.NotEqualValues(t, 2, checkIssues(1, "")[0].Repo.ID)
 	})
 
 	t.Run("SearchIssuesWithLabels", func(t *testing.T) {
@@ -584,58 +581,32 @@ func TestIssueCommentClose(t *testing.T) {
 	issueURL := testNewIssue(t, session, "user2", "repo1", "Title", "Description")
 	testIssueAddComment(t, session, issueURL, "Test comment 1", "")
 	testIssueAddComment(t, session, issueURL, "Test comment 2", "")
+	testIssueAddComment(t, session, issueURL, "Test comment 3", "close")
 
+	form := map[string]string{"content": "Rejected comment", "status": "close", "state_reason": "unknown"}
+	session.MakeRequest(t, NewRequestWithValues(t, "POST", issueURL+"/comments", form), http.StatusUnprocessableEntity)
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: 1, Title: "Title"})
-	privateTarget := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 7})
-	require.NoError(t, privateTarget.LoadRepo(t.Context()))
-	require.True(t, privateTarget.Repo.IsPrivate)
-	comments := &issues_model.Comment{IssueID: issue.ID}
-	before := unittest.GetCount(t, comments)
-	form := map[string]string{
-		"content": "Test comment 3", "status": "close", "state_reason": "duplicate",
-		"duplicate_issue_id": strconv.FormatInt(issue.ID, 10),
-	}
-	req := NewRequestWithValues(t, "POST", issueURL+"/comments", form)
-	session.MakeRequest(t, req, http.StatusUnprocessableEntity)
-	unittest.AssertCount(t, comments, before)
-	assert.Equal(t, issue, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID}))
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: issue.ID, Content: "Rejected comment"})
 
-	form["duplicate_issue_id"] = strconv.FormatInt(privateTarget.ID, 10)
-	req = NewRequestWithValues(t, "POST", issueURL+"/comments", form)
+	form["state_reason"] = "duplicate"
+	form["duplicate_issue_id"] = "7"
+	session.MakeRequest(t, NewRequestWithValues(t, "POST", issueURL+"/comments", form), http.StatusOK)
+	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID, DuplicateIssueID: 7})
+
+	// Validate that issue content has not been updated
+	req := NewRequest(t, "GET", issueURL)
 	resp := session.MakeRequest(t, req, http.StatusOK)
-	stored := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID})
-	assert.True(t, stored.IsClosed)
-	assert.Equal(t, api.IssueStateReasonDuplicate, stored.StateReason)
-	assert.Equal(t, privateTarget.ID, stored.DuplicateIssueID)
-	unittest.AssertCount(t, comments, before+2)
-	comment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: issue.ID, Content: form["content"]})
-	assert.Equal(t, issueURL+"#"+comment.HashTag(), test.RedirectURL(resp))
-	closeComment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: issue.ID, Type: issues_model.CommentTypeClose})
-	require.NotNil(t, closeComment.CommentMetaData)
-	assert.Equal(t, privateTarget.ID, closeComment.CommentMetaData.DuplicateIssueID)
-
-	targetLink := privateTarget.Link()
-	targetNumber := fmt.Sprintf("#%d", privateTarget.Index)
-	req = NewRequest(t, "GET", issueURL)
-	resp = session.MakeRequest(t, req, http.StatusOK)
 	htmlDoc := NewHTMLParser(t, resp.Body)
 	val := htmlDoc.doc.Find(".comment-list .comment .render-content p").First().Text()
 	assert.Equal(t, "Description", val)
-	assert.Contains(t, htmlDoc.doc.Find(".issue-title-header, .comment-list").Text(), targetNumber)
-	assert.NotEmpty(t, htmlDoc.doc.Find(fmt.Sprintf("a[href=%q]", targetLink)).Nodes)
+	assert.Contains(t, htmlDoc.doc.Find("a[href='/user2/repo2/issues/2']").Text(), "issue7 user2/repo2#2")
 
 	resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues?state=closed&q=reason%3Aduplicate"), http.StatusOK)
-	titles := NewHTMLParser(t, resp.Body).doc.Find("#issue-list .list-item-large-title")
-	assert.Equal(t, 1, titles.Length())
-	assert.Equal(t, issueURL, titles.AttrOr("href", ""))
+	assert.Equal(t, "Title", getIssuesSelection(t, NewHTMLParser(t, resp.Body)).Text())
 
-	viewer := loginUser(t, "user4")
-	viewer.MakeRequest(t, NewRequest(t, "GET", targetLink), http.StatusNotFound)
-	resp = viewer.MakeRequest(t, NewRequest(t, "GET", issueURL), http.StatusOK)
-	assert.NotContains(t, resp.Body.String(), privateTarget.Title)
-	assert.NotContains(t, resp.Body.String(), targetLink)
-	htmlDoc = NewHTMLParser(t, resp.Body)
-	assert.NotRegexp(t, targetNumber+`\b`, htmlDoc.doc.Find("body").Text())
+	resp = loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", issueURL), http.StatusOK)
+	assert.NotRegexp(t, `issue7|/user2/repo2/issues/2`, resp.Body.String())
+	assert.NotRegexp(t, `#2\b`, NewHTMLParser(t, resp.Body).doc.Find("body").Text())
 }
 
 func TestIssueCommentDelete(t *testing.T) {

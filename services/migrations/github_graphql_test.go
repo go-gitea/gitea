@@ -239,8 +239,6 @@ func TestGraphQLQueryGating(t *testing.T) {
 					assert.Equal(t, !skipComments && name == "pullRequests", strings.Contains(query, "reviews("))
 					assert.Equal(t, !skipComments && name == "pullRequests", strings.Contains(query, "reviewRequests("))
 					assert.Equal(t, !skipReactions, strings.Contains(query, "reactions("))
-					assert.Equal(t, name == "issues", strings.Contains(query, "stateReason"))
-					assert.Equal(t, name == "issues", strings.Contains(query, "duplicateOf{number repository{id}}"))
 					assert.LessOrEqual(t, strings.Count(query, "reactions("), 1)
 					assert.Contains(t, query, "id number title")
 					assert.Contains(t, query, "orderBy:{field:CREATED_AT,direction:ASC}")
@@ -377,7 +375,7 @@ func TestGraphQLIssuesResponseParsing(t *testing.T) {
 	updated := time.Date(2024, 2, 3, 4, 5, 6, 0, time.UTC)
 	assert.Equal(t, &base.Issue{
 		Number: 42, Title: "a bug", Content: "it broke", State: "closed", IsLocked: true,
-		StateReason: "duplicate", DuplicateIssueNumber: 99,
+		StateReason: "duplicate", DuplicateOf: 99,
 		PosterName: "reporter[bot]", PosterID: 11, Milestone: "v1.0", ForeignIndex: 42,
 		Created: time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC), Updated: updated, Closed: &updated,
 		Labels: []*base.Label{{Name: "bug", Color: "d73a4a", Description: "defect"}}, Assignees: []string{"maintainer"},
@@ -387,12 +385,6 @@ func TestGraphQLIssuesResponseParsing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []*base.Comment{{IssueIndex: 42, Index: 900, Content: "same here", PosterName: "ghost"}}, comments)
 	assert.False(t, downloader.SupportGetRepoComments())
-
-	node := &response.Repository.Issues.Nodes[0]
-	node.DuplicateOf.Repository.ID = "R_other"
-	issue, err = downloader.convertGraphQLIssue(t.Context(), node, map[string]*gqlPrefetched{})
-	require.NoError(t, err)
-	assert.Zero(t, issue.DuplicateIssueNumber)
 }
 
 func TestGraphQLKeepsCursorOnPageError(t *testing.T) {

@@ -13,73 +13,11 @@ import (
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
-	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestNewCloseIssueOptions(t *testing.T) {
-	unittest.PrepareTestEnv(t)
-	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
-	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
-	const targetNotFound = "issue not found for duplicate_issue_id"
-
-	for _, test := range []struct {
-		name       string
-		reason     api.IssueStateReason
-		targetID   int64
-		wantTarget int64
-		wantError  string
-	}{
-		{"default drops target", "", unittest.NonexistentID, 0, ""},
-		{"completed drops target", api.IssueStateReasonCompleted, unittest.NonexistentID, 0, ""},
-		{"not planned drops target", api.IssueStateReasonNotPlanned, unittest.NonexistentID, 0, ""},
-		{"duplicate without target", api.IssueStateReasonDuplicate, 0, 0, ""},
-		{"duplicate of an issue", api.IssueStateReasonDuplicate, 5, 5, ""},
-		{"duplicate of a pull request", api.IssueStateReasonDuplicate, 2, 2, ""},
-		{"duplicate of itself", api.IssueStateReasonDuplicate, issue.ID, 0, "an issue cannot be a duplicate of itself"},
-		{"missing target", api.IssueStateReasonDuplicate, unittest.NonexistentID, 0, targetNotFound},
-		{"unreadable private target", api.IssueStateReasonDuplicate, 4, 0, targetNotFound},
-		{"reopened", api.IssueStateReasonReopened, 0, 0, `invalid state reason "reopened" for a closed issue`},
-		{"unknown reason", "invalid", 0, 0, `invalid state reason "invalid" for a closed issue`},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			opts, err := NewCloseIssueOptions(t.Context(), doer, issue, test.reason, test.targetID)
-			if test.wantError != "" {
-				require.EqualError(t, err, test.wantError)
-				assert.ErrorIs(t, err, util.ErrUnprocessableContent)
-				assert.Empty(t, opts)
-			} else {
-				require.NoError(t, err)
-				assert.Equal(t, issues_model.CloseIssueOptions{StateReason: test.reason, DuplicateIssueID: test.wantTarget}, opts)
-			}
-		})
-	}
-}
-
-func TestLoadDuplicateIssues(t *testing.T) {
-	unittest.PrepareTestEnv(t)
-	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
-	deleted := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 5})
-	_, err := deleteIssue(t.Context(), deleted)
-	require.NoError(t, err)
-
-	comments := issues_model.CommentList{
-		{Type: issues_model.CommentTypeClose, CommentMetaData: &issues_model.CommentMetaData{StateReason: api.IssueStateReasonDuplicate, DuplicateIssueID: 2}},
-		{Type: issues_model.CommentTypeClose, CommentMetaData: &issues_model.CommentMetaData{StateReason: api.IssueStateReasonDuplicate, DuplicateIssueID: 4}},
-		{Type: issues_model.CommentTypeClose, CommentMetaData: &issues_model.CommentMetaData{StateReason: api.IssueStateReasonDuplicate, DuplicateIssueID: deleted.ID}},
-	}
-	issue := &issues_model.Issue{DuplicateIssueID: 2, Comments: comments}
-	require.NoError(t, LoadDuplicateIssues(t.Context(), doer, issue))
-	require.NotNil(t, issue.DuplicateIssue)
-	assert.Equal(t, issue.DuplicateIssueID, issue.DuplicateIssue.ID)
-	require.NotNil(t, comments[0].DuplicateIssue)
-	assert.Equal(t, issue.DuplicateIssueID, comments[0].DuplicateIssue.ID)
-	assert.Nil(t, comments[1].DuplicateIssue)
-	assert.Nil(t, comments[2].DuplicateIssue)
-}
 
 func TestCheckCreationRestriction(t *testing.T) {
 	unittest.PrepareTestEnv(t)

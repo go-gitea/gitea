@@ -112,12 +112,11 @@ func GetIssueDependencies(ctx *context.APIContext) {
 			} else {
 				confidentialBlocker := &issues_model.DependencyInfo{
 					Issue: issues_model.Issue{
-						RepoID:      blocker.Issue.RepoID,
-						Index:       blocker.Index,
-						Title:       blocker.Title,
-						IsClosed:    blocker.IsClosed,
-						StateReason: blocker.StateReason,
-						IsPull:      blocker.IsPull,
+						RepoID:   blocker.Issue.RepoID,
+						Index:    blocker.Index,
+						Title:    blocker.Title,
+						IsClosed: blocker.IsClosed,
+						IsPull:   blocker.IsPull,
 					},
 					Repository: repo_model.Repository{
 						ID:        blocker.Issue.Repo.ID,
@@ -126,6 +125,7 @@ func GetIssueDependencies(ctx *context.APIContext) {
 					},
 				}
 				confidentialBlocker.Issue.Repo = &confidentialBlocker.Repository
+				confidentialBlocker.Issue.StateReason = blocker.StateReason
 				blocker = confidentialBlocker
 			}
 		}

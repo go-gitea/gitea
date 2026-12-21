@@ -210,9 +210,7 @@ func (b *Indexer) Search(ctx context.Context, options *internal.SearchOptions) (
 		queries = append(queries, inner_bleve.BoolFieldQuery(options.IsArchived.Value(), "is_archived"))
 	}
 	if options.StateReason != "" {
-		reasonQuery := bleve.NewTermQuery(string(options.StateReason))
-		reasonQuery.SetField("state_reason")
-		queries = append(queries, reasonQuery)
+		queries = append(queries, &query.TermQuery{FieldVal: "state_reason", Term: string(options.StateReason)})
 	}
 
 	if options.NoLabelOnly {

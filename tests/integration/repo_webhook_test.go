@@ -532,47 +532,46 @@ func Test_WebhookPushBranches(t *testing.T) {
 }
 
 func Test_WebhookIssue(t *testing.T) {
-	onGiteaRun(t, func(t *testing.T, _giteaURL *url.URL) {
-		payloads := make(chan api.IssuePayload, 4)
+	onGiteaRun(t, func(t *testing.T, giteaURL *url.URL) {
+		var payloads []api.IssuePayload
+		var triggeredEvent string
 		provider := newMockWebhookProvider(func(r *http.Request) {
+			content, _ := io.ReadAll(r.Body)
 			var payload api.IssuePayload
-			assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
-			assert.Equal(t, "issues", r.Header.Get("X-Gitea-Event"))
-			payloads <- payload
+			err := json.Unmarshal(content, &payload)
+			assert.NoError(t, err)
+			payloads = append(payloads, payload)
+			triggeredEvent = "issues"
 		}, http.StatusOK)
 		defer provider.Close()
 
+		// 1. create a new webhook with special webhook for repo1
 		session := loginUser(t, "user2")
+
 		testAPICreateWebhookForRepo(t, session, "user2", "repo1", provider.URL(), "issues")
+
+		// 2. trigger the webhook
 		issueURL := testNewIssue(t, session, "user2", "repo1", "Title1", "Description1")
-		require.Len(t, payloads, 1)
-		opened := <-payloads
-		assert.Equal(t, api.HookIssueOpened, opened.Action)
-		assert.Equal(t, "repo1", opened.Issue.Repo.Name)
-		assert.Equal(t, "user2/repo1", opened.Issue.Repo.FullName)
-		assert.Equal(t, "Title1", opened.Issue.Title)
-		assert.Equal(t, "Description1", opened.Issue.Body)
-		assert.Positive(t, opened.Issue.Created.Unix())
-		assert.Positive(t, opened.Issue.Updated.Unix())
 
-		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteIssue)
-		edit := func(reason api.IssueStateReason) {
-			req := NewRequestWithJSON(t, "PATCH", "/api/v1/repos"+issueURL, api.EditIssueOption{
-				State: new(string(api.StateClosed)), StateReason: reason,
-			}).AddTokenAuth(token)
-			MakeRequest(t, req, http.StatusCreated)
-		}
-		for _, reason := range []api.IssueStateReason{api.IssueStateReasonCompleted, api.IssueStateReasonNotPlanned} {
-			edit(reason)
-			require.Len(t, payloads, 1)
-			closed := <-payloads
-			assert.Equal(t, api.HookIssueClosed, closed.Action)
-			assert.Equal(t, opened.Issue.ID, closed.Issue.ID)
-			assert.Equal(t, &reason, closed.Issue.StateReason)
+		for _, reason := range []string{"completed", "not_planned", "not_planned"} {
+			form := map[string]string{"status": "close", "state_reason": reason}
+			session.MakeRequest(t, NewRequestWithValues(t, "POST", issueURL+"/comments", form), http.StatusOK)
 		}
 
-		edit(api.IssueStateReasonNotPlanned)
-		assert.Empty(t, payloads)
+		// 3. validate the webhook is triggered
+		assert.Equal(t, "issues", triggeredEvent)
+		require.Len(t, payloads, 3)
+		assert.EqualValues(t, "opened", payloads[0].Action)
+		assert.Equal(t, "repo1", payloads[0].Issue.Repo.Name)
+		assert.Equal(t, "user2/repo1", payloads[0].Issue.Repo.FullName)
+		assert.Equal(t, "Title1", payloads[0].Issue.Title)
+		assert.Equal(t, "Description1", payloads[0].Issue.Body)
+		assert.Positive(t, payloads[0].Issue.Created.Unix())
+		assert.Positive(t, payloads[0].Issue.Updated.Unix())
+		for index, reason := range []api.IssueStateReason{"completed", "not_planned"} {
+			assert.Equal(t, api.HookIssueClosed, payloads[index+1].Action)
+			assert.Equal(t, &reason, payloads[index+1].Issue.StateReason)
+		}
 	})
 }
 
