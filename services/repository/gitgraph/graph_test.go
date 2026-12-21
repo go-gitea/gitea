@@ -40,10 +40,10 @@ func BenchmarkGetCommitGraph(b *testing.B) {
 }
 
 func TestCommitGraphCount(t *testing.T) {
-	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
 		{Ref: "refs/heads/main"},
 		{Ref: "refs/tags/v1"},
-		{Ref: "refs/pull/1/head", Parent: ":1"},
+		{Ref: "refs/pull/1/head", From: ":1"},
 	})
 	require.NoError(t, err)
 	gitRepo, err := git.OpenRepository(t.Context(), repo)
