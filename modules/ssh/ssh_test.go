@@ -75,6 +75,16 @@ func TestParseHostSignerRSARestrictedToSHA2(t *testing.T) {
 	assert.ElementsMatch(t, []string{gossh.KeyAlgoRSASHA256, gossh.KeyAlgoRSASHA512}, mas.Algorithms())
 }
 
+func TestWithSecureDefaults(t *testing.T) {
+	cfg := withSecureDefaults(gossh.Config{})
+	assert.NotContains(t, cfg.KeyExchanges, gossh.InsecureKeyExchangeDH14SHA1)
+	assert.NotContains(t, cfg.MACs, gossh.InsecureHMACSHA196)
+	assert.NotEmpty(t, cfg.Ciphers)
+
+	cfg = withSecureDefaults(gossh.Config{MACs: []string{"hmac-sha2-256"}})
+	assert.Equal(t, []string{"hmac-sha2-256"}, cfg.MACs)
+}
+
 func TestInitKeys(t *testing.T) {
 	tempDir := filepath.Join(t.TempDir(), "ssh")
 

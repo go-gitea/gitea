@@ -295,7 +295,7 @@ func Listen(host string, port int, ciphers, keyExchanges, macs []string) {
 	srv := &sshServer{
 		addr:        net.JoinHostPort(host, strconv.Itoa(port)),
 		hostSigners: hostSigners,
-		config:      gossh.Config{Ciphers: ciphers, KeyExchanges: keyExchanges, MACs: macs},
+		config:      withSecureDefaults(gossh.Config{Ciphers: ciphers, KeyExchanges: keyExchanges, MACs: macs}),
 	}
 
 	go func() {
@@ -326,6 +326,21 @@ func writeKeyPair(keyPath string, publicKey gossh.PublicKey, privateKeyPEM *pem.
 		return err
 	}
 	return os.WriteFile(keyPath+".pub", gossh.MarshalAuthorizedKey(publicKey), 0o644)
+}
+
+// withSecureDefaults fills unset algorithm lists from x/crypto's supported (non-insecure) algorithms, instead of its defaults which still include SHA-1 based ones
+func withSecureDefaults(cfg gossh.Config) gossh.Config {
+	supported := gossh.SupportedAlgorithms()
+	if len(cfg.Ciphers) == 0 {
+		cfg.Ciphers = supported.Ciphers
+	}
+	if len(cfg.KeyExchanges) == 0 {
+		cfg.KeyExchanges = supported.KeyExchanges
+	}
+	if len(cfg.MACs) == 0 {
+		cfg.MACs = supported.MACs
+	}
+	return cfg
 }
 
 // parseHostSigner restricts RSA host keys to rsa-sha2-256/512 so the legacy ssh-rsa (SHA-1) algorithm is never offered
