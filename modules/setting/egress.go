@@ -80,7 +80,7 @@ func classifyEgressSections(sec ConfigSection) egressSections {
 			s := scope(parts[1])
 			s.deny = append(s.deny, child)
 		default:
-			LogStartupProblem(1, log.ERROR, "[egress] unknown section %q, want [egress.allow.<name>], [egress.deny.<name>], [egress.scopes.<name>] or [egress.scopes.<name>.allow|deny.<name>]", child.Name())
+			log.Fatal("[egress] unknown section %q, rule names must not contain a dot, want [egress.allow.<name>], [egress.deny.<name>], [egress.scopes.<name>] or [egress.scopes.<name>.allow|deny.<name>]", child.Name())
 		}
 	}
 	return out
@@ -140,8 +140,7 @@ func loadEgressFrom(rootCfg ConfigProvider) {
 	for _, name := range slices.Sorted(maps.Keys(children.scopes)) {
 		field, ok := fields[name]
 		if !ok {
-			LogStartupProblem(1, log.ERROR, "[egress.scopes.%s] is not a known egress consumer (%s), the scope is ignored", name, strings.Join(slices.Sorted(maps.Keys(fields)), ", "))
-			continue
+			log.Fatal("[egress.scopes.%s] is not a known egress consumer (%s)", name, strings.Join(slices.Sorted(maps.Keys(fields)), ", "))
 		}
 		*field = children.scopes[name].policy(def)
 		configured[name] = true

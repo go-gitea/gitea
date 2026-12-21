@@ -106,6 +106,9 @@ func parseDomainPattern(pattern string) (string, error) {
 	if _, err := netip.ParseAddr(domain); err == nil {
 		return "", fmt.Errorf("domain %q is an IP address, use CIDRS instead", domain)
 	}
+	if numericHost(domain) {
+		return "", fmt.Errorf("domain %q looks like an IP address but is not a valid one", domain)
+	}
 	if strings.HasPrefix(domain, ".") {
 		return "", fmt.Errorf("domain %q: a leading dot is legacy list syntax and would never match, use a \"*.\" or \"**.\" prefix", domain)
 	}
@@ -275,7 +278,21 @@ func parseCIDROrAlias(cidrOrAlias string) ([]netip.Prefix, error) {
 	if masked := p.Masked(); masked != p {
 		return nil, fmt.Errorf("invalid CIDR %q: host bits must be zero, use %q", cidrOrAlias, masked)
 	}
+	if ip := unmap(p.Addr()); ip != p.Addr() && p.Bits() > 96 {
+		p = netip.PrefixFrom(ip, p.Bits()-96) // targets are matched in their IPv4 form
+	}
 	return []netip.Prefix{p}, nil
+}
+
+// numericHost reports whether the last label is a number: no DNS name ends in one, but resolvers read such hosts,
+// eg "127.1" or "0x7f000001", as IPv4 addresses
+func numericHost(host string) bool {
+	host = strings.ToLower(strings.TrimRight(host, "."))
+	last := host[strings.LastIndexByte(host, '.')+1:]
+	if hex, ok := strings.CutPrefix(last, "0x"); ok {
+		return strings.Trim(hex, "0123456789abcdef") == ""
+	}
+	return last != "" && strings.Trim(last, "0123456789") == ""
 }
 
 // canonicalName returns the one canonical form of a host name or domain
@@ -359,6 +376,9 @@ func AllReserved(prefixes []netip.Prefix) bool {
 		return false
 	}
 	for _, p := range prefixes {
+		if p.Contains(netip.IPv6Loopback()) { // inside the reserved ::/96, but classifyAddr exempts it
+			return false
+		}
 		contained := slices.ContainsFunc(reservedRanges, func(r netip.Prefix) bool {
 			return r.Bits() <= p.Bits() && r.Contains(p.Addr())
 		})

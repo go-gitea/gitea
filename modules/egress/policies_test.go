@@ -108,6 +108,8 @@ func TestWebhookPolicyNeedsIPAllow(t *testing.T) {
 	assert.ErrorIs(t, dial(), policy.ErrDenied) // a host name entry doesn't cover the loopback address
 	setting.Egress.Webhook.Allow = []policy.Rule{mustRule(t, policy.RuleSpec{CIDRs: []string{"loopback"}})}
 	assert.NoError(t, dial()) // an IP entry does
+	setting.Egress.Webhook.Deny = setting.Egress.Webhook.Allow
+	assert.ErrorIs(t, dial(), policy.ErrDenied) // deny rules win
 }
 
 func TestSecurityPolicy(t *testing.T) {
@@ -124,6 +126,9 @@ func TestSecurityPolicy(t *testing.T) {
 	strict := NewSecurityPolicy("test")
 	assert.NoError(t, strict.CheckHost(mustURL(t, "https://avatars.example.com")))
 	assert.Error(t, strict.CheckHost(mustURL(t, "https://8.8.8.8")))
+
+	setting.Egress.Default.Deny = setting.Egress.Default.Allow
+	assert.Error(t, NewSecurityPolicy("test").CheckHost(mustURL(t, "https://avatars.example.com"))) // deny rules win
 }
 
 func TestNewGitPolicy(t *testing.T) {

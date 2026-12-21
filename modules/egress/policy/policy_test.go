@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -627,4 +629,72 @@ func TestTransportProxyDialExemption(t *testing.T) {
 	req2, err := http.NewRequest(http.MethodGet, "http://127.0.0.1/", nil)
 	require.NoError(t, err)
 	expectDenied(t, tr, req2)
+}
+
+func TestCheckHostSpellings(t *testing.T) {
+	p := NewPolicy("test", Lax, WithBlockRules(ruleList(t, "blocked.example"), ""))
+	p.lookupIP = func(context.Context, string) ([]net.IP, error) { return nil, errors.New("no resolver") }
+	for _, host := range []string{
+		"ｂlocked.example", "①⑥⑨.②⑤④.①⑥⑨.②⑤④", "１２７.0.0.1", // net/http maps these to ASCII for the proxy
+		"127.1", "2130706433", "0x7f000001", "127.0.0.1.", // resolvers accept these as IPv4 addresses
+	} {
+		assert.ErrorIs(t, p.CheckHostIPs(t.Context(), &url.URL{Scheme: "https", Host: host}), ErrDenied, host)
+	}
+	for _, host := range []string{"münchen.example", "under_score.example", "8.8.8.8", "1.example", "0xabc.example"} {
+		assert.NoError(t, p.CheckHostIPs(t.Context(), &url.URL{Scheme: "https", Host: host}), host)
+	}
+}
+
+func TestDenyEmbeddedIPv4(t *testing.T) {
+	for _, tc := range []struct {
+		deny, target string
+		denied       bool
+	}{
+		{"64:ff9b::808:808/128", "64:ff9b::808:808", true},
+		{"64:ff9b::808:808/128", "8.8.8.8", true},
+		{"::ffff:8.8.8.0/120", "8.8.8.8", true},
+		{"64:ff9b::/96", "64:ff9b::808:808", true},
+		{"64:ff9b::/96", "8.8.8.8", false},
+	} {
+		rule, err := NewRule(RuleSpec{CIDRs: []string{tc.deny}})
+		require.NoError(t, err)
+		err = NewPolicy("test", Lax, WithBlockRules([]Rule{rule}, "")).checkAddr("", netip.AddrPortFrom(netip.MustParseAddr(tc.target), 80))
+		assert.Equal(t, tc.denied, err != nil, "%+v", tc)
+	}
+}
+
+type closeRecorder struct {
+	io.Reader
+	closed bool
+}
+
+func (c *closeRecorder) Close() error {
+	c.closed = true
+	return nil
+}
+
+func TestTransportClosesBodyOnDenial(t *testing.T) {
+	proxyURL := &url.URL{Scheme: "http", Host: "proxy.corp:8080"}
+	for _, proxyErr := range []error{nil, errors.New("no proxy")} {
+		p := NewPolicy("test", Lax, WithProxy(func(*http.Request) (*url.URL, error) { return proxyURL, proxyErr }))
+		body := &closeRecorder{Reader: strings.NewReader("x")}
+		req, err := http.NewRequest(http.MethodPost, "http://10.0.0.5", body)
+		require.NoError(t, err)
+		_, err = p.WrapTransport(DefaultHTTPTransport()).RoundTrip(req) //nolint:bodyclose // always fails
+		require.Error(t, err)
+		assert.True(t, body.closed)
+	}
+}
+
+func TestCheckHostIPsLookupTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := NewPolicy("test", Lax)
+		p.lookupIP = func(ctx context.Context, _ string) ([]net.IP, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		start := time.Now()
+		assert.NoError(t, p.CheckHostIPs(t.Context(), hostURL(t, "http://example.com")))
+		assert.Equal(t, lookupTimeout, time.Since(start))
+	})
 }

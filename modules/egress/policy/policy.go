@@ -14,8 +14,12 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
+
+	"golang.org/x/net/idna"
 )
 
 type Mode uint8
@@ -132,20 +136,22 @@ func (p *Policy) checkAddr(host string, ip netip.AddrPort) error {
 		}
 		ip = netip.AddrPortFrom(addr.WithZone(""), ip.Port())
 	}
+	raw := ip
 	ip = netip.AddrPortFrom(unmap(ip.Addr()), ip.Port())
 	class := classifyAddr(ip.Addr())
 	if class == classReserved {
 		return fmt.Errorf("%w: %s can not call reserved addresses, deny '%s'", ErrDenied, p.usage, renderTarget(host, ip))
 	}
-	if err := p.gate(host, ip, class); err != nil {
+	if err := p.gate(host, raw, ip, class); err != nil {
 		return fmt.Errorf("%w: %w", ErrDenied, err) // the only wrap point, every refusal flows through checkAddr
 	}
 	return nil
 }
 
-// gate enforces the deny list, then the allow list, lax mode exempts public and unresolved targets, the dial-time check classifies the resolved address
-func (p *Policy) gate(host string, ip netip.AddrPort, class addrClass) error {
-	if r := p.block.match(host, ip); r != nil {
+// gate enforces the deny list, also on the raw address before decoding so a rule can cover all of NAT64,
+// then the allow list, lax mode exempts public and unresolved targets, the dial-time check classifies the resolved address
+func (p *Policy) gate(host string, raw, ip netip.AddrPort, class addrClass) error {
+	if r := cmp.Or(p.block.match(host, ip), p.block.match("", raw)); r != nil {
 		return fmt.Errorf("%s can not call blocked HTTP servers%s, deny '%s', matched by rule %q", p.usage, settingHint(p.blockKey), renderTarget(host, ip), r.Name)
 	}
 	if p.mode == Lax && class == classPublic {
@@ -181,9 +187,29 @@ func settingHint(key string) string {
 	return fmt.Sprintf(" (check your %s setting)", key)
 }
 
+// targetHost returns u's host as net/http hands it to a proxy: IDNA mapping turns look-alikes like "①⑥⑨.②⑤④.①⑥⑨.②⑤④" into an IP
+func (p *Policy) targetHost(u *url.URL) (string, error) {
+	host := u.Hostname()
+	if strings.ContainsFunc(host, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		ascii, err := idna.Lookup.ToASCII(host)
+		if err != nil {
+			return "", fmt.Errorf("%w: %s can not call the invalid host %q: %w", ErrDenied, p.usage, host, err)
+		}
+		host = ascii
+	}
+	if _, err := netip.ParseAddr(host); err != nil && numericHost(host) {
+		return "", fmt.Errorf("%w: %s can not call the malformed IP address %q", ErrDenied, p.usage, host)
+	}
+	return host, nil
+}
+
 // CheckHost pre-screens a target URL whose host name may be unresolved or an IP literal.
 func (p *Policy) CheckHost(u *url.URL) error {
-	host, port := u.Hostname(), dialPort(u)
+	host, err := p.targetHost(u)
+	if err != nil {
+		return err
+	}
+	port := dialPort(u)
 	ip, err := netip.ParseAddr(host)
 	addrPort := netip.AddrPortFrom(ip, port)
 	if err == nil {
@@ -192,10 +218,19 @@ func (p *Policy) CheckHost(u *url.URL) error {
 	return p.checkAddr(host, addrPort) // invalid ip doesn't match anything
 }
 
+// lookupTimeout keeps an unresponsive resolver from using up the request's own timeout, webhooks have 5s by default
+const lookupTimeout = 2 * time.Second
+
 // CheckHostIPs reports whether u's host may be called, it attempts to resolve the host and every address must pass as the dialer may pick any.
 func (p *Policy) CheckHostIPs(ctx context.Context, u *url.URL) error {
+	host, err := p.targetHost(u)
+	if err != nil {
+		return err
+	}
 	// hosts behind a proxy may have no DNS resolver, the name-only CheckHost screen still applies
-	ips, _ := p.lookupIP(ctx, u.Hostname())
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+	ips, _ := p.lookupIP(ctx, host)
 	return p.checkHostIPs(u, ips)
 }
 
@@ -203,7 +238,11 @@ func (p *Policy) checkHostIPs(u *url.URL, ips []net.IP) error {
 	if len(ips) == 0 {
 		return p.CheckHost(u)
 	}
-	host, port := u.Hostname(), dialPort(u)
+	host, err := p.targetHost(u)
+	if err != nil {
+		return err
+	}
+	port := dialPort(u)
 	for _, ip := range ips {
 		addr, _ := netip.AddrFromSlice(ip)
 		addrPort := netip.AddrPortFrom(addr, port)
@@ -297,17 +336,26 @@ type transport struct {
 func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	proxyURL, err := t.policy.Proxy(req)
 	if err != nil {
+		closeBody(req)
 		return nil, err
 	}
 	if proxyURL != nil {
 		// hosts behind a proxy may have no DNS resolver: CheckHostIPs falls back
 		// to the name-only CheckHost screen when resolution fails
 		if err = t.policy.CheckHostIPs(req.Context(), req.URL); err != nil {
+			closeBody(req)
 			return nil, err
 		}
 		req = req.WithContext(context.WithValue(req.Context(), proxyContextKey{}, proxySelection{url: proxyURL, addr: ProxyDialAddr(proxyURL)}))
 	}
 	return t.next.RoundTrip(req)
+}
+
+// closeBody closes the request body, a RoundTripper has to do so also on errors
+func closeBody(req *http.Request) {
+	if req.Body != nil {
+		_ = req.Body.Close()
+	}
 }
 
 // DefaultHTTPTransport returns the base transport callers adjust (TLS config,

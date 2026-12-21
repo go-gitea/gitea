@@ -182,6 +182,7 @@ func TestRuleString(t *testing.T) {
 
 func TestAllReserved(t *testing.T) {
 	assert.False(t, AllReserved(nil))
+	assert.False(t, AllReserved([]netip.Prefix{netip.MustParsePrefix("::1/128")}), "loopback is exempt from the reserved floor")
 	assert.True(t, AllReserved([]netip.Prefix{netip.MustParsePrefix("168.63.129.16/32")}))
 	assert.True(t, AllReserved([]netip.Prefix{netip.MustParsePrefix("168.63.129.16/32"), netip.MustParsePrefix("240.0.0.0/4")}))
 	assert.False(t, AllReserved([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}), "private is restricted, not reserved")

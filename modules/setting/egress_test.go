@@ -271,12 +271,6 @@ DOMAINS = hooks.example.com
 
 [egress.scopes.webhook.deny.evil]
 DOMAINS = evil.example.com
-
-[egress.scopes.unknown]
-MODE = strict
-
-[egress.bogus]
-FOO = bar
 `)
 	require.NoError(t, err)
 	loadEgressFrom(cfg)
@@ -296,9 +290,18 @@ FOO = bar
 	assert.Equal(t, "evil", hook.Deny[1].Name)
 
 	assert.Equal(t, def, Egress.Migrations, "migrations has no scope: the default policy")
-	problems := strings.Join(StartupProblems, "\n")
-	assert.Contains(t, problems, "unknown section")
-	assert.Contains(t, problems, "not a known egress consumer")
+}
+
+func TestLoadEgressFromUnknownSectionIsFatal(t *testing.T) {
+	for _, section := range []string{"egress.denied.x", "egress.deny", "egress.deny.evil.com", "egress.scopes.migration", "egress.scopes.migration.deny.x"} {
+		t.Run(section, func(t *testing.T) {
+			defer test.MockVariableValue(&Egress)()
+			defer test.MockVariableValue(&log.OsExiter, func(int) { panic("log.Fatal") })()
+			cfg, err := NewConfigProviderFromData("[" + section + "]\nDOMAINS = evil.com\n")
+			require.NoError(t, err)
+			assert.PanicsWithValue(t, "log.Fatal", func() { loadEgressFrom(cfg) }, "a dropped deny rule would allow a blocked host")
+		})
+	}
 }
 
 func TestLoadEgressFromScopeRulesWithoutScopeSection(t *testing.T) {
@@ -411,7 +414,6 @@ func TestLegacyEntryRuleMapsEntries(t *testing.T) {
 		domains []string
 		cidrs   []string
 	}{
-		{entry: "192.168.1", domains: []string{"192.168.1", "**.192.168.1"}},       // not a valid IP, maps as a bare name
 		{entry: "example.com", domains: []string{"example.com", "**.example.com"}}, // v28 bare name: host + subdomains at any depth
 		{entry: "*.example.com", domains: []string{"**.example.com"}},              // v28 wildcard: subdomains at any depth, apex excluded
 		{entry: ".example.com", domains: []string{"**.example.com"}},               // legacy leading dot: subdomains at any depth, apex excluded
@@ -439,7 +441,7 @@ func TestLegacyEntryRuleMapsEntries(t *testing.T) {
 // catch-all would allow everything. Domain patterns get the new-syntax
 // validation, so glob metacharacters and non-ASCII runes are rejected here too.
 func TestLegacyEntryRuleRejectsInvalidEntries(t *testing.T) {
-	for _, entry := range []string{"*", "0.0.0.0/0", "::/0", "external", "[]", "[]:8080", "example.com:80:90", "exa*mple.com", "foo/bar", "exa?mple.com", "münich.com", "exa mple.com", "10.0.0.1/8", "fe80::1%eth0"} {
+	for _, entry := range []string{"*", "0.0.0.0/0", "::/0", "external", "[]", "[]:8080", "example.com:80:90", "exa*mple.com", "foo/bar", "exa?mple.com", "münich.com", "exa mple.com", "10.0.0.1/8", "fe80::1%eth0", "192.168.1", "10.0.0.256"} {
 		t.Run(entry, func(t *testing.T) {
 			_, err := legacyEntryRule(entry, policy.Lax, false)
 			assert.Error(t, err)
@@ -449,18 +451,8 @@ func TestLegacyEntryRuleRejectsInvalidEntries(t *testing.T) {
 	}
 }
 
-func TestLoadEgressLegacyDenyListMapsIPShapedNames(t *testing.T) {
-	// an IP-shaped entry that is not a valid IP maps as a bare name, as v28 did
-	defer test.MockVariableValue(&Egress)()
-	cfg, err := NewConfigProviderFromData("[migrations]\nBLOCKED_HOST_LIST = 192.168.1\n")
-	require.NoError(t, err)
-	loadEgressFrom(cfg)
-	require.Len(t, Egress.Migrations.Deny, 1, "the entry maps to a rule without a fatal")
-	assert.Equal(t, []string{"192.168.1", "**.192.168.1"}, Egress.Migrations.Deny[0].Domains)
-}
-
 func TestLoadEgressLegacyDenyListInvalidEntryIsFatal(t *testing.T) {
-	for _, entry := range []string{"0.0.0.0/0", "*", "example.com:80:90", "exa*mple.com", "foo/bar", "10.0.0.1/8", "fe80::1%eth0"} {
+	for _, entry := range []string{"0.0.0.0/0", "*", "example.com:80:90", "exa*mple.com", "foo/bar", "10.0.0.1/8", "fe80::1%eth0", "192.168.1", "10.0.0.256"} {
 		t.Run(entry, func(t *testing.T) {
 			defer test.MockVariableValue(&Egress)()
 			defer test.MockVariableValue(&log.OsExiter, func(int) { panic("log.Fatal") })()

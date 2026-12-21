@@ -169,29 +169,19 @@ func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, 
 	if strings.HasPrefix(target, ".") { // legacy leading dot: subdomains at any depth, apex excluded
 		target = "**" + target
 	}
-	if target == policy.AliasPrivate || target == policy.AliasLoopback {
+	if addr, err := netip.ParseAddr(target); err == nil {
+		if addr.Zone() != "" {
+			return policy.Rule{}, fmt.Errorf("invalid address %q: address zone is not dialable", target)
+		}
+		target = netip.PrefixFrom(addr, addr.BitLen()).String()
+	}
+	_, prefixErr := netip.ParsePrefix(target)
+	if prefixErr == nil || target == policy.AliasPrivate || target == policy.AliasLoopback {
 		rule, err := policy.NewRule(policy.RuleSpec{CIDRs: []string{target}, Ports: portItems})
 		if err != nil {
 			return policy.Rule{}, err
 		}
 		return withDefaultPorts(rule, mode, isDeny), nil
-	}
-
-	if prefix, err := netip.ParsePrefix(target); err == nil {
-		if prefix.Bits() == 0 {
-			return policy.Rule{}, fmt.Errorf("catch-all CIDR %q covers every address and is not allowed", target)
-		}
-		if masked := prefix.Masked(); masked != prefix {
-			return policy.Rule{}, fmt.Errorf("invalid CIDR %q: host bits must be zero, use %q", target, masked)
-		}
-		return legacyCIDRRule(policy.Rule{CIDRs: []netip.Prefix{prefix}}, portItems, mode, isDeny)
-	}
-	if addr, err := netip.ParseAddr(target); err == nil {
-		if addr.Zone() != "" {
-			return policy.Rule{}, fmt.Errorf("invalid address %q: address zone is not dialable", target)
-		}
-		addr = addr.Unmap() // a 4in6 literal maps to its IPv4 form, as v28.5.0 did
-		return legacyCIDRRule(policy.Rule{CIDRs: []netip.Prefix{netip.PrefixFrom(addr, addr.BitLen())}}, portItems, mode, isDeny)
 	}
 	switch target {
 	case "":
@@ -217,22 +207,6 @@ func withDefaultPorts(rule policy.Rule, mode policy.Mode, isDeny bool) policy.Ru
 		rule.Ports = policy.DefaultPorts(mode, isDeny)
 	}
 	return rule
-}
-
-// legacyCIDRRule fills the ports of a CIDR rule built outside NewRule; host bits
-// and zones were already rejected by legacyEntryRule
-func legacyCIDRRule(rule policy.Rule, portItems []string, mode policy.Mode, isDeny bool) (policy.Rule, error) {
-	if len(portItems) == 0 {
-		return withDefaultPorts(rule, mode, isDeny), nil
-	}
-	for _, item := range portItems {
-		pr, err := policy.ParsePortRange(item)
-		if err != nil {
-			return policy.Rule{}, err
-		}
-		rule.Ports = append(rule.Ports, pr)
-	}
-	return rule, nil
 }
 
 // legacyDomainPatterns maps one legacy host-list pattern to new-syntax domain
