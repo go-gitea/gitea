@@ -77,13 +77,9 @@ func TwoFactorPost(ctx *context.Context) {
 			return
 		}
 
-		if err = completePendingOAuth2(ctx, u); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
+		if finishTwoFactorSignIn(ctx, u, remember) {
+			redirectAfterAuth(ctx)
 		}
-
-		_ = ctx.Session.Set(session.KeyUserHasTwoFactorAuth, true)
-		handleSignIn(ctx, u, remember)
 		return
 	}
 
@@ -152,13 +148,7 @@ func TwoFactorScratchPost(ctx *context.Context) {
 			return
 		}
 
-		if err = completePendingOAuth2(ctx, u); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-
-		handleSignInFull(ctx, u, remember)
-		if ctx.Written() {
+		if !finishTwoFactorSignIn(ctx, u, remember) {
 			return
 		}
 		ctx.Flash.Info(ctx.Tr("auth.twofa_scratch_used"))
@@ -170,4 +160,15 @@ func TwoFactorScratchPost(ctx *context.Context) {
 		audit.RecordAs(ctx, u, audit_model.UserAuthenticationFailTwoFactor, u)
 	}
 	ctx.JSONError(ctx.Tr("auth.twofa_scratch_token_incorrect"))
+}
+
+func finishTwoFactorSignIn(ctx *context.Context, user *user_model.User, remember bool) bool {
+	if pending, ok := ctx.Session.Get(session.KeyOAuth2PendingSignIn).(pendingOAuth2); ok {
+		if err := pending.apply(ctx, user); err != nil {
+			ctx.ServerErrorAuto(err)
+			return false
+		}
+	}
+	handleSignInFull(ctx, user, remember)
+	return !ctx.Written()
 }

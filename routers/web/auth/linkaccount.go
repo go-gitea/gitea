@@ -11,15 +11,12 @@ import (
 	"gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	auth_service "gitea.dev/services/auth"
-	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/services/context"
-	"gitea.dev/services/externalaccount"
 	"gitea.dev/services/forms"
 )
 
@@ -150,25 +147,17 @@ func oauth2LinkAccount(ctx *context.Context, u *user_model.User, linkAccountData
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	if !hasTwoFactor {
-		if err := oauth2LinkAccountApply(ctx, u, linkAccountData); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-
-		handleSignIn(ctx, u, remember)
+	pending := &pendingOAuth2{LinkAccountData: *linkAccountData, Link: true}
+	if hasTwoFactor {
+		handleTwoFactorRequired(ctx, u, remember, pending)
 		return
 	}
 
-	if err := Oauth2SetLinkAccountData(ctx, *linkAccountData); err != nil {
+	if err := pending.apply(ctx, u); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	handleTwoFactorRequired(ctx, u, remember, map[string]any{
-		"linkAccount":           true,
-		session.KeySignInMethod: session.SignInMethodOAuth2,
-	})
+	handleSignIn(ctx, u, remember)
 }
 
 // LinkAccountPostRegister handle the creation of a new account for an external account using signUp
@@ -240,49 +229,16 @@ func LinkAccountPostRegister(ctx *context.Context) {
 		return
 	}
 
-	if err := oauth2SignInSync(ctx, linkAccountData.AuthSourceID, u, linkAccountData.GothUser); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	authSource, err := auth.GetSourceByID(ctx, linkAccountData.AuthSourceID)
+	source, err := linkAccountData.oauth2Source(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	source := auth.MustSourceCfg[*oauth2.Source](authSource)
+	oauth2SignInSync(ctx, source, u, &linkAccountData.GothUser)
 	if err := syncGroupsToTeams(ctx, source, &linkAccountData.GothUser, u); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	handleSignIn(ctx, u, false)
-}
-
-func oauth2LinkAccountApply(ctx *context.Context, u *user_model.User, linkAccountData *LinkAccountData) error {
-	if err := externalaccount.LinkAccountToUser(ctx, linkAccountData.AuthSourceID, u, linkAccountData.GothUser); err != nil {
-		return err
-	}
-	return oauth2SignInSync(ctx, linkAccountData.AuthSourceID, u, linkAccountData.GothUser)
-}
-
-// completePendingOAuth2 finishes what an OAuth2 sign-in or account link had to leave until the second factor passed
-func completePendingOAuth2(ctx *context.Context, user *user_model.User) error {
-	if ctx.Session.Get("linkAccount") != nil {
-		linkAccountData := oauth2GetLinkAccountData(ctx)
-		if linkAccountData == nil {
-			return errors.New("not in LinkAccount session")
-		}
-		return oauth2LinkAccountApply(ctx, user, linkAccountData)
-	}
-	// a passkey sign-in can be a different user than the one who started the OAuth2 sign-in
-	twofaUID, _ := ctx.Session.Get("twofaUid").(int64)
-	if pending, ok := ctx.Session.Get(sessionKeyOAuth2PendingSignIn).(LinkAccountData); ok && twofaUID == user.ID {
-		authSource, err := auth.GetSourceByID(ctx, pending.AuthSourceID)
-		if err != nil {
-			return err
-		}
-		return oauth2SignInApply(ctx, authSource, user, pending.GothUser)
-	}
-	return nil
 }
