@@ -426,6 +426,7 @@ func wikiEdit(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 		WikiTitle   string
 		WikiContent string
 		PageExt     string
+		WebDirLink  string
 	}{}
 	editPageData.PageExt = ".md"
 
@@ -437,6 +438,7 @@ func wikiEdit(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 		}
 		// create new page in current dir
 		editPageData.NewGitDir = ret.webPathEntry.GitPath
+		editPageData.WebDirLink = ret.webPathEntry.WebLink
 		editPageData.WikiTitle = util.Iif(ret.foundPage, "", "Home")
 	} else if ret.foundPage {
 		// edit exising page
@@ -445,6 +447,7 @@ func wikiEdit(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 		editPageData.OldGitPath = curPage.GitPath
 		editPageData.NewGitDir = path.Dir(curPage.GitPath)
 		editPageData.PageExt = curPage.PageExt
+		editPageData.WebDirLink = curPage.WebDirLink()
 		editPageData.WikiTitle = curPage.WebTitle
 		editPageData.WikiContent, err = wikiEntryContent(ctxWiki, curPage.GitPath)
 		if err != nil {
@@ -456,6 +459,7 @@ func wikiEdit(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 		isNew = true
 		editPageData.NewGitDir = ret.webPathEntry.GitPath
 		editPageData.WikiTitle = "Home"
+		editPageData.WebDirLink = ret.webPathEntry.WebLink
 	} else {
 		ctx.NotFound()
 	}
