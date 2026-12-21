@@ -30,7 +30,7 @@ func TestMaintainRepository(t *testing.T) {
 		require.NoError(t, os.WriteFile(lock, nil, 0o644))
 		require.NoError(t, os.Chtimes(lock, mtime, mtime))
 	}
-	require.NoError(t, os.WriteFile(filepath.Join(repoPath, "objects"), nil, 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Join(repoPath, "objects/pack/multi-pack-index"), 0o755))
 
 	notice := &system_model.Notice{Type: system_model.NoticeRepository}
 	failed := unittest.Cond("description LIKE ?", "Failed to maintain "+repo.LogString()+":%")

@@ -72,9 +72,9 @@ func TestMaintainRepository(t *testing.T) {
 	require.NoError(t, InitRepository(t.Context(), repo, "sha1", ""))
 	require.NoError(t, gitcmd.NewCommand("config", "fastimport.unpackLimit", "0").WithDir(repoPath).Run(t.Context()))
 	importPack := func(prefix string, count int) {
-		commits := make([]FastImportCommit, count)
+		commits := make([]FastImportCommand, count)
 		for i := range commits {
-			commits[i] = FastImportCommit{Ref: fmt.Sprintf("refs/heads/%s%d", prefix, i), Message: prefix}
+			commits[i] = FastImportCommand{Ref: fmt.Sprintf("refs/heads/%s%d", prefix, i), Message: prefix}
 		}
 		require.NoError(t, ForceFastImport(t.Context(), repo, commits))
 	}
