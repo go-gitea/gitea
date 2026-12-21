@@ -37,6 +37,7 @@
   opacity: 1;
 }
 
+/* make sure the button disappear after mousedown → hold → move → mouseup */
 .ui.button.add-code-comment:focus-visible {
   opacity: 1;
 }
