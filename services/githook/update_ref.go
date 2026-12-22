@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	access_model "gitea.dev/models/perm/access"
-	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/log"
@@ -70,7 +69,7 @@ func UpdateRefWithHooks(ctx context.Context, opts *repo_module.UpdateRefOptions)
 		}
 	}
 
-	if err := updateRefsAtomically(ctx, opts.Repo, opts.Updates); err != nil {
+	if err := updateRefsAtomically(ctx, opts); err != nil {
 		return err
 	}
 
@@ -83,14 +82,14 @@ func UpdateRefWithHooks(ctx context.Context, opts *repo_module.UpdateRefOptions)
 }
 
 // updateRefsAtomically updates all refs or none, and fails when a ref no longer points to its old commit
-func updateRefsAtomically(ctx context.Context, repo *repo_model.Repository, updates []repo_module.RefUpdate) error {
+func updateRefsAtomically(ctx context.Context, opts *repo_module.UpdateRefOptions) error {
 	var stdin strings.Builder
 	stdin.WriteString("start\n")
-	for _, update := range updates {
+	for _, update := range opts.Updates {
 		fmt.Fprintf(&stdin, "update %s %s %s\n", update.RefName, update.NewCommitID, update.OldCommitID)
 	}
 	stdin.WriteString("prepare\ncommit\n")
-	err := gitcmd.NewCommand("update-ref", "--stdin").WithRepo(repo).WithStdinBytes(stdin.String()).RunWithStderr(ctx)
+	err := gitcmd.NewCommand("update-ref", "-m", "push", "--stdin").WithEnv(opts.Env).WithRepo(opts.Repo).WithStdinBytes(stdin.String()).RunWithStderr(ctx)
 	if err == nil {
 		return nil
 	}

@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"gitea.dev/modules/consts"
+	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/process"
 	"gitea.dev/modules/setting"
@@ -262,7 +263,7 @@ func RunCustomHooks(ctx context.Context, repo RepositoryFacade, hookName string,
 	defer finished()
 	var outputBuf strings.Builder
 	cmd := process.CommandContext(ctx, setting.ScriptType, append([]string{"-c", customHooksScript, hookName}, args...)...).WithDir(repoPath)
-	cmd.Env = append(slices.Clone(env), "GIT_DIR="+filepath.ToSlash(repoPath))
+	cmd.Env = slices.Concat(env, gitcmd.CommonGitCmdEnvs(), []string{"GIT_DIR=" + filepath.ToSlash(repoPath)})
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Stdout, cmd.Stderr = &outputBuf, &outputBuf
 	if err := cmd.Run(); err != nil {

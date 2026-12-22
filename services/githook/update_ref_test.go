@@ -61,7 +61,7 @@ func TestUpdateRefWithHooks(t *testing.T) {
 
 	t.Run("Update", func(t *testing.T) {
 		received := filepath.Join(t.TempDir(), "received")
-		writeHook("post-receive", `cat > "`+received+`"`)
+		writeHook("post-receive", `cat > "`+received+`"; echo "$HOME" > "`+received+`.home"`)
 		oldCommitID := branchCommitID()
 		newCommitID := newCommit(oldCommitID)
 		require.NoError(t, updateMaster(owner, oldCommitID, newCommitID))
@@ -73,6 +73,10 @@ func TestUpdateRefWithHooks(t *testing.T) {
 		stdin, err := os.ReadFile(received)
 		require.NoError(t, err)
 		assert.Equal(t, oldCommitID+" "+newCommitID+" refs/heads/master\n", string(stdin))
+		home, err := os.ReadFile(received + ".home")
+		require.NoError(t, err)
+		assert.Equal(t, gitcmd.HomeDir()+"\n", string(home))
+		assert.Equal(t, owner.NewGitSig().Name+": push", run(gitcmd.NewCommand("log", "-g", "-1", "--format=%gn: %gs", "refs/heads/master")))
 	})
 
 	t.Run("OutOfDate", func(t *testing.T) {
