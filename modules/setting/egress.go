@@ -43,7 +43,6 @@ func (p *EgressPolicy) Clone() EgressPolicy {
 	}
 }
 
-// egressScopeFields wires each known [egress.scopes.<name>] section to its Egress field
 func egressScopeFields() map[string]*EgressPolicy {
 	return map[string]*EgressPolicy{
 		"webhook":    &Egress.Webhook,
@@ -56,7 +55,6 @@ type egressScope struct {
 	allow, deny []ConfigSection
 }
 
-// egressSections groups the child sections of [egress] by their role
 type egressSections struct {
 	allow, deny []ConfigSection
 	scopes      map[string]*egressScope
@@ -93,7 +91,7 @@ func classifyEgressSections(sec ConfigSection) egressSections {
 	return out
 }
 
-// parseEgressMode validates a MODE value (fatal on garbage) and parses it
+// parseEgressMode parses MODE, fatal on garbage
 func parseEgressMode(m string) policy.Mode {
 	return policy.ParseMode(normalizePolicyMode(m))
 }
@@ -111,8 +109,6 @@ func sortSectionsByName(secs []ConfigSection) []ConfigSection {
 	return secs
 }
 
-// policy builds the scope's effective policy from the inherited base and the
-// scope's own MODE and rules.
 func (s *egressScope) policy(def EgressPolicy) EgressPolicy {
 	p := EgressPolicy{Mode: def.Mode, Allow: slices.Clone(def.Allow), Deny: slices.Clone(def.Deny)}
 	if s.sec != nil {
@@ -124,8 +120,7 @@ func (s *egressScope) policy(def EgressPolicy) EgressPolicy {
 	return p
 }
 
-// loadEgressFrom reads the [egress] section, its rule sections, and scope overrides.
-// Consumers without a scope fall back to the default policy.
+// loadEgressFrom reads [egress] and its rule sections; consumers without a scope fall back to the default policy
 func loadEgressFrom(rootCfg ConfigProvider) {
 	EgressPreresolve = ConfigSectionKeyBool(rootCfg.Section("egress"), "PRERESOLVE", true)
 	children := classifyEgressSections(rootCfg.Section("egress"))
@@ -172,10 +167,9 @@ func loadEgressFrom(rootCfg ConfigProvider) {
 	}
 }
 
-// egressProxyWarning returns the caveat about proxy sources putting outbound
-// requests behind a proxy, read from raw config since proxy sections load after
-// this one; empty when no proxy is configured. A proxy is a legitimate setup,
-// so this is logged rather than reported as a startup problem.
+// egressProxyWarning returns the proxy caveat, read from raw config since proxy
+// sections load later; empty when no proxy is configured. Logged, not a startup
+// problem: a proxy is a legitimate setup.
 func egressProxyWarning(rootCfg ConfigProvider) string {
 	var sources []string
 	if ConfigSectionKeyBool(rootCfg.Section("proxy"), "PROXY_ENABLED", false) {

@@ -21,9 +21,8 @@ type Rule struct {
 	Ports        []PortRange
 }
 
-// RuleSpec is the raw content of one [egress.allow.<name>]/[egress.deny.<name>]
-// section: Name is the <name> part of the section, the slices are the comma
-// separated key values, unparsed
+// RuleSpec is the raw, unparsed content of one rule section: Name is the
+// <name> part, the slices are the comma separated key values
 type RuleSpec struct {
 	Name         string
 	Domains      []string
@@ -87,10 +86,8 @@ func NewRule(spec RuleSpec) (Rule, error) {
 	return rule, nil
 }
 
-// parseDomainPattern canonicalizes and validates one DOMAINS entry. A blank
-// entry (from a trailing comma) yields "" and no error; anything that can
-// never match a resolved host name is rejected instead of silently never
-// matching.
+// parseDomainPattern canonicalizes one DOMAINS entry; anything that can never
+// match a resolved host name is rejected instead of silently never matching
 func parseDomainPattern(pattern string) (string, error) {
 	domain := canonicalName(pattern)
 	if domain == "" {
@@ -116,8 +113,7 @@ func parseDomainPattern(pattern string) (string, error) {
 		return "", fmt.Errorf("domain %q has an empty label, which can never match a resolved host name", domain)
 	}
 	if strings.Contains(domain, "*") {
-		// the only legal wildcards are the "*." and "**." prefixes; a "*"
-		// anywhere else can never match a resolved host name
+		// a "*" outside the "*." and "**." prefixes can never match a resolved host name
 		rest, ok := strings.CutPrefix(domain, "**.")
 		if !ok {
 			rest, ok = strings.CutPrefix(domain, "*.")
@@ -133,9 +129,8 @@ func parseDomainPattern(pattern string) (string, error) {
 }
 
 // Miss sentinels: each leaf wraps errMiss, so errors.Is answers both "is it a
-// miss" (errMiss) and "which miss" directly. The context (which entries were
-// involved) is added where the miss is produced, so denials quote it back.
-// errNoEntries is not a miss: the branch has no entries and does not apply.
+// miss" and "which miss"; context is added where the miss is produced, so
+// denials quote it back. errNoEntries is not a miss: the branch does not apply.
 var (
 	errMiss      = errors.New("not covered")
 	errNoEntries = errors.New("branch has no entries")
@@ -147,8 +142,7 @@ var (
 
 // CheckIP reports whether the CIDRS branch covers the address: nil when it
 // does, errNoEntries when the rule has no CIDRS, else the miss. A rule with no
-// PORTS covers every port; the setting and policy layers fill the mode default,
-// this is the fallback for programmatically built rules.
+// PORTS covers every port; policy construction fills the mode default.
 func (r Rule) CheckIP(ip netip.AddrPort) error {
 	if len(r.CIDRs) == 0 {
 		return errNoEntries
@@ -218,11 +212,8 @@ func (r Rule) String() string {
 	return strings.Join(parts, " ")
 }
 
-// validDomainChars reports whether every rune of a domain pattern can appear
-// in a resolved host name: glob metacharacters beyond the documented wildcard
-// prefixes, spaces and non-ASCII runes are rejected instead of silently never
-// matching (IDN names must be given as punycode). '*' is validated separately
-// as a prefix, '/' and ':' have their own errors above.
+// validDomainChars rejects runes that can never appear in a resolved host name
+// (IDN names must be given as punycode); '*' and '/' / ':' are validated above
 func validDomainChars(s string) bool {
 	for _, r := range s {
 		switch r {
@@ -236,10 +227,9 @@ func validDomainChars(s string) bool {
 	return true
 }
 
-// matchDomain is the rule matcher (RFC 9525 style): a bare "example.com"
-// matches that host exactly, "*.example.com" covers exactly one subdomain
-// label, "**.example.com" subdomains at any depth; a wildcard never matches
-// the apex.
+// matchDomain matches RFC 9525 style: a bare "example.com" matches exactly,
+// "*.example.com" one subdomain label, "**.example.com" any depth; a wildcard
+// never matches the apex
 func matchDomain(hostname, pattern string) bool {
 	switch {
 	case pattern == hostname:
@@ -295,8 +285,7 @@ func numericHost(host string) bool {
 	return last != "" && strings.Trim(last, "0123456789") == ""
 }
 
-// canonicalName returns the one canonical form of a host name or domain
-// pattern: lowercase, no surrounding spaces, no trailing dots
+// canonicalName lowercases and trims spaces and trailing dots
 func canonicalName(s string) string {
 	return strings.ToLower(strings.TrimRight(strings.TrimSpace(s), "."))
 }
@@ -368,9 +357,8 @@ func ParsePortRange(port string) (PortRange, error) {
 	return parsePortItem(port)
 }
 
-// AllReserved reports whether every prefix lies inside the reserved floor, which
-// the policy denies before the allow gate — an allow rule made only of such
-// prefixes can never match
+// AllReserved reports whether every prefix lies inside the reserved floor the
+// policy denies before the allow gate, so such an allow rule can never match
 func AllReserved(prefixes []netip.Prefix) bool {
 	if len(prefixes) == 0 {
 		return false

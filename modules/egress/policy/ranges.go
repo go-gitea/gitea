@@ -72,11 +72,9 @@ var restrictedRanges = []netip.Prefix{
 	netip.MustParsePrefix("fec0::/10"),      // site-local
 }
 
-// classifyAddr reports the class of a canonical address: unmapped and without
-// a zone, checkAddr strips both before calling (prefix floors never match
-// zoned addresses). An unresolved host name (invalid address) is classPublic:
-// lax lets it through here and the dial-time check re-classifies the resolved
-// address, strict requires a name match in the allow list.
+// classifyAddr classes a canonical address (checkAddr strips zone and 4in6
+// first). An unresolved name is classPublic: lax lets it through and the
+// dial-time check re-classifies, strict requires a name match in the allow list.
 func classifyAddr(ip netip.Addr) addrClass {
 	if !ip.IsValid() {
 		return classPublic
@@ -94,9 +92,8 @@ func inRange(p []netip.Prefix, ip netip.Addr) bool {
 	return slices.ContainsFunc(p, func(p netip.Prefix) bool { return p.Contains(ip) })
 }
 
-// restrictedHint names the address flavor for denial messages and suggests the
-// allow fix; private ranges get the address itself as a host route rather than
-// the broad private alias, which would allow every private range at once
+// restrictedHint names the address flavor for denial messages; private ranges get
+// the address itself as a host route, not the broad private alias
 func restrictedHint(ip netip.Addr) string {
 	switch {
 	case ip.IsLoopback():

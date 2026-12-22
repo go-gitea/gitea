@@ -87,23 +87,20 @@ func WithProxy(proxyFunc func(*http.Request) (*url.URL, error)) Option {
 	}
 }
 
-// WithPreresolve sets whether hostnames are resolved before screening. When false
-// hostnames are screened by name only: direct dials are still enforced at connect
-// time, proxied targets lose CIDRS and RESOLVE_CIDRS coverage, and allow rules
-// carrying a RESOLVE_CIDRS pin deny their names.
+// WithPreresolve sets whether hostnames are resolved before screening; false screens
+// by name only: direct dials stay enforced at connect time, proxied targets lose
+// CIDRS coverage and RESOLVE_CIDRS pins fail closed
 func WithPreresolve(enabled bool) Option {
 	return func(p *Policy) {
 		p.preresolve = enabled
 	}
 }
 
-// resolveIP is the production resolver behind Policy.lookupIP, honoring the context.
 func resolveIP(ctx context.Context, host string) ([]net.IP, error) {
 	return net.DefaultResolver.LookupIP(ctx, "ip", host)
 }
 
-// NewPolicy compiles a policy enforced on every outbound dial, usage names the caller in rejections.
-// The mode sets the policy posture and the default ports of portless allow entries.
+// NewPolicy compiles a policy enforced on every outbound dial; usage names the caller in rejections
 func NewPolicy(usage string, mode Mode, opts ...Option) *Policy {
 	p := &Policy{usage: usage, mode: mode, lookupIP: resolveIP, preresolve: true} // the zero lists are valid and behave as empty ones
 	for _, opt := range opts {
@@ -118,7 +115,6 @@ var proxyPorts = map[string]string{"http": "80", "https": "443", "socks5": "1080
 // targetPorts maps target schemes to their default dial port, http and anything else dials 80
 var targetPorts = map[string]uint16{"https": 443, "git": 9418, "ssh": 22} // git speaks its own protocol on 9418
 
-// dialPort resolves the port a target URL is dialed on, empty port means the scheme default
 func dialPort(u *url.URL) uint16 {
 	if port, err := strconv.ParseUint(u.Port(), 10, 16); err == nil && port != 0 {
 		return uint16(port)
@@ -183,7 +179,6 @@ func renderTarget(host string, ip netip.AddrPort) string {
 	return fmt.Sprintf("%s(%s)", host, ip)
 }
 
-// settingHint renders the "(check your X setting)" pointer for denial messages, empty when no key was given
 func settingHint(key string) string {
 	if key == "" {
 		return ""
@@ -274,8 +269,7 @@ func (p *Policy) NewDialContext() func(ctx context.Context, network, addr string
 	return p.dialContext
 }
 
-// dialContext checks the resolved address at connect time, unless the request
-// context annotates this dial as the exempted proxy dial of the selecting request.
+// dialContext checks the resolved address at connect time, except the annotated proxy dial
 func (p *Policy) dialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	dialer := net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 	sel, _ := ctx.Value(proxyContextKey{}).(proxySelection)
@@ -359,8 +353,7 @@ func closeBody(req *http.Request) {
 	}
 }
 
-// DefaultHTTPTransport returns the base transport callers adjust and hand to
-// WrapTransport. The defaults mirror http.DefaultTransport.
+// DefaultHTTPTransport returns the base transport for WrapTransport, mirroring http.DefaultTransport
 func DefaultHTTPTransport() *http.Transport {
 	return &http.Transport{
 		ForceAttemptHTTP2:     true,

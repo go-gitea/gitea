@@ -175,8 +175,7 @@ func legacyEgressRules(origin, hostList string, mode policy.Mode, isDeny bool) [
 	return rules
 }
 
-// legacyEntryRule parses one legacy entry into a rule: embedded ports survive,
-// portless entries get the mode default.
+// legacyEntryRule parses one legacy entry into a rule; embedded ports survive
 func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, error) {
 	target, portSpec, err := splitLegacyEntry(entry)
 	if err != nil {
@@ -213,9 +212,8 @@ func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, 
 	case "external":
 		return policy.Rule{}, errors.New(`the "external" builtin was replaced by egress MODE = lax`)
 	}
-	// Domain pattern: delegate to NewRule so legacy entries get the same
-	// validation as the new syntax — misplaced wildcards, glob metacharacters
-	// and non-ASCII runes are rejected instead of silently never matching.
+	// delegate to NewRule so legacy entries get the new syntax's validation
+	// instead of silently never matching
 	rule, err := policy.NewRule(policy.RuleSpec{Domains: legacyDomainPatterns(target), Ports: portItems})
 	if err != nil {
 		return policy.Rule{}, err

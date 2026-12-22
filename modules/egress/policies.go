@@ -40,8 +40,7 @@ func NewGitPolicy() (*policy.Policy, error) {
 	}), nil
 }
 
-// isLocalHost reports whether host names the local machine: loopback names and
-// addresses, which an operator proxy would resolve as its own host
+// isLocalHost reports loopback names and addresses, which an operator proxy would resolve as its own host
 func isLocalHost(host string) bool {
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
