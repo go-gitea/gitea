@@ -472,6 +472,7 @@ func wikiEdit(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 	}
 
 	if isNew {
+		ctx.Data["Title"] = ctx.Tr("repo.wiki.new_page_button")
 		editPageData.WikiContent = ctx.Locale.TrString("repo.wiki.welcome")
 	}
 
@@ -497,7 +498,7 @@ func WikiEditPost(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 	}
 
 	if form.Message == "" {
-		form.Message = ctx.Locale.TrString("repo.editor.update", form.Title)
+		form.Message = ctx.Locale.TrString(util.Iif(form.OldGitPath == "", "repo.editor.add", "repo.editor.update"), form.Title)
 	}
 
 	newGitPath, err := wiki_service.EditWikiPage(ctxWiki, ctx.Doer, wiki_service.EditWikiPageOptions{
