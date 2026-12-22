@@ -6,7 +6,6 @@ window.config = {
   assetUrlPrefix: '/assets',
   sharedWorkerUri: '',
   mermaidFrameUri: '',
-  mermaidAllowImages: true,
   runModeIsProd: true,
   customEmojis: {},
   pageData: {},

@@ -180,7 +180,6 @@ func (c TemplateContext) WindowConfig() map[string]any {
 		"mermaidMaxSourceCharacters": setting.MermaidMaxSourceCharacters,
 		"sharedWorkerUri":            public.AssetURI("web_src/js/user-events.sharedworker.ts"),
 		"mermaidFrameUri":            public.AssetURI("web_src/js/mermaid-frame.ts"),
-		"mermaidAllowImages":         !setting.Camo.Enabled || !setting.Camo.Always,
 		"notificationSettings": map[string]any{
 			"MinTimeout":  int(setting.UI.Notification.MinTimeout / time.Millisecond),
 			"TimeoutStep": int(setting.UI.Notification.TimeoutStep / time.Millisecond),

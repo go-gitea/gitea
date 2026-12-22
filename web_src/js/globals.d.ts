@@ -28,7 +28,6 @@ interface Window {
     assetUrlPrefix: string,
     sharedWorkerUri: string,
     mermaidFrameUri: string,
-    mermaidAllowImages: boolean,
     runModeIsProd: boolean,
     customEmojis: Record<string, string>,
     pageData: {
