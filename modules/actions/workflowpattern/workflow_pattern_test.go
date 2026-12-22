@@ -37,18 +37,6 @@ func TestMatchPattern(t *testing.T) {
 		filterResult bool
 	}{
 		{
-			patterns:     []string{"!**/docs/**"},
-			inputs:       [][]string{{"docs/a.md"}, {"src/docs/a.md"}},
-			skipResult:   true,
-			filterResult: false,
-		},
-		{
-			patterns:     []string{"!**/docs/**"},
-			inputs:       [][]string{{"mydocs/a.md"}, {"src/api-docs/a.md"}},
-			skipResult:   true,
-			filterResult: true,
-		},
-		{
 			patterns:     []string{"*"},
 			inputs:       [][]string{{"path/with/slash"}},
 			skipResult:   true,

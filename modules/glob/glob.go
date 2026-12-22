@@ -122,11 +122,7 @@ func (g *globCompiler) compile() error {
 						rightRune = g.globPattern[g.pos+1]
 					}
 					if slices.Contains(g.separators, rightRune) {
-						start := 0
-						if g.negativeFlip {
-							start = 1 // the leading "!" of a negative pattern
-						}
-						matchRightSep = g.pos-2 < start || g.globPattern[g.pos-2] == rightRune
+						matchRightSep = g.pos-2 < 0 || g.globPattern[g.pos-2] == rightRune
 					}
 				}
 				if matchRightSep {
@@ -186,6 +182,9 @@ func (g *globCompiler) compile() error {
 }
 
 func initGlobCompiler(g *globCompiler, pattern string, separators []rune) (Glob, error) {
+	if g.supportNegative {
+		pattern, g.negativeFlip = strings.CutPrefix(pattern, "!")
+	}
 	g.globPattern = []rune(pattern)
 	g.separators = separators
 	g.builder = new(strings.Builder)
@@ -196,11 +195,6 @@ func initGlobCompiler(g *globCompiler, pattern string, separators []rune) (Glob,
 		g.nonSeparatorChars = "[^" + escapedSeparators + "]"
 	} else {
 		g.nonSeparatorChars = "."
-	}
-
-	if g.supportNegative && len(g.globPattern) > 0 && g.globPattern[0] == '!' {
-		g.negativeFlip = true
-		g.pos++
 	}
 
 	g.builder.WriteByte('^')
