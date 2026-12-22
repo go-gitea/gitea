@@ -6,6 +6,8 @@
 package glob
 
 import (
+	"runtime/debug"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -133,6 +135,7 @@ func TestGlob(t *testing.T) {
 		glob(true, "{a,ab}{bc,f}", "abc"),
 		glob(true, "{*,**}{a,b}", "ab"),
 		glob(false, "{*,**}{a,b}", "ac"),
+		glob(true, "{a,{b,c}}", "c"),
 
 		glob(true, "/{rate,[a-z][a-z][a-z]}*", "/rate"),
 		glob(true, "/{rate,[0-9][0-9][0-9]}*", "/rate"),
@@ -237,4 +240,10 @@ func TestCompileWorkflowDoubleStar(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, c.match, g.Match(c.input), "%s ~ %s", c.pattern, c.input)
 	}
+}
+
+func TestCompileDeeplyNestedGroups(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(1024 * 1024)) // recursing into every group would overflow this stack and crash
+	_, err := Compile(strings.Repeat("{", 100_000))
+	assert.Error(t, err)
 }

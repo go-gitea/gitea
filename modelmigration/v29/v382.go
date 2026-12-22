@@ -7,18 +7,9 @@ import (
 	"context"
 
 	"gitea.dev/modelmigration/base"
-
-	"xorm.io/xorm"
 )
 
-// AddStorageEncodingToActionArtifact adds the storage_encoding column to action_artifact.
-func AddStorageEncodingToActionArtifact(_ctx context.Context, x base.EngineMigration) error {
-	type ActionArtifact struct {
-		StorageEncoding string `xorm:"storage_encoding VARCHAR(32) NOT NULL DEFAULT ''"`
-	}
-	_, err := x.SyncWithOptions(xorm.SyncOptions{
-		IgnoreConstrains:  true,
-		IgnoreDropIndices: true,
-	}, new(ActionArtifact))
+func DeleteActivityPubKeyPairs(_ context.Context, x base.EngineMigration) error {
+	_, err := x.Exec("DELETE FROM user_setting WHERE setting_key IN (?, ?)", "activitypub.priv_pem", "activitypub.pub_pem")
 	return err
 }

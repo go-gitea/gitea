@@ -4,9 +4,10 @@
 package activities
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"sort"
+	"slices"
 	"time"
 
 	"gitea.dev/models/db"
@@ -66,11 +67,11 @@ func GetActivityStats(ctx context.Context, repo *repo_model.Repository, timeFrom
 		return nil, fmt.Errorf("FillUnresolvedIssues: %w", err)
 	}
 	if code {
-		gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, repo)
+		gitRepo, err := git.OpenRepositoryFromContext(ctx, repo)
 		if err != nil {
 			return nil, fmt.Errorf("OpenRepository: %w", err)
 		}
-		defer closer.Close()
+		defer gitRepo.Close()
 
 		code, err := gitRepo.GetCodeActivityStats(ctx, timeFrom, repo.DefaultBranch)
 		if err != nil {
@@ -87,53 +88,43 @@ func GetActivityStatsTopAuthors(ctx context.Context, repo *repo_model.Repository
 	if err != nil {
 		return nil, fmt.Errorf("FillFromGit: %w", err)
 	}
-	if authors == nil {
-		return nil, nil
+	return RankActivityAuthors(ctx, authors, count)
+}
+
+// RankActivityAuthors combines commits by account before ranking the authors.
+func RankActivityAuthors(ctx context.Context, authors []*git.CodeActivityAuthor, count int) ([]*ActivityAuthorData, error) {
+	emails := make([]string, len(authors))
+	for i, author := range authors {
+		emails[i] = author.Email
 	}
-	users := make(map[int64]*ActivityAuthorData)
-	var unknownUserID int64
+	users, err := user_model.GetUsersByEmails(ctx, emails)
+	if err != nil {
+		return nil, err
+	}
+
+	byUser := make(map[int64]*ActivityAuthorData)
+	top := make([]*ActivityAuthorData, 0, len(authors))
 	unknownUserAvatarLink := user_model.NewGhostUser().AvatarLink(ctx)
-	for _, v := range authors {
-		if len(v.Email) == 0 {
+	for _, author := range authors {
+		if author.Email == "" {
 			continue
 		}
-		u, err := user_model.GetUserByEmail(ctx, v.Email)
-		if u == nil || user_model.IsErrUserNotExist(err) {
-			unknownUserID--
-			users[unknownUserID] = &ActivityAuthorData{
-				Name:       v.Name,
-				AvatarLink: unknownUserAvatarLink,
-				Commits:    v.Commits,
-			}
+		u := users.GetByEmail(author.Email)
+		if u == nil || (!u.IsIndividual() && !u.IsTypeBot()) {
+			top = append(top, &ActivityAuthorData{Name: author.Name, AvatarLink: unknownUserAvatarLink, Commits: author.Commits})
 			continue
 		}
-		if err != nil {
-			return nil, err
+		entry := byUser[u.ID]
+		if entry == nil {
+			entry = &ActivityAuthorData{Name: u.DisplayName(), Login: u.LowerName, AvatarLink: u.AvatarLink(ctx), HomeLink: u.HomeLink()}
+			byUser[u.ID] = entry
+			top = append(top, entry)
 		}
-		if user, ok := users[u.ID]; !ok {
-			users[u.ID] = &ActivityAuthorData{
-				Name:       u.DisplayName(),
-				Login:      u.LowerName,
-				AvatarLink: u.AvatarLink(ctx),
-				HomeLink:   u.HomeLink(),
-				Commits:    v.Commits,
-			}
-		} else {
-			user.Commits += v.Commits
-		}
-	}
-	v := make([]*ActivityAuthorData, 0, len(users))
-	for _, u := range users {
-		v = append(v, u)
+		entry.Commits += author.Commits
 	}
 
-	sort.Slice(v, func(i, j int) bool {
-		return v[i].Commits > v[j].Commits
-	})
-
-	cnt := min(count, len(v))
-
-	return v[:cnt], nil
+	slices.SortFunc(top, func(a, b *ActivityAuthorData) int { return cmp.Compare(b.Commits, a.Commits) })
+	return top[:min(count, len(top))], nil
 }
 
 // ActivePRCount returns total active pull request count

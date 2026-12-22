@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -346,9 +345,12 @@ func SignInPost(ctx *context.Context) {
 	handleTwoFactorRequired(ctx, u, form.Remember, nil)
 }
 
-func handleTwoFactorRequired(ctx *context.Context, u *user_model.User, remember bool, extra map[string]any) {
+func handleTwoFactorRequired(ctx *context.Context, u *user_model.User, remember bool, pending *pendingOAuth2) {
 	updates := map[string]any{"twofaUid": u.ID, "twofaRemember": remember}
-	maps.Copy(updates, extra)
+	if pending != nil {
+		pending.CreatedUnix = timeutil.TimeStampNow()
+		updates[session.KeyOAuth2PendingSignIn] = *pending
+	}
 	if err := regenerateSession(ctx, updates); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -394,7 +396,6 @@ func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
 		return
 	}
 
-	auth_service.ClearSessionKeysForSignIn(ctx.Session)
 	if err := regenerateSession(ctx, map[string]any{
 		session.KeyUID:                  u.ID,
 		session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
@@ -781,6 +782,21 @@ func renderActivationChangeEmail(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, TplActivate)
 }
 
+func checkAccountPendingActivation(ctx *context.Context, u *user_model.User) bool {
+	email, err := user_model.GetPrimaryEmailAddressOfUser(ctx, u.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return false
+	}
+	if email.IsActivated { // the account was deactivated after its email was confirmed, so it isn't waiting for the confirmation
+		log.Info("Failed activation attempt for %s from %s (prohibited)", u.Name, ctx.RemoteAddr())
+		ctx.Data["Title"] = ctx.Tr("auth.prohibit_login")
+		ctx.HTML(http.StatusOK, "user/auth/prohibit_login")
+		return false
+	}
+	return true
+}
+
 // Activate render activate user page
 func Activate(ctx *context.Context) {
 	code := ctx.FormString("code")
@@ -796,6 +812,10 @@ func Activate(ctx *context.Context) {
 
 		if setting.MailService == nil || !setting.Service.RegisterEmailConfirm {
 			renderActivationPromptMessage(ctx, ctx.Tr("auth.disable_register_mail"))
+			return
+		}
+
+		if !checkAccountPendingActivation(ctx, ctx.Doer) {
 			return
 		}
 
@@ -831,6 +851,9 @@ func ActivatePost(ctx *context.Context) {
 	if code == "" {
 		newEmail := strings.TrimSpace(ctx.FormString("change_email"))
 		if ctx.Doer != nil && newEmail != "" && !strings.EqualFold(ctx.Doer.Email, newEmail) {
+			if !checkAccountPendingActivation(ctx, ctx.Doer) {
+				return
+			}
 			if user_model.ValidateEmail(newEmail) != nil {
 				ctx.Flash.Error(ctx.Locale.Tr("form.email_invalid"), true)
 				renderActivationChangeEmail(ctx)
@@ -875,18 +898,14 @@ func ActivatePost(ctx *context.Context) {
 }
 
 func handleAccountActivation(ctx *context.Context, user *user_model.User) {
-	user.IsActive = true
-	var err error
-	if user.Rands, err = user_model.GetUserSalt(); err != nil {
-		ctx.ServerErrorAuto(err)
+	if !checkAccountPendingActivation(ctx, user) {
 		return
 	}
-	if err := user_model.UpdateUserCols(ctx, user, "is_active", "rands"); err != nil {
-		ctx.ServerErrorAuto(err)
+	err := user_model.ActivateUserWithPrimaryEmail(ctx, user)
+	if user_model.IsErrUserNotExist(err) { // the email or active state changed after the code was verified
+		renderActivationPromptMessage(ctx, ctx.Locale.Tr("auth.invalid_code"))
 		return
-	}
-
-	if err := user_model.ActivateUserEmail(ctx, user.ID, user.Email, true); err != nil {
+	} else if err != nil {
 		log.Error("Unable to activate email for user: %-v with email: %s: %v", user, user.Email, err)
 		ctx.ServerErrorAuto(err)
 		return
@@ -947,6 +966,7 @@ func ActivateEmail(ctx *context.Context) {
 
 func regenerateSession(ctx *context.Context, updates map[string]any) error {
 	sess := ctx.Session
+	auth_service.ClearSessionKeysForSignIn(sess)
 	sess.Regenerate(ctx.Resp, ctx.Req)
 	sessID := sess.ID()
 	for k, v := range updates {

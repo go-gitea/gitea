@@ -11,6 +11,24 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestGetLiteralPrefix(t *testing.T) {
+	for pattern, expected := range map[string]string{
+		"README.md":    "README.md",
+		"docs/**":      "docs/",
+		"docs/**/a.md": "docs/",
+		"**/*.md":      "",
+		"v[12].x":      "v",
+		"src/{a,b}/**": "src/",
+		`release\*`:    "release",
+		"ab+c":         "ab",
+		"abc?d":        "ab",
+		"文档?":          "文",
+		"?":            "",
+	} {
+		assert.Equal(t, expected, getLiteralPrefix(pattern), pattern)
+	}
+}
+
 func TestMatchPattern(t *testing.T) {
 	kases := []struct {
 		inputs       [][]string
@@ -225,8 +243,8 @@ func TestMatchPattern(t *testing.T) {
 			msg := fmt.Sprintf("patterns=%s, input=%s", strings.Join(kase.patterns, ","), strings.Join(inputs, ","))
 			patterns, err := CompilePatterns(kase.patterns...)
 			assert.NoError(t, err, "compile error: %s", msg)
-			assert.Equal(t, kase.skipResult, Skip(patterns, inputs), "unexpected skip result: %s", msg)
-			assert.Equal(t, kase.filterResult, Filter(patterns, inputs), "unexpected filter result: %s", msg)
+			assert.Equal(t, kase.skipResult, Skip(patterns, inputs, nil), "unexpected skip result: %s", msg)
+			assert.Equal(t, kase.filterResult, Filter(patterns, inputs, nil), "unexpected filter result: %s", msg)
 		}
 	}
 }

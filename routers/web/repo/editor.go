@@ -15,6 +15,7 @@ import (
 	"gitea.dev/models/issues"
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/charset"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -133,7 +134,7 @@ func prepareEditorCommitSubmittedForm[T forms.CommitCommonFormInterface](ctx *co
 
 	// check commit behavior
 	fromBaseBranch := ctx.FormString("from_base_branch")
-	if fromBaseBranch != "" && ctx.Repo.Repository.BaseRepo == nil {
+	if fromBaseBranch != "" && (ctx.Repo.Repository.BaseRepo == nil || !git.IsValidRefPattern(fromBaseBranch)) {
 		ctx.NotFound()
 		return nil
 	}

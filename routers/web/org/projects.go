@@ -17,7 +17,9 @@ import (
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
+	"gitea.dev/routers/common"
 	"gitea.dev/routers/web/shared/issue"
 	project_shared "gitea.dev/routers/web/shared/project"
 	shared_user "gitea.dev/routers/web/shared/user"
@@ -326,6 +328,7 @@ func ViewProject(ctx *context.Context) {
 	}
 	assigneeID := ctx.FormString("assignee")
 	milestoneID := ctx.FormInt64("milestone")
+	state := ctx.FormString("state")
 
 	// Prepare milestone IDs for filtering
 	var milestoneIDs []int64
@@ -339,6 +342,7 @@ func ViewProject(ctx *context.Context) {
 		LabelIDs:     preparedLabelFilter.SelectedLabelIDs,
 		AssigneeID:   assigneeID,
 		MilestoneIDs: milestoneIDs,
+		IsClosed:     common.ParseIssueFilterStateIsClosed(util.IfZero(state, "all")),
 		Owner:        project.Owner,
 	}
 	if ctx.Doer != nil {
@@ -434,6 +438,7 @@ func ViewProject(ctx *context.Context) {
 	ctx.Data["OpenMilestones"] = openMilestones
 	ctx.Data["ClosedMilestones"] = closedMilestones
 	ctx.Data["MilestoneID"] = milestoneID
+	ctx.Data["State"] = state
 
 	// Get assignees.
 	assigneeUsers, err := project_service.LoadIssuesAssigneesForProject(ctx, project.ID)
