@@ -257,9 +257,13 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 				return util.NewPermissionDeniedErrorf("Branch %s is protected from changing file %s", branchName, protectedFilePath)
 			}
 
-			// Allow commits that only touch unprotected files, but not a force push since it can also rewrite other commits
+			if isForcePush {
+				return util.NewPermissionDeniedErrorf("Not allowed to force-push to protected branch %s", branchName)
+			}
+
+			// Allow commits that only touch unprotected files
 			globs := protectBranch.GetUnprotectedFilePatterns()
-			if len(globs) > 0 && !isForcePush {
+			if len(globs) > 0 {
 				unprotectedFilesOnly, err := pull_service.CheckUnprotectedFiles(ctx, gitRepo, branchName, oldCommitID, newCommitID, globs, ctx.env)
 				if err != nil {
 					return fmt.Errorf("Unable to check file protection for commits from %s to %s: %v", oldCommitID, newCommitID, err)
@@ -271,9 +275,6 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 			}
 
 			// Or we're simply not able to push to this protected branch
-			if isForcePush {
-				return util.NewPermissionDeniedErrorf("Not allowed to force-push to protected branch %s", branchName)
-			}
 			return util.NewPermissionDeniedErrorf("Not allowed to push to protected branch %s", branchName)
 		}
 		// 6b. Merge (from UI or API)
