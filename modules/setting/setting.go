@@ -237,6 +237,7 @@ func LoadSettings() {
 	loadProjectFrom(CfgProvider)
 	loadMimeTypeMapFrom(CfgProvider)
 	removedSection(CfgProvider, "federation", "the unfinished federation feature has been removed")
+	loadTrustedX509From(CfgProvider)
 }
 
 // LoadSettingsForInstall initializes the settings for install
