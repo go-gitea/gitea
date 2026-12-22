@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
 
 	"gitea.dev/modules/auth/password/hash"
 	"gitea.dev/modules/consts"
@@ -73,19 +72,16 @@ func SetupGiteaTestEnv() {
 	}
 
 	initGiteaConf := func() string {
-		// giteaConf (GITEA_CONF) must be relative because it is used in the git hooks as "$GITEA_ROOT/$GITEA_CONF"
 		giteaConf := os.Getenv("GITEA_TEST_CONF")
 		if giteaConf == "" {
 			// if no GITEA_TEST_CONF, then it is in unit test, use a temp (non-existing / empty) config file
 			// do not really use such config file, the test can run concurrently, using the same config file will cause data-race between tests
-			giteaConf = "custom/conf/app-test-tmp.ini"
-			customConfBuiltin = filepath.Join(AppWorkPath, giteaConf)
+			giteaConf = filepath.Join(AppWorkPath, "custom/conf/app-test-tmp.ini")
+			customConfBuiltin = giteaConf
 			CustomConf = customConfBuiltin
 			_ = os.Remove(CustomConf)
 		} else {
-			// CustomConf must be absolute path to make tests pass.
-			// At the moment, GITEA_TEST_CONF is always in Gitea's source root
-			CustomConf = filepath.Join(giteaRoot, giteaConf)
+			CustomConf = giteaConf
 		}
 		return giteaConf
 	}
@@ -128,7 +124,7 @@ func SetupGiteaTestEnv() {
 
 	// TODO: some git repo hooks (test fixtures) still use these env variables, need to be refactored in the future
 	_ = os.Setenv("GITEA_ROOT", giteaRoot)
-	_ = os.Setenv("GITEA_CONF", giteaConf) // test fixture git hooks use "$GITEA_ROOT/$GITEA_CONF" in their scripts
+	_ = os.Setenv("GITEA_CONF", giteaConf) // test fixture git hooks use it in their scripts
 }
 
 // PrepareIntegrationTestConfig isolates each process for parallel runs
@@ -145,23 +141,13 @@ func PrepareIntegrationTestConfig() (workPath string, err error) {
 		_, _ = fmt.Fprintf(os.Stderr, "Environment variable GITEA_TEST_DATABASE not set - defaulting to %s\n", testDatabase)
 	}
 
-	leftovers, _ := filepath.Glob(filepath.Join(giteaTestRoot, "tests/integration/gitea-integration-*"))
-	for _, path := range leftovers {
-		if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > 24*time.Hour { // newer ones can be in use or needed for debugging
-			_ = os.RemoveAll(path)
-		}
-	}
-	workPath, err = os.MkdirTemp(filepath.Join(giteaTestRoot, "tests/integration"), "gitea-integration-"+testDatabase+"-")
+	workPath, err = os.MkdirTemp("", "gitea-integration-"+testDatabase+"-")
 	if err != nil {
 		return "", err
 	}
 	confFile := filepath.Join(workPath, "app.ini")
-	giteaConf, err := filepath.Rel(giteaTestRoot, confFile)
-	if err != nil {
-		return "", err
-	}
 	_ = os.Setenv("GITEA_TEST_ROOT", giteaTestRoot)
-	_ = os.Setenv("GITEA_TEST_CONF", giteaConf)
+	_ = os.Setenv("GITEA_TEST_CONF", confFile)
 
 	tmplBuf, err := os.ReadFile(filepath.Join(giteaTestRoot, "tests", testDatabase+".ini.tmpl"))
 	if err != nil {
