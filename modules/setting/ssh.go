@@ -31,6 +31,7 @@ var SSH = struct {
 	ServerKeyExchanges                    []string           `ini:"SSH_SERVER_KEY_EXCHANGES"`
 	ServerMACs                            []string           `ini:"SSH_SERVER_MACS"`
 	ServerHostKeys                        []string           `ini:"SSH_SERVER_HOST_KEYS"`
+	ServerHostCertificates                []string           `ini:"SSH_SERVER_HOST_CERTIFICATES"`
 	AuthorizedKeysBackup                  bool               `ini:"SSH_AUTHORIZED_KEYS_BACKUP"`
 	AuthorizedPrincipalsBackup            bool               `ini:"SSH_AUTHORIZED_PRINCIPALS_BACKUP"`
 	AuthorizedKeysCommandTemplate         string             `ini:"SSH_AUTHORIZED_KEYS_COMMAND_TEMPLATE"`
@@ -118,6 +119,11 @@ func loadSSHFrom(rootCfg ConfigProvider) {
 	for i, key := range SSH.ServerHostKeys {
 		if !filepath.IsAbs(key) {
 			SSH.ServerHostKeys[i] = filepath.Join(AppDataPath, key)
+		}
+	}
+	for i, cert := range SSH.ServerHostCertificates {
+		if !filepath.IsAbs(cert) {
+			SSH.ServerHostCertificates[i] = filepath.Join(AppDataPath, cert)
 		}
 	}
 
