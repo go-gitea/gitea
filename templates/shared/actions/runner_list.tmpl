@@ -51,7 +51,7 @@
 			<thead>
 				<tr>
 					{{if .AllowBulkActions}}
-					<th class="tw-w-8"><div class="ui checkbox tw-flex"><input type="checkbox" class="runner-bulk-select-all" aria-label="{{ctx.Locale.Tr "admin.notices.select_all"}}"></div></th>
+					<th class="tw-w-8"><div class="ui checkbox tw-flex"><input type="checkbox" autocomplete="off" class="runner-bulk-select-all" aria-label="{{ctx.Locale.Tr "admin.notices.select_all"}}"></div></th>
 					{{end}}
 					<th data-sortt-asc="alphabetically" data-sortt-desc="reversealphabetically">
 						{{ctx.Locale.Tr "actions.runners.name"}}
@@ -92,7 +92,7 @@
 					{{$editable := .EditableInContext $.RunnerOwnerID $.RunnerRepoID}}
 					<tr>
 						{{if $.AllowBulkActions}}
-						<td><div class="ui checkbox tw-flex"><input type="checkbox" class="runner-bulk-select" data-runner-id="{{.ID}}" aria-label="{{ctx.Locale.Tr "repo.issues.action_check"}}: {{.Name}}"></div></td>
+						<td><div class="ui checkbox tw-flex"><input type="checkbox" autocomplete="off" class="runner-bulk-select" data-runner-id="{{.ID}}" aria-label="{{ctx.Locale.Tr "repo.issues.action_check"}}: {{.Name}}"></div></td>
 						{{end}}
 						<td>{{if $editable}}<a href="{{$.Link}}/{{.ID}}" data-tooltip-content="{{.Description}}" aria-label="{{.Name}}">{{.Name}}</a>{{else}}<span data-tooltip-content="{{.Description}}">{{.Name}}</span>{{end}}</td>
 						<td>
