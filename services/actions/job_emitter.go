@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
@@ -61,6 +62,20 @@ func jobEmitterQueueHandler(items ...*jobUpdate) []*jobUpdate {
 		}
 	}
 	return ret
+}
+
+// RecoverStalledPendingJobs re-emits runs whose last prerequisite may have completed without a dependency check.
+func RecoverStalledPendingJobs(ctx context.Context) error {
+	ids, err := actions_model.FindStalledPendingRunIDs(ctx, timeutil.TimeStampNow().AddDuration(-5*time.Minute), 100)
+	if err != nil {
+		return fmt.Errorf("find stalled pending runs: %w", err)
+	}
+	for _, id := range ids {
+		if err := EmitJobsIfReadyByRun(id); err != nil {
+			return fmt.Errorf("re-emit run %d: %w", id, err)
+		}
+	}
+	return nil
 }
 
 func checkJobsByRunID(ctx context.Context, runID int64) error {

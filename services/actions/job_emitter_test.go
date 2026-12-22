@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
@@ -900,4 +903,52 @@ func Test_jobEmitterQueueHandler_DeletedRunIsNotRequeued(t *testing.T) {
 
 	assert.Empty(t, jobEmitterQueueHandler(&jobUpdate{RunID: unittest.NonexistentID}),
 		"an update for a deleted run must be dropped, not returned as unhandled")
+}
+
+func TestRecoverStalledPendingJobs(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	var recoveredID, pendingID int64
+	for i, tc := range []struct {
+		dependency   actions_model.Status
+		updated      timeutil.TimeStamp
+		needApproval bool
+	}{
+		{actions_model.StatusSuccess, timeutil.TimeStampNow().AddDuration(-10 * time.Minute), false},
+		{actions_model.StatusRunning, timeutil.TimeStampNow().AddDuration(-10 * time.Minute), false},
+		{actions_model.StatusSuccess, timeutil.TimeStampNow(), false},
+		{actions_model.StatusSuccess, timeutil.TimeStampNow().AddDuration(-10 * time.Minute), true},
+	} {
+		run, attempt := createRunAttempt(t, int64(9930+i), "", actions_model.StatusRunning)
+		_, err := db.Exec(ctx, "UPDATE action_run SET latest_attempt_id = ?, updated = ?, need_approval = ? WHERE id = ?",
+			attempt.ID, tc.updated, tc.needApproval, run.ID)
+		require.NoError(t, err)
+		build := &actions_model.ActionRunJob{
+			RepoID: run.RepoID, RunID: run.ID, RunAttemptID: attempt.ID, AttemptJobID: 1,
+			JobID: "build", Status: tc.dependency,
+		}
+		summary := &actions_model.ActionRunJob{
+			RepoID: run.RepoID, RunID: run.ID, RunAttemptID: attempt.ID, AttemptJobID: 2,
+			JobID: "summary", Status: actions_model.StatusPending, Needs: []string{"build"},
+			WorkflowPayload: []byte(`jobs: {summary: {if: "always()", runs-on: ubuntu-latest}}`),
+		}
+		require.NoError(t, db.Insert(ctx, build, summary))
+		if i == 0 {
+			recoveredID, pendingID = run.ID, summary.ID
+		}
+	}
+	assert.Equal(t, actions_model.StatusPending, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: pendingID}).Status)
+
+	var emitted []int64
+	defer test.MockVariableValue(&EmitJobsIfReadyByRun, func(id int64) error {
+		emitted = append(emitted, id)
+		run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: id})
+		_, err := checkJobsOfCurrentRunAttempt(ctx, run)
+		return err
+	})()
+
+	require.NoError(t, RecoverStalledPendingJobs(ctx))
+	require.NoError(t, RecoverStalledPendingJobs(ctx))
+	assert.Equal(t, []int64{recoveredID}, emitted)
+	assert.Equal(t, actions_model.StatusWaiting, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: pendingID}).Status)
 }

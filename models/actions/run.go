@@ -372,6 +372,24 @@ type ActionRunIndex db.ResourceIndex
 // expandedCallerCond matches a reusable caller that passed its gate, its status aggregated from its children can still be blocked
 var expandedCallerCond = builder.Eq{"is_reusable_caller": true, "is_expanded": true}
 
+// FindStalledPendingRunIDs finds running attempts that have pending jobs but no remaining job that can trigger a dependency check.
+func FindStalledPendingRunIDs(ctx context.Context, updatedBefore timeutil.TimeStamp, limit int) ([]int64, error) {
+	attemptJobs := builder.Expr("action_run_job.run_id = action_run.id AND action_run_job.run_attempt_id = action_run.latest_attempt_id")
+	pending := builder.Select("1").From("action_run_job").
+		Where(attemptJobs.And(builder.Eq{"action_run_job.status": StatusPending}))
+	active := builder.Select("1").From("action_run_job").
+		Where(attemptJobs.And(builder.NotIn("action_run_job.status", StatusPending, StatusSuccess, StatusFailure, StatusCancelled, StatusSkipped)))
+
+	var ids []int64
+	err := db.GetEngine(ctx).Table("action_run").Cols("id").
+		Where(builder.Eq{"status": StatusRunning, "need_approval": false}).
+		And(builder.Lt{"updated": updatedBefore}).
+		And(builder.Exists(pending)).
+		And(builder.NotExists(active)).
+		OrderBy("id").Limit(limit).Find(&ids)
+	return ids, err
+}
+
 // GetConcurrencyHolders returns the run attempts and jobs that passed the gate of the concurrency group and are not done yet.
 func GetConcurrencyHolders(ctx context.Context, repoID int64, concurrencyGroup string) ([]*ActionRunAttempt, []*ActionRunJob, error) {
 	holding := builder.In("status", StatusWaiting, StatusRunning, StatusCancelling)
