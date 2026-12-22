@@ -137,6 +137,15 @@ func WebPathToUserTitle(s WebPath) (dir, display string) {
 	return dir, display
 }
 
+// GitPathToUserTitle returns the title of a wiki page including its directories, or the path itself if it isn't a wiki page
+func GitPathToUserTitle(s string) string {
+	webPath, err := GitPathToWebPath(s)
+	if err != nil {
+		return s
+	}
+	return strings.Join(WebPathSegments(webPath), "/")
+}
+
 func WebPathToURLPath(s WebPath) string {
 	return string(s)
 }

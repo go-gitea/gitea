@@ -84,6 +84,18 @@ func TestWebPathToGitPath(t *testing.T) {
 	}
 }
 
+func TestGitPathToUserTitle(t *testing.T) {
+	for gitPath, expected := range map[string]string{
+		"hello-world.md":              "hello world",
+		"hello-world.-.md":            "hello-world",
+		"%E4%B8%AD%E6%96%87-title.md": "中文 title",
+		"dir/sub%2Fpage-name.md":      "dir/sub/page name",
+		"image.png":                   "image.png",
+	} {
+		assert.Equal(t, expected, GitPathToUserTitle(gitPath))
+	}
+}
+
 func TestGitPathToWebPath(t *testing.T) {
 	type test struct {
 		Expected string

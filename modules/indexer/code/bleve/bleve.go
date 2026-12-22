@@ -130,7 +130,7 @@ func NewIndexer(indexDir string) *Indexer {
 func (b *Indexer) addUpdate(catFileBatch git.CatFileBatch, commitSha string,
 	update internal.FileUpdate, repo *repo_model.Repository, batch *inner_bleve.FlushingBatch,
 ) error {
-	fileContents, searchable, err := internal.ReadFile(catFileBatch, update)
+	fileContents, searchable, err := internal.ReadFile(catFileBatch, update, internal.IsSearchable)
 	if err != nil {
 		return err
 	}
