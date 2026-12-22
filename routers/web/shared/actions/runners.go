@@ -4,6 +4,7 @@
 package actions
 
 import (
+	"cmp"
 	stdctx "context"
 	"net/http"
 	"net/url"
@@ -55,14 +56,14 @@ func Runners(ctx *context.Context) {
 			Page:     max(ctx.FormInt("page"), 1),
 			PageSize: 100,
 		},
-		Sort:          ctx.Req.URL.Query().Get("sort"),
+		Sort:          cmp.Or(ctx.Req.URL.Query().Get("sort"), "online"),
 		Filter:        ctx.Req.URL.Query().Get("q"),
 		OwnerID:       rCtx.OwnerID,
 		RepoID:        rCtx.RepoID,
 		WithAvailable: !rCtx.IsAdmin(),
 	}
 
-	runners, count, err := db.FindAndCount[actions_model.ActionRunner](ctx, opts)
+	runners, count, err := actions_model.FindAndCountRunners(ctx, opts)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -314,11 +315,11 @@ func RunnerBulkActionPost(ctx *context.Context) {
 	var successKey, failedKey string
 	switch action {
 	case "delete":
-		successKey, failedKey = "actions.runners.delete_runner_success", "actions.runners.delete_runner_failed"
+		successKey, failedKey = "actions.runners.bulk_delete_success", "actions.runners.delete_runner_failed"
 	case "disable":
-		successKey, failedKey = "actions.runners.disable_runner_success", "actions.runners.disable_runner_failed"
+		successKey, failedKey = "actions.runners.bulk_disable_success", "actions.runners.disable_runner_failed"
 	case "enable":
-		successKey, failedKey = "actions.runners.enable_runner_success", "actions.runners.enable_runner_failed"
+		successKey, failedKey = "actions.runners.bulk_enable_success", "actions.runners.enable_runner_failed"
 	default:
 		ctx.HTTPError(http.StatusBadRequest, "invalid action")
 		return

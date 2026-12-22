@@ -4,6 +4,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
 
+	"github.com/hashicorp/go-version"
 	"xorm.io/builder"
 )
 
@@ -103,10 +105,11 @@ func ShouldPersistLastActive(last timeutil.TimeStamp, now time.Time) bool {
 
 // BelongsToOwnerName before calling, should guarantee that all attributes are loaded
 func (r *ActionRunner) BelongsToOwnerName() string {
-	if r.RepoID != 0 {
+	// the owner or repo is nil if it was deleted without its runners, see FixRunnersWithoutBelongingOwner
+	if r.RepoID != 0 && r.Repo != nil {
 		return r.Repo.FullName()
 	}
-	if r.OwnerID != 0 {
+	if r.OwnerID != 0 && r.Owner != nil {
 		return r.Owner.Name
 	}
 	return ""
@@ -117,6 +120,9 @@ func (r *ActionRunner) BelongsToOwnerType() types.OwnerType {
 		return types.OwnerTypeRepository
 	}
 	if r.OwnerID != 0 {
+		if r.Owner == nil {
+			return "" // displayed as "unknown"
+		}
 		switch r.Owner.Type {
 		case user_model.UserTypeOrganization:
 			return types.OwnerTypeOrganization
@@ -174,27 +180,7 @@ func (r *ActionRunner) EditableInContext(ownerID, repoID int64) bool {
 
 // LoadAttributes loads the attributes of the runner
 func (r *ActionRunner) LoadAttributes(ctx context.Context) error {
-	if r.OwnerID > 0 {
-		var user user_model.User
-		has, err := db.GetEngine(ctx).ID(r.OwnerID).Get(&user)
-		if err != nil {
-			return err
-		}
-		if has {
-			r.Owner = &user
-		}
-	}
-	if r.RepoID > 0 {
-		var repo repo_model.Repository
-		has, err := db.GetEngine(ctx).ID(r.RepoID).Get(&repo)
-		if err != nil {
-			return err
-		}
-		if has {
-			r.Repo = &repo
-		}
-	}
-	return nil
+	return RunnerList{r}.LoadAttributes(ctx)
 }
 
 func (r *ActionRunner) GenerateAndFillToken() {
@@ -280,7 +266,7 @@ func (opts FindRunnerOptions) ToConds() builder.Cond {
 	}
 
 	if opts.Filter != "" {
-		cond = cond.And(builder.Like{"name", opts.Filter})
+		cond = cond.And(db.BuildCaseInsensitiveLike("name", opts.Filter))
 	}
 
 	if opts.IsOnline.Has() {
@@ -309,6 +295,12 @@ func runnerStatusOrderExpr() string {
 	return fmt.Sprintf("CASE WHEN last_online <= %d THEN 2 WHEN last_active <= %d THEN 1 ELSE 0 END", offlineThreshold, idleThreshold)
 }
 
+const (
+	// runnerTypeOrderExpr ranks runners by BelongsToOwnerType: global, user, organization, repository
+	runnerTypeOrderExpr  = "CASE WHEN repo_id > 0 THEN 3 WHEN owner_id = 0 THEN 0 WHEN owner_id IN (SELECT id FROM `user` WHERE `type` = 0) THEN 1 ELSE 2 END"
+	runnerGroupOrderExpr = "COALESCE((SELECT lower_name FROM action_runner_group WHERE id = group_id), '')"
+)
+
 func (opts FindRunnerOptions) ToOrders() string {
 	// A unique tiebreaker (id) is appended so that runners sharing the same
 	// status, last_online or name keep a deterministic order across paginated
@@ -330,8 +322,66 @@ func (opts FindRunnerOptions) ToOrders() string {
 		return "id DESC"
 	case "oldest":
 		return "id ASC"
+	case "type_asc":
+		return runnerTypeOrderExpr + " ASC, id ASC"
+	case "type_desc":
+		return runnerTypeOrderExpr + " DESC, id ASC"
+	case "group_asc":
+		return runnerGroupOrderExpr + " ASC, id ASC"
+	case "group_desc":
+		return runnerGroupOrderExpr + " DESC, id ASC"
+	case "last_online_asc":
+		return "last_online ASC, id ASC"
+	case "last_online_desc":
+		return "last_online DESC, id ASC"
 	}
 	return statusRank + " ASC, is_disabled ASC, last_online DESC, id ASC"
+}
+
+// FindAndCountRunners is db.FindAndCount for runners which also supports sorting by version
+func FindAndCountRunners(ctx context.Context, opts FindRunnerOptions) ([]*ActionRunner, int64, error) {
+	if opts.Sort != "version_asc" && opts.Sort != "version_desc" {
+		return db.FindAndCount[ActionRunner](ctx, opts)
+	}
+
+	// databases can't compare versions, so sort all matching runners in memory
+	page, pageSize := opts.Page, opts.PageSize
+	opts.ListOptions = db.ListOptionsAll
+	runners, err := db.Find[ActionRunner](ctx, opts)
+	if err != nil {
+		return nil, 0, err
+	}
+	sortRunnersByVersion(runners, opts.Sort == "version_desc")
+	return util.PaginateSlice(runners, page, pageSize), int64(len(runners)), nil
+}
+
+// sortRunnersByVersion treats unparsable versions like "dev" as lower than any valid version
+func sortRunnersByVersion(runners []*ActionRunner, desc bool) {
+	versions := make(map[string]*version.Version)
+	for _, runner := range runners {
+		if _, ok := versions[runner.Version]; !ok {
+			versions[runner.Version], _ = version.NewVersion(runner.Version)
+		}
+	}
+	compareVersions := func(a, b string) int {
+		va, vb := versions[a], versions[b]
+		switch {
+		case va != nil && vb != nil:
+			return va.Compare(vb)
+		case va != nil:
+			return 1
+		case vb != nil:
+			return -1
+		}
+		return strings.Compare(a, b)
+	}
+	slices.SortFunc(runners, func(a, b *ActionRunner) int {
+		order := compareVersions(a.Version, b.Version)
+		if desc {
+			order = -order
+		}
+		return cmp.Or(order, cmp.Compare(a.ID, b.ID))
+	})
 }
 
 // GetRunnerByUUID returns a runner via uuid

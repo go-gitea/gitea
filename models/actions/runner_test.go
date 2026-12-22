@@ -66,3 +66,20 @@ func TestCanRunJob(t *testing.T) {
 	assert.True(t, ownerRunner.CanRunJob("gpu", nil, ownerGroupNames))
 	assert.False(t, ownerRunner.CanRunJob("gpu", nil, nil))
 }
+
+func TestSortRunnersByVersion(t *testing.T) {
+	versions := []string{"v0.2.11", "dev", "v0.2.9", "v1.0.0", "v1.0.0-rc1", "", "0.2.9"}
+	runners := make([]*ActionRunner, len(versions))
+	for i, v := range versions {
+		runners[i] = &ActionRunner{ID: int64(i), Version: v}
+	}
+	sorted := func(desc bool) (out []string) {
+		sortRunnersByVersion(runners, desc)
+		for _, r := range runners {
+			out = append(out, r.Version)
+		}
+		return out
+	}
+	assert.Equal(t, []string{"", "dev", "v0.2.9", "0.2.9", "v0.2.11", "v1.0.0-rc1", "v1.0.0"}, sorted(false))
+	assert.Equal(t, []string{"v1.0.0", "v1.0.0-rc1", "v0.2.11", "v0.2.9", "0.2.9", "dev", ""}, sorted(true))
+}

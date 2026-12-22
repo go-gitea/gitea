@@ -8,7 +8,7 @@
 			<div class="runner-basic-info">
 				<div class="field tw-inline-block tw-mr-4">
 					<label>{{ctx.Locale.Tr "actions.runners.status"}}</label>
-					<span class="ui {{if .Runner.IsOnline}}green{{else}}basic{{end}} label">{{.Runner.StatusLocaleName ctx.Locale}}</span>
+					{{template "shared/actions/runner_status_label" .Runner}}
 				</div>
 				<div class="field tw-inline-block tw-mr-4">
 					<label>{{ctx.Locale.Tr "actions.runners.availability"}}</label>
@@ -19,6 +19,11 @@
 							{{ctx.Locale.Tr "enabled"}}
 						{{end}}
 					</span>
+					{{if .Runner.Ephemeral}}<span class="ui label">{{ctx.Locale.Tr "actions.runners.ephemeral"}}</span>{{end}}
+				</div>
+				<div class="field tw-inline-block tw-mr-4">
+					<label>{{ctx.Locale.Tr "actions.runners.version"}}</label>
+					<span>{{or .Runner.Version (ctx.Locale.Tr "unknown")}}</span>
 				</div>
 				<div class="field tw-inline-block tw-mr-4">
 					<label>{{ctx.Locale.Tr "actions.runners.last_online"}}</label>
@@ -36,6 +41,12 @@
 					<label>{{ctx.Locale.Tr "actions.runners.owner_type"}}</label>
 					<span data-tooltip-content="{{.Runner.BelongsToOwnerName}}">{{.Runner.BelongsToOwnerType.LocaleString ctx.Locale}}</span>
 				</div>
+				{{if .Runner.Group}}
+				<div class="field tw-inline-block tw-mr-4">
+					<label>{{ctx.Locale.Tr "actions.runners.groups.column"}}</label>
+					<span>{{.Runner.Group.Name}}</span>
+				</div>
+				{{end}}
 			</div>
 
 			<div class="divider"></div>

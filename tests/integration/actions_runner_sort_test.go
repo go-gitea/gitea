@@ -5,14 +5,17 @@ package integration
 
 import (
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
+	"gitea.dev/models/unittest"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/tests"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -127,4 +130,52 @@ func TestFindRunnersPaginationNoDuplicates(t *testing.T) {
 	for id, n := range seen {
 		assert.Equal(t, 1, n, "runner %d appeared on %d pages", id, n)
 	}
+}
+
+// TestRunnerListPage renders the admin runner list, the sort and search SQL depends on the database
+func TestRunnerListPage(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	ctx := t.Context()
+	require.NoError(t, db.DeleteAllRecords("action_runner"))
+
+	group := &actions_model.ActionRunnerGroup{Name: "gpu", LowerName: "gpu"}
+	require.NoError(t, db.Insert(ctx, group))
+	for i, r := range []*actions_model.ActionRunner{
+		{Name: "Sort-global", Version: "v0.2.11", GroupID: group.ID, LastOnline: 30, Ephemeral: true},
+		{Name: "Sort-repo", Version: "v0.2.9", RepoID: 1, LastOnline: 10},
+		{Name: "Sort-org", Version: "v0.10.0", OwnerID: 3, LastOnline: 40},
+		{Name: "Sort-user", Version: "dev", OwnerID: 2, LastOnline: 20},
+		{Name: "orphan", OwnerID: 999999},
+	} {
+		r.UUID, r.TokenHash = fmt.Sprintf("list-page-%d", i), fmt.Sprintf("list-page-%d", i)
+		require.NoError(t, actions_model.CreateRunner(ctx, r))
+	}
+
+	session := loginUser(t, "user1")
+	const listURL = "/-/admin/actions/runners"
+	names := func(query string) []string {
+		resp := session.MakeRequest(t, NewRequest(t, "GET", listURL+query), http.StatusOK)
+		return NewHTMLParser(t, resp.Body).Find("tbody tr td:nth-child(2) a").Map(func(_ int, s *goquery.Selection) string { return s.Text() })
+	}
+
+	assert.Len(t, names(""), 5, "a runner of a missing owner must not break the page")
+	for sort, expected := range map[string][]string{
+		"version_asc":      {"Sort-user", "Sort-repo", "Sort-global", "Sort-org"},
+		"version_desc":     {"Sort-org", "Sort-global", "Sort-repo", "Sort-user"},
+		"type_asc":         {"Sort-global", "Sort-user", "Sort-org", "Sort-repo"},
+		"type_desc":        {"Sort-repo", "Sort-org", "Sort-user", "Sort-global"},
+		"group_asc":        {"Sort-repo", "Sort-org", "Sort-user", "Sort-global"},
+		"group_desc":       {"Sort-global", "Sort-repo", "Sort-org", "Sort-user"},
+		"last_online_asc":  {"Sort-repo", "Sort-user", "Sort-global", "Sort-org"},
+		"last_online_desc": {"Sort-org", "Sort-global", "Sort-user", "Sort-repo"},
+	} {
+		assert.Equal(t, expected, names("?q=sORT-&sort="+sort), sort)
+	}
+
+	runner := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{Name: "Sort-global"})
+	resp := session.MakeRequest(t, NewRequestf(t, "GET", "%s/%d", listURL, runner.ID), http.StatusOK)
+	info := NewHTMLParser(t, resp.Body).Find(".runner-basic-info").Text()
+	assert.Contains(t, info, "v0.2.11")
+	assert.Contains(t, info, "gpu")
+	assert.Contains(t, info, "Ephemeral")
 }
