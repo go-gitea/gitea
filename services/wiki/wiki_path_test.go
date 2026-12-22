@@ -75,6 +75,7 @@ func TestWikiDirectoryPaths(t *testing.T) {
 			{Path: "User Guide/API/N%2FA.md", Content: "# N/A"},
 			{Path: "User Guide/diagram.svg", Content: "<svg/>"},
 			{Path: "User-Guide/Setup-Notes.md", Content: "# Setup-Notes"},
+			{Path: "openapi.yaml", Content: "# openapi"},
 		},
 	}})
 	require.NoError(t, err)
@@ -155,6 +156,6 @@ func TestDetectRenderablePageExt(t *testing.T) {
 	assert.Equal(t, "", detectRenderablePageExt("foo"))
 	assert.Equal(t, ".md", detectRenderablePageExt("foo.md"))
 	_, ext := markup.DetectRendererTypeByFileExt("openapi.yaml")
-	assert.Equal(t, "", ext)
+	assert.Equal(t, ".yaml", ext)
 	assert.Equal(t, "", detectRenderablePageExt("openapi.yaml"))
 }

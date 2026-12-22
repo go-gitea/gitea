@@ -43,7 +43,7 @@ func validateWikiGitPath(gitPath, title string) error {
 }
 
 func (ctx *WikiContext) titleToGitPath(gitDir, title, ext string) (string, error) {
-	if markup.DetectRendererTypeByFilename("foo"+ext) == nil {
+	if detectRenderablePageExt("foo"+ext) == "" {
 		return "", util.NewInvalidArgumentErrorf("invalid file extension %q", ext)
 	}
 	title = strings.TrimSpace(title)
@@ -428,7 +428,7 @@ func ListDirectory(ctx *WikiContext, gitDir string, opts ListDirectoryOptions) (
 				continue
 			}
 		} else {
-			isPage := markup.DetectRendererTypeByFilename(entry.Name()) != nil
+			isPage := detectRenderablePageExt(entry.Name()) != ""
 			if !util.Iif(isPage, opts.IncludePage, opts.IncludeMisc) {
 				continue
 			}

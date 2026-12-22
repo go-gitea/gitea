@@ -17,8 +17,8 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	markup.RefreshFileNamePatterns()
 	external.RegisterRenderers()
+	markup.RefreshFileNamePatterns()
 	unittest.MainTest(m)
 }
 
