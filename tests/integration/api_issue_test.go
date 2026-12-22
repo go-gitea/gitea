@@ -198,7 +198,7 @@ func testAPICreateIssue(t *testing.T) {
 	urlStr := fmt.Sprintf("/api/v1/repos/%s/%s/issues", owner.Name, repoBefore.Name)
 	req := NewRequestWithJSON(t, "POST", urlStr, &api.CreateIssueOption{
 		Body:     body,
-		Title:    title,
+		Title:    " " + title + " ",
 		Assignee: owner.Name,
 		Deadline: optional.Some(new("2026-05-11T12:00:00-10:00")),
 	}).AddTokenAuth(token)
@@ -218,6 +218,9 @@ func testAPICreateIssue(t *testing.T) {
 	repoAfter := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	assert.Equal(t, repoBefore.NumIssues+1, repoAfter.NumIssues)
 	assert.Equal(t, repoBefore.NumClosedIssues, repoAfter.NumClosedIssues)
+
+	req = NewRequestWithJSON(t, "POST", urlStr, &api.CreateIssueOption{Title: "   "}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusUnprocessableEntity)
 
 	user34 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 34})
 	req = NewRequestWithJSON(t, "POST", urlStr, &api.CreateIssueOption{
@@ -299,7 +302,7 @@ func testAPIEditIssue(t *testing.T) {
 		RemoveDeadline: &removeDeadline,
 		Milestone:      &milestone,
 		Body:           &body,
-		Title:          title,
+		Title:          &title,
 
 		// ToDo change more
 	}).AddTokenAuth(token)
@@ -337,8 +340,11 @@ func testAPIEditIssue(t *testing.T) {
 	assert.Equal(t, body, issueAfter.Content)
 	assert.Equal(t, title, issueAfter.Title)
 
+	req = NewRequestWithJSON(t, "PATCH", urlStr, api.EditIssueOption{Title: new("   ")}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusUnprocessableEntity)
+
 	token = getUserToken(t, "user30", auth_model.AccessTokenScopeWriteIssue)
-	req = NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user30/repo51/issues/1", api.EditIssueOption{Title: title}).AddTokenAuth(token)
+	req = NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user30/repo51/issues/1", api.EditIssueOption{Title: &title}).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusLocked)
 	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 14, Title: "issue in archived repo"})
 }

@@ -55,8 +55,14 @@ func TestAPIIssuesMilestone(t *testing.T) {
 		assert.Nil(t, DecodeJSON(t, resp, &structs.Milestone{}).Deadline)
 	}
 
+	req = NewRequestWithJSON(t, "PATCH", urlStr, structs.EditMilestoneOption{Title: new("   ")}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusUnprocessableEntity)
+
+	req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/milestones", owner.Name, repo.Name), structs.CreateMilestoneOption{Title: "   "}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusUnprocessableEntity)
+
 	req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/milestones", owner.Name, repo.Name), structs.CreateMilestoneOption{
-		Title:       "wow",
+		Title:       " wow ",
 		Description: "closed one",
 		State:       "closed",
 	}).AddTokenAuth(token)

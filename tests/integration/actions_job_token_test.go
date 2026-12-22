@@ -212,9 +212,9 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 						require.NoError(t, db.Insert(t.Context(), &issues_model.PullRequest{IssueID: issue.ID, Index: issue.Index, BaseRepoID: repo.ID, HeadRepoID: repo.ID}, review))
 						issueURL := fmt.Sprintf("/api/v1/repos/%s/issues/%d", repo.FullName(), issue.Index)
 						pullURL := fmt.Sprintf("/api/v1/repos/%s/pulls/%d", repo.FullName(), issue.Index)
-						MakeRequest(t, NewRequestWithJSON(t, "PATCH", issueURL, structs.EditIssueOption{Title: "edited"}).AddTokenAuth(task.Token), http.StatusForbidden)
+						MakeRequest(t, NewRequestWithJSON(t, "PATCH", issueURL, structs.EditIssueOption{Title: new("edited")}).AddTokenAuth(task.Token), http.StatusForbidden)
 						MakeRequest(t, NewRequestWithJSON(t, "POST", issueURL+"/comments", structs.CreateIssueCommentOption{Body: "by a job"}).AddTokenAuth(task.Token), http.StatusForbidden)
-						MakeRequest(t, NewRequestWithJSON(t, "PATCH", pullURL, structs.EditPullRequestOption{Title: "edited"}).AddTokenAuth(task.Token), http.StatusForbidden)
+						MakeRequest(t, NewRequestWithJSON(t, "PATCH", pullURL, structs.EditPullRequestOption{Title: new("edited")}).AddTokenAuth(task.Token), http.StatusForbidden)
 						MakeRequest(t, NewRequest(t, "DELETE", fmt.Sprintf("%s/reviews/%d", pullURL, review.ID)).AddTokenAuth(task.Token), http.StatusForbidden)
 					})
 				}

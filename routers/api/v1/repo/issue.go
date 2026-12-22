@@ -723,8 +723,8 @@ func EditIssue(ctx *context.APIContext) {
 		return
 	}
 
-	if len(form.Title) > 0 {
-		err = issue_service.ChangeTitle(ctx, issue, ctx.Doer, form.Title)
+	if form.Title != nil {
+		err = issue_service.ChangeTitle(ctx, issue, ctx.Doer, *form.Title)
 		if err != nil {
 			ctx.APIErrorInternal(err)
 			return

@@ -211,8 +211,8 @@ func EditMilestone(ctx *context.APIContext) {
 		return
 	}
 
-	if len(form.Title) > 0 {
-		milestone.Name = form.Title
+	if form.Title != nil {
+		milestone.Name = *form.Title
 	}
 	if form.Description != nil {
 		milestone.Content = *form.Description

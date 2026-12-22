@@ -144,7 +144,7 @@ type CreatePullRequestOption struct {
 	// The base branch for the pull request
 	Base string `json:"base" binding:"Required"`
 	// The title of the pull request
-	Title string `json:"title" binding:"Required"`
+	Title string `json:"title" binding:"TrimSpace;Required"`
 	// The description body of the pull request
 	Body string `json:"body"`
 	// The primary assignee username
@@ -168,7 +168,7 @@ type CreatePullRequestOption struct {
 // EditPullRequestOption options when modify pull request
 type EditPullRequestOption struct {
 	// The new title for the pull request
-	Title string `json:"title"`
+	Title *string `json:"title,omitempty" binding:"TrimSpace;Required"`
 	// The new description body for the pull request
 	Body *string `json:"body"`
 	// The new base branch for the pull request

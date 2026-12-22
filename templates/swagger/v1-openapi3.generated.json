@@ -4734,6 +4734,9 @@
             "x-go-name": "Title"
           }
         },
+        "required": [
+          "title"
+        ],
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
