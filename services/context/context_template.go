@@ -193,6 +193,7 @@ func (c TemplateContext) WindowConfig() map[string]any {
 		// then we can fill more keys here.
 		"i18n": map[string]any{
 			"error_occurred":   locale.Tr("error.occurred"),
+			"no_results_found": locale.Tr("no_results_found"),
 			"remove_label_str": locale.Tr("remove_label_str"),
 			"modal_confirm":    locale.Tr("modal.confirm"),
 			"modal_cancel":     locale.Tr("modal.cancel"),
