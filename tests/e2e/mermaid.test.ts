@@ -33,7 +33,7 @@ test('mermaid sandbox', async ({page, request}) => {
 
 \`\`\`mermaid
 flowchart LR
-  A["label<img src='/from-image'>"] --> B["<form action='/from-form'><button>submit</button></form>"] --> C["<a href='/${owner}'>link</a>"]
+  A["label<img src='/assets/img/loading.png'>"] --> B["<form action='/from-form'><button>submit</button></form>"] --> C["<a href='/${owner}'>link</a>"]
 \`\`\`
 
 </details>`;
@@ -49,5 +49,6 @@ flowchart LR
   await diagram.getByRole('button', {name: 'submit'}).click();
   await diagram.getByRole('link', {name: 'link'}).click();
   await page.waitForURL(`/${owner}`);
-  expect(responses.filter((path) => path.startsWith('/from-'))).toEqual([]);
+  expect(responses).toContain('/assets/img/loading.png');
+  expect(responses).not.toContain('/from-form');
 });

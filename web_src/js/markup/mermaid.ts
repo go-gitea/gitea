@@ -5,7 +5,7 @@ import {createElementFromAttrs, createElementFromHTML, queryElems} from '../util
 import {html, htmlRaw} from '../utils/html.ts';
 import {svg} from '../svg.ts';
 
-const {mermaidFrameUri, mermaidMaxSourceCharacters} = window.config;
+const {mermaidAllowImages, mermaidFrameUri, mermaidMaxSourceCharacters} = window.config;
 
 export type MermaidFrameMessage =
   {type: 'rendered', width: number, height: number, isFluid: boolean} |
@@ -25,7 +25,7 @@ function renderMermaid(source: string, target: Element) {
   const iframe = createElementFromAttrs<HTMLIFrameElement>('iframe', {class: 'markup-content-iframe', sandbox: 'allow-scripts'});
   iframe.style.height = '0';
   iframe.srcdoc = html`
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src *; style-src 'unsafe-inline'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src *; style-src 'unsafe-inline'; img-src ${mermaidAllowImages ? '* data:' : "'none'"}">
     <style>body { margin: 0; overflow: hidden; } #mermaid { display: block; margin: 0 auto; }</style>
     <body data-source="${source}" data-is-dark="${isDarkTheme()}"><script type="module" src="${mermaidFrameUri}"></script></body>
   `;
