@@ -288,6 +288,10 @@ DOMAINS = evil.example.com
 	require.Len(t, hook.Deny, 2)
 	assert.Equal(t, "metadata", hook.Deny[0].Name, "the global deny floor is inherited")
 	assert.Equal(t, "evil", hook.Deny[1].Name)
+	assert.Equal(t, "egress.allow", def.AllowKey)
+	assert.Equal(t, "egress.deny", def.DenyKey)
+	assert.Equal(t, "egress.scopes.webhook.allow", hook.AllowKey)
+	assert.Equal(t, "egress.scopes.webhook.deny", hook.DenyKey)
 
 	assert.Equal(t, def, Egress.Migrations, "migrations has no scope: the default policy")
 }
@@ -358,6 +362,8 @@ BLOCKED_HOST_LIST = evil.com:25
 	assert.Equal(t, policy.Strict, def.Mode)
 	require.Len(t, def.Allow, 2, "one legacy entry becomes one rule")
 	assert.Equal(t, "security.ALLOWED_HOST_LIST", def.Allow[0].Name)
+	assert.Equal(t, "security.ALLOWED_HOST_LIST", def.AllowKey)
+	assert.Equal(t, "", def.DenyKey, "the legacy [security] section has no deny list")
 	assert.Equal(t, []string{"example.com", "**.example.com"}, def.Allow[0].Domains, "a bare legacy name keeps its v28 meaning: the host and subdomains at any depth")
 	assert.True(t, portsContain(def.Allow[0].Ports, 8080) && !portsContain(def.Allow[0].Ports, 80), "the embedded port survives the mapping")
 	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, def.Allow[1].CIDRs)
@@ -367,6 +373,7 @@ BLOCKED_HOST_LIST = evil.com:25
 	assert.Equal(t, policy.Strict, hook.Mode)
 	require.Len(t, hook.Allow, 1)
 	assert.Equal(t, []string{"hooks.example.com", "**.hooks.example.com"}, hook.Allow[0].Domains)
+	assert.Equal(t, "webhook.ALLOWED_HOST_LIST", hook.AllowKey)
 
 	mig := Egress.Migrations
 	assert.Equal(t, policy.Lax, mig.Mode, "an explicit [migrations] EGRESS_MODE wins for its scope")
@@ -375,6 +382,8 @@ BLOCKED_HOST_LIST = evil.com:25
 	require.Len(t, mig.Deny, 1)
 	assert.Equal(t, []string{"evil.com", "**.evil.com"}, mig.Deny[0].Domains)
 	assert.True(t, portsContain(mig.Deny[0].Ports, 25) && !portsContain(mig.Deny[0].Ports, 80))
+	assert.Equal(t, "migrations.ALLOWED_HOST_LIST", mig.AllowKey)
+	assert.Equal(t, "migrations.BLOCKED_HOST_LIST", mig.DenyKey)
 }
 
 // A legacy key combined with any [egress] key stops the startup: silently
@@ -513,9 +522,11 @@ ALLOWED_HOST_LIST = internal.corp
 	assert.Equal(t, policy.Strict, Egress.Default.Mode)
 	assert.Equal(t, policy.Strict, Egress.Webhook.Mode, "webhooks fell back to [security] in v28.5.0")
 	require.Len(t, Egress.Webhook.Allow, 1)
+	assert.Equal(t, "security.ALLOWED_HOST_LIST", Egress.Webhook.AllowKey, "the fallback names the key the list came from")
 	assert.Equal(t, policy.Lax, Egress.Migrations.Mode, "migrations kept their own lax default in v28.5.0")
 	assert.Empty(t, Egress.Migrations.Allow, "migrations did not inherit the [security] list in v28.5.0")
 	assert.Empty(t, Egress.Migrations.Deny)
+	assert.Equal(t, "", Egress.Migrations.AllowKey)
 	assert.Empty(t, StartupProblems)
 }
 
@@ -538,9 +549,13 @@ ALLOW_LOCALNETWORKS = true
 	require.Len(t, Egress.Migrations.Allow, 3, "the ALLOWED_DOMAINS host and the two local ranges")
 	assert.Equal(t, []string{"github.com", "**.github.com"}, Egress.Migrations.Allow[0].Domains)
 	assert.True(t, portsContain(Egress.Migrations.Allow[0].Ports, 8080), "ALLOWED_DOMAINS entries mapped on any port, not the mode default")
-	assert.Equal(t, "migrations.ALLOWED_HOST_LIST", Egress.Migrations.Allow[0].Name)
+	assert.Equal(t, "migrations.ALLOWED_DOMAINS", Egress.Migrations.Allow[0].Name, "the rule names the key it was read from")
+	assert.Equal(t, "migrations.ALLOW_LOCALNETWORKS", Egress.Migrations.Allow[1].Name)
+	assert.Equal(t, "migrations.ALLOWED_DOMAINS, migrations.ALLOW_LOCALNETWORKS", Egress.Migrations.AllowKey)
 	require.Len(t, Egress.Migrations.Deny, 1)
 	assert.Equal(t, []string{"gitlab.com", "**.gitlab.com"}, Egress.Migrations.Deny[0].Domains)
+	assert.Equal(t, "migrations.BLOCKED_DOMAINS", Egress.Migrations.Deny[0].Name)
+	assert.Equal(t, "migrations.BLOCKED_DOMAINS", Egress.Migrations.DenyKey)
 }
 
 func TestLoadEgressLegacyFallbackYieldsToReplacement(t *testing.T) {
@@ -563,6 +578,8 @@ ALLOW_LOCALNETWORKS = true
 	assert.Equal(t, []string{"example.org", "**.example.org"}, Egress.Migrations.Allow[0].Domains, "ALLOWED_HOST_LIST wins over ALLOWED_DOMAINS and ALLOW_LOCALNETWORKS")
 	require.Len(t, Egress.Migrations.Deny, 1)
 	assert.Equal(t, []string{"example.net", "**.example.net"}, Egress.Migrations.Deny[0].Domains, "BLOCKED_HOST_LIST wins over BLOCKED_DOMAINS")
+	assert.Equal(t, "migrations.ALLOWED_HOST_LIST", Egress.Migrations.AllowKey)
+	assert.Equal(t, "migrations.BLOCKED_HOST_LIST", Egress.Migrations.DenyKey)
 }
 
 func TestLoadEgressLegacyAllowLocalnetworksAlone(t *testing.T) {
@@ -578,6 +595,8 @@ func TestLoadEgressLegacyAllowLocalnetworksAlone(t *testing.T) {
 	require.Len(t, Egress.Migrations.Allow, 2, "the private and loopback ranges")
 	assert.True(t, portsContain(Egress.Migrations.Allow[0].Ports, 8080), "local ranges mapped on any port, as v28.5.0 did")
 	assert.True(t, portsContain(Egress.Migrations.Allow[1].Ports, 8080))
+	assert.Equal(t, "migrations.ALLOW_LOCALNETWORKS", Egress.Migrations.Allow[0].Name)
+	assert.Equal(t, "migrations.ALLOW_LOCALNETWORKS", Egress.Migrations.AllowKey)
 	assert.Empty(t, Egress.Migrations.Deny)
 	assert.Contains(t, strings.Join(StartupProblems, "\n"), "ALLOW_LOCALNETWORKS is deprecated")
 }
@@ -598,6 +617,7 @@ ALLOWED_DOMAINS = github.com
 	require.Len(t, Egress.Migrations.Allow, 1)
 	assert.Equal(t, []string{"github.com", "**.github.com"}, Egress.Migrations.Allow[0].Domains)
 	assert.True(t, portsContain(Egress.Migrations.Allow[0].Ports, 8080), "ALLOWED_DOMAINS entries mapped on any port")
+	assert.Equal(t, "migrations.ALLOWED_DOMAINS", Egress.Migrations.AllowKey)
 }
 
 func TestLoadEgressWarnsOnDeadAllowRules(t *testing.T) {

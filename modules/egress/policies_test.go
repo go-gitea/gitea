@@ -131,6 +131,42 @@ func TestSecurityPolicy(t *testing.T) {
 	assert.Error(t, NewSecurityPolicy("test").CheckHost(mustURL(t, "https://avatars.example.com"))) // deny rules win
 }
 
+func TestPolicyDenialsNameSourceKeys(t *testing.T) {
+	defer test.MockVariableValue(&setting.Egress)()
+
+	t.Run("migrations", func(t *testing.T) {
+		setting.Egress.Migrations = setting.EgressPolicy{
+			Mode:     policy.Strict,
+			Deny:     []policy.Rule{mustRule(t, policy.RuleSpec{Name: "migrations.BLOCKED_HOST_LIST", Domains: []string{"evil.com"}})},
+			DenyKey:  "migrations.BLOCKED_HOST_LIST",
+			AllowKey: "migrations.ALLOWED_HOST_LIST",
+		}
+		p := NewMigrationPolicy()
+		err := p.CheckHost(mustURL(t, "https://evil.com"))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "(check your migrations.BLOCKED_HOST_LIST setting)")
+		assert.Contains(t, err.Error(), `matched by rule "migrations.BLOCKED_HOST_LIST"`)
+
+		err = p.CheckHost(mustURL(t, "https://other.com"))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "(check your migrations.ALLOWED_HOST_LIST setting)")
+	})
+
+	t.Run("webhook", func(t *testing.T) {
+		setting.Egress.Webhook = setting.EgressPolicy{Mode: policy.Strict, AllowKey: "webhook.ALLOWED_HOST_LIST"}
+		err := NewWebhookPolicy().CheckHost(mustURL(t, "https://other.com"))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "(check your webhook.ALLOWED_HOST_LIST setting)")
+	})
+
+	t.Run("security", func(t *testing.T) {
+		setting.Egress.Default = setting.EgressPolicy{Mode: policy.Strict, AllowKey: "security.ALLOWED_HOST_LIST"}
+		err := NewSecurityPolicy("test").CheckHost(mustURL(t, "https://other.com"))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "(check your security.ALLOWED_HOST_LIST setting)")
+	})
+}
+
 func TestNewGitPolicy(t *testing.T) {
 	gitConfig := map[string]string{"http.proxy": "proxy.corp"}
 	defer test.MockVariableValue(&setting.GitConfig.Options, gitConfig)()

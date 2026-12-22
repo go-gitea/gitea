@@ -53,10 +53,11 @@ func TestMigrateWhiteBlocklist(t *testing.T) {
 		mustEgressRule(policy.RuleSpec{CIDRs: []string{"8.8.4.4/32"}}),
 		mustEgressRule(policy.RuleSpec{CIDRs: []string{"8.8.8.8/32"}, Ports: []string{"22"}}),
 	}
+	setting.Egress.Migrations.DenyKey = "egress.scopes.migrations.deny"
 	assert.NoError(t, IsMigrateURLAllowed("https://8.8.8.8/go-gitea/gitea.git"))
 	var addrErr *git.ErrInvalidCloneAddr
 	assert.ErrorAs(t, IsMigrateURLAllowed("https://8.8.4.4/go-gitea/gitea.git"), &addrErr)
-	assert.ErrorContains(t, addrErr.Reason, "egress.scopes.migrations")
+	assert.ErrorContains(t, addrErr.Reason, "egress.scopes.migrations.deny")
 	assert.Error(t, IsMigrateURLAllowed("git@8.8.8.8:go-gitea/gitea.git"))
 	assert.NoError(t, IsMigrateURLAllowed("ssh://git@8.8.8.8:2222/go-gitea/gitea.git"))
 	assert.Error(t, IsMigrateURLAllowed("https://[64:ff9b::a9fe:a9fe]/go-gitea/gitea.git"))

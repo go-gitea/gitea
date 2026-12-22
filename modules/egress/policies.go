@@ -96,23 +96,23 @@ func normalizeGitProxy(rawURL string) (string, error) {
 func newMigrationPolicy(selectProxy func(*http.Request) (*url.URL, error)) *policy.Policy {
 	mig := setting.Egress.Migrations
 	return policy.NewPolicy("migrations", mig.Mode,
-		policy.WithAllowRules(mig.Allow, "egress.scopes.migrations"),
-		policy.WithBlockRules(mig.Deny, "egress.scopes.migrations"),
+		policy.WithAllowRules(mig.Allow, mig.AllowKey),
+		policy.WithBlockRules(mig.Deny, mig.DenyKey),
 		policy.WithProxy(selectProxy))
 }
 
 func NewWebhookPolicy() *policy.Policy {
 	hook := setting.Egress.Webhook
 	return policy.NewPolicy("webhook", hook.Mode,
-		policy.WithAllowRules(hook.Allow, "egress.scopes.webhook"),
-		policy.WithBlockRules(hook.Deny, "egress.scopes.webhook"),
+		policy.WithAllowRules(hook.Allow, hook.AllowKey),
+		policy.WithBlockRules(hook.Deny, hook.DenyKey),
 		policy.WithProxy(proxy.WebHookProxy()))
 }
 
 func NewSecurityPolicy(usage string) *policy.Policy {
 	def := setting.Egress.Default
 	return policy.NewPolicy(usage, def.Mode,
-		policy.WithAllowRules(def.Allow, "egress.allow"),
-		policy.WithBlockRules(def.Deny, "egress.deny"),
+		policy.WithAllowRules(def.Allow, def.AllowKey),
+		policy.WithBlockRules(def.Deny, def.DenyKey),
 		policy.WithProxy(proxy.Proxy()))
 }

@@ -73,37 +73,25 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 	migAllow := ConfigSectionKeyString(migSec, "ALLOWED_HOST_LIST")
 	migBlock := ConfigSectionKeyString(migSec, "BLOCKED_HOST_LIST")
 
-	// the v28.5.0 fallbacks, honored only while the replacement key is unset
-	if migAllow == "" {
-		var hosts []string
-		for entry := range strings.SplitSeq(ConfigSectionKeyString(migSec, "ALLOWED_DOMAINS"), ",") {
-			if entry = strings.TrimSpace(entry); entry != "" {
-				hosts = append(hosts, entry+":*") // v28.5.0 allowed ALLOWED_DOMAINS hosts on any port
-			}
-		}
-		if len(hosts) > 0 && ConfigSectionKey(migSec, "EGRESS_MODE") == nil {
-			migMode = "strict" // v28.5.0 forced strict: ALLOWED_DOMAINS allowed only its hosts
-		}
-		if ConfigSectionKeyBool(migSec, "ALLOW_LOCALNETWORKS", false) {
-			hosts = append(hosts, "private:*", "loopback:*")
-		}
-		migAllow = strings.Join(hosts, ",")
-	}
-	if migBlock == "" {
-		migBlock = ConfigSectionKeyString(migSec, "BLOCKED_DOMAINS")
-	}
-
 	def := Egress.Default
 	if secMode != "" {
 		def.Mode = parseEgressMode(secMode)
 	}
-	if rules := legacyEgressRules("security.ALLOWED_HOST_LIST", secAllow, def.Mode, false); len(rules) > 0 {
-		def.Allow = append(def.Allow, rules...)
+	// the new-config loader already ran, so overwrite its keys with the legacy sources
+	def.AllowKey = ""
+	def.DenyKey = "" // the legacy [security] section has no deny list
+	if secAllow != "" {
+		def.AllowKey = "security.ALLOWED_HOST_LIST"
+		def.Allow = append(def.Allow, legacyEgressRules(def.AllowKey, secAllow, def.Mode, false)...)
 	}
 	Egress.Default = def
 
 	if hookAllow != "" {
-		Egress.Webhook = EgressPolicy{Mode: def.Mode, Allow: legacyEgressRules("webhook.ALLOWED_HOST_LIST", hookAllow, def.Mode, false)}
+		Egress.Webhook = EgressPolicy{
+			Mode:     def.Mode,
+			Allow:    legacyEgressRules("webhook.ALLOWED_HOST_LIST", hookAllow, def.Mode, false),
+			AllowKey: "webhook.ALLOWED_HOST_LIST",
+		}
 	} else {
 		Egress.Webhook = def.Clone() // an unset [webhook] list already fell back to [security]
 	}
@@ -114,10 +102,54 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 	if migMode != "" {
 		mode = parseEgressMode(migMode)
 	}
+
+	// the v28.5.0 fallbacks, honored only while the replacement key is unset
+	allowRules := []policy.Rule{}
+	var allowKey string
+	if migAllow != "" {
+		allowKey = "migrations.ALLOWED_HOST_LIST"
+		allowRules = legacyEgressRules(allowKey, migAllow, mode, false)
+	} else {
+		var origins []string
+		if domains := ConfigSectionKeyString(migSec, "ALLOWED_DOMAINS"); domains != "" {
+			var hosts []string
+			for entry := range strings.SplitSeq(domains, ",") {
+				if entry = strings.TrimSpace(entry); entry != "" {
+					hosts = append(hosts, entry+":*") // v28.5.0 allowed ALLOWED_DOMAINS hosts on any port
+				}
+			}
+			if len(hosts) > 0 {
+				origins = append(origins, "migrations.ALLOWED_DOMAINS")
+				if ConfigSectionKey(migSec, "EGRESS_MODE") == nil {
+					mode = policy.Strict // v28.5.0 forced strict: ALLOWED_DOMAINS allowed only its hosts
+				}
+				allowRules = append(allowRules, legacyEgressRules("migrations.ALLOWED_DOMAINS", strings.Join(hosts, ","), mode, false)...)
+			}
+		}
+		if ConfigSectionKeyBool(migSec, "ALLOW_LOCALNETWORKS", false) {
+			origins = append(origins, "migrations.ALLOW_LOCALNETWORKS")
+			allowRules = append(allowRules, legacyEgressRules("migrations.ALLOW_LOCALNETWORKS", "private:*,loopback:*", mode, false)...)
+		}
+		allowKey = strings.Join(origins, ", ")
+	}
+
+	denyKey := ""
+	if migBlock != "" {
+		denyKey = "migrations.BLOCKED_HOST_LIST"
+	} else if migBlock = ConfigSectionKeyString(migSec, "BLOCKED_DOMAINS"); migBlock != "" {
+		denyKey = "migrations.BLOCKED_DOMAINS"
+	}
+	denyRules := []policy.Rule{}
+	if denyKey != "" {
+		denyRules = legacyEgressRules(denyKey, migBlock, mode, true)
+	}
+
 	Egress.Migrations = EgressPolicy{
-		Mode:  mode,
-		Allow: legacyEgressRules("migrations.ALLOWED_HOST_LIST", migAllow, mode, false),
-		Deny:  legacyEgressRules("migrations.BLOCKED_HOST_LIST", migBlock, mode, true),
+		Mode:     mode,
+		Allow:    allowRules,
+		Deny:     denyRules,
+		AllowKey: allowKey,
+		DenyKey:  denyKey,
 	}
 }
 

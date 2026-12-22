@@ -24,13 +24,18 @@ type EgressPolicy struct {
 	Mode  policy.Mode
 	Allow []policy.Rule
 	Deny  []policy.Rule
+	// the config keys the lists were read from, named in denial messages
+	AllowKey string
+	DenyKey  string
 }
 
 func (p *EgressPolicy) Clone() EgressPolicy {
 	return EgressPolicy{
-		Mode:  p.Mode,
-		Allow: slices.Clone(p.Allow),
-		Deny:  slices.Clone(p.Deny),
+		Mode:     p.Mode,
+		Allow:    slices.Clone(p.Allow),
+		Deny:     slices.Clone(p.Deny),
+		AllowKey: p.AllowKey,
+		DenyKey:  p.DenyKey,
 	}
 }
 
@@ -123,9 +128,11 @@ func loadEgressFrom(rootCfg ConfigProvider) {
 	// the default policy stays portless as the scopes' inheritance base; Egress.Default
 	// gets a resolved clone so resolving it leaves def portless.
 	def := EgressPolicy{
-		Mode:  egressMode(rootCfg.Section("egress"), policy.Lax),
-		Allow: loadRules(sortSectionsByName(children.allow), false),
-		Deny:  loadRules(sortSectionsByName(children.deny), true),
+		Mode:     egressMode(rootCfg.Section("egress"), policy.Lax),
+		Allow:    loadRules(sortSectionsByName(children.allow), false),
+		Deny:     loadRules(sortSectionsByName(children.deny), true),
+		AllowKey: "egress.allow",
+		DenyKey:  "egress.deny",
 	}
 	Egress.Default = def.Clone()
 	fillEgressPorts(&Egress.Default)
@@ -138,6 +145,8 @@ func loadEgressFrom(rootCfg ConfigProvider) {
 			log.Fatal("[egress.scopes.%s] is not a known egress consumer (%s)", name, strings.Join(slices.Sorted(maps.Keys(fields)), ", "))
 		}
 		*field = children.scopes[name].policy(def)
+		field.AllowKey = "egress.scopes." + name + ".allow"
+		field.DenyKey = "egress.scopes." + name + ".deny"
 		configured[name] = true
 	}
 	for name, field := range fields {
