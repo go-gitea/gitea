@@ -49,6 +49,7 @@ type WorkflowInfo struct {
 	ErrMsg    string
 	Workflow  *act_model.Workflow
 	Reusable  bool // only triggered by workflow_call
+	Pinned    bool
 }
 
 type workflowBadge struct {
@@ -293,15 +294,24 @@ func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflow
 		return nil, ""
 	}
 
+	actionsConfig := ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeActions).ActionsConfig()
+	for i, w := range workflows {
+		workflows[i].Pinned = actionsConfig.IsWorkflowPinned(0, w.EntryName)
+	}
+	slices.SortStableFunc(workflows, func(a, b WorkflowInfo) int {
+		return util.Iif(b.Pinned, 1, 0) - util.Iif(a.Pinned, 1, 0)
+	})
+
 	reusableWorkflows := slices.DeleteFunc(slices.Clone(workflows), func(w WorkflowInfo) bool { return !w.Reusable })
 	ctx.Data["workflows"] = workflows
 	ctx.Data["ReusableWorkflows"] = reusableWorkflows
 	ctx.Data["CurWorkflowIsReusable"] = ctx.FormInt64("scoped_workflow_source_repo_id") == 0 &&
 		slices.ContainsFunc(reusableWorkflows, func(w WorkflowInfo) bool { return w.EntryName == curWorkflowID })
+	ctx.Data["CurWorkflowIsPinnable"] = ctx.FormInt64("scoped_workflow_source_repo_id") == 0 &&
+		slices.ContainsFunc(workflows, func(w WorkflowInfo) bool { return w.EntryName == curWorkflowID && !w.Reusable })
 	ctx.Data["RepoLink"] = ctx.Repo.Repository.Link()
 	ctx.Data["RepoID"] = ctx.Repo.Repository.ID
 	ctx.Data["AllowDisableOrEnableWorkflow"] = ctx.Repo.Permission.IsAdmin()
-	actionsConfig := ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeActions).ActionsConfig()
 	ctx.Data["ActionsConfig"] = actionsConfig
 	ctx.Data["CurWorkflow"] = curWorkflowID
 	ctx.Data["CurWorkflowDisabled"] = actionsConfig.IsWorkflowDisabled(curWorkflowID)
@@ -311,11 +321,13 @@ func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflow
 
 // ScopedWorkflowInfo describes a scoped workflow effective for the current repo, listed under its source group.
 type ScopedWorkflowInfo struct {
-	SourceRepoID int64
-	EntryName    string
-	DisplayName  string
-	Required     bool
-	Disabled     bool
+	SourceRepoID   int64
+	SourceRepoName string // owner/name of the source repo
+	EntryName      string
+	DisplayName    string
+	Required       bool
+	Disabled       bool
+	Pinned         bool
 }
 
 // ScopedWorkflowSourceGroup groups the scoped workflows contributed by one source repo for the All-Workflows sidebar.
@@ -345,6 +357,7 @@ func prepareScopedWorkflows(ctx *context.Context, curWorkflowID string, curWorkf
 	actionsConfig := repo.MustGetUnit(ctx, unit.TypeActions).ActionsConfig()
 
 	groups := make([]ScopedWorkflowSourceGroup, 0, len(sources))
+	var pinned []ScopedWorkflowInfo // listed above all other workflows instead of in their group
 	seen := make(map[int64]bool, len(sources))
 	for _, source := range sources {
 		if seen[source.SourceRepoID] {
@@ -380,24 +393,37 @@ func prepareScopedWorkflows(ctx *context.Context, curWorkflowID string, curWorkf
 			scopedNames.Add(e.EntryName)
 			required := actions_model.IsWorkflowRequiredInSources(sources, sourceRepo.ID, e.EntryName)
 			disabled := actionsConfig.IsScopedWorkflowDisabled(sourceRepo.ID, e.EntryName)
+			isPinned := actionsConfig.IsWorkflowPinned(sourceRepo.ID, e.EntryName)
 			group.Workflows = append(group.Workflows, ScopedWorkflowInfo{
-				SourceRepoID: sourceRepo.ID,
-				EntryName:    e.EntryName,
-				DisplayName:  e.DisplayName,
-				Required:     required,
-				Disabled:     disabled,
+				SourceRepoID:   sourceRepo.ID,
+				SourceRepoName: sourceRepo.FullName(),
+				EntryName:      e.EntryName,
+				DisplayName:    e.DisplayName,
+				Required:       required,
+				Disabled:       disabled,
+				Pinned:         isPinned,
 			})
 
 			if curWorkflowID == e.EntryName && curWorkflowRepoID == sourceRepo.ID {
 				ctx.Data["CurWorkflowDisabled"] = disabled
 				ctx.Data["CurWorkflowScopedRepoID"] = sourceRepo.ID
 				ctx.Data["CurWorkflowRequired"] = required
-				group.IsActive = true // keep this group expanded so the selected workflow stays visible
+				ctx.Data["CurWorkflowIsPinnable"] = true
+				group.IsActive = !isPinned // keep this group expanded so the selected workflow stays visible
 			}
 		}
-		groups = append(groups, group)
+		group.Workflows = slices.DeleteFunc(group.Workflows, func(w ScopedWorkflowInfo) bool {
+			if w.Pinned {
+				pinned = append(pinned, w)
+			}
+			return w.Pinned
+		})
+		if len(group.Workflows) > 0 {
+			groups = append(groups, group)
+		}
 	}
 
+	ctx.Data["PinnedScopedWorkflows"] = pinned
 	ctx.Data["ScopedWorkflowGroups"] = groups
 	return scopedNames
 }
