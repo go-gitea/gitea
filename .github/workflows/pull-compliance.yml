@@ -3,9 +3,10 @@ name: compliance
 on:
   pull_request:
   merge_group:
+  delete: # cancels the runs of a deleted merge queue branch via the concurrency group, all jobs are skipped
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event.ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -14,6 +15,7 @@ permissions:
 
 jobs:
   files-changed:
+    if: github.event_name != 'delete'
     uses: ./.github/workflows/files-changed.yml
 
   lint-backend:
@@ -94,12 +96,6 @@ jobs:
         env:
           GOOS: linux
           GOARCH: arm64
-          TAGS: bindata
-      - name: build-backend-windows
-        run: go build -ldflags '-s -w' -o gitea-windows
-        env:
-          GOOS: windows
-          GOARCH: amd64
           TAGS: bindata
       - name: build-backend-386
         run: go build -ldflags '-s -w' -o gitea-linux-386

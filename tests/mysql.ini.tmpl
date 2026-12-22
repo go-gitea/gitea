@@ -5,7 +5,7 @@ RUN_MODE = prod
 [database]
 DB_TYPE  = mysql
 HOST     = {{TEST_MYSQL_HOST}}
-NAME     = {{TEST_MYSQL_DBNAME}}
+NAME     = {{TEST_MYSQL_DBNAME}}{{TEST_SHARD}}
 USER     = {{TEST_MYSQL_USERNAME}}
 PASSWD   = {{TEST_MYSQL_PASSWORD}}
 SSL_MODE = disable
@@ -13,6 +13,7 @@ SSL_MODE = disable
 [indexer]
 REPO_INDEXER_ENABLED = true
 ISSUE_INDEXER_TYPE = elasticsearch
+ISSUE_INDEXER_NAME = gitea_issues{{TEST_SHARD}}
 ISSUE_INDEXER_CONN_STR = http://elastic:changeme@elasticsearch:9200
 
 [queue.issue_indexer]
@@ -42,7 +43,7 @@ HTTP_PORT        = {{TEST_HTTP_PORT}}
 ROOT_URL         = http://localhost:{{TEST_HTTP_PORT}}/
 LOCAL_ROOT_URL   = http://127.0.0.1:{{TEST_HTTP_PORT}}/
 DISABLE_SSH      = false
-SSH_LISTEN_HOST  = localhost
+SSH_LISTEN_HOST  = 127.0.0.1
 SSH_PORT         = {{TEST_SSH_PORT}}
 BUILTIN_SSH_SERVER_USER = git
 START_SSH_SERVER = true

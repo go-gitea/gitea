@@ -68,7 +68,7 @@ jobs:
               - "tests/testdata/**"
               - "tools/test-integration.sh"
               - ".github/workflows/pull-db-tests.yml"
-              - ".github/actions/pgsql-shard/**"
+              - "tests/integration/slow-tests.txt"
 
             frontend:
               - "*.ts"
