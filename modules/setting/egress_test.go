@@ -706,7 +706,7 @@ func clearProxyEnv(t *testing.T) {
 	}
 }
 
-func TestWarnEgressProxy(t *testing.T) {
+func TestEgressProxyWarning(t *testing.T) {
 	defer test.MockVariableValue(&Egress)()
 	defer test.MockVariableValue(&StartupProblems, nil)()
 	clearProxyEnv(t)
@@ -715,11 +715,11 @@ func TestWarnEgressProxy(t *testing.T) {
 		cfg, err := NewConfigProviderFromData("")
 		require.NoError(t, err)
 		loadEgressFrom(cfg)
+		assert.Empty(t, egressProxyWarning(cfg))
 		assert.Empty(t, StartupProblems)
 	})
 
 	t.Run("every configured source is named", func(t *testing.T) {
-		defer test.MockVariableValue(&StartupProblems, nil)()
 		t.Setenv("HTTPS_PROXY", "http://proxy.corp:8080")
 		cfg, err := NewConfigProviderFromData(`
 [proxy]
@@ -731,11 +731,12 @@ http.proxy = http://proxy.corp:8080
 `)
 		require.NoError(t, err)
 		loadEgressFrom(cfg)
-		problems := strings.Join(StartupProblems, "\n")
-		assert.Contains(t, problems, "[proxy] PROXY_ENABLED")
-		assert.Contains(t, problems, "[webhook] PROXY_URL")
-		assert.Contains(t, problems, "[git.config] http.proxy")
-		assert.Contains(t, problems, "HTTPS_PROXY")
-		assert.Contains(t, problems, "the proxy's responsibility", "the warning states where the rebinding risk lies")
+		warning := egressProxyWarning(cfg)
+		assert.Contains(t, warning, "[proxy] PROXY_ENABLED")
+		assert.Contains(t, warning, "[webhook] PROXY_URL")
+		assert.Contains(t, warning, "[git.config] http.proxy")
+		assert.Contains(t, warning, "HTTPS_PROXY")
+		assert.Contains(t, warning, "the proxy's responsibility", "the warning states where the rebinding risk lies")
+		assert.Empty(t, StartupProblems, "a configured proxy is not a startup problem")
 	})
 }

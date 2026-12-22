@@ -153,12 +153,16 @@ func loadEgressFrom(rootCfg ConfigProvider) {
 	for name, field := range fields {
 		warnDeadAllowRules("egress.scopes."+name, *field, warned)
 	}
-	warnEgressProxy(rootCfg)
+	if warning := egressProxyWarning(rootCfg); warning != "" {
+		log.Info("%s", warning)
+	}
 }
 
-// warnEgressProxy reports proxy sources putting outbound requests behind a proxy,
-// read from raw config since proxy sections load after this one.
-func warnEgressProxy(rootCfg ConfigProvider) {
+// egressProxyWarning returns the caveat about proxy sources putting outbound
+// requests behind a proxy, read from raw config since proxy sections load after
+// this one; empty when no proxy is configured. A proxy is a legitimate setup,
+// so this is logged rather than reported as a startup problem.
+func egressProxyWarning(rootCfg ConfigProvider) string {
 	var sources []string
 	if ConfigSectionKeyBool(rootCfg.Section("proxy"), "PROXY_ENABLED", false) {
 		sources = append(sources, "[proxy] PROXY_ENABLED")
@@ -177,9 +181,9 @@ func warnEgressProxy(rootCfg ConfigProvider) {
 		}
 	}
 	if len(sources) == 0 {
-		return
+		return ""
 	}
-	LogStartupProblem(1, log.WARN, "egress: outbound requests go through a proxy (%s): targets are prechecked before every hand-off, but the proxy resolves the target name itself, so DNS rebinding between the two resolutions is the proxy's responsibility", strings.Join(sources, ", "))
+	return fmt.Sprintf("egress: outbound requests go through a proxy (%s): targets are prechecked before every hand-off, but the proxy resolves the target name itself, so DNS rebinding between the two resolutions is the proxy's responsibility", strings.Join(sources, ", "))
 }
 
 // warnDeadAllowRules reports allow rules that can never match: empty branches,
