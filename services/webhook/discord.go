@@ -204,7 +204,7 @@ func (d discordConvertor) Review(p *api.PullRequestPayload, event webhook_module
 	var text, title string
 	var color int
 	switch p.Action {
-	case api.HookIssueReviewed:
+	case api.HookIssueReviewed, api.HookIssueReviewDismissed:
 		action, err := parseHookPullRequestEventType(event)
 		if err != nil {
 			return DiscordPayload{}, err
@@ -322,6 +322,8 @@ func parseHookPullRequestEventType(event webhook_module.HookEventType) (string, 
 		return "requested changes", nil
 	case webhook_module.HookEventPullRequestReviewComment:
 		return "comment", nil
+	case webhook_module.HookEventPullRequestReviewDismissed:
+		return "dismissed", nil
 	default:
 		return "", errors.New("unknown event type")
 	}

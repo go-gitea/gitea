@@ -123,7 +123,7 @@ func (dc dingtalkConvertor) PullRequest(p *api.PullRequestPayload) (DingtalkPayl
 func (dc dingtalkConvertor) Review(p *api.PullRequestPayload, event webhook_module.HookEventType) (DingtalkPayload, error) {
 	var text, title string
 	switch p.Action {
-	case api.HookIssueReviewed:
+	case api.HookIssueReviewed, api.HookIssueReviewDismissed:
 		action, err := parseHookPullRequestEventType(event)
 		if err != nil {
 			return DingtalkPayload{}, err

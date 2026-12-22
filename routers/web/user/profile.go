@@ -161,6 +161,7 @@ func prepareUserProfileTabData(ctx *context.Context, profileDbRepo *repo_model.R
 			OnlyPerformedBy: true,
 			IncludeDeleted:  false,
 			Date:            date,
+			Year:            ctx.FormInt("year"),
 			ListOptions: db.ListOptions{
 				PageSize: pagingNum,
 				Page:     page,
