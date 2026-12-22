@@ -100,4 +100,28 @@ test('diff sidebar filtering and folded file navigation', async ({page, request}
   await page.locator('.diff-toggle-file-tree-button').click();
   await expect(tree).toBeHidden();
   await expect(page.locator('.diff-file-box[data-new-filename="src/a.ts"]')).toBeVisible();
+
+  // links to the file in the URL select it again after another file was revealed
+  await page.locator('.diff-toggle-file-tree-button').click();
+  const cssItem = tree.getByRole('link', {name: 'x.css'});
+  for (const link of [cssItem, cssFileHeader]) {
+    await cssItem.click();
+    await page.locator('.diff-file-box[data-new-filename="src/b.ts"]').getByRole('button', {name: 'Reveal in file tree'}).click();
+    await expect(cssItem).not.toHaveClass(/\bselected\b/);
+    await link.click();
+    await expect(cssItem).toHaveClass(/\bselected\b/);
+  }
+  await page.locator('.diff-toggle-file-tree-button').click();
+
+  // revealing a file shows the hidden file tree, scrolls to the file and opens its directory
+  await page.setViewportSize({width: 1280, height: 250}); // too short for the whole tree
+  const revealButton = page.locator('.diff-file-box[data-new-filename="src/a.ts"]').getByRole('button', {name: 'Reveal in file tree'});
+  const revealedItem = tree.getByRole('link', {name: 'a.ts'});
+  await revealButton.click();
+  await expect(revealedItem).toBeInViewport({ratio: 1});
+  await expect(revealedItem).toHaveClass(/\bselected\b/);
+  await tree.getByText('src', {exact: true}).click();
+  await expect(revealedItem).toBeHidden();
+  await revealButton.click();
+  await expect(revealedItem).toBeInViewport({ratio: 1});
 });

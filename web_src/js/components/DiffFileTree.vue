@@ -2,12 +2,13 @@
 import SvgIcon from './SvgIcon.vue';
 import DiffFileTreeItem from './DiffFileTreeItem.vue';
 import DiffFileExtensionFilter from './DiffFileExtensionFilter.vue';
-import {onInputDebounce, toggleElem} from '../utils/dom.ts';
-import {diffTreeStore, filterDiffTree, applyFiltersToFileBoxes, extensionFilterToUrl, type DiffFileTreeLocale} from '../modules/diff-file.ts';
+import {addDelegatedEventListener, onInputDebounce, toggleElem} from '../utils/dom.ts';
+import {diffTreeStore, diffTreeStoreSelect, filterDiffTree, applyFiltersToFileBoxes, extensionFilterToUrl, type DiffFileTreeLocale} from '../modules/diff-file.ts';
 import {setFileFolding} from '../features/file-fold.ts';
-import {onMounted, onUnmounted, computed, watch} from 'vue';
+import {onMounted, onUnmounted, computed, nextTick, useTemplateRef, watch} from 'vue';
 import {localUserSettings} from '../modules/user-settings.ts';
 import {registerAsyncHashChangeListener, removeAsyncHashChangeListener} from '../modules/hashchange.ts';
+import {registerGlobalEventFunc} from '../modules/observer.ts';
 
 const LOCAL_STORAGE_KEY = 'diff_file_tree_visible';
 
@@ -15,6 +16,7 @@ const props = defineProps<{locale: DiffFileTreeLocale}>();
 
 const store = diffTreeStore();
 
+const treeItems = useTemplateRef('treeItems');
 const visibleTreeItems = computed(() => filterDiffTree(store)?.Children ?? []);
 
 watch(() => store.filenameFilterQuery, onInputDebounce(() => applyFiltersToFileBoxes(store)));
@@ -29,7 +31,15 @@ onMounted(() => {
   // while the tree is hidden there is no control to clear a filter restored from the URL
   if (store.fileTreeIsVisible) applyFiltersToFileBoxes(store); else store.activeExtensions = 'all';
   document.querySelector('.diff-toggle-file-tree-button')!.addEventListener('click', toggleVisibility);
+  registerGlobalEventFunc('click', 'diffRevealInFileTree', (btn) => {
+    if (!store.fileTreeIsVisible) updateVisibility(true);
+    return revealFile(`#${btn.closest('.diff-file-box')!.id}`);
+  });
   registerAsyncHashChangeListener(hashChangeListener);
+  // no hashchange fires for a link to the current hash, but another file may be revealed since
+  addDelegatedEventListener(document, 'click', 'a[href^="#diff-"]', (link) => {
+    if (link.getAttribute('href') === window.location.hash) hashChangeListener();
+  });
 });
 
 onUnmounted(() => {
@@ -37,9 +47,15 @@ onUnmounted(() => {
   removeAsyncHashChangeListener(hashChangeListener);
 });
 
-function hashChangeListener() {
-  store.selectedItem = window.location.hash;
+async function hashChangeListener() {
+  await revealFile(window.location.hash);
   expandSelectedFile();
+}
+
+async function revealFile(selectedItem: string) {
+  diffTreeStoreSelect(store, selectedItem);
+  await nextTick();
+  treeItems.value?.querySelector('.item-file.selected')?.scrollIntoView({block: 'nearest'});
 }
 
 function expandSelectedFile() {
@@ -103,7 +119,7 @@ function updateState(visible: boolean) {
       </div>
       <DiffFileExtensionFilter :locale="props.locale"/>
     </div>
-    <div class="diff-file-tree-items">
+    <div ref="treeItems" class="diff-file-tree-items">
       <DiffFileTreeItem v-for="item in visibleTreeItems" :key="item.FullName" :item="item"/>
     </div>
   </div>

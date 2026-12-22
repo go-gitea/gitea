@@ -1,4 +1,4 @@
-import {countMatchingFiles, diffTreeStoreSetViewed, extensionFilterFromUrl, extensionFilterToUrl, filterDiffTree, getDiffTreeExtensionStats, reactiveDiffTreeStore, type DiffTreeEntry} from './diff-file.ts';
+import {countMatchingFiles, diffTreeStoreSelect, diffTreeStoreSetViewed, extensionFilterFromUrl, extensionFilterToUrl, filterDiffTree, getDiffTreeExtensionStats, reactiveDiffTreeStore, type DiffTreeEntry} from './diff-file.ts';
 
 function file(name: string, oldName: string = ''): DiffTreeEntry {
   return {
@@ -56,6 +56,28 @@ test('diff-tree', () => {
   diffTreeStoreSetViewed(store, 'dir1/test.txt', true);
   expect(store.fullNameMap['dir1/test.txt'].IsViewed).toBe(true);
   expect(store.fullNameMap['dir1'].IsViewed).toBe(true);
+});
+
+test('diffTreeStoreSelect', () => {
+  const viewed = (name: string) => ({...file(name), IsViewed: true}); // directories without unviewed files start collapsed
+  const store = makeStore([
+    dir('dir1', [dir('dir1/sub', [viewed('dir1/sub/a.txt')])]),
+    dir('dir2', [viewed('dir2/b.txt')]),
+    file('other.txt'),
+  ]);
+  store.collapsedDirs.add('dir1');
+  diffTreeStoreSelect(store, '#diff-dir1/sub/a.txt');
+  expect(store.selectedItem).toBe('#diff-dir1/sub/a.txt');
+  expect([...store.collapsedDirs]).toEqual(['dir2']);
+});
+
+test.each([[0, 1], [1, 0]])('diff-tree file replaced by a directory of the same name %#', (...order) => {
+  const entries = [file('dir1/foo'), {...dir('dir1/foo', [{...file('dir1/foo/x.txt'), IsViewed: true}]), NameHash: ''}];
+  const store = makeStore([dir('dir1', order.map((index) => entries[index]))]);
+  expect([...store.collapsedDirs]).toEqual(['dir1/foo']);
+  store.collapsedDirs.add('dir1');
+  diffTreeStoreSelect(store, '#diff-dir1/foo');
+  expect([...store.collapsedDirs]).toEqual(['dir1/foo']);
 });
 
 test('filterDiffTree', () => {
