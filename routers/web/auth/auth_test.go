@@ -25,6 +25,7 @@ import (
 
 	"github.com/markbates/goth"
 	"github.com/markbates/goth/gothic"
+	"github.com/markbates/goth/providers/gitea"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"xorm.io/builder"
@@ -104,50 +105,57 @@ func TestWebAuthOAuth2(t *testing.T) {
 
 	t.Run("OAuth2EmptyUserID", func(t *testing.T) {
 		// https://github.com/go-gitea/gitea/issues/34704
-		// a provider (or a misconfigured profile URL) which doesn't return the user ID must not let
-		// all external users sign in as the same local user through an external login linked with an empty ID
-		defer test.MockVariableValue(&gothic.CompleteUserAuth, func(res http.ResponseWriter, req *http.Request) (goth.User, error) {
-			return goth.User{Provider: "dummy+auth's source", Email: "someone-else@example.com"}, nil
-		})()
+		profileServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"UserId":"someone-else"}`))
+		}))
+		defer profileServer.Close()
+		zeroIDUser, err := gitea.NewCustomisedURL("", "", "", "", "", profileServer.URL).FetchUser(&gitea.Session{AccessToken: "dummy-token"})
+		require.NoError(t, err)
+		require.Equal(t, "0", zeroIDUser.UserID)
+
 		authSource, err := auth_model.GetActiveOAuth2SourceByAuthName(t.Context(), "dummy+auth's source")
 		require.NoError(t, err)
-
-		// a user linked with an empty external ID, as created by an older Gitea
 		linkedUser := &user_model.User{Name: "empty-uid-linked", LowerName: "empty-uid-linked", Email: "empty-uid-linked@example.com", IsActive: true}
 		require.NoError(t, db.Insert(t.Context(), linkedUser))
-		require.NoError(t, db.Insert(t.Context(), &user_model.ExternalLoginUser{ExternalID: "", UserID: linkedUser.ID, LoginSourceID: authSource.ID, Provider: "dummy+auth's source"}))
-		defer func() {
-			require.NoError(t, user_model.RemoveExternalLoginByExternalID(t.Context(), authSource.ID, ""))
-		}()
 
-		assertNoExternalLogin := func() {
-			has, err := db.Exist[user_model.ExternalLoginUser](t.Context(), builder.Eq{"user_id": 4, "login_source_id": authSource.ID})
-			require.NoError(t, err)
-			assert.False(t, has)
+		callback := func(t *testing.T, doer *user_model.User) {
+			mockOpt := contexttest.MockContextOption{SessionStore: session.NewMockMemStore("dummy-sid-empty-uid")}
+			ctx, resp := contexttest.MockContext(t, "/user/oauth2/..../callback?code=dummy-code", mockOpt)
+			ctx.SetPathParamRaw("provider", "dummy+auth%27s%20source")
+			ctx.Doer, ctx.IsSigned = doer, doer != nil
+			SignInOAuthCallback(ctx)
+			assert.Equal(t, http.StatusSeeOther, resp.Code)
+			assert.Equal(t, "/user/login", test.RedirectURL(resp))
+			assert.Contains(t, ctx.Flash.ErrorMsg, "auth.oauth.signin.error.general")
+			assert.Nil(t, ctx.Session.Get(session.KeyUID))
 		}
 
-		mockOpt := contexttest.MockContextOption{SessionStore: session.NewMockMemStore("dummy-sid-empty-uid")}
-		ctx, resp := contexttest.MockContext(t, "/user/oauth2/..../callback?code=dummy-code", mockOpt)
-		ctx.SetPathParamRaw("provider", "dummy+auth%27s%20source")
-		SignInOAuthCallback(ctx)
-		assert.Equal(t, http.StatusSeeOther, resp.Code)
-		assert.Equal(t, "/user/login", test.RedirectURL(resp))
-		assert.Contains(t, ctx.Flash.ErrorMsg, "auth.oauth.signin.error.general")
-		assert.Nil(t, ctx.Session.Get(session.KeyUID))
+		for name, gothUser := range map[string]goth.User{
+			"Empty": {Provider: "dummy+auth's source", Email: "someone-else@example.com"},
+			"Zero":  zeroIDUser,
+		} {
+			t.Run(name, func(t *testing.T) {
+				defer test.MockVariableValue(&gothic.CompleteUserAuth, func(res http.ResponseWriter, req *http.Request) (goth.User, error) {
+					return gothUser, nil
+				})()
 
-		// a signed-in user must not be able to link an external account without an ID
-		ctx, resp = contexttest.MockContext(t, "/user/oauth2/..../callback?code=dummy-code", mockOpt)
-		ctx.SetPathParamRaw("provider", "dummy+auth%27s%20source")
-		ctx.Doer = &user_model.User{ID: 4, Name: "user4"}
-		ctx.IsSigned = true
-		SignInOAuthCallback(ctx)
-		assert.Equal(t, http.StatusSeeOther, resp.Code)
-		assert.Equal(t, "/user/login", test.RedirectURL(resp))
-		assertNoExternalLogin()
+				// a signed-in user must not be able to link an external account without an ID
+				callback(t, &user_model.User{ID: 4, Name: "user4"})
+				has, err := db.Exist[user_model.ExternalLoginUser](t.Context(), builder.Eq{"login_source_id": authSource.ID})
+				require.NoError(t, err)
+				assert.False(t, has)
 
-		err = externalaccount.LinkAccountToUser(t.Context(), authSource.ID, ctx.Doer, goth.User{Provider: "dummy+auth's source"})
+				// a link created by an older Gitea must not be used to sign in
+				require.NoError(t, db.Insert(t.Context(), &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: linkedUser.ID, LoginSourceID: authSource.ID}))
+				defer func() {
+					require.NoError(t, user_model.RemoveExternalLoginByExternalID(t.Context(), authSource.ID, gothUser.UserID))
+				}()
+				callback(t, nil)
+			})
+		}
+
+		err = externalaccount.LinkAccountToUser(t.Context(), authSource.ID, linkedUser, goth.User{Provider: "dummy+auth's source"})
 		assert.ErrorIs(t, err, util.ErrInvalidArgument)
-		assertNoExternalLogin()
 	})
 
 	t.Run("RedirectSingleProvider", func(t *testing.T) {
