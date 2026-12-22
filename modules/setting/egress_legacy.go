@@ -42,15 +42,20 @@ var legacyFallbackKeys = []struct{ key, replacement string }{
 // section is defined; one entry becomes one rule so embedded ports survive.
 func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 	if egressSectionDefined(rootCfg) {
+		var conflicts []string
 		for _, k := range legacyEgressKeys {
 			if ConfigSectionKeyString(rootCfg.Section(k.section), k.key) != "" {
-				LogStartupProblem(1, log.ERROR, "[%s] %s is set but will not work because [egress] is defined, use %s instead", k.section, k.key, k.replacement)
+				conflicts = append(conflicts, fmt.Sprintf("[%s] %s (use %s)", k.section, k.key, k.replacement))
 			}
 		}
 		for _, k := range legacyFallbackKeys {
 			if ConfigSectionKeyString(rootCfg.Section("migrations"), k.key) != "" {
-				LogStartupProblem(1, log.ERROR, "[migrations] %s is set but will not work because [egress] is defined, use %s instead", k.key, k.replacement)
+				conflicts = append(conflicts, fmt.Sprintf("[migrations] %s (use %s)", k.key, k.replacement))
 			}
+		}
+		// a silently dropped deny list or strict mode fails open, so the mix stops the startup
+		if len(conflicts) > 0 {
+			log.Fatal("legacy egress keys can not be combined with [egress]: %s; remove the legacy keys or the [egress] section", strings.Join(conflicts, ", "))
 		}
 		return
 	}

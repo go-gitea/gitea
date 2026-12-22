@@ -377,29 +377,30 @@ BLOCKED_HOST_LIST = evil.com:25
 	assert.True(t, portsContain(mig.Deny[0].Ports, 25) && !portsContain(mig.Deny[0].Ports, 80))
 }
 
-func TestLoadEgressLegacyFromSkippedWhenEgressDefined(t *testing.T) {
+// A legacy key combined with any [egress] key stops the startup: silently
+// dropping the legacy lists fails open for deny lists and strict mode.
+func TestLoadEgressLegacyKeysCombinedWithEgressAreFatal(t *testing.T) {
 	defer test.MockVariableValue(&Egress)()
 	defer test.MockVariableValue(&StartupProblems, nil)()
-	cfg, err := NewConfigProviderFromData(`
-[egress]
-MODE = strict
-[egress.allow.new]
-DOMAINS = new.example.com
+	defer test.MockVariableValue(&log.OsExiter, func(int) { panic("log.Fatal") })()
 
-[security]
-EGRESS_MODE = lax
-ALLOWED_HOST_LIST = old.example.com
-`)
-	require.NoError(t, err)
-
-	loadEgressFrom(cfg)
-
-	assert.Equal(t, policy.Strict, Egress.Default.Mode, "the [egress] section wins wholesale")
-	require.Len(t, Egress.Default.Allow, 1)
-	assert.Equal(t, "new", Egress.Default.Allow[0].Name, "the legacy list is not loaded")
-	assert.Equal(t, Egress.Default, Egress.Webhook)
-	assert.Equal(t, Egress.Default, Egress.Migrations)
-	assert.Equal(t, 2, strings.Count(strings.Join(StartupProblems, "\n"), "will not work"), "each set legacy key warns that it will not work")
+	for _, tc := range []struct {
+		name string
+		cfg  string
+	}{
+		{"mode", "[egress]\nMODE = strict\n\n[security]\nEGRESS_MODE = lax\n"},
+		{"security allow list", "[egress]\nMODE = strict\n\n[security]\nALLOWED_HOST_LIST = old.example.com\n"},
+		{"webhook allow list", "[egress.allow.new]\nDOMAINS = new.example.com\n\n[webhook]\nALLOWED_HOST_LIST = hooks.example.com\n"},
+		{"migrations deny list", "[egress]\nMODE = lax\n\n[migrations]\nBLOCKED_HOST_LIST = evil.com\n"},
+		{"fallback key", "[egress]\nMODE = lax\n\n[migrations]\nALLOWED_DOMAINS = github.com\n"},
+		{"empty mode still defines egress", "[egress]\nMODE =\n\n[security]\nEGRESS_MODE = strict\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := NewConfigProviderFromData(tc.cfg)
+			require.NoError(t, err)
+			assert.PanicsWithValue(t, "log.Fatal", func() { loadEgressFrom(cfg) })
+		})
+	}
 }
 
 // The legacy mapping keeps the old entry grammar: embedded ports survive, one
