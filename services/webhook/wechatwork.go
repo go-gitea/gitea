@@ -7,7 +7,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
+	"sync"
 
 	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/git"
@@ -39,6 +41,14 @@ func newWechatworkMarkdownPayload(title string) WechatworkPayload {
 			Content: title,
 		},
 	}
+}
+
+var wechatworkBlockBreak = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?:\s*(\n)|^)(?:\s*#+\s+)*`)
+})
+
+func wechatworkSingleBlock(text string) string {
+	return wechatworkBlockBreak().ReplaceAllString(text, "$1") // WeCom shows <font> tags as text if they span blank lines or headings
 }
 
 type wechatworkConvertor struct{}
@@ -85,8 +95,8 @@ func (wc wechatworkConvertor) Push(p *api.PushPayload) (WechatworkPayload, error
 			authorName = "Author: " + commit.Author.Name
 		}
 
-		fmt.Fprintf(&text, " > [%s](%s) \r\n >%s \n ><font color=\"warning\">%s</font>", commit.ID[:7], commit.URL,
-			wechatworkColoredText(commit.Message), authorName)
+		fmt.Fprintf(&text, " > [%s](%s) \r\n ><font color=\"info\">%s</font> \n ><font color=\"warning\">%s</font>", commit.ID[:7], commit.URL,
+			wechatworkSingleBlock(commit.Message), authorName)
 
 		// add linebreak to each commit but the last
 		if i < len(p.Commits)-1 {
@@ -94,20 +104,6 @@ func (wc wechatworkConvertor) Push(p *api.PushPayload) (WechatworkPayload, error
 		}
 	}
 	return newWechatworkMarkdownPayload(title + "\r\n\r\n" + text.String()), nil
-}
-
-// wechatworkColoredText wraps every non-blank line of text in its own <font color="info"> pair.
-// WeCom only applies <font> inside one Markdown block: a single pair around a multi-line text
-// is split, and both tags are shown literally, as soon as the text contains block syntax such
-// as a "# heading" or a blank line.
-func wechatworkColoredText(text string) string {
-	var lines []string
-	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		if strings.TrimSpace(line) != "" {
-			lines = append(lines, `<font color="info">`+line+`</font>`)
-		}
-	}
-	return strings.Join(lines, "\r\n")
 }
 
 // Issue implements PayloadConvertor Issue method
@@ -132,7 +128,7 @@ func (wc wechatworkConvertor) IssueComment(p *api.IssueCommentPayload) (Wechatwo
 func (wc wechatworkConvertor) PullRequest(p *api.PullRequestPayload) (WechatworkPayload, error) {
 	text, issueTitle, extraMarkdown, _ := getPullRequestPayloadInfo(p, noneLinkFormatter, true)
 	pr := fmt.Sprintf("> <font color=\"info\"> %s </font> \r\n > <font color=\"comment\">%s </font> \r\n > <font color=\"comment\">%s </font> \r\n",
-		text, issueTitle, extraMarkdown)
+		text, issueTitle, wechatworkSingleBlock(extraMarkdown))
 
 	return newWechatworkMarkdownPayload(pr), nil
 }
