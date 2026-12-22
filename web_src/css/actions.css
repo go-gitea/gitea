@@ -22,6 +22,7 @@
 }
 
 .runner-container .task-status-cancelled,
+.runner-container .task-status-cancelling,
 .runner-container .task-status-blocked {
   background-color: var(--color-yellow);
   color: var(--color-white);
