@@ -2948,7 +2948,6 @@
   "packages.settings.link.select": "選擇儲存庫",
   "packages.settings.link.button": "更新儲存庫連結",
   "packages.settings.link.success": "儲存庫連結更新成功。",
-  "packages.settings.link.error": "儲存庫連結更新失敗。",
   "packages.settings.delete": "刪除套件",
   "packages.settings.delete.description": "刪除套件是永久且不可還原的。",
   "packages.settings.delete.notice": "您正要刪除 %s (%s)，此動作是無法還原的，您確定嗎？",

@@ -2721,7 +2721,6 @@
   "packages.settings.link.select": "Norādiet repozitoriju",
   "packages.settings.link.button": "Atjaunot repozitorija saiti",
   "packages.settings.link.success": "Repozitorija saite tika veiksmīgi atjaunota.",
-  "packages.settings.link.error": "Neizdevās atjaunot repozitorija saiti.",
   "packages.settings.delete": "Dzēst pakotni",
   "packages.settings.delete.description": "Pakotne tiks neatgriezeniski izdzēsta.",
   "packages.settings.delete.notice": "Tiks dzēsts %s (%s). Šī darbība ir neatgriezeniska. Vai vēlaties turpināt?",
