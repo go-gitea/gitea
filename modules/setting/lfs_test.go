@@ -12,96 +12,70 @@ import (
 )
 
 func Test_getStorageInheritNameSectionTypeForLFS(t *testing.T) {
-	iniStr := `
+	for _, tt := range []struct {
+		config, storageType, path string
+	}{
+		{`
 	[storage]
-	STORAGE_TYPE = minio
-	`
-	cfg, err := NewConfigProviderFromData(iniStr)
-	assert.NoError(t, err)
-	assert.NoError(t, loadLFSFrom(cfg))
-
-	assert.EqualValues(t, "minio", LFS.Storage.Type)
-	assert.Equal(t, "lfs/", LFS.Storage.MinioConfig.BasePath)
-
-	iniStr = `
+	STORAGE_TYPE = s3
+	`, "s3", "lfs/"},
+		{`
 [server]
 LFS_CONTENT_PATH = path_ignored
 [lfs]
 PATH = path_used
-`
-	cfg, err = NewConfigProviderFromData(iniStr)
-	assert.NoError(t, err)
-	applyDeprecatedKeys(cfg)
-	assert.NoError(t, loadLFSFrom(cfg))
-
-	assert.EqualValues(t, "local", LFS.Storage.Type)
-	assert.Contains(t, LFS.Storage.Path, "path_used")
-
-	iniStr = `
+`, "local", "path_used"},
+		{`
 [server]
 LFS_CONTENT_PATH = deprecatedpath
-`
-	cfg, err = NewConfigProviderFromData(iniStr)
-	assert.NoError(t, err)
-	applyDeprecatedKeys(cfg)
-	assert.NoError(t, loadLFSFrom(cfg))
-
-	assert.EqualValues(t, "local", LFS.Storage.Type)
-	assert.Contains(t, LFS.Storage.Path, "deprecatedpath")
-
-	iniStr = `
+`, "local", "deprecatedpath"},
+		{`
 [storage.lfs]
-STORAGE_TYPE = minio
-`
-	cfg, err = NewConfigProviderFromData(iniStr)
-	assert.NoError(t, err)
-	assert.NoError(t, loadLFSFrom(cfg))
-
-	assert.EqualValues(t, "minio", LFS.Storage.Type)
-	assert.Equal(t, "lfs/", LFS.Storage.MinioConfig.BasePath)
-
-	iniStr = `
+STORAGE_TYPE = s3
+`, "s3", "lfs/"},
+		{`
 [lfs]
-STORAGE_TYPE = my_minio
+STORAGE_TYPE = my_s3
 
-[storage.my_minio]
-STORAGE_TYPE = minio
-`
-	cfg, err = NewConfigProviderFromData(iniStr)
-	assert.NoError(t, err)
-	assert.NoError(t, loadLFSFrom(cfg))
-
-	assert.EqualValues(t, "minio", LFS.Storage.Type)
-	assert.Equal(t, "lfs/", LFS.Storage.MinioConfig.BasePath)
-
-	iniStr = `
+[storage.my_s3]
+STORAGE_TYPE = s3
+`, "s3", "lfs/"},
+		{`
 [lfs]
-STORAGE_TYPE = my_minio
-MINIO_BASE_PATH = my_lfs/
+STORAGE_TYPE = my_s3
+S3_BASE_PATH = my_lfs/
 
-[storage.my_minio]
-STORAGE_TYPE = minio
-`
-	cfg, err = NewConfigProviderFromData(iniStr)
-	assert.NoError(t, err)
-	assert.NoError(t, loadLFSFrom(cfg))
-
-	assert.EqualValues(t, "minio", LFS.Storage.Type)
-	assert.Equal(t, "my_lfs/", LFS.Storage.MinioConfig.BasePath)
+[storage.my_s3]
+STORAGE_TYPE = s3
+`, "s3", "my_lfs/"},
+	} {
+		cfg, err := NewConfigProviderFromData(tt.config)
+		assert.NoError(t, err)
+		if tt.storageType == "local" {
+			applyDeprecatedKeys(cfg)
+		}
+		assert.NoError(t, loadLFSFrom(cfg))
+		assert.EqualValues(t, tt.storageType, LFS.Storage.Type)
+		if tt.storageType == "local" {
+			assert.Contains(t, LFS.Storage.Path, tt.path)
+		} else {
+			assert.Equal(t, tt.path, LFS.Storage.S3Config.BasePath)
+		}
+	}
 }
 
 func Test_LFSStorage1(t *testing.T) {
 	iniStr := `
 [storage]
-STORAGE_TYPE = minio
+STORAGE_TYPE = s3
 `
 	cfg, err := NewConfigProviderFromData(iniStr)
 	assert.NoError(t, err)
 
 	assert.NoError(t, loadLFSFrom(cfg))
-	assert.EqualValues(t, "minio", LFS.Storage.Type)
-	assert.Equal(t, "gitea", LFS.Storage.MinioConfig.Bucket)
-	assert.Equal(t, "lfs/", LFS.Storage.MinioConfig.BasePath)
+	assert.EqualValues(t, "s3", LFS.Storage.Type)
+	assert.Equal(t, "gitea", LFS.Storage.S3Config.Bucket)
+	assert.Equal(t, "lfs/", LFS.Storage.S3Config.BasePath)
 }
 
 func Test_LFSClientServerConfigs(t *testing.T) {
@@ -111,6 +85,7 @@ func Test_LFSClientServerConfigs(t *testing.T) {
 	iniStr := `
 [server]
 LFS_MAX_BATCH_SIZE = 100
+LFS_LOCKS_PAGING_NUM = -1
 [lfs_client]
 # will default to 20
 BATCH_SIZE = 0
@@ -120,6 +95,7 @@ BATCH_SIZE = 0
 
 	assert.NoError(t, loadLFSFrom(cfg))
 	assert.Equal(t, 100, LFS.MaxBatchSize)
+	assert.Equal(t, 50, LFS.LocksPagingNum)
 	assert.Equal(t, 20, LFSClient.BatchSize)
 	assert.Equal(t, 8, LFSClient.BatchOperationConcurrency)
 

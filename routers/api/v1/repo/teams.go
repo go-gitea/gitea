@@ -35,8 +35,8 @@ func ListTeams(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/TeamList"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	if !ctx.Repo.Owner.IsOrganization() {
 		ctx.APIError(http.StatusMethodNotAllowed, "repo is not owned by an organization")
@@ -48,8 +48,19 @@ func ListTeams(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
+	visibleTeams := make([]*organization.Team, 0, len(teams))
+	for _, team := range teams {
+		canRead, err := canReadTeamMeta(ctx, team)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		if canRead {
+			visibleTeams = append(visibleTeams, team)
+		}
+	}
 
-	apiTeams, err := convert.ToTeams(ctx, teams, false)
+	apiTeams, err := convert.ToTeams(ctx, visibleTeams, false)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -84,9 +95,7 @@ func IsTeam(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/Team"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
-	//   "405":
+	//   default:
 	//     "$ref": "#/responses/error"
 
 	if !ctx.Repo.Owner.IsOrganization() {
@@ -98,8 +107,13 @@ func IsTeam(ctx *context.APIContext) {
 	if team == nil {
 		return
 	}
+	canRead, err := canReadTeamMeta(ctx, team)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
 
-	if repo_service.HasRepository(ctx, team, ctx.Repo.Repository.ID) {
+	if canRead && repo_service.HasRepository(ctx, team, ctx.Repo.Repository.ID) {
 		apiTeam, err := convert.ToTeam(ctx, team)
 		if err != nil {
 			ctx.APIErrorInternal(err)
@@ -138,14 +152,8 @@ func AddTeam(ctx *context.APIContext) {
 	// responses:
 	//   "204":
 	//     "$ref": "#/responses/empty"
-	//   "403":
-	//     "$ref": "#/responses/forbidden"
-	//   "422":
-	//     "$ref": "#/responses/validationError"
-	//   "405":
+	//   default:
 	//     "$ref": "#/responses/error"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
 
 	changeRepoTeam(ctx, true)
 }
@@ -176,14 +184,8 @@ func DeleteTeam(ctx *context.APIContext) {
 	// responses:
 	//   "204":
 	//     "$ref": "#/responses/empty"
-	//   "403":
-	//     "$ref": "#/responses/forbidden"
-	//   "422":
-	//     "$ref": "#/responses/validationError"
-	//   "405":
+	//   default:
 	//     "$ref": "#/responses/error"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
 
 	changeRepoTeam(ctx, false)
 }
@@ -230,11 +232,21 @@ func canChangeOrgRepoTeam(ctx *context.APIContext) bool {
 	return true
 }
 
+func canReadTeamMeta(ctx *context.APIContext, team *organization.Team) (bool, error) {
+	if ctx.Repo.Permission.IsAdmin() { // repo admins, which org owners and site admins are, see all teams in the collaboration settings
+		return true, nil
+	}
+	if isMember, err := organization.IsTeamMember(ctx, team.OrgID, team.ID, ctx.Doer.ID); err != nil || isMember {
+		return isMember, err
+	}
+	return team.CanNonMemberReadMeta(ctx, ctx.Repo.Owner, ctx.Doer)
+}
+
 func getTeamByParam(ctx *context.APIContext) *organization.Team {
 	team, err := organization.GetTeam(ctx, ctx.Repo.Owner.ID, ctx.PathParam("team"))
 	if err != nil {
 		if organization.IsErrTeamNotExist(err) {
-			ctx.APIError(http.StatusNotFound, err.Error())
+			ctx.APIErrorNotFound()
 			return nil
 		}
 		ctx.APIErrorInternal(err)

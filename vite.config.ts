@@ -45,7 +45,7 @@ function failOnWarningsPlugin(): Rolldown.Plugin {
 
 const commonRolldownOptions: Rolldown.RolldownOptions = {
   checks: {
-    pluginTimings: false,
+    bundlerTimings: false,
   },
   ...(env.CI && {plugins: [failOnWarningsPlugin()]}),
 };
@@ -261,6 +261,7 @@ export default defineConfig(commonViteOpts({
         swagger: join(import.meta.dirname, 'web_src/js/swagger.ts'),
         'external-render-frontend': join(import.meta.dirname, 'web_src/js/external-render-frontend.ts'),
         'user-events.sharedworker': join(import.meta.dirname, 'web_src/js/user-events.sharedworker.ts'),
+        'mermaid-frame': join(import.meta.dirname, 'web_src/js/mermaid-frame.ts'),
         devtest: join(import.meta.dirname, 'web_src/css/devtest.css'),
         ...themes,
       },

@@ -11,9 +11,11 @@ import (
 	"gitea.dev/modules/fileicon"
 	"gitea.dev/modules/git"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
 	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGetTreeBySHA(t *testing.T) {
@@ -23,7 +25,6 @@ func TestGetTreeBySHA(t *testing.T) {
 	contexttest.LoadRepoCommit(t, ctx)
 	contexttest.LoadUser(t, ctx, 2)
 	contexttest.LoadGitRepo(t, ctx)
-	defer ctx.Repo.GitRepo.Close()
 
 	page := 1
 	perPage := 10
@@ -50,6 +51,18 @@ func TestGetTreeBySHA(t *testing.T) {
 	}
 
 	assert.Equal(t, expectedTree, tree)
+
+	t.Run("PageBehindTruncatedListingIsNotTruncated", func(t *testing.T) {
+		defer test.MockVariableValue(&maxRecursiveTreeEntries, 1)()
+		tree, err := GetTreeBySHA(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, "sub-home-md-img-check", 1, perPage, true)
+		require.NoError(t, err)
+		assert.Len(t, tree.Entries, 1)
+		assert.True(t, tree.Truncated)
+		tree, err = GetTreeBySHA(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, "sub-home-md-img-check", 2, perPage, true)
+		require.NoError(t, err)
+		assert.Empty(t, tree.Entries)
+		assert.False(t, tree.Truncated)
+	})
 }
 
 func TestGetTreeViewNodes(t *testing.T) {
@@ -61,7 +74,6 @@ func TestGetTreeViewNodes(t *testing.T) {
 	contexttest.LoadRepoCommit(t, ctx)
 	contexttest.LoadUser(t, ctx, 2)
 	contexttest.LoadGitRepo(t, ctx)
-	defer ctx.Repo.GitRepo.Close()
 
 	curRepoLink := "/any/repo-link"
 	renderedIconPool := fileicon.NewRenderedIconPool()
@@ -78,7 +90,7 @@ func TestGetTreeViewNodes(t *testing.T) {
 	}
 	treeNodes, err := GetTreeViewNodes(ctx, curRepoLink, renderedIconPool, ctx.Repo.GitRepo, ctx.Repo.Commit, "", "")
 	assert.NoError(t, err)
-	assert.Equal(t, []*TreeViewNode{
+	expectedNodes := []*TreeViewNode{
 		{
 			EntryName:     "docs",
 			EntryMode:     "tree",
@@ -86,36 +98,22 @@ func TestGetTreeViewNodes(t *testing.T) {
 			EntryIcon:     mockIconForFolder(),
 			EntryIconOpen: mockOpenIconForFolder(),
 		},
-	}, treeNodes)
+	}
+	assert.Equal(t, expectedNodes, treeNodes)
 
 	treeNodes, err = GetTreeViewNodes(ctx, curRepoLink, renderedIconPool, ctx.Repo.GitRepo, ctx.Repo.Commit, "", "docs/README.md")
 	assert.NoError(t, err)
-	assert.Equal(t, []*TreeViewNode{
-		{
-			EntryName:     "docs",
-			EntryMode:     "tree",
-			FullPath:      "docs",
-			EntryIcon:     mockIconForFolder(),
-			EntryIconOpen: mockOpenIconForFolder(),
-			Children: []*TreeViewNode{
-				{
-					EntryName: "README.md",
-					EntryMode: "blob",
-					FullPath:  "docs/README.md",
-					EntryIcon: mockIconForFile(`svg-mfi-readme`),
-				},
-			},
-		},
-	}, treeNodes)
-
-	treeNodes, err = GetTreeViewNodes(ctx, curRepoLink, renderedIconPool, ctx.Repo.GitRepo, ctx.Repo.Commit, "docs", "README.md")
-	assert.NoError(t, err)
-	assert.Equal(t, []*TreeViewNode{
+	expectedNodes[0].Children = []*TreeViewNode{
 		{
 			EntryName: "README.md",
 			EntryMode: "blob",
 			FullPath:  "docs/README.md",
 			EntryIcon: mockIconForFile(`svg-mfi-readme`),
 		},
-	}, treeNodes)
+	}
+	assert.Equal(t, expectedNodes, treeNodes)
+
+	treeNodes, err = GetTreeViewNodes(ctx, curRepoLink, renderedIconPool, ctx.Repo.GitRepo, ctx.Repo.Commit, "docs", "README.md")
+	assert.NoError(t, err)
+	assert.Equal(t, expectedNodes[0].Children, treeNodes)
 }

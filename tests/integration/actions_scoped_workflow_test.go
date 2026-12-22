@@ -127,6 +127,13 @@ func TestActionsScopedWorkflows(t *testing.T) {
 			runner.execTask(t, task2, &mockTaskOutcome{result: runnerv1.Result_RESULT_SUCCESS})
 			run = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: run.ID})
 			assert.Equal(t, actions_model.StatusSuccess, run.Status)
+
+			tooManyWorkflows := make([]*api.ChangeFileOperation, 513)
+			for i := range tooManyWorkflows {
+				tooManyWorkflows[i] = &api.ChangeFileOperation{Operation: "create", Path: fmt.Sprintf(".gitea/workflows/%d.yml", i)}
+			}
+			MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/"+consumer.FullName()+"/contents", &api.ChangeFilesOptions{Files: tooManyWorkflows}).AddTokenAuth(user2Token), http.StatusCreated)
+			assert.Equal(t, 2, unittest.GetCount(t, &actions_model.ActionRun{RepoID: consumer.ID, IsScopedRun: true}))
 		})
 
 		t.Run("Opt-out", func(t *testing.T) {
@@ -239,6 +246,48 @@ jobs:
 				"both the web form and the API created a scoped dispatch run")
 		})
 
+		// protectAndOpenPR protects consumer's default branch and opens a PR on `branch`, returning a merge-request builder.
+		// When statusCheckEnabled it also configures "ci/manual" as the only CONFIGURED required context and satisfies it,
+		// so the scoped check is the only thing that can gate the merge; otherwise the rule's own status check stays off.
+		protectAndOpenPR := func(t *testing.T, consumer *repo_model.Repository, branch, filename string, statusCheckEnabled bool) (api.PullRequest, func() *RequestWrapper) {
+			pbValues := map[string]string{
+				"rule_name":                  consumer.DefaultBranch,
+				"enable_push":                "true",
+				"block_admin_merge_override": "true", // otherwise the repo owner bypasses the status check
+			}
+			if statusCheckEnabled {
+				pbValues["enable_status_check"] = "true"
+				pbValues["status_check_contexts"] = "ci/manual"
+			}
+			user2Session.MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s/settings/branches/edit", consumer.OwnerName, consumer.Name), pbValues), http.StatusOK)
+
+			prFile := &api.CreateFileOptions{
+				FileOptions: api.FileOptions{
+					BranchName: consumer.DefaultBranch, NewBranchName: branch, Message: "pr change",
+					Author:    api.Identity{Name: user2.Name, Email: user2.Email},
+					Committer: api.Identity{Name: user2.Name, Email: user2.Email},
+					Dates:     api.CommitDateOptions{Author: time.Now(), Committer: time.Now()},
+				},
+				ContentBase64: base64.StdEncoding.EncodeToString([]byte("pr change")),
+			}
+			createWorkflowFile(t, user2Token, consumer.OwnerName, consumer.Name, filename, prFile)
+			apiCtx := NewAPITestContext(t, user2.Name, consumer.Name, auth_model.AccessTokenScopeWriteRepository)
+			pr, err := doAPICreatePullRequest(apiCtx, consumer.OwnerName, consumer.Name, consumer.DefaultBranch, branch)(t)
+			require.NoError(t, err)
+
+			if statusCheckEnabled {
+				// satisfy the configured "ci/manual" check so only the scoped check can gate the merge
+				manualStatus := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/statuses/%s", consumer.OwnerName, consumer.Name, pr.Head.Sha),
+					api.CreateStatusOption{State: commitstatus.CommitStatusSuccess, Context: "ci/manual", TargetURL: "http://test.ci/"}).AddTokenAuth(user2Token)
+				user2Session.MakeRequest(t, manualStatus, http.StatusCreated)
+			}
+
+			return pr, func() *RequestWrapper {
+				return NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", consumer.OwnerName, consumer.Name, pr.Index),
+					&forms.MergePullRequestForm{Do: string(repo_model.MergeStyleMerge), MergeMessageField: "merge"}).AddTokenAuth(user2Token)
+			}
+		}
+
 		t.Run("Required scoped check gates the PR merge", func(t *testing.T) {
 			// A required scoped workflow's check gates PR merges on a protected branch and cannot be bypassed,
 			// whether or not the branch enables its own status check. The scoped check is added to the required set dynamically.
@@ -246,54 +295,12 @@ jobs:
 			createRepoWorkflowFile(t, user2, user2Token, source, ".gitea/scoped_workflows/pr.yaml", scopedPRWorkflow)
 			registerUserScopedSource(t, source, "pr.yaml") // required
 
-			// protectAndOpenPR protects consumer's default branch and opens a PR on `branch`, returning a merge-request builder.
-			// When statusCheckEnabled it also configures "ci/manual" as the only CONFIGURED required context and satisfies it,
-			// so the scoped check is the only thing that can gate the merge; otherwise the rule's own status check stays off.
-			protectAndOpenPR := func(t *testing.T, consumer *repo_model.Repository, branch string, statusCheckEnabled bool) func() *RequestWrapper {
-				pbValues := map[string]string{
-					"rule_name":                  consumer.DefaultBranch,
-					"enable_push":                "true",
-					"block_admin_merge_override": "true", // otherwise the repo owner bypasses the status check
-				}
-				if statusCheckEnabled {
-					pbValues["enable_status_check"] = "true"
-					pbValues["status_check_contexts"] = "ci/manual"
-				}
-				user2Session.MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s/settings/branches/edit", consumer.OwnerName, consumer.Name), pbValues), http.StatusSeeOther)
-
-				prFile := &api.CreateFileOptions{
-					FileOptions: api.FileOptions{
-						BranchName: consumer.DefaultBranch, NewBranchName: branch, Message: "pr change",
-						Author:    api.Identity{Name: user2.Name, Email: user2.Email},
-						Committer: api.Identity{Name: user2.Name, Email: user2.Email},
-						Dates:     api.CommitDateOptions{Author: time.Now(), Committer: time.Now()},
-					},
-					ContentBase64: base64.StdEncoding.EncodeToString([]byte("pr change")),
-				}
-				createWorkflowFile(t, user2Token, consumer.OwnerName, consumer.Name, "pr-change.txt", prFile)
-				apiCtx := NewAPITestContext(t, user2.Name, consumer.Name, auth_model.AccessTokenScopeWriteRepository)
-				pr, err := doAPICreatePullRequest(apiCtx, consumer.OwnerName, consumer.Name, consumer.DefaultBranch, branch)(t)
-				require.NoError(t, err)
-
-				if statusCheckEnabled {
-					// satisfy the configured "ci/manual" check so only the scoped check can gate the merge
-					manualStatus := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/statuses/%s", consumer.OwnerName, consumer.Name, pr.Head.Sha),
-						api.CreateStatusOption{State: commitstatus.CommitStatusSuccess, Context: "ci/manual", TargetURL: "http://test.ci/"}).AddTokenAuth(user2Token)
-					user2Session.MakeRequest(t, manualStatus, http.StatusCreated)
-				}
-
-				return func() *RequestWrapper {
-					return NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", consumer.OwnerName, consumer.Name, pr.Index),
-						&forms.MergePullRequestForm{Do: string(repo_model.MergeStyleMerge), MergeMessageField: "merge"}).AddTokenAuth(user2Token)
-				}
-			}
-
 			t.Run("pending blocks, success allows", func(t *testing.T) {
 				consumer := createTestRepo(t, "sw-gate-consumer", false)
 				runner := newMockRunner()
 				runner.registerAsRepoRunner(t, consumer.OwnerName, consumer.Name, "sw-gate-runner", []string{"ubuntu-latest"}, false)
 
-				mergeReq := protectAndOpenPR(t, consumer, "gate-pr", true)
+				_, mergeReq := protectAndOpenPR(t, consumer, "gate-pr", "pr-change.txt", true)
 				run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: consumer.ID, IsScopedRun: true})
 				assert.Equal(t, source.ID, run.WorkflowRepoID)
 
@@ -314,7 +321,7 @@ jobs:
 				consumer := createTestRepo(t, "sw-noact-consumer", false)
 				require.NoError(t, repo_service.UpdateRepositoryUnits(t.Context(), consumer, nil, []unit_model.Type{unit_model.TypeActions}))
 
-				mergeReq := protectAndOpenPR(t, consumer, "noact-pr", true)
+				_, mergeReq := protectAndOpenPR(t, consumer, "noact-pr", "pr-change.txt", true)
 				assert.Equal(t, 0, unittest.GetCount(t, &actions_model.ActionRun{RepoID: consumer.ID, IsScopedRun: true}),
 					"Actions disabled, so no scoped run is created")
 
@@ -329,7 +336,7 @@ jobs:
 				runner := newMockRunner()
 				runner.registerAsRepoRunner(t, consumer.OwnerName, consumer.Name, "sw-nocheck-runner", []string{"ubuntu-latest"}, false)
 
-				mergeReq := protectAndOpenPR(t, consumer, "nocheck-pr", false)
+				_, mergeReq := protectAndOpenPR(t, consumer, "nocheck-pr", "pr-change.txt", false)
 				unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: consumer.ID, IsScopedRun: true})
 
 				// pending scoped check blocks the merge despite the branch's own status check being off
@@ -365,26 +372,8 @@ jobs:
 
 			consumer := createTestRepo(t, "sw-filtered-consumer", false)
 			// Protect the default branch (its own status check stays off, so only the required scoped check gates the merge).
-			user2Session.MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s/settings/branches/edit", consumer.OwnerName, consumer.Name), map[string]string{
-				"rule_name":                  consumer.DefaultBranch,
-				"enable_push":                "true",
-				"block_admin_merge_override": "true", // otherwise the repo owner bypasses the status check
-			}), http.StatusSeeOther)
-
 			// Open a PR that changes a file NOT matching the workflow's `paths: [src/**]`, so it is filtered out.
-			prFile := &api.CreateFileOptions{
-				FileOptions: api.FileOptions{
-					BranchName: consumer.DefaultBranch, NewBranchName: "filtered-pr", Message: "pr change",
-					Author:    api.Identity{Name: user2.Name, Email: user2.Email},
-					Committer: api.Identity{Name: user2.Name, Email: user2.Email},
-					Dates:     api.CommitDateOptions{Author: time.Now(), Committer: time.Now()},
-				},
-				ContentBase64: base64.StdEncoding.EncodeToString([]byte("pr change")),
-			}
-			createWorkflowFile(t, user2Token, consumer.OwnerName, consumer.Name, "docs.txt", prFile)
-			apiCtx := NewAPITestContext(t, user2.Name, consumer.Name, auth_model.AccessTokenScopeWriteRepository)
-			pr, err := doAPICreatePullRequest(apiCtx, consumer.OwnerName, consumer.Name, consumer.DefaultBranch, "filtered-pr")(t)
-			require.NoError(t, err)
+			pr, mergeReq := protectAndOpenPR(t, consumer, "filtered-pr", "docs.txt", false)
 
 			// Filtered: no scoped run is created, but a skipped commit status is posted on the PR head.
 			assert.Equal(t, 0, unittest.GetCount(t, &actions_model.ActionRun{RepoID: consumer.ID, IsScopedRun: true}), "filtered scoped workflow creates no run")
@@ -392,9 +381,7 @@ jobs:
 
 			// The skipped (success) status satisfies the required scoped check (prefixed with the source repo), so the merge is allowed.
 			assert.NoError(t, queue.GetManager().FlushAll(t.Context(), 5*time.Second))
-			mergeReq := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", consumer.OwnerName, consumer.Name, pr.Index),
-				&forms.MergePullRequestForm{Do: string(repo_model.MergeStyleMerge), MergeMessageField: "merge"}).AddTokenAuth(user2Token)
-			user2Session.MakeRequest(t, mergeReq, http.StatusOK)
+			user2Session.MakeRequest(t, mergeReq(), http.StatusOK)
 		})
 
 		t.Run("Settings page required patterns", func(t *testing.T) {
@@ -543,6 +530,57 @@ jobs:
 			delReq := NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/repos/%s/%s", source.OwnerName, source.Name)).AddTokenAuth(user2Token)
 			MakeRequest(t, delReq, http.StatusNoContent)
 			unittest.AssertNotExistsBean(t, &actions_model.ActionScopedWorkflowSource{SourceRepoID: source.ID})
+		})
+
+		t.Run("Sources API", func(t *testing.T) {
+			listSources := func(t *testing.T, link, token string) []string {
+				resp := MakeRequest(t, NewRequest(t, "GET", link).AddTokenAuth(token), http.StatusOK)
+				res := DecodeJSON(t, resp, &api.ActionScopedWorkflowSourcesResponse{})
+				assert.Equal(t, strconv.FormatInt(res.TotalCount, 10), resp.Header().Get("X-Total-Count"))
+				names := make([]string, len(res.Entries))
+				for i, entry := range res.Entries {
+					names[i] = entry.Repository.FullName
+				}
+				return names
+			}
+
+			t.Run("org", func(t *testing.T) {
+				link := "/api/v1/orgs/org3/actions/scoped-workflows/sources"
+				ownerToken := getTokenForLoggedInUser(t, user2Session, auth_model.AccessTokenScopeWriteOrganization)
+				assert.Empty(t, listSources(t, link, ownerToken))
+
+				for range 2 { // adding an existing source succeeds without changes
+					MakeRequest(t, NewRequest(t, "PUT", link+"/repo3").AddTokenAuth(ownerToken), http.StatusNoContent)
+				}
+				assert.Equal(t, []string{"org3/repo3"}, listSources(t, link, ownerToken))
+
+				// repo1 belongs to user2, not to org3
+				MakeRequest(t, NewRequest(t, "PUT", link+"/repo1").AddTokenAuth(ownerToken), http.StatusNotFound)
+				memberToken := getUserToken(t, "user4", auth_model.AccessTokenScopeWriteOrganization)
+				MakeRequest(t, NewRequest(t, "PUT", link+"/repo5").AddTokenAuth(memberToken), http.StatusForbidden)
+				assert.Equal(t, []string{"org3/repo3"}, listSources(t, link, ownerToken))
+
+				MakeRequest(t, NewRequest(t, "DELETE", link+"/repo3").AddTokenAuth(ownerToken), http.StatusNoContent)
+				MakeRequest(t, NewRequest(t, "DELETE", link+"/repo3").AddTokenAuth(ownerToken), http.StatusNotFound)
+				assert.Empty(t, listSources(t, link, ownerToken))
+			})
+
+			t.Run("user", func(t *testing.T) {
+				link := "/api/v1/user/actions/scoped-workflows/sources"
+				MakeRequest(t, NewRequest(t, "PUT", link+"/repo1").AddTokenAuth(user2Token), http.StatusNoContent)
+				assert.Contains(t, listSources(t, link, user2Token), "user2/repo1")
+				MakeRequest(t, NewRequest(t, "DELETE", link+"/repo1").AddTokenAuth(user2Token), http.StatusNoContent)
+				assert.NotContains(t, listSources(t, link, user2Token), "user2/repo1")
+			})
+
+			t.Run("admin", func(t *testing.T) {
+				link := "/api/v1/admin/actions/scoped-workflows/sources"
+				adminToken := getUserToken(t, "user1", auth_model.AccessTokenScopeWriteAdmin)
+				MakeRequest(t, NewRequest(t, "PUT", link+"/org3/repo3").AddTokenAuth(adminToken), http.StatusNoContent)
+				assert.Contains(t, listSources(t, link, adminToken), "org3/repo3")
+				MakeRequest(t, NewRequest(t, "DELETE", link+"/org3/repo3").AddTokenAuth(adminToken), http.StatusNoContent)
+				assert.NotContains(t, listSources(t, link, adminToken), "org3/repo3")
+			})
 		})
 	})
 }

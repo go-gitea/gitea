@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -164,7 +163,7 @@ func (m msteamsConvertor) Issue(p *api.IssuePayload) (MSTeamsPayload, error) {
 		extraMarkdown,
 		p.Issue.HTMLURL,
 		color,
-		&MSTeamsFact{"Issue #:", strconv.FormatInt(p.Issue.ID, 10)},
+		&MSTeamsFact{"Issue #:", strconv.FormatInt(p.Issue.Index, 10)},
 	), nil
 }
 
@@ -179,7 +178,7 @@ func (m msteamsConvertor) IssueComment(p *api.IssueCommentPayload) (MSTeamsPaylo
 		p.Comment.Body,
 		p.Comment.HTMLURL,
 		color,
-		&MSTeamsFact{"Issue #:", strconv.FormatInt(p.Issue.ID, 10)},
+		&MSTeamsFact{"Issue #:", strconv.FormatInt(p.Issue.Index, 10)},
 	), nil
 }
 
@@ -215,7 +214,7 @@ func (m msteamsConvertor) Review(p *api.PullRequestPayload, event webhook_module
 	var text, title string
 	var color int
 	switch p.Action {
-	case api.HookIssueReviewed:
+	case api.HookIssueReviewed, api.HookIssueReviewDismissed:
 		action, err := parseHookPullRequestEventType(event)
 		if err != nil {
 			return MSTeamsPayload{}, err
@@ -259,8 +258,8 @@ func (m msteamsConvertor) Repository(p *api.RepositoryPayload) (MSTeamsPayload, 
 	case api.HookRepoDeleted:
 		title = fmt.Sprintf("[%s] Repository deleted", p.Repository.FullName)
 		color = yellowColor
-	case api.HookRepoRenamed:
-		title = fmt.Sprintf("[%s] Repository renamed from %s", p.Repository.FullName, getRepoRenamedFrom(p))
+	case api.HookRepoRenamed, api.HookRepoTransferred:
+		title = fmt.Sprintf("[%s] Repository %s from %s", p.Repository.FullName, p.Action, getRepoChangedFrom(p))
 		url = p.Repository.HTMLURL
 		color = greenColor
 	}
@@ -285,7 +284,7 @@ func (m msteamsConvertor) Wiki(p *api.WikiPayload) (MSTeamsPayload, error) {
 		p.Sender,
 		title,
 		"",
-		p.Repository.HTMLURL+"/wiki/"+url.PathEscape(p.Page),
+		p.Repository.HTMLURL+"/wiki/"+p.Page,
 		color,
 	), nil
 }
@@ -345,6 +344,12 @@ func (msteamsConvertor) WorkflowRun(p *api.WorkflowRunPayload) (MSTeamsPayload, 
 		color,
 		&MSTeamsFact{"WorkflowRun:", p.WorkflowRun.DisplayTitle},
 	), nil
+}
+
+func (msteamsConvertor) MergeGroup(payload *api.MergeGroupPayload) (MSTeamsPayload, error) {
+	title, color, commitURL := getMergeGroupPayloadInfo(payload, noneLinkFormatter, false)
+	return createMSTeamsPayload(payload.Repo, payload.Sender, title, "", commitURL, color,
+		&MSTeamsFact{"MergeGroup:", git.RefName(payload.MergeGroup.HeadRef).ShortName()}), nil
 }
 
 func (msteamsConvertor) WorkflowJob(p *api.WorkflowJobPayload) (MSTeamsPayload, error) {

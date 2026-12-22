@@ -61,6 +61,12 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 		// Private repo, bot has no base access, but gets Write from effective tokens perms (Permissive by default)
 		assert.Equal(t, perm_model.AccessModeNone, perm.AccessMode)
 		assert.True(t, perm.CanWrite(unit.TypeCode))
+
+		forkedIntoActions := *repo2
+		forkedIntoActions.OwnerID, forkedIntoActions.Owner = actionsUser.ID, actionsUser
+		perm, err = GetActionsUserRepoPermission(ctx, &forkedIntoActions, actionsUser, task53.ID)
+		require.NoError(t, err)
+		assert.False(t, perm.CanRead(unit.TypeCode))
 	})
 
 	t.Run("CrossRepo_Denied_None", func(t *testing.T) {
@@ -75,6 +81,13 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 
 		// Should NOT have access to the private repo.
 		assert.False(t, perm.CanRead(unit.TypeCode))
+	})
+
+	t.Run("CrossRepo_Public_NoIssuesOrPulls", func(t *testing.T) {
+		perm, err := GetActionsUserRepoPermission(ctx, repo4, actionsUser, 53)
+		require.NoError(t, err)
+		assert.False(t, perm.CanRead(unit.TypeIssues))
+		assert.False(t, perm.CanRead(unit.TypePullRequests))
 	})
 
 	t.Run("ForkPR_NoCrossRepo", func(t *testing.T) {

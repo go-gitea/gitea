@@ -42,13 +42,6 @@ type swaggerResponseLicenseTemplateInfo struct {
 	Body api.LicenseTemplateInfo `json:"body"`
 }
 
-// StringSlice
-// swagger:response StringSlice
-type swaggerResponseStringSlice struct {
-	// in:body
-	Body []string `json:"body"`
-}
-
 // LabelTemplateList
 // swagger:response LabelTemplateList
 type swaggerResponseLabelTemplateList struct {
@@ -61,4 +54,11 @@ type swaggerResponseLabelTemplateList struct {
 type swaggerResponseLabelTemplateInfo struct {
 	// in:body
 	Body []api.LabelTemplate `json:"body"`
+}
+
+// APIError is error format response
+// swagger:response error
+type swaggerResponseError struct {
+	// in:body
+	Body api.APIError `json:"body"`
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gitea.dev/modules/markup"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +17,12 @@ import (
 
 func TestRender(t *testing.T) {
 	r := renderer{}
+	render := func(t *testing.T, ctx *markup.RenderContext, input string) string {
+		var output strings.Builder
+		err := r.Render(ctx, strings.NewReader(input), &output)
+		assert.NoError(t, err)
+		return output.String()
+	}
 
 	t.Run("Basic notebook", func(t *testing.T) {
 		input := `{
@@ -37,12 +44,7 @@ func TestRender(t *testing.T) {
 			"nbformat": 4
 		}`
 
-		var output strings.Builder
-		ctx := &markup.RenderContext{}
-		err := r.Render(ctx, strings.NewReader(input), &output)
-
-		assert.NoError(t, err)
-		result := output.String()
+		result := render(t, &markup.RenderContext{}, input)
 		assert.Contains(t, result, `<div class="jupyter-notebook">`)
 		assert.Contains(t, result, `<div class="notebook-cell cell-type-code">`)
 		assert.Contains(t, result, `In [1]:`)
@@ -68,12 +70,7 @@ func TestRender(t *testing.T) {
 			"nbformat": 4
 		}`
 
-		var output strings.Builder
-		ctx := markup.NewRenderContext(t.Context())
-		err := r.Render(ctx, strings.NewReader(input), &output)
-
-		assert.NoError(t, err)
-		result := output.String()
+		result := render(t, markup.NewRenderContext(t.Context()), input)
 
 		// Assert normal markup still renders correctly
 		assert.Contains(t, result, `<div class="notebook-cell cell-type-markdown">`)
@@ -94,12 +91,7 @@ func TestRender(t *testing.T) {
 		}
 		input := fmt.Sprintf(`{"cells": [%s], "metadata": {}, "nbformat": 4}`, strings.Join(cellBlocks, ","))
 
-		var output strings.Builder
-		ctx := markup.NewRenderContext(t.Context())
-		err := r.Render(ctx, strings.NewReader(input), &output)
-
-		assert.NoError(t, err)
-		result := output.String()
+		result := render(t, markup.NewRenderContext(t.Context()), input)
 
 		// Verify it halts rendering gracefully and shows the truncation warning
 		assert.Contains(t, result, "Output truncated.")
@@ -130,12 +122,7 @@ func TestRender(t *testing.T) {
 			"nbformat": 4
 		}`
 
-		var output strings.Builder
-		ctx := markup.NewRenderContext(t.Context())
-		err := r.Render(ctx, strings.NewReader(input), &output)
-
-		assert.NoError(t, err)
-		result := output.String()
+		result := render(t, markup.NewRenderContext(t.Context()), input)
 		assert.Contains(t, result, `<img src="data:image/png;base64,`)
 		assert.Contains(t, result, `iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==`)
 	})
@@ -161,15 +148,9 @@ func TestRender(t *testing.T) {
 			"nbformat": 4
 		}`
 
-		var output strings.Builder
-		ctx := markup.NewRenderContext(t.Context())
-		err := r.Render(ctx, strings.NewReader(input), &output)
-
-		assert.NoError(t, err)
-		result := output.String()
+		result := render(t, markup.NewRenderContext(t.Context()), input)
 		assert.NotContains(t, result, `<style scoped>`)
-		assert.Contains(t, result, `<table><tr><td>1</td></tr></table>`)
-		assert.Contains(t, result, `<td>1</td>`)
+		assert.Contains(t, result, `<table><tbody><tr><td>1</td></tr></tbody></table>`)
 	})
 
 	t.Run("Error output", func(t *testing.T) {
@@ -193,12 +174,7 @@ func TestRender(t *testing.T) {
 			"nbformat": 4
 		}`
 
-		var output strings.Builder
-		ctx := markup.NewRenderContext(t.Context())
-		err := r.Render(ctx, strings.NewReader(input), &output)
-
-		assert.NoError(t, err)
-		result := output.String()
+		result := render(t, markup.NewRenderContext(t.Context()), input)
 		assert.Contains(t, result, `ValueError: test error`)
 		assert.Contains(t, result, `cell-output-error`)
 	})
@@ -210,12 +186,27 @@ func TestRender(t *testing.T) {
 			"nbformat": 3
 		}`
 
-		var output strings.Builder
-		ctx := markup.NewRenderContext(t.Context())
-		err := r.Render(ctx, strings.NewReader(input), &output)
+		result := render(t, markup.NewRenderContext(t.Context()), input)
+		assert.Regexp(t, `<div class="file-not-rendered-prompt">This notebook uses an older format.*</div>`, result)
+	})
 
-		assert.NoError(t, err)
-		assert.Regexp(t, `<div class="file-not-rendered-prompt">This notebook uses an older format.*</div>`, output.String())
+	t.Run("HTML output media links", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.AppURL, "https://gitea.com/")()
+		defer test.MockVariableValue(&setting.Camo)()
+		setting.Camo.Enabled = true
+		setting.Camo.Always = true
+		setting.Camo.ServerURL = "https://image.proxy/"
+
+		input := `{"nbformat": 4, "cells": [{"cell_type": "code", "outputs": [{"data": {"text/html": "<img src=\"https://external.example/a.png\">"}}]}]}`
+		assert.Contains(t, render(t, markup.NewRenderContext(t.Context()), input), `<img src="https://image.proxy/`)
+	})
+
+	t.Run("Oversize markdown cell", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.IsInTesting, true)()
+		defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 1000)()
+		ctx := markup.NewTestRenderContext("/" + strings.Repeat("d", 100))
+		input := `{"nbformat": 4, "cells": [{"cell_type": "markdown", "source": "` + strings.Repeat("[](a)", 40) + `"}]}`
+		assert.ErrorIs(t, r.Render(ctx, strings.NewReader(input), &strings.Builder{}), markup.ErrRenderedContentTooLarge)
 	})
 }
 
@@ -274,7 +265,7 @@ func TestIntegrationAndSanitization(t *testing.T) {
 						"execution_count": 1,
 						"data": {
 							"text/html": [
-								"<div><script>foo</script><table class=other><tr><td>[[name=no-post-process|link=/link]]</td></tr></table></div>"
+								"<div><script>foo</script><table class=other><tr><td>[[name=no-post-process|link=/link]]</td></tr></table><a href='/:root/javascript:alert(1)'>link</a></div>"
 							]
 						},
 						"metadata": {}
@@ -304,7 +295,7 @@ func TestIntegrationAndSanitization(t *testing.T) {
 			<div class="cell-left cell-prompt">Out [1]:</div>
 			<div class="cell-right cell-output">
 				<div class="cell-output-html">
-					<div><table><tr><td>[[name=no-post-process|link=/link]]</td></tr></table></div>
+					<div><table><tbody><tr><td>[[name=no-post-process|link=/link]]</td></tr></tbody></table><a rel="nofollow">link</a></div>
 				</div>
 			</div>
 		</div>

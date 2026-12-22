@@ -53,8 +53,8 @@ func AddIssueSubscription(ctx *context.APIContext) {
 	//     description: Successfully Subscribed
 	//   "304":
 	//     description: User can only subscribe itself if he is no admin
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	setIssueSubscription(ctx, true)
 }
@@ -97,8 +97,8 @@ func DelIssueSubscription(ctx *context.APIContext) {
 	//     description: Successfully Unsubscribed
 	//   "304":
 	//     description: User can only subscribe itself if he is no admin
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	setIssueSubscription(ctx, false)
 }
@@ -176,8 +176,8 @@ func CheckIssueSubscription(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/WatchInfo"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	issue := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
 	if issue == nil {
@@ -236,41 +236,20 @@ func GetIssueSubscribers(ctx *context.APIContext) {
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/UserList"
-	//   "404":
-	//     "$ref": "#/responses/notFound"
+	//   default:
+	//     "$ref": "#/responses/error"
 
 	issue := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
 	if issue == nil {
 		return
 	}
 
-	iwl, err := issues_model.GetIssueWatchers(ctx, issue.ID, utils.GetListOptions(ctx))
+	users, total, err := issues_model.GetIssueWatchers(ctx, issue.ID, ctx.Doer, utils.GetListOptions(ctx))
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
 
-	userIDs := make([]int64, 0, len(iwl))
-	for _, iw := range iwl {
-		userIDs = append(userIDs, iw.UserID)
-	}
-
-	users, err := user_model.GetUsersByIDs(ctx, userIDs)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	apiUsers := make([]*api.User, 0, len(users))
-	for _, v := range users {
-		apiUsers = append(apiUsers, convert.ToUser(ctx, v, ctx.Doer))
-	}
-
-	count, err := issues_model.CountIssueWatchers(ctx, issue.ID)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	ctx.SetTotalCountHeader(count)
-	ctx.JSON(http.StatusOK, apiUsers)
+	ctx.SetTotalCountHeader(total)
+	ctx.JSON(http.StatusOK, convert.ToUsers(ctx, ctx.Doer, users))
 }

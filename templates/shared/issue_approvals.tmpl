@@ -1,0 +1,24 @@
+{{$approve := call ctx.RootData.ApprovalCounts .Issue.ID "approve"}}
+{{$reject := call ctx.RootData.ApprovalCounts .Issue.ID "reject"}}
+{{$waiting := call ctx.RootData.ApprovalCounts .Issue.ID "waiting"}}
+{{if gt $approve 0}}
+	{{.Sep}}
+	<span class="approvals green flex-text-inline">
+		{{svg "octicon-check" 14}}
+		{{ctx.Locale.TrPlural "repo.pulls.approve_count" $approve $approve}}
+	</span>
+{{end}}
+{{if gt $reject 0}}
+	{{.Sep}}
+	<span class="rejects red flex-text-inline">
+		{{svg "octicon-diff" 14}}
+		{{ctx.Locale.TrPlural "repo.pulls.reject_count" $reject $reject}}
+	</span>
+{{end}}
+{{if gt $waiting 0}}
+	{{.Sep}}
+	<span class="waiting flex-text-inline">
+		{{svg "octicon-eye" 14}}
+		{{ctx.Locale.TrPlural "repo.pulls.waiting_count" $waiting $waiting}}
+	</span>
+{{end}}

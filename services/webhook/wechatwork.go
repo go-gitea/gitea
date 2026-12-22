@@ -7,7 +7,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
+	"sync"
 
 	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/git"
@@ -39,6 +41,14 @@ func newWechatworkMarkdownPayload(title string) WechatworkPayload {
 			Content: title,
 		},
 	}
+}
+
+var wechatworkBlockBreak = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?:\s*(\n)|^)(?:\s*#+\s+)*`)
+})
+
+func wechatworkSingleBlock(text string) string {
+	return wechatworkBlockBreak().ReplaceAllString(text, "$1") // WeCom shows <font> tags as text if they span blank lines or headings
 }
 
 type wechatworkConvertor struct{}
@@ -85,9 +95,8 @@ func (wc wechatworkConvertor) Push(p *api.PushPayload) (WechatworkPayload, error
 			authorName = "Author: " + commit.Author.Name
 		}
 
-		message := strings.ReplaceAll(commit.Message, "\n\n", "\r\n")
 		fmt.Fprintf(&text, " > [%s](%s) \r\n ><font color=\"info\">%s</font> \n ><font color=\"warning\">%s</font>", commit.ID[:7], commit.URL,
-			message, authorName)
+			wechatworkSingleBlock(commit.Message), authorName)
 
 		// add linebreak to each commit but the last
 		if i < len(p.Commits)-1 {
@@ -119,7 +128,7 @@ func (wc wechatworkConvertor) IssueComment(p *api.IssueCommentPayload) (Wechatwo
 func (wc wechatworkConvertor) PullRequest(p *api.PullRequestPayload) (WechatworkPayload, error) {
 	text, issueTitle, extraMarkdown, _ := getPullRequestPayloadInfo(p, noneLinkFormatter, true)
 	pr := fmt.Sprintf("> <font color=\"info\"> %s </font> \r\n > <font color=\"comment\">%s </font> \r\n > <font color=\"comment\">%s </font> \r\n",
-		text, issueTitle, extraMarkdown)
+		text, issueTitle, wechatworkSingleBlock(extraMarkdown))
 
 	return newWechatworkMarkdownPayload(pr), nil
 }
@@ -128,7 +137,7 @@ func (wc wechatworkConvertor) PullRequest(p *api.PullRequestPayload) (Wechatwork
 func (wc wechatworkConvertor) Review(p *api.PullRequestPayload, event webhook_module.HookEventType) (WechatworkPayload, error) {
 	var text, title string
 	switch p.Action {
-	case api.HookIssueReviewed:
+	case api.HookIssueReviewed, api.HookIssueReviewDismissed:
 		action, err := parseHookPullRequestEventType(event)
 		if err != nil {
 			return WechatworkPayload{}, err
@@ -150,8 +159,8 @@ func (wc wechatworkConvertor) Repository(p *api.RepositoryPayload) (WechatworkPa
 	case api.HookRepoDeleted:
 		title = fmt.Sprintf("[%s] Repository deleted", p.Repository.FullName)
 		return newWechatworkMarkdownPayload(title), nil
-	case api.HookRepoRenamed:
-		title = fmt.Sprintf("[%s] Repository renamed from %s", p.Repository.FullName, getRepoRenamedFrom(p))
+	case api.HookRepoRenamed, api.HookRepoTransferred:
+		title = fmt.Sprintf("[%s] Repository %s from %s", p.Repository.FullName, p.Action, getRepoChangedFrom(p))
 		return newWechatworkMarkdownPayload(title), nil
 	}
 
@@ -187,6 +196,11 @@ func (wc wechatworkConvertor) Status(p *api.CommitStatusPayload) (WechatworkPayl
 func (wc wechatworkConvertor) WorkflowRun(p *api.WorkflowRunPayload) (WechatworkPayload, error) {
 	text, _ := getWorkflowRunPayloadInfo(p, noneLinkFormatter, true)
 
+	return newWechatworkMarkdownPayload(text), nil
+}
+
+func (wc wechatworkConvertor) MergeGroup(payload *api.MergeGroupPayload) (WechatworkPayload, error) {
+	text, _, _ := getMergeGroupPayloadInfo(payload, noneLinkFormatter, true)
 	return newWechatworkMarkdownPayload(text), nil
 }
 

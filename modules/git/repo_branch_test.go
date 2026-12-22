@@ -4,8 +4,10 @@
 package git
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,6 +39,59 @@ func TestRepository_GetBranches(t *testing.T) {
 	assert.Empty(t, branches)
 	assert.Equal(t, 3, countAll)
 	assert.ElementsMatch(t, []string{}, branches)
+}
+
+func TestRefsBeforeUnixEpoch(t *testing.T) {
+	ctx := t.Context()
+	signature := func(when time.Time) *Signature {
+		return &Signature{Name: "Test", Email: "test@example.com", When: when}
+	}
+	// The first timestamp falls in 1969 at UTC-7. The three timestamps also expose lexicographic sorting.
+	early := signature(time.Unix(300, 0).In(time.FixedZone("", -7*60*60)))
+	facade, err := ForceFastImportWithInit(ctx, t.TempDir(), []FastImportCommand{
+		{Ref: "refs/heads/early", Committer: early},
+		{Ref: "refs/heads/mid", From: ":1", Committer: signature(time.Unix(2000, 0).UTC())},
+		{Ref: "refs/heads/main", From: ":2", Committer: signature(time.Unix(1700000000, 0).UTC())},
+		{AnnotatedTag: "v1", From: ":1", Tagger: early},
+	})
+	require.NoError(t, err)
+	repo, err := OpenRepository(ctx, facade)
+	require.NoError(t, err)
+	defer repo.Close()
+
+	branches, total, err := repo.GetBranchNames(ctx, 0, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 3, total)
+	assert.Equal(t, []string{"main", "mid", "early"}, branches)
+
+	occurrences, err := repo.ListOccurrences(ctx, "branch", "early")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"main", "mid", "early"}, occurrences)
+
+	occurrences, err = repo.ListOccurrences(ctx, "tag", "early")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"v1"}, occurrences)
+
+	tags, _, err := repo.GetTagInfos(ctx, 0, 0)
+	require.NoError(t, err)
+	assert.Len(t, tags, 1)
+
+	var refs []string
+	collectRef := func(_, ref string) error {
+		refs = append(refs, ref)
+		return nil
+	}
+	for _, refType := range []ObjectType{ObjectBranch, ObjectTag} {
+		_, err = repo.WalkReferences(ctx, refType, 0, 0, collectRef)
+		require.NoError(t, err)
+	}
+	assert.Equal(t, []string{"refs/heads/main", "refs/heads/mid", "refs/heads/early", "refs/tags/v1"}, refs)
+
+	refs = nil
+	total, err = repo.WalkReferences(ctx, ObjectBranch, 0, 1, collectRef)
+	require.NoError(t, err)
+	assert.Equal(t, 3, total)
+	assert.Equal(t, []string{"refs/heads/main"}, refs)
 }
 
 func BenchmarkRepository_GetBranches(b *testing.B) {
@@ -96,100 +151,38 @@ func BenchmarkGetRefsBySha(b *testing.B) {
 	_, _ = bareRepo5.GetRefsBySha(b.Context(), "58a4bcc53ac13e7ff76127e0fb518b5262bf09af", "")
 }
 
-func TestRepository_IsObjectExist(t *testing.T) {
-	ctx := t.Context()
-	repo, err := OpenRepositoryLocal(ctx, filepath.Join(testReposDir, "repo1_bare"))
-	require.NoError(t, err)
-	defer repo.Close()
-
-	tests := []struct {
-		name string
-		arg  string
-		want bool
+func TestRepository_Existence(t *testing.T) {
+	for _, method := range []struct {
+		name         string
+		exists       func(*Repository, context.Context, string) bool
+		branchExists bool
 	}{
-		{
-			name: "empty",
-			arg:  "",
-			want: false,
-		},
-		{
-			name: "branch",
-			arg:  "master",
-			want: false,
-		},
-		{
-			name: "commit hash",
-			arg:  "ce064814f4a0d337b333e646ece456cd39fab612",
-			want: true,
-		},
-		{
-			name: "short commit hash",
-			arg:  "ce06481",
-			want: true,
-		},
-		{
-			name: "blob hash",
-			arg:  "153f451b9ee7fa1da317ab17a127e9fd9d384310",
-			want: true,
-		},
-		{
-			name: "short blob hash",
-			arg:  "153f451",
-			want: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, repo.IsObjectExist(ctx, tt.arg))
-		})
-	}
-}
+		{"IsObjectExist", (*Repository).IsObjectExist, false},
+		{"IsReferenceExist", (*Repository).IsReferenceExist, true},
+	} {
+		t.Run(method.name, func(t *testing.T) {
+			ctx := t.Context()
+			repo, err := OpenRepositoryLocal(ctx, filepath.Join(testReposDir, "repo1_bare"))
+			require.NoError(t, err)
+			defer repo.Close()
 
-func TestRepository_IsReferenceExist(t *testing.T) {
-	ctx := t.Context()
-	repo, err := OpenRepositoryLocal(ctx, filepath.Join(testReposDir, "repo1_bare"))
-	require.NoError(t, err)
-	defer repo.Close()
-
-	tests := []struct {
-		name string
-		arg  string
-		want bool
-	}{
-		{
-			name: "empty",
-			arg:  "",
-			want: false,
-		},
-		{
-			name: "branch",
-			arg:  "master",
-			want: true,
-		},
-		{
-			name: "commit hash",
-			arg:  "ce064814f4a0d337b333e646ece456cd39fab612",
-			want: true,
-		},
-		{
-			name: "short commit hash",
-			arg:  "ce06481",
-			want: true,
-		},
-		{
-			name: "blob hash",
-			arg:  "153f451b9ee7fa1da317ab17a127e9fd9d384310",
-			want: true,
-		},
-		{
-			name: "short blob hash",
-			arg:  "153f451",
-			want: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, repo.IsReferenceExist(ctx, tt.arg))
+			for _, testCase := range []struct {
+				name string
+				arg  string
+				want bool
+			}{
+				{"empty", "", false},
+				{"branch", "master", method.branchExists},
+				{"commit hash", "ce064814f4a0d337b333e646ece456cd39fab612", true},
+				{"short commit hash", "ce06481", true},
+				{"blob hash", "153f451b9ee7fa1da317ab17a127e9fd9d384310", true},
+				{"short blob hash", "153f451", true},
+				{"revision expression", "refs/heads/master^{/.}", false},
+			} {
+				t.Run(testCase.name, func(t *testing.T) {
+					assert.Equal(t, testCase.want, method.exists(repo, ctx, testCase.arg))
+				})
+			}
 		})
 	}
 }
