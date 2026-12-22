@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"gitea.dev/modules/setting"
@@ -171,32 +172,31 @@ func testWorkerPoolQueuePersistence(t *testing.T, queueSetting setting.QueueSett
 }
 
 func TestWorkerPoolQueueActiveWorkers(t *testing.T) {
-	defer test.MockVariableValue(&workerIdleDuration, 300*time.Millisecond)()
-
-	for _, workerCount := range []int{1, 3} {
-		release := make(chan struct{})
-		var handled atomic.Int32
-		handler := func(items ...int) (unhandled []int) {
-			<-release
-			handled.Add(int32(len(items)))
-			return nil
-		}
-
-		q, _ := newWorkerPoolQueueForTest("test-workpoolqueue", setting.QueueSettings{Type: "channel", BatchLength: 1, MaxWorkers: workerCount, Length: 100}, handler, false)
-		stop := runWorkerPoolQueue(q)
-		for i := range workerCount * 5 {
-			assert.NoError(t, q.Push(i))
-		}
-
-		assert.Eventually(t, func() bool { return q.GetWorkerActiveNumber() == workerCount }, 2*time.Second, time.Millisecond)
-		assert.Equal(t, workerCount, q.GetWorkerNumber())
-		close(release)
-		assert.Eventually(t, func() bool { return int(handled.Load()) == workerCount*5 && q.GetWorkerActiveNumber() == 0 }, 2*time.Second, time.Millisecond)
-		assert.Equal(t, workerCount, q.GetWorkerNumber())
-		time.Sleep(workerIdleDuration)
-		assert.Eventually(t, func() bool { return q.GetWorkerNumber() == 1 }, 2*time.Second, 10*time.Millisecond)
-		stop()
+	handlerDuration := workerIdleDuration / 3
+	handler := func(items ...int) (unhandled []int) {
+		time.Sleep(handlerDuration)
+		return nil
 	}
+
+	synctest.Test(t, func(t *testing.T) {
+		for _, workerCount := range []int{1, 3} {
+			q, _ := newWorkerPoolQueueForTest("test-workpoolqueue", setting.QueueSettings{Type: "channel", BatchLength: 1, MaxWorkers: workerCount, Length: 100}, handler, false)
+			stop := runWorkerPoolQueue(q)
+			for i := range workerCount * 5 {
+				assert.NoError(t, q.Push(i))
+			}
+
+			synctest.Wait()
+			assert.Equal(t, workerCount, q.GetWorkerNumber())
+			assert.Equal(t, workerCount, q.GetWorkerActiveNumber())
+			synctest.Sleep(5 * handlerDuration)
+			assert.Equal(t, workerCount, q.GetWorkerNumber())
+			assert.Equal(t, 0, q.GetWorkerActiveNumber())
+			synctest.Sleep(workerIdleDuration)
+			assert.Equal(t, 1, q.GetWorkerNumber()) // there is at least one worker after the queue begins working
+			stop()
+		}
+	})
 }
 
 func TestWorkerPoolQueueShutdown(t *testing.T) {

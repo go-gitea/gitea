@@ -4,57 +4,214 @@
 package git
 
 import (
-	"cmp"
+	"bytes"
 	"context"
+	"encoding/binary"
+	"errors"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/git/gitrepo"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 )
 
-// RunAutoMaintenance mirrors receive-pack's automatic maintenance after a push.
-func RunAutoMaintenance(ctx context.Context, repo RepositoryFacade) error {
-	config, _, err := gitcmd.NewCommand("config", "--type=bool-or-int", "--get-regexp", `^(receive\.autogc|(maintenance|gc)\.auto(detach)?)$`).WithRepo(repo).RunStdString(ctx)
-	if err != nil && !gitcmd.IsErrorExitCode(err, 1) { // no matching settings
-		return err
+// thresholds and formulas follow Gitaly's housekeeping
+const (
+	staleLockAge     = time.Hour
+	staleTempFileAge = 24 * time.Hour
+	staleTempDirAge  = 72 * time.Hour
+	staleKeepAge     = 7 * 24 * time.Hour
+	fullRepackPeriod = 5 * 24 * time.Hour
+	looseObjectLimit = 1024
+
+	fullRepackTimestampFile = ".gitea-full-repack-timestamp"
+)
+
+func MaintainRepository(ctx context.Context, repo RepositoryFacade, eager bool) (changed bool, _ error) {
+	repoPath := gitrepo.RepoLocalPath(repo)
+	stats, changed, err := scanRepository(repoPath)
+	if err = errors.Join(err, ctx.Err()); err != nil {
+		return changed, err
 	}
-	if cmd := autoMaintenanceCommand(DefaultFeatures(), config); cmd != nil {
-		return cmd.WithRepo(repo).RunWithStderr(ctx)
+
+	run := func(cmd *gitcmd.Command) error {
+		changed = true
+		if err := cmd.WithRepo(repo).RunWithStderr(ctx); err != nil && !gitcmd.IsStderr(err, gitcmd.StderrGcAlreadyRunning) {
+			return err
+		}
+		return nil
 	}
-	return nil
+	if eager || stats.needsFullRepack() {
+		timestampErr := os.WriteFile(filepath.Join(repoPath, fullRepackTimestampFile), nil, 0o644) // before "git gc" runs, so a failing one waits for the next period like in Gitaly
+		return true, errors.Join(timestampErr, run(gitcmd.NewCommand("gc").AddArguments(gitcmd.ToTrustedCmdArgs(setting.Git.GCArgs)...)))
+	}
+	if stats.needsGeometricRepack() {
+		if err = run(gitcmd.NewCommand("repack", "-d", "-l", "--geometric=2", "--write-midx", "--no-write-bitmap-index")); err == nil {
+			err = run(gitcmd.NewCommand("commit-graph", "write", "--reachable", "--split"))
+		}
+	}
+	if stats.needsRefPacking() {
+		err = errors.Join(err, run(gitcmd.NewCommand("pack-refs", "--all")))
+	}
+	return changed, err
 }
 
-func autoMaintenanceCommand(features *Features, config string) *gitcmd.Command {
-	settings := make(map[string]string)
-	for line := range strings.SplitSeq(config, "\n") {
-		if key, value, ok := strings.Cut(line, " "); ok {
-			settings[key] = value
+type maintenanceStats struct {
+	collectablePacks int // neither kept nor cruft packs
+	untrackedPacks   int // packs added since the last geometric repack wrote the multi-pack-index
+	packsSize        int64
+	lastFullRepack   time.Time
+	looseObjects     int
+	looseRefs        int
+	packedRefsSize   int64
+}
+
+func scanRepository(repoPath string) (stats maintenanceStats, removed bool, _ error) {
+	var errs []error
+	failed := func(err error) bool {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+		return err != nil
+	}
+	remove := func(path string, removeFunc func(string) error) {
+		if !failed(removeFunc(path)) {
+			log.Warn("Removed %s left behind by an interrupted git process", path)
+			removed = true
 		}
 	}
-	disabled := func(v string) bool { return v == "false" || v == "0" }
-	if disabled(settings["receive.autogc"]) {
+	removeFileIfOlder := func(path string, maxAge time.Duration) {
+		if info, err := os.Lstat(path); !failed(err) && info.Mode().IsRegular() && time.Since(info.ModTime()) >= maxAge {
+			remove(path, os.Remove)
+		}
+	}
+
+	for _, name := range []string{"HEAD.lock", "config.lock", "gc.pid.lock", "packed-refs.lock", "packed-refs.new", "objects/info/commit-graph.lock", "objects/info/commit-graphs/commit-graph-chain.lock", "objects/pack/multi-pack-index.lock", "reftable/tables.list.lock"} {
+		removeFileIfOlder(filepath.Join(repoPath, name), staleLockAge)
+	}
+	if info, err := os.Lstat(filepath.Join(repoPath, "packed-refs")); !failed(err) {
+		stats.packedRefsSize = info.Size()
+	}
+	_ = filepath.WalkDir(filepath.Join(repoPath, "refs"), func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case failed(err), !entry.Type().IsRegular():
+		case strings.HasSuffix(entry.Name(), ".lock"):
+			removeFileIfOlder(path, staleLockAge)
+		default:
+			stats.looseRefs++
+		}
 		return nil
+	})
+	if info, err := os.Lstat(filepath.Join(repoPath, fullRepackTimestampFile)); !failed(err) {
+		stats.lastFullRepack = info.ModTime()
 	}
-	if !features.CheckVersionAtLeast("2.45") {
-		return gitcmd.NewCommand("gc", "--auto", "--quiet")
-	}
-	// Since Git 2.55, gc.auto also controls maintenance when maintenance.auto is unset.
-	auto := settings["maintenance.auto"]
-	if auto == "" && features.CheckVersionAtLeast("2.55") {
-		auto = settings["gc.auto"]
-		if strings.HasPrefix(auto, "-") {
-			return nil
+
+	objectsPath := filepath.Join(repoPath, "objects")
+	objectEntries, err := os.ReadDir(objectsPath)
+	failed(err)
+	for _, entry := range objectEntries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "tmp_objdir") {
+			continue
+		}
+		if info, err := entry.Info(); !failed(err) && time.Since(info.ModTime()) >= staleTempDirAge {
+			remove(filepath.Join(objectsPath, entry.Name()), os.RemoveAll)
 		}
 	}
-	if disabled(auto) {
-		return nil
-	}
-	cmd := gitcmd.NewCommand("maintenance", "run", "--auto", "--quiet")
-	if features.CheckVersionAtLeast("2.47") {
-		if disabled(cmp.Or(settings["maintenance.autodetach"], settings["gc.autodetach"])) {
-			cmd.AddArguments("--no-detach")
-		} else {
-			cmd.AddArguments("--detach")
+	looseEntries, err := os.ReadDir(filepath.Join(objectsPath, "17")) // like "git gc --auto", estimate from one of the 256 fan-out directories
+	failed(err)
+	for _, entry := range looseEntries {
+		if len(entry.Name()) == Sha1ObjectFormat.FullLength()-2 || len(entry.Name()) == Sha256ObjectFormat.FullLength()-2 {
+			stats.looseObjects += 256
 		}
 	}
-	return cmd
+
+	removeTempFiles := func(dir string) []fs.DirEntry {
+		entries, err := os.ReadDir(dir)
+		failed(err)
+		for _, entry := range entries {
+			if entry.Type().IsRegular() && (strings.HasPrefix(entry.Name(), "tmp_") || strings.HasPrefix(entry.Name(), ".tmp-")) {
+				removeFileIfOlder(filepath.Join(dir, entry.Name()), staleTempFileAge)
+			}
+		}
+		return entries
+	}
+	removeTempFiles(filepath.Join(objectsPath, "info", "commit-graphs"))
+
+	packPath := filepath.Join(objectsPath, "pack")
+	packEntries := removeTempFiles(packPath)
+	packFiles := make(map[string]bool, len(packEntries))
+	for _, entry := range packEntries {
+		name := entry.Name()
+		packFiles[name] = true
+		if !entry.Type().IsRegular() || !strings.HasPrefix(name, "pack-") || !strings.HasSuffix(name, ".keep") {
+			continue
+		}
+		path := filepath.Join(packPath, name)
+		if info, err := entry.Info(); !failed(err) && time.Since(info.ModTime()) >= staleKeepAge {
+			if isTransferKeep, err := isTransferKeepFile(path); !failed(err) && isTransferKeep {
+				remove(path, os.Remove)
+			}
+		}
+	}
+	for _, entry := range packEntries {
+		name, ok := strings.CutSuffix(entry.Name(), ".pack")
+		if !ok || strings.HasPrefix(name, ".") || !packFiles[name+".idx"] {
+			continue
+		}
+		if info, err := entry.Info(); !failed(err) {
+			stats.untrackedPacks++
+			stats.packsSize += info.Size()
+			if !packFiles[name+".keep"] && !packFiles[name+".mtimes"] {
+				stats.collectablePacks++
+			}
+		}
+	}
+	if packFiles["multi-pack-index"] {
+		trackedPacks, err := readMultiPackIndexPackCount(filepath.Join(packPath, "multi-pack-index"))
+		failed(err)
+		stats.untrackedPacks -= trackedPacks
+	}
+	return stats, removed, errors.Join(errs...)
+}
+
+// other ".keep" files protect their packs on purpose
+func isTransferKeepFile(path string) (bool, error) {
+	prefix, err := readFilePrefix(path, len("receive-pack "))
+	return bytes.HasPrefix(prefix, []byte("receive-pack ")) || bytes.HasPrefix(prefix, []byte("fetch-pack ")), err
+}
+
+func readMultiPackIndexPackCount(path string) (int, error) {
+	header, err := readFilePrefix(path, 12)
+	if err != nil || len(header) < 12 || string(header[:4]) != "MIDX" {
+		return 0, err
+	}
+	return int(binary.BigEndian.Uint32(header[8:])), nil
+}
+
+func readFilePrefix(path string, limit int) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return util.ReadWithLimit(file, limit)
+}
+
+func (stats maintenanceStats) needsFullRepack() bool {
+	return (stats.collectablePacks > 1 || stats.looseObjects > looseObjectLimit) && time.Since(stats.lastFullRepack) > fullRepackPeriod
+}
+
+func (stats maintenanceStats) needsGeometricRepack() bool {
+	return stats.looseObjects > looseObjectLimit || float64(stats.untrackedPacks) > max(2, math.Log(float64(stats.packsSize)/1024/1024)/math.Log(1.8))
+}
+
+func (stats maintenanceStats) needsRefPacking() bool {
+	return float64(stats.looseRefs) > max(16, math.Log(float64(stats.packedRefsSize)/100)/math.Log(1.15))
 }

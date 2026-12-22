@@ -7,7 +7,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
+	"sync"
 
 	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/git"
@@ -39,6 +41,14 @@ func newWechatworkMarkdownPayload(title string) WechatworkPayload {
 			Content: title,
 		},
 	}
+}
+
+var wechatworkBlockBreak = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?:\s*(\n)|^)(?:\s*#+\s+)*`)
+})
+
+func wechatworkSingleBlock(text string) string {
+	return wechatworkBlockBreak().ReplaceAllString(text, "$1") // WeCom shows <font> tags as text if they span blank lines or headings
 }
 
 type wechatworkConvertor struct{}
@@ -85,9 +95,8 @@ func (wc wechatworkConvertor) Push(p *api.PushPayload) (WechatworkPayload, error
 			authorName = "Author: " + commit.Author.Name
 		}
 
-		message := strings.ReplaceAll(commit.Message, "\n\n", "\r\n")
 		fmt.Fprintf(&text, " > [%s](%s) \r\n ><font color=\"info\">%s</font> \n ><font color=\"warning\">%s</font>", commit.ID[:7], commit.URL,
-			message, authorName)
+			wechatworkSingleBlock(commit.Message), authorName)
 
 		// add linebreak to each commit but the last
 		if i < len(p.Commits)-1 {
@@ -119,7 +128,7 @@ func (wc wechatworkConvertor) IssueComment(p *api.IssueCommentPayload) (Wechatwo
 func (wc wechatworkConvertor) PullRequest(p *api.PullRequestPayload) (WechatworkPayload, error) {
 	text, issueTitle, extraMarkdown, _ := getPullRequestPayloadInfo(p, noneLinkFormatter, true)
 	pr := fmt.Sprintf("> <font color=\"info\"> %s </font> \r\n > <font color=\"comment\">%s </font> \r\n > <font color=\"comment\">%s </font> \r\n",
-		text, issueTitle, extraMarkdown)
+		text, issueTitle, wechatworkSingleBlock(extraMarkdown))
 
 	return newWechatworkMarkdownPayload(pr), nil
 }
@@ -128,7 +137,7 @@ func (wc wechatworkConvertor) PullRequest(p *api.PullRequestPayload) (Wechatwork
 func (wc wechatworkConvertor) Review(p *api.PullRequestPayload, event webhook_module.HookEventType) (WechatworkPayload, error) {
 	var text, title string
 	switch p.Action {
-	case api.HookIssueReviewed:
+	case api.HookIssueReviewed, api.HookIssueReviewDismissed:
 		action, err := parseHookPullRequestEventType(event)
 		if err != nil {
 			return WechatworkPayload{}, err

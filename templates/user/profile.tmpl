@@ -13,8 +13,13 @@
 							<p>{{ctx.Locale.Tr "user.disabled_public_activity"}}</p>
 						</div>
 					{{end}}
-					{{template "user/heatmap" .}}
-					{{template "user/dashboard/feeds" .}}
+					<div class="profile-activity">
+						{{if .EnableHeatmap}}<div id="heatmap-year-nav" class="ui secondary menu"></div>{{end}}
+						<div class="flex-container-main">
+							{{template "user/heatmap" .}}
+							{{template "user/dashboard/feeds" .}}
+						</div>
+					</div>
 				{{else if eq .TabName "stars"}}
 					<div class="stars">
 						{{template "shared/repo/search" .}}

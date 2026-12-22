@@ -25,7 +25,7 @@ func Init() error {
 }
 
 // UpdateRefWithHooks updates refs of a repository whose new commits are already in it,
-// running the same checks, custom hooks, post-receive processing and auto maintenance as a push, without running "git push".
+// running the same checks, custom hooks and post-receive processing as a push, without running "git push".
 func UpdateRefWithHooks(ctx context.Context, opts *repo_module.UpdateRefOptions) error {
 	gitRepo, err := git.OpenRepository(ctx, opts.Repo)
 	if err != nil {
@@ -78,9 +78,6 @@ func UpdateRefWithHooks(ctx context.Context, opts *repo_module.UpdateRefOptions)
 	PostReceive(ctx, receiveOpts)
 	if err := git.RunCustomHooks(ctx, opts.Repo, "post-receive", nil, refLines.String(), opts.Env); err != nil {
 		log.Error("Failed to run post-receive hooks of %-v: %v", opts.Repo, err)
-	}
-	if err := git.RunAutoMaintenance(ctx, opts.Repo); err != nil {
-		log.Error("Failed to run auto maintenance of %-v: %v", opts.Repo, err)
 	}
 	return nil
 }
