@@ -152,6 +152,8 @@ func parseLDAPConfig(form forms.AuthenticationForm) *ldap.Source {
 		UserUID:               form.UserUID,
 		AdminFilter:           form.AdminFilter,
 		RestrictedFilter:      form.RestrictedFilter,
+		BotFilter:             form.BotFilter,
+		BotSearchBase:         form.BotSearchBase,
 		AllowDeactivateAll:    form.AllowDeactivateAll,
 		Enabled:               true,
 	}
@@ -235,7 +237,12 @@ func NewAuthSourcePost(ctx *context.Context) {
 	var config auth.Config
 	switch auth.Type(form.Type) {
 	case auth.LDAP, auth.DLDAP:
-		config = parseLDAPConfig(*form)
+		ldapConfig := parseLDAPConfig(*form)
+		if err := ldapConfig.ValidateBotSettings(); err != nil {
+			ctx.JSONErrorWithField(err.Error(), "BotFilter")
+			return
+		}
+		config = ldapConfig
 
 	case auth.SMTP:
 		config = parseSMTPConfig(*form)
@@ -344,7 +351,12 @@ func EditAuthSourcePost(ctx *context.Context) {
 	var config auth.Config
 	switch auth.Type(form.Type) {
 	case auth.LDAP, auth.DLDAP:
-		config = parseLDAPConfig(*form)
+		ldapConfig := parseLDAPConfig(*form)
+		if err := ldapConfig.ValidateBotSettings(); err != nil {
+			ctx.JSONErrorWithField(err.Error(), "BotFilter")
+			return
+		}
+		config = ldapConfig
 	case auth.SMTP:
 		config = parseSMTPConfig(*form)
 	case auth.PAM:

@@ -113,6 +113,14 @@ func commonLdapCLIFlags() []cli.Flag {
 func ldapBindDnCLIFlags() []cli.Flag {
 	return append(commonLdapCLIFlags(),
 		&cli.StringFlag{
+			Name:  "bot-filter",
+			Usage: "An LDAP filter specifying if a user should be synchronized as a bot account.",
+		},
+		&cli.StringFlag{
+			Name:  "bot-search-base",
+			Usage: "Users below this DN are synchronized as bot accounts.",
+		},
+		&cli.StringFlag{
 			Name:  "bind-dn",
 			Usage: "The DN to bind to the LDAP server with when searching for the user.",
 		},
@@ -343,7 +351,13 @@ func parseLdapConfig(c *cli.Command, config *ldap.Source) error {
 	if c.IsSet("group-team-map-removal") {
 		config.GroupTeamMapRemoval = c.Bool("group-team-map-removal")
 	}
-	return nil
+	if c.IsSet("bot-filter") {
+		config.BotFilter = c.String("bot-filter")
+	}
+	if c.IsSet("bot-search-base") {
+		config.BotSearchBase = c.String("bot-search-base")
+	}
+	return config.ValidateBotSettings()
 }
 
 // findLdapSecurityProtocolByName finds security protocol by its name ignoring case.

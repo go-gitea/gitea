@@ -33,6 +33,10 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 		// User is not in LDAP database, or password is invalid (direct bind)
 		return nil, user_model.ErrUserNotExist{Name: loginName, ExtraMsg: "not in LDAP database or invalid password"}
 	}
+	if sr.IsBot {
+		// only the synchronization creates or converts bot accounts
+		return nil, user_model.ErrUserNotExist{Name: loginName, ExtraMsg: "bot accounts cannot sign in"}
+	}
 	// Fallback.
 	// FIXME: this fallback would cause problems when the "Username" attribute is not set and a user inputs their email.
 	// In this case, the email would be used as the username, and will cause the "CreateUser" failure for the first login.

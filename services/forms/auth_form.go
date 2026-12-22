@@ -39,6 +39,8 @@ type AuthenticationForm struct {
 	GroupMemberUID        string
 	UserUID               string
 	RestrictedFilter      string
+	BotFilter             string
+	BotSearchBase         string
 	AllowDeactivateAll    bool
 	GroupTeamMap          string `binding:"ValidGroupTeamMap"`
 	GroupTeamMapRemoval   bool

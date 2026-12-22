@@ -87,6 +87,18 @@
 						<input id="restricted_filter" name="restricted_filter" value="{{$cfg.RestrictedFilter}}">
 						<p class="help">{{ctx.Locale.Tr "admin.auths.restricted_filter_helper"}}</p>
 					</div>
+					{{if .Source.IsLDAP}}
+						<div class="field">
+							<label for="bot_filter">{{ctx.Locale.Tr "admin.auths.bot_filter"}}</label>
+							<input id="bot_filter" name="bot_filter" value="{{$cfg.BotFilter}}">
+							<p class="help">{{ctx.Locale.Tr "admin.auths.bot_filter_helper"}}</p>
+						</div>
+						<div class="field">
+							<label for="bot_search_base">{{ctx.Locale.Tr "admin.auths.bot_search_base"}}</label>
+							<input id="bot_search_base" name="bot_search_base" value="{{$cfg.BotSearchBase}}" placeholder="ou=bots,dc=mydomain,dc=com">
+							<p class="help">{{ctx.Locale.Tr "admin.auths.bot_search_base_helper"}}</p>
+						</div>
+					{{end}}
 					<div class="field">
 						<label for="attribute_username">{{ctx.Locale.Tr "admin.auths.attribute_username"}}</label>
 						<input id="attribute_username" name="attribute_username" value="{{$cfg.AttributeUsername}}" placeholder="{{ctx.Locale.Tr "admin.auths.attribute_username_placeholder"}}">

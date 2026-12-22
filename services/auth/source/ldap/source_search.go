@@ -30,6 +30,7 @@ type SearchResult struct {
 	SSHPublicKey []string // SSH Public Key
 	IsAdmin      bool     // if user is administrator
 	IsRestricted bool     // if user is restricted
+	IsBot        bool     // if user is a bot account
 	LowerName    string   // LowerName
 	Avatar       []byte
 	Groups       container.Set[string]
@@ -441,11 +442,10 @@ func realSearchEntry(source *Source, name, passwd string, directBind bool) *Sear
 		sshPublicKey = sr.Entries[0].GetAttributeValues(source.AttributeSSHPublicKey)
 	}
 
-	isAdmin := checkAdmin(l, source, userDN)
-
-	var isRestricted bool
-	if !isAdmin {
-		isRestricted = checkRestricted(l, source, userDN)
+	isAdmin, isRestricted, isBot, err := source.checkRoles(l, userDN)
+	if err != nil {
+		log.Error("%v", err)
+		return nil
 	}
 
 	if isAttributeAvatarSet {
@@ -480,6 +480,7 @@ func realSearchEntry(source *Source, name, passwd string, directBind bool) *Sear
 		SSHPublicKey: sshPublicKey,
 		IsAdmin:      isAdmin,
 		IsRestricted: isRestricted,
+		IsBot:        isBot,
 		Avatar:       Avatar,
 		Groups:       usersLdapGroups,
 	}
@@ -564,12 +565,13 @@ func (source *Source) SearchEntries() ([]*SearchResult, error) {
 			Name:     v.GetAttributeValue(source.AttributeName),
 			Surname:  v.GetAttributeValue(source.AttributeSurname),
 			Mail:     v.GetAttributeValue(source.AttributeMail),
-			IsAdmin:  checkAdmin(l, source, v.DN),
 			Groups:   usersLdapGroups,
 		}
 
-		if !user.IsAdmin {
-			user.IsRestricted = checkRestricted(l, source, v.DN)
+		user.IsAdmin, user.IsRestricted, user.IsBot, err = source.checkRoles(l, v.DN)
+		if err != nil {
+			log.Error("%v", err)
+			return nil, err
 		}
 
 		if isAttributeSSHPublicKeySet {

@@ -63,6 +63,7 @@ func TestAuthLDAP(t *testing.T) {
 		t.Run("UserSyncWithoutAttributeUsername", testLDAPUserSyncWithoutAttributeUsername)
 		t.Run("UserSyncSSHKeys", testLDAPUserSyncSSHKeys)
 		t.Run("UserSyncWithGroupFilter", testLDAPUserSyncWithGroupFilter)
+		t.Run("UserSyncBots", testLDAPUserSyncBots)
 
 		t.Run("GroupTeamSyncAddMember", testLDAPGroupTeamSyncAddMember)
 		t.Run("GroupTeamSyncRemoveMember", testLDAPGroupTeamSyncRemoveMember)
@@ -147,6 +148,8 @@ func (te *ldapTestEnv) buildAuthSourcePayload(m map[string]string) map[string]st
 		"filter":                   "(&(objectClass=inetOrgPerson)(memberOf=cn=git,ou=people,dc=planetexpress,dc=com)(uid=%s))",
 		"admin_filter":             "(memberOf=cn=admin_staff,ou=people,dc=planetexpress,dc=com)",
 		"restricted_filter":        "(uid=leela)",
+		"bot_filter":               "",
+		"bot_search_base":          "",
 		"attribute_username":       "uid",
 		"attribute_name":           "givenName",
 		"attribute_surname":        "sn",
@@ -202,6 +205,49 @@ func testLDAPUserSignin(t *testing.T) {
 		u := te.otherLDAPUsers[0]
 		testLoginFailed(t, u.UserName, u.Password, translation.NewLocale("en-US").TrString("form.username_password_incorrect"))
 	})
+}
+
+func testLDAPUserSyncBots(t *testing.T) {
+	defer tests.PrintCurrentTest(t)()
+	te := prepareLdapTestServerEnv()
+
+	sync := func(botFilter string) {
+		te.setupAuthSource(t, te.buildAuthSourcePayload(map[string]string{"bot_filter": botFilter}))
+		require.NoError(t, auth.SyncExternalUsers(t.Context(), true))
+	}
+	userType := func(name string) user_model.UserType {
+		return unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: name}).Type
+	}
+
+	isAdmin := func(name string) bool {
+		return unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: name}).IsAdmin
+	}
+
+	// professor matches the admin group, too: a bot never becomes an administrator
+	sync("(|(uid=bender)(uid=professor))")
+	assert.Equal(t, user_model.UserTypeBot, userType("bender"))
+	assert.Equal(t, user_model.UserTypeBot, userType("professor"))
+	assert.False(t, isAdmin("professor"))
+	assert.Equal(t, user_model.UserTypeIndividual, userType("fry"))
+	testLoginFailed(t, "bender", "bender", translation.NewLocale("en-US").TrString("form.username_password_incorrect"))
+
+	// existing accounts follow the directory in both directions
+	sync("(uid=fry)")
+	assert.Equal(t, user_model.UserTypeIndividual, userType("bender"))
+	assert.Equal(t, user_model.UserTypeIndividual, userType("professor"))
+	assert.True(t, isAdmin("professor"))
+	assert.Equal(t, user_model.UserTypeBot, userType("fry"))
+	loginUserWithPassword(t, "bender", "bender")
+
+	// an existing administrator loses that role when becoming a bot
+	sync("(uid=professor)")
+	assert.Equal(t, user_model.UserTypeBot, userType("professor"))
+	assert.False(t, isAdmin("professor"))
+
+	// without bot settings the types stay as they are
+	sync("")
+	assert.Equal(t, user_model.UserTypeBot, userType("professor"))
+	assert.False(t, isAdmin("professor"))
 }
 
 func testLDAPAuthChange(t *testing.T) {

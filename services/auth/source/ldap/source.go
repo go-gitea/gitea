@@ -42,6 +42,8 @@ type Source struct {
 	Filter                string // Query filter to validate entry
 	AdminFilter           string // Query filter to check if user is admin
 	RestrictedFilter      string // Query filter to check if user is restricted
+	BotFilter             string // Query filter to check if user is a bot account
+	BotSearchBase         string // Users below this DN are bot accounts
 	Enabled               bool   // if this source is disabled
 	AllowDeactivateAll    bool   // Allow an empty search response to deactivate all users from this source
 	GroupsEnabled         bool   // if the group checking is enabled

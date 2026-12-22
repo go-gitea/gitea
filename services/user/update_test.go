@@ -156,7 +156,7 @@ func TestConvertUserType(t *testing.T) {
 	assert.Positive(t, tokensBefore)
 
 	defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
-	assert.NoError(t, UpdateUser(t.Context(), user, &UpdateOptions{UserType: optional.Some(user_model.UserTypeBot)}))
+	assert.NoError(t, UpdateUser(t.Context(), user, &UpdateOptions{UserType: UpdateOptionFieldFromValue(user_model.UserTypeBot)}))
 	assert.True(t, user.IsTypeBot())
 	unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.UserType, ScopeType: audit_model.ScopeUser, ScopeID: user.ID})
 
@@ -172,13 +172,24 @@ func TestConvertUserType(t *testing.T) {
 	assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}).IsAdmin)
 
 	user = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	assert.NoError(t, UpdateUser(t.Context(), user, &UpdateOptions{UserType: optional.Some(user_model.UserTypeIndividual)}))
+	assert.NoError(t, UpdateUser(t.Context(), user, &UpdateOptions{UserType: UpdateOptionFieldFromValue(user_model.UserTypeIndividual)}))
 	assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}).IsIndividual())
 
-	toBot := &UpdateOptions{UserType: optional.Some(user_model.UserTypeBot)}
+	toBot := &UpdateOptions{UserType: UpdateOptionFieldFromValue(user_model.UserTypeBot)}
 	assert.ErrorIs(t, UpdateUser(t.Context(), unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 3}), toBot), user_model.ErrUserTypeCanNotConvert)
 	assert.ErrorIs(t, UpdateUser(t.Context(), unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1}), toBot), user_model.ErrBotCanNotBeAdmin)
 	assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1}).IsIndividual())
 	assert.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 4, LoginType: auth_model.LDAP}, "login_type"))
 	assert.ErrorIs(t, UpdateUser(t.Context(), unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}), toBot), user_model.ErrBotMustBeLocal)
+
+	// an authentication source converts its own accounts, but never an administrator
+	syncToBot := &UpdateOptions{UserType: UpdateOptionFieldFromSync(user_model.UserTypeBot)}
+	assert.NoError(t, UpdateUser(t.Context(), unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}), syncToBot))
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}).IsTypeBot())
+	assert.NoError(t, UpdateUser(t.Context(), unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1}), syncToBot))
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1}).IsIndividual())
+
+	// an external bot can be turned back into a user
+	assert.NoError(t, UpdateUser(t.Context(), unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}), &UpdateOptions{UserType: UpdateOptionFieldFromValue(user_model.UserTypeIndividual)}))
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}).IsIndividual())
 }

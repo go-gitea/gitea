@@ -57,7 +57,7 @@ type UpdateOptions struct {
 	AllowCreateOrganization      optional.Option[bool]
 	IsActive                     optional.Option[bool]
 	IsAdmin                      optional.Option[UpdateOptionField[bool]]
-	UserType                     optional.Option[user_model.UserType]
+	UserType                     optional.Option[UpdateOptionField[user_model.UserType]]
 	EmailNotificationsPreference optional.Option[string]
 	SetLastLogin                 bool
 	RepoAdminChangeTeamAccess    optional.Option[bool]
@@ -177,12 +177,18 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		cols = append(cols, "repo_admin_change_team_access")
 	}
 
-	if opts.UserType.Has() && opts.UserType.Value() != u.Type {
-		if err := CheckConvertUserType(u); err != nil {
-			return err
+	if opts.UserType.Has() && opts.UserType.Value().FieldValue != u.Type {
+		// an authentication source may convert its own accounts
+		if !opts.UserType.Value().FromSync {
+			if err := CheckConvertUserType(u); err != nil {
+				return err
+			}
 		}
-		u.Type = opts.UserType.Value()
-		cols = append(cols, "type")
+		// only a sync gets here with an administrator, who cannot become a bot
+		if !u.IsAdmin || opts.UserType.Value().FieldValue != user_model.UserTypeBot {
+			u.Type = opts.UserType.Value().FieldValue
+			cols = append(cols, "type")
+		}
 	}
 
 	if opts.EmailNotificationsPreference.Has() {
@@ -309,7 +315,7 @@ func CheckConvertUserType(u *user_model.User) error {
 		return user_model.ErrBotCanNotBeAdmin
 	case !u.IsIndividual() && !u.IsTypeBot():
 		return user_model.ErrUserTypeCanNotConvert
-	case !u.IsLocal():
+	case u.IsIndividual() && !u.IsLocal(): // only a sync creates external bots, converting them back is allowed
 		return user_model.ErrBotMustBeLocal
 	}
 	return nil
