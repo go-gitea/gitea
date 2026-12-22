@@ -328,12 +328,9 @@ func writeKeyPair(keyPath string, publicKey gossh.PublicKey, privateKeyPEM *pem.
 	return os.WriteFile(keyPath+".pub", gossh.MarshalAuthorizedKey(publicKey), 0o644)
 }
 
-// withSecureDefaults fills unset algorithm lists from x/crypto's supported (non-insecure) algorithms, instead of its defaults which still include SHA-1 based ones
+// withSecureDefaults fills unset lists with x/crypto's supported algorithms, its defaults include insecure key exchanges and MACs
 func withSecureDefaults(cfg gossh.Config) gossh.Config {
 	supported := gossh.SupportedAlgorithms()
-	if len(cfg.Ciphers) == 0 {
-		cfg.Ciphers = supported.Ciphers
-	}
 	if len(cfg.KeyExchanges) == 0 {
 		cfg.KeyExchanges = supported.KeyExchanges
 	}
