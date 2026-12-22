@@ -4,24 +4,32 @@
 package integration
 
 import (
+	"encoding/pem"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 
+	asymkey_model "gitea.dev/models/asymkey"
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/generate"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/web/middleware"
 	"gitea.dev/services/auth/source/ldap"
 	"gitea.dev/tests"
 
+	"github.com/42wim/sshsig"
 	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/ssh"
 )
 
 func TestAdminViewUsers(t *testing.T) {
@@ -265,7 +273,7 @@ func TestAdminBotUser(t *testing.T) {
 			"name":             "not-a-bot",
 			"scope-repository": "write:repository",
 		}), http.StatusBadRequest)
-		assert.Contains(t, resp.Body.String(), "only be generated for bot accounts")
+		assert.Contains(t, resp.Body.String(), "only be managed for bot accounts")
 		unittest.AssertNotExistsBean(t, &auth_model.AccessToken{UID: 2, Name: "not-a-bot"})
 
 		token := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{UID: bot.ID, Name: "ci"})
@@ -284,6 +292,73 @@ func TestAdminBotUser(t *testing.T) {
 			assert.Equal(t, int64(1), events[0].ActorID)
 			assert.Equal(t, "ci", audit_model.DecodeMetadata(events[0].Metadata)["token"])
 		}
+	})
+
+	t.Run("SSHKeys", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
+		bot := unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "bot-user"})
+		viewURL := fmt.Sprintf("/-/admin/users/%d", bot.ID)
+		keysURL := viewURL + "/ssh_keys"
+		post := func(values map[string]string) *middleware.Flash {
+			resp := session.MakeRequest(t, NewRequestWithValues(t, "POST", keysURL, values), http.StatusSeeOther)
+			assert.Equal(t, viewURL, resp.Header().Get("Location")) // a reload also issues a new token to verify
+			return session.GetCookieFlashMessage()
+		}
+		newKey := func() (publicKey string, privateKey []byte) {
+			key, privateKeyPEM, err := generate.NewSSHKey(generate.SSHKeyED25519, 0)
+			require.NoError(t, err)
+			return string(ssh.MarshalAuthorizedKey(key)), pem.EncodeToMemory(privateKeyPEM)
+		}
+		viewKeys := func(pageURL string) *goquery.Selection {
+			return NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", pageURL), http.StatusOK).Body).Find("#keys-ssh")
+		}
+		deleteKey := func(id int64, expectedStatus int) {
+			session.MakeRequest(t, NewRequestWithValues(t, "POST", keysURL+"/delete", map[string]string{"id": strconv.FormatInt(id, 10)}), expectedStatus)
+		}
+
+		publicKey, privateKey := newKey()
+		addForm := map[string]string{"type": "ssh", "title": "deploy", "content": publicKey}
+		resp := session.MakeRequest(t, NewRequestWithValues(t, "POST", "/-/admin/users/2/ssh_keys", addForm), http.StatusBadRequest)
+		assert.Contains(t, resp.Body.String(), "only be managed for bot accounts")
+		assert.Contains(t, post(map[string]string{"type": "ssh", "title": "deploy"}).ErrorMsg, "cannot be empty")
+		assert.Contains(t, post(map[string]string{"type": "ssh", "title": "deploy", "content": "invalid"}).ErrorMsg, "Cannot verify your SSH key")
+		assert.Contains(t, post(addForm).SuccessMsg, "has been added")
+		assert.Contains(t, post(addForm).ErrorMsg, "already been added")
+		key := unittest.AssertExistsAndLoadBean(t, &asymkey_model.PublicKey{OwnerID: bot.ID, Name: "deploy"})
+
+		token := viewKeys(viewURL+"?verify_ssh="+url.QueryEscape(key.Fingerprint)).Find(fmt.Sprintf(`form[action="%s"] input[readonly]`, keysURL)).AttrOr("value", "")
+		signature, err := sshsig.Sign(privateKey, strings.NewReader(token), "gitea")
+		require.NoError(t, err)
+		verifyForm := map[string]string{"type": "verify_ssh", "title": "none", "content": publicKey, "fingerprint": key.Fingerprint, "signature": "invalid"}
+		assert.Contains(t, post(verifyForm).ErrorMsg, "do not match")
+		verifyForm["signature"] = string(signature)
+		assert.Contains(t, post(verifyForm).SuccessMsg, "has been verified")
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &asymkey_model.PublicKey{ID: key.ID}).Verified)
+
+		deleteKey(unittest.AssertExistsAndLoadBean(t, &asymkey_model.PublicKey{OwnerID: 2}).ID, http.StatusBadRequest)
+		deleteKey(key.ID, http.StatusOK)
+		for _, action := range []audit_model.Action{audit_model.UserKeySSHAdd, audit_model.UserKeySSHRemove} {
+			events, _, err := audit_model.FindEvents(t.Context(), &audit_model.EventSearchOptions{Action: action, ScopeType: audit_model.ScopeUser, ScopeID: bot.ID})
+			require.NoError(t, err)
+			require.Len(t, events, 1, "audit events for %s", action)
+			assert.Equal(t, int64(1), events[0].ActorID)
+		}
+
+		// keys synced before the account became a bot stay, but their source doesn't manage them anymore
+		source := &auth_model.Source{Type: auth_model.LDAP, Name: "ldap-keys", Cfg: &ldap.Source{AttributeSSHPublicKey: "sshPublicKey"}}
+		require.NoError(t, auth_model.CreateSource(t.Context(), source))
+		for _, owner := range []struct {
+			id       int64
+			page     string
+			disabled int
+		}{{bot.ID, viewURL, 0}, {1, "/user/settings/keys", 1}} {
+			publicKey, _ := newKey()
+			_, err := asymkey_model.AddPublicKey(t.Context(), owner.id, "synced", publicKey, source.ID, false)
+			require.NoError(t, err)
+			assert.Equal(t, owner.disabled, viewKeys(owner.page).Find("button.disabled").Length(), owner.page)
+		}
+		deleteKey(unittest.AssertExistsAndLoadBean(t, &asymkey_model.PublicKey{OwnerID: bot.ID, Name: "synced"}).ID, http.StatusOK)
+		assert.Equal(t, 0, unittest.GetCount(t, &asymkey_model.PublicKey{OwnerID: bot.ID}))
 	})
 
 	t.Run("TokenIgnoresMustChangePassword", func(t *testing.T) {
