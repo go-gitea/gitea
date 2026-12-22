@@ -280,6 +280,8 @@ func NotificationSubscriptions(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	pager := context.NewPagerBuilder(ctx).TotalCount(count).PerPageLimit(setting.UI.IssuePagingNum).CurPage(page).Build()
+	opts.Paginator.Page = pager.Paginator.Current() // use the last page if the requested page is more than total pages
 	issues, err := issues_model.Issues(ctx, opts)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -306,12 +308,6 @@ func NotificationSubscriptions(ctx *context.Context) {
 	ctx.Data["Status"] = 1
 	ctx.Data["Title"] = ctx.Tr("notification.subscriptions")
 
-	// redirect to last page if request page is more than total pages
-	pager := context.NewPagerBuilder(ctx).TotalCount(count).PerPageLimit(setting.UI.IssuePagingNum).CurPage(page).Build()
-	if pager.Paginator.Current() < page {
-		ctx.Redirect(fmt.Sprintf("/notifications/subscriptions?page=%d", pager.Paginator.Current()))
-		return
-	}
 	ctx.Data["Page"] = pager
 
 	ctx.HTML(http.StatusOK, tplNotificationSubscriptions)

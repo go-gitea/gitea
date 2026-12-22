@@ -64,4 +64,11 @@ func TestNotificationSubscriptionsRepoAccess(t *testing.T) {
 	page, _ := ctx.Data["Page"].(*context.Pagination)
 	require.NotNil(t, page)
 	assert.Len(t, issues, page.Paginator.Total())
+
+	// a page past the end shows the last page
+	ctx, _ = contexttest.MockContext(t, "notifications/subscriptions?page=99")
+	contexttest.LoadUser(t, ctx, 4)
+	NotificationSubscriptions(ctx)
+	require.Equal(t, http.StatusOK, ctx.Resp.WrittenStatus())
+	assert.Equal(t, issues, ctx.Data["Issues"])
 }
