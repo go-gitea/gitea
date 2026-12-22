@@ -57,7 +57,7 @@
 {{if and .PageIsExploreRepositories .OnlyShowRelevant}}
 	<div class="ui message">
 		<span data-tooltip-content="{{ctx.Locale.Tr "explore.relevant_repositories_tooltip"}}">
-			{{ctx.Locale.Tr "explore.relevant_repositories" (printf "?only_show_relevant=0&sort=%s&q=%s&language=%s" $.SortType (QueryEscape $.Keyword) (QueryEscape $.Language))}}
+			{{ctx.Locale.Tr "explore.relevant_repositories" (dict "link" (LinkTo (printf "?only_show_relevant=0&sort=%s&q=%s&language=%s" $.SortType (QueryEscape $.Keyword) (QueryEscape $.Language))))}}
 		</span>
 	</div>
 {{end}}

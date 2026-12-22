@@ -7,7 +7,7 @@
 				<div class="markup"><pre class="code-block"><code>pip install --index-url {{ctx.AppFullLink}}/api/packages/{{.PackageDescriptor.Owner.Name}}/pypi/simple/ --extra-index-url https://pypi.org/simple {{.PackageDescriptor.Package.Name}}</code></pre></div>
 			</div>
 			<div class="field">
-				<label>{{ctx.Locale.Tr "packages.registry.documentation" "PyPI" "https://docs.gitea.com/usage/packages/pypi/"}}</label>
+				<label>{{ctx.Locale.Tr "packages.registry.documentation" (dict "registry" "PyPI" "docs" (ExternalLinkTo "https://docs.gitea.com/usage/packages/pypi/"))}}</label>
 			</div>
 		</div>
 	</div>

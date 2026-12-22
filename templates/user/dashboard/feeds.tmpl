@@ -5,91 +5,83 @@
 				{{ctx.AvatarUtils.AvatarByAction .}}
 			</div>
 			<div class="item-main tw-gap-2">
+				{{$repoURL := .GetRepoLink ctx}}
 				<div>
 					{{if gt .ActUser.ID 0}}
 						<a href="{{AppSubUrl}}/{{(.GetActUserName ctx) | PathEscape}}" title="{{.GetActDisplayNameTitle ctx}}">{{.GetActDisplayName ctx}}</a>
 					{{else}}
 						{{.ShortActUserName ctx}}
 					{{end}}
+					{{$repoPath := .ShortRepoPath ctx}}
+					{{$repoLink := HTMLFormat `<a href="%s">%s</a>` $repoURL $repoPath}}
+					{{$index := index .GetIssueInfos 0}}
+					{{$issueLink := HTMLFormat `<a href="%[1]s/issues/%[2]s">%[3]s#%[2]s</a>` $repoURL $index $repoPath}}
+					{{$pullLink := HTMLFormat `<a href="%[1]s/pulls/%[2]s">%[3]s#%[2]s</a>` $repoURL $index $repoPath}}
 					{{if .GetOpType.InActions "create_repo"}}
-						{{ctx.Locale.Tr "action.create_repo" (.GetRepoLink ctx) (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.create_repo" (dict "repo" $repoLink)}}
 					{{else if .GetOpType.InActions "rename_repo"}}
-						{{ctx.Locale.Tr "action.rename_repo" .GetContent (.GetRepoLink ctx) (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.rename_repo" (dict "oldRepo" (HTMLFormat `<code>%s</code>` .GetContent) "newRepo" $repoLink)}}
 					{{else if .GetOpType.InActions "commit_repo"}}
+						{{$branchLink := HTMLFormat `<a href="%s">%s</a>` (.GetRefLink ctx) .GetBranch}}
 						{{if .Content}}
-							{{ctx.Locale.Tr "action.commit_repo" (.GetRepoLink ctx) (.GetRefLink ctx) .GetBranch (.ShortRepoPath ctx)}}
+							{{ctx.Locale.Tr "action.commit_repo" (dict "branch" $branchLink "repo" $repoLink)}}
 						{{else}}
-							{{ctx.Locale.Tr "action.create_branch" (.GetRepoLink ctx) (.GetRefLink ctx) .GetBranch (.ShortRepoPath ctx)}}
+							{{ctx.Locale.Tr "action.create_branch" (dict "branch" $branchLink "repo" $repoLink)}}
 						{{end}}
 					{{else if .GetOpType.InActions "create_issue"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{ctx.Locale.Tr "action.create_issue" (printf "%s/issues/%s" (.GetRepoLink ctx) $index) $index (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.create_issue" (dict "issue" $issueLink)}}
 					{{else if .GetOpType.InActions "create_pull_request"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{ctx.Locale.Tr "action.create_pull_request" (printf "%s/pulls/%s" (.GetRepoLink ctx) $index) $index (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.create_pull_request" (dict "pull" $pullLink)}}
 					{{else if .GetOpType.InActions "transfer_repo"}}
-						{{ctx.Locale.Tr "action.transfer_repo" .GetContent (.GetRepoLink ctx) (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.transfer_repo" (dict "oldRepo" (HTMLFormat `<code>%s</code>` .GetContent) "newRepo" $repoLink)}}
 					{{else if .GetOpType.InActions "push_tag"}}
-						{{ctx.Locale.Tr "action.push_tag" (.GetRepoLink ctx) (.GetRefLink ctx) .GetTag (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.push_tag" (dict "tag" (HTMLFormat `<a href="%s">%s</a>` (.GetRefLink ctx) .GetTag) "repo" $repoLink)}}
 					{{else if .GetOpType.InActions "comment_issue"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{ctx.Locale.Tr "action.comment_issue" (printf "%s/issues/%s" (.GetRepoLink ctx) $index) $index (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.comment_issue" (dict "issue" $issueLink)}}
 					{{else if .GetOpType.InActions "merge_pull_request"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{ctx.Locale.Tr "action.merge_pull_request" (printf "%s/pulls/%s" (.GetRepoLink ctx) $index) $index (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.merge_pull_request" (dict "pull" $pullLink)}}
 					{{else if .GetOpType.InActions "close_issue"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{ctx.Locale.Tr "action.close_issue" (printf "%s/issues/%s" (.GetRepoLink ctx) $index) $index (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.close_issue" (dict "issue" $issueLink)}}
 					{{else if .GetOpType.InActions "reopen_issue"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{ctx.Locale.Tr "action.reopen_issue" (printf "%s/issues/%s" (.GetRepoLink ctx) $index) $index (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.reopen_issue" (dict "issue" $issueLink)}}
 					{{else if .GetOpType.InActions "close_pull_request"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{ctx.Locale.Tr "action.close_pull_request" (printf "%s/pulls/%s" (.GetRepoLink ctx) $index) $index (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.close_pull_request" (dict "pull" $pullLink)}}
 					{{else if .GetOpType.InActions "reopen_pull_request"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{ctx.Locale.Tr "action.reopen_pull_request" (printf "%s/pulls/%s" (.GetRepoLink ctx) $index) $index (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.reopen_pull_request" (dict "pull" $pullLink)}}
 					{{else if .GetOpType.InActions "delete_tag"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{ctx.Locale.Tr "action.delete_tag" (.GetRepoLink ctx) .GetTag (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.delete_tag" (dict "tag" .GetTag "repo" $repoLink)}}
 					{{else if .GetOpType.InActions "delete_branch"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{ctx.Locale.Tr "action.delete_branch" (.GetRepoLink ctx) .GetBranch (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.delete_branch" (dict "branch" .GetBranch "repo" $repoLink)}}
 					{{else if .GetOpType.InActions "mirror_sync_push"}}
-						{{ctx.Locale.Tr "action.mirror_sync_push" (.GetRepoLink ctx) (.GetRefLink ctx) .RefName (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.mirror_sync_push" (dict "branch" (HTMLFormat `<a href="%s">%s</a>` (.GetRefLink ctx) .RefName) "repo" $repoLink)}}
 					{{else if .GetOpType.InActions "mirror_sync_create"}}
-						{{ctx.Locale.Tr "action.mirror_sync_create" (.GetRepoLink ctx) (.GetRefLink ctx) .RefName (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.mirror_sync_create" (dict "ref" (HTMLFormat `<a href="%s">%s</a>` (.GetRefLink ctx) .RefName) "repo" $repoLink)}}
 					{{else if .GetOpType.InActions "mirror_sync_delete"}}
-						{{ctx.Locale.Tr "action.mirror_sync_delete" (.GetRepoLink ctx) .RefName (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.mirror_sync_delete" (dict "ref" (HTMLFormat `<code>%s</code>` .RefName) "repo" $repoLink)}}
 					{{else if .GetOpType.InActions "approve_pull_request"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{ctx.Locale.Tr "action.approve_pull_request" (printf "%s/pulls/%s" (.GetRepoLink ctx) $index) $index (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.approve_pull_request" (dict "pull" $pullLink)}}
 					{{else if .GetOpType.InActions "reject_pull_request"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{ctx.Locale.Tr "action.reject_pull_request" (printf "%s/pulls/%s" (.GetRepoLink ctx) $index) $index (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.reject_pull_request" (dict "pull" $pullLink)}}
 					{{else if .GetOpType.InActions "comment_pull"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{ctx.Locale.Tr "action.comment_pull" (printf "%s/pulls/%s" (.GetRepoLink ctx) $index) $index (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.comment_pull" (dict "pull" $pullLink)}}
 					{{else if .GetOpType.InActions "publish_release"}}
-						{{$linkText := .Content | ctx.RenderUtils.RenderEmoji}}
-						{{ctx.Locale.Tr "action.publish_release" (.GetRepoLink ctx) (printf "%s/releases/tag/%s" (.GetRepoLink ctx) .GetTag) (.ShortRepoPath ctx) $linkText}}
+						{{ctx.Locale.Tr "action.publish_release" (dict
+							"release" (HTMLFormat `<a href="%s">%s</a>` (printf "%s/releases/tag/%s" $repoURL .GetTag) (.Content | ctx.RenderUtils.RenderEmoji))
+							"repo" $repoLink
+						)}}
 					{{else if .GetOpType.InActions "pull_review_dismissed"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{$reviewer := index .GetIssueInfos 1}}
-						{{ctx.Locale.Tr "action.review_dismissed" (printf "%s/pulls/%s" (.GetRepoLink ctx) $index) $index (.ShortRepoPath ctx) $reviewer}}
+						{{ctx.Locale.Tr "action.review_dismissed" (dict "reviewer" (HTMLFormat `<b>%s</b>` (index .GetIssueInfos 1)) "pull" $pullLink)}}
 					{{else if .GetOpType.InActions "auto_merge_pull_request"}}
-						{{$index := index .GetIssueInfos 0}}
-						{{ctx.Locale.Tr "action.auto_merge_pull_request" (printf "%s/pulls/%s" (.GetRepoLink ctx) $index) $index (.ShortRepoPath ctx)}}
+						{{ctx.Locale.Tr "action.auto_merge_pull_request" (dict "pull" $pullLink)}}
 					{{end}}
 					{{DateUtils.TimeSince .GetCreate}}
 				</div>
 				{{if .GetOpType.InActions "commit_repo" "mirror_sync_push"}}
 					{{$push := ActionContent2Commits .}}
-					{{$repoLink := (.GetRepoLink ctx)}}
 					{{$repo := .Repo}}
 					<div class="tw-flex tw-flex-col tw-gap-1">
 						{{range $pushCommit := $push.Commits}}
-							{{$commitLink := printf "%s/commit/%s" $repoLink $pushCommit.Sha1}}
+							{{$commitLink := printf "%s/commit/%s" $repoURL $pushCommit.Sha1}}
 							<div class="flex-text-block">
 								{{ctx.RenderUtils.AvatarStackPushCommit $pushCommit}}
 								<span class="tw-flex-1 gt-ellipsis">

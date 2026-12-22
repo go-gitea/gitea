@@ -8,7 +8,7 @@
 			<div class="ui attached segment">
 				{{template "base/alert" .}}
 
-				<p>{{ctx.Locale.Tr "install.docker_helper" "https://docs.gitea.com/installation/install-with-docker"}}</p>
+				<p>{{ctx.Locale.Tr "install.docker_helper" (dict "docs" (ExternalLinkTo "https://docs.gitea.com/installation/install-with-docker"))}}</p>
 
 				<form class="ui form" action="{{AppSubUrl}}/" method="post">
 					<!-- Database Settings -->
@@ -271,7 +271,7 @@
 							{{ctx.Locale.Tr "install.config_write_file_prompt" $filePath}}
 						</div>
 						<div class="right-content tw-mt-2">
-							{{ctx.Locale.Tr "install.config_edit_helper" "https://github.com/go-gitea/gitea/blob/main/custom/conf/app.example.ini"}}
+							{{ctx.Locale.Tr "install.config_edit_helper" (dict "example" (HTMLFormat `<a target="_blank" rel="noopener noreferrer" href="%s">app.example.ini</a>` "https://github.com/go-gitea/gitea/blob/main/custom/conf/app.example.ini"))}}
 						</div>
 						<div class="tw-mt-4 tw-mb-2 tw-text-center">
 							<button type="submit" class="ui primary button">{{ctx.Locale.Tr "install.install_btn_confirm"}}</button>

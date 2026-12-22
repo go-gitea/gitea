@@ -27,5 +27,5 @@ func TestRenderTimelineEventComment(t *testing.T) {
 	assert.Equal(t, "repo.pulls.marked_as_work_in_progress_at:(created-at)", string(ut.RenderTimelineEventComment(c, createdStr)))
 
 	c = &issues_model.Comment{Type: issues_model.CommentTypeChangeTitle, OldTitle: "title", NewTitle: "WIP: new title"}
-	assert.Equal(t, "repo.issues.change_title_at:title,WIP: new title,(created-at)", string(ut.RenderTimelineEventComment(c, createdStr)))
+	assert.Equal(t, "repo.issues.change_title_at:<b>WIP: new title</b>,<b><strike>title</strike></b>,(created-at)", string(ut.RenderTimelineEventComment(c, createdStr)))
 }

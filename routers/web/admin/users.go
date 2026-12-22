@@ -20,6 +20,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/auth/password"
 	"gitea.dev/modules/container"
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
@@ -188,7 +189,7 @@ func NewUserPost(ctx *context.Context) {
 			return
 		}
 		if err := password.IsPwned(ctx, form.Password); err != nil {
-			errMsg := ctx.Tr("auth.password_pwned", "https://haveibeenpwned.com/Passwords")
+			errMsg := password.BuildPwnedError(ctx.Locale)
 			if password.IsErrIsPwnedRequest(err) {
 				log.Error(err.Error())
 				errMsg = ctx.Tr("auth.password_pwned_err")
@@ -224,7 +225,7 @@ func NewUserPost(ctx *context.Context) {
 	}
 
 	if !user_model.IsEmailDomainAllowed(u.Email) {
-		ctx.Flash.Warning(ctx.Tr("form.email_domain_is_not_allowed", u.Email))
+		ctx.Flash.Warning(ctx.Tr("form.email_domain_is_not_allowed", map[string]any{"email": htmlutil.HTMLFormat("<b>%s</b>", u.Email)}))
 	}
 
 	audit.Record(ctx, audit_model.UserCreate, u)
@@ -462,7 +463,7 @@ func EditUserPost(ctx *context.Context) {
 		case errors.Is(err, password.ErrComplexity):
 			ctx.JSONErrorWithField(password.BuildComplexityError(ctx.Locale), "Password")
 		case errors.Is(err, password.ErrIsPwned):
-			ctx.JSONErrorWithField(ctx.Tr("auth.password_pwned", "https://haveibeenpwned.com/Passwords"), "Password")
+			ctx.JSONErrorWithField(password.BuildPwnedError(ctx.Locale), "Password")
 		case password.IsErrIsPwnedRequest(err):
 			ctx.JSONErrorWithField(ctx.Tr("auth.password_pwned_err"), "Password")
 		case errors.Is(err, util.ErrInvalidArgument):
@@ -487,7 +488,7 @@ func EditUserPost(ctx *context.Context) {
 			return
 		}
 		if !user_model.IsEmailDomainAllowed(form.Email) {
-			ctx.Flash.Warning(ctx.Tr("form.email_domain_is_not_allowed", form.Email))
+			ctx.Flash.Warning(ctx.Tr("form.email_domain_is_not_allowed", map[string]any{"email": htmlutil.HTMLFormat("<b>%s</b>", form.Email)}))
 		}
 	}
 

@@ -69,7 +69,9 @@
 								| <span class="flex-text-inline" data-tooltip-content="{{ctx.Locale.Tr (Iif $release.IsTag "repo.release.tag_name_immutable" "repo.release.immutable_locked")}}">{{svg "octicon-lock"}}{{ctx.Locale.Tr "repo.release.immutable"}}</span>
 							{{end}}
 							{{if and (gt $release.NumCommits 0) (not $release.IsDraft) ($.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
-								| <span class="ahead"><a href="{{$.RepoLink}}/compare/{{$release.TagName | PathEscapeSegments}}...{{$release.TargetBehind | PathEscapeSegments}}">{{ctx.Locale.Tr "repo.release.ahead.commits" $release.NumCommitsBehind}}</a> {{ctx.Locale.Tr "repo.release.ahead.target" $release.TargetBehind}}</span>
+								| <span class="ahead"><a href="{{$.RepoLink}}/compare/{{$release.TagName | PathEscapeSegments}}...{{$release.TargetBehind | PathEscapeSegments}}">{{ctx.Locale.Tr "repo.release.ahead.commits" (dict
+									"count" (HTMLFormat `<strong>%d</strong>` $release.NumCommitsBehind)
+								)}}</a> {{ctx.Locale.Tr "repo.release.ahead.target" $release.TargetBehind}}</span>
 							{{end}}
 						</p>
 						<div class="render-content markup">

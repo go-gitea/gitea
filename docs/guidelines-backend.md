@@ -135,6 +135,24 @@ but the challenge is huge, the requisites are:
 - A working and maintainable proof-of-concept for the most complex templates (like "PR View" and "PR Diff").
 - A firm commitment of sufficient engineering resources.
 
+## Translations
+
+Edit only `options/locale/locale_en-US.json`, the other languages are synced from Crowdin.
+
+Messages contain no HTML, `make lint-json` rejects it. The caller provides the markup through named placeholders:
+
+| Message | Template |
+| --- | --- |
+| `Migrated from {source}` | `{{ctx.Locale.Tr "key" (dict "source" $link)}}` |
+| `{linkStart}Sign in{linkEnd} to comment.` | `{{ctx.Locale.Tr "key" (dict "link" (LinkTo $url))}}` |
+
+- In Go, pass a `map[string]any` and use `htmlutil.LinkTo`. For links that open in a new tab, use `ExternalLinkTo`, for other markup `HTMLWrap`.
+- Values are escaped unless they are `template.HTML`, for example from `HTMLFormat`.
+- Name placeholders by their meaning, like `{user}` or `{oldBranch}`.
+- Keep a sentence in one message instead of joining translated parts.
+- A translation with missing or misplaced placeholders falls back to English.
+- Older messages use `%s` with positional arguments. Convert them when their text changes.
+
 ## API v1
 
 The API is documented with [Swagger](https://gitea.com/api/swagger) and is modelled

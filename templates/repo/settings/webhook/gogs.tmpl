@@ -1,5 +1,8 @@
 {{if eq .HookType "gogs"}}
-	<p>{{ctx.Locale.Tr "repo.settings.add_web_hook_desc" "https://docs.gitea.com/usage/webhooks" (ctx.Locale.Tr "repo.settings.web_hook_name_gogs")}}</p>
+	<p>{{ctx.Locale.Tr "repo.settings.add_web_hook_desc" (dict
+		"link" (ExternalLinkTo "https://docs.gitea.com/usage/webhooks")
+		"service" (ctx.Locale.Tr "repo.settings.web_hook_name_gogs")
+	)}}</p>
 	<form class="ui form" action="{{.BaseLink}}/gogs/{{or .Webhook.ID "new"}}" method="post">
 		{{template "base/disable_form_autofill"}}
 		<div class="required field {{if .Err_PayloadURL}}error{{end}}">

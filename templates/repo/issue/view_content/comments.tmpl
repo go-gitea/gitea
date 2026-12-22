@@ -2,6 +2,7 @@
 {{range $comment := .Issue.Comments}}
 	{{if call $.ShouldShowCommentType .Type}}
 		{{$createdStr:= DateUtils.TimeSince .CreatedUnix}}
+		{{$eventTimeLink := HTMLFormat `<a id="%[1]s" href="#%[1]s">%[2]s</a>` .EventTag $createdStr}}
 
 		<!-- 0 = COMMENT, 1 = REOPEN, 2 = CLOSE, 3 = ISSUE_REF, 4 = COMMIT_REF,
 		5 = COMMENT_REF, 6 = PULL_REF, 7 = COMMENT_LABEL, 8 = MILESTONE_CHANGE,
@@ -15,6 +16,7 @@
 		35 = CANCEL_SCHEDULED_AUTO_MERGE_PR, 36 = PIN_ISSUE, 37 = UNPIN_ISSUE,
 		38 = COMMENT_TYPE_CHANGE_TIME_ESTIMATE, 39 = PR_ADDED_TO_MERGE_QUEUE, 40 = PR_REMOVED_FROM_MERGE_QUEUE -->
 		{{if eq .Type 0}}
+			{{$timeLink := HTMLFormat `<a href="#%s">%s</a>` .HashTag $createdStr}}
 			<div class="timeline-item comment" id="{{.HashTag}}">
 			{{if .OriginalAuthor}}
 				<span class="timeline-avatar">
@@ -34,10 +36,10 @@
 									{{.OriginalAuthor}}
 								</span>
 								<span class="comment-text-line">
-									{{ctx.Locale.Tr "repo.issues.commented_at" .HashTag $createdStr}} {{if $.Repository.SanitizedOriginalURL}}
+									{{ctx.Locale.Tr "repo.issues.commented_at" (dict "time" $timeLink)}} {{if $.Repository.SanitizedOriginalURL}}
 								</span>
 								<span class="text migrate">
-									({{ctx.Locale.Tr "repo.migrated_from" $.Repository.SanitizedOriginalURL $.Repository.GetOriginalURLHostname}}){{end}}
+									({{ctx.Locale.Tr "repo.migrated_from" (dict "source" (HTMLFormat `<a href="%s">%s</a>` $.Repository.SanitizedOriginalURL $.Repository.GetOriginalURLHostname))}}){{end}}
 								</span>
 							{{else}}
 								{{if gt .Poster.ID 0}}
@@ -47,7 +49,7 @@
 								{{end}}
 								<span class="comment-text-line">
 									{{template "shared/user/authorlink" .Poster}}
-									{{ctx.Locale.Tr "repo.issues.commented_at" .HashTag $createdStr}}
+									{{ctx.Locale.Tr "repo.issues.commented_at" (dict "time" $timeLink)}}
 								</span>
 							{{end}}
 						</div>
@@ -84,9 +86,9 @@
 				<span class="comment-text-line">
 					{{template "repo/issue/view_content/comments_authorlink" dict "comment" .}}
 					{{if .Issue.IsPull}}
-						{{ctx.Locale.Tr "repo.pulls.reopened_at" .EventTag $createdStr}}
+						{{ctx.Locale.Tr "repo.pulls.reopened_at" (dict "time" $eventTimeLink)}}
 					{{else}}
-						{{ctx.Locale.Tr "repo.issues.reopened_at" .EventTag $createdStr}}
+						{{ctx.Locale.Tr "repo.issues.reopened_at" (dict "time" $eventTimeLink)}}
 					{{end}}
 				</span>
 			</div>
@@ -97,9 +99,9 @@
 				<span class="comment-text-line">
 					{{template "repo/issue/view_content/comments_authorlink" dict "comment" .}}
 					{{if .Issue.IsPull}}
-						{{ctx.Locale.Tr "repo.pulls.closed_at" .EventTag $createdStr}}
+						{{ctx.Locale.Tr "repo.pulls.closed_at" (dict "time" $eventTimeLink)}}
 					{{else}}
-						{{ctx.Locale.Tr "repo.issues.closed_at" .EventTag $createdStr}}
+						{{ctx.Locale.Tr "repo.issues.closed_at" (dict "time" $eventTimeLink)}}
 					{{end}}
 				</span>
 			</div>
@@ -137,7 +139,7 @@
 				<span class="comment-text-line">
 					{{if eq .RefAction 3}}<del>{{end}}
 					{{template "shared/user/authorlink" .Poster}}
-					{{ctx.Locale.Tr $refTr .EventTag $createdStr (.RefCommentLink ctx) $refFrom}}
+					{{ctx.Locale.Tr $refTr (dict "link" (LinkTo (.RefCommentLink ctx)) "from" $refFrom "time" $eventTimeLink)}}
 					{{if eq .RefAction 3}}</del>{{end}}
 				</span>
 
@@ -151,7 +153,7 @@
 				{{template "shared/user/avatarlink" dict "user" .Poster}}
 				<span class="comment-text-line">
 					{{template "shared/user/authorlink" .Poster}}
-					{{ctx.Locale.Tr "repo.issues.commit_ref_at" .EventTag $createdStr}}
+					{{ctx.Locale.Tr "repo.issues.commit_ref_at" (dict "time" $eventTimeLink)}}
 				</span>
 				<div class="detail flex-text-block">
 					{{svg "octicon-git-commit"}}
@@ -182,7 +184,16 @@
 				{{template "repo/issue/view_content/comments_avatarlink" dict "comment" .}}
 				<span class="comment-text-line">
 					{{template "repo/issue/view_content/comments_authorlink" dict "comment" .}}
-					{{if gt .OldMilestoneID 0}}{{if gt .MilestoneID 0}}{{ctx.Locale.Tr "repo.issues.change_milestone_at" .OldMilestone.Name .Milestone.Name $createdStr}}{{else}}{{ctx.Locale.Tr "repo.issues.remove_milestone_at" .OldMilestone.Name $createdStr}}{{end}}{{else if gt .MilestoneID 0}}{{ctx.Locale.Tr "repo.issues.add_milestone_at" .Milestone.Name $createdStr}}{{end}}
+					{{if gt .OldMilestoneID 0}}
+						{{$oldMilestone := HTMLFormat `<b>%s</b>` .OldMilestone.Name}}
+						{{if gt .MilestoneID 0}}
+							{{ctx.Locale.Tr "repo.issues.change_milestone_at" (dict "oldMilestone" $oldMilestone "newMilestone" (HTMLFormat `<b>%s</b>` .Milestone.Name) "time" $createdStr)}}
+						{{else}}
+							{{ctx.Locale.Tr "repo.issues.remove_milestone_at" (dict "milestone" $oldMilestone "time" $createdStr)}}
+						{{end}}
+					{{else if gt .MilestoneID 0}}
+						{{ctx.Locale.Tr "repo.issues.add_milestone_at" (dict "milestone" (HTMLFormat `<b>%s</b>` .Milestone.Name) "time" $createdStr)}}
+					{{end}}
 				</span>
 			</div>
 		{{else if and (eq .Type 9) (gt .AssigneeID 0)}}
@@ -195,7 +206,7 @@
 						{{if eq .Poster.ID .Assignee.ID}}
 							{{ctx.Locale.Tr "repo.issues.remove_self_assignment" $createdStr}}
 						{{else}}
-							{{ctx.Locale.Tr "repo.issues.remove_assignee_at" .Poster.GetDisplayName $createdStr}}
+							{{ctx.Locale.Tr "repo.issues.remove_assignee_at" (dict "user" (HTMLFormat `<b>%s</b>` .Poster.GetDisplayName) "time" $createdStr)}}
 						{{end}}
 					</span>
 				{{else}}
@@ -205,7 +216,7 @@
 						{{if eq .Poster.ID .AssigneeID}}
 							{{ctx.Locale.Tr "repo.issues.self_assign_at" $createdStr}}
 						{{else}}
-							{{ctx.Locale.Tr "repo.issues.add_assignee_at" .Poster.GetDisplayName $createdStr}}
+							{{ctx.Locale.Tr "repo.issues.add_assignee_at" (dict "user" (HTMLFormat `<b>%s</b>` .Poster.GetDisplayName) "time" $createdStr)}}
 						{{end}}
 					</span>
 				{{end}}
@@ -225,8 +236,7 @@
 				{{template "repo/issue/view_content/comments_avatarlink" dict "comment" .}}
 				<span class="comment-text-line">
 					{{template "repo/issue/view_content/comments_authorlink" dict "comment" .}}
-					{{$oldRef := HTMLFormat `<span class="tw-line-through">%s</span>` .OldRef}}
-					{{ctx.Locale.Tr "repo.issues.delete_branch_at" $oldRef $createdStr}}
+					{{ctx.Locale.Tr "repo.issues.delete_branch_at" (dict "branch" (HTMLFormat `<b><span class="tw-line-through">%s</span></b>` .OldRef) "time" $createdStr)}}
 				</span>
 				{{if and $.RestoreBranchLink (eq .ID $.RestoreBranchCommentID)}}
 					<button type="button" class="ui tiny basic button link-action tw-ml-auto" data-url="{{$.RestoreBranchLink}}">{{ctx.Locale.Tr "repo.pulls.restore_branch"}}</button>
@@ -249,7 +259,7 @@
 					{{template "shared/user/authorlink" .Poster}}
 					{{$timeStr := .RenderedContent}} {{/* compatibility with time comments made before v1.21 */}}
 					{{if not $timeStr}}{{$timeStr = .Content|Sec2Hour}}{{end}}
-					{{ctx.Locale.Tr "repo.issues.stop_tracking_history" $timeStr $createdStr}}
+					{{ctx.Locale.Tr "repo.issues.stop_tracking_history" (dict "duration" (HTMLFormat `<b>%s</b>` $timeStr) "time" $createdStr)}}
 				</span>
 				{{template "repo/issue/view_content/comments_delete_time" dict "comment" .}}
 			</div>
@@ -261,7 +271,7 @@
 					{{template "shared/user/authorlink" .Poster}}
 					{{$timeStr := .RenderedContent}} {{/* compatibility with time comments made before v1.21 */}}
 					{{if not $timeStr}}{{$timeStr = .Content|Sec2Hour}}{{end}}
-					{{ctx.Locale.Tr "repo.issues.add_time_history" $timeStr $createdStr}}
+					{{ctx.Locale.Tr "repo.issues.add_time_history" (dict "duration" (HTMLFormat `<b>%s</b>` $timeStr) "time" $createdStr)}}
 				</span>
 				{{template "repo/issue/view_content/comments_delete_time" dict "comment" .}}
 			</div>
@@ -407,7 +417,7 @@
 											{{.OriginalAuthor}}
 										</span>
 										<span class="comment-text-line"> {{if $.Repository.SanitizedOriginalURL}}</span>
-										<span class="text migrate">({{ctx.Locale.Tr "repo.migrated_from" $.Repository.SanitizedOriginalURL $.Repository.GetOriginalURLHostname}}){{end}}</span>
+										<span class="text migrate">({{ctx.Locale.Tr "repo.migrated_from" (dict "source" (HTMLFormat `<a href="%s">%s</a>` $.Repository.SanitizedOriginalURL $.Repository.GetOriginalURLHostname))}}){{end}}</span>
 									{{else}}
 										{{template "shared/user/authorlink" .Poster}}
 									{{end}}
@@ -462,7 +472,7 @@
 				{{if .Content}}
 					<span class="comment-text-line">
 						{{template "repo/issue/view_content/comments_authorlink" dict "comment" .}}
-						{{ctx.Locale.Tr "repo.issues.lock_with_reason" .Content $createdStr}}
+						{{ctx.Locale.Tr "repo.issues.lock_with_reason" (dict "reason" (HTMLFormat `<strong>%s</strong>` .Content) "time" $createdStr)}}
 					</span>
 				{{else}}
 					<span class="comment-text-line">
@@ -486,7 +496,7 @@
 				{{template "repo/issue/view_content/comments_avatarlink" dict "comment" .}}
 				<span class="comment-text-line">
 					{{template "repo/issue/view_content/comments_authorlink" dict "comment" .}}
-					{{ctx.Locale.Tr "repo.pulls.change_target_branch_at" .OldRef .NewRef $createdStr}}
+					{{ctx.Locale.Tr "repo.pulls.change_target_branch_at" (dict "oldBranch" (HTMLFormat `<b>%s</b>` .OldRef) "newBranch" (HTMLFormat `<b>%s</b>` .NewRef) "time" $createdStr)}}
 				</span>
 			</div>
 		{{else if eq .Type 26}}
@@ -536,7 +546,12 @@
 				<span class="comment-text-line">
 					{{template "shared/user/authorlink" .Poster}}
 					{{if .IsForcePush}}
-						{{ctx.Locale.Tr "repo.issues.force_push_codes" $.Issue.PullRequest.HeadBranch (ShortSha .OldCommit) ($.Issue.Repo.CommitLink .OldCommit) (ShortSha .NewCommit) ($.Issue.Repo.CommitLink .NewCommit) $createdStr}}
+						{{ctx.Locale.Tr "repo.issues.force_push_codes" (dict
+							"branch" $.Issue.PullRequest.HeadBranch
+							"oldCommit" (HTMLFormat `<a class="ui sha" href="%s"><code>%s</code></a>` ($.Issue.Repo.CommitLink .OldCommit) (ShortSha .OldCommit))
+							"newCommit" (HTMLFormat `<a class="ui sha" href="%s"><code>%s</code></a>` ($.Issue.Repo.CommitLink .NewCommit) (ShortSha .NewCommit))
+							"time" $createdStr
+						)}}
 					{{else}}
 						{{ctx.Locale.TrN (len .Commits) "repo.issues.push_commit_1" "repo.issues.push_commits_n" (len .Commits) $createdStr}}
 					{{end}}
@@ -571,11 +586,11 @@
 						{{$newProjectDisplayHtml = HTMLFormat `<span data-tooltip-content="%s">%s</span>` $tooltip .Project.Title}}
 					{{end}}
 					{{if and (gt .OldProjectID 0) (gt .ProjectID 0)}}
-						{{ctx.Locale.Tr "repo.issues.change_project_at" $oldProjectDisplayHtml $newProjectDisplayHtml $createdStr}}
+						{{ctx.Locale.Tr "repo.issues.change_project_at" (dict "oldProject" (HTMLFormat `<b>%s</b>` $oldProjectDisplayHtml) "newProject" (HTMLFormat `<b>%s</b>` $newProjectDisplayHtml) "time" $createdStr)}}
 					{{else if gt .OldProjectID 0}}
-						{{ctx.Locale.Tr "repo.issues.remove_project_at" $oldProjectDisplayHtml $createdStr}}
+						{{ctx.Locale.Tr "repo.issues.remove_project_at" (dict "project" (HTMLFormat `<b>%s</b>` $oldProjectDisplayHtml) "time" $createdStr)}}
 					{{else if gt .ProjectID 0}}
-						{{ctx.Locale.Tr "repo.issues.add_project_at" $newProjectDisplayHtml $createdStr}}
+						{{ctx.Locale.Tr "repo.issues.add_project_at" (dict "project" (HTMLFormat `<b>%s</b>` $newProjectDisplayHtml) "time" $createdStr)}}
 					{{end}}
 				</span>
 			</div>
@@ -648,11 +663,11 @@
 				<span class="comment-text-line">
 					{{template "shared/user/authorlink" .Poster}}
 					{{if and .OldRef .NewRef}}
-						{{ctx.Locale.Tr "repo.issues.change_ref_at" .OldRef .NewRef $createdStr}}
+						{{ctx.Locale.Tr "repo.issues.change_ref_at" (dict "oldRef" (HTMLFormat `<b><strike>%s</strike></b>` .OldRef) "newRef" (HTMLFormat `<b>%s</b>` .NewRef) "time" $createdStr)}}
 					{{else if .OldRef}}
-						{{ctx.Locale.Tr "repo.issues.remove_ref_at" .OldRef $createdStr}}
+						{{ctx.Locale.Tr "repo.issues.remove_ref_at" (dict "ref" (HTMLFormat `<b>%s</b>` .OldRef) "time" $createdStr)}}
 					{{else}}
-						{{ctx.Locale.Tr "repo.issues.add_ref_at" .NewRef $createdStr}}
+						{{ctx.Locale.Tr "repo.issues.add_ref_at" (dict "ref" (HTMLFormat `<b>%s</b>` .NewRef) "time" $createdStr)}}
 					{{end}}
 				</span>
 			</div>
@@ -714,7 +729,7 @@
 					{{template "shared/user/authorlink" .Poster}}
 					{{$timeStr := .Content|TimeEstimateString}}
 					{{if $timeStr}}
-						{{ctx.Locale.Tr "repo.issues.change_time_estimate_at" $timeStr $createdStr}}
+						{{ctx.Locale.Tr "repo.issues.change_time_estimate_at" (dict "estimate" (HTMLFormat `<b>%s</b>` $timeStr) "time" $createdStr)}}
 					{{else}}
 						{{ctx.Locale.Tr "repo.issues.remove_time_estimate_at" $createdStr}}
 					{{end}}

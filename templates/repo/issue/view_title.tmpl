@@ -63,22 +63,25 @@
 						{{$baseHref = HTMLFormat `<a href="%s">%s</a>` .BaseBranchLink $baseHref}}
 					{{end}}
 				{{end}}
+				{{$head := HTMLFormat `<code>%s</code>` $headHref}}
 				{{if .Issue.PullRequest.HasMerged}}
 					{{$mergedStr:= DateUtils.TimeSince .Issue.PullRequest.MergedUnix}}
+					{{$base := HTMLFormat `<code>%s</code>` $baseHref}}
 					{{if .Issue.OriginalAuthor}}
 						{{.Issue.OriginalAuthor}}
-						<span class="pull-desc">{{ctx.Locale.Tr "repo.pulls.merged_title_desc" .NumCommits $headHref $baseHref $mergedStr}}</span>
+						<span class="pull-desc">{{ctx.Locale.Tr "repo.pulls.merged_title_desc" (dict "count" .NumCommits "head" $head "base" $base "time" $mergedStr)}}</span>
 					{{else}}
 						{{template "shared/user/namelink" .Issue.PullRequest.Merger}}
-						<span class="pull-desc">{{ctx.Locale.Tr "repo.pulls.merged_title_desc" .NumCommits $headHref $baseHref $mergedStr}}</span>
+						<span class="pull-desc">{{ctx.Locale.Tr "repo.pulls.merged_title_desc" (dict "count" .NumCommits "head" $head "base" $base "time" $mergedStr)}}</span>
 					{{end}}
 				{{else}}
+					{{$base := HTMLFormat `<code id="branch_target">%s</code>` $baseHref}}
 					{{if .Issue.OriginalAuthor}}
-						<span id="pull-desc-display" class="pull-desc">{{.Issue.OriginalAuthor}} {{ctx.Locale.Tr "repo.pulls.title_desc" .NumCommits $headHref $baseHref}}</span>
+						<span id="pull-desc-display" class="pull-desc">{{.Issue.OriginalAuthor}} {{ctx.Locale.Tr "repo.pulls.title_desc" (dict "count" .NumCommits "head" $head "base" $base)}}</span>
 					{{else}}
 						<span id="pull-desc-display" class="pull-desc">
 							{{template "shared/user/namelink" .Issue.Poster}}
-							{{ctx.Locale.Tr "repo.pulls.title_desc" .NumCommits $headHref $baseHref}}
+							{{ctx.Locale.Tr "repo.pulls.title_desc" (dict "count" .NumCommits "head" $head "base" $base)}}
 						</span>
 					{{end}}
 					{{if and (not (.Issue.PullRequest.InMergeQueue ctx)) (.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
@@ -121,13 +124,11 @@
 			{{else}}
 				{{$createdStr:= DateUtils.TimeSince .Issue.CreatedUnix}}
 				<span class="time-desc">
-					{{if .Issue.OriginalAuthor}}
-						{{ctx.Locale.Tr "repo.issues.opened_by_fake" $createdStr .Issue.OriginalAuthor}}
-					{{else if gt .Issue.Poster.ID 0}}
-						{{ctx.Locale.Tr "repo.issues.opened_by" $createdStr .Issue.Poster.HomeLink .Issue.Poster.GetDisplayName}}
-					{{else}}
-						{{ctx.Locale.Tr "repo.issues.opened_by_fake" $createdStr .Issue.Poster.GetDisplayName}}
+					{{$user := or .Issue.OriginalAuthor .Issue.Poster.GetDisplayName}}
+					{{if and (not .Issue.OriginalAuthor) (gt .Issue.Poster.ID 0)}}
+						{{$user = HTMLFormat `<a href="%s">%s</a>` .Issue.Poster.HomeLink $user}}
 					{{end}}
+					{{ctx.Locale.Tr "repo.issues.opened_by" (dict "time" $createdStr "user" $user)}}
 					·
 					{{ctx.Locale.TrN .Issue.NumComments "repo.issues.num_comments_1" "repo.issues.num_comments" .Issue.NumComments}}
 				</span>

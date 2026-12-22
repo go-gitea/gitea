@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/translation"
 )
@@ -133,4 +134,9 @@ func BuildComplexityError(locale translation.Locale) template.HTML {
 	}
 	buffer.WriteString("</ul>")
 	return template.HTML(buffer.String())
+}
+
+// BuildPwnedError builds the error message for a password which is on a list of stolen passwords
+func BuildPwnedError(locale translation.Locale) template.HTML {
+	return locale.Tr("auth.password_pwned", map[string]any{"link": htmlutil.ExternalLinkTo("https://haveibeenpwned.com/Passwords")})
 }

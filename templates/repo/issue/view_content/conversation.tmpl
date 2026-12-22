@@ -81,12 +81,12 @@ The variables in "ctx.Data" are different in each case, making this template fra
 												{{$comment.OriginalAuthor}}
 											</span>
 											{{if $repo.SanitizedOriginalURL}}
-											<span class="migrate">({{ctx.Locale.Tr "repo.migrated_from" $repo.SanitizedOriginalURL $repo.GetOriginalURLHostname}})</span>
+											<span class="migrate">({{ctx.Locale.Tr "repo.migrated_from" (dict "source" (HTMLFormat `<a href="%s">%s</a>` $repo.SanitizedOriginalURL $repo.GetOriginalURLHostname))}})</span>
 											{{end}}
 										{{else}}
 											{{template "shared/user/authorlink" $comment.Poster}}
 										{{end}}
-										{{ctx.Locale.Tr "repo.issues.commented_at" $comment.HashTag $createdSubStr}}
+										{{ctx.Locale.Tr "repo.issues.commented_at" (dict "time" (HTMLFormat `<a href="#%s">%s</a>` $comment.HashTag $createdSubStr))}}
 									</span>
 								</div>
 								<div class="comment-header-right">

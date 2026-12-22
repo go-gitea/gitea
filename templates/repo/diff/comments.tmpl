@@ -5,7 +5,7 @@
 {{$canWrite := or $root.Permission.IsAdmin $root.HasIssuesOrPullsWritePermission -}}
 {{$signedUserID := or $root.SignedUserID NIL -}}
 {{range $comment := $.comments}}
-{{$createdStr:= DateUtils.TimeSince $comment.CreatedUnix}}
+{{$commentTimeLink := HTMLFormat `<a href="#%s">%s</a>` $comment.HashTag (DateUtils.TimeSince $comment.CreatedUnix)}}
 <div class="comment" id="{{$comment.HashTag}}">
 	<div class="tw-mt-2 tw-mr-4">
 		{{if $comment.OriginalAuthor}}
@@ -23,17 +23,17 @@
 						{{$comment.OriginalAuthor}}
 					</span>
 					<span class="tw-text-text-light muted-links">
-						{{ctx.Locale.Tr "repo.issues.commented_at" $comment.HashTag $createdStr}}
+						{{ctx.Locale.Tr "repo.issues.commented_at" (dict "time" $commentTimeLink)}}
 					</span>
 					<span class="text migrate">
 						{{if $repo.SanitizedOriginalURL}}
-							({{ctx.Locale.Tr "repo.migrated_from" $repo.SanitizedOriginalURL $repo.GetOriginalURLHostname}})
+							({{ctx.Locale.Tr "repo.migrated_from" (dict "source" (HTMLFormat `<a href="%s">%s</a>` $repo.SanitizedOriginalURL $repo.GetOriginalURLHostname))}})
 						{{end}}
 					</span>
 				{{else}}
 					<span class="tw-text-text-light muted-links">
 						{{template "shared/user/namelink" $comment.Poster}}
-						{{ctx.Locale.Tr "repo.issues.commented_at" $comment.HashTag $createdStr}}
+						{{ctx.Locale.Tr "repo.issues.commented_at" (dict "time" $commentTimeLink)}}
 					</span>
 				{{end}}
 			</div>

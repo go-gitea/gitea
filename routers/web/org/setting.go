@@ -14,6 +14,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/models/webhook"
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	repo_module "gitea.dev/modules/repository"
@@ -136,7 +137,7 @@ func SettingsDeleteOrgPost(ctx *context.Context) {
 		return
 	}
 
-	ctx.Flash.Success(ctx.Tr("org.settings.delete_successful", ctx.Org.Organization.Name))
+	ctx.Flash.Success(ctx.Tr("org.settings.delete_successful", map[string]any{"org": htmlutil.HTMLFormat("<b>%s</b>", ctx.Org.Organization.Name)}))
 	ctx.JSONRedirect(setting.AppSubURL + "/")
 }
 

@@ -30,12 +30,15 @@ func newFuncMapWebPage() template.FuncMap {
 
 		// -----------------------------------------------------------------
 		// html/template related functions
-		"dict":        dict, // it's lowercase because this name has been widely used. Our other functions should have uppercase names.
-		"Iif":         iif,
-		"Eval":        evalTokens,
-		"HTMLFormat":  htmlFormat,
-		"QueryEscape": queryEscape,
-		"QueryBuild":  QueryBuild,
+		"dict":           dict, // it's lowercase because this name has been widely used. Our other functions should have uppercase names.
+		"Iif":            iif,
+		"Eval":           evalTokens,
+		"HTMLFormat":     htmlFormat,
+		"HTMLWrap":       htmlutil.HTMLWrap,
+		"LinkTo":         htmlutil.LinkTo,
+		"ExternalLinkTo": htmlutil.ExternalLinkTo,
+		"QueryEscape":    queryEscape,
+		"QueryBuild":     QueryBuild,
 
 		"PathEscape":         url.PathEscape,
 		"PathEscapeSegments": util.PathEscapeSegments,

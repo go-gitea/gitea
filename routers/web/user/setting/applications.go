@@ -12,6 +12,7 @@ import (
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
@@ -103,7 +104,7 @@ func CreateAccessToken(ctx *context.Context, owner *user_model.User) {
 		return
 	}
 	if exist {
-		ctx.JSONErrorWithField(ctx.Tr("settings.generate_token_name_duplicate", t.Name), "name")
+		ctx.JSONErrorWithField(ctx.Tr("settings.generate_token_name_duplicate", map[string]any{"name": htmlutil.HTMLFormat("<strong>%s</strong>", t.Name)}), "name")
 		return
 	}
 

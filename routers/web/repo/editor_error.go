@@ -8,6 +8,7 @@ import (
 
 	git_model "gitea.dev/models/git"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
@@ -66,7 +67,8 @@ func editorHandleFileOperationError(ctx *context_service.Context, targetBranchNa
 	} else if files_service.IsErrCommitIDDoesNotMatch(err) {
 		ctx.JSONError(ctx.Tr("repo.editor.commit_id_not_matching"))
 	} else if files_service.IsErrCommitIDDoesNotMatch(err) || git.IsErrPushOutOfDate(err) {
-		ctx.JSONError(ctx.Tr("repo.editor.file_changed_while_editing", ctx.Repo.RepoLink+"/compare/"+util.PathEscapeSegments(ctx.Repo.CommitID)+"..."+util.PathEscapeSegments(targetBranchName)))
+		compareLink := ctx.Repo.RepoLink + "/compare/" + util.PathEscapeSegments(ctx.Repo.CommitID) + "..." + util.PathEscapeSegments(targetBranchName)
+		ctx.JSONError(ctx.Tr("repo.editor.file_changed_while_editing", map[string]any{"link": htmlutil.ExternalLinkTo(compareLink)}))
 	} else if errAs, ok := errorAs[*git.ErrPushRejected](err); ok {
 		if errAs.Message == "" {
 			ctx.JSONError(ctx.Tr("repo.editor.push_rejected_no_message"))

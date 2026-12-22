@@ -1,5 +1,6 @@
 <div class="issue-content">
 	{{$createdStr:= DateUtils.TimeSince .Issue.CreatedUnix}}
+	{{$timeLink := HTMLFormat `<a href="#%s">%s</a>` .Issue.HashTag $createdStr}}
 	<div class="issue-content-left">
 		<div class="comment-list">
 			<div id="{{.Issue.HashTag}}" class="timeline-item comment issue-content-comment">
@@ -21,10 +22,12 @@
 									{{.Issue.OriginalAuthor}}
 								</span>
 								<span class="tw-text-text-light muted-links">
-									{{ctx.Locale.Tr "repo.issues.commented_at" .Issue.HashTag $createdStr}}
+									{{ctx.Locale.Tr "repo.issues.commented_at" (dict "time" $timeLink)}}
 								</span>
 								<span class="text migrate">
-									{{if .Repository.SanitizedOriginalURL}} ({{ctx.Locale.Tr "repo.migrated_from" .Repository.SanitizedOriginalURL .Repository.GetOriginalURLHostname}}){{end}}
+									{{if .Repository.SanitizedOriginalURL}}
+										({{ctx.Locale.Tr "repo.migrated_from" (dict "source" (HTMLFormat `<a href="%s">%s</a>` .Repository.SanitizedOriginalURL .Repository.GetOriginalURLHostname))}})
+									{{end}}
 								</span>
 							{{else}}
 								<a class="inline-timeline-avatar" href="{{.Issue.Poster.HomeLink}}">
@@ -32,7 +35,7 @@
 								</a>
 								<span class="tw-text-text-light muted-links">
 									{{template "shared/user/authorlink" .Issue.Poster}}
-									{{ctx.Locale.Tr "repo.issues.commented_at" .Issue.HashTag $createdStr}}
+									{{ctx.Locale.Tr "repo.issues.commented_at" (dict "time" $timeLink)}}
 								</span>
 							{{end}}
 						</div>
@@ -141,7 +144,7 @@
 					</div>
 				{{else}}
 					<div class="ui warning message">
-						{{ctx.Locale.Tr "repo.issues.sign_in_require_desc" .SignInLink}}
+						{{ctx.Locale.Tr "repo.issues.sign_in_require_desc" (dict "link" (LinkTo .SignInLink))}}
 					</div>
 				{{end}}
 			{{end}}{{/* end if: .IsSigned */}}

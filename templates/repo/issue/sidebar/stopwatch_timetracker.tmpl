@@ -27,7 +27,7 @@
 			</div>
 
 			{{if and (not $.IsStopwatchRunning) .HasUserStopwatch}}
-				<div class="ui warning message">{{ctx.Locale.Tr "repo.issues.tracking_already_started" .OtherStopwatchURL}}</div>
+				<div class="ui warning message">{{ctx.Locale.Tr "repo.issues.tracking_already_started" (dict "link" (LinkTo .OtherStopwatchURL))}}</div>
 			{{end}}
 
 			{{if .Issue.TimeEstimate}}

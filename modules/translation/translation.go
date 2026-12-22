@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"gitea.dev/modules/assetfs"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/options"
 	"gitea.dev/modules/setting"
@@ -80,18 +81,16 @@ func InitLocales(ctx context.Context) {
 		}
 
 		matcher = language.NewMatcher(supportedTags)
+		baseMessages, err := assetfs.Layered(options.BuiltinAssets()).ReadFile("locale", "locale_en-US.json")
+		if err != nil {
+			log.Fatal("Failed to load built-in locale_en-US.json file: %v", err)
+		}
+		if err = i18n.DefaultLocales.SetBaseMessages(baseMessages); err != nil {
+			log.Fatal("Failed to set base messages: %v", err)
+		}
 		for i := range setting.Names {
-			var localeDataBase []byte
-			if i == 0 && setting.Langs[0] != "en-US" {
-				// Only en-US has complete translations. When use other language as default, the en-US should still be used as fallback.
-				localeDataBase = localeData["locale_en-US.json"]
-				if localeDataBase == nil {
-					log.Fatal("Failed to load locale_en-US.json file.")
-				}
-			}
-
 			key := "locale_" + setting.Langs[i] + ".json"
-			if err = i18n.DefaultLocales.AddLocaleByJSON(setting.Langs[i], setting.Names[i], localeDataBase, localeData[key]); err != nil {
+			if err = i18n.DefaultLocales.AddLocaleByJSON(setting.Langs[i], setting.Names[i], localeData[key]); err != nil {
 				log.Error("Failed to set messages to %s: %v", setting.Langs[i], err)
 			}
 		}

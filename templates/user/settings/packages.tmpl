@@ -15,7 +15,7 @@
 					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "packages.owner.settings.chef.keypair"}}</button>
 				</form>
 				<div class="field">
-					<label>{{ctx.Locale.Tr "packages.registry.documentation" "Chef" "https://docs.gitea.com/usage/packages/chef/"}}</label>
+					<label>{{ctx.Locale.Tr "packages.registry.documentation" (dict "registry" "Chef" "docs" (ExternalLinkTo "https://docs.gitea.com/usage/packages/chef/"))}}</label>
 				</div>
 			</div>
 		</div>

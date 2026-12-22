@@ -62,7 +62,7 @@
 		{{ctx.Locale.Tr "actions.runners.groups.same_name_owner_groups"}} ({{ctx.Locale.Tr "admin.total" .SameNameOwnerGroupTotal}})
 	</h4>
 	<div class="ui attached segment">
-		<p>{{ctx.Locale.Tr "actions.runners.groups.global_help"}}</p>
+		<p>{{ctx.Locale.Tr "actions.runners.groups.global_help" (dict "example" (HTMLFormat `<code>%s</code>` "group: gpu") "prefix" (HTMLFormat `<code>%s</code>` "ent/"))}}</p>
 		<table class="ui very basic table unstackable">
 			<thead>
 				<tr>

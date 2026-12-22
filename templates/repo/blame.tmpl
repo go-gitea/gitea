@@ -1,12 +1,12 @@
 {{if or .UsesIgnoreRevs .FaultyIgnoreRevsFile}}
-	{{$revsFileLink := print .RepoLink "/src/" .RefTypeNameSubURL "/.git-blame-ignore-revs"}}
+	{{$revsFileLink := HTMLFormat `<a href="%s/src/%s/.git-blame-ignore-revs">%s</a>` .RepoLink .RefTypeNameSubURL ".git-blame-ignore-revs"}}
 	{{if .UsesIgnoreRevs}}
 		<div class="ui info message">
-			<p>{{ctx.Locale.Tr "repo.blame.ignore_revs" $revsFileLink "?bypass-blame-ignore=true"}}</p>
+			<p>{{ctx.Locale.Tr "repo.blame.ignore_revs" (dict "file" $revsFileLink "link" (LinkTo "?bypass-blame-ignore=true"))}}</p>
 		</div>
 	{{else}}
 		<div class="ui error message">
-			<p>{{ctx.Locale.Tr "repo.blame.ignore_revs.failed" $revsFileLink}}</p>
+			<p>{{ctx.Locale.Tr "repo.blame.ignore_revs.failed" (dict "file" $revsFileLink)}}</p>
 		</div>
 	{{end}}
 {{end}}

@@ -1,5 +1,8 @@
 {{if eq .HookType "matrix"}}
-	<p>{{ctx.Locale.Tr "repo.settings.add_web_hook_desc" "https://matrix.org/" (ctx.Locale.Tr "repo.settings.web_hook_name_matrix")}}</p>
+	<p>{{ctx.Locale.Tr "repo.settings.add_web_hook_desc" (dict
+		"link" (ExternalLinkTo "https://matrix.org/")
+		"service" (ctx.Locale.Tr "repo.settings.web_hook_name_matrix")
+	)}}</p>
 	<form class="ui form" action="{{.BaseLink}}/matrix/{{or .Webhook.ID "new"}}" method="post">
 		<div class="required field {{if .Err_HomeserverURL}}error{{end}}">
 			<label for="homeserver_url">{{ctx.Locale.Tr "repo.settings.matrix.homeserver_url"}}</label>

@@ -21,12 +21,12 @@
 					<div class="ui stackable middle very relaxed page grid">
 						<div class="sixteen wide tw-text-center centered column">
 							<div id="repo_migrating_progress">
-								<p>{{ctx.Locale.Tr "repo.migrate.migrating" .CloneAddr}}</p>
+								<p>{{ctx.Locale.Tr "repo.migrate.migrating" (dict "source" (HTMLFormat `<b>%s</b>` .CloneAddr))}}</p>
 								<p id="repo_migrating_progress_message"></p>
 							</div>
 							<div id="repo_migrating_failed" class="tw-hidden">
 								{{if .CloneAddr}}
-									<p>{{ctx.Locale.Tr "repo.migrate.migrating_failed" .CloneAddr}}</p>
+									<p>{{ctx.Locale.Tr "repo.migrate.migrating_failed" (dict "source" (HTMLFormat `<b>%s</b>` .CloneAddr))}}</p>
 								{{else}}
 									<p>{{ctx.Locale.Tr "repo.migrate.migrating_failed_no_addr"}}</p>
 								{{end}}
@@ -58,7 +58,7 @@
 	<div class="content">
 		<div class="ui warning message">
 			{{ctx.Locale.Tr "repo.settings.delete_notices_1"}}<br>
-			{{ctx.Locale.Tr "repo.settings.delete_notices_2" .Repository.FullName}}
+			{{ctx.Locale.Tr "repo.settings.delete_notices_2" (dict "repo" (HTMLFormat `<strong>%s</strong>` .Repository.FullName))}}
 		</div>
 		{{template "repo/settings/dangerous_operation_form" (dict
 			"RepoFullName" .Repository.FullName

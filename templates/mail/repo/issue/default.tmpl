@@ -5,7 +5,8 @@
 </head>
 
 <body>
-	{{if .IsMention}}<p>{{.locale.Tr "mail.issue.x_mentioned_you" .Doer.Name}}</p>{{end}}
+	{{if .IsMention}}<p>{{.locale.Tr "mail.issue.x_mentioned_you" (dict "user" (HTMLFormat `<b>%s</b>` .Doer.Name))}}</p>{{end}}
+	{{$actor := HTMLFormat `<b>%s</b>` .Doer.DisplayNameWithFullName}}
 	{{if eq .ActionName "push"}}
 		<p>
 			{{if .Comment.IsForcePush}}
@@ -17,7 +18,7 @@
 				{{$newShortSha := ShortSha .Comment.NewCommit}}
 				{{$newCommitLink := HTMLFormat "<a href='%[1]s'><b>%[2]s</b></a>" $newCommitUrl $newShortSha}}
 
-				{{.locale.Tr "mail.issue.action.force_push" .Doer.DisplayNameWithFullName .Comment.Issue.PullRequest.HeadBranch $oldCommitLink $newCommitLink}}
+				{{.locale.Tr "mail.issue.action.force_push" (dict "user" $actor "branch" (HTMLFormat `<b>%s</b>` .Comment.Issue.PullRequest.HeadBranch) "oldCommit" $oldCommitLink "newCommit" $newCommitLink)}}
 			{{else}}
 				{{.locale.TrN (len .Comment.Commits) "mail.issue.action.push_1" "mail.issue.action.push_n" .Doer.DisplayNameWithFullName .Comment.Issue.PullRequest.HeadBranch (len .Comment.Commits)}}
 			{{end}}
@@ -25,26 +26,26 @@
 	{{end}}
 	<p>
 		{{if eq .ActionName "close"}}
-			{{.locale.Tr "mail.issue.action.close" .Doer.DisplayNameWithFullName .Issue.Index}}
+			{{.locale.Tr "mail.issue.action.close" (dict "user" $actor "index" .Issue.Index)}}
 		{{else if eq .ActionName "reopen"}}
-			{{.locale.Tr "mail.issue.action.reopen" .Doer.DisplayNameWithFullName .Issue.Index}}
+			{{.locale.Tr "mail.issue.action.reopen" (dict "user" $actor "index" .Issue.Index)}}
 		{{else if eq .ActionName "merge"}}
-			{{.locale.Tr "mail.issue.action.merge" .Doer.DisplayNameWithFullName .Issue.Index .Issue.PullRequest.BaseBranch}}
+			{{.locale.Tr "mail.issue.action.merge" (dict "user" $actor "index" .Issue.Index "branch" .Issue.PullRequest.BaseBranch)}}
 		{{else if eq .ActionName "approve"}}
-			{{.locale.Tr "mail.issue.action.approve" .Doer.DisplayNameWithFullName}}
+			{{.locale.Tr "mail.issue.action.approve" (dict "user" $actor)}}
 		{{else if eq .ActionName "reject"}}
-			{{.locale.Tr "mail.issue.action.reject" .Doer.DisplayNameWithFullName}}
+			{{.locale.Tr "mail.issue.action.reject" (dict "user" $actor)}}
 		{{else if eq .ActionName "review"}}
-			{{.locale.Tr "mail.issue.action.review" .Doer.DisplayNameWithFullName}}
+			{{.locale.Tr "mail.issue.action.review" (dict "user" $actor)}}
 		{{else if eq .ActionName "review_dismissed"}}
-			{{.locale.Tr "mail.issue.action.review_dismissed" .Doer.DisplayNameWithFullName .Comment.Review.Reviewer.DisplayNameWithFullName}}
+			{{.locale.Tr "mail.issue.action.review_dismissed" (dict "user" $actor "reviewer" .Comment.Review.Reviewer.DisplayNameWithFullName)}}
 		{{else if eq .ActionName "ready_for_review"}}
-			{{.locale.Tr "mail.issue.action.ready_for_review" .Doer.DisplayNameWithFullName}}
+			{{.locale.Tr "mail.issue.action.ready_for_review" (dict "user" $actor)}}
 		{{end}}
 
 		{{- if eq .Body ""}}
 			{{if eq .ActionName "new"}}
-				{{.locale.Tr "mail.issue.action.new" .Doer.DisplayNameWithFullName .Issue.Index}}
+				{{.locale.Tr "mail.issue.action.new" (dict "user" $actor "index" .Issue.Index)}}
 			{{end}}
 		{{else}}
 			{{.Body}}

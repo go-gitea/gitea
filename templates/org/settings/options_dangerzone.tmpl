@@ -116,9 +116,10 @@
 		<div class="ui warning message">
 			<ul>
 				<li>{{ctx.Locale.Tr "org.settings.delete_notices_1"}}</li>
-				<li>{{ctx.Locale.Tr "org.settings.delete_notices_2" .Org.Name}}</li>
-				<li>{{ctx.Locale.Tr "org.settings.delete_notices_3" .Org.Name}}</li>
-				<li>{{ctx.Locale.Tr "org.settings.delete_notices_4" .Org.Name}}</li>
+				{{$org := HTMLFormat `<strong>%s</strong>` .Org.Name}}
+				<li>{{ctx.Locale.Tr "org.settings.delete_notices_2" (dict "org" $org)}}</li>
+				<li>{{ctx.Locale.Tr "org.settings.delete_notices_3" (dict "org" $org)}}</li>
+				<li>{{ctx.Locale.Tr "org.settings.delete_notices_4" (dict "org" $org)}}</li>
 			</ul>
 		</div>
 		<form class="ui form form-fetch-action" action="{{.Link}}/delete" method="post">

@@ -187,7 +187,9 @@
 										<div class="field">
 											<label for="mirror_lfs_endpoint">{{ctx.Locale.Tr "repo.mirror_lfs_endpoint"}}</label>
 											<input id="mirror_lfs_endpoint" name="mirror_lfs_endpoint" value="{{.PullMirror.SanitizedLFSEndpoint}}" placeholder="{{ctx.Locale.Tr "repo.migrate_options_lfs_endpoint.placeholder"}}">
-											<p class="help">{{ctx.Locale.Tr "repo.mirror_lfs_endpoint_desc" "https://github.com/git-lfs/git-lfs/blob/main/docs/api/server-discovery.md#server-discovery"}}</p>
+											<p class="help">{{ctx.Locale.Tr "repo.mirror_lfs_endpoint_desc" (dict
+												"link" (ExternalLinkTo "https://github.com/git-lfs/git-lfs/blob/main/docs/api/server-discovery.md#server-discovery")
+											)}}</p>
 										</div>
 										{{end}}
 										<div class="field">
@@ -426,7 +428,11 @@
 						<div class="field">
 							<label for="tracker_url_format">{{ctx.Locale.Tr "repo.settings.tracker_url_format"}}</label>
 							<input id="tracker_url_format" name="tracker_url_format" type="url" value="{{(.Repository.MustGetUnit ctx ctx.Consts.RepoUnitTypeExternalTracker).ExternalTrackerConfig.ExternalTrackerFormat}}" placeholder="https://github.com/{user}/{repo}/issues/{index}">
-							<p class="help">{{ctx.Locale.Tr "repo.settings.tracker_url_format_desc"}}</p>
+							<p class="help">{{ctx.Locale.Tr "repo.settings.tracker_url_format_desc" (dict
+								"userToken" (HTMLFormat `<code>%s</code>` "{user}")
+								"repoToken" (HTMLFormat `<code>%s</code>` "{repo}")
+								"indexToken" (HTMLFormat `<code>%s</code>` "{index}")
+							)}}</p>
 						</div>
 						<div class="field tw-m-0">
 							<label>{{ctx.Locale.Tr "repo.settings.tracker_issue_style"}}</label>
@@ -457,7 +463,7 @@
 						<div class="field {{if ne $externalTrackerStyle "regexp"}}disabled{{end}}" id="tracker-issue-style-regex-box">
 							<label for="external_tracker_regexp_pattern">{{ctx.Locale.Tr "repo.settings.tracker_issue_style.regexp_pattern"}}</label>
 							<input id="external_tracker_regexp_pattern" name="external_tracker_regexp_pattern" value="{{(.Repository.MustGetUnit ctx ctx.Consts.RepoUnitTypeExternalTracker).ExternalTrackerConfig.ExternalTrackerRegexpPattern}}">
-							<p class="help">{{ctx.Locale.Tr "repo.settings.tracker_issue_style.regexp_pattern_desc"}}</p>
+							<p class="help">{{ctx.Locale.Tr "repo.settings.tracker_issue_style.regexp_pattern_desc" (dict "indexToken" (HTMLFormat `<code>%s</code>` "{index}"))}}</p>
 						</div>
 					</div>
 				</div>
@@ -1013,7 +1019,7 @@
 		<div class="content">
 			<div class="ui warning message">
 				{{ctx.Locale.Tr "repo.settings.delete_notices_1"}}<br>
-				{{ctx.Locale.Tr "repo.settings.delete_notices_2" .Repository.FullName}}
+				{{ctx.Locale.Tr "repo.settings.delete_notices_2" (dict "repo" (HTMLFormat `<strong>%s</strong>` .Repository.FullName))}}
 				{{if .Repository.NumForks}}<br>
 				{{ctx.Locale.Tr "repo.settings.delete_notices_fork_1"}}
 				{{end}}
@@ -1034,12 +1040,12 @@
 			</div>
 			<div class="content">
 				{{if .Repository.IsPrivate}}
-					<p>{{ctx.Locale.Tr "repo.settings.visibility.public.bullet_title"}}</p>
+					<p><strong>{{ctx.Locale.Tr "repo.settings.visibility.public.bullet_title"}}</strong></p>
 					<ul>
 						<li>{{ctx.Locale.Tr "repo.settings.visibility.public.bullet_one"}}</li>
 					</ul>
 				{{else}}
-					<p>{{ctx.Locale.Tr "repo.settings.visibility.private.bullet_title"}}</p>
+					<p><strong>{{ctx.Locale.Tr "repo.settings.visibility.private.bullet_title"}}</strong></p>
 					<ul>
 						<li>{{ctx.Locale.Tr "repo.settings.visibility.private.bullet_one"}}</li>
 						<li>
@@ -1047,9 +1053,9 @@
 						</li>
 						{{if or .Repository.NumStars .Repository.NumWatches .Repository.NumForks}}
 						<ul class="tw-my-0 tw-pl-4">
-							{{if .Repository.NumStars}}<li>{{ctx.Locale.Tr "repo.settings.visibility.private.stats_stars" .Repository.NumStars}}</li>{{end}}
-							{{if .Repository.NumWatches}}<li>{{ctx.Locale.Tr "repo.settings.visibility.private.stats_watchers" .Repository.NumWatches}}</li>{{end}}
-							{{if .Repository.NumForks}}<li>{{ctx.Locale.Tr "repo.settings.visibility.private.stats_forks" .Repository.NumForks}}</li>{{end}}
+							{{if .Repository.NumStars}}<li>{{ctx.Locale.Tr "repo.settings.visibility.private.stats_stars" (dict "count" (HTMLFormat `<strong>%d</strong>` .Repository.NumStars))}}</li>{{end}}
+							{{if .Repository.NumWatches}}<li>{{ctx.Locale.Tr "repo.settings.visibility.private.stats_watchers" (dict "count" (HTMLFormat `<strong>%d</strong>` .Repository.NumWatches))}}</li>{{end}}
+							{{if .Repository.NumForks}}<li>{{ctx.Locale.Tr "repo.settings.visibility.private.stats_forks" (dict "count" (HTMLFormat `<strong>%d</strong>` .Repository.NumForks))}}</li>{{end}}
 						</ul>
 						{{end}}
 					</ul>

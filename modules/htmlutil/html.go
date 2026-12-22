@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"html/template"
 	"io"
-	"slices"
 	"strings"
 )
 
@@ -33,30 +32,55 @@ func ParseSizeAndClass(defaultSize int, defaultClass string, others ...any) (int
 	return size, class
 }
 
+// EscapeArg escapes the value for HTML, basic types and template.HTML are returned as-is
+func EscapeArg(v any) any {
+	switch v := v.(type) {
+	case nil, bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, template.HTML:
+		return v
+	case string:
+		return template.HTMLEscapeString(v)
+	case template.URL:
+		return template.HTMLEscapeString(string(v))
+	case fmt.Stringer:
+		return template.HTMLEscapeString(v.String())
+	default:
+		return template.HTMLEscapeString(fmt.Sprint(v))
+	}
+}
+
 func htmlFormatArgs(s template.HTML, rawArgs []any) []any {
 	if !strings.Contains(string(s), "%") || len(rawArgs) == 0 {
 		panic("HTMLFormat requires one or more arguments")
 	}
-	args := slices.Clone(rawArgs)
-	for i, v := range args {
-		switch v := v.(type) {
-		case nil, bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, template.HTML:
-			// for most basic types (including template.HTML which is safe), just do nothing and use it
-		case string:
-			args[i] = template.HTMLEscapeString(v)
-		case template.URL:
-			args[i] = template.HTMLEscapeString(string(v))
-		case fmt.Stringer:
-			args[i] = template.HTMLEscapeString(v.String())
-		default:
-			args[i] = template.HTMLEscapeString(fmt.Sprint(v))
-		}
+	args := make([]any, len(rawArgs))
+	for i, v := range rawArgs {
+		args[i] = EscapeArg(v)
 	}
 	return args
 }
 
 func HTMLFormat(s template.HTML, rawArgs ...any) template.HTML {
 	return template.HTML(fmt.Sprintf(string(s), htmlFormatArgs(s, rawArgs)...))
+}
+
+// HTMLWrapper is the markup around a text which is provided later, for example by a translation
+type HTMLWrapper struct {
+	Start, End template.HTML
+}
+
+// HTMLWrap returns the wrapper with the given markup
+func HTMLWrap(start, end template.HTML) HTMLWrapper {
+	return HTMLWrapper{start, end}
+}
+
+// LinkTo returns the wrapper to link a text to the URL
+func LinkTo(url string) HTMLWrapper {
+	return HTMLWrapper{HTMLFormat(`<a href="%s">`, url), "</a>"}
+}
+
+// ExternalLinkTo returns the wrapper to link a text to the URL, opening in a new tab
+func ExternalLinkTo(url string) HTMLWrapper {
+	return HTMLWrapper{HTMLFormat(`<a target="_blank" rel="noopener noreferrer" href="%s">`, url), "</a>"}
 }
 
 func HTMLPrintf(w io.Writer, s template.HTML, rawArgs ...any) (int, error) {
