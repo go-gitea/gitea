@@ -98,7 +98,8 @@ func newMigrationPolicy(selectProxy func(*http.Request) (*url.URL, error)) *poli
 	return policy.NewPolicy("migrations", mig.Mode,
 		policy.WithAllowRules(mig.Allow, mig.AllowKey),
 		policy.WithBlockRules(mig.Deny, mig.DenyKey),
-		policy.WithProxy(selectProxy))
+		policy.WithProxy(selectProxy),
+		policy.WithPreresolve(setting.EgressPreresolve))
 }
 
 func NewWebhookPolicy() *policy.Policy {
@@ -106,7 +107,8 @@ func NewWebhookPolicy() *policy.Policy {
 	return policy.NewPolicy("webhook", hook.Mode,
 		policy.WithAllowRules(hook.Allow, hook.AllowKey),
 		policy.WithBlockRules(hook.Deny, hook.DenyKey),
-		policy.WithProxy(proxy.WebHookProxy()))
+		policy.WithProxy(proxy.WebHookProxy()),
+		policy.WithPreresolve(setting.EgressPreresolve))
 }
 
 func NewSecurityPolicy(usage string) *policy.Policy {
@@ -114,5 +116,6 @@ func NewSecurityPolicy(usage string) *policy.Policy {
 	return policy.NewPolicy(usage, def.Mode,
 		policy.WithAllowRules(def.Allow, def.AllowKey),
 		policy.WithBlockRules(def.Deny, def.DenyKey),
-		policy.WithProxy(proxy.Proxy()))
+		policy.WithProxy(proxy.Proxy()),
+		policy.WithPreresolve(setting.EgressPreresolve))
 }

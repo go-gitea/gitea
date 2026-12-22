@@ -387,6 +387,35 @@ func TestCheckHostIPs(t *testing.T) {
 	}
 }
 
+func TestPreresolveToggle(t *testing.T) {
+	newPolicy := func(preresolve bool, lookups *int) *Policy {
+		p := NewPolicy("test", Lax,
+			WithBlockRules(ruleList(t, "evil.com, 10.0.0.0/8"), ""),
+			WithPreresolve(preresolve))
+		p.lookupIP = func(context.Context, string) ([]net.IP, error) {
+			(*lookups)++
+			return []net.IP{net.ParseIP("10.1.2.3")}, nil
+		}
+		return p
+	}
+
+	t.Run("on: the lookup runs and CIDRS denies apply to hostnames", func(t *testing.T) {
+		var lookups int
+		p := newPolicy(true, &lookups)
+		assert.ErrorIs(t, p.CheckHostIPs(t.Context(), hostURL(t, "http://example.com")), ErrDenied, "example.com resolves into the denied 10.0.0.0/8")
+		assert.Equal(t, 1, lookups)
+	})
+
+	t.Run("off: no lookup, hostnames are screened by name only", func(t *testing.T) {
+		var lookups int
+		p := newPolicy(false, &lookups)
+		assert.NoError(t, p.CheckHostIPs(t.Context(), hostURL(t, "http://example.com")), "the CIDRS deny can not apply without a resolution")
+		assert.Equal(t, 0, lookups)
+		assert.ErrorIs(t, p.CheckHostIPs(t.Context(), hostURL(t, "http://evil.com")), ErrDenied, "the DOMAINS deny still applies by name")
+		assert.Equal(t, 0, lookups)
+	})
+}
+
 func TestNewDialContext(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)

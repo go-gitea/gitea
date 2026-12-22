@@ -202,6 +202,34 @@ func TestLoadEgressFromEmpty(t *testing.T) {
 	assert.Equal(t, Egress.Default, Egress.Migrations)
 }
 
+func TestLoadEgressPreresolve(t *testing.T) {
+	defer test.MockVariableValue(&Egress)()
+	defer test.MockVariableValue(&EgressPreresolve, true)()
+	defer test.MockVariableValue(&log.OsExiter, func(int) { panic("log.Fatal") })()
+
+	t.Run("default on", func(t *testing.T) {
+		cfg, err := NewConfigProviderFromData("")
+		require.NoError(t, err)
+		loadEgressFrom(cfg)
+		assert.True(t, EgressPreresolve)
+	})
+
+	t.Run("new config", func(t *testing.T) {
+		cfg, err := NewConfigProviderFromData("[egress]\nPRERESOLVE = false\n")
+		require.NoError(t, err)
+		loadEgressFrom(cfg)
+		assert.False(t, EgressPreresolve)
+	})
+
+	t.Run("legacy installs can set it without defining egress", func(t *testing.T) {
+		cfg, err := NewConfigProviderFromData("[egress]\nPRERESOLVE = false\n\n[migrations]\nBLOCKED_HOST_LIST = evil.com\n")
+		require.NoError(t, err)
+		loadEgressFrom(cfg) // no fatal: PRERESOLVE alone does not define [egress]
+		assert.False(t, EgressPreresolve)
+		require.Len(t, Egress.Migrations.Deny, 1, "the legacy mapping still applies")
+	})
+}
+
 func TestLoadEgressFromRules(t *testing.T) {
 	defer test.MockVariableValue(&Egress)()
 	cfg, err := NewConfigProviderFromData(`

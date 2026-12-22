@@ -20,6 +20,10 @@ var Egress = struct {
 	Migrations EgressPolicy
 }{}
 
+// EgressPreresolve reads [egress] PRERESOLVE. A lone PRERESOLVE key does not count
+// as [egress] being defined (egressSectionDefined), so legacy installs can set it.
+var EgressPreresolve = true
+
 type EgressPolicy struct {
 	Mode  policy.Mode
 	Allow []policy.Rule
@@ -123,6 +127,7 @@ func (s *egressScope) policy(def EgressPolicy) EgressPolicy {
 // loadEgressFrom reads the [egress] section, its rule sections, and scope overrides.
 // Consumers without a scope fall back to the default policy.
 func loadEgressFrom(rootCfg ConfigProvider) {
+	EgressPreresolve = ConfigSectionKeyBool(rootCfg.Section("egress"), "PRERESOLVE", true)
 	children := classifyEgressSections(rootCfg.Section("egress"))
 
 	// the default policy stays portless as the scopes' inheritance base; Egress.Default

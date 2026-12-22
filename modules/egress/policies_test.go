@@ -167,6 +167,28 @@ func TestPolicyDenialsNameSourceKeys(t *testing.T) {
 	})
 }
 
+func TestConstructorsWirePreresolve(t *testing.T) {
+	defer test.MockVariableValue(&setting.Egress)()
+	defer test.MockVariableValue(&setting.EgressPreresolve, true)()
+
+	allowLocal := setting.EgressPolicy{Mode: policy.Lax, Allow: []policy.Rule{
+		mustRule(t, policy.RuleSpec{Domains: []string{"localhost"}}),
+	}}
+	for name, ctor := range map[string]func() *policy.Policy{
+		"migrations": func() *policy.Policy { setting.Egress.Migrations = allowLocal; return NewMigrationPolicy() },
+		"webhook":    func() *policy.Policy { setting.Egress.Webhook = allowLocal; return NewWebhookPolicy() },
+		"security":   func() *policy.Policy { setting.Egress.Default = allowLocal; return NewSecurityPolicy("test") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			u := mustURL(t, "https://localhost")
+			setting.EgressPreresolve = true
+			assert.Error(t, ctor().CheckHostIPs(t.Context(), u), "preresolution resolves localhost to a restricted address a name-only allow does not cover")
+			setting.EgressPreresolve = false
+			assert.NoError(t, ctor().CheckHostIPs(t.Context(), u), "without preresolution the name-only screen allows the matched name")
+		})
+	}
+}
+
 func TestNewGitPolicy(t *testing.T) {
 	gitConfig := map[string]string{"http.proxy": "proxy.corp"}
 	defer test.MockVariableValue(&setting.GitConfig.Options, gitConfig)()

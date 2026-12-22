@@ -48,6 +48,7 @@ type Policy struct {
 	allow              AllowList
 	block              BlockList
 	allowKey, blockKey string // the settings the lists were read from, named in rejections
+	preresolve         bool
 	proxyFunc          func(*http.Request) (*url.URL, error)
 	lookupIP           func(ctx context.Context, host string) ([]net.IP, error) // stub for tests
 }
@@ -86,6 +87,16 @@ func WithProxy(proxyFunc func(*http.Request) (*url.URL, error)) Option {
 	}
 }
 
+// WithPreresolve sets whether hostnames are resolved before screening. When false
+// hostnames are screened by name only: direct dials are still enforced at connect
+// time, proxied targets lose CIDRS and RESOLVE_CIDRS coverage, and allow rules
+// carrying a RESOLVE_CIDRS pin deny their names.
+func WithPreresolve(enabled bool) Option {
+	return func(p *Policy) {
+		p.preresolve = enabled
+	}
+}
+
 // resolveIP is the production resolver behind Policy.lookupIP, honoring the context.
 func resolveIP(ctx context.Context, host string) ([]net.IP, error) {
 	return net.DefaultResolver.LookupIP(ctx, "ip", host)
@@ -94,7 +105,7 @@ func resolveIP(ctx context.Context, host string) ([]net.IP, error) {
 // NewPolicy compiles a policy enforced on every outbound dial, usage names the caller in rejections.
 // The mode sets the policy posture and the default ports of portless allow entries.
 func NewPolicy(usage string, mode Mode, opts ...Option) *Policy {
-	p := &Policy{usage: usage, mode: mode, lookupIP: resolveIP} // the zero lists are valid and behave as empty ones
+	p := &Policy{usage: usage, mode: mode, lookupIP: resolveIP, preresolve: true} // the zero lists are valid and behave as empty ones
 	for _, opt := range opts {
 		opt(p)
 	}
@@ -228,6 +239,9 @@ func (p *Policy) resolveAndCheck(ctx context.Context, u *url.URL, needAll bool) 
 	host, err := p.targetHost(u)
 	if err != nil {
 		return err
+	}
+	if !p.preresolve {
+		return p.CheckHost(u)
 	}
 	// hosts behind a proxy may have no DNS resolver, the name-only CheckHost screen still applies
 	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
