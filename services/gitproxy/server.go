@@ -259,7 +259,7 @@ func (s *server) dialUpstream(ctx context.Context, target string) (net.Conn, err
 	case proxyURL == nil:
 		return s.dial(ctx, "tcp", target)
 	}
-	if err := s.policy.CheckHostIPs(ctx, &url.URL{Scheme: "https", Host: target}); err != nil {
+	if err := s.policy.CheckProxiedHostIPs(ctx, &url.URL{Scheme: "https", Host: target}); err != nil {
 		return nil, err
 	}
 	switch proxyURL.Scheme {

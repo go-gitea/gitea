@@ -214,8 +214,17 @@ func (p *Policy) CheckHost(u *url.URL) error {
 // lookupTimeout keeps an unresponsive resolver from using up the request's own timeout, webhooks have 5s by default
 const lookupTimeout = 2 * time.Second
 
-// CheckHostIPs resolves the host and requires every address to pass.
+// CheckHostIPs resolves the host, one passing address suffices as the dialer checks each and falls back to the next.
 func (p *Policy) CheckHostIPs(ctx context.Context, u *url.URL) error {
+	return p.resolveAndCheck(ctx, u, false)
+}
+
+// CheckProxiedHostIPs resolves the host and requires every address to pass, as the proxy may pick any.
+func (p *Policy) CheckProxiedHostIPs(ctx context.Context, u *url.URL) error {
+	return p.resolveAndCheck(ctx, u, true)
+}
+
+func (p *Policy) resolveAndCheck(ctx context.Context, u *url.URL, needAll bool) error {
 	host, err := p.targetHost(u)
 	if err != nil {
 		return err
@@ -224,10 +233,10 @@ func (p *Policy) CheckHostIPs(ctx context.Context, u *url.URL) error {
 	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
 	ips, _ := p.lookupIP(ctx, host)
-	return p.checkHostIPs(u, ips)
+	return p.checkHostIPs(u, ips, needAll)
 }
 
-func (p *Policy) checkHostIPs(u *url.URL, ips []net.IP) error {
+func (p *Policy) checkHostIPs(u *url.URL, ips []net.IP, needAll bool) error {
 	if len(ips) == 0 {
 		return p.CheckHost(u)
 	}
@@ -238,12 +247,12 @@ func (p *Policy) checkHostIPs(u *url.URL, ips []net.IP) error {
 	port := dialPort(u)
 	for _, ip := range ips {
 		addr, _ := netip.AddrFromSlice(ip)
-		addrPort := netip.AddrPortFrom(addr, port)
-		if err := p.checkAddr(host, addrPort); err != nil {
-			return err
+		err = p.checkAddr(host, netip.AddrPortFrom(addr, port))
+		if denied := err != nil; denied == needAll {
+			return err // the first denial or the first pass decides
 		}
 	}
-	return nil
+	return err
 }
 
 // NewDialContext returns a dial function that checks the resolved address at connect time, so DNS rebinding can't bypass it.
@@ -318,9 +327,9 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	if proxyURL != nil {
-		// hosts behind a proxy may have no DNS resolver: CheckHostIPs falls back
+		// hosts behind a proxy may have no DNS resolver: CheckProxiedHostIPs falls back
 		// to the name-only CheckHost screen when resolution fails
-		if err = t.policy.CheckHostIPs(req.Context(), req.URL); err != nil {
+		if err = t.policy.CheckProxiedHostIPs(req.Context(), req.URL); err != nil {
 			closeBody(req)
 			return nil, err
 		}

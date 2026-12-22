@@ -2201,7 +2201,6 @@
   "packages.settings.link.select": "Seleziona Repository",
   "packages.settings.link.button": "Aggiorna Collegamento Repository",
   "packages.settings.link.success": "Il link del repository è stato aggiornato correttamente.",
-  "packages.settings.link.error": "Impossibile aggiornare il link del repository.",
   "packages.settings.delete": "Elimina pacchetto",
   "packages.settings.delete.description": "L'eliminazione di un pacchetto è permanente e non può essere annullata.",
   "packages.settings.delete.notice": "Stai per eliminare %s (%s). Questa operazione è irreversibile, sei sicuro?",

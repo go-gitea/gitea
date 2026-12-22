@@ -64,31 +64,13 @@ var reservedRanges = func() (ranges []netip.Prefix) {
 	return ranges
 }()
 
-// restrictedRanges are dialable if they have been explicitly allowed.
-var restrictedRanges = func() (ranges []netip.Prefix) {
-	for _, cidr := range []string{
-		"192.0.0.0/24",      // IETF protocol assignments
-		"192.0.2.0/24",      // TEST-NET-1
-		"192.31.196.0/24",   // AS112
-		"192.52.193.0/24",   // AMT
-		"192.88.99.0/24",    // 6to4 relay anycast, deprecated (RFC 7526); allow-able, it embeds nothing
-		"192.175.48.0/24",   // AS112
-		"198.18.0.0/15",     // benchmarking
-		"198.51.100.0/24",   // TEST-NET-2
-		"203.0.113.0/24",    // TEST-NET-3
-		"100::/64",          // discard-only
-		"100:0:0:1::/64",    // dummy
-		"2001::/23",         // IETF protocol assignments
-		"2001:db8::/32",     // documentation
-		"2620:4f:8000::/48", // AS112
-		"3fff::/20",         // documentation
-		"5f00::/16",         // SRv6 SIDs
-		"fec0::/10",         // site-local
-	} {
-		ranges = append(ranges, netip.MustParsePrefix(cidr))
-	}
-	return ranges
-}()
+// restrictedRanges are internal ranges netip has no predicate for, other special-use ranges like Fake-IP DNS's 198.18.0.0/15 are public
+var restrictedRanges = []netip.Prefix{
+	cgnatRange,
+	netip.MustParsePrefix("192.0.0.0/24"),   // IETF protocol assignments
+	netip.MustParsePrefix("192.88.99.0/24"), // 6to4 relay anycast, deprecated (RFC 7526); allow-able, it embeds nothing
+	netip.MustParsePrefix("fec0::/10"),      // site-local
+}
 
 // classifyAddr reports the class of a canonical address: unmapped and without
 // a zone, checkAddr strips both before calling (prefix floors never match
@@ -102,7 +84,7 @@ func classifyAddr(ip netip.Addr) addrClass {
 	switch {
 	case !ip.IsLoopback() && inRange(reservedRanges, ip): // loopback stays allow-listable, "::/96" would otherwise reserve ::1
 		return classReserved
-	case ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || cgnatRange.Contains(ip) || inRange(restrictedRanges, ip):
+	case ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || inRange(restrictedRanges, ip):
 		return classRestricted
 	}
 	return classPublic
@@ -128,7 +110,7 @@ func restrictedHint(ip netip.Addr) string {
 	case ip.IsLinkLocalUnicast():
 		return "an IPv6 link-local address, always denied: dialing it needs a zone and zoned addresses are not allow-listable"
 	default:
-		return "a restricted address, allow it with an explicit CIDR" // TEST-NET & co, no alias covers them
+		return "a restricted address, allow it with an explicit CIDR" // no alias covers them
 	}
 }
 

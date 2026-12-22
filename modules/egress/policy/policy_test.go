@@ -66,13 +66,12 @@ func TestCheckAddr(t *testing.T) {
 		{name: "non cloud link-local is default denied", ip: "::ffff:169.254.1.2"},
 		{name: "link-local allowed by cidr", allow: "169.254.0.0/16", ip: "169.254.169.254", want: true},
 		{name: "link-local allowed ipv4-mapped", allow: "169.254.0.0/16", ip: "::ffff:169.254.169.254", want: true},
-		{name: "restricted range allowed by cidr", allow: "192.0.2.0/24", ip: "192.0.2.1", want: true},
+		{name: "restricted range allowed by cidr", allow: "192.0.0.0/24", ip: "192.0.0.192", want: true},
 		{name: "ula metadata allowed by private", allow: "private", ip: "fd00:ec2::254", want: true},
 		{name: "reserved denied despite allow", allow: "168.63.129.16/32", ip: "168.63.129.16"},
 		{name: "reserved denied ipv4-mapped", allow: "168.63.129.16/32", ip: "::ffff:168.63.129.16"},
 		{name: "nat64 reserved denied despite allow", allow: "64:ff9b::/96", ip: "64:ff9b::a9fe:a9fe"},
 		{name: "teredo reserved denied despite allow", allow: "2001::/23", ip: "2001::1"},
-		{name: "protocol assignment allowed by cidr", allow: "2001::/23", ip: "2001:3::1", want: true},
 		{name: "local gate ignores host", allow: "example.com", host: "example.com", ip: "10.0.0.5"},
 		{name: "local gate accepts builtin", allow: "private", ip: "100.64.0.1", want: true},
 		{name: "local gate accepts cidr", allow: "10.0.0.0/24", ip: "10.0.0.5", want: true},
@@ -285,7 +284,7 @@ func TestClassifyAddr(t *testing.T) {
 	assert.Equal(t, classRestricted, classifyAddr(netip.MustParseAddr("fe80::1")), "link-local stays allow-listable")
 	assert.Equal(t, classPublic, classifyAddr(netip.MustParseAddr("2001:4860:4860::8888")))
 	assert.Equal(t, classReserved, classifyAddr(netip.MustParseAddr("ff02::1")), "multicast floor")
-	assert.Equal(t, classReserved, classifyAddr(netip.MustParseAddr("2001::1")), "the Teredo floor wins over the 2001::/23 restricted range")
+	assert.Equal(t, classReserved, classifyAddr(netip.MustParseAddr("2001::1")), "Teredo floor")
 	assert.Equal(t, classRestricted, classifyAddr(netip.MustParseAddr("192.88.99.1")), "the deprecated 6to4 anycast range is restricted")
 }
 
@@ -311,7 +310,7 @@ func TestRestrictedHint(t *testing.T) {
 	assert.Equal(t, "a CGNAT address, allow it with CIDRS = 100.64.0.1/32", restrictedHint(netip.MustParseAddr("100.64.0.1")))
 	assert.Equal(t, "a link-local address, allow it with an explicit CIDR", restrictedHint(netip.MustParseAddr("169.254.1.1")))
 	assert.Equal(t, "an IPv6 link-local address, always denied: dialing it needs a zone and zoned addresses are not allow-listable", restrictedHint(netip.MustParseAddr("fe80::1")))
-	assert.Equal(t, "a restricted address, allow it with an explicit CIDR", restrictedHint(netip.MustParseAddr("192.0.2.1")))
+	assert.Equal(t, "a restricted address, allow it with an explicit CIDR", restrictedHint(netip.MustParseAddr("192.0.0.192")))
 }
 
 func TestDefaultPorts(t *testing.T) {
@@ -356,32 +355,35 @@ func TestCheckHostIPs(t *testing.T) {
 	}
 
 	blocked := NewPolicy("test", Lax, WithAllowRules(ruleList(t, "private"), ""), WithBlockRules(ruleList(t, "blocked.example.com"), ""))
-	assert.NoError(t, blocked.checkHostIPs(hostURL(t, "http://example.com"), ips("8.8.8.8", "10.0.0.5")))
-	assert.NoError(t, blocked.checkHostIPs(hostURL(t, "http://example.com"), nil)) // unresolved name, the dialer re-checks the resolved address
-	assert.Error(t, blocked.checkHostIPs(hostURL(t, "http://blocked.example.com"), ips("8.8.8.8")))
-	assert.Error(t, blocked.checkHostIPs(hostURL(t, "http://blocked.example.com"), nil))
+	assert.NoError(t, blocked.checkHostIPs(hostURL(t, "http://example.com"), ips("::1", "8.8.8.8"), false))
+	assert.ErrorIs(t, blocked.checkHostIPs(hostURL(t, "http://example.com"), ips("8.8.8.8", "::1"), true), ErrDenied) // a proxy may pick any address
+	assert.NoError(t, blocked.checkHostIPs(hostURL(t, "http://example.com"), ips("8.8.8.8", "10.0.0.5"), true))
+	assert.NoError(t, blocked.checkHostIPs(hostURL(t, "http://example.com"), nil, false)) // unresolved name, the dialer re-checks the resolved address
+	assert.Error(t, blocked.checkHostIPs(hostURL(t, "http://blocked.example.com"), ips("8.8.8.8"), false))
+	assert.Error(t, blocked.checkHostIPs(hostURL(t, "http://blocked.example.com"), nil, false))
 
 	// a hostname-only allow entry never covers a non-public address, the host
 	// rule pins the resolved range with RESOLVE_CIDRS
 	hostRule, err := NewRule(RuleSpec{Name: "hosts", Domains: []string{"*.example.com"}, ResolveCIDRs: []string{"192.168.0.0/16"}, Ports: []string{"*"}})
 	require.NoError(t, err)
 	allowed := NewPolicy("test", Strict, WithAllowRules(append(ruleList(t, "10.0.0.0/8"), hostRule), ""))
-	assert.NoError(t, allowed.checkHostIPs(hostURL(t, "http://"), ips("10.0.0.5")))
-	assert.NoError(t, allowed.checkHostIPs(hostURL(t, "http://git.example.com"), ips("192.168.0.1")))
-	assert.Error(t, allowed.checkHostIPs(hostURL(t, "http://git.example.com"), nil)) // unresolved name fails closed with a RESOLVE_CIDRS pin
-	assert.Error(t, allowed.checkHostIPs(hostURL(t, "http://other.com"), ips("10.0.0.5", "192.168.0.1")))
-	assert.Error(t, allowed.checkHostIPs(hostURL(t, "http://other.com"), nil))
+	assert.NoError(t, allowed.checkHostIPs(hostURL(t, "http://"), ips("10.0.0.5"), false))
+	assert.NoError(t, allowed.checkHostIPs(hostURL(t, "http://git.example.com"), ips("192.168.0.1"), false))
+	assert.Error(t, allowed.checkHostIPs(hostURL(t, "http://git.example.com"), nil, false)) // unresolved name fails closed with a RESOLVE_CIDRS pin
+	assert.Error(t, allowed.checkHostIPs(hostURL(t, "http://other.com"), ips("192.168.0.1"), false))
+	assert.Error(t, allowed.checkHostIPs(hostURL(t, "http://other.com"), nil, false))
 
 	builtins := NewPolicy("test", Lax, WithAllowRules(ruleList(t, "private, loopback"), ""))
-	assert.NoError(t, builtins.checkHostIPs(hostURL(t, "http://example.com"), ips("8.8.8.8", "100.64.0.1", "::1")))
-	assert.NoError(t, builtins.checkHostIPs(hostURL(t, "http://example.com"), ips("100.100.100.200")))  // cloud metadata is opt-in with its containing range
-	assert.NoError(t, builtins.checkHostIPs(hostURL(t, "http://example.com"), ips("64:ff9b::808:808"))) // NAT64 WKP decodes to the embedded public 8.8.8.8
+	for _, ip := range []string{"198.18.0.1", "2001:2::1", "::1"} {
+		assert.NoError(t, builtins.checkHostIPs(hostURL(t, "http://example.com"), ips(ip), false), ip)
+	}
+	assert.NoError(t, builtins.checkHostIPs(hostURL(t, "http://example.com"), ips("100.100.100.200"), false))  // cloud metadata is opt-in with its containing range
+	assert.NoError(t, builtins.checkHostIPs(hostURL(t, "http://example.com"), ips("64:ff9b::808:808"), false)) // NAT64 WKP decodes to the embedded public 8.8.8.8
 	for _, ip := range []string{
-		"0.1.2.3", "168.63.129.16", "169.254.169.254", "192.0.2.1", "192.88.99.1", "198.18.0.1",
-		"198.51.100.1", "203.0.113.1", "::7f00:1", "::ffff:0:a00:5", "64:ff9b::a9fe:a9fe", "2001::1", "2001:db8::1",
-		"2002::1", "fe80::1",
+		"0.1.2.3", "168.63.129.16", "169.254.169.254", "192.0.0.192", "192.88.99.1", "::7f00:1", "::ffff:0:a00:5",
+		"64:ff9b::a9fe:a9fe", "2001::1", "2002::1", "fe80::1", "fec0::1",
 	} {
-		assert.Error(t, builtins.checkHostIPs(hostURL(t, "http://example.com"), ips(ip)), ip)
+		assert.Error(t, builtins.checkHostIPs(hostURL(t, "http://example.com"), ips(ip), false), ip)
 	}
 }
 

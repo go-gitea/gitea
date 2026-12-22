@@ -2674,7 +2674,6 @@
   "packages.settings.link.select": "Выберите репозиторий",
   "packages.settings.link.button": "Обновить ссылку на репозиторий",
   "packages.settings.link.success": "Связь с репозиторием успешно обновлена.",
-  "packages.settings.link.error": "Не удалось обновить привязку к репозиторию.",
   "packages.settings.delete": "Удалить пакет",
   "packages.settings.delete.description": "Удаление пакета необратимо и не может быть отменено.",
   "packages.settings.delete.notice": "Вы собираетесь удалить %s (%s). Эта операция необратима, вы уверены?",
