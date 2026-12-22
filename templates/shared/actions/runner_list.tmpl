@@ -22,7 +22,6 @@
 					<span class="text">{{$filter.Title}}{{if $filter.Value}}: {{$filter.Label}}{{end}}</span>
 					{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 					<div class="menu">
-						<a class="item {{if not $filter.Value}}selected{{end}}" href="{{QueryBuild $filterLink $filter.Param ""}}">{{ctx.Locale.Tr "all"}}</a>
 						{{range $option := $filter.Options}}
 						<a class="item {{if eq $option.Value $filter.Value}}selected{{end}}" href="{{QueryBuild $filterLink $filter.Param $option.Value}}">{{$option.Label}}</a>
 						{{end}}
@@ -39,7 +38,7 @@
 			<button type="submit" class="ui small button runner-bulk-action" name="action" value="disable">{{ctx.Locale.Tr "actions.runners.bulk_disable"}} <span class="runner-bulk-count"></span></button>
 			<button type="submit" class="ui small button runner-bulk-action" name="action" value="enable">{{ctx.Locale.Tr "actions.runners.bulk_enable"}} <span class="runner-bulk-count"></span></button>
 			<button type="submit" class="ui small red button runner-bulk-action" name="action" value="delete"
-				data-modal-confirm-header="{{ctx.Locale.Tr "actions.runners.bulk_delete_header"}}"
+				data-modal-confirm-header="{{ctx.Locale.Tr "confirm_delete_selected"}}"
 				data-modal-confirm-content="{{ctx.Locale.Tr "actions.runners.bulk_delete_notice"}}"
 				>{{ctx.Locale.Tr "actions.runners.bulk_delete"}} <span class="runner-bulk-count"></span>
 			</button>
@@ -95,7 +94,7 @@
 						{{if $.AllowBulkActions}}
 						<td><div class="ui checkbox tw-flex"><input type="checkbox" class="runner-bulk-select" data-runner-id="{{.ID}}" aria-label="{{ctx.Locale.Tr "repo.issues.action_check"}}: {{.Name}}"></div></td>
 						{{end}}
-						<td>{{if $editable}}<a href="{{$.Link}}/{{.ID}}" data-tooltip-content="{{.Description}}">{{.Name}}</a>{{else}}<span data-tooltip-content="{{.Description}}">{{.Name}}</span>{{end}}</td>
+						<td>{{if $editable}}<a href="{{$.Link}}/{{.ID}}" data-tooltip-content="{{.Description}}" aria-label="{{.Name}}">{{.Name}}</a>{{else}}<span data-tooltip-content="{{.Description}}">{{.Name}}</span>{{end}}</td>
 						<td>
 							{{template "shared/actions/runner_status_label" .}}
 							{{if .IsDisabled}}<span class="ui grey label">{{ctx.Locale.Tr "disabled"}}</span>{{end}}
@@ -109,10 +108,10 @@
 						</td>
 						{{if not $.RunnerRepoID}}<td>{{if .Group}}<span class="gt-ellipsis tw-block tw-max-w-[10em]" data-tooltip-content="{{.Group.Name}}">{{.Group.Name}}</span>{{end}}</td>{{end}}
 						<td>{{if .LastOnline}}{{DateUtils.TimeSince .LastOnline}}{{else}}{{ctx.Locale.Tr "never"}}{{end}}</td>
-						<td>
+						<td class="tw-text-right">
 							{{if $editable}}
 								{{$toggleText := ctx.Locale.Tr (Iif .IsDisabled "actions.runners.enable_runner" "actions.runners.disable_runner")}}
-								<button type="button" class="btn interact-fg link-action" data-url="{{$.Link}}/{{.ID}}/update-runner?disabled={{not .IsDisabled}}" data-tooltip-content="{{$toggleText}}" aria-label="{{$toggleText}}: {{.Name}}">{{svg (Iif .IsDisabled "octicon-play" "octicon-pause")}}</button>
+								<button type="button" class="ui compact tiny basic icon button link-action" data-url="{{$.Link}}/{{.ID}}/update-runner?disabled={{not .IsDisabled}}" data-tooltip-content="{{$toggleText}}" aria-label="{{$toggleText}}: {{.Name}}">{{svg (Iif .IsDisabled "octicon-play" "octicon-pause")}}</button>
 							{{end}}
 						</td>
 					</tr>

@@ -11,7 +11,6 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
-	"gitea.dev/models/unittest"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/tests"
 
@@ -132,7 +131,6 @@ func TestFindRunnersPaginationNoDuplicates(t *testing.T) {
 	}
 }
 
-// TestRunnerListPage renders the admin runner list, the sort and search SQL depends on the database
 func TestRunnerListPage(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	ctx := t.Context()
@@ -140,63 +138,50 @@ func TestRunnerListPage(t *testing.T) {
 
 	group := &actions_model.ActionRunnerGroup{Name: "gpu", LowerName: "gpu"}
 	require.NoError(t, db.Insert(ctx, group))
-	for i, r := range []*actions_model.ActionRunner{
-		{Name: "Sort-global", Version: "v0.2.11", GroupID: group.ID, LastOnline: 30, Ephemeral: true},
-		{Name: "Sort-repo", Version: "v0.2.9", RepoID: 1, LastOnline: 10},
-		{Name: "Sort-org", Version: "v0.10.0", OwnerID: 3, LastOnline: 40},
-		{Name: "Sort-user", Version: "dev", OwnerID: 2, LastOnline: 20},
-		{Name: "orphan", OwnerID: 999999},
-	} {
-		r.UUID, r.TokenHash = fmt.Sprintf("list-page-%d", i), fmt.Sprintf("list-page-%d", i)
-		require.NoError(t, actions_model.CreateRunner(ctx, r))
+	now := timeutil.TimeStampNow()
+	runners := []*actions_model.ActionRunner{
+		{Name: "active", Version: "v0.2.11", GroupID: group.ID, LastOnline: now + 3601, LastActive: now + 3600, Ephemeral: true},
+		{Name: "idle", Version: "0.2.9", RepoID: 1, LastOnline: now + 3600},
+		{Name: "offline", Version: "v0.10.0", OwnerID: 3, LastOnline: now - 3600},
+		{Name: "stale", Version: "dev", OwnerID: 2, LastOnline: now - 8*24*3600, IsDisabled: true},
+		{Name: "never_connected", OwnerID: 999999},
+	}
+	for _, runner := range runners {
+		runner.UUID, runner.TokenHash = runner.Name, runner.Name
+		require.NoError(t, actions_model.CreateRunner(ctx, runner))
+		assert.Equal(t, runner.Name, runner.StatusName())
 	}
 
 	session := loginUser(t, "user1")
-	const listURL = "/-/admin/actions/runners"
-	names := func(query string) []string {
-		resp := session.MakeRequest(t, NewRequest(t, "GET", listURL+query), http.StatusOK)
-		return NewHTMLParser(t, resp.Body).Find("tbody tr td:nth-child(2) a").Map(func(_ int, s *goquery.Selection) string { return s.Text() })
-	}
-
-	filtered := func(query string) []string { return names("?sort=oldest&" + query) }
-	assert.Equal(t, []string{"Sort-global"}, filtered("type=system-global"))
-	assert.Equal(t, []string{"Sort-org"}, filtered("type=organization"))
-	assert.Equal(t, []string{"Sort-user"}, filtered("type=individual"))
-	assert.Equal(t, []string{"Sort-repo"}, filtered("type=repository"))
-	assert.Equal(t, []string{"orphan"}, filtered("status=never_connected"))
-	assert.Empty(t, filtered("disabled=true"))
-	assert.Len(t, filtered("disabled=false&status=invalid"), 5)
-
-	// every status filter must return exactly the runners displayed with that status
-	now := timeutil.TimeStampNow()
-	for name, ts := range map[string][2]timeutil.TimeStamp{
-		"active": {now + 3600, now + 3600}, "idle": {now + 3600, 0}, "offline": {now - 3600, now - 3600}, "stale": {now - 8*24*3600, 0},
+	for query, expected := range map[string][]string{
+		"q=ACT":                       {"active"},
+		"disabled=true":               {"stale"},
+		"status=active":               {"active"},
+		"status=idle":                 {"idle"},
+		"status=offline":              {"offline"},
+		"status=stale":                {"stale"},
+		"status=never_connected":      {"never_connected"},
+		"type=system-global":          {"active"},
+		"type=repository":             {"idle"},
+		"type=organization":           {"offline"},
+		"type=individual":             {"stale"},
+		"sort=offline&status=invalid": {"never_connected", "stale", "offline", "idle", "active"},
+		"sort=version_asc":            {"stale", "never_connected", "idle", "active", "offline"},
+		"sort=version_desc":           {"offline", "active", "idle", "stale", "never_connected"},
+		"sort=type_asc":               {"never_connected", "stale", "offline", "idle", "active"},
+		"sort=type_desc":              {"active", "idle", "offline", "stale", "never_connected"},
+		"sort=group_asc":              {"idle", "offline", "stale", "never_connected", "active"},
+		"sort=group_desc":             {"active", "idle", "offline", "stale", "never_connected"},
+		"sort=last_online_asc":        {"never_connected", "stale", "offline", "idle", "active"},
+		"sort=last_online_desc":       {"active", "idle", "offline", "stale", "never_connected"},
 	} {
-		r := &actions_model.ActionRunner{Name: "status-" + name, UUID: name, TokenHash: name, LastOnline: ts[0], LastActive: ts[1]}
-		require.NoError(t, actions_model.CreateRunner(ctx, r))
-		assert.Equal(t, name, r.StatusName())
-		assert.Equal(t, []string{r.Name}, filtered("q=status-&status="+name))
-		require.NoError(t, actions_model.DeleteRunner(ctx, r.ID))
+		resp := session.MakeRequest(t, NewRequest(t, "GET", "/-/admin/actions/runners?"+query), http.StatusOK)
+		assert.Equal(t, expected, NewHTMLParser(t, resp.Body).Find("tbody tr td:nth-child(2) a").Map(func(_ int, link *goquery.Selection) string { return link.Text() }), query)
 	}
 
-	assert.Len(t, names(""), 5, "a runner of a missing owner must not break the page")
-	for sort, expected := range map[string][]string{
-		"version_asc":      {"Sort-user", "Sort-repo", "Sort-global", "Sort-org"},
-		"version_desc":     {"Sort-org", "Sort-global", "Sort-repo", "Sort-user"},
-		"type_asc":         {"Sort-user", "Sort-org", "Sort-repo", "Sort-global"},
-		"type_desc":        {"Sort-global", "Sort-repo", "Sort-org", "Sort-user"},
-		"group_asc":        {"Sort-repo", "Sort-org", "Sort-user", "Sort-global"},
-		"group_desc":       {"Sort-global", "Sort-repo", "Sort-org", "Sort-user"},
-		"last_online_asc":  {"Sort-repo", "Sort-user", "Sort-global", "Sort-org"},
-		"last_online_desc": {"Sort-org", "Sort-global", "Sort-user", "Sort-repo"},
-	} {
-		assert.Equal(t, expected, names("?q=sORT-&sort="+sort), sort)
-	}
-
-	runner := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{Name: "Sort-global"})
-	resp := session.MakeRequest(t, NewRequestf(t, "GET", "%s/%d", listURL, runner.ID), http.StatusOK)
+	resp := session.MakeRequest(t, NewRequestf(t, "GET", "/-/admin/actions/runners/%d", runners[0].ID), http.StatusOK)
 	info := NewHTMLParser(t, resp.Body).Find(".runner-basic-info").Text()
-	assert.Contains(t, info, "v0.2.11")
-	assert.Contains(t, info, "gpu")
-	assert.Contains(t, info, "Ephemeral")
+	for _, expected := range []string{"v0.2.11", "gpu", "Ephemeral"} {
+		assert.Contains(t, info, expected)
+	}
 }

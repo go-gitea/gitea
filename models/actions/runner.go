@@ -25,7 +25,7 @@ import (
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
 
-	"github.com/hashicorp/go-version"
+	"golang.org/x/mod/semver"
 	"xorm.io/builder"
 )
 
@@ -106,8 +106,7 @@ func ShouldPersistLastActive(last timeutil.TimeStamp, now time.Time) bool {
 
 // BelongsToOwnerName before calling, should guarantee that all attributes are loaded
 func (r *ActionRunner) BelongsToOwnerName() string {
-	// the owner or repo is nil if it was deleted without its runners, see FixRunnersWithoutBelongingOwner
-	if r.Repo != nil {
+	if r.Repo != nil { // nil if it was deleted without its runners, the same applies to the owner
 		return r.Repo.FullName()
 	}
 	if r.Owner != nil {
@@ -116,7 +115,6 @@ func (r *ActionRunner) BelongsToOwnerName() string {
 	return ""
 }
 
-// BelongsToOwnerLink before calling, should guarantee that all attributes are loaded
 func (r *ActionRunner) BelongsToOwnerLink() string {
 	if r.Repo != nil {
 		return r.Repo.Link()
@@ -133,12 +131,12 @@ func (r *ActionRunner) BelongsToOwnerType() types.OwnerType {
 	}
 	if r.OwnerID != 0 {
 		if r.Owner == nil {
-			return "" // displayed as "unknown"
+			return ""
 		}
 		switch r.Owner.Type {
 		case user_model.UserTypeOrganization:
 			return types.OwnerTypeOrganization
-		case user_model.UserTypeIndividual:
+		case user_model.UserTypeIndividual, user_model.UserTypeBot:
 			return types.OwnerTypeIndividual
 		}
 	}
@@ -156,10 +154,8 @@ func (r *ActionRunner) Status() runnerv1.RunnerStatus {
 	return runnerv1.RunnerStatus_RUNNER_STATUS_ACTIVE
 }
 
-// RunnerStatusNames are the values of ActionRunner.StatusName, indexed by their rank in runnerStatusRankExpr
-var RunnerStatusNames = []string{"active", "idle", "offline", "stale", "never_connected"}
+var RunnerStatusNames = []string{"active", "idle", "offline", "stale", "never_connected"} // in the order of runnerStatusRankExpr
 
-// if the logic here changed, you should also modify runnerStatusRankExpr
 func (r *ActionRunner) StatusName() string {
 	if r.LastOnline == 0 {
 		return "never_connected"
@@ -250,7 +246,7 @@ type FindRunnerOptions struct {
 	Filter        string
 	IsOnline      optional.Option[bool]
 	IsDisabled    optional.Option[bool]
-	StatusName    string // one of RunnerStatusNames
+	StatusName    string
 	OwnerType     types.OwnerType
 	GlobalOnly    bool // ignored if RepoID or OwnerID is set
 	WithAvailable bool // not only runners belong to, but also runners can be used
@@ -313,11 +309,7 @@ func (opts FindRunnerOptions) ToConds() builder.Cond {
 	return cond
 }
 
-// runnerStatusRankExpr builds an SQL expression that ranks runners by their
-// computed status (see ActionRunner.StatusName), the rank is the index in RunnerStatusNames.
-// The thresholds are evaluated against the current time, mirroring ToConds, so
-// sorting by status groups active and idle runners instead of interleaving them
-// by raw last_online.
+// runnerStatusRankExpr is the SQL equivalent of ActionRunner.StatusName, as index in RunnerStatusNames
 func runnerStatusRankExpr() string {
 	now := time.Now()
 	return fmt.Sprintf("CASE WHEN last_online = 0 THEN 4 WHEN last_online <= %d THEN 3 WHEN last_online <= %d THEN 2 WHEN last_active <= %d THEN 1 ELSE 0 END",
@@ -327,7 +319,7 @@ func runnerStatusRankExpr() string {
 const (
 	// runnerOwnerTypeExpr is the SQL equivalent of ActionRunner.BelongsToOwnerType
 	runnerOwnerTypeExpr = "CASE WHEN repo_id > 0 THEN 'repository' WHEN owner_id = 0 THEN 'system-global'" +
-		" WHEN owner_id IN (SELECT id FROM `user` WHERE `type` = 0) THEN 'individual' WHEN owner_id IN (SELECT id FROM `user` WHERE `type` = 1) THEN 'organization' ELSE '' END"
+		" ELSE CASE (SELECT `type` FROM `user` WHERE id = owner_id) WHEN 0 THEN 'individual' WHEN 1 THEN 'organization' WHEN 4 THEN 'individual' ELSE '' END END"
 	runnerGroupNameExpr = "COALESCE((SELECT lower_name FROM action_runner_group WHERE id = group_id), '')"
 )
 
@@ -336,6 +328,7 @@ func (opts FindRunnerOptions) ToOrders() string {
 	// status, last_online or name keep a deterministic order across paginated
 	// queries, otherwise the same runner may appear on more than one page.
 	statusRank := runnerStatusRankExpr()
+	direction := util.Iif(strings.HasSuffix(opts.Sort, "_desc"), " DESC, id ASC", " ASC, id ASC")
 	switch opts.Sort {
 	case "online":
 		// Rank by computed status first so idle runners are not interleaved with
@@ -352,46 +345,31 @@ func (opts FindRunnerOptions) ToOrders() string {
 		return "id DESC"
 	case "oldest":
 		return "id ASC"
-	case "type_asc":
-		return runnerOwnerTypeExpr + " ASC, id ASC"
-	case "type_desc":
-		return runnerOwnerTypeExpr + " DESC, id ASC"
-	case "group_asc":
-		return runnerGroupNameExpr + " ASC, id ASC"
-	case "group_desc":
-		return runnerGroupNameExpr + " DESC, id ASC"
-	case "last_online_asc":
-		return "last_online ASC, id ASC"
-	case "last_online_desc":
-		return "last_online DESC, id ASC"
+	case "type_asc", "type_desc":
+		return runnerOwnerTypeExpr + direction
+	case "group_asc", "group_desc":
+		return runnerGroupNameExpr + direction
+	case "last_online_asc", "last_online_desc":
+		return "last_online" + direction
 	}
 	return statusRank + " ASC, is_disabled ASC, last_online DESC, id ASC"
 }
 
-// FindAndCountRunners is db.FindAndCount for runners which also supports sorting by version
+// FindAndCountRunners is db.FindAndCount which also sorts by version, databases can't compare these
 func FindAndCountRunners(ctx context.Context, opts FindRunnerOptions) ([]*ActionRunner, int64, error) {
 	if opts.Sort != "version_asc" && opts.Sort != "version_desc" {
 		return db.FindAndCount[ActionRunner](ctx, opts)
 	}
 
-	// databases can't compare versions, so sort all matching runners in memory
-	page, pageSize := opts.Page, opts.PageSize
-	opts.ListOptions = db.ListOptionsAll
-	runners, err := db.Find[ActionRunner](ctx, opts)
-	if err != nil {
+	var runners []*ActionRunner
+	if err := db.GetEngine(ctx).Where(opts.ToConds()).Find(&runners); err != nil {
 		return nil, 0, err
 	}
-	versions := make(map[int64]*version.Version, len(runners))
-	for _, runner := range runners {
-		if versions[runner.ID], err = version.NewVersion(runner.Version); err != nil {
-			versions[runner.ID] = version.Must(version.NewVersion("0")) // e.g. "dev"
-		}
-	}
 	slices.SortFunc(runners, func(a, b *ActionRunner) int {
-		order := versions[a.ID].Compare(versions[b.ID])
+		order := semver.Compare("v"+strings.TrimPrefix(a.Version, "v"), "v"+strings.TrimPrefix(b.Version, "v"))
 		return cmp.Or(util.Iif(opts.Sort == "version_desc", -order, order), cmp.Compare(a.ID, b.ID))
 	})
-	return util.PaginateSlice(runners, page, pageSize), int64(len(runners)), nil
+	return util.PaginateSlice(runners, opts.Page, opts.PageSize), int64(len(runners)), nil
 }
 
 // GetRunnerByUUID returns a runner via uuid

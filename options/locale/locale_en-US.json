@@ -4034,7 +4034,6 @@
   "actions.runners.bulk_disable_success": "Selected runners disabled successfully",
   "actions.runners.bulk_delete": "Delete selected runners",
   "actions.runners.bulk_delete_success": "Selected runners deleted successfully",
-  "actions.runners.bulk_delete_header": "Confirm to delete the selected runners",
   "actions.runners.bulk_delete_notice": "Tasks running on these runners will be terminated and marked as failed. It may break building workflows.",
   "actions.runners.none": "No runners available",
   "actions.runners.status.unspecified": "Unknown",
