@@ -60,6 +60,11 @@ func listRunners(ctx *context.APIContext, opts *actions_model.FindRunnerOptions)
 		return
 	}
 
+	if err := actions_model.RunnerList(runners).LoadOwners(ctx); err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+
 	res := new(api.ActionRunnersResponse)
 	res.TotalCount = total
 	ctx.SetTotalCountHeader(total)
@@ -103,6 +108,12 @@ func GetRunner(ctx *context.APIContext, ownerID, repoID, runnerID int64) {
 	runner, ok := getRunnerByID(ctx, ownerID, repoID, runnerID)
 	if !ok {
 		return
+	}
+	if runner.OwnerID > 0 && runner.Owner == nil {
+		if err := runner.LoadAttributes(ctx); err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
 	}
 	ctx.JSON(http.StatusOK, convert.ToActionRunner(runner))
 }
