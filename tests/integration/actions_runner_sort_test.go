@@ -158,6 +158,27 @@ func TestRunnerListPage(t *testing.T) {
 		return NewHTMLParser(t, resp.Body).Find("tbody tr td:nth-child(2) a").Map(func(_ int, s *goquery.Selection) string { return s.Text() })
 	}
 
+	filtered := func(query string) []string { return names("?sort=oldest&" + query) }
+	assert.Equal(t, []string{"Sort-global"}, filtered("type=system-global"))
+	assert.Equal(t, []string{"Sort-org"}, filtered("type=organization"))
+	assert.Equal(t, []string{"Sort-user"}, filtered("type=individual"))
+	assert.Equal(t, []string{"Sort-repo"}, filtered("type=repository"))
+	assert.Equal(t, []string{"orphan"}, filtered("status=never_connected"))
+	assert.Empty(t, filtered("disabled=true"))
+	assert.Len(t, filtered("disabled=false&status=invalid"), 5)
+
+	// every status filter must return exactly the runners displayed with that status
+	now := timeutil.TimeStampNow()
+	for name, ts := range map[string][2]timeutil.TimeStamp{
+		"active": {now + 3600, now + 3600}, "idle": {now + 3600, 0}, "offline": {now - 3600, now - 3600}, "stale": {now - 8*24*3600, 0},
+	} {
+		r := &actions_model.ActionRunner{Name: "status-" + name, UUID: name, TokenHash: name, LastOnline: ts[0], LastActive: ts[1]}
+		require.NoError(t, actions_model.CreateRunner(ctx, r))
+		assert.Equal(t, name, r.StatusName())
+		assert.Equal(t, []string{r.Name}, filtered("q=status-&status="+name))
+		require.NoError(t, actions_model.DeleteRunner(ctx, r.ID))
+	}
+
 	assert.Len(t, names(""), 5, "a runner of a missing owner must not break the page")
 	for sort, expected := range map[string][]string{
 		"version_asc":      {"Sort-user", "Sort-repo", "Sort-global", "Sort-org"},

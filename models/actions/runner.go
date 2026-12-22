@@ -81,6 +81,7 @@ type ActionRunner struct {
 const (
 	RunnerOfflineTime = time.Minute
 	RunnerIdleTime    = 10 * time.Second
+	RunnerStaleTime   = 7 * 24 * time.Hour
 	// RunnerHeartbeatInterval is how often last_online is persisted on poll.
 	// Must stay well below RunnerOfflineTime so runners don't flap to offline.
 	RunnerHeartbeatInterval = 30 * time.Second
@@ -115,6 +116,17 @@ func (r *ActionRunner) BelongsToOwnerName() string {
 	return ""
 }
 
+// BelongsToOwnerLink before calling, should guarantee that all attributes are loaded
+func (r *ActionRunner) BelongsToOwnerLink() string {
+	if r.RepoID != 0 && r.Repo != nil {
+		return r.Repo.Link()
+	}
+	if r.OwnerID != 0 && r.Owner != nil {
+		return r.Owner.HomeLink()
+	}
+	return ""
+}
+
 func (r *ActionRunner) BelongsToOwnerType() types.OwnerType {
 	if r.RepoID != 0 {
 		return types.OwnerTypeRepository
@@ -144,7 +156,17 @@ func (r *ActionRunner) Status() runnerv1.RunnerStatus {
 	return runnerv1.RunnerStatus_RUNNER_STATUS_ACTIVE
 }
 
+// RunnerStatusNames are the values of ActionRunner.StatusName, "never_connected" and "stale" are more specific than "offline"
+var RunnerStatusNames = []string{"active", "idle", "offline", "stale", "never_connected"}
+
+// if the logic here changed, you should also modify runnerStatusNameCond
 func (r *ActionRunner) StatusName() string {
+	if r.LastOnline == 0 {
+		return "never_connected"
+	}
+	if time.Since(r.LastOnline.AsTime()) > RunnerStaleTime {
+		return "stale"
+	}
 	return strings.ToLower(strings.TrimPrefix(r.Status().String(), "RUNNER_STATUS_"))
 }
 
@@ -228,8 +250,10 @@ type FindRunnerOptions struct {
 	Filter        string
 	IsOnline      optional.Option[bool]
 	IsDisabled    optional.Option[bool]
-	GlobalOnly    bool // ignored if RepoID or OwnerID is set
-	WithAvailable bool // not only runners belong to, but also runners can be used
+	StatusName    string          // one of RunnerStatusNames, other values are ignored
+	OwnerType     types.OwnerType // see ActionRunner.BelongsToOwnerType, other values are ignored
+	GlobalOnly    bool            // ignored if RepoID or OwnerID is set
+	WithAvailable bool            // not only runners belong to, but also runners can be used
 }
 
 func (opts FindRunnerOptions) ToConds() builder.Cond {
@@ -280,7 +304,44 @@ func (opts FindRunnerOptions) ToConds() builder.Cond {
 	if opts.IsDisabled.Has() {
 		cond = cond.And(builder.Eq{"is_disabled": opts.IsDisabled.Value()})
 	}
-	return cond
+	return cond.And(runnerStatusNameCond(opts.StatusName), runnerOwnerTypeCond(opts.OwnerType))
+}
+
+func runnerStatusNameCond(statusName string) builder.Cond {
+	now := time.Now()
+	online := builder.Gt{"last_online": now.Add(-RunnerOfflineTime).Unix()}
+	idleThreshold := now.Add(-RunnerIdleTime).Unix()
+	staleThreshold := now.Add(-RunnerStaleTime).Unix()
+	switch statusName {
+	case "active":
+		return builder.And(online, builder.Gt{"last_active": idleThreshold})
+	case "idle":
+		return builder.And(online, builder.Lte{"last_active": idleThreshold})
+	case "offline":
+		return builder.And(builder.Not{online}, builder.Gt{"last_online": staleThreshold})
+	case "stale":
+		return builder.And(builder.Lte{"last_online": staleThreshold}, builder.Gt{"last_online": 0})
+	case "never_connected":
+		return builder.Eq{"last_online": 0}
+	}
+	return builder.NewCond()
+}
+
+func runnerOwnerTypeCond(ownerType types.OwnerType) builder.Cond {
+	ownedByUserType := func(userType user_model.UserType) builder.Cond {
+		return builder.Eq{"repo_id": 0}.And(builder.In("owner_id", builder.Select("id").From("`user`").Where(builder.Eq{"`type`": userType})))
+	}
+	switch ownerType {
+	case types.OwnerTypeSystemGlobal:
+		return builder.Eq{"repo_id": 0, "owner_id": 0}
+	case types.OwnerTypeIndividual:
+		return ownedByUserType(user_model.UserTypeIndividual)
+	case types.OwnerTypeOrganization:
+		return ownedByUserType(user_model.UserTypeOrganization)
+	case types.OwnerTypeRepository:
+		return builder.Gt{"repo_id": 0}
+	}
+	return builder.NewCond()
 }
 
 // runnerStatusOrderExpr builds an ORDER BY fragment that ranks runners by their

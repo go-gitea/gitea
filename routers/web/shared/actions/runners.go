@@ -6,13 +6,17 @@ package actions
 import (
 	"cmp"
 	stdctx "context"
+	"fmt"
 	"net/http"
 	"net/url"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
+	"gitea.dev/models/shared/types"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
@@ -39,6 +43,44 @@ func getRunnersCtx(ctx *context.Context) (*runnersCtx, error) {
 	return &runnersCtx{settingsScope: scope, RedirectLink: scope.LinkPrefix + "/runners/"}, nil
 }
 
+type runnerFilterOption struct {
+	Value, Label string
+}
+
+type runnerFilter struct {
+	Param, Title string
+	Value        string // the selected value, empty if not filtered
+	Label        string // the label of the selected value
+	Options      []runnerFilterOption
+}
+
+// newRunnerFilter reads the selected value from the request, unknown values are ignored
+func newRunnerFilter(ctx *context.Context, param, title string, options ...runnerFilterOption) *runnerFilter {
+	filter := &runnerFilter{Param: param, Title: title, Options: options}
+	value := ctx.FormString(param)
+	for _, option := range options {
+		if option.Value == value {
+			filter.Value, filter.Label = option.Value, option.Label
+		}
+	}
+	return filter
+}
+
+// runnerOwnerTypes returns the owner types which can occur in the runner list of the scope
+func runnerOwnerTypes(ctx *context.Context, kind settingsScopeKind) []types.OwnerType {
+	switch kind {
+	case settingsScopeOrg:
+		return []types.OwnerType{types.OwnerTypeSystemGlobal, types.OwnerTypeOrganization}
+	case settingsScopeUser:
+		return []types.OwnerType{types.OwnerTypeSystemGlobal, types.OwnerTypeIndividual}
+	case settingsScopeRepo:
+		ownerType := util.Iif[types.OwnerType](ctx.Repo.Owner.IsOrganization(), types.OwnerTypeOrganization, types.OwnerTypeIndividual)
+		return []types.OwnerType{types.OwnerTypeSystemGlobal, ownerType, types.OwnerTypeRepository}
+	default:
+		return []types.OwnerType{types.OwnerTypeSystemGlobal, types.OwnerTypeOrganization, types.OwnerTypeIndividual, types.OwnerTypeRepository}
+	}
+}
+
 // Runners render settings/actions/runners page for repo level
 func Runners(ctx *context.Context) {
 	ctx.Data["PageIsSharedSettingsRunners"] = true
@@ -51,6 +93,18 @@ func Runners(ctx *context.Context) {
 		return
 	}
 
+	var statusOptions, typeOptions []runnerFilterOption
+	for _, name := range actions_model.RunnerStatusNames {
+		statusOptions = append(statusOptions, runnerFilterOption{name, ctx.Locale.TrString("actions.runners.status." + name)})
+	}
+	for _, ownerType := range runnerOwnerTypes(ctx, rCtx.Kind) {
+		typeOptions = append(typeOptions, runnerFilterOption{string(ownerType), ownerType.LocaleString(ctx.Locale)})
+	}
+	statusFilter := newRunnerFilter(ctx, "status", ctx.Locale.TrString("actions.runners.status"), statusOptions...)
+	typeFilter := newRunnerFilter(ctx, "type", ctx.Locale.TrString("actions.runners.owner_type"), typeOptions...)
+	disabledFilter := newRunnerFilter(ctx, "disabled", ctx.Locale.TrString("actions.runners.availability"),
+		runnerFilterOption{"false", ctx.Locale.TrString("enabled")}, runnerFilterOption{"true", ctx.Locale.TrString("disabled")})
+
 	opts := actions_model.FindRunnerOptions{
 		ListOptions: db.ListOptions{
 			Page:     max(ctx.FormInt("page"), 1),
@@ -61,6 +115,11 @@ func Runners(ctx *context.Context) {
 		OwnerID:       rCtx.OwnerID,
 		RepoID:        rCtx.RepoID,
 		WithAvailable: !rCtx.IsAdmin(),
+		StatusName:    statusFilter.Value,
+		OwnerType:     types.OwnerType(typeFilter.Value),
+	}
+	if disabledFilter.Value != "" {
+		opts.IsDisabled = optional.Some(disabledFilter.Value == "true")
 	}
 
 	runners, count, err := actions_model.FindAndCountRunners(ctx, opts)
@@ -82,6 +141,8 @@ func Runners(ctx *context.Context) {
 	}
 
 	ctx.Data["Keyword"] = opts.Filter
+	ctx.Data["RunnerFilters"] = []*runnerFilter{statusFilter, typeFilter, disabledFilter}
+	ctx.Data["RunnerListFiltered"] = opts.Filter != "" || statusFilter.Value != "" || typeFilter.Value != "" || disabledFilter.Value != ""
 	ctx.Data["Runners"] = runners
 	ctx.Data["Total"] = count
 	ctx.Data["RegistrationToken"] = token.Token
@@ -166,7 +227,6 @@ func RunnersEditPost(ctx *context.Context) {
 	runnerID := ctx.PathParamInt64("runnerid")
 	ownerID := rCtx.OwnerID
 	repoID := rCtx.RepoID
-	redirectTo := rCtx.RedirectLink
 
 	runner, err := actions_model.GetRunnerByID(ctx, runnerID)
 	if err != nil {
@@ -179,6 +239,7 @@ func RunnersEditPost(ctx *context.Context) {
 		return
 	}
 
+	redirectTo := fmt.Sprintf("%s%d", rCtx.RedirectLink, runner.ID)
 	form := web.GetForm[*forms.EditRunnerForm](ctx)
 	descriptionChanged := runner.Description != form.Description
 	runner.Description = form.Description

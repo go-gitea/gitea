@@ -8,10 +8,29 @@
 		</div>
 	</h4>
 	<div class="ui attached segment">
-		<form class="ui form ignore-dirty" id="user-list-search-form" action="{{$.Link}}">
-			<input type="hidden" name="sort" value="{{.SortType}}">
-			{{template "shared/search/combo" dict "Value" .Keyword "Placeholder" (ctx.Locale.Tr "search.runner_kind")}}
-		</form>
+		{{$filterLink := QueryBuild "?" "q" .Keyword "sort" .SortType}}
+		{{range $filter := .RunnerFilters}}{{$filterLink = QueryBuild $filterLink $filter.Param $filter.Value}}{{end}}
+		<div class="flex-text-block tw-flex-wrap">
+			<form class="ui form ignore-dirty tw-flex-1" id="user-list-search-form" action="{{$.Link}}">
+				<input type="hidden" name="sort" value="{{.SortType}}">
+				{{range $filter := .RunnerFilters}}{{if $filter.Value}}<input type="hidden" name="{{$filter.Param}}" value="{{$filter.Value}}">{{end}}{{end}}
+				{{template "shared/search/combo" dict "Value" .Keyword "Placeholder" (ctx.Locale.Tr "search.runner_kind")}}
+			</form>
+			<div class="ui secondary filter menu tw-m-0">
+				{{range $filter := .RunnerFilters}}
+				<div class="ui dropdown item">
+					<span class="text">{{$filter.Title}}{{if $filter.Value}}: {{$filter.Label}}{{end}}</span>
+					{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+					<div class="menu">
+						<a class="item {{if not $filter.Value}}selected{{end}}" href="{{QueryBuild $filterLink $filter.Param ""}}">{{ctx.Locale.Tr "all"}}</a>
+						{{range $option := $filter.Options}}
+						<a class="item {{if eq $option.Value $filter.Value}}selected{{end}}" href="{{QueryBuild $filterLink $filter.Param $option.Value}}">{{$option.Label}}</a>
+						{{end}}
+					</div>
+				</div>
+				{{end}}
+			</div>
+		</div>
 	</div>
 	{{if .AllowBulkActions}}
 	<div class="ui attached segment tw-hidden" data-global-init="initRunnerBulkToolbar">
@@ -92,7 +111,11 @@
 						<td>{{if .LastOnline}}{{DateUtils.TimeSince .LastOnline}}{{else}}{{ctx.Locale.Tr "never"}}{{end}}</td>
 						<td>
 							{{if $editable}}
-								<a href="{{$.Link}}/{{.ID}}" aria-label="{{ctx.Locale.Tr "edit"}}: {{.Name}}">{{svg "octicon-pencil"}}</a>
+								{{$toggleText := ctx.Locale.Tr (Iif .IsDisabled "actions.runners.enable_runner" "actions.runners.disable_runner")}}
+								<div class="flex-text-inline">
+									<a href="{{$.Link}}/{{.ID}}" aria-label="{{ctx.Locale.Tr "edit"}}: {{.Name}}">{{svg "octicon-pencil"}}</a>
+									<button type="button" class="btn interact-fg link-action" data-url="{{$.Link}}/{{.ID}}/update-runner?disabled={{not .IsDisabled}}" data-tooltip-content="{{$toggleText}}" aria-label="{{$toggleText}}: {{.Name}}">{{svg (Iif .IsDisabled "octicon-play" "octicon-pause")}}</button>
+								</div>
 							{{end}}
 						</td>
 					</tr>
@@ -101,7 +124,7 @@
 		</table>
 	</div>
 	{{else}}
-	<div class="ui attached segment tw-text-center">{{ctx.Locale.Tr (Iif .Keyword "search.no_results" "actions.runners.none")}}</div>
+	<div class="ui attached segment tw-text-center">{{ctx.Locale.Tr (Iif .RunnerListFiltered "search.no_results" "actions.runners.none")}}</div>
 	{{end}}
 
 	{{template "base/paginate" .}}
