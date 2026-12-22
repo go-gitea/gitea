@@ -48,19 +48,19 @@ type runnerFilterOption struct {
 }
 
 type runnerFilter struct {
-	Param, Title string
-	Value        string // the selected value, empty if not filtered
-	Label        string // the label of the selected value
-	Options      []runnerFilterOption
+	runnerFilterOption // the selected option, empty if not filtered
+	Param, Title       string
+	Options            []runnerFilterOption
 }
 
 // newRunnerFilter reads the selected value from the request, unknown values are ignored
-func newRunnerFilter(ctx *context.Context, param, title string, options ...runnerFilterOption) *runnerFilter {
-	filter := &runnerFilter{Param: param, Title: title, Options: options}
-	value := ctx.FormString(param)
-	for _, option := range options {
-		if option.Value == value {
-			filter.Value, filter.Label = option.Value, option.Label
+func newRunnerFilter[T ~string](ctx *context.Context, param, titleKey string, values []T, label func(T) string) *runnerFilter {
+	filter := &runnerFilter{Param: param, Title: ctx.Locale.TrString(titleKey)}
+	for _, value := range values {
+		option := runnerFilterOption{string(value), label(value)}
+		filter.Options = append(filter.Options, option)
+		if option.Value == ctx.FormString(param) {
+			filter.runnerFilterOption = option
 		}
 	}
 	return filter
@@ -93,17 +93,14 @@ func Runners(ctx *context.Context) {
 		return
 	}
 
-	var statusOptions, typeOptions []runnerFilterOption
-	for _, name := range actions_model.RunnerStatusNames {
-		statusOptions = append(statusOptions, runnerFilterOption{name, ctx.Locale.TrString("actions.runners.status." + name)})
-	}
-	for _, ownerType := range runnerOwnerTypes(ctx, rCtx.Kind) {
-		typeOptions = append(typeOptions, runnerFilterOption{string(ownerType), ownerType.LocaleString(ctx.Locale)})
-	}
-	statusFilter := newRunnerFilter(ctx, "status", ctx.Locale.TrString("actions.runners.status"), statusOptions...)
-	typeFilter := newRunnerFilter(ctx, "type", ctx.Locale.TrString("actions.runners.owner_type"), typeOptions...)
-	disabledFilter := newRunnerFilter(ctx, "disabled", ctx.Locale.TrString("actions.runners.availability"),
-		runnerFilterOption{"false", ctx.Locale.TrString("enabled")}, runnerFilterOption{"true", ctx.Locale.TrString("disabled")})
+	statusFilter := newRunnerFilter(ctx, "status", "actions.runners.status", actions_model.RunnerStatusNames,
+		func(name string) string { return ctx.Locale.TrString("actions.runners.status." + name) })
+	typeFilter := newRunnerFilter(ctx, "type", "actions.runners.owner_type", runnerOwnerTypes(ctx, rCtx.Kind),
+		func(ownerType types.OwnerType) string { return ownerType.LocaleString(ctx.Locale) })
+	disabledFilter := newRunnerFilter(ctx, "disabled", "actions.runners.availability", []string{"false", "true"},
+		func(disabled string) string {
+			return ctx.Locale.TrString(util.Iif(disabled == "true", "disabled", "enabled"))
+		})
 
 	opts := actions_model.FindRunnerOptions{
 		ListOptions: db.ListOptions{
@@ -115,11 +112,9 @@ func Runners(ctx *context.Context) {
 		OwnerID:       rCtx.OwnerID,
 		RepoID:        rCtx.RepoID,
 		WithAvailable: !rCtx.IsAdmin(),
+		IsDisabled:    optional.ParseBool(disabledFilter.Value),
 		StatusName:    statusFilter.Value,
 		OwnerType:     types.OwnerType(typeFilter.Value),
-	}
-	if disabledFilter.Value != "" {
-		opts.IsDisabled = optional.Some(disabledFilter.Value == "true")
 	}
 
 	runners, count, err := actions_model.FindAndCountRunners(ctx, opts)
@@ -142,7 +137,7 @@ func Runners(ctx *context.Context) {
 
 	ctx.Data["Keyword"] = opts.Filter
 	ctx.Data["RunnerFilters"] = []*runnerFilter{statusFilter, typeFilter, disabledFilter}
-	ctx.Data["RunnerListFiltered"] = opts.Filter != "" || statusFilter.Value != "" || typeFilter.Value != "" || disabledFilter.Value != ""
+	ctx.Data["RunnerListFiltered"] = opts.Filter+statusFilter.Value+typeFilter.Value+disabledFilter.Value != ""
 	ctx.Data["Runners"] = runners
 	ctx.Data["Total"] = count
 	ctx.Data["RegistrationToken"] = token.Token

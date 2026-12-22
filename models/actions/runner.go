@@ -107,10 +107,10 @@ func ShouldPersistLastActive(last timeutil.TimeStamp, now time.Time) bool {
 // BelongsToOwnerName before calling, should guarantee that all attributes are loaded
 func (r *ActionRunner) BelongsToOwnerName() string {
 	// the owner or repo is nil if it was deleted without its runners, see FixRunnersWithoutBelongingOwner
-	if r.RepoID != 0 && r.Repo != nil {
+	if r.Repo != nil {
 		return r.Repo.FullName()
 	}
-	if r.OwnerID != 0 && r.Owner != nil {
+	if r.Owner != nil {
 		return r.Owner.Name
 	}
 	return ""
@@ -118,10 +118,10 @@ func (r *ActionRunner) BelongsToOwnerName() string {
 
 // BelongsToOwnerLink before calling, should guarantee that all attributes are loaded
 func (r *ActionRunner) BelongsToOwnerLink() string {
-	if r.RepoID != 0 && r.Repo != nil {
+	if r.Repo != nil {
 		return r.Repo.Link()
 	}
-	if r.OwnerID != 0 && r.Owner != nil {
+	if r.Owner != nil {
 		return r.Owner.HomeLink()
 	}
 	return ""
@@ -156,10 +156,10 @@ func (r *ActionRunner) Status() runnerv1.RunnerStatus {
 	return runnerv1.RunnerStatus_RUNNER_STATUS_ACTIVE
 }
 
-// RunnerStatusNames are the values of ActionRunner.StatusName, "never_connected" and "stale" are more specific than "offline"
+// RunnerStatusNames are the values of ActionRunner.StatusName, indexed by their rank in runnerStatusRankExpr
 var RunnerStatusNames = []string{"active", "idle", "offline", "stale", "never_connected"}
 
-// if the logic here changed, you should also modify runnerStatusNameCond
+// if the logic here changed, you should also modify runnerStatusRankExpr
 func (r *ActionRunner) StatusName() string {
 	if r.LastOnline == 0 {
 		return "never_connected"
@@ -250,10 +250,10 @@ type FindRunnerOptions struct {
 	Filter        string
 	IsOnline      optional.Option[bool]
 	IsDisabled    optional.Option[bool]
-	StatusName    string          // one of RunnerStatusNames, other values are ignored
-	OwnerType     types.OwnerType // see ActionRunner.BelongsToOwnerType, other values are ignored
-	GlobalOnly    bool            // ignored if RepoID or OwnerID is set
-	WithAvailable bool            // not only runners belong to, but also runners can be used
+	StatusName    string // one of RunnerStatusNames
+	OwnerType     types.OwnerType
+	GlobalOnly    bool // ignored if RepoID or OwnerID is set
+	WithAvailable bool // not only runners belong to, but also runners can be used
 }
 
 func (opts FindRunnerOptions) ToConds() builder.Cond {
@@ -304,69 +304,38 @@ func (opts FindRunnerOptions) ToConds() builder.Cond {
 	if opts.IsDisabled.Has() {
 		cond = cond.And(builder.Eq{"is_disabled": opts.IsDisabled.Value()})
 	}
-	return cond.And(runnerStatusNameCond(opts.StatusName), runnerOwnerTypeCond(opts.OwnerType))
+	if opts.StatusName != "" {
+		cond = cond.And(builder.Expr(runnerStatusRankExpr()+" = ?", slices.Index(RunnerStatusNames, opts.StatusName)))
+	}
+	if opts.OwnerType != "" {
+		cond = cond.And(builder.Expr(runnerOwnerTypeExpr+" = ?", string(opts.OwnerType)))
+	}
+	return cond
 }
 
-func runnerStatusNameCond(statusName string) builder.Cond {
-	now := time.Now()
-	online := builder.Gt{"last_online": now.Add(-RunnerOfflineTime).Unix()}
-	idleThreshold := now.Add(-RunnerIdleTime).Unix()
-	staleThreshold := now.Add(-RunnerStaleTime).Unix()
-	switch statusName {
-	case "active":
-		return builder.And(online, builder.Gt{"last_active": idleThreshold})
-	case "idle":
-		return builder.And(online, builder.Lte{"last_active": idleThreshold})
-	case "offline":
-		return builder.And(builder.Not{online}, builder.Gt{"last_online": staleThreshold})
-	case "stale":
-		return builder.And(builder.Lte{"last_online": staleThreshold}, builder.Gt{"last_online": 0})
-	case "never_connected":
-		return builder.Eq{"last_online": 0}
-	}
-	return builder.NewCond()
-}
-
-func runnerOwnerTypeCond(ownerType types.OwnerType) builder.Cond {
-	ownedByUserType := func(userType user_model.UserType) builder.Cond {
-		return builder.Eq{"repo_id": 0}.And(builder.In("owner_id", builder.Select("id").From("`user`").Where(builder.Eq{"`type`": userType})))
-	}
-	switch ownerType {
-	case types.OwnerTypeSystemGlobal:
-		return builder.Eq{"repo_id": 0, "owner_id": 0}
-	case types.OwnerTypeIndividual:
-		return ownedByUserType(user_model.UserTypeIndividual)
-	case types.OwnerTypeOrganization:
-		return ownedByUserType(user_model.UserTypeOrganization)
-	case types.OwnerTypeRepository:
-		return builder.Gt{"repo_id": 0}
-	}
-	return builder.NewCond()
-}
-
-// runnerStatusOrderExpr builds an ORDER BY fragment that ranks runners by their
-// computed status (see ActionRunner.Status): active (0), idle (1), offline (2).
+// runnerStatusRankExpr builds an SQL expression that ranks runners by their
+// computed status (see ActionRunner.StatusName), the rank is the index in RunnerStatusNames.
 // The thresholds are evaluated against the current time, mirroring ToConds, so
 // sorting by status groups active and idle runners instead of interleaving them
 // by raw last_online.
-func runnerStatusOrderExpr() string {
+func runnerStatusRankExpr() string {
 	now := time.Now()
-	offlineThreshold := now.Add(-RunnerOfflineTime).Unix()
-	idleThreshold := now.Add(-RunnerIdleTime).Unix()
-	return fmt.Sprintf("CASE WHEN last_online <= %d THEN 2 WHEN last_active <= %d THEN 1 ELSE 0 END", offlineThreshold, idleThreshold)
+	return fmt.Sprintf("CASE WHEN last_online = 0 THEN 4 WHEN last_online <= %d THEN 3 WHEN last_online <= %d THEN 2 WHEN last_active <= %d THEN 1 ELSE 0 END",
+		now.Add(-RunnerStaleTime).Unix(), now.Add(-RunnerOfflineTime).Unix(), now.Add(-RunnerIdleTime).Unix())
 }
 
 const (
-	// runnerTypeOrderExpr ranks runners by BelongsToOwnerType: global, user, organization, repository
-	runnerTypeOrderExpr  = "CASE WHEN repo_id > 0 THEN 3 WHEN owner_id = 0 THEN 0 WHEN owner_id IN (SELECT id FROM `user` WHERE `type` = 0) THEN 1 ELSE 2 END"
-	runnerGroupOrderExpr = "COALESCE((SELECT lower_name FROM action_runner_group WHERE id = group_id), '')"
+	// runnerOwnerTypeExpr is the SQL equivalent of ActionRunner.BelongsToOwnerType
+	runnerOwnerTypeExpr = "CASE WHEN repo_id > 0 THEN 'repository' WHEN owner_id = 0 THEN 'system-global'" +
+		" WHEN owner_id IN (SELECT id FROM `user` WHERE `type` = 0) THEN 'individual' WHEN owner_id IN (SELECT id FROM `user` WHERE `type` = 1) THEN 'organization' ELSE '' END"
+	runnerGroupNameExpr = "COALESCE((SELECT lower_name FROM action_runner_group WHERE id = group_id), '')"
 )
 
 func (opts FindRunnerOptions) ToOrders() string {
 	// A unique tiebreaker (id) is appended so that runners sharing the same
 	// status, last_online or name keep a deterministic order across paginated
 	// queries, otherwise the same runner may appear on more than one page.
-	statusRank := runnerStatusOrderExpr()
+	statusRank := runnerStatusRankExpr()
 	switch opts.Sort {
 	case "online":
 		// Rank by computed status first so idle runners are not interleaved with
@@ -384,13 +353,13 @@ func (opts FindRunnerOptions) ToOrders() string {
 	case "oldest":
 		return "id ASC"
 	case "type_asc":
-		return runnerTypeOrderExpr + " ASC, id ASC"
+		return runnerOwnerTypeExpr + " ASC, id ASC"
 	case "type_desc":
-		return runnerTypeOrderExpr + " DESC, id ASC"
+		return runnerOwnerTypeExpr + " DESC, id ASC"
 	case "group_asc":
-		return runnerGroupOrderExpr + " ASC, id ASC"
+		return runnerGroupNameExpr + " ASC, id ASC"
 	case "group_desc":
-		return runnerGroupOrderExpr + " DESC, id ASC"
+		return runnerGroupNameExpr + " DESC, id ASC"
 	case "last_online_asc":
 		return "last_online ASC, id ASC"
 	case "last_online_desc":
@@ -412,37 +381,17 @@ func FindAndCountRunners(ctx context.Context, opts FindRunnerOptions) ([]*Action
 	if err != nil {
 		return nil, 0, err
 	}
-	sortRunnersByVersion(runners, opts.Sort == "version_desc")
-	return util.PaginateSlice(runners, page, pageSize), int64(len(runners)), nil
-}
-
-// sortRunnersByVersion treats unparsable versions like "dev" as lower than any valid version
-func sortRunnersByVersion(runners []*ActionRunner, desc bool) {
-	versions := make(map[string]*version.Version)
+	versions := make(map[int64]*version.Version, len(runners))
 	for _, runner := range runners {
-		if _, ok := versions[runner.Version]; !ok {
-			versions[runner.Version], _ = version.NewVersion(runner.Version)
+		if versions[runner.ID], err = version.NewVersion(runner.Version); err != nil {
+			versions[runner.ID] = version.Must(version.NewVersion("0")) // e.g. "dev"
 		}
-	}
-	compareVersions := func(a, b string) int {
-		va, vb := versions[a], versions[b]
-		switch {
-		case va != nil && vb != nil:
-			return va.Compare(vb)
-		case va != nil:
-			return 1
-		case vb != nil:
-			return -1
-		}
-		return strings.Compare(a, b)
 	}
 	slices.SortFunc(runners, func(a, b *ActionRunner) int {
-		order := compareVersions(a.Version, b.Version)
-		if desc {
-			order = -order
-		}
-		return cmp.Or(order, cmp.Compare(a.ID, b.ID))
+		order := versions[a.ID].Compare(versions[b.ID])
+		return cmp.Or(util.Iif(opts.Sort == "version_desc", -order, order), cmp.Compare(a.ID, b.ID))
 	})
+	return util.PaginateSlice(runners, page, pageSize), int64(len(runners)), nil
 }
 
 // GetRunnerByUUID returns a runner via uuid

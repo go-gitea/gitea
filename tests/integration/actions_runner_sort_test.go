@@ -183,8 +183,8 @@ func TestRunnerListPage(t *testing.T) {
 	for sort, expected := range map[string][]string{
 		"version_asc":      {"Sort-user", "Sort-repo", "Sort-global", "Sort-org"},
 		"version_desc":     {"Sort-org", "Sort-global", "Sort-repo", "Sort-user"},
-		"type_asc":         {"Sort-global", "Sort-user", "Sort-org", "Sort-repo"},
-		"type_desc":        {"Sort-repo", "Sort-org", "Sort-user", "Sort-global"},
+		"type_asc":         {"Sort-user", "Sort-org", "Sort-repo", "Sort-global"},
+		"type_desc":        {"Sort-global", "Sort-repo", "Sort-org", "Sort-user"},
 		"group_asc":        {"Sort-repo", "Sort-org", "Sort-user", "Sort-global"},
 		"group_desc":       {"Sort-global", "Sort-repo", "Sort-org", "Sort-user"},
 		"last_online_asc":  {"Sort-repo", "Sort-user", "Sort-global", "Sort-org"},
