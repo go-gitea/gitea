@@ -63,7 +63,7 @@ export function initMarkupCodeMermaid(elMarkup: HTMLElement): void {
   // .markup code.language-mermaid
   const attrMermaidRendered = 'data-markup-mermaid-rendered';
   for (const elCodeBlock of queryElems(elMarkup, 'pre.code-block code.language-mermaid')) {
-    const parentContainer = elCodeBlock.closest('pre.code-block')!;
+    const parentContainer = elCodeBlock.closest('pre.code-block')!; // it must exist, if no, there must be a bug
     if (parentContainer.hasAttribute(attrMermaidRendered)) continue;
     parentContainer.setAttribute(attrMermaidRendered, 'true');
     const source = elCodeBlock.textContent;
