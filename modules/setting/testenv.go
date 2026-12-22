@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"gitea.dev/modules/auth/password/hash"
 	"gitea.dev/modules/consts"
@@ -144,6 +145,12 @@ func PrepareIntegrationTestConfig() (workPath string, err error) {
 		_, _ = fmt.Fprintf(os.Stderr, "Environment variable GITEA_TEST_DATABASE not set - defaulting to %s\n", testDatabase)
 	}
 
+	leftovers, _ := filepath.Glob(filepath.Join(giteaTestRoot, "tests/integration/gitea-integration-*"))
+	for _, path := range leftovers {
+		if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > 24*time.Hour { // newer ones can be in use or needed for debugging
+			_ = os.RemoveAll(path)
+		}
+	}
 	workPath, err = os.MkdirTemp(filepath.Join(giteaTestRoot, "tests/integration"), "gitea-integration-"+testDatabase+"-")
 	if err != nil {
 		return "", err
