@@ -248,6 +248,7 @@ type FindRunnerOptions struct {
 	IsDisabled    optional.Option[bool]
 	StatusName    string
 	OwnerType     types.OwnerType
+	Ephemeral     optional.Option[bool]
 	GlobalOnly    bool // ignored if RepoID or OwnerID is set
 	WithAvailable bool // not only runners belong to, but also runners can be used
 }
@@ -305,6 +306,9 @@ func (opts FindRunnerOptions) ToConds() builder.Cond {
 	}
 	if opts.OwnerType != "" {
 		cond = cond.And(builder.Expr(runnerOwnerTypeExpr+" = ?", string(opts.OwnerType)))
+	}
+	if opts.Ephemeral.Has() {
+		cond = cond.And(builder.Eq{"ephemeral": opts.Ephemeral.Value()})
 	}
 	return cond
 }
@@ -459,6 +463,38 @@ func CreateRunner(ctx context.Context, t *ActionRunner) error {
 	}
 	t.Name = util.EllipsisDisplayString(t.Name, 255)
 	return db.Insert(ctx, t)
+}
+
+// RunnerStatusCounts holds non-deleted runner counts split by computed status for a disabled state.
+type RunnerStatusCounts struct {
+	IsDisabled bool  `xorm:"is_disabled"`
+	Offline    int64 `xorm:"offline_count"`
+	Idle       int64 `xorm:"idle_count"`
+	Active     int64 `xorm:"active_count"`
+}
+
+// CountRunnersByStatus returns non-deleted runner counts grouped by disabled state and computed status.
+func CountRunnersByStatus(ctx context.Context) ([]RunnerStatusCounts, error) {
+	now := time.Now()
+	offlineThreshold := now.Add(-RunnerOfflineTime).Unix()
+	idleThreshold := now.Add(-RunnerIdleTime).Unix()
+
+	var counts []RunnerStatusCounts
+	err := db.GetEngine(ctx).
+		Table("action_runner").
+		Select(fmt.Sprintf(
+			"is_disabled, "+
+				"SUM(CASE WHEN last_online IS NULL OR last_online <= %d THEN 1 ELSE 0 END) AS offline_count, "+
+				"SUM(CASE WHEN last_online > %d AND (last_active IS NULL OR last_active <= %d) THEN 1 ELSE 0 END) AS idle_count, "+
+				"SUM(CASE WHEN last_online > %d AND last_active > %d THEN 1 ELSE 0 END) AS active_count",
+			offlineThreshold,
+			offlineThreshold, idleThreshold,
+			offlineThreshold, idleThreshold,
+		)).
+		Where(builder.Eq{"deleted": 0}.Or(builder.IsNull{"deleted"})).
+		GroupBy("is_disabled").
+		Find(&counts)
+	return counts, err
 }
 
 func CountRunnersWithoutBelongingOwner(ctx context.Context) (int64, error) {

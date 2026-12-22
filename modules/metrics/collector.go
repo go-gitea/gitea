@@ -4,10 +4,17 @@
 package metrics
 
 import (
+	"context"
 	"runtime"
+	"strconv"
 
+	actions_model "gitea.dev/models/actions"
 	activities_model "gitea.dev/models/activities"
+	"gitea.dev/models/db"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/graceful"
+	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -18,34 +25,40 @@ const namespace = "gitea_"
 // Collector implements the prometheus.Collector interface and
 // exposes gitea metrics for prometheus
 type Collector struct {
-	Accesses           *prometheus.Desc
-	Attachments        *prometheus.Desc
-	BuildInfo          *prometheus.Desc
-	Comments           *prometheus.Desc
-	Follows            *prometheus.Desc
-	HookTasks          *prometheus.Desc
-	Issues             *prometheus.Desc
-	IssuesOpen         *prometheus.Desc
-	IssuesClosed       *prometheus.Desc
-	IssuesByLabel      *prometheus.Desc
-	IssuesByRepository *prometheus.Desc
-	Labels             *prometheus.Desc
-	LoginSources       *prometheus.Desc
-	Milestones         *prometheus.Desc
-	Mirrors            *prometheus.Desc
-	Oauths             *prometheus.Desc
-	Organizations      *prometheus.Desc
-	Projects           *prometheus.Desc
-	ProjectColumns     *prometheus.Desc
-	PublicKeys         *prometheus.Desc
-	Releases           *prometheus.Desc
-	Repositories       *prometheus.Desc
-	Stars              *prometheus.Desc
-	Teams              *prometheus.Desc
-	UpdateTasks        *prometheus.Desc
-	Users              *prometheus.Desc
-	Watches            *prometheus.Desc
-	Webhooks           *prometheus.Desc
+	Accesses                *prometheus.Desc
+	ActionsRunners          *prometheus.Desc
+	ActionsRunnerBusy       *prometheus.Desc
+	ActionsRunnerDisabled   *prometheus.Desc
+	ActionsRunnerInfo       *prometheus.Desc
+	ActionsRunnerLastOnline *prometheus.Desc
+	ActionsRunnerOnline     *prometheus.Desc
+	Attachments             *prometheus.Desc
+	BuildInfo               *prometheus.Desc
+	Comments                *prometheus.Desc
+	Follows                 *prometheus.Desc
+	HookTasks               *prometheus.Desc
+	Issues                  *prometheus.Desc
+	IssuesOpen              *prometheus.Desc
+	IssuesClosed            *prometheus.Desc
+	IssuesByLabel           *prometheus.Desc
+	IssuesByRepository      *prometheus.Desc
+	Labels                  *prometheus.Desc
+	LoginSources            *prometheus.Desc
+	Milestones              *prometheus.Desc
+	Mirrors                 *prometheus.Desc
+	Oauths                  *prometheus.Desc
+	Organizations           *prometheus.Desc
+	Projects                *prometheus.Desc
+	ProjectColumns          *prometheus.Desc
+	PublicKeys              *prometheus.Desc
+	Releases                *prometheus.Desc
+	Repositories            *prometheus.Desc
+	Stars                   *prometheus.Desc
+	Teams                   *prometheus.Desc
+	UpdateTasks             *prometheus.Desc
+	Users                   *prometheus.Desc
+	Watches                 *prometheus.Desc
+	Webhooks                *prometheus.Desc
 }
 
 // NewCollector returns a new Collector with all prometheus.Desc initialized
@@ -55,6 +68,36 @@ func NewCollector() Collector {
 			namespace+"accesses",
 			"Number of Accesses",
 			nil, nil,
+		),
+		ActionsRunners: prometheus.NewDesc(
+			namespace+"actions_runners",
+			"Number of Actions runners",
+			[]string{"status", "disabled"}, nil,
+		),
+		ActionsRunnerBusy: prometheus.NewDesc(
+			namespace+"actions_runner_busy",
+			"Whether the Actions runner is busy",
+			[]string{"id"}, nil,
+		),
+		ActionsRunnerDisabled: prometheus.NewDesc(
+			namespace+"actions_runner_disabled",
+			"Whether the Actions runner is disabled",
+			[]string{"id"}, nil,
+		),
+		ActionsRunnerInfo: prometheus.NewDesc(
+			namespace+"actions_runner_info",
+			"Actions runner metadata",
+			[]string{"id", "name", "scope", "version"}, nil,
+		),
+		ActionsRunnerLastOnline: prometheus.NewDesc(
+			namespace+"actions_runner_last_online_timestamp_seconds",
+			"Unix timestamp when the Actions runner was last online",
+			[]string{"id"}, nil,
+		),
+		ActionsRunnerOnline: prometheus.NewDesc(
+			namespace+"actions_runner_online",
+			"Whether the Actions runner is online",
+			[]string{"id"}, nil,
 		),
 		Attachments: prometheus.NewDesc(
 			namespace+"attachments",
@@ -202,6 +245,12 @@ func NewCollector() Collector {
 // Describe returns all possible prometheus.Desc
 func (c Collector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.Accesses
+	ch <- c.ActionsRunners
+	ch <- c.ActionsRunnerBusy
+	ch <- c.ActionsRunnerDisabled
+	ch <- c.ActionsRunnerInfo
+	ch <- c.ActionsRunnerLastOnline
+	ch <- c.ActionsRunnerOnline
 	ch <- c.Attachments
 	ch <- c.BuildInfo
 	ch <- c.Comments
@@ -233,7 +282,8 @@ func (c Collector) Describe(ch chan<- *prometheus.Desc) {
 
 // Collect returns the metrics with values
 func (c Collector) Collect(ch chan<- prometheus.Metric) {
-	stats := activities_model.GetStatistic(graceful.GetManager().ShutdownContext())
+	ctx := graceful.GetManager().ShutdownContext()
+	stats := activities_model.GetStatistic(ctx)
 
 	ch <- prometheus.MustNewConstMetric(
 		c.Accesses,
@@ -392,4 +442,91 @@ func (c Collector) Collect(ch chan<- prometheus.Metric) {
 		prometheus.GaugeValue,
 		float64(stats.Counter.Webhook),
 	)
+
+	if setting.Actions.Enabled {
+		c.collectActionsRunners(ctx, ch)
+	}
+}
+
+func (c Collector) collectActionsRunners(ctx context.Context, ch chan<- prometheus.Metric) {
+	counts, err := actions_model.CountRunnersByStatus(ctx)
+	if err != nil {
+		log.Error("CountRunnersByStatus: %v", err)
+	} else {
+		var enabledCounts, disabledCounts actions_model.RunnerStatusCounts
+		for _, row := range counts {
+			if row.IsDisabled {
+				disabledCounts = row
+			} else {
+				enabledCounts = row
+			}
+		}
+		for _, group := range []struct {
+			disabled string
+			counts   actions_model.RunnerStatusCounts
+		}{
+			{"false", enabledCounts},
+			{"true", disabledCounts},
+		} {
+			ch <- prometheus.MustNewConstMetric(c.ActionsRunners, prometheus.GaugeValue, float64(group.counts.Offline), "offline", group.disabled)
+			ch <- prometheus.MustNewConstMetric(c.ActionsRunners, prometheus.GaugeValue, float64(group.counts.Idle), "idle", group.disabled)
+			ch <- prometheus.MustNewConstMetric(c.ActionsRunners, prometheus.GaugeValue, float64(group.counts.Active), "active", group.disabled)
+		}
+	}
+
+	if !setting.Metrics.EnabledActionsRunners {
+		return
+	}
+
+	runners, err := db.Find[actions_model.ActionRunner](ctx, actions_model.FindRunnerOptions{
+		Ephemeral: optional.Some(false),
+	})
+	if err != nil {
+		log.Error("Find persistent runners for metrics: %v", err)
+		return
+	}
+	if err := actions_model.RunnerList(runners).LoadOwners(ctx); err != nil {
+		log.Error("LoadOwners for runner metrics: %v", err)
+		return
+	}
+
+	for _, runner := range runners {
+		id := strconv.FormatInt(runner.ID, 10)
+		statusName := runner.StatusName()
+		var online, busy, disabled float64
+		if statusName != "offline" {
+			online = 1
+		}
+		if statusName == "active" {
+			busy = 1
+		}
+		if runner.IsDisabled {
+			disabled = 1
+		}
+
+		ch <- prometheus.MustNewConstMetric(c.ActionsRunnerInfo, prometheus.GaugeValue, 1, id, runner.Name, runnerScope(runner), runner.Version)
+		ch <- prometheus.MustNewConstMetric(c.ActionsRunnerOnline, prometheus.GaugeValue, online, id)
+		ch <- prometheus.MustNewConstMetric(c.ActionsRunnerBusy, prometheus.GaugeValue, busy, id)
+		ch <- prometheus.MustNewConstMetric(c.ActionsRunnerDisabled, prometheus.GaugeValue, disabled, id)
+		if runner.LastOnline > 0 {
+			ch <- prometheus.MustNewConstMetric(c.ActionsRunnerLastOnline, prometheus.GaugeValue, float64(runner.LastOnline), id)
+		}
+	}
+}
+
+func runnerScope(r *actions_model.ActionRunner) string {
+	switch {
+	case r.RepoID != 0:
+		return "repo"
+	case r.OwnerID == 0:
+		return "global"
+	case r.Owner != nil:
+		switch r.Owner.Type {
+		case user_model.UserTypeOrganization:
+			return "org"
+		case user_model.UserTypeIndividual:
+			return "user"
+		}
+	}
+	return ""
 }
