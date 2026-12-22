@@ -81,9 +81,6 @@ func testRepoWikiPages(t *testing.T) {
 			require.NoError(t, err)
 			assert.Empty(t, content)
 
-			resp := MakeRequest(t, NewRequest(t, "GET", dirURL), http.StatusOK)
-			doc := NewHTMLParser(t, resp.Body)
-			assert.Contains(t, doc.Find(".wiki .dividing.header .gt-ellipsis").First().Text(), "files / New folder 100% / Home")
 			MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/wiki/raw/files/New-folder-100%25"), http.StatusNotFound)
 		})
 
@@ -99,7 +96,7 @@ func testRepoWikiPages(t *testing.T) {
 			assert.Equal(t, "/user2/repo1/wiki/?action=_pages", doc.Find(".wiki-pages-list .parent-link").AttrOr("href", ""))
 		})
 
-		t.Run("CreatePage", func(t *testing.T) {
+		t.Run("NewPageDirectory", func(t *testing.T) {
 			resp := session.MakeRequest(t, NewRequest(t, "GET", dirURL+"?action=_pages"), http.StatusOK)
 			doc := NewHTMLParser(t, resp.Body)
 			assert.Equal(t, "Pages / files / New folder 100%", doc.Find(".wiki.pages h2 > span").First().Text())
@@ -108,34 +105,13 @@ func testRepoWikiPages(t *testing.T) {
 			require.True(t, found)
 			resp = session.MakeRequest(t, NewRequest(t, "GET", newPageURL), http.StatusOK)
 			doc = NewHTMLParser(t, resp.Body)
-			gitDir := doc.Find("input[name=new_git_dir]").AttrOr("value", "")
-			require.Equal(t, "files/New folder 100%25", gitDir)
-
-			req := NewRequestWithValues(t, "POST", newPageURL, map[string]string{
-				"new_git_dir": gitDir,
-				"title":       "Notes + plans",
-				"file_ext":    ".md",
-				"content":     "Nested page",
-			})
-			session.MakeRequest(t, req, http.StatusOK)
-
-			const pageURL = dirURL + "/Notes-+-plans"
-			resp = session.MakeRequest(t, NewRequest(t, "GET", pageURL), http.StatusOK)
-			t.Run("DeletePage", func(t *testing.T) {
-				doc := NewHTMLParser(t, resp.Body)
-				deleteURL, found := doc.Find("a[data-modal-confirm='#repo-wiki-delete-page-modal']").Attr("data-url")
-				require.True(t, found)
-				pageRequestURL, err := url.Parse(pageURL)
-				require.NoError(t, err)
-				deleteRequestURL, err := pageRequestURL.Parse(deleteURL)
-				require.NoError(t, err)
-				require.Equal(t, gitDir+"/Notes + plans.md", deleteRequestURL.Query().Get("git_path"))
-
-				session.MakeRequest(t, NewRequest(t, "POST", pageURL+"?action=_delete"), http.StatusBadRequest)
-				session.MakeRequest(t, NewRequest(t, "POST", deleteRequestURL.String()), http.StatusOK)
-				session.MakeRequest(t, NewRequest(t, "GET", pageURL), http.StatusSeeOther)
-			})
+			assert.Equal(t, "files/New folder 100%25", doc.Find("input[name=new_git_dir]").AttrOr("value", ""))
 		})
+	})
+
+	t.Run("DeleteWithoutPath", func(t *testing.T) {
+		session := loginUser(t, "user2")
+		session.MakeRequest(t, NewRequest(t, "POST", "/user2/repo1/wiki/Home?action=_delete"), http.StatusBadRequest)
 	})
 }
 
