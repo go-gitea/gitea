@@ -8,6 +8,7 @@ import (
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/markup"
 	"gitea.dev/modules/reqctx"
 
 	"github.com/stretchr/testify/assert"
@@ -133,4 +134,12 @@ func TestWikiDirectoryPaths(t *testing.T) {
 		require.Len(t, entries, 2)
 		assert.ElementsMatch(t, []string{"Setup Notes", "Setup-Notes"}, []string{entries[0].WebTitle, entries[1].WebTitle})
 	})
+}
+
+func TestDetectRenderablePageExt(t *testing.T) {
+	assert.Equal(t, "", detectRenderablePageExt("foo"))
+	assert.Equal(t, ".md", detectRenderablePageExt("foo.md"))
+	_, ext := markup.DetectRendererTypeByFileExt("openapi.yaml")
+	assert.Equal(t, "", ext)
+	assert.Equal(t, "", detectRenderablePageExt("openapi.yaml"))
 }

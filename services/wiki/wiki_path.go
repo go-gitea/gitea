@@ -190,6 +190,19 @@ func (e *EntryMeta) MatchesExactGitPath(webPath string) bool {
 	return matchesExactGitPath(e.GitPath, decodeWebPath(webPath))
 }
 
+func detectRenderablePageExt(name string) string {
+	r, ext := markup.DetectRendererTypeByFileExt(name)
+	if r == nil {
+		return ""
+	}
+	renderOpts, hasOpts := markup.GetExternalRendererOptions(r)
+	if hasOpts && renderOpts.DisplayInIframe {
+		// if the rendered content is displayed in an iframe, it's not supported yet
+		return ""
+	}
+	return ext
+}
+
 func (ctx *WikiContext) matchGitPathSegment(wps decodedWebPathSegment, entry *git.TreeEntry) (matched bool, ambiguousChars int) {
 	webTitle := string(wps)
 	name := entry.Name()
@@ -201,7 +214,7 @@ func (ctx *WikiContext) matchGitPathSegment(wps decodedWebPathSegment, entry *gi
 	if entry.IsDir() {
 		gitTitle = ctx.gitDirectoryTitle(name)
 	} else {
-		if _, ext := markup.DetectRendererTypeByFilenameExtractExt(name); ext != "" {
+		if ext := detectRenderablePageExt(name); ext != "" {
 			title, hasDashMarker := ctx.gitPageTitle(name, ext)
 			if !ctx.isFileTitleFormatV2() && webTitle == decodeRawName(legacyTitleToWebPath(title, hasDashMarker)) {
 				return true, 0
@@ -344,7 +357,7 @@ func (ctx *WikiContext) gitEntryToMeta(gitDir string, entry *git.TreeEntry) *Ent
 	if entry.IsDir() {
 		webTitle = ctx.gitDirectoryTitle(entry.Name())
 	} else {
-		_, pageExt = markup.DetectRendererTypeByFilenameExtractExt(entry.Name())
+		pageExt = detectRenderablePageExt(entry.Name())
 		if pageExt != "" {
 			webTitle, _ = ctx.gitPageTitle(entry.Name(), pageExt)
 		}

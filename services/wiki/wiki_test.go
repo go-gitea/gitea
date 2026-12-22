@@ -10,16 +10,15 @@ import (
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/markup"
+	"gitea.dev/modules/markup/external"
 	repo_service "gitea.dev/services/repository"
-
-	_ "gitea.dev/models/actions"
-	_ "gitea.dev/modules/markup/orgmode"
 
 	"github.com/stretchr/testify/assert"
 )
 
 func TestMain(m *testing.M) {
 	markup.RefreshFileNamePatterns()
+	external.RegisterRenderers()
 	unittest.MainTest(m)
 }
 

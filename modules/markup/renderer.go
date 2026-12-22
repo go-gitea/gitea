@@ -70,7 +70,7 @@ func IsInlineRenderedFile(filename string) bool {
 	return RendererNeedPostProcess(renderer) && !opts.SanitizerDisabled
 }
 
-func DetectRendererTypeByFilenameExtractExt(filename string) (Renderer, string) {
+func DetectRendererTypeByFileExt(filename string) (Renderer, string) {
 	basename := path.Base(strings.ToLower(filename))
 	ext1 := path.Ext(basename)
 	if renderer := fileNameRenderers[basename]; renderer != nil {
@@ -89,7 +89,7 @@ func DetectRendererTypeByFilenameExtractExt(filename string) (Renderer, string) 
 }
 
 func DetectRendererTypeByFilename(filename string) Renderer {
-	renderer, _ := DetectRendererTypeByFilenameExtractExt(filename)
+	renderer, _ := DetectRendererTypeByFileExt(filename)
 	return renderer
 }
 
