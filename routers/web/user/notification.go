@@ -221,8 +221,6 @@ func NotificationPurgePagePost(ctx *context.Context) {
 
 // NotificationSubscriptions returns the list of subscribed issues
 func NotificationSubscriptions(ctx *context.Context) {
-	page := max(ctx.FormInt("page"), 1)
-
 	sortType := ctx.FormString("sort")
 	ctx.Data["SortType"] = sortType
 
@@ -264,10 +262,6 @@ func NotificationSubscriptions(ctx *context.Context) {
 	}
 
 	opts := &issues_model.IssuesOptions{
-		Paginator: &db.ListOptions{
-			PageSize: setting.UI.IssuePagingNum,
-			Page:     page,
-		},
 		RepoCond:     issues_model.ReadableRepoCond(ctx.Doer), // subscriptions can outlive access to the repository
 		SubscriberID: ctx.Doer.ID,
 		SortType:     sortType,
@@ -280,8 +274,8 @@ func NotificationSubscriptions(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	pager := context.NewPagerBuilder(ctx).TotalCount(count).PerPageLimit(setting.UI.IssuePagingNum).CurPage(page).Build()
-	opts.Paginator.Page = pager.Paginator.Current() // use the last page if the requested page is more than total pages
+	pager := context.NewPagerBuilder(ctx).TotalCount(count).PerPageLimit(setting.UI.IssuePagingNum).CurPage(ctx.FormInt("page")).Build()
+	opts.Paginator = &db.ListOptions{Page: pager.Paginator.Current(), PageSize: pager.Paginator.PagingNum()}
 	issues, err := issues_model.Issues(ctx, opts)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
