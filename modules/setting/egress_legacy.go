@@ -82,14 +82,14 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 	def.DenyKey = "" // the legacy [security] section has no deny list
 	if secAllow != "" {
 		def.AllowKey = "security.ALLOWED_HOST_LIST"
-		def.Allow = append(def.Allow, legacyEgressRules(def.AllowKey, secAllow, def.Mode, false)...)
+		def.Allow = append(def.Allow, legacyEgressRules(def.AllowKey, secAllow, false)...)
 	}
 	Egress.Default = def
 
 	if hookAllow != "" {
 		Egress.Webhook = EgressPolicy{
 			Mode:     def.Mode,
-			Allow:    legacyEgressRules("webhook.ALLOWED_HOST_LIST", hookAllow, def.Mode, false),
+			Allow:    legacyEgressRules("webhook.ALLOWED_HOST_LIST", hookAllow, false),
 			AllowKey: "webhook.ALLOWED_HOST_LIST",
 		}
 	} else {
@@ -108,7 +108,7 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 	var allowKey string
 	if migAllow != "" {
 		allowKey = "migrations.ALLOWED_HOST_LIST"
-		allowRules = legacyEgressRules(allowKey, migAllow, mode, false)
+		allowRules = legacyEgressRules(allowKey, migAllow, false)
 	} else {
 		var origins []string
 		if domains := ConfigSectionKeyString(migSec, "ALLOWED_DOMAINS"); domains != "" {
@@ -123,12 +123,12 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 				if ConfigSectionKey(migSec, "EGRESS_MODE") == nil {
 					mode = policy.Strict // v28.5.0 forced strict: ALLOWED_DOMAINS allowed only its hosts
 				}
-				allowRules = append(allowRules, legacyEgressRules("migrations.ALLOWED_DOMAINS", strings.Join(hosts, ","), mode, false)...)
+				allowRules = append(allowRules, legacyEgressRules("migrations.ALLOWED_DOMAINS", strings.Join(hosts, ","), false)...)
 			}
 		}
 		if ConfigSectionKeyBool(migSec, "ALLOW_LOCALNETWORKS", false) {
 			origins = append(origins, "migrations.ALLOW_LOCALNETWORKS")
-			allowRules = append(allowRules, legacyEgressRules("migrations.ALLOW_LOCALNETWORKS", "private:*,loopback:*", mode, false)...)
+			allowRules = append(allowRules, legacyEgressRules("migrations.ALLOW_LOCALNETWORKS", "private:*,loopback:*", false)...)
 		}
 		allowKey = strings.Join(origins, ", ")
 	}
@@ -141,7 +141,7 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 	}
 	denyRules := []policy.Rule{}
 	if denyKey != "" {
-		denyRules = legacyEgressRules(denyKey, migBlock, mode, true)
+		denyRules = legacyEgressRules(denyKey, migBlock, true)
 	}
 
 	Egress.Migrations = EgressPolicy{
@@ -155,13 +155,13 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 
 // legacyEgressRules converts one legacy host list into rules, one entry per rule.
 // An invalid entry is fatal on deny lists, reported and skipped on allow lists.
-func legacyEgressRules(origin, hostList string, mode policy.Mode, isDeny bool) []policy.Rule {
+func legacyEgressRules(origin, hostList string, isDeny bool) []policy.Rule {
 	rules := []policy.Rule{}
 	for entry := range strings.SplitSeq(hostList, ",") {
 		if entry = strings.TrimSpace(entry); entry == "" {
 			continue
 		}
-		rule, err := legacyEntryRule(entry, mode, isDeny)
+		rule, err := legacyEntryRule(entry)
 		if err != nil {
 			if isDeny {
 				log.Fatal("%s has an invalid entry %q, fix it so no blocked host is allowed: %v", origin, entry, err)
@@ -176,7 +176,7 @@ func legacyEgressRules(origin, hostList string, mode policy.Mode, isDeny bool) [
 }
 
 // legacyEntryRule parses one legacy entry into a rule; embedded ports survive
-func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, error) {
+func legacyEntryRule(entry string) (policy.Rule, error) {
 	target, portSpec, err := splitLegacyEntry(entry)
 	if err != nil {
 		return policy.Rule{}, err
@@ -202,7 +202,7 @@ func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, 
 		if err != nil {
 			return policy.Rule{}, err
 		}
-		return withDefaultPorts(rule, mode, isDeny), nil
+		return rule, nil
 	}
 	switch target {
 	case "":
@@ -218,15 +218,7 @@ func legacyEntryRule(entry string, mode policy.Mode, isDeny bool) (policy.Rule, 
 	if err != nil {
 		return policy.Rule{}, err
 	}
-	return withDefaultPorts(rule, mode, isDeny), nil
-}
-
-// withDefaultPorts fills the ports of a portless rule with the mode default
-func withDefaultPorts(rule policy.Rule, mode policy.Mode, isDeny bool) policy.Rule {
-	if rule.Ports == nil {
-		rule.Ports = policy.DefaultPorts(mode, isDeny)
-	}
-	return rule
+	return rule, nil
 }
 
 // legacyDomainPatterns maps legacy patterns to new-syntax with v28 semantics:

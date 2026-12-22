@@ -313,6 +313,26 @@ func TestRestrictedHint(t *testing.T) {
 	assert.Equal(t, "a restricted address, allow it with an explicit CIDR", restrictedHint(netip.MustParseAddr("192.0.0.192")))
 }
 
+func TestPortlessRulesGetModeDefaultPorts(t *testing.T) {
+	allowRule, err := NewRule(RuleSpec{CIDRs: []string{"10.0.0.0/8"}})
+	require.NoError(t, err)
+	denyRule, err := NewRule(RuleSpec{CIDRs: []string{"8.8.8.8/32"}})
+	require.NoError(t, err)
+
+	strict := NewPolicy("test", Strict, WithAllowRules([]Rule{allowRule}, ""))
+	assert.NoError(t, strict.CheckHost(hostURL(t, "http://10.0.0.5:80")))
+	assert.NoError(t, strict.CheckHost(hostURL(t, "http://10.0.0.5:443")))
+	assert.Error(t, strict.CheckHost(hostURL(t, "http://10.0.0.5:8080")), "a strict allow defaults to the web ports")
+
+	lax := NewPolicy("test", Lax, WithAllowRules([]Rule{allowRule}, ""))
+	assert.NoError(t, lax.CheckHost(hostURL(t, "http://10.0.0.5:8080")), "a lax allow defaults to every port")
+
+	for _, mode := range []Mode{Lax, Strict} {
+		p := NewPolicy("test", mode, WithBlockRules([]Rule{denyRule}, ""))
+		assert.Error(t, p.CheckHost(hostURL(t, "http://8.8.8.8:12345")), "a deny defaults to every port in both modes")
+	}
+}
+
 func TestDefaultPorts(t *testing.T) {
 	all := []PortRange{{start: 0, end: 65535}}
 	web := []PortRange{{start: 80, end: 80}, {start: 443, end: 443}}

@@ -253,19 +253,17 @@ PORTS = 80
 	assert.Equal(t, policy.Strict, def.Mode)
 	require.Len(t, def.Deny, 1)
 	assert.Equal(t, "metadata", def.Deny[0].Name)
-	assert.True(t, portsContain(def.Deny[0].Ports, 0), "a portless deny rule covers all ports")
-	assert.True(t, portsContain(def.Deny[0].Ports, 65535))
+	assert.Empty(t, def.Deny[0].Ports, "port defaults resolve at policy construction, not while loading")
 	require.Len(t, def.Allow, 2, "allow rules load sorted by name")
 	assert.Equal(t, "partners", def.Allow[0].Name)
-	assert.True(t, portsContain(def.Allow[0].Ports, 80) && portsContain(def.Allow[0].Ports, 443), "a portless allow rule in strict mode covers the web ports")
-	assert.False(t, portsContain(def.Allow[0].Ports, 8080))
+	assert.Empty(t, def.Allow[0].Ports, "a portless allow rule stays portless while loading")
 	assert.Equal(t, "wireserver", def.Allow[1].Name)
 	assert.True(t, portsContain(def.Allow[1].Ports, 80) && !portsContain(def.Allow[1].Ports, 443), "an explicit PORTS is kept")
 	assert.Equal(t, def, Egress.Webhook)
 	assert.Equal(t, def, Egress.Migrations)
 }
 
-func TestLoadEgressFromLaxAllowCoversAllPorts(t *testing.T) {
+func TestLoadEgressFromKeepsPortlessRulesPortless(t *testing.T) {
 	defer test.MockVariableValue(&Egress)()
 	cfg, err := NewConfigProviderFromData(`
 [egress]
@@ -275,7 +273,7 @@ DOMAINS = *.partner.com
 	require.NoError(t, err)
 	loadEgressFrom(cfg)
 	require.Len(t, Egress.Default.Allow, 1)
-	assert.True(t, portsContain(Egress.Default.Allow[0].Ports, 8080), "a portless allow rule in lax mode covers every port")
+	assert.Empty(t, Egress.Default.Allow[0].Ports, "the lax all-ports default resolves at policy construction")
 }
 
 func TestLoadEgressFromScopes(t *testing.T) {
@@ -310,9 +308,9 @@ DOMAINS = evil.example.com
 	assert.Equal(t, def.Allow[0].Name, hook.Allow[0].Name, "the global allow base is inherited")
 	assert.Equal(t, def.Allow[0].Domains, hook.Allow[0].Domains)
 	assert.Equal(t, "hooks", hook.Allow[1].Name)
-	assert.True(t, portsContain(hook.Allow[1].Ports, 8080), "the scope's portless rule resolves with the scope's lax mode")
-	assert.True(t, portsContain(hook.Allow[0].Ports, 8080), "the inherited portless rule resolves with the scope's lax mode, not the global strict one")
-	assert.False(t, portsContain(def.Allow[0].Ports, 8080), "the default policy resolves the same rule with the global strict mode")
+	assert.Empty(t, hook.Allow[1].Ports, "the scope's portless rule stays portless while loading")
+	assert.Empty(t, hook.Allow[0].Ports, "inherited rules stay portless too")
+	assert.Empty(t, def.Allow[0].Ports)
 	require.Len(t, hook.Deny, 2)
 	assert.Equal(t, "metadata", hook.Deny[0].Name, "the global deny floor is inherited")
 	assert.Equal(t, "evil", hook.Deny[1].Name)
@@ -395,7 +393,7 @@ BLOCKED_HOST_LIST = evil.com:25
 	assert.Equal(t, []string{"example.com", "**.example.com"}, def.Allow[0].Domains, "a bare legacy name keeps its v28 meaning: the host and subdomains at any depth")
 	assert.True(t, portsContain(def.Allow[0].Ports, 8080) && !portsContain(def.Allow[0].Ports, 80), "the embedded port survives the mapping")
 	assert.Equal(t, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, def.Allow[1].CIDRs)
-	assert.True(t, portsContain(def.Allow[1].Ports, 80) && portsContain(def.Allow[1].Ports, 443), "a portless entry gets the mode default ports")
+	assert.Empty(t, def.Allow[1].Ports, "a portless entry stays portless until policy construction")
 
 	hook := Egress.Webhook
 	assert.Equal(t, policy.Strict, hook.Mode)
@@ -460,7 +458,7 @@ func TestLegacyEntryRuleMapsEntries(t *testing.T) {
 		{entry: "::ffff:8.8.8.8", cidrs: []string{"8.8.8.8/32"}}, // a 4in6 literal maps to its IPv4 form, as v28.5.0 did
 	} {
 		t.Run(tc.entry, func(t *testing.T) {
-			rule, err := legacyEntryRule(tc.entry, policy.Lax, false)
+			rule, err := legacyEntryRule(tc.entry)
 			require.NoError(t, err, "the legacy mapping accepts %q", tc.entry)
 			if tc.domains != nil {
 				assert.Equal(t, tc.domains, rule.Domains, tc.entry)
@@ -481,9 +479,7 @@ func TestLegacyEntryRuleMapsEntries(t *testing.T) {
 func TestLegacyEntryRuleRejectsInvalidEntries(t *testing.T) {
 	for _, entry := range []string{"*", "0.0.0.0/0", "::/0", "external", "[]", "[]:8080", "example.com:80:90", "exa*mple.com", "foo/bar", "exa?mple.com", "münich.com", "exa mple.com", "10.0.0.1/8", "fe80::1%eth0", "192.168.1", "10.0.0.256"} {
 		t.Run(entry, func(t *testing.T) {
-			_, err := legacyEntryRule(entry, policy.Lax, false)
-			assert.Error(t, err)
-			_, err = legacyEntryRule(entry, policy.Lax, true)
+			_, err := legacyEntryRule(entry)
 			assert.Error(t, err)
 		})
 	}

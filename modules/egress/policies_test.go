@@ -189,6 +189,18 @@ func TestConstructorsWirePreresolve(t *testing.T) {
 	}
 }
 
+func TestConstructorsFillPortDefaultsWithOwnMode(t *testing.T) {
+	defer test.MockVariableValue(&setting.Egress)()
+	portless := mustRule(t, policy.RuleSpec{CIDRs: []string{"10.0.0.0/8"}})
+	// as the loader produces them: a strict default and a lax scope inheriting its rule
+	setting.Egress.Default = setting.EgressPolicy{Mode: policy.Strict, Allow: []policy.Rule{portless}}
+	setting.Egress.Webhook = setting.EgressPolicy{Mode: policy.Lax, Allow: []policy.Rule{portless}}
+
+	assert.NoError(t, NewSecurityPolicy("test").CheckHost(mustURL(t, "http://10.0.0.5:80")))
+	assert.Error(t, NewSecurityPolicy("test").CheckHost(mustURL(t, "http://10.0.0.5:8080")), "the default policy fills the strict web ports")
+	assert.NoError(t, NewWebhookPolicy().CheckHost(mustURL(t, "http://10.0.0.5:8080")), "the scope fills with its own lax mode, not the global strict one")
+}
+
 func TestNewGitPolicy(t *testing.T) {
 	gitConfig := map[string]string{"http.proxy": "proxy.corp"}
 	defer test.MockVariableValue(&setting.GitConfig.Options, gitConfig)()

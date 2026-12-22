@@ -116,7 +116,6 @@ func (s *egressScope) policy(def EgressPolicy) EgressPolicy {
 	}
 	p.Allow = append(p.Allow, loadRules(sortSectionsByName(s.allow), false)...)
 	p.Deny = append(p.Deny, loadRules(sortSectionsByName(s.deny), true)...)
-	fillEgressPorts(&p)
 	return p
 }
 
@@ -125,8 +124,6 @@ func loadEgressFrom(rootCfg ConfigProvider) {
 	EgressPreresolve = ConfigSectionKeyBool(rootCfg.Section("egress"), "PRERESOLVE", true)
 	children := classifyEgressSections(rootCfg.Section("egress"))
 
-	// the default policy stays portless as the scopes' inheritance base; Egress.Default
-	// gets a resolved clone so resolving it leaves def portless.
 	def := EgressPolicy{
 		Mode:     egressMode(rootCfg.Section("egress"), policy.Lax),
 		Allow:    loadRules(sortSectionsByName(children.allow), false),
@@ -134,8 +131,7 @@ func loadEgressFrom(rootCfg ConfigProvider) {
 		AllowKey: "egress.allow",
 		DenyKey:  "egress.deny",
 	}
-	Egress.Default = def.Clone()
-	fillEgressPorts(&Egress.Default)
+	Egress.Default = def
 
 	fields := egressScopeFields()
 	configured := map[string]bool{}
@@ -223,19 +219,6 @@ func warnDeadAllowRules(section string, p EgressPolicy, warned map[string]bool) 
 		warned[key] = true
 		// legacy entries all share the list's name, so name the entries themselves
 		LogStartupProblem(1, log.WARN, "[%s] allow rule %q %s: %s", section, rule.Name, dead, rule)
-	}
-}
-
-func fillEgressPorts(p *EgressPolicy) {
-	for i := range p.Allow {
-		if len(p.Allow[i].Ports) == 0 {
-			p.Allow[i].Ports = policy.DefaultPorts(p.Mode, false)
-		}
-	}
-	for i := range p.Deny {
-		if len(p.Deny[i].Ports) == 0 {
-			p.Deny[i].Ports = policy.DefaultPorts(p.Mode, true)
-		}
 	}
 }
 

@@ -69,8 +69,8 @@ func WithBlockRules(rules []Rule, key string) Option {
 	}
 }
 
-// normalizeRules clones rules and fills ports of portless ones with the mode default.
-// Rules from the setting layer are already resolved by fillEgressPorts.
+// normalizeRules clones rules and fills the mode default ports of portless ones,
+// the single place the default is resolved
 func normalizeRules(rules []Rule, mode Mode, isDeny bool) []Rule {
 	rules = slices.Clone(rules)
 	for i := range rules {
