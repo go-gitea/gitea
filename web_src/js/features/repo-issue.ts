@@ -436,7 +436,7 @@ export function initRepoIssueTitleEdit() {
   });
 }
 
-function initIssueStatusMenu(form: HTMLElement, statusButton: HTMLButtonElement, onStatusChange: (text: string | undefined) => void) {
+function initIssueStatusMenu(form: HTMLElement, statusButton: HTMLButtonElement, onStatusChange: () => void) {
   const trigger = form.querySelector('#status-menu-button');
   if (!trigger) return;
   const menu = form.querySelector('#status-menu')!;
@@ -460,8 +460,9 @@ function initIssueStatusMenu(form: HTMLElement, statusButton: HTMLButtonElement,
     form.querySelector<HTMLInputElement>('[name="state_reason"]')!.value = item.value;
     form.querySelector<HTMLInputElement>('[name="duplicate_issue_id"]')!.value = duplicateId;
     statusButton.querySelector('.status-button-icon')!.replaceWith(item.querySelector('.status-button-icon')!.cloneNode(true));
-    const useTitle = item.value && (item.value === 'duplicate' || menu.querySelector('[value=""]'));
-    onStatusChange(duplicateText ?? (useTitle ? item.querySelector('strong')!.textContent : undefined));
+    statusButton.setAttribute('data-status', duplicateText ?? item.getAttribute('data-status')!);
+    statusButton.setAttribute('data-status-and-comment', duplicateText ?? item.getAttribute('data-status-and-comment')!);
+    onStatusChange();
   };
   addDelegatedEventListener(menu, 'click', 'button', (item: HTMLButtonElement) => {
     popup.hide();
@@ -488,22 +489,18 @@ async function initSingleCommentEditor(commentForm: HTMLFormElement) {
   const editor = await initComboMarkdownEditor(commentForm.querySelector('.combo-markdown-editor')!);
   const statusButton = document.querySelector<HTMLButtonElement>('#status-button');
   const commentButton = document.querySelector<HTMLButtonElement>('#comment-button');
-  let statusTextOverride: string | undefined;
   const syncUiState = () => {
     const editorText = editor.value().trim(), isUploading = editor.isUploading();
     if (statusButton) {
       const statusText = statusButton.getAttribute(editorText ? 'data-status-and-comment' : 'data-status');
-      statusButton.querySelector<HTMLElement>('.status-button-text')!.textContent = statusTextOverride ?? statusText;
+      statusButton.querySelector<HTMLElement>('.status-button-text')!.textContent = statusText;
       statusButton.disabled = isUploading;
     }
     if (commentButton) {
       commentButton.disabled = !editorText || isUploading;
     }
   };
-  if (statusButton) initIssueStatusMenu(commentForm, statusButton, (text) => {
-    statusTextOverride = text;
-    syncUiState();
-  });
+  if (statusButton) initIssueStatusMenu(commentForm, statusButton, syncUiState);
   editor.container.addEventListener(ComboMarkdownEditor.EventUploadStateChanged, syncUiState);
   editor.container.addEventListener(ComboMarkdownEditor.EventEditorContentChanged, syncUiState);
   syncUiState();
