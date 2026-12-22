@@ -89,12 +89,14 @@ test('wiki file title format applies to new pages and keeps legacy links working
   await expect(content).toContainText('Meeting notes');
 
   await page.goto(`/${owner}/${repo}/settings`);
-  await page.getByRole('menu').filter({hasText: 'Standard (v2)'}).click();
-  await page.getByRole('menuitem', {name: 'Legacy (v1)'}).click();
-  const format = page.getByRole('menu').filter({hasText: 'Legacy (v1)'});
-  await page.locator('form').filter({has: format}).getByRole('button', {name: 'Update Settings'}).click();
-  await page.reload();
-  await expect(format).toBeVisible();
+  const format = page.locator('#wiki-file-title-format');
+  const formatDropdown = page.getByRole('combobox').filter({has: format});
+  await expect(format).toHaveValue('v2');
+  await formatDropdown.click();
+  await formatDropdown.getByRole('option', {name: 'Legacy (v1)', exact: true}).click();
+  await page.locator('form').filter({has: formatDropdown}).getByRole('button', {name: 'Update Settings'}).click();
+  await expect(page.getByText('The repository settings have been updated.', {exact: true})).toBeVisible();
+  await expect(format).toHaveValue('v1');
 
   // a page created after switching to v1 uses the legacy git filename
   await page.goto(`${wikiURL}?action=_new`);

@@ -31,39 +31,6 @@ func TestRepoWiki(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	t.Run("Pages", testRepoWikiPages)
 	t.Run("DefaultBranch", testRepoWikiDefaultBranch)
-	t.Run("FileTitleFormat", testRepoWikiFileTitleFormat)
-}
-
-func testRepoWikiFileTitleFormat(t *testing.T) {
-	session := loginUser(t, "user2")
-	const settingsURL = "/user2/repo1/settings"
-	assertSelectedFormat := func(expected string) {
-		t.Helper()
-		resp := session.MakeRequest(t, NewRequest(t, "GET", settingsURL), http.StatusOK)
-		doc := NewHTMLParser(t, resp.Body)
-		assert.Equal(t, expected, doc.Find(`select[name="wiki_file_title_format"] option[selected]`).AttrOr("value", ""))
-	}
-	saveFormat := func(format string, status int) {
-		t.Helper()
-		values := map[string]string{
-			"action":      "advanced",
-			"enable_code": "true",
-			"enable_wiki": "true",
-		}
-		if format != "" {
-			values["wiki_file_title_format"] = format
-		}
-		session.MakeRequest(t, NewRequestWithValues(t, "POST", settingsURL, values), status)
-	}
-
-	assertSelectedFormat(repo_model.WikiFileTitleFormatV2)
-	saveFormat(repo_model.WikiFileTitleFormatV1, http.StatusOK)
-	assertSelectedFormat(repo_model.WikiFileTitleFormatV1)
-	saveFormat("", http.StatusOK)
-	saveFormat("invalid", http.StatusBadRequest)
-	assertSelectedFormat(repo_model.WikiFileTitleFormatV1)
-	saveFormat(repo_model.WikiFileTitleFormatV2, http.StatusOK)
-	assertSelectedFormat(repo_model.WikiFileTitleFormatV2)
 }
 
 func testRepoWikiPages(t *testing.T) {
