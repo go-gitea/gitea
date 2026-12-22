@@ -9,6 +9,7 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/modules/indexer"
 	"gitea.dev/modules/optional"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 )
 
@@ -27,6 +28,7 @@ type IndexerData struct {
 	IsPull             bool               `json:"is_pull"`
 	IsClosed           bool               `json:"is_closed"`
 	IsArchived         bool               `json:"is_archived"`
+	StateReason        string             `json:"state_reason"`
 	LabelIDs           []int64            `json:"label_ids"`
 	NoLabel            bool               `json:"no_label"` // True if LabelIDs is empty
 	MilestoneID        int64              `json:"milestone_id"`
@@ -89,6 +91,8 @@ type SearchOptions struct {
 	IsClosed   optional.Option[bool] // if the issues is closed
 	IsArchived optional.Option[bool] // if the repo is archived
 
+	StateReason api.IssueStateReason
+
 	IncludedLabelIDs    []int64 // labels the issues have
 	ExcludedLabelIDs    []int64 // labels the issues don't have
 	IncludedAnyLabelIDs []int64 // labels the issues have at least one. It will be ignored if IncludedLabelIDs is not empty. It's an uncommon filter, but it has been supported accidentally by issues.IssuesOptions.IncludedLabelNames.
@@ -115,6 +119,8 @@ type SearchOptions struct {
 	Paginator *db.ListOptions
 
 	SortBy SortBy // sort by field
+
+	PriorityRepoID int64 // list the issues of this repo first, only supported by the db indexer
 }
 
 // Copy returns a copy of the options.

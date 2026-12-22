@@ -465,6 +465,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(386, "Drop allow_import_local column from user", v29.DropUserAllowImportLocal),
 		newMigration(387, "Add release.is_immutable and immutable_tag, drop release.lower_tag_name", v29.AddImmutableReleases),
 		newMigration(388, "Add creator_id to package blob uploads", v29.AddCreatorIDToPackageBlobUpload),
+		newMigration(389, "Add state_reason and duplicate_issue_id to issue", v29.AddStateReasonToIssue),
 	}
 	return preparedMigrations
 }

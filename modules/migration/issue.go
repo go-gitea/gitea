@@ -17,6 +17,8 @@ type Issue struct {
 	Ref          string            `json:"ref"`
 	Milestone    string            `json:"milestone"`
 	State        string            `json:"state"` // closed, open
+	StateReason  string            `yaml:"state_reason,omitempty" json:"state_reason,omitempty"`
+	DuplicateOf  int64             `yaml:"duplicate_of,omitempty" json:"duplicate_of,omitempty"`
 	IsLocked     bool              `yaml:"is_locked" json:"is_locked"`
 	Created      time.Time         `json:"created"`
 	Updated      time.Time         `json:"updated"`

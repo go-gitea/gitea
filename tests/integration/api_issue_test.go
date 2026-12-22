@@ -23,6 +23,7 @@ import (
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -90,6 +91,7 @@ func TestAPIIssue(t *testing.T) {
 	t.Run("CreateIssueParallel", testAPICreateIssueParallel)
 	t.Run("IssueAssignees", testAPIIssueAssignees)
 	t.Run("IssueProjects", testAPIIssueProjects)
+	t.Run("IssueCloseReason", testAPIIssueCloseReason)
 }
 
 func testAPIListIssues(t *testing.T) {
@@ -337,10 +339,63 @@ func testAPIEditIssue(t *testing.T) {
 	assert.Equal(t, body, issueAfter.Content)
 	assert.Equal(t, title, issueAfter.Title)
 
+	req = NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1/issues/3",
+		api.EditIssueOption{State: &issueState, StateReason: api.IssueStateReasonDuplicate, DuplicateIssueID: 5}).AddTokenAuth(token)
+	assert.Subset(t, DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), map[string]any{}), map[string]any{"state": "closed", "state_reason": nil})
+	assert.Zero(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 3}).DuplicateIssueID)
+
 	token = getUserToken(t, "user30", auth_model.AccessTokenScopeWriteIssue)
 	req = NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user30/repo51/issues/1", api.EditIssueOption{Title: title}).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusLocked)
 	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 14, Title: "issue in archived repo"})
+}
+
+func testAPIIssueCloseReason(t *testing.T) {
+	const issueURL = "/api/v1/repos/user30/repo50/issues/1"
+	const issueID, missingID, privateID, pullID = 13, 99999, 7, 3
+	token := getUserToken(t, "user30", auth_model.AccessTokenScopeWriteIssue)
+	closed, open := new(string(api.StateClosed)), new(string(api.StateOpen))
+	for _, edit := range []struct {
+		name               string
+		state              *string
+		reason             api.IssueStateReason
+		target, wantTarget int64
+		status             int
+		wantReason         any
+	}{
+		{"unknown on open", open, "unknown", 0, 0, http.StatusUnprocessableEntity, nil},
+		{"reopened on close", closed, "reopened", 0, 0, http.StatusUnprocessableEntity, nil},
+		{"self as target", closed, "duplicate", issueID, 0, http.StatusUnprocessableEntity, nil},
+		{"missing target", closed, "duplicate", missingID, 0, http.StatusUnprocessableEntity, nil},
+		{"unreadable target", closed, "duplicate", privateID, 0, http.StatusUnprocessableEntity, nil},
+		{"reason without state", nil, "duplicate", missingID, 0, http.StatusCreated, nil},
+		{"close by default", closed, "", 0, 0, http.StatusCreated, "completed"},
+		{"change reason", closed, "not_planned", missingID, 0, http.StatusCreated, "not_planned"},
+		{"repeat reason", closed, "not_planned", 0, 0, http.StatusCreated, "not_planned"},
+		{"reset reason", closed, "", 0, 0, http.StatusCreated, "completed"},
+		{"duplicate of a pull", closed, "duplicate", pullID, pullID, http.StatusCreated, "duplicate"},
+		{"reopen", open, "", 0, 0, http.StatusCreated, "reopened"},
+		{"duplicate without target", closed, "duplicate", 0, 0, http.StatusCreated, "duplicate"},
+	} {
+		t.Run(edit.name, func(t *testing.T) {
+			option := api.EditIssueOption{State: edit.state, StateReason: edit.reason, DuplicateIssueID: edit.target}
+			option.Title = util.Iif(edit.status == http.StatusUnprocessableEntity, "rejected title", "")
+			resp := MakeRequest(t, NewRequestWithJSON(t, "PATCH", issueURL, option).AddTokenAuth(token), edit.status)
+			unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issueID, Title: "issue in active repo"},
+				unittest.Cond("duplicate_issue_id = ?", edit.wantTarget))
+			if edit.status == http.StatusCreated {
+				want := map[string]any{"state": optional.FromPtr(edit.state).ValueOrDefault("open"), "state_reason": edit.wantReason}
+				assert.Subset(t, DecodeJSON(t, resp, map[string]any{}), want)
+			}
+		})
+	}
+
+	resp := MakeRequest(t, NewRequest(t, "GET", issueURL+"/timeline").AddTokenAuth(token), http.StatusOK)
+	var events []string
+	for _, event := range DecodeJSON(t, resp, []*api.TimelineComment{}) {
+		events = append(events, event.Type+":"+string(optional.FromPtr(event.StateReason).ValueOrDefault("null")))
+	}
+	assert.Equal(t, []string{"close:null", "close:not_planned", "close:null", "close:duplicate", "reopen:reopened", "close:duplicate"}, events)
 }
 
 func testAPISearchIssues(t *testing.T) {

@@ -381,6 +381,9 @@ func TestGitHubDownloadRepo(t *testing.T) {
 			Closed: new(time.Date(2019, 11, 12, 21, 1, 31, 0, time.UTC)),
 		},
 	}, issues)
+	for _, issue := range issues {
+		assert.Equal(t, "completed", issue.StateReason)
+	}
 
 	// downloader.GetComments()
 	comments, _, err := downloader.GetComments(ctx, &base.Issue{Number: 2, ForeignIndex: 2})

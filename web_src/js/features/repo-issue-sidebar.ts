@@ -3,7 +3,9 @@ import {queryElems, toggleElem} from '../utils/dom.ts';
 import {IssueSidebarComboList} from './repo-issue-sidebar-combolist.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
 import {parseIssuePageInfo} from '../utils.ts';
-import {html} from '../utils/html.ts';
+import {html, htmlRaw} from '../utils/html.ts';
+import {svgRaw} from '../svg.ts';
+import {getIssueIcon} from './issue.ts';
 import {fomanticQuery} from '../modules/fomantic/base.ts';
 import {showTemporaryTooltip} from '../modules/tippy.ts';
 import type {FomanticApiResponse, Issue} from '../types.ts';
@@ -59,21 +61,34 @@ export function initRepoIssueSidebarDependency(elSidebar: HTMLElement) {
   if (crossRepoSearch === 'true') {
     issueSearchUrl = `${appSubUrl}/issues/search?q={query}&priority_repo_id=${issuePageInfo.repoId}&type=${issuePageInfo.issueDependencySearchType}`;
   }
+  initIssueSearchDropdown(elDropdown, issueSearchUrl);
+}
+
+export function initIssueSearchDropdown(elDropdown: Element, url: string, onSelect?: (reference: string, id: string) => void) {
+  const {repoId} = parseIssuePageInfo();
   fomanticQuery(elDropdown).dropdown({
     fullTextSearch: true,
+    ...(onSelect && {selectOnKeydown: false, forceSelection: false, action: onSelect}),
     apiSettings: {
-      url: issueSearchUrl,
+      url,
       rawResponse: true, // backend responds an array, prevent fomantic api from converting it to an object
       onResponse(response: Issue[]) {
-        const filteredResponse: FomanticApiResponse<{value: number, name: string}> = {success: true, results: []};
+        const filteredResponse: FomanticApiResponse<{value: number, name: string, text?: string}> = {success: true, results: []};
         const currIssueId = elDropdown.getAttribute('data-issue-id');
         // Parse the response from the api to work with our dropdown
         for (const issue of response) {
           // Don't list current issue in the dependency list.
           if (String(issue.id) === currIssueId) continue;
+          const icon = getIssueIcon(issue);
+          const repoName = issue.repository.id === repoId ? '' : issue.repository.full_name;
           filteredResponse.results.push({
             value: issue.id,
-            name: html`<div class="gt-ellipsis">#${issue.number} ${issue.title}</div><div class="text small tw-break-anywhere">${issue.repository.full_name}</div>`,
+            text: onSelect ? `${repoName}#${issue.number}` : undefined,
+            name: html`<div class="issue-search-result">
+              ${svgRaw(icon.name, 16, icon.class)}
+              <div class="gt-ellipsis">${issue.title}${repoName ? htmlRaw`<small>${repoName}</small>` : ''}</div>
+              <small>#${issue.number}</small>
+            </div>`,
           });
         }
         return filteredResponse;

@@ -43,6 +43,10 @@ func ToDBOptions(ctx context.Context, options *internal.SearchOptions) (*issue_m
 		}
 	}
 
+	if options.PriorityRepoID != 0 {
+		sortType = "priorityrepo"
+	}
+
 	// See the comment of issues_model.SearchOptions for the reason why we need to convert
 	convertID := func(id optional.Option[int64]) int64 {
 		if !id.Has() {
@@ -68,6 +72,7 @@ func ToDBOptions(ctx context.Context, options *internal.SearchOptions) (*issue_m
 		SubscriberID:       convertID(options.SubscriberID),
 		ProjectIDs:         util.Iif(options.NoProjectOnly, []int64{db.NoConditionID}, options.ProjectIDs),
 		IsClosed:           options.IsClosed,
+		StateReason:        options.StateReason,
 		IsPull:             options.IsPull,
 		IncludedLabelNames: nil,
 		ExcludedLabelNames: nil,
@@ -75,7 +80,7 @@ func ToDBOptions(ctx context.Context, options *internal.SearchOptions) (*issue_m
 		SortType:           sortType,
 		UpdatedAfterUnix:   options.UpdatedAfterUnix.Value(),
 		UpdatedBeforeUnix:  options.UpdatedBeforeUnix.Value(),
-		PriorityRepoID:     0,
+		PriorityRepoID:     options.PriorityRepoID,
 		IsArchived:         options.IsArchived,
 		Owner:              nil,
 		Team:               nil,

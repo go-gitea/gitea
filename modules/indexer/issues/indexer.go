@@ -7,7 +7,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"regexp"
 	"runtime/pprof"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,6 +28,7 @@ import (
 	"gitea.dev/modules/process"
 	"gitea.dev/modules/queue"
 	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 )
 
@@ -272,10 +275,25 @@ const (
 	SortByDeadlineAsc  = internal.SortByDeadlineAsc
 )
 
+var stateReasonQualifier = regexp.MustCompile(`(?i)(?:^|\s)reason:"?(not[ _-]planned|completed|duplicate|reopened)"?(?:\s|$)`)
+
+// ParseStateReasonQualifier splits GitHub's "reason:" qualifier off a keyword like `crash reason:"not planned"`
+func ParseStateReasonQualifier(keyword string) (string, api.IssueStateReason) {
+	match := stateReasonQualifier.FindStringSubmatchIndex(keyword)
+	if match == nil {
+		return keyword, ""
+	}
+	reason := strings.NewReplacer(" ", "_", "-", "_").Replace(strings.ToLower(keyword[match[2]:match[3]]))
+	return strings.TrimSpace(keyword[:match[0]] + " " + keyword[match[1]:]), api.IssueStateReason(reason)
+}
+
 // SearchIssues search issues by options.
 func SearchIssues(ctx context.Context, opts *SearchOptions) ([]int64, int64, error) {
 	ix := *globalIndexer.Load()
 
+	if keyword, reason := ParseStateReasonQualifier(opts.Keyword); reason != "" {
+		opts = opts.Copy(func(options *SearchOptions) { options.Keyword, options.StateReason = keyword, reason })
+	}
 	if opts.Keyword == "" || opts.IsKeywordNumeric() {
 		// This is a conservative shortcut.
 		// If the keyword is empty or an integer, db has better (at least not worse) performance to filter issues.

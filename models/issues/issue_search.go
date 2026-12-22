@@ -17,6 +17,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/optional"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 
 	"xorm.io/builder"
@@ -39,6 +40,7 @@ type IssuesOptions struct { //nolint:revive // export stutter
 	MilestoneIDs       []int64
 	ProjectIDs         []int64
 	IsClosed           optional.Option[bool]
+	StateReason        api.IssueStateReason
 	IsPull             optional.Option[bool]
 	LabelIDs           []int64
 	IncludedLabelNames []string
@@ -236,6 +238,14 @@ func ReadableUnitRepoCond(doer *user_model.User, repoOpts repo_model.SearchRepoO
 	return builder.In("issue.repo_id", builder.Select("id").From("repository").Where(cond))
 }
 
+func applyStateReasonCondition(sess db.Session, reason api.IssueStateReason) {
+	if reason == api.IssueStateReasonCompleted {
+		sess.And(builder.Eq{"issue.is_closed": true, "issue.is_pull": false}).In("issue.state_reason", "", reason)
+	} else if reason != "" {
+		sess.And("issue.state_reason=?", reason)
+	}
+}
+
 func applyConditions(sess db.Session, opts *IssuesOptions) {
 	if len(opts.IssueIDs) > 0 {
 		sess.In("issue.id", opts.IssueIDs)
@@ -246,6 +256,7 @@ func applyConditions(sess db.Session, opts *IssuesOptions) {
 	if opts.IsClosed.Has() {
 		sess.And("issue.is_closed=?", opts.IsClosed.Value())
 	}
+	applyStateReasonCondition(sess, opts.StateReason)
 
 	applyAssigneeCondition(sess, opts.AssigneeID)
 	applyPosterCondition(sess, opts.PosterID)

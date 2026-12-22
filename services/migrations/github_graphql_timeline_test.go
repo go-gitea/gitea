@@ -20,7 +20,7 @@ func TestConvertTimelineItems(t *testing.T) {
 		event string
 		want  *base.Comment
 	}{
-		{"close by user", `{"__typename":"ClosedEvent","actor":{"login":"closer","databaseId":42}}`, &base.Comment{CommentType: "close", PosterName: "closer", PosterID: 42}},
+		{"close as not planned", `{"__typename":"ClosedEvent","stateReason":"NOT_PLANNED","actor":{"login":"closer","databaseId":42}}`, &base.Comment{CommentType: "close", StateReason: "not_planned", PosterName: "closer", PosterID: 42}},
 		{"reopen", `{"__typename":"ReopenedEvent"}`, &base.Comment{CommentType: "reopen"}},
 		{"label added", `{"__typename":"LabeledEvent","label":{"name":"bug"}}`, &base.Comment{CommentType: "label", Content: "1", Meta: map[string]any{"LabelName": "bug"}}},
 		{"label removed", `{"__typename":"UnlabeledEvent","label":{"name":"bug"}}`, &base.Comment{CommentType: "label", Meta: map[string]any{"LabelName": "bug"}}},

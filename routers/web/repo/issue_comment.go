@@ -51,6 +51,16 @@ func NewComment(ctx *context.Context) {
 	redirect := fmt.Sprintf("%s/%s/%d", ctx.Repo.RepoLink, issueType, issue.Index)
 	attachments := util.Iif(setting.Attachment.Enabled, form.Files, nil)
 
+	var closeOpts issues_model.CloseIssueOptions
+	if form.Status == "close" {
+		var err error
+		closeOpts, err = issue_service.NewCloseIssueOptions(ctx, ctx.Doer, issue, form.StateReason, form.DuplicateIssueID)
+		if err != nil {
+			ctx.JSONErrorAuto(err)
+			return
+		}
+	}
+
 	// allow empty content if there are attachments
 	if form.Content != "" || len(attachments) > 0 {
 		comment, err := issue_service.CreateIssueComment(ctx, ctx.Doer, ctx.Repo.Repository, issue, form.Content, attachments)
@@ -112,8 +122,8 @@ func NewComment(ctx *context.Context) {
 			}
 		}
 
-		if form.Status == "close" && !issue.IsClosed {
-			if err := issue_service.CloseIssue(ctx, issue, ctx.Doer, ""); err != nil {
+		if form.Status == "close" && (!issue.IsClosed || form.StateReason != "") { // without a reason, the page was loaded before the issue got closed
+			if err := issue_service.CloseIssue(ctx, issue, ctx.Doer, "", closeOpts); err != nil {
 				log.Error("CloseIssue: %v", err)
 				if issues_model.IsErrDependenciesLeft(err) {
 					if issue.IsPull {

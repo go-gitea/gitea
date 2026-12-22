@@ -361,6 +361,7 @@ func TestGraphQLIssuesResponseParsing(t *testing.T) {
 	var response gqlIssuesResponse
 	require.NoError(t, json.Unmarshal([]byte(`{"repository":{"issues":{"nodes":[{
 		"id":"I_42","number":42,"title":"a bug","body":"it broke","state":"CLOSED","locked":true,
+		"stateReason":"DUPLICATE","repository":{"id":"R_source"},"duplicateOf":{"number":99,"repository":{"id":"R_source"}},
 		"createdAt":"2024-01-02T03:04:05Z","updatedAt":"2024-02-03T04:05:06Z","closedAt":"2024-02-03T04:05:06Z",
 		"author":{"__typename":"Bot","login":"reporter","databaseId":11},"milestone":{"title":"v1.0"},
 		"labels":{"nodes":[{"name":"bug","color":"d73a4a","description":"defect"}]},
@@ -374,6 +375,7 @@ func TestGraphQLIssuesResponseParsing(t *testing.T) {
 	updated := time.Date(2024, 2, 3, 4, 5, 6, 0, time.UTC)
 	assert.Equal(t, &base.Issue{
 		Number: 42, Title: "a bug", Content: "it broke", State: "closed", IsLocked: true,
+		StateReason: "duplicate", DuplicateOf: 99,
 		PosterName: "reporter[bot]", PosterID: 11, Milestone: "v1.0", ForeignIndex: 42,
 		Created: time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC), Updated: updated, Closed: &updated,
 		Labels: []*base.Label{{Name: "bug", Color: "d73a4a", Description: "defect"}}, Assignees: []string{"maintainer"},

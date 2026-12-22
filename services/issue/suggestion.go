@@ -59,6 +59,9 @@ func GetSuggestion(ctx context.Context, repo *repo_model.Repository, isPull opti
 			Title: issue.Title,
 			State: issue.State(),
 		}
+		if reason := issue.EffectiveStateReason(); reason != "" {
+			suggestion.StateReason = &reason
+		}
 
 		if issue.IsPull && issue.PullRequest != nil {
 			suggestion.PullRequest = &structs.PullRequestMeta{

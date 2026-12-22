@@ -125,6 +125,7 @@ func GetIssueDependencies(ctx *context.APIContext) {
 					},
 				}
 				confidentialBlocker.Issue.Repo = &confidentialBlocker.Repository
+				confidentialBlocker.Issue.StateReason = blocker.StateReason
 				blocker = confidentialBlocker
 			}
 		}

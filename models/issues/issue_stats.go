@@ -161,6 +161,7 @@ func applyIssuesOptions(sess db.Session, opts *IssuesOptions, issueIDs []int64) 
 		applyReviewedCondition(sess, opts.ReviewedID)
 	}
 
+	applyStateReasonCondition(sess, opts.StateReason)
 	if opts.IsPull.Has() {
 		sess.And("issue.is_pull=?", opts.IsPull.Value())
 	}

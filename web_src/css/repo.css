@@ -342,6 +342,38 @@
   margin-right: 4px;
 }
 
+.issue-state-label a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+#status-menu .item + .item {
+  background-image: linear-gradient(var(--color-secondary), var(--color-secondary));
+  background-position: 66px top; /* align with the item text */
+  background-repeat: no-repeat;
+  background-size: calc(100% - 80px) 1px;
+}
+
+.issue-search-result {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  line-height: 16px;
+}
+
+.issue-search-result small {
+  color: var(--color-text-light-2);
+}
+
+.issue-search-result div > small {
+  display: block;
+  margin-top: 4px;
+}
+
+#duplicate-issue-modal > .content {
+  min-height: 380px; /* room for the opened list, otherwise it covers the buttons */
+}
+
 .repository.view.issue .pull-desc code {
   color: var(--color-primary);
   background: transparent;
@@ -518,7 +550,7 @@
 
 @media (max-width: 767.98px) {
   .repository.view.issue .comment-list .comment .content .form .button {
-    width: 100%;
+    flex: auto;
     margin: 0;
   }
 }

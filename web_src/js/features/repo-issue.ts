@@ -14,12 +14,14 @@ import {ComboMarkdownEditor, getComboMarkdownEditor, initComboMarkdownEditor} fr
 import {GET, POST} from '../modules/fetch.ts';
 import {showErrorToast} from '../modules/toast.ts';
 import {fomanticQuery} from '../modules/fomantic/base.ts';
-import {showModal} from '../modules/modal.ts';
+import {hideModal, showModal} from '../modules/modal.ts';
 import {ignoreAreYouSure} from '../modules/are-you-sure.ts';
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
 import type {FomanticApiResponse} from '../types.ts';
 import {performFetchActionRequest} from '../modules/fetch-action.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
+import {initIssueSearchDropdown} from './repo-issue-sidebar.ts';
+import {parseIssuePageInfo} from '../utils.ts';
 
 const {appSubUrl} = window.config;
 
@@ -434,6 +436,52 @@ export function initRepoIssueTitleEdit() {
   });
 }
 
+function initIssueStatusMenu(form: HTMLElement, statusButton: HTMLButtonElement, onStatusChange: () => void) {
+  const trigger = form.querySelector('#status-menu-button');
+  if (!trigger) return;
+  const menu = form.querySelector('#status-menu')!;
+  const modal = form.querySelector<HTMLDialogElement>('#duplicate-issue-modal')!;
+  const dropdown = modal.querySelector('.ui.dropdown')!;
+
+  const popup = createTippy(trigger, {
+    content: menu,
+    getReferenceClientRect: () => trigger.parentElement!.getBoundingClientRect(),
+    theme: 'menu',
+    arrow: false,
+    placement: 'bottom-end',
+    trigger: 'click',
+    interactive: true,
+    hideOnClick: true,
+  });
+  const choose = (item: HTMLButtonElement, duplicateId = '', duplicateText?: string) => {
+    menu.querySelector('[aria-checked="true"]')?.setAttribute('aria-checked', 'false');
+    item.setAttribute('aria-checked', 'true');
+    statusButton.value = item.value ? 'close' : 'reopen';
+    form.querySelector<HTMLInputElement>('[name="state_reason"]')!.value = item.value;
+    form.querySelector<HTMLInputElement>('[name="duplicate_issue_id"]')!.value = duplicateId;
+    statusButton.querySelector('.status-button-icon')!.replaceWith(item.querySelector('.status-button-icon')!.cloneNode(true));
+    statusButton.setAttribute('data-status', duplicateText ?? item.getAttribute('data-status')!);
+    statusButton.setAttribute('data-status-and-comment', duplicateText ?? item.getAttribute('data-status-and-comment')!);
+    onStatusChange();
+  };
+  addDelegatedEventListener(menu, 'click', 'button', (item: HTMLButtonElement) => {
+    popup.hide();
+    if (item.value === 'duplicate') {
+      showModal(modal, {
+        onApprove: () => choose(item),
+        onHidden: () => fomanticQuery(dropdown).dropdown('hide').dropdown('clear'),
+      });
+    } else {
+      choose(item);
+    }
+  });
+  initIssueSearchDropdown(dropdown, `${appSubUrl}/issues/search?q={query}&type=issues&state=all&priority_repo_id=${parseIssuePageInfo().repoId}`, (reference, id) => {
+    const text = modal.getAttribute('data-button-text')!.replace('{issue}', () => reference);
+    choose(menu.querySelector<HTMLButtonElement>('[value="duplicate"]')!, id, text);
+    hideModal(modal);
+  });
+}
+
 async function initSingleCommentEditor(commentForm: HTMLFormElement) {
   // pages:
   // * normal new issue/pr page: no status-button, no comment-button (there is only a normal submit button which can submit empty content)
@@ -452,6 +500,7 @@ async function initSingleCommentEditor(commentForm: HTMLFormElement) {
       commentButton.disabled = !editorText || isUploading;
     }
   };
+  if (statusButton) initIssueStatusMenu(commentForm, statusButton, syncUiState);
   editor.container.addEventListener(ComboMarkdownEditor.EventUploadStateChanged, syncUiState);
   editor.container.addEventListener(ComboMarkdownEditor.EventEditorContentChanged, syncUiState);
   syncUiState();

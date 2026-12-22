@@ -111,6 +111,12 @@ func ToTimelineComment(ctx context.Context, repo *repo_model.Repository, c *issu
 		RemovedAssignee: c.RemovedAssignee,
 	}
 
+	if reason := c.CloseReason(); c.Type == issues_model.CommentTypeClose && reason != api.IssueStateReasonCompleted {
+		comment.StateReason = &reason
+	} else if c.Type == issues_model.CommentTypeReopen && !c.Issue.IsPull {
+		comment.StateReason = new(api.IssueStateReasonReopened)
+	}
+
 	if c.OldMilestone != nil {
 		comment.OldMilestone = ToAPIMilestone(c.OldMilestone)
 	}

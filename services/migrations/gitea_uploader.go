@@ -51,6 +51,7 @@ type GiteaLocalUploader struct {
 	labels         map[string]*issues_model.Label
 	milestones     map[string]int64
 	issues         map[int64]*issues_model.Issue
+	duplicates     map[int64]int64 // issue id to the number of the original issue, which may be imported later
 	gitRepo        *git.Repository
 	sameApp        bool
 	userMap        map[int64]int64 // external user id mapping to user id
@@ -68,6 +69,7 @@ func NewGiteaLocalUploader(_ context.Context, doer *user_model.User, repoOwner, 
 		labels:     make(map[string]*issues_model.Label),
 		milestones: make(map[string]int64),
 		issues:     make(map[int64]*issues_model.Issue),
+		duplicates: make(map[int64]int64),
 		userMap:    make(map[int64]int64),
 		prCache:    make(map[int64]*issues_model.PullRequest),
 	}
@@ -391,6 +393,12 @@ func (g *GiteaLocalUploader) SyncTags(ctx context.Context) error {
 	return repo_model.SetLatestReleaseID(ctx, g.repo, g.latestRelease.ID)
 }
 
+func migrationStateReason(issue *base.Issue) structs.IssueStateReason {
+	reason := structs.IssueStateReason(issue.StateReason)
+	isReopened := reason == structs.IssueStateReasonReopened // GitHub also returns it for some closed issues
+	return util.Iif(reason.IsValid() && isReopened != (issue.State == "closed"), reason, "")
+}
+
 // CreateIssues creates issues
 func (g *GiteaLocalUploader) CreateIssues(ctx context.Context, issues ...*base.Issue) error {
 	iss := make([]*issues_model.Issue, 0, len(issues))
@@ -434,6 +442,7 @@ func (g *GiteaLocalUploader) CreateIssues(ctx context.Context, issues ...*base.I
 			Content:     issue.Content,
 			Ref:         issue.Ref,
 			IsClosed:    issue.State == "closed",
+			StateReason: migrationStateReason(issue),
 			IsLocked:    issue.IsLocked,
 			MilestoneID: milestoneID,
 			Labels:      labels,
@@ -467,8 +476,11 @@ func (g *GiteaLocalUploader) CreateIssues(ctx context.Context, issues ...*base.I
 			return err
 		}
 
-		for _, is := range iss {
+		for i, is := range iss {
 			g.issues[is.Index] = is
+			if is.StateReason == structs.IssueStateReasonDuplicate && issues[i].DuplicateOf != 0 {
+				g.duplicates[is.ID] = issues[i].DuplicateOf
+			}
 		}
 	}
 
@@ -508,6 +520,9 @@ func (g *GiteaLocalUploader) CreateComments(ctx context.Context, comments ...*ba
 			cm.Content = ""
 		case issues_model.CommentTypeClose:
 			cm.Content = ""
+			if reason := structs.IssueStateReason(comment.StateReason); !issue.IsPull && (reason == structs.IssueStateReasonNotPlanned || reason == structs.IssueStateReasonDuplicate) {
+				cm.CommentMetaData = &issues_model.CommentMetaData{StateReason: reason}
+			}
 		case issues_model.CommentTypeAssignees:
 			if assigneeID, ok := comment.Meta["AssigneeID"].(int); ok {
 				cm.AssigneeID = int64(assigneeID)
@@ -980,6 +995,14 @@ func (g *GiteaLocalUploader) Rollback() error {
 func (g *GiteaLocalUploader) Finish(ctx context.Context) error {
 	if g.repo == nil || g.repo.ID <= 0 {
 		return ErrRepoNotCreated
+	}
+
+	for issueID, targetNumber := range g.duplicates {
+		if target := g.issues[targetNumber]; target != nil {
+			if _, err := db.GetEngine(ctx).ID(issueID).NoAutoTime().Cols("duplicate_issue_id").Update(&issues_model.Issue{DuplicateIssueID: target.ID}); err != nil {
+				return err
+			}
+		}
 	}
 
 	// update issue_index

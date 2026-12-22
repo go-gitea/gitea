@@ -69,7 +69,7 @@ func SearchGlobalIssues(ctx *context.Context) {
 		return
 	}
 
-	keyword := ctx.FormTrim("q")
+	keyword := strings.TrimPrefix(ctx.FormTrim("q"), "#") // the issue pickers show "#42"
 	isPull := common.ParseIssueFilterTypeIsPull(ctx.FormString("type"))
 
 	var includedAnyLabels []int64
@@ -155,7 +155,7 @@ func SearchGlobalIssues(ctx *context.Context) {
 
 	// FIXME: It's unsupported to sort by priority repo when searching by indexer,
 	//        it's indeed an regression, but I think it is worth to support filtering by indexer first.
-	_ = ctx.FormInt64("priority_repo_id")
+	searchOpt.PriorityRepoID = ctx.FormInt64("priority_repo_id")
 
 	ids, total, err := issue_indexer.SearchIssues(ctx, searchOpt)
 	if err != nil {
@@ -466,6 +466,8 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		IssueIDs:          nil,
 	}
 
+	ctx.Data["Keyword"] = keyword
+	keyword, statsOpts.StateReason = issue_indexer.ParseStateReasonQualifier(keyword)
 	if keyword != "" {
 		keywordMatchedIssueIDs, _, err = issue_indexer.SearchIssues(ctx, issue_indexer.ToSearchOptions(keyword, statsOpts))
 		if err != nil {
@@ -539,6 +541,7 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 			MilestoneIDs:      mileIDs,
 			ProjectIDs:        projectIDs,
 			IsClosed:          isShowClosed,
+			StateReason:       statsOpts.StateReason,
 			IsPull:            isPullOption,
 			LabelIDs:          preparedLabelFilter.SelectedLabelIDs,
 			SortType:          sortType,
@@ -625,7 +628,6 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 	ctx.Data["ProjectIDs"] = projectIDs
 	ctx.Data["AssigneeID"] = assigneeID
 	ctx.Data["PosterUsername"] = posterUsername
-	ctx.Data["Keyword"] = keyword
 	ctx.Data["IsShowClosed"] = isShowClosed
 	switch {
 	case isShowClosed.Value():

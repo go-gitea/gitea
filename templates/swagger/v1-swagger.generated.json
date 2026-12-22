@@ -29801,6 +29801,12 @@
           "format": "date-time",
           "x-go-name": "Deadline"
         },
+        "duplicate_issue_id": {
+          "description": "ID of the issue that this issue duplicates, only used when closing with `state_reason` `duplicate`",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "DuplicateIssueID"
+        },
         "milestone": {
           "type": "integer",
           "format": "int64",
@@ -29822,6 +29828,18 @@
         "state": {
           "type": "string",
           "x-go-name": "State"
+        },
+        "state_reason": {
+          "description": "The reason for the state change, ignored unless `state` is given. Closing without a reason means `completed`.",
+          "type": "string",
+          "enum": [
+            "completed",
+            "not_planned",
+            "duplicate",
+            "reopened"
+          ],
+          "x-go-enum-desc": "completed IssueStateReasonCompleted\nnot_planned IssueStateReasonNotPlanned\nduplicate IssueStateReasonDuplicate\nreopened IssueStateReasonReopened",
+          "x-go-name": "StateReason"
         },
         "title": {
           "type": "string",
@@ -31602,6 +31620,18 @@
           ],
           "x-go-enum-desc": "open StateOpen pr is opened\nclosed StateClosed pr is closed",
           "x-go-name": "State"
+        },
+        "state_reason": {
+          "description": "null for pull requests and for issues that were never closed",
+          "type": "string",
+          "enum": [
+            "completed",
+            "not_planned",
+            "duplicate",
+            "reopened"
+          ],
+          "x-go-enum-desc": "completed IssueStateReasonCompleted\nnot_planned IssueStateReasonNotPlanned\nduplicate IssueStateReasonDuplicate\nreopened IssueStateReasonReopened",
+          "x-go-name": "StateReason"
         },
         "time_estimate": {
           "type": "integer",
@@ -34883,6 +34913,18 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "ReviewID"
+        },
+        "state_reason": {
+          "description": "Why the issue was closed or reopened by this event, null when it was closed as completed",
+          "type": "string",
+          "enum": [
+            "completed",
+            "not_planned",
+            "duplicate",
+            "reopened"
+          ],
+          "x-go-enum-desc": "completed IssueStateReasonCompleted\nnot_planned IssueStateReasonNotPlanned\nduplicate IssueStateReasonDuplicate\nreopened IssueStateReasonReopened",
+          "x-go-name": "StateReason"
         },
         "tracked_time": {
           "$ref": "#/definitions/TrackedTime"

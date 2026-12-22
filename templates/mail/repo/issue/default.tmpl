@@ -25,7 +25,7 @@
 	{{end}}
 	<p>
 		{{if eq .ActionName "close"}}
-			{{.locale.Tr "mail.issue.action.close" .Doer.DisplayNameWithFullName .Issue.Index}}
+			{{.locale.Tr (Iif .Issue.IsPull "mail.issue.action.close" (print "mail.issue.action.close_as_" .Issue.EffectiveStateReason)) .Doer.DisplayNameWithFullName .Issue.Index}}
 		{{else if eq .ActionName "reopen"}}
 			{{.locale.Tr "mail.issue.action.reopen" .Doer.DisplayNameWithFullName .Issue.Index}}
 		{{else if eq .ActionName "merge"}}

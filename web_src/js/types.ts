@@ -52,6 +52,7 @@ export type Issue = {
   title: string,
   body: string,
   state: 'open' | 'closed',
+  state_reason: 'completed' | 'not_planned' | 'duplicate' | 'reopened' | null,
   created_at: string,
   html_url: string,
   pull_request?: {

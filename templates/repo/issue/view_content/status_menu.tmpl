@@ -1,0 +1,40 @@
+<input type="hidden" name="state_reason" autocomplete="off">
+<input type="hidden" name="duplicate_issue_id" autocomplete="off">
+<div class="tippy-target split-button-menu" id="status-menu">
+	{{range $reason := StringUtils.Split "reopen,completed,not_planned,duplicate" ","}}
+		{{$reopen := eq $reason "reopen"}}
+		{{if or (eq $reason $.EffectiveStateReason) (and $reopen (not $.IsClosed))}}{{continue}}{{end}}
+		{{$completed := eq $reason "completed"}}
+		{{$label := Iif $reopen "repo.issues.reopen_issue" (print "repo.issues.close_reason." $reason)}}
+		{{$plainClose := and (not $.IsClosed) (ne $reason "duplicate")}}
+		<button type="button" class="item" role="menuitemradio" aria-checked="{{or $reopen (and (not $.IsClosed) $completed)}}" value="{{if not $reopen}}{{$reason}}{{end}}"
+			data-status="{{ctx.Locale.Tr (Iif $plainClose "repo.issues.close" $label)}}"
+			data-status-and-comment="{{ctx.Locale.Tr (Iif $reopen "repo.issues.reopen_comment_issue" (Iif $plainClose "repo.issues.close_comment_issue" $label))}}"
+		>
+			{{svg "octicon-check"}}
+			{{$icon := Iif $reopen "octicon-issue-reopened" (Iif $completed "octicon-issue-closed" "octicon-skip")}}
+			{{$color := Iif $reopen "tw-text-green" (Iif $completed "tw-text-purple" "tw-text-text-light")}}
+			{{svg $icon 16 (print "status-button-icon " $color)}}
+			<div>
+				<strong>{{ctx.Locale.Tr $label}}</strong>
+				{{if not $reopen}}<small>{{ctx.Locale.Tr (print $label "_desc")}}</small>{{end}}
+			</div>
+			{{if eq $reason "duplicate"}}{{svg "octicon-arrow-right"}}{{end}}
+		</button>
+	{{end}}
+</div>
+<dialog class="modal-dialog" id="duplicate-issue-modal" data-button-text="{{ctx.Locale.Tr "repo.issues.close_reason.duplicate_of" "{issue}"}}">
+	<div class="header">{{ctx.Locale.Tr "repo.issues.close_reason.duplicate"}}</div>
+	<div class="content">
+		<div class="ui fluid search selection dropdown custom" data-issue-id="{{.ID}}">
+			<input type="hidden">
+			{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+			<input type="text" class="search" aria-label="{{ctx.Locale.Tr "repo.issues.close_reason.duplicate_select"}}">
+			<div class="default text">{{ctx.Locale.Tr "repo.issues.close_reason.duplicate_select"}}</div>
+		</div>
+	</div>
+	<div class="actions">
+		<button type="button" class="ui cancel button">{{ctx.Locale.Tr "modal.cancel"}}</button>
+		<button type="button" class="ui ok button">{{ctx.Locale.Tr "repo.issues.close_reason.duplicate_skip"}}</button>
+	</div>
+</dialog>

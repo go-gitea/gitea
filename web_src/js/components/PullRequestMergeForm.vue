@@ -158,7 +158,7 @@ async function toggleActionForm(show: boolean) {
         <span v-else>{{ mergeForm.textCmdMergeHint }}</span> <button v-if="mergeForm.textCmdInstructions" type="button" class="interact-link show-modal" data-modal="#pull-merge-cmd-modal">{{ mergeForm.textCmdInstructions }}</button>
       </span>
     </div>
-    <div v-if="mergeForm.mergeStyles.length > 1" ref="menuPanel" class="tippy-target merge-box-menu" @click="hideMenu">
+    <div v-if="mergeForm.mergeStyles.length > 1" ref="menuPanel" class="tippy-target split-button-menu" @click="hideMenu">
       <button v-for="msd in mergeForm.mergeStyles" :key="msd.name" type="button" class="item" role="menuitemradio" :aria-checked="msd.name === mergeStyle" @click="mergeStyle = msd.name">
         <svg-icon name="octicon-check"/>
         <div><strong>{{ msd.textDoMerge }}</strong><small>{{ msd.textDescription }}</small></div>

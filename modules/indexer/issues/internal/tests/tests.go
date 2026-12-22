@@ -243,6 +243,16 @@ var cases = []*testIndexerCase{
 		},
 	},
 	{
+		Name: "state reason",
+		ExtraData: []*internal.IndexerData{
+			{ID: 1000, Title: "reason-marker", StateReason: "completed"},
+			{ID: 1001, Title: "reason-marker", StateReason: "not_planned"},
+		},
+		SearchOptions: &internal.SearchOptions{Keyword: "reason-marker", StateReason: "not_planned"},
+		ExpectedIDs:   []int64{1001},
+		ExpectedTotal: 1,
+	},
+	{
 		Name: "labels",
 		ExtraData: []*internal.IndexerData{
 			{ID: 1000, Title: "hello a", LabelIDs: []int64{2000, 2001, 2002}},
