@@ -137,21 +137,14 @@ but the challenge is huge, the requisites are:
 
 ## Translations
 
-Edit only `options/locale/locale_en-US.json`, the other languages are synced from Crowdin.
-
-Messages contain no HTML, `make lint-json` rejects it. The caller provides the markup through named placeholders:
+New messages use named placeholders instead of HTML or `%s`, the caller provides the markup:
 
 | Message | Template |
 | --- | --- |
 | `Migrated from {source}` | `{{ctx.Locale.Tr "key" (dict "source" $link)}}` |
 | `{linkStart}Sign in{linkEnd} to comment.` | `{{ctx.Locale.Tr "key" (dict "link" (LinkTo $url))}}` |
 
-- In Go, pass a `map[string]any` and use `htmlutil.LinkTo`. For links that open in a new tab, use `ExternalLinkTo`, for other markup `HTMLWrap`.
-- Values are escaped unless they are `template.HTML`, for example from `HTMLFormat`.
-- Name placeholders by their meaning, like `{user}` or `{oldBranch}`.
-- Keep a sentence in one message instead of joining translated parts.
-- A translation with missing or misplaced placeholders falls back to English.
-- Older messages use `%s` with positional arguments. Convert them when their text changes.
+In Go, pass a `map[string]any` instead of `dict`.
 
 ## API v1
 

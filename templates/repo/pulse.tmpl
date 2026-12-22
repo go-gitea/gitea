@@ -41,7 +41,7 @@
 				<span class="table-cell tiny tw-bg-grey"></span>
 			</div>
 			{{end}}
-			{{ctx.Locale.TrN .Activity.ActivePRCount "repo.activity.active_prs_count_1" "repo.activity.active_prs_count_n" .Activity.ActivePRCount}}
+			{{ctx.Locale.TrN .Activity.ActivePRCount "repo.activity.active_prs_count_1" "repo.activity.active_prs_count_n" (dict "count" (HTMLFormat `<strong>%d</strong>` .Activity.ActivePRCount))}}
 		</div>
 	{{end}}
 	{{if .Permission.CanRead ctx.Consts.RepoUnitTypeIssues}}
@@ -58,7 +58,7 @@
 				<span class="table-cell tiny tw-bg-grey"></span>
 			</div>
 			{{end}}
-			{{ctx.Locale.TrN .Activity.ActiveIssueCount "repo.activity.active_issues_count_1" "repo.activity.active_issues_count_n" .Activity.ActiveIssueCount}}
+			{{ctx.Locale.TrN .Activity.ActiveIssueCount "repo.activity.active_issues_count_1" "repo.activity.active_issues_count_n" (dict "count" (HTMLFormat `<strong>%d</strong>` .Activity.ActiveIssueCount))}}
 		</div>
 	{{end}}
 </div>

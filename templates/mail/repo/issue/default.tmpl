@@ -20,7 +20,7 @@
 
 				{{.locale.Tr "mail.issue.action.force_push" (dict "user" $actor "branch" (HTMLFormat `<b>%s</b>` .Comment.Issue.PullRequest.HeadBranch) "oldCommit" $oldCommitLink "newCommit" $newCommitLink)}}
 			{{else}}
-				{{.locale.TrN (len .Comment.Commits) "mail.issue.action.push_1" "mail.issue.action.push_n" .Doer.DisplayNameWithFullName .Comment.Issue.PullRequest.HeadBranch (len .Comment.Commits)}}
+				{{.locale.TrN (len .Comment.Commits) "mail.issue.action.push_1" "mail.issue.action.push_n" (dict "user" $actor "count" (len .Comment.Commits) "branch" .Comment.Issue.PullRequest.HeadBranch)}}
 			{{end}}
 		</p>
 	{{end}}
