@@ -2955,7 +2955,6 @@
   "packages.settings.link.select": "Vybrat repozitář",
   "packages.settings.link.button": "Aktualizovat odkaz na repozitář",
   "packages.settings.link.success": "Odkaz na repozitář byl úspěšně aktualizován.",
-  "packages.settings.link.error": "Nepodařilo se aktualizovat odkaz na repozitář.",
   "packages.settings.delete": "Odstranit balíček",
   "packages.settings.delete.description": "Smazání balíčku je trvalé a nelze ho vrátit zpět.",
   "packages.settings.delete.notice": "Chystáte se odstranit %s (%s). Tato operace je nevratná, jste si jisti?",

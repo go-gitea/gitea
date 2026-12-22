@@ -2681,7 +2681,6 @@
   "packages.settings.link.select": "Επιλογή Αποθετηρίου",
   "packages.settings.link.button": "Ενημέρωση Συνδέσμου Αποθετηρίου",
   "packages.settings.link.success": "Ο σύνδεσμος αποθετηρίου ενημερώθηκε επιτυχώς.",
-  "packages.settings.link.error": "Αποτυχία ενημέρωσης συνδέσμου αποθετηρίου.",
   "packages.settings.delete": "Διαγραφή πακέτου",
   "packages.settings.delete.description": "Η διαγραφή ενός πακέτου είναι μόνιμη και δεν μπορεί να αναιρεθεί.",
   "packages.settings.delete.notice": "Πρόκειται να διαγράψετε %s (%s). Αυτή η λειτουργία είναι μη αναστρέψιμη, είστε σίγουροι;",

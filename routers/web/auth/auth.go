@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -346,9 +345,12 @@ func SignInPost(ctx *context.Context) {
 	handleTwoFactorRequired(ctx, u, form.Remember, nil)
 }
 
-func handleTwoFactorRequired(ctx *context.Context, u *user_model.User, remember bool, extra map[string]any) {
+func handleTwoFactorRequired(ctx *context.Context, u *user_model.User, remember bool, pending *pendingOAuth2) {
 	updates := map[string]any{"twofaUid": u.ID, "twofaRemember": remember}
-	maps.Copy(updates, extra)
+	if pending != nil {
+		pending.CreatedUnix = timeutil.TimeStampNow()
+		updates[session.KeyOAuth2PendingSignIn] = *pending
+	}
 	if err := regenerateSession(ctx, updates); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -394,7 +396,6 @@ func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
 		return
 	}
 
-	auth_service.ClearSessionKeysForSignIn(ctx.Session)
 	if err := regenerateSession(ctx, map[string]any{
 		session.KeyUID:                  u.ID,
 		session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
@@ -965,6 +966,7 @@ func ActivateEmail(ctx *context.Context) {
 
 func regenerateSession(ctx *context.Context, updates map[string]any) error {
 	sess := ctx.Session
+	auth_service.ClearSessionKeysForSignIn(sess)
 	sess.Regenerate(ctx.Resp, ctx.Req)
 	sessID := sess.ID()
 	for k, v := range updates {

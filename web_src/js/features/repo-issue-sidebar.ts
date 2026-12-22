@@ -1,11 +1,11 @@
 import {POST} from '../modules/fetch.ts';
-import {queryElems, toggleElem} from '../utils/dom.ts';
+import {createElementFromHTML, queryElems, toggleElem} from '../utils/dom.ts';
 import {IssueSidebarComboList} from './repo-issue-sidebar-combolist.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
 import {html} from '../utils/html.ts';
-import {fomanticQuery} from '../modules/fomantic/base.ts';
+import {initDropdown} from '../modules/dropdown.ts';
 import {showTemporaryTooltip} from '../modules/tippy.ts';
-import type {FomanticApiResponse, Issue} from '../types.ts';
+import type {Issue} from '../types.ts';
 
 function initRepoIssueBranchSelector(elSidebar: HTMLElement) {
   // TODO: ISSUE-SIDEBAR-REF-SELECTOR: see "repo/issue/branch_selector_field.tmpl"
@@ -47,25 +47,18 @@ function initRepoIssueDue(elSidebar: HTMLElement) {
 }
 
 export function initRepoIssueSidebarDependency(elSidebar: HTMLElement) {
-  const elDropdown = elSidebar.querySelector('#new-dependency-drop-list');
+  const elDropdown = elSidebar.querySelector<HTMLElement>('#new-dependency-drop-list');
   if (!elDropdown) return;
 
-  fomanticQuery(elDropdown).dropdown({
-    fullTextSearch: true,
-    apiSettings: {
+  initDropdown(elDropdown, {
+    remote: {
       url: `${elDropdown.getAttribute('data-search-url')}?q={query}`,
-      rawResponse: true, // backend responds an array, prevent fomantic api from converting it to an object
-      onResponse(response: Issue[]) {
-        const filteredResponse: FomanticApiResponse<{value: number, name: string}> = {success: true, results: []};
-        // Parse the response from the api to work with our dropdown
-        for (const issue of response) {
-          filteredResponse.results.push({
-            value: issue.id,
-            name: html`<div class="gt-ellipsis">#${issue.number} ${issue.title}</div><div class="text small tw-break-anywhere">${issue.repository.full_name}</div>`,
-          });
-        }
-        return filteredResponse;
-      },
+      items: (issues: Issue[]) => issues.map((issue) => createElementFromHTML(html`
+        <div class="item" data-value="${issue.id}">
+          <div class="gt-ellipsis">#${issue.number} ${issue.title}</div>
+          <div class="text small tw-break-anywhere">${issue.repository.full_name}</div>
+        </div>
+      `)),
     },
   });
 }

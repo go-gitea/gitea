@@ -2859,7 +2859,6 @@
   "packages.settings.link": "Прив'язати пакет до сховища",
   "packages.settings.link.select": "Обрати сховище",
   "packages.settings.link.button": "Оновити посилання на сховище",
-  "packages.settings.link.error": "Не вдалося оновити посилання на сховище.",
   "packages.settings.delete": "Видалити пакет",
   "packages.settings.delete.description": "Видалення пакета є остаточним і не може бути скасоване.",
   "packages.settings.delete.notice": "Ви збираєтесь видалити %s (%s). Цю операцію неможливо скасувати, ви впевнені?",

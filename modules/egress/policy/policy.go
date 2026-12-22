@@ -56,7 +56,7 @@ func WithBlock(hostList, key string) Option {
 	}
 }
 
-// WithLocalNeedsIPAllow requires non-public targets (private, loopback, link-local, CGNAT and special-use ranges) to match an IP allow entry (CIDR or named range), a host name match is not enough.
+// WithLocalNeedsIPAllow requires non-public targets (private, loopback, link-local and CGNAT ranges) to match an IP allow entry (CIDR or named range), a host name match is not enough.
 func WithLocalNeedsIPAllow() Option {
 	return func(p *Policy) {
 		p.localNeedsIPAllow = true
@@ -140,7 +140,7 @@ func (p *Policy) allowCheck(host string, ip netip.AddrPort, class addrClass) err
 		return p.notAllowedError(denyTarget(host, ip))
 	}
 	if !hostnameOk {
-		return fmt.Errorf("%s needs an explicit IP allow entry (non-public address)", denyTarget(host, ip))
+		return fmt.Errorf("%s can only call non-public addresses with an IP allow entry (check your %s setting), deny '%s'", p.usage, p.allowKey, denyTarget(host, ip))
 	}
 	return fmt.Errorf("%s needs an explicit allow entry (non-public address)", denyTarget(host, ip))
 }
@@ -174,26 +174,25 @@ func (p *Policy) CheckHost(u *url.URL) error {
 	return p.checkAddr(host, addrPort) // invalid ip doesn't match anything
 }
 
-// CheckHostIPs reports whether u's host may be called, it resolves the host and every address must pass as the dialer may pick any.
+// CheckHostIPs reports whether u's host may be called, it resolves the host and one passing address suffices as the dialer falls back to the next.
 func (p *Policy) CheckHostIPs(u *url.URL) error {
 	// hosts behind a proxy may have no DNS resolver, the name-only CheckHost screen still applies
 	ips, _ := net.LookupIP(u.Hostname())
 	return p.checkHostIPs(u, ips)
 }
 
-func (p *Policy) checkHostIPs(u *url.URL, ips []net.IP) error {
+func (p *Policy) checkHostIPs(u *url.URL, ips []net.IP) (err error) {
 	if len(ips) == 0 {
 		return p.CheckHost(u)
 	}
 	host, port := u.Hostname(), dialPort(u)
 	for _, ip := range ips {
 		addr, _ := netip.AddrFromSlice(ip)
-		addrPort := netip.AddrPortFrom(addr, port)
-		if err := p.checkAddr(host, addrPort); err != nil {
-			return err
+		if err = p.checkAddr(host, netip.AddrPortFrom(addr, port)); err == nil {
+			return nil
 		}
 	}
-	return nil
+	return err
 }
 
 // NewDialContext returns a dial function that checks the resolved address at connect time, so DNS rebinding can't bypass it.

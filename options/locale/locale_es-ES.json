@@ -2647,7 +2647,6 @@
   "packages.settings.link.select": "Seleccionar repositorio",
   "packages.settings.link.button": "Actualizar enlace de repositorio",
   "packages.settings.link.success": "El enlace del repositorio se ha actualizado correctamente.",
-  "packages.settings.link.error": "Error al actualizar el enlace del repositorio.",
   "packages.settings.delete": "Eliminar paquete",
   "packages.settings.delete.description": "La eliminación de un paquete es permanente y no se puede deshacer.",
   "packages.settings.delete.notice": "Está a punto de eliminar %s (%s). Esta operación es irreversible, ¿está seguro?",
