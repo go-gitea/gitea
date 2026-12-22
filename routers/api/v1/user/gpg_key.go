@@ -5,7 +5,6 @@ package user
 
 import (
 	"net/http"
-	"strings"
 
 	asymkey_model "gitea.dev/models/asymkey"
 	audit_model "gitea.dev/models/audit"
@@ -197,12 +196,6 @@ func VerifyUserGPGKey(ctx *context.APIContext) {
 	form := web.GetForm[*api.VerifyGPGKeyOption](ctx)
 	token := asymkey_model.VerificationToken(ctx.Doer, 1)
 	lastToken := asymkey_model.VerificationToken(ctx.Doer, 0)
-
-	form.KeyID = strings.TrimLeft(form.KeyID, "0")
-	if form.KeyID == "" {
-		ctx.APIErrorNotFound()
-		return
-	}
 
 	_, err := asymkey_model.VerifyGPGKey(ctx, ctx.Doer.ID, form.KeyID, token, form.Signature)
 	if err != nil && asymkey_model.IsErrGPGInvalidTokenSignature(err) {
