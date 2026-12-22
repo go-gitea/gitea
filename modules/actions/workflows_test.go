@@ -83,11 +83,11 @@ func TestListWorkflowsInDirsLimits(t *testing.T) {
 	for i := range otherFiles {
 		otherFiles[i] = git.FastImportFile{Path: fmt.Sprintf(".gitea/workflows/%d.txt", i)}
 	}
-	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
 		{Ref: "refs/heads/mixed", Files: append(mixed, otherFiles[:maxWorkflowFiles]...)},
 		{Ref: "refs/heads/limit", Files: workflows},
-		{Ref: "refs/heads/too-many", Parent: ":2", Files: []git.FastImportFile{{Path: ".gitea/workflows/extra.yml"}}},
-		{Ref: "refs/heads/too-large", Parent: ":2", Files: []git.FastImportFile{{Path: workflows[0].Path, Content: workflowContent + "x"}}},
+		{Ref: "refs/heads/too-many", From: ":2", Files: []git.FastImportFile{{Path: ".gitea/workflows/extra.yml"}}},
+		{Ref: "refs/heads/too-large", From: ":2", Files: []git.FastImportFile{{Path: workflows[0].Path, Content: workflowContent + "x"}}},
 		{Ref: "refs/heads/truncated", Files: otherFiles},
 	})
 	require.NoError(t, err)
@@ -128,13 +128,13 @@ func TestPathFilterBudget(t *testing.T) {
 	workflow := func(path, on string) git.FastImportFile {
 		return git.FastImportFile{Path: ".gitea/workflows/" + path, Content: string(fullWorkflowContent("on: {push: {" + on + "}}"))}
 	}
-	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+	repo, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
 		{Ref: "refs/heads/main", Files: []git.FastImportFile{
 			workflow("branch.yml", "branches: [other], paths: ['**']"),
 			workflow("disabled.yml", "paths: ['**']"),
 			workflow("prefix.yml", "paths: ['src/**', '!**/*.md']"),
 		}},
-		{Ref: "refs/heads/main", Parent: ":1", Files: []git.FastImportFile{{Path: "README.md"}}},
+		{Ref: "refs/heads/main", From: ":1", Files: []git.FastImportFile{{Path: "README.md"}}},
 	})
 	require.NoError(t, err)
 	gitRepo, err := git.OpenRepository(t.Context(), repo)
@@ -326,15 +326,29 @@ func TestDetectMatched(t *testing.T) {
 		{
 			desc:         "HookEventRelease(release) `published` action matches GithubEventRelease(release) with `published` activity type",
 			triggedEvent: webhook_module.HookEventRelease,
-			payload:      &api.ReleasePayload{Action: api.HookReleasePublished},
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{}},
 			yamlOn:       "on:\n  release:\n    types: [published]",
 			expected:     detectMatched,
 		},
 		{
 			desc:         "HookEventRelease(release) doesn't match an invalid activity type pattern",
 			triggedEvent: webhook_module.HookEventRelease,
-			payload:      &api.ReleasePayload{Action: api.HookReleasePublished},
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{}},
 			yamlOn:       "on:\n  release:\n    types: [\"[\"]",
+			expected:     detectNotApplicable,
+		},
+		{
+			desc:         "HookEventRelease(release) `published` action of a release matches GithubEventRelease(release) with `released` activity type",
+			triggedEvent: webhook_module.HookEventRelease,
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{}},
+			yamlOn:       "on:\n  release:\n    types: [released]",
+			expected:     detectMatched,
+		},
+		{
+			desc:         "HookEventRelease(release) `published` action of a pre-release doesn't match GithubEventRelease(release) with `released` activity type",
+			triggedEvent: webhook_module.HookEventRelease,
+			payload:      &api.ReleasePayload{Action: api.HookReleasePublished, Release: &api.Release{IsPrerelease: true}},
+			yamlOn:       "on:\n  release:\n    types: [released]",
 			expected:     detectNotApplicable,
 		},
 		{
