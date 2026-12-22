@@ -114,13 +114,13 @@ func decodeGitPathSegmentV2(s string) string {
 	return ret
 }
 
-func (ctx *WikiContext) gitPageTitle(name, ext string) (title string, hasDashMarker bool) {
+func (ctx *WikiContext) gitPageTitle(name, ext string) string {
 	stem := name[:len(name)-len(ext)]
 	// A trailing ".-" is reserved for legacy links, so v2 does not support titles ending in ".-" since it doesn't seem useful
-	stem, hasDashMarker = strings.CutSuffix(stem, v1TitleDashMarker)
+	stem, hasDashMarker := strings.CutSuffix(stem, v1TitleDashMarker)
 
 	if ctx.isFileTitleFormatV2() {
-		return decodeGitPathSegmentV2(stem), hasDashMarker
+		return decodeGitPathSegmentV2(stem)
 	}
 
 	// legacy v1 format uses QueryUnescape to decode the title
@@ -131,12 +131,11 @@ func (ctx *WikiContext) gitPageTitle(name, ext string) (title string, hasDashMar
 	if err != nil {
 		title = stem
 	}
-	return title, hasDashMarker
+	return title
 }
 
 func (ctx *WikiContext) gitDirectoryTitle(segment string) string {
-	title, _ := ctx.gitPageTitle(segment, "")
-	return title
+	return ctx.gitPageTitle(segment, "")
 }
 
 func (ctx *WikiContext) gitDirectoryTitles(gitDir string) []string {
@@ -228,35 +227,35 @@ func detectRenderablePageExt(name string) string {
 	return ext
 }
 
-func (ctx *WikiContext) matchGitPathSegment(wps decodedWebPathSegment, entry *git.TreeEntry) (matched bool, ambiguousChars int) {
+func (ctx *WikiContext) matchGitPathSegment(wps decodedWebPathSegment, entry *git.TreeEntry) bool {
 	webTitle := string(wps)
 	name := entry.Name()
 	if webTitle == name {
-		return true, 0
+		return true
 	}
 
 	var gitTitle string
 	if entry.IsDir() {
-		gitTitle, _ = ctx.gitPageTitle(name, "")
+		gitTitle = ctx.gitPageTitle(name, "")
 	} else if ext := detectRenderablePageExt(name); ext != "" {
-		gitTitle, _ = ctx.gitPageTitle(name, ext)
+		gitTitle = ctx.gitPageTitle(name, ext)
 	}
 
 	if len(gitTitle) != len(webTitle) {
-		return false, 0
+		return false
 	}
 	for i := 0; i < len(gitTitle); i++ {
 		g, w := gitTitle[i], webTitle[i]
 		if g == w {
 			continue
 		}
-		if w == '-' && g == ' ' || w == '+' && g == ' ' {
-			ambiguousChars++
-		} else {
-			return false, 0
+		// TODO: can count ambiguous chars and rank the match
+		looselyMatch := w == '-' && g == ' ' || w == '+' && g == ' '
+		if !looselyMatch {
+			return false
 		}
 	}
-	return true, ambiguousChars // TODO: ambiguousChars can be used to rank the match
+	return true
 }
 
 // MatchedGitParentDir is designed for future use,
@@ -328,7 +327,7 @@ func (ctx *WikiContext) matchGitDirPaths(gitRepo *git.Repository, tree *git.Tree
 	for _, entry := range entries {
 		if tryFullWebPath != "" {
 			// to support legacy "/N/A" links matching "N%2FA.md" in the root directory, we try to match the full webPath against the entry name first
-			if matched, _ := ctx.matchGitPathSegment(tryFullWebPath, entry); matched {
+			if ctx.matchGitPathSegment(tryFullWebPath, entry) {
 				matchedAny = true
 				*matchedEntries = append(*matchedEntries, ctx.gitEntryToMeta(parentGitPath, entry))
 				continue
@@ -340,7 +339,7 @@ func (ctx *WikiContext) matchGitDirPaths(gitRepo *git.Repository, tree *git.Tree
 			continue
 		}
 
-		if matched, _ := ctx.matchGitPathSegment(webPathFields[0], entry); !matched {
+		if !ctx.matchGitPathSegment(webPathFields[0], entry) {
 			// skip entries that do not match the current webPath segment
 			continue
 		}
@@ -382,9 +381,9 @@ func (ctx *WikiContext) gitEntryToMeta(gitDir string, entry *git.TreeEntry) *Ent
 	gitPath := joinPath(gitDir, entry.Name())
 	var webTitle, pageExt string
 	if entry.IsDir() {
-		webTitle, _ = ctx.gitPageTitle(entry.Name(), "")
+		webTitle = ctx.gitPageTitle(entry.Name(), "")
 	} else if pageExt = detectRenderablePageExt(entry.Name()); pageExt != "" {
-		webTitle, _ = ctx.gitPageTitle(entry.Name(), pageExt)
+		webTitle = ctx.gitPageTitle(entry.Name(), pageExt)
 	} else {
 		webTitle = decodeGitPathSegmentV2(entry.Name()) // list non-page files with their raw names
 	}
