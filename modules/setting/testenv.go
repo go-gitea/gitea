@@ -6,7 +6,6 @@ package setting
 import (
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -131,7 +130,7 @@ func SetupGiteaTestEnv() {
 }
 
 // PrepareIntegrationTestConfig isolates each process for parallel runs
-func PrepareIntegrationTestConfig() (workPath string, err error) {
+func PrepareIntegrationTestConfig(httpPort, sshPort string) (workPath string, err error) {
 	giteaTestRoot := detectGiteaTestRoot()
 	isInCI := os.Getenv("CI") != ""
 	testDatabase := os.Getenv("GITEA_TEST_DATABASE")
@@ -165,18 +164,6 @@ func PrepareIntegrationTestConfig() (workPath string, err error) {
 	if err != nil {
 		return "", err
 	}
-	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", err
-	}
-	defer httpListener.Close()
-	sshListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", err
-	}
-	defer sshListener.Close()
-	_, httpPort, _ := net.SplitHostPort(httpListener.Addr().String())
-	_, sshPort, _ := net.SplitHostPort(sshListener.Addr().String())
 	envVarMap := map[string]string{
 		"TEST_WORK_PATH": workPath,
 		"TEST_LOGGER":    "test,file",

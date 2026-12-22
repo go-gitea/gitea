@@ -4,6 +4,7 @@
 package tests
 
 import (
+	"net"
 	"path/filepath"
 	"testing"
 
@@ -25,7 +26,20 @@ import (
 func InitIntegrationTest() (workPath string, err error) {
 	testlogger.Init()
 
-	workPath, err = setting.PrepareIntegrationTestConfig()
+	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	defer httpListener.Close() // stays open during startup so the git proxy can't get the same port
+	sshListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	graceful.GetListener = func(_, _ string) (net.Listener, error) { return sshListener, nil }
+
+	_, httpPort, _ := net.SplitHostPort(httpListener.Addr().String())
+	_, sshPort, _ := net.SplitHostPort(sshListener.Addr().String())
+	workPath, err = setting.PrepareIntegrationTestConfig(httpPort, sshPort)
 	if err != nil {
 		return "", err
 	}
