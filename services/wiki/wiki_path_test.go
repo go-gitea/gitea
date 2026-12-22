@@ -68,6 +68,8 @@ func TestWikiDirectoryPaths(t *testing.T) {
 	fixture, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{{
 		Ref: git.BranchPrefix + branch,
 		Files: []git.FastImportFile{
+			{Path: "how-to.-/do.md", Content: "how-to-do"},
+			{Path: "N%2FA.md", Content: "N/A"},
 			{Path: "User Guide/Setup Notes.md", Content: "# Setup Notes"},
 			{Path: "User Guide/Setup-Notes.md", Content: "# Setup-Notes"},
 			{Path: "User Guide/API/N%2FA.md", Content: "# N/A"},
@@ -91,8 +93,7 @@ func TestWikiDirectoryPaths(t *testing.T) {
 		entries, parents, err := MatchGitPaths(ctx, "User Guide", "Setup-Notes")
 		require.NoError(t, err)
 		require.Len(t, entries, 2)
-		assert.ElementsMatch(t, []string{"User Guide/Setup Notes.md", "User Guide/Setup-Notes.md"},
-			[]string{entries[0].GitPath, entries[1].GitPath})
+		assert.ElementsMatch(t, []string{"User Guide/Setup Notes.md", "User Guide/Setup-Notes.md"}, []string{entries[0].GitPath, entries[1].GitPath})
 		assert.Empty(t, parents)
 	})
 
@@ -133,6 +134,20 @@ func TestWikiDirectoryPaths(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, entries, 2)
 		assert.ElementsMatch(t, []string{"Setup Notes", "Setup-Notes"}, []string{entries[0].WebTitle, entries[1].WebTitle})
+	})
+
+	t.Run("V1 Dash marker in dir name", func(t *testing.T) {
+		entries, _, err := MatchGitPaths(ctx, "", "how-to/do")
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		assert.Equal(t, "how-to.-/do.md", entries[0].GitPath)
+	})
+
+	t.Run("V1 web link with slash for full filename", func(t *testing.T) {
+		entries, _, err := MatchGitPaths(ctx, "", "N/A")
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		assert.Equal(t, "N%2FA.md", entries[0].GitPath)
 	})
 }
 

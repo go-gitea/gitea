@@ -64,7 +64,7 @@ func (ctx *WikiContext) titleToGitSegment(title string) string {
 	return titleToGitSegmentV1(title)
 }
 
-func legacyTitleToWebPath(title string, forceDashMarker bool) string {
+func titleToWebPathV1(title string, forceDashMarker bool) string {
 	if forceDashMarker || strings.Contains(title, "-") || strings.HasSuffix(title, ".md") {
 		title += ".-"
 	} else {
@@ -74,7 +74,12 @@ func legacyTitleToWebPath(title string, forceDashMarker bool) string {
 }
 
 func titleToGitSegmentV1(title string) string {
-	return strings.ReplaceAll(legacyTitleToWebPath(title, false), "+", " ")
+	return strings.ReplaceAll(titleToWebPathV1(title, false), "+", " ")
+}
+
+func titleToWebPathV2(wikiTitle string) string {
+	wikiTitle = strings.ReplaceAll(wikiTitle, " ", "-")
+	return url.PathEscape(wikiTitle)
 }
 
 func titleToGitSegmentV2(title string) string {
@@ -104,9 +109,13 @@ func (ctx *WikiContext) gitPageTitle(name, ext string) (title string, hasDashMar
 	// A trailing ".-" is reserved for legacy links, so v2 does not support titles ending in ".-" since it doesn't seem useful
 	stem, hasDashMarker = strings.CutSuffix(stem, ".-")
 	if ctx.isFileTitleFormatV2() {
-		return decodeRawName(stem), hasDashMarker
+		decoded, err := url.PathUnescape(stem)
+		if err != nil {
+			return stem, hasDashMarker
+		}
+		return decoded, hasDashMarker
 	}
-
+	// legacy v1 format uses QueryUnescape to decode the title
 	if !hasDashMarker {
 		stem = strings.ReplaceAll(stem, "-", " ")
 	}
@@ -117,15 +126,7 @@ func (ctx *WikiContext) gitPageTitle(name, ext string) (title string, hasDashMar
 	return title, hasDashMarker
 }
 
-func titleToWebPath(wikiTitle string) string {
-	wikiTitle = strings.ReplaceAll(wikiTitle, " ", "-")
-	return url.PathEscape(wikiTitle)
-}
-
 func (ctx *WikiContext) gitDirectoryTitle(segment string) string {
-	if ctx.isFileTitleFormatV2() {
-		return decodeRawName(segment)
-	}
 	title, _ := ctx.gitPageTitle(segment, "")
 	return title
 }
@@ -145,7 +146,7 @@ func (ctx *WikiContext) WebDirectoryTitle(gitDir string) string {
 func (ctx *WikiContext) gitDirToWebPath(gitDir string) string {
 	titles := ctx.gitDirectoryTitles(gitDir)
 	for i, title := range titles {
-		titles[i] = titleToWebPath(title)
+		titles[i] = titleToWebPathV2(title)
 	}
 	return strings.Join(titles, "/")
 }
@@ -175,6 +176,21 @@ func decodeWebPath(webPath string) []decodedWebPathSegment {
 		}
 	}
 	return result
+}
+
+func joinWebPath(segments []decodedWebPathSegment) decodedWebPathSegment {
+	if len(segments) == 0 {
+		return ""
+	}
+	return decodedWebPathSegment(strings.Join(func() []string {
+		s := make([]string, 0, len(segments))
+		for _, segment := range segments {
+			if segment != "" {
+				s = append(s, string(segment))
+			}
+		}
+		return s
+	}(), "/"))
 }
 
 func matchesExactGitPath(gitPath string, webPathFields []decodedWebPathSegment) bool {
@@ -210,18 +226,11 @@ func (ctx *WikiContext) matchGitPathSegment(wps decodedWebPathSegment, entry *gi
 		return true, 0
 	}
 
-	gitTitle := decodeRawName(name)
+	var gitTitle string
 	if entry.IsDir() {
-		gitTitle = ctx.gitDirectoryTitle(name)
-	} else {
-		if ext := detectRenderablePageExt(name); ext != "" {
-			title, hasDashMarker := ctx.gitPageTitle(name, ext)
-			if !ctx.isFileTitleFormatV2() && webTitle == decodeRawName(legacyTitleToWebPath(title, hasDashMarker)) {
-				return true, 0
-			}
-			gitTitle = title
-			webTitle = strings.TrimSuffix(webTitle, ".-")
-		}
+		gitTitle, _ = ctx.gitPageTitle(name, "")
+	} else if ext := detectRenderablePageExt(name); ext != "" {
+		gitTitle, _ = ctx.gitPageTitle(name, ext)
 	}
 
 	if len(gitTitle) != len(webTitle) {
@@ -301,14 +310,32 @@ func (ctx *WikiContext) matchGitDirPaths(gitRepo *git.Repository, tree *git.Tree
 		return err
 	}
 
+	var tryFullWebPath decodedWebPathSegment
+	if parentGitPath == "" && len(webPathFields) > 1 {
+		tryFullWebPath = joinWebPath(webPathFields)
+	}
+
 	matchedAny := false
 	for _, entry := range entries {
+		if tryFullWebPath != "" {
+			// to support legacy "/N/A" links matching "N%2FA.md" in the root directory, we try to match the full webPath against the entry name first
+			if matched, _ := ctx.matchGitPathSegment(tryFullWebPath, entry); matched {
+				matchedAny = true
+				*matchedEntries = append(*matchedEntries, ctx.gitEntryToMeta(parentGitPath, entry))
+				continue
+			}
+		}
+
 		if len(subWebPathFields) > 0 && !entry.IsDir() {
-			continue // non-empty webPathFields means we are looking for a sub-dir, so skip non-dir entries
+			// non-empty webPathFields means we are looking for a sub-dir, so skip non-dir entries
+			continue
 		}
+
 		if matched, _ := ctx.matchGitPathSegment(webPathFields[0], entry); !matched {
-			continue // skip entries that do not match the current webPath segment
+			// skip entries that do not match the current webPath segment
+			continue
 		}
+
 		matchedAny = true
 
 		if len(subWebPathFields) == 0 {
@@ -342,27 +369,16 @@ type ListDirectoryOptions struct {
 	ExcludeTitles  container.Set[string]
 }
 
-func decodeRawName(s string) string {
-	decoded, err := url.PathUnescape(s)
-	if err != nil {
-		return s
-	}
-	return decoded
-}
-
 func (ctx *WikiContext) gitEntryToMeta(gitDir string, entry *git.TreeEntry) *EntryMeta {
 	gitPath := joinPath(gitDir, entry.Name())
-	webTitle := decodeRawName(entry.Name())
-	var pageExt string
+	var webTitle, pageExt string
 	if entry.IsDir() {
-		webTitle = ctx.gitDirectoryTitle(entry.Name())
-	} else {
-		pageExt = detectRenderablePageExt(entry.Name())
-		if pageExt != "" {
-			webTitle, _ = ctx.gitPageTitle(entry.Name(), pageExt)
-		}
+		webTitle, _ = ctx.gitPageTitle(entry.Name(), "")
+	} else if pageExt = detectRenderablePageExt(entry.Name()); pageExt != "" {
+		webTitle, _ = ctx.gitPageTitle(entry.Name(), pageExt)
 	}
-	webLink := joinPath(ctx.gitDirToWebPath(gitDir), titleToWebPath(webTitle))
+
+	webLink := joinPath(ctx.gitDirToWebPath(gitDir), titleToWebPathV2(webTitle))
 	return &EntryMeta{
 		IsDir:    entry.IsDir(),
 		PageExt:  pageExt,
