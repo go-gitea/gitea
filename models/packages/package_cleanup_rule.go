@@ -45,7 +45,7 @@ func (pcr *PackageCleanupRule) CompiledPattern() error {
 
 	if pcr.KeepPattern != "" {
 		var err error
-		pcr.KeepPatternMatcher, err = regexp.Compile(fmt.Sprintf(`(?i)\A(?:%s)\z`, pcr.KeepPattern))
+		pcr.KeepPatternMatcher, err = regexp.Compile(fmt.Sprintf(`(?i)\A%s\z`, pcr.KeepPattern)) // ungrouped, grouping could delete versions that existing rules keep
 		if err != nil {
 			return err
 		}
