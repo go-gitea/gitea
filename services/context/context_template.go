@@ -179,6 +179,7 @@ func (c TemplateContext) WindowConfig() map[string]any {
 		"pageData":                   c.parentContext().GetData()["PageData"],
 		"mermaidMaxSourceCharacters": setting.MermaidMaxSourceCharacters,
 		"sharedWorkerUri":            public.AssetURI("web_src/js/user-events.sharedworker.ts"),
+		"mermaidFrameUri":            public.AssetURI("web_src/js/mermaid-frame.ts"),
 		"notificationSettings": map[string]any{
 			"MinTimeout":  int(setting.UI.Notification.MinTimeout / time.Millisecond),
 			"TimeoutStep": int(setting.UI.Notification.TimeoutStep / time.Millisecond),
