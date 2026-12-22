@@ -6,8 +6,8 @@
 
 {{$recover_url := printf "%suser/recover_account?code=%s" AppUrl (QueryEscape .Code)}}
 <body>
-	<p>{{.locale.Tr "mail.hi_user_x" (.DisplayName|DotEscape)}}</p>
-	<p>{{.locale.Tr "mail.reset_password.text" .ResetPwdCodeLives}}</p><p style="word-break: break-all;"><a href="{{$recover_url}}">{{$recover_url}}</a></p>
+	<p>{{.locale.Tr "mail.hi_user_x" (dict "user" (HTMLFormat `<b>%s</b>` (.DisplayName|DotEscape)))}}</p>
+	<p>{{.locale.Tr "mail.reset_password.text" (dict "duration" (HTMLFormat `<b>%s</b>` .ResetPwdCodeLives))}}</p><p style="word-break: break-all;"><a href="{{$recover_url}}">{{$recover_url}}</a></p>
 	<p>{{.locale.Tr "mail.link_not_working_do_paste"}}</p>
 
 	{{template "mail/base/footer"}}

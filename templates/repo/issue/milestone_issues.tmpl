@@ -48,7 +48,7 @@
 						{{end}}
 					{{end}}
 				</div>
-				<div>{{ctx.Locale.Tr "repo.milestones.completeness" $milestone.Completeness}}</div>
+				<div>{{ctx.Locale.Tr "repo.milestones.completeness" (dict "percent" (HTMLFormat `<strong>%d%%</strong>` $milestone.Completeness))}}</div>
 				{{if .TotalTrackedTime}}
 					<div data-tooltip-content='{{ctx.Locale.Tr "tracked_time_summary"}}'>
 						{{svg "octicon-clock"}}

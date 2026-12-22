@@ -135,6 +135,17 @@ but the challenge is huge, the requisites are:
 - A working and maintainable proof-of-concept for the most complex templates (like "PR View" and "PR Diff").
 - A firm commitment of sufficient engineering resources.
 
+## Translations
+
+New messages use named placeholders instead of HTML or `%s`, the caller provides the markup:
+
+| Message | Template |
+| --- | --- |
+| `Migrated from {source}` | `{{ctx.Locale.Tr "key" (dict "source" $link)}}` |
+| `{linkStart}Sign in{linkEnd} to comment.` | `{{ctx.Locale.Tr "key" (dict "link" (LinkTo $url))}}` |
+
+In Go, pass a `map[string]any` instead of `dict`.
+
 ## API v1
 
 The API is documented with [Swagger](https://gitea.com/api/swagger) and is modelled

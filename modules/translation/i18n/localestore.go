@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"html"
 	"html/template"
-	"slices"
 
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
 )
@@ -31,6 +31,7 @@ type localeStore struct {
 
 	localeMap     map[string]*locale
 	trKeyToIdxMap map[string]int
+	baseMsgMap    map[int]string // the last fallback, see SetBaseMessages
 
 	defaultLang string
 }
@@ -40,62 +41,65 @@ func NewLocaleStore() LocaleStore {
 	return &localeStore{localeMap: make(map[string]*locale), trKeyToIdxMap: make(map[string]int)}
 }
 
+func (store *localeStore) parseMessages(source []byte) (map[int]string, error) {
+	values := make(map[string]any)
+	if err := json.Unmarshal(source, &values); err != nil {
+		return nil, fmt.Errorf("parseMessages: %w", err)
+	}
+	messages := make(map[int]string, len(values))
+	addMessage := func(trKey string, value any) error {
+		message, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("parseMessages: unsupported value type %T for key %q", value, trKey)
+		}
+		idx, ok := store.trKeyToIdxMap[trKey]
+		if !ok {
+			idx = len(store.trKeyToIdxMap)
+			store.trKeyToIdxMap[trKey] = idx
+		}
+		messages[idx] = message
+		return nil
+	}
+	for trKey, value := range values {
+		nested, ok := value.(map[string]any)
+		if !ok {
+			if err := addMessage(trKey, value); err != nil {
+				return nil, err
+			}
+		}
+		for key, nestedValue := range nested {
+			if err := addMessage(trKey+"."+key, nestedValue); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return messages, nil
+}
+
+// SetBaseMessages sets the messages to use when neither the locale nor the default language has a usable one
+func (store *localeStore) SetBaseMessages(source []byte) (err error) {
+	store.baseMsgMap, err = store.parseMessages(source)
+	return err
+}
+
 // AddLocaleByJSON adds locale by JSON into the store
-func (store *localeStore) AddLocaleByJSON(langName, langDesc string, source, moreSource []byte) error {
+func (store *localeStore) AddLocaleByJSON(langName, langDesc string, source []byte) error {
 	if _, ok := store.localeMap[langName]; ok {
 		return errors.New("lang has already been added")
 	}
-
 	store.langNames = append(store.langNames, langName)
 	store.langDescs = append(store.langDescs, langDesc)
 
-	l := &locale{store: store, langName: langName, idxToMsgMap: make(map[int]string)}
-	store.localeMap[l.langName] = l
-
-	addFunc := func(source []byte) error {
-		if len(source) == 0 {
-			return nil
-		}
-
-		values := make(map[string]any)
-		if err := json.Unmarshal(source, &values); err != nil {
-			return fmt.Errorf("unable to load json: %w", err)
-		}
-		for trKey, value := range values {
-			switch v := value.(type) {
-			case string:
-				idx, ok := store.trKeyToIdxMap[trKey]
-				if !ok {
-					idx = len(store.trKeyToIdxMap)
-					store.trKeyToIdxMap[trKey] = idx
-				}
-				l.idxToMsgMap[idx] = v
-			case map[string]any:
-				for key, val := range v {
-					valStr, ok := val.(string)
-					if !ok {
-						return fmt.Errorf("unsupported value type %T for key %q", val, trKey+"."+key)
-					}
-					idx, ok := store.trKeyToIdxMap[trKey+"."+key]
-					if !ok {
-						idx = len(store.trKeyToIdxMap)
-						store.trKeyToIdxMap[trKey+"."+key] = idx
-					}
-					l.idxToMsgMap[idx] = valStr
-				}
-			default:
-				return fmt.Errorf("unsupported value type %T for key %q", v, trKey)
-			}
-		}
+	l := &locale{store: store, langName: langName, idxToMsgMap: map[int]string{}}
+	store.localeMap[langName] = l
+	if len(source) == 0 {
 		return nil
 	}
-
-	if err := addFunc(source); err != nil {
-		return fmt.Errorf("unable to load json: %w", err)
+	messages, err := store.parseMessages(source)
+	if err != nil {
+		return err
 	}
-	if err := addFunc(moreSource); err != nil {
-		return fmt.Errorf("unable to load json: %w", err)
-	}
+	l.idxToMsgMap = messages
 	return nil
 }
 
@@ -131,16 +135,52 @@ func (store *localeStore) Close() error {
 	return nil
 }
 
+func (store *localeStore) defaultMsgMap() map[int]string {
+	if def, ok := store.localeMap[store.defaultLang]; ok {
+		return def.idxToMsgMap
+	}
+	return nil
+}
+
+func (l *locale) trNamed(trKey string, args map[string]any, encode func(any) any) string {
+	var err error
+	if idx, ok := l.store.trKeyToIdxMap[trKey]; ok {
+		for _, messages := range [...]map[int]string{l.idxToMsgMap, l.store.defaultMsgMap(), l.store.baseMsgMap} {
+			if message := messages[idx]; message != "" {
+				var msg string
+				if msg, err = formatNamed(message, args, encode); err == nil {
+					return msg
+				}
+			}
+		}
+	}
+	if err != nil {
+		log.Error("Error whilst formatting %q in %s: %v", trKey, l.langName, err)
+	}
+	return html.EscapeString(trKey)
+}
+
+func namedArgs(trArgs []any) (map[string]any, bool) {
+	if len(trArgs) != 1 {
+		return nil, false
+	}
+	args, ok := trArgs[0].(map[string]any)
+	return args, ok
+}
+
 func (l *locale) TrString(trKey string, trArgs ...any) string {
+	if args, ok := namedArgs(trArgs); ok {
+		return l.trNamed(trKey, args, func(arg any) any { return arg })
+	}
 	var format string
 	idx, ok := l.store.trKeyToIdxMap[trKey]
 	if ok {
 		format = l.idxToMsgMap[idx]
 		if format == "" { // missing translation in this locale, fallback to default
-			if def, ok := l.store.localeMap[l.store.defaultLang]; ok {
-				// try to use default locale's translation
-				format = def.idxToMsgMap[idx]
-			}
+			format = l.store.defaultMsgMap()[idx]
+		}
+		if format == "" {
+			format = l.store.baseMsgMap[idx]
 		}
 	}
 	if format == "" { // still missing, use the key itself
@@ -154,18 +194,12 @@ func (l *locale) TrString(trKey string, trArgs ...any) string {
 }
 
 func (l *locale) TrHTML(trKey string, trArgs ...any) template.HTML {
-	args := slices.Clone(trArgs)
-	for i, v := range args {
-		switch v := v.(type) {
-		case nil, bool, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, template.HTML:
-			// for most basic types (including template.HTML which is safe), just do nothing and use it
-		case string:
-			args[i] = template.HTMLEscapeString(v)
-		case fmt.Stringer:
-			args[i] = template.HTMLEscapeString(v.String())
-		default:
-			args[i] = template.HTMLEscapeString(fmt.Sprint(v))
-		}
+	if args, ok := namedArgs(trArgs); ok {
+		return template.HTML(l.trNamed(trKey, args, htmlutil.EscapeArg))
+	}
+	args := make([]any, len(trArgs))
+	for i, arg := range trArgs {
+		args[i] = htmlutil.EscapeArg(arg)
 	}
 	return template.HTML(l.TrString(trKey, args...))
 }

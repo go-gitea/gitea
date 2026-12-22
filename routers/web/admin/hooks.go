@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"gitea.dev/models/webhook"
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
@@ -35,7 +36,7 @@ func DefaultOrSystemWebhooks(ctx *context.Context) {
 	}
 
 	sys["Title"] = ctx.Tr("admin.systemhooks")
-	sys["Description"] = ctx.Tr("admin.systemhooks.desc", "https://docs.gitea.com/usage/webhooks")
+	sys["Description"] = ctx.Tr("admin.systemhooks.desc", map[string]any{"link": htmlutil.ExternalLinkTo("https://docs.gitea.com/usage/webhooks")})
 	sys["Webhooks"], err = webhook.GetSystemWebhooks(ctx, optional.None[bool]())
 	sys["BaseLink"] = setting.AppSubURL + "/-/admin/hooks"
 	sys["BaseLinkNew"] = setting.AppSubURL + "/-/admin/system-hooks"
@@ -45,7 +46,7 @@ func DefaultOrSystemWebhooks(ctx *context.Context) {
 	}
 
 	def["Title"] = ctx.Tr("admin.defaulthooks")
-	def["Description"] = ctx.Tr("admin.defaulthooks.desc", "https://docs.gitea.com/usage/webhooks")
+	def["Description"] = ctx.Tr("admin.defaulthooks.desc", map[string]any{"link": htmlutil.ExternalLinkTo("https://docs.gitea.com/usage/webhooks")})
 	def["Webhooks"], err = webhook.GetDefaultWebhooks(ctx)
 	def["BaseLink"] = setting.AppSubURL + "/-/admin/hooks"
 	def["BaseLinkNew"] = setting.AppSubURL + "/-/admin/default-hooks"

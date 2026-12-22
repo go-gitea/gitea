@@ -15,6 +15,15 @@ export default defineConfig([
     extends: ['json/recommended'],
   },
   {
+    files: ['options/locale/locale_en-US.json'],
+    rules: {
+      'no-restricted-syntax': ['error', {
+        selector: String.raw`String[value=/<\W?\w+[\s>]/]`,
+        message: 'Use {name} placeholders instead of HTML',
+      }],
+    },
+  },
+  {
     files: ['**/*.json5'],
     plugins: {json},
     language: 'json/json5',

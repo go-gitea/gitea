@@ -54,7 +54,7 @@
 							{{end}}
 						</div>
 					{{else}}
-						<p class="center">{{ctx.Locale.Tr "auth.invalid_code_forgot_password" (printf "%s/user/forgot_password" AppSubUrl)}}</p>
+						<p class="center">{{ctx.Locale.Tr "auth.invalid_code_forgot_password" (dict "link" (LinkTo (printf "%s/user/forgot_password" AppSubUrl)))}}</p>
 					{{end}}
 				</div>
 			</form>

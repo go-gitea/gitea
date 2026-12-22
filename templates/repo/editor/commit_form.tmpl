@@ -28,7 +28,7 @@
 					<input type="radio" class="js-quick-pull-choice-option" name="commit_choice" value="direct" data-button-text="{{ctx.Locale.Tr "repo.editor.commit_changes"}}" {{if eq .commit_choice "direct"}}checked{{end}}>
 					<label>
 						{{svg "octicon-git-commit"}}
-						{{ctx.Locale.Tr "repo.editor.commit_directly_to_this_branch" .BranchName}}
+						{{ctx.Locale.Tr "repo.editor.commit_directly_to_this_branch" (dict "branch" (HTMLFormat `<strong class="branch-name">%s</strong>` .BranchName))}}
 						{{if not .CommitFormOptions.CanCommitToBranch}}
 						<div class="tw-mt-2">
 							{{ctx.Locale.Tr "repo.editor.no_commit_to_branch"}}

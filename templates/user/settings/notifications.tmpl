@@ -38,7 +38,7 @@
 				<div class="item">
 					<form class="ui form tw-w-full" action="{{AppSubUrl}}/user/settings/notifications/actions" method="post">
 						<div class="field">
-							<label>{{ctx.Locale.Tr "settings.email_notifications.actions.desc" "https://docs.gitea.com/usage/actions/overview/"}}</label>
+							<label>{{ctx.Locale.Tr "settings.email_notifications.actions.desc" (dict "actions" (HTMLFormat `<a target="_blank" rel="noopener noreferrer" href="%s">%s</a>` "https://docs.gitea.com/usage/actions/overview/" "Gitea Actions"))}}</label>
 							<div class="ui selection dropdown">
 								<input name="preference" type="hidden" value="{{.ActionsEmailNotificationsPreference}}">
 								{{svg "octicon-triangle-down" 14 "dropdown icon"}}

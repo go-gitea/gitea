@@ -1,8 +1,5 @@
-{{$timeStr := DateUtils.TimeSince .GetLastEventTimestamp}}
-{{if .OriginalAuthor}}
-	{{ctx.Locale.Tr .GetLastEventLabelFake $timeStr .OriginalAuthor}}
-{{else if gt .Poster.ID 0}}
-	{{ctx.Locale.Tr .GetLastEventLabel $timeStr .Poster.HomeLink .Poster.GetDisplayName}}
-{{else}}
-	{{ctx.Locale.Tr .GetLastEventLabelFake $timeStr .Poster.GetDisplayName}}
+{{$user := or .OriginalAuthor .Poster.GetDisplayName}}
+{{if and (not .OriginalAuthor) (gt .Poster.ID 0)}}
+	{{$user = HTMLFormat `<a href="%s">%s</a>` .Poster.HomeLink $user}}
 {{end}}
+{{ctx.Locale.Tr .GetLastEventLabel (dict "time" (DateUtils.TimeSince .GetLastEventTimestamp) "user" $user)}}

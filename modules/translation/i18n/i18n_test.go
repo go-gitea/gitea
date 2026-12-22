@@ -4,9 +4,13 @@
 package i18n
 
 import (
+	"fmt"
 	"html/template"
 	"strings"
 	"testing"
+
+	"gitea.dev/modules/htmlutil"
+	"gitea.dev/modules/json"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -29,8 +33,8 @@ func TestLocaleStore(t *testing.T) {
 }`)
 
 	ls := NewLocaleStore()
-	assert.NoError(t, ls.AddLocaleByJSON("lang1", "Lang1", testData1, nil))
-	assert.NoError(t, ls.AddLocaleByJSON("lang2", "Lang2", testData2, nil))
+	assert.NoError(t, ls.AddLocaleByJSON("lang1", "Lang1", testData1))
+	assert.NoError(t, ls.AddLocaleByJSON("lang2", "Lang2", testData2))
 	ls.SetDefaultLang("lang1")
 
 	lang1, _ := ls.Locale("lang1")
@@ -70,27 +74,49 @@ func TestLocaleStore(t *testing.T) {
 	assert.Equal(t, "&lt;no-such&gt;", string(res))
 }
 
-func TestLocaleStoreMoreSource(t *testing.T) {
-	testData1 := []byte(`
-{
-	"a": "11",
-	"b": "12"
-}
-`)
-
-	testData2 := []byte(`
-{
-	"b": "21",
-	"c": "22"
-}
-`)
-
+func TestLocaleStoreBaseMessages(t *testing.T) {
 	ls := NewLocaleStore()
-	assert.NoError(t, ls.AddLocaleByJSON("lang1", "Lang1", testData1, testData2))
+	assert.NoError(t, ls.SetBaseMessages([]byte(`{"a":"base a","b":"base b","named":"from {source}"}`)))
+	assert.NoError(t, ls.AddLocaleByJSON("lang1", "Lang1", []byte(`{"b":"lang1 b","named":"von %s"}`)))
+	assert.NoError(t, ls.AddLocaleByJSON("lang2", "Lang2", nil))
+	ls.SetDefaultLang("lang1")
+	for _, lang := range []string{"lang1", "lang2"} {
+		l, _ := ls.Locale(lang)
+		assert.Equal(t, "base a", l.TrString("a"))
+		assert.Equal(t, "lang1 b", l.TrString("b"))
+		assert.Equal(t, "from x", l.TrString("named", map[string]any{"source": "x"}))
+	}
+}
+
+func TestNamedPlaceholders(t *testing.T) {
+	ls := NewLocaleStore()
+	assert.NoError(t, ls.AddLocaleByJSON("lang1", "Lang1", []byte(`{"value":"From {source} & {literal}","link":"{linkStart}Sign in{linkEnd} to {repo}"}`)))
+	ls.SetDefaultLang("lang1")
 	lang1, _ := ls.Locale("lang1")
-	assert.Equal(t, "11", lang1.TrString("a"))
-	assert.Equal(t, "21", lang1.TrString("b"))
-	assert.Equal(t, "22", lang1.TrString("c"))
+	value := map[string]any{"source": "<a>"}
+	assert.EqualValues(t, "From &lt;a&gt; &amp; {literal}", lang1.TrHTML("value", value))
+	assert.Equal(t, "From <a> & {literal}", lang1.TrString("value", value))
+	assert.EqualValues(t, "&lt;no-such&gt;", lang1.TrHTML("<no-such>", value))
+
+	link := map[string]any{"link": htmlutil.LinkTo("/?a&b"), "repo": template.HTML("<b>r</b>")}
+	english := `<a href="/?a&amp;b">Sign in</a> to <b>r</b>`
+	for i, c := range []struct{ message, want string }{
+		{"{linkStart}Sign in{linkEnd} to {repo}", english},
+		{"{linkStart}<i>{repo}{linkEnd}", `<a href="/?a&amp;b">&lt;i&gt;<b>r</b></a>`},
+		{"{linkEnd}x{linkStart} {repo}", english},
+		{"{linkStart}x {repo}", english},
+		{"{linkStart}x{linkEnd} {renamed}", english},
+		{"{linkStart}x{linkStart}y{linkEnd} {repo}", english},
+		{"{link} {repo}", english},
+		{"%s %s", english},
+	} {
+		lang := fmt.Sprintf("other%d", i)
+		message, err := json.Marshal(map[string]string{"link": c.message})
+		assert.NoError(t, err)
+		assert.NoError(t, ls.AddLocaleByJSON(lang, lang, message))
+		other, _ := ls.Locale(lang)
+		assert.EqualValues(t, c.want, other.TrHTML("link", link), c.message)
+	}
 }
 
 type stringerPointerReceiver struct {
@@ -127,7 +153,7 @@ func (e *errorPointerReceiver) Error() string {
 
 func TestLocaleWithTemplate(t *testing.T) {
 	ls := NewLocaleStore()
-	assert.NoError(t, ls.AddLocaleByJSON("lang1", "Lang1", []byte(`{"key":"<a>%s</a>"}`), nil))
+	assert.NoError(t, ls.AddLocaleByJSON("lang1", "Lang1", []byte(`{"key":"<a>%s</a>"}`)))
 	lang1, _ := ls.Locale("lang1")
 
 	tmpl := template.New("test").Funcs(template.FuncMap{"tr": lang1.TrHTML})

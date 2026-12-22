@@ -12,6 +12,7 @@ import (
 	"gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/auth/password"
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
@@ -62,7 +63,10 @@ func ForgotPasswdPost(ctx *context.Context) {
 
 	ctx.Data["Title"] = ctx.Tr("auth.forgot_password_title")
 	ctx.Data["Email"] = email
-	msg := ctx.Tr("auth.reset_password_mail_sent_prompt", email, timeutil.MinutesToFriendly(setting.Service.ResetPwdCodeLives, ctx.Locale))
+	msg := ctx.Tr("auth.reset_password_mail_sent_prompt", map[string]any{
+		"email":    htmlutil.HTMLFormat("<b>%s</b>", email),
+		"duration": timeutil.MinutesToFriendly(setting.Service.ResetPwdCodeLives, ctx.Locale),
+	})
 
 	u, err := user_model.GetIndividualUserByEmail(ctx, email)
 	if errors.Is(err, util.ErrNotExist) {
@@ -108,14 +112,14 @@ func commonResetPassword(ctx *context.Context) (*user_model.User, *auth.TwoFacto
 	}
 
 	if len(code) == 0 {
-		ctx.Flash.Error(ctx.Tr("auth.invalid_code_forgot_password", setting.AppSubURL+"/user/forgot_password"), true)
+		ctx.Flash.Error(ctx.Tr("auth.invalid_code_forgot_password", map[string]any{"link": htmlutil.LinkTo(setting.AppSubURL + "/user/forgot_password")}), true)
 		return nil, nil
 	}
 
 	// Fail early, don't frustrate the user
 	u := user_model.VerifyUserTimeLimitCode(ctx, &user_model.TimeLimitCodeOptions{Purpose: user_model.TimeLimitCodeResetPassword}, code)
 	if u == nil {
-		ctx.Flash.Error(ctx.Tr("auth.invalid_code_forgot_password", setting.AppSubURL+"/user/forgot_password"), true)
+		ctx.Flash.Error(ctx.Tr("auth.invalid_code_forgot_password", map[string]any{"link": htmlutil.LinkTo(setting.AppSubURL + "/user/forgot_password")}), true)
 		return nil, nil
 	}
 
@@ -211,7 +215,7 @@ func ResetPasswdPost(ctx *context.Context) {
 		case errors.Is(err, password.ErrComplexity):
 			ctx.RenderWithErrDeprecated(password.BuildComplexityError(ctx.Locale), tplResetPassword, nil)
 		case errors.Is(err, password.ErrIsPwned):
-			ctx.RenderWithErrDeprecated(ctx.Tr("auth.password_pwned", "https://haveibeenpwned.com/Passwords"), tplResetPassword, nil)
+			ctx.RenderWithErrDeprecated(password.BuildPwnedError(ctx.Locale), tplResetPassword, nil)
 		case password.IsErrIsPwnedRequest(err):
 			ctx.RenderWithErrDeprecated(ctx.Tr("auth.password_pwned_err"), tplResetPassword, nil)
 		default:
@@ -299,7 +303,7 @@ func MustChangePasswordPost(ctx *context.Context) {
 		case errors.Is(err, password.ErrComplexity):
 			ctx.JSONErrorWithField(password.BuildComplexityError(ctx.Locale), "Password")
 		case errors.Is(err, password.ErrIsPwned):
-			ctx.JSONErrorWithField(ctx.Tr("auth.password_pwned", "https://haveibeenpwned.com/Passwords"), "Password")
+			ctx.JSONErrorWithField(password.BuildPwnedError(ctx.Locale), "Password")
 		case password.IsErrIsPwnedRequest(err):
 			ctx.JSONErrorWithField(ctx.Tr("auth.password_pwned_err"), "Password")
 		default:

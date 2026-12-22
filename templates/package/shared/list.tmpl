@@ -28,14 +28,15 @@
 				</div>
 				<div class="item-body">
 					{{$timeStr := DateUtils.TimeSince .Version.CreatedUnix}}
+					{{$userLink := HTMLFormat `<a href="%s">%s</a>` .Creator.HomeLink .Creator.GetDisplayName}}
 					{{$hasRepositoryAccess := false}}
 					{{if .Repository}}
 						{{$hasRepositoryAccess = index $.RepositoryAccessMap .Repository.ID}}
 					{{end}}
 					{{if $hasRepositoryAccess}}
-						{{ctx.Locale.Tr "packages.published_by_in" $timeStr .Creator.HomeLink .Creator.GetDisplayName .Repository.Link .Repository.FullName}}
+						{{ctx.Locale.Tr "packages.published_by_in" (dict "time" $timeStr "user" $userLink "repo" (HTMLFormat `<a href="%s"><strong>%s</strong></a>` .Repository.Link .Repository.FullName))}}
 					{{else}}
-						{{ctx.Locale.Tr "packages.published_by" $timeStr .Creator.HomeLink .Creator.GetDisplayName}}
+						{{ctx.Locale.Tr "packages.published_by" (dict "time" $timeStr "user" $userLink)}}
 					{{end}}
 				</div>
 			</div>
@@ -47,10 +48,9 @@
 				{{svg "octicon-package" 48}}
 				<h2>{{ctx.Locale.Tr "packages.empty"}}</h2>
 				{{if and .Repository .CanWritePackages}}
-					{{$packagesUrl := print .Owner.HomeLink "/-/packages"}}
-					<p>{{ctx.Locale.Tr "packages.empty.repo" $packagesUrl}}</p>
+					<p>{{ctx.Locale.Tr "packages.empty.repo" (dict "settings" (LinkTo (print .Owner.HomeLink "/-/packages")))}}</p>
 				{{end}}
-				<p>{{ctx.Locale.Tr "packages.empty.documentation" "https://docs.gitea.com/usage/packages/overview/"}}</p>
+				<p>{{ctx.Locale.Tr "packages.empty.documentation" (dict "docs" (ExternalLinkTo "https://docs.gitea.com/usage/packages/overview/"))}}</p>
 			</div>
 		{{else}}
 			<p class="tw-py-4">{{ctx.Locale.Tr "packages.filter.no_result"}}</p>

@@ -8,10 +8,13 @@
 	</div>
 	<div>
 		{{$timeStr := DateUtils.TimeSince .PackageDescriptor.Version.CreatedUnix}}
+		{{$creator := .PackageDescriptor.Creator}}
+		{{$userLink := HTMLFormat `<a href="%s">%s</a>` $creator.HomeLink $creator.GetDisplayName}}
 		{{if .HasRepositoryAccess}}
-		{{ctx.Locale.Tr "packages.published_by_in" $timeStr .PackageDescriptor.Creator.HomeLink .PackageDescriptor.Creator.GetDisplayName .PackageDescriptor.Repository.Link .PackageDescriptor.Repository.FullName}}
+		{{$repository := .PackageDescriptor.Repository}}
+		{{ctx.Locale.Tr "packages.published_by_in" (dict "time" $timeStr "user" $userLink "repo" (HTMLFormat `<a href="%s"><strong>%s</strong></a>` $repository.Link $repository.FullName))}}
 		{{else}}
-		{{ctx.Locale.Tr "packages.published_by" $timeStr .PackageDescriptor.Creator.HomeLink .PackageDescriptor.Creator.GetDisplayName}}
+		{{ctx.Locale.Tr "packages.published_by" (dict "time" $timeStr "user" $userLink)}}
 		{{end}}
 	</div>
 </div>

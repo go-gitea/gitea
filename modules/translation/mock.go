@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"html"
 	"html/template"
+	"maps"
+	"slices"
 )
 
 // MockLocale provides a mocked locale without any translations
@@ -24,9 +26,25 @@ func (l MockLocale) Language() string {
 	return "en"
 }
 
+// mockArgs returns named arguments as their values, sorted by name
+func mockArgs(args []any) []any {
+	if len(args) != 1 {
+		return args
+	}
+	named, ok := args[0].(map[string]any)
+	if !ok {
+		return args
+	}
+	values := make([]any, 0, len(named))
+	for _, name := range slices.Sorted(maps.Keys(named)) {
+		values = append(values, named[name])
+	}
+	return values
+}
+
 func (l MockLocale) TrString(format string, args ...any) (ret string) {
 	ret = format + ":"
-	for _, arg := range args {
+	for _, arg := range mockArgs(args) {
 		// usually there is no arg or at most 1-2 args, so a simple string concatenation is more efficient
 		switch v := arg.(type) {
 		case string:
@@ -40,7 +58,7 @@ func (l MockLocale) TrString(format string, args ...any) (ret string) {
 
 func (l MockLocale) Tr(format string, args ...any) (ret template.HTML) {
 	ret = template.HTML(html.EscapeString(format)) + ":"
-	for _, arg := range args {
+	for _, arg := range mockArgs(args) {
 		// usually there is no arg or at most 1-2 args, so a simple string concatenation is more efficient
 		switch v := arg.(type) {
 		case template.HTML:

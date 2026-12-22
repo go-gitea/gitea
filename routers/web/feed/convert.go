@@ -88,122 +88,109 @@ func feedActionsToFeedItems(ctx *context.Context, actions activities_model.Actio
 
 		link := &feeds.Link{Href: act.GetCommentHTMLURL(ctx)}
 
+		issueRef := act.ShortRepoPath(ctx) + "#" + act.GetIssueInfos()[0]
+
 		// title
 		title = act.ActUser.GetDisplayName() + " "
-		var titleExtra template.HTML
 		switch act.OpType {
 		case activities_model.ActionCreateRepo:
-			titleExtra = ctx.Locale.Tr("action.create_repo", act.GetRepoAbsoluteLink(ctx), act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.create_repo", map[string]any{"repo": act.ShortRepoPath(ctx)})
 			link.Href = act.GetRepoAbsoluteLink(ctx)
 		case activities_model.ActionRenameRepo:
-			titleExtra = ctx.Locale.Tr("action.rename_repo", act.GetContent(), act.GetRepoAbsoluteLink(ctx), act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.rename_repo", map[string]any{"oldRepo": act.GetContent(), "newRepo": act.ShortRepoPath(ctx)})
 			link.Href = act.GetRepoAbsoluteLink(ctx)
 		case activities_model.ActionCommitRepo:
 			link.Href = toBranchLink(ctx, act)
 			if len(act.Content) != 0 {
-				titleExtra = ctx.Locale.Tr("action.commit_repo", act.GetRepoAbsoluteLink(ctx), link.Href, act.GetBranch(), act.ShortRepoPath(ctx))
+				title += ctx.Locale.TrString("action.commit_repo", map[string]any{"branch": act.GetBranch(), "repo": act.ShortRepoPath(ctx)})
 			} else {
-				titleExtra = ctx.Locale.Tr("action.create_branch", act.GetRepoAbsoluteLink(ctx), link.Href, act.GetBranch(), act.ShortRepoPath(ctx))
+				title += ctx.Locale.TrString("action.create_branch", map[string]any{"branch": act.GetBranch(), "repo": act.ShortRepoPath(ctx)})
 			}
 		case activities_model.ActionCreateIssue:
 			link.Href = toIssueLink(ctx, act)
-			titleExtra = ctx.Locale.Tr("action.create_issue", link.Href, act.GetIssueInfos()[0], act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.create_issue", map[string]any{"issue": issueRef})
 		case activities_model.ActionCreatePullRequest:
 			link.Href = toPullLink(ctx, act)
-			titleExtra = ctx.Locale.Tr("action.create_pull_request", link.Href, act.GetIssueInfos()[0], act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.create_pull_request", map[string]any{"pull": issueRef})
 		case activities_model.ActionTransferRepo:
 			link.Href = act.GetRepoAbsoluteLink(ctx)
-			titleExtra = ctx.Locale.Tr("action.transfer_repo", act.GetContent(), act.GetRepoAbsoluteLink(ctx), act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.transfer_repo", map[string]any{"oldRepo": act.GetContent(), "newRepo": act.ShortRepoPath(ctx)})
 		case activities_model.ActionPushTag:
 			link.Href = toTagLink(ctx, act)
-			titleExtra = ctx.Locale.Tr("action.push_tag", act.GetRepoAbsoluteLink(ctx), link.Href, act.GetTag(), act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.push_tag", map[string]any{"tag": act.GetTag(), "repo": act.ShortRepoPath(ctx)})
 		case activities_model.ActionCommentIssue:
-			issueLink := toIssueLink(ctx, act)
 			if link.Href == "#" {
-				link.Href = issueLink
+				link.Href = toIssueLink(ctx, act)
 			}
-			titleExtra = ctx.Locale.Tr("action.comment_issue", issueLink, act.GetIssueInfos()[0], act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.comment_issue", map[string]any{"issue": issueRef})
 		case activities_model.ActionMergePullRequest:
-			pullLink := toPullLink(ctx, act)
 			if link.Href == "#" {
-				link.Href = pullLink
+				link.Href = toPullLink(ctx, act)
 			}
-			titleExtra = ctx.Locale.Tr("action.merge_pull_request", pullLink, act.GetIssueInfos()[0], act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.merge_pull_request", map[string]any{"pull": issueRef})
 		case activities_model.ActionAutoMergePullRequest:
-			pullLink := toPullLink(ctx, act)
 			if link.Href == "#" {
-				link.Href = pullLink
+				link.Href = toPullLink(ctx, act)
 			}
-			titleExtra = ctx.Locale.Tr("action.auto_merge_pull_request", pullLink, act.GetIssueInfos()[0], act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.auto_merge_pull_request", map[string]any{"pull": issueRef})
 		case activities_model.ActionCloseIssue:
-			issueLink := toIssueLink(ctx, act)
 			if link.Href == "#" {
-				link.Href = issueLink
+				link.Href = toIssueLink(ctx, act)
 			}
-			titleExtra = ctx.Locale.Tr("action.close_issue", issueLink, act.GetIssueInfos()[0], act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.close_issue", map[string]any{"issue": issueRef})
 		case activities_model.ActionReopenIssue:
-			issueLink := toIssueLink(ctx, act)
 			if link.Href == "#" {
-				link.Href = issueLink
+				link.Href = toIssueLink(ctx, act)
 			}
-			titleExtra = ctx.Locale.Tr("action.reopen_issue", issueLink, act.GetIssueInfos()[0], act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.reopen_issue", map[string]any{"issue": issueRef})
 		case activities_model.ActionClosePullRequest:
-			pullLink := toPullLink(ctx, act)
 			if link.Href == "#" {
-				link.Href = pullLink
+				link.Href = toPullLink(ctx, act)
 			}
-			titleExtra = ctx.Locale.Tr("action.close_pull_request", pullLink, act.GetIssueInfos()[0], act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.close_pull_request", map[string]any{"pull": issueRef})
 		case activities_model.ActionReopenPullRequest:
-			pullLink := toPullLink(ctx, act)
 			if link.Href == "#" {
-				link.Href = pullLink
+				link.Href = toPullLink(ctx, act)
 			}
-			titleExtra = ctx.Locale.Tr("action.reopen_pull_request", pullLink, act.GetIssueInfos()[0], act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.reopen_pull_request", map[string]any{"pull": issueRef})
 		case activities_model.ActionDeleteTag:
 			link.Href = act.GetRepoAbsoluteLink(ctx)
-			titleExtra = ctx.Locale.Tr("action.delete_tag", act.GetRepoAbsoluteLink(ctx), act.GetTag(), act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.delete_tag", map[string]any{"tag": act.GetTag(), "repo": act.ShortRepoPath(ctx)})
 		case activities_model.ActionDeleteBranch:
 			link.Href = act.GetRepoAbsoluteLink(ctx)
-			titleExtra = ctx.Locale.Tr("action.delete_branch", act.GetRepoAbsoluteLink(ctx), html.EscapeString(act.GetBranch()), act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.delete_branch", map[string]any{"branch": act.GetBranch(), "repo": act.ShortRepoPath(ctx)})
 		case activities_model.ActionMirrorSyncPush:
-			srcLink := toSrcLink(ctx, act)
 			if link.Href == "#" {
-				link.Href = srcLink
+				link.Href = toSrcLink(ctx, act)
 			}
-			titleExtra = ctx.Locale.Tr("action.mirror_sync_push", act.GetRepoAbsoluteLink(ctx), srcLink, act.RefName, act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.mirror_sync_push", map[string]any{"branch": act.RefName, "repo": act.ShortRepoPath(ctx)})
 		case activities_model.ActionMirrorSyncCreate:
-			srcLink := toSrcLink(ctx, act)
 			if link.Href == "#" {
-				link.Href = srcLink
+				link.Href = toSrcLink(ctx, act)
 			}
-			titleExtra = ctx.Locale.Tr("action.mirror_sync_create", act.GetRepoAbsoluteLink(ctx), srcLink, act.RefName, act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.mirror_sync_create", map[string]any{"ref": act.RefName, "repo": act.ShortRepoPath(ctx)})
 		case activities_model.ActionMirrorSyncDelete:
 			link.Href = act.GetRepoAbsoluteLink(ctx)
-			titleExtra = ctx.Locale.Tr("action.mirror_sync_delete", act.GetRepoAbsoluteLink(ctx), act.RefName, act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.mirror_sync_delete", map[string]any{"ref": act.RefName, "repo": act.ShortRepoPath(ctx)})
 		case activities_model.ActionApprovePullRequest:
-			pullLink := toPullLink(ctx, act)
-			titleExtra = ctx.Locale.Tr("action.approve_pull_request", pullLink, act.GetIssueInfos()[0], act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.approve_pull_request", map[string]any{"pull": issueRef})
 		case activities_model.ActionRejectPullRequest:
-			pullLink := toPullLink(ctx, act)
-			titleExtra = ctx.Locale.Tr("action.reject_pull_request", pullLink, act.GetIssueInfos()[0], act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.reject_pull_request", map[string]any{"pull": issueRef})
 		case activities_model.ActionCommentPull:
-			pullLink := toPullLink(ctx, act)
-			titleExtra = ctx.Locale.Tr("action.comment_pull", pullLink, act.GetIssueInfos()[0], act.ShortRepoPath(ctx))
+			title += ctx.Locale.TrString("action.comment_pull", map[string]any{"pull": issueRef})
 		case activities_model.ActionPublishRelease:
-			releaseLink := toReleaseLink(ctx, act)
 			if link.Href == "#" {
-				link.Href = releaseLink
+				link.Href = toReleaseLink(ctx, act)
 			}
-			titleExtra = ctx.Locale.Tr("action.publish_release", act.GetRepoAbsoluteLink(ctx), releaseLink, act.ShortRepoPath(ctx), act.Content)
+			title += ctx.Locale.TrString("action.publish_release", map[string]any{"release": act.Content, "repo": act.ShortRepoPath(ctx)})
 		case activities_model.ActionPullReviewDismissed:
-			pullLink := toPullLink(ctx, act)
-			titleExtra = ctx.Locale.Tr("action.review_dismissed", pullLink, act.GetIssueInfos()[0], act.ShortRepoPath(ctx), act.GetIssueInfos()[1])
+			title += ctx.Locale.TrString("action.review_dismissed", map[string]any{"reviewer": act.GetIssueInfos()[1], "pull": issueRef})
 		case activities_model.ActionStarRepo:
 			link.Href = act.GetRepoAbsoluteLink(ctx)
-			titleExtra = ctx.Locale.Tr("action.starred_repo", act.GetRepoAbsoluteLink(ctx), act.GetRepoPath(ctx))
+			title += ctx.Locale.TrString("action.starred_repo", map[string]any{"repo": act.GetRepoPath(ctx)})
 		case activities_model.ActionWatchRepo:
 			link.Href = act.GetRepoAbsoluteLink(ctx)
-			titleExtra = ctx.Locale.Tr("action.watched_repo", act.GetRepoAbsoluteLink(ctx), act.GetRepoPath(ctx))
+			title += ctx.Locale.TrString("action.watched_repo", map[string]any{"repo": act.GetRepoPath(ctx)})
 		default:
 			return nil, fmt.Errorf("unknown action type: %v", act.OpType)
 		}
@@ -253,7 +240,7 @@ func feedActionsToFeedItems(ctx *context.Context, actions activities_model.Actio
 		}
 
 		items = append(items, &feeds.Item{
-			Title:       template.HTMLEscapeString(title) + string(titleExtra),
+			Title:       title,
 			Link:        link,
 			Description: desc,
 			IsPermaLink: "false",

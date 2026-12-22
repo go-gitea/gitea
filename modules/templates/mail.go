@@ -15,6 +15,7 @@ import (
 
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/graceful"
+	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
@@ -63,12 +64,15 @@ func mailBodyFuncMap() template.FuncMap {
 		"NIL":     func() any { return nil },
 
 		// html/template related functions
-		"dict":        dict,
-		"Iif":         iif,
-		"Eval":        evalTokens,
-		"HTMLFormat":  htmlFormat,
-		"QueryEscape": queryEscape,
-		"QueryBuild":  QueryBuild,
+		"dict":           dict,
+		"Iif":            iif,
+		"Eval":           evalTokens,
+		"HTMLFormat":     htmlFormat,
+		"HTMLWrap":       htmlutil.HTMLWrap,
+		"LinkTo":         htmlutil.LinkTo,
+		"ExternalLinkTo": htmlutil.ExternalLinkTo,
+		"QueryEscape":    queryEscape,
+		"QueryBuild":     QueryBuild,
 
 		// deprecated, use "HTMLFormat" instead, but some user custom mail templates still use it
 		// see: https://github.com/go-gitea/gitea/issues/36049

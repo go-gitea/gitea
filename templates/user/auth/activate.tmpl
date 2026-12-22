@@ -18,7 +18,7 @@
 						</div>
 						<input name="code" type="hidden" value="{{.ActivationCode}}">
 					{{else}}
-						<p>{{ctx.Locale.Tr "auth.has_unconfirmed_mail" .SignedUser.Name .SignedUser.Email}}</p>
+						<p>{{ctx.Locale.Tr "auth.has_unconfirmed_mail" (dict "user" .SignedUser.Name "email" (HTMLFormat `<b>%s</b>` .SignedUser.Email))}}</p>
 						<details>
 							<summary>{{ctx.Locale.Tr "auth.change_unconfirmed_mail_address"}}</summary>
 							<div class="tw-py-2">

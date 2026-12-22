@@ -516,17 +516,6 @@ func (issue *Issue) GetLastComment(ctx context.Context) (*Comment, error) {
 	return &c, nil
 }
 
-// GetLastEventLabelFake returns the localization label for the current issue without providing a link in the username.
-func (issue *Issue) GetLastEventLabelFake() string {
-	if issue.IsClosed {
-		if issue.IsPull && issue.PullRequest.HasMerged {
-			return "repo.pulls.merged_by_fake"
-		}
-		return "repo.issues.closed_by_fake"
-	}
-	return "repo.issues.opened_by_fake"
-}
-
 // GetIssueByIndex returns raw issue without loading attributes by index in a repository.
 func GetIssueByIndex(ctx context.Context, repoID, index int64) (*Issue, error) {
 	if index < 1 {

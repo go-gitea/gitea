@@ -44,7 +44,9 @@ type LocaleStore interface {
 	// HasLang returns whether a given language is present in the store
 	HasLang(langName string) bool
 	// AddLocaleByJSON adds a new language to the store
-	AddLocaleByJSON(langName, langDesc string, source, moreSource []byte) error
+	AddLocaleByJSON(langName, langDesc string, source []byte) error
+	// SetBaseMessages sets the messages to use when neither the locale nor the default language has a usable one
+	SetBaseMessages(source []byte) error
 }
 
 // ResetDefaultLocales resets the current default locales

@@ -6,8 +6,8 @@
 
 {{$activate_url := printf "%suser/activate?code=%s" AppUrl (QueryEscape .Code)}}
 <body>
-	<p>{{.locale.Tr "mail.activate_account.text_1" (.DisplayName|DotEscape) AppName}}</p>
-	<p>{{.locale.Tr "mail.activate_account.text_2" .ActiveCodeLives}}</p><p style="word-break: break-all;"><a href="{{$activate_url}}">{{$activate_url}}</a></p>
+	<p>{{.locale.Tr "mail.activate_account.text_1" (dict "user" (HTMLFormat `<b>%s</b>` (.DisplayName|DotEscape)) "appName" AppName)}}</p>
+	<p>{{.locale.Tr "mail.activate_account.text_2" (dict "duration" (HTMLFormat `<b>%s</b>` .ActiveCodeLives))}}</p><p style="word-break: break-all;"><a href="{{$activate_url}}">{{$activate_url}}</a></p>
 	<p>{{.locale.Tr "mail.link_not_working_do_paste"}}</p>
 
 	{{template "mail/base/footer"}}

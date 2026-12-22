@@ -19,7 +19,7 @@
 					<label>{{ctx.Locale.Tr "repo.issues.label_exclusive"}}</label>
 				</div>
 				<br>
-				<small class="desc">{{ctx.Locale.Tr "repo.issues.label_exclusive_desc"}}</small>
+				<small class="desc">{{ctx.Locale.Tr "repo.issues.label_exclusive_desc" (dict "label" (HTMLFormat `<code>%s</code>` "scope/item") "scope" (HTMLFormat `<code>%s</code>` "scope/"))}}</small>
 				<div class="desc tw-ml-1 tw-mt-2 tw-hidden label-exclusive-warning">
 					{{svg "octicon-alert"}} {{ctx.Locale.Tr "repo.issues.label_exclusive_warning"}}
 				</div>
