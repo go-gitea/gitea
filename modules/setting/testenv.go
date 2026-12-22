@@ -182,7 +182,7 @@ func PrepareIntegrationTestConfig() (workPath string, err error) {
 		"TEST_LOGGER":    "test,file",
 		"TEST_HTTP_PORT": httpPort,
 		"TEST_SSH_PORT":  sshPort,
-		"TEST_SHARD":     "",
+		"TEST_DB_SUFFIX": "",
 	}
 	for _, env := range append(os.Environ(), envVars...) {
 		k, v, _ := strings.Cut(env, "=")

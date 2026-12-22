@@ -5,7 +5,7 @@ RUN_MODE = prod
 [database]
 DB_TYPE  = mysql
 HOST     = {{TEST_MYSQL_HOST}}
-NAME     = {{TEST_MYSQL_DBNAME}}{{TEST_SHARD}}
+NAME     = {{TEST_MYSQL_DBNAME}}{{TEST_DB_SUFFIX}}
 USER     = {{TEST_MYSQL_USERNAME}}
 PASSWD   = {{TEST_MYSQL_PASSWORD}}
 SSL_MODE = disable
@@ -13,7 +13,7 @@ SSL_MODE = disable
 [indexer]
 REPO_INDEXER_ENABLED = true
 ISSUE_INDEXER_TYPE = elasticsearch
-ISSUE_INDEXER_NAME = gitea_issues{{TEST_SHARD}}
+ISSUE_INDEXER_NAME = gitea_issues{{TEST_DB_SUFFIX}}
 ISSUE_INDEXER_CONN_STR = http://elastic:changeme@elasticsearch:9200
 
 [queue.issue_indexer]

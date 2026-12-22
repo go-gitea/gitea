@@ -16,7 +16,7 @@ if [ -n "${TEST_PROCESSES:-}" ]; then
   export TEST_TOTAL_SHARDS=$((${TEST_TOTAL_SHARDS:-1} * TEST_PROCESSES))
   PIDS=()
   for ((i = 1; i <= TEST_PROCESSES; i++)); do
-    TEST_PROCESSES='' TEST_SHARD=$((PREVIOUS_SHARDS + i)) TMPDIR=$(mktemp -d "$WORK_DIR/XXX") "$0" "$BINARY" 2>&1 | sed -u "s/^/[$i] /" &
+    TEST_PROCESSES='' TEST_SHARD=$((PREVIOUS_SHARDS + i)) TEST_DB_SUFFIX=$i TMPDIR=$(mktemp -d "$WORK_DIR/XXX") "$0" "$BINARY" 2>&1 | sed -u "s/^/[$i] /" &
     PIDS+=($!)
   done
   STATUS=0
