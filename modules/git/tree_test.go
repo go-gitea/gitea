@@ -57,7 +57,7 @@ func TestGetTreeWithoutReadingContent(t *testing.T) {
 	require.NoError(t, err)
 	defer repo.Close()
 
-	batch, err := NewBatch(t.Context(), repo)
+	batch, err := NewBatch(t.Context(), repo, nil)
 	require.NoError(t, err)
 	repo.catFileBatchCloser = infoOnlyBatch{batch}
 	for ref, want := range map[string]string{
