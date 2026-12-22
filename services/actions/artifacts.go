@@ -23,6 +23,9 @@ func IsArtifactV4(art *actions_model.ActionArtifact) bool {
 }
 
 func GetArtifactV4ServeDirectURL(art *actions_model.ActionArtifact, method string) (string, error) {
+	if art.IsZstdSeekable() {
+		return "", storage.ErrURLNotSupported
+	}
 	contentType := art.ContentEncodingOrType
 	u, err := storage.ActionsArtifacts.ServeDirectURL(art.StoragePath, art.ArtifactPath, method, &storage.ServeDirectOptions{ContentType: contentType})
 	if err != nil {
@@ -32,7 +35,7 @@ func GetArtifactV4ServeDirectURL(art *actions_model.ActionArtifact, method strin
 }
 
 func DownloadArtifactV4ServeDirect(ctx *context.Base, art *actions_model.ActionArtifact) bool {
-	if !setting.Actions.ArtifactStorage.ServeDirect() {
+	if art.IsZstdSeekable() || !setting.Actions.ArtifactStorage.ServeDirect() {
 		return false
 	}
 	u, err := GetArtifactV4ServeDirectURL(art, ctx.Req.Method)
@@ -45,6 +48,19 @@ func DownloadArtifactV4ServeDirect(ctx *context.Base, art *actions_model.ActionA
 }
 
 func DownloadArtifactV4ReadStorage(ctx *context.Base, art *actions_model.ActionArtifact) error {
+	if art.IsZstdSeekable() {
+		f, err := OpenArtifactReader(storage.ActionsArtifacts, art)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		httplib.ServeUserContentByReader(ctx.Req, ctx.Resp, art.FileSize, f, httplib.ServeHeaderOptions{
+			Filename:     art.ArtifactPath,
+			ContentType:  art.ContentEncodingOrType, // v4 guarantees that the field is Content-Type
+			LastModified: art.UpdatedUnix.AsLocalTime(),
+		})
+		return nil
+	}
 	f, err := storage.ActionsArtifacts.Open(art.StoragePath)
 	if err != nil {
 		return err
