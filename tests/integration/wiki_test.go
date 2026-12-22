@@ -82,8 +82,10 @@ func testRepoWikiPages(t *testing.T) {
 			return strings.TrimPrefix(href, "/user2/repo1/wiki/")
 		})
 		assert.Equal(t, expectedPagePaths, actualPagePaths)
+	})
 
-		req = NewRequest(t, "GET", "/user2/repo1/wiki/blob_excerpt/a5bbc0fd39a696feabed2d4cccaf05abbcaf3b02?last_left=0&last_right=0&left=2&right=2&left_hunk_size=2&right_hunk_size=2&path=Home.md&style=split&direction=up")
+	t.Run("BlobExcerpt", func(t *testing.T) {
+		req := NewRequest(t, "GET", "/user2/repo1/wiki/blob_excerpt/a5bbc0fd39a696feabed2d4cccaf05abbcaf3b02?last_left=0&last_right=0&left=2&right=2&left_hunk_size=2&right_hunk_size=2&path=Home.md&style=split&direction=up")
 		MakeRequest(t, req, http.StatusOK)
 	})
 

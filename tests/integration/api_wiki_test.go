@@ -218,7 +218,7 @@ func testAPICreateWikiPage(t *testing.T, session *TestSession, userName, repoNam
 	MakeRequest(t, req, status)
 }
 
-func TestAPINewWikiPage(t *testing.T) {
+func TestAPIWikiPages(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	session := loginUser(t, "user2")
 	for title, status := range map[string]int{

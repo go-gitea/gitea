@@ -19,6 +19,8 @@ import (
 	"gitea.dev/modules/util"
 )
 
+const v1TitleDashMarker = ".-"
+
 func (ctx *WikiContext) isFileTitleFormatV2() bool {
 	return ctx.config.FileTitleFormat == "" || ctx.config.FileTitleFormat == "v2"
 }
@@ -66,7 +68,7 @@ func (ctx *WikiContext) titleToGitSegment(title string) string {
 
 func titleToWebPathV1(title string, forceDashMarker bool) string {
 	if forceDashMarker || strings.Contains(title, "-") || strings.HasSuffix(title, ".md") {
-		title += ".-"
+		title += v1TitleDashMarker
 	} else {
 		title = strings.ReplaceAll(title, " ", "-")
 	}
@@ -104,17 +106,23 @@ func titleToGitSegmentV2(title string) string {
 	return b.String()
 }
 
+func decodeGitPathSegmentV2(s string) string {
+	ret, err := url.PathUnescape(s)
+	if err != nil {
+		return s
+	}
+	return ret
+}
+
 func (ctx *WikiContext) gitPageTitle(name, ext string) (title string, hasDashMarker bool) {
 	stem := name[:len(name)-len(ext)]
 	// A trailing ".-" is reserved for legacy links, so v2 does not support titles ending in ".-" since it doesn't seem useful
-	stem, hasDashMarker = strings.CutSuffix(stem, ".-")
+	stem, hasDashMarker = strings.CutSuffix(stem, v1TitleDashMarker)
+
 	if ctx.isFileTitleFormatV2() {
-		decoded, err := url.PathUnescape(stem)
-		if err != nil {
-			return stem, hasDashMarker
-		}
-		return decoded, hasDashMarker
+		return decodeGitPathSegmentV2(stem), hasDashMarker
 	}
+
 	// legacy v1 format uses QueryUnescape to decode the title
 	if !hasDashMarker {
 		stem = strings.ReplaceAll(stem, "-", " ")
@@ -168,6 +176,7 @@ func decodeWebPath(webPath string) []decodedWebPathSegment {
 	segments := strings.Split(webPath, "/")
 	result := make([]decodedWebPathSegment, len(segments))
 	for i, segment := range segments {
+		segment = strings.TrimSuffix(segment, v1TitleDashMarker)
 		raw, err := url.PathUnescape(segment)
 		if err != nil {
 			result[i] = decodedWebPathSegment(segment)
@@ -376,6 +385,8 @@ func (ctx *WikiContext) gitEntryToMeta(gitDir string, entry *git.TreeEntry) *Ent
 		webTitle, _ = ctx.gitPageTitle(entry.Name(), "")
 	} else if pageExt = detectRenderablePageExt(entry.Name()); pageExt != "" {
 		webTitle, _ = ctx.gitPageTitle(entry.Name(), pageExt)
+	} else {
+		webTitle = decodeGitPathSegmentV2(entry.Name()) // list non-page files with their raw names
 	}
 
 	webLink := joinPath(ctx.gitDirToWebPath(gitDir), titleToWebPathV2(webTitle))

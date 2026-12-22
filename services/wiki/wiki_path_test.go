@@ -136,7 +136,7 @@ func TestWikiDirectoryPaths(t *testing.T) {
 		assert.ElementsMatch(t, []string{"Setup Notes", "Setup-Notes"}, []string{entries[0].WebTitle, entries[1].WebTitle})
 	})
 
-	t.Run("V1 Dash marker in dir name", func(t *testing.T) {
+	t.Run("V1 dash marker in dir name", func(t *testing.T) {
 		entries, _, err := MatchGitPaths(ctx, "", "how-to/do")
 		require.NoError(t, err)
 		require.Len(t, entries, 1)
