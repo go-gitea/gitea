@@ -117,7 +117,11 @@ type Binaries []string
 
 // UnmarshalJSON reads from a string or array
 func (b *Binaries) UnmarshalJSON(data []byte) error {
-	return (*Licenses)(b).UnmarshalJSON(data)
+	if data[0] == '"' {
+		*b = make(Binaries, 1)
+		return json.Unmarshal(data, &(*b)[0])
+	}
+	return json.Unmarshal(data, (*[]string)(b))
 }
 
 // Author represents an author
