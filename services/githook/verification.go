@@ -56,32 +56,23 @@ func readAndVerifyCommitsFromShaReader(ctx context.Context, input io.ReadCloser,
 
 	scanner := bufio.NewScanner(input)
 	for scanner.Scan() {
-		line := scanner.Text()
-		err := readAndVerifyCommit(ctx, line, batch)
+		sha := scanner.Text()
+		info, rd, err := batch.QueryContent(sha)
 		if err != nil {
 			return err
 		}
+		commit, err := git.CommitFromReader(git.MustIDFromString(sha), io.LimitReader(rd, info.Size))
+		if err != nil {
+			return err
+		}
+		if _, err := rd.Discard(1); err != nil {
+			return err
+		}
+		if !asymkey_service.ParseCommitWithSignature(ctx, commit).Verified {
+			return &errUnverifiedCommit{sha}
+		}
 	}
 	return scanner.Err()
-}
-
-func readAndVerifyCommit(ctx context.Context, sha string, batch git.CatFileBatch) error {
-	info, rd, err := batch.QueryContent(sha)
-	if err != nil {
-		return err
-	}
-	commit, err := git.CommitFromReader(git.MustIDFromString(sha), io.LimitReader(rd, info.Size))
-	if err != nil {
-		return err
-	}
-	if _, err := rd.Discard(1); err != nil {
-		return err
-	}
-	verification := asymkey_service.ParseCommitWithSignature(ctx, commit)
-	if !verification.Verified {
-		return &errUnverifiedCommit{commit.ID.String()}
-	}
-	return nil
 }
 
 type errUnverifiedCommit struct {

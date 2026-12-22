@@ -49,7 +49,7 @@ type CatFileBatchCloser interface {
 
 // NewBatch creates a "batch object provider (CatFileBatch)" for the given repository path to retrieve object info and content efficiently.
 // The CatFileBatch and the readers create by it should only be used in the same goroutine.
-// The env can be nil, it is only needed to read the quarantined objects in a pre-receive hook.
+// The env can be nil, pre-receive hooks pass theirs to read quarantined objects.
 func NewBatch(ctx context.Context, repo RepositoryFacade, env []string) (CatFileBatchCloser, error) {
 	repoPath := gitrepo.RepoLocalPath(repo)
 	if _, err := os.Stat(repoPath); err != nil {
