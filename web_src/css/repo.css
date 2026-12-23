@@ -1344,6 +1344,7 @@ tbody.commit-list {
 #diff-container {
   display: flex;
   gap: var(--page-spacing);
+  margin-top: 1px; /* room for the sidebar filter's .indicator-dot below .diff-detail-box */
 }
 
 #diff-boxes-column {
