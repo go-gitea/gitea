@@ -51,6 +51,7 @@ func (e *extDoerDeployKey) DecodeFromString(s string) (err error) {
 const (
 	CredentialAccessToken = "access-token"
 	CredentialOAuth2Grant = "oauth2-grant"
+	CredentialSSHKey      = "ssh-key"
 )
 
 type extDoerToken struct {

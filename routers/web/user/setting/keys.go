@@ -220,7 +220,7 @@ func KeysPost(ctx *context.Context) {
 			return
 		}
 
-		key, err := asymkey_model.AddPublicKey(ctx, ctx.Doer.ID, form.Title, content, 0, false)
+		key, err := asymkey_model.AddPublicKey(ctx, ctx.Doer.ID, form.Title, content, 0, false, "")
 		if err != nil {
 			ctx.Data["HasSSHError"] = true
 			switch {

@@ -326,7 +326,7 @@ func CreatePublicKey(ctx *context.APIContext) {
 
 	form := web.GetForm[*api.CreateKeyOption](ctx)
 
-	user.CreateUserPublicKey(ctx, *form, ctx.ContextUser.ID)
+	user.CreateUserPublicKey(ctx, *form, ctx.ContextUser.ID, "")
 }
 
 // DeleteUserPublicKey api for deleting a user's public key

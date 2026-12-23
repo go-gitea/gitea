@@ -83,7 +83,7 @@ func TestRepoMigrateMirrorOverSSH(t *testing.T) {
 		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 		keypair, err := user_model.CreateSSHKeypair(t.Context(), user2.ID)
 		require.NoError(t, err)
-		_, err = asymkey_model.AddPublicKey(t.Context(), user2.ID, "managed", keypair.PublicKey, 0, true)
+		_, err = asymkey_model.AddPublicKey(t.Context(), user2.ID, "managed", keypair.PublicKey, 0, true, "")
 		require.NoError(t, err)
 		session := loginUser(t, user2.Name)
 		cloneAddr := createSSHUrl("/user2/repo1.git", u).String()

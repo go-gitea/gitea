@@ -77,6 +77,7 @@ func (h *HTTPSign) Verify(req *http.Request, w http.ResponseWriter, store DataSt
 		log.Error("GetUserByID:  %v", err)
 		return nil, err
 	}
+	u.ExtDoerData = publicKey.DoerData()
 	log.Trace("HTTP Sign: Logged in user %-v", u)
 
 	return u, nil

@@ -74,9 +74,7 @@ func TestHTTPSig(t *testing.T) {
 		keyID := ssh.FingerprintSHA256(sshSigner.PublicKey())
 
 		// create the request
-		token = getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadAdmin)
-		req = NewRequest(t, "GET", "/api/v1/admin/users").
-			AddTokenAuth(token)
+		req = NewRequest(t, "GET", "/api/v1/admin/users")
 
 		signer, _, err := httpsig.NewSSHSigner(sshSigner, httpsig.DigestSha512, []string{httpsig.RequestTarget, "(created)", "(expires)"}, httpsig.Signature, 10)
 		if err != nil {
@@ -90,7 +88,7 @@ func TestHTTPSig(t *testing.T) {
 		}
 
 		// make the request
-		MakeRequest(t, req, http.StatusOK)
+		MakeRequest(t, req, http.StatusForbidden)
 	})
 	t.Run("cert", func(t *testing.T) {
 		// Add our public key to user1

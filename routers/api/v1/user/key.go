@@ -10,6 +10,7 @@ import (
 
 	asymkey_model "gitea.dev/models/asymkey"
 	audit_model "gitea.dev/models/audit"
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
 	user_model "gitea.dev/models/user"
@@ -207,7 +208,7 @@ func getPublicKeyForDoer(ctx *context.APIContext) *asymkey_model.PublicKey {
 }
 
 // CreateUserPublicKey creates new public key to given user by ID.
-func CreateUserPublicKey(ctx *context.APIContext, form api.CreateKeyOption, uid int64) {
+func CreateUserPublicKey(ctx *context.APIContext, form api.CreateKeyOption, uid int64, scope auth_model.AccessTokenScope) {
 	if user_model.IsFeatureDisabledWithLoginType(ctx.Doer, setting.UserFeatureManageSSHKeys) {
 		ctx.APIErrorNotFound("ssh keys setting is not allowed to be changed")
 		return
@@ -219,7 +220,7 @@ func CreateUserPublicKey(ctx *context.APIContext, form api.CreateKeyOption, uid 
 		return
 	}
 
-	key, err := asymkey_model.AddPublicKey(ctx, uid, form.Title, content, 0, false)
+	key, err := asymkey_model.AddPublicKey(ctx, uid, form.Title, content, 0, false, scope)
 	if err != nil {
 		repo.HandleAddKeyError(ctx, err)
 		return
@@ -254,7 +255,8 @@ func CreatePublicKey(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 
 	form := web.GetForm[*api.CreateKeyOption](ctx)
-	CreateUserPublicKey(ctx, *form, ctx.Doer.ID)
+	scope, _ := user_model.GetDoerTokenScope(ctx.Doer)
+	CreateUserPublicKey(ctx, *form, ctx.Doer.ID, scope)
 }
 
 // DeletePublicKey delete one public key
