@@ -16,6 +16,7 @@ import (
 	"gitea.dev/models/organization"
 	project_model "gitea.dev/models/project"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
@@ -93,7 +94,9 @@ func retrieveRepoIssueMetaData(ctx *context.Context, repo *repo_model.Repository
 
 	// it sets "Branches" template data,
 	// it is used to render the "edit PR target branches" dropdown, and the "branch selector" in the issue's sidebar.
-	PrepareBranchList(ctx)
+	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		PrepareBranchList(ctx)
+	}
 	if ctx.Written() {
 		return data
 	}
@@ -366,7 +369,7 @@ func (d *IssuePageMetaData) retrieveReviewersData(ctx *context.Context) {
 		if d.Issue == nil {
 			data.CanChooseReviewer = true
 		} else {
-			data.CanChooseReviewer = issue_service.CanDoerChangeReviewRequests(ctx, ctx.Doer, repo, d.Issue.PosterID)
+			data.CanChooseReviewer = issue_service.CanDoerChangeReviewRequests(ctx, ctx.Doer, ctx.Repo.Permission, repo, d.Issue.PosterID)
 		}
 	}
 
@@ -413,7 +416,7 @@ func (d *IssuePageMetaData) retrieveReviewersData(ctx *context.Context) {
 			return
 		}
 
-		teamReviewers, err = pull_service.GetReviewerTeams(ctx, repo)
+		teamReviewers, err = issue_service.GetReviewerTeams(ctx, repo)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return

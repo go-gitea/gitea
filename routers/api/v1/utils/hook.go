@@ -78,6 +78,48 @@ func GetRepoHook(ctx *context.APIContext, repoID, hookID int64) (*webhook.Webhoo
 	return w, nil
 }
 
+// ListHookDeliveries lists the deliveries of a hook whose access was already checked
+func ListHookDeliveries(ctx *context.APIContext, hookID int64) {
+	listOptions := GetListOptions(ctx)
+	tasks, count, err := db.FindAndCount[webhook.HookTask](ctx, webhook.ListHookTaskOptions{
+		ListOptions: listOptions,
+		HookID:      hookID,
+	})
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+
+	deliveries := make([]*api.HookDelivery, len(tasks))
+	for i, task := range tasks {
+		delivery := webhook_service.ToHookDelivery(task)
+		if delivery.Request != nil { // the list omits payloads, they are only returned per delivery
+			delivery.Request.Headers = nil
+			delivery.Request.Body = ""
+		}
+		if delivery.Response != nil {
+			delivery.Response.Headers = nil
+			delivery.Response.Body = ""
+		}
+		deliveries[i] = delivery
+	}
+
+	ctx.SetLinkHeader(count, listOptions.PageSize)
+	ctx.SetTotalCountHeader(count)
+	ctx.JSON(http.StatusOK, deliveries)
+}
+
+// GetHookDelivery gets a delivery of a hook whose access was already checked
+func GetHookDelivery(ctx *context.APIContext, hookID int64) {
+	task, err := webhook.GetHookTaskByUUID(ctx, hookID, ctx.PathParam("uuid"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, webhook_service.ToHookDelivery(task))
+}
+
 // checkCreateHookOption check if a CreateHookOption form is valid. If invalid,
 // write the appropriate error to `ctx`. Return whether the form is valid
 func checkCreateHookOption(ctx *context.APIContext, form *api.CreateHookOption) bool {
@@ -362,6 +404,9 @@ func editHook(ctx *context.APIContext, form *api.EditHookOption, w *webhook.Webh
 				return false
 			}
 			w.ContentType = webhook.ToHookContentType(ct)
+		}
+		if secret, ok := form.Config["secret"]; ok {
+			w.Secret = secret
 		}
 
 		if w.Type == webhook_module.SLACK {

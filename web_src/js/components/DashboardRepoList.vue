@@ -280,6 +280,7 @@ async function searchRepos() {
       reposTotalCount.value = parseInt(totalCountResponse.headers.get('X-Total-Count') ?? '0');
       if (firstLoad && reposTotalCount.value) {
         nextTick(() => {
+          if (elSearch.value.getBoundingClientRect().top >= window.innerHeight) return; // WebKit scrolls to an offscreen input despite preventScroll
           // MDN: If there's no focused element, this is the Document.body or Document.documentElement.
           if ((document.activeElement === document.body || document.activeElement === document.documentElement)) {
             elSearch.value.focus({preventScroll: true});

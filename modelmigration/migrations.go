@@ -458,6 +458,14 @@ func prepareMigrationTasks() []*migration {
 		newMigration(379, "Move protected tag fields into one json column", v29.MoveTagProtectionConfigToJSON),
 		newMigration(380, "Rename the misspelled CRAN package property cran.rvserion", v29.RenameCranRVersionProperty),
 		newMigration(381, "Add group_id to action_runner_token", v29.AddGroupIDToActionRunnerToken),
+		newMigration(382, "Delete unused ActivityPub key pairs from user settings", v29.DeleteActivityPubKeyPairs),
+		newMigration(383, "Add use_owner_ssh_key column to mirror and push_mirror", v29.AddUseOwnerSSHKeyToMirrors),
+		newMigration(384, "Move latest_release_id into the releases unit config", v29.MoveLatestReleaseIDToReleasesUnit),
+		newMigration(385, "Add delete_branch_after_merge column to pull_merge_queue_entry", v29.AddDeleteBranchAfterMergeToPullMergeQueueEntry),
+		newMigration(386, "Drop allow_import_local column from user", v29.DropUserAllowImportLocal),
+		newMigration(387, "Add release.is_immutable and immutable_tag, drop release.lower_tag_name", v29.AddImmutableReleases),
+		newMigration(388, "Add creator_id to package blob uploads", v29.AddCreatorIDToPackageBlobUpload),
+		newMigration(389, "Keep the legacy file title format for existing wikis", v29.SetLegacyWikiFileTitleFormat),
 	}
 	return preparedMigrations
 }

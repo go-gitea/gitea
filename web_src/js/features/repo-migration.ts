@@ -29,6 +29,21 @@ export const initRepoMigration = () => registerGlobalInitFunc('initGitMigrateFor
   lfs?.addEventListener('change', setLFSSettingsVisibility);
 
   const elCloneAddr = elForm.querySelector<HTMLInputElement>('input[name="clone_addr"]');
+  const sshKeyField = elForm.querySelector<HTMLElement>('.ssh-key-field');
+  if (sshKeyField) {
+    const userPassFields = elForm.querySelectorAll<HTMLElement>('.auth-userpass-field');
+    const updateSSHFields = () => {
+      const isSSH = isSSHURL(elCloneAddr!.value.trim());
+      if (isSSH) {
+        user!.value = '';
+        pass!.value = '';
+      }
+      toggleElem(userPassFields, !isSSH);
+      toggleElem(sshKeyField, isSSH);
+    };
+    elCloneAddr!.addEventListener('input', updateSSHFields);
+    updateSSHFields();
+  }
   const elRepoName = elForm.querySelector<HTMLInputElement>('input[name="repo_name"]');
   if (elCloneAddr && elRepoName) {
     let repoNameChanged = false;
@@ -73,3 +88,10 @@ export const initRepoMigration = () => registerGlobalInitFunc('initGitMigrateFor
     hideElem(lfsEndpoint!);
   }
 });
+
+// same rules as giturl.IsSSH
+function isSSHURL(url: string): boolean {
+  if (url.includes('://')) return url.toLowerCase().startsWith('ssh://');
+  const at = url.indexOf('@'), colon = url.indexOf(':');
+  return at !== -1 && colon > at && !url.slice(0, colon).includes('/');
+}

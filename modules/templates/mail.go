@@ -27,8 +27,6 @@ type MailRender struct {
 		ExecuteTemplate func(w io.Writer, name string, data any) error
 	}
 
-	// FIXME: MAIL-TEMPLATE-SUBJECT: only "issue" related messages support using subject from templates
-	// It is an incomplete implementation from "Use templates for issue e-mail subject and body" https://github.com/go-gitea/gitea/pull/8329
 	SubjectTemplates *texttmpl.Template
 
 	tmplRenderer *tmplRender

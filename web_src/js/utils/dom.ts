@@ -1,10 +1,9 @@
 import {debounce} from './func.ts';
 import type {Promisable} from '../types.ts';
-import type $ from 'jquery';
 import {Idiomorph} from 'idiomorph';
 
 type ArrayLikeIterable<T> = ArrayLike<T> & Iterable<T>; // for NodeListOf and Array
-type ElementArg = Element | string | ArrayLikeIterable<Element> | ReturnType<typeof $>;
+type ElementArg = Element | string | ArrayLikeIterable<Element>;
 type ElementsCallback<T extends Element> = (el: T) => Promisable<any>;
 type ElementsCallbackWithArgs = (el: Element, ...args: any[]) => Promisable<any>;
 
@@ -16,10 +15,9 @@ function elementsCall(el: ElementArg, func: ElementsCallbackWithArgs, ...args: a
     func(el, ...args);
     return [el];
   } else if (el.length !== undefined) {
-    // this works for: NodeList, HTMLCollection, Array, jQuery
-    const elems = el as ArrayLikeIterable<Element>;
-    for (const elem of elems) func(elem, ...args);
-    return elems;
+    // this works for: NodeList, HTMLCollection, Array
+    for (const elem of el) func(elem, ...args);
+    return el;
   }
   throw new Error('invalid argument to be shown/hidden');
 }
@@ -420,7 +418,7 @@ export type MorphElementOptions = {
 export function morphElementWithProtection(el: Element, newEl: Element, opts: MorphElementOptions): Element {
   const protectedElems = protectMorphElements(newEl);
   const selectorSkipElems = '.ui.dropdown.active';
-  const nodes = Idiomorph.morph(el, newEl, {
+  const [morphedElem] = Idiomorph.morph(el, newEl, {
     morphStyle: opts.morphStyle,
     callbacks: {
       beforeNodeMorphed: (oldNode /* , newNode */) => {
@@ -437,8 +435,7 @@ export function morphElementWithProtection(el: Element, newEl: Element, opts: Mo
         return !shouldSkip;
       },
     },
-  });
-  const morphedElem = nodes[0] as Element;
+  }) as Element[];
   recoverMorphElements(morphedElem, protectedElems);
   return morphedElem;
 }

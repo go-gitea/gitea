@@ -6,6 +6,7 @@ package setting
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 
 	asymkey_model "gitea.dev/models/asymkey"
@@ -14,11 +15,13 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
+	repo_service "gitea.dev/services/repository"
 )
 
 const (
@@ -38,6 +41,9 @@ func Keys(ctx *context.Context) {
 	ctx.Data["AllowPrincipals"] = setting.SSH.AuthorizedPrincipalsEnabled
 
 	loadKeysData(ctx)
+	if ctx.Written() {
+		return
+	}
 
 	ctx.HTML(http.StatusOK, tplSettingsKeys)
 }
@@ -53,6 +59,9 @@ func KeysPost(ctx *context.Context) {
 
 	if ctx.HasError() {
 		loadKeysData(ctx)
+		if ctx.Written() {
+			return
+		}
 
 		ctx.HTML(http.StatusOK, tplSettingsKeys)
 		return
@@ -75,6 +84,9 @@ func KeysPost(ctx *context.Context) {
 			switch {
 			case asymkey_model.IsErrKeyAlreadyExist(err), asymkey_model.IsErrKeyNameAlreadyUsed(err):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Content"] = true
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.ssh_principal_been_used"), tplSettingsKeys, &form)
@@ -111,19 +123,28 @@ func KeysPost(ctx *context.Context) {
 				ctx.Redirect(setting.AppSubURL + "/user/settings/keys")
 			case asymkey_model.IsErrGPGKeyIDAlreadyUsed(err):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Content"] = true
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.gpg_key_id_used"), tplSettingsKeys, &form)
 			case errors.As(err, &errInvalidTokenSignature):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 				ctx.Data["Err_Content"] = true
 				ctx.Data["Err_Signature"] = true
 				keyID := errInvalidTokenSignature.ID
 				ctx.Data["KeyID"] = keyID
 				ctx.Data["PaddedKeyID"] = asymkey_model.PaddedKeyID(keyID)
-				ctx.RenderWithErrDeprecated(ctx.Tr("settings.gpg_invalid_token_signature"), tplSettingsKeys, &form)
+				ctx.RenderWithErrDeprecated(gpgInvalidTokenSignatureMessage(ctx, err), tplSettingsKeys, &form)
 			case errors.As(err, &errNoEmailFound):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Content"] = true
 				ctx.Data["Err_Signature"] = true
@@ -162,12 +183,15 @@ func KeysPost(ctx *context.Context) {
 			switch {
 			case errors.As(err, &errInvalidTokenSignature):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 				ctx.Data["VerifyingID"] = form.KeyID
 				ctx.Data["Err_Signature"] = true
 				keyID := errInvalidTokenSignature.ID
 				ctx.Data["KeyID"] = keyID
 				ctx.Data["PaddedKeyID"] = asymkey_model.PaddedKeyID(keyID)
-				ctx.RenderWithErrDeprecated(ctx.Tr("settings.gpg_invalid_token_signature"), tplSettingsKeys, &form)
+				ctx.RenderWithErrDeprecated(gpgInvalidTokenSignatureMessage(ctx, err), tplSettingsKeys, &form)
 			default:
 				ctx.ServerErrorAuto(err)
 			}
@@ -202,11 +226,17 @@ func KeysPost(ctx *context.Context) {
 			switch {
 			case asymkey_model.IsErrKeyAlreadyExist(err):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Content"] = true
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.ssh_key_been_used"), tplSettingsKeys, &form)
 			case asymkey_model.IsErrKeyNameAlreadyUsed(err):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 
 				ctx.Data["Err_Title"] = true
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.ssh_key_name_used"), tplSettingsKeys, &form)
@@ -242,6 +272,9 @@ func KeysPost(ctx *context.Context) {
 			switch {
 			case errors.As(err, &errInvalidTokenSignature):
 				loadKeysData(ctx)
+				if ctx.Written() {
+					return
+				}
 				ctx.Data["Err_Signature"] = true
 				ctx.Data["Fingerprint"] = errInvalidTokenSignature.Fingerprint
 				ctx.RenderWithErrDeprecated(ctx.Tr("settings.ssh_invalid_token_signature"), tplSettingsKeys, &form)
@@ -267,17 +300,13 @@ func DeleteKey(ctx *context.Context) {
 			ctx.JSONError("gpg keys setting is not allowed to be visited")
 			return
 		}
-		key, err := asymkey_model.GetGPGKeyForUserByID(ctx, ctx.Doer.ID, ctx.FormInt64("id"))
-		if err != nil && !asymkey_model.IsErrGPGKeyNotExist(err) {
-			ctx.ServerErrorAuto(err)
+		if err := asymkey_service.DeleteGPGKey(ctx, ctx.Doer, ctx.FormInt64("id")); err != nil {
+			if errors.Is(err, asymkey_service.ErrGPGKeyExternallyManaged) {
+				ctx.JSONError(ctx.Tr("settings.gpg_externally_managed"))
+			} else {
+				ctx.JSONErrorAuto(err)
+			}
 			return
-		}
-		if err := asymkey_model.DeleteGPGKey(ctx, ctx.Doer, ctx.FormInt64("id")); err != nil {
-			ctx.JSONError("Failed to delete PGP key")
-			return
-		}
-		if key != nil {
-			audit.Record(ctx, audit_model.UserKeyGPGRemove, ctx.Doer, "gpg_key_id", key.KeyID)
 		}
 		ctx.Flash.Success(ctx.Tr("settings.gpg_key_deletion_success"))
 	case "ssh":
@@ -345,6 +374,11 @@ func loadKeysData(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	ctx.Data["ManagedGPGSourceID"], err = asymkey_service.ManagedGPGSourceID(ctx, ctx.Doer)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 	ctx.Data["GPGKeys"] = gpgkeys
 	tokenToSign := asymkey_model.VerificationToken(ctx.Doer, 1)
 
@@ -364,4 +398,27 @@ func loadKeysData(ctx *context.Context) {
 
 	ctx.Data["VerifyingID"] = ctx.FormString("verify_gpg")
 	ctx.Data["VerifyingFingerprint"] = ctx.FormString("verify_ssh")
+
+	managedKeypair, err := user_model.GetSSHKeypairByOwner(ctx, ctx.Doer.ID)
+	if err != nil && !errors.Is(err, util.ErrNotExist) {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["ManagedSSHKey"] = managedKeypair
+}
+
+func RegenerateSSHKeypair(ctx *context.Context) {
+	if _, err := repo_service.RegenerateManagedSSHKey(ctx, ctx.Doer); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("settings.managed_ssh_generated"))
+	ctx.JSONRedirect(setting.AppSubURL + "/user/settings/keys")
+}
+
+func gpgInvalidTokenSignatureMessage(ctx *context.Context, err error) template.HTML {
+	if feature, ok := asymkey_model.GetGPGUnsupportedSignatureFeature(err); ok {
+		return ctx.Tr("settings.gpg_unsupported_signature", feature)
+	}
+	return ctx.Tr("settings.gpg_invalid_token_signature")
 }
