@@ -141,6 +141,16 @@ func TxContext(parentCtx context.Context) (context.Context, Committer, error) {
 // WithTx represents executing database operations on a transaction, if the transaction exist,
 // this function will reuse it otherwise will create a new one and close it when finished.
 func WithTx(parentCtx context.Context, f func(ctx context.Context) error) error {
+	return withTx(parentCtx, f, false)
+}
+
+// WithCancellableTx is like WithTx, but binds parentCtx to a new transaction so database operations observe cancellation and deadlines.
+// Only use it when the callback has no side effects outside the transaction.
+func WithCancellableTx(parentCtx context.Context, f func(ctx context.Context) error) error {
+	return withTx(parentCtx, f, true)
+}
+
+func withTx(parentCtx context.Context, f func(ctx context.Context) error, bindContext bool) error {
 	if sess := getTransactionSession(parentCtx); sess != nil {
 		err := f(withContextEngine(parentCtx, sess))
 		if err != nil {
@@ -149,7 +159,7 @@ func WithTx(parentCtx context.Context, f func(ctx context.Context) error) error 
 		}
 		return err
 	}
-	return txWithNoCheck(parentCtx, f)
+	return txWithNoCheck(parentCtx, f, bindContext)
 }
 
 // WithTx2 is similar to WithTx, but it has two return values: result and error.
@@ -161,8 +171,11 @@ func WithTx2[T any](parentCtx context.Context, f func(ctx context.Context) (T, e
 	return ret, errRet
 }
 
-func txWithNoCheck(parentCtx context.Context, f func(ctx context.Context) error) error {
+func txWithNoCheck(parentCtx context.Context, f func(ctx context.Context) error, bindContext bool) error {
 	sess := xormEngine.NewSession()
+	if bindContext {
+		sess = sess.Context(parentCtx)
+	}
 	defer sess.Close()
 	if err := sess.Begin(); err != nil {
 		return err

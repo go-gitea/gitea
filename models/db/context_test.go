@@ -74,6 +74,27 @@ func TestTxContext(t *testing.T) {
 	}
 }
 
+func TestCancellableTransactionContext(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	canceledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	called := false
+	err := db.WithTx(canceledCtx, func(context.Context) error {
+		called = true
+		return nil
+	})
+	require.NoError(t, err)
+	assert.True(t, called)
+
+	err = db.WithCancellableTx(canceledCtx, func(context.Context) error {
+		t.Fatal("transaction callback must not run with a canceled context")
+		return nil
+	})
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
 func TestContextSafety(t *testing.T) {
 	type TestModel1 struct {
 		ID int64

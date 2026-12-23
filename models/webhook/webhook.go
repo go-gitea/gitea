@@ -309,6 +309,12 @@ func (opts ListWebhookOptions) ToConds() builder.Cond {
 	return cond
 }
 
+// LockWebhook serializes concurrent edits of a webhook.
+func LockWebhook(ctx context.Context, id int64) error {
+	_, err := db.GetEngine(ctx).Exec("UPDATE `webhook` SET name=name WHERE id=?", id)
+	return err
+}
+
 // UpdateWebhook updates information of webhook.
 func UpdateWebhook(ctx context.Context, w *Webhook) error {
 	_, err := db.GetEngine(ctx).ID(w.ID).AllCols().Update(w)
