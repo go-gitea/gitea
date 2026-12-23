@@ -75,6 +75,15 @@ func TestCommentsUnmarshal(t *testing.T) {
 	assert.Equal(t, "comment", c[0])
 }
 
+func TestBinariesUnmarshal(t *testing.T) {
+	for _, bin := range []string{`["bin/script"]`, `"bin/script"`} {
+		var metadata Metadata
+		require.NoError(t, json.Unmarshal([]byte(`{"bin": `+bin+`}`), &metadata))
+		assert.Equal(t, Binaries{"bin/script"}, metadata.Bin)
+	}
+	assert.Error(t, json.Unmarshal([]byte(`{"bin": {"script": "bin/script"}}`), &Metadata{}))
+}
+
 func TestParsePackage(t *testing.T) {
 	for _, tc := range []struct {
 		name, filename, content string
