@@ -339,6 +339,7 @@ func LoadSSHKeysData(ctx *context.Context, owner *user_model.User, keysLink stri
 	}
 	ctx.Data["Keys"] = keys
 	ctx.Data["SSHKeysLink"] = keysLink
+	ctx.Data["SSHKeysOwnerIsBot"] = owner.IsTypeBot()
 	ctx.Data["DisableSSH"] = setting.SSH.Disabled
 	ctx.Data["TokenToSign"] = asymkey_model.VerificationToken(owner, 1)
 	ctx.Data["VerifyingFingerprint"] = ctx.FormString("verify_ssh")

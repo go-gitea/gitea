@@ -271,7 +271,7 @@ func TestAdminBotUser(t *testing.T) {
 			"name":             "not-a-bot",
 			"scope-repository": "write:repository",
 		}), http.StatusBadRequest)
-		assert.Contains(t, resp.Body.String(), "Only available for bot accounts")
+		assert.Contains(t, resp.Body.String(), "only be generated for bot accounts")
 		unittest.AssertNotExistsBean(t, &auth_model.AccessToken{UID: 2, Name: "not-a-bot"})
 
 		token := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{UID: bot.ID, Name: "ci"})
@@ -305,7 +305,7 @@ func TestAdminBotUser(t *testing.T) {
 		signer, err := ssh.ParsePrivateKey([]byte(httpsigPrivateKey))
 		require.NoError(t, err)
 		addForm := map[string]string{"type": "ssh", "title": "deploy", "content": string(ssh.MarshalAuthorizedKey(signer.PublicKey()))}
-		assert.Contains(t, post("/-/admin/users/2/ssh_keys", addForm, http.StatusBadRequest), "Only available for bot accounts")
+		assert.Contains(t, post("/-/admin/users/2/ssh_keys", addForm, http.StatusBadRequest), "only be generated for bot accounts")
 		post(keysURL, addForm, http.StatusOK)
 		assert.Contains(t, post(keysURL, addForm, http.StatusBadRequest), "already been added")
 

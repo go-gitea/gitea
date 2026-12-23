@@ -28,7 +28,7 @@
 	</div>
 	<div id="keys-ssh" class="flex-divided-list items-with-main">
 		<div class="item">
-			{{ctx.Locale.Tr "settings.ssh_desc"}}
+			{{ctx.Locale.Tr (Iif .SSHKeysOwnerIsBot "admin.users.bot_ssh_key_desc" "settings.ssh_desc")}}
 		</div>
 		{{if .DisableSSH}}
 			<div class="item">
