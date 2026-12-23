@@ -45,7 +45,7 @@
 
   /* size of buttons, inputs, dropdowns and menu items */
   --control-height: 32px;
-  --control-height-tiny: 28px;
+  --control-height-small: 28px;
   --control-padding-inline: 12px;
   --control-padding-inline-small: 8px; /* also for popup menu items, their 4px margin aligns them with the 12px of other controls */
   --menu-item-height: 34px; /* popup menu items */

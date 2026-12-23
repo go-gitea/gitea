@@ -16,14 +16,14 @@
 
 .bottom-reactions .select-reaction,
 .bottom-reactions .ui.label {
-  height: var(--control-height-tiny);
+  height: var(--control-height-small);
 }
 
 .bottom-reactions .select-reaction {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--control-height-tiny);
+  width: var(--control-height-small);
   padding: 0;
   border-radius: var(--border-radius-full);
   border: 1px solid var(--color-light-border);

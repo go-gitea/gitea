@@ -78,7 +78,7 @@ button:disabled,
 
 .ui.tiny.button {
   gap: var(--gap-inline);
-  min-height: var(--control-height-tiny);
+  min-height: var(--control-height-small);
   padding: 2px var(--control-padding-inline-small);
   font-size: 12px;
 }
@@ -88,7 +88,7 @@ button:disabled,
   padding-inline: 0;
 }
 .ui.tiny.icon.button {
-  min-width: var(--control-height-tiny);
+  min-width: var(--control-height-small);
 }
 
 .ui.basic.button {
