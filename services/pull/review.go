@@ -112,7 +112,7 @@ func CreateCodeComment(ctx context.Context, doer *user_model.User, gitRepo *git.
 		Type: issues_model.CommentTypeCode, Doer: doer, Repo: issue.Repo, Issue: issue,
 		LineNum: line, Content: content, TreePath: treePath, Attachments: attachments, CodeStartLine: util.OptionalArg(startLines),
 	}
-	if startLine := opts.CodeStartLine; line == 0 || startLine > 0 && startLine > line || line < 0 && startLine < line {
+	if startLine := opts.CodeStartLine; line == 0 && replyReviewID == 0 || startLine > 0 && startLine > line || line < 0 && startLine < line {
 		return nil, util.NewInvalidArgumentErrorf("invalid code comment line range %d to %d", startLine, line)
 	}
 
@@ -256,19 +256,13 @@ func createCodeComment(ctx context.Context, opts *issues_model.CreateCommentOpti
 		return nil, fmt.Errorf("GetRefCommitID[%s]: %w", prHeadRef, err)
 	}
 	opts.CommitSHA = cmp.Or(opts.CommitSHA, headCommitID)
-	opts.CodeCommitID = headCommitID
-	if line < 0 {
-		opts.CodeCommitID = pr.MergeBase
-	} else if latestCommitID != "" && latestCommitID != headCommitID {
-		if commit, err := gitRepo.GetCommit(ctx, latestCommitID); err == nil && commit.ID.String() == latestCommitID {
-			opts.CodeCommitID = latestCommitID
+	if latestCommitID != "" && latestCommitID != headCommitID {
+		if commit, err := gitRepo.GetCommit(ctx, latestCommitID); err == nil {
+			headCommitID = commit.ID.String()
 		}
 	}
-	if opts.CodeStartLine != 0 && opts.CodeStartLine != line {
-		opts.Patch, err = gitdiff.GetCodeCommentRangePatch(ctx, gitRepo, pr.MergeBase, headCommitID, treePath, opts.CodeStartLine, line)
-	} else {
-		opts.Patch, err = gitdiff.GetCodeCommentPatch(ctx, gitRepo, pr.MergeBase, headCommitID, treePath, line)
-	}
+	opts.CodeCommitID = util.Iif(line < 0, pr.MergeBase, headCommitID)
+	opts.Patch, err = gitdiff.GetCodeCommentPatch(ctx, gitRepo, pr.MergeBase, headCommitID, treePath, line, opts.CodeStartLine)
 	if err != nil {
 		return nil, err
 	}

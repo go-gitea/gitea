@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"strings"
 
+	"gitea.dev/modules/charset"
 	"gitea.dev/modules/highlight"
 	"gitea.dev/modules/markup"
 
@@ -46,8 +47,8 @@ func ParseCodeSuggestions(content string) (suggestions []string) {
 
 func (r *HTMLRenderer) renderCodeSuggestion(w util.BufWriter, anchor markup.CodeSuggestionAnchor, suggestion markup.CodeSuggestionSource, replacement string) error {
 	if err := r.internalVar.Value.FormatWithSafeAttrsf(w,
-		`<div class="code-suggestion"><div class="code-suggestion-heading">%s</div><div class="code-suggestion-diff"><div class="code-suggestion-lines chroma code-diff-unified">`,
-		suggestion.Heading); err != nil {
+		`<div class="code-suggestion"><div class="code-suggestion-heading">%s</div><div class="code-suggestion-diff unicode-escaped"><div class="code-suggestion-lines chroma code-diff-unified">`,
+		suggestion.Locale.Tr("repo.diff.suggestion.suggested_change")); err != nil {
 		return err
 	}
 	lexer := highlight.DetectChromaLexerByFileName(anchor.FilePath, "")
@@ -59,7 +60,7 @@ func (r *HTMLRenderer) renderCodeSuggestion(w util.BufWriter, anchor markup.Code
 		}
 		return lines
 	}
-	deletions, additions := highlightLines(strings.Join(suggestion.OriginalLines, "\n")+"\n"), highlightLines(replacement)
+	deletions, additions := highlightLines(suggestion.Original), highlightLines(replacement)
 	for lineIndex := range min(len(deletions), len(additions)) {
 		deletions[lineIndex], additions[lineIndex] = suggestion.HighlightLinePair(deletions[lineIndex], additions[lineIndex])
 	}
@@ -68,6 +69,7 @@ func (r *HTMLRenderer) renderCodeSuggestion(w util.BufWriter, anchor markup.Code
 		lines         []template.HTML
 	}{{"del-code", "-", deletions}, {"add-code", "+", additions}} {
 		for lineIndex, line := range change.lines {
+			_, line = charset.EscapeControlHTML(line, suggestion.Locale)
 			if err := r.internalVar.Value.FormatWithSafeAttrsf(w,
 				`<div class="code-suggestion-row %s"><div class="code-suggestion-cell lines-num">%d</div><div class="code-suggestion-cell lines-type-marker">%s</div><div class="code-suggestion-cell lines-code"><code class="code-inner">%s</code></div></div>`,
 				change.class, anchor.StartLine+uint64(lineIndex), change.marker, line); err != nil {

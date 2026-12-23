@@ -454,16 +454,19 @@ func TestApplyPullReviewSuggestions(t *testing.T) {
 
 		const treePath = "README.md"
 		reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 24})
-		var commentIDs []string
-		for index, replacement := range []string{"# Repository", "A new description", "First branch change"} {
-			comment, err := pull_service.CreateCodeComment(ctx, reviewer, gitRepo, pr.Issue, int64(2*index+1),
+		suggest := func(line int64, replacement string) string {
+			t.Helper()
+			comment, err := pull_service.CreateCodeComment(ctx, reviewer, gitRepo, pr.Issue, line,
 				"```suggestion\n"+replacement+"\n```", treePath, false, 0, initialHead, nil)
 			require.NoError(t, err)
-			commentIDs = append(commentIDs, fmt.Sprintf("%d:%d", comment.ID, comment.ContentVersion))
+			return fmt.Sprintf("%d:%d", comment.ID, comment.ContentVersion)
 		}
+		firstID, secondID := suggest(1, "# Repository\nAdded line"), suggest(3, "A new\u202e description")
 
 		session := loginUser(t, pr.Issue.Repo.OwnerName)
-		resp := session.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, pr.Issue.Link()+"/files/reviews/comments", map[string]string{
+		resp := session.MakeRequest(t, NewRequest(t, "GET", pr.Issue.Link()+"/files"), http.StatusOK)
+		assert.Equal(t, 1, NewHTMLParser(t, resp.Body).Find(`.unicode-escaped .add-code .escaped-code-point[data-escaped="[U+202E]"]`).Length())
+		resp = session.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, pr.Issue.Link()+"/files/reviews/comments", map[string]string{
 			"origin": "diff", "content": "Review these lines", "path": treePath,
 			"side": "proposed", "line": "2", "start_line": "-1", "single_review": "true", "latest_commit_id": initialHead,
 		}), http.StatusOK)
@@ -487,13 +490,14 @@ func TestApplyPullReviewSuggestions(t *testing.T) {
 			return commit.ID.String()
 		}
 
-		apply(commentIDs[0]+","+commentIDs[0], initialHead, http.StatusBadRequest)
-		apply(commentIDs[0], initialHead, http.StatusOK)
-		singleHead := assertCommit(initialHead, "# Repository\n\nDescription for repo1\n\nAnd change for branch2\nand a second one\n")
-		batchIDs := strings.Join(commentIDs[1:], ",")
+		apply(firstID+","+firstID, initialHead, http.StatusBadRequest)
+		apply(firstID, initialHead, http.StatusOK)
+		singleHead := assertCommit(initialHead, "# Repository\nAdded line\n\nDescription for repo1\n\nAnd change for branch2\nand a second one\n")
+		batchIDs := secondID + "," + suggest(5, "First branch change")
 		apply(batchIDs, initialHead, http.StatusConflict)
 		apply(batchIDs, singleHead, http.StatusOK)
-		assertCommit(singleHead, "# Repository\n\nA new description\n\nFirst branch change\nand a second one\n")
+		assertCommit(singleHead, "# Repository\nAdded line\n\nA new\u202e description\n\nFirst branch change\nand a second one\n")
+		unittest.AssertCount(t, &issues_model.Comment{IssueID: pr.IssueID, ResolveDoerID: pr.Issue.Repo.OwnerID}, 3)
 	})
 }
 

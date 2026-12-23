@@ -163,34 +163,29 @@ test('applies a code suggestion from the PR diff', async ({page, request}) => {
   });
 
   await page.goto(url);
-  const file = page.locator(`.diff-file-box[data-new-filename="${reviewFile}"]`);
-  await expect(file.getByText('second revised', {exact: true})).toBeVisible();
-  await file.getByRole('row').filter({has: page.getByRole('link', {name: 'R1', exact: true})})
-    .getByRole('button', {name: 'Add line comment', exact: true}).click();
-  await file.getByRole('button', {name: 'Add a suggestion', exact: true}).click();
-  await expect(file.getByRole('textbox', {name: 'Leave a comment', exact: true})).toHaveValue('```suggestion\nfirst\n```');
-  await file.getByRole('button', {name: 'Cancel', exact: true}).click();
-
-  await file.getByRole('button', {name: 'Apply suggestion', exact: true}).click();
+  await expect(page.getByText('second revised', {exact: true})).toBeVisible();
+  await page.getByRole('button', {name: 'Apply suggestion', exact: true}).click();
   await page.getByRole('dialog').getByRole('button', {name: 'Commit suggestion', exact: true}).click();
-  const updatedLine = file.getByRole('row').filter({has: page.getByRole('link', {name: 'R2', exact: true})});
+  const updatedLine = page.getByRole('row').filter({has: page.getByRole('link', {name: 'R2', exact: true})});
   await expect(updatedLine.getByText('second revised', {exact: true})).toBeVisible();
 });
 
 test('pr diff line selection and links', async ({page, request}) => {
   const [{url}] = await Promise.all([createReviewDiff(request), login(page)]);
   await page.goto(url);
-  const file = page.locator(`.diff-file-box[data-new-filename="${reviewFile}"]`);
   const lastLine = page.getByRole('link', {name: 'R4', exact: true});
 
-  await file.getByRole('link', {name: 'R2', exact: true}).click();
-  await file.locator(lastLine).click({modifiers: ['Shift']});
+  await page.getByRole('link', {name: 'R2', exact: true}).click();
+  await lastLine.click({modifiers: ['Shift']});
   await expect(page).toHaveURL(/#diff-[a-f0-9]{40}R2-R4$/);
   await page.reload();
-  await expect(file.locator('tr.diff-range-highlight')).toHaveText([/second/, /third/, /fourth/]);
+  await expect(page.locator('tr.diff-range-highlight')).toHaveText([/second/, /third/, /fourth/]);
 
-  await file.getByRole('row').filter({has: lastLine}).getByRole('button', {name: 'Add line comment', exact: true}).click();
-  await file.getByRole('textbox', {name: 'Leave a comment', exact: true}).fill('Reviewing these lines together.');
-  await file.getByRole('button', {name: 'Add single comment', exact: true}).click();
-  await expect(file.getByText('Lines 2 to 4', {exact: true})).toBeVisible();
+  await page.getByRole('row').filter({has: lastLine}).getByRole('button', {name: 'Add line comment', exact: true}).click();
+  await page.getByRole('button', {name: 'Add a suggestion', exact: true}).click();
+  const comment = page.getByRole('textbox', {name: 'Leave a comment', exact: true});
+  await expect(comment).toHaveValue('```suggestion\nsecond\nthird\nfourth\n```');
+  await comment.fill('Reviewing these lines together.');
+  await page.getByRole('button', {name: 'Add single comment', exact: true}).click();
+  await expect(page.getByText('Lines 2 to 4', {exact: true})).toBeVisible();
 });

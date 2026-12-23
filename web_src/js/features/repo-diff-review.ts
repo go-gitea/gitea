@@ -5,7 +5,7 @@ import {showErrorToast} from '../modules/toast.ts';
 import {
   addDelegatedEventListener, createElementFromAttrs, createElementFromHTML, hideElem, showElem, toggleElem,
 } from '../utils/dom.ts';
-import {html, htmlRaw} from '../utils/html.ts';
+import {html} from '../utils/html.ts';
 import {getComboMarkdownEditor, initComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
 
 type DiffLine = `${'L' | 'R'}${number}`;
@@ -17,7 +17,7 @@ const lineLink = '.diff-line-link';
 const commentButton = '.add-code-comment';
 
 const repainters = new WeakMap<HTMLTableElement, () => void>();
-let selection: {table: HTMLTableElement; range: DiffCommentRange; anchor: Endpoint; hash: string} | undefined;
+let selection: {table: HTMLTableElement; range: DiffCommentRange; anchor: Endpoint} | undefined;
 
 export function parseDiffLineHash(hash: string): DiffLineHash | undefined {
   const match = /^#diff-([0-9a-f]{40})([LR][1-9]\d*)(?:-([LR][1-9]\d*))?$/.exec(hash);
@@ -65,21 +65,17 @@ export function resolveDiffRange(table: Element, start: DiffLine, end: DiffLine)
   return orderRange(toEndpoint(first), toEndpoint(last));
 }
 
+function diffRangeHash({start, end}: DiffCommentRange) {
+  return `#${start.row.closest('.diff-file-box')!.id}${start.line}${start.line === end.line ? '' : `-${end.line}`}`;
+}
+
 export function isDiffLineSelected(hash: string) {
-  return selection?.hash === hash && selection.table.isConnected;
+  return selection !== undefined && selection.table.isConnected && diffRangeHash(selection.range) === hash;
 }
 
 export function setDiffLineSelection(range?: DiffCommentRange, anchor = range?.start) {
   const previous = selection?.table;
-  if (range) {
-    const {start, end} = range;
-    selection = {
-      table: start.row.closest('table')!, range, anchor: anchor!,
-      hash: `#${start.row.closest('.diff-file-box')!.id}${start.line}${start.line === end.line ? '' : `-${end.line}`}`,
-    };
-  } else {
-    selection = undefined;
-  }
+  selection = range && {table: range.start.row.closest('table')!, range, anchor: anchor!};
   if (previous && previous !== selection?.table) repainters.get(previous)?.();
   if (selection) repainters.get(selection.table)?.();
 }
@@ -138,7 +134,7 @@ function initDiffSelection(table: HTMLTableElement) {
 
   function select(range: DiffCommentRange, anchor: Endpoint) {
     setDiffLineSelection(range, anchor);
-    window.location.hash = selection!.hash;
+    window.location.hash = diffRangeHash(range);
   }
 
   function buttonEndpoint(button: HTMLElement): Endpoint {
@@ -181,12 +177,10 @@ function initDiffSelection(table: HTMLTableElement) {
     const isRange = start.line !== line;
     let commentRow = row.nextElementSibling;
     if (!commentRow?.classList.contains('add-comment')) {
-      const cells = split ?
+      commentRow = createElementFromAttrs('tr', {class: 'add-comment', 'data-line-type': row.getAttribute('data-line-type')});
+      commentRow.innerHTML = split ?
         html`<td class="add-comment-left" colspan="4"></td><td class="add-comment-right" colspan="4"></td>` :
         html`<td class="add-comment-left add-comment-right" colspan="5"></td>`;
-      commentRow = createElementFromHTML(html`
-        <tr class="add-comment" data-line-type="${row.getAttribute('data-line-type')!}">${htmlRaw(cells)}</tr>
-      `);
       row.after(commentRow);
     }
 
@@ -194,7 +188,6 @@ function initDiffSelection(table: HTMLTableElement) {
     if (cell.querySelector('.conversation-holder')) return;
     const draft = createElementFromAttrs('div', {class: 'conversation-holder diff-comment-draft'});
     cell.append(draft);
-    let form: HTMLFormElement;
     try {
       const response = await performFetchActionRequest(draft, {
         method: 'GET',
@@ -205,11 +198,11 @@ function initDiffSelection(table: HTMLTableElement) {
       const content = await response.text();
       if (!draft.isConnected) return;
       draft.append(...createElementFromHTML(content).children);
-      form = draft.querySelector<HTMLFormElement>('form')!;
     } finally {
       if (!draft.childElementCount) draft.remove();
     }
 
+    const form = draft.querySelector<HTMLFormElement>('form')!;
     const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
     field('line').value = line.slice(1);
     field('start_line').value = isRange ? `${start.line[0] === 'L' ? '-' : ''}${start.line.slice(1)}` : '';
@@ -282,13 +275,10 @@ function initDiffSelection(table: HTMLTableElement) {
       drag = undefined;
       const end = event === 'pointerup' ? pointerTarget(e) : undefined;
       if (event === 'pointerup') suppressClick = end?.line !== start.line;
-      if (end && suppressClick) {
-        const range = commentRange(orderRange(start, end), end);
-        select(range, range.start.row === start.row ? range.start : range.end);
-        openDiffComment(range);
-      } else {
-        repaint();
-      }
+      if (!end || !suppressClick) return repaint();
+      const range = commentRange(orderRange(start, end), end);
+      select(range, range.start.row === start.row ? range.start : range.end);
+      openDiffComment(range);
     });
   }
 
@@ -332,15 +322,16 @@ function codeSuggestionAnchor(form: HTMLFormElement) {
 
 export function initCodeCommentEditor(form: HTMLFormElement) {
   const container = form.querySelector<HTMLElement>('.combo-markdown-editor')!;
+  const editor = getComboMarkdownEditor(container);
+  if (editor) return editor;
   const button = form.querySelector<HTMLButtonElement>('.markdown-toolbar-extra-button');
   const anchor = button && codeSuggestionAnchor(form);
-  if (button && !anchor) hideElem(button.parentElement!);
-  return getComboMarkdownEditor(container) ?? initComboMarkdownEditor(container, anchor ? {
-    easyMDEToolbarButton: button,
-    appendPreviewData(data) {
-      for (const [key, value] of anchor) data.append(`code_suggestion_${key}`, value);
-    },
-  } : undefined);
+  if (!anchor) {
+    if (button) hideElem(button.parentElement!);
+    return initComboMarkdownEditor(container);
+  }
+  container.setAttribute('data-preview-url', `${container.getAttribute('data-preview-url')!}?${anchor}`);
+  return initComboMarkdownEditor(container, {easyMDEToolbarButton: button});
 }
 
 async function onInsertCodeSuggestion(button: HTMLButtonElement) {

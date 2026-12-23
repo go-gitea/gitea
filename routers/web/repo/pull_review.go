@@ -4,7 +4,6 @@
 package repo
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -20,7 +19,6 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/markup"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/web"
@@ -58,13 +56,7 @@ func RenderNewCodeCommentForm(ctx *context.Context) {
 	ctx.Data["PageIsPullFiles"] = true
 	ctx.Data["Issue"] = issue
 	ctx.Data["CurrentReview"] = currentReview
-	pullHeadCommitID, err := ctx.Repo.GitRepo.GetRefCommitID(ctx, issue.PullRequest.GetGitHeadRefName())
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	ctx.Data["AfterCommitID"] = pullHeadCommitID
-	ctx.Data["ReviewCommitID"] = pullHeadCommitID // it's questionable why it only needs the head commit ID but not correct "AfterCommitID" (single commit review)
+	ctx.Data["ReviewCommitID"] = ctx.FormString("commit_id") // the displayed commit, the line numbers refer to it
 	ctx.Data["CanSuggestCode"] = ctx.FormBool("all_commits") && ctx.Repo.Permission.CanRead(unit.TypeCode)
 	upload.AddUploadContext(ctx, "comment")
 	ctx.HTML(http.StatusOK, tplNewComment)
@@ -72,18 +64,12 @@ func RenderNewCodeCommentForm(ctx *context.Context) {
 
 // RenderCodeSuggestionSource responds with the raw code a new suggestion replaces, to prefill it in the comment editor
 func RenderCodeSuggestionSource(ctx *context.Context) {
-	line := uint64(ctx.FormInt64("line"))
-	lines, err := markup_service.ReadCodeSuggestionLines(ctx, ctx.Repo.GitRepo, markup.CodeSuggestionAnchor{
-		CommitID:  ctx.FormString("commit_id"),
-		FilePath:  ctx.FormString("path"),
-		StartLine: cmp.Or(uint64(ctx.FormInt64("start_line")), line),
-		EndLine:   line,
-	})
+	original, err := markup_service.ReadCodeSuggestionOriginal(ctx, ctx.Repo.GitRepo, markup_service.CodeSuggestionAnchorFromForm(ctx.Base))
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.PlainText(http.StatusOK, strings.Join(lines, "\n"))
+	ctx.PlainText(http.StatusOK, original)
 }
 
 // CreateCodeComment will create a code comment including an pending review if required

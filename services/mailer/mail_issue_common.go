@@ -97,10 +97,7 @@ func composeIssueCommentMessages(ctx context.Context, comment *mailComment, lang
 				for _, codeComment := range comments {
 					if len(markdown.ParseCodeSuggestions(codeComment.Content)) != 0 {
 						codeComment = new(*codeComment)
-						rctx := renderhelper.NewRenderContextRepoComment(ctx, comment.Issue.Repo, renderhelper.RepoCommentOptions{
-							FootnoteContextID: strconv.FormatInt(codeComment.ID, 10),
-						})
-						if codeComment.RenderedContent, err = markdown.RenderString(rctx, codeComment.Content); err != nil {
+						if err := codeComment.RenderContent(ctx, comment.Issue.Repo, false); err != nil {
 							return nil, err
 						}
 					}

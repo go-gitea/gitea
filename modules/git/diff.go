@@ -39,29 +39,19 @@ func GetRawDiff(ctx context.Context, repo *Repository, commitID string, diffType
 // GetFileDiffCutAroundLine cuts the old or new part of the diff of a file around a specific line number
 func GetFileDiffCutAroundLine(
 	ctx context.Context, repo *Repository, startCommit, endCommit, treePath string,
-	line int64, old bool, numbersOfLine int,
-) (string, error) {
-	return getFileDiffCut(ctx, repo, startCommit, endCommit, treePath, line, old, numbersOfLine, 0)
-}
-
-func GetFileDiffCutAroundRange(ctx context.Context, repo *Repository, startCommit, endCommit, treePath string, startLine, line int64) (string, error) {
-	return getFileDiffCut(ctx, repo, startCommit, endCommit, treePath, max(line, -line), line < 0, 0, startLine)
-}
-
-func getFileDiffCut(ctx context.Context, repo *Repository, startCommit, endCommit, treePath string, line int64, old bool, numbersOfLine int, startLine int64) (string, error) {
+	line int64, old bool, numbersOfLine int, startLines ...int64,
+) (ret string, retErr error) {
 	cmd, err := getRepoRawDiffForFileCmd(ctx, repo, startCommit, endCommit, RawDiffNormal, treePath)
 	if err != nil {
 		return "", fmt.Errorf("getRepoRawDiffForFileCmd: %w", err)
 	}
 	stdoutReader, stdoutClose := cmd.MakeStdoutPipe()
 	defer stdoutClose()
-	var patch string
-	cmd.WithPipelineFunc(func(_ctx gitcmd.Context) error {
-		patch, err = cutDiffAroundLine(stdoutReader, line, old, numbersOfLine, startLine)
+	cmd.WithPipelineFunc(func(ctx gitcmd.Context) error {
+		ret, err = CutDiffAroundLine(stdoutReader, line, old, numbersOfLine, startLines...)
 		return err
 	})
-	err = cmd.RunWithStderr(ctx)
-	return patch, err
+	return ret, cmd.RunWithStderr(ctx)
 }
 
 type FileDiffHunk struct {
@@ -202,12 +192,9 @@ func NewGitDiffScanner(r io.Reader) *bufio.Scanner {
 // CutDiffAroundLine cuts a diff of a file in way that only the given line + numberOfLine above it will be shown
 // it also recalculates hunks and adds the appropriate headers to the new diff.
 // Warning: Only one-file diffs are allowed.
-func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLine int) (string, error) {
-	return cutDiffAroundLine(originalDiff, line, old, numbersOfLine, 0)
-}
-
-func cutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLine int, startLine int64) (string, error) {
-	if line == 0 || (numbersOfLine == 0 && startLine == 0) {
+func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLine int, startLines ...int64) (string, error) {
+	startLine := util.OptionalArg(startLines)
+	if line == 0 || numbersOfLine == 0 {
 		// no line or num of lines => no diff
 		return "", nil
 	}
@@ -281,7 +268,7 @@ func cutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return "", fmt.Errorf("cutDiffAroundLine: scan: %w", err)
+		return "", fmt.Errorf("CutDiffAroundLine: scan: %w", err)
 	}
 
 	// No hunk found
@@ -303,7 +290,7 @@ func cutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 	}
 	// calculate newBegin, ... by counting lines
 	start := len(hunk)
-	for count := 0; start > headerLines+1 && (startLine != 0 || count < numbersOfLine); {
+	for count := 0; count < numbersOfLine && start > headerLines+1; {
 		start--
 		marker := hunk[start][0]
 		switch marker {

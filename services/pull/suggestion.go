@@ -63,11 +63,6 @@ type CodeSuggestionChanges struct {
 	Conversations issues_model.CommentList
 }
 
-type codeSuggestionConversation struct {
-	path string
-	line int64
-}
-
 type codeSuggestionPath struct {
 	commitID string
 	path     string
@@ -190,11 +185,6 @@ type codeSuggestionEdit struct {
 	replacement []byte
 }
 
-type codeSuggestionSelection struct {
-	edit         codeSuggestionEdit
-	conversation *issues_model.Comment
-}
-
 func (loader *codeSuggestionLoader) getReview(ctx context.Context, comment *issues_model.Comment) (*issues_model.Review, error) {
 	if comment.Review != nil {
 		return comment.Review, nil
@@ -202,45 +192,32 @@ func (loader *codeSuggestionLoader) getReview(ctx context.Context, comment *issu
 	return cache.GetWithEphemeralCache(ctx, loader.cache, "review", comment.ReviewID, issues_model.GetReviewByID)
 }
 
-func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issues_model.Comment, suggestions []string) (codeSuggestionSelection, error) {
+func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issues_model.Comment, suggestions []string) (codeSuggestionEdit, *issues_model.Comment, error) {
 	switch {
 	case loader.pr.HasMerged || loader.pr.Issue.IsClosed:
-		return codeSuggestionSelection{}, rejectCodeSuggestion("closed")
+		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("closed")
 	case comment.Line <= 0 || comment.CodeStartLine() <= 0:
-		return codeSuggestionSelection{}, rejectCodeSuggestion("deleted_line")
+		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("deleted_line")
 	case len(suggestions) != 1:
-		return codeSuggestionSelection{}, rejectCodeSuggestion("multiple")
-	case comment.ReviewID == 0 || comment.Invalidated:
-		return codeSuggestionSelection{}, rejectCodeSuggestion("outdated")
+		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("multiple")
 	}
 	review, err := loader.getReview(ctx, comment)
-	if errors.Is(err, util.ErrNotExist) || err == nil && review.IssueID != loader.pr.IssueID {
-		return codeSuggestionSelection{}, rejectCodeSuggestion("outdated")
-	} else if err != nil {
-		return codeSuggestionSelection{}, err
+	if err != nil {
+		return codeSuggestionEdit{}, nil, err
+	} else if review.Type == issues_model.ReviewTypePending {
+		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("pending")
 	}
-	switch review.Type {
-	case issues_model.ReviewTypePending:
-		return codeSuggestionSelection{}, rejectCodeSuggestion("pending")
-	case issues_model.ReviewTypeApprove, issues_model.ReviewTypeComment, issues_model.ReviewTypeReject:
-	default:
-		return codeSuggestionSelection{}, rejectCodeSuggestion("outdated")
-	}
-	first, err := cache.GetWithEphemeralCache(ctx, loader.cache, "conversation", codeSuggestionConversation{comment.TreePath, comment.Line},
-		func(ctx context.Context, key codeSuggestionConversation) (*issues_model.Comment, error) {
-			return issues_model.GetPublishedCodeConversationRoot(ctx, loader.pr.IssueID, key.path, key.line)
-		})
-	switch {
-	case errors.Is(err, util.ErrNotExist):
-		return codeSuggestionSelection{}, rejectCodeSuggestion("outdated")
-	case err != nil:
-		return codeSuggestionSelection{}, err
-	case first.IsResolved():
-		return codeSuggestionSelection{}, rejectCodeSuggestion("resolved")
+	conversation, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{
+		ReviewID: comment.ReviewID, TreePath: comment.TreePath, Line: comment.Line, Type: issues_model.CommentTypeCode,
+	})
+	if err != nil || len(conversation) == 0 {
+		return codeSuggestionEdit{}, nil, cmp.Or(err, rejectCodeSuggestion("outdated"))
+	} else if conversation[0].IsResolved() {
+		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("resolved")
 	}
 
 	edit, err := loader.validateEdit(ctx, comment, suggestions[0])
-	return codeSuggestionSelection{edit: edit, conversation: first}, err
+	return edit, conversation[0], err
 }
 
 func (loader *codeSuggestionLoader) validateEdit(ctx context.Context, comment *issues_model.Comment, suggestion string) (codeSuggestionEdit, error) {
@@ -253,6 +230,7 @@ func (loader *codeSuggestionLoader) validateEdit(ctx context.Context, comment *i
 	if err != nil {
 		return codeSuggestionEdit{}, err
 	}
+	startLine, endLine := comment.CodeStartLine(), comment.Line
 	if original.id != blob.id {
 		hunks, err := cache.GetWithEphemeralCache(ctx, loader.cache, "diffHunks", anchor,
 			func(ctx context.Context, key codeSuggestionPath) ([]git.FileDiffHunk, error) {
@@ -261,47 +239,40 @@ func (loader *codeSuggestionLoader) validateEdit(ctx context.Context, comment *i
 		if err != nil {
 			return codeSuggestionEdit{}, err
 		}
-		if codeSuggestionAnchorMoved(hunks, comment.CodeStartLine(), comment.Line) {
+		shift, changed := codeSuggestionLineShift(hunks, startLine, endLine)
+		if changed {
 			return codeSuggestionEdit{}, rejectCodeSuggestion("outdated")
 		}
+		startLine, endLine = startLine+shift, endLine+shift
 	}
-	return validateSuggestionLines(original.content, blob.content, comment.CodeStartLine(), comment.Line, suggestion)
+	return validateSuggestionLines(blob.content, startLine, endLine, suggestion)
 }
 
-func codeSuggestionAnchorMoved(hunks []git.FileDiffHunk, startLine, endLine int64) bool {
-	var shift int64
+func codeSuggestionLineShift(hunks []git.FileDiffHunk, startLine, endLine int64) (shift int64, changed bool) {
 	for _, hunk := range hunks {
 		if hunk.OldStart+hunk.OldCount <= startLine {
 			shift += hunk.NewCount - hunk.OldCount
 		} else if hunk.OldStart <= endLine {
-			return true
+			return 0, true
 		}
 	}
-	return shift != 0
+	return shift, false
 }
 
-func suggestionLineRange(content []byte, startLine, endLine int64) (start, end int, ok bool) {
-	if endLine < startLine {
-		return 0, 0, false
-	}
+func validateSuggestionLines(head []byte, startLine, endLine int64, suggestion string) (codeSuggestionEdit, error) {
+	var start, end int
 	var lineNumber int64
-	for line := range bytes.Lines(content) {
+	for line := range bytes.Lines(head) {
 		lineNumber++
-		if lineNumber == startLine {
-			start = end
+		if lineNumber < startLine {
+			start += len(line)
 		}
 		end += len(line)
 		if lineNumber == endLine {
-			return start, end, true
+			break
 		}
 	}
-	return 0, 0, false
-}
-
-func validateSuggestionLines(original, head []byte, startLine, endLine int64, suggestion string) (codeSuggestionEdit, error) {
-	originalStart, originalEnd, originalValid := suggestionLineRange(original, startLine, endLine)
-	start, end, headValid := suggestionLineRange(head, startLine, endLine)
-	if !originalValid || !headValid || !bytes.Equal(original[originalStart:originalEnd], head[start:end]) {
+	if lineNumber != endLine || start == end {
 		return codeSuggestionEdit{}, rejectCodeSuggestion("outdated")
 	}
 
@@ -380,7 +351,7 @@ func LoadCodeSuggestionStates(ctx context.Context, doer *user_model.User, issue 
 		if loader.canPushToPath != nil && !loader.canPushToPath(comment.TreePath) {
 			continue
 		}
-		_, err := loader.validate(ctx, comment, suggestions)
+		_, _, err := loader.validate(ctx, comment, suggestions)
 		var state issues_model.CodeSuggestionState
 		if rejection, ok := errors.AsType[codeSuggestionRejection](err); ok {
 			state.Reason = string(rejection)
@@ -423,9 +394,9 @@ func PrepareCodeSuggestionChanges(ctx context.Context, doer *user_model.User, pr
 		if comment == nil {
 			return nil, util.ErrNotExist
 		}
-		if comment.Review, err = loader.getReview(ctx, comment); err != nil && !errors.Is(err, util.ErrNotExist) {
+		if comment.Review, err = loader.getReview(ctx, comment); err != nil {
 			return nil, err
-		} else if review := comment.Review; review != nil && review.Type == issues_model.ReviewTypePending && review.ReviewerID != doer.ID {
+		} else if comment.Review.Type == issues_model.ReviewTypePending && comment.Review.ReviewerID != doer.ID {
 			return nil, util.ErrNotExist
 		}
 		if loader.canPushToPath != nil && !loader.canPushToPath(comment.TreePath) {
@@ -438,13 +409,13 @@ func PrepareCodeSuggestionChanges(ctx context.Context, doer *user_model.User, pr
 		if len(suggestions) == 0 || comment.CodeCommitID() == "" {
 			return nil, rejectCodeSuggestion("missing_suggestion")
 		}
-		selection, err := loader.validate(ctx, comment, suggestions)
+		edit, conversation, err := loader.validate(ctx, comment, suggestions)
 		if err != nil {
 			return nil, err
 		}
-		files[comment.TreePath] = append(files[comment.TreePath], selection.edit)
+		files[comment.TreePath] = append(files[comment.TreePath], edit)
 		changes.Comments = append(changes.Comments, comment)
-		changes.Conversations = append(changes.Conversations, selection.conversation)
+		changes.Conversations = append(changes.Conversations, conversation)
 	}
 	if err := changes.Comments.LoadPosters(ctx); err != nil {
 		return nil, err

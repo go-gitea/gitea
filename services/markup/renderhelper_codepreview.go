@@ -152,27 +152,37 @@ func getCodeSuggestionSource(ctx context.Context, anchor markup.CodeSuggestionAn
 	if webCtx == nil || webCtx.Repo == nil || !webCtx.Repo.Permission.CanRead(unit.TypeCode) {
 		return markup.CodeSuggestionSource{}, util.ErrNotExist
 	}
-	lines, err := ReadCodeSuggestionLines(ctx, webCtx.Repo.GitRepo, anchor)
-	if err != nil {
-		return markup.CodeSuggestionSource{}, err
+	original, err := ReadCodeSuggestionOriginal(ctx, webCtx.Repo.GitRepo, anchor)
+	if err != nil || len(original) > maxCodePreviewSize {
+		return markup.CodeSuggestionSource{}, cmp.Or[error](err, util.ErrNotExist)
 	}
 	return markup.CodeSuggestionSource{
-		Heading:           webCtx.Locale.TrString("repo.diff.suggestion.suggested_change"),
-		OriginalLines:     lines,
+		Locale:            webCtx.Locale,
+		Original:          original + "\n",
 		HighlightLinePair: gitdiff.HighlightDiffLinePair,
 	}, nil
 }
 
-func ReadCodeSuggestionLines(ctx context.Context, repo *git.Repository, anchor markup.CodeSuggestionAnchor) ([]string, error) {
+func CodeSuggestionAnchorFromForm(ctx *gitea_context.Base) markup.CodeSuggestionAnchor {
+	line := uint64(ctx.FormInt64("line"))
+	return markup.CodeSuggestionAnchor{
+		CommitID:  ctx.FormString("commit_id"),
+		FilePath:  ctx.FormString("path"),
+		StartLine: cmp.Or(uint64(ctx.FormInt64("start_line")), line),
+		EndLine:   line,
+	}
+}
+
+func ReadCodeSuggestionOriginal(ctx context.Context, repo *git.Repository, anchor markup.CodeSuggestionAnchor) (string, error) {
 	if repo == nil || anchor.StartLine == 0 || anchor.StartLine > anchor.EndLine {
-		return nil, util.ErrNotExist
+		return "", util.ErrNotExist
 	}
 	objectFormat, err := repo.GetObjectFormat(ctx)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	if !git.IsStringValidObjectID(objectFormat, anchor.CommitID) {
-		return nil, util.ErrNotExist
+		return "", util.ErrNotExist
 	}
 	type fileKey struct {
 		repo               *git.Repository
@@ -194,7 +204,7 @@ func ReadCodeSuggestionLines(ctx context.Context, repo *git.Repository, anchor m
 		return strings.Split(strings.TrimSuffix(strings.ReplaceAll(content, "\r\n", "\n"), "\n"), "\n"), nil
 	})
 	if err != nil || anchor.EndLine > uint64(len(lines)) {
-		return nil, cmp.Or[error](err, util.ErrNotExist)
+		return "", cmp.Or[error](err, util.ErrNotExist)
 	}
-	return lines[anchor.StartLine-1 : anchor.EndLine], nil
+	return strings.Join(lines[anchor.StartLine-1:anchor.EndLine], "\n"), nil
 }

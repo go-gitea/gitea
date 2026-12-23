@@ -179,7 +179,7 @@ func UpdateCommentContent(ctx *context.Context) {
 	}
 
 	if comment.Content != "" {
-		if err := comment.RenderContent(ctx, ctx.Repo.Repository); err != nil {
+		if err := comment.RenderContent(ctx, ctx.Repo.Repository, true); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}

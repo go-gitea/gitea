@@ -22,6 +22,7 @@ import (
 	"gitea.dev/modules/public"
 	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/translation"
 	"gitea.dev/modules/typesniffer"
 	"gitea.dev/modules/util"
 
@@ -59,8 +60,8 @@ type CodeSuggestionAnchor struct {
 }
 
 type CodeSuggestionSource struct {
-	Heading           string
-	OriginalLines     []string
+	Locale            translation.Locale
+	Original          string
 	HighlightLinePair func(deletion, addition template.HTML) (template.HTML, template.HTML)
 }
 

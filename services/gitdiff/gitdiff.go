@@ -1601,10 +1601,16 @@ func CommentAsDiff(ctx context.Context, c *issues_model.Comment) (*Diff, error) 
 	return diff, nil
 }
 
+const maxCodeCommentRangeLines = 140 // the patch of a range is stored and highlighted on every view, longer ones keep their last lines
+
 // GetCodeCommentPatch returns the code snippet stored with a code comment
-func GetCodeCommentPatch(ctx context.Context, gitRepo *git.Repository, mergeBase, headCommitID, treePath string, line int64) (string, error) {
+func GetCodeCommentPatch(ctx context.Context, gitRepo *git.Repository, mergeBase, headCommitID, treePath string, line int64, startLines ...int64) (string, error) {
+	startLine, numbersOfLine := util.OptionalArg(startLines), maxCodeCommentRangeLines
+	if startLine == 0 || startLine == line {
+		startLine, numbersOfLine = 0, setting.UI.CodeCommentLines
+	}
 	patch, err := git.GetFileDiffCutAroundLine(ctx, gitRepo, mergeBase, headCommitID, treePath,
-		int64((&issues_model.Comment{Line: line}).UnsignedLine()), line < 0, setting.UI.CodeCommentLines,
+		int64((&issues_model.Comment{Line: line}).UnsignedLine()), line < 0, numbersOfLine, startLine,
 	)
 	contextCommitID := util.Iif(line < 0, mergeBase, headCommitID)
 	if err != nil || patch != "" || contextCommitID == "" {
@@ -1615,14 +1621,6 @@ func GetCodeCommentPatch(ctx context.Context, gitRepo *git.Repository, mergeBase
 		log.Debug("Unable to generate patch for unchanged line (file=%s, line=%d, commit=%s): %v", treePath, line, contextCommitID, err)
 	}
 	return patch, nil
-}
-
-func GetCodeCommentRangePatch(ctx context.Context, gitRepo *git.Repository, mergeBase, headCommitID, treePath string, startLine, line int64) (string, error) {
-	patch, err := git.GetFileDiffCutAroundRange(ctx, gitRepo, mergeBase, headCommitID, treePath, startLine, line)
-	if err != nil || patch != "" {
-		return patch, err
-	}
-	return GetCodeCommentPatch(ctx, gitRepo, mergeBase, headCommitID, treePath, line)
 }
 
 // GeneratePatchForUnchangedLine creates a patch showing code context for an unchanged line

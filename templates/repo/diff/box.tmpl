@@ -202,7 +202,7 @@
 										{{end}}
 									</div>
 								{{else if $file.Sections}}
-									<table class="chroma diff-review-table" data-global-init="initDiffSelection" data-paste-markdown-skip data-new-comment-url="{{$.Issue.Link}}/files/reviews/new_comment{{if $.IsShowingAllCommits}}?all_commits=true{{end}}" data-path="{{$file.Name}}">
+									<table class="chroma diff-review-table" data-global-init="initDiffSelection" data-paste-markdown-skip data-new-comment-url="{{$.Issue.Link}}/files/reviews/new_comment?commit_id={{$.AfterCommitID}}{{if $.IsShowingAllCommits}}&all_commits=true{{end}}" data-path="{{$file.Name}}">
 										{{if $.IsSplitStyle}}
 											{{template "repo/diff/section_split" dict "file" $file}}
 										{{else}}

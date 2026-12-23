@@ -56,9 +56,9 @@ func testPullDiffSingleCommit(t *testing.T) {
 	require.Equal(t, 1, panel.Length())
 	assert.Equal(t, "c5626fc9eff57eb1bb7b796b01d4d0f2f3f792a2", panel.Find(`input[name="commit_id"]`).AttrOr("value", ""))
 
-	req = NewRequest(t, "GET", "/user2/commitsonpr/pulls/1/files/reviews/new_comment")
+	req = NewRequest(t, "GET", doc.Find("[data-new-comment-url]").AttrOr("data-new-comment-url", ""))
 	resp = session.MakeRequest(t, req, http.StatusOK)
-	assert.Equal(t, "1978192d98bb1b65e11c2cf37da854fbf94bffd6", NewHTMLParser(t, resp.Body).Find(`input[name="latest_commit_id"]`).AttrOr("value", ""))
+	assert.Equal(t, "c5626fc9eff57eb1bb7b796b01d4d0f2f3f792a2", NewHTMLParser(t, resp.Body).Find(`input[name="latest_commit_id"]`).AttrOr("value", ""))
 
 	req = NewRequest(t, "GET", "/user2/commitsonpr/pulls/1/commits/4ca8bcaf27e28504df7bf996819665986b01c847")
 	resp = session.MakeRequest(t, req, http.StatusOK)
