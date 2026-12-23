@@ -52,7 +52,7 @@
   color: var(--color-text);
   width: calc(100% - 8px); /* button items do not stretch on their own */
   margin: 0 4px;
-  padding: var(--menu-item-padding-block) var(--control-padding-inline-small);
+  padding: var(--menu-item-padding);
   border-radius: var(--border-radius);
   font-weight: var(--font-weight-normal);
   -webkit-touch-callout: none;
@@ -63,7 +63,8 @@
 }
 
 .ui.dropdown .menu > .header {
-  padding: var(--menu-item-padding-block) var(--control-padding-inline);
+  margin: 0 4px;
+  padding: var(--menu-item-padding);
   line-height: 20px;
   font-weight: var(--font-weight-medium);
 }
@@ -90,7 +91,8 @@
 }
 
 .ui.dropdown .menu > .message {
-  padding: var(--menu-item-padding-block) var(--control-padding-inline);
+  margin: 0 4px;
+  padding: var(--menu-item-padding);
   font-weight: var(--font-weight-normal);
 }
 

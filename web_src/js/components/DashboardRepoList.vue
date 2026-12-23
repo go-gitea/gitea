@@ -553,13 +553,9 @@ ul li:not(:last-child) {
 }
 
 .repos-filter {
+  --control-padding-inline: 6px;
   margin-top: 0 !important;
   border-bottom-width: 0 !important;
-}
-
-.repos-filter .overflow-menu-items > .item {
-  padding-left: 6px !important;
-  padding-right: 6px !important;
 }
 
 .repo-list-link {

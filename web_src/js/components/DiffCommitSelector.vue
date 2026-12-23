@@ -320,7 +320,7 @@ function commitClickedShift(commit: Commit) {
     gap: 0.25em;
     width: auto;
     margin: 0;
-    padding: var(--menu-item-padding-block) var(--control-padding-inline);
+    padding: 7px 12px;
     border-radius: 0;
   }
 

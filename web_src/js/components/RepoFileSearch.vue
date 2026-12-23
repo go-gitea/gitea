@@ -205,7 +205,7 @@ watch([searchQuery, filteredFiles], async () => {
 
 .file-search-results .item {
   align-items: flex-start;
-  padding: var(--menu-item-padding-block) var(--control-padding-inline);
+  padding: 7px 12px;
   cursor: pointer;
   border-bottom: 1px solid var(--color-secondary);
 }

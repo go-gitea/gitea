@@ -321,12 +321,11 @@
   color: var(--color-text-light-2);
 }
 
-.ui.label.issue-state-label {
+.issue-title-meta .ui.issue-state-label {
   flex-shrink: 0;
   gap: var(--gap-block);
   min-height: var(--control-height);
   padding-inline: var(--control-padding-inline);
-  font-size: 14px;
   border-radius: var(--border-radius-medium);
 }
 

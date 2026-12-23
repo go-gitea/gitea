@@ -43,13 +43,14 @@
 
   --font-size-label: 12px; /* font size of individual labels */
 
-  /* size of buttons, inputs, dropdowns and menu items */
+  /* size of buttons, inputs and menu bars */
   --control-height: 32px;
   --control-height-small: 28px;
   --control-padding-inline: 12px;
-  --control-padding-inline-small: 8px; /* also for popup menu items, their 4px margin aligns them with the 12px of other controls */
-  --menu-item-height: 34px; /* popup menu items */
-  --menu-item-padding-block: 7px;
+  --control-padding-inline-small: 8px;
+  /* size of popup menu items, their 4px margin aligns the text with the 12px of controls */
+  --menu-item-height: 34px;
+  --menu-item-padding: 7px 8px;
 
   --gap-inline: 0.25rem; /* gap for inline texts and elements, for example: the spaces for sentence with labels, button text, etc */
   --gap-block: 0.5rem; /* gap for element blocks, for example: spaces between buttons, menu image & title, header icon & title etc */
@@ -529,7 +530,7 @@ overflow-menu .overflow-menu-popup::after {
 overflow-menu.ui.menu .overflow-menu-popup > .item.item { /* doubled class beats the host menu's item styles */
   margin: 0 4px;
   min-height: var(--menu-item-height);
-  padding-inline: var(--control-padding-inline-small);
+  padding: var(--menu-item-padding);
   border: none;
   border-radius: var(--border-radius);
   color: var(--color-text);
