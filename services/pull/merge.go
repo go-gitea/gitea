@@ -413,6 +413,15 @@ func handleCloseCrossReferences(ctx context.Context, pr *issues_model.PullReques
 		if err = ref.Issue.LoadRepo(ctx); err != nil {
 			return err
 		}
+		if ref.Issue.IsLocked { // the reference was only checked when it was written, maybe with the rights of the issue poster
+			perm, err := access_model.GetDoerRepoPermission(ctx, ref.Issue.Repo, doer)
+			if err != nil {
+				return err
+			}
+			if !perm.CanWriteIssuesOrPulls(ref.Issue.IsPull) {
+				continue
+			}
+		}
 		if ref.RefAction == references.XRefActionCloses && !ref.Issue.IsClosed {
 			if err = issue_service.CloseIssue(ctx, ref.Issue, doer, pr.MergedCommitID); err != nil {
 				// Allow ErrDependenciesLeft

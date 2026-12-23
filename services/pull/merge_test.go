@@ -119,3 +119,24 @@ func TestShouldDeleteBranchAfterMergePublicOnlyToken(t *testing.T) {
 	doer.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, "write:repository,public-only")
 	assertDelete(false)
 }
+
+func TestHandleCloseCrossReferencesLockedIssue(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	// the poster can't write to the repository of the issue and merges in an own repository
+	poster := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 12})
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
+	issue.PosterID = poster.ID
+	require.NoError(t, issues_model.UpdateIssueCols(t.Context(), issue, "poster_id"))
+
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 3})
+	require.NoError(t, pr.LoadIssue(t.Context()))
+	pr.Issue.Content = "closes user2/repo1#1"
+	require.NoError(t, pr.Issue.AddCrossReferences(t.Context(), poster, false))
+
+	for _, locked := range []bool{true, false} {
+		issue.IsLocked = locked
+		require.NoError(t, issues_model.UpdateIssueCols(t.Context(), issue, "is_locked"))
+		require.NoError(t, handleCloseCrossReferences(t.Context(), pr, poster))
+		assert.Equal(t, !locked, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID}).IsClosed)
+	}
+}
