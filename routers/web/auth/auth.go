@@ -957,7 +957,7 @@ func ActivateEmail(ctx *context.Context) {
 		} else {
 			audit.RecordAs(ctx, u, audit_model.UserEmailActivate, u, "email", email.Email, "activated", true)
 			// Allow user to validate more emails
-			user_service.ResetAuthMailCooldown(u)
+			user_service.ResetVerificationMailCooldown(u)
 		}
 	}
 

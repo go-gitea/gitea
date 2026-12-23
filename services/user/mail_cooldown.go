@@ -29,8 +29,14 @@ const (
 )
 
 // keyed by ID because users can rename themselves
-func authMailCooldownKey(u *user_model.User) string {
-	return fmt.Sprintf("auth_mail_cooldown_%d", u.ID)
+func verificationMailCooldownKey(u *user_model.User) string {
+	return fmt.Sprintf("verification_mail_cooldown_%d", u.ID)
+}
+
+// password resets need their own cooldown: anyone can request them, so a shared one could be used
+// to stop the user from verifying an email address
+func passwordResetMailCooldownKey(u *user_model.User) string {
+	return fmt.Sprintf("password_reset_mail_cooldown_%d", u.ID)
 }
 
 // the date is part of the key so that the count starts over every day (UTC)
@@ -51,7 +57,7 @@ func putVerificationMailCount(key string, count int) error {
 // AcquireVerificationMail must be called before sending a mail that verifies an email address of the user.
 // The mail may only be sent if the result is VerificationMailAllowed.
 func AcquireVerificationMail(ctx context.Context, u *user_model.User) (result VerificationMailResult, err error) {
-	key := authMailCooldownKey(u)
+	key := verificationMailCooldownKey(u)
 	err = globallock.LockAndDo(ctx, key, func(ctx context.Context) error {
 		countKey := verificationMailCountKey(u)
 		count := getVerificationMailCount(countKey)
@@ -77,7 +83,7 @@ func AcquireVerificationMail(ctx context.Context, u *user_model.User) (result Ve
 
 // ReleaseVerificationMail undoes a successful AcquireVerificationMail when no mail was sent
 func ReleaseVerificationMail(ctx context.Context, u *user_model.User) error {
-	key := authMailCooldownKey(u)
+	key := verificationMailCooldownKey(u)
 	return globallock.LockAndDo(ctx, key, func(ctx context.Context) error {
 		cache.Remove(key)
 		countKey := verificationMailCountKey(u)
@@ -85,11 +91,11 @@ func ReleaseVerificationMail(ctx context.Context, u *user_model.User) error {
 	})
 }
 
-// AcquireAuthMailCooldown must be called before sending a password reset mail to the user.
+// AcquirePasswordResetMail must be called before sending a password reset mail to the user.
 // It returns false if a mail was requested recently and no other may be sent yet.
 // Password resets have no daily limit: anyone can request them, so it could be used to lock out the user.
-func AcquireAuthMailCooldown(ctx context.Context, u *user_model.User) (acquired bool, err error) {
-	key := authMailCooldownKey(u)
+func AcquirePasswordResetMail(ctx context.Context, u *user_model.User) (acquired bool, err error) {
+	key := passwordResetMailCooldownKey(u)
 	err = globallock.LockAndDo(ctx, key, func(ctx context.Context) error {
 		if cache.GetCache().IsExist(key) {
 			return nil
@@ -103,12 +109,12 @@ func AcquireAuthMailCooldown(ctx context.Context, u *user_model.User) (acquired 
 	return acquired, err
 }
 
-// IsAuthMailCooldownActive reports whether the user has to wait before requesting another mail
-func IsAuthMailCooldownActive(u *user_model.User) bool {
-	return cache.GetCache().IsExist(authMailCooldownKey(u))
+// IsVerificationMailCooldownActive reports whether the user has to wait before requesting another verification mail
+func IsVerificationMailCooldownActive(u *user_model.User) bool {
+	return cache.GetCache().IsExist(verificationMailCooldownKey(u))
 }
 
-// ResetAuthMailCooldown allows the user to request another mail immediately
-func ResetAuthMailCooldown(u *user_model.User) {
-	cache.Remove(authMailCooldownKey(u))
+// ResetVerificationMailCooldown allows the user to request another verification mail immediately
+func ResetVerificationMailCooldown(u *user_model.User) {
+	cache.Remove(verificationMailCooldownKey(u))
 }

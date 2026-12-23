@@ -79,7 +79,18 @@ func ForgotPasswdPost(ctx *context.Context) {
 		return
 	}
 
-	if acquired, err := user_service.AcquireAuthMailCooldown(ctx, u); err != nil {
+	// the mail goes to the primary address, but the user can also be found by the noreply address or another address
+	primaryEmail, err := user_model.GetPrimaryEmailAddressOfUser(ctx, u.ID)
+	if err != nil && !errors.Is(err, util.ErrNotExist) {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if primaryEmail == nil || !primaryEmail.IsActivated {
+		renderForgotPasswordMessage(ctx, msg)
+		return
+	}
+
+	if acquired, err := user_service.AcquirePasswordResetMail(ctx, u); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	} else if !acquired {

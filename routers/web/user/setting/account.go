@@ -310,7 +310,7 @@ func renderAccount(ctx *context.Context) {
 		user_model.EmailAddress
 		CanBePrimary bool
 	}
-	pendingActivation := user.IsAuthMailCooldownActive(ctx.Doer)
+	pendingActivation := user.IsVerificationMailCooldownActive(ctx.Doer)
 	emails := make([]*UserEmail, len(emlist))
 	for i, em := range emlist {
 		var email UserEmail

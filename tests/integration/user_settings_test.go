@@ -16,6 +16,8 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
+	"gitea.dev/services/mailer"
+	sender_service "gitea.dev/services/mailer/sender"
 	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
@@ -29,6 +31,7 @@ func TestUserSettings(t *testing.T) {
 	t.Run("UpdatePassword", testUserSettingsUpdatePassword)
 	t.Run("UpdateEmail", testUserSettingsUpdateEmail)
 	t.Run("AddEmailCooldown", testUserSettingsAddEmailCooldown)
+	t.Run("PasswordResetMail", testUserPasswordResetMail)
 	t.Run("DeleteEmail", testUserSettingsDeleteEmail)
 	t.Run("Delete", testUserSettingsDelete)
 	t.Run("Pages", testUserSettingsPages)
@@ -203,8 +206,8 @@ func testUserSettingsUpdateEmail(t *testing.T) {
 func testUserSettingsAddEmailCooldown(t *testing.T) {
 	defer test.MockVariableValue(&setting.Service.RegisterEmailConfirm, true)()
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
-	user_service.ResetAuthMailCooldown(user)
-	defer user_service.ResetAuthMailCooldown(user)
+	user_service.ResetVerificationMailCooldown(user)
+	defer user_service.ResetVerificationMailCooldown(user)
 
 	session := loginUser(t, user.Name)
 	addEmail := func(email string, expectedStatus int) {
@@ -220,6 +223,39 @@ func testUserSettingsAddEmailCooldown(t *testing.T) {
 
 	addEmail("cooldown-2@example.com", http.StatusBadRequest)
 	unittest.AssertNotExistsBean(t, &user_model.EmailAddress{Email: "cooldown-2@example.com"})
+}
+
+func testUserPasswordResetMail(t *testing.T) {
+	defer test.MockVariableValue(&setting.Service.RegisterEmailConfirm, true)()
+	defer test.MockVariableValue(&setting.MailService, &setting.Mailer{FromEmail: "gitea@localhost"})()
+	var sentTo []string
+	defer test.MockVariableValue(&mailer.SendAsync, func(msgs ...*sender_service.Message) {
+		for _, msg := range msgs {
+			sentTo = append(sentTo, msg.To)
+		}
+	})()
+
+	requestReset := func(username string) {
+		t.Helper()
+		email := username + "@" + setting.Service.NoReplyAddress
+		MakeRequest(t, NewRequestWithValues(t, "POST", "/user/forgot_password", map[string]string{"email": email}), http.StatusOK)
+	}
+
+	// the primary address of user9 was never confirmed
+	requestReset("user9")
+	assert.Empty(t, sentTo)
+
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
+	user_service.ResetVerificationMailCooldown(user)
+	defer user_service.ResetVerificationMailCooldown(user)
+	session := loginUser(t, user.Name)
+
+	// a reset requested by somebody else must not stop the user from adding an address
+	requestReset(user.Name)
+	requestReset(user.Name) // still in the cooldown
+	assert.Equal(t, []string{user.EmailTo()}, sentTo)
+	session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/account/email", map[string]string{"email": "after-reset@example.com"}), http.StatusOK)
+	assert.Equal(t, []string{user.EmailTo(), "after-reset@example.com"}, sentTo)
 }
 
 func testUserSettingsDeleteEmail(t *testing.T) {
