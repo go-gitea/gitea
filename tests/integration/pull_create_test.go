@@ -25,6 +25,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	repo_module "gitea.dev/modules/repository"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	pull_service "gitea.dev/services/pull"
@@ -630,5 +631,69 @@ func TestCreatePullWhenBlocked(t *testing.T) {
 		req = NewRequest(t, "DELETE", "/api/v1/user/blocks/"+ForkOwner).
 			AddTokenAuth(token)
 		MakeRequest(t, req, http.StatusNoContent)
+	})
+}
+
+func TestPullPushWithoutPosterAccessDismissesApproval(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ownerSession, posterSession, reviewerSession := loginUser(t, "user2"), loginUser(t, "user4"), loginUser(t, "user1")
+		ownerToken := getTokenForLoggedInUser(t, ownerSession, auth_model.AccessTokenScopeWriteRepository)
+		posterToken := getTokenForLoggedInUser(t, posterSession, auth_model.AccessTokenScopeWriteRepository)
+		testRepoFork(t, posterSession, "user2", "repo1", "user4", "repo1", "")
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user4/repo1/branch_protections", &api.CreateBranchProtectionOption{
+			RuleName: "master", RequiredApprovals: 1, DismissStaleApprovals: true,
+		}).AddTokenAuth(posterToken), http.StatusCreated)
+		testEditFile(t, ownerSession, "user2", "repo1", "master", "README.md", "approved\n")
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user4/repo1/pulls", &api.CreatePullRequestOption{
+			Head: "user2:master", Base: "master", Title: "approved",
+		}).AddTokenAuth(posterToken), http.StatusCreated)
+
+		headRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		baseRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user4", Name: "repo1"})
+		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: baseRepo.ID})
+		approvedCommitID, err := git.GetFullCommitID(t.Context(), baseRepo, pr.GetGitHeadRefName())
+		require.NoError(t, err)
+		testSubmitReview(t, reviewerSession, "user4", "repo1", strconv.FormatInt(pr.Index, 10), approvedCommitID, "approve", http.StatusOK)
+
+		pushEmptyCommit := func(t *testing.T) *issues_model.Review {
+			headCommitID, err := git.GetBranchCommitID(t.Context(), headRepo, "master")
+			require.NoError(t, err)
+			commitID := createEmptyCommit(t, headRepo, headCommitID)
+			require.NoError(t, git.PushManaged(t.Context(), headRepo, headRepo, git.PushOptions{
+				FromCommit: commitID, ToRefName: git.BranchPrefix + "master", Env: repo_module.PushingEnvironment(headRepo.Owner, headRepo),
+			}))
+			pull_service.AddTestPullRequestTask(pull_service.TestPullRequestOptions{ // the push runs it in the background, don't wait for that
+				RepoID: headRepo.ID, Doer: headRepo.Owner, Branch: "master", IsSync: true, OldCommitID: headCommitID, NewCommitID: commitID,
+			})
+			syncedCommitID, err := git.GetFullCommitID(t.Context(), baseRepo, pr.GetGitHeadRefName())
+			require.NoError(t, err)
+			assert.Equal(t, commitID, syncedCommitID)
+			return unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, CommitID: approvedCommitID, Type: issues_model.ReviewTypeApprove})
+		}
+		review := pushEmptyCommit(t)
+		assert.False(t, review.Stale || review.Dismissed)
+
+		setPrivate := func(private bool) {
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1", &api.EditRepoOption{Private: &private}).AddTokenAuth(ownerToken), http.StatusOK)
+		}
+		setPrivate(true)
+		testEditFile(t, ownerSession, "user2", "repo1", "master", "README.md", "not approved\n")
+		setPrivate(false)
+		review = pushEmptyCommit(t)
+		assert.True(t, review.Stale)
+		assert.True(t, review.Dismissed)
+
+		// a new head can be merged as soon as the head ref has moved, so its reviews are handled before the queued push task
+		reviewedCommitID, err := git.GetFullCommitID(t.Context(), baseRepo, pr.GetGitHeadRefName())
+		require.NoError(t, err)
+		testSubmitReview(t, reviewerSession, "user4", "repo1", strconv.FormatInt(pr.Index, 10), reviewedCommitID, "approve", http.StatusOK)
+		require.NoError(t, git.UpdateRef(t.Context(), headRepo, git.BranchPrefix+"master", approvedCommitID))
+		pull_service.UpdatePullsRefs(t.Context(), headRepo.Owner, headRepo, "master", 0)
+		headCommitID, err := git.GetFullCommitID(t.Context(), baseRepo, pr.GetGitHeadRefName())
+		require.NoError(t, err)
+		assert.Equal(t, approvedCommitID, headCommitID)
+		review = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, CommitID: reviewedCommitID, Type: issues_model.ReviewTypeApprove})
+		assert.True(t, review.Stale)
+		assert.True(t, review.Dismissed)
 	})
 }

@@ -181,6 +181,7 @@ func TestStaleReviews(t *testing.T) {
 	require.NoError(t, db.Insert(ctx, issue))
 	pr := &issues_model.PullRequest{IssueID: issue.ID, Index: issue.Index, HeadRepoID: repo.ID, BaseRepoID: repo.ID, HeadBranch: "stale-reviews-head", BaseBranch: "stale-reviews-base"}
 	require.NoError(t, db.Insert(ctx, pr))
+	require.NoError(t, git.UpdateRef(ctx, repo, pr.GetGitHeadRefName(), oldCommitID))
 	for _, tc := range []struct {
 		head  string
 		stale bool

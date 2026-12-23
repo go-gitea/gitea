@@ -460,7 +460,7 @@ func syncReopenedPullHead(ctx context.Context, pr *issues_model.PullRequest, pus
 	if err != nil {
 		return err
 	}
-	if err := syncReopenedReviews(ctx, pusher, pr, newCommitID); err != nil {
+	if err := syncReviews(ctx, pusher, pr, newCommitID); err != nil {
 		return err
 	}
 	if oldCommitID == newCommitID {
@@ -487,9 +487,9 @@ func syncReopenedPullHead(ctx context.Context, pr *issues_model.PullRequest, pus
 	return nil
 }
 
-// syncReopenedReviews marks reviews as stale and dismisses approvals if the content changed since any of them.
+// syncReviews marks reviews as stale and dismisses approvals if the content changed since any of them.
 // It compares the reviewed commits, the head ref can already be at the new head if the pull request was closed before a push was processed.
-func syncReopenedReviews(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, headCommitID string) error {
+func syncReviews(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, headCommitID string) error {
 	reviews, err := issues_model.FindReviews(ctx, issues_model.FindReviewOptions{
 		ListOptions: db.ListOptionsAll,
 		IssueID:     pr.IssueID,
@@ -579,8 +579,8 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 			log.Trace("Updating PR[%d]: composing new test task", pr.ID)
 			pr.HeadRepo = repo // avoid loading again
 			if pr.Flow == issues_model.PullRequestFlowGithub {
-				if err := PushToBaseRepo(ctx, pr); err != nil {
-					log.Error("PushToBaseRepo: %v", err)
+				if err := syncPullHead(ctx, opts.Doer, pr); err != nil {
+					log.Error("syncPullHead: %v", err)
 					continue
 				}
 			} else {
@@ -798,6 +798,19 @@ func PushToBaseRepo(ctx context.Context, pr *issues_model.PullRequest) error {
 }
 
 // fetchHeadCommit fetches the head branch commit into the base repository without moving the PR head ref
+// syncPullHead updates the head ref in the base repo after a push. Approvals of other content are handled first:
+// once the ref has moved the new head could be merged, and earlier pushes may not have been processed.
+func syncPullHead(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) error {
+	headCommitID, err := fetchHeadCommit(ctx, pr)
+	if err != nil {
+		return err
+	}
+	if err := syncReviews(ctx, doer, pr, headCommitID); err != nil {
+		return err
+	}
+	return updateHeadRef(ctx, pr, headCommitID)
+}
+
 func fetchHeadCommit(ctx context.Context, pr *issues_model.PullRequest) (string, error) {
 	if err := pr.LoadHeadRepo(ctx); err != nil {
 		return "", err
@@ -848,8 +861,8 @@ func UpdatePullsRefs(ctx context.Context, doer *user_model.User, repo *repo_mode
 						log.Error("DisableAutoMergeIfNotWriter: %v", err)
 					}
 				}
-				if err := PushToBaseRepo(ctx, pr); err != nil {
-					log.Error("PushToBaseRepo: %v", err)
+				if err := syncPullHead(ctx, doer, pr); err != nil {
+					log.Error("syncPullHead: %v", err)
 				}
 			}
 		}
