@@ -5,12 +5,13 @@ package smtp
 
 import (
 	"crypto/tls"
-	"errors"
 	"fmt"
 	"net"
 	"net/smtp"
 	"os"
 	"strconv"
+
+	"gitea.dev/modules/util"
 )
 
 //   _________   __________________________
@@ -51,7 +52,7 @@ const (
 var Authenticators = []string{PlainAuthentication, LoginAuthentication, CRAMMD5Authentication}
 
 // ErrUnsupportedLoginType login source is unknown error
-var ErrUnsupportedLoginType = errors.New("Login source is unknown")
+var ErrUnsupportedLoginType = util.NewInvalidArgumentErrorf("Login source is unknown")
 
 // Authenticate performs an SMTP authentication.
 func Authenticate(a smtp.Auth, source *Source) error {

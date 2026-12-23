@@ -36,6 +36,9 @@
 			</div>
 		</overflow-menu>
 		<div class="right menu">
+			{{if .EnableHeatmap}}
+				<div id="heatmap-year-nav" class="flex-text-block"></div>
+			{{end}}
 			{{template "user/dashboard/context_selectors" .}}
 		</div>
 	</div>

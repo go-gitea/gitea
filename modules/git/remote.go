@@ -35,6 +35,7 @@ type ErrInvalidCloneAddr struct {
 	IsProtocolInvalid  bool
 	IsPermissionDenied bool
 	IsAuthNotSupported bool
+	Reason             error // show to site admins only, it names resolved addresses
 }
 
 // IsErrInvalidCloneAddr checks if an error is a ErrInvalidCloneAddr.
