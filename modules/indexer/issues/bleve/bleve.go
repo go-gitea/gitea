@@ -29,7 +29,7 @@ const (
 	issueIndexerAnalyzer      = "issueIndexer"
 	issuePhraseQueryAnalyzer  = "issuePhraseQuery"
 	issueIndexerDocType       = "issueIndexerDocType"
-	issueIndexerLatestVersion = 8
+	issueIndexerLatestVersion = 9
 )
 
 const unicodeNormalizeName = "unicodeNormalize"
@@ -120,7 +120,7 @@ func generateIssueIndexMapping() (mapping.IndexMapping, error) {
 }
 
 // issuePhraseQueryAnalyzerConstructor builds issueIndexerAnalyzer without the whole-word copies, which make phrase search
-// branch per word. It is registered globally rather than in the mapping, so existing indexes can use it without a rebuild.
+// branch per word. It is registered globally because it is only used for queries, never for indexing.
 func issuePhraseQueryAnalyzerConstructor(_ map[string]any, _ *registry.Cache) (analysis.Analyzer, error) {
 	return &analysis.DefaultAnalyzer{
 		Tokenizer: unicode.NewUnicodeTokenizer(),
