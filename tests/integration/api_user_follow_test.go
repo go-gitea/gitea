@@ -113,6 +113,12 @@ func TestAPIFollow(t *testing.T) {
 			}
 		}
 
+		require.NoError(t, db.Insert(t.Context(), &user_model.Follow{UserID: 4, FollowID: 31}))
+		assert.Equal(t,
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/user4/following/nonexistent-user").AddTokenAuth(token), http.StatusNotFound).Body.String(),
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/user4/following/user31").AddTokenAuth(token), http.StatusNotFound).Body.String(),
+		)
+
 		// a followed user who became hidden can still be unfollowed
 		require.NoError(t, db.Insert(t.Context(), &user_model.Follow{UserID: 2, FollowID: 31}))
 		request("GET", "user31", http.StatusNoContent)
