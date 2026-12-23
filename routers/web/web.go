@@ -161,7 +161,11 @@ func newWebAuthMiddleware() *AuthMiddleware {
 		if err != nil {
 			log.Error("Failed to verify user: %v", err)
 			if !ctx.Written() { // SSPI renders its own sign-in page
-				ctx.HTTPError(http.StatusUnauthorized, "Failed to authenticate user")
+				status := http.StatusInternalServerError
+				if auth_service.IsErrInvalidCredentials(err) {
+					status = http.StatusUnauthorized
+				}
+				ctx.HTTPError(status, "Failed to authenticate user")
 			}
 			return
 		}

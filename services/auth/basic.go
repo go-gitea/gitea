@@ -103,7 +103,7 @@ func (b *Basic) VerifyAuthToken(req *http.Request, w http.ResponseWriter, store 
 		u.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, token.ID, token.Scope)
 		return u, nil
 	} else if !errors.Is(err, util.ErrNotExist) {
-		log.Error("GetAccessTokenBySHA: %v", err)
+		return nil, err
 	}
 
 	// check task token
@@ -111,6 +111,9 @@ func (b *Basic) VerifyAuthToken(req *http.Request, w http.ResponseWriter, store 
 	if err == nil && task != nil {
 		log.Trace("Basic Authorization: Valid AccessToken for task[%d]", task.ID)
 		return user_model.NewActionsUserWithTaskID(task.ID), nil
+	}
+	if err != nil && !errors.Is(err, util.ErrNotExist) {
+		return nil, err
 	}
 	return nil, nil //nolint:nilnil // the auth method is not applicable
 }
