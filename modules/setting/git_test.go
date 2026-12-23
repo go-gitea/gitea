@@ -12,22 +12,23 @@ import (
 )
 
 func TestGitConfig(t *testing.T) {
-	oldGit := Git
-	oldGitConfig := GitConfig
-	defer func() {
-		Git = oldGit
-		GitConfig = oldGitConfig
-	}()
+	defer test.MockVariableValue(&Git)()
+	defer test.MockVariableValue(&GitConfig)()
+	defer test.MockVariableValue(&StartupProblems, nil)()
 
 	cfg, err := NewConfigProviderFromData(`
+[git]
+GC_ARGS = --aggressive --auto
 [git.config]
 a.b = 1
 `)
 	assert.NoError(t, err)
 	loadGitFrom(cfg)
+	assert.Equal(t, []string{"--aggressive"}, Git.GCArgs)
+	assert.Len(t, StartupProblems, 1)
 	assert.Equal(t, "1", GitConfig.Options["a.b"])
 	assert.Equal(t, "histogram", GitConfig.Options["diff.algorithm"])
-	assert.Equal(t, "gc", GitConfig.Options["maintenance.strategy"])
+	assert.Equal(t, "false", GitConfig.Options["maintenance.auto"])
 
 	cfg, err = NewConfigProviderFromData(`
 [git.config]
