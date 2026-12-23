@@ -54,7 +54,7 @@ func TestFeedUser(t *testing.T) {
 	assert.NotEmpty(t, rss.Channel.PubDate)
 
 	session := loginUser(t, "user2")
-	readUser := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadUser)
+	readUser := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadIssue)
 	for _, tc := range []struct {
 		link, accept, token, privateMarker string
 		visible                            bool
@@ -176,7 +176,7 @@ func TestFeedUser(t *testing.T) {
 		}
 	})
 
-	t.Run("RepoIssuesTokenScope", func(t *testing.T) {
+	t.Run("IssuesTokenScope", func(t *testing.T) {
 		writeIssue := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteIssue)
 		for index, body := range map[int]string{1: "comment on an issue", 2: "comment on a pull request"} {
 			req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/comments", index), &api.CreateIssueCommentOption{Body: body})
@@ -189,14 +189,14 @@ func TestFeedUser(t *testing.T) {
 		}{
 			{"password", userPassword, true},
 			{"all", getUserToken(t, "user2", auth_model.AccessTokenScopeAll), true},
-			{"read:issue", getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopeReadIssue), true},
-			{"write:issue", getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopeWriteIssue), true},
-			{"read:repository", getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository), false},
+			{"read:issue", getUserToken(t, "user2", auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopeReadIssue), true},
+			{"write:issue", getUserToken(t, "user2", auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopeWriteIssue), true},
+			{"read:repository", getUserToken(t, "user2", auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadRepository), false},
 		} {
-			for _, link := range []string{"/user2/repo1.rss", "/user2/repo1.atom", "/api/v1/repos/user2/repo1/activities/feeds"} {
+			for _, link := range []string{"/user2/repo1.rss", "/user2/repo1.atom", "/api/v1/repos/user2/repo1/activities/feeds", "/user2.rss", "/api/v1/users/user2/activities/feeds"} {
 				resp := MakeRequest(t, NewRequest(t, "GET", link).AddBasicAuth("user2", tc.password), http.StatusOK)
 				body := resp.Body.String()
-				assert.Contains(t, body, "comment on a pull request", "%s %s", tc.name, link)
+				assert.Equal(t, tc.visible, strings.Contains(body, "comment on a pull request"), "%s %s", tc.name, link)
 				assert.Equal(t, tc.visible, strings.Contains(body, "comment on an issue"), "%s %s", tc.name, link)
 				if strings.HasPrefix(link, "/api/") {
 					assert.Equal(t, strconv.Itoa(len(DecodeJSON(t, resp, []*api.Activity{}))), resp.Header().Get("X-Total-Count"), tc.name)

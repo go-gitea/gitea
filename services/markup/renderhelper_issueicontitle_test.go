@@ -46,6 +46,8 @@ func TestRenderHelperIssueIconTitle(t *testing.T) {
 			tokenCtx.Doer.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, scope)
 			_, err = renderRepoIssueIconTitle(tokenCtx, markup.RenderIssueIconTitleOptions{LinkHref: "/link", IssueIndex: issueA.Index})
 			assert.Equal(t, scope == auth.AccessTokenScopeReadRepository, errors.Is(err, util.ErrPermissionDenied), "%s: %v", scope, err)
+			_, err = renderRepoIssueIconTitle(tokenCtx, markup.RenderIssueIconTitleOptions{LinkHref: "/link", IssueIndex: issueB.Index})
+			assert.NotErrorIs(t, err, util.ErrPermissionDenied)
 		}
 
 		for _, issueIndex := range []int64{issueA.Index, issueB.Index} {

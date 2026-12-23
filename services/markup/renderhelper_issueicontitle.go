@@ -54,7 +54,7 @@ func renderRepoIssueIconTitle(ctx context.Context, opts markup.RenderIssueIconTi
 	if !permission.CanReadIssuesOrPulls(issue.IsPull) {
 		return "", util.ErrPermissionDenied
 	}
-	if scope, ok := user_model.GetDoerTokenScope(webCtx.Doer); ok { // the page itself only needs the repository scope
+	if scope, ok := user_model.GetDoerTokenScope(webCtx.Doer); ok && !issue.IsPull { // the page itself only needs the repository scope, like pull requests
 		if allowed, err := scope.HasScope(auth.AccessTokenScopeReadIssue); err != nil {
 			return "", err
 		} else if !allowed {
