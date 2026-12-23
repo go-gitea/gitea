@@ -101,16 +101,20 @@ func searchResultIDs(result *internal.SearchResult) []int64 {
 	return ids
 }
 
-func TestPhraseQueryAnalyzer(t *testing.T) {
+func TestIssueAnalyzers(t *testing.T) {
 	indexMapping, err := generateIssueIndexMapping()
 	require.NoError(t, err)
-	input := []byte("a saved entry's SomeThing abc1234 cafe\u0301")
-	phrase := indexMapping.AnalyzerNamed(issuePhraseQueryAnalyzer).Analyze(input)
-	full := indexMapping.AnalyzerNamed(issueIndexerAnalyzer).Analyze(input)
-	assert.Equal(t, full[:len(phrase)], phrase) // the same tokens, without the whole-word copies appended to them
-	positions := map[int]bool{}
-	for _, token := range phrase {
-		assert.False(t, positions[token.Position], "two terms at position %d", token.Position)
-		positions[token.Position] = true
+	termsByPosition := func(analyzer string) map[int][]string {
+		terms := map[int][]string{}
+		for _, token := range indexMapping.AnalyzerNamed(analyzer).Analyze([]byte("a saved SomeThing abc1234 cafe\u0301")) {
+			terms[token.Position] = append(terms[token.Position], string(token.Term))
+		}
+		return terms
 	}
+	assert.Equal(t, map[int][]string{
+		1: {"a"}, 2: {"saved"}, 3: {"some", "something"}, 4: {"thing"}, 5: {"abc", "abc1234"}, 6: {"1234"}, 7: {"caf\u00e9"},
+	}, termsByPosition(issueIndexerAnalyzer))
+	assert.Equal(t, map[int][]string{
+		1: {"a"}, 2: {"saved"}, 3: {"some"}, 4: {"thing"}, 5: {"abc"}, 6: {"1234"}, 7: {"caf\u00e9"},
+	}, termsByPosition(issuePhraseQueryAnalyzer))
 }
