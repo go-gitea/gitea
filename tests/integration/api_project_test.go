@@ -110,12 +110,15 @@ func TestAPIProjects(t *testing.T) {
 			assert.Equal(t, strconv.Itoa(count), resp.Header().Get("X-Total-Count"), user)
 		}
 
-		// the milestone page asks for the posters of issues, that must not list them for users who can only read pull requests
-		session := loginUser(t, "user4")
-		issuePosters := session.MakeRequest(t, NewRequest(t, "GET", "/org3/repo3/issues/posters?q=user"), http.StatusOK).Body.String()
-		pullPosters := session.MakeRequest(t, NewRequest(t, "GET", "/org3/repo3/pulls/posters?q=user"), http.StatusOK).Body.String()
-		assert.Equal(t, pullPosters, issuePosters)
-		assert.NotContains(t, issuePosters, "user1")
+		milestone := &issues_model.Milestone{RepoID: 3, Name: "milestone"}
+		require.NoError(t, db.Insert(t.Context(), milestone))
+		for user, prefix := range map[string]string{"user2": "/org3/repo3/issues", "user4": "/org3/repo3/pulls"} {
+			session := loginUser(t, user)
+			page := session.MakeRequest(t, NewRequestf(t, "GET", "/org3/repo3/milestone/%d", milestone.ID), http.StatusOK).Body.String()
+			assert.Contains(t, page, prefix+"/posters", user)
+			session.MakeRequest(t, NewRequest(t, "GET", prefix+"/posters"), http.StatusOK)
+		}
+		loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", "/org3/repo3/issues/posters"), http.StatusNotFound)
 	})
 }
 

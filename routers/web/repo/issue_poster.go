@@ -9,15 +9,17 @@ import (
 	"strings"
 
 	repo_model "gitea.dev/models/repo"
-	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	shared_user "gitea.dev/routers/web/shared/user"
 	"gitea.dev/services/context"
 )
 
 func IssuePullPosters(ctx *context.Context) {
-	// the milestone page always asks for issue posters, also for users who can only read pull requests
-	isPullList := ctx.PathParam("type") == "pulls" || !ctx.Repo.Permission.CanRead(unit.TypeIssues)
+	isPullList := ctx.PathParam("type") == "pulls"
+	if !ctx.Repo.Permission.CanReadIssuesOrPulls(isPullList) {
+		ctx.NotFound()
+		return
+	}
 	issuePosters(ctx, isPullList)
 }
 
