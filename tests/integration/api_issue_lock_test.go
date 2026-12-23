@@ -17,6 +17,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -138,6 +139,20 @@ func TestAPILockIssue(t *testing.T) {
 		stopwatch(t, "cancel", http.StatusOK)
 		issuesUnit.IssuesConfig().EnableTimetracker = true
 		require.NoError(t, repo_model.UpdateRepoUnitConfig(t.Context(), issuesUnit))
+	})
+
+	t.Run("PullPosterCannotSetAllowEdits", func(t *testing.T) {
+		pull := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 8}) // user12/repo10#1 from user13/repo11
+		pull.PosterID = 13
+		require.NoError(t, issues_model.UpdateIssueCols(t.Context(), pull, "poster_id"))
+		posterSession := loginUser(t, "user13")
+		for _, locked := range []bool{true, false} {
+			pull.IsLocked = locked
+			require.NoError(t, issues_model.UpdateIssueCols(t.Context(), pull, "is_locked"))
+			req := NewRequestWithValues(t, "POST", "/user12/repo10/pulls/1/set_allow_maintainer_edit", map[string]string{"allow_maintainer_edit": "true"})
+			posterSession.MakeRequest(t, req, util.Iif(locked, http.StatusForbidden, http.StatusOK))
+			assert.Equal(t, !locked, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{IssueID: pull.ID}).AllowMaintainerEdit)
+		}
 	})
 
 	t.Run("DoerOnOrganizationRepo", func(t *testing.T) {
