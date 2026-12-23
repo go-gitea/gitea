@@ -6,6 +6,7 @@ package user
 import (
 	"testing"
 
+	activities_model "gitea.dev/models/activities"
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
@@ -169,18 +170,34 @@ func TestUpdateUserVisibility(t *testing.T) {
 	}))
 }
 
-func TestUpdateUserVisibilityDaemonExport(t *testing.T) {
+func TestUpdateUserVisibilityUpdatesRepos(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 
-	for _, ownerID := range []int64{2, 3} { // a user and an organization
-		owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: ownerID})
-		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: ownerID}, "is_private=false")
+	watcher := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	fork := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	for _, tc := range []struct{ ownerID, repoID int64 }{{12, 10}, {3, 32}} { // a user and an organization
+		owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: tc.ownerID})
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: tc.repoID, OwnerID: tc.ownerID}, "is_private=false")
+		fork.ForkID = repo.ID
+		require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), fork, "fork_id"))
 		require.NoError(t, repo_service.CheckDaemonExportOK(t.Context(), repo)) // the fixture repositories have no export file
-		for _, visibility := range []structs.VisibleType{structs.VisibleTypePrivate, structs.VisibleTypePublic, structs.VisibleTypeLimited} {
+		action := &activities_model.Action{UserID: owner.ID, ActUserID: owner.ID, RepoID: repo.ID, OpType: activities_model.ActionCreateRepo}
+		require.NoError(t, db.Insert(t.Context(), action))
+		for _, r := range []*repo_model.Repository{repo, fork} {
+			require.NoError(t, repo_model.WatchRepoAuto(t.Context(), watcher, r, true))
+			require.NoError(t, repo_model.StarRepo(t.Context(), watcher, r, true))
+		}
+		for _, visibility := range []structs.VisibleType{structs.VisibleTypeLimited, structs.VisibleTypePrivate, structs.VisibleTypePublic} {
 			require.NoError(t, UpdateUser(t.Context(), owner, &UpdateOptions{Visibility: optional.Some(visibility)}))
 			exported, err := git.IsRepoFileExist(t.Context(), repo, "git-daemon-export-ok")
 			require.NoError(t, err)
-			assert.Equal(t, visibility.IsPublic(), exported, "owner %d, visibility %s", ownerID, visibility)
+			assert.Equal(t, visibility.IsPublic(), exported, "owner %d, visibility %s", owner.ID, visibility)
+			cleared := owner.IsOrganization() && visibility != structs.VisibleTypeLimited
+			assert.Equal(t, !cleared, repo_model.IsStaring(t.Context(), watcher.ID, repo.ID))
+			assert.Equal(t, !cleared, unittest.GetCount(t, &repo_model.Watch{UserID: watcher.ID, RepoID: repo.ID}) == 1)
+			assert.Equal(t, cleared, unittest.AssertExistsAndLoadBean(t, &activities_model.Action{ID: action.ID}).IsPrivate)
+			assert.True(t, repo_model.IsStaring(t.Context(), watcher.ID, fork.ID))
+			unittest.AssertExistsAndLoadBean(t, &repo_model.Watch{UserID: watcher.ID, RepoID: fork.ID})
 		}
 	}
 }

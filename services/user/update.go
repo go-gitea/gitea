@@ -7,9 +7,11 @@ import (
 	"context"
 	"fmt"
 
+	activities_model "gitea.dev/models/activities"
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	password_module "gitea.dev/modules/auth/password"
@@ -201,9 +203,15 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		cols = append(cols, "last_login_unix")
 	}
 
-	if err := db.WithTx(ctx, func(ctx context.Context) error {
+	var repos repo_model.RepositoryList
+	if err := db.WithTx(ctx, func(ctx context.Context) (err error) {
 		if err := user_model.UpdateUserCols(ctx, u, cols...); err != nil {
 			return err
+		}
+		if u.Visibility != oldVisibility {
+			if repos, err = updateReposForOwnerVisibility(ctx, u); err != nil {
+				return err
+			}
 		}
 		if u.IsActive == oldIsActive {
 			return nil
@@ -217,17 +225,11 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		return err
 	}
 
-	if u.Visibility != oldVisibility { // git daemon and the issue indexer store whether a repository is public
-		repos, _, err := repo_model.GetUserRepositories(ctx, repo_model.SearchRepoOptions{OwnerID: u.ID, Private: true, ListOptions: db.ListOptionsAll})
-		if err != nil {
-			return err
+	for _, repo := range repos { // git daemon and the issue indexer store whether a repository is public
+		if err := repo_service.CheckDaemonExportOK(ctx, repo); err != nil {
+			log.Error("CheckDaemonExportOK[%s]: %v", repo.FullName(), err)
 		}
-		for _, repo := range repos {
-			if err := repo_service.CheckDaemonExportOK(ctx, repo); err != nil {
-				log.Error("CheckDaemonExportOK[%s]: %v", repo.FullName(), err)
-			}
-			issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
-		}
+		issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
 	}
 
 	if u.IsActive != oldIsActive {
@@ -240,7 +242,8 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		audit.Record(ctx, audit_model.UserRestricted, u, "restricted", u.IsRestricted)
 	}
 	if u.Visibility != oldVisibility {
-		audit.Record(ctx, audit_model.UserVisibility, u, "old_visibility", oldVisibility.String(), "new_visibility", u.Visibility.String())
+		action := util.Iif(u.IsOrganization(), audit_model.OrganizationVisibility, audit_model.UserVisibility)
+		audit.Record(ctx, action, u, "old_visibility", oldVisibility.String(), "new_visibility", u.Visibility.String())
 	}
 	if u.Type != oldType {
 		audit.Record(ctx, audit_model.UserType, u, "user_type", u.Type.DisplayName())
@@ -250,6 +253,33 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 	}
 
 	return nil
+}
+
+// updateReposForOwnerVisibility returns the repositories of the owner. Their forks depend on the visibility of their own owners.
+func updateReposForOwnerVisibility(ctx context.Context, owner *user_model.User) (repo_model.RepositoryList, error) {
+	repos, _, err := repo_model.GetUserRepositories(ctx, repo_model.SearchRepoOptions{OwnerID: owner.ID, Private: true, ListOptions: db.ListOptionsAll})
+	if err != nil {
+		return nil, err
+	}
+	for _, repo := range repos {
+		repo.Owner = owner
+		if err := access_model.RecalculateAccesses(ctx, repo); err != nil {
+			return nil, fmt.Errorf("RecalculateAccesses: %w", err)
+		}
+		if !owner.IsOrganization() || owner.Visibility != structs.VisibleTypePrivate {
+			continue // the stars and watches would be lost for good
+		}
+		if _, err := db.GetEngine(ctx).Where("repo_id = ?", repo.ID).Cols("is_private").Update(&activities_model.Action{IsPrivate: true}); err != nil {
+			return nil, err
+		}
+		if err := repo_model.ClearRepoStars(ctx, repo.ID); err != nil {
+			return nil, err
+		}
+		if err := repo_model.ClearRepoWatches(ctx, repo.ID); err != nil {
+			return nil, err
+		}
+	}
+	return repos, nil
 }
 
 type UpdateAuthOptions struct {
