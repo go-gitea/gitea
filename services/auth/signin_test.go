@@ -45,3 +45,9 @@ func TestUserSignIn_BotCannotSignIn(t *testing.T) {
 	_, _, err := UserSignIn(t.Context(), "test-bot", "")
 	assert.ErrorAs(t, err, &user_model.ErrUserNotExist{})
 }
+
+func TestSkipTwoFactorForPasswordSignIn(t *testing.T) {
+	assert.True(t, SkipTwoFactorForPasswordSignIn(&auth_model.Source{Type: auth_model.LDAP, TwoFactorPolicy: "skip"}))
+	assert.False(t, SkipTwoFactorForPasswordSignIn(&auth_model.Source{Type: auth_model.LDAP}))
+	assert.False(t, SkipTwoFactorForPasswordSignIn(&auth_model.Source{Type: auth_model.OAuth2, TwoFactorPolicy: "skip"}))
+}

@@ -1383,7 +1383,6 @@
   "repo.settings.event_pull_request_comment": "Commento su questa richiesta di pull",
   "repo.settings.event_pull_request_comment_desc": "Commento della Pull request creato, modificato o cancellato.",
   "repo.settings.event_pull_request_review": "Pull Request Revisionata",
-  "repo.settings.event_pull_request_review_desc": "Pull request approvata, respinta o recensione commento.",
   "repo.settings.event_pull_request_sync": "Richiesta Pull Sincronizzata",
   "repo.settings.event_pull_request_sync_desc": "Pull request sincronizzata.",
   "repo.settings.event_package": "Pacchetto",

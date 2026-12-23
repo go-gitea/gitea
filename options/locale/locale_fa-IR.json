@@ -1322,7 +1322,6 @@
   "repo.settings.event_pull_request_comment": "توضیح درخواست pull",
   "repo.settings.event_pull_request_comment_desc": "توضیح درخواست pull ساخته شده، ویرایش شده، یا حذف شده.",
   "repo.settings.event_pull_request_review": "درخواست pull بازنگری شده",
-  "repo.settings.event_pull_request_review_desc": "درخواست pull تایید شده، رد شده، یا توضیح بازنگری شده.",
   "repo.settings.event_pull_request_sync": "درخواست pull همگام شده",
   "repo.settings.event_pull_request_sync_desc": "درخواست کشش همگام شده است.",
   "repo.settings.branch_filter": "صافی شاخه",

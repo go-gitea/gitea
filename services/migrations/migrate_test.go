@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"testing"
 
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	base "gitea.dev/modules/migration"
@@ -47,12 +48,16 @@ func TestIsAuthenticationError(t *testing.T) {
 }
 
 func TestMigrateWhiteBlocklist(t *testing.T) {
-	defer test.MockVariableValue(&setting.Migrations.AllowedHostList, "")()
-	defer test.MockVariableValue(&setting.Migrations.BlockedHostList, "8.8.4.4, 8.8.8.8:22")()
+	defer test.MockVariableValue(&setting.Egress)()
+	setting.Egress.Migrations.Deny = []policy.Rule{
+		mustEgressRule(policy.RuleSpec{CIDRs: []string{"8.8.4.4/32"}}),
+		mustEgressRule(policy.RuleSpec{CIDRs: []string{"8.8.8.8/32"}, Ports: []string{"22"}}),
+	}
+	setting.Egress.Migrations.DenyKey = "egress.scopes.migrations.deny"
 	assert.NoError(t, IsMigrateURLAllowed("https://8.8.8.8/go-gitea/gitea.git"))
 	var addrErr *git.ErrInvalidCloneAddr
 	assert.ErrorAs(t, IsMigrateURLAllowed("https://8.8.4.4/go-gitea/gitea.git"), &addrErr)
-	assert.ErrorContains(t, addrErr.Reason, "migrations.BLOCKED_HOST_LIST")
+	assert.ErrorContains(t, addrErr.Reason, "egress.scopes.migrations.deny")
 	assert.Error(t, IsMigrateURLAllowed("git@8.8.8.8:go-gitea/gitea.git"))
 	assert.NoError(t, IsMigrateURLAllowed("ssh://git@8.8.8.8:2222/go-gitea/gitea.git"))
 	assert.Error(t, IsMigrateURLAllowed("https://[64:ff9b::a9fe:a9fe]/go-gitea/gitea.git"))

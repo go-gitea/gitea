@@ -276,7 +276,7 @@ func getReleasePayloadInfo(p *api.ReleasePayload, linkFormatter linkFormatter, w
 
 func getWikiPayloadInfo(p *api.WikiPayload, linkFormatter linkFormatter, withSender bool) (string, int, string) {
 	repoLink := linkFormatter(p.Repository.HTMLURL, p.Repository.FullName)
-	pageLink := linkFormatter(p.Repository.HTMLURL+"/wiki/"+url.PathEscape(p.Page), p.Page)
+	pageLink := linkFormatter(p.Repository.HTMLURL+"/wiki/"+p.Page, p.Page)
 
 	var text string
 	color := greenColor

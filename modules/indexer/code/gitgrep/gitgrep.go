@@ -89,7 +89,7 @@ func PerformSearch(ctx context.Context, gitRepo *git.Repository, opts *SearchOpt
 		return nil, 0, false, nil
 	}
 	slices.Sort(pathMatches)
-	batch, err := git.NewBatch(searchCtx, gitRepo)
+	batch, err := git.NewBatch(searchCtx, gitRepo, nil)
 	if err != nil {
 		return nil, 0, false, err
 	}
