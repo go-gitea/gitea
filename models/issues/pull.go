@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -17,8 +18,10 @@ import (
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
@@ -26,7 +29,19 @@ import (
 	"xorm.io/builder"
 )
 
-var ErrMustCollaborator = util.NewPermissionDeniedErrorf("user must be a collaborator")
+var Errors = sync.OnceValue(func() (ret struct {
+	MustRepoUnitReader       error
+	MustMemberOrCollaborator error
+	MustRepoUnitWriter       error
+	MustHeadRepoCodeWriter   error
+},
+) {
+	ret.MustRepoUnitReader = util.NewPermissionDeniedErrorf("user must have read access")
+	ret.MustMemberOrCollaborator = util.NewPermissionDeniedErrorf("user must be a member or collaborator")
+	ret.MustRepoUnitWriter = util.NewPermissionDeniedErrorf("user must have write access")
+	ret.MustHeadRepoCodeWriter = util.NewPermissionDeniedErrorf("user must have write access to the head repository's code")
+	return ret
+})
 
 const reviewedBy = "Reviewed-by: "
 
@@ -102,6 +117,7 @@ const (
 	PullRequestStatusError
 	PullRequestStatusEmpty
 	PullRequestStatusAncestor
+	PullRequestStatusUnrelated
 )
 
 // PullRequestFlow the flow of pull request
@@ -148,7 +164,8 @@ type PullRequest struct {
 	Merger         *user_model.User   `xorm:"-"`
 	MergedUnix     timeutil.TimeStamp `xorm:"updated INDEX"`
 
-	isHeadRepoLoaded bool `xorm:"-"`
+	isHeadRepoLoaded bool                  `xorm:"-"`
+	isInMergeQueue   optional.Option[bool] `xorm:"-"`
 
 	Flow PullRequestFlow `xorm:"NOT NULL DEFAULT 0"`
 }
@@ -281,8 +298,9 @@ func (pr *PullRequest) LoadRequestedReviewersTeams(ctx context.Context) error {
 		return err
 	}
 
+	pr.RequestedReviewersTeams = nil
 	for _, review := range reviews {
-		if review.ReviewerTeamID != 0 {
+		if review.ReviewerTeam != nil { // nil if the team has been deleted
 			pr.RequestedReviewersTeams = append(pr.RequestedReviewersTeams, review.ReviewerTeam)
 		}
 	}
@@ -442,12 +460,16 @@ func (pr *PullRequest) IsChecking() bool {
 
 // IsStatusMergeable returns true if this pull request is mergeable to its base
 func (pr *PullRequest) IsStatusMergeable() bool {
-	return pr.Status == PullRequestStatusMergeable
+	return pr.Status == PullRequestStatusMergeable || pr.Status == PullRequestStatusEmpty
 }
 
 // IsEmpty returns true if this pull request is empty.
 func (pr *PullRequest) IsEmpty() bool {
 	return pr.Status == PullRequestStatusEmpty
+}
+
+func (pr *PullRequest) IsUnrelated() bool {
+	return pr.Status == PullRequestStatusUnrelated
 }
 
 // IsAncestor returns true if the Head Commit of this PR is an ancestor of the Base Commit
@@ -655,6 +677,18 @@ func (pr *PullRequest) IsWorkInProgress(ctx context.Context) bool {
 	return HasWorkInProgressPrefix(pr.Issue.Title)
 }
 
+func (pr *PullRequest) InMergeQueue(ctx context.Context) bool {
+	if !pr.isInMergeQueue.Has() {
+		queued, err := pull_model.GetQueuedPullIDs(ctx, []int64{pr.ID})
+		if err != nil {
+			log.Error("GetQueuedPullIDs: %v", err)
+			return false
+		}
+		pr.isInMergeQueue = optional.Some(queued.Contains(pr.ID))
+	}
+	return pr.isInMergeQueue.Value()
+}
+
 // HasWorkInProgressPrefix determines if the given PR title has a Work In Progress prefix
 func HasWorkInProgressPrefix(title string) bool {
 	_, ok := CutWorkInProgressPrefix(title)
@@ -753,7 +787,7 @@ func (pr *PullRequest) Mergeable(ctx context.Context) bool {
 	// - Received a error while being conflict checked.
 	// - Is a work-in-progress pull request.
 	return pr.Status != PullRequestStatusChecking && pr.Status != PullRequestStatusConflict &&
-		pr.Status != PullRequestStatusError && !pr.IsWorkInProgress(ctx)
+		pr.Status != PullRequestStatusError && pr.Status != PullRequestStatusUnrelated && !pr.IsWorkInProgress(ctx)
 }
 
 // HasEnoughApprovals returns true if pr has enough granted approvals.
@@ -764,7 +798,7 @@ func HasEnoughApprovals(ctx context.Context, protectBranch *git_model.ProtectedB
 	return GetGrantedApprovalsCount(ctx, protectBranch, pr) >= protectBranch.RequiredApprovals
 }
 
-// GetGrantedApprovalsCount returns the number of granted approvals for pr. A granted approval must be authored by a user in an approval whitelist.
+// GetGrantedApprovalsCount returns the number of granted approvals for pr.
 func GetGrantedApprovalsCount(ctx context.Context, protectBranch *git_model.ProtectedBranch, pr *PullRequest) int64 {
 	sess := db.GetEngine(ctx).Where("issue_id = ?", pr.IssueID).
 		And("type = ?", ReviewTypeApprove).
@@ -773,13 +807,41 @@ func GetGrantedApprovalsCount(ctx context.Context, protectBranch *git_model.Prot
 	if protectBranch.IgnoreStaleApprovals {
 		sess = sess.And("stale = ?", false)
 	}
-	approvals, err := sess.Count(new(Review))
+	var approvals []struct {
+		ReviewerID       int64
+		OriginalAuthorID int64
+	}
+	if err := sess.Table("review").Cols("reviewer_id", "original_author_id").Find(&approvals); err != nil {
+		log.Error("GetGrantedApprovalsCount: %v", err)
+		return 0
+	}
+
+	reviewerIDs := make(container.Set[int64], len(approvals))
+	for _, approval := range approvals {
+		if approval.OriginalAuthorID == 0 {
+			reviewerIDs.Add(approval.ReviewerID)
+		}
+	}
+	reviewers, err := user_model.GetUsersMapByIDs(ctx, reviewerIDs.Values())
 	if err != nil {
 		log.Error("GetGrantedApprovalsCount: %v", err)
 		return 0
 	}
 
-	return approvals
+	var count int64
+	for _, approval := range approvals {
+		official := approval.OriginalAuthorID != 0
+		if reviewer := reviewers[approval.ReviewerID]; !official && reviewer != nil {
+			if official, err = git_model.IsUserOfficialReviewer(ctx, protectBranch, reviewer); err != nil {
+				log.Error("GetGrantedApprovalsCount: %v", err)
+				return 0
+			}
+		}
+		if official {
+			count++
+		}
+	}
+	return count
 }
 
 // MergeBlockedByRejectedReview returns true if merge is blocked by rejected reviews
@@ -820,7 +882,7 @@ func MergeBlockedByOfficialReviewRequests(ctx context.Context, protectBranch *gi
 
 // MergeBlockedByOutdatedBranch returns true if merge is blocked by an outdated head branch
 func MergeBlockedByOutdatedBranch(protectBranch *git_model.ProtectedBranch, pr *PullRequest) bool {
-	return protectBranch.BlockOnOutdatedBranch && pr.CommitsBehind > 0
+	return protectBranch.BlockOnOutdatedBranch && !protectBranch.RequireMergeQueue && pr.CommitsBehind > 0 // the queue tests against the latest base
 }
 
 // InsertPullRequests inserted pull requests

@@ -19,11 +19,19 @@ const (
 	// PullPrefix is the base directory of the pull information of git.
 	PullPrefix = "refs/pull/"
 	pullSuffix = "/head"
+
+	hiddenRefPrefix = "refs/gitea"
 )
 
 // IsValidRefPattern ensures that the provided string could be a valid reference
 func IsValidRefPattern(name string) bool {
 	return !globalVars().refNamePatternInvalid.MatchString(name)
+}
+
+// IsValidRevision accepts ref names and object IDs with optional ancestry suffixes.
+func IsValidRevision(rev string) bool {
+	refName, refSuffix := ParseRefSuffix(rev)
+	return !strings.HasPrefix(refName, "-") && IsValidRefPattern(refName) && strings.TrimLeft(refSuffix, "^~0123456789") == ""
 }
 
 func SanitizeRefPattern(name string) string {
@@ -82,6 +90,21 @@ func RefNameFromCommit(shortName string) RefName {
 
 func RefNameFromPullIndex(prIndex int64) RefName {
 	return RefName(PullPrefix + strconv.FormatInt(prIndex, 10) + pullSuffix)
+}
+
+// MergeRefNameFromPullIndex is the test merge of an open pull request
+func MergeRefNameFromPullIndex(prIndex int64) RefName {
+	return RefName(PullPrefix + strconv.FormatInt(prIndex, 10) + "/merge")
+}
+
+// MergedRefNameFromPullIndex keeps the merged commit after the base branch is deleted or rewritten
+func MergedRefNameFromPullIndex(prIndex int64) RefName {
+	return RefName(hiddenRefPrefix + "/pull/" + strconv.FormatInt(prIndex, 10) + "/merged")
+}
+
+// RunRefNameFromRunID keeps a run's test merge after refs/pull/<index>/merge moved on
+func RunRefNameFromRunID(runID int64) RefName {
+	return RefName(hiddenRefPrefix + "/run/" + strconv.FormatInt(runID, 10))
 }
 
 func (ref RefName) String() string {
@@ -243,9 +266,9 @@ func ParseRefSuffix(ref string) (refName, refSuffix string) {
 }
 
 func UpdateRef(ctx context.Context, repo RepositoryFacade, refName, newCommitID string) error {
-	return gitcmd.NewCommand("update-ref").AddDynamicArguments(refName, newCommitID).WithRepo(repo).Run(ctx)
+	return gitcmd.NewCommand("update-ref").AddDynamicArguments(refName, newCommitID).WithRepo(repo).RunWithStderr(ctx)
 }
 
 func RemoveRef(ctx context.Context, repo RepositoryFacade, refName string) error {
-	return gitcmd.NewCommand("update-ref", "--no-deref", "-d").AddDynamicArguments(refName).WithRepo(repo).Run(ctx)
+	return gitcmd.NewCommand("update-ref", "--no-deref", "-d").AddDynamicArguments(refName).WithRepo(repo).RunWithStderr(ctx)
 }

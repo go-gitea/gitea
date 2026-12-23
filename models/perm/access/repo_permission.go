@@ -35,7 +35,8 @@ type Permission struct {
 	everyoneAccessMode  map[unit.Type]perm_model.AccessMode // the unit's minimal access mode for every signed-in user
 	anonymousAccessMode map[unit.Type]perm_model.AccessMode // the unit's minimal access mode for anonymous (non-signed-in) user
 
-	orgRepoTeams []*organization.Team
+	isCollaborator bool
+	orgRepoTeams   []*organization.Team
 }
 
 // IsOwner returns true if current user is the owner of repository.
@@ -46,6 +47,10 @@ func (p *Permission) IsOwner() bool {
 // IsAdmin returns true if current user has admin or higher access of repository.
 func (p *Permission) IsAdmin() bool {
 	return p.AccessMode >= perm_model.AccessModeAdmin
+}
+
+func (p *Permission) IsMemberOrCollaborator() bool {
+	return p.IsAdmin() || p.isCollaborator || len(p.orgRepoTeams) > 0
 }
 
 // HasAnyUnitAccess returns true if the user might have at least one access mode to any unit of this repository.
@@ -163,6 +168,12 @@ func (p *Permission) CanWriteIssuesOrPulls(isPull bool) bool {
 	return p.CanWrite(unit.TypeIssues)
 }
 
+// CanActAsAuthorOf returns true if the doer is the author and may use the author's rights on an issue, a pull request or its content.
+// System users are shared, every Actions job is the same user, so their ID proves no authorship and they need write access.
+func (p *Permission) CanActAsAuthorOf(doer *user_model.User, authorID int64, isPull bool) bool {
+	return doer.ID == authorID && (doer.ID > 0 || p.CanWriteIssuesOrPulls(isPull))
+}
+
 func (p *Permission) ReadableUnitTypes() []unit.Type {
 	types := make([]unit.Type, 0, len(p.units))
 	for _, u := range p.units {
@@ -271,6 +282,9 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 	if actionsUser.ID != user_model.ActionsUserID {
 		return perm, errors.New("api GetActionsUserRepoPermission can only be called by the actions user")
 	}
+	if repo.OwnerID <= 0 {
+		return perm, nil // a repository owned by a system user would be open to every job
+	}
 	task, err := actions_model.GetTaskByID(ctx, taskID)
 	if err != nil {
 		return perm, err
@@ -329,6 +343,9 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 		// Public repo allows read access, increase permissions to at least read
 		// Otherwise you cannot access your own repository if your permissions are set to none but the repository is public
 		for _, u := range repo.Units {
+			if task.RepoID != repo.ID && (u.Type == unit.TypeIssues || u.Type == unit.TypePullRequests) {
+				continue // jobs could post as the shared Actions user in other repos
+			}
 			if botPerm.CanRead(u.Type) {
 				maxPerm.unitsMode[u.Type] = max(maxPerm.unitsMode[u.Type], perm_model.AccessModeRead)
 			}
@@ -432,9 +449,8 @@ func GetIndividualUserRepoPermission(ctx context.Context, repo *repo_model.Repos
 		return perm, nil
 	}
 
-	var isCollaborator bool
 	if user != nil {
-		isCollaborator, err = repo_model.IsCollaborator(ctx, repo.ID, user.ID)
+		perm.isCollaborator, err = repo_model.IsCollaborator(ctx, repo.ID, user.ID)
 		if err != nil {
 			return perm, err
 		}
@@ -447,7 +463,7 @@ func GetIndividualUserRepoPermission(ctx context.Context, repo *repo_model.Repos
 	// Prevent strangers from checking out public repo of private organization/users
 	// Allow user if they are a collaborator of a repo within a private user or a private organization but not a member of the organization itself
 	// TODO: rename it to "IsOwnerVisibleToDoer"
-	if !organization.HasOrgOrUserVisible(ctx, repo.Owner, user) && !isCollaborator {
+	if !organization.HasOrgOrUserVisible(ctx, repo.Owner, user) && !perm.isCollaborator {
 		perm.AccessMode = perm_model.AccessModeNone
 		return perm, nil
 	}
@@ -490,18 +506,21 @@ func GetIndividualUserRepoPermission(ctx context.Context, repo *repo_model.Repos
 	perm.unitsMode = make(map[unit.Type]perm_model.AccessMode)
 
 	// Collaborators on organization
-	if isCollaborator {
+	if perm.isCollaborator {
 		for _, u := range repo.Units {
 			perm.unitsMode[u.Type] = perm.AccessMode
 		}
 	}
 
-	// if user in an owner team
+	// Apply repository-level access from teams.
 	for _, team := range perm.orgRepoTeams {
 		if team.IsOwnerTeam() || team.AccessMode == perm_model.AccessModeOwner {
 			perm.AccessMode = perm_model.AccessModeOwner
 			perm.unitsMode = nil
 			return perm, nil
+		}
+		if team.AccessMode == perm_model.AccessModeAdmin {
+			perm.AccessMode = max(perm.AccessMode, perm_model.AccessModeAdmin)
 		}
 	}
 

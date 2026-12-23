@@ -65,7 +65,7 @@ func MailPreviewRender(ctx *context.Context) {
 func MailPreviewEmbed(ctx *context.Context) {
 	content, err := mailer.LoadMailIcon(ctx.PathParam("*"))
 	if err != nil {
-		ctx.NotFound(err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Resp.Header().Set("Content-Type", "image/png")
@@ -80,7 +80,6 @@ func prepareMailPreviewRender(ctx *context.Context, tmplName string) {
 		}
 	}
 	tmplSubject := mailer.LoadedTemplates().SubjectTemplates.Lookup(tmplName)
-	// FIXME: MAIL-TEMPLATE-SUBJECT: only "issue" related messages support using subject from templates
 	if tmplSubject != nil {
 		var buf strings.Builder
 		err := tmplSubject.Execute(&buf, nil)

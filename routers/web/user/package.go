@@ -5,7 +5,6 @@ package user
 
 import (
 	gocontext "context"
-	"errors"
 	"net/http"
 	"net/url"
 	"time"
@@ -49,7 +48,7 @@ const (
 // ListPackages displays a list of all packages of the context user
 func ListPackages(ctx *context.Context) {
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	page := max(ctx.FormInt("page"), 1)
@@ -67,13 +66,13 @@ func ListPackages(ctx *context.Context) {
 		IsInternal: optional.Some(false),
 	})
 	if err != nil {
-		ctx.ServerError("SearchLatestVersions", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	pds, err := packages_model.GetPackageDescriptors(ctx, pvs)
 	if err != nil {
-		ctx.ServerError("GetPackageDescriptors", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -88,7 +87,7 @@ func ListPackages(ctx *context.Context) {
 
 		permission, err := access_model.GetDoerRepoPermission(ctx, pd.Repository, ctx.Doer)
 		if err != nil {
-			ctx.ServerError("GetDoerRepoPermission", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		repositoryAccessMap[pd.Repository.ID] = permission.HasAnyUnitAccess()
@@ -96,7 +95,7 @@ func ListPackages(ctx *context.Context) {
 
 	hasPackages, err := packages_model.HasOwnerPackages(ctx, ctx.ContextUser.ID)
 	if err != nil {
-		ctx.ServerError("HasOwnerPackages", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -111,7 +110,7 @@ func ListPackages(ctx *context.Context) {
 	ctx.Data["RepositoryAccessMap"] = repositoryAccessMap
 
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -138,11 +137,7 @@ func ListPackages(ctx *context.Context) {
 func RedirectToLastVersion(ctx *context.Context) {
 	p, err := packages_model.GetPackageByName(ctx, ctx.Package.Owner.ID, packages_model.Type(ctx.PathParam("type")), ctx.PathParam("name"))
 	if err != nil {
-		if err == packages_model.ErrPackageNotExist {
-			ctx.NotFound(err)
-		} else {
-			ctx.ServerError("GetPackageByName", err)
-		}
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -151,17 +146,17 @@ func RedirectToLastVersion(ctx *context.Context) {
 		IsInternal: optional.Some(false),
 	})
 	if err != nil {
-		ctx.ServerError("GetPackageByName", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if len(pvs) == 0 {
-		ctx.NotFound(err)
+		ctx.NotFound()
 		return
 	}
 
 	pd, err := packages_model.GetPackageDescriptor(ctx, pvs[0])
 	if err != nil {
-		ctx.ServerError("GetPackageDescriptor", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Redirect(pd.VersionWebLink())
@@ -169,12 +164,16 @@ func RedirectToLastVersion(ctx *context.Context) {
 
 func viewPackageContainerImage(ctx gocontext.Context, pd *packages_model.PackageDescriptor, digest string) (*container_module.Metadata, error) {
 	manifestBlob, err := container_model.GetContainerBlob(ctx, &container_model.BlobSearchOptions{
-		OwnerID: pd.Owner.ID,
-		Image:   pd.Package.LowerName,
-		Digest:  digest,
+		OwnerID:    pd.Owner.ID,
+		Image:      pd.Package.LowerName,
+		Digest:     digest,
+		IsManifest: true,
 	})
 	if err != nil {
 		return nil, err
+	}
+	if !container_module.IsMediaTypeImageManifest(manifestBlob.Properties.GetByName(container_module.PropertyMediaType)) {
+		return nil, container_model.ErrContainerBlobNotExist
 	}
 	manifestReader, err := packages_service.OpenBlobStream(manifestBlob.Blob)
 	if err != nil {
@@ -188,7 +187,7 @@ func viewPackageContainerImage(ctx gocontext.Context, pd *packages_model.Package
 // ViewPackageVersion displays a single package version
 func ViewPackageVersion(ctx *context.Context) {
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -198,16 +197,17 @@ func ViewPackageVersion(ctx *context.Context) {
 	ctx.Data["IsPackagesPage"] = true
 	ctx.Data["PackageDescriptor"] = pd
 
-	registryHostURL, err := url.Parse(httplib.GuessCurrentHostURL(ctx))
+	registryHostURL, err := url.Parse(httplib.GuessCurrentAppURL(ctx))
 	if err != nil {
-		registryHostURL, _ = url.Parse(setting.AppURL)
+		setting.PanicInDevOrTesting("Failed to parse guessed app URL: %v", err)
+		registryHostURL = &url.URL{Host: "invalid-registry-host"}
 	}
 	ctx.Data["PackageRegistryHost"] = registryHostURL.Host
 
 	if submodule := ctx.PathParam("submodule"); submodule != "" {
 		metadata, ok := pd.Metadata.(*tfmod.Metadata) // the route is shared by all package types
 		if !ok || metadata.Submodules[submodule] == nil {
-			ctx.NotFound(nil)
+			ctx.NotFound()
 			return
 		}
 		ctx.Data["PackageSubmodule"] = submodule
@@ -274,11 +274,8 @@ func ViewPackageVersion(ctx *context.Context) {
 		imageMetadata := pd.Metadata
 		if versionSub != "" {
 			imageMetadata, err = viewPackageContainerImage(ctx, pd, versionSub)
-			if errors.Is(err, util.ErrNotExist) {
-				ctx.NotFound(nil)
-				return
-			} else if err != nil {
-				ctx.ServerError("viewPackageContainerImage", err)
+			if err != nil {
+				ctx.ServerErrorAuto(err)
 				return
 			}
 		}
@@ -300,7 +297,7 @@ func ViewPackageVersion(ctx *context.Context) {
 		})
 	}
 	if err != nil {
-		ctx.ServerError("", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["LatestVersions"] = pvs
@@ -308,7 +305,7 @@ func ViewPackageVersion(ctx *context.Context) {
 	pkgSpec := packages_service.GetSpecManager().Get(pd.Package.Type)
 	viewData, err := pkgSpec.GetViewPackageVersionData(ctx, pd)
 	if err != nil {
-		ctx.ServerError("GetViewPackageVersionData", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -320,7 +317,7 @@ func ViewPackageVersion(ctx *context.Context) {
 	if pd.Repository != nil {
 		permission, err := access_model.GetDoerRepoPermission(ctx, pd.Repository, ctx.Doer)
 		if err != nil {
-			ctx.ServerError("GetDoerRepoPermission", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		hasRepositoryAccess = permission.HasAnyUnitAccess()
@@ -332,17 +329,13 @@ func ViewPackageVersion(ctx *context.Context) {
 // ListPackageVersions lists all versions of a package
 func ListPackageVersions(ctx *context.Context) {
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	p, err := packages_model.GetPackageByName(ctx, ctx.Package.Owner.ID, packages_model.Type(ctx.PathParam("type")), ctx.PathParam("name"))
 	if err != nil {
-		if err == packages_model.ErrPackageNotExist {
-			ctx.NotFound(err)
-		} else {
-			ctx.ServerError("GetPackageByName", err)
-		}
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -382,7 +375,7 @@ func ListPackageVersions(ctx *context.Context) {
 			Sort:      sort,
 		})
 		if err != nil {
-			ctx.ServerError("SearchImageTags", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	default:
@@ -397,14 +390,14 @@ func ListPackageVersions(ctx *context.Context) {
 			Sort:       sort,
 		})
 		if err != nil {
-			ctx.ServerError("SearchVersions", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	}
 
 	ctx.Data["PackageDescriptors"], err = packages_model.GetPackageDescriptors(ctx, pvs)
 	if err != nil {
-		ctx.ServerError("GetPackageDescriptors", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -421,7 +414,7 @@ func PackageSettings(ctx *context.Context) {
 	pd := ctx.Package.Descriptor
 
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {
-		ctx.ServerError("RenderUserOrgHeader", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -433,10 +426,17 @@ func PackageSettings(ctx *context.Context) {
 	if pd.Package.RepoID > 0 {
 		repo, err := repo_model.GetRepositoryByID(ctx, pd.Package.RepoID)
 		if err != nil {
-			ctx.ServerError("GetRepositoryByID", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
-		ctx.Data["LinkedRepoName"] = repo.Name
+		permission, err := access_model.GetDoerRepoPermission(ctx, repo, ctx.Doer)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		if permission.HasAnyUnitAccessOrPublicAccess() {
+			ctx.Data["LinkedRepoName"] = repo.Name
+		}
 	}
 
 	ctx.HTML(http.StatusOK, tplPackagesSettings)
@@ -451,39 +451,36 @@ func PackageSettingsPost(ctx *context.Context) {
 	case "delete":
 		packageSettingsPostActionDelete(ctx)
 	default:
-		ctx.NotFound(nil)
+		ctx.NotFound()
 	}
 }
 
 func packageSettingsPostActionLink(ctx *context.Context, form *forms.PackageSettingForm) {
 	pd := ctx.Package.Descriptor
-	if form.RepoName == "" { // remove the link
-		if err := packages_model.SetRepositoryLink(ctx, pd.Package.ID, 0); err != nil {
-			ctx.JSONError(ctx.Tr("packages.settings.unlink.error"))
+	var repo *repo_model.Repository
+	if form.RepoName != "" {
+		var err error
+		repo, err = repo_model.GetRepositoryByName(ctx, pd.Owner.ID, form.RepoName)
+		if err != nil {
+			if repo_model.IsErrRepoNotExist(err) {
+				ctx.JSONError(ctx.Tr("packages.settings.link.repo_not_found", form.RepoName))
+			} else {
+				ctx.ServerErrorAuto(err)
+			}
 			return
 		}
+	}
 
+	if err := packages_service.UpdateRepositoryLink(ctx, pd.Package, repo, ctx.Doer); err != nil {
+		ctx.JSONErrorAuto(err)
+		return
+	}
+
+	if repo == nil {
 		ctx.Flash.Success(ctx.Tr("packages.settings.unlink.success"))
-		ctx.JSONRedirect("")
-		return
+	} else {
+		ctx.Flash.Success(ctx.Tr("packages.settings.link.success"))
 	}
-
-	repo, err := repo_model.GetRepositoryByName(ctx, pd.Owner.ID, form.RepoName)
-	if err != nil {
-		if repo_model.IsErrRepoNotExist(err) {
-			ctx.JSONError(ctx.Tr("packages.settings.link.repo_not_found", form.RepoName))
-		} else {
-			ctx.ServerError("GetRepositoryByOwnerAndName", err)
-		}
-		return
-	}
-
-	if err := packages_model.SetRepositoryLink(ctx, pd.Package.ID, repo.ID); err != nil {
-		ctx.JSONError(ctx.Tr("packages.settings.link.error"))
-		return
-	}
-
-	ctx.Flash.Success(ctx.Tr("packages.settings.link.success"))
 	ctx.JSONRedirect("")
 }
 
@@ -496,12 +493,7 @@ func packageSettingsPostActionDelete(ctx *context.Context) {
 		return
 	}
 	if err := packages_service.RemovePackage(ctx, ctx.Doer, pd.Package); err != nil {
-		errTr := util.ErrorAsTranslatable(err)
-		if errTr == nil {
-			ctx.ServerError("RemovePackage", err)
-			return
-		}
-		ctx.Flash.Error(errTr.Translate(ctx.Locale))
+		ctx.FlashErrorAuto(err)
 		ctx.Redirect(pd.PackageSettingsLink())
 		return
 	}
@@ -514,20 +506,16 @@ func packageSettingsPostActionDelete(ctx *context.Context) {
 func PackageVersionDelete(ctx *context.Context) {
 	pd := ctx.Package.Descriptor
 	if pd.Version == nil {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
 
 	if err := packages_service.RemovePackageVersion(ctx, ctx.Doer, pd.Version); err != nil {
-		errTr := util.ErrorAsTranslatable(err)
-		if errTr == nil {
-			ctx.ServerError("RemovePackageVersion", err)
-			return
-		}
-		ctx.Flash.Error(errTr.Translate(ctx.Locale))
-	} else {
-		ctx.Flash.Success(ctx.Tr("packages.settings.delete.version.success"))
+		ctx.FlashErrorAuto(err)
+		ctx.Redirect(pd.VersionWebLink())
+		return
 	}
+	ctx.Flash.Success(ctx.Tr("packages.settings.delete.version.success"))
 
 	// redirect to the package if there are still versions available
 	redirectURL := ctx.Package.Owner.HomeLink() + "/-/packages"
@@ -541,17 +529,13 @@ func PackageVersionDelete(ctx *context.Context) {
 func DownloadPackageFile(ctx *context.Context) {
 	pf, err := packages_model.GetFileForVersionByID(ctx, ctx.Package.Descriptor.Version.ID, ctx.PathParamInt64("fileid"))
 	if err != nil {
-		if errors.Is(err, packages_model.ErrPackageFileNotExist) {
-			ctx.NotFound(err)
-		} else {
-			ctx.ServerError("GetFileForVersionByID", err)
-		}
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	s, u, _, err := packages_service.OpenFileForDownload(ctx, pf, ctx.Req.Method)
 	if err != nil {
-		ctx.ServerError("OpenFileForDownload", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -566,13 +550,13 @@ func DownloadPackageFile(ctx *context.Context) {
 func ActionPackageTerraformLock(ctx *context.Context) {
 	pd := ctx.Package.Descriptor
 	if pd.Package.Type != packages_model.TypeTerraformState {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
 
 	existingLock, err := terraform_module.GetLock(ctx, pd.Package.ID)
 	if err != nil {
-		ctx.ServerError("GetLock", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	if existingLock.IsLocked() {
@@ -590,7 +574,7 @@ func ActionPackageTerraformLock(ctx *context.Context) {
 	}
 
 	if err := terraform_module.SetLock(ctx, pd.Package.ID, lockInfo); err != nil {
-		ctx.ServerError("SetLock", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -602,12 +586,12 @@ func ActionPackageTerraformLock(ctx *context.Context) {
 func ActionPackageTerraformUnlock(ctx *context.Context) {
 	pd := ctx.Package.Descriptor
 	if pd.Package.Type != packages_model.TypeTerraformState {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
 
 	if err := terraform_module.RemoveLock(ctx, pd.Package.ID); err != nil {
-		ctx.ServerError("RemoveLock", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 

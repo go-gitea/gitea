@@ -239,7 +239,7 @@ function commitClickedShift(commit: Commit) {
     >
       <svg-icon name="octicon-git-commit"/>
     </button>
-    <!-- this dropdown is not managed by Fomantic UI, so it needs some classes like "transition" explicitly -->
+    <!-- this dropdown is not managed by "modules/dropdown.ts", so it needs some classes like "transition" explicitly -->
     <div class="left menu transition" ref="elMenu" :id="uniqueIdMenu" :class="{visible: menuVisible}" v-show="menuVisible" v-cloak :aria-expanded="menuVisible ? 'true': 'false'">
       <div class="loading-indicator is-loading" v-if="isLoading"/>
       <div v-if="!isLoading" class="item" :id="uniqueIdShowAll" ref="elShowAllChanges" role="menuitem" @keydown.enter="showAllChanges()" @click="showAllChanges()">

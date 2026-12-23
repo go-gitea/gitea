@@ -13,7 +13,10 @@ import (
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
@@ -21,6 +24,7 @@ import (
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"xorm.io/builder"
 )
 
@@ -245,6 +249,64 @@ func TestIssueQueries(t *testing.T) {
 		assert.NoError(t, err)
 		assert.EqualValues(t, 22, count)
 	})
+
+	t.Run("ReadableUnitRepoCond", func(t *testing.T) {
+		readableIssueIDs := func(doerID int64, repoOpts repo_model.SearchRepoOptions) []int64 {
+			doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: doerID})
+			ids, _, err := issues_model.IssueIDs(t.Context(), &issues_model.IssuesOptions{RepoCond: issues_model.ReadableUnitRepoCond(doer, repoOpts)})
+			assert.NoError(t, err)
+			return ids
+		}
+		const publicRepoIssue, privateRepoIssue, unitDisabledRepoIssue int64 = 1, 6, 20
+		const siteAdmin, teamMember, outsider = 1, 4, 5
+		orgOpts := repo_model.SearchRepoOptions{OwnerID: 3, Private: true, Collaborate: optional.Some(false), UnitType: unit.TypeIssues}
+		assert.Contains(t, readableIssueIDs(siteAdmin, orgOpts), privateRepoIssue)
+		assert.Contains(t, readableIssueIDs(teamMember, orgOpts), privateRepoIssue)
+		assert.NotContains(t, readableIssueIDs(outsider, orgOpts), privateRepoIssue)
+
+		userOpts := func(doerID int64) repo_model.SearchRepoOptions { // a user's own dashboard adds all public repositories
+			return repo_model.SearchRepoOptions{OwnerID: doerID, Private: true, AllPublic: true, UnitType: unit.TypeIssues}
+		}
+		assert.Contains(t, readableIssueIDs(teamMember, userOpts(teamMember)), privateRepoIssue)
+		assert.Contains(t, readableIssueIDs(outsider, userOpts(outsider)), publicRepoIssue)
+		assert.NotContains(t, readableIssueIDs(outsider, userOpts(outsider)), unitDisabledRepoIssue)
+	})
+}
+
+func TestReadableRepoCond(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+
+	// issue 1 is in public user2/repo1, issue 4 in private user2/repo2, issue 6 and pull request 12 in private org3/repo3
+	readable := func(doerID int64) []int64 {
+		doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: doerID})
+		opts := &issues_model.IssuesOptions{IssueIDs: []int64{1, 4, 6, 12}, RepoCond: issues_model.ReadableRepoCond(doer)}
+		issues, err := issues_model.Issues(ctx, opts)
+		require.NoError(t, err)
+		count, err := issues_model.CountIssues(ctx, opts)
+		require.NoError(t, err)
+		assert.Len(t, issues, int(count))
+		issueIDs := make([]int64, len(issues))
+		for i, issue := range issues {
+			issueIDs[i] = issue.ID
+		}
+		return issueIDs
+	}
+
+	assert.ElementsMatch(t, []int64{1, 4, 6, 12}, readable(1)) // site admin
+	assert.ElementsMatch(t, []int64{1}, readable(5))           // no access to the private repositories
+
+	assert.ElementsMatch(t, []int64{1, 6, 12}, readable(4)) // member of org3's team1, which has write access to repo3
+	_, err := db.GetEngine(ctx).ID(2).Cols("authorize").Update(&organization.Team{})
+	require.NoError(t, err)
+	_, err = db.DeleteByBean(ctx, &organization.TeamUnit{TeamID: 2, Type: unit.TypeIssues})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []int64{1, 12}, readable(4)) // team1 no longer grants the issues unit
+
+	require.NoError(t, repo_model.UpdateRepoUnitPublicAccess(ctx, &repo_model.RepoUnit{RepoID: 2, Type: unit.TypeIssues, EveryoneAccessMode: perm.AccessModeRead}))
+	assert.ElementsMatch(t, []int64{1, 4}, readable(5)) // every signed-in user may read the issues of repo2
+	defer test.MockVariableValue(&setting.Repository.ForcePrivate, true)()
+	assert.ElementsMatch(t, []int64{1}, readable(5))
 }
 
 func TestIssue_ClearLabels(t *testing.T) {

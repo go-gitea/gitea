@@ -29,7 +29,7 @@ func TestAPITwoFactor(t *testing.T) {
 		MakeRequest(t, req, http.StatusOK)
 
 		// user1 has no webauthn enrolled, he can request git protocol with basic auth
-		req = NewRequest(t, "GET", "/user2/repo1/info/refs")
+		req = NewRequest(t, "GET", "/user2/repo1/info/refs?service=git-upload-pack")
 		req.SetBasicAuth(user1.Name, "password")
 		MakeRequest(t, req, http.StatusOK)
 
@@ -59,7 +59,7 @@ func TestAPITwoFactor(t *testing.T) {
 		assert.Equal(t, "basic authorization is not allowed while WebAuthn enrolled", userParsed.Message)
 
 		// user32 has webauthn enrolled, he can't request git protocol with basic auth
-		req = NewRequest(t, "GET", "/user2/repo1/info/refs")
+		req = NewRequest(t, "GET", "/user2/repo1/info/refs?service=git-upload-pack")
 		req.SetBasicAuth(user32.Name, "notpassword")
 		MakeRequest(t, req, http.StatusUnauthorized)
 

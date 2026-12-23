@@ -71,9 +71,9 @@ func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit
 		if len(startCommit) != 0 {
 			cmd.AddArguments("diff").
 				AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold).
-				AddDynamicArguments(startCommit, endCommit).AddDashesAndList(files...)
+				AddDynamicArguments(startCommit, endCommit).AddDashesAndLiteralPaths(files...)
 		} else if commit.ParentCount() == 0 {
-			cmd.AddArguments("show").AddDynamicArguments(endCommit).AddDashesAndList(files...)
+			cmd.AddArguments("show").AddDynamicArguments(endCommit).AddDashesAndLiteralPaths(files...)
 		} else {
 			c, err := commit.Parent(ctx, repo, 0)
 			if err != nil {
@@ -81,21 +81,21 @@ func getRepoRawDiffForFileCmd(ctx context.Context, repo *Repository, startCommit
 			}
 			cmd.AddArguments("diff").
 				AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold).
-				AddDynamicArguments(c.ID.String(), endCommit).AddDashesAndList(files...)
+				AddDynamicArguments(c.ID.String(), endCommit).AddDashesAndLiteralPaths(files...)
 		}
 	case RawDiffPatch:
 		if len(startCommit) != 0 {
 			query := fmt.Sprintf("%s...%s", endCommit, startCommit)
-			cmd.AddArguments("format-patch", "--no-signature", "--stdout", "--root").AddDynamicArguments(query).AddDashesAndList(files...)
+			cmd.AddArguments("format-patch", "--no-signature", "--stdout", "--root").AddDynamicArguments(query).AddDashesAndLiteralPaths(files...)
 		} else if commit.ParentCount() == 0 {
-			cmd.AddArguments("format-patch", "--no-signature", "--stdout", "--root").AddDynamicArguments(endCommit).AddDashesAndList(files...)
+			cmd.AddArguments("format-patch", "--no-signature", "--stdout", "--root").AddDynamicArguments(endCommit).AddDashesAndLiteralPaths(files...)
 		} else {
 			c, err := commit.Parent(ctx, repo, 0)
 			if err != nil {
 				return nil, err
 			}
 			query := fmt.Sprintf("%s...%s", endCommit, c.ID.String())
-			cmd.AddArguments("format-patch", "--no-signature", "--stdout").AddDynamicArguments(query).AddDashesAndList(files...)
+			cmd.AddArguments("format-patch", "--no-signature", "--stdout").AddDynamicArguments(query).AddDashesAndLiteralPaths(files...)
 		}
 	default:
 		return nil, util.NewInvalidArgumentErrorf("invalid diff type: %s", diffType)
@@ -293,42 +293,24 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 
 // GetAffectedFiles returns the affected files between two commits
 func GetAffectedFiles(ctx context.Context, repo *Repository, branchName, oldCommitID, newCommitID string, env []string) ([]string, error) {
-	if oldCommitID == emptySha1ObjectID.String() || oldCommitID == emptySha256ObjectID.String() {
-		startCommitID, err := repo.GetCommitBranchStart(ctx, env, branchName, newCommitID)
+	// env contains GIT_QUARANTINE_PATH/GIT_OBJECT_DIRECTORY/GIT_ALTERNATE_OBJECT_DIRECTORIES from git push pre-receive hook
+	if IsEmptyObjectID(oldCommitID) {
+		startCommitID, err := getCommitBranchStart(ctx, repo, branchName, newCommitID, env)
 		if err != nil {
 			return nil, err
 		}
 		if startCommitID == "" {
-			return nil, fmt.Errorf("cannot find the start commit of %s", newCommitID)
+			// the new branch shares no history with other branches, so all its files are new
+			newObjectID, err := NewIDFromString(newCommitID)
+			if err != nil {
+				setting.PanicInDevOrTesting("invalid commit id %q for repo %q: %v", newCommitID, repo.LogString(), err)
+				return nil, err
+			}
+			startCommitID = newObjectID.Type().EmptyTree().String()
 		}
 		oldCommitID = startCommitID
 	}
-
-	affectedFiles := make([]string, 0, 32)
-
-	// Run `git diff --name-only` to get the names of the changed files
-	cmd := gitcmd.NewCommand("diff", "--name-only").AddDynamicArguments(oldCommitID, newCommitID)
-	stdoutReader, stdoutReaderClose := cmd.MakeStdoutPipe()
-	defer stdoutReaderClose()
-	err := cmd.WithEnv(env).WithRepo(repo).
-		WithPipelineFunc(func(ctx gitcmd.Context) error {
-			// Now scan the output from the command
-			scanner := bufio.NewScanner(stdoutReader)
-			for scanner.Scan() {
-				path := strings.TrimSpace(scanner.Text())
-				if len(path) == 0 {
-					continue
-				}
-				affectedFiles = append(affectedFiles, path)
-			}
-			return scanner.Err()
-		}).
-		Run(ctx)
-	if err != nil {
-		log.Error("Unable to get affected files for commits from %s to %s in %s: %v", oldCommitID, newCommitID, repo.LogString(), err)
-	}
-
-	return affectedFiles, err
+	return getFilesChangedBetweenWithEnv(ctx, repo, oldCommitID, newCommitID, env)
 }
 
 // GetReverseRawDiff dumps the reverse diff results of repository in given commit ID to io.Writer.

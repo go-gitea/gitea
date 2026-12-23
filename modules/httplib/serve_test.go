@@ -4,13 +4,14 @@
 package httplib
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gitea.dev/modules/typesniffer"
 
@@ -19,43 +20,56 @@ import (
 )
 
 func TestServeUserContent(t *testing.T) {
-	data := "0123456789abcdef"
+	data := "0123" + strings.Repeat("x", mimeDetectionBufferLen) + "end"
+	size := strconv.Itoa(len(data))
+	lastModified := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	for _, source := range []string{"reader", "file"} {
 		t.Run(source, func(t *testing.T) {
 			var tmpFile string
 			if source == "file" {
 				tmpFile = t.TempDir() + "/test"
 				assert.NoError(t, os.WriteFile(tmpFile, []byte(data), 0o644))
+				assert.NoError(t, os.Chtimes(tmpFile, lastModified, lastModified))
 			}
 			for _, tc := range []struct {
-				rangeStr           string
+				rangeHeader        string
+				ifRange            string
 				expectedStatusCode int
 				expectedContent    string
 			}{
-				{"", http.StatusOK, data},
-				{"0-", http.StatusPartialContent, data},
-				{"0-15", http.StatusPartialContent, data},
-				{"1-", http.StatusPartialContent, data[1:]},
-				{"1-3", http.StatusPartialContent, data[1 : 3+1]},
-				{"16-", http.StatusRequestedRangeNotSatisfiable, ""},
-				{"1-99999", http.StatusPartialContent, data[1:]},
+				{"", "", http.StatusOK, data},
+				{"Bytes=0-", "", http.StatusPartialContent, data},
+				{"bytes=0-15", "", http.StatusPartialContent, data[:16]},
+				{"bytes=1-", "", http.StatusPartialContent, data[1:]},
+				{"bytes=1-3", "", http.StatusPartialContent, "123"},
+				{"bytes=" + size + "-", "", http.StatusRequestedRangeNotSatisfiable, ""},
+				{"bytes=1-99999", "", http.StatusPartialContent, data[1:]},
+				{"bytes=3-1", "", http.StatusOK, data},
+				{"bytes=0-1,3-4", "", http.StatusOK, data},
+				{"bytes=-99999", "", http.StatusPartialContent, data},
+				{"bytes=-0", "", http.StatusRequestedRangeNotSatisfiable, ""},
+				{"bytes=-3", `"blob-1"`, http.StatusPartialContent, "end"},
+				{"bytes=-3", `"blob-0"`, http.StatusOK, data},
+				{"bytes=-3", `W/"blob-1"`, http.StatusOK, data},
+				{"bytes=1-3", lastModified.Format(http.TimeFormat), http.StatusPartialContent, "123"},
+				{"bytes=1-3", lastModified.Add(-time.Hour).Format(http.TimeFormat), http.StatusOK, data},
 			} {
-				t.Run("_range_"+tc.rangeStr, func(t *testing.T) {
-					r := &http.Request{Header: http.Header{}, Form: url.Values{}}
-					if tc.rangeStr != "" {
-						r.Header.Set("Range", "bytes="+tc.rangeStr)
-					}
+				t.Run(tc.rangeHeader+"_if_"+tc.ifRange, func(t *testing.T) {
+					r := &http.Request{Method: http.MethodGet, Header: http.Header{"Range": {tc.rangeHeader}, "If-Range": {tc.ifRange}}}
 					w := httptest.NewRecorder()
+					w.Header().Set("ETag", `"blob-1"`)
 					if source == "file" {
 						seekReader, err := os.OpenFile(tmpFile, os.O_RDONLY, 0o644)
 						require.NoError(t, err)
 						defer seekReader.Close()
 						ServeUserContentByFile(r, w, seekReader, ServeHeaderOptions{})
 					} else {
-						ServeUserContentByReader(r, w, int64(len(data)), strings.NewReader(data), ServeHeaderOptions{})
+						ServeUserContentByReader(r, w, int64(len(data)), bytes.NewBufferString(data), ServeHeaderOptions{LastModified: lastModified})
 					}
 					assert.Equal(t, tc.expectedStatusCode, w.Code)
-					if tc.expectedStatusCode == http.StatusPartialContent || tc.expectedStatusCode == http.StatusOK {
+					if tc.expectedStatusCode == http.StatusRequestedRangeNotSatisfiable {
+						assert.Equal(t, "bytes */"+size, w.Header().Get("Content-Range"))
+					} else {
 						assert.Equal(t, strconv.Itoa(len(tc.expectedContent)), w.Header().Get("Content-Length"))
 						assert.Equal(t, tc.expectedContent, w.Body.String())
 					}
@@ -63,6 +77,15 @@ func TestServeUserContent(t *testing.T) {
 			}
 		})
 	}
+	t.Run("head", func(t *testing.T) {
+		r := &http.Request{Method: http.MethodHead, Header: http.Header{"Range": {"bytes=1-3"}}}
+		w := httptest.NewRecorder()
+		ServeUserContentByReader(r, w, int64(len(data)), bytes.NewBufferString(data), ServeHeaderOptions{})
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, size, w.Header().Get("Content-Length"))
+		assert.Equal(t, "bytes", w.Header().Get("Accept-Ranges"))
+		assert.Empty(t, w.Body.String())
+	})
 }
 
 func TestServeSetHeaderContentRelated(t *testing.T) {
