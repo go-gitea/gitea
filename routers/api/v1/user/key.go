@@ -239,7 +239,6 @@ func CreatePublicKey(ctx *context.APIContext) {
 	// swagger:operation POST /user/keys user userCurrentPostKey
 	// ---
 	// summary: Create a public key
-	// description: A key added with a token is limited to the scopes of that token.
 	// consumes:
 	// - application/json
 	// produces:
