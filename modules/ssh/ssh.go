@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	asymkey_model "gitea.dev/models/asymkey"
 	"gitea.dev/modules/generate"
@@ -292,10 +294,16 @@ func Listen(host string, port int, ciphers, keyExchanges, macs []string) {
 		log.Fatal("No usable SSH host key, tried: %v", hostKeyFiles)
 	}
 
+	hostCertSigners, err := loadHostCertificates(setting.SSH.ServerHostCertificates, hostSigners)
+	if err != nil {
+		log.Fatal("Failed to load SSH host certificates: %v", err)
+	}
+
 	srv := &sshServer{
-		addr:        net.JoinHostPort(host, strconv.Itoa(port)),
-		hostSigners: hostSigners,
-		config:      gossh.Config{Ciphers: ciphers, KeyExchanges: keyExchanges, MACs: macs},
+		addr:            net.JoinHostPort(host, strconv.Itoa(port)),
+		hostSigners:     hostSigners,
+		hostCertSigners: hostCertSigners,
+		config:          gossh.Config{Ciphers: ciphers, KeyExchanges: keyExchanges, MACs: macs},
 	}
 
 	go func() {
@@ -303,6 +311,52 @@ func Listen(host string, port int, ciphers, keyExchanges, macs []string) {
 		defer finished()
 		listen(srv)
 	}()
+}
+
+// loadHostCertificates fails on an unusable certificate, so that clients don't silently get only the raw host keys.
+// Like sshd it doesn't check the validity period, that is up to the client.
+func loadHostCertificates(certFiles []string, hostSigners []gossh.Signer) (certSigners []gossh.Signer, _ error) {
+	offeredSigners := make(map[string]gossh.Signer)
+	for _, signer := range hostSigners {
+		offeredSigners[signer.PublicKey().Type()] = signer // the last one wins, see newServerConfig
+	}
+	for _, certFile := range certFiles {
+		data, err := os.ReadFile(certFile)
+		if err != nil {
+			return nil, err
+		}
+		publicKey, _, _, _, err := gossh.ParseAuthorizedKey(data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", certFile, err)
+		}
+		cert, ok := publicKey.(*gossh.Certificate)
+		if !ok || cert.CertType != gossh.HostCert {
+			return nil, fmt.Errorf("%s is not a host certificate", certFile)
+		}
+		// the parser doesn't verify the CA signature, and clients refuse certificates without principals
+		var principal string
+		if len(cert.ValidPrincipals) > 0 {
+			principal = cert.ValidPrincipals[0]
+		}
+		checker := gossh.CertChecker{Clock: func() time.Time { return time.Unix(int64(cert.ValidAfter), 0) }}
+		if err := checker.CheckCert(principal, cert); err != nil {
+			return nil, fmt.Errorf("%s: %w", certFile, err)
+		}
+		signer, ok := offeredSigners[cert.Key.Type()]
+		if !ok || !bytes.Equal(signer.PublicKey().Marshal(), cert.Key.Marshal()) {
+			return nil, fmt.Errorf("%s must belong to the last %s key in SSH_SERVER_HOST_KEYS, only that one is offered", certFile, cert.Key.Type())
+		}
+		if slices.ContainsFunc(certSigners, func(signer gossh.Signer) bool { return signer.PublicKey().Type() == cert.Type() }) {
+			return nil, fmt.Errorf("%s can't be offered, there is already another %s", certFile, cert.Type())
+		}
+		certSigner, err := gossh.NewCertSigner(cert, signer)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", certFile, err)
+		}
+		log.Info("Adding SSH host certificate: %s", certFile)
+		certSigners = append(certSigners, certSigner)
+	}
+	return certSigners, nil
 }
 
 // GenKeyPair make a pair of public and private keys for SSH access.

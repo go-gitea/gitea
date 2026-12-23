@@ -23,9 +23,10 @@ import (
 // sshServer rejects everything but the "session" channel and its "exec" and "shell" requests,
 // because pty, subsystems and forwarding are of no use to a git client.
 type sshServer struct {
-	addr        string
-	hostSigners []gossh.Signer
-	config      gossh.Config
+	addr            string
+	hostSigners     []gossh.Signer
+	hostCertSigners []gossh.Signer
+	config          gossh.Config
 }
 
 type sshSession struct {
@@ -42,7 +43,7 @@ func (srv *sshServer) newServerConfig(ctx context.Context) *gossh.ServerConfig {
 			return publicKeyHandler(ctx, conn, key)
 		},
 	}
-	for _, signer := range srv.hostSigners {
+	for _, signer := range slices.Concat(srv.hostSigners, srv.hostCertSigners) {
 		config.AddHostKey(signer) // keeps only the newest key per algorithm
 	}
 	return config
@@ -154,8 +155,13 @@ func (srv *sshServer) proveHostKeys(conn *gossh.ServerConn, payload []byte) (pro
 		algo := signer.PublicKey().Type()
 		if algo == gossh.KeyAlgoRSA { // OpenSSH verifies RSA proofs with the negotiated RSA algorithm, else rsa-sha2-512
 			algo = gossh.KeyAlgoRSASHA512
-			if meta, ok := conn.Conn.(gossh.AlgorithmsConnMetadata); ok && slices.Contains([]string{gossh.KeyAlgoRSA, gossh.KeyAlgoRSASHA256}, meta.Algorithms().HostKey) {
-				algo = meta.Algorithms().HostKey
+			if meta, ok := conn.Conn.(gossh.AlgorithmsConnMetadata); ok {
+				switch meta.Algorithms().HostKey {
+				case gossh.KeyAlgoRSA:
+					algo = gossh.KeyAlgoRSA
+				case gossh.KeyAlgoRSASHA256, gossh.CertAlgoRSASHA256v01:
+					algo = gossh.KeyAlgoRSASHA256
+				}
 			}
 		}
 		data := gossh.Marshal(struct {
