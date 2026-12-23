@@ -100,11 +100,6 @@ func fatal(format string, args ...any) {
 	log.Fatal(format, args...)
 }
 
-// createDumpFile creates a new file only its owner can access, it never reuses an existing one
-func createDumpFile(name string) (*os.File, error) {
-	return os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-}
-
 func runDump(ctx context.Context, cmd *cli.Command) error {
 	setting.MustInstalled()
 
@@ -126,7 +121,7 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 		if outFileName, err = filepath.Abs(outFileName); err != nil {
 			fatal("Unable to get absolute path of dump file: %v", err)
 		}
-		if outFile, err = createDumpFile(outFileName); err != nil {
+		if outFile, err = os.OpenFile(outFileName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
 			fatal("Unable to create dump file %q: %v", outFileName, err)
 		}
 		defer outFile.Close()

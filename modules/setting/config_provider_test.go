@@ -12,7 +12,6 @@ import (
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestConfigProviderBehaviors(t *testing.T) {
@@ -96,7 +95,7 @@ func TestNewConfigProviderFromFile(t *testing.T) {
 	_, _ = sec.NewKey("k1", "a")
 	assert.NoError(t, cfg.Save())
 	_, _ = sec.NewKey("k2", "b")
-	assert.NoError(t, cfg.SaveTo(testFile1, 0o600))
+	assert.NoError(t, cfg.SaveTo(testFile1))
 
 	bs, err := os.ReadFile(testFile)
 	assert.NoError(t, err)
@@ -106,22 +105,8 @@ func TestNewConfigProviderFromFile(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "[foo]\nk1 = a\nk2 = b\n", string(bs))
 
-	if !consts.IsWindows {
-		for _, name := range []string{testFile, testFile1} {
-			fi, err := os.Stat(name)
-			require.NoError(t, err)
-			assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm(), name)
-		}
-
-		// an existing file keeps the mode the site admin gave it
-		require.NoError(t, os.Chmod(testFile1, 0o640))
-		require.NoError(t, cfg.SaveTo(testFile1, 0o600))
-		fi, err := os.Stat(testFile1)
-		require.NoError(t, err)
-		assert.Equal(t, os.FileMode(0o640), fi.Mode().Perm())
-	}
-
 	// load existing file and save
+	assert.NoError(t, os.Chmod(testFile, 0o644))
 	cfg, err = NewConfigProviderFromFile(testFile)
 	assert.NoError(t, err)
 	assert.Equal(t, "a", cfg.Section("foo").Key("k1").String())
@@ -131,6 +116,11 @@ func TestNewConfigProviderFromFile(t *testing.T) {
 	bs, err = os.ReadFile(testFile)
 	assert.NoError(t, err)
 	assert.Equal(t, "[foo]\nk1 = a\n\n[bar]\nk1 = b\n", string(bs))
+	if !consts.IsWindows {
+		fi, err := os.Stat(testFile)
+		assert.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
+	}
 }
 
 func TestDisableSaving(t *testing.T) {

@@ -4,7 +4,6 @@
 package setting
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -62,7 +61,7 @@ type ConfigProvider interface {
 	GetSection(name string) (ConfigSection, error)
 	DeleteSection(name string)
 	Save() error
-	SaveTo(filename string, newFileMode os.FileMode) error
+	SaveTo(filename string) error
 
 	DisableSaving()
 	PrepareSaving() (ConfigProvider, error)
@@ -333,38 +332,25 @@ func (p *iniConfigProvider) Save() error {
 			return fmt.Errorf("failed to create %q: %v", filename, err)
 		}
 	}
-	if err := writeIniFile(p.ini, filename, 0o600); err != nil {
+	file, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE, 0o600) // restrict access before any secret is written
+	if err != nil {
 		return fmt.Errorf("failed to save %q: %v", filename, err)
 	}
-
-	// Change permissions to be more restrictive
-	fi, err := os.Stat(filename)
-	if err != nil {
-		return fmt.Errorf("failed to determine current conf file permissions: %v", err)
+	defer file.Close()
+	if err := file.Chmod(0o600); err != nil {
+		log.Warn("Failed changing conf file permissions to -rw-------. Consider changing them manually.")
 	}
-
-	if fi.Mode().Perm() > 0o600 {
-		if err = os.Chmod(filename, 0o600); err != nil {
-			log.Warn("Failed changing conf file permissions to -rw-------. Consider changing them manually.")
-		}
+	if err := p.ini.SaveTo(filename); err != nil {
+		return fmt.Errorf("failed to save %q: %v", filename, err)
 	}
 	return nil
 }
 
-// SaveTo saves the content into the given file, newFileMode (before umask) only applies if the file doesn't exist yet
-func (p *iniConfigProvider) SaveTo(filename string, newFileMode os.FileMode) error {
+func (p *iniConfigProvider) SaveTo(filename string) error {
 	if p.disableSaving {
 		return errDisableSaving
 	}
-	return writeIniFile(p.ini, filename, newFileMode)
-}
-
-func writeIniFile(cfg *ini.File, filename string, newFileMode os.FileMode) error {
-	var buf bytes.Buffer
-	if _, err := cfg.WriteTo(&buf); err != nil {
-		return err
-	}
-	return os.WriteFile(filename, buf.Bytes(), newFileMode)
+	return p.ini.SaveTo(filename)
 }
 
 // DisableSaving disables the saving function, use PrepareSaving to get clear config options.

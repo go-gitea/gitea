@@ -147,8 +147,7 @@ func runConfigEditIni(_ context.Context, c *cli.Command) error {
 	}
 
 	if needWriteOut {
-		// keep the default mode: container setups run this as another user than the server which reads the file
-		err = cfgOut.SaveTo(configFileOut, 0o666)
+		err = cfgOut.SaveTo(configFileOut)
 		if err != nil {
 			return err
 		}
