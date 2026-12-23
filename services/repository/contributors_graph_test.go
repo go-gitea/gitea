@@ -86,10 +86,10 @@ func TestRepository_ContributorsGraph(t *testing.T) {
 }
 
 func TestGetExtendedCommitStatsEmptyCommits(t *testing.T) {
-	repoFacade, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommit{
+	repoFacade, err := git.ForceFastImportWithInit(t.Context(), t.TempDir(), []git.FastImportCommand{
 		{Ref: "refs/heads/master"},
-		{Ref: "refs/heads/master", Parent: ":1", Files: []git.FastImportFile{{Path: "a.txt", Content: "a\n"}}},
-		{Ref: "refs/heads/master", Parent: ":2"},
+		{Ref: "refs/heads/master", From: ":1", Files: []git.FastImportFile{{Path: "a.txt", Content: "a\n"}}},
+		{Ref: "refs/heads/master", From: ":2"},
 	})
 	require.NoError(t, err)
 	gitRepo, err := git.OpenRepository(t.Context(), repoFacade)

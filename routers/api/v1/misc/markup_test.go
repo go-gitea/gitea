@@ -155,6 +155,10 @@ Here are some links to the most important topics. You can find the full list of 
 
 	testRenderMarkup(t, "file", false, "path/test.unknown", "## Test", "unable to find a render\n", http.StatusUnprocessableEntity)
 	testRenderMarkup(t, "unknown", false, "", "## Test", "unsupported render mode: unknown\n", http.StatusUnprocessableEntity)
+	defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 100)()
+	for _, mode := range []string{"", "markdown", "gfm"} {
+		testRenderMarkup(t, mode, false, "", strings.Repeat("[](a)", 10), "rendered content is too large\n", http.StatusUnprocessableEntity)
+	}
 }
 
 func TestAPI_RenderSimple(t *testing.T) {
@@ -186,5 +190,12 @@ func TestAPI_RenderSimple(t *testing.T) {
 			MarkdownRaw(ctx)
 			assert.Equal(t, c.out, resp.Body.String())
 		}
+
+		defer test.MockVariableValue(&setting.UI.MaxDisplayFileSize, 2*1024)()
+		ctx, resp := contexttest.MockAPIContext(t, "POST /api/v1/markdown/raw")
+		ctx.Req.Body = io.NopCloser(strings.NewReader("|a|b|\n|-|-|\n" + strings.Repeat("|a|b|\n", 200)))
+		MarkdownRaw(ctx)
+		assert.Equal(t, http.StatusUnprocessableEntity, resp.Code)
+		assert.Equal(t, "rendered content is too large\n", resp.Body.String())
 	})
 }

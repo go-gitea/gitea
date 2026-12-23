@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 )
 
 // Git settings
@@ -26,10 +27,10 @@ var Git = struct {
 	VerbosePush                   bool
 	VerbosePushDelay              time.Duration
 	GCArgs                        []string `ini:"GC_ARGS" delim:" "`
-	EnableAutoGitWireProtocol     bool
 	PullRequestPushMessage        bool
 	DisableCoreProtectNTFS        bool
 	DisablePartialClone           bool
+	EnablePartialCloneSparseOid   bool
 	DiffRenameSimilarityThreshold string
 	Timeout                       struct {
 		Migrate int
@@ -46,7 +47,6 @@ var Git = struct {
 	VerbosePush:                   true,
 	VerbosePushDelay:              5 * time.Second,
 	GCArgs:                        []string{},
-	EnableAutoGitWireProtocol:     true,
 	PullRequestPushMessage:        true,
 	DisablePartialClone:           false,
 	DiffRenameSimilarityThreshold: "50%",
@@ -82,12 +82,17 @@ func loadGitFrom(rootCfg ConfigProvider) {
 	if err := sec.MapTo(&Git); err != nil {
 		log.Fatal("Failed to map Git settings: %v", err)
 	}
+	if gcArgs := util.SliceRemoveAll(Git.GCArgs, "--auto"); len(gcArgs) != len(Git.GCArgs) {
+		Git.GCArgs = gcArgs
+		LogStartupProblem(1, log.WARN, "Ignoring --auto in [git] GC_ARGS, repository maintenance decides when git gc runs")
+	}
 
 	secGitConfig := rootCfg.Section("git.config")
 	GitConfig.Options = make(map[string]string)
 	GitConfig.SetOption("diff.algorithm", "histogram")
 	GitConfig.SetOption("core.logAllRefUpdates", "true")
-	GitConfig.SetOption("maintenance.strategy", "gc") // git 2.54's push-time default "geometric" delays pushes and repacks concurrently with other writes
+	GitConfig.SetOption("maintenance.auto", "false")
+	GitConfig.SetOption("receive.autogc", "false")
 
 	for _, key := range secGitConfig.Keys() {
 		GitConfig.SetOption(key.Name(), key.String())
