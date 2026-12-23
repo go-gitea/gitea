@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"gitea.dev/models/db"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
@@ -35,17 +34,11 @@ func init() {
 	db.RegisterModel(new(PushMirror))
 }
 
-// GetRepository returns the path of the repository.
-func (m *PushMirror) GetRepository(ctx context.Context) *Repository {
-	if m.Repo != nil {
-		return m.Repo
+func (m *PushMirror) LoadRepo(ctx context.Context) (err error) {
+	if m.Repo == nil {
+		m.Repo, err = GetRepositoryByID(ctx, m.RepoID)
 	}
-	var err error
-	m.Repo, err = GetRepositoryByID(ctx, m.RepoID)
-	if err != nil {
-		log.Error("getRepositoryByID[%d]: %v", m.ID, err)
-	}
-	return m.Repo
+	return err
 }
 
 // GetRemoteName returns the name of the remote.
