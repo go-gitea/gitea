@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
-	"strings"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -191,8 +190,19 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 				})
 
 				t.Run("ListOwnRepo", func(t *testing.T) {
-					resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/user5/repos").AddTokenAuth(task.Token), http.StatusOK)
-					assert.Equal(t, tt.expectGitAccess != perm.AccessModeNone, strings.Contains(resp.Body.String(), repo.FullName()))
+					// the only accessible repository is on the first page, also if the owner is hidden
+					for _, visibility := range []structs.VisibleType{structs.VisibleTypePublic, structs.VisibleTypePrivate} {
+						require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: repo.OwnerID, Visibility: visibility}, "visibility"))
+						resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/user5/repos?limit=1").AddTokenAuth(task.Token), NoExpectedStatus)
+						if tt.expectGitAccess == perm.AccessModeNone {
+							assert.NotContains(t, resp.Body.String(), repo.FullName())
+							continue
+						}
+						assert.Equal(t, http.StatusOK, resp.Code)
+						assert.Contains(t, resp.Body.String(), repo.FullName())
+						assert.Equal(t, "1", resp.Header().Get("X-Total-Count"))
+					}
+					require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: repo.OwnerID, Visibility: structs.VisibleTypePublic}, "visibility"))
 				})
 
 				t.Run("NoOtherPermissions", func(t *testing.T) {

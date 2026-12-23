@@ -96,6 +96,20 @@ func TestAPIRepoFixtureReads(t *testing.T) {
 		assert.Equal(t, "1", resp.Header().Get("X-Total-Count"))
 	})
 
+	t.Run("PrivateOrgReposAsCollaborator", func(t *testing.T) {
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 40}) // owned by privated_org
+		collaborator := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 10})
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, collaborator, perm.AccessModeWrite))
+		for _, format := range []string{"/api/v1/users/%s/repos", "/api/v1/orgs/%s/repos"} {
+			request := func(user, owner string, status int) string {
+				token := getUserToken(t, user, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadOrganization, auth_model.AccessTokenScopeReadRepository)
+				return MakeRequest(t, NewRequestf(t, "GET", format, owner).AddTokenAuth(token), status).Body.String()
+			}
+			assert.Contains(t, request(collaborator.Name, "privated_org", http.StatusOK), repo.FullName())
+			assert.Equal(t, request("user8", "no-such-owner", http.StatusNotFound), request("user8", "privated_org", http.StatusNotFound))
+		}
+	})
+
 	t.Run("SearchRepo", func(t *testing.T) {
 		const keyword = "test"
 
