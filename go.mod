@@ -1,12 +1,12 @@
 module gitea.dev
 
-go 1.27.0
+go 1.27
 
 toolchain go1.27.5
 
 require (
 	connectrpc.com/connect/v2 v2.2.0
-	gitea.com/gitea/go-org/v2 v2.0.0-20261223182804-a501df5f3a54
+	gitea.com/gitea/go-org/v2 v2.0.0-20261223184015-5b051397555b
 	gitea.com/lunny/dingtalk_webhook v0.0.0-20171025031554-e3534c89ef96
 	gitea.com/lunny/levelqueue v0.5.1
 	gitea.dev/actionslib v1.8.0
