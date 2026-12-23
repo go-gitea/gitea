@@ -10,19 +10,24 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	git_model "gitea.dev/models/git"
+	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	pull_service "gitea.dev/services/pull"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -191,6 +196,76 @@ func TestPullCreate(t *testing.T) {
 
 		req = NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1/pulls/"+path.Base(url), &api.EditPullRequestOption{State: new("open")}).AddTokenAuth(getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository))
 		MakeRequest(t, req, http.StatusConflict)
+	})
+}
+
+func TestPullReopenSyncsHead(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ownerSession, posterSession := loginUser(t, "user2"), loginUser(t, "user4")
+		ownerToken := getTokenForLoggedInUser(t, ownerSession, auth_model.AccessTokenScopeWriteRepository)
+		posterToken := getTokenForLoggedInUser(t, posterSession, auth_model.AccessTokenScopeWriteRepository)
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/branch_protections", &api.CreateBranchProtectionOption{
+			RuleName: "master", RequiredApprovals: 1, DismissStaleApprovals: true,
+		}).AddTokenAuth(ownerToken), http.StatusCreated)
+
+		testRepoFork(t, posterSession, "user2", "repo1", "user4", "repo1", "")
+		testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", "approved\n")
+		pullURL := test.RedirectURL(testPullCreate(t, posterSession, "user4", "repo1", false, "master", "master", "reopen"))
+		index := path.Base(pullURL)
+		apiURL := "/api/v1/repos/user2/repo1/pulls/" + index
+		repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: 1, HeadBranch: "master", BaseBranch: "master"})
+		pushes := unittest.GetCount(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypePullRequestPush})
+
+		reopens := []struct {
+			name   string
+			reopen func(t *testing.T)
+		}{
+			{"Web", func(t *testing.T) {
+				posterSession.MakeRequest(t, NewRequestWithValues(t, "POST", pullURL+"/comments", map[string]string{"status": "reopen"}), http.StatusOK)
+			}},
+			{"API", func(t *testing.T) {
+				MakeRequest(t, NewRequestWithJSON(t, "PATCH", apiURL, &api.EditPullRequestOption{State: new("open")}).AddTokenAuth(posterToken), http.StatusCreated)
+			}},
+			{"Bulk", func(t *testing.T) {
+				ownerSession.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/issues/status", map[string]string{
+					"action": "open", "issue_ids": strconv.FormatInt(pr.IssueID, 10),
+				}), http.StatusOK)
+			}},
+		}
+		var approvedCommitID string
+		for i, tc := range reopens {
+			t.Run(tc.name, func(t *testing.T) {
+				var err error
+				approvedCommitID, err = git.GetFullCommitID(t.Context(), repo1, pr.GetGitHeadRefName())
+				require.NoError(t, err)
+				testSubmitReview(t, ownerSession, "user2", "repo1", index, approvedCommitID, "approve", http.StatusOK)
+				review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, CommitID: approvedCommitID, Type: issues_model.ReviewTypeApprove})
+				assert.False(t, review.Stale || review.Dismissed)
+
+				testIssueClose(t, posterSession, "user2", "repo1", index)
+				testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", "not approved "+tc.name+"\n")
+				tc.reopen(t)
+
+				assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pr.IssueID}).IsClosed)
+				headCommitID, err := git.GetFullCommitID(t.Context(), repo1, pr.GetGitHeadRefName())
+				require.NoError(t, err)
+				assert.Equal(t, unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: pr.HeadRepoID, Name: "master"}).CommitID, headCommitID)
+				review = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID})
+				assert.True(t, review.Stale)
+				assert.True(t, review.Dismissed)
+				unittest.AssertCount(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypePullRequestPush, PosterID: 4}, pushes+i+1)
+			})
+		}
+
+		t.Run("MergeNeedsSyncedHead", func(t *testing.T) {
+			require.NoError(t, git.UpdateRef(t.Context(), repo1, pr.GetGitHeadRefName(), approvedCommitID))
+			headCommitID := unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: pr.HeadRepoID, Name: "master"}).CommitID
+			for _, expected := range []string{"", headCommitID} {
+				err := pull_service.Merge(t.Context(), pr.ID, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), repo_model.MergeStyleMerge, expected, "merge", false)
+				assert.True(t, pull_service.IsErrSHADoesNotMatch(err), "%v", err)
+			}
+		})
 	})
 }
 

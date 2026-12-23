@@ -425,17 +425,81 @@ func ReopenPullRequest(ctx context.Context, issue *issues_model.Issue, doer *use
 		return err
 	}
 	if pr.Flow == issues_model.PullRequestFlowGithub {
-		if exist, err := git_model.IsBranchExist(ctx, pr.HeadRepoID, pr.HeadBranch); err != nil {
+		headBranch, err := git_model.GetBranchExisting(ctx, pr.HeadRepoID, pr.HeadBranch)
+		if git_model.IsErrBranchNotExist(err) {
+			return util.ErrorWrapTranslatable(err, "repo.pulls.cant_reopen_deleted_branch")
+		} else if err != nil {
 			return err
-		} else if !exist {
-			return util.ErrorWrapTranslatable(git_model.ErrBranchNotExist{RepoID: pr.HeadRepoID, BranchName: pr.HeadBranch}, "repo.pulls.cant_reopen_deleted_branch")
 		}
-		// pushes to the head branch of a closed pull request do not update its head ref
-		if err := PushToBaseRepo(ctx, pr); err != nil {
+		if err := headBranch.LoadPusher(ctx); err != nil {
 			return err
+		}
+		pusher := headBranch.Pusher
+		if pusher == nil {
+			pusher = doer
+		}
+		if err := syncReopenedPullHead(ctx, pr, pusher); err != nil {
+			return fmt.Errorf("syncReopenedPullHead: %w", err)
 		}
 	}
+	// the last check result may be for an older head
+	if !markPullRequestStatusAsChecking(ctx, pr) {
+		return util.ErrorWrap(util.ErrInvalidArgument, "pull request status has changed")
+	}
 	return issue_service.ReopenIssue(ctx, issue, doer, "")
+}
+
+// syncReopenedPullHead catches up on the pushes to the head branch, they are not processed while the pull request is closed
+func syncReopenedPullHead(ctx context.Context, pr *issues_model.PullRequest, pusher *user_model.User) error {
+	newCommitID, err := fetchHeadCommit(ctx, pr)
+	if err != nil {
+		return err
+	}
+	oldCommitID, err := git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName())
+	if err != nil {
+		return err
+	}
+	if oldCommitID == newCommitID {
+		return nil
+	}
+
+	// before moving the head ref, so that a retry after a failure still detects the new commits
+	if _, err := syncReviewsWithHead(ctx, pusher, pr, oldCommitID, newCommitID); err != nil {
+		return err
+	}
+	if err := updateHeadRef(ctx, pr, newCommitID); err != nil {
+		return err
+	}
+
+	_, _, err = gitcmd.NewCommand("merge-base", "--is-ancestor").AddDynamicArguments(oldCommitID, newCommitID).WithRepo(pr.BaseRepo).RunStdString(ctx)
+	if err != nil && !gitcmd.IsErrorExitCode(err, 1) {
+		return err
+	}
+	isForcePush := err != nil
+	comment, created, err := CreatePushPullComment(ctx, pusher, pr, oldCommitID, newCommitID, isForcePush)
+	if err != nil {
+		log.Error("CreatePushPullComment: %v", err)
+	} else if created {
+		notify_service.PullRequestPushCommits(ctx, pusher, pr, comment)
+	}
+	if err := InvalidateCodeComments(ctx, issues_model.PullRequestList{pr}, pr.HeadRepo, pr.HeadBranch); err != nil {
+		log.Error("InvalidateCodeComments: %v", err)
+	}
+	return nil
+}
+
+// syncReviewsWithHead marks reviews as stale and dismisses approvals if the new head changes the content of the pull request
+func syncReviewsWithHead(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, oldCommitID, newCommitID string) (mergeBase string, err error) {
+	changed, mergeBase, err := checkIfPRContentChanged(ctx, pr, oldCommitID, newCommitID)
+	if err != nil {
+		log.Error("checkIfPRContentChanged: %v", err)
+		changed = true // approvals must not outlive content that couldn't be compared
+	}
+	var errStale error
+	if changed {
+		errStale = MarkReviewsAsStale(ctx, doer, pr)
+	}
+	return mergeBase, errors.Join(errStale, issues_model.MarkReviewsAsNotStale(ctx, pr.IssueID, newCommitID))
 }
 
 // RemoveScheduledAutoMerge cancels a previously scheduled pull request
@@ -544,24 +608,15 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 				for _, pr := range headBranchPRs {
 					objectFormat := git.ObjectFormatFromName(pr.BaseRepo.ObjectFormatName)
 					if opts.NewCommitID != "" && opts.NewCommitID != objectFormat.EmptyObjectID().String() {
-						changed, newMergeBase, err := checkIfPRContentChanged(ctx, pr, opts.OldCommitID, opts.NewCommitID)
+						newMergeBase, err := syncReviewsWithHead(ctx, opts.Doer, pr, opts.OldCommitID, opts.NewCommitID)
 						if err != nil {
-							log.Error("checkIfPRContentChanged: %v", err)
-							changed = true // approvals must not outlive content that couldn't be compared
+							log.Error("syncReviewsWithHead: %v", err)
 						}
 						if newMergeBase != "" && pr.MergeBase != newMergeBase {
 							pr.MergeBase = newMergeBase
 							if _, err := pr.UpdateColsIfNotMerged(ctx, "merge_base"); err != nil {
 								log.Error("Update merge base for %-v: %v", pr, err)
 							}
-						}
-						if changed {
-							if err := MarkReviewsAsStale(ctx, opts.Doer, pr); err != nil {
-								log.Error("MarkReviewsAsStale: %v", err)
-							}
-						}
-						if err := issues_model.MarkReviewsAsNotStale(ctx, pr.IssueID, opts.NewCommitID); err != nil {
-							log.Error("MarkReviewsAsNotStale: %v", err)
 						}
 						if err = syncCommitDivergence(ctx, pr); err != nil {
 							log.Error("syncCommitDivergence: %v", err)
@@ -679,25 +734,38 @@ func checkIfHeadContentChanged(ctx context.Context, repo git.RepositoryFacade, b
 func PushToBaseRepo(ctx context.Context, pr *issues_model.PullRequest) error {
 	log.Trace("PushToBaseRepo[%d]: updating base repo ref '%s'", pr.BaseRepoID, pr.GetGitHeadRefName())
 
-	if err := pr.LoadHeadRepo(ctx); err != nil {
+	headCommitID, err := fetchHeadCommit(ctx, pr)
+	if err != nil {
 		return err
+	}
+	return updateHeadRef(ctx, pr, headCommitID)
+}
+
+// fetchHeadCommit fetches the head branch commit into the base repository without moving the PR head ref
+func fetchHeadCommit(ctx context.Context, pr *issues_model.PullRequest) (string, error) {
+	if err := pr.LoadHeadRepo(ctx); err != nil {
+		return "", err
 	}
 	if err := pr.LoadBaseRepo(ctx); err != nil {
-		return err
+		return "", err
 	}
 	if err := pr.LoadIssue(ctx); err != nil {
-		return err
+		return "", err
 	}
 
 	headCommitID, err := git.GetFullCommitID(ctx, pr.HeadRepo, git.BranchPrefix+pr.HeadBranch)
 	if err != nil {
-		return err
+		return "", err
 	}
 	// fetch, not push: pushing objects FetchRemoteTempCommit already fetched races background repacks
 	if err := git.FetchRemoteTempCommit(ctx, pr.BaseRepo, pr.HeadRepo, headCommitID); err != nil {
-		return fmt.Errorf("unable to fetch head branch %s:%s into base repo %s, err: %w",
+		return "", fmt.Errorf("unable to fetch head branch %s:%s into base repo %s, err: %w",
 			pr.HeadRepo.FullName(), pr.HeadBranch, pr.BaseRepo.FullName(), err)
 	}
+	return headCommitID, nil
+}
+
+func updateHeadRef(ctx context.Context, pr *issues_model.PullRequest, headCommitID string) error {
 	if err := git.UpdateRef(ctx, pr.BaseRepo, pr.GetGitHeadRefName(), headCommitID); err != nil {
 		return err
 	}

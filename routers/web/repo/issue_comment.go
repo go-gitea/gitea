@@ -101,11 +101,8 @@ func NewComment(ctx *context.Context) {
 			} else {
 				err = issue_service.ReopenIssue(ctx, issue, ctx.Doer, "")
 			}
-			if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
-				ctx.Flash.Error(msg)
-			} else if err != nil {
-				log.Error("ReopenIssue: %v", err)
-				ctx.Flash.Error("Unable to reopen.")
+			if err != nil {
+				ctx.FlashErrorAuto(err)
 			}
 		}
 	} // end if: handle close or reopen
