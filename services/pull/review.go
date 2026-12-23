@@ -426,61 +426,6 @@ func dismissStaleApprovals(ctx context.Context, doer *user_model.User, pr *issue
 	return comments, nil
 }
 
-func MarkReviewsAsStale(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) error {
-	markErr := issues_model.MarkReviewsAsStale(ctx, pr.IssueID)
-	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
-	if err != nil || pb == nil || !pb.DismissStaleApprovals {
-		return errors.Join(markErr, err)
-	}
-	reviews, err := issues_model.FindReviews(ctx, issues_model.FindReviewOptions{
-		ListOptions: db.ListOptionsAll,
-		IssueID:     pr.IssueID,
-		Types:       []issues_model.ReviewType{issues_model.ReviewTypeApprove},
-		Dismissed:   optional.Some(false),
-	})
-	if err != nil {
-		return errors.Join(markErr, err)
-	}
-
-	if err := reviews.LoadIssues(ctx); err != nil {
-		return errors.Join(markErr, err)
-	}
-
-	comments := make([]*issues_model.Comment, 0, len(reviews))
-	if err := db.WithTx(ctx, func(ctx context.Context) error {
-		for _, review := range reviews {
-			if err := issues_model.DismissReview(ctx, review, true); err != nil {
-				return err
-			}
-
-			comment, err := issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
-				Doer:     doer,
-				Content:  "Pull request changed, approval review dismissed automatically according to repository settings",
-				Type:     issues_model.CommentTypeDismissReview,
-				ReviewID: review.ID,
-				Issue:    review.Issue,
-				Repo:     review.Issue.Repo,
-			})
-			if err != nil {
-				return err
-			}
-
-			comment.Review = review
-			comment.Poster = doer
-			comment.Issue = review.Issue
-			comments = append(comments, comment)
-		}
-		return nil
-	}); err != nil {
-		return errors.Join(markErr, err)
-	}
-
-	for _, comment := range comments {
-		notify_service.PullReviewDismiss(ctx, doer, comment.Review, comment)
-	}
-	return markErr
-}
-
 // DismissReview dismissing stale review by repo admin
 func DismissReview(ctx context.Context, reviewID, repoID int64, message string, doer *user_model.User, isDismiss, dismissPriors bool) (comment *issues_model.Comment, err error) {
 	review, err := issues_model.GetReviewByID(ctx, reviewID)

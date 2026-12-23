@@ -905,7 +905,7 @@ func UpdatePullsRefs(ctx context.Context, doer *user_model.User, repo *repo_mode
 	}
 }
 
-// UpdateRefForAgit update refs/pull/id/head directly for agit flow pull request
+// UpdateRefForAgit update refs/pull/id/head directly for a new agit flow pull request
 func UpdateRefForAgit(ctx context.Context, pr *issues_model.PullRequest) (err error) {
 	if err := pr.LoadBaseRepo(ctx); err != nil {
 		return err
@@ -915,6 +915,20 @@ func UpdateRefForAgit(ctx context.Context, pr *issues_model.PullRequest) (err er
 	}
 	websocket_service.PublishPullHead(pr.ID)
 	return syncCommitDivergence(ctx, pr)
+}
+
+// SyncAgitPullHead moves the head ref of an existing agit flow pull request from oldCommitID to pr.HeadCommitID, reviews are handled first
+func SyncAgitPullHead(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, oldCommitID string) error {
+	if _, _, err := syncPullHead(ctx, doer, pr, func(ctx context.Context, pr *issues_model.PullRequest) (string, error) {
+		_, err := ResolveHeadCommitID(ctx, pr, oldCommitID) // another push can have moved it
+		return pr.HeadCommitID, err
+	}); err != nil {
+		return err
+	}
+	if err := syncCommitDivergence(ctx, pr); err != nil {
+		log.Error("syncCommitDivergence %-v: %v", pr, err) // the head has moved, so the push succeeded
+	}
+	return nil
 }
 
 // retargetBranchPulls change target branch for all pull requests whose base branch is the branch
