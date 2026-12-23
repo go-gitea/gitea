@@ -6,6 +6,7 @@ package integration
 import (
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	api "gitea.dev/modules/structs"
 	pull_service "gitea.dev/services/pull"
 	repo_service "gitea.dev/services/repository"
 	files_service "gitea.dev/services/repository/files"
@@ -87,6 +89,37 @@ func setupOutdatedPRWithConfig(t *testing.T, mutate func(*repo_model.PullRequest
 		updateRepoPullRequestConfig(t, pr.BaseRepo.ID, mutate)
 	}
 	return pr
+}
+
+func TestPullUpdateKeepsApproval(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		pr := setupOutdatedPRWithConfig(t, nil)
+		ownerSession, reviewerSession := loginUser(t, "user2"), loginUser(t, "user1")
+		ownerToken := getTokenForLoggedInUser(t, ownerSession, auth_model.AccessTokenScopeWriteRepository)
+		index := strconv.FormatInt(pr.Index, 10)
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/"+pr.BaseRepo.FullName()+"/branch_protections", &api.CreateBranchProtectionOption{
+			RuleName: "master", RequiredApprovals: 1, DismissStaleApprovals: true,
+		}).AddTokenAuth(ownerToken), http.StatusCreated)
+
+		review := func(reviewType string) *issues_model.Review {
+			commitID, err := git.GetFullCommitID(t.Context(), pr.BaseRepo, pr.GetGitHeadRefName())
+			require.NoError(t, err)
+			testSubmitReview(t, reviewerSession, pr.BaseRepo.OwnerName, pr.BaseRepo.Name, index, commitID, reviewType, http.StatusOK)
+			return unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, CommitID: commitID})
+		}
+		comment := review("comment")
+		testCreateFile(t, ownerSession, pr.HeadRepo.OwnerName, pr.HeadRepo.Name, pr.HeadBranch, "", "File_C", "File C")
+		approval := review("approve")
+		assert.NotEqual(t, comment.CommitID, approval.CommitID)
+
+		MakeRequest(t, NewRequest(t, "POST", "/api/v1/repos/"+pr.BaseRepo.FullName()+"/pulls/"+index+"/update").AddTokenAuth(ownerToken), http.StatusOK)
+		headCommitID, err := git.GetFullCommitID(t.Context(), pr.BaseRepo, pr.GetGitHeadRefName())
+		require.NoError(t, err)
+		assert.NotEqual(t, approval.CommitID, headCommitID)
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: comment.ID}).Stale)
+		approval = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: approval.ID})
+		assert.False(t, approval.Stale || approval.Dismissed)
+	})
 }
 
 func TestAPIPullUpdateByRebase(t *testing.T) {

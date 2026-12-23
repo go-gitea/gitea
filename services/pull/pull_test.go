@@ -5,11 +5,14 @@
 package pull
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
@@ -17,6 +20,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
@@ -196,6 +200,123 @@ func TestStaleReviews(t *testing.T) {
 		})
 		assert.Equal(t, tc.stale, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID}).Stale, tc.head)
 	}
+
+	setHead := func(head string) {
+		require.NoError(t, git.UpdateRef(ctx, repo, git.BranchPrefix+pr.HeadBranch, commitID(head)))
+	}
+	push := func(head string) { // what the push hook does before the queued task runs
+		setHead(head)
+		UpdatePullsRefs(ctx, doer, repo, pr.HeadBranch, 0)
+	}
+	runTask := func(oldHead, newHead string) {
+		AddTestPullRequestTask(TestPullRequestOptions{
+			RepoID: repo.ID, Doer: doer, Branch: pr.HeadBranch, IsSync: true, OldCommitID: commitID(oldHead), NewCommitID: commitID(newHead),
+		})
+	}
+	addReview := func(t *testing.T, reviewType issues_model.ReviewType, commitID string) *issues_model.Review {
+		review := &issues_model.Review{IssueID: issue.ID, ReviewerID: 4, Type: reviewType, CommitID: commitID}
+		require.NoError(t, db.Insert(ctx, review))
+		return review
+	}
+	assertReview := func(t *testing.T, review *issues_model.Review, stale, dismissed bool) {
+		t.Helper()
+		review = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID})
+		assert.Equal(t, stale, review.Stale, "stale")
+		assert.Equal(t, dismissed, review.Dismissed, "dismissed")
+	}
+
+	t.Run("LateTask", func(t *testing.T) {
+		push("submodule")
+		outdated := addReview(t, issues_model.ReviewTypeApprove, commitID("submodule"))
+		push("base-change-dropped")
+		current := addReview(t, issues_model.ReviewTypeApprove, commitID("base-change-dropped"))
+		runTask("submodule", "base-change-dropped")
+		runTask("old", "submodule")
+		assertReview(t, outdated, true, false)
+		assertReview(t, current, false, false)
+	})
+
+	t.Run("PushBack", func(t *testing.T) {
+		push("old")
+		review := addReview(t, issues_model.ReviewTypeApprove, oldCommitID)
+		push("submodule")
+		assertReview(t, review, true, false)
+		push("old")
+		assertReview(t, review, false, false)
+		push("submodule")
+		push("reworded") // the same content in another commit
+		assertReview(t, review, false, false)
+	})
+
+	t.Run("ReviewWithoutCommit", func(t *testing.T) {
+		push("old")
+		review := addReview(t, issues_model.ReviewTypeApprove, "")
+		push("reworded")
+		assertReview(t, review, false, false)
+		push("submodule")
+		assertReview(t, review, true, false)
+		push("submodule")
+		assertReview(t, review, true, false)
+	})
+
+	t.Run("ConcurrentReview", func(t *testing.T) {
+		push("old")
+		require.NoError(t, issue.LoadRepo(ctx))
+		require.NoError(t, issue.Repo.LoadOwner(ctx))
+		gitRepo, err := git.OpenRepository(ctx, repo)
+		require.NoError(t, err)
+		defer gitRepo.Close()
+
+		release, err := globallock.Lock(ctx, getPullReviewLockKey(pr.ID))
+		require.NoError(t, err)
+		defer release()
+		var review *issues_model.Review
+		var reviewErr error
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			review, _, reviewErr = SubmitReview(ctx, doer, gitRepo, issue, issues_model.ReviewTypeApprove, "", oldCommitID, nil)
+		}()
+		select {
+		case <-done:
+			assert.Fail(t, "review stored while the head is being synchronized")
+		case <-time.After(100 * time.Millisecond):
+		}
+		require.NoError(t, git.UpdateRef(ctx, repo, pr.GetGitHeadRefName(), commitID("submodule")))
+		release()
+		<-done
+		require.NoError(t, reviewErr)
+		assertReview(t, review, true, false)
+
+		push("old")
+		_, _, err = syncPullHead(ctx, doer, pr, func(ctx context.Context, _ *issues_model.PullRequest) (string, error) {
+			locked, release, err := globallock.TryLock(ctx, getPullReviewLockKey(pr.ID))
+			release()
+			assert.False(t, locked, "head synchronized without the lock")
+			return commitID("submodule"), err
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("DismissOnlyOutdated", func(t *testing.T) {
+		require.NoError(t, db.Insert(ctx, &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: pr.BaseBranch, DismissStaleApprovals: true}))
+		push("submodule")
+		comment := addReview(t, issues_model.ReviewTypeComment, commitID("submodule"))
+		dismissed := addReview(t, issues_model.ReviewTypeApprove, commitID("submodule"))
+		require.NoError(t, issues_model.DismissReview(ctx, dismissed, true))
+		push("old")
+		runTask("submodule", "old")
+		assertReview(t, comment, true, false)
+		assertReview(t, dismissed, true, true)
+
+		approval := addReview(t, issues_model.ReviewTypeApprove, oldCommitID)
+		push("reworded")
+		runTask("old", "reworded")
+		assertReview(t, approval, false, false)
+		push("submodule")
+		assertReview(t, approval, true, true)
+		assertReview(t, comment, false, false)
+	})
 }
 
 func TestAddTestPullRequestTaskWithoutSync(t *testing.T) {

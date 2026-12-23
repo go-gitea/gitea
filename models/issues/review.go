@@ -649,6 +649,12 @@ func MarkReviewsAsNotStale(ctx context.Context, issueID int64, commitID string) 
 	return err
 }
 
+// UpdateReviewsStale sets whether the content of the pull request changed since the reviews
+func UpdateReviewsStale(ctx context.Context, reviewIDs []int64, stale bool) error {
+	_, err := db.GetEngine(ctx).In("id", reviewIDs).NoAutoTime().Cols("stale").Update(&Review{Stale: stale})
+	return err
+}
+
 // DismissReview change the dismiss status of a review
 func DismissReview(ctx context.Context, review *Review, isDismiss bool) (err error) {
 	if review.Dismissed == isDismiss || (review.Type != ReviewTypeApprove && review.Type != ReviewTypeReject) {

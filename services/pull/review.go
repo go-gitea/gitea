@@ -17,6 +17,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/util"
@@ -326,6 +327,12 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	}
 
 	pr := issue.PullRequest
+	releaser, err := globallock.Lock(ctx, getPullReviewLockKey(pr.ID)) // the head must not move until the review is stored
+	if err != nil {
+		return nil, nil, err
+	}
+	defer releaser()
+
 	var stale bool
 	if reviewType != issues_model.ReviewTypeApprove && reviewType != issues_model.ReviewTypeReject {
 		stale = false
@@ -342,7 +349,7 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 		if headCommitID == commitID {
 			stale = false
 		} else {
-			stale, _, err = checkIfPRContentChanged(ctx, pr, commitID, headCommitID)
+			stale, err = checkIfPRContentChanged(ctx, pr, commitID, headCommitID)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -353,6 +360,7 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	if err != nil {
 		return nil, nil, err
 	}
+	releaser()
 	if reviewType == issues_model.ReviewTypePending {
 		return review, nil, nil
 	}
@@ -377,6 +385,45 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	}
 
 	return review, comm, nil
+}
+
+// dismissStaleApprovals dismisses the approvals if the branch protection asks for it and returns the created comments
+func dismissStaleApprovals(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, approvals issues_model.ReviewList) ([]*issues_model.Comment, error) {
+	if len(approvals) == 0 {
+		return nil, nil
+	}
+	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
+	if err != nil || pb == nil || !pb.DismissStaleApprovals {
+		return nil, err
+	}
+	if err := approvals.LoadIssues(ctx); err != nil {
+		return nil, err
+	}
+
+	comments := make([]*issues_model.Comment, 0, len(approvals))
+	for _, review := range approvals {
+		if err := issues_model.DismissReview(ctx, review, true); err != nil {
+			return nil, err
+		}
+
+		comment, err := issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
+			Doer:     doer,
+			Content:  "Pull request changed, approval review dismissed automatically according to repository settings",
+			Type:     issues_model.CommentTypeDismissReview,
+			ReviewID: review.ID,
+			Issue:    review.Issue,
+			Repo:     review.Issue.Repo,
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		comment.Review = review
+		comment.Poster = doer
+		comment.Issue = review.Issue
+		comments = append(comments, comment)
+	}
+	return comments, nil
 }
 
 func MarkReviewsAsStale(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) error {
