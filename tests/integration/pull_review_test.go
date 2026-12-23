@@ -281,6 +281,12 @@ func TestPullView_CodeOwner(t *testing.T) {
 			review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, ReviewerID: 5, Type: issues_model.ReviewTypeApprove})
 			assert.False(t, review.Dismissed)
 
+			require.NoError(t, issues_model.UpdateReviewsStale(t.Context(), []int64{review.ID}, true))
+			staleRule := protectBranch
+			assert.True(t, issue_service.HasAllRequiredCodeownerReviews(t.Context(), &staleRule, pr))
+			staleRule.DismissStaleApprovals = true
+			assert.False(t, issue_service.HasAllRequiredCodeownerReviews(t.Context(), &staleRule, pr))
+
 			err = issues_model.DismissReview(t.Context(), review, true)
 			assert.NoError(t, err)
 

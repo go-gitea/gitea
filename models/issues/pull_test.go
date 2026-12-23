@@ -447,6 +447,14 @@ func TestGetGrantedApprovalsCount(t *testing.T) {
 
 	rule.EnableApprovalsWhitelist = false
 	assert.EqualValues(t, 2, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+
+	approval := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, OriginalAuthorID: 52})
+	require.NoError(t, issues_model.UpdateReviewsStale(t.Context(), []int64{approval.ID}, true))
+	assert.EqualValues(t, 2, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+	rule.DismissStaleApprovals = true
+	assert.EqualValues(t, 1, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+	rule.DismissStaleApprovals, rule.IgnoreStaleApprovals = false, true
+	assert.EqualValues(t, 1, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
 }
 
 func testGetPullRequestByMergedCommit(t *testing.T) {

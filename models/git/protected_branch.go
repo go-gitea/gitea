@@ -205,6 +205,11 @@ func (protectBranch *ProtectedBranch) LoadRepo(ctx context.Context) (err error) 
 	return err
 }
 
+// IgnoresStaleApprovals returns whether stale approvals don't count. If they get dismissed, an approval submitted for an outdated commit must not count either.
+func (protectBranch *ProtectedBranch) IgnoresStaleApprovals() bool {
+	return protectBranch.IgnoreStaleApprovals || protectBranch.DismissStaleApprovals
+}
+
 // CanUserPush returns if some user could push to this protected branch
 func (protectBranch *ProtectedBranch) CanUserPush(ctx context.Context, user *user_model.User, permissionInRepo access_model.Permission) bool {
 	if !protectBranch.CanPush {

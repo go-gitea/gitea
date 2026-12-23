@@ -12,6 +12,7 @@ import (
 	"time"
 
 	auth_model "gitea.dev/models/auth"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -119,6 +120,12 @@ func TestPullUpdateKeepsApproval(t *testing.T) {
 		assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: comment.ID}).Stale)
 		approval = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: approval.ID})
 		assert.False(t, approval.Stale || approval.Dismissed)
+
+		// approving an outdated commit after the head has moved doesn't count
+		rule := unittest.AssertExistsAndLoadBean(t, &git_model.ProtectedBranch{RepoID: pr.BaseRepoID})
+		assert.EqualValues(t, 1, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
+		testSubmitReview(t, reviewerSession, pr.BaseRepo.OwnerName, pr.BaseRepo.Name, index, comment.CommitID, "approve", http.StatusOK)
+		assert.Zero(t, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr))
 	})
 }
 
