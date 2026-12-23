@@ -672,18 +672,21 @@ func EditPullRequest(ctx *context.APIContext) {
 		}
 	}
 
-	if ctx.Repo.Permission.CanWrite(unit.TypePullRequests) && form.Milestone != nil &&
-		issue.MilestoneID != *form.Milestone {
+	newMilestoneID := issue.MilestoneID
+	if formID := form.Milestone.Value(); formID != nil && *formID != 0 { // the Go SDK sends 0 when the milestone is not set
+		newMilestoneID = *formID
+	} else if formID == nil && form.Milestone.Has() {
+		newMilestoneID = 0
+	}
+	if ctx.Repo.Permission.CanWrite(unit.TypePullRequests) && issue.MilestoneID != newMilestoneID {
 		oldMilestoneID := issue.MilestoneID
-		issue.MilestoneID = *form.Milestone
-		if issue.MilestoneID > 0 {
-			issue.Milestone, err = issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, *form.Milestone)
+		issue.MilestoneID = newMilestoneID
+		if newMilestoneID != 0 {
+			issue.Milestone, err = issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, newMilestoneID)
 			if err != nil {
 				ctx.APIErrorInternal(err)
 				return
 			}
-		} else {
-			issue.Milestone = nil
 		}
 		if err = issue_service.ChangeMilestoneAssign(ctx, issue, ctx.Doer, oldMilestoneID); err != nil {
 			ctx.APIErrorInternal(err)
