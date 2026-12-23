@@ -7,6 +7,8 @@ import (
 	"os"
 	"testing"
 
+	"gitea.dev/modules/consts"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -52,6 +54,22 @@ k1 = v1
 [env]
 KeY = val
 `, string(data))
+	})
+
+	t.Run("OutputToNewKeepsDefaultMode", func(t *testing.T) {
+		if consts.IsWindows {
+			t.Skip("no unix file modes on Windows")
+		}
+		configNew, reference := tmpDir+"/app-mode.ini", tmpDir+"/reference"
+		require.NoError(t, NewMainApp(AppVersion{}).Run(t.Context(), []string{
+			"./gitea", "--config", configOld, "config", "edit-ini", "--out", configNew,
+		}))
+		require.NoError(t, os.WriteFile(reference, nil, 0o666))
+		fiNew, err := os.Stat(configNew)
+		require.NoError(t, err)
+		fiReference, err := os.Stat(reference)
+		require.NoError(t, err)
+		require.Equal(t, fiReference.Mode().Perm(), fiNew.Mode().Perm())
 	})
 
 	t.Run("OutputToExisting(environment-to-ini)", func(t *testing.T) {

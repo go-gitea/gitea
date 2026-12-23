@@ -125,7 +125,7 @@ key = some
 
 	tmpFile := t.TempDir() + "/test-sub-sec-key.ini"
 	defer os.Remove(tmpFile)
-	err = cfg.SaveTo(tmpFile)
+	err = cfg.SaveTo(tmpFile, 0o600)
 	assert.NoError(t, err)
 	bs, err := os.ReadFile(tmpFile)
 	assert.NoError(t, err)

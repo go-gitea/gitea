@@ -96,7 +96,7 @@ func TestNewConfigProviderFromFile(t *testing.T) {
 	_, _ = sec.NewKey("k1", "a")
 	assert.NoError(t, cfg.Save())
 	_, _ = sec.NewKey("k2", "b")
-	assert.NoError(t, cfg.SaveTo(testFile1))
+	assert.NoError(t, cfg.SaveTo(testFile1, 0o600))
 
 	bs, err := os.ReadFile(testFile)
 	assert.NoError(t, err)
@@ -115,7 +115,7 @@ func TestNewConfigProviderFromFile(t *testing.T) {
 
 		// an existing file keeps the mode the site admin gave it
 		require.NoError(t, os.Chmod(testFile1, 0o640))
-		require.NoError(t, cfg.SaveTo(testFile1))
+		require.NoError(t, cfg.SaveTo(testFile1, 0o600))
 		fi, err := os.Stat(testFile1)
 		require.NoError(t, err)
 		assert.Equal(t, os.FileMode(0o640), fi.Mode().Perm())

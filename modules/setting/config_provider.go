@@ -62,7 +62,7 @@ type ConfigProvider interface {
 	GetSection(name string) (ConfigSection, error)
 	DeleteSection(name string)
 	Save() error
-	SaveTo(filename string) error
+	SaveTo(filename string, newFileMode os.FileMode) error
 
 	DisableSaving()
 	PrepareSaving() (ConfigProvider, error)
@@ -333,7 +333,7 @@ func (p *iniConfigProvider) Save() error {
 			return fmt.Errorf("failed to create %q: %v", filename, err)
 		}
 	}
-	if err := writeIniFile(p.ini, filename); err != nil {
+	if err := writeIniFile(p.ini, filename, 0o600); err != nil {
 		return fmt.Errorf("failed to save %q: %v", filename, err)
 	}
 
@@ -351,20 +351,20 @@ func (p *iniConfigProvider) Save() error {
 	return nil
 }
 
-func (p *iniConfigProvider) SaveTo(filename string) error {
+// SaveTo saves the content into the given file, newFileMode (before umask) only applies if the file doesn't exist yet
+func (p *iniConfigProvider) SaveTo(filename string, newFileMode os.FileMode) error {
 	if p.disableSaving {
 		return errDisableSaving
 	}
-	return writeIniFile(p.ini, filename)
+	return writeIniFile(p.ini, filename, newFileMode)
 }
 
-// writeIniFile creates a new file with owner-only access because it holds secrets, an existing file keeps its mode
-func writeIniFile(cfg *ini.File, filename string) error {
+func writeIniFile(cfg *ini.File, filename string, newFileMode os.FileMode) error {
 	var buf bytes.Buffer
 	if _, err := cfg.WriteTo(&buf); err != nil {
 		return err
 	}
-	return os.WriteFile(filename, buf.Bytes(), 0o600)
+	return os.WriteFile(filename, buf.Bytes(), newFileMode)
 }
 
 // DisableSaving disables the saving function, use PrepareSaving to get clear config options.
