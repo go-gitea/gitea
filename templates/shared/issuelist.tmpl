@@ -115,7 +115,7 @@
 							{{$sep}}
 							<span class="conflicting flex-text-inline">
 								{{svg "octicon-x" 14}}
-								{{ctx.Locale.TrN (len $issue.PullRequest.ConflictedFiles) "repo.pulls.num_conflicting_files_1" "repo.pulls.num_conflicting_files_n" (len $issue.PullRequest.ConflictedFiles)}}
+								{{ctx.Locale.TrPlural "repo.pulls.num_conflicting_files" (len $issue.PullRequest.ConflictedFiles)}}
 							</span>
 						{{end}}
 					{{end}}

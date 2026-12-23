@@ -180,6 +180,7 @@ func NewUserPost(ctx *context.Context) {
 	}
 	if !u.IsTypeBot() && (u.LoginType == auth.NoType || u.LoginType == auth.Plain) {
 		if len(form.Password) < setting.MinPasswordLength {
+			// TODO: use TrPlural for the count
 			ctx.JSONErrorWithField(ctx.Tr("auth.password_too_short", setting.MinPasswordLength), "Password")
 			return
 		}
@@ -458,6 +459,7 @@ func EditUserPost(ctx *context.Context) {
 	if err := user_service.UpdateAuth(ctx, u, authOpts); err != nil {
 		switch {
 		case errors.Is(err, password.ErrMinLength):
+			// TODO: use TrPlural for the count
 			ctx.JSONErrorWithField(ctx.Tr("auth.password_too_short", setting.MinPasswordLength), "Password")
 		case errors.Is(err, password.ErrComplexity):
 			ctx.JSONErrorWithField(password.BuildComplexityError(ctx.Locale), "Password")
@@ -652,6 +654,7 @@ func RemoveUserFromAllOrgs(ctx *context.Context) {
 	}
 
 	if removedCount < len(orgs) {
+		// TODO: use TrPlural for the count
 		ctx.Flash.Warning(ctx.Tr("admin.users.some_orgs_removed", removedCount, len(orgs)))
 	} else {
 		ctx.Flash.Success(ctx.Tr("admin.users.all_orgs_removed"))

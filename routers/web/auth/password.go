@@ -207,6 +207,7 @@ func ResetPasswdPost(ctx *context.Context) {
 		ctx.Data["Err_Password"] = true
 		switch {
 		case errors.Is(err, password.ErrMinLength):
+			// TODO: use TrPlural for the count
 			ctx.RenderWithErrDeprecated(ctx.Tr("auth.password_too_short", setting.MinPasswordLength), tplResetPassword, nil)
 		case errors.Is(err, password.ErrComplexity):
 			ctx.RenderWithErrDeprecated(password.BuildComplexityError(ctx.Locale), tplResetPassword, nil)
@@ -295,6 +296,7 @@ func MustChangePasswordPost(ctx *context.Context) {
 	if err := user_service.UpdateAuth(ctx, ctx.Doer, opts); err != nil {
 		switch {
 		case errors.Is(err, password.ErrMinLength):
+			// TODO: use TrPlural for the count
 			ctx.JSONErrorWithField(ctx.Tr("auth.password_too_short", setting.MinPasswordLength), "Password")
 		case errors.Is(err, password.ErrComplexity):
 			ctx.JSONErrorWithField(password.BuildComplexityError(ctx.Locale), "Password")

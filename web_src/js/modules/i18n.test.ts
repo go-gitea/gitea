@@ -1,13 +1,22 @@
 import {createApp, h} from 'vue';
-import {trN, trSlots, trString} from './i18n.ts';
+import {trPlural, trSlots, trString} from './i18n.ts';
 
-test('trN', () => {
-  expect(trN(0, '%d job', '%d jobs', {lang: 'en-US'})).toEqual('0 jobs');
-  expect(trN(1, '%d job', '%d jobs', {lang: 'en-US'})).toEqual('1 job');
-  expect(trN(2, '%d job', '%d jobs', {lang: 'en-US'})).toEqual('2 jobs');
-  expect(trN(1000, '%d job', '%d jobs', {lang: 'en-US'})).toEqual('1000 jobs');
-  // languages without a distinct singular always use the plural form
-  expect(trN(1, '%d job', '%d jobs', {lang: 'zh-CN'})).toEqual('1 jobs');
+test('trPlural', () => {
+  const en = {lang: 'en-US', one: '{{count}} job', other: '{{count}} jobs'};
+  expect(trPlural(0, en)).toEqual('0 jobs');
+  expect(trPlural(1, en)).toEqual('1 job');
+  expect(trPlural(2, en)).toEqual('2 jobs');
+  expect(trPlural(1000, en)).toEqual('1000 jobs');
+  expect(trPlural(0, {...en, zero: 'no jobs'})).toEqual('no jobs');
+  // languages without a distinct singular always use the `other` form
+  expect(trPlural(1, {...en, lang: 'zh-CN'})).toEqual('1 jobs');
+
+  const ru = {lang: 'ru-RU', one: '{{count}} задача', few: '{{count}} задачи', many: '{{count}} задач', other: '{{count}} задачи'};
+  const ruCases: Array<[number, string]> = [[1, '1 задача'], [2, '2 задачи'], [5, '5 задач'], [11, '11 задач'], [21, '21 задача'], [22, '22 задачи'], [25, '25 задач']];
+  for (const [count, expected] of ruCases) expect(trPlural(count, ru)).toEqual(expected);
+
+  // a missing category falls back to `other`
+  expect(trPlural(5, {lang: 'ru-RU', other: '%d jobs'})).toEqual('5 jobs');
 });
 
 test('trString', () => {
