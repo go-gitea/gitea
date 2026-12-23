@@ -136,37 +136,33 @@ func ListPullRequests(ctx *context.APIContext) {
 		}
 		posterID = poster.ID
 	}
-	var headRepoID int64
-	var headBranch string
-	if head := ctx.FormTrim("head"); head != "" {
-		headRepoID, headBranch, err = parsePullRequestHead(ctx, head)
-		if err != nil {
-			ctx.APIErrorInternal(err)
-			return
-		}
-		if headRepoID == 0 {
-			ctx.SetTotalCountHeader(0)
-			ctx.JSON(http.StatusOK, []*api.PullRequest{})
-			return
-		}
-	}
-	listOptions := utils.GetListOptions(ctx)
-	prs, maxResults, err := issues_model.PullRequests(ctx, ctx.Repo.Repository.ID, &issues_model.PullRequestsOptions{
-		ListOptions: listOptions,
+	opts := &issues_model.PullRequestsOptions{
+		ListOptions: utils.GetListOptions(ctx),
 		IsClosed:    common.ParseIssueFilterStateIsClosed(ctx.FormTrim("state")),
 		SortType:    ctx.FormTrim("sort"),
 		Labels:      labelIDs,
 		MilestoneID: ctx.FormInt64("milestone"),
 		PosterID:    posterID,
 		BaseBranch:  cmp.Or(ctx.FormTrim("base_branch"), ctx.FormTrim("base")),
-		HeadRepoID:  headRepoID,
-		HeadBranch:  headBranch,
-	})
+	}
+	if head := ctx.FormTrim("head"); head != "" {
+		opts.HeadRepoIDs, opts.HeadBranch, err = parsePullRequestHead(ctx, head)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		if len(opts.HeadRepoIDs) == 0 {
+			ctx.SetTotalCountHeader(0)
+			ctx.JSON(http.StatusOK, []*api.PullRequest{})
+			return
+		}
+	}
+	prs, maxResults, err := issues_model.PullRequests(ctx, ctx.Repo.Repository.ID, opts)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	if headRepoID != 0 {
+	if len(opts.HeadRepoIDs) > 0 {
 		for _, pr := range prs {
 			pull_service.StartPullRequestCheckOnView(ctx, pr)
 		}
@@ -178,7 +174,7 @@ func ListPullRequests(ctx *context.APIContext) {
 		return
 	}
 
-	ctx.SetLinkHeader(maxResults, listOptions.PageSize)
+	ctx.SetLinkHeader(maxResults, opts.PageSize)
 	ctx.SetTotalCountHeader(maxResults)
 	ctx.JSON(http.StatusOK, &apiPrs)
 }
@@ -241,24 +237,26 @@ func GetPullRequest(ctx *context.APIContext) {
 }
 
 // parsePullRequestHead treats an inaccessible fork as missing so its existence stays hidden
-func parsePullRequestHead(ctx *context.APIContext, head string) (int64, string, error) {
-	headOwner, headRepoName, headBranch := common.ParseHead(head)
-	_, headRepo, err := common.GetHeadOwnerAndRepo(ctx, ctx.Repo.Repository, headOwner, headRepoName)
-	if errors.Is(err, util.ErrNotExist) || errors.Is(err, util.ErrInvalidArgument) {
-		return 0, "", nil
-	} else if err != nil {
-		return 0, "", err
+func parsePullRequestHead(ctx *context.APIContext, head string) (headRepoIDs []int64, headBranch string, err error) {
+	ownerRepo, headBranch, qualified := strings.Cut(head, ":")
+	if !qualified {
+		return []int64{ctx.Repo.Repository.ID}, head, nil
 	}
-	if headRepo.ID != ctx.Repo.Repository.ID {
+	headOwner, headRepoName, _ := strings.Cut(ownerRepo, "/")
+	headRepos, err := issues_model.FindPullRequestHeadRepos(ctx, ctx.Repo.Repository.ID, headOwner, headRepoName, headBranch)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, headRepo := range headRepos {
 		permHead, err := access_model.GetDoerRepoPermission(ctx, headRepo, ctx.Doer)
 		if err != nil {
-			return 0, "", err
+			return nil, "", err
 		}
-		if !permHead.HasAnyUnitAccessOrPublicAccess() {
-			return 0, "", nil
+		if permHead.HasAnyUnitAccessOrPublicAccess() {
+			headRepoIDs = append(headRepoIDs, headRepo.ID)
 		}
 	}
-	return headRepo.ID, headBranch, nil
+	return headRepoIDs, headBranch, nil
 }
 
 // DownloadPullDiffOrPatch render a pull's raw diff or patch
@@ -993,7 +991,7 @@ func parseCompareInfo(ctx *context.APIContext, compareParam string) (result *git
 	baseRepo := ctx.Repo.Repository
 	compareReq := common.ParseCompareRouterParam(compareParam)
 
-	_, headRepo, err := common.GetHeadOwnerAndRepo(ctx, baseRepo, compareReq.HeadOwner, compareReq.HeadRepoName)
+	_, headRepo, err := common.GetHeadOwnerAndRepo(ctx, baseRepo, compareReq)
 	switch {
 	case errors.Is(err, util.ErrInvalidArgument):
 		ctx.APIError(http.StatusBadRequest, err.Error())

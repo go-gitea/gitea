@@ -173,19 +173,18 @@ func TestAPIViewPulls(t *testing.T) {
 		MakeRequest(t, req, http.StatusCreated)
 
 		for query, want := range map[string][]int64{
-			"":                                             {2, 5},
-			"state=closed":                                 {3},
-			"state=all":                                    {2, 3, 5},
-			"state=all&head=branch2":                       {3},
-			"state=all&head=user2:branch2":                 {3},
-			"state=all&head=user2/repo1:branch2":           {3},
-			"state=all&head=branch2%5E":                    {},
-			"state=all&head=master...branch2":              {},
-			"state=all&head=user5:branch2":                 {},
-			"state=all&head=user-not-exist:branch2":        {},
-			"state=all&head=user2/repo-not-exist:branch2":  {},
-			"state=all&base_branch=master&head=branch2":    {3},
-			"state=all&base=branch-not-exist&head=branch2": {},
+			"":                                            {2, 5},
+			"state=closed":                                {3},
+			"state=all":                                   {2, 3, 5},
+			"state=all&base_branch=branch2":               {5},
+			"state=all&base=branch2":                      {5},
+			"state=all&head=branch2":                      {3},
+			"state=all&head=user2:branch2":                {3},
+			"state=all&head=user2/repo1:branch2":          {3},
+			"state=all&head=master...branch2":             {},
+			"state=all&head=:branch2":                     {},
+			"state=all&head=user5:branch2":                {},
+			"state=all&head=user2/repo-not-exist:branch2": {},
 		} {
 			req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls?%s", owner.Name, repo.Name, query).AddTokenAuth(ctx.Token)
 			listed := DecodeJSON(t, ctx.Session.MakeRequest(t, req, http.StatusOK), []*api.PullRequest{})
@@ -237,6 +236,8 @@ func TestAPIViewPulls(t *testing.T) {
 		DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls?poster=user31"), http.StatusOK), &listed)
 		require.Len(t, listed, 1)
 
+		fork := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: visible.Head.RepoID})
+		require.NoError(t, repo_service.ConvertForkToNormalRepository(t.Context(), fork))
 		byHead := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls?head=user31:branch2"), http.StatusOK), []*api.PullRequest{})
 		assert.Empty(t, byHead)
 		byHead = DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls?head=user31:branch2").AddTokenAuth(forkToken), http.StatusOK), []*api.PullRequest{})

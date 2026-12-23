@@ -6,6 +6,7 @@ package issues
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"gitea.dev/models/db"
 	access_model "gitea.dev/models/perm/access"
@@ -30,7 +31,7 @@ type PullRequestsOptions struct {
 	MilestoneID int64
 	PosterID    int64
 	BaseBranch  string
-	HeadRepoID  int64
+	HeadRepoIDs []int64
 	HeadBranch  string
 }
 
@@ -40,8 +41,8 @@ func listPullRequestStatement(ctx context.Context, baseRepoID int64, opts *PullR
 	if opts.BaseBranch != "" {
 		sess.And("pull_request.base_branch=?", opts.BaseBranch)
 	}
-	if opts.HeadRepoID > 0 {
-		sess.And("pull_request.head_repo_id=? AND pull_request.head_branch=?", opts.HeadRepoID, opts.HeadBranch)
+	if len(opts.HeadRepoIDs) > 0 {
+		sess.In("pull_request.head_repo_id", opts.HeadRepoIDs).And("pull_request.head_branch=?", opts.HeadBranch)
 	}
 
 	sess.Join("INNER", "issue", "pull_request.issue_id = issue.id")
@@ -63,6 +64,18 @@ func listPullRequestStatement(ctx context.Context, baseRepoID int64, opts *PullR
 	}
 
 	return sess
+}
+
+// FindPullRequestHeadRepos returns the owner's repositories, optionally only the named one, with pull requests from the branch
+func FindPullRequestHeadRepos(ctx context.Context, baseRepoID int64, ownerName, repoName, branch string) (repos []*repo_model.Repository, err error) {
+	sess := db.GetEngine(ctx).Table("repository").Select("repository.*").
+		Join("INNER", "`user`", "`user`.id = repository.owner_id").
+		Where("`user`.lower_name = ?", strings.ToLower(ownerName)).
+		And("EXISTS (SELECT 1 FROM pull_request WHERE head_repo_id = repository.id AND base_repo_id = ? AND head_branch = ?)", baseRepoID, branch)
+	if repoName != "" {
+		sess.And("repository.lower_name = ?", strings.ToLower(repoName))
+	}
+	return repos, sess.Find(&repos)
 }
 
 func unmergedPullRequestsByHead(ctx context.Context, repoID int64, branch string) db.Session {
