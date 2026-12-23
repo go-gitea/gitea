@@ -46,11 +46,15 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 	}
 
 	usernameUsers := make(map[string]*user_model.User, len(users))
+	loginNameUsers := make(map[string]*user_model.User, len(users))
 	mailUsers := make(map[string]*user_model.User, len(users))
 	keepActiveUsers := make(container.Set[int64])
 
 	for _, u := range users {
 		usernameUsers[u.LowerName] = u
+		if u.LoginName != "" {
+			loginNameUsers[strings.ToLower(u.LoginName)] = u
+		}
 		mailUsers[strings.ToLower(u.Email)] = u
 	}
 
@@ -97,6 +101,9 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 		var usr *user_model.User
 		if su.Username != "" {
 			usr = usernameUsers[su.LowerName]
+			if usr == nil {
+				usr = loginNameUsers[su.LowerName]
+			}
 		}
 		if usr == nil && su.Mail != "" {
 			usr = mailUsers[strings.ToLower(su.Mail)]
@@ -109,23 +116,29 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 			continue
 		}
 
-		if su.Mail == "" {
-			su.Mail = su.Username + "@localhost.local"
-		}
-
 		fullName := composeFullName(su.Name, su.Surname, su.Username)
 		// If no existing user found, create one
 		if usr == nil {
-			log.Trace("SyncExternalUsers[%s]: Creating user %s", source.AuthSource.Name, su.Username)
+			username, err := resolveLDAPUsername(ctx, su.Username)
+			if err != nil {
+				log.Error("SyncExternalUsers[%s]: Error resolving username %s: %v", source.AuthSource.Name, su.Username, err)
+				continue
+			}
+			mail := su.Mail
+			if mail == "" {
+				mail = username + "@localhost.local"
+			}
+
+			log.Trace("SyncExternalUsers[%s]: Creating user %s", source.AuthSource.Name, username)
 
 			usr = &user_model.User{
-				LowerName:   su.LowerName,
-				Name:        su.Username,
+				LowerName:   strings.ToLower(username),
+				Name:        username,
 				FullName:    fullName,
 				LoginType:   source.AuthSource.Type,
 				LoginSource: source.AuthSource.ID,
 				LoginName:   su.Username,
-				Email:       su.Mail,
+				Email:       mail,
 				IsAdmin:     su.IsAdmin,
 			}
 			overwriteDefault := &user_model.CreateUserOverwriteOptions{
@@ -135,8 +148,11 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 
 			err = user_model.CreateUser(ctx, usr, &user_model.Meta{}, overwriteDefault)
 			if err != nil {
-				log.Error("SyncExternalUsers[%s]: Error creating user %s: %v", source.AuthSource.Name, su.Username, err)
+				log.Error("SyncExternalUsers[%s]: Error creating user %s: %v", source.AuthSource.Name, username, err)
 			} else {
+				usernameUsers[usr.LowerName] = usr
+				loginNameUsers[strings.ToLower(usr.LoginName)] = usr
+				mailUsers[strings.ToLower(usr.Email)] = usr
 				audit.Record(ctx, audit_model.UserCreate, usr)
 				source.syncGPGKeys(ctx, usr, su.GPGPublicKey)
 			}
@@ -152,6 +168,10 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 				_ = user_service.UploadAvatar(ctx, usr, su.Avatar)
 			}
 		} else if updateExisting {
+			mail := su.Mail
+			if mail == "" {
+				mail = usr.Name + "@localhost.local"
+			}
 			// Synchronize SSH Public Key if that attribute is set
 			if isAttributeSSHPublicKeySet && asymkey_service.SynchronizePublicKeys(ctx, usr, source.AuthSource, su.SSHPublicKey, source.SSHKeysAreVerified) {
 				sshKeysNeedUpdate = true
@@ -160,7 +180,7 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 			// Check if user data has changed
 			if (source.AdminFilter != "" && usr.IsAdmin != su.IsAdmin) ||
 				(source.RestrictedFilter != "" && usr.IsRestricted != su.IsRestricted) ||
-				!strings.EqualFold(usr.Email, su.Mail) ||
+				!strings.EqualFold(usr.Email, mail) ||
 				usr.FullName != fullName ||
 				!usr.IsActive {
 				log.Trace("SyncExternalUsers[%s]: Updating user %s", source.AuthSource.Name, usr.Name)
@@ -181,8 +201,8 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 					log.Error("SyncExternalUsers[%s]: Error updating user %s: %v", source.AuthSource.Name, usr.Name, err)
 				}
 
-				if err := user_service.ReplacePrimaryEmailAddress(ctx, usr, su.Mail); err != nil {
-					log.Error("SyncExternalUsers[%s]: Error updating user %s primary email %s: %v", source.AuthSource.Name, usr.Name, su.Mail, err)
+				if err := user_service.ReplacePrimaryEmailAddress(ctx, usr, mail); err != nil {
+					log.Error("SyncExternalUsers[%s]: Error updating user %s primary email %s: %v", source.AuthSource.Name, usr.Name, mail, err)
 				}
 			}
 

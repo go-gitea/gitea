@@ -42,35 +42,47 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 		}
 		sr.Username = userName
 	}
-	if sr.Mail == "" {
-		sr.Mail = sr.Username + "@localhost.local"
-	}
 	isAttributeSSHPublicKeySet := strings.TrimSpace(source.AttributeSSHPublicKey) != ""
 
-	// Update User admin flag if exist
-	if isExist, err := user_model.IsUserExist(ctx, 0, sr.Username); err != nil {
-		return nil, err
-	} else if isExist {
-		if user == nil {
+	// Look up existing user by LoginSource + LoginName first (handles normalized usernames)
+	if user == nil {
+		var has bool
+		var err error
+		user, has, err = user_model.GetIndividualUserByLoginSource(ctx, source.AuthSource.Type, source.AuthSource.ID, loginName)
+		if err != nil {
+			return nil, err
+		}
+		if !has {
+			user = nil
+		}
+	}
+
+	// Fallback to looking up existing user by LDAP username
+	if user == nil {
+		if isExist, err := user_model.IsUserExist(ctx, 0, sr.Username); err != nil {
+			return nil, err
+		} else if isExist {
 			user, err = user_model.GetUserByName(ctx, sr.Username)
 			if err != nil {
 				return nil, err
 			}
 		}
-		if user != nil && !user.ProhibitLogin {
-			opts := &user_service.UpdateOptions{}
-			if source.AdminFilter != "" && user.IsAdmin != sr.IsAdmin {
-				// Change existing admin flag only if AdminFilter option is set
-				opts.IsAdmin = user_service.UpdateOptionFieldFromSync(sr.IsAdmin)
-			}
-			if !sr.IsAdmin && source.RestrictedFilter != "" && user.IsRestricted != sr.IsRestricted {
-				// Change existing restricted flag only if RestrictedFilter option is set
-				opts.IsRestricted = optional.Some(sr.IsRestricted)
-			}
-			if opts.IsAdmin.Has() || opts.IsRestricted.Has() {
-				if err := user_service.UpdateUser(ctx, user, opts); err != nil {
-					return nil, err
-				}
+	}
+
+	// Update User admin/restricted flag if user exists
+	if user != nil && !user.ProhibitLogin {
+		opts := &user_service.UpdateOptions{}
+		if source.AdminFilter != "" && user.IsAdmin != sr.IsAdmin {
+			// Change existing admin flag only if AdminFilter option is set
+			opts.IsAdmin = user_service.UpdateOptionFieldFromSync(sr.IsAdmin)
+		}
+		if !sr.IsAdmin && source.RestrictedFilter != "" && user.IsRestricted != sr.IsRestricted {
+			// Change existing restricted flag only if RestrictedFilter option is set
+			opts.IsRestricted = optional.Some(sr.IsRestricted)
+		}
+		if opts.IsAdmin.Has() || opts.IsRestricted.Has() {
+			if err := user_service.UpdateUser(ctx, user, opts); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -82,11 +94,19 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 			}
 		}
 	} else {
+		username, err := resolveLDAPUsername(ctx, sr.Username)
+		if err != nil {
+			return nil, err
+		}
+		mail := sr.Mail
+		if mail == "" {
+			mail = username + "@localhost.local"
+		}
 		user = &user_model.User{
-			LowerName:   strings.ToLower(sr.Username),
-			Name:        sr.Username,
+			LowerName:   strings.ToLower(username),
+			Name:        username,
 			FullName:    composeFullName(sr.Name, sr.Surname, sr.Username),
-			Email:       sr.Mail,
+			Email:       mail,
 			LoginType:   source.AuthSource.Type,
 			LoginSource: source.AuthSource.ID,
 			LoginName:   userName,
@@ -97,7 +117,7 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 			IsActive:     optional.Some(true),
 		}
 
-		err := user_model.CreateUser(ctx, user, &user_model.Meta{}, overwriteDefault)
+		err = user_model.CreateUser(ctx, user, &user_model.Meta{}, overwriteDefault)
 		if err != nil {
 			return user, err
 		}

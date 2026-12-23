@@ -569,6 +569,7 @@ type globalVarsStruct struct {
 	removeCharsRE            *regexp.Regexp
 	transformDiacritics      transform.Transformer
 	replaceCharsHyphenRE     *regexp.Regexp
+	squashNonAlphaRE         *regexp.Regexp
 	emailToReplacer          *strings.Replacer
 	systemUserNewFuncs       map[int64]func() *User
 	systemUserLowerNameIdMap map[string]int64
@@ -583,6 +584,7 @@ var globalVars = sync.OnceValue(func() *globalVarsStruct {
 		removeCharsRE:        regexp.MustCompile("['`´]"),
 		transformDiacritics:  transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC),
 		replaceCharsHyphenRE: regexp.MustCompile(`[\s~+]`),
+		squashNonAlphaRE:     regexp.MustCompile(`[-._]{2,}`),
 
 		emailToReplacer: strings.NewReplacer(
 			"\n", "",
@@ -606,8 +608,9 @@ var globalVars = sync.OnceValue(func() *globalVarsStruct {
 	return ret
 })
 
-// NormalizeUserName only takes the name part if it is an email address, transforms it diacritics to ASCII characters.
-// It returns a string with the single-quotes removed, and any other non-supported username characters are replaced with a `-` character
+// NormalizeUserName only takes the name part if it is an email address, transforms its diacritics to ASCII characters,
+// removes single-quotes, replaces non-supported whitespace/separator characters with `-`, squashes consecutive
+// non-alphanumeric separators (`-`, `.`, `_`) into a single `-`, and trims leading/trailing separators.
 func NormalizeUserName(s string) (string, error) {
 	vars := globalVars()
 	s, _, _ = strings.Cut(s, "@")
@@ -615,7 +618,10 @@ func NormalizeUserName(s string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to normalize the string of provided username %q at position %d", s, n)
 	}
-	return vars.replaceCharsHyphenRE.ReplaceAllLiteralString(vars.removeCharsRE.ReplaceAllLiteralString(strDiacriticsRemoved, ""), "-"), nil
+	res := vars.replaceCharsHyphenRE.ReplaceAllLiteralString(vars.removeCharsRE.ReplaceAllLiteralString(strDiacriticsRemoved, ""), "-")
+	res = vars.squashNonAlphaRE.ReplaceAllLiteralString(res, "-")
+	res = strings.Trim(res, "-._")
+	return res, nil
 }
 
 var (
