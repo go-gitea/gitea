@@ -358,9 +358,7 @@ func (p *iniConfigProvider) SaveTo(filename string) error {
 	return writeIniFile(p.ini, filename)
 }
 
-// writeIniFile keeps a newly created config file readable by its owner only, it holds
-// SECRET_KEY, INTERNAL_TOKEN and the database and mailer passwords. An existing file keeps
-// the permissions the site admin gave it.
+// writeIniFile creates a new file with owner-only access because it holds secrets, an existing file keeps its mode
 func writeIniFile(cfg *ini.File, filename string) error {
 	var buf bytes.Buffer
 	if _, err := cfg.WriteTo(&buf); err != nil {

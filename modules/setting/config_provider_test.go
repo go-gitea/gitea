@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"gitea.dev/modules/consts"
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestConfigProviderBehaviors(t *testing.T) {
@@ -104,11 +106,19 @@ func TestNewConfigProviderFromFile(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "[foo]\nk1 = a\nk2 = b\n", string(bs))
 
-	// a config file Gitea creates holds secrets, it must not be readable by other users
-	for _, name := range []string{testFile, testFile1} {
-		fi, err := os.Stat(name)
-		assert.NoError(t, err)
-		assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm(), "%s", name)
+	if !consts.IsWindows {
+		for _, name := range []string{testFile, testFile1} {
+			fi, err := os.Stat(name)
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm(), name)
+		}
+
+		// an existing file keeps the mode the site admin gave it
+		require.NoError(t, os.Chmod(testFile1, 0o640))
+		require.NoError(t, cfg.SaveTo(testFile1))
+		fi, err := os.Stat(testFile1)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o640), fi.Mode().Perm())
 	}
 
 	// load existing file and save
