@@ -25,7 +25,7 @@ var PathNameValidator = sync.OnceValue(func() (ret struct {
 	ret.InvalidChars = regexp.MustCompile(`(?i)[<>:"/\\|?*\x{0000}-\x{001F}]`)
 	// invalid filename contents, based on https://github.com/sindresorhus/filename-reserved-regex
 	// "COM10" needs to be opened with UNC "\\.\COM10" on Windows, so itself is valid
-	ret.InvalidNames = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com\d|lpt\d)$`)
+	ret.InvalidNames = regexp.MustCompile(`(?i)^(\.|\.\.|con|prn|aux|nul|com\d|lpt\d)$`)
 	return ret
 })
 
@@ -281,6 +281,11 @@ func fileURLToPathInternal(u *url.URL, isWindows bool) (string, error) {
 		return winPath, nil
 	}
 	return u.Path, nil
+}
+
+// FilePathToURL returns the file:///... url of an absolute filesystem path.
+func FilePathToURL(filePath string) *url.URL {
+	return &url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(filePath), "/")}
 }
 
 // FileURLToPath extracts the path information from a file://... url.

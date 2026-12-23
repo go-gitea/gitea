@@ -21,7 +21,7 @@ import (
 	container_service "gitea.dev/services/packages/container"
 )
 
-func SetPackagesContext(ctx *context.Context, owner *user_model.User) {
+func RenderPackages(ctx *context.Context, owner *user_model.User, template templates.TplName) {
 	pcrs, err := packages_model.GetCleanupRulesByOwner(ctx, owner.ID)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -29,19 +29,21 @@ func SetPackagesContext(ctx *context.Context, owner *user_model.User) {
 	}
 
 	ctx.Data["CleanupRules"] = pcrs
+	ctx.HTML(http.StatusOK, template)
 }
 
 func SetRuleAddContext(ctx *context.Context) {
 	setRuleEditContext(ctx, &packages_model.PackageCleanupRule{})
 }
 
-func SetRuleEditContext(ctx *context.Context, owner *user_model.User) {
+func RenderRuleEdit(ctx *context.Context, owner *user_model.User, template templates.TplName) {
 	pcr := getCleanupRuleByContext(ctx, owner)
 	if pcr == nil {
 		return
 	}
 
 	setRuleEditContext(ctx, pcr)
+	ctx.HTML(http.StatusOK, template)
 }
 
 func setRuleEditContext(ctx *context.Context, pcr *packages_model.PackageCleanupRule) {
@@ -130,7 +132,7 @@ func performRuleEditPost(ctx *context.Context, owner *user_model.User, pcr *pack
 	ctx.Redirect(fmt.Sprintf("%s/rules/%d", redirectURL, pcr.ID))
 }
 
-func SetRulePreviewContext(ctx *context.Context, owner *user_model.User) {
+func RenderRulePreview(ctx *context.Context, owner *user_model.User, template templates.TplName) {
 	ctx.Data["Title"] = ctx.Tr("packages.owner.settings.cleanuprules.preview")
 
 	pcr := getCleanupRuleByContext(ctx, owner)
@@ -203,6 +205,7 @@ func SetRulePreviewContext(ctx *context.Context, owner *user_model.User) {
 
 	ctx.Data["CleanupRule"] = pcr
 	ctx.Data["VersionsToRemove"] = versionsToRemove
+	ctx.HTML(http.StatusOK, template)
 }
 
 func getCleanupRuleByContext(ctx *context.Context, owner *user_model.User) *packages_model.PackageCleanupRule {

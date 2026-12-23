@@ -14,9 +14,10 @@ import (
 	"gitea.dev/modules/session"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
-	"gitea.dev/modules/web"
 	"gitea.dev/services/audit"
+	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
 )
@@ -45,13 +46,19 @@ func TwoFactor(ctx *context.Context) {
 
 // TwoFactorPost validates a user's two-factor authentication token.
 func TwoFactorPost(ctx *context.Context) {
-	form := web.GetForm[*forms.TwoFactorAuthForm](ctx)
-	ctx.Data["Title"] = ctx.Tr("twofa")
+	form := context.GetFetchActionForm[*forms.TwoFactorAuthForm](ctx)
+	if ctx.Written() {
+		return
+	}
 
 	// Ensure user is in a 2FA session.
 	id, hasSession := ctx.Session.Get("twofaUid").(int64)
 	if !hasSession {
 		ctx.ServerErrorAuto(errors.New("not in 2FA session"))
+		return
+	}
+
+	if rejectExpiredPendingOAuth2(ctx) {
 		return
 	}
 
@@ -76,13 +83,9 @@ func TwoFactorPost(ctx *context.Context) {
 			return
 		}
 
-		if err = completePendingLinks(ctx, u); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
+		if finishTwoFactorSignIn(ctx, u, remember) {
+			redirectAfterAuth(ctx)
 		}
-
-		_ = ctx.Session.Set(session.KeyUserHasTwoFactorAuth, true)
-		handleSignIn(ctx, u, remember)
 		return
 	}
 
@@ -91,7 +94,7 @@ func TwoFactorPost(ctx *context.Context) {
 		log.Warn("Failed authentication attempt for %s from %s: invalid two-factor passcode", u.Name, ctx.RemoteAddr())
 	}
 	errMsg := ctx.Tr(util.Iif(tfaResult == auth.TwoFactorResultTooManyAttempts, "auth.twofa_too_many_attempts", "auth.twofa_passcode_incorrect"))
-	ctx.RenderWithErrDeprecated(errMsg, tplTwofa, forms.TwoFactorAuthForm{})
+	ctx.JSONError(errMsg)
 }
 
 // TwoFactorScratch shows the scratch code form for two-factor authentication.
@@ -113,13 +116,19 @@ func TwoFactorScratch(ctx *context.Context) {
 
 // TwoFactorScratchPost validates and invalidates a user's two-factor scratch token.
 func TwoFactorScratchPost(ctx *context.Context) {
-	form := web.GetForm[*forms.TwoFactorScratchAuthForm](ctx)
-	ctx.Data["Title"] = ctx.Tr("twofa_scratch")
+	form := context.GetFetchActionForm[*forms.TwoFactorScratchAuthForm](ctx)
+	if ctx.Written() {
+		return
+	}
 
 	// Ensure user is in a 2FA session.
 	id, hasSession := ctx.Session.Get("twofaUid").(int64)
 	if !hasSession {
 		ctx.ServerErrorAuto(errors.New("not in 2FA session"))
+		return
+	}
+
+	if rejectExpiredPendingOAuth2(ctx) {
 		return
 	}
 
@@ -149,13 +158,7 @@ func TwoFactorScratchPost(ctx *context.Context) {
 			return
 		}
 
-		if err = completePendingLinks(ctx, u); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-
-		handleSignInFull(ctx, u, remember)
-		if ctx.Written() {
+		if !finishTwoFactorSignIn(ctx, u, remember) {
 			return
 		}
 		ctx.Flash.Info(ctx.Tr("auth.twofa_scratch_used"))
@@ -166,5 +169,28 @@ func TwoFactorScratchPost(ctx *context.Context) {
 	if u, err := user_model.GetUserByID(ctx, id); err == nil {
 		audit.RecordAs(ctx, u, audit_model.UserAuthenticationFailTwoFactor, u)
 	}
-	ctx.RenderWithErrDeprecated(ctx.Tr("auth.twofa_scratch_token_incorrect"), tplTwofaScratch, forms.TwoFactorScratchAuthForm{})
+	ctx.JSONError(ctx.Tr("auth.twofa_scratch_token_incorrect"))
+}
+
+// must run before the second factor is consumed, a scratch code would be used up without signing in otherwise
+func rejectExpiredPendingOAuth2(ctx *context.Context) bool {
+	pending, ok := ctx.Session.Get(session.KeyOAuth2PendingSignIn).(pendingOAuth2)
+	if !ok || pending.CreatedUnix.AddDuration(pendingOAuth2MaxAge) >= timeutil.TimeStampNow() {
+		return false
+	}
+	auth_service.ClearSessionKeysForSignIn(ctx.Session)
+	ctx.Flash.Error(ctx.Tr("auth.oauth.signin.error.expired"))
+	ctx.JSONRedirect(setting.AppSubURL + "/user/login")
+	return true
+}
+
+func finishTwoFactorSignIn(ctx *context.Context, user *user_model.User, remember bool) bool {
+	if pending, ok := ctx.Session.Get(session.KeyOAuth2PendingSignIn).(pendingOAuth2); ok {
+		if err := pending.apply(ctx, user); err != nil {
+			ctx.ServerErrorAuto(err)
+			return false
+		}
+	}
+	handleSignInFull(ctx, user, remember)
+	return !ctx.Written()
 }

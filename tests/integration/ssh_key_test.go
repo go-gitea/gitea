@@ -60,13 +60,43 @@ func TestSSHShellWelcome(t *testing.T) {
 			signer, err := gossh.ParsePrivateKey(privateKey)
 			require.NoError(t, err)
 
-			client, err := gossh.Dial("tcp", net.JoinHostPort(setting.SSH.ListenHost, strconv.Itoa(setting.SSH.ListenPort)), &gossh.ClientConfig{
-				User:            setting.SSH.BuiltinServerUser,
-				Auth:            []gossh.AuthMethod{gossh.PublicKeys(signer)},
-				HostKeyCallback: gossh.InsecureIgnoreHostKey(),
+			addr := net.JoinHostPort(setting.SSH.ListenHost, strconv.Itoa(setting.SSH.ListenPort))
+			netConn, err := net.Dial("tcp", addr)
+			require.NoError(t, err)
+			conn, chans, reqs, err := gossh.NewClientConn(netConn, addr, &gossh.ClientConfig{
+				User:              setting.SSH.BuiltinServerUser,
+				Auth:              []gossh.AuthMethod{gossh.PublicKeys(signer)},
+				HostKeyCallback:   gossh.InsecureIgnoreHostKey(),
+				HostKeyAlgorithms: []string{gossh.KeyAlgoMLDSA44Ed25519},
 			})
 			require.NoError(t, err)
+
+			announcement := <-reqs
+			require.Equal(t, "hostkeys-00@openssh.com", announcement.Type)
+			client := gossh.NewClient(conn, chans, reqs)
 			defer client.Close()
+			ok, proofs, err := conn.SendRequest("hostkeys-prove-00@openssh.com", true, announcement.Payload)
+			require.NoError(t, err)
+			require.True(t, ok)
+			for keys := announcement.Payload; len(keys) > 0; {
+				var key, proof struct {
+					Blob []byte
+					Rest []byte `ssh:"rest"`
+				}
+				require.NoError(t, gossh.Unmarshal(keys, &key))
+				require.NoError(t, gossh.Unmarshal(proofs, &proof))
+				keys, proofs = key.Rest, proof.Rest
+				publicKey, err := gossh.ParsePublicKey(key.Blob)
+				require.NoError(t, err)
+				var sig gossh.Signature
+				require.NoError(t, gossh.Unmarshal(proof.Blob, &sig))
+				data := gossh.Marshal(struct {
+					Type      string
+					SessionID []byte
+					Key       []byte
+				}{"hostkeys-prove-00@openssh.com", conn.SessionID(), key.Blob})
+				assert.NoError(t, publicKey.Verify(data, &sig), publicKey.Type())
+			}
 
 			session, err := client.NewSession()
 			require.NoError(t, err)

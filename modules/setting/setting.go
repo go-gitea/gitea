@@ -236,7 +236,8 @@ func LoadSettings() {
 	LoadQueueSettings()
 	loadProjectFrom(CfgProvider)
 	loadMimeTypeMapFrom(CfgProvider)
-	loadFederationFrom(CfgProvider)
+	removedSection(CfgProvider, "federation", "the unfinished federation feature has been removed")
+	loadTrustedX509From(CfgProvider)
 }
 
 // LoadSettingsForInstall initializes the settings for install
@@ -260,5 +261,5 @@ func PanicInDevOrTesting(msg string, a ...any) {
 	if !IsProd || IsInTesting {
 		panic(fmt.Sprintf(msg, a...))
 	}
-	log.ErrorWithSkip(1, msg, a...)
+	log.ErrorWithSkip(1, msg+", stack:\n%s", append(a, log.Stack(2))...)
 }

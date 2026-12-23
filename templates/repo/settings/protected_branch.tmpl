@@ -3,7 +3,7 @@
 		<form class="ui form form-fetch-action" action="{{.Link}}" method="post">
 			<h4 class="ui top attached header">
 				{{if .Rule.RuleName}}
-					{{ctx.Locale.Tr "repo.settings.branch_protection" .Rule.RuleName}}
+					{{ctx.Locale.Tr "repo.settings.branch_protection_title" (HTMLFormat "<b>%s</b>" .Rule.RuleName)}}
 				{{else}}
 					{{ctx.Locale.Tr "repo.settings.branches.add_new_rule"}}
 				{{end}}
@@ -14,17 +14,18 @@
 					<label>{{ctx.Locale.Tr "repo.settings.protect_branch_name_pattern"}}</label>
 					<input name="rule_name" type="text" value="{{.Rule.RuleName}}" required>
 					<input name="rule_id" type="hidden" value="{{.Rule.ID}}">
-					<p class="help tw-ml-0">{{ctx.Locale.Tr "repo.settings.protect_branch_name_pattern_desc" "https://github.com/gobwas/glob"}}</p>
+					{{$globSyntax := ctx.Locale.Tr "repo.settings.glob_syntax_desc" (HTMLFormat `<a href="%s">%s</a>` "https://github.com/gobwas/glob#syntax" "github.com/gobwas/glob")}}
+					<p class="help tw-ml-0">{{$globSyntax}} {{ctx.Locale.Tr "repo.settings.glob_examples" (HTMLFormat "<code>%s</code>, <code>%s</code>" "main" "release/**")}}</p>
 				</div>
 				<div class="field">
 					<label>{{ctx.Locale.Tr "repo.settings.protect_protected_file_patterns"}}</label>
 					<input name="protected_file_patterns" type="text" value="{{.Rule.ProtectedFilePatterns}}">
-					<p class="help tw-ml-0">{{ctx.Locale.Tr "repo.settings.protect_protected_file_patterns_desc" "https://pkg.go.dev/github.com/gobwas/glob#Compile" "github.com/gobwas/glob"}}</p>
+					<p class="help tw-ml-0">{{ctx.Locale.Tr "repo.settings.protect_protected_files_desc"}} {{$globSyntax}} {{ctx.Locale.Tr "repo.settings.glob_examples" (HTMLFormat "<code>%s</code>, <code>%s</code>" ".gitea/workflows/**" "CODEOWNERS")}}</p>
 				</div>
 				<div class="field">
 					<label>{{ctx.Locale.Tr "repo.settings.protect_unprotected_file_patterns"}}</label>
 					<input name="unprotected_file_patterns" type="text" value="{{.Rule.UnprotectedFilePatterns}}">
-					<p class="help tw-ml-0">{{ctx.Locale.Tr "repo.settings.protect_unprotected_file_patterns_desc" "https://pkg.go.dev/github.com/gobwas/glob#Compile" "github.com/gobwas/glob"}}</p>
+					<p class="help tw-ml-0">{{ctx.Locale.Tr "repo.settings.protect_unprotected_files_desc"}} {{$globSyntax}} {{ctx.Locale.Tr "repo.settings.glob_examples" (HTMLFormat "<code>%s</code>, <code>%s</code>" "docs/**" "**.md")}}</p>
 				</div>
 
 				<h5 class="ui dividing header">{{ctx.Locale.Tr "repo.settings.event_push"}}</h5>
@@ -310,13 +311,13 @@
 							<p class="help">{{ctx.Locale.Tr "repo.settings.merge_queue.require_desc" (HTMLFormat "<code>%s</code>" "merge_group") (HTMLFormat "<code>%s**</code>" .MergeQueueBranchPrefix)}}</p>
 						</div>
 					</div>
-					{{$queue := .Rule.MergeQueue.WithDefaults}}
+					{{$queue := .MergeQueue}}
 					<fieldset id="merge_queue_box" class="checkbox-sub-item tw-m-0 tw-border-0 tw-py-0 tw-pr-0" {{if not .Rule.RequireMergeQueue}}disabled inert{{end}}>
 						<div class="field">
 							<label>{{ctx.Locale.Tr "repo.settings.merge_queue.merge_method"}}</label>
 							<select class="ui selection dropdown" name="merge_queue_merge_method">
-								{{range $method, $label := .MergeQueueMethods}}
-									<option value="{{$method}}" {{if eq $queue.MergeMethod $method}}selected{{end}}>{{ctx.Locale.Tr $label}}</option>
+								{{range $method := .MergeQueueMethods}}
+									<option value="{{$method}}" {{if eq $queue.MergeMethod $method}}selected{{end}}>{{ctx.Locale.Tr (index $.MergeQueueMethodLabels $method)}}</option>
 								{{end}}
 							</select>
 							<p class="help">{{ctx.Locale.Tr "repo.settings.merge_queue.merge_method_desc"}}</p>

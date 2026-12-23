@@ -106,7 +106,7 @@ type CreateHookOption struct {
 	// List of events that will trigger this webhook
 	Events []string `json:"events"`
 	// Branch filter pattern to determine which branches trigger the webhook
-	BranchFilter string `json:"branch_filter" binding:"GlobPattern"`
+	BranchFilter string `json:"branch_filter" binding:"MaxSize(4000);GlobPattern"`
 	// Authorization header to include in webhook requests
 	AuthorizationHeader string `json:"authorization_header"`
 	// default: false
@@ -123,7 +123,7 @@ type EditHookOption struct {
 	// List of events that trigger this webhook, omitted or empty keeps the current events
 	Events []string `json:"events"`
 	// Branch filter pattern to determine which branches trigger the webhook, omitted keeps the current value
-	BranchFilter *string `json:"branch_filter" binding:"GlobPattern"`
+	BranchFilter *string `json:"branch_filter" binding:"MaxSize(4000);GlobPattern"`
 	// Authorization header to include in webhook requests, omitted keeps the current value unless the url changes
 	AuthorizationHeader *string `json:"authorization_header"`
 	// Whether the webhook is active and will be triggered
@@ -431,6 +431,7 @@ const (
 	HookIssueReviewRequested HookIssueAction = "review_requested"
 	// HookIssueReviewRequestRemoved is an issue action for removing a review request to someone on a pull request.
 	HookIssueReviewRequestRemoved HookIssueAction = "review_request_removed"
+	HookIssueReviewDismissed      HookIssueAction = "dismissed"
 	HookIssueEnqueued             HookIssueAction = "enqueued"
 	HookIssueDequeued             HookIssueAction = "dequeued"
 )
@@ -535,9 +536,10 @@ func (p *PullRequestPayload) JSONPayload() ([]byte, error) {
 
 // ReviewPayload FIXME
 type ReviewPayload struct {
-	// The review event type: pull_request_review_approved, pull_request_review_rejected or pull_request_review_comment
+	// The review event type: pull_request_review_approved, pull_request_review_rejected or pull_request_review_comment,
+	// for the dismissed action the type of the dismissed review
 	Type string `json:"type"`
-	// The content/body of the review
+	// The content/body of the review, for the dismissed action the dismissal message
 	Content string `json:"content"`
 }
 

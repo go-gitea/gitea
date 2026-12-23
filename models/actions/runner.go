@@ -4,6 +4,7 @@
 package actions
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,12 +18,14 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/shared/types"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
 
+	"golang.org/x/mod/semver"
 	"xorm.io/builder"
 )
 
@@ -60,7 +63,9 @@ type ActionRunner struct {
 	LastActive timeutil.TimeStamp `xorm:"index"`
 
 	// Store labels defined in state file (default: .runner file) of the `runner`
-	AgentLabels []string `xorm:"TEXT"`
+	AgentLabels []string           `xorm:"TEXT"`
+	GroupID     int64              `xorm:"INDEX NOT NULL DEFAULT 0"`
+	Group       *ActionRunnerGroup `xorm:"-"`
 	// Store if this is a runner that only ever get one single job assigned
 	Ephemeral bool `xorm:"ephemeral NOT NULL DEFAULT false"`
 	// Store if this runner is disabled and should not pick up new jobs
@@ -76,6 +81,7 @@ type ActionRunner struct {
 const (
 	RunnerOfflineTime = time.Minute
 	RunnerIdleTime    = 10 * time.Second
+	RunnerStaleTime   = 7 * 24 * time.Hour
 	// RunnerHeartbeatInterval is how often last_online is persisted on poll.
 	// Must stay well below RunnerOfflineTime so runners don't flap to offline.
 	RunnerHeartbeatInterval = 30 * time.Second
@@ -100,11 +106,21 @@ func ShouldPersistLastActive(last timeutil.TimeStamp, now time.Time) bool {
 
 // BelongsToOwnerName before calling, should guarantee that all attributes are loaded
 func (r *ActionRunner) BelongsToOwnerName() string {
-	if r.RepoID != 0 {
+	if r.Repo != nil { // nil if it was deleted without its runners, the same applies to the owner
 		return r.Repo.FullName()
 	}
-	if r.OwnerID != 0 {
+	if r.Owner != nil {
 		return r.Owner.Name
+	}
+	return ""
+}
+
+func (r *ActionRunner) BelongsToOwnerLink() string {
+	if r.Repo != nil {
+		return r.Repo.Link()
+	}
+	if r.Owner != nil {
+		return r.Owner.HomeLink()
 	}
 	return ""
 }
@@ -114,10 +130,13 @@ func (r *ActionRunner) BelongsToOwnerType() types.OwnerType {
 		return types.OwnerTypeRepository
 	}
 	if r.OwnerID != 0 {
+		if r.Owner == nil {
+			return ""
+		}
 		switch r.Owner.Type {
 		case user_model.UserTypeOrganization:
 			return types.OwnerTypeOrganization
-		case user_model.UserTypeIndividual:
+		case user_model.UserTypeIndividual, user_model.UserTypeBot:
 			return types.OwnerTypeIndividual
 		}
 	}
@@ -135,7 +154,15 @@ func (r *ActionRunner) Status() runnerv1.RunnerStatus {
 	return runnerv1.RunnerStatus_RUNNER_STATUS_ACTIVE
 }
 
+var RunnerStatusNames = []string{"active", "idle", "offline", "stale", "never_connected"} // in the order of runnerStatusRankExpr
+
 func (r *ActionRunner) StatusName() string {
+	if r.LastOnline == 0 {
+		return "never_connected"
+	}
+	if time.Since(r.LastOnline.AsTime()) > RunnerStaleTime {
+		return "stale"
+	}
 	return strings.ToLower(strings.TrimPrefix(r.Status().String(), "RUNNER_STATUS_"))
 }
 
@@ -171,37 +198,31 @@ func (r *ActionRunner) EditableInContext(ownerID, repoID int64) bool {
 
 // LoadAttributes loads the attributes of the runner
 func (r *ActionRunner) LoadAttributes(ctx context.Context) error {
-	if r.OwnerID > 0 {
-		var user user_model.User
-		has, err := db.GetEngine(ctx).ID(r.OwnerID).Get(&user)
-		if err != nil {
-			return err
-		}
-		if has {
-			r.Owner = &user
-		}
-	}
-	if r.RepoID > 0 {
-		var repo repo_model.Repository
-		has, err := db.GetEngine(ctx).ID(r.RepoID).Get(&repo)
-		if err != nil {
-			return err
-		}
-		if has {
-			r.Repo = &repo
-		}
-	}
-	return nil
+	return RunnerList{r}.LoadAttributes(ctx)
 }
 
 func (r *ActionRunner) GenerateAndFillToken() {
 	r.Token, r.TokenHash, _ = auth_model.GenerateToken()
 }
 
-// CanMatchLabels checks whether the runner's labels can match a job's "runs-on"
-// See https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idruns-on
-func (r *ActionRunner) CanMatchLabels(jobRunsOn []string) bool {
-	return len(jobRunsOn) > 0 && !slices.ContainsFunc(jobRunsOn, func(label string) bool { return !util.SliceContainsString(r.AgentLabels, label, true) })
+// CanRunJob requires Group to be loaded and ownerGroupNames from FindRunnerGroupNames for the job's repository owner, see https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idruns-on
+func (r *ActionRunner) CanRunJob(runsOnGroup string, runsOnLabels []string, ownerGroupNames container.Set[string]) bool {
+	if runsOnGroup != "" && (r.Group == nil || !slices.Contains(r.Group.runsOnSelectors(), qualifyRunsOnGroup(runsOnGroup, ownerGroupNames))) {
+		return false
+	}
+	return r.matchesRunsOnLabels(runsOnGroup, runsOnLabels)
+}
+
+// matchesRunsOnLabels is CanRunJob without the group check, a job with neither a group nor labels matches no runner
+func (r *ActionRunner) matchesRunsOnLabels(runsOnGroup string, runsOnLabels []string) bool {
+	if runsOnGroup == "" && len(runsOnLabels) == 0 {
+		return false
+	}
+	return !slices.ContainsFunc(runsOnLabels, func(label string) bool { return !util.SliceContainsString(r.AgentLabels, label, true) })
+}
+
+func runnerGroupGrantsCond(repoCond builder.Cond) builder.Cond {
+	return builder.Eq{"group_id": 0}.Or(builder.In("group_id", builder.Select("id").From("action_runner_group").Where(groupGrantsCond(repoCond))))
 }
 
 func init() {
@@ -214,15 +235,20 @@ func init() {
 // repoID != 0 and WithAvailable == true means any runner for the given repo, parent user/org, and global runners
 // ownerID != 0 and repoID == 0 and WithAvailable == false means any runner for the given user/org
 // ownerID != 0 and repoID == 0 and WithAvailable == true means any runner for the given user/org and global runners
+// WithAvailable only includes a grouped runner if its group grants the repo, or for an owner all repos or one of its repos
 type FindRunnerOptions struct {
 	db.ListOptions
 	IDs           []int64
 	RepoID        int64
 	OwnerID       int64 // it will be ignored if RepoID is set
+	GroupID       optional.Option[int64]
 	Sort          string
 	Filter        string
 	IsOnline      optional.Option[bool]
 	IsDisabled    optional.Option[bool]
+	StatusName    string
+	OwnerType     types.OwnerType
+	GlobalOnly    bool // ignored if RepoID or OwnerID is set
 	WithAvailable bool // not only runners belong to, but also runners can be used
 }
 
@@ -237,23 +263,30 @@ func (opts FindRunnerOptions) ToConds() builder.Cond {
 		}
 	}
 
+	if opts.GroupID.Has() {
+		cond = cond.And(builder.Eq{"group_id": opts.GroupID.Value()})
+	}
+
 	if opts.RepoID > 0 {
 		c := builder.NewCond().And(builder.Eq{"repo_id": opts.RepoID})
 		if opts.WithAvailable {
 			c = c.Or(builder.Eq{"owner_id": builder.Select("owner_id").From("repository").Where(builder.Eq{"id": opts.RepoID})})
 			c = c.Or(builder.Eq{"repo_id": 0, "owner_id": 0})
+			c = builder.And(c, runnerGroupGrantsCond(builder.Eq{"repo_id": opts.RepoID}))
 		}
 		cond = cond.And(c)
 	} else if opts.OwnerID > 0 { // OwnerID is ignored if RepoID is set
 		c := builder.NewCond().And(builder.Eq{"owner_id": opts.OwnerID})
 		if opts.WithAvailable {
-			c = c.Or(builder.Eq{"repo_id": 0, "owner_id": 0})
+			c = c.Or(builder.Eq{"repo_id": 0, "owner_id": 0}.And(runnerGroupGrantsCond(builder.In("repo_id", builder.Select("id").From("repository").Where(builder.Eq{"owner_id": opts.OwnerID})))))
 		}
 		cond = cond.And(c)
+	} else if opts.GlobalOnly {
+		cond = cond.And(builder.Eq{"repo_id": 0, "owner_id": 0})
 	}
 
 	if opts.Filter != "" {
-		cond = cond.And(builder.Like{"name", opts.Filter})
+		cond = cond.And(db.BuildCaseInsensitiveLike("name", opts.Filter))
 	}
 
 	if opts.IsOnline.Has() {
@@ -267,26 +300,35 @@ func (opts FindRunnerOptions) ToConds() builder.Cond {
 	if opts.IsDisabled.Has() {
 		cond = cond.And(builder.Eq{"is_disabled": opts.IsDisabled.Value()})
 	}
+	if opts.StatusName != "" {
+		cond = cond.And(builder.Expr(runnerStatusRankExpr()+" = ?", slices.Index(RunnerStatusNames, opts.StatusName)))
+	}
+	if opts.OwnerType != "" {
+		cond = cond.And(builder.Expr(runnerOwnerTypeExpr+" = ?", string(opts.OwnerType)))
+	}
 	return cond
 }
 
-// runnerStatusOrderExpr builds an ORDER BY fragment that ranks runners by their
-// computed status (see ActionRunner.Status): active (0), idle (1), offline (2).
-// The thresholds are evaluated against the current time, mirroring ToConds, so
-// sorting by status groups active and idle runners instead of interleaving them
-// by raw last_online.
-func runnerStatusOrderExpr() string {
+// runnerStatusRankExpr is the SQL equivalent of ActionRunner.StatusName, as index in RunnerStatusNames
+func runnerStatusRankExpr() string {
 	now := time.Now()
-	offlineThreshold := now.Add(-RunnerOfflineTime).Unix()
-	idleThreshold := now.Add(-RunnerIdleTime).Unix()
-	return fmt.Sprintf("CASE WHEN last_online <= %d THEN 2 WHEN last_active <= %d THEN 1 ELSE 0 END", offlineThreshold, idleThreshold)
+	return fmt.Sprintf("CASE WHEN last_online = 0 THEN 4 WHEN last_online <= %d THEN 3 WHEN last_online <= %d THEN 2 WHEN last_active <= %d THEN 1 ELSE 0 END",
+		now.Add(-RunnerStaleTime).Unix(), now.Add(-RunnerOfflineTime).Unix(), now.Add(-RunnerIdleTime).Unix())
 }
+
+const (
+	// runnerOwnerTypeExpr is the SQL equivalent of ActionRunner.BelongsToOwnerType
+	runnerOwnerTypeExpr = "CASE WHEN repo_id > 0 THEN 'repository' WHEN owner_id = 0 THEN 'system-global'" +
+		" ELSE CASE (SELECT `type` FROM `user` WHERE id = owner_id) WHEN 0 THEN 'individual' WHEN 1 THEN 'organization' WHEN 4 THEN 'individual' ELSE '' END END"
+	runnerGroupNameExpr = "COALESCE((SELECT lower_name FROM action_runner_group WHERE id = group_id), '')"
+)
 
 func (opts FindRunnerOptions) ToOrders() string {
 	// A unique tiebreaker (id) is appended so that runners sharing the same
 	// status, last_online or name keep a deterministic order across paginated
 	// queries, otherwise the same runner may appear on more than one page.
-	statusRank := runnerStatusOrderExpr()
+	statusRank := runnerStatusRankExpr()
+	direction := util.Iif(strings.HasSuffix(opts.Sort, "_desc"), " DESC, id ASC", " ASC, id ASC")
 	switch opts.Sort {
 	case "online":
 		// Rank by computed status first so idle runners are not interleaved with
@@ -303,8 +345,31 @@ func (opts FindRunnerOptions) ToOrders() string {
 		return "id DESC"
 	case "oldest":
 		return "id ASC"
+	case "type_asc", "type_desc":
+		return runnerOwnerTypeExpr + direction
+	case "group_asc", "group_desc":
+		return runnerGroupNameExpr + direction
+	case "last_online_asc", "last_online_desc":
+		return "last_online" + direction
 	}
 	return statusRank + " ASC, is_disabled ASC, last_online DESC, id ASC"
+}
+
+// FindAndCountRunners is db.FindAndCount which also sorts by version, databases can't compare these
+func FindAndCountRunners(ctx context.Context, opts FindRunnerOptions) ([]*ActionRunner, int64, error) {
+	if opts.Sort != "version_asc" && opts.Sort != "version_desc" {
+		return db.FindAndCount[ActionRunner](ctx, opts)
+	}
+
+	var runners []*ActionRunner
+	if err := db.GetEngine(ctx).Where(opts.ToConds()).Find(&runners); err != nil {
+		return nil, 0, err
+	}
+	slices.SortFunc(runners, func(a, b *ActionRunner) int {
+		order := semver.Compare("v"+strings.TrimPrefix(a.Version, "v"), "v"+strings.TrimPrefix(b.Version, "v"))
+		return cmp.Or(util.Iif(opts.Sort == "version_desc", -order, order), cmp.Compare(a.ID, b.ID))
+	})
+	return util.PaginateSlice(runners, opts.Page, opts.PageSize), int64(len(runners)), nil
 }
 
 // GetRunnerByUUID returns a runner via uuid
@@ -344,12 +409,12 @@ func UpdateRunner(ctx context.Context, r *ActionRunner, cols ...string) error {
 	return err
 }
 
-func SetRunnerDisabled(ctx context.Context, runner *ActionRunner, isDisabled bool) error {
+func SetRunnerDisabled(ctx context.Context, runner *ActionRunner, isDisabled bool) (changed bool, err error) {
 	if runner.IsDisabled == isDisabled {
-		return nil
+		return false, nil
 	}
 
-	return db.WithTx(ctx, func(ctx context.Context) error {
+	return true, db.WithTx(ctx, func(ctx context.Context) error {
 		runner.IsDisabled = isDisabled
 		if err := UpdateRunner(ctx, runner, "is_disabled"); err != nil {
 			return err

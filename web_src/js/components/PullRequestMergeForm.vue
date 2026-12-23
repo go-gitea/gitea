@@ -142,11 +142,11 @@ async function toggleActionForm(show: boolean) {
     </form>
 
     <div v-show="!showActionForm" class="flex-text-block tw-flex-wrap">
-      <div class="ui buttons" :class="mergeButtonStyleClass" :data-tooltip-content="actionDisabled ? mergeForm.textMergeBlocked : undefined">
+      <div class="ui buttons" :class="mergeButtonStyleClass" :data-tooltip-content="actionDisabled ? mergeForm.textMergeBlocked : undefined" data-tooltip-placement="bottom-start">
         <button ref="mergeButton" class="ui button" type="button" :disabled="actionDisabled" @click="toggleActionForm(true)">
           {{ buttonTexts.button }}
         </button>
-        <button v-if="mergeForm.mergeStyles.length > 1 && !queue" ref="menuTrigger" class="ui icon button" type="button" :aria-label="mergeForm.textSelectMergeStyle">
+        <button v-if="mergeForm.mergeStyles.length > 1 && !queue" ref="menuTrigger" class="ui icon button" :class="{'merge-box-blocked': actionDisabled}" type="button" :aria-label="mergeForm.textSelectMergeStyle">
           <svg-icon name="octicon-triangle-down" :size="14"/>
         </button>
       </div>

@@ -222,17 +222,12 @@ diffloop:
 			fnameBuf = fnameBuf[:cap(fnameBuf)]
 			continue diffloop
 		}
-		if len(fnameBuf) > 0 {
-			if len(treepath) > 0 {
-				if fnameBuf[0] != '/' || bytes.IndexByte(fnameBuf[1:], '/') >= 0 {
-					fnameBuf = fnameBuf[:cap(fnameBuf)]
-					continue diffloop
-				}
-				fnameBuf = fnameBuf[1:]
-			} else if bytes.IndexByte(fnameBuf, '/') >= 0 {
+		if len(fnameBuf) > 0 && treepath != "" {
+			if fnameBuf[0] != '/' {
 				fnameBuf = fnameBuf[:cap(fnameBuf)]
 				continue diffloop
 			}
+			fnameBuf = fnameBuf[1:]
 		}
 
 		idx, ok := paths2ids[string(fnameBuf)]

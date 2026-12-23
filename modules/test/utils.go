@@ -114,23 +114,25 @@ func WriteZipArchive(files map[string]string) *bytes.Buffer {
 	return buf
 }
 
-func WriteTarArchive(files map[string]string) *bytes.Buffer {
-	return WriteTarCompression(func(w io.Writer) io.WriteCloser { return util.NopCloser{Writer: w} }, files)
+func WriteTarArchive(fileGroups ...map[string]string) *bytes.Buffer {
+	return WriteTarCompression(func(w io.Writer) io.WriteCloser { return util.NopCloser{Writer: w} }, fileGroups...)
 }
 
-func WriteTarCompression[WC io.WriteCloser, F func(io.Writer) WC](compression F, files map[string]string) *bytes.Buffer {
+func WriteTarCompression[WC io.WriteCloser, F func(io.Writer) WC](compression F, fileGroups ...map[string]string) *bytes.Buffer {
 	// TODO: to support xz.NewWriter which returns (*Writer, error), it needs a separate function due to the limit of Golang generic
 	buf := &bytes.Buffer{}
 	cw := compression(buf)
 	tw := tar.NewWriter(cw)
-	for name, content := range files {
-		hdr := &tar.Header{
-			Name: name,
-			Mode: 0o600,
-			Size: int64(len(content)),
+	for _, files := range fileGroups {
+		for name, content := range files {
+			hdr := &tar.Header{
+				Name: name,
+				Mode: 0o600,
+				Size: int64(len(content)),
+			}
+			_ = tw.WriteHeader(hdr)
+			_, _ = tw.Write([]byte(content))
 		}
-		_ = tw.WriteHeader(hdr)
-		_, _ = tw.Write([]byte(content))
 	}
 	_ = tw.Close()
 	_ = cw.Close()

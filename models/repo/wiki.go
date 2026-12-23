@@ -43,7 +43,7 @@ func IsErrWikiReservedName(err error) bool {
 }
 
 func (err ErrWikiReservedName) Error() string {
-	return "wiki title is reserved: " + err.Title
+	return "wiki name is reserved: " + err.Title
 }
 
 func (err ErrWikiReservedName) Unwrap() error {

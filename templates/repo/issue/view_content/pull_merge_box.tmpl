@@ -3,7 +3,7 @@
 {{$queued := $mergeBoxData.IsQueued}}
 <div class="timeline-item comment pull-merge-box"
 	data-global-init="initRepoPullMergeBox"
-	{{if $queued}}data-pull-merge-queued{{end}}
+	data-pull-merge-schedule="{{if $queued}}queued{{else if $mergeBoxData.AutoMerge}}auto-merge{{end}}"
 	{{if $mergeBoxData.ReloadingInterval}}
 		data-pull-merge-box-reloading-interval="{{$mergeBoxData.ReloadingInterval}}"
 		data-pull-link="{{$issue.Link}}"
@@ -39,7 +39,7 @@
 					{{template "repo/issue/view_content/pull_merge_section" (dict "MergeBoxSection" $mergeBoxData.WorkInProgressSection)}}
 					{{if or $.HasIssuesOrPullsWritePermission $.IsIssuePoster}}
 					<button type="button" class="ui button tw-shrink-0" data-global-init="initPullRequestWipToggle" data-title="{{$issue.Title}}" data-wip-prefix="{{$.WorkInProgressPrefix}}" data-update-url="{{$issue.Link}}/title">
-						{{ctx.Locale.Tr "repo.pulls.remove_prefix" $.WorkInProgressPrefix}}
+						{{ctx.Locale.Tr "repo.pulls.ready_for_review"}}
 					</button>
 					{{end}}
 				</div>
