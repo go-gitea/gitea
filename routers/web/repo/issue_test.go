@@ -266,7 +266,7 @@ func TestIssueListsRespectUnitReadPermission(t *testing.T) {
 				contexttest.LoadRepo(t, ctx, 1) // restores the owner permission of user2
 			}
 			contexttest.LoadGitRepo(t, ctx)
-			defer ctx.Repo.GitRepo.Close()
+
 			ctx.SetPathParam("id", "1")
 			MilestoneIssuesAndPulls(ctx)
 			assert.Equal(t, http.StatusOK, resp.Code)
@@ -286,7 +286,6 @@ func TestIssuePagesRequireCodeAccess(t *testing.T) {
 		contexttest.LoadUser(t, ctx, 5)
 		contexttest.LoadRepo(t, ctx, 1)
 		contexttest.LoadGitRepo(t, ctx)
-		t.Cleanup(func() { ctx.Repo.GitRepo.Close() })
 		ctx.Repo.Permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypeIssues}, {Type: unit.TypePullRequests}}, perm.AccessModeWrite)
 		ctx.SetPathParam("index", index)
 		return ctx
@@ -322,8 +321,6 @@ func TestRenderTemplateFileContent(t *testing.T) {
 	contexttest.LoadUser(t, ctx, 2)
 	contexttest.LoadRepo(t, ctx, 1)
 	contexttest.LoadGitRepo(t, ctx)
-	defer ctx.Repo.GitRepo.Close()
-
 	ctx.Req.Form.Set("template-file", "README.md") // not a YAML issue form, so the submitted content is kept
 	assert.Equal(t, "content", renderTemplateFileContent(ctx, "content"))
 }

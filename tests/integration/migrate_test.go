@@ -27,28 +27,14 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
-	"gitea.dev/services/migrations"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestMigrateLocalPath(t *testing.T) {
+func TestMigrateUpdateCommentsMigrationsByType(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
-	t.Run("LocalPath", func(t *testing.T) {
-		defer test.MockVariableValue(&setting.ImportLocalPaths, true)()
-
-		adminUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user1"})
-
-		basePath := t.TempDir()
-
-		for _, name := range []string{"lowercase", "mIxeDCaSe"} {
-			localPath := filepath.Join(basePath, name)
-			assert.NoError(t, os.Mkdir(localPath, 0o700))
-			assert.NoError(t, migrations.IsMigrateURLAllowed(localPath, adminUser), "case "+strings.ToLower(name)+" path")
-		}
-	})
 	t.Run("UpdateCommentsMigrationsByType", func(t *testing.T) {
 		err := issues_model.UpdateCommentsMigrationsByType(t.Context(), structs.GithubService, "1", 1)
 		assert.NoError(t, err)
@@ -219,9 +205,10 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 
 	repoName := "migrated-from-mock-gitea"
 	cloneAddr := mockServer.URL + "/gitea/test_repo.git"
+	paddedCredentialAddr := " " + strings.Replace(cloneAddr, "://", "://clone-user:clone-password@", 1)
 
 	req := NewRequestWithJSON(t, "POST", "/api/v1/repos/migrate", &structs.MigrateRepoOptions{
-		CloneAddr:    cloneAddr,
+		CloneAddr:    paddedCredentialAddr,
 		RepoOwnerID:  owner.ID,
 		RepoName:     repoName,
 		Service:      structs.GiteaService.Name(),
@@ -238,6 +225,20 @@ func Test_MigrateFromGiteaToGitea(t *testing.T) {
 	assert.Equal(t, owner.ID, migratedRepo.OwnerID)
 	assert.Equal(t, structs.GiteaService, migratedRepo.OriginalServiceType)
 	assert.Equal(t, cloneAddr, migratedRepo.OriginalURL)
+
+	migratedRepo.OriginalURL = paddedCredentialAddr
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), migratedRepo, "original_url"))
+	issueURL := migratedRepo.Link() + "/issues/4"
+	resp := MakeRequest(t, NewRequest(t, "GET", issueURL), http.StatusOK)
+	assert.NotContains(t, resp.Body.String(), "clone-password")
+	link := NewHTMLParser(t, resp.Body).Find(".issue-content-comment .migrate a")
+	assert.Equal(t, cloneAddr, link.AttrOr("href", ""))
+	assert.Equal(t, mockServer.Listener.Addr().String(), link.Text())
+
+	migratedRepo.OriginalURL = "git@example.com:owner/repo.git"
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), migratedRepo, "original_url"))
+	resp = MakeRequest(t, NewRequest(t, "GET", issueURL), http.StatusOK)
+	AssertHTMLElement(t, NewHTMLParser(t, resp.Body), ".migrate a", 0)
 
 	issueCount := unittest.GetCount(t,
 		&issues_model.Issue{RepoID: migratedRepo.ID},

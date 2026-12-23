@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -438,6 +439,8 @@ func TestRun(t *testing.T) {
 	stdout, _, runErr := gitcmd.NewCommand("config", "--get", "http.proxy").RunStdString(t.Context())
 	require.NoError(t, runErr)
 	assert.Contains(t, stdout, "http://gitea:")
+	assert.Contains(t, SSHProxyCommand(), exe)
+	assert.True(t, strings.HasSuffix(SSHProxyCommand(), " %h %p"))
 
 	_, port, err := net.SplitHostPort(serveConns(t, func(conn net.Conn) {
 		daemon := exec.Command("git", "daemon", "--inetd", "--export-all", "--base-path="+repos)

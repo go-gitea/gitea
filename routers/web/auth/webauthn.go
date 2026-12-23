@@ -151,13 +151,11 @@ func WebAuthnPasskeyLogin(ctx *context.Context) {
 		return
 	}
 
-	if err := completePendingLinks(ctx, user); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
 	remember := false // TODO: implement remember me
 	handleSignInFull(ctx, user, remember)
+	if ctx.Written() {
+		return
+	}
 	ctx.JSONRedirect(consumeAuthRedirectLink(ctx))
 }
 
@@ -213,6 +211,10 @@ func WebAuthnLoginAssertionPost(ctx *context.Context) {
 		_ = ctx.Session.Delete("webauthnAssertion")
 	}()
 
+	if rejectExpiredPendingOAuth2(ctx) {
+		return
+	}
+
 	// Load the user from the db
 	user, err := user_model.GetUserByID(ctx, idSess)
 	if err != nil {
@@ -266,13 +268,8 @@ func WebAuthnLoginAssertionPost(ctx *context.Context) {
 		return
 	}
 
-	if err := completePendingLinks(ctx, user); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
 	remember := ctx.Session.Get("twofaRemember").(bool) //nolint:forcetypeassert // must exist
-	handleSignInFull(ctx, user, remember)
-	_ = ctx.Session.Delete("twofaUid")
-	ctx.JSONRedirect(consumeAuthRedirectLink(ctx))
+	if finishTwoFactorSignIn(ctx, user, remember) {
+		ctx.JSONRedirect(consumeAuthRedirectLink(ctx))
+	}
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -14,6 +15,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
@@ -26,7 +28,7 @@ func TestGitSmartHTTP(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, u *url.URL) {
 		testGitSmartHTTP(t, u)
 		testGitSmartHTTPTokenScopes(t)
-		testRenamedRepoRedirect(t)
+		testRenamedRepo(t, u)
 		testGitArchiveRemote(t, u)
 		t.Run("AnonymousAccess-Repo", func(t *testing.T) { testGitSmartHTTPPrivateRepoAnonymousAccess(t, false) })
 		t.Run("AnonymousAccess-Wiki", func(t *testing.T) { testGitSmartHTTPPrivateRepoAnonymousAccess(t, true) })
@@ -44,42 +46,23 @@ func testGitSmartHTTP(t *testing.T, u *url.URL) {
 		contains     string
 	}{
 		{
-			path: "user2/repo1/info/refs",
+			path: "user2/repo1/info/refs?service=git-upload-pack",
 			code: http.StatusOK,
 		},
 		{
 			method: "HEAD",
-			path:   "user2/repo1/info/refs",
+			path:   "user2/repo1/info/refs?service=git-upload-pack",
 			code:   http.StatusOK,
 		},
 		{
-			path: "user2/repo1/HEAD",
-			code: http.StatusOK,
+			path:     "user2/repo1.git/info/refs",
+			code:     http.StatusBadRequest,
+			contains: "Use smart HTTP instead.",
 		},
 		{
 			path:     "user2/repo2.wiki/info/refs?service=git-upload-pack",
 			code:     http.StatusOK,
 			contains: "ERR wiki doesn't exist",
-		},
-		{
-			path: "user2/repo1/objects/info/alternates",
-			code: http.StatusNotFound,
-		},
-		{
-			path: "user2/repo1/objects/info/http-alternates",
-			code: http.StatusNotFound,
-		},
-		{
-			path: "user2/repo1/../../custom/conf/app.ini",
-			code: http.StatusNotFound,
-		},
-		{
-			path: "user2/repo1/objects/info/../../../../custom/conf/app.ini",
-			code: http.StatusNotFound,
-		},
-		{
-			path: `user2/repo1/objects/info/..\..\..\..\custom\conf\app.ini`,
-			code: http.StatusBadRequest,
 		},
 	}
 
@@ -137,29 +120,38 @@ func testGitSmartHTTPTokenScopes(t *testing.T) {
 	})
 }
 
-func testRenamedRepoRedirect(t *testing.T) {
+func testRenamedRepo(t *testing.T, u *url.URL) {
+	resp := MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs?service=git-upload-pack"), http.StatusOK)
+	assert.Contains(t, resp.Body.String(), "65f1bf27bc3bf70f64657658635e66094edbcb4d refs/tags/v1.1")
+
+	require.NoError(t, repo_model.NewRedirect(t.Context(), 2, unittest.NonexistentID, "broken", "missing"))
+	MakeRequest(t, NewRequest(t, "GET", "/user2/broken/info/refs?service=git-receive-pack").AddBasicAuth("user2"), http.StatusInternalServerError)
+
+	require.NoError(t, repo_model.NewRedirect(t.Context(), 2, 2, "oldrepo2", "repo2"))
+	for _, name := range []string{"oldrepo2", "unused"} {
+		MakeRequest(t, NewRequest(t, "GET", "/user2/"+name+"/info/refs?service=git-upload-pack"), http.StatusUnauthorized)
+		resp = MakeRequest(t, NewRequest(t, "GET", "/user2/"+name+"/info/refs?service=git-upload-pack").AddBasicAuth("user4"), http.StatusNotFound)
+		assert.Equal(t, "Repository not found", resp.Body.String())
+		MakeRequest(t, NewRequest(t, "GET", "/user2/"+name), http.StatusNotFound)
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/"+name).AddBasicAuth("user4"), http.StatusNotFound)
+	}
+
+	cloneURL := u.JoinPath("user2/oldrepo2.git")
+	cloneURL.User = url.UserPassword("user2", userPassword)
+	require.NoError(t, git.Clone(t.Context(), cloneURL.String(), t.TempDir(), git.CloneRepoOptions{}))
+
 	defer test.MockVariableValue(&setting.Service.RequireSignInViewStrict, true)()
-
-	// git client requires to get a 301 redirect response before 401 unauthorized response
-	req := NewRequest(t, "GET", "/user2/oldrepo1/info/refs")
-	resp := MakeRequest(t, req, http.StatusMovedPermanently)
-	redirect := resp.Header().Get("Location")
-	assert.Equal(t, "/user2/repo1/info/refs", redirect)
-
-	req = NewRequest(t, "GET", redirect)
-	resp = MakeRequest(t, req, http.StatusUnauthorized)
-	assert.Equal(t, "Unauthorized\n", resp.Body.String())
-
-	req = NewRequest(t, "GET", redirect).AddBasicAuth("user2")
-	resp = MakeRequest(t, req, http.StatusOK)
-	assert.Contains(t, resp.Body.String(), "65f1bf27bc3bf70f64657658635e66094edbcb4d\trefs/tags/v1.1")
+	MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs?service=git-upload-pack"), http.StatusUnauthorized)
+	MakeRequest(t, NewRequest(t, "GET", "/user2/oldrepo1/info/refs?service=git-upload-pack").AddBasicAuth("user2"), http.StatusOK)
 }
 
 func testGitArchiveRemote(t *testing.T, u *url.URL) {
 	u = u.JoinPath("user27/repo49.git")
-	t.Run("Fetch HEAD archive", doGitRemoteArchive(u.String(), "HEAD"))
-	t.Run("Fetch HEAD archive subpath", doGitRemoteArchive(u.String(), "HEAD", "test"))
-	t.Run("list compression options", doGitRemoteArchive(u.String(), "--list"))
+	t.Run("Fetch HEAD archive", doGitRemoteArchive(u.String(), assertTarArchive, "HEAD"))
+	t.Run("Fetch HEAD archive subpath", doGitRemoteArchive(u.String(), assertTarArchive, "HEAD", "test"))
+	t.Run("list compression options", doGitRemoteArchive(u.String(), func(t *testing.T, formats string) {
+		assert.Contains(t, strings.Fields(formats), "tar")
+	}, "--list"))
 }
 
 // testGitSmartHTTPPrivateRepoAnonymousAccess tests that a private repo with

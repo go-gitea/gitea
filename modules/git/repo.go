@@ -24,12 +24,13 @@ import (
 
 type RepositoryFacade = gitrepo.RepositoryFacade
 
-type RepositoryBase struct {
+type Repository struct {
 	LastCommitCache *LastCommitCache
 
 	repoFacade        RepositoryFacade
 	tagCache          *ObjectCache[*Tag]
 	objectFormatCache ObjectFormat
+	closeHijacked     bool
 
 	mu sync.Mutex
 	// Unfortunately, we can't completely remove the ctx, because CatFileBatch still heavily depends on a parent context.
@@ -68,15 +69,12 @@ func OpenRepository(catFileBatchCtx context.Context, repo RepositoryFacade) (*Re
 		return nil, util.NewNotExistErrorf("no such file or directory")
 	}
 	gitRepo := &Repository{
-		RepositoryBase: RepositoryBase{tagCache: newObjectCache[*Tag](), repoFacade: repo, catFileBatchCtx: catFileBatchCtx},
+		tagCache: newObjectCache[*Tag](), repoFacade: repo, catFileBatchCtx: catFileBatchCtx,
 	}
-	gitRepo.RepositoryBase.LastCommitCache = &LastCommitCache{
+	gitRepo.LastCommitCache = &LastCommitCache{
 		repo:  gitRepo,
 		ttlFn: setting.LastCommitCacheTTLSeconds,
 		cache: cache.GetCache(),
-	}
-	if err = openRepositoryInternal(gitRepo); err != nil {
-		return nil, err
 	}
 	return gitRepo, nil
 }
@@ -93,11 +91,7 @@ func OpenRepositoryLocal(catFileBatchCtx context.Context, localPath string) (_ *
 	return OpenRepository(catFileBatchCtx, gitrepo.RepositoryUnmanaged(localPath))
 }
 
-func (repo *Repository) Close() error {
-	if repo == nil {
-		setting.PanicInDevOrTesting("don't close a nil repository")
-		return nil
-	}
+func (repo *Repository) closeInternal() {
 	repo.LastCommitCache = nil
 	repo.tagCache = nil
 
@@ -108,12 +102,36 @@ func (repo *Repository) Close() error {
 		repo.catFileBatchCloser = nil
 		repo.catFileBatchInUse = false
 	}
-	return repo.closeInternal()
+}
+
+func (repo *Repository) Close() error {
+	if repo == nil {
+		setting.PanicInDevOrTesting("don't close a nil repository")
+		return nil
+	}
+	if !repo.closeHijacked {
+		repo.closeInternal()
+	}
+	return nil
+}
+
+func (repo *Repository) hijackClose() func() {
+	repo.closeHijacked = true
+	return repo.closeInternal
+}
+
+// MustClose is used to make sure the repository is closed and its processes are released.
+// Otherwise, on Windows, the repository may not be able to be renamed or deleted due to the process still holding the working directory.
+func (repo *Repository) MustClose() {
+	if repo == nil {
+		return
+	}
+	repo.closeInternal()
 }
 
 // IsRepoURLAccessible checks if given repository URL is accessible.
-func IsRepoURLAccessible(ctx context.Context, url string) bool {
-	_, _, err := gitcmd.NewCommand("ls-remote", "-q", "-h").AddDynamicArguments(url, "HEAD").RunStdString(ctx)
+func IsRepoURLAccessible(ctx context.Context, url string, envs []string) bool {
+	_, _, err := gitcmd.NewCommand("ls-remote", "-q", "-h").AddDynamicArguments(url, "HEAD").WithEnv(envs).RunStdString(ctx)
 	return err == nil
 }
 
@@ -274,7 +292,7 @@ func (repo *Repository) CatFileBatch() (_ CatFileBatch, closeFunc func(), err er
 
 	// if no cached batcher, make a new managed one, and cache it
 	if repo.catFileBatchCloser == nil {
-		repo.catFileBatchCloser, err = NewBatch(repo.catFileBatchCtx, repo)
+		repo.catFileBatchCloser, err = NewBatch(repo.catFileBatchCtx, repo, nil)
 		if err != nil {
 			repo.catFileBatchCloser = nil // otherwise it is "interface(nil)" and will cause wrong logic
 			return nil, nil, err
@@ -292,7 +310,7 @@ func (repo *Repository) CatFileBatch() (_ CatFileBatch, closeFunc func(), err er
 	}
 
 	// return a temp one (won't be cached or shared)
-	tempBatch, err := NewBatch(repo.catFileBatchCtx, repo)
+	tempBatch, err := NewBatch(repo.catFileBatchCtx, repo, nil)
 	if err != nil {
 		return nil, nil, err
 	}
