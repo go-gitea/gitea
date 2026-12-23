@@ -73,30 +73,20 @@ func disableOrEnableWorkflowFile(ctx *context_module.Context, isEnable bool) {
 	ctx.JSONRedirect(redirectURL)
 }
 
-func PinWorkflow(ctx *context_module.Context) {
-	pinOrUnpinWorkflow(ctx, true)
-}
-
-func UnpinWorkflow(ctx *context_module.Context) {
-	pinOrUnpinWorkflow(ctx, false)
-}
-
-func pinOrUnpinWorkflow(ctx *context_module.Context, isPin bool) {
-	workflow := ctx.FormString("workflow")
-	if len(workflow) == 0 {
+func PinOrUnpinWorkflow(ctx *context_module.Context) {
+	sourceRepoID, workflow := ctx.FormInt64("scoped_workflow_source_repo_id"), ctx.FormString("workflow")
+	if workflow == "" {
 		ctx.JSONError("workflow is required")
 		return
 	}
 
 	cfgUnit := ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeActions)
 	cfg := cfgUnit.ActionsConfig()
-	sourceRepoID := ctx.FormInt64("scoped_workflow_source_repo_id")
-	if isPin {
+	if ctx.PathParam("action") == "pin" {
 		cfg.PinWorkflow(sourceRepoID, workflow)
 	} else {
 		cfg.UnpinWorkflow(sourceRepoID, workflow)
 	}
-
 	if err := repo_model.UpdateRepoUnitConfig(ctx, cfgUnit); err != nil {
 		ctx.ServerErrorAuto(err)
 		return

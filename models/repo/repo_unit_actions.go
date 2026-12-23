@@ -81,8 +81,7 @@ type ActionsConfig struct {
 	DisabledWorkflows []string
 	// DisabledScopedWorkflows maps a scoped workflow's source repository ID to the entry names opted out of in this repository.
 	DisabledScopedWorkflows map[int64][]string
-	// PinnedWorkflows maps a workflow source repository ID, 0 for this repository's own workflows, to the pinned entry names.
-	PinnedWorkflows map[int64][]string `json:"pinned_workflows,omitempty"`
+	PinnedWorkflows         map[int64][]string `json:"pinned_workflows,omitempty"` // by source repository ID, 0 for this repository's own workflows
 	// CollaborativeOwnerIDs is a list of owner IDs used to share actions from private repos.
 	// Only workflows from the private repos whose owners are in CollaborativeOwnerIDs can access the current repo's actions.
 	CollaborativeOwnerIDs []int64
@@ -149,9 +148,12 @@ func (cfg *ActionsConfig) PinWorkflow(sourceRepoID int64, workflowID string) {
 }
 
 func (cfg *ActionsConfig) UnpinWorkflow(sourceRepoID int64, workflowID string) {
-	if cfg.IsWorkflowPinned(sourceRepoID, workflowID) {
-		cfg.PinnedWorkflows[sourceRepoID] = util.SliceRemoveAll(cfg.PinnedWorkflows[sourceRepoID], workflowID)
+	workflowIDs := util.SliceRemoveAll(cfg.PinnedWorkflows[sourceRepoID], workflowID)
+	if len(workflowIDs) == 0 {
+		delete(cfg.PinnedWorkflows, sourceRepoID)
+		return
 	}
+	cfg.PinnedWorkflows[sourceRepoID] = workflowIDs
 }
 
 func (cfg *ActionsConfig) AddCollaborativeOwner(ownerID int64) {

@@ -95,6 +95,22 @@
   margin-left: auto;
 }
 
+.item > .workflow-pin-button {
+  margin: -8px -8px -8px auto;
+  padding: 8px;
+  color: var(--color-text-light-2);
+  flex-shrink: 0;
+  visibility: hidden;
+}
+.item > .workflow-pin-button.pinned,
+.item:hover > .workflow-pin-button,
+.item:focus-within > .workflow-pin-button {
+  visibility: visible;
+}
+.scoped-workflow-group > .item > .label + .workflow-pin-button {
+  margin-left: 0; /* the label already takes the free space */
+}
+
 .action-view-header {
   display: flex;
   flex-direction: column;
