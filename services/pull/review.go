@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -327,19 +328,20 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	}
 
 	pr := issue.PullRequest
-	releaser, err := globallock.Lock(ctx, getPullReviewLockKey(pr.ID)) // the head must not move until the review is stored
-	if err != nil {
-		return nil, nil, err
-	}
-	defer releaser()
-
 	var stale bool
+	release := func() {}
 	if reviewType != issues_model.ReviewTypeApprove && reviewType != issues_model.ReviewTypeReject {
 		stale = false
 	} else {
 		if issue.IsClosed {
 			return nil, nil, ErrSubmitReviewOnClosedPR
 		}
+
+		var err error
+		if release, err = globallock.Lock(ctx, getPullReviewLockKey(pr.ID)); err != nil { // the head must not move until the review is stored
+			return nil, nil, err
+		}
+		defer release()
 
 		headCommitID, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 		if err != nil {
@@ -360,7 +362,7 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	if err != nil {
 		return nil, nil, err
 	}
-	releaser()
+	release()
 	if reviewType == issues_model.ReviewTypePending {
 		return review, nil, nil
 	}
@@ -387,15 +389,22 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	return review, comm, nil
 }
 
-// dismissStaleApprovals dismisses the approvals if the branch protection asks for it and returns the created comments
-func dismissStaleApprovals(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, approvals issues_model.ReviewList) ([]*issues_model.Comment, error) {
-	if len(approvals) == 0 {
-		return nil, nil
-	}
+// dismissStaleApprovals dismisses the stale approvals if the branch protection asks for it and returns the created comments
+func dismissStaleApprovals(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) ([]*issues_model.Comment, error) {
 	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
 	if err != nil || pb == nil || !pb.DismissStaleApprovals {
 		return nil, err
 	}
+	approvals, err := issues_model.FindReviews(ctx, issues_model.FindReviewOptions{
+		ListOptions: db.ListOptionsAll,
+		IssueID:     pr.IssueID,
+		Types:       []issues_model.ReviewType{issues_model.ReviewTypeApprove},
+		Dismissed:   optional.Some(false),
+	})
+	if err != nil {
+		return nil, err
+	}
+	approvals = slices.DeleteFunc(approvals, func(review *issues_model.Review) bool { return !review.Stale })
 	if err := approvals.LoadIssues(ctx); err != nil {
 		return nil, err
 	}

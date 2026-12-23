@@ -264,9 +264,8 @@ func TestPullReopenSyncsHead(t *testing.T) {
 			commitID, err := git.GetFullCommitID(t.Context(), repo1, pr.GetGitHeadRefName())
 			require.NoError(t, err)
 			testSubmitReview(t, ownerSession, "user2", "repo1", index, commitID, "approve", http.StatusOK)
+			testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", "not approved, head ref moved\n") // the push hook handles the reviews, the queued push task can run later
 			testIssueClose(t, posterSession, "user2", "repo1", index)
-			testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", "not approved, head ref moved\n")
-			require.NoError(t, pull_service.PushToBaseRepo(t.Context(), pr)) // the push hook moves the head ref before the queued push task handles the reviews
 			reopenWeb(t)
 			review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, CommitID: commitID, Type: issues_model.ReviewTypeApprove})
 			assert.True(t, review.Stale)

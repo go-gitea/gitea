@@ -5,7 +5,6 @@
 package pull
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -242,9 +241,13 @@ func TestStaleReviews(t *testing.T) {
 		push("submodule")
 		assertReview(t, review, true, false)
 		push("old")
-		assertReview(t, review, false, false)
-		push("submodule")
-		push("reworded") // the same content in another commit
+		assertReview(t, review, true, false)
+	})
+
+	t.Run("ReviewedCommitPruned", func(t *testing.T) {
+		push("old")
+		review := addReview(t, issues_model.ReviewTypeApprove, strings.Repeat("ab", 20))
+		push("reworded")
 		assertReview(t, review, false, false)
 	})
 
@@ -288,14 +291,22 @@ func TestStaleReviews(t *testing.T) {
 		require.NoError(t, reviewErr)
 		assertReview(t, review, true, false)
 
-		push("old")
-		_, _, err = syncPullHead(ctx, doer, pr, func(ctx context.Context, _ *issues_model.PullRequest) (string, error) {
-			locked, release, err := globallock.TryLock(ctx, getPullReviewLockKey(pr.ID))
-			release()
-			assert.False(t, locked, "head synchronized without the lock")
-			return commitID("submodule"), err
-		})
+		release, err = globallock.Lock(ctx, getPullReviewLockKey(pr.ID))
 		require.NoError(t, err)
+		defer release()
+		pushed := make(chan struct{})
+		go func() {
+			defer close(pushed)
+			push("old")
+		}()
+		select {
+		case <-pushed:
+			assert.Fail(t, "head synchronized without the lock")
+		case <-time.After(500 * time.Millisecond):
+		}
+		release()
+		<-pushed
+		assertReview(t, review, true, false)
 	})
 
 	t.Run("DismissOnlyOutdated", func(t *testing.T) {
@@ -315,7 +326,34 @@ func TestStaleReviews(t *testing.T) {
 		assertReview(t, approval, false, false)
 		push("submodule")
 		assertReview(t, approval, true, true)
-		assertReview(t, comment, false, false)
+	})
+
+	t.Run("FailedCommit", func(t *testing.T) {
+		push("old")
+		approval := addReview(t, issues_model.ReviewTypeApprove, oldCommitID)
+		exec := func(sqls ...string) {
+			for _, sql := range sqls {
+				_, err := db.GetEngine(ctx).Exec(sql)
+				require.NoError(t, err)
+			}
+		}
+		exec("PRAGMA foreign_keys=ON", "CREATE TABLE test_parent (id INTEGER PRIMARY KEY)",
+			"CREATE TABLE test_child (id INTEGER REFERENCES test_parent(id) DEFERRABLE INITIALLY DEFERRED)",
+			"CREATE TRIGGER test_fail_commit AFTER UPDATE OF dismissed ON review BEGIN INSERT INTO test_child VALUES (1); END")
+		comments, err := movePullHead(ctx, doer, pr, oldCommitID, commitID("submodule"))
+		exec("DROP TRIGGER test_fail_commit", "DROP TABLE test_child", "DROP TABLE test_parent", "PRAGMA foreign_keys=OFF")
+		require.Error(t, err)
+		assert.Empty(t, comments, "nothing was dismissed, so nobody may be notified")
+		assertReview(t, approval, false, false)
+	})
+
+	t.Run("BaseBranchMissing", func(t *testing.T) {
+		push("old")
+		approval := addReview(t, issues_model.ReviewTypeApprove, oldCommitID)
+		require.NoError(t, git.RemoveRef(ctx, repo, git.BranchPrefix+pr.BaseBranch))
+		setHead("submodule")
+		require.NoError(t, syncReopenedPullHead(ctx, pr, doer))
+		assertReview(t, approval, true, true)
 	})
 }
 

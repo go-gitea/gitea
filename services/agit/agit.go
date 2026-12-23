@@ -244,7 +244,10 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 			return nil, fmt.Errorf("ProcReceive: %w", err)
 		}
 		pr.HeadCommitID = opts.NewCommitIDs[i]
-		if err = pull_service.SyncAgitPullHead(ctx, pusher, pr, oldCommitID); err != nil {
+		if err = pull_service.SyncAgitPullHead(ctx, pusher, pr, oldCommitID, opts.NewCommitIDs[i]); pull_service.IsErrSHADoesNotMatch(err) {
+			reject(i, "the pull request has been updated meanwhile")
+			continue
+		} else if err != nil {
 			return nil, fmt.Errorf("failed to update pull ref. Error: %w", err)
 		}
 

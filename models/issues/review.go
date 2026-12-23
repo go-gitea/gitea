@@ -635,9 +635,10 @@ func GetTeamReviewerByIssueIDAndTeamID(ctx context.Context, issueID, teamID int6
 	return review, err
 }
 
-// UpdateReviewsStale sets whether the content of the pull request changed since the reviews
-func UpdateReviewsStale(ctx context.Context, reviewIDs []int64, stale bool) error {
-	_, err := db.GetEngine(ctx).In("id", reviewIDs).NoAutoTime().Cols("stale").Update(&Review{Stale: stale})
+// MarkReviewsAsStale marks existing reviews as stale
+func MarkReviewsAsStale(ctx context.Context, issueID int64) (err error) {
+	_, err = db.GetEngine(ctx).Exec("UPDATE `review` SET stale=? WHERE issue_id=?", true, issueID)
+
 	return err
 }
 
