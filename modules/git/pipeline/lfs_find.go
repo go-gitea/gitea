@@ -9,6 +9,7 @@ import (
 	"context"
 	"io"
 	"sort"
+	"strings"
 
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
@@ -71,11 +72,12 @@ func findLFSFileFunc(ctx context.Context, repo *git.Repository, objectID git.Obj
 				continue
 			case "commit":
 				// Read in the commit to get its tree and in case this is one of the last used commits
-				curCommit, err = git.CommitFromReader(git.MustIDFromString(commitID), io.LimitReader(batchReader, info.Size))
+				readSize := min(info.Size, git.MaxGitObjectSize)
+				curCommit, err = git.CommitFromReader(git.MustIDFromString(commitID), io.LimitReader(batchReader, readSize))
 				if err != nil {
 					return nil, err
 				}
-				if _, err := batchReader.Discard(1); err != nil {
+				if err := git.DiscardFull(batchReader, info.Size-readSize+1); err != nil {
 					return nil, err
 				}
 
@@ -95,7 +97,7 @@ func findLFSFileFunc(ctx context.Context, repo *git.Repository, objectID git.Obj
 						result := LFSResult{
 							Name:         curPath + fname,
 							SHA:          curCommit.ID.String(),
-							Summary:      curCommit.MessageTitle(),
+							Summary:      strings.Clone(curCommit.MessageTitle()), // don't keep the whole message in memory
 							When:         curCommit.Author.When,
 							ParentHashes: curCommit.Parents,
 						}

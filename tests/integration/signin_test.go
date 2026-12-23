@@ -15,6 +15,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/web"
@@ -172,6 +173,10 @@ func TestRequireSignInView(t *testing.T) {
 		MakeRequest(t, req, http.StatusOK)
 		req = NewRequest(t, "GET", "/-/ws")
 		MakeRequest(t, req, http.StatusUpgradeRequired)
+
+		req = NewRequestWithJSON(t, "POST", "/user2/repo1/markup", &api.MarkupOption{Mode: "comment", Text: "text"})
+		MakeRequest(t, req, http.StatusSeeOther)
+		loginUser(t, "user2").MakeRequest(t, req, http.StatusOK)
 	})
 	t.Run("RequireSignInView", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.Service.RequireSignInViewStrict, true)()

@@ -5,6 +5,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/glob"
@@ -46,7 +47,10 @@ func (f *PathFilter) detect(ctx context.Context, gitRepo *git.Repository, acts m
 			continue
 		}
 		changedFiles, err := f.getChangedFiles(ctx, gitRepo, base, head)
-		if err != nil {
+		if errors.Is(err, git.ErrTooManyChangedFiles) {
+			f.budget = 0
+			return detectMatched
+		} else if err != nil {
 			log.Error("GetFilesChangedBetween [base: %s, head: %s]: %v", base, head, err)
 			return detectNotApplicable
 		}

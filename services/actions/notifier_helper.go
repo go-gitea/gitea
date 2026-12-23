@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
@@ -187,6 +188,10 @@ func notify(ctx context.Context, input *notifyInput) error {
 	if ref == "" {
 		log.Warn("Ref of event %q is empty, will fall back to the default branch", input.Event)
 		ref = git.RefNameFromBranch(input.Repo.DefaultBranch)
+	}
+	if utf8.RuneCountInString(ref.ShortName()) > 255 { // a run for it can't be stored, and long names are expensive to match
+		log.Warn("repo %s: skipped run because the ref name is too long", input.Repo.FullName())
+		return nil
 	}
 
 	commit, err := gitRepo.GetCommit(ctx, cmp.Or(input.CommitID, ref.String()))

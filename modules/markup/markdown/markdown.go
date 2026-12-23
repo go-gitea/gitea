@@ -68,26 +68,11 @@ func (s *goldmarkEmphasisParser) Parse(parent ast.Node, block text.Reader, pc pa
 	return s.InlineParser.Parse(parent, block, pc)
 }
 
-func goldmarkDefaultParser() parser.Parser {
-	return parser.NewParser(parser.WithBlockParsers(parser.DefaultBlockParsers()...),
-		parser.WithInlineParsers([]gmutil.PrioritizedValue{
-			gmutil.Prioritized(parser.NewCodeSpanParser(), 100),
-			gmutil.Prioritized(parser.NewLinkParser(), 200),
-			gmutil.Prioritized(parser.NewAutoLinkParser(), 300),
-			gmutil.Prioritized(parser.NewRawHTMLParser(), 400),
-			gmutil.Prioritized(goldmarkNewEmphasisParser(), 500),
-		}...),
-		parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...),
-	)
-}
-
 func specializedMarkdown() (goldmark.Markdown, *internal.RenderVarMutable[internal.RenderInternal]) {
 	internalVar := &internal.RenderVarMutable[internal.RenderInternal]{}
 	return goldmark.New(
-		goldmark.WithParser(goldmarkDefaultParser()),
+		goldmark.WithParser(common.NewLimitedParser(goldmarkNewEmphasisParser())),
 		goldmark.WithExtensions(
-			extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)),
-			extension.Strikethrough,
 			extension.TaskList,
 			extension.DefinitionList,
 			common.FootnoteExtension,
@@ -105,7 +90,11 @@ func specializedMarkdown() (goldmark.Markdown, *internal.RenderVarMutable[intern
 		),
 		goldmark.WithRendererOptions(
 			html.WithUnsafe(),
-			renderer.WithNodeRenderers(gmutil.Prioritized(NewHTMLRenderer(internalVar), 10)),
+			renderer.WithNodeRenderers(
+				gmutil.Prioritized(NewHTMLRenderer(internalVar), 10),
+				gmutil.Prioritized(extension.NewStrikethroughHTMLRenderer(), 500),
+				gmutil.Prioritized(extension.NewTableHTMLRenderer(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)), 500),
+			),
 		),
 	), internalVar
 }

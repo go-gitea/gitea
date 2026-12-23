@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"gitea.dev/actionslib/pkg/model"
+	"gitea.dev/actionslib/pkg/protocol"
 	runnerv1 "gitea.dev/actionslib/runner/v1"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
@@ -408,38 +410,39 @@ func runnerStillServes(ctx context.Context, runner *ActionRunner, job *ActionRun
 }
 
 // ReleaseTaskForRunner reverts a freshly-claimed but undelivered task: it deletes
-// the task together with its steps and returns the job to the waiting queue. It is
+// the task together with its steps and moves the job to nextStatus. It is
 // used when assembling the runner response fails after the job was already claimed,
 // so the job is not stranded in running state with no runner ever executing it.
-func ReleaseTaskForRunner(ctx context.Context, task *ActionTask) error {
-	return db.WithTx(ctx, func(ctx context.Context) error {
+func ReleaseTaskForRunner(ctx context.Context, task *ActionTask, nextStatus Status) (*ActionRunJob, error) {
+	return db.WithTx2(ctx, func(ctx context.Context) (*ActionRunJob, error) {
 		e := db.GetEngine(ctx)
 
 		job, err := GetRunJobByRepoAndID(ctx, task.RepoID, task.JobID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
-		job.Status = StatusWaiting
+		job.Status = nextStatus
 		job.Started = 0
+		job.Stopped = util.Iif(nextStatus.IsDone(), timeutil.TimeStampNow(), 0)
 		job.TaskID = 0
 		// Guard on task_id and status so we only release while the job still
 		// references this task and has not progressed past running.
-		n, err := UpdateRunJob(ctx, job, builder.Eq{"task_id": task.ID, "status": StatusRunning}, "status", "started", "task_id")
+		n, err := UpdateRunJob(ctx, job, builder.Eq{"task_id": task.ID, "status": StatusRunning}, "status", "started", "stopped", "task_id")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if n != 1 {
-			return fmt.Errorf("release task %d: job %d no longer references it", task.ID, task.JobID)
+			return nil, fmt.Errorf("release task %d: job %d no longer references it", task.ID, task.JobID)
 		}
 
 		if _, err := e.Delete(&ActionTaskStep{TaskID: task.ID}); err != nil {
-			return err
+			return nil, err
 		}
 		if _, err := e.ID(task.ID).Delete(&ActionTask{}); err != nil {
-			return err
+			return nil, err
 		}
-		return nil
+		return job, nil
 	})
 }
 
@@ -469,10 +472,10 @@ func getRunIDByTaskID(ctx context.Context, taskID int64) (runID int64, _ error) 
 	return runID, nil
 }
 
-// UpdateTaskByState updates the task by the state.
+// UpdateTaskByState updates the task by the state, together with its outputs, so that no dependent job starts without them.
 // It will always update the task if the state is not final, even there is no change.
 // So it will update ActionTask.Updated to avoid the task being judged as a zombie task.
-func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.TaskState) (*ActionTask, error) {
+func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.TaskState, outputs map[string]string) (*ActionTask, error) {
 	stepStates := map[int64]*runnerv1.StepState{}
 	for _, v := range state.Steps {
 		stepStates[v.Id] = v
@@ -498,6 +501,21 @@ func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.Task
 			return util.ErrNotExist
 		} else if runnerID != task.RunnerID {
 			return errors.New("invalid runner for task")
+		}
+
+		for key, value := range outputs {
+			if len(key) > protocol.MaxOutputKeyLength || len(value) > protocol.MaxOutputValueLength {
+				log.Warn("Ignore the output %q of task %d because its key or value is too long: %d", key, taskID, len(value))
+				continue
+			}
+			// There's another limitation on GitHub that the total of all outputs in a workflow run can be a maximum of 50 MB.
+			// We don't check the total size here because it's not easy to do, and it doesn't really worth it.
+			// See https://docs.github.com/en/actions/using-jobs/defining-outputs-for-jobs
+
+			key, value = strings.ReplaceAll(key, "\x00", " "), strings.ReplaceAll(value, "\x00", " ") // postgresql doesn't like "\x00"
+			if err := InsertTaskOutputIfNotExist(ctx, taskID, key, value); err != nil {
+				return fmt.Errorf("store task %d output %q: %w", taskID, key, err)
+			}
 		}
 
 		if task.Status.IsDone() {

@@ -25,8 +25,7 @@ import (
 )
 
 // MaxJobNumPerRun is the maximum number of jobs in a single run.
-// https://docs.github.com/en/actions/reference/limits#existing-system-limits
-const MaxJobNumPerRun = 256
+const MaxJobNumPerRun = jobparser.MaxJobNumPerRun
 
 // ActionRunJob represents a job of a run
 type ActionRunJob struct {

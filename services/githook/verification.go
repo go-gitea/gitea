@@ -61,6 +61,9 @@ func readAndVerifyCommitsFromShaReader(ctx context.Context, input io.ReadCloser,
 		if err != nil {
 			return err
 		}
+		if info.Size > git.MaxGitObjectSize {
+			return &errUnverifiedCommit{sha} // a signature must not be checked against a part of the commit
+		}
 		commit, err := git.CommitFromReader(git.MustIDFromString(sha), io.LimitReader(rd, info.Size))
 		if err != nil {
 			return err

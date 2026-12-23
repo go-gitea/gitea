@@ -6,6 +6,7 @@ package actions
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -159,7 +160,7 @@ func readWorkflowEvents(content []byte) (events []*jobparser.Event, static bool,
 	if err = validateEventFilterSizes(events); err != nil {
 		return nil, true, err
 	}
-	if err = ValidateWorkflowContent(content); err != nil {
+	if err = ValidateWorkflowContent(content); err != nil && !errors.Is(err, util.ErrInvalidArgument) { // a workflow above a limit is reported when it is triggered
 		return nil, !bytes.Contains(content, []byte("${{")), err
 	}
 	return events, false, nil

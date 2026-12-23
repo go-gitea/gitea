@@ -20,6 +20,7 @@ import (
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestOneDevServerVersion(t *testing.T) {
@@ -63,6 +64,25 @@ func TestOneDevServerVersion(t *testing.T) {
 		_, err := downloader().getServerVersion(t.Context())
 		assert.ErrorContains(t, err, "server version request failed")
 	})
+}
+
+func TestOneDevChangeComments(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, util.Iif(r.URL.Path == "/~api/issues/1/changes", `[
+			{"data": {"content": "from content", "comment": "ignored"}},
+			{"data": {"other": 1, "comment": "from comment"}},
+			{"data": {"content": {"a": 1}, "comment": "ignored"}},
+			{"data": {"content": null, "comment": "ignored"}}
+		]`, "[]"))
+	}))
+	defer server.Close()
+	baseURL, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	comments, _, err := NewOneDevDownloader(t.Context(), baseURL, "", "", "repo").GetComments(t.Context(), &base.Issue{ForeignIndex: 1, Context: onedevIssueContext{}})
+	require.NoError(t, err)
+	require.Len(t, comments, 2)
+	assert.Equal(t, "from content", comments[0].Content)
+	assert.Equal(t, "from comment", comments[1].Content)
 }
 
 func TestOneDevDownloadRepo(t *testing.T) {

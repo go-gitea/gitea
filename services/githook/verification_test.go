@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/private"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -174,4 +175,8 @@ func TestVerifyCommits(t *testing.T) {
 
 	err = verifyCommits(t.Context(), objectFormat.EmptyObjectID().String(), "gitea-missing-revision", gitRepo, nil)
 	assert.ErrorContains(t, err, "fatal: ambiguous argument 'gitea-missing-revision'")
+
+	defer test.MockVariableValue(&git.MaxGitObjectSize, 100)()
+	err = verifyCommits(t.Context(), testCases[0].base, testCases[0].head, gitRepo, nil)
+	assert.True(t, isErrUnverifiedCommit(err), "unexpected error: %v", err)
 }

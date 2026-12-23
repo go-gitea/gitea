@@ -47,14 +47,17 @@ func checkRunJobLimit(ctx context.Context, runID, attemptID int64, adding int) e
 		return fmt.Errorf("count existing jobs of run %d attempt %d: %w", runID, attemptID, err)
 	}
 	if existing+int64(adding) > actions_model.MaxJobNumPerRun {
-		return runJobLimitError()
+		return workflowLimitError(jobparser.ErrTooManyJobs)
 	}
 	return nil
 }
 
-func runJobLimitError() error {
-	err := util.NewInvalidArgumentErrorf("workflow run exceeds the maximum of %d jobs", actions_model.MaxJobNumPerRun)
-	return util.ErrorWrapTranslatable(err, "actions.runs.invalid_workflow_helper", err.Error())
+// workflowLimitError shows users which limit a workflow exceeds, other errors are returned as they are.
+func workflowLimitError(err error) error {
+	if errors.Is(err, util.ErrInvalidArgument) {
+		return util.ErrorWrapTranslatable(err, "actions.runs.invalid_workflow_helper", err.Error())
+	}
+	return err
 }
 
 type reusableWorkflowSource struct {
@@ -422,7 +425,7 @@ func insertCallerChildren(ctx context.Context, run *actions_model.ActionRun, att
 		jobparser.WithInputs(inputs),
 	)
 	if err != nil {
-		return fmt.Errorf("parse called workflow for caller %d: %w", caller.ID, err)
+		return workflowLimitError(fmt.Errorf("parse called workflow for caller %d: %w", caller.ID, err))
 	}
 	if len(childWorkflows) == 0 {
 		return fmt.Errorf("called workflow for caller %d (uses %q) has no jobs", caller.ID, caller.CallUses)
