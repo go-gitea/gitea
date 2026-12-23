@@ -184,6 +184,24 @@ func TestIssueDependencyCrossRepoVisibility(t *testing.T) {
 	}
 
 	assertDependencyVisible(false)
+
+	// writing issues of this repository doesn't reveal issues of other repositories
+	blockedIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: 1, Index: 4})
+	assert.NoError(t, issues_model.CreateIssueDependency(t.Context(), user1, blockedIssue, dependencyIssue))
+	writer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+	targetRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: targetIssue.RepoID})
+	assert.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), targetRepo, writer, perm.AccessModeWrite))
+	writerSession := loginUser(t, writer.Name)
+	writerToken := getTokenForLoggedInUser(t, writerSession, auth_model.AccessTokenScopeReadIssue)
+	resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/issues/4/dependencies").AddTokenAuth(writerToken), http.StatusOK)
+	dependencies := DecodeJSON(t, resp, []*api.Issue{})
+	if assert.Len(t, dependencies, 1) {
+		assert.Equal(t, "HIDDEN", dependencies[0].Title)
+		assert.Zero(t, dependencies[0].Index)
+		assert.Nil(t, dependencies[0].Repo)
+	}
+	resp = writerSession.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues/4"), http.StatusOK)
+	assert.NotContains(t, resp.Body.String(), dependencyRepo.FullName())
 	user40 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 40})
 	assert.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), dependencyRepo, user40, perm.AccessModeRead))
 	assertDependencyVisible(true)

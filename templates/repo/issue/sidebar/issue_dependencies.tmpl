@@ -74,32 +74,7 @@
 						</div>
 					</div>
 				{{end}}
-				{{if $.CanCreateIssueDependencies}}
-					{{range .BlockedByDependenciesNotPermitted}}
-						<div class="item {{if .Issue.IsClosed}}is-closed{{end}} flex-left-right">
-							<div class="item-left">
-								<div class="gt-ellipsis">
-									<span data-tooltip-content="{{ctx.Locale.Tr "repo.issues.dependency.no_permission.can_remove"}}">{{svg "octicon-lock" 16}}</span>
-									<span class="gt-ellipsis issue-dependency-title" data-tooltip-content="#{{.Issue.Index}} {{.Issue.Title | ctx.RenderUtils.RenderEmoji}}">
-										#{{.Issue.Index}} {{.Issue.Title | ctx.RenderUtils.RenderEmoji}}
-									</span>
-								</div>
-								<div class="tw-text-xs gt-ellipsis" data-tooltip-content="{{.Repository.OwnerName}}/{{.Repository.Name}}">
-									{{.Repository.OwnerName}}/{{.Repository.Name}}
-								</div>
-							</div>
-							<div class="item-right">
-								{{if and $.CanCreateIssueDependencies (not $.Repository.IsArchived)}}
-									<button type="button" class="btn interact-fg show-modal" data-modal="#issue-remove-dependency-confirm"
-										data-modal-remove-dependency-id="{{.Issue.ID}}" data-modal-dependency-type="blockedBy"
-										data-tooltip-content="{{ctx.Locale.Tr "repo.issues.dependency.remove_info"}}">
-										{{svg "octicon-trash" 16}}
-									</button>
-								{{end}}
-							</div>
-						</div>
-					{{end}}
-				{{else if .BlockedByDependenciesNotPermitted}}
+				{{if .BlockedByDependenciesNotPermitted}}
 					<div class="item gt-ellipsis">
 						<span>{{ctx.Locale.TrN (len .BlockedByDependenciesNotPermitted) "repo.issues.dependency.no_permission_1" "repo.issues.dependency.no_permission_n" (len .BlockedByDependenciesNotPermitted)}}</span>
 					</div>

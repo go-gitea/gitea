@@ -1712,7 +1712,6 @@
   "repo.issues.dependency.pr_no_dependencies": "No dependencies set.",
   "repo.issues.dependency.no_permission_1": "You do not have permission to read %d dependency",
   "repo.issues.dependency.no_permission_n": "You do not have permission to read %d dependencies",
-  "repo.issues.dependency.no_permission.can_remove": "You do not have permission to read this dependency but can remove this dependency",
   "repo.issues.dependency.add": "Add dependency…",
   "repo.issues.dependency.cancel": "Cancel",
   "repo.issues.dependency.remove": "Remove",

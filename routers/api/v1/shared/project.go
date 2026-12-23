@@ -25,6 +25,8 @@ import (
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	project_service "gitea.dev/services/projects"
+
+	"xorm.io/builder"
 )
 
 // projectScope identifies whose projects a route operates on. Exactly one of Repo /
@@ -1612,17 +1614,12 @@ func ListProjectColumnIssues(ctx *context.APIContext) {
 		ProjectIDs: []int64{project.ID}, // joins project_issue so the column sorting applies
 		SortType:   "project-column-sorting",
 	}
+	// reading the board doesn't imply reading issues and pull requests
+	issuesOpts.RepoCond = issues_model.ReadableRepoCond(ctx.Doer)
 	if scope.Repo != nil {
-		// the route already established repo read access, and every issue here is that repo's
-		issuesOpts.RepoIDs = []int64{scope.Repo.ID}
+		issuesOpts.RepoCond = builder.And(builder.Eq{"issue.repo_id": scope.Repo.ID}, issuesOpts.RepoCond)
 	} else {
-		// an owner-level board spans repositories, so filter to what this doer may see
 		issuesOpts.Owner = scope.Owner
-		if user_model.DoerCanViewPrivate(ctx.Doer) {
-			issuesOpts.Doer = ctx.Doer
-		} else {
-			issuesOpts.AllPublic = true
-		}
 	}
 
 	count, err := issues_model.CountIssues(ctx, issuesOpts)

@@ -4,13 +4,16 @@
 package markup
 
 import (
+	"errors"
 	"testing"
 
+	"gitea.dev/models/auth"
 	issue_model "gitea.dev/models/issues"
 	perm_model "gitea.dev/models/perm"
 	"gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
@@ -36,6 +39,15 @@ func TestRenderHelperIssueIconTitle(t *testing.T) {
 		ctx.Repo.Permission.SetUnitsWithDefaultAccessMode([]*repo.RepoUnit{{Type: unit.TypeWiki}}, perm_model.AccessModeRead)
 		issueA := unittest.AssertExistsAndLoadBean(t, &issue_model.Issue{}, builder.Eq{"repo_id": 1, "`index`": 1, "is_pull": false})
 		issueB := unittest.AssertExistsAndLoadBean(t, &issue_model.Issue{}, builder.Eq{"repo_id": 1, "`index`": 2, "is_pull": true})
+		for _, scope := range []auth.AccessTokenScope{auth.AccessTokenScopeReadRepository, auth.AccessTokenScopeReadIssue} {
+			tokenCtx, _ := contexttest.MockContext(t, "/", contexttest.MockContextOption{Render: templates.PageRenderer()})
+			contexttest.LoadRepo(t, tokenCtx, 1)
+			tokenCtx.Doer = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+			tokenCtx.Doer.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, scope)
+			_, err = renderRepoIssueIconTitle(tokenCtx, markup.RenderIssueIconTitleOptions{LinkHref: "/link", IssueIndex: issueA.Index})
+			assert.Equal(t, scope == auth.AccessTokenScopeReadRepository, errors.Is(err, util.ErrPermissionDenied), "%s: %v", scope, err)
+		}
+
 		for _, issueIndex := range []int64{issueA.Index, issueB.Index} {
 			_, err = renderRepoIssueIconTitle(ctx, markup.RenderIssueIconTitleOptions{
 				LinkHref:   "/link",

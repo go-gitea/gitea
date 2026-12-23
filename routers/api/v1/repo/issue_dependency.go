@@ -69,8 +69,6 @@ func GetIssueDependencies(ctx *context.APIContext) {
 
 	listOptions := utils.GetListOptions(ctx)
 
-	canWrite := ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
-
 	blockerIssues := make([]*issues_model.Issue, 0, min(listOptions.PageSize, setting.API.MaxResponseItems))
 
 	// Get the issues this issue depends on, i.e. the `<#b>`: `<issue> <- <#b>`
@@ -102,30 +100,10 @@ func GetIssueDependencies(ctx *context.APIContext) {
 
 		// check permission
 		if !perm.CanReadIssuesOrPulls(blocker.Issue.IsPull) {
-			if !canWrite {
-				hiddenBlocker := &issues_model.DependencyInfo{
-					Issue: issues_model.Issue{
-						Title: "HIDDEN",
-					},
-				}
-				blocker = hiddenBlocker
-			} else {
-				confidentialBlocker := &issues_model.DependencyInfo{
-					Issue: issues_model.Issue{
-						RepoID:   blocker.Issue.RepoID,
-						Index:    blocker.Index,
-						Title:    blocker.Title,
-						IsClosed: blocker.IsClosed,
-						IsPull:   blocker.IsPull,
-					},
-					Repository: repo_model.Repository{
-						ID:        blocker.Issue.Repo.ID,
-						Name:      blocker.Issue.Repo.Name,
-						OwnerName: blocker.Issue.Repo.OwnerName,
-					},
-				}
-				confidentialBlocker.Issue.Repo = &confidentialBlocker.Repository
-				blocker = confidentialBlocker
+			blocker = &issues_model.DependencyInfo{
+				Issue: issues_model.Issue{
+					Title: "HIDDEN",
+				},
 			}
 		}
 		blockerIssues = append(blockerIssues, &blocker.Issue)
