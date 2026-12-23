@@ -163,7 +163,7 @@ func SearchGlobalIssues(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	issues, err := issues_model.GetIssuesByIDs(ctx, ids, true)
+	issues, err := common.GetSearchedIssues(ctx, ctx.Doer, ids)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return

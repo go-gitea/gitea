@@ -248,7 +248,7 @@ func SearchIssues(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	issues, err := issues_model.GetIssuesByIDs(ctx, ids, true)
+	issues, err := common.GetSearchedIssues(ctx, ctx.Doer, ids)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
