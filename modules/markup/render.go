@@ -81,6 +81,7 @@ type RenderOptions struct {
 type TocShowInSectionType string
 
 const (
+	TocHidden        TocShowInSectionType = ""
 	TocShowInSidebar TocShowInSectionType = "sidebar"
 	TocShowInMain    TocShowInSectionType = "main"
 )
@@ -279,6 +280,10 @@ func RenderWithRenderer(ctx *RenderContext, renderer Renderer, input io.Reader, 
 	ctx.usedByRender = true
 	if ctx.RenderHelper != nil {
 		defer ctx.RenderHelper.CleanUp()
+	}
+
+	if ctx.RenderOptions.EnableHeadingIDGeneration {
+		ctx.TocShowInSection = TocShowInSidebar // the default for all formats, renderers can override it by document options
 	}
 
 	finalProcessor := ctx.RenderInternal.Init(output, extraHeadHTML)

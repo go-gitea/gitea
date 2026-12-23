@@ -163,6 +163,15 @@ func markupRenderToHTML(ctx *context.Context, renderCtx *markup.RenderContext, r
 	return escaped, output, nil
 }
 
+func renderSidebarTocHTML(renderCtx *markup.RenderContext) template.HTML {
+	if renderCtx.TocShowInSection != markup.TocShowInSidebar || len(renderCtx.TocHeadingItems) == 0 {
+		return ""
+	}
+	sb := &strings.Builder{}
+	markup.RenderTocHeadingItems(renderCtx, map[string]string{"open": ""}, sb)
+	return template.HTML(sb.String())
+}
+
 func checkHomeCodeViewable(ctx *context.Context) {
 	if ctx.Repo.Permission.HasUnits() {
 		if ctx.Repo.Repository.IsBeingCreated() {

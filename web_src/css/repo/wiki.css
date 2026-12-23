@@ -35,17 +35,6 @@
   margin-top: 1em;
 }
 
-.repository.wiki .wiki-content-toc ul {
-  margin: 0;
-  list-style: none;
-  padding: 5px 0 5px 1em;
-}
-
-.repository.wiki .wiki-content-toc ul ul {
-  border-left: 1px var(--color-secondary);
-  border-left-style: dashed;
-}
-
 @media (max-width: 767.98px) {
   .repository.wiki .wiki-content-main.with-sidebar,
   .repository.wiki .wiki-content-sidebar {

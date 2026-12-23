@@ -4,12 +4,16 @@
 package markup_test
 
 import (
+	"io"
 	"regexp"
+	"strings"
 	"testing"
 
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/test"
+
+	_ "gitea.dev/modules/markup/orgmode"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -60,4 +64,29 @@ include_toc: true
 <h2 id="user-content-outer-first-second">Outer <div><h3>First</h3> <h3 id="user-content-given">Second</h3></div></h2>
 `
 	assert.Equal(t, expected, result)
+}
+
+func TestTocShowInSection(t *testing.T) {
+	cases := []struct {
+		name, file, content string
+		section             markup.TocShowInSectionType
+		headings            []string
+	}{
+		{"MarkdownDefault", "a.md", "# A\n## B", markup.TocShowInSidebar, []string{"A", "B"}},
+		{"MarkdownMain", "a.md", "---\ninclude_toc: true\n---\n# A", markup.TocShowInMain, []string{"A"}},
+		{"MarkdownHidden", "a.md", "---\ninclude_toc: false\n---\n# A", markup.TocHidden, nil},
+		{"Orgmode", "a.org", "* A\n** B", markup.TocShowInSidebar, []string{"A", "B"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			renderCtx := markup.NewTestRenderContext().WithEnableHeadingIDGeneration(true).WithRelativePath(c.file)
+			assert.NoError(t, markup.Render(renderCtx, strings.NewReader(c.content), io.Discard))
+			assert.Equal(t, c.section, renderCtx.TocShowInSection)
+			var headings []string
+			for _, item := range renderCtx.TocHeadingItems {
+				headings = append(headings, strings.TrimSpace(item.InnerText))
+			}
+			assert.Equal(t, c.headings, headings)
+		})
+	}
 }

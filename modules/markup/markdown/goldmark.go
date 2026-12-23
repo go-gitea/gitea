@@ -84,13 +84,11 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 	})
 
 	if ctx.RenderOptions.EnableHeadingIDGeneration {
-		showTocInMain := tocMode == "true" /* old behavior, in main view */ || tocMode == "main"
-		showTocInSidebar := !showTocInMain && tocMode != "false" // not hidden, not main, then show it in sidebar
-		switch {
-		case showTocInMain:
+		switch tocMode {
+		case "true" /* old behavior, in main view */, "main":
 			ctx.TocShowInSection = markup.TocShowInMain
-		case showTocInSidebar:
-			ctx.TocShowInSection = markup.TocShowInSidebar
+		case "false":
+			ctx.TocShowInSection = markup.TocHidden
 		}
 	}
 

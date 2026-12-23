@@ -1,7 +1,8 @@
 import type {InplaceRenderPlugin} from '../render/plugin.ts';
 import {newInplacePluginPdfViewer} from '../render/plugins/inplace-pdf-viewer.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
-import {createElementFromHTML} from '../utils/dom.ts';
+import {localUserSettings} from '../modules/user-settings.ts';
+import {createElementFromHTML, toggleElem} from '../utils/dom.ts';
 import {errorMessage} from '../modules/errors.ts';
 import {html} from '../utils/html.ts';
 import {basename} from '../utils.ts';
@@ -50,7 +51,23 @@ async function renderRawFileToContainer(container: HTMLElement, rawFileLink: str
   }
 }
 
+function initFileViewSidebarToggle(btn: HTMLElement) {
+  const settingKey = 'file-view-sidebar-visible';
+  const elSidebar = document.querySelector(`#${btn.getAttribute('aria-controls')}`)!;
+  const toggleSidebar = (visible: boolean) => {
+    toggleElem(elSidebar, visible);
+    btn.setAttribute('aria-expanded', String(visible));
+  };
+  toggleSidebar(localUserSettings.getBoolean(settingKey));
+  btn.addEventListener('click', () => {
+    const visible = btn.getAttribute('aria-expanded') !== 'true';
+    toggleSidebar(visible);
+    localUserSettings.setBoolean(settingKey, visible);
+  });
+}
+
 export function initRepoFileView(): void {
+  registerGlobalInitFunc('initFileViewSidebarToggle', initFileViewSidebarToggle);
   registerGlobalInitFunc('initRepoFileView', async (elFileView: HTMLElement) => {
     initInplacePluginsOnce();
     const rawFileLink = elFileView.getAttribute('data-raw-file-link')!;

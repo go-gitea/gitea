@@ -309,6 +309,16 @@ html[data-gitea-theme-dark="false"] .markup img[src*="#gh-dark-mode-only"] {
   display: none;
 }
 
+.markup.sidebar-toc ul {
+  margin: 0;
+  list-style: none;
+  padding: 5px 0 5px 1em;
+}
+
+.markup.sidebar-toc ul ul {
+  border-left: 1px dashed var(--color-secondary);
+}
+
 .file-view.markup,
 .markup.rich-diff {
   padding: 1em 2em;

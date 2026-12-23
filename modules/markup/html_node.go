@@ -96,7 +96,7 @@ func processNodeHeadingAndID(ctx *RenderContext, node *html.Node) {
 			}
 		}
 	}
-	if ctx.TocShowInSection != "" {
+	if ctx.TocShowInSection != TocHidden {
 		nodeText := getNodeText(node, &nodeTextCached)
 		if nodeText != "" && attrIDVal != "" {
 			ctx.TocHeadingItems = append(ctx.TocHeadingItems, &TocHeadingItem{

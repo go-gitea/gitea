@@ -96,10 +96,18 @@
 			{{if and .ReadmeInList .CanEditReadmeFile}}
 				<a class="btn interact-fg" data-tooltip-content="{{ctx.Locale.Tr "repo.editor.edit_this_file"}}" href="{{.RepoLink}}/_edit/{{PathEscapeSegments .BranchName}}/{{PathEscapeSegments .FileTreePath}}">{{svg "octicon-pencil"}}</a>
 			{{end}}
+			{{if .FileViewSidebarTocHTML}}
+				<button type="button" class="btn interact-fg" data-global-init="initFileViewSidebarToggle" aria-expanded="false" aria-controls="file-view-sidebar" data-tooltip-content="{{ctx.Locale.Tr "toc"}}">{{svg "octicon-list-unordered"}}</button>
+			{{end}}
 		</div>
 	</h4>
 
-	<div class="ui bottom attached segment file-view-container">
+	<div class="ui bottom attached segment file-view-container {{if .FileViewSidebarTocHTML}}with-sidebar{{end}}">
+		{{if .FileViewSidebarTocHTML}}
+			<nav id="file-view-sidebar" class="file-view-sidebar tw-hidden" aria-label="{{ctx.Locale.Tr "toc"}}">
+				<div class="markup sidebar-toc">{{.FileViewSidebarTocHTML}}</div>
+			</nav>
+		{{end}}
 		{{if not .RenderAsMarkup}}
 			{{template "repo/unicode_escape_prompt" dict "EscapeStatus" .EscapeStatus}}
 		{{end}}

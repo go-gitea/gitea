@@ -281,11 +281,7 @@ func wikiView(ctx *context.Context, ctxWiki *wiki_service.WikiContext) {
 		return
 	}
 
-	if rctx.TocShowInSection == markup.TocShowInSidebar && len(rctx.TocHeadingItems) > 0 {
-		sb := strings.Builder{}
-		markup.RenderTocHeadingItems(rctx, map[string]string{"open": ""}, &sb)
-		ctx.Data["WikiSidebarTocHTML"] = template.HTML(sb.String())
-	}
+	ctx.Data["WikiSidebarTocHTML"] = renderSidebarTocHTML(rctx)
 
 	if !wikiPrepareSubPages(ctx, ctxWiki, curPage) {
 		return

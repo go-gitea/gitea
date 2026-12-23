@@ -217,6 +217,7 @@ func prepareToRenderReadmeFile(ctx *context.Context, subfolder string, readmeFil
 			delete(ctx.Data, "RenderAsMarkup")
 		}
 		ctx.Data["EscapeStatus"], ctx.Data["FileContent"] = escapeStatus, fileContent
+		ctx.Data["FileViewSidebarTocHTML"] = renderSidebarTocHTML(rctx)
 	}
 
 	if ctx.Data["RenderAsMarkup"] == nil {
