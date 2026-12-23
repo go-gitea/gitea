@@ -5,7 +5,9 @@ package integration
 
 import (
 	"encoding/xml"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -14,6 +16,7 @@ import (
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	api "gitea.dev/modules/structs"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
@@ -170,6 +173,35 @@ func TestFeedUser(t *testing.T) {
 				// a token with repository read scope is allowed
 				MakeRequest(t, reqAllowed, http.StatusOK)
 			})
+		}
+	})
+
+	t.Run("RepoIssuesTokenScope", func(t *testing.T) {
+		writeIssue := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteIssue)
+		for index, body := range map[int]string{1: "comment on an issue", 2: "comment on a pull request"} {
+			req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/comments", index), &api.CreateIssueCommentOption{Body: body})
+			MakeRequest(t, req.AddTokenAuth(writeIssue), http.StatusCreated)
+		}
+
+		for _, tc := range []struct {
+			name, password string
+			visible        bool
+		}{
+			{"password", userPassword, true},
+			{"all", getUserToken(t, "user2", auth_model.AccessTokenScopeAll), true},
+			{"read:issue", getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopeReadIssue), true},
+			{"write:issue", getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository, auth_model.AccessTokenScopeWriteIssue), true},
+			{"read:repository", getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository), false},
+		} {
+			for _, link := range []string{"/user2/repo1.rss", "/user2/repo1.atom", "/api/v1/repos/user2/repo1/activities/feeds"} {
+				resp := MakeRequest(t, NewRequest(t, "GET", link).AddBasicAuth("user2", tc.password), http.StatusOK)
+				body := resp.Body.String()
+				assert.Contains(t, body, "comment on a pull request", "%s %s", tc.name, link)
+				assert.Equal(t, tc.visible, strings.Contains(body, "comment on an issue"), "%s %s", tc.name, link)
+				if strings.HasPrefix(link, "/api/") {
+					assert.Equal(t, strconv.Itoa(len(DecodeJSON(t, resp, []*api.Activity{}))), resp.Header().Get("X-Total-Count"), tc.name)
+				}
+			}
 		}
 	})
 

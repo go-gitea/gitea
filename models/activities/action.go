@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
@@ -466,13 +467,15 @@ func FeedDateCond(opts GetFeedsOptions) builder.Cond {
 	return cond
 }
 
+var issueActionTypes = []ActionType{ActionCreateIssue, ActionCommentIssue, ActionCloseIssue, ActionReopenIssue}
+
 // actionUnits lists the action types that show content of a repository unit
 var actionUnits = []struct {
 	unitType unit.Type
 	opTypes  []ActionType
 }{
 	{unit.TypeCode, []ActionType{ActionCommitRepo, ActionPushTag, ActionDeleteTag, ActionDeleteBranch, ActionMirrorSyncPush, ActionMirrorSyncCreate, ActionMirrorSyncDelete}},
-	{unit.TypeIssues, []ActionType{ActionCreateIssue, ActionCommentIssue, ActionCloseIssue, ActionReopenIssue}},
+	{unit.TypeIssues, issueActionTypes},
 	{unit.TypePullRequests, []ActionType{
 		ActionCreatePullRequest, ActionCommentPull, ActionMergePullRequest, ActionClosePullRequest, ActionReopenPullRequest, ActionAutoMergePullRequest,
 		ActionApprovePullRequest, ActionRejectPullRequest, ActionPullReviewDismissed, ActionPullRequestReadyForReview,
@@ -547,6 +550,13 @@ func ActivityQueryCondition(ctx context.Context, opts GetFeedsOptions) (builder.
 			builder.Eq{"`action`.repo_id": opts.RequestedRepo.ID},
 			builder.Expr("`action`.user_id = `action`.act_user_id"),
 		)
+		if scope, ok := user_model.GetDoerTokenScope(opts.Actor); ok { // the routes of repository feeds only need the repository scope
+			if allowed, err := scope.HasScope(auth.AccessTokenScopeReadIssue); err != nil {
+				return nil, err
+			} else if !allowed {
+				cond = cond.And(builder.NotIn("`action`.op_type", issueActionTypes))
+			}
+		}
 	}
 
 	if opts.RequestedTeam != nil {
