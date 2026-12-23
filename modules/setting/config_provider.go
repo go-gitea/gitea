@@ -26,7 +26,6 @@ type ConfigKey interface {
 
 	String() string
 	Strings(delim string) []string
-	Bool() (bool, error)
 
 	MustString(defaultVal string) string
 	MustBool(defaultVal ...bool) bool
@@ -114,8 +113,6 @@ func (k *iniConfigKey) Strings(delim string) []string {
 	}
 	return []string{}
 }
-
-func (k *iniConfigKey) Bool() (bool, error) { return parseConfigBool(k.String()) }
 
 func (k *iniConfigKey) MustString(defaultVal string) string {
 	if val := k.String(); val != "" {

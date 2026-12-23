@@ -48,13 +48,9 @@ func TestExampleConfig(t *testing.T) {
 	assert.Empty(t, setting.StartupProblems)
 	exampleCfg := setting.CfgProvider
 
-	defaults := load("")
-	for name, config := range defaults {
+	for name, config := range load("") {
 		_, err := exampleCfg.GetSection("cron." + name)
 		assert.NoError(t, err)
 		assert.Equal(t, config, documented[name], "app.example.ini has other values for [cron.%s] than the code", name)
-	}
-	for _, sec := range exampleCfg.Section("cron").ChildSections() {
-		assert.Contains(t, defaults, sec.Name()[len("cron."):])
 	}
 }

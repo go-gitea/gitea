@@ -168,7 +168,6 @@ func getStorage(rootCfg ConfigProvider, name, typ string, sec ConfigSection) (*S
 	if sec != nil {
 		declareStorageOptions(sec)
 	}
-	migrateDeprecatedStorageKeys(rootCfg)
 	targetSec, tp, err := getStorageTargetSection(rootCfg, name, typ, sec)
 	if err != nil {
 		return nil, err

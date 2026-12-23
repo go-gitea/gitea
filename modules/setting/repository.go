@@ -35,6 +35,25 @@ const (
 // ItemsPerPage maximum items per page in forks, watchers and stars of a repo
 const ItemsPerPage = 40
 
+type repositoryPullRequestSettings struct {
+	WorkInProgressPrefixes                   []string
+	CloseKeywords                            []string
+	ReopenKeywords                           []string
+	DefaultMergeStyle                        string `enum:"merge,rebase,rebase-merge,squash,fast-forward-only,manually-merged"`
+	DefaultMergeMessageCommitsLimit          int
+	DefaultMergeMessageSize                  int
+	DefaultMergeMessageAllAuthors            bool
+	DefaultMergeMessageMaxApprovers          int
+	DefaultMergeMessageOfficialApproversOnly bool
+	DefaultSquashMergeMessage                string
+	AddCoCommitterTrailers                   bool
+	RetargetChildrenOnMerge                  bool
+	DelayCheckForInactiveDays                int
+	DefaultDeleteBranchAfterMerge            bool
+	DefaultTitleSource                       string `enum:"first-commit,auto,branch-name"`
+	MergeQueueBranchPrefix                   string
+}
+
 // Repository settings
 var (
 	Repository = struct {
@@ -63,7 +82,7 @@ var (
 		DisableMigrations                       bool
 		DisableStars                            bool `ini:"DISABLE_STARS"`
 		DefaultBranch                           string
-		DefaultObjectFormat                     string
+		DefaultObjectFormat                     string `enum:"sha1,sha256"`
 		DisableDownloadSourceArchives           bool
 		AllowForkWithoutMaximumLimit            bool
 		AllowForkIntoSameOwner                  bool
@@ -82,24 +101,7 @@ var (
 		} `ini:"-"`
 
 		// Pull request settings
-		PullRequest struct {
-			WorkInProgressPrefixes                   []string
-			CloseKeywords                            []string
-			ReopenKeywords                           []string
-			DefaultMergeStyle                        string
-			DefaultMergeMessageCommitsLimit          int
-			DefaultMergeMessageSize                  int
-			DefaultMergeMessageAllAuthors            bool
-			DefaultMergeMessageMaxApprovers          int
-			DefaultMergeMessageOfficialApproversOnly bool
-			DefaultSquashMergeMessage                string
-			AddCoCommitterTrailers                   bool
-			RetargetChildrenOnMerge                  bool
-			DelayCheckForInactiveDays                int
-			DefaultDeleteBranchAfterMerge            bool
-			DefaultTitleSource                       string
-			MergeQueueBranchPrefix                   string
-		} `ini:"repository.pull-request"`
+		PullRequest repositoryPullRequestSettings `ini:"repository.pull-request"`
 
 		// Issue Setting
 		Issue struct {
@@ -176,24 +178,7 @@ var (
 		},
 
 		// Pull request settings
-		PullRequest: struct {
-			WorkInProgressPrefixes                   []string
-			CloseKeywords                            []string
-			ReopenKeywords                           []string
-			DefaultMergeStyle                        string
-			DefaultMergeMessageCommitsLimit          int
-			DefaultMergeMessageSize                  int
-			DefaultMergeMessageAllAuthors            bool
-			DefaultMergeMessageMaxApprovers          int
-			DefaultMergeMessageOfficialApproversOnly bool
-			DefaultSquashMergeMessage                string
-			AddCoCommitterTrailers                   bool
-			RetargetChildrenOnMerge                  bool
-			DelayCheckForInactiveDays                int
-			DefaultDeleteBranchAfterMerge            bool
-			DefaultTitleSource                       string
-			MergeQueueBranchPrefix                   string
-		}{
+		PullRequest: repositoryPullRequestSettings{
 			WorkInProgressPrefixes: []string{"WIP:", "[WIP]"},
 			// Same as GitHub. See
 			// https://help.github.com/articles/closing-issues-via-commit-messages

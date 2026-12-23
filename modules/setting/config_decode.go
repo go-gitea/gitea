@@ -38,26 +38,7 @@ func parseConfigInt(s string) (int64, error) {
 	return v, nil
 }
 
-// parseConfigDuration reads a number without unit as seconds
-func parseConfigDuration(s string) (time.Duration, error) {
-	if seconds, err := strconv.ParseInt(s, 10, 64); err == nil {
-		return time.Duration(seconds) * time.Second, nil
-	}
-	d, err := time.ParseDuration(s)
-	if err != nil {
-		return 0, errors.New("is not a valid duration")
-	}
-	return d, nil
-}
-
-// MapTo sets the fields of a struct to the values of the section. Fields without a valid value keep their current value,
-// which is the default value of the option. The fields of embedded structs belong to the same section.
-// These field tags are supported:
-//   - ini: name of the option, or name of the section if the field is a struct, "-" skips the field
-//   - delim: separator of a list, "," by default
-//   - enum: comma separated list of the valid values
-//   - type:"bytes": the number is a size like "10 MiB"
-//   - zero:"allowed": durations which are not positive are valid, otherwise they are replaced by the default value
+// MapTo keeps the default of fields without a valid value, field tags: ini (option or section name, "-" skips), delim (of lists), enum (valid values), type:"bytes" (sizes like "10 MiB"), zero:"allowed" (durations which aren't positive)
 func (s *iniConfigSection) MapTo(v any) {
 	s.mapToStruct(reflect.ValueOf(v).Elem(), true)
 }
@@ -146,11 +127,14 @@ func decodeConfigValue(tp reflect.Type, str string, items []string, tag reflect.
 		return reflect.Append(val, elem), err
 	}
 	if tp == reflect.TypeFor[time.Duration]() {
-		d, err := parseConfigDuration(str)
-		if err != nil {
-			return val, err
-		}
 		_, errNumber := strconv.ParseInt(str, 10, 64)
+		if errNumber == nil {
+			str += "s"
+		}
+		d, err := time.ParseDuration(str)
+		if err != nil {
+			return val, errors.New("is not a valid duration")
+		}
 		// for compatibility, a negative number without unit is always valid
 		if tag.Get("zero") != "allowed" && (d == 0 || d < 0 && errNumber != nil) {
 			return val, errors.New("is not a positive duration")

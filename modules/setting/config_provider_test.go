@@ -14,43 +14,22 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestConfigProviderBehaviors(t *testing.T) {
-	t.Run("ReadHasNoSideEffect", func(t *testing.T) {
-		cfg, _ := NewConfigProviderFromData(`
+func TestConfigReadHasNoSideEffect(t *testing.T) {
+	cfg, _ := NewConfigProviderFromData(`
 [foo]
 key =
 `)
-		sec := cfg.Section("foo")
-		secSub := cfg.Section("foo.bar")
-		assert.Equal(t, "1", secSub.Key("key").MustString("1"))
-		assert.Empty(t, sec.Key("key").String())
-		assert.False(t, sec.HasKey("other"))
-		assert.Equal(t, 2, sec.Key("other").MustInt(2))
-		assert.False(t, sec.HasKey("other"))
+	sec := cfg.Section("foo")
+	secSub := cfg.Section("foo.bar")
+	assert.Equal(t, "1", secSub.Key("key").MustString("1"))
+	assert.Empty(t, sec.Key("key").String())
+	assert.False(t, sec.HasKey("other"))
+	assert.Equal(t, 2, sec.Key("other").MustInt(2))
+	assert.False(t, sec.HasKey("other"))
 
-		secSub.Key("key").SetValue("sub")
-		assert.Equal(t, "sub", secSub.Key("key").String())
-		assert.Empty(t, sec.Key("key").String())
-	})
-
-	t.Run("SubsectionSeeParentKeys", func(t *testing.T) {
-		cfg, _ := NewConfigProviderFromData(`
-[foo]
-key = 123
-`)
-		secSub := cfg.Section("foo.bar.xxx")
-		assert.Equal(t, "123", secSub.Key("key").String())
-	})
-	t.Run("TrailingSlash", func(t *testing.T) {
-		cfg, _ := NewConfigProviderFromData(`
-[foo]
-key = E:\
-xxx = yyy
-`)
-		sec := cfg.Section("foo")
-		assert.Equal(t, "E:\\", sec.Key("key").String())
-		assert.Equal(t, "yyy", sec.Key("xxx").String())
-	})
+	secSub.Key("key").SetValue("sub")
+	assert.Equal(t, "sub", secSub.Key("key").String())
+	assert.Empty(t, sec.Key("key").String())
 }
 
 func TestConfigProviderHelper(t *testing.T) {
@@ -146,7 +125,7 @@ func TestMapToBytes(t *testing.T) {
 	assert.EqualValues(t, 1000000, test("1 mb"))
 	assert.EqualValues(t, 1048576, test("1mib"))
 	assert.EqualValues(t, 1782579, test("1.7mib"))
-	assert.EqualValues(t, -1, test("1 yib")) // too large
+	assert.EqualValues(t, -1, test("1 yib"))
 }
 
 func TestConfigReferenceToDefault(t *testing.T) {
@@ -165,26 +144,25 @@ func TestConfigReferenceToDefault(t *testing.T) {
 func TestInvalidValues(t *testing.T) {
 	defer test.MockVariableValue(&StartupProblems, nil)()
 
-	cfg, err := NewConfigProviderFromData("[a]\nBOOL = ture\nINT = 1x\nEMPTY =\nDUR = 0\nFLOAT = 1.5\nYES = yes\n[a.b]\n")
+	cfg, err := NewConfigProviderFromData("[a]\nBOOL = ture\nINT = 1x\nEMPTY =\nDUR = 0\nLONG = 86400000000000\nYES = yes\n[a.b]\n")
 	assert.NoError(t, err)
-	for _, name := range []string{"a", "a.b"} { // each option is reported once
+	for _, name := range []string{"a", "a.b"} {
 		sec := cfg.Section(name)
 		assert.True(t, sec.Key("BOOL").MustBool(true))
 		assert.Equal(t, 3, sec.Key("INT").MustInt(3))
 		assert.Equal(t, 4, sec.Key("EMPTY").MustInt(4))
 		assert.Equal(t, 5, sec.Key("MISSING").MustInt(5))
-		mapped := struct {
-			Dur   time.Duration
-			Float float64
-		}{Dur: time.Minute}
+		mapped := struct{ Dur, Long time.Duration }{time.Minute, time.Hour}
 		sec.MapTo(&mapped)
 		assert.Equal(t, time.Minute, mapped.Dur)
+		assert.Equal(t, time.Hour, mapped.Long)
 	}
 	assert.False(t, ConfigSectionKeyBool(cfg.Section("a"), "YES"))
 	assert.Equal(t, []StartupProblem{
 		{log.ERROR, "Invalid config option `[a].BOOL`: \"ture\" is not a valid bool, using \"true\" instead"},
 		{log.ERROR, "Invalid config option `[a].INT`: \"1x\" is not a valid number, using \"3\" instead"},
 		{log.ERROR, "Invalid config option `[a].DUR`: \"0\" is not a positive duration, using \"1m0s\" instead"},
+		{log.ERROR, "Invalid config option `[a].LONG`: \"86400000000000\" is not a valid duration, using \"1h0m0s\" instead"},
 		{log.ERROR, "Invalid config option `[a].YES`: \"yes\" must be \"true\" or \"false\", using \"false\" instead"},
 	}, StartupProblems)
 }

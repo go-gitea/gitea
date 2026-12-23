@@ -34,7 +34,7 @@ type Mailer struct {
 	EmbedAttachmentImages bool
 
 	// SMTP sender
-	Protocol             string `ini:"PROTOCOL"`
+	Protocol             string `ini:"PROTOCOL" enum:"smtp,smtps,smtp+starttls,smtp+unix,sendmail,dummy,smtp+startls"`
 	SMTPAddr             string `ini:"SMTP_ADDR"`
 	SMTPPort             string `ini:"SMTP_PORT"`
 	User                 string `ini:"USER"`

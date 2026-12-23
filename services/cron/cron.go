@@ -14,6 +14,7 @@ import (
 	"gitea.dev/modules/process"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/translation"
+	"gitea.dev/modules/util"
 
 	"github.com/go-co-op/gocron/v2"
 )
@@ -37,7 +38,6 @@ func Init(original context.Context) {
 	registerTasks()
 
 	lock.Lock()
-	setting.CheckCronSections(func(name string) bool { return tasksMap[name] != nil })
 	for _, task := range tasks {
 		i18nKey := "admin.dashboard." + task.Name
 		if translation.NewLocale("en-US").TrString(i18nKey) == i18nKey {
@@ -66,6 +66,7 @@ func registerTasks() {
 	initBasicTasks()
 	initExtendedTasks()
 	initActionsTasks()
+	setting.CheckCronSections(func(name string) bool { return tasksMap[name] != nil })
 }
 
 // CheckConfig reports the problems of the [cron.*] options like Init, but doesn't start the tasks
@@ -77,9 +78,7 @@ func CheckConfig() {
 func unregisterTasks() {
 	lock.Lock()
 	defer lock.Unlock()
-	for _, task := range tasks {
-		scheduler.RemoveByTags(task.Name)
-	}
+	scheduler.RemoveByTags(util.KeysOfMap(tasksMap)...)
 	tasks = nil
 	clear(tasksMap)
 }

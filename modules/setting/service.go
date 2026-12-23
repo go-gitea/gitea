@@ -55,7 +55,7 @@ type serviceSettings struct {
 	RequireCaptchaForLogin              bool
 	RequireExternalRegistrationCaptcha  bool `ini:"-"`
 	RequireExternalRegistrationPassword bool
-	CaptchaType                         string
+	CaptchaType                         string `enum:"image,recaptcha,hcaptcha,mcaptcha,cfturnstile"`
 	RecaptchaSecret                     string
 	RecaptchaSitekey                    string
 	RecaptchaURL                        string
@@ -253,5 +253,5 @@ func loadServiceFrom(rootCfg ConfigProvider) {
 
 	mustMapSetting(rootCfg, "service.explore", &Service.Explore)
 	// it inherits the option of [service], where "expensive" is also valid
-	Service.Explore.RequireSigninView, _ = rootCfg.Section("service.explore").Key("REQUIRE_SIGNIN_VIEW").Bool()
+	Service.Explore.RequireSigninView, _ = parseConfigBool(rootCfg.Section("service.explore").Key("REQUIRE_SIGNIN_VIEW").String())
 }

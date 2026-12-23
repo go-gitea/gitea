@@ -27,7 +27,7 @@ var (
 	RepoAvatar = struct {
 		Storage *Storage `ini:"-"`
 
-		Fallback      string `ini:"REPOSITORY_AVATAR_FALLBACK"`
+		Fallback      string `ini:"REPOSITORY_AVATAR_FALLBACK" enum:"none,random,image"`
 		FallbackImage string `ini:"REPOSITORY_AVATAR_FALLBACK_IMAGE"`
 	}{
 		Fallback: "none",
@@ -89,9 +89,5 @@ func loadRepoAvatarFrom(rootCfg ConfigProvider) error {
 
 	var err error
 	RepoAvatar.Storage, err = getStorage(rootCfg, "repo-avatars", opts.StorageType, repoAvatarSec)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return err
 }

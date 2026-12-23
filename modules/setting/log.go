@@ -49,8 +49,7 @@ func loadLogGlobalFrom(rootCfg ConfigProvider) {
 	Log.RootPath = util.FilePathJoinAbs(Log.RootPath)
 }
 
-// loadLoggerMode returns the names of the writers, "," means the writers of [log].MODE.
-// The access logger has no writers by default, that's different from a disabled logger, which keeps its writers.
+// loadLoggerMode returns the names of the writers, "," means those of [log].MODE, a disabled logger keeps its writers
 func loadLoggerMode(rootCfg ConfigProvider, loggerName string) (mode string, disabled bool) {
 	sec := rootCfg.Section("log")
 	modeKey := "logger." + loggerName + ".MODE"
@@ -151,7 +150,7 @@ func defaultLogWriterOptions() logWriterOptions {
 func loadLogModeByName(rootCfg ConfigProvider, loggerName, modeName string) (writerName, writerType string, writerMode log.WriterMode, err error) {
 	sec := rootCfg.Section("log." + modeName)
 
-	writerMode = log.WriterMode{}
+	writerMode = log.WriterMode{BufferLen: Log.BufferLen}
 	writerType = ConfigSectionKeyString(sec, "MODE")
 	if writerType == "" {
 		writerType = modeName
@@ -263,9 +262,6 @@ func initLoggerByName(manager *log.LoggerManager, rootCfg ConfigProvider, logger
 		if err != nil {
 			log.FallbackErrorf("Failed to load writer mode %q for logger %s: %v", modeName, loggerName, err)
 			continue
-		}
-		if writerMode.BufferLen == 0 {
-			writerMode.BufferLen = Log.BufferLen
 		}
 		eventWriter := manager.GetSharedWriter(writerName)
 		if eventWriter == nil {

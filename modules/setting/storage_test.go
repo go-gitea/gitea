@@ -15,8 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// loadTestStorages returns "type path" or "type bucket base-path" of all storages, "{root}" in the config is replaced by
-// a temporary directory. The local paths are relative to it, APP_DATA_PATH is "{root}/appdata".
+// loadTestStorages returns "type path" or "type bucket base-path" of all storages, local paths are relative to the temporary "{root}"
 func loadTestStorages(t *testing.T, content string) (map[string]string, error) {
 	root := t.TempDir()
 	defer test.MockVariableValue(&AppDataPath, filepath.Join(root, "appdata"))()
@@ -176,13 +175,20 @@ func TestStorageCredentials(t *testing.T) {
 }
 
 func Test_getStorageDeprecatedMinioKeys(t *testing.T) {
+	loadConfig := func(content string) ConfigProvider {
+		cfg, err := NewConfigProviderFromData(content)
+		require.NoError(t, err)
+		applyDeprecatedKeys(cfg)
+		return cfg
+	}
+
 	t.Run("legacy MINIO_ keys still populate config", func(t *testing.T) {
 		savedProblems := StartupProblems
 		StartupProblems = nil
 		defer func() { StartupProblems = savedProblems }()
 
 		legacyKeys := []string{"MINIO_ENDPOINT", "MINIO_ACCESS_KEY_ID", "MINIO_SECRET_ACCESS_KEY", "MINIO_BUCKET", "MINIO_BASE_PATH", "MINIO_USE_SSL"}
-		cfg, err := NewConfigProviderFromData(`
+		cfg := loadConfig(`
 [storage]
 STORAGE_TYPE = minio
 MINIO_ENDPOINT = minio.example.com:9000
@@ -193,7 +199,6 @@ MINIO_BUCKET = old-bucket
 MINIO_BASE_PATH = /old-prefix
 MINIO_USE_SSL = true
 `)
-		assert.NoError(t, err)
 		assert.NoError(t, loadLFSFrom(cfg))
 		assert.Equal(t, "minio.example.com:9000", LFS.Storage.S3Config.Endpoint)
 		assert.Equal(t, "https://minio.example.com:9000/iam", LFS.Storage.S3Config.IamEndpoint)
@@ -211,19 +216,18 @@ MINIO_USE_SSL = true
 	})
 
 	t.Run("S3_ takes precedence when both are set", func(t *testing.T) {
-		cfg, err := NewConfigProviderFromData(`
+		cfg := loadConfig(`
 [storage]
 STORAGE_TYPE = minio
 MINIO_BUCKET = old-bucket
 S3_BUCKET = new-bucket
 `)
-		assert.NoError(t, err)
 		assert.NoError(t, loadLFSFrom(cfg))
 		assert.Equal(t, "new-bucket", LFS.Storage.S3Config.Bucket)
 	})
 
 	t.Run("legacy overrides stay local after parent migration", func(t *testing.T) {
-		cfg, err := NewConfigProviderFromData(`
+		cfg := loadConfig(`
 [storage]
 STORAGE_TYPE = minio
 MINIO_BUCKET = default-bucket
@@ -233,7 +237,6 @@ MINIO_BASE_PATH = /default-prefix
 MINIO_BUCKET = lfs-bucket
 MINIO_BASE_PATH = /lfs-prefix
 `)
-		assert.NoError(t, err)
 		assert.NoError(t, loadAttachmentFrom(cfg))
 		assert.NoError(t, loadLFSFrom(cfg))
 		assert.Equal(t, "lfs-bucket", LFS.Storage.S3Config.Bucket)
@@ -246,7 +249,7 @@ MINIO_BASE_PATH = /lfs-prefix
 	t.Run("both types select the legacy section", func(t *testing.T) {
 		for _, storageType := range []string{"s3", "minio"} {
 			t.Run(storageType, func(t *testing.T) {
-				cfg, err := NewConfigProviderFromData(`
+				cfg := loadConfig(`
 [picture]
 AVATAR_STORAGE_TYPE = ` + storageType + `
 
@@ -260,7 +263,6 @@ STORAGE_TYPE = ` + storageType + `
 S3_ENDPOINT = s3.example.com:9000
 S3_BUCKET = shared-bucket
 `)
-				assert.NoError(t, err)
 				assert.NoError(t, loadLFSFrom(cfg))
 				assert.Equal(t, S3StorageType, LFS.Storage.Type)
 				assert.Equal(t, "inherited-access", LFS.Storage.S3Config.AccessKeyID)
@@ -274,7 +276,7 @@ S3_BUCKET = shared-bucket
 	})
 
 	t.Run("each type prefers its own section", func(t *testing.T) {
-		cfg, err := NewConfigProviderFromData(`
+		cfg := loadConfig(`
 [picture]
 AVATAR_STORAGE_TYPE = minio
 REPOSITORY_AVATAR_STORAGE_TYPE = s3
@@ -285,7 +287,6 @@ S3_BUCKET = minio-bucket
 [storage.s3]
 S3_BUCKET = s3-bucket
 `)
-		assert.NoError(t, err)
 		assert.NoError(t, loadAvatarsFrom(cfg))
 		assert.NoError(t, loadRepoAvatarFrom(cfg))
 		assert.Equal(t, "minio-bucket", Avatar.Storage.S3Config.Bucket)
@@ -293,7 +294,7 @@ S3_BUCKET = s3-bucket
 	})
 
 	t.Run("legacy keys inherited from parent sections", func(t *testing.T) {
-		cfg, err := NewConfigProviderFromData(`
+		cfg := loadConfig(`
 [actions]
 STORAGE_TYPE = minio
 MINIO_ENDPOINT = artifacts.example.com:9000
@@ -301,7 +302,6 @@ MINIO_ENDPOINT = artifacts.example.com:9000
 [actions.artifacts]
 MINIO_BASE_PATH = /artifacts
 `)
-		assert.NoError(t, err)
 		assert.NoError(t, loadActionsFrom(cfg))
 		assert.Equal(t, S3StorageType, Actions.ArtifactStorage.Type)
 		assert.Equal(t, "artifacts.example.com:9000", Actions.ArtifactStorage.S3Config.Endpoint)

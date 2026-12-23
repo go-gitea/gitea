@@ -32,8 +32,7 @@ func SaveConfigOptions(options ...ConfigOption) error {
 	return nil
 }
 
-// EnsureSecrets generates the missing secrets and saves them to app.ini, some cluster deployments depend on it.
-// Only the server calls it, so the other commands don't write app.ini.
+// EnsureSecrets saves the missing secrets to app.ini, cluster deployments depend on it. Only the server calls it, so other commands don't write the file
 func EnsureSecrets() error {
 	var generated []ConfigOption
 	if InternalToken == "" {

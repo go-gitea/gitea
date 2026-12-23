@@ -62,6 +62,7 @@ list = x, y\, z,, \n ,
 	assert.False(t, f.Section("").Key("quoted").IsCutOff())
 
 	assert.NotNil(t, f.Section("sec] ; the brackets of "))
+	f.SetReferenceDefault("a", "APP_NAME", "")
 	assert.Equal(t, "Gitea: Git and parent and %(missing)s", f.Lookup("a", "ref").String())
 	assert.Equal(t, "parent", f.Lookup("a.b.c", "other").String())
 	assert.Equal(t, "parent", f.Lookup("a.not.existing", "key").String())
@@ -125,7 +126,7 @@ k = 1`)
 	set("server", "HTTP_PORT", "a;b")
 	set("server", "dup", "3")
 	set("server", "ROOT_URL", "http://localhost/")
-	set("database", "PASSWD", `"q"`) // unchanged
+	set("database", "PASSWD", `"q"`)
 	f.Section("database").DeleteKey("REMOVED")
 	f.DeleteSection("old")
 	set("new.sec", "multi", "a\n`b`")
@@ -169,7 +170,6 @@ multi = `+"`a\n`b``"+`
 	assert.EqualError(t, err, `invalid section name "a\nb"`)
 	assert.EqualError(t, f.Section("").SetKey("", "x"), `invalid key name ""`)
 
-	// a file with a byte order mark and Windows line breaks, the added key becomes the first line
 	f, err = Parse("\ufeff[a]\r\nk = 1")
 	require.NoError(t, err)
 	set("", "root", "1")

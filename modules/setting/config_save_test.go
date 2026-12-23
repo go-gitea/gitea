@@ -54,7 +54,6 @@ func TestEnsureSecrets(t *testing.T) {
 	assert.Len(t, signing, 32)
 	assert.Len(t, lfs, 32)
 
-	// existing secrets are kept
 	generalSigningSecret.Store(nil)
 	load()
 	require.NoError(t, EnsureSecrets())
@@ -63,7 +62,6 @@ func TestEnsureSecrets(t *testing.T) {
 	assert.Equal(t, signing, GetGeneralTokenSigningSecret())
 	assert.Equal(t, lfs, LFS.JWTSecretBytes)
 
-	// an invalid secret file can't be replaced
 	secretFile := filepath.Join(t.TempDir(), "secret")
 	require.NoError(t, os.WriteFile(secretFile, []byte("invalid"), 0o600))
 	invalid := "[oauth2]\nJWT_SECRET_URI = file:" + secretFile + "\n"

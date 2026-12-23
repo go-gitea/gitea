@@ -51,7 +51,7 @@ func TestExampleConfig(t *testing.T) {
 		return strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(filepath.ToSlash(val), filepath.ToSlash(AppWorkPath)+"/"), ", ", ","))
 	}
 	undocumented := regexp.MustCompile(`^\[(storage|attachment|lfs|avatar|repo-avatar|packages|actions\.artifacts|log\.console|queue\.task)\b` + // all of them have the same options
-		`|^\[picture\]\.(REPOSITORY_)?AVATAR_STORAGE_TYPE$|^\[webhook\]\.ALLOWED_HOST_LIST$`) // replaced by other options
+		`|^\[picture\]\.(REPOSITORY_)?AVATAR_STORAGE_TYPE$`) // replaced by other options
 	otherDefault := map[string]string{
 		"[database].CONN_MAX_LIFETIME": "3s", // only for MySQL
 		"[log].MODE":                   "console/file/conn/...",
@@ -99,6 +99,7 @@ S3_BUCKET = x
 SCHEDULE = %(MY_SCHEDULE)s
 MY_SCHEDULE = x
 sche_dule = x
+[cron.removed]
 `)
 	require.NoError(t, err)
 	mustMapSetting(cfg, "server", &struct {
@@ -110,15 +111,13 @@ sche_dule = x
 	require.True(t, ok)
 	p.reportUnknownOptions()
 	getCronSettings(cfg, "task", &struct{ Schedule string }{})
+	p.checkCronSections(func(name string) bool { return name == "task" })
 
-	var messages []string
-	for _, problem := range StartupProblems {
-		messages = append(messages, problem.Message)
-	}
 	assert.Equal(t, []string{
 		"Unknown config option `[server].HTTPPORT` in line 3, it has no effect, did you mean `[server].HTTP_PORT`?",
 		"Unknown config option `[server].DISABLE_REGISTRATION` in line 5, it has no effect, did you mean `[service].DISABLE_REGISTRATION`?",
 		"Unknown config section `[sever]`, it has no effect",
 		"Unknown config option `[cron.task].sche_dule` in line 15, it has no effect, did you mean `[cron.task].SCHEDULE`?",
-	}, messages)
+		"Config section [cron.removed] doesn't match any available cron task and is ignored",
+	}, startupProblemMessages())
 }

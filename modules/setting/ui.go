@@ -27,8 +27,8 @@ var UI = struct {
 	ShowUserEmail           bool
 	DefaultTheme            string
 	Themes                  []string
-	FileIconTheme           string
-	FolderIconTheme         string
+	FileIconTheme           string `enum:"basic,material"`
+	FolderIconTheme         string `enum:"basic,material"`
 	Reactions               []string
 	ReleaseReactions        []string
 	ReactionsLookup         container.Set[string] `ini:"-"`

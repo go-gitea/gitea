@@ -61,4 +61,5 @@ func applyDeprecatedKeys(rootCfg ConfigProvider) {
 			_, _ = rootCfg.Section(deprecated.newSection).NewKey(deprecated.newKey, value)
 		}
 	}
+	migrateDeprecatedStorageKeys(rootCfg)
 }

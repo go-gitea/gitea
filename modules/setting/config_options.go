@@ -127,20 +127,11 @@ func (p *iniConfigProvider) reportUnknownOptions() {
 	for _, sec := range p.ini.Sections() {
 		name := sec.Name()
 		switch {
-		case name == "cron", strings.HasPrefix(name, "cron."): // see getCronSettings
+		case name == "cron", strings.HasPrefix(name, "cron."): // see checkCronSections
 		case !known.sections[name] && len(sec.Keys()) > 0:
 			LogStartupProblem(1, log.WARN, "Unknown config section `[%s]`, it has no effect", name)
 		default:
 			known.reportUnknownKeys(sec)
-		}
-	}
-}
-
-// reportUnknownKeys is for a section whose options are read completely at once
-func reportUnknownKeys(sec ConfigSection) {
-	if s, ok := sec.(*iniConfigSection); ok {
-		if iniSec := s.cfg.ini.Section(s.name); iniSec != nil {
-			s.cfg.knownOptions().reportUnknownKeys(iniSec)
 		}
 	}
 }

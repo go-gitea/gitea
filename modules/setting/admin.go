@@ -11,7 +11,7 @@ import (
 // Admin settings
 var Admin = struct {
 	DisableRegularOrgCreation   bool
-	DefaultEmailNotification    string                `ini:"DEFAULT_EMAIL_NOTIFICATIONS"`
+	DefaultEmailNotification    string                `ini:"DEFAULT_EMAIL_NOTIFICATIONS" enum:"enabled,onmention,andyourown,disabled"`
 	UserDisabledFeatures        container.Set[string] `ini:"-"`
 	ExternalUserDisableFeatures container.Set[string] `ini:"-"`
 }{

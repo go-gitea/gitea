@@ -18,11 +18,7 @@ import (
 )
 
 func initLoggersByConfig(t *testing.T, config string) (*log.LoggerManager, func()) {
-	oldLogConfig := Log
-	Log = LogGlobalConfig{}
-	defer func() {
-		Log = oldLogConfig
-	}()
+	defer test.MockVariableValue(&Log)()
 
 	cfg, err := NewConfigProviderFromData(config)
 	assert.NoError(t, err)

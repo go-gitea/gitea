@@ -227,8 +227,7 @@ func LoadSettings() {
 	loadSettings()
 }
 
-// ValidateSettings loads the settings like at startup but doesn't write anything, the problems are in StartupProblems.
-// Like at startup, a fatal problem exits the process.
+// ValidateSettings loads the settings like at startup without writing anything, a fatal problem exits the process
 func ValidateSettings() {
 	LoadCommonSettings()
 	validateLogSettings(CfgProvider)

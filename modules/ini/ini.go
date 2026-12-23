@@ -1,11 +1,11 @@
 // Copyright 2026 The Gitea Authors. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-// Package ini reads and edits INI files, saving a file only changes the lines of the edited keys.
-// The syntax is compatible with the ini.v1 package which was used before, so existing app.ini files keep their meaning.
+// Package ini reads INI files like the ini.v1 package which was used before, saving a file only changes the lines of the edited keys.
 package ini
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"iter"
@@ -50,12 +50,11 @@ type Key struct {
 	value   string
 	line    int
 	prefix  string // everything before the value
-	comment string // the comment after the value
+	comment string
 	cutOff  bool
 	changed bool
 }
 
-// Parse parses the content of an INI file
 func Parse(content string) (*File, error) {
 	f := &File{newline: "\n"}
 	sec := f.addSection(DefaultSection)
@@ -230,7 +229,6 @@ func (f *File) Section(name string) *Section {
 	return nil
 }
 
-// Sections returns all sections in the order of the file
 func (f *File) Sections() []*Section {
 	return slices.Clone(f.sections)
 }
@@ -271,8 +269,7 @@ func SectionAndParents(name string) iter.Seq[string] {
 	}
 }
 
-// Lookup finds the key in the section or in the nearest parent section ("a" is the parent of "a.b"), it returns nil if there is none.
-// The section doesn't need to exist.
+// Lookup finds the key in the section, which doesn't need to exist, or in the nearest parent section ("a" is the parent of "a.b")
 func (f *File) Lookup(section, key string) *Key {
 	for name := range SectionAndParents(section) {
 		if sec := f.Section(name); sec != nil {
@@ -284,8 +281,7 @@ func (f *File) Lookup(section, key string) *Key {
 	return nil
 }
 
-// SetReferenceDefault sets the value for references to a key without a usable value, for example "http://localhost:%(HTTP_PORT)s/".
-// It doesn't add the key to the section.
+// SetReferenceDefault sets the value for references like "%(HTTP_PORT)s" to a key without a usable value, it doesn't add the key
 func (f *File) SetReferenceDefault(section, key, value string) {
 	f.defaults.Store([2]string{section, key}, &Key{sec: &Section{file: f, name: section}, name: key, value: value})
 }
@@ -348,12 +344,10 @@ func (s *Section) Key(name string) *Key {
 	return nil
 }
 
-// Keys returns the keys of the section itself in the order of the file
 func (s *Section) Keys() []*Key {
 	return slices.Clone(s.keys)
 }
 
-// SetKey changes the value of a key and creates the key if necessary
 func (s *Section) SetKey(name, value string) error {
 	s.file.defaults.Delete([2]string{s.name, name})
 	if k := s.Key(name); k != nil {
@@ -420,7 +414,7 @@ func (k *Key) Name() string {
 	return k.name
 }
 
-// Section is the section which contains the key, it differs from the requested one if the key was found by File.Lookup in a parent
+// Section can be a parent of the section which was passed to File.Lookup
 func (k *Key) Section() *Section {
 	return k.sec
 }
@@ -464,8 +458,8 @@ func (k *Key) expand(visited []*Key) (value string, isCycle bool, err error) {
 			break
 		}
 		target := k.sec.file.lookupReference(k.sec.name, reference[1])
-		if target == nil || target == k {
-			target = k.sec.file.lookupReference(DefaultSection, reference[1])
+		if target == nil || target == k || target.value == "" {
+			target = cmp.Or(k.sec.file.lookupReference(DefaultSection, reference[1]), target)
 		}
 		if target == nil {
 			break
@@ -485,8 +479,7 @@ func (k *Key) expand(visited []*Key) (value string, isCycle bool, err error) {
 	return value, false, nil
 }
 
-// Strings splits the expanded value, a delimiter after a backslash doesn't split.
-// Like in ini.v1, a delimiter at the end doesn't add an empty item.
+// Strings splits the expanded value like ini.v1, a delimiter after a backslash doesn't split and one at the end doesn't add an empty item
 func (k *Key) Strings(delimiter string) []string {
 	items := []string{}
 	var item strings.Builder
