@@ -147,11 +147,9 @@ func SyncPushMirror(ctx context.Context, mirrorID int64) bool {
 	log.Trace("SyncPushMirror [mirror: %d]", mirrorID)
 	defer func() {
 		err := recover()
-		if err == nil {
-			return
+		if err != nil {
+			setting.PanicInDevOrTesting("PANIC when SyncPushMirror[%d]: %v", mirrorID, err)
 		}
-		// There was a panic whilst syncPushMirror...
-		log.Error("PANIC whilst syncPushMirror[%d] Panic: %v\nStacktrace: %s", mirrorID, err, log.Stack(2))
 	}()
 
 	// TODO: Handle "!exist" better
@@ -161,7 +159,9 @@ func SyncPushMirror(ctx context.Context, mirrorID int64) bool {
 		return false
 	}
 
-	_ = m.GetRepository(ctx)
+	if m.GetRepository(ctx) == nil { // it already logs the error
+		return false
+	}
 
 	m.LastError = ""
 
