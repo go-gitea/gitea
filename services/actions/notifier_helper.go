@@ -447,9 +447,19 @@ func buildApproveAndInsertRun(
 		return nil
 	}
 
-	var err error
-	if run.NeedApproval, err = isApprovalNeeded(ctx, input, run); err != nil {
+	approvalUsers, err := getApprovalUsers(ctx, input, isForkPullRequest)
+	if err != nil {
 		return err
+	}
+	for _, user := range approvalUsers {
+		need, err := ifNeedApproval(ctx, run, input.Repo, user)
+		if err != nil {
+			return fmt.Errorf("check if need approval for user %d: %w", user.ID, err)
+		}
+		if need {
+			run.NeedApproval = true
+			break
+		}
 	}
 
 	if err := PrepareRunAndInsert(ctx, dwf.Content, run, nil); err != nil {
@@ -544,33 +554,15 @@ func notifyPackage(ctx context.Context, sender *user_model.User, pd *packages_mo
 }
 
 // getApprovalUsers returns the event actor, plus the fork PR author when the workflow comes from the PR
-func isApprovalNeeded(ctx context.Context, input *notifyInput, run *actions_model.ActionRun) (bool, error) {
-	approvalUsers, err := getApprovalUsers(ctx, input, run.IsForkPullRequest)
-	if err != nil {
-		return false, err
-	}
-	// a migrated pull request is posted by the user who migrated it, that doesn't vouch for its original author
-	if run.IsForkPullRequest && run.TriggerEvent != actions_module.GithubEventPullRequestTarget && !actions_module.IsDefaultBranchWorkflow(input.Event) &&
-		input.PullRequest != nil && input.PullRequest.Issue.OriginalAuthor != "" {
-		return true, nil
-	}
-	for _, user := range approvalUsers {
-		need, err := ifNeedApproval(ctx, run, input.Repo, user)
-		if err != nil {
-			return false, fmt.Errorf("check if need approval for user %d: %w", user.ID, err)
-		} else if need {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 func getApprovalUsers(ctx context.Context, input *notifyInput, isForkPullRequest bool) ([]*user_model.User, error) {
 	if !isForkPullRequest || input.PullRequest == nil || actions_module.IsDefaultBranchWorkflow(input.Event) {
 		return []*user_model.User{input.Doer}, nil
 	}
 	if err := input.PullRequest.LoadIssue(ctx); err != nil {
 		return nil, fmt.Errorf("load pull request issue: %w", err)
+	}
+	if input.PullRequest.Issue.OriginalAuthor != "" { // posted by the user who migrated it, that doesn't vouch for the original author
+		return []*user_model.User{input.Doer, user_model.NewGhostUser()}, nil
 	}
 	if err := input.PullRequest.Issue.LoadPoster(ctx); err != nil {
 		return nil, fmt.Errorf("load pull request author: %w", err)

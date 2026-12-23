@@ -62,6 +62,7 @@ func TestIfNeedApproval(t *testing.T) {
 		{"fork PR with write permission does not need approval", forkRun, normalUser, alwaysWrite, noMerged, assert.False},
 		{"fork PR with merged PR but no write permission does not need approval", forkRun, normalUser, neverWrite, hasMerged, assert.False},
 		{"fork PR with no write and no merged PR needs approval", forkRun, normalUser, neverWrite, noMerged, assert.True},
+		{"fork PR by the ghost user is not trusted by its merged PRs", forkRun, user_model.NewGhostUser(), neverWrite, hasMerged, assert.True},
 		{"fork PR by the actions user is not trusted by its merged PRs", forkRun, user_model.NewActionsUser(), neverWrite, hasMerged, assert.True},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -113,32 +114,11 @@ func TestGetApprovalUsersAddsForkPullRequestAuthorUnlessDefaultBranchWorkflow(t 
 	approvalUsers, err = getApprovalUsers(t.Context(), &notifyInput{Doer: doer, PullRequest: pr, Event: webhook_module.HookEventIssueComment}, true)
 	require.NoError(t, err)
 	assert.Equal(t, []*user_model.User{doer}, approvalUsers)
-}
 
-func TestApprovalNeededForMigratedPullRequest(t *testing.T) {
-	require.NoError(t, unittest.PrepareTestDatabase())
-
-	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 1})
-	require.NoError(t, pr.LoadIssue(t.Context()))
-	require.NoError(t, pr.LoadBaseRepo(t.Context()))
-	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: pr.BaseRepo.OwnerID})
-	pr.Issue.PosterID, pr.Issue.Poster = owner.ID, owner
-	input := &notifyInput{Repo: pr.BaseRepo, Doer: owner, PullRequest: pr, Event: webhook_module.HookEventPullRequest}
-	run := &actions_model.ActionRun{IsForkPullRequest: true, TriggerEvent: actions_module.GithubEventPullRequest}
-
-	need, err := isApprovalNeeded(t.Context(), input, run)
+	pr.Issue.OriginalAuthor, pr.Issue.PosterID, pr.Issue.Poster = "someone", doer.ID, doer // migrated by the doer
+	approvalUsers, err = getApprovalUsers(t.Context(), &notifyInput{Doer: doer, PullRequest: pr, Event: webhook_module.HookEventPullRequest}, true)
 	require.NoError(t, err)
-	assert.False(t, need)
-
-	pr.Issue.OriginalAuthor = "someone"
-	need, err = isApprovalNeeded(t.Context(), input, run)
-	require.NoError(t, err)
-	assert.True(t, need)
-
-	run.TriggerEvent = actions_module.GithubEventPullRequestTarget // runs the workflow of the base repository
-	need, err = isApprovalNeeded(t.Context(), input, run)
-	require.NoError(t, err)
-	assert.False(t, need)
+	assert.Equal(t, []*user_model.User{doer, user_model.NewGhostUser()}, approvalUsers)
 }
 
 func TestFilteredWorkflowCommitStatusForForkPullRequest(t *testing.T) {
