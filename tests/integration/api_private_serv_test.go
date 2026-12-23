@@ -8,6 +8,9 @@ import (
 	"net/url"
 	"testing"
 
+	asymkey_model "gitea.dev/models/asymkey"
+	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	deploykey_model "gitea.dev/models/deploykey"
 	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
@@ -144,5 +147,12 @@ func TestAPIPrivateServ(t *testing.T) {
 			assert.Equal(t, "big_test_private_2", results.RepoName)
 			assert.Equal(t, int64(20), results.RepoID)
 		}
+
+		_, err = db.GetEngine(ctx).ID(1).Cols("scope").Update(&asymkey_model.PublicKey{Scope: auth_model.AccessTokenScopeReadRepository})
+		require.NoError(t, err)
+		_, extra = private.ServCommand(ctx, 1, "user2", "repo1", perm.AccessModeRead, "git-upload-pack", "")
+		assert.NoError(t, extra.Error)
+		_, extra = private.ServCommand(ctx, 1, "user2", "repo1", perm.AccessModeWrite, "git-receive-pack", "")
+		assert.Contains(t, extra.UserMsg, "write:repository")
 	})
 }

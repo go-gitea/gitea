@@ -13,6 +13,7 @@ import (
 	"gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	"gitea.dev/models/perm"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
@@ -43,6 +44,8 @@ type PublicKey struct {
 	Type          KeyType         `xorm:"NOT NULL DEFAULT 1"`
 	LoginSourceID int64           `xorm:"NOT NULL DEFAULT 0"`
 
+	Scope auth.AccessTokenScope `xorm:"VARCHAR(255)"`
+
 	CreatedUnix       timeutil.TimeStamp `xorm:"created"`
 	UpdatedUnix       timeutil.TimeStamp `xorm:"updated"`
 	HasRecentActivity bool               `xorm:"-"`
@@ -58,6 +61,13 @@ func init() {
 func (key *PublicKey) AfterLoad() {
 	key.HasUsed = key.UpdatedUnix > key.CreatedUnix
 	key.HasRecentActivity = key.UpdatedUnix.AddDuration(7*24*time.Hour) > timeutil.TimeStampNow()
+}
+
+func (key *PublicKey) DoerData() user_model.ExtDoerData {
+	if key.Scope == "" {
+		return nil
+	}
+	return user_model.NewTokenExtDoerData(user_model.CredentialSSHKey, key.ID, key.Scope)
 }
 
 // OmitEmail returns content of public key without email address.
@@ -117,7 +127,7 @@ func FindOrAddDeployPublicKey(ctx context.Context, content string) (*PublicKey, 
 }
 
 // AddPublicKey adds new public key to database and authorized_keys file.
-func AddPublicKey(ctx context.Context, ownerID int64, name, content string, authSourceID int64, verified bool) (*PublicKey, error) {
+func AddPublicKey(ctx context.Context, ownerID int64, name, content string, authSourceID int64, verified bool, scope auth.AccessTokenScope) (*PublicKey, error) {
 	log.Trace(content)
 
 	fingerprint, err := CalcFingerprint(content)
@@ -149,6 +159,7 @@ func AddPublicKey(ctx context.Context, ownerID int64, name, content string, auth
 			Type:          KeyTypeUser,
 			LoginSourceID: authSourceID,
 			Verified:      verified,
+			Scope:         scope,
 		}
 		if err = addPublicKey(ctx, key); err != nil {
 			return nil, fmt.Errorf("addKey: %w", err)

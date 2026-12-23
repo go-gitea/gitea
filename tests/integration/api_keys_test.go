@@ -127,6 +127,7 @@ func TestCreateUserKey(t *testing.T) {
 		Name:        rawKeyBody.Title,
 		Fingerprint: fingerprint,
 		Mode:        perm.AccessModeWrite,
+		Scope:       auth_model.AccessTokenScopeWriteUser,
 	})
 	event := unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.UserKeySSHAdd, ScopeID: user.ID})
 	assert.Equal(t, fingerprint, audit_model.DecodeMetadata(event.Metadata)["fingerprint"])

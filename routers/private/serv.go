@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	asymkey_model "gitea.dev/models/asymkey"
+	auth_model "gitea.dev/models/auth"
 	deploykey_model "gitea.dev/models/deploykey"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -217,6 +218,14 @@ func ServCommand(ctx *context.PrivateContext) {
 		if !user.IsActive || user.ProhibitLogin {
 			ctx.PrivateUserErrorf(http.StatusForbidden, "Your account is disabled.")
 			return
+		}
+		user.ExtDoerData = key.DoerData()
+		if key.Scope != "" {
+			requiredScopes := auth_model.GetRequiredScopes(auth_model.GetScopeLevelFromAccessMode(mode), auth_model.AccessTokenScopeCategoryRepository)
+			if allowed, err := key.Scope.HasScope(requiredScopes...); err != nil || !allowed {
+				ctx.PrivateUserErrorf(http.StatusForbidden, "SSH key %d:%s was added with a token lacking the %q scope.", key.ID, key.Name, requiredScopes[0])
+				return
+			}
 		}
 	}
 

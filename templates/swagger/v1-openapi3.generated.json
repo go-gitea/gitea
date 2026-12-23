@@ -37321,6 +37321,7 @@
         ]
       },
       "post": {
+        "description": "A key added with a token is limited to the scopes of that token.",
         "operationId": "userCurrentPostKey",
         "requestBody": {
           "content": {
