@@ -8,6 +8,7 @@ import (
 
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/auth"
 	"gitea.dev/services/packages"
 )
@@ -44,7 +45,7 @@ func (a *Auth) Verify(req *http.Request, w http.ResponseWriter, _ auth.DataStore
 		u = user_model.NewGhostUser()
 	case user_model.ActionsUserID:
 		if !auth.CheckTaskIsRunning(req.Context(), packageMeta.ActionsUserTaskID) {
-			return nil, nil //nolint:nilnil // the task is over, its token no longer identifies anyone
+			return nil, util.NewPermissionDeniedErrorf("task %d is not running", packageMeta.ActionsUserTaskID)
 		}
 		u = user_model.NewActionsUserWithTaskID(packageMeta.ActionsUserTaskID)
 	default:

@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
@@ -101,13 +103,17 @@ func TestUserIDFromToken(t *testing.T) {
 func TestCheckTaskIsRunning(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 
+	cancelling := &actions_model.ActionTask{Status: actions_model.StatusCancelling, TokenHash: "cancelling"}
+	require.NoError(t, db.Insert(t.Context(), cancelling))
+
 	cases := map[string]struct {
 		TaskID   int64
 		Expected bool
 	}{
-		"Running":   {TaskID: 47, Expected: true},
-		"Missing":   {TaskID: 1, Expected: false},
-		"Cancelled": {TaskID: 46, Expected: false},
+		"Running":    {TaskID: 47, Expected: true},
+		"Cancelling": {TaskID: cancelling.ID, Expected: true},
+		"Missing":    {TaskID: 1, Expected: false},
+		"Cancelled":  {TaskID: 46, Expected: false},
 	}
 
 	for name := range cases {
