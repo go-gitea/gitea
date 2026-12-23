@@ -222,6 +222,52 @@ func TestParsePackage(t *testing.T) {
 		})
 	})
 
+	t.Run("Unity", func(t *testing.T) {
+		parse := func(packageJSON string) *Package {
+			body := `{"name":"com.example.unity","versions":{"1.0.0":` + packageJSON + `},"_attachments":{"com.example.unity-1.0.0.tgz":{"data":"` + data + `"}}}`
+			p, _, err := ParseUpload(strings.NewReader(body))
+			require.NoError(t, err)
+			return p
+		}
+		dist := `"name":"com.example.unity","version":"1.0.0","dist":{"integrity":"` + integrity + `"}`
+
+		p := parse(`{` + dist + `}`)
+		assert.Nil(t, p.Metadata.Unity)
+
+		p = parse(`{` + dist + `,"displayName":"Unity Test","unity":"2021.3","unityRelease":"0f1",
+			"documentationUrl":"https://example.com/docs","changelogUrl":"javascript:alert(1)","licensesUrl":"not a url"}`)
+		assert.Equal(t, &UnityMetadata{
+			DisplayName:      "Unity Test",
+			Version:          "2021.3",
+			Release:          "0f1",
+			DocumentationURL: "https://example.com/docs",
+		}, p.Metadata.Unity)
+		assert.True(t, p.Metadata.IsUnityPackage())
+
+		// npm does not define these keys, a package which uses them for something else must still publish
+		p = parse(`{` + dist + `,"displayName":["x"],"unity":{"a":1},"unityRelease":7,
+			"documentationUrl":false,"changelogUrl":null,"licensesUrl":2021.3}`)
+		assert.Nil(t, p.Metadata.Unity)
+
+		// values Unity does not document are dropped, the release needs the version
+		p = parse(`{` + dist + `,"displayName":"` + strings.Repeat("ä", 200) + `","unity":"2021.3.0f1","unityRelease":"0f1",
+			"documentationUrl":"https://example.com/` + strings.Repeat("a", 2048) + `"}`)
+		assert.Equal(t, &UnityMetadata{DisplayName: strings.Repeat("ä", 127)}, p.Metadata.Unity)
+		p = parse(`{` + dist + `,"unity":"6000.0","unityRelease":"<b>"}`)
+		assert.Equal(t, &UnityMetadata{Version: "6000.0"}, p.Metadata.Unity)
+
+		// "displayName" alone does not make a Unity package, the name or the editor version does
+		p = parse(`{` + dist + `,"displayName":"Unity Test"}`)
+		assert.True(t, p.Metadata.IsUnityPackage())
+		for name, expected := range map[string]bool{"vscode-ext": false, "socket.io": false, "@com.example/unity.tools": false} {
+			body := `{"name":"` + name + `","versions":{"1.0.0":{"name":"` + name + `","version":"1.0.0","displayName":"Test","dist":{"integrity":"` + integrity + `"}}},"_attachments":{"a.tgz":{"data":"` + data + `"}}}`
+			p, _, err := ParseUpload(strings.NewReader(body))
+			require.NoError(t, err)
+			assert.NotNil(t, p.Metadata.Unity)
+			assert.Equal(t, expected, p.Metadata.IsUnityPackage(), name)
+		}
+	})
+
 	t.Run("ValidLicenseMap", func(t *testing.T) {
 		packageJSON := `{
   "versions": {
