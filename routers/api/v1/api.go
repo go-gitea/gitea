@@ -955,7 +955,14 @@ func verifyAuthWithOptionsAPI(options *common.VerifyOptions) func(ctx *context.A
 func individualPermsChecker(ctx *context.APIContext) {
 	// org permissions have been checked in context.OrgAssignment(), but individual permissions haven't been checked.
 	if ctx.ContextUser.IsIndividual() && !user_model.IsUserVisibleToViewer(ctx, ctx.ContextUser, ctx.Doer) {
-		ctx.APIErrorNotFound()
+		ctx.APIErrorAuto(util.NewNotExistErrorf("user not found")) // the same response as for a user that doesn't exist
+	}
+}
+
+// followedOrVisibleUser lets the doer still check and unfollow a followed user who became hidden
+func followedOrVisibleUser(ctx *context.APIContext) {
+	if !user_model.IsFollowing(ctx, ctx.Doer.ID, ctx.ContextUser.ID) {
+		individualPermsChecker(ctx)
 	}
 }
 
@@ -1176,9 +1183,9 @@ func Routes() *web.Router {
 			m.Group("/following", func() {
 				m.Get("", user.ListMyFollowing)
 				m.Group("/{username}", func() {
-					m.Get("", user.CheckMyFollowing)
+					m.Get("", followedOrVisibleUser, user.CheckMyFollowing)
 					m.Put("", individualPermsChecker, user.Follow)
-					m.Delete("", user.Unfollow)
+					m.Delete("", followedOrVisibleUser, user.Unfollow)
 				}, context.UserAssignmentAPI())
 			})
 

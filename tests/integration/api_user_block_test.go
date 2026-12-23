@@ -12,10 +12,12 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
+	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBlockUser(t *testing.T) {
@@ -140,6 +142,20 @@ func TestBlockUser(t *testing.T) {
 
 				assert.Len(t, users, 1)
 				assert.Equal(t, blockeeName, users[0].UserName)
+			})
+
+			t.Run("HiddenUser", func(t *testing.T) {
+				request := func(method, name string, status int) string {
+					return MakeRequest(t, NewRequest(t, method, blocksURL+"/"+name).AddTokenAuth(blockerToken), status).Body.String()
+				}
+				for _, method := range []string{"GET", "PUT", "DELETE"} {
+					assert.Equal(t, request(method, "nonexistent-user", http.StatusNotFound), request(method, "user31", http.StatusNotFound), method)
+				}
+
+				// a blocked user who became hidden can still be unblocked
+				require.NoError(t, db.Insert(t.Context(), &user_model.Blocking{BlockerID: blocker.id, BlockeeID: 31}))
+				request("GET", "user31", http.StatusNoContent)
+				request("DELETE", "user31", http.StatusNoContent)
 			})
 
 			t.Run("Unblock", func(t *testing.T) {

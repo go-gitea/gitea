@@ -9,6 +9,7 @@ import (
 
 	activities_model "gitea.dev/models/activities"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/util"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
@@ -113,8 +114,7 @@ func GetInfo(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 
 	if !user_model.IsUserVisibleToViewer(ctx, ctx.ContextUser, ctx.Doer) {
-		// fake ErrUserNotExist error message to not leak information about existence
-		ctx.APIErrorNotFound()
+		ctx.APIErrorAuto(util.NewNotExistErrorf("user not found")) // the same response as for a user that doesn't exist
 		return
 	}
 	ctx.JSON(http.StatusOK, convert.ToUser(ctx, ctx.ContextUser, ctx.Doer))

@@ -54,6 +54,18 @@ func TestAPIUserInfo(t *testing.T) {
 		assert.Equal(t, org3.GetEmail(), u.Email)
 	})
 
+	t.Run("HiddenOrganization", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+
+		// user2 is no member of the private organization privated_org
+		token := getUserToken(t, "user2", auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadOrganization)
+		for _, path := range []string{"/api/v1/users/%s", "/api/v1/orgs/%s", "/api/v1/orgs/%s/public_members", "/api/v1/users/user2/orgs/%s/permissions"} {
+			hidden := MakeRequest(t, NewRequestf(t, "GET", path, "privated_org").AddTokenAuth(token), http.StatusNotFound).Body.String()
+			missing := MakeRequest(t, NewRequestf(t, "GET", path, "no-such-org").AddTokenAuth(token), http.StatusNotFound).Body.String()
+			assert.Equal(t, missing, hidden, path)
+		}
+	})
+
 	t.Run("GetAuthenticatedUser", func(t *testing.T) {
 		defer tests.PrintCurrentTest(t)()
 
