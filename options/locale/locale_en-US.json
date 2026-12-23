@@ -399,6 +399,7 @@
   "auth.prohibit_login": "Sign-In Prohibited",
   "auth.prohibit_login_desc": "Your account is prohibited from signing in. Please contact your site administrator.",
   "auth.resent_limit_prompt": "You have already requested an activation email recently. Please wait 3 minutes and try again.",
+  "auth.verification_mail_daily_limit": "You have reached the daily limit for verification emails. Please try again tomorrow.",
   "auth.has_unconfirmed_mail": "Hi %s, you have an unconfirmed email address (<b>%s</b>). If you haven't received a confirmation email or need to resend a new one, please click on the button below.",
   "auth.change_unconfirmed_mail_address": "If your registration email address is incorrect, you can change it here and resend a new confirmation email.",
   "auth.resend_mail": "Click here to resend your activation email",

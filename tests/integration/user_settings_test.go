@@ -16,6 +16,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -27,6 +28,7 @@ func TestUserSettings(t *testing.T) {
 	t.Run("Account", testUserSettingsAccount)
 	t.Run("UpdatePassword", testUserSettingsUpdatePassword)
 	t.Run("UpdateEmail", testUserSettingsUpdateEmail)
+	t.Run("AddEmailCooldown", testUserSettingsAddEmailCooldown)
 	t.Run("DeleteEmail", testUserSettingsDeleteEmail)
 	t.Run("Delete", testUserSettingsDelete)
 	t.Run("Pages", testUserSettingsPages)
@@ -196,6 +198,28 @@ func testUserSettingsUpdateEmail(t *testing.T) {
 			assert.Equal(t, "The selected email address could not be found.", flashMsg.ErrorMsg)
 		})
 	}
+}
+
+func testUserSettingsAddEmailCooldown(t *testing.T) {
+	defer test.MockVariableValue(&setting.Service.RegisterEmailConfirm, true)()
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user2"})
+	user_service.ResetAuthMailCooldown(user)
+	defer user_service.ResetAuthMailCooldown(user)
+
+	session := loginUser(t, user.Name)
+	addEmail := func(email string, expectedStatus int) {
+		t.Helper()
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user/settings/account/email", map[string]string{"email": email}), expectedStatus)
+	}
+
+	addEmail("user4@example.com", http.StatusBadRequest) // already used, must not start the cooldown
+	addEmail("cooldown-1@example.com", http.StatusOK)
+
+	email := unittest.AssertExistsAndLoadBean(t, &user_model.EmailAddress{Email: "cooldown-1@example.com"})
+	session.MakeRequest(t, NewRequestf(t, "POST", "/user/settings/account/email/delete?id=%d", email.ID), http.StatusOK)
+
+	addEmail("cooldown-2@example.com", http.StatusBadRequest)
+	unittest.AssertNotExistsBean(t, &user_model.EmailAddress{Email: "cooldown-2@example.com"})
 }
 
 func testUserSettingsDeleteEmail(t *testing.T) {

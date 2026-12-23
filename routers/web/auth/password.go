@@ -79,7 +79,10 @@ func ForgotPasswdPost(ctx *context.Context) {
 		return
 	}
 
-	if ctx.Cache.IsExist("MailResendLimit_" + u.LowerName) {
+	if acquired, err := user_service.AcquireAuthMailCooldown(ctx, u); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	} else if !acquired {
 		renderForgotPasswordMessage(ctx, msg)
 		return
 	}
@@ -89,10 +92,6 @@ func ForgotPasswdPost(ctx *context.Context) {
 	// the request is unauthenticated, so the affected account is the only actor
 	// we can name; the recorded IP address carries the forensic signal
 	audit.RecordAs(ctx, u, audit_model.UserPasswordResetRequest, u)
-
-	if err = ctx.Cache.Put("MailResendLimit_"+u.LowerName, u.LowerName, 180); err != nil {
-		log.Error("Set cache(MailResendLimit) fail: %v", err)
-	}
 
 	renderForgotPasswordMessage(ctx, msg)
 }
