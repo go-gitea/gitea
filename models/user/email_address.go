@@ -253,6 +253,12 @@ func ActivateEmail(ctx context.Context, email *EmailAddress) error {
 	})
 }
 
+// MarkPrimaryEmailActivated marks the primary email of a user as activated without changing the account
+func MarkPrimaryEmailActivated(ctx context.Context, uid int64) error {
+	_, err := db.GetEngine(ctx).Where("uid=? AND is_primary=?", uid, true).Cols("is_activated").Update(&EmailAddress{IsActivated: true})
+	return err
+}
+
 func updateActivation(ctx context.Context, email *EmailAddress, activate bool) error {
 	user, err := GetUserByID(ctx, email.UID)
 	if err != nil {

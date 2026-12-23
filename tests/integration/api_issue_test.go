@@ -20,12 +20,15 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/queue"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	user_service "gitea.dev/services/user"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAPIIssueTemplateList(t *testing.T) {
@@ -754,4 +757,18 @@ func TestAPIArchivedRepoMutations(t *testing.T) {
 			MakeRequest(t, NewRequest(t, method, "/api/v1/repos/user2/repo1"+path).AddTokenAuth(token), status)
 		})
 	}
+}
+
+func TestAPISearchIssuesAfterOwnerVisibilityChange(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	anonymousTotal := func(visibility api.VisibleType) string {
+		require.NoError(t, user_service.UpdateUser(t.Context(), owner, &user_service.UpdateOptions{Visibility: optional.Some(visibility)}))
+		require.NoError(t, queue.GetManager().FlushAll(t.Context(), 10*time.Second))
+		return MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/issues/search?state=all&q=issue1"), http.StatusOK).Header().Get("X-Total-Count")
+	}
+	defer anonymousTotal(api.VisibleTypePublic) // the index outlives the test
+	assert.Equal(t, "0", anonymousTotal(api.VisibleTypePrivate))
+	assert.NotEqual(t, "0", anonymousTotal(api.VisibleTypePublic))
 }

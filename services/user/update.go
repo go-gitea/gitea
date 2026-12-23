@@ -9,8 +9,11 @@ import (
 
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	password_module "gitea.dev/modules/auth/password"
+	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
@@ -197,8 +200,27 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		cols = append(cols, "last_login_unix")
 	}
 
-	if err := user_model.UpdateUserCols(ctx, u, cols...); err != nil {
+	if err := db.WithTx(ctx, func(ctx context.Context) error {
+		if err := user_model.UpdateUserCols(ctx, u, cols...); err != nil {
+			return err
+		}
+		if !oldIsActive || u.IsActive {
+			return nil
+		}
+		// an inactive account with an unconfirmed email counts as a pending registration, which its user could activate again
+		return user_model.MarkPrimaryEmailActivated(ctx, u.ID)
+	}); err != nil {
 		return err
+	}
+
+	if u.Visibility != oldVisibility { // the issue indexer stores whether a repository is public
+		repos, _, err := repo_model.GetUserRepositories(ctx, repo_model.SearchRepoOptions{OwnerID: u.ID, Private: true, ListOptions: db.ListOptionsAll})
+		if err != nil {
+			return err
+		}
+		for _, repo := range repos {
+			issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
+		}
 	}
 
 	if u.IsActive != oldIsActive {
