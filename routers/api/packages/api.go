@@ -42,7 +42,8 @@ import (
 	"gitea.dev/services/context"
 )
 
-func reqPackageAccess(accessMode perm.AccessMode) func(ctx *context.Context) {
+// reqPackageTokenScope rejects access tokens without the package scope
+func reqPackageTokenScope(accessMode perm.AccessMode) func(ctx *context.Context) {
 	return func(ctx *context.Context) {
 		if scope, ok := user_model.GetDoerTokenScope(ctx.Doer); ok {
 			scopeMatched, err := scope.HasScope(auth_model.GetRequiredScopes(auth_model.GetScopeLevelFromAccessMode(accessMode), auth_model.AccessTokenScopeCategoryPackage)...)
@@ -55,6 +56,15 @@ func reqPackageAccess(accessMode perm.AccessMode) func(ctx *context.Context) {
 				ctx.HTTPError(http.StatusUnauthorized, "reqPackageAccess", "user should have specific permission or be a site admin")
 				return
 			}
+		}
+	}
+}
+
+func reqPackageAccess(accessMode perm.AccessMode) func(ctx *context.Context) {
+	reqTokenScope := reqPackageTokenScope(accessMode)
+	return func(ctx *context.Context) {
+		if reqTokenScope(ctx); ctx.Written() {
+			return
 		}
 
 		if ctx.Package.AccessMode < accessMode {
@@ -551,7 +561,7 @@ func ContainerRoutes() *web.Router {
 		r.Get("", container.Authenticate)
 		r.Post("", container.AuthenticateNotImplemented)
 	})
-	r.Get("/_catalog", container.ReqContainerAccess, container.GetRepositoryList)
+	r.Get("/_catalog", container.ReqContainerAccess, reqPackageTokenScope(perm.AccessModeRead), container.GetRepositoryList)
 	r.Group("/{username}", func() {
 		r.PathGroup("/*", func(g *web.RouterPathGroup) {
 			g.MatchPath("POST", "/<image:*>/blobs/uploads", reqPackageAccess(perm.AccessModeWrite), container.VerifyImageName, container.PostBlobsUploads)

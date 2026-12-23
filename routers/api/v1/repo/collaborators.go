@@ -7,6 +7,7 @@ package repo
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"gitea.dev/models/perm"
@@ -58,6 +59,7 @@ func ListCollaborators(ctx *context.APIContext) {
 	collaborators, total, err := repo_model.GetCollaborators(ctx, &repo_model.FindCollaborationOptions{
 		ListOptions: utils.GetListOptions(ctx),
 		RepoID:      ctx.Repo.Repository.ID,
+		Doer:        ctx.Doer,
 	})
 	if err != nil {
 		ctx.APIErrorInternal(err)
@@ -347,6 +349,7 @@ func GetAssignees(ctx *context.APIContext) {
 		return
 	}
 
+	assignees = slices.DeleteFunc(assignees, func(u *user_model.User) bool { return !user_model.DoerTokenAllowsOwner(ctx.Doer, u) })
 	ctx.JSON(http.StatusOK, convert.ToUsers(ctx, ctx.Doer, assignees))
 }
 
