@@ -29,6 +29,14 @@ func isCodeSuggestionFence(fenced *ast.FencedCodeBlock, source []byte) bool {
 	return bytes.EqualFold(word, []byte("suggestion"))
 }
 
+func codeSuggestionReplacement(fenced ast.Node, source []byte) string {
+	replacement := strings.ReplaceAll(string(fenced.Lines().Value(source)), "\r\n", "\n")
+	if replacement == "\n" { // clearing the prefilled code deletes the lines
+		return ""
+	}
+	return replacement
+}
+
 // ParseCodeSuggestions returns the replacement text of every code suggestion block in the markdown content, in document order
 func ParseCodeSuggestions(content string) (suggestions []string) {
 	if !strings.Contains(strings.ToLower(content), "suggestion") {
@@ -38,7 +46,7 @@ func ParseCodeSuggestions(content string) (suggestions []string) {
 	doc := goldmarkDefaultParser().Parse(text.NewReader(source))
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if fenced, ok := n.(*ast.FencedCodeBlock); ok && entering && isCodeSuggestionFence(fenced, source) {
-			suggestions = append(suggestions, strings.ReplaceAll(string(fenced.Lines().Value(source)), "\r\n", "\n"))
+			suggestions = append(suggestions, codeSuggestionReplacement(fenced, source))
 		}
 		return ast.WalkContinue, nil
 	})

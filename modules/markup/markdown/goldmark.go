@@ -166,7 +166,7 @@ func (r *HTMLRenderer) renderCodeBlock(w util.BufWriter, source []byte, n ast.No
 		anchor := *ctx.RenderOptions.CodeSuggestion
 		original, err := helpers.GetCodeSuggestionSource(ctx, anchor)
 		if err == nil {
-			return ast.WalkContinue, r.renderCodeSuggestion(w, anchor, original, string(n.Lines().Value(source)))
+			return ast.WalkContinue, r.renderCodeSuggestion(w, anchor, original, codeSuggestionReplacement(n, source))
 		}
 		if !errors.Is(err, giteautil.ErrNotExist) {
 			log.Error("Unable to render code suggestion: %v", err)

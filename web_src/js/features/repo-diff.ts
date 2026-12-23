@@ -239,7 +239,6 @@ async function scrollToDiffLines(box: HTMLElement, {start, end}: DiffLineHash, h
   }
   setDiffLineSelection(resolved);
   window.history.scrollRestoration = 'manual';
-  findDiffLine(table, resolved.start.line)!.focus({preventScroll: true});
   resolved.start.row.scrollIntoView({block: 'start'});
 }
 
@@ -303,6 +302,7 @@ async function onLocationHashChange(event: HashChangeEvent) {
 function initDiffRefresh(el: HTMLElement) {
   const pullID = Number(el.getAttribute('data-pull-id'));
   subscribeUserEvent('pull-head', {pullID}, ({eventData}) => {
+    if (document.querySelector('form[action$="/suggestions/apply"]')) return; // its commit moves the head and then reloads the page
     if (eventData.pullID === pullID) toggleElem(el, eventData.head !== el.getAttribute('data-head'));
   });
 }

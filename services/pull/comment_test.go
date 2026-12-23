@@ -25,12 +25,11 @@ func TestSpliceCodeSuggestionsRejectsOverlap(t *testing.T) {
 	assert.ErrorIs(t, err, codeSuggestionRejection(codeSuggestionReasonPrefix+"overlap"))
 }
 
-func TestCodeSuggestionLineShift(t *testing.T) {
-	shift, changed := codeSuggestionLineShift([]git.FileDiffHunk{{OldStart: 4, NewCount: 2}, {OldStart: 6, NewCount: 1}}, 4, 5)
-	assert.EqualValues(t, 2, shift)
-	assert.False(t, changed)
-	_, changed = codeSuggestionLineShift([]git.FileDiffHunk{{OldStart: 5, NewCount: 1}}, 4, 5)
-	assert.True(t, changed)
+func TestCurrentCodeSuggestionLine(t *testing.T) {
+	hunks := []git.FileDiffHunk{{OldStart: 4, NewCount: 2}, {OldStart: 6, OldCount: 1, NewCount: 1}, {OldStart: 8, OldCount: 2}}
+	for index, expected := range []int64{1, 2, 3, 6, 7, 0, 9, 0, 0, 10} {
+		assert.Equal(t, expected, currentCodeSuggestionLine(hunks, int64(index)+1), "line %d", index+1)
+	}
 }
 
 func TestCreatePushPullCommentForcePushDeletesOldComments(t *testing.T) {

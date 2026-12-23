@@ -118,9 +118,6 @@ func openCodeSuggestionLoader(ctx context.Context, doer *user_model.User, pr *is
 		return nil, err
 	}
 
-	if err := pr.LoadIssue(ctx); err != nil {
-		return nil, err
-	}
 	loader := &codeSuggestionLoader{
 		pr: pr, headRepo: headRepo, headCommitID: headCommitID, cache: cache.NewEphemeralCache(),
 	}
@@ -151,7 +148,7 @@ func (loader *codeSuggestionLoader) getBlob(ctx context.Context, key codeSuggest
 }
 
 func (loader *codeSuggestionLoader) readBlob(ctx context.Context, key codeSuggestionPath) (codeSuggestionBlob, error) {
-	commit, err := loader.headRepo.GetCommit(ctx, key.commitID)
+	commit, err := cache.GetWithEphemeralCache(ctx, loader.cache, "commit", key.commitID, loader.headRepo.GetCommit)
 	var entry *git.TreeEntry
 	if err == nil {
 		entry, err = commit.GetTreeEntryByPath(ctx, loader.headRepo, key.path)
@@ -239,24 +236,24 @@ func (loader *codeSuggestionLoader) validateEdit(ctx context.Context, comment *i
 		if err != nil {
 			return codeSuggestionEdit{}, err
 		}
-		shift, changed := codeSuggestionLineShift(hunks, startLine, endLine)
-		if changed {
+		startLine, endLine = currentCodeSuggestionLine(hunks, startLine), currentCodeSuggestionLine(hunks, endLine)
+		if startLine == 0 || endLine == 0 {
 			return codeSuggestionEdit{}, rejectCodeSuggestion("outdated")
 		}
-		startLine, endLine = startLine+shift, endLine+shift
 	}
 	return validateSuggestionLines(blob.content, startLine, endLine, suggestion)
 }
 
-func codeSuggestionLineShift(hunks []git.FileDiffHunk, startLine, endLine int64) (shift int64, changed bool) {
+func currentCodeSuggestionLine(hunks []git.FileDiffHunk, line int64) int64 {
+	current := line
 	for _, hunk := range hunks {
-		if hunk.OldStart+hunk.OldCount <= startLine {
-			shift += hunk.NewCount - hunk.OldCount
-		} else if hunk.OldStart <= endLine {
-			return 0, true
+		if hunk.OldStart+hunk.OldCount <= line {
+			current += hunk.NewCount - hunk.OldCount
+		} else if hunk.OldStart <= line {
+			return 0
 		}
 	}
-	return shift, false
+	return current
 }
 
 func validateSuggestionLines(head []byte, startLine, endLine int64, suggestion string) (codeSuggestionEdit, error) {
@@ -279,9 +276,8 @@ func validateSuggestionLines(head []byte, startLine, endLine int64, suggestion s
 	lines := head[start:end]
 	replacement := []byte(suggestion)
 	if len(replacement) != 0 {
-		if end == len(head) && head[end-1] != '\n' {
-			replacement = bytes.TrimSuffix(replacement, []byte("\n"))
-		} else if replacement[len(replacement)-1] != '\n' {
+		replacement = bytes.TrimSuffix(replacement, []byte("\n"))
+		if head[end-1] == '\n' {
 			replacement = append(replacement, '\n')
 		}
 		firstNewline := bytes.IndexByte(lines, '\n')

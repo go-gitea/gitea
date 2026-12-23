@@ -41,10 +41,7 @@
   opacity: 1;
 }
 
-.code-diff .diff-review-table .diff-range-highlight .lines-num,
-.code-diff .diff-review-table .diff-range-highlight .lines-escape,
-.code-diff .diff-review-table .diff-range-highlight .lines-type-marker,
-.code-diff .diff-review-table .diff-range-highlight .lines-code {
+.code-diff .diff-review-table .diff-range-highlight :is(.lines-num, .lines-escape, .lines-type-marker, .lines-code) {
   background: var(--color-highlight-bg);
 }
 
