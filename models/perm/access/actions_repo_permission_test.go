@@ -4,7 +4,6 @@
 package access
 
 import (
-	"slices"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -92,22 +91,11 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 		assert.False(t, perm.CanRead(unit.TypeIssues))
 		assert.False(t, perm.CanRead(unit.TypePullRequests))
 
-		run := &actions_model.ActionRun{RepoID: repo2.ID, Repo: repo2}
-		allowed, err := CanReadWorkflowCrossRepo(ctx, repo4, run)
-		require.NoError(t, err)
-		assert.True(t, allowed)
-
-		withoutCodeOrPackages := *repo4
-		withoutCodeOrPackages.Units = slices.DeleteFunc(slices.Clone(repo4.Units), func(u *repo_model.RepoUnit) bool {
-			return u.Type == unit.TypeCode || u.Type == unit.TypePackages
-		})
-		perm, err = GetActionsUserRepoPermission(ctx, &withoutCodeOrPackages, actionsUser, 53)
+		withoutCode := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 50})
+		perm, err = GetActionsUserRepoPermission(ctx, withoutCode, actionsUser, 53)
 		require.NoError(t, err)
 		assert.False(t, perm.CanRead(unit.TypeCode))
 		assert.True(t, perm.CanRead(unit.TypePackages))
-		allowed, err = CanReadWorkflowCrossRepo(ctx, &withoutCodeOrPackages, run)
-		require.NoError(t, err)
-		assert.False(t, allowed)
 	})
 
 	t.Run("ForkPR_NoCrossRepo", func(t *testing.T) {
@@ -115,9 +103,10 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 		task53.IsForkPullRequest = true
 		require.NoError(t, actions_model.UpdateTask(ctx, task53, "is_fork_pull_request"))
 
+		withoutCode := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 55})
 		// Policy contains repo15
 		cfg := actions_model.OwnerActionsConfig{
-			AllowedCrossRepoIDs: []int64{repo15.ID},
+			AllowedCrossRepoIDs: []int64{repo15.ID, withoutCode.ID},
 		}
 		require.NoError(t, actions_model.SetOwnerActionsConfig(ctx, owner2.ID, cfg))
 
@@ -137,10 +126,7 @@ func TestGetActionsUserRepoPermission(t *testing.T) {
 		allowed, err = CanReadWorkflowCrossRepo(ctx, repo15, run)
 		require.NoError(t, err)
 		assert.True(t, allowed)
-
-		withoutCode := *repo15
-		withoutCode.Units = slices.DeleteFunc(slices.Clone(repo15.Units), func(u *repo_model.RepoUnit) bool { return u.Type == unit.TypeCode })
-		allowed, err = CanReadWorkflowCrossRepo(ctx, &withoutCode, run)
+		allowed, err = CanReadWorkflowCrossRepo(ctx, withoutCode, run)
 		require.NoError(t, err)
 		assert.False(t, allowed)
 	})

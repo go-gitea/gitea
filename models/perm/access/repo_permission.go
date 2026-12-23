@@ -328,7 +328,7 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 
 	var maxPerm Permission
 
-	// Set up per-unit access modes based on configured permissions, skipping the units the repo has disabled
+	// Set up per-unit access modes based on configured permissions
 	maxPerm.units = repo.Units
 	maxPerm.unitsMode = make(map[unit.Type]perm_model.AccessMode, len(effectivePerms.UnitAccessModes))
 	for _, u := range repo.Units {
@@ -337,7 +337,7 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 		}
 	}
 	if mode, ok := effectivePerms.UnitAccessModes[unit.TypePackages]; ok {
-		maxPerm.unitsMode[unit.TypePackages] = mode // packages are owner-level, not a repo unit
+		maxPerm.unitsMode[unit.TypePackages] = mode // packages belong to the owner, not the repo
 	}
 
 	// Check permission like simple user but limit to read-only (PR #36095)

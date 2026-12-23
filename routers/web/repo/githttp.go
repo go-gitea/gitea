@@ -137,7 +137,6 @@ func httpBase(ctx *context.Context, gitService string) *serviceHandler {
 	// Only public pulls don't need auth: repo must exist, not require-sign-in
 	canAnonymousPull := false
 	if isPull && repoExist && !setting.Service.RequireSignInViewStrict {
-		// the anonymous permission already covers owner visibility, repo visibility, the unit and "public anonymous access"
 		anonPerm, err := access_model.GetDoerRepoPermission(ctx, repo, nil)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
