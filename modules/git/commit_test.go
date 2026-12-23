@@ -91,6 +91,8 @@ parent 47b24e7ab977ed31c5a39989d570847d6d0052af
 author KN4CK3R <admin@oldschoolhack.me> 1711702962 +0100
 committer KN4CK3R <admin@oldschoolhack.me> 1711702962 +0100
 encoding ISO-8859-1
+tree 47b24e7ab977ed31c5a39989d570847d6d0052af
+parent ca3fad42080dd1a6d291b75acdfc46e5b9b307e5
 gpgsig -----BEGIN PGP SIGNATURE-----
 <SPACE>
  iQGzBAABCgAdFiEE9HRrbqvYxPT8PXbefPSEkrowAa8FAmYGg7IACgkQfPSEkrow
@@ -126,6 +128,8 @@ parent 47b24e7ab977ed31c5a39989d570847d6d0052af
 author KN4CK3R <admin@oldschoolhack.me> 1711702962 +0100
 committer KN4CK3R <admin@oldschoolhack.me> 1711702962 +0100
 encoding ISO-8859-1
+tree 47b24e7ab977ed31c5a39989d570847d6d0052af
+parent ca3fad42080dd1a6d291b75acdfc46e5b9b307e5
 
 ISO-8859-1`,
 			"KN4CK3R <admin@oldschoolhack.me>",
@@ -196,6 +200,9 @@ signed commit`,
 			assert.Equal(t, testCase.signature, commitFromReader.Signature.Signature)
 			assert.Equal(t, testCase.payload, commitFromReader.Signature.Payload)
 			assert.Equal(t, testCase.author, commitFromReader.Author.String())
+			headers := strings.Fields(testCase.payload)
+			assert.Equal(t, headers[1], commitFromReader.TreeID.String())
+			assert.Equal(t, []ObjectID{MustIDFromString(headers[3])}, commitFromReader.Parents)
 
 			commitFromReader2, err := CommitFromReader(testCase.sha, strings.NewReader(testCase.commitString+"\n\n"))
 			assert.NoError(t, err)
