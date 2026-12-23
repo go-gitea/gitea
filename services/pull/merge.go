@@ -413,12 +413,13 @@ func handleCloseCrossReferences(ctx context.Context, pr *issues_model.PullReques
 		if err = ref.Issue.LoadRepo(ctx); err != nil {
 			return err
 		}
-		if ref.Issue.IsLocked { // the reference was only checked when it was written, maybe with the rights of the issue poster
-			perm, err := access_model.GetDoerRepoPermission(ctx, ref.Issue.Repo, doer)
-			if err != nil {
+		if ref.Issue.IsLocked { // the lock can be newer than the reference
+			if err = ref.LoadPoster(ctx); err != nil {
 				return err
 			}
-			if !perm.CanWriteIssuesOrPulls(ref.Issue.IsPull) {
+			if canWrite, err := canAnyWriteIssue(ctx, ref.Issue, doer, ref.Poster); err != nil {
+				return err
+			} else if !canWrite {
 				continue
 			}
 		}
@@ -436,6 +437,16 @@ func handleCloseCrossReferences(ctx context.Context, pr *issues_model.PullReques
 		}
 	}
 	return nil
+}
+
+func canAnyWriteIssue(ctx context.Context, issue *issues_model.Issue, users ...*user_model.User) (bool, error) {
+	for _, user := range users {
+		perm, err := access_model.GetDoerRepoPermission(ctx, issue.Repo, user)
+		if err != nil || perm.CanWriteIssuesOrPulls(issue.IsPull) {
+			return err == nil, err
+		}
+	}
+	return false, nil
 }
 
 type mergeAndPushOptions struct {

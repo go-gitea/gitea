@@ -139,4 +139,11 @@ func TestHandleCloseCrossReferencesLockedIssue(t *testing.T) {
 		require.NoError(t, handleCloseCrossReferences(t.Context(), pr, poster))
 		assert.Equal(t, !locked, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID}).IsClosed)
 	}
+
+	// the author of the reference can write issues there
+	issue.IsLocked, issue.IsClosed = true, false
+	require.NoError(t, issues_model.UpdateIssueCols(t.Context(), issue, "is_locked", "is_closed"))
+	require.NoError(t, pr.Issue.AddCrossReferences(t.Context(), unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), false))
+	require.NoError(t, handleCloseCrossReferences(t.Context(), pr, poster))
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID}).IsClosed)
 }
