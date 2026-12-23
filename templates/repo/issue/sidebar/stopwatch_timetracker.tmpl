@@ -1,12 +1,14 @@
 {{if .Repository.IsTimetrackerEnabled ctx}}
-	{{if and .CanUseTimetracker (not .Repository.IsArchived)}}
+	{{if and (or .CanUseTimetracker .IsStopwatchRunning) (not .Repository.IsArchived)}}
 		<div class="divider"></div>
 		<div>
 			<div class="flex-text-block">
 				<strong class="tw-flex-1">{{ctx.Locale.Tr "repo.issues.tracker"}}</strong>
+				{{if .CanEditIssue}}
 				<button type="button" class="btn interact-fg show-modal" data-tooltip-content="{{ctx.Locale.Tr "repo.issues.time_estimate_set"}}" data-modal="#issue-time-set-estimate-modal">
 					{{svg "octicon-pencil"}}
 				</button>
+				{{end}}
 			</div>
 			<div class="ui buttons tw-mt-2 tw-w-full">
 			{{if $.IsStopwatchRunning}}

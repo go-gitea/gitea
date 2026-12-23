@@ -40,7 +40,11 @@ func IssueStopStopwatch(c *context.Context) {
 		return
 	}
 
-	// no time tracker check: a running stopwatch can always be stopped or canceled, also after the issue was locked
+	if !c.Repo.Repository.IsTimetrackerEnabled(c) { // the lock of the issue doesn't matter for a running stopwatch
+		c.NotFound()
+		return
+	}
+
 	if ok, err := issues_model.FinishIssueStopwatch(c, c.Doer, issue); err != nil {
 		c.ServerErrorAuto(err)
 		return

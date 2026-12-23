@@ -394,6 +394,7 @@ func ViewIssue(ctx *context.Context) {
 	ctx.Data["Reference"] = issue.Ref
 	ctx.Data["SignInLink"] = middleware.RedirectLinkUserLogin(ctx.Req)
 	ctx.Data["IsIssuePoster"] = ctx.IsSigned && issue.IsPoster(ctx.Doer.ID)
+	ctx.Data["CanEditIssue"] = issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue)
 	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
 	ctx.Data["HasProjectsWritePermission"] = ctx.Repo.Permission.CanWrite(unit.TypeProjects)
 	ctx.Data["IsRepoAdmin"] = ctx.Repo.Permission.IsAdmin()
@@ -440,8 +441,7 @@ func ViewPullMergeBox(ctx *context.Context) {
 	}
 
 	// TODO: it should use a dedicated struct to render the pull merge box, to make sure all data is prepared correctly
-	ctx.Data["IsIssuePoster"] = ctx.IsSigned && issue.IsPoster(ctx.Doer.ID)
-	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull)
+	ctx.Data["CanEditIssue"] = issue_service.CanEditIssue(ctx.Doer, ctx.Repo.Permission, issue)
 	ctx.HTML(http.StatusOK, tplPullMergeBox)
 }
 

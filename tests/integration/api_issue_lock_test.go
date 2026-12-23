@@ -13,6 +13,7 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
@@ -102,7 +103,22 @@ func TestAPILockIssue(t *testing.T) {
 			posterSession.MakeRequest(t, req, status)
 			assert.Equal(t, status == http.StatusOK, unittest.AssertExistsAndLoadBean(t, &issues_model.ContentHistory{ID: history.ID}).IsDeleted)
 		}
+		stopwatch := func(t *testing.T, action string, status int) {
+			posterSession.MakeRequest(t, NewRequest(t, "POST", webURL+"/times/stopwatch/"+action), status)
+		}
+		assertControls := func(t *testing.T, visible bool) {
+			doc := NewHTMLParser(t, posterSession.MakeRequest(t, NewRequest(t, "GET", webURL), http.StatusOK).Body)
+			for _, selector := range []string{"#issue-title-edit-show", "[data-can-edit]", "[data-global-click=onConvContentEdit]", "[data-url-update-issueref]", "[data-modal='#issue-time-set-estimate-modal']"} {
+				AssertHTMLElement(t, doc, selector, visible)
+			}
+			AssertHTMLElement(t, doc, ".issue-stop-time", true)
+		}
+		MakeRequest(t, NewRequestWithJSON(t, "POST", apiURL+"/comments", &api.CreateIssueCommentOption{Body: "comment"}).AddTokenAuth(posterToken), http.StatusCreated)
+		stopwatch(t, "start", http.StatusOK)
+		assertControls(t, true)
 		MakeRequest(t, NewRequestWithJSON(t, "PUT", apiURL+"/lock", api.LockIssueOption{Reason: "Spam"}).AddTokenAuth(ownerToken), http.StatusNoContent)
+		assertControls(t, false)
+		stopwatch(t, "stop", http.StatusOK)
 		assertEdit(t, http.StatusForbidden, http.StatusForbidden)
 		assertDeleteHistory(t, http.StatusForbidden)
 		MakeRequest(t, NewRequestWithJSON(t, "POST", apiURL+"/times", &api.AddTimeOption{Time: 1}).AddTokenAuth(posterToken), http.StatusForbidden)
@@ -112,6 +128,16 @@ func TestAPILockIssue(t *testing.T) {
 		MakeRequest(t, NewRequest(t, "DELETE", apiURL+"/lock").AddTokenAuth(ownerToken), http.StatusNoContent)
 		assertEdit(t, http.StatusCreated, http.StatusOK)
 		assertDeleteHistory(t, http.StatusOK)
+
+		// without the time tracker, a running stopwatch can only be canceled
+		stopwatch(t, "start", http.StatusOK)
+		issuesUnit := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: 1, Type: unit.TypeIssues})
+		issuesUnit.IssuesConfig().EnableTimetracker = false
+		require.NoError(t, repo_model.UpdateRepoUnitConfig(t.Context(), issuesUnit))
+		stopwatch(t, "stop", http.StatusNotFound)
+		stopwatch(t, "cancel", http.StatusOK)
+		issuesUnit.IssuesConfig().EnableTimetracker = true
+		require.NoError(t, repo_model.UpdateRepoUnitConfig(t.Context(), issuesUnit))
 	})
 
 	t.Run("DoerOnOrganizationRepo", func(t *testing.T) {

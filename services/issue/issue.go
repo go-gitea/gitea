@@ -340,7 +340,6 @@ func CanSelfChangeOrAccessContent(doer *user_model.User, doerPerm access_model.P
 	if !ok {
 		return false
 	}
-	// TODO: the UI can also be updated in the future to hide the "edit" menu
 	if refIssue.IsLocked && !doerPerm.CanWrite(unitType) {
 		return false
 	}
