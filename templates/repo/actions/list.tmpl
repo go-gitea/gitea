@@ -1,6 +1,7 @@
 {{template "base/head" .}}
 
 {{$showCreateWorkflowBadge := and .WorkflowBadge (not .CurWorkflowIsReusable)}}
+{{$showPinWorkflow := and .CurWorkflowExists (not .CurWorkflowIsReusable)}}
 {{$showEnableDisableWorkflow := and .AllowDisableOrEnableWorkflow .CurWorkflowIsListed $.CurWorkflow (or (not .CurWorkflowIsReusable) .CurWorkflowDisabled)}}
 
 <div class="page-content repository actions">
@@ -76,7 +77,7 @@
 							</div>
 						</div>
 
-						{{if or $showCreateWorkflowBadge $showEnableDisableWorkflow}}
+						{{if or $showCreateWorkflowBadge $showPinWorkflow $showEnableDisableWorkflow}}
 						<button type="button" class="ui dropdown btn interact-bg tw-p-2">
 							{{svg "octicon-kebab-horizontal"}}
 							<div class="menu">
@@ -84,6 +85,12 @@
 								<div class="item show-modal" data-modal="#workflow-status-badge-modal">
 									{{ctx.Locale.Tr "actions.workflow.create_status_badge"}}
 								</div>
+								{{end}}
+								{{if $showPinWorkflow}}
+								{{$isPinned := $.ActionsConfig.IsWorkflowPinned $.CurWorkflowRepoID $.CurWorkflow}}
+								<a class="item link-action" data-url="{{$.Link}}/{{if $isPinned}}unpin{{else}}pin{{end}}?workflow={{$.CurWorkflow}}&scoped_workflow_source_repo_id={{$.CurWorkflowRepoID}}">
+									{{ctx.Locale.Tr (Iif $isPinned "actions.workflow.unpin" "actions.workflow.pin")}}
+								</a>
 								{{end}}
 								{{if $showEnableDisableWorkflow}}
 								<a class="item {{if .CurWorkflowRequired}}disabled{{else}}link-action{{end}}"{{if not .CurWorkflowRequired}} data-url="{{$.Link}}/{{if .CurWorkflowDisabled}}enable{{else}}disable{{end}}?workflow={{$.CurWorkflow}}&scoped_workflow_source_repo_id={{$.CurWorkflowRepoID}}&actor={{.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}"{{end}}>
