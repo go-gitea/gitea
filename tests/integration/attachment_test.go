@@ -19,8 +19,7 @@ import (
 	"gitea.dev/modules/storage"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/web"
-	route_web "gitea.dev/routers/web"
-	"gitea.dev/services/context"
+	"gitea.dev/modules/web/binding"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -171,14 +170,14 @@ func TestAttachments(t *testing.T) {
 func testUploadAttachmentDeleteTemp(t *testing.T) {
 	session := loginUser(t, "user2")
 	countTmpFile := func() int {
-		// TODO: GOLANG-HTTP-TMPDIR: Golang saves the uploaded file to os.TempDir() when it exceeds the max memory limit.
+		// HINT: GOLANG-HTTP-TMPDIR: Golang saves the uploaded file to os.TempDir() when it exceeds the max memory limit.
 		files, err := fs.Glob(os.DirFS(os.TempDir()), "multipart-*") //nolint:usetesting // Golang's "http" package's behavior
 		require.NoError(t, err)
 		return len(files)
 	}
 	var tmpFileCountDuringUpload int
-	defer test.MockVariableValue(&context.ParseMultipartFormMaxMemory, 1)()
-	defer web.RouteMock(route_web.RouterMockPointBeforeWebRoutes, func(resp http.ResponseWriter, req *http.Request) {
+	defer test.MockVariableValue(&binding.ParseMultipartFormMaxMemory, 1)()
+	defer web.RouteMock("mockpoint-attachment-uploaded", func(http.ResponseWriter, *http.Request) {
 		tmpFileCountDuringUpload = countTmpFile()
 	})()
 	_ = testCreateIssueAttachment(t, session, "/user2/repo1", "image.png", testGeneratePngBytes(), http.StatusOK)
@@ -264,6 +263,15 @@ func testGetAttachment(t *testing.T) {
 			tc.session.MakeRequest(t, req, tc.want)
 		})
 	}
+
+	t.Run("DraftReleaseByOwnerToken", func(t *testing.T) {
+		readToken := getTokenForLoggedInUser(t, user2Session, auth_model.AccessTokenScopeReadRepository)
+		writeToken := getTokenForLoggedInUser(t, user2Session, auth_model.AccessTokenScopeWriteRepository)
+		for _, link := range []string{"/attachments/a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a23", "/user2/repo1/releases/download/draft-release/draft-attach"} {
+			MakeRequest(t, NewRequest(t, "GET", link).AddTokenAuth(readToken), http.StatusNotFound)
+			MakeRequest(t, NewRequest(t, "GET", link).AddTokenAuth(writeToken), http.StatusOK)
+		}
+	})
 
 	attachment, err := repo_model.GetAttachmentByUUID(t.Context(), "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12")
 	require.NoError(t, err)

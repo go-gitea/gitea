@@ -521,6 +521,14 @@ func SearchRepositoryCondition(opts SearchRepoOptions) builder.Cond {
 	if opts.HasMilestones.Has() {
 		if opts.HasMilestones.Value() {
 			cond = cond.And(builder.Gt{"num_milestones": 0})
+			if opts.Actor != nil && !opts.Actor.IsAdmin {
+				cond = cond.And(builder.Or(
+					AccessibleRepositoryCondition(opts.Actor, unit.TypeIssues),
+					AccessibleRepositoryCondition(opts.Actor, unit.TypePullRequests),
+				))
+			} else {
+				cond = cond.And(HasAnyEnabledUnit(unit.TypeIssues, unit.TypePullRequests))
+			}
 		} else {
 			cond = cond.And(builder.Eq{"num_milestones": 0}.Or(builder.IsNull{"num_milestones"}))
 		}
@@ -656,12 +664,18 @@ func userAllPublicRepoCond(cond builder.Cond, ownerVisibilityLimit []structs.Vis
 		))))
 }
 
+func HasAnyEnabledUnit(unitTypes ...unit.Type) builder.Cond {
+	return builder.Exists(builder.Select("id").From("repo_unit").
+		Where(builder.Expr("repo_unit.repo_id = `repository`.id")).
+		And(builder.In("repo_unit.type", unitTypes)).
+		And(builder.NotIn("repo_unit.type", unit.DisabledRepoUnitsGet())))
+}
+
 // AccessibleRepositoryCondition takes a user a returns a condition for checking if a repository is accessible
 func AccessibleRepositoryCondition(user *user_model.User, unitType unit.Type) builder.Cond {
 	unitCond := builder.NewCond()
 	if unitType != unit.TypeInvalid {
-		unitCond = builder.Exists(builder.Select("id").From("repo_unit").Where(builder.Expr("repo_unit.repo_id = `repository`.id").
-			And(builder.Eq{"repo_unit.type": unitType}, builder.NotIn("repo_unit.type", unit.DisabledRepoUnitsGet()))))
+		unitCond = HasAnyEnabledUnit(unitType)
 	}
 	if user_model.IsPublicOnlyDoer(user) && !user.IsRestricted {
 		return PublicRepoUnderPublicOwnerCond().And(unitCond)
@@ -706,6 +720,18 @@ func AccessibleRepositoryCondition(user *user_model.User, unitType unit.Type) bu
 	return cond.And(DoerTokenRepoCond(user), unitCond)
 }
 
+// UnitReadableRepositoryCondition extends AccessibleRepositoryCondition with the repositories
+// whose unit has public access (see RepoUnit.EveryoneAccessMode and AnonymousAccessMode).
+func UnitReadableRepositoryCondition(user *user_model.User, unitType unit.Type) builder.Cond {
+	cond := AccessibleRepositoryCondition(user, unitType)
+	if user == nil || user.ID <= 0 || setting.Repository.ForcePrivate || unitType.UnitGlobalDisabled() {
+		return cond
+	}
+	return cond.Or(builder.In("`repository`.id", builder.Select("repo_id").From("repo_unit").Where(builder.Eq{"repo_unit.type": unitType}.And(
+		builder.Gte{"repo_unit.everyone_access_mode": int(perm.AccessModeRead)}.Or(builder.Gte{"repo_unit.anonymous_access_mode": int(perm.AccessModeRead)}),
+	))).And(DoerTokenRepoCond(user)))
+}
+
 // SearchRepositoryByName takes keyword and part of repository name to search,
 // it returns results in given range and number of total results.
 func SearchRepositoryByName(ctx context.Context, opts SearchRepoOptions) (RepositoryList, int64, error) {
@@ -745,17 +771,36 @@ func AccessibleRepoIDsQuery(user *user_model.User) *builder.Builder {
 	return builder.Select("id").From("repository").Where(AccessibleRepositoryCondition(user, unit.TypeInvalid))
 }
 
-// FindUserCodeAccessibleRepoIDs finds all at Code level accessible repositories' ID by the user's id
-func FindUserCodeAccessibleRepoIDs(ctx context.Context, user *user_model.User) ([]int64, error) {
-	return SearchRepositoryIDsByCondition(ctx, AccessibleRepositoryCondition(user, unit.TypeCode))
+func ownerNamesCond(ownerNames []string) builder.Cond {
+	lowerNames := make([]string, 0, len(ownerNames))
+	for _, name := range ownerNames {
+		lowerNames = append(lowerNames, strings.ToLower(name))
+	}
+	return builder.In("`repository`.owner_id", builder.Select("id").From("`user`").Where(builder.In("lower_name", lowerNames)))
 }
 
-// FindUserCodeAccessibleOwnerRepoIDs finds all repository IDs for the given owner whose code the user can see.
-func FindUserCodeAccessibleOwnerRepoIDs(ctx context.Context, ownerID int64, user *user_model.User) ([]int64, error) {
-	return SearchRepositoryIDsByCondition(ctx, builder.NewCond().And(
-		builder.Eq{"owner_id": ownerID},
-		AccessibleRepositoryCondition(user, unit.TypeCode),
-	))
+// FindCodeSearchRepoIDs returns nil for unrestricted access and an empty slice for no access.
+func FindCodeSearchRepoIDs(ctx context.Context, doer *user_model.User, fullNames, ownerNames []string) ([]int64, error) {
+	isSiteAdmin := doer != nil && doer.IsAdmin && !user_model.IsPublicOnlyDoer(doer)
+	if isSiteAdmin && len(fullNames) == 0 && len(ownerNames) == 0 {
+		return nil, nil
+	}
+	cond := builder.NewCond()
+	if !isSiteAdmin {
+		cond = cond.And(AccessibleRepositoryCondition(doer, unit.TypeCode))
+	}
+	scopeCond := builder.NewCond()
+	for _, fullName := range fullNames {
+		ownerName, repoName, _ := strings.Cut(fullName, "/")
+		scopeCond = scopeCond.Or(builder.And(
+			builder.Eq{"`repository`.lower_name": strings.ToLower(repoName)},
+			ownerNamesCond([]string{ownerName}),
+		))
+	}
+	if len(ownerNames) > 0 {
+		scopeCond = scopeCond.Or(ownerNamesCond(ownerNames))
+	}
+	return SearchRepositoryIDsByCondition(ctx, cond.And(scopeCond))
 }
 
 // PublicRepoUnderPublicOwnerCond restricts to public repos whose owner is publicly visible: the

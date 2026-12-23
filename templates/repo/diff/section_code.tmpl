@@ -1,1 +1,2 @@
 <code class="code-inner{{if .diff.EscapeStatus.Escaped}} has-escaped{{end}}">{{.diff.Content}}</code>
+{{- if .noEOL}}<div class="tw-w-fit tw-text-red" data-tooltip-content="{{ctx.Locale.Tr "repo.diff.no_newline_at_eof"}}">{{svg "octicon-no-entry"}}</div>{{end -}}

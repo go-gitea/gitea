@@ -160,9 +160,9 @@ func ForkRepository(ctx context.Context, doer, owner *user_model.User, opts Fork
 		return nil, fmt.Errorf("git clone: %w", err)
 	}
 
-	// 4 - Update the git repository
-	if err = updateGitRepoAfterCreate(ctx, repo); err != nil {
-		return nil, fmt.Errorf("updateGitRepoAfterCreate: %w", err)
+	// 4 - Update git daemon access
+	if err = CheckDaemonExportOK(ctx, repo); err != nil {
+		return nil, fmt.Errorf("CheckDaemonExportOK: %w", err)
 	}
 
 	// 5 - Create hooks

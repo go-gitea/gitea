@@ -92,9 +92,10 @@ func Dashboard(ctx *context.Context) {
 		page = 1
 	}
 
+	tab := dashboardTab(ctx)
 	ctx.Data["Title"] = ctxUser.DisplayName() + " - " + ctx.Locale.TrString("dashboard")
 	ctx.Data["PageIsDashboard"] = true
-	ctx.Data["PageIsNews"] = true
+	ctx.Data["DashboardTab"] = tab
 	cnt, _ := organization.GetOrganizationCount(ctx, ctxUser)
 	ctx.Data["UserOrgsCount"] = cnt
 	ctx.Data["MirrorsEnabled"] = setting.Mirror.Enabled
@@ -110,6 +111,15 @@ func Dashboard(ctx *context.Context) {
 		"uid":         uid,
 	}
 
+	if tab == user_model.DashboardTabOverview {
+		prepareDashboardOverview(ctx, ctxUser)
+		if ctx.Written() {
+			return
+		}
+		ctx.HTML(http.StatusOK, tplDashboard)
+		return
+	}
+
 	prepareHeatmapURL(ctx)
 
 	pageSize := setting.UI.FeedPagingNum
@@ -121,6 +131,7 @@ func Dashboard(ctx *context.Context) {
 		OnlyPerformedBy: false,
 		IncludeDeleted:  false,
 		Date:            ctx.FormString("date"),
+		Year:            ctx.FormInt("year"),
 		ListOptions:     db.ListOptions{Page: page, PageSize: pageSize},
 	})
 	if err != nil {
@@ -385,25 +396,7 @@ func buildIssueOverview(ctx *context.Context, unitType unit.Type) {
 
 	// TODO: distinguish during routing
 
-	viewType := ctx.FormString("type")
-	var filterMode int
-	switch viewType {
-	case "assigned":
-		filterMode = issues_model.FilterModeAssign
-	case "created_by":
-		filterMode = issues_model.FilterModeCreate
-	case "mentioned":
-		filterMode = issues_model.FilterModeMention
-	case "review_requested":
-		filterMode = issues_model.FilterModeReviewRequested
-	case "reviewed_by":
-		filterMode = issues_model.FilterModeReviewed
-	case "your_repositories":
-		fallthrough
-	default:
-		filterMode = issues_model.FilterModeYourRepositories
-		viewType = "your_repositories"
-	}
+	viewType, filterMode := issueFilterMode(ctx.FormString("type"))
 
 	isPullList := unitType == unit.TypePullRequests
 	opts := &issues_model.IssuesOptions{
@@ -435,10 +428,10 @@ func buildIssueOverview(ctx *context.Context, unitType unit.Type) {
 	// In the future, we need something like github: "author:user1" to accept usernames directly.
 	posterUsername := ctx.FormString("poster")
 	ctx.Data["FilterPosterUsername"] = posterUsername
-	opts.PosterID = user.GetFilterUserIDByName(ctx, posterUsername)
+	opts.PosterID = user.GetPossibleDoerUserIDByName(ctx, posterUsername)
 	assigneeUsername := ctx.FormString("assignee")
 	ctx.Data["FilterAssigneeUsername"] = assigneeUsername
-	opts.AssigneeID = user.GetFilterUserIDByName(ctx, assigneeUsername)
+	opts.AssigneeID = user.GetPossibleDoerUserIDByName(ctx, assigneeUsername)
 
 	searchMode := ctx.FormString("search_mode")
 
@@ -488,21 +481,7 @@ func buildIssueOverview(ctx *context.Context, unitType unit.Type) {
 		// So we need search issues in all public repos.
 		opts.AllPublic = true
 	}
-
-	switch filterMode {
-	case issues_model.FilterModeAll:
-	case issues_model.FilterModeYourRepositories:
-	case issues_model.FilterModeAssign:
-		opts.AssigneeID = strconv.FormatInt(ctx.Doer.ID, 10)
-	case issues_model.FilterModeCreate:
-		opts.PosterID = strconv.FormatInt(ctx.Doer.ID, 10)
-	case issues_model.FilterModeMention:
-		opts.MentionedID = ctx.Doer.ID
-	case issues_model.FilterModeReviewRequested:
-		opts.ReviewRequestedID = ctx.Doer.ID
-	case issues_model.FilterModeReviewed:
-		opts.ReviewedID = ctx.Doer.ID
-	}
+	applyIssueFilterMode(opts, filterMode, ctx.Doer.ID)
 
 	// keyword holds the search term entered into the search field.
 	keyword := strings.Trim(ctx.FormString("q"), " ")
@@ -596,25 +575,7 @@ func buildIssueOverview(ctx *context.Context, unitType unit.Type) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Data["ApprovalCounts"] = func(issueID int64, typ string) int64 {
-		counts, ok := approvalCounts[issueID]
-		if !ok || len(counts) == 0 {
-			return 0
-		}
-		reviewTyp := issues_model.ReviewTypeApprove
-		switch typ {
-		case "reject":
-			reviewTyp = issues_model.ReviewTypeReject
-		case "waiting":
-			reviewTyp = issues_model.ReviewTypeRequest
-		}
-		for _, count := range counts {
-			if count.Type == reviewTyp {
-				return count.Count
-			}
-		}
-		return 0
-	}
+	ctx.Data["ApprovalCounts"] = issue.ApprovalCountsFunc(approvalCounts)
 	ctx.Data["CommitLastStatus"] = lastStatus
 	ctx.Data["CommitStatuses"] = commitStatuses
 	ctx.Data["IssueStats"] = issueStats

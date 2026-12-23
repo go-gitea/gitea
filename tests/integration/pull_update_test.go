@@ -55,10 +55,9 @@ func TestAPIPullUpdate(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 0, diffCount.Behind)
 		assert.Equal(t, 2, diffCount.Ahead)
-		assert.Eventually(t, func() bool {
-			pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
-			return diffCount.Behind == pr.CommitsBehind && diffCount.Ahead == pr.CommitsAhead
-		}, 5*time.Second, 20*time.Millisecond)
+		pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
+		assert.Equal(t, diffCount.Behind, pr.CommitsBehind)
+		assert.Equal(t, diffCount.Ahead, pr.CommitsAhead)
 	})
 }
 

@@ -29,17 +29,21 @@ import (
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
+	"gitea.dev/modules/validation"
 
 	"xorm.io/builder"
 )
 
+// CommitStatusStateMaxLength must match the size of the CommitStatus.State column
+const CommitStatusStateMaxLength = 7
+
 // CommitStatus holds a single Status of a single Commit
 type CommitStatus struct {
 	ID     int64                          `xorm:"pk autoincr"`
-	RepoID int64                          `xorm:"UNIQUE(repo_sha_index)"`
+	RepoID int64                          `xorm:"UNIQUE(repo_sha_index) INDEX(repo_updated)"`
 	SHA    string                         `xorm:"VARCHAR(64) NOT NULL INDEX UNIQUE(repo_sha_index)"`
 	Index  int64                          `xorm:"INDEX UNIQUE(repo_sha_index)"`
-	Repo   *repo_model.Repository         `xorm:"-"`
+	Repo   *repo_model.Repository         `xorm:"-" json:"-"`
 	State  commitstatus.CommitStatusState `xorm:"VARCHAR(7) NOT NULL"`
 
 	// TargetURL points to the commit status page reported by a CI system
@@ -49,11 +53,11 @@ type CommitStatus struct {
 	Description string           `xorm:"TEXT"`
 	ContextHash string           `xorm:"VARCHAR(64) index"`
 	Context     string           `xorm:"TEXT"`
-	Creator     *user_model.User `xorm:"-"`
+	Creator     *user_model.User `xorm:"-" json:"-"`
 	CreatorID   int64
 
 	CreatedUnix timeutil.TimeStamp `xorm:"INDEX created"`
-	UpdatedUnix timeutil.TimeStamp `xorm:"INDEX updated"`
+	UpdatedUnix timeutil.TimeStamp `xorm:"INDEX(repo_updated) updated"`
 }
 
 func init() {
@@ -257,6 +261,16 @@ func (status *CommitStatus) ParseGiteaActionsTargetURL(ctx context.Context) (run
 		return 0, 0, false
 	}
 	return runID, jobID, true
+}
+
+func sanitizeTargetURL(targetURL *string) {
+	if !validation.IsValidLinkURL(*targetURL) {
+		*targetURL = "" // stored values may predate the validation
+	}
+}
+
+func (status *CommitStatus) AfterLoad() {
+	sanitizeTargetURL(&status.TargetURL)
 }
 
 // CalcCommitStatus returns commit status state via some status, the commit statues should order by id desc

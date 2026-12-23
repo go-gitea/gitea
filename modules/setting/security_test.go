@@ -16,8 +16,6 @@ func TestLoadSecurityFrom(t *testing.T) {
 
 	assert.Equal(t, "SAMEORIGIN", Security.XFrameOptions)
 	assert.Equal(t, "nosniff", Security.XContentTypeOptions)
-	assert.Equal(t, "lax", Security.EgressMode)
-	assert.Equal(t, "", Security.AllowedHostList)
 
 	cfg, err := NewConfigProviderFromData(`[security]
 X_FRAME_OPTIONS = DENY
@@ -30,7 +28,5 @@ CONTENT_SECURITY_POLICY_GENERAL = "script-src *; foo"
 	loadSecurityFrom(cfg)
 	assert.Equal(t, "DENY", Security.XFrameOptions)
 	assert.Equal(t, "unset", Security.XContentTypeOptions)
-	assert.Equal(t, "strict", Security.EgressMode)
-	assert.Equal(t, "foo", Security.AllowedHostList)
-	assert.Equal(t, `"script-src *`, Security.ContentSecurityPolicyGeneral) // holy shit ini package bug
+	assert.Equal(t, "script-src *; foo", Security.ContentSecurityPolicyGeneral)
 }

@@ -1,6 +1,7 @@
 {{$file := $.file -}}
 {{$diffBlobExcerptData := ctx.RootData.DiffBlobExcerptData -}}
 {{$canAddComment := and ctx.RootData.SignedUserID $diffBlobExcerptData.PullIssueIndex -}}
+{{$showAllWhitespace := eq ctx.RootData.WhitespaceBehavior "show-all" -}}{{/* else git prints unchanged lines from the new file only */ -}}
 <colgroup>
 	<col width="50">
 	<col width="10">
@@ -35,7 +36,7 @@
 							</button>
 						{{- end -}}
 						{{- if $line.LeftIdx -}}
-							{{- template "repo/diff/section_code" dict "diff" $leftDiff -}}
+							{{- template "repo/diff/section_code" dict "diff" $leftDiff "noEOL" $line.NoEOL -}}
 						{{- else -}}
 							<code class="code-inner"></code>
 						{{- end -}}
@@ -50,7 +51,7 @@
 							</button>
 						{{- end -}}
 						{{- if $match.RightIdx -}}
-							{{- template "repo/diff/section_code" dict "diff" $rightDiff -}}
+							{{- template "repo/diff/section_code" dict "diff" $rightDiff "noEOL" $match.NoEOL -}}
 						{{- else -}}
 							<code class="code-inner"></code>
 						{{- end -}}
@@ -67,7 +68,7 @@
 							</button>
 						{{- end -}}
 						{{- if $line.LeftIdx -}}
-							{{- template "repo/diff/section_code" dict "diff" $inlineDiff -}}
+							{{- template "repo/diff/section_code" dict "diff" $inlineDiff "noEOL" (and $line.NoEOL (or $showAllWhitespace $line.IsDiffLineDel)) -}}
 						{{- else -}}
 							<code class="code-inner"></code>
 						{{- end -}}
@@ -82,7 +83,7 @@
 							</button>
 						{{- end -}}
 						{{- if $line.RightIdx -}}
-							{{- template "repo/diff/section_code" dict "diff" $inlineDiff -}}
+							{{- template "repo/diff/section_code" dict "diff" $inlineDiff "noEOL" $line.NoEOL -}}
 						{{- else -}}
 							<code class="code-inner"></code>
 						{{- end -}}

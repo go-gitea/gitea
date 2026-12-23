@@ -20,12 +20,16 @@ import (
 	cargo_service "gitea.dev/services/packages/cargo"
 	container_service "gitea.dev/services/packages/container"
 	debian_service "gitea.dev/services/packages/debian"
+	maven_service "gitea.dev/services/packages/maven"
 	rpm_service "gitea.dev/services/packages/rpm"
 )
 
 // CleanupTask executes cleanup rules and cleanup expired package data
 func CleanupTask(ctx context.Context, olderThan time.Duration) error {
 	if err := ExecuteCleanupRules(ctx); err != nil {
+		return err
+	}
+	if err := maven_service.CleanupSnapshotVersions(ctx); err != nil {
 		return err
 	}
 

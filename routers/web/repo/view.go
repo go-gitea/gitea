@@ -325,16 +325,13 @@ func renderDirectoryFiles(ctx *context.Context, timeout time.Duration) (*git.Tre
 }
 
 // RenderUserCards render a page show users according the input template
-func RenderUserCards(ctx *context.Context, total int, getter func(opts db.ListOptions) ([]*user_model.User, error), tpl templates.TplName) {
+func RenderUserCards(ctx *context.Context, getter func(opts db.ListOptions) ([]*user_model.User, int64, error), tpl templates.TplName) {
 	page := ctx.FormInt("page")
 	if page <= 0 {
 		page = 1
 	}
-	pager := context.NewPagerBuilder(ctx).TotalCount(int64(total)).PerPageLimit(setting.ItemsPerPage).CurPage(page).Build()
-	ctx.Data["Page"] = pager
-
-	items, err := getter(db.ListOptions{
-		Page:     pager.Paginator.Current(),
+	items, total, err := getter(db.ListOptions{
+		Page:     page,
 		PageSize: setting.ItemsPerPage,
 	})
 	if err != nil {
@@ -342,6 +339,7 @@ func RenderUserCards(ctx *context.Context, total int, getter func(opts db.ListOp
 		return
 	}
 	ctx.Data["Cards"] = items
+	ctx.Data["Page"] = context.NewPagerBuilder(ctx).TotalCount(total).PerPageLimit(setting.ItemsPerPage).CurPage(page).Build()
 
 	ctx.HTML(http.StatusOK, tpl)
 }
@@ -350,8 +348,8 @@ func RenderUserCards(ctx *context.Context, total int, getter func(opts db.ListOp
 func Watchers(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("repo.watchers")
 	ctx.Data["CardsTitle"] = ctx.Tr("repo.watchers")
-	RenderUserCards(ctx, ctx.Repo.Repository.NumWatches, func(opts db.ListOptions) ([]*user_model.User, error) {
-		return repo_model.GetRepoWatchers(ctx, ctx.Repo.Repository.ID, opts)
+	RenderUserCards(ctx, func(opts db.ListOptions) ([]*user_model.User, int64, error) {
+		return repo_model.GetRepoWatchers(ctx, ctx.Repo.Repository.ID, ctx.Doer, opts)
 	}, tplWatchers)
 }
 
@@ -359,8 +357,8 @@ func Watchers(ctx *context.Context) {
 func Stars(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("repo.stargazers")
 	ctx.Data["CardsTitle"] = ctx.Tr("repo.stargazers")
-	RenderUserCards(ctx, ctx.Repo.Repository.NumStars, func(opts db.ListOptions) ([]*user_model.User, error) {
-		return repo_model.GetStargazers(ctx, ctx.Repo.Repository, opts)
+	RenderUserCards(ctx, func(opts db.ListOptions) ([]*user_model.User, int64, error) {
+		return repo_model.GetStargazers(ctx, ctx.Repo.Repository, ctx.Doer, opts)
 	}, tplWatchers)
 }
 

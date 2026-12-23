@@ -84,6 +84,13 @@ export async function apiCreateFiles(requestContext: APIRequestContext, owner: s
   }), 'apiCreateFiles');
 }
 
+export async function apiCreateWikiPage(requestContext: APIRequestContext, owner: string, repo: string, title: string, content: string, {headers}: {headers?: Record<string, string>} = {}) {
+  await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/wiki/new`, {
+    headers: headers || apiHeaders(),
+    data: {title, content_base64: globalThis.btoa(content)},
+  }), 'apiCreateWikiPage');
+}
+
 export async function apiCloseIssue(requestContext: APIRequestContext, owner: string, repo: string, issueIndex: number, {headers}: {headers?: Record<string, string>} = {}) {
   await apiRetry(() => requestContext.patch(`${baseUrl()}/api/v1/repos/${owner}/${repo}/issues/${issueIndex}`, {
     headers: headers || apiHeaders(),
@@ -105,10 +112,10 @@ export async function apiCreateBranch(requestContext: APIRequestContext, owner: 
   }), 'apiCreateBranch');
 }
 
-export async function apiCreateBranchProtection(requestContext: APIRequestContext, owner: string, repo: string, ruleName: string) {
+export async function apiCreateBranchProtection(requestContext: APIRequestContext, owner: string, repo: string, ruleName: string, options: Record<string, unknown> = {}) {
   await apiRetry(() => requestContext.post(`${baseUrl()}/api/v1/repos/${owner}/${repo}/branch_protections`, {
     headers: apiHeaders(),
-    data: {rule_name: ruleName},
+    data: {rule_name: ruleName, ...options},
   }), 'apiCreateBranchProtection');
 }
 
@@ -287,7 +294,7 @@ export async function assertFlushWithParent(child: Locator, parent: Locator) {
 }
 
 export async function logout(page: Page) {
-  await page.context().clearCookies(); // workaround issues related to fomantic dropdown
+  await page.context().clearCookies();
   await page.goto('/');
   await expect(page.getByRole('link', {name: 'Sign In'})).toBeVisible();
 }
