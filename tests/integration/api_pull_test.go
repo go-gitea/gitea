@@ -211,6 +211,20 @@ func TestAPIViewPulls(t *testing.T) {
 		assert.Equal(t, "org3", listed[0].RequestedReviewersTeams[0].Organization.UserName)
 	})
 
+	t.Run("APIViewPullsByBaseHead", func(t *testing.T) {
+		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls/master/branch2", owner.Name, repo.Name).
+			AddTokenAuth(ctx.Token)
+		resp := ctx.Session.MakeRequest(t, req, http.StatusOK)
+
+		pull := DecodeJSON(t, resp, &api.PullRequest{})
+		assert.EqualValues(t, 3, pull.Index)
+		assert.EqualValues(t, 2, pull.ID)
+
+		req = NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls/master/branch-not-exist", owner.Name, repo.Name).
+			AddTokenAuth(ctx.Token)
+		ctx.Session.MakeRequest(t, req, http.StatusNotFound)
+	})
+
 	t.Run("APICommitPullRequest", func(t *testing.T) {
 		mergedCommitSHA := "1a8823cd1a9549fde083f992f6b9b87a7ab74fb3"
 		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/commits/%s/pull", owner.Name, repo.Name, mergedCommitSHA).AddTokenAuth(ctx.Token)
