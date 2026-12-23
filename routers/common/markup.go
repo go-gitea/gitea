@@ -38,9 +38,12 @@ func RenderMarkup(ctx *context.Base, ctxRepo *context.Repository, mode, text, ur
 		// TODO: raw markdown doesn't do any link processing, so "urlPathContext" doesn't take effect
 		rctx := renderhelper.NewRenderContextSimpleDocument(ctx, urlPathContext).WithUseAbsoluteLink(true).
 			WithMarkupType(markdown.MarkupName)
-		if err := markdown.RenderRaw(rctx, strings.NewReader(text), ctx.Resp); err != nil {
-			log.Error("RenderMarkupRaw: %v", err)
-			ctx.HTTPError(http.StatusInternalServerError, "failed to render raw markup")
+		rendered, err := markdown.RenderRawString(rctx, text)
+		if err == nil {
+			_, err = ctx.Write(util.UnsafeStringToBytes(rendered))
+		}
+		if err != nil {
+			renderMarkupError(ctx, err)
 		}
 		return
 	}
@@ -99,12 +102,18 @@ func RenderMarkup(ctx *context.Base, ctxRepo *context.Repository, mode, text, ur
 	}
 	rctx = rctx.WithUseAbsoluteLink(true)
 	if err := markup.Render(rctx, strings.NewReader(text), ctx.Resp); err != nil {
-		if errors.Is(err, util.ErrInvalidArgument) {
-			ctx.HTTPError(http.StatusUnprocessableEntity, err.Error())
-		} else {
-			log.Error("RenderMarkup: %v", err)
-			ctx.HTTPError(http.StatusInternalServerError, "failed to render markup")
-		}
-		return
+		renderMarkupError(ctx, err)
+	}
+}
+
+func renderMarkupError(ctx *context.Base, err error) {
+	if errors.Is(err, util.ErrInvalidArgument) {
+		ctx.HTTPError(http.StatusUnprocessableEntity, err.Error())
+	} else if errors.Is(err, markup.ErrRenderedContentTooLarge) {
+		msg, code := util.ErrorUnwrapForUser(markup.ErrRenderedContentTooLarge)
+		ctx.HTTPError(code, msg)
+	} else {
+		log.Error("RenderMarkup: %v", err)
+		ctx.HTTPError(http.StatusInternalServerError, "failed to render markup")
 	}
 }

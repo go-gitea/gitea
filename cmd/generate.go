@@ -6,7 +6,6 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 
@@ -81,7 +80,7 @@ func newGenerateSSHKeyCommand() *cli.Command {
 		Name:  "key",
 		Usage: "Generate a new ssh key",
 		Flags: []cli.Flag{
-			&cli.IntFlag{Name: "bits", Aliases: []string{"b"}, Usage: "Number of bits in the key, ignored when key is ed25519"},
+			&cli.IntFlag{Name: "bits", Aliases: []string{"b"}, Usage: "Number of bits in the key, only used for rsa and ecdsa"},
 			&cli.StringFlag{Name: "type", Aliases: []string{"t"}, Value: "ed25519", Usage: "Specifies the type of key to create."},
 			&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Usage: "Specifies the path or base directory for the key file", Required: true},
 		},
@@ -92,7 +91,7 @@ func newGenerateSSHKeyCommand() *cli.Command {
 func newGenerateSSHHostKeysCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "host-keys",
-		Usage: "Generate host keys of all default key types (rsa, ecdsa, and ed25519) if they do not already exist.",
+		Usage: "Generate host keys of all default key types if they do not already exist.",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "dir", Aliases: []string{"d"}, Usage: "Specifies the base directory for the key files", Required: true},
 		},
@@ -144,18 +143,8 @@ func runGenerateSecretKey(_ context.Context, c *cli.Command) error {
 
 func runGenerateHostKey(_ context.Context, c *cli.Command) error {
 	file := c.String("dir")
-	info, err := os.Stat(file)
-	if errors.Is(err, os.ErrNotExist) {
-		if err = os.MkdirAll(file, 0o644); err != nil {
-			return err
-		}
-	} else if err != nil {
-		return err
-	} else if !info.IsDir() {
-		return errors.New("file already exists and is not a directory")
-	}
 	fmt.Fprintf(c.Writer, "Generating host keys in %s\n", file)
-	_, err = ssh.InitDefaultHostKeys(file)
+	_, err := ssh.InitDefaultHostKeys(file)
 	return err
 }
 

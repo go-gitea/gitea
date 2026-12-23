@@ -6,6 +6,7 @@ package lfstransfer
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 
@@ -22,7 +23,7 @@ func Main(ctx context.Context, ownerName, repoName, verb, token string) error {
 		return err
 	}
 
-	pktLine := transfer.NewPktline(os.Stdin, os.Stdout, logger)
+	pktLine, p := newProcessor(os.Stdin, os.Stdout, giteaBackend, logger)
 	for _, cap := range backend.Capabilities {
 		if err := pktLine.WritePacketText(cap); err != nil {
 			logger.Log("error sending capability due to error:", err)
@@ -31,7 +32,6 @@ func Main(ctx context.Context, ownerName, repoName, verb, token string) error {
 	if err := pktLine.WriteFlush(); err != nil {
 		logger.Log("error flushing capabilities:", err)
 	}
-	p := transfer.NewProcessor(pktLine, giteaBackend, logger)
 	defer logger.Log("done processing commands")
 	switch verb {
 	case "upload":
@@ -41,4 +41,10 @@ func Main(ctx context.Context, ownerName, repoName, verb, token string) error {
 	default:
 		return fmt.Errorf("unknown operation %q", verb)
 	}
+}
+
+func newProcessor(r io.Reader, w io.Writer, b transfer.Backend, logger transfer.Logger) (*transfer.Pktline, *transfer.Processor) {
+	limiter := &commandLimiter{Backend: b, r: r, w: w}
+	pktLine := transfer.NewPktline(limiter, limiter, logger)
+	return pktLine, transfer.NewProcessor(pktLine, limiter, logger)
 }

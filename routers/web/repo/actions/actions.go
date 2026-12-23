@@ -22,8 +22,10 @@ import (
 	"gitea.dev/modules/actions"
 	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/base"
+	"gitea.dev/modules/cache"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
@@ -33,7 +35,6 @@ import (
 	shared_user "gitea.dev/routers/web/shared/user"
 	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/context"
-	"gitea.dev/services/convert"
 )
 
 const (
@@ -47,6 +48,8 @@ type WorkflowInfo struct {
 	EntryName string
 	ErrMsg    string
 	Workflow  *act_model.Workflow
+	Reusable  bool // only triggered by workflow_call
+	Pinned    bool
 }
 
 type workflowBadge struct {
@@ -66,18 +69,18 @@ func (w WorkflowInfo) DisplayName() string {
 // MustEnableActions check if actions are enabled in settings
 func MustEnableActions(ctx *context.Context) {
 	if !setting.Actions.Enabled {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
 
 	if unit.TypeActions.UnitGlobalDisabled() {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
 
 	if ctx.Repo.Repository != nil {
 		if !ctx.Repo.Permission.CanRead(unit.TypeActions) {
-			ctx.NotFound(nil)
+			ctx.NotFound()
 			return
 		}
 	}
@@ -90,29 +93,33 @@ func List(ctx *context.Context) {
 	commit, err := ctx.Repo.GitRepo.GetBranchCommit(ctx, ctx.Repo.Repository.DefaultBranch)
 	if errors.Is(err, util.ErrNotExist) {
 		ctx.Data["NotFoundPrompt"] = ctx.Tr("repo.branch.default_branch_not_exist", ctx.Repo.Repository.DefaultBranch)
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	} else if err != nil {
-		ctx.ServerError("GetBranchCommit", err)
+		ctx.ServerErrorAuto(err)
+		return
+	}
+
+	data := prepareWorkflowList(ctx)
+	if data.partialRefresh {
+		workflows, err := loadRunListWorkflows(ctx, commit)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["CurWorkflowIsReusable"] = data.scopedWorkflowSourceRepoID == 0 && workflows.Reusable.Contains(data.workflowID)
+		if !data.preparePartialRefreshRuns(ctx) {
+			return
+		}
+		if !data.prepareCommon(ctx, workflows.Names) {
+			return
+		}
+		ctx.HTML(http.StatusOK, "repo/actions/runs_list")
 		return
 	}
 
 	workflows, curWorkflowID := prepareWorkflowTemplate(ctx, commit)
 	if ctx.Written() {
-		return
-	}
-
-	data := prepareWorkflowList(ctx, curWorkflowID)
-	if data.partialRefresh {
-		// TODO: at the moment, the "partial refresh" depends on some heavy git&db operations (especially finding & parsing the workflow files)
-		// If it becomes a real problem in the future, maybe some "caches" can be used to optimize.
-		if !data.preparePartialRefreshRuns(ctx) {
-			return
-		}
-		if !data.prepareCommon(ctx, workflows) {
-			return
-		}
-		ctx.HTML(http.StatusOK, "repo/actions/runs_list")
 		return
 	}
 
@@ -132,7 +139,7 @@ func List(ctx *context.Context) {
 	if !data.prepareFullPageRuns(ctx, otherWorkflows) {
 		return
 	}
-	if !data.prepareCommon(ctx, workflows) {
+	if !data.prepareCommon(ctx, newRunListWorkflows(workflows).Names) {
 		return
 	}
 	if !data.prepareFullPageTemplate(ctx) {
@@ -156,7 +163,7 @@ func prepareOtherWorkflows(ctx *context.Context, workflows []WorkflowInfo, scope
 		// "Other workflows" lists repo-level orphans only: GetRepoRunWorkflowIDs excludes scoped runs.
 		ids, err := actions_model.GetRepoRunWorkflowIDs(ctx, ctx.Repo.Repository.ID)
 		if err != nil {
-			ctx.ServerError("GetRepoRunWorkflowIDs", err)
+			ctx.ServerErrorAuto(err)
 			return nil
 		}
 		other = container.FilterSlice(ids, func(id string) (string, bool) {
@@ -173,7 +180,7 @@ func prepareOtherWorkflows(ctx *context.Context, workflows []WorkflowInfo, scope
 func WorkflowDispatchInputs(ctx *context.Context) {
 	ref := ctx.FormString("ref")
 	if ref == "" {
-		ctx.NotFound(nil)
+		ctx.NotFound()
 		return
 	}
 	// get target commit of run from specified ref
@@ -185,11 +192,11 @@ func WorkflowDispatchInputs(ctx *context.Context) {
 	} else if refName.IsBranch() {
 		commit, err = ctx.Repo.GitRepo.GetBranchCommit(ctx, refName.BranchName())
 	} else {
-		ctx.ServerError("UnsupportedRefType", nil)
+		ctx.ServerErrorAuto(errors.New("UnsupportedRefType"))
 		return
 	}
 	if err != nil {
-		ctx.ServerError("GetTagCommit/GetBranchCommit", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	workflows, curWorkflowID := prepareWorkflowTemplate(ctx, commit)
@@ -203,22 +210,53 @@ func WorkflowDispatchInputs(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplDispatchInputsActions)
 }
 
-func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflows []WorkflowInfo, curWorkflowID string) {
-	curWorkflowID = ctx.FormString("workflow")
+// runListWorkflows is what the run list needs from the workflow files, keyed by file name
+type runListWorkflows struct {
+	Names    map[string]string
+	Reusable container.Set[string]
+}
 
+func newRunListWorkflows(workflows []WorkflowInfo) *runListWorkflows {
+	r := &runListWorkflows{Names: make(map[string]string, len(workflows)), Reusable: container.Set[string]{}}
+	for _, w := range workflows {
+		r.Names[w.EntryName] = w.DisplayName()
+		if w.Reusable {
+			r.Reusable.Add(w.EntryName)
+		}
+	}
+	return r
+}
+
+// loadRunListWorkflows is cached by commit because the run list refresh polls every few seconds
+func loadRunListWorkflows(ctx *context.Context, commit *git.Commit) (*runListWorkflows, error) {
+	cacheKey := cache.SafeCacheKey("actions-run-list-workflows:"+ctx.Repo.Repository.GitRepoManagedID(), commit.ID.String())
+	s, err := cache.GetString(cacheKey, func() (string, error) {
+		workflows, err := parseWorkflows(ctx, commit)
+		if err != nil {
+			return "", err
+		}
+		b, err := json.Marshal(newRunListWorkflows(workflows))
+		return string(b), err
+	})
+	if err != nil {
+		return nil, err
+	}
+	r := &runListWorkflows{}
+	return r, json.Unmarshal([]byte(s), r)
+}
+
+func parseWorkflows(ctx *context.Context, commit *git.Commit) ([]WorkflowInfo, error) {
 	_, entries, err := actions.ListWorkflows(ctx, ctx.Repo.GitRepo, commit)
 	if err != nil {
-		ctx.ServerError("ListWorkflows", err)
-		return nil, ""
+		return nil, err
 	}
 
-	workflows = make([]WorkflowInfo, 0, len(entries))
+	workflows := make([]WorkflowInfo, 0, len(entries))
 	for _, entry := range entries {
 		workflow := WorkflowInfo{EntryName: entry.Name()}
 		content, err := actions.GetContentFromEntry(ctx, ctx.Repo.GitRepo, entry)
 		if err != nil {
-			ctx.ServerError("GetContentFromEntry", err)
-			return nil, ""
+			return nil, err
 		}
 		wf, err := jobparser.ReadWorkflow(content)
 		if err != nil {
@@ -226,24 +264,15 @@ func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflow
 			workflows = append(workflows, workflow)
 			continue
 		}
-		if _, err := actions.GetEventsFromContent(content); err != nil {
+		events, err := actions.GetEventsFromContent(content)
+		if err != nil {
 			workflow.ErrMsg = ctx.Locale.TrString("actions.runs.invalid_workflow_helper", err.Error())
 			workflows = append(workflows, workflow)
 			continue
 		}
+		workflow.Reusable = len(events) == 0 && slices.Contains(wf.On(), "workflow_call") // events never include workflow_call
 		workflow.Workflow = wf
-		// The workflow must contain at least one job without "needs". Otherwise, a deadlock will occur and no jobs will be able to run.
-		hasJobWithoutNeeds := false
-		// Check whether you have matching runner and a job without "needs"
-		emptyJobsNumber := 0
 		for _, j := range wf.Jobs {
-			if j == nil {
-				emptyJobsNumber++
-				continue
-			}
-			if !hasJobWithoutNeeds && len(j.Needs()) == 0 {
-				hasJobWithoutNeeds = true
-			}
 			if j.Uses != "" {
 				if _, err := actions_service.ResolveUses(ctx, j.Uses); err != nil {
 					workflow.ErrMsg = ctx.Locale.TrString("actions.runs.invalid_reusable_workflow_uses", err.Error())
@@ -251,22 +280,36 @@ func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflow
 				}
 			}
 		}
-		if workflow.ErrMsg == "" {
-			if !hasJobWithoutNeeds {
-				workflow.ErrMsg = ctx.Locale.TrString("actions.runs.no_job_without_needs")
-			}
-			if emptyJobsNumber == len(wf.Jobs) {
-				workflow.ErrMsg = ctx.Locale.TrString("actions.runs.no_job")
-			}
-		}
 		workflows = append(workflows, workflow)
 	}
+	return workflows, nil
+}
 
+func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflows []WorkflowInfo, curWorkflowID string) {
+	curWorkflowID = ctx.FormString("workflow")
+
+	workflows, err := parseWorkflows(ctx, commit)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return nil, ""
+	}
+
+	actionsConfig := ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeActions).ActionsConfig()
+	for i, workflow := range workflows {
+		workflows[i].Pinned = !workflow.Reusable && !actionsConfig.IsWorkflowDisabled(workflow.EntryName) && actionsConfig.IsWorkflowPinned(0, workflow.EntryName)
+	}
+	slices.SortStableFunc(workflows, func(left, right WorkflowInfo) int {
+		return util.Iif(right.Pinned, 1, 0) - util.Iif(left.Pinned, 1, 0)
+	})
+
+	reusableWorkflows := slices.DeleteFunc(slices.Clone(workflows), func(w WorkflowInfo) bool { return !w.Reusable })
 	ctx.Data["workflows"] = workflows
+	ctx.Data["ReusableWorkflows"] = reusableWorkflows
+	ctx.Data["CurWorkflowIsReusable"] = ctx.FormInt64("scoped_workflow_source_repo_id") == 0 &&
+		slices.ContainsFunc(reusableWorkflows, func(w WorkflowInfo) bool { return w.EntryName == curWorkflowID })
 	ctx.Data["RepoLink"] = ctx.Repo.Repository.Link()
 	ctx.Data["RepoID"] = ctx.Repo.Repository.ID
 	ctx.Data["AllowDisableOrEnableWorkflow"] = ctx.Repo.Permission.IsAdmin()
-	actionsConfig := ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeActions).ActionsConfig()
 	ctx.Data["ActionsConfig"] = actionsConfig
 	ctx.Data["CurWorkflow"] = curWorkflowID
 	ctx.Data["CurWorkflowDisabled"] = actionsConfig.IsWorkflowDisabled(curWorkflowID)
@@ -291,6 +334,7 @@ type ScopedWorkflowSourceGroup struct {
 	FromInstance        bool   // registered at instance level (owner_id == 0) rather than by the owner
 	IsActive            bool   // the currently-selected workflow belongs to this source; render the group expanded
 	Workflows           []ScopedWorkflowInfo
+	PinnedWorkflows     []ScopedWorkflowInfo
 }
 
 // prepareScopedWorkflows lists the scoped workflows effective for the repo's owner (and instance) for the All-Workflows sidebar.
@@ -300,7 +344,7 @@ func prepareScopedWorkflows(ctx *context.Context, curWorkflowID string, curWorkf
 	repo := ctx.Repo.Repository
 	sources, err := actions_model.GetEffectiveScopedWorkflowSources(ctx, repo.OwnerID)
 	if err != nil {
-		ctx.ServerError("GetEffectiveScopedWorkflowSources", err)
+		ctx.ServerErrorAuto(err)
 		return scopedNames
 	}
 	if len(sources) == 0 {
@@ -344,20 +388,26 @@ func prepareScopedWorkflows(ctx *context.Context, curWorkflowID string, curWorkf
 		for _, e := range entries {
 			scopedNames.Add(e.EntryName)
 			required := actions_model.IsWorkflowRequiredInSources(sources, sourceRepo.ID, e.EntryName)
-			disabled := actionsConfig.IsScopedWorkflowDisabled(sourceRepo.ID, e.EntryName)
-			group.Workflows = append(group.Workflows, ScopedWorkflowInfo{
+			disabled := !required && actionsConfig.IsScopedWorkflowDisabled(sourceRepo.ID, e.EntryName)
+			info := ScopedWorkflowInfo{
 				SourceRepoID: sourceRepo.ID,
 				EntryName:    e.EntryName,
 				DisplayName:  e.DisplayName,
 				Required:     required,
 				Disabled:     disabled,
-			})
+			}
+			pinned := !disabled && actionsConfig.IsWorkflowPinned(sourceRepo.ID, e.EntryName)
+			if pinned {
+				group.PinnedWorkflows = append(group.PinnedWorkflows, info)
+			} else {
+				group.Workflows = append(group.Workflows, info)
+			}
 
 			if curWorkflowID == e.EntryName && curWorkflowRepoID == sourceRepo.ID {
 				ctx.Data["CurWorkflowDisabled"] = disabled
 				ctx.Data["CurWorkflowScopedRepoID"] = sourceRepo.ID
 				ctx.Data["CurWorkflowRequired"] = required
-				group.IsActive = true // keep this group expanded so the selected workflow stays visible
+				group.IsActive = !pinned // keep this group expanded so the selected workflow stays visible
 			}
 		}
 		groups = append(groups, group)
@@ -458,7 +508,7 @@ func prepareWorkflowDispatchTemplate(ctx *context.Context, workflowInfos []Workf
 	}
 	branches, err := git_model.FindBranchNames(ctx, branchOpts)
 	if err != nil {
-		ctx.ServerError("FindBranchNames", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	// always put default branch on the top
@@ -468,17 +518,23 @@ func prepareWorkflowDispatchTemplate(ctx *context.Context, workflowInfos []Workf
 
 	tags, err := repo_model.GetTagNamesByRepoID(ctx, ctx.Repo.Repository.ID)
 	if err != nil {
-		ctx.ServerError("GetTagNamesByRepoID", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["Tags"] = tags
 }
 
+// the page sizes the run list always had, independent of the API paging settings
+const (
+	runListPageSize    = 30
+	runListMaxPageSize = 50
+)
+
 func (data *actionRunListData) prepareFullPageRuns(ctx *context.Context, otherWorkflows []string) bool {
 	opts := actions_model.FindRunOptions{
 		ListOptions: db.ListOptions{
 			Page:     max(ctx.FormInt("page"), 1),
-			PageSize: convert.ToCorrectPageSize(ctx.FormInt("limit")),
+			PageSize: data.pageSize,
 		},
 		RepoID:         ctx.Repo.Repository.ID,
 		WorkflowID:     data.workflowID,
@@ -501,7 +557,7 @@ func (data *actionRunListData) prepareFullPageRuns(ctx *context.Context, otherWo
 
 	runs, total, err := db.FindAndCount[actions_model.ActionRun](ctx, opts)
 	if err != nil {
-		ctx.ServerError("FindAndCount", err)
+		ctx.ServerErrorAuto(err)
 		return false
 	}
 	data.pager = context.NewPagerBuilder(ctx).TotalCount(total).PerPageLimit(opts.PageSize).CurPage(opts.Page).Build()
@@ -516,6 +572,7 @@ type actionRunListData struct {
 	workflowDisplayName        string
 	scopedWorkflowSourceRepoID int64
 	branch                     string
+	pageSize                   int
 	refreshRunIDs              []int64
 	partialRefresh             bool
 	pager                      *context.Pagination
@@ -539,7 +596,16 @@ func (data *actionRunListData) processActionRuns(ctx *context.Context) bool {
 		WithAvailable: true,
 	})
 	if err != nil {
-		ctx.ServerError("FindRunners", err)
+		ctx.ServerErrorAuto(err)
+		return false
+	}
+	if err := actions_model.RunnerList(runners).LoadGroups(ctx); err != nil {
+		ctx.ServerErrorAuto(err)
+		return false
+	}
+	ownerGroupNames, err := actions_model.FindRunnerGroupNames(ctx, ctx.Repo.Repository.OwnerID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
 		return false
 	}
 
@@ -548,7 +614,7 @@ func (data *actionRunListData) processActionRuns(ctx *context.Context) bool {
 	})
 	jobsByRun, err := actions_model.GetLatestAttemptJobsByRuns(ctx, activeRuns)
 	if err != nil {
-		ctx.ServerError("GetLatestAttemptJobsByRuns", err)
+		ctx.ServerErrorAuto(err)
 		return false
 	}
 
@@ -573,13 +639,13 @@ func (data *actionRunListData) processActionRuns(ctx *context.Context) bool {
 			if job.Status.IsWaiting() && !job.IsReusableCaller {
 				hasOnlineRunner := false
 				for _, runner := range runners {
-					if !runner.IsDisabled && runner.CanMatchLabels(job.RunsOn) {
+					if !runner.IsDisabled && runner.CanRunJob(job.RunsOnGroup, job.RunsOn, ownerGroupNames) {
 						hasOnlineRunner = true
 						break
 					}
 				}
 				if !hasOnlineRunner {
-					data.RunErrors[run.ID] = ctx.Locale.TrString("actions.runs.no_matching_online_runner_helper", strings.Join(job.RunsOn, ","))
+					data.RunErrors[run.ID] = ctx.Locale.TrString("actions.runs.no_matching_online_runner_helper", strings.Join(job.RunsOnDisplay(), ","))
 					break
 				}
 			}
@@ -604,64 +670,63 @@ func (data *actionRunListData) fillRefreshMeta(ctx *context.Context) bool {
 	// Only refresh the items on the current page, do not keep loading "new" items.
 	// Otherwise, when end users are browsing the list page, they will just keep seeing "new" items coming in
 	// and "old" items disappearing, they won't be able to focus on an item that they are interested in, which is a bad user experience.
-	data.RefreshLink = templates.QueryBuild(setting.AppSubURL+ctx.Req.RequestURI, "run_ids", strings.Join(base.Int64sToStrings(actionRunIDs), ","))
+	data.RefreshLink = templates.QueryBuild(setting.AppSubURL+ctx.Req.URL.RequestURI(), "run_ids", strings.Join(base.Int64sToStrings(actionRunIDs), ","))
 	return true
 }
 
-func (data *actionRunListData) fillWorkflowNames(workflows []WorkflowInfo) bool {
-	data.WorkflowNames = make(map[string]string, len(workflows))
-	data.workflowDisplayName = data.workflowID
-	for _, wf := range workflows {
-		displayName := wf.DisplayName()
-		data.WorkflowNames[wf.EntryName] = displayName
-		if wf.EntryName == data.workflowID {
-			data.workflowDisplayName = displayName
-		}
-	}
+func (data *actionRunListData) fillWorkflowNames(workflowNames map[string]string) bool {
+	data.WorkflowNames = workflowNames
+	data.workflowDisplayName = util.IfZero(workflowNames[data.workflowID], data.workflowID)
 	return true
 }
 
-func prepareWorkflowList(ctx *context.Context, curWorkflowID string) *actionRunListData {
+func prepareWorkflowList(ctx *context.Context) *actionRunListData {
 	data := &actionRunListData{}
 	data.actorID = ctx.FormInt64("actor")
 	data.status = actions_model.Status(ctx.FormInt("status"))
 	data.workflowID = ctx.FormString("workflow")
 	data.scopedWorkflowSourceRepoID = ctx.FormInt64("scoped_workflow_source_repo_id")
 	data.branch = ctx.FormString("branch")
+	data.pageSize = runListPageSize
+	if limit := ctx.FormInt("limit"); limit > 0 {
+		data.pageSize = min(limit, runListMaxPageSize)
+	}
 	data.refreshRunIDs = ctx.FormStringInt64s("run_ids")
 	data.partialRefresh = ctx.Req.Form.Has("run_ids")
 
 	data.IsFiltered = data.actorID > 0 || data.status != actions_model.StatusUnknown || data.branch != ""
-	data.CurWorkflow = curWorkflowID
+	data.CurWorkflow = data.workflowID
 	data.CanWriteRepoUnitActions = ctx.Repo.Permission.CanWrite(unit.TypeActions)
 	return data
 }
 
 func (data *actionRunListData) preparePartialRefreshRuns(ctx *context.Context) bool {
-	runs, err := actions_model.GetRunsByRepoAndID(ctx, ctx.Repo.Repository.ID, data.refreshRunIDs)
+	runIDs := data.refreshRunIDs[:min(len(data.refreshRunIDs), data.pageSize)] // the refresh link only carries the runs of one page
+	runs, err := actions_model.GetRunsByRepoAndID(ctx, ctx.Repo.Repository.ID, runIDs)
 	if err != nil {
-		ctx.ServerError("GetRunsByRepoAndID", err)
+		ctx.ServerErrorAuto(err)
 		return false
 	}
 	runsMap := make(map[int64]*actions_model.ActionRun, len(runs))
 	for _, run := range runs {
 		runsMap[run.ID] = run
 	}
-	for _, id := range data.refreshRunIDs {
+	for _, id := range runIDs {
 		if run, ok := runsMap[id]; ok {
 			data.ActionRuns = append(data.ActionRuns, run)
+			delete(runsMap, id)
 		}
 	}
 	return true
 }
 
-func (data *actionRunListData) prepareCommon(ctx *context.Context, workflows []WorkflowInfo) bool {
+func (data *actionRunListData) prepareCommon(ctx *context.Context, workflowNames map[string]string) bool {
 	for _, run := range data.ActionRuns {
 		run.Repo = ctx.Repo.Repository
 	}
 
 	if err := actions_model.RunList(data.ActionRuns).LoadTriggerUser(ctx); err != nil {
-		ctx.ServerError("LoadTriggerUser", err)
+		ctx.ServerErrorAuto(err)
 		return false
 	}
 	if err := loadIsRefDeleted(ctx, ctx.Repo.Repository.ID, data.ActionRuns); err != nil {
@@ -674,7 +739,7 @@ func (data *actionRunListData) prepareCommon(ctx *context.Context, workflows []W
 	if !data.fillRefreshMeta(ctx) {
 		return false
 	}
-	if !data.fillWorkflowNames(workflows) {
+	if !data.fillWorkflowNames(workflowNames) {
 		return false
 	}
 	ctx.Data["ActionRunListData"] = data
@@ -691,14 +756,14 @@ func (data *actionRunListData) prepareFullPageTemplate(ctx *context.Context) boo
 	// fill template data
 	actors, err := actions_model.GetActors(ctx, ctx.Repo.Repository.ID)
 	if err != nil {
-		ctx.ServerError("GetActors", err)
+		ctx.ServerErrorAuto(err)
 		return false
 	}
 	ctx.Data["Actors"] = shared_user.MakeSelfOnTop(ctx.Doer, actors)
 
 	runBranches, err := actions_model.GetRunBranches(ctx, ctx.Repo.Repository.ID)
 	if err != nil {
-		ctx.ServerError("GetRunBranches", err)
+		ctx.ServerErrorAuto(err)
 		return false
 	}
 	ctx.Data["RunBranches"] = runBranches

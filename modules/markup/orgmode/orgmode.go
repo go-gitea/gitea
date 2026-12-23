@@ -11,11 +11,10 @@ import (
 
 	"gitea.dev/modules/highlight"
 	"gitea.dev/modules/htmlutil"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
+	"gitea.dev/modules/panicx"
 	"gitea.dev/modules/setting"
 
-	"github.com/alecthomas/chroma/v2"
 	"github.com/niklasfasching/go-org/org"
 )
 
@@ -45,23 +44,15 @@ func (renderer) SanitizerRules() []setting.MarkupSanitizerRule {
 	return []setting.MarkupSanitizerRule{}
 }
 
-// Render renders orgmode raw bytes to HTML
+// Render renders org-mode raw bytes to HTML
 func Render(ctx *markup.RenderContext, input io.Reader, output io.Writer) error {
 	htmlWriter := org.NewHTMLWriter()
 	htmlWriter.HighlightCodeBlock = func(source, lang string, inline bool, params map[string]string) string {
-		defer func() {
-			if err := recover(); err != nil {
-				// catch the panic, log the error and return empty result
-				log.Error("Panic in HighlightCodeBlock: %v\n%s", err, log.Stack(2))
-			}
-		}()
-
+		defer panicx.Guard("panic in HighlightCodeBlock")
 		preAttrs, codeAttrs := highlight.CodeBlockAttributes(lang)
 		lexer := highlight.DetectChromaLexerByFileName("", lang) // don't use content to detect, it is too slow
-		lexer = chroma.Coalesce(lexer)
-
 		sb := &strings.Builder{}
-		_ = ctx.RenderInternal.FormatWithSafeAttrs(sb, `<pre %s><code %s>`, preAttrs, codeAttrs)
+		_ = ctx.RenderInternal.FormatWithSafeAttrsf(sb, `<pre %s><code %s>`, preAttrs, codeAttrs)
 		_, _ = sb.WriteString(string(highlight.RenderCodeByLexer(lexer, source)))
 		_, _ = sb.WriteString("</code></pre>")
 		return sb.String()

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -207,7 +206,7 @@ func (d discordConvertor) Review(p *api.PullRequestPayload, event webhook_module
 	var text, title string
 	var color int
 	switch p.Action {
-	case api.HookIssueReviewed:
+	case api.HookIssueReviewed, api.HookIssueReviewDismissed:
 		action, err := parseHookPullRequestEventType(event)
 		if err != nil {
 			return DiscordPayload{}, err
@@ -243,8 +242,8 @@ func (d discordConvertor) Repository(p *api.RepositoryPayload) (DiscordPayload, 
 	case api.HookRepoDeleted:
 		title = fmt.Sprintf("[%s] Repository deleted", p.Repository.FullName)
 		color = redColor
-	case api.HookRepoRenamed:
-		title = fmt.Sprintf("[%s] Repository renamed from %s", p.Repository.FullName, getRepoRenamedFrom(p))
+	case api.HookRepoRenamed, api.HookRepoTransferred:
+		title = fmt.Sprintf("[%s] Repository %s from %s", p.Repository.FullName, p.Action, getRepoChangedFrom(p))
 		url = p.Repository.HTMLURL
 		color = greenColor
 	}
@@ -255,7 +254,7 @@ func (d discordConvertor) Repository(p *api.RepositoryPayload) (DiscordPayload, 
 // Wiki implements PayloadConvertor Wiki method
 func (d discordConvertor) Wiki(p *api.WikiPayload) (DiscordPayload, error) {
 	text, color, _ := getWikiPayloadInfo(p, noneLinkFormatter, false)
-	htmlLink := p.Repository.HTMLURL + "/wiki/" + url.PathEscape(p.Page)
+	htmlLink := p.Repository.HTMLURL + "/wiki/" + p.Page
 
 	var description string
 	if p.Action != api.HookWikiDeleted {
@@ -290,6 +289,11 @@ func (d discordConvertor) WorkflowRun(p *api.WorkflowRunPayload) (DiscordPayload
 	return d.createPayload(p.Sender, text, "", p.WorkflowRun.HTMLURL, color), nil
 }
 
+func (d discordConvertor) MergeGroup(payload *api.MergeGroupPayload) (DiscordPayload, error) {
+	text, color, commitURL := getMergeGroupPayloadInfo(payload, noneLinkFormatter, false)
+	return d.createPayload(payload.Sender, text, "", commitURL, color), nil
+}
+
 func (d discordConvertor) WorkflowJob(p *api.WorkflowJobPayload) (DiscordPayload, error) {
 	text, color := getWorkflowJobPayloadInfo(p, noneLinkFormatter, false)
 
@@ -320,6 +324,8 @@ func parseHookPullRequestEventType(event webhook_module.HookEventType) (string, 
 		return "requested changes", nil
 	case webhook_module.HookEventPullRequestReviewComment:
 		return "comment", nil
+	case webhook_module.HookEventPullRequestReviewDismissed:
+		return "dismissed", nil
 	default:
 		return "", errors.New("unknown event type")
 	}

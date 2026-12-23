@@ -1,41 +1,9 @@
-import {queryElems, toggleElem} from '../utils/dom.ts';
-import {errorMessage} from '../modules/errors.ts';
-import {POST} from '../modules/fetch.ts';
-import {showErrorToast} from '../modules/toast.ts';
-import {sleep} from '../utils.ts';
+import {toggleElem} from '../utils/dom.ts';
 import RepoActivityTopAuthors from '../components/RepoActivityTopAuthors.vue';
 import {createApp} from 'vue';
 import {createTippy} from '../modules/tippy.ts';
 import {localUserSettings} from '../modules/user-settings.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
-
-async function onDownloadArchive(e: Event) {
-  e.preventDefault();
-  // there are many places using the "archive-link", eg: the dropdown on the repo code page, the release list
-  const el = (e.target as HTMLElement).closest<HTMLAnchorElement>('a.archive-link[href]')!;
-  const targetLoading = el.closest('.ui.dropdown') ?? el;
-  targetLoading.classList.add('is-loading', 'loading-icon-2px');
-  try {
-    for (let tryCount = 0; ;tryCount++) {
-      const response = await POST(el.href);
-      if (!response.ok) throw new Error(`Invalid server response: ${response.status}`);
-
-      const data = await response.json();
-      if (data.complete) break;
-      await sleep(Math.min((tryCount + 1) * 750, 2000));
-    }
-    window.location.assign(el.href); // the archive is ready, start real downloading
-  } catch (e) {
-    console.error(e);
-    showErrorToast(`Failed to download the archive: ${errorMessage(e)}`, {duration: 2500});
-  } finally {
-    targetLoading.classList.remove('is-loading', 'loading-icon-2px');
-  }
-}
-
-export function initRepoArchiveLinks() {
-  queryElems(document, 'a.archive-link[href]', (el) => el.addEventListener('click', onDownloadArchive));
-}
 
 export function initRepoActivityTopAuthorsChart() {
   const el = document.querySelector('#repo-activity-top-authors-chart');
@@ -59,24 +27,24 @@ function initRepoCloneButtonsCombo(parent: Element) {
 
   const tabHttps = parent.querySelector('.repo-clone-https');
   const tabSsh = parent.querySelector('.repo-clone-ssh');
-  const tabTea = parent.querySelector('.repo-clone-tea');
+  const tabCli = parent.querySelector('.repo-clone-cli');
   const listOpenWithEditorApps = parent.querySelector('.repo-clone-with-apps');
 
-  // not every tab exists in every panel, eg: the admin may disable HTTP/SSH, and the empty repo page has no Tea CLI tab
-  const tabByScheme: Record<string, Element | null> = {https: tabHttps, ssh: tabSsh, tea: tabTea};
+  // not every tab exists in every panel, eg: the admin may disable HTTP/SSH, and the empty repo page has no Gitea CLI tab
+  const tabByScheme: Record<string, Element | null> = {https: tabHttps, ssh: tabSsh, cli: tabCli};
   const updateClonePanelUi = function() {
     let scheme = localUserSettings.getString('repo-clone-protocol');
     // fall back to the first available tab when the preferred scheme's tab is absent (unset preference, or disabled protocol)
     if (!tabByScheme[scheme]) {
-      scheme = ['https', 'ssh', 'tea'].find((s) => tabByScheme[s]) ?? '';
+      scheme = ['https', 'ssh', 'cli'].find((s) => tabByScheme[s]) ?? '';
     }
 
     const isHttps = scheme === 'https';
     const isSsh = scheme === 'ssh';
-    const isTea = scheme === 'tea';
+    const isCli = scheme === 'cli';
 
     if (listOpenWithEditorApps) {
-      toggleElem(listOpenWithEditorApps, !isTea); // don't show the "Open with editor apps" list when "Tea" clone is selected
+      toggleElem(listOpenWithEditorApps, !isCli); // don't show the "Open with editor apps" list when "Gitea CLI" clone is selected
     }
 
     if (tabHttps) {
@@ -87,8 +55,8 @@ function initRepoCloneButtonsCombo(parent: Element) {
     if (tabSsh) {
       tabSsh.classList.toggle('active', isSsh);
     }
-    if (tabTea) {
-      tabTea.classList.toggle('active', isTea);
+    if (tabCli) {
+      tabCli.classList.toggle('active', isCli);
     }
 
     const tab = tabByScheme[scheme];
@@ -118,8 +86,8 @@ function initRepoCloneButtonsCombo(parent: Element) {
     localUserSettings.setString('repo-clone-protocol', 'ssh');
     updateClonePanelUi();
   });
-  tabTea?.addEventListener('click', () => {
-    localUserSettings.setString('repo-clone-protocol', 'tea');
+  tabCli?.addEventListener('click', () => {
+    localUserSettings.setString('repo-clone-protocol', 'cli');
     updateClonePanelUi();
   });
   elCloneUrlInput.addEventListener('focus', () => {

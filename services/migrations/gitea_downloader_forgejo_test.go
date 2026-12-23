@@ -55,11 +55,12 @@ func TestForgejoDownloadRepo(t *testing.T) {
 	releases, err := downloader.GetReleases(ctx)
 	require.NoError(t, err)
 	require.Len(t, releases, 2)
-	assert.Equal(t, "v0.9.0", releases[0].TagName)
-	assert.True(t, releases[0].Prerelease)
-	assert.Equal(t, "v1.0.0", releases[1].TagName)
-	require.Len(t, releases[1].Assets, 2)
-	rc, err := releases[1].Assets[0].DownloadFunc()
+	assert.Equal(t, "v1.0.0", releases[0].TagName)
+	assert.True(t, releases[0].Latest)
+	assert.Equal(t, "v0.9.0", releases[1].TagName)
+	assert.True(t, releases[1].Prerelease)
+	require.Len(t, releases[0].Assets, 2)
+	rc, err := releases[0].Assets[0].DownloadFunc()
 	require.NoError(t, err)
 	content, err := io.ReadAll(rc)
 	require.NoError(t, err)
@@ -136,19 +137,24 @@ func TestGiteaDownloaderServerVersion(t *testing.T) {
 
 func TestGiteaDownloaderDisabledUnits(t *testing.T) {
 	for _, testCase := range []struct {
-		unitsEnabled    bool
-		externalTracker string
+		unitsEnabled      bool
+		externalTracker   string
+		pullsEnabled      bool
+		wantIssuesOrPulls bool
 	}{
-		{false, "null"},
-		{true, "null"},
-		{true, "{}"},
+		{false, "null", false, false},
+		{false, "null", true, true},
+		{true, "null", false, true},
+		{true, "{}", false, false},
+		{true, "{}", true, true},
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/api/v1/version":
 				_, _ = w.Write([]byte(`{"version":"1.27.0"}`))
 			case "/api/v1/repos/owner/repo":
-				_, _ = fmt.Fprintf(w, `{"has_issues":%[1]t,"has_pull_requests":%[1]t,"has_releases":%[1]t,"external_tracker":%[2]s}`, testCase.unitsEnabled, testCase.externalTracker)
+				_, _ = fmt.Fprintf(w, `{"has_issues":%t,"has_pull_requests":%t,"has_releases":%t,"external_tracker":%s}`,
+					testCase.unitsEnabled, testCase.pullsEnabled, testCase.unitsEnabled, testCase.externalTracker)
 			case "/api/v1/repos/owner/repo/releases":
 				http.Error(w, "forbidden", http.StatusForbidden)
 			default:
@@ -162,12 +168,16 @@ func TestGiteaDownloaderDisabledUnits(t *testing.T) {
 		_, issuesEnd, issuesErr := downloader.GetIssues(ctx, 1, 10)
 		_, prsEnd, prsErr := downloader.GetPullRequests(ctx, 1, 10)
 		_, releasesErr := downloader.GetReleases(ctx)
+		_, milestonesErr := downloader.GetMilestones(ctx)
+		_, labelsErr := downloader.GetLabels(ctx)
 		server.Close()
 
 		assert.Equal(t, testCase.unitsEnabled && testCase.externalTracker == "null", issuesErr != nil)
-		assert.Equal(t, testCase.unitsEnabled, prsErr != nil)
+		assert.Equal(t, testCase.pullsEnabled, prsErr != nil)
 		assert.Equal(t, testCase.unitsEnabled, releasesErr != nil)
+		assert.Equal(t, testCase.wantIssuesOrPulls, milestonesErr != nil)
+		assert.Equal(t, testCase.wantIssuesOrPulls, labelsErr != nil)
 		assert.Equal(t, !testCase.unitsEnabled || testCase.externalTracker != "null", issuesEnd)
-		assert.Equal(t, !testCase.unitsEnabled, prsEnd)
+		assert.Equal(t, !testCase.pullsEnabled, prsEnd)
 	}
 }

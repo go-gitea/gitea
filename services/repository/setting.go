@@ -7,12 +7,15 @@ import (
 	"context"
 	"slices"
 
-	actions_model "gitea.dev/models/actions"
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
+	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/util"
 	actions_service "gitea.dev/services/actions"
+	"gitea.dev/services/audit"
 )
 
 // UpdateRepositoryUnits updates a repository's units
@@ -20,6 +23,8 @@ func UpdateRepositoryUnits(ctx context.Context, repo *repo_model.Repository, uni
 	disableActions := slices.Contains(deleteUnitTypes, unit.TypeActions)
 
 	err = db.WithTx(ctx, func(ctx context.Context) error {
+		units = slices.DeleteFunc(units, func(u repo_model.RepoUnit) bool { return u.Config == nil && repo.UnitEnabled(ctx, u.Type) }) // keep their stored config
+
 		// Delete existing settings of units before adding again
 		for _, u := range units {
 			deleteUnitTypes = append(deleteUnitTypes, u.Type)
@@ -27,9 +32,6 @@ func UpdateRepositoryUnits(ctx context.Context, repo *repo_model.Repository, uni
 
 		for _, u := range units {
 			if u.Type == unit.TypeActions {
-				if err := actions_model.DeleteScheduleTaskByRepo(ctx, repo.ID); err != nil {
-					log.Error("DeleteScheduleTaskByRepo: %v", err)
-				}
 				if err := actions_service.DetectAndHandleSchedules(ctx, repo); err != nil {
 					log.Error("DetectAndHandleSchedules: %v", err)
 				}
@@ -52,6 +54,7 @@ func UpdateRepositoryUnits(ctx context.Context, repo *repo_model.Repository, uni
 	if err != nil {
 		return err
 	}
+	repo.Units = nil
 
 	// only disabling stops in-progress schedule runs
 	if disableActions {
@@ -59,5 +62,32 @@ func UpdateRepositoryUnits(ctx context.Context, repo *repo_model.Repository, uni
 			log.Error("CleanRepoScheduleTasks: %v", err)
 		}
 	}
+	return nil
+}
+
+// SetRepositoryArchived archives or unarchives a repository
+func SetRepositoryArchived(ctx context.Context, repo *repo_model.Repository, archived bool) error {
+	if err := repo_model.SetArchiveRepoState(ctx, repo, archived); err != nil {
+		log.Error("Failed to %s repository %s: %v", util.Iif(archived, "archive", "unarchive"), repo.FullName(), err)
+		return err
+	}
+
+	if archived {
+		if err := actions_service.CleanRepoScheduleTasks(ctx, repo); err != nil {
+			log.Error("CleanRepoScheduleTasks for archived repo %s: %v", repo.FullName(), err)
+		}
+		audit.Record(ctx, audit_model.RepositoryArchive, repo)
+		log.Trace("Repository was archived: %s", repo.FullName())
+	} else {
+		if repo.UnitEnabled(ctx, unit.TypeActions) {
+			if err := actions_service.DetectAndHandleSchedules(ctx, repo); err != nil {
+				log.Error("DetectAndHandleSchedules for un-archived repo %s: %v", repo.FullName(), err)
+			}
+		}
+		audit.Record(ctx, audit_model.RepositoryUnarchive, repo)
+		log.Trace("Repository was un-archived: %s", repo.FullName())
+	}
+
+	issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
 	return nil
 }

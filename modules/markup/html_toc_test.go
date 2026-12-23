@@ -28,6 +28,7 @@ include_toc: true
 ## ` + t2 + `
 #### ` + t3 + `
 ## last
+<h2>Outer <div><h3>First</h3> <h3 id="given">Second</h3></div></h2>
 `
 
 	renderCtx := markup.NewTestRenderContext().WithEnableHeadingIDGeneration(true)
@@ -47,6 +48,7 @@ include_toc: true
       </ul>
     </ul>
     <li><a href="#user-content-last" rel="nofollow">last</a></li>
+    <li><a href="#user-content-outer-first-second" rel="nofollow">Outer First Second</a></li>
   </ul>
 </ul>
 </details>
@@ -55,6 +57,7 @@ include_toc: true
 <h2 id="user-content-code-block-a">code block <code>&lt;a&gt;</code></h2>
 <h4 id="user-content-markdown-bold">markdown <strong>bold</strong></h4>
 <h2 id="user-content-last">last</h2>
+<h2 id="user-content-outer-first-second">Outer <div><h3>First</h3> <h3 id="user-content-given">Second</h3></div></h2>
 `
 	assert.Equal(t, expected, result)
 }

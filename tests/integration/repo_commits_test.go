@@ -21,6 +21,7 @@ import (
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
 	"gitea.dev/tests"
 
 	"github.com/PuerkitoBio/goquery"
@@ -50,6 +51,11 @@ func TestRepoCommits(t *testing.T) {
 			"/user2/repo16/commits/branch/master/search?q=author%3Auser21%40example.com",
 			"/user2/repo16/commits/branch/master/search?q=author%3Auser2%40example.com",
 		}, userHrefs)
+
+		defer test.MockVariableValue(&setting.Git.CommitsRangeSize, 2)()
+		req = NewRequest(t, "GET", "/user2/repo16/commits/branch/master?limit=3")
+		resp = session.MakeRequest(t, req, http.StatusOK)
+		AssertHTMLElement(t, NewHTMLParser(t, resp.Body), "#commits-table tbody tr", 2)
 	})
 
 	t.Run("LastCommit", func(t *testing.T) {
@@ -107,11 +113,12 @@ func TestRepoCommits(t *testing.T) {
 		assert.Equal(t, "6543", strings.TrimSpace(authorElem.Text()))
 	})
 
-	t.Run("CommitterIsNotAuthor", func(t *testing.T) {
+	t.Run("CommitPage", func(t *testing.T) {
 		repo1 := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-		err := git.ForceFastImport(t.Context(), repo1, []git.FastImportCommit{
+		err := git.ForceFastImport(t.Context(), repo1, []git.FastImportCommand{
 			{
 				Ref:       "refs/heads/test-branch-committer",
+				Message:   "subject " + strings.Repeat("a", 500) + "\nbody",
 				Files:     []git.FastImportFile{{Path: "dummy-file.txt", Content: "dummy-content"}},
 				Author:    &git.Signature{Name: "real-commit-author", Email: "dummy-email1@example.com"},
 				Committer: &git.Signature{Name: "non-author-committer", Email: "dummy-email2@example.com"},
@@ -120,9 +127,24 @@ func TestRepoCommits(t *testing.T) {
 		require.NoError(t, err)
 		commitID, err := git.GetBranchCommitID(t.Context(), repo1, "test-branch-committer")
 		require.NoError(t, err)
+		noteLine := strings.Repeat("é", 16*1024)
+		require.NoError(t, git.ForceFastImport(t.Context(), repo1, []git.FastImportCommand{{
+			Ref:   git.NotesRef,
+			Files: []git.FastImportFile{{Path: commitID, Content: noteLine + "\n" + noteLine}},
+		}}))
 		req := NewRequest(t, "GET", "/user2/repo1/commit/"+commitID)
 		resp := session.MakeRequest(t, req, http.StatusOK)
 		assert.Contains(t, resp.Body.String(), "non-author-committer")
+		doc := NewHTMLParser(t, resp.Body)
+		assert.Contains(t, doc.Find("head title").Text(), "subject…")
+		summary := doc.Find(".commit-summary")
+		assert.Equal(t, "subject…", summary.AttrOr("title", ""))
+		assert.Equal(t, "subject…", summary.Text())
+		assert.Equal(t, noteLine+"…", doc.Find(".git-notes .commit-body").Text())
+
+		req = NewRequest(t, "GET", "/user2/repo1/blame/commit/"+commitID+"/dummy-file.txt")
+		resp = session.MakeRequest(t, req, http.StatusOK)
+		assert.Equal(t, "subject…", NewHTMLParser(t, resp.Body).Find(".blame-message").AttrOr("title", ""))
 	})
 }
 
@@ -192,6 +214,19 @@ func TestRepoCommitsWithStatus(t *testing.T) {
 	t.Run("error", func(t *testing.T) { testRefMaster(t, "error", "gitea-exclamation", "tw-text-red") })
 	t.Run("failure", func(t *testing.T) { testRefMaster(t, "failure", "octicon-x", "tw-text-red") })
 	t.Run("warning", func(t *testing.T) { testRefMaster(t, "warning", "gitea-exclamation", "tw-text-yellow") })
+	t.Run("running", func(t *testing.T) { testRefMaster(t, "running", "gitea-running", "tw-text-yellow", "rotate-clockwise") })
+	t.Run("unknown", func(t *testing.T) { testRefMaster(t, "stage-1", "octicon-question", "tw-text-text-light") })
+	t.Run("InvalidInput", func(t *testing.T) {
+		invalidCtx := ctx
+		invalidCtx.ExpectedCode = http.StatusUnprocessableEntity
+		doAPICreateCommitStatusTest(invalidCtx, "master", "", "testci")(t)
+		doAPICreateCommitStatusTest(invalidCtx, "master", "in_progress", "testci")(t)
+		req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/statuses/master", api.CreateStatusOption{
+			State:     commitstatus.CommitStatusSuccess,
+			TargetURL: "ftp://example.com/ci",
+		}).AddTokenAuth(ctx.Token)
+		MakeRequest(t, req, http.StatusUnprocessableEntity)
+	})
 	t.Run("BranchWithSlash", func(t *testing.T) {
 		_ = db.TruncateBeans(t.Context(), &git_model.CommitStatus{})
 
@@ -203,6 +238,39 @@ func TestRepoCommitsWithStatus(t *testing.T) {
 		statuses, status = requestCommitStatuses(t, linkList, linkCombined)
 		assert.NotEmpty(t, statuses)
 		assert.NotEmpty(t, status.Statuses)
+	})
+	t.Run("TokenScopes", func(t *testing.T) {
+		commitIDs := map[string]string{"repo1": "65f1bf27bc3bf70f64657658635e66094edbcb4d", "repo2": "1032bbf17fbc0d9c95bb5418dabe8f8c99278700"}
+		for _, test := range []struct {
+			name              string
+			userID            int64
+			reponame          string
+			scope             auth_model.AccessTokenScope
+			getCode, postCode int
+		}{
+			{"WriteCommitStatus", 2, "repo1", auth_model.AccessTokenScopeWriteCommitStatus, http.StatusOK, http.StatusCreated},
+			{"ReadCommitStatus", 2, "repo1", auth_model.AccessTokenScopeReadCommitStatus, http.StatusOK, http.StatusForbidden},
+			{"WriteRepository", 2, "repo1", auth_model.AccessTokenScopeWriteRepository, http.StatusOK, http.StatusCreated},
+			{"ReadRepository", 2, "repo1", auth_model.AccessTokenScopeReadRepository, http.StatusOK, http.StatusForbidden},
+			{"UnrelatedScope", 2, "repo1", auth_model.AccessTokenScopeWriteIssue, http.StatusForbidden, http.StatusForbidden},
+			{"NonWriter", 4, "repo1", auth_model.AccessTokenScopeWriteCommitStatus, http.StatusOK, http.StatusForbidden},
+			{"PublicOnlyPrivateRepo", 2, "repo2", "public-only,write:commitstatus", http.StatusNotFound, http.StatusNotFound},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				token := &auth_model.AccessToken{UID: test.userID, Name: test.name, Scope: test.scope}
+				require.NoError(t, auth_model.NewAccessToken(t.Context(), token))
+				repoLink, commitID := "/api/v1/repos/user2/"+test.reponame, commitIDs[test.reponame]
+				for _, link := range []string{"/statuses/" + commitID, "/commits/master/status", "/commits/master/statuses"} {
+					MakeRequest(t, NewRequest(t, "GET", repoLink+link).AddTokenAuth(token.Token), test.getCode)
+				}
+				MakeRequest(t, NewRequestWithJSON(t, "POST", repoLink+"/statuses/"+commitID, api.CreateStatusOption{State: commitstatus.CommitStatusSuccess}).AddTokenAuth(token.Token), test.postCode)
+			})
+		}
+		t.Run("UnmatchedCommitPathSkipsCommitStatusScope", func(t *testing.T) {
+			token := &auth_model.AccessToken{UID: 2, Name: "UnmatchedCommitPath", Scope: auth_model.AccessTokenScopeWriteIssue}
+			require.NoError(t, auth_model.NewAccessToken(t.Context(), token))
+			MakeRequest(t, NewRequest(t, "POST", "/api/v1/repos/user2/repo1/commits/"+commitIDs["repo1"]+"/pull").AddTokenAuth(token.Token), http.StatusNotFound)
+		})
 	})
 }
 

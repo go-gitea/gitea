@@ -1,7 +1,8 @@
 {{template "base/head" .}}
 
-{{$showCreateWorkflowBadge := Iif .WorkflowBadge true false}}
-{{$showEnableDisableWorkflow := and .AllowDisableOrEnableWorkflow .CurWorkflowIsListed $.CurWorkflow}}
+{{$showCreateWorkflowBadge := and .WorkflowBadge (not .CurWorkflowIsReusable)}}
+{{$showPinWorkflow := and .CurWorkflowExists (not .CurWorkflowIsReusable)}}
+{{$showEnableDisableWorkflow := and .AllowDisableOrEnableWorkflow .CurWorkflowIsListed $.CurWorkflow (or (not .CurWorkflowIsReusable) .CurWorkflowDisabled)}}
 
 <div class="page-content repository actions">
 	{{template "repo/header" .}}
@@ -16,7 +17,7 @@
 					<strong>{{ctx.Locale.TrN .Page.Paginator.Total "actions.runs.workflow_run_count_1" "actions.runs.workflow_run_count_n" .Page.Paginator.Total}}</strong>
 					<div class="ui secondary filter menu flex-text-block tw-m-0">
 						<!-- Actor -->
-						<div class="ui{{if not .Actors}} disabled{{end}} dropdown jump item">
+						<div class="ui{{if not .Actors}} disabled{{end}} dropdown item">
 							<span class="text">{{ctx.Locale.Tr "actions.runs.actor"}}</span>
 							{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 							<div class="menu">
@@ -35,7 +36,7 @@
 							</div>
 						</div>
 						<!-- Status -->
-						<div class="ui dropdown jump item">
+						<div class="ui dropdown item">
 							<span class="text">{{ctx.Locale.Tr "actions.runs.status"}}</span>
 							{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 							<div class="menu">
@@ -57,7 +58,7 @@
 							</div>
 						</div>
 						<!-- Branch -->
-						<div class="ui{{if not .RunBranches}} disabled{{end}} dropdown jump item" data-test-id="filter-branch">
+						<div class="ui{{if not .RunBranches}} disabled{{end}} dropdown item" data-test-id="filter-branch">
 							<span class="text">{{ctx.Locale.Tr "actions.runs.branch"}}</span>
 							{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 							<div class="menu">
@@ -76,14 +77,20 @@
 							</div>
 						</div>
 
-						{{if or $showCreateWorkflowBadge $showEnableDisableWorkflow}}
-						<button type="button" class="ui jump dropdown btn interact-bg tw-p-2">
+						{{if or $showCreateWorkflowBadge $showPinWorkflow $showEnableDisableWorkflow}}
+						<button type="button" class="ui dropdown btn interact-bg tw-p-2">
 							{{svg "octicon-kebab-horizontal"}}
 							<div class="menu">
 								{{if $showCreateWorkflowBadge}}
 								<div class="item show-modal" data-modal="#workflow-status-badge-modal">
 									{{ctx.Locale.Tr "actions.workflow.create_status_badge"}}
 								</div>
+								{{end}}
+								{{if $showPinWorkflow}}
+								{{$isPinned := $.ActionsConfig.IsWorkflowPinned $.CurWorkflowRepoID $.CurWorkflow}}
+								<a class="item link-action" data-url="{{$.Link}}/{{if $isPinned}}unpin{{else}}pin{{end}}?workflow={{$.CurWorkflow}}&scoped_workflow_source_repo_id={{$.CurWorkflowRepoID}}">
+									{{ctx.Locale.Tr (Iif $isPinned "actions.workflow.unpin" "actions.workflow.pin")}}
+								</a>
 								{{end}}
 								{{if $showEnableDisableWorkflow}}
 								<a class="item {{if .CurWorkflowRequired}}disabled{{else}}link-action{{end}}"{{if not .CurWorkflowRequired}} data-url="{{$.Link}}/{{if .CurWorkflowDisabled}}enable{{else}}disable{{end}}?workflow={{$.CurWorkflow}}&scoped_workflow_source_repo_id={{$.CurWorkflowRepoID}}&actor={{.CurActor}}&status={{$.CurStatus}}&branch={{$.CurBranch}}"{{end}}>
@@ -101,7 +108,7 @@
 				{{end}}
 
 				<div class="ui attached segment">
-					{{template "repo/actions/runs_list" dict "ActionRunListData" $.ActionRunListData}}
+					{{template "repo/actions/runs_list" dict "ActionRunListData" $.ActionRunListData "CurWorkflowIsReusable" $.CurWorkflowIsReusable}}
 					{{template "base/paginate" dict "Page" $.Page}}
 				</div>
 			</div>

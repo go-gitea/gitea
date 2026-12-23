@@ -29,6 +29,7 @@ import (
 	"gitea.dev/modules/storage"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers/api/actions"
 	actions_service "gitea.dev/services/actions"
@@ -525,8 +526,8 @@ func TestActionsArtifactV4DownloadSingle(t *testing.T) {
 			switch setting.Actions.ArtifactStorage.Type {
 			case setting.AzureBlobStorageType:
 				defer test.MockVariableValue(&setting.Actions.ArtifactStorage.AzureBlobConfig.ServeDirect, entry.ServeDirect)()
-			case setting.MinioStorageType:
-				defer test.MockVariableValue(&setting.Actions.ArtifactStorage.MinioConfig.ServeDirect, entry.ServeDirect)()
+			case setting.S3StorageType:
+				defer test.MockVariableValue(&setting.Actions.ArtifactStorage.S3Config.ServeDirect, entry.ServeDirect)()
 			default:
 				if entry.ServeDirect {
 					t.Skip("for non-serve-direct only")
@@ -588,6 +589,9 @@ func TestActionsArtifactV4DownloadSingle(t *testing.T) {
 				assert.Equal(t, entry.ContentType, resp.Header().Get("Content-Type"))
 				contentDisposition = resp.Header().Get("Content-Disposition")
 				assert.Equal(t, body, resp.Body.String())
+
+				defer timeutil.MockSet(time.Now().Add(2 * time.Hour))()
+				MakeRequest(t, NewRequest(t, "GET", finalizeResp.SignedUrl), http.StatusUnauthorized)
 			}
 			disposition, param, err := mime.ParseMediaType(contentDisposition)
 			require.NoError(t, err)

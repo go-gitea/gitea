@@ -49,3 +49,14 @@ func TestActionsConfig_ScopedWorkflowSerialization(t *testing.T) {
 	assert.True(t, got.IsScopedWorkflowDisabled(100, "ci.yml"))
 	assert.True(t, got.IsWorkflowDisabled("repo.yml"))
 }
+
+func TestActionsConfig_PinnedWorkflows(t *testing.T) {
+	cfg := &ActionsConfig{}
+	cfg.UnpinWorkflow(0, "ci.yml")
+	cfg.PinWorkflow(0, "ci.yml")
+	cfg.PinWorkflow(100, "ci.yml")
+	cfg.PinWorkflow(100, "ci.yml")
+	assert.True(t, cfg.IsWorkflowPinned(0, "ci.yml"))
+	cfg.UnpinWorkflow(0, "ci.yml")
+	assert.Equal(t, map[int64][]string{100: {"ci.yml"}}, cfg.PinnedWorkflows)
+}

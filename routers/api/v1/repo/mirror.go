@@ -16,7 +16,6 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
@@ -53,6 +52,7 @@ func MirrorSync(ctx *context.APIContext) {
 
 	if !ctx.Repo.Permission.CanWrite(unit.TypeCode) {
 		ctx.APIError(http.StatusForbidden, "Must have write access")
+		return
 	}
 
 	if !setting.Mirror.Enabled {
@@ -215,16 +215,9 @@ func GetPushMirrorByName(ctx *context.APIContext) {
 	}
 
 	mirrorName := ctx.PathParam("name")
-	// Get push mirror of a specific repo by remoteName
-	pushMirror, exist, err := db.Get[repo_model.PushMirror](ctx, repo_model.PushMirrorOptions{
-		RepoID:     ctx.Repo.Repository.ID,
-		RemoteName: mirrorName,
-	}.ToConds())
+	pushMirror, err := repo_model.GetRepoPushMirrorByRemoteName(ctx, ctx.Repo.Repository.ID, mirrorName)
 	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	} else if !exist {
-		ctx.APIErrorNotFound()
+		ctx.APIErrorAuto(err)
 		return
 	}
 
@@ -308,19 +301,22 @@ func DeletePushMirrorByRemoteName(ctx *context.APIContext) {
 	//     "$ref": "#/responses/empty"
 	//   default:
 	//     "$ref": "#/responses/error"
-
 	if !setting.Mirror.Enabled {
 		ctx.APIError(http.StatusBadRequest, "Mirror feature is disabled")
 		return
 	}
 
-	remoteName := ctx.PathParam("name")
-	// Delete push mirror on repo by name.
-	err := repo_model.DeletePushMirrors(ctx, repo_model.PushMirrorOptions{RepoID: ctx.Repo.Repository.ID, RemoteName: remoteName})
+	pushMirror, err := repo_model.GetRepoPushMirrorByRemoteName(ctx, ctx.Repo.Repository.ID, ctx.PathParam("name"))
 	if err != nil {
-		ctx.APIError(http.StatusNotFound, err.Error())
+		ctx.APIErrorAuto(err)
 		return
 	}
+	err = mirror_service.DeleteRepoPushMirrorByID(ctx, ctx.Repo.Repository.ID, pushMirror.ID)
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+
 	ctx.Status(http.StatusNoContent)
 }
 
@@ -339,42 +335,16 @@ func CreatePushMirror(ctx *context.APIContext, mirrorOption *api.CreatePushMirro
 
 	address, err := git.ParseRemoteAddr(mirrorOption.RemoteAddress, mirrorOption.RemoteUsername, mirrorOption.RemotePassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowed(address, ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(address)
 	}
 	if err != nil {
 		HandleRemoteAddressError(ctx, err)
 		return
 	}
 
-	remoteSuffix := util.CryptoRandomString(10)
-
-	remoteAddress, err := util.SanitizeURL(mirrorOption.RemoteAddress)
+	pushMirror, err := mirror_service.CreatePushMirror(ctx, ctx.Doer, repo, address, interval, mirrorOption.SyncOnCommit)
 	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	pushMirror := &repo_model.PushMirror{
-		RepoID:        repo.ID,
-		Repo:          repo,
-		RemoteName:    "remote_mirror_" + remoteSuffix,
-		Interval:      interval,
-		SyncOnCommit:  mirrorOption.SyncOnCommit,
-		RemoteAddress: remoteAddress,
-	}
-
-	if err = db.Insert(ctx, pushMirror); err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-
-	// if the registration of the push mirrorOption fails remove it from the database
-	if err = mirror_service.AddPushMirrorRemote(ctx, pushMirror, address); err != nil {
-		if err := repo_model.DeletePushMirrors(ctx, repo_model.PushMirrorOptions{ID: pushMirror.ID, RepoID: pushMirror.RepoID}); err != nil {
-			ctx.APIErrorInternal(err)
-			return
-		}
-		ctx.APIErrorInternal(err)
+		ctx.APIErrorAuto(err)
 		return
 	}
 	m, err := convert.ToPushMirror(ctx, pushMirror)
@@ -390,8 +360,12 @@ func HandleRemoteAddressError(ctx *context.APIContext, err error) {
 		switch {
 		case addrErr.IsProtocolInvalid:
 			ctx.APIError(http.StatusBadRequest, "Invalid mirror protocol")
+		case addrErr.IsAuthNotSupported:
+			ctx.APIError(http.StatusBadRequest, "Username and password are not supported for SSH addresses, authentication uses the managed SSH key.")
 		case addrErr.IsURLError:
 			ctx.APIError(http.StatusBadRequest, "Invalid Url ")
+		case addrErr.Reason != nil && ctx.Doer.IsAdmin:
+			ctx.APIError(http.StatusUnauthorized, "Permission denied: "+addrErr.Reason.Error())
 		case addrErr.IsPermissionDenied:
 			ctx.APIError(http.StatusUnauthorized, "Permission denied")
 		default:

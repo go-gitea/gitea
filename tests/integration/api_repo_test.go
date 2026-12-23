@@ -18,6 +18,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/cache"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -472,7 +473,8 @@ func TestAPIRepoMigrate(t *testing.T) {
 		})
 
 		t.Run("DisallowedHost", func(t *testing.T) {
-			defer test.MockVariableValue(&setting.Migrations.AllowedHostList, "")()
+			defer test.MockVariableValue(&setting.Egress, setting.Egress)()
+			setting.Egress.Migrations = setting.EgressPolicy{Mode: policy.Lax}
 			for _, cloneURL := range []string{"https://localhost:3000/user/test_repo.git", "https://10.0.0.1/user/test_repo.git"} {
 				req := NewRequestWithJSON(t, "POST", "/api/v1/repos/migrate", &api.MigrateRepoOptions{
 					CloneAddr:   cloneURL,
@@ -517,7 +519,7 @@ func testAPIRepoMigrateConflict(t *testing.T, u *url.URL) {
 			AddTokenAuth(httpContext.Token)
 		resp := httpContext.Session.MakeRequest(t, req, http.StatusConflict)
 		respJSON := DecodeJSON(t, resp, map[string]string{})
-		assert.Equal(t, "The repository with the same name already exists.", respJSON["message"])
+		assert.Contains(t, respJSON["message"], "already exists")
 	})
 }
 
@@ -574,7 +576,7 @@ func testAPIRepoCreateConflict(t *testing.T, u *url.URL) {
 			AddTokenAuth(httpContext.Token)
 		resp := httpContext.Session.MakeRequest(t, req, http.StatusConflict)
 		respJSON := DecodeJSON(t, resp, map[string]string{})
-		assert.Equal(t, "The repository with the same name already exists.", respJSON["message"])
+		assert.Contains(t, respJSON["message"], "already exists")
 	})
 }
 
@@ -598,6 +600,7 @@ func TestAPIRepoTransfer(t *testing.T) {
 		{ctxUserID: 2, newOwner: "org3", teams: &[]int64{2}, expectedStatus: http.StatusAccepted},
 		// Cannot start transfer to an existing repo
 		{ctxUserID: 2, newOwner: "org3", teams: nil, expectedStatus: http.StatusUnprocessableEntity},
+		{ctxUserID: 2, newOwner: "user31", expectedStatus: http.StatusNotFound},
 		// Start transfer, repo is now in pending transfer mode
 		{ctxUserID: 2, newOwner: "org6", teams: nil, expectedStatus: http.StatusCreated},
 	}

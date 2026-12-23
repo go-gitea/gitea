@@ -11,7 +11,9 @@ import (
 	"strings"
 
 	git_model "gitea.dev/models/git"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
@@ -105,8 +107,10 @@ func getCodeEditorConfigByEditorconfig(ctx *context_service.Context, treePath st
 func getParentTreeFields(treePath string) (treeNames, treePaths []string) {
 	treeNames = strings.Split(treePath, "/")
 	treePaths = make([]string, len(treeNames))
-	for i := range treeNames {
-		treePaths[i] = strings.Join(treeNames[:i+1], "/")
+	pathLen := -1
+	for i, name := range treeNames {
+		pathLen += len(name) + 1
+		treePaths[i] = treePath[:pathLen] // Joining each prefix would copy a quadratic amount of text.
 	}
 	return treeNames, treePaths
 }
@@ -127,8 +131,14 @@ func getUniqueRepositoryName(ctx context.Context, ownerID int64, name string) st
 }
 
 func editorPushBranchToForkedRepository(ctx context.Context, doer *user_model.User, baseRepo *repo_model.Repository, baseBranchName string, targetRepo *repo_model.Repository, targetBranchName string) error {
+	if basePerm, err := access_model.GetDoerRepoPermission(ctx, baseRepo, doer); err != nil {
+		return err
+	} else if !basePerm.CanRead(unit.TypeCode) {
+		return util.NewPermissionDeniedErrorf("permission denied to read base repo %d", baseRepo.ID)
+	}
 	return git.PushManaged(ctx, baseRepo, targetRepo, git.PushOptions{
-		Branch: baseBranchName + ":" + targetBranchName,
-		Env:    repo_module.PushingEnvironment(doer, targetRepo),
+		FromCommit: git.BranchPrefix + baseBranchName,
+		ToRefName:  git.BranchPrefix + targetBranchName,
+		Env:        repo_module.PushingEnvironment(doer, targetRepo),
 	})
 }

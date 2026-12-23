@@ -7,6 +7,8 @@ package migrations
 import (
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,6 +21,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/graceful"
 	base "gitea.dev/modules/migration"
 	"gitea.dev/modules/optional"
@@ -46,7 +49,7 @@ func TestGiteaUploadRepo(t *testing.T) {
 		uploader = NewGiteaLocalUploader(graceful.GetManager().HammerContext(), user, user.Name, repoName)
 	)
 
-	err = migrateRepository(t.Context(), user, downloader, uploader, base.MigrateOptions{
+	err = migrateRepository(t.Context(), downloader, uploader, base.MigrateOptions{
 		CloneAddr:    "https://github.com/go-xorm/builder",
 		RepoName:     repoName,
 		AuthUsername: "",
@@ -127,9 +130,9 @@ func TestGiteaUploadRepo(t *testing.T) {
 	assert.Len(t, pulls[0].Issue.Comments, 2)
 }
 
-func TestCreateReleasesSkipsUnavailableAssets(t *testing.T) {
+func TestCreateReleases(t *testing.T) {
 	unittest.PrepareTestEnv(t)
-	sourceRelease := &base.Release{Name: "assets", Assets: []*base.ReleaseAsset{
+	sourceRelease := &base.Release{Name: "assets", Latest: true, Assets: []*base.ReleaseAsset{
 		{Name: "gone", Size: new(0), DownloadCount: new(0), DownloadFunc: func() (io.ReadCloser, error) { return nil, errors.New("gone") }},
 		{Name: "kept", Size: new(0), DownloadCount: new(0), DownloadFunc: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("data")), nil }},
 	}}
@@ -137,8 +140,22 @@ func TestCreateReleasesSkipsUnavailableAssets(t *testing.T) {
 	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
 	uploader := NewGiteaLocalUploader(t.Context(), doer, doer.Name, "repo1")
 	uploader.repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
-	require.NoError(t, uploader.CreateReleases(t.Context(), sourceRelease))
+	gitRepo, err := git.OpenRepository(t.Context(), uploader.repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+	uploader.gitRepo = gitRepo
+	_, err = db.GetEngine(t.Context()).Delete(&repo_model.Release{RepoID: 1, TagName: "v1.1"})
+	require.NoError(t, err)
+	require.NoError(t, uploader.CreateReleases(t.Context(), sourceRelease, &base.Release{TagName: "v1.1", Created: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)}))
+	require.NoError(t, uploader.SyncTags(t.Context()))
+	commit, err := gitRepo.GetTagCommit(t.Context(), "v1.1")
+	require.NoError(t, err)
+	assert.Equal(t, commit.Committer.When.Unix(), int64(unittest.AssertExistsAndLoadBean(t, &repo_model.Release{RepoID: 1, TagName: "v1.1"}).CreatedUnix))
+	assert.Zero(t, repo_model.GetLatestReleaseID(t.Context(), uploader.repo))
+	require.NoError(t, uploader.CreateReleases(t.Context(), &base.Release{TagName: "newer", Created: time.Now().Add(time.Hour)}))
+	require.NoError(t, uploader.SyncTags(t.Context()))
 	release := unittest.AssertExistsAndLoadBean(t, &repo_model.Release{RepoID: 1, Title: "assets"})
+	assert.Equal(t, release.ID, repo_model.GetLatestReleaseID(t.Context(), uploader.repo))
 	unittest.AssertExistsAndLoadBean(t, &repo_model.Attachment{ReleaseID: release.ID, Name: "kept", Size: 4})
 	unittest.AssertNotExistsBean(t, &repo_model.Attachment{ReleaseID: release.ID, Name: "gone"})
 
@@ -203,6 +220,7 @@ func TestGiteaUploadRemapLocalUser(t *testing.T) {
 			&base.Comment{IssueIndex: issue.Index, CommentType: "milestone", Meta: map[string]any{"MilestoneTitle": milestone.Name}},
 			&base.Comment{IssueIndex: issue.Index, CommentType: "milestone", Meta: map[string]any{"MilestoneTitle": milestone.Name, "Removed": true}},
 			&base.Comment{IssueIndex: issue.Index, CommentType: "delete_branch", Content: "feature"},
+			&base.Comment{IssueIndex: issue.Index, CommentType: "delete_branch", Content: strings.Repeat("a", 256)},
 		))
 
 		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: issue.ID, Type: issues_model.CommentTypeLabel, LabelID: label.ID, Content: "1"})
@@ -214,6 +232,7 @@ func TestGiteaUploadRemapLocalUser(t *testing.T) {
 		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: issue.ID, Type: issues_model.CommentTypeMilestone, MilestoneID: milestone.ID})
 		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: issue.ID, Type: issues_model.CommentTypeMilestone, OldMilestoneID: milestone.ID})
 		assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: issue.ID, Type: issues_model.CommentTypeDeleteBranch, OldRef: "feature"}).Content)
+		assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: issue.ID, Type: issues_model.CommentTypeDeleteBranch, OldRef: strings.Repeat("a", 255)}).Content)
 	})
 }
 
@@ -332,20 +351,95 @@ func TestGiteaUploadForkPullRequestHeadInRepository(t *testing.T) {
 		Head:   base.PullRequestBranch{OwnerName: "fork-owner", RepoName: "repo", Ref: "feature", SHA: headCommitID, CloneURL: "https://fork.invalid/fork-owner/repo.git"},
 		Base:   base.PullRequestBranch{OwnerName: repo.OwnerName, RepoName: repo.Name, Ref: repo.DefaultBranch},
 	}
+	pr.PatchURL = "file:///nonexistent.patch"
 	pr.EnsuredSafe = true
 	require.True(t, pr.IsForkPullRequest())
 
 	head, err := uploader.updateGitForPullRequest(ctx, pr)
 	require.NoError(t, err)
 	assert.Equal(t, "fork-owner/feature", head)
-	assert.True(t, uploader.gitRepo.IsBranchExist(ctx, "fork-owner/feature"))
-	branchCommitID, err := uploader.gitRepo.GetBranchCommitID(ctx, "fork-owner/feature")
-	require.NoError(t, err)
-	assert.Equal(t, headCommitID, branchCommitID)
+	assert.False(t, uploader.gitRepo.IsBranchExist(ctx, "fork-owner/feature"))
 	refCommitID, err := uploader.gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 	require.NoError(t, err)
 	assert.Equal(t, headCommitID, refCommitID)
+	dumpedPR := &base.PullRequest{
+		Number: 98, State: "open", EnsuredSafe: true, Base: pr.Base,
+		Head: base.PullRequestBranch{OwnerName: "fork-owner", RepoName: "repo", Ref: repo.DefaultBranch, CloneURL: gitrepo.RepoLocalPath(repo)},
+	}
+	dumper := &RepositoryDumper{gitRepo: uploader.gitRepo}
+	require.NoError(t, dumper.handlePullRequest(ctx, dumpedPR))
+	assert.False(t, uploader.gitRepo.IsBranchExist(ctx, "fork-owner/"+repo.DefaultBranch))
+	assert.True(t, dumpedPR.HeadUntrusted)
+	assert.Equal(t, headCommitID, dumpedPR.Head.SHA)
 	remotes, _, err := gitcmd.NewCommand("remote").WithRepo(repo).RunStdString(ctx)
 	require.NoError(t, err)
-	assert.Empty(t, strings.TrimSpace(remotes), "no remote is added for a local head")
+	assert.Empty(t, strings.TrimSpace(remotes))
+}
+
+func TestGiteaUploadReviewCommentsWithoutHead(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+	ctx := t.Context()
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	pull := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 1})
+	require.NoError(t, pull.LoadIssue(ctx))
+
+	uploader := NewGiteaLocalUploader(ctx, doer, repo.OwnerName, repo.Name)
+	var err error
+	uploader.repo = repo
+	uploader.gitRepo, err = git.OpenRepository(ctx, repo)
+	require.NoError(t, err)
+	defer uploader.Close()
+	uploader.issues[pull.Issue.Index] = pull.Issue
+	require.NoError(t, git.RemoveRef(ctx, repo, pull.GetGitHeadRefName()))
+
+	opts := issues_model.FindReviewOptions{IssueID: pull.Issue.ID}
+	reviewsBefore, err := issues_model.CountReviews(ctx, opts)
+	require.NoError(t, err)
+
+	require.NoError(t, uploader.CreateReviews(ctx, &base.Review{
+		IssueIndex: pull.Issue.Index,
+		ReviewerID: doer.ID,
+		State:      base.ReviewStateCommented,
+		Comments:   []*base.ReviewComment{{Content: "lost anchor", TreePath: "README.md", Line: -3}},
+	}))
+
+	comments, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{IssueID: pull.Issue.ID, Type: issues_model.CommentTypeComment})
+	require.NoError(t, err)
+	var contents []string
+	for _, c := range comments {
+		contents = append(contents, c.Content)
+	}
+	assert.Contains(t, contents, "Comment on `README.md` line 3:\n\nlost anchor")
+	reviewsAfter, err := issues_model.CountReviews(ctx, opts)
+	require.NoError(t, err)
+	assert.Equal(t, reviewsBefore, reviewsAfter) // no empty review is left behind
+}
+
+func TestGiteaMigrateAgitHead(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	uploader := NewGiteaLocalUploader(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1}), repo.OwnerName, repo.Name)
+	uploader.repo = repo
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/version":
+			_, _ = w.Write([]byte(`{"version":"1.27.0"}`))
+		case "/api/v1/repos/user2/repo1/pulls":
+			_, _ = w.Write([]byte(`[{"user":{},"head":{"label":"","ref":"feature","repo":{"name":"repo1","owner":{"login":"user2"}}},"base":{}}]`))
+		default:
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	defer server.Close()
+	downloader, err := NewGiteaDownloader(ctx, server.URL, repo.FullName(), "", "", "")
+	require.NoError(t, err)
+	listedAgit, _, err := downloader.GetPullRequests(ctx, 1, 1)
+	require.NoError(t, err)
+	require.Len(t, listedAgit, 1)
+	imported, err := uploader.newPullRequest(ctx, listedAgit[0])
+	require.NoError(t, err)
+	assert.Equal(t, issues_model.PullRequestFlowAGit, imported.Flow)
 }

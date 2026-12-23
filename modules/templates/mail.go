@@ -8,7 +8,6 @@ import (
 	"html/template"
 	"io"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -28,8 +27,6 @@ type MailRender struct {
 		ExecuteTemplate func(w io.Writer, name string, data any) error
 	}
 
-	// FIXME: MAIL-TEMPLATE-SUBJECT: only "issue" related messages support using subject from templates
-	// It is an incomplete implementation from "Use templates for issue e-mail subject and body" https://github.com/go-gitea/gitea/pull/8329
 	SubjectTemplates *texttmpl.Template
 
 	tmplRenderer *tmplRender
@@ -104,8 +101,6 @@ func mailBodyFuncMap() template.FuncMap {
 	}
 }
 
-var mailSubjectSplit = regexp.MustCompile(`(?m)^-{3,}\s*$`)
-
 func newMailRenderer() (*MailRender, error) {
 	subjectTemplates := texttmpl.New("")
 	subjectTemplates.Funcs(mailSubjectTextFuncMap())
@@ -155,7 +150,7 @@ func newMailRenderer() (*MailRender, error) {
 			}
 			var subjectContent []byte
 			bodyContent := content
-			loc := mailSubjectSplit.FindIndex(content)
+			loc := globalVars().mailSubjectSplit.FindIndex(content)
 			if loc != nil {
 				subjectContent, bodyContent = content[0:loc[0]], content[loc[1]:]
 			}

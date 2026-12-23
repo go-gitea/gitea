@@ -13,10 +13,12 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/cache"
 	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/git"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGetCommitStatuses(t *testing.T) {
@@ -87,6 +89,13 @@ func TestGetCommitStatuses(t *testing.T) {
 			"cov/awesomeness":    3,
 			"deploy/awesomeness": 5,
 		}, latestIndexes)
+	})
+
+	t.Run("GetLatestCommitStatusForRepoAndSHAsEmpty", func(t *testing.T) {
+		assert.NoError(t, git_model.UpdateCommitStatusSummary(t.Context(), repo1.ID, sha1))
+		statuses, err := git_model.GetLatestCommitStatusForRepoAndSHAs(t.Context(), nil)
+		assert.NoError(t, err)
+		assert.Empty(t, statuses)
 	})
 }
 
@@ -200,8 +209,22 @@ func TestCommitStatusesApplyDoerPermission(t *testing.T) {
 		},
 	}
 
-	git_model.CommitStatusesApplyDoerPermission(t.Context(), doer, statuses)
+	git_model.CommitStatusesApplyDoerPermission(cache.WithCacheContext(t.Context()), doer, statuses)
 	assert.Equal(t, visibleURL, statuses[0].TargetURL)
 	assert.Empty(t, statuses[1].TargetURL)
 	assert.Equal(t, "https://mycicd.org/1", statuses[2].TargetURL)
+	assert.NotNil(t, statuses[0].Repo)
+	assert.Same(t, statuses[0].Repo, statuses[2].Repo)
+}
+
+func TestCommitStatusUnsafeTargetURL(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	status := &git_model.CommitStatus{RepoID: 1, SHA: "1234123412341234123412341234123412341234", Index: 6, State: commitstatus.CommitStatusSuccess, TargetURL: "javascript:alert(1)"}
+	require.NoError(t, db.Insert(t.Context(), status))
+	assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &git_model.CommitStatus{ID: status.ID}).TargetURL)
+
+	summary := &git_model.CommitStatusSummary{RepoID: 1, SHA: status.SHA, State: status.State, TargetURL: "javascript:alert(1)"}
+	require.NoError(t, db.Insert(t.Context(), summary))
+	assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &git_model.CommitStatusSummary{ID: summary.ID}).TargetURL)
 }

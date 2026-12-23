@@ -1,4 +1,4 @@
-<div class="ui secondary filter menu">
+<div class="list-header-filters ui secondary filter menu">
 	{{if not .Repository.IsArchived}}
 		<!-- Action Button -->
 		{{if and .IsShowClosed.Has .IsShowClosed.Value}}
@@ -13,7 +13,7 @@
 			>{{ctx.Locale.Tr "repo.issues.delete"}}</button>
 		{{end}}
 	<!-- Labels -->
-		<div class="ui {{if not .Labels}}disabled{{end}} dropdown jump item">
+		<div class="ui {{if not .Labels}}disabled{{end}} dropdown item">
 			<span class="text">
 				{{ctx.Locale.Tr "repo.issues.action_label"}}
 			</span>
@@ -38,7 +38,7 @@
 		</div>
 
 		<!-- Milestone -->
-		<div class="ui {{if not (or .OpenMilestones .ClosedMilestones)}}disabled{{end}} dropdown jump item">
+		<div class="ui {{if not (or .OpenMilestones .ClosedMilestones)}}disabled{{end}} dropdown item">
 			<span class="text">
 				{{ctx.Locale.Tr "repo.issues.action_milestone"}}
 			</span>
@@ -69,7 +69,7 @@
 		</div>
 
 		<!-- Projects -->
-		<div class="ui{{if not (or .OpenProjects .ClosedProjects)}} disabled{{end}} dropdown jump item">
+		<div class="ui{{if not (or .OpenProjects .ClosedProjects)}} disabled{{end}} dropdown item">
 			<span class="text">
 				{{ctx.Locale.Tr "repo.projects"}}
 			</span>
@@ -104,7 +104,7 @@
 		</div>
 
 		<!-- Assignees -->
-		<div class="ui {{if not .Assignees}}disabled{{end}} dropdown jump item">
+		<div class="ui {{if not .Assignees}}disabled{{end}} dropdown item">
 			<span class="text">
 				{{ctx.Locale.Tr "repo.issues.action_assignee"}}
 			</span>

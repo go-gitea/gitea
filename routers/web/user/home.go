@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	activities_model "gitea.dev/models/activities"
 	asymkey_model "gitea.dev/models/asymkey"
@@ -66,7 +67,7 @@ func prepareDashboardContextUserOrgTeams(ctx *context.Context) *user_model.User 
 
 	orgs, err := organization.GetUserOrgsList(ctx, ctx.Doer)
 	if err != nil {
-		ctx.ServerError("GetUserOrgsList", err)
+		ctx.ServerErrorAuto(err)
 		return nil
 	}
 	ctx.Data["Orgs"] = orgs
@@ -91,9 +92,10 @@ func Dashboard(ctx *context.Context) {
 		page = 1
 	}
 
+	tab := dashboardTab(ctx)
 	ctx.Data["Title"] = ctxUser.DisplayName() + " - " + ctx.Locale.TrString("dashboard")
 	ctx.Data["PageIsDashboard"] = true
-	ctx.Data["PageIsNews"] = true
+	ctx.Data["DashboardTab"] = tab
 	cnt, _ := organization.GetOrganizationCount(ctx, ctxUser)
 	ctx.Data["UserOrgsCount"] = cnt
 	ctx.Data["MirrorsEnabled"] = setting.Mirror.Enabled
@@ -109,6 +111,15 @@ func Dashboard(ctx *context.Context) {
 		"uid":         uid,
 	}
 
+	if tab == user_model.DashboardTabOverview {
+		prepareDashboardOverview(ctx, ctxUser)
+		if ctx.Written() {
+			return
+		}
+		ctx.HTML(http.StatusOK, tplDashboard)
+		return
+	}
+
 	prepareHeatmapURL(ctx)
 
 	pageSize := setting.UI.FeedPagingNum
@@ -120,10 +131,11 @@ func Dashboard(ctx *context.Context) {
 		OnlyPerformedBy: false,
 		IncludeDeleted:  false,
 		Date:            ctx.FormString("date"),
+		Year:            ctx.FormInt("year"),
 		ListOptions:     db.ListOptions{Page: page, PageSize: pageSize},
 	})
 	if err != nil {
-		ctx.ServerError("GetFeeds", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -183,7 +195,7 @@ func Milestones(ctx *context.Context) {
 	}
 
 	if len(reposQuery) != 0 {
-		if issueReposQueryPattern.MatchString(reposQuery) {
+		if issueReposQueryPattern().MatchString(reposQuery) {
 			// remove "[" and "]" from string
 			reposQuery = reposQuery[1 : len(reposQuery)-1]
 			// for each ID (delimiter ",") add to int to repoIDs
@@ -214,7 +226,7 @@ func Milestones(ctx *context.Context) {
 		IsClosed: optional.Some(isShowClosed),
 	})
 	if err != nil {
-		ctx.ServerError("CountMilestonesByRepoIDs", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -229,13 +241,13 @@ func Milestones(ctx *context.Context) {
 		Name:     keyword,
 	})
 	if err != nil {
-		ctx.ServerError("SearchMilestones", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
 	showRepos, _, err := repo_model.SearchRepositoryByCondition(ctx, repoOpts, userRepoCond, false)
 	if err != nil {
-		ctx.ServerError("SearchRepositoryByCondition", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	sort.Sort(showRepos)
@@ -256,14 +268,14 @@ func Milestones(ctx *context.Context) {
 		rctx := renderhelper.NewRenderContextRepoComment(ctx, milestones[i].Repo)
 		milestones[i].RenderedContent, err = markdown.RenderString(rctx, milestones[i].Content)
 		if err != nil {
-			ctx.ServerError("RenderString", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 
 		if milestones[i].Repo.IsTimetrackerEnabled(ctx) {
 			err := milestones[i].LoadTotalTrackedTime(ctx)
 			if err != nil {
-				ctx.ServerError("LoadTotalTrackedTime", err)
+				ctx.ServerErrorAuto(err)
 				return
 			}
 		}
@@ -272,7 +284,7 @@ func Milestones(ctx *context.Context) {
 
 	milestoneStats, err := issues_model.GetMilestonesStatsByRepoCondAndKw(ctx, repoCond, keyword)
 	if err != nil {
-		ctx.ServerError("GetMilestoneStats", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -282,7 +294,7 @@ func Milestones(ctx *context.Context) {
 	} else {
 		totalMilestoneStats, err = issues_model.GetMilestonesStatsByRepoCondAndKw(ctx, userRepoCond, keyword)
 		if err != nil {
-			ctx.ServerError("GetMilestoneStats", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	}
@@ -353,7 +365,9 @@ func Issues(ctx *context.Context) {
 }
 
 // Regexp for repos query
-var issueReposQueryPattern = regexp.MustCompile(`^\[\d+(,\d+)*,?\]$`)
+var issueReposQueryPattern = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^\[\d+(,\d+)*,?\]$`)
+})
 
 func buildIssueOverview(ctx *context.Context, unitType unit.Type) {
 	// ----------------------------------------------------
@@ -382,25 +396,7 @@ func buildIssueOverview(ctx *context.Context, unitType unit.Type) {
 
 	// TODO: distinguish during routing
 
-	viewType := ctx.FormString("type")
-	var filterMode int
-	switch viewType {
-	case "assigned":
-		filterMode = issues_model.FilterModeAssign
-	case "created_by":
-		filterMode = issues_model.FilterModeCreate
-	case "mentioned":
-		filterMode = issues_model.FilterModeMention
-	case "review_requested":
-		filterMode = issues_model.FilterModeReviewRequested
-	case "reviewed_by":
-		filterMode = issues_model.FilterModeReviewed
-	case "your_repositories":
-		fallthrough
-	default:
-		filterMode = issues_model.FilterModeYourRepositories
-		viewType = "your_repositories"
-	}
+	viewType, filterMode := issueFilterMode(ctx.FormString("type"))
 
 	isPullList := unitType == unit.TypePullRequests
 	opts := &issues_model.IssuesOptions{
@@ -432,10 +428,10 @@ func buildIssueOverview(ctx *context.Context, unitType unit.Type) {
 	// In the future, we need something like github: "author:user1" to accept usernames directly.
 	posterUsername := ctx.FormString("poster")
 	ctx.Data["FilterPosterUsername"] = posterUsername
-	opts.PosterID = user.GetFilterUserIDByName(ctx, posterUsername)
+	opts.PosterID = user.GetPossibleDoerUserIDByName(ctx, posterUsername)
 	assigneeUsername := ctx.FormString("assignee")
 	ctx.Data["FilterAssigneeUsername"] = assigneeUsername
-	opts.AssigneeID = user.GetFilterUserIDByName(ctx, assigneeUsername)
+	opts.AssigneeID = user.GetPossibleDoerUserIDByName(ctx, assigneeUsername)
 
 	searchMode := ctx.FormString("search_mode")
 
@@ -468,7 +464,7 @@ func buildIssueOverview(ctx *context.Context, unitType unit.Type) {
 	{
 		ids, _, err := repo_model.SearchRepositoryIDs(ctx, repoOpts)
 		if err != nil {
-			ctx.ServerError("SearchRepositoryIDs", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		accessibleRepos.AddMultiple(ids...)
@@ -485,21 +481,7 @@ func buildIssueOverview(ctx *context.Context, unitType unit.Type) {
 		// So we need search issues in all public repos.
 		opts.AllPublic = true
 	}
-
-	switch filterMode {
-	case issues_model.FilterModeAll:
-	case issues_model.FilterModeYourRepositories:
-	case issues_model.FilterModeAssign:
-		opts.AssigneeID = strconv.FormatInt(ctx.Doer.ID, 10)
-	case issues_model.FilterModeCreate:
-		opts.PosterID = strconv.FormatInt(ctx.Doer.ID, 10)
-	case issues_model.FilterModeMention:
-		opts.MentionedID = ctx.Doer.ID
-	case issues_model.FilterModeReviewRequested:
-		opts.ReviewRequestedID = ctx.Doer.ID
-	case issues_model.FilterModeReviewed:
-		opts.ReviewedID = ctx.Doer.ID
-	}
+	applyIssueFilterMode(opts, filterMode, ctx.Doer.ID)
 
 	// keyword holds the search term entered into the search field.
 	keyword := strings.Trim(ctx.FormString("q"), " ")
@@ -541,19 +523,19 @@ func buildIssueOverview(ctx *context.Context, unitType unit.Type) {
 			},
 		))
 		if err != nil {
-			ctx.ServerError("issueIDsFromSearch", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		issues, err = issues_model.GetIssuesByIDs(ctx, issueIDs, true)
 		if err != nil {
-			ctx.ServerError("GetIssuesByIDs", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	}
 
 	commitStatuses, lastStatus, err := pull_service.GetIssuesAllCommitStatus(ctx, ctx.Doer, issues)
 	if err != nil {
-		ctx.ServerError("GetIssuesLastCommitStatus", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -566,7 +548,7 @@ func buildIssueOverview(ctx *context.Context, unitType unit.Type) {
 		},
 	))
 	if err != nil {
-		ctx.ServerError("getUserIssueStats", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -583,35 +565,17 @@ func buildIssueOverview(ctx *context.Context, unitType unit.Type) {
 	ctx.Data["IssueRefEndNames"], ctx.Data["IssueRefURLs"] = issue_service.GetRefEndNamesAndURLs(issues, ctx.FormString("RepoLink"))
 
 	if err := issues.LoadAttributes(ctx); err != nil {
-		ctx.ServerError("issues.LoadAttributes", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 	ctx.Data["Issues"] = issues
 
 	approvalCounts, err := issues.GetApprovalCounts(ctx)
 	if err != nil {
-		ctx.ServerError("ApprovalCounts", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Data["ApprovalCounts"] = func(issueID int64, typ string) int64 {
-		counts, ok := approvalCounts[issueID]
-		if !ok || len(counts) == 0 {
-			return 0
-		}
-		reviewTyp := issues_model.ReviewTypeApprove
-		switch typ {
-		case "reject":
-			reviewTyp = issues_model.ReviewTypeReject
-		case "waiting":
-			reviewTyp = issues_model.ReviewTypeRequest
-		}
-		for _, count := range counts {
-			if count.Type == reviewTyp {
-				return count.Count
-			}
-		}
-		return 0
-	}
+	ctx.Data["ApprovalCounts"] = issue.ApprovalCountsFunc(approvalCounts)
 	ctx.Data["CommitLastStatus"] = lastStatus
 	ctx.Data["CommitStatuses"] = commitStatuses
 	ctx.Data["IssueStats"] = issueStats
@@ -639,7 +603,7 @@ func ShowSSHKeys(ctx *context.Context) {
 		OwnerID: ctx.ContextUser.ID,
 	})
 	if err != nil {
-		ctx.ServerError("ListPublicKeys", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -663,7 +627,7 @@ func ShowGPGKeys(ctx *context.Context) {
 		OwnerID:     ctx.ContextUser.ID,
 	})
 	if err != nil {
-		ctx.ServerError("ListGPGKeys", err)
+		ctx.ServerErrorAuto(err)
 		return
 	}
 
@@ -676,7 +640,7 @@ func ShowGPGKeys(ctx *context.Context) {
 				failedEntitiesID = append(failedEntitiesID, k.KeyID)
 				continue // Skip previous import without backup of imported armored key
 			}
-			ctx.ServerError("ShowGPGKeys", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 		entities = append(entities, e)
@@ -695,7 +659,7 @@ func ShowGPGKeys(ctx *context.Context) {
 	for _, e := range entities {
 		err = e.Serialize(writer) // TODO find why key are exported with a different cipherTypeByte as original (should not be blocking but strange)
 		if err != nil {
-			ctx.ServerError("ShowGPGKeys", err)
+			ctx.ServerErrorAuto(err)
 			return
 		}
 	}
@@ -816,6 +780,9 @@ func getUserIssueStats(ctx *context.Context, ctxUser *user_model.User, filterMod
 	ret.MentionCount, err = issue_indexer.CountIssues(ctx, opts.Copy(func(o *issue_indexer.SearchOptions) { o.MentionID = optional.Some(doerID) }))
 	if err != nil {
 		return nil, err
+	}
+	if !opts.IsPull.Value() {
+		return ret, nil
 	}
 	ret.ReviewRequestedCount, err = issue_indexer.CountIssues(ctx, opts.Copy(func(o *issue_indexer.SearchOptions) { o.ReviewRequestedID = optional.Some(doerID) }))
 	if err != nil {
