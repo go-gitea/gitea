@@ -4,10 +4,6 @@
 package markdown
 
 import (
-	"strconv"
-
-	"gitea.dev/modules/markup"
-
 	"github.com/yuin/goldmark/ast"
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/renderer/html"
@@ -32,20 +28,16 @@ func (r *HTMLRenderer) renderTaskCheckBox(w util.BufWriter, source []byte, node 
 	return ast.WalkContinue, nil
 }
 
-func (g *ASTTransformer) transformList(_ *markup.RenderContext, v *ast.List, rc *RenderConfig) {
+func (g *ASTTransformer) transformList(v *ast.List) {
 	for listItem := v.FirstChild(); listItem != nil; listItem = listItem.NextSibling() {
 		block := listItem.FirstChild()
 		if block == nil {
 			continue
 		}
-		checkBox, ok := block.FirstChild().(*east.TaskCheckBox)
-		if !ok {
+		if _, ok := block.FirstChild().(*east.TaskCheckBox); !ok {
 			continue
 		}
 		listItem.SetAttributeString(g.internalVar.Value.SafeAttr("class"), []byte(g.internalVar.Value.SafeValue("task-list-item")))
-		if lines := block.Lines(); lines.Len() > 0 {
-			checkBox.SetAttributeString("data-source-position", []byte(strconv.Itoa(rc.metaLength+lines.At(0).Start)))
-		}
 	}
 
 	nestedList := false

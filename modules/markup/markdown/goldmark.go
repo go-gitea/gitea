@@ -58,8 +58,6 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 		filterFeedExcerpt(node)
 	}
 
-	var htmlBlocks []*ast.HTMLBlock
-	var inlineHTMLCodeDepth map[ast.Node]int
 	_ = ast.Walk(node, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -69,7 +67,7 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 		case *ast.Paragraph:
 			g.applyElementDir(v)
 		case *ast.List:
-			g.transformList(ctx, v, rc)
+			g.transformList(v)
 		case *ast.Text:
 			if v.SoftLineBreak() && !v.HardLineBreak() {
 				newLineHardBreak := ctx.RenderOptions.Metas["markdownNewLineHardBreak"] == "true"
@@ -81,21 +79,13 @@ func (g *ASTTransformer) Transform(node *ast.Document, reader text.Reader, pc pa
 			g.transformFencedCodeblock(v, reader)
 		case *ast.Blockquote:
 			return g.transformBlockquote(v, reader)
-		case *east.TableCell:
-			transformTableCellTask(v, reader.Source(), rc)
-		case *ast.RawHTML:
-			if inlineHTMLCodeDepth == nil {
-				inlineHTMLCodeDepth = map[ast.Node]int{}
-			}
-			transformInlineHTMLTask(v, reader.Source(), rc, inlineHTMLCodeDepth)
+		case *east.TaskCheckBox:
+			setTaskPosition(v, v.Pos(), rc)
 		case *ast.HTMLBlock:
-			htmlBlocks = append(htmlBlocks, v) // splitting it during the walk would make the walk visit the new blocks again
+			transformHTMLBlockTasks(v, reader.Source(), rc)
 		}
 		return ast.WalkContinue, nil
 	})
-	for _, v := range htmlBlocks {
-		transformHTMLBlockTasks(v, reader.Source(), rc)
-	}
 
 	if ctx.RenderOptions.EnableHeadingIDGeneration {
 		showTocInMain := tocMode == "true" /* old behavior, in main view */ || tocMode == "main"

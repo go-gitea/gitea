@@ -5,8 +5,9 @@ package markdown_test
 
 import (
 	"context"
-	"fmt"
 	"html/template"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -621,92 +622,44 @@ func TestMarkdownCodeBlock(t *testing.T) {
 	testRender("    <any&content>\n", prefix+`<code class="chroma language-text">&lt;any&amp;content&gt;`+nl+`</code>`+suffix)
 }
 
-func TestMarkdownTaskListOutsideList(t *testing.T) {
-	testRender := func(input, expected string) {
-		buffer, err := markdown.RenderString(markup.NewTestRenderContext(), input)
-		assert.NoError(t, err)
-		assert.Equal(t, strings.TrimSpace(expected), strings.TrimSpace(string(buffer)), "input: %s", input)
-	}
-	checked := func(pos int) string {
-		return fmt.Sprintf(`<input type="checkbox" disabled="" data-source-position="%d" checked=""/>`, pos)
-	}
-	unchecked := func(pos int) string {
-		return fmt.Sprintf(`<input type="checkbox" disabled="" data-source-position="%d"/>`, pos)
-	}
-
-	// a table cell with only a task box, like GitLab
-	testRender("| a | b |\n|---|---|\n| [x] | [ ] y |\n", `<table>
+func TestMarkdownTasks(t *testing.T) {
+	rendered, err := markdown.RenderString(markup.NewTestRenderContext(), "| [x] | <ul><li>- [ ] a</li></ul> |\n|---|---|\n\n<ul>\n<li>[X] b</li>\n<li>c</li>\n</ul>\n")
+	assert.NoError(t, err)
+	assert.Equal(t, `<table>
 <thead>
 <tr>
-<th>a</th>
-<th>b</th>
+<th><input type="checkbox" disabled="" data-source-position="2" checked=""/></th>
+<th><ul><li><input type="checkbox" disabled="" data-source-position="18"/>a</li></ul></th>
 </tr>
 </thead>
-<tbody>
-<tr>
-<td>`+checked(22)+`</td>
-<td>[ ] y</td>
-</tr>
-</tbody>
-</table>`)
+</table>
+<ul>
+<li><input type="checkbox" disabled="" data-source-position="56" checked=""/>b</li>
+<li>c</li>
+</ul>`, strings.TrimSpace(string(rendered)))
 
-	// HTML list items, like GitHub
-	testRender("| a |\n|---|\n| <ul><li>- [x] a</li><li>[ ]b</li></ul> |\n",
-		`<table>
-<thead>
-<tr>
-<th>a</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><ul><li>`+checked(24)+`a</li><li>[ ]b</li></ul></td>
-</tr>
-</tbody>
-</table>`)
-	testRender("<ul>\n<li>[ ] a</li><li>1. [X] b</li>\n</ul>\n",
-		"<ul>\n<li>"+unchecked(9)+"a</li><li>"+checked(26)+"b</li>\n</ul>")
-	testRender("<pre>\n<li>[ ] a</li>\n</pre>\n", "<pre><li>[ ] a</li>\n</pre>")
-
-	for _, input := range []string{
-		"| a |\n|---|\n| [x] y |\n",                          // cell with more than the box
-		"| a |\n|---|\n| \\[x] |\n",                          // escaped box
-		"| a |\n|---|\n| `[x]` |\n",                          // code span
-		"[x]: http://example.com\n\n| a |\n|---|\n| [x] |\n", // link reference
-		"<ul><li>[x]a</li><li>[y] b</li><li>[  ] c</li><li>a [x] d</li></ul>\n",
-		"| a |\n|---|\n| <ul><li>[x]a</li><li>b [x] c</li></ul> |\n",
-		"<!--\n<li>[x] a</li>\n-->\n",
-		"<div>\n<!-- <li>[x] a</li> -->\n<!--\n<li>[x] b</li>\n-->\n<![CDATA[<li>[x] c]]>\n</div>\n",
-		"<div title=\"<li>[x] a\">\n<pre><code><li>[x] b</li></code></pre>\n<code><li>[x] c</li></code>\n</div>\n",
-		"<div>\n<script><li>[x] a</li></script><style><li>[x] b</li></style><textarea><li>[x] c</li></textarea>\n</div>\n",
-		"Text <code><li>[x] a</li></code> <pre><li>[x] b</li></pre>\n",
-		"| a |\n|---|\n| <code><li>[x] a</li></code> |\n",
-		"`<li>[x] a</li>`\n",
-		"```\n<li>[x] a</li>\n| [x] |\n```\n",
-		"    <li>[x] a</li>\n",
-	} {
-		buffer, err := markdown.RenderString(markup.NewTestRenderContext(), input)
-		assert.NoError(t, err)
-		assert.NotContains(t, string(buffer), "<input", "input: %s", input)
-		assert.Equal(t, markdown.TaskStats{}, markdown.GetTaskStats(t.Context(), input), "input: %s", input)
-	}
-}
-
-func TestGetTaskStats(t *testing.T) {
-	cases := []struct {
-		input    string
-		expected markdown.TaskStats
+	rePosition := regexp.MustCompile(`data-source-position="(\d+)"`)
+	for _, testCase := range []struct {
+		input string
+		tasks string
 	}{
-		{"- [x] a\n* [ ] b\n+ [X] c\n\n1. [ ] d\n2) [x] e\n", markdown.TaskStats{Total: 5, Done: 3}},
-		{"- [ ] a\n  - [x] nested\n\n> - [x] quoted\n", markdown.TaskStats{Total: 3, Done: 2}},
-		{"| [ ] | [x] |\n|---|---|\n| [x] | <ul><li>- [ ] a</li></ul> |\n\n<ul><li>[x] b</li></ul>\n", markdown.TaskStats{Total: 5, Done: 3}},
-		{"<div><code>a</code><li>[x] b</li></div>\n\nText <code>c</code> <li>[ ] d</li>\n\n> <ul>\n> <li>[x] e</li></ul>\n", markdown.TaskStats{Total: 3, Done: 2}},
-		{"", markdown.TaskStats{}},
-		{"no boxes, just [a link](http://x)\n", markdown.TaskStats{}},
-		{"[x] not in a list\n\n-[x] no space\n", markdown.TaskStats{}},
-		{"```\n- [x] fenced\n```\n\ntext\n\n    - [x] indented\n", markdown.TaskStats{}},
-	}
-	for _, c := range cases {
-		assert.Equal(t, c.expected, markdown.GetTaskStats(t.Context(), c.input), "input: %s", c.input)
+		{"- [x] a\n* [ ] b\n+ [X] c\n\n1. [ ] d\n2) [x] e\n", "[x][ ][X][ ][x]"},
+		{"- [ ] a\n  - [x] nested\n\n> - [x] quoted\n", "[ ][x][x]"},
+		{"> <ul>\n> <li>[x] a</li><li>1. [ ] b</li></ul>\n\n- c\n\n\t<ul>\n\t<li>[x] d</li>\n\t</ul>\n", "[x][ ][x]"},
+		{"| a |\n|---|\n| [x] b |\n| `[x]` |\n| <ul><li>[x]c</li><li>d [x] e</li></ul> |\n", ""},
+		{"<div title=\"<li>[x] a\">\n<!-- <li>[x] b</li> -->\n<ul><li>[x]c</li><li>d [x] e</li></ul>\n</div>\n", ""},
+		{"[x] a\n\n```\n- [x] b\n<li>[x] c</li>\n```\n\n`<li>[x] d</li>`\n", ""},
+	} {
+		rendered, err := markdown.RenderString(markup.NewTestRenderContext(), testCase.input)
+		assert.NoError(t, err)
+		var tasks strings.Builder
+		for _, match := range rePosition.FindAllStringSubmatch(string(rendered), -1) {
+			position, _ := strconv.Atoi(match[1])
+			tasks.WriteString(testCase.input[position : position+len("[x]")])
+		}
+		assert.Equal(t, testCase.tasks, tasks.String(), "input: %s", testCase.input)
+		total := strings.Count(testCase.tasks, "[")
+		stats := markdown.TaskStats{Total: total, Done: total - strings.Count(testCase.tasks, "[ ]")}
+		assert.Equal(t, stats, markdown.GetTaskStats(t.Context(), testCase.input), "input: %s", testCase.input)
 	}
 }

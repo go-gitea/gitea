@@ -103,8 +103,8 @@
 							<span class="gt-ellipsis">{{index $root.IssueRefEndNames $issue.ID}}</span>
 						</a>
 					{{end}}
-					{{$tasks := $issue.GetTaskStats ctx}}
-					{{if gt $tasks.Total 0}}
+					{{$tasks := ctx.RenderUtils.MarkdownTaskStats $issue.Content}}
+					{{if $tasks.Total}}
 						{{$sep}}
 						<span class="checklist flex-text-inline">
 							{{svg "octicon-checklist" 14}}{{$tasks.Done}} / {{$tasks.Total}}

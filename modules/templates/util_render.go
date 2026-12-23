@@ -227,6 +227,10 @@ func (ut *RenderUtils) renderMarkdownToHtml(input string, feedExcerpt bool) temp
 	return output
 }
 
+func (ut *RenderUtils) MarkdownTaskStats(input string) markdown.TaskStats {
+	return markdown.GetTaskStats(ut.ctx, input)
+}
+
 func (ut *RenderUtils) MarkdownToHtml(input string) template.HTML {
 	return ut.renderMarkdownToHtml(input, false)
 }

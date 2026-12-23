@@ -19,7 +19,6 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -460,11 +459,6 @@ func (issue *Issue) IsPoster(uid int64) bool {
 // CanActAsPoster returns true if the doer is the poster and may use the poster's rights, nobody can for a migrated issue.
 func (issue *Issue) CanActAsPoster(doer *user_model.User, doerPerm access_model.Permission) bool {
 	return issue.OriginalAuthorID == 0 && doerPerm.CanActAsAuthorOf(doer, issue.PosterID, issue.IsPull)
-}
-
-// GetTaskStats returns the amount of tasks and completed tasks in the issue's content
-func (issue *Issue) GetTaskStats(ctx context.Context) markdown.TaskStats {
-	return markdown.GetTaskStats(ctx, issue.Content)
 }
 
 // GetLastEventTimestamp returns the last user visible event timestamp, either the creation of this issue or the close.
