@@ -215,10 +215,12 @@ func TestLoadEgressPreresolve(t *testing.T) {
 	})
 
 	t.Run("new config", func(t *testing.T) {
-		cfg, err := NewConfigProviderFromData("[egress]\nPRERESOLVE = false\n")
-		require.NoError(t, err)
-		loadEgressFrom(cfg)
-		assert.False(t, EgressPreresolve)
+		for value, want := range map[string]bool{"false": false, "off": false, "yes": true, "ture": true} {
+			cfg, err := NewConfigProviderFromData("[egress]\nPRERESOLVE = " + value + "\n")
+			require.NoError(t, err)
+			loadEgressFrom(cfg)
+			assert.Equal(t, want, EgressPreresolve, value)
+		}
 	})
 
 	t.Run("legacy installs can set it without defining egress", func(t *testing.T) {
@@ -551,7 +553,9 @@ ALLOWED_HOST_LIST = internal.corp
 	assert.Empty(t, Egress.Migrations.Allow, "migrations did not inherit the [security] list in v28.5.0")
 	assert.Empty(t, Egress.Migrations.Deny)
 	assert.Equal(t, "", Egress.Migrations.AllowKey)
-	assert.Empty(t, StartupProblems)
+	require.Len(t, StartupProblems, 2)
+	assert.Contains(t, StartupProblems[0], "[security] EGRESS_MODE is deprecated")
+	assert.Contains(t, StartupProblems[1], "[security] ALLOWED_HOST_LIST is deprecated")
 }
 
 func TestLoadEgressLegacyMapsFallbackKeys(t *testing.T) {
@@ -679,6 +683,7 @@ func TestLoadEgressLegacyWarnsOnDeadAllowRules(t *testing.T) {
 	problems := strings.Join(StartupProblems, "\n")
 	assert.Contains(t, problems, "internal.corp", "the lax hostname-only legacy entry warns")
 	assert.Contains(t, problems, "224.0.0.0/4", "the reserved-floor legacy entry warns")
+	assert.Contains(t, problems, "only restrict private hosts in the default lax mode")
 }
 
 func TestLoadEgressDeadAllowRuleWarningsAreExact(t *testing.T) {

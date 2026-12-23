@@ -23,46 +23,36 @@ func egressSectionDefined(rootCfg ConfigProvider) bool {
 
 var legacyEgressKeys = []struct{ section, key, replacement string }{
 	{"security", "EGRESS_MODE", "[egress] MODE"},
-	{"security", "ALLOWED_HOST_LIST", "[egress.allow.<name>] DOMAINS"},
-	{"webhook", "ALLOWED_HOST_LIST", "[egress.scopes.webhook.allow.<name>] DOMAINS"},
+	{"security", "ALLOWED_HOST_LIST", "[egress.allow.<name>] DOMAINS or CIDRS"},
+	{"webhook", "ALLOWED_HOST_LIST", "[egress.scopes.webhook.allow.<name>] DOMAINS or CIDRS"},
 	{"migrations", "EGRESS_MODE", "[egress.scopes.migrations] MODE"},
-	{"migrations", "ALLOWED_HOST_LIST", "[egress.scopes.migrations.allow.<name>] DOMAINS"},
-	{"migrations", "BLOCKED_HOST_LIST", "[egress.scopes.migrations.deny.<name>] DOMAINS"},
-}
-
-// legacyFallbackKeys are deprecated [migrations] keys v28.5.0 honored as fallbacks;
-// they map the same way here and warn as deprecated.
-var legacyFallbackKeys = []struct{ key, replacement string }{
-	{"ALLOWED_DOMAINS", "[egress.scopes.migrations.allow.<name>] DOMAINS"},
-	{"BLOCKED_DOMAINS", "[egress.scopes.migrations.deny.<name>] DOMAINS"},
-	{"ALLOW_LOCALNETWORKS", "[egress.scopes.migrations.allow.<name>] CIDRS = private, loopback"},
+	{"migrations", "ALLOWED_HOST_LIST", "[egress.scopes.migrations.allow.<name>] DOMAINS or CIDRS"},
+	{"migrations", "BLOCKED_HOST_LIST", "[egress.scopes.migrations.deny.<name>] DOMAINS or CIDRS"},
+	{"migrations", "ALLOWED_DOMAINS", "[egress.scopes.migrations.allow.<name>] DOMAINS"},
+	{"migrations", "BLOCKED_DOMAINS", "[egress.scopes.migrations.deny.<name>] DOMAINS"},
+	{"migrations", "ALLOW_LOCALNETWORKS", "[egress.scopes.migrations.allow.<name>] CIDRS = private, loopback"},
 }
 
 // loadEgressLegacyFrom maps pre-[egress] host lists into rules when no [egress]
 // section is defined; one entry becomes one rule so embedded ports survive.
 func loadEgressLegacyFrom(rootCfg ConfigProvider) {
-	if egressSectionDefined(rootCfg) {
-		var conflicts []string
-		for _, k := range legacyEgressKeys {
-			if ConfigSectionKeyString(rootCfg.Section(k.section), k.key) != "" {
-				conflicts = append(conflicts, fmt.Sprintf("[%s] %s (use %s)", k.section, k.key, k.replacement))
-			}
+	egressDefined := egressSectionDefined(rootCfg)
+	var conflicts []string
+	for _, k := range legacyEgressKeys {
+		switch {
+		case ConfigSectionKeyString(rootCfg.Section(k.section), k.key) == "":
+		case egressDefined:
+			conflicts = append(conflicts, fmt.Sprintf("[%s] %s (use %s)", k.section, k.key, k.replacement))
+		default:
+			LogStartupProblem(1, log.ERROR, "[%s] %s is deprecated, use %s instead", k.section, k.key, k.replacement)
 		}
-		for _, k := range legacyFallbackKeys {
-			if ConfigSectionKeyString(rootCfg.Section("migrations"), k.key) != "" {
-				conflicts = append(conflicts, fmt.Sprintf("[migrations] %s (use %s)", k.key, k.replacement))
-			}
-		}
+	}
+	if egressDefined {
 		// a silently dropped deny list or strict mode fails open, so the mix stops the startup
 		if len(conflicts) > 0 {
 			log.Fatal("legacy egress keys can not be combined with [egress]: %s; remove the legacy keys or the [egress] section", strings.Join(conflicts, ", "))
 		}
 		return
-	}
-	for _, k := range legacyFallbackKeys {
-		if ConfigSectionKeyString(rootCfg.Section("migrations"), k.key) != "" {
-			LogStartupProblem(1, log.ERROR, "[migrations] %s is deprecated, use %s instead", k.key, k.replacement)
-		}
 	}
 
 	secMode := ConfigSectionKeyString(rootCfg.Section("security"), "EGRESS_MODE")
@@ -72,6 +62,10 @@ func loadEgressLegacyFrom(rootCfg ConfigProvider) {
 	migMode := ConfigSectionKeyString(migSec, "EGRESS_MODE")
 	migAllow := ConfigSectionKeyString(migSec, "ALLOWED_HOST_LIST")
 	migBlock := ConfigSectionKeyString(migSec, "BLOCKED_HOST_LIST")
+
+	if (secAllow != "" || hookAllow != "") && ConfigSectionKey(rootCfg.Section("security"), "EGRESS_MODE") == nil {
+		LogStartupProblem(1, log.WARN, "[security] and [webhook] ALLOWED_HOST_LIST only restrict private hosts in the default lax mode, set [security] EGRESS_MODE = strict to allow only the listed hosts, or lax to keep this")
+	}
 
 	def := Egress.Default
 	if secMode != "" {

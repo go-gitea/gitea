@@ -121,7 +121,7 @@ func (s *egressScope) policy(def EgressPolicy) EgressPolicy {
 
 // loadEgressFrom reads [egress] and its rule sections; consumers without a scope fall back to the default policy
 func loadEgressFrom(rootCfg ConfigProvider) {
-	EgressPreresolve = ConfigSectionKeyBool(rootCfg.Section("egress"), "PRERESOLVE", true)
+	EgressPreresolve = rootCfg.Section("egress").Key("PRERESOLVE").MustBool(true)
 	children := classifyEgressSections(rootCfg.Section("egress"))
 
 	def := EgressPolicy{
