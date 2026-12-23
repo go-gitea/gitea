@@ -148,6 +148,14 @@ func determineAccessMode(ctx *packageAssignmentCtx) (perm.AccessMode, error) {
 	doer := ctx.Doer
 	pkgOwner := ctx.ContextUser
 	repo := ctx.Repository
+
+	if !user_model.DoerTokenAllowsOwner(doer, pkgOwner) {
+		return perm.AccessModeNone, nil
+	}
+	if user_model.DoerIsSiteAdminFullAccess(doer) {
+		return perm.AccessModeOwner, nil
+	}
+
 	if setting.Service.RequireSignInViewStrict && (doer == nil || doer.IsGhost()) {
 		return perm.AccessModeNone, nil
 	}
