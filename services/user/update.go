@@ -21,6 +21,7 @@ import (
 	"gitea.dev/modules/system"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
+	repo_service "gitea.dev/services/repository"
 )
 
 type UpdateOptionField[T any] struct {
@@ -216,12 +217,15 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 		return err
 	}
 
-	if u.Visibility != oldVisibility { // the issue indexer stores whether a repository is public
+	if u.Visibility != oldVisibility { // git daemon and the issue indexer store whether a repository is public
 		repos, _, err := repo_model.GetUserRepositories(ctx, repo_model.SearchRepoOptions{OwnerID: u.ID, Private: true, ListOptions: db.ListOptionsAll})
 		if err != nil {
 			return err
 		}
 		for _, repo := range repos {
+			if err := repo_service.CheckDaemonExportOK(ctx, repo); err != nil {
+				log.Error("CheckDaemonExportOK[%s]: %v", repo.FullName(), err)
+			}
 			issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
 		}
 	}

@@ -9,16 +9,20 @@ import (
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	password_module "gitea.dev/modules/auth/password"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
+	repo_service "gitea.dev/services/repository"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestUpdateUser(t *testing.T) {
@@ -163,6 +167,22 @@ func TestUpdateUserVisibility(t *testing.T) {
 	assert.Error(t, UpdateUser(t.Context(), user, &UpdateOptions{
 		Visibility: optional.Some(structs.VisibleTypePublic),
 	}))
+}
+
+func TestUpdateUserVisibilityDaemonExport(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	for _, ownerID := range []int64{2, 3} { // a user and an organization
+		owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: ownerID})
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerID: ownerID}, "is_private=false")
+		require.NoError(t, repo_service.CheckDaemonExportOK(t.Context(), repo)) // the fixture repositories have no export file
+		for _, visibility := range []structs.VisibleType{structs.VisibleTypePrivate, structs.VisibleTypePublic, structs.VisibleTypeLimited} {
+			require.NoError(t, UpdateUser(t.Context(), owner, &UpdateOptions{Visibility: optional.Some(visibility)}))
+			exported, err := git.IsRepoFileExist(t.Context(), repo, "git-daemon-export-ok")
+			require.NoError(t, err)
+			assert.Equal(t, visibility.IsPublic(), exported, "owner %d, visibility %s", ownerID, visibility)
+		}
+	}
 }
 
 func TestConvertUserType(t *testing.T) {
