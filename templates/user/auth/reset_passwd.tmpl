@@ -47,7 +47,7 @@
 							{{end}}
 						{{end}}
 						<div class="divider"></div>
-						<div class="inline field">
+						<div class="field flex-text-block tw-flex-wrap">
 							<button type="submit" class="ui primary button">{{ctx.Locale.Tr "auth.reset_password_helper"}}</button>
 							{{if and .has_two_factor (not .scratch_code)}}
 								<a href="?code={{.Code}}&scratch_code=true">{{ctx.Locale.Tr "auth.use_scratch_code"}}</a>

@@ -167,7 +167,7 @@
   margin: 8px 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--gap-block);
   width: 100%;
 }
 
@@ -266,17 +266,13 @@
 .repository.view.issue .issue-title-buttons {
   display: flex;
   align-items: center;
-  gap: 0.5em;
+  gap: var(--gap-block);
   height: 36px; /* one line of the title */
-}
-
-.repository.view.issue .issue-title-buttons > .ui.button {
-  margin: 0;
 }
 
 .repository.view.issue .issue-title {
   display: flex;
-  gap: 0.5em;
+  gap: var(--gap-block);
   margin-bottom: 8px;
   min-height: 36px; /* avoid layout shift on edit */
 }
@@ -496,7 +492,6 @@
 @media (max-width: 767.98px) {
   .repository.view.issue .comment-list .comment .content .form .button {
     width: 100%;
-    margin: 0;
   }
 }
 
@@ -584,7 +579,7 @@
 .repository .choose.branch {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--gap-block);
   flex-wrap: wrap;
 }
 
@@ -773,12 +768,8 @@
 .diff-detail-actions {
   display: flex;
   align-items: center;
-  gap: 0.25em;
+  gap: var(--gap-block);
   justify-content: end;
-}
-
-.diff-detail-actions .ui.button {
-  margin: 0;
 }
 
 .repository .diff-file-box .header {
@@ -964,7 +955,7 @@
 
 .commit-header-buttons {
   display: flex;
-  gap: 4px;
+  gap: var(--gap-block);
   align-items: flex-start;
   white-space: nowrap;
 }
@@ -1087,7 +1078,7 @@
   margin: 8px 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--gap-block);
   flex-wrap: wrap;
 }
 
@@ -1095,7 +1086,7 @@
 .repo-button-row-right {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--gap-block);
   flex-wrap: wrap;
 }
 
@@ -1106,7 +1097,6 @@
 .repo-button-row .ui.button,
 .repo-view-container .ui.button.repo-view-file-tree-toggle {
   flex-shrink: 0;
-  margin: 0;
 }
 
 tbody.commit-list {
@@ -1347,7 +1337,7 @@ tbody.commit-list {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.5em;
+  gap: var(--gap-block);
 
   /* prevent borders from being visible behind top corners when sticky and scrolled,
   this "shadow" is used to use body's color to cover the scrolled-up left and right borders at corners */
@@ -1497,7 +1487,6 @@ tbody.commit-list {
 .migrate-entry.ui.button {
   flex-direction: column;
   padding: 0;
-  margin: 0;
   gap: 0;
   white-space: normal;
 }

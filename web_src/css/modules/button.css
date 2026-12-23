@@ -8,7 +8,6 @@
   min-height: var(--control-height);
   padding: 4px var(--control-padding-inline);
   font-family: var(--fonts-regular);
-  margin: 0 0.25em 0 0;
   font-weight: var(--font-weight-normal);
   font-size: 1rem;
   text-align: center;
@@ -231,7 +230,6 @@ button:disabled,
   border-radius: var(--border-radius);
   border: none;
   color: inherit;
-  margin: 0;
   padding: 0;
 }
 
@@ -261,7 +259,6 @@ a.btn:hover {
   border-right: none;
   border-radius: 0;
   flex-shrink: 0;
-  margin: 0;
 }
 .ui.buttons .button:first-child {
   border-top-left-radius: var(--border-radius);

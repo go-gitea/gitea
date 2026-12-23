@@ -9,9 +9,9 @@
 		</div>
 	</div>
 	<form target="_blank" action="{{AppSubUrl}}/-/admin/monitor/diagnosis" class="ui form">
-		<div class="ui inline field">
+		<div class="field flex-text-block">
 			<button type="submit" class="ui primary button">{{ctx.Locale.Tr "admin.monitor.download_diagnosis_report"}}</button>
-			<input name="seconds" size="3" maxlength="3" value="10"> {{ctx.Locale.Tr "tool.raw_seconds"}}
+			<input class="tw-w-auto" name="seconds" size="3" maxlength="3" value="10"> {{ctx.Locale.Tr "tool.raw_seconds"}}
 		</div>
 	</form>
 </div>

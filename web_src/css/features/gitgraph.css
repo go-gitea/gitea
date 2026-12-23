@@ -62,7 +62,6 @@
 #git-graph-container li .commit-refs .ui.button,
 #git-graph-container li .commit-refs .ui.label.tag-label {
   padding: 2px 4px;
-  margin-right: 0.25em;
   display: inline-block;
   max-width: 200px;
   overflow: hidden;

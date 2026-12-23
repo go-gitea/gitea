@@ -40,7 +40,7 @@
 				<div class="inline field">
 					{{template "shared/avatar_upload_crop" dict "LabelText" (ctx.Locale.Tr "settings.choose_new_avatar")}}
 				</div>
-				<div class="field">
+				<div class="field flex-text-block tw-flex-wrap">
 					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "settings.update_avatar"}}</button>
 					<button type="button" class="ui red button link-action" data-url="{{.Link}}/avatar/delete">{{ctx.Locale.Tr "settings.delete_current_avatar"}}</button>
 				</div>
@@ -226,27 +226,29 @@
 									</span>
 								</td>
 								<td class="tw-text-right">
-									<button
-										type="button"
-										class="ui tiny icon button show-modal"
-										data-modal="#push-mirror-edit-modal"
-										data-tooltip-content="{{ctx.Locale.Tr "repo.settings.mirror_settings.push_mirror.edit_sync_time"}}"
-										data-modal-push-mirror-edit-id="{{.ID}}"
-										data-modal-push-mirror-edit-interval="{{.Interval}}"
-										data-modal-push-mirror-edit-address="{{.RemoteAddress}}"
-									>
-										{{svg "octicon-pencil"}}
-									</button>
-									<form method="post" class="form-fetch-action tw-inline-block">
-										<input type="hidden" name="action" value="push-mirror-sync">
-										<input type="hidden" name="push_mirror_id" value="{{.ID}}">
-										<button type="submit" class="ui primary tiny icon button" data-tooltip-content="{{ctx.Locale.Tr "repo.settings.sync_mirror"}}">{{svg "octicon-sync"}}</button>
-									</form>
-									<form method="post" class="form-fetch-action tw-inline-block">
-										<input type="hidden" name="action" value="push-mirror-remove">
-										<input type="hidden" name="push_mirror_id" value="{{.ID}}">
-										<button type="submit" class="ui basic red tiny icon button" data-tooltip-content="{{ctx.Locale.Tr "remove"}}">{{svg "octicon-trash"}}</button>
-									</form>
+									<div class="flex-text-block tw-justify-end">
+										<button
+											type="button"
+											class="ui tiny icon button show-modal"
+											data-modal="#push-mirror-edit-modal"
+											data-tooltip-content="{{ctx.Locale.Tr "repo.settings.mirror_settings.push_mirror.edit_sync_time"}}"
+											data-modal-push-mirror-edit-id="{{.ID}}"
+											data-modal-push-mirror-edit-interval="{{.Interval}}"
+											data-modal-push-mirror-edit-address="{{.RemoteAddress}}"
+										>
+											{{svg "octicon-pencil"}}
+										</button>
+										<form method="post" class="form-fetch-action">
+											<input type="hidden" name="action" value="push-mirror-sync">
+											<input type="hidden" name="push_mirror_id" value="{{.ID}}">
+											<button type="submit" class="ui primary tiny icon button" data-tooltip-content="{{ctx.Locale.Tr "repo.settings.sync_mirror"}}">{{svg "octicon-sync"}}</button>
+										</form>
+										<form method="post" class="form-fetch-action">
+											<input type="hidden" name="action" value="push-mirror-remove">
+											<input type="hidden" name="push_mirror_id" value="{{.ID}}">
+											<button type="submit" class="ui basic red tiny icon button" data-tooltip-content="{{ctx.Locale.Tr "remove"}}">{{svg "octicon-trash"}}</button>
+										</form>
+									</div>
 								</td>
 							</tr>
 							{{else}}

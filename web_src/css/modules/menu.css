@@ -202,7 +202,7 @@
 
 .ui.secondary.menu {
   background: none;
-  gap: 5px;
+  gap: var(--gap-inline);
   border-radius: 0;
   border: none;
 }

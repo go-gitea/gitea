@@ -371,10 +371,6 @@ select.ui.dropdown {
   opacity: 1;
 }
 
-.ui.dropdown > .ui.button {
-  margin: 0;
-}
-
 .ui.dropdown .menu.context-user-switch .scrolling.menu {
   max-width: 80vw;
 }

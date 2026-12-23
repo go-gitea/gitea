@@ -85,6 +85,7 @@ export default {
     },
     extend: {
       zIndex: {'1': '1'},
+      gap: {'1': 'var(--gap-inline)', '2': 'var(--gap-block)'},
     },
   },
   plugins: [

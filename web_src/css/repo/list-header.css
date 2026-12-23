@@ -2,7 +2,7 @@
   display: flex;
   align-items: stretch;
   flex-wrap: wrap;
-  gap: .5rem;
+  gap: var(--gap-block);
 }
 
 .list-header-search {

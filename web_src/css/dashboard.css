@@ -28,7 +28,7 @@
 
 .dashboard-navbar-links .overflow-menu-items,
 .dashboard-navbar > .right.menu {
-  gap: 5px;
+  gap: var(--gap-inline);
 }
 
 .dashboard-context.ui.secondary.menu {

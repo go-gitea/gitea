@@ -85,7 +85,7 @@
 	</div>
 
 	<div class="fields ui grid {{if not .Webhook.ChooseEvents}}tw-hidden{{end}} js-webhook-custom-events">
-		<div class="fourteen wide column">
+		<div class="fourteen wide column flex-text-block tw-flex-wrap">
 			<button type="button" class="ui tiny button" data-events-select-all="true">{{ctx.Locale.Tr "admin.notices.select_all"}}</button>
 			<button type="button" class="ui tiny button" data-events-select-all="false">{{ctx.Locale.Tr "admin.notices.deselect_all"}}</button>
 		</div>
@@ -361,7 +361,7 @@
 	</div>
 </div>
 
-<div class="field">
+<div class="field flex-text-block tw-flex-wrap">
 	{{if $isNew}}
 		<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.add_webhook"}}</button>
 	{{else}}

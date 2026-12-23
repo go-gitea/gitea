@@ -132,13 +132,13 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--gap-block);
 }
 
 .action-info-summary-title {
   display: flex;
   align-items: center;
-  gap: 0.5em;
+  gap: var(--gap-block);
 }
 
 .action-info-summary-title-text {
@@ -154,7 +154,6 @@
 }
 
 .action-info-summary .ui.button {
-  margin: 0;
   white-space: nowrap;
 }
 

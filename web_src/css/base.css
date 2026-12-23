@@ -52,8 +52,8 @@
   --menu-item-height: 34px;
   --menu-item-padding: 7px 8px;
 
-  --gap-inline: 0.25rem; /* gap for inline texts and elements, for example: the spaces for sentence with labels, button text, etc */
-  --gap-block: 0.5rem; /* gap for element blocks, for example: spaces between buttons, menu image & title, header icon & title etc */
+  --gap-inline: 4px; /* gap for inline texts and elements, for example: the spaces for sentence with labels, button text, etc */
+  --gap-block: 8px; /* gap for element blocks, for example: spaces between buttons, menu image & title, header icon & title etc */
 
   --background-view-image: repeating-conic-gradient(var(--color-transparency-grid-dark) 0 25%, var(--color-transparency-grid-light) 0 50%) 0 0 / 18px 18px;
 }
@@ -812,12 +812,6 @@ table th[data-sortt-desc] .svg {
   gap: var(--gap-block);
   max-width: 100%;
   min-width: 0;
-}
-
-.flex-left-right > .ui.button,
-.flex-text-block > .ui.button,
-.flex-text-inline > .ui.button {
-  margin: 0; /* fomantic buttons have default margin, when we use them in a flex container with gap, we do not need these margins */
 }
 
 .svg.octicon-file-directory-fill,

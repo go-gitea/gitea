@@ -8,7 +8,7 @@
 .navbar-list {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--gap-inline);
 }
 
 #navbar > .item,

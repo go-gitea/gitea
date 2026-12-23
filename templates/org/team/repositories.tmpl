@@ -12,15 +12,15 @@
 				{{if $canAddRemove}}
 					{{$hasTopAttachedSegment = true}}
 					<div class="ui top attached segment flex-text-block tw-flex-wrap">
-						<form class="ui form form-fetch-action ignore-dirty tw-flex-1 tw-flex" action="{{$.OrgLink}}/teams/{{$.Team.LowerName | PathEscape}}/action/repo/add" method="post">
+						<form class="ui form form-fetch-action ignore-dirty tw-flex-1 flex-text-block" action="{{$.OrgLink}}/teams/{{$.Team.LowerName | PathEscape}}/action/repo/add" method="post">
 							<div data-global-init="initSearchRepoBox" data-uid="{{.Org.ID}}" class="ui search">
 								<div class="ui input">
 									<input class="prompt" name="repo_name" placeholder="{{ctx.Locale.Tr "search.repo_kind"}}" autocomplete="off" required>
 								</div>
 							</div>
-							<button type="submit" class="ui primary button tw-ml-2">{{ctx.Locale.Tr "add"}}</button>
+							<button type="submit" class="ui primary button">{{ctx.Locale.Tr "add"}}</button>
 						</form>
-						<div class="tw-inline-block">
+						<div class="flex-text-block">
 							<button type="button" class="ui primary button link-action" data-modal-confirm="{{ctx.Locale.Tr "org.teams.add_all_repos_desc"}}" data-url="{{$.OrgLink}}/teams/{{$.Team.LowerName | PathEscape}}/action/repo/addall">{{ctx.Locale.Tr "add_all"}}</button>
 							<button type="button" class="ui red button link-action" data-modal-confirm="{{ctx.Locale.Tr "org.teams.remove_all_repos_desc"}}" data-url="{{$.OrgLink}}/teams/{{$.Team.LowerName | PathEscape}}/action/repo/removeall">{{ctx.Locale.Tr "remove_all"}}</button>
 						</div>
