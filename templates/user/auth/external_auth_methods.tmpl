@@ -1,4 +1,4 @@
-<div id="external-login-navigator" class="tw-py-1 tw-flex tw-flex-col tw-gap-3">
+<div id="external-login-navigator" class="flex-relaxed-list tw-py-1">
 	{{range $provider := .OAuth2Providers}}
 		<a class="ui button external-login-link tw-gap-3" data-require-appurl-check="true" rel="nofollow" href="{{AppSubUrl}}/user/oauth2/{{$provider.DisplayName | PathEscape}}">
 			{{$provider.IconHTML 24}} {{ctx.Locale.Tr "sign_in_with_provider" $provider.DisplayName}}

@@ -1,5 +1,5 @@
 <div class="ui attached segment">
-	<form class="ui form ignore-dirty tw-flex tw-flex-wrap tw-gap-2">
+	<form class="ui form ignore-dirty flex-text-block tw-flex-wrap">
 		{{if .AuditSort}}<input type="hidden" name="sort" value="{{.AuditSort}}">{{end}}
 		<div class="ui action input tw-flex-1">
 			<input type="text" name="actor" value="{{.AuditFilterActor}}" placeholder="{{ctx.Locale.Tr "audit.filter.actor"}}">
