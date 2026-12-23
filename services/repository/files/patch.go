@@ -168,7 +168,7 @@ func gitPatchPrepare(ctx context.Context, repo *repo_model.Repository, gitRepo *
 
 // ApplyDiffPatch applies a patch to the given repository
 func ApplyDiffPatch(ctx reqctx.RequestContext, repo *repo_model.Repository, doer *user_model.User, opts *ApplyDiffPatchOptions) (*structs.FileResponse, error) {
-	gitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, repo)
+	gitRepo, err := git.RepositoryFromRequestContext(ctx, repo)
 	if err != nil {
 		return nil, err
 	}

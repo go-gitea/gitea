@@ -235,6 +235,17 @@ func TestPullView_CodeOwner(t *testing.T) {
 			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
 			assert.True(t, hasCodeownerReviews)
 
+			_, err = files_service.ChangeRepoFiles(t.Context(), repo, user2, &files_service.ChangeRepoFilesOptions{
+				OldBranch: repo.DefaultBranch,
+				Files: []*files_service.ChangeRepoFile{{
+					Operation:     "update",
+					TreePath:      "CODEOWNERS",
+					ContentReader: strings.NewReader("README.md @user5\nuser8-file.md @user8\n*.md @org3/team1\n"),
+				}},
+			})
+			require.NoError(t, err)
+			assert.True(t, issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr), "a team that cannot be requested is not waited for")
+
 			_, err = issue_service.ReviewRequest(t.Context(), pr.Issue, user5, nil, user5, true)
 			assert.NoError(t, err)
 			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)

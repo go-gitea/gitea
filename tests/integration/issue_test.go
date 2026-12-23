@@ -15,13 +15,16 @@ import (
 	"testing"
 	"time"
 
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/indexer/issues"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -346,6 +349,10 @@ func TestIssueViews(t *testing.T) {
 
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: issue.RepoID})
+		enableRepoDependencies(t, repo.ID)
+		assert.NoError(t, issues_model.CreateIssueDependency(t.Context(),
+			unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), issue,
+			unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 5})))
 
 		req := NewRequest(t, "GET", fmt.Sprintf("%s/issues/%d", repo.Link(), issue.Index))
 		resp := session.MakeRequest(t, req, http.StatusOK)
@@ -356,6 +363,13 @@ func TestIssueViews(t *testing.T) {
 
 		ref, _ = htmlDoc.Find(`.timeline-item.comment:not(.issue-content-comment) .reference-issue`).Attr("data-reference")
 		assert.Equal(t, setting.AppURL+"user2/repo1/issues/1#issuecomment-2", ref)
+
+		sidebarReference := htmlDoc.Find(`[data-tooltip-content="user2/repo1#1"]`)
+		assert.Equal(t, "/user2/repo1/issues/1", sidebarReference.Find("a").AttrOr("href", ""))
+		assert.Equal(t, "user2/repo1#1", sidebarReference.Find("button").AttrOr("data-clipboard-text", ""))
+
+		dependencyItem := htmlDoc.Find(`.issue-dependency-title[href="/user2/repo1/issues/4"]`).Parent()
+		assert.Equal(t, "/user2/repo1", dependencyItem.Find(`a[data-tooltip-content="user2/repo1"]`).AttrOr("href", ""))
 	})
 
 	t.Run("UpdateIssueDeadline", func(t *testing.T) {
@@ -445,6 +459,35 @@ func TestIssueIDsReviewRequestedDirectTeamAndSuperseded(t *testing.T) {
 		assert.ElementsMatch(t, expectedIDs, issueIDs, "user %d", userID)
 		assert.EqualValues(t, len(expectedIDs), total, "user %d", userID)
 	}
+}
+
+func TestIssueSearchFollowsReviewsAndDeletion(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	user8 := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user8"}) // has no review on pull 3 in the fixtures
+	token2 := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteIssue)
+	token8 := getUserToken(t, "user8", auth_model.AccessTokenScopeWriteRepository)
+	assertFound := func(opts issues.SearchOptions, found bool) {
+		t.Helper()
+		opts.Keyword = "third"
+		opts.RepoIDs = []int64{1}
+		assert.EventuallyWithT(t, func(c *assert.CollectT) {
+			ids, _, err := issues.SearchIssues(t.Context(), &opts)
+			assert.NoError(c, err)
+			assert.Equal(c, found, slices.Contains(ids, 3))
+		}, 10*time.Second, 10*time.Millisecond)
+	}
+
+	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/requested_reviewers", &api.PullReviewRequestOptions{Reviewers: []string{"user8"}}).AddTokenAuth(token2), http.StatusCreated)
+	assertFound(issues.SearchOptions{ReviewRequestedID: optional.Some(user8.ID)}, true)
+
+	resp := MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/reviews", &api.CreatePullReviewOptions{Event: api.ReviewStateComment, Body: "looks fine"}).AddTokenAuth(token8), http.StatusOK)
+	assertFound(issues.SearchOptions{ReviewedID: optional.Some(user8.ID)}, true)
+	MakeRequest(t, NewRequestf(t, "DELETE", "/api/v1/repos/user2/repo1/pulls/3/reviews/%d", DecodeJSON(t, resp, &api.PullReview{}).ID).AddTokenAuth(token8), http.StatusNoContent)
+	assertFound(issues.SearchOptions{ReviewedID: optional.Some(user8.ID)}, false)
+
+	assertFound(issues.SearchOptions{}, true)
+	MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/repos/user2/repo1/issues/3").AddTokenAuth(token2), http.StatusNoContent)
+	assertFound(issues.SearchOptions{}, false)
 }
 
 func testNewIssue(t *testing.T, session *TestSession, user, repo, title, content string) string {
@@ -554,7 +597,8 @@ func TestEditIssue(t *testing.T) {
 		"content_version": "1",
 		"context":         fmt.Sprintf("/%s/%s", "user2", "repo1"),
 	})
-	session.MakeRequest(t, req, http.StatusOK)
+	resp := session.MakeRequest(t, req, http.StatusOK)
+	assert.EqualValues(t, 1, DecodeJSON(t, resp, map[string]any{})["contentVersion"]) // unchanged content is not saved again
 }
 
 func TestIssueCommentClose(t *testing.T) {
@@ -777,6 +821,30 @@ func TestIssueRefSelectorEnabledForPoster(t *testing.T) {
 	// The update-ref URL must be present so JS can send the POST request.
 	_, hasURL := sel.Attr("data-url-update-issueref")
 	assert.True(t, hasURL, "data-url-update-issueref must be set for the issue poster")
+}
+
+func TestIssuePagesWithoutCodeAccess(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	// public access lets user5 read the issues of private user2/repo2 and the pull requests of private org3/repo3, but not their code
+	require.NoError(t, repo_model.UpdateRepoUnitPublicAccess(t.Context(), &repo_model.RepoUnit{RepoID: 2, Type: unit.TypeIssues, EveryoneAccessMode: perm.AccessModeRead}))
+	require.NoError(t, repo_model.UpdateRepoUnitPublicAccess(t.Context(), &repo_model.RepoUnit{RepoID: 3, Type: unit.TypePullRequests, EveryoneAccessMode: perm.AccessModeRead}))
+	session := loginUser(t, "user5")
+	find := func(link, selector string) *goquery.Selection {
+		resp := session.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK)
+		return NewHTMLParser(t, resp.Body).Find(selector)
+	}
+
+	assert.Zero(t, find("/user2/repo2/issues/new", ".branch-selector-dropdown").Length())
+	assert.Zero(t, find("/user2/repo2/issues/1", ".branch-selector-dropdown").Length())
+	assert.Zero(t, find("/org3/repo3/pulls/2", "#pull-desc-editor").Length())
+
+	// the ref of an issue is still shown, read-only even for its poster
+	_, err := db.GetEngine(t.Context()).ID(4).Cols("ref", "poster_id").Update(&issues_model.Issue{Ref: "refs/heads/master", PosterID: 5})
+	require.NoError(t, err)
+	selector := find("/user2/repo2/issues/1", ".branch-selector-dropdown")
+	assert.True(t, selector.HasClass("disabled"))
+	assert.Equal(t, "master", selector.Find(".text-branch-name").Text())
 }
 
 func TestIssueCommentContent(t *testing.T) {

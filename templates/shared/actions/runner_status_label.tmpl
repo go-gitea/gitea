@@ -1,0 +1,1 @@
+<span class="ui label {{if eq .StatusName "active"}}green{{else if eq .StatusName "idle"}}yellow{{else if eq .StatusName "offline"}}red{{else if eq .StatusName "stale"}}orange{{end}}">{{.StatusLocaleName ctx.Locale}}</span>

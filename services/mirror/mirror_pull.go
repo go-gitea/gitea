@@ -12,6 +12,7 @@ import (
 	audit_model "gitea.dev/models/audit"
 	repo_model "gitea.dev/models/repo"
 	system_model "gitea.dev/models/system"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	giturl "gitea.dev/modules/git/url"
@@ -30,14 +31,38 @@ import (
 )
 
 // UpdateAddress writes new address to Git repository and database
-func UpdateAddress(ctx context.Context, m *repo_model.Mirror, addr string) error {
+func UpdateAddress(ctx context.Context, doer *user_model.User, m *repo_model.Mirror, addr string) error {
 	u, err := giturl.ParseGitURL(addr)
 	if err != nil {
 		return fmt.Errorf("invalid addr: %v", err)
 	}
+	util.RemoveURLCredentials(u.URL)
 
 	remoteName := m.GetRemoteName()
 	repo := m.GetRepository(ctx)
+
+	// a key binds to the address it was chosen for, only through a doer who may use it and never under a running sync
+	oldURL, err := git.ParseRemoteAddressURL(ctx, repo, remoteName)
+	if err == nil {
+		util.RemoveURLCredentials(oldURL.URL)
+	}
+	if err != nil || oldURL.String() != u.String() || u.Scheme == "ssh" && !m.UseOwnerSSHKey {
+		releaser, err := globallock.Lock(ctx, getRepoPullMirrorLockKey(m.RepoID))
+		if err != nil {
+			return err
+		}
+		defer releaser()
+		if err := repo.LoadOwner(ctx); err != nil {
+			return err
+		}
+		if m.UseOwnerSSHKey, err = repo_service.UseOwnerSSHKey(ctx, doer, repo.Owner, addr); err != nil {
+			return err
+		}
+		if err := repo_model.UpdateMirrorUseOwnerSSHKey(ctx, m); err != nil {
+			return err
+		}
+	}
+
 	// Remove old remote
 	err = git.ManagedRemoteRemove(ctx, repo, remoteName)
 	if err != nil && !git.IsRemoteNotExistError(err) {
@@ -50,7 +75,12 @@ func UpdateAddress(ctx context.Context, m *repo_model.Mirror, addr string) error
 	}
 
 	if repo_service.HasWiki(ctx, m.Repo) {
-		wikiRemotePath := repo_module.WikiRemoteURL(ctx, addr)
+		envs, cleanup, err := repo_service.ManagedSSHEnv(ctx, repo, m.UseOwnerSSHKey, addr)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		wikiRemotePath := repo_module.WikiRemoteURL(ctx, addr, envs)
 		// Remove old remote of wiki
 		err = git.ManagedRemoteRemove(ctx, repo.WikiStorageRepo(), remoteName)
 		if err != nil && !git.IsRemoteNotExistError(err) {
@@ -63,21 +93,23 @@ func UpdateAddress(ctx context.Context, m *repo_model.Mirror, addr string) error
 		}
 	}
 
-	// erase authentication before storing in database
-	u.User = nil
-	oldURL := m.Repo.OriginalURL
-	m.Repo.OriginalURL = u.String()
+	remoteAddress := u.String()
+	if remoteAddress == m.RemoteAddress { // A credential change must preserve a distinct migration source URL.
+		return nil
+	}
+	oldOriginalURL := m.Repo.OriginalURL
+	m.Repo.OriginalURL = remoteAddress
 	if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, m.Repo, "original_url"); err != nil {
 		return err
 	}
-	if m.Repo.OriginalURL != oldURL {
+	if m.Repo.OriginalURL != oldOriginalURL {
 		audit.Record(ctx, audit_model.RepositoryMirrorPullUpdate, m.Repo, "remote_address", m.Repo.OriginalURL)
 	}
 	return nil
 }
 
-func pruneBrokenReferences(ctx context.Context, m *repo_model.Mirror, repoLogName string, gitRepo git.RepositoryFacade, timeout time.Duration) error {
-	stdout, _, pruneErr := gitcmd.NewCommand("remote", "prune").AddDynamicArguments(m.GetRemoteName()).WithTimeout(timeout).WithRepo(gitRepo).RunStdString(ctx)
+func pruneBrokenReferences(ctx context.Context, m *repo_model.Mirror, repoLogName string, gitRepo git.RepositoryFacade, timeout time.Duration, envs []string) error {
+	stdout, _, pruneErr := gitcmd.NewCommand("remote", "prune").AddDynamicArguments(m.GetRemoteName()).WithTimeout(timeout).WithEnv(envs).WithRepo(gitRepo).RunStdString(ctx)
 	if pruneErr != nil {
 		// sanitize the output, since it may contain the remote address, which may contain a password
 		stderrMessage := util.SanitizeCredentialURLs(pruneErr.Stderr())
@@ -120,15 +152,19 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 		return nil, false
 	}
 	// re-validate on every sync: the host may now resolve to an internal IP (rebinding) or the
-	// allow/block list may have changed. ssh/file are skipped (not an HTTP SSRF vector).
-	switch remoteURL.URL.Scheme {
-	case "http", "https", "git":
-		if allowErr := migrations.IsMigrateURLAllowed(remoteURL.String(), m.Repo.MustOwner(ctx)); allowErr != nil {
-			log.Error("SyncMirrors [repo: %-v]: remote URL is not allowed: %v", m.Repo, allowErr)
-			return nil, false
-		}
+	// allow/block list may have changed.
+	if allowErr := migrations.IsMigrateURLAllowed(remoteURL.String()); allowErr != nil {
+		log.Error("SyncMirrors [repo: %-v]: remote URL is not allowed: %v", m.Repo, allowErr)
+		return nil, false
 	}
 	timeout := time.Duration(setting.Git.Timeout.Mirror) * time.Second
+
+	envs, cleanup, sshErr := repo_service.ManagedSSHEnv(ctx, m.Repo, m.UseOwnerSSHKey, remoteURL.String())
+	if sshErr != nil {
+		log.Error("SyncMirrors [repo: %-v]: managed SSH key: %v", m.Repo, sshErr)
+		return nil, false
+	}
+	defer cleanup()
 
 	// use fetch but not remote update because git fetch support --tags but remote update doesn't
 	cmdFetch := func() *gitcmd.Command {
@@ -136,7 +172,7 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 		if m.EnablePrune {
 			cmd.AddArguments("--prune")
 		}
-		return cmd.AddDynamicArguments(m.GetRemoteName()).WithTimeout(timeout)
+		return cmd.AddDynamicArguments(m.GetRemoteName()).WithTimeout(timeout).WithEnv(envs)
 	}
 
 	var err error
@@ -151,7 +187,7 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 			log.Warn("SyncMirrors [repo: %-v]: failed to update mirror repository due to broken references:\nStdout: %s\nStderr: %s\nErr: %v\nAttempting Prune", m.Repo, stdoutMessage, stderrMessage, err)
 			err = nil
 			// Attempt prune
-			pruneErr := pruneBrokenReferences(ctx, m, m.Repo.FullName(), m.Repo.CodeStorageRepo(), timeout)
+			pruneErr := pruneBrokenReferences(ctx, m, m.Repo.FullName(), m.Repo.CodeStorageRepo(), timeout, envs)
 			if pruneErr == nil {
 				// Successful prune - reattempt mirror
 				fetchStdout, fetchStderr, err = cmdFetch().WithRepo(m.Repo).RunStdString(ctx)
@@ -213,7 +249,7 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 	}
 
 	cmdRemoteUpdatePrune := func() *gitcmd.Command {
-		return gitcmd.NewCommand("remote", "update", "--prune").AddDynamicArguments(m.GetRemoteName()).WithTimeout(timeout)
+		return gitcmd.NewCommand("remote", "update", "--prune").AddDynamicArguments(m.GetRemoteName()).WithTimeout(timeout).WithEnv(envs)
 	}
 
 	if repo_service.HasWiki(ctx, m.Repo) {
@@ -231,7 +267,7 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 				err = nil
 
 				// Attempt prune
-				pruneErr := pruneBrokenReferences(ctx, m, m.Repo.FullName()+".wiki", m.Repo.WikiStorageRepo(), timeout)
+				pruneErr := pruneBrokenReferences(ctx, m, m.Repo.FullName()+".wiki", m.Repo.WikiStorageRepo(), timeout, envs)
 				if pruneErr == nil {
 					// Successful prune - reattempt mirror
 					stdout, stderr, err = cmdRemoteUpdatePrune().WithRepo(m.Repo.WikiStorageRepo()).RunStdString(ctx)
@@ -257,17 +293,6 @@ func runSync(ctx context.Context, m *repo_model.Mirror) ([]*repo_module.SyncResu
 			}
 		}
 		log.Trace("SyncMirrors [repo: %-v Wiki]: git remote update complete", m.Repo)
-	}
-
-	log.Trace("SyncMirrors [repo: %-v]: invalidating mirror branch caches...", m.Repo)
-	branches, _, err := git.GetBranchesByPath(ctx, m.Repo, 0, 0)
-	if err != nil {
-		log.Error("SyncMirrors [repo: %-v]: failed to GetBranches: %v", m.Repo, err)
-		return nil, false
-	}
-
-	for _, branch := range branches {
-		git.RemoveCommitsCountCache(m.Repo, git.RefNameFromBranch(branch))
 	}
 
 	m.UpdatedUnix = timeutil.TimeStampNow()
@@ -321,8 +346,8 @@ func SyncPullMirror(ctx context.Context, repoID int64) bool {
 	log.Trace("SyncMirrors [repo: %-v]: Scheduling next update", m.Repo)
 	m.ScheduleNextUpdate()
 	m.LastSyncUnix = m.UpdatedUnix
-	if err = repo_model.UpdateMirror(ctx, m); err != nil {
-		log.Error("SyncMirrors [repo: %-v]: failed to UpdateMirror with next update date: %v", m.Repo, err)
+	if err = repo_model.UpdateMirrorSyncStatus(ctx, m); err != nil {
+		log.Error("SyncMirrors [repo: %-v]: failed to UpdateMirrorSyncStatus with next update date: %v", m.Repo, err)
 		return false
 	}
 
@@ -338,6 +363,10 @@ func SyncPullMirror(ctx context.Context, repoID int64) bool {
 		if ok := checkAndUpdateEmptyRepository(ctx, m, results); !ok {
 			log.Error("SyncMirrors [repo: %-v]: checkAndUpdateEmptyRepository: %v", m.Repo, err)
 			return false
+		}
+		// upstream may have renamed its default branch; the mirror sync lock is held, and mirrors take no pushes
+		if err := repo_service.SyncDefaultBranch(ctx, m.Repo, gitRepo); err != nil {
+			log.Error("SyncMirrors [repo: %-v]: SyncDefaultBranch: %v", m.Repo, err)
 		}
 	}
 

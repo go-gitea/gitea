@@ -56,7 +56,7 @@ func WithBlock(hostList, key string) Option {
 	}
 }
 
-// WithLocalNeedsIPAllow requires non-public targets (private, loopback, link-local, CGNAT and special-use ranges) to match an IP allow entry (CIDR or named range), a host name match is not enough.
+// WithLocalNeedsIPAllow requires non-public targets (private, loopback, link-local and CGNAT ranges) to match an IP allow entry (CIDR or named range), a host name match is not enough.
 func WithLocalNeedsIPAllow() Option {
 	return func(p *Policy) {
 		p.localNeedsIPAllow = true
@@ -83,7 +83,7 @@ func NewPolicy(usage string, mode Mode, opts ...Option) *Policy {
 var proxyPorts = map[string]string{"http": "80", "https": "443", "socks5": "1080", "socks5h": "1080"}
 
 // targetPorts maps target schemes to their default dial port, http and anything else dials 80
-var targetPorts = map[string]uint16{"https": 443, "git": 9418}
+var targetPorts = map[string]uint16{"https": 443, "git": 9418, "ssh": 22}
 
 // dialPort resolves the port a target URL is dialed on, empty port means the scheme default
 func dialPort(u *url.URL) uint16 {
@@ -140,7 +140,7 @@ func (p *Policy) allowCheck(host string, ip netip.AddrPort, class addrClass) err
 		return p.notAllowedError(denyTarget(host, ip))
 	}
 	if !hostnameOk {
-		return fmt.Errorf("%s needs an explicit IP allow entry (non-public address)", denyTarget(host, ip))
+		return fmt.Errorf("%s can only call non-public addresses with an IP allow entry (check your %s setting), deny '%s'", p.usage, p.allowKey, denyTarget(host, ip))
 	}
 	return fmt.Errorf("%s needs an explicit allow entry (non-public address)", denyTarget(host, ip))
 }
@@ -174,26 +174,25 @@ func (p *Policy) CheckHost(u *url.URL) error {
 	return p.checkAddr(host, addrPort) // invalid ip doesn't match anything
 }
 
-// CheckHostIPs reports whether u's host may be called, it resolves the host and every address must pass as the dialer may pick any.
+// CheckHostIPs reports whether u's host may be called, it resolves the host and one passing address suffices as the dialer falls back to the next.
 func (p *Policy) CheckHostIPs(u *url.URL) error {
 	// hosts behind a proxy may have no DNS resolver, the name-only CheckHost screen still applies
 	ips, _ := net.LookupIP(u.Hostname())
 	return p.checkHostIPs(u, ips)
 }
 
-func (p *Policy) checkHostIPs(u *url.URL, ips []net.IP) error {
+func (p *Policy) checkHostIPs(u *url.URL, ips []net.IP) (err error) {
 	if len(ips) == 0 {
 		return p.CheckHost(u)
 	}
 	host, port := u.Hostname(), dialPort(u)
 	for _, ip := range ips {
 		addr, _ := netip.AddrFromSlice(ip)
-		addrPort := netip.AddrPortFrom(addr, port)
-		if err := p.checkAddr(host, addrPort); err != nil {
-			return err
+		if err = p.checkAddr(host, netip.AddrPortFrom(addr, port)); err == nil {
+			return nil
 		}
 	}
-	return nil
+	return err
 }
 
 // NewDialContext returns a dial function that checks the resolved address at connect time, so DNS rebinding can't bypass it.
@@ -209,6 +208,9 @@ func (p *Policy) dialContext(allowProxies bool) func(ctx context.Context, networ
 			host, _, err := net.SplitHostPort(addr) // the requested host, also on redirects where the request's Host is empty
 			if err != nil {
 				return nil, err
+			}
+			if ip, err := netip.ParseAddr(host); err == nil && ip.IsUnspecified() { // Windows dials wildcard addresses as loopback, so Control never sees them
+				return nil, fmt.Errorf("%w: %w", ErrDenied, p.checkAddr("", netip.AddrPortFrom(ip, 0)))
 			}
 			dialer.Control = func(_, ipAddr string, _ syscall.RawConn) error {
 				addrPort, err := netip.ParseAddrPort(ipAddr)

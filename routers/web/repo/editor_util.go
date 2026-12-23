@@ -107,8 +107,10 @@ func getCodeEditorConfigByEditorconfig(ctx *context_service.Context, treePath st
 func getParentTreeFields(treePath string) (treeNames, treePaths []string) {
 	treeNames = strings.Split(treePath, "/")
 	treePaths = make([]string, len(treeNames))
-	for i := range treeNames {
-		treePaths[i] = strings.Join(treeNames[:i+1], "/")
+	pathLen := -1
+	for i, name := range treeNames {
+		pathLen += len(name) + 1
+		treePaths[i] = treePath[:pathLen] // Joining each prefix would copy a quadratic amount of text.
 	}
 	return treeNames, treePaths
 }
@@ -135,7 +137,8 @@ func editorPushBranchToForkedRepository(ctx context.Context, doer *user_model.Us
 		return util.NewPermissionDeniedErrorf("permission denied to read base repo %d", baseRepo.ID)
 	}
 	return git.PushManaged(ctx, baseRepo, targetRepo, git.PushOptions{
-		Branch: baseBranchName + ":" + targetBranchName,
-		Env:    repo_module.PushingEnvironment(doer, targetRepo),
+		FromCommit: git.BranchPrefix + baseBranchName,
+		ToRefName:  git.BranchPrefix + targetBranchName,
+		Env:        repo_module.PushingEnvironment(doer, targetRepo),
 	})
 }

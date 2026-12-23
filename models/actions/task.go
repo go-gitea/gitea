@@ -69,6 +69,10 @@ func init() {
 	db.RegisterModel(new(ActionTask))
 }
 
+func (task *ActionTask) Duration() time.Duration {
+	return calculateDuration(task.Started, task.Stopped, task.Status, task.Updated)
+}
+
 func (task *ActionTask) IsStopped() bool {
 	return task.Stopped > 0
 }
