@@ -14,8 +14,11 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	"gitea.dev/routers/common"
 	"gitea.dev/services/audit"
+	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
 )
@@ -66,6 +69,16 @@ func NewAccessTokensPanel(ctx *context.Context, owner *user_model.User, link str
 	return panel
 }
 
+// parseAccessTokenExpires responds with an error if the submitted expiration date is invalid or has passed
+func parseAccessTokenExpires(ctx *context.Context, date string) (expiresUnix timeutil.TimeStamp, ok bool) {
+	expiresUnix, err := common.ParseDeadlineDateToEndOfDay(date)
+	if err != nil || (expiresUnix != 0 && expiresUnix <= timeutil.TimeStampNow()) {
+		ctx.JSONErrorWithField(ctx.Tr("settings.token_expires_invalid"), "expires")
+		return 0, false
+	}
+	return expiresUnix, true
+}
+
 // CreateAccessToken handles the panel's create form, which posts to the panel link
 func CreateAccessToken(ctx *context.Context, owner *user_model.User) {
 	form := context.GetFetchActionForm[*forms.NewAccessTokenForm](ctx)
@@ -91,10 +104,16 @@ func CreateAccessToken(ctx *context.Context, owner *user_model.User) {
 		return
 	}
 
+	expiresUnix, ok := parseAccessTokenExpires(ctx, form.Expires)
+	if !ok {
+		return
+	}
+
 	t := &auth_model.AccessToken{
-		UID:   owner.ID,
-		Name:  form.Name,
-		Scope: scope,
+		UID:         owner.ID,
+		Name:        form.Name,
+		Scope:       scope,
+		ExpiresUnix: expiresUnix,
 	}
 
 	exist, err := auth_model.AccessTokenByNameExists(ctx, t)
@@ -122,6 +141,10 @@ func CreateAccessToken(ctx *context.Context, owner *user_model.User) {
 			return
 		}
 		if t.Scope, err = t.Scope.EnforcePublicOnlyFrom(apiTokenScope); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		if err := auth_service.LimitNewAccessTokenExpiry(ctx, ctx.Doer, t); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}

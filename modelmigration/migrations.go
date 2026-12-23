@@ -466,6 +466,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(387, "Add release.is_immutable and immutable_tag, drop release.lower_tag_name", v29.AddImmutableReleases),
 		newMigration(388, "Add creator_id to package blob uploads", v29.AddCreatorIDToPackageBlobUpload),
 		newMigration(389, "Keep the legacy file title format for existing wikis", v29.SetLegacyWikiFileTitleFormat),
+		newMigration(390, "Add expires_unix to access_token", v29.AddExpiresUnixToAccessToken),
 	}
 	return preparedMigrations
 }

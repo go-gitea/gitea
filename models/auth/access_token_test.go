@@ -162,6 +162,21 @@ func TestAccessTokenLifecycle(t *testing.T) {
 	})
 }
 
+func TestAccessTokenExpiry(t *testing.T) {
+	assert.NoError(t, unittest.PrepareTestDatabase())
+	defer timeutil.MockSet(time.Unix(1000000, 0))()
+	now := timeutil.TimeStampNow()
+
+	token := &auth_model.AccessToken{UID: 2, Name: "expiring", ExpiresUnix: now + 1}
+	assert.NoError(t, auth_model.NewAccessToken(t.Context(), token))
+	_, err := auth_model.GetAccessTokenBySHA(t.Context(), token.Token)
+	assert.NoError(t, err)
+
+	timeutil.MockSet(time.Unix(1000001, 0))
+	_, err = auth_model.GetAccessTokenBySHA(t.Context(), token.Token)
+	assert.ErrorIs(t, err, util.ErrNotExist)
+}
+
 func TestTouchAccessToken(t *testing.T) {
 	assert.NoError(t, unittest.PrepareTestDatabase())
 	defer timeutil.MockSet(time.Unix(1000000, 0))()

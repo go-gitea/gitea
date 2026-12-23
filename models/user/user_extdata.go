@@ -102,6 +102,16 @@ func GetDoerTokenScope(u *User) (auth.AccessTokenScope, bool) {
 	return "", false
 }
 
+// GetDoerAccessTokenID returns the ID of the access token the doer authenticated with.
+func GetDoerAccessTokenID(u *User) (int64, bool) {
+	idStr, ok := strings.CutPrefix(GetDoerCredential(u), CredentialAccessToken+":")
+	if !ok {
+		return 0, false
+	}
+	id, _ := strconv.ParseInt(idStr, 10, 64)
+	return id, true
+}
+
 func IsPublicOnlyDoer(u *User) bool {
 	token := getDoerToken(u)
 	return token != nil && token.publicOnly

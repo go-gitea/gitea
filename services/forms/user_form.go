@@ -249,7 +249,8 @@ type EditVariableForm struct {
 // NewAccessTokenForm form for creating access token
 type NewAccessTokenForm struct {
 	middleware.FormDefaultValidator
-	Name string `binding:"Required;MaxSize(255)" locale:"settings.token_name"`
+	Name    string `binding:"Required;MaxSize(255)" locale:"settings.token_name"`
+	Expires string
 }
 
 // EditOAuth2ApplicationForm form for editing oauth2 applications

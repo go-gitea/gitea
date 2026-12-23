@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -60,6 +62,46 @@ func TestAPITokens(t *testing.T) {
 
 		newAccessToken = createAPIAccessTokenWithoutCleanUp(t, "test-key-2", user, []auth_model.AccessTokenScope{auth_model.AccessTokenScopeAll})
 		deleteAPIAccessToken(t, newAccessToken, user)
+	})
+
+	t.Run("Expiry", func(t *testing.T) {
+		const tokensURL = "/api/v1/users/user2/tokens"
+		create := func(t *testing.T, name, password string, expiresAt *time.Time, status int) *api.AccessToken {
+			req := NewRequestWithJSON(t, "POST", tokensURL, &api.CreateAccessTokenOption{Name: name, Scopes: []string{"write:user"}, ExpiresAt: expiresAt}).
+				AddBasicAuth("user2", password)
+			resp := MakeRequest(t, req, status)
+			if status != http.StatusCreated {
+				return nil
+			}
+			return DecodeJSON(t, resp, &api.AccessToken{})
+		}
+		past, sooner, soon, later := time.Now().Add(-time.Hour), time.Now().Add(time.Minute), time.Now().Add(time.Hour), time.Now().Add(2*time.Hour)
+
+		create(t, "past", userPassword, &past, http.StatusBadRequest)
+		never := create(t, "never", userPassword, nil, http.StatusCreated)
+		assert.Nil(t, never.ExpiresAt)
+		expiring := create(t, "expiring", userPassword, &soon, http.StatusCreated)
+		assert.Equal(t, soon.Unix(), expiring.ExpiresAt.Unix())
+		current := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/token").AddTokenAuth(expiring.Token), http.StatusOK), &api.CurrentAccessToken{})
+		assert.Equal(t, soon.Unix(), current.ExpiresAt.Unix())
+
+		resp := MakeRequest(t, NewRequest(t, "GET", tokensURL).AddBasicAuth("user2"), http.StatusOK)
+		listed := map[string]*time.Time{}
+		for _, token := range DecodeJSON(t, resp, []*api.AccessToken{}) {
+			listed[token.Name] = token.ExpiresAt
+		}
+		assert.Nil(t, listed["never"])
+		assert.Equal(t, soon.Unix(), listed["expiring"].Unix())
+
+		// a token must not be usable to obtain one that outlives it
+		create(t, "outlives", expiring.Token, &later, http.StatusForbidden)
+		create(t, "expires-earlier", expiring.Token, &sooner, http.StatusCreated)
+		create(t, "from-never", never.Token, &soon, http.StatusCreated)
+		assert.Equal(t, soon.Unix(), create(t, "inherits", expiring.Token, nil, http.StatusCreated).ExpiresAt.Unix())
+
+		defer timeutil.MockSet(soon)()
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddTokenAuth(expiring.Token), http.StatusUnauthorized)
+		create(t, "expired-parent", expiring.Token, nil, http.StatusUnauthorized)
 	})
 
 	// TestAPIDeniesPermissionBasedOnTokenScope tests that API routes forbid access

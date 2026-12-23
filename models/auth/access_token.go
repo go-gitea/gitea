@@ -28,6 +28,7 @@ type AccessToken struct {
 	TokenSalt      string // only set for legacy pbkdf2 hashes
 	TokenLastEight string `xorm:"INDEX token_last_eight"`
 	Scope          AccessTokenScope
+	ExpiresUnix    timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"` // 0 means the token never expires
 
 	CreatedUnix       timeutil.TimeStamp `xorm:"INDEX created"`
 	UpdatedUnix       timeutil.TimeStamp `xorm:"INDEX updated"`
@@ -39,6 +40,11 @@ type AccessToken struct {
 func (t *AccessToken) AfterLoad() {
 	t.HasUsed = t.UpdatedUnix > t.CreatedUnix
 	t.HasRecentActivity = t.UpdatedUnix.AddDuration(7*24*time.Hour) > timeutil.TimeStampNow()
+}
+
+// IsExpired returns whether the token can no longer be used because its expiry has passed.
+func (t *AccessToken) IsExpired() bool {
+	return t.ExpiresUnix != 0 && t.ExpiresUnix <= timeutil.TimeStampNow()
 }
 
 func init() {
@@ -89,7 +95,7 @@ func (t *AccessToken) DisplayPublicOnly() bool {
 	return publicOnly
 }
 
-// GetAccessTokenBySHA returns access token by given token value
+// GetAccessTokenBySHA returns the unexpired access token by given token value
 func GetAccessTokenBySHA(ctx context.Context, token string) (*AccessToken, error) {
 	if len(token) < 8 {
 		return nil, util.NewNotExistErrorf("access token not found")
@@ -101,6 +107,9 @@ func GetAccessTokenBySHA(ctx context.Context, token string) (*AccessToken, error
 	}
 	for _, t := range tokens {
 		if VerifyToken(ctx, &t, token, t.TokenSalt, t.TokenHash) {
+			if t.IsExpired() {
+				return nil, util.NewNotExistErrorf("access token has expired")
+			}
 			return &t, nil
 		}
 	}

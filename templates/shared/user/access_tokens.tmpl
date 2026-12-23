@@ -44,7 +44,7 @@
 							</ul>
 						</details>
 						<div class="item-body">
-							<i>{{ctx.Locale.Tr "settings.added_on" (DateUtils.AbsoluteShort $token.CreatedUnix)}} — {{svg "octicon-info"}} {{if $token.HasUsed}}{{ctx.Locale.Tr "settings.last_used"}} <span {{if $token.HasRecentActivity}}class="tw-text-green"{{end}}>{{DateUtils.AbsoluteShort $token.UpdatedUnix}}</span>{{else}}{{ctx.Locale.Tr "settings.no_activity"}}{{end}}</i>
+							<i>{{ctx.Locale.Tr "settings.added_on" (DateUtils.AbsoluteShort $token.CreatedUnix)}} — {{if $token.IsExpired}}<span class="tw-text-red">{{ctx.Locale.Tr "settings.token_expired_on" (DateUtils.AbsoluteShort $token.ExpiresUnix)}}</span>{{else if $token.ExpiresUnix}}{{ctx.Locale.Tr "settings.valid_until_date" (DateUtils.AbsoluteShort $token.ExpiresUnix)}}{{else}}{{ctx.Locale.Tr "settings.valid_forever"}}{{end}} — {{svg "octicon-info"}} {{if $token.HasUsed}}{{ctx.Locale.Tr "settings.last_used"}} <span {{if $token.HasRecentActivity}}class="tw-text-green"{{end}}>{{DateUtils.AbsoluteShort $token.UpdatedUnix}}</span>{{else}}{{ctx.Locale.Tr "settings.no_activity"}}{{end}}</i>
 						</div>
 					</div>
 					<div class="item-trailing">
@@ -68,6 +68,11 @@
 				<div class="field">
 					<label for="name">{{ctx.Locale.Tr "settings.token_name"}}</label>
 					<input id="name" name="name" required maxlength="255">
+				</div>
+				<div class="field">
+					<label>{{ctx.Locale.Tr "settings.token_expires"}}</label>
+					<input type="date" name="expires" class="tw-w-auto">
+					<p class="help tw-block">{{ctx.Locale.Tr "settings.token_expires_desc"}}</p>
 				</div>
 				<div class="field">
 					<div class="tw-my-2">{{ctx.Locale.Tr "settings.repo_and_org_access"}}</div>

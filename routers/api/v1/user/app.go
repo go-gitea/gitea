@@ -9,15 +9,18 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/audit"
+	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	"gitea.dev/services/forms"
@@ -120,6 +123,14 @@ func CreateAccessToken(ctx *context.APIContext) {
 	}
 	t.Scope = scope
 
+	if form.ExpiresAt != nil {
+		if !form.ExpiresAt.After(time.Now()) {
+			ctx.APIError(http.StatusBadRequest, "access token expiry must be in the future")
+			return
+		}
+		t.ExpiresUnix = timeutil.TimeStamp(form.ExpiresAt.Unix())
+	}
+
 	// a token-authenticated request must not mint a token with a broader scope than its own
 	apiTokenScope, hasApiTokenScope := user_model.GetDoerTokenScope(ctx.Doer)
 	if hasApiTokenScope {
@@ -135,6 +146,10 @@ func CreateAccessToken(ctx *context.APIContext) {
 		// a public-only token must not mint a token that drops the public-only restriction
 		if t.Scope, err = t.Scope.EnforcePublicOnlyFrom(apiTokenScope); err != nil {
 			ctx.APIErrorInternal(err)
+			return
+		}
+		if err := auth_service.LimitNewAccessTokenExpiry(ctx, ctx.Doer, t); err != nil {
+			ctx.APIErrorAuto(err)
 			return
 		}
 	}

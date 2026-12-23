@@ -25667,6 +25667,12 @@
           "format": "date-time",
           "x-go-name": "Created"
         },
+        "expires_at": {
+          "description": "The timestamp when the token expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "id": {
           "description": "The unique identifier of the access token",
           "type": "integer",
@@ -27934,6 +27940,12 @@
         "name"
       ],
       "properties": {
+        "expires_at": {
+          "description": "The timestamp when the token expires, it never expires if omitted. When authenticating with a personal access token\nthat expires, the new token inherits its expiry if omitted and cannot expire later.",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
+        },
         "name": {
           "type": "string",
           "x-go-name": "Name"
@@ -29439,6 +29451,12 @@
           "type": "string",
           "format": "date-time",
           "x-go-name": "CreatedAt"
+        },
+        "expires_at": {
+          "description": "The timestamp when the token expires, null if it never expires",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ExpiresAt"
         },
         "id": {
           "description": "The unique identifier of the access token",

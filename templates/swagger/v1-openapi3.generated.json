@@ -1786,6 +1786,12 @@
             "type": "string",
             "x-go-name": "Created"
           },
+          "expires_at": {
+            "description": "The timestamp when the token expires, null if it never expires",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
+          },
           "id": {
             "description": "The unique identifier of the access token",
             "format": "int64",
@@ -4077,6 +4083,12 @@
       "CreateAccessTokenOption": {
         "description": "CreateAccessTokenOption options when create access token",
         "properties": {
+          "expires_at": {
+            "description": "The timestamp when the token expires, it never expires if omitted. When authenticating with a personal access token\nthat expires, the new token inherits its expiry if omitted and cannot expire later.",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
+          },
           "name": {
             "type": "string",
             "x-go-name": "Name"
@@ -5553,6 +5565,12 @@
             "format": "date-time",
             "type": "string",
             "x-go-name": "CreatedAt"
+          },
+          "expires_at": {
+            "description": "The timestamp when the token expires, null if it never expires",
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "ExpiresAt"
           },
           "id": {
             "description": "The unique identifier of the access token",

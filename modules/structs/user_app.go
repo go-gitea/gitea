@@ -24,6 +24,8 @@ type AccessToken struct {
 	Created time.Time `json:"created_at"`
 	// The timestamp when the token was last used
 	Updated time.Time `json:"last_used_at"`
+	// The timestamp when the token expires, null if it never expires
+	ExpiresAt *time.Time `json:"expires_at"`
 }
 
 // AccessTokenList represents a list of API access token.
@@ -37,6 +39,9 @@ type CreateAccessTokenOption struct {
 	Name string `json:"name" binding:"Required"`
 	// example: ["all", "write:commitstatus", "read:issue", "write:misc", "read:notification", "read:organization", "read:package", "read:repository", "read:user"]
 	Scopes []string `json:"scopes"`
+	// The timestamp when the token expires, it never expires if omitted. When authenticating with a personal access token
+	// that expires, the new token inherits its expiry if omitted and cannot expire later.
+	ExpiresAt *time.Time `json:"expires_at"`
 }
 
 // CreateOAuth2ApplicationOptions holds options to create an oauth2 application

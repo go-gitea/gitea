@@ -490,6 +490,7 @@ func ToAccessToken(t *auth.AccessToken) *api.AccessToken {
 		Scopes:         t.Scope.StringSlice(),
 		Created:        t.CreatedUnix.AsTime(),
 		Updated:        t.UpdatedUnix.AsTime(),
+		ExpiresAt:      timeStampPtr(t.ExpiresUnix),
 	}
 }
 
