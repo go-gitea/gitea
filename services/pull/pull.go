@@ -566,8 +566,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 		// left to the sync task of the push: a conflict check without the sync could make them mergeable too early
 		var headBranchPRs issues_model.PullRequestList
 		if opts.IsSync {
-			// GetUnmergedPullRequestsByHeadInfo() only return open and unmerged PR.
-			headBranchPRs, err = issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, opts.RepoID, opts.Branch)
+			headBranchPRs, err = getPullRequestsToSync(ctx, opts.RepoID, opts.Branch)
 			if err != nil {
 				log.Error("Find pull requests [head_repo_id: %d, head_branch: %s]: %v", opts.RepoID, opts.Branch, err)
 				return
@@ -751,6 +750,41 @@ func checkIfHeadContentChanged(ctx context.Context, repo git.RepositoryFacade, b
 	}
 }
 
+// canPosterReadHeadRepo reports whether head commits may be copied to the base repository, where the poster could read them
+func canPosterReadHeadRepo(ctx context.Context, pr *issues_model.PullRequest) (bool, error) {
+	if pr.IsSameRepo() || pr.IssueID == 0 { // the doer's permission is checked before a pull request is created
+		return true, nil
+	}
+	if err := pr.LoadHeadRepo(ctx); err != nil {
+		return false, err
+	} else if pr.HeadRepo == nil {
+		return false, repo_model.ErrRepoNotExist{ID: pr.HeadRepoID}
+	}
+	if err := pr.LoadIssue(ctx); err != nil {
+		return false, err
+	}
+	if err := pr.Issue.LoadPoster(ctx); err != nil {
+		return false, err
+	}
+	perm, err := access_model.GetIndividualUserRepoPermission(ctx, pr.HeadRepo, pr.Issue.Poster)
+	return perm.CanRead(unit.TypeCode), err
+}
+
+// getPullRequestsToSync returns the open pull requests that follow pushes to the head branch
+func getPullRequestsToSync(ctx context.Context, headRepoID int64, headBranch string) (issues_model.PullRequestList, error) {
+	prs, err := issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, headRepoID, headBranch)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(prs, func(pr *issues_model.PullRequest) bool {
+		canRead, err := canPosterReadHeadRepo(ctx, pr)
+		if err != nil {
+			log.Error("canPosterReadHeadRepo %-v: %v", pr, err)
+		}
+		return !canRead
+	}), nil
+}
+
 // PushToBaseRepo fetches the head branch commit into the base repository and points the PR head ref at it.
 // FIXME: Only update refs that actually changed?
 func PushToBaseRepo(ctx context.Context, pr *issues_model.PullRequest) error {
@@ -773,6 +807,11 @@ func fetchHeadCommit(ctx context.Context, pr *issues_model.PullRequest) (string,
 	}
 	if err := pr.LoadIssue(ctx); err != nil {
 		return "", err
+	}
+	if canRead, err := canPosterReadHeadRepo(ctx, pr); err != nil {
+		return "", err
+	} else if !canRead {
+		return "", util.NewPermissionDeniedErrorf("the poster of the pull request can't read the head repository")
 	}
 
 	headCommitID, err := git.GetFullCommitID(ctx, pr.HeadRepo, git.BranchPrefix+pr.HeadBranch)
@@ -797,8 +836,7 @@ func updateHeadRef(ctx context.Context, pr *issues_model.PullRequest, headCommit
 
 // UpdatePullsRefs update all the PRs head file pointers like /refs/pull/1/head so that it will be dependent by other operations
 func UpdatePullsRefs(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, branch string, pullRequestID int64) {
-	// GetUnmergedPullRequestsByHeadInfo() only return open and unmerged PR.
-	prs, err := issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, repo.ID, branch)
+	prs, err := getPullRequestsToSync(ctx, repo.ID, branch)
 	if err != nil {
 		log.Error("Find pull requests [head_repo_id: %d, head_branch: %s]: %v", repo.ID, branch, err)
 	} else {

@@ -283,6 +283,48 @@ func TestPullReopenSyncsHead(t *testing.T) {
 	})
 }
 
+func TestPullHeadNotSyncedWithoutPosterAccess(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ownerSession, posterSession := loginUser(t, "user2"), loginUser(t, "user4")
+		ownerToken := getTokenForLoggedInUser(t, ownerSession, auth_model.AccessTokenScopeWriteRepository)
+		posterToken := getTokenForLoggedInUser(t, posterSession, auth_model.AccessTokenScopeWriteRepository)
+		testRepoFork(t, posterSession, "user2", "repo1", "user4", "repo1", "")
+		testEditFile(t, ownerSession, "user2", "repo1", "master", "README.md", "public\n")
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user4/repo1/pulls", &api.CreatePullRequestOption{
+			Head: "user2:master", Base: "master", Title: "keeps following the head",
+		}).AddTokenAuth(posterToken), http.StatusCreated)
+		fork := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user4", Name: "repo1"})
+		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: fork.ID})
+		publicCommitID, err := git.GetFullCommitID(t.Context(), fork, pr.GetGitHeadRefName())
+		require.NoError(t, err)
+
+		MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1", &api.EditRepoOption{Private: new(true)}).AddTokenAuth(ownerToken), http.StatusOK)
+		assertNotCopied := func(t *testing.T) {
+			privateCommitID := unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: 1, Name: "master"}).CommitID
+			assert.NotEqual(t, publicCommitID, privateCommitID)
+			headCommitID, err := git.GetFullCommitID(t.Context(), fork, pr.GetGitHeadRefName())
+			require.NoError(t, err)
+			assert.Equal(t, publicCommitID, headCommitID)
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user4/repo1/git/commits/"+privateCommitID).AddTokenAuth(posterToken), http.StatusNotFound)
+		}
+
+		t.Run("Push", func(t *testing.T) {
+			testEditFile(t, ownerSession, "user2", "repo1", "master", "README.md", "private\n")
+			assertNotCopied(t)
+		})
+		t.Run("ConflictCheck", func(t *testing.T) {
+			testEditFile(t, posterSession, "user4", "repo1", "master", "README.md", "a push to the base branch\n")
+			assertNotCopied(t)
+		})
+		t.Run("Reopen", func(t *testing.T) {
+			pullURL := "/api/v1/repos/user4/repo1/pulls/" + strconv.FormatInt(pr.Index, 10)
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", pullURL, &api.EditPullRequestOption{State: new("closed")}).AddTokenAuth(posterToken), http.StatusCreated)
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", pullURL, &api.EditPullRequestOption{State: new("open")}).AddTokenAuth(posterToken), http.StatusForbidden)
+			assertNotCopied(t)
+		})
+	})
+}
+
 func testUIDeleteBranch(t *testing.T, session *TestSession, ownerName, repoName, branchName string) {
 	relURL := "/" + path.Join(ownerName, repoName, "branches")
 	req := NewRequestWithValues(t, "POST", relURL+"/delete", map[string]string{
