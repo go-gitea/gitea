@@ -21,6 +21,7 @@ import (
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/util"
 	shared_user "gitea.dev/routers/web/shared/user"
 	"gitea.dev/services/context"
 	issue_service "gitea.dev/services/issue"
@@ -247,7 +248,7 @@ func (d *IssuePageMetaData) retrieveMilestonesDataForIssueWriter(ctx *context.Co
 
 func (d *IssuePageMetaData) retrieveAssigneesData(ctx *context.Context) {
 	var err error
-	d.AssigneesData.CandidateAssignees, err = repo_model.GetRepoAssignees(ctx, d.Repository)
+	d.AssigneesData.CandidateAssignees, err = repo_model.GetRepoAssignees(ctx, d.Repository, util.Iif(d.IsPullRequest, unit.TypePullRequests, unit.TypeIssues))
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return

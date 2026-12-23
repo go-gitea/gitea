@@ -426,7 +426,7 @@ func UpdateIssueAssignee(ctx *context.Context) {
 				return
 			}
 
-			valid, err := access_model.CanBeAssigned(ctx, assignee, issue.Repo)
+			valid, err := access_model.CanBeAssigned(ctx, assignee, issue.Repo, util.Iif(issue.IsPull, unit.TypePullRequests, unit.TypeIssues))
 			if err != nil {
 				ctx.ServerErrorAuto(err)
 				return

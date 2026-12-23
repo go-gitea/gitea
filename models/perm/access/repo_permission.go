@@ -589,10 +589,8 @@ func HasAccessUnit(ctx context.Context, user *user_model.User, repo *repo_model.
 	return testMode <= mode, err
 }
 
-// CanBeAssigned return true if user can be assigned to issue or pull requests in repo
-// Any write access (code, issues or pr's) or read access to pull requests is assignable.
-// Keep it in sync with repo_model.GetRepoAssignees, which builds the assignee list in the user interface and API.
-func CanBeAssigned(ctx context.Context, user *user_model.User, repo *repo_model.Repository) (bool, error) {
+// CanBeAssigned returns whether the user can write any unit or read pull requests or unitType, like repo_model.GetRepoAssignees
+func CanBeAssigned(ctx context.Context, user *user_model.User, repo *repo_model.Repository, unitType unit.Type) (bool, error) {
 	if user.IsOrganization() {
 		return false, util.NewInvalidArgumentErrorf("organization can't be added as assignee [user_id: %d, repo_id: %d]", user.ID, repo.ID)
 	}
@@ -601,7 +599,7 @@ func CanBeAssigned(ctx context.Context, user *user_model.User, repo *repo_model.
 		return false, err
 	}
 	return perm.CanAccessAny(perm_model.AccessModeWrite, unit.AllRepoUnitTypes...) ||
-		perm.CanAccessAny(perm_model.AccessModeRead, unit.TypePullRequests), nil
+		perm.CanReadAny(unit.TypePullRequests, unitType), nil
 }
 
 // HasAnyUnitAccess see the comment of "perm.HasAnyUnitAccess"

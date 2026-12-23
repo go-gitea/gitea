@@ -9,7 +9,7 @@ import (
 
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
-	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
@@ -141,33 +141,28 @@ func CheckIssueAssignee(ctx *context.APIContext) {
 		return
 	}
 
-	if checkAssignableUser(ctx, ctx.PathParam("assignee"), ctx.Repo.Repository) {
-		ctx.Status(http.StatusNoContent)
-	}
+	checkAssignableUser(ctx, util.Iif(issue.IsPull, unit.TypePullRequests, unit.TypeIssues))
 }
 
-// checkAssignableUser resolves assigneeName and verifies the user can be assigned to issues in repo.
-// Returns true only when the user resolves AND is assignable; the caller is responsible for writing the 204.
-// On any failure it writes the appropriate API response and returns false.
-func checkAssignableUser(ctx *context.APIContext, assigneeName string, repo *repo_model.Repository) bool {
-	assignee, err := user_model.GetUserByName(ctx, assigneeName)
+func checkAssignableUser(ctx *context.APIContext, unitType unit.Type) {
+	assignee, err := user_model.GetUserByName(ctx, ctx.PathParam("assignee"))
 	if err != nil {
 		ctx.APIErrorAuto(err)
-		return false
+		return
 	}
 
-	canAssign, err := access_model.CanBeAssigned(ctx, assignee, repo)
+	canAssign, err := access_model.CanBeAssigned(ctx, assignee, ctx.Repo.Repository, unitType)
 	if err != nil {
 		ctx.APIErrorAuto(err)
-		return false
+		return
 	}
 
 	if !canAssign {
 		ctx.APIErrorNotFound()
-		return false
+		return
 	}
 
-	return true
+	ctx.Status(http.StatusNoContent)
 }
 
 func updateIssueAssignees(ctx *context.APIContext, opts api.IssueAssigneesOption, isAdd bool) {

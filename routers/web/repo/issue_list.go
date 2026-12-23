@@ -589,7 +589,7 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 	ctx.Data["CommitStatuses"] = commitStatuses
 
 	// Get assignees.
-	assigneeUsers, err := repo_model.GetRepoAssignees(ctx, repo)
+	assigneeUsers, err := repo_model.GetRepoAssignees(ctx, repo, util.Iif(isPullOption.Value(), unit_model.TypePullRequests, unit_model.TypeIssues))
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return

@@ -113,10 +113,8 @@ func GetWatchedRepos(ctx context.Context, opts *WatchedReposOptions) ([]*Reposit
 	return db.FindAndCount[Repository](ctx, opts)
 }
 
-// GetRepoAssignees returns all users that can be assigned to issues or pull-requests of the repository:
-// users with write access, team members with read access to the issue or pull-request unit, and
-// (when the pull-request unit is enabled) collaborators with read access, to match access_model.CanBeAssigned.
-func GetRepoAssignees(ctx context.Context, repo *Repository) (_ []*user_model.User, err error) {
+// GetRepoAssignees returns all users with write access, collaborators, and team members who can read pull requests or unitType
+func GetRepoAssignees(ctx context.Context, repo *Repository, unitType unit.Type) (_ []*user_model.User, err error) {
 	if err = repo.LoadOwner(ctx); err != nil {
 		return nil, err
 	}
@@ -133,23 +131,14 @@ func GetRepoAssignees(ctx context.Context, repo *Repository) (_ []*user_model.Us
 	uniqueUserIDs := make(container.Set[int64])
 	uniqueUserIDs.AddMultiple(userIDs...)
 
-	if repo.UnitEnabled(ctx, unit.TypePullRequests) {
-		// access_model.CanBeAssigned accepts any user with read access to the pull-request unit,
-		// so read-only collaborators must be listed too, otherwise they can be assigned
-		// through the API but never appear in the assignee list.
-		readCollaboratorIDs := make([]int64, 0, 10)
-		if err = e.Table("collaboration").
-			Where("repo_id = ? AND mode >= ?", repo.ID, perm.AccessModeRead).
-			Select("user_id").
-			Find(&readCollaboratorIDs); err != nil {
-			return nil, err
-		}
-		uniqueUserIDs.AddMultiple(readCollaboratorIDs...)
+	collaboratorIDs, err := db.FindIDs(ctx, "collaboration", "user_id", builder.Expr("repo_id = ? AND mode >= ?", repo.ID, perm.AccessModeRead))
+	if err != nil {
+		return nil, err
 	}
+	uniqueUserIDs.AddMultiple(collaboratorIDs...)
 
 	if repo.Owner.IsOrganization() {
-		// issues and pull requests both need "assignee list"
-		additionalUserIDs, err := organization.GetTeamUserIDsWithAccessToAnyRepoUnit(ctx, repo.OwnerID, repo.ID, perm.AccessModeRead, unit.TypeIssues, unit.TypePullRequests)
+		additionalUserIDs, err := organization.GetTeamUserIDsWithAccessToAnyRepoUnit(ctx, repo.OwnerID, repo.ID, perm.AccessModeRead, unit.TypePullRequests, unitType)
 		if err != nil {
 			return nil, err
 		}

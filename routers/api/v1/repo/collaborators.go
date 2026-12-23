@@ -12,6 +12,7 @@ import (
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/web"
@@ -317,11 +318,11 @@ func GetReviewers(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, convert.ToUsers(ctx, ctx.Doer, reviewers))
 }
 
-// GetAssignees return all users that have write access and can be assigned to issues
+// GetAssignees return all users that can be assigned to issues or pull requests
 func GetAssignees(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/assignees repository repoGetAssignees
 	// ---
-	// summary: Return all users that have write access and can be assigned to issues
+	// summary: Return all users that can be assigned to issues or pull requests
 	// produces:
 	// - application/json
 	// parameters:
@@ -341,7 +342,7 @@ func GetAssignees(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	assignees, err := repo_model.GetRepoAssignees(ctx, ctx.Repo.Repository)
+	assignees, err := repo_model.GetRepoAssignees(ctx, ctx.Repo.Repository, unit.TypeIssues)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
@@ -379,7 +380,5 @@ func CheckRepoIssueAssignee(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 
-	if checkAssignableUser(ctx, ctx.PathParam("assignee"), ctx.Repo.Repository) {
-		ctx.Status(http.StatusNoContent)
-	}
+	checkAssignableUser(ctx, unit.TypeIssues)
 }
