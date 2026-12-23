@@ -67,7 +67,7 @@ h2.ui.header .sub.header {
 /* fix misaligned right buttons on box headers */
 .ui.attached.header > .ui.right {
   position: absolute;
-  right: 1rem;
+  right: 14px;
   top: 0;
   bottom: 0;
   display: flex;

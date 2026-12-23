@@ -1,7 +1,7 @@
 .ui.form {
   position: relative;
   max-width: 100%;
-  font-size: 1rem;
+  font-size: 14px;
 }
 
 .ui.form > p {

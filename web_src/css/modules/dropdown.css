@@ -9,7 +9,7 @@
   vertical-align: middle;
   min-width: 0;
   max-width: 100%; /* the inner part might have "gt-ellipsis" */
-  font-size: 1rem;
+  font-size: 14px;
   line-height: var(--line-height-default);
   text-align: left;
   user-select: none;

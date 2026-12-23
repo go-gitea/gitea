@@ -109,8 +109,8 @@
 }
 
 .ui.vertical.menu .header.item {
-  padding-block: 0.78571429rem; /* same as ".ui.attached.header" */
-  font-size: 1.07142857rem;
+  padding-block: 11px; /* same as ".ui.attached.header" */
+  font-size: 15px;
   line-height: 1.28571429;
   background: var(--color-box-header);
   font-weight: var(--font-weight-medium);
