@@ -325,7 +325,7 @@
   flex-shrink: 0;
   gap: var(--gap-block);
   min-height: var(--control-height);
-  padding-inline: var(--control-padding);
+  padding-inline: var(--control-padding-inline);
   font-size: 14px;
   border-radius: var(--border-radius-medium);
 }
@@ -1610,7 +1610,7 @@ tbody.commit-list {
 }
 
 .branch-selector-dropdown .branch-tag-tab {
-  padding: 0 var(--control-padding-tiny);
+  padding: 0 var(--control-padding-inline-small);
 }
 
 .branch-selector-dropdown .branch-tag-item {

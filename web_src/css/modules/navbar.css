@@ -20,7 +20,7 @@
   text-decoration: none;
   min-height: var(--control-height);
   min-width: var(--control-height);
-  padding: 0 var(--control-padding);
+  padding: 0 var(--control-padding-inline);
   border-radius: 4px;
 }
 

@@ -94,8 +94,8 @@
 }
 
 .item > .workflow-pin-button {
-  margin: -6px -8px -6px auto;
-  padding: 6px 8px;
+  margin: -8px -8px -8px auto;
+  padding: 8px;
   color: var(--color-text-light-2);
   flex-shrink: 0;
   visibility: hidden;
@@ -160,5 +160,5 @@
 }
 
 .ui.vertical.menu .artifact-preview-item {
-  padding-left: calc(var(--control-padding) + var(--depth, 0) * 1.25em);
+  padding-left: calc(var(--control-padding-inline) + var(--depth, 0) * 1.25em);
 }

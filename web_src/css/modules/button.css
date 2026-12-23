@@ -6,7 +6,7 @@
   vertical-align: middle; /* align buttons with/without svg icon */
   min-width: 0;
   min-height: var(--control-height);
-  padding: 4px var(--control-padding);
+  padding: 4px var(--control-padding-inline);
   font-family: var(--fonts-regular);
   margin: 0 0.25em 0 0;
   font-weight: var(--font-weight-normal);
@@ -79,7 +79,7 @@ button:disabled,
 .ui.tiny.button {
   gap: var(--gap-inline);
   min-height: var(--control-height-tiny);
-  padding: 2px var(--control-padding-tiny);
+  padding: 2px var(--control-padding-inline-small);
   font-size: 12px;
 }
 

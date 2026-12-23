@@ -29,7 +29,7 @@
   text-decoration: none;
   flex: 0 0 auto;
   background: none;
-  padding: 4px var(--control-padding);
+  padding: 4px var(--control-padding-inline);
   color: var(--color-text);
 }
 .ui.menu > .item:first-child {
@@ -93,7 +93,7 @@
 
 .ui.vertical.menu .item {
   display: block;
-  padding-block: 6px;
+  padding-block: 10px;
   line-height: 20px;
 }
 .ui.vertical.menu > .item:first-child {
@@ -200,7 +200,7 @@
 
 .ui.pagination.menu.pagination-prev-next .item {
   width: auto;
-  padding-inline: var(--control-padding);
+  padding-inline: var(--control-padding-inline);
 }
 
 .ui.secondary.menu {

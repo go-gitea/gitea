@@ -43,12 +43,12 @@
   outline: none;
   line-height: var(--line-height-default);
   min-height: var(--control-height);
-  padding: 4px var(--control-padding);
+  padding: 4px var(--control-padding-inline);
   border-radius: var(--border-radius);
 }
 
 .ui.form textarea {
-  padding: 0.78571429em var(--control-padding);
+  padding: 0.78571429em var(--control-padding-inline);
   outline: none;
   border-radius: var(--border-radius);
   line-height: 1.2857;

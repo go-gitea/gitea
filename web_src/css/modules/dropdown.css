@@ -45,14 +45,14 @@
   position: relative;
   cursor: pointer;
   display: block;
-  min-height: var(--control-height);
+  min-height: var(--menu-item-height);
   text-align: left;
   line-height: 20px;
   font-size: 1rem;
   color: var(--color-text);
   width: calc(100% - 8px); /* button items do not stretch on their own */
   margin: 0 4px;
-  padding: 6px var(--control-padding-tiny);
+  padding: var(--menu-item-padding-block) var(--control-padding-inline-small);
   border-radius: var(--border-radius);
   font-weight: var(--font-weight-normal);
   -webkit-touch-callout: none;
@@ -63,7 +63,7 @@
 }
 
 .ui.dropdown .menu > .header {
-  padding: 6px var(--control-padding); /* same size as the items */
+  padding: var(--menu-item-padding-block) var(--control-padding-inline);
   line-height: 20px;
   font-weight: var(--font-weight-medium);
 }
@@ -90,7 +90,7 @@
 }
 
 .ui.dropdown .menu > .message {
-  padding: 6px var(--control-padding);
+  padding: var(--menu-item-padding-block) var(--control-padding-inline);
   font-weight: var(--font-weight-normal);
 }
 
@@ -114,7 +114,7 @@ select.ui.dropdown {
   transform: rotateZ(0deg);
   min-width: 14em;
   min-height: var(--control-height);
-  padding: 4px 3.2em 4px var(--control-padding);
+  padding: 4px 3.2em 4px var(--control-padding-inline);
   border-radius: var(--border-radius);
 }
 
@@ -152,7 +152,7 @@ select.ui.dropdown {
 .ui.selection.dropdown .menu > .item {
   width: 100%;
   margin: 0;
-  padding-inline: var(--control-padding);
+  padding-inline: var(--control-padding-inline);
   border-radius: 0;
   white-space: normal;
 }
@@ -325,7 +325,7 @@ select.ui.dropdown {
 .ui.selection.dropdown .menu,
 .ui.scrolling.dropdown .menu,
 .ui.dropdown .scrolling.menu {
-  max-height: min(9 * var(--control-height), 40vh);
+  max-height: min(10 * var(--menu-item-height), 40vh);
   overflow: hidden auto;
 }
 

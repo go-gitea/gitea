@@ -86,7 +86,7 @@
 }
 
 .page-footer .menu.theme-menu > .item > .theme-menu-item {
-  padding: 6px var(--control-padding-tiny);
+  padding: var(--menu-item-padding-block) var(--control-padding-inline-small);
 }
 
 .page-footer .ui.dropdown .menu.language-menu,

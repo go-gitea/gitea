@@ -59,7 +59,7 @@
 }
 .ui.ui[class*="left icon"].input > input {
   padding-left: var(--control-height);
-  padding-right: var(--control-padding);
+  padding-right: var(--control-padding-inline);
 }
 
 .ui.icon.input > input:focus ~ .icon {

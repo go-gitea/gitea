@@ -93,7 +93,7 @@
   display: flex;
   align-items: center;
   margin: 0 4px;
-  padding: 6px var(--control-padding-tiny);
+  padding: var(--menu-item-padding-block) var(--control-padding-inline-small);
   border-radius: var(--border-radius);
   color: inherit;
   border: none;

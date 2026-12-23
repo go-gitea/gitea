@@ -7,7 +7,7 @@
   display: flex;
   justify-content: space-between; /* make the "::after" right-aligned */
   align-items: center;
-  padding: 6px var(--control-padding);
+  padding: 10px var(--control-padding-inline);
 }
 
 .ui.vertical.menu > details.item > summary::marker, /* Chrome, Edge, Firefox */
@@ -41,7 +41,7 @@
 }
 
 .ui.vertical.menu > details.item > .menu.items-full-width > .item {
-  padding: 6px var(--control-padding);
+  padding: 10px var(--control-padding-inline);
 }
 
 .ui.vertical.menu > details.item > .menu.items-full-width > .item.active {
