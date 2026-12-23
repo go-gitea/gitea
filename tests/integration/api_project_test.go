@@ -16,6 +16,7 @@ import (
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	project_model "gitea.dev/models/project"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	api "gitea.dev/modules/structs"
@@ -119,6 +120,13 @@ func TestAPIProjects(t *testing.T) {
 			session.MakeRequest(t, NewRequest(t, "GET", prefix+"/posters"), http.StatusOK)
 		}
 		loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", "/org3/repo3/issues/posters"), http.StatusNotFound)
+
+		// access that only the loaded repository permission knows
+		for _, unitType := range []unit.Type{unit.TypeIssues, unit.TypeProjects} {
+			require.NoError(t, repo_model.UpdateRepoUnitPublicAccess(t.Context(), &repo_model.RepoUnit{RepoID: 3, Type: unitType, AnonymousAccessMode: perm.AccessModeRead}))
+		}
+		resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/org3/repo3/projects/2/columns/5/issues"), http.StatusOK)
+		assert.Equal(t, "1", resp.Header().Get("X-Total-Count"))
 	})
 }
 

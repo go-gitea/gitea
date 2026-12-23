@@ -13,6 +13,7 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	project_model "gitea.dev/models/project"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/optional"
@@ -25,8 +26,6 @@ import (
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	project_service "gitea.dev/services/projects"
-
-	"xorm.io/builder"
 )
 
 // projectScope identifies whose projects a route operates on. Exactly one of Repo /
@@ -1615,11 +1614,20 @@ func ListProjectColumnIssues(ctx *context.APIContext) {
 		SortType:   "project-column-sorting",
 	}
 	// reading the board doesn't imply reading issues and pull requests
-	issuesOpts.RepoCond = issues_model.ReadableRepoCond(ctx.Doer)
 	if scope.Repo != nil {
-		issuesOpts.RepoCond = builder.And(builder.Eq{"issue.repo_id": scope.Repo.ID}, issuesOpts.RepoCond)
+		issuesOpts.RepoIDs = []int64{scope.Repo.ID}
+		canReadIssues, canReadPulls := ctx.Repo.Permission.CanRead(unit.TypeIssues), ctx.Repo.Permission.CanRead(unit.TypePullRequests)
+		if !canReadIssues && !canReadPulls {
+			ctx.SetTotalCountHeader(0)
+			ctx.JSON(http.StatusOK, []*api.Issue{})
+			return
+		}
+		if canReadIssues != canReadPulls {
+			issuesOpts.IsPull = optional.Some(canReadPulls)
+		}
 	} else {
 		issuesOpts.Owner = scope.Owner
+		issuesOpts.RepoCond = issues_model.ReadableRepoCond(ctx.Doer)
 	}
 
 	count, err := issues_model.CountIssues(ctx, issuesOpts)
