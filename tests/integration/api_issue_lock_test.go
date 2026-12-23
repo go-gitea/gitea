@@ -6,9 +6,11 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -93,14 +95,23 @@ func TestAPILockIssue(t *testing.T) {
 				posterSession.MakeRequest(t, NewRequestWithValues(t, "POST", webURL+path, form), webStatus)
 			}
 		}
+		history := &issues_model.ContentHistory{PosterID: 5, IssueID: issue.ID, ContentText: "original"}
+		require.NoError(t, db.Insert(t.Context(), history))
+		assertDeleteHistory := func(t *testing.T, status int) {
+			req := NewRequestWithValues(t, "POST", webURL+"/content-history/soft-delete", map[string]string{"history_id": strconv.FormatInt(history.ID, 10)})
+			posterSession.MakeRequest(t, req, status)
+			assert.Equal(t, status == http.StatusOK, unittest.AssertExistsAndLoadBean(t, &issues_model.ContentHistory{ID: history.ID}).IsDeleted)
+		}
 		MakeRequest(t, NewRequestWithJSON(t, "PUT", apiURL+"/lock", api.LockIssueOption{Reason: "Spam"}).AddTokenAuth(ownerToken), http.StatusNoContent)
 		assertEdit(t, http.StatusForbidden, http.StatusForbidden)
+		assertDeleteHistory(t, http.StatusForbidden)
 		MakeRequest(t, NewRequestWithJSON(t, "POST", apiURL+"/times", &api.AddTimeOption{Time: 1}).AddTokenAuth(posterToken), http.StatusForbidden)
 		MakeRequest(t, NewRequest(t, "POST", apiURL+"/assets").AddTokenAuth(posterToken), http.StatusForbidden)
 		assert.Equal(t, "before", unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID}).Title)
 
 		MakeRequest(t, NewRequest(t, "DELETE", apiURL+"/lock").AddTokenAuth(ownerToken), http.StatusNoContent)
 		assertEdit(t, http.StatusCreated, http.StatusOK)
+		assertDeleteHistory(t, http.StatusOK)
 	})
 
 	t.Run("DoerOnOrganizationRepo", func(t *testing.T) {
