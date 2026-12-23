@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"slices"
 	"strings"
 
 	"gitea.dev/modules/highlight"
@@ -54,26 +55,16 @@ func Render(ctx *markup.RenderContext, input io.Reader, output io.Writer) (err e
 
 	w := &orgWriter{rctx: ctx, HTMLWriter: org.NewHTMLWriter()}
 	w.ExtendingWriter = w
-	w.HighlightCodeBlock = func(source, lang string, _ bool, _ map[string]string) string {
-		preAttrs, _ := highlight.CodeBlockAttributes(lang)
-		sb := &strings.Builder{}
-		_ = ctx.RenderInternal.FormatWithSafeAttrsf(sb, `<pre %s>`, preAttrs)
-		_, _ = sb.WriteString(w.renderCode(source, lang))
-		_, _ = sb.WriteString("</pre>")
-		return sb.String()
-	}
+	w.HighlightCodeBlock = w.highlightCode
+	w.AllowedAttrHTML = slices.Concat(markup.GeneralSafeAttrs, []string{ // the sanitizer decides
+		"autoplay", "class", "controls", "id", "loading", "loop", "muted", "name", "playsinline", "style",
+	})
 
-	// don't load other files for "#+INCLUDE" and "#+SETUPFILE", see also WriteInclude
-	doc, err := org.ParseRead(input, org.WithReadFile(nil))
+	doc, err := org.ParseRead(input, org.WithReadFile(nil)) // never load files for "#+INCLUDE" and "#+SETUPFILE"
 	if err != nil {
 		return fmt.Errorf("orgmode.Render failed: %w", err)
 	}
-	res, err := org.Write(doc, w)
-	if err != nil {
-		return fmt.Errorf("orgmode.Render failed: %w", err)
-	}
-	_, err = io.WriteString(output, res)
-	return err
+	return org.WriteTo(output, doc, w)
 }
 
 // RenderString renders orgmode string to HTML string
@@ -97,30 +88,32 @@ type orgWriter struct {
 
 var _ org.Writer = (*orgWriter)(nil)
 
-// renderCode returns the highlighted code in a "code" element
-func (r *orgWriter) renderCode(source, lang string) string {
-	defer panicx.Guard("panic in orgmode renderCode")
-	_, codeAttrs := highlight.CodeBlockAttributes(lang)
+func (r *orgWriter) highlightCode(source, lang string, inline bool, _params map[string]string) string {
+	defer panicx.Guard("panic in orgmode highlightCode")
+	if inline {
+		source = strings.ReplaceAll(source, "\n", " ")
+	}
 	lexer := highlight.DetectChromaLexerByFileName("", lang) // don't use content to detect, it is too slow
-	sb := &strings.Builder{}
-	_ = r.rctx.RenderInternal.FormatWithSafeAttrsf(sb, `<code %s>`, codeAttrs)
-	_, _ = sb.WriteString(string(highlight.RenderCodeByLexer(lexer, source)))
-	_, _ = sb.WriteString("</code>")
-	return sb.String()
+	code := string(highlight.RenderCodeByLexer(lexer, source))
+	preAttrs, codeAttrs := highlight.CodeBlockAttributes(lang)
+	opening, closing := "<pre "+preAttrs+"><code "+codeAttrs+">", "</code></pre>"
+	if inline {
+		code = strings.ReplaceAll(code, "\n", "") // some lexers append a newline
+		opening, closing = "<code "+codeAttrs+">", "</code>"
+	}
+	return string(r.rctx.RenderInternal.ProtectSafeAttrs(opening)) + code + closing
 }
 
-// WriteInlineBlock renders "src_lang{code}" like an inline code of markdown
 func (r *orgWriter) WriteInlineBlock(b org.InlineBlock) {
 	if b.Name != "src" {
 		r.HTMLWriter.WriteInlineBlock(b)
 		return
 	}
-	_, _ = r.WriteString(r.renderCode(org.String(b.Children...), strings.ToLower(b.Parameters[0])))
+	_, _ = r.WriteString(r.highlightCode(org.String(b.Children...), strings.ToLower(b.Parameters[0]), true, nil))
 }
 
-// WriteInclude leaves the plain text to end users, because other files are not loaded
 func (r *orgWriter) WriteInclude(i org.Include) {
-	_, _ = r.WriteString(r.HighlightCodeBlock("#+INCLUDE: "+i.Value, "text", false, nil) + "\n")
+	_, _ = r.WriteString(r.highlightCode("#+INCLUDE: "+i.Value, "text", false, nil) + "\n")
 }
 
 func (r *orgWriter) resolveLink(link string) string {

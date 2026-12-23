@@ -4,8 +4,8 @@
 package orgmode_test
 
 import (
-	"html"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -44,6 +44,16 @@ func TestRender_InternalLinks(t *testing.T) {
 		`<p><a href="test.org">Test</a></p>`)
 	testRender(t, "[[path/to/test.org][Test]]",
 		`<p><a href="path/to/test.org">Test</a></p>`)
+	testRender(t, `#+OPTIONS: toc:nil
+* A
+[[*A]] [[*A][desc]] [[*missing]]`, `<div id="outline-container-headline-1" class="outline-2">
+<h2 id="headline-1">
+A
+</h2>
+<div id="outline-text-headline-1" class="outline-text-2">
+<p><a href="#headline-1">A</a> <a href="#headline-1">desc</a> <a href="*missing">*missing</a></p>
+</div>
+</div>`)
 }
 
 func TestRender_Media(t *testing.T) {
@@ -77,6 +87,9 @@ func TestRender_Media(t *testing.T) {
 		`<p><a href="https://example.com/link"><img src="https://example.com/image.jpg" alt="https://example.com/image.jpg"></a></p>`)
 	testRender(t, `[[file:https://example.com/link][file:https://example.com/image.jpg]]`,
 		`<p><a href="https://example.com/link"><img src="https://example.com/image.jpg" alt="https://example.com/image.jpg"></a></p>`)
+
+	testRender(t, "#+ATTR_HTML: :autoplay t :target _blank :onclick x\n[[file:a.mp4]]",
+		`<video src="a.mp4" autoplay="t" target="_blank">a.mp4</video>`)
 }
 
 func TestRender_Source(t *testing.T) {
@@ -86,37 +99,13 @@ int a;
 `, `<div class="src src-c">
 <pre class="code-block"><code class="chroma language-c" data-code-language="c"><span class="kt">int</span> <span class="n">a</span><span class="p">;</span></code></pre>
 </div>`)
+	testRender(t, "a src_js[:exports code]{b\nc // <i>} @@html:<i>d</i>@@",
+		`<p>a <code class="chroma language-js" data-code-language="js"><span class="nx">b</span> <span class="nx">c</span> <span class="c1">// &lt;i&gt;</span></code> <i>d</i></p>`)
 }
 
-func TestRender_InlineSource(t *testing.T) {
-	testRender(t, `a src_c[:exports code]{int a = "<b>";} b`,
-		`<p>a <code class="chroma language-c" data-code-language="c"><span class="kt">int</span> <span class="n">a</span> <span class="o">=</span> <span class="s">&#34;&lt;b&gt;&#34;</span><span class="p">;</span></code> b</p>`)
-	testRender(t, `a src_math{x^2} b`,
-		`<p>a <code class="chroma language-math" data-code-language="math">x^2</code> b</p>`)
-	testRender(t, `a @@html:<i>b</i>@@ c`, `<p>a <i>b</i> c</p>`)
-}
-
-func TestRender_HeadlineLinks(t *testing.T) {
-	testRender(t, `#+OPTIONS: toc:nil
-* A
-[[*A]] [[*A][desc]] [[*missing]]`, `<div id="outline-container-headline-1" class="outline-2">
-<h2 id="headline-1">
-A
-</h2>
-<div id="outline-text-headline-1" class="outline-text-2">
-<p><a href="#headline-1">A</a> <a href="#headline-1">desc</a> <a href="*missing">*missing</a></p>
-</div>
-</div>`)
-}
-
-func TestRender_Include(t *testing.T) {
-	// other files are not loaded, the keyword is rendered as text
-	for _, include := range []string{
-		`#+INCLUDE: "./other.org" src text`,
-		`#+INCLUDE: "other.org"`,
-		`#+INCLUDE: "/etc/passwd" export html`,
-	} {
-		testRender(t, include, `<pre class="code-block"><code class="chroma language-text" data-code-language="text">`+html.EscapeString(include)+`</code></pre>`)
-	}
-	testRender(t, "#+SETUPFILE: /etc/passwd\na", `<p>a</p>`)
+func TestRender_NoFileLoading(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a.org")
+	assert.NoError(t, os.WriteFile(file, []byte("#+TITLE: loaded"), 0o644))
+	testRender(t, "#+SETUPFILE: "+file+"\n#+INCLUDE: "+file+" export html",
+		`<pre class="code-block"><code class="chroma language-text" data-code-language="text">#+INCLUDE: `+file+` export html</code></pre>`)
 }
