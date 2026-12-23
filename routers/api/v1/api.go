@@ -1016,12 +1016,12 @@ func Routes() *web.Router {
 			}, reqManagerCheck)
 
 			m.Group("/runners", func() {
-				m.Get("", act.ListRunners)
-				m.Post("/registration-token", act.CreateRegistrationToken)
-				m.Get("/{runner_id}", act.GetRunner)
-				m.Delete("/{runner_id}", act.DeleteRunner)
-				m.Patch("/{runner_id}", bind(api.EditActionRunnerOption{}), act.UpdateRunner)
-			}, reqManagerCheck)
+				m.Get("", reqReaderCheck, act.ListRunners)
+				m.Post("/registration-token", reqManagerCheck, act.CreateRegistrationToken)
+				m.Get("/{runner_id}", reqReaderCheck, act.GetRunner)
+				m.Delete("/{runner_id}", reqManagerCheck, act.DeleteRunner)
+				m.Patch("/{runner_id}", reqManagerCheck, bind(api.EditActionRunnerOption{}), act.UpdateRunner)
+			})
 
 			m.Get("/runs", reqReaderCheck, act.ListWorkflowRuns)
 			m.Get("/jobs", reqReaderCheck, act.ListWorkflowJobs)
