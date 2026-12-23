@@ -8,7 +8,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"maps"
 	"slices"
 	"unicode/utf8"
 
@@ -18,20 +17,15 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/cache"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
-	asymkey_service "gitea.dev/services/asymkey"
 )
 
 const CodeSuggestionsBatchCommitMessage = "Apply batched suggestions from code review"
 
-const (
-	codeSuggestionReasonPrefix = "repo.diff.suggestion.not_appliable."
-	maxCodeSuggestions         = 50
-)
+const codeSuggestionReasonPrefix = "repo.diff.suggestion.not_appliable."
 
 var ErrCodeSuggestionHeadChanged = util.ErrorWrapTranslatable(util.ErrAlreadyExist, codeSuggestionReasonPrefix+"head_changed")
 
@@ -51,14 +45,8 @@ type CodeSuggestionVersion struct {
 	ContentVersion int
 }
 
-type CodeSuggestionFileChange struct {
-	Path    string
-	BlobID  string
-	Content []byte
-}
-
 type CodeSuggestionChanges struct {
-	Files         []CodeSuggestionFileChange
+	Files         map[string][]byte
 	Comments      issues_model.CommentList
 	Conversations issues_model.CommentList
 }
@@ -75,15 +63,14 @@ type codeSuggestionBlob struct {
 }
 
 type codeSuggestionLoader struct {
-	pr            *issues_model.PullRequest
-	headRepo      *git.Repository
-	headCommitID  string
-	canPushToPath func(string) bool
-	cache         *cache.EphemeralCache
+	pr           *issues_model.PullRequest
+	headRepo     *git.Repository
+	headCommitID string
+	cache        *cache.EphemeralCache
 }
 
-func openCodeSuggestionLoader(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) (_ *codeSuggestionLoader, errRet error) {
-	if doer == nil || pr.Flow != issues_model.PullRequestFlowGithub || pr.HeadBranch == "" {
+func openCodeSuggestionLoader(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) (*codeSuggestionLoader, error) {
+	if pr.Flow != issues_model.PullRequestFlowGithub {
 		return nil, util.ErrPermissionDenied
 	}
 	if err := pr.LoadHeadRepo(ctx); err != nil {
@@ -99,47 +86,24 @@ func openCodeSuggestionLoader(ctx context.Context, doer *user_model.User, pr *is
 	if !issues_model.CanMaintainerWriteToBranch(ctx, permission, pr.HeadBranch, doer) {
 		return nil, util.ErrPermissionDenied
 	}
-
-	headRepo, err := git.OpenRepositoryFromContext(ctx, pr.HeadRepo)
-	if errors.Is(err, util.ErrNotExist) {
-		return nil, util.ErrPermissionDenied
-	} else if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if errRet != nil {
-			headRepo.Close()
-		}
-	}()
-	headCommitID, err := headRepo.GetBranchCommitID(ctx, pr.HeadBranch)
-	if errors.Is(err, util.ErrNotExist) {
-		return nil, ErrCodeSuggestionHeadChanged
-	} else if err != nil {
-		return nil, err
-	}
-
-	loader := &codeSuggestionLoader{
-		pr: pr, headRepo: headRepo, headCommitID: headCommitID, cache: cache.NewEphemeralCache(),
-	}
 	protectedBranch, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.HeadRepoID, pr.HeadBranch)
 	if err != nil {
 		return nil, err
 	}
-	if protectedBranch != nil {
-		if protectedBranch.RequireSignedCommits {
-			if _, _, _, err := asymkey_service.SignCRUDAction(ctx, doer, headRepo, pr.HeadBranch); asymkey_service.IsErrWontSign(err) {
-				return nil, util.ErrPermissionDenied
-			} else if err != nil {
-				return nil, err
-			}
-		}
-		canPush := protectedBranch.CanUserPush(ctx, doer, permission)
-		protectedPaths, unprotectedPaths := protectedBranch.GetProtectedFilePatterns(), protectedBranch.GetUnprotectedFilePatterns()
-		loader.canPushToPath = func(path string) bool {
-			return (canPush || protectedBranch.IsUnprotectedFile(unprotectedPaths, path)) && !protectedBranch.IsProtectedFile(protectedPaths, path)
-		}
+	if protectedBranch != nil && !protectedBranch.CanUserPush(ctx, doer, permission) {
+		return nil, util.ErrPermissionDenied
 	}
-	return loader, nil
+
+	headRepo, err := git.OpenRepositoryFromContext(ctx, pr.HeadRepo)
+	if err != nil {
+		return nil, err
+	}
+	headCommitID, err := headRepo.GetBranchCommitID(ctx, pr.HeadBranch)
+	if err != nil {
+		headRepo.Close()
+		return nil, err
+	}
+	return &codeSuggestionLoader{pr: pr, headRepo: headRepo, headCommitID: headCommitID, cache: cache.NewEphemeralCache()}, nil
 }
 
 func (loader *codeSuggestionLoader) getBlob(ctx context.Context, key codeSuggestionPath) (codeSuggestionBlob, error) {
@@ -166,15 +130,10 @@ func (loader *codeSuggestionLoader) readBlob(ctx context.Context, key codeSugges
 	if err != nil {
 		return codeSuggestionBlob{}, err
 	}
-	_, pointerErr := lfs.ReadPointerFromBuffer(content)
-	if !isCodeSuggestionText(content) || pointerErr == nil {
+	if !utf8.Valid(content) {
 		return codeSuggestionBlob{rejection: rejectCodeSuggestion("unsupported_file")}, nil
 	}
 	return codeSuggestionBlob{id: entry.ID.String(), content: content}, nil
-}
-
-func isCodeSuggestionText(content []byte) bool {
-	return utf8.Valid(content) && bytes.IndexByte(content, 0) < 0
 }
 
 type codeSuggestionEdit struct {
@@ -182,26 +141,18 @@ type codeSuggestionEdit struct {
 	replacement []byte
 }
 
-func (loader *codeSuggestionLoader) getReview(ctx context.Context, comment *issues_model.Comment) (*issues_model.Review, error) {
-	if comment.Review != nil {
-		return comment.Review, nil
-	}
-	return cache.GetWithEphemeralCache(ctx, loader.cache, "review", comment.ReviewID, issues_model.GetReviewByID)
-}
-
 func (loader *codeSuggestionLoader) validate(ctx context.Context, comment *issues_model.Comment, suggestions []string) (codeSuggestionEdit, *issues_model.Comment, error) {
 	switch {
-	case loader.pr.HasMerged || loader.pr.Issue.IsClosed:
+	case loader.pr.Issue.IsClosed:
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("closed")
 	case comment.Line <= 0 || comment.CodeStartLine() <= 0:
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("deleted_line")
 	case len(suggestions) != 1:
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("multiple")
 	}
-	review, err := loader.getReview(ctx, comment)
-	if err != nil {
+	if err := comment.LoadReview(ctx); err != nil {
 		return codeSuggestionEdit{}, nil, err
-	} else if review.Type == issues_model.ReviewTypePending {
+	} else if comment.Review.Type == issues_model.ReviewTypePending {
 		return codeSuggestionEdit{}, nil, rejectCodeSuggestion("pending")
 	}
 	conversation, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{
@@ -269,7 +220,7 @@ func validateSuggestionLines(head []byte, startLine, endLine int64, suggestion s
 			break
 		}
 	}
-	if lineNumber != endLine || start == end {
+	if lineNumber != endLine {
 		return codeSuggestionEdit{}, rejectCodeSuggestion("outdated")
 	}
 
@@ -280,13 +231,9 @@ func validateSuggestionLines(head []byte, startLine, endLine int64, suggestion s
 		if head[end-1] == '\n' {
 			replacement = append(replacement, '\n')
 		}
-		firstNewline := bytes.IndexByte(lines, '\n')
-		if firstNewline > 0 && lines[firstNewline-1] == '\r' || firstNewline == -1 && bytes.HasSuffix(head[:start], []byte("\r\n")) {
+		if bytes.Contains(lines, []byte("\r\n")) {
 			replacement = bytes.ReplaceAll(replacement, []byte("\n"), []byte("\r\n"))
 		}
-	}
-	if !isCodeSuggestionText(replacement) {
-		return codeSuggestionEdit{}, rejectCodeSuggestion("unsupported_file")
 	}
 	if bytes.Equal(lines, replacement) {
 		return codeSuggestionEdit{}, rejectCodeSuggestion("no_changes")
@@ -312,13 +259,13 @@ func spliceCodeSuggestions(content []byte, edits []codeSuggestionEdit) ([]byte, 
 }
 
 func LoadCodeSuggestionStates(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, comments []*issues_model.Comment) {
-	if doer == nil || !issue.IsPull {
+	if doer == nil {
 		return
 	}
 
 	var loader *codeSuggestionLoader
 	for _, comment := range comments {
-		if comment.Type != issues_model.CommentTypeCode || comment.IssueID != issue.ID || comment.CodeCommitID() == "" {
+		if comment.CodeCommitID() == "" {
 			continue
 		}
 		suggestions := markdown.ParseCodeSuggestions(comment.Content)
@@ -337,35 +284,27 @@ func LoadCodeSuggestionStates(ctx context.Context, doer *user_model.User, issue 
 			var err error
 			loader, err = openCodeSuggestionLoader(ctx, doer, issue.PullRequest)
 			if err != nil {
-				if !errors.Is(err, util.ErrPermissionDenied) && !errors.Is(err, ErrCodeSuggestionHeadChanged) {
+				if !errors.Is(err, util.ErrPermissionDenied) {
 					log.Error("LoadCodeSuggestionStates: open loader for pull request %d: %v", issue.PullRequest.ID, err)
 				}
 				return
 			}
 			defer loader.headRepo.Close()
 		}
-		if loader.canPushToPath != nil && !loader.canPushToPath(comment.TreePath) {
-			continue
-		}
 		_, _, err := loader.validate(ctx, comment, suggestions)
-		var state issues_model.CodeSuggestionState
-		if rejection, ok := errors.AsType[codeSuggestionRejection](err); ok {
-			state.Reason = string(rejection)
-		} else if err != nil {
+		if err == nil {
+			err = comment.LoadPoster(ctx)
+		}
+		rejection, ok := errors.AsType[codeSuggestionRejection](err)
+		if err != nil && !ok {
 			log.Error("LoadCodeSuggestionStates: validate comment %d: %v", comment.ID, err)
 			continue
-		} else if err := comment.LoadPoster(ctx); err != nil {
-			log.Error("LoadCodeSuggestionStates: load poster for comment %d: %v", comment.ID, err)
-			continue
 		}
-		comment.CodeSuggestion = &state
+		comment.CodeSuggestion = &issues_model.CodeSuggestionState{Reason: string(rejection)}
 	}
 }
 
 func PrepareCodeSuggestionChanges(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, versions []CodeSuggestionVersion, expectedHead string) (*CodeSuggestionChanges, error) {
-	if len(versions) > maxCodeSuggestions {
-		return nil, util.ErrorWrapTranslatable(util.ErrInvalidArgument, codeSuggestionReasonPrefix+"batch_limit", maxCodeSuggestions)
-	}
 	loader, err := openCodeSuggestionLoader(ctx, doer, pr)
 	if err != nil {
 		return nil, err
@@ -383,46 +322,37 @@ func PrepareCodeSuggestionChanges(ctx context.Context, doer *user_model.User, pr
 	if err != nil {
 		return nil, err
 	}
-	changes := &CodeSuggestionChanges{Comments: make(issues_model.CommentList, 0, len(ids))}
-	files := make(map[string][]codeSuggestionEdit)
+	changes := &CodeSuggestionChanges{Files: make(map[string][]byte)}
+	edits := make(map[string][]codeSuggestionEdit)
 	for _, version := range versions {
 		comment := commentsByID[version.CommentID]
 		if comment == nil {
 			return nil, util.ErrNotExist
 		}
-		if comment.Review, err = loader.getReview(ctx, comment); err != nil {
+		if err := comment.LoadReview(ctx); err != nil {
 			return nil, err
 		} else if comment.Review.Type == issues_model.ReviewTypePending && comment.Review.ReviewerID != doer.ID {
 			return nil, util.ErrNotExist
 		}
-		if loader.canPushToPath != nil && !loader.canPushToPath(comment.TreePath) {
-			return nil, util.ErrPermissionDenied
-		}
 		if version.ContentVersion != comment.ContentVersion {
 			return nil, rejectCodeSuggestion("edited")
 		}
-		suggestions := markdown.ParseCodeSuggestions(comment.Content)
-		if len(suggestions) == 0 || comment.CodeCommitID() == "" {
-			return nil, rejectCodeSuggestion("missing_suggestion")
-		}
-		edit, conversation, err := loader.validate(ctx, comment, suggestions)
+		edit, conversation, err := loader.validate(ctx, comment, markdown.ParseCodeSuggestions(comment.Content))
 		if err != nil {
 			return nil, err
 		}
-		files[comment.TreePath] = append(files[comment.TreePath], edit)
+		edits[comment.TreePath] = append(edits[comment.TreePath], edit)
 		changes.Comments = append(changes.Comments, comment)
 		changes.Conversations = append(changes.Conversations, conversation)
 	}
 	if err := changes.Comments.LoadPosters(ctx); err != nil {
 		return nil, err
 	}
-	for _, path := range slices.Sorted(maps.Keys(files)) {
+	for path, fileEdits := range edits {
 		blob, _ := loader.getBlob(ctx, codeSuggestionPath{loader.headCommitID, path})
-		content, err := spliceCodeSuggestions(blob.content, files[path])
-		if err != nil {
+		if changes.Files[path], err = spliceCodeSuggestions(blob.content, fileEdits); err != nil {
 			return nil, err
 		}
-		changes.Files = append(changes.Files, CodeSuggestionFileChange{Path: path, BlobID: blob.id, Content: content})
 	}
 	return changes, nil
 }

@@ -1,7 +1,6 @@
 import {registerGlobalEventFunc, registerGlobalInitFunc, registerGlobalSelectorFunc} from '../modules/observer.ts';
 import {performFetchActionRequest} from '../modules/fetch-action.ts';
 import {trString} from '../modules/i18n.ts';
-import {showErrorToast} from '../modules/toast.ts';
 import {
   addDelegatedEventListener, createElementFromAttrs, createElementFromHTML, hideElem, showElem, toggleElem,
 } from '../utils/dom.ts';
@@ -70,7 +69,7 @@ function diffRangeHash({start, end}: DiffCommentRange) {
 }
 
 export function isDiffLineSelected(hash: string) {
-  return selection !== undefined && selection.table.isConnected && diffRangeHash(selection.range) === hash;
+  return selection !== undefined && diffRangeHash(selection.range) === hash;
 }
 
 export function setDiffLineSelection(range?: DiffCommentRange, anchor = range?.start) {
@@ -93,7 +92,7 @@ function initDiffSelection(table: HTMLTableElement) {
   const body = table.tBodies[0];
   let hovered: Element | null = null;
   let focused: Element | null = null;
-  let drag: {id: number; start: Endpoint; end?: Endpoint} | undefined;
+  let drag: {start: Endpoint; end?: Endpoint} | undefined;
   let suppressClick = false;
 
   function repaint() {
@@ -188,19 +187,13 @@ function initDiffSelection(table: HTMLTableElement) {
     if (cell.querySelector('.conversation-holder')) return;
     const draft = createElementFromAttrs('div', {class: 'conversation-holder diff-comment-draft'});
     cell.append(draft);
-    try {
-      const response = await performFetchActionRequest(draft, {
-        method: 'GET',
-        url: table.getAttribute('data-new-comment-url')!,
-        loadingIndicator: '$this',
-      });
-      if (!response) return;
-      const content = await response.text();
-      if (!draft.isConnected) return;
-      draft.append(...createElementFromHTML(content).children);
-    } finally {
-      if (!draft.childElementCount) draft.remove();
-    }
+    const response = await performFetchActionRequest(draft, {
+      method: 'GET',
+      url: table.getAttribute('data-new-comment-url')!,
+      loadingIndicator: '$this',
+    });
+    if (!response) return draft.remove();
+    draft.append(...createElementFromHTML(await response.text()).children);
 
     const form = draft.querySelector<HTMLFormElement>('form')!;
     const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
@@ -227,9 +220,8 @@ function initDiffSelection(table: HTMLTableElement) {
   });
 
   addDelegatedEventListener<HTMLButtonElement, MouseEvent>(table, 'click', commentButton, (button, e) => {
-    if (button.classList.contains('tw-invisible')) return;
     e.preventDefault();
-    if (suppressClick && e.detail > 0) return;
+    if (suppressClick) return;
     const endpoint = buttonEndpoint(button);
     const single = {start: endpoint, end: endpoint};
     const active = selection?.range;
@@ -251,36 +243,39 @@ function initDiffSelection(table: HTMLTableElement) {
   }
 
   table.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !e.isPrimary) return;
+    if (e.button !== 0) return;
     suppressClick = false;
     const button = (e.target as Element).closest<HTMLElement>(commentButton);
-    if (!button || button.classList.contains('tw-invisible') || e.shiftKey) return;
+    if (!button) return;
     e.preventDefault();
     button.setPointerCapture(e.pointerId);
-    drag = {id: e.pointerId, start: buttonEndpoint(button)};
+    drag = {start: buttonEndpoint(button)};
   });
 
   table.addEventListener('pointermove', (e) => {
-    if (drag?.id !== e.pointerId) return;
+    if (!drag) return;
     const end = pointerTarget(e);
     if (end?.line === drag.end?.line) return;
     drag.end = end;
     repaint();
   });
 
-  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-    table.addEventListener(event, (e) => {
-      if (drag?.id !== e.pointerId) return;
-      const {start} = drag;
-      drag = undefined;
-      const end = event === 'pointerup' ? pointerTarget(e) : undefined;
-      if (event === 'pointerup') suppressClick = end?.line !== start.line;
-      if (!end || !suppressClick) return repaint();
-      const range = commentRange(orderRange(start, end), end);
-      select(range, range.start.row === start.row ? range.start : range.end);
-      openDiffComment(range);
-    });
-  }
+  table.addEventListener('pointerup', (e) => {
+    if (!drag) return;
+    const {start} = drag;
+    const end = pointerTarget(e);
+    suppressClick = end?.line !== start.line;
+    if (!end || !suppressClick) return;
+    drag = undefined;
+    const range = commentRange(orderRange(start, end), end);
+    select(range, range.start.row === start.row ? range.start : range.end);
+    openDiffComment(range);
+  });
+
+  table.addEventListener('lostpointercapture', () => {
+    drag = undefined;
+    repaint();
+  });
 
   const savedRange = '.conversation-holder[data-range-start]';
   for (const event of ['pointerover', 'pointerout', 'focusin', 'focusout']) {
@@ -338,39 +333,21 @@ async function onInsertCodeSuggestion(button: HTMLButtonElement) {
   const form = button.form!;
   let code = '';
   if (!form.classList.contains('comment-form')) {
-    const anchor = codeSuggestionAnchor(form);
-    if (!anchor) return;
     const response = await performFetchActionRequest(button, {
       method: 'GET',
-      url: `${form.getAttribute('data-code-suggestion-source-url')!}?${anchor}`,
+      url: `${form.getAttribute('data-code-suggestion-source-url')!}?${codeSuggestionAnchor(form)!}`,
     });
     if (!response) return;
-    const source = await response.arrayBuffer();
-    if (!button.isConnected) return;
-    code = new TextDecoder('utf-8', {ignoreBOM: true}).decode(source);
+    code = await response.text();
   }
   getComboMarkdownEditor(button.closest('.combo-markdown-editor'))!.replaceSelection((value, start, end) => codeSuggestionInsertion(value, start, end, code));
 }
 
-const batch = new Map<string, {path: string; start: number; end: number; version: string}>();
+const batch = new Set<string>();
 
-function updateBatch(batchButton: Element) {
-  batchButton.setAttribute('data-modal-comment_ids', Array.from(batch, ([id, item]) => `${id}:${item.version}`).join(','));
-  batchButton.querySelector('.code-suggestion-batch-count')!.textContent = String(batch.size);
-  toggleElem(batchButton, batch.size > 0);
-}
-
-function updateBatchToggle(batchButton: Element, toggle: Element, id: string) {
-  toggle.textContent = batchButton.getAttribute(batch.has(id) ? 'data-remove-text' : 'data-add-text')!;
-}
-
-export function refreshCodeSuggestionControls(actions: Element | null, controlsHTML: string) {
-  if (!actions) return;
-  const previousId = actions.firstElementChild?.getAttribute('data-comment-id');
-  actions.innerHTML = controlsHTML;
-  if (previousId && !actions.firstElementChild && batch.delete(previousId)) {
-    updateBatch(document.querySelector('.code-suggestion-batch')!);
-  }
+function updateBatchToggle(batchButton: Element, toggle: Element) {
+  const queued = batch.has(toggle.getAttribute('data-suggestion')!);
+  toggle.textContent = batchButton.getAttribute(queued ? 'data-remove-text' : 'data-add-text')!;
 }
 
 export function initRepoDiffReview() {
@@ -386,39 +363,20 @@ export function initRepoDiffReview() {
 
   registerGlobalEventFunc('click', 'onInsertCodeSuggestion', onInsertCodeSuggestion);
 
-  registerGlobalInitFunc('initCodeSuggestionControls', (controls) => {
+  registerGlobalInitFunc('initCodeSuggestionBatchToggle', (toggle) => {
     const batchButton = document.querySelector('.code-suggestion-batch');
     if (!batchButton) return;
-    const toggle = controls.querySelector('.code-suggestion-batch-toggle');
-    const id = controls.getAttribute('data-comment-id')!;
-    const queued = batch.get(id);
-    if (queued && (!toggle || queued.version !== controls.getAttribute('data-content-version'))) {
-      batch.delete(id);
-      updateBatch(batchButton);
-    }
-    if (!toggle) return;
-    updateBatchToggle(batchButton, toggle, id);
+    updateBatchToggle(batchButton, toggle);
     showElem(toggle);
   });
 
   registerGlobalEventFunc('click', 'toggleCodeSuggestionBatch', (toggle) => {
     const batchButton = document.querySelector('.code-suggestion-batch')!;
-    const controls = toggle.closest('.code-suggestion-controls')!;
-    const id = controls.getAttribute('data-comment-id')!;
-    if (!batch.delete(id)) {
-      const item = {
-        path: controls.getAttribute('data-path')!,
-        start: Number(controls.getAttribute('data-start-line')!),
-        end: Number(controls.getAttribute('data-end-line')!),
-        version: controls.getAttribute('data-content-version')!,
-      };
-      if (Array.from(batch.values()).some((other) => item.path === other.path && item.start <= other.end && other.start <= item.end)) {
-        showErrorToast(batchButton.getAttribute('data-overlap-text')!);
-        return;
-      }
-      batch.set(id, item);
-    }
-    updateBatch(batchButton);
-    updateBatchToggle(batchButton, toggle, id);
+    const suggestion = toggle.getAttribute('data-suggestion')!;
+    if (!batch.delete(suggestion)) batch.add(suggestion);
+    updateBatchToggle(batchButton, toggle);
+    batchButton.setAttribute('data-modal-comment_ids', Array.from(batch).join(','));
+    batchButton.querySelector('.code-suggestion-batch-count')!.textContent = String(batch.size);
+    toggleElem(batchButton, batch.size > 0);
   });
 }

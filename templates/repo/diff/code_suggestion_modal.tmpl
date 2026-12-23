@@ -1,4 +1,4 @@
-{{if and ctx.RootData.SignedUserID .HeadCommitID (not ctx.RootData.Repository.IsArchived) (not ctx.RootData.Issue.IsClosed)}}
+{{if and ctx.RootData.SignedUserID .HeadCommitID}}
 	<template id="code-suggestion-modal">
 		<dialog class="modal-dialog">
 			<div class="header">{{ctx.Locale.Tr "repo.diff.suggestion.commit"}}</div>
@@ -8,7 +8,7 @@
 				<input type="hidden" name="comment_ids">
 				<div class="field">
 					<label>{{ctx.Locale.Tr "form.CommitSummary"}}</label>
-					<input name="commit_summary" maxlength="100">
+					<input name="commit_summary" required maxlength="100">
 				</div>
 				<div class="field">
 					<label>{{ctx.Locale.Tr "form.CommitMessage"}}</label>

@@ -245,10 +245,6 @@
   background: none;
 }
 
-.code-suggestion-controls {
-  margin-block-start: 0.5em;
-}
-
 .code-comment-range {
   color: var(--color-text-light-1);
   font-size: 0.875em;

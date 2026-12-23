@@ -24,8 +24,7 @@ func isCodeSuggestionFence(fenced *ast.FencedCodeBlock, source []byte) bool {
 	if fenced.Info == nil {
 		return false
 	}
-	word, _, _ := bytes.Cut(bytes.TrimSpace(fenced.Info.Segment.Value(source)), []byte(" "))
-	word, _, _ = bytes.Cut(word, []byte("\t"))
+	word, _, _ := bytes.Cut(fenced.Info.Segment.Value(source), []byte(" "))
 	return bytes.EqualFold(word, []byte("suggestion"))
 }
 

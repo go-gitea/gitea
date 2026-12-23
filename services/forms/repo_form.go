@@ -601,6 +601,6 @@ type ApplyCodeSuggestionsForm struct {
 	Origin        string `binding:"Required;In(timeline,diff)"`
 	CommentIDs    string `form:"comment_ids" binding:"Required"`
 	HeadCommitID  string `binding:"Required"`
-	CommitSummary string `binding:"MaxSize(100)"`
+	CommitSummary string `binding:"Required;MaxSize(100)"`
 	CommitMessage string
 }

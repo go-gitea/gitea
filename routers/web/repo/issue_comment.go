@@ -184,11 +184,7 @@ func UpdateCommentContent(ctx *context.Context) {
 			return
 		}
 	}
-	response := map[string]any{
-		"content":        commentContentHTML(ctx, comment.RenderedContent),
-		"contentVersion": comment.ContentVersion,
-		"attachments":    attachmentsHTML(ctx, comment.Attachments, comment.Content),
-	}
+	content := commentContentHTML(ctx, comment.RenderedContent)
 	if comment.Type == issues_model.CommentTypeCode {
 		pull_service.LoadCodeSuggestionStates(ctx, ctx.Doer, comment.Issue, issues_model.CommentList{comment})
 		controls, err := ctx.RenderToHTML("repo/diff/code_suggestion_controls", comment)
@@ -196,9 +192,14 @@ func UpdateCommentContent(ctx *context.Context) {
 			ctx.JSONErrorAuto(err)
 			return
 		}
-		response["suggestionControls"] = controls
+		content += controls
 	}
-	ctx.JSON(http.StatusOK, response)
+
+	ctx.JSON(http.StatusOK, map[string]any{
+		"content":        content,
+		"contentVersion": comment.ContentVersion,
+		"attachments":    attachmentsHTML(ctx, comment.Attachments, comment.Content),
+	})
 }
 
 // DeleteComment delete comment of issue

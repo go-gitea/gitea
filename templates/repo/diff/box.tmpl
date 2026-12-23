@@ -53,8 +53,7 @@
 			{{if and .PageIsPullFiles $.SignedUserID}}
 				<button type="button" class="ui tiny primary button show-modal code-suggestion-batch tw-hidden" data-modal="#code-suggestion-modal"
 					data-modal-comment_ids="" data-modal-header="{{ctx.Locale.Tr "repo.diff.suggestion.commit_batch"}}" data-modal-commit_summary="{{$.CodeSuggestionBatchCommitMessage}}"
-					data-add-text="{{ctx.Locale.Tr "repo.diff.suggestion.add_to_batch"}}" data-remove-text="{{ctx.Locale.Tr "repo.diff.suggestion.remove_from_batch"}}"
-					data-overlap-text="{{ctx.Locale.Tr "repo.diff.suggestion.not_appliable.overlap"}}">
+					data-add-text="{{ctx.Locale.Tr "repo.diff.suggestion.add_to_batch"}}" data-remove-text="{{ctx.Locale.Tr "repo.diff.suggestion.remove_from_batch"}}">
 					{{ctx.Locale.Tr "repo.diff.suggestion.commit_batch"}} <span class="ui small label code-suggestion-batch-count">0</span>
 				</button>
 				{{template "repo/diff/new_review" .}}

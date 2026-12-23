@@ -475,7 +475,7 @@ func TestApplyPullReviewSuggestions(t *testing.T) {
 		apply := func(ids, head string, status int) {
 			t.Helper()
 			session.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, pr.Issue.Link()+"/suggestions/apply", map[string]string{
-				"origin": "diff", "comment_ids": ids, "head_commit_id": head,
+				"origin": "diff", "comment_ids": ids, "head_commit_id": head, "commit_summary": "Apply suggestion",
 			}), status)
 		}
 		assertCommit := func(parent, expected string) string {
@@ -490,7 +490,6 @@ func TestApplyPullReviewSuggestions(t *testing.T) {
 			return commit.ID.String()
 		}
 
-		apply(firstID+","+firstID, initialHead, http.StatusBadRequest)
 		apply(firstID, initialHead, http.StatusOK)
 		singleHead := assertCommit(initialHead, "# Repository\nAdded line\n\nDescription for repo1\n\nAnd change for branch2\nand a second one\n")
 		batchIDs := secondID + "," + suggest(5, "First branch change")

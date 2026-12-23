@@ -223,7 +223,7 @@ async function scrollToDiffLines(box: HTMLElement, {start, end}: DiffLineHash, h
   if (!table) return;
 
   for (const line of [start, end]) {
-    while (hash === window.location.hash && !findDiffLine(table, line)) {
+    while (!findDiffLine(table, line)) {
       const button = findDiffLineExpander(table, line);
       if (!button) return;
       await performFetchActionTrigger(button, 'load');
@@ -232,7 +232,6 @@ async function scrollToDiffLines(box: HTMLElement, {start, end}: DiffLineHash, h
   }
   if (hash !== window.location.hash) return;
   const resolved = resolveDiffRange(table, start, end)!;
-  showElem(box);
   const source = table.closest('.code-diff')!;
   if (source.classList.contains('tw-hidden')) {
     box.querySelector<HTMLButtonElement>(`[data-toggle-selector="${CSS.escape(`#${source.id}`)}"]`)!.click();
@@ -242,11 +241,11 @@ async function scrollToDiffLines(box: HTMLElement, {start, end}: DiffLineHash, h
   resolved.start.row.scrollIntoView({block: 'start'});
 }
 
-async function onLocationHashChange(event: HashChangeEvent) {
+async function onLocationHashChange() {
   // try to scroll to the target element by the current hash
   const currentHash = window.location.hash;
   const lineRange = parseDiffLineHash(currentHash);
-  if (lineRange && ((event.newURL && event.newURL !== window.location.href) || isDiffLineSelected(currentHash))) return;
+  if (isDiffLineSelected(currentHash)) return;
   setDiffLineSelection();
   if (!currentHash.startsWith('#diff-') && !currentHash.startsWith('#issuecomment-')) return;
 

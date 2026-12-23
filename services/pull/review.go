@@ -112,7 +112,7 @@ func CreateCodeComment(ctx context.Context, doer *user_model.User, gitRepo *git.
 		Type: issues_model.CommentTypeCode, Doer: doer, Repo: issue.Repo, Issue: issue,
 		LineNum: line, Content: content, TreePath: treePath, Attachments: attachments, CodeStartLine: util.OptionalArg(startLines),
 	}
-	if startLine := opts.CodeStartLine; line == 0 && replyReviewID == 0 || startLine > 0 && startLine > line || line < 0 && startLine < line {
+	if startLine := opts.CodeStartLine; startLine > 0 && startLine > line || line < 0 && startLine < line {
 		return nil, util.NewInvalidArgumentErrorf("invalid code comment line range %d to %d", startLine, line)
 	}
 

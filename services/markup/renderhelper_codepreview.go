@@ -174,14 +174,7 @@ func CodeSuggestionAnchorFromForm(ctx *gitea_context.Base) markup.CodeSuggestion
 }
 
 func ReadCodeSuggestionOriginal(ctx context.Context, repo *git.Repository, anchor markup.CodeSuggestionAnchor) (string, error) {
-	if repo == nil || anchor.StartLine == 0 || anchor.StartLine > anchor.EndLine {
-		return "", util.ErrNotExist
-	}
-	objectFormat, err := repo.GetObjectFormat(ctx)
-	if err != nil {
-		return "", err
-	}
-	if !git.IsStringValidObjectID(objectFormat, anchor.CommitID) {
+	if anchor.StartLine == 0 || anchor.StartLine > anchor.EndLine || !git.IsStringValidObjectID(nil, anchor.CommitID) {
 		return "", util.ErrNotExist
 	}
 	type fileKey struct {
@@ -198,7 +191,7 @@ func ReadCodeSuggestionOriginal(ctx context.Context, repo *git.Repository, ancho
 			return nil, err
 		}
 		content, err := blob.GetBlobContent(ctx, setting.UI.MaxDisplayFileSize+1)
-		if err != nil || content == "" || int64(len(content)) > setting.UI.MaxDisplayFileSize || strings.ContainsRune(content, 0) {
+		if err != nil || int64(len(content)) > setting.UI.MaxDisplayFileSize {
 			return nil, cmp.Or[error](err, util.ErrNotExist)
 		}
 		return strings.Split(strings.TrimSuffix(strings.ReplaceAll(content, "\r\n", "\n"), "\n"), "\n"), nil

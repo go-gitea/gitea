@@ -14,7 +14,7 @@ import {ignoreAreYouSure} from '../modules/are-you-sure.ts';
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
 import {performFetchActionRequest} from '../modules/fetch-action.ts';
 import {confirmModal} from './comp/ConfirmModal.ts';
-import {initCodeCommentEditor, refreshCodeSuggestionControls} from './repo-diff-review.ts';
+import {initCodeCommentEditor} from './repo-diff-review.ts';
 
 const {appSubUrl} = window.config;
 
@@ -104,7 +104,6 @@ export function initRepoIssueCommentDelete() {
     // Delete the current comment from the DOM
     const commentHashTag = deleteButton.getAttribute('data-comment-hash-tag')!;
     const deletedComment = document.querySelector(`#${commentHashTag}`);
-    if (deletedComment) refreshCodeSuggestionControls(deletedComment.querySelector('.code-suggestion-actions'), '');
     deletedComment?.remove();
 
     // only pr review comments have the "conversation-holder" element, so if it's not found, we can return early

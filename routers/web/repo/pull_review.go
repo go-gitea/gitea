@@ -16,7 +16,6 @@ import (
 	pull_model "gitea.dev/models/pull"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/container"
 	"gitea.dev/modules/jsonlimit"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -492,30 +491,27 @@ func ApplyCodeSuggestions(ctx *context.Context) {
 	if form == nil {
 		return
 	}
-	opts := files_service.ApplyCodeSuggestionsOptions{
-		HeadCommitID: form.HeadCommitID,
-		Summary:      form.CommitSummary,
-		Description:  form.CommitMessage,
-	}
-	seen := container.SetOf[int64]()
+	var suggestions []pull_service.CodeSuggestionVersion
 	for item := range strings.SplitSeq(form.CommentIDs, ",") {
-		idStr, versionStr, _ := strings.Cut(item, ":")
-		id, idErr := strconv.ParseInt(idStr, 10, 64)
-		version, versionErr := strconv.Atoi(versionStr)
-		if idErr != nil || versionErr != nil || !seen.Add(id) {
-			ctx.HTTPError(http.StatusBadRequest)
-			return
-		}
-		opts.Suggestions = append(opts.Suggestions, pull_service.CodeSuggestionVersion{CommentID: id, ContentVersion: version})
+		id, version, _ := strings.Cut(item, ":")
+		commentID, _ := strconv.ParseInt(id, 10, 64)
+		contentVersion, _ := strconv.Atoi(version)
+		suggestions = append(suggestions, pull_service.CodeSuggestionVersion{CommentID: commentID, ContentVersion: contentVersion})
 	}
-	if err := files_service.ApplyCodeSuggestions(ctx, ctx.Doer, ctx.Repo.Permission, pr, opts); err != nil {
+	changes, err := pull_service.PrepareCodeSuggestionChanges(ctx, ctx.Doer, pr, suggestions, form.HeadCommitID)
+	if err != nil {
 		ctx.JSONErrorAuto(err)
+		return
+	}
+	message := form.CommitSummary + "\n\n" + form.CommitMessage
+	if err := files_service.ApplyCodeSuggestions(ctx, ctx.Doer, ctx.Repo.Permission, pr, changes, form.HeadCommitID, message); err != nil {
+		editorHandleFileOperationError(ctx, pr.HeadBranch, err)
 		return
 	}
 
 	if form.Origin == "diff" {
 		ctx.JSONRedirect(pr.Issue.Link() + "/files")
 	} else {
-		ctx.JSONRedirect(pr.Issue.Link() + "#" + issues_model.CommentHashTag(opts.Suggestions[0].CommentID))
+		ctx.JSONRedirect(pr.Issue.Link() + "#" + issues_model.CommentHashTag(suggestions[0].CommentID))
 	}
 }

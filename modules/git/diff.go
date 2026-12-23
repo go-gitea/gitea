@@ -5,7 +5,6 @@ package git
 
 import (
 	"bufio"
-	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -59,39 +58,33 @@ type FileDiffHunk struct {
 	NewStart, NewCount int64
 }
 
-func parseFileDiffHunk(header string, advanceEmptySide bool) FileDiffHunk {
+func parseFileDiffHunk(header string) FileDiffHunk {
 	fields := globalVars().hunkRegex.FindStringSubmatch(header)
 	oldStart, _ := strconv.ParseInt(fields[1], 10, 64)
 	oldCount, _ := strconv.ParseInt(cmp.Or(fields[3], "1"), 10, 64)
 	newStart, _ := strconv.ParseInt(fields[4], 10, 64)
 	newCount, _ := strconv.ParseInt(cmp.Or(fields[6], "1"), 10, 64)
-	oldStart += util.Iif[int64](advanceEmptySide && oldCount == 0, 1, 0)
-	newStart += util.Iif[int64](advanceEmptySide && newCount == 0, 1, 0)
 	return FileDiffHunk{OldStart: oldStart, OldCount: oldCount, NewStart: newStart, NewCount: newCount}
 }
 
-// GetFileDiffHunks returns changes with 1-based starts, pointing to the next line on an empty side.
+// GetFileDiffHunks returns the changes of a file without context, an addition starts at the old line that follows it
 func GetFileDiffHunks(ctx context.Context, repo *Repository, startCommit, endCommit, path string) ([]FileDiffHunk, error) {
-	cmd := gitcmd.NewCommand("diff", "--unified=0", "--inter-hunk-context=0", "--text", "--no-textconv", "--no-ext-diff", "--no-color").
-		WithRepo(repo).AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold).
+	cmd := gitcmd.NewCommand("diff", "--unified=0", "--text").WithRepo(repo).
 		AddDynamicArguments(startCommit, endCommit).AddDashesAndLiteralPaths(path)
 	stdout, closeStdout := cmd.MakeStdoutPipe()
 	defer closeStdout()
 	var hunks []FileDiffHunk
 	cmd.WithPipelineFunc(func(_ctx gitcmd.Context) error {
-		reader := bufio.NewReader(stdout)
-		for continued := false; ; {
-			line, more, err := reader.ReadLine()
-			switch {
-			case err == io.EOF:
-				return nil
-			case err != nil:
-				return err
-			case !continued && bytes.HasPrefix(line, []byte("@@ ")):
-				hunks = append(hunks, parseFileDiffHunk(string(line), true))
+		scanner := NewGitDiffScanner(stdout)
+		for scanner.Scan() {
+			if !strings.HasPrefix(scanner.Text(), "@@ ") {
+				continue
 			}
-			continued = more
+			hunk := parseFileDiffHunk(scanner.Text())
+			hunk.OldStart += util.Iif[int64](hunk.OldCount == 0, 1, 0)
+			hunks = append(hunks, hunk)
 		}
+		return scanner.Err()
 	})
 	err := cmd.RunWithStderr(ctx)
 	return hunks, err
@@ -232,7 +225,7 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 			if len(hunk) > headerLines {
 				break
 			}
-			section := parseFileDiffHunk(lof, startLine != 0)
+			section := parseFileDiffHunk(lof)
 			if old {
 				begin, end, otherLine = section.OldStart, section.OldCount, section.NewStart
 			} else {
@@ -312,10 +305,6 @@ func CutDiffAroundLine(originalDiff io.Reader, line int64, old bool, numbersOfLi
 			break
 		}
 		count++
-	}
-	if startLine != 0 {
-		oldBegin -= util.Iif[int64](oldNumOfLines == 0, 1, 0)
-		newBegin -= util.Iif[int64](newNumOfLines == 0, 1, 0)
 	}
 
 	// "git diff" outputs "@@ -1 +1,3 @@" for "OLD" => "A\nB\nC"

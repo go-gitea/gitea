@@ -817,16 +817,13 @@ func (c *Comment) CodeStartLine() int64 {
 	return c.Line
 }
 
-func (c *Comment) UnsignedCodeStartLine() uint64 {
-	line := c.CodeStartLine()
-	return uint64(max(line, -line))
-}
-
 func (c *Comment) CodeCommentRangeLabels() [2]string {
-	if c.CodeStartLine() < 0 && c.Line > 0 {
-		return [2]string{fmt.Sprintf("L%d", c.UnsignedCodeStartLine()), fmt.Sprintf("R%d", c.Line)}
+	startLine := c.CodeStartLine()
+	start, end := strconv.FormatInt(max(startLine, -startLine), 10), strconv.FormatUint(c.UnsignedLine(), 10)
+	if startLine < 0 && c.Line > 0 {
+		return [2]string{"L" + start, "R" + end}
 	}
-	return [2]string{strconv.FormatUint(c.UnsignedCodeStartLine(), 10), strconv.FormatUint(c.UnsignedLine(), 10)}
+	return [2]string{start, end}
 }
 
 func (c *Comment) CodeCommitID() string {
