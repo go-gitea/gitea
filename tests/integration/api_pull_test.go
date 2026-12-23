@@ -224,6 +224,12 @@ func TestAPIViewPulls(t *testing.T) {
 		invalidCommitSHA := "abcd1234abcd1234abcd1234abcd1234abcd1234"
 		req = NewRequestf(t, "GET", "/api/v1/repos/%s/%s/commits/%s/pull", owner.Name, repo.Name, invalidCommitSHA).AddTokenAuth(ctx.Token)
 		ctx.Session.MakeRequest(t, req, http.StatusNotFound)
+
+		pullsUnit := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: repo.ID, Type: unit_model.TypePullRequests})
+		require.NoError(t, db.DeleteByIDs[repo_model.RepoUnit](t.Context(), pullsUnit.ID))
+		defer func() { require.NoError(t, db.Insert(t.Context(), pullsUnit)) }()
+		req = NewRequestf(t, "GET", "/api/v1/repos/%s/%s/commits/%s/pull", owner.Name, repo.Name, mergedCommitSHA).AddTokenAuth(ctx.Token)
+		ctx.Session.MakeRequest(t, req, http.StatusNotFound)
 	})
 
 	t.Run("HeadRepoHiddenWhenInaccessible", func(t *testing.T) {

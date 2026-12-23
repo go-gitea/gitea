@@ -44,11 +44,16 @@ func AddLabel(ctx context.Context, issue *issues_model.Issue, doer *user_model.U
 
 // AddLabels adds a list of new labels to the issue.
 func AddLabels(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, labels []*issues_model.Label) error {
+	oldLabels, err := issues_model.GetLabelsByIssueID(ctx, issue.ID)
+	if err != nil {
+		return err
+	}
+
 	if err := issues_model.NewIssueLabels(ctx, issue, labels, doer); err != nil {
 		return err
 	}
 
-	notify_service.IssueChangeLabels(ctx, doer, issue, labels, nil)
+	notifyLabelChanges(ctx, doer, issue, oldLabels) // labels can contain labels of other repositories, which are not added
 	return nil
 }
 

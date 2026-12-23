@@ -111,6 +111,14 @@ func TestIssue_LabelChanges(t *testing.T) {
 	assert.Equal(t, []int64{1, 2}, labelIDs(issue.Labels))
 	assert.Equal(t, labelChangeRecorder{calls: 1, added: []int64{1}}, *labelChanges)
 
+	*labelChanges = labelChangeRecorder{}
+	require.NoError(t, ReplaceLabels(ctx, issue, doer, labels(1)))
+	*labelChanges = labelChangeRecorder{}
+	require.NoError(t, AddLabels(ctx, issue, doer, labels(1, 5))) // label 5 belongs to another repository
+	assert.Equal(t, labelChangeRecorder{}, *labelChanges)
+	require.NoError(t, AddLabels(ctx, issue, doer, labels(2, 5)))
+	assert.Equal(t, labelChangeRecorder{calls: 1, added: []int64{2}}, *labelChanges)
+
 	require.NoError(t, ClearLabels(ctx, issue, doer))
 	require.NoError(t, ClearLabels(ctx, issue, doer))
 	assert.Empty(t, issue.Labels)
