@@ -89,13 +89,15 @@ func TestAuthTokenLookupFailure(t *testing.T) {
 		})
 	}
 
-	hook.table = "action_task"
+	taskHook := &failAuthLookup{table: "action_task"}
+	unittest.GetXORMEngine().AddHook(taskHook)
+	t.Cleanup(func() { taskHook.enabled.Store(false) })
 	for _, tc := range requests {
 		t.Run(tc.name+" task token", func(t *testing.T) {
 			unknownToken := strings.Repeat("a", 40)
-			hook.enabled.Store(true)
+			taskHook.enabled.Store(true)
 			MakeRequest(t, tc.make(unknownToken), http.StatusInternalServerError)
-			hook.enabled.Store(false)
+			taskHook.enabled.Store(false)
 			MakeRequest(t, tc.make(unknownToken), http.StatusUnauthorized)
 		})
 	}
